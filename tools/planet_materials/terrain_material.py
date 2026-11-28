@@ -1010,7 +1010,17 @@ INPUTS = ["Fn", "N", "LP", "UV0", "UV1", "UV2", "UV3", "Col", "ColA", "OX", "OY"
 def build():
     wipe(NAME)
     g = G(NAME, {"ShadingModel": "MSM_DefaultLit", "BlendMode": "BLEND_Opaque", "bTangentSpaceNormal": False, "TwoSided": False})
-    n = g.node("VertexNormalWS")
+    # The code works in the world's own frame, the chunks' (they are not turned in it): its radial, its texture frames
+    # and its gradients are made there. What comes in from the world (the normal, the camera, the pixel, the sun, the ship)
+    # is brought into it, and the normal and the swell taken back out; with the world turned, mixing the two had tilted
+    # the bump, the texture blend and the water against the ground (only at a world's own unturned start did they agree).
+    def to_local_vec(src):
+        t = g.node("Transform", {"TransformSourceType": "TRANSFORMSOURCE_World", "TransformType": "TRANSFORM_Local"}); g.c(src, t, ""); return t
+    def to_world_vec(src, out=""):
+        t = g.node("Transform", {"TransformSourceType": "TRANSFORMSOURCE_Local", "TransformType": "TRANSFORM_World"}); g.c(src, t, "", out); return t
+    def to_local_pos(src):
+        t = g.node("TransformPosition", {"TransformSourceType": "TRANSFORMPOSSOURCE_World", "TransformType": "TRANSFORMPOSSOURCE_Local"}); g.c(src, t, ""); return t
+    n = to_local_vec(g.node("VertexNormalWS"))
     psp = g.node("PreSkinnedPosition")
     vi = g.node("VertexInterpolator"); g.c(psp, vi, "VS")
     uv0, uv1, uv2, uv3 = g.texcoord(0), g.texcoord(1), g.texcoord(2), g.texcoord(3)
@@ -1020,8 +1030,8 @@ def build():
     # The chunk origin's tile of the noise period, whole periods per axis: with OX..OZ, planet space for the settlements.
     tx, ty, tz = g.scalar("ChunkTX", 0.0, cpd=7), g.scalar("ChunkTY", 0.0, cpd=8), g.scalar("ChunkTZ", 0.0, cpd=9)
     fn = g.custom(FUNCS, [], "CMOT_Float1", "texture set functions")
-    cam = g.node("CameraPositionWS")
-    wp = g.node("WorldPosition")
+    cam = to_local_pos(g.node("CameraPositionWS"))
+    wp = to_local_pos(g.node("WorldPosition"))
     vecs = {
         "OceanColor": (0.05, 0.17, 0.35), "ShallowColor": (0.1, 0.35, 0.5), "LandColor": (0.30, 0.36, 0.18), "LandColor2": (0.55, 0.45, 0.28),
         "MountainColor": (0.55, 0.52, 0.50), "IceColor": (0.90, 0.93, 0.97), "NightLightColor": (1.0, 0.8, 0.5), "SunDirection": (1.0, 0.0, 0.0),
@@ -1051,7 +1061,12 @@ def build():
             g.c(t, e, f"{set_}{kind}")
     g.c(col, e, "ColA", "A")
     for name, rgb in vecs.items():
-        g.c(g.vec(name, rgb), e, name)
+        v = g.vec(name, rgb)
+        if name == "SunDirection":
+            v = to_local_vec(mask(g, v, r=True, gg=True, b=True))
+        elif name == "ShipGroundPos":
+            v = to_local_pos(mask(g, v, r=True, gg=True, b=True))
+        g.c(v, e, name)
     for name, v in scal.items():
         if name == "SwellCm": continue
         scalnodes[name] = g.scalar(name, v); g.c(scalnodes[name], e, name)
@@ -1062,9 +1077,9 @@ def build():
                      ("PlanetRadiusCm", scalnodes["PlanetRadiusCm"]), ("NoisePeriodCm", scalnodes["NoisePeriodCm"]), ("Time", tm), ("SwellCm", swell),
                      ("UV2", uv2), ("SeaIce", scalnodes["SeaIce"])]:
         g.c(src, wpo, pin)
-    g.out(wpo, "MP_WorldPositionOffset")
+    g.out(to_world_vec(wpo), "MP_WorldPositionOffset")
     g.out(e, "MP_BaseColor")
-    g.out(e, "MP_Normal", "Nrm")
+    g.out(to_world_vec(e, "Nrm"), "MP_Normal")
     g.out(e, "MP_Roughness", "Rough")
     # A world seen through another world's sky: opaque aerial perspective stops at the sky LUT's range with its own
     # luminance factor, so from inside an atmosphere a far planet drew as a cut-out. SkyBehind (0 unless the game

@@ -17,7 +17,7 @@ class UMaterialInterface;
 
 /**
  * Attach to the player ship (absolute rotation, so children sit on world axes). Each tick it finds
- * every AStarBody further away than AStarBody::FarSpriteDistanceCm and places a camera-facing
+ * every AStarBody further away than AStarBody::GlowHandStartCm and places a camera-facing
  * additive plane at SpriteDistance along the bearing to the star, scaled so the photosphere disc
  * subtends the true angular diameter (2R / D) with a glow around it that never shrinks below
  * MinAngularSize. The star itself hides its own glow past the hand-over distance.

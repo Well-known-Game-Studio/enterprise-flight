@@ -31,6 +31,9 @@ static TAutoConsoleVariable<int32> CVarScatterFarLevels(TEXT("slonk.Scatter.FarL
 static TAutoConsoleVariable<int32> CVarScatterGPUInstances(TEXT("slonk.Scatter.GPUInstances"), 1,
 	TEXT("Rocks and plants as GPU-only instances, rewritten on the GPU as the world turns (1, the default), or the engine's instanced meshes (0)"));
 
+static TAutoConsoleVariable<int32> CVarTerrainLogFlips(TEXT("slonk.Terrain.LogFlips"), 0,
+	TEXT("Log, every two seconds, how many of a terrain's chunks were shown or hidden in that time (1): a view standing still should flip none"));
+
 using namespace UE::Geometry;
 
 namespace
@@ -693,7 +696,7 @@ void UPlanetTerrainComponent::MakeChildren(FNode& N)
 		C->Y = N.Y * 2 + (i >> 1);
 		ChunkFrame(C->Face, C->Depth, C->X, C->Y, C->Centre, C->EdgeCm);
 		C->Origin = C->Centre * Params.RadiusCm;
-		C->CentreHeightCm = FMath::Max(SlonkTerrain::Sample(Params, C->Centre, C->EdgeCm * 0.25).HeightCm, 0.0);
+		C->CentreHeightCm = Params.bBareSphere ? 0.0 : FMath::Max(SlonkTerrain::Sample(Params, C->Centre, C->EdgeCm * 0.25).HeightCm, 0.0);
 		N.Children[i] = MoveTemp(C);
 	}
 }
@@ -759,12 +762,18 @@ void UPlanetTerrainComponent::ShowNode(FNode& N, bool bShow)
 
 void UPlanetTerrainComponent::SetChunkVisible(FNode& N, bool bShow)
 {
-	if (N.Mesh && N.Mesh->IsVisible() != bShow) { N.Mesh->SetVisibility(bShow); }
-	for (UStaticMeshComponent* R : N.Sets)
+	// Shown again (or a pooled component shown for another chunk), a primitive would keep the place it was last drawn at
+	// as its previous one, and the frame's anti-aliasing would smear it from there: its motion history is let go.
+	auto Show = [this, bShow](UPrimitiveComponent* C)
 	{
-		if (R && R->IsVisible() != bShow) { R->SetVisibility(bShow); }
-	}
-	if (N.MoteSet && N.MoteSet->IsVisible() != bShow) { N.MoteSet->SetVisibility(bShow); }
+		if (!C || C->IsVisible() == bShow) { return; }
+		C->SetVisibility(bShow);
+		++ChunkFlips;
+		if (bShow) { C->ResetSceneVelocity(); }
+	};
+	Show(N.Mesh);
+	for (UStaticMeshComponent* R : N.Sets) { Show(R); }
+	Show(N.MoteSet);
 }
 
 void UPlanetTerrainComponent::SetTerrainVisible(bool bShow)
@@ -1142,6 +1151,7 @@ void UPlanetTerrainComponent::Select(FNode& N, const FVector& CamLocal, double C
 	const double Ang = FMath::Acos(FMath::Clamp(FVector::DotProduct(CamDir, N.Centre), -1.0, 1.0));
 	if (Ang - HalfDiagAng > FMath::Acos(FMath::Clamp(HorizonCos, -1.0, 1.0)))
 	{
+		N.bSplitShown = false;
 		ShowNode(N, false);
 		FreeSubtree(N);
 		return;
@@ -1149,7 +1159,7 @@ void UPlanetTerrainComponent::Select(FNode& N, const FVector& CamLocal, double C
 	const FVector NodeAt = N.Origin + N.Centre * N.CentreHeightCm;
 	const double Dist = FMath::Max(FMath::Min(FVector::Dist(CamLocal, NodeAt), FVector::Dist(PawnLocal, NodeAt)) - N.EdgeCm * 0.75, 0.0);
 	const double CellCm = N.EdgeCm / FMath::Max(GridSteps, 1);
-	const bool bWantSplit = N.Depth < MaxDepth && CellCm > MinCellCm && Dist < SplitFactor * N.EdgeCm;
+	const bool bWantSplit = N.Depth < MaxDepth && CellCm > MinCellCm && Dist < SplitFactor * N.EdgeCm * (N.bSplitShown ? SplitHysteresis : 1.f);
 	if (bWantSplit)
 	{
 		MakeChildren(N);
@@ -1159,6 +1169,7 @@ void UPlanetTerrainComponent::Select(FNode& N, const FVector& CamLocal, double C
 		}
 		if (AllChildrenReady(N))
 		{
+			N.bSplitShown = true;
 			ShowNode(N, false);
 			for (int32 i = 0; i < 4; ++i) { Select(*N.Children[i], CamLocal, CamDist, CamDir, HorizonCos); }
 			return;
@@ -1170,6 +1181,7 @@ void UPlanetTerrainComponent::Select(FNode& N, const FVector& CamLocal, double C
 		return;
 	}
 	// This level is the right one.
+	N.bSplitShown = false;
 	if (N.bReady)
 	{
 		ShowNode(N, true);
@@ -1254,6 +1266,8 @@ void UPlanetTerrainComponent::ApplyResult(FNode& N)
 	C->SetVisibility(false);
 	C->SetRelativeLocation(N.Result->Origin);
 	C->SetRelativeRotation(FRotator::ZeroRotator);
+	// (A bare sphere's material raises its relief by up to ReliefCm: the chunk's box is grown to hold it.)
+	C->BoundsScale = Params.bBareSphere ? 1.f + (float)(2.5 * Params.ReliefCm / FMath::Max(N.EdgeCm, 1.0)) : 1.f;
 	C->GetDynamicMesh()->SetMesh(MoveTemp(*N.Result->Mesh));
 	const bool bShadow = N.EdgeCm < ShadowCastEdgeCm;
 	if (C->CastShadow != bShadow)
@@ -1334,6 +1348,15 @@ void UPlanetTerrainComponent::UpdateView(const FVector& ViewLocationWorld, const
 	LaunchBuilds();
 	if ((Stamp % 8) == 0) { EvictParked(); }
 	UpdateSolidRocks();
+	if (CVarTerrainLogFlips.GetValueOnGameThread() != 0 && GetWorld())
+	{
+		const double Now = GetWorld()->GetTimeSeconds();
+		if (Now - FlipsSince >= 2.0)
+		{
+			UE_LOG(LogTemp, Log, TEXT("PlanetTerrain %s: %d chunk and set flips in %.1f s, %d chunks shown, deepest %d"), *GetNameSafe(GetOwner()), ChunkFlips, Now - FlipsSince, VisibleChunks, DeepestVisible);
+			ChunkFlips = 0; FlipsSince = Now;
+		}
+	}
 }
 
 double UPlanetTerrainComponent::SurfaceHeightAtWorld(const FVector& WorldPos) const
@@ -1832,12 +1855,12 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 		{
 			const int32 k = (j + Margin) * W + (i + Margin);
 			Dirs[k] = Dir(i, j);
-			Smp[k] = SlonkTerrain::SampleStructure(P, Dirs[k], MinWavelength);
+			Smp[k] = P.bBareSphere ? FPlanetTerrainSample() : SlonkTerrain::SampleStructure(P, Dirs[k], MinWavelength);
 		}
 	}
 	// Refinement from the slope of the structure (rise over run by central differences), as Outerra adds its
 	// fractal detail from the slope of its elevation model: every level finer than 200 m cells runs it.
-	if (MinWavelength < SlonkTerrain::RefineStartCm)
+	if (MinWavelength < SlonkTerrain::RefineStartCm && !P.bBareSphere)
 	{
 		// The slope is measured over the same distance at every level. Taken over the chunk's own cell it changed
 		// with the level (a 5 m cell and a 50 m cell read different slopes off the same ground), and since it
@@ -1908,12 +1931,12 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 	Out.EdgeCm = N_EdgeCm;
 	// The settlements both keep out of, looked for once a build, by whichever asks first.
 	SlonkScatter::FChunkKeepOut KeepOut;
-	if (Sc.bEnabled && N_EdgeCm <= SlonkScatter::MaxChunkEdgeCm(Sc, SlonkScatter::FaceEdgeCm(P.RadiusCm)))
+	if (!P.bBareSphere && Sc.bEnabled && N_EdgeCm <= SlonkScatter::MaxChunkEdgeCm(Sc, SlonkScatter::FaceEdgeCm(P.RadiusCm)))
 	{
 		SlonkScatter::ScatterChunk(P, Sc, Grid, Out.Scatter, &KeepOut);
 	}
 	// The motes over it, on the same triangles, apart from the scatter: nothing it places moves for them.
-	if (Mo.bEnabled && N_EdgeCm <= SlonkScatter::MoteMaxChunkEdgeCm(Sc, Mo) * 1.0001)
+	if (!P.bBareSphere && Mo.bEnabled && N_EdgeCm <= SlonkScatter::MoteMaxChunkEdgeCm(Sc, Mo) * 1.0001)
 	{
 		SlonkScatter::PlaceMotes(P, Sc, Mo, Grid, Out.Fauna, &KeepOut);
 	}

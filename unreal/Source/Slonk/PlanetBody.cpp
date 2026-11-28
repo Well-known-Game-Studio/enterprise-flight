@@ -12,8 +12,10 @@
 
 #include "Components/DirectionalLightComponent.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "PlanetInstancesComponent.h"
 #include "Engine/Texture2D.h"
 #include "RockMeshes.h"
+#include "TerrainScatter.h"
 #include "Components/DynamicMeshComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -1879,10 +1881,11 @@ void APlanetBody::SetBeyondHorizon(bool bBeyond)
 #endif
 	if (Body && Clouds && DetailBody && Atmosphere) { UpdateShellVisibility(); }
 	if (Rings) { Rings->SetVisibility(Style.bRings && bRingsBuilt && !bBeyond); }
-	for (UHierarchicalInstancedStaticMeshComponent* H : RingRocks)
+	for (UPlanetInstancesComponent* P : RingRocks)
 	{
-		if (H) { H->SetVisibility(bRingParticlesActive && !bBeyond); }
+		if (P) { P->SetVisibility(bRingParticlesActive && !bBeyond); }
 	}
+	if (RingCarrier) { RingCarrier->SetVisibility(bRingParticlesActive && !bBeyond); }
 	for (UDynamicMeshComponent* P : Patches)
 	{
 		if (P) { P->SetVisibility(bPatchesActive && !bBeyond); }
@@ -1913,6 +1916,58 @@ void APlanetBody::BeginPlay()
 		SpinDegPerSec = 0.0042f * (SpinDegPerSec / 0.3f);
 	}
 	ApplyAppearance();
+	// The view's own tick, after the camera's (see FPlanetViewTickFunction), in game worlds.
+	if (GetWorld() && GetWorld()->IsGameWorld() && !ViewTick.IsTickFunctionRegistered())
+	{
+		ViewTick.Target = this;
+		ViewTick.bCanEverTick = true;
+		ViewTick.TickGroup = TG_PostUpdateWork;
+		ViewTick.RegisterTickFunction(GetLevel());
+		ViewTick.SetTickFunctionEnable(true);
+	}
+}
+
+void FPlanetViewTickFunction::ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
+{
+	if (Target && IsValid(Target) && TickType != LEVELTICK_ViewportsOnly) { Target->TickView(DeltaTime); }
+}
+
+void APlanetBody::TickView(float DeltaTime)
+{
+	FSlonkScopeTimer SlonkTimer_(TEXT("TickView PlanetBody"));
+	// Terrain LOD every frame: the traversal is cheap and finished chunks should land the frame they are ready.
+	if (bTerrainActive && Terrain && !bBeyondHorizon)
+	{
+		UWorld* World = GetWorld();
+		APlayerController* PC = World && World->IsGameWorld() ? World->GetFirstPlayerController() : nullptr;
+		if (PC)
+		{
+			FVector ViewLoc; FRotator ViewRot;
+			PC->GetPlayerViewPoint(ViewLoc, ViewRot);
+			const APawn* Pawn = PC->GetPawn();
+			// The motes' settings before the chunks are chosen: a change builds again the chunks carrying them, and the
+			// choosing then keeps their parents on screen this same frame, so the ground never opens.
+			if (Fauna) { Fauna->RefreshWorld(); }
+			Terrain->UpdateView(ViewLoc, Pawn ? Pawn->GetActorLocation() : ViewLoc);
+			// The animals after the chunks: their groups move along their paths, written with the planet instances.
+			if (Fauna) { Fauna->UpdateView(PC, ViewLoc, GetStarDirection()); }
+			// The seas' plankton and shoals as slonk.Fauna.Enable has it now.
+			if (bFaunaOnApplied != SlonkFauna::IsEnabled()) { ApplyTerrainMaterialParams(); }
+			// The player's craft keeps its wake up from its own tick (UpdateShipWake); one it stopped keeping is cleared.
+			if (ShipStirApplied > 0.f && World->GetTimeSeconds() - ShipWakeAt > 0.5) { UpdateShipWake(nullptr); }
+			UpdateCities(ViewLoc, DeltaTime);
+		}
+		else if (Fauna) { Fauna->Suspend(); }
+	}
+	// A world not being updated keeps no animals: nothing would move them, or write them as it turns.
+	else if (Fauna) { Fauna->Suspend(); }
+
+}
+
+void APlanetBody::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (ViewTick.IsTickFunctionRegistered()) { ViewTick.UnRegisterTickFunction(); }
+	Super::EndPlay(EndPlayReason);
 }
 
 bool APlanetBody::ShouldHoldSpin() const
@@ -2009,32 +2064,10 @@ void APlanetBody::Tick(float DeltaTime)
 		}
 	}
 
-	// Terrain LOD every frame: the traversal is cheap and finished chunks should land the frame they are ready.
-	if (bTerrainActive && Terrain && !bBeyondHorizon)
-	{
-		UWorld* World = GetWorld();
-		APlayerController* PC = World && World->IsGameWorld() ? World->GetFirstPlayerController() : nullptr;
-		if (PC)
-		{
-			FVector ViewLoc; FRotator ViewRot;
-			PC->GetPlayerViewPoint(ViewLoc, ViewRot);
-			const APawn* Pawn = PC->GetPawn();
-			// The motes' settings before the chunks are chosen: a change builds again the chunks carrying them, and the
-			// choosing then keeps their parents on screen this same frame, so the ground never opens.
-			if (Fauna) { Fauna->RefreshWorld(); }
-			Terrain->UpdateView(ViewLoc, Pawn ? Pawn->GetActorLocation() : ViewLoc);
-			// The animals after the chunks: their groups move along their paths, written with the planet instances.
-			if (Fauna) { Fauna->UpdateView(PC, ViewLoc, GetStarDirection()); }
-			// The seas' plankton and shoals as slonk.Fauna.Enable has it now.
-			if (bFaunaOnApplied != SlonkFauna::IsEnabled()) { ApplyTerrainMaterialParams(); }
-			// The player's craft keeps its wake up from its own tick (UpdateShipWake); one it stopped keeping is cleared.
-			if (ShipStirApplied > 0.f && World->GetTimeSeconds() - ShipWakeAt > 0.5) { UpdateShipWake(nullptr); }
-			UpdateCities(ViewLoc, DeltaTime);
-		}
-		else if (Fauna) { Fauna->Suspend(); }
-	}
-	// A world not being updated keeps no animals: nothing would move them, or write them as it turns.
-	else if (Fauna) { Fauna->Suspend(); }
+	// The ring rocks' instances written for this frame (their sets turn with the ring frame; the GPU moves them).
+	if (bRingParticlesActive && RingCarrier && !bBeyondHorizon) { RingCarrier->QueueWriteAll(); }
+
+	// (The ground, the animals and the towns are chosen for the view in TickView, once the camera has moved.)
 
 	// The star direction only changes as bodies move; refresh a few times a second.
 	StarSearchTimer -= DeltaTime;
@@ -2164,12 +2197,13 @@ void APlanetBody::UpdateLOD()
 
 void APlanetBody::ClearRingParticles()
 {
-	for (UHierarchicalInstancedStaticMeshComponent* H : RingRocks)
+	for (UPlanetInstancesComponent* P : RingRocks)
 	{
-		if (H && H->GetInstanceCount() > 0) { H->ClearInstances(); }
+		if (P && P->GetInstanceCount() > 0) { P->ClearPieces(); }
 	}
 	bRingParticlesActive = false;
-	RingParticleCell = FIntVector(TNumericLimits<int32>::Max());
+	for (int32 T = 0; T < RingTiers; ++T) { RingTierCell[T] = FIntVector(TNumericLimits<int32>::Max()); RingTierRocks[T] = 0; }
+	bRingLastLocal = false;
 }
 
 void APlanetBody::UpdateRingParticles(const FVector& ViewLoc)
@@ -2190,13 +2224,27 @@ void APlanetBody::UpdateRingParticles(const FVector& ViewLoc)
 		RingFrame->RegisterComponent();
 		RingFrame->SetRelativeRotation(FRotator(0.f, -SpinAccumDeg * (1.f - RingOrbitRateScale), 0.f));
 	}
+	// Three tiers of rocks, each a field of cells round the camera: pebbles to boulders close by, the rocks of a hundred
+	// metres to a few kilometres out to a thousand kilometres (the middle tier, the settings' own cells), and the
+	// largest, a few kilometres across, out to ten thousand, specks that carry the ring's grain far across it.
+	struct FTier { double Cell; int32 PerCell; float MinR, MaxR; };
+	const FTier Tiers[RingTiers] = {
+		{ RingParticleCellCm * 0.1, (RingParticlesPerCell * 3) / 2, RingParticleMinRadiusCm * 0.02f, RingParticleMinRadiusCm },
+		{ RingParticleCellCm, RingParticlesPerCell * 2, RingParticleMinRadiusCm, RingParticleMaxRadiusCm },
+		{ RingParticleCellCm * 10.0, RingParticlesPerCell * 2, RingParticleMaxRadiusCm * 0.4f, RingParticleMaxRadiusCm * 2.f } };
+	const int32 Range = FMath::Clamp(RingParticleCellRange, 1, 8);
 	// Camera in the (non-spinning) ring frame, in cm; the ring plane is its XY.
 	const FVector Local = RingFrame->GetComponentTransform().InverseTransformPosition(ViewLoc);
 	const double Radial = FMath::Sqrt(Local.X * Local.X + Local.Y * Local.Y) / R;
-	const double Margin = RingParticleCellCm * (RingParticleCellRange + 1) / R;
-	const bool bNear = FMath::Abs(Local.Z) < RingParticleMaxPlaneDistanceRadii * R
-		&& Radial > Style.RingInner - Margin && Radial < Style.RingOuter + Margin;
-	if (!bNear)
+	auto TierNear = [&](const FTier& T)
+	{
+		const double Reach = T.Cell * (Range + 1);
+		return FMath::Abs(Local.Z) < FMath::Min(RingParticleMaxPlaneDistanceRadii * R, Reach)
+			&& Radial > Style.RingInner - Reach / R && Radial < Style.RingOuter + Reach / R;
+	};
+	bool bAny = false;
+	for (const FTier& T : Tiers) { bAny |= TierNear(T); }
+	if (!bAny)
 	{
 		if (bRingParticlesActive) { ClearRingParticles(); }
 		return;
@@ -2214,83 +2262,111 @@ void APlanetBody::UpdateRingParticles(const FVector& ViewLoc)
 			Ice->SetVectorParameterValue(TEXT("RockColorC"), FLinearColor(0.92f, 0.95f, 1.0f));
 			Mat = Ice;
 		}
-		for (int32 V = 0; V < SlonkRocks::NumVariants; ++V)
+		// The primitive the frame's write of every planet instance in the scene goes through: one instance, scaled to
+		// nothing, drawn in no pass (as the terrain's, PlanetTerrainComponent::EnsureWriterAnchor). Every set in a scene
+		// carries the terrain's count of custom floats (the write is the scene's, once a frame, at the first carrier's).
+		RingCarrier = NewObject<UPlanetInstancesComponent>(this, TEXT("RingCarrier"), RF_Transient);
+		RingCarrier->bCarriesWrites = true;
+		RingCarrier->SetStaticMesh(SlonkRocks::GetRockMesh(0));
+		RingCarrier->SetNumCustomDataFloats(SlonkScatter::NumCustomFloats);
+		RingCarrier->CastShadow = false;
+		RingCarrier->bRenderInMainPass = false;
+		RingCarrier->bRenderInDepthPass = false;
+		RingCarrier->SetPieces({ FTransform(FQuat::Identity, FVector::ZeroVector, FVector(1e-3)) }, {});
+		RingCarrier->SetupAttachment(RingFrame);
+		RingCarrier->RegisterComponent();
+		for (int32 T = 0; T < RingTiers; ++T)
 		{
-			UHierarchicalInstancedStaticMeshComponent* H = NewObject<UHierarchicalInstancedStaticMeshComponent>(this, *FString::Printf(TEXT("RingRocks%d"), V));
-			H->SetupAttachment(RingFrame);
-			H->SetMobility(EComponentMobility::Movable);
-			H->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			H->SetGenerateOverlapEvents(false);
-			H->CastShadow = false;
-			H->bCastDynamicShadow = false;
-			H->bAffectDistanceFieldLighting = false;
-			H->bAffectDynamicIndirectLighting = false;
-			H->SetStaticMesh(SlonkRocks::GetRockMesh(V));
-			if (Mat) { H->SetMaterial(0, Mat); }
-			H->RegisterComponent();
-			RingRocks.Add(H);
-		}
-	}
-	// Columns over the ring plane: the sheet is only a few km thick, so rocks are placed in z by a gaussian
-	// rather than wasted uniformly through a 3D cell.
-	const FIntVector Cell(FMath::FloorToInt(Local.X / RingParticleCellCm), FMath::FloorToInt(Local.Y / RingParticleCellCm), 0);
-	if (bRingParticlesActive)
-	{
-		// The planet's spin drags the field past a resting ship; only rebuild once it has drifted well off centre.
-		const FVector Centre = (FVector(RingParticleCell) + FVector(0.5, 0.5, 0.0)) * RingParticleCellCm;
-		const double Drift = FVector::Dist2D(Local, Centre) / RingParticleCellCm;
-		if (Drift < 2.0)
-		{
-			return;
-		}
-	}
-	// Instances are relative to the centre cell's origin (the ring frame is unscaled, so this is in cm).
-	const FVector OriginCm = FVector(Cell) * RingParticleCellCm;
-	for (UHierarchicalInstancedStaticMeshComponent* H : RingRocks)
-	{
-		H->SetRelativeLocation(OriginCm);
-	}
-	TArray<TArray<FTransform>> PerLayer;
-	PerLayer.SetNum(RingRocks.Num());
-	const float Thick = RingThicknessFraction * (float)R;
-	const int32 Range = FMath::Clamp(RingParticleCellRange, 1, 8);
-	const int32 SeedBase = (int32)(Style.RingSeed * 1000.f);
-	for (int32 Y = -Range; Y <= Range; ++Y)
-	{
-		for (int32 X = -Range; X <= Range; ++X)
-		{
-			const FIntVector Key = Cell + FIntVector(X, Y, 0);
-			const FVector CellMin = FVector(Key) * RingParticleCellCm;
-			const uint32 Hash = HashCombine(HashCombine(GetTypeHash(Key.X), GetTypeHash(Key.Y)), GetTypeHash(SeedBase));
-			FRandomStream Rng(static_cast<int32>(Hash));
-			for (int32 i = 0; i < RingParticlesPerCell; ++i)
+			for (int32 V = 0; V < SlonkRocks::NumVariants; ++V)
 			{
-				const float Gz = (Rng.FRand() + Rng.FRand() + Rng.FRand() - 1.5f) * 1.2f; // ~gaussian, sigma ~0.6
-				const FVector P = CellMin + FVector(Rng.FRand() * RingParticleCellCm, Rng.FRand() * RingParticleCellCm, Gz * Thick);
-				const float Rad = (float)(FMath::Sqrt(P.X * P.X + P.Y * P.Y) / R);
-				const float Xf = (Rad - Style.RingInner) / FMath::Max(Style.RingOuter - Style.RingInner, 0.05f);
-				if (Rng.FRand() > RingDensityAt(Xf))
-				{
-					continue;
-				}
-				const float T = FMath::Pow(Rng.FRand(), 2.5f);
-				const float RockR = RingParticleMinRadiusCm * FMath::Pow(FMath::Max(RingParticleMaxRadiusCm / RingParticleMinRadiusCm, 1.f), T);
-				const FRotator Rot(Rng.FRandRange(0.f, 360.f), Rng.FRandRange(0.f, 360.f), Rng.FRandRange(0.f, 360.f));
-				PerLayer[Rng.RandRange(0, RingRocks.Num() - 1)].Add(FTransform(Rot, P - OriginCm, FVector(RockR / SlonkRocks::UnitRadius)));
+				UPlanetInstancesComponent* P = NewObject<UPlanetInstancesComponent>(this, *FString::Printf(TEXT("RingRocks%d_%d"), T, V), RF_Transient);
+				P->SetNumCustomDataFloats(SlonkScatter::NumCustomFloats);
+				P->SetupAttachment(RingFrame);
+				P->CastShadow = false;
+				P->bCastDynamicShadow = false;
+				P->SetStaticMesh(SlonkRocks::GetRockMesh(V));
+				if (Mat) { P->SetMaterial(0, Mat); }
+				P->RegisterComponent();
+				RingRocks.Add(P);
 			}
 		}
+		for (int32 T = 0; T < RingTiers; ++T) { RingTierCell[T] = FIntVector(TNumericLimits<int32>::Max()); }
 	}
-	for (int32 L = 0; L < RingRocks.Num(); ++L)
+	const float Thick = RingThicknessFraction * (float)R;
+	const int32 SeedBase = (int32)(Style.RingSeed * 1000.f);
+	bool bRebuilt = false;
+	for (int32 TI = 0; TI < RingTiers; ++TI)
 	{
-		RingRocks[L]->ClearInstances();
-		if (PerLayer[L].Num() > 0)
+		const FTier& Tier = Tiers[TI];
+		const TObjectPtr<UPlanetInstancesComponent>* Sets = &RingRocks[TI * SlonkRocks::NumVariants];
+		// (A tier whose cells the camera crosses faster than it could see its rocks, four of them since the last update, is
+		// let go until it slows: at impulse the pebbles would be built again every update for nothing.)
+		const bool bTooFast = bRingLastLocal && FVector::Dist2D(Local, RingLastLocal) > 4.0 * Tier.Cell;
+		if (!TierNear(Tier) || Tier.PerCell <= 0 || bTooFast)
 		{
-			RingRocks[L]->AddInstances(PerLayer[L], false, false);
+			if (RingTierRocks[TI] > 0) { for (int32 V = 0; V < SlonkRocks::NumVariants; ++V) { Sets[V]->ClearPieces(); } RingTierRocks[TI] = 0; }
+			RingTierCell[TI] = FIntVector(TNumericLimits<int32>::Max());
+			continue;
 		}
-		RingRocks[L]->SetVisibility(!bBeyondHorizon);
+		// Columns over the ring plane: the sheet is only a few km thick, so rocks are placed in z by a gaussian rather
+		// than wasted uniformly through a 3D cell.
+		const FIntVector Cell(FMath::FloorToInt(Local.X / Tier.Cell), FMath::FloorToInt(Local.Y / Tier.Cell), 0);
+		if (RingTierCell[TI].X != TNumericLimits<int32>::Max())
+		{
+			// The planet's spin drags the field past a resting ship; only rebuild once it has drifted well off centre.
+			const FVector Centre = (FVector(RingTierCell[TI]) + FVector(0.5, 0.5, 0.0)) * Tier.Cell;
+			if (FVector::Dist2D(Local, Centre) / Tier.Cell < 2.0) { continue; }
+		}
+		// Instances are relative to the centre cell's origin (the ring frame is unscaled, so this is in cm): within the
+		// field's reach, which keeps them in a float's centimetres.
+		const FVector OriginCm = FVector(Cell) * Tier.Cell;
+		TArray<FTransform> PerSet[SlonkRocks::NumVariants];
+		// (Each tier's cells hash apart: the same cell index in two tiers is not the same rocks.)
+		const uint32 TierSalt = HashCombine(GetTypeHash(SeedBase), GetTypeHash(TI * 7919));
+		for (int32 Y = -Range; Y <= Range; ++Y)
+		{
+			for (int32 X = -Range; X <= Range; ++X)
+			{
+				const FIntVector Key = Cell + FIntVector(X, Y, 0);
+				const FVector CellMin = FVector(Key) * Tier.Cell;
+				const uint32 Hash = HashCombine(HashCombine(GetTypeHash(Key.X), GetTypeHash(Key.Y)), TI == 1 ? GetTypeHash(SeedBase) : TierSalt);
+				FRandomStream Rng(static_cast<int32>(Hash));
+				for (int32 i = 0; i < Tier.PerCell; ++i)
+				{
+					const float Gz = (Rng.FRand() + Rng.FRand() + Rng.FRand() - 1.5f) * 1.2f; // ~gaussian, sigma ~0.6
+					const FVector P = CellMin + FVector(Rng.FRand() * Tier.Cell, Rng.FRand() * Tier.Cell, Gz * Thick);
+					const float Rad = (float)(FMath::Sqrt(P.X * P.X + P.Y * P.Y) / R);
+					const float Xf = (Rad - Style.RingInner) / FMath::Max(Style.RingOuter - Style.RingInner, 0.05f);
+					if (Rng.FRand() > RingDensityAt(Xf))
+					{
+						continue;
+					}
+					const float T = FMath::Pow(Rng.FRand(), 2.5f);
+					const float RockR = Tier.MinR * FMath::Pow(FMath::Max(Tier.MaxR / Tier.MinR, 1.f), T);
+					const FRotator Rot(Rng.FRandRange(0.f, 360.f), Rng.FRandRange(0.f, 360.f), Rng.FRandRange(0.f, 360.f));
+					PerSet[Rng.RandRange(0, SlonkRocks::NumVariants - 1)].Add(FTransform(Rot, P - OriginCm, FVector(RockR / SlonkRocks::UnitRadius)));
+				}
+			}
+		}
+		int32 N = 0;
+		for (int32 V = 0; V < SlonkRocks::NumVariants; ++V)
+		{
+			Sets[V]->SetRelativeLocation(OriginCm);
+			if (PerSet[V].Num() > 0) { Sets[V]->SetPieces(PerSet[V], {}); } else { Sets[V]->ClearPieces(); }
+			N += PerSet[V].Num();
+		}
+		RingTierCell[TI] = Cell;
+		RingTierRocks[TI] = N;
+		bRebuilt = true;
 	}
-	UE_LOG(LogTemp, Log, TEXT("PlanetBody %s: ring particles rebuilt, %d rocks"), *GetName(), PerLayer[0].Num() + (PerLayer.Num() > 1 ? PerLayer[1].Num() : 0));
-	RingParticleCell = Cell;
+	RingLastLocal = Local;
+	bRingLastLocal = true;
+	for (UPlanetInstancesComponent* P : RingRocks) { P->SetVisibility(!bBeyondHorizon); }
+	if (RingCarrier) { RingCarrier->SetVisibility(!bBeyondHorizon); }
+	if (bRebuilt)
+	{
+		UE_LOG(LogTemp, Log, TEXT("PlanetBody %s: ring particles rebuilt, %d + %d + %d rocks (near, mid, far)"), *GetName(), RingTierRocks[0], RingTierRocks[1], RingTierRocks[2]);
+	}
 	bRingParticlesActive = true;
 }
 

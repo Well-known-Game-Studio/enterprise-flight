@@ -22,6 +22,7 @@ class UPlanetFaunaComponent;
 class UStaticMeshComponent;
 class USphereComponent;
 class UDynamicMeshComponent;
+class UPlanetInstancesComponent;
 class UMaterialInstanceDynamic;
 class UTexture2D;
 class UHierarchicalInstancedStaticMeshComponent;
@@ -163,6 +164,20 @@ struct FPlanetStyle
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Atmosphere") float SkyShellScale = 1.f;
 };
 
+/** A planet's second tick, after the camera has moved this frame (TG_PostUpdateWork): its ground chosen for the view.
+ *  The world turns in its first tick (before the walker and ship it carries move with it); the view it is seen from is
+ *  only known once the camera has followed them, and chunks chosen from the last frame's view were metres off it,
+ *  enough to flip a chunk between levels from one frame to the next. */
+USTRUCT()
+struct FPlanetViewTickFunction : public FTickFunction
+{
+	GENERATED_BODY()
+	class APlanetBody* Target = nullptr;
+	virtual void ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) override;
+	virtual FString DiagnosticMessage() override { return TEXT("FPlanetViewTickFunction"); }
+};
+template<> struct TStructOpsTypeTraits<FPlanetViewTickFunction> : public TStructOpsTypeTraitsBase2<FPlanetViewTickFunction> { enum { WithCopy = false }; };
+
 UCLASS()
 class SLONK_API APlanetBody : public AActor, public IFarBody
 {
@@ -181,7 +196,11 @@ public:
 	virtual void PostEditMove(bool bFinished) override;
 #endif
 	virtual void Tick(float DeltaTime) override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void PreRegisterAllComponents() override;
+	/** The ground, the animals and the towns chosen for this frame's view (FPlanetViewTickFunction). */
+	void TickView(float DeltaTime);
+	FPlanetViewTickFunction ViewTick;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> Body;
@@ -460,7 +479,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Rings")
 	float RingParticleMaxPlaneDistanceRadii = 0.25f;
 
-	/** Edge of one ring particle cell (cm). */
+	/** Edge of one ring particle cell (cm), in the middle of the three tiers of rocks (the near tier's cells are a tenth
+	 *  of it, the far tier's ten times it: see UpdateRingParticles). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Rings")
 	double RingParticleCellCm = 1.5e7;
 
@@ -566,7 +586,18 @@ private:
 	UPROPERTY() TObjectPtr<UTexture2D> RingProfileTexture;
 	/** Tilted with the body; turns at RingOrbitRateScale times the body's spin so the rocks visibly orbit. */
 	UPROPERTY() TObjectPtr<USceneComponent> RingFrame;
-	UPROPERTY() TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> RingRocks;
+	/** The ring rocks: GPU-only instances (UPlanetInstancesComponent, as the terrain's rocks and plants), one set a
+	 *  rock shape per tier (RingTiers x SlonkRocks::NumVariants, tier-major), each tier a field of cells round the camera
+	 *  moved as a whole; and the primitive every frame's write of them goes through (a giant has no terrain to carry it). */
+	UPROPERTY() TArray<TObjectPtr<UPlanetInstancesComponent>> RingRocks;
+	UPROPERTY() TObjectPtr<UPlanetInstancesComponent> RingCarrier;
+	static constexpr int32 RingTiers = 3;
+	/** Each tier's centre cell as last built (max when not built). */
+	FIntVector RingTierCell[RingTiers];
+	int32 RingTierRocks[RingTiers] = { 0, 0, 0 };
+	/** The camera in the ring frame at the last update (cm), and whether there was one: how fast it crosses the cells. */
+	FVector RingLastLocal = FVector::ZeroVector;
+	bool bRingLastLocal = false;
 	float SpinAccumDeg = 0.f;
 	/**
 	 * The spin is held while the player is near the surface, if asked (slonk.Planet.HoldSpin 1, within
@@ -583,7 +614,6 @@ private:
 	float RingProfileSeed = -1.f;
 	float RingProfileDetail = -1.f;
 	bool bRingParticlesActive = false;
-	FIntVector RingParticleCell = FIntVector(TNumericLimits<int32>::Max());
 	bool bPatchesActive = false;
 	bool bRingsBuilt = false;
 	float RingsBuiltInner = 0.f;

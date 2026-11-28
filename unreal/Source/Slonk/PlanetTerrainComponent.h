@@ -36,6 +36,10 @@ public:
 	/** A chunk splits while the camera is closer than this many chunk edges. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Terrain")
 	float SplitFactor = 1.6f;
+	/** A split chunk merges back only this much further off than it split at, so a view on the line between two levels
+	 *  does not flip them from frame to frame. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Terrain", meta = (ClampMin = "1", ClampMax = "2"))
+	float SplitHysteresis = 1.2f;
 
 	/** Finest cell the quadtree will go to, cm. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Terrain")
@@ -247,6 +251,8 @@ private:
 		UDynamicMeshComponent* Mesh = nullptr;
 		bool bReady = false;
 		bool bBuilding = false;
+		/** Its children are what is drawn (it was split): it merges again only further off than it split (SplitHysteresis). */
+		bool bSplitShown = false;
 		TSharedPtr<FBuildResult, ESPMode::ThreadSafe> Result;
 		UE::Tasks::TTask<void> Task;
 		uint32 LastWanted = 0;
@@ -381,6 +387,9 @@ private:
 	bool bTerrainVisible = true;
 	bool bConfigured = false;
 	int32 VisibleChunks = 0;
+	/** Chunks and sets shown or hidden since FlipsSince (slonk.Terrain.LogFlips). */
+	int32 ChunkFlips = 0;
+	double FlipsSince = 0.0;
 	int32 BuiltChunks = 0;
 	int32 PendingBuilds = 0;
 	int32 DeepestVisible = 0;

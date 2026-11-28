@@ -10,6 +10,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "PlanetBody.h"
+#include "PlanetTerrainComponent.h"
 #include "SlonkMaterials.h"
 #include "UObject/ConstructorHelpers.h"
 #include "NiagaraComponent.h"
@@ -121,6 +122,8 @@ void AStarBody::ApplyAppearance()
 		if (Body->GetMaterial(0) != StarMID) { Body->SetMaterial(0, StarMID); }
 		StarMID->SetVectorParameterValue(TEXT("StarColor"), StarColor);
 		StarMID->SetScalarParameterValue(TEXT("Intensity"), Intensity);
+		StarMID->SetScalarParameterValue(TEXT("DiscScale"), BodyDiscScale);
+		LastBodyGain = -1.f;   // (the tick sets the gain on it again)
 		StarMID->SetScalarParameterValue(TEXT("LimbDarkening"), LimbDarkening);
 		StarMID->SetScalarParameterValue(TEXT("GranuleScale"), GranuleScale);
 		StarMID->SetScalarParameterValue(TEXT("Activity"), Activity);
@@ -129,6 +132,21 @@ void AStarBody::ApplyAppearance()
 		// hold it.
 		StarMID->SetScalarParameterValue(TEXT("Tide"), Tide);
 		Body->SetBoundsScale(1.f + Tide);
+	}
+	if (Surface)
+	{
+		// The surface's own material carries the photosphere too, its relief on: the same star, chunk by chunk.
+		Surface->SetVectorParameter(TEXT("StarColor"), StarColor);
+		Surface->SetScalarParameter(TEXT("Intensity"), Intensity);
+		Surface->SetScalarParameter(TEXT("DiscScale"), BodyDiscScale);
+		Surface->SetScalarParameter(TEXT("LimbDarkening"), LimbDarkening);
+		Surface->SetScalarParameter(TEXT("GranuleScale"), GranuleScale);
+		Surface->SetScalarParameter(TEXT("Activity"), Activity);
+		Surface->SetScalarParameter(TEXT("Seed"), (float)(GetTypeHash(StarName) % 997u));
+		Surface->SetScalarParameter(TEXT("Chunked"), 1.f);
+		Surface->SetScalarParameter(TEXT("Relief"), (float)(GetRadiusCm() * ReliefFraction));
+		Surface->SetTerrainVisible(!bBeyondHorizon && UsesSurface());
+		if (Body) { Body->SetVisibility(!bBeyondHorizon && !bBlackHole && !UsesSurface()); }
 	}
 	if (CoronaMID)
 	{
@@ -145,6 +163,38 @@ void AStarBody::ApplyAppearance()
 		CoronaMID->SetScalarParameterValue(TEXT("Seed"), (float)(GetTypeHash(StarName) % 997u));
 	}
 	ApplySurroundings();
+}
+
+void AStarBody::EnsureSurface()
+{
+	UWorld* World = GetWorld();
+	if (Surface || !World || !World->IsGameWorld() || !Body) { return; }
+	UMaterialInterface* Mat = SlonkMaterials::LoadOrFallback(StarMaterial, TEXT("StarSurface"));
+	if (!Mat) { return; }
+	Surface = NewObject<UPlanetTerrainComponent>(this, TEXT("Surface"), RF_Transient);
+	// Coarse enough to be cheap from across the system and fine to a few kilometres close in (cells of about a
+	// kilometre at the finest: a granule is thousands across); no shadows from a star, no rocks on it.
+	Surface->GridSteps = 48;
+	Surface->MinCellCm = 1.0e5f;
+	Surface->MaxDepth = 16;
+	Surface->ShadowCastEdgeCm = 0.f;
+	Surface->ParkedBudget = 96;
+	Surface->SetScatterOptions(false, 0.f, false, 0.f, FCivilization());
+	Surface->SetupAttachment(Body);
+	Surface->RegisterComponent();
+	FPlanetTerrainParams P;
+	P.RadiusCm = GetRadiusCm();
+	P.bBareSphere = true;
+	// (The relief the material raises, a little over: the horizon and the chunks' boxes leave room for it.)
+	P.ReliefCm = GetRadiusCm() * ReliefFraction * 1.2;
+	Surface->Configure(P, Mat);
+	UE_LOG(LogTemp, Log, TEXT("Star %s: its surface on the terrain's chunks, relief %.0f km"), *StarName, GetRadiusCm() * ReliefFraction / 1.0e5);
+}
+
+void AStarBody::SetPhotosphereScalar(FName Name, float Value)
+{
+	if (StarMID) { StarMID->SetScalarParameterValue(Name, Value); }
+	if (Surface) { Surface->SetScalarParameter(Name, Value); }
 }
 
 void AStarBody::ApplySurroundings()
@@ -295,7 +345,8 @@ void AStarBody::SetBeyondHorizon(bool bBeyond)
 		SetIsTemporarilyHiddenInEditor(bBeyond);
 	}
 #endif
-	if (Body) { Body->SetVisibility(!bBeyond && !bBlackHole); }
+	if (Body) { Body->SetVisibility(!bBeyond && !bBlackHole && !UsesSurface()); }
+	if (Surface) { Surface->SetTerrainVisible(!bBeyond && UsesSurface()); }
 	if (Corona) { Corona->SetVisibility(!bBeyond && !bBlackHole); }
 	if (bBlackHole && LensVolume) { LensVolume->SetVisibility(true); }
 	// (A young star's disk and jets, and a shell, stay: they are placed for the camera, PlaceSurroundings.)
@@ -320,6 +371,7 @@ void AStarBody::PreRegisterAllComponents()
 void AStarBody::BeginPlay()
 {
 	Super::BeginPlay();
+	EnsureSurface();
 	ApplyAppearance();
 	// Its ejecta: one component at the centre, in cm about it (absolute scale: the body's is the radius), turning
 	// with the star. Game worlds only.
@@ -434,8 +486,16 @@ void AStarBody::Tick(float DeltaTime)
 		const FVector ToCam = ViewLoc - GetActorLocation();
 		const double Dist = ToCam.Size();
 		PlaceSurroundings(ViewLoc);
-		// Past the hand-over distance the distant-star sprite on the player takes over.
-		const bool bNear = Dist < FarSpriteDistanceCm;
+		// The surface's chunks chosen for the camera.
+		if (UsesSurface() && !bBeyondHorizon) { Surface->UpdateView(ViewLoc, ViewLoc); }
+		// Over the hand-over band the distant-star stand-in on the player takes over (see GlowHandStartCm): the body
+		// brightens to meet its disc, the corona fades as its glow comes in.
+		if (StarMID && !bBlackHole)
+		{
+			const float Gain = BodyGainAt(Dist);
+			if (!FMath::IsNearlyEqual(Gain, LastBodyGain, 1.0e-3f)) { SetPhotosphereScalar(TEXT("Intensity"), Intensity * Gain); LastBodyGain = Gain; }
+		}
+		const bool bNear = Dist < GlowHandEndCm;
 		if (Corona->IsVisible() != (bNear && !bBeyondHorizon))
 		{
 			Corona->SetVisibility(bNear && !bBeyondHorizon && !bBlackHole);
@@ -454,7 +514,7 @@ void AStarBody::Tick(float DeltaTime)
 				// so the star reads as a star from across the system instead of a dim dot.
 				CoronaMID->SetScalarParameterValue(TEXT("DiscFraction"), (float)(GetRadiusCm() * 2.0 / Width));
 				const float Radii = (float)(Dist / GetRadiusCm());
-				CoronaMID->SetScalarParameterValue(TEXT("Intensity"), CoronaIntensity * FMath::Clamp(Radii / 8.f, 1.f, 40.f));
+				CoronaMID->SetScalarParameterValue(TEXT("Intensity"), CoronaIntensity * FMath::Clamp(Radii / 8.f, 1.f, 40.f) * (1.f - FarGlowWeight(Dist)));
 				// Close in, the corona's structure; from across the system, the halo and rays an eye sees. Crossed between
 				// twenty and sixty radii. And the star's north, so what stands on the limb stays put on the star.
 				CoronaMID->SetScalarParameterValue(TEXT("Near"), 1.f - FMath::SmoothStep(20.f, 60.f, Radii));

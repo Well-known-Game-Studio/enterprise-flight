@@ -13,6 +13,7 @@ class USphereComponent;
 class UMaterialInstanceDynamic;
 class UNiagaraComponent;
 class UNiagaraSystem;
+class UPlanetTerrainComponent;
 
 UCLASS()
 class SLONK_API AStarBody : public AActor, public IFarBody
@@ -139,11 +140,44 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Star|Materials") TSoftObjectPtr<UMaterialInterface> CoronaMaterial;
 
 	/**
-	 * Beyond this camera distance (cm) the star's own glow sprite is hidden and the player's
-	 * UDistantStarsComponent draws a correctly sized stand-in inside the ship's star sphere instead
-	 * (the star sphere is opaque, so the real star is invisible from further out).
+	 * The hand-over between the star drawn as itself (its body and its near corona) and the stand-in the player's
+	 * UDistantStarsComponent draws inside the ship's star sphere (opaque at 5e11 cm, so the real star cannot be seen
+	 * from further out). It is spread over a band of distances so that nothing pops:
+	 *  - the stand-in's glow comes in from GlowHandStartCm as the star's own corona goes, by GlowHandEndCm;
+	 *  - the body, opaque, is the disc while it is drawn: the stand-in leaves its own disc out until the body's near
+	 *    side is past its plane (4e11 from the camera, DistantStars' SpriteDistance), then fades its disc in over the
+	 *    body (DiscHandStartCm to DiscHandEndCm, the near side's distance) before the star sphere hides the body;
+	 *  - the body brightens toward the hand-over (HandBodyGain) to meet the stand-in's disc, which is drawn in the
+	 *    body's own colour and brightness there, and true to size, and only past the hand-over grows back to the far
+	 *    look (enlarged, brighter, paler) by DistantStars' ScaleFullDistance.
 	 */
-	static constexpr double FarSpriteDistanceCm = 2.5e11;
+	static constexpr double GlowHandStartCm = 2.0e11;
+	static constexpr double GlowHandEndCm = 4.5e11;
+	static constexpr double DiscHandStartCm = 4.05e11;
+	static constexpr double DiscHandEndCm = 4.9e11;
+	static constexpr float HandBodyGain = 4.0f;
+	/** The surface close to: the planets' quadtree of chunks (UPlanetTerrainComponent) as a bare sphere, fine where the
+	 *  camera is, carrying the photosphere with its relief (its granules domed over their lanes, its spots' umbrae sunk)
+	 *  ReliefFraction of the radius high, raised by the material as the chunks grow fine enough to carry it. Made in a
+	 *  game world; the plain sphere (Body) stays for the editor, for collision, and for a star drawn into a teardrop or
+	 *  a black hole, which have none. */
+	UPROPERTY(Transient) TObjectPtr<UPlanetTerrainComponent> Surface;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Star") float ReliefFraction = 0.0004f;
+	bool UsesSurface() const { return Surface && !bBlackHole && Tide <= 0.f; }
+	/** The photosphere material's DiscScale (its brightness against Intensity), set on it from here. */
+	static constexpr float BodyDiscScale = 0.3f;
+	/** How much of the glow (0..1) is the stand-in's at a camera distance; the star's own corona has the rest. */
+	static float FarGlowWeight(double DistCm) { return (float)FMath::SmoothStep(GlowHandStartCm, GlowHandEndCm, DistCm); }
+	/** How much of the disc (0..1) is the stand-in's, at a camera distance from a star of that radius. */
+	static float FarDiscWeight(double DistCm, double RadiusCm) { return (float)FMath::SmoothStep(DiscHandStartCm, DiscHandEndCm, DistCm - RadiusCm); }
+	/** From the hand-over (0) to the far look (1, at FullCm): the stand-in's size, colour and brightness follow it. */
+	static double FarLookBlend(double DistCm, double RadiusCm, double FullCm)
+	{
+		const double Start = DiscHandEndCm + RadiusCm;
+		return FMath::Clamp((DistCm - Start) / FMath::Max(FullCm - Start, 1.0), 0.0, 1.0);
+	}
+	/** The body's brightness gain at a camera distance: 1 close in, HandBodyGain where its disc hands over. */
+	float BodyGainAt(double DistCm) const { return FMath::Lerp(1.f, HandBodyGain, (float)FMath::SmoothStep(1.2e11, DiscHandStartCm + GetRadiusCm(), DistCm)); }
 
 	UFUNCTION(BlueprintPure, Category = "Star")
 	double GetRadiusCm() const { return FMath::Max(RadiusKm, 1.f) * 100000.0; }
@@ -190,4 +224,9 @@ private:
 	int32 SettleTicks = 3;
 	bool bBeyondHorizon = false;
 	float MeshUnitRadius = 50.f;
+	/** The body's brightness gain last set on its material (BodyGainAt), -1 when it must be set again. */
+	float LastBodyGain = -1.f;
+	/** Makes the surface (a game world, once) and gives it the photosphere's parameters. */
+	void EnsureSurface();
+	void SetPhotosphereScalar(FName Name, float Value);
 };

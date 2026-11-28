@@ -112,7 +112,7 @@ void UDistantStarsComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 		}
 		const FVector To = Star->GetActorLocation() - Here;
 		const double Dist = To.Size();
-		if (Dist <= AStarBody::FarSpriteDistanceCm || Dist < 1.0)
+		if (Dist <= AStarBody::GlowHandStartCm || Dist < 1.0)
 		{
 			continue;
 		}
@@ -123,7 +123,8 @@ void UDistantStarsComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 
 		// True angular diameter of the photosphere, projected onto the sprite distance.
 		const double StarRadius = Star->GetRadiusCm();
-		const double Blend = FMath::Clamp((Dist - AStarBody::FarSpriteDistanceCm) / FMath::Max(ScaleFullDistance - AStarBody::FarSpriteDistanceCm, 1.0), 0.0, 1.0);
+		// True to size, colour and brightness where it takes over from the star itself; the far look further out.
+		const double Blend = AStarBody::FarLookBlend(Dist, StarRadius, ScaleFullDistance);
 		const double SizeScale = FMath::Lerp(1.0, (double)ApparentSizeScale, Blend);
 		const double DiscWidth = 2.0 * StarRadius / Dist * SpriteDistance * SizeScale;
 		const double FarRatio = FMath::Clamp(FarDimStartCm / Dist, 0.0, 1.0);
@@ -144,13 +145,17 @@ void UDistantStarsComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 		if (Mid)
 		{
 			Mid->SetScalarParameterValue(TEXT("DiscFraction"), (float)(DiscWidth / Width));
-			Mid->SetScalarParameterValue(TEXT("DiscFill"), 1.f);
-			Mid->SetScalarParameterValue(TEXT("DiscIntensity"), Star->Intensity);
+			// The disc: none while the body is drawn in front of this plane, then faded in over it; in the body's colour
+			// (its material deepens it) and brightness at the hand-over, the far look's past it.
+			const float B = (float)Blend;
+			Mid->SetScalarParameterValue(TEXT("DiscFill"), AStarBody::FarDiscWeight(Dist, StarRadius));
+			Mid->SetScalarParameterValue(TEXT("DiscIntensity"), Star->Intensity * FMath::Lerp(AStarBody::BodyDiscScale * AStarBody::HandBodyGain, 1.f, B));
 			Mid->SetScalarParameterValue(TEXT("DiscLimbDarkening"), Star->LimbDarkening);
-			Mid->SetVectorParameterValue(TEXT("StarColor"), Star->StarColor);
+			const FLinearColor Deep(FMath::Pow(FMath::Clamp(Star->StarColor.R, 0.f, 1.f), 2.2f), FMath::Pow(FMath::Clamp(Star->StarColor.G, 0.f, 1.f), 2.2f), FMath::Pow(FMath::Clamp(Star->StarColor.B, 0.f, 1.f), 2.2f));
+			Mid->SetVectorParameterValue(TEXT("StarColor"), FMath::Lerp(Deep, Star->StarColor, B));
 			Mid->SetVectorParameterValue(TEXT("CoronaColor"), FarColor);
 			Mid->SetScalarParameterValue(TEXT("Falloff"), Star->CoronaFalloff);
-			Mid->SetScalarParameterValue(TEXT("Intensity"), Star->CoronaIntensity * GlowIntensityScale * (float)FarGlow);
+			Mid->SetScalarParameterValue(TEXT("Intensity"), Star->CoronaIntensity * GlowIntensityScale * (float)FarGlow * AStarBody::FarGlowWeight(Dist));
 		}
 	}
 	// Nebulae: a soft glow in the cloud's own colours at its true angular size (the glow reaching about the cloud's

@@ -978,12 +978,12 @@ void AStarshipPawn::UpdateWarpPostProcess()
 				const double R = BestStar->GetRadiusCm();
 				double Disc = FMath::Asin(FMath::Min(R / Dist, 1.0));
 				double GlowR = Disc * 2.5;
-				if (Dist > AStarBody::FarSpriteDistanceCm && DistantStars)
+				if (Dist > AStarBody::GlowHandStartCm && DistantStars)
 				{
 					// Beyond the mesh hand-over the sun on screen is the distant-star sprite, which is enlarged for
 					// legibility; draw the synthesised one the same size so it does not shrink when aberration
 					// carries its true bearing out of the frame.
-					const double Blend = FMath::Clamp((Dist - AStarBody::FarSpriteDistanceCm) / FMath::Max(DistantStars->ScaleFullDistance - AStarBody::FarSpriteDistanceCm, 1.0), 0.0, 1.0);
+					const double Blend = AStarBody::FarLookBlend(Dist, R, DistantStars->ScaleFullDistance);
 					Disc = R / Dist * FMath::Lerp(1.0, (double)DistantStars->ApparentSizeScale, Blend);
 					GlowR = FMath::Max(Disc * (1.0 + DistantStars->GlowRadii), (double)DistantStars->MinAngularSize * 0.5);
 				}
@@ -3224,6 +3224,36 @@ void AStarshipPawn::ProcessDebugCommand()
 			}
 		}
 		if (Best) { Best->Tide = FMath::Clamp(Arg(2, 0.4f), 0.f, 1.f); Best->ApplyAppearance(); }
+	}
+	else if (Op == TEXT("ring"))
+	{
+		// ring [fraction across] [km above the plane] [degrees round] [degrees to look in]: dev, the ship placed in the nearest
+		// ringed world's ring (0 its inner edge, 1 its outer), facing along it (the last turns the look in toward the world).
+		APlanetBody* Best = nullptr; double BestD = TNumericLimits<double>::Max();
+		for (TActorIterator<APlanetBody> It(GetWorld()); It; ++It)
+		{
+			if (!It->Style.bRings || !It->Body) { continue; }
+			const double D = FVector::DistSquared(It->GetActorLocation(), GetActorLocation());
+			if (D < BestD) { BestD = D; Best = *It; }
+		}
+		if (Best)
+		{
+			const double R = Best->GetRadiusCm();
+			const double Across = FMath::Lerp((double)Best->Style.RingInner, (double)Best->Style.RingOuter, (double)FMath::Clamp(Arg(1, 0.5f), 0.f, 1.f)) * R;
+			const double A = FMath::DegreesToRadians((double)Arg(3, 0.f));
+			const FQuat Q = Best->Body->GetComponentQuat();
+			const FVector At = Best->GetActorLocation() + Q.RotateVector(FVector(Across * FMath::Cos(A), Across * FMath::Sin(A), Arg(2, 2.f) * 1.0e5));
+			const FVector Along = Q.RotateVector(FVector(-FMath::Sin(A), FMath::Cos(A), 0.0));
+			const FVector In = (Best->GetActorLocation() - At).GetSafeNormal();
+			const double Turn = FMath::DegreesToRadians((double)Arg(4, 0.f));
+			const FVector Look = (Along * FMath::Cos(Turn) + In * FMath::Sin(Turn)).GetSafeNormal();
+			if (WarpDrive && WarpDrive->IsWarpEngaged()) { WarpDrive->DisengageWarp(); }
+			if (Movement) { Movement->SetThrottle(0.0); Movement->Velocity = FVector::ZeroVector; Movement->AngularVelocity = FRotator::ZeroRotator; Movement->SetWarp(false, 0.0); }
+			SetActorLocationAndRotation(At, Look.Rotation(), false, nullptr, ETeleportType::TeleportPhysics);
+			if (UFloatingOriginComponent* Origin = ASlonkGameMode::FindFloatingOrigin(GetWorld())) { Origin->ShiftWorld(-GetActorLocation()); }
+			FreeLookAngles = FVector2D::ZeroVector;
+			UE_LOG(LogTemp, Log, TEXT("ring: in %s's ring at %.2f R, %.1f km above its plane"), *Best->GetDisplayName(), Across / R, Arg(2, 2.f));
+		}
 	}
 	else if (Op == TEXT("star") && ArgStr(1) == TEXT("hole"))
 	{
