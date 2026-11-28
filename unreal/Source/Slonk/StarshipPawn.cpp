@@ -1834,9 +1834,11 @@ void AStarshipPawn::UpdateCameras(float DeltaTime)
 		const float Pitch = 8.f * FMath::Sin(OrbitAngle * 0.02f);
 		OrbitPivot->SetRelativeRotation(FRotator(Pitch, OrbitAngle, 0.f));
 		const float OrbitDistance = LengthCm * CinematicDistanceFactor * (1.f + 0.4f * Streak);
-		const FVector OrbitOffset(-OrbitDistance, 0.0, OrbitDistance * 0.18);
+		FVector OrbitOffset(-OrbitDistance, 0.0, OrbitDistance * 0.18);
+		FRotator OrbitRot = (-OrbitOffset).Rotation();
+		LiftCameraOffGround(OrbitOffset, OrbitRot, OrbitOffset.Size(), DeltaTime);
 		CinematicCamera->SetRelativeLocation(OrbitOffset + ShakeOffset * Amp * LengthCm * 0.005f);
-		CinematicCamera->SetRelativeRotation((-OrbitOffset).Rotation() + FRotator(0.f, 0.f, ShakeRoll * 0.3f));
+		CinematicCamera->SetRelativeRotation(OrbitRot + FRotator(0.f, 0.f, ShakeRoll * 0.3f));
 		CinematicCamera->SetFieldOfView(CinematicFOV + 6.f * Flash);
 		break;
 	}
@@ -1870,12 +1872,38 @@ void AStarshipPawn::UpdateCameras(float DeltaTime)
 		}
 		default: Off = FVector(0.0, 0.0, -D); Rot = FRotator(90.f, 0.f, 0.f); break;
 		}
+		// Aimed at the ship's middle (the stern view at its door), from wherever the ground lets it stand.
+		LiftCameraOffGround(Off, Rot, CameraMode == EStarshipCameraMode::Stern ? 0.28 * D : (double)D, DeltaTime);
 		CinematicCamera->SetRelativeLocation(Off + ShakeOffset * Amp * LengthCm * 0.005f);
 		CinematicCamera->SetRelativeRotation(Rot + FRotator(0.f, 0.f, ShakeRoll * 0.3f));
 		CinematicCamera->SetFieldOfView(CinematicFOV + 6.f * Flash);
 		break;
 	}
 	}
+}
+
+bool AStarshipPawn::LiftCameraOffGround(FVector& Off, FRotator& Rot, double AimDistCm, float DeltaTime)
+{
+	// The terrain chunks carry no collision, so nothing stops a camera standing off the ship from being inside the
+	// ground: off the port beam beside a cliff, under a ship hovering low. As the chase arm's pivot is lifted, the lens is
+	// raised along the world's radial to clear the surface by a few tens of metres, turned to look where it looked; the
+	// lift lets go only as fast as the clearance allows, so a camera crossing broken ground does not bob.
+	const APlanetBody* Ground = Movement ? Cast<APlanetBody>(Movement->GroundBody.Get()) : nullptr;
+	if (!Ground || !OrbitPivot) { OutsideCameraLiftCm = 0.0; return false; }
+	const FTransform& Pivot = OrbitPivot->GetComponentTransform();
+	const FVector Cam = Pivot.TransformPosition(Off);
+	const FVector Rv = Cam - Ground->GetActorLocation();
+	const double Dist = Rv.Size();
+	if (Dist <= 1.0) { return false; }
+	const FVector Radial = Rv / Dist;
+	const double Need = FMath::Max(0.0, Ground->GetSurfaceRadiusCm(Cam) + FMath::Max(GetShipLengthCm() * 0.15, 200.0) - Dist);
+	OutsideCameraLiftCm = Need >= OutsideCameraLiftCm ? Need : FMath::Max(Need, OutsideCameraLiftCm * (1.0 - FMath::Min(2.0 * DeltaTime, 1.0)));
+	if (OutsideCameraLiftCm <= 1.0) { OutsideCameraLiftCm = 0.0; return false; }
+	const FVector Aim = Pivot.TransformPosition(Off + Rot.Vector() * AimDistCm);
+	const FVector Lifted = Cam + Radial * OutsideCameraLiftCm;
+	Off = Pivot.InverseTransformPosition(Lifted);
+	Rot = Pivot.InverseTransformVectorNoScale(Aim - Lifted).Rotation();
+	return true;
 }
 
 void AStarshipPawn::SetStarFieldFade(float Fade)

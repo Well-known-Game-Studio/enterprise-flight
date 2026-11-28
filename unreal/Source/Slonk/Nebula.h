@@ -64,6 +64,8 @@ public:
 	virtual bool IsBeyondHorizon() const override { return bBeyondHorizon; }
 
 	virtual void OnConstruction(const FTransform& Transform) override;
+	/** Hides the cloud before any scene proxy exists when it is made past the horizon (a system dressed on arrival). */
+	virtual void PreRegisterAllComponents() override;
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
 
