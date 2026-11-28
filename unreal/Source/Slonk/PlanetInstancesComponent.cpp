@@ -1,4 +1,5 @@
 #include "PlanetInstancesComponent.h"
+#include "SlonkMaterials.h"
 
 #include "PlanetInstanceShaders.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -366,6 +367,23 @@ FPrimitiveSceneProxy* UPlanetInstancesComponent::CreateStaticMeshSceneProxy(Nani
 	UWorld* World = GetWorld();
 	if (!World || !World->Scene || !UseGPUScene(World->Scene->GetShaderPlatform())) { return nullptr; }
 	if (CheckPSOPrecachingAndBoostPriority() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached) { return nullptr; }
+	// Far past the render horizon (another star system's world, made at the start before it is hidden) the GPU's large
+	// world coordinates cannot hold the primitive's place: a float tile origin is kilometres off out there, and the
+	// engine's check of the matrix against it fails. Nothing so far is drawn, so it gets no proxy (it is made when it is
+	// shown, nearer); the first such is logged, to know whose.
+	{
+		const FVector At = GetComponentLocation();
+		if (At.GetAbsMax() > SlonkMaterials::RenderHorizonCm * 2.0)
+		{
+			static bool bLogged = false;
+			if (!bLogged)
+			{
+				bLogged = true;
+				UE_LOG(LogTemp, Log, TEXT("Planet instances: %s on %s is %.3g cm from the origin, past the render horizon: no proxy for it while it is"), *GetName(), *GetNameSafe(GetOwner()), At.GetAbsMax());
+			}
+			return nullptr;
+		}
+	}
 
 	FInstanceSceneDataBuffers Buffers(/*InbInstanceDataIsGPUOnly=*/true);
 	{

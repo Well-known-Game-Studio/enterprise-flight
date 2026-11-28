@@ -40,6 +40,12 @@ AWarpStreakFlash* AWarpStreakFlash::Spawn(UWorld* World, const FVector& Origin, 
 	{
 		return nullptr;
 	}
+	// A ship going to warp in another system is far past anything the view can draw (and past the place the GPU's large
+	// world coordinates can hold): no flash for it. The floating origin keeps the view near the world's origin.
+	if (Origin.GetAbsMax() > SlonkMaterials::RenderHorizonCm)
+	{
+		return nullptr;
+	}
 	const FVector Dir = Direction.GetSafeNormal();
 	const float Len = ShipLengthCm * 28.f;
 	// The engine cylinder runs along +Z, 100 cm long and 100 cm across, centred on its origin.

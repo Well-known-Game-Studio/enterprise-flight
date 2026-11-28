@@ -14,6 +14,8 @@
 #include "EngineUtils.h"
 #include "DrawDebugHelpers.h"
 #include "SlonkGameMode.h"
+#include "SlonkMaterials.h"
+#include "UObject/UObjectIterator.h"
 #include "FloatingOriginComponent.h"
 #include "Engine/BlendableInterface.h"
 #include "Components/BoxComponent.h"
@@ -3224,6 +3226,25 @@ void AStarshipPawn::ProcessDebugCommand()
 			}
 		}
 		if (Best) { Best->Tide = FMath::Clamp(Arg(2, 0.4f), 0.f, 1.f); Best->ApplyAppearance(); }
+	}
+	else if (Op == TEXT("farprims"))
+	{
+		// farprims: dev, the primitives with a render proxy past twice the render horizon (whose place the GPU's large
+		// world coordinates cannot hold), by class and owner.
+		int32 N = 0;
+		for (TObjectIterator<UPrimitiveComponent> It; It; ++It)
+		{
+			UPrimitiveComponent* P = *It;
+			if (!P || P->GetWorld() != GetWorld() || !P->IsRegistered() || !P->SceneProxy) { continue; }
+			const double D = P->GetComponentLocation().GetAbsMax();
+			if (D <= SlonkMaterials::RenderHorizonCm * 2.0) { continue; }
+			if (++N <= 30)
+			{
+				UE_LOG(LogTemp, Log, TEXT("farprims: %s %s on %s at %.3g cm (visible %d, owner hidden %d)"), *P->GetClass()->GetName(), *P->GetName(), *GetNameSafe(P->GetOwner()), D,
+					P->IsVisible() ? 1 : 0, P->GetOwner() && P->GetOwner()->IsHidden() ? 1 : 0);
+			}
+		}
+		UE_LOG(LogTemp, Log, TEXT("farprims: %d in all"), N);
 	}
 	else if (Op == TEXT("ring"))
 	{

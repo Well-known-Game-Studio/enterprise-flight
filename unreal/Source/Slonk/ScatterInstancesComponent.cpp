@@ -15,6 +15,23 @@ void UScatterInstancesComponent::SetPieces(const TArray<FTransform>& Transforms,
 	UpdateBounds();
 }
 
+void UScatterInstancesComponent::ChangePieces(TArray<int32> Remove, const TArray<FTransform>& Add)
+{
+	if (Remove.Num() > 0)
+	{
+		Remove.Sort([](int32 A, int32 B) { return A > B; });
+		RemoveInstances(Remove, true);
+	}
+	if (Add.Num() > 0)
+	{
+		const FBox Mesh = GetStaticMesh() ? GetStaticMesh()->GetBounds().GetBox() : FBox(FVector(-50.0), FVector(50.0));
+		for (const FTransform& T : Add) { LocalBox += Mesh.TransformBy(T); }
+		AddInstances(Add, false, false, false);
+	}
+	if (GetInstanceCount() == 0) { LocalBox.Init(); }
+	UpdateBounds();
+}
+
 void UScatterInstancesComponent::ClearPieces()
 {
 	LocalBox.Init();

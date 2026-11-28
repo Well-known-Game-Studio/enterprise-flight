@@ -125,6 +125,12 @@ FVector ASpaceVessel::ToWorld(const FVector& Universe) const
 	return Universe;
 }
 
+void ASpaceVessel::PlaceNow(const FVector& Location)
+{
+	SetActorLocation(Location);
+	SetBeyondHorizon(IsLocationBeyondHorizon(GetVisualLocation()));
+}
+
 void ASpaceVessel::PreRegisterAllComponents()
 {
 	Super::PreRegisterAllComponents();
@@ -967,7 +973,7 @@ void AProceduralStarship::RecallTo(const FVector& Loc, double Patrol)
 	WarpPhase = EShipWarpPhase::None; ResetImages(); SetMainVisible(true);
 	Velocity = FVector::ZeroVector; bHasWaypoint = false;
 	HomeLocation = Loc; HomeUniverse = ToUniverse(Loc); PatrolRadiusCm = Patrol;
-	SetActorLocation(Loc);
+	PlaceNow(Loc);
 	if (Root) { Root->ComponentVelocity = FVector::ZeroVector; }
 	if (Hull) { Hull->ComponentVelocity = FVector::ZeroVector; }
 }
@@ -982,7 +988,7 @@ void AProceduralStarship::SetAway(bool bAway)
 	SetActorTickEnabled(!bAway);
 	// Not a target while away: no lock finds her, and a lock held on her lets go.
 	if (bAway) { Tags.Remove(ASpaceTarget::TargetableTag); } else if (!bDying) { Tags.AddUnique(ASpaceTarget::TargetableTag); }
-	if (!bAway) { SetActorLocation(ToWorld(HomeUniverse)); bHasWaypoint = false; }
+	if (!bAway) { PlaceNow(ToWorld(HomeUniverse)); bHasWaypoint = false; }
 }
 
 void AProceduralStarship::WarpTo(const FVector& DestinationWorld)
@@ -1053,7 +1059,7 @@ void AProceduralStarship::BeginTravel()
 
 void AProceduralStarship::EndTravel()
 {
-	SetActorLocation(ToWorld(WarpEndUniverse));
+	PlaceNow(ToWorld(WarpEndUniverse));
 	WarpPhase = EShipWarpPhase::Arriving;
 	PhaseTimer = 0.f;
 	Velocity = FVector::ZeroVector;
@@ -1095,7 +1101,7 @@ void AProceduralStarship::TickWarp(float DeltaTime)
 	case EShipWarpPhase::Travelling:
 	{
 		const double S = FMath::Clamp(Now - WarpDepartTime, 0.0, WarpArriveTime - WarpDepartTime);
-		SetActorLocation(ToWorld(WarpStartUniverse) + WarpDirection * (WarpSpeed * S));
+		PlaceNow(ToWorld(WarpStartUniverse) + WarpDirection * (WarpSpeed * S));
 		Velocity = WarpDirection * WarpSpeed;
 		if (Root) { Root->ComponentVelocity = Velocity; }
 		if (Hull) { Hull->ComponentVelocity = Velocity; }

@@ -11,6 +11,9 @@
 #include "StarshipMovementComponent.h"
 #include "Engine/Engine.h"
 #include "StarshipPawn.h"
+#include "PlanetBody.h"
+#include "EngineUtils.h"
+#include "HAL/IConsoleManager.h"
 #include "PersonPawn.h"
 #include "StarshipWeaponsComponent.h"
 #include "SlonkUIRoot.h"
@@ -383,9 +386,43 @@ void AStarshipPlayerController::OnPossess(APawn* InPawn)
 	}
 }
 
+static TAutoConsoleVariable<int32> CVarGroundTSR(TEXT("slonk.AA.GroundTSR"), 1,
+	TEXT("Temporal super resolution (r.AntiAliasingMethod 4) with the view within slonk.AA.GroundTSRAltitudeKm of a world's ground, the project's own method elsewhere (1, the default); 0 leaves the method as the project sets it"));
+static TAutoConsoleVariable<float> CVarGroundTSRAltitudeKm(TEXT("slonk.AA.GroundTSRAltitudeKm"), 30.f,
+	TEXT("How high over a world with ground (km) the view keeps temporal super resolution (slonk.AA.GroundTSR); it lets go a fifth higher"));
+
+void AStarshipPlayerController::UpdateGroundAntiAliasing(float DeltaTime)
+{
+	AACheckIn -= DeltaTime;
+	if (AACheckIn > 0.f) { return; }
+	AACheckIn = 0.5f;
+	IConsoleVariable* AA = IConsoleManager::Get().FindConsoleVariable(TEXT("r.AntiAliasingMethod"));
+	if (!AA || !GetWorld()) { return; }
+	if (AASaved < 0) { AASaved = AA->GetInt(); }
+	bool bNear = false;
+	if (CVarGroundTSR.GetValueOnGameThread() != 0)
+	{
+		FVector View; FRotator Rot;
+		GetPlayerViewPoint(View, Rot);
+		const double Limit = (double)CVarGroundTSRAltitudeKm.GetValueOnGameThread() * 1.0e5 * (bGroundAA ? 1.2 : 1.0);
+		for (TActorIterator<APlanetBody> It(GetWorld()); It; ++It)
+		{
+			if (It->HasTerrain() && !It->IsBeyondHorizon() && FVector::Dist(View, It->GetActorLocation()) - It->GetRadiusCm() < Limit) { bNear = true; break; }
+		}
+	}
+	const int32 Want = bNear ? 4 : AASaved;
+	if (AA->GetInt() != Want)
+	{
+		AA->Set(Want, ECVF_SetByCode);
+		UE_LOG(LogTemp, Log, TEXT("Anti-aliasing: %s"), bNear ? TEXT("temporal super resolution, near a world's ground") : TEXT("the project's own, away from the ground"));
+	}
+	bGroundAA = bNear;
+}
+
 void AStarshipPlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
+	UpdateGroundAntiAliasing(DeltaTime);
 
 	if (GetPerson())
 	{
