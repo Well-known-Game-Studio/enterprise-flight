@@ -24,6 +24,14 @@ public:
 	virtual void SetupInputComponent() override;
 	virtual void OnPossess(APawn* InPawn) override;
 	virtual void PlayerTick(float DeltaTime) override;
+	/** Temporal super resolution near a world's ground, where its fine detail and its lighting on a turning world want
+	 *  it, and the project's TAA elsewhere, where TSR costs GPU time for nothing to see (slonk.AA.GroundTSR). Checked
+	 *  twice a second. */
+	void UpdateGroundAntiAliasing(float DeltaTime);
+	float AACheckIn = 0.f;
+	/** The method the project set (r.AntiAliasingMethod as found), and whether the view is near the ground. */
+	int32 AASaved = -1;
+	bool bGroundAA = false;
 
 	// ---- Tuning ----
 
