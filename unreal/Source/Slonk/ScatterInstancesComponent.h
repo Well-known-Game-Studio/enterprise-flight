@@ -20,6 +20,10 @@ public:
 	void SetPieces(const TArray<FTransform>& Transforms, TConstArrayView<float> CustomData);
 	/** Removes every instance. */
 	void ClearPieces();
+	/** Removes these instances (indices into the present ones, in any order) and adds these after the rest, which keep
+	 *  their bodies as they are. The box grows with what is added and is not shrunk by what goes (SetPieces makes it
+	 *  anew). */
+	void ChangePieces(TArray<int32> Remove, const TArray<FTransform>& Add);
 
 	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 

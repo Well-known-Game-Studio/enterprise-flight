@@ -390,6 +390,10 @@ private:
 	/** Chunks and sets shown or hidden since FlipsSince (slonk.Terrain.LogFlips). */
 	int32 ChunkFlips = 0;
 	double FlipsSince = 0.0;
+	/** The updates of the solid rocks since FlipsSince, and their time (s). */
+	int32 SolidUpdates = 0;
+	double SolidUpdateSec = 0.0;
+	double SolidUpdateMaxSec = 0.0;
 	int32 BuiltChunks = 0;
 	int32 PendingBuilds = 0;
 	int32 DeepestVisible = 0;

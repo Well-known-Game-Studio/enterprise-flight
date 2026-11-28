@@ -34,6 +34,9 @@ static TAutoConsoleVariable<int32> CVarScatterGPUInstances(TEXT("slonk.Scatter.G
 static TAutoConsoleVariable<int32> CVarTerrainLogFlips(TEXT("slonk.Terrain.LogFlips"), 0,
 	TEXT("Log, every two seconds, how many of a terrain's chunks were shown or hidden in that time (1): a view standing still should flip none"));
 
+static TAutoConsoleVariable<int32> CVarTerrainSolidDiff(TEXT("slonk.Terrain.SolidDiff"), 1,
+	TEXT("The rocks and trunks the crew's boots meet, kept up by difference (1, the default: only what came into reach or left it is added or removed) or made all anew at each change (0)"));
+
 using namespace UE::Geometry;
 
 namespace
@@ -1094,6 +1097,7 @@ void UPlanetTerrainComponent::UpdateSolidRocks()
 	if (Sig == SolidSignature && FVector::DistSquared(Centre, SolidCentre) < FMath::Square(Reach * 0.25)) { return; }
 	SolidSignature = Sig;
 	SolidCentre = Centre;
+	const double SolidStart = FPlatformTime::Seconds();
 	if (SolidSets.Num() == 0)
 	{
 		for (int32 K = 0; K < SlonkScatter::NumMeshes; ++K)
@@ -1132,9 +1136,51 @@ void UPlanetTerrainComponent::UpdateSolidRocks()
 				Planet.Add(W);
 			}
 		}
-		SolidSets[K]->SetPieces(Planet, {});
-		SolidRocks += Planet.Num();
+		if (CVarTerrainSolidDiff.GetValueOnGameThread() != 0)
+		{
+			// By difference: only what came into reach or left it (or moved, standing on a finer mesh) is added or removed;
+			// the rest keep their bodies, which are the cost: made all anew, thousands of them every few metres walked.
+			UScatterInstancesComponent* Set = SolidSets[K];
+			auto Key = [](const FTransform& T)
+			{
+				const FVector P = T.GetLocation() * 0.1;   // to the decimetre
+				const uint64 H = HashCombine(HashCombine(GetTypeHash(FMath::RoundToInt64(P.X)), GetTypeHash(FMath::RoundToInt64(P.Y))),
+					HashCombine(GetTypeHash(FMath::RoundToInt64(P.Z)), GetTypeHash(FMath::RoundToInt64(T.GetScale3D().X * 1000.0))));
+				return H;
+			};
+			TMap<uint32, int32> Have;
+			Have.Reserve(Set->GetInstanceCount());
+			TArray<int32> Remove;
+			for (int32 i = 0; i < Set->GetInstanceCount(); ++i)
+			{
+				FTransform T;
+				Set->GetInstanceTransform(i, T, false);
+				const uint32 KeyI = (uint32)Key(T);
+				// (Two at one place: the second goes.)
+				if (Have.Contains(KeyI)) { Remove.Add(i); } else { Have.Add(KeyI, i); }
+			}
+			TSet<uint32> Wanted;
+			Wanted.Reserve(Planet.Num());
+			TArray<FTransform> Add;
+			for (const FTransform& T : Planet)
+			{
+				const uint32 KeyT = (uint32)Key(T);
+				bool bAlready = false;
+				Wanted.Add(KeyT, &bAlready);
+				if (!bAlready && !Have.Contains(KeyT)) { Add.Add(T); }
+			}
+			for (const TPair<uint32, int32>& H : Have) { if (!Wanted.Contains(H.Key)) { Remove.Add(H.Value); } }
+			if (Remove.Num() > 0 || Add.Num() > 0) { Set->ChangePieces(MoveTemp(Remove), Add); }
+			SolidRocks += Set->GetInstanceCount();
+		}
+		else
+		{
+			SolidSets[K]->SetPieces(Planet, {});
+			SolidRocks += Planet.Num();
+		}
 	}
+	const double SolidSec = FPlatformTime::Seconds() - SolidStart;
+	++SolidUpdates; SolidUpdateSec += SolidSec; SolidUpdateMaxSec = FMath::Max(SolidUpdateMaxSec, SolidSec);
 }
 
 void UPlanetTerrainComponent::RequestBuild(FNode& N, double Priority)
@@ -1353,8 +1399,9 @@ void UPlanetTerrainComponent::UpdateView(const FVector& ViewLocationWorld, const
 		const double Now = GetWorld()->GetTimeSeconds();
 		if (Now - FlipsSince >= 2.0)
 		{
-			UE_LOG(LogTemp, Log, TEXT("PlanetTerrain %s: %d chunk and set flips in %.1f s, %d chunks shown, deepest %d"), *GetNameSafe(GetOwner()), ChunkFlips, Now - FlipsSince, VisibleChunks, DeepestVisible);
-			ChunkFlips = 0; FlipsSince = Now;
+			UE_LOG(LogTemp, Log, TEXT("PlanetTerrain %s: %d chunk and set flips in %.1f s, %d chunks shown, deepest %d; %d solid updates, %.1f ms in all, the longest %.1f ms, %d solid"), *GetNameSafe(GetOwner()), ChunkFlips, Now - FlipsSince, VisibleChunks, DeepestVisible,
+				SolidUpdates, SolidUpdateSec * 1000.0, SolidUpdateMaxSec * 1000.0, SolidRocks);
+			ChunkFlips = 0; FlipsSince = Now; SolidUpdates = 0; SolidUpdateSec = SolidUpdateMaxSec = 0.0;
 		}
 	}
 }
