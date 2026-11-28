@@ -33,6 +33,9 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
 	virtual void PreRegisterAllComponents() override;
+	/** Moved in one jump (an arrival, a recall, a stride of warp): whether it is past the render horizon settled now, not
+	 *  at the next half-second check, or it is drawn for that long where the GPU's coordinates cannot hold its place. */
+	void PlaceNow(const FVector& Location);
 	virtual float TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vessel")

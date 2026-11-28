@@ -793,8 +793,9 @@ void UPlanetTerrainComponent::SetTerrainVisible(bool bShow)
 
 void UPlanetTerrainComponent::EnsureWriterAnchor()
 {
-	// Only where there is a scene to draw in (the tests configure terrains in no world at all).
-	if (WriterAnchor || !GetWorld() || !GetWorld()->Scene) { return; }
+	// Only where there is a scene to draw in (the tests configure terrains in no world at all), and where there are rocks
+	// and plants to write (a bare sphere, a star's surface, has none).
+	if (WriterAnchor || !GetWorld() || !GetWorld()->Scene || Params.bBareSphere) { return; }
 	// The primitive each frame's write of every planet instance goes through: always in the scene while the terrain is,
 	// one instance of its own, scaled to nothing. Made like the scatter's sets, which it writes for.
 	// Drawn in no pass (so it waits on no pipeline states), its one instance set before it is registered so its primitive
