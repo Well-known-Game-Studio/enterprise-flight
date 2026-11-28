@@ -978,12 +978,12 @@ void AStarshipPawn::UpdateWarpPostProcess()
 				const double R = BestStar->GetRadiusCm();
 				double Disc = FMath::Asin(FMath::Min(R / Dist, 1.0));
 				double GlowR = Disc * 2.5;
-				if (Dist > AStarBody::FarSpriteDistanceCm && DistantStars)
+				if (Dist > AStarBody::GlowHandStartCm && DistantStars)
 				{
 					// Beyond the mesh hand-over the sun on screen is the distant-star sprite, which is enlarged for
 					// legibility; draw the synthesised one the same size so it does not shrink when aberration
 					// carries its true bearing out of the frame.
-					const double Blend = FMath::Clamp((Dist - AStarBody::FarSpriteDistanceCm) / FMath::Max(DistantStars->ScaleFullDistance - AStarBody::FarSpriteDistanceCm, 1.0), 0.0, 1.0);
+					const double Blend = AStarBody::FarLookBlend(Dist, R, DistantStars->ScaleFullDistance);
 					Disc = R / Dist * FMath::Lerp(1.0, (double)DistantStars->ApparentSizeScale, Blend);
 					GlowR = FMath::Max(Disc * (1.0 + DistantStars->GlowRadii), (double)DistantStars->MinAngularSize * 0.5);
 				}

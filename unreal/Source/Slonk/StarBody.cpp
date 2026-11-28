@@ -121,6 +121,8 @@ void AStarBody::ApplyAppearance()
 		if (Body->GetMaterial(0) != StarMID) { Body->SetMaterial(0, StarMID); }
 		StarMID->SetVectorParameterValue(TEXT("StarColor"), StarColor);
 		StarMID->SetScalarParameterValue(TEXT("Intensity"), Intensity);
+		StarMID->SetScalarParameterValue(TEXT("DiscScale"), BodyDiscScale);
+		LastBodyGain = -1.f;   // (the tick sets the gain on it again)
 		StarMID->SetScalarParameterValue(TEXT("LimbDarkening"), LimbDarkening);
 		StarMID->SetScalarParameterValue(TEXT("GranuleScale"), GranuleScale);
 		StarMID->SetScalarParameterValue(TEXT("Activity"), Activity);
@@ -434,8 +436,14 @@ void AStarBody::Tick(float DeltaTime)
 		const FVector ToCam = ViewLoc - GetActorLocation();
 		const double Dist = ToCam.Size();
 		PlaceSurroundings(ViewLoc);
-		// Past the hand-over distance the distant-star sprite on the player takes over.
-		const bool bNear = Dist < FarSpriteDistanceCm;
+		// Over the hand-over band the distant-star stand-in on the player takes over (see GlowHandStartCm): the body
+		// brightens to meet its disc, the corona fades as its glow comes in.
+		if (StarMID && !bBlackHole)
+		{
+			const float Gain = BodyGainAt(Dist);
+			if (!FMath::IsNearlyEqual(Gain, LastBodyGain, 1.0e-3f)) { StarMID->SetScalarParameterValue(TEXT("Intensity"), Intensity * Gain); LastBodyGain = Gain; }
+		}
+		const bool bNear = Dist < GlowHandEndCm;
 		if (Corona->IsVisible() != (bNear && !bBeyondHorizon))
 		{
 			Corona->SetVisibility(bNear && !bBeyondHorizon && !bBlackHole);
@@ -454,7 +462,7 @@ void AStarBody::Tick(float DeltaTime)
 				// so the star reads as a star from across the system instead of a dim dot.
 				CoronaMID->SetScalarParameterValue(TEXT("DiscFraction"), (float)(GetRadiusCm() * 2.0 / Width));
 				const float Radii = (float)(Dist / GetRadiusCm());
-				CoronaMID->SetScalarParameterValue(TEXT("Intensity"), CoronaIntensity * FMath::Clamp(Radii / 8.f, 1.f, 40.f));
+				CoronaMID->SetScalarParameterValue(TEXT("Intensity"), CoronaIntensity * FMath::Clamp(Radii / 8.f, 1.f, 40.f) * (1.f - FarGlowWeight(Dist)));
 				// Close in, the corona's structure; from across the system, the halo and rays an eye sees. Crossed between
 				// twenty and sixty radii. And the star's north, so what stands on the limb stays put on the star.
 				CoronaMID->SetScalarParameterValue(TEXT("Near"), 1.f - FMath::SmoothStep(20.f, 60.f, Radii));
