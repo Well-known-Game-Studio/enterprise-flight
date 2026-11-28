@@ -110,6 +110,10 @@ struct FPlanetTerrainParams
 	 *  world near home, which leaves the field exactly as it was. */
 	EGeology Geology = EGeology::None;
 	float GeoStrength = 0.f;
+	/** No ground at all: a smooth sphere of RadiusCm, every chunk built without the field, the scatter, the motes or the
+	 *  refinement (a star's surface, AStarBody, whose relief its material raises). ReliefCm is then the most the
+	 *  material moves a vertex, which the horizon and the chunks' bounds leave room for. */
+	bool bBareSphere = false;
 
 	bool operator==(const FPlanetTerrainParams& O) const
 	{
@@ -118,7 +122,7 @@ struct FPlanetTerrainParams
 			&& CanyonWidthCm == O.CanyonWidthCm && Strata == O.Strata && Craters == O.Craters && CraterScale == O.CraterScale && Maria == O.Maria && Lineae == O.Lineae
 			&& IceCapStart == O.IceCapStart && Moisture == O.Moisture && SnowlineCm == O.SnowlineCm && bLava == O.bLava && bAirless == O.bAirless
 			&& Climate == O.Climate && ClimateAxis == O.ClimateAxis && WarmthN == O.WarmthN && DayN == O.DayN && TermN == O.TermN && NightN == O.NightN && NightWidth == O.NightWidth
-			&& Geology == O.Geology && GeoStrength == O.GeoStrength;
+			&& Geology == O.Geology && GeoStrength == O.GeoStrength && bBareSphere == O.bBareSphere;
 	}
 	bool operator!=(const FPlanetTerrainParams& O) const { return !(*this == O); }
 };

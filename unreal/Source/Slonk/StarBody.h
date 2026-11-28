@@ -13,6 +13,7 @@ class USphereComponent;
 class UMaterialInstanceDynamic;
 class UNiagaraComponent;
 class UNiagaraSystem;
+class UPlanetTerrainComponent;
 
 UCLASS()
 class SLONK_API AStarBody : public AActor, public IFarBody
@@ -155,6 +156,14 @@ public:
 	static constexpr double DiscHandStartCm = 4.05e11;
 	static constexpr double DiscHandEndCm = 4.9e11;
 	static constexpr float HandBodyGain = 4.0f;
+	/** The surface close to: the planets' quadtree of chunks (UPlanetTerrainComponent) as a bare sphere, fine where the
+	 *  camera is, carrying the photosphere with its relief (its granules domed over their lanes, its spots' umbrae sunk)
+	 *  ReliefFraction of the radius high, raised by the material as the chunks grow fine enough to carry it. Made in a
+	 *  game world; the plain sphere (Body) stays for the editor, for collision, and for a star drawn into a teardrop or
+	 *  a black hole, which have none. */
+	UPROPERTY(Transient) TObjectPtr<UPlanetTerrainComponent> Surface;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Star") float ReliefFraction = 0.0004f;
+	bool UsesSurface() const { return Surface && !bBlackHole && Tide <= 0.f; }
 	/** The photosphere material's DiscScale (its brightness against Intensity), set on it from here. */
 	static constexpr float BodyDiscScale = 0.3f;
 	/** How much of the glow (0..1) is the stand-in's at a camera distance; the star's own corona has the rest. */
@@ -217,4 +226,7 @@ private:
 	float MeshUnitRadius = 50.f;
 	/** The body's brightness gain last set on its material (BodyGainAt), -1 when it must be set again. */
 	float LastBodyGain = -1.f;
+	/** Makes the surface (a game world, once) and gives it the photosphere's parameters. */
+	void EnsureSurface();
+	void SetPhotosphereScalar(FName Name, float Value);
 };

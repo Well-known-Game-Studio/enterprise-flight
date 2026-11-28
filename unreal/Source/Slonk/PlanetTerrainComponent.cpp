@@ -693,7 +693,7 @@ void UPlanetTerrainComponent::MakeChildren(FNode& N)
 		C->Y = N.Y * 2 + (i >> 1);
 		ChunkFrame(C->Face, C->Depth, C->X, C->Y, C->Centre, C->EdgeCm);
 		C->Origin = C->Centre * Params.RadiusCm;
-		C->CentreHeightCm = FMath::Max(SlonkTerrain::Sample(Params, C->Centre, C->EdgeCm * 0.25).HeightCm, 0.0);
+		C->CentreHeightCm = Params.bBareSphere ? 0.0 : FMath::Max(SlonkTerrain::Sample(Params, C->Centre, C->EdgeCm * 0.25).HeightCm, 0.0);
 		N.Children[i] = MoveTemp(C);
 	}
 }
@@ -1254,6 +1254,8 @@ void UPlanetTerrainComponent::ApplyResult(FNode& N)
 	C->SetVisibility(false);
 	C->SetRelativeLocation(N.Result->Origin);
 	C->SetRelativeRotation(FRotator::ZeroRotator);
+	// (A bare sphere's material raises its relief by up to ReliefCm: the chunk's box is grown to hold it.)
+	C->BoundsScale = Params.bBareSphere ? 1.f + (float)(2.5 * Params.ReliefCm / FMath::Max(N.EdgeCm, 1.0)) : 1.f;
 	C->GetDynamicMesh()->SetMesh(MoveTemp(*N.Result->Mesh));
 	const bool bShadow = N.EdgeCm < ShadowCastEdgeCm;
 	if (C->CastShadow != bShadow)
@@ -1832,12 +1834,12 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 		{
 			const int32 k = (j + Margin) * W + (i + Margin);
 			Dirs[k] = Dir(i, j);
-			Smp[k] = SlonkTerrain::SampleStructure(P, Dirs[k], MinWavelength);
+			Smp[k] = P.bBareSphere ? FPlanetTerrainSample() : SlonkTerrain::SampleStructure(P, Dirs[k], MinWavelength);
 		}
 	}
 	// Refinement from the slope of the structure (rise over run by central differences), as Outerra adds its
 	// fractal detail from the slope of its elevation model: every level finer than 200 m cells runs it.
-	if (MinWavelength < SlonkTerrain::RefineStartCm)
+	if (MinWavelength < SlonkTerrain::RefineStartCm && !P.bBareSphere)
 	{
 		// The slope is measured over the same distance at every level. Taken over the chunk's own cell it changed
 		// with the level (a 5 m cell and a 50 m cell read different slopes off the same ground), and since it
@@ -1908,12 +1910,12 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 	Out.EdgeCm = N_EdgeCm;
 	// The settlements both keep out of, looked for once a build, by whichever asks first.
 	SlonkScatter::FChunkKeepOut KeepOut;
-	if (Sc.bEnabled && N_EdgeCm <= SlonkScatter::MaxChunkEdgeCm(Sc, SlonkScatter::FaceEdgeCm(P.RadiusCm)))
+	if (!P.bBareSphere && Sc.bEnabled && N_EdgeCm <= SlonkScatter::MaxChunkEdgeCm(Sc, SlonkScatter::FaceEdgeCm(P.RadiusCm)))
 	{
 		SlonkScatter::ScatterChunk(P, Sc, Grid, Out.Scatter, &KeepOut);
 	}
 	// The motes over it, on the same triangles, apart from the scatter: nothing it places moves for them.
-	if (Mo.bEnabled && N_EdgeCm <= SlonkScatter::MoteMaxChunkEdgeCm(Sc, Mo) * 1.0001)
+	if (!P.bBareSphere && Mo.bEnabled && N_EdgeCm <= SlonkScatter::MoteMaxChunkEdgeCm(Sc, Mo) * 1.0001)
 	{
 		SlonkScatter::PlaceMotes(P, Sc, Mo, Grid, Out.Fauna, &KeepOut);
 	}
