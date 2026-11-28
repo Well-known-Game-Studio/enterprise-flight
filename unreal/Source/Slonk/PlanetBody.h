@@ -164,6 +164,20 @@ struct FPlanetStyle
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Atmosphere") float SkyShellScale = 1.f;
 };
 
+/** A planet's second tick, after the camera has moved this frame (TG_PostUpdateWork): its ground chosen for the view.
+ *  The world turns in its first tick (before the walker and ship it carries move with it); the view it is seen from is
+ *  only known once the camera has followed them, and chunks chosen from the last frame's view were metres off it,
+ *  enough to flip a chunk between levels from one frame to the next. */
+USTRUCT()
+struct FPlanetViewTickFunction : public FTickFunction
+{
+	GENERATED_BODY()
+	class APlanetBody* Target = nullptr;
+	virtual void ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) override;
+	virtual FString DiagnosticMessage() override { return TEXT("FPlanetViewTickFunction"); }
+};
+template<> struct TStructOpsTypeTraits<FPlanetViewTickFunction> : public TStructOpsTypeTraitsBase2<FPlanetViewTickFunction> { enum { WithCopy = false }; };
+
 UCLASS()
 class SLONK_API APlanetBody : public AActor, public IFarBody
 {
@@ -182,7 +196,11 @@ public:
 	virtual void PostEditMove(bool bFinished) override;
 #endif
 	virtual void Tick(float DeltaTime) override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void PreRegisterAllComponents() override;
+	/** The ground, the animals and the towns chosen for this frame's view (FPlanetViewTickFunction). */
+	void TickView(float DeltaTime);
+	FPlanetViewTickFunction ViewTick;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> Body;

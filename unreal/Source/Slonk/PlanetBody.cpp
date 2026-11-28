@@ -1916,6 +1916,58 @@ void APlanetBody::BeginPlay()
 		SpinDegPerSec = 0.0042f * (SpinDegPerSec / 0.3f);
 	}
 	ApplyAppearance();
+	// The view's own tick, after the camera's (see FPlanetViewTickFunction), in game worlds.
+	if (GetWorld() && GetWorld()->IsGameWorld() && !ViewTick.IsTickFunctionRegistered())
+	{
+		ViewTick.Target = this;
+		ViewTick.bCanEverTick = true;
+		ViewTick.TickGroup = TG_PostUpdateWork;
+		ViewTick.RegisterTickFunction(GetLevel());
+		ViewTick.SetTickFunctionEnable(true);
+	}
+}
+
+void FPlanetViewTickFunction::ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
+{
+	if (Target && IsValid(Target) && TickType != LEVELTICK_ViewportsOnly) { Target->TickView(DeltaTime); }
+}
+
+void APlanetBody::TickView(float DeltaTime)
+{
+	FSlonkScopeTimer SlonkTimer_(TEXT("TickView PlanetBody"));
+	// Terrain LOD every frame: the traversal is cheap and finished chunks should land the frame they are ready.
+	if (bTerrainActive && Terrain && !bBeyondHorizon)
+	{
+		UWorld* World = GetWorld();
+		APlayerController* PC = World && World->IsGameWorld() ? World->GetFirstPlayerController() : nullptr;
+		if (PC)
+		{
+			FVector ViewLoc; FRotator ViewRot;
+			PC->GetPlayerViewPoint(ViewLoc, ViewRot);
+			const APawn* Pawn = PC->GetPawn();
+			// The motes' settings before the chunks are chosen: a change builds again the chunks carrying them, and the
+			// choosing then keeps their parents on screen this same frame, so the ground never opens.
+			if (Fauna) { Fauna->RefreshWorld(); }
+			Terrain->UpdateView(ViewLoc, Pawn ? Pawn->GetActorLocation() : ViewLoc);
+			// The animals after the chunks: their groups move along their paths, written with the planet instances.
+			if (Fauna) { Fauna->UpdateView(PC, ViewLoc, GetStarDirection()); }
+			// The seas' plankton and shoals as slonk.Fauna.Enable has it now.
+			if (bFaunaOnApplied != SlonkFauna::IsEnabled()) { ApplyTerrainMaterialParams(); }
+			// The player's craft keeps its wake up from its own tick (UpdateShipWake); one it stopped keeping is cleared.
+			if (ShipStirApplied > 0.f && World->GetTimeSeconds() - ShipWakeAt > 0.5) { UpdateShipWake(nullptr); }
+			UpdateCities(ViewLoc, DeltaTime);
+		}
+		else if (Fauna) { Fauna->Suspend(); }
+	}
+	// A world not being updated keeps no animals: nothing would move them, or write them as it turns.
+	else if (Fauna) { Fauna->Suspend(); }
+
+}
+
+void APlanetBody::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (ViewTick.IsTickFunctionRegistered()) { ViewTick.UnRegisterTickFunction(); }
+	Super::EndPlay(EndPlayReason);
 }
 
 bool APlanetBody::ShouldHoldSpin() const
@@ -2015,32 +2067,7 @@ void APlanetBody::Tick(float DeltaTime)
 	// The ring rocks' instances written for this frame (their sets turn with the ring frame; the GPU moves them).
 	if (bRingParticlesActive && RingCarrier && !bBeyondHorizon) { RingCarrier->QueueWriteAll(); }
 
-	// Terrain LOD every frame: the traversal is cheap and finished chunks should land the frame they are ready.
-	if (bTerrainActive && Terrain && !bBeyondHorizon)
-	{
-		UWorld* World = GetWorld();
-		APlayerController* PC = World && World->IsGameWorld() ? World->GetFirstPlayerController() : nullptr;
-		if (PC)
-		{
-			FVector ViewLoc; FRotator ViewRot;
-			PC->GetPlayerViewPoint(ViewLoc, ViewRot);
-			const APawn* Pawn = PC->GetPawn();
-			// The motes' settings before the chunks are chosen: a change builds again the chunks carrying them, and the
-			// choosing then keeps their parents on screen this same frame, so the ground never opens.
-			if (Fauna) { Fauna->RefreshWorld(); }
-			Terrain->UpdateView(ViewLoc, Pawn ? Pawn->GetActorLocation() : ViewLoc);
-			// The animals after the chunks: their groups move along their paths, written with the planet instances.
-			if (Fauna) { Fauna->UpdateView(PC, ViewLoc, GetStarDirection()); }
-			// The seas' plankton and shoals as slonk.Fauna.Enable has it now.
-			if (bFaunaOnApplied != SlonkFauna::IsEnabled()) { ApplyTerrainMaterialParams(); }
-			// The player's craft keeps its wake up from its own tick (UpdateShipWake); one it stopped keeping is cleared.
-			if (ShipStirApplied > 0.f && World->GetTimeSeconds() - ShipWakeAt > 0.5) { UpdateShipWake(nullptr); }
-			UpdateCities(ViewLoc, DeltaTime);
-		}
-		else if (Fauna) { Fauna->Suspend(); }
-	}
-	// A world not being updated keeps no animals: nothing would move them, or write them as it turns.
-	else if (Fauna) { Fauna->Suspend(); }
+	// (The ground, the animals and the towns are chosen for the view in TickView, once the camera has moved.)
 
 	// The star direction only changes as bodies move; refresh a few times a second.
 	StarSearchTimer -= DeltaTime;
