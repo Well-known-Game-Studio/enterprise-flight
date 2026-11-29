@@ -42,6 +42,11 @@ static TAutoConsoleVariable<int32> CVarHoldSpin(TEXT("slonk.Planet.HoldSpin"), 0
 // The height under which it holds: the clock's own hold in an atmosphere (AStarshipPawn::TickClock) is 200 km.
 static TAutoConsoleVariable<float> CVarHoldSpinAltitudeKm(TEXT("slonk.Planet.HoldSpinAltitudeKm"), 200.f,
 	TEXT("A world holds its spin while the camera or the player's pawn is this many km or less above its sea level"));
+// The weather laid out by each world's circulation (SlonkWeather::Circulate): 0 makes the maps of the noise alone and
+// leaves a giant the band count it rolled, as before the circulation was worked out, to compare. Read when a world's
+// look is resolved and its map made: set it before spawning or coming within 40 radii.
+static TAutoConsoleVariable<int32> CVarWeatherCirculation(TEXT("slonk.Weather.Circulation"), 1,
+	TEXT("Lay each world's clouds out by its circulation, from its spin, size and air (1, the default), or by the noise alone (0)"));
 
 const FName APlanetBody::StarTag(TEXT("Star"));
 
@@ -723,6 +728,8 @@ void APlanetBody::ResolveStyleFromArchetype()
 	{
 		SpinDegPerSec *= 2.f;
 	}
+	// A day asked for (debug) in place of the roll, which is still taken so nothing after it moves.
+	if (FMath::Abs(ForcedDayHours) > 0.01f) { SpinDegPerSec = 360.f / (ForcedDayHours * 3600.f); }
 	// Weather drifts over the ground at a jet-stream pace (30 to 70 m/s on an Earth): the ray-marched layer is
 	// anchored to the shell's frame, so anything faster races across the sky from the ground.
 	Style.CloudSpinDegPerSec = (Rng.FRand() < 0.5f ? -1.f : 1.f) * Rng.FRandRange(0.3f, 0.7f) * 0.001f * (6371.f / FMath::Max(RadiusKm, 300.f));
@@ -809,6 +816,15 @@ void APlanetBody::ResolveStyleFromArchetype()
 		SpinDegPerSec = 0.f;
 		Style.bRings = false;
 		Style.IceCapStart = 2.f;
+		// Its weather is laid about the star (the rising air under it), so its clouds' frame holds still with the ground.
+		Style.CloudSpinDegPerSec = 0.f;
+	}
+	// A giant's bands are its jets, as many as its spin and size fit between the equator and a pole (the Rhines scale):
+	// the painted deck and the weather map's zones and belts both take their number from them. No draw is taken, so
+	// nothing after moves.
+	if ((Type == EPlanetArchetype::GasGiant || Type == EPlanetArchetype::IceGiant) && CVarWeatherCirculation.GetValueOnGameThread() != 0)
+	{
+		Style.BandScale = SlonkWeather::BandScaleForJets(GetCirculation().Jets);
 	}
 	if (Genome.Strangeness > 0.f) { UE_LOG(LogTemp, Log, TEXT("%s: %s"), *GetDisplayName(), *SlonkGenome::Describe(Genome)); }
 	if (!FloraProfile.IsEarth()) { UE_LOG(LogTemp, Log, TEXT("%s: %s"), *GetDisplayName(), *SlonkFlora::Describe(FloraProfile)); }
@@ -1053,17 +1069,59 @@ void APlanetBody::ApplyMaterials()
 	UpdateSunDirectionParams();
 }
 
+FPlanetCirculation APlanetBody::GetCirculation() const
+{
+	FCirculationInput In;
+	In.RadiusKm = RadiusKm;
+	In.SpinDegPerSec = SpinDegPerSec;
+	In.ScaleHeightKm = Style.AtmosphereScaleHeightKm;
+	In.bGiant = IsGiant();
+	In.bIceGiant = ResolvedArchetype == EPlanetArchetype::IceGiant;
+	In.bLocked = IsTidallyLocked();
+	In.StarBearing = StarBearing;
+	// Tropical cyclones over the temperate worlds' and the ocean worlds' seas (whatever they are of), unless the genome
+	// runs the world cold; an ice world's are frozen over.
+	const bool bSeas = Genome.Solvent != ESolvent::Magma && Genome.Solvent != ESolvent::None && Style.SeaLevel > 0.3f;
+	In.bWarmSeas = bSeas && (ResolvedArchetype == EPlanetArchetype::Terrestrial || ResolvedArchetype == EPlanetArchetype::Ocean) && Genome.WarmthN > -0.06f;
+	In.Moisture = ResolvedArchetype == EPlanetArchetype::Ocean ? 0.8f : 0.5f;
+	return SlonkWeather::Circulate(In);
+}
+
+TArray<FWeatherStorm> APlanetBody::GetWeatherStorms() const
+{
+	return bWeatherRequested ? SlonkWeather::Storms(WeatherSpec.Circulation, WeatherSpec.Seed) : TArray<FWeatherStorm>();
+}
+
+void APlanetBody::RemakeWeather()
+{
+	if (WeatherFuture.IsValid()) { WeatherFuture.Wait(); WeatherFuture = TFuture<void>(); }
+	bWeatherRequested = false;
+	WeatherMap = nullptr;
+	WeatherPixels.Reset();
+	WeatherStrength = 0.f;
+	if (CloudMID) { CloudMID->SetScalarParameterValue(TEXT("WeatherStrength"), 0.f); }
+	LODTimer = 0.f;
+	// A giant's painted bands take their number from its jets when its look is resolved: resolve it again (the same
+	// rolls come out), so its deck and its map agree with the setting now.
+	if (IsGiant() && bStyleFromArchetype) { ApplyAppearance(); }
+}
+
 void APlanetBody::RequestWeatherMap(const FLinearColor& Seed)
 {
 	bWeatherRequested = true;
 	FPlanetWeatherSpec Spec;
 	Spec.Seed = FVector(Seed.R, Seed.G, Seed.B) * 0.37f;
 	Spec.Scale = Style.CloudScale;
-	// Ocean worlds run to long fronts; cold and thin-aired worlds to scattered masses.
-	Spec.Fronts = Archetype == EPlanetArchetype::Ocean ? 0.7f : (Archetype == EPlanetArchetype::Terrestrial ? 0.5f : 0.3f);
+	// Ocean worlds run to long fronts; cold and thin-aired worlds to scattered masses. (The archetype as resolved: the
+	// one asked for is Auto on every world rolled from its place, which gave every ocean world the scattered masses.)
+	Spec.Fronts = ResolvedArchetype == EPlanetArchetype::Ocean ? 0.7f : (ResolvedArchetype == EPlanetArchetype::Terrestrial ? 0.5f : 0.3f);
 	// Giants: zones and belts by latitude, festooned, with a few storm ovals; the type channel is zone against belt.
 	Spec.Zonal = IsGiant() ? 1.f : 0.f;
 	Spec.BandScale = Style.BandScale;
+	// How the air goes round: the cells and their storms, a giant's jets, a locked world's rising air under its star.
+	if (CVarWeatherCirculation.GetValueOnGameThread() != 0) { Spec.Circulation = GetCirculation(); }
+	UE_LOG(LogTemp, Log, TEXT("%s: circulation: %s"), *GetDisplayName(), *SlonkWeather::Describe(Spec.Circulation));
+	WeatherSpec = Spec;
 	// 20 km texels on an Earth, 40 on a small world: the cells are a few texels, the fronts hundreds.
 	WeatherW = RadiusKm > 4000.f ? 2048 : 1024;
 	WeatherH = WeatherW / 2;
