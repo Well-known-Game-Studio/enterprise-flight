@@ -4,6 +4,7 @@
 #include "TextureResource.h"
 #include "ImageUtils.h"
 #include "Misc/FileHelper.h"
+#include "UObject/Package.h"
 
 namespace
 {
@@ -51,8 +52,9 @@ namespace
 	/** The storms the circulation breeds, placed from the seed: the extratropical cyclones along each storm track of
 	 *  each hemisphere, spaced round it with a little jitter, and the tropical cyclones between 8 and 22 degrees (over
 	 *  the sea, given the ground). */
-	TArray<FWeatherStorm> WeatherStorms(const FPlanetCirculation& C, const FVector& Seed, const FPlanetTerrainParams* Ground = nullptr)
+	TArray<FWeatherStorm> WeatherStorms(const FPlanetCirculation& C, const FVector& Seed, const FPlanetTerrainParams* Ground = nullptr, float GroundYawDeg = 0.f)
 	{
+		const FQuat ToGround(FVector::ZAxisVector, FMath::DegreesToRadians(GroundYawDeg));
 		TArray<FWeatherStorm> Out;
 		if (C.Cells <= 0) { return Out; }
 		uint32 S = WeatherHash((uint32)(int32)(Seed.X * 1000.0), WeatherHash((uint32)(int32)(Seed.Y * 1000.0), (uint32)(int32)(Seed.Z * 1000.0)));
@@ -99,7 +101,7 @@ namespace
 				{
 					bClear &= FMath::Acos(FMath::Clamp(FVector::DotProduct(St.Centre, Out[j].Centre), -1.0, 1.0)) > St.Reach + Out[j].Reach;
 				}
-				if (bClear && Ground) { bClear = SlonkTerrain::SampleStructure(*Ground, St.Centre, 2.0e7).bWater; }
+				if (bClear && Ground) { bClear = SlonkTerrain::SampleStructure(*Ground, ToGround.RotateVector(St.Centre), 2.0e7).bWater; }
 				if (bClear) { break; }
 			}
 			St.Wind = FMath::Lerp(4.f, 6.f, WeatherUnit(S = WeatherHash(S, 25u)));
@@ -120,7 +122,7 @@ TArray<FWeatherStorm> SlonkWeather::Storms(const FPlanetCirculation& C, const FV
 
 TArray<FWeatherStorm> SlonkWeather::Storms(const FPlanetWeatherSpec& Spec)
 {
-	return WeatherStorms(Spec.Circulation, Spec.Seed, Spec.bTerrain ? &Spec.Terrain : nullptr);
+	return WeatherStorms(Spec.Circulation, Spec.Seed, Spec.bTerrain ? &Spec.Terrain : nullptr, Spec.GroundYawDeg);
 }
 
 FVector SlonkWeather::WindAt(const FPlanetWeatherSpec& Spec, const TArray<FWeatherStorm>& StormList, const FVector& Dir)
@@ -293,6 +295,7 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 	{
 		OutDebug->Rise.SetNumZeroed(N); OutDebug->Land.SetNumZeroed(N); OutDebug->HeightKm.SetNumZeroed(N); OutDebug->Warm.SetNumZeroed(N);
 		OutDebug->bGround = Spec.bTerrain;
+		OutDebug->bClimate = Spec.bTerrain && Spec.bClimate;
 	}
 	TArray<float> Masses, Cells, Type, StormF;
 	Masses.SetNumUninitialized(N); Cells.SetNumUninitialized(N); Type.SetNumUninitialized(N); StormF.SetNumZeroed(N);
@@ -306,17 +309,21 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 	if (Spec.bTerrain)
 	{
 		GLand.SetNumZeroed(GW * GH); GHeight.SetNumZeroed(GW * GH); GWarm.SetNumZeroed(GW * GH);
+		// The map lies over the cloud shell's frame, turned from the ground by the shell's drift: each of its directions
+		// is turned back onto the ground to read what lies under it there now.
+		const FQuat ToGround(FVector::ZAxisVector, FMath::DegreesToRadians(Spec.GroundYawDeg));
 		ParallelFor(GH, [&](int32 Row)
 		{
 			const float Lat = (0.5f - (Row + 0.5f) / GH) * PI;
 			for (int32 Col = 0; Col < GW; ++Col)
 			{
-				const FVector Dg = WeatherDirAt(Lat, ((Col + 0.5f) / GW - 0.5f) * 2.f * PI);
+				const FVector Dg = ToGround.RotateVector(WeatherDirAt(Lat, ((Col + 0.5f) / GW - 0.5f) * 2.f * PI));
 				const FPlanetTerrainSample Sm = SlonkTerrain::SampleStructure(Spec.Terrain, Dg, 2.0e7);
 				const int32 I = Row * GW + Col;
 				GLand[I] = Sm.bWater ? 0.f : 1.f;
 				GHeight[I] = (float)FMath::Max(Sm.HeightCm, 0.0) / 1.0e5f;
-				GWarm[I] = (float)SlonkTerrain::TemperatureN(Spec.Terrain, Dg, FMath::Max(Sm.HeightCm, 0.0));
+				// (A world without a climate reads as neither warm nor cold.)
+				GWarm[I] = Spec.bClimate ? (float)SlonkTerrain::TemperatureN(Spec.Terrain, Dg, FMath::Max(Sm.HeightCm, 0.0)) : 0.5f;
 			}
 		});
 	}
@@ -336,7 +343,7 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 	const FPlanetCirculation& Circ = Spec.Circulation;
 	const bool bLocked = !Circ.SubStellar.IsNearlyZero();
 	const float CircIn = Circ.Cells > 0 || bLocked ? FMath::Clamp(Circ.Strength, 0.f, 1.f) : 0.f;
-	const TArray<FWeatherStorm> Storms = WeatherStorms(Circ, Seed, Spec.bTerrain ? &Spec.Terrain : nullptr);
+	const TArray<FWeatherStorm> Storms = SlonkWeather::Storms(Spec);
 	// Each storm's reach as a cosine, and a frame about its middle to measure the way round it in (east, north).
 	TArray<float> StormCos;
 	TArray<FVector> StormE, StormN;
@@ -526,7 +533,7 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 					+ 0.12f * FMath::SmoothStep(1.5f, 4.f, Hkm);
 				// Under sinking air the land clears to desert, and over a cool sea it spreads a low deck of sheet cloud.
 				const float Sink = FMath::Max(-Rise, 0.f) * CircIn;
-				const float Cool = 1.f - FMath::SmoothStep(0.35f, 0.6f, Warm);
+				const float Cool = Spec.bClimate ? 1.f - FMath::SmoothStep(0.35f, 0.6f, Warm) : 0.f;
 				Add += -0.16f * Land * Sink + 0.12f * (1.f - Land) * Sink * Cool;
 				// A tropical cyclone that comes ashore loses the sea that fed it.
 				Add -= 0.5f * Gathered * Tropical * Land;
@@ -587,7 +594,8 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 					for (const FVent& V : Vents)
 					{
 						const float Along = (float)FVector::DotProduct(D0 - V.At, V.Down) / V.Length, Across = (float)FVector::DotProduct(D0 - V.At, V.Across);
-						if (Along < -0.05f || Along > 1.f) { continue; }
+						// (Only on the vent's side of the world: the plane through it would find its antipode too.)
+						if (Along < -0.05f || Along > 1.f || FVector::DotProduct(D0, V.At) <= 0.0) { continue; }
 						const float Wide = V.Width * (0.3f + 1.4f * FMath::Max(Along, 0.f));
 						const float Plume = FMath::Exp(-FMath::Square(Across / Wide)) * (1.f - FMath::SmoothStep(0.55f, 1.f, Along)) * FMath::SmoothStep(-0.05f, 0.02f, Along);
 						St = FMath::Max(St, Plume * (0.75f + 0.5f * (Cn - 0.5f)));
@@ -744,7 +752,7 @@ void SlonkWeather::DebugImage(EWeatherView V, EStormKind Storms, int32 W, int32 
 				else { C = FLinearColor(0.3f, 0.3f, 0.3f); }
 				break;
 			case EWeatherView::Warmth:
-				if (bGround)
+				if (bGround && Layers.bClimate)
 				{
 					const float T = Layers.Warm[I];
 					// Worlds with life run from a little below freezing to a third of the way to boiling (an Earth's poles
@@ -947,7 +955,9 @@ UTexture2D* SlonkWeather::MakeTexture(const TArray<FColor>& Pixels, int32 W, int
 {
 	check(IsInGameThread());
 	if (Pixels.Num() != W * H || W < 2 || H < 2) { return nullptr; }
-	UTexture2D* Tex = UTexture2D::CreateTransient(W, H, PF_B8G8R8A8, Name);
+	// A name of its own: one made again under a live one's name would be overwritten in place, a hitch while the
+	// renderer lets go of the old one.
+	UTexture2D* Tex = UTexture2D::CreateTransient(W, H, PF_B8G8R8A8, MakeUniqueObjectName(GetTransientPackage(), UTexture2D::StaticClass(), Name));
 	if (!Tex) { return nullptr; }
 	Tex->SRGB = false;
 	Tex->Filter = TF_Default;

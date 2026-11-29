@@ -2103,9 +2103,7 @@ void AStarshipPawn::ProcessDebugCommand()
 			if (!SlonkWeather::StormNamed(ArgStr(2), K)) { UE_LOG(LogTemp, Warning, TEXT("weather storms: thunder, dust, ion, ash or none")); }
 			else
 			{
-				Planet->ForcedStorms = (uint8)K + 1;
-				if (Planet->bStyleFromArchetype) { Planet->ApplyAppearance(); }
-				Planet->RemakeWeather();
+				Planet->SetStormsForDebug((uint8)K + 1);
 				UE_LOG(LogTemp, Log, TEXT("Weather: %s's storms now %s %.2f"), *Planet->GetDisplayName(), SlonkWeather::StormName(Planet->GetStormKind()), Planet->GetStormAmount());
 			}
 		}
@@ -2138,7 +2136,8 @@ void AStarshipPawn::ProcessDebugCommand()
 				Side = Side.IsNearlyZero() ? FVector::CrossProduct(BestDir, FVector::UpVector).GetSafeNormal() : Side.GetSafeNormal();
 				const FVector Centre = Planet->GetActorLocation(), Over = Centre + BestDir * Planet->GetRadiusCm();
 				const FVector Loc = Over + (BestDir * FMath::Cos(Off) + Side * FMath::Sin(Off)) * (UpCm - Planet->GetRadiusCm());
-				if (Movement) { Movement->SetThrottle(0.0); Movement->Velocity = FVector::ZeroVector; Movement->AngularVelocity = FRotator::ZeroRotator; }
+				if (WarpDrive && WarpDrive->IsWarpEngaged()) { WarpDrive->DisengageWarp(); }
+				if (Movement) { Movement->SetThrottle(0.0); Movement->Velocity = FVector::ZeroVector; Movement->AngularVelocity = FRotator::ZeroRotator; Movement->SetWarp(false, 0.0); }
 				SetActorLocationAndRotation(Loc, (Over - Loc).Rotation(), false, nullptr, ETeleportType::TeleportPhysics);
 				if (UFloatingOriginComponent* Origin = ASlonkGameMode::FindFloatingOrigin(GetWorld())) { Origin->ShiftWorld(-GetActorLocation()); }
 				FreeLookAngles = FVector2D::ZeroVector;
@@ -3337,7 +3336,7 @@ void AStarshipPawn::ProcessDebugCommand()
 				const FVector There = World->GetActorLocation();
 				const FVector Off = (GetActorLocation() - There).GetSafeNormal();
 				UE_LOG(LogTemp, Log, TEXT("jump: %.2f radii off %s, the sun %.0f degrees from the ship's bearing off it, the ship facing %.0f degrees from it"),
-					FVector::Dist(GetActorLocation(), T) / FMath::Max((double)Info.RadiusCm, 1.0), *World->GetDisplayName(),
+					FVector::Dist(GetActorLocation(), There) / FMath::Max((double)Info.RadiusCm, 1.0), *World->GetDisplayName(),
 					FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Off, World->GetStarDirection()), -1.0, 1.0))),
 					FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(GetActorForwardVector(), -Off), -1.0, 1.0))));
 			}

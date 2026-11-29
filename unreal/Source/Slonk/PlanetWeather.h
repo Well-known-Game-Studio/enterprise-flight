@@ -120,6 +120,12 @@ struct FPlanetWeatherSpec
 	 *  weather (a coarse grid of it is read off the terrain as the map is made). */
 	bool bTerrain = false;
 	FPlanetTerrainParams Terrain;
+	/** Whether its ground has a climate to read its warmth from (a temperate, ocean, desert or ice world): a Venus's,
+	 *  a Mars's or a lava world's terrain has no snowline, so its warmth reads as frozen everywhere and is left out. */
+	bool bClimate = true;
+	/** How far the cloud shell's frame (the map's) has turned about the world's axis from its ground as the map is made,
+	 *  degrees (APlanetBody's cloud yaw): the ground is read where it lies under each direction of the map. */
+	float GroundYawDeg = 0.f;
 };
 
 /** What the weather was made from, per texel of its map, for the debug views (SlonkWeather::Generate fills it when
@@ -132,6 +138,7 @@ struct FWeatherDebugLayers
 	TArray<float> HeightKm;
 	TArray<float> Warm;
 	bool bGround = false;
+	bool bClimate = false;
 };
 
 /** The layers the weather debug view can show over a world (ship weather show <name>). */

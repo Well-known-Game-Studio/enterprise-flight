@@ -326,10 +326,15 @@ FVector APlanetBody::GetSeedLocation()
 	return SeedLocation;
 }
 
-void APlanetBody::ResolveStyleFromArchetype()
+uint32 APlanetBody::StyleHash()
 {
 	const FVector L = GetSeedLocation();
-	const uint32 Hash = HashCombine(HashCombine(GetTypeHash(FMath::RoundToInt64(L.X / 1000.0)), GetTypeHash(FMath::RoundToInt64(L.Y / 1000.0))), GetTypeHash(FMath::RoundToInt64(L.Z / 1000.0)));
+	return HashCombine(HashCombine(GetTypeHash(FMath::RoundToInt64(L.X / 1000.0)), GetTypeHash(FMath::RoundToInt64(L.Y / 1000.0))), GetTypeHash(FMath::RoundToInt64(L.Z / 1000.0)));
+}
+
+void APlanetBody::ResolveStyleFromArchetype()
+{
+	const uint32 Hash = StyleHash();
 	FRandomStream Rng(static_cast<int32>(Hash));
 	// Draws added later use their own stream so the rolls below (rings, spin, ice caps) stay as they were.
 	FRandomStream Extra(static_cast<int32>(Hash) * 31 + 7);
@@ -1013,6 +1018,7 @@ void APlanetBody::ApplyMaterials()
 	{
 		// A giant's shell zones let the painted belts show through: the deck is the look, the shell its white tops.
 		CloudMID->SetScalarParameterValue(TEXT("CloudOpacity"), (IsGiant() ? 0.6f : 0.85f) * CloudShellFade);
+		CloudMID->SetScalarParameterValue(TEXT("ShellFade"), CloudShellFade);
 		// Unlit clouds: match the radiance a white lit surface would have under the scene's sunlight (E / pi).
 		CloudMID->SetScalarParameterValue(TEXT("RingInner"), RingInner);
 		CloudMID->SetScalarParameterValue(TEXT("RingOuter"), RingOuter);
@@ -1172,10 +1178,16 @@ bool APlanetBody::SetWeatherView(EWeatherView View)
 		if (CloudMID) { CloudMID->SetScalarParameterValue(TEXT("DebugView"), 0.f); }
 		return true;
 	}
-	if (!bWeatherRequested || WeatherDebugFuture.IsValid()) { return bWeatherRequested; }
+	if (!bWeatherRequested) { return false; }
+	// (One task at a time: a view asked for while one is drawn is drawn when it is done.)
+	if (WeatherDebugFuture.IsValid()) { return true; }
 	// The map made again from its spec (the same spec makes the same map) with what it was made from, and the view
-	// drawn from them, on a pool thread.
-	const FPlanetWeatherSpec Spec = WeatherSpec;
+	// drawn from them, on a pool thread. Its ground is read where it lies under the shell now, which has drifted on
+	// since the map was made, so the coastlines and the ground's views sit on the ground.
+	FPlanetWeatherSpec Spec = WeatherSpec;
+	Spec.GroundYawDeg = CloudYawDeg;
+	WeatherDebugTaskView = View;
+	WeatherDebugTaskGeneration = WeatherMapGeneration;
 	const int32 W = WeatherW, H = WeatherH;
 	const float Coverage = Style.CloudCoverage;
 	WeatherDebugPixels = MakeShared<TArray<FColor>, ESPMode::ThreadSafe>();
@@ -1192,18 +1204,40 @@ bool APlanetBody::SetWeatherView(EWeatherView View)
 
 TArray<FWeatherStorm> APlanetBody::GetWeatherStorms() const
 {
-	return bWeatherRequested ? SlonkWeather::Storms(WeatherSpec.Circulation, WeatherSpec.Seed) : TArray<FWeatherStorm>();
+	// As the map placed them (its tropical cyclones over its sea).
+	return bWeatherRequested ? SlonkWeather::Storms(WeatherSpec) : TArray<FWeatherStorm>();
 }
 
-void APlanetBody::RemakeWeather()
+void APlanetBody::DropWeatherMaps()
 {
-	if (WeatherFuture.IsValid()) { WeatherFuture.Wait(); WeatherFuture = TFuture<void>(); }
 	bWeatherRequested = false;
 	WeatherMap = nullptr;
 	WeatherFlowMap = nullptr;
 	WeatherPixels.Reset();
 	WeatherStrength = 0.f;
-	if (CloudMID) { CloudMID->SetScalarParameterValue(TEXT("WeatherStrength"), 0.f); }
+	if (CloudMID)
+	{
+		CloudMID->SetScalarParameterValue(TEXT("WeatherStrength"), 0.f);
+		CloudMID->SetScalarParameterValue(TEXT("FlowStrength"), 0.f);
+		CloudMID->SetTextureParameterValue(TEXT("WeatherMap"), nullptr);
+		CloudMID->SetTextureParameterValue(TEXT("WeatherFlow"), nullptr);
+	}
+}
+
+void APlanetBody::SetStormsForDebug(uint8 Forced)
+{
+	ForcedStorms = Forced;
+	// A look still resolved from the archetype is resolved again (the same rolls come out); one held (a world lit by
+	// the frontier, its people or flora set) has only its storms rolled again.
+	if (bStyleFromArchetype) { ApplyAppearance(); }
+	else { RollStorms(ResolvedArchetype, StyleHash()); ApplyMaterials(); }
+	RemakeWeather();
+}
+
+void APlanetBody::RemakeWeather()
+{
+	if (WeatherFuture.IsValid()) { WeatherFuture.Wait(); WeatherFuture = TFuture<void>(); }
+	DropWeatherMaps();
 	LODTimer = 0.f;
 	// A giant's painted bands take their number from its jets when its look is resolved: resolve it again (the same
 	// rolls come out), so its deck and its map agree with the setting now.
@@ -1227,12 +1261,17 @@ void APlanetBody::RequestWeatherMap(const FLinearColor& Seed)
 	// Its storms, of its kind, in the map's alpha.
 	Spec.Storms = StormKind;
 	Spec.StormAmount = StormAmount;
-	// Its ground, where it has relief (not a giant's deck): its land, mountains, seas and warmth shape its weather.
+	// Its ground, where it has relief (not a giant's deck): its land, mountains, seas and warmth shape its weather,
+	// read where it lies under the shell as the map is made (the shell has drifted round since play began); its warmth
+	// only where it has a climate.
 	if (!IsGiant() && Style.ReliefFraction > 0.f)
 	{
 		Spec.bTerrain = true;
 		Spec.Terrain = MakeTerrainParams();
+		Spec.bClimate = SlonkGenome::HasClimate(ResolvedArchetype);
 	}
+	Spec.GroundYawDeg = CloudYawDeg;
+	++WeatherMapGeneration;
 	UE_LOG(LogTemp, Log, TEXT("%s: circulation: %s; storms: %s %.2f%s"), *GetDisplayName(), *SlonkWeather::Describe(Spec.Circulation), SlonkWeather::StormName(StormKind), StormAmount,
 		Spec.bTerrain ? TEXT("; shaped by its ground") : TEXT(""));
 	WeatherSpec = Spec;
@@ -1281,7 +1320,14 @@ void APlanetBody::PollWeatherMap(float DeltaTime)
 	if (WeatherDebugFuture.IsValid() && WeatherDebugFuture.IsReady())
 	{
 		WeatherDebugFuture = TFuture<void>();
-		if (WeatherDebugPixels.IsValid() && WeatherView != EWeatherView::Off)
+		const bool bStale = WeatherDebugTaskView != WeatherView || WeatherDebugTaskGeneration != WeatherMapGeneration;
+		if (WeatherView != EWeatherView::Off && bStale)
+		{
+			// Another view was asked for meanwhile, or the map was made again: draw that instead.
+			WeatherDebugPixels.Reset();
+			SetWeatherView(WeatherView);
+		}
+		else if (WeatherDebugPixels.IsValid() && WeatherView != EWeatherView::Off)
 		{
 			WeatherDebugMap = SlonkWeather::MakeTexture(*WeatherDebugPixels, WeatherW, WeatherH, *FString::Printf(TEXT("WeatherDebug_%s"), *GetName()));
 			if (CloudMID && WeatherDebugMap)
@@ -2259,12 +2305,7 @@ void APlanetBody::Tick(float DeltaTime)
 				}
 				else if (Radii > 80.0 && bWeatherRequested && !WeatherFuture.IsValid())
 				{
-					bWeatherRequested = false;
-					WeatherMap = nullptr;
-					WeatherFlowMap = nullptr;
-					WeatherPixels.Reset();
-					WeatherStrength = 0.f;
-					if (CloudMID) { CloudMID->SetScalarParameterValue(TEXT("WeatherStrength"), 0.f); }
+					DropWeatherMaps();
 				}
 			}
 		}
@@ -2324,7 +2365,12 @@ void APlanetBody::SetCloudShellFade(float Fade)
 	if (FMath::IsNearlyEqual(CloudShellFade, Fade, 1e-3f)) { return; }
 	const bool bWasShown = CloudShellFade > 0.001f;
 	CloudShellFade = Fade;
-	if (CloudMID) { CloudMID->SetScalarParameterValue(TEXT("CloudOpacity"), 0.85f * CloudShellFade); }
+	if (CloudMID)
+	{
+		// (A giant's shell is thinner, its zones letting the painted belts show through, as ApplyMaterials sets it.)
+		CloudMID->SetScalarParameterValue(TEXT("CloudOpacity"), (IsGiant() ? 0.6f : 0.85f) * CloudShellFade);
+		CloudMID->SetScalarParameterValue(TEXT("ShellFade"), CloudShellFade);
+	}
 	if (bWasShown != (Fade > 0.001f)) { UpdateShellVisibility(); }
 }
 
