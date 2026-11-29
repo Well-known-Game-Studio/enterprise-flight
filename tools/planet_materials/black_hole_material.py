@@ -174,12 +174,17 @@ if (escaped)
         bg = DecodeSceneColorForMaterialNode(buv) * onScreen * (1.0 - nearer);
     }
 }
+// The disk's own light, softly rolled off above Knee (its hue kept): its brightness falls as the radius to the 1.6
+// and the approaching side is beamed up by g^4, so a brightness that lifts the outer disk would otherwise blow out the
+// inner edge and the beamed side.
+float peak = max(col.r, max(col.g, col.b));
+col *= 1.0 / (1.0 + peak / max(Knee, 1e-3));
 col += Tr * bg + keep;
 Opacity = saturate(max(w * 1.4, 1.0 - Tr));
 return col;
 """
 
-INPUTS = ["Fn", "SC", "SD", "Cam", "WP", "Centre", "RsCm", "LensRadius", "DiskInner", "DiskOuter", "DiskTemp", "Brightness", "Spin", "Seed", "Time", "Axis"]
+INPUTS = ["Fn", "SC", "SD", "Cam", "WP", "Centre", "RsCm", "LensRadius", "DiskInner", "DiskOuter", "DiskTemp", "Brightness", "Knee", "Spin", "Seed", "Time", "Axis"]
 
 
 def build():
@@ -192,7 +197,7 @@ def build():
                      ("WP", g.node("WorldPosition")), ("Centre", g.node("ObjectPositionWS"))]:
         g.c(src, e, pin)
     for name, v in (("RsCm", 3.0e6), ("LensRadius", 60.0), ("DiskInner", 3.0), ("DiskOuter", 30.0), ("DiskTemp", 9000.0),
-                    ("Brightness", 2.5), ("Spin", 0.6), ("Seed", 0.0)):
+                    ("Brightness", 10.0), ("Knee", 60.0), ("Spin", 0.6), ("Seed", 0.0)):
         g.c(g.scalar(name, v), e, name)
     g.c(g.mul(g.node("Time"), g.scalar("TimeRate", 1.0)), e, "Time")
     ax = g.vec("Axis", (0.0, 0.0, 1.0)); g.c(mask(g, ax, r=True, gg=True, b=True), e, "Axis")
