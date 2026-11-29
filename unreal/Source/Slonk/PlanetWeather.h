@@ -7,6 +7,74 @@
 
 class UTexture2D;
 
+/** What a world's air is worked out from (SlonkWeather::Circulate). */
+struct FCirculationInput
+{
+	double RadiusKm = 6371.0;
+	/** Its spin about its +Z, degrees a second (APlanetBody::SpinDegPerSec: 0.0042 is a 24-hour day; negative turns
+	 *  the other way). */
+	double SpinDegPerSec = 0.0042;
+	/** The air's Rayleigh scale height, km (8.5 on an Earth; 0 takes an Earth's). */
+	float ScaleHeightKm = 8.5f;
+	bool bGiant = false;
+	/** An ice giant: its winds run three times a gas giant's, so it has few, broad bands. */
+	bool bIceGiant = false;
+	/** Held with one face to its star: the air rises under the star, wherever the poles are. */
+	bool bLocked = false;
+	/** The bearing of its star, planet-local and unit (a locked world's climate axis). */
+	FVector StarBearing = FVector::ZeroVector;
+	/** Warm seas to feed tropical cyclones: a sea of water or another liquid, not frozen over. */
+	bool bWarmSeas = false;
+	/** 0..1 how wet the world runs (its terrain's Moisture): more and stormier tropical cyclones on an ocean world. */
+	float Moisture = 0.5f;
+};
+
+/** How a world's air goes round: the overturning cells between its equator and poles, the jets of a giant, and the
+ *  storms they breed. Worked out from the world's spin, size and air by SlonkWeather::Circulate; the weather map lays
+ *  its clouds out by it. */
+struct FPlanetCirculation
+{
+	/** Overturning cells from the equator to each pole, odd so the air sinks over the cold pole: 1 on a slow spinner
+	 *  (one cell from the equator to the pole, as a Venus or a Titan has), 3 on an Earth (rising at the equator and
+	 *  about 60 degrees, sinking about 30 and at the pole), 5 on a fast one. 0 on a giant, whose bands are its jets, on
+	 *  a world held to its star, and in a spec that lays out no circulation at all (the noise alone). */
+	int32 Cells = 0;
+	/** A giant's jets in each hemisphere, from the Rhines scale (0.5 sqrt(a Omega / U)): about one zone and belt
+	 *  between each pair. Jupiter's 10-hour day and 100 m/s winds give 5.6; a Neptune about 1.5. 0 on a world with ground. */
+	float Jets = 0.f;
+	/** How strongly the circulation lays the clouds out against the weather's own noise, 0..1. */
+	float Strength = 0.f;
+	/** +1 if the world turns the positive way about its +Z, -1 the other way, 0 if it does not turn. A cyclone turns
+	 *  the way the world does in the hemisphere its spin points into, the other way in the other. */
+	float SpinSense = 0.f;
+	/** Extratropical cyclones in each storm track of each hemisphere (Earth's run to about six at a time), and how
+	 *  wide each is, radians of arc from its middle (about 9 degrees on an Earth: 1000 km). */
+	int32 Cyclones = 0;
+	float CycloneRadius = 0.16f;
+	/** Tropical cyclones over warm seas, in all, and how wide each is (about 4 degrees on an Earth: 450 km). */
+	int32 Hurricanes = 0;
+	float HurricaneRadius = 0.07f;
+	/** A locked world's climate axis, planet-local and unit (the rising air under its star); zero when it turns. */
+	FVector SubStellar = FVector::ZeroVector;
+
+	bool IsLaidOut() const { return Cells > 0 || Jets > 0.f || !SubStellar.IsNearlyZero(); }
+};
+
+/** A storm on a weather map (SlonkWeather::Storms): where its middle is (unit, in the map's frame), how far it reaches
+ *  (radians of arc), how hard it winds the clouds up (radians at its middle), which way it turns (StormSense), how
+ *  much cloud it gathers, and whether it is a tropical cyclone (a clear eye, a dense wall, tight bands). */
+struct FWeatherStorm
+{
+	FVector Centre = FVector::ZAxisVector;
+	float Reach = 0.f;
+	float Wind = 0.f;
+	float Sense = 0.f;
+	float Boost = 0.f;
+	/** Which way round its arms lie, radians: a low's comma tail, a tropical cyclone's bands. */
+	float Phase = 0.f;
+	bool bTropical = false;
+};
+
 struct FPlanetWeatherSpec
 {
 	/** Noise offset: the planet's seed, so two worlds with one style never share a front. */
@@ -21,10 +89,42 @@ struct FPlanetWeatherSpec
 	float Zonal = 0.f;
 	/** Band frequency for a zonal map (the style's BandScale). */
 	float BandScale = 14.f;
+	/** How the world's air goes round (SlonkWeather::Circulate); none laid out leaves the masses to the noise alone. */
+	FPlanetCirculation Circulation;
 };
 
 namespace SlonkWeather
 {
+	/** How a world's air goes round, from its spin, size and air. The width of the cell next to the equator comes
+	 *  from the thermal Rossby number, g H (dT/T) / (Omega a)^2, as 1.91 sqrt(Ro) radians (Held and Hou's scaling, set so
+	 *  an Earth's day gives 30 degrees), and the cells share the way to the pole alike. A giant gets jets by the Rhines
+	 *  scale instead (winds of 100 m/s, 300 on an ice giant), a locked world its rising air under the star. */
+	FPlanetCirculation Circulate(const FCirculationInput& In);
+	/** A zonal map's band frequency (FPlanetWeatherSpec::BandScale's meaning: the masses go as sin(latitude x 0.45
+	 *  BandScale)) that gives a giant one zone and one belt per jet. */
+	float BandScaleForJets(float Jets);
+	/** How the circulation lays the clouds out at a latitude (radians, measured from the climate's equator):
+	 *  1 where the air rises (the equator's narrow convergence zone, the storm tracks at the edges between the second
+	 *  and third cells), -1 where it sinks (the subtropical highs, the pole), in between elsewhere. */
+	float RisingAt(const FPlanetCirculation& C, float LatitudeRad);
+	/** The way a storm centred at Centre (unit, in the map's frame) turns: +1 the positive way about Centre, -1 the
+	 *  other (a cyclone turns with the world in the hemisphere its spin points into). 0 on a world that does not turn. */
+	float StormSense(const FPlanetCirculation& C, const FVector& Centre);
+	/** Where the clouds now at Dir were before a storm at Centre wound them up: Dir turned back about Centre by the
+	 *  storm's winding there, Sense x Wind x (1 - r / Reach)^2 radians at r radians from its middle (none from Reach
+	 *  out), so the inner clouds have gone round furthest and the arms trail. */
+	FVector Unwind(const FVector& Dir, const FVector& Centre, float Sense, float Wind, float Reach);
+	/** A storm's arms at a place, 0..1 (1 on an arm's crest): Arms log spirals about its middle, Azimuth radians round
+	 *  it (the positive way about the middle), R its distance out as a share of the storm's reach. Each crest turns back
+	 *  against the storm's turn the further out it runs (Tightness radians of it each e-fold), so the arms trail. */
+	float SpiralArm(float Azimuth, float R, float Sense, int32 Arms, float Tightness, float Phase);
+	/** The storms a circulation breeds on a map made from this seed (FPlanetWeatherSpec::Seed), placed as Generate
+	 *  places them: the extratropical cyclones along each storm track of each hemisphere, the tropical cyclones between
+	 *  9 and 22 degrees. None on a giant, a locked world or a world of one cell. */
+	TArray<FWeatherStorm> Storms(const FPlanetCirculation& C, const FVector& Seed);
+	/** One line for the logs: the cells or jets, the storms. */
+	FString Describe(const FPlanetCirculation& C);
+
 	/** Fills Out (W x H, BGRA) with the weather fields over the sphere, row = latitude. Safe off the game thread. */
 	void Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TArray<FColor>& Out);
 	/** Writes the map as a PNG (debugging: set SLONK_DUMP_WEATHER in the editor's environment). Any thread. */

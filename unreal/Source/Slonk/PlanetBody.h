@@ -13,6 +13,7 @@
 #include "FaunaProfile.h"
 #include "FloraProfile.h"
 #include "Landmarks.h"
+#include "PlanetWeather.h"
 #include "Async/Future.h"
 #include "PlanetBody.generated.h"
 
@@ -297,6 +298,9 @@ public:
 	/** For debug (ship spawnplanet ... landmarks <kind|all>): the kinds of landmark that stand on the world whatever it
 	 *  rolled, a bit to each ELandmark (Landmarks.h); 0 leaves it its roll. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet") uint8 ForcedLandmarks = 0;
+	/** For debug (ship spawnplanet ... day <hours>): the length of the world's day whatever it rolled, hours (negative
+	 *  turns it the other way); 0 leaves it its roll. A world the tides hold still does not turn whatever this says. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet") float ForcedDayHours = 0.f;
 	/** Whether the tides hold this world's face to its star: it does not turn, and its climate is laid about the star. */
 	bool IsTidallyLocked() const { return Genome.bTidallyLocked; }
 
@@ -529,6 +533,15 @@ public:
 	UTexture2D* GetWeatherMap() const { return WeatherMap; }
 	/** 0..1: how far the weather map has faded in over the shell's own noise. */
 	float GetWeatherStrength() const { return WeatherStrength; }
+	/** How the world's air goes round (SlonkWeather::Circulate), from its spin, size and air as they stand now: the
+	 *  weather map lays its clouds out by it, and a giant's painted bands take their number from its jets. */
+	FPlanetCirculation GetCirculation() const;
+	/** Drops the weather map so it is made again on the next look at the player's distance (debug: ship weather remake,
+	 *  after slonk.Weather.Circulation is changed). */
+	void RemakeWeather();
+	/** The storms on the world's weather map as it was made (none before it is asked for), their middles in the cloud
+	 *  frame (GetCloudFrame). */
+	TArray<FWeatherStorm> GetWeatherStorms() const;
 	/** The cloud shell's frame (the body's spin plus the shell's own drift): what the weather map is laid over. */
 	FTransform GetCloudFrame() const;
 	/** How much of the sun's light the cloud layer keeps from all the ground about a place, 0 under a clear or a
@@ -716,6 +729,8 @@ private:
 	int32 WeatherH = 0;
 	bool bWeatherRequested = false;
 	float WeatherStrength = 0.f;
+	/** The spec the weather map was last asked for with (its seed and circulation place its storms). */
+	FPlanetWeatherSpec WeatherSpec;
 	void RequestWeatherMap(const FLinearColor& Seed);
 	void PollWeatherMap(float DeltaTime);
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> AtmosphereMID;

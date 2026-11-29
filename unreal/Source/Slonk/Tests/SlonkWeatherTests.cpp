@@ -31,6 +31,52 @@ namespace SlonkWeatherTestHelpers
 		const double Lat = (0.5 - (Row + 0.5) / H) * UE_DOUBLE_PI, Lon = ((Col + 0.5) / W - 0.5) * UE_DOUBLE_TWO_PI;
 		return FVector(FMath::Cos(Lat) * FMath::Cos(Lon), FMath::Cos(Lat) * FMath::Sin(Lon), FMath::Sin(Lat));
 	}
+	/** The texel a direction falls in (the inverse of WeatherTexelDir). */
+	void WeatherTexelOf(const FVector& Dir, int32 W, int32 H, int32& OutCol, int32& OutRow)
+	{
+		const FVector D = Dir.GetSafeNormal();
+		const double Lat = FMath::Asin(FMath::Clamp(D.Z, -1.0, 1.0)), Lon = FMath::Atan2(D.Y, D.X);
+		OutCol = FMath::Clamp(FMath::FloorToInt32((Lon / UE_DOUBLE_TWO_PI + 0.5) * W), 0, W - 1);
+		OutRow = FMath::Clamp(FMath::FloorToInt32((0.5 - Lat / UE_DOUBLE_PI) * H), 0, H - 1);
+	}
+	/** An Earth's circulation input: its size, a 24-hour day, its air, warm seas. */
+	FCirculationInput EarthAir()
+	{
+		FCirculationInput In;
+		In.RadiusKm = 6371.0;
+		In.SpinDegPerSec = 360.0 / 86400.0;
+		In.ScaleHeightKm = 8.5f;
+		In.bWarmSeas = true;
+		return In;
+	}
+	/** The masses' mean over the rows between two latitudes (degrees, either hemisphere), each row weighed by the
+	 *  sphere it covers. */
+	double WeatherBandMean(const TArray<FColor>& Map, int32 W, int32 H, double FromDeg, double ToDeg)
+	{
+		double Sum = 0.0, Weight = 0.0;
+		for (int32 Row = 0; Row < H; ++Row)
+		{
+			const double Lat = FMath::Abs((0.5 - (Row + 0.5) / H) * 180.0);
+			if (Lat < FromDeg || Lat > ToDeg) { continue; }
+			const double Wt = FMath::Cos(FMath::DegreesToRadians(Lat));
+			for (int32 Col = 0; Col < W; ++Col) { Sum += Wt * Map[Row * W + Col].R / 255.0; Weight += Wt; }
+		}
+		return Weight > 0.0 ? Sum / Weight : 0.0;
+	}
+	/** With SLONK_DUMP_WEATHER set, the sky a map makes (its cover at an Earth's coverage, white cloud on black) to
+	 *  Saved/Weather/<Name>.png, to look at. */
+	void WeatherDumpCover(const TArray<FColor>& Map, int32 W, int32 H, const TCHAR* Name)
+	{
+		if (FPlatformMisc::GetEnvironmentVariable(TEXT("SLONK_DUMP_WEATHER")).IsEmpty()) { return; }
+		TArray<FColor> Sky;
+		Sky.SetNumUninitialized(Map.Num());
+		for (int32 i = 0; i < Map.Num(); ++i)
+		{
+			const uint8 V = (uint8)FMath::RoundToInt(255.f * SlonkWeather::CoverOf(Map[i].R / 255.f, Map[i].G / 255.f, 0.45f, 0.f, 1.f));
+			Sky[i] = FColor(V, V, V, 255);
+		}
+		SlonkWeather::SavePng(Sky, W, H, FPaths::ProjectSavedDir() / TEXT("Weather") / FString(Name) + TEXT(".png"));
+	}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWeatherCoverTest, "Slonk.Weather.Cover", SLONK_TEST_FLAGS)
@@ -88,6 +134,224 @@ bool FSlonkWeatherCoverTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("the mean cover over a map: %.2f at a coverage of 0.2, %.2f at 0.45, %.2f at 0.7"), Means[0], Means[1], Means[2]));
 	TestTrue(TEXT("over a whole map the mean cover rises with the style's coverage, and is never all or nothing"),
 		Means[0] > 0.01 && Means[0] < Means[1] && Means[1] < Means[2] && Means[2] < 0.99 && Means[1] > 0.1 && Means[1] < 0.75);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWeatherCirculationTest, "Slonk.Weather.Circulation", SLONK_TEST_FLAGS)
+bool FSlonkWeatherCirculationTest::RunTest(const FString& Parameters)
+{
+	// How a world's air goes round, from its spin, size and air: an Earth's day gives three cells a hemisphere, about
+	// six lows along each storm track and tropical cyclones over its warm seas; a slow spinner one cell from the
+	// equator to the pole and no storms to wind up; a fast one five, with more and smaller lows. A world turning the
+	// other way turns its storms the other way. A Jupiter's day and size give five or six jets a hemisphere, a
+	// Neptune's one or two, and a giant turning faster more; a locked world's air rises under its star.
+	using namespace SlonkWeatherTestHelpers;
+	const FPlanetCirculation Earth = SlonkWeather::Circulate(EarthAir());
+	AddInfo(FString::Printf(TEXT("an Earth: %s"), *SlonkWeather::Describe(Earth)));
+	TestTrue(TEXT("an Earth: three cells, five to seven lows a track, tropical cyclones"), Earth.Cells == 3 && Earth.Cyclones >= 5 && Earth.Cyclones <= 7 && Earth.Hurricanes > 0 && Earth.SpinSense == 1.f);
+	FCirculationInput Dry = EarthAir();
+	Dry.bWarmSeas = false;
+	TestEqual(TEXT("no tropical cyclones without warm seas"), SlonkWeather::Circulate(Dry).Hurricanes, 0);
+	FCirculationInput Slow = EarthAir();
+	Slow.SpinDegPerSec = 360.0 / (70.0 * 3600.0);
+	const FPlanetCirculation SlowC = SlonkWeather::Circulate(Slow);
+	FCirculationInput Fast = EarthAir();
+	Fast.SpinDegPerSec = 360.0 / (9.0 * 3600.0);
+	const FPlanetCirculation FastC = SlonkWeather::Circulate(Fast);
+	AddInfo(FString::Printf(TEXT("a 70-hour day: %s; a 9-hour day: %s"), *SlonkWeather::Describe(SlowC), *SlonkWeather::Describe(FastC)));
+	TestTrue(TEXT("a slow spinner: one cell, no lows, no tropical cyclones"), SlowC.Cells == 1 && SlowC.Cyclones == 0 && SlowC.Hurricanes == 0);
+	TestTrue(TEXT("a fast spinner: five cells, more and smaller lows"), FastC.Cells == 5 && FastC.Cyclones > Earth.Cyclones && FastC.CycloneRadius < Earth.CycloneRadius);
+	FCirculationInput Back = EarthAir();
+	Back.SpinDegPerSec = -Back.SpinDegPerSec;
+	const FPlanetCirculation BackC = SlonkWeather::Circulate(Back);
+	TestTrue(TEXT("a cyclone turns with the world in the hemisphere its spin points into, the other way in the other"),
+		SlonkWeather::StormSense(Earth, FVector(0.6, 0.0, 0.8)) == 1.f && SlonkWeather::StormSense(Earth, FVector(0.6, 0.0, -0.8)) == -1.f
+		&& SlonkWeather::StormSense(BackC, FVector(0.6, 0.0, 0.8)) == -1.f && SlonkWeather::StormSense(BackC, FVector(0.6, 0.0, -0.8)) == 1.f);
+
+	FCirculationInput Jove;
+	Jove.RadiusKm = 69911.0; Jove.SpinDegPerSec = 360.0 / (9.93 * 3600.0); Jove.bGiant = true;
+	FCirculationInput Nep;
+	Nep.RadiusKm = 24764.0; Nep.SpinDegPerSec = 360.0 / (16.1 * 3600.0); Nep.bGiant = true; Nep.bIceGiant = true;
+	FCirculationInput Quick = Jove;
+	Quick.SpinDegPerSec *= 2.0;
+	const FPlanetCirculation J = SlonkWeather::Circulate(Jove), N = SlonkWeather::Circulate(Nep), Q = SlonkWeather::Circulate(Quick);
+	AddInfo(FString::Printf(TEXT("a Jupiter: %s; a Neptune: %s; a Jupiter turning twice as fast: %s"), *SlonkWeather::Describe(J), *SlonkWeather::Describe(N), *SlonkWeather::Describe(Q)));
+	TestTrue(TEXT("a Jupiter has five or six jets a hemisphere, a Neptune one or two, a faster giant more"), J.Jets > 5.f && J.Jets < 6.2f && N.Jets >= 1.f && N.Jets < 2.2f && Q.Jets > J.Jets * 1.3f);
+	TestTrue(TEXT("and no cells or storms of a rocky world's"), J.Cells == 0 && SlonkWeather::Storms(J, FVector(1.0, 2.0, 3.0)).Num() == 0);
+	TestTrue(TEXT("a zonal map gets a zone and a belt a jet"), FMath::IsNearlyEqual(SlonkWeather::BandScaleForJets(5.f) * 0.45f / 4.f, 5.f, 1e-4f));
+
+	FCirculationInput Locked = EarthAir();
+	Locked.bLocked = true;
+	Locked.SpinDegPerSec = 0.0;
+	Locked.StarBearing = FVector(0.0, 1.0, 0.0);
+	const FPlanetCirculation L = SlonkWeather::Circulate(Locked);
+	TestTrue(TEXT("a locked world: its air rises under its star, and nothing winds its storms"), L.SubStellar.Equals(FVector(0.0, 1.0, 0.0)) && L.Cells == 0 && L.SpinSense == 0.f && L.IsLaidOut());
+	TestFalse(TEXT("a spec left alone lays out no circulation"), FPlanetWeatherSpec().Circulation.IsLaidOut());
+
+	// Where the air rises and sinks on an Earth: up at the equator and at 60 degrees, down at 30 and at the pole; the
+	// equator's convergence zone is narrow (sinking already 10 degrees off it), the storm track broad.
+	auto Rise = [&Earth](double Deg) { return SlonkWeather::RisingAt(Earth, FMath::DegreesToRadians((float)Deg)); };
+	TestTrue(TEXT("up at the equator and 60 degrees, down at 30 and the pole, in either hemisphere"),
+		Rise(0.0) > 0.99f && Rise(30.0) < -0.99f && Rise(60.0) > 0.99f && Rise(90.0) < -0.99f && Rise(-60.0) > 0.99f && Rise(-30.0) < -0.99f);
+	TestTrue(TEXT("a narrow convergence zone, a broad storm track"), Rise(10.0) < 0.f && Rise(50.0) > 0.4f && Rise(70.0) > 0.4f);
+	TestTrue(TEXT("one cell: up at the equator, down at the pole"), SlonkWeather::RisingAt(SlowC, 0.f) > 0.99f && SlonkWeather::RisingAt(SlowC, UE_HALF_PI) < -0.99f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWeatherStormsTest, "Slonk.Weather.Storms", SLONK_TEST_FLAGS)
+bool FSlonkWeatherStormsTest::RunTest(const FString& Parameters)
+{
+	// A storm winds the clouds up about its middle: what is at a place now was turned there from further back the way
+	// the storm turns, the inner clouds furthest, so the arms trail; nothing beyond its reach moves. Its storms are
+	// where the circulation puts them: the lows along the storm tracks (about 53 degrees on an Earth), the tropical
+	// cyclones between 9 and 22, none of those sharing a sea; and on the map a tropical cyclone has a clear eye in a
+	// dense wall, and each low gathers a mass of cloud about it.
+	using namespace SlonkWeatherTestHelpers;
+	const FVector C = FVector(1.0, 0.0, 1.0).GetSafeNormal();
+	const FVector E1 = FVector::CrossProduct(FVector::ZAxisVector, C).GetSafeNormal();
+	const FVector E2 = FVector::CrossProduct(C, E1);
+	// The turn about C, the positive way: the azimuth of a direction in the frame (E1, E2) about C.
+	auto Azimuth = [&](const FVector& D) { return FMath::Atan2(FVector::DotProduct(D, E2), FVector::DotProduct(D, E1)); };
+	auto At = [&](double R) { return (C * FMath::Cos(R) + E1 * FMath::Sin(R)).GetSafeNormal(); };
+	const float Reach = 0.3f, Wind = 2.f;
+	const FVector Inner = SlonkWeather::Unwind(At(0.05), C, 1.f, Wind, Reach), Outer = SlonkWeather::Unwind(At(0.2), C, 1.f, Wind, Reach);
+	AddInfo(FString::Printf(TEXT("a storm turning the positive way: the clouds 0.05 out came from %.2f radians round, 0.2 out from %.2f"), Azimuth(Inner), Azimuth(Outer)));
+	TestTrue(TEXT("what is here now came from back against the storm's turn, the inner clouds from furthest"), Azimuth(Inner) < Azimuth(Outer) && Azimuth(Outer) < -0.01);
+	TestTrue(TEXT("at the same distance from the middle"), FMath::IsNearlyEqual(FVector::DotProduct(Inner, C), FVector::DotProduct(At(0.05), C), 1e-5));
+	TestTrue(TEXT("the other way for a storm turning the other way"), Azimuth(SlonkWeather::Unwind(At(0.05), C, -1.f, Wind, Reach)) > 0.01);
+	TestTrue(TEXT("nothing moves beyond its reach, or about a storm that does not turn"), SlonkWeather::Unwind(At(0.35), C, 1.f, Wind, Reach).Equals(At(0.35)) && SlonkWeather::Unwind(At(0.05), C, 0.f, Wind, Reach).Equals(At(0.05)));
+	// Its arms trail too: following a crest outward it turns back against the storm's turn.
+	auto Crest = [](float R, float Sense)
+	{
+		float Best = -1.f, BestAz = 0.f;
+		for (int32 k = 0; k < 720; ++k)
+		{
+			const float Az = -PI + k * PI / 360.f;
+			const float A = SlonkWeather::SpiralArm(Az, R, Sense, 1, 1.4f, 0.f);
+			if (A > Best) { Best = A; BestAz = Az; }
+		}
+		return BestAz;
+	};
+	const float In = Crest(0.3f, 1.f), Out = Crest(0.6f, 1.f);
+	AddInfo(FString::Printf(TEXT("a low's tail turning the positive way: its crest at %.2f radians round 0.3 out, %.2f at 0.6"), In, Out));
+	TestTrue(TEXT("a crest turns back against the storm's turn outward, and the other way for a storm turning the other way"), Out < In && Crest(0.6f, -1.f) > Crest(0.3f, -1.f));
+
+	const FPlanetCirculation Earth = SlonkWeather::Circulate(EarthAir());
+	const FVector Seed(4.1, 9.3, 2.2);
+	const TArray<FWeatherStorm> Storms = SlonkWeather::Storms(Earth, Seed);
+	int32 Lows = 0, Tropical = 0, Placed = 0, Overlap = 0;
+	for (int32 i = 0; i < Storms.Num(); ++i)
+	{
+		const FWeatherStorm& S = Storms[i];
+		const double Lat = FMath::RadiansToDegrees(FMath::Asin(S.Centre.Z));
+		(S.bTropical ? Tropical : Lows) += 1;
+		Placed += S.bTropical ? (FMath::Abs(Lat) >= 9.0 && FMath::Abs(Lat) <= 22.0 ? 1 : 0) : (FMath::Abs(Lat) > 45.0 && FMath::Abs(Lat) < 61.0 ? 1 : 0);
+		Placed -= S.Sense == SlonkWeather::StormSense(Earth, S.Centre) ? 0 : 1;
+		for (int32 j = i + 1; j < Storms.Num(); ++j)
+		{
+			Overlap += S.bTropical && Storms[j].bTropical && FMath::Acos(FVector::DotProduct(S.Centre, Storms[j].Centre)) < S.Reach + Storms[j].Reach ? 1 : 0;
+		}
+	}
+	AddInfo(FString::Printf(TEXT("an Earth's storms: %d lows, %d tropical cyclones"), Lows, Tropical));
+	TestTrue(TEXT("a storm track's lows in each hemisphere and the tropical cyclones, each where the circulation puts it, turning its hemisphere's way"),
+		Lows == 2 * Earth.Cyclones && Tropical == Earth.Hurricanes && Placed == Storms.Num());
+	TestEqual(TEXT("no two tropical cyclones share a sea"), Overlap, 0);
+	TestTrue(TEXT("the same storms from the same seed"), SlonkWeather::Storms(Earth, Seed).Num() == Storms.Num() && SlonkWeather::Storms(Earth, Seed)[0].Centre == Storms[0].Centre);
+
+	const int32 W = 1024, H = 512;
+	FPlanetWeatherSpec Spec;
+	Spec.Seed = Seed;
+	Spec.Fronts = 0.5f;
+	Spec.Circulation = Earth;
+	TArray<FColor> Map;
+	SlonkWeather::Generate(Spec, W, H, Map);
+	WeatherDumpCover(Map, W, H, TEXT("test_storms"));
+	int32 Eyes = 0, Walls = 0, Gathered = 0;
+	for (const FWeatherStorm& S : Storms)
+	{
+		int32 Col = 0, Row = 0;
+		WeatherTexelOf(S.Centre, W, H, Col, Row);
+		if (S.bTropical)
+		{
+			Eyes += Map[Row * W + Col].R < 40 ? 1 : 0;
+			// The densest cloud on a ring a little out from the eye.
+			uint8 Best = 0;
+			const FVector E = FVector::CrossProduct(FVector::ZAxisVector, S.Centre).GetSafeNormal(), F = FVector::CrossProduct(S.Centre, E);
+			for (int32 k = 0; k < 24; ++k)
+			{
+				const double A = k * UE_DOUBLE_TWO_PI / 24.0, R = S.Reach * 0.065;
+				WeatherTexelOf(S.Centre * FMath::Cos(R) + (E * FMath::Cos(A) + F * FMath::Sin(A)) * FMath::Sin(R), W, H, Col, Row);
+				Best = FMath::Max(Best, Map[Row * W + Col].R);
+			}
+			Walls += Best > 200 ? 1 : 0;
+		}
+		else
+		{
+			Gathered += Map[Row * W + Col].R > 150 ? 1 : 0;
+		}
+	}
+	AddInfo(FString::Printf(TEXT("on the map: %d of %d tropical cyclones with a clear eye, %d with a dense wall; %d of %d lows under a mass of cloud"), Eyes, Tropical, Walls, Gathered, Lows));
+	TestTrue(TEXT("every tropical cyclone has a clear eye in a dense wall"), Eyes == Tropical && Walls == Tropical);
+	TestTrue(TEXT("nearly every low is under a mass of cloud"), Gathered >= Lows - 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWeatherBandsTest, "Slonk.Weather.Bands", SLONK_TEST_FLAGS)
+bool FSlonkWeatherBandsTest::RunTest(const FString& Parameters)
+{
+	// The map's clouds laid out by the circulation, as its masses' mean by latitude shows: on an Earth more cloud along
+	// the equator and the storm tracks about 60 degrees than in the subtropical highs about 30 and over the poles; on a
+	// slow spinner most along the equator, least at the poles; on a locked world a mass of cloud under its star and
+	// clear air round the far side. The same spec makes the same map, and a spec with no circulation keeps the noise's
+	// own even sky (as every map was made before).
+	using namespace SlonkWeatherTestHelpers;
+	const int32 W = 512, H = 256;
+	const FVector Seed(3.1, 7.7, 1.3);
+	auto Make = [&](const FPlanetCirculation& C, TArray<FColor>& Out, const TCHAR* Dump)
+	{
+		FPlanetWeatherSpec Spec;
+		Spec.Seed = Seed;
+		Spec.Fronts = 0.5f;
+		Spec.Circulation = C;
+		SlonkWeather::Generate(Spec, W, H, Out);
+		WeatherDumpCover(Out, W, H, Dump);
+	};
+	TArray<FColor> Earth, Slow, Fast, Locked, Plain, Again;
+	const FPlanetCirculation EarthC = SlonkWeather::Circulate(EarthAir());
+	Make(EarthC, Earth, TEXT("test_earth"));
+	FCirculationInput In = EarthAir();
+	In.SpinDegPerSec = 360.0 / (70.0 * 3600.0);
+	Make(SlonkWeather::Circulate(In), Slow, TEXT("test_slow"));
+	In.SpinDegPerSec = 360.0 / (9.0 * 3600.0);
+	Make(SlonkWeather::Circulate(In), Fast, TEXT("test_fast"));
+	In = EarthAir();
+	In.bLocked = true; In.SpinDegPerSec = 0.0; In.StarBearing = FVector(1.0, 0.0, 0.0);
+	Make(SlonkWeather::Circulate(In), Locked, TEXT("test_locked"));
+	Make(FPlanetCirculation(), Plain, TEXT("test_plain"));
+	Make(EarthC, Again, TEXT("test_earth_again"));
+
+	const double Eq = WeatherBandMean(Earth, W, H, 0.0, 6.0), Sub = WeatherBandMean(Earth, W, H, 24.0, 34.0), Track = WeatherBandMean(Earth, W, H, 48.0, 62.0), Pole = WeatherBandMean(Earth, W, H, 78.0, 90.0);
+	AddInfo(FString::Printf(TEXT("an Earth's masses by latitude: %.3f at the equator, %.3f at 24-34 degrees, %.3f at 48-62, %.3f over the poles"), Eq, Sub, Track, Pole));
+	TestTrue(TEXT("an Earth: cloud along the equator and the storm tracks, clear air in the subtropics and over the poles"), Eq > Sub + 0.05 && Track > Sub + 0.05 && Track > Pole + 0.03);
+	const double SEq = WeatherBandMean(Slow, W, H, 0.0, 10.0), SMid = WeatherBandMean(Slow, W, H, 40.0, 50.0), SPole = WeatherBandMean(Slow, W, H, 75.0, 90.0);
+	AddInfo(FString::Printf(TEXT("a slow spinner's: %.3f at the equator, %.3f at 40-50 degrees, %.3f over the poles"), SEq, SMid, SPole));
+	TestTrue(TEXT("a slow spinner: most cloud along the equator, least over the poles"), SEq > SMid && SMid > SPole);
+	double Day = 0.0, Night = 0.0; int32 ND = 0, NN = 0;
+	for (int32 Row = 0; Row < H; ++Row)
+	{
+		for (int32 Col = 0; Col < W; ++Col)
+		{
+			const double X = WeatherTexelDir(Col, Row, W, H).X;
+			if (X > 0.8) { Day += Locked[Row * W + Col].R; ++ND; }
+			if (X < -0.5) { Night += Locked[Row * W + Col].R; ++NN; }
+		}
+	}
+	Day /= FMath::Max(ND, 1) * 255.0; Night /= FMath::Max(NN, 1) * 255.0;
+	AddInfo(FString::Printf(TEXT("a locked world's masses: %.3f under its star, %.3f round the far side"), Day, Night));
+	TestTrue(TEXT("a locked world: cloud under its star, clear air round the far side"), Day > Night + 0.1);
+	TestTrue(TEXT("the same spec makes the same map"), Earth == Again);
+	const double PEq = WeatherBandMean(Plain, W, H, 0.0, 6.0), PSub = WeatherBandMean(Plain, W, H, 24.0, 34.0);
+	TestTrue(TEXT("no circulation: no bands"), FMath::Abs(PEq - PSub) < 0.04);
 	return true;
 }
 

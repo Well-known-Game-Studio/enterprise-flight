@@ -33,6 +33,186 @@ namespace
 		const float K = Sigma / (float)Std;
 		for (float& V : F) { V = FMath::Clamp(0.5f + (V - (float)Mean) * K, 0.f, 1.f); }
 	}
+
+	uint32 WeatherHash(uint32 A, uint32 B)
+	{
+		uint32 H = A * 0x9E3779B1u ^ (B + 0x7F4A7C15u + (A << 6) + (A >> 2));
+		H = (H ^ (H >> 16)) * 0x85EBCA6Bu; H = (H ^ (H >> 13)) * 0xC2B2AE35u;
+		return H ^ (H >> 16);
+	}
+	float WeatherUnit(uint32 H) { return (H & 0xFFFFFFu) / 16777215.f; }
+
+	FVector WeatherDirAt(float LatRad, float LonRad)
+	{
+		const float C = FMath::Cos(LatRad);
+		return FVector(C * FMath::Cos(LonRad), C * FMath::Sin(LonRad), FMath::Sin(LatRad));
+	}
+
+	/** The storms the circulation breeds, placed from the seed: the extratropical cyclones along each storm track of
+	 *  each hemisphere, spaced round it with a little jitter, and the tropical cyclones between 8 and 22 degrees. */
+	TArray<FWeatherStorm> WeatherStorms(const FPlanetCirculation& C, const FVector& Seed)
+	{
+		TArray<FWeatherStorm> Out;
+		if (C.Cells <= 0) { return Out; }
+		uint32 S = WeatherHash((uint32)(int32)(Seed.X * 1000.0), WeatherHash((uint32)(int32)(Seed.Y * 1000.0), (uint32)(int32)(Seed.Z * 1000.0)));
+		const float CellDeg = 90.f / C.Cells;
+		for (int32 Hemi = -1; Hemi <= 1; Hemi += 2)
+		{
+			// The storm tracks ride the rising edges between the cells, a little equatorward of them (an Earth's lows run
+			// along 45 to 60 degrees, under its polar front).
+			for (int32 Edge = 2; Edge < C.Cells && C.Cyclones > 0; Edge += 2)
+			{
+				const float TrackDeg = Edge * CellDeg * 0.88f;
+				const float Phase = WeatherUnit(S = WeatherHash(S, 11u)) * 2.f * PI;
+				for (int32 i = 0; i < C.Cyclones; ++i)
+				{
+					const float Lon = Phase + (i + (WeatherUnit(S = WeatherHash(S, 12u)) - 0.5f) * 0.5f) * 2.f * PI / C.Cyclones;
+					const float Lat = FMath::DegreesToRadians(Hemi * (TrackDeg + (WeatherUnit(S = WeatherHash(S, 13u)) - 0.5f) * CellDeg * 0.45f));
+					FWeatherStorm St;
+					St.Centre = WeatherDirAt(Lat, Lon);
+					St.Reach = C.CycloneRadius * FMath::Lerp(0.75f, 1.3f, WeatherUnit(S = WeatherHash(S, 14u))) * 2.f;
+					St.Wind = FMath::Lerp(1.6f, 2.8f, WeatherUnit(S = WeatherHash(S, 15u)));
+					St.Sense = SlonkWeather::StormSense(C, St.Centre);
+					St.Boost = FMath::Lerp(0.25f, 0.5f, WeatherUnit(S = WeatherHash(S, 16u)));
+					St.Phase = WeatherUnit(S = WeatherHash(S, 17u)) * 2.f * PI;
+					St.bTropical = false;
+					Out.Add(St);
+				}
+			}
+		}
+		const int32 FirstTropical = Out.Num();
+		for (int32 i = 0; i < C.Hurricanes; ++i)
+		{
+			FWeatherStorm St;
+			// A few tries for a place clear of the ones already placed (two tropical cyclones do not share a sea).
+			for (int32 Try = 0; Try < 6; ++Try)
+			{
+				const float Hemi = WeatherUnit(S = WeatherHash(S, 21u)) < 0.5f ? -1.f : 1.f;
+				const float Lat = FMath::DegreesToRadians(Hemi * FMath::Lerp(9.f, 22.f, WeatherUnit(S = WeatherHash(S, 22u))));
+				const float Lon = WeatherUnit(S = WeatherHash(S, 23u)) * 2.f * PI;
+				St.Centre = WeatherDirAt(Lat, Lon);
+				St.Reach = C.HurricaneRadius * FMath::Lerp(0.8f, 1.25f, WeatherUnit(S = WeatherHash(S, 24u))) * 2.5f;
+				bool bClear = true;
+				for (int32 j = FirstTropical; j < Out.Num(); ++j)
+				{
+					bClear &= FMath::Acos(FMath::Clamp(FVector::DotProduct(St.Centre, Out[j].Centre), -1.0, 1.0)) > St.Reach + Out[j].Reach;
+				}
+				if (bClear) { break; }
+			}
+			St.Wind = FMath::Lerp(4.f, 6.f, WeatherUnit(S = WeatherHash(S, 25u)));
+			St.Sense = SlonkWeather::StormSense(C, St.Centre);
+			St.Boost = 0.6f;
+			St.Phase = WeatherUnit(S = WeatherHash(S, 26u)) * 2.f * PI;
+			St.bTropical = true;
+			Out.Add(St);
+		}
+		return Out;
+	}
+}
+
+TArray<FWeatherStorm> SlonkWeather::Storms(const FPlanetCirculation& C, const FVector& Seed)
+{
+	return WeatherStorms(C, Seed);
+}
+
+float SlonkWeather::SpiralArm(float Azimuth, float R, float Sense, int32 Arms, float Tightness, float Phase)
+{
+	return 0.5f + 0.5f * FMath::Cos(Arms * (Azimuth - Phase + Sense * Tightness * FMath::Loge(FMath::Max(R, 0.01f))));
+}
+
+FPlanetCirculation SlonkWeather::Circulate(const FCirculationInput& In)
+{
+	FPlanetCirculation C;
+	const double A = FMath::Max(In.RadiusKm, 100.0) * 1000.0;						// m
+	const double Omega = FMath::Abs(FMath::DegreesToRadians(In.SpinDegPerSec));		// rad/s
+	C.SpinSense = FMath::IsNearlyZero(In.SpinDegPerSec) ? 0.f : FMath::Sign((float)In.SpinDegPerSec);
+	if (In.bGiant)
+	{
+		// The Rhines scale: eddies grow until the planet's curvature (beta = 2 Omega / a at the equator) stops them, at
+		// pi sqrt(2 U / beta) = pi sqrt(U a / Omega) across; so many fit in the quarter turn from the equator to a pole.
+		const double U = In.bIceGiant ? 300.0 : 100.0;
+		C.Jets = Omega > 0.0 ? (float)FMath::Clamp(0.5 * FMath::Sqrt(A * Omega / U), 1.0, 12.0) : 1.f;
+		C.Strength = 1.f;
+		return C;
+	}
+	if (In.bLocked && !In.StarBearing.IsNearlyZero())
+	{
+		// Held to its star the air rises under it and sinks round the far side: one great storm of cloud on the day
+		// side, clear air behind (as the circulation models of tidally locked worlds give).
+		C.SubStellar = In.StarBearing.GetSafeNormal();
+		C.SpinSense = 0.f;
+		C.Strength = 0.6f;
+		return C;
+	}
+	// The thermal Rossby number, g H (dT/T) / (Omega a)^2: rocky worlds of Earth's density (g as the radius), the depth
+	// of the overturning about 1.2 scale heights (10 km on an Earth), a sixth for the contrast from equator to pole.
+	const double G = 9.81 * (A / 6.371e6);
+	const double H = 1.2 * (In.ScaleHeightKm > 0.f ? In.ScaleHeightKm : 8.5f) * 1000.0;
+	const double OmegaA = FMath::Max(Omega * A, 1.0e-3);
+	const double Ro = G * H / 6.0 / (OmegaA * OmegaA);
+	const double CellRad = FMath::Min(1.91 * FMath::Sqrt(Ro), UE_DOUBLE_HALF_PI);
+	// The way to the pole shared out in cells of about that width, odd so the last is a direct cell over the cold pole.
+	const double Raw = UE_DOUBLE_HALF_PI / FMath::Max(CellRad, 0.05);
+	C.Cells = FMath::Clamp(2 * FMath::RoundToInt((Raw - 1.0) * 0.5) + 1, 1, 5);
+	C.Strength = 0.45f;
+	// Baroclinic lows along each storm track, as many as the deformation radius fits round it: about six on an Earth,
+	// more and smaller the faster and bigger the world.
+	if (C.Cells >= 3)
+	{
+		const double Earth = 7.2921e-5 * 6.371e6;
+		C.Cyclones = FMath::Clamp(FMath::RoundToInt(6.0 * OmegaA / Earth), 3, 12);
+		C.CycloneRadius = FMath::Clamp(0.16f * 6.f / C.Cyclones, 0.07f, 0.3f);
+	}
+	// Tropical cyclones need warm seas and the spin to wind them up (none within a few degrees of the equator, none on
+	// a world turning too slowly to have more than one cell). Their size is set by the deformation radius at about 15
+	// degrees, a few hundred km on an Earth: as an angle, smaller on a big world.
+	if (In.bWarmSeas && C.Cells >= 3)
+	{
+		C.Hurricanes = FMath::RoundToInt(FMath::Lerp(1.f, 4.f, FMath::Clamp(In.Moisture, 0.f, 1.f)));
+		C.HurricaneRadius = FMath::Clamp(0.07f * (float)(6.371e6 / A), 0.035f, 0.14f);
+	}
+	return C;
+}
+
+float SlonkWeather::BandScaleForJets(float Jets)
+{
+	// The masses go as sin(lat x 0.45 BandScale): that many cycles over the quarter turn from the equator to a pole
+	// is 0.45 BandScale / 4, one cycle (a zone and a belt) a jet.
+	return 4.f * FMath::Max(Jets, 0.5f) / 0.45f;
+}
+
+float SlonkWeather::RisingAt(const FPlanetCirculation& C, float LatitudeRad)
+{
+	if (C.Cells <= 0) { return 0.f; }
+	// How many cells out from the equator: rising at the even edges, sinking at the odd ones.
+	const float X = FMath::Abs(LatitudeRad) / (UE_HALF_PI / C.Cells);
+	// The convergence zone at the equator is narrow, where the trades meet (about 8 degrees either side on an Earth);
+	// the storm tracks further out are broad.
+	if (X <= 1.f) { return 2.f * FMath::Exp(-FMath::Square(X / 0.3f)) - 1.f; }
+	return FMath::Cos(PI * X);
+}
+
+float SlonkWeather::StormSense(const FPlanetCirculation& C, const FVector& Centre)
+{
+	if (C.SpinSense == 0.f || FMath::IsNearlyZero(Centre.Z)) { return 0.f; }
+	return C.SpinSense * FMath::Sign((float)Centre.Z);
+}
+
+FVector SlonkWeather::Unwind(const FVector& Dir, const FVector& Centre, float Sense, float Wind, float Reach)
+{
+	const double R = FMath::Acos(FMath::Clamp(FVector::DotProduct(Dir, Centre), -1.0, 1.0));
+	if (Sense == 0.f || R >= Reach || Reach <= 0.f) { return Dir; }
+	const float T = 1.f - (float)R / Reach;
+	return FQuat(Centre, -Sense * Wind * T * T).RotateVector(Dir);
+}
+
+FString SlonkWeather::Describe(const FPlanetCirculation& C)
+{
+	if (C.Jets > 0.f) { return FString::Printf(TEXT("%.1f jets a hemisphere"), C.Jets); }
+	if (!C.SubStellar.IsNearlyZero()) { return TEXT("held to its star: the air rises under it"); }
+	if (C.Cells <= 0) { return TEXT("no circulation laid out"); }
+	return FString::Printf(TEXT("%d cell%s a hemisphere, %d cyclones a storm track, %d tropical cyclone%s"), C.Cells, C.Cells == 1 ? TEXT("") : TEXT("s"),
+		C.Cyclones, C.Hurricanes, C.Hurricanes == 1 ? TEXT("") : TEXT("s"));
 }
 
 void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TArray<FColor>& Out)
@@ -43,6 +223,20 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 	const FVector Seed = Spec.Seed;
 	const float Scale = FMath::Max(Spec.Scale, 0.5f);
 	const float Fronts = FMath::Clamp(Spec.Fronts, 0.f, 1.f);
+	const FPlanetCirculation& Circ = Spec.Circulation;
+	const bool bLocked = !Circ.SubStellar.IsNearlyZero();
+	const float CircIn = Circ.Cells > 0 || bLocked ? FMath::Clamp(Circ.Strength, 0.f, 1.f) : 0.f;
+	const TArray<FWeatherStorm> Storms = WeatherStorms(Circ, Seed);
+	// Each storm's reach as a cosine, and a frame about its middle to measure the way round it in (east, north).
+	TArray<float> StormCos;
+	TArray<FVector> StormE, StormN;
+	for (const FWeatherStorm& St : Storms)
+	{
+		StormCos.Add(FMath::Cos(St.Reach));
+		const FVector E = FVector::CrossProduct(FVector::ZAxisVector, St.Centre).GetSafeNormal();
+		StormE.Add(E);
+		StormN.Add(FVector::CrossProduct(St.Centre, E));
+	}
 	ParallelFor(H, [&](int32 Row)
 	{
 		const float Lat = (0.5f - (Row + 0.5f) / H) * PI;			// +90 at the top row
@@ -50,8 +244,48 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 		for (int32 Col = 0; Col < W; ++Col)
 		{
 			const float Lon = ((Col + 0.5f) / W - 0.5f) * 2.f * PI;
-			const FVector D(CosLat * FMath::Cos(Lon), CosLat * FMath::Sin(Lon), SinLat);
+			const FVector D0(CosLat * FMath::Cos(Lon), CosLat * FMath::Sin(Lon), SinLat);
 			const int32 I = Row * W + Col;
+			// The storms wind the weather up about their middles: the noise below is read where the clouds were before
+			// they were wound (SlonkWeather::Unwind), so its masses and cells come out in arms that trail the way the
+			// storm turns. Each storm also gathers cloud of its own: a cyclone a mass about its low, a tropical cyclone
+			// a dense core round a clear eye.
+			FVector D = D0;
+			float Gathered = 0.f, EyeClear = 0.f, Tropical = 0.f, Extra = 0.f;
+			for (int32 s = 0; s < Storms.Num(); ++s)
+			{
+				const FWeatherStorm& St = Storms[s];
+				const double Cd = FVector::DotProduct(D0, St.Centre);
+				if (Cd <= StormCos[s]) { continue; }
+				D = SlonkWeather::Unwind(D, St.Centre, St.Sense, St.Wind, St.Reach);
+				const float R = (float)FMath::Acos(FMath::Clamp(Cd, -1.0, 1.0)) / St.Reach;
+				const float Az = FMath::Atan2((float)FVector::DotProduct(D0, StormN[s]), (float)FVector::DotProduct(D0, StormE[s]));
+				if (St.bTropical)
+				{
+					// A clear eye in a dense wall, the overcast about it, and the rain bands spiralling in to it: three
+					// arms, tight, fading out toward the storm's edge.
+					const float Eye = 1.f - FMath::SmoothStep(0.02f, 0.045f, R);
+					const float Wall = FMath::Exp(-FMath::Square((R - 0.065f) / 0.03f));
+					const float Core = 1.f - FMath::SmoothStep(0.14f, 0.34f, R);
+					const float Arm = SlonkWeather::SpiralArm(Az, R, St.Sense, 3, 2.2f, St.Phase);
+					const float Bands = FMath::SmoothStep(0.5f, 0.85f, Arm) * FMath::SmoothStep(0.12f, 0.25f, R) * (1.f - FMath::SmoothStep(0.6f, 1.f, R));
+					Gathered = FMath::Max(Gathered, St.Boost * FMath::Max3(Wall, Core, 0.8f * Bands) * (1.f - Eye));
+					EyeClear = FMath::Max(EyeClear, Eye);
+					Tropical = FMath::Max(Tropical, 1.f - FMath::SmoothStep(0.3f, 1.f, R));
+				}
+				else
+				{
+					// A low's comma: a head of cloud about its middle and one broad tail curling out from it (the
+					// front), with the dry air wrapping in on the other side.
+					const float Head = 1.f - FMath::SmoothStep(0.f, 0.4f, R);
+					const float Arm = SlonkWeather::SpiralArm(Az, R, St.Sense, 1, 1.4f, St.Phase);
+					const float Tail = FMath::SmoothStep(0.45f, 0.8f, Arm) * FMath::SmoothStep(0.15f, 0.35f, R) * (1.f - FMath::SmoothStep(0.7f, 1.f, R));
+					Gathered = FMath::Max(Gathered, St.Boost * FMath::Max(Head, 0.9f * Tail));
+					// The dry slot: the other side of the low, wrapping in under the head, is clearer.
+					Gathered -= St.Boost * 0.5f * (1.f - Arm) * FMath::SmoothStep(0.15f, 0.3f, R) * (1.f - FMath::SmoothStep(0.5f, 0.8f, R));
+					Extra = FMath::Max(Extra, 1.f - FMath::SmoothStep(0.3f, 1.f, R));
+				}
+			}
 			if (Spec.Zonal > 0.f)
 			{
 				// Zones and belts: a sine of latitude at the band scale, its phase warped into festoons; eddies stretched
@@ -96,6 +330,31 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 			Cells[I] = WeatherFbm(D * Scale * Spec.CellScale + Seed * 3.1f, 3, 2.2f, 0.55f);
 			// Type: broad regions of heaped cloud (0) and sheet cloud (1).
 			Type[I] = WeatherFbm(D * Scale * 1.5f + Seed * 1.9f + FVector(5.5f, 2.2f, 8.8f), 2);
+			if (CircIn > 0.f)
+			{
+				// The circulation's bands: cloud where the air rises, clear where it sinks. The latitude is wavered by a
+				// slow noise of its own so the convergence zone and the storm tracks meander rather than ruling lines.
+				float Rise = 0.f, Heaped = 0.f;
+				if (bLocked)
+				{
+					// Held to its star: a great mass of rising cloud under it, heaped, and clear air round the far side.
+					const float Th = (float)FMath::Acos(FMath::Clamp(FVector::DotProduct(D0, Circ.SubStellar), -1.0, 1.0));
+					Rise = 2.f * FMath::Exp(-FMath::Square(Th / 0.95f)) - 1.f;
+					Heaped = 1.f - FMath::SmoothStep(0.4f, 1.1f, Th);
+				}
+				else
+				{
+					const float Waver = WeatherFbm(D0 * 2.2f + Seed * 0.53f + FVector(2.7f, 6.1f, 4.4f), 2) * 0.12f;
+					Rise = SlonkWeather::RisingAt(Circ, Lat + Waver);
+					// Heaped cloud where the trades meet (the cumulonimbus of the convergence zone), sheets along the storm
+					// tracks' fronts and over the cold pole.
+					Heaped = 1.f - FMath::SmoothStep(0.25f, 0.6f, FMath::Abs(Lat + Waver) / (UE_HALF_PI / Circ.Cells));
+				}
+				Masses[I] = Masses[I] * (1.f - 0.5f * CircIn) + Rise * 0.32f * CircIn + Gathered - EyeClear * 1.5f;
+				// Heaped (0) in the tropics and a tropical cyclone's towers, sheet (1) in an extratropical low's shield.
+				const float TypeTo = FMath::Clamp(0.75f - 0.6f * FMath::Max(Heaped, Tropical) + 0.25f * Extra, 0.f, 1.f);
+				Type[I] = FMath::Lerp(Type[I], (TypeTo - 0.5f) * 0.6f, CircIn);
+			}
 		}
 	});
 	Normalise(Masses, Spec.Zonal > 0.f ? 0.2f : 0.17f);
