@@ -3177,10 +3177,14 @@ void AStarshipPawn::ProcessDebugCommand()
 		if (Args.Num() > 1 && H && H->GetNavTargetInfo(Info) && Info.Actor)
 		{
 			const FVector T = Info.Actor->GetActorLocation();
-			FVector Flat = GetActorLocation() - T; Flat.Z = 0.0;
-			Flat = Flat.IsNearlyZero() ? FVector::ForwardVector : Flat.GetSafeNormal();
+			// (jump <radii> <degrees> axis: the degrees above the star's own equator instead, its disk's plane: a young
+			// star's axis is tipped anyhow, so from the planets' plane its disk may be seen edge-on.)
+			const AStarBody* AxisStar = ArgStr(3) == TEXT("axis") ? Cast<AStarBody>(Info.Actor) : nullptr;
+			const FVector Pole = AxisStar ? AxisStar->GetActorUpVector() : FVector::UpVector;
+			FVector Flat = GetActorLocation() - T; Flat -= Pole * FVector::DotProduct(Flat, Pole);
+			Flat = Flat.IsNearlyZero() ? FVector::CrossProduct(Pole, FVector::RightVector).GetSafeNormal() : Flat.GetSafeNormal();
 			const double E = FMath::DegreesToRadians((double)Arg(2, 0.f));
-			SetActorLocation(T + (Flat * FMath::Cos(E) + FVector::UpVector * FMath::Sin(E)) * (Info.RadiusCm * 1000.0));
+			SetActorLocation(T + (Flat * FMath::Cos(E) + Pole * FMath::Sin(E)) * (Info.RadiusCm * 1000.0));
 			const float Was = StarJumpStandoffRadii;
 			StarJumpStandoffRadii = Arg(1, 1.5f);
 			JumpToActor(Info.Actor, Info.RadiusCm, StarJumpStandoffRadii);
