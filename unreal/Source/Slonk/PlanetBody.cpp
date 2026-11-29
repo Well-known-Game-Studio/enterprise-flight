@@ -1164,6 +1164,32 @@ FPlanetCirculation APlanetBody::GetCirculation() const
 	return SlonkWeather::Circulate(In);
 }
 
+bool APlanetBody::SetWeatherView(EWeatherView View)
+{
+	WeatherView = View;
+	if (View == EWeatherView::Off)
+	{
+		if (CloudMID) { CloudMID->SetScalarParameterValue(TEXT("DebugView"), 0.f); }
+		return true;
+	}
+	if (!bWeatherRequested || WeatherDebugFuture.IsValid()) { return bWeatherRequested; }
+	// The map made again from its spec (the same spec makes the same map) with what it was made from, and the view
+	// drawn from them, on a pool thread.
+	const FPlanetWeatherSpec Spec = WeatherSpec;
+	const int32 W = WeatherW, H = WeatherH;
+	const float Coverage = Style.CloudCoverage;
+	WeatherDebugPixels = MakeShared<TArray<FColor>, ESPMode::ThreadSafe>();
+	TSharedPtr<TArray<FColor>, ESPMode::ThreadSafe> Px = WeatherDebugPixels;
+	WeatherDebugFuture = Async(EAsyncExecution::ThreadPool, [Spec, W, H, Coverage, View, Px]()
+	{
+		TArray<FColor> Map, Flow;
+		FWeatherDebugLayers Layers;
+		SlonkWeather::Generate(Spec, W, H, Map, &Flow, &Layers);
+		SlonkWeather::DebugImage(View, Spec.Storms, W, H, Map, Flow, Layers, Coverage, *Px);
+	});
+	return true;
+}
+
 TArray<FWeatherStorm> APlanetBody::GetWeatherStorms() const
 {
 	return bWeatherRequested ? SlonkWeather::Storms(WeatherSpec.Circulation, WeatherSpec.Seed) : TArray<FWeatherStorm>();
@@ -1242,12 +1268,33 @@ void APlanetBody::PollWeatherMap(float DeltaTime)
 		if (!WeatherMap) { WeatherPixels.Reset(); }
 		if (WeatherMap && CloudMID) { CloudMID->SetTextureParameterValue(TEXT("WeatherMap"), WeatherMap); }
 		if (WeatherFlowMap && CloudMID) { CloudMID->SetTextureParameterValue(TEXT("WeatherFlow"), WeatherFlowMap); }
+		// A debug view on is drawn again for the new map.
+		if (WeatherMap && WeatherView != EWeatherView::Off) { SetWeatherView(WeatherView); }
 	}
 	if (WeatherMap && WeatherStrength < 1.f)
 	{
 		// Fade the map in over the shell's own noise rather than swapping the sky in one frame.
 		WeatherStrength = FMath::Min(1.f, WeatherStrength + DeltaTime * 0.5f);
 		if (CloudMID) { CloudMID->SetScalarParameterValue(TEXT("WeatherStrength"), WeatherStrength); }
+	}
+	// A debug view, once drawn: shown in place of the clouds, as bright as sunlit cloud (and as bright by night).
+	if (WeatherDebugFuture.IsValid() && WeatherDebugFuture.IsReady())
+	{
+		WeatherDebugFuture = TFuture<void>();
+		if (WeatherDebugPixels.IsValid() && WeatherView != EWeatherView::Off)
+		{
+			WeatherDebugMap = SlonkWeather::MakeTexture(*WeatherDebugPixels, WeatherW, WeatherH, *FString::Printf(TEXT("WeatherDebug_%s"), *GetName()));
+			if (CloudMID && WeatherDebugMap)
+			{
+				CloudMID->SetTextureParameterValue(TEXT("WeatherDebug"), WeatherDebugMap);
+				CloudMID->SetScalarParameterValue(TEXT("DebugView"), 1.f);
+				float SunLux = 30.f;
+				for (TActorIterator<ADirectionalLight> It(GetWorld()); It; ++It) { if (const ULightComponent* L = It->GetLightComponent()) { SunLux = L->Intensity; break; } }
+				CloudMID->SetScalarParameterValue(TEXT("DebugBrightness"), SunLux / PI * 0.75f);
+			}
+			UE_LOG(LogTemp, Log, TEXT("%s: weather view %s"), *GetDisplayName(), SlonkWeather::ViewLegend(WeatherView));
+		}
+		WeatherDebugPixels.Reset();
 	}
 	// The shell draws its clouds along the wind once the flow map is in, as the map fades in.
 	if (CloudMID)

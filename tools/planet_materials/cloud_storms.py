@@ -27,7 +27,8 @@ PINS = [("Base", "float3"), ("Op", "float"), ("A", "float"), ("WS", "float"), ("
         ("Tint", "float3"), ("Cover", "float"), ("Glow", "float3"), ("LColor", "float3"), ("LRate", "float"),
         ("LBright", "float"), ("LScale", "float"), ("CloudOp", "float"),
         ("Map", "float4"), ("Flow", "float4"), ("Vol", "Texture3D"), ("Cov", "float"), ("Deck", "float"), ("FS", "float"),
-        ("DScale", "float"), ("CirrusOn", "float"), ("OpBase", "float")]
+        ("DScale", "float"), ("CirrusOn", "float"), ("OpBase", "float"),
+        ("Dbg", "float4"), ("DbgOn", "float"), ("DbgBright", "float")]
 
 CODE = r"""
 // The shell's own clouds, drawn here once the flow map is in (FS), in place of the hand-built graph's: the map's
@@ -112,6 +113,13 @@ float streak = 0.5 + 0.5 * sin(dot(p, float3(0.21, 0.88, 0.42)) * 2.4 + wav - T 
 float shimmer = (0.35 + 0.65 * streak * streak) * (0.75 + 0.25 * sin(T * 1.7 + dot(p, float3(0.37, 0.71, 0.53)) * 0.6));
 float3 glow = (LColor * (LBright * flash) + Glow * (s * shimmer)) * fade;
 OutOpacity = saturate(max(op, flash * 0.7 * fade));
+// A debug view of the weather (ship weather show): its image over the world in place of the clouds, opaque, as bright
+// as sunlit cloud by day or night.
+if (DbgOn > 0.5)
+{
+    OutOpacity = 1.0;
+    return Dbg.rgb * DbgBright;
+}
 return col + glow;
 """
 
@@ -119,7 +127,7 @@ PARAMS = [  # (name, kind, default)
     ("StormTint", "vec", (1.0, 1.0, 1.0)), ("StormCover", "scalar", 0.0), ("StormGlow", "vec", (0.0, 0.0, 0.0)),
     ("LightningColor", "vec", (0.75, 0.82, 1.0)), ("LightningRate", "scalar", 0.0), ("LightningBrightness", "scalar", 0.0),
     ("LightningScale", "scalar", 53.0), ("FlowStrength", "scalar", 0.0), ("DetailScale", "scalar", 25.0),
-    ("CirrusOn", "scalar", 1.0)]
+    ("CirrusOn", "scalar", 1.0), ("DebugView", "scalar", 0.0), ("DebugBrightness", "scalar", 10.0)]
 # The detail's volume: the engine's own cloud noise (Perlin-Worley, tiling).
 DETAIL_VOLUME = "/Engine/EngineSky/VolumetricClouds/VT_PerlinWorley_Balanced.VT_PerlinWorley_Balanced"
 
@@ -198,7 +206,7 @@ def run():
         tex = g(p, "Texture")
         mine = (cls == "MaterialExpressionCustom" and g(p, "Description") == DESC) or \
                (cls in ("MaterialExpressionScalarParameter", "MaterialExpressionVectorParameter") and g(p, "ParameterName") in OURS) or \
-               (cls == "MaterialExpressionTextureSampleParameter2D" and g(p, "ParameterName") == "WeatherFlow") or \
+               (cls == "MaterialExpressionTextureSampleParameter2D" and g(p, "ParameterName") in ("WeatherFlow", "WeatherDebug")) or \
                (cls == "MaterialExpressionTextureObject" and tex is not None and g(tex, "refPath") == VOLUME)
         if mine:
             T(MT + "delete_expression", {"material_or_function": MAT, "expression": e}); removed += 1
@@ -240,6 +248,9 @@ def run():
     flow = add("MaterialExpressionTextureSampleParameter2D", -1800, 2200)
     setp(flow, {"ParameterName": "WeatherFlow", "Texture": g(wmap[1], "Texture"), "SamplerType": g(wmap[1], "SamplerType")})
     conn(uv, "", flow, "UVs")
+    dbg = add("MaterialExpressionTextureSampleParameter2D", -1800, 1800)
+    setp(dbg, {"ParameterName": "WeatherDebug", "Texture": g(wmap[1], "Texture"), "SamplerType": g(wmap[1], "SamplerType")})
+    conn(uv, "", dbg, "UVs")
     vol = add("MaterialExpressionTextureObject", -1800, 2000)
     setp(vol, {"Texture": {"refPath": VOLUME}})
     pnodes = {}
@@ -263,7 +274,7 @@ def run():
              "LScale": (pnodes["LightningScale"], ""), "CloudOp": (cop, ""),
              "Map": (smp, "RGBA"), "Flow": (flow, "RGBA"), "Vol": (vol, ""), "Cov": (cov, ""), "Deck": (deck, ""),
              "FS": (pnodes["FlowStrength"], ""), "DScale": (pnodes["DetailScale"], ""), "CirrusOn": (pnodes["CirrusOn"], ""),
-             "OpBase": opbase}
+             "OpBase": opbase, "Dbg": (dbg, "RGBA"), "DbgOn": (pnodes["DebugView"], ""), "DbgBright": (pnodes["DebugBrightness"], "")}
     for pin, src in wires.items():
         conn(src[0], src[1], cu, pin)
     T(MT + "connect_to_output", {"expression": cu, "output_name": "", "material_property": "MP_EmissiveColor"})

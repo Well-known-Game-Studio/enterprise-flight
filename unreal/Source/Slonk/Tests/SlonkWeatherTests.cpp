@@ -475,6 +475,24 @@ bool FSlonkWeatherWindTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("easterly trades blowing in toward the equator"), FVector::DotProduct(WT, EastOf(Trade)) < -0.1 && FVector::DotProduct(WT, NorthOf(Trade)) < 0.0);
 	TestTrue(TEXT("westerlies over the middle latitudes of both hemispheres"), FVector::DotProduct(WM, EastOf(Mid)) > 0.5 && FVector::DotProduct(WS, EastOf(SouthMid)) > 0.5);
 	TestTrue(TEXT("the wind lies along the ground"), FMath::Abs(FVector::DotProduct(WM, Mid)) < 1e-4);
+	// No jump at the cells' edges (found with the wind view: the westerlies stopped dead at 60 degrees), on an Earth or a
+	// fast spinner of five cells.
+	FCirculationInput FastIn = EarthAir(); FastIn.SpinDegPerSec = 360.0 / (9.0 * 3600.0);
+	FPlanetWeatherSpec Fast = Spec; Fast.Circulation = SlonkWeather::Circulate(FastIn);
+	float WorstJump = 0.f;
+	for (const FPlanetWeatherSpec* Sp : { &Spec, &Fast })
+	{
+		float Was = 0.f;
+		for (int32 i = 0; i <= 900; ++i)
+		{
+			const FVector D = At(i * 0.1, 0.0);
+			const float U = (float)FVector::DotProduct(SlonkWeather::WindAt(*Sp, NoStorms, D), EastOf(D));
+			if (i > 0) { WorstJump = FMath::Max(WorstJump, FMath::Abs(U - Was)); }
+			Was = U;
+		}
+	}
+	AddInfo(FString::Printf(TEXT("the biggest change in the zonal wind over a tenth of a degree: %.3f"), WorstJump));
+	TestTrue(TEXT("the wind runs on across the cells' edges"), WorstJump < 0.05f);
 	FPlanetWeatherSpec Back = Spec;
 	Back.Circulation.SpinSense = -1.f;
 	TestTrue(TEXT("a world turning the other way has its westerlies the other way"), FVector::DotProduct(SlonkWeather::WindAt(Back, NoStorms, Mid), EastOf(Mid)) < -0.5);
@@ -526,6 +544,49 @@ bool FSlonkWeatherWindTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("the flow map: cirrus over %.1f%% of it; %d texels off the wind"), 100.0 * WithCirrus / (W * H), Mismatch));
 	TestTrue(TEXT("the flow map holds the way the wind blows"), Mismatch < W * H / 200);
 	TestTrue(TEXT("cirrus somewhere, not everywhere"), WithCirrus > W * H / 100 && WithCirrus < W * H / 2);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWeatherViewsTest, "Slonk.Weather.Views", SLONK_TEST_FLAGS)
+bool FSlonkWeatherViewsTest::RunTest(const FString& Parameters)
+{
+	// The debug views: each by its name, each an image the map's size that differs from the others; the wind's with
+	// arrows on it, the circulation's red where the air rises over the equator and blue where it sinks in the
+	// subtropics, and the ground's views a flat grey on a world without ground.
+	using namespace SlonkWeatherTestHelpers;
+	FPlanetWeatherSpec Spec;
+	Spec.Seed = FVector(3.1, 7.7, 1.3);
+	Spec.Circulation = SlonkWeather::Circulate(EarthAir());
+	Spec.Storms = EStormKind::Thunder; Spec.StormAmount = 0.6f;
+	const int32 W = 256, H = 128;
+	TArray<FColor> Map, Flow;
+	FWeatherDebugLayers Layers;
+	SlonkWeather::Generate(Spec, W, H, Map, &Flow, &Layers);
+	int32 Named = 0;
+	TArray<uint32> Hashes;
+	for (int32 i = 1; i < (int32)EWeatherView::Count; ++i)
+	{
+		EWeatherView V = EWeatherView::Off;
+		Named += SlonkWeather::ViewNamed(SlonkWeather::ViewName((EWeatherView)i), V) && V == (EWeatherView)i ? 1 : 0;
+		TArray<FColor> Img;
+		SlonkWeather::DebugImage((EWeatherView)i, Spec.Storms, W, H, Map, Flow, Layers, 0.45f, Img);
+		Hashes.Add(Img.Num() == W * H ? FCrc::MemCrc32(Img.GetData(), Img.Num() * sizeof(FColor)) : 0u);
+	}
+	TestEqual(TEXT("every view by its name"), Named, (int32)EWeatherView::Count - 1);
+	TArray<FColor> WindImg, RiseImg, LandImg;
+	SlonkWeather::DebugImage(EWeatherView::Wind, Spec.Storms, W, H, Map, Flow, Layers, 0.45f, WindImg);
+	SlonkWeather::DebugImage(EWeatherView::Rise, Spec.Storms, W, H, Map, Flow, Layers, 0.45f, RiseImg);
+	SlonkWeather::DebugImage(EWeatherView::Land, Spec.Storms, W, H, Map, Flow, Layers, 0.45f, LandImg);
+	int32 Arrows = 0;
+	for (const FColor& C : WindImg) { Arrows += C == FColor::White ? 1 : 0; }
+	const FColor Eq = RiseImg[(H / 2 + 2) * W + W / 4 + 5], Sub = RiseImg[(H / 2 - H / 6) * W + W / 4 + 5];
+	AddInfo(FString::Printf(TEXT("%d arrow pixels on the wind view; the rise view at the equator %s, at 30 N %s"), Arrows, *Eq.ToString(), *Sub.ToString()));
+	TestTrue(TEXT("arrows on the wind view"), Arrows > W * H / 200);
+	TestTrue(TEXT("rising air red over the equator, sinking blue in the subtropics"), Eq.R > Eq.B && Sub.B > Sub.R);
+	TestTrue(TEXT("no ground: its views a flat grey"), LandImg[70 * W + 40] == LandImg[90 * W + 100]);
+	bool bDistinct = true;
+	for (int32 i = 0; i < Hashes.Num(); ++i) { for (int32 j = i + 1; j < Hashes.Num(); ++j) { bDistinct &= Hashes[i] != Hashes[j] || i >= (int32)EWeatherView::Land - 1; } }
+	TestTrue(TEXT("each view of the weather its own image"), bDistinct);
 	return true;
 }
 

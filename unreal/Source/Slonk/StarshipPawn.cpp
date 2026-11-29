@@ -2074,6 +2074,27 @@ void AStarshipPawn::ProcessDebugCommand()
 			}
 		}
 		if (!Planet) { UE_LOG(LogTemp, Log, TEXT("Weather: no world near")); }
+		else if (ArgStr(1) == TEXT("show"))
+		{
+			// weather show <cover|masses|cells|type|storms|wind|cirrus|rise|land|height|warmth|off>: a debug view of the
+			// world's weather over it in place of its clouds, to see how its parts fit together; off puts the clouds back.
+			// With no layer, the next one after the one shown.
+			EWeatherView V = EWeatherView::Off;
+			const bool bKnown = Args.Num() < 3 || SlonkWeather::ViewNamed(ArgStr(2), V);
+			if (Args.Num() < 3) { V = (EWeatherView)(((int32)Planet->GetWeatherView() + 1) % (int32)EWeatherView::Count); }
+			if (!bKnown)
+			{
+				FString Names; for (int32 i = 0; i < (int32)EWeatherView::Count; ++i) { Names += (i ? TEXT(", ") : TEXT("")) + FString(SlonkWeather::ViewName((EWeatherView)i)); }
+				UE_LOG(LogTemp, Warning, TEXT("weather show: %s"), *Names);
+				ScreenMessage(FString::Printf(TEXT("weather show: %s"), *Names), FColor::Orange);
+			}
+			else
+			{
+				if (!Planet->SetWeatherView(V)) { ScreenMessage(FString::Printf(TEXT("%s has no weather map yet (come within 40 radii)"), *Planet->GetDisplayName()), FColor::Orange); }
+				else { ScreenMessage(FString::Printf(TEXT("%s: %s"), *Planet->GetDisplayName(), SlonkWeather::ViewLegend(V)), FColor::Cyan); }
+				UE_LOG(LogTemp, Log, TEXT("Weather show: %s on %s"), SlonkWeather::ViewName(V), *Planet->GetDisplayName());
+			}
+		}
 		else if (ArgStr(1) == TEXT("storms"))
 		{
 			// weather storms <thunder|dust|ion|ash|none>: the world's storms of that kind from now on, its map made again

@@ -163,8 +163,10 @@ FVector SlonkWeather::WindAt(const FPlanetWeatherSpec& Spec, const TArray<FWeath
 		const int32 K = FMath::Min(FMath::FloorToInt32(X), C.Cells - 1);
 		const float F = X - K;
 		if (K == 0) { U = -0.45f * (1.f - FMath::SmoothStep(0.55f, 1.f, F)) + 0.6f * FMath::SmoothStep(0.7f, 1.f, F); V = -0.3f * FMath::Sin(PI * F); }
-		else if (K % 2 == 1) { U = 0.6f + 0.4f * FMath::Sin(PI * F); V = 0.15f * FMath::Sin(PI * F); }
-		else { U = -0.3f * FMath::Sin(PI * F); V = -0.15f * FMath::Sin(PI * F); }
+		// (Each runs on from the one before it at the edge between them: the first westerlies from the subtropical jet,
+		// the polar easterlies out of the westerlies, so no wind jumps at a cell's edge.)
+		else if (K % 2 == 1) { U = (K == 1 ? 0.6f : 0.6f * FMath::SmoothStep(0.f, 0.35f, F)) + 0.4f * FMath::Sin(PI * F); V = 0.15f * FMath::Sin(PI * F); }
+		else { U = 0.6f * (1.f - FMath::SmoothStep(0.f, 0.35f, F)) - 0.3f * FMath::Sin(PI * F); V = -0.15f * FMath::Sin(PI * F); }
 		Wind = East * (U * Pro) + North * (V * Hemi);
 	}
 	// Round each storm the wind turns its way and spirals in, strongest a little out from its middle (in a tropical
@@ -284,9 +286,14 @@ FString SlonkWeather::Describe(const FPlanetCirculation& C)
 		C.Cyclones, C.Hurricanes, C.Hurricanes == 1 ? TEXT("") : TEXT("s"));
 }
 
-void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TArray<FColor>& Out, TArray<FColor>* OutFlow)
+void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TArray<FColor>& Out, TArray<FColor>* OutFlow, FWeatherDebugLayers* OutDebug)
 {
 	const int32 N = W * H;
+	if (OutDebug)
+	{
+		OutDebug->Rise.SetNumZeroed(N); OutDebug->Land.SetNumZeroed(N); OutDebug->HeightKm.SetNumZeroed(N); OutDebug->Warm.SetNumZeroed(N);
+		OutDebug->bGround = Spec.bTerrain;
+	}
 	TArray<float> Masses, Cells, Type, StormF;
 	Masses.SetNumUninitialized(N); Cells.SetNumUninitialized(N); Type.SetNumUninitialized(N); StormF.SetNumZeroed(N);
 	TArray<FVector2f> FlowF;
@@ -427,6 +434,7 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 				const float NB = FMath::Max(Spec.BandScale * 0.45f, 4.f);
 				const float Band = FMath::Sin(Lat * NB + Warp);
 				const float Zone = FMath::SmoothStep(-0.35f, 0.35f, Band);
+				if (OutDebug) { OutDebug->Rise[I] = Band; }
 				const float Eddy = WeatherFbm(FVector(D.X * Scale * 3.f, D.Y * Scale * 3.f, D.Z * Scale * 12.f) + Seed * 2.3f, 4);
 				float Storm = 0.f;
 				{
@@ -502,12 +510,14 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 			// The wind at the clouds (the flow map), and what the ground under it does to them.
 			const FVector WindV = SlonkWeather::WindAt(Spec, Storms, D0);
 			const float Speed = FMath::Min((float)WindV.Size(), 1.f);
+			if (OutDebug) { OutDebug->Rise[I] = CircIn > 0.f ? Rise : 0.f; }
 			float Land = 0.f, Warm = 0.5f;
 			if (Spec.bTerrain)
 			{
 				Land = Ground(GLand, D0);
 				Warm = Ground(GWarm, D0);
 				const float Hkm = Ground(GHeight, D0);
+				if (OutDebug) { OutDebug->Land[I] = Land; OutDebug->HeightKm[I] = Hkm; OutDebug->Warm[I] = Warm; }
 				// The ground a hundred-odd km upwind: air climbing a slope is lifted into cloud on its windward side, and
 				// dries going down the far side (a rain shadow). High ranges wear caps of their own.
 				const FVector Upwind = (D0 - WindV.GetSafeNormal() * 0.02).GetSafeNormal();
@@ -632,6 +642,177 @@ bool SlonkWeather::StormAt(const TArray<FColor>& Pixels, int32 W, int32 H, const
 	const FColor& A = At(X0, Y0); const FColor& B = At(X0 + 1, Y0); const FColor& C = At(X0, Y0 + 1); const FColor& E = At(X0 + 1, Y0 + 1);
 	OutStorm = FMath::Lerp(FMath::Lerp((float)A.A, (float)B.A, Fx), FMath::Lerp((float)C.A, (float)E.A, Fx), Fy) / 255.f;
 	return true;
+}
+
+namespace
+{
+	const TCHAR* const WeatherViewNames[] = { TEXT("off"), TEXT("cover"), TEXT("masses"), TEXT("cells"), TEXT("type"), TEXT("storms"), TEXT("wind"),
+		TEXT("cirrus"), TEXT("rise"), TEXT("land"), TEXT("height"), TEXT("warmth") };
+	static_assert(UE_ARRAY_COUNT(WeatherViewNames) == (int32)EWeatherView::Count, "a name for each weather view");
+
+	FLinearColor WeatherRamp(float T, std::initializer_list<FLinearColor> Stops)
+	{
+		const int32 N = (int32)Stops.size();
+		const float X = FMath::Clamp(T, 0.f, 1.f) * (N - 1);
+		const int32 I = FMath::Min(FMath::FloorToInt32(X), N - 2);
+		return FMath::Lerp(Stops.begin()[I], Stops.begin()[I + 1], X - I);
+	}
+}
+
+const TCHAR* SlonkWeather::ViewName(EWeatherView V)
+{
+	return WeatherViewNames[FMath::Clamp((int32)V, 0, (int32)EWeatherView::Count - 1)];
+}
+
+bool SlonkWeather::ViewNamed(const FString& Name, EWeatherView& Out)
+{
+	for (int32 i = 0; i < (int32)EWeatherView::Count; ++i)
+	{
+		if (Name.Equals(WeatherViewNames[i], ESearchCase::IgnoreCase)) { Out = (EWeatherView)i; return true; }
+	}
+	return false;
+}
+
+const TCHAR* SlonkWeather::ViewLegend(EWeatherView V)
+{
+	switch (V)
+	{
+	case EWeatherView::Cover: return TEXT("cover: the cloud the masses and cells make, white on dark");
+	case EWeatherView::Masses: return TEXT("masses: the weather map's continent-scale masses (red channel), dark to white");
+	case EWeatherView::Cells: return TEXT("cells: the weather map's kilometre cells (green channel), dark to white");
+	case EWeatherView::Type: return TEXT("type: heaped cloud orange, sheet cloud pale blue");
+	case EWeatherView::Storms: return TEXT("storms: the storm field (alpha) in its kind's colour");
+	case EWeatherView::Wind: return TEXT("wind: hue the way it blows (east red, north green, west cyan, south violet), brightness its speed, arrows along it");
+	case EWeatherView::Cirrus: return TEXT("cirrus: the high cloud, white on dark");
+	case EWeatherView::Rise: return TEXT("rise: the circulation's rising air red, sinking blue");
+	case EWeatherView::Land: return TEXT("land: sea blue, land green to brown and white with height");
+	case EWeatherView::Height: return TEXT("height: the ground 0 to 6 km, dark to white; sea deep blue");
+	case EWeatherView::Warmth: return TEXT("warmth: blue below freezing, white at it, then yellow, orange, red (red 0.3 of the way to boiling: an Earth's equator)");
+	default: return TEXT("off");
+	}
+}
+
+void SlonkWeather::DebugImage(EWeatherView V, EStormKind Storms, int32 W, int32 H, const TArray<FColor>& Map, const TArray<FColor>& Flow,
+	const FWeatherDebugLayers& Layers, float Coverage, TArray<FColor>& Out)
+{
+	const int32 N = W * H;
+	Out.SetNumUninitialized(N);
+	const bool bFlow = Flow.Num() == N, bLayers = Layers.Rise.Num() == N, bGround = bLayers && Layers.bGround;
+	const FLinearColor Dark(0.04f, 0.05f, 0.08f);
+	const FLinearColor StormColour = Storms == EStormKind::Dust ? FLinearColor(0.9f, 0.65f, 0.35f) : Storms == EStormKind::Ion ? FLinearColor(0.75f, 0.4f, 1.f)
+		: Storms == EStormKind::Ash ? FLinearColor(0.6f, 0.5f, 0.45f) : FLinearColor(0.7f, 0.82f, 1.f);
+	ParallelFor(H, [&](int32 Row)
+	{
+		for (int32 Col = 0; Col < W; ++Col)
+		{
+			const int32 I = Row * W + Col;
+			const FColor& M = Map[I];
+			FLinearColor C = Dark;
+			switch (V)
+			{
+			case EWeatherView::Cover: C = FMath::Lerp(Dark, FLinearColor::White, CoverOf(M.R / 255.f, M.G / 255.f, Coverage, 0.f, 1.f)); break;
+			case EWeatherView::Masses: C = FMath::Lerp(Dark, FLinearColor::White, M.R / 255.f); break;
+			case EWeatherView::Cells: C = FMath::Lerp(Dark, FLinearColor::White, M.G / 255.f); break;
+			case EWeatherView::Type: C = FMath::Lerp(FLinearColor(1.f, 0.55f, 0.2f), FLinearColor(0.6f, 0.8f, 1.f), M.B / 255.f); break;
+			case EWeatherView::Storms: C = FMath::Lerp(Dark, StormColour, M.A / 255.f); break;
+			case EWeatherView::Wind:
+				if (bFlow)
+				{
+					const FColor& F = Flow[I];
+					const float Hue = FMath::RadiansToDegrees(FMath::Atan2(F.G / 127.5f - 1.f, F.R / 127.5f - 1.f));
+					C = FLinearColor(FMath::Fmod(Hue + 360.f, 360.f), 0.8f, 0.2f + 0.8f * F.B / 255.f).HSVToLinearRGB();
+				}
+				break;
+			case EWeatherView::Cirrus: if (bFlow) { C = FMath::Lerp(Dark, FLinearColor::White, Flow[I].A / 255.f); } break;
+			case EWeatherView::Rise:
+				if (bLayers)
+				{
+					const float R = FMath::Clamp(Layers.Rise[I], -1.f, 1.f);
+					C = R >= 0.f ? FMath::Lerp(FLinearColor(0.15f, 0.15f, 0.15f), FLinearColor(1.f, 0.3f, 0.15f), R) : FMath::Lerp(FLinearColor(0.15f, 0.15f, 0.15f), FLinearColor(0.15f, 0.35f, 1.f), -R);
+				}
+				break;
+			case EWeatherView::Land:
+				if (bGround)
+				{
+					C = Layers.Land[I] < 0.5f ? FLinearColor(0.08f, 0.22f, 0.55f)
+						: WeatherRamp(Layers.HeightKm[I] / 5.f, { FLinearColor(0.25f, 0.55f, 0.2f), FLinearColor(0.55f, 0.42f, 0.25f), FLinearColor(0.95f, 0.95f, 0.95f) });
+				}
+				else { C = FLinearColor(0.3f, 0.3f, 0.3f); }
+				break;
+			case EWeatherView::Height:
+				if (bGround) { C = Layers.Land[I] < 0.5f ? FLinearColor(0.03f, 0.08f, 0.25f) : FMath::Lerp(Dark, FLinearColor::White, FMath::Clamp(Layers.HeightKm[I] / 6.f, 0.f, 1.f)); }
+				else { C = FLinearColor(0.3f, 0.3f, 0.3f); }
+				break;
+			case EWeatherView::Warmth:
+				if (bGround)
+				{
+					const float T = Layers.Warm[I];
+					// Worlds with life run from a little below freezing to a third of the way to boiling (an Earth's poles
+					// 0, its equator about 0.3): the ramp is spread over that.
+					C = T < 0.f ? FMath::Lerp(FLinearColor::White, FLinearColor(0.1f, 0.25f, 1.f), FMath::Clamp(-T * 6.f, 0.f, 1.f))
+						: WeatherRamp(T / 0.4f, { FLinearColor::White, FLinearColor(1.f, 0.9f, 0.35f), FLinearColor(1.f, 0.55f, 0.15f), FLinearColor(0.95f, 0.2f, 0.08f), FLinearColor(0.5f, 0.03f, 0.03f) });
+				}
+				else { C = FLinearColor(0.3f, 0.3f, 0.3f); }
+				break;
+			default: break;
+			}
+			// The coastlines, where the ground is known: a texel of land beside the sea.
+			if (bGround)
+			{
+				const bool bLand = Layers.Land[I] >= 0.5f;
+				const int32 E = Row * W + (Col + 1) % W, S = FMath::Min(Row + 1, H - 1) * W + Col;
+				if (bLand != (Layers.Land[E] >= 0.5f) || bLand != (Layers.Land[S] >= 0.5f)) { C = V == EWeatherView::Land || V == EWeatherView::Height ? FLinearColor(0.f, 0.f, 0.f) : FLinearColor(1.f, 1.f, 0.4f); }
+			}
+			// Latitude and longitude every 30 degrees, two texels wide on a 2k map, the equator brighter.
+			const float Thick = FMath::Max(1.f, W / 1024.f);
+			const float LatPx = (Row + 0.5f) - H * 0.5f, LonPx = (Col + 0.5f) - W * 0.5f;
+			const float LatStep = H / 6.f, LonStep = W / 12.f;
+			const bool bLat = FMath::Abs(LatPx - FMath::RoundToFloat(LatPx / LatStep) * LatStep) < Thick * 0.5f;
+			const bool bLon = FMath::Abs(LonPx - FMath::RoundToFloat(LonPx / LonStep) * LonStep) < Thick * 0.5f;
+			if (bLat || bLon) { C = FMath::Lerp(C, FLinearColor::White, FMath::Abs(LatPx) < Thick ? 0.75f : 0.35f); }
+			// Stored linear: the map's textures are sampled as linear colour.
+			Out[I] = C.ToFColor(false);
+		}
+	});
+	// Wind arrows: on a grid kept about evenly spaced over the sphere, each drawn along the wind there (east the image's
+	// +x, stretched by the latitude as the map is; north up), as long as its speed.
+	if (V == EWeatherView::Wind && bFlow)
+	{
+		const float Step = W / 48.f;
+		auto Plot = [&](float X, float Y, const FColor& C)
+		{
+			const int32 Xi = ((FMath::RoundToInt32(X) % W) + W) % W, Yi = FMath::Clamp(FMath::RoundToInt32(Y), 0, H - 1);
+			Out[Yi * W + Xi] = C;
+			Out[Yi * W + (Xi + 1) % W] = C;
+		};
+		auto Line = [&](float X0, float Y0, float X1, float Y1)
+		{
+			const int32 Nn = FMath::Max(2, FMath::CeilToInt32(FMath::Max(FMath::Abs(X1 - X0), FMath::Abs(Y1 - Y0)) * 2.f));
+			for (int32 k = 0; k <= Nn; ++k) { const float T = (float)k / Nn; Plot(FMath::Lerp(X0, X1, T), FMath::Lerp(Y0, Y1, T), FColor::White); }
+		};
+		for (float Y = Step * 0.5f; Y < H; Y += Step)
+		{
+			const float Lat = (0.5f - Y / H) * PI;
+			const float CosLat = FMath::Max(FMath::Cos(Lat), 0.08f);
+			const float XStep = Step / CosLat;
+			for (float X = XStep * 0.5f; X < W; X += XStep)
+			{
+				const FColor& F = Flow[FMath::Clamp((int32)Y, 0, H - 1) * W + FMath::Clamp((int32)X, 0, W - 1)];
+				const float E = F.R / 127.5f - 1.f, Nn = F.G / 127.5f - 1.f, Sp = F.B / 255.f;
+				if (Sp < 0.03f) { continue; }
+				// (E, N) is unit on the sphere; in the map's pixels the east part is stretched by the latitude.
+				const float EN = FMath::Max(FMath::Sqrt(E * E + Nn * Nn), 1e-3f);
+				const FVector2f Dir(E / EN / CosLat, -Nn / EN);
+				const float Len = Step * 0.85f * (0.35f + 0.65f * FMath::Min(Sp * 1.6f, 1.f));
+				const FVector2f A(X - Dir.X * Len * 0.5f, Y - Dir.Y * Len * 0.5f), B(X + Dir.X * Len * 0.5f, Y + Dir.Y * Len * 0.5f);
+				Line(A.X, A.Y, B.X, B.Y);
+				// The head: two short strokes back from the tip.
+				const FVector2f Back = -Dir.GetSafeNormal() * Len * 0.3f, Side(-Back.Y * 0.6f, Back.X * 0.6f);
+				Line(B.X, B.Y, B.X + Back.X + Side.X, B.Y + Back.Y + Side.Y);
+				Line(B.X, B.Y, B.X + Back.X - Side.X, B.Y + Back.Y - Side.Y);
+			}
+		}
+	}
 }
 
 const TCHAR* SlonkWeather::StormName(EStormKind K)

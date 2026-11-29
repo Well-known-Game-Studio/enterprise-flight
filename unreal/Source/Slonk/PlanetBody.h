@@ -553,6 +553,11 @@ public:
 	/** The storms on the world's weather map as it was made (none before it is asked for), their middles in the cloud
 	 *  frame (GetCloudFrame). */
 	TArray<FWeatherStorm> GetWeatherStorms() const;
+	/** Shows a debug view of the world's weather over it in place of its clouds (ship weather show <layer>): the map's
+	 *  layers, the wind, the circulation, the ground the weather was shaped by (SlonkWeather::DebugImage). Made off the
+	 *  game thread from the map's spec; Off puts the clouds back. False if the world has no weather map yet. */
+	bool SetWeatherView(EWeatherView View);
+	EWeatherView GetWeatherView() const { return WeatherView; }
 	/** The cloud shell's frame (the body's spin plus the shell's own drift): what the weather map is laid over. */
 	FTransform GetCloudFrame() const;
 	/** How much of the sun's light the cloud layer keeps from all the ground about a place, 0 under a clear or a
@@ -680,6 +685,7 @@ private:
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> CloudMID;
 	UPROPERTY() TObjectPtr<UTexture2D> WeatherMap;
 	UPROPERTY() TObjectPtr<UTexture2D> WeatherFlowMap;
+	UPROPERTY() TObjectPtr<UTexture2D> WeatherDebugMap;
 	/** One instanced mesh per building shape (block, tower, house). */
 	UPROPERTY() TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> BuildingSets;
 	/** The few hundred buildings around the view carry collision; the planet turns every tick and a body per
@@ -737,6 +743,9 @@ private:
 	void ClearCities();
 	TSharedPtr<TArray<FColor>, ESPMode::ThreadSafe> WeatherPixels;
 	TSharedPtr<TArray<FColor>, ESPMode::ThreadSafe> WeatherFlowPixels;
+	EWeatherView WeatherView = EWeatherView::Off;
+	TSharedPtr<TArray<FColor>, ESPMode::ThreadSafe> WeatherDebugPixels;
+	TFuture<void> WeatherDebugFuture;
 	TFuture<void> WeatherFuture;
 	int32 WeatherW = 0;
 	int32 WeatherH = 0;
