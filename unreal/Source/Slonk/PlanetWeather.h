@@ -1,10 +1,12 @@
 // Slonk - per-world weather maps. An equirectangular texture over the cloud shell's frame that both the shell
 // material and the ray-marched layer sample, so the two read as one sky at the hand-over: R the continent-scale
 // masses (drawn into zonal fronts), G the kilometre cells, B the cloud type (0 heaped, 1 sheet), A the storm (of the
-// world's kind, EStormKind), which the cloud shell draws.
+// world's kind, EStormKind), which the cloud shell draws. Beside it a flow map: RG the wind at the clouds (east,
+// north, at a half), B its speed, A the high cirrus; the shell lays its fine detail along the wind.
 #pragma once
 
 #include "CoreMinimal.h"
+#include "PlanetTerrain.h"
 
 class UTexture2D;
 
@@ -114,6 +116,10 @@ struct FPlanetWeatherSpec
 	 *  is. The map's alpha is the storm there (0 everywhere with none). */
 	EStormKind Storms = EStormKind::None;
 	float StormAmount = 0.f;
+	/** The world's ground, when it has some (bTerrain): where its land, mountains, seas and warmth are shape its
+	 *  weather (a coarse grid of it is read off the terrain as the map is made). */
+	bool bTerrain = false;
+	FPlanetTerrainParams Terrain;
 };
 
 /** How a world's storms look, for the cloud shell's material (SlonkWeather::StormLook). */
@@ -158,6 +164,14 @@ namespace SlonkWeather
 	 *  it (the positive way about the middle), R its distance out as a share of the storm's reach. Each crest turns back
 	 *  against the storm's turn the further out it runs (Tightness radians of it each e-fold), so the arms trail. */
 	float SpiralArm(float Azimuth, float R, float Sense, int32 Arms, float Tightness, float Phase);
+	/** The wind at the clouds at Dir (unit, in the map's frame), a tangent vector about 1 long at a jet's core: the
+	 *  cells' zonal winds (easterly trades, westerlies over the indirect cells, weak polar easterlies; a slow spinner's
+	 *  superrotation; a giant's alternating jets; away from a locked world's star), and round each storm its swirl,
+	 *  turning its way and spiralling in. Prograde is the way the world turns. */
+	FVector WindAt(const FPlanetWeatherSpec& Spec, const TArray<FWeatherStorm>& Storms, const FVector& Dir);
+	/** The storms the circulation breeds on this spec's map, placed as Generate places them (the tropical cyclones
+	 *  over the sea where the spec has ground). */
+	TArray<FWeatherStorm> Storms(const FPlanetWeatherSpec& Spec);
 	/** The storms a circulation breeds on a map made from this seed (FPlanetWeatherSpec::Seed), placed as Generate
 	 *  places them: the extratropical cyclones along each storm track of each hemisphere, the tropical cyclones between
 	 *  9 and 22 degrees. None on a giant, a locked world or a world of one cell. */
@@ -175,7 +189,7 @@ namespace SlonkWeather
 	bool StormAt(const TArray<FColor>& Pixels, int32 W, int32 H, const FVector& Dir, float& OutStorm);
 
 	/** Fills Out (W x H, BGRA) with the weather fields over the sphere, row = latitude. Safe off the game thread. */
-	void Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TArray<FColor>& Out);
+	void Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TArray<FColor>& Out, TArray<FColor>* OutFlow = nullptr);
 	/** Writes the map as a PNG (debugging: set SLONK_DUMP_WEATHER in the editor's environment). Any thread. */
 	void SavePng(const TArray<FColor>& Pixels, int32 W, int32 H, const FString& Path);
 	/** A transient texture with a full mip chain built from the pixels. Game thread. */

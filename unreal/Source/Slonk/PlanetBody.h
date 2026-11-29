@@ -540,6 +540,8 @@ public:
 
 	/** The world's weather map once generated (equirectangular over the cloud shell's frame: R masses, G cells, B type). */
 	UTexture2D* GetWeatherMap() const { return WeatherMap; }
+	/** Its flow map, made with it (RG the way the wind blows at the clouds, B its speed, A the cirrus). */
+	UTexture2D* GetWeatherFlowMap() const { return WeatherFlowMap; }
 	/** 0..1: how far the weather map has faded in over the shell's own noise. */
 	float GetWeatherStrength() const { return WeatherStrength; }
 	/** How the world's air goes round (SlonkWeather::Circulate), from its spin, size and air as they stand now: the
@@ -677,6 +679,7 @@ private:
 	float CloudYawDeg = 0.f;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> CloudMID;
 	UPROPERTY() TObjectPtr<UTexture2D> WeatherMap;
+	UPROPERTY() TObjectPtr<UTexture2D> WeatherFlowMap;
 	/** One instanced mesh per building shape (block, tower, house). */
 	UPROPERTY() TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> BuildingSets;
 	/** The few hundred buildings around the view carry collision; the planet turns every tick and a body per
@@ -733,6 +736,7 @@ private:
 	void UpdateCities(const FVector& ViewLoc, float DeltaTime);
 	void ClearCities();
 	TSharedPtr<TArray<FColor>, ESPMode::ThreadSafe> WeatherPixels;
+	TSharedPtr<TArray<FColor>, ESPMode::ThreadSafe> WeatherFlowPixels;
 	TFuture<void> WeatherFuture;
 	int32 WeatherW = 0;
 	int32 WeatherH = 0;

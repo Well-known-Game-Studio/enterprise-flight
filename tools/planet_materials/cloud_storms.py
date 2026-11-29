@@ -25,9 +25,56 @@ DESC = "SlonkStorm"
 # Inputs of the custom node, in order: (pin, HLSL type for the offline check).
 PINS = [("Base", "float3"), ("Op", "float"), ("A", "float"), ("WS", "float"), ("Dir", "float3"), ("T", "float"),
         ("Tint", "float3"), ("Cover", "float"), ("Glow", "float3"), ("LColor", "float3"), ("LRate", "float"),
-        ("LBright", "float"), ("LScale", "float"), ("CloudOp", "float")]
+        ("LBright", "float"), ("LScale", "float"), ("CloudOp", "float"),
+        ("Map", "float4"), ("Flow", "float4"), ("Vol", "Texture3D"), ("Cov", "float"), ("Deck", "float"), ("FS", "float"),
+        ("DScale", "float"), ("CirrusOn", "float"), ("OpBase", "float")]
 
 CODE = r"""
+// The shell's own clouds, drawn here once the flow map is in (FS), in place of the hand-built graph's: the map's
+// masses and cells as the coverage, broken up by a Perlin-Worley detail averaged along the wind (a few cell widths
+// up and down it), so its streaks bend with the wind and spiral into each storm; and over them thin cirrus, longer
+// streaks along the jets and out of the storms' tops, where the flow map has it (its alpha).
+float3 n = normalize(Dir);
+float3 Ew = cross(float3(0, 0, 1), n);
+Ew = dot(Ew, Ew) > 1e-8 ? normalize(Ew) : float3(0, 1, 0);
+float3 Nw = cross(n, Ew);
+float2 fl = Flow.rg * 2.0 - 1.0;
+float3 wt = Ew * fl.x + Nw * fl.y;
+float3 tw = dot(wt, wt) > 1e-6 ? normalize(wt) : Ew;
+float sp = saturate(Flow.b * 1.6);
+float3 pq = n * DScale;
+float len = lerp(0.08, 0.32, sp);
+// Ray-tracing hit shaders have no derivatives: the top mip there.
+#ifndef SLONK_VOLS
+#define SLONK_VOLS
+#if RAYHITGROUPSHADER || COMPUTESHADER
+#define SLONK_VOL(q) Vol.SampleLevel(VolSampler, (q), 0)
+#else
+#define SLONK_VOL(q) Vol.Sample(VolSampler, (q))
+#endif
+#endif
+float d1 = 0.0, d2 = 0.0, ci = 0.0, wsum = 0.0;
+[unroll] for (int k = -3; k <= 3; k++)
+{
+    float wk = 1.0 - abs((float)k) / 4.0;
+    float3 q = pq + tw * ((float)k * len);
+    d1 += wk * SLONK_VOL(q * 0.25).r;
+    d2 += wk * SLONK_VOL(pq * 0.9 + tw * ((float)k * len * 0.4) + 0.37).g;
+    ci += wk * SLONK_VOL((pq + tw * ((float)k * len * 3.0)) * 0.4 + 0.71).r;
+    wsum += wk;
+}
+d1 /= wsum; d2 /= wsum; ci /= wsum;
+// (Averaged along the wind the detail loses contrast: stretched back out.)
+float detail = saturate((d1 * 0.6 + d2 * 0.4 - 0.45) * 3.5 + 0.5);
+float clr = 1.0 - Cov;
+float mass = smoothstep(clr - 0.25, clr + 0.1, Map.r);
+float cell = smoothstep(clr - 0.1, clr + 0.1, Map.g);
+float field = mass * 0.75 + cell * 0.25 + (detail - 0.5) * 0.9 + Deck * 0.35;
+float cloudF = smoothstep(0.43, 0.64, field);
+float cir = saturate(Flow.a * smoothstep(0.42, 0.62, ci) * 0.55) * CirrusOn;
+float fsIn = saturate(FS);
+Op = lerp(Op, saturate(max(cloudF, cir)) * OpBase, fsIn);
+Base *= lerp(1.0, 0.8 + 0.25 * detail + 0.15 * cir, fsIn);
 // The storm here (the map's alpha), faded in with the map; how much of the shell shows (its fade with the volumetric
 // layer close in, 0.85 at full).
 float s = saturate(A) * WS;
@@ -71,7 +118,10 @@ return col + glow;
 PARAMS = [  # (name, kind, default)
     ("StormTint", "vec", (1.0, 1.0, 1.0)), ("StormCover", "scalar", 0.0), ("StormGlow", "vec", (0.0, 0.0, 0.0)),
     ("LightningColor", "vec", (0.75, 0.82, 1.0)), ("LightningRate", "scalar", 0.0), ("LightningBrightness", "scalar", 0.0),
-    ("LightningScale", "scalar", 53.0)]
+    ("LightningScale", "scalar", 53.0), ("FlowStrength", "scalar", 0.0), ("DetailScale", "scalar", 25.0),
+    ("CirrusOn", "scalar", 1.0)]
+# The detail's volume: the engine's own cloud noise (Perlin-Worley, tiling).
+DETAIL_VOLUME = "/Engine/EngineSky/VolumetricClouds/VT_PerlinWorley_Balanced.VT_PerlinWorley_Balanced"
 
 SCRIPT = r'''
 import json
@@ -83,6 +133,7 @@ DESC = %(desc)r
 PINS = %(pins)r
 CODE = %(code)r
 PARAMS = %(params)r
+VOLUME = %(volume)r
 OURS = set(p[0] for p in PARAMS)
 
 def T(name, args):
@@ -129,7 +180,8 @@ def run():
     for e in exprs:
         cls = e["refPath"].split(":")[-1].rsplit("_", 1)[0]
         names = {"MaterialExpressionCustom": ["Description"], "MaterialExpressionScalarParameter": ["ParameterName"],
-                 "MaterialExpressionVectorParameter": ["ParameterName"], "MaterialExpressionTextureSampleParameter2D": ["ParameterName", "Texture", "SamplerType"]}.get(cls)
+                 "MaterialExpressionVectorParameter": ["ParameterName"], "MaterialExpressionTextureSampleParameter2D": ["ParameterName", "Texture", "SamplerType"],
+                 "MaterialExpressionTextureObject": ["Texture"]}.get(cls)
         info[e["refPath"]] = (e, cls, props(e, names) if names else {})
     # What feeds the outputs now: the shell's own emissive and opacity, or (run before) the storm node's inputs.
     em, emo = output_of("MP_EmissiveColor")
@@ -143,19 +195,31 @@ def run():
     # Take out what this script added before: the storm node, its parameters, its texture sample and time.
     removed = 0
     for ref, (e, cls, p) in info.items():
+        tex = g(p, "Texture")
         mine = (cls == "MaterialExpressionCustom" and g(p, "Description") == DESC) or \
-               (cls in ("MaterialExpressionScalarParameter", "MaterialExpressionVectorParameter") and g(p, "ParameterName") in OURS)
+               (cls in ("MaterialExpressionScalarParameter", "MaterialExpressionVectorParameter") and g(p, "ParameterName") in OURS) or \
+               (cls == "MaterialExpressionTextureSampleParameter2D" and g(p, "ParameterName") == "WeatherFlow") or \
+               (cls == "MaterialExpressionTextureObject" and tex is not None and g(tex, "refPath") == VOLUME)
         if mine:
             T(MT + "delete_expression", {"material_or_function": MAT, "expression": e}); removed += 1
     # The weather map's sampler (its texture and sampler type) and the WeatherUV node, the parameters reused.
-    uv = None; wmap = None; wstr = None; cop = None
+    uv = None; wmap = None; wstr = None; cop = None; cov = None; deck = None
     for ref, (e, cls, p) in info.items():
+        if cls == "MaterialExpressionScalarParameter" and g(p, "ParameterName") == "Coverage": cov = e
+        if cls == "MaterialExpressionScalarParameter" and g(p, "ParameterName") == "CloudDeck": deck = e
         if cls == "MaterialExpressionCustom" and g(p, "Description") == "WeatherUV": uv = e
         if cls == "MaterialExpressionTextureSampleParameter2D" and g(p, "ParameterName") == "WeatherMap": wmap = (e, p)
         if cls == "MaterialExpressionScalarParameter" and g(p, "ParameterName") == "WeatherStrength": wstr = e
         if cls == "MaterialExpressionScalarParameter" and g(p, "ParameterName") == "CloudOpacity": cop = e
-    if uv is None or wmap is None or wstr is None or cop is None:
-        return {"error": "missing WeatherUV, the WeatherMap sampler, WeatherStrength or CloudOpacity", "log": log}
+    if uv is None or wmap is None or wstr is None or cop is None or cov is None or deck is None:
+        return {"error": "missing WeatherUV, the WeatherMap sampler, WeatherStrength, CloudOpacity, Coverage or CloudDeck", "log": log}
+    # The shell's own opacity is its cloud field times what shows of the shell (CloudOpacity, and its reach beyond the
+    # volumetric layer): that second factor is kept for the clouds drawn here.
+    first = list(inputs(opac).values())
+    mul = first[0][0] if first else None
+    opbase = g(inputs(mul), "B") if mul is not None else None
+    if opbase is None:
+        return {"error": "could not find the shell's opacity factor (the multiply under its saturate)", "log": log}
     uvin = inputs(uv)
     dirsrc = uvin.get("D")
     # A sampler of its own for the alpha: the same parameter (name, texture, sampler type), at WeatherUV.
@@ -173,6 +237,11 @@ def run():
         conn(uv, "", smp, "UVs")
         log.append("added a WeatherMap sampler at WeatherUV")
     tm = add("MaterialExpressionTime", -1800, 2600)
+    flow = add("MaterialExpressionTextureSampleParameter2D", -1800, 2200)
+    setp(flow, {"ParameterName": "WeatherFlow", "Texture": g(wmap[1], "Texture"), "SamplerType": g(wmap[1], "SamplerType")})
+    conn(uv, "", flow, "UVs")
+    vol = add("MaterialExpressionTextureObject", -1800, 2000)
+    setp(vol, {"Texture": {"refPath": VOLUME}})
     pnodes = {}
     y = 2700
     for n, kind, d in PARAMS:
@@ -191,7 +260,10 @@ def run():
     wires = {"Base": (base, baseo), "Op": (opac, opaco), "A": (smp, "A"), "WS": (wstr, ""), "Dir": dirsrc, "T": (tm, ""),
              "Tint": (pnodes["StormTint"], ""), "Cover": (pnodes["StormCover"], ""), "Glow": (pnodes["StormGlow"], ""),
              "LColor": (pnodes["LightningColor"], ""), "LRate": (pnodes["LightningRate"], ""), "LBright": (pnodes["LightningBrightness"], ""),
-             "LScale": (pnodes["LightningScale"], ""), "CloudOp": (cop, "")}
+             "LScale": (pnodes["LightningScale"], ""), "CloudOp": (cop, ""),
+             "Map": (smp, "RGBA"), "Flow": (flow, "RGBA"), "Vol": (vol, ""), "Cov": (cov, ""), "Deck": (deck, ""),
+             "FS": (pnodes["FlowStrength"], ""), "DScale": (pnodes["DetailScale"], ""), "CirrusOn": (pnodes["CirrusOn"], ""),
+             "OpBase": opbase}
     for pin, src in wires.items():
         conn(src[0], src[1], cu, pin)
     T(MT + "connect_to_output", {"expression": cu, "output_name": "", "material_property": "MP_EmissiveColor"})
@@ -204,14 +276,18 @@ def run():
 
 
 def hlsl(path):
-    args = ", ".join(f"{t} {n}" for n, t in PINS) + ", inout float OutOpacity"
-    open(path, "w").write(f"float3 SlonkStorm({args})\n{{\n{CODE}\n}}\n\nfloat4 PS() : SV_Target {{ float o = 0; return float4(SlonkStorm(1,1,1,1,float3(0,0,1),1,1,1,1,1,1,1,1,1,o), o); }}\n")
+    # A texture input is a global with its sampler beside it, as the material compiler declares it.
+    globs = "".join(f"{t} {n}; SamplerState {n}Sampler;\n" for n, t in PINS if t.startswith("Texture"))
+    pins = [(n, t) for n, t in PINS if not t.startswith("Texture")]
+    args = ", ".join(f"{t} {n}" for n, t in pins) + ", inout float OutOpacity"
+    call = ", ".join({"float": "1", "float3": "float3(0,0,1)", "float4": "float4(1,1,1,1)"}[t] for n, t in pins)
+    open(path, "w").write(f"{globs}float3 SlonkStorm({args})\n{{\n{CODE}\n}}\n\nfloat4 PS() : SV_Target {{ float o = 0; return float4(SlonkStorm({call}, o), o); }}\n")
     print("wrote", path)
 
 
 def build():
     import mcp
-    script = SCRIPT % {"name": NAME, "desc": DESC, "pins": PINS, "code": CODE, "params": PARAMS}
+    script = SCRIPT % {"name": NAME, "desc": DESC, "pins": PINS, "code": CODE, "params": PARAMS, "volume": DETAIL_VOLUME}
     r = mcp.tool("editor_toolset.toolsets.programmatic.ProgrammaticToolset", "execute_tool_script", {"script": script})
     print(json.dumps(r, default=str)[:3000])
 

@@ -49,8 +49,9 @@ namespace
 	}
 
 	/** The storms the circulation breeds, placed from the seed: the extratropical cyclones along each storm track of
-	 *  each hemisphere, spaced round it with a little jitter, and the tropical cyclones between 8 and 22 degrees. */
-	TArray<FWeatherStorm> WeatherStorms(const FPlanetCirculation& C, const FVector& Seed)
+	 *  each hemisphere, spaced round it with a little jitter, and the tropical cyclones between 8 and 22 degrees (over
+	 *  the sea, given the ground). */
+	TArray<FWeatherStorm> WeatherStorms(const FPlanetCirculation& C, const FVector& Seed, const FPlanetTerrainParams* Ground = nullptr)
 	{
 		TArray<FWeatherStorm> Out;
 		if (C.Cells <= 0) { return Out; }
@@ -84,8 +85,9 @@ namespace
 		for (int32 i = 0; i < C.Hurricanes; ++i)
 		{
 			FWeatherStorm St;
-			// A few tries for a place clear of the ones already placed (two tropical cyclones do not share a sea).
-			for (int32 Try = 0; Try < 6; ++Try)
+			// A few tries for a place clear of the ones already placed (two tropical cyclones do not share a sea), and
+			// over the sea, which feeds them.
+			for (int32 Try = 0; Try < 12; ++Try)
 			{
 				const float Hemi = WeatherUnit(S = WeatherHash(S, 21u)) < 0.5f ? -1.f : 1.f;
 				const float Lat = FMath::DegreesToRadians(Hemi * FMath::Lerp(9.f, 22.f, WeatherUnit(S = WeatherHash(S, 22u))));
@@ -97,6 +99,7 @@ namespace
 				{
 					bClear &= FMath::Acos(FMath::Clamp(FVector::DotProduct(St.Centre, Out[j].Centre), -1.0, 1.0)) > St.Reach + Out[j].Reach;
 				}
+				if (bClear && Ground) { bClear = SlonkTerrain::SampleStructure(*Ground, St.Centre, 2.0e7).bWater; }
 				if (bClear) { break; }
 			}
 			St.Wind = FMath::Lerp(4.f, 6.f, WeatherUnit(S = WeatherHash(S, 25u)));
@@ -113,6 +116,72 @@ namespace
 TArray<FWeatherStorm> SlonkWeather::Storms(const FPlanetCirculation& C, const FVector& Seed)
 {
 	return WeatherStorms(C, Seed);
+}
+
+TArray<FWeatherStorm> SlonkWeather::Storms(const FPlanetWeatherSpec& Spec)
+{
+	return WeatherStorms(Spec.Circulation, Spec.Seed, Spec.bTerrain ? &Spec.Terrain : nullptr);
+}
+
+FVector SlonkWeather::WindAt(const FPlanetWeatherSpec& Spec, const TArray<FWeatherStorm>& StormList, const FVector& Dir)
+{
+	const FPlanetCirculation& C = Spec.Circulation;
+	const FVector D = Dir.GetSafeNormal();
+	const FVector East = FVector::CrossProduct(FVector::ZAxisVector, D).GetSafeNormal(KINDA_SMALL_NUMBER, FVector::YAxisVector);
+	const FVector North = FVector::CrossProduct(D, East);
+	const float Lat = FMath::Asin(FMath::Clamp((float)D.Z, -1.f, 1.f));
+	const float Hemi = Lat >= 0.f ? 1.f : -1.f;
+	// Prograde is the way the world turns (a world that does not turn has none: its winds are its star's).
+	const float Pro = C.SpinSense != 0.f ? C.SpinSense : 1.f;
+	float U = 0.f, V = 0.f;
+	FVector Wind = FVector::ZeroVector;
+	if (Spec.Zonal > 0.f)
+	{
+		// A giant's jets alternate between its zones and belts, prograde at the equator.
+		const float NB = FMath::Max(Spec.BandScale * 0.45f, 4.f);
+		U = FMath::Cos(Lat * NB) * 0.9f;
+		Wind = East * (U * Pro);
+	}
+	else if (!C.SubStellar.IsNearlyZero())
+	{
+		// Held to its star: the air risen under it flows out over the day side to the far side.
+		const FVector Away = -(C.SubStellar - D * FVector::DotProduct(D, C.SubStellar));
+		Wind = Away.GetSafeNormal() * 0.6f * (1.f - FMath::Abs((float)FVector::DotProduct(D, C.SubStellar)));
+	}
+	else if (C.Cells == 1)
+	{
+		// One cell: the deck superrotates (as a Venus's laps the world in days), drifting poleward aloft.
+		U = 0.7f * FMath::Cos(Lat);
+		V = 0.2f * FMath::Sin(2.f * FMath::Abs(Lat));
+		Wind = East * (U * Pro) + North * (V * Hemi);
+	}
+	else if (C.Cells > 1)
+	{
+		// The cells' winds: easterly trades blowing in to the equator, rising to the subtropical jet at the first cell's
+		// edge; westerlies over each indirect cell; weak easterlies over the other direct cells and the pole.
+		const float X = FMath::Abs(Lat) / (UE_HALF_PI / C.Cells);
+		const int32 K = FMath::Min(FMath::FloorToInt32(X), C.Cells - 1);
+		const float F = X - K;
+		if (K == 0) { U = -0.45f * (1.f - FMath::SmoothStep(0.55f, 1.f, F)) + 0.6f * FMath::SmoothStep(0.7f, 1.f, F); V = -0.3f * FMath::Sin(PI * F); }
+		else if (K % 2 == 1) { U = 0.6f + 0.4f * FMath::Sin(PI * F); V = 0.15f * FMath::Sin(PI * F); }
+		else { U = -0.3f * FMath::Sin(PI * F); V = -0.15f * FMath::Sin(PI * F); }
+		Wind = East * (U * Pro) + North * (V * Hemi);
+	}
+	// Round each storm the wind turns its way and spirals in, strongest a little out from its middle (in a tropical
+	// cyclone's wall), and the storm's own wind takes over from the cells' toward its middle.
+	for (const FWeatherStorm& S : StormList)
+	{
+		const double Cd = FVector::DotProduct(D, S.Centre);
+		const float R = (float)FMath::Acos(FMath::Clamp(Cd, -1.0, 1.0)) / FMath::Max(S.Reach, 1e-4f);
+		if (R >= 1.f || S.Sense == 0.f) { continue; }
+		const FVector Round = FVector::CrossProduct(S.Centre, D).GetSafeNormal() * S.Sense;
+		const FVector In = -(D - S.Centre * Cd).GetSafeNormal();
+		const float Peak = S.bTropical ? 0.1f : 0.35f;
+		const float Prof = (R < Peak ? R / Peak : FMath::Exp(-(R - Peak) * 3.f)) * (1.f - R * R);
+		const float Env = 1.f - FMath::SmoothStep(0.5f, 1.f, R);
+		Wind = Wind * (1.f - 0.8f * Env) + (Round * 0.94f + In * 0.34f) * (Prof * (S.bTropical ? 1.6f : 1.f));
+	}
+	return Wind;
 }
 
 float SlonkWeather::SpiralArm(float Azimuth, float R, float Sense, int32 Arms, float Tightness, float Phase)
@@ -215,18 +284,52 @@ FString SlonkWeather::Describe(const FPlanetCirculation& C)
 		C.Cyclones, C.Hurricanes, C.Hurricanes == 1 ? TEXT("") : TEXT("s"));
 }
 
-void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TArray<FColor>& Out)
+void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TArray<FColor>& Out, TArray<FColor>* OutFlow)
 {
 	const int32 N = W * H;
 	TArray<float> Masses, Cells, Type, StormF;
 	Masses.SetNumUninitialized(N); Cells.SetNumUninitialized(N); Type.SetNumUninitialized(N); StormF.SetNumZeroed(N);
+	TArray<FVector2f> FlowF;
+	TArray<float> Cirrus;
+	FlowF.SetNumZeroed(N); Cirrus.SetNumZeroed(N);
+	// The ground under the weather, read off the terrain on a coarse grid (about 150 km on an Earth): land or sea, its
+	// height, and how warm it is (0 at the solvent's freezing point, 1 at its boiling).
+	const int32 GW = 256, GH = 128;
+	TArray<float> GLand, GHeight, GWarm;
+	if (Spec.bTerrain)
+	{
+		GLand.SetNumZeroed(GW * GH); GHeight.SetNumZeroed(GW * GH); GWarm.SetNumZeroed(GW * GH);
+		ParallelFor(GH, [&](int32 Row)
+		{
+			const float Lat = (0.5f - (Row + 0.5f) / GH) * PI;
+			for (int32 Col = 0; Col < GW; ++Col)
+			{
+				const FVector Dg = WeatherDirAt(Lat, ((Col + 0.5f) / GW - 0.5f) * 2.f * PI);
+				const FPlanetTerrainSample Sm = SlonkTerrain::SampleStructure(Spec.Terrain, Dg, 2.0e7);
+				const int32 I = Row * GW + Col;
+				GLand[I] = Sm.bWater ? 0.f : 1.f;
+				GHeight[I] = (float)FMath::Max(Sm.HeightCm, 0.0) / 1.0e5f;
+				GWarm[I] = (float)SlonkTerrain::TemperatureN(Spec.Terrain, Dg, FMath::Max(Sm.HeightCm, 0.0));
+			}
+		});
+	}
+	// The grid read between its points at a direction, as the textures are (wrapped round the seam, clamped at the poles).
+	auto Ground = [&](const TArray<float>& G, const FVector& Dd) -> float
+	{
+		const double U = FMath::Atan2(Dd.Y, Dd.X) / UE_DOUBLE_TWO_PI + 0.5, V = FMath::Acos(FMath::Clamp(Dd.Z, -1.0, 1.0)) / UE_DOUBLE_PI;
+		const double X = U * GW - 0.5, Y = FMath::Clamp(V * GH - 0.5, 0.0, (double)(GH - 1));
+		const int32 X0 = FMath::FloorToInt32(X), Y0 = FMath::Min(FMath::FloorToInt32(Y), GH - 2);
+		const float Fx = (float)(X - X0), Fy = (float)(Y - Y0);
+		auto At = [&](int32 Xi, int32 Yi) { return G[Yi * GW + ((Xi % GW) + GW) % GW]; };
+		return FMath::Lerp(FMath::Lerp(At(X0, Y0), At(X0 + 1, Y0), Fx), FMath::Lerp(At(X0, Y0 + 1), At(X0 + 1, Y0 + 1), Fx), Fy);
+	};
 	const FVector Seed = Spec.Seed;
 	const float Scale = FMath::Max(Spec.Scale, 0.5f);
 	const float Fronts = FMath::Clamp(Spec.Fronts, 0.f, 1.f);
 	const FPlanetCirculation& Circ = Spec.Circulation;
 	const bool bLocked = !Circ.SubStellar.IsNearlyZero();
 	const float CircIn = Circ.Cells > 0 || bLocked ? FMath::Clamp(Circ.Strength, 0.f, 1.f) : 0.f;
-	const TArray<FWeatherStorm> Storms = WeatherStorms(Circ, Seed);
+	const TArray<FWeatherStorm> Storms = WeatherStorms(Circ, Seed, Spec.bTerrain ? &Spec.Terrain : nullptr);
 	// Each storm's reach as a cosine, and a frame about its middle to measure the way round it in (east, north).
 	TArray<float> StormCos;
 	TArray<FVector> StormE, StormN;
@@ -350,6 +453,10 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 					const float Cn = 0.5f + WeatherFbm(FVector(D.X * Scale * 8.f, D.Y * Scale * 8.f, D.Z * Scale * 24.f) + Seed * 4.7f + FVector(9.1f, 3.3f, 6.6f), 3);
 					StormF[I] = (1.f - Zone) * FMath::SmoothStep(Thr - 0.08f, Thr + 0.08f, Cn) * FMath::Clamp(0.6f + Eddy, 0.f, 1.f);
 				}
+				// Its jets for the flow map (no cirrus: its bands are its own).
+				const FVector Wg = SlonkWeather::WindAt(Spec, Storms, D0);
+				const FVector Eg = FVector::CrossProduct(FVector::ZAxisVector, D0).GetSafeNormal(KINDA_SMALL_NUMBER, FVector::YAxisVector);
+				FlowF[I] = FVector2f((float)FVector::DotProduct(Wg, Eg), (float)FVector::DotProduct(Wg, FVector::CrossProduct(D0, Eg)));
 				continue;
 			}
 			// Masses: domain-warped fractal noise on the sphere, as the shell's own noise was.
@@ -392,6 +499,41 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 				const float TypeTo = FMath::Clamp(0.75f - 0.6f * FMath::Max(Heaped, Tropical) + 0.25f * Extra, 0.f, 1.f);
 				Type[I] = FMath::Lerp(Type[I], (TypeTo - 0.5f) * 0.6f, CircIn);
 			}
+			// The wind at the clouds (the flow map), and what the ground under it does to them.
+			const FVector WindV = SlonkWeather::WindAt(Spec, Storms, D0);
+			const float Speed = FMath::Min((float)WindV.Size(), 1.f);
+			float Land = 0.f, Warm = 0.5f;
+			if (Spec.bTerrain)
+			{
+				Land = Ground(GLand, D0);
+				Warm = Ground(GWarm, D0);
+				const float Hkm = Ground(GHeight, D0);
+				// The ground a hundred-odd km upwind: air climbing a slope is lifted into cloud on its windward side, and
+				// dries going down the far side (a rain shadow). High ranges wear caps of their own.
+				const FVector Upwind = (D0 - WindV.GetSafeNormal() * 0.02).GetSafeNormal();
+				const float Climb = Hkm - Ground(GHeight, Upwind);
+				float Add = 0.22f * FMath::SmoothStep(0.05f, 1.f, Climb) * Speed - 0.18f * FMath::SmoothStep(0.05f, 1.f, -Climb) * Speed
+					+ 0.12f * FMath::SmoothStep(1.5f, 4.f, Hkm);
+				// Under sinking air the land clears to desert, and over a cool sea it spreads a low deck of sheet cloud.
+				const float Sink = FMath::Max(-Rise, 0.f) * CircIn;
+				const float Cool = 1.f - FMath::SmoothStep(0.35f, 0.6f, Warm);
+				Add += -0.16f * Land * Sink + 0.12f * (1.f - Land) * Sink * Cool;
+				// A tropical cyclone that comes ashore loses the sea that fed it.
+				Add -= 0.5f * Gathered * Tropical * Land;
+				Masses[I] += Add;
+				Type[I] += 0.3f * (1.f - Land) * Sink * Cool - 0.2f * Land * Warm * FMath::Max(Rise, 0.f);
+			}
+			// High cirrus: the anvils spreading from the thunderheads of the convergence zone and a tropical cyclone's
+			// outflow, and long streaks along the jets, broken up by its own noise.
+			{
+				const float Cn2 = 0.5f + WeatherFbm(D * Scale * 3.f + Seed * 8.1f + FVector(2.2f, 5.9f, 1.4f), 3);
+				const float Source = FMath::Max3(0.8f * Tropical, 0.6f * FMath::Max(Rise, 0.f) * Heaped, FMath::SmoothStep(0.55f, 0.95f, Speed) * (1.f - Heaped));
+				Cirrus[I] = FMath::Clamp(Source * FMath::SmoothStep(0.48f, 0.7f, Cn2) * (Spec.bTerrain ? FMath::SmoothStep(0.05f, 0.3f, Warm + 0.2f) : 1.f), 0.f, 1.f);
+			}
+			{
+				const FVector Er = FVector::CrossProduct(FVector::ZAxisVector, D0).GetSafeNormal(KINDA_SMALL_NUMBER, FVector::YAxisVector);
+				FlowF[I] = FVector2f((float)FVector::DotProduct(WindV, Er), (float)FVector::DotProduct(WindV, FVector::CrossProduct(D0, Er)));
+			}
 			if (Kind != EStormKind::None)
 			{
 				// The storms of the world's kind, in clusters a few hundred km across (the threshold on them falls as the
@@ -406,7 +548,8 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 					// Thunderheads where the air rises in the heaped cloud of the tropics (under the star on a locked world),
 					// in a tropical cyclone's wall and bands, along a low's front; with no circulation, wherever it clusters.
 					const float Region = CircIn > 0.f ? FMath::Max3(FMath::Max(Rise, 0.f) * Heaped, Convect, 0.8f * Front) : 0.6f;
-					St = Region * Cluster;
+					// Cold air holds too little to build thunderheads; warm land in rising air builds the most.
+					St = Region * Cluster * (Spec.bTerrain ? FMath::SmoothStep(0.1f, 0.35f, Warm) * (1.f + 0.4f * Land * FMath::Max(Rise, 0.f)) : 1.f);
 					break;
 				}
 				case EStormKind::Dust:
@@ -459,6 +602,20 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 		const float St = Kind == EStormKind::Thunder && Spec.Zonal <= 0.f ? StormF[I] * FMath::SmoothStep(0.45f, 0.7f, Masses[I]) : StormF[I];
 		Out[I] = FColor((uint8)FMath::RoundToInt(Masses[I] * 255.f), (uint8)FMath::RoundToInt(Cells[I] * 255.f), (uint8)FMath::RoundToInt(Type[I] * 255.f),
 			(uint8)FMath::RoundToInt(FMath::Clamp(St, 0.f, 1.f) * 255.f));
+	}
+	if (OutFlow)
+	{
+		// The flow map: the way the wind blows (east, north, at a half), its speed (1 at 1.6, a tropical cyclone's wall),
+		// the cirrus.
+		OutFlow->SetNumUninitialized(N);
+		for (int32 I = 0; I < N; ++I)
+		{
+			const FVector2f Wv = FlowF[I];
+			const float Sp = FMath::Min(Wv.Size(), 1.6f) / 1.6f;
+			const FVector2f Dn = Wv.Size() > 1e-4f ? Wv / Wv.Size() : FVector2f(1.f, 0.f);
+			auto B = [](float V) { return (uint8)FMath::Clamp(FMath::RoundToInt(V * 255.f), 0, 255); };
+			(*OutFlow)[I] = FColor(B(0.5f + 0.5f * Dn.X), B(0.5f + 0.5f * Dn.Y), B(Sp), B(Cirrus[I]));
+		}
 	}
 }
 
