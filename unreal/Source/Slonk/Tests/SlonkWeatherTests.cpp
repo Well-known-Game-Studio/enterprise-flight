@@ -256,7 +256,8 @@ bool FSlonkWeatherStormsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a storm track's lows in each hemisphere and the tropical cyclones, each where the circulation puts it, turning its hemisphere's way"),
 		Lows == 2 * Earth.Cyclones && Tropical == Earth.Hurricanes && Placed == Storms.Num());
 	TestEqual(TEXT("no two tropical cyclones share a sea"), Overlap, 0);
-	TestTrue(TEXT("the same storms from the same seed"), SlonkWeather::Storms(Earth, Seed).Num() == Storms.Num() && SlonkWeather::Storms(Earth, Seed)[0].Centre == Storms[0].Centre);
+	TestTrue(TEXT("the same storms from the same seed, the spec's way as the seed's"), SlonkWeather::Storms(Earth, Seed).Num() == Storms.Num()
+		&& [&]() { FPlanetWeatherSpec Sp; Sp.Seed = Seed; Sp.Circulation = Earth; const TArray<FWeatherStorm> B = SlonkWeather::Storms(Sp); return B.Num() == Storms.Num() && B.Last().Centre == Storms.Last().Centre; }());
 
 	const int32 W = 1024, H = 512;
 	FPlanetWeatherSpec Spec;
@@ -429,6 +430,21 @@ bool FSlonkWeatherStormFieldTest::RunTest(const FString& Parameters)
 	const double AShare = Share(Ash);
 	AddInfo(FString::Printf(TEXT("ash plumes over %.2f%% of the world"), 100.0 * AShare));
 	TestTrue(TEXT("ash in plumes, most of the world clear of them"), AShare > 0.002 && AShare < 0.1);
+	// Each plume only on its vent's side of the world (the plane of a plume once found its antipode as well).
+	int32 Twins = 0, Plumes = 0;
+	for (int32 Row = 0; Row < H; ++Row)
+	{
+		for (int32 Col = 0; Col < W; ++Col)
+		{
+			if (Ash[Row * W + Col].A < 76) { continue; }
+			++Plumes;
+			float Opp = 0.f;
+			SlonkWeather::StormAt(Ash, W, H, -WeatherTexelDir(Col, Row, W, H), Opp);
+			Twins += Opp > 0.3f ? 1 : 0;
+		}
+	}
+	AddInfo(FString::Printf(TEXT("%d ash texels, %d with ash at their antipode"), Plumes, Twins));
+	TestTrue(TEXT("no plume has a twin on the far side of the world"), Plumes > 0 && Twins < Plumes / 20);
 
 	const FStormLook TL = SlonkWeather::StormLook(EStormKind::Thunder, FLinearColor(0.5f, 0.4f, 0.3f), FLinearColor(0.5f, 0.3f, 1.f));
 	const FStormLook DL = SlonkWeather::StormLook(EStormKind::Dust, FLinearColor(0.5f, 0.4f, 0.3f), FLinearColor(0.5f, 0.3f, 1.f));
@@ -475,6 +491,24 @@ bool FSlonkWeatherWindTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("easterly trades blowing in toward the equator"), FVector::DotProduct(WT, EastOf(Trade)) < -0.1 && FVector::DotProduct(WT, NorthOf(Trade)) < 0.0);
 	TestTrue(TEXT("westerlies over the middle latitudes of both hemispheres"), FVector::DotProduct(WM, EastOf(Mid)) > 0.5 && FVector::DotProduct(WS, EastOf(SouthMid)) > 0.5);
 	TestTrue(TEXT("the wind lies along the ground"), FMath::Abs(FVector::DotProduct(WM, Mid)) < 1e-4);
+	// No jump at the cells' edges (found with the wind view: the westerlies stopped dead at 60 degrees), on an Earth or a
+	// fast spinner of five cells.
+	FCirculationInput FastIn = EarthAir(); FastIn.SpinDegPerSec = 360.0 / (9.0 * 3600.0);
+	FPlanetWeatherSpec Fast = Spec; Fast.Circulation = SlonkWeather::Circulate(FastIn);
+	float WorstJump = 0.f;
+	for (const FPlanetWeatherSpec* Sp : { &Spec, &Fast })
+	{
+		float Was = 0.f;
+		for (int32 i = 0; i <= 900; ++i)
+		{
+			const FVector D = At(i * 0.1, 0.0);
+			const float U = (float)FVector::DotProduct(SlonkWeather::WindAt(*Sp, NoStorms, D), EastOf(D));
+			if (i > 0) { WorstJump = FMath::Max(WorstJump, FMath::Abs(U - Was)); }
+			Was = U;
+		}
+	}
+	AddInfo(FString::Printf(TEXT("the biggest change in the zonal wind over a tenth of a degree: %.3f"), WorstJump));
+	TestTrue(TEXT("the wind runs on across the cells' edges"), WorstJump < 0.05f);
 	FPlanetWeatherSpec Back = Spec;
 	Back.Circulation.SpinSense = -1.f;
 	TestTrue(TEXT("a world turning the other way has its westerlies the other way"), FVector::DotProduct(SlonkWeather::WindAt(Back, NoStorms, Mid), EastOf(Mid)) < -0.5);
@@ -526,6 +560,145 @@ bool FSlonkWeatherWindTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("the flow map: cirrus over %.1f%% of it; %d texels off the wind"), 100.0 * WithCirrus / (W * H), Mismatch));
 	TestTrue(TEXT("the flow map holds the way the wind blows"), Mismatch < W * H / 200);
 	TestTrue(TEXT("cirrus somewhere, not everywhere"), WithCirrus > W * H / 100 && WithCirrus < W * H / 2);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWeatherViewsTest, "Slonk.Weather.Views", SLONK_TEST_FLAGS)
+bool FSlonkWeatherViewsTest::RunTest(const FString& Parameters)
+{
+	// The debug views: each by its name, each an image the map's size that differs from the others; the wind's with
+	// arrows on it, the circulation's red where the air rises over the equator and blue where it sinks in the
+	// subtropics, and the ground's views a flat grey on a world without ground.
+	using namespace SlonkWeatherTestHelpers;
+	FPlanetWeatherSpec Spec;
+	Spec.Seed = FVector(3.1, 7.7, 1.3);
+	Spec.Circulation = SlonkWeather::Circulate(EarthAir());
+	Spec.Storms = EStormKind::Thunder; Spec.StormAmount = 0.6f;
+	const int32 W = 256, H = 128;
+	TArray<FColor> Map, Flow;
+	FWeatherDebugLayers Layers;
+	SlonkWeather::Generate(Spec, W, H, Map, &Flow, &Layers);
+	int32 Named = 0;
+	TArray<uint32> Hashes;
+	for (int32 i = 1; i < (int32)EWeatherView::Count; ++i)
+	{
+		EWeatherView V = EWeatherView::Off;
+		Named += SlonkWeather::ViewNamed(SlonkWeather::ViewName((EWeatherView)i), V) && V == (EWeatherView)i ? 1 : 0;
+		TArray<FColor> Img;
+		SlonkWeather::DebugImage((EWeatherView)i, Spec.Storms, W, H, Map, Flow, Layers, 0.45f, Img);
+		Hashes.Add(Img.Num() == W * H ? FCrc::MemCrc32(Img.GetData(), Img.Num() * sizeof(FColor)) : 0u);
+	}
+	TestEqual(TEXT("every view by its name"), Named, (int32)EWeatherView::Count - 1);
+	TArray<FColor> WindImg, RiseImg, LandImg;
+	SlonkWeather::DebugImage(EWeatherView::Wind, Spec.Storms, W, H, Map, Flow, Layers, 0.45f, WindImg);
+	SlonkWeather::DebugImage(EWeatherView::Rise, Spec.Storms, W, H, Map, Flow, Layers, 0.45f, RiseImg);
+	SlonkWeather::DebugImage(EWeatherView::Land, Spec.Storms, W, H, Map, Flow, Layers, 0.45f, LandImg);
+	int32 Arrows = 0;
+	for (const FColor& C : WindImg) { Arrows += C == FColor::White ? 1 : 0; }
+	// Wherever the air plainly rises the view is red, wherever it plainly sinks blue (off the grid lines and coasts).
+	int32 Rising = 0, Sinking = 0, Wrong = 0;
+	for (int32 i = 0; i < W * H; i += 7)
+	{
+		const float R = Layers.Rise[i];
+		const FColor& C = RiseImg[i];
+		if (C.R > 200 && C.G > 200 && C.B > 200) { continue; }
+		if (R > 0.6f) { ++Rising; Wrong += C.R > C.B ? 0 : 1; }
+		if (R < -0.6f) { ++Sinking; Wrong += C.B > C.R ? 0 : 1; }
+	}
+	AddInfo(FString::Printf(TEXT("%d arrow pixels on the wind view; the rise view: %d rising and %d sinking texels looked at, %d the wrong colour"), Arrows, Rising, Sinking, Wrong));
+	TestTrue(TEXT("arrows on the wind view"), Arrows > W * H / 200);
+	TestTrue(TEXT("rising air red, sinking blue"), Rising > 50 && Sinking > 50 && Wrong < (Rising + Sinking) / 50);
+	TestTrue(TEXT("no ground: its views a flat grey"), LandImg[70 * W + 40] == LandImg[90 * W + 100]);
+	bool bDistinct = true;
+	for (int32 i = 0; i < Hashes.Num(); ++i) { for (int32 j = i + 1; j < Hashes.Num(); ++j) { bDistinct &= Hashes[i] != Hashes[j] || i >= (int32)EWeatherView::Land - 1; } }
+	TestTrue(TEXT("each view of the weather its own image"), bDistinct);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWeatherGroundTest, "Slonk.Weather.Ground", SLONK_TEST_FLAGS)
+bool FSlonkWeatherGroundTest::RunTest(const FString& Parameters)
+{
+	// The ground under the weather. A world with ground places its tropical cyclones over its sea, and the storms read
+	// back on the game thread are the ones the map placed. The ground is read where it lies under the shell: a map made
+	// with the shell turned 40 degrees from the ground has its land 40 degrees round from the unturned map's. Under
+	// sinking air the land is clearer than the sea. A world without a climate (a Venus) keeps its thunder.
+	using namespace SlonkWeatherTestHelpers;
+	FPlanetTerrainParams P;
+	P.Seed = FVector(3.1, 7.7, 1.3);
+	P.RadiusCm = 6.371e8;
+	P.ReliefCm = SlonkTerrain::ReliefForRadius(0.0016, P.RadiusCm);
+	P.OceanDepthCm = SlonkTerrain::ReliefForRadius(0.0008, P.RadiusCm);
+	P.Mountains = 0.6f; P.Moisture = 0.55f; P.SnowlineCm = 5.0e5;
+	FPlanetWeatherSpec Spec;
+	Spec.Seed = FVector(4.1, 9.3, 2.2);
+	Spec.Fronts = 0.5f;
+	FCirculationInput In = EarthAir();
+	In.Moisture = 1.f;
+	Spec.Circulation = SlonkWeather::Circulate(In);
+	Spec.Storms = EStormKind::Thunder; Spec.StormAmount = 0.6f;
+	Spec.bTerrain = true; Spec.Terrain = P;
+	int32 AtSea = 0, Tropical = 0;
+	for (const float Yaw : { 0.f, 40.f })
+	{
+		Spec.GroundYawDeg = Yaw;
+		const FQuat ToGround(FVector::ZAxisVector, FMath::DegreesToRadians(Yaw));
+		for (const FWeatherStorm& S : SlonkWeather::Storms(Spec))
+		{
+			if (!S.bTropical) { continue; }
+			++Tropical;
+			AtSea += SlonkTerrain::SampleStructure(P, ToGround.RotateVector(S.Centre), 2.0e7).bWater ? 1 : 0;
+		}
+	}
+	AddInfo(FString::Printf(TEXT("%d of %d tropical cyclones placed over the sea"), AtSea, Tropical));
+	TestTrue(TEXT("tropical cyclones placed over the sea"), Tropical > 0 && AtSea == Tropical);
+
+	const int32 W = 512, H = 256;
+	TArray<FColor> Map0, Map40, Flow;
+	FWeatherDebugLayers L0, L40;
+	Spec.GroundYawDeg = 0.f;
+	SlonkWeather::Generate(Spec, W, H, Map0, &Flow, &L0);
+	Spec.GroundYawDeg = 40.f;
+	SlonkWeather::Generate(Spec, W, H, Map40, nullptr, &L40);
+	// (Not exactly: 40 degrees is not a whole number of the ground grid's cells, so the coasts blur a little apart.)
+	int32 Same = 0, Wrong = 0, Looked = 0;
+	const int32 Shift = FMath::RoundToInt32(W * 40.f / 360.f);
+	for (int32 Row = 10; Row < H - 10; ++Row)
+	{
+		for (int32 Col = 0; Col < W; ++Col)
+		{
+			++Looked;
+			const bool bLand = L40.Land[Row * W + Col] >= 0.5f;
+			Same += bLand == (L0.Land[Row * W + (Col + Shift) % W] >= 0.5f) ? 1 : 0;
+			Wrong += bLand == (L0.Land[Row * W + (Col - Shift + W) % W] >= 0.5f) ? 1 : 0;
+		}
+	}
+	AddInfo(FString::Printf(TEXT("the shell turned 40 degrees: its land matches the unturned map's 40 degrees round on %.1f%% of it, 40 degrees the other way on %.1f%%"),
+		100.0 * Same / Looked, 100.0 * Wrong / Looked));
+	TestTrue(TEXT("the ground is read where it lies under the shell"), Same > Looked * 93 / 100 && Wrong < Same - Looked / 10);
+
+	double LandM = 0.0, SeaM = 0.0; int32 NL = 0, NS = 0;
+	for (int32 i = 0; i < W * H; ++i)
+	{
+		if (L0.Rise[i] > -0.6f) { continue; }
+		(L0.Land[i] >= 0.5f ? LandM : SeaM) += Map0[i].R / 255.0;
+		(L0.Land[i] >= 0.5f ? NL : NS) += 1;
+	}
+	LandM /= FMath::Max(NL, 1); SeaM /= FMath::Max(NS, 1);
+	AddInfo(FString::Printf(TEXT("under sinking air: masses %.3f over land, %.3f over sea"), LandM, SeaM));
+	TestTrue(TEXT("under sinking air the land is clearer than the sea"), NL > 100 && NS > 100 && LandM < SeaM);
+
+	FPlanetWeatherSpec Venus = Spec;
+	Venus.GroundYawDeg = 0.f;
+	Venus.bClimate = false;
+	P.SnowlineCm = 0.0;
+	Venus.Terrain = P;
+	TArray<FColor> VMap;
+	FWeatherDebugLayers VL;
+	SlonkWeather::Generate(Venus, W, H, VMap, nullptr, &VL);
+	int32 VStorm = 0;
+	for (const FColor& C : VMap) { VStorm += C.A > 25 ? 1 : 0; }
+	AddInfo(FString::Printf(TEXT("a world without a climate: %d stormy texels"), VStorm));
+	TestTrue(TEXT("a world without a climate keeps its thunder, and has no warmth to show"), VStorm > W * H / 500 && !VL.bClimate && VL.bGround);
 	return true;
 }
 

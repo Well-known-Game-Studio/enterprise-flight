@@ -120,6 +120,51 @@ struct FPlanetWeatherSpec
 	 *  weather (a coarse grid of it is read off the terrain as the map is made). */
 	bool bTerrain = false;
 	FPlanetTerrainParams Terrain;
+	/** Whether its ground has a climate to read its warmth from (a temperate, ocean, desert or ice world): a Venus's,
+	 *  a Mars's or a lava world's terrain has no snowline, so its warmth reads as frozen everywhere and is left out. */
+	bool bClimate = true;
+	/** How far the cloud shell's frame (the map's) has turned about the world's axis from its ground as the map is made,
+	 *  degrees (APlanetBody's cloud yaw): the ground is read where it lies under each direction of the map. */
+	float GroundYawDeg = 0.f;
+};
+
+/** What the weather was made from, per texel of its map, for the debug views (SlonkWeather::Generate fills it when
+ *  asked): where the circulation's air rises (+1) and sinks (-1), and the ground under it, where the world has some
+ *  (land 0 or 1, its height in km, its warmth: 0 at its solvent's freezing point, 1 at its boiling). */
+struct FWeatherDebugLayers
+{
+	TArray<float> Rise;
+	TArray<float> Land;
+	TArray<float> HeightKm;
+	TArray<float> Warm;
+	bool bGround = false;
+	bool bClimate = false;
+};
+
+/** The layers the weather debug view can show over a world (ship weather show <name>). */
+enum class EWeatherView : uint8
+{
+	Off,
+	/** The cover the shell draws, white cloud on dark: what the masses and cells make of the sky. */
+	Cover,
+	Masses,
+	Cells,
+	/** Heaped (warm orange) against sheet cloud (pale blue). */
+	Type,
+	/** The storms, in their kind's colour. */
+	Storms,
+	/** The wind: its direction as a hue round the colour wheel (east red, north yellow-green, west cyan, south violet),
+	 *  its speed as brightness, with arrows along it. */
+	Wind,
+	Cirrus,
+	/** The circulation: rising air red, sinking blue. */
+	Rise,
+	/** The ground: sea blue, land green to brown with height. */
+	Land,
+	Height,
+	/** Warmth: blue through white at freezing to red. */
+	Warmth,
+	Count
 };
 
 /** How a world's storms look, for the cloud shell's material (SlonkWeather::StormLook). */
@@ -189,7 +234,16 @@ namespace SlonkWeather
 	bool StormAt(const TArray<FColor>& Pixels, int32 W, int32 H, const FVector& Dir, float& OutStorm);
 
 	/** Fills Out (W x H, BGRA) with the weather fields over the sphere, row = latitude. Safe off the game thread. */
-	void Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TArray<FColor>& Out, TArray<FColor>* OutFlow = nullptr);
+	void Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TArray<FColor>& Out, TArray<FColor>* OutFlow = nullptr, FWeatherDebugLayers* OutDebug = nullptr);
+	const TCHAR* ViewName(EWeatherView V);
+	bool ViewNamed(const FString& Name, EWeatherView& Out);
+	/** What a debug view's colours mean, one line for the screen. */
+	const TCHAR* ViewLegend(EWeatherView V);
+	/** A debug view of a world's weather as an image over its map (W x H, the map's own layout): the layer coloured,
+	 *  wind arrows over the wind view, and over every view the coastlines (where the ground is known) and a grid of
+	 *  latitude and longitude every 30 degrees, the equator brighter. */
+	void DebugImage(EWeatherView V, EStormKind Storms, int32 W, int32 H, const TArray<FColor>& Map, const TArray<FColor>& Flow,
+		const FWeatherDebugLayers& Layers, float Coverage, TArray<FColor>& Out);
 	/** Writes the map as a PNG (debugging: set SLONK_DUMP_WEATHER in the editor's environment). Any thread. */
 	void SavePng(const TArray<FColor>& Pixels, int32 W, int32 H, const FString& Path);
 	/** A transient texture with a full mip chain built from the pixels. Game thread. */
