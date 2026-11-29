@@ -683,6 +683,9 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 				CloudMID->SetScalarParameterValue(TEXT("Coverage"), S.CloudCoverage);
 				CloudMID->SetScalarParameterValue(TEXT("CloudDeck"), S.CloudDeck);
 				CloudMID->SetVectorParameterValue(TEXT("Cloud_AlbedoColor"), FLinearColor(S.CloudColor.R, S.CloudColor.G, S.CloudColor.B, 0.5f));
+				// (The engine material's own storm clouds read the weather map's alpha as their mask, but switched on
+				// (StormClouds 1) they empty the layer laid out by the map: seen 300 km over a tropical cyclone, no cloud
+				// at all. They stay off; the storms are drawn on the cloud shell.)
 			}
 		}
 	}

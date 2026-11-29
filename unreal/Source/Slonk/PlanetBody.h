@@ -301,6 +301,15 @@ public:
 	/** For debug (ship spawnplanet ... day <hours>): the length of the world's day whatever it rolled, hours (negative
 	 *  turns it the other way); 0 leaves it its roll. A world the tides hold still does not turn whatever this says. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet") float ForcedDayHours = 0.f;
+	/** For debug (ship spawnplanet ... storms <thunder|dust|ion|ash|none>): the kind of storm the world has whatever it
+	 *  rolled, as 1 + EStormKind; 0 leaves it its roll. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet") uint8 ForcedStorms = 0;
+	/** What the world's storms are of (rolled with its look), how stormy it is, 0..1, and the colour of its charged air
+	 *  (an ion storm's). */
+	EStormKind GetStormKind() const { return StormKind; }
+	float GetStormAmount() const { return StormAmount; }
+	/** How its storms look (SlonkWeather::StormLook), for the materials. */
+	FStormLook GetStormLook() const;
 	/** Whether the tides hold this world's face to its star: it does not turn, and its climate is laid about the star. */
 	bool IsTidallyLocked() const { return Genome.bTidallyLocked; }
 
@@ -731,6 +740,11 @@ private:
 	float WeatherStrength = 0.f;
 	/** The spec the weather map was last asked for with (its seed and circulation place its storms). */
 	FPlanetWeatherSpec WeatherSpec;
+	EStormKind StormKind = EStormKind::None;
+	float StormAmount = 0.f;
+	FLinearColor IonColor = FLinearColor(0.55f, 0.35f, 1.f);
+	/** Rolls the world's storms from a stream of their own (so nothing else it rolls moves). */
+	void RollStorms(EPlanetArchetype Type, uint32 Hash);
 	void RequestWeatherMap(const FLinearColor& Seed);
 	void PollWeatherMap(float DeltaTime);
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> AtmosphereMID;

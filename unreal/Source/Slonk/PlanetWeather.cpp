@@ -218,8 +218,8 @@ FString SlonkWeather::Describe(const FPlanetCirculation& C)
 void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TArray<FColor>& Out)
 {
 	const int32 N = W * H;
-	TArray<float> Masses, Cells, Type;
-	Masses.SetNumUninitialized(N); Cells.SetNumUninitialized(N); Type.SetNumUninitialized(N);
+	TArray<float> Masses, Cells, Type, StormF;
+	Masses.SetNumUninitialized(N); Cells.SetNumUninitialized(N); Type.SetNumUninitialized(N); StormF.SetNumZeroed(N);
 	const FVector Seed = Spec.Seed;
 	const float Scale = FMath::Max(Spec.Scale, 0.5f);
 	const float Fronts = FMath::Clamp(Spec.Fronts, 0.f, 1.f);
@@ -237,6 +237,32 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 		StormE.Add(E);
 		StormN.Add(FVector::CrossProduct(St.Centre, E));
 	}
+	// The world's storms, of its kind (the map's alpha): how much of the places they could be they are, as a threshold on
+	// the clusters' noise; and an ash world's vents, each trailing a plume downwind.
+	const EStormKind Kind = Spec.StormAmount > 0.f ? Spec.Storms : EStormKind::None;
+	const float Amount = FMath::Clamp(Spec.StormAmount, 0.f, 1.f);
+	const float Thr = FMath::Lerp(0.7f, 0.5f, Amount);
+	struct FVent { FVector At, Down, Across; float Length, Width; };
+	TArray<FVent> Vents;
+	if (Kind == EStormKind::Ash)
+	{
+		uint32 S = WeatherHash((uint32)(int32)(Seed.X * 977.0), WeatherHash((uint32)(int32)(Seed.Y * 977.0), (uint32)(int32)(Seed.Z * 977.0) + 71u));
+		const int32 NV = 4 + FMath::RoundToInt(Amount * 6.f);
+		for (int32 v = 0; v < NV; ++v)
+		{
+			const float Lat = FMath::Asin(WeatherUnit(S = WeatherHash(S, 31u)) * 1.6f - 0.8f), Lon = WeatherUnit(S = WeatherHash(S, 32u)) * 2.f * PI;
+			FVent V;
+			V.At = WeatherDirAt(Lat, Lon);
+			const FVector E = FVector::CrossProduct(FVector::ZAxisVector, V.At).GetSafeNormal(), Nn = FVector::CrossProduct(V.At, E);
+			// Carried east or west by the wind, a little off the parallel.
+			const float Turn = (WeatherUnit(S = WeatherHash(S, 33u)) - 0.5f) * 0.6f + (WeatherUnit(S = WeatherHash(S, 34u)) < 0.5f ? 0.f : PI);
+			V.Down = E * FMath::Cos(Turn) + Nn * FMath::Sin(Turn);
+			V.Across = FVector::CrossProduct(V.At, V.Down);
+			V.Length = FMath::Lerp(0.2f, 0.5f, WeatherUnit(S = WeatherHash(S, 35u)));
+			V.Width = FMath::Lerp(0.03f, 0.06f, WeatherUnit(S = WeatherHash(S, 36u)));
+			Vents.Add(V);
+		}
+	}
 	ParallelFor(H, [&](int32 Row)
 	{
 		const float Lat = (0.5f - (Row + 0.5f) / H) * PI;			// +90 at the top row
@@ -252,6 +278,8 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 			// a dense core round a clear eye.
 			FVector D = D0;
 			float Gathered = 0.f, EyeClear = 0.f, Tropical = 0.f, Extra = 0.f;
+			// Where the storms' own convection is: a tropical cyclone's wall and bands, a low's front.
+			float Convect = 0.f, Front = 0.f;
 			for (int32 s = 0; s < Storms.Num(); ++s)
 			{
 				const FWeatherStorm& St = Storms[s];
@@ -272,6 +300,7 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 					Gathered = FMath::Max(Gathered, St.Boost * FMath::Max3(Wall, Core, 0.8f * Bands) * (1.f - Eye));
 					EyeClear = FMath::Max(EyeClear, Eye);
 					Tropical = FMath::Max(Tropical, 1.f - FMath::SmoothStep(0.3f, 1.f, R));
+					Convect = FMath::Max(Convect, FMath::Max(Wall, 0.7f * Bands) * (1.f - Eye));
 				}
 				else
 				{
@@ -284,6 +313,7 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 					// The dry slot: the other side of the low, wrapping in under the head, is clearer.
 					Gathered -= St.Boost * 0.5f * (1.f - Arm) * FMath::SmoothStep(0.15f, 0.3f, R) * (1.f - FMath::SmoothStep(0.5f, 0.8f, R));
 					Extra = FMath::Max(Extra, 1.f - FMath::SmoothStep(0.3f, 1.f, R));
+					Front = FMath::Max(Front, Tail);
 				}
 			}
 			if (Spec.Zonal > 0.f)
@@ -313,6 +343,13 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 				Masses[I] = (Zone - 0.5f) * 0.9f + Eddy * 0.5f + Storm * 0.7f;
 				Cells[I] = WeatherFbm(FVector(D.X * Scale * 25.f, D.Y * Scale * 25.f, D.Z * Scale * 75.f) + Seed * 3.1f, 3, 2.2f, 0.55f);
 				Type[I] = FMath::Lerp(Zone, 1.f, Storm);
+				// A giant's thunderstorms stand in its belts (where Jupiter's lightning is seen), in clusters strung
+				// along them by the eddies.
+				if (Kind != EStormKind::None)
+				{
+					const float Cn = 0.5f + WeatherFbm(FVector(D.X * Scale * 8.f, D.Y * Scale * 8.f, D.Z * Scale * 24.f) + Seed * 4.7f + FVector(9.1f, 3.3f, 6.6f), 3);
+					StormF[I] = (1.f - Zone) * FMath::SmoothStep(Thr - 0.08f, Thr + 0.08f, Cn) * FMath::Clamp(0.6f + Eddy, 0.f, 1.f);
+				}
 				continue;
 			}
 			// Masses: domain-warped fractal noise on the sphere, as the shell's own noise was.
@@ -330,11 +367,11 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 			Cells[I] = WeatherFbm(D * Scale * Spec.CellScale + Seed * 3.1f, 3, 2.2f, 0.55f);
 			// Type: broad regions of heaped cloud (0) and sheet cloud (1).
 			Type[I] = WeatherFbm(D * Scale * 1.5f + Seed * 1.9f + FVector(5.5f, 2.2f, 8.8f), 2);
+			float Rise = 0.f, Heaped = 0.f;
 			if (CircIn > 0.f)
 			{
 				// The circulation's bands: cloud where the air rises, clear where it sinks. The latitude is wavered by a
 				// slow noise of its own so the convergence zone and the storm tracks meander rather than ruling lines.
-				float Rise = 0.f, Heaped = 0.f;
 				if (bLocked)
 				{
 					// Held to its star: a great mass of rising cloud under it, heaped, and clear air round the far side.
@@ -355,6 +392,60 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 				const float TypeTo = FMath::Clamp(0.75f - 0.6f * FMath::Max(Heaped, Tropical) + 0.25f * Extra, 0.f, 1.f);
 				Type[I] = FMath::Lerp(Type[I], (TypeTo - 0.5f) * 0.6f, CircIn);
 			}
+			if (Kind != EStormKind::None)
+			{
+				// The storms of the world's kind, in clusters a few hundred km across (the threshold on them falls as the
+				// world grows stormier). Read where the clouds were before the storms wound them, so they follow the arms.
+				const float Cn = 0.5f + WeatherFbm(D * Scale * 9.f + Seed * 4.7f + FVector(9.1f, 3.3f, 6.6f), 3);
+				const float Cluster = FMath::SmoothStep(Thr - 0.08f, Thr + 0.08f, Cn);
+				float St = 0.f;
+				switch (Kind)
+				{
+				case EStormKind::Thunder:
+				{
+					// Thunderheads where the air rises in the heaped cloud of the tropics (under the star on a locked world),
+					// in a tropical cyclone's wall and bands, along a low's front; with no circulation, wherever it clusters.
+					const float Region = CircIn > 0.f ? FMath::Max3(FMath::Max(Rise, 0.f) * Heaped, Convect, 0.8f * Front) : 0.6f;
+					St = Region * Cluster;
+					break;
+				}
+				case EStormKind::Dust:
+				{
+					// Regional dust storms, a thousand km and more across, and the lows' fronts sweeping dust up; ragged
+					// at their edges by the clusters.
+					const float Dn = 0.5f + WeatherFbm(D * Scale * 0.8f + Seed * 5.3f + FVector(1.2f, 7.7f, 4.1f), 4);
+					const float Regional = FMath::SmoothStep(Thr - 0.02f, Thr + 0.1f, Dn);
+					St = FMath::Clamp(FMath::Max(Regional, 0.7f * Amount * Front) * (0.7f + 0.6f * (Cn - 0.5f)), 0.f, 1.f);
+					break;
+				}
+				case EStormKind::Ion:
+				{
+					// Glowing sheets drawn out along the parallels, brightest in the storm tracks, and a ring of them round
+					// each magnetic pole at the auroral latitudes.
+					const FVector Qs(D.X * Scale * 1.2f, D.Y * Scale * 1.2f, D.Z * Scale * 6.f);
+					const float Sheet = FMath::SmoothStep(Thr + 0.08f, Thr + 0.18f, 0.5f + WeatherFbm(Qs + Seed * 6.1f + FVector(4.4f, 0.7f, 2.9f), 3));
+					const float Auroral = FMath::Exp(-FMath::Square((FMath::Abs(Lat) - 1.2f) / 0.12f)) * (0.4f + 0.6f * Cn);
+					St = FMath::Max(Sheet * (CircIn > 0.f ? 0.55f + 0.45f * FMath::Max(Rise, 0.f) : 1.f), FMath::Min(1.f, 1.2f * Amount * Auroral));
+					break;
+				}
+				case EStormKind::Ash:
+				{
+					// Each vent's plume: thin over the vent, widening and thinning out downwind, broken up by the clusters.
+					for (const FVent& V : Vents)
+					{
+						const float Along = (float)FVector::DotProduct(D0 - V.At, V.Down) / V.Length, Across = (float)FVector::DotProduct(D0 - V.At, V.Across);
+						if (Along < -0.05f || Along > 1.f) { continue; }
+						const float Wide = V.Width * (0.3f + 1.4f * FMath::Max(Along, 0.f));
+						const float Plume = FMath::Exp(-FMath::Square(Across / Wide)) * (1.f - FMath::SmoothStep(0.55f, 1.f, Along)) * FMath::SmoothStep(-0.05f, 0.02f, Along);
+						St = FMath::Max(St, Plume * (0.75f + 0.5f * (Cn - 0.5f)));
+					}
+					St = FMath::Clamp(St, 0.f, 1.f);
+					break;
+				}
+				default: break;
+				}
+				StormF[I] = St;
+			}
 		}
 	});
 	Normalise(Masses, Spec.Zonal > 0.f ? 0.2f : 0.17f);
@@ -363,8 +454,97 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 	Out.SetNumUninitialized(N);
 	for (int32 I = 0; I < N; ++I)
 	{
-		Out[I] = FColor((uint8)FMath::RoundToInt(Masses[I] * 255.f), (uint8)FMath::RoundToInt(Cells[I] * 255.f), (uint8)FMath::RoundToInt(Type[I] * 255.f), 255);
+		// Thunderheads only stand in the cloud masses; dust, ion sheets and ash are clouds of their own, and a giant's
+		// storms stand deep in its belts, where its masses are least.
+		const float St = Kind == EStormKind::Thunder && Spec.Zonal <= 0.f ? StormF[I] * FMath::SmoothStep(0.45f, 0.7f, Masses[I]) : StormF[I];
+		Out[I] = FColor((uint8)FMath::RoundToInt(Masses[I] * 255.f), (uint8)FMath::RoundToInt(Cells[I] * 255.f), (uint8)FMath::RoundToInt(Type[I] * 255.f),
+			(uint8)FMath::RoundToInt(FMath::Clamp(St, 0.f, 1.f) * 255.f));
 	}
+}
+
+bool SlonkWeather::StormAt(const TArray<FColor>& Pixels, int32 W, int32 H, const FVector& Dir, float& OutStorm)
+{
+	if (W < 2 || H < 2 || Pixels.Num() != W * H) { return false; }
+	const FVector D = Dir.GetSafeNormal();
+	const double U = FMath::Atan2(D.Y, D.X) / UE_DOUBLE_TWO_PI + 0.5;
+	const double V = FMath::Acos(FMath::Clamp(D.Z, -1.0, 1.0)) / UE_DOUBLE_PI;
+	const double X = U * W - 0.5, Y = FMath::Clamp(V * H - 0.5, 0.0, (double)(H - 1));
+	const int32 X0 = FMath::FloorToInt32(X), Y0 = FMath::Min(FMath::FloorToInt32(Y), H - 2);
+	const float Fx = (float)(X - X0), Fy = (float)(Y - Y0);
+	const auto At = [&Pixels, W](int32 Xi, int32 Yi) -> const FColor& { return Pixels[Yi * W + ((Xi % W) + W) % W]; };
+	const FColor& A = At(X0, Y0); const FColor& B = At(X0 + 1, Y0); const FColor& C = At(X0, Y0 + 1); const FColor& E = At(X0 + 1, Y0 + 1);
+	OutStorm = FMath::Lerp(FMath::Lerp((float)A.A, (float)B.A, Fx), FMath::Lerp((float)C.A, (float)E.A, Fx), Fy) / 255.f;
+	return true;
+}
+
+const TCHAR* SlonkWeather::StormName(EStormKind K)
+{
+	switch (K)
+	{
+	case EStormKind::Thunder: return TEXT("thunder");
+	case EStormKind::Dust: return TEXT("dust");
+	case EStormKind::Ion: return TEXT("ion");
+	case EStormKind::Ash: return TEXT("ash");
+	default: return TEXT("none");
+	}
+}
+
+bool SlonkWeather::StormNamed(const FString& Name, EStormKind& Out)
+{
+	for (EStormKind K : { EStormKind::None, EStormKind::Thunder, EStormKind::Dust, EStormKind::Ion, EStormKind::Ash })
+	{
+		if (Name.Equals(StormName(K), ESearchCase::IgnoreCase)) { Out = K; return true; }
+	}
+	return false;
+}
+
+FStormLook SlonkWeather::StormLook(EStormKind K, const FLinearColor& Land, const FLinearColor& Ion)
+{
+	FStormLook L;
+	switch (K)
+	{
+	case EStormKind::Thunder:
+		// Towering tops a little brighter than the deck about them; blue-white flashes within, every few seconds a cell.
+		L.Tint = FLinearColor(1.f, 1.f, 1.f);
+		L.Cover = 0.25f;
+		L.LightningColor = FLinearColor(0.75f, 0.82f, 1.f);
+		L.LightningRate = 0.8f;
+		L.LightningBrightness = 4.f;
+		break;
+	case EStormKind::Dust:
+	{
+		// The colour of the ground it was lifted from, a little paler for being fine, and darker than cloud (dust reflects
+		// about half the light a cloud does); it hides that ground; a dry flash now and then.
+		const FLinearColor Dust = FMath::Lerp(Land, FLinearColor(0.85f, 0.72f, 0.55f), 0.45f);
+		L.Tint = Dust * 0.85f;
+		L.Cover = 0.9f;
+		L.LightningColor = FLinearColor(1.f, 0.9f, 0.75f);
+		L.LightningRate = 0.04f;
+		L.LightningBrightness = 0.6f;
+		break;
+	}
+	case EStormKind::Ion:
+		// Charged sheets tinged with their own colour, glowing faintly of themselves (bright against the night side) and
+		// crackling with discharges of that colour, far more often than a thunderhead.
+		L.Tint = FMath::Lerp(FLinearColor::White, Ion, 0.45f);
+		L.Cover = 0.45f;
+		L.Glow = Ion * 0.35f;
+		L.LightningColor = FMath::Lerp(Ion, FLinearColor::White, 0.35f);
+		L.LightningRate = 2.f;
+		L.LightningBrightness = 3.f;
+		break;
+	case EStormKind::Ash:
+		// Dark grey-brown, hiding the ground under it, and shot through with the orange-white of volcanic lightning.
+		L.Tint = FLinearColor(0.28f, 0.25f, 0.23f);
+		L.Cover = 0.85f;
+		L.LightningColor = FLinearColor(1.f, 0.8f, 0.6f);
+		L.LightningRate = 1.5f;
+		L.LightningBrightness = 3.f;
+		break;
+	default:
+		break;
+	}
+	return L;
 }
 
 bool SlonkWeather::SampleAt(const TArray<FColor>& Pixels, int32 W, int32 H, const FVector& Dir, float& OutMasses, float& OutCells)
@@ -463,7 +643,7 @@ UTexture2D* SlonkWeather::MakeTexture(const TArray<FColor>& Pixels, int32 W, int
 			{
 				const FColor& A = Prev[(2 * Y) * PW + 2 * X]; const FColor& B = Prev[(2 * Y) * PW + 2 * X + 1];
 				const FColor& C = Prev[(2 * Y + 1) * PW + 2 * X]; const FColor& D = Prev[(2 * Y + 1) * PW + 2 * X + 1];
-				Cur[Y * CW + X] = FColor((A.R + B.R + C.R + D.R + 2) / 4, (A.G + B.G + C.G + D.G + 2) / 4, (A.B + B.B + C.B + D.B + 2) / 4, 255);
+				Cur[Y * CW + X] = FColor((A.R + B.R + C.R + D.R + 2) / 4, (A.G + B.G + C.G + D.G + 2) / 4, (A.B + B.B + C.B + D.B + 2) / 4, (A.A + B.A + C.A + D.A + 2) / 4);
 			}
 		}
 		FTexture2DMipMap* Mip = new FTexture2DMipMap(CW, CH, 1);
