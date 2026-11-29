@@ -1030,6 +1030,7 @@ void APlanetBody::ApplyMaterials()
 		CloudMID->SetVectorParameterValue(TEXT("CloudColor"), S.CloudColor);
 		CloudMID->SetVectorParameterValue(TEXT("SeedOffset"), Seed * 0.37f);
 		if (WeatherMap) { CloudMID->SetTextureParameterValue(TEXT("WeatherMap"), WeatherMap); }
+		if (WeatherFlowMap) { CloudMID->SetTextureParameterValue(TEXT("WeatherFlow"), WeatherFlowMap); }
 		CloudMID->SetScalarParameterValue(TEXT("WeatherStrength"), WeatherStrength);
 		CloudMID->SetScalarParameterValue(TEXT("CloudDeck"), S.CloudDeck);
 		// Its storms (the map's alpha), as their kind looks: the clouds tinted and the ground hidden where they are, an
@@ -1045,6 +1046,10 @@ void APlanetBody::ApplyMaterials()
 		CloudMID->SetScalarParameterValue(TEXT("LightningRate"), Look.LightningRate);
 		CloudMID->SetScalarParameterValue(TEXT("LightningBrightness"), Look.LightningBrightness * Sunlit);
 		CloudMID->SetScalarParameterValue(TEXT("LightningScale"), FMath::Clamp(RadiusKm / 200.f, 20.f, 60.f));
+		// The shell's clouds laid along the wind (once the flow map is in): their detail about 125 km across on an Earth,
+		// finer in proportion on a smaller world, and the cirrus over them (none on a giant, whose bands are its own).
+		CloudMID->SetScalarParameterValue(TEXT("DetailScale"), FMath::Clamp(RadiusKm / 250.f, 8.f, 80.f));
+		CloudMID->SetScalarParameterValue(TEXT("CirrusOn"), IsGiant() ? 0.f : 1.f);
 	}
 	if (AtmosphereMID)
 	{
@@ -1169,6 +1174,7 @@ void APlanetBody::RemakeWeather()
 	if (WeatherFuture.IsValid()) { WeatherFuture.Wait(); WeatherFuture = TFuture<void>(); }
 	bWeatherRequested = false;
 	WeatherMap = nullptr;
+	WeatherFlowMap = nullptr;
 	WeatherPixels.Reset();
 	WeatherStrength = 0.f;
 	if (CloudMID) { CloudMID->SetScalarParameterValue(TEXT("WeatherStrength"), 0.f); }
@@ -1195,18 +1201,26 @@ void APlanetBody::RequestWeatherMap(const FLinearColor& Seed)
 	// Its storms, of its kind, in the map's alpha.
 	Spec.Storms = StormKind;
 	Spec.StormAmount = StormAmount;
-	UE_LOG(LogTemp, Log, TEXT("%s: circulation: %s; storms: %s %.2f"), *GetDisplayName(), *SlonkWeather::Describe(Spec.Circulation), SlonkWeather::StormName(StormKind), StormAmount);
+	// Its ground, where it has relief (not a giant's deck): its land, mountains, seas and warmth shape its weather.
+	if (!IsGiant() && Style.ReliefFraction > 0.f)
+	{
+		Spec.bTerrain = true;
+		Spec.Terrain = MakeTerrainParams();
+	}
+	UE_LOG(LogTemp, Log, TEXT("%s: circulation: %s; storms: %s %.2f%s"), *GetDisplayName(), *SlonkWeather::Describe(Spec.Circulation), SlonkWeather::StormName(StormKind), StormAmount,
+		Spec.bTerrain ? TEXT("; shaped by its ground") : TEXT(""));
 	WeatherSpec = Spec;
 	// 20 km texels on an Earth, 40 on a small world: the cells are a few texels, the fronts hundreds.
 	WeatherW = RadiusKm > 4000.f ? 2048 : 1024;
 	WeatherH = WeatherW / 2;
 	WeatherPixels = MakeShared<TArray<FColor>, ESPMode::ThreadSafe>();
-	TSharedPtr<TArray<FColor>, ESPMode::ThreadSafe> Px = WeatherPixels;
+	WeatherFlowPixels = MakeShared<TArray<FColor>, ESPMode::ThreadSafe>();
+	TSharedPtr<TArray<FColor>, ESPMode::ThreadSafe> Px = WeatherPixels, Fx = WeatherFlowPixels;
 	const int32 W = WeatherW, H = WeatherH;
 	const FString Dump = FPlatformMisc::GetEnvironmentVariable(TEXT("SLONK_DUMP_WEATHER")).IsEmpty() ? FString() : FPaths::ProjectSavedDir() / TEXT("Weather") / GetName() + TEXT(".png");
-	WeatherFuture = Async(EAsyncExecution::ThreadPool, [Spec, W, H, Px, Dump]()
+	WeatherFuture = Async(EAsyncExecution::ThreadPool, [Spec, W, H, Px, Fx, Dump]()
 	{
-		SlonkWeather::Generate(Spec, W, H, *Px);
+		SlonkWeather::Generate(Spec, W, H, *Px, Fx.Get());
 		if (!Dump.IsEmpty()) { SlonkWeather::SavePng(*Px, W, H, Dump); }
 	});
 }
@@ -1219,18 +1233,29 @@ void APlanetBody::PollWeatherMap(float DeltaTime)
 		if (WeatherPixels.IsValid())
 		{
 			WeatherMap = SlonkWeather::MakeTexture(*WeatherPixels, WeatherW, WeatherH, *FString::Printf(TEXT("Weather_%s"), *GetName()));
+			WeatherFlowMap = WeatherFlowPixels.IsValid() ? SlonkWeather::MakeTexture(*WeatherFlowPixels, WeatherW, WeatherH, *FString::Printf(TEXT("WeatherFlow_%s"), *GetName())) : nullptr;
+			WeatherFlowPixels.Reset();
 			UE_LOG(LogTemp, Log, TEXT("%s: weather map %dx%d ready"), *GetName(), WeatherW, WeatherH);
 		}
 		// The pixels are kept beside the texture made of them, for the cover over a place (CloudShadeAt), and let go
 		// with it.
 		if (!WeatherMap) { WeatherPixels.Reset(); }
 		if (WeatherMap && CloudMID) { CloudMID->SetTextureParameterValue(TEXT("WeatherMap"), WeatherMap); }
+		if (WeatherFlowMap && CloudMID) { CloudMID->SetTextureParameterValue(TEXT("WeatherFlow"), WeatherFlowMap); }
 	}
 	if (WeatherMap && WeatherStrength < 1.f)
 	{
 		// Fade the map in over the shell's own noise rather than swapping the sky in one frame.
 		WeatherStrength = FMath::Min(1.f, WeatherStrength + DeltaTime * 0.5f);
 		if (CloudMID) { CloudMID->SetScalarParameterValue(TEXT("WeatherStrength"), WeatherStrength); }
+	}
+	// The shell draws its clouds along the wind once the flow map is in, as the map fades in.
+	if (CloudMID)
+	{
+		const float FlowIn = WeatherFlowMap ? WeatherStrength : 0.f;
+		CloudMID->SetScalarParameterValue(TEXT("FlowStrength"), FlowIn);
+		// The hand-built shell's puffs shade its own noise's clouds, not these: off as these come in (0.45 its own).
+		CloudMID->SetScalarParameterValue(TEXT("PuffStrength"), 0.45f * (1.f - FlowIn));
 	}
 }
 
@@ -2189,6 +2214,7 @@ void APlanetBody::Tick(float DeltaTime)
 				{
 					bWeatherRequested = false;
 					WeatherMap = nullptr;
+					WeatherFlowMap = nullptr;
 					WeatherPixels.Reset();
 					WeatherStrength = 0.f;
 					if (CloudMID) { CloudMID->SetScalarParameterValue(TEXT("WeatherStrength"), 0.f); }

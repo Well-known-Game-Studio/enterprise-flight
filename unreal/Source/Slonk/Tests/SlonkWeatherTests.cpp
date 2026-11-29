@@ -453,6 +453,82 @@ bool FSlonkWeatherStormFieldTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWeatherWindTest, "Slonk.Weather.Wind", SLONK_TEST_FLAGS)
+bool FSlonkWeatherWindTest::RunTest(const FString& Parameters)
+{
+	// The wind at the clouds: on an Earth easterly trades in the tropics blowing in toward the equator, westerlies over
+	// the middle latitudes, the other way round on a world turning the other way; round a storm the wind turns its way
+	// and spirals in; a slow spinner's deck superrotates, a giant's jets alternate, a locked world's air flows out from
+	// under its star. The flow map holds the way it blows and its speed, and cirrus somewhere but not everywhere.
+	using namespace SlonkWeatherTestHelpers;
+	FPlanetWeatherSpec Spec;
+	Spec.Seed = FVector(3.1, 7.7, 1.3);
+	Spec.Circulation = SlonkWeather::Circulate(EarthAir());
+	const TArray<FWeatherStorm> NoStorms;
+	auto At = [](double LatDeg, double LonDeg) { const double La = FMath::DegreesToRadians(LatDeg), Lo = FMath::DegreesToRadians(LonDeg); return FVector(FMath::Cos(La) * FMath::Cos(Lo), FMath::Cos(La) * FMath::Sin(Lo), FMath::Sin(La)); };
+	auto EastOf = [](const FVector& D) { return FVector::CrossProduct(FVector::ZAxisVector, D).GetSafeNormal(); };
+	auto NorthOf = [&](const FVector& D) { return FVector::CrossProduct(D, EastOf(D)); };
+	const FVector Trade = At(15.0, 30.0), Mid = At(45.0, 30.0), SouthMid = At(-45.0, 30.0);
+	const FVector WT = SlonkWeather::WindAt(Spec, NoStorms, Trade), WM = SlonkWeather::WindAt(Spec, NoStorms, Mid), WS = SlonkWeather::WindAt(Spec, NoStorms, SouthMid);
+	AddInfo(FString::Printf(TEXT("an Earth's winds: at 15 N %.2f east %.2f north; at 45 N %.2f east; at 45 S %.2f east"),
+		FVector::DotProduct(WT, EastOf(Trade)), FVector::DotProduct(WT, NorthOf(Trade)), FVector::DotProduct(WM, EastOf(Mid)), FVector::DotProduct(WS, EastOf(SouthMid))));
+	TestTrue(TEXT("easterly trades blowing in toward the equator"), FVector::DotProduct(WT, EastOf(Trade)) < -0.1 && FVector::DotProduct(WT, NorthOf(Trade)) < 0.0);
+	TestTrue(TEXT("westerlies over the middle latitudes of both hemispheres"), FVector::DotProduct(WM, EastOf(Mid)) > 0.5 && FVector::DotProduct(WS, EastOf(SouthMid)) > 0.5);
+	TestTrue(TEXT("the wind lies along the ground"), FMath::Abs(FVector::DotProduct(WM, Mid)) < 1e-4);
+	FPlanetWeatherSpec Back = Spec;
+	Back.Circulation.SpinSense = -1.f;
+	TestTrue(TEXT("a world turning the other way has its westerlies the other way"), FVector::DotProduct(SlonkWeather::WindAt(Back, NoStorms, Mid), EastOf(Mid)) < -0.5);
+
+	FWeatherStorm Low;
+	Low.Centre = At(50.0, 0.0); Low.Reach = 0.3f; Low.Sense = 1.f; Low.bTropical = false;
+	const FVector Near = At(50.0, 0.0) * FMath::Cos(0.1) + EastOf(At(50.0, 0.0)) * FMath::Sin(0.1);
+	const FVector Wl = SlonkWeather::WindAt(Spec, { Low }, Near.GetSafeNormal());
+	const FVector Round = FVector::CrossProduct(Low.Centre, Near.GetSafeNormal()).GetSafeNormal();
+	const FVector Inward = -(Near.GetSafeNormal() - Low.Centre * FVector::DotProduct(Near.GetSafeNormal(), Low.Centre)).GetSafeNormal();
+	AddInfo(FString::Printf(TEXT("near a low: %.2f round it its way, %.2f in toward it"), FVector::DotProduct(Wl, Round), FVector::DotProduct(Wl, Inward)));
+	TestTrue(TEXT("round a storm the wind turns its way and spirals in"), FVector::DotProduct(Wl, Round) > 0.3 && FVector::DotProduct(Wl, Inward) > 0.05);
+
+	FCirculationInput SlowIn = EarthAir(); SlowIn.SpinDegPerSec = 360.0 / (70.0 * 3600.0);
+	FPlanetWeatherSpec Slow = Spec; Slow.Circulation = SlonkWeather::Circulate(SlowIn);
+	TestTrue(TEXT("a slow spinner's deck superrotates"), FVector::DotProduct(SlonkWeather::WindAt(Slow, NoStorms, Trade), EastOf(Trade)) > 0.4);
+	FPlanetWeatherSpec Giant; Giant.Zonal = 1.f; Giant.BandScale = SlonkWeather::BandScaleForJets(5.f); Giant.Circulation.Jets = 5.f; Giant.Circulation.SpinSense = 1.f;
+	int32 Flips = 0; float Was = 0.f;
+	for (int32 i = 0; i <= 90; ++i)
+	{
+		const float U = (float)FVector::DotProduct(SlonkWeather::WindAt(Giant, NoStorms, At(i, 0.0)), EastOf(At(i, 0.0)));
+		Flips += i > 0 && FMath::Sign(U) != FMath::Sign(Was) ? 1 : 0; Was = U;
+	}
+	AddInfo(FString::Printf(TEXT("a giant's jets change direction %d times from the equator to a pole"), Flips));
+	TestTrue(TEXT("a giant's jets alternate, prograde at the equator"), Flips >= 6 && FVector::DotProduct(SlonkWeather::WindAt(Giant, NoStorms, At(0.0, 0.0)), EastOf(At(0.0, 0.0))) > 0.5);
+	FCirculationInput LockIn = EarthAir(); LockIn.bLocked = true; LockIn.SpinDegPerSec = 0.0; LockIn.StarBearing = FVector::XAxisVector;
+	FPlanetWeatherSpec Locked = Spec; Locked.Circulation = SlonkWeather::Circulate(LockIn);
+	const FVector Off = At(30.0, 20.0), Wo = SlonkWeather::WindAt(Locked, NoStorms, Off);
+	TestTrue(TEXT("a locked world's air flows out from under its star"), FVector::DotProduct(Wo, FVector::XAxisVector) < 0.0 && Wo.Size() > 0.1);
+
+	TArray<FColor> Map, Flow;
+	const int32 W = 256, H = 128;
+	SlonkWeather::Generate(Spec, W, H, Map, &Flow);
+	int32 WithCirrus = 0, Mismatch = 0;
+	for (int32 Row = 0; Row < H; ++Row)
+	{
+		for (int32 Col = 0; Col < W; ++Col)
+		{
+			const FColor& F = Flow[Row * W + Col];
+			WithCirrus += F.A > 60 ? 1 : 0;
+			// The way it blows, read back, against the wind there (where it blows at all).
+			const FVector D = WeatherTexelDir(Col, Row, W, H);
+			const FVector Wv = SlonkWeather::WindAt(Spec, SlonkWeather::Storms(Spec), D);
+			if (Wv.Size() < 0.2) { continue; }
+			const FVector Back3 = EastOf(D) * (F.R / 127.5 - 1.0) + NorthOf(D) * (F.G / 127.5 - 1.0);
+			Mismatch += FVector::DotProduct(Back3.GetSafeNormal(), Wv.GetSafeNormal()) < 0.95 ? 1 : 0;
+		}
+	}
+	AddInfo(FString::Printf(TEXT("the flow map: cirrus over %.1f%% of it; %d texels off the wind"), 100.0 * WithCirrus / (W * H), Mismatch));
+	TestTrue(TEXT("the flow map holds the way the wind blows"), Mismatch < W * H / 200);
+	TestTrue(TEXT("cirrus somewhere, not everywhere"), WithCirrus > W * H / 100 && WithCirrus < W * H / 2);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWeatherSampleTest, "Slonk.Weather.Sample", SLONK_TEST_FLAGS)
 bool FSlonkWeatherSampleTest::RunTest(const FString& Parameters)
 {
