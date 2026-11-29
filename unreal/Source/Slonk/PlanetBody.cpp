@@ -511,7 +511,7 @@ void APlanetBody::ResolveStyleFromArchetype()
 		S.CloudCoverage = Rng.FRandRange(0.9f, 1.0f);
 		S.CloudScale = 3.f;
 		S.CloudColor = Jitter(FLinearColor(1.0f, 0.88f, 0.55f), 0.1f);
-		S.CloudSpinDegPerSec = 0.0012f;		// Venus: the deck laps the planet in four days
+		S.CloudSpinDegPerSec = 0.0012f;		// Venus: the deck laps the planet in four days while its map stands still (moving, it goes at its one cell's drift, about three weeks a lap)
 		S.CloudDrift = 0.08f;
 		S.CloudHeightFraction = 0.012f;
 		S.AtmosphereColor = Jitter(FLinearColor(1.0f, 0.8f, 0.45f), 0.1f);
@@ -987,7 +987,7 @@ void APlanetBody::ApplyMaterials()
 		// reddening toward the terminator the ray-marched layer gets); elsewhere by its own analytic sun.
 		Mid->SetScalarParameterValue(TEXT("SkyLit"), bUsingSkyAtmosphere ? 1.f : 0.f);
 		Mid->SetVectorParameterValue(TEXT("CloudSeedOffset"), Seed * 0.37f);
-		Mid->SetScalarParameterValue(TEXT("CloudYaw"), FMath::DegreesToRadians(CloudYawDeg));
+		Mid->SetScalarParameterValue(TEXT("CloudYaw"), FMath::DegreesToRadians(ShadowYawDeg));
 		Mid->SetVectorParameterValue(TEXT("OceanColor"), S.OceanColor);
 		Mid->SetVectorParameterValue(TEXT("LandColor"), S.LandColor);
 		Mid->SetVectorParameterValue(TEXT("LandColor2"), S.LandColor2);
@@ -1267,8 +1267,8 @@ void APlanetBody::UpdateWeatherMotion()
 			const double F = Clock - Cycle;
 			A[k] = (float)(Rate * F * Life);
 			Wt[k] = (float)(1.0 - FMath::Abs(2.0 * F - 1.0));
-			const uint32 H = GetTypeHash((int64)Cycle * 2 + k) ^ 0x9E3779B9u;
-			*Seeds[k] = FLinearColor((H & 0x3FFu) / 1023.f * 8.f, ((H >> 10) & 0x3FFu) / 1023.f * 8.f, ((H >> 20) & 0x3FFu) / 1023.f * 8.f, 0.f);
+			const FVector S = SlonkWeather::DetailSeed((int64)Cycle, k);
+			*Seeds[k] = FLinearColor((float)S.X, (float)S.Y, (float)S.Z, 0.f);
 		}
 		Adv = FLinearColor(A[0], A[1], Wt[1], 0.f);
 	}
@@ -1401,7 +1401,8 @@ void APlanetBody::AdoptWeatherMap(FWeatherJob& Job)
 	};
 	UTexture2D* Map = Place(Job.Map, TEXT("Weather"));
 	UTexture2D* Flow = Place(Job.Flow, TEXT("WeatherFlow"));
-	if (!Map) { return; }
+	// (A map that could not be placed is tried again a while later, not every frame.)
+	if (!Map) { WeatherSinceMap = 0.f; return; }
 	const bool bFirst = WeatherMap == nullptr;
 	if (bFirst)
 	{
@@ -1443,12 +1444,14 @@ void APlanetBody::PollWeatherMap(float DeltaTime)
 		TSharedPtr<FWeatherJob, ESPMode::ThreadSafe> Job = MoveTemp(WeatherJob);
 		if (Job.IsValid() && bWeatherRequested) { AdoptWeatherMap(*Job); }
 	}
-	else if (!WeatherFuture.IsValid() && WeatherMap && IsWeatherMoving() && WeatherSinceMap >= 3.f && GetWeatherAdvect() >= 0.01f)
+	else if (!WeatherFuture.IsValid() && WeatherMap && IsWeatherMoving() && WeatherSinceMap >= 1.5f && GetWeatherAdvect() >= 4.f * PI / FMath::Max(WeatherW, 256))
 	{
-		// The weather has gone on far enough since its map was made (a wind of 1 a hundredth of a radian, 60 km on an
-		// Earth; the patterns half that) for the map carried on to stray from it: made again for the time now, one at
-		// a time and a few seconds apart at most. Half a minute apart at the clock's usual speed, every few seconds at
-		// its fastest.
+		// The weather has gone on far enough since its map was made for the map carried on to stray from it by about a
+		// texel (the patterns go about half the wind's way: 4 pi over the map's width of the wind, 40 km of it on an
+		// Earth): made again for the time now, one at a time and a second and a half apart at most. What the ground
+		// holds in place (a mountain's cloud, a cool sea's deck, a desert's clear sky) is carried off it with the rest
+		// till then: a texel at the clock's usual speed, two or three at its fastest. About every 20 s at the usual 60
+		// times, every second and a half at 3600 times.
 		StartWeatherJob();
 	}
 	if (WeatherMap && WeatherStrength < 1.f)
@@ -1457,8 +1460,8 @@ void APlanetBody::PollWeatherMap(float DeltaTime)
 		WeatherStrength = FMath::Min(1.f, WeatherStrength + DeltaTime * 0.5f);
 		if (CloudMID) { CloudMID->SetScalarParameterValue(TEXT("WeatherStrength"), WeatherStrength); }
 	}
-	// From each map to the next over a second and a half.
-	if (WeatherBlend < 1.f) { WeatherBlend = FMath::Min(1.f, WeatherBlend + DeltaTime / 1.5f); }
+	// From each map to the next over a second (done before the next can come).
+	if (WeatherBlend < 1.f) { WeatherBlend = FMath::Min(1.f, WeatherBlend + DeltaTime / 1.f); }
 	UpdateWeatherMotion();
 	// A debug view, once drawn: shown in place of the clouds, as bright as sunlit cloud (and as bright by night).
 	if (WeatherDebugFuture.IsValid() && WeatherDebugFuture.IsReady())
@@ -2415,11 +2418,19 @@ void APlanetBody::Tick(float DeltaTime)
 	PollWeatherMap(DeltaTime);
 	// The shell drifts round as a whole by the game's clock (its winds, roughly), except while its weather map moves:
 	// then the map's own weather does the moving, each latitude its own way, and the shell holds still under it.
-	if (Clouds && Style.bClouds && !FMath::IsNearlyZero(Style.CloudSpinDegPerSec) && !IsWeatherMoving())
+	// The ground's cloud shadows (the surface's own noise, turned by its CloudYaw, not drawn from the map) keep going round
+	// at the shell's pace meanwhile: held still, they would lie fixed under clouds moving over them.
+	if (Clouds && Style.bClouds && !FMath::IsNearlyZero(Style.CloudSpinDegPerSec))
 	{
-		CloudYawDeg = FMath::Fmod(CloudYawDeg + Style.CloudSpinDegPerSec * UGameClockSubsystem::Sim(this, DeltaTime), 360.f);
-		Clouds->SetRelativeRotation(FRotator(0.f, CloudYawDeg, 0.f));
-		const float Yaw = FMath::DegreesToRadians(CloudYawDeg);
+		const float Turn = Style.CloudSpinDegPerSec * UGameClockSubsystem::Sim(this, DeltaTime);
+		if (IsWeatherMoving()) { ShadowYawDeg = FMath::Fmod(ShadowYawDeg + Turn, 360.f); }
+		else
+		{
+			CloudYawDeg = FMath::Fmod(CloudYawDeg + Turn, 360.f);
+			Clouds->SetRelativeRotation(FRotator(0.f, CloudYawDeg, 0.f));
+			ShadowYawDeg = CloudYawDeg;
+		}
+		const float Yaw = FMath::DegreesToRadians(ShadowYawDeg);
 		for (UMaterialInstanceDynamic* Mid : SurfaceMIDs())
 		{
 			Mid->SetScalarParameterValue(TEXT("CloudYaw"), Yaw);

@@ -975,26 +975,43 @@ bool FSlonkWeatherMovesTest::RunTest(const FString& Parameters)
 	Carried /= Nn; Opposite /= Nn; Still /= Nn;
 	AddInfo(FString::Printf(TEXT("the masses six hours on, off the map before: %.4f carried by the drift, %.4f carried the other way, %.4f as it was"), Carried, Opposite, Still));
 	TestTrue(TEXT("the map hours on is the map before carried by the drift"), Carried < Still * 0.85 && Carried < Opposite * 0.8);
-	// A layer born again (its life's end, the other at its fullest): no jump.
+	// A layer born again (its life's end, the other at its fullest), and easing back in (its weight eased up from nothing
+	// between a fiftieth and a twelfth of its fullest, about a fortieth of its life on): no jump at either.
 	const double Life = SlonkWeather::LayerLife(Spec);
 	const double Tb = FMath::CeilToDouble(T0 / Life) * Life;
-	TArray<FColor> Before, After, Later;
-	Map(Tb - 30.0, Before);
-	Map(Tb + 30.0, After);
-	Map(Tb + 30.0 + 3.0 * 3600.0, Later);
-	// (A layer's rebirth would change the whole map at once; a sharp edge moving with its storm, a tropical cyclone's
-	// eye, changes a texel or two in any minute.)
-	double Reborn = 0.0, Hours = 0.0; int32 Biggest = 0, Moved = 0;
-	for (int32 i = 0; i < W * H; ++i)
+	for (const double Tj : { Tb, Tb + 0.025 * Life })
 	{
-		Reborn += FMath::Abs(After[i].R - Before[i].R) / 255.0;
-		Hours += FMath::Abs(Later[i].R - After[i].R) / 255.0;
-		Biggest = FMath::Max(Biggest, FMath::Abs((int32)After[i].R - (int32)Before[i].R));
-		Moved += FMath::Abs((int32)After[i].R - (int32)Before[i].R) > 4 ? 1 : 0;
+		TArray<FColor> Before, After, Later;
+		Map(Tj - 30.0, Before);
+		Map(Tj + 30.0, After);
+		Map(Tj + 30.0 + 3.0 * 3600.0, Later);
+		// (A layer's rebirth would change the whole map at once; a sharp edge moving with its storm, a tropical cyclone's
+		// eye, changes a texel or two in any minute.)
+		double Reborn = 0.0, Hours = 0.0; int32 Biggest = 0, Moved = 0;
+		for (int32 i = 0; i < W * H; ++i)
+		{
+			Reborn += FMath::Abs(After[i].R - Before[i].R) / 255.0;
+			Hours += FMath::Abs(Later[i].R - After[i].R) / 255.0;
+			Biggest = FMath::Max(Biggest, FMath::Abs((int32)After[i].R - (int32)Before[i].R));
+			Moved += FMath::Abs((int32)After[i].R - (int32)Before[i].R) > 4 ? 1 : 0;
+		}
+		Reborn /= W * H; Hours /= W * H;
+		const TCHAR* What = Tj == Tb ? TEXT("a layer born again") : TEXT("a layer easing back in");
+		AddInfo(FString::Printf(TEXT("%s: the masses change %.4f a texel over that minute (at most %d of 255, %d texels by more than 4), %.4f over the three hours after"), What, Reborn, Biggest, Moved, Hours));
+		TestTrue(FString::Printf(TEXT("%s shows no jump"), What), Reborn < Hours * 0.05 && Moved < W * H / 10000);
 	}
-	Reborn /= W * H; Hours /= W * H;
-	AddInfo(FString::Printf(TEXT("a layer born again: the masses change %.4f a texel over that minute (at most %d of 255, %d texels by more than 4), %.4f over the three hours after"), Reborn, Biggest, Moved, Hours));
-	TestTrue(TEXT("a layer of the noise born again shows no jump"), Reborn < Hours * 0.05 && Moved < W * H / 10000);
+	// The shell's fine detail is read from a fresh place in its volume each life: no two lives, nor a life's two phases,
+	// read the same patch of it (its features are about 1 across; a seed a hair from the last's read the same detail).
+	double Nearest = 1.0e9, MeanStep = 0.0;
+	for (int64 c = 0; c < 200; ++c)
+	{
+		const FVector Ph0 = SlonkWeather::DetailSeed(c, 0), Ph1 = SlonkWeather::DetailSeed(c, 1), Next = SlonkWeather::DetailSeed(c + 1, 0);
+		Nearest = FMath::Min(Nearest, FMath::Min(FVector::Dist(Ph0, Ph1), FVector::Dist(Ph0, Next)));
+		MeanStep += FVector::Dist(Ph0, Next) / 200.0;
+		if (Ph0.GetMin() < 0.0 || Ph0.GetMax() > 8.0) { AddError(TEXT("a detail seed outside the volume")); }
+	}
+	AddInfo(FString::Printf(TEXT("the detail's seeds: %.2f apart from life to life on average, the nearest two %.3f"), MeanStep, Nearest));
+	TestTrue(TEXT("the detail read from a fresh place each life"), MeanStep > 2.5 && Nearest > 0.05);
 	FPlanetWeatherSpec Still0 = Spec;
 	Still0.Circulation.WindRate = 0.f;
 	TArray<FColor> S0, S1;

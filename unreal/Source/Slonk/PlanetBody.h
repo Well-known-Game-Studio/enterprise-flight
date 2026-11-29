@@ -696,6 +696,9 @@ private:
 	bool bFarBuilt = false;
 	float LODTimer = 0.f;
 	float CloudYawDeg = 0.f;
+	/** The ground's cloud shadows' yaw: the shell's, except while its weather map moves and the shell holds still, when
+	 *  they go on round at its pace. */
+	float ShadowYawDeg = 0.f;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> CloudMID;
 	UPROPERTY() TObjectPtr<UTexture2D> WeatherMap;
 	UPROPERTY() TObjectPtr<UTexture2D> WeatherFlowMap;

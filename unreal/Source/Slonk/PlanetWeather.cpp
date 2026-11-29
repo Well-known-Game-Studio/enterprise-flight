@@ -226,7 +226,7 @@ FWeatherGround SlonkWeather::ReadGround(const FPlanetTerrainParams& Terrain, boo
 			// (A world without a climate reads as neither warm nor cold.)
 			G.Warm[I] = bClimate ? (float)SlonkTerrain::TemperatureN(Terrain, Dg, FMath::Max(Sm.HeightCm, 0.0)) : 0.5f;
 		}
-	});
+	}, EParallelForFlags::BackgroundPriority);
 	return G;
 }
 
@@ -251,6 +251,14 @@ double SlonkWeather::LayerLife(const FPlanetWeatherSpec& Spec)
 {
 	const double R = Spec.Circulation.WindRate;
 	return R > 0.0 ? (Spec.Zonal > 0.f ? 1.6 : 0.8) / R : 0.0;
+}
+
+FVector SlonkWeather::DetailSeed(int64 Cycle, int32 K)
+{
+	// (Mixed through the weather's own hash: the engine's GetTypeHash of a small integer is the integer itself, which left
+	// each life's seed a hair from the last's, the same detail read again.)
+	const uint32 H = WeatherHash(WeatherHash((uint32)(Cycle & 0xFFFFFFFF), (uint32)(Cycle >> 32) + 0x2545F491u), 0xD5u + (uint32)K);
+	return FVector(WeatherUnit(WeatherHash(H, 1u)), WeatherUnit(WeatherHash(H, 2u)), WeatherUnit(WeatherHash(H, 3u))) * 8.0;
 }
 
 void SlonkWeather::DriftImage(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TArray<FColor>& Out)
@@ -494,7 +502,10 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 			const double Clock = Spec.Time / Life + 0.5 * k;
 			const double Cycle = FMath::FloorToDouble(Clock);
 			const double F = Clock - Cycle;
-			Layers[k].W = (float)(1.0 - FMath::Abs(2.0 * F - 1.0));
+			// (Eased in from nothing: a layer nearly gone is left out, what it would add lost in the other, and one coming
+			// back in at a fiftieth of its weight stepped the whole map by half a level.)
+			const float Tri = (float)(1.0 - FMath::Abs(2.0 * F - 1.0));
+			Layers[k].W = Tri * FMath::SmoothStep(0.02f, 0.08f, Tri);
 			Layers[k].Advect = (float)(Circ.WindRate * F * Life);
 			const uint32 Hs = WeatherHash(WeatherHash(SH, (uint32)(int64)Cycle), 77u + k);
 			Layers[k].Seed = Seed + FVector(WeatherUnit(WeatherHash(Hs, 1u)), WeatherUnit(WeatherHash(Hs, 2u)), WeatherUnit(WeatherHash(Hs, 3u))) * 40.f;
@@ -502,7 +513,7 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 	}
 	// (A layer nearly gone is left out: what it would add is lost in the other.)
 	float WSum = 0.f, WSq = 0.f;
-	for (int32 k = 0; k < NumLayers; ++k) { if (Layers[k].W >= 0.02f) { WSum += Layers[k].W; WSq += Layers[k].W * Layers[k].W; } }
+	for (int32 k = 0; k < NumLayers; ++k) { if (Layers[k].W > 0.f) { WSum += Layers[k].W; WSq += Layers[k].W * Layers[k].W; } }
 	const float Spread = 1.f / FMath::Sqrt(FMath::Max(WSq, 1e-6f));
 	const float Share = 1.f / FMath::Max(WSum, 1e-6f);
 	// The drift, by latitude, looked up between its entries.
@@ -613,7 +624,7 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 				for (int32 k = 0; k < NumLayers; ++k)
 				{
 					const FLayer& L = Layers[k];
-					if (L.W < 0.02f) { continue; }
+					if (L.W <= 0.f) { continue; }
 					const FVector Dk = Carry(D, L.Advect);
 					const FVector& Sd = L.Seed;
 					Warp += L.W * (WeatherFbm(Dk * Scale * 1.6f + Sd, 3) * 0.35f + WeatherFbm(Dk * Scale * 0.6f + Sd * 1.7f, 2) * 0.5f);
@@ -666,7 +677,7 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 			for (int32 k = 0; k < NumLayers; ++k)
 			{
 				const FLayer& L = Layers[k];
-				if (L.W < 0.02f) { continue; }
+				if (L.W <= 0.f) { continue; }
 				const FVector Dk = Carry(D, L.Advect);
 				const FVector& Sd = L.Seed;
 				// Masses: domain-warped fractal noise on the sphere, as the shell's own noise was.
@@ -812,7 +823,7 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 				StormF[I] = St;
 			}
 		}
-	});
+	}, EParallelForFlags::BackgroundPriority);
 	Normalise(Masses, Spec.Zonal > 0.f ? 0.2f : 0.17f);
 	Normalise(Cells, 0.17f);
 	if (Spec.Zonal <= 0.f) { Normalise(Type, 0.2f); }

@@ -274,6 +274,9 @@ namespace SlonkWeather
 	 *  from a fresh seed (so the drift's shear never runs on): about two days on an Earth, two weeks on a Jupiter. 0 on a
 	 *  world whose weather does not move. */
 	double LayerLife(const FPlanetWeatherSpec& Spec);
+	/** Where in the shell's detail volume (0..8 on each axis) the fine detail's phase K (0 or 1) of life number Cycle is
+	 *  read from: a fresh place each life, well mixed, so one life's detail is never a copy of the last's. */
+	FVector DetailSeed(int64 Cycle, int32 K);
 	/** The storms the circulation breeds on this spec's map at its time, placed as Generate places them (the tropical
 	 *  cyclones born over the sea where the spec has ground), their middles in the world's own frame. */
 	TArray<FWeatherStorm> Storms(const FPlanetWeatherSpec& Spec);
