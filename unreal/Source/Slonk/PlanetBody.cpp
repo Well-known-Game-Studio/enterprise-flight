@@ -1035,8 +1035,7 @@ void APlanetBody::ApplyMaterials()
 		CloudMID->SetScalarParameterValue(TEXT("CloudScale"), S.CloudScale);
 		CloudMID->SetVectorParameterValue(TEXT("CloudColor"), S.CloudColor);
 		CloudMID->SetVectorParameterValue(TEXT("SeedOffset"), Seed * 0.37f);
-		if (WeatherMap) { CloudMID->SetTextureParameterValue(TEXT("WeatherMap"), WeatherMap); }
-		if (WeatherFlowMap) { CloudMID->SetTextureParameterValue(TEXT("WeatherFlow"), WeatherFlowMap); }
+		SetWeatherTextures();
 		CloudMID->SetScalarParameterValue(TEXT("WeatherStrength"), WeatherStrength);
 		CloudMID->SetScalarParameterValue(TEXT("CloudDeck"), S.CloudDeck);
 		// Its storms (the map's alpha), as their kind looks: the clouds tinted and the ground hidden where they are, an
@@ -1181,11 +1180,9 @@ bool APlanetBody::SetWeatherView(EWeatherView View)
 	if (!bWeatherRequested) { return false; }
 	// (One task at a time: a view asked for while one is drawn is drawn when it is done.)
 	if (WeatherDebugFuture.IsValid()) { return true; }
-	// The map made again from its spec (the same spec makes the same map) with what it was made from, and the view
-	// drawn from them, on a pool thread. Its ground is read where it lies under the shell now, which has drifted on
-	// since the map was made, so the coastlines and the ground's views sit on the ground.
+	// The map shown now made again from its spec (the same spec makes the same map, at the same time) with what it was
+	// made from, and the view drawn from them, on a pool thread; the shell carries it on with the map.
 	FPlanetWeatherSpec Spec = WeatherSpec;
-	Spec.GroundYawDeg = CloudYawDeg;
 	WeatherDebugTaskView = View;
 	WeatherDebugTaskGeneration = WeatherMapGeneration;
 	const int32 W = WeatherW, H = WeatherH;
@@ -1204,8 +1201,80 @@ bool APlanetBody::SetWeatherView(EWeatherView View)
 
 TArray<FWeatherStorm> APlanetBody::GetWeatherStorms() const
 {
-	// As the map placed them (its tropical cyclones over its sea).
-	return bWeatherRequested ? SlonkWeather::Storms(WeatherSpec) : TArray<FWeatherStorm>();
+	if (!bWeatherRequested) { return TArray<FWeatherStorm>(); }
+	// As the map shown now placed them (its tropical cyclones born over its sea), carried on since by the drift as the
+	// materials carry the map.
+	TArray<FWeatherStorm> Out = SlonkWeather::Storms(WeatherSpec);
+	const float Advect = GetWeatherAdvect();
+	for (FWeatherStorm& S : Out) { S.Centre = SlonkWeather::Drifted(WeatherSpec, S.Centre, Advect); }
+	return Out;
+}
+
+FTransform APlanetBody::GetWeatherFrame() const
+{
+	return FTransform(FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(-WeatherSpec.GroundYawDeg))) * GetCloudFrame();
+}
+
+double APlanetBody::WeatherNow() const
+{
+	if (UGameClockSubsystem* Clock = UGameClockSubsystem::Get(this)) { return Clock->GetSeconds(); }
+	const UWorld* World = GetWorld();
+	return World ? World->GetTimeSeconds() : 0.0;
+}
+
+bool APlanetBody::IsWeatherMoving() const
+{
+	return bWeatherRequested && WeatherSpec.Circulation.WindRate > 0.f;
+}
+
+float APlanetBody::GetWeatherAdvect() const
+{
+	return WeatherMap && IsWeatherMoving() ? (float)(WeatherSpec.Circulation.WindRate * FMath::Max(WeatherNow() - WeatherMapTime, 0.0)) : 0.f;
+}
+
+void APlanetBody::SetWeatherTextures()
+{
+	if (!CloudMID) { return; }
+	CloudMID->SetTextureParameterValue(TEXT("WeatherMap"), WeatherMap);
+	CloudMID->SetTextureParameterValue(TEXT("WeatherFlow"), WeatherFlowMap);
+	CloudMID->SetTextureParameterValue(TEXT("WeatherMapPrev"), WeatherMapPrev ? WeatherMapPrev.Get() : WeatherMap.Get());
+	CloudMID->SetTextureParameterValue(TEXT("WeatherFlowPrev"), WeatherFlowPrev ? WeatherFlowPrev.Get() : WeatherFlowMap.Get());
+	CloudMID->SetTextureParameterValue(TEXT("WeatherDrift"), WeatherDriftMap);
+}
+
+void APlanetBody::UpdateWeatherMotion()
+{
+	if (!CloudMID) { return; }
+	const bool bMoving = WeatherMap && IsWeatherMoving();
+	const double Rate = WeatherSpec.Circulation.WindRate;
+	const double Now = WeatherNow();
+	CloudMID->SetScalarParameterValue(TEXT("WeatherAdvect"), bMoving ? (float)(Rate * FMath::Max(Now - WeatherMapTime, 0.0)) : 0.f);
+	CloudMID->SetScalarParameterValue(TEXT("WeatherAdvectPrev"), bMoving ? (float)(Rate * FMath::Max(Now - WeatherPrevTime, 0.0)) : 0.f);
+	CloudMID->SetScalarParameterValue(TEXT("WeatherBlend"), WeatherBlend);
+	// The fine detail the shell draws over the map's clouds drifts with them, in two phases crossfaded as the layers
+	// of the map's noise are, but each living only a few hours on an Earth (it is fine, so its shear and how far it goes
+	// before it fades must stay small); each phase born again at a fresh place in the detail's volume.
+	FLinearColor Adv(0.f, 0.f, 0.f, 0.f), Seed0(0.f, 0.f, 0.f, 0.f), Seed1(0.f, 0.f, 0.f, 0.f);
+	if (bMoving && Rate > 0.0)
+	{
+		const double Life = 0.04 / Rate;
+		FLinearColor* Seeds[2] = { &Seed0, &Seed1 };
+		float A[2] = { 0.f, 0.f }, Wt[2] = { 1.f, 0.f };
+		for (int32 k = 0; k < 2; ++k)
+		{
+			const double Clock = Now / Life + 0.5 * k;
+			const double Cycle = FMath::FloorToDouble(Clock);
+			const double F = Clock - Cycle;
+			A[k] = (float)(Rate * F * Life);
+			Wt[k] = (float)(1.0 - FMath::Abs(2.0 * F - 1.0));
+			const uint32 H = GetTypeHash((int64)Cycle * 2 + k) ^ 0x9E3779B9u;
+			*Seeds[k] = FLinearColor((H & 0x3FFu) / 1023.f * 8.f, ((H >> 10) & 0x3FFu) / 1023.f * 8.f, ((H >> 20) & 0x3FFu) / 1023.f * 8.f, 0.f);
+		}
+		Adv = FLinearColor(A[0], A[1], Wt[1], 0.f);
+	}
+	CloudMID->SetVectorParameterValue(TEXT("DetailAdvect"), Adv);
+	CloudMID->SetVectorParameterValue(TEXT("DetailSeed0"), Seed0);
+	CloudMID->SetVectorParameterValue(TEXT("DetailSeed1"), Seed1);
 }
 
 void APlanetBody::DropWeatherMaps()
@@ -1213,14 +1282,21 @@ void APlanetBody::DropWeatherMaps()
 	bWeatherRequested = false;
 	WeatherMap = nullptr;
 	WeatherFlowMap = nullptr;
-	WeatherPixels.Reset();
+	WeatherMapPrev = nullptr;
+	WeatherFlowPrev = nullptr;
+	WeatherDriftMap = nullptr;
+	WeatherSpare.Reset();
+	WeatherImage.Reset();
+	WeatherJob.Reset();
+	WeatherSpec.Ground.Reset();
 	WeatherStrength = 0.f;
+	WeatherBlend = 1.f;
 	if (CloudMID)
 	{
 		CloudMID->SetScalarParameterValue(TEXT("WeatherStrength"), 0.f);
 		CloudMID->SetScalarParameterValue(TEXT("FlowStrength"), 0.f);
-		CloudMID->SetTextureParameterValue(TEXT("WeatherMap"), nullptr);
-		CloudMID->SetTextureParameterValue(TEXT("WeatherFlow"), nullptr);
+		SetWeatherTextures();
+		UpdateWeatherMotion();
 	}
 }
 
@@ -1262,53 +1338,118 @@ void APlanetBody::RequestWeatherMap(const FLinearColor& Seed)
 	Spec.Storms = StormKind;
 	Spec.StormAmount = StormAmount;
 	// Its ground, where it has relief (not a giant's deck): its land, mountains, seas and warmth shape its weather,
-	// read where it lies under the shell as the map is made (the shell has drifted round since play began); its warmth
-	// only where it has a climate.
+	// read once on the first map's thread and kept; its warmth only where it has a climate.
 	if (!IsGiant() && Style.ReliefFraction > 0.f)
 	{
 		Spec.bTerrain = true;
 		Spec.Terrain = MakeTerrainParams();
 		Spec.bClimate = SlonkGenome::HasClimate(ResolvedArchetype);
 	}
+	// The weather is laid out over the ground and turned onto the shell as it lies now (it has drifted round since
+	// play began); while the weather moves, the shell holds still and the weather does the moving.
 	Spec.GroundYawDeg = CloudYawDeg;
-	++WeatherMapGeneration;
-	UE_LOG(LogTemp, Log, TEXT("%s: circulation: %s; storms: %s %.2f%s"), *GetDisplayName(), *SlonkWeather::Describe(Spec.Circulation), SlonkWeather::StormName(StormKind), StormAmount,
-		Spec.bTerrain ? TEXT("; shaped by its ground") : TEXT(""));
+	Spec.Time = WeatherNow();
+	UE_LOG(LogTemp, Log, TEXT("%s: circulation: %s; storms: %s %.2f%s; weather %s"), *GetDisplayName(), *SlonkWeather::Describe(Spec.Circulation), SlonkWeather::StormName(StormKind), StormAmount,
+		Spec.bTerrain ? TEXT("; shaped by its ground") : TEXT(""), Spec.Circulation.WindRate > 0.f ? *FString::Printf(TEXT("moving, %.0f m/s jets"), Spec.Circulation.WindRate * RadiusKm * 1000.f) : TEXT("still"));
 	WeatherSpec = Spec;
 	// 20 km texels on an Earth, 40 on a small world: the cells are a few texels, the fronts hundreds.
 	WeatherW = RadiusKm > 4000.f ? 2048 : 1024;
 	WeatherH = WeatherW / 2;
-	WeatherPixels = MakeShared<TArray<FColor>, ESPMode::ThreadSafe>();
-	WeatherFlowPixels = MakeShared<TArray<FColor>, ESPMode::ThreadSafe>();
-	TSharedPtr<TArray<FColor>, ESPMode::ThreadSafe> Px = WeatherPixels, Fx = WeatherFlowPixels;
+	// The drift the materials carry the map on by between its makings, by latitude.
+	TArray<FColor> Drift;
+	SlonkWeather::DriftImage(Spec, 4, 256, Drift);
+	WeatherDriftMap = SlonkWeather::MakeTexture(Drift, 4, 256, *FString::Printf(TEXT("WeatherDrift_%s"), *GetName()));
+	SetWeatherTextures();
+	StartWeatherJob();
+}
+
+void APlanetBody::StartWeatherJob()
+{
+	TSharedPtr<FWeatherJob, ESPMode::ThreadSafe> Job = MakeShared<FWeatherJob, ESPMode::ThreadSafe>();
+	Job->Spec = WeatherSpec;
+	Job->Spec.Time = WeatherNow();
+	WeatherJob = Job;
 	const int32 W = WeatherW, H = WeatherH;
 	const FString Dump = FPlatformMisc::GetEnvironmentVariable(TEXT("SLONK_DUMP_WEATHER")).IsEmpty() ? FString() : FPaths::ProjectSavedDir() / TEXT("Weather") / GetName() + TEXT(".png");
-	WeatherFuture = Async(EAsyncExecution::ThreadPool, [Spec, W, H, Px, Fx, Dump]()
+	WeatherFuture = Async(EAsyncExecution::ThreadPool, [Job, W, H, Dump]()
 	{
-		SlonkWeather::Generate(Spec, W, H, *Px, Fx.Get());
-		if (!Dump.IsEmpty()) { SlonkWeather::SavePng(*Px, W, H, Dump); }
+		FPlanetWeatherSpec& Spec = Job->Spec;
+		// The ground does not change: read on the first map and kept for those after.
+		if (Spec.bTerrain && !Spec.Ground.IsValid()) { Spec.Ground = MakeShared<FWeatherGround, ESPMode::ThreadSafe>(SlonkWeather::ReadGround(Spec.Terrain, Spec.bClimate)); }
+		TArray<FColor> Map, Flow;
+		SlonkWeather::Generate(Spec, W, H, Map, &Flow);
+		if (!Dump.IsEmpty()) { SlonkWeather::SavePng(Map, W, H, Dump); }
+		// The mips made here too, so the game thread only hands them over.
+		Job->Map = SlonkWeather::MakeImage(MoveTemp(Map), W, H);
+		Job->Flow = SlonkWeather::MakeImage(MoveTemp(Flow), W, H);
 	});
+}
+
+void APlanetBody::AdoptWeatherMap(FWeatherJob& Job)
+{
+	// Into textures no map shows now where there are some (written on the render thread, no texture made), else new.
+	auto Place = [this](const TSharedPtr<FWeatherImage, ESPMode::ThreadSafe>& Img, const TCHAR* Name) -> UTexture2D*
+	{
+		if (!Img.IsValid() || !Img->IsValid()) { return nullptr; }
+		const TSharedRef<const FWeatherImage, ESPMode::ThreadSafe> Ref = Img.ToSharedRef();
+		while (WeatherSpare.Num() > 0)
+		{
+			UTexture2D* Tex = WeatherSpare.Pop();
+			if (SlonkWeather::UpdateTexture(Tex, Ref)) { return Tex; }
+		}
+		return SlonkWeather::MakeTexture(*Img, *FString::Printf(TEXT("%s_%s"), Name, *GetName()));
+	};
+	UTexture2D* Map = Place(Job.Map, TEXT("Weather"));
+	UTexture2D* Flow = Place(Job.Flow, TEXT("WeatherFlow"));
+	if (!Map) { return; }
+	const bool bFirst = WeatherMap == nullptr;
+	if (bFirst)
+	{
+		WeatherMapPrev = Map; WeatherFlowPrev = Flow;
+		WeatherPrevTime = Job.Spec.Time;
+		WeatherBlend = 1.f;
+		UE_LOG(LogTemp, Log, TEXT("%s: weather map %dx%d ready"), *GetName(), WeatherW, WeatherH);
+	}
+	else
+	{
+		// The map before last is let go of (its textures kept for the next), and the shell fades from the one shown
+		// till now to the new one, both carried on to the time now.
+		auto Spare = [this](UTexture2D* T) { if (T && T != WeatherMap && T != WeatherFlowMap) { WeatherSpare.Add(T); } };
+		Spare(WeatherMapPrev); Spare(WeatherFlowPrev);
+		WeatherMapPrev = WeatherMap; WeatherFlowPrev = WeatherFlowMap;
+		WeatherPrevTime = WeatherMapTime;
+		WeatherBlend = 0.f;
+	}
+	WeatherMap = Map;
+	WeatherFlowMap = Flow;
+	WeatherMapTime = Job.Spec.Time;
+	WeatherImage = Job.Map;
+	WeatherSpec.Time = Job.Spec.Time;
+	if (Job.Spec.Ground.IsValid()) { WeatherSpec.Ground = Job.Spec.Ground; }
+	WeatherSinceMap = 0.f;
+	++WeatherMapGeneration;
+	SetWeatherTextures();
+	UpdateWeatherMotion();
+	// A debug view on is drawn again for the new map.
+	if (WeatherView != EWeatherView::Off) { SetWeatherView(WeatherView); }
 }
 
 void APlanetBody::PollWeatherMap(float DeltaTime)
 {
+	WeatherSinceMap += DeltaTime;
 	if (WeatherFuture.IsValid() && WeatherFuture.IsReady())
 	{
 		WeatherFuture = TFuture<void>();
-		if (WeatherPixels.IsValid())
-		{
-			WeatherMap = SlonkWeather::MakeTexture(*WeatherPixels, WeatherW, WeatherH, *FString::Printf(TEXT("Weather_%s"), *GetName()));
-			WeatherFlowMap = WeatherFlowPixels.IsValid() ? SlonkWeather::MakeTexture(*WeatherFlowPixels, WeatherW, WeatherH, *FString::Printf(TEXT("WeatherFlow_%s"), *GetName())) : nullptr;
-			WeatherFlowPixels.Reset();
-			UE_LOG(LogTemp, Log, TEXT("%s: weather map %dx%d ready"), *GetName(), WeatherW, WeatherH);
-		}
-		// The pixels are kept beside the texture made of them, for the cover over a place (CloudShadeAt), and let go
-		// with it.
-		if (!WeatherMap) { WeatherPixels.Reset(); }
-		if (WeatherMap && CloudMID) { CloudMID->SetTextureParameterValue(TEXT("WeatherMap"), WeatherMap); }
-		if (WeatherFlowMap && CloudMID) { CloudMID->SetTextureParameterValue(TEXT("WeatherFlow"), WeatherFlowMap); }
-		// A debug view on is drawn again for the new map.
-		if (WeatherMap && WeatherView != EWeatherView::Off) { SetWeatherView(WeatherView); }
+		TSharedPtr<FWeatherJob, ESPMode::ThreadSafe> Job = MoveTemp(WeatherJob);
+		if (Job.IsValid() && bWeatherRequested) { AdoptWeatherMap(*Job); }
+	}
+	else if (!WeatherFuture.IsValid() && WeatherMap && IsWeatherMoving() && WeatherSinceMap >= 3.f && GetWeatherAdvect() >= 0.01f)
+	{
+		// The weather has gone on far enough since its map was made (a wind of 1 a hundredth of a radian, 60 km on an
+		// Earth; the patterns half that) for the map carried on to stray from it: made again for the time now, one at
+		// a time and a few seconds apart at most. Half a minute apart at the clock's usual speed, every few seconds at
+		// its fastest.
+		StartWeatherJob();
 	}
 	if (WeatherMap && WeatherStrength < 1.f)
 	{
@@ -1316,6 +1457,9 @@ void APlanetBody::PollWeatherMap(float DeltaTime)
 		WeatherStrength = FMath::Min(1.f, WeatherStrength + DeltaTime * 0.5f);
 		if (CloudMID) { CloudMID->SetScalarParameterValue(TEXT("WeatherStrength"), WeatherStrength); }
 	}
+	// From each map to the next over a second and a half.
+	if (WeatherBlend < 1.f) { WeatherBlend = FMath::Min(1.f, WeatherBlend + DeltaTime / 1.5f); }
+	UpdateWeatherMotion();
 	// A debug view, once drawn: shown in place of the clouds, as bright as sunlit cloud (and as bright by night).
 	if (WeatherDebugFuture.IsValid() && WeatherDebugFuture.IsReady())
 	{
@@ -1684,11 +1828,12 @@ float APlanetBody::CloudShadeAt(const FVector& WorldPos, const FVector& ToSunWor
 	double SunUp = 1.0;
 	const double LayerCm = GetRadiusCm() + ((double)Style.CloudBaseKm + 0.5 * (double)Style.CloudThicknessKm) * 1.0e5;
 	const FVector Through = SlonkWeather::SunThroughLayer(WorldPos - GetActorLocation(), ToSunWorld, LayerCm, SunUp);
-	// The map there once it is made (not one still being made on its thread), in the cloud shell's frame; the style's
-	// even sky till then, as the layer itself is drawn.
+	// The map shown there once one is made, in the cloud shell's frame, carried on since it was made as the layer
+	// carries it; the style's even sky till then, as the layer itself is drawn.
 	float Masses = 0.5f, Cells = 0.5f;
-	const bool bMap = WeatherMap != nullptr && !WeatherFuture.IsValid() && WeatherPixels.IsValid()
-		&& SlonkWeather::SampleAt(*WeatherPixels, WeatherW, WeatherH, GetCloudFrame().InverseTransformVectorNoScale(Through), Masses, Cells);
+	const bool bMap = WeatherMap != nullptr && WeatherImage.IsValid() && WeatherImage->IsValid()
+		&& SlonkWeather::SampleAt(WeatherImage->Pixels(), WeatherImage->W, WeatherImage->H,
+			SlonkWeather::Drifted(WeatherSpec, GetCloudFrame().InverseTransformVectorNoScale(Through), -GetWeatherAdvect()), Masses, Cells);
 	const float Cover = SlonkWeather::CoverOf(Masses, Cells, Style.CloudCoverage, Style.CloudDeck, bMap ? WeatherStrength : 0.f);
 	if (OutCover) { *OutCover = Cover; }
 	return SlonkWeather::DeckShade(Cover);
@@ -2268,9 +2413,11 @@ void APlanetBody::Tick(float DeltaTime)
 		}
 	}
 	PollWeatherMap(DeltaTime);
-	if (Clouds && Style.bClouds && !FMath::IsNearlyZero(Style.CloudSpinDegPerSec))
+	// The shell drifts round as a whole by the game's clock (its winds, roughly), except while its weather map moves:
+	// then the map's own weather does the moving, each latitude its own way, and the shell holds still under it.
+	if (Clouds && Style.bClouds && !FMath::IsNearlyZero(Style.CloudSpinDegPerSec) && !IsWeatherMoving())
 	{
-		CloudYawDeg = FMath::Fmod(CloudYawDeg + Style.CloudSpinDegPerSec * DeltaTime, 360.f);
+		CloudYawDeg = FMath::Fmod(CloudYawDeg + Style.CloudSpinDegPerSec * UGameClockSubsystem::Sim(this, DeltaTime), 360.f);
 		Clouds->SetRelativeRotation(FRotator(0.f, CloudYawDeg, 0.f));
 		const float Yaw = FMath::DegreesToRadians(CloudYawDeg);
 		for (UMaterialInstanceDynamic* Mid : SurfaceMIDs())

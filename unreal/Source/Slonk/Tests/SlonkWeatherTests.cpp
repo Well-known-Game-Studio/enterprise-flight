@@ -243,33 +243,50 @@ bool FSlonkWeatherStormsTest::RunTest(const FString& Parameters)
 	for (int32 i = 0; i < Storms.Num(); ++i)
 	{
 		const FWeatherStorm& S = Storms[i];
-		const double Lat = FMath::RadiansToDegrees(FMath::Asin(S.Centre.Z));
+		// Born where the circulation breeds them (a low along its storm track, a tropical cyclone over the warm sea of the
+		// tropics), and where it is now along its track: a low a little poleward of its birth, a tropical cyclone out to
+		// the middle latitudes as it recurves.
+		const double Lat = FMath::RadiansToDegrees(FMath::Asin(S.Centre.Z)), BornLat = FMath::RadiansToDegrees(FMath::Asin(S.Born.Z));
 		(S.bTropical ? Tropical : Lows) += 1;
-		Placed += S.bTropical ? (FMath::Abs(Lat) >= 9.0 && FMath::Abs(Lat) <= 22.0 ? 1 : 0) : (FMath::Abs(Lat) > 45.0 && FMath::Abs(Lat) < 61.0 ? 1 : 0);
-		Placed -= S.Sense == SlonkWeather::StormSense(Earth, S.Centre) ? 0 : 1;
+		Placed += S.bTropical ? (FMath::Abs(BornLat) >= 9.0 && FMath::Abs(BornLat) <= 20.0 && FMath::Abs(Lat) <= 45.0 ? 1 : 0)
+			: (FMath::Abs(BornLat) > 45.0 && FMath::Abs(BornLat) < 61.0 && FMath::Abs(Lat) > 45.0 && FMath::Abs(Lat) < 65.0 ? 1 : 0);
+		Placed -= S.Sense == SlonkWeather::StormSense(Earth, S.Centre) && FMath::Sign(S.Centre.Z) == FMath::Sign(S.Born.Z) ? 0 : 1;
 		for (int32 j = i + 1; j < Storms.Num(); ++j)
 		{
-			Overlap += S.bTropical && Storms[j].bTropical && FMath::Acos(FVector::DotProduct(S.Centre, Storms[j].Centre)) < S.Reach + Storms[j].Reach ? 1 : 0;
+			Overlap += S.bTropical && Storms[j].bTropical && FMath::Acos(FVector::DotProduct(S.Born, Storms[j].Born)) < S.Reach + Storms[j].Reach ? 1 : 0;
 		}
 	}
 	AddInfo(FString::Printf(TEXT("an Earth's storms: %d lows, %d tropical cyclones"), Lows, Tropical));
-	TestTrue(TEXT("a storm track's lows in each hemisphere and the tropical cyclones, each where the circulation puts it, turning its hemisphere's way"),
+	TestTrue(TEXT("a storm track's lows in each hemisphere and the tropical cyclones, each born where the circulation breeds it and along its track, turning its hemisphere's way"),
 		Lows == 2 * Earth.Cyclones && Tropical == Earth.Hurricanes && Placed == Storms.Num());
-	TestEqual(TEXT("no two tropical cyclones share a sea"), Overlap, 0);
+	TestEqual(TEXT("no two tropical cyclones born on one sea"), Overlap, 0);
 	TestTrue(TEXT("the same storms from the same seed, the spec's way as the seed's"), SlonkWeather::Storms(Earth, Seed).Num() == Storms.Num()
 		&& [&]() { FPlanetWeatherSpec Sp; Sp.Seed = Seed; Sp.Circulation = Earth; const TArray<FWeatherStorm> B = SlonkWeather::Storms(Sp); return B.Num() == Storms.Num() && B.Last().Centre == Storms.Last().Centre; }());
 
-	const int32 W = 1024, H = 512;
+	// The map at a time when a tropical cyclone and some lows are in their prime (the weather moves: some are newborn
+	// or dying at any time, and gather less).
 	FPlanetWeatherSpec Spec;
 	Spec.Seed = Seed;
 	Spec.Fronts = 0.5f;
 	Spec.Circulation = Earth;
+	TArray<FWeatherStorm> Now;
+	for (int32 Hour = 0; Hour < 24 * 40; Hour += 6)
+	{
+		Spec.Time = Hour * 3600.0;
+		Now = SlonkWeather::Storms(Spec);
+		int32 PrimeTropical = 0;
+		for (const FWeatherStorm& S : Now) { PrimeTropical += S.bTropical && S.Strength > 0.97f ? 1 : 0; }
+		if (PrimeTropical >= 1) { break; }
+	}
+	const int32 W = 1024, H = 512;
 	TArray<FColor> Map;
 	SlonkWeather::Generate(Spec, W, H, Map);
 	WeatherDumpCover(Map, W, H, TEXT("test_storms"));
-	int32 Eyes = 0, Walls = 0, Gathered = 0;
-	for (const FWeatherStorm& S : Storms)
+	int32 Eyes = 0, Walls = 0, Gathered = 0, PrimeLows = 0, PrimeTropical = 0;
+	for (const FWeatherStorm& S : Now)
 	{
+		if (S.Strength < 0.97f) { continue; }
+		(S.bTropical ? PrimeTropical : PrimeLows) += 1;
 		int32 Col = 0, Row = 0;
 		WeatherTexelOf(S.Centre, W, H, Col, Row);
 		if (S.bTropical)
@@ -291,9 +308,10 @@ bool FSlonkWeatherStormsTest::RunTest(const FString& Parameters)
 			Gathered += Map[Row * W + Col].R > 150 ? 1 : 0;
 		}
 	}
-	AddInfo(FString::Printf(TEXT("on the map: %d of %d tropical cyclones with a clear eye, %d with a dense wall; %d of %d lows under a mass of cloud"), Eyes, Tropical, Walls, Gathered, Lows));
-	TestTrue(TEXT("every tropical cyclone has a clear eye in a dense wall"), Eyes == Tropical && Walls == Tropical);
-	TestTrue(TEXT("nearly every low is under a mass of cloud"), Gathered >= Lows - 1);
+	AddInfo(FString::Printf(TEXT("on the map %.0f hours in: %d of %d tropical cyclones in their prime with a clear eye, %d with a dense wall; %d of %d lows in their prime under a mass of cloud"),
+		Spec.Time / 3600.0, Eyes, PrimeTropical, Walls, Gathered, PrimeLows));
+	TestTrue(TEXT("every tropical cyclone in its prime has a clear eye in a dense wall"), PrimeTropical > 0 && Eyes == PrimeTropical && Walls == PrimeTropical);
+	TestTrue(TEXT("nearly every low in its prime is under a mass of cloud"), PrimeLows > 2 && Gathered >= PrimeLows - 1);
 	return true;
 }
 
@@ -407,7 +425,8 @@ bool FSlonkWeatherStormFieldTest::RunTest(const FString& Parameters)
 	int32 InWalls = 0, Tropical = 0;
 	for (const FWeatherStorm& S : SlonkWeather::Storms(C, Seed))
 	{
-		if (!S.bTropical) { continue; }
+		// (Those in their prime: a newborn or dying one has less of a wall.)
+		if (!S.bTropical || S.Strength < 0.8f) { continue; }
 		++Tropical;
 		float Best = 0.f;
 		const FVector E = FVector::CrossProduct(FVector::ZAxisVector, S.Centre).GetSafeNormal(), F = FVector::CrossProduct(S.Centre, E);
@@ -618,10 +637,11 @@ bool FSlonkWeatherViewsTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWeatherGroundTest, "Slonk.Weather.Ground", SLONK_TEST_FLAGS)
 bool FSlonkWeatherGroundTest::RunTest(const FString& Parameters)
 {
-	// The ground under the weather. A world with ground places its tropical cyclones over its sea, and the storms read
-	// back on the game thread are the ones the map placed. The ground is read where it lies under the shell: a map made
-	// with the shell turned 40 degrees from the ground has its land 40 degrees round from the unturned map's. Under
-	// sinking air the land is clearer than the sea. A world without a climate (a Venus) keeps its thunder.
+	// The ground under the weather. A world with ground has its tropical cyclones born over its sea, and they wane as
+	// they come ashore. The weather is laid out over the ground and turned onto the shell: a map made with the shell
+	// turned 40 degrees from the ground has its land 40 degrees round from the unturned map's. Under sinking air the land
+	// is clearer than the sea. A world without a climate (a Venus) keeps its thunder. The ground read once and given
+	// makes the same map as the ground read by the map itself.
 	using namespace SlonkWeatherTestHelpers;
 	FPlanetTerrainParams P;
 	P.Seed = FVector(3.1, 7.7, 1.3);
@@ -637,20 +657,23 @@ bool FSlonkWeatherGroundTest::RunTest(const FString& Parameters)
 	Spec.Circulation = SlonkWeather::Circulate(In);
 	Spec.Storms = EStormKind::Thunder; Spec.StormAmount = 0.6f;
 	Spec.bTerrain = true; Spec.Terrain = P;
-	int32 AtSea = 0, Tropical = 0;
-	for (const float Yaw : { 0.f, 40.f })
+	int32 AtSea = 0, Tropical = 0, Ashore = 0, Waned = 0;
+	for (int32 Day = 0; Day < 30; ++Day)
 	{
-		Spec.GroundYawDeg = Yaw;
-		const FQuat ToGround(FVector::ZAxisVector, FMath::DegreesToRadians(Yaw));
+		Spec.Time = Day * 86400.0;
 		for (const FWeatherStorm& S : SlonkWeather::Storms(Spec))
 		{
 			if (!S.bTropical) { continue; }
 			++Tropical;
-			AtSea += SlonkTerrain::SampleStructure(P, ToGround.RotateVector(S.Centre), 2.0e7).bWater ? 1 : 0;
+			AtSea += SlonkTerrain::SampleStructure(P, S.Born, 2.0e7).bWater ? 1 : 0;
+			// Ashore in the middle of its life: weaker than its life alone would make it.
+			if (S.Age > 0.25f && S.Age < 0.5f && !SlonkTerrain::SampleStructure(P, S.Centre, 2.0e7).bWater) { ++Ashore; Waned += S.Strength < 0.6f ? 1 : 0; }
 		}
 	}
-	AddInfo(FString::Printf(TEXT("%d of %d tropical cyclones placed over the sea"), AtSea, Tropical));
-	TestTrue(TEXT("tropical cyclones placed over the sea"), Tropical > 0 && AtSea == Tropical);
+	Spec.Time = 0.0;
+	AddInfo(FString::Printf(TEXT("over 30 days, %d of %d tropical cyclones born over the sea; %d of %d ashore in their prime waned"), AtSea, Tropical, Waned, Ashore));
+	TestTrue(TEXT("tropical cyclones born over the sea"), Tropical > 0 && AtSea == Tropical);
+	TestTrue(TEXT("and waning ashore"), Waned == Ashore);
 
 	const int32 W = 512, H = 256;
 	TArray<FColor> Map0, Map40, Flow;
@@ -699,6 +722,13 @@ bool FSlonkWeatherGroundTest::RunTest(const FString& Parameters)
 	for (const FColor& C : VMap) { VStorm += C.A > 25 ? 1 : 0; }
 	AddInfo(FString::Printf(TEXT("a world without a climate: %d stormy texels"), VStorm));
 	TestTrue(TEXT("a world without a climate keeps its thunder, and has no warmth to show"), VStorm > W * H / 500 && !VL.bClimate && VL.bGround);
+
+	FPlanetWeatherSpec Given = Spec;
+	Given.GroundYawDeg = 0.f;
+	Given.Ground = MakeShared<FWeatherGround, ESPMode::ThreadSafe>(SlonkWeather::ReadGround(Given.Terrain, Given.bClimate));
+	TArray<FColor> GMap, GFlow;
+	SlonkWeather::Generate(Given, W, H, GMap, &GFlow);
+	TestTrue(TEXT("the ground read once and given makes the same map as the ground read by the map"), GMap == Map0 && GFlow == Flow);
 	return true;
 }
 
@@ -804,6 +834,201 @@ bool FSlonkWeatherSelfLitTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the spray the foam's own colour under a clear sky"), Spray.Color == SlonkFauna::FoamColor(Sp.Shallow, Sp.Ocean));
 	TestTrue(TEXT("under a deck a little over a quarter of its light, its opacity and size the same"), FMath::IsNearlyEqual(Dim.Color.R, Spray.Color.R * 0.28f, 1e-4f)
 		&& FMath::IsNearlyEqual(Dim.Color.B, Spray.Color.B * 0.28f, 1e-4f) && Dim.Color.A == Spray.Color.A && Dim.Size == Spray.Size);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWeatherMovesTest, "Slonk.Weather.Moves", SLONK_TEST_FLAGS)
+bool FSlonkWeatherMovesTest::RunTest(const FString& Parameters)
+{
+	// The weather moves with the game's clock. The clouds' patterns drift west in an Earth's trades and east under its
+	// westerlies, a giant's band by band, not at all on a locked world (its clouds stand under its star); carried and
+	// carried back is where it was, and the drift map holds the drift. Each storm lives a few days: born and dying weak,
+	// strong between, carried along its track without a jump (a low east and a little poleward, thousands of km in its
+	// life; a tropical cyclone west in the trades, then poleward and recurving east), the next born as the last dies.
+	// The map hours on is the map before carried by the drift, more nearly than the map before as it was or carried the
+	// other way; a layer of its noise born again shows no jump; still weather does not change; a map's mips are means of
+	// four; and a world's map takes so long to make.
+	using namespace SlonkWeatherTestHelpers;
+	FPlanetWeatherSpec Spec;
+	Spec.Seed = FVector(3.1, 7.7, 1.3);
+	Spec.Fronts = 0.5f;
+	Spec.Circulation = SlonkWeather::Circulate(EarthAir());
+	const float Rate = Spec.Circulation.WindRate;
+	AddInfo(FString::Printf(TEXT("an Earth's winds carry its weather %.2e radians a second at a wind of 1 (%.0f m/s); its layers of noise live %.1f days"),
+		Rate, Rate * 6.371e6f, SlonkWeather::LayerLife(Spec) / 86400.0));
+	TestTrue(TEXT("an Earth's jets about 30 m/s"), FMath::IsNearlyEqual(Rate * 6.371e6f, 30.f, 1.f));
+	const float Trades = SlonkWeather::DriftAt(Spec, FMath::DegreesToRadians(15.f)), West = SlonkWeather::DriftAt(Spec, FMath::DegreesToRadians(45.f)),
+		South = SlonkWeather::DriftAt(Spec, FMath::DegreesToRadians(-45.f));
+	AddInfo(FString::Printf(TEXT("the patterns' drift: %.2f at 15 degrees, %.2f at 45, %.2f at 45 south"), Trades, West, South));
+	TestTrue(TEXT("west in the trades, east under the westerlies of both hemispheres"), Trades < -0.1f && West > 0.2f && South > 0.2f);
+	FPlanetWeatherSpec Giant;
+	Giant.Zonal = 1.f; Giant.BandScale = SlonkWeather::BandScaleForJets(5.f); Giant.Circulation.Jets = 5.f; Giant.Circulation.SpinSense = 1.f; Giant.Circulation.WindRate = 1.4e-6f;
+	int32 Flips = 0;
+	for (int32 i = 1; i <= 90; ++i)
+	{
+		Flips += FMath::Sign(SlonkWeather::DriftAt(Giant, FMath::DegreesToRadians((float)i))) != FMath::Sign(SlonkWeather::DriftAt(Giant, FMath::DegreesToRadians(i - 1.f))) ? 1 : 0;
+	}
+	FCirculationInput LockIn = EarthAir(); LockIn.bLocked = true; LockIn.SpinDegPerSec = 0.0; LockIn.StarBearing = FVector::XAxisVector;
+	FPlanetWeatherSpec Locked = Spec; Locked.Circulation = SlonkWeather::Circulate(LockIn);
+	TestTrue(TEXT("a giant's bands drift each its own way; a locked world's clouds stand under its star"), Flips >= 6 && SlonkWeather::DriftAt(Locked, 0.3f) == 0.f && Locked.Circulation.WindRate > 0.f);
+	const FVector D = FVector(0.3, 0.5, 0.6).GetSafeNormal();
+	const FVector There = SlonkWeather::Drifted(Spec, D, 0.05f), Back = SlonkWeather::Drifted(Spec, There, -0.05f);
+	TestTrue(TEXT("carried and carried back is where it was, along its latitude"), Back.Equals(D, 1e-5) && FMath::IsNearlyEqual(There.Z, D.Z, 1e-5) && !There.Equals(D, 1e-3));
+	TArray<FColor> DImg;
+	SlonkWeather::DriftImage(Spec, 4, 256, DImg);
+	float Worst = 0.f;
+	for (int32 Row = 0; Row < 256; ++Row)
+	{
+		const FColor& C = DImg[Row * 4 + 2];
+		const float Read = ((C.R * 256.f + C.G) / 65535.f - 0.5f) * 8.f;
+		Worst = FMath::Max(Worst, FMath::Abs(Read - SlonkWeather::DriftAt(Spec, (0.5f - (Row + 0.5f) / 256.f) * PI)));
+	}
+	TestTrue(TEXT("the drift map holds the drift"), Worst < 1e-3f);
+
+	// Forty days of storms, every half hour, each slot's lives followed.
+	struct FLife { FVector Born = FVector::ZeroVector; FVector Last = FVector::ZeroVector; float First = 0.f, Now = 0.f, Peak = 0.f, WestMost = 0.f, Rel = 0.f; int32 Steps = 0; };
+	auto LonRel = [](const FVector& A, const FVector& B) { return FMath::UnwindRadians((float)(FMath::Atan2(A.Y, A.X) - FMath::Atan2(B.Y, B.X))); };
+	TArray<FLife> Lives;
+	int32 Jumps = 0, Ended = 0, WeakEnds = 0, LowLives = 0, LowEast = 0, TropLives = 0, TropWest = 0, TropRecurved = 0;
+	double LowKm = 0.0, LowMinKm = 1e9, LowMaxKm = 0.0;
+	float StrongestTrop = 0.f;
+	for (int32 Step = 0; Step <= 40 * 48; ++Step)
+	{
+		Spec.Time = Step * 1800.0;
+		const TArray<FWeatherStorm> Now = SlonkWeather::Storms(Spec);
+		Lives.SetNum(Now.Num());
+		for (int32 i = 0; i < Now.Num(); ++i)
+		{
+			const FWeatherStorm& S = Now[i];
+			FLife& L = Lives[i];
+			if (L.Steps > 0 && S.Born == L.Born)
+			{
+				// The same life: on along its track, its strength changing smoothly.
+				Jumps += FMath::Acos(FMath::Clamp(FVector::DotProduct(L.Last, S.Centre), -1.0, 1.0)) > 0.02 || FMath::Abs(S.Strength - L.Now) > 0.06f ? 1 : 0;
+			}
+			else
+			{
+				if (L.Steps > 0)
+				{
+					++Ended;
+					WeakEnds += L.Now < 0.1f && S.Strength < 0.1f ? 1 : 0;
+					// A life seen whole, from its birth.
+					if (L.First < 0.1f && L.Steps > 10)
+					{
+						if (!S.bTropical)
+						{
+							++LowLives;
+							const double Km = FMath::Acos(FMath::Clamp(FVector::DotProduct(L.Born, L.Last), -1.0, 1.0)) * 6371.0;
+							LowKm += Km; LowMinKm = FMath::Min(LowMinKm, Km); LowMaxKm = FMath::Max(LowMaxKm, Km);
+							LowEast += L.Rel > 0.f && FMath::Abs(L.Last.Z) > FMath::Abs(L.Born.Z) ? 1 : 0;
+						}
+						else
+						{
+							++TropLives;
+							TropWest += L.WestMost < -0.05f ? 1 : 0;
+							TropRecurved += L.Rel > L.WestMost + 0.05f && FMath::Abs(FMath::Asin(FMath::Clamp(L.Last.Z, -1.0, 1.0))) > FMath::DegreesToRadians(25.0) ? 1 : 0;
+						}
+					}
+				}
+				L = FLife();
+				L.Born = S.Born;
+				L.First = S.Strength;
+			}
+			L.Now = S.Strength;
+			L.Peak = FMath::Max(L.Peak, S.Strength);
+			L.Last = S.Centre;
+			L.Rel = LonRel(S.Centre, S.Born);
+			L.WestMost = FMath::Min(L.WestMost, L.Rel);
+			++L.Steps;
+			if (S.bTropical) { StrongestTrop = FMath::Max(StrongestTrop, S.Strength); }
+		}
+	}
+	AddInfo(FString::Printf(TEXT("forty days: %d lives ended (%d weak as they died and the next was born); %d jumps; %d lows seen whole, travelling %.0f km on average (%.0f to %.0f), %d east and poleward; %d tropical cyclones seen whole, %d going west, %d recurving east past 25 degrees"),
+		Ended, WeakEnds, Jumps, LowLives, LowLives ? LowKm / LowLives : 0.0, LowMinKm, LowMaxKm, LowEast, TropLives, TropWest, TropRecurved));
+	TestTrue(TEXT("each storm born and dying weak, the next born as the last dies"), Ended > 20 && WeakEnds == Ended && StrongestTrop > 0.95f);
+	TestEqual(TEXT("each storm carried along its track and changing its strength without a jump"), Jumps, 0);
+	TestTrue(TEXT("a low carried east and a little poleward, thousands of km in its life"), LowLives > 10 && LowEast == LowLives && LowMinKm > 1500.0 && LowMaxKm < 10000.0);
+	TestTrue(TEXT("a tropical cyclone west in the trades, then poleward and recurving east"), TropLives >= 3 && TropWest == TropLives && TropRecurved == TropLives);
+	Spec.Time = 0.0;
+
+	// The map moves.
+	const int32 W = 1024, H = 512;
+	auto Map = [&](double T, TArray<FColor>& Out) { FPlanetWeatherSpec S = Spec; S.Time = T; SlonkWeather::Generate(S, W, H, Out); };
+	const double T0 = 5.0 * 86400.0 + 1234.0, Dt = 6.0 * 3600.0;
+	TArray<FColor> A, B;
+	Map(T0, A);
+	Map(T0 + Dt, B);
+	double Carried = 0.0, Opposite = 0.0, Still = 0.0; int32 Nn = 0;
+	for (int32 Row = H / 12; Row < H - H / 12; Row += 2)
+	{
+		for (int32 Col = 0; Col < W; Col += 2)
+		{
+			const FVector Dir = WeatherTexelDir(Col, Row, W, H);
+			const float Now = B[Row * W + Col].R / 255.f;
+			float Mc = 0.f, Mo = 0.f, Cc = 0.f;
+			SlonkWeather::SampleAt(A, W, H, SlonkWeather::Drifted(Spec, Dir, -Rate * (float)Dt), Mc, Cc);
+			SlonkWeather::SampleAt(A, W, H, SlonkWeather::Drifted(Spec, Dir, Rate * (float)Dt), Mo, Cc);
+			Carried += FMath::Abs(Now - Mc); Opposite += FMath::Abs(Now - Mo); Still += FMath::Abs(Now - A[Row * W + Col].R / 255.f);
+			++Nn;
+		}
+	}
+	Carried /= Nn; Opposite /= Nn; Still /= Nn;
+	AddInfo(FString::Printf(TEXT("the masses six hours on, off the map before: %.4f carried by the drift, %.4f carried the other way, %.4f as it was"), Carried, Opposite, Still));
+	TestTrue(TEXT("the map hours on is the map before carried by the drift"), Carried < Still * 0.85 && Carried < Opposite * 0.8);
+	// A layer born again (its life's end, the other at its fullest): no jump.
+	const double Life = SlonkWeather::LayerLife(Spec);
+	const double Tb = FMath::CeilToDouble(T0 / Life) * Life;
+	TArray<FColor> Before, After, Later;
+	Map(Tb - 30.0, Before);
+	Map(Tb + 30.0, After);
+	Map(Tb + 30.0 + 3.0 * 3600.0, Later);
+	// (A layer's rebirth would change the whole map at once; a sharp edge moving with its storm, a tropical cyclone's
+	// eye, changes a texel or two in any minute.)
+	double Reborn = 0.0, Hours = 0.0; int32 Biggest = 0, Moved = 0;
+	for (int32 i = 0; i < W * H; ++i)
+	{
+		Reborn += FMath::Abs(After[i].R - Before[i].R) / 255.0;
+		Hours += FMath::Abs(Later[i].R - After[i].R) / 255.0;
+		Biggest = FMath::Max(Biggest, FMath::Abs((int32)After[i].R - (int32)Before[i].R));
+		Moved += FMath::Abs((int32)After[i].R - (int32)Before[i].R) > 4 ? 1 : 0;
+	}
+	Reborn /= W * H; Hours /= W * H;
+	AddInfo(FString::Printf(TEXT("a layer born again: the masses change %.4f a texel over that minute (at most %d of 255, %d texels by more than 4), %.4f over the three hours after"), Reborn, Biggest, Moved, Hours));
+	TestTrue(TEXT("a layer of the noise born again shows no jump"), Reborn < Hours * 0.05 && Moved < W * H / 10000);
+	FPlanetWeatherSpec Still0 = Spec;
+	Still0.Circulation.WindRate = 0.f;
+	TArray<FColor> S0, S1;
+	Still0.Time = 0.0; SlonkWeather::Generate(Still0, 256, 128, S0);
+	Still0.Time = 1.0e6; SlonkWeather::Generate(Still0, 256, 128, S1);
+	TestTrue(TEXT("still weather does not change"), S0 == S1);
+
+	TArray<FColor> Small;
+	for (int32 i = 0; i < 32; ++i) { Small.Add(FColor((uint8)(i * 8), 100, (uint8)(255 - i * 8), 255)); }
+	const TSharedRef<FWeatherImage, ESPMode::ThreadSafe> Img = SlonkWeather::MakeImage(MoveTemp(Small), 8, 4);
+	const FColor& Top = Img->Mips.Last()[0];
+	TestTrue(TEXT("a map's mips are means of four, down to a row"), Img->Mips.Num() == 3 && Img->Mips[1].Num() == 8 && Img->Mips[2].Num() == 2 && Top.G == 100 && Img->IsValid());
+
+	// How long a world's map takes (an Earth's 2048 by 1024, with its ground, read once beforehand as a world keeps it).
+	FPlanetTerrainParams P;
+	P.Seed = FVector(3.1, 7.7, 1.3);
+	P.RadiusCm = 6.371e8;
+	P.ReliefCm = SlonkTerrain::ReliefForRadius(0.0016, P.RadiusCm);
+	P.OceanDepthCm = SlonkTerrain::ReliefForRadius(0.0008, P.RadiusCm);
+	P.Mountains = 0.6f; P.Moisture = 0.55f; P.SnowlineCm = 5.0e5;
+	FPlanetWeatherSpec World = Spec;
+	World.Storms = EStormKind::Thunder; World.StormAmount = 0.6f;
+	World.bTerrain = true; World.Terrain = P;
+	const double G0 = FPlatformTime::Seconds();
+	World.Ground = MakeShared<FWeatherGround, ESPMode::ThreadSafe>(SlonkWeather::ReadGround(P, true));
+	const double G1 = FPlatformTime::Seconds();
+	TArray<FColor> Big, BigFlow;
+	World.Time = T0;
+	SlonkWeather::Generate(World, 2048, 1024, Big, &BigFlow);
+	const double G2 = FPlatformTime::Seconds();
+	const TSharedRef<FWeatherImage, ESPMode::ThreadSafe> BigImg = SlonkWeather::MakeImage(MoveTemp(Big), 2048, 1024);
+	const double G3 = FPlatformTime::Seconds();
+	AddInfo(FString::Printf(TEXT("an Earth's map: its ground read in %.0f ms, the map made in %.0f ms, its mips in %.0f ms (%d of them)"), (G1 - G0) * 1000.0, (G2 - G1) * 1000.0, (G3 - G2) * 1000.0, BigImg->Mips.Num()));
+	TestTrue(TEXT("a world's map made in a few seconds at most, off the game thread"), G2 - G1 < 8.0 && BigImg->Mips.Num() == 11);
 	return true;
 }
 

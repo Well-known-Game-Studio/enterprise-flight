@@ -538,10 +538,18 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Planet")
 	bool IsUsingSkyAtmosphere() const { return bUsingSkyAtmosphere; }
 
-	/** The world's weather map once generated (equirectangular over the cloud shell's frame: R masses, G cells, B type). */
+	/** The world's weather map once generated, the latest made (equirectangular over the cloud shell's frame: R masses,
+	 *  G cells, B type, A storm). Where its weather moves it is made again every so often for the time then. */
 	UTexture2D* GetWeatherMap() const { return WeatherMap; }
 	/** Its flow map, made with it (RG the way the wind blows at the clouds, B its speed, A the cirrus). */
 	UTexture2D* GetWeatherFlowMap() const { return WeatherFlowMap; }
+	/** The drift the materials carry the weather map on by between its makings (SlonkWeather::DriftImage), and how far
+	 *  they carry it now: the radians a wind of 1 has gone since the map was made (its circulation's WindRate times the
+	 *  game seconds since). 0 where the weather does not move. */
+	UTexture2D* GetWeatherDriftMap() const { return WeatherDriftMap; }
+	float GetWeatherAdvect() const;
+	/** Whether the world's weather map moves: it has one asked for, and its circulation has winds to carry it. */
+	bool IsWeatherMoving() const;
 	/** 0..1: how far the weather map has faded in over the shell's own noise. */
 	float GetWeatherStrength() const { return WeatherStrength; }
 	/** How the world's air goes round (SlonkWeather::Circulate), from its spin, size and air as they stand now: the
@@ -550,9 +558,12 @@ public:
 	/** Drops the weather map so it is made again on the next look at the player's distance (debug: ship weather remake,
 	 *  after slonk.Weather.Circulation is changed). */
 	void RemakeWeather();
-	/** The storms on the world's weather map as it was made (none before it is asked for), their middles in the cloud
-	 *  frame (GetCloudFrame). */
+	/** The storms on the world's weather map as it is shown now (none before it is asked for), their middles in the
+	 *  frame the weather is laid out in (GetWeatherFrame: the ground's). */
 	TArray<FWeatherStorm> GetWeatherStorms() const;
+	/** The frame the weather is laid out in, the ground's: the cloud shell's turned back by the turn the map was made
+	 *  for (where the shell drifts on after, the map's weather drifts with it). */
+	FTransform GetWeatherFrame() const;
 	/** Shows a debug view of the world's weather over it in place of its clouds (ship weather show <layer>): the map's
 	 *  layers, the wind, the circulation, the ground the weather was shaped by (SlonkWeather::DebugImage). Made off the
 	 *  game thread from the map's spec; Off puts the clouds back. False if the world has no weather map yet. */
@@ -689,6 +700,12 @@ private:
 	UPROPERTY() TObjectPtr<UTexture2D> WeatherMap;
 	UPROPERTY() TObjectPtr<UTexture2D> WeatherFlowMap;
 	UPROPERTY() TObjectPtr<UTexture2D> WeatherDebugMap;
+	/** The map before the one shown, which the shell fades from as a new one comes in, and its flow map. */
+	UPROPERTY() TObjectPtr<UTexture2D> WeatherMapPrev;
+	UPROPERTY() TObjectPtr<UTexture2D> WeatherFlowPrev;
+	UPROPERTY() TObjectPtr<UTexture2D> WeatherDriftMap;
+	/** Textures of the maps' size that no map shows now, which the next maps are written into. */
+	UPROPERTY() TArray<TObjectPtr<UTexture2D>> WeatherSpare;
 	/** One instanced mesh per building shape (block, tower, house). */
 	UPROPERTY() TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> BuildingSets;
 	/** The few hundred buildings around the view carry collision; the planet turns every tick and a body per
@@ -744,8 +761,30 @@ private:
 	float CityTimer = 0.f;
 	void UpdateCities(const FVector& ViewLoc, float DeltaTime);
 	void ClearCities();
-	TSharedPtr<TArray<FColor>, ESPMode::ThreadSafe> WeatherPixels;
-	TSharedPtr<TArray<FColor>, ESPMode::ThreadSafe> WeatherFlowPixels;
+	/** A weather map being made on a pool thread: the spec it is made from (at the time it was asked for), and what
+	 *  comes back (the map and its flow map with their mips, the ground if it was read for it). */
+	struct FWeatherJob
+	{
+		FPlanetWeatherSpec Spec;
+		TSharedPtr<FWeatherImage, ESPMode::ThreadSafe> Map;
+		TSharedPtr<FWeatherImage, ESPMode::ThreadSafe> Flow;
+	};
+	TSharedPtr<FWeatherJob, ESPMode::ThreadSafe> WeatherJob;
+	/** The map shown now: its pixels (for the cover over a place, CloudShadeAt) and the game time it was made for; the
+	 *  time of the one before; how far the shell has faded from that one to this (0..1); real seconds since this came. */
+	TSharedPtr<const FWeatherImage, ESPMode::ThreadSafe> WeatherImage;
+	double WeatherMapTime = 0.0;
+	double WeatherPrevTime = 0.0;
+	float WeatherBlend = 1.f;
+	float WeatherSinceMap = 0.f;
+	/** The game clock's seconds (the world's own time without one). */
+	double WeatherNow() const;
+	void StartWeatherJob();
+	/** The map a job made, shown: written into a spare texture, the one shown till now kept to fade from. */
+	void AdoptWeatherMap(FWeatherJob& Job);
+	/** The cloud shell's hold on the maps, and how far it carries them on and fades between them now. */
+	void SetWeatherTextures();
+	void UpdateWeatherMotion();
 	EWeatherView WeatherView = EWeatherView::Off;
 	/** Which view the debug task running draws, and for which of the world's maps (counted as they are asked for): a
 	 *  view asked for meanwhile, or a map made again, draws again when it is done. */

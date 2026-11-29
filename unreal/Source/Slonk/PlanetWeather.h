@@ -3,6 +3,11 @@
 // masses (drawn into zonal fronts), G the kilometre cells, B the cloud type (0 heaped, 1 sheet), A the storm (of the
 // world's kind, EStormKind), which the cloud shell draws. Beside it a flow map: RG the wind at the clouds (east,
 // north, at a half), B its speed, A the high cirrus; the shell lays its fine detail along the wind.
+//
+// The weather is laid out over the world's ground at a time (FPlanetWeatherSpec::Time, the game's clock) and turned
+// onto the shell's frame as the map is made: each latitude's clouds drift round with its winds, and the storms are
+// born, travel and die out. Between the makings of its map the materials carry the last one on along the same drift
+// (a drift map, SlonkWeather::DriftImage), and the shell crossfades from the map before.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -77,13 +82,18 @@ struct FPlanetCirculation
 	float HurricaneRadius = 0.07f;
 	/** A locked world's climate axis, planet-local and unit (the rising air under its star); zero when it turns. */
 	FVector SubStellar = FVector::ZeroVector;
+	/** How fast its winds carry its weather: radians of arc a second at a wind of 1 (WindAt's, about a jet's core), its
+	 *  winds' speed over its radius (30 m/s on a world of cells, 60 a slow spinner's superrotating deck, 100 a gas
+	 *  giant's jets, 300 an ice giant's, 20 a locked world's): 4.7e-6 on an Earth. 0 holds the weather still. */
+	float WindRate = 0.f;
 
 	bool IsLaidOut() const { return Cells > 0 || Jets > 0.f || !SubStellar.IsNearlyZero(); }
 };
 
-/** A storm on a weather map (SlonkWeather::Storms): where its middle is (unit, in the map's frame), how far it reaches
- *  (radians of arc), how hard it winds the clouds up (radians at its middle), which way it turns (StormSense), how
- *  much cloud it gathers, and whether it is a tropical cyclone (a clear eye, a dense wall, tight bands). */
+/** A storm on a weather map (SlonkWeather::Storms): where its middle is (unit, in the world's own frame: its ground's),
+ *  how far it reaches (radians of arc), how hard it winds the clouds up (radians at its middle), which way it turns
+ *  (StormSense), how much cloud it gathers, and whether it is a tropical cyclone (a clear eye, a dense wall, tight
+ *  bands). On a world whose weather moves each storm lives a few days: born, carried along its track, gone. */
 struct FWeatherStorm
 {
 	FVector Centre = FVector::ZAxisVector;
@@ -94,6 +104,38 @@ struct FWeatherStorm
 	/** Which way round its arms lie, radians: a low's comma tail, a tropical cyclone's bands. */
 	float Phase = 0.f;
 	bool bTropical = false;
+	/** How far through its life it is (0 born, 1 gone), how strong it is now (0..1: it grows, matures and wanes, and a
+	 *  tropical cyclone wanes ashore; its wind, its reach and the cloud it gathers go with it), and where it was born. */
+	float Age = 0.5f;
+	float Strength = 1.f;
+	FVector Born = FVector::ZAxisVector;
+};
+
+/** The ground under a world's weather, read off its terrain on a coarse grid (about 150 km on an Earth) in the world's
+ *  own frame (SlonkWeather::ReadGround): land (1) or sea (0), its height in km, its warmth (0 at its solvent's
+ *  freezing point, 1 at its boiling). The ground does not change, so it is read once and kept for the maps after. */
+struct FWeatherGround
+{
+	static constexpr int32 W = 256;
+	static constexpr int32 H = 128;
+	TArray<float> Land;
+	TArray<float> HeightKm;
+	TArray<float> Warm;
+	bool IsValid() const { return Land.Num() == W * H && HeightKm.Num() == W * H && Warm.Num() == W * H; }
+	/** A layer read between its points at a direction (unit, the world's frame), wrapped round the seam, clamped at the
+	 *  poles. */
+	float At(const TArray<float>& Layer, const FVector& Dir) const;
+};
+
+/** A map's pixels with their mip chain (SlonkWeather::MakeImage), made off the game thread and handed to a texture
+ *  whole (SlonkWeather::MakeTexture, UpdateTexture). */
+struct FWeatherImage
+{
+	int32 W = 0;
+	int32 H = 0;
+	TArray<TArray<FColor>> Mips;
+	bool IsValid() const { return W >= 2 && H >= 2 && Mips.Num() > 0 && Mips[0].Num() == W * H; }
+	const TArray<FColor>& Pixels() const { return Mips[0]; }
 };
 
 struct FPlanetWeatherSpec
@@ -124,8 +166,14 @@ struct FPlanetWeatherSpec
 	 *  a Mars's or a lava world's terrain has no snowline, so its warmth reads as frozen everywhere and is left out. */
 	bool bClimate = true;
 	/** How far the cloud shell's frame (the map's) has turned about the world's axis from its ground as the map is made,
-	 *  degrees (APlanetBody's cloud yaw): the ground is read where it lies under each direction of the map. */
+	 *  degrees (APlanetBody's cloud yaw): the weather, laid out over the ground, is turned onto the map by it. */
 	float GroundYawDeg = 0.f;
+	/** The weather's time, game seconds since the world began (UGameClockSubsystem::GetSeconds): where its clouds have
+	 *  drifted and where its storms are in their lives. Nothing moves on a world whose circulation has no WindRate. */
+	double Time = 0.0;
+	/** The ground under it, once read (SlonkWeather::ReadGround): Generate reads it itself where the spec has ground and
+	 *  none is given. Shared, read-only, by every map made after. */
+	TSharedPtr<const FWeatherGround, ESPMode::ThreadSafe> Ground;
 };
 
 /** What the weather was made from, per texel of its map, for the debug views (SlonkWeather::Generate fills it when
@@ -209,18 +257,36 @@ namespace SlonkWeather
 	 *  it (the positive way about the middle), R its distance out as a share of the storm's reach. Each crest turns back
 	 *  against the storm's turn the further out it runs (Tightness radians of it each e-fold), so the arms trail. */
 	float SpiralArm(float Azimuth, float R, float Sense, int32 Arms, float Tightness, float Phase);
-	/** The wind at the clouds at Dir (unit, in the map's frame), a tangent vector about 1 long at a jet's core: the
+	/** The wind at the clouds at Dir (unit, in the world's frame), a tangent vector about 1 long at a jet's core: the
 	 *  cells' zonal winds (easterly trades, westerlies over the indirect cells, weak polar easterlies; a slow spinner's
 	 *  superrotation; a giant's alternating jets; away from a locked world's star), and round each storm its swirl,
-	 *  turning its way and spiralling in. Prograde is the way the world turns. */
+	 *  turning its way and spiralling in, as strong as the storm is. Prograde is the way the world turns. */
 	FVector WindAt(const FPlanetWeatherSpec& Spec, const TArray<FWeatherStorm>& Storms, const FVector& Dir);
-	/** The storms the circulation breeds on this spec's map, placed as Generate places them (the tropical cyclones
-	 *  over the sea where the spec has ground). */
+	/** How fast the clouds' patterns drift round a latitude (radians, measured from the equator): radians of longitude
+	 *  for each radian a wind of 1 goes (the circulation's WindRate a second), east positive. The patterns move with the
+	 *  wind lower down, about half the cells' zonal wind there, and a parallel near the pole is short, so it laps
+	 *  sooner. None on a locked world (its clouds stand under its star) or with no circulation laid out. */
+	float DriftAt(const FPlanetWeatherSpec& Spec, float LatitudeRad);
+	/** Dir carried round its latitude by the drift (DriftAt) for Advect radians of the wind's travel (WindRate x
+	 *  seconds); negative goes back to where what is at Dir now was. */
+	FVector Drifted(const FPlanetWeatherSpec& Spec, const FVector& Dir, float Advect);
+	/** How long, game seconds, each of the two layers of noise the clouds are drawn from lives before it is born again
+	 *  from a fresh seed (so the drift's shear never runs on): about two days on an Earth, two weeks on a Jupiter. 0 on a
+	 *  world whose weather does not move. */
+	double LayerLife(const FPlanetWeatherSpec& Spec);
+	/** The storms the circulation breeds on this spec's map at its time, placed as Generate places them (the tropical
+	 *  cyclones born over the sea where the spec has ground), their middles in the world's own frame. */
 	TArray<FWeatherStorm> Storms(const FPlanetWeatherSpec& Spec);
-	/** The storms a circulation breeds on a map made from this seed (FPlanetWeatherSpec::Seed), placed as Generate
-	 *  places them: the extratropical cyclones along each storm track of each hemisphere, the tropical cyclones between
-	 *  9 and 22 degrees. None on a giant, a locked world or a world of one cell. */
+	/** The storms a circulation breeds on a map made from this seed (FPlanetWeatherSpec::Seed) at time 0, placed as
+	 *  Generate places them: the extratropical cyclones along each storm track of each hemisphere, the tropical cyclones
+	 *  born between 9 and 20 degrees. None on a giant, a locked world or a world of one cell. */
 	TArray<FWeatherStorm> Storms(const FPlanetCirculation& C, const FVector& Seed);
+	/** The ground under the weather, off its terrain (any thread; about 32 thousand terrain samples). bClimate: whether
+	 *  its warmth is read (FPlanetWeatherSpec::bClimate), else it reads as neither warm nor cold. */
+	FWeatherGround ReadGround(const FPlanetTerrainParams& Terrain, bool bClimate);
+	/** The drift (DriftAt) down the map's rows, for the materials: W x H, row = latitude as the map's are, sixteen bits
+	 *  of 0.5 + drift / 8 over R (high) and G (low). */
+	void DriftImage(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TArray<FColor>& Out);
 	/** One line for the logs: the cells or jets, the storms. */
 	FString Describe(const FPlanetCirculation& C);
 	const TCHAR* StormName(EStormKind K);
@@ -233,7 +299,8 @@ namespace SlonkWeather
 	 *  a map of that size. */
 	bool StormAt(const TArray<FColor>& Pixels, int32 W, int32 H, const FVector& Dir, float& OutStorm);
 
-	/** Fills Out (W x H, BGRA) with the weather fields over the sphere, row = latitude. Safe off the game thread. */
+	/** Fills Out (W x H, BGRA) with the weather fields over the sphere at the spec's time, row = latitude, in the shell's
+	 *  frame (the weather laid out over the ground turned by GroundYawDeg). Safe off the game thread. */
 	void Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TArray<FColor>& Out, TArray<FColor>* OutFlow = nullptr, FWeatherDebugLayers* OutDebug = nullptr);
 	const TCHAR* ViewName(EWeatherView V);
 	bool ViewNamed(const FString& Name, EWeatherView& Out);
@@ -246,8 +313,15 @@ namespace SlonkWeather
 		const FWeatherDebugLayers& Layers, float Coverage, TArray<FColor>& Out);
 	/** Writes the map as a PNG (debugging: set SLONK_DUMP_WEATHER in the editor's environment). Any thread. */
 	void SavePng(const TArray<FColor>& Pixels, int32 W, int32 H, const FString& Path);
+	/** The pixels with their mip chain, each mip the mean of four of the one before, down to a row. Any thread. */
+	TSharedRef<FWeatherImage, ESPMode::ThreadSafe> MakeImage(TArray<FColor>&& Pixels, int32 W, int32 H);
 	/** A transient texture with a full mip chain built from the pixels. Game thread. */
 	UTexture2D* MakeTexture(const TArray<FColor>& Pixels, int32 W, int32 H, const FName& Name);
+	/** A transient texture of an image and its mips (only copies them in). Game thread. */
+	UTexture2D* MakeTexture(const FWeatherImage& Image, const FName& Name);
+	/** Writes an image into a texture made by MakeTexture of the same size, every mip, on the render thread (the image
+	 *  is held till it is done): no texture made, no hitch. False if the sizes differ. Game thread. */
+	bool UpdateTexture(UTexture2D* Tex, const TSharedRef<const FWeatherImage, ESPMode::ThreadSafe>& Image);
 
 	/** The map's masses and cells (0..1 each) at a direction in the frame the map is laid over (the cloud shell's), read
 	 *  between its texels and round its seam as the materials' sampler reads it. False without a map of that size. */

@@ -2111,17 +2111,20 @@ void AStarshipPawn::ProcessDebugCommand()
 		{
 			// weather goto <tropical|low> [km up] [degrees off]: over the storm of that kind on the world's map nearest the
 			// middle of its day side, that high over its middle, looking down at it from that far off the vertical (on
-			// the sunward side, so the sun is behind the camera).
+			// the sunward side, so the sun is behind the camera). A storm in its prime, where there is one (the weather
+			// moves: some are newborn or dying).
 			const bool bTropical = ArgStr(2) != TEXT("low");
-			const FTransform Frame = Planet->GetCloudFrame();
+			const FTransform Frame = Planet->GetWeatherFrame();
 			const FVector Sun = Planet->GetStarDirection();
 			const FWeatherStorm* Best = nullptr;
 			FVector BestDir = FVector::ZeroVector;
 			double BestDot = -2.0;
 			const TArray<FWeatherStorm> Storms = Planet->GetWeatherStorms();
+			float Prime = 0.f;
+			for (const FWeatherStorm& S : Storms) { if (S.bTropical == bTropical) { Prime = FMath::Max(Prime, S.Strength); } }
 			for (const FWeatherStorm& S : Storms)
 			{
-				if (S.bTropical != bTropical) { continue; }
+				if (S.bTropical != bTropical || S.Strength < Prime * 0.7f) { continue; }
 				const FVector Dir = Frame.TransformVectorNoScale(S.Centre).GetSafeNormal();
 				const double Dot = FVector::DotProduct(Dir, Sun);
 				if (Dot > BestDot) { BestDot = Dot; Best = &S; BestDir = Dir; }
@@ -2141,9 +2144,9 @@ void AStarshipPawn::ProcessDebugCommand()
 				SetActorLocationAndRotation(Loc, (Over - Loc).Rotation(), false, nullptr, ETeleportType::TeleportPhysics);
 				if (UFloatingOriginComponent* Origin = ASlonkGameMode::FindFloatingOrigin(GetWorld())) { Origin->ShiftWorld(-GetActorLocation()); }
 				FreeLookAngles = FVector2D::ZeroVector;
-				UE_LOG(LogTemp, Log, TEXT("Weather goto: over a %s at %.1f degrees latitude, %.0f km up, the sun %.0f degrees from its zenith"),
+				UE_LOG(LogTemp, Log, TEXT("Weather goto: over a %s at %.1f degrees latitude, %.0f km up, the sun %.0f degrees from its zenith; %.0f%% through its life, at %.0f%% strength"),
 					bTropical ? TEXT("tropical cyclone") : TEXT("low"), FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(Best->Centre.Z, -1.0, 1.0))),
-					(UpCm - Planet->GetRadiusCm()) / 1.0e5, FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(BestDot, -1.0, 1.0))));
+					(UpCm - Planet->GetRadiusCm()) / 1.0e5, FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(BestDot, -1.0, 1.0))), Best->Age * 100.f, Best->Strength * 100.f);
 			}
 		}
 		else
@@ -3181,9 +3184,16 @@ void AStarshipPawn::ProcessDebugCommand()
 	}
 	else if (Op == TEXT("planetspin") && Movement)
 	{
-		// planetspin <deg/s>: the spin of the world below (a measurement aid: what its turning costs each frame). With
+		// planetspin <deg/s>: the spin of the world below, or with none below the nav target (a measurement aid: what its
+		// turning costs each frame; 0 holds a world still from orbit, to watch its weather move over its ground). With
 		// slonk.Planet.HoldSpin 1 the world holds it while you are near its surface.
-		if (APlanetBody* Planet = Cast<APlanetBody>(Movement->GroundBody.Get()))
+		APlanetBody* Spun = Cast<APlanetBody>(Movement->GroundBody.Get());
+		if (!Spun)
+		{
+			FNavObject Info;
+			if (AStarshipHUD* H = PlayerHUD()) { if (H->GetNavTargetInfo(Info)) { Spun = Cast<APlanetBody>(Info.Actor); } }
+		}
+		if (APlanetBody* Planet = Spun)
 		{
 			Planet->SpinDegPerSec = Arg(1, 0.f);
 			UE_LOG(LogTemp, Log, TEXT("%s spins %.4f deg/s%s"), *Planet->GetDisplayName(), Planet->SpinDegPerSec,

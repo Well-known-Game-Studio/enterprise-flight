@@ -8,6 +8,14 @@ of its kind; PlanetWeather.cpp) and draws them over the shell's own clouds, over
     (LightningRate a second, a double stroke), lit LightningColor x LightningBrightness, where the storm is, more cells
     the stronger it is.
 
+The weather moves (PlanetWeather.h): the map is made again every so often for the game's time then, and between its
+makings it is carried on round each latitude by the drift (WeatherDrift, a column of the drift by latitude, sixteen
+bits over R and G) for WeatherAdvect radians of the wind's travel since it was made. That is done where the map's UV
+is worked out (the WeatherUV node, patched here; tools/planet_materials/weather_uv.py does the volumetric layer's),
+and the storm node fades from the map before (WeatherMapPrev, WeatherFlowPrev, carried WeatherAdvectPrev) to the new
+one by WeatherBlend. The fine detail drawn over the clouds drifts with them in two phases crossfaded (DetailAdvect:
+each phase's travel and the second's weight; DetailSeed0/1 where in the detail's volume each was born).
+
 M_PlanetClouds was built by hand and has no builder; this adds its storm nodes to it and is safe to run again (it
 takes out the ones it added before). Run with the Slonk editor open and no play session:
 
@@ -28,7 +36,18 @@ PINS = [("Base", "float3"), ("Op", "float"), ("A", "float"), ("WS", "float"), ("
         ("LBright", "float"), ("LScale", "float"), ("ShellFade", "float"),
         ("Map", "float4"), ("Flow", "float4"), ("Vol", "Texture3D"), ("Cov", "float"), ("Deck", "float"), ("FS", "float"),
         ("DScale", "float"), ("CirrusOn", "float"), ("OpBase", "float"),
-        ("Dbg", "float4"), ("DbgOn", "float"), ("DbgBright", "float")]
+        ("Dbg", "float4"), ("DbgOn", "float"), ("DbgBright", "float"),
+        ("Prev", "Texture2D"), ("FlowPrev", "Texture2D"), ("DriftT", "Texture2D"), ("AdvPrev", "float"), ("Blend", "float"),
+        ("DAdv", "float3"), ("DSeed0", "float3"), ("DSeed1", "float3")]
+
+# The WeatherUV node's code (its inputs D, Drift, Adv): the map's UV at a direction, carried back along its latitude
+# by the drift there for Adv radians of the wind's travel (what is here now was there when the map was made).
+UV_CODE = r"""float3 d = normalize(D);
+float2 uv = float2(atan2(d.y, d.x) / 6.28318530718 + 0.5, acos(clamp(d.z, -1.0, 1.0)) / 3.14159265359);
+float4 dr = Drift.SampleLevel(DriftSampler, float2(0.5, uv.y), 0);
+float drift = ((dr.r * 65280.0 + dr.g * 255.0) / 65535.0 - 0.5) * 8.0;
+uv.x -= drift * Adv / 6.28318530718;
+return uv;"""
 
 CODE = r"""
 // The shell's own clouds, drawn here once the flow map is in (FS), in place of the hand-built graph's: the map's
@@ -36,6 +55,29 @@ CODE = r"""
 // up and down it), so its streaks bend with the wind and spiral into each storm; and over them thin cirrus, longer
 // streaks along the jets and out of the storms' tops, where the flow map has it (its alpha).
 float3 n = normalize(Dir);
+// The map before, which the new one fades in over (Blend), carried on to now as WeatherUV carries the new one: round
+// its latitude by the drift there (DriftT), AdvPrev radians of the wind's travel since it was made.
+float2 uv0 = float2(atan2(n.y, n.x) / 6.28318530718 + 0.5, acos(clamp(n.z, -1.0, 1.0)) / 3.14159265359);
+float4 drs = DriftT.SampleLevel(DriftTSampler, float2(0.5, uv0.y), 0);
+float drift = ((drs.r * 65280.0 + drs.g * 255.0) / 65535.0 - 0.5) * 8.0;
+float2 uvp = float2(uv0.x - drift * AdvPrev / 6.28318530718, uv0.y);
+// Only a pixel shader has derivatives (the path tracer's hit shaders, among others, have none): the top mip elsewhere.
+// (The UV's own, less the whole turn it jumps by at the map's seam.)
+#if PIXELSHADER
+float2 gx = ddx(uv0), gy = ddy(uv0);
+gx.x -= round(gx.x); gy.x -= round(gy.x);
+float4 mp = Prev.SampleGrad(PrevSampler, uvp, gx, gy);
+float4 fp = FlowPrev.SampleGrad(FlowPrevSampler, uvp, gx, gy);
+float3 gpx = ddx(n) * DScale, gpy = ddy(n) * DScale;
+#else
+float4 mp = Prev.SampleLevel(PrevSampler, uvp, 0);
+float4 fp = FlowPrev.SampleLevel(FlowPrevSampler, uvp, 0);
+float3 gpx = float3(0, 0, 0), gpy = float3(0, 0, 0);
+#endif
+float bl = saturate(Blend);
+Map = lerp(mp, Map, bl);
+Flow = lerp(fp, Flow, bl);
+A = Map.a;
 float3 Ew = cross(float3(0, 0, 1), n);
 Ew = dot(Ew, Ew) > 1e-8 ? normalize(Ew) : float3(0, 1, 0);
 float3 Nw = cross(n, Ew);
@@ -43,28 +85,45 @@ float2 fl = Flow.rg * 2.0 - 1.0;
 float3 wt = Ew * fl.x + Nw * fl.y;
 float3 tw = dot(wt, wt) > 1e-6 ? normalize(wt) : Ew;
 float sp = saturate(Flow.b * 1.6);
-float3 pq = n * DScale;
 float len = lerp(0.08, 0.32, sp);
-// Only a pixel shader has derivatives (the path tracer's hit shaders, among others, have none): the top mip elsewhere.
+// The detail's volume read with the gradients worked out above (so it may be read inside a branch), scaled as the
+// coordinate is from n x DScale.
 #ifndef SLONK_VOLS
 #define SLONK_VOLS
 #if PIXELSHADER
-#define SLONK_VOL(q) Vol.Sample(VolSampler, (q))
+#define SLONK_VOL(q, s) Vol.SampleGrad(VolSampler, (q), gpx * (s), gpy * (s))
 #else
-#define SLONK_VOL(q) Vol.SampleLevel(VolSampler, (q), 0)
+#define SLONK_VOL(q, s) Vol.SampleLevel(VolSampler, (q), 0)
 #endif
 #endif
-float d1 = 0.0, d2 = 0.0, ci = 0.0, wsum = 0.0;
-[unroll] for (int k = -3; k <= 3; k++)
+// The detail drifts with the clouds in two phases, each carried round its latitude by the drift for DAdv.x (DAdv.y)
+// radians of the wind's travel and born again at a fresh place in the volume (DSeed0, DSeed1) as it fades out, the
+// second weighed DAdv.z; summed to keep the detail's contrast through the crossfade (about its middle, 0.45).
+float d1 = 0.0, d2 = 0.0, ci = 0.0, wq = 0.0;
+[unroll] for (int ph = 0; ph < 2; ph++)
 {
-    float wk = 1.0 - abs((float)k) / 4.0;
-    float3 q = pq + tw * ((float)k * len);
-    d1 += wk * SLONK_VOL(q * 0.25).r;
-    d2 += wk * SLONK_VOL(pq * 0.9 + tw * ((float)k * len * 0.4) + 0.37).g;
-    ci += wk * SLONK_VOL((pq + tw * ((float)k * len * 3.0)) * 0.4 + 0.71).r;
-    wsum += wk;
+    float wph = ph == 0 ? 1.0 - DAdv.z : DAdv.z;
+    [branch] if (wph > 0.02)
+    {
+        float ang = -drift * (ph == 0 ? DAdv.x : DAdv.y);
+        float ca = cos(ang), sa = sin(ang);
+        float3 pq = float3(n.x * ca - n.y * sa, n.x * sa + n.y * ca, n.z) * DScale + (ph == 0 ? DSeed0 : DSeed1);
+        float a1 = 0.0, a2 = 0.0, a3 = 0.0, ws = 0.0;
+        [unroll] for (int k = -3; k <= 3; k++)
+        {
+            float wk = 1.0 - abs((float)k) / 4.0;
+            float3 q = pq + tw * ((float)k * len);
+            a1 += wk * SLONK_VOL(q * 0.25, 0.25).r;
+            a2 += wk * SLONK_VOL(pq * 0.9 + tw * ((float)k * len * 0.4) + 0.37, 0.9).g;
+            a3 += wk * SLONK_VOL((pq + tw * ((float)k * len * 3.0)) * 0.4 + 0.71, 0.4).r;
+            ws += wk;
+        }
+        d1 += wph * (a1 / ws - 0.45); d2 += wph * (a2 / ws - 0.45); ci += wph * (a3 / ws - 0.45);
+        wq += wph * wph;
+    }
 }
-d1 /= wsum; d2 /= wsum; ci /= wsum;
+float nq = rsqrt(max(wq, 1e-4));
+d1 = 0.45 + d1 * nq; d2 = 0.45 + d2 * nq; ci = 0.45 + ci * nq;
 // (Averaged along the wind the detail loses contrast: stretched back out.)
 float detail = saturate((d1 * 0.6 + d2 * 0.4 - 0.45) * 3.5 + 0.5);
 float clr = 1.0 - Cov;
@@ -127,7 +186,11 @@ PARAMS = [  # (name, kind, default)
     ("StormTint", "vec", (1.0, 1.0, 1.0)), ("StormCover", "scalar", 0.0), ("StormGlow", "vec", (0.0, 0.0, 0.0)),
     ("LightningColor", "vec", (0.75, 0.82, 1.0)), ("LightningRate", "scalar", 0.0), ("LightningBrightness", "scalar", 0.0),
     ("LightningScale", "scalar", 53.0), ("FlowStrength", "scalar", 0.0), ("DetailScale", "scalar", 25.0),
-    ("CirrusOn", "scalar", 1.0), ("DebugView", "scalar", 0.0), ("DebugBrightness", "scalar", 10.0), ("ShellFade", "scalar", 1.0)]
+    ("CirrusOn", "scalar", 1.0), ("DebugView", "scalar", 0.0), ("DebugBrightness", "scalar", 10.0), ("ShellFade", "scalar", 1.0),
+    ("WeatherAdvect", "scalar", 0.0), ("WeatherAdvectPrev", "scalar", 0.0), ("WeatherBlend", "scalar", 1.0),
+    ("DetailAdvect", "vec", (0.0, 0.0, 0.0)), ("DetailSeed0", "vec", (0.0, 0.0, 0.0)), ("DetailSeed1", "vec", (0.0, 0.0, 0.0))]
+# Texture objects of the maps, each with the WeatherMap sampler's default texture and sampler type.
+TEXOBJ = ["WeatherMapPrev", "WeatherFlowPrev", "WeatherDrift"]
 # The detail's volume: the engine's own cloud noise (Perlin-Worley, tiling).
 DETAIL_VOLUME = "/Engine/EngineSky/VolumetricClouds/VT_PerlinWorley_Balanced.VT_PerlinWorley_Balanced"
 
@@ -142,6 +205,8 @@ PINS = %(pins)r
 CODE = %(code)r
 PARAMS = %(params)r
 VOLUME = %(volume)r
+TEXOBJ = %(texobj)r
+UV_CODE = %(uvcode)r
 OURS = set(p[0] for p in PARAMS)
 
 def T(name, args):
@@ -189,7 +254,7 @@ def run():
         cls = e["refPath"].split(":")[-1].rsplit("_", 1)[0]
         names = {"MaterialExpressionCustom": ["Description"], "MaterialExpressionScalarParameter": ["ParameterName"],
                  "MaterialExpressionVectorParameter": ["ParameterName"], "MaterialExpressionTextureSampleParameter2D": ["ParameterName", "Texture", "SamplerType"],
-                 "MaterialExpressionTextureObject": ["Texture"]}.get(cls)
+                 "MaterialExpressionTextureObject": ["Texture"], "MaterialExpressionTextureObjectParameter": ["ParameterName"]}.get(cls)
         info[e["refPath"]] = (e, cls, props(e, names) if names else {})
     # What feeds the outputs now: the shell's own emissive and opacity, or (run before) the storm node's inputs.
     em, emo = output_of("MP_EmissiveColor")
@@ -207,6 +272,7 @@ def run():
         mine = (cls == "MaterialExpressionCustom" and g(p, "Description") == DESC) or \
                (cls in ("MaterialExpressionScalarParameter", "MaterialExpressionVectorParameter") and g(p, "ParameterName") in OURS) or \
                (cls == "MaterialExpressionTextureSampleParameter2D" and g(p, "ParameterName") in ("WeatherFlow", "WeatherDebug")) or \
+               (cls == "MaterialExpressionTextureObjectParameter" and g(p, "ParameterName") in TEXOBJ) or \
                (cls == "MaterialExpressionTextureObject" and tex is not None and g(tex, "refPath") == VOLUME)
         if mine:
             T(MT + "delete_expression", {"material_or_function": MAT, "expression": e}); removed += 1
@@ -274,8 +340,27 @@ def run():
             e = add("MaterialExpressionScalarParameter", -1800, y)
             setp(e, {"ParameterName": n, "DefaultValue": d})
         pnodes[n] = e; y += 120
-    cu = add("MaterialExpressionCustom", -1200, 2400)
+    for n in TEXOBJ:
+        e = add("MaterialExpressionTextureObjectParameter", -1800, y)
+        setp(e, {"ParameterName": n, "Texture": g(wmap[1], "Texture"), "SamplerType": g(wmap[1], "SamplerType")})
+        pnodes[n] = e; y += 120
     def el(n): return {"inputName": n, "input": {"expression": "None", "outputIndex": 0, "inputName": "None", "mask": 0, "maskR": 0, "maskG": 0, "maskB": 0, "maskA": 0}}
+    # The map's UV carried on by the drift: WeatherUV's inputs set again (D kept as it was wired), its code replaced.
+    if dirsrc is None:
+        return {"error": "WeatherUV has no direction wired to its D", "log": log}
+    # (The editor sets an array's size or its elements in one call, not both: grown first, its D kept as it reads.)
+    cur = g(props(uv, ["Inputs"]), "Inputs")
+    if not cur:
+        return {"error": "could not read WeatherUV's inputs", "log": log}
+    first = cur[0]
+    if len(cur) != 3:
+        setp(uv, {"Inputs": [first] + [el("None") for _ in range(2)]})
+    setp(uv, {"Inputs": [first, el("Drift"), el("Adv")], "Code": UV_CODE})
+    conn(dirsrc[0], dirsrc[1], uv, "D")
+    conn(pnodes["WeatherDrift"], "", uv, "Drift")
+    conn(pnodes["WeatherAdvect"], "", uv, "Adv")
+    log.append("WeatherUV carried by the drift")
+    cu = add("MaterialExpressionCustom", -1200, 2400)
     setp(cu, {"Inputs": [el("None") for _ in PINS]})
     setp(cu, {"Inputs": [el(n) for n, t in PINS], "Code": CODE, "OutputType": "CMOT_Float3", "Description": DESC,
               "AdditionalOutputs": [{"outputName": "OutOpacity", "outputType": "CMOT_Float1"}]})
@@ -285,7 +370,10 @@ def run():
              "LScale": (pnodes["LightningScale"], ""), "ShellFade": (pnodes["ShellFade"], ""),
              "Map": (smp, "RGBA"), "Flow": (flow, "RGBA"), "Vol": (vol, ""), "Cov": (cov, ""), "Deck": (deck, ""),
              "FS": (pnodes["FlowStrength"], ""), "DScale": (pnodes["DetailScale"], ""), "CirrusOn": (pnodes["CirrusOn"], ""),
-             "OpBase": opbase, "Dbg": (dbg, "RGBA"), "DbgOn": (pnodes["DebugView"], ""), "DbgBright": (pnodes["DebugBrightness"], "")}
+             "OpBase": opbase, "Dbg": (dbg, "RGBA"), "DbgOn": (pnodes["DebugView"], ""), "DbgBright": (pnodes["DebugBrightness"], ""),
+             "Prev": (pnodes["WeatherMapPrev"], ""), "FlowPrev": (pnodes["WeatherFlowPrev"], ""), "DriftT": (pnodes["WeatherDrift"], ""),
+             "AdvPrev": (pnodes["WeatherAdvectPrev"], ""), "Blend": (pnodes["WeatherBlend"], ""), "DAdv": (pnodes["DetailAdvect"], ""),
+             "DSeed0": (pnodes["DetailSeed0"], ""), "DSeed1": (pnodes["DetailSeed1"], "")}
     for pin, src in wires.items():
         conn(src[0], src[1], cu, pin)
     T(MT + "connect_to_output", {"expression": cu, "output_name": "", "material_property": "MP_EmissiveColor"})
@@ -309,7 +397,7 @@ def hlsl(path):
 
 def build():
     import mcp
-    script = SCRIPT % {"name": NAME, "desc": DESC, "pins": PINS, "code": CODE, "params": PARAMS, "volume": DETAIL_VOLUME}
+    script = SCRIPT % {"name": NAME, "desc": DESC, "pins": PINS, "code": CODE, "params": PARAMS, "volume": DETAIL_VOLUME, "texobj": TEXOBJ, "uvcode": UV_CODE}
     r = mcp.tool("editor_toolset.toolsets.programmatic.ProgrammaticToolset", "execute_tool_script", {"script": script})
     print(json.dumps(r, default=str)[:3000])
 
