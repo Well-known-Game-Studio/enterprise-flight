@@ -819,6 +819,7 @@ void APlanetBody::ResolveStyleFromArchetype()
 		// Its weather is laid about the star (the rising air under it), so its clouds' frame holds still with the ground.
 		Style.CloudSpinDegPerSec = 0.f;
 	}
+	RollStorms(Type, Hash);
 	// A giant's bands are its jets, as many as its spin and size fit between the equator and a pole (the Rhines scale):
 	// the painted deck and the weather map's zones and belts both take their number from them. No draw is taken, so
 	// nothing after moves.
@@ -1031,6 +1032,19 @@ void APlanetBody::ApplyMaterials()
 		if (WeatherMap) { CloudMID->SetTextureParameterValue(TEXT("WeatherMap"), WeatherMap); }
 		CloudMID->SetScalarParameterValue(TEXT("WeatherStrength"), WeatherStrength);
 		CloudMID->SetScalarParameterValue(TEXT("CloudDeck"), S.CloudDeck);
+		// Its storms (the map's alpha), as their kind looks: the clouds tinted and the ground hidden where they are, an
+		// ion storm's own glow, and lightning in storm cells about 200 km across on an Earth (big enough to see a flash
+		// light the cloud from a few radii out; on a giant a thousand and more, as its flashes are), flashing at their
+		// own times: bright on the night side, lost by day against the sunlit cloud.
+		const FStormLook Look = GetStormLook();
+		const float Sunlit = SunLux / PI * 0.75f;
+		CloudMID->SetVectorParameterValue(TEXT("StormTint"), Look.Tint);
+		CloudMID->SetScalarParameterValue(TEXT("StormCover"), Look.Cover);
+		CloudMID->SetVectorParameterValue(TEXT("StormGlow"), Look.Glow * Sunlit);
+		CloudMID->SetVectorParameterValue(TEXT("LightningColor"), Look.LightningColor);
+		CloudMID->SetScalarParameterValue(TEXT("LightningRate"), Look.LightningRate);
+		CloudMID->SetScalarParameterValue(TEXT("LightningBrightness"), Look.LightningBrightness * Sunlit);
+		CloudMID->SetScalarParameterValue(TEXT("LightningScale"), FMath::Clamp(RadiusKm / 200.f, 20.f, 60.f));
 	}
 	if (AtmosphereMID)
 	{
@@ -1067,6 +1081,64 @@ void APlanetBody::ApplyMaterials()
 		RingMID->SetScalarParameterValue(TEXT("RingBrightness"), SunLux / PI * 0.8f);
 	}
 	UpdateSunDirectionParams();
+}
+
+void APlanetBody::RollStorms(EPlanetArchetype Type, uint32 Hash)
+{
+	FRandomStream Rng(static_cast<int32>(Hash * 2654435761u + 0x5707u));
+	// The natural storms of each kind of world, at strangeness 0: thunder on the temperate and ocean worlds and the
+	// giants (an ice giant's few, a Venus's faint, under its deck), dust on the dry ones, ash on a lava world under its
+	// clouds; none on an ice world, whose cold air holds little to build thunderheads, or under a hazy moon's smog.
+	EStormKind K = EStormKind::None;
+	float Amount = 0.f;
+	switch (Type)
+	{
+	case EPlanetArchetype::Terrestrial: K = EStormKind::Thunder; Amount = Rng.FRandRange(0.45f, 0.75f); break;
+	case EPlanetArchetype::Ocean: K = EStormKind::Thunder; Amount = Rng.FRandRange(0.6f, 0.9f); break;
+	case EPlanetArchetype::GasGiant: K = EStormKind::Thunder; Amount = Rng.FRandRange(0.5f, 0.8f); break;
+	case EPlanetArchetype::IceGiant: K = EStormKind::Thunder; Amount = Rng.FRandRange(0.15f, 0.35f); break;
+	case EPlanetArchetype::Venus: K = EStormKind::Thunder; Amount = Rng.FRandRange(0.1f, 0.25f); break;
+	case EPlanetArchetype::Desert: K = EStormKind::Dust; Amount = Rng.FRandRange(0.35f, 0.7f); break;
+	case EPlanetArchetype::Mars: K = EStormKind::Dust; Amount = Rng.FRandRange(0.4f, 0.8f); break;
+	case EPlanetArchetype::Lava: K = EStormKind::Ash; Amount = Rng.FRandRange(0.5f, 0.9f); break;
+	default: Rng.FRand(); break;
+	}
+	// A strange world with air may have charged air instead: ion storms, more often the stranger it is (none below a
+	// quarter strange), in a colour of their own.
+	const float IonRoll = Rng.FRand();
+	const float IonHue = Rng.FRand();
+	if (Genome.Strangeness > 0.25f && Style.bAtmosphere && Style.bClouds && Type != EPlanetArchetype::GasGiant && Type != EPlanetArchetype::IceGiant
+		&& IonRoll < 0.6f * Genome.Strangeness)
+	{
+		K = EStormKind::Ion;
+		Amount = FMath::Lerp(0.4f, 0.85f, Rng.FRand());
+	}
+	// Violet, a cold green, rose or a hot cyan.
+	static const FLinearColor IonColors[4] = { FLinearColor(0.55f, 0.32f, 1.f), FLinearColor(0.3f, 1.f, 0.6f), FLinearColor(1.f, 0.3f, 0.7f), FLinearColor(0.25f, 0.85f, 1.f) };
+	IonColor = IonColors[FMath::Min((int32)(IonHue * 4.f), 3)];
+	// Only a world with clouds and a weather map has anywhere to draw them.
+	if (!Style.bClouds || Style.CloudThicknessKm <= 0.f) { K = EStormKind::None; Amount = 0.f; }
+	if (ForcedStorms > 0)
+	{
+		K = (EStormKind)FMath::Min<uint8>(ForcedStorms - 1, (uint8)EStormKind::Ash);
+		Amount = K == EStormKind::None ? 0.f : FMath::Max(Amount, 0.6f);
+		// Storms asked for on a world without clouds (a lava world rolls them half the time) get a thin layer to be
+		// drawn on, and its weather map.
+		if (K != EStormKind::None && Style.bAtmosphere && (!Style.bClouds || Style.CloudThicknessKm <= 0.f))
+		{
+			Style.bClouds = true;
+			Style.CloudCoverage = FMath::Max(Style.CloudCoverage, 0.15f);
+			if (Style.CloudThicknessKm <= 0.f) { Style.CloudBaseKm = 2.f; Style.CloudThicknessKm = 6.f; }
+			Style.CloudHeightFraction = (Style.CloudBaseKm + Style.CloudThicknessKm) / FMath::Max(RadiusKm, 1.f);
+		}
+	}
+	StormKind = K;
+	StormAmount = Amount;
+}
+
+FStormLook APlanetBody::GetStormLook() const
+{
+	return SlonkWeather::StormLook(StormKind, Style.LandColor2, IonColor);
 }
 
 FPlanetCirculation APlanetBody::GetCirculation() const
@@ -1120,7 +1192,10 @@ void APlanetBody::RequestWeatherMap(const FLinearColor& Seed)
 	Spec.BandScale = Style.BandScale;
 	// How the air goes round: the cells and their storms, a giant's jets, a locked world's rising air under its star.
 	if (CVarWeatherCirculation.GetValueOnGameThread() != 0) { Spec.Circulation = GetCirculation(); }
-	UE_LOG(LogTemp, Log, TEXT("%s: circulation: %s"), *GetDisplayName(), *SlonkWeather::Describe(Spec.Circulation));
+	// Its storms, of its kind, in the map's alpha.
+	Spec.Storms = StormKind;
+	Spec.StormAmount = StormAmount;
+	UE_LOG(LogTemp, Log, TEXT("%s: circulation: %s; storms: %s %.2f"), *GetDisplayName(), *SlonkWeather::Describe(Spec.Circulation), SlonkWeather::StormName(StormKind), StormAmount);
 	WeatherSpec = Spec;
 	// 20 km texels on an Earth, 40 on a small world: the cells are a few texels, the fronts hundreds.
 	WeatherW = RadiusKm > 4000.f ? 2048 : 1024;

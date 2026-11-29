@@ -1,11 +1,30 @@
 // Slonk - per-world weather maps. An equirectangular texture over the cloud shell's frame that both the shell
 // material and the ray-marched layer sample, so the two read as one sky at the hand-over: R the continent-scale
-// masses (drawn into zonal fronts), G the kilometre cells, B the cloud type (0 heaped, 1 sheet).
+// masses (drawn into zonal fronts), G the kilometre cells, B the cloud type (0 heaped, 1 sheet), A the storm (of the
+// world's kind, EStormKind), which the cloud shell draws.
 #pragma once
 
 #include "CoreMinimal.h"
 
 class UTexture2D;
+
+/** What a world's storms are of (FPlanetWeatherSpec::Storms): the weather map's alpha is where they are, and the cloud
+ *  shell draws them by their kind (M_PlanetClouds' storm node, tools/planet_materials/cloud_storms.py). */
+enum class EStormKind : uint8
+{
+	None,
+	/** Thunderheads, lit from within by lightning: in the tropics' convergence zone, the tropical cyclones' walls and
+	 *  bands, the lows' fronts; on a giant deep in its belts. */
+	Thunder,
+	/** Dust and sand lifted by the wind over dry ground: regional storms the colour of the land, which hide it from
+	 *  orbit, and the lows' fronts swept up in dust; the odd dry flash. */
+	Dust,
+	/** Charged clouds that glow of themselves and crackle with discharges of their own colour: sheets drifting in the
+	 *  storm tracks and over the auroral latitudes. A strange world's. */
+	Ion,
+	/** Plumes of ash downwind of a lava world's vents, dark, shot through with volcanic lightning. */
+	Ash
+};
 
 /** What a world's air is worked out from (SlonkWeather::Circulate). */
 struct FCirculationInput
@@ -91,6 +110,27 @@ struct FPlanetWeatherSpec
 	float BandScale = 14.f;
 	/** How the world's air goes round (SlonkWeather::Circulate); none laid out leaves the masses to the noise alone. */
 	FPlanetCirculation Circulation;
+	/** What its storms are of, and how stormy it is, 0..1: the share of the places its kind of storm could be that it
+	 *  is. The map's alpha is the storm there (0 everywhere with none). */
+	EStormKind Storms = EStormKind::None;
+	float StormAmount = 0.f;
+};
+
+/** How a world's storms look, for the cloud shell's material (SlonkWeather::StormLook). */
+struct FStormLook
+{
+	/** What the clouds' colour is multiplied by where the storm is (dust and ash darken and colour them), and how much
+	 *  of the ground the storm itself hides where it is full (dust, ash: most of it; thunderheads are cloud already). */
+	FLinearColor Tint = FLinearColor::White;
+	float Cover = 0.f;
+	/** The storm's own glow where it is full, as a share of a sunlit cloud's brightness (an ion storm's; none else). */
+	FLinearColor Glow = FLinearColor::Black;
+	/** The lightning's colour, how often a storm cell flashes (a second), and how bright a flash is, as a share of a
+	 *  sunlit cloud's brightness (a flash seen from orbit at night is as bright as a sunlit cloud and more; by day it is
+	 *  lost against one). */
+	FLinearColor LightningColor = FLinearColor::White;
+	float LightningRate = 0.f;
+	float LightningBrightness = 0.f;
 };
 
 namespace SlonkWeather
@@ -124,6 +164,15 @@ namespace SlonkWeather
 	TArray<FWeatherStorm> Storms(const FPlanetCirculation& C, const FVector& Seed);
 	/** One line for the logs: the cells or jets, the storms. */
 	FString Describe(const FPlanetCirculation& C);
+	const TCHAR* StormName(EStormKind K);
+	/** The kind of storm by name ("thunder", "dust", "ion", "ash", "none"); false for another word. */
+	bool StormNamed(const FString& Name, EStormKind& Out);
+	/** How a kind of storm looks: Land is the world's dry ground (a dust storm takes its colour, lightened), Ion the
+	 *  colour of a strange world's charged air. */
+	FStormLook StormLook(EStormKind K, const FLinearColor& Land, const FLinearColor& Ion);
+	/** The map's storm at a direction in its frame, 0..1 (its alpha), read as SampleAt reads the masses. False without
+	 *  a map of that size. */
+	bool StormAt(const TArray<FColor>& Pixels, int32 W, int32 H, const FVector& Dir, float& OutStorm);
 
 	/** Fills Out (W x H, BGRA) with the weather fields over the sphere, row = latitude. Safe off the game thread. */
 	void Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TArray<FColor>& Out);

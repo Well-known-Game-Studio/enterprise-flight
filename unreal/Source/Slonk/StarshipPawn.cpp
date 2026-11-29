@@ -2055,7 +2055,7 @@ void AStarshipPawn::ProcessDebugCommand()
 	}
 	else if (Op == TEXT("weather"))
 	{
-		// weather [remake | goto ...]: how the nav target's air goes round, or the nearest world's (its day, its cells or
+		// weather [remake | storms <kind> | goto ...]: how the nav target's air goes round, or the nearest world's (its day, its cells or
 		// jets, its storms); remake drops its weather map so it is made again (after slonk.Weather.Circulation is
 		// changed); goto puts the ship over one of its storms (below).
 		APlanetBody* Planet = nullptr;
@@ -2074,6 +2074,20 @@ void AStarshipPawn::ProcessDebugCommand()
 			}
 		}
 		if (!Planet) { UE_LOG(LogTemp, Log, TEXT("Weather: no world near")); }
+		else if (ArgStr(1) == TEXT("storms"))
+		{
+			// weather storms <thunder|dust|ion|ash|none>: the world's storms of that kind from now on, its map made again
+			// (to see one world with each kind, or with none).
+			EStormKind K = EStormKind::None;
+			if (!SlonkWeather::StormNamed(ArgStr(2), K)) { UE_LOG(LogTemp, Warning, TEXT("weather storms: thunder, dust, ion, ash or none")); }
+			else
+			{
+				Planet->ForcedStorms = (uint8)K + 1;
+				if (Planet->bStyleFromArchetype) { Planet->ApplyAppearance(); }
+				Planet->RemakeWeather();
+				UE_LOG(LogTemp, Log, TEXT("Weather: %s's storms now %s %.2f"), *Planet->GetDisplayName(), SlonkWeather::StormName(Planet->GetStormKind()), Planet->GetStormAmount());
+			}
+		}
 		else if (ArgStr(1) == TEXT("goto"))
 		{
 			// weather goto <tropical|low> [km up] [degrees off]: over the storm of that kind on the world's map nearest the
@@ -2115,9 +2129,10 @@ void AStarshipPawn::ProcessDebugCommand()
 		else
 		{
 			if (ArgStr(1) == TEXT("remake")) { Planet->RemakeWeather(); }
-			UE_LOG(LogTemp, Log, TEXT("Weather: %s, a %.1f-hour day: %s%s"), *Planet->GetDisplayName(),
+			UE_LOG(LogTemp, Log, TEXT("Weather: %s, a %.1f-hour day: %s; storms: %s %.2f%s"), *Planet->GetDisplayName(),
 				FMath::IsNearlyZero(Planet->SpinDegPerSec) ? 0.f : 360.f / FMath::Abs(Planet->SpinDegPerSec) / 3600.f,
-				*SlonkWeather::Describe(Planet->GetCirculation()), ArgStr(1) == TEXT("remake") ? TEXT(" (its map made again)") : TEXT(""));
+				*SlonkWeather::Describe(Planet->GetCirculation()), SlonkWeather::StormName(Planet->GetStormKind()), Planet->GetStormAmount(),
+				ArgStr(1) == TEXT("remake") ? TEXT(" (its map made again)") : TEXT(""));
 		}
 	}
 	else if (Op == TEXT("flora"))
@@ -2237,6 +2252,8 @@ void AStarshipPawn::ProcessDebugCommand()
 		// "day <hours>": the length of its day whatever it rolls (negative turns it the other way), which sets how its
 		// air goes round: one cell on a slow spinner, three on an Earth's day, a giant's jets.
 		float DayHours = 0.f;
+		// "storms <thunder|dust|ion|ash|none>": its storms of that kind whatever it rolls.
+		uint8 StormPick = 0;
 		bool bLocked = false;
 		uint8 Geology = 0;
 		uint8 Marks = 0;
@@ -2251,6 +2268,12 @@ void AStarshipPawn::ProcessDebugCommand()
 			if (ArgStr(i) == TEXT("seed")) { SeedPick = (int32)Arg(i + 1, 0.f); }
 			if (ArgStr(i) == TEXT("locked")) { bLocked = true; }
 			if (ArgStr(i) == TEXT("day")) { DayHours = Arg(i + 1, 0.f); }
+			if (ArgStr(i) == TEXT("storms"))
+			{
+				EStormKind K = EStormKind::None;
+				if (SlonkWeather::StormNamed(ArgStr(i + 1), K)) { StormPick = (uint8)K + 1; }
+				else { UE_LOG(LogTemp, Warning, TEXT("spawnplanet: no storms called %s (thunder, dust, ion, ash, none)"), *ArgStr(i + 1)); }
+			}
 			if (ArgStr(i) == TEXT("landmarks"))
 			{
 				const ELandmark One = SlonkLandmarks::KindNamed(ArgStr(i + 1));
@@ -2323,6 +2346,7 @@ void AStarshipPawn::ProcessDebugCommand()
 				P->ForcedGeology = Geology;
 				P->ForcedLandmarks = Marks;
 				P->ForcedDayHours = DayHours;
+				P->ForcedStorms = StormPick;
 				if (!bLightGiven)
 				{
 					double NearestD = TNumericLimits<double>::Max();
@@ -2347,8 +2371,9 @@ void AStarshipPawn::ProcessDebugCommand()
 						*SlonkFlora::Describe(P->FloraProfile), *SlonkLandmarks::Describe(P->LandmarkProfile));
 					// The new world is the nav target, so "jump" goes to it straight away; its day, its air.
 					if (AStarshipHUD* NavHUD = PlayerHUD()) { NavHUD->SetNavTargetActor(P); }
-					UE_LOG(LogTemp, Log, TEXT("spawnplanet: %s, a %.1f-hour day; circulation: %s"), *P->GetDisplayName(),
-						FMath::IsNearlyZero(P->SpinDegPerSec) ? 0.f : 360.f / FMath::Abs(P->SpinDegPerSec) / 3600.f, *SlonkWeather::Describe(P->GetCirculation()));
+					UE_LOG(LogTemp, Log, TEXT("spawnplanet: %s, a %.1f-hour day; circulation: %s; storms: %s %.2f"), *P->GetDisplayName(),
+						FMath::IsNearlyZero(P->SpinDegPerSec) ? 0.f : 360.f / FMath::Abs(P->SpinDegPerSec) / 3600.f, *SlonkWeather::Describe(P->GetCirculation()),
+						SlonkWeather::StormName(P->GetStormKind()), P->GetStormAmount());
 					break;
 				}
 				P->Destroy();
@@ -3692,7 +3717,7 @@ void AStarshipPawn::ProcessDebugCommand()
 			TEXT("ship warpvis [classic|real] | cscale <0..1> | systems | shipwarp [km] [far]"),
 			TEXT("ship hover <m> [canyon] | hover off | terrain goto <canyon|mesa|badlands|cliffs|city|mountain|coast|river|linea|green|forest|giants|geology|land|substellar|ring|nightcap|arch|monolith|greatring|reef|mound|shell|skyrock|landmark> <alt m> [across|sun|away|along|uphill|giant] [night] [off <m>|near|at] | terrain rocks [on|off|density <x>|check]"),
 			TEXT("ship fauna [status|on|off|density <x>|only <flier|herd|mote|leaper|floater|all>|startle|time <s>|strange <0..1>|cells|plans|habitat [km]] | fauna goto <flier|herd|leaper|floater> <alt m> [night] [species <n>] | fauna goto mote <alt m> [night|dusk|day] | fauna watch [kind|any] [m] [low|off]  (the animals of the world below: flocks, herds, motes, leaping fish, the strange worlds' sky-jellies; slonk.Fauna.Splash 0 throws no splashes)"),
-			TEXT("ship target [nearest|clear] | phasers [off] | torpedo | tractor | spawnplanet <archetype> [radius km] [hazy] [strange <0..1>] [seed <n>] [locked] [day <hours>] [star <m|k|g|f|a>] [geology <kind>] [landmarks <kind|all>] | people [none|stone|iron|industrial|modern|starfaring] [organic] [cliff]"),
+			TEXT("ship target [nearest|clear] | phasers [off] | torpedo | tractor | spawnplanet <archetype> [radius km] [hazy] [strange <0..1>] [seed <n>] [locked] [day <hours>] [storms <kind>] [star <m|k|g|f|a>] [geology <kind>] [landmarks <kind|all>] | people [none|stone|iron|industrial|modern|starfaring] [organic] [cliff]"),
 			TEXT("ship shuttle  (launch the shuttlecraft; aboard it, dock when the bay is within 500 m) | ship takeoff"),
 			TEXT("ship scan [stop]  (sensors on the locked / nav target; landed: survey the ground) | ship science [reset]"),
 			TEXT("ship ui menu | chart | science | engineering | tactical | medical | crew | msd | controls | settings | close | click <button>   (the LCARS panels)"),

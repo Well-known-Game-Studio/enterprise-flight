@@ -355,6 +355,104 @@ bool FSlonkWeatherBandsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWeatherStormFieldTest, "Slonk.Weather.StormField", SLONK_TEST_FLAGS)
+bool FSlonkWeatherStormFieldTest::RunTest(const FString& Parameters)
+{
+	// The storms in the map's alpha, of the world's kind. None anywhere on a world without; an Earth's thunderheads in
+	// the cloud of the tropics and the tropical cyclones, more of them than in its clear subtropics, and only where there
+	// is cloud; a dust world's storms over a share of it that grows the stormier it is, with or without cloud; an ion
+	// world's brightest about the auroral latitudes; an ash world's in plumes, most of the world clear of them. Each kind
+	// looks as it should: dust and ash hide the ground, an ion storm glows of itself, thunder flashes.
+	using namespace SlonkWeatherTestHelpers;
+	const int32 W = 512, H = 256;
+	const FVector Seed(3.1, 7.7, 1.3);
+	const FPlanetCirculation EarthC = SlonkWeather::Circulate(EarthAir());
+	auto Make = [&](EStormKind K, float Amount, TArray<FColor>& Out, const TCHAR* Dump)
+	{
+		FPlanetWeatherSpec Spec;
+		Spec.Seed = Seed;
+		Spec.Fronts = 0.5f;
+		Spec.Circulation = EarthC;
+		Spec.Storms = K;
+		Spec.StormAmount = Amount;
+		SlonkWeather::Generate(Spec, W, H, Out);
+		if (Dump && !FPlatformMisc::GetEnvironmentVariable(TEXT("SLONK_DUMP_WEATHER")).IsEmpty())
+		{
+			TArray<FColor> Img;
+			for (const FColor& Px : Out) { Img.Add(FColor(Px.A, (uint8)(Px.R / 3), (uint8)(Px.R / 3), 255)); }
+			SlonkWeather::SavePng(Img, W, H, FPaths::ProjectSavedDir() / TEXT("Weather") / FString(Dump) + TEXT(".png"));
+		}
+	};
+	// The share of the sphere with storm over 0.3, and the mean storm over a band of latitude.
+	auto Share = [&](const TArray<FColor>& M) { double S = 0.0, Wt = 0.0; for (int32 Row = 0; Row < H; ++Row) { const double c = FMath::Cos((0.5 - (Row + 0.5) / H) * UE_DOUBLE_PI); for (int32 Col = 0; Col < W; ++Col) { S += c * (M[Row * W + Col].A > 76 ? 1.0 : 0.0); Wt += c; } } return S / Wt; };
+	auto Band = [&](const TArray<FColor>& M, double From, double To) { double S = 0.0; int32 Nn = 0; for (int32 Row = 0; Row < H; ++Row) { const double Lat = FMath::Abs((0.5 - (Row + 0.5) / H) * 180.0); if (Lat < From || Lat > To) { continue; } for (int32 Col = 0; Col < W; ++Col) { S += M[Row * W + Col].A / 255.0; ++Nn; } } return Nn ? S / Nn : 0.0; };
+	TArray<FColor> None, Thunder, DustLo, DustHi, Ion, Ash;
+	Make(EStormKind::None, 0.8f, None, nullptr);
+	Make(EStormKind::Thunder, 0.7f, Thunder, TEXT("storm_thunder"));
+	Make(EStormKind::Dust, 0.3f, DustLo, nullptr);
+	Make(EStormKind::Dust, 0.8f, DustHi, TEXT("storm_dust"));
+	Make(EStormKind::Ion, 0.7f, Ion, TEXT("storm_ion"));
+	Make(EStormKind::Ash, 0.7f, Ash, TEXT("storm_ash"));
+	int32 Any = 0;
+	for (const FColor& Px : None) { Any += Px.A > 0 ? 1 : 0; }
+	TestEqual(TEXT("no storm anywhere on a world without"), Any, 0);
+	int32 Clear = 0;
+	for (const FColor& Px : Thunder) { Clear += Px.A > 25 && Px.R < 100 ? 1 : 0; }
+	const double TEq = Band(Thunder, 0.0, 8.0), TSub = Band(Thunder, 24.0, 34.0);
+	AddInfo(FString::Printf(TEXT("thunder: %.3f along the equator, %.3f in the subtropics; %.1f%% of the sphere stormy"), TEq, TSub, 100.0 * Share(Thunder)));
+	TestTrue(TEXT("thunderheads in the tropics' cloud more than in the clear subtropics"), TEq > TSub * 1.5 && TEq > 0.02);
+	TestEqual(TEXT("and none in clear air"), Clear, 0);
+	const FPlanetCirculation& C = EarthC;
+	int32 InWalls = 0, Tropical = 0;
+	for (const FWeatherStorm& S : SlonkWeather::Storms(C, Seed))
+	{
+		if (!S.bTropical) { continue; }
+		++Tropical;
+		float Best = 0.f;
+		const FVector E = FVector::CrossProduct(FVector::ZAxisVector, S.Centre).GetSafeNormal(), F = FVector::CrossProduct(S.Centre, E);
+		for (int32 k = 0; k < 24; ++k)
+		{
+			const double A = k * UE_DOUBLE_TWO_PI / 24.0, R = S.Reach * 0.065;
+			float St = 0.f;
+			SlonkWeather::StormAt(Thunder, W, H, S.Centre * FMath::Cos(R) + (E * FMath::Cos(A) + F * FMath::Sin(A)) * FMath::Sin(R), St);
+			Best = FMath::Max(Best, St);
+		}
+		InWalls += Best > 0.25f ? 1 : 0;
+	}
+	TestTrue(TEXT("thunderheads in the tropical cyclones' walls"), Tropical > 0 && InWalls >= Tropical - 1);
+	const double DLo = Share(DustLo), DHi = Share(DustHi);
+	AddInfo(FString::Printf(TEXT("dust over %.1f%% of a world at 0.3, %.1f%% at 0.8"), 100.0 * DLo, 100.0 * DHi));
+	TestTrue(TEXT("dust storms over more of a stormier world, never all of it"), DHi > DLo + 0.03 && DLo > 0.005 && DHi < 0.7);
+	const double IAur = Band(Ion, 64.0, 74.0), IMid = Band(Ion, 5.0, 25.0);
+	AddInfo(FString::Printf(TEXT("ion: %.3f at the auroral latitudes, %.3f at 5-25 degrees"), IAur, IMid));
+	TestTrue(TEXT("ion storms brightest about the auroral latitudes"), IAur > IMid * 1.5);
+	const double AShare = Share(Ash);
+	AddInfo(FString::Printf(TEXT("ash plumes over %.2f%% of the world"), 100.0 * AShare));
+	TestTrue(TEXT("ash in plumes, most of the world clear of them"), AShare > 0.002 && AShare < 0.1);
+
+	const FStormLook TL = SlonkWeather::StormLook(EStormKind::Thunder, FLinearColor(0.5f, 0.4f, 0.3f), FLinearColor(0.5f, 0.3f, 1.f));
+	const FStormLook DL = SlonkWeather::StormLook(EStormKind::Dust, FLinearColor(0.5f, 0.4f, 0.3f), FLinearColor(0.5f, 0.3f, 1.f));
+	const FStormLook IL = SlonkWeather::StormLook(EStormKind::Ion, FLinearColor(0.5f, 0.4f, 0.3f), FLinearColor(0.5f, 0.3f, 1.f));
+	const FStormLook AL = SlonkWeather::StormLook(EStormKind::Ash, FLinearColor(0.5f, 0.4f, 0.3f), FLinearColor(0.5f, 0.3f, 1.f));
+	const FStormLook NL = SlonkWeather::StormLook(EStormKind::None, FLinearColor(0.5f, 0.4f, 0.3f), FLinearColor(0.5f, 0.3f, 1.f));
+	TestTrue(TEXT("dust and ash hide the ground; dust takes the land's colour, ash is dark"), DL.Cover > 0.8f && AL.Cover > 0.8f && DL.Tint.R > DL.Tint.B && AL.Tint.GetLuminance() < 0.35f);
+	TestTrue(TEXT("an ion storm glows of itself in its own colour, and flashes far more often than a thunderhead"), IL.Glow.B > IL.Glow.G && IL.Glow.GetLuminance() > 0.f && TL.Glow.GetLuminance() == 0.f && IL.LightningRate > TL.LightningRate * 2.f);
+	TestTrue(TEXT("thunder flashes, dust barely; nothing without storms"), TL.LightningRate > 0.f && TL.LightningBrightness > 0.f && DL.LightningRate < TL.LightningRate && NL.LightningRate == 0.f && NL.Cover == 0.f);
+	// A giant's thunderstorms stand in its belts.
+	FPlanetWeatherSpec Giant;
+	Giant.Seed = Seed; Giant.Zonal = 1.f; Giant.BandScale = SlonkWeather::BandScaleForJets(5.5f); Giant.Storms = EStormKind::Thunder; Giant.StormAmount = 0.7f;
+	TArray<FColor> GMap;
+	SlonkWeather::Generate(Giant, W, H, GMap);
+	double InBelts = 0.0, InZones = 0.0; int32 NB = 0, NZ = 0;
+	for (const FColor& Px : GMap) { (Px.B < 128 ? InBelts : InZones) += Px.A / 255.0; (Px.B < 128 ? NB : NZ) += 1; }
+	InBelts /= FMath::Max(NB, 1); InZones /= FMath::Max(NZ, 1);
+	AddInfo(FString::Printf(TEXT("a giant's storms: %.3f in its belts, %.3f in its zones"), InBelts, InZones));
+	TestTrue(TEXT("a giant's thunderstorms stand in its belts"), InBelts > 0.02 && InBelts > InZones * 3.0);
+	EStormKind K = EStormKind::None;
+	TestTrue(TEXT("each kind by its name"), SlonkWeather::StormNamed(TEXT("Ion"), K) && K == EStormKind::Ion && SlonkWeather::StormNamed(TEXT("dust"), K) && K == EStormKind::Dust && !SlonkWeather::StormNamed(TEXT("rain"), K));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWeatherSampleTest, "Slonk.Weather.Sample", SLONK_TEST_FLAGS)
 bool FSlonkWeatherSampleTest::RunTest(const FString& Parameters)
 {
