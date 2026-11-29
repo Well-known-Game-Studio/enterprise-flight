@@ -174,6 +174,12 @@ struct FPlanetWeatherSpec
 	/** The ground under it, once read (SlonkWeather::ReadGround): Generate reads it itself where the spec has ground and
 	 *  none is given. Shared, read-only, by every map made after. */
 	TSharedPtr<const FWeatherGround, ESPMode::ThreadSafe> Ground;
+	/** Where the world's auroral ovals lie (Aurora.h), for an ion storm's ring about each magnetic pole: the north pole's
+	 *  direction from the dipole's centre and that centre (in radii) in the ground's frame, and the ovals' colatitude from
+	 *  the pole, radians (0: no field, no ring). The default is a field along the spin axis with its ovals at 69 degrees. */
+	FVector MagAxis = FVector::ZAxisVector;
+	FVector MagOffset = FVector::ZeroVector;
+	float OvalColat = 0.3708f;
 };
 
 /** What the weather was made from, per texel of its map, for the debug views (SlonkWeather::Generate fills it when

@@ -1,0 +1,229 @@
+// Slonk - automation tests for the auroras (Aurora.h): each world's magnetic field from what it is, each star's
+// activity from its class and kind, the ovals the two make and how they change with the wind, the field and the clock,
+// and an ion storm's ring laid on them. Under "Slonk.Aurora."; tools/run_tests.sh runs them headless.
+
+#include "Misc/AutomationTest.h"
+#include "../Aurora.h"
+#include "../PlanetBody.h"
+#include "../PlanetWeather.h"
+#include "../StarSystem.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#ifndef SLONK_TEST_FLAGS
+#define SLONK_TEST_FLAGS (EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+#endif
+
+namespace SlonkAuroraTestHelpers
+{
+	/** A spin of a day so many hours long, degrees a second. */
+	float AurTestSpin(float Hours) { return 360.f / (Hours * 3600.f); }
+	/** An Earth's auroras: its field, the Sun at 1 AU. */
+	FAuroraSpec AurTestEarth(float Strength = 1.f, float Wind = 1.f, float Au = 1.f)
+	{
+		FMagneticField F; F.Strength = Strength;
+		FStarActivity S; S.Wind = Wind; S.CycleYears = 0.f; S.CycleDepth = 0.f;
+		return SlonkAurora::Make(F, S, Au, EPlanetArchetype::Terrestrial, true, 0.f, FLinearColor(0.55f, 0.32f, 1.f), 8.5f, 7u);
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkAuroraFieldsTest, "Slonk.Aurora.Fields", SLONK_TEST_FLAGS)
+
+bool FSlonkAuroraFieldsTest::RunTest(const FString& Parameters)
+{
+	// A world's field from what it is: an Earth's about the Earth's, a little tilted; none on a Venus, a Mars, a moon, a
+	// small world or a slow one; a locked world's weak; a giant's strong, an ice giant's tilted far over and off centre; a
+	// strange world now and then without one (never one near home). The same world always has the same field.
+	using namespace SlonkAuroraTestHelpers;
+	int32 EarthsOk = 0, Strange0Lost = 0, Strange1Lost = 0, GiantsOk = 0, IceOk = 0, LockedWeak = 0;
+	float SlowMax = 0.f, MidMean = 0.f, FastMean = 0.f;
+	const int32 N = 200;
+	for (int32 i = 0; i < N; ++i)
+	{
+		const uint32 Hash = 0x9E3779B9u * (uint32)(i + 1);
+		const FMagneticField E = SlonkAurora::FieldFor(EPlanetArchetype::Terrestrial, 6371.f, AurTestSpin(24.f), false, 0.f, Hash);
+		EarthsOk += E.Strength >= 0.55f && E.Strength <= 1.45f && E.TiltDeg() >= 2.9f && E.TiltDeg() <= 15.1f && E.Offset.IsNearlyZero() ? 1 : 0;
+		Strange0Lost += E.HasField() ? 0 : 1;
+		Strange1Lost += SlonkAurora::FieldFor(EPlanetArchetype::Ocean, 6371.f, AurTestSpin(24.f), false, 1.f, Hash).HasField() ? 0 : 1;
+		SlowMax = FMath::Max(SlowMax, SlonkAurora::FieldFor(EPlanetArchetype::Terrestrial, 6371.f, AurTestSpin(2500.f), false, 0.f, Hash).Strength);
+		MidMean += SlonkAurora::FieldFor(EPlanetArchetype::Terrestrial, 6371.f, AurTestSpin(400.f), false, 0.f, Hash).Strength / N;
+		FastMean += E.Strength / N;
+		LockedWeak += SlonkAurora::FieldFor(EPlanetArchetype::Terrestrial, 6371.f, 0.f, true, 0.6f, Hash).Strength < 0.65f ? 1 : 0;
+		const FMagneticField G = SlonkAurora::FieldFor(EPlanetArchetype::GasGiant, 60000.f, AurTestSpin(10.f), false, 0.f, Hash);
+		GiantsOk += G.Strength >= 0.69f && G.Strength <= 16.1f && G.TiltDeg() <= 12.1f ? 1 : 0;
+		const FMagneticField I = SlonkAurora::FieldFor(EPlanetArchetype::IceGiant, 25000.f, AurTestSpin(16.f), false, 0.f, Hash);
+		IceOk += I.TiltDeg() >= 44.9f && I.TiltDeg() <= 60.1f && I.Offset.Size() >= 0.249f && I.Offset.Size() <= 0.551f && I.Strength >= 0.3f && I.Strength <= 0.9f ? 1 : 0;
+		for (EPlanetArchetype K : { EPlanetArchetype::Venus, EPlanetArchetype::Mars, EPlanetArchetype::Moon })
+		{
+			if (SlonkAurora::FieldFor(K, 6000.f, AurTestSpin(24.f), false, 0.f, Hash).HasField()) { AddError(FString::Printf(TEXT("a field on a world of kind %d"), (int32)K)); }
+		}
+		if (SlonkAurora::FieldFor(EPlanetArchetype::Terrestrial, 3000.f, AurTestSpin(24.f), false, 0.f, Hash).HasField()) { AddError(TEXT("a field on a world of 3000 km")); }
+	}
+	AddInfo(FString::Printf(TEXT("Earths %d/%d in range; giants %d, ice giants %d; strange worlds that lost theirs %d at 0, %d at 1; mean field %.2f at a 24-hour day, %.2f at 400 hours, at most %.3f at 2500"),
+		EarthsOk, N, GiantsOk, IceOk, Strange0Lost, Strange1Lost, FastMean, MidMean, SlowMax));
+	TestEqual(TEXT("every Earth's field about the Earth's, a little tilted, centred"), EarthsOk, N);
+	TestEqual(TEXT("every gas giant's strong and near its spin axis"), GiantsOk, N);
+	TestEqual(TEXT("every ice giant's tilted far over and set off its centre"), IceOk, N);
+	TestEqual(TEXT("no world near home without one"), Strange0Lost, 0);
+	TestTrue(TEXT("some strange worlds without one (a frozen core)"), Strange1Lost > N / 7 && Strange1Lost < N / 2);
+	TestTrue(TEXT("none on a world with a hundred-day day"), SlowMax < 0.021f);
+	TestTrue(TEXT("weaker on a slower world"), MidMean < FastMean * 0.8f && MidMean > 0.05f);
+	TestEqual(TEXT("a locked world's weak"), LockedWeak, N);
+	const FMagneticField A = SlonkAurora::FieldFor(EPlanetArchetype::Ocean, 6000.f, AurTestSpin(30.f), false, 0.4f, 1234u);
+	const FMagneticField B = SlonkAurora::FieldFor(EPlanetArchetype::Ocean, 6000.f, AurTestSpin(30.f), false, 0.4f, 1234u);
+	TestTrue(TEXT("the same world, the same field"), A.Strength == B.Strength && A.Axis == B.Axis);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkAuroraStarsTest, "Slonk.Aurora.Stars", SLONK_TEST_FLAGS)
+
+bool FSlonkAuroraStarsTest::RunTest(const FString& Parameters)
+{
+	// Each star's activity from its class and kind: a G star's wind about the Sun's and its cycle about eleven years; an
+	// M dwarf flaring several times a day; an A star and a white dwarf quiet; a young star's wind a hundred times the
+	// Sun's; a black hole none. The cycle swings the wind and comes round.
+	const FStarActivity G = SlonkAurora::ActivityFor(EStarClass::G, EStellarKind::Ordinary, 11u);
+	const FStarActivity M = SlonkAurora::ActivityFor(EStarClass::M, EStellarKind::Ordinary, 11u);
+	const FStarActivity A = SlonkAurora::ActivityFor(EStarClass::A, EStellarKind::Ordinary, 11u);
+	const FStarActivity D = SlonkAurora::ActivityFor(EStarClass::WhiteDwarf, EStellarKind::Ordinary, 11u);
+	const FStarActivity Y = SlonkAurora::ActivityFor(EStarClass::K, EStellarKind::YoungTTauri, 11u);
+	const FStarActivity P = SlonkAurora::ActivityFor(EStarClass::K, EStellarKind::ClosePair, 11u);
+	const FStarActivity B = SlonkAurora::ActivityFor(EStarClass::G, EStellarKind::BlackHole, 11u);
+	AddInfo(FString::Printf(TEXT("winds: G %.2f (a %.1f-year cycle), M %.2f (%.1f flares a day), A %.3f, white dwarf %.4f, young %.0f, close pair %.1f, black hole %.1f"),
+		G.Wind, G.CycleYears, M.Wind, M.FlaresPerDay, A.Wind, D.Wind, Y.Wind, P.Wind, B.Wind));
+	TestTrue(TEXT("a G star's wind about the Sun's, its cycle about eleven years"), G.Wind >= 0.8f && G.Wind <= 1.2f && G.CycleYears >= 8.f && G.CycleYears <= 14.f);
+	TestTrue(TEXT("an M dwarf flares several times a day"), M.FlaresPerDay >= 2.f);
+	TestTrue(TEXT("an A star and a white dwarf quiet"), A.Wind < 0.1f && D.Wind < 0.01f && A.CycleYears == 0.f && A.FlaresPerDay == 0.f);
+	TestTrue(TEXT("a young star's wind a hundred times the Sun's and more"), Y.Wind >= 80.f && Y.FlaresPerDay >= 10.f);
+	TestTrue(TEXT("a close pair spun up"), P.Wind > G.Wind * 3.f);
+	TestTrue(TEXT("a black hole blows none"), B.Wind == 0.f);
+	const double YearS = 3.15576e7, Period = G.CycleYears * YearS;
+	float Lo = 2.f, Hi = -2.f;
+	for (int32 i = 0; i < 64; ++i) { const float C = G.CycleAt(Period * i / 64.0); Lo = FMath::Min(Lo, C); Hi = FMath::Max(Hi, C); }
+	TestTrue(TEXT("the cycle swings from its minimum to its maximum"), Lo < -0.95f && Hi > 0.95f);
+	TestTrue(TEXT("and comes round"), FMath::Abs(G.CycleAt(1.0e7) - G.CycleAt(1.0e7 + Period)) < 1.0e-3f);
+	TestTrue(TEXT("the wind harder at the cycle's maximum"), G.WindAt(Period * (0.25 - G.CyclePhase)) > G.Wind * 1.2f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkAuroraOvalsTest, "Slonk.Aurora.Ovals", SLONK_TEST_FLAGS)
+
+bool FSlonkAuroraOvalsTest::RunTest(const FString& Parameters)
+{
+	// The ovals an Earth's field and the Sun's wind make: the magnetopause ten radii out, the ovals about 72 degrees of
+	// magnetic latitude, nearer the pole by day and wider by night. A harder wind or a weaker field pushes them toward the
+	// equator: an M dwarf's close in, a young star's far more; an A star's thin wind leaves them faint, near the pole. A
+	// giant's glow without any wind, a rocky world's not. Substorms every few hours, smooth, and one kicked off at will.
+	// Colours from the air; the layer 90 to 400 km up on an Earth.
+	using namespace SlonkAuroraTestHelpers;
+	TestTrue(TEXT("the Earth's magnetopause ten radii out"), FMath::IsNearlyEqual(SlonkAurora::StandoffRadii(1.f, 1.f), 10.f, 0.01f));
+	TestTrue(TEXT("its field lines from 18.4 degrees off the pole"), FMath::IsNearlyEqual(FMath::RadiansToDegrees(SlonkAurora::OvalColatitude(10.f)), 18.43f, 0.05f));
+	const FAuroraSpec Earth = AurTestEarth();
+	const FAuroraNow EN = SlonkAurora::At(Earth, 0.0);
+	const float EarthLat = SlonkAurora::OvalLatitudeDeg(EN);
+	AddInfo(FString::Printf(TEXT("Earth: ovals at %.1f degrees (day %.1f, night %.1f), half-widths %.1f and %.1f degrees, brightness %.2f, %.0f-%.0f km"), EarthLat,
+		90.f - FMath::RadiansToDegrees(EN.ColatDay), 90.f - FMath::RadiansToDegrees(EN.ColatNight), FMath::RadiansToDegrees(EN.WidthDay), FMath::RadiansToDegrees(EN.WidthNight),
+		EN.Brightness, Earth.BottomKm, Earth.TopKm));
+	TestTrue(TEXT("an Earth's on, its ovals between 65 and 76 degrees"), Earth.bOn && EarthLat > 65.f && EarthLat < 76.f);
+	TestTrue(TEXT("nearer the pole by day, wider by night"), EN.ColatNight > EN.ColatDay && EN.WidthNight > EN.WidthDay * 1.5f);
+	TestTrue(TEXT("as bright as the Earth's"), FMath::IsNearlyEqual(EN.Brightness, 1.f, 0.35f));
+	TestTrue(TEXT("the layer 90 to 400 km up"), FMath::IsNearlyEqual(Earth.BottomKm, 90.f, 2.f) && FMath::IsNearlyEqual(Earth.TopKm, 400.f, 2.f));
+	float Last = 91.f; bool bDown = true;
+	for (float Wind : { 0.1f, 1.f, 10.f, 100.f, 1000.f }) { const float L = SlonkAurora::OvalLatitudeDeg(SlonkAurora::At(AurTestEarth(1.f, Wind), 0.0)); bDown &= L < Last; Last = L; }
+	TestTrue(TEXT("a harder wind pushes them toward the equator"), bDown);
+	TestTrue(TEXT("and so does a weaker field"), SlonkAurora::OvalLatitudeDeg(SlonkAurora::At(AurTestEarth(0.2f), 0.0)) < EarthLat - 3.f);
+	const FAuroraSpec MDwarf = AurTestEarth(1.f, 2.f, 0.12f);
+	const FAuroraSpec Young = AurTestEarth(1.f, 300.f, 0.3f);
+	const FAuroraSpec AStar = AurTestEarth(1.f, 0.05f, 2.6f);
+	const float ML = SlonkAurora::OvalLatitudeDeg(SlonkAurora::At(MDwarf, 0.0)), YL = SlonkAurora::OvalLatitudeDeg(SlonkAurora::At(Young, 0.0)), AL = SlonkAurora::OvalLatitudeDeg(SlonkAurora::At(AStar, 0.0));
+	AddInfo(FString::Printf(TEXT("an M dwarf's world: %.1f degrees, brightness %.2f; a young star's: %.1f, %.2f; an A star's: %.1f, %.2f"),
+		ML, SlonkAurora::At(MDwarf, 0.0).Brightness, YL, SlonkAurora::At(Young, 0.0).Brightness, AL, SlonkAurora::At(AStar, 0.0).Brightness));
+	TestTrue(TEXT("an M dwarf's world's ovals well toward the equator"), ML < EarthLat - 5.f);
+	TestTrue(TEXT("a young star's further still"), YL < ML - 5.f && YL < 58.f);
+	TestTrue(TEXT("an A star's faint and near the pole"), AL > EarthLat + 2.f && SlonkAurora::At(AStar, 0.0).Brightness < 0.6f);
+	FMagneticField GF; GF.Strength = 10.f;
+	FStarActivity None; None.Wind = 0.f; None.CycleYears = 0.f;
+	TestTrue(TEXT("a gas giant's glow without any wind"), SlonkAurora::Make(GF, None, 5.f, EPlanetArchetype::GasGiant, true, 0.f, FLinearColor::White, 27.f, 1u).bOn);
+	TestFalse(TEXT("a rocky world's not"), SlonkAurora::Make(GF, None, 1.f, EPlanetArchetype::Terrestrial, true, 0.f, FLinearColor::White, 8.5f, 1u).bOn);
+	TestFalse(TEXT("none without a field"), SlonkAurora::Make(FMagneticField(), FStarActivity(), 1.f, EPlanetArchetype::Terrestrial, true, 0.f, FLinearColor::White, 8.5f, 1u).bOn);
+	TestFalse(TEXT("none without air"), SlonkAurora::Make(GF, FStarActivity(), 1.f, EPlanetArchetype::Terrestrial, false, 0.f, FLinearColor::White, 8.5f, 1u).bOn);
+
+	// Substorms over three days: every few hours, rising and falling smoothly.
+	int32 Onsets = 0; float MaxStep = 0.f, Prev = 0.f; bool bAgeOk = true; bool bAbove = false;
+	for (int32 m = 0; m < 3 * 24 * 60; ++m)
+	{
+		const FAuroraNow Nw = SlonkAurora::At(Earth, m * 60.0);
+		if (m > 0) { MaxStep = FMath::Max(MaxStep, FMath::Abs(Nw.Substorm - Prev)); }
+		Prev = Nw.Substorm;
+		if (!bAbove && Nw.Substorm > 0.2f) { ++Onsets; }
+		bAbove = Nw.Substorm > 0.15f;
+		bAgeOk &= Nw.SubstormAge >= 0.f && Nw.SubstormAge <= 1.f;
+	}
+	AddInfo(FString::Printf(TEXT("substorms: %d in three days, the most it moved in a minute %.3f"), Onsets, MaxStep));
+	TestTrue(TEXT("a substorm every few hours"), Onsets >= 10 && Onsets <= 30);
+	// (Its onset is ten minutes long: at most about 0.15 of its strength a minute.)
+	TestTrue(TEXT("each rising and falling smoothly"), MaxStep < 0.2f && bAgeOk);
+	FAuroraSpec Kicked = Earth; Kicked.KickTime = 5000.0; Kicked.KickStrength = 1.f;
+	TestTrue(TEXT("a substorm kicked off breaks out in minutes"), SlonkAurora::At(Kicked, 5000.0 + 900.0).Substorm > 0.65f);
+	TestTrue(TEXT("and swells the night side's oval and brightens it"), SlonkAurora::At(Kicked, 6200.0).WidthNight > SlonkAurora::At(Earth, 6200.0).WidthNight
+		|| SlonkAurora::At(Earth, 6200.0).Substorm > 0.65f);
+
+	// Colours: an Earth's green over red, a gas giant's pink, a strange world's its charged air's.
+	TestTrue(TEXT("an Earth's main line green, its top red"), Earth.Main.G > Earth.Main.R && Earth.Main.G > Earth.Main.B && Earth.High.R > Earth.High.G);
+	const FAuroraSpec Giant = SlonkAurora::Make(GF, FStarActivity(), 5.f, EPlanetArchetype::GasGiant, true, 0.f, FLinearColor::White, 27.f, 1u);
+	TestTrue(TEXT("a gas giant's pink"), Giant.Main.R > Giant.Main.G && Giant.Main.B > Giant.Main.G);
+	const FLinearColor Violet(0.55f, 0.32f, 1.f);
+	const FAuroraSpec Strange = SlonkAurora::Make(GF, FStarActivity(), 1.f, EPlanetArchetype::Terrestrial, true, 1.f, Violet, 8.5f, 1u);
+	TestTrue(TEXT("a strange world's its charged air's"), FMath::IsNearlyEqual(Strange.Main.R, Violet.R, 0.01f) && FMath::IsNearlyEqual(Strange.Main.B, Violet.B, 0.01f));
+	TestTrue(TEXT("a world near home's its air's own"), AurTestEarth().Main.Equals(SlonkAurora::Make(GF, FStarActivity(), 1.f, EPlanetArchetype::Terrestrial, true, 0.f, Violet, 8.5f, 1u).Main));
+	TestTrue(TEXT("described"), SlonkAurora::Describe(Earth, 0.0).Contains(TEXT("magnetopause")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkAuroraIonRingTest, "Slonk.Aurora.IonRing", SLONK_TEST_FLAGS)
+
+bool FSlonkAuroraIonRingTest::RunTest(const FString& Parameters)
+{
+	// An ion storm's ring lies on the world's auroral ovals: tilted with its field, and gone on a world with none.
+	const int32 W = 512, H = 256;
+	auto Map = [&](const FVector& Axis, float Colat, TArray<FColor>& Out)
+	{
+		FPlanetWeatherSpec Spec;
+		Spec.Seed = FVector(2.3, 5.9, 8.1);
+		Spec.Storms = EStormKind::Ion;
+		Spec.StormAmount = 0.7f;
+		Spec.MagAxis = Axis;
+		Spec.OvalColat = Colat;
+		SlonkWeather::Generate(Spec, W, H, Out);
+	};
+	// The mean storm round a ring of colatitude Colat about an axis.
+	auto Ring = [&](const TArray<FColor>& M, const FVector& Axis, float Colat)
+	{
+		const FVector E = FVector::CrossProduct(Axis, FMath::Abs(Axis.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector).GetSafeNormal(), F = FVector::CrossProduct(Axis, E);
+		double S = 0.0;
+		for (int32 k = 0; k < 360; ++k)
+		{
+			const double A = k * UE_DOUBLE_TWO_PI / 360.0;
+			float St = 0.f;
+			const FVector Dir = Axis * FMath::Cos(Colat) + (E * FMath::Cos(A) + F * FMath::Sin(A)) * FMath::Sin(Colat);
+			SlonkWeather::StormAt(M, W, H, Dir, St);
+			float St2 = 0.f;
+			SlonkWeather::StormAt(M, W, H, -Axis * FMath::Cos(Colat) + (E * FMath::Cos(A) + F * FMath::Sin(A)) * FMath::Sin(Colat), St2);
+			S += 0.5 * (St + St2);
+		}
+		return S / 360.0;
+	};
+	const FVector Tilted = FVector(FMath::Sin(FMath::DegreesToRadians(35.f)), 0.f, FMath::Cos(FMath::DegreesToRadians(35.f)));
+	TArray<FColor> Straight, Tilt, NoField;
+	Map(FVector::ZAxisVector, 0.37f, Straight);
+	Map(Tilted, 0.37f, Tilt);
+	Map(FVector::ZAxisVector, 0.f, NoField);
+	const double OnTilted = Ring(Tilt, Tilted, 0.37f), OffTilted = Ring(Tilt, FVector::ZAxisVector, 0.37f), OnStraight = Ring(Straight, FVector::ZAxisVector, 0.37f), Gone = Ring(NoField, FVector::ZAxisVector, 0.37f);
+	AddInfo(FString::Printf(TEXT("the ring: %.3f on a tilted field's oval, %.3f where an upright one's would be; %.3f on an upright field's; %.3f with no field"), OnTilted, OffTilted, OnStraight, Gone));
+	TestTrue(TEXT("the ring tilted with the field"), OnTilted > OffTilted * 1.4);
+	TestTrue(TEXT("as strong as an upright field's"), FMath::Abs(OnTilted - OnStraight) < 0.25 * OnStraight);
+	TestTrue(TEXT("gone with no field"), Gone < OnStraight * 0.6);
+	return true;
+}
+
+#endif

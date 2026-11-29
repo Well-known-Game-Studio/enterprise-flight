@@ -5,6 +5,8 @@
 #include "PlanetBody.h"
 #include "StarBody.h"
 #include "StarSystem.h"
+#include "Aurora.h"
+#include "GameClock.h"
 #include "Exploration.h"
 #include "Impactor.h"
 #include "Leviathan.h"
@@ -468,6 +470,24 @@ void UScienceScannerComponent::FactsForWorld(const APlanetBody* P, FScanRecord& 
 	{
 		R.Facts.Add(TEXT("No appreciable atmosphere"));
 	}
+	// Its magnetic field and the auroras its star's wind lights in it (Aurora.h).
+	const FAuroraSpec& Au = P->GetAurora();
+	if (Au.Field.HasField())
+	{
+		FString Mag = FString::Printf(TEXT("Magnetic field %.2g of Earth's, tilted %.0f deg from the spin axis"), Au.Field.Strength, Au.Field.TiltDeg());
+		if (!Au.Field.Offset.IsNearlyZero()) { Mag += FString::Printf(TEXT(", centred %.2f radii off the core"), Au.Field.Offset.Size()); }
+		R.Facts.Add(Mag);
+		if (Au.bOn)
+		{
+			const FAuroraNow N = P->GetAuroraNow();
+			R.Facts.Add(FString::Printf(TEXT("Auroras: ovals at %.0f deg magnetic latitude, %s%s"), SlonkAurora::OvalLatitudeDeg(N), Au.Colours,
+				N.Brightness > 2.f ? TEXT(", brilliant") : N.Brightness < 0.4f ? TEXT(", faint") : TEXT("")));
+		}
+	}
+	else if (S.bAtmosphere && !bGiant)
+	{
+		R.Facts.Add(TEXT("No global magnetic field"));
+	}
 	if (!bGiant)
 	{
 		TArray<FString> Surface;
@@ -621,6 +641,17 @@ void UScienceScannerComponent::FactsForStar(const AActor* A, FScanRecord& R) con
 	{
 		R.Facts.Add(FString::Printf(TEXT("Spectral class %s"), StarClassName(Class)));
 		R.Facts.Add(FString::Printf(TEXT("Diameter %.2f solar, photosphere ~%d K"), S->RadiusKm / 695700.f, StarTemperatureK(Class)));
+		// Its activity (Aurora.h), as its worlds' auroras answer to it.
+		const FStarActivity Act = Sys ? Sys->StarActivityOf(Sys->Companion != S) : FStarActivity();
+		const double Now = UGameClockSubsystem::Get(A) ? UGameClockSubsystem::Get(A)->GetSeconds() : 0.0;
+		FString Activity = FString::Printf(TEXT("Activity: %s; stellar wind %.2g of the Sun's"), Act.Kind, Act.Wind);
+		if (Act.CycleYears > 0.f)
+		{
+			const float C = Act.CycleAt(Now);
+			Activity += FString::Printf(TEXT(", a %.0f-year cycle %s"), Act.CycleYears, C > 0.6f ? TEXT("near its maximum") : C < -0.6f ? TEXT("near its minimum") : C > 0.f ? TEXT("rising") : TEXT("falling"));
+		}
+		if (Act.FlaresPerDay >= 1.f) { Activity += FString::Printf(TEXT(", %.0f flares a day"), Act.FlaresPerDay); }
+		R.Facts.Add(Activity);
 	}
 	// What else it is: young in its disk, or a dying star's core in the shells it shed.
 	if (S->bYoung)
