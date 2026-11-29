@@ -348,6 +348,10 @@ void AStarBody::SetBeyondHorizon(bool bBeyond)
 	if (Body) { Body->SetVisibility(!bBeyond && !bBlackHole && !UsesSurface()); }
 	if (Surface) { Surface->SetTerrainVisible(!bBeyond && UsesSurface()); }
 	if (Corona) { Corona->SetVisibility(!bBeyond && !bBlackHole); }
+	// The ejecta hangs off the body, whose hiding does not reach it, and a star with surroundings keeps its actor shown:
+	// left to the next tick, a jump out of a close pair's system carried the white dwarf's ejecta 20 ly off, drawn, in
+	// the frame the world shifted (the GPU precision ensure). Switched with the body, before the floating origin moves it.
+	if (Ejecta) { Ejecta->SetVisibility(!bBeyond && !bBlackHole); }
 	if (bBlackHole && LensVolume) { LensVolume->SetVisibility(true); }
 	// (A young star's disk and jets, and a shell, stay: they are placed for the camera, PlaceSurroundings.)
 	if (bYoung && Disk && JetNorth && JetSouth) { Disk->SetVisibility(true); JetNorth->SetVisibility(true); JetSouth->SetVisibility(true); }

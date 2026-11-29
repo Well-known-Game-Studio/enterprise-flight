@@ -3272,6 +3272,19 @@ void AStarshipPawn::ProcessDebugCommand()
 					P->IsVisible() ? 1 : 0, P->GetOwner() && P->GetOwner()->IsHidden() ? 1 : 0);
 			}
 		}
+		// Lights build GPU matrices of their own (their scene info is not a primitive's): any with scene info out there too.
+		for (TObjectIterator<ULightComponent> It; It; ++It)
+		{
+			ULightComponent* Lc = *It;
+			if (!Lc || Lc->GetWorld() != GetWorld() || !Lc->IsRegistered() || !Lc->SceneProxy) { continue; }
+			const double D = Lc->GetComponentLocation().GetAbsMax();
+			if (D <= SlonkMaterials::RenderHorizonCm * 2.0) { continue; }
+			if (++N <= 40)
+			{
+				UE_LOG(LogTemp, Log, TEXT("farprims: light %s %s on %s at %.3g cm (visible %d, owner hidden %d)"), *Lc->GetClass()->GetName(), *Lc->GetName(), *GetNameSafe(Lc->GetOwner()), D,
+					Lc->IsVisible() ? 1 : 0, Lc->GetOwner() && Lc->GetOwner()->IsHidden() ? 1 : 0);
+			}
+		}
 		UE_LOG(LogTemp, Log, TEXT("farprims: %d in all"), N);
 	}
 	else if (Op == TEXT("ring"))
