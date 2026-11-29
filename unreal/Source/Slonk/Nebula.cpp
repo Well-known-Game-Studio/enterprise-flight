@@ -42,6 +42,15 @@ void ANebula::OnConstruction(const FTransform& Transform)
 	ApplyAppearance();
 }
 
+void ANebula::PreRegisterAllComponents()
+{
+	Super::PreRegisterAllComponents();
+	// The floating origin hides a cloud that crosses the horizon only when it shifts the world, so one made out there
+	// afterwards (the nebula a giant is given when its system is revealed on arrival) was drawn where the GPU cannot hold
+	// its place. As the stars and worlds do: hidden before any scene proxy can exist (see IFarBody).
+	SetBeyondHorizon(IsLocationBeyondHorizon(PreRegistrationLocation(this)));
+}
+
 void ANebula::BeginPlay()
 {
 	Super::BeginPlay();

@@ -1834,9 +1834,11 @@ void AStarshipPawn::UpdateCameras(float DeltaTime)
 		const float Pitch = 8.f * FMath::Sin(OrbitAngle * 0.02f);
 		OrbitPivot->SetRelativeRotation(FRotator(Pitch, OrbitAngle, 0.f));
 		const float OrbitDistance = LengthCm * CinematicDistanceFactor * (1.f + 0.4f * Streak);
-		const FVector OrbitOffset(-OrbitDistance, 0.0, OrbitDistance * 0.18);
+		FVector OrbitOffset(-OrbitDistance, 0.0, OrbitDistance * 0.18);
+		FRotator OrbitRot = (-OrbitOffset).Rotation();
+		LiftCameraOffGround(OrbitOffset, OrbitRot, OrbitOffset.Size(), DeltaTime);
 		CinematicCamera->SetRelativeLocation(OrbitOffset + ShakeOffset * Amp * LengthCm * 0.005f);
-		CinematicCamera->SetRelativeRotation((-OrbitOffset).Rotation() + FRotator(0.f, 0.f, ShakeRoll * 0.3f));
+		CinematicCamera->SetRelativeRotation(OrbitRot + FRotator(0.f, 0.f, ShakeRoll * 0.3f));
 		CinematicCamera->SetFieldOfView(CinematicFOV + 6.f * Flash);
 		break;
 	}
@@ -1870,12 +1872,38 @@ void AStarshipPawn::UpdateCameras(float DeltaTime)
 		}
 		default: Off = FVector(0.0, 0.0, -D); Rot = FRotator(90.f, 0.f, 0.f); break;
 		}
+		// Aimed at the ship's middle (the stern view at its door), from wherever the ground lets it stand.
+		LiftCameraOffGround(Off, Rot, CameraMode == EStarshipCameraMode::Stern ? 0.28 * D : (double)D, DeltaTime);
 		CinematicCamera->SetRelativeLocation(Off + ShakeOffset * Amp * LengthCm * 0.005f);
 		CinematicCamera->SetRelativeRotation(Rot + FRotator(0.f, 0.f, ShakeRoll * 0.3f));
 		CinematicCamera->SetFieldOfView(CinematicFOV + 6.f * Flash);
 		break;
 	}
 	}
+}
+
+bool AStarshipPawn::LiftCameraOffGround(FVector& Off, FRotator& Rot, double AimDistCm, float DeltaTime)
+{
+	// The terrain chunks carry no collision, so nothing stops a camera standing off the ship from being inside the
+	// ground: off the port beam beside a cliff, under a ship hovering low. As the chase arm's pivot is lifted, the lens is
+	// raised along the world's radial to clear the surface by a few tens of metres, turned to look where it looked; the
+	// lift lets go only as fast as the clearance allows, so a camera crossing broken ground does not bob.
+	const APlanetBody* Ground = Movement ? Cast<APlanetBody>(Movement->GroundBody.Get()) : nullptr;
+	if (!Ground || !OrbitPivot) { OutsideCameraLiftCm = 0.0; return false; }
+	const FTransform& Pivot = OrbitPivot->GetComponentTransform();
+	const FVector Cam = Pivot.TransformPosition(Off);
+	const FVector Rv = Cam - Ground->GetActorLocation();
+	const double Dist = Rv.Size();
+	if (Dist <= 1.0) { return false; }
+	const FVector Radial = Rv / Dist;
+	const double Need = FMath::Max(0.0, Ground->GetSurfaceRadiusCm(Cam) + FMath::Max(GetShipLengthCm() * 0.15, 200.0) - Dist);
+	OutsideCameraLiftCm = Need >= OutsideCameraLiftCm ? Need : FMath::Max(Need, OutsideCameraLiftCm * (1.0 - FMath::Min(2.0 * DeltaTime, 1.0)));
+	if (OutsideCameraLiftCm <= 1.0) { OutsideCameraLiftCm = 0.0; return false; }
+	const FVector Aim = Pivot.TransformPosition(Off + Rot.Vector() * AimDistCm);
+	const FVector Lifted = Cam + Radial * OutsideCameraLiftCm;
+	Off = Pivot.InverseTransformPosition(Lifted);
+	Rot = Pivot.InverseTransformVectorNoScale(Aim - Lifted).Rotation();
+	return true;
 }
 
 void AStarshipPawn::SetStarFieldFade(float Fade)
@@ -3149,10 +3177,14 @@ void AStarshipPawn::ProcessDebugCommand()
 		if (Args.Num() > 1 && H && H->GetNavTargetInfo(Info) && Info.Actor)
 		{
 			const FVector T = Info.Actor->GetActorLocation();
-			FVector Flat = GetActorLocation() - T; Flat.Z = 0.0;
-			Flat = Flat.IsNearlyZero() ? FVector::ForwardVector : Flat.GetSafeNormal();
+			// (jump <radii> <degrees> axis: the degrees above the star's own equator instead, its disk's plane: a young
+			// star's axis is tipped anyhow, so from the planets' plane its disk may be seen edge-on.)
+			const AStarBody* AxisStar = ArgStr(3) == TEXT("axis") ? Cast<AStarBody>(Info.Actor) : nullptr;
+			const FVector Pole = AxisStar ? AxisStar->GetActorUpVector() : FVector::UpVector;
+			FVector Flat = GetActorLocation() - T; Flat -= Pole * FVector::DotProduct(Flat, Pole);
+			Flat = Flat.IsNearlyZero() ? FVector::CrossProduct(Pole, FVector::RightVector).GetSafeNormal() : Flat.GetSafeNormal();
 			const double E = FMath::DegreesToRadians((double)Arg(2, 0.f));
-			SetActorLocation(T + (Flat * FMath::Cos(E) + FVector::UpVector * FMath::Sin(E)) * (Info.RadiusCm * 1000.0));
+			SetActorLocation(T + (Flat * FMath::Cos(E) + Pole * FMath::Sin(E)) * (Info.RadiusCm * 1000.0));
 			const float Was = StarJumpStandoffRadii;
 			StarJumpStandoffRadii = Arg(1, 1.5f);
 			JumpToActor(Info.Actor, Info.RadiusCm, StarJumpStandoffRadii);
@@ -3242,6 +3274,19 @@ void AStarshipPawn::ProcessDebugCommand()
 			{
 				UE_LOG(LogTemp, Log, TEXT("farprims: %s %s on %s at %.3g cm (visible %d, owner hidden %d)"), *P->GetClass()->GetName(), *P->GetName(), *GetNameSafe(P->GetOwner()), D,
 					P->IsVisible() ? 1 : 0, P->GetOwner() && P->GetOwner()->IsHidden() ? 1 : 0);
+			}
+		}
+		// Lights build GPU matrices of their own (their scene info is not a primitive's): any with scene info out there too.
+		for (TObjectIterator<ULightComponent> It; It; ++It)
+		{
+			ULightComponent* Lc = *It;
+			if (!Lc || Lc->GetWorld() != GetWorld() || !Lc->IsRegistered() || !Lc->SceneProxy) { continue; }
+			const double D = Lc->GetComponentLocation().GetAbsMax();
+			if (D <= SlonkMaterials::RenderHorizonCm * 2.0) { continue; }
+			if (++N <= 40)
+			{
+				UE_LOG(LogTemp, Log, TEXT("farprims: light %s %s on %s at %.3g cm (visible %d, owner hidden %d)"), *Lc->GetClass()->GetName(), *Lc->GetName(), *GetNameSafe(Lc->GetOwner()), D,
+					Lc->IsVisible() ? 1 : 0, Lc->GetOwner() && Lc->GetOwner()->IsHidden() ? 1 : 0);
 			}
 		}
 		UE_LOG(LogTemp, Log, TEXT("farprims: %d in all"), N);

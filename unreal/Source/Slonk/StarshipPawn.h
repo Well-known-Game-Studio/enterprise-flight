@@ -748,6 +748,11 @@ private:
 	 */
 	bool SnapToHull(FVector& Pos, FVector& Dir, float Radius) const;
 	void UpdateCameras(float DeltaTime);
+	/** Keeps an outside camera (one of the fixed views, or the cinematic orbit) above the ground of the world below:
+	 *  Off and Rot are its place and turn in OrbitPivot's frame, aimed at a point AimDistCm along Rot. Where the lens
+	 *  would sit under the surface it is raised along the world's radial until it clears it and turned to that same
+	 *  point; the lift lets go only as fast as the clearance allows. True when the camera was moved. */
+	bool LiftCameraOffGround(FVector& Off, FRotator& Rot, double AimDistCm, float DeltaTime);
 	void UpdateWarpEffects(float DeltaTime);
 	void UpdateHullGlow(float DeltaTime);
 	void AttachStreaksToActiveCamera();
@@ -826,6 +831,8 @@ private:
 	float ShakeAmplitude = 0.f;
 	float ShakeTime = 0.f;
 	float OrbitAngle = 0.f;
+	/** How far (cm) the fixed or cinematic camera is raised along the radial to stay above the ground. */
+	double OutsideCameraLiftCm = 0.0;
 	float ChaseArmBaseLength = 0.f;
 	FVector ChaseArmBaseSocketOffset = FVector::ZeroVector;
 	int32 LastTorpedoesFired = 0;

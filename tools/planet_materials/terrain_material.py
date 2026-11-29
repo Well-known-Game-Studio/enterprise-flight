@@ -393,7 +393,11 @@ float cn = 0, cnorm = 0, camp = 1.0;
     float v = lerp(lerp(lerp(h[0], h[1], fr.x), lerp(h[2], h[3], fr.x), fr.y), lerp(lerp(h[4], h[5], fr.x), lerp(h[6], h[7], fr.x), fr.y), fr.z);
     cn += (v - 0.5) * camp; cnorm += camp; camp *= 0.5;
 }
-cn = cn / cnorm + 0.5;
+// The patches repeat with the noise period (about 10.5 km); from far enough off that a period is a few tens of pixels the
+// repeat reads as a woven grid laid over the whole world (an icy moon from orbit showed it, its ice letting a share of
+// the soil through), so they fade to their mean as the period shrinks on screen: whole within about 6 km, gone past 26 km.
+float cfade = saturate(NoisePeriodCm / (dist * 0.0045) / 30.0 - 0.3);
+cn = cn / cnorm * cfade + 0.5;
 
 // Layers.
 float steep = saturate(slope * 7.0 - 0.15);
