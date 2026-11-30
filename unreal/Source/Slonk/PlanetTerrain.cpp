@@ -504,6 +504,8 @@ namespace SlonkTerrain
 	{
 		FPlanetTerrainSample Out;
 		// The structure stops at the refinement's first wavelength whatever the caller asks for.
+		// (The wavelength asked kept for the land model's rivers, which are cut narrower than the structure's own detail.)
+		const double AskedWavelengthCm = MinWavelengthCm;
 		MinWavelengthCm = FMath::Max(MinWavelengthCm, RefineStartCm);
 		const double R = P.RadiusCm;
 		const double CS = FMath::Max((double)P.ContinentScale, 0.1);
@@ -923,6 +925,15 @@ namespace SlonkTerrain
 			const double Worn = HeightCm + P.Land->DeltaAt(Dir, MinWavelengthCm);
 			HeightCm = HeightCm >= 0.0 && !P.bAirless ? FMath::Max(Worn, FMath::Min(HeightCm, 50.0)) : Worn;
 		}
+		// Its lakes and rivers, where the model holds them (FLandModel::WaterAt), as fine as the sample asked: the valleys
+		// eased to their floodplains, the channels cut, and the water's level where it stands.
+		FLandWater LandWater;
+		if (P.Land.IsValid() && P.Land->HasWater() && !P.bAirless)
+		{
+			LandWater = P.Land->WaterAt(Dir, AskedWavelengthCm, HeightCm);
+			HeightCm = LandWater.GroundCm;
+			Banks = FMath::Max(Banks, (double)LandWater.Banks);
+		}
 		Out.GroundCm = HeightCm;
 		Out.bWater = !P.bAirless && HeightCm < 0.0;
 		Out.HeightCm = HeightCm;
@@ -933,6 +944,12 @@ namespace SlonkTerrain
 			// Bed below the water line: the surface sits a fixed distance under the undisturbed floor.
 			Out.bWater = true;
 			Out.WaterCm = HeightCm + River * RiverBedCm - RiverSurfaceCm;
+		}
+		if (LandWater.bWater)
+		{
+			Out.bWater = true;
+			Out.WaterCm = LandWater.LevelCm;
+			Out.River = FMath::Max(Out.River, LandWater.River);
 		}
 
 		// ---- biome ----

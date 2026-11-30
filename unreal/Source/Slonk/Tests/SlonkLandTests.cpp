@@ -492,8 +492,11 @@ bool FSlonkLandErosionTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("an icy world's methane cut %.0f m at most, its channels %.0f m below their banks (%d cells)"), TitanDeepest / 100.0, TitanIncise / 100.0, TitanHi));
 	TestTrue(TEXT("a world with no solvent left as it was, with no rivers or lakes"), !Md->bAnyDelta && Md->Flow.Num() == 0 && Md->Lake.Num() == 0 && !SlonkLand::Wears(Dry));
 	TestTrue(TEXT("an icy world's ice cut by its methane"), Mt->bAnyDelta && TitanDeepest > 5.0e3 && TitanHi > 5 && TitanIncise > 0.0);
-	// The field reads the worn land: at cells' middles, the structure is lowered by the cell's change.
-	FPlanetTerrainParams Worn = P; Worn.Land = M;
+	// The field reads the worn land: at cells' middles, the structure is lowered by the cell's change (the land alone: its
+	// rivers and lakes are Slonk.Land.Water's).
+	TSharedRef<FLandModel, ESPMode::ThreadSafe> LandOnly = MakeShared<FLandModel, ESPMode::ThreadSafe>(*M);
+	LandOnly->WaterNear.Reset();
+	FPlanetTerrainParams Worn = P; Worn.Land = LandOnly;
 	double Off = 0.0; int32 Checked = 0;
 	for (int32 i = 0; i < 400; ++i)
 	{
@@ -544,8 +547,9 @@ bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 	const bool bRead = SlonkLand::Unpack(Bytes, Fp, R);
 	const double T3 = FPlatformTime::Seconds();
 	const bool bSame = bRead && R.N == M->N && R.Delta == M->Delta && R.Flow == M->Flow && R.Lake == M->Lake && R.Rock == M->Rock
-		&& R.Mips.Num() == M->Mips.Num() && R.bAnyDelta == M->bAnyDelta && R.RadiusCm == M->RadiusCm && R.DeltaStep == M->DeltaStep;
-	const double Held = (double)M->Delta.Num() * (4 + 1 + 4 + 4);
+		&& R.Mips.Num() == M->Mips.Num() && R.bAnyDelta == M->bAnyDelta && R.RadiusCm == M->RadiusCm && R.DeltaStep == M->DeltaStep
+		&& R.Down == M->Down && R.Surface == M->Surface && R.WaterNear == M->WaterNear && R.HasWater();
+	const double Held = (double)M->Delta.Num() * (4 + 1 + 4 + 4 + 1 + 4);
 	AddInfo(FString::Printf(TEXT("a world's model (6 x %d x %d) worn in %.1f s; packed in %.2f s to %.2f MB, %.1f%% of the %.1f MB it holds; read back in %.2f s, %s"),
 		N, N, T1 - T0, T2 - T1, Bytes.Num() / 1048576.0, 100.0 * Bytes.Num() / Held, Held / 1048576.0, T3 - T2, bSame ? TEXT("the same bit for bit") : TEXT("NOT the same")));
 	TestTrue(TEXT("a model packed and read back the same, in a few MB"), bSame && Bytes.Num() < 8 * 1048576);
@@ -561,6 +565,8 @@ bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 	FLandModel X;
 	TestFalse(TEXT("bytes of another fingerprint not read"), SlonkLand::Unpack(Bytes, Fp + 1, X));
 	TestFalse(TEXT("bytes cut short not read"), SlonkLand::Unpack(Cut, Fp, X));
+	// (The decompressor may say so itself before the cells' hash does.)
+	AddExpectedMessagePlain(TEXT("Failed to uncompress memory"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 0);
 	TestFalse(TEXT("broken bytes not read"), SlonkLand::Unpack(Bad, Fp, X));
 	// The disk, in a folder of the test's own: three small models kept a minute apart, the third past the size kept for
 	// two, so the first goes; the second read back.
@@ -584,6 +590,155 @@ bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 		SmallBytes.Num() / 1024, bKept ? TEXT("all three") : TEXT("NOT all"), bFirstGone ? TEXT("let go of") : TEXT("KEPT"), bBack ? TEXT("read back") : TEXT("NOT read back")));
 	TestTrue(TEXT("models kept on the disk and read back, the longest unvisited let go of"), bKept && bFirstGone && bBack);
 	IFileManager::Get().DeleteDirectory(*Dir, false, true);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkLandWaterTest, "Slonk.Land.Water", SLONK_TEST_FLAGS)
+bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
+{
+	// The lakes and rivers on a worn Earth-like world's land (6 x 256 x 256): each lake's hollow under water at its level;
+	// each great river wet across its course, about as wide as its flow makes it, its water between its cells' levels
+	// and its level falling all the way down; none of a river cut where the sample is coarser than it; the land far from
+	// any water as the wear left it; and what a sample by a river costs.
+	using namespace SlonkLandTestHelpers;
+	FPlanetTerrainParams P = LandTestEarth();
+	P.Solvent = (uint8)ESolvent::Water;
+	const int32 N = 256, NC = 6 * N * N;
+	TSharedRef<FLandModel, ESPMode::ThreadSafe> M = SlonkLand::Build(P, N);
+	SlonkLand::Erode(*M, P);
+	FPlanetTerrainParams Wet = P; Wet.Land = M;
+	// The same worn land without its water.
+	TSharedRef<FLandModel, ESPMode::ThreadSafe> Bare = MakeShared<FLandModel, ESPMode::ThreadSafe>(*M);
+	Bare->WaterNear.Reset();
+	FPlanetTerrainParams Dry = P; Dry.Land = Bare;
+	// The lakes: at each lake cell's middle, water at the lake's level where it is deep (50 m or more over the cells); a
+	// shallow one over hills finer than its cells is a lake among islands, its water at the lake's level all the same.
+	int32 Deep = 0, DeepWet = 0, Shallow = 0, ShallowWet = 0, OffLevel0 = 0;
+	for (int32 C = 0; C < NC; ++C)
+	{
+		if (M->Lake[C] < 500.f || M->Ground0[C] < 0.f) { continue; }
+		const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(Wet, M->CellDir(C / (N * N), C % N, (C % (N * N)) / N), 0.0);
+		const bool bDeep = M->Lake[C] >= 5000.f;
+		(bDeep ? Deep : Shallow) += 1;
+		if (!S.bWater) { continue; }
+		(bDeep ? DeepWet : ShallowWet) += 1;
+		OffLevel0 += FMath::Abs(S.WaterCm - M->Surface[C]) < 1.0 ? 0 : 1;
+	}
+	AddInfo(FString::Printf(TEXT("lake cells 50 m deep or more: %d of %d under water; 5 to 50 m: %d of %d; %d of them not at the lake's level"), DeepWet, Deep, ShallowWet, Shallow, OffLevel0));
+	TestTrue(TEXT("each deep lake's hollow under water at its level"), Deep > 20 && DeepWet >= Deep * 0.9 && OffLevel0 == 0 && ShallowWet >= Shallow / 2);
+	// The great rivers (500 m3/s and more, between two land cells): across each one's course halfway down its reach. (By a
+	// lake a river's level is raised to the lake's as it leaves it: its level is not checked there.) And no wall of water:
+	// no water standing beside land more than 2 m under its level.
+	int32 Rivers = 0, Crossed = 0, Uphill = 0, OffLevel = 0, CoarseCut = 0, Measured = 0, RiverWalls = 0;
+	double WidthRatio = 0.0;
+	for (int32 C = 0; C < NC; ++C)
+	{
+		if (!M->IsRiver(C) || M->DischargeM3s(C) < 500.0) { continue; }
+		const int32 R = M->DownOf(C);
+		if (M->Lake[C] >= 100.f || M->Lake[R] >= 100.f || M->DownOf(R) < 0) { continue; }
+		bool bByLake = false;
+		for (int32 K = 0; K < 8; ++K) { bByLake |= M->Lake[M->Neighbour(C, K)] >= 100.f || M->Lake[M->Neighbour(R, K)] >= 100.f; }
+		++Rivers;
+		Uphill += M->Surface[R] <= M->Surface[C] ? 0 : 1;
+		const double Wd = 300.0 * FMath::Sqrt(M->DischargeM3s(C));
+		const FVector Mid = M->RiverPoint(C, 0.5);
+		const FVector Across = FVector::CrossProduct(Mid, (M->RiverPoint(C, 0.55) - M->RiverPoint(C, 0.45)).GetSafeNormal()).GetSafeNormal();
+		int32 WetRun = 0, CoarseWet = 0, CoarseDry = 0;
+		FPlanetTerrainSample Last;
+		for (int32 k = 0; k <= 80; ++k)
+		{
+			const FVector D = (Mid + Across * ((-3.0 + 6.0 * k / 80.0) * Wd / P.RadiusCm)).GetSafeNormal();
+			const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(Wet, D, 0.0);
+			if (S.bWater && S.WaterCm > 0.0)
+			{
+				++WetRun;
+				// (The field's own canyon rivers are water of their own.)
+				const bool bOff = !bByLake && S.Canyon < 0.05f && (S.WaterCm < M->Surface[R] - 30.0 || S.WaterCm > M->Surface[C] + 30.0);
+				OffLevel += bOff ? 1 : 0;
+			}
+			if (k > 0 && S.bWater != Last.bWater)
+			{
+				const FPlanetTerrainSample& Water = S.bWater ? S : Last, & Land = S.bWater ? Last : S;
+				RiverWalls += Water.WaterCm > 0.0 && Land.HeightCm < Water.WaterCm - 200.0 ? 1 : 0;
+			}
+			Last = S;
+			const FPlanetTerrainSample Cw = SlonkTerrain::SampleStructure(Wet, D, 4.0 * Wd), Cd = SlonkTerrain::SampleStructure(Dry, D, 4.0 * Wd);
+			CoarseWet += Cw.bWater && Cw.River > 0.01f ? 1 : 0;
+			CoarseDry += Cd.bWater && Cd.River > 0.01f ? 1 : 0;
+		}
+		if (WetRun > 0) { ++Crossed; WidthRatio += WetRun * (6.0 / 80.0); ++Measured; }
+		CoarseCut += CoarseWet > CoarseDry ? 1 : 0;
+	}
+	WidthRatio /= FMath::Max(Measured, 1);
+	// Out from the deep lakes' middles, four ways a cell and a half in 100 m steps: no wall of water at their shores.
+	int32 LakeLines = 0, LakeWalls = 0, Rapids = 0;
+	for (int32 C = 0; C < NC && LakeLines < 400; C += 7)
+	{
+		if (M->Lake[C] < 5000.f || M->Ground0[C] < 0.f) { continue; }
+		const FVector Mid = M->CellDir(C / (N * N), C % N, (C % (N * N)) / N);
+		const FVector E1 = FVector::CrossProduct(Mid, FVector::ZAxisVector).GetSafeNormal(), E2 = FVector::CrossProduct(Mid, E1);
+		for (const FVector& Way : { E1, E2, -E1, -E2 })
+		{
+			++LakeLines;
+			FPlanetTerrainSample Last;
+			const int32 Steps = FMath::CeilToInt32(1.5 * P.RadiusCm * UE_DOUBLE_PI / (2.0 * N) / 1.0e4);
+			for (int32 k = 0; k <= Steps; ++k)
+			{
+				const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(Wet, (Mid + Way * (k * 1.0e4 / P.RadiusCm)).GetSafeNormal(), 0.0);
+				if (k > 0 && S.bWater != Last.bWater)
+				{
+					const FPlanetTerrainSample& Water = S.bWater ? S : Last, & Land = S.bWater ? Last : S;
+					const bool bWall = Water.WaterCm > 0.0 && Land.HeightCm < Water.WaterCm - 200.0;
+					// (A lake's shore; a steep stream meeting a lower river's valley is a rapid, counted apart.)
+					const bool bLakeWater = Water.River < 0.01f && FMath::Abs(Water.WaterCm - M->Surface[C]) < 100.0;
+					Rapids += bWall && !bLakeWater ? 1 : 0;
+					LakeWalls += bWall && bLakeWater ? 1 : 0;
+				}
+				Last = S;
+			}
+		}
+	}
+	AddInfo(FString::Printf(TEXT("%d great rivers: %d wet across their course, %.2f of their flow's width wide on the mean; %d running uphill, %d samples off their level; %d cut coarser than they are; %d walls of water"),
+		Rivers, Crossed, WidthRatio, Uphill, OffLevel, CoarseCut, RiverWalls));
+	AddInfo(FString::Printf(TEXT("%d lines out from deep lakes: %d walls of water at their shores (and %d rapids where a stream meets a lower valley)"), LakeLines, LakeWalls, Rapids));
+	TestTrue(TEXT("each great river wet across its course"), Rivers > 50 && Crossed >= Rivers * 0.95);
+	TestTrue(TEXT("about as wide as its flow makes it"), WidthRatio > 0.6 && WidthRatio < 1.6);
+	TestTrue(TEXT("its water between its cells' levels, its level falling all the way"), Uphill == 0 && OffLevel == 0);
+	TestEqual(TEXT("no river cut where the sample is coarser than it"), CoarseCut, 0);
+	TestTrue(TEXT("no wall of water beside a river or a lake"), RiverWalls == 0 && LakeLines > 100 && LakeWalls == 0);
+	// Far from any water, the land as the wear left it.
+	int32 Far = 0, Moved = 0;
+	for (int32 i = 0; i < 4000; ++i)
+	{
+		const FVector D = LandTestDir(i, 4000);
+		if (M->WaterNear[M->CellAt(D)] != 0) { continue; }
+		++Far;
+		const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(Wet, D, 0.0), B = SlonkTerrain::SampleStructure(Dry, D, 0.0);
+		Moved += A.HeightCm != B.HeightCm || A.bWater != B.bWater ? 1 : 0;
+	}
+	// What a sample costs by a river, against one far from water.
+	double NearT = 0.0, FarT = 0.0;
+	{
+		int32 Done = 0;
+		const double T0 = FPlatformTime::Seconds();
+		for (int32 C = 0; C < NC && Done < 3000; ++C)
+		{
+			if (!M->IsRiver(C)) { continue; }
+			SlonkTerrain::SampleStructure(Wet, M->RiverPoint(C, 0.5), 100.0);
+			++Done;
+		}
+		NearT = (FPlatformTime::Seconds() - T0) / FMath::Max(Done, 1);
+		const double T1 = FPlatformTime::Seconds();
+		for (int32 C = 0, Got = 0; C < NC && Got < 3000; ++C)
+		{
+			if (!M->IsRiver(C)) { continue; }
+			SlonkTerrain::SampleStructure(Dry, M->RiverPoint(C, 0.5), 100.0);
+			++Got;
+		}
+		FarT = (FPlatformTime::Seconds() - T1) / FMath::Max(Done, 1);
+	}
+	AddInfo(FString::Printf(TEXT("%d places far from any water: %d moved; a sample by a river %.1f us, the same without its water %.1f us"), Far, Moved, NearT * 1e6, FarT * 1e6));
+	TestTrue(TEXT("the land far from any water as the wear left it"), Far > 500 && Moved == 0);
 	return true;
 }
 
