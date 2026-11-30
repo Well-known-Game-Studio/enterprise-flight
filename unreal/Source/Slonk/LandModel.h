@@ -91,6 +91,8 @@ struct SLONK_API FLandModel
 	/** Delta averaged over 2 x 2 cells, then 4 x 4, and so on while a face's edge halves evenly down to 4 cells: what a
 	 *  far, coarse chunk reads, so a change finer than its vertices never aliases into it (UpdateMips makes them). */
 	TArray<TArray<float>> Mips;
+	/** The step its change is kept in, cm (SlonkLand::Quantize): a decimetre, coarser where the land is cut deeper. */
+	float DeltaStep = 10.f;
 	/** The world's radius, cm: a cell's size, against the shortest wavelength a sample wants (0: always the full detail). */
 	double RadiusCm = 0.0;
 	/** Whether any cell's Delta is not 0: a model without leaves the field as it was, and is not read. */
@@ -172,4 +174,21 @@ namespace SlonkLand
 	 *  lakes in Flow and Lake: both empty on a world nothing wears, which is left as it was. Off the game thread;
 	 *  deterministic. */
 	SLONK_API void Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosionSettings& S = FErosionSettings());
+	/** Rounds a model's change, flow and lakes to the steps it is kept on disk in (its change a decimetre's, or coarser
+	 *  where it is cut deeper; its flow a 1024th of a doubling; its lakes a decimetre's), so a model read back is the one
+	 *  made. The wear does this itself. */
+	SLONK_API void Quantize(FLandModel& M);
+	/** What a world's model is made from, as one number: its land as the field makes it at a spread of places, what the
+	 *  wear reads beside it, the grid, the wear's settings and the model's version. A model kept under it is the one the
+	 *  world would make. */
+	SLONK_API uint64 Fingerprint(const FPlanetTerrainParams& P, int32 N, const FErosionSettings& S = FErosionSettings());
+	/** A worn model packed for the disk (LandCache.cpp), and read back: false where the bytes are not a model of that
+	 *  fingerprint and this version. */
+	SLONK_API void Pack(const FLandModel& M, uint64 Fingerprint, TArray<uint8>& Out);
+	SLONK_API bool Unpack(const TArray<uint8>& In, uint64 Fingerprint, FLandModel& Out);
+	/** Where a world's model is kept (Saved/LandCache/<fingerprint>.land, or in Dir); reading it back (and marking it visited),
+	 *  and keeping one, letting go of the longest unvisited there past MaxBytes in all (0: no limit). */
+	SLONK_API FString CachePath(uint64 Fingerprint, const FString& Dir = FString());
+	SLONK_API bool LoadCached(uint64 Fingerprint, FLandModel& Out, const FString& Dir = FString());
+	SLONK_API bool SaveCached(const FLandModel& M, uint64 Fingerprint, int64 MaxBytes, const FString& Dir = FString());
 }

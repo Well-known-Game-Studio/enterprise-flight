@@ -1,3 +1,6 @@
+// Slonk - each world's rock and its stored land model (LandModel.h). (The worlds' worn models are kept on the disk:
+// any change to the rock's rules or to how a model is read must raise LandCacheVersion in LandCache.cpp.)
+
 #include "LandModel.h"
 #include "PlanetBody.h"
 #include "Async/ParallelFor.h"

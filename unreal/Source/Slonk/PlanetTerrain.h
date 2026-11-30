@@ -47,7 +47,9 @@ enum class EGeology : uint8
 	Count
 };
 
-/** Everything the height function needs, derived from the planet's style once per planet. */
+/** Everything the height function needs, derived from the planet's style once per planet. (Any setting added here must be
+ *  added to SlonkLand::Fingerprint too, in LandCache.cpp, or the worn land models kept on the disk are read back for land
+ *  they were not made for.) */
 struct FPlanetTerrainParams
 {
 	/** Shifts the whole noise field so two planets with the same style share no coastline. */
@@ -216,6 +218,9 @@ namespace SlonkTerrain
 	 *  without a geology. What a chunk's skirt has to cover against a neighbour at another level, and what a flier has
 	 *  to clear over the ground it reads. */
 	SLONK_API double GeologyReliefCm(const FPlanetTerrainParams& P, float Geo);
+	/** The field's own version: raised with any change to SampleStructure, Refine, TemperatureN or the snowline that moves a
+	 *  world's land, so the worn land models kept on the disk (LandCache.cpp) for the field as it was are made again. */
+	constexpr uint32 FieldVersion = 1;
 	/** How much of a world's maria lies at a direction, 0..P.Maria: the dark lowland plains its structure sinks. */
 	SLONK_API double MariaAt(const FPlanetTerrainParams& P, const FVector& Dir);
 	/** How hard the bed a canyon's wall shows at a stratum is (FPlanetTerrainSample::Stratum), 0.35..1: a hard bed stands

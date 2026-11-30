@@ -9,6 +9,9 @@
 // stands steeper than any rock rests: talus and slumps are the field's refinement's, finer.) The sea floor holds: it is
 // every river's base, and the sea's surface every river's mouth. What is left is the land's change (the model's Delta),
 // the water gathered at each cell (Flow) and the lakes (Lake).
+//
+// (The worlds' worn models are kept on the disk under their fingerprint: any change to what this makes must raise
+// LandCacheVersion in LandCache.cpp, or the models kept are read back as they were.)
 
 #include "LandModel.h"
 #include "WorldGenome.h"
@@ -248,5 +251,7 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 		M.Flow[C] = Q[C];
 		M.Lake[C] = Sea[C] ? 0.f : FMath::Max(Filled[C] - H[C], 0.f) * 100.f;
 	}
+	// (Kept to the steps a model is stored in, so a world's land is the same made or read back from the disk.)
+	SlonkLand::Quantize(M);
 	M.UpdateMips();
 }
