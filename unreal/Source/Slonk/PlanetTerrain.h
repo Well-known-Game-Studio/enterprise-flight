@@ -176,6 +176,9 @@ struct FPlanetTerrainSample
 	float Badland = 0.f;
 	/** 0..1 the world's own geology here (FPlanetTerrainParams::Geology): 0 everywhere on a world without one. */
 	float Geo = 0.f;
+	/** On land by a lake or a river of the land model's: the level of the water beside it, cm, which the refinement's fine
+	 *  detail thins out toward; 0 elsewhere (the sea's). */
+	double ShoreCm = 0.0;
 	bool bWater = false;
 };
 
@@ -210,7 +213,8 @@ namespace SlonkTerrain
 	 *  structure's slope there as rise over run. Does nothing under water or when MinWavelengthCm is coarser. */
 	SLONK_API void Refine(const FPlanetTerrainParams& P, const FVector& Dir, double SlopeRiseOverRun, double MinWavelengthCm, FPlanetTerrainSample& S);
 
-	/** Just the surface height (cm above the sea-level sphere; the sea itself is 0) at full detail. */
+	/** Just the surface height (cm above the sea-level sphere; the sea itself is 0, a lake or a river its water's level) at
+	 *  full detail. */
 	SLONK_API double SurfaceHeightCm(const FPlanetTerrainParams& P, const FVector& Dir);
 	/** How far a strange world's own geology can stand over or under the ground a coarser sample gives, cm, where its
 	 *  mark is Geo (FPlanetTerrainSample::Geo): a crystal field's prisms on their columns, a spire with a needle on its

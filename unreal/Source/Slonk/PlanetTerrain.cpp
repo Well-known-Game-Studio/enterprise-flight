@@ -933,9 +933,13 @@ namespace SlonkTerrain
 		FLandWater LandWater;
 		if (P.Land.IsValid() && P.Land->HasWater() && !P.bAirless)
 		{
+			const double Before = HeightCm;
 			LandWater = P.Land->WaterAt(Dir, AskedWavelengthCm, HeightCm);
 			HeightCm = LandWater.GroundCm;
 			Banks = FMath::Max(Banks, (double)LandWater.Banks);
+			// (In a valley of the model's rivers, or a lake's, the field's own canyon river gives way: its water stands a fixed
+			// height over a bed the model has reshaped, and would float over the fill.)
+			if (LandWater.Banks > 0.01f || LandWater.Lake > 0.05f || FMath::Abs(HeightCm - Before) > 50.0) { River = 0.0; }
 		}
 		Out.GroundCm = HeightCm;
 		Out.bWater = !P.bAirless && HeightCm < 0.0;
@@ -954,6 +958,7 @@ namespace SlonkTerrain
 			Out.WaterCm = LandWater.LevelCm;
 			Out.River = FMath::Max(Out.River, LandWater.River);
 		}
+		else if (!Out.bWater) { Out.ShoreCm = LandWater.ShoreCm; }
 
 		// ---- biome ----
 		const double Hr = FMath::Clamp(HeightCm / FMath::Max(P.ReliefCm, 1.0), 0.0, 1.0);
@@ -1214,8 +1219,9 @@ namespace SlonkTerrain
 			default: break;
 			}
 		}
-		// Keep the coast where it is: the refinement fades out over the first few metres above the sea.
-		if (!P.bAirless) { Add *= SmoothStep(0.0, 600.0, S.HeightCm); }
+		// Keep the coast where it is: the refinement fades out over the first few metres above the sea, or above a lake or a
+		// river beside it (ShoreCm), so no dry hollow sinks under the water's level at its edge.
+		if (!P.bAirless) { Add *= SmoothStep(0.0, 600.0, S.HeightCm - S.ShoreCm); }
 		S.HeightCm += Add;
 		S.GroundCm += Add;
 		S.Rock = (float)FMath::Clamp(FMath::Max((double)S.Rock, Rocky * 0.9 + Talus * 0.35), 0.0, 1.0);
@@ -1243,7 +1249,8 @@ namespace SlonkTerrain
 	double SurfaceHeightCm(const FPlanetTerrainParams& P, const FVector& Dir)
 	{
 		const FPlanetTerrainSample S = Sample(P, Dir, 0.0);
-		return FMath::Max(S.HeightCm, 0.0);
+		// (Over water, the water's: a lake's or a river's level, the sea's 0.)
+		return S.bWater ? FMath::Max(S.WaterCm, 0.0) : FMath::Max(S.HeightCm, 0.0);
 	}
 
 	double GeologyReliefCm(const FPlanetTerrainParams& P, float Geo)

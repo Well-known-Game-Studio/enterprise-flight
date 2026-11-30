@@ -79,6 +79,9 @@ struct FLandWater
 	float River = 0.f;
 	float Banks = 0.f;
 	float Lake = 0.f;
+	/** On land by a lake or on a river's floodplain: the level of the water beside it, cm, which the refinement's fine detail
+	 *  thins out toward (0 elsewhere: the sea's). */
+	double ShoreCm = 0.0;
 };
 
 /**
@@ -107,12 +110,15 @@ struct SLONK_API FLandModel
 	TArray<float> Lake;
 	/** After erosion: which neighbour each cell drains to (0..7, as Neighbour counts them; 255 for none: the sea, or a
 	 *  world's lowest cell where it has no sea), and the level the water stands at there, cm: the worn land with its
-	 *  hollows filled (a lake's surface, a river's level; 0 over the sea). */
+	 *  hollows filled (a lake's surface, a river's level; 0 over the sea). A lake's cells all stand at its one level, its
+	 *  spill's (UpdateWater makes them so: the flood tilts a lake a centimetre a ring). */
 	TArray<uint8> Down;
 	TArray<float> Surface;
 	/** Made from those (UpdateWater): whether a river or a lake lies in or beside each cell, so the rest of the world is
 	 *  passed over at a glance. */
 	TArray<uint8> WaterNear;
+	/** Made with it: which neighbour each cell's largest inflow comes from (0..7; 255 for none), its main stem's. */
+	TArray<uint8> UpK;
 	/** Delta averaged over 2 x 2 cells, then 4 x 4, and so on while a face's edge halves evenly down to 4 cells: what a
 	 *  far, coarse chunk reads, so a change finer than its vertices never aliases into it (UpdateMips makes them). */
 	TArray<TArray<float>> Mips;
@@ -167,17 +173,24 @@ struct SLONK_API FLandModel
 	static constexpr double RiverStartM3s = 50.0;
 	/**
 	 * The lakes and rivers at a direction (planet-local, unit), over ground GroundCm (the field's, as worn), as a sample
-	 * whose shortest wavelength is MinWavelengthCm reads them (0: the full detail).
-	 *  - A lake fills its hollow to its level (Surface) wherever the ground lies below it, so its shores follow the land
-	 *    finer than the cells; its edge is held to the lake's own cells and a little past them, where a rim is raised.
+	 * whose shortest wavelength is MinWavelengthCm reads them (0: the full detail). Continuous in the direction wherever
+	 * the land is.
+	 *  - A lake fills its hollow to its one level wherever the ground lies below it (over the field's sea too), so its
+	 *    shores follow the land finer than the cells; its edge is held to the lake's own cells and a little past them,
+	 *    where a rim is raised to just over its level.
 	 *  - A river runs down its cells to the cell each drains to, along a smooth curve through their middles (a cubic
 	 *    through the cell it comes from and the one it goes on to), winding in meanders on its flats. Its width and depth
 	 *    go as its flow (about 3 m x sqrt(Q) wide, 0.35 m x Q^0.4 deep: 20 m and 2 m for 50 m3/s, 700 m and 25 m for
-	 *    50,000). Its level falls along it from its cell's level to the next's (the sea's at its mouth). The land about it is
-	 *    held to its valley: a floodplain just over its level, eight widths and 200 m to a side, and sides rising from it
-	 *    at a slope of 0.35 until they meet the land (cut down to them, or filled up), and its channel is cut into the floor.
+	 *    50,000); they, its meanders and its level all run on from each cell's to the next's along its main stem. Its level
+	 *    falls along it from its cell's level to the next's; it meets a lake at the lake's level, coming in or going out,
+	 *    and into the sea stands no higher than the land about its mouth (four times as high), so it reaches the sea's at
+	 *    the coast. The land about it is held to its valley: a floodplain at its level and a bank over it, eight widths and
+	 *    200 m to a side, and sides rising and falling from the floodplain's edge at a slope of 0.35 until they meet the
+	 *    land (cut down to them, or filled up), faded out between 0.3 and 0.45 of a cell from it; its channel is cut into
+	 *    the floor.
 	 *  - Where the sample is coarser than a river, its channel is not cut (it would alias into the chunk's vertices);
-	 *    coarser than its valley, the valley is left too.
+	 *    coarser than its valley (its floodplain and its sides out to the land there), the valley is left too.
+	 *  - On land by a lake or on a floodplain, the water's level beside it (ShoreCm), for the refinement's fine detail.
 	 * Off the game thread, on every chunk worker; a direction far from any water is passed over at once.
 	 */
 	FLandWater WaterAt(const FVector& Dir, double MinWavelengthCm, double GroundCm) const;
