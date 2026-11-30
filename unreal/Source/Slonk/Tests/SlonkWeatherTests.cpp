@@ -1049,4 +1049,75 @@ bool FSlonkWeatherMovesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWeatherGroundHeldTest, "Slonk.Weather.GroundHeld", SLONK_TEST_FLAGS)
+bool FSlonkWeatherGroundHeldTest::RunTest(const FString& Parameters)
+{
+	// What the ground holds in place (a range's caps, a rain shadow, a desert, a cool sea's deck) goes with the map no
+	// further than where it was made. The map asked for with its ground layer is the map asked for without it; a world
+	// without ground has a layer of 0.5 everywhere; the ground's share is large over part of a world and small over the
+	// rest; and where it is large, the map carried on two hours with that share taken off where it came from and laid
+	// back where its ground is (as the materials and CloudShadeAt read it) agrees with the map made two hours on better
+	// than the map carried on alone, both where the ground holds a share and where the map carried there brought one.
+	using namespace SlonkWeatherTestHelpers;
+	FPlanetTerrainParams P;
+	P.Seed = FVector(3.1, 7.7, 1.3);
+	P.RadiusCm = 6.371e8;
+	P.ReliefCm = SlonkTerrain::ReliefForRadius(0.0016, P.RadiusCm);
+	P.OceanDepthCm = SlonkTerrain::ReliefForRadius(0.0008, P.RadiusCm);
+	P.Mountains = 0.6f; P.Moisture = 0.55f; P.SnowlineCm = 5.0e5;
+	FPlanetWeatherSpec Spec;
+	Spec.Seed = FVector(4.1, 9.3, 2.2);
+	Spec.Fronts = 0.5f;
+	Spec.Circulation = SlonkWeather::Circulate(EarthAir());
+	Spec.bTerrain = true; Spec.Terrain = P;
+	Spec.Ground = MakeShared<FWeatherGround, ESPMode::ThreadSafe>(SlonkWeather::ReadGround(P, true));
+	const int32 W = 1024, H = 512, GW = SlonkWeather::GroundW, GH = SlonkWeather::GroundH;
+	const double T0 = 3.0 * 86400.0, T1 = T0 + 2.0 * 3600.0;
+	TArray<FColor> Map, Flow, Layer, Plain, Later;
+	Spec.Time = T0;
+	SlonkWeather::Generate(Spec, W, H, Map, &Flow, nullptr, &Layer);
+	SlonkWeather::Generate(Spec, W, H, Plain);
+	TestTrue(TEXT("the map asked for with its ground layer is the map asked for without"), Map == Plain);
+	TestEqual(TEXT("the ground layer its own size"), Layer.Num(), GW * GH);
+	FPlanetWeatherSpec Bare = Spec;
+	Bare.bTerrain = false; Bare.Ground.Reset();
+	TArray<FColor> BareMap, BareLayer;
+	SlonkWeather::Generate(Bare, 256, 128, BareMap, nullptr, nullptr, &BareLayer);
+	int32 Off = 0;
+	for (const FColor& Px : BareLayer) { Off += Px.R != 128 || Px.G != 128 ? 1 : 0; }
+	TestTrue(TEXT("a world without ground holds nothing in place"), BareLayer.Num() == GW * GH && Off == 0);
+	int32 Held = 0;
+	for (const FColor& Px : Layer) { Held += FMath::Abs((int32)Px.R - 128) > 10 ? 1 : 0; }
+	const double HeldShare = (double)Held / Layer.Num();
+	Spec.Time = T1;
+	SlonkWeather::Generate(Spec, W, H, Later);
+	const float Adv = (float)(Spec.Circulation.WindRate * (T1 - T0));
+	double ECarried = 0.0, ECorrected = 0.0; int32 Nn = 0;
+	for (int32 Row = 8; Row < H - 8; Row += 2)
+	{
+		for (int32 Col = 0; Col < W; Col += 2)
+		{
+			const FVector Dir = WeatherTexelDir(Col, Row, W, H);
+			float GHere = 0.5f, GWas = 0.5f, Unused = 0.f, MC = 0.f, CC = 0.f, MT = 0.f, CT = 0.f;
+			// (Where the ground holds a share here, and where the map carried here brings one from its own ground: both
+			// halves of the correction.)
+			const FVector Was = SlonkWeather::Drifted(Spec, Dir, -Adv);
+			SlonkWeather::SampleAt(Layer, GW, GH, Dir, GHere, Unused);
+			SlonkWeather::SampleAt(Layer, GW, GH, Was, GWas, Unused);
+			if (FMath::Abs(GHere - 0.5f) < 0.04f && FMath::Abs(GWas - 0.5f) < 0.04f) { continue; }
+			SlonkWeather::SampleAt(Map, W, H, Was, MC, CC);
+			SlonkWeather::SampleAt(Later, W, H, Dir, MT, CT);
+			ECarried += FMath::Abs(MC - MT);
+			ECorrected += FMath::Abs(FMath::Clamp(MC - GWas + GHere, 0.f, 1.f) - MT);
+			++Nn;
+		}
+	}
+	ECarried /= FMath::Max(Nn, 1); ECorrected /= FMath::Max(Nn, 1);
+	AddInfo(FString::Printf(TEXT("the ground holds %.1f%% of the layer's texels by more than 10 of 255; there, two hours on: %.4f off the map made then carried alone, %.4f with the ground's share laid back (%d samples)"),
+		100.0 * HeldShare, ECarried, ECorrected, Nn));
+	TestTrue(TEXT("the ground holds a share of a world, not all of it"), HeldShare > 0.01 && HeldShare < 0.6);
+	TestTrue(TEXT("what the ground holds stays over its ground as the map is carried on"), Nn > 200 && ECorrected < ECarried * 0.85);
+	return true;
+}
+
 #endif

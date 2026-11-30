@@ -570,6 +570,9 @@ public:
 	 *  they carry it now: the radians a wind of 1 has gone since the map was made (its circulation's WindRate times the
 	 *  game seconds since). 0 where the weather does not move. */
 	UTexture2D* GetWeatherDriftMap() const { return WeatherDriftMap; }
+	/** The share of the shown map the ground holds in place (null before the first map): laid back over its ground as
+	 *  the map is carried on. */
+	UTexture2D* GetWeatherGroundMap() const { return WeatherGround; }
 	float GetWeatherAdvect() const;
 	/** Whether the world's weather map moves: it has one asked for, and its circulation has winds to carry it. */
 	bool IsWeatherMoving() const;
@@ -730,6 +733,11 @@ private:
 	UPROPERTY() TObjectPtr<UTexture2D> WeatherMapPrev;
 	UPROPERTY() TObjectPtr<UTexture2D> WeatherFlowPrev;
 	UPROPERTY() TObjectPtr<UTexture2D> WeatherDriftMap;
+	/** The share of the map the ground holds in place (SlonkWeather::Generate's OutGround), not carried with the rest: the
+	 *  shown map's and the one before's, which the shell fades from (two textures turn about), and its pixels. */
+	UPROPERTY() TObjectPtr<UTexture2D> WeatherGround;
+	UPROPERTY() TObjectPtr<UTexture2D> WeatherGroundPrev;
+	TSharedPtr<const FWeatherImage, ESPMode::ThreadSafe> WeatherGroundImage;
 	/** Textures of the maps' size that no map shows now, which the next maps are written into. */
 	UPROPERTY() TArray<TObjectPtr<UTexture2D>> WeatherSpare;
 	/** One instanced mesh per building shape (block, tower, house). */
@@ -794,6 +802,7 @@ private:
 		FPlanetWeatherSpec Spec;
 		TSharedPtr<FWeatherImage, ESPMode::ThreadSafe> Map;
 		TSharedPtr<FWeatherImage, ESPMode::ThreadSafe> Flow;
+		TSharedPtr<FWeatherImage, ESPMode::ThreadSafe> Ground;
 	};
 	TSharedPtr<FWeatherJob, ESPMode::ThreadSafe> WeatherJob;
 	/** The map shown now: its pixels (for the cover over a place, CloudShadeAt) and the game time it was made for; the

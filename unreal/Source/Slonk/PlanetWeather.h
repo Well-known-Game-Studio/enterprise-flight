@@ -309,8 +309,18 @@ namespace SlonkWeather
 	bool StormAt(const TArray<FColor>& Pixels, int32 W, int32 H, const FVector& Dir, float& OutStorm);
 
 	/** Fills Out (W x H, BGRA) with the weather fields over the sphere at the spec's time, row = latitude, in the shell's
-	 *  frame (the weather laid out over the ground turned by GroundYawDeg). Safe off the game thread. */
-	void Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TArray<FColor>& Out, TArray<FColor>* OutFlow = nullptr, FWeatherDebugLayers* OutDebug = nullptr);
+	 *  frame (the weather laid out over the ground turned by GroundYawDeg). Safe off the game thread.
+	 *  OutGround, where given, gets the share of the map the ground holds in place (GroundW x GroundH, the map's layout
+	 *  at a quarter or half its size): what its ranges, rain shadows, deserts and cool seas add to the masses (R) and to
+	 *  the cloud's type (G), as 0.5 + that. Between makings the materials carry the map on with the wind but not this:
+	 *  they take it off the map as it reads where the map was carried from and lay it back where its ground is (SampleAt reads it:
+	 *  its masses are the R share, its cells the G). A map with no ground has a layer of 0.5 everywhere. */
+	void Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TArray<FColor>& Out, TArray<FColor>* OutFlow = nullptr, FWeatherDebugLayers* OutDebug = nullptr,
+		TArray<FColor>* OutGround = nullptr);
+	/** The ground layer's size (Generate's OutGround): a texel about 80 km across on an Earth, finer than the ground grid
+	 *  the weather reads (FWeatherGround). */
+	constexpr int32 GroundW = 512;
+	constexpr int32 GroundH = 256;
 	const TCHAR* ViewName(EWeatherView V);
 	bool ViewNamed(const FString& Name, EWeatherView& Out);
 	/** What a debug view's colours mean, one line for the screen. */
