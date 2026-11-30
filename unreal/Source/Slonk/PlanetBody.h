@@ -862,6 +862,9 @@ private:
 	FStarActivity AuroraStarOverride;
 	float AuroraOrbitOverride = 0.f;
 	float AuroraWindScale = 1.f;
+	/** The spin its look rolled (ResolveStyleFromArchetype), which its field is worked out from whatever the spin is now. */
+	float RolledSpinDegPerSec = 0.f;
+	bool bSpinRolled = false;
 	/** The last line logged for the auroras, so a world resolved again unchanged says nothing new. */
 	FString AuroraLogLine;
 	/** Works out the auroras from the world as it is now (its field from its kind, size and day; its star's wind at its

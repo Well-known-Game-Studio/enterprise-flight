@@ -837,6 +837,10 @@ void APlanetBody::ResolveStyleFromArchetype()
 		// Its weather is laid about the star (the rising air under it), so its clouds' frame holds still with the ground.
 		Style.CloudSpinDegPerSec = 0.f;
 	}
+	// The day it rolled, which its magnetic field is stirred by (ResolveAurora): kept apart from the spin itself, which a
+	// debug command may stop (planetspin) without the world's dynamo stopping with it.
+	RolledSpinDegPerSec = SpinDegPerSec;
+	bSpinRolled = true;
 	RollStorms(Type, Hash);
 	// A giant's bands are its jets, as many as its spin and size fit between the equator and a pole (the Rhines scale):
 	// the painted deck and the weather map's zones and belts both take their number from them. No draw is taken, so
@@ -1219,7 +1223,7 @@ void APlanetBody::ResolveAurora()
 		if (StarActor) { OrbitAu = FVector::Dist(StarActor->GetActorLocation(), GetActorLocation()) / AStarSystem::AuCm; }
 	}
 	if (AuroraOrbitOverride > 0.f) { OrbitAu = AuroraOrbitOverride; }
-	const FMagneticField Field = SlonkAurora::FieldFor(ResolvedArchetype, RadiusKm, SpinDegPerSec, IsTidallyLocked(), Genome.Strangeness, StyleHash());
+	const FMagneticField Field = SlonkAurora::FieldFor(ResolvedArchetype, RadiusKm, bSpinRolled ? RolledSpinDegPerSec : SpinDegPerSec, IsTidallyLocked(), Genome.Strangeness, StyleHash());
 	Aurora = SlonkAurora::Make(Field, bAuroraStarOverride ? AuroraStarOverride : StarActivity, (float)OrbitAu, ResolvedArchetype, Style.bAtmosphere, Genome.Strangeness,
 		IonColor, Style.AtmosphereScaleHeightKm, StyleHash() ^ 0xA0C5u);
 	Aurora.WindScale = AuroraWindScale;
