@@ -1057,7 +1057,7 @@ bool FSlonkWeatherGroundHeldTest::RunTest(const FString& Parameters)
 	// without ground has a layer of 0.5 everywhere; the ground's share is large over part of a world and small over the
 	// rest; and where it is large, the map carried on two hours with that share taken off where it came from and laid
 	// back where its ground is (as the materials and CloudShadeAt read it) agrees with the map made two hours on better
-	// than the map carried on alone.
+	// than the map carried on alone, both where the ground holds a share and where the map carried there brought one.
 	using namespace SlonkWeatherTestHelpers;
 	FPlanetTerrainParams P;
 	P.Seed = FVector(3.1, 7.7, 1.3);
@@ -1099,11 +1099,13 @@ bool FSlonkWeatherGroundHeldTest::RunTest(const FString& Parameters)
 		{
 			const FVector Dir = WeatherTexelDir(Col, Row, W, H);
 			float GHere = 0.5f, GWas = 0.5f, Unused = 0.f, MC = 0.f, CC = 0.f, MT = 0.f, CT = 0.f;
-			SlonkWeather::SampleAt(Layer, GW, GH, Dir, GHere, Unused);
-			if (FMath::Abs(GHere - 0.5f) < 0.04f) { continue; }
+			// (Where the ground holds a share here, and where the map carried here brings one from its own ground: both
+			// halves of the correction.)
 			const FVector Was = SlonkWeather::Drifted(Spec, Dir, -Adv);
-			SlonkWeather::SampleAt(Map, W, H, Was, MC, CC);
+			SlonkWeather::SampleAt(Layer, GW, GH, Dir, GHere, Unused);
 			SlonkWeather::SampleAt(Layer, GW, GH, Was, GWas, Unused);
+			if (FMath::Abs(GHere - 0.5f) < 0.04f && FMath::Abs(GWas - 0.5f) < 0.04f) { continue; }
+			SlonkWeather::SampleAt(Map, W, H, Was, MC, CC);
 			SlonkWeather::SampleAt(Later, W, H, Dir, MT, CT);
 			ECarried += FMath::Abs(MC - MT);
 			ECorrected += FMath::Abs(FMath::Clamp(MC - GWas + GHere, 0.f, 1.f) - MT);

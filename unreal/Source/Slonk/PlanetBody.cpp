@@ -1400,7 +1400,8 @@ void APlanetBody::SetWeatherTextures()
 	// What the ground holds in place, laid back over its ground as the map is carried on (none before the first map).
 	CloudMID->SetTextureParameterValue(TEXT("WeatherGround"), WeatherGround);
 	CloudMID->SetTextureParameterValue(TEXT("WeatherGroundPrev"), WeatherGroundPrev ? WeatherGroundPrev.Get() : WeatherGround.Get());
-	CloudMID->SetScalarParameterValue(TEXT("WeatherGroundOn"), WeatherGround ? 1.f : 0.f);
+	// (Off with no ground layer, or with weather that does not move, where it would lay back nothing: the materials skip it.)
+	CloudMID->SetScalarParameterValue(TEXT("WeatherGroundOn"), WeatherGround && IsWeatherMoving() ? 1.f : 0.f);
 }
 
 void APlanetBody::UpdateWeatherMotion()
@@ -1544,13 +1545,14 @@ void APlanetBody::StartWeatherJob()
 		FPlanetWeatherSpec& Spec = Job->Spec;
 		// The ground does not change: read on the first map and kept for those after.
 		if (Spec.bTerrain && !Spec.Ground.IsValid()) { Spec.Ground = MakeShared<FWeatherGround, ESPMode::ThreadSafe>(SlonkWeather::ReadGround(Spec.Terrain, Spec.bClimate)); }
+		// (A ground layer only where there is ground: on a giant's deck it would hold nothing.)
 		TArray<FColor> Map, Flow, GroundLayer;
-		SlonkWeather::Generate(Spec, W, H, Map, &Flow, nullptr, &GroundLayer);
+		SlonkWeather::Generate(Spec, W, H, Map, &Flow, nullptr, Spec.bTerrain ? &GroundLayer : nullptr);
 		if (!Dump.IsEmpty()) { SlonkWeather::SavePng(Map, W, H, Dump); }
 		// The mips made here too, so the game thread only hands them over.
 		Job->Map = SlonkWeather::MakeImage(MoveTemp(Map), W, H);
 		Job->Flow = SlonkWeather::MakeImage(MoveTemp(Flow), W, H);
-		Job->Ground = SlonkWeather::MakeImage(MoveTemp(GroundLayer), SlonkWeather::GroundW, SlonkWeather::GroundH);
+		if (Spec.bTerrain) { Job->Ground = SlonkWeather::MakeImage(MoveTemp(GroundLayer), SlonkWeather::GroundW, SlonkWeather::GroundH); }
 	});
 }
 
@@ -1630,8 +1632,8 @@ void APlanetBody::PollWeatherMap(float DeltaTime)
 		// The weather has gone on far enough since its map was made for the map carried on to stray from it by about a
 		// texel (the patterns go about half the wind's way: 4 pi over the map's width of the wind, 40 km of it on an
 		// Earth): made again for the time now, one at a time and a second and a half apart at most. What the ground
-		// holds in place (a mountain's cloud, a cool sea's deck, a desert's clear sky) is carried off it with the rest
-		// till then: a texel at the clock's usual speed, two or three at its fastest. About every 20 s at the usual 60
+		// holds in place (a mountain's cloud, a cool sea's deck, a desert's clear sky) is laid back over its ground till
+		// then (the ground layer), all but its detail finer than the layer's texels. About every 20 s at the usual 60
 		// times, every second and a half at 3600 times.
 		StartWeatherJob();
 	}

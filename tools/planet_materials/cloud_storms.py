@@ -13,7 +13,9 @@ makings it is carried on round each latitude by the drift (WeatherDrift, a colum
 bits over R and G) for WeatherAdvect radians of the wind's travel since it was made. That is done where the map's UV
 is worked out (the WeatherUV node, patched here; tools/planet_materials/weather_uv.py does the volumetric layer's),
 and the storm node fades from the map before (WeatherMapPrev, WeatherFlowPrev, carried WeatherAdvectPrev) to the new
-one by WeatherBlend. The fine detail drawn over the clouds drifts with them in two phases crossfaded (DetailAdvect:
+one by WeatherBlend. What the ground holds in place (WeatherGround, and WeatherGroundPrev for the map before; on while
+WeatherGroundOn) is taken off each map where it was carried from and laid back over its ground. The fine detail drawn
+over the clouds drifts with them in two phases crossfaded (DetailAdvect:
 each phase's travel and the second's weight; DetailSeed0/1 where in the detail's volume each was born).
 
 M_PlanetClouds was built by hand and has no builder; this adds its storm nodes to it and is safe to run again (it
@@ -79,17 +81,21 @@ float3 gpx = float3(0, 0, 0), gpy = float3(0, 0, 0);
 // masses' share and G the type's, about 0.5) goes with each map no further than where it was made: its share taken off
 // where the map was carried from (the new one's by Adv, as WeatherUV carries it; the one before's by AdvPrev) and laid
 // back here, over its ground.
-float2 uvc = float2(uv0.x - drift * Adv / 6.28318530718, uv0.y);
+// (Skipped where there is no ground layer, or the weather does not move: GroundOn 0.)
+[branch] if (GroundOn > 0.0)
+{
+    float2 uvc = float2(uv0.x - drift * Adv / 6.28318530718, uv0.y);
 #if PIXELSHADER
-float2 gh = Ground.SampleGrad(GroundSampler, uv0, gx, gy).rg, gc = Ground.SampleGrad(GroundSampler, uvc, gx, gy).rg;
-float2 qh = GroundPrev.SampleGrad(GroundPrevSampler, uv0, gx, gy).rg, qc = GroundPrev.SampleGrad(GroundPrevSampler, uvp, gx, gy).rg;
+    float2 gh = Ground.SampleGrad(GroundSampler, uv0, gx, gy).rg, gc = Ground.SampleGrad(GroundSampler, uvc, gx, gy).rg;
+    float2 qh = GroundPrev.SampleGrad(GroundPrevSampler, uv0, gx, gy).rg, qc = GroundPrev.SampleGrad(GroundPrevSampler, uvp, gx, gy).rg;
 #else
-float2 gh = Ground.SampleLevel(GroundSampler, uv0, 0).rg, gc = Ground.SampleLevel(GroundSampler, uvc, 0).rg;
-float2 qh = GroundPrev.SampleLevel(GroundPrevSampler, uv0, 0).rg, qc = GroundPrev.SampleLevel(GroundPrevSampler, uvp, 0).rg;
+    float2 gh = Ground.SampleLevel(GroundSampler, uv0, 0).rg, gc = Ground.SampleLevel(GroundSampler, uvc, 0).rg;
+    float2 qh = GroundPrev.SampleLevel(GroundPrevSampler, uv0, 0).rg, qc = GroundPrev.SampleLevel(GroundPrevSampler, uvp, 0).rg;
 #endif
-float gon = saturate(GroundOn);
-Map.rb = saturate(Map.rb + (gh - gc) * gon);
-mp.rb = saturate(mp.rb + (qh - qc) * gon);
+    float gon = saturate(GroundOn);
+    Map.rb = saturate(Map.rb + (gh - gc) * gon);
+    mp.rb = saturate(mp.rb + (qh - qc) * gon);
+}
 float bl = saturate(Blend);
 Map = lerp(mp, Map, bl);
 Flow = lerp(fp, Flow, bl);

@@ -313,7 +313,7 @@ namespace SlonkWeather
 	 *  OutGround, where given, gets the share of the map the ground holds in place (GroundW x GroundH, the map's layout
 	 *  at a quarter or half its size): what its ranges, rain shadows, deserts and cool seas add to the masses (R) and to
 	 *  the cloud's type (G), as 0.5 + that. Between makings the materials carry the map on with the wind but not this:
-	 *  they take it off the map where the map has been carried to and lay it back where its ground is (SampleAt reads it:
+	 *  they take it off the map as it reads where the map was carried from and lay it back where its ground is (SampleAt reads it:
 	 *  its masses are the R share, its cells the G). A map with no ground has a layer of 0.5 everywhere. */
 	void Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TArray<FColor>& Out, TArray<FColor>* OutFlow = nullptr, FWeatherDebugLayers* OutDebug = nullptr,
 		TArray<FColor>* OutGround = nullptr);

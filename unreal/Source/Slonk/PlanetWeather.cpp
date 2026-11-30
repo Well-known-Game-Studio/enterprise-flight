@@ -772,12 +772,14 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 				const float Sink = FMath::Max(-Rise, 0.f) * CircIn;
 				const float Cool = Spec.bClimate ? 1.f - FMath::SmoothStep(0.35f, 0.6f, Warm) : 0.f;
 				Add += -0.16f * Land * Sink + 0.12f * (1.f - Land) * Sink * Cool;
+				// (What the ground holds in place, for the ground layer: not what follows, which goes with its storm.)
+				const float GroundAdd = Add;
 				// A tropical cyclone that comes ashore loses the sea that fed it.
 				Add -= 0.5f * Gathered * Tropical * Land;
 				Masses[I] += Add;
 				const float AddT = 0.3f * (1.f - Land) * Sink * Cool - 0.2f * Land * Warm * FMath::Max(Rise, 0.f);
 				Type[I] += AddT;
-				if (OutGround) { GroundM[I] = Add; GroundT[I] = AddT; }
+				if (OutGround) { GroundM[I] = GroundAdd; GroundT[I] = AddT; }
 			}
 			// High cirrus: the anvils spreading from the thunderheads of the convergence zone and a tropical cyclone's
 			// outflow, and long streaks along the jets, broken up by its own noise.

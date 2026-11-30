@@ -656,7 +656,7 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 				CloudGroundSet = GroundTex;
 				CloudMID->SetTextureParameterValue(TEXT("WeatherGround"), GroundTex);
 			}
-			CloudMID->SetScalarParameterValue(TEXT("WeatherGroundOn"), GroundTex ? 1.f : 0.f);
+			CloudMID->SetScalarParameterValue(TEXT("WeatherGroundOn"), GroundTex && AtmospherePlanet->IsWeatherMoving() ? 1.f : 0.f);
 		}
 		if (bVolumetric)
 		{
