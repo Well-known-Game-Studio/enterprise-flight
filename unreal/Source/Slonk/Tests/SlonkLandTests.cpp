@@ -232,7 +232,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkLandFieldTest, "Slonk.Land.Field", SLONK_
 bool FSlonkLandFieldTest::RunTest(const FString& Parameters)
 {
 	// The field with a land model: one with no change leaves it exactly as it was; one that raises the land 5 m raises
-	// it 5 m everywhere, and the shallow sea it lifts out of the water is land.
+	// it 5 m everywhere, and the shallow sea it lifts out of the water is land; and a far sample reads the change smoothed.
 	using namespace SlonkLandTestHelpers;
 	FPlanetTerrainParams P = LandTestEarth();
 	FPlanetTerrainParams Q = P;
@@ -254,6 +254,27 @@ bool FSlonkLandFieldTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("a model with no change leaves the land as it was"), Differ, 0);
 	TestEqual(TEXT("a change of 5 m raises the land 5 m everywhere"), Off, 0);
 	TestEqual(TEXT("and lifts the shallows out of the sea"), Lifted, Shallow);
+	// A change with detail at its cells' scale: a near sample reads it whole, a far one (1000 km) its cells' averages, as
+	// the model gives them for that wavelength.
+	TSharedRef<FLandModel, ESPMode::ThreadSafe> Rough = SlonkLand::Build(P, 64);
+	FRandomStream Rng(77);
+	for (float& Dd : Rough->Delta) { Dd = Rng.FRandRange(-5000.f, 5000.f); }
+	Rough->UpdateMips();
+	FPlanetTerrainParams W = P;
+	W.Land = Rough;
+	int32 Misread = 0;
+	double NearSq = 0.0, FarSq = 0.0;
+	for (int32 i = 0; i < 500; ++i)
+	{
+		const FVector D = LandTestDir(i, 500);
+		const double Near = SlonkTerrain::SampleStructure(W, D, 2.0e4).HeightCm - SlonkTerrain::SampleStructure(P, D, 2.0e4).HeightCm;
+		const double Far = SlonkTerrain::SampleStructure(W, D, 1.0e8).HeightCm - SlonkTerrain::SampleStructure(P, D, 1.0e8).HeightCm;
+		Misread += FMath::Abs(Near - Rough->DeltaAt(D, 2.0e4)) > 1.0e-3 || FMath::Abs(Far - Rough->DeltaAt(D, 1.0e8)) > 1.0e-3 ? 1 : 0;
+		NearSq += Near * Near / 500.0; FarSq += Far * Far / 500.0;
+	}
+	AddInfo(FString::Printf(TEXT("a change of up to 50 m a cell read by the field: %.0f cm on the mean near, %.0f cm 1000 km off; %d of 500 places not as the model gives it"),
+		FMath::Sqrt(NearSq), FMath::Sqrt(FarSq), Misread));
+	TestTrue(TEXT("the field reads the change as smooth as its sample"), Misread == 0 && FarSq < 0.25 * NearSq);
 	return true;
 }
 
