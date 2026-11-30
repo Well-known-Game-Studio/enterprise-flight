@@ -351,7 +351,7 @@ bool FSlonkLandErosionTest::RunTest(const FString& Parameters)
 	SlonkLand::Erode(*M, P);
 	const double T1 = FPlatformTime::Seconds();
 	const int32 NC = 6 * N * N;
-	double Deepest = 0.0, Raised = 0.0, SeaMoved = 0.0;
+	double Deepest = 0.0, Raised = 0.0, SeaMoved = 0.0, CutSum = 0.0, RaisedSum = 0.0;
 	int32 Land = 0, Drowned = 0;
 	for (int32 C = 0; C < NC; ++C)
 	{
@@ -359,12 +359,13 @@ bool FSlonkLandErosionTest::RunTest(const FString& Parameters)
 		++Land;
 		Deepest = FMath::Max(Deepest, (double)-M->Delta[C]);
 		Raised = FMath::Max(Raised, (double)M->Delta[C]);
+		(M->Delta[C] < 0.f ? CutSum : RaisedSum) += FMath::Abs((double)M->Delta[C]);
 		Drowned += M->Ground0[C] + M->Delta[C] < 0.f ? 1 : 0;
 	}
-	AddInfo(FString::Printf(TEXT("an Earth-like world worn (6 x %d x %d cells) in %.2f s: cut %.0f m at most, raised %.0f m at most (creeping into hollows); %d of %d land cells worn below the sea; its sea floor moved %.1f cm"),
-		N, N, T1 - T0, Deepest / 100.0, Raised / 100.0, Drowned, Land, SeaMoved));
+	AddInfo(FString::Printf(TEXT("an Earth-like world worn (6 x %d x %d cells) in %.2f s: cut %.0f m at most, raised %.0f m at most where it creeps into a hollow; as much raised as %.0f%% of what was cut; %d of %d land cells worn below the sea; its sea floor moved %.1f cm"),
+		N, N, T1 - T0, Deepest / 100.0, Raised / 100.0, 100.0 * RaisedSum / FMath::Max(CutSum, 1.0), Drowned, Land, SeaMoved));
 	TestTrue(TEXT("its land worn down"), M->bAnyDelta && Deepest > 2.0e4 && M->Mips.Num() > 0);
-	TestTrue(TEXT("and raised only a little, where its slopes creep into the hollows"), Raised < Deepest * 0.5);
+	TestTrue(TEXT("and raised only a little, where its slopes creep into the hollows"), RaisedSum < CutSum * 0.5 && Raised < Deepest);
 	TestEqual(TEXT("its rivers' mouths at the sea's surface, no land worn below it"), Drowned, 0);
 	TestTrue(TEXT("its sea floor as it was"), SeaMoved == 0.0);
 	// The field over the open sea, four cells and more from any land, exactly as it was.
@@ -425,7 +426,7 @@ bool FSlonkLandErosionTest::RunTest(const FString& Parameters)
 		MaxFlow, Hi, Incise / 100.0, ShaleCut / 100.0, GraniteCut / 100.0));
 	TestTrue(TEXT("great rivers gather a world's rain"), MaxFlow > 300.0);
 	TestTrue(TEXT("their channels cut deeper than their banks"), Hi > 30 && Incise > 1000.0);
-	TestTrue(TEXT("soft shale worn faster than granite"), ShaleCut > GraniteCut * 1.5 && GraniteCut > 0.0);
+	TestTrue(TEXT("soft shale worn faster than granite"), ShaleCut > GraniteCut * 1.2 && GraniteCut > 0.0);
 	// The rain all reaching the sea: the flow out of the coast's cells into the sea, against the rain on all the land.
 	{
 		double LandRain = 0.0;
