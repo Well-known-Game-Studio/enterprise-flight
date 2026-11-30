@@ -316,6 +316,8 @@ TSharedRef<FLandModel, ESPMode::ThreadSafe> SlonkLand::Build(const FPlanetTerrai
 	L.RadiusCm = P.RadiusCm;
 	L.Delta.SetNumZeroed(6 * L.N * L.N);
 	L.Rock.SetNumZeroed(6 * L.N * L.N);
+	L.Ground0.SetNumZeroed(6 * L.N * L.N);
+	L.Wet.SetNumZeroed(6 * L.N * L.N);
 	// Each cell's structure read at the cell's own size, so the noise finer than it does not alias into its rock (the
 	// canyons' walls and the plateaus' tops still do: their masks are worked out whole at every scale).
 	const double CellCm = P.RadiusCm * UE_DOUBLE_PI / (2.0 * L.N);
@@ -327,6 +329,8 @@ TSharedRef<FLandModel, ESPMode::ThreadSafe> SlonkLand::Build(const FPlanetTerrai
 			const FVector D = L.CellDir(F, I, J);
 			const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(P, D, CellCm);
 			L.Rock[L.Index(F, I, J)] = (uint8)SlonkLand::RockAt(P, D, S);
+			L.Ground0[L.Index(F, I, J)] = (float)S.HeightCm;
+			L.Wet[L.Index(F, I, J)] = S.Wet;
 		}
 	}, EParallelForFlags::BackgroundPriority);
 	L.bAnyDelta = false;
