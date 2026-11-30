@@ -797,9 +797,14 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 				case EStormKind::Ion:
 				{
 					// Glowing sheets drawn out along the parallels, brightest in the storm tracks, and a ring of them round
-					// each magnetic pole at the auroral latitudes.
+					// each magnetic pole on its auroral oval (Aurora.h; none on a world with no field).
 					const float SheetV = FMath::SmoothStep(Thr + 0.08f, Thr + 0.18f, 0.5f + Sheet);
-					const float Auroral = FMath::Exp(-FMath::Square((FMath::Abs(Lat) - 1.2f) / 0.12f)) * (0.4f + 0.6f * CnV);
+					float Auroral = 0.f;
+					if (Spec.OvalColat > 0.f)
+					{
+						const float MagColat = FMath::Acos(FMath::Min((float)FMath::Abs(FVector::DotProduct((D0 - Spec.MagOffset).GetSafeNormal(), Spec.MagAxis)), 1.f));
+						Auroral = FMath::Exp(-FMath::Square((MagColat - Spec.OvalColat) / 0.12f)) * (0.4f + 0.6f * CnV);
+					}
 					St = FMath::Max(SheetV * (CircIn > 0.f ? 0.55f + 0.45f * FMath::Max(Rise, 0.f) : 1.f), FMath::Min(1.f, 1.2f * Amount * Auroral));
 					break;
 				}

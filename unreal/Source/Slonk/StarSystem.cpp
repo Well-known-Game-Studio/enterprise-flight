@@ -1,4 +1,5 @@
 #include "StarSystem.h"
+#include "Aurora.h"
 #include "Impactor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -153,6 +154,13 @@ EStellarKind AStarSystem::StellarKindFor(const FStarSystemSpec& Spec)
 		if (Spec.StarClass == EStarClass::A || Spec.StarClass == EStarClass::F) { return EStellarKind::YoungHerbig; }
 	}
 	return EStellarKind::Ordinary;
+}
+
+FStarActivity AStarSystem::StarActivityOf(bool bPrimary) const
+{
+	// The primary by its class and kind; a companion an ordinary star of its own class. Each from the system's seed.
+	return SlonkAurora::ActivityFor(bPrimary ? StarClass : Spec.CompanionClass, bPrimary ? StellarKindFor(Spec) : EStellarKind::Ordinary,
+		HashCombine(GetTypeHash(Spec.Seed), GetTypeHash(bPrimary)));
 }
 
 double AStarSystem::LuminosityScale(EStarClass Class)

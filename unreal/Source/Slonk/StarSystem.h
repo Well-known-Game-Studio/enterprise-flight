@@ -6,6 +6,7 @@
 
 class AStarBody;
 class APlanetBody;
+struct FStarActivity;
 
 /** Spectral class of a system's star: sets its size, colour and brightness. */
 UENUM(BlueprintType)
@@ -128,6 +129,9 @@ public:
 	/** What else the star of a spec is (see EStellarKind): the spec's own Kind, or else one young star in twelve
 	 *  among the cool and the hot. */
 	static EStellarKind StellarKindFor(const FStarSystemSpec& Spec);
+	/** The activity of the primary star or the companion (Aurora.h): its wind, cycle and flares, from its class, its kind
+	 *  and the system's seed. What its worlds' auroras answer to, and what the scanner reads off it. */
+	FStarActivity StarActivityOf(bool bPrimary) const;
 
 	/** Roman numeral for a planet or moon's place (0-based), "I".."XII". */
 	static const TCHAR* Numeral(int32 Index);

@@ -5,6 +5,9 @@
 #include "StarshipMovementComponent.h"
 #include "GameClock.h"
 #include "PlanetWeather.h"
+#include "Aurora.h"
+#include "StarSystem.h"
+#include "StarBody.h"
 #include "PlanetCities.h"
 #include "BuildingMeshes.h"
 #include "Async/Async.h"
@@ -47,6 +50,12 @@ static TAutoConsoleVariable<float> CVarHoldSpinAltitudeKm(TEXT("slonk.Planet.Hol
 // look is resolved and its map made: set it before spawning or coming within 40 radii.
 static TAutoConsoleVariable<int32> CVarWeatherCirculation(TEXT("slonk.Weather.Circulation"), 1,
 	TEXT("Lay each world's clouds out by its circulation, from its spin, size and air (1, the default), or by the noise alone (0)"));
+// The auroras (Aurora.h): drawn on the worlds that have them, as bright as this share of a sunlit cloud top's radiance
+// is for a vertical look through the whole layer at the Earth's quiet level (more at the limb, and in a substorm).
+static TAutoConsoleVariable<int32> CVarAuroras(TEXT("slonk.Aurora.On"), 1,
+	TEXT("Draw the auroral ovals of the worlds that have them (1, the default) or not (0)"));
+static TAutoConsoleVariable<float> CVarAuroraGain(TEXT("slonk.Aurora.Gain"), 0.12f,
+	TEXT("How bright the auroras glow, as a share of a sunlit cloud top's radiance (a look straight down through an Earth's quiet arc gives about a fifth of it, the limb more)"));
 
 const FName APlanetBody::StarTag(TEXT("Star"));
 
@@ -145,6 +154,9 @@ APlanetBody::APlanetBody()
 	FarBody = MakeDyn(TEXT("FarBody"), Body);
 	// Under the cloud shell so it inherits the shell's height scale and yaw.
 	CloudsMesh = MakeDyn(TEXT("CloudsMesh"), Clouds);
+	// The auroras' shell turns with the ground (their poles are the ground's); drawn over the clouds, which lie far below.
+	AuroraMesh = MakeDyn(TEXT("AuroraMesh"), Body);
+	AuroraMesh->SetTranslucentSortPriority(1);
 
 	Rings = CreateDefaultSubobject<UDynamicMeshComponent>(TEXT("Rings"));
 	Rings->SetupAttachment(Body);
@@ -162,6 +174,7 @@ APlanetBody::APlanetBody()
 	BuildingMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_Building.M_Building")));
 	AtmosphereMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_PlanetAtmosphere.M_PlanetAtmosphere")));
 	RingMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_PlanetRings.M_PlanetRings")));
+	AuroraMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_PlanetAurora.M_PlanetAurora")));
 	TerrainMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_PlanetTerrain.M_PlanetTerrain")));
 	RingRockMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(SlonkMaterials::AsteroidPath));
 }
@@ -1090,6 +1103,29 @@ void APlanetBody::ApplyMaterials()
 		// Ice particles ~0.8 albedo under the scene sun; the material does its own lighting.
 		RingMID->SetScalarParameterValue(TEXT("RingBrightness"), SunLux / PI * 0.8f);
 	}
+	// The auroras' glow (game only, on a world that has them): its colours by height and the layer; the rest moves with
+	// the clock (UpdateAurora). Its brightness is a sunlit cloud's radiance scaled, as the lightning's is: an exposure
+	// set by the sunlit world would lose anything as faint as a real aurora.
+	AuroraSunlit = SunLux / PI * 0.75f;
+	if (Aurora.bOn && AuroraMesh && bFarBuilt)
+	{
+		if (!AuroraMID)
+		{
+			if (UMaterialInterface* Mat = AuroraMaterial.LoadSynchronous()) { AuroraMID = UMaterialInstanceDynamic::Create(Mat, this); }
+			else { UE_LOG(LogTemp, Warning, TEXT("%s: no aurora material (%s): no auroras drawn"), *GetDisplayName(), *AuroraMaterial.ToString()); }
+		}
+		if (AuroraMID)
+		{
+			if (AuroraMesh->GetMaterial(0) != AuroraMID) { AuroraMesh->SetMaterial(0, AuroraMID); }
+			const double R = GetRadiusCm();
+			AuroraMID->SetScalarParameterValue(TEXT("AuroraRadius"), (float)R);
+			AuroraMID->SetScalarParameterValue(TEXT("AuroraBottom"), (float)(R + Aurora.BottomKm * 1.0e5));
+			AuroraMID->SetScalarParameterValue(TEXT("AuroraTop"), (float)(R + Aurora.TopKm * 1.0e5));
+			AuroraMID->SetVectorParameterValue(TEXT("AuroraLow"), Aurora.Low);
+			AuroraMID->SetVectorParameterValue(TEXT("AuroraMain"), Aurora.Main);
+			AuroraMID->SetVectorParameterValue(TEXT("AuroraHigh"), Aurora.High);
+		}
+	}
 	UpdateSunDirectionParams();
 }
 
@@ -1149,6 +1185,127 @@ void APlanetBody::RollStorms(EPlanetArchetype Type, uint32 Hash)
 FStormLook APlanetBody::GetStormLook() const
 {
 	return SlonkWeather::StormLook(StormKind, Style.LandColor2, IonColor);
+}
+
+void APlanetBody::ResolveAurora()
+{
+	// Its star's activity (its system's star, or the companion where that is the nearer), and how far it lies from it, AU:
+	// the wind on it falls with the square of it. The nearest system's star whatever its distance (a world with no system
+	// at all has the Sun's), and a world with no star at all is taken to lie at 1 AU.
+	double OrbitAu = 1.0;
+	StarActivity = FStarActivity();
+	if (UWorld* World = GetWorld())
+	{
+		const AActor* StarActor = Star.Get();
+		if (const AStarSystem* Sys = AStarSystem::Nearest(World, GetActorLocation()))
+		{
+			// (A close pair's worlds go round both, the donor's: its white dwarf a hundredth of an AU off it is nearer half
+			// of them for a few hours at a time, and would have given them a white dwarf's quiet.)
+			const bool bPrimary = !Sys->Companion || !Sys->Star || AStarSystem::StellarKindFor(Sys->Spec) == EStellarKind::ClosePair
+				|| FVector::DistSquared(Sys->Star->GetActorLocation(), GetActorLocation()) <= FVector::DistSquared(Sys->Companion->GetActorLocation(), GetActorLocation());
+			StarActivity = Sys->StarActivityOf(bPrimary);
+			if (!StarActor) { StarActor = bPrimary ? static_cast<const AActor*>(Sys->Star.Get()) : static_cast<const AActor*>(Sys->Companion.Get()); }
+		}
+		if (!StarActor)
+		{
+			double Best = TNumericLimits<double>::Max();
+			for (TActorIterator<AActor> It(World); It; ++It)
+			{
+				if (!It->ActorHasTag(StarTag)) { continue; }
+				const double D = FVector::DistSquared(It->GetActorLocation(), GetActorLocation());
+				if (D < Best) { Best = D; StarActor = *It; }
+			}
+		}
+		if (StarActor) { OrbitAu = FVector::Dist(StarActor->GetActorLocation(), GetActorLocation()) / AStarSystem::AuCm; }
+	}
+	if (AuroraOrbitOverride > 0.f) { OrbitAu = AuroraOrbitOverride; }
+	const FMagneticField Field = SlonkAurora::FieldFor(ResolvedArchetype, RadiusKm, SpinDegPerSec, IsTidallyLocked(), Genome.Strangeness, StyleHash());
+	Aurora = SlonkAurora::Make(Field, bAuroraStarOverride ? AuroraStarOverride : StarActivity, (float)OrbitAu, ResolvedArchetype, Style.bAtmosphere, Genome.Strangeness,
+		IonColor, Style.AtmosphereScaleHeightKm, StyleHash() ^ 0xA0C5u);
+	Aurora.WindScale = AuroraWindScale;
+	Aurora.KickTime = AuroraKickTime;
+	Aurora.KickStrength = AuroraKickStrength;
+	// The layer inside the far atmosphere shell, and over the clouds.
+	const float ShellKm = Style.AtmosphereDepth * RadiusKm;
+	if (ShellKm > 1.f) { Aurora.TopKm = FMath::Min(Aurora.TopKm, 0.9f * ShellKm); }
+	// (Never above the top, whatever a hand-made style's clouds.)
+	Aurora.BottomKm = FMath::Min(FMath::Max(Aurora.BottomKm, Style.CloudHeightFraction * RadiusKm * 1.5f), 0.4f * Aurora.TopKm);
+	if (AuroraMesh) { AuroraMesh->SetRelativeScale3D(FVector(MeshUnitRadius * (1.0 + Aurora.TopKm / FMath::Max(RadiusKm, 1.f)))); }
+	if (!Aurora.bOn && AuroraMesh && AuroraMesh->IsVisible()) { AuroraMesh->SetVisibility(false); }
+	const FString Line = SlonkAurora::Describe(Aurora, WeatherNow());
+	if (GetWorld() && GetWorld()->IsGameWorld() && Line != AuroraLogLine)
+	{
+		AuroraLogLine = Line;
+		UE_LOG(LogTemp, Log, TEXT("%s: auroras: %s"), *GetDisplayName(), *Line);
+	}
+}
+
+FAuroraNow APlanetBody::GetAuroraNow() const
+{
+	return SlonkAurora::At(Aurora, WeatherNow());
+}
+
+FVector APlanetBody::GetMagneticAxisWorld() const
+{
+	return GetActorTransform().TransformVectorNoScale(Aurora.Field.Axis).GetSafeNormal();
+}
+
+FVector APlanetBody::GetMagneticCentreWorld() const
+{
+	return GetActorLocation() + GetActorTransform().TransformVectorNoScale(Aurora.Field.Offset) * GetRadiusCm();
+}
+
+void APlanetBody::SetAuroraWindScale(float Scale)
+{
+	AuroraWindScale = FMath::Max(Scale, 0.f);
+	Aurora.WindScale = AuroraWindScale;
+	UE_LOG(LogTemp, Log, TEXT("%s: auroras: %s"), *GetDisplayName(), *SlonkAurora::Describe(Aurora, WeatherNow()));
+	// An ion storm's ring lies on the ovals as the weather map was made: made again, it follows them.
+	if (StormKind == EStormKind::Ion && bWeatherRequested) { RemakeWeather(); }
+}
+
+void APlanetBody::SetAuroraStarForDebug(const FStarActivity& StarAct, float OrbitAu)
+{
+	bAuroraStarOverride = true;
+	AuroraStarOverride = StarAct;
+	AuroraOrbitOverride = OrbitAu;
+	AuroraLogLine.Reset();
+	ResolveAurora();
+	ApplyMaterials();
+	if (StormKind == EStormKind::Ion && bWeatherRequested) { RemakeWeather(); }
+}
+
+void APlanetBody::KickSubstormForDebug(float Strength)
+{
+	AuroraKickTime = WeatherNow();
+	AuroraKickStrength = FMath::Clamp(Strength, 0.f, 1.f);
+	Aurora.KickTime = AuroraKickTime;
+	Aurora.KickStrength = AuroraKickStrength;
+}
+
+void APlanetBody::UpdateAurora(float DeltaTime)
+{
+	if (!AuroraMesh) { return; }
+	const bool bShow = bFarBuilt && Aurora.bOn && AuroraMID && !bBeyondHorizon && CVarAuroras.GetValueOnGameThread() != 0;
+	if (AuroraMesh->IsVisible() != bShow) { AuroraMesh->SetVisibility(bShow); }
+	if (!bShow) { return; }
+	const FAuroraNow N = GetAuroraNow();
+	// The folds and the rays move with the clock, but at no more than 30 times real time: at the clock's fastest they
+	// would turn to flicker (the ovals and the substorms keep the clock's own time).
+	const float Dt = FMath::Min(UGameClockSubsystem::Sim(this, DeltaTime), DeltaTime * 30.f);
+	static const double Rates[7] = { 2.0 * PI / 1500.0, -2.0 * PI / 2300.0, 2.0 * PI / 700.0, 2.0 * PI / 900.0, -2.0 * PI / 1300.0, 2.0 * PI / 240.0, 2.0 * PI / 90.0 };
+	for (int32 i = 0; i < 7; ++i) { AuroraPhase[i] = FMath::Fmod(AuroraPhase[i] + Rates[i] * Dt, 2.0 * PI); }
+	const FVector Axis = GetMagneticAxisWorld();
+	const FVector Off = GetActorTransform().TransformVectorNoScale(Aurora.Field.Offset) * GetRadiusCm();
+	AuroraMID->SetVectorParameterValue(TEXT("AuroraAxis"), FLinearColor(Axis.X, Axis.Y, Axis.Z, 0.f));
+	AuroraMID->SetVectorParameterValue(TEXT("AuroraOffset"), FLinearColor(Off.X, Off.Y, Off.Z, 0.f));
+	AuroraMID->SetVectorParameterValue(TEXT("SunDirection"), FLinearColor(CachedStarDirection.X, CachedStarDirection.Y, CachedStarDirection.Z, 0.f));
+	AuroraMID->SetVectorParameterValue(TEXT("AuroraOvalA"), FLinearColor(N.ColatDay, N.ColatNight, N.WidthDay, 0.f));
+	AuroraMID->SetVectorParameterValue(TEXT("AuroraOvalB"), FLinearColor(N.WidthNight, N.Brightness * AuroraSunlit * CVarAuroraGain.GetValueOnGameThread(), N.Substorm, 0.f));
+	AuroraMID->SetScalarParameterValue(TEXT("AuroraSubstormAge"), N.SubstormAge);
+	AuroraMID->SetVectorParameterValue(TEXT("AuroraPhaseA"), FLinearColor((float)AuroraPhase[0], (float)AuroraPhase[1], (float)AuroraPhase[2], 0.f));
+	AuroraMID->SetVectorParameterValue(TEXT("AuroraPhaseB"), FLinearColor((float)AuroraPhase[3], (float)AuroraPhase[4], (float)AuroraPhase[5], 0.f));
+	AuroraMID->SetScalarParameterValue(TEXT("AuroraPhaseC"), (float)AuroraPhase[6]);
 }
 
 FPlanetCirculation APlanetBody::GetCirculation() const
@@ -1337,6 +1494,10 @@ void APlanetBody::RequestWeatherMap(const FLinearColor& Seed)
 	// Its storms, of its kind, in the map's alpha.
 	Spec.Storms = StormKind;
 	Spec.StormAmount = StormAmount;
+	// An ion storm's ring lies on its auroral ovals, about its magnetic poles (none on a world with no field).
+	Spec.MagAxis = Aurora.Field.Axis;
+	Spec.MagOffset = Aurora.Field.Offset;
+	Spec.OvalColat = SlonkAurora::MeanOvalColat(Aurora);
 	// Its ground, where it has relief (not a giant's deck): its land, mountains, seas and warmth shape its weather,
 	// read once on the first map's thread and kept; its warmth only where it has a climate.
 	if (!IsGiant() && Style.ReliefFraction > 0.f)
@@ -1908,6 +2069,7 @@ void APlanetBody::ApplyAppearance()
 		}
 	}
 	BuildFarMeshes();
+	ResolveAurora();
 	ApplyMaterials();
 	EnsureTerrain();
 	BuildRings();
@@ -2147,8 +2309,9 @@ void APlanetBody::BuildFarMeshes()
 	{
 		return;
 	}
-	for (UDynamicMeshComponent* C : { FarBody.Get(), CloudsMesh.Get() })
+	for (UDynamicMeshComponent* C : { FarBody.Get(), CloudsMesh.Get(), AuroraMesh.Get() })
 	{
+		if (!C) { continue; }
 		UDynamicMesh* Mesh = C->GetDynamicMesh();
 		if (!Mesh) { return; }
 		Mesh->Reset();
@@ -2416,6 +2579,7 @@ void APlanetBody::Tick(float DeltaTime)
 		}
 	}
 	PollWeatherMap(DeltaTime);
+	UpdateAurora(DeltaTime);
 	// The shell drifts round as a whole by the game's clock (its winds, roughly), except while its weather map moves:
 	// then the map's own weather does the moving, each latitude its own way, and the shell holds still under it.
 	// The ground's cloud shadows (the surface's own noise, turned by its CloudYaw, not drawn from the map) keep going round

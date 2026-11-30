@@ -2158,6 +2158,100 @@ void AStarshipPawn::ProcessDebugCommand()
 				ArgStr(1) == TEXT("remake") ? TEXT(" (its map made again)") : TEXT(""));
 		}
 	}
+	else if (Op == TEXT("aurora"))
+	{
+		// aurora [status]: the nav target's auroras, or the nearest world's (Aurora.h): its field, its star's wind on it, where
+		//   its ovals lie and how bright.
+		// aurora wind <x>: the wind on it times x from now on (a harder wind pushes the ovals toward the equator).
+		// aurora star <m|k|g|f|a|wd|young|herbig|pair|none> [AU]: the world's auroras as if it orbited such a star, that far out
+		//   (its temperate distance by the star's class, with none given).
+		// aurora storm [0..1]: a substorm breaking out now.
+		// aurora goto [km] [degrees off]: that far from the night side's oval at magnetic midnight (over the pole turned from
+		//   the star), looking at it from that far off its vertical, from the equator's side.
+		APlanetBody* Planet = nullptr;
+		if (AStarshipHUD* H = PlayerHUD())
+		{
+			FNavObject Info;
+			if (H->GetNavTargetInfo(Info)) { Planet = Cast<APlanetBody>(Info.Actor); }
+		}
+		if (!Planet)
+		{
+			double BestD = TNumericLimits<double>::Max();
+			for (TActorIterator<APlanetBody> It(GetWorld()); It; ++It)
+			{
+				const double D = FVector::Dist(It->GetActorLocation(), GetActorLocation()) - It->GetRadiusCm();
+				if (D < BestD) { BestD = D; Planet = *It; }
+			}
+		}
+		const double Now = UGameClockSubsystem::Get(this) ? UGameClockSubsystem::Get(this)->GetSeconds() : 0.0;
+		const FString Sub = ArgStr(1);
+		if (!Planet) { UE_LOG(LogTemp, Log, TEXT("Aurora: no world near")); }
+		else if (Sub == TEXT("wind")) { Planet->SetAuroraWindScale(Arg(2, 1.f)); }
+		else if (Sub == TEXT("storm"))
+		{
+			Planet->KickSubstormForDebug(Args.Num() > 2 ? Arg(2, 1.f) : 1.f);
+			UE_LOG(LogTemp, Log, TEXT("Aurora: a substorm breaks out on %s"), *Planet->GetDisplayName());
+		}
+		else if (Sub == TEXT("star"))
+		{
+			const FString Name = ArgStr(2).ToLower();
+			EStarClass Class = EStarClass::G; EStellarKind Kind = EStellarKind::Ordinary;
+			bool bKnown = true;
+			if (Name == TEXT("m")) { Class = EStarClass::M; }
+			else if (Name == TEXT("k")) { Class = EStarClass::K; }
+			else if (Name == TEXT("g")) { Class = EStarClass::G; }
+			else if (Name == TEXT("f")) { Class = EStarClass::F; }
+			else if (Name == TEXT("a")) { Class = EStarClass::A; }
+			else if (Name == TEXT("wd")) { Class = EStarClass::WhiteDwarf; }
+			else if (Name == TEXT("young")) { Class = EStarClass::K; Kind = EStellarKind::YoungTTauri; }
+			else if (Name == TEXT("herbig")) { Class = EStarClass::A; Kind = EStellarKind::YoungHerbig; }
+			else if (Name == TEXT("pair")) { Class = EStarClass::K; Kind = EStellarKind::ClosePair; }
+			else if (Name == TEXT("none")) { Class = EStarClass::None; }
+			else { bKnown = false; UE_LOG(LogTemp, Warning, TEXT("aurora star: m, k, g, f, a, wd, young, herbig, pair or none")); }
+			if (bKnown)
+			{
+				const float Au = Args.Num() > 3 ? Arg(3, 1.f) : (float)AStarSystem::LuminosityScale(Class);
+				Planet->SetAuroraStarForDebug(SlonkAurora::ActivityFor(Class, Kind, GetTypeHash(Planet->GetDisplayName())), Au);
+			}
+		}
+		else if (Sub == TEXT("goto"))
+		{
+			const FAuroraNow N = Planet->GetAuroraNow();
+			if (!Planet->GetAurora().bOn) { UE_LOG(LogTemp, Log, TEXT("Aurora: %s has none: %s"), *Planet->GetDisplayName(), *SlonkAurora::Describe(Planet->GetAurora(), Now)); }
+			else
+			{
+				// The pole turned from the star, so its midnight side is dark whatever the season.
+				const FVector Sun = Planet->GetStarDirection();
+				FVector Pole = Planet->GetMagneticAxisWorld();
+				if (FVector::DotProduct(Pole, Sun) > 0.0) { Pole = -Pole; }
+				FVector Midnight = -Sun - Pole * FVector::DotProduct(-Sun, Pole);
+				Midnight = Midnight.IsNearlyZero() ? FVector::CrossProduct(Pole, FVector::UpVector).GetSafeNormal() : Midnight.GetSafeNormal();
+				const double C = N.ColatNight;
+				const FVector Dir = (Pole * FMath::Cos(C) + Midnight * FMath::Sin(C)).GetSafeNormal();
+				const FVector Equatorward = (Midnight * FMath::Cos(C) - Pole * FMath::Sin(C)).GetSafeNormal();
+				const double R = Planet->GetRadiusCm();
+				const FVector Over = Planet->GetMagneticCentreWorld() + Dir * R;
+				const double Far = FMath::Max((double)Arg(2, 2500.f), 10.0) * 1.0e5;
+				const double Off = FMath::DegreesToRadians((double)Arg(3, 30.f));
+				const FVector Loc = Over + (Dir * FMath::Cos(Off) + Equatorward * FMath::Sin(Off)) * Far;
+				// (Before the floating origin moves the world under these.)
+				const double SunBelowDeg = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(-FVector::DotProduct((Over - Planet->GetActorLocation()).GetSafeNormal(), Sun), -1.0, 1.0)));
+				if (WarpDrive && WarpDrive->IsWarpEngaged()) { WarpDrive->DisengageWarp(); }
+				if (Movement) { Movement->SetThrottle(0.0); Movement->Velocity = FVector::ZeroVector; Movement->AngularVelocity = FRotator::ZeroRotator; Movement->SetWarp(false, 0.0); }
+				SetActorLocationAndRotation(Loc, (Over - Loc).Rotation(), false, nullptr, ETeleportType::TeleportPhysics);
+				if (UFloatingOriginComponent* Origin = ASlonkGameMode::FindFloatingOrigin(GetWorld())) { Origin->ShiftWorld(-GetActorLocation()); }
+				FreeLookAngles = FVector2D::ZeroVector;
+				UE_LOG(LogTemp, Log, TEXT("Aurora goto: %.0f km from %s's oval at magnetic midnight, %.0f degrees magnetic latitude, %.0f degrees off its vertical; the sun %.0f degrees below its horizon"),
+					Far / 1.0e5, *Planet->GetDisplayName(), 90.0 - FMath::RadiansToDegrees(C), FMath::RadiansToDegrees(Off), SunBelowDeg);
+			}
+		}
+		if (Planet)
+		{
+			const FStarActivity& St = Planet->GetAurora().Star;
+			UE_LOG(LogTemp, Log, TEXT("Aurora: %s: %s; its star: %s, %.2g flares a day%s"), *Planet->GetDisplayName(), *SlonkAurora::Describe(Planet->GetAurora(), Now), St.Kind, St.FlaresPerDay,
+				St.CycleYears > 0.f ? *FString::Printf(TEXT(", a %.0f-year cycle at %+.2f"), St.CycleYears, St.CycleAt(Now)) : TEXT(""));
+		}
+	}
 	else if (Op == TEXT("flora"))
 	{
 		// flora [status|plans]: what grows on the world under the ship (or the nearest with terrain), a line a species.
@@ -2397,6 +2491,7 @@ void AStarshipPawn::ProcessDebugCommand()
 					UE_LOG(LogTemp, Log, TEXT("spawnplanet: %s, a %.1f-hour day; circulation: %s; storms: %s %.2f"), *P->GetDisplayName(),
 						FMath::IsNearlyZero(P->SpinDegPerSec) ? 0.f : 360.f / FMath::Abs(P->SpinDegPerSec) / 3600.f, *SlonkWeather::Describe(P->GetCirculation()),
 						SlonkWeather::StormName(P->GetStormKind()), P->GetStormAmount());
+					UE_LOG(LogTemp, Log, TEXT("spawnplanet: %s's auroras: %s"), *P->GetDisplayName(), *SlonkAurora::Describe(P->GetAurora(), UGameClockSubsystem::Get(this) ? UGameClockSubsystem::Get(this)->GetSeconds() : 0.0));
 					break;
 				}
 				P->Destroy();

@@ -14,6 +14,7 @@
 #include "FloraProfile.h"
 #include "Landmarks.h"
 #include "PlanetWeather.h"
+#include "Aurora.h"
 #include "Async/Future.h"
 #include "PlanetBody.generated.h"
 
@@ -244,6 +245,11 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> Atmosphere;
 
+	/** The auroral ovals' glow (M_PlanetAurora): a sphere at the top of the layer they glow in, drawn from outside, on a
+	 *  world that has them (game only). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UDynamicMeshComponent> AuroraMesh;
+
 	/** Flat annulus in the equatorial plane, built on demand when the style has rings. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UDynamicMeshComponent> Rings;
@@ -310,6 +316,22 @@ public:
 	float GetStormAmount() const { return StormAmount; }
 	/** How its storms look (SlonkWeather::StormLook), for the materials. */
 	FStormLook GetStormLook() const;
+	/** The activity of the star the world's auroras answer to (Aurora.h): its system's star's (AStarSystem::StarActivityOf,
+	 *  the companion's where that is the nearer), found as its auroras are resolved; the Sun's with no system near. */
+	FStarActivity StarActivity;
+	/** The world's auroras (Aurora.h): its magnetic field, the wind on it from its star, where its ovals lie and their
+	 *  look. Resolved with its appearance. */
+	const FAuroraSpec& GetAurora() const { return Aurora; }
+	/** The ovals now, at the game's time. */
+	FAuroraNow GetAuroraNow() const;
+	/** The north magnetic pole's direction now, world space, and the dipole's centre (cm, world). */
+	FVector GetMagneticAxisWorld() const;
+	FVector GetMagneticCentreWorld() const;
+	/** Debug (the `aurora` command): the wind on the world times this from now on (its ovals move); the world's star made
+	 *  one of another activity at that distance (AU; 0 keeps its own); a substorm breaking out now (strength 0..1). */
+	void SetAuroraWindScale(float Scale);
+	void SetAuroraStarForDebug(const FStarActivity& Star, float OrbitAu);
+	void KickSubstormForDebug(float Strength);
 	/** Whether the tides hold this world's face to its star: it does not turn, and its climate is laid about the star. */
 	bool IsTidallyLocked() const { return Genome.bTidallyLocked; }
 
@@ -422,6 +444,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> BuildingMaterial;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> AtmosphereMaterial;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> RingMaterial;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> AuroraMaterial;
 
 	UFUNCTION(BlueprintPure, Category = "Planet")
 	double GetRadiusCm() const;
@@ -815,6 +838,29 @@ private:
 	void RequestWeatherMap(const FLinearColor& Seed);
 	void PollWeatherMap(float DeltaTime);
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> AtmosphereMID;
+	/** The auroras (Aurora.h): resolved with the appearance from the world's field, its star and its distance from it. */
+	FAuroraSpec Aurora;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> AuroraMID;
+	/** The radiance of a sunlit cloud top under the scene's sun (ApplyMaterials), which the ovals' brightness is set by. */
+	float AuroraSunlit = 7.f;
+	/** Debug: a substorm kicked off at this game time, of this strength (KickSubstormForDebug); before any, -1. */
+	double AuroraKickTime = -1.0;
+	float AuroraKickStrength = 0.f;
+	/** The folds' and the rays' phases, radians, carried on each frame in doubles (wrapped to a turn), and the debug
+	 *  overrides of the star and the wind. */
+	double AuroraPhase[7] = { 0.0, 1.1, 2.3, 3.1, 0.6, 1.7, 2.9 };
+	bool bAuroraStarOverride = false;
+	FStarActivity AuroraStarOverride;
+	float AuroraOrbitOverride = 0.f;
+	float AuroraWindScale = 1.f;
+	/** The last line logged for the auroras, so a world resolved again unchanged says nothing new. */
+	FString AuroraLogLine;
+	/** Works out the auroras from the world as it is now (its field from its kind, size and day; its star's wind at its
+	 *  distance; its air's colours) and sizes the glow shell to the layer's top. */
+	void ResolveAurora();
+	/** The ovals' shell drawn or hidden, and its material set for this moment: where the ovals lie and how bright, the
+	 *  substorm, the folds' phases, the poles and the sun. */
+	void UpdateAurora(float DeltaTime);
 
 	int32 SettleTicks = 3;
 	float MeshUnitRadius = 50.f;
