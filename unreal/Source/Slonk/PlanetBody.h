@@ -187,6 +187,9 @@ struct FLandTook
 	double DeepestCm = 0.0;
 	double MeanCutCm = 0.0;
 	double LakeShare = 0.0;
+	/** Read from the disk rather than made (and kept there, once made). */
+	bool bFromDisk = false;
+	bool bKept = false;
 };
 
 UCLASS()
@@ -885,6 +888,8 @@ private:
 	 *  and lets it go of far off. */
 	void UpdateLandModel();
 	void DropLandModel();
+	/** Reads a world's worn land from the disk where it is kept, if the player is near (before its first chunks). */
+	void ReadLandFromDisk();
 	/** The spin its look rolled (ResolveStyleFromArchetype), which its field is worked out from whatever the spin is now. */
 	float RolledSpinDegPerSec = 0.f;
 	bool bSpinRolled = false;

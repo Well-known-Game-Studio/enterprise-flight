@@ -1,0 +1,252 @@
+// Slonk - a world's worn land model kept on disk (LandModel.h): made once, the first time a player comes near the
+// world, and read back on every visit after, so the land is worn from the first frame and its wear is never worked out
+// twice.
+//
+// What is kept is what the wear made, at the steps the wear rounds it to (SlonkLand::Quantize), so a model read back is
+// the one made, bit for bit: the rock, the change in 16-bit steps, the flow in 16-bit steps of its logarithm, the lakes'
+// depth in decimetres. Each array is differenced along the faces' rows (smooth land and the open sea leave runs of
+// small numbers) and split into its bytes' planes, then compressed together (Oodle). Its name is the fingerprint of
+// what made it (SlonkLand::Fingerprint), and the oldest are let go of past a size the game sets.
+
+#include "LandModel.h"
+#include "HAL/FileManager.h"
+#include "Hash/CityHash.h"
+#include "Misc/Compression.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Serialization/MemoryWriter.h"
+
+namespace
+{
+	/** The model's own version: raised whenever the rock's rules, the wear or this format change, so a model kept by an
+	 *  older game is made again rather than read. */
+	constexpr uint32 LandCacheVersion = 1;
+	constexpr uint32 LandCacheMagic = 0x4D4C4C53;	// "SLLM"
+
+	/** The flow's steps: a 1024th of a doubling above a hundredth of a cell's rain. */
+	FORCEINLINE uint16 LandFlowQ(float Flow) { return (uint16)FMath::Clamp(FMath::RoundToInt32(FMath::Log2(FMath::Max(Flow, 0.01f) / 0.01f) * 1024.f), 0, 65535); }
+	FORCEINLINE float LandFlowOf(uint16 Q) { return 0.01f * FMath::Exp2(Q / 1024.f); }
+	FORCEINLINE int16 LandDeltaQ(float Delta, float Step) { return (int16)FMath::Clamp(FMath::RoundToInt32(Delta / Step), -32767, 32767); }
+	FORCEINLINE uint16 LandLakeQ(float LakeCm) { return (uint16)FMath::Clamp(FMath::RoundToInt32(LakeCm / 10.f), 0, 65535); }
+
+	/** 16-bit values differenced along each face's rows and split into a low-byte plane and a high-byte plane. */
+	void LandPutPlanes(const TArray<uint16>& V, int32 N, TArray<uint8>& Out)
+	{
+		const int32 NC = V.Num(), Base = Out.Num();
+		Out.AddUninitialized(NC * 2);
+		for (int32 Row = 0; Row < NC / N; ++Row)
+		{
+			uint16 Prev = 0;
+			for (int32 I = 0; I < N; ++I)
+			{
+				const int32 C = Row * N + I;
+				const uint16 D = (uint16)(V[C] - Prev);
+				Prev = V[C];
+				Out[Base + C] = (uint8)(D & 0xFF);
+				Out[Base + NC + C] = (uint8)(D >> 8);
+			}
+		}
+	}
+	bool LandGetPlanes(const uint8* In, int32 NC, int32 N, TArray<uint16>& V)
+	{
+		V.SetNumUninitialized(NC);
+		for (int32 Row = 0; Row < NC / N; ++Row)
+		{
+			uint16 Prev = 0;
+			for (int32 I = 0; I < N; ++I)
+			{
+				const int32 C = Row * N + I;
+				Prev = (uint16)(Prev + (uint16)(In[C] | (In[NC + C] << 8)));
+				V[C] = Prev;
+			}
+		}
+		return true;
+	}
+
+	struct FLandCacheHeader
+	{
+		uint32 Magic = LandCacheMagic;
+		uint32 Version = LandCacheVersion;
+		uint64 Fingerprint = 0;
+		int32 N = 0;
+		float DeltaStep = 10.f;
+		double RadiusCm = 0.0;
+		int32 RawSize = 0;
+		int32 PackedSize = 0;
+		/** The cells' bytes' own hash, before packing: a broken file is not read as land. */
+		uint64 RawHash = 0;
+	};
+}
+
+void SlonkLand::Quantize(FLandModel& M)
+{
+	if (!M.IsValid()) { return; }
+	// The change's step: a decimetre, or coarser where the land is cut deeper than 16 bits of decimetres reach.
+	float MaxAbs = 0.f;
+	for (const float D : M.Delta) { MaxAbs = FMath::Max(MaxAbs, FMath::Abs(D)); }
+	M.DeltaStep = FMath::Max(10.f, FMath::CeilToFloat(MaxAbs / 32000.f));
+	for (float& D : M.Delta) { D = (float)LandDeltaQ(D, M.DeltaStep) * M.DeltaStep; }
+	for (float& F : M.Flow) { F = LandFlowOf(LandFlowQ(F)); }
+	for (float& L : M.Lake) { L = (float)LandLakeQ(L) * 10.f; }
+}
+
+uint64 SlonkLand::Fingerprint(const FPlanetTerrainParams& P, int32 N, const FErosionSettings& S)
+{
+	// What the model is made from: the world's land as the field makes it, read at a spread of places (its height, wet,
+	// ice, rock and warmth there: any change to the world that moves its land moves them), and what the wear reads
+	// beside it (its solvent, crust, snowline, size), the grid, the wear's settings and the model's version.
+	FPlanetTerrainParams Bare = P;
+	Bare.Land.Reset();
+	TArray<uint8> Buf;
+	FMemoryWriter W(Buf);
+	uint32 Version = LandCacheVersion;
+	int32 Cells = N, Passes = S.Passes;
+	float Rate = S.Rate, Creep = S.Creep, Start = S.ChannelStart, MaxCut = S.MaxCut;
+	uint8 Solvent = Bare.Solvent, Crust = Bare.Crust, Airless = Bare.bAirless ? 1 : 0, Lava = Bare.bLava ? 1 : 0;
+	double Radius = Bare.RadiusCm, Relief = Bare.ReliefCm, Snow = Bare.SnowlineCm;
+	W << Version << Cells << Passes << Rate << Creep << Start << MaxCut << Solvent << Crust << Airless << Lava << Radius << Relief << Snow;
+	const double CellCm = Bare.RadiusCm * UE_DOUBLE_PI / (2.0 * FMath::Max(N, 4));
+	for (int32 i = 0; i < 96; ++i)
+	{
+		const double Z = 1.0 - 2.0 * (i + 0.5) / 96.0, Rxy = FMath::Sqrt(FMath::Max(0.0, 1.0 - Z * Z)), Phi = i * 2.399963229728653;
+		const FVector D(Rxy * FMath::Cos(Phi), Rxy * FMath::Sin(Phi), Z);
+		const FPlanetTerrainSample Sm = SlonkTerrain::SampleStructure(Bare, D, CellCm);
+		double H = Sm.HeightCm, T = SlonkTerrain::TemperatureN(Bare, D, FMath::Max(Sm.HeightCm, 0.0));
+		float Wet = Sm.Wet, Ice = Sm.Ice, Rk = Sm.Rock;
+		uint8 Rock = (uint8)RockAt(Bare, D, Sm);
+		W << H << T << Wet << Ice << Rk << Rock;
+	}
+	return CityHash64((const char*)Buf.GetData(), (uint32)Buf.Num());
+}
+
+void SlonkLand::Pack(const FLandModel& M, uint64 Fp, TArray<uint8>& Out)
+{
+	Out.Reset();
+	if (!M.IsValid()) { return; }
+	const int32 N = M.N, NC = 6 * N * N;
+	TArray<uint8> Raw;
+	Raw.Reserve(NC * 7);
+	Raw.Append(M.Rock);
+	TArray<uint16> V;
+	V.SetNumUninitialized(NC);
+	for (int32 C = 0; C < NC; ++C) { V[C] = (uint16)LandDeltaQ(M.Delta[C], M.DeltaStep); }
+	LandPutPlanes(V, N, Raw);
+	const bool bRivers = M.Flow.Num() == NC && M.Lake.Num() == NC;
+	if (bRivers)
+	{
+		for (int32 C = 0; C < NC; ++C) { V[C] = LandFlowQ(M.Flow[C]); }
+		LandPutPlanes(V, N, Raw);
+		for (int32 C = 0; C < NC; ++C) { V[C] = LandLakeQ(M.Lake[C]); }
+		LandPutPlanes(V, N, Raw);
+	}
+	FLandCacheHeader Hd;
+	Hd.Fingerprint = Fp; Hd.N = N; Hd.DeltaStep = M.DeltaStep; Hd.RadiusCm = M.RadiusCm; Hd.RawSize = Raw.Num();
+	Hd.RawHash = CityHash64((const char*)Raw.GetData(), (uint32)Raw.Num());
+	int32 Bound = FCompression::CompressMemoryBound(NAME_Oodle, Raw.Num());
+	Out.SetNumUninitialized(sizeof(FLandCacheHeader) + Bound);
+	int32 Packed = Bound;
+	if (!FCompression::CompressMemory(NAME_Oodle, Out.GetData() + sizeof(FLandCacheHeader), Packed, Raw.GetData(), Raw.Num(), COMPRESS_BiasSize))
+	{
+		Out.Reset();
+		return;
+	}
+	Hd.PackedSize = Packed;
+	FMemory::Memcpy(Out.GetData(), &Hd, sizeof(Hd));
+	Out.SetNum(sizeof(FLandCacheHeader) + Packed);
+}
+
+bool SlonkLand::Unpack(const TArray<uint8>& In, uint64 Fp, FLandModel& M)
+{
+	if (In.Num() < (int32)sizeof(FLandCacheHeader)) { return false; }
+	FLandCacheHeader Hd;
+	FMemory::Memcpy(&Hd, In.GetData(), sizeof(Hd));
+	if (Hd.Magic != LandCacheMagic || Hd.Version != LandCacheVersion || Hd.Fingerprint != Fp || Hd.N < 4 || Hd.N > 4096
+		|| Hd.PackedSize != In.Num() - (int32)sizeof(FLandCacheHeader) || Hd.DeltaStep <= 0.f) { return false; }
+	const int32 N = Hd.N, NC = 6 * N * N;
+	const bool bRivers = Hd.RawSize == NC * 7;
+	if (!bRivers && Hd.RawSize != NC * 3) { return false; }
+	TArray<uint8> Raw;
+	Raw.SetNumUninitialized(Hd.RawSize);
+	if (!FCompression::UncompressMemory(NAME_Oodle, Raw.GetData(), Hd.RawSize, In.GetData() + sizeof(FLandCacheHeader), Hd.PackedSize)
+		|| CityHash64((const char*)Raw.GetData(), (uint32)Raw.Num()) != Hd.RawHash) { return false; }
+	FLandModel L;
+	L.N = N;
+	L.RadiusCm = Hd.RadiusCm;
+	L.DeltaStep = Hd.DeltaStep;
+	L.Rock = TArray<uint8>(Raw.GetData(), NC);
+	TArray<uint16> V;
+	LandGetPlanes(Raw.GetData() + NC, NC, N, V);
+	L.Delta.SetNumUninitialized(NC);
+	for (int32 C = 0; C < NC; ++C) { L.Delta[C] = (float)(int16)V[C] * L.DeltaStep; }
+	if (bRivers)
+	{
+		LandGetPlanes(Raw.GetData() + NC * 3, NC, N, V);
+		L.Flow.SetNumUninitialized(NC);
+		for (int32 C = 0; C < NC; ++C) { L.Flow[C] = LandFlowOf(V[C]); }
+		LandGetPlanes(Raw.GetData() + NC * 5, NC, N, V);
+		L.Lake.SetNumUninitialized(NC);
+		for (int32 C = 0; C < NC; ++C) { L.Lake[C] = (float)V[C] * 10.f; }
+	}
+	L.UpdateMips();
+	M = MoveTemp(L);
+	return true;
+}
+
+FString SlonkLand::CachePath(uint64 Fp, const FString& Dir)
+{
+	return (Dir.IsEmpty() ? FPaths::ProjectSavedDir() / TEXT("LandCache") : Dir) / FString::Printf(TEXT("%016llx.land"), Fp);
+}
+
+bool SlonkLand::LoadCached(uint64 Fp, FLandModel& M, const FString& Dir)
+{
+	TArray<uint8> Bytes;
+	const FString Path = CachePath(Fp, Dir);
+	if (!FFileHelper::LoadFileToArray(Bytes, *Path, FILEREAD_Silent)) { return false; }
+	if (!Unpack(Bytes, Fp, M))
+	{
+		// (Kept by another version, or broken: made again, and this one let go of.)
+		IFileManager::Get().Delete(*Path, false, true, true);
+		return false;
+	}
+	// (Touched, so the oldest let go of are the ones longest unvisited.)
+	IFileManager::Get().SetTimeStamp(*Path, FDateTime::UtcNow());
+	return true;
+}
+
+bool SlonkLand::SaveCached(const FLandModel& M, uint64 Fp, int64 MaxBytes, const FString& Dir)
+{
+	TArray<uint8> Bytes;
+	Pack(M, Fp, Bytes);
+	if (Bytes.Num() == 0) { return false; }
+	const FString Path = CachePath(Fp, Dir);
+	// (Written beside it and moved into place, so a model half written is never read.)
+	const FString Temp = Path + TEXT(".tmp");
+	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path), true);
+	if (!FFileHelper::SaveArrayToFile(Bytes, *Temp) || !IFileManager::Get().Move(*Path, *Temp, true, true)) { return false; }
+	// The oldest let go of past the size the game keeps.
+	if (MaxBytes > 0)
+	{
+		TArray<FString> Files;
+		const FString Dir = FPaths::GetPath(Path);
+		IFileManager::Get().FindFiles(Files, *(Dir / TEXT("*.land")), true, false);
+		struct FKept { FString Path; FDateTime When; int64 Size; };
+		TArray<FKept> Kept;
+		int64 Total = 0;
+		for (const FString& F : Files)
+		{
+			const FString P = Dir / F;
+			const int64 Size = IFileManager::Get().FileSize(*P);
+			if (Size < 0) { continue; }
+			Kept.Add({ P, IFileManager::Get().GetTimeStamp(*P), Size });
+			Total += Size;
+		}
+		Kept.Sort([](const FKept& A, const FKept& B) { return A.When < B.When; });
+		for (const FKept& K : Kept)
+		{
+			if (Total <= MaxBytes) { break; }
+			if (K.Path == Path) { continue; }
+			if (IFileManager::Get().Delete(*K.Path, false, true, true)) { Total -= K.Size; }
+		}
+	}
+	return true;
+}

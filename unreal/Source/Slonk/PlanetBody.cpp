@@ -56,14 +56,17 @@ static TAutoConsoleVariable<int32> CVarWeatherCirculation(TEXT("slonk.Weather.Ci
 static TAutoConsoleVariable<int32> CVarAuroras(TEXT("slonk.Aurora.On"), 1,
 	TEXT("Draw the auroral ovals of the worlds that have them (1, the default) or not (0)"));
 // Each world's land worn by its water and ice (LandModel.h, LandErosion.cpp): made once, on a pool thread, when the player
-// comes within 60 radii of a world with ground that anything wears; its chunks and towns are built again over it when
-// it is done and the view is off the ground, and it is let go of past 120 radii.
+// comes within 60 radii of a world with ground that anything wears, and kept on the disk (LandCache.cpp, about 3 MB a
+// world) to be read back on every visit after, before its first chunks are built where it can be. Its chunks and towns
+// are built again over it when it is done and the view is off the ground, and it is let go of past 120 radii.
 static TAutoConsoleVariable<int32> CVarLandErosion(TEXT("slonk.Land.Erosion"), 1,
 	TEXT("Wear each world's land with its water and ice when the player comes near it (1, the default), or leave the land as the field alone makes it (0)"));
 static TAutoConsoleVariable<int32> CVarLandCells(TEXT("slonk.Land.Cells"), 512,
-	TEXT("Cells on each edge of a face of a world's land model, 64 to 1024 (512: about 20 km on an Earth, about 22 MB). Read when a world's model is made"));
+	TEXT("Cells on each edge of a face of a world's land model, 64 to 1024 (512: about 20 km on an Earth, about 22 MB in memory, 3 MB on the disk). Read when a world's model is made"));
 static TAutoConsoleVariable<int32> CVarLandSync(TEXT("slonk.Land.Sync"), 0,
 	TEXT("Make a world's land model on the game thread, the frame it is asked for (1: for captures, whose fixed clock outruns a pool thread), or off it (0, the default)"));
+static TAutoConsoleVariable<int32> CVarLandCacheMB(TEXT("slonk.Land.CacheMB"), 512,
+	TEXT("How much of the worlds' worn land to keep on the disk, MB (Saved/LandCache, about 3 MB a world at 512 cells; the longest unvisited let go of past it), or none (0: every model made again on each visit)"));
 static TAutoConsoleVariable<float> CVarAuroraGain(TEXT("slonk.Aurora.Gain"), 0.12f,
 	TEXT("How bright the auroras glow, as a share of a sunlit cloud top's radiance (a look straight down through an Earth's quiet arc gives about a fifth of it, the limb more)"));
 
@@ -2225,8 +2228,15 @@ void APlanetBody::UpdateLandModel()
 			{
 				LandModel = LandPending;
 				const FLandTook& T = LandTook.IsValid() ? *LandTook : FLandTook();
-				UE_LOG(LogTemp, Log, TEXT("%s: its land worn (6 x %d x %d cells, %.1f s): cut %.0f m deep at most, %.0f m on the mean over its land; %.1f%% of its land under lakes"),
-					*GetDisplayName(), LandModel->N, LandModel->N, T.Seconds, T.DeepestCm / 100.0, T.MeanCutCm / 100.0, T.LakeShare * 100.0);
+				if (T.bFromDisk)
+				{
+					UE_LOG(LogTemp, Log, TEXT("%s: its worn land (6 x %d x %d cells) read from the disk in %.2f s"), *GetDisplayName(), LandModel->N, LandModel->N, T.Seconds);
+				}
+				else
+				{
+					UE_LOG(LogTemp, Log, TEXT("%s: its land worn (6 x %d x %d cells, %.1f s): cut %.0f m deep at most, %.0f m on the mean over its land; %.1f%% of its land under lakes%s"),
+						*GetDisplayName(), LandModel->N, LandModel->N, T.Seconds, T.DeepestCm / 100.0, T.MeanCutCm / 100.0, T.LakeShare * 100.0, T.bKept ? TEXT("; kept on the disk") : TEXT(""));
+				}
 				if (bTerrainActive) { EnsureTerrain(); }
 				ClearCities();
 				if (WeatherSpec.bTerrain) { WeatherSpec.Terrain = MakeTerrainParams(); WeatherSpec.Ground.Reset(); }
@@ -2262,9 +2272,18 @@ void APlanetBody::UpdateLandModel()
 	TSharedPtr<FLandTook, ESPMode::ThreadSafe> Took = MakeShared<FLandTook, ESPMode::ThreadSafe>();
 	LandTook = Took;
 	bLandHeldLogged = false;
-	auto Make = [Job, Took, P, N]()
+	const int64 KeepBytes = (int64)FMath::Max(CVarLandCacheMB.GetValueOnGameThread(), 0) * 1048576;
+	auto Make = [Job, Took, P, N, KeepBytes]()
 	{
 		const double T0 = FPlatformTime::Seconds();
+		// Kept on the disk from a visit before: read back, the same model as made.
+		const uint64 Fp = SlonkLand::Fingerprint(P, N);
+		if (KeepBytes > 0 && SlonkLand::LoadCached(Fp, *Job))
+		{
+			Took->bFromDisk = true;
+			Took->Seconds = FPlatformTime::Seconds() - T0;
+			return;
+		}
 		*Job = MoveTemp(SlonkLand::Build(P, N).Get());
 		SlonkLand::Erode(*Job, P);
 		Took->Seconds = FPlatformTime::Seconds() - T0;
@@ -2280,6 +2299,8 @@ void APlanetBody::UpdateLandModel()
 		}
 		Took->MeanCutCm /= FMath::Max(Land, 1);
 		Took->LakeShare = (double)Lakes / FMath::Max(Land, 1);
+		// Kept for the visits after.
+		if (KeepBytes > 0 && Job->bAnyDelta) { Took->bKept = SlonkLand::SaveCached(*Job, Fp, KeepBytes); }
 		Job->Ground0.Empty();
 		Job->Wet.Empty();
 	};
@@ -2292,6 +2313,28 @@ void APlanetBody::UpdateLandModel()
 		return;
 	}
 	LandFuture = Async(EAsyncExecution::ThreadPool, MoveTemp(Make));
+}
+
+void APlanetBody::ReadLandFromDisk()
+{
+	if (bLandRequested || LandFuture.IsValid() || CVarLandErosion.GetValueOnGameThread() == 0 || CVarLandCacheMB.GetValueOnGameThread() <= 0) { return; }
+	UWorld* World = GetWorld();
+	APlayerController* PC = World && World->IsGameWorld() ? World->GetFirstPlayerController() : nullptr;
+	if (!PC) { return; }
+	FVector ViewLoc; FRotator ViewRot;
+	PC->GetPlayerViewPoint(ViewLoc, ViewRot);
+	if (FVector::Dist(ViewLoc, GetActorLocation()) > 60.0 * GetRadiusCm()) { return; }
+	FPlanetTerrainParams P = MakeTerrainParams();
+	P.Land.Reset();
+	if (!SlonkLand::Wears(P)) { return; }
+	const int32 N = FMath::Clamp(CVarLandCells.GetValueOnGameThread(), 64, 1024);
+	const double T0 = FPlatformTime::Seconds();
+	TSharedRef<FLandModel, ESPMode::ThreadSafe> L = MakeShared<FLandModel, ESPMode::ThreadSafe>();
+	if (!SlonkLand::LoadCached(SlonkLand::Fingerprint(P, N), *L) || !L->bAnyDelta) { return; }
+	LandModel = L;
+	LandFor = P;
+	bLandRequested = true;
+	UE_LOG(LogTemp, Log, TEXT("%s: its worn land (6 x %d x %d cells) read from the disk in %.2f s, before its first chunks"), *GetDisplayName(), N, N, FPlatformTime::Seconds() - T0);
 }
 
 void APlanetBody::DropLandModel()
@@ -2329,6 +2372,9 @@ void APlanetBody::EnsureTerrain()
 		Fauna->SetupAttachment(Terrain);
 		Fauna->RegisterComponent();
 	}
+	// A world near the player whose worn land is kept on the disk has it read now, before its first chunks are built, so
+	// they are built worn: nothing to swap a moment later, and nothing held while the view stands on its ground.
+	if (!bTerrainActive) { ReadLandFromDisk(); }
 	FPlanetTerrainParams P = MakeTerrainParams();
 	// A land model made for the land as it was is let go of once the world's land is not that (its kind or genome changed
 	// for a debug view): made again on the next approach.

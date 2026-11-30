@@ -5,6 +5,8 @@
 // world's water and ice. Under "Slonk.Land."; tools/run_tests.sh runs them headless.
 
 #include "Misc/AutomationTest.h"
+#include "HAL/FileManager.h"
+#include "Misc/Paths.h"
 #include "../LandModel.h"
 #include "../PlanetBody.h"
 #include "../PlanetTerrain.h"
@@ -516,6 +518,72 @@ bool FSlonkLandErosionTest::RunTest(const FString& Parameters)
 		Checked, Off / 100.0, Shore, Flooded));
 	TestTrue(TEXT("the field reads the worn land"), Checked > 100 && Off < 5.0e3);
 	TestTrue(TEXT("and no land worn under the sea between the cells"), Shore > 100 && Flooded == 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkLandCacheTest, "Slonk.Land.Cache", SLONK_TEST_FLAGS)
+bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
+{
+	// A world's worn model as the game makes it (6 x 512 x 512 on an Earth), packed for the disk and read back: the same
+	// model bit for bit, in a few MB. Its fingerprint the same for the same world (with its model attached or not) and
+	// another for another world, solvent or grid; bytes of another fingerprint, cut short or broken not read. And the
+	// disk: a model kept and read back, the longest unvisited let go of past the size kept.
+	using namespace SlonkLandTestHelpers;
+	FPlanetTerrainParams P = LandTestEarth();
+	P.Solvent = (uint8)ESolvent::Water;
+	const int32 N = 512;
+	const double T0 = FPlatformTime::Seconds();
+	TSharedRef<FLandModel, ESPMode::ThreadSafe> M = SlonkLand::Build(P, N);
+	SlonkLand::Erode(*M, P);
+	const double T1 = FPlatformTime::Seconds();
+	const uint64 Fp = SlonkLand::Fingerprint(P, N);
+	TArray<uint8> Bytes;
+	SlonkLand::Pack(*M, Fp, Bytes);
+	const double T2 = FPlatformTime::Seconds();
+	FLandModel R;
+	const bool bRead = SlonkLand::Unpack(Bytes, Fp, R);
+	const double T3 = FPlatformTime::Seconds();
+	const bool bSame = bRead && R.N == M->N && R.Delta == M->Delta && R.Flow == M->Flow && R.Lake == M->Lake && R.Rock == M->Rock
+		&& R.Mips.Num() == M->Mips.Num() && R.bAnyDelta == M->bAnyDelta && R.RadiusCm == M->RadiusCm && R.DeltaStep == M->DeltaStep;
+	const double Held = (double)M->Delta.Num() * (4 + 1 + 4 + 4);
+	AddInfo(FString::Printf(TEXT("a world's model (6 x %d x %d) worn in %.1f s; packed in %.2f s to %.2f MB, %.1f%% of the %.1f MB it holds; read back in %.2f s, %s"),
+		N, N, T1 - T0, T2 - T1, Bytes.Num() / 1048576.0, 100.0 * Bytes.Num() / Held, Held / 1048576.0, T3 - T2, bSame ? TEXT("the same bit for bit") : TEXT("NOT the same")));
+	TestTrue(TEXT("a model packed and read back the same, in a few MB"), bSame && Bytes.Num() < 8 * 1048576);
+	// The fingerprint: of what makes the model.
+	FPlanetTerrainParams Other = P; Other.Seed += FVector(1.0, 0.0, 0.0);
+	FPlanetTerrainParams Meth = P; Meth.Solvent = (uint8)ESolvent::Methane;
+	FPlanetTerrainParams Worn = P; Worn.Land = M;
+	TestTrue(TEXT("the same world, the same fingerprint, its model attached or not"), SlonkLand::Fingerprint(P, N) == Fp && SlonkLand::Fingerprint(Worn, N) == Fp);
+	TestTrue(TEXT("another world, solvent or grid, another"), SlonkLand::Fingerprint(Other, N) != Fp && SlonkLand::Fingerprint(Meth, N) != Fp && SlonkLand::Fingerprint(P, 256) != Fp);
+	// Bytes not read: of another fingerprint, cut short, or broken.
+	TArray<uint8> Cut = Bytes; Cut.SetNum(Cut.Num() / 2);
+	TArray<uint8> Bad = Bytes; Bad[Bad.Num() - Bad.Num() / 3] ^= 0x5A;
+	FLandModel X;
+	TestFalse(TEXT("bytes of another fingerprint not read"), SlonkLand::Unpack(Bytes, Fp + 1, X));
+	TestFalse(TEXT("bytes cut short not read"), SlonkLand::Unpack(Cut, Fp, X));
+	TestFalse(TEXT("broken bytes not read"), SlonkLand::Unpack(Bad, Fp, X));
+	// The disk, in a folder of the test's own: three small models kept a minute apart, the third past the size kept for
+	// two, so the first goes; the second read back.
+	const FString Dir = FPaths::AutomationTransientDir() / TEXT("LandCacheTest");
+	IFileManager::Get().DeleteDirectory(*Dir, false, true);
+	TSharedRef<FLandModel, ESPMode::ThreadSafe> Small = SlonkLand::Build(P, 64);
+	SlonkLand::Erode(*Small, P);
+	TArray<uint8> SmallBytes;
+	SlonkLand::Pack(*Small, 1, SmallBytes);
+	const int64 Two = (int64)SmallBytes.Num() * 2 + 16;
+	bool bKept = true;
+	for (uint64 K = 1; K <= 3; ++K)
+	{
+		bKept &= SlonkLand::SaveCached(*Small, K, Two, Dir);
+		IFileManager::Get().SetTimeStamp(*SlonkLand::CachePath(K, Dir), FDateTime::UtcNow() - FTimespan::FromMinutes(10.0 - K));
+	}
+	FLandModel Back;
+	const bool bFirstGone = !IFileManager::Get().FileExists(*SlonkLand::CachePath(1, Dir));
+	const bool bBack = SlonkLand::LoadCached(2, Back, Dir) && Back.Delta == Small->Delta && IFileManager::Get().FileExists(*SlonkLand::CachePath(3, Dir));
+	AddInfo(FString::Printf(TEXT("on the disk: %d KB a small model; kept %s, the oldest %s past two's worth, the second %s"),
+		SmallBytes.Num() / 1024, bKept ? TEXT("all three") : TEXT("NOT all"), bFirstGone ? TEXT("let go of") : TEXT("KEPT"), bBack ? TEXT("read back") : TEXT("NOT read back")));
+	TestTrue(TEXT("models kept on the disk and read back, the longest unvisited let go of"), bKept && bFirstGone && bBack);
+	IFileManager::Get().DeleteDirectory(*Dir, false, true);
 	return true;
 }
 
