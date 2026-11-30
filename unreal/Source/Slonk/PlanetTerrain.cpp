@@ -1,3 +1,6 @@
+// (Any change in this file that moves a world's land must raise SlonkTerrain::FieldVersion in PlanetTerrain.h: the worn land
+// models kept on the disk are made for the field as it is.)
+
 #include "PlanetTerrain.h"
 #include "LandModel.h"
 

@@ -559,36 +559,53 @@ bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 	FPlanetTerrainParams Worn = P; Worn.Land = M;
 	TestTrue(TEXT("the same world, the same fingerprint, its model attached or not"), SlonkLand::Fingerprint(P, N) == Fp && SlonkLand::Fingerprint(Worn, N) == Fp);
 	TestTrue(TEXT("another world, solvent or grid, another"), SlonkLand::Fingerprint(Other, N) != Fp && SlonkLand::Fingerprint(Meth, N) != Fp && SlonkLand::Fingerprint(P, 256) != Fp);
-	// Bytes not read: of another fingerprint, cut short, or broken.
+	// Bytes not read: of another fingerprint, cut short, broken in the cells (the decompressor may say so itself before
+	// the cells' hash does: its message is let pass), with the cells' hash broken (the cells read whole, their hash
+	// wrong), or with how the cells are to be read changed in the header (the step: the hash is seeded with the header),
+	// or not a number. (The header: magic, version, fingerprint, N at 16, the step at 20, the radius at 24, the sizes,
+	// the hash at 40.)
 	TArray<uint8> Cut = Bytes; Cut.SetNum(Cut.Num() / 2);
 	TArray<uint8> Bad = Bytes; Bad[Bad.Num() - Bad.Num() / 3] ^= 0x5A;
+	TArray<uint8> BadHash = Bytes; BadHash[40] ^= 0x01;
+	TArray<uint8> BadStep = Bytes; { const float Step = 20.f; FMemory::Memcpy(BadStep.GetData() + 20, &Step, sizeof(Step)); }
+	TArray<uint8> NanStep = Bytes; { const uint32 NanBits = 0x7FC00000u; FMemory::Memcpy(NanStep.GetData() + 20, &NanBits, sizeof(NanBits)); }
 	FLandModel X;
+	AddExpectedMessagePlain(TEXT("Failed to uncompress memory"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, -1);
 	TestFalse(TEXT("bytes of another fingerprint not read"), SlonkLand::Unpack(Bytes, Fp + 1, X));
 	TestFalse(TEXT("bytes cut short not read"), SlonkLand::Unpack(Cut, Fp, X));
 	// (The decompressor may say so itself before the cells' hash does.)
 	AddExpectedMessagePlain(TEXT("Failed to uncompress memory"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 0);
 	TestFalse(TEXT("broken bytes not read"), SlonkLand::Unpack(Bad, Fp, X));
-	// The disk, in a folder of the test's own: three small models kept a minute apart, the third past the size kept for
-	// two, so the first goes; the second read back.
+	TestFalse(TEXT("cells whose hash is broken not read"), SlonkLand::Unpack(BadHash, Fp, X));
+	TestFalse(TEXT("cells to be read at another step not read"), SlonkLand::Unpack(BadStep, Fp, X) || SlonkLand::Unpack(NanStep, Fp, X));
+	TestTrue(TEXT("and the bytes as kept read"), SlonkLand::Unpack(Bytes, Fp, X));
+	// The disk, in a folder of the test's own: three small models kept a minute apart, the first then visited (read
+	// back), and a fourth kept past the size kept for three: the longest unvisited (the second) goes, the visited first
+	// stays.
 	const FString Dir = FPaths::AutomationTransientDir() / TEXT("LandCacheTest");
 	IFileManager::Get().DeleteDirectory(*Dir, false, true);
 	TSharedRef<FLandModel, ESPMode::ThreadSafe> Small = SlonkLand::Build(P, 64);
 	SlonkLand::Erode(*Small, P);
 	TArray<uint8> SmallBytes;
 	SlonkLand::Pack(*Small, 1, SmallBytes);
-	const int64 Two = (int64)SmallBytes.Num() * 2 + 16;
+	const int64 Three = (int64)SmallBytes.Num() * 3 + 16;
 	bool bKept = true;
 	for (uint64 K = 1; K <= 3; ++K)
 	{
-		bKept &= SlonkLand::SaveCached(*Small, K, Two, Dir);
+		bKept &= SlonkLand::SaveCached(*Small, K, Three, Dir);
 		IFileManager::Get().SetTimeStamp(*SlonkLand::CachePath(K, Dir), FDateTime::UtcNow() - FTimespan::FromMinutes(10.0 - K));
 	}
 	FLandModel Back;
-	const bool bFirstGone = !IFileManager::Get().FileExists(*SlonkLand::CachePath(1, Dir));
-	const bool bBack = SlonkLand::LoadCached(2, Back, Dir) && Back.Delta == Small->Delta && IFileManager::Get().FileExists(*SlonkLand::CachePath(3, Dir));
-	AddInfo(FString::Printf(TEXT("on the disk: %d KB a small model; kept %s, the oldest %s past two's worth, the second %s"),
-		SmallBytes.Num() / 1024, bKept ? TEXT("all three") : TEXT("NOT all"), bFirstGone ? TEXT("let go of") : TEXT("KEPT"), bBack ? TEXT("read back") : TEXT("NOT read back")));
-	TestTrue(TEXT("models kept on the disk and read back, the longest unvisited let go of"), bKept && bFirstGone && bBack);
+	const bool bVisited = SlonkLand::LoadCached(1, Back, Dir) && Back.Delta == Small->Delta;
+	bKept &= SlonkLand::SaveCached(*Small, 4, Three, Dir);
+	auto Has = [&Dir](uint64 K) { return IFileManager::Get().FileExists(*SlonkLand::CachePath(K, Dir)); };
+	const bool bRight = Has(1) && !Has(2) && Has(3) && Has(4);
+	TArray<FString> Left;
+	IFileManager::Get().FindFiles(Left, *(Dir / TEXT("*.tmp")), true, false);
+	AddInfo(FString::Printf(TEXT("on the disk: %d KB a small model; kept %s; the first read back %s; past three's worth the unvisited second %s, the visited first %s; %d files half written left"),
+		SmallBytes.Num() / 1024, bKept ? TEXT("all four") : TEXT("NOT all"), bVisited ? TEXT("whole") : TEXT("NOT whole"), Has(2) ? TEXT("KEPT") : TEXT("let go of"),
+		Has(1) ? TEXT("kept") : TEXT("LET GO OF"), Left.Num()));
+	TestTrue(TEXT("models kept on the disk and read back, the longest unvisited let go of"), bKept && bVisited && bRight && Left.Num() == 0);
 	IFileManager::Get().DeleteDirectory(*Dir, false, true);
 	return true;
 }
