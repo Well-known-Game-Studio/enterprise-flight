@@ -209,6 +209,7 @@ private:
 	TWeakObjectPtr<class APlanetBody> CloudStyledPlanet;
 	float CloudViewSamples = 0.6f;
 	TWeakObjectPtr<class UTexture2D> CloudWeatherSet;
+	TWeakObjectPtr<class UTexture2D> CloudDriftSet;
 	UPROPERTY() TObjectPtr<class APlanetBody> AtmospherePlanet;
 	void SpawnTestTargets();
 };

@@ -637,6 +637,17 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 					CloudMID->SetTextureParameterValue(TEXT("Layout_CloudGlobalPattern"), Weather);
 				}
 			}
+			// The weather moves: between its makings the map is carried on round each latitude as the shell carries
+			// it (the layer has no map before to fade from: it takes each new one as it comes, close to what it showed).
+			if (UTexture2D* Drift = AtmospherePlanet->GetWeatherDriftMap())
+			{
+				if (CloudDriftSet.Get() != Drift)
+				{
+					CloudDriftSet = Drift;
+					CloudMID->SetTextureParameterValue(TEXT("WeatherDrift"), Drift);
+				}
+			}
+			CloudMID->SetScalarParameterValue(TEXT("WeatherAdvect"), AtmospherePlanet->GetWeatherAdvect());
 		}
 		if (bVolumetric)
 		{
