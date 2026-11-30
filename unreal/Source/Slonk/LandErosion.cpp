@@ -19,8 +19,8 @@
 
 namespace
 {
-	const int32 EroDI[8] = { 1, -1, 0, 0, 1, 1, -1, -1 };
-	const int32 EroDJ[8] = { 0, 0, 1, -1, 1, -1, 1, -1 };
+	const int32* const EroDI = FLandModel::NbDI;
+	const int32* const EroDJ = FLandModel::NbDJ;
 
 	/** A cell's eight neighbours (the four sides, then the corners), across a face's edge where they run off it. */
 	void EroNeighbours(const FLandModel& M, int32 C, int32 Out[8])
@@ -89,17 +89,17 @@ namespace
 		}
 	}
 
-	/** Each land cell's receiver (the steepest drop over the filled land; itself where none), and the water gathered at
-	 *  each cell: its rain, passed down from the highest cells to the lowest. */
+	/** Each land cell's receiver (the steepest drop over the filled land; itself where none) and which neighbour it is (0..7,
+	 *  255 for none), and the water gathered at each cell: its rain, passed down from the highest cells to the lowest. */
 	void EroDrain(const FLandModel& M, const TArray<uint8>& Sea, const TArray<float>& Filled, const TArray<int32>& Order, const TArray<float>& Rain,
-		TArray<int32>& Rec, TArray<uint8>& RecDiag, TArray<float>& Q)
+		TArray<int32>& Rec, TArray<uint8>& RecK, TArray<float>& Q)
 	{
 		const int32 NC = Sea.Num();
 		const float Diag = FMath::Sqrt(2.f);
 		ParallelFor(NC, [&](int32 C)
 		{
 			Rec[C] = C;
-			RecDiag[C] = 0;
+			RecK[C] = 255;
 			if (Sea[C]) { return; }
 			int32 Nb[8];
 			EroNeighbours(M, C, Nb);
@@ -107,7 +107,7 @@ namespace
 			for (int32 K = 0; K < 8; ++K)
 			{
 				const float Drop = (Filled[C] - Filled[Nb[K]]) / (K < 4 ? 1.f : Diag);
-				if (Drop > Best) { Best = Drop; Rec[C] = Nb[K]; RecDiag[C] = K >= 4 ? 1 : 0; }
+				if (Drop > Best) { Best = Drop; Rec[C] = Nb[K]; RecK[C] = (uint8)K; }
 			}
 		}, EParallelForFlags::BackgroundPriority);
 		for (int32 C = 0; C < NC; ++C) { Q[C] = Rain[C]; }
@@ -143,7 +143,14 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 	const int32 N = M.N, NN = N * N, NC = 6 * NN;
 	if (!M.IsValid() || M.Ground0.Num() != NC) { return; }
 	M.Flow.Reset();
+	M.Down.Reset();
+	M.Surface.Reset();
+	M.WaterNear.Reset();
 	M.Lake.Reset();
+	M.RiverKnots.Reset();
+	M.RiverBits.Reset();
+	M.RiverRank.Reset();
+	M.NumRiverCells = 0;
 	if (!Wears(P))
 	{
 		// A world nothing wears (airless, dry, or with seas of molten rock): as it was, with no rivers and no lakes.
@@ -216,7 +223,7 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 			if (Sea[C] || R == C || K[C] <= 0.f) { continue; }
 			// (Under a lake nothing cuts: the lake's water stands still over it.)
 			if (Filled[C] > H[C] + 1.f) { continue; }
-			const float Dist = RecDiag[C] ? Diag : 1.f;
+			const float Dist = RecDiag[C] >= 4 && RecDiag[C] < 8 ? Diag : 1.f;
 			// (A channel starts only where enough water gathers, a few cells' rain: a ridge's own cell drains little and
 			// keeps its height, so the valleys are cut and the ranges stand, rather than all of it lowered alike.)
 			const float Fc = K[C] * FMath::Sqrt(Q[C]) / Dist * FMath::SmoothStep(Set.ChannelStart * 0.5f, Set.ChannelStart * 2.f, Q[C]);
@@ -244,14 +251,55 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 	EroDrain(M, Sea, Filled, Order, Rain, Rec, RecDiag, Q);
 	M.Flow.SetNumUninitialized(NC);
 	M.Lake.SetNumUninitialized(NC);
+	M.Down.SetNumUninitialized(NC);
+	M.Surface.SetNumUninitialized(NC);
 	for (int32 C = 0; C < NC; ++C)
 	{
 		const float D = Sea[C] ? 0.f : H[C] * 100.f - M.Ground0[C];
 		M.Delta[C] = FMath::Abs(D) > 1.f ? D : 0.f;
-		M.Flow[C] = Q[C];
-		M.Lake[C] = Sea[C] ? 0.f : FMath::Max(Filled[C] - H[C], 0.f) * 100.f;
 	}
-	// (Kept to the steps a model is stored in, so a world's land is the same made or read back from the disk.)
-	SlonkLand::Quantize(M);
+	// Where its water goes, how much gathers, how deep it stands, and the level it stands at: the filled land's (a lake's
+	// surface over its hollow; where the water's way out is notched below the land, lower than the land).
+	auto KeepWater = [&]()
+	{
+		for (int32 C = 0; C < NC; ++C)
+		{
+			M.Flow[C] = Q[C];
+			M.Lake[C] = Sea[C] ? 0.f : FMath::Max(Filled[C] - H[C], 0.f) * 100.f;
+			M.Down[C] = RecDiag[C];
+			M.Surface[C] = Sea[C] ? 0.f : FMath::Max(Filled[C], 0.f) * 100.f;
+		}
+		// (Kept to the steps a model is stored in, so a world's land is the same made or read back from the disk.)
+		SlonkLand::Quantize(M);
+	};
+	KeepWater();
 	M.UpdateMips();
+	M.UpdateWater();
+	// Its lakes let down to the land's own sills (LakeSills): the water flooded again over the land with each lake's way
+	// out notched down to its sill, and again, until none stands over its sill, or none can come down further (a lake
+	// held up by its own floor, between its deep part and its way out), or eight times.
+	if (Set.bLowerLakes)
+	{
+		TArray<float> Notched = H;
+		for (int32 Round = 0; Round < 8; ++Round)
+		{
+			TArray<float> Notch;
+			Notch.Init(TNumericLimits<float>::Max(), NC);
+			if (SlonkLand::LakeSills(M, P, Notch) == 0) { break; }
+			bool bDeeper = false;
+			for (int32 C = 0; C < NC; ++C) { if (Notch[C] < Notched[C]) { Notched[C] = Notch[C]; bDeeper = true; } }
+			if (!bDeeper) { break; }
+			EroFlood(M, Notched, Sea, Seeds, Filled, Order);
+			EroDrain(M, Sea, Filled, Order, Rain, Rec, RecDiag, Q);
+			KeepWater();
+			M.UpdateWater();
+		}
+	}
+	// Its rivers brought down onto the land they cross (the wear's own arrays let go of first).
+	if (Set.bCarveRivers)
+	{
+		H.Empty(); Rain.Empty(); K.Empty(); Low.Empty(); Sea.Empty(); Glacier.Empty(); Seeds.Empty();
+		Filled.Empty(); Q.Empty(); Next.Empty(); Order.Empty(); Rec.Empty(); RecDiag.Empty();
+		SlonkLand::CarveRivers(M, P);
+	}
 }

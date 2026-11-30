@@ -4,9 +4,11 @@
 //
 // What is kept is what the wear made, at the steps the wear rounds it to (SlonkLand::Quantize), so a model read back is
 // the one made, bit for bit: the rock, the change in 16-bit steps, the flow in 16-bit steps of its logarithm, the lakes'
-// depth in decimetres. Each array is differenced along the faces' rows (smooth land and the open sea leave runs of
-// small numbers) and split into its bytes' planes, then compressed together (Oodle). Its name is the fingerprint of
-// what made it (SlonkLand::Fingerprint), and the oldest are let go of past a size the game sets.
+// depth in decimetres, where each cell drains, the level its water stands at in quarter metres, and each river's record
+// of its fall (its eight pieces, as the shares of its fall less a straight fall's, and its fill's slope). Each array is
+// differenced along the faces' rows (smooth land and the open sea leave runs of small numbers) and split into its bytes'
+// planes, then compressed together (Oodle). Its name is the fingerprint of what made it (SlonkLand::Fingerprint), and
+// the oldest are let go of past a size the game sets.
 
 #include "LandModel.h"
 #include "HAL/FileManager.h"
@@ -21,7 +23,7 @@ namespace
 {
 	/** The model's own version: raised whenever the rock's rules, the wear or this format change, so a model kept by an
 	 *  older game is made again rather than read. */
-	constexpr uint32 LandCacheVersion = 1;
+	constexpr uint32 LandCacheVersion = 4;
 	constexpr uint32 LandCacheMagic = 0x4D4C4C53;	// "SLLM"
 
 	/** The flow's steps: a 1024th of a doubling above a hundredth of a cell's rain. */
@@ -29,6 +31,9 @@ namespace
 	FORCEINLINE float LandFlowOf(uint16 Q) { return 0.01f * FMath::Exp2(Q / 1024.f); }
 	FORCEINLINE int16 LandDeltaQ(float Delta, float Step) { return (int16)FMath::Clamp(FMath::RoundToInt32(Delta / Step), -32767, 32767); }
 	FORCEINLINE uint16 LandLakeQ(float LakeCm) { return (uint16)FMath::Clamp(FMath::RoundToInt32(LakeCm / 10.f), 0, 65535); }
+	FORCEINLINE uint16 LandSurfaceQ(float SurfaceCm) { return (uint16)FMath::Clamp(FMath::RoundToInt32(SurfaceCm / 25.f), 0, 65535); }
+	/** A river record's byte B (its level at B + 1 eighths along) on a straight fall: the share of its fall still to come. */
+	FORCEINLINE uint8 LandStraightShare(int32 B) { return (uint8)FMath::RoundToInt32(255.0 * (7 - B) / 8.0); }
 
 	/** 16-bit values differenced along each face's rows and split into a low-byte plane and a high-byte plane. */
 	void LandPutPlanes(const TArray<uint16>& V, int32 N, TArray<uint8>& Out)
@@ -100,6 +105,7 @@ void SlonkLand::Quantize(FLandModel& M)
 	for (float& D : M.Delta) { D = (float)LandDeltaQ(D, M.DeltaStep) * M.DeltaStep; }
 	for (float& F : M.Flow) { F = LandFlowOf(LandFlowQ(F)); }
 	for (float& L : M.Lake) { L = (float)LandLakeQ(L) * 10.f; }
+	for (float& S : M.Surface) { S = (float)LandSurfaceQ(S) * 25.f; }
 }
 
 uint64 SlonkLand::Fingerprint(const FPlanetTerrainParams& P, int32 N, const FErosionSettings& S)
@@ -115,7 +121,8 @@ uint64 SlonkLand::Fingerprint(const FPlanetTerrainParams& P, int32 N, const FEro
 	uint32 Version = LandCacheVersion, Field = SlonkTerrain::FieldVersion;
 	int32 Cells = N, Passes = S.Passes;
 	float Rate = S.Rate, Creep = S.Creep, Start = S.ChannelStart, MaxCut = S.MaxCut;
-	W << Version << Field << Cells << Passes << Rate << Creep << Start << MaxCut;
+	uint8 Carve = S.bCarveRivers ? 1 : 0, Lower = S.bLowerLakes ? 1 : 0;
+	W << Version << Field << Cells << Passes << Rate << Creep << Start << MaxCut << Carve << Lower;
 	// (Each setting by name: one added to the params is to be added here too, as the params say beside their fields.)
 	FVector Seed = Bare.Seed, Axis = Bare.ClimateAxis;
 	double Radius = Bare.RadiusCm, Relief = Bare.ReliefCm, Ocean = Bare.OceanDepthCm, CanyonDepth = Bare.CanyonDepthCm, CanyonWidth = Bare.CanyonWidthCm, Snow = Bare.SnowlineCm;
@@ -145,19 +152,34 @@ void SlonkLand::Pack(const FLandModel& M, uint64 Fp, TArray<uint8>& Out)
 	if (!M.IsValid()) { return; }
 	const int32 N = M.N, NC = 6 * N * N;
 	TArray<uint8> Raw;
-	Raw.Reserve(NC * 7);
+	Raw.Reserve(NC * 10);
 	Raw.Append(M.Rock);
 	TArray<uint16> V;
 	V.SetNumUninitialized(NC);
 	for (int32 C = 0; C < NC; ++C) { V[C] = (uint16)LandDeltaQ(M.Delta[C], M.DeltaStep); }
 	LandPutPlanes(V, N, Raw);
-	const bool bRivers = M.Flow.Num() == NC && M.Lake.Num() == NC;
+	const bool bRivers = M.Flow.Num() == NC && M.Lake.Num() == NC && M.Down.Num() == NC && M.Surface.Num() == NC;
 	if (bRivers)
 	{
 		for (int32 C = 0; C < NC; ++C) { V[C] = LandFlowQ(M.Flow[C]); }
 		LandPutPlanes(V, N, Raw);
 		for (int32 C = 0; C < NC; ++C) { V[C] = LandLakeQ(M.Lake[C]); }
 		LandPutPlanes(V, N, Raw);
+		Raw.Append(M.Down);
+		for (int32 C = 0; C < NC; ++C) { V[C] = LandSurfaceQ(M.Surface[C]); }
+		LandPutPlanes(V, N, Raw);
+		// The rivers' records, a plane a byte: the shares of each one's fall less a straight fall's (a straight reach is
+		// all zeros), and its fill's slope.
+		const int32 NR = M.RiverKnots.Num();
+		Raw.Append((const uint8*)&NR, sizeof(NR));
+		const int32 Base = Raw.Num();
+		Raw.AddUninitialized(8 * NR);
+		for (int32 i = 0; i < NR; ++i)
+		{
+			const uint64 K = M.RiverKnots[i];
+			for (int32 b = 0; b < 7; ++b) { Raw[Base + b * NR + i] = (uint8)(((K >> (8 * b)) & 0xFF) - LandStraightShare(b)); }
+			Raw[Base + 7 * NR + i] = (uint8)((K >> 56) & 0xFF);
+		}
 	}
 	FLandCacheHeader Hd;
 	Hd.Fingerprint = Fp; Hd.N = N; Hd.DeltaStep = M.DeltaStep; Hd.RadiusCm = M.RadiusCm; Hd.RawSize = Raw.Num();
@@ -186,7 +208,7 @@ bool SlonkLand::Unpack(const TArray<uint8>& In, uint64 Fp, FLandModel& M)
 		|| !FMath::IsFinite(Hd.DeltaStep) || Hd.DeltaStep < 10.f || Hd.DeltaStep != FMath::RoundToFloat(Hd.DeltaStep)
 		|| !FMath::IsFinite(Hd.RadiusCm) || Hd.RadiusCm <= 0.0) { return false; }
 	const int32 N = Hd.N, NC = 6 * N * N;
-	const bool bRivers = Hd.RawSize == NC * 7;
+	const bool bRivers = Hd.RawSize >= NC * 10 + (int32)sizeof(int32);
 	if (!bRivers && Hd.RawSize != NC * 3) { return false; }
 	TArray<uint8> Raw;
 	Raw.SetNumUninitialized(Hd.RawSize);
@@ -209,8 +231,27 @@ bool SlonkLand::Unpack(const TArray<uint8>& In, uint64 Fp, FLandModel& M)
 		LandGetPlanes(Raw.GetData() + NC * 5, NC, N, V);
 		L.Lake.SetNumUninitialized(NC);
 		for (int32 C = 0; C < NC; ++C) { L.Lake[C] = (float)V[C] * 10.f; }
+		L.Down = TArray<uint8>(Raw.GetData() + NC * 7, NC);
+		LandGetPlanes(Raw.GetData() + NC * 8, NC, N, V);
+		L.Surface.SetNumUninitialized(NC);
+		for (int32 C = 0; C < NC; ++C) { L.Surface[C] = (float)V[C] * 25.f; }
+		int32 NR = 0;
+		FMemory::Memcpy(&NR, Raw.GetData() + NC * 10, sizeof(NR));
+		if (NR < 0 || NR > NC || Hd.RawSize != NC * 10 + (int32)sizeof(int32) + 8 * NR) { return false; }
+		const uint8* Rk = Raw.GetData() + NC * 10 + sizeof(int32);
+		L.RiverKnots.SetNumUninitialized(NR);
+		for (int32 i = 0; i < NR; ++i)
+		{
+			uint64 K = (uint64)Rk[7 * NR + i] << 56;
+			for (int32 b = 0; b < 7; ++b) { K |= (uint64)(uint8)(Rk[b * NR + i] + LandStraightShare(b)) << (8 * b); }
+			L.RiverKnots[i] = K;
+		}
 	}
 	L.UpdateMips();
+	const int32 Records = L.RiverKnots.Num();
+	L.UpdateWater();
+	// (A record for each river cell, or none: a model whose rivers and records disagree is not this model.)
+	if (Records > 0 && L.RiverKnots.Num() != Records) { return false; }
 	M = MoveTemp(L);
 	return true;
 }

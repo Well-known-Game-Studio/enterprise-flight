@@ -56,17 +56,17 @@ static TAutoConsoleVariable<int32> CVarWeatherCirculation(TEXT("slonk.Weather.Ci
 static TAutoConsoleVariable<int32> CVarAuroras(TEXT("slonk.Aurora.On"), 1,
 	TEXT("Draw the auroral ovals of the worlds that have them (1, the default) or not (0)"));
 // Each world's land worn by its water and ice (LandModel.h, LandErosion.cpp): made once, on a pool thread, when the player
-// comes within 60 radii of a world with ground that anything wears, and kept on the disk (LandCache.cpp, about 3 MB a
+// comes within 60 radii of a world with ground that anything wears, and kept on the disk (LandCache.cpp, about 5 MB a
 // world) to be read back on every visit after, before its first chunks are built where it can be. Its chunks and towns
 // are built again over it when it is done and the view is off the ground, and it is let go of past 120 radii.
 static TAutoConsoleVariable<int32> CVarLandErosion(TEXT("slonk.Land.Erosion"), 1,
 	TEXT("Wear each world's land with its water and ice when the player comes near it (1, the default), or leave the land as the field alone makes it (0)"));
 static TAutoConsoleVariable<int32> CVarLandCells(TEXT("slonk.Land.Cells"), 512,
-	TEXT("Cells on each edge of a face of a world's land model, 64 to 1024 (512: about 20 km on an Earth, about 22 MB in memory, 3 MB on the disk). Read when a world's model is made"));
+	TEXT("Cells on each edge of a face of a world's land model, 64 to 1024 (512: about 20 km on an Earth, about 33 MB in memory, 5 MB on the disk). Read when a world's model is made"));
 static TAutoConsoleVariable<int32> CVarLandSync(TEXT("slonk.Land.Sync"), 0,
 	TEXT("Make a world's land model on the game thread, the frame it is asked for (1: for captures, whose fixed clock outruns a pool thread), or off it (0, the default)"));
 static TAutoConsoleVariable<int32> CVarLandCacheMB(TEXT("slonk.Land.CacheMB"), 512,
-	TEXT("How much of the worlds' worn land to keep on the disk, MB (Saved/LandCache, about 3 MB a world at 512 cells; the longest unvisited let go of past it), or none (0: every model made again on each visit)"));
+	TEXT("How much of the worlds' worn land to keep on the disk, MB (Saved/LandCache, about 5 MB a world at 512 cells, so about 100 worlds; the longest unvisited let go of past it), or none (0: every model made again on each visit)"));
 static TAutoConsoleVariable<float> CVarAuroraGain(TEXT("slonk.Aurora.Gain"), 0.12f,
 	TEXT("How bright the auroras glow, as a share of a sunlit cloud top's radiance (a look straight down through an Earth's quiet arc gives about a fifth of it, the limb more)"));
 

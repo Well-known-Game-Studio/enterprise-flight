@@ -1,4 +1,5 @@
 #include "PlanetTerrainComponent.h"
+#include "LandModel.h"
 #include "FloraProfile.h"
 #include "FaunaMeshes.h"
 #include "PlanetCities.h"
@@ -1594,6 +1595,30 @@ FPlanetTerrainSample UPlanetTerrainComponent::SampleAtWorld(const FVector& World
 bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& NearDir, FVector& OutDir, double& OutHeightCm, const FVector& SunDirLocal) const
 {
 	if (!bConfigured) { return false; }
+	// The land model's own water (LandModel.h): the nearest great river (1000 m3/s or more), over the middle of a reach
+	// of it, or the nearest deep lake (50 m or more), over its cell's middle; in sunlight where a sun is given.
+	if ((Kind.ToLower() == TEXT("stream") || Kind.ToLower() == TEXT("lake")) && Params.Land.IsValid() && Params.Land->HasWater())
+	{
+		const FLandModel& L = *Params.Land;
+		const bool bLake = Kind.ToLower() == TEXT("lake");
+		const FVector From = NearDir.IsNearlyZero() ? FVector::ZAxisVector : NearDir.GetSafeNormal();
+		const FVector Sun = SunDirLocal.GetSafeNormal();
+		double BestD = -2.0; int32 BestC = -1;
+		for (int32 C = 0; C < L.Delta.Num(); ++C)
+		{
+			if (bLake ? L.Lake[C] < 5000.f : (!L.IsRiver(C) || L.DischargeM3s(C) < 1000.0 || L.Lake[C] >= 100.f)) { continue; }
+			const FVector D = bLake ? L.CellDir(C / (L.N * L.N), C % L.N, (C % (L.N * L.N)) / L.N) : L.RiverPoint(C, 0.5);
+			if (!Sun.IsNearlyZero() && FVector::DotProduct(D, Sun) < 0.3) { continue; }
+			const double Dot = FVector::DotProduct(D, From);
+			if (Dot > BestD) { BestD = Dot; BestC = C; }
+		}
+		if (BestC < 0) { return false; }
+		OutDir = bLake ? L.CellDir(BestC / (L.N * L.N), BestC % L.N, (BestC % (L.N * L.N)) / L.N) : L.RiverPoint(BestC, 0.5);
+		OutHeightCm = SlonkTerrain::SurfaceHeightCm(Params, OutDir);
+		UE_LOG(LogTemp, Log, TEXT("Land water: the nearest %s, %.0f km off (%s)"), bLake ? TEXT("deep lake") : TEXT("great river"), FMath::Acos(FMath::Clamp(BestD, -1.0, 1.0)) * Params.RadiusCm / 1.0e5,
+			*(bLake ? FString::Printf(TEXT("%.0f m deep, its level %.0f m"), L.Lake[BestC] / 100.0, L.Surface[BestC] / 100.0) : FString::Printf(TEXT("%.0f m3/s"), L.DischargeM3s(BestC))));
+		return true;
+	}
 	if ((Kind.ToLower() == TEXT("cliffs") || Kind.ToLower() == TEXT("city") || Kind.ToLower() == TEXT("town")) && !Scatter.bCities) { return false; }
 	if (Kind.ToLower() == TEXT("cliffs") || Kind.ToLower() == TEXT("city") || Kind.ToLower() == TEXT("town"))
 	{

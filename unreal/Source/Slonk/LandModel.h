@@ -66,12 +66,32 @@ struct FRockTraits
 	const TCHAR* Name = TEXT("rock");
 };
 
+/** The water a world's land model puts at a place (FLandModel::WaterAt): its lakes and rivers. */
+struct FLandWater
+{
+	/** The ground there, cm: the land as the field and the wear make it, its rivers' valleys eased down to their
+	 *  floodplains and their channels cut; the bed, under water. */
+	double GroundCm = 0.0;
+	/** Whether water stands there, and its surface, cm: a lake's level or a river's. */
+	bool bWater = false;
+	double LevelCm = 0.0;
+	/** 0..1: a river's channel (1 mid-stream), its valley's floor (the wet ground along its banks), and a lake. */
+	float River = 0.f;
+	float Banks = 0.f;
+	float Lake = 0.f;
+	/** On land by a lake or on a river's floodplain: the level of the water beside it, cm, which the refinement's fine detail
+	 *  thins out toward (0 elsewhere: the sea's). */
+	double ShoreCm = 0.0;
+};
+
 /**
  * A world's stored land model: a grid of N by N cells on each of the six faces of the terrain's cube-sphere
  * (SlonkTerrain::CubeDir), each cell its middle's direction. What it holds, per cell:
  *  - Delta: how much higher (positive) or lower than the field's structure the land stands there, cm, after what has
  *    worn it and laid it down; read with a cubic over the cells (DeltaAt), blended across the faces' edges;
- *  - Rock: the rock there (ERock).
+ *  - Rock: the rock there (ERock);
+ *  - after erosion, the water: how much gathers there, where it goes, the level it stands at, and the lakes; read as
+ *    the lakes and rivers on the land (WaterAt).
  * Shared, read-only, by every chunk built after it is made.
  */
 struct SLONK_API FLandModel
@@ -88,6 +108,28 @@ struct SLONK_API FLandModel
 	 *  ground). Empty before. */
 	TArray<float> Flow;
 	TArray<float> Lake;
+	/** After erosion: which neighbour each cell drains to (0..7, as Neighbour counts them; 255 for none: the sea, or a
+	 *  world's lowest cell where it has no sea), and the level the water stands at there, cm: the worn land with its
+	 *  hollows filled (a lake's surface, a river's level; 0 over the sea). A lake's cells all stand at its one level, its
+	 *  spill's (UpdateWater makes them so: the flood tilts a lake a centimetre a ring). */
+	TArray<uint8> Down;
+	TArray<float> Surface;
+	/** Made from those (UpdateWater): whether a river or a lake lies in or beside each cell, so the rest of the world is
+	 *  passed over at a glance. */
+	TArray<uint8> WaterNear;
+	/** Made with it: which neighbour each cell's largest inflow comes from (0..7; 255 for none), its main stem's. */
+	TArray<uint8> UpK;
+	/** After the wear (SlonkLand::CarveRivers): one record a river cell, in cell order (found by RiverBits and RiverRank).
+	 *  Its bytes 0..6 hold its level an eighth, two eighths ... seven eighths of the way to the cell it drains to, as 255ths
+	 *  of its fall from Surface[C] to Surface[R], never rising; byte 7 the slope its valley's side takes where its water
+	 *  stands over the land it crosses and the land is filled up to it, in 720ths (0: nowhere, the valley's own 0.35).
+	 *  Empty: every river falls straight from its cell's level to the next's. */
+	TArray<uint64> RiverKnots;
+	/** Made by UpdateWater: whether each cell carries a river (a bit a cell, 64 cells a word), the river cells before each
+	 *  word, and how many there are. */
+	TArray<uint64> RiverBits;
+	TArray<int32> RiverRank;
+	int32 NumRiverCells = 0;
 	/** Delta averaged over 2 x 2 cells, then 4 x 4, and so on while a face's edge halves evenly down to 4 cells: what a
 	 *  far, coarse chunk reads, so a change finer than its vertices never aliases into it (UpdateMips makes them). */
 	TArray<TArray<float>> Mips;
@@ -124,6 +166,70 @@ struct SLONK_API FLandModel
 	void SetDelta(TFunctionRef<float(const FVector&)> F);
 	/** Remakes Mips and bAnyDelta from Delta, after it is changed. */
 	void UpdateMips();
+
+	/** A cell's neighbour K (0..7: the four sides, then the four corners, by these steps in I and J), across a face's
+	 *  edge where it runs off. The wear's Down counts them the same. */
+	static constexpr int32 NbDI[8] = { 1, -1, 0, 0, 1, 1, -1, -1 };
+	static constexpr int32 NbDJ[8] = { 0, 0, 1, -1, 1, -1, 1, -1 };
+	int32 Neighbour(int32 C, int32 K) const;
+	/** The cell a cell drains to, or -1 (a sink: the sea, a world's lowest cell, or a model not worn). */
+	int32 DownOf(int32 C) const { return Down.IsValidIndex(C) && Down[C] < 8 ? Neighbour(C, Down[C]) : -1; }
+	/** Whether the model holds water to read (after erosion, with WaterNear made). */
+	bool HasWater() const { return IsValid() && WaterNear.Num() == Delta.Num() && Surface.Num() == Delta.Num() && Down.Num() == Delta.Num(); }
+	/** A river's flow there, m3/s, from the water gathered at a cell (in cells' worth of the world's mean rain, taken as
+	 *  0.8 m a year), and whether a cell carries a river: one of RiverStartM3s or more, not under a lake (or a lake's
+	 *  outlet, which carries its river on from the shore). */
+	double DischargeM3s(int32 C) const;
+	bool IsRiver(int32 C) const;
+	static constexpr double RiverStartM3s = 50.0;
+	/**
+	 * The lakes and rivers at a direction (planet-local, unit), over ground GroundCm (the field's, as worn), as a sample
+	 * whose shortest wavelength is MinWavelengthCm reads them (0: the full detail). Continuous in the direction wherever
+	 * the land is.
+	 *  - A lake fills its hollow to its one level wherever the ground lies below it (over the field's sea too), so its
+	 *    shores follow the land finer than the cells; its edge is held to the lake's own cells and a little past them,
+	 *    where a rim is raised to just over its level.
+	 *  - A river runs down its cells to the cell each drains to, along a smooth curve through their middles (a cubic
+	 *    through the cell it comes from and the one it goes on to), winding in meanders on its flats. Its width and depth
+	 *    go as its flow (about 3 m x sqrt(Q) wide, 0.35 m x Q^0.4 deep: 20 m and 2 m for 50 m3/s, 700 m and 25 m for
+	 *    50,000); they, its meanders and its level all run on from each cell's to the next's along its main stem (read at
+	 *    where along its course it lies, eased across the inside of a bend). Its level falls along it from its cell's level
+	 *    to the next's, in the eight pieces its record keeps under the land it crosses (CarveRivers), straight without one;
+	 *    where channels overlap their water's levels blend; it meets a lake at the lake's level, coming in or going out,
+	 *    and into the sea stands no higher than the land about its mouth (four times as high), so it reaches the sea's at
+	 *    the coast. The land about it is held to its valley: a floodplain at its level and a bank over it, eight widths and
+	 *    200 m to a side, and sides rising and falling from the floodplain's edge at a slope of 0.35 until they meet the
+	 *    land (cut down to them, or filled up: where its water must stand over the land, by a lake, the fill's side is as
+	 *    gentle as its record says, and its sides past the floodplain fade out toward the coast), faded out between 0.3 and 0.45 of a
+	 *    cell from it; its channel is cut into the floor.
+	 *  - Where the sample is coarser than a river, its channel is not cut (it would alias into the chunk's vertices);
+	 *    coarser than its valley (its floodplain and its sides out to the land there), the valley is left too.
+	 *  - On land by a lake or on a floodplain, the water's level beside it (ShoreCm), for the refinement's fine detail.
+	 * Off the game thread, on every chunk worker; a direction far from any water is passed over at once.
+	 */
+	FLandWater WaterAt(const FVector& Dir, double MinWavelengthCm, double GroundCm) const;
+	/** The middle of a river's course from a river cell (T 0) to the cell it drains to (T 1), before its meanders: the cubic
+	 *  WaterAt runs it along, through the cell it comes from (its largest inflow) and the one it goes on to. */
+	FVector RiverPoint(int32 C, double T) const;
+	/** The cell a cell's largest inflow comes from, or -1 (a source). */
+	int32 UpOf(int32 C) const;
+	/** Remakes WaterNear, UpK and the river cells' bits from the rest, after erosion or a model read back (keeping the
+	 *  rivers' records where there is one for each river cell, and letting them go where not). */
+	void UpdateWater();
+	/** A river cell's record (RiverKnots), or false where it has none. */
+	bool RiverRecord(int32 C, uint64& OutRecord) const;
+	/** A river's level from cell C (T 0) to R, the cell it drains to (T 1), cm: by its record, or straight from Surface[C]
+	 *  to Surface[R] where it has none. */
+	double RiverLevelAt(int32 C, int32 R, double T) const;
+	/** Whether a river's water stands over the land it crosses somewhere, so the land is filled up under it (its record
+	 *  gives the fill's side a slope of its own). */
+	bool RiverHeld(int32 C) const;
+	/** A record's level at T from A (T 0) to B (T 1), and its fill's side slope. */
+	static double RecordLevel(uint64 Record, double A, double B, double T);
+	static double RecordFillSlope(uint64 Record);
+	/** The lake cells' share of the four cells about a direction (bilinear: where it passes a fifth, a lake's water
+	 *  stands), the level of the lake cell weighing most there, and the sea's cells' share. */
+	double LakeMaskAt(const FVector& Dir, double* OutLevelCm = nullptr, double* OutSeaShare = nullptr) const;
 };
 
 /** How a world's land is worn (SlonkLand::Erode). */
@@ -141,6 +247,13 @@ struct FErosionSettings
 	float ChannelStart = 3.f;
 	/** The most the wear may lower a place below where the field put it, as a share of the world's relief. */
 	float MaxCut = 0.35f;
+	/** Whether the rivers' levels are then brought down onto the land they cross (SlonkLand::CarveRivers): the cells'
+	 *  levels are the land's at their middles, and between them the land dips below a straight fall. */
+	bool bCarveRivers = true;
+	/** Whether a lake that stands over the land its water would run out across (between the cells, where the model does
+	 *  not see) is let down to it first (SlonkLand::LakeSills): its water then runs out there, and the cells of it left
+	 *  shallower than a metre are land its river crosses. */
+	bool bLowerLakes = true;
 };
 
 namespace SlonkLand
@@ -174,6 +287,26 @@ namespace SlonkLand
 	 *  lakes in Flow and Lake: both empty on a world nothing wears, which is left as it was. Off the game thread;
 	 *  deterministic. */
 	SLONK_API void Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosionSettings& S = FErosionSettings());
+	/**
+	 * Brings a worn model's rivers down onto the land they cross (Erode does this last, unless its settings say not):
+	 * the land without its water is read along each river's course about every 500 m, and across its floodplain, and each
+	 * river's level is lowered to lie on it, carried down the rivers so that none rises again downstream; each reach keeps
+	 * its fall as eight straight pieces under the land (RiverKnots), and its cell's level (Surface) is lowered with it.
+	 * Lakes keep their levels: a river runs out of one at its level as far as the cell it spills to, and into one no lower
+	 * than it, and where its water must so stand over the land, the land is filled up under it with a gentle side sized to
+	 * reach the land within its valley. Off the game thread; deterministic.
+	 */
+	SLONK_API void CarveRivers(FLandModel& M, const FPlanetTerrainParams& P);
+	/**
+	 * Where a worn model's lakes stand over the land their water would run out across (the model's cells see a lake's
+	 * hollow, and between them the land the hollow spills over dips lower): for each lake, the least land without its
+	 * water that its outflow crosses once out of its water, on to the cell it spills to (and across its floodplain); and
+	 * where the lake stands a quarter metre and more over that, the way its water runs out notched down to it in
+	 * InOutNotchM (m, per cell: the ground the water's flood reads, lowered there), from the cell it spills to on down to
+	 * where the water already runs lower. Returns how many lakes stand over their sills. (Erode floods the land again with
+	 * the notches, and again, until no lake stands over its sill.)
+	 */
+	SLONK_API int32 LakeSills(const FLandModel& M, const FPlanetTerrainParams& P, TArray<float>& InOutNotchM);
 	/** Rounds a model's change, flow and lakes to the steps it is kept on disk in (its change a decimetre's, or coarser
 	 *  where it is cut deeper; its flow a 1024th of a doubling; its lakes a decimetre's), so a model read back is the one
 	 *  made. The wear does this itself. */
