@@ -1355,6 +1355,7 @@ bool APlanetBody::SetWeatherView(EWeatherView View)
 	{
 		TArray<FColor> Map, Flow;
 		FWeatherDebugLayers Layers;
+		Layers.bRock = View == EWeatherView::Rock;
 		SlonkWeather::Generate(Spec, W, H, Map, &Flow, &Layers);
 		SlonkWeather::DebugImage(View, Spec.Storms, W, H, Map, Flow, Layers, Coverage, *Px);
 	});
@@ -2173,15 +2174,7 @@ FPlanetTerrainParams APlanetBody::MakeTerrainParams() const
 	default:                       P.SnowlineCm = 5.0e5; break;
 	}
 	// What its crust is made of in the main (LandModel.h): where its rocks lie.
-	switch (ResolvedArchetype)
-	{
-	case EPlanetArchetype::Mars: case EPlanetArchetype::Venus: P.Crust = (uint8)ECrust::Basaltic; break;
-	case EPlanetArchetype::Lava: P.Crust = (uint8)ECrust::Volcanic; break;
-	case EPlanetArchetype::Ice: P.Crust = (uint8)ECrust::Icy; break;
-	case EPlanetArchetype::Moon:
-		P.Crust = (uint8)(ResolvedMoonKind == EMoonKind::Icy ? ECrust::Icy : ResolvedMoonKind == EMoonKind::Lava ? ECrust::Volcanic : ECrust::Lunar); break;
-	default: P.Crust = (uint8)ECrust::Continental; break;
-	}
+	P.Crust = (uint8)SlonkLand::CrustFor(ResolvedArchetype, ResolvedMoonKind);
 	// The genome's climate: a strange world warmer or colder than its archetype, or one held to its star. The star's
 	// bearing is planet-local as it stands, since a world spawns unrotated and a locked one never turns.
 	SlonkGenome::ApplyClimate(Genome, ResolvedArchetype, StarBearing, P);

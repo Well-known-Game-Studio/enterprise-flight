@@ -121,14 +121,10 @@ struct FWeatherGround
 	TArray<float> Land;
 	TArray<float> HeightKm;
 	TArray<float> Warm;
-	/** The rock there (ERock, LandModel.h). */
-	TArray<uint8> Rock;
 	bool IsValid() const { return Land.Num() == W * H && HeightKm.Num() == W * H && Warm.Num() == W * H; }
 	/** A layer read between its points at a direction (unit, the world's frame), wrapped round the seam, clamped at the
 	 *  poles. */
 	float At(const TArray<float>& Layer, const FVector& Dir) const;
-	/** The rock at the point nearest a direction (0 without a rock layer). */
-	uint8 RockNear(const FVector& Dir) const;
 };
 
 /** A map's pixels with their mip chain (SlonkWeather::MakeImage), made off the game thread and handed to a texture
@@ -195,7 +191,9 @@ struct FWeatherDebugLayers
 	TArray<float> Land;
 	TArray<float> HeightKm;
 	TArray<float> Warm;
+	/** The rock at each texel (ERock; 255 where the texel is sea), worked out only where asked (bRock: the rock view). */
 	TArray<uint8> Rock;
+	bool bRock = false;
 	bool bGround = false;
 	bool bClimate = false;
 };

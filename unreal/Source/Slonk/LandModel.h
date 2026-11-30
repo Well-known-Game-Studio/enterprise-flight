@@ -18,6 +18,9 @@
 #include "CoreMinimal.h"
 #include "PlanetTerrain.h"
 
+enum class EPlanetArchetype : uint8;
+enum class EMoonKind : uint8;
+
 /** What a world's crust is made of in the main. */
 enum class ECrust : uint8
 {
@@ -67,7 +70,7 @@ struct FRockTraits
  * A world's stored land model: a grid of N by N cells on each of the six faces of the terrain's cube-sphere
  * (SlonkTerrain::CubeDir), each cell its middle's direction. What it holds, per cell:
  *  - Delta: how much higher (positive) or lower than the field's structure the land stands there, cm, after what has
- *    worn it and laid it down; read with a cubic over the cells (DeltaAt), across the faces' edges;
+ *    worn it and laid it down; read with a cubic over the cells (DeltaAt), blended across the faces' edges;
  *  - Rock: the rock there (ERock).
  * Shared, read-only, by every chunk built after it is made.
  */
@@ -76,6 +79,11 @@ struct SLONK_API FLandModel
 	int32 N = 0;
 	TArray<float> Delta;
 	TArray<uint8> Rock;
+	/** Delta averaged over 2 x 2 cells, then 4 x 4, and so on while a face's edge halves evenly down to 4 cells: what a
+	 *  far, coarse chunk reads, so a change finer than its vertices never aliases into it (UpdateMips makes them). */
+	TArray<TArray<float>> Mips;
+	/** The world's radius, cm: a cell's size, against the shortest wavelength a sample wants (0: always the full detail). */
+	double RadiusCm = 0.0;
 	/** Whether any cell's Delta is not 0: a model without leaves the field as it was, and is not read. */
 	bool bAnyDelta = false;
 
@@ -87,21 +95,29 @@ struct SLONK_API FLandModel
 	int32 CellAt(const FVector& Dir) const;
 	/** The cell at (I, J) of a face, where I or J may run a few cells off its edge onto the next face: the cell there. */
 	int32 CellOff(int32 Face, int32 I, int32 J) const;
-	/** The land's change at a direction, cm: a cubic (Catmull-Rom) over the cells about it, across faces' edges. */
-	double DeltaAt(const FVector& Dir) const;
-	/** The change at a direction between the four cells about it on the face it falls on (clamped at that face's edge):
-	 *  what DeltaAt's taps off a face's edge read. */
-	double BilinearAt(const FVector& Dir) const;
+	/**
+	 * The land's change at a direction, cm, as a sample whose shortest wavelength is MinWavelengthCm reads it (0: the
+	 * full detail): a cubic (Catmull-Rom) over the cells about it, or, where the cells are finer than half that
+	 * wavelength, over their averages (Mips), eased from one level to the next. Within a few cells of a face's edge the
+	 * cubic of each face that meets there is read, and they are blended by how far inside its own face the direction
+	 * lies, so the faces meet without a step (one face's cubic alone would stop at its edge, where the next face's cells
+	 * lie between its own).
+	 */
+	double DeltaAt(const FVector& Dir, double MinWavelengthCm = 0.0) const;
 	/** The rock at a direction (the nearest cell's). */
 	ERock RockAt(const FVector& Dir) const;
-	/** Delta laid out from a function of the cell's direction (tests, and the erosion to come). */
+	/** Delta laid out from a function of the cell's direction (tests, and the erosion to come); remakes the Mips. */
 	void SetDelta(TFunctionRef<float(const FVector&)> F);
+	/** Remakes Mips and bAnyDelta from Delta, after it is changed. */
+	void UpdateMips();
 };
 
 namespace SlonkLand
 {
 	SLONK_API const FRockTraits& Traits(ERock R);
 	SLONK_API const TCHAR* CrustName(ECrust C);
+	/** A world's crust by its kind (and a moon's by its moon's kind), as APlanetBody::MakeTerrainParams gives it. */
+	SLONK_API ECrust CrustFor(EPlanetArchetype Archetype, EMoonKind MoonKind);
 	/** The rock at a direction from the land's structure there (S, SlonkTerrain::SampleStructure) and the world's crust
 	 *  (P.Crust): where its ranges, plateaus, coasts, basins and sea floors are, broken into provinces by noise of its own. */
 	SLONK_API ERock RockAt(const FPlanetTerrainParams& P, const FVector& Dir, const FPlanetTerrainSample& S);
