@@ -13,6 +13,7 @@
 #include "Hash/CityHash.h"
 #include "Misc/Compression.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
 #include "Misc/Paths.h"
 #include "Serialization/MemoryWriter.h"
 
@@ -73,9 +74,20 @@ namespace
 		double RadiusCm = 0.0;
 		int32 RawSize = 0;
 		int32 PackedSize = 0;
-		/** The cells' bytes' own hash, before packing: a broken file is not read as land. */
+		/** The cells' bytes' own hash, before packing, seeded with the header's other fields: a broken file (its cells or
+		 *  how they are to be read) is not read as land. */
 		uint64 RawHash = 0;
 	};
+
+	// (The layout the tests break on purpose: the step at 20, the hash at 40.)
+	static_assert(sizeof(FLandCacheHeader) == 48 && offsetof(FLandCacheHeader, DeltaStep) == 20 && offsetof(FLandCacheHeader, RawHash) == 40, "the land cache's header layout");
+	/** The cells' hash, seeded with what the header says of them. */
+	uint64 LandRawHash(const FLandCacheHeader& Hd, const TArray<uint8>& Raw)
+	{
+		const double Head[] = { (double)Hd.Magic, (double)Hd.Version, (double)Hd.Fingerprint, (double)Hd.N, (double)Hd.DeltaStep, Hd.RadiusCm, (double)Hd.RawSize };
+		const uint64 Seed = CityHash64((const char*)Head, sizeof(Head)) ^ Hd.Fingerprint;
+		return CityHash64WithSeed((const char*)Raw.GetData(), (uint32)Raw.Num(), Seed);
+	}
 }
 
 void SlonkLand::Quantize(FLandModel& M)
@@ -92,19 +104,27 @@ void SlonkLand::Quantize(FLandModel& M)
 
 uint64 SlonkLand::Fingerprint(const FPlanetTerrainParams& P, int32 N, const FErosionSettings& S)
 {
-	// What the model is made from: the world's land as the field makes it, read at a spread of places (its height, wet,
-	// ice, rock and warmth there: any change to the world that moves its land moves them), and what the wear reads
-	// beside it (its solvent, crust, snowline, size), the grid, the wear's settings and the model's version.
+	// What the model is made from: every setting of the world's land (the params, all of them but the model itself), the
+	// field's own version (SlonkTerrain::FieldVersion, raised with any change to the field's code), the land as the field
+	// makes it read at a spread of places (its height, wet, ice, rock and warmth there: a last check that the field makes
+	// the land the settings say), the grid, the wear's settings and the model's version.
 	FPlanetTerrainParams Bare = P;
 	Bare.Land.Reset();
 	TArray<uint8> Buf;
 	FMemoryWriter W(Buf);
-	uint32 Version = LandCacheVersion;
+	uint32 Version = LandCacheVersion, Field = SlonkTerrain::FieldVersion;
 	int32 Cells = N, Passes = S.Passes;
 	float Rate = S.Rate, Creep = S.Creep, Start = S.ChannelStart, MaxCut = S.MaxCut;
-	uint8 Solvent = Bare.Solvent, Crust = Bare.Crust, Airless = Bare.bAirless ? 1 : 0, Lava = Bare.bLava ? 1 : 0;
-	double Radius = Bare.RadiusCm, Relief = Bare.ReliefCm, Snow = Bare.SnowlineCm;
-	W << Version << Cells << Passes << Rate << Creep << Start << MaxCut << Solvent << Crust << Airless << Lava << Radius << Relief << Snow;
+	W << Version << Field << Cells << Passes << Rate << Creep << Start << MaxCut;
+	// (Each setting by name: one added to the params is to be added here too, as the params say beside their fields.)
+	FVector Seed = Bare.Seed, Axis = Bare.ClimateAxis;
+	double Radius = Bare.RadiusCm, Relief = Bare.ReliefCm, Ocean = Bare.OceanDepthCm, CanyonDepth = Bare.CanyonDepthCm, CanyonWidth = Bare.CanyonWidthCm, Snow = Bare.SnowlineCm;
+	float Floats[] = { Bare.SeaLevel, Bare.ContinentScale, Bare.Mountains, Bare.MountainHeight, Bare.Canyons, Bare.Strata, Bare.Craters, Bare.CraterScale,
+		Bare.Maria, Bare.Lineae, Bare.IceCapStart, Bare.Moisture, Bare.WarmthN, Bare.DayN, Bare.TermN, Bare.NightN, Bare.NightWidth, Bare.GeoStrength };
+	uint8 Bytes[] = { (uint8)Bare.bLava, (uint8)Bare.bAirless, (uint8)Bare.Climate, (uint8)Bare.Geology, (uint8)Bare.bBareSphere, Bare.Crust, Bare.Solvent };
+	W << Seed << Axis << Radius << Relief << Ocean << CanyonDepth << CanyonWidth << Snow;
+	for (float& F : Floats) { W << F; }
+	for (uint8& B : Bytes) { W << B; }
 	const double CellCm = Bare.RadiusCm * UE_DOUBLE_PI / (2.0 * FMath::Max(N, 4));
 	for (int32 i = 0; i < 96; ++i)
 	{
@@ -141,7 +161,7 @@ void SlonkLand::Pack(const FLandModel& M, uint64 Fp, TArray<uint8>& Out)
 	}
 	FLandCacheHeader Hd;
 	Hd.Fingerprint = Fp; Hd.N = N; Hd.DeltaStep = M.DeltaStep; Hd.RadiusCm = M.RadiusCm; Hd.RawSize = Raw.Num();
-	Hd.RawHash = CityHash64((const char*)Raw.GetData(), (uint32)Raw.Num());
+	Hd.RawHash = LandRawHash(Hd, Raw);
 	int32 Bound = FCompression::CompressMemoryBound(NAME_Oodle, Raw.Num());
 	Out.SetNumUninitialized(sizeof(FLandCacheHeader) + Bound);
 	int32 Packed = Bound;
@@ -161,14 +181,17 @@ bool SlonkLand::Unpack(const TArray<uint8>& In, uint64 Fp, FLandModel& M)
 	FLandCacheHeader Hd;
 	FMemory::Memcpy(&Hd, In.GetData(), sizeof(Hd));
 	if (Hd.Magic != LandCacheMagic || Hd.Version != LandCacheVersion || Hd.Fingerprint != Fp || Hd.N < 4 || Hd.N > 4096
-		|| Hd.PackedSize != In.Num() - (int32)sizeof(FLandCacheHeader) || Hd.DeltaStep <= 0.f) { return false; }
+		|| Hd.PackedSize != In.Num() - (int32)sizeof(FLandCacheHeader) || Hd.PackedSize <= 0
+		// (The step is a whole number of cm, a decimetre or more, as Quantize makes it; the radius a world's.)
+		|| !FMath::IsFinite(Hd.DeltaStep) || Hd.DeltaStep < 10.f || Hd.DeltaStep != FMath::RoundToFloat(Hd.DeltaStep)
+		|| !FMath::IsFinite(Hd.RadiusCm) || Hd.RadiusCm <= 0.0) { return false; }
 	const int32 N = Hd.N, NC = 6 * N * N;
 	const bool bRivers = Hd.RawSize == NC * 7;
 	if (!bRivers && Hd.RawSize != NC * 3) { return false; }
 	TArray<uint8> Raw;
 	Raw.SetNumUninitialized(Hd.RawSize);
 	if (!FCompression::UncompressMemory(NAME_Oodle, Raw.GetData(), Hd.RawSize, In.GetData() + sizeof(FLandCacheHeader), Hd.PackedSize)
-		|| CityHash64((const char*)Raw.GetData(), (uint32)Raw.Num()) != Hd.RawHash) { return false; }
+		|| LandRawHash(Hd, Raw) != Hd.RawHash) { return false; }
 	FLandModel L;
 	L.N = N;
 	L.RadiusCm = Hd.RadiusCm;
@@ -219,22 +242,35 @@ bool SlonkLand::SaveCached(const FLandModel& M, uint64 Fp, int64 MaxBytes, const
 	Pack(M, Fp, Bytes);
 	if (Bytes.Num() == 0) { return false; }
 	const FString Path = CachePath(Fp, Dir);
-	// (Written beside it and moved into place, so a model half written is never read.)
-	const FString Temp = Path + TEXT(".tmp");
-	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path), true);
-	if (!FFileHelper::SaveArrayToFile(Bytes, *Temp) || !IFileManager::Get().Move(*Path, *Temp, true, true)) { return false; }
-	// The oldest let go of past the size the game keeps.
+	const FString Folder = FPaths::GetPath(Path);
+	// (Written beside it under a name of its own and moved into place, so a model half written is never read, and two
+	// games keeping the same world never write the same file. A move that cannot be made at once is given up, not
+	// retried on a pool thread: the world is kept next time.)
+	const FString Temp = Path + TEXT(".") + FGuid::NewGuid().ToString(EGuidFormats::Digits) + TEXT(".tmp");
+	IFileManager::Get().MakeDirectory(*Folder, true);
+	if (!FFileHelper::SaveArrayToFile(Bytes, *Temp) || !IFileManager::Get().Move(*Path, *Temp, true, true, false, true))
+	{
+		IFileManager::Get().Delete(*Temp, false, true, true);
+		return false;
+	}
+	// The oldest let go of past the size the game keeps; and what a game cut off mid-write left behind, an hour on.
 	if (MaxBytes > 0)
 	{
 		TArray<FString> Files;
-		const FString Dir = FPaths::GetPath(Path);
-		IFileManager::Get().FindFiles(Files, *(Dir / TEXT("*.land")), true, false);
+		IFileManager::Get().FindFiles(Files, *(Folder / TEXT("*.tmp")), true, false);
+		for (const FString& F : Files)
+		{
+			const FString P = Folder / F;
+			if ((FDateTime::UtcNow() - IFileManager::Get().GetTimeStamp(*P)).GetTotalHours() > 1.0) { IFileManager::Get().Delete(*P, false, true, true); }
+		}
+		Files.Reset();
+		IFileManager::Get().FindFiles(Files, *(Folder / TEXT("*.land")), true, false);
 		struct FKept { FString Path; FDateTime When; int64 Size; };
 		TArray<FKept> Kept;
 		int64 Total = 0;
 		for (const FString& F : Files)
 		{
-			const FString P = Dir / F;
+			const FString P = Folder / F;
 			const int64 Size = IFileManager::Get().FileSize(*P);
 			if (Size < 0) { continue; }
 			Kept.Add({ P, IFileManager::Get().GetTimeStamp(*P), Size });
