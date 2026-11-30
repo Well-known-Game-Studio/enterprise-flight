@@ -6,6 +6,7 @@
 #include "GameClock.h"
 #include "PlanetWeather.h"
 #include "Aurora.h"
+#include "LandModel.h"
 #include "StarSystem.h"
 #include "StarBody.h"
 #include "PlanetCities.h"
@@ -1354,6 +1355,7 @@ bool APlanetBody::SetWeatherView(EWeatherView View)
 	{
 		TArray<FColor> Map, Flow;
 		FWeatherDebugLayers Layers;
+		Layers.bRock = View == EWeatherView::Rock;
 		SlonkWeather::Generate(Spec, W, H, Map, &Flow, &Layers);
 		SlonkWeather::DebugImage(View, Spec.Storms, W, H, Map, Flow, Layers, Coverage, *Px);
 	});
@@ -2171,6 +2173,8 @@ FPlanetTerrainParams APlanetBody::MakeTerrainParams() const
 	case EPlanetArchetype::Lava: case EPlanetArchetype::Mars: case EPlanetArchetype::Venus: case EPlanetArchetype::Moon: P.SnowlineCm = 0.0; break;
 	default:                       P.SnowlineCm = 5.0e5; break;
 	}
+	// What its crust is made of in the main (LandModel.h): where its rocks lie.
+	P.Crust = (uint8)SlonkLand::CrustFor(ResolvedArchetype, ResolvedMoonKind);
 	// The genome's climate: a strange world warmer or colder than its archetype, or one held to its star. The star's
 	// bearing is planet-local as it stands, since a world spawns unrotated and a locked one never turns.
 	SlonkGenome::ApplyClimate(Genome, ResolvedArchetype, StarBearing, P);

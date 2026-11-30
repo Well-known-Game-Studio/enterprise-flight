@@ -1,4 +1,5 @@
 #include "PlanetTerrain.h"
+#include "LandModel.h"
 
 namespace
 {
@@ -394,16 +395,21 @@ namespace SlonkTerrain
 {
 	double SnowlineCm(const FPlanetTerrainParams& P, const FVector& Dir)
 	{
+		return SnowlineCm(P, Dir, P.SnowlineCm);
+	}
+
+	double SnowlineCm(const FPlanetTerrainParams& P, const FVector& Dir, double EquatorCm)
+	{
 		if (P.Climate == EClimateModel::Classic)
 		{
 			const double Cos2 = FMath::Max(1.0 - Dir.Z * Dir.Z / FMath::Max(Dir.SizeSquared(), 1e-12), 0.0);
-			return P.SnowlineCm * FMath::Pow(Cos2, 0.75);
+			return EquatorCm * FMath::Pow(Cos2, 0.75);
 		}
 		if (P.Climate == EClimateModel::Spin)
 		{
 			// The latitude's fall as on the home worlds, and the whole of it raised or lowered by the world's warmth.
 			const double Cos2 = FMath::Max(1.0 - Dir.Z * Dir.Z / FMath::Max(Dir.SizeSquared(), 1e-12), 0.0);
-			return P.SnowlineCm * FMath::Pow(Cos2, 0.75) + (double)P.WarmthN / LapseNPerCm;
+			return EquatorCm * FMath::Pow(Cos2, 0.75) + (double)P.WarmthN / LapseNPerCm;
 		}
 		// Locked: the sea's temperature by the star's height in the sky. On the day side it climbs from the terminator's
 		// to the substellar point's with the cosine; on the far side it falls from the terminator's to the night's over
@@ -540,7 +546,7 @@ namespace SlonkTerrain
 		}
 
 		// ---- maria ----
-		const double Maria = P.Maria > 0.f ? SmoothStep(0.55, 0.7, FbmN(Q * 1.3 + FVector(17.0, 0.0, 0.0), 3, 2.0, 0.5) * 0.5 + 0.5) * P.Maria : 0.0;
+		const double Maria = MariaAt(P, Dir);
 
 		// Height in units of the relief (1 would be the relief itself; the tallest peaks stand at about 0.7).
 		double H = Base * 0.35 + MtnMask * Mtn * 0.65;
@@ -700,7 +706,7 @@ namespace SlonkTerrain
 				for (int32 L = 0; L < Layers; ++L)
 				{
 					const double Th = Thick[L] / Total;
-					const double Hard = 0.35 + ((Hash3(L * 3 + 2, 29, (int64)(P.Seed.Y * 10.0)) & 255) / 255.0) * 0.65;
+					const double Hard = StratumHardness(P, (float)L / Layers);
 					const double A = ((Hash3(L * 5 + 3, 41, 7) & 255) / 127.5 - 1.0), B = ((Hash3(L * 11 + 5, 53, 9) & 255) / 127.5 - 1.0);
 					// The shift fades out at the floor and at the rim: left on at the rim it uncut the top bed short of it
 					// and so lowered the whole plateau by a patchy fraction of the depth, far from any canyon.
@@ -907,6 +913,10 @@ namespace SlonkTerrain
 		{
 			HeightCm = H * P.ReliefCm;
 		}
+		// What the world's water, ice and time have done to it, where it has a land model (LandModel.h), as smooth as the
+		// sample is (a far chunk reads the cells' averages): before the sea and the biome are read off the height, so a
+		// valley cut below the sea floods and a delta built above it is land.
+		if (P.Land.IsValid() && P.Land->bAnyDelta) { HeightCm += P.Land->DeltaAt(Dir, MinWavelengthCm); }
 		Out.GroundCm = HeightCm;
 		Out.bWater = !P.bAirless && HeightCm < 0.0;
 		Out.HeightCm = HeightCm;
@@ -1223,5 +1233,19 @@ namespace SlonkTerrain
 		default: return 0.0;
 		}
 		return TallCm * SmoothStep(0.1, 0.5, (double)Geo);
+	}
+
+	double MariaAt(const FPlanetTerrainParams& P, const FVector& Dir)
+	{
+		if (P.Maria <= 0.f) { return 0.0; }
+		const FVector Q = Dir * FMath::Max((double)P.ContinentScale, 0.1) + P.Seed;
+		return SmoothStep(0.55, 0.7, FbmN(Q * 1.3 + FVector(17.0, 0.0, 0.0), 3, 2.0, 0.5) * 0.5 + 0.5) * P.Maria;
+	}
+
+	double StratumHardness(const FPlanetTerrainParams& P, float Stratum)
+	{
+		// (StairAt's: eight beds, each a hardness of its own from the world's seed.)
+		const int32 L = FMath::Clamp(FMath::FloorToInt32(Stratum * 8.f), 0, 7);
+		return 0.35 + ((Hash3(L * 3 + 2, 29, (int64)(P.Seed.Y * 10.0)) & 255) / 255.0) * 0.65;
 	}
 }

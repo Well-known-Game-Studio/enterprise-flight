@@ -191,6 +191,9 @@ struct FWeatherDebugLayers
 	TArray<float> Land;
 	TArray<float> HeightKm;
 	TArray<float> Warm;
+	/** The rock at each texel (ERock; 255 where the texel is sea), worked out only where asked (bRock: the rock view). */
+	TArray<uint8> Rock;
+	bool bRock = false;
 	bool bGround = false;
 	bool bClimate = false;
 };
@@ -218,6 +221,8 @@ enum class EWeatherView : uint8
 	Height,
 	/** Warmth: blue through white at freezing to red. */
 	Warmth,
+	/** The rock (LandModel.h), in each rock's own colour. */
+	Rock,
 	Count
 };
 
