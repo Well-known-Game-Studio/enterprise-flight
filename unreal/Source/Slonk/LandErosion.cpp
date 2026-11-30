@@ -277,11 +277,11 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 	M.UpdateWater();
 	// Its lakes let down to the land's own sills (LakeSills): the water flooded again over the land with each lake's way
 	// out notched down to its sill, and again, until none stands over its sill, or none can come down further (a lake
-	// held up by its own floor, between its deep part and its way out), or four times.
+	// held up by its own floor, between its deep part and its way out), or eight times.
 	if (Set.bLowerLakes)
 	{
 		TArray<float> Notched = H;
-		for (int32 Round = 0; Round < 4; ++Round)
+		for (int32 Round = 0; Round < 8; ++Round)
 		{
 			TArray<float> Notch;
 			Notch.Init(TNumericLimits<float>::Max(), NC);
