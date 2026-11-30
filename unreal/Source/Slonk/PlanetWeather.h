@@ -196,6 +196,10 @@ struct FWeatherDebugLayers
 	TArray<float> HeightKm;
 	TArray<float> Warm;
 	TArray<uint8> Rock;
+	/** The land model's change (cm), the water gathered (Flow) and the lakes' depth (cm), where it has been worn. */
+	TArray<float> Erosion;
+	TArray<float> Flow;
+	TArray<float> Lake;
 	bool bGround = false;
 	bool bClimate = false;
 };
@@ -225,6 +229,10 @@ enum class EWeatherView : uint8
 	Warmth,
 	/** The rock (LandModel.h), in each rock's own colour. */
 	Rock,
+	/** What erosion did (LandErosion.cpp): cut red, the field's land grey. */
+	Erosion,
+	/** The water gathered down the worn land, brighter the more, and its lakes. */
+	Rivers,
 	Count
 };
 

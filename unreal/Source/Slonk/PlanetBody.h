@@ -862,6 +862,15 @@ private:
 	FStarActivity AuroraStarOverride;
 	float AuroraOrbitOverride = 0.f;
 	float AuroraWindScale = 1.f;
+	/** The world's land as its water and ice have worn it (LandModel.h): made once on a pool thread when the player comes
+	 *  near (UpdateLandModel), then in every terrain parameter made (MakeTerrainParams). */
+	TSharedPtr<const FLandModel, ESPMode::ThreadSafe> LandModel;
+	TSharedPtr<FLandModel, ESPMode::ThreadSafe> LandPending;
+	TSharedPtr<double, ESPMode::ThreadSafe> LandTook;
+	TFuture<void> LandFuture;
+	bool bLandRequested = false;
+	/** Starts the world's land model when the player is near, and takes it up when it is done. */
+	void UpdateLandModel();
 	/** The spin its look rolled (ResolveStyleFromArchetype), which its field is worked out from whatever the spin is now. */
 	float RolledSpinDegPerSec = 0.f;
 	bool bSpinRolled = false;

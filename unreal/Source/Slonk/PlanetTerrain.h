@@ -118,6 +118,8 @@ struct FPlanetTerrainParams
 	bool bBareSphere = false;
 	/** What the world's crust is made of in the main (ECrust, LandModel.h): where its rocks lie. */
 	uint8 Crust = 0;
+	/** What its rain and rivers are of (ESolvent, WorldGenome.h): how they wear its land (LandModel.h's erosion). */
+	uint8 Solvent = 0;
 	/** The world's stored land model (LandModel.h), where it has one: its change, added to the structure, is what its
 	 *  water, ice and time have done to the land. None (or one with no change) leaves the field as it was. */
 	TSharedPtr<const FLandModel, ESPMode::ThreadSafe> Land;
@@ -129,7 +131,7 @@ struct FPlanetTerrainParams
 			&& CanyonWidthCm == O.CanyonWidthCm && Strata == O.Strata && Craters == O.Craters && CraterScale == O.CraterScale && Maria == O.Maria && Lineae == O.Lineae
 			&& IceCapStart == O.IceCapStart && Moisture == O.Moisture && SnowlineCm == O.SnowlineCm && bLava == O.bLava && bAirless == O.bAirless
 			&& Climate == O.Climate && ClimateAxis == O.ClimateAxis && WarmthN == O.WarmthN && DayN == O.DayN && TermN == O.TermN && NightN == O.NightN && NightWidth == O.NightWidth
-			&& Geology == O.Geology && GeoStrength == O.GeoStrength && bBareSphere == O.bBareSphere && Crust == O.Crust && Land == O.Land;
+			&& Geology == O.Geology && GeoStrength == O.GeoStrength && bBareSphere == O.bBareSphere && Crust == O.Crust && Solvent == O.Solvent && Land == O.Land;
 	}
 	bool operator!=(const FPlanetTerrainParams& O) const { return !(*this == O); }
 };

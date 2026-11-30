@@ -6,6 +6,7 @@
 #include "Misc/AutomationTest.h"
 #include "../LandModel.h"
 #include "../PlanetTerrain.h"
+#include "../WorldGenome.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -173,6 +174,116 @@ bool FSlonkLandRockTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("a model of 6 x 256 x 256 cells in %.2f s (6 x 1024 x 1024 about %.0f s); its rock the field's at %d of 500 cells"), T1 - T0, (T1 - T0) * 16.0, Match));
 	TestEqual(TEXT("the model's rock the field's at its cells"), Match, 500);
 	TestTrue(TEXT("a model made in seconds"), T1 - T0 < 10.0 && !M->bAnyDelta);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkLandErosionTest, "Slonk.Land.Erosion", SLONK_TEST_FLAGS)
+bool FSlonkLandErosionTest::RunTest(const FString& Parameters)
+{
+	// What water and ice do to a world's land: an Earth-like world's worn down and never up but by its slopes' slumping,
+	// its sea floor as it was; all the rain on its land reaching the sea; cut deepest where most water gathers; soft
+	// shale worn faster than granite under the same water; a world with no solvent left as it was, an icy world's ice cut
+	// by methane; the same every time; and the field reading the worn land. And how long a world's wear takes.
+	using namespace SlonkLandTestHelpers;
+	FPlanetTerrainParams P = LandTestEarth();
+	P.Solvent = (uint8)ESolvent::Water;
+	const int32 N = 128;
+	TSharedRef<FLandModel, ESPMode::ThreadSafe> M = SlonkLand::Build(P, N);
+	const double T0 = FPlatformTime::Seconds();
+	SlonkLand::Erode(*M, P);
+	const double T1 = FPlatformTime::Seconds();
+	const int32 NC = 6 * N * N;
+	double Deepest = 0.0, Raised = 0.0, SeaMoved = 0.0;
+	int32 Land = 0;
+	for (int32 C = 0; C < NC; ++C)
+	{
+		if (M->Ground0[C] < 0.f) { SeaMoved = FMath::Max(SeaMoved, (double)FMath::Abs(M->Delta[C])); continue; }
+		++Land;
+		Deepest = FMath::Max(Deepest, (double)-M->Delta[C]);
+		Raised = FMath::Max(Raised, (double)M->Delta[C]);
+	}
+	AddInfo(FString::Printf(TEXT("an Earth-like world worn (6 x %d x %d cells) in %.2f s: cut %.0f m at most, raised %.0f m at most (slumping), its sea floor moved %.1f cm"), N, N, T1 - T0, Deepest / 100.0, Raised / 100.0, SeaMoved));
+	TestTrue(TEXT("its land worn down"), M->bAnyDelta && Deepest > 2.0e4);
+	TestTrue(TEXT("and raised only a little, where its slopes slump"), Raised < Deepest * 0.5);
+	TestTrue(TEXT("its sea floor as it was"), SeaMoved == 0.0);
+	double MaxFlow = 0.0;
+	for (int32 C = 0; C < NC; ++C)
+	{
+		if (M->Ground0[C] < 0.f) { continue; }
+		MaxFlow = FMath::Max(MaxFlow, (double)M->Flow[C]);
+	}
+	// Cut by the flow: a channel cut deeper than its banks (its cut less its four neighbours' mean), where water gathers;
+	// and under the same water, soft shale worn faster than granite.
+	auto CutOf = [&M](int32 C) { return -(double)M->Delta[C]; };
+	auto Banks = [&M, N](int32 C)
+	{
+		const int32 F = C / (N * N), R = C % (N * N), J = R / N, I = R % N;
+		return -(M->Delta[M->CellOff(F, I + 1, J)] + M->Delta[M->CellOff(F, I - 1, J)] + M->Delta[M->CellOff(F, I, J + 1)] + M->Delta[M->CellOff(F, I, J - 1)]) * 0.25;
+	};
+	double Incise = 0.0, ShaleCut = 0.0, GraniteCut = 0.0; int32 Hi = 0, Sh = 0, Gr = 0;
+	for (int32 C = 0; C < NC; ++C)
+	{
+		if (M->Ground0[C] < 0.f || M->Lake[C] > 100.f) { continue; }
+		if (M->Flow[C] > 50.f) { Incise += CutOf(C) - Banks(C); ++Hi; }
+		if (M->Flow[C] > 5.f && M->Flow[C] < 100.f)
+		{
+			if ((ERock)M->Rock[C] == ERock::Shale) { ShaleCut += CutOf(C); ++Sh; }
+			if ((ERock)M->Rock[C] == ERock::Granite) { GraniteCut += CutOf(C); ++Gr; }
+		}
+	}
+	Incise /= FMath::Max(Hi, 1); ShaleCut /= FMath::Max(Sh, 1); GraniteCut /= FMath::Max(Gr, 1);
+	AddInfo(FString::Printf(TEXT("the greatest river gathers %.0f cells' rain; where more than 50 gather (%d cells) the channel is cut %.0f m deeper than its banks; with 5 to 100, shale cut %.0f m (%d cells), granite %.0f m (%d)"),
+		MaxFlow, Hi, Incise / 100.0, ShaleCut / 100.0, Sh, GraniteCut / 100.0, Gr));
+	TestTrue(TEXT("great rivers gather a world's rain"), MaxFlow > 300.0);
+	TestTrue(TEXT("their channels cut deeper than their banks"), Hi > 30 && Incise > 1000.0);
+	TestTrue(TEXT("soft shale worn faster than granite"), Sh > 20 && Gr > 20 && ShaleCut > GraniteCut);
+	// The rain all reaching the sea: the flow out of the coast's cells into the sea, against the rain on all the land.
+	{
+		double LandRain = 0.0;
+		for (int32 C = 0; C < NC; ++C)
+		{
+			if (M->Ground0[C] < 0.f) { continue; }
+			const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(P, M->CellDir(C / (N * N), C % N, (C % (N * N)) / N), P.RadiusCm * UE_DOUBLE_PI / (2.0 * N));
+			LandRain += 0.15 + FMath::Clamp(S.Wet, 0.f, 1.f);
+		}
+		// What the sea receives is the flow of the sea's cells less their own rain (they drain nowhere).
+		double SeaFlow = 0.0;
+		for (int32 C = 0; C < NC; ++C)
+		{
+			if (M->Ground0[C] >= 0.f) { continue; }
+			const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(P, M->CellDir(C / (N * N), C % N, (C % (N * N)) / N), P.RadiusCm * UE_DOUBLE_PI / (2.0 * N));
+			SeaFlow += M->Flow[C] - (0.15 + FMath::Clamp(S.Wet, 0.f, 1.f));
+		}
+		AddInfo(FString::Printf(TEXT("the rain on the land %.0f cells' worth, the sea receives %.0f"), LandRain, SeaFlow));
+		TestTrue(TEXT("all the rain on the land reaches the sea"), FMath::Abs(SeaFlow - LandRain) < LandRain * 0.01);
+	}
+	// The same every time.
+	TSharedRef<FLandModel, ESPMode::ThreadSafe> M2 = SlonkLand::Build(P, N);
+	SlonkLand::Erode(*M2, P);
+	TestTrue(TEXT("the same world worn the same every time"), M->Delta == M2->Delta && M->Flow == M2->Flow);
+	// No solvent: as it was. An icy world with methane: its ice cut.
+	FPlanetTerrainParams Dry = P; Dry.Solvent = (uint8)ESolvent::None;
+	TSharedRef<FLandModel, ESPMode::ThreadSafe> Md = SlonkLand::Build(Dry, 64);
+	SlonkLand::Erode(*Md, Dry);
+	FPlanetTerrainParams Titan = LandTestEarth(ECrust::Icy); Titan.Solvent = (uint8)ESolvent::Methane;
+	TSharedRef<FLandModel, ESPMode::ThreadSafe> Mt = SlonkLand::Build(Titan, 64);
+	SlonkLand::Erode(*Mt, Titan);
+	TestFalse(TEXT("a world with no solvent left as it was"), Md->bAnyDelta);
+	TestTrue(TEXT("an icy world's ice cut by its methane"), Mt->bAnyDelta);
+	// The field reads the worn land: at cells' middles, the structure is lowered by the cell's change.
+	FPlanetTerrainParams Worn = P; Worn.Land = M;
+	double Off = 0.0; int32 Checked = 0;
+	for (int32 i = 0; i < 400; ++i)
+	{
+		const int32 C = (i * 7919) % NC;
+		if (M->Ground0[C] < 0.f) { continue; }
+		const FVector D = M->CellDir(C / (N * N), C % N, (C % (N * N)) / N);
+		const double A = SlonkTerrain::SampleStructure(P, D, 2.0e4).HeightCm, B = SlonkTerrain::SampleStructure(Worn, D, 2.0e4).HeightCm;
+		Off = FMath::Max(Off, FMath::Abs((B - A) - M->Delta[C]));
+		++Checked;
+	}
+	AddInfo(FString::Printf(TEXT("the field over the worn land: at %d cells' middles within %.1f m of the cell's change"), Checked, Off / 100.0));
+	TestTrue(TEXT("the field reads the worn land"), Checked > 100 && Off < 5.0e3);
 	return true;
 }
 

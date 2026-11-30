@@ -2606,7 +2606,19 @@ void AStarshipPawn::ProcessDebugCommand()
 			{
 				MarkNear = CoastDir;
 			}
-			if (!bMark) { bFound = Planet->Terrain->FindFeature(ArgStr(2), SearchFrom, Dir, H, bNight ? -SunLocal : SunLocal); }
+			if (!bMark && ArgStr(2).StartsWith(TEXT("dir:")))
+			{
+				// "dir:x,y,z": that direction itself (planet-local, as another goto logged it), to film one place twice.
+				TArray<FString> Parts;
+				ArgStr(2).RightChop(4).ParseIntoArray(Parts, TEXT(","));
+				if (Parts.Num() == 3)
+				{
+					Dir = FVector(FCString::Atod(*Parts[0]), FCString::Atod(*Parts[1]), FCString::Atod(*Parts[2])).GetSafeNormal();
+					H = FMath::Max(SlonkTerrain::Sample(Planet->Terrain->GetParams(), Dir, 2000.0).HeightCm, 0.0);
+					bFound = !Dir.IsNearlyZero();
+				}
+			}
+			else if (!bMark) { bFound = Planet->Terrain->FindFeature(ArgStr(2), SearchFrom, Dir, H, bNight ? -SunLocal : SunLocal); }
 			else if (Planet->Terrain->FindLandmark(MarkKind, MarkNear, Stand))
 			{
 				FVector Ta, Tb;
@@ -2722,7 +2734,7 @@ void AStarshipPawn::ProcessDebugCommand()
 				// its surface speed (close to a kilometre a second on an Earth-size world) and carry the feature away.
 				if (Movement) { Movement->SetTerrainFollow(Arg(3, 1000.f) * 100.0); }
 			}
-			UE_LOG(LogTemp, Log, TEXT("Terrain %s %s on %s: ground %.1f m, %.0f m above it (nose.sun %.2f, up.sun %.2f)"), bGlide ? TEXT("glide") : TEXT("goto"), *ArgStr(2), *Planet->GetDisplayName(), H / 100.0, Arg(3, 1000.f), FVector::DotProduct(Fwd, Sun), FVector::DotProduct(Up, Sun));
+			UE_LOG(LogTemp, Log, TEXT("Terrain %s %s on %s: ground %.1f m, %.0f m above it (nose.sun %.2f, up.sun %.2f) at dir:%.6f,%.6f,%.6f"), bGlide ? TEXT("glide") : TEXT("goto"), *ArgStr(2), *Planet->GetDisplayName(), H / 100.0, Arg(3, 1000.f), FVector::DotProduct(Fwd, Sun), FVector::DotProduct(Up, Sun), Dir.X, Dir.Y, Dir.Z);
 		}
 		else { UE_LOG(LogTemp, Log, TEXT("Terrain goto: no %s found"), *ArgStr(2)); }
 	}

@@ -472,6 +472,7 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 	if (OutDebug)
 	{
 		OutDebug->Rise.SetNumZeroed(N); OutDebug->Land.SetNumZeroed(N); OutDebug->HeightKm.SetNumZeroed(N); OutDebug->Warm.SetNumZeroed(N); OutDebug->Rock.SetNumZeroed(N);
+		OutDebug->Erosion.SetNumZeroed(N); OutDebug->Flow.SetNumZeroed(N); OutDebug->Lake.SetNumZeroed(N);
 		OutDebug->bGround = Spec.bTerrain;
 		OutDebug->bClimate = Spec.bTerrain && Spec.bClimate;
 	}
@@ -778,6 +779,12 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 					// ground grid's 150 km), as the land model reads it.
 					OutDebug->Rock[I] = Spec.bTerrain ? (uint8)SlonkLand::RockAt(Spec.Terrain, D0, SlonkTerrain::SampleStructure(Spec.Terrain, D0, Spec.Terrain.RadiusCm * UE_DOUBLE_TWO_PI / W))
 						: Ground->RockNear(D0);
+					if (const FLandModel* LM = Spec.bTerrain ? Spec.Terrain.Land.Get() : nullptr)
+					{
+						OutDebug->Erosion[I] = (float)LM->DeltaAt(D0);
+						OutDebug->Flow[I] = LM->FlowAt(D0);
+						OutDebug->Lake[I] = LM->LakeAt(D0);
+					}
 				}
 				// The ground a hundred-odd km upwind: air climbing a slope is lifted into cloud on its windward side, and
 				// dries going down the far side (a rain shadow). High ranges wear caps of their own.
@@ -934,7 +941,7 @@ bool SlonkWeather::StormAt(const TArray<FColor>& Pixels, int32 W, int32 H, const
 namespace
 {
 	const TCHAR* const WeatherViewNames[] = { TEXT("off"), TEXT("cover"), TEXT("masses"), TEXT("cells"), TEXT("type"), TEXT("storms"), TEXT("wind"),
-		TEXT("cirrus"), TEXT("rise"), TEXT("land"), TEXT("height"), TEXT("warmth"), TEXT("rock") };
+		TEXT("cirrus"), TEXT("rise"), TEXT("land"), TEXT("height"), TEXT("warmth"), TEXT("rock"), TEXT("erosion"), TEXT("rivers") };
 	static_assert(UE_ARRAY_COUNT(WeatherViewNames) == (int32)EWeatherView::Count, "a name for each weather view");
 
 	FLinearColor WeatherRamp(float T, std::initializer_list<FLinearColor> Stops)
@@ -976,6 +983,8 @@ const TCHAR* SlonkWeather::ViewLegend(EWeatherView V)
 	case EWeatherView::Height: return TEXT("height: the ground 0 to 6 km, dark to white; sea deep blue");
 	case EWeatherView::Warmth: return TEXT("warmth: blue below freezing, white at it, then yellow, orange, red (red 0.3 of the way to boiling: an Earth's equator)");
 	case EWeatherView::Rock: return TEXT("rock: granite rose, basalt near black, sandstone ochre, shale brown, limestone pale teal, salt white, ice pale blue, sulphur yellow, anorthosite grey; sea dark blue");
+	case EWeatherView::Erosion: return TEXT("erosion: the land cut by its water and ice, orange to red to 500 m; land left as it was grey; sea dark blue (none before its land is worn)");
+	case EWeatherView::Rivers: return TEXT("rivers: the water gathered down the worn land, dark to cyan to white the more; lakes blue; sea dark blue");
 	default: return TEXT("off");
 	}
 }
@@ -1058,6 +1067,26 @@ void SlonkWeather::DebugImage(EWeatherView V, EStormKind Storms, int32 W, int32 
 						FLinearColor(0.95f, 0.9f, 0.15f),    // sulphur: yellow
 						FLinearColor(0.7f, 0.7f, 0.7f) };    // anorthosite: pale grey
 					C = Layers.Land[I] < 0.5f ? FLinearColor(0.03f, 0.08f, 0.3f) : RockView[FMath::Min((int32)Layers.Rock[I], (int32)ERock::Count - 1)];
+				}
+				else { C = FLinearColor(0.3f, 0.3f, 0.3f); }
+				break;
+			case EWeatherView::Erosion:
+				if (bGround && Layers.Erosion.Num() == N)
+				{
+					const float Cut = FMath::Clamp(-Layers.Erosion[I] / 5.0e4f, 0.f, 1.f);
+					C = Layers.Land[I] < 0.5f ? FLinearColor(0.03f, 0.08f, 0.3f)
+						: (Cut < 0.01f ? FLinearColor(0.35f, 0.35f, 0.35f) : WeatherRamp(Cut, { FLinearColor(0.45f, 0.4f, 0.3f), FLinearColor(1.f, 0.6f, 0.1f), FLinearColor(0.9f, 0.1f, 0.05f) }));
+				}
+				else { C = FLinearColor(0.3f, 0.3f, 0.3f); }
+				break;
+			case EWeatherView::Rivers:
+				if (bGround && Layers.Flow.Num() == N)
+				{
+					// (The flow in cells' worth of rain: one for a hillside, thousands for a great river: on a log scale.)
+					const float F = FMath::Clamp(FMath::LogX(10.f, FMath::Max(Layers.Flow[I], 1.f)) / 4.f, 0.f, 1.f);
+					C = Layers.Land[I] < 0.5f ? FLinearColor(0.03f, 0.08f, 0.3f)
+						: Layers.Lake[I] > 100.f ? FLinearColor(0.15f, 0.45f, 1.f)
+						: WeatherRamp(F, { FLinearColor(0.08f, 0.08f, 0.08f), FLinearColor(0.1f, 0.15f, 0.2f), FLinearColor(0.1f, 0.8f, 0.9f), FLinearColor(1.f, 1.f, 1.f) });
 				}
 				else { C = FLinearColor(0.3f, 0.3f, 0.3f); }
 				break;

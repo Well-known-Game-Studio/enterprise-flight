@@ -76,6 +76,13 @@ struct SLONK_API FLandModel
 	int32 N = 0;
 	TArray<float> Delta;
 	TArray<uint8> Rock;
+	/** The structure's height at each cell as it was baked, cm (what erosion starts from). */
+	TArray<float> Ground0;
+	/** After erosion (SlonkLand::Erode): the water gathered at each cell, in cells' worth of the world's mean rain (a
+	 *  river's flow), and how deep standing water lies there, cm (a lake's: the level its hollow fills to, less the
+	 *  ground). Empty before. */
+	TArray<float> Flow;
+	TArray<float> Lake;
 	/** Whether any cell's Delta is not 0: a model without leaves the field as it was, and is not read. */
 	bool bAnyDelta = false;
 
@@ -94,8 +101,28 @@ struct SLONK_API FLandModel
 	double BilinearAt(const FVector& Dir) const;
 	/** The rock at a direction (the nearest cell's). */
 	ERock RockAt(const FVector& Dir) const;
+	/** The water gathered there (Flow) and the standing water's depth, cm (Lake), at the nearest cell; 0 before erosion. */
+	float FlowAt(const FVector& Dir) const { return IsValid() && Flow.Num() == Delta.Num() ? Flow[CellAt(Dir)] : 0.f; }
+	float LakeAt(const FVector& Dir) const { return IsValid() && Lake.Num() == Delta.Num() ? Lake[CellAt(Dir)] : 0.f; }
 	/** Delta laid out from a function of the cell's direction (tests, and the erosion to come). */
 	void SetDelta(TFunctionRef<float(const FVector&)> F);
+};
+
+/** How a world's land is worn (SlonkLand::Erode). */
+struct FErosionSettings
+{
+	/** Passes of the wear, and how much each cuts: a channel's fall toward the cell it drains to, per pass, as a share
+	 *  of the drop, is Rate x its rock's softness x its solvent's strength x sqrt(its flow in cells). */
+	int32 Passes = 40;
+	float Rate = 0.012f;
+	/** How fast its slopes creep (a share of the difference from its neighbours' mean, per pass), on top of slumping
+	 *  wherever they stand steeper than their rock rests. */
+	float Creep = 0.004f;
+	/** How much water gathers before a channel starts, in cells' worth of the world's rain: above it rivers cut, below it
+	 *  only the slopes creep (a ridge keeps its height). */
+	float ChannelStart = 3.f;
+	/** The most the wear may lower a place below where the field put it, as a share of the world's relief. */
+	float MaxCut = 0.35f;
 };
 
 namespace SlonkLand
@@ -111,4 +138,15 @@ namespace SlonkLand
 	/** The share of a world's land of each rock (sampled on a Fibonacci sphere of Samples points; the sea floor left
 	 *  out), for the scanner. */
 	SLONK_API void RockShares(const FPlanetTerrainParams& P, int32 Samples, float OutShares[(int32)ERock::Count]);
+	/** How hard a world's solvent wears its land, 0..1.5: water 1; ammonia and methane less (but methane cuts ice, a
+	 *  Titan's bedrock, as water cuts rock); sulphuric acid more, dissolving what will; molten rock and none, 0 (a lava
+	 *  world's channels are lava's, not rain's, and a dry world has only wind). Airless worlds, 0. */
+	SLONK_API float SolventStrength(const FPlanetTerrainParams& P, ERock Rock);
+	/** Wears a world's land model as its water would over a long time: each pass the rain gathers down the land (each
+	 *  cell draining to its steepest neighbour over the land with its hollows filled, so all of it reaches the sea or a
+	 *  lake), channels cut down toward where they drain as fast as their flow, rock and solvent allow (an implicit stream
+	 *  power law, so a big river grades its whole valley), glaciers above the snowline cut and widen, and slopes creep and
+	 *  slump to their rock's angle. The sea floor stays as it was: the rivers' base. Leaves the change in Delta and the
+	 *  rivers' flow and the lakes in Flow and Lake. Off the game thread; deterministic. */
+	SLONK_API void Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosionSettings& S = FErosionSettings());
 }

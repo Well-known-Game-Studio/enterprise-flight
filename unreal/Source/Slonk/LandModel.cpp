@@ -180,6 +180,7 @@ TSharedRef<FLandModel, ESPMode::ThreadSafe> SlonkLand::Build(const FPlanetTerrai
 	L.N = FMath::Max(N, 4);
 	L.Delta.SetNumZeroed(6 * L.N * L.N);
 	L.Rock.SetNumZeroed(6 * L.N * L.N);
+	L.Ground0.SetNumZeroed(6 * L.N * L.N);
 	// Each cell's structure read at the cell's own size, so nothing finer than it aliases into its rock.
 	const double CellCm = P.RadiusCm * UE_DOUBLE_PI / (2.0 * L.N);
 	ParallelFor(6 * L.N, [&L, &P, CellCm](int32 Row)
@@ -190,6 +191,7 @@ TSharedRef<FLandModel, ESPMode::ThreadSafe> SlonkLand::Build(const FPlanetTerrai
 			const FVector D = L.CellDir(F, I, J);
 			const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(P, D, CellCm);
 			L.Rock[L.Index(F, I, J)] = (uint8)SlonkLand::RockAt(P, D, S);
+			L.Ground0[L.Index(F, I, J)] = (float)S.HeightCm;
 		}
 	}, EParallelForFlags::BackgroundPriority);
 	L.bAnyDelta = false;
