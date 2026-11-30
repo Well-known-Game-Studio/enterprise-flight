@@ -915,8 +915,14 @@ namespace SlonkTerrain
 		}
 		// What the world's water, ice and time have done to it, where it has a land model (LandModel.h), as smooth as the
 		// sample is (a far chunk reads the cells' averages): before the sea and the biome are read off the height, so a
-		// valley cut below the sea floods and a delta built above it is land.
-		if (P.Land.IsValid() && P.Land->bAnyDelta) { HeightCm += P.Land->DeltaAt(Dir, MinWavelengthCm); }
+		// shallow raised above the sea is land, and the land worn keeps to its side of the coast.
+		if (P.Land.IsValid() && P.Land->bAnyDelta)
+		{
+			// (Land the field puts above the sea is never worn below it, between the model's cells as at them: a cell's cut is
+			// its whole cell's, and where within it the coast falls is the field's.)
+			const double Worn = HeightCm + P.Land->DeltaAt(Dir, MinWavelengthCm);
+			HeightCm = HeightCm >= 0.0 && !P.bAirless ? FMath::Max(Worn, FMath::Min(HeightCm, 50.0)) : Worn;
+		}
 		Out.GroundCm = HeightCm;
 		Out.bWater = !P.bAirless && HeightCm < 0.0;
 		Out.HeightCm = HeightCm;

@@ -498,8 +498,20 @@ bool FSlonkLandErosionTest::RunTest(const FString& Parameters)
 		Off = FMath::Max(Off, FMath::Abs((B - A) - M->Delta[C]));
 		++Checked;
 	}
-	AddInfo(FString::Printf(TEXT("the field over the worn land: at %d cells' middles within %.1f m of the cell's change"), Checked, Off / 100.0));
+	// And between the cells, on the coasts: no land the field puts above the sea worn under it.
+	int32 Shore = 0, Flooded = 0;
+	for (int32 i = 0; i < 20000; ++i)
+	{
+		const FVector D = LandTestDir(i, 20000);
+		const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(P, D, 2.0e4);
+		if (A.HeightCm < 0.0) { continue; }
+		Shore += A.HeightCm < 2.0e4 ? 1 : 0;
+		Flooded += SlonkTerrain::SampleStructure(Worn, D, 2.0e4).bWater ? 1 : 0;
+	}
+	AddInfo(FString::Printf(TEXT("the field over the worn land: at %d cells' middles within %.1f m of the cell's change; of %d places of low land, %d worn under the sea"),
+		Checked, Off / 100.0, Shore, Flooded));
 	TestTrue(TEXT("the field reads the worn land"), Checked > 100 && Off < 5.0e3);
+	TestTrue(TEXT("and no land worn under the sea between the cells"), Shore > 100 && Flooded == 0);
 	return true;
 }
 
