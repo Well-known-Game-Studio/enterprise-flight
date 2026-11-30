@@ -200,7 +200,7 @@ struct SLONK_API FLandModel
 	 *    the coast. The land about it is held to its valley: a floodplain at its level and a bank over it, eight widths and
 	 *    200 m to a side, and sides rising and falling from the floodplain's edge at a slope of 0.35 until they meet the
 	 *    land (cut down to them, or filled up: where its water must stand over the land, by a lake, the fill's side is as
-	 *    gentle as its record says, and a fill fades out as the land falls to the sea), faded out between 0.3 and 0.45 of a
+	 *    gentle as its record says, and its sides past the floodplain fade out toward the coast), faded out between 0.3 and 0.45 of a
 	 *    cell from it; its channel is cut into the floor.
 	 *  - Where the sample is coarser than a river, its channel is not cut (it would alias into the chunk's vertices);
 	 *    coarser than its valley (its floodplain and its sides out to the land there), the valley is left too.
@@ -228,8 +228,8 @@ struct SLONK_API FLandModel
 	static double RecordLevel(uint64 Record, double A, double B, double T);
 	static double RecordFillSlope(uint64 Record);
 	/** The lake cells' share of the four cells about a direction (bilinear: where it passes a fifth, a lake's water
-	 *  stands), and the level of the lake cell weighing most there. */
-	double LakeMaskAt(const FVector& Dir, double* OutLevelCm = nullptr) const;
+	 *  stands), the level of the lake cell weighing most there, and the sea's cells' share. */
+	double LakeMaskAt(const FVector& Dir, double* OutLevelCm = nullptr, double* OutSeaShare = nullptr) const;
 };
 
 /** How a world's land is worn (SlonkLand::Erode). */
