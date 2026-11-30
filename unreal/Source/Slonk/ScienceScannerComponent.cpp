@@ -6,6 +6,7 @@
 #include "StarBody.h"
 #include "StarSystem.h"
 #include "Aurora.h"
+#include "LandModel.h"
 #include "GameClock.h"
 #include "Exploration.h"
 #include "Impactor.h"
@@ -509,6 +510,17 @@ void UScienceScannerComponent::FactsForWorld(const APlanetBody* P, FScanRecord& 
 		if (Marks.Has(ELandmark::Arch)) { Surface.Add(TEXT("natural arches")); }
 		if (Marks.Has(ELandmark::FloatingRock)) { Surface.Add(TEXT("rock hanging in the air")); }
 		if (Surface.Num() > 0) { R.Facts.Add(TEXT("Surface: ") + FString::Join(Surface, TEXT(", "))); }
+		// What its crust is made of (LandModel.h): its kind, and its land's commonest rocks.
+		{
+			float Shares[(int32)ERock::Count];
+			SlonkLand::RockShares(TP, 400, Shares);
+			TArray<int32> Order;
+			for (int32 r = 0; r < (int32)ERock::Count; ++r) { if (Shares[r] >= 0.08f) { Order.Add(r); } }
+			Order.Sort([&Shares](int32 A, int32 B) { return Shares[A] > Shares[B]; });
+			TArray<FString> Parts;
+			for (int32 k = 0; k < FMath::Min(Order.Num(), 4); ++k) { Parts.Add(FString::Printf(TEXT("%s %d%%"), SlonkLand::Traits((ERock)Order[k]).Name, FMath::RoundToInt(Shares[Order[k]] * 100.f))); }
+			if (Parts.Num() > 0) { R.Facts.Add(FString::Printf(TEXT("Crust: %s; %s"), SlonkLand::CrustName((ECrust)TP.Crust), *FString::Join(Parts, TEXT(", ")))); }
+		}
 		if (Marks.Has(ELandmark::ReefTower) || Marks.Has(ELandmark::Mound))
 		{
 			R.Facts.Add(FString::Printf(TEXT("Biostructures: %s%s%s"), Marks.Has(ELandmark::ReefTower) ? TEXT("reef towers in the shallows") : TEXT(""),

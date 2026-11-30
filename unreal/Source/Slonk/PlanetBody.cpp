@@ -6,6 +6,7 @@
 #include "GameClock.h"
 #include "PlanetWeather.h"
 #include "Aurora.h"
+#include "LandModel.h"
 #include "StarSystem.h"
 #include "StarBody.h"
 #include "PlanetCities.h"
@@ -2170,6 +2171,16 @@ FPlanetTerrainParams APlanetBody::MakeTerrainParams() const
 	case EPlanetArchetype::Ice:    P.SnowlineCm = 1.0e5; break;
 	case EPlanetArchetype::Lava: case EPlanetArchetype::Mars: case EPlanetArchetype::Venus: case EPlanetArchetype::Moon: P.SnowlineCm = 0.0; break;
 	default:                       P.SnowlineCm = 5.0e5; break;
+	}
+	// What its crust is made of in the main (LandModel.h): where its rocks lie.
+	switch (ResolvedArchetype)
+	{
+	case EPlanetArchetype::Mars: case EPlanetArchetype::Venus: P.Crust = (uint8)ECrust::Basaltic; break;
+	case EPlanetArchetype::Lava: P.Crust = (uint8)ECrust::Volcanic; break;
+	case EPlanetArchetype::Ice: P.Crust = (uint8)ECrust::Icy; break;
+	case EPlanetArchetype::Moon:
+		P.Crust = (uint8)(ResolvedMoonKind == EMoonKind::Icy ? ECrust::Icy : ResolvedMoonKind == EMoonKind::Lava ? ECrust::Volcanic : ECrust::Lunar); break;
+	default: P.Crust = (uint8)ECrust::Continental; break;
 	}
 	// The genome's climate: a strange world warmer or colder than its archetype, or one held to its star. The star's
 	// bearing is planet-local as it stands, since a world spawns unrotated and a locked one never turns.

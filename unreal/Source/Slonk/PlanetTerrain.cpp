@@ -1,4 +1,5 @@
 #include "PlanetTerrain.h"
+#include "LandModel.h"
 
 namespace
 {
@@ -907,6 +908,9 @@ namespace SlonkTerrain
 		{
 			HeightCm = H * P.ReliefCm;
 		}
+		// What the world's water, ice and time have done to it, where it has a land model (LandModel.h): before the sea
+		// and the biome are read off the height, so a valley cut below the sea floods and a delta built above it is land.
+		if (P.Land.IsValid() && P.Land->bAnyDelta) { HeightCm += P.Land->DeltaAt(Dir); }
 		Out.GroundCm = HeightCm;
 		Out.bWater = !P.bAirless && HeightCm < 0.0;
 		Out.HeightCm = HeightCm;

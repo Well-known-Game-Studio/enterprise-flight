@@ -6,6 +6,8 @@
 
 #include "CoreMinimal.h"
 
+struct FLandModel;
+
 /** How a world's temperature is laid over its globe. */
 enum class EClimateModel : uint8
 {
@@ -114,6 +116,11 @@ struct FPlanetTerrainParams
 	 *  refinement (a star's surface, AStarBody, whose relief its material raises). ReliefCm is then the most the
 	 *  material moves a vertex, which the horizon and the chunks' bounds leave room for. */
 	bool bBareSphere = false;
+	/** What the world's crust is made of in the main (ECrust, LandModel.h): where its rocks lie. */
+	uint8 Crust = 0;
+	/** The world's stored land model (LandModel.h), where it has one: its change, added to the structure, is what its
+	 *  water, ice and time have done to the land. None (or one with no change) leaves the field as it was. */
+	TSharedPtr<const FLandModel, ESPMode::ThreadSafe> Land;
 
 	bool operator==(const FPlanetTerrainParams& O) const
 	{
@@ -122,7 +129,7 @@ struct FPlanetTerrainParams
 			&& CanyonWidthCm == O.CanyonWidthCm && Strata == O.Strata && Craters == O.Craters && CraterScale == O.CraterScale && Maria == O.Maria && Lineae == O.Lineae
 			&& IceCapStart == O.IceCapStart && Moisture == O.Moisture && SnowlineCm == O.SnowlineCm && bLava == O.bLava && bAirless == O.bAirless
 			&& Climate == O.Climate && ClimateAxis == O.ClimateAxis && WarmthN == O.WarmthN && DayN == O.DayN && TermN == O.TermN && NightN == O.NightN && NightWidth == O.NightWidth
-			&& Geology == O.Geology && GeoStrength == O.GeoStrength && bBareSphere == O.bBareSphere;
+			&& Geology == O.Geology && GeoStrength == O.GeoStrength && bBareSphere == O.bBareSphere && Crust == O.Crust && Land == O.Land;
 	}
 	bool operator!=(const FPlanetTerrainParams& O) const { return !(*this == O); }
 };
