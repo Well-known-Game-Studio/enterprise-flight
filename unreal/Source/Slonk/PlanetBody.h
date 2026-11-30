@@ -180,6 +180,15 @@ struct FPlanetViewTickFunction : public FTickFunction
 };
 template<> struct TStructOpsTypeTraits<FPlanetViewTickFunction> : public TStructOpsTypeTraitsBase2<FPlanetViewTickFunction> { enum { WithCopy = false }; };
 
+/** What a world's wear did, for its log line (APlanetBody::UpdateLandModel). */
+struct FLandTook
+{
+	double Seconds = 0.0;
+	double DeepestCm = 0.0;
+	double MeanCutCm = 0.0;
+	double LakeShare = 0.0;
+};
+
 UCLASS()
 class SLONK_API APlanetBody : public AActor, public IFarBody
 {
@@ -866,11 +875,16 @@ private:
 	 *  near (UpdateLandModel), then in every terrain parameter made (MakeTerrainParams). */
 	TSharedPtr<const FLandModel, ESPMode::ThreadSafe> LandModel;
 	TSharedPtr<FLandModel, ESPMode::ThreadSafe> LandPending;
-	TSharedPtr<double, ESPMode::ThreadSafe> LandTook;
+	TSharedPtr<FLandTook, ESPMode::ThreadSafe> LandTook;
+	/** The land the model was made for (the terrain's params without it): a model made for other land is let go of. */
 	TFuture<void> LandFuture;
+	FPlanetTerrainParams LandFor;
 	bool bLandRequested = false;
-	/** Starts the world's land model when the player is near, and takes it up when it is done. */
+	bool bLandHeldLogged = false;
+	/** Starts the world's land model when the player is near, takes it up when it is done and the view is off the ground,
+	 *  and lets it go of far off. */
 	void UpdateLandModel();
+	void DropLandModel();
 	/** The spin its look rolled (ResolveStyleFromArchetype), which its field is worked out from whatever the spin is now. */
 	float RolledSpinDegPerSec = 0.f;
 	bool bSpinRolled = false;

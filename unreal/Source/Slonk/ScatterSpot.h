@@ -194,12 +194,12 @@ namespace SlonkScatter
 	inline FClimate ClimateAt(const FPlanetTerrainParams& P, const FSpot& Sp)
 	{
 		FClimate C;
-		// A world with no snow still has a treeline: as if its snowline stood at its relief.
-		FPlanetTerrainParams Q = P;
-		if (Q.SnowlineCm <= 0.0) { Q.SnowlineCm = FMath::Max(P.ReliefCm, 1.0); }
-		const double Line = SlonkTerrain::SnowlineCm(Q, Sp.Up);
+		// A world with no snow still has a treeline: as if its snowline stood at its relief. (Given, not set on a copy of
+		// the params: every spot would copy the land model's shared pointer.)
+		const double EquatorCm = P.SnowlineCm > 0.0 ? P.SnowlineCm : FMath::Max(P.ReliefCm, 1.0);
+		const double Line = SlonkTerrain::SnowlineCm(P, Sp.Up, EquatorCm);
 		C.Alpine = FMath::Clamp(FMath::Max(Sp.HeightCm, 0.0) / FMath::Max(Line, 1.0), 0.0, 1.5);
-		C.Cold = FMath::Clamp(1.0 - Line / Q.SnowlineCm + 0.5 * C.Alpine, 0.0, 1.5);
+		C.Cold = FMath::Clamp(1.0 - Line / EquatorCm + 0.5 * C.Alpine, 0.0, 1.5);
 		if (P.Climate == EClimateModel::Locked)
 		{
 			C.bClimate = true;

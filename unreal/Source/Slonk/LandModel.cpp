@@ -1,4 +1,5 @@
 #include "LandModel.h"
+#include "PlanetBody.h"
 #include "Async/ParallelFor.h"
 
 namespace
@@ -15,16 +16,120 @@ namespace
 		{ 0.85f, 36.f, 0.00f, FLinearColor(0.74f, 0.73f, 0.70f), TEXT("anorthosite") },
 	};
 
+	/** How many cells in from a face's edge its cubic is blended with the next face's (and the next face's out past it). */
+	constexpr double LandSeamCells = 2.0;
+
 	double LandCatmull(double A, double B, double C, double D, double T)
 	{
 		const double T2 = T * T, T3 = T2 * T;
 		return 0.5 * ((-T3 + 2.0 * T2 - T) * A + (3.0 * T3 - 5.0 * T2 + 2.0) * B + (-3.0 * T3 + 4.0 * T2 + T) * C + (T3 - T2) * D);
 	}
 
-	/** A province noise, 0..1, of its own seed, a few hundred km across on an Earth. */
+	/** A province noise of its own seed, a few hundred km across on an Earth, 0..1. */
 	double LandProvince(const FPlanetTerrainParams& P, const FVector& Dir, double Freq, const FVector& Salt)
 	{
-		return 0.5 + 0.5 * SlonkTerrain::Fbm(Dir * Freq + P.Seed * 1.7 + Salt, 3, 2.0, 0.5) * 1.6;
+		return FMath::Clamp(0.5 + 0.5 * SlonkTerrain::Fbm(Dir * Freq + P.Seed * 1.7 + Salt, 3, 2.0, 0.5) * 1.6, 0.0, 1.0);
+	}
+
+	/**
+	 * A direction's (U, V) on one face of the cube-sphere (SlonkTerrain::CubeDir's inverse for that face, as FaceUV's
+	 * for the face it falls on), past the face's edge where it lies off it; false where the face is turned away.
+	 */
+	bool LandFaceUVOn(int32 Face, const FVector& D, double& U, double& V)
+	{
+		double A, S, T;
+		switch (Face)
+		{
+		case 0: A = D.X; S = D.Y; T = D.Z; break;
+		case 1: A = -D.X; S = -D.Y; T = D.Z; break;
+		case 2: A = D.Y; S = -D.X; T = D.Z; break;
+		case 3: A = -D.Y; S = D.X; T = D.Z; break;
+		case 4: A = D.Z; S = D.Y; T = -D.X; break;
+		default: A = -D.Z; S = D.Y; T = D.X; break;
+		}
+		if (A <= 1e-6) { return false; }
+		U = FMath::Atan(S / A) * 4.0 / UE_DOUBLE_PI;
+		V = FMath::Atan(T / A) * 4.0 / UE_DOUBLE_PI;
+		return true;
+	}
+
+	/** One level of a model's change: Delta itself, or one of its averages, Nl cells on a face's edge. */
+	struct FLandLevel
+	{
+		const float* D = nullptr;
+		int32 Nl = 0;
+		int32 Index(int32 F, int32 I, int32 J) const { return (F * Nl + J) * Nl + I; }
+		FVector CellDir(int32 F, int32 I, int32 J) const
+		{
+			return SlonkTerrain::CubeDir(F, -1.0 + (I + 0.5) * 2.0 / Nl, -1.0 + (J + 0.5) * 2.0 / Nl);
+		}
+	};
+
+	/** The level's change at a direction between the four cells about it on the face it falls on (in the half cell between
+	 *  that face's outer cells' middles and its edge, carried on from them in a straight line, not held at their value):
+	 *  what a face's cubic reads for its taps past its own edge. */
+	double LandBilinear(const FLandLevel& L, const FVector& Dir)
+	{
+		int32 F = 0; double U = 0.0, V = 0.0;
+		SlonkTerrain::FaceUV(Dir, F, U, V);
+		const int32 N = L.Nl;
+		const double X = (U + 1.0) * 0.5 * N - 0.5, Y = (V + 1.0) * 0.5 * N - 0.5;
+		const int32 X0 = FMath::Clamp(FMath::FloorToInt32(X), 0, N - 2), Y0 = FMath::Clamp(FMath::FloorToInt32(Y), 0, N - 2);
+		const double Tx = X - X0, Ty = Y - Y0;
+		const double A = FMath::Lerp((double)L.D[L.Index(F, X0, Y0)], (double)L.D[L.Index(F, X0 + 1, Y0)], Tx);
+		const double B = FMath::Lerp((double)L.D[L.Index(F, X0, Y0 + 1)], (double)L.D[L.Index(F, X0 + 1, Y0 + 1)], Tx);
+		return FMath::Lerp(A, B, Ty);
+	}
+
+	/** A face's cubic over its cells at (U, V) on it, which may lie a few cells past its edge: there its taps read the next
+	 *  face's change where their directions fall. Smooth over the face and that far past it, by itself. */
+	double LandFaceCubic(const FLandLevel& L, int32 F, double U, double V)
+	{
+		const int32 N = L.Nl;
+		const double X = (U + 1.0) * 0.5 * N - 0.5, Y = (V + 1.0) * 0.5 * N - 0.5;
+		const int32 X0 = FMath::FloorToInt32(X), Y0 = FMath::FloorToInt32(Y);
+		const double Tx = X - X0, Ty = Y - Y0;
+		const bool bInside = X0 >= 1 && X0 + 2 < N && Y0 >= 1 && Y0 + 2 < N;
+		double Rows[4];
+		for (int32 b = 0; b < 4; ++b)
+		{
+			double C[4];
+			for (int32 a = 0; a < 4; ++a)
+			{
+				const int32 I = X0 - 1 + a, J = Y0 - 1 + b;
+				C[a] = bInside || (I >= 0 && I < N && J >= 0 && J < N) ? (double)L.D[L.Index(F, I, J)] : LandBilinear(L, L.CellDir(F, I, J));
+			}
+			Rows[b] = LandCatmull(C[0], C[1], C[2], C[3], Tx);
+		}
+		return LandCatmull(Rows[0], Rows[1], Rows[2], Rows[3], Ty);
+	}
+
+	/**
+	 * The level's change at a direction: its face's cubic, or within LandSeamCells of a face's edge each face's that
+	 * reaches it (two along an edge, three at a corner), weighted by a smoothstep of how far inside its own face the
+	 * direction lies (from LandSeamCells out past its edge to as far in): a half each on the edge itself, all its own
+	 * face's that far in. Each face's cubic is smooth through the band and the weights are, so the faces meet without a
+	 * step.
+	 */
+	double LandLevelAt(const FLandLevel& L, const FVector& Dir)
+	{
+		int32 F = 0; double U = 0.0, V = 0.0;
+		SlonkTerrain::FaceUV(Dir, F, U, V);
+		const double In = (1.0 - FMath::Max(FMath::Abs(U), FMath::Abs(V))) * 0.5 * L.Nl;
+		if (In >= LandSeamCells) { return LandFaceCubic(L, F, U, V); }
+		double Sum = 0.0, W = 0.0;
+		for (int32 Fc = 0; Fc < 6; ++Fc)
+		{
+			double Uf = 0.0, Vf = 0.0;
+			if (!LandFaceUVOn(Fc, Dir, Uf, Vf)) { continue; }
+			const double InF = (1.0 - FMath::Max(FMath::Abs(Uf), FMath::Abs(Vf))) * 0.5 * L.Nl;
+			if (InF <= -LandSeamCells) { continue; }
+			const double Wf = FMath::SmoothStep(-LandSeamCells, LandSeamCells, InF);
+			Sum += Wf * LandFaceCubic(L, Fc, Uf, Vf);
+			W += Wf;
+		}
+		// (The face it falls on always weighs at least a half.)
+		return W > 0.0 ? Sum / W : LandFaceCubic(L, F, U, V);
 	}
 }
 
@@ -46,45 +151,33 @@ int32 FLandModel::CellAt(const FVector& Dir) const
 int32 FLandModel::CellOff(int32 Face, int32 I, int32 J) const
 {
 	if (I >= 0 && I < N && J >= 0 && J < N) { return Index(Face, I, J); }
-	// Off the face: the direction its middle would have, extended past the edge, falls on the next face.
+	// Off the face: the direction its middle would have, extended past the edge, falls on the next face. (At the cube's
+	// eight corners three faces meet, so a corner cell's diagonal neighbour off both edges is one of its side ones.)
 	return CellAt(CellDir(Face, I, J));
 }
 
-double FLandModel::DeltaAt(const FVector& Dir) const
+double FLandModel::DeltaAt(const FVector& Dir, double MinWavelengthCm) const
 {
 	if (!bAnyDelta || !IsValid()) { return 0.0; }
-	int32 F = 0; double U = 0.0, V = 0.0;
-	SlonkTerrain::FaceUV(Dir, F, U, V);
-	const double X = (U + 1.0) * 0.5 * N - 0.5, Y = (V + 1.0) * 0.5 * N - 0.5;
-	const int32 X0 = FMath::FloorToInt32(X), Y0 = FMath::FloorToInt32(Y);
-	const double Tx = X - X0, Ty = Y - Y0;
-	const bool bInside = X0 >= 1 && X0 + 2 < N && Y0 >= 1 && Y0 + 2 < N;
-	double Rows[4];
-	for (int32 b = 0; b < 4; ++b)
+	// The level whose cells are half the sample's shortest wavelength (its vertices' spacing, for a chunk): finer
+	// cells than that would alias into it. Eased between levels, so the change fades with distance, not in steps.
+	double Level = 0.0;
+	if (MinWavelengthCm > 0.0 && RadiusCm > 0.0 && Mips.Num() > 0)
 	{
-		double C[4];
-		for (int32 a = 0; a < 4; ++a)
-		{
-			const int32 I = X0 - 1 + a, J = Y0 - 1 + b;
-			// (A tap off the face's edge is read on the next face where its direction really falls, between that face's
-			// cells: the nearest cell there lies up to half a cell off, a jump at the edge.)
-			C[a] = bInside || (I >= 0 && I < N && J >= 0 && J < N) ? Delta[Index(F, I, J)] : BilinearAt(CellDir(F, I, J));
-		}
-		Rows[b] = LandCatmull(C[0], C[1], C[2], C[3], Tx);
+		const double CellCm = RadiusCm * UE_DOUBLE_PI / (2.0 * N);
+		Level = FMath::Clamp(FMath::Log2(MinWavelengthCm / (2.0 * CellCm)), 0.0, (double)Mips.Num());
 	}
-	return LandCatmull(Rows[0], Rows[1], Rows[2], Rows[3], Ty);
-}
-
-double FLandModel::BilinearAt(const FVector& Dir) const
-{
-	int32 F = 0; double U = 0.0, V = 0.0;
-	SlonkTerrain::FaceUV(Dir, F, U, V);
-	const double X = FMath::Clamp((U + 1.0) * 0.5 * N - 0.5, 0.0, (double)(N - 1)), Y = FMath::Clamp((V + 1.0) * 0.5 * N - 0.5, 0.0, (double)(N - 1));
-	const int32 X0 = FMath::Min(FMath::FloorToInt32(X), N - 2), Y0 = FMath::Min(FMath::FloorToInt32(Y), N - 2);
-	const double Tx = X - X0, Ty = Y - Y0;
-	const double A = FMath::Lerp((double)Delta[Index(F, X0, Y0)], (double)Delta[Index(F, X0 + 1, Y0)], Tx);
-	const double B = FMath::Lerp((double)Delta[Index(F, X0, Y0 + 1)], (double)Delta[Index(F, X0 + 1, Y0 + 1)], Tx);
-	return FMath::Lerp(A, B, Ty);
+	const int32 L0 = FMath::FloorToInt32(Level);
+	const double T = Level - L0;
+	auto LevelOf = [this](int32 L)
+	{
+		FLandLevel Lv;
+		Lv.D = L == 0 ? Delta.GetData() : Mips[L - 1].GetData();
+		Lv.Nl = N >> L;
+		return Lv;
+	};
+	const double A = LandLevelAt(LevelOf(L0), Dir);
+	return T > 1e-3 && L0 < Mips.Num() ? FMath::Lerp(A, LandLevelAt(LevelOf(L0 + 1), Dir), T) : A;
 }
 
 ERock FLandModel::RockAt(const FVector& Dir) const
@@ -94,18 +187,41 @@ ERock FLandModel::RockAt(const FVector& Dir) const
 
 void FLandModel::SetDelta(TFunctionRef<float(const FVector&)> Fn)
 {
-	bAnyDelta = false;
 	for (int32 F = 0; F < 6; ++F)
 	{
 		for (int32 J = 0; J < N; ++J)
 		{
-			for (int32 I = 0; I < N; ++I)
+			for (int32 I = 0; I < N; ++I) { Delta[Index(F, I, J)] = Fn(CellDir(F, I, J)); }
+		}
+	}
+	UpdateMips();
+}
+
+void FLandModel::UpdateMips()
+{
+	bAnyDelta = false;
+	for (const float D : Delta) { if (D != 0.f) { bAnyDelta = true; break; } }
+	Mips.Reset();
+	if (!bAnyDelta || !IsValid()) { return; }
+	// Each level a 2 x 2 average of the one before, while a face's edge halves evenly and keeps 4 cells.
+	const float* Src = Delta.GetData();
+	for (int32 Nl = N; Nl % 2 == 0 && Nl / 2 >= 4; Nl /= 2)
+	{
+		const int32 Nh = Nl / 2;
+		TArray<float>& Dst = Mips.AddDefaulted_GetRef();
+		Dst.SetNumUninitialized(6 * Nh * Nh);
+		for (int32 F = 0; F < 6; ++F)
+		{
+			for (int32 J = 0; J < Nh; ++J)
 			{
-				const float D = Fn(CellDir(F, I, J));
-				Delta[Index(F, I, J)] = D;
-				bAnyDelta |= D != 0.f;
+				for (int32 I = 0; I < Nh; ++I)
+				{
+					const int32 S0 = (F * Nl + 2 * J) * Nl + 2 * I, S1 = S0 + Nl;
+					Dst[(F * Nh + J) * Nh + I] = 0.25f * (Src[S0] + Src[S0 + 1] + Src[S1] + Src[S1 + 1]);
+				}
 			}
 		}
+		Src = Dst.GetData();
 	}
 }
 
@@ -126,19 +242,34 @@ const TCHAR* SlonkLand::CrustName(ECrust C)
 	}
 }
 
+ECrust SlonkLand::CrustFor(EPlanetArchetype Archetype, EMoonKind MoonKind)
+{
+	switch (Archetype)
+	{
+	case EPlanetArchetype::Mars: case EPlanetArchetype::Venus: return ECrust::Basaltic;
+	case EPlanetArchetype::Lava: return ECrust::Volcanic;
+	case EPlanetArchetype::Ice: return ECrust::Icy;
+	case EPlanetArchetype::Moon: return MoonKind == EMoonKind::Icy ? ECrust::Icy : MoonKind == EMoonKind::Lava ? ECrust::Volcanic : ECrust::Lunar;
+	default: return ECrust::Continental;
+	}
+}
+
 ERock SlonkLand::RockAt(const FPlanetTerrainParams& P, const FVector& Dir, const FPlanetTerrainSample& S)
 {
 	const double Relief = FMath::Max(P.ReliefCm, 1.0);
 	const double H = S.HeightCm / Relief;
-	// Provinces of the world's own, three noises a few hundred km across on an Earth (and their own for each).
+	// Provinces of the world's own, two noises a few hundred km across on an Earth.
 	const double A = LandProvince(P, Dir, 6.0, FVector(17.3, 4.1, 9.9));
 	const double B = LandProvince(P, Dir, 11.0, FVector(3.7, 21.5, 8.2));
 	const bool bSeaFloor = S.HeightCm < -0.1 * P.OceanDepthCm;
+	// A canyon's wall and a plateau's top show the bed there: shale where it is soft (the beds the field wears to an even
+	// slope), sandstone where it stands as a bench and a cliff.
+	const bool bSoftBed = SlonkTerrain::StratumHardness(P, S.Stratum) < 0.6;
 	switch ((ECrust)P.Crust)
 	{
 	case ECrust::Basaltic:
 		// Basalt plains and volcanoes; layered sediments on its plateaus and in its low basins; salt in a few.
-		if (S.Table > 0.5f || S.Wall > 0.3f) { return ERock::Sandstone; }
+		if (S.Table > 0.5f || S.Wall > 0.3f) { return bSoftBed ? ERock::Shale : ERock::Sandstone; }
 		if (H < 0.08 && A > 0.62) { return B > 0.7 ? ERock::Salt : ERock::Shale; }
 		return ERock::Basalt;
 	case ECrust::Volcanic:
@@ -150,24 +281,28 @@ ERock SlonkLand::RockAt(const FPlanetTerrainParams& P, const FVector& Dir, const
 		if (S.Rock > 0.65f && B > 0.5) { return ERock::Granite; }
 		return ERock::Ice;
 	case ECrust::Lunar:
-		// Pale highlands, dark maria in the low basins.
-		return H < 0.12 && A > 0.35 ? ERock::Basalt : ERock::Anorthosite;
+		// Pale highlands; dark basalt on the maria the field sinks, and on the low ground where none is marked.
+		return SlonkTerrain::MariaAt(P, Dir) > 0.25 * FMath::Max((double)P.Maria, 0.01) || (P.Maria <= 0.f && H < 0.12 && A > 0.35)
+			? ERock::Basalt : ERock::Anorthosite;
 	default:
 		break;
 	}
 	// Continental: basalt under the deep sea; granite in the ranges' cores and the old shields; sandstone on the plateaus
-	// and down the canyons' walls (shale in their soft beds); limestone on warm shallow coasts, shale on cool ones; salt
-	// in the dry low basins; basalt traps in provinces of their own.
+	// and down the canyons' walls, shale in their soft beds; limestone on warm shallow coasts, shale on cool ones; salt
+	// on the driest low ground; basalt traps in provinces of their own.
 	if (bSeaFloor) { return ERock::Basalt; }
 	// (The traps first: a flood basalt lies over whatever was there, the Deccan's over the old shield.)
 	if (A > 0.72 && S.Rock < 0.55f) { return ERock::Basalt; }
 	if (S.Rock > 0.55f) { return A > 0.8 ? ERock::Basalt : ERock::Granite; }
-	if (S.Table > 0.5f || S.Wall > 0.3f) { return FMath::Frac(S.Stratum * 4.f) > 0.65f ? ERock::Shale : ERock::Sandstone; }
-	if (H < 0.06)
+	if (S.Table > 0.5f || S.Wall > 0.3f) { return bSoftBed ? ERock::Shale : ERock::Sandstone; }
+	// Salt where the low ground is the driest of its world (the bottom of the spread its moisture gives it), or dry
+	// outright, in provinces of evaporites: a wet world's arid corners as a desert's basins.
+	if (H < 0.12 && !S.bWater && B > 0.5)
 	{
-		if (S.Wet < 0.15f && !S.bWater && B > 0.55) { return ERock::Salt; }
-		return SlonkTerrain::SeaTempN(P, Dir) > 0.22 && A > 0.35 ? ERock::Limestone : ERock::Shale;
+		const double Dryness = S.Wet / FMath::Max(1.4 * P.Moisture, 0.05);
+		if (S.Wet < 0.08f || (Dryness < 0.75 && S.Wet < 0.6f)) { return ERock::Salt; }
 	}
+	if (H < 0.06) { return SlonkTerrain::SeaTempN(P, Dir) > 0.22 && A > 0.35 ? ERock::Limestone : ERock::Shale; }
 	if (B > 0.6) { return ERock::Sandstone; }
 	if (B < 0.3) { return ERock::Limestone; }
 	return A < 0.4 ? ERock::Granite : ERock::Shale;
@@ -178,10 +313,13 @@ TSharedRef<FLandModel, ESPMode::ThreadSafe> SlonkLand::Build(const FPlanetTerrai
 	TSharedRef<FLandModel, ESPMode::ThreadSafe> M = MakeShared<FLandModel, ESPMode::ThreadSafe>();
 	FLandModel& L = M.Get();
 	L.N = FMath::Max(N, 4);
+	L.RadiusCm = P.RadiusCm;
 	L.Delta.SetNumZeroed(6 * L.N * L.N);
 	L.Rock.SetNumZeroed(6 * L.N * L.N);
 	L.Ground0.SetNumZeroed(6 * L.N * L.N);
-	// Each cell's structure read at the cell's own size, so nothing finer than it aliases into its rock.
+	L.Wet.SetNumZeroed(6 * L.N * L.N);
+	// Each cell's structure read at the cell's own size, so the noise finer than it does not alias into its rock (the
+	// canyons' walls and the plateaus' tops still do: their masks are worked out whole at every scale).
 	const double CellCm = P.RadiusCm * UE_DOUBLE_PI / (2.0 * L.N);
 	ParallelFor(6 * L.N, [&L, &P, CellCm](int32 Row)
 	{
@@ -192,6 +330,7 @@ TSharedRef<FLandModel, ESPMode::ThreadSafe> SlonkLand::Build(const FPlanetTerrai
 			const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(P, D, CellCm);
 			L.Rock[L.Index(F, I, J)] = (uint8)SlonkLand::RockAt(P, D, S);
 			L.Ground0[L.Index(F, I, J)] = (float)S.HeightCm;
+			L.Wet[L.Index(F, I, J)] = S.Wet;
 		}
 	}, EParallelForFlags::BackgroundPriority);
 	L.bAnyDelta = false;
@@ -203,6 +342,9 @@ void SlonkLand::RockShares(const FPlanetTerrainParams& P, int32 Samples, float O
 	for (int32 r = 0; r < (int32)ERock::Count; ++r) { OutShares[r] = 0.f; }
 	const int32 Ns = FMath::Max(Samples, 16);
 	const double CellCm = P.RadiusCm * 0.05;
+	// (Read off the land as the field makes it, as a model's rock was laid: what has worn it since moves no rock.)
+	FPlanetTerrainParams Bare = P;
+	Bare.Land.Reset();
 	int32 Land = 0;
 	for (int32 i = 0; i < Ns; ++i)
 	{
@@ -210,9 +352,9 @@ void SlonkLand::RockShares(const FPlanetTerrainParams& P, int32 Samples, float O
 		const double Rxy = FMath::Sqrt(FMath::Max(0.0, 1.0 - Z * Z));
 		const double Phi = i * 2.399963229728653;
 		const FVector D(Rxy * FMath::Cos(Phi), Rxy * FMath::Sin(Phi), Z);
-		const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(P, D, CellCm);
+		const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(Bare, D, CellCm);
 		if (!P.bAirless && S.HeightCm < 0.0) { continue; }
-		OutShares[(int32)RockAt(P, D, S)] += 1.f;
+		OutShares[(int32)RockAt(Bare, D, S)] += 1.f;
 		++Land;
 	}
 	for (int32 r = 0; r < (int32)ERock::Count; ++r) { OutShares[r] /= FMath::Max(Land, 1); }

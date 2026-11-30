@@ -18,6 +18,9 @@
 #include "CoreMinimal.h"
 #include "PlanetTerrain.h"
 
+enum class EPlanetArchetype : uint8;
+enum class EMoonKind : uint8;
+
 /** What a world's crust is made of in the main. */
 enum class ECrust : uint8
 {
@@ -67,7 +70,7 @@ struct FRockTraits
  * A world's stored land model: a grid of N by N cells on each of the six faces of the terrain's cube-sphere
  * (SlonkTerrain::CubeDir), each cell its middle's direction. What it holds, per cell:
  *  - Delta: how much higher (positive) or lower than the field's structure the land stands there, cm, after what has
- *    worn it and laid it down; read with a cubic over the cells (DeltaAt), across the faces' edges;
+ *    worn it and laid it down; read with a cubic over the cells (DeltaAt), blended across the faces' edges;
  *  - Rock: the rock there (ERock).
  * Shared, read-only, by every chunk built after it is made.
  */
@@ -78,11 +81,18 @@ struct SLONK_API FLandModel
 	TArray<uint8> Rock;
 	/** The structure's height at each cell as it was baked, cm (what erosion starts from). */
 	TArray<float> Ground0;
+	/** The field's wetness at each cell as it was baked (the rain erosion gathers); emptied with Ground0 once it is worn. */
+	TArray<float> Wet;
 	/** After erosion (SlonkLand::Erode): the water gathered at each cell, in cells' worth of the world's mean rain (a
 	 *  river's flow), and how deep standing water lies there, cm (a lake's: the level its hollow fills to, less the
 	 *  ground). Empty before. */
 	TArray<float> Flow;
 	TArray<float> Lake;
+	/** Delta averaged over 2 x 2 cells, then 4 x 4, and so on while a face's edge halves evenly down to 4 cells: what a
+	 *  far, coarse chunk reads, so a change finer than its vertices never aliases into it (UpdateMips makes them). */
+	TArray<TArray<float>> Mips;
+	/** The world's radius, cm: a cell's size, against the shortest wavelength a sample wants (0: always the full detail). */
+	double RadiusCm = 0.0;
 	/** Whether any cell's Delta is not 0: a model without leaves the field as it was, and is not read. */
 	bool bAnyDelta = false;
 
@@ -94,18 +104,24 @@ struct SLONK_API FLandModel
 	int32 CellAt(const FVector& Dir) const;
 	/** The cell at (I, J) of a face, where I or J may run a few cells off its edge onto the next face: the cell there. */
 	int32 CellOff(int32 Face, int32 I, int32 J) const;
-	/** The land's change at a direction, cm: a cubic (Catmull-Rom) over the cells about it, across faces' edges. */
-	double DeltaAt(const FVector& Dir) const;
-	/** The change at a direction between the four cells about it on the face it falls on (clamped at that face's edge):
-	 *  what DeltaAt's taps off a face's edge read. */
-	double BilinearAt(const FVector& Dir) const;
+	/**
+	 * The land's change at a direction, cm, as a sample whose shortest wavelength is MinWavelengthCm reads it (0: the
+	 * full detail): a cubic (Catmull-Rom) over the cells about it, or, where the cells are finer than half that
+	 * wavelength, over their averages (Mips), eased from one level to the next. Within a few cells of a face's edge the
+	 * cubic of each face that meets there is read, and they are blended by how far inside its own face the direction
+	 * lies, so the faces meet without a step (one face's cubic alone would stop at its edge, where the next face's cells
+	 * lie between its own).
+	 */
+	double DeltaAt(const FVector& Dir, double MinWavelengthCm = 0.0) const;
 	/** The rock at a direction (the nearest cell's). */
 	ERock RockAt(const FVector& Dir) const;
 	/** The water gathered there (Flow) and the standing water's depth, cm (Lake), at the nearest cell; 0 before erosion. */
 	float FlowAt(const FVector& Dir) const { return IsValid() && Flow.Num() == Delta.Num() ? Flow[CellAt(Dir)] : 0.f; }
 	float LakeAt(const FVector& Dir) const { return IsValid() && Lake.Num() == Delta.Num() ? Lake[CellAt(Dir)] : 0.f; }
-	/** Delta laid out from a function of the cell's direction (tests, and the erosion to come). */
+	/** Delta laid out from a function of the cell's direction (tests, and the erosion to come); remakes the Mips. */
 	void SetDelta(TFunctionRef<float(const FVector&)> F);
+	/** Remakes Mips and bAnyDelta from Delta, after it is changed. */
+	void UpdateMips();
 };
 
 /** How a world's land is worn (SlonkLand::Erode). */
@@ -115,8 +131,8 @@ struct FErosionSettings
 	 *  of the drop, is Rate x its rock's softness x its solvent's strength x sqrt(its flow in cells). */
 	int32 Passes = 40;
 	float Rate = 0.012f;
-	/** How fast its slopes creep (a share of the difference from its neighbours' mean, per pass), on top of slumping
-	 *  wherever they stand steeper than their rock rests. */
+	/** How fast its slopes creep (a share of the difference from its neighbours' mean, per pass), filling the hollows and
+	 *  softening the banks (a glacier's valley three times as fast). */
 	float Creep = 0.004f;
 	/** How much water gathers before a channel starts, in cells' worth of the world's rain: above it rivers cut, below it
 	 *  only the slopes creep (a ridge keeps its height). */
@@ -129,6 +145,8 @@ namespace SlonkLand
 {
 	SLONK_API const FRockTraits& Traits(ERock R);
 	SLONK_API const TCHAR* CrustName(ECrust C);
+	/** A world's crust by its kind (and a moon's by its moon's kind), as APlanetBody::MakeTerrainParams gives it. */
+	SLONK_API ECrust CrustFor(EPlanetArchetype Archetype, EMoonKind MoonKind);
 	/** The rock at a direction from the land's structure there (S, SlonkTerrain::SampleStructure) and the world's crust
 	 *  (P.Crust): where its ranges, plateaus, coasts, basins and sea floors are, broken into provinces by noise of its own. */
 	SLONK_API ERock RockAt(const FPlanetTerrainParams& P, const FVector& Dir, const FPlanetTerrainSample& S);
@@ -142,11 +160,16 @@ namespace SlonkLand
 	 *  Titan's bedrock, as water cuts rock); sulphuric acid more, dissolving what will; molten rock and none, 0 (a lava
 	 *  world's channels are lava's, not rain's, and a dry world has only wind). Airless worlds, 0. */
 	SLONK_API float SolventStrength(const FPlanetTerrainParams& P, ERock Rock);
+	/** Whether anything wears a world's land: a solvent that does (SolventStrength), under air. A world nothing wears
+	 *  keeps the land the field makes, and is given no model. */
+	SLONK_API bool Wears(const FPlanetTerrainParams& P);
 	/** Wears a world's land model as its water would over a long time: each pass the rain gathers down the land (each
 	 *  cell draining to its steepest neighbour over the land with its hollows filled, so all of it reaches the sea or a
 	 *  lake), channels cut down toward where they drain as fast as their flow, rock and solvent allow (an implicit stream
-	 *  power law, so a big river grades its whole valley), glaciers above the snowline cut and widen, and slopes creep and
-	 *  slump to their rock's angle. The sea floor stays as it was: the rivers' base. Leaves the change in Delta and the
-	 *  rivers' flow and the lakes in Flow and Lake. Off the game thread; deterministic. */
+	 *  power law, so a big river grades its whole valley), glaciers above the snowline cut and widen, and slopes creep
+	 *  into the hollows. A river's mouth is graded to the sea's surface, and no land that stood above the sea is worn
+	 *  below it; the sea floor stays as it was. Leaves the change in Delta (and its Mips), and the rivers' flow and the
+	 *  lakes in Flow and Lake: both empty on a world nothing wears, which is left as it was. Off the game thread;
+	 *  deterministic. */
 	SLONK_API void Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosionSettings& S = FErosionSettings());
 }

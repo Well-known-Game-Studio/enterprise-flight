@@ -214,14 +214,6 @@ TArray<FWeatherStorm> SlonkWeather::Storms(const FPlanetWeatherSpec& Spec)
 	return WeatherStorms(Spec, Spec.Ground.Get());
 }
 
-uint8 FWeatherGround::RockNear(const FVector& Dd) const
-{
-	if (Rock.Num() != W * H) { return 0; }
-	const double U = FMath::Atan2(Dd.Y, Dd.X) / UE_DOUBLE_TWO_PI + 0.5, V = FMath::Acos(FMath::Clamp(Dd.GetSafeNormal().Z, -1.0, 1.0)) / UE_DOUBLE_PI;
-	const int32 X = ((FMath::FloorToInt32(U * W) % W) + W) % W, Y = FMath::Clamp(FMath::FloorToInt32(V * H), 0, H - 1);
-	return Rock[Y * W + X];
-}
-
 float FWeatherGround::At(const TArray<float>& G, const FVector& Dd) const
 {
 	const double U = FMath::Atan2(Dd.Y, Dd.X) / UE_DOUBLE_TWO_PI + 0.5, V = FMath::Acos(FMath::Clamp(Dd.GetSafeNormal().Z, -1.0, 1.0)) / UE_DOUBLE_PI;
@@ -236,7 +228,7 @@ FWeatherGround SlonkWeather::ReadGround(const FPlanetTerrainParams& Terrain, boo
 {
 	FWeatherGround G;
 	const int32 GW = FWeatherGround::W, GH = FWeatherGround::H;
-	G.Land.SetNumZeroed(GW * GH); G.HeightKm.SetNumZeroed(GW * GH); G.Warm.SetNumZeroed(GW * GH); G.Rock.SetNumZeroed(GW * GH);
+	G.Land.SetNumZeroed(GW * GH); G.HeightKm.SetNumZeroed(GW * GH); G.Warm.SetNumZeroed(GW * GH);
 	ParallelFor(GH, [&](int32 Row)
 	{
 		const float Lat = (0.5f - (Row + 0.5f) / GH) * PI;
@@ -249,7 +241,6 @@ FWeatherGround SlonkWeather::ReadGround(const FPlanetTerrainParams& Terrain, boo
 			G.HeightKm[I] = (float)FMath::Max(Sm.HeightCm, 0.0) / 1.0e5f;
 			// (A world without a climate reads as neither warm nor cold.)
 			G.Warm[I] = bClimate ? (float)SlonkTerrain::TemperatureN(Terrain, Dg, FMath::Max(Sm.HeightCm, 0.0)) : 0.5f;
-			G.Rock[I] = (uint8)SlonkLand::RockAt(Terrain, Dg, Sm);
 		}
 	}, EParallelForFlags::BackgroundPriority);
 	return G;
@@ -471,7 +462,9 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 	const int32 N = W * H;
 	if (OutDebug)
 	{
-		OutDebug->Rise.SetNumZeroed(N); OutDebug->Land.SetNumZeroed(N); OutDebug->HeightKm.SetNumZeroed(N); OutDebug->Warm.SetNumZeroed(N); OutDebug->Rock.SetNumZeroed(N);
+		OutDebug->Rise.SetNumZeroed(N); OutDebug->Land.SetNumZeroed(N); OutDebug->HeightKm.SetNumZeroed(N); OutDebug->Warm.SetNumZeroed(N);
+		OutDebug->bRock = OutDebug->bRock && Spec.bTerrain;
+		if (OutDebug->bRock) { OutDebug->Rock.SetNumZeroed(N); } else { OutDebug->Rock.Reset(); }
 		OutDebug->Erosion.SetNumZeroed(N); OutDebug->Flow.SetNumZeroed(N); OutDebug->Lake.SetNumZeroed(N);
 		OutDebug->bGround = Spec.bTerrain;
 		OutDebug->bClimate = Spec.bTerrain && Spec.bClimate;
@@ -775,13 +768,19 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 				if (OutDebug)
 				{
 					OutDebug->Land[I] = Land; OutDebug->HeightKm[I] = Hkm; OutDebug->Warm[I] = Warm;
-					// The rock at the texel itself, from the land's structure there at the texel's size (finer than the
-					// ground grid's 150 km), as the land model reads it.
-					OutDebug->Rock[I] = Spec.bTerrain ? (uint8)SlonkLand::RockAt(Spec.Terrain, D0, SlonkTerrain::SampleStructure(Spec.Terrain, D0, Spec.Terrain.RadiusCm * UE_DOUBLE_TWO_PI / W))
-						: Ground->RockNear(D0);
+					// The rock at the texel itself (for the rock view only: a structure sample a texel), from the land's
+					// structure there at the texel's size, finer than the ground grid's 150 km, as the land model reads
+					// it; and the sea where that sample is, not the grid's.
+					if (OutDebug->bRock)
+					{
+						const FPlanetTerrainSample Sr = SlonkTerrain::SampleStructure(Spec.Terrain, D0, Spec.Terrain.RadiusCm * UE_DOUBLE_TWO_PI / W);
+						// (Where the land is worn, the model's rock: laid on the land as the field made it.)
+						OutDebug->Rock[I] = Sr.bWater ? 255 : Spec.Terrain.Land.IsValid() ? (uint8)Spec.Terrain.Land->RockAt(D0) : (uint8)SlonkLand::RockAt(Spec.Terrain, D0, Sr);
+					}
 					if (const FLandModel* LM = Spec.bTerrain ? Spec.Terrain.Land.Get() : nullptr)
 					{
-						OutDebug->Erosion[I] = (float)LM->DeltaAt(D0);
+						// (Its change as a sample of the texel's size reads it.)
+						OutDebug->Erosion[I] = (float)LM->DeltaAt(D0, Spec.Terrain.RadiusCm * UE_DOUBLE_TWO_PI / W);
 						OutDebug->Flow[I] = LM->FlowAt(D0);
 						OutDebug->Lake[I] = LM->LakeAt(D0);
 					}
@@ -982,7 +981,7 @@ const TCHAR* SlonkWeather::ViewLegend(EWeatherView V)
 	case EWeatherView::Land: return TEXT("land: sea blue, land green to brown and white with height");
 	case EWeatherView::Height: return TEXT("height: the ground 0 to 6 km, dark to white; sea deep blue");
 	case EWeatherView::Warmth: return TEXT("warmth: blue below freezing, white at it, then yellow, orange, red (red 0.3 of the way to boiling: an Earth's equator)");
-	case EWeatherView::Rock: return TEXT("rock: granite rose, basalt near black, sandstone ochre, shale brown, limestone pale teal, salt white, ice pale blue, sulphur yellow, anorthosite grey; sea dark blue");
+	case EWeatherView::Rock: return TEXT("rock: granite rose, basalt near black, sandstone ochre, shale brown, limestone pale teal, salt white, ice pale blue, sulphur yellow, anorthosite grey; sea dark blue, its coast green");
 	case EWeatherView::Erosion: return TEXT("erosion: the land cut by its water and ice, orange to red to 500 m; land left as it was grey; sea dark blue (none before its land is worn)");
 	case EWeatherView::Rivers: return TEXT("rivers: the water gathered down the worn land, dark to cyan to white the more; lakes blue; sea dark blue");
 	default: return TEXT("off");
@@ -1053,7 +1052,7 @@ void SlonkWeather::DebugImage(EWeatherView V, EStormKind Storms, int32 W, int32 
 				break;
 			case EWeatherView::Rock:
 				// Each rock in a colour of its own for the view (their real colours are too alike to tell apart from orbit);
-				// the sea dark blue, whatever its floor.
+				// the sea dark blue, whatever its floor, where the texel's own sample is sea.
 				if (bGround && Layers.Rock.Num() == N)
 				{
 					static const FLinearColor RockView[(int32)ERock::Count] = {
@@ -1066,7 +1065,7 @@ void SlonkWeather::DebugImage(EWeatherView V, EStormKind Storms, int32 W, int32 
 						FLinearColor(0.7f, 0.85f, 1.f),      // ice: pale blue
 						FLinearColor(0.95f, 0.9f, 0.15f),    // sulphur: yellow
 						FLinearColor(0.7f, 0.7f, 0.7f) };    // anorthosite: pale grey
-					C = Layers.Land[I] < 0.5f ? FLinearColor(0.03f, 0.08f, 0.3f) : RockView[FMath::Min((int32)Layers.Rock[I], (int32)ERock::Count - 1)];
+					C = Layers.Rock[I] == 255 ? FLinearColor(0.03f, 0.08f, 0.3f) : RockView[FMath::Min((int32)Layers.Rock[I], (int32)ERock::Count - 1)];
 				}
 				else { C = FLinearColor(0.3f, 0.3f, 0.3f); }
 				break;
@@ -1074,7 +1073,7 @@ void SlonkWeather::DebugImage(EWeatherView V, EStormKind Storms, int32 W, int32 
 				if (bGround && Layers.Erosion.Num() == N)
 				{
 					const float Cut = FMath::Clamp(-Layers.Erosion[I] / 5.0e4f, 0.f, 1.f);
-					C = Layers.Land[I] < 0.5f ? FLinearColor(0.03f, 0.08f, 0.3f)
+					C = (Layers.Rock.Num() == N ? Layers.Rock[I] == 255 : Layers.Land[I] < 0.5f) ? FLinearColor(0.03f, 0.08f, 0.3f)
 						: (Cut < 0.01f ? FLinearColor(0.35f, 0.35f, 0.35f) : WeatherRamp(Cut, { FLinearColor(0.45f, 0.4f, 0.3f), FLinearColor(1.f, 0.6f, 0.1f), FLinearColor(0.9f, 0.1f, 0.05f) }));
 				}
 				else { C = FLinearColor(0.3f, 0.3f, 0.3f); }
@@ -1084,7 +1083,7 @@ void SlonkWeather::DebugImage(EWeatherView V, EStormKind Storms, int32 W, int32 
 				{
 					// (The flow in cells' worth of rain: one for a hillside, thousands for a great river: on a log scale.)
 					const float F = FMath::Clamp(FMath::LogX(10.f, FMath::Max(Layers.Flow[I], 1.f)) / 4.f, 0.f, 1.f);
-					C = Layers.Land[I] < 0.5f ? FLinearColor(0.03f, 0.08f, 0.3f)
+					C = (Layers.Rock.Num() == N ? Layers.Rock[I] == 255 : Layers.Land[I] < 0.5f) ? FLinearColor(0.03f, 0.08f, 0.3f)
 						: Layers.Lake[I] > 100.f ? FLinearColor(0.15f, 0.45f, 1.f)
 						: WeatherRamp(F, { FLinearColor(0.08f, 0.08f, 0.08f), FLinearColor(0.1f, 0.15f, 0.2f), FLinearColor(0.1f, 0.8f, 0.9f), FLinearColor(1.f, 1.f, 1.f) });
 				}
@@ -1092,12 +1091,21 @@ void SlonkWeather::DebugImage(EWeatherView V, EStormKind Storms, int32 W, int32 
 				break;
 			default: break;
 			}
-			// The coastlines, where the ground is known: a texel of land beside the sea.
+			// The coastlines, where the ground is known: a texel of land beside the sea. (In the land model's views, each texel's
+			// own coast in green, a colour no rock has: pale yellow would be sulphur's.)
 			if (bGround)
 			{
-				const bool bLand = Layers.Land[I] >= 0.5f;
 				const int32 E = Row * W + (Col + 1) % W, S = FMath::Min(Row + 1, H - 1) * W + Col;
-				if (bLand != (Layers.Land[E] >= 0.5f) || bLand != (Layers.Land[S] >= 0.5f)) { C = V == EWeatherView::Land || V == EWeatherView::Height ? FLinearColor(0.f, 0.f, 0.f) : FLinearColor(1.f, 1.f, 0.4f); }
+				if (Layers.Rock.Num() == N)
+				{
+					const bool bSea = Layers.Rock[I] == 255;
+					if (bSea != (Layers.Rock[E] == 255) || bSea != (Layers.Rock[S] == 255)) { C = FLinearColor(0.2f, 1.f, 0.3f); }
+				}
+				else
+				{
+					const bool bLand = Layers.Land[I] >= 0.5f;
+					if (bLand != (Layers.Land[E] >= 0.5f) || bLand != (Layers.Land[S] >= 0.5f)) { C = V == EWeatherView::Land || V == EWeatherView::Height ? FLinearColor(0.f, 0.f, 0.f) : FLinearColor(1.f, 1.f, 0.4f); }
+				}
 			}
 			// Latitude and longitude every 30 degrees, two texels wide on a 2k map, the equator brighter.
 			const float Thick = FMath::Max(1.f, W / 1024.f);

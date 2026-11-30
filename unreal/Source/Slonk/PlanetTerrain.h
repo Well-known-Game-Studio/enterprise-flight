@@ -216,12 +216,20 @@ namespace SlonkTerrain
 	 *  without a geology. What a chunk's skirt has to cover against a neighbour at another level, and what a flier has
 	 *  to clear over the ground it reads. */
 	SLONK_API double GeologyReliefCm(const FPlanetTerrainParams& P, float Geo);
+	/** How much of a world's maria lies at a direction, 0..P.Maria: the dark lowland plains its structure sinks. */
+	SLONK_API double MariaAt(const FPlanetTerrainParams& P, const FVector& Dir);
+	/** How hard the bed a canyon's wall shows at a stratum is (FPlanetTerrainSample::Stratum), 0.35..1: a hard bed stands
+	 *  as a bench and a cliff, a soft one (shale) wears to an even slope. */
+	SLONK_API double StratumHardness(const FPlanetTerrainParams& P, float Stratum);
 
 	/** The permanent snowline at a direction, cm above the sea: P.SnowlineCm at the equator falling as cos(latitude)^1.5
 	 *  (an Earth's 5 km gives 3 km at 45 degrees, 1.8 km at 60, 1 km at 70), 0 at the poles. It is the freezing
 	 *  isotherm: on a world with a climate of its own (P.Climate not Classic) it is where the air's temperature falls to
 	 *  the solvent's freezing point, and below the sea (negative) where even the sea's surface freezes. */
 	SLONK_API double SnowlineCm(const FPlanetTerrainParams& P, const FVector& Dir);
+	/** The same with the equator's line given instead of P.SnowlineCm (a world with no snow read as if it had some), without
+	 *  copying the params. */
+	SLONK_API double SnowlineCm(const FPlanetTerrainParams& P, const FVector& Dir, double EquatorCm);
 
 	/**
 	 * How fast the air cools with height, as a share of the solvent's liquid range per cm: Earth's 6.5 K a kilometre

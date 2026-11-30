@@ -56,11 +56,12 @@ static TAutoConsoleVariable<int32> CVarWeatherCirculation(TEXT("slonk.Weather.Ci
 static TAutoConsoleVariable<int32> CVarAuroras(TEXT("slonk.Aurora.On"), 1,
 	TEXT("Draw the auroral ovals of the worlds that have them (1, the default) or not (0)"));
 // Each world's land worn by its water and ice (LandModel.h, LandErosion.cpp): made once, on a pool thread, when the player
-// comes within 60 radii of a world with ground; its chunks are built again over it when it is done.
+// comes within 60 radii of a world with ground that anything wears; its chunks and towns are built again over it when
+// it is done and the view is off the ground, and it is let go of past 120 radii.
 static TAutoConsoleVariable<int32> CVarLandErosion(TEXT("slonk.Land.Erosion"), 1,
 	TEXT("Wear each world's land with its water and ice when the player comes near it (1, the default), or leave the land as the field alone makes it (0)"));
 static TAutoConsoleVariable<int32> CVarLandCells(TEXT("slonk.Land.Cells"), 512,
-	TEXT("Cells on each edge of a face of a world's land model (512: about 20 km on an Earth). Read when a world's model is made"));
+	TEXT("Cells on each edge of a face of a world's land model, 64 to 1024 (512: about 20 km on an Earth, about 22 MB). Read when a world's model is made"));
 static TAutoConsoleVariable<int32> CVarLandSync(TEXT("slonk.Land.Sync"), 0,
 	TEXT("Make a world's land model on the game thread, the frame it is asked for (1: for captures, whose fixed clock outruns a pool thread), or off it (0, the default)"));
 static TAutoConsoleVariable<float> CVarAuroraGain(TEXT("slonk.Aurora.Gain"), 0.12f,
@@ -1353,8 +1354,6 @@ bool APlanetBody::SetWeatherView(EWeatherView View)
 	// The map shown now made again from its spec (the same spec makes the same map, at the same time) with what it was
 	// made from, and the view drawn from them, on a pool thread; the shell carries it on with the map.
 	FPlanetWeatherSpec Spec = WeatherSpec;
-	// (With the land as it is worn now, for the views of what wore it.)
-	if (Spec.bTerrain) { Spec.Terrain.Land = LandModel; }
 	WeatherDebugTaskView = View;
 	WeatherDebugTaskGeneration = WeatherMapGeneration;
 	const int32 W = WeatherW, H = WeatherH;
@@ -1365,6 +1364,7 @@ bool APlanetBody::SetWeatherView(EWeatherView View)
 	{
 		TArray<FColor> Map, Flow;
 		FWeatherDebugLayers Layers;
+		Layers.bRock = View == EWeatherView::Rock || View == EWeatherView::Erosion || View == EWeatherView::Rivers;
 		SlonkWeather::Generate(Spec, W, H, Map, &Flow, &Layers);
 		SlonkWeather::DebugImage(View, Spec.Storms, W, H, Map, Flow, Layers, Coverage, *Px);
 	});
@@ -1624,7 +1624,8 @@ void APlanetBody::AdoptWeatherMap(FWeatherJob& Job)
 	WeatherMapTime = Job.Spec.Time;
 	WeatherImage = Job.Map;
 	WeatherSpec.Time = Job.Spec.Time;
-	if (Job.Spec.Ground.IsValid()) { WeatherSpec.Ground = Job.Spec.Ground; }
+	// (The ground it read kept for the maps after: unless the land was worn since, and is to be read again.)
+	if (Job.Spec.Ground.IsValid() && Job.Spec.Terrain.Land == WeatherSpec.Terrain.Land) { WeatherSpec.Ground = Job.Spec.Ground; }
 	WeatherSinceMap = 0.f;
 	++WeatherMapGeneration;
 	SetWeatherTextures();
@@ -2183,15 +2184,7 @@ FPlanetTerrainParams APlanetBody::MakeTerrainParams() const
 	default:                       P.SnowlineCm = 5.0e5; break;
 	}
 	// What its crust is made of in the main (LandModel.h): where its rocks lie.
-	switch (ResolvedArchetype)
-	{
-	case EPlanetArchetype::Mars: case EPlanetArchetype::Venus: P.Crust = (uint8)ECrust::Basaltic; break;
-	case EPlanetArchetype::Lava: P.Crust = (uint8)ECrust::Volcanic; break;
-	case EPlanetArchetype::Ice: P.Crust = (uint8)ECrust::Icy; break;
-	case EPlanetArchetype::Moon:
-		P.Crust = (uint8)(ResolvedMoonKind == EMoonKind::Icy ? ECrust::Icy : ResolvedMoonKind == EMoonKind::Lava ? ECrust::Volcanic : ECrust::Lunar); break;
-	default: P.Crust = (uint8)ECrust::Continental; break;
-	}
+	P.Crust = (uint8)SlonkLand::CrustFor(ResolvedArchetype, ResolvedMoonKind);
 	// And what its rain and rivers are of.
 	P.Solvent = (uint8)Genome.Solvent;
 	// Its land as its water and ice have worn it, once that is worked out (UpdateLandModel).
@@ -2206,52 +2199,91 @@ FPlanetTerrainParams APlanetBody::MakeTerrainParams() const
 
 void APlanetBody::UpdateLandModel()
 {
-	// A model made: the land is worn from now on, everything that reads it reading it worn (the chunks built again).
-	if (LandFuture.IsValid() && LandFuture.IsReady())
-	{
-		LandFuture = TFuture<void>();
-		if (LandPending.IsValid() && LandPending->IsValid())
-		{
-			LandModel = LandPending;
-			LandPending.Reset();
-			const FLandModel& L = *LandModel;
-			double Cut = 0.0, Deepest = 0.0; int32 Land = 0, Lakes = 0;
-			for (int32 C = 0; C < L.Delta.Num(); ++C)
-			{
-				if (L.Ground0[C] < 0.f) { continue; }
-				++Land;
-				Cut += -FMath::Min(L.Delta[C], 0.f);
-				Deepest = FMath::Max(Deepest, (double)-L.Delta[C]);
-				Lakes += L.Lake.IsValidIndex(C) && L.Lake[C] > 100.f ? 1 : 0;
-			}
-			UE_LOG(LogTemp, Log, TEXT("%s: its land worn (6 x %d x %d cells, %.1f s): cut %.0f m deep at most, %.0f m on the mean over its land; %.1f%% of its land under lakes"),
-				*GetDisplayName(), L.N, L.N, LandTook.IsValid() ? *LandTook : 0.0, Deepest / 100.0, Cut / FMath::Max(Land, 1) / 100.0, 100.0 * Lakes / FMath::Max(Land, 1));
-			if (bTerrainActive) { EnsureTerrain(); }
-		}
-	}
-	if (bLandRequested || LandFuture.IsValid() || !bTerrainActive || CVarLandErosion.GetValueOnGameThread() == 0) { return; }
 	UWorld* World = GetWorld();
 	APlayerController* PC = World && World->IsGameWorld() ? World->GetFirstPlayerController() : nullptr;
-	if (!PC) { return; }
-	FVector ViewLoc; FRotator ViewRot;
-	PC->GetPlayerViewPoint(ViewLoc, ViewRot);
-	if (FVector::Dist(ViewLoc, GetActorLocation()) > 60.0 * GetRadiusCm()) { return; }
+	FVector ViewLoc = FVector::ZeroVector;
+	if (PC) { FRotator ViewRot; PC->GetPlayerViewPoint(ViewLoc, ViewRot); }
+	const double Radii = PC ? FVector::Dist(ViewLoc, GetActorLocation()) / FMath::Max((double)GetRadiusCm(), 1.0) : 1.0e9;
+	const bool bSync = CVarLandSync.GetValueOnGameThread() != 0;
+	// A model made: the land is worn from now on, everything that reads it reading it worn (the chunks and the towns
+	// built again, the weather's ground read again for its next map). Held while the view is on the ground or near it,
+	// so the land does not move under the ship or the crew standing on it: taken up once they rise (made on the spot,
+	// for a capture, it is taken up at once).
+	if (LandFuture.IsValid() && LandFuture.IsReady())
+	{
+		bool bHold = false;
+		if (!bSync && PC && Radii < 2.0)
+		{
+			const FVector Local = Body ? Body->GetComponentTransform().InverseTransformPosition(ViewLoc) * Body->GetComponentScale() : ViewLoc - GetActorLocation();
+			const double AboveCm = Local.Size() - GetRadiusCm() - SlonkTerrain::SurfaceHeightCm(TerrainParams, Local.GetSafeNormal());
+			bHold = AboveCm < 5.0e5;
+		}
+		if (!bHold)
+		{
+			LandFuture = TFuture<void>();
+			if (LandPending.IsValid() && LandPending->IsValid() && LandPending->bAnyDelta)
+			{
+				LandModel = LandPending;
+				const FLandTook& T = LandTook.IsValid() ? *LandTook : FLandTook();
+				UE_LOG(LogTemp, Log, TEXT("%s: its land worn (6 x %d x %d cells, %.1f s): cut %.0f m deep at most, %.0f m on the mean over its land; %.1f%% of its land under lakes"),
+					*GetDisplayName(), LandModel->N, LandModel->N, T.Seconds, T.DeepestCm / 100.0, T.MeanCutCm / 100.0, T.LakeShare * 100.0);
+				if (bTerrainActive) { EnsureTerrain(); }
+				ClearCities();
+				if (WeatherSpec.bTerrain) { WeatherSpec.Terrain = MakeTerrainParams(); WeatherSpec.Ground.Reset(); }
+			}
+			LandPending.Reset();
+		}
+		else if (!bLandHeldLogged)
+		{
+			bLandHeldLogged = true;
+			UE_LOG(LogTemp, Log, TEXT("%s: its worn land held until the view rises from the ground"), *GetDisplayName());
+		}
+	}
+	// Turned on or off (slonk.Land.Erosion): the terrain made again with it or without.
+	const bool bOn = CVarLandErosion.GetValueOnGameThread() != 0;
+	if (bTerrainActive && (bOn && LandModel.IsValid()) != TerrainParams.Land.IsValid()) { EnsureTerrain(); }
+	// Let go of far off, as the weather maps are (a model is tens of MB): made again on the next approach.
+	if (Radii > 120.0 && LandModel.IsValid() && !LandFuture.IsValid())
+	{
+		DropLandModel();
+		if (bTerrainActive) { EnsureTerrain(); }
+		return;
+	}
+	if (bLandRequested || LandFuture.IsValid() || !bTerrainActive || !bOn || !PC || Radii > 60.0) { return; }
 	bLandRequested = true;
 	FPlanetTerrainParams P = MakeTerrainParams();
 	P.Land.Reset();
-	const int32 N = FMath::Clamp(CVarLandCells.GetValueOnGameThread(), 64, 2048);
+	LandFor = P;
+	// (A world nothing wears, airless, dry or with seas of molten rock, has no model: its land is as the field makes it.)
+	if (!SlonkLand::Wears(P)) { return; }
+	const int32 N = FMath::Clamp(CVarLandCells.GetValueOnGameThread(), 64, 1024);
 	TSharedPtr<FLandModel, ESPMode::ThreadSafe> Job = MakeShared<FLandModel, ESPMode::ThreadSafe>();
 	LandPending = Job;
-	TSharedPtr<double, ESPMode::ThreadSafe> Took = MakeShared<double, ESPMode::ThreadSafe>(0.0);
+	TSharedPtr<FLandTook, ESPMode::ThreadSafe> Took = MakeShared<FLandTook, ESPMode::ThreadSafe>();
 	LandTook = Took;
+	bLandHeldLogged = false;
 	auto Make = [Job, Took, P, N]()
 	{
 		const double T0 = FPlatformTime::Seconds();
 		*Job = MoveTemp(SlonkLand::Build(P, N).Get());
 		SlonkLand::Erode(*Job, P);
-		*Took = FPlatformTime::Seconds() - T0;
+		Took->Seconds = FPlatformTime::Seconds() - T0;
+		// What it did, for the log; then what only the wear needed let go of.
+		int32 Land = 0, Lakes = 0;
+		for (int32 C = 0; C < Job->Delta.Num(); ++C)
+		{
+			if (Job->Ground0[C] < 0.f) { continue; }
+			++Land;
+			Took->MeanCutCm += -FMath::Min(Job->Delta[C], 0.f);
+			Took->DeepestCm = FMath::Max(Took->DeepestCm, (double)-Job->Delta[C]);
+			Lakes += Job->Lake.IsValidIndex(C) && Job->Lake[C] > 100.f ? 1 : 0;
+		}
+		Took->MeanCutCm /= FMath::Max(Land, 1);
+		Took->LakeShare = (double)Lakes / FMath::Max(Land, 1);
+		Job->Ground0.Empty();
+		Job->Wet.Empty();
 	};
-	if (CVarLandSync.GetValueOnGameThread() != 0)
+	if (bSync)
 	{
 		// (Made here and now, and taken up at once: a capture's fixed clock runs ahead of a pool thread.)
 		Make();
@@ -2260,6 +2292,15 @@ void APlanetBody::UpdateLandModel()
 		return;
 	}
 	LandFuture = Async(EAsyncExecution::ThreadPool, MoveTemp(Make));
+}
+
+void APlanetBody::DropLandModel()
+{
+	LandModel.Reset();
+	LandPending.Reset();
+	bLandRequested = false;
+	// (The weather's ground keeps none: it is read again from the land as it is when its maps are next made.)
+	WeatherSpec.Terrain.Land.Reset();
 }
 
 void APlanetBody::EnsureTerrain()
@@ -2288,7 +2329,15 @@ void APlanetBody::EnsureTerrain()
 		Fauna->SetupAttachment(Terrain);
 		Fauna->RegisterComponent();
 	}
-	const FPlanetTerrainParams P = MakeTerrainParams();
+	FPlanetTerrainParams P = MakeTerrainParams();
+	// A land model made for the land as it was is let go of once the world's land is not that (its kind or genome changed
+	// for a debug view): made again on the next approach.
+	if (bLandRequested)
+	{
+		FPlanetTerrainParams Bare = P;
+		Bare.Land.Reset();
+		if (Bare != LandFor) { DropLandModel(); P.Land.Reset(); }
+	}
 	// The rocks keep off the streets of a world with towns; set before the chunks are built.
 	Terrain->SetScatterOptions(Terrain->GetScatterSettings().bEnabled, Terrain->GetScatterSettings().Density, HasCities(), GroundLife(), GetPeople());
 	// And what grows there, its species by slot, before them too: the Earth's on the worlds near home. A strange

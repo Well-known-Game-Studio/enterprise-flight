@@ -1,10 +1,12 @@
 // Slonk - automation tests for each world's rock and its stored land model (LandModel.h): the model's cells over the
-// cube-sphere and across its faces' edges, its change read back smooth, the field it is added to left exactly as it
-// was by a model with no change, and where each crust puts its rocks. Under "Slonk.Land."; tools/run_tests.sh runs
-// them headless.
+// cube-sphere and across its faces' edges, its change read back smooth and without a step where the faces meet (even
+// a change with detail at the cells' own scale), smoothed for a far sample, the field it is added to left exactly as it
+// was by a model with no change, where each crust puts its rocks on worlds of each kind, and the land worn by each
+// world's water and ice. Under "Slonk.Land."; tools/run_tests.sh runs them headless.
 
 #include "Misc/AutomationTest.h"
 #include "../LandModel.h"
+#include "../PlanetBody.h"
 #include "../PlanetTerrain.h"
 #include "../WorldGenome.h"
 
@@ -28,6 +30,51 @@ namespace SlonkLandTestHelpers
 		P.Crust = (uint8)Crust;
 		return P;
 	}
+	/** The other kinds of world's terrain much as APlanetBody::MakeTerrainParams gives them (and as the terrain's golden
+	 *  tests hold them): an ice world, a lava world, a Mars, a rocky moon and a desert, each with its kind's crust. */
+	FPlanetTerrainParams LandTestKind(EPlanetArchetype Kind)
+	{
+		FPlanetTerrainParams P = LandTestEarth(SlonkLand::CrustFor(Kind, EMoonKind::Rocky));
+		auto Sized = [&P](double RadiusKm)
+		{
+			P.RadiusCm = RadiusKm * 1.0e5;
+			P.ReliefCm = SlonkTerrain::ReliefForRadius(0.0016, P.RadiusCm);
+			P.OceanDepthCm = SlonkTerrain::ReliefForRadius(0.0008, P.RadiusCm);
+		};
+		switch (Kind)
+		{
+		case EPlanetArchetype::Ice:
+			Sized(5000.0); P.Seed = FVector(41.3, 2.9, 66.1);
+			P.SeaLevel = 0.4f; P.Mountains = 0.35f; P.Canyons = 0.2f; P.Strata = 0.3f; P.Moisture = 0.5f; P.IceCapStart = 0.5f; P.SnowlineCm = 1.0e5;
+			break;
+		case EPlanetArchetype::Lava:
+			Sized(7000.0); P.Seed = FVector(12.7, 88.2, 5.5);
+			P.SeaLevel = 0.25f; P.Mountains = 0.5f; P.Canyons = 0.3f; P.Strata = 0.3f; P.Moisture = 0.f; P.bLava = true; P.IceCapStart = 2.f;
+			P.Craters = 0.4f; P.CraterScale = 1.2f; P.SnowlineCm = 0.0;
+			break;
+		case EPlanetArchetype::Mars:
+			Sized(3390.0); P.Seed = FVector(70.1, 33.3, 19.9);
+			P.ReliefCm = SlonkTerrain::ReliefForRadius(0.006, P.RadiusCm);
+			P.SeaLevel = 0.3f; P.Mountains = 0.7f; P.Canyons = 1.f; P.Strata = 0.8f; P.Moisture = 0.f; P.bAirless = true; P.IceCapStart = 0.86f;
+			P.Craters = 0.5f; P.Maria = 0.3f; P.SnowlineCm = 0.0;
+			P.CanyonDepthCm = SlonkTerrain::ScaleWithWorld(8.3e5, P.RadiusCm); P.CanyonWidthCm = SlonkTerrain::ScaleWithWorld(2.7e7, P.RadiusCm);
+			break;
+		case EPlanetArchetype::Moon:
+			Sized(1737.0); P.Seed = FVector(9.4, 51.2, 27.6);
+			P.ReliefCm = FMath::Max(0.005 * P.RadiusCm, 1.0);
+			P.Mountains = 0.3f; P.MountainHeight = 0.3f; P.Canyons = 0.f; P.Strata = 0.2f; P.Moisture = 0.f; P.bAirless = true;
+			P.Craters = 1.f; P.Maria = 0.8f; P.CraterScale = 1.f; P.SnowlineCm = 0.0;
+			break;
+		case EPlanetArchetype::Desert:
+			P.ReliefCm = SlonkTerrain::ReliefForRadius(0.002, P.RadiusCm);
+			P.SeaLevel = 0.05f; P.ContinentScale = 2.2f; P.Craters = 0.45f; P.CraterScale = 1.3f; P.Maria = 0.2f; P.IceCapStart = 0.92f;
+			P.Mountains = 0.5f; P.Canyons = 0.9f; P.Strata = 0.9f; P.Moisture = 0.05f; P.SnowlineCm = 6.5e5;
+			P.CanyonDepthCm = SlonkTerrain::ScaleWithWorld(2.0e5, P.RadiusCm); P.CanyonWidthCm = SlonkTerrain::ScaleWithWorld(1.8e6, P.RadiusCm);
+			break;
+		default: break;
+		}
+		return P;
+	}
 	/** A spread of directions over the sphere (a Fibonacci spiral). */
 	FVector LandTestDir(int32 I, int32 N)
 	{
@@ -37,19 +84,26 @@ namespace SlonkLandTestHelpers
 		return FVector(Rxy * FMath::Cos(Phi), Rxy * FMath::Sin(Phi), Z);
 	}
 	double LandTestSmooth(const FVector& D) { return 1.0e5 * (0.6 * D.X + 0.3 * D.Y * D.Z + 0.2 * FMath::Sin(3.0 * D.X + 1.0 * D.Y)); }
+	/** A model of N cells a face on an Earth, its change zero. */
+	FLandModel LandTestModel(int32 N)
+	{
+		FLandModel M;
+		M.N = N;
+		M.RadiusCm = 6.371e8;
+		M.Delta.SetNumZeroed(6 * N * N);
+		M.Rock.SetNumZeroed(6 * N * N);
+		return M;
+	}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkLandGridTest, "Slonk.Land.Grid", SLONK_TEST_FLAGS)
 bool FSlonkLandGridTest::RunTest(const FString& Parameters)
 {
-	// Every cell's middle falls back in that cell; a cell off a face's edge is the next face's cell beside it, about a
-	// cell's width away; and a smooth change laid on the cells is read back close everywhere and without a jump where the
-	// faces meet.
+	// Every cell's middle falls back in that cell; a cell off a face's edge is the next face's cell beside it, within
+	// half a cell of where its middle would be; and a smooth change laid on the cells is read back close everywhere and
+	// without a jump where the faces meet.
 	using namespace SlonkLandTestHelpers;
-	FLandModel M;
-	M.N = 64;
-	M.Delta.SetNumZeroed(6 * M.N * M.N);
-	M.Rock.SetNumZeroed(6 * M.N * M.N);
+	FLandModel M = LandTestModel(64);
 	int32 Wrong = 0;
 	for (int32 F = 0; F < 6; ++F) { for (int32 J = 0; J < M.N; ++J) { for (int32 I = 0; I < M.N; ++I) { Wrong += M.CellAt(M.CellDir(F, I, J)) == M.Index(F, I, J) ? 0 : 1; } } }
 	TestEqual(TEXT("each cell's middle falls in it"), Wrong, 0);
@@ -70,19 +124,32 @@ bool FSlonkLandGridTest::RunTest(const FString& Parameters)
 		}
 	}
 	AddInfo(FString::Printf(TEXT("a cell off a face's edge lands at most %.2f cells from where it should"), FarOff));
-	TestTrue(TEXT("a cell off a face's edge is the next face's cell beside it"), FarOff < 1.0);
+	TestTrue(TEXT("a cell off a face's edge is the next face's cell beside it"), FarOff < 0.5);
 	M.SetDelta([](const FVector& D) { return (float)SlonkLandTestHelpers::LandTestSmooth(D); });
-	double MaxErr = 0.0;
-	for (int32 i = 0; i < 20000; ++i) { const FVector D = LandTestDir(i, 20000); MaxErr = FMath::Max(MaxErr, FMath::Abs(M.DeltaAt(D) - LandTestSmooth(D))); }
-	// Along great circles, a step a twentieth of a cell: the change between steps never more than the function's own.
+	double MaxErr = 0.0, WorstIn = 0.0;
+	for (int32 i = 0; i < 20000; ++i)
+	{
+		const FVector D = LandTestDir(i, 20000);
+		const double Err = FMath::Abs(M.DeltaAt(D) - LandTestSmooth(D));
+		if (Err > MaxErr)
+		{
+			int32 F = 0; double U = 0.0, V = 0.0;
+			SlonkTerrain::FaceUV(D, F, U, V);
+			MaxErr = Err;
+			WorstIn = (1.0 - FMath::Max(FMath::Abs(U), FMath::Abs(V))) * 0.5 * M.N;
+		}
+	}
+	AddInfo(FString::Printf(TEXT("the smooth change read back worst %.1f cells in from a face's edge"), WorstIn));
+	// Along great circles, a step about a sixteenth of a cell: the change between steps never much more than the
+	// function's own.
 	double WorstStep = 0.0;
 	for (int32 c = 0; c < 60; ++c)
 	{
 		const FVector A = LandTestDir(c * 7 + 3, 420), B = FVector::CrossProduct(A, LandTestDir(c * 11 + 5, 420)).GetSafeNormal();
 		double Prev = M.DeltaAt(A), PrevTrue = LandTestSmooth(A);
-		for (int32 s = 1; s <= 2000; ++s)
+		for (int32 s = 1; s <= 4000; ++s)
 		{
-			const double T = s * UE_DOUBLE_TWO_PI / 2000.0;
+			const double T = s * UE_DOUBLE_TWO_PI / 4000.0;
 			const FVector D = A * FMath::Cos(T) + B * FMath::Sin(T);
 			const double V = M.DeltaAt(D), Vt = LandTestSmooth(D);
 			WorstStep = FMath::Max(WorstStep, FMath::Abs(V - Prev) - FMath::Abs(Vt - PrevTrue));
@@ -90,8 +157,75 @@ bool FSlonkLandGridTest::RunTest(const FString& Parameters)
 		}
 	}
 	AddInfo(FString::Printf(TEXT("a smooth change of 1 km read back within %.1f cm; along great circles at most %.2f cm more change in a step than the function's own"), MaxErr, WorstStep));
-	TestTrue(TEXT("a smooth change read back close"), MaxErr < 200.0);
-	TestTrue(TEXT("and without a jump where the faces meet"), WorstStep < 30.0);
+	TestTrue(TEXT("a smooth change read back close"), MaxErr < 10.0);
+	TestTrue(TEXT("and without a jump where the faces meet"), WorstStep < 2.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkLandSeamTest, "Slonk.Land.Seam", SLONK_TEST_FLAGS)
+bool FSlonkLandSeamTest::RunTest(const FString& Parameters)
+{
+	// A change with detail at the cells' own scale (each cell a height of its own, up to 50 m either way: a channel a
+	// cell wide is that sharp) read across every one of the cube's 12 edges, near its corners too: the two sides meet,
+	// a ten-millionth of a radian either side differing by no more than a centimetre, where a twentieth of a cell's step
+	// inside a face changes it by metres. And a far sample reads it smoothed, while a smooth change reads the same near
+	// or far.
+	using namespace SlonkLandTestHelpers;
+	FLandModel M = LandTestModel(64);
+	FRandomStream Rng(1234);
+	for (float& D : M.Delta) { D = Rng.FRandRange(-5000.f, 5000.f); }
+	M.UpdateMips();
+	double WorstJump = 0.0;
+	int32 Crossings = 0;
+	for (int32 F = 0; F < 6; ++F)
+	{
+		for (int32 E = 0; E < 4; ++E)
+		{
+			for (int32 K = 0; K < 60; ++K)
+			{
+				const double T = -0.985 + 1.97 * (K + 0.5) / 60.0;
+				const double U = E == 0 ? 1.0 : E == 1 ? -1.0 : T, V = E == 2 ? 1.0 : E == 3 ? -1.0 : T;
+				const FVector At = SlonkTerrain::CubeDir(F, U, V), Inside = SlonkTerrain::CubeDir(F, U * (E < 2 ? 0.999 : 1.0), V * (E < 2 ? 1.0 : 0.999));
+				const FVector Out = (At - Inside).GetSafeNormal();
+				const double A = M.DeltaAt((At - Out * 1.0e-7).GetSafeNormal()), B = M.DeltaAt((At + Out * 1.0e-7).GetSafeNormal());
+				WorstJump = FMath::Max(WorstJump, FMath::Abs(A - B));
+				++Crossings;
+			}
+		}
+	}
+	// For scale: what a twentieth of a cell's step changes it by inside a face.
+	const double CellRad = UE_DOUBLE_PI / (2.0 * M.N);
+	double MeanStep = 0.0;
+	for (int32 i = 0; i < 2000; ++i)
+	{
+		const FVector D = LandTestDir(i, 2000), Side = FVector::CrossProduct(D, FVector(0.3, 0.5, 0.8)).GetSafeNormal();
+		MeanStep += FMath::Abs(M.DeltaAt((D + Side * CellRad * 0.05).GetSafeNormal()) - M.DeltaAt(D)) / 2000.0;
+	}
+	AddInfo(FString::Printf(TEXT("a change of up to 50 m a cell, %d crossings of the cube's edges: the two sides at most %.3f cm apart (a twentieth of a cell's step inside a face, %.0f cm on the mean)"),
+		Crossings, WorstJump, MeanStep));
+	TestTrue(TEXT("the faces meet without a step"), WorstJump < 1.0 && MeanStep > 50.0);
+	// Far off: a sample whose shortest wavelength is 16 cells reads the 8 x 8 cells' average, the cells' own detail
+	// gone; a smooth change reads the same.
+	const double FarCm = 16.0 * M.RadiusCm * UE_DOUBLE_PI / (2.0 * M.N);
+	double NearSq = 0.0, FarSq = 0.0;
+	for (int32 i = 0; i < 4000; ++i)
+	{
+		const FVector D = LandTestDir(i, 4000);
+		NearSq += FMath::Square(M.DeltaAt(D)) / 4000.0;
+		FarSq += FMath::Square(M.DeltaAt(D, FarCm)) / 4000.0;
+	}
+	FLandModel S = LandTestModel(128);
+	S.SetDelta([](const FVector& D) { return (float)LandTestSmooth(D); });
+	double SmoothOff = 0.0;
+	for (int32 i = 0; i < 4000; ++i)
+	{
+		const FVector D = LandTestDir(i, 4000);
+		SmoothOff = FMath::Max(SmoothOff, FMath::Abs(S.DeltaAt(D, FarCm) - S.DeltaAt(D)));
+	}
+	AddInfo(FString::Printf(TEXT("read 16 cells' wavelength away: the cells' own detail %.0f cm on the mean, %.0f cm up close; a smooth change of 1 km within %.0f cm of itself"),
+		FMath::Sqrt(FarSq), FMath::Sqrt(NearSq), SmoothOff));
+	TestTrue(TEXT("a far sample reads the cells' detail smoothed"), FMath::Sqrt(FarSq) < 0.3 * FMath::Sqrt(NearSq) && M.Mips.Num() == 4);
+	TestTrue(TEXT("and a smooth change much as it is"), SmoothOff < 2000.0);
 	return true;
 }
 
@@ -127,27 +261,38 @@ bool FSlonkLandFieldTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkLandRockTest, "Slonk.Land.Rock", SLONK_TEST_FLAGS)
 bool FSlonkLandRockTest::RunTest(const FString& Parameters)
 {
-	// Where each crust puts its rocks: on a continental world granite in the ranges' cores, basalt under the deep sea,
-	// and granite, sandstone, shale, limestone and basalt all over its land; an icy world mostly ice; a rocky moon's
-	// highlands anorthosite and its maria basalt; a lava world basalt and sulphur; a Mars basalt with its sediments. The
-	// model's rock is the field's at each cell. And how long a world's model takes.
+	// Where each crust puts its rocks, on worlds of its kind: on an Earth granite in the ranges' cores, basalt under the
+	// deep sea, and granite, sandstone, shale, limestone and basalt all over its land, salt in a few of its driest low
+	// places and more of a desert's; an ice world mostly ice; a rocky moon's highlands anorthosite and its maria basalt;
+	// a lava world basalt and sulphur; a Mars basalt with its layered plateaus and canyons. Each kind of world is given
+	// its crust. The model's rock is the field's at each cell. And how long a world's model takes.
 	using namespace SlonkLandTestHelpers;
-	auto Shares = [](ECrust C, float Out[(int32)ERock::Count]) { SlonkLand::RockShares(LandTestEarth(C), 2000, Out); };
-	float Cont[(int32)ERock::Count], Icy[(int32)ERock::Count], Moon[(int32)ERock::Count], Lava[(int32)ERock::Count], Mars[(int32)ERock::Count];
-	Shares(ECrust::Continental, Cont); Shares(ECrust::Icy, Icy); Shares(ECrust::Lunar, Moon); Shares(ECrust::Volcanic, Lava); Shares(ECrust::Basaltic, Mars);
-	FString Line;
-	for (int32 r = 0; r < (int32)ERock::Count; ++r) { Line += FString::Printf(TEXT("%s%s %.0f%%"), r ? TEXT(", ") : TEXT(""), SlonkLand::Traits((ERock)r).Name, Cont[r] * 100.f); }
-	AddInfo(TEXT("a continental world's land: ") + Line);
-	AddInfo(FString::Printf(TEXT("ice %.0f%% of an icy world; a moon %.0f%% anorthosite, %.0f%% basalt; a lava world %.0f%% basalt, %.0f%% sulphur; a Mars %.0f%% basalt"),
-		Icy[(int32)ERock::Ice] * 100.f, Moon[(int32)ERock::Anorthosite] * 100.f, Moon[(int32)ERock::Basalt] * 100.f, Lava[(int32)ERock::Basalt] * 100.f, Lava[(int32)ERock::Sulphur] * 100.f, Mars[(int32)ERock::Basalt] * 100.f));
+	auto Shares = [](const FPlanetTerrainParams& P, float Out[(int32)ERock::Count]) { SlonkLand::RockShares(P, 2000, Out); };
+	float Cont[(int32)ERock::Count], Icy[(int32)ERock::Count], Moon[(int32)ERock::Count], Lava[(int32)ERock::Count], Mars[(int32)ERock::Count], Desert[(int32)ERock::Count];
+	Shares(LandTestEarth(), Cont); Shares(LandTestKind(EPlanetArchetype::Ice), Icy); Shares(LandTestKind(EPlanetArchetype::Moon), Moon);
+	Shares(LandTestKind(EPlanetArchetype::Lava), Lava); Shares(LandTestKind(EPlanetArchetype::Mars), Mars); Shares(LandTestKind(EPlanetArchetype::Desert), Desert);
+	auto LineOf = [](const float S[(int32)ERock::Count])
+	{
+		FString Line;
+		for (int32 r = 0; r < (int32)ERock::Count; ++r) { if (S[r] > 0.f) { Line += FString::Printf(TEXT("%s%s %.0f%%"), Line.IsEmpty() ? TEXT("") : TEXT(", "), SlonkLand::Traits((ERock)r).Name, S[r] * 100.f); } }
+		return Line;
+	};
+	AddInfo(TEXT("an Earth's land: ") + LineOf(Cont));
+	AddInfo(TEXT("a desert's: ") + LineOf(Desert));
+	AddInfo(TEXT("an ice world's: ") + LineOf(Icy));
+	AddInfo(TEXT("a moon's: ") + LineOf(Moon));
+	AddInfo(TEXT("a lava world's: ") + LineOf(Lava));
+	AddInfo(TEXT("a Mars's: ") + LineOf(Mars));
 	bool bAll = true;
 	for (ERock R : { ERock::Granite, ERock::Sandstone, ERock::Shale, ERock::Limestone, ERock::Basalt }) { bAll &= Cont[(int32)R] > 0.03f; }
-	TestTrue(TEXT("a continental world's land of granite, sandstone, shale, limestone and basalt"), bAll);
-	TestTrue(TEXT("an icy world mostly ice"), Icy[(int32)ERock::Ice] > 0.7f);
-	TestTrue(TEXT("a moon's highlands anorthosite, its maria basalt"), Moon[(int32)ERock::Anorthosite] > 0.4f && Moon[(int32)ERock::Basalt] > 0.05f);
+	TestTrue(TEXT("an Earth's land of granite, sandstone, shale, limestone and basalt"), bAll);
+	TestTrue(TEXT("salt in a few of an Earth's driest low places, more of a desert's"),
+		Cont[(int32)ERock::Salt] > 0.f && Cont[(int32)ERock::Salt] < 0.05f && Desert[(int32)ERock::Salt] > Cont[(int32)ERock::Salt] && Desert[(int32)ERock::Salt] < 0.25f);
+	TestTrue(TEXT("an ice world mostly ice"), Icy[(int32)ERock::Ice] > 0.7f);
+	TestTrue(TEXT("a moon's highlands anorthosite, its maria basalt"), Moon[(int32)ERock::Anorthosite] > 0.4f && Moon[(int32)ERock::Basalt] > 0.1f);
 	TestTrue(TEXT("a lava world basalt and sulphur"), Lava[(int32)ERock::Basalt] > 0.3f && Lava[(int32)ERock::Sulphur] > 0.05f);
-	TestTrue(TEXT("a Mars mostly basalt"), Mars[(int32)ERock::Basalt] > 0.5f);
-	// The ranges' cores and the sea floor of a continental world.
+	TestTrue(TEXT("a Mars basalt with layered plateaus and canyons"), Mars[(int32)ERock::Basalt] > 0.35f && Mars[(int32)ERock::Sandstone] + Mars[(int32)ERock::Shale] > 0.1f);
+	// The ranges' cores and the sea floor of an Earth.
 	const FPlanetTerrainParams P = LandTestEarth();
 	int32 Cores = 0, CoreGranite = 0, Deep = 0, DeepBasalt = 0;
 	for (int32 i = 0; i < 6000; ++i)
@@ -161,6 +306,17 @@ bool FSlonkLandRockTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("granite in %d of %d of the ranges' cores; basalt under %d of %d places in the deep sea"), CoreGranite, Cores, DeepBasalt, Deep));
 	TestTrue(TEXT("granite in the ranges' cores"), Cores > 20 && CoreGranite >= Cores * 0.7);
 	TestTrue(TEXT("basalt under the deep sea"), Deep > 100 && DeepBasalt == Deep);
+	// Each kind of world its crust.
+	struct FKindCrust { EPlanetArchetype Kind; EMoonKind Moon; ECrust Want; };
+	const FKindCrust Kinds[] = {
+		{ EPlanetArchetype::Terrestrial, EMoonKind::Rocky, ECrust::Continental }, { EPlanetArchetype::Ocean, EMoonKind::Rocky, ECrust::Continental },
+		{ EPlanetArchetype::Desert, EMoonKind::Rocky, ECrust::Continental }, { EPlanetArchetype::Ice, EMoonKind::Rocky, ECrust::Icy },
+		{ EPlanetArchetype::Lava, EMoonKind::Rocky, ECrust::Volcanic }, { EPlanetArchetype::Mars, EMoonKind::Rocky, ECrust::Basaltic },
+		{ EPlanetArchetype::Venus, EMoonKind::Rocky, ECrust::Basaltic }, { EPlanetArchetype::Moon, EMoonKind::Rocky, ECrust::Lunar },
+		{ EPlanetArchetype::Moon, EMoonKind::Icy, ECrust::Icy }, { EPlanetArchetype::Moon, EMoonKind::Lava, ECrust::Volcanic } };
+	int32 WrongCrust = 0;
+	for (const FKindCrust& K : Kinds) { WrongCrust += SlonkLand::CrustFor(K.Kind, K.Moon) == K.Want ? 0 : 1; }
+	TestEqual(TEXT("each kind of world its crust"), WrongCrust, 0);
 	const double T0 = FPlatformTime::Seconds();
 	TSharedRef<FLandModel, ESPMode::ThreadSafe> M = SlonkLand::Build(P, 256);
 	const double T1 = FPlatformTime::Seconds();
@@ -180,10 +336,12 @@ bool FSlonkLandRockTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkLandErosionTest, "Slonk.Land.Erosion", SLONK_TEST_FLAGS)
 bool FSlonkLandErosionTest::RunTest(const FString& Parameters)
 {
-	// What water and ice do to a world's land: an Earth-like world's worn down and never up but by its slopes' slumping,
-	// its sea floor as it was; all the rain on its land reaching the sea; cut deepest where most water gathers; soft
-	// shale worn faster than granite under the same water; a world with no solvent left as it was, an icy world's ice cut
-	// by methane; the same every time; and the field reading the worn land. And how long a world's wear takes.
+	// What water and ice do to a world's land: an Earth-like world's worn down, and raised only a little where its
+	// slopes creep into the hollows; its rivers' mouths at the sea's surface, never below it; its sea floor as it was,
+	// to the field's eye too; all the rain on its land reaching the sea; cut deepest where most water gathers; the same
+	// land of soft shale worn faster than of granite; a world with no solvent left as it was, with no rivers or lakes, an
+	// icy world's ice cut by methane; the same every time; and the field reading the worn land. And how long a world's
+	// wear takes.
 	using namespace SlonkLandTestHelpers;
 	FPlanetTerrainParams P = LandTestEarth();
 	P.Solvent = (uint8)ESolvent::Water;
@@ -194,49 +352,80 @@ bool FSlonkLandErosionTest::RunTest(const FString& Parameters)
 	const double T1 = FPlatformTime::Seconds();
 	const int32 NC = 6 * N * N;
 	double Deepest = 0.0, Raised = 0.0, SeaMoved = 0.0;
-	int32 Land = 0;
+	int32 Land = 0, Drowned = 0;
 	for (int32 C = 0; C < NC; ++C)
 	{
 		if (M->Ground0[C] < 0.f) { SeaMoved = FMath::Max(SeaMoved, (double)FMath::Abs(M->Delta[C])); continue; }
 		++Land;
 		Deepest = FMath::Max(Deepest, (double)-M->Delta[C]);
 		Raised = FMath::Max(Raised, (double)M->Delta[C]);
+		Drowned += M->Ground0[C] + M->Delta[C] < 0.f ? 1 : 0;
 	}
-	AddInfo(FString::Printf(TEXT("an Earth-like world worn (6 x %d x %d cells) in %.2f s: cut %.0f m at most, raised %.0f m at most (slumping), its sea floor moved %.1f cm"), N, N, T1 - T0, Deepest / 100.0, Raised / 100.0, SeaMoved));
-	TestTrue(TEXT("its land worn down"), M->bAnyDelta && Deepest > 2.0e4);
-	TestTrue(TEXT("and raised only a little, where its slopes slump"), Raised < Deepest * 0.5);
+	AddInfo(FString::Printf(TEXT("an Earth-like world worn (6 x %d x %d cells) in %.2f s: cut %.0f m at most, raised %.0f m at most (creeping into hollows); %d of %d land cells worn below the sea; its sea floor moved %.1f cm"),
+		N, N, T1 - T0, Deepest / 100.0, Raised / 100.0, Drowned, Land, SeaMoved));
+	TestTrue(TEXT("its land worn down"), M->bAnyDelta && Deepest > 2.0e4 && M->Mips.Num() > 0);
+	TestTrue(TEXT("and raised only a little, where its slopes creep into the hollows"), Raised < Deepest * 0.5);
+	TestEqual(TEXT("its rivers' mouths at the sea's surface, no land worn below it"), Drowned, 0);
 	TestTrue(TEXT("its sea floor as it was"), SeaMoved == 0.0);
+	// The field over the open sea, four cells and more from any land, exactly as it was.
+	{
+		FPlanetTerrainParams Worn = P; Worn.Land = M;
+		int32 Open = 0, Moved = 0;
+		for (int32 C = 0; C < NC; C += 7)
+		{
+			if (M->Ground0[C] >= 0.f) { continue; }
+			const int32 F = C / (N * N), R = C % (N * N), J = R / N, I = R % N;
+			bool bOpen = true;
+			for (int32 Dj = -4; Dj <= 4 && bOpen; ++Dj) { for (int32 Di = -4; Di <= 4 && bOpen; ++Di) { bOpen = M->Ground0[M->CellOff(F, I + Di, J + Dj)] < 0.f; } }
+			if (!bOpen) { continue; }
+			++Open;
+			const FVector D = M->CellDir(F, I, J);
+			Moved += SlonkTerrain::SampleStructure(Worn, D, 2.0e4).HeightCm != SlonkTerrain::SampleStructure(P, D, 2.0e4).HeightCm ? 1 : 0;
+		}
+		AddInfo(FString::Printf(TEXT("the field over %d places in the open sea: %d moved"), Open, Moved));
+		TestTrue(TEXT("the field over the open sea as it was"), Open > 200 && Moved == 0);
+	}
 	double MaxFlow = 0.0;
 	for (int32 C = 0; C < NC; ++C)
 	{
 		if (M->Ground0[C] < 0.f) { continue; }
 		MaxFlow = FMath::Max(MaxFlow, (double)M->Flow[C]);
 	}
-	// Cut by the flow: a channel cut deeper than its banks (its cut less its four neighbours' mean), where water gathers;
-	// and under the same water, soft shale worn faster than granite.
-	auto CutOf = [&M](int32 C) { return -(double)M->Delta[C]; };
-	auto Banks = [&M, N](int32 C)
+	// Cut by the flow: a channel cut deeper than its banks (its cut less its four neighbours' mean), where water gathers.
+	auto Banks = [](const FLandModel& L, int32 C)
 	{
-		const int32 F = C / (N * N), R = C % (N * N), J = R / N, I = R % N;
-		return -(M->Delta[M->CellOff(F, I + 1, J)] + M->Delta[M->CellOff(F, I - 1, J)] + M->Delta[M->CellOff(F, I, J + 1)] + M->Delta[M->CellOff(F, I, J - 1)]) * 0.25;
+		const int32 Nl = L.N, F = C / (Nl * Nl), R = C % (Nl * Nl), J = R / Nl, I = R % Nl;
+		return -(L.Delta[L.CellOff(F, I + 1, J)] + L.Delta[L.CellOff(F, I - 1, J)] + L.Delta[L.CellOff(F, I, J + 1)] + L.Delta[L.CellOff(F, I, J - 1)]) * 0.25;
 	};
-	double Incise = 0.0, ShaleCut = 0.0, GraniteCut = 0.0; int32 Hi = 0, Sh = 0, Gr = 0;
-	for (int32 C = 0; C < NC; ++C)
+	auto Incision = [&Banks](const FLandModel& L, int32& OutCells)
 	{
-		if (M->Ground0[C] < 0.f || M->Lake[C] > 100.f) { continue; }
-		if (M->Flow[C] > 50.f) { Incise += CutOf(C) - Banks(C); ++Hi; }
-		if (M->Flow[C] > 5.f && M->Flow[C] < 100.f)
+		double Sum = 0.0; OutCells = 0;
+		for (int32 C = 0; C < L.Delta.Num(); ++C)
 		{
-			if ((ERock)M->Rock[C] == ERock::Shale) { ShaleCut += CutOf(C); ++Sh; }
-			if ((ERock)M->Rock[C] == ERock::Granite) { GraniteCut += CutOf(C); ++Gr; }
+			if (L.Ground0[C] < 0.f || L.Lake[C] > 100.f || L.Flow[C] <= 50.f) { continue; }
+			Sum += -(double)L.Delta[C] - Banks(L, C);
+			++OutCells;
 		}
-	}
-	Incise /= FMath::Max(Hi, 1); ShaleCut /= FMath::Max(Sh, 1); GraniteCut /= FMath::Max(Gr, 1);
-	AddInfo(FString::Printf(TEXT("the greatest river gathers %.0f cells' rain; where more than 50 gather (%d cells) the channel is cut %.0f m deeper than its banks; with 5 to 100, shale cut %.0f m (%d cells), granite %.0f m (%d)"),
-		MaxFlow, Hi, Incise / 100.0, ShaleCut / 100.0, Sh, GraniteCut / 100.0, Gr));
+		return Sum / FMath::Max(OutCells, 1);
+	};
+	int32 Hi = 0;
+	const double Incise = Incision(*M, Hi);
+	// The same land all of soft shale, and all of granite: the shale worn faster.
+	auto MeanCutAs = [&P, N](ERock Rk)
+	{
+		TSharedRef<FLandModel, ESPMode::ThreadSafe> L = SlonkLand::Build(P, N / 2);
+		for (uint8& R : L->Rock) { R = (uint8)Rk; }
+		SlonkLand::Erode(*L, P);
+		double Cut = 0.0; int32 Cells = 0;
+		for (int32 C = 0; C < L->Delta.Num(); ++C) { if (L->Ground0[C] >= 0.f) { Cut += -L->Delta[C]; ++Cells; } }
+		return Cut / FMath::Max(Cells, 1);
+	};
+	const double ShaleCut = MeanCutAs(ERock::Shale), GraniteCut = MeanCutAs(ERock::Granite);
+	AddInfo(FString::Printf(TEXT("the greatest river gathers %.0f cells' rain; where more than 50 gather (%d cells) the channel is cut %.0f m deeper than its banks; the same land all shale worn %.0f m on the mean, all granite %.0f m"),
+		MaxFlow, Hi, Incise / 100.0, ShaleCut / 100.0, GraniteCut / 100.0));
 	TestTrue(TEXT("great rivers gather a world's rain"), MaxFlow > 300.0);
 	TestTrue(TEXT("their channels cut deeper than their banks"), Hi > 30 && Incise > 1000.0);
-	TestTrue(TEXT("soft shale worn faster than granite"), Sh > 20 && Gr > 20 && ShaleCut > GraniteCut);
+	TestTrue(TEXT("soft shale worn faster than granite"), ShaleCut > GraniteCut * 1.5 && GraniteCut > 0.0);
 	// The rain all reaching the sea: the flow out of the coast's cells into the sea, against the rain on all the land.
 	{
 		double LandRain = 0.0;
@@ -261,15 +450,20 @@ bool FSlonkLandErosionTest::RunTest(const FString& Parameters)
 	TSharedRef<FLandModel, ESPMode::ThreadSafe> M2 = SlonkLand::Build(P, N);
 	SlonkLand::Erode(*M2, P);
 	TestTrue(TEXT("the same world worn the same every time"), M->Delta == M2->Delta && M->Flow == M2->Flow);
-	// No solvent: as it was. An icy world with methane: its ice cut.
+	// No solvent: as it was, no rivers, no lakes. An icy world with methane: its ice cut, its channels below their banks.
 	FPlanetTerrainParams Dry = P; Dry.Solvent = (uint8)ESolvent::None;
 	TSharedRef<FLandModel, ESPMode::ThreadSafe> Md = SlonkLand::Build(Dry, 64);
 	SlonkLand::Erode(*Md, Dry);
 	FPlanetTerrainParams Titan = LandTestEarth(ECrust::Icy); Titan.Solvent = (uint8)ESolvent::Methane;
 	TSharedRef<FLandModel, ESPMode::ThreadSafe> Mt = SlonkLand::Build(Titan, 64);
 	SlonkLand::Erode(*Mt, Titan);
-	TestFalse(TEXT("a world with no solvent left as it was"), Md->bAnyDelta);
-	TestTrue(TEXT("an icy world's ice cut by its methane"), Mt->bAnyDelta);
+	double TitanDeepest = 0.0;
+	for (int32 C = 0; C < Mt->Delta.Num(); ++C) { if (Mt->Ground0[C] >= 0.f) { TitanDeepest = FMath::Max(TitanDeepest, (double)-Mt->Delta[C]); } }
+	int32 TitanHi = 0;
+	const double TitanIncise = Incision(*Mt, TitanHi);
+	AddInfo(FString::Printf(TEXT("an icy world's methane cut %.0f m at most, its channels %.0f m below their banks (%d cells)"), TitanDeepest / 100.0, TitanIncise / 100.0, TitanHi));
+	TestTrue(TEXT("a world with no solvent left as it was, with no rivers or lakes"), !Md->bAnyDelta && Md->Flow.Num() == 0 && Md->Lake.Num() == 0 && !SlonkLand::Wears(Dry));
+	TestTrue(TEXT("an icy world's ice cut by its methane"), Mt->bAnyDelta && TitanDeepest > 5.0e3 && TitanHi > 5 && TitanIncise > 0.0);
 	// The field reads the worn land: at cells' middles, the structure is lowered by the cell's change.
 	FPlanetTerrainParams Worn = P; Worn.Land = M;
 	double Off = 0.0; int32 Checked = 0;
