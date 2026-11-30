@@ -149,24 +149,29 @@ bool FSlonkAuroraOvalsTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("none without air"), SlonkAurora::Make(GF, FStarActivity(), 1.f, EPlanetArchetype::Terrestrial, false, 0.f, FLinearColor::White, 8.5f, 1u).bOn);
 
 	// Substorms over three days: every few hours, rising and falling smoothly.
-	int32 Onsets = 0; float MaxStep = 0.f, Prev = 0.f; bool bAgeOk = true; bool bAbove = false;
+	// (Counted once each as it passes 0.2, not again till it has faded under 0.15; and the midnight bulge the material
+	// draws from the substorm's strength and spread, which must move as smoothly.)
+	int32 Onsets = 0; float MaxStep = 0.f, MaxBulge = 0.f, Prev = 0.f, PrevBulge = 0.f; bool bAgeOk = true; bool bAbove = false;
 	for (int32 m = 0; m < 3 * 24 * 60; ++m)
 	{
 		const FAuroraNow Nw = SlonkAurora::At(Earth, m * 60.0);
-		if (m > 0) { MaxStep = FMath::Max(MaxStep, FMath::Abs(Nw.Substorm - Prev)); }
-		Prev = Nw.Substorm;
-		if (!bAbove && Nw.Substorm > 0.2f) { ++Onsets; }
-		bAbove = Nw.Substorm > 0.15f;
+		const float Bulge = Nw.Substorm * (1.f - 0.5f * Nw.SubstormAge);
+		if (m > 0) { MaxStep = FMath::Max(MaxStep, FMath::Abs(Nw.Substorm - Prev)); MaxBulge = FMath::Max(MaxBulge, FMath::Abs(Bulge - PrevBulge)); }
+		Prev = Nw.Substorm; PrevBulge = Bulge;
+		if (!bAbove && Nw.Substorm > 0.2f) { ++Onsets; bAbove = true; }
+		if (Nw.Substorm < 0.15f) { bAbove = false; }
 		bAgeOk &= Nw.SubstormAge >= 0.f && Nw.SubstormAge <= 1.f;
 	}
-	AddInfo(FString::Printf(TEXT("substorms: %d in three days, the most it moved in a minute %.3f"), Onsets, MaxStep));
-	TestTrue(TEXT("a substorm every few hours"), Onsets >= 10 && Onsets <= 30);
+	AddInfo(FString::Printf(TEXT("substorms: %d in three days, the most one moved in a minute %.3f, its midnight bulge %.3f"), Onsets, MaxStep, MaxBulge));
+	TestTrue(TEXT("a substorm every three hours or so"), Onsets >= 20 && Onsets <= 28);
 	// (Its onset is ten minutes long: at most about 0.15 of its strength a minute.)
-	TestTrue(TEXT("each rising and falling smoothly"), MaxStep < 0.2f && bAgeOk);
-	FAuroraSpec Kicked = Earth; Kicked.KickTime = 5000.0; Kicked.KickStrength = 1.f;
-	TestTrue(TEXT("a substorm kicked off breaks out in minutes"), SlonkAurora::At(Kicked, 5000.0 + 900.0).Substorm > 0.65f);
-	TestTrue(TEXT("and swells the night side's oval and brightens it"), SlonkAurora::At(Kicked, 6200.0).WidthNight > SlonkAurora::At(Earth, 6200.0).WidthNight
-		|| SlonkAurora::At(Earth, 6200.0).Substorm > 0.65f);
+	TestTrue(TEXT("each rising and falling smoothly"), MaxStep < 0.2f && MaxBulge < 0.2f && bAgeOk);
+	// A substorm kicked off on a world with none of its own due (its substorms a lifetime apart).
+	FAuroraSpec Calm = Earth; Calm.SubstormEvery = 1.0e9f;
+	FAuroraSpec Kicked = Calm; Kicked.KickTime = 5000.0; Kicked.KickStrength = 1.f;
+	TestTrue(TEXT("a substorm kicked off breaks out in minutes"), SlonkAurora::At(Kicked, 5000.0 + 900.0).Substorm > 0.65f && SlonkAurora::At(Calm, 5900.0).Substorm < 0.01f);
+	TestTrue(TEXT("and swells the night side's oval and brightens it"), SlonkAurora::At(Kicked, 6200.0).WidthNight > SlonkAurora::At(Calm, 6200.0).WidthNight * 1.3f
+		&& SlonkAurora::At(Kicked, 6200.0).Brightness > SlonkAurora::At(Calm, 6200.0).Brightness * 1.5f);
 
 	// Colours: an Earth's green over red, a gas giant's pink, a strange world's its charged air's.
 	TestTrue(TEXT("an Earth's main line green, its top red"), Earth.Main.G > Earth.Main.R && Earth.Main.G > Earth.Main.B && Earth.High.R > Earth.High.G);

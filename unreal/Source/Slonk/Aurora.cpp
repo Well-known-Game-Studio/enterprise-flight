@@ -40,6 +40,11 @@ float FStarActivity::CycleAt(double TimeS) const
 	return (float)FMath::Sin(2.0 * PI * (TimeS / (CycleYears * AurYearS) + CyclePhase));
 }
 
+bool FStarActivity::CycleRising(double TimeS) const
+{
+	return CycleYears > 0.f && FMath::Cos(2.0 * PI * (TimeS / (CycleYears * AurYearS) + CyclePhase)) > 0.0;
+}
+
 FMagneticField SlonkAurora::FieldFor(EPlanetArchetype Type, float RadiusKm, float SpinDegPerSec, bool bLocked, float Strangeness, uint32 Hash)
 {
 	// A stream of its own, every draw taken whatever the world is, so nothing else it rolls moves.
@@ -233,19 +238,25 @@ FAuroraNow SlonkAurora::At(const FAuroraSpec& A, double TimeS)
 	const float Colat = OvalColatitude(N.Standoff);
 	// Substorms: one an interval, at a hashed moment in its middle and of a hashed strength, breaking out in ten minutes
 	// and fading over the next hour or so, mostly gone before the next (two to four hours apart on an Earth).
+	// (Three intervals back: at the shortest, under the hardest wind, the one before last is still fading. The spread is
+	// the storms' ages weighted by their strength, so it moves smoothly as a new one overtakes an old.)
 	const double Every = FMath::Max((double)A.SubstormEvery, 600.0);
 	const int64 K = (int64)FMath::FloorToDouble(TimeS / Every);
-	auto Storm = [&N](double Age, float Strength)
+	float SumS = 0.f, SumAge = 0.f;
+	auto Storm = [&N, &SumS, &SumAge](double Age, float Strength)
 	{
 		if (Age < 0.0) { return; }
 		const float S = FMath::Clamp(Strength, 0.f, 1.f) * FMath::SmoothStep(0.f, 600.f, (float)Age) * FMath::Exp(-(float)Age / 2400.f);
-		if (S > N.Substorm) { N.Substorm = S; N.SubstormAge = FMath::Clamp((float)Age / 5400.f, 0.f, 1.f); }
+		N.Substorm = FMath::Max(N.Substorm, S);
+		SumS += S;
+		SumAge += S * FMath::Clamp((float)Age / 5400.f, 0.f, 1.f);
 	};
-	for (int64 k = K - 1; k <= K; ++k)
+	for (int64 k = K - 2; k <= K; ++k)
 	{
 		Storm(TimeS - ((double)k + 0.3 + 0.4 * AurHash01(A.Seed, k, 0x51u)) * Every, 0.3f + 0.7f * AurHash01(A.Seed, k, 0x52u));
 	}
 	if (A.KickTime >= 0.0) { Storm(TimeS - A.KickTime, A.KickStrength); }
+	N.SubstormAge = SumS > 1.0e-4f ? SumAge / SumS : 1.f;
 	// The oval stands nearer the pole on the day side and further on the night side, where it is widest; a harder wind
 	// widens both, and a substorm swells the night side poleward and toward the equator.
 	const float Widen = FMath::Clamp(FMath::Pow(FMath::Max(N.Pressure, 1.0e-6f), 0.08f), 0.6f, 2.2f);

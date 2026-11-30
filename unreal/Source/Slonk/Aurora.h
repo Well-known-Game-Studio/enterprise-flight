@@ -60,6 +60,8 @@ struct FStarActivity
 
 	/** The cycle now, -1 at its minimum to 1 at its maximum (0 with no cycle). */
 	float CycleAt(double TimeS) const;
+	/** Whether the cycle is on its way up now (from its minimum toward its maximum). */
+	bool CycleRising(double TimeS) const;
 	/** The wind's pressure at 1 AU now, swung by the cycle. */
 	float WindAt(double TimeS) const { return Wind * (1.f + CycleDepth * CycleAt(TimeS)); }
 };

@@ -55,7 +55,7 @@ static TAutoConsoleVariable<int32> CVarWeatherCirculation(TEXT("slonk.Weather.Ci
 static TAutoConsoleVariable<int32> CVarAuroras(TEXT("slonk.Aurora.On"), 1,
 	TEXT("Draw the auroral ovals of the worlds that have them (1, the default) or not (0)"));
 static TAutoConsoleVariable<float> CVarAuroraGain(TEXT("slonk.Aurora.Gain"), 0.12f,
-	TEXT("How bright the auroras glow, as a share of a sunlit cloud top's radiance for a look straight down through the layer"));
+	TEXT("How bright the auroras glow, as a share of a sunlit cloud top's radiance (a look straight down through an Earth's quiet arc gives about a fifth of it, the limb more)"));
 
 const FName APlanetBody::StarTag(TEXT("Star"));
 
@@ -1190,8 +1190,8 @@ FStormLook APlanetBody::GetStormLook() const
 void APlanetBody::ResolveAurora()
 {
 	// Its star's activity (its system's star, or the companion where that is the nearer), and how far it lies from it, AU:
-	// the wind on it falls with the square of it. A world with no system near has the Sun's, and one with no star near is
-	// taken to lie at 1 AU.
+	// the wind on it falls with the square of it. The nearest system's star whatever its distance (a world with no system
+	// at all has the Sun's), and a world with no star at all is taken to lie at 1 AU.
 	double OrbitAu = 1.0;
 	StarActivity = FStarActivity();
 	if (UWorld* World = GetWorld())
@@ -1199,7 +1199,9 @@ void APlanetBody::ResolveAurora()
 		const AActor* StarActor = Star.Get();
 		if (const AStarSystem* Sys = AStarSystem::Nearest(World, GetActorLocation()))
 		{
-			const bool bPrimary = !Sys->Companion || !Sys->Star
+			// (A close pair's worlds go round both, the donor's: its white dwarf a hundredth of an AU off it is nearer half
+			// of them for a few hours at a time, and would have given them a white dwarf's quiet.)
+			const bool bPrimary = !Sys->Companion || !Sys->Star || AStarSystem::StellarKindFor(Sys->Spec) == EStellarKind::ClosePair
 				|| FVector::DistSquared(Sys->Star->GetActorLocation(), GetActorLocation()) <= FVector::DistSquared(Sys->Companion->GetActorLocation(), GetActorLocation());
 			StarActivity = Sys->StarActivityOf(bPrimary);
 			if (!StarActor) { StarActor = bPrimary ? static_cast<const AActor*>(Sys->Star.Get()) : static_cast<const AActor*>(Sys->Companion.Get()); }
@@ -1226,7 +1228,8 @@ void APlanetBody::ResolveAurora()
 	// The layer inside the far atmosphere shell, and over the clouds.
 	const float ShellKm = Style.AtmosphereDepth * RadiusKm;
 	if (ShellKm > 1.f) { Aurora.TopKm = FMath::Min(Aurora.TopKm, 0.9f * ShellKm); }
-	Aurora.BottomKm = FMath::Clamp(Aurora.BottomKm, Style.CloudHeightFraction * RadiusKm * 1.5f, 0.4f * Aurora.TopKm);
+	// (Never above the top, whatever a hand-made style's clouds.)
+	Aurora.BottomKm = FMath::Min(FMath::Max(Aurora.BottomKm, Style.CloudHeightFraction * RadiusKm * 1.5f), 0.4f * Aurora.TopKm);
 	if (AuroraMesh) { AuroraMesh->SetRelativeScale3D(FVector(MeshUnitRadius * (1.0 + Aurora.TopKm / FMath::Max(RadiusKm, 1.f)))); }
 	if (!Aurora.bOn && AuroraMesh && AuroraMesh->IsVisible()) { AuroraMesh->SetVisibility(false); }
 	const FString Line = SlonkAurora::Describe(Aurora, WeatherNow());
@@ -1257,6 +1260,8 @@ void APlanetBody::SetAuroraWindScale(float Scale)
 	AuroraWindScale = FMath::Max(Scale, 0.f);
 	Aurora.WindScale = AuroraWindScale;
 	UE_LOG(LogTemp, Log, TEXT("%s: auroras: %s"), *GetDisplayName(), *SlonkAurora::Describe(Aurora, WeatherNow()));
+	// An ion storm's ring lies on the ovals as the weather map was made: made again, it follows them.
+	if (StormKind == EStormKind::Ion && bWeatherRequested) { RemakeWeather(); }
 }
 
 void APlanetBody::SetAuroraStarForDebug(const FStarActivity& StarAct, float OrbitAu)
@@ -1267,6 +1272,7 @@ void APlanetBody::SetAuroraStarForDebug(const FStarActivity& StarAct, float Orbi
 	AuroraLogLine.Reset();
 	ResolveAurora();
 	ApplyMaterials();
+	if (StormKind == EStormKind::Ion && bWeatherRequested) { RemakeWeather(); }
 }
 
 void APlanetBody::KickSubstormForDebug(float Strength)

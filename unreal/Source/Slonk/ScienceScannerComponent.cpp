@@ -644,12 +644,17 @@ void UScienceScannerComponent::FactsForStar(const AActor* A, FScanRecord& R) con
 		// Its activity (Aurora.h), as its worlds' auroras answer to it.
 		const FStarActivity Act = Sys ? Sys->StarActivityOf(Sys->Companion != S) : FStarActivity();
 		const double Now = UGameClockSubsystem::Get(A) ? UGameClockSubsystem::Get(A)->GetSeconds() : 0.0;
-		FString Activity = FString::Printf(TEXT("Activity: %s; stellar wind %.2g of the Sun's"), Act.Kind, Act.Wind);
+		// ("a cycle of 11 years, rising; stellar wind 1.0 of the Sun's", "a flare star, its cycle 6 years, ...; stellar
+		// wind 1.3 of the Sun's, 6 flares a day", "young and violent; stellar wind 240 times the Sun's".)
+		FString Activity = FString::Printf(TEXT("Activity: %s"), Act.Kind);
 		if (Act.CycleYears > 0.f)
 		{
 			const float C = Act.CycleAt(Now);
-			Activity += FString::Printf(TEXT(", a %.0f-year cycle %s"), Act.CycleYears, C > 0.6f ? TEXT("near its maximum") : C < -0.6f ? TEXT("near its minimum") : C > 0.f ? TEXT("rising") : TEXT("falling"));
+			const TCHAR* Where = C > 0.7f ? TEXT("near its maximum") : C < -0.7f ? TEXT("near its minimum") : Act.CycleRising(Now) ? TEXT("rising") : TEXT("falling");
+			if (FString(Act.Kind).Contains(TEXT("cycle"))) { Activity += FString::Printf(TEXT(" of %.0f years, %s"), Act.CycleYears, Where); }
+			else { Activity += FString::Printf(TEXT(", its cycle %.0f years, %s"), Act.CycleYears, Where); }
 		}
+		Activity += Act.Wind >= 10.f ? FString::Printf(TEXT("; stellar wind %.0f times the Sun's"), Act.Wind) : FString::Printf(TEXT("; stellar wind %.2g of the Sun's"), Act.Wind);
 		if (Act.FlaresPerDay >= 1.f) { Activity += FString::Printf(TEXT(", %.0f flares a day"), Act.FlaresPerDay); }
 		R.Facts.Add(Activity);
 	}

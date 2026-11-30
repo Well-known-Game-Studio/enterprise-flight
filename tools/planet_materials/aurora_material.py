@@ -40,7 +40,11 @@ float disc0 = b * b - c0;
 float tOut = -b + sqrt(max(disc0, 0.0));
 float c1 = dot(p, p) - rb * rb;
 float disc1 = b * b - c1;
-float tIn = (disc1 > 0.0 && b < 0.0) ? (-b - sqrt(disc1)) : 1.0e9;
+// A ray that meets the ground (the sphere of radius 1) ends at the layer's bottom. One that only dips under the bottom
+// and rises again (a limb ray passing between the ground and the layer) goes on through the layer's far half, its
+// stretch under the bottom giving nothing (stopped there, the limb's glow halved at the bottom's height in a hard line).
+bool ground = b < 0.0 && b * b - (dot(p, p) - 1.0) > 0.0;
+float tIn = (ground && disc1 > 0.0) ? (-b - sqrt(disc1)) : 1.0e9;
 float tEnd = min(tOut, tIn);
 if (tEnd <= 0.0) { return float3(0.0, 0.0, 0.0); }
 
@@ -106,9 +110,11 @@ for (int i = 0; i < N; ++i)
     float g = smoothstep(0.0, 0.05, hn) * exp(-max(hn - 0.05, 0.0) / 0.16);
     float hi = 0.35 * smoothstep(0.2, 0.45, hn) * exp(-max(hn - 0.45, 0.0) / 0.35);
     float lo = exp(-pow((hn - 0.015) / 0.03, 2.0)) * (0.2 + 1.2 * OvB.z);
-    acc += (Main * g + High * hi + Low * lo) * (shape * dark);
+    // (Nothing glows under the layer's bottom, where a limb ray passes on its way through.)
+    acc += (Main * g + High * hi + Low * lo) * (shape * dark * step(rb, r));
 }
-// As bright as a vertical path through the whole layer at shape 1 is OvB.y; a slanting path more so (the limb).
+// OvB.y scales it: a vertical look through the whole layer at shape 1 gives about a fifth of it (the main line's height
+// profile integrates to 0.19), a slanting one more, the limb's path most.
 return acc * (dt / max(rt - rb, 1.0e-6)) * OvB.y;
 """
 
