@@ -147,6 +147,10 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 	M.Surface.Reset();
 	M.WaterNear.Reset();
 	M.Lake.Reset();
+	M.RiverKnots.Reset();
+	M.RiverBits.Reset();
+	M.RiverRank.Reset();
+	M.NumRiverCells = 0;
 	if (!Wears(P))
 	{
 		// A world nothing wears (airless, dry, or with seas of molten rock): as it was, with no rivers and no lakes.
@@ -253,14 +257,49 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 	{
 		const float D = Sea[C] ? 0.f : H[C] * 100.f - M.Ground0[C];
 		M.Delta[C] = FMath::Abs(D) > 1.f ? D : 0.f;
-		M.Flow[C] = Q[C];
-		M.Lake[C] = Sea[C] ? 0.f : FMath::Max(Filled[C] - H[C], 0.f) * 100.f;
-		// Where its water goes, and the level it stands at: the filled land's (a lake's surface over its hollow).
-		M.Down[C] = RecDiag[C];
-		M.Surface[C] = Sea[C] ? 0.f : FMath::Max(Filled[C], 0.f) * 100.f;
 	}
-	// (Kept to the steps a model is stored in, so a world's land is the same made or read back from the disk.)
-	SlonkLand::Quantize(M);
+	// Where its water goes, how much gathers, how deep it stands, and the level it stands at: the filled land's (a lake's
+	// surface over its hollow; where the water's way out is notched below the land, lower than the land).
+	auto KeepWater = [&]()
+	{
+		for (int32 C = 0; C < NC; ++C)
+		{
+			M.Flow[C] = Q[C];
+			M.Lake[C] = Sea[C] ? 0.f : FMath::Max(Filled[C] - H[C], 0.f) * 100.f;
+			M.Down[C] = RecDiag[C];
+			M.Surface[C] = Sea[C] ? 0.f : FMath::Max(Filled[C], 0.f) * 100.f;
+		}
+		// (Kept to the steps a model is stored in, so a world's land is the same made or read back from the disk.)
+		SlonkLand::Quantize(M);
+	};
+	KeepWater();
 	M.UpdateMips();
 	M.UpdateWater();
+	// Its lakes let down to the land's own sills (LakeSills): the water flooded again over the land with each lake's way
+	// out notched down to its sill, and again, until none stands over its sill, or none can come down further (a lake
+	// held up by its own floor, between its deep part and its way out), or four times.
+	if (Set.bLowerLakes)
+	{
+		TArray<float> Notched = H;
+		for (int32 Round = 0; Round < 4; ++Round)
+		{
+			TArray<float> Notch;
+			Notch.Init(TNumericLimits<float>::Max(), NC);
+			if (SlonkLand::LakeSills(M, P, Notch) == 0) { break; }
+			bool bDeeper = false;
+			for (int32 C = 0; C < NC; ++C) { if (Notch[C] < Notched[C]) { Notched[C] = Notch[C]; bDeeper = true; } }
+			if (!bDeeper) { break; }
+			EroFlood(M, Notched, Sea, Seeds, Filled, Order);
+			EroDrain(M, Sea, Filled, Order, Rain, Rec, RecDiag, Q);
+			KeepWater();
+			M.UpdateWater();
+		}
+	}
+	// Its rivers brought down onto the land they cross (the wear's own arrays let go of first).
+	if (Set.bCarveRivers)
+	{
+		H.Empty(); Rain.Empty(); K.Empty(); Low.Empty(); Sea.Empty(); Glacier.Empty(); Seeds.Empty();
+		Filled.Empty(); Q.Empty(); Next.Empty(); Order.Empty(); Rec.Empty(); RecDiag.Empty();
+		SlonkLand::CarveRivers(M, P);
+	}
 }
