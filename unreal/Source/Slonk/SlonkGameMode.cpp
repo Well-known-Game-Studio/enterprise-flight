@@ -648,6 +648,15 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 				}
 			}
 			CloudMID->SetScalarParameterValue(TEXT("WeatherAdvect"), AtmospherePlanet->GetWeatherAdvect());
+			// What the ground holds in place (a range's caps, a cool sea's deck) is laid back over its ground as the map is
+			// carried on (weather_uv.py's WeatherGround node).
+			UTexture2D* GroundTex = AtmospherePlanet->GetWeatherGroundMap();
+			if (CloudGroundSet.Get() != GroundTex)
+			{
+				CloudGroundSet = GroundTex;
+				CloudMID->SetTextureParameterValue(TEXT("WeatherGround"), GroundTex);
+			}
+			CloudMID->SetScalarParameterValue(TEXT("WeatherGroundOn"), GroundTex ? 1.f : 0.f);
 		}
 		if (bVolumetric)
 		{

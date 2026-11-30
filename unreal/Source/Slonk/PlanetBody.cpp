@@ -1397,6 +1397,10 @@ void APlanetBody::SetWeatherTextures()
 	CloudMID->SetTextureParameterValue(TEXT("WeatherMapPrev"), WeatherMapPrev ? WeatherMapPrev.Get() : WeatherMap.Get());
 	CloudMID->SetTextureParameterValue(TEXT("WeatherFlowPrev"), WeatherFlowPrev ? WeatherFlowPrev.Get() : WeatherFlowMap.Get());
 	CloudMID->SetTextureParameterValue(TEXT("WeatherDrift"), WeatherDriftMap);
+	// What the ground holds in place, laid back over its ground as the map is carried on (none before the first map).
+	CloudMID->SetTextureParameterValue(TEXT("WeatherGround"), WeatherGround);
+	CloudMID->SetTextureParameterValue(TEXT("WeatherGroundPrev"), WeatherGroundPrev ? WeatherGroundPrev.Get() : WeatherGround.Get());
+	CloudMID->SetScalarParameterValue(TEXT("WeatherGroundOn"), WeatherGround ? 1.f : 0.f);
 }
 
 void APlanetBody::UpdateWeatherMotion()
@@ -1442,6 +1446,9 @@ void APlanetBody::DropWeatherMaps()
 	WeatherMapPrev = nullptr;
 	WeatherFlowPrev = nullptr;
 	WeatherDriftMap = nullptr;
+	WeatherGround = nullptr;
+	WeatherGroundPrev = nullptr;
+	WeatherGroundImage.Reset();
 	WeatherSpare.Reset();
 	WeatherImage.Reset();
 	WeatherJob.Reset();
@@ -1537,12 +1544,13 @@ void APlanetBody::StartWeatherJob()
 		FPlanetWeatherSpec& Spec = Job->Spec;
 		// The ground does not change: read on the first map and kept for those after.
 		if (Spec.bTerrain && !Spec.Ground.IsValid()) { Spec.Ground = MakeShared<FWeatherGround, ESPMode::ThreadSafe>(SlonkWeather::ReadGround(Spec.Terrain, Spec.bClimate)); }
-		TArray<FColor> Map, Flow;
-		SlonkWeather::Generate(Spec, W, H, Map, &Flow);
+		TArray<FColor> Map, Flow, GroundLayer;
+		SlonkWeather::Generate(Spec, W, H, Map, &Flow, nullptr, &GroundLayer);
 		if (!Dump.IsEmpty()) { SlonkWeather::SavePng(Map, W, H, Dump); }
 		// The mips made here too, so the game thread only hands them over.
 		Job->Map = SlonkWeather::MakeImage(MoveTemp(Map), W, H);
 		Job->Flow = SlonkWeather::MakeImage(MoveTemp(Flow), W, H);
+		Job->Ground = SlonkWeather::MakeImage(MoveTemp(GroundLayer), SlonkWeather::GroundW, SlonkWeather::GroundH);
 	});
 }
 
@@ -1582,6 +1590,18 @@ void APlanetBody::AdoptWeatherMap(FWeatherJob& Job)
 		WeatherPrevTime = WeatherMapTime;
 		WeatherBlend = 0.f;
 	}
+	// The ground layer, in two textures turn about: the new one written into the one the shell has finished fading from
+	// (none to fade from on the first map: it is both), the one shown till now kept to fade from.
+	UTexture2D* GroundTex = nullptr;
+	if (Job.Ground.IsValid() && Job.Ground->IsValid())
+	{
+		UTexture2D* Free = bFirst ? nullptr : WeatherGroundPrev.Get();
+		if (Free && Free != WeatherGround && SlonkWeather::UpdateTexture(Free, Job.Ground.ToSharedRef())) { GroundTex = Free; }
+		else { GroundTex = SlonkWeather::MakeTexture(*Job.Ground, *FString::Printf(TEXT("WeatherGround_%s_%d"), *GetName(), WeatherMapGeneration)); }
+	}
+	WeatherGroundPrev = bFirst ? GroundTex : WeatherGround.Get();
+	WeatherGround = GroundTex;
+	WeatherGroundImage = Job.Ground;
 	WeatherMap = Map;
 	WeatherFlowMap = Flow;
 	WeatherMapTime = Job.Spec.Time;
@@ -1995,9 +2015,19 @@ float APlanetBody::CloudShadeAt(const FVector& WorldPos, const FVector& ToSunWor
 	// The map shown there once one is made, in the cloud shell's frame, carried on since it was made as the layer
 	// carries it; the style's even sky till then, as the layer itself is drawn.
 	float Masses = 0.5f, Cells = 0.5f;
+	const FVector Here = GetCloudFrame().InverseTransformVectorNoScale(Through);
+	const FVector Was = SlonkWeather::Drifted(WeatherSpec, Here, -GetWeatherAdvect());
 	const bool bMap = WeatherMap != nullptr && WeatherImage.IsValid() && WeatherImage->IsValid()
-		&& SlonkWeather::SampleAt(WeatherImage->Pixels(), WeatherImage->W, WeatherImage->H,
-			SlonkWeather::Drifted(WeatherSpec, GetCloudFrame().InverseTransformVectorNoScale(Through), -GetWeatherAdvect()), Masses, Cells);
+		&& SlonkWeather::SampleAt(WeatherImage->Pixels(), WeatherImage->W, WeatherImage->H, Was, Masses, Cells);
+	// What the ground holds there laid back over its ground, as the materials lay it: its share taken off where the map
+	// was carried from, and put back here.
+	float GHere = 0.5f, GWas = 0.5f, Unused = 0.f;
+	if (bMap && WeatherGroundImage.IsValid() && WeatherGroundImage->IsValid()
+		&& SlonkWeather::SampleAt(WeatherGroundImage->Pixels(), WeatherGroundImage->W, WeatherGroundImage->H, Here, GHere, Unused)
+		&& SlonkWeather::SampleAt(WeatherGroundImage->Pixels(), WeatherGroundImage->W, WeatherGroundImage->H, Was, GWas, Unused))
+	{
+		Masses = FMath::Clamp(Masses + GHere - GWas, 0.f, 1.f);
+	}
 	const float Cover = SlonkWeather::CoverOf(Masses, Cells, Style.CloudCoverage, Style.CloudDeck, bMap ? WeatherStrength : 0.f);
 	if (OutCover) { *OutCover = Cover; }
 	return SlonkWeather::DeckShade(Cover);

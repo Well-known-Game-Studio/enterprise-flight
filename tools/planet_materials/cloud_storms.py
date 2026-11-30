@@ -38,7 +38,8 @@ PINS = [("Base", "float3"), ("Op", "float"), ("A", "float"), ("WS", "float"), ("
         ("DScale", "float"), ("CirrusOn", "float"), ("OpBase", "float"),
         ("Dbg", "float4"), ("DbgOn", "float"), ("DbgBright", "float"),
         ("Prev", "Texture2D"), ("FlowPrev", "Texture2D"), ("DriftT", "Texture2D"), ("AdvPrev", "float"), ("Blend", "float"),
-        ("DAdv", "float3"), ("DSeed0", "float3"), ("DSeed1", "float3")]
+        ("DAdv", "float3"), ("DSeed0", "float3"), ("DSeed1", "float3"),
+        ("Ground", "Texture2D"), ("GroundPrev", "Texture2D"), ("Adv", "float"), ("GroundOn", "float")]
 
 # The WeatherUV node's code (its inputs D, Drift, Adv): the map's UV at a direction, carried back along its latitude
 # by the drift there for Adv radians of the wind's travel (what is here now was there when the map was made).
@@ -74,6 +75,21 @@ float4 mp = Prev.SampleLevel(PrevSampler, uvp, 0);
 float4 fp = FlowPrev.SampleLevel(FlowPrevSampler, uvp, 0);
 float3 gpx = float3(0, 0, 0), gpy = float3(0, 0, 0);
 #endif
+// What the ground holds in place (a range's caps, a rain shadow, a desert, a cool sea's deck: the ground layer, R the
+// masses' share and G the type's, about 0.5) goes with each map no further than where it was made: its share taken off
+// where the map was carried from (the new one's by Adv, as WeatherUV carries it; the one before's by AdvPrev) and laid
+// back here, over its ground.
+float2 uvc = float2(uv0.x - drift * Adv / 6.28318530718, uv0.y);
+#if PIXELSHADER
+float2 gh = Ground.SampleGrad(GroundSampler, uv0, gx, gy).rg, gc = Ground.SampleGrad(GroundSampler, uvc, gx, gy).rg;
+float2 qh = GroundPrev.SampleGrad(GroundPrevSampler, uv0, gx, gy).rg, qc = GroundPrev.SampleGrad(GroundPrevSampler, uvp, gx, gy).rg;
+#else
+float2 gh = Ground.SampleLevel(GroundSampler, uv0, 0).rg, gc = Ground.SampleLevel(GroundSampler, uvc, 0).rg;
+float2 qh = GroundPrev.SampleLevel(GroundPrevSampler, uv0, 0).rg, qc = GroundPrev.SampleLevel(GroundPrevSampler, uvp, 0).rg;
+#endif
+float gon = saturate(GroundOn);
+Map.rb = saturate(Map.rb + (gh - gc) * gon);
+mp.rb = saturate(mp.rb + (qh - qc) * gon);
 float bl = saturate(Blend);
 Map = lerp(mp, Map, bl);
 Flow = lerp(fp, Flow, bl);
@@ -188,9 +204,10 @@ PARAMS = [  # (name, kind, default)
     ("LightningScale", "scalar", 53.0), ("FlowStrength", "scalar", 0.0), ("DetailScale", "scalar", 25.0),
     ("CirrusOn", "scalar", 1.0), ("DebugView", "scalar", 0.0), ("DebugBrightness", "scalar", 10.0), ("ShellFade", "scalar", 1.0),
     ("WeatherAdvect", "scalar", 0.0), ("WeatherAdvectPrev", "scalar", 0.0), ("WeatherBlend", "scalar", 1.0),
-    ("DetailAdvect", "vec", (0.0, 0.0, 0.0)), ("DetailSeed0", "vec", (0.0, 0.0, 0.0)), ("DetailSeed1", "vec", (0.0, 0.0, 0.0))]
+    ("DetailAdvect", "vec", (0.0, 0.0, 0.0)), ("DetailSeed0", "vec", (0.0, 0.0, 0.0)), ("DetailSeed1", "vec", (0.0, 0.0, 0.0)),
+    ("WeatherGroundOn", "scalar", 0.0)]
 # Texture objects of the maps, each with the WeatherMap sampler's default texture and sampler type.
-TEXOBJ = ["WeatherMapPrev", "WeatherFlowPrev", "WeatherDrift"]
+TEXOBJ = ["WeatherMapPrev", "WeatherFlowPrev", "WeatherDrift", "WeatherGround", "WeatherGroundPrev"]
 # The detail's volume: the engine's own cloud noise (Perlin-Worley, tiling).
 DETAIL_VOLUME = "/Engine/EngineSky/VolumetricClouds/VT_PerlinWorley_Balanced.VT_PerlinWorley_Balanced"
 
@@ -373,7 +390,9 @@ def run():
              "OpBase": opbase, "Dbg": (dbg, "RGBA"), "DbgOn": (pnodes["DebugView"], ""), "DbgBright": (pnodes["DebugBrightness"], ""),
              "Prev": (pnodes["WeatherMapPrev"], ""), "FlowPrev": (pnodes["WeatherFlowPrev"], ""), "DriftT": (pnodes["WeatherDrift"], ""),
              "AdvPrev": (pnodes["WeatherAdvectPrev"], ""), "Blend": (pnodes["WeatherBlend"], ""), "DAdv": (pnodes["DetailAdvect"], ""),
-             "DSeed0": (pnodes["DetailSeed0"], ""), "DSeed1": (pnodes["DetailSeed1"], "")}
+             "DSeed0": (pnodes["DetailSeed0"], ""), "DSeed1": (pnodes["DetailSeed1"], ""),
+             "Ground": (pnodes["WeatherGround"], ""), "GroundPrev": (pnodes["WeatherGroundPrev"], ""), "Adv": (pnodes["WeatherAdvect"], ""),
+             "GroundOn": (pnodes["WeatherGroundOn"], "")}
     for pin, src in wires.items():
         conn(src[0], src[1], cu, pin)
     T(MT + "connect_to_output", {"expression": cu, "output_name": "", "material_property": "MP_EmissiveColor"})

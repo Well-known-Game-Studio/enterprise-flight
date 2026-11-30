@@ -25,14 +25,29 @@ namespace
 
 	// Mean 0.5, standard deviation Sigma: whatever the noise flavour, the materials' coverage thresholds then mean
 	// the same thing on every map.
-	void Normalise(TArray<float>& F, float Sigma)
+	/** A field's mean, and the scale that gives it a spread of Sigma about 0.5 (Normalise). */
+	void NormStats(const TArray<float>& F, float Sigma, float& OutMean, float& OutK)
 	{
 		double Mean = 0.0, Sq = 0.0;
 		for (float V : F) { Mean += V; Sq += double(V) * V; }
 		Mean /= F.Num();
 		const double Std = FMath::Sqrt(FMath::Max(Sq / F.Num() - Mean * Mean, 1e-12));
-		const float K = Sigma / (float)Std;
-		for (float& V : F) { V = FMath::Clamp(0.5f + (V - (float)Mean) * K, 0.f, 1.f); }
+		OutMean = (float)Mean;
+		OutK = Sigma / (float)Std;
+	}
+	/** A field spread Sigma about 0.5, clamped to 0..1. Where Share is given, it is turned in place into how much of each
+	 *  value it holds in those units (the value with it, normalised, less the value without it). */
+	void Normalise(TArray<float>& F, float Sigma, TArray<float>* Share = nullptr)
+	{
+		float Mean = 0.f, K = 1.f;
+		NormStats(F, Sigma, Mean, K);
+		const bool bShare = Share && Share->Num() == F.Num();
+		for (int32 I = 0; I < F.Num(); ++I)
+		{
+			const float V = FMath::Clamp(0.5f + (F[I] - Mean) * K, 0.f, 1.f);
+			if (bShare) { (*Share)[I] = V - FMath::Clamp(0.5f + (F[I] - (*Share)[I] - Mean) * K, 0.f, 1.f); }
+			F[I] = V;
+		}
 	}
 
 	uint32 WeatherHash(uint32 A, uint32 B)
@@ -440,7 +455,8 @@ FString SlonkWeather::Describe(const FPlanetCirculation& C)
 		C.Cyclones, C.Hurricanes, C.Hurricanes == 1 ? TEXT("") : TEXT("s"));
 }
 
-void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TArray<FColor>& Out, TArray<FColor>* OutFlow, FWeatherDebugLayers* OutDebug)
+void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TArray<FColor>& Out, TArray<FColor>* OutFlow, FWeatherDebugLayers* OutDebug,
+	TArray<FColor>* OutGround)
 {
 	const int32 N = W * H;
 	if (OutDebug)
@@ -451,6 +467,9 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 	}
 	TArray<float> Masses, Cells, Type, StormF;
 	Masses.SetNumUninitialized(N); Cells.SetNumUninitialized(N); Type.SetNumUninitialized(N); StormF.SetNumZeroed(N);
+	// What the ground adds to the masses and the type here, kept apart for the ground layer (OutGround).
+	TArray<float> GroundM, GroundT;
+	if (OutGround) { GroundM.SetNumZeroed(N); GroundT.SetNumZeroed(N); }
 	TArray<FVector2f> FlowF;
 	TArray<float> Cirrus;
 	FlowF.SetNumZeroed(N); Cirrus.SetNumZeroed(N);
@@ -756,7 +775,9 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 				// A tropical cyclone that comes ashore loses the sea that fed it.
 				Add -= 0.5f * Gathered * Tropical * Land;
 				Masses[I] += Add;
-				Type[I] += 0.3f * (1.f - Land) * Sink * Cool - 0.2f * Land * Warm * FMath::Max(Rise, 0.f);
+				const float AddT = 0.3f * (1.f - Land) * Sink * Cool - 0.2f * Land * Warm * FMath::Max(Rise, 0.f);
+				Type[I] += AddT;
+				if (OutGround) { GroundM[I] = Add; GroundT[I] = AddT; }
 			}
 			// High cirrus: the anvils spreading from the thunderheads of the convergence zone and a tropical cyclone's
 			// outflow, and long streaks along the jets, broken up by its own noise.
@@ -829,9 +850,28 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 			}
 		}
 	}, EParallelForFlags::BackgroundPriority);
-	Normalise(Masses, Spec.Zonal > 0.f ? 0.2f : 0.17f);
+	Normalise(Masses, Spec.Zonal > 0.f ? 0.2f : 0.17f, OutGround ? &GroundM : nullptr);
 	Normalise(Cells, 0.17f);
-	if (Spec.Zonal <= 0.f) { Normalise(Type, 0.2f); }
+	if (Spec.Zonal <= 0.f) { Normalise(Type, 0.2f, OutGround ? &GroundT : nullptr); }
+	if (OutGround)
+	{
+		// The ground's share, boxed down to the ground layer's texels (each the mean of the map's texels whose middles fall
+		// in it; the nearest one where the map is the smaller), as 0.5 + it.
+		const int32 GW = SlonkWeather::GroundW, GH = SlonkWeather::GroundH;
+		OutGround->SetNumUninitialized(GW * GH);
+		ParallelFor(GH, [&](int32 Gy)
+		{
+			const int32 Y0 = (Gy * H) / GH, Y1 = FMath::Max(((Gy + 1) * H) / GH, Y0 + 1);
+			for (int32 Gx = 0; Gx < GW; ++Gx)
+			{
+				const int32 X0 = (Gx * W) / GW, X1 = FMath::Max(((Gx + 1) * W) / GW, X0 + 1);
+				double SM = 0.0, ST = 0.0; int32 Nn = 0;
+				for (int32 Y = Y0; Y < Y1; ++Y) { for (int32 X = X0; X < X1; ++X) { SM += GroundM[Y * W + X]; ST += GroundT[Y * W + X]; ++Nn; } }
+				auto B = [](double V) { return (uint8)FMath::Clamp(FMath::RoundToInt((0.5 + V) * 255.0), 0, 255); };
+				(*OutGround)[Gy * GW + Gx] = FColor(B(SM / Nn), B(ST / Nn), 0, 255);
+			}
+		}, EParallelForFlags::BackgroundPriority);
+	}
 	Out.SetNumUninitialized(N);
 	for (int32 I = 0; I < N; ++I)
 	{
