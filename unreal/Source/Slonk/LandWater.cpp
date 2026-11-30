@@ -816,127 +816,27 @@ int32 SlonkLand::LakeSills(const FLandModel& M, const FPlanetTerrainParams& P, T
 		}
 		Sill[Id] = Least < 1.0e29 ? Least : -1.0;
 	}, EParallelForFlags::BackgroundPriority);
-	// And its rim all round: the least land, without its water, just past where its water would end (its cells' share there
-	// under a fifth, where the rim would otherwise be raised to hold it), on rings about each of its cells beside the land,
-	// and the cell it lies in. A lake stands no higher than the lowest of its rim: the water would run out there.
-	TArray<double> RimSill;
-	TArray<int32> RimCell;
-	RimSill.Init(1.0e30, Outlet.Num());
-	RimCell.Init(-1, Outlet.Num());
-	{
-		TArray<double> LakeLevel;
-		LakeLevel.Init(0.0, Outlet.Num());
-		for (int32 C = 0; C < NC; ++C) { if (Comp[C] >= 0) { LakeLevel[Comp[C]] = M.Surface[C]; } }
-		const double CellCm = M.RadiusCm * UE_DOUBLE_PI / (2.0 * N);
-		TArray<float> RimAt;
-		TArray<int32> RimAtCell;
-		RimAt.Init(1.0e30f, NC);
-		RimAtCell.Init(-1, NC);
-		ParallelFor(NC, [&](int32 X)
-		{
-			if (Comp[X] < 0) { return; }
-			bool bShore = false;
-			for (int32 K = 0; K < 8 && !bShore; ++K) { bShore = M.Lake[M.Neighbour(X, K)] < 100.f; }
-			if (!bShore) { return; }
-			const double Lv = LakeLevel[Comp[X]];
-			const FVector Dx = DirOf(X);
-			const FVector E1 = FVector::CrossProduct(Dx, FMath::Abs(Dx.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector).GetSafeNormal();
-			const FVector E2 = FVector::CrossProduct(Dx, E1);
-			double Least = 1.0e30;
-			int32 LeastCell = -1;
-			for (const double Rad : { 0.6, 0.75, 0.9 })
-			{
-				for (int32 a = 0; a < 16; ++a)
-				{
-					const double Ang = UE_DOUBLE_TWO_PI * a / 16.0;
-					const FVector D = (Dx + (E1 * FMath::Cos(Ang) + E2 * FMath::Sin(Ang)) * (Rad * CellCm / M.RadiusCm)).GetSafeNormal();
-					double Mlv = 0.0;
-					const double Mk = M.LakeMaskAt(D, &Mlv);
-					// (Just past its own water's end: another lake's rim is that lake's.)
-					if (Mk <= 0.0 || Mk > LakeEdge || FMath::Abs(Mlv - Lv) > 1.0) { continue; }
-					const double Dv = DryAt(D);
-					if (Dv < Least) { Least = Dv; LeastCell = M.CellAt(D); }
-				}
-			}
-			RimAt[X] = (float)FMath::Min(Least, 1.0e30);
-			RimAtCell[X] = LeastCell;
-		}, EParallelForFlags::BackgroundPriority);
-		for (int32 X = 0; X < NC; ++X)
-		{
-			const int32 Id = Comp[X];
-			if (Id < 0 || RimAt[X] >= 1.0e29f || RimAtCell[X] < 0 || Comp[RimAtCell[X]] == Id) { continue; }
-			if (RimAt[X] < RimSill[Id]) { RimSill[Id] = RimAt[X]; RimCell[Id] = RimAtCell[X]; }
-		}
-	}
 	// Each lake's way out: the cells from the one it spills to on down while the water there runs over its sill, and the lake
 	// the way reaches, if it reaches one first.
 	TArray<int32> NextLake;
 	TArray<TArray<int32>> Paths;
 	NextLake.Init(-1, Outlet.Num());
 	Paths.SetNum(Outlet.Num());
-	TArray<uint8> HasWay;
-	HasWay.Init(0, Outlet.Num());
 	for (int32 Id = 0; Id < Outlet.Num(); ++Id)
 	{
 		const int32 C = Outlet[Id];
-		// (Where its rim is lower than the land its outflow crosses, its water runs out over the rim there instead: the way
-		// out is breached from that cell down over the lowest cells beside it to land as low as the rim, not cut as deep as
-		// the rim along its old outflow.)
-		// (A lake with no way out at all, a closed basin's, runs out over its rim the same where its rim is lower than it.)
-		if (RimCell[Id] >= 0 && (C < 0 || Sill[Id] < 0.0 ? RimSill[Id] < 1.0e29 : RimSill[Id] < Sill[Id] - 25.0))
-		{
-			// (The way that climbs least: over the cells about the rim's low point, the lowest first, out of the lake,
-			// until it reaches land as low as the rim's least, another lake or the sea; taken only where it climbs no higher
-			// than the lake's outflow would have to be cut, a few hundred cells at most.)
-			TMap<int32, int32> From;
-			TArray<TPair<float, int32>> Open;
-			From.Add(RimCell[Id], -1);
-			Open.HeapPush(TPair<float, int32>(M.Surface[RimCell[Id]], RimCell[Id]), [](const TPair<float, int32>& A, const TPair<float, int32>& B) { return A.Key < B.Key || (A.Key == B.Key && A.Value < B.Value); });
-			int32 End = -1, Seen = 0;
-			while (Open.Num() > 0 && Seen < 512)
-			{
-				TPair<float, int32> It;
-				Open.HeapPop(It, [](const TPair<float, int32>& A, const TPair<float, int32>& B) { return A.Key < B.Key || (A.Key == B.Key && A.Value < B.Value); }, EAllowShrinking::No);
-				++Seen;
-				const int32 X = It.Value;
-				if ((Comp[X] >= 0 && Comp[X] != Id) || M.Surface[X] <= RimSill[Id]) { End = X; break; }
-				for (int32 K = 0; K < 8; ++K)
-				{
-					const int32 Nb = M.Neighbour(X, K);
-					if (Comp[Nb] == Id || From.Contains(Nb)) { continue; }
-					From.Add(Nb, X);
-					Open.HeapPush(TPair<float, int32>(M.Surface[Nb], Nb), [](const TPair<float, int32>& A, const TPair<float, int32>& B) { return A.Key < B.Key || (A.Key == B.Key && A.Value < B.Value); });
-				}
-			}
-			const double OutWay = C >= 0 && Sill[Id] >= 0.0 ? Sill[Id] : 1.0e30;
-			if (End >= 0)
-			{
-				// (Its cells, from the rim's low point on, the highest it crosses the most the breach is cut.)
-				TArray<int32> Way;
-				for (int32 X = End; X >= 0; X = From[X]) { Way.Insert(X, 0); }
-				double Highest = 0.0;
-				for (const int32 X : Way) { if (Comp[X] < 0) { Highest = FMath::Max(Highest, (double)M.Surface[X]); } }
-				if (Highest - RimSill[Id] < 2.0e4 || OutWay > 1.0e29)
-				{
-					Sill[Id] = RimSill[Id];
-					HasWay[Id] = 1;
-					for (const int32 X : Way)
-					{
-						if (Comp[X] >= 0 && Comp[X] != Id) { NextLake[Id] = Comp[X]; break; }
-						Paths[Id].Add(X);
-					}
-					continue;
-				}
-			}
-			// (Where its rim's low point leads to no lower land, a pocket of the land by the lake, the lake comes down to it all
-			// the same, by its own outflow: it would not stand over it.)
-			if (C >= 0 && Sill[Id] >= 0.0) { Sill[Id] = FMath::Min(Sill[Id], RimSill[Id]); }
-		}
 		if (C < 0 || Sill[Id] < 0.0) { continue; }
-		HasWay[Id] = 1;
 		for (int32 X = M.DownOf(C), Steps = 0; X >= 0 && M.Surface[X] > Sill[Id] && Steps < 4 * N; X = M.DownOf(X), ++Steps)
 		{
 			if (M.Lake[X] >= 100.f) { NextLake[Id] = Comp[X]; break; }
+			// (Nor through the cell another lake spills to: cut there, that lake would run out below its own sill.)
+			int32 SpillsHere = -1;
+			for (int32 K = 0; K < 8 && SpillsHere < 0; ++K)
+			{
+				const int32 Nb = M.Neighbour(X, K);
+				if (Comp[Nb] >= 0 && Comp[Nb] != Id && M.DownOf(Nb) == X) { SpillsHere = Comp[Nb]; }
+			}
+			if (SpillsHere >= 0) { NextLake[Id] = SpillsHere; break; }
 			Paths[Id].Add(X);
 		}
 	}
@@ -956,7 +856,7 @@ int32 SlonkLand::LakeSills(const FLandModel& M, const FPlanetTerrainParams& P, T
 		{
 			const int32 X = Chain[c];
 			double Lv = Level[X];
-			if (HasWay[X] && Sill[X] >= 0.0)
+			if (Outlet[X] >= 0 && Sill[X] >= 0.0)
 			{
 				const double Below = NextLake[X] >= 0 && NewLevel[NextLake[X]] >= 0.0 ? NewLevel[NextLake[X]] : (NextLake[X] >= 0 ? Level[NextLake[X]] : -1.0);
 				Lv = FMath::Min(Lv, FMath::Max(Sill[X], Below));
@@ -969,7 +869,7 @@ int32 SlonkLand::LakeSills(const FLandModel& M, const FPlanetTerrainParams& P, T
 	int32 Lowered = 0;
 	for (int32 Id = 0; Id < Outlet.Num(); ++Id)
 	{
-		if (!HasWay[Id] || NewLevel[Id] > Level[Id] - 25.0) { continue; }
+		if (Outlet[Id] < 0 || NewLevel[Id] > Level[Id] - 25.0) { continue; }
 		++Lowered;
 		const float DownM = (float)(NewLevel[Id] / 100.0);
 		for (const int32 X : Paths[Id]) { if (M.Surface[X] > NewLevel[Id]) { InOutNotchM[X] = FMath::Min(InOutNotchM[X], DownM); } }
