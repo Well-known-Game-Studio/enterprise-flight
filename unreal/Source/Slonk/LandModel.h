@@ -182,6 +182,11 @@ struct SLONK_API FLandModel
 	double DischargeM3s(int32 C) const;
 	bool IsRiver(int32 C) const;
 	static constexpr double RiverStartM3s = 50.0;
+	/** A lake's water stands wherever the land lies under its level and its cells' share of the four about the place passes
+	 *  this (LakeMaskAt): out over the low land between its cells and the next, into the pockets of its rim, as far as its
+	 *  cells reach; a rim is raised to hold its water there, and out over the band past it, where its cells give out. The
+	 *  carve and the sills read the same edge. */
+	static constexpr double LakeEdge = 0.05;
 	/**
 	 * The lakes and rivers at a direction (planet-local, unit), over ground GroundCm (the field's, as worn), as a sample
 	 * whose shortest wavelength is MinWavelengthCm reads them (0: the full detail). Continuous in the direction wherever
@@ -227,8 +232,8 @@ struct SLONK_API FLandModel
 	/** A record's level at T from A (T 0) to B (T 1), and its fill's side slope. */
 	static double RecordLevel(uint64 Record, double A, double B, double T);
 	static double RecordFillSlope(uint64 Record);
-	/** The lake cells' share of the four cells about a direction (bilinear: where it passes a fifth, a lake's water
-	 *  stands), the level of the lake cell weighing most there, and the sea's cells' share. */
+	/** The lake cells' share of the four cells about a direction (bilinear: where it passes LakeEdge, a lake's water
+	 *  stands over land under its level), the level of the lake cell weighing most there, and the sea's cells' share. */
 	double LakeMaskAt(const FVector& Dir, double* OutLevelCm = nullptr, double* OutSeaShare = nullptr) const;
 };
 

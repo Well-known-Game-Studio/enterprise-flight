@@ -939,7 +939,7 @@ namespace SlonkTerrain
 			Banks = FMath::Max(Banks, (double)LandWater.Banks);
 			// (In a valley of the model's rivers, or a lake's, the field's own canyon river gives way: its water stands a fixed
 			// height over a bed the model has reshaped, and would float over the fill.)
-			if (LandWater.Banks > 0.01f || LandWater.Lake > 0.05f || FMath::Abs(HeightCm - Before) > 50.0) { River = 0.0; }
+			if (LandWater.Banks > 0.01f || LandWater.Lake > (float)FLandModel::LakeEdge || FMath::Abs(HeightCm - Before) > 50.0) { River = 0.0; }
 		}
 		Out.GroundCm = HeightCm;
 		Out.bWater = !P.bAirless && HeightCm < 0.0;
