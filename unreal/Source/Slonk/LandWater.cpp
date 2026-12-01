@@ -253,13 +253,13 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 	// ---- lakes: the lake cells among the four about it, at their lake's one level ----
 	double LakeLevel = 0.0, SeaShare = 0.0;
 	const double LakeMask = LakeMaskAt(Dir, &LakeLevel, &SeaShare);
-	// (Its water stands where its cells' share passes a fifth; its rivers' valleys stop filling from three tenths to eight tenths.)
-	constexpr double LakeEdge = 0.2;
+	// (Its water stands where its cells' share passes LakeEdge, a twentieth: over the low land between them and the next, into
+	// the pockets of its rim; its rivers' valleys stop filling from three tenths to eight tenths.)
 	const double InLake = FMath::SmoothStep(0.3, 0.8, LakeMask);
 	const double Lakeward = FMath::SmoothStep(LakeEdge, 0.45, LakeMask);
 	// The lake's rim: where its cells give out, ground the field sinks under its level (land, or the field's sea there)
-	// is raised to just over it, up from the land outside over a fifth of a cell and down into the lake over a quarter,
-	// so the water thins to a shore there rather than standing over a drop to lower ground.
+	// is raised to just over it, only in the thin band where its cells give out past where its water may stand, so the
+	// water thins to a shore there rather than standing over a drop to lower ground.
 	double G = GroundCm;
 	if (LakeMask > 0.0 && G < LakeLevel + 100.0)
 	{
@@ -451,7 +451,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 	// detail thins out toward it, as it does toward the sea's.
 	if (!W.bWater)
 	{
-		if (LakeMask > 0.1) { W.ShoreCm = LakeLevel; }
+		if (LakeMask > 0.0) { W.ShoreCm = LakeLevel; }
 		else if (ShoreWt > 0.0) { W.ShoreCm = ShoreLevel / ShoreWt; }
 	}
 	return W;
@@ -463,7 +463,7 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 	if (!M.HasWater() || M.NumRiverCells == 0 || P.bAirless || M.RiverBits.Num() == 0) { return; }
 	const int32 N = M.N, NC = 6 * N * N;
 	const double CellCm = M.RadiusCm * UE_DOUBLE_PI / (2.0 * N);
-	constexpr double LakeEdge = 0.2;
+	constexpr double LakeEdge = FLandModel::LakeEdge;
 	constexpr float NoLand = 1.0e30f;
 
 	// The land as the wear left it, without its water (the field and the model's change alone: a model without WaterNear
@@ -749,7 +749,7 @@ int32 SlonkLand::LakeSills(const FLandModel& M, const FPlanetTerrainParams& P, T
 {
 	const int32 N = M.N, NC = 6 * N * N;
 	if (!M.HasWater() || P.bAirless || InOutNotchM.Num() != NC) { return 0; }
-	constexpr double LakeEdge = 0.2;
+	constexpr double LakeEdge = FLandModel::LakeEdge;
 	TSharedRef<FLandModel, ESPMode::ThreadSafe> Worn = MakeShared<FLandModel, ESPMode::ThreadSafe>();
 	Worn->N = M.N; Worn->Delta = M.Delta; Worn->Rock = M.Rock; Worn->Mips = M.Mips;
 	Worn->DeltaStep = M.DeltaStep; Worn->RadiusCm = M.RadiusCm; Worn->bAnyDelta = M.bAnyDelta;
