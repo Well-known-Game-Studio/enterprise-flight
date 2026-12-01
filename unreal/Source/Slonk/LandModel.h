@@ -82,6 +82,20 @@ struct FLandWater
 	/** On land by a lake or on a river's floodplain: the level of the water beside it, cm, which the refinement's fine detail
 	 *  thins out toward (0 elsewhere: the sea's). */
 	double ShoreCm = 0.0;
+	/** How far a lake's rim raised the ground there, cm: the rules' own, where its water would otherwise stand over a drop
+	 *  (0 where the land holds it). */
+	double RimCm = 0.0;
+};
+
+/** The land without its water at the points a lake's shore is read at (FLandModel::ShoreSub to a cell's edge), read as they
+ *  are first asked for and kept while a model's lakes are worked out (LakeSills, then LakeShores): letting a lake down changes
+ *  no land. */
+struct SLONK_API FLandShorePoints
+{
+	/** Each cell's points' first index in Height, or -1 (not read). */
+	TArray<int32> Slot;
+	/** cm, ShoreSub x ShoreSub a cell, row by row. */
+	TArray<float> Height;
 };
 
 /**
@@ -130,6 +144,32 @@ struct SLONK_API FLandModel
 	TArray<uint64> RiverBits;
 	TArray<int32> RiverRank;
 	int32 NumRiverCells = 0;
+	/** After the wear (SlonkLand::LakeShores): where each lake's water stands on the land finer than its cells. The lake is
+	 *  flooded at its level over the land at ShoreSub x ShoreSub points a cell, from its own cells on into each cell its water
+	 *  reaches, as far as the land under its level is joined to its own water: so it fills the hollows and the arms of valleys
+	 *  beside its cells that the land holds it in, and stops where the land rises over its level, or at its lip. One record a cell its water
+	 *  reaches (whether a cell has one: a bit a cell, 64 cells a word, in ShoreBits; its records in cell order): its points'
+	 *  bits (bit J * ShoreSub + I is the point (I + 0.5) / ShoreSub across the cell and (J + 0.5) / ShoreSub up it), and the
+	 *  level of the lake whose water it is, cm. Where two lakes' waters reach one cell, a second record (the 2s) holds the
+	 *  other's points there, none of the first's. Empty: the lakes' cells alone are read (LakeMaskAt). */
+	static constexpr int32 ShoreSub = 8;
+	TArray<uint64> ShoreBits;
+	TArray<uint64> ShoreMasks;
+	TArray<float> ShoreLevels;
+	TArray<uint64> ShoreBits2;
+	TArray<uint64> ShoreMasks2;
+	TArray<float> ShoreLevels2;
+	/** Made by UpdateWater: the records before each word of ShoreBits (and ShoreBits2). */
+	TArray<int32> ShoreRank;
+	TArray<int32> ShoreRank2;
+	/** A cell's shore record, or -1 (and its second). */
+	int32 ShoreIndex(int32 C) const;
+	int32 ShoreIndex2(int32 C) const;
+	/** Whether a cell's shore point (0..ShoreSub^2-1) is under a lake's water, and its level. */
+	bool ShoreWet(int32 C, int32 Pt, float* OutLevelCm = nullptr) const;
+	/** The cell, and the point in it (0..ShoreSub-1 across and up), of a face's shore point (Gx, Gy): ShoreSub to a cell's
+	 *  edge from the face's corner, which may run off the face's edge onto the next. */
+	void ShorePoint(int32 Face, int32 Gx, int32 Gy, int32& OutCell, int32& OutI, int32& OutJ) const;
 	/** Delta averaged over 2 x 2 cells, then 4 x 4, and so on while a face's edge halves evenly down to 4 cells: what a
 	 *  far, coarse chunk reads, so a change finer than its vertices never aliases into it (UpdateMips makes them). */
 	TArray<TArray<float>> Mips;
@@ -182,18 +222,19 @@ struct SLONK_API FLandModel
 	double DischargeM3s(int32 C) const;
 	bool IsRiver(int32 C) const;
 	static constexpr double RiverStartM3s = 50.0;
-	/** A lake's water stands wherever the land lies under its level and its cells' share of the four about the place passes
-	 *  this (LakeMaskAt): out over the low land between its cells and the next, into the pockets of its rim, as far as its
-	 *  cells reach; a rim is raised to hold its water there, and out over the band past it, where its cells give out. The
-	 *  carve and the sills read the same edge. */
+	/** A lake's water stands wherever the land lies under its level and its share of the four points about the place passes
+	 *  this (LakeMaskAt: its shore's points, or without them its cells): as far as the land holds it; a rim is raised to
+	 *  hold its water there, and out over the band past it, where its points give out. The carve reads the same
+	 *  edge. */
 	static constexpr double LakeEdge = 0.05;
 	/**
 	 * The lakes and rivers at a direction (planet-local, unit), over ground GroundCm (the field's, as worn), as a sample
 	 * whose shortest wavelength is MinWavelengthCm reads them (0: the full detail). Continuous in the direction wherever
 	 * the land is.
 	 *  - A lake fills its hollow to its one level wherever the ground lies below it (over the field's sea too), so its
-	 *    shores follow the land finer than the cells; its edge is held to the lake's own cells and a little past them,
-	 *    where a rim is raised to just over its level.
+	 *    shores follow the land finer than the cells; its edge is held to where its shore's points reach (the land under
+	 *    its level joined to its water), and where the ground there still lies under its level a rim is raised to just over
+	 *    it.
 	 *  - A river runs down its cells to the cell each drains to, along a smooth curve through their middles (a cubic
 	 *    through the cell it comes from and the one it goes on to), winding in meanders on its flats. Its width and depth
 	 *    go as its flow (about 3 m x sqrt(Q) wide, 0.35 m x Q^0.4 deep: 20 m and 2 m for 50 m3/s, 700 m and 25 m for
@@ -232,8 +273,9 @@ struct SLONK_API FLandModel
 	/** A record's level at T from A (T 0) to B (T 1), and its fill's side slope. */
 	static double RecordLevel(uint64 Record, double A, double B, double T);
 	static double RecordFillSlope(uint64 Record);
-	/** The lake cells' share of the four cells about a direction (bilinear: where it passes LakeEdge, a lake's water
-	 *  stands over land under its level), the level of the lake cell weighing most there, and the sea's cells' share. */
+	/** A lake's share of the four points of its shore about a direction (bilinear: where it passes LakeEdge, its water
+	 *  stands over land under its level; without shores, of the four lake cells), the level of the lake weighing most there,
+	 *  and the sea's cells' share of the four cells. */
 	double LakeMaskAt(const FVector& Dir, double* OutLevelCm = nullptr, double* OutSeaShare = nullptr) const;
 };
 
@@ -256,8 +298,8 @@ struct FErosionSettings
 	 *  levels are the land's at their middles, and between them the land dips below a straight fall. */
 	bool bCarveRivers = true;
 	/** Whether a lake that stands over the land its water would run out across (between the cells, where the model does
-	 *  not see) is let down to it first (SlonkLand::LakeSills): its water then runs out there, and the cells of it left
-	 *  shallower than a metre are land its river crosses. */
+	 *  not see) is let down to its lip there first (SlonkLand::LakeSills): its water then runs out there, and the cells of
+	 *  it left shallower than a metre are land its river crosses. */
 	bool bLowerLakes = true;
 };
 
@@ -304,14 +346,19 @@ namespace SlonkLand
 	SLONK_API void CarveRivers(FLandModel& M, const FPlanetTerrainParams& P);
 	/**
 	 * Where a worn model's lakes stand over the land their water would run out across (the model's cells see a lake's
-	 * hollow, and between them the land the hollow spills over dips lower): for each lake, the least land without its
-	 * water that its outflow crosses once out of its water, on to the cell it spills to (and across its floodplain); and
-	 * where the lake stands a quarter metre and more over that, the way its water runs out notched down to it in
-	 * InOutNotchM (m, per cell: the ground the water's flood reads, lowered there), from the cell it spills to on down to
-	 * where the water already runs lower. Returns how many lakes stand over their sills. (Erode floods the land again with
-	 * the notches, and again, until no lake stands over its sill.)
+	 * hollow, and between them the land it spills over dips lower): each lake flooded over the land without its water at
+	 * its shore's points (FLandModel::ShoreSub to a cell's edge), rising from its deep water and reading on into each cell
+	 * its water reaches, until it first runs out into the sea or a cell whose water stands lower: its lip, the highest land
+	 * on the lowest way out. Where the lake stands a quarter metre and more over its lip, the cells that way out crosses are
+	 * notched down to it in InOutNotchM (m, per cell: the ground the water's flood reads, lowered there). Returns how many
+	 * lakes stand over their lips. (Erode floods the land again with the notches, and again, until none does.) The points
+	 * read are kept in Points.
 	 */
-	SLONK_API int32 LakeSills(const FLandModel& M, const FPlanetTerrainParams& P, TArray<float>& InOutNotchM);
+	SLONK_API int32 LakeSills(const FLandModel& M, const FPlanetTerrainParams& P, TArray<float>& InOutNotchM, FLandShorePoints& Points);
+	/** Each lake's shore on the land finer than its cells (FLandModel::ShoreMasks): its water flooded at its level over its
+	 *  shore's points from its own cells, as far as the land under it is joined, and no further than its lip. Erode does this
+	 *  after letting its lakes down; the points already read are taken from Points. */
+	SLONK_API void LakeShores(FLandModel& M, const FPlanetTerrainParams& P, FLandShorePoints& Points);
 	/** Rounds a model's change, flow and lakes to the steps it is kept on disk in (its change a decimetre's, or coarser
 	 *  where it is cut deeper; its flow a 1024th of a doubling; its lakes a decimetre's), so a model read back is the one
 	 *  made. The wear does this itself. */

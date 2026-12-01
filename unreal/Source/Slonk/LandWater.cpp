@@ -2,8 +2,10 @@
 // (LandModel.h, FLandModel::WaterAt).
 //
 // The model's cells are tens of km across; its water is laid out finer than them. A lake fills its hollow to its one
-// level wherever the field's ground lies under it, so its shores follow the land's own contours, and a rim is raised
-// where its cells give out so its water thins to a shore. A river runs from each of its cells to the cell it drains to
+// level wherever the field's ground lies under it, as far as the land under its level is joined to its water (its shore,
+// flooded over the land at eight points to a cell's edge), so its shores follow the land's own contours and it fills the
+// hollows beside its cells the land holds it in; a rim is raised only where its shore's points give out over lower ground,
+// so its water thins to a shore there. A river runs from each of its cells to the cell it drains to
 // along a smooth curve through their middles, its width, depth, level and the meanders it winds in where it runs flat
 // all carried smoothly along its main stem from one cell's to the next, so it runs on unbroken through each cell's
 // middle. The land about it is held to its valley: a floodplain at its level (exactly: the valley's sides rise from its
@@ -101,7 +103,12 @@ void FLandModel::UpdateWater()
 	RiverRank.Reset();
 	NumRiverCells = 0;
 	const int32 NC = Delta.Num();
-	if (!IsValid() || Down.Num() != NC || Surface.Num() != NC || Flow.Num() != NC || Lake.Num() != NC) { RiverKnots.Reset(); return; }
+	if (!IsValid() || Down.Num() != NC || Surface.Num() != NC || Flow.Num() != NC || Lake.Num() != NC)
+	{
+		RiverKnots.Reset(); ShoreBits.Reset(); ShoreMasks.Reset(); ShoreLevels.Reset(); ShoreRank.Reset();
+		ShoreBits2.Reset(); ShoreMasks2.Reset(); ShoreLevels2.Reset(); ShoreRank2.Reset();
+		return;
+	}
 	// Each lake at one level: its spill's, the lowest its water stands at over its cells (the flood tilts a lake a
 	// centimetre a ring toward where it spills; the water's surface is flat).
 	{
@@ -168,6 +175,82 @@ void FLandModel::UpdateWater()
 		NumRiverCells += FMath::CountBits64(Bits);
 	}
 	if (RiverKnots.Num() != NumRiverCells) { RiverKnots.Reset(); }
+	// The lakes' shores (LakeShores), kept where there is a record for each cell their bits mark; each such cell, and the
+	// cells beside it, near water.
+	ShoreRank.Reset();
+	if (ShoreBits.Num() == RiverBits.Num() && ShoreMasks.Num() == ShoreLevels.Num() && ShoreMasks.Num() > 0)
+	{
+		ShoreRank.SetNumUninitialized(ShoreBits.Num());
+		int32 Count = 0;
+		for (int32 Wd = 0; Wd < ShoreBits.Num(); ++Wd) { ShoreRank[Wd] = Count; Count += FMath::CountBits64(ShoreBits[Wd]); }
+		if (Count != ShoreMasks.Num()) { ShoreRank.Reset(); }
+	}
+	ShoreRank2.Reset();
+	if (ShoreRank.Num() > 0 && ShoreBits2.Num() == ShoreBits.Num() && ShoreMasks2.Num() == ShoreLevels2.Num() && ShoreMasks2.Num() > 0)
+	{
+		ShoreRank2.SetNumUninitialized(ShoreBits2.Num());
+		int32 Count = 0;
+		for (int32 Wd = 0; Wd < ShoreBits2.Num(); ++Wd) { ShoreRank2[Wd] = Count; Count += FMath::CountBits64(ShoreBits2[Wd]); }
+		// (A second record only where there is a first.)
+		for (int32 Wd = 0; Wd < ShoreBits2.Num() && Count == ShoreMasks2.Num(); ++Wd) { if (ShoreBits2[Wd] & ~ShoreBits[Wd]) { Count = -1; } }
+		if (Count != ShoreMasks2.Num()) { ShoreRank2.Reset(); }
+	}
+	if (ShoreRank2.Num() == 0) { ShoreBits2.Reset(); ShoreMasks2.Reset(); ShoreLevels2.Reset(); }
+	if (ShoreRank.Num() == 0) { ShoreBits.Reset(); ShoreMasks.Reset(); ShoreLevels.Reset(); return; }
+	for (int32 C = 0; C < NC; ++C)
+	{
+		if (!(ShoreBits[C >> 6] & (1ull << (C & 63)))) { continue; }
+		WaterNear[C] |= LandNearBit;
+		for (int32 K = 0; K < 8; ++K) { WaterNear[Neighbour(C, K)] |= LandNearBit; }
+	}
+}
+
+int32 FLandModel::ShoreIndex(int32 C) const
+{
+	if (ShoreRank.Num() == 0 || C < 0 || (C >> 6) >= ShoreBits.Num()) { return -1; }
+	const uint64 Word = ShoreBits[C >> 6], Bit = 1ull << (C & 63);
+	return (Word & Bit) ? ShoreRank[C >> 6] + FMath::CountBits64(Word & (Bit - 1)) : -1;
+}
+
+int32 FLandModel::ShoreIndex2(int32 C) const
+{
+	if (ShoreRank2.Num() == 0 || C < 0 || (C >> 6) >= ShoreBits2.Num()) { return -1; }
+	const uint64 Word = ShoreBits2[C >> 6], Bit = 1ull << (C & 63);
+	return (Word & Bit) ? ShoreRank2[C >> 6] + FMath::CountBits64(Word & (Bit - 1)) : -1;
+}
+
+bool FLandModel::ShoreWet(int32 C, int32 Pt, float* OutLevelCm) const
+{
+	const int32 R = ShoreIndex(C);
+	if (R < 0) { return false; }
+	if ((ShoreMasks[R] >> Pt) & 1ull) { if (OutLevelCm) { *OutLevelCm = ShoreLevels[R]; } return true; }
+	const int32 R2 = ShoreIndex2(C);
+	if (R2 >= 0 && ((ShoreMasks2[R2] >> Pt) & 1ull)) { if (OutLevelCm) { *OutLevelCm = ShoreLevels2[R2]; } return true; }
+	return false;
+}
+
+void FLandModel::ShorePoint(int32 Face, int32 Gx, int32 Gy, int32& OutCell, int32& OutI, int32& OutJ) const
+{
+	constexpr int32 S = ShoreSub;
+	const int32 NS = N * S;
+	if (Gx >= 0 && Gx < NS && Gy >= 0 && Gy < NS)
+	{
+		OutCell = Index(Face, Gx / S, Gy / S);
+		OutI = Gx % S;
+		OutJ = Gy % S;
+		return;
+	}
+	// Off the face: the direction the point would have, past the edge, falls on the next face (its points there lie close
+	// to where this face's would: the faces' grids are equal-angle).
+	const FVector D = SlonkTerrain::CubeDir(Face, -1.0 + (Gx + 0.5) * 2.0 / NS, -1.0 + (Gy + 0.5) * 2.0 / NS);
+	int32 F2 = 0;
+	double U = 0.0, V = 0.0;
+	SlonkTerrain::FaceUV(D, F2, U, V);
+	const int32 G2x = FMath::Clamp(FMath::FloorToInt32((U + 1.0) * 0.5 * NS), 0, NS - 1);
+	const int32 G2y = FMath::Clamp(FMath::FloorToInt32((V + 1.0) * 0.5 * NS), 0, NS - 1);
+	OutCell = Index(F2, G2x / S, G2y / S);
+	OutI = G2x % S;
+	OutJ = G2y % S;
 }
 
 bool FLandModel::RiverRecord(int32 C, uint64& OutRecord) const
@@ -218,6 +301,7 @@ double FLandModel::LakeMaskAt(const FVector& DirIn, double* OutLevelCm, double* 
 		const double X = (U + 1.0) * 0.5 * N - 0.5, Y = (V + 1.0) * 0.5 * N - 0.5;
 		const int32 X0 = FMath::FloorToInt32(X), Y0 = FMath::FloorToInt32(Y);
 		const double Tx = X - X0, Ty = Y - Y0;
+		const bool bShores = ShoreRank.Num() > 0;
 		for (int32 b = 0; b < 2; ++b)
 		{
 			for (int32 a = 0; a < 2; ++a)
@@ -226,9 +310,31 @@ double FLandModel::LakeMaskAt(const FVector& DirIn, double* OutLevelCm, double* 
 				const double Wt = (a ? Tx : 1.0 - Tx) * (b ? Ty : 1.0 - Ty);
 				// (The sea's cells: none drain on, at the sea's level.)
 				Sea += Down[C] == 255 && Surface[C] <= 0.f ? Wt : 0.0;
-				if (!(WaterNear[C] & LandLakeBit)) { continue; }
+				if (bShores || !(WaterNear[C] & LandLakeBit)) { continue; }
 				Mask += Wt;
 				if (Wt > Best) { Best = Wt; Level = Surface[C]; }
+			}
+		}
+		// With shores: the four of their points about it (ShoreSub to a cell's edge), each its cell's record's bit, at the
+		// level of the lake whose shore it is.
+		if (bShores)
+		{
+			constexpr int32 S = ShoreSub;
+			const double Xs = (X + 0.5) * S - 0.5, Ys = (Y + 0.5) * S - 0.5;
+			const int32 Xs0 = FMath::FloorToInt32(Xs), Ys0 = FMath::FloorToInt32(Ys);
+			const double Txs = Xs - Xs0, Tys = Ys - Ys0;
+			for (int32 b = 0; b < 2; ++b)
+			{
+				for (int32 a = 0; a < 2; ++a)
+				{
+					int32 C = -1, Si = 0, Sj = 0;
+					ShorePoint(F, Xs0 + a, Ys0 + b, C, Si, Sj);
+					float Lv = 0.f;
+					if (!ShoreWet(C, Sj * S + Si, &Lv)) { continue; }
+					const double Wt = (a ? Txs : 1.0 - Txs) * (b ? Tys : 1.0 - Tys);
+					Mask += Wt;
+					if (Wt > Best) { Best = Wt; Level = Lv; }
+				}
 			}
 		}
 	}
@@ -250,15 +356,15 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 	if (!(WaterNear[CellOff(F, Ic, Jc)] & LandNearBit)) { return W; }
 	const double CellCm = RadiusCm * UE_DOUBLE_PI / (2.0 * N);
 
-	// ---- lakes: the lake cells among the four about it, at their lake's one level ----
+	// ---- lakes: the points of a lake's shore among the four about it, at their lake's one level ----
 	double LakeLevel = 0.0, SeaShare = 0.0;
 	const double LakeMask = LakeMaskAt(Dir, &LakeLevel, &SeaShare);
-	// (Its water stands where its cells' share passes LakeEdge, a twentieth: over the low land between them and the next, into
-	// the pockets of its rim; its rivers' valleys stop filling from three tenths to eight tenths.)
+	// (Its water stands where its points' share passes LakeEdge, a twentieth, over land under its level; its rivers' valleys
+	// stop filling from three tenths to eight tenths.)
 	const double InLake = FMath::SmoothStep(0.3, 0.8, LakeMask);
 	const double Lakeward = FMath::SmoothStep(LakeEdge, 0.45, LakeMask);
 	// The lake's rim: ground the field sinks under its level (land, or the field's sea there) is raised to just over it
-	// where its water may first stand (its cells' share at LakeEdge), and less both ways: out to nothing where its cells
+	// where its water may first stand (its points' share at LakeEdge), and less both ways: out to nothing where its points
 	// give out, and in under its water to 0.45, so the water thins to a shore there rather than standing over a drop to
 	// lower ground.
 	double G = GroundCm;
@@ -267,6 +373,10 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 		const double Rim = FMath::SmoothStep(0.0, LakeEdge, LakeMask) * (1.0 - Lakeward);
 		G = FMath::Lerp(G, FMath::Max(G, LakeLevel + 100.0), Rim);
 	}
+	W.RimCm = G - GroundCm;
+	// (The land itself, its rim raised, before any river's valley: a lake's water stands only where it lies under the
+	// lake's level, so a valley cut under the level near its shore is the river's, not the lake's.)
+	const double GLake = G;
 
 	// ---- rivers, over land: from the river cells about it, each along its curve to the cell it drains to ----
 	double Bed = TNumericLimits<double>::Max(), RiverLevel = 0.0, LevelSum = 0.0, LevelWt = 0.0, Valley = 0.0, ShoreLevel = 0.0, ShoreWt = 0.0;
@@ -371,7 +481,8 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 				uint64 Record = 0;
 				const bool bHasRecord = RiverRecord(C, Record), bRecord = bHasRecord && Surface[C] > Surface[R];
 				double Level = bRecord ? RecordLevel(Record, Surface[C], Surface[R], T) : FMath::Lerp((double)Surface[C], (double)Surface[R], T);
-				if (LakeMask > 0.0) { Level = FMath::Lerp(Level, LakeLevel, Lakeward); }
+				// (By a lake, the river's own level: the carve has it at the lake's where its course is in the lake's water, and
+				// held to it where it passes beside.)
 				const bool bMouth = RR < 0 && Surface[R] <= 0.f;
 				if (bMouth) { Level = FMath::Min(Level, FMath::Max(GroundCm, 0.0)); }
 				Reaches[NumReaches++] = { FMath::Abs((Side >= 0.0 ? Dist : -Dist) - Meander), Dist, Level, Wd, Dp,
@@ -385,7 +496,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 		// says, sized to meet the land well inside its valley; and a fill fades out as the land falls to the sea), and left as
 		// it is beyond (exactly: the crease where a side meets the land is rounded only as much as half the side's own rise,
 		// so a floodplain is never lifted). It fades out with distance from the river by half a cell;
-		// coarse samples leave a valley finer than them as it was; inside a lake a valley only cuts, down to the lake. Where
+		// coarse samples leave a valley finer than them as it was; inside a lake a valley only cuts. Where
 		// valleys overlap, each one's change counts as much as it is and as near as its river is: the nearest river's valley
 		// wins, one valley alone has its way exactly, and the land runs on smoothly however the rivers lie about it.
 		const double G0 = G;
@@ -403,8 +514,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 			const double Rise = LandValleySlope * FMath::Max(Rc.Off - Plain, 0.0);
 			const double RiseF = Rc.FillS * FMath::Max(Perp - Plain, 0.0) + LandValleySlope * Rc.Beyond;
 			const double K = FMath::Min(0.2 * Plain, 0.5 * Rise), KF = FMath::Min(0.2 * Plain, 0.5 * RiseF);
-			// (Inside a lake its valley only cuts, down to the lake's level: it fills nothing, which would raise the lake's bed
-			// over its water. Where the land falls to the sea, a fill fades over half its own height above it: the river's
+			// (Inside a lake its valley only cuts: it fills nothing, which would raise the lake's bed over its water. Where the land falls to the sea, a fill fades over half its own height above it: the river's
 			// valley stops at the sea, and a floodplain held up to its edge would stand there as a cliff.)
 			const double Cut = LandSoftMin(G0, Floor + Rise, K);
 			const double Filled = -LandSoftMin(-Cut, -(Floor - RiseF), KF);
@@ -447,7 +557,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 	// The lake over it all where the ground lies under its level.
 	W.Lake = (float)LakeMask;
 	// (Where a river comes into it, its water stands at the river's level, which comes down to the lake's as it nears it.)
-	if (LakeMask > LakeEdge && G < LakeLevel) { W.LevelCm = W.bWater ? FMath::Max(W.LevelCm, LakeLevel) : LakeLevel; W.bWater = true; }
+	if (LakeMask > LakeEdge && G < LakeLevel && GLake < LakeLevel) { W.LevelCm = W.bWater ? FMath::Max(W.LevelCm, LakeLevel) : LakeLevel; W.bWater = true; }
 	// The level of the water beside it, where it is land on a lake's shore or a river's floodplain: the refinement's fine
 	// detail thins out toward it, as it does toward the sea's.
 	// (The lake's level comes in over the band where its cells give out, so the detail does not change at a line there;
@@ -512,12 +622,22 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 	// over its valley as a wall).
 	TArray<float> Land;
 	TArray<uint8> InLake;
-	TArray<double> HoldLevel;
-	TArray<int32> HoldLast;
+	TArray<double> HoldLevel, SideLevel;
+	TArray<int32> HoldLast, SideLast;
 	Land.SetNumUninitialized(First[NR]);
 	InLake.SetNumZeroed(First[NR]);
 	HoldLevel.Init(-1.0, NR);
 	HoldLast.Init(-1, NR);
+	SideLevel.Init(-1.0, NR);
+	SideLast.Init(-1, NR);
+	// (And the highest lake each of its eight pieces passes in or beside: each is held only at the levels of the lakes it
+	// passes at and after it, not one upstream it has left behind.)
+	TArray<double> HoldPiece, SidePiece;
+	HoldPiece.Init(-1.0, NR * 8);
+	SidePiece.Init(-1.0, NR * 8);
+	// (And the level of the lowest lake whose water its course is in, in each of its eight pieces: the river no higher there.)
+	TArray<double> InCap;
+	InCap.Init(TNumericLimits<double>::Max(), NR * 8);
 	auto PlainOf = [&M](int32 C)
 	{
 		const int32 R = M.DownOf(C), RR = M.DownOf(R);
@@ -536,10 +656,16 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 		{
 			const double T = (double)j / n;
 			const FVector Mid = M.RiverPoint(C, T);
+			// (In a lake's water: where its water may stand, over land under its level; its shore over it is land.)
 			double LakeLv = 0.0;
-			const bool bIn = M.LakeMaskAt(Mid, &LakeLv) > LakeEdge;
-			if (bIn) { HoldLevel[i] = FMath::Max(HoldLevel[i], LakeLv); HoldLast[i] = j; }
-			double Lo = bIn ? (double)NoLand : DryAt(Mid);
+			const double Here = DryAt(Mid);
+			const bool bIn = M.LakeMaskAt(Mid, &LakeLv) > LakeEdge && Here < LakeLv;
+			const int32 Piece = FMath::Min(j / FMath::Max(n / 8, 1), 7);
+			if (bIn) { HoldLevel[i] = FMath::Max(HoldLevel[i], LakeLv); HoldLast[i] = j; HoldPiece[i * 8 + Piece] = FMath::Max(HoldPiece[i * 8 + Piece], LakeLv); }
+			if (bIn) { double& Cp = InCap[i * 8 + FMath::Min(j / FMath::Max(n / 8, 1), 7)]; Cp = FMath::Min(Cp, LakeLv); }
+			// (A station in a lake's water stands for land at the lake's level: a river crossing it is brought down to it, and
+			// the cells it runs on to with it.)
+			double Lo = bIn ? LakeLv : Here;
 			if (j % 2 == 0)
 			{
 				const FVector Side = SideOf(C, T, Mid);
@@ -547,8 +673,9 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 				{
 					const FVector Ds = (Mid + Side * (Fr * Plain / M.RadiusCm)).GetSafeNormal();
 					double SideLv = 0.0;
-					if (M.LakeMaskAt(Ds, &SideLv) <= LakeEdge) { Lo = FMath::Min(Lo, DryAt(Ds)); }
-					else { HoldLevel[i] = FMath::Max(HoldLevel[i], SideLv); HoldLast[i] = j; }
+					const double There = DryAt(Ds);
+					if (M.LakeMaskAt(Ds, &SideLv) <= LakeEdge || There >= SideLv) { Lo = FMath::Min(Lo, There); }
+					else { SideLevel[i] = FMath::Max(SideLevel[i], SideLv); SideLast[i] = j; SidePiece[i * 8 + Piece] = FMath::Max(SidePiece[i * 8 + Piece], SideLv); }
 				}
 			}
 			Land[First[i] + j] = (float)FMath::Min(Lo, (double)NoLand);
@@ -570,38 +697,55 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 	InDeg.Empty();
 
 	// ---- the levels at the cells' middles ----
-	// A lake's outlet spills to a cell held at its lake's level (no higher than that cell's own), never lowered: every
-	// lake's, a small one's too whose outflow is no river yet.
+	// A lake's outlet spills to a cell held at its lake's level, never lowered: every lake's, a small one's too whose outflow
+	// is no river yet. But no higher than that cell's own, nor than the least land its outflow crosses past the lake's water:
+	// a lake's lip may lie between its cells, the land falling away past it, and its river with it.
 	TArray<double> Node;
 	Node.SetNumUninitialized(NC);
 	for (int32 C = 0; C < NC; ++C) { Node[C] = M.Surface[C]; }
-	TMap<int32, double> Spills;
-	for (int32 C = 0; C < NC; ++C)
-	{
-		if (!IsLakeCell(C)) { continue; }
-		const int32 R = M.DownOf(C);
-		if (IsRiverCell(R) && !IsLakeCell(R))
-		{
-			double& S = Spills.FindOrAdd(R, -1.0);
-			S = FMath::Max(S, FMath::Min((double)M.Surface[C], (double)M.Surface[R]));
-		}
-	}
-	auto SpillOf = [&Spills](int32 X) { const double* S = Spills.Find(X); return S ? *S : -1.0; };
-	auto IsFree = [&](int32 X) { return IsRiverCell(X) && !IsLakeCell(X); };
-	auto LevelOf = [&](int32 X) { return IsFree(X) ? Node[X] : (double)M.Surface[X]; };
 	auto LeastLand = [&](int32 i)
 	{
 		float Lo = NoLand;
 		for (int32 j = First[i]; j < First[i + 1]; ++j) { Lo = FMath::Min(Lo, Land[j]); }
 		return (double)Lo;
 	};
+	// (A lake cell carrying no river to it holds it only where none of the lake's rivers reaches it: the river's is the way
+	// its water runs out.)
+	TMap<int32, double> Spills;
+	for (int32 Pass = 0; Pass < 2; ++Pass)
+	{
+		TSet<int32> ByRiver;
+		for (const TPair<int32, double>& Sp : Spills) { ByRiver.Add(Sp.Key); }
+		for (int32 C = 0; C < NC; ++C)
+		{
+			if (!IsLakeCell(C) || IsRiverCell(C) != (Pass == 0)) { continue; }
+			const int32 R = M.DownOf(C);
+			if (!IsRiverCell(R) || IsLakeCell(R) || (Pass == 1 && ByRiver.Contains(R))) { continue; }
+			const double Past = IsRiverCell(C) ? LeastLand(Slot[C]) : (double)NoLand;
+			double& S = Spills.FindOrAdd(R, -1.0);
+			S = FMath::Max(S, FMath::Min(FMath::Min((double)M.Surface[C], (double)M.Surface[R]), Past));
+		}
+	}
+	auto SpillOf = [&Spills](int32 X) { const double* S = Spills.Find(X); return S ? *S : -1.0; };
+	// (A reach is held too where only its floodplain passes into a lake's water: its valley would be cut under the lake's
+	// water. But not a lake's outflow, nor the reach on from the cell a lake spills to: past its lip it falls away, and a
+	// lake's water stands only over the land itself under its level, so its valley cut by the lip is the river's.)
+	for (int32 i = 0; i < NR; ++i)
+	{
+		if (SideLast[i] < 0 || IsLakeCell(Cells[i]) || SpillOf(Cells[i]) >= 0) { continue; }
+		HoldLevel[i] = FMath::Max(HoldLevel[i], SideLevel[i]);
+		HoldLast[i] = FMath::Max(HoldLast[i], SideLast[i]);
+		for (int32 p = 0; p < 8; ++p) { HoldPiece[i * 8 + p] = FMath::Max(HoldPiece[i * 8 + p], SidePiece[i * 8 + p]); }
+	}
+	auto IsFree = [&](int32 X) { return IsRiverCell(X) && !IsLakeCell(X); };
+	auto LevelOf = [&](int32 X) { return IsFree(X) ? Node[X] : (double)M.Surface[X]; };
 	// From the sources down: each cell no higher than the least land on any reach that runs into it (each reach's own land
 	// carried down with it: a river that crosses a dip is lowered into it, and stays down until the land falls below it).
 	for (const int32 C : Order)
 	{
 		if (!IsRiverCell(C)) { continue; }
 		const int32 R = M.DownOf(C);
-		const double Arrive = IsLakeCell(C) ? (double)M.Surface[C] : FMath::Min(Node[C], LeastLand(Slot[C]));
+		const double Arrive = FMath::Min(IsLakeCell(C) ? (double)M.Surface[C] : Node[C], LeastLand(Slot[C]));
 		if (IsFree(R)) { Node[R] = FMath::Min(Node[R], Arrive); }
 	}
 	// From the sea up: no cell lower than what it runs into (a lake, the cell a lake spills to, the sea), so none runs uphill.
@@ -642,8 +786,21 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 		{
 			// (Out of a lake to lower ground, or past one beside it: at the lake's level to the first piece's end past its
 			// last station in or beside the lake's water.)
+			// (Out of a lake too: held to the piece's end past its last station in its water, so it meets the lake's water at the
+			// lake's level where that gives out, and falls away only past it.)
 			const int32 HoldK = HoldLast[i] >= 0 ? FMath::Min((HoldLast[i] + Seg - 1) / Seg, 7) : -1;
-			const double Hold = FMath::Min(FMath::Max(HoldLevel[i], B), A);
+			// (Each knot held at the highest lake its reach passes from there on: a station's lake holds the piece it is in
+			// and the knot past it.)
+			double HoldAt[8];
+			{
+				double Run2 = -1.0;
+				for (int32 k = 7; k >= 0; --k)
+				{
+					Run2 = FMath::Max(Run2, HoldPiece[i * 8 + k]);
+					HoldAt[k] = Run2;
+				}
+				for (int32 k = 7; k >= 1; --k) { HoldAt[k] = FMath::Max(HoldAt[k], HoldPiece[i * 8 + k - 1]); }
+			}
 			Run.SetNumUninitialized(n + 1);
 			double Least = A;
 			for (int32 j = 0; j <= n; ++j)
@@ -657,7 +814,7 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 			}
 			for (int32 k = 7; k >= 0; --k)
 			{
-				if (k <= HoldK) { F[k] = FMath::Max(Hold, F[k + 1]); continue; }
+				if (k <= HoldK) { F[k] = FMath::Max(HoldAt[k] >= 0.0 ? FMath::Min(FMath::Max(HoldAt[k], B), A) : F[k + 1], F[k + 1]); continue; }
 				double Hi = Run[k * Seg];
 				for (int32 j = k * Seg + 1; j < (k + 1) * Seg; ++j)
 				{
@@ -678,6 +835,25 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 				F[7] = FMath::Min(F[7], bJoins ? F[8] : F[8] + (F[0] - F[8]) / 8.0);
 				for (int32 k = 6; k > HoldK; --k) { F[k] = FMath::Min(F[k], F[k + 1] + Smax * L / 8.0); }
 				if (!(bLakeC || SpillOf(C) >= 0.0)) { F[0] = FMath::Min(F[0], F[1] + Smax * L / 8.0); }
+			}
+			// (Where its course is in a lake's water, from the start of the piece it is in on: at that lake's level, never over
+			// it; and the pieces above the first it so comes down in no steeper than the most again, the reach brought down
+			// further where it must. Its own cell's level, a lake's or the one a lake spills to, as it is.)
+			{
+				int32 CapFrom = -1;
+				// (A piece's start no higher than the lowest lake its course has been in by the end of that piece.)
+				double Cap = InCap[i * 8];
+				for (int32 k = 1; k <= 7; ++k)
+				{
+					Cap = FMath::Min(Cap, InCap[i * 8 + k]);
+					const double Lv = FMath::Max(Cap, B);
+					if (F[k] > Lv + 1.0) { F[k] = Lv; if (CapFrom < 0) { CapFrom = k; } }
+				}
+				if (CapFrom > 0)
+				{
+					for (int32 k = CapFrom - 1; k >= 1; --k) { F[k] = FMath::Min(F[k], F[k + 1] + Smax * L / 8.0); }
+					if (!bLakeC && SpillOf(C) < 0.0) { F[0] = FMath::Min(F[0], F[1] + Smax * L / 8.0); }
+				}
 			}
 			for (int32 k = 1; k <= 8; ++k) { F[k] = FMath::Min(F[k], F[k - 1]); }
 		}
@@ -754,134 +930,297 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 	M.UpdateWater();
 }
 
-int32 SlonkLand::LakeSills(const FLandModel& M, const FPlanetTerrainParams& P, TArray<float>& InOutNotchM)
+namespace
 {
-	const int32 N = M.N, NC = 6 * N * N;
-	if (!M.HasWater() || P.bAirless || InOutNotchM.Num() != NC) { return 0; }
-	constexpr double LakeEdge = FLandModel::LakeEdge;
-	TSharedRef<FLandModel, ESPMode::ThreadSafe> Worn = MakeShared<FLandModel, ESPMode::ThreadSafe>();
-	Worn->N = M.N; Worn->Delta = M.Delta; Worn->Rock = M.Rock; Worn->Mips = M.Mips;
-	Worn->DeltaStep = M.DeltaStep; Worn->RadiusCm = M.RadiusCm; Worn->bAnyDelta = M.bAnyDelta;
-	FPlanetTerrainParams Pd = P;
-	Pd.Land = Worn;
-	auto DryAt = [&Pd](const FVector& D) { return FMath::Max(SlonkTerrain::SampleStructure(Pd, D, 0.0).HeightCm, 0.0); };
-	auto DirOf = [&M, N](int32 X) { const int32 NN = N * N, Fc = X / NN, Rr = X - Fc * NN; return M.CellDir(Fc, Rr % N, Rr / N); };
+	constexpr int32 LandSub = FLandModel::ShoreSub, LandSub2 = LandSub * LandSub;
+	/** The most cells past its own a lake's flood reads (a long arm of its water up a valley, or low land it runs out over):
+	 *  past that it reads no further, and its water stops there. */
+	constexpr int32 LandShoreMaxCells = 4096;
+	constexpr float LandUnder = -1.0e30f;
 
-	// Each lake (its cells joined at sides or corners) and where it runs out: the cell of it, draining out of it, with the
-	// most water.
-	TArray<int32> Comp, Outlet;
-	Comp.Init(-1, NC);
+	/** Each lake (its cells joined at sides or corners): which lake each cell is (-1: none), and each one's cells (in cell
+	 *  order) and level. */
+	void LandLakes(const FLandModel& M, TArray<int32>& Comp, TArray<TArray<int32>>& Cells, TArray<double>& Level)
 	{
+		const int32 NC = M.Delta.Num();
+		Comp.Init(-1, NC);
+		Cells.Reset();
+		Level.Reset();
 		TArray<int32> Stack;
 		for (int32 C = 0; C < NC; ++C)
 		{
 			if (Comp[C] >= 0 || M.Lake[C] < 100.f) { continue; }
-			const int32 Id = Outlet.Num();
-			Outlet.Add(-1);
+			const int32 Id = Cells.Num();
+			TArray<int32>& Own = Cells.AddDefaulted_GetRef();
+			Level.Add(M.Surface[C]);
 			Stack.Reset();
 			Stack.Add(C);
 			Comp[C] = Id;
 			while (Stack.Num() > 0)
 			{
 				const int32 X = Stack.Pop(EAllowShrinking::No);
-				const int32 D = M.DownOf(X);
-				if (D >= 0 && M.Lake[D] < 100.f && (Outlet[Id] < 0 || M.Flow[X] > M.Flow[Outlet[Id]])) { Outlet[Id] = X; }
+				Own.Add(X);
 				for (int32 K = 0; K < 8; ++K)
 				{
 					const int32 Nb = M.Neighbour(X, K);
 					if (Comp[Nb] < 0 && M.Lake[Nb] >= 100.f) { Comp[Nb] = Id; Stack.Add(Nb); }
 				}
 			}
+			// (In cell order: the same each time, whatever order the flood found them in.)
+			Own.Sort();
 		}
 	}
-	// Its sill: the least land, without its water, its outflow crosses once out of the lake's water on to the cell it spills
-	// to (along its course about every 500 m, and across its floodplain to its edges), the sea as its level.
-	TArray<double> Sill;
-	Sill.Init(-1.0, Outlet.Num());
-	ParallelFor(Outlet.Num(), [&](int32 Id)
+
+	/** What a lake's flood found: its lip (+inf where it runs out nowhere under its level), the cells its way out crosses,
+	 *  each cell it read and its water's points there, and the cells it read the land of itself (kept for the next). */
+	struct FLandLakeFlood
 	{
-		const int32 C = Outlet[Id];
-		if (C < 0) { return; }
-		const int32 R = M.DownOf(C);
-		const double L = FMath::Acos(FMath::Clamp(FVector::DotProduct(DirOf(C), DirOf(R)), -1.0, 1.0)) * M.RadiusCm;
-		const int32 n = 8 * FMath::Clamp(FMath::CeilToInt32(L / 4.0e5), 1, 64);
-		const double Plain = LandFloodplainCm(LandRiverWidthCm(M.DischargeM3s(C)));
-		double Least = 1.0e30;
-		for (int32 j = 0; j <= n; ++j)
+		double Lip = TNumericLimits<double>::Max();
+		TArray<int32> Way;
+		TArray<int32> Cells;
+		TArray<uint64> Wet;
+		TArray<int32> Read;
+		TArray<float> ReadHeight;
+		bool bCapped = false;
+	};
+
+	/**
+	 * A lake's flood over the land without its water, at its shore's points, rising from its deep water (its own cells' points
+	 * under its level), each point reached at the highest land on the lowest way to it. It reads on into each cell its water
+	 * reaches, as far as the land under its level runs (an arm up a valley, or low land beside it), but not into another
+	 * lake's cells (nor its way out through one a higher lake spills to: cut there, that lake would run out lower too). It runs out, at its lip,
+	 * where it first reaches a point of a cell past its own whose water stands under its own level (by more than the disk's
+	 * quarter-metre step), once it stands as high as both the land on its way there, that point's own, and that water; or
+	 * the sea, at once; or another lake's cell, at that lake's level. Its water: the points it reaches under its lip and its
+	 * level both.
+	 */
+	void LandFloodLake(const FLandModel& M, const FPlanetTerrainParams& Pd, const FLandShorePoints& Kept, const TArray<int32>& Comp,
+		int32 Id, const TArray<int32>& Own, double LevelCm, FLandLakeFlood& Out)
+	{
+		const int32 N = M.N, NN = N * N;
+		const float Level = (float)LevelCm;
+		TMap<int32, int32> SlotOf;
+		TArray<float> H;
+		TArray<float> Val;
+		TArray<int32> From;
+		TArray<uint8> Done;
+		auto AddCell = [&](int32 C)
 		{
-			const double T = (double)j / n;
-			const FVector Mid = M.RiverPoint(C, T);
-			if (M.LakeMaskAt(Mid) > LakeEdge) { continue; }
-			Least = FMath::Min(Least, DryAt(Mid));
-			if (j % 2 == 0)
+			const int32 s = Out.Cells.Num();
+			Out.Cells.Add(C);
+			SlotOf.Add(C, s);
+			H.AddUninitialized(LandSub2);
+			Val.AddUninitialized(LandSub2);
+			From.AddUninitialized(LandSub2);
+			Done.AddZeroed(LandSub2);
+			for (int32 k = 0; k < LandSub2; ++k) { Val[s * LandSub2 + k] = TNumericLimits<float>::Max(); From[s * LandSub2 + k] = -1; }
+			float* Hs = H.GetData() + s * LandSub2;
+			bool bInside = Comp[C] == Id;
+			for (int32 K = 0; K < 8 && bInside; ++K) { bInside = Comp[M.Neighbour(C, K)] == Id; }
+			if (bInside)
 			{
-				const FVector Side = FVector::CrossProduct(Mid, M.RiverPoint(C, T < 0.5 ? T + 0.01 : T - 0.01) - Mid).GetSafeNormal(1.0e-30);
-				for (const double Fr : { -1.0, -0.5, 0.5, 1.0 })
+				// (A cell of its own with its own cells all about it: under its water at every point, not read.)
+				for (int32 k = 0; k < LandSub2; ++k) { Hs[k] = LandUnder; }
+			}
+			else if (Kept.Slot.IsValidIndex(C) && Kept.Slot[C] >= 0)
+			{
+				FMemory::Memcpy(Hs, Kept.Height.GetData() + Kept.Slot[C], LandSub2 * sizeof(float));
+			}
+			else
+			{
+				const int32 F = C / NN, Rr = C - F * NN, I = Rr % N, J = Rr / N;
+				for (int32 j = 0; j < LandSub; ++j)
 				{
-					const FVector Ds = (Mid + Side * (Fr * Plain / M.RadiusCm)).GetSafeNormal();
-					if (M.LakeMaskAt(Ds) <= LakeEdge) { Least = FMath::Min(Least, DryAt(Ds)); }
+					for (int32 i = 0; i < LandSub; ++i)
+					{
+						const double U = -1.0 + (I + (i + 0.5) / LandSub) * 2.0 / N, V = -1.0 + (J + (j + 0.5) / LandSub) * 2.0 / N;
+						Hs[j * LandSub + i] = (float)FMath::Max(SlonkTerrain::SampleStructure(Pd, SlonkTerrain::CubeDir(F, U, V), 0.0).HeightCm, 0.0);
+					}
 				}
+				Out.Read.Add(C);
+				Out.ReadHeight.Append(Hs, LandSub2);
 			}
-		}
-		Sill[Id] = Least < 1.0e29 ? Least : -1.0;
-	}, EParallelForFlags::BackgroundPriority);
-	// Each lake's way out: the cells from the one it spills to on down while the water there runs over its sill, and the lake
-	// the way reaches, if it reaches one first.
-	TArray<int32> NextLake;
-	TArray<TArray<int32>> Paths;
-	NextLake.Init(-1, Outlet.Num());
-	Paths.SetNum(Outlet.Num());
-	for (int32 Id = 0; Id < Outlet.Num(); ++Id)
-	{
-		const int32 C = Outlet[Id];
-		if (C < 0 || Sill[Id] < 0.0) { continue; }
-		for (int32 X = M.DownOf(C), Steps = 0; X >= 0 && M.Surface[X] > Sill[Id] && Steps < 4 * N; X = M.DownOf(X), ++Steps)
+			return s;
+		};
+		auto IsSea = [&M](int32 C) { return M.Down[C] == 255 && M.Surface[C] <= 0.f; };
+		// (A cell a higher lake spills to: its lip, which a way out cut through would let down too.)
+		auto IsTheirSpill = [&](int32 C)
 		{
-			if (M.Lake[X] >= 100.f) { NextLake[Id] = Comp[X]; break; }
-			// (Nor through the cell another lake spills to: cut there, that lake would run out below its own sill.)
-			int32 SpillsHere = -1;
-			for (int32 K = 0; K < 8 && SpillsHere < 0; ++K)
-			{
-				const int32 Nb = M.Neighbour(X, K);
-				if (Comp[Nb] >= 0 && Comp[Nb] != Id && M.DownOf(Nb) == X) { SpillsHere = Comp[Nb]; }
-			}
-			if (SpillsHere >= 0) { NextLake[Id] = SpillsHere; break; }
-			Paths[Id].Add(X);
-		}
-	}
-	// The level each comes down to: its sill, but not through another lake below it, and so no lower than the level that
-	// one comes down to (worked out from the foot of each chain of lakes up, so a chain comes down at once); a lake with no
-	// way out, or none under it, stays.
-	TArray<double> Level, NewLevel;
-	Level.Init(0.0, Outlet.Num());
-	NewLevel.Init(-1.0, Outlet.Num());
-	for (int32 C = 0; C < NC; ++C) { if (Comp[C] >= 0) { Level[Comp[C]] = M.Surface[C]; } }
-	TArray<int32> Chain;
-	for (int32 Id = 0; Id < Outlet.Num(); ++Id)
-	{
-		Chain.Reset();
-		for (int32 X = Id; X >= 0 && NewLevel[X] < 0.0 && Chain.Num() <= Outlet.Num(); X = NextLake[X]) { Chain.Add(X); }
-		for (int32 c = Chain.Num() - 1; c >= 0; --c)
+			for (int32 K = 0; K < 8; ++K) { const int32 Y = M.Neighbour(C, K); if (Comp[Y] >= 0 && Comp[Y] != Id && M.DownOf(Y) == C && M.Surface[Y] > LevelCm + 25.0) { return true; } }
+			return false;
+		};
+		for (const int32 C : Own) { AddCell(C); }
+		struct FItem { float V; int32 Pt; };
+		auto Less = [](const FItem& A, const FItem& B) { return A.V < B.V || (A.V == B.V && A.Pt < B.Pt); };
+		TArray<FItem> Heap;
+		for (int32 Pt = 0; Pt < Own.Num() * LandSub2; ++Pt) { if (H[Pt] < Level) { Val[Pt] = H[Pt]; Heap.HeapPush(FItem{ H[Pt], Pt }, Less); } }
+		int32 Exit = -1;
+		// (The lowest way out found so far: where, and at what height, the water first runs into a cell past its own whose
+		// water stands under its level.)
+		float Way = TNumericLimits<float>::Max();
+		int32 WayFrom = -1;
+		while (Heap.Num() > 0 && Exit < 0)
 		{
-			const int32 X = Chain[c];
-			double Lv = Level[X];
-			if (Outlet[X] >= 0 && Sill[X] >= 0.0)
+			FItem It;
+			Heap.HeapPop(It, Less, EAllowShrinking::No);
+			if (Done[It.Pt]) { continue; }
+			if (It.V >= Way) { Exit = WayFrom; break; }
+			if (It.V >= Level) { break; }
+			Done[It.Pt] = 1;
+			const int32 s = It.Pt / LandSub2, L = It.Pt % LandSub2, C = Out.Cells[s];
+			// (At a point of a cell past its own, its land read, whose water stands under its own level by more than the disk's
+			// quarter-metre step, to which the two are each rounded: it runs out into that water, once it stands as high as both.)
+			if (Comp[C] != Id && M.Surface[C] < Level - 25.0f)
 			{
-				const double Below = NextLake[X] >= 0 && NewLevel[NextLake[X]] >= 0.0 ? NewLevel[NextLake[X]] : (NextLake[X] >= 0 ? Level[NextLake[X]] : -1.0);
-				Lv = FMath::Min(Lv, FMath::Max(Sill[X], Below));
+				const float Into = FMath::Max(It.V, M.Surface[C]);
+				if (Into < Level && Into < Way) { Way = Into; WayFrom = It.Pt; }
+				if (It.V >= Way) { Exit = WayFrom; break; }
 			}
-			NewLevel[X] = Lv;
+			const int32 F = C / NN, Rr = C - F * NN;
+			for (int32 K = 0; K < 8; ++K)
+			{
+				int32 Cn = -1, Si = 0, Sj = 0;
+				M.ShorePoint(F, (Rr % N) * LandSub + L % LandSub + FLandModel::NbDI[K], (Rr / N) * LandSub + L / LandSub + FLandModel::NbDJ[K], Cn, Si, Sj);
+				// (Into the sea, or another lake's cell, which it reads no land of: at once, or at that lake's level.)
+				if (IsSea(Cn) || (Comp[Cn] >= 0 && Comp[Cn] != Id && M.Surface[Cn] < Level - 25.0f))
+				{
+					const float Into = IsSea(Cn) ? It.V : FMath::Max(It.V, M.Surface[Cn]);
+					if (Into < Level && Into < Way) { Way = Into; WayFrom = It.Pt; }
+				}
+				const int32* S2 = SlotOf.Find(Cn);
+				int32 s2 = S2 ? *S2 : -1;
+				if (s2 < 0)
+				{
+					if (IsSea(Cn) || Comp[Cn] >= 0) { continue; }
+					if (Out.Cells.Num() >= Own.Num() + LandShoreMaxCells) { Out.bCapped = true; continue; }
+					s2 = AddCell(Cn);
+				}
+				const int32 Q = s2 * LandSub2 + Sj * LandSub + Si;
+				if (Done[Q]) { continue; }
+				const float V = FMath::Max(It.V, H[Q]);
+				if (V < Val[Q] && V < Level) { Val[Q] = V; From[Q] = It.Pt; Heap.HeapPush(FItem{ V, Q }, Less); }
+			}
 		}
+		if (Exit < 0 && WayFrom >= 0 && Way < Level) { Exit = WayFrom; }
+		if (Exit >= 0)
+		{
+			Out.Lip = FMath::Max((double)Way, 0.0);
+			// (Not through a cell a higher lake spills to: cut there, that lake would run out lower too.)
+			for (int32 Pt = Exit; Pt >= 0; Pt = From[Pt]) { const int32 Cw = Out.Cells[Pt / LandSub2]; if (!IsTheirSpill(Cw)) { Out.Way.AddUnique(Cw); } }
+		}
+		// (Its water: every point it reached under both, all of which it reached before it ran out, if it did.)
+		Out.Wet.Init(0ull, Out.Cells.Num());
+		const float Top = (float)FMath::Min(Out.Lip, LevelCm);
+		for (int32 Pt = 0; Pt < Done.Num(); ++Pt) { if (Done[Pt] && Val[Pt] < Top) { Out.Wet[Pt / LandSub2] |= 1ull << (Pt % LandSub2); } }
 	}
-	// Where a lake comes down a quarter metre and more, the way its water runs out notched down to its new level (for the
-	// water's flood alone: the land is as it is).
+
+	/** Every lake's flood, in parallel; the land each read kept in Points for the next. */
+	void LandFloodLakes(const FLandModel& M, const FPlanetTerrainParams& P, FLandShorePoints& Points, TArray<int32>& Comp, TArray<TArray<int32>>& Own,
+		TArray<double>& Level, TArray<FLandLakeFlood>& Floods)
+	{
+		const int32 NC = M.Delta.Num();
+		LandLakes(M, Comp, Own, Level);
+		if (Points.Slot.Num() != NC) { Points.Slot.Init(-1, NC); Points.Height.Reset(); }
+		TSharedRef<FLandModel, ESPMode::ThreadSafe> Worn = MakeShared<FLandModel, ESPMode::ThreadSafe>();
+		Worn->N = M.N; Worn->Delta = M.Delta; Worn->Rock = M.Rock; Worn->Mips = M.Mips;
+		Worn->DeltaStep = M.DeltaStep; Worn->RadiusCm = M.RadiusCm; Worn->bAnyDelta = M.bAnyDelta;
+		FPlanetTerrainParams Pd = P;
+		Pd.Land = Worn;
+		Floods.Reset();
+		Floods.SetNum(Own.Num());
+		ParallelFor(Own.Num(), [&](int32 Id) { LandFloodLake(M, Pd, Points, Comp, Id, Own[Id], Level[Id], Floods[Id]); }, EParallelForFlags::BackgroundPriority);
+		int32 Capped = 0;
+		for (FLandLakeFlood& Fl : Floods)
+		{
+			Capped += Fl.bCapped ? 1 : 0;
+			for (int32 r = 0; r < Fl.Read.Num(); ++r)
+			{
+				const int32 C = Fl.Read[r];
+				if (Points.Slot[C] >= 0) { continue; }
+				Points.Slot[C] = Points.Height.Num();
+				Points.Height.Append(Fl.ReadHeight.GetData() + r * LandSub2, LandSub2);
+			}
+			Fl.Read.Empty();
+			Fl.ReadHeight.Empty();
+		}
+		if (Capped > 0) { UE_LOG(LogTemp, Verbose, TEXT("LandFloodLakes: %d lakes' floods read as far as they may"), Capped); }
+	}
+}
+
+int32 SlonkLand::LakeSills(const FLandModel& M, const FPlanetTerrainParams& P, TArray<float>& InOutNotchM, FLandShorePoints& Points)
+{
+	const int32 NC = M.Delta.Num();
+	if (!M.HasWater() || P.bAirless || InOutNotchM.Num() != NC) { return 0; }
+	TArray<int32> Comp;
+	TArray<TArray<int32>> Own;
+	TArray<double> Level;
+	TArray<FLandLakeFlood> Floods;
+	LandFloodLakes(M, P, Points, Comp, Own, Level, Floods);
+	// Where a lake stands a quarter metre and more over its lip, its way out notched down to just under it (so its level, on
+	// the disk's quarter-metre steps, comes down onto its lip and not over it), for the water's flood alone: the land is as it is.
+	// (A cell cut so may lie beside a higher lake, which the water's coarse flood may then let out through it too, lower than
+	// the land between them holds it: that lake is left lower than its lip, never over it; a lake held over its lip instead
+	// would stand behind a rim.)
 	int32 Lowered = 0;
-	for (int32 Id = 0; Id < Outlet.Num(); ++Id)
+	for (int32 Id = 0; Id < Floods.Num(); ++Id)
 	{
-		if (Outlet[Id] < 0 || NewLevel[Id] > Level[Id] - 25.0) { continue; }
+		if (Floods[Id].Lip > Level[Id] - 25.0) { continue; }
 		++Lowered;
-		const float DownM = (float)(NewLevel[Id] / 100.0);
-		for (const int32 X : Paths[Id]) { if (M.Surface[X] > NewLevel[Id]) { InOutNotchM[X] = FMath::Min(InOutNotchM[X], DownM); } }
+		const float DownM = (float)((FMath::FloorToDouble(Floods[Id].Lip / 25.0) * 25.0 - 1.0) / 100.0);
+		for (const int32 X : Floods[Id].Way) { InOutNotchM[X] = FMath::Min(InOutNotchM[X], DownM); }
 	}
 	return Lowered;
+}
+
+void SlonkLand::LakeShores(FLandModel& M, const FPlanetTerrainParams& P, FLandShorePoints& Points)
+{
+	M.ShoreBits.Reset(); M.ShoreMasks.Reset(); M.ShoreLevels.Reset(); M.ShoreRank.Reset();
+	M.ShoreBits2.Reset(); M.ShoreMasks2.Reset(); M.ShoreLevels2.Reset(); M.ShoreRank2.Reset();
+	const int32 NC = M.Delta.Num();
+	if (!M.HasWater() || P.bAirless)
+	{
+		M.UpdateWater();
+		return;
+	}
+	TArray<int32> Comp;
+	TArray<TArray<int32>> Own;
+	TArray<double> Level;
+	TArray<FLandLakeFlood> Floods;
+	LandFloodLakes(M, P, Points, Comp, Own, Level, Floods);
+	// Each cell its water reaches: its points, and its lake's level. A cell two lakes' waters reach holds both: first a
+	// lake's own, or the one covering more of it, then the other's points there that are not the first's (a third's let go of).
+	struct FClaim { int32 C; uint64 Mask; float Level; bool bOwn; };
+	TArray<FClaim> Claims;
+	for (int32 Id = 0; Id < Floods.Num(); ++Id)
+	{
+		const FLandLakeFlood& Fl = Floods[Id];
+		for (int32 s = 0; s < Fl.Cells.Num(); ++s) { if (Fl.Wet[s] != 0) { Claims.Add(FClaim{ Fl.Cells[s], Fl.Wet[s], (float)Level[Id], Comp[Fl.Cells[s]] == Id }); } }
+	}
+	Claims.Sort([](const FClaim& A, const FClaim& B)
+	{
+		if (A.C != B.C) { return A.C < B.C; }
+		if (A.bOwn != B.bOwn) { return A.bOwn; }
+		const int32 Na = FMath::CountBits64(A.Mask), Nb = FMath::CountBits64(B.Mask);
+		return Na != Nb ? Na > Nb : A.Level < B.Level;
+	});
+	M.ShoreBits.SetNumZeroed((NC + 63) / 64);
+	M.ShoreBits2.SetNumZeroed((NC + 63) / 64);
+	for (int32 k = 0; k < Claims.Num(); )
+	{
+		const FClaim& First = Claims[k];
+		M.ShoreBits[First.C >> 6] |= 1ull << (First.C & 63);
+		M.ShoreMasks.Add(First.Mask);
+		M.ShoreLevels.Add(First.Level);
+		int32 j = k + 1;
+		for (; j < Claims.Num() && Claims[j].C == First.C; ++j)
+		{
+			const uint64 Rest = Claims[j].Mask & ~First.Mask;
+			if (Rest == 0 || (M.ShoreBits2[First.C >> 6] & (1ull << (First.C & 63)))) { continue; }
+			M.ShoreBits2[First.C >> 6] |= 1ull << (First.C & 63);
+			M.ShoreMasks2.Add(Rest);
+			M.ShoreLevels2.Add(Claims[j].Level);
+		}
+		k = j;
+	}
+	M.UpdateWater();
 }

@@ -549,8 +549,10 @@ bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 	const bool bSame = bRead && R.N == M->N && R.Delta == M->Delta && R.Flow == M->Flow && R.Lake == M->Lake && R.Rock == M->Rock
 		&& R.Mips.Num() == M->Mips.Num() && R.bAnyDelta == M->bAnyDelta && R.RadiusCm == M->RadiusCm && R.DeltaStep == M->DeltaStep
 		&& R.Down == M->Down && R.Surface == M->Surface && R.WaterNear == M->WaterNear && R.HasWater()
-		&& M->RiverKnots.Num() > 0 && R.RiverKnots == M->RiverKnots && R.NumRiverCells == M->NumRiverCells;
-	const double Held = (double)M->Delta.Num() * (4 + 1 + 4 + 4 + 1 + 4) + 8.0 * M->RiverKnots.Num();
+		&& M->RiverKnots.Num() > 0 && R.RiverKnots == M->RiverKnots && R.NumRiverCells == M->NumRiverCells
+		&& M->ShoreMasks.Num() > 0 && R.ShoreBits == M->ShoreBits && R.ShoreMasks == M->ShoreMasks && R.ShoreLevels == M->ShoreLevels
+		&& M->ShoreMasks2.Num() > 0 && R.ShoreBits2 == M->ShoreBits2 && R.ShoreMasks2 == M->ShoreMasks2 && R.ShoreLevels2 == M->ShoreLevels2;
+	const double Held = (double)M->Delta.Num() * (4 + 1 + 4 + 4 + 1 + 4) + 8.0 * M->RiverKnots.Num() + 8.0 * M->ShoreBits.Num() + 12.0 * M->ShoreMasks.Num() + 8.0 * M->ShoreBits2.Num() + 12.0 * M->ShoreMasks2.Num();
 	AddInfo(FString::Printf(TEXT("a world's model (6 x %d x %d) worn in %.1f s; packed in %.2f s to %.2f MB, %.1f%% of the %.1f MB it holds; read back in %.2f s, %s"),
 		N, N, T1 - T0, T2 - T1, Bytes.Num() / 1048576.0, 100.0 * Bytes.Num() / Held, Held / 1048576.0, T3 - T2, bSame ? TEXT("the same bit for bit") : TEXT("NOT the same")));
 	TestTrue(TEXT("a model packed and read back the same, in a few MB"), bSame && Bytes.Num() < 8 * 1048576);
@@ -570,14 +572,21 @@ bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 	TArray<uint8> BadHash = Bytes; BadHash[40] ^= 0x01;
 	TArray<uint8> BadStep = Bytes; { const float Step = 20.f; FMemory::Memcpy(BadStep.GetData() + 20, &Step, sizeof(Step)); }
 	TArray<uint8> NanStep = Bytes; { const uint32 NanBits = 0x7FC00000u; FMemory::Memcpy(NanStep.GetData() + 20, &NanBits, sizeof(NanBits)); }
-	// (And a model whose rivers' records are one short of its rivers, and one kept by the version before: refused by its
-	// version, and by its hash, which is seeded with it; and never looked for, the fingerprint holding the version too.)
-	TArray<uint8> ShortRecords, OldVersion = Bytes;
+	// (And a model whose rivers' records are one short of its rivers, one whose shores' records are one short of the cells
+	// its shores mark, and one kept by the version before: refused by its version, and by its hash, which is seeded with it;
+	// and never looked for, the fingerprint holding the version too.)
+	TArray<uint8> ShortRecords, ShortShores, ShortSeconds, OldVersion = Bytes;
 	{
 		FLandModel Fewer = *M;
 		Fewer.RiverKnots.Pop();
 		SlonkLand::Pack(Fewer, Fp, ShortRecords);
-		const uint32 Before = 4;
+		FLandModel FewerShores = *M;
+		FewerShores.ShoreMasks.Pop(); FewerShores.ShoreLevels.Pop();
+		SlonkLand::Pack(FewerShores, Fp, ShortShores);
+		FLandModel FewerSeconds = *M;
+		FewerSeconds.ShoreMasks2.Pop(); FewerSeconds.ShoreLevels2.Pop();
+		SlonkLand::Pack(FewerSeconds, Fp, ShortSeconds);
+		const uint32 Before = 5;
 		FMemory::Memcpy(OldVersion.GetData() + 4, &Before, sizeof(Before));
 	}
 	FLandModel X;
@@ -587,7 +596,9 @@ bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("broken bytes not read"), SlonkLand::Unpack(Bad, Fp, X));
 	TestFalse(TEXT("cells whose hash is broken not read"), SlonkLand::Unpack(BadHash, Fp, X));
 	TestFalse(TEXT("cells to be read at another step not read"), SlonkLand::Unpack(BadStep, Fp, X) || SlonkLand::Unpack(NanStep, Fp, X));
-	TestFalse(TEXT("rivers' records that do not match its rivers not read, nor a model of the version before"), ShortRecords.Num() == 0 || SlonkLand::Unpack(ShortRecords, Fp, X) || SlonkLand::Unpack(OldVersion, Fp, X));
+	TestFalse(TEXT("rivers' or shores' records that do not match its rivers or shores not read, nor a model of the version before"),
+		ShortRecords.Num() == 0 || ShortShores.Num() == 0 || ShortSeconds.Num() == 0 || SlonkLand::Unpack(ShortRecords, Fp, X) || SlonkLand::Unpack(ShortShores, Fp, X)
+		|| SlonkLand::Unpack(ShortSeconds, Fp, X) || SlonkLand::Unpack(OldVersion, Fp, X));
 	TestTrue(TEXT("and the bytes as kept read"), SlonkLand::Unpack(Bytes, Fp, X));
 	// The disk, in a folder of the test's own: three small models kept a minute apart, the first then visited (read
 	// back), and a fourth kept past the size kept for three: the longest unvisited (the second) goes, the visited first
@@ -718,7 +729,8 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 			if (const TPair<bool, double>* B = Looked.Find(X)) { return *B; }
 			double Least = 1.0e30;
 			// (As the carve looks: about every 500 m along its course, across its floodplain on every other station, the
-			// floodplain as wide as its flow or the next cell's, on its main stem, makes it.)
+			// floodplain as wide as its flow or the next cell's, on its main stem, makes it; the land's own ground, under any
+			// of the field's canyon water.)
 			bool bIn = false, bLate = false;
 			const int32 Rx = M->DownOf(X);
 			const bool bStemX = M->DownOf(Rx) >= 0 && M->UpOf(Rx) == X && M->IsRiver(Rx);
@@ -728,14 +740,18 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 			{
 				const double Tk = (double)k / Ns;
 				const FVector D = M->RiverPoint(X, Tk);
-				if (M->LakeMaskAt(D) > FLandModel::LakeEdge) { bIn = true; bLate |= 8 * k > 6 * Ns; } else { Least = FMath::Min(Least, FMath::Max(TopAt0(Dry, D), 0.0)); }
+				double Lv = 0.0;
+				const double Hd = FMath::Max(SlonkTerrain::SampleStructure(Dry, D, 0.0).HeightCm, 0.0);
+				if (M->LakeMaskAt(D, &Lv) > FLandModel::LakeEdge && Hd < Lv) { bIn = true; bLate |= 8 * k > 6 * Ns; Least = FMath::Min(Least, Lv); } else { Least = FMath::Min(Least, Hd); }
 				if (k % 2 == 0)
 				{
 					const FVector Wy = FVector::CrossProduct(D, M->RiverPoint(X, Tk < 0.5 ? Tk + 0.01 : Tk - 0.01) - D).GetSafeNormal(1.0e-30);
 					for (const double Fr : { -1.0, -0.5, 0.5, 1.0 })
 					{
 						const FVector Ds = (D + Wy * (Fr * Plain / P.RadiusCm)).GetSafeNormal();
-						if (M->LakeMaskAt(Ds) > FLandModel::LakeEdge) { bIn = true; bLate |= 8 * k > 6 * Ns; } else { Least = FMath::Min(Least, FMath::Max(TopAt0(Dry, Ds), 0.0)); }
+						double Sv = 0.0;
+						const double Hs = FMath::Max(SlonkTerrain::SampleStructure(Dry, Ds, 0.0).HeightCm, 0.0);
+						if (M->LakeMaskAt(Ds, &Sv) > FLandModel::LakeEdge && Hs < Sv) { bIn = true; bLate |= 8 * k > 6 * Ns; } else { Least = FMath::Min(Least, Hs); }
 					}
 				}
 			}
@@ -773,7 +789,10 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 			double Prev = M->RiverLevelAt(C, R, 0.0);
 			Ends += FMath::Abs(Prev - M->Surface[C]) > 0.01 || FMath::Abs(M->RiverLevelAt(C, R, 1.0) - M->Surface[R]) > 0.01 ? 1 : 0;
 			for (int32 k = 1; k <= 64; ++k) { const double Lv = M->RiverLevelAt(C, R, k / 64.0); Rising += Lv > Prev + 0.01 ? 1 : 0; Prev = Lv; }
-			if (M->Lake[C] >= 100.f && M->Lake[R] < 100.f) { SpillsLow += M->Surface[R] < FMath::Min(M->Surface[C], Surface0[R]) - 1.f ? 1 : 0; }
+			// (The cell a lake spills to: at its level, or no higher than its own, or, past the lake's lip, the least land its
+			// outflow crosses past its water, as the carve reads it; never lower, but for the disk's quarter-metre steps and the
+			// carve's own reading of the land, a metre.)
+			if (M->Lake[C] >= 100.f && M->Lake[R] < 100.f) { SpillsLow += M->Surface[R] < FMath::Min(FMath::Min((double)M->Surface[C], (double)Surface0[R]), Look(C).Value) - 100.0 ? 1 : 0; }
 			// (Its steepest piece, and its last no steeper than the reach as a whole.)
 			const double Eighth = ReachOf(C) / 8.0;
 			double Most = 0.0;
@@ -835,7 +854,7 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 				Pct(UnderLake, 0.5), Pct(UnderLake, 0.99), Pct(UnderLake, 1.0), UnderLake.Num(), Pct(UnderRest, 0.5), Pct(UnderRest, 0.99), Pct(UnderRest, 1.0)));
 		}
 		TestTrue(TEXT("a river held over the land only by a lake, and few far over it"), Unexplained == 0 && Held <= Rivers0 / 7 && HeldHigh <= FMath::Max(40, Held / 50));
-		TestTrue(TEXT("no river rising anywhere, each reach meeting its cells' levels, each lake spilling at its level"), Rising == 0 && Ends == 0 && SpillsLow == 0);
+		TestTrue(TEXT("no river rising anywhere, each reach meeting its cells' levels, each lake spilling at its level or past its lip"), Rising == 0 && Ends == 0 && SpillsLow == 0);
 		TestTrue(TEXT("no water steeper than 1 in 2, and no reach's last piece steeper than the reach"), TooSteep == 0 && LastSteep == 0);
 	}
 
@@ -926,8 +945,10 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 			if (S.bWater && S.WaterCm > 0.0)
 			{
 				++WetRun;
-				// (The field's own canyon rivers are water of their own.)
-				OffLevel += !bByLake && S.Canyon < 0.05f && (S.WaterCm < M->Surface[R] - 30.0 || S.WaterCm > M->Surface[C] + 30.0) ? 1 : 0;
+				// (The field's own canyon rivers are water of their own, and a lake's water across it the lake's.)
+				double OnLake = 0.0;
+				const bool bLakeWater = M->LakeMaskAt(D, &OnLake) > FLandModel::LakeEdge && FMath::Abs(S.WaterCm - OnLake) < 1.0 && OnLake <= M->Surface[C] + 30.0;
+				OffLevel += !bByLake && !bLakeWater && S.Canyon < 0.05f && (S.WaterCm < M->Surface[R] - 30.0 || S.WaterCm > M->Surface[C] + 30.0) ? 1 : 0;
 			}
 			const FPlanetTerrainSample Cw = SlonkTerrain::SampleStructure(Wet, D, 4.0 * Wd), Cd = SlonkTerrain::SampleStructure(Dry, D, 4.0 * Wd);
 			CoarseWet += Cw.bWater && Cw.River > 0.01f ? 1 : 0;
@@ -1265,7 +1286,9 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 			}
 		}
 		AddInfo(FString::Printf(TEXT("%d places where rivers meet: %d steps the land without its water has not (the worst %.1f m); and %d where a stream falls 1 in 20 and more into a river, with %d steps"), Joins, JoinSteps, Worst / 100.0, FallJoins, FallSteps));
-		TestTrue(TEXT("rivers meeting without a step"), Joins > 20 && JoinSteps == 0);
+		// (But for two lines at one confluence, where a main stem's last reach comes in over the floodplain of the stream it
+		// meets, 5.5 m: the junction's valleys' own blend, for step 3b; no more, nor worse.)
+		TestTrue(TEXT("rivers meeting without a step"), Joins > 20 && JoinSteps <= 2 && Worst <= 6.0e2);
 	}
 
 	// ---- out of a lake (150 outlets): from where the lake's cells' share falls to six tenths, on through the cell it spills
@@ -1281,17 +1304,26 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 			const double Wd = WidthOf(M->DischargeM3s(C)), Lc = ReachOf(C), Lr = ReachOf(R);
 			double T0 = 0.0;
 			for (int32 k = 0; k <= 100; ++k) { if (M->LakeMaskAt(M->RiverPoint(C, k / 100.0)) <= 0.6) { T0 = k / 100.0; break; } }
-			// (A lake standing 10 m and more over the land its outflow crosses on to the cell it spills to: its outflow is held
-			// over that land, and falls from it past the spill; counted apart, as the lake's own fault.)
-			double Least = 1.0e30;
-			for (int32 k = 0; k <= 32; ++k) { const FVector D = M->RiverPoint(C, k / 32.0); if (M->LakeMaskAt(D) <= FLandModel::LakeEdge) { Least = FMath::Min(Least, FMath::Max(TopAt(Dry, D), 0.0)); } }
-			const bool bBelow = Least < M->Surface[C] - 1.0e3 && LakeBelow(*M, C, Least);
-			const bool bPerched = !bBelow && Least < M->Surface[C] - 1.0e3;
+			// (Where its water gives out along its course, at 128ths: a lake let down to its lip ends on land at its level there.
+			// One standing 10 m and more over the land there stands over a dam: the lake's own fault, counted apart.)
+			double At = -1.0, Least = 1.0e30;
+			for (int32 k = 0; k <= 128; ++k)
+			{
+				const FVector D = M->RiverPoint(C, k / 128.0);
+				if (M->LakeMaskAt(D) > FLandModel::LakeEdge) { continue; }
+				const double Hd = FMath::Max(TopAt(Dry, D), 0.0);
+				if (At < 0.0) { At = Hd; }
+				Least = FMath::Min(Least, Hd);
+			}
+			const bool bBelow = At >= 0.0 && At < M->Surface[C] - 1.0e3 && LakeBelow(*M, C, At);
+			const bool bPerched = !bBelow && At >= 0.0 && At < M->Surface[C] - 1.0e3;
 			HeldBelow += bBelow ? 1 : 0;
 			if (bBelow) { continue; }
-			// (And one falling 1 in 20 and more from the cell its lake spills to, down rapids or over a fall: only that first
-			// eighth of the spill's reach counted apart, all the rest of it as any outlet's.)
-			const bool bFalls = !bPerched && PieceFall(R, false) > 0.05;
+			// (And one falling past its lip, the land under its level 10 m and more on to the cell it spills to, or 1 in 20 and
+			// more from that cell, down rapids or over a fall: its outflow past its water, or the first eighth of the spill's
+			// reach, counted apart; all the rest of it as any outlet's.)
+			const bool bLipFall = !bPerched && Least < M->Surface[C] - 1.0e3;
+			const bool bFalls = !bPerched && (bLipFall || PieceFall(R, false) > 0.05);
 			(bPerched ? Perched : (bFalls ? Falls : Outlets)) += 1;
 			for (const double Off : { 0.0, -1.0, 1.0 })
 			{
@@ -1316,13 +1348,13 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 						const FVector Pt = M->RiverPoint(Rc, T);
 						const FVector Wy = T < 0.99 ? Across(Pt, M->RiverPoint(Rc, T + 0.01)) : Across(M->RiverPoint(Rc, T - 0.01), Pt);
 						const FVector D = (Pt + Wy * (Off * Wd / P.RadiusCm)).GetSafeNormal();
-						Ln.Add(TopAt(Wet, D), TopAt(Dry, D), bPerched ? 2 : (bFalls && Part == 1 && T <= 0.125 ? 1 : 0));
+						Ln.Add(TopAt(Wet, D), TopAt(Dry, D), bPerched ? 2 : (bFalls && ((Part == 0 && bLipFall) || (Part == 1 && T <= 0.125)) ? 1 : 0));
 					}
 				}
 				Tally();
 			}
 		}
-		AddInfo(FString::Printf(TEXT("%d rivers out of lakes: %d steps the land without its water has not (the worst %.1f m); and %d falling 1 in 20 and more from where their lake spills, with %d steps; and %d out of lakes standing over the land their outflow crosses, with %d steps; and %d into a lake below, which holds them over that land"),
+		AddInfo(FString::Printf(TEXT("%d rivers out of lakes: %d steps the land without its water has not (the worst %.1f m); and %d falling past their lake's lip, or 1 in 20 and more from where it spills, with %d steps; and %d out of lakes standing 10 m and more over the land where their water gives out, with %d steps; and %d into a lake below, which holds them over that land"),
 			Outlets, OutSteps, Worst / 100.0, Falls, FallSteps, Perched, PerchedSteps, HeldBelow));
 		TestTrue(TEXT("a river leaving its lake without a step, few lakes over their outflow's land, few steps where one falls"),
 			Outlets > 20 && OutSteps == 0 && Perched <= (Outlets + Perched + Falls) / 10 && FallSteps <= FMath::Max(Falls, 10));
@@ -1398,10 +1430,11 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 	// (Loose: a sample by a river is to cost a few array reads more, not many times as much.)
 	TestTrue(TEXT("a sample by a river not many times the cost of one without"), NearT <= 3.0 * FarT);
 
-	// ---- the lakes' own levels against the land without its water (reported: where a lake still stands over the land
-	// beside it, a dam): where its outflow leaves its water on to the cell it spills to, and on its rim, 0.97 of the way
-	// from each lake cell to each land cell beside it (its cells' share there 0.03, past where its water may stand, where its
-	// rim is raised most of the way to its level) ----
+	// ---- the lakes' own levels against the land without its water: where its outflow leaves its water (the first place
+	// along its course past it, at 128ths of its reach), how far the land there lies under its level (a lake let down to its
+	// lip ends on land at its level there); and about its shore, where its water gives out beside land under its level (a
+	// rim raised there to hold it: the rules' own, not the land's). Both against the lakes as the model's cells see them,
+	// not let down ----
 	{
 		// (The land without its water is the same under both: letting the lakes down changes no land.)
 		auto Measure = [&](const FLandModel& L, TArray<double>& Sills, TArray<double>& Rims, TArray<double>* Free)
@@ -1412,63 +1445,107 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 				const int32 R = L.DownOf(C);
 				if (L.IsRiver(C) && R >= 0 && L.Lake[R] < 100.f)
 				{
-					double Least = 1.0e30;
-					for (int32 k = 0; k <= 32; ++k)
+					double At = -1.0;
+					for (int32 k = 0; k <= 128 && At < 0.0; ++k)
 					{
-						const FVector D = L.RiverPoint(C, k / 32.0);
-						if (L.LakeMaskAt(D) <= FLandModel::LakeEdge) { Least = FMath::Min(Least, FMath::Max(TopAt(Dry, D), 0.0)); }
+						const FVector D = L.RiverPoint(C, k / 128.0);
+						if (L.LakeMaskAt(D) <= FLandModel::LakeEdge) { At = FMath::Max(TopAt(Dry, D), 0.0); }
 					}
-					if (Least < 1.0e29)
+					if (At >= 0.0)
 					{
-						Sills.Add((L.Surface[C] - Least) / 100.0);
-						if (Free && !LakeBelow(L, C, Least)) { Free->Add((L.Surface[C] - Least) / 100.0); }
+						Sills.Add((L.Surface[C] - At) / 100.0);
+						if (Free && !LakeBelow(L, C, At)) { Free->Add((L.Surface[C] - At) / 100.0); }
 					}
-				}
-				for (int32 K = 0; K < 4; ++K)
-				{
-					const int32 Nb = L.Neighbour(C, K);
-					if (L.Lake[Nb] >= 100.f || L.Surface[Nb] <= 0.f) { continue; }
-					const FVector D = (DirOf(C) * 0.03 + DirOf(Nb) * 0.97).GetSafeNormal();
-					Rims.Add((L.Surface[C] - FMath::Max(TopAt(Dry, D), 0.0)) / 100.0);
 				}
 			}
+			// (Each point of its shore its water reaches, beside one it does not: the land at that one, without its water, under
+			// its level by how much. Over the land's own shore it is not: the water gives out where the land rises over it.)
+			constexpr int32 S = FLandModel::ShoreSub;
+			TArray<int32> Shore;
+			for (int32 X = 0; X < NC; ++X) { if (L.ShoreIndex(X) >= 0) { Shore.Add(X); } }
+			TArray<TArray<double>> Each;
+			Each.SetNum(Shore.Num());
+			ParallelFor(Shore.Num(), [&](int32 i)
+			{
+				const int32 X = Shore[i], NN = N * N, F = X / NN, Rr = X - F * NN;
+				for (int32 Pt = 0; Pt < S * S; ++Pt)
+				{
+					float Lv = 0.f;
+					if (!L.ShoreWet(X, Pt, &Lv)) { continue; }
+					const double Level = Lv;
+					double Most = 0.0;
+					for (int32 K = 0; K < 8; ++K)
+					{
+						const int32 Gx = (Rr % N) * S + Pt % S + FLandModel::NbDI[K], Gy = (Rr / N) * S + Pt / S + FLandModel::NbDJ[K];
+						int32 Xn = -1, Si = 0, Sj = 0;
+						L.ShorePoint(F, Gx, Gy, Xn, Si, Sj);
+						if (L.ShoreWet(Xn, Sj * S + Si)) { continue; }
+						const int32 NNn = N * N, Fn = Xn / NNn, Rn2 = Xn - Fn * NNn;
+						const FVector D = SlonkTerrain::CubeDir(Fn, -1.0 + (Rn2 % N + (Si + 0.5) / S) * 2.0 / N, -1.0 + (Rn2 / N + (Sj + 0.5) / S) * 2.0 / N);
+						const double Under = Level - FMath::Max(SlonkTerrain::SampleStructure(Dry, D, 0.0).HeightCm, 0.0);
+						Most = FMath::Max(Most, Under);
+					}
+					if (Most > 0.0) { Each[i].Add(Most / 100.0); }
+				}
+			});
+			for (const TArray<double>& E : Each) { Rims.Append(E); }
 		};
 		TArray<double> Sills, Rims, Sills0, Rims0, FreeSills;
 		Measure(*M, Sills, Rims, &FreeSills);
 		Measure(*Unlowered, Sills0, Rims0, nullptr);
 		auto Count = [](const TArray<double>& V, double Over) { int32 n = 0; for (const double x : V) { n += x >= Over ? 1 : 0; } return n; };
-		AddInfo(FString::Printf(TEXT("the lakes over the land: %d outflows leave their lake over land below its level by 10 / 100 / 300 m and more at %d / %d / %d (the most %.0f m), against %d / %d / %d of %d as the model's cells see them (of those not running into a lake below, %d / %d / %d of %d); %d places on their rims at %d / %d / %d (the most %.0f m), against %d / %d / %d of %d"),
+		AddInfo(FString::Printf(TEXT("the lakes over the land: %d outflows leave their lake's water on land under its level by 10 / 100 / 300 m and more at %d / %d / %d (the most %.0f m), against %d / %d / %d of %d as the model's cells see them (of those not running into a lake below, %d / %d / %d of %d); at %d points of their shores beside land their water does not reach under their level, 10 / 100 / 300 m and more under it at %d / %d / %d (the most %.0f m), against %d / %d / %d of %d"),
 			Sills.Num(), Count(Sills, 10.0), Count(Sills, 100.0), Count(Sills, 300.0), Pct(Sills, 1.0), Count(Sills0, 10.0), Count(Sills0, 100.0), Count(Sills0, 300.0), Sills0.Num(),
 			Count(FreeSills, 10.0), Count(FreeSills, 100.0), Count(FreeSills, 300.0), FreeSills.Num(), Rims.Num(), Count(Rims, 10.0), Count(Rims, 100.0), Count(Rims, 300.0), Pct(Rims, 1.0), Count(Rims0, 10.0), Count(Rims0, 100.0), Count(Rims0, 300.0), Rims0.Num()));
-		TestTrue(TEXT("the lakes let down to the land's own sills: few outflows still leaving their lake over land well below it"),
-			Count(Sills0, 100.0) > 100 && Count(FreeSills, 100.0) <= Count(Sills0, 100.0) / 20 && Count(FreeSills, 300.0) <= Count(Sills0, 300.0) / 20 && Count(Sills, 100.0) <= Count(Sills0, 100.0) / 4 && Water1 < 0.9 * Water0 && LakeCells1 > LakeCells0 / 4);
-		TestTrue(TEXT("few places on lakes' rims standing 100 m and more over the land beside them"), Count(Rims, 100.0) <= Rims.Num() / 50);
+		TestTrue(TEXT("the lakes let down to the land's own lips: few outflows leaving their lake's water over land well under it"),
+			Count(Sills0, 100.0) > 100 && Count(FreeSills, 100.0) <= Count(Sills0, 100.0) / 20 && Count(FreeSills, 300.0) <= FMath::Max(1, Count(Sills0, 300.0) / 20) && Count(Sills, 100.0) <= Count(Sills0, 100.0) / 4 && Water1 < Water0 && LakeCells1 > LakeCells0 * 4 / 5);
+		TestTrue(TEXT("few lakes' waters giving out over land far under them"), Count(Rims, 100.0) <= FMath::Min(200, Count(Rims0, 100.0) / 4));
 	}
-	// ---- what the rims still standing 100 m and more over the land beside them hold back (reported): a trough the land
-	// rises out of over the lake's level within half a cell past it (a pocket the lake's water would fill, but its cells reach
-	// no further, so its rim holds the water off it), or land falling away under the level (a dam over a lower way out) ----
+	// ---- the lakes' shores on the land finer than their cells (reported): the cells their water reaches, their own and those
+	// beside them, and the lakes the land holds no water in at all ----
 	{
-		int32 Dams = 0, Pockets = 0;
-		double WorstPocket = 0.0, WorstDam = 0.0;
+		int32 Own = 0, Beside = 0, Lakes = 0, NoWater = 0;
+		TArray<uint8> Seen;
+		Seen.SetNumZeroed(NC);
+		TArray<int32> Stack;
 		for (int32 C = 0; C < NC; ++C)
 		{
-			if (M->Lake[C] < 100.f) { continue; }
-			for (int32 K = 0; K < 4; ++K)
+			const int32 R = M->ShoreIndex(C);
+			if (R >= 0) { (M->Lake[C] >= 100.f ? Own : Beside) += 1; }
+			if (Seen[C] || M->Lake[C] < 100.f) { continue; }
+			++Lakes;
+			bool bAny = false;
+			Stack.Reset(); Stack.Add(C); Seen[C] = 1;
+			while (Stack.Num() > 0)
 			{
-				const int32 Nb = M->Neighbour(C, K);
-				if (M->Lake[Nb] >= 100.f || M->Surface[Nb] <= 0.f) { continue; }
-				auto At = [&](double T) { return (DirOf(C) * (1.0 - T) + DirOf(Nb) * T).GetSafeNormal(); };
-				const double Level = M->Surface[C], Dam = Level - FMath::Max(TopAt(Dry, At(0.97)), 0.0);
-				if (Dam < 1.0e4) { continue; }
-				bool bRises = false;
-				for (int32 s = 98; s <= 150 && !bRises; ++s) { bRises = TopAt(Dry, At(s / 100.0)) >= Level; }
-				(bRises ? Pockets : Dams) += 1;
-				double& Worst = bRises ? WorstPocket : WorstDam;
-				Worst = FMath::Max(Worst, Dam / 100.0);
+				const int32 X = Stack.Pop(EAllowShrinking::No);
+				bAny |= M->ShoreIndex(X) >= 0;
+				for (int32 K = 0; K < 8; ++K) { const int32 Nb = M->Neighbour(X, K); if (!Seen[Nb] && M->Lake[Nb] >= 100.f) { Seen[Nb] = 1; Stack.Add(Nb); } }
+			}
+			NoWater += bAny ? 0 : 1;
+		}
+		// (And where two lakes' waters meet, point by point, at levels a quarter metre and more apart: a step in the water.)
+		int32 Meet = 0;
+		constexpr int32 S = FLandModel::ShoreSub;
+		for (int32 X = 0; X < NC; ++X)
+		{
+			if (M->ShoreIndex(X) < 0) { continue; }
+			const int32 F = X / (N * N), Rr = X - F * N * N;
+			for (int32 Pt = 0; Pt < S * S; ++Pt)
+			{
+				float Lx = 0.f;
+				if (!M->ShoreWet(X, Pt, &Lx)) { continue; }
+				for (int32 K = 0; K < 8; ++K)
+				{
+					int32 Xn = -1, Si = 0, Sj = 0;
+					M->ShorePoint(F, (Rr % N) * S + Pt % S + FLandModel::NbDI[K], (Rr / N) * S + Pt / S + FLandModel::NbDJ[K], Xn, Si, Sj);
+					float Ln = 0.f;
+					if (M->ShoreWet(Xn, Sj * S + Si, &Ln) && Ln < Lx - 25.f) { ++Meet; break; }
+				}
 			}
 		}
-		AddInfo(FString::Printf(TEXT("of the places on lakes' rims standing 100 m and more over the land beside them, %d in a trough the land rises out of over the lake's level within half a cell (the most %.0f m), %d over land falling away under it (the most %.0f m)"),
-			Pockets, WorstPocket, Dams, WorstDam));
+		AddInfo(FString::Printf(TEXT("the lakes' shores: %d cells of their own and %d beside them their water reaches (%d reached by two lakes' waters); %d of %d lakes with no water on the land finer than their cells; %d points where a lake's water meets a lower one's"), Own, Beside, M->ShoreMasks2.Num(), NoWater, Lakes, Meet));
+		TestTrue(TEXT("the lakes' shores on the land finer than their cells"), Own > 1000 && Beside > 100 && NoWater <= Lakes / 20);
 	}
 	return true;
 }

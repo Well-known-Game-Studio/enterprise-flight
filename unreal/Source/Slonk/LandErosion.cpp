@@ -275,9 +275,10 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 	KeepWater();
 	M.UpdateMips();
 	M.UpdateWater();
-	// Its lakes let down to the land's own sills (LakeSills): the water flooded again over the land with each lake's way
-	// out notched down to its sill, and again, until none stands over its sill, or none can come down further (a lake
-	// held up by its own floor, between its deep part and its way out), or eight times.
+	// Its lakes let down to the lips of the land finer than its cells (LakeSills): the water flooded again over the land
+	// with each lake's way out notched down to its lip, and again, until none stands over its lip, or none can come down
+	// further, or eight times. Then each one's shore on that land (LakeShores).
+	FLandShorePoints ShorePoints;
 	if (Set.bLowerLakes)
 	{
 		TArray<float> Notched = H;
@@ -285,7 +286,7 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 		{
 			TArray<float> Notch;
 			Notch.Init(TNumericLimits<float>::Max(), NC);
-			if (SlonkLand::LakeSills(M, P, Notch) == 0) { break; }
+			if (SlonkLand::LakeSills(M, P, Notch, ShorePoints) == 0) { break; }
 			bool bDeeper = false;
 			for (int32 C = 0; C < NC; ++C) { if (Notch[C] < Notched[C]) { Notched[C] = Notch[C]; bDeeper = true; } }
 			if (!bDeeper) { break; }
@@ -295,6 +296,8 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 			M.UpdateWater();
 		}
 	}
+	SlonkLand::LakeShores(M, P, ShorePoints);
+	ShorePoints = FLandShorePoints();
 	// Its rivers brought down onto the land they cross (the wear's own arrays let go of first).
 	if (Set.bCarveRivers)
 	{
