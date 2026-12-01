@@ -5,7 +5,8 @@
 // What is kept is what the wear made, at the steps the wear rounds it to (SlonkLand::Quantize), so a model read back is
 // the one made, bit for bit: the rock, the change in 16-bit steps, the flow in 16-bit steps of its logarithm, the lakes'
 // depth in decimetres, where each cell drains, the level its water stands at in quarter metres, each river's record of
-// its fall (its eight pieces, as the shares of its fall less a straight fall's, and its fill's slope), and each lake's
+// its fall (its eight pieces, as the shares of its fall less a straight fall's, its fill's slope, and where it falls over
+// a scarp or a lake's lip), and each lake's
 // shore on the land finer than its cells (which cells it reaches, its points there, and its level). Each array is
 // differenced along the faces' rows (smooth land and the open sea leave runs of small numbers) and split into its bytes'
 // planes, then compressed together (Oodle). Its name is the fingerprint of what made it (SlonkLand::Fingerprint), and
@@ -24,7 +25,7 @@ namespace
 {
 	/** The model's own version: raised whenever the rock's rules, the wear or this format change, so a model kept by an
 	 *  older game is made again rather than read. */
-	constexpr uint32 LandCacheVersion = 6;
+	constexpr uint32 LandCacheVersion = 8;
 	constexpr uint32 LandCacheMagic = 0x4D4C4C53;	// "SLLM"
 
 	/** The flow's steps: a 1024th of a doubling above a hundredth of a cell's rain. */
@@ -181,6 +182,13 @@ void SlonkLand::Pack(const FLandModel& M, uint64 Fp, TArray<uint8>& Out)
 			for (int32 b = 0; b < 7; ++b) { Raw[Base + b * NR + i] = (uint8)(((K >> (8 * b)) & 0xFF) - LandStraightShare(b)); }
 			Raw[Base + 7 * NR + i] = (uint8)((K >> 56) & 0xFF);
 		}
+		// Their falls, a plane a byte (none kept, none read).
+		const int32 FBase = Raw.Num();
+		Raw.AddZeroed(4 * NR);
+		if (M.RiverFalls.Num() == NR)
+		{
+			for (int32 i = 0; i < NR; ++i) { for (int32 b = 0; b < 4; ++b) { Raw[FBase + b * NR + i] = (uint8)((M.RiverFalls[i] >> (8 * b)) & 0xFF); } }
+		}
 		// The lakes' shores, and the second lakes' where two reach one cell: which cells have one (a bit a cell), their
 		// points (a plane a byte) and their lake's level (in quarter metres, as the lakes' own are kept, a plane a byte).
 		const int32 NW = (NC + 63) / 64;
@@ -261,7 +269,7 @@ bool SlonkLand::Unpack(const TArray<uint8>& In, uint64 Fp, FLandModel& M)
 		int32 NR = 0;
 		FMemory::Memcpy(&NR, Raw.GetData() + NC * 10, sizeof(NR));
 		if (NR < 0 || NR > NC) { return false; }
-		const int64 AtShores = (int64)NC * 10 + (int64)sizeof(int32) + 8 * (int64)NR;
+		const int64 AtShores = (int64)NC * 10 + (int64)sizeof(int32) + 12 * (int64)NR;
 		if ((int64)Hd.RawSize < AtShores + (int64)sizeof(int32)) { return false; }
 		const uint8* Rk = Raw.GetData() + NC * 10 + sizeof(int32);
 		L.RiverKnots.SetNumUninitialized(NR);
@@ -271,6 +279,17 @@ bool SlonkLand::Unpack(const TArray<uint8>& In, uint64 Fp, FLandModel& M)
 			for (int32 b = 0; b < 7; ++b) { K |= (uint64)(uint8)(Rk[b * NR + i] + LandStraightShare(b)) << (8 * b); }
 			L.RiverKnots[i] = K;
 		}
+		const uint8* Fb = Rk + 8 * NR;
+		L.RiverFalls.SetNumUninitialized(NR);
+		bool bAnyFall = false;
+		for (int32 i = 0; i < NR; ++i)
+		{
+			L.RiverFalls[i] = (uint32)Fb[i] | ((uint32)Fb[NR + i] << 8) | ((uint32)Fb[2 * NR + i] << 16) | ((uint32)Fb[3 * NR + i] << 24);
+			// (A fall's place inside its piece 1..255, its piece one of eight, the lip's bit, nothing else set.)
+			if (L.RiverFalls[i] != 0 && ((L.RiverFalls[i] & 0xFF) == 0 || (L.RiverFalls[i] & 0xFF00F000u) != 0)) { return false; }
+			bAnyFall |= L.RiverFalls[i] != 0;
+		}
+		if (!bAnyFall) { L.RiverFalls.Reset(); }
 		const int32 NW = (NC + 63) / 64;
 		int64 At = AtShores;
 		auto GetShores = [&](TArray<uint64>& Bits, TArray<uint64>& Masks, TArray<float>& Levels)
