@@ -140,9 +140,10 @@ struct SLONK_API FLandModel
 	 *  Empty: every river falls straight from its cell's level to the next's. */
 	TArray<uint64> RiverKnots;
 	/** Beside each river record: its fall, where the land its course crosses drops away under it (a scarp, or a lake's lip):
-	 *  0 for none, else where in its piece (bits 0-7, 1..255 in 256ths), the piece (bits 8-10), and how far it falls (bits
-	 *  16-23, 255ths of its piece's fall). Over that piece the river runs on at its upper knot's level to there, falls so far
-	 *  over about its own width, and runs on down from there to its lower knot. Empty: none. */
+	 *  0 for none, else where in its piece (bits 0-7, 1..255 in 256ths), the piece (bits 8-10), whether it is over a lake's
+	 *  lip (bit 11), and how far it falls (bits 16-23, 255ths of its piece's fall). Over that piece the river runs on at its
+	 *  upper knot's level to just above there, falls so far over about its own width, and runs on down from there to its
+	 *  lower knot. Empty: none. */
 	TArray<uint32> RiverFalls;
 	/** Made by UpdateWater: whether each cell carries a river (a bit a cell, 64 cells a word), the river cells before each
 	 *  word, and how many there are. */
@@ -279,7 +280,7 @@ struct SLONK_API FLandModel
 	static double RecordLevel(uint64 Record, double A, double B, double T, uint32 Fall = 0, double FallHalfT = 0.0, double ReachCm = 0.0);
 	/** How long a river cell's reach is, cm: from its middle to the cell it drains to's. */
 	double RiverReachCm(int32 C) const;
-	/** A river cell's fall (RiverFalls; 0: none), and how far to either side of it its water falls, as a share of its
+	/** A river cell's fall (RiverFalls; 0: none), and half the way its water falls over, as a share of its
 	 *  reach (half its width, and 10 m at the least). */
 	uint32 RiverFall(int32 C) const;
 	double RiverFallHalfT(int32 C) const;
@@ -349,7 +350,8 @@ namespace SlonkLand
 	 * Brings a worn model's rivers down onto the land they cross (Erode does this last, unless its settings say not):
 	 * the land without its water is read along each river's course about every 500 m, and across its floodplain, and each
 	 * river's level is lowered to lie on it, carried down the rivers so that none rises again downstream; each reach keeps
-	 * its fall as eight straight pieces under the land (RiverKnots), and its cell's level (Surface) is lowered with it.
+	 * its fall as eight straight pieces under the land (RiverKnots), one of them with a fall in it where the land drops
+	 * away under its course (RiverFalls), and its cell's level (Surface) is lowered with it.
 	 * Lakes keep their levels: a river runs out of one at its level as far as the cell it spills to, and into one no lower
 	 * than it, and where its water must so stand over the land, the land is filled up under it with a gentle side sized to
 	 * reach the land within its valley. Off the game thread; deterministic.

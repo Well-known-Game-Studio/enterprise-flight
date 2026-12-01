@@ -1645,7 +1645,7 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 		OutHeightCm = SlonkTerrain::SurfaceHeightCm(Params, OutDir);
 		const FVector At = L.RiverPoint(BestC, BestT);
 		UE_LOG(LogTemp, Log, TEXT("Land water: the nearest fall, %.0f km off, %.0f m high, %.0f m3/s (%s), at dir:%.6f,%.6f,%.6f"), FMath::Acos(FMath::Clamp(BestD, -1.0, 1.0)) * Params.RadiusCm / 1.0e5,
-			BestH / 100.0, L.DischargeM3s(BestC), L.Lake[BestC] >= 100.f ? TEXT("over a lake's lip") : TEXT("over a scarp"), At.X, At.Y, At.Z);
+			BestH / 100.0, L.DischargeM3s(BestC), (L.RiverFall(BestC) & (1u << 11)) ? TEXT("over a lake's lip") : TEXT("over a scarp"), At.X, At.Y, At.Z);
 		return true;
 	}
 	if ((Kind.ToLower() == TEXT("cliffs") || Kind.ToLower() == TEXT("city") || Kind.ToLower() == TEXT("town")) && !Scatter.bCities) { return false; }

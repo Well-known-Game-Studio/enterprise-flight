@@ -25,7 +25,7 @@ namespace
 {
 	/** The model's own version: raised whenever the rock's rules, the wear or this format change, so a model kept by an
 	 *  older game is made again rather than read. */
-	constexpr uint32 LandCacheVersion = 7;
+	constexpr uint32 LandCacheVersion = 8;
 	constexpr uint32 LandCacheMagic = 0x4D4C4C53;	// "SLLM"
 
 	/** The flow's steps: a 1024th of a doubling above a hundredth of a cell's rain. */
@@ -285,8 +285,8 @@ bool SlonkLand::Unpack(const TArray<uint8>& In, uint64 Fp, FLandModel& M)
 		for (int32 i = 0; i < NR; ++i)
 		{
 			L.RiverFalls[i] = (uint32)Fb[i] | ((uint32)Fb[NR + i] << 8) | ((uint32)Fb[2 * NR + i] << 16) | ((uint32)Fb[3 * NR + i] << 24);
-			// (A fall's place inside its piece 1..255, its piece one of eight, nothing else set.)
-			if (L.RiverFalls[i] != 0 && ((L.RiverFalls[i] & 0xFF) == 0 || (L.RiverFalls[i] & 0xFF00F800u) != 0)) { return false; }
+			// (A fall's place inside its piece 1..255, its piece one of eight, the lip's bit, nothing else set.)
+			if (L.RiverFalls[i] != 0 && ((L.RiverFalls[i] & 0xFF) == 0 || (L.RiverFalls[i] & 0xFF00F000u) != 0)) { return false; }
 			bAnyFall |= L.RiverFalls[i] != 0;
 		}
 		if (!bAnyFall) { L.RiverFalls.Reset(); }
