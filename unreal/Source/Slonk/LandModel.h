@@ -184,7 +184,8 @@ struct SLONK_API FLandModel
 	static constexpr double RiverStartM3s = 50.0;
 	/** A lake's water stands wherever the land lies under its level and its cells' share of the four about the place passes
 	 *  this (LakeMaskAt): out over the low land between its cells and the next, into the pockets of its rim, as far as its
-	 *  cells reach; only in the band past it is a rim raised to hold its water. The carve and the sills read the same edge. */
+	 *  cells reach; a rim is raised to hold its water there, and out over the band past it, where its cells give out. The
+	 *  carve and the sills read the same edge. */
 	static constexpr double LakeEdge = 0.05;
 	/**
 	 * The lakes and rivers at a direction (planet-local, unit), over ground GroundCm (the field's, as worn), as a sample

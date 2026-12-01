@@ -257,9 +257,10 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 	// the pockets of its rim; its rivers' valleys stop filling from three tenths to eight tenths.)
 	const double InLake = FMath::SmoothStep(0.3, 0.8, LakeMask);
 	const double Lakeward = FMath::SmoothStep(LakeEdge, 0.45, LakeMask);
-	// The lake's rim: where its cells give out, ground the field sinks under its level (land, or the field's sea there)
-	// is raised to just over it, only in the thin band where its cells give out past where its water may stand, so the
-	// water thins to a shore there rather than standing over a drop to lower ground.
+	// The lake's rim: ground the field sinks under its level (land, or the field's sea there) is raised to just over it
+	// where its water may first stand (its cells' share at LakeEdge), and less both ways: out to nothing where its cells
+	// give out, and in under its water to 0.45, so the water thins to a shore there rather than standing over a drop to
+	// lower ground.
 	double G = GroundCm;
 	if (LakeMask > 0.0 && G < LakeLevel + 100.0)
 	{
@@ -449,10 +450,18 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 	if (LakeMask > LakeEdge && G < LakeLevel) { W.LevelCm = W.bWater ? FMath::Max(W.LevelCm, LakeLevel) : LakeLevel; W.bWater = true; }
 	// The level of the water beside it, where it is land on a lake's shore or a river's floodplain: the refinement's fine
 	// detail thins out toward it, as it does toward the sea's.
+	// (The lake's level comes in over the band where its cells give out, so the detail does not change at a line there;
+	// and where a floodplain lies by the lake as well, the higher of the two waters' levels, so neither has a dry hollow
+	// under it at its edge.)
 	if (!W.bWater)
 	{
-		if (LakeMask > 0.0) { W.ShoreCm = LakeLevel; }
-		else if (ShoreWt > 0.0) { W.ShoreCm = ShoreLevel / ShoreWt; }
+		const double PlainLevel = ShoreWt > 0.0 ? ShoreLevel / ShoreWt : W.ShoreCm;
+		if (LakeMask > 0.0)
+		{
+			const double ByLake = FMath::Lerp(PlainLevel, LakeLevel, FMath::SmoothStep(0.0, LakeEdge, LakeMask));
+			W.ShoreCm = ShoreWt > 0.0 ? FMath::Max(ByLake, PlainLevel) : ByLake;
+		}
+		else if (ShoreWt > 0.0) { W.ShoreCm = PlainLevel; }
 	}
 	return W;
 }
