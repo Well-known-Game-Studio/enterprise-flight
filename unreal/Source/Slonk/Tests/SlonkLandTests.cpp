@@ -551,7 +551,7 @@ bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 		&& R.Down == M->Down && R.Surface == M->Surface && R.WaterNear == M->WaterNear && R.HasWater()
 		&& M->RiverKnots.Num() > 0 && R.RiverKnots == M->RiverKnots && R.NumRiverCells == M->NumRiverCells
 		&& M->ShoreMasks.Num() > 0 && R.ShoreBits == M->ShoreBits && R.ShoreMasks == M->ShoreMasks && R.ShoreLevels == M->ShoreLevels
-		&& R.ShoreBits2 == M->ShoreBits2 && R.ShoreMasks2 == M->ShoreMasks2 && R.ShoreLevels2 == M->ShoreLevels2;
+		&& M->ShoreMasks2.Num() > 0 && R.ShoreBits2 == M->ShoreBits2 && R.ShoreMasks2 == M->ShoreMasks2 && R.ShoreLevels2 == M->ShoreLevels2;
 	const double Held = (double)M->Delta.Num() * (4 + 1 + 4 + 4 + 1 + 4) + 8.0 * M->RiverKnots.Num() + 8.0 * M->ShoreBits.Num() + 12.0 * M->ShoreMasks.Num() + 8.0 * M->ShoreBits2.Num() + 12.0 * M->ShoreMasks2.Num();
 	AddInfo(FString::Printf(TEXT("a world's model (6 x %d x %d) worn in %.1f s; packed in %.2f s to %.2f MB, %.1f%% of the %.1f MB it holds; read back in %.2f s, %s"),
 		N, N, T1 - T0, T2 - T1, Bytes.Num() / 1048576.0, 100.0 * Bytes.Num() / Held, Held / 1048576.0, T3 - T2, bSame ? TEXT("the same bit for bit") : TEXT("NOT the same")));
@@ -575,7 +575,7 @@ bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 	// (And a model whose rivers' records are one short of its rivers, one whose shores' records are one short of the cells
 	// its shores mark, and one kept by the version before: refused by its version, and by its hash, which is seeded with it;
 	// and never looked for, the fingerprint holding the version too.)
-	TArray<uint8> ShortRecords, ShortShores, OldVersion = Bytes;
+	TArray<uint8> ShortRecords, ShortShores, ShortSeconds, OldVersion = Bytes;
 	{
 		FLandModel Fewer = *M;
 		Fewer.RiverKnots.Pop();
@@ -583,6 +583,9 @@ bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 		FLandModel FewerShores = *M;
 		FewerShores.ShoreMasks.Pop(); FewerShores.ShoreLevels.Pop();
 		SlonkLand::Pack(FewerShores, Fp, ShortShores);
+		FLandModel FewerSeconds = *M;
+		FewerSeconds.ShoreMasks2.Pop(); FewerSeconds.ShoreLevels2.Pop();
+		SlonkLand::Pack(FewerSeconds, Fp, ShortSeconds);
 		const uint32 Before = 5;
 		FMemory::Memcpy(OldVersion.GetData() + 4, &Before, sizeof(Before));
 	}
@@ -594,7 +597,8 @@ bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("cells whose hash is broken not read"), SlonkLand::Unpack(BadHash, Fp, X));
 	TestFalse(TEXT("cells to be read at another step not read"), SlonkLand::Unpack(BadStep, Fp, X) || SlonkLand::Unpack(NanStep, Fp, X));
 	TestFalse(TEXT("rivers' or shores' records that do not match its rivers or shores not read, nor a model of the version before"),
-		ShortRecords.Num() == 0 || ShortShores.Num() == 0 || SlonkLand::Unpack(ShortRecords, Fp, X) || SlonkLand::Unpack(ShortShores, Fp, X) || SlonkLand::Unpack(OldVersion, Fp, X));
+		ShortRecords.Num() == 0 || ShortShores.Num() == 0 || ShortSeconds.Num() == 0 || SlonkLand::Unpack(ShortRecords, Fp, X) || SlonkLand::Unpack(ShortShores, Fp, X)
+		|| SlonkLand::Unpack(ShortSeconds, Fp, X) || SlonkLand::Unpack(OldVersion, Fp, X));
 	TestTrue(TEXT("and the bytes as kept read"), SlonkLand::Unpack(Bytes, Fp, X));
 	// The disk, in a folder of the test's own: three small models kept a minute apart, the first then visited (read
 	// back), and a fourth kept past the size kept for three: the longest unvisited (the second) goes, the visited first
@@ -943,7 +947,7 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 				++WetRun;
 				// (The field's own canyon rivers are water of their own, and a lake's water across it the lake's.)
 				double OnLake = 0.0;
-				const bool bLakeWater = M->LakeMaskAt(D, &OnLake) > FLandModel::LakeEdge && FMath::Abs(S.WaterCm - OnLake) < 1.0;
+				const bool bLakeWater = M->LakeMaskAt(D, &OnLake) > FLandModel::LakeEdge && FMath::Abs(S.WaterCm - OnLake) < 1.0 && OnLake <= M->Surface[C] + 30.0;
 				OffLevel += !bByLake && !bLakeWater && S.Canyon < 0.05f && (S.WaterCm < M->Surface[R] - 30.0 || S.WaterCm > M->Surface[C] + 30.0) ? 1 : 0;
 			}
 			const FPlanetTerrainSample Cw = SlonkTerrain::SampleStructure(Wet, D, 4.0 * Wd), Cd = SlonkTerrain::SampleStructure(Dry, D, 4.0 * Wd);
@@ -1283,8 +1287,8 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 		}
 		AddInfo(FString::Printf(TEXT("%d places where rivers meet: %d steps the land without its water has not (the worst %.1f m); and %d where a stream falls 1 in 20 and more into a river, with %d steps"), Joins, JoinSteps, Worst / 100.0, FallJoins, FallSteps));
 		// (But for two lines at one confluence, where a main stem's last reach comes in over the floodplain of the stream it
-		// meets, 5.5 m: the junction's valleys' own blend, for step 3b.)
-		TestTrue(TEXT("rivers meeting without a step"), Joins > 20 && JoinSteps <= 2 && Worst <= 1.0e3);
+		// meets, 5.5 m: the junction's valleys' own blend, for step 3b; no more, nor worse.)
+		TestTrue(TEXT("rivers meeting without a step"), Joins > 20 && JoinSteps <= 2 && Worst <= 6.0e2);
 	}
 
 	// ---- out of a lake (150 outlets): from where the lake's cells' share falls to six tenths, on through the cell it spills
@@ -1495,7 +1499,7 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 			Count(FreeSills, 10.0), Count(FreeSills, 100.0), Count(FreeSills, 300.0), FreeSills.Num(), Rims.Num(), Count(Rims, 10.0), Count(Rims, 100.0), Count(Rims, 300.0), Pct(Rims, 1.0), Count(Rims0, 10.0), Count(Rims0, 100.0), Count(Rims0, 300.0), Rims0.Num()));
 		TestTrue(TEXT("the lakes let down to the land's own lips: few outflows leaving their lake's water over land well under it"),
 			Count(Sills0, 100.0) > 100 && Count(FreeSills, 100.0) <= Count(Sills0, 100.0) / 20 && Count(FreeSills, 300.0) <= FMath::Max(1, Count(Sills0, 300.0) / 20) && Count(Sills, 100.0) <= Count(Sills0, 100.0) / 4 && Water1 < Water0 && LakeCells1 > LakeCells0 * 4 / 5);
-		TestTrue(TEXT("few lakes' waters giving out over land far under them"), Count(Rims, 100.0) <= Count(Rims0, 100.0) / 4);
+		TestTrue(TEXT("few lakes' waters giving out over land far under them"), Count(Rims, 100.0) <= FMath::Min(200, Count(Rims0, 100.0) / 4));
 	}
 	// ---- the lakes' shores on the land finer than their cells (reported): the cells their water reaches, their own and those
 	// beside them, and the lakes the land holds no water in at all ----

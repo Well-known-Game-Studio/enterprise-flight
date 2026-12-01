@@ -147,7 +147,7 @@ struct SLONK_API FLandModel
 	/** After the wear (SlonkLand::LakeShores): where each lake's water stands on the land finer than its cells. The lake is
 	 *  flooded at its level over the land at ShoreSub x ShoreSub points a cell, from its own cells on into each cell its water
 	 *  reaches, as far as the land under its level is joined to its own water: so it fills the hollows and the arms of valleys
-	 *  beside its cells that the land holds it in, and stops where the land rises over its level. One record a cell its water
+	 *  beside its cells that the land holds it in, and stops where the land rises over its level, or at its lip. One record a cell its water
 	 *  reaches (whether a cell has one: a bit a cell, 64 cells a word, in ShoreBits; its records in cell order): its points'
 	 *  bits (bit J * ShoreSub + I is the point (I + 0.5) / ShoreSub across the cell and (J + 0.5) / ShoreSub up it), and the
 	 *  level of the lake whose water it is, cm. Where two lakes' waters reach one cell, a second record (the 2s) holds the
@@ -224,7 +224,7 @@ struct SLONK_API FLandModel
 	static constexpr double RiverStartM3s = 50.0;
 	/** A lake's water stands wherever the land lies under its level and its share of the four points about the place passes
 	 *  this (LakeMaskAt: its shore's points, or without them its cells): as far as the land holds it; a rim is raised to
-	 *  hold its water there, and out over the band past it, where its points give out. The carve and the sills read the same
+	 *  hold its water there, and out over the band past it, where its points give out. The carve reads the same
 	 *  edge. */
 	static constexpr double LakeEdge = 0.05;
 	/**
@@ -356,8 +356,8 @@ namespace SlonkLand
 	 */
 	SLONK_API int32 LakeSills(const FLandModel& M, const FPlanetTerrainParams& P, TArray<float>& InOutNotchM, FLandShorePoints& Points);
 	/** Each lake's shore on the land finer than its cells (FLandModel::ShoreMasks): its water flooded at its level over its
-	 *  shore's points from its own cells, as far as the land under it is joined. Erode does this after letting its lakes
-	 *  down; the points already read are taken from Points. */
+	 *  shore's points from its own cells, as far as the land under it is joined, and no further than its lip. Erode does this
+	 *  after letting its lakes down; the points already read are taken from Points. */
 	SLONK_API void LakeShores(FLandModel& M, const FPlanetTerrainParams& P, FLandShorePoints& Points);
 	/** Rounds a model's change, flow and lakes to the steps it is kept on disk in (its change a decimetre's, or coarser
 	 *  where it is cut deeper; its flow a 1024th of a doubling; its lakes a decimetre's), so a model read back is the one

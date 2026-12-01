@@ -260,8 +260,9 @@ bool SlonkLand::Unpack(const TArray<uint8>& In, uint64 Fp, FLandModel& M)
 		for (int32 C = 0; C < NC; ++C) { L.Surface[C] = (float)V[C] * 25.f; }
 		int32 NR = 0;
 		FMemory::Memcpy(&NR, Raw.GetData() + NC * 10, sizeof(NR));
-		const int32 AtShores = NC * 10 + (int32)sizeof(int32) + 8 * NR;
-		if (NR < 0 || NR > NC || Hd.RawSize < AtShores + (int32)sizeof(int32)) { return false; }
+		if (NR < 0 || NR > NC) { return false; }
+		const int64 AtShores = (int64)NC * 10 + (int64)sizeof(int32) + 8 * (int64)NR;
+		if ((int64)Hd.RawSize < AtShores + (int64)sizeof(int32)) { return false; }
 		const uint8* Rk = Raw.GetData() + NC * 10 + sizeof(int32);
 		L.RiverKnots.SetNumUninitialized(NR);
 		for (int32 i = 0; i < NR; ++i)
@@ -271,14 +272,14 @@ bool SlonkLand::Unpack(const TArray<uint8>& In, uint64 Fp, FLandModel& M)
 			L.RiverKnots[i] = K;
 		}
 		const int32 NW = (NC + 63) / 64;
-		int32 At = AtShores;
+		int64 At = AtShores;
 		auto GetShores = [&](TArray<uint64>& Bits, TArray<uint64>& Masks, TArray<float>& Levels)
 		{
 			int32 NS = 0;
-			if (Hd.RawSize < At + (int32)sizeof(int32)) { return false; }
+			if ((int64)Hd.RawSize < At + (int64)sizeof(int32)) { return false; }
 			FMemory::Memcpy(&NS, Raw.GetData() + At, sizeof(NS));
 			At += sizeof(int32);
-			if (NS < 0 || NS > NC || Hd.RawSize < At + (NS > 0 ? 8 * NW + 10 * NS : 0)) { return false; }
+			if (NS < 0 || NS > NC || (int64)Hd.RawSize < At + (NS > 0 ? 8 * (int64)NW + 10 * (int64)NS : 0)) { return false; }
 			if (NS == 0) { return true; }
 			const uint8* B0 = Raw.GetData() + At;
 			Bits.SetNumZeroed(NW);
@@ -291,10 +292,10 @@ bool SlonkLand::Unpack(const TArray<uint8>& In, uint64 Fp, FLandModel& M)
 				for (int32 b = 0; b < 8; ++b) { Masks[i] |= (uint64)B1[b * NS + i] << (8 * b); }
 				Levels[i] = (float)(B1[8 * NS + i] | (B1[9 * NS + i] << 8)) * 25.f;
 			}
-			At += 8 * NW + 10 * NS;
+			At += 8 * (int64)NW + 10 * (int64)NS;
 			return true;
 		};
-		if (!GetShores(L.ShoreBits, L.ShoreMasks, L.ShoreLevels) || !GetShores(L.ShoreBits2, L.ShoreMasks2, L.ShoreLevels2) || At != Hd.RawSize) { return false; }
+		if (!GetShores(L.ShoreBits, L.ShoreMasks, L.ShoreLevels) || !GetShores(L.ShoreBits2, L.ShoreMasks2, L.ShoreLevels2) || At != (int64)Hd.RawSize) { return false; }
 	}
 	L.UpdateMips();
 	const int32 Records = L.RiverKnots.Num(), Shores = L.ShoreMasks.Num(), Shores2 = L.ShoreMasks2.Num();
