@@ -434,7 +434,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 		// Each river near it: where it lies across the river's course, and the river there.
 		// (Across: from its channel, which winds; Off: from its course, which does not: its valley follows its course, and its
 		// floodplain is wide enough to hold the channel's winding.)
-		struct FReach { double Across, Off, Level, Wd, Dp, Fade, Coast, FillS, Beyond; };
+		struct FReach { double Across, Off, Level, Wd, Dp, Fade, Coast, FillS, Beyond, LevelHi, LevelLo; };
 		FReach Reaches[9]; int32 NumReaches = 0;
 		int32 Seen[9]; int32 NumSeen = 0;
 		for (int32 Dj = -1; Dj <= 1; ++Dj)
@@ -520,11 +520,32 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 				double Level = bRecord ? RecordLevel(Record, Surface[C], Surface[R], T, RiverFall(C), RiverFallHalfT(C), RiverReachCm(C)) : FMath::Lerp((double)Surface[C], (double)Surface[R], T);
 				// (By a lake, the river's own level: the carve has it at the lake's where its course is in the lake's water, and
 				// held to it where it passes beside.)
+				// (Beside a fall, the levels just above and below it: out past its channel its valley's floor is cut down to
+				// the one and filled up to the other, each coming back to the river's own over twice its floodplain's width, or
+				// five times the fall's height (no steeper than a valley's side), away from the line across the valley through
+				// the fall (straight, as a bend would crowd the course's own measure on its inside); and the land between is left
+				// as it is. So the land's own scarp stands across the valley where the land has it, and only about its channel
+				// does the floor step with the river. Above the fall the river is at the upper level and below it under the
+				// lower, so each comes in on its own side.)
+				double OverHi = 0.0, UnderLo = 0.0;
+				if (const uint32 Fl = bRecord ? RiverFall(C) : 0u)
+				{
+					const double ReachC = RiverReachCm(C), HalfT = RiverFallHalfT(C);
+					const double Tf = (((Fl >> 8) & 7) + (Fl & 0xFF) / 256.0) / 8.0, Hw = 2.0 * HalfT;
+					const double Above = RecordLevel(Record, Surface[C], Surface[R], Tf - Hw, Fl, HalfT, ReachC);
+					const double Below = RecordLevel(Record, Surface[C], Surface[R], Tf + Hw, Fl, HalfT, ReachC);
+					const double S = FMath::Max(2.0 * LandFloodplainCm(LandRiverWidthCm(DischargeM3s(C))), 5.0 * (Above - Below));
+					const FVector2D FallP = LandCatmull2(Pu, Pc, Pr, Prr, Tf);
+					const FVector2D FallWay = (LandCatmull2(Pu, Pc, Pr, Prr, FMath::Min(Tf + 1.0e-3, 1.0)) - LandCatmull2(Pu, Pc, Pr, Prr, FMath::Max(Tf - 1.0e-3, 0.0))).GetSafeNormal();
+					const double Along = FVector2D::DotProduct(-FallP, FallWay);
+					OverHi = FMath::Max(Above - Level, 0.0) * (1.0 - FMath::SmoothStep(0.0, S, Along));
+					UnderLo = FMath::Max(Level - Below, 0.0) * (1.0 - FMath::SmoothStep(0.0, S, -Along));
+				}
 				const bool bMouth = RR < 0 && Surface[R] <= 0.f;
 				if (bMouth) { Level = FMath::Min(Level, FMath::Max(GroundCm, 0.0)); }
 				Reaches[NumReaches++] = { FMath::Abs((Side >= 0.0 ? Dist : -Dist) - Meander), Dist, Level, Wd, Dp,
 					1.0 - FMath::SmoothStep(LandValleyFull * CellCm, LandValleyEnd * CellCm, Dist), bMouth ? FMath::Max(GroundCm, 0.0) : -1.0,
-					bHasRecord ? RecordFillSlope(Record) : LandValleySlope, Beyond };
+					bHasRecord ? RecordFillSlope(Record) : LandValleySlope, Beyond, Level + OverHi, Level - UnderLo };
 			}
 		}
 		// Each river's valley the land is held to: its floodplain at its level and the valley's sides rising and falling from
@@ -545,6 +566,9 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 			// (At a mouth its banks fall to nothing where the land about it falls to the sea; at a lake, as it nears the lake.)
 			const double Bank = (0.3 * Rc.Dp + 30.0) * (Rc.Coast >= 0.0 ? FMath::SmoothStep(0.0, 4.0 * (0.3 * Rc.Dp + 30.0), Rc.Coast) : 1.0) * (1.0 - Lakeward);
 			const double Floor = Rc.Level + Bank * FMath::SmoothStep(0.5 * Rc.Wd, 0.5 * Rc.Wd + 20.0 * FMath::Max(Bank, 1.0), Rc.Across);
+			// (Beside a fall, out past its channel: cut down to the floor above it and filled up to the one below it.)
+			const double PastChannel = FMath::SmoothStep(Rc.Wd, 3.0 * Rc.Wd, Rc.Across);
+			const double FloorHi = Floor + (Rc.LevelHi - Rc.Level) * PastChannel, FloorLo = Floor - (Rc.Level - Rc.LevelLo) * PastChannel;
 			// (A gentle fill's side is its own reach's: it falls gently out across its course, and past either end of the
 			// course at the valley's own slope, so it does not spread over the next reach's valley.)
 			const double Perp = FMath::Sqrt(FMath::Max(Rc.Off * Rc.Off - Rc.Beyond * Rc.Beyond, 0.0));
@@ -553,15 +577,15 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 			const double K = FMath::Min(0.2 * Plain, 0.5 * Rise), KF = FMath::Min(0.2 * Plain, 0.5 * RiseF);
 			// (Inside a lake its valley only cuts: it fills nothing, which would raise the lake's bed over its water. Where the land falls to the sea, a fill fades over half its own height above it: the river's
 			// valley stops at the sea, and a floodplain held up to its edge would stand there as a cliff.)
-			const double Cut = LandSoftMin(G0, Floor + Rise, K);
-			const double Filled = -LandSoftMin(-Cut, -(Floor - RiseF), KF);
+			const double Cut = LandSoftMin(G0, FloorHi + Rise, K);
+			const double Filled = -LandSoftMin(-Cut, -(FloorLo - RiseF), KF);
 			// (Only a fill's sides past its floodplain fade so, as the sea's cells come to share the place with the land's,
 			// over a few kilometres to the coast: under its channel and its floodplain it stands, or its water would stand
 			// over the faded ground.)
 			const double Coast = FMath::Lerp(1.0, 1.0 - FMath::SmoothStep(0.2, 0.5, SeaShare), FMath::SmoothStep(Plain, 2.0 * Plain, Rc.Off));
 			const double Held = FMath::Lerp(Cut + (Filled - Cut) * Coast, Cut, InLake);
 			// (A valley as wide as it reaches here: its floodplain and its sides out to the land about it.)
-			const double Reach = Plain + (G0 > Floor ? (G0 - Floor) / LandValleySlope : (Floor - G0) / Rc.FillS);
+			const double Reach = Plain + (G0 > FloorHi ? (G0 - FloorHi) / LandValleySlope : FMath::Max(FloorLo - G0, 0.0) / Rc.FillS);
 			const double Wt = (1.0 - FMath::SmoothStep(2.0 * Reach, 4.0 * Reach, Asked)) * Rc.Fade;
 			const double Change = (Held - G0) * Wt;
 			// (How near, in its own floodplain's widths: inside its floodplain a river's valley is all but its alone.)
@@ -938,9 +962,13 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 			};
 			// (A fall no higher than the land falls across it: how far its water drops over twice its water's width to either
 			// side of it, against the highest land along its course before it and the lowest past it, out a 32nd of its reach;
-			// with the knots' and the share's steps on the disk allowed for. A fall the land has, not one the carve makes.)
+			// with the knots' and the share's steps on the disk allowed for. A fall the land has, not one the carve makes. And
+			// far enough from its reach's ends, past it and, over a scarp, before it, for the valley beside it to come back to
+			// the river's floor within its own reach, as WaterAt brings it back: over twice its floodplain's width, or five
+			// times the fall's height.)
 			const double HalfT = M.RiverFallHalfT(C);
-			auto Earned = [&](const double (&G)[9], int32 Fk, double At, double H)
+			const double Plain2 = 2.0 * LandFloodplainCm(LandRiverWidthCm(M.DischargeM3s(C)));
+			auto FallFits = [&](const double (&G)[9], int32 Fk, double At, double H, bool bLip)
 			{
 				const double Uf = UfOf(At, Fk);
 				double W = FMath::Max(HalfT * 8.0, 1.0e-4);
@@ -956,6 +984,8 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 				};
 				const double Tf = (Fk + Uf) / 8.0, Hw = 2.0 * HalfT;
 				const double Drop = LevelAt(Tf - Hw) - LevelAt(Tf + Hw), Slack = 2.0 * (A - B) / 255.0 + 100.0;
+				const double Room = FMath::Max(Plain2, 5.0 * (Drop + Slack)) / L;
+				if (Tf + Room > 1.0 || (!bLip && Tf - Room < 0.0)) { return false; }
 				if (Drop + Slack < LandFallMinCm) { return true; }
 				double Before = -1.0e30, After = 1.0e30;
 				for (int32 k = 0; k <= 16; ++k)
@@ -964,6 +994,16 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 					if (T < Tf) { Before = FMath::Max(Before, Hd); } else { After = FMath::Min(After, Hd); }
 				}
 				return Drop + Slack <= Before - After + LandFallMinCm;
+			};
+			// (How high a fall that fits: deeper than it must be, where the land has room, so its ramp on down the rest of its
+			// piece is no steeper than the reach's steepest piece may be: a pool and a gorge below it rather than a floodplain
+			// as steep as rapids. -1: none fits.)
+			auto FallHeight = [&](const double (&G)[9], int32 Fk, double At, double HMin, bool bLip)
+			{
+				const double Gentle = G[Fk] - G[Fk + 1] - Smax * (1.0 - UfOf(At, Fk)) * L / 8.0;
+				const double Deep = FMath::Clamp(Gentle, HMin, G[Fk] - G[Fk + 1]);
+				if (Deep > HMin + 100.0 && FallFits(G, Fk, At, Deep, bLip)) { return Deep; }
+				return FallFits(G, Fk, At, HMin, bLip) ? HMin : -1.0;
 			};
 			// Out of a lake: held at its level only to where its water gives out, and on from there down past its lip, falling
 			// there as far as the land past it falls away (if at all), but no further than the land does just past the lip
@@ -975,7 +1015,8 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 				double G[9], Hg = 0.0, Past = A;
 				FitWith(Pk, Pk, HoldLast[i], At, G, Hg);
 				for (int32 j = HoldLast[i] + 1; j <= FMath::Min(HoldLast[i] + 2, n); ++j) { const float Lj = Land[First[i] + j]; if (Lj < NoLand) { Past = FMath::Min(Past, (double)Lj); } }
-				if (Hg <= A - Past + LandFallMinCm && Earned(G, Pk, At, Hg)) { FMemory::Memcpy(F, G, sizeof(F)); HoldK = Pk; FallK = Pk; FallJ = HoldLast[i]; FallH = Hg; FallAtJ = At; }
+				const double Hf = Hg <= A - Past + LandFallMinCm ? FallHeight(G, Pk, At, Hg, true) : -1.0;
+				if (Hf >= 0.0) { FMemory::Memcpy(F, G, sizeof(F)); HoldK = Pk; FallK = Pk; FallJ = HoldLast[i]; FallH = Hf; FallAtJ = At; }
 			}
 			// Elsewhere, where the land along its course drops between two stations 10 m and more, 1 in 7 and more, and three
 			// times as steeply as about it (a scarp): falling there, if that keeps it 10 m and more higher over the scarp than
@@ -1009,7 +1050,8 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 					const double At = FallPlace(Bj, Bj + 1, G[Bj / Seg]);
 					FitWith(HoldK, Bj / Seg, Bj, At, G, Hg);
 					// (And no higher than the land drops there, and 10 m: a fall the land has.)
-					if (Hg >= LandFallMinCm && Hg <= Best + LandFallMinCm && G[Bj / Seg] >= F[Bj / Seg] + LandFallMinCm && Earned(G, Bj / Seg, At, Hg)) { FMemory::Memcpy(F, G, sizeof(F)); FallK = Bj / Seg; FallJ = Bj; FallH = Hg; FallAtJ = At; }
+					const double Hf = Hg >= LandFallMinCm && Hg <= Best + LandFallMinCm && G[Bj / Seg] >= F[Bj / Seg] + LandFallMinCm ? FallHeight(G, Bj / Seg, At, Hg, false) : -1.0;
+					if (Hf >= 0.0) { FMemory::Memcpy(F, G, sizeof(F)); FallK = Bj / Seg; FallJ = Bj; FallH = Hf; FallAtJ = At; }
 				}
 			}
 			if (FallK >= 0)

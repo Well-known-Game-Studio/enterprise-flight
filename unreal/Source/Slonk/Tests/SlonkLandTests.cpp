@@ -1114,6 +1114,44 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("%d lines across rivers out half a cell, at 10 m: %d steps the land without its water has not (the worst %.1f m over its own and the valley's slope); a cut's smooth wall let pass by %.1f m at most"), Lines, Steps, WorstStep / 100.0, SmoothLines / 100.0));
 	TestTrue(TEXT("no step near a river the land itself has not"), Lines > 100 && Steps == 0);
 
+	// ---- beside a fall, no wall across its valley the land without its water has not: lines along its valley, half its
+	// floodplain's width, its width and twice it out to either side, from twice that width above the fall to as far past it,
+	// at 10 m (its own channel's water and the sample past it aside). The valley's floor steps with the river only about its
+	// channel; out over its floodplain and sides the land's own scarp stands where the land has it. ----
+	{
+		int32 FallLines = 0, FallSteps = 0; double WorstFallStep = 0.0;
+		for (int64 Kc = 0; Kc < NC && FallLines < 720; ++Kc)
+		{
+			const int32 C = Scatter(Kc);
+			const uint32 Fl = M->RiverFall(C);
+			if (Fl == 0) { continue; }
+			const int32 R = M->DownOf(C), Fk = (Fl >> 8) & 7;
+			const double Tf = (Fk + (Fl & 0xFF) / 256.0) / 8.0, Hw = 2.0 * M->RiverFallHalfT(C);
+			if (M->RiverLevelAt(C, R, FMath::Max(Tf - Hw, 0.0)) - M->RiverLevelAt(C, R, FMath::Min(Tf + Hw, 1.0)) < 1.0e3) { continue; }
+			const double Plain = 8.0 * WidthOf(M->DischargeM3s(C)) + 2.0e4;
+			const FVector Mid = M->RiverPoint(C, Tf);
+			const FVector Wy = Across(Mid, M->RiverPoint(C, FMath::Min(Tf + 0.002, 1.0)));
+			const FVector Along = FVector::CrossProduct(Wy, Mid).GetSafeNormal();
+			const int32 Half = FMath::CeilToInt32(2.0 * Plain / 1.0e3);
+			for (const double Off : { -2.0, -1.0, -0.5, 0.5, 1.0, 2.0 })
+			{
+				++FallLines;
+				FStepLine Ln;
+				bool bWasWater = false;
+				for (int32 k = -Half; k <= Half; ++k)
+				{
+					const FVector D = (Mid + (Along * (k * 1.0e3) + Wy * (Off * Plain)) / P.RadiusCm).GetSafeNormal();
+					const FPlanetTerrainSample Sw = SlonkTerrain::SampleStructure(Wet, D, 0.0);
+					Ln.Add(Top(Sw), Top(SlonkTerrain::SampleStructure(Dry, D, 0.0)), Sw.bWater || bWasWater ? 1 : 0);
+					bWasWater = Sw.bWater;
+				}
+				FallSteps += Ln.Count(1.0e3, WorstFallStep, 0);
+			}
+		}
+		AddInfo(FString::Printf(TEXT("%d lines along the valleys beside falls, out to twice their floodplain's width, at 10 m: %d steps the land without its water has not (the worst %.1f m over its own and the valley's slope)"), FallLines, FallSteps, WorstFallStep / 100.0));
+		TestTrue(TEXT("no wall across a valley beside a fall the land itself has not"), FallLines > 100 && FallSteps <= FallLines / 100);
+	}
+
 	// (Whether a lake's outflow runs on into another lake below it before its water comes down to the least land it crosses:
 	// the lake below then holds it up over that land, rightly, the dip between them being that lake's own.)
 	auto LakeBelow = [&](const FLandModel& L, int32 C, double Least)
