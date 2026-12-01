@@ -139,6 +139,11 @@ struct SLONK_API FLandModel
 	 *  stands over the land it crosses and the land is filled up to it, in 720ths (0: nowhere, the valley's own 0.35).
 	 *  Empty: every river falls straight from its cell's level to the next's. */
 	TArray<uint64> RiverKnots;
+	/** Beside each river record: its fall, where the land its course crosses drops away under it (a scarp, or a lake's lip):
+	 *  0 for none, else where in its piece (bits 0-7, 1..255 in 256ths), the piece (bits 8-10), and how far it falls (bits
+	 *  16-23, 255ths of its piece's fall). Over that piece the river runs on at its upper knot's level to there, falls so far
+	 *  over about its own width, and runs on down from there to its lower knot. Empty: none. */
+	TArray<uint32> RiverFalls;
 	/** Made by UpdateWater: whether each cell carries a river (a bit a cell, 64 cells a word), the river cells before each
 	 *  word, and how many there are. */
 	TArray<uint64> RiverBits;
@@ -271,7 +276,13 @@ struct SLONK_API FLandModel
 	 *  gives the fill's side a slope of its own). */
 	bool RiverHeld(int32 C) const;
 	/** A record's level at T from A (T 0) to B (T 1), and its fill's side slope. */
-	static double RecordLevel(uint64 Record, double A, double B, double T);
+	static double RecordLevel(uint64 Record, double A, double B, double T, uint32 Fall = 0, double FallHalfT = 0.0, double ReachCm = 0.0);
+	/** How long a river cell's reach is, cm: from its middle to the cell it drains to's. */
+	double RiverReachCm(int32 C) const;
+	/** A river cell's fall (RiverFalls; 0: none), and how far to either side of it its water falls, as a share of its
+	 *  reach (half its width, and 10 m at the least). */
+	uint32 RiverFall(int32 C) const;
+	double RiverFallHalfT(int32 C) const;
 	static double RecordFillSlope(uint64 Record);
 	/** A lake's share of the four points of its shore about a direction (bilinear: where it passes LakeEdge, its water
 	 *  stands over land under its level; without shores, of the four lake cells), the level of the lake weighing most there,

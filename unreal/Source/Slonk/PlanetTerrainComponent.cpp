@@ -1619,6 +1619,34 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 			*(bLake ? FString::Printf(TEXT("%.0f m deep, its level %.0f m"), L.Lake[BestC] / 100.0, L.Surface[BestC] / 100.0) : FString::Printf(TEXT("%.0f m3/s"), L.DischargeM3s(BestC))));
 		return true;
 	}
+	// The nearest of the land model's river falls 30 m and more high (over a scarp, or a lake's lip), a little below it,
+	// in sunlight where a sun is given.
+	if (Kind.ToLower() == TEXT("fall") && Params.Land.IsValid() && Params.Land->HasWater())
+	{
+		const FLandModel& L = *Params.Land;
+		const FVector From = NearDir.IsNearlyZero() ? FVector::ZAxisVector : NearDir.GetSafeNormal();
+		const FVector Sun = SunDirLocal.GetSafeNormal();
+		double BestD = -2.0, BestT = 0.0, BestH = 0.0; int32 BestC = -1;
+		for (int32 C = 0; C < L.Delta.Num(); ++C)
+		{
+			const uint32 Fall = L.RiverFall(C);
+			if (Fall == 0) { continue; }
+			const int32 R = L.DownOf(C), Fk = (Fall >> 8) & 7;
+			const double T = (Fk + (Fall & 0xFF) / 256.0) / 8.0, Hw = 2.0 * L.RiverFallHalfT(C);
+			const double H = L.RiverLevelAt(C, R, FMath::Max(T - Hw, 0.0)) - L.RiverLevelAt(C, R, FMath::Min(T + Hw, 1.0));
+			if (H < 3000.0) { continue; }
+			const FVector D = L.RiverPoint(C, T);
+			if (!Sun.IsNearlyZero() && FVector::DotProduct(D, Sun) < 0.3) { continue; }
+			const double Dot = FVector::DotProduct(D, From);
+			if (Dot > BestD) { BestD = Dot; BestC = C; BestT = T; BestH = H; }
+		}
+		if (BestC < 0) { return false; }
+		OutDir = L.RiverPoint(BestC, FMath::Min(BestT + 0.03, 1.0));
+		OutHeightCm = SlonkTerrain::SurfaceHeightCm(Params, OutDir);
+		UE_LOG(LogTemp, Log, TEXT("Land water: the nearest fall, %.0f km off, %.0f m high, %.0f m3/s (%s)"), FMath::Acos(FMath::Clamp(BestD, -1.0, 1.0)) * Params.RadiusCm / 1.0e5,
+			BestH / 100.0, L.DischargeM3s(BestC), L.Lake[BestC] >= 100.f ? TEXT("over a lake's lip") : TEXT("over a scarp"));
+		return true;
+	}
 	if ((Kind.ToLower() == TEXT("cliffs") || Kind.ToLower() == TEXT("city") || Kind.ToLower() == TEXT("town")) && !Scatter.bCities) { return false; }
 	if (Kind.ToLower() == TEXT("cliffs") || Kind.ToLower() == TEXT("city") || Kind.ToLower() == TEXT("town"))
 	{

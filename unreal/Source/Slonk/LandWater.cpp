@@ -28,6 +28,9 @@ namespace
 	constexpr double LandValleySlope = 0.35;
 	/** How far from its course a river's valley reaches, in cells: whole to the first, faded out by the second. */
 	constexpr double LandValleyFull = 0.3, LandValleyEnd = 0.45;
+	/** A river's fall over a scarp: where the land along its course drops 10 m and more, and 1 in 7 and more, between two
+	 *  stations of the carve. */
+	constexpr double LandFallMinCm = 1000.0, LandFallSlope = 0.15;
 	/** WaterNear's bits. */
 	constexpr uint8 LandNearBit = 1, LandRiverBit = 2, LandLakeBit = 4;
 
@@ -105,7 +108,7 @@ void FLandModel::UpdateWater()
 	const int32 NC = Delta.Num();
 	if (!IsValid() || Down.Num() != NC || Surface.Num() != NC || Flow.Num() != NC || Lake.Num() != NC)
 	{
-		RiverKnots.Reset(); ShoreBits.Reset(); ShoreMasks.Reset(); ShoreLevels.Reset(); ShoreRank.Reset();
+		RiverKnots.Reset(); RiverFalls.Reset(); ShoreBits.Reset(); ShoreMasks.Reset(); ShoreLevels.Reset(); ShoreRank.Reset();
 		ShoreBits2.Reset(); ShoreMasks2.Reset(); ShoreLevels2.Reset(); ShoreRank2.Reset();
 		return;
 	}
@@ -175,6 +178,7 @@ void FLandModel::UpdateWater()
 		NumRiverCells += FMath::CountBits64(Bits);
 	}
 	if (RiverKnots.Num() != NumRiverCells) { RiverKnots.Reset(); }
+	if (RiverFalls.Num() != RiverKnots.Num()) { RiverFalls.Reset(); }
 	// The lakes' shores (LakeShores), kept where there is a record for each cell their bits mark; each such cell, and the
 	// cells beside it, near water.
 	ShoreRank.Reset();
@@ -262,13 +266,46 @@ bool FLandModel::RiverRecord(int32 C, uint64& OutRecord) const
 	return true;
 }
 
-double FLandModel::RecordLevel(uint64 Record, double A, double B, double T)
+double FLandModel::RecordLevel(uint64 Record, double A, double B, double T, uint32 Fall, double FallHalfT, double ReachCm)
 {
 	const double X = FMath::Clamp(T, 0.0, 1.0) * 8.0;
 	const int32 I = FMath::Min(FMath::FloorToInt32(X), 7);
 	// (The share of its fall still to come at each eighth: all of it at its own cell, none at the next.)
 	auto Share = [Record](int32 K) { return K <= 0 ? 1.0 : (K >= 8 ? 0.0 : (double)((Record >> (8 * (K - 1))) & 0xFF) / 255.0); };
-	return B + (A - B) * FMath::Lerp(Share(I), Share(I + 1), X - I);
+	const double U = X - I, Hi = Share(I), Lo = Share(I + 1);
+	// (The piece it falls in: at its upper knot's level to the fall, falling so far there over twice its water's width (and
+	// one under 10 m high no steeper than 1 in 3, down rapids), done where the land drops away, and on down from there to its
+	// lower knot.)
+	if (Fall != 0 && (int32)((Fall >> 8) & 7) == I)
+	{
+		const double Uf = (Fall & 0xFF) / 256.0, Hf = ((Fall >> 16) & 0xFF) / 255.0 * (Hi - Lo), HfCm = Hf * (A - B);
+		double W = FMath::Max(FallHalfT * 8.0, 1.0e-4);
+		if (ReachCm > 0.0 && HfCm < 1000.0) { W = FMath::Max(W, HfCm / 0.3 * 0.5 * 8.0 / ReachCm); }
+		const double Ramp = FMath::Lerp(Hi - Hf, Lo, FMath::Clamp((U - Uf) / FMath::Max(1.0 - Uf, 1.0e-6), 0.0, 1.0));
+		return B + (A - B) * FMath::Lerp(Hi, Ramp, FMath::SmoothStep(FMath::Max(Uf - 2.0 * W, 0.0), Uf, U));
+	}
+	return B + (A - B) * FMath::Lerp(Hi, Lo, U);
+}
+
+uint32 FLandModel::RiverFall(int32 C) const
+{
+	if (RiverFalls.Num() == 0 || RiverFalls.Num() != RiverKnots.Num() || C < 0 || (C >> 6) >= RiverBits.Num()) { return 0; }
+	const uint64 Word = RiverBits[C >> 6], Bit = 1ull << (C & 63);
+	return (Word & Bit) ? RiverFalls[RiverRank[C >> 6] + FMath::CountBits64(Word & (Bit - 1))] : 0;
+}
+
+double FLandModel::RiverReachCm(int32 C) const
+{
+	const int32 R = DownOf(C);
+	if (R < 0) { return 0.0; }
+	auto DirOf = [this](int32 X) { const int32 NN = N * N, Fc = X / NN, Rr = X - Fc * NN; return CellDir(Fc, Rr % N, Rr / N); };
+	return FMath::Max(FMath::Acos(FMath::Clamp(FVector::DotProduct(DirOf(C), DirOf(R)), -1.0, 1.0)) * RadiusCm, 1.0);
+}
+
+double FLandModel::RiverFallHalfT(int32 C) const
+{
+	const double Reach = RiverReachCm(C);
+	return Reach > 0.0 ? FMath::Max(0.5 * LandRiverWidthCm(DischargeM3s(C)), 1000.0) / Reach : 0.0;
 }
 
 double FLandModel::RecordFillSlope(uint64 Record)
@@ -282,7 +319,7 @@ double FLandModel::RiverLevelAt(int32 C, int32 R, double T) const
 	const double A = Surface[C], B = Surface[R];
 	uint64 Record = 0;
 	if (A <= B || !RiverRecord(C, Record)) { return FMath::Lerp(A, B, FMath::Clamp(T, 0.0, 1.0)); }
-	return RecordLevel(Record, A, B, T);
+	return RecordLevel(Record, A, B, T, RiverFall(C), RiverFallHalfT(C), RiverReachCm(C));
 }
 
 bool FLandModel::RiverHeld(int32 C) const
@@ -480,7 +517,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 				// about its mouth stands, so it comes down to the sea's as the land does.
 				uint64 Record = 0;
 				const bool bHasRecord = RiverRecord(C, Record), bRecord = bHasRecord && Surface[C] > Surface[R];
-				double Level = bRecord ? RecordLevel(Record, Surface[C], Surface[R], T) : FMath::Lerp((double)Surface[C], (double)Surface[R], T);
+				double Level = bRecord ? RecordLevel(Record, Surface[C], Surface[R], T, RiverFall(C), RiverFallHalfT(C), RiverReachCm(C)) : FMath::Lerp((double)Surface[C], (double)Surface[R], T);
 				// (By a lake, the river's own level: the carve has it at the lake's where its course is in the lake's water, and
 				// held to it where it passes beside.)
 				const bool bMouth = RR < 0 && Surface[R] <= 0.f;
@@ -579,6 +616,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 {
 	M.RiverKnots.Reset();
+	M.RiverFalls.Reset();
 	if (!M.HasWater() || M.NumRiverCells == 0 || P.bAirless || M.RiverBits.Num() == 0) { return; }
 	const int32 N = M.N, NC = 6 * N * N;
 	const double CellCm = M.RadiusCm * UE_DOUBLE_PI / (2.0 * N);
@@ -620,11 +658,12 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 	// highest lake whose water its course or floodplain passes into, and the last station where it does: the river is
 	// held at that lake's level until past it (a river carved under a lake beside it would have the lake's water stand
 	// over its valley as a wall).
-	TArray<float> Land;
+	TArray<float> Land, Course;
 	TArray<uint8> InLake;
 	TArray<double> HoldLevel, SideLevel;
 	TArray<int32> HoldLast, SideLast;
 	Land.SetNumUninitialized(First[NR]);
+	Course.SetNumUninitialized(First[NR]);
 	InLake.SetNumZeroed(First[NR]);
 	HoldLevel.Init(-1.0, NR);
 	HoldLast.Init(-1, NR);
@@ -679,6 +718,7 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 				}
 			}
 			Land[First[i] + j] = (float)FMath::Min(Lo, (double)NoLand);
+			Course[First[i] + j] = bIn ? NoLand : (float)Here;
 			InLake[First[i] + j] = bIn ? 1 : 0;
 		}
 	}, EParallelForFlags::BackgroundPriority);
@@ -763,6 +803,11 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 	// (a cell lowered by its own reach's fit is fitted to by the reaches into it after) ----
 	TArray<double> Fit;
 	Fit.SetNumUninitialized(NR * 9);
+	TArray<uint32> Falls;
+	Falls.SetNumZeroed(NR);
+	// (And the level each fall drops to, where its ramp down the rest of its piece begins.)
+	TArray<double> FallTop;
+	FallTop.SetNumZeroed(NR);
 	TArray<double> Run;
 	for (int32 h = Order.Num() - 1; h >= 0; --h)
 	{
@@ -784,11 +829,6 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 		}
 		else
 		{
-			// (Out of a lake to lower ground, or past one beside it: at the lake's level to the first piece's end past its
-			// last station in or beside the lake's water.)
-			// (Out of a lake too: held to the piece's end past its last station in its water, so it meets the lake's water at the
-			// lake's level where that gives out, and falls away only past it.)
-			const int32 HoldK = HoldLast[i] >= 0 ? FMath::Min((HoldLast[i] + Seg - 1) / Seg, 7) : -1;
 			// (Each knot held at the highest lake its reach passes from there on: a station's lake holds the piece it is in
 			// and the knot past it.)
 			double HoldAt[8];
@@ -801,45 +841,54 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 				}
 				for (int32 k = 7; k >= 1; --k) { HoldAt[k] = FMath::Max(HoldAt[k], HoldPiece[i * 8 + k - 1]); }
 			}
-			Run.SetNumUninitialized(n + 1);
-			double Least = A;
-			for (int32 j = 0; j <= n; ++j)
+			// (Where in its piece a fall is, on the disk's 256th steps: the fit's ramp past it is fitted from there.)
+			auto UfOf = [Seg](double At, int32 Fk) { return FMath::Clamp(FMath::RoundToInt32((At - Fk * Seg) / Seg * 256.0), 1, 255) / 256.0; };
+			// The fit, held at the lakes' levels to the knot HoldKk, and with a fall in piece FallK just past station FallJ:
+			// over that piece the river runs at its upper knot's level to the fall (no higher than the least land above it),
+			// falls there as far as keeps it under the land past it (OutH), and runs on down from there to its lower knot.
+			auto FitWith = [&](int32 HoldKk, int32 FallK, int32 FallJ, double FallAtJ, double (&Fo)[9], double& OutH)
 			{
-				if (HoldK < 0 || j > HoldK * Seg)
+				OutH = 0.0;
+				Fo[8] = B;
+				Run.SetNumUninitialized(n + 1);
+				double Least = A;
+				for (int32 j = 0; j <= n; ++j)
 				{
-					const float Lj = Land[First[i] + j];
-					if (Lj < NoLand) { Least = FMath::Min(Least, (double)Lj); }
+					if (HoldKk < 0 || j > HoldKk * Seg)
+					{
+						const float Lj = Land[First[i] + j];
+						if (Lj < NoLand) { Least = FMath::Min(Least, (double)Lj); }
+					}
+					Run[j] = FMath::Max(Least, B);
 				}
-				Run[j] = FMath::Max(Least, B);
-			}
-			for (int32 k = 7; k >= 0; --k)
-			{
-				if (k <= HoldK) { F[k] = FMath::Max(HoldAt[k] >= 0.0 ? FMath::Min(FMath::Max(HoldAt[k], B), A) : F[k + 1], F[k + 1]); continue; }
-				double Hi = Run[k * Seg];
-				for (int32 j = k * Seg + 1; j < (k + 1) * Seg; ++j)
+				for (int32 k = 7; k >= 0; --k)
 				{
-					const double U = (double)(j - k * Seg) / Seg;
-					Hi = FMath::Min(Hi, (Run[j] - F[k + 1] * U) / (1.0 - U));
+					if (k <= HoldKk) { Fo[k] = FMath::Max(HoldAt[k] >= 0.0 ? FMath::Min(FMath::Max(HoldAt[k], B), A) : Fo[k + 1], Fo[k + 1]); continue; }
+					if (k == FallK) { Fo[k] = FMath::Clamp(Run[FMath::Clamp(FallJ, k * Seg, n)], Fo[k + 1], FMath::Max(A, Fo[k + 1])); continue; }
+					double Hi = Run[k * Seg];
+					for (int32 j = k * Seg + 1; j < (k + 1) * Seg; ++j)
+					{
+						const double U = (double)(j - k * Seg) / Seg;
+						Hi = FMath::Min(Hi, (Run[j] - Fo[k + 1] * U) / (1.0 - U));
+					}
+					Fo[k] = FMath::Clamp(Hi, Fo[k + 1], Fo[k + 1] + Smax * L / 8.0);
 				}
-				F[k] = FMath::Clamp(Hi, F[k + 1], F[k + 1] + Smax * L / 8.0);
-			}
-			// (A lake's level, and the level a lake spills at, are never lowered.)
-			if (bLakeC || SpillOf(C) >= 0.0) { F[0] = A; }
-			// (The last piece no steeper than the reach as a whole: the cell it runs into is met as its other reaches meet it;
-			// a stream joining a river that is not its own main stem comes in at its level over its last eighth, as a
-			// stream graded to the river it joins does, rather than falling into its channel; and then each piece above it
-			// no steeper than the most again, the reach brought down further where it must.)
-			if (HoldK < 7)
-			{
-				const bool bJoins = IsFree(R) && M.UpOf(R) != C;
-				F[7] = FMath::Min(F[7], bJoins ? F[8] : F[8] + (F[0] - F[8]) / 8.0);
-				for (int32 k = 6; k > HoldK; --k) { F[k] = FMath::Min(F[k], F[k + 1] + Smax * L / 8.0); }
-				if (!(bLakeC || SpillOf(C) >= 0.0)) { F[0] = FMath::Min(F[0], F[1] + Smax * L / 8.0); }
-			}
-			// (Where its course is in a lake's water, from the start of the piece it is in on: at that lake's level, never over
-			// it; and the pieces above the first it so comes down in no steeper than the most again, the reach brought down
-			// further where it must. Its own cell's level, a lake's or the one a lake spills to, as it is.)
-			{
+				// (A lake's level, and the level a lake spills at, are never lowered.)
+				if (bLakeC || SpillOf(C) >= 0.0) { Fo[0] = A; }
+				// (The last piece no steeper than the reach as a whole: the cell it runs into is met as its other reaches meet
+				// it; a stream joining a river that is not its own main stem comes in at its level over its last eighth, as a
+				// stream graded to the river it joins does, rather than falling into its channel; and then each piece above it
+				// no steeper than the most again, the reach brought down further where it must; its fall's piece as it is.)
+				if (HoldKk < 7)
+				{
+					const bool bJoins = IsFree(R) && M.UpOf(R) != C;
+					if (FallK != 7) { Fo[7] = FMath::Min(Fo[7], bJoins ? Fo[8] : Fo[8] + (Fo[0] - Fo[8]) / 8.0); }
+					for (int32 k = 6; k > HoldKk; --k) { if (k != FallK) { Fo[k] = FMath::Min(Fo[k], Fo[k + 1] + Smax * L / 8.0); } }
+					if (!(bLakeC || SpillOf(C) >= 0.0) && FallK != 0) { Fo[0] = FMath::Min(Fo[0], Fo[1] + Smax * L / 8.0); }
+				}
+				// (Where its course is in a lake's water, from the start of the piece it is in on: at that lake's level, never
+				// over it; and the pieces above the first it so comes down in no steeper than the most again, the reach brought
+				// down further where it must. Its own cell's level, a lake's or the one a lake spills to, as it is.)
 				int32 CapFrom = -1;
 				// (A piece's start no higher than the lowest lake its course has been in by the end of that piece.)
 				double Cap = InCap[i * 8];
@@ -847,15 +896,127 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 				{
 					Cap = FMath::Min(Cap, InCap[i * 8 + k]);
 					const double Lv = FMath::Max(Cap, B);
-					if (F[k] > Lv + 1.0) { F[k] = Lv; if (CapFrom < 0) { CapFrom = k; } }
+					if (Fo[k] > Lv + 1.0) { Fo[k] = Lv; if (CapFrom < 0) { CapFrom = k; } }
 				}
 				if (CapFrom > 0)
 				{
-					for (int32 k = CapFrom - 1; k >= 1; --k) { F[k] = FMath::Min(F[k], F[k + 1] + Smax * L / 8.0); }
-					if (!bLakeC && SpillOf(C) < 0.0) { F[0] = FMath::Min(F[0], F[1] + Smax * L / 8.0); }
+					for (int32 k = CapFrom - 1; k >= 1; --k) { if (k != FallK) { Fo[k] = FMath::Min(Fo[k], Fo[k + 1] + Smax * L / 8.0); } }
+					if (!bLakeC && SpillOf(C) < 0.0 && FallK != 0) { Fo[0] = FMath::Min(Fo[0], Fo[1] + Smax * L / 8.0); }
+				}
+				for (int32 k = 1; k <= 8; ++k) { Fo[k] = FMath::Min(Fo[k], Fo[k - 1]); }
+				if (FallK >= 0)
+				{
+					const double Uf = UfOf(FallAtJ, FallK), Top = Fo[FallK], Bot = Fo[FallK + 1];
+					double Hf = 0.0;
+					for (int32 j = FallJ + 1; j <= (FallK + 1) * Seg && j <= n; ++j)
+					{
+						const double Wr = FMath::Clamp(((double)(j - FallK * Seg) / Seg - Uf) / FMath::Max(1.0 - Uf, 1.0e-6), 0.0, 1.0);
+						if (Wr < 1.0) { Hf = FMath::Max(Hf, Top - (Run[j] - Bot * Wr) / (1.0 - Wr)); }
+					}
+					OutH = FMath::Clamp(Hf, 0.0, Top - Bot);
+				}
+			};
+			// (Out of a lake to lower ground, or past one beside it: at the lake's level to the first piece's end past its
+			// last station in or beside the lake's water.)
+			const int32 HoldCeil = HoldLast[i] >= 0 ? FMath::Min((HoldLast[i] + Seg - 1) / Seg, 7) : -1;
+			int32 HoldK = HoldCeil, FallK = -1, FallJ = -1;
+			double FallH = 0.0, FallAtJ = 0.0;
+			FitWith(HoldCeil, -1, -1, 0.0, F, FallH);
+			// (Where, between two stations, a fall's water leaves its upper level: at the first place along its course, read
+			// at sixteenths of the way, out of a lake's water where the land lies a metre and more under that level.)
+			auto FallPlace = [&](int32 J0, int32 J1, double Level)
+			{
+				for (int32 s2 = 1; s2 <= 16 * (J1 - J0); ++s2)
+				{
+					const FVector D = M.RiverPoint(C, (J0 + s2 / 16.0) / n);
+					double Lv = 0.0;
+					const double H = DryAt(D);
+					if (M.LakeMaskAt(D, &Lv) > LakeEdge && H < Lv) { continue; }
+					if (H < Level - 100.0) { return J0 + (s2 - 0.5) / 16.0; }
+				}
+				return J0 + 0.5;
+			};
+			// (A fall no higher than the land falls across it: how far its water drops over twice its water's width to either
+			// side of it, against the highest land along its course before it and the lowest past it, out a 32nd of its reach;
+			// with the knots' and the share's steps on the disk allowed for. A fall the land has, not one the carve makes.)
+			const double HalfT = M.RiverFallHalfT(C);
+			auto Earned = [&](const double (&G)[9], int32 Fk, double At, double H)
+			{
+				const double Uf = UfOf(At, Fk);
+				double W = FMath::Max(HalfT * 8.0, 1.0e-4);
+				if (H < LandFallMinCm) { W = FMath::Max(W, H / 0.3 * 0.5 * 8.0 / L); }
+				auto LevelAt = [&](double T)
+				{
+					const double X = FMath::Clamp(T, 0.0, 1.0) * 8.0;
+					const int32 I = FMath::Min(FMath::FloorToInt32(X), 7);
+					const double U = X - I, Hi = G[I], Lo = G[I + 1];
+					if (I != Fk) { return FMath::Lerp(Hi, Lo, U); }
+					const double Ramp = FMath::Lerp(Hi - H, Lo, FMath::Clamp((U - Uf) / FMath::Max(1.0 - Uf, 1.0e-6), 0.0, 1.0));
+					return FMath::Lerp(Hi, Ramp, FMath::SmoothStep(FMath::Max(Uf - 2.0 * W, 0.0), Uf, U));
+				};
+				const double Tf = (Fk + Uf) / 8.0, Hw = 2.0 * HalfT;
+				const double Drop = LevelAt(Tf - Hw) - LevelAt(Tf + Hw), Slack = 2.0 * (A - B) / 255.0 + 100.0;
+				if (Drop + Slack < LandFallMinCm) { return true; }
+				double Before = -1.0e30, After = 1.0e30;
+				for (int32 k = 0; k <= 16; ++k)
+				{
+					const double T = FMath::Clamp(Tf - 1.0 / 32.0 + k / 256.0, 0.0, 1.0), Hd = DryAt(M.RiverPoint(C, T));
+					if (T < Tf) { Before = FMath::Max(Before, Hd); } else { After = FMath::Min(After, Hd); }
+				}
+				return Drop + Slack <= Before - After + LandFallMinCm;
+			};
+			// Out of a lake: held at its level only to where its water gives out, and on from there down past its lip, falling
+			// there as far as the land past it falls away (if at all), but no further than the land does just past the lip
+			// and 10 m (where it falls away only further on, held to the piece's end and falling there, as any reach).
+			if (bLakeC && HoldLast[i] >= 0 && HoldLast[i] < n)
+			{
+				const int32 Pk = FMath::Min(HoldLast[i] / Seg, 7);
+				const double At = FMath::Min(FallPlace(HoldLast[i], FMath::Min(HoldLast[i] + 2, n), A), (double)(Pk + 1) * Seg - 0.5 / 16.0);
+				double G[9], Hg = 0.0, Past = A;
+				FitWith(Pk, Pk, HoldLast[i], At, G, Hg);
+				for (int32 j = HoldLast[i] + 1; j <= FMath::Min(HoldLast[i] + 2, n); ++j) { const float Lj = Land[First[i] + j]; if (Lj < NoLand) { Past = FMath::Min(Past, (double)Lj); } }
+				if (Hg <= A - Past + LandFallMinCm && Earned(G, Pk, At, Hg)) { FMemory::Memcpy(F, G, sizeof(F)); HoldK = Pk; FallK = Pk; FallJ = HoldLast[i]; FallH = Hg; FallAtJ = At; }
+			}
+			// Elsewhere, where the land along its course drops between two stations 10 m and more, 1 in 7 and more, and three
+			// times as steeply as about it (a scarp): falling there, if that keeps it 10 m and more higher over the scarp than
+			// cut down into the land above it to a grade, and falls 10 m and more; not in its last piece, where it meets the cell
+			// it runs into.
+			if (FallK < 0)
+			{
+				double Best = 0.0;
+				int32 Bj = -1;
+				auto CourseAt = [&](int32 j) { return j >= 0 && j <= n ? Course[First[i] + j] : NoLand; };
+				for (int32 j = HoldK >= 0 ? HoldK * Seg + 1 : 0; j < n && j / Seg <= 6; ++j)
+				{
+					const float Ha = CourseAt(j), Hb = CourseAt(j + 1);
+					if (Ha >= NoLand || Hb >= NoLand) { continue; }
+					const double D = Ha - Hb;
+					if (D < FMath::Max(LandFallMinCm, LandFallSlope * L / n) || D <= Best) { continue; }
+					double Grade = 0.0; int32 Ng = 0;
+					for (int32 g = j - 4; g <= j + 5; ++g)
+					{
+						if (g == j) { continue; }
+						const float Ga = CourseAt(g), Gb = CourseAt(g + 1);
+						if (Ga < NoLand && Gb < NoLand) { Grade += FMath::Abs(Ga - Gb); ++Ng; }
+					}
+					if (Ng > 0 && D < 3.0 * Grade / Ng) { continue; }
+					Best = D; Bj = j;
+				}
+				if (Bj >= 0)
+				{
+					double G[9], Hg = 0.0;
+					FitWith(HoldK, Bj / Seg, Bj, Bj + 0.5, G, Hg);
+					const double At = FallPlace(Bj, Bj + 1, G[Bj / Seg]);
+					FitWith(HoldK, Bj / Seg, Bj, At, G, Hg);
+					// (And no higher than the land drops there, and 10 m: a fall the land has.)
+					if (Hg >= LandFallMinCm && Hg <= Best + LandFallMinCm && G[Bj / Seg] >= F[Bj / Seg] + LandFallMinCm && Earned(G, Bj / Seg, At, Hg)) { FMemory::Memcpy(F, G, sizeof(F)); FallK = Bj / Seg; FallJ = Bj; FallH = Hg; FallAtJ = At; }
 				}
 			}
-			for (int32 k = 1; k <= 8; ++k) { F[k] = FMath::Min(F[k], F[k - 1]); }
+			if (FallK >= 0)
+			{
+				Falls[i] = (uint32)FMath::RoundToInt32(UfOf(FallAtJ, FallK) * 256.0) | ((uint32)FallK << 8);
+				FallTop[i] = F[FallK] - FallH;
+			}
 		}
 		if (!bLakeC && SpillOf(C) < 0.0) { Node[C] = F[0]; }
 		for (int32 k = 0; k <= 8; ++k) { Fit[i * 9 + k] = F[k]; }
@@ -885,6 +1046,18 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 			}
 		}
 		Records[i] = Rec;
+		// (A fall's height as a share of its piece's drop on the disk's steps, rounded up: its ramp past it begins no higher
+		// than the fit's, so no higher over the land past it. Kept wherever its piece falls at all, as rapids where the steps
+		// leave it under 10 m: its piece's knots are the fall's, and without it the piece would stand over the land past it.)
+		if (Falls[i] != 0)
+		{
+			const int32 Fk = (Falls[i] >> 8) & 7;
+			const double Top = Fk == 0 ? 255.0 : (double)((Rec >> (8 * (Fk - 1))) & 0xFF), Bot = Fk == 7 ? 0.0 : (double)((Rec >> (8 * Fk)) & 0xFF);
+			const double Drop = (Aq - Bq) * (Top - Bot) / 255.0, TopCm = Bq + (Aq - Bq) * Top / 255.0;
+			const int32 Hs = Drop > 1.0 ? FMath::Clamp(FMath::CeilToInt32(255.0 * (TopCm - FallTop[i]) / Drop - 1.0e-9), 0, 255) : 0;
+			Falls[i] |= (uint32)Hs << 16;
+			if (!(Aq > Bq) || Drop < 1.0) { Falls[i] = 0; }
+		}
 	}
 
 	// ---- where a reach's water still stands over the land it crosses (held at a lake's level), the side of the fill
@@ -893,7 +1066,8 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 	{
 		const int32 C = Cells[i], R = M.DownOf(C), n = Num[i];
 		const double Aq = M.Surface[C], Bq = M.Surface[R];
-		auto LevelAtT = [&](double T) { return Aq > Bq ? FLandModel::RecordLevel(Records[i], Aq, Bq, T) : Aq; };
+		const double HalfT = M.RiverFallHalfT(C);
+		auto LevelAtT = [&](double T) { return Aq > Bq ? FLandModel::RecordLevel(Records[i], Aq, Bq, T, Falls[i], HalfT, Length[i]) : Aq; };
 		double Res = 0.0;
 		for (int32 j = 0; j <= n; ++j)
 		{
@@ -927,6 +1101,7 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 		Records[i] |= (uint64)FMath::Clamp(FMath::RoundToInt32(720.0 * S), 36, 252) << 56;
 	}, EParallelForFlags::BackgroundPriority);
 	M.RiverKnots = MoveTemp(Records);
+	M.RiverFalls = MoveTemp(Falls);
 	M.UpdateWater();
 }
 
