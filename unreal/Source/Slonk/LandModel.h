@@ -190,7 +190,9 @@ struct SLONK_API FLandModel
 	 *  record, where it has a shape grown there (a delta its sediment built, or its channel run on across the land to the
 	 *  sea where its course ends short of it): where along its course its plain's apex is, and where its course meets the
 	 *  coast or ends short of it, the shape's middle (bits 0-7 and 8-15, 255ths of the reach), half the side of the shape's
-	 *  square (bits 16-29, in 50 m), and its kind (bits 30-31: 1 a shape; 0, none); where its reach runs out to the sea (its
+	 *  square (bits 16-29, in 50 m), and its kind (bits 30-31: 1 a shape; 0, none); or, kind 2, an estuary, with no shape:
+	 *  its funnel's length (bits 0-7, in 250 m), where its course meets the coast (bits 8-15, 255ths of the reach) and its
+	 *  mouth's width (bits 16-29, in 10 m); where its reach runs out to the sea (its
 	 *  outlet), as an offset from its cell's middle in the plane there (LandFrame: east and north, int16 in 25 m, bits 0-15
 	 *  and 16-31; 0: the middle of the cell it drains to); and where its shape begins in DeltaShapes (-1: none). Empty:
 	 *  none. */

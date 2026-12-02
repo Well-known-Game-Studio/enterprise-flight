@@ -159,6 +159,7 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 	M.MouthFields.Reset();
 	M.MouthFrames.Reset();
 	M.MouthTrunkT.Reset();
+	M.MouthChannelBoxes.Reset();
 	M.MouthNearCell.Reset();
 	M.MouthNearIndex.Reset();
 	M.RiverBits.Reset();
