@@ -1000,7 +1000,8 @@ namespace SlonkTerrain
 		Out.Ice = (float)FMath::Clamp(FMath::Max(Polar, Snow) * (P.bLava ? 0.0 : 1.0), 0.0, 1.0);
 		Out.Rock = (float)(FMath::Clamp(FMath::Max(MtnMask * Mtn * 2.5 + Wall + CraterShade * 0.5, CapTop * 0.6), 0.0, 1.0) * (1.0 - Laid));
 		Out.Wet = (float)Wet;
-		Out.Canyon = (float)FMath::Clamp(Carve, 0.0, 1.0);
+		Out.Canyon = (float)(FMath::Clamp(Carve, 0.0, 1.0) * (1.0 - Laid));
+		Out.Laid = (float)Laid;
 		Out.Wall = (float)(FMath::Clamp(Wall, 0.0, 1.0) * (1.0 - Laid));
 		Out.CutCm = (float)(Cut * P.ReliefCm);
 		Out.Table = (float)FMath::Clamp(Tableland, 0.0, 1.0);
@@ -1228,9 +1229,10 @@ namespace SlonkTerrain
 		if (!P.bAirless) { Add *= SmoothStep(0.0, 600.0, S.HeightCm - S.ShoreCm); }
 		S.HeightCm += Add;
 		S.GroundCm += Add;
-		S.Rock = (float)FMath::Clamp(FMath::Max((double)S.Rock, Rocky * 0.9 + Talus * 0.35), 0.0, 1.0);
+		// (Not on a delta's plain, which buries it.)
+		S.Rock = (float)FMath::Clamp(FMath::Max((double)S.Rock, (Rocky * 0.9 + Talus * 0.35) * (1.0 - S.Laid)), 0.0, 1.0);
 		// Crystal and spire are bare rock, whatever ground they stand out of.
-		if (GeoRock > 0.0) { S.Rock = (float)FMath::Clamp(FMath::Max((double)S.Rock, GeoRock), 0.0, 1.0); }
+		if (GeoRock > 0.0) { S.Rock = (float)FMath::Clamp(FMath::Max((double)S.Rock, GeoRock * (1.0 - S.Laid)), 0.0, 1.0); }
 	}
 
 	FPlanetTerrainSample Sample(const FPlanetTerrainParams& P, const FVector& Dir, double MinWavelengthCm)

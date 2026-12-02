@@ -1666,17 +1666,12 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 		{
 			for (int32 i = 0; i < L.MouthCells.Num(); ++i)
 			{
-				FLandDeltaShape Sh;
-				if (!L.DeltaShape(i, Sh) || Sh.ReachCm <= 0.0) { continue; }
-				const double Rd = Sh.ReachCm;
+				// (Over the middle of what it built.)
+				FVector At;
+				double Rd = 0.0;
+				if (!L.DeltaMiddle(i, At, Rd)) { continue; }
 				if (Pass == 0 && Rd < 3.0e5) { continue; }
 				const int32 C = L.MouthCells[i];
-				// (Over the middle of what it built.)
-				FVector2D Mid = FVector2D::ZeroVector;
-				double Wsum = 0.0;
-				for (int32 k = 0; k < Sh.G * Sh.G; ++k) { if (Sh.Built[k] >= 0.99f) { Mid += FVector2D(-Sh.HalfCm + (k % Sh.G + 0.5) * Sh.CellCm, -Sh.HalfCm + (k / Sh.G + 0.5) * Sh.CellCm); Wsum += 1.0; } }
-				if (Wsum <= 0.0) { continue; }
-				const FVector At = Sh.Where(Mid / Wsum, Params.RadiusCm);
 				if (!Sun.IsNearlyZero() && FVector::DotProduct(At, Sun) < 0.3) { continue; }
 				if (Pass < 2 && FMath::Abs(At.Z) > 0.7) { continue; }
 				const double Dot = FVector::DotProduct(At, From);

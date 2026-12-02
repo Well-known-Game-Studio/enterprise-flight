@@ -79,7 +79,7 @@ struct FLandWater
 	float River = 0.f;
 	float Banks = 0.f;
 	float Lake = 0.f;
-	/** 0..1: a delta's plain (its share of the lobe there; 0 off any). */
+	/** 0..1: a delta's plain (the share of it the delta built there; 0 off any). */
 	float Fan = 0.f;
 	/** On land by a lake or on a river's floodplain: the level of the water beside it, cm, which the refinement's fine detail
 	 *  thins out toward (0 elsewhere: the sea's). */
@@ -163,7 +163,7 @@ struct SLONK_API FLandModel
 	 *  spill's (UpdateWater makes them so: the flood tilts a lake a centimetre a ring). */
 	TArray<uint8> Down;
 	TArray<float> Surface;
-	/** Made from those (UpdateWater): whether a river or a lake lies in or beside each cell, or a delta's lobe may reach
+	/** Made from those (UpdateWater): whether a river or a lake lies in or beside each cell, or a mouth's shape lies over
 	 *  it, so the rest of the world is passed over at a glance. */
 	TArray<uint8> WaterNear;
 	/** Made with it: which neighbour each cell's largest inflow comes from (0..7; 255 for none), its main stem's. */
@@ -205,6 +205,11 @@ struct SLONK_API FLandModel
 	 *  sea, and the share of it built), and where each mouth's begins (-1: none). */
 	TArray<uint8> DeltaFields;
 	TArray<int32> MouthFields;
+	/** Made by MarkMouths: each mouth's shape's middle and axes (DeltaFrame, three a mouth) and where its first channel takes
+	 *  its river on (TrunkT), as WaterAt reads them; a model whose rivers' courses change after keeps the shapes where they
+	 *  were grown. */
+	TArray<FVector> MouthFrames;
+	TArray<double> MouthTrunkT;
 	/** Made by MarkMouths: the cells a shape lies over or beside, in cell order, and beside each the shape's mouth (its
 	 *  index in MouthCells); a cell may be over more than one. */
 	TArray<int32> MouthNearCell;
@@ -339,6 +344,9 @@ struct SLONK_API FLandModel
 	/** A mouth's index in MouthCells (-1: not a mouth), and its shape read out (false: none). */
 	int32 MouthIndex(int32 C) const;
 	bool DeltaShape(int32 I, struct FLandDeltaShape& Out) const;
+	/** The middle of what a mouth's delta built and how far it reaches from where its river meets the coast, from the fields
+	 *  MarkMouths made (cheap: no shape read out); false where it built nothing. */
+	bool DeltaMiddle(int32 I, FVector& OutAt, double& OutReachCm) const;
 	/** Where a mouth's shape lies: its middle (where its course meets the coast, or ends short of it, by its record) and its
 	 *  axes there, the way its river runs and across it to the left. */
 	void DeltaFrame(int32 C, uint32 Record, FVector& OutO, FVector& OutEx, FVector& OutEy) const;

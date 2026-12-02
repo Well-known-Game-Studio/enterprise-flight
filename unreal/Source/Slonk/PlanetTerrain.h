@@ -157,6 +157,9 @@ struct FPlanetTerrainSample
 	float Canyon = 0.f;
 	/** 0..1 wall: a canyon's walls (peaking halfway down), and the flanks of a scarp and of its mesas and buttes. */
 	float Wall = 0.f;
+	/** 0..1: how far a delta's sediment buries the field's rock, walls and canyons there (the land model's plain, by how far
+	 *  it raised the ground), the refinement's rock too. */
+	float Laid = 0.f;
 	/** How deep the canyon is cut here below the surrounding plateau, cm. */
 	float CutCm = 0.f;
 	/** 0..1 uplifted tableland (where canyons are cut). */

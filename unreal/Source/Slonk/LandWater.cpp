@@ -54,8 +54,8 @@ namespace
 	constexpr uint8 LandNearBit = 1, LandRiverBit = 2, LandLakeBit = 4, LandMouthBit = 8;
 
 	/** A delta's shape's bytes (FLandModel::DeltaShapes): a head of LandShapeHead bytes (its cells a side; its channels; how
-	 *  far its built land reaches from its middle, and its apex's distance in from the sea, both in 16ths of a cell; its
-	 *  plain's height at its apex and its banks, cm; two spare; its bytes in all, uint32; four spare), which of its cells are
+	 *  far its built land reaches from its middle, in 16ths of a cell; its plain's height at its apex, cm; its apex's
+	 *  distance in from the sea, in 16ths of a cell; its banks, cm; two spare; its bytes in all, uint32; four spare), which of its cells are
 	 *  land (built or there before) and which it built, a bit a cell (LandShapeFields makes the rest from them); then its
 	 *  channels: each a head of LandChannelHead bytes (its points, with the one before its first; whether it is its river's
 	 *  own run on; its widths at its ends, in 10 cm; its depth, cm) and its points (int16 along and across from the middle,
@@ -224,8 +224,6 @@ namespace
 		Sea0.SetNumZeroed(GG);
 		int32 NumSea = 0;
 		for (int32 k = 0; k < GG; ++k) { Sea0[k] = Bed[k] < 0.f ? 1 : 0; NumSea += Sea0[k]; }
-		TArray<float> ToSea0;
-		LandChamfer(G, Sea0, ToSea0);
 		if (NumSea < FMath::Max(GG / 30, 8)) { V = 0.0; }
 		// (Its sea, each cell's: the water joined to it at sides or corners, and whether that is open, a twelfth of the
 		// square, or a fortieth reaching its edge; a delta is built only into open water, not a pool among the land.)
@@ -260,9 +258,16 @@ namespace
 				OpenSea.Add(Cells >= GG / 12 || (bEdge && Cells >= GG / 40) ? 1 : 0);
 			}
 		}
+		// (The open sea as it was, and how far each cell lies from it, in cells.)
+		TArray<uint8> Open0;
+		Open0.SetNumZeroed(GG);
+		int32 NumOpen = 0;
+		for (int32 k = 0; k < GG; ++k) { Open0[k] = Sea0[k] && OpenSea[SeaOf[k]] ? 1 : 0; NumOpen += Open0[k]; }
+		TArray<float> ToSea0;
+		LandChamfer(G, Open0, ToSea0);
 		auto Land = [&](int32 k) { return Built[k] != 0 || Bed[k] >= 0.f; };
-		// (It builds out into the sea, and over land lower than its plain only at the coast's edge.)
-		auto Fillable = [&](int32 k) { return !Built[k] && Inner(k) && (Bed[k] < 0.f || (Bed[k] < T0 && ToSea0[k] <= 2.5f)); };
+		// (It builds out into the open sea, and over land lower than its plain only at that coast's edge: never into a pool.)
+		auto Fillable = [&](int32 k) { return !Built[k] && Inner(k) && (Open0[k] || (Bed[k] >= 0.f && Bed[k] < T0 && ToSea0[k] <= 2.5f)); };
 		auto Fill = [&](int32 k)
 		{
 			if (k < 0 || V <= 0.0 || !Fillable(k)) { return; }
@@ -325,8 +330,9 @@ namespace
 			const int32 Ke = CellOf(In.End);
 			if (Ke >= 0 && Sea0[Ke] && !OpenSea[SeaOf[Ke]]) { V = 0.0; }
 		}
-		// Where it sets out on the land, its way down to the sea: the lowest way there (of every way out, the one whose
-		// highest land is lowest, and of those the least far, as a flood from the sea finds it, as a lake's), its points
+		// Where it sets out on the land, its way down to the sea, or to a pool among the land nearer (where it ends, as into
+		// a lake, building nothing): the lowest way there (of every way out, the one whose highest land is lowest, and of
+		// those the least far, as a flood from the water finds it, as a lake's), its points
 		// about a step apart, its water no higher than the land less its banks on the way. (Far by a smooth noise over the
 		// cells, 1 to 4 a cell: over level land the shortest way would run along the cells' rows and diagonals, straight
 		// as a ruler; so it winds as a stream over a plain does.)
@@ -393,7 +399,9 @@ namespace
 					Tp.Base = Tp.Dir;
 					Tp.Level = 0.0;
 					Tp.Path = Way.Num() * H;
-					if (!OpenSea[SeaOf[Way.Last()]]) { V = 0.0; }
+					// (Into a pool among the land, it ends there, as a river into a lake does; it builds a delta only into the
+					// open sea.)
+					if (!Open0[Way.Last()]) { V = 0.0; }
 					if (V <= 0.0) { Tp.bAlive = false; }
 				}
 			}
@@ -584,11 +592,27 @@ namespace
 			const double Fx = FMath::Clamp(X - I, 0.0, 1.0), Fy = FMath::Clamp(Y - J, 0.0, 1.0);
 			return FMath::Lerp(FMath::Lerp((double)F[J * G + I], (double)F[J * G + I + 1], Fx), FMath::Lerp((double)F[(J + 1) * G + I], (double)F[(J + 1) * G + I + 1], Fx), Fy);
 		};
+		// (An arm let go of fills in: none is kept but those with water still running down them to an arm that is not, and
+		// each of those only as far as the last place such an arm parts from it. Its river's own channel too.)
+		TArray<uint8> Kept;
+		Kept.SetNumZeroed(Chs.Num());
+		TArray<int32> KeepTo;
+		KeepTo.Init(-1, Chs.Num());
+		for (int32 c = Chs.Num() - 1; c >= 0; --c)
+		{
+			if (!Chs[c].bLeft) { Kept[c] = 1; KeepTo[c] = Chs[c].P.Num() - 1; }
+			if (Kept[c] && Chs[c].Parent >= 0) { const int32 Pa = Chs[c].Parent; Kept[Pa] = 1; KeepTo[Pa] = FMath::Max(KeepTo[Pa], Chs[c].ParentAt); }
+		}
+		for (int32 c = 0; c < Chs.Num(); ++c)
+		{
+			if (Kept[c] && Chs[c].bLeft) { Chs[c].P.SetNum(KeepTo[c] + 1); Chs[c].Lv.SetNum(KeepTo[c] + 1); }
+		}
 		// (Its plain: from half a metre at the sea to its apex's height as far in as its course's end.)
 		const double SdApex = FMath::Max(Bilin(Sd, In.End) * H, H);
 		auto Plain = [&](double SdCm) { return 50.0 + (In.ApexCm - 50.0) * FMath::Clamp(SdCm / SdApex, 0.0, 1.0); };
 		for (int32 c = 0; c < Chs.Num(); ++c)
 		{
+			if (!Kept[c] || Chs[c].P.Num() < 2) { continue; }
 			FCh& Ch = Chs[c];
 			double L = c == 0 ? In.EndLevelCm : Chs[Ch.Parent].Lv[Ch.ParentAt];
 			for (int32 q = 1; q < Ch.P.Num(); ++q)
@@ -604,6 +628,7 @@ namespace
 		for (FCh& Ch : Chs)
 		{
 			const int32 Nr = Ch.P.Num() - 1;
+			if (Nr < 2) { continue; }
 			if (Nr <= LandMaxPoints - 1) { continue; }
 			TArray<double> Acc;
 			Acc.Add(0.0);
@@ -625,14 +650,6 @@ namespace
 		}
 		double Reach = 0.0;
 		for (int32 k = 0; k < GG; ++k) { if (Built[k]) { Reach = FMath::Max(Reach, Mid(k).Size() + 0.5 * H); } }
-		// (An arm let go of fills in: none is kept but those with water still running down them to an arm that is not.)
-		TArray<uint8> Kept;
-		Kept.SetNumZeroed(Chs.Num());
-		for (int32 c = Chs.Num() - 1; c >= 0; --c)
-		{
-			if (!Chs[c].bLeft || Chs[c].bTrunk) { Kept[c] = 1; }
-			if (Kept[c] && Chs[c].Parent >= 0) { Kept[Chs[c].Parent] = 1; }
-		}
 		TArray<const FCh*> Keep;
 		for (int32 c = 0; c < Chs.Num(); ++c) { if (Kept[c] && Chs[c].P.Num() >= 3) { Keep.Add(&Chs[c]); } }
 		Out.Reset();
@@ -740,7 +757,7 @@ void FLandModel::UpdateWater()
 	const int32 NC = Delta.Num();
 	if (!IsValid() || Down.Num() != NC || Surface.Num() != NC || Flow.Num() != NC || Lake.Num() != NC)
 	{
-		RiverKnots.Reset(); RiverFalls.Reset(); RiverBends.Reset(); MouthCells.Reset(); MouthRecords.Reset(); MouthOutlets.Reset(); MouthShapes.Reset(); DeltaShapes.Reset(); DeltaFields.Reset(); MouthFields.Reset(); ShoreBits.Reset(); ShoreMasks.Reset(); ShoreLevels.Reset(); ShoreRank.Reset();
+		RiverKnots.Reset(); RiverFalls.Reset(); RiverBends.Reset(); MouthCells.Reset(); MouthRecords.Reset(); MouthOutlets.Reset(); MouthShapes.Reset(); DeltaShapes.Reset(); DeltaFields.Reset(); MouthFields.Reset(); MouthFrames.Reset(); MouthTrunkT.Reset(); MouthNearCell.Reset(); MouthNearIndex.Reset(); ShoreBits.Reset(); ShoreMasks.Reset(); ShoreLevels.Reset(); ShoreRank.Reset();
 		ShoreBits2.Reset(); ShoreMasks2.Reset(); ShoreLevels2.Reset(); ShoreRank2.Reset();
 		return;
 	}
@@ -970,7 +987,8 @@ void FLandModel::MarkMouths()
 		bOk = C >= 0 && C < NC && (i == 0 || MouthCells[i - 1] < C) && (WaterNear[C] & LandRiverBit) && Kind <= 1 && (Kind == 1) == (MouthShapes[i] >= 0);
 		if (!bOk || MouthShapes[i] < 0) { continue; }
 		const int64 At = MouthShapes[i];
-		bOk = At + LandShapeHead <= DeltaShapes.Num() && ((MouthRecords[i] >> 16) & 0x3FFF) > 0;
+		// (Its square no more than two cells to a half side.)
+		bOk = At + LandShapeHead <= DeltaShapes.Num() && ((MouthRecords[i] >> 16) & 0x3FFF) > 0 && ((MouthRecords[i] >> 16) & 0x3FFF) * 5000.0 <= 2.0 * RadiusCm * UE_DOUBLE_PI / (2.0 * N);
 		if (!bOk) { continue; }
 		const uint8* S = DeltaShapes.GetData() + At;
 		uint32 Size = 0;
@@ -987,11 +1005,15 @@ void FLandModel::MarkMouths()
 	}
 	DeltaFields.Reset();
 	MouthFields.Reset();
+	MouthFrames.Reset();
+	MouthTrunkT.Reset();
 	if (!bOk) { MouthCells.Reset(); MouthRecords.Reset(); MouthOutlets.Reset(); MouthShapes.Reset(); DeltaShapes.Reset(); return; }
 	// Each shape's fields, from its masks (LandShapeFields): over the cells about what it built (a cell past the last it
 	// built any share of; elsewhere it built nothing), the first column and row of them, how many, and each one's distance
 	// in to the sea (int8, in 8ths of a cell) and the share of it built (uint8, in 255ths).
 	MouthFields.Init(-1, NM);
+	MouthFrames.Init(FVector::ZeroVector, 3 * NM);
+	MouthTrunkT.Init(1.0, NM);
 	{
 		TArray<uint8> IsLand, Built;
 		TArray<float> Sd, Bs;
@@ -1027,6 +1049,8 @@ void FLandModel::MarkMouths()
 		if (MouthShapes[i] < 0) { continue; }
 		FVector O, Ex, Ey;
 		DeltaFrame(MouthCells[i], MouthRecords[i], O, Ex, Ey);
+		MouthFrames[3 * i] = O; MouthFrames[3 * i + 1] = Ex; MouthFrames[3 * i + 2] = Ey;
+		MouthTrunkT[i] = TrunkT(MouthCells[i], MouthRecords[i]);
 		const double Reach = ((MouthRecords[i] >> 16) & 0x3FFF) * 5000.0 + CellCm;
 		auto Inside = [&](int32 X)
 		{
@@ -1075,6 +1099,29 @@ void FLandModel::DeltaFrame(int32 C, uint32 Record, FVector& OutO, FVector& OutE
 	OutEy = FVector::CrossProduct(OutO, Way).GetSafeNormal();
 }
 
+bool FLandModel::DeltaMiddle(int32 I, FVector& OutAt, double& OutReachCm) const
+{
+	if (!MouthFields.IsValidIndex(I) || MouthFields[I] < 0 || MouthFrames.Num() != 3 * MouthCells.Num() || !MouthShapes.IsValidIndex(I) || MouthShapes[I] < 0) { return false; }
+	const uint8* S = DeltaShapes.GetData() + MouthShapes[I];
+	const uint8* Fd = DeltaFields.GetData() + MouthFields[I];
+	const int32 Gs = S[0], Ci0 = Fd[0], Cj0 = Fd[1], Cw = Fd[2], Chh = Fd[3];
+	const double Hs = ((MouthRecords[I] >> 16) & 0x3FFF) * 5000.0, H = 2.0 * Hs / Gs;
+	OutReachCm = LandGet16(S + 2) * H / 16.0;
+	FVector2D Sum = FVector2D::ZeroVector;
+	double Wt = 0.0;
+	for (int32 j = 0; j < Chh; ++j)
+	{
+		for (int32 i = 0; i < Cw; ++i)
+		{
+			if (Fd[4 + Cw * Chh + j * Cw + i] >= 252) { Sum += FVector2D(-Hs + (Ci0 + i + 0.5) * H, -Hs + (Cj0 + j + 0.5) * H); Wt += 1.0; }
+		}
+	}
+	if (Wt <= 0.0 || OutReachCm <= 0.0) { return false; }
+	const FVector2D L = Sum / Wt;
+	OutAt = (MouthFrames[3 * I] + (MouthFrames[3 * I + 1] * L.X + MouthFrames[3 * I + 2] * L.Y) / RadiusCm).GetSafeNormal();
+	return true;
+}
+
 double FLandModel::TrunkT(int32 C, uint32 Record) const
 {
 	const int32 Tq = (Record >> 8) & 0xFF;
@@ -1086,7 +1133,8 @@ bool FLandModel::DeltaShape(int32 I, FLandDeltaShape& Out) const
 	if (!MouthShapes.IsValidIndex(I) || MouthShapes[I] < 0 || !MouthRecords.IsValidIndex(I) || !MouthCells.IsValidIndex(I)) { return false; }
 	const uint8* S = DeltaShapes.GetData() + MouthShapes[I];
 	const uint32 Rec = MouthRecords[I];
-	DeltaFrame(MouthCells[I], Rec, Out.O, Out.Ex, Out.Ey);
+	if (MouthFrames.Num() == 3 * MouthCells.Num()) { Out.O = MouthFrames[3 * I]; Out.Ex = MouthFrames[3 * I + 1]; Out.Ey = MouthFrames[3 * I + 2]; }
+	else { DeltaFrame(MouthCells[I], Rec, Out.O, Out.Ex, Out.Ey); }
 	const int32 Gs = S[0], GG = Gs * Gs;
 	Out.G = Gs;
 	Out.HalfCm = ((Rec >> 16) & 0x3FFF) * 5000.0;
@@ -1320,7 +1368,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 	// finer than its cells, winds with a noise. Its channels (its river's own run on, and the arms parting from it) are cut
 	// into it with the rivers below; where a river's course ends short of the sea, its shape is its channel alone, run on
 	// across the land to it.
-	struct FFan { int32 C; double Ta, Ts, Lod, Lw, Target, Pre, Share, H, ApexH; bool bBuilt; const uint8* Ch; int32 NumCh; FVector O3, Ex3, Ey3; FVector2D Lp; };
+	struct FFan { int32 C; double Ta, Ts, Lod, Lw, Target, Share, H, ApexH, Hs, SdApex, Bank; bool bBuilt; const uint8* Ch; int32 NumCh; FVector O3, Ex3, Ey3; FVector2D Lp; const uint8* Fd; };
 	FFan Fans[4]; int32 NumFans = 0;
 	double FanShare = 0.0, FanRaise = 0.0;
 	const int32 Cs = CellOff(F, Ic, Jc);
@@ -1335,15 +1383,13 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 			const int32 Gs = S[0], Ci0 = Fd[0], Cj0 = Fd[1], Cw = Fd[2], Chh = Fd[3];
 			const double Hs = ((Rec >> 16) & 0x3FFF) * 5000.0, H = 2.0 * Hs / Gs;
 			const double Reach = LandGet16(S + 2) * H / 16.0, ApexH = LandGet16(S + 4), SdApex = FMath::Max(LandGet16(S + 6) * H / 16.0, 1.0), Bank = LandGet16(S + 8);
-			FVector O3, Ex3, Ey3;
-			DeltaFrame(C, Rec, O3, Ex3, Ey3);
+			const FVector O3 = MouthFrames[3 * I], Ex3 = MouthFrames[3 * I + 1], Ey3 = MouthFrames[3 * I + 2];
 			const FVector Dv = Dir - O3;
 			const FVector2D Lp(FVector::DotProduct(Dv, Ex3) * RadiusCm, FVector::DotProduct(Dv, Ey3) * RadiusCm);
 			if (FMath::Abs(Lp.X) > Hs + H || FMath::Abs(Lp.Y) > Hs + H || FVector::DotProduct(Dir, O3) <= 0.0) { continue; }
 			const bool bBuilt = Reach > 0.0;
 			const double Lod = bBuilt ? 1.0 - FMath::SmoothStep(0.5 * Reach, Reach, Asked) : 0.0;
 			double Lw = 1.0e9, Target = -1.0e30, Share = 0.0;
-			const double Pre = G;
 			// (Bilinear over the cells it keeps, which end a cell past the last it built any share of: outside them, it
 			// built nothing.)
 			const double Gx = (Lp.X + Hs) / H - 0.5 - Ci0, Gy = (Lp.Y + Hs) / H - 0.5 - Cj0;
@@ -1356,11 +1402,11 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 				const int32 K00 = J0 * Cw + I0, K10 = K00 + 1, K01 = K00 + Cw, K11 = K01 + 1;
 				double Sd = FMath::Lerp(FMath::Lerp((double)Sd8[K00], (double)Sd8[K10], Fx), FMath::Lerp((double)Sd8[K01], (double)Sd8[K11], Fx), Fy) * H / 8.0;
 				const double Bs = FMath::Lerp(FMath::Lerp((double)B8[K00], (double)B8[K10], Fx), FMath::Lerp((double)B8[K01], (double)B8[K11], Fx), Fy) / 255.0;
-				// (Its shore finer than its cells, winding: where the sample is finer than them.)
-				const double Fine = 1.0 - FMath::SmoothStep(0.25 * H, H, Asked);
+				// (Its shore finer than its cells, winding: each of two noises where the sample is finer than it.)
+				const double Fine = 1.0 - FMath::SmoothStep(0.25 * H, H, Asked), Finer = 1.0 - FMath::SmoothStep(0.08 * H, 0.3 * H, Asked);
 				if (Fine > 0.0 && Bs > 0.0)
 				{
-					Sd += Fine * H * (0.3 * SlonkTerrain::Noise3(Dir * (RadiusCm / (0.9 * H)) + FVector(3.7, 1.9, 8.3)) + 0.12 * SlonkTerrain::Noise3(Dir * (RadiusCm / (0.3 * H)) + FVector(6.1, 4.4, 2.2)));
+					Sd += H * (0.3 * Fine * SlonkTerrain::Noise3(Dir * (RadiusCm / (0.9 * H)) + FVector(3.7, 1.9, 8.3)) + (Finer > 0.0 ? 0.12 * Finer * SlonkTerrain::Noise3(Dir * (RadiusCm / (0.3 * H)) + FVector(6.1, 4.4, 2.2)) : 0.0));
 				}
 				// (Where its share of what it built fades, its shore as if further out, by up to three cells: its front falls
 				// away there as it does out from its shore, whatever the depth under it, rather than its plain sinking in a
@@ -1377,11 +1423,30 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 				FanShare = FMath::Max(FanShare, Share);
 				ShoreLevel += Lw * Share; ShoreWt += Share;
 			}
-			Fans[NumFans++] = { C, (Rec & 0xFF) / 255.0, TrunkT(C, Rec), Lod, Lw, Target, Pre, Share, H, ApexH, bBuilt, S + LandShapeHead + 2 * LandMaskBytes(Gs), (int32)S[1], O3, Ex3, Ey3, Lp };
+			Fans[NumFans++] = { C, (Rec & 0xFF) / 255.0, MouthTrunkT[I], Lod, Lw, Target, Share, H, ApexH, Hs, SdApex, Bank, bBuilt, S + LandShapeHead + 2 * LandMaskBytes(Gs), (int32)S[1], O3, Ex3, Ey3, Lp, Fd };
 		}
 	}
 	Valley = FMath::Max(Valley, FanShare);
 	W.Fan = (float)FanShare;
+	// (A delta's plain less its banks at a point of the plane, and how much of what it built is there: for its river's level
+	// along its course, read on the course, not at the sample beside it.)
+	auto FanPlainAt = [&](const FFan& Fn, const FVector2D& At, double& OutLw)
+	{
+		OutLw = 1.0e9;
+		const FVector D = (Dir + (E1 * At.X + E2 * At.Y) / RadiusCm).GetSafeNormal() - Fn.O3;
+		const int32 Ci0 = Fn.Fd[0], Cj0 = Fn.Fd[1], Cw = Fn.Fd[2], Chh = Fn.Fd[3];
+		const double Gx = (FVector::DotProduct(D, Fn.Ex3) * RadiusCm + Fn.Hs) / Fn.H - 0.5 - Ci0, Gy = (FVector::DotProduct(D, Fn.Ey3) * RadiusCm + Fn.Hs) / Fn.H - 0.5 - Cj0;
+		if (Fn.Lod <= 0.0 || Cw < 2 || Chh < 2 || Gx < 0.0 || Gy < 0.0 || Gx > Cw - 1.0 || Gy > Chh - 1.0) { return 0.0; }
+		const int32 I0 = FMath::Clamp(FMath::FloorToInt32(Gx), 0, Cw - 2), J0 = FMath::Clamp(FMath::FloorToInt32(Gy), 0, Chh - 2);
+		const double Fx = FMath::Clamp(Gx - I0, 0.0, 1.0), Fy = FMath::Clamp(Gy - J0, 0.0, 1.0);
+		const int8* Sd8 = (const int8*)(Fn.Fd + 4);
+		const uint8* B8 = Fn.Fd + 4 + Cw * Chh;
+		const int32 K00 = J0 * Cw + I0, K10 = K00 + 1, K01 = K00 + Cw, K11 = K01 + 1;
+		const double Bs = FMath::Lerp(FMath::Lerp((double)B8[K00], (double)B8[K10], Fx), FMath::Lerp((double)B8[K01], (double)B8[K11], Fx), Fy) / 255.0;
+		const double Sd = FMath::Lerp(FMath::Lerp((double)Sd8[K00], (double)Sd8[K10], Fx), FMath::Lerp((double)Sd8[K01], (double)Sd8[K11], Fx), Fy) * Fn.H / 8.0 - (1.0 - Bs) * 3.0 * Fn.H;
+		OutLw = Sd >= 0.0 ? FMath::Max(50.0 + (Fn.ApexH - 50.0) * FMath::Clamp(Sd / Fn.SdApex, 0.0, 1.0) - Fn.Bank, 0.0) : 0.0;
+		return FMath::SmoothStep(0.0, 0.15, Bs) * Fn.Lod;
+	};
 
 	if (GroundCm >= 0.0 || (NumFans > 0 && G >= 0.0))
 	{
@@ -1390,7 +1455,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 		// Each river near it: where it lies across the river's course, and the river there.
 		// (Across: from its channel, which winds; Off: from its course, which does not: its valley follows its course, and its
 		// floodplain is wide enough to hold the channel's winding.)
-		struct FReach { double Across, Off, Level, Wd, Dp, Fade, Coast, FillS, Beyond, LevelHi, LevelLo, ChanFade = 1.0; };
+		struct FReach { double Across, Off, Level, Wd, Dp, Fade, Coast, FillS, Beyond, LevelHi, LevelLo, ChanFade = 1.0; bool bSoftCut = false; };
 		constexpr int32 MaxReaches = 24;
 		FReach Reaches[MaxReaches]; int32 NumReaches = 0;
 		int32 Seen[9]; int32 NumSeen = 0;
@@ -1426,8 +1491,8 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 					const FVector2D Way = (LandCatmull2(Pu, Pc, Pr, Prr, FMath::Min(Tt + 0.005, 1.0)) - LandCatmull2(Pu, Pc, Pr, Prr, FMath::Max(Tt - 0.005, 0.0))).GetSafeNormal();
 					return At + FVector2D(-Way.Y, Way.X) * (BendOffset(Bend, Tt) * ChordLen);
 				};
-				// The nearest point of its course (eight straight pieces of the cubic, or where it bends 32, each bent point
-				// square to the way between its neighbours on the cubic), the sample at the plane's origin; and
+				// The nearest point of its course (eight straight pieces of the cubic, or where it bends or meets its delta 32,
+				// finer about the nearest), the sample at the plane's origin; and
 				// how far past either end of it it lies, along
 				// it there (0 beside it). Where along it it lies, smoothly: the nearest point of a curve of straight pieces jumps
 				// across the inside of a bend, and the level, flow and fall read there would step; so each piece about as near as
@@ -1438,16 +1503,8 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 					FNear Nr{ 0.0, 0.0, 0.0, Pc, Pr - Pc };
 					double BestD2 = TNumericLimits<double>::Max();
 					double SegD2[32], SegT[32];
-					FVector2D Base[33], Pts[33];
-					for (int32 s = 0; s <= NSeg; ++s) { Base[s] = LandCatmull2(Pu, Pc, Pr, Prr, (double)s / NSeg); Pts[s] = Base[s]; }
-					if (Bend != 0)
-					{
-						for (int32 s = 1; s < NSeg; ++s)
-						{
-							const FVector2D Way = (Base[s + 1] - Base[s - 1]).GetSafeNormal();
-							Pts[s] += FVector2D(-Way.Y, Way.X) * (BendOffset(Bend, (double)s / NSeg) * ChordLen);
-						}
-					}
+					FVector2D Pts[33];
+					for (int32 s = 0; s <= NSeg; ++s) { Pts[s] = CourseAt((double)s / NSeg); }
 					FVector2D Prev = Pc;
 					for (int32 s = 1; s <= NSeg; ++s)
 					{
@@ -1474,9 +1531,28 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 						TW += Ws; TT += Ws * SegT[s];
 					}
 					Nr.T = TT / TW;
+					// (Finer about the nearest piece, where it bends or meets its delta: twelve pieces over the three about it,
+					// on the course itself, so its channel lies on it on a tight bend and meets its delta's where that begins.)
+					if (NSeg >= 32)
+					{
+						int32 Sb = 0;
+						for (int32 s = 1; s < NSeg; ++s) { if (SegD2[s] < SegD2[Sb]) { Sb = s; } }
+						const double Ta0 = FMath::Max((Sb - 1.0) / NSeg, 0.0), Tb0 = FMath::Min((Sb + 2.0) / NSeg, 1.0);
+						FVector2D Pv = CourseAt(Ta0);
+						for (int32 r = 1; r <= 12; ++r)
+						{
+							const FVector2D Pt = CourseAt(FMath::Lerp(Ta0, Tb0, r / 12.0));
+							const FVector2D Seg = Pt - Pv;
+							const double L2 = FMath::Max(Seg.SizeSquared(), 1.0);
+							const FVector2D Q = Pv + Seg * FMath::Clamp(-FVector2D::DotProduct(Pv, Seg) / L2, 0.0, 1.0);
+							if (Q.SizeSquared() < BestD2) { BestD2 = Q.SizeSquared(); Nr.P = Q; Nr.Tan = Seg; }
+							Pv = Pt;
+						}
+						Nr.Dist = FMath::Sqrt(BestD2);
+					}
 					return Nr;
 				};
-				const FNear Near = NearestOn(Bend != 0 ? 32 : 8);
+				const FNear Near = NearestOn(Bend != 0 || FanK >= 0 ? 32 : 8);
 				const double Dist = Near.Dist, Beyond = Near.Beyond, T = Near.T;
 				const FVector2D BestP = Near.P, BestTan = Near.Tan;
 				const double Tl = FMath::Min(T, 1.0);
@@ -1490,11 +1566,11 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 				const double Flatness = 1.0 - FMath::SmoothStep(2.0e-4, 2.0e-3, Fall);
 				// (Where its shape's channel takes it on: coming straight to there over its last ten widths, and ending there.)
 				const double Ts = FanK >= 0 ? Fans[FanK].Ts : 2.0;
-				const double EndFade = FanK >= 0 ? 1.0 - FMath::SmoothStep(Ts - FMath::Clamp(10.0 * Wd / FMath::Max(RiverReachCm(C), 1.0), 0.05, 0.4), Ts, Tl) : 1.0;
+				const double EndFade = FanK >= 0 ? 1.0 - FMath::SmoothStep(Ts - FMath::Clamp(10.0 * Wd / FMath::Max(ChordLen, 1.0), 0.05, 0.4), Ts, Tl) : 1.0;
 				// (A stream running into another, not on as its main stem, comes straight to it over its last ten widths, so it
 				// meets the river it joins at the cell's middle; and no river winds within a twentieth of its reach of a fall,
 				// fading in to three twentieths, so the fall's slot and the valley beside it lie along its course.)
-				const double ReachHere = FMath::Max(RiverReachCm(C), 1.0);
+				const double ReachHere = FMath::Max(ChordLen, 1.0);
 				const double JoinFade = bStem || RR < 0 ? 1.0 : 1.0 - FMath::SmoothStep(1.0 - FMath::Clamp(10.0 * Wd / ReachHere, 0.05, 0.4), 1.0, Tl);
 				double NearFall = 1.0;
 				if (const uint32 Fl0 = RiverFall(C)) { NearFall = FMath::SmoothStep(0.05, 0.15, FMath::Abs(Tl - (((Fl0 >> 8) & 7) + (Fl0 & 0xFF) / 256.0) / 8.0)); }
@@ -1560,7 +1636,13 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 				const double Coast = FMath::Max(GroundCm + FanRaise, 0.0);
 				if (bMouth) { Level = FMath::Min(Level, Coast); }
 				// (Past its delta's apex, across the plain its sediment built, no higher than the plain less its banks.)
-				if (FanK >= 0 && Fans[FanK].bBuilt) { Level = FMath::Lerp(Level, FMath::Min(Level, Fans[FanK].Lw), FMath::SmoothStep(Fans[FanK].Ta, Fans[FanK].Ta + 0.02, T) * Fans[FanK].Lod); }
+				// (Read on its course, by the share of it built there: none off what the delta built.)
+				if (FanK >= 0 && Fans[FanK].bBuilt)
+				{
+					double LwCourse = 1.0e9;
+					const double Gate = FanPlainAt(Fans[FanK], BestP, LwCourse);
+					if (Gate > 0.0) { Level = FMath::Lerp(Level, FMath::Min(Level, LwCourse), FMath::SmoothStep(Fans[FanK].Ta, Fans[FanK].Ta + 0.02, T) * Gate); }
+				}
 				const double SignedAcross = (Side >= 0.0 ? Dist : -Dist) - Meander;
 				// (Past where its shape's first channel takes it on, its own channel ends; its valley runs on as it would.)
 				Reaches[NumReaches++] = { FMath::Abs(SignedAcross), Dist, Level, Wd, Dp,
@@ -1640,7 +1722,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 				const double OverPlain = bTrunk ? 0.0 : G - FMath::Max(Fn.Target > -1.0e29 ? Fn.Target : Fn.ApexH, 50.0);
 				const double Keep = (1.0 - FMath::SmoothStep(300.0, 1000.0, OverPlain)) * (1.0 - FMath::SmoothStep(3000.0, 6000.0, G - BestLv));
 				Reaches[NumReaches++] = { Dist, Dist, BestLv, We, De, (1.0 - FMath::SmoothStep(LandValleyFull * CellCm, LandValleyEnd * CellCm, Dist)) * Keep,
-					FMath::Max(GroundCm + FanRaise, 0.0), LandValleySlope, Beyond, BestLv, BestLv - 200.0 };
+					FMath::Max(GroundCm + FanRaise, 0.0), LandValleySlope, Beyond, BestLv, BestLv - 200.0, 1.0, true };
 			}
 		}
 		const double G0 = G;
@@ -1706,7 +1788,10 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 			const double Ratio = Rc.Across / (0.5 * Rc.Wd);
 			if (LodChannel > 0.0 && Ratio < 1.0 && InLake < 0.5)
 			{
-				Bed = FMath::Min(Bed, Rc.Level - Rc.Dp * (1.0 - Ratio * Ratio) * LodChannel);
+				// (A delta's channel, faded where it gives out, cuts as far toward its bed as it has faded, from the ground there:
+				// not to its water, which would leave a dry slot.)
+				if (Rc.bSoftCut) { Bed = FMath::Min(Bed, G0 - FMath::Max(G0 - (Rc.Level - Rc.Dp * (1.0 - Ratio * Ratio)), 0.0) * LodChannel); }
+				else { Bed = FMath::Min(Bed, Rc.Level - Rc.Dp * (1.0 - Ratio * Ratio) * LodChannel); }
 				W.River = FMath::Max(W.River, (float)((1.0 - Ratio) * LodChannel));
 				// (Where channels overlap, their water's levels blend, by how near each one's middle it is: one channel alone
 				// keeps its own, and a stream falling into a river ramps down to it rather than standing as a wall.)
@@ -1754,6 +1839,8 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 	M.DeltaShapes.Reset();
 	M.DeltaFields.Reset();
 	M.MouthFields.Reset();
+	M.MouthFrames.Reset();
+	M.MouthTrunkT.Reset();
 	M.MouthNearCell.Reset();
 	M.MouthNearIndex.Reset();
 	if (!M.HasWater() || M.NumRiverCells == 0 || P.bAirless || M.RiverBits.Num() == 0) { return; }
@@ -1873,24 +1960,23 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 				Left[k] = FVector::CrossProduct(At[k], Cubic(FMath::Min(Ts[k] + 0.005, 1.0)) - Cubic(FMath::Max(Ts[k] - 0.005, 0.0))).GetSafeNormal(1.0e-30);
 			}
 			// (The other rivers' courses about it, as points along each cubic: every river cell within two cells but this one.)
-			TArray<FVector, TInlineAllocator<512>> Others;
+			TArray<FVector, TInlineAllocator<1024>> Others;
 			{
 				const int32 NN = N * N, Fc = C / NN, Rr = C - Fc * NN, Ci = Rr % N, Cj = Rr / N;
 				for (int32 Dj = -2; Dj <= 2; ++Dj)
 				{
 					for (int32 Di = -2; Di <= 2; ++Di)
 					{
-						const int32 I2 = Ci + Di, J2 = Cj + Dj;
-						if (I2 < 0 || J2 < 0 || I2 >= N || J2 >= N) { continue; }
-						const int32 X = Fc * NN + J2 * N + I2;
+						// (Across a face's edge too.)
+						const int32 X = M.CellOff(Fc, Ci + Di, Cj + Dj);
 						if (X == C || !IsRiverCell(X) || M.DownOf(X) < 0) { continue; }
 						const int32 Xr = M.DownOf(X), Xu = M.UpOf(X), Xrr = M.DownOf(Xr);
 						const FVector Qc = DirOf(X), Qr = M.NextPoint(X);
 						const FVector Qu = Xu >= 0 ? DirOf(Xu) : Qc * 2.0 - Qr;
 						const FVector Qrr = Xrr >= 0 && Qr == DirOf(Xr) ? M.NextPoint(Xr) : Qr * 2.0 - Qc;
-						for (int32 q = 1; q < 16; ++q)
+						for (int32 q = 1; q < 32; ++q)
 						{
-							const double U = q / 16.0, U2 = U * U, U3 = U2 * U;
+							const double U = q / 32.0, U2 = U * U, U3 = U2 * U;
 							Others.Add((0.5 * ((-U3 + 2.0 * U2 - U) * Qu + (3.0 * U3 - 5.0 * U2 + 2.0) * Qc + (-3.0 * U3 + 4.0 * U2 + U) * Qr + (U3 - U2) * Qrr)).GetSafeNormal());
 						}
 					}
@@ -2587,7 +2673,8 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 			// (A river that reaches the sea itself and brings too little to build there: nothing to grow.)
 			if (R0 <= 0.0 && Tc >= 0.0) { return; }
 			// Its square: about where its course meets the coast (or ends), as wide as its delta may reach out from there, or
-			// out to the sea and its delta's reach past it; its cells some 80 m and more, 16 to 64 a side.
+			// out to the sea and its delta's reach past it; 64 cells a side on an Earth-sized world (some 100 m to a kilometre
+			// each: a channel's step and its levees no narrower than a cell), fewer only for a square under 2.6 km.
 			double Hs = Tc >= 0.0 ? 1.7 * Rd + 1.6e5 : ToSea + FMath::Max(1.7 * Rd, 3.0e5);
 			Hs = FMath::Min(Hs, HalfMax);
 			const int32 HsQ = FMath::Clamp(FMath::CeilToInt32(Hs / 5000.0), 1, 0x3FFF);
