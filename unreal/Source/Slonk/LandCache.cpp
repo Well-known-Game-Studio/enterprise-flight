@@ -6,8 +6,9 @@
 // the one made, bit for bit: the rock, the change in 16-bit steps, the flow in 16-bit steps of its logarithm, the lakes'
 // depth in decimetres, where each cell drains, the level its water stands at in quarter metres, each river's record of
 // its fall (its eight pieces, as the shares of its fall less a straight fall's, its fill's slope, and where it falls over
-// a scarp or a lake's lip), and each lake's
-// shore on the land finer than its cells (which cells it reaches, its points there, and its level). Each array is
+// a scarp or a lake's lip), each lake's shore on the land finer than its cells (which cells it reaches, its points
+// there, and its level), and each river mouth's delta (where its apex and the coast are, and how far its lobe reaches).
+// Each array is
 // differenced along the faces' rows (smooth land and the open sea leave runs of small numbers) and split into its bytes'
 // planes, then compressed together (Oodle). Its name is the fingerprint of what made it (SlonkLand::Fingerprint), and
 // the oldest are let go of past a size the game sets.
@@ -25,7 +26,7 @@ namespace
 {
 	/** The model's own version: raised whenever the rock's rules, the wear or this format change, so a model kept by an
 	 *  older game is made again rather than read. */
-	constexpr uint32 LandCacheVersion = 8;
+	constexpr uint32 LandCacheVersion = 9;
 	constexpr uint32 LandCacheMagic = 0x4D4C4C53;	// "SLLM"
 
 	/** The flow's steps: a 1024th of a doubling above a hundredth of a cell's rain. */
@@ -211,6 +212,14 @@ void SlonkLand::Pack(const FLandModel& M, uint64 Fp, TArray<uint8>& Out)
 		};
 		PutShores(M.ShoreRank.Num() > 0, M.ShoreBits, M.ShoreMasks, M.ShoreLevels);
 		PutShores(M.ShoreRank.Num() > 0 && M.ShoreRank2.Num() > 0, M.ShoreBits2, M.ShoreMasks2, M.ShoreLevels2);
+		// The rivers' mouths that build deltas: how many, each one's cell and its record.
+		const int32 NM = M.MouthCells.Num() == M.MouthRecords.Num() ? M.MouthCells.Num() : 0;
+		Raw.Append((const uint8*)&NM, sizeof(NM));
+		if (NM > 0)
+		{
+			Raw.Append((const uint8*)M.MouthCells.GetData(), NM * sizeof(int32));
+			Raw.Append((const uint8*)M.MouthRecords.GetData(), NM * sizeof(uint32));
+		}
 	}
 	FLandCacheHeader Hd;
 	Hd.Fingerprint = Fp; Hd.N = N; Hd.DeltaStep = M.DeltaStep; Hd.RadiusCm = M.RadiusCm; Hd.RawSize = Raw.Num();
@@ -314,14 +323,27 @@ bool SlonkLand::Unpack(const TArray<uint8>& In, uint64 Fp, FLandModel& M)
 			At += 8 * (int64)NW + 10 * (int64)NS;
 			return true;
 		};
-		if (!GetShores(L.ShoreBits, L.ShoreMasks, L.ShoreLevels) || !GetShores(L.ShoreBits2, L.ShoreMasks2, L.ShoreLevels2) || At != (int64)Hd.RawSize) { return false; }
+		if (!GetShores(L.ShoreBits, L.ShoreMasks, L.ShoreLevels) || !GetShores(L.ShoreBits2, L.ShoreMasks2, L.ShoreLevels2)) { return false; }
+		// (The mouths: their cells in order, each a cell of the model; UpdateWater lets go of any that are not river cells.)
+		int32 NM = 0;
+		if ((int64)Hd.RawSize < At + (int64)sizeof(int32)) { return false; }
+		FMemory::Memcpy(&NM, Raw.GetData() + At, sizeof(NM));
+		At += sizeof(int32);
+		if (NM < 0 || NM > NC || (int64)Hd.RawSize != At + 8 * (int64)NM) { return false; }
+		L.MouthCells.SetNumUninitialized(NM);
+		L.MouthRecords.SetNumUninitialized(NM);
+		if (NM > 0)
+		{
+			FMemory::Memcpy(L.MouthCells.GetData(), Raw.GetData() + At, NM * sizeof(int32));
+			FMemory::Memcpy(L.MouthRecords.GetData(), Raw.GetData() + At + NM * sizeof(int32), NM * sizeof(uint32));
+		}
 	}
 	L.UpdateMips();
-	const int32 Records = L.RiverKnots.Num(), Shores = L.ShoreMasks.Num(), Shores2 = L.ShoreMasks2.Num();
+	const int32 Records = L.RiverKnots.Num(), Shores = L.ShoreMasks.Num(), Shores2 = L.ShoreMasks2.Num(), Mouths = L.MouthCells.Num();
 	L.UpdateWater();
 	// (A record for each river cell, or none, and for each cell its shores mark: a model whose rivers or shores and records
 	// disagree is not this model.)
-	if ((Records > 0 && L.RiverKnots.Num() != Records) || L.ShoreMasks.Num() != Shores || L.ShoreMasks2.Num() != Shores2) { return false; }
+	if ((Records > 0 && L.RiverKnots.Num() != Records) || L.ShoreMasks.Num() != Shores || L.ShoreMasks2.Num() != Shores2 || L.MouthCells.Num() != Mouths) { return false; }
 	M = MoveTemp(L);
 	return true;
 }

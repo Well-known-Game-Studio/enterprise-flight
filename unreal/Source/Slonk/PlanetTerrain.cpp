@@ -931,11 +931,13 @@ namespace SlonkTerrain
 		// Its lakes and rivers, where the model holds them (FLandModel::WaterAt), as fine as the sample asked: the valleys
 		// eased to their floodplains, the channels cut, and the water's level where it stands.
 		FLandWater LandWater;
+		bool bRaisedFromSea = false;
 		if (P.Land.IsValid() && P.Land->HasWater() && !P.bAirless)
 		{
 			const double Before = HeightCm;
 			LandWater = P.Land->WaterAt(Dir, AskedWavelengthCm, HeightCm);
 			HeightCm = LandWater.GroundCm;
+			bRaisedFromSea = Before < 0.0 && HeightCm >= 0.0;
 			Banks = FMath::Max(Banks, (double)LandWater.Banks);
 			// (In a valley of the model's rivers, or a lake's, the field's own canyon river gives way: its water stands a fixed
 			// height over a bed the model has reshaped, and would float over the fill.)
@@ -994,10 +996,12 @@ namespace SlonkTerrain
 			Snow = P.bAirless || P.bLava || P.SnowlineCm <= 0.0 ? 0.0 : SmoothStep(Line - Band, Line + 2.0 * Band, Hs);
 		}
 		Out.Ice = (float)FMath::Clamp(FMath::Max(Polar, Snow) * (P.bLava ? 0.0 : 1.0), 0.0, 1.0);
-		Out.Rock = (float)FMath::Clamp(FMath::Max(MtnMask * Mtn * 2.5 + Wall + CraterShade * 0.5, CapTop * 0.6), 0.0, 1.0);
+		// (Land a river's water raised out of the sea, as a delta's plain, is its sediment, not the sea floor's rock.)
+		const double Laid = bRaisedFromSea ? FMath::Clamp(Banks, 0.0, 1.0) : 0.0;
+		Out.Rock = (float)(FMath::Clamp(FMath::Max(MtnMask * Mtn * 2.5 + Wall + CraterShade * 0.5, CapTop * 0.6), 0.0, 1.0) * (1.0 - Laid));
 		Out.Wet = (float)Wet;
 		Out.Canyon = (float)FMath::Clamp(Carve, 0.0, 1.0);
-		Out.Wall = (float)FMath::Clamp(Wall, 0.0, 1.0);
+		Out.Wall = (float)(FMath::Clamp(Wall, 0.0, 1.0) * (1.0 - Laid));
 		Out.CutCm = (float)(Cut * P.ReliefCm);
 		Out.Table = (float)FMath::Clamp(Tableland, 0.0, 1.0);
 		Out.Crater = (float)FMath::Clamp(CraterShade, 0.0, 1.0);

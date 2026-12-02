@@ -145,6 +145,12 @@ struct SLONK_API FLandModel
 	 *  upper knot's level to just above there, falls so far over about its own width, and runs on down from there to its
 	 *  lower knot. Empty: none. */
 	TArray<uint32> RiverFalls;
+	/** After the wear (SlonkLand::CarveRivers): the river cells whose reach runs out into the sea and builds land there (a
+	 *  delta), in cell order, and each one's record: where along its course its delta's apex is, where its course meets the
+	 *  coast (bits 0-7 and 8-15, 255ths of the reach), how far its lobe reaches from the apex (bits 16-29, in 50 m), and its
+	 *  kind (bits 30-31: 1 a delta). Empty: none. */
+	TArray<int32> MouthCells;
+	TArray<uint32> MouthRecords;
 	/** Made by UpdateWater: whether each cell carries a river (a bit a cell, 64 cells a word), the river cells before each
 	 *  word, and how many there are. */
 	TArray<uint64> RiverBits;
@@ -283,6 +289,8 @@ struct SLONK_API FLandModel
 	/** A river cell's fall (RiverFalls; 0: none), and half the way its water falls over, as a share of its
 	 *  reach (half its width, and 10 m at the least). */
 	uint32 RiverFall(int32 C) const;
+	/** A river cell's mouth record (MouthRecords; 0: none). */
+	uint32 MouthOf(int32 C) const;
 	double RiverFallHalfT(int32 C) const;
 	static double RecordFillSlope(uint64 Record);
 	/** A lake's share of the four points of its shore about a direction (bilinear: where it passes LakeEdge, its water
