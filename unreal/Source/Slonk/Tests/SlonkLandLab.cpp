@@ -1,0 +1,640 @@
+// Slonk - the land lab: a world's land as its rock, its wear and its water make it, looked at without the game. One world
+// (the land tests' Earth, at the game's grid) is made and worn as the game makes it, and its places of interest are
+// picked out of the model: its greatest river mouths and some more, falls, lakes and their lips, rivers' meetings, great
+// rivers on the flats. Each is sampled off the field at full detail about it, as the game meshes
+// it, and drawn twice: as a map from above (the land lit by the sun, contoured, its water by its depth) and as a view
+// across it from a little above (a ray cast over a wider square of the same samples, lit and shadowed by a sun, the
+// water reflecting the sky, hazed with distance, the world curving away). A card of the world's rivers and lakes against
+// the Earth's is written beside them. A run's pictures go to Saved/LandLab/latest, the run before's to prev, so every
+// change has its before and after. Under "Lab.Land." (not "Slonk.": it writes pictures, and is run on its own:
+// tools/run_tests.sh Lab.Land).
+
+#include "Misc/AutomationTest.h"
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Async/ParallelFor.h"
+#include "ImageUtils.h"
+#include "../LandModel.h"
+#include "../PlanetTerrain.h"
+#include "../WorldGenome.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace SlonkLandLab
+{
+	/** The land tests' Earth (SlonkLandTests.cpp's LandTestEarth), with water. */
+	FPlanetTerrainParams LabEarth()
+	{
+		FPlanetTerrainParams P;
+		P.Seed = FVector(3.1, 7.7, 1.3);
+		P.RadiusCm = 6.371e8;
+		P.ReliefCm = SlonkTerrain::ReliefForRadius(0.0016, P.RadiusCm);
+		P.OceanDepthCm = SlonkTerrain::ReliefForRadius(0.0008, P.RadiusCm);
+		P.Mountains = 0.6f; P.Moisture = 0.55f; P.SnowlineCm = 5.0e5;
+		P.Crust = (uint8)ECrust::Continental;
+		P.Solvent = (uint8)ESolvent::Water;
+		return P;
+	}
+
+	/** A place to look at: about a direction, a square so wide, looked at from a little above along a way across it. */
+	struct FPlace
+	{
+		FString Name, Caption;
+		FVector Dir = FVector::ZAxisVector;
+		double ExtentCm = 1.0e6;
+		FVector Look = FVector::ZeroVector;	// the way the view looks, on the sphere at Dir (zero: from the sun's side)
+		double ElevDeg = 30.0;
+	};
+
+	/** The field sampled on a square about a direction: S x S samples Ds apart, in the plane tangent there (E1 east, E2
+	 *  north), the sample at (i, j) at (-Half + (i + 0.5) Ds, -Half + (j + 0.5) Ds). */
+	struct FGrid
+	{
+		int32 S = 0;
+		double Ds = 0.0, Half = 0.0, RadiusCm = 1.0;
+		FVector C, E1, E2;
+		TArray<float> Ground, Top, River, Rock, Wet, Ice;
+		TArray<uint8> Water;
+	};
+
+	FGrid SampleGrid(const FPlanetTerrainParams& P, const FVector& Centre, double ExtentCm, int32 S)
+	{
+		FGrid G;
+		G.S = S; G.Half = 0.5 * ExtentCm; G.Ds = ExtentCm / S; G.RadiusCm = P.RadiusCm;
+		G.C = Centre.GetSafeNormal();
+		G.E1 = FVector::CrossProduct(FMath::Abs(G.C.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, G.C).GetSafeNormal();
+		G.E2 = FVector::CrossProduct(G.C, G.E1).GetSafeNormal();
+		const int32 Num = S * S;
+		G.Ground.SetNumUninitialized(Num); G.Top.SetNumUninitialized(Num); G.River.SetNumUninitialized(Num);
+		G.Rock.SetNumUninitialized(Num); G.Wet.SetNumUninitialized(Num); G.Ice.SetNumUninitialized(Num); G.Water.SetNumUninitialized(Num);
+		ParallelFor(S, [&](int32 j)
+		{
+			for (int32 i = 0; i < S; ++i)
+			{
+				const double X = -G.Half + (i + 0.5) * G.Ds, Y = -G.Half + (j + 0.5) * G.Ds;
+				const FVector D = (G.C + (G.E1 * X + G.E2 * Y) / P.RadiusCm).GetSafeNormal();
+				const FPlanetTerrainSample Sm = SlonkTerrain::Sample(P, D, G.Ds);
+				const int32 k = j * S + i;
+				G.Ground[k] = (float)Sm.GroundCm;
+				G.Top[k] = (float)(Sm.bWater ? FMath::Max(Sm.WaterCm, Sm.GroundCm) : Sm.HeightCm);
+				G.Water[k] = Sm.bWater ? 1 : 0;
+				G.River[k] = Sm.River; G.Rock[k] = Sm.Rock; G.Wet[k] = Sm.Wet; G.Ice[k] = Sm.Ice;
+			}
+		});
+		return G;
+	}
+
+	/** A grid's value at a place in its plane, bilinearly, clamped to its square. */
+	float At(const FGrid& G, const TArray<float>& A, double X, double Y)
+	{
+		const double Fx = FMath::Clamp((X + G.Half) / G.Ds - 0.5, 0.0, G.S - 1.001), Fy = FMath::Clamp((Y + G.Half) / G.Ds - 0.5, 0.0, G.S - 1.001);
+		const int32 I = (int32)Fx, J = (int32)Fy;
+		const double U = Fx - I, V = Fy - J;
+		const int32 K = J * G.S + I;
+		return (float)FMath::Lerp(FMath::Lerp((double)A[K], (double)A[K + 1], U), FMath::Lerp((double)A[K + G.S], (double)A[K + G.S + 1], U), V);
+	}
+
+	/** The colour of the ground or the water at a sample (linear). */
+	FVector3f Albedo(const FGrid& G, int32 K)
+	{
+		if (G.Water[K])
+		{
+			const double Depth = FMath::Max((double)G.Top[K] - (double)G.Ground[K], 0.0) / 100.0;
+			const float Deep = (float)(1.0 - FMath::Exp(-Depth / 12.0));
+			return FMath::Lerp(FVector3f(0.10f, 0.30f, 0.32f), FVector3f(0.01f, 0.06f, 0.14f), Deep);
+		}
+		const float H = G.Top[K] / 100.f;
+		FVector3f C = FMath::Lerp(FVector3f(0.50f, 0.42f, 0.28f), FVector3f(0.16f, 0.28f, 0.09f), FMath::Clamp(G.Wet[K], 0.f, 1.f));
+		C = FMath::Lerp(C, FVector3f(0.68f, 0.60f, 0.43f), FMath::SmoothStep(3.0f, 0.5f, H));
+		C = FMath::Lerp(C, FVector3f(0.38f, 0.36f, 0.33f), FMath::Clamp(G.Rock[K], 0.f, 1.f));
+		C = FMath::Lerp(C, FVector3f(0.86f, 0.88f, 0.92f), FMath::Clamp(G.Ice[K], 0.f, 1.f));
+		return C;
+	}
+
+	/** The upward normal of the top of the ground or water at a sample, from its neighbours. */
+	FVector Normal(const FGrid& G, int32 I, int32 J)
+	{
+		auto T = [&G](int32 Ii, int32 Jj) { return (double)G.Top[FMath::Clamp(Jj, 0, G.S - 1) * G.S + FMath::Clamp(Ii, 0, G.S - 1)]; };
+		const double Dx = (T(I + 1, J) - T(I - 1, J)) / (2.0 * G.Ds), Dy = (T(I, J + 1) - T(I, J - 1)) / (2.0 * G.Ds);
+		return FVector(-Dx, -Dy, 1.0).GetSafeNormal();
+	}
+
+	FColor ToSrgb(const FVector3f& C)
+	{
+		auto Q = [](float V) { return (uint8)FMath::Clamp(FMath::RoundToInt32(255.f * FMath::Pow(FMath::Clamp(V, 0.f, 1.f), 1.f / 2.2f)), 0, 255); };
+		return FColor(Q(C.X), Q(C.Y), Q(C.Z), 255);
+	}
+
+	void SavePng(const TArray<FColor>& Px, int32 W, int32 H, const FString& Path)
+	{
+		TArray64<uint8> Png;
+		FImageUtils::PNGCompressImageArray(W, H, TArrayView64<const FColor>(Px.GetData(), Px.Num()), Png);
+		FFileHelper::SaveArrayToFile(Png, *Path);
+	}
+
+	/** The map: from above, north up, lit from the north-west, contoured (the step by the relief), with a scale bar. */
+	void WriteMap(const FGrid& G, const FString& Path)
+	{
+		const int32 S = G.S;
+		float Lo = TNumericLimits<float>::Max(), Hi = -TNumericLimits<float>::Max();
+		for (int32 K = 0; K < S * S; ++K) { if (!G.Water[K]) { Lo = FMath::Min(Lo, G.Top[K]); Hi = FMath::Max(Hi, G.Top[K]); } }
+		const double Relief = Hi > Lo ? (Hi - Lo) / 100.0 : 0.0;
+		const double Step = 100.0 * (Relief < 20.0 ? 1.0 : Relief < 100.0 ? 5.0 : Relief < 500.0 ? 20.0 : 100.0);
+		const FVector Sun = FVector(-0.5, 0.5, 0.707).GetSafeNormal();
+		TArray<FColor> Px;
+		Px.SetNumUninitialized(S * S);
+		ParallelFor(S, [&](int32 j)
+		{
+			for (int32 i = 0; i < S; ++i)
+			{
+				const int32 K = j * S + i;
+				const double Shade = FMath::Max(FVector::DotProduct(Normal(G, i, j), Sun), 0.0);
+				FVector3f C = Albedo(G, K) * (float)(G.Water[K] ? 0.85 + 0.15 * Shade : 0.3 + 0.9 * Shade);
+				if (!G.Water[K] && i + 1 < S && j + 1 < S)
+				{
+					const int64 B = (int64)FMath::FloorToDouble(G.Top[K] / Step);
+					if ((!G.Water[K + 1] && (int64)FMath::FloorToDouble(G.Top[K + 1] / Step) != B) || (!G.Water[K + S] && (int64)FMath::FloorToDouble(G.Top[K + S] / Step) != B)) { C *= 0.72f; }
+				}
+				// (North up: the grid's last row at the picture's top.)
+				Px[(S - 1 - j) * S + i] = ToSrgb(C);
+			}
+		});
+		// A scale bar: a round length about a fifth of the square, along the foot.
+		const double Want = 2.0 * G.Half / 5.0;
+		double Bar = 1.0e4;
+		for (const double L : { 1.0e4, 2.0e4, 5.0e4, 1.0e5, 2.0e5, 5.0e5, 1.0e6, 2.0e6, 5.0e6, 1.0e7 }) { if (L <= Want) { Bar = L; } }
+		const int32 Len = FMath::RoundToInt32(Bar / G.Ds);
+		for (int32 y = S - 14; y < S - 8; ++y)
+		{
+			for (int32 x = 10; x < 10 + Len && x < S; ++x) { Px[y * S + x] = (y == S - 14 || y == S - 9) ? FColor::Black : FColor::White; }
+		}
+		SavePng(Px, S, S, Path);
+	}
+
+	/** The view: a ray cast from a little above over the grid's top, the world curving away under it; lit by a sun from
+	 *  behind and to one side of the view, shadowed, the water reflecting the sky with a glint of the sun, hazed. */
+	void WriteView(const FGrid& G, const FVector2D& Look, double ElevDeg, double DistCm, const FString& Path, int32 W, int32 H)
+	{
+		const double Curve = 1.0 / (2.0 * G.RadiusCm);
+		auto TopAt = [&G, Curve](double X, double Y) { return (double)At(G, G.Top, X, Y) - (X * X + Y * Y) * Curve; };
+		float MaxTop = -TNumericLimits<float>::Max();
+		for (const float T : G.Top) { MaxTop = FMath::Max(MaxTop, T); }
+		const FVector Target(0.0, 0.0, TopAt(0.0, 0.0));
+		const FVector2D L2 = Look.GetSafeNormal();
+		const double El = FMath::DegreesToRadians(ElevDeg);
+		const FVector Fwd = FVector(L2.X * FMath::Cos(El), L2.Y * FMath::Cos(El), -FMath::Sin(El)).GetSafeNormal();
+		const FVector Cam = Target - Fwd * DistCm;
+		const FVector Right = FVector::CrossProduct(Fwd, FVector::ZAxisVector).GetSafeNormal();
+		const FVector Up = FVector::CrossProduct(Right, Fwd);
+		// (The sun behind the view and to its left, 28 degrees up: low enough for the land's shape to read.)
+		const double SunAz = FMath::Atan2(L2.Y, L2.X) + FMath::DegreesToRadians(150.0), SunEl = FMath::DegreesToRadians(28.0);
+		const FVector Sun(FMath::Cos(SunEl) * FMath::Cos(SunAz), FMath::Cos(SunEl) * FMath::Sin(SunAz), FMath::Sin(SunEl));
+		const double TanHalf = FMath::Tan(FMath::DegreesToRadians(30.0));
+		const FVector3f Zenith(0.22f, 0.42f, 0.78f), Horizon(0.62f, 0.72f, 0.86f);
+		auto SkyAt = [&](const FVector& D) { return FMath::Lerp(Horizon, Zenith, (float)FMath::Clamp(D.Z * 3.0, 0.0, 1.0)); };
+		const double Haze = 8.0 * G.Half;
+		TArray<FColor> Px;
+		Px.SetNumUninitialized(W * H);
+		ParallelFor(H, [&](int32 y)
+		{
+			for (int32 x = 0; x < W; ++x)
+			{
+				const double U = (2.0 * (x + 0.5) / W - 1.0) * TanHalf, V = (1.0 - 2.0 * (y + 0.5) / H) * TanHalf * H / W;
+				const FVector D = (Fwd + Right * U + Up * V).GetSafeNormal();
+				FVector3f Col = SkyAt(D);
+				// March over the square from where the ray comes into it to where it leaves, more coarsely high over the
+				// ground; a hit found to a hundredth of a step.
+				double TIn = 0.0, TOut = 1.0e30;
+				for (int32 Ax = 0; Ax < 2; ++Ax)
+				{
+					const double O = Ax == 0 ? Cam.X : Cam.Y, Dd = Ax == 0 ? D.X : D.Y;
+					if (FMath::Abs(Dd) < 1.0e-12) { if (FMath::Abs(O) > G.Half) { TOut = -1.0; } continue; }
+					double A = (-G.Half - O) / Dd, B = (G.Half - O) / Dd;
+					if (A > B) { Swap(A, B); }
+					TIn = FMath::Max(TIn, A); TOut = FMath::Min(TOut, B);
+				}
+				double Tm = TIn, Prev = TIn;
+				bool bHit = false;
+				for (int32 Steps = 0; Steps < 8000 && Tm < TOut; ++Steps)
+				{
+					const FVector Pt = Cam + D * Tm;
+					if (Pt.Z > MaxTop + 100.0 && D.Z >= 0.0) { break; }
+					const double Gap = Pt.Z - TopAt(Pt.X, Pt.Y);
+					if (Gap < 0.0)
+					{
+						double A = Prev, B = Tm;
+						for (int32 k = 0; k < 7; ++k) { const double Mid = 0.5 * (A + B); const FVector Pm = Cam + D * Mid; if (Pm.Z - TopAt(Pm.X, Pm.Y) < 0.0) { B = Mid; } else { A = Mid; } }
+						Tm = B; bHit = true; break;
+					}
+					Prev = Tm;
+					Tm += FMath::Clamp(0.3 * Gap, 0.5 * G.Ds, 16.0 * G.Ds);
+				}
+				if (bHit)
+				{
+					const FVector Pt = Cam + D * Tm;
+					const int32 I = FMath::Clamp((int32)((Pt.X + G.Half) / G.Ds), 0, G.S - 1), J = FMath::Clamp((int32)((Pt.Y + G.Half) / G.Ds), 0, G.S - 1);
+					const int32 K = J * G.S + I;
+					const FVector N = Normal(G, I, J);
+					// (In the sun's light, or in the shadow of the ground between.)
+					double Lit = 1.0;
+					{
+						FVector Q = Pt + N * 50.0;
+						for (int32 s = 0; s < 160; ++s)
+						{
+							Q += Sun * (1.5 * G.Ds);
+							if (FMath::Abs(Q.X) > G.Half || FMath::Abs(Q.Y) > G.Half || Q.Z > MaxTop + 100.0) { break; }
+							if (Q.Z < TopAt(Q.X, Q.Y)) { Lit = 0.0; break; }
+						}
+					}
+					const FVector3f A = Albedo(G, K);
+					if (G.Water[K])
+					{
+						const FVector Wn = FVector::ZAxisVector;
+						const double CosV = FMath::Clamp(-FVector::DotProduct(D, Wn), 0.0, 1.0);
+						const float Fres = (float)(0.02 + 0.98 * FMath::Pow(1.0 - CosV, 5.0));
+						const FVector R = D - 2.0 * FVector::DotProduct(D, Wn) * Wn;
+						const float Glint = (float)(FMath::Pow(FMath::Max(FVector::DotProduct(R, Sun), 0.0), 300.0) * 3.0 * Lit);
+						Col = FMath::Lerp(A * (float)(0.35 + 0.65 * Lit * FMath::Max(Sun.Z, 0.0)), SkyAt(R), Fres) + FVector3f(Glint);
+					}
+					else
+					{
+						const double Diff = FMath::Max(FVector::DotProduct(N, Sun), 0.0) * Lit;
+						Col = A * (FVector3f(0.30f, 0.34f, 0.42f) + FVector3f(1.05f, 1.0f, 0.92f) * (float)Diff);
+					}
+					const float Fog = (float)(0.6 * (1.0 - FMath::Exp(-Tm / Haze)));
+					Col = FMath::Lerp(Col, Horizon, Fog);
+				}
+				Px[y * W + x] = ToSrgb(Col);
+			}
+		});
+		SavePng(Px, W, H, Path);
+	}
+
+	/** Least squares slope of Y on X. */
+	double Slope(const TArray<double>& Xs, const TArray<double>& Ys)
+	{
+		const int32 N = FMath::Min(Xs.Num(), Ys.Num());
+		if (N < 3) { return 0.0; }
+		double Mx = 0.0, My = 0.0;
+		for (int32 i = 0; i < N; ++i) { Mx += Xs[i]; My += Ys[i]; }
+		Mx /= N; My /= N;
+		double Sxy = 0.0, Sxx = 0.0;
+		for (int32 i = 0; i < N; ++i) { Sxy += (Xs[i] - Mx) * (Ys[i] - My); Sxx += (Xs[i] - Mx) * (Xs[i] - Mx); }
+		return Sxx > 0.0 ? Sxy / Sxx : 0.0;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkLandLabAtlas, "Lab.Land.Atlas", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
+{
+	using namespace SlonkLandLab;
+	const double T0 = FPlatformTime::Seconds();
+	const FPlanetTerrainParams P = LabEarth();
+	const int32 N = 512, NC = 6 * N * N;
+	const double CellCm = P.RadiusCm * UE_DOUBLE_PI / (2.0 * N);
+	TSharedRef<FLandModel, ESPMode::ThreadSafe> M = SlonkLand::Build(P, N);
+	SlonkLand::Erode(*M, P);
+	const double T1 = FPlatformTime::Seconds();
+	FPlanetTerrainParams Wet = P; Wet.Land = M;
+	// (The same land without its water, for what the water built.)
+	TSharedRef<FLandModel, ESPMode::ThreadSafe> Bare = MakeShared<FLandModel, ESPMode::ThreadSafe>(*M);
+	Bare->WaterNear.Reset();
+	FPlanetTerrainParams Dry = P; Dry.Land = Bare;
+
+	// The run before's pictures kept as the before.
+	const FString Root = FPaths::ProjectSavedDir() / TEXT("LandLab"), Out = Root / TEXT("latest"), Prev = Root / TEXT("prev");
+	IFileManager& Fm = IFileManager::Get();
+	if (Fm.DirectoryExists(*Out))
+	{
+		Fm.DeleteDirectory(*Prev, false, true);
+		Fm.Move(*Prev, *Out, true, true);
+	}
+	Fm.MakeDirectory(*Out, true);
+
+	auto Scatter = [NC](int64 K) { return (int32)((K * 1000003LL) % NC); };
+	auto Tangent = [](const FVector& At, const FVector& Way) { return (Way - At * FVector::DotProduct(Way, At)).GetSafeNormal(1.0e-30); };
+	TArray<FPlace> Places;
+
+	// ---- river mouths into the sea: the three greatest, and three scattered ----
+	{
+		TArray<int32> Ms;
+		for (int32 C = 0; C < NC; ++C)
+		{
+			if (!M->IsRiver(C) || M->Lake[C] >= 100.f) { continue; }
+			const int32 R = M->DownOf(C);
+			if (M->DownOf(R) < 0 && M->Surface[R] <= 0.f && M->Lake[R] < 100.f && M->DischargeM3s(C) >= 200.0) { Ms.Add(C); }
+		}
+		Ms.Sort([&](int32 A, int32 B) { return M->DischargeM3s(A) > M->DischargeM3s(B); });
+		TArray<int32> Pick;
+		for (int32 k = 0; k < FMath::Min(3, Ms.Num()); ++k) { Pick.Add(k); }
+		for (int32 k = 1; k <= 3 && Ms.Num() > 12; ++k) { Pick.AddUnique((k * Ms.Num()) / 4); }
+		for (const int32 k : Pick)
+		{
+			const int32 C = Ms[k];
+			// (About where its course first runs over the sea, the land without its water.)
+			double Tc = 1.0;
+			for (int32 q = 0; q <= 64; ++q) { if (SlonkTerrain::SampleStructure(Dry, M->RiverPoint(C, q / 64.0), 0.0).HeightCm < 0.0) { Tc = q / 64.0; break; } }
+			const FVector At = M->RiverPoint(C, Tc);
+			const FVector Way = Tangent(At, M->RiverPoint(C, FMath::Min(Tc + 0.02, 1.0)) - M->RiverPoint(C, FMath::Max(Tc - 0.02, 0.0)));
+			FPlace Pl;
+			Pl.Name = FString::Printf(TEXT("mouth_%d"), C);
+			Pl.Caption = FString::Printf(TEXT("a river into the sea, %.0f m3/s"), M->DischargeM3s(C));
+			Pl.Dir = At; Pl.ExtentCm = 1.2e6;
+			Pl.Look = Tangent(At, -Way + FVector::CrossProduct(At, Way) * 0.6);	// (from the sea and a little aside, looking up the river)
+			Pl.ElevDeg = 28.0;
+			Places.Add(Pl);
+		}
+	}
+	// ---- falls: the two highest, and two scattered ----
+	{
+		struct FFall { int32 C; double Tf, H; };
+		TArray<FFall> Fs;
+		for (int32 C = 0; C < NC; ++C)
+		{
+			const uint32 Fl = M->RiverFall(C);
+			if (Fl == 0) { continue; }
+			const int32 R = M->DownOf(C);
+			const double Tf = ((((Fl >> 8) & 7) + (Fl & 0xFF) / 256.0)) / 8.0, Hw = 2.0 * M->RiverFallHalfT(C);
+			const double H = M->RiverLevelAt(C, R, FMath::Max(Tf - Hw, 0.0)) - M->RiverLevelAt(C, R, FMath::Min(Tf + Hw, 1.0));
+			if (H >= 3000.0) { Fs.Add({ C, Tf, H }); }
+		}
+		Fs.Sort([](const FFall& A, const FFall& B) { return A.H > B.H; });
+		TArray<int32> Pick;
+		for (int32 k = 0; k < FMath::Min(2, Fs.Num()); ++k) { Pick.Add(k); }
+		for (int32 k = 1; k <= 2 && Fs.Num() > 6; ++k) { Pick.AddUnique((k * Fs.Num()) / 3); }
+		for (const int32 k : Pick)
+		{
+			const FFall& Fa = Fs[k];
+			const FVector At = M->RiverPoint(Fa.C, Fa.Tf);
+			FPlace Pl;
+			Pl.Name = FString::Printf(TEXT("fall_%d"), Fa.C);
+			Pl.Caption = FString::Printf(TEXT("fall, %.0f m, %.0f m3/s"), Fa.H / 100.0, M->DischargeM3s(Fa.C));
+			Pl.Dir = At; Pl.ExtentCm = 3.0e5;
+			Pl.Look = -Tangent(At, M->RiverPoint(Fa.C, FMath::Min(Fa.Tf + 0.01, 1.0)) - At);	// (from downstream, looking up)
+			Pl.ElevDeg = 18.0;
+			Places.Add(Pl);
+		}
+	}
+	// ---- lakes: the two greatest and one scattered, and the lip each runs out over ----
+	{
+		TArray<int32> Comp;
+		Comp.Init(-1, NC);
+		TArray<TArray<int32>> Lakes;
+		for (int32 C = 0; C < NC; ++C)
+		{
+			if (Comp[C] >= 0 || M->Lake[C] < 100.f) { continue; }
+			TArray<int32> Cells, Stack;
+			Stack.Add(C); Comp[C] = Lakes.Num();
+			while (Stack.Num() > 0)
+			{
+				const int32 X = Stack.Pop(EAllowShrinking::No);
+				Cells.Add(X);
+				for (int32 K = 0; K < 8; ++K) { const int32 Nb = M->Neighbour(X, K); if (Comp[Nb] < 0 && M->Lake[Nb] >= 100.f) { Comp[Nb] = Lakes.Num(); Stack.Add(Nb); } }
+			}
+			Lakes.Add(MoveTemp(Cells));
+		}
+		TArray<int32> Ord;
+		for (int32 i = 0; i < Lakes.Num(); ++i) { if (Lakes[i].Num() >= 3) { Ord.Add(i); } }
+		Ord.Sort([&](int32 A, int32 B) { return Lakes[A].Num() > Lakes[B].Num(); });
+		TArray<int32> Pick;
+		for (int32 k = 0; k < FMath::Min(2, Ord.Num()); ++k) { Pick.Add(Ord[k]); }
+		if (Ord.Num() > 10) { Pick.AddUnique(Ord[Ord.Num() / 4]); }
+		for (const int32 i : Pick)
+		{
+			FVector Sum = FVector::ZeroVector;
+			int32 Lip = -1;
+			for (const int32 X : Lakes[i])
+			{
+				Sum += M->CellDir(X / (N * N), X % N, (X % (N * N)) / N);
+				const int32 R = M->DownOf(X);
+				if (R >= 0 && M->Lake[R] < 100.f && M->IsRiver(X)) { Lip = X; }
+			}
+			FPlace Pl;
+			Pl.Name = FString::Printf(TEXT("lake_%d"), Lakes[i][0]);
+			Pl.Caption = FString::Printf(TEXT("lake, %d cells, its level %.0f m"), Lakes[i].Num(), M->Surface[Lakes[i][0]] / 100.0);
+			Pl.Dir = Sum.GetSafeNormal();
+			Pl.ExtentCm = FMath::Clamp(2.5 * FMath::Sqrt((double)Lakes[i].Num()) * CellCm, 2.0e6, 1.2e7);
+			Pl.ElevDeg = 35.0;
+			Places.Add(Pl);
+			if (Lip >= 0)
+			{
+				const FVector At = M->RiverPoint(Lip, 0.3);
+				FPlace Lp;
+				Lp.Name = FString::Printf(TEXT("lip_%d"), Lip);
+				Lp.Caption = FString::Printf(TEXT("a lake's outflow over its lip, %.0f m3/s"), M->DischargeM3s(Lip));
+				Lp.Dir = At; Lp.ExtentCm = 6.0e5;
+				Lp.Look = Tangent(At, M->RiverPoint(Lip, 0.35) - At);
+				Lp.ElevDeg = 25.0;
+				Places.Add(Lp);
+			}
+		}
+	}
+	// ---- where great rivers meet: two ----
+	{
+		TArray<int32> Js;
+		for (int32 R = 0; R < NC; ++R)
+		{
+			if (!M->IsRiver(R)) { continue; }
+			int32 Big = 0;
+			for (int32 K = 0; K < 8; ++K) { const int32 Nb = M->Neighbour(R, K); Big += M->DownOf(Nb) == R && M->IsRiver(Nb) && M->DischargeM3s(Nb) >= 400.0 ? 1 : 0; }
+			if (Big >= 2) { Js.Add(R); }
+		}
+		Js.Sort([&](int32 A, int32 B) { return M->DischargeM3s(A) > M->DischargeM3s(B); });
+		for (int32 k = 0; k < FMath::Min(2, Js.Num()); ++k)
+		{
+			const int32 R = Js[k * FMath::Max(Js.Num() / 2, 1) % Js.Num()];
+			FPlace Pl;
+			Pl.Name = FString::Printf(TEXT("meet_%d"), R);
+			Pl.Caption = FString::Printf(TEXT("rivers meeting, %.0f m3/s on"), M->DischargeM3s(R));
+			Pl.Dir = M->CellDir(R / (N * N), R % N, (R % (N * N)) / N); Pl.ExtentCm = 1.0e6;
+			Pl.ElevDeg = 35.0;
+			Places.Add(Pl);
+		}
+	}
+	// ---- great rivers on the flats: three scattered ----
+	{
+		int32 Found = 0;
+		for (int64 Kc = 0; Kc < NC && Found < 3; ++Kc)
+		{
+			const int32 C = Scatter(Kc + 17);
+			if (!M->IsRiver(C) || M->DischargeM3s(C) < 1000.0 || M->Lake[C] >= 100.f) { continue; }
+			const int32 R = M->DownOf(C);
+			if (M->Lake[R] >= 100.f || M->DownOf(R) < 0) { continue; }
+			if ((M->Surface[C] - M->Surface[R]) / CellCm > 2.0e-4) { continue; }
+			++Found;
+			const FVector At = M->RiverPoint(C, 0.5);
+			FPlace Pl;
+			Pl.Name = FString::Printf(TEXT("flats_%d"), C);
+			Pl.Caption = FString::Printf(TEXT("a great river on the flats, %.0f m3/s"), M->DischargeM3s(C));
+			Pl.Dir = At; Pl.ExtentCm = 1.2e6;
+			{
+				const FVector Way = Tangent(At, M->RiverPoint(C, 0.55) - At);
+				Pl.Look = Tangent(At, Way + FVector::CrossProduct(At, Way) * 0.9);	// (across the river at an angle, its course reading)
+			}
+			Pl.ElevDeg = 32.0;
+			Places.Add(Pl);
+		}
+	}
+
+	// ---- each place drawn: its map, and its view from a little above (over a square twice as wide) ----
+	FString Index = FString::Printf(TEXT("Land lab: the land tests' Earth, %d x %d x 6 cells, worn in %.1f s\n"), N, N, T1 - T0);
+	for (int32 k = 0; k < Places.Num(); ++k)
+	{
+		const FPlace& Pl = Places[k];
+		const FString Stem = FString::Printf(TEXT("%02d_%s"), k, *Pl.Name);
+		const FGrid Map = SampleGrid(Wet, Pl.Dir, Pl.ExtentCm, 512);
+		WriteMap(Map, Out / (Stem + TEXT("_map.png")));
+		const FGrid Wide = SampleGrid(Wet, Pl.Dir, 2.0 * Pl.ExtentCm, 640);
+		FVector2D Look(FVector::DotProduct(Pl.Look, Wide.E1), FVector::DotProduct(Pl.Look, Wide.E2));
+		if (Look.IsNearlyZero()) { Look = FVector2D(0.6, 0.8); }
+		WriteView(Wide, Look, Pl.ElevDeg, 0.6 * Pl.ExtentCm, Out / (Stem + TEXT("_view.png")), 1280, 720);
+		Index += FString::Printf(TEXT("%s: %s; %.1f km across; dir:%.6f,%.6f,%.6f\n"), *Stem, *Pl.Caption, Pl.ExtentCm / 1.0e5, Pl.Dir.X, Pl.Dir.Y, Pl.Dir.Z);
+	}
+	const double T2 = FPlatformTime::Seconds();
+
+	// ---- the card: the world's rivers and lakes against the Earth's ----
+	FString Card;
+	{
+		// (The order the water runs in, every cell after all that drain to it; each river cell's drainage in cells and its
+		// longest course to there.)
+		TArray<int32> Order, Ins;
+		Ins.SetNumZeroed(NC);
+		for (int32 C = 0; C < NC; ++C) { const int32 R = M->DownOf(C); if (R >= 0) { ++Ins[R]; } }
+		for (int32 C = 0; C < NC; ++C) { if (Ins[C] == 0) { Order.Add(C); } }
+		for (int32 h = 0; h < Order.Num(); ++h) { const int32 R = M->DownOf(Order[h]); if (R >= 0 && --Ins[R] == 0) { Order.Add(R); } }
+		TArray<double> Area, Length;
+		Area.Init(1.0, NC); Length.Init(0.0, NC);
+		TArray<int32> Strahler, Tops;
+		Strahler.Init(0, NC); Tops.Init(0, NC);
+		for (const int32 C : Order)
+		{
+			const int32 R = M->DownOf(C);
+			if (M->IsRiver(C) && Strahler[C] == 0) { Strahler[C] = 1; }
+			if (R < 0) { continue; }
+			Area[R] += Area[C];
+			const double Step = FMath::Acos(FMath::Clamp(FVector::DotProduct(M->CellDir(C / (N * N), C % N, (C % (N * N)) / N), M->CellDir(R / (N * N), R % N, (R % (N * N)) / N)), -1.0, 1.0)) * P.RadiusCm;
+			Length[R] = FMath::Max(Length[R], Length[C] + Step);
+			if (M->IsRiver(C) && M->IsRiver(R))
+			{
+				if (Strahler[C] > Tops[R]) { Tops[R] = Strahler[C]; Strahler[R] = Strahler[C]; }
+				else if (Strahler[C] == Tops[R] && Strahler[C] > 0) { Strahler[R] = Strahler[C] + 1; }
+			}
+		}
+		// Hack's law: a river's longest course against the land it drains, L ~ A^h (the Earth's h 0.5 to 0.6).
+		TArray<double> LogA, LogL;
+		for (int32 C = 0; C < NC; ++C) { if (M->IsRiver(C) && Area[C] >= 30.0 && Length[C] > 0.0) { LogA.Add(FMath::Loge(Area[C] * CellCm * CellCm / 1.0e10)); LogL.Add(FMath::Loge(Length[C] / 1.0e5)); } }
+		const double Hack = Slope(LogA, LogL);
+		// Horton's ratio: how many streams of each order to the next (the Earth's 3 to 5), counting each stream where it
+		// ends (runs into a greater one, a lake or the sea).
+		TArray<int32> Streams;
+		Streams.Init(0, 16);
+		for (int32 C = 0; C < NC; ++C)
+		{
+			if (!M->IsRiver(C)) { continue; }
+			const int32 R = M->DownOf(C);
+			const bool bEnds = R < 0 || !M->IsRiver(R) || Strahler[R] != Strahler[C];
+			if (bEnds) { ++Streams[FMath::Clamp(Strahler[C], 0, 15)]; }
+		}
+		double RbSum = 0.0; int32 RbN = 0; FString RbS;
+		for (int32 w = 1; w < 15; ++w)
+		{
+			if (Streams[w] > 0) { RbS += FString::Printf(TEXT(" %d"), Streams[w]); }
+			if (Streams[w] >= 5 && Streams[w + 1] >= 1) { RbSum += (double)Streams[w] / Streams[w + 1]; ++RbN; }
+		}
+		// The lakes' sizes: how many as large as so many cells and more, N(>A) ~ A^-b (the Earth's b about 1).
+		TArray<int32> Sizes;
+		{
+			TArray<uint8> Seen;
+			Seen.SetNumZeroed(NC);
+			for (int32 C = 0; C < NC; ++C)
+			{
+				if (Seen[C] || M->Lake[C] < 100.f) { continue; }
+				int32 Count = 0;
+				TArray<int32> Stack;
+				Stack.Add(C); Seen[C] = 1;
+				while (Stack.Num() > 0)
+				{
+					const int32 X = Stack.Pop(EAllowShrinking::No);
+					++Count;
+					for (int32 K = 0; K < 8; ++K) { const int32 Nb = M->Neighbour(X, K); if (!Seen[Nb] && M->Lake[Nb] >= 100.f) { Seen[Nb] = 1; Stack.Add(Nb); } }
+				}
+				Sizes.Add(Count);
+			}
+		}
+		Sizes.Sort([](int32 A, int32 B) { return A > B; });
+		TArray<double> LogS, LogN;
+		for (int32 i = 0; i < Sizes.Num(); ++i) { if (Sizes[i] >= 2) { LogS.Add(FMath::Loge((double)Sizes[i])); LogN.Add(FMath::Loge((double)(i + 1))); } }
+		const double LakeB = -Slope(LogS, LogN);
+		// River mouths: how each river meets the coast (its way where its course first runs over the sea, the land without
+		// its water) against the way out to open sea from there (of sixteen bearings, the one with the sea furthest, out to
+		// 50 km): the Earth's rivers mostly meet the sea head on; past 60 degrees, a river running along its coast.
+		TArray<double> Angles;
+		int32 MouthsSeen = 0;
+		for (int32 C = 0; C < NC; ++C)
+		{
+			if (!M->IsRiver(C) || M->Lake[C] >= 100.f || M->DischargeM3s(C) < 100.0) { continue; }
+			const int32 R = M->DownOf(C);
+			if (!(M->DownOf(R) < 0 && M->Surface[R] <= 0.f && M->Lake[R] < 100.f)) { continue; }
+			if ((++MouthsSeen) % 8 != 0) { continue; }
+			double Tc = -1.0;
+			for (int32 k = 0; k <= 64 && Tc < 0.0; ++k) { if (SlonkTerrain::SampleStructure(Dry, M->RiverPoint(C, k / 64.0), 0.0).HeightCm < 0.0) { Tc = k / 64.0; } }
+			if (Tc < 0.0) { continue; }
+			const FVector Kp = M->RiverPoint(C, Tc);
+			const FVector Way = Tangent(Kp, M->RiverPoint(C, FMath::Min(Tc + 0.02, 1.0)) - M->RiverPoint(C, FMath::Max(Tc - 0.02, 0.0)));
+			const FVector E1 = FVector::CrossProduct(FMath::Abs(Kp.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, Kp).GetSafeNormal(), E2 = FVector::CrossProduct(Kp, E1);
+			double BestKm = -1.0;
+			FVector Open = FVector::ZeroVector;
+			for (int32 b = 0; b < 16; ++b)
+			{
+				const double Th = b * UE_DOUBLE_PI / 8.0;
+				const FVector Hd = E1 * FMath::Cos(Th) + E2 * FMath::Sin(Th);
+				double Km = 0.0;
+				for (double Dk = 1.0; Dk <= 50.0; Dk += 1.0)
+				{
+					if (SlonkTerrain::SampleStructure(Dry, (Kp + Hd * (Dk * 1.0e5 / P.RadiusCm)).GetSafeNormal(), 0.0).HeightCm >= 0.0) { break; }
+					Km = Dk;
+				}
+				if (Km > BestKm) { BestKm = Km; Open = Hd; }
+			}
+			if (Way.IsNearlyZero() || BestKm <= 0.0) { continue; }
+			Angles.Add(FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Way, Open), -1.0, 1.0))));
+		}
+		Angles.Sort();
+		int32 Along = 0;
+		for (const double A : Angles) { Along += A > 60.0 ? 1 : 0; }
+		auto Med = [](const TArray<double>& V) { return V.Num() ? V[V.Num() / 2] : 0.0; };
+		Card += FString::Printf(TEXT("rivers: %d cells; Hack's law L ~ A^%.2f (the Earth's 0.5 to 0.6)\n"), M->NumRiverCells, Hack);
+		Card += FString::Printf(TEXT("streams by order:%s; Horton's ratio %.2f (the Earth's 3 to 5)\n"), *RbS, RbN ? RbSum / RbN : 0.0);
+		Card += FString::Printf(TEXT("lakes: %d; their sizes N(>A) ~ A^-%.2f (the Earth's about 1)\n"), Sizes.Num(), LakeB);
+		Card += FString::Printf(TEXT("river mouths: of %d looked at, each meeting the coast %.0f degrees off the way out to open sea (the median), %d past 60 (running along their coast)\n"),
+			Angles.Num(), Med(Angles), Along);
+	}
+	const double T3 = FPlatformTime::Seconds();
+	Index += Card;
+	Index += FString::Printf(TEXT("drawn in %.1f s, the card in %.1f s\n"), T2 - T1, T3 - T2);
+	FFileHelper::SaveStringToFile(Index, *(Out / TEXT("index.txt")));
+	// Pages to look at it all: this run's places, each map beside its view; and each beside the run before's.
+	{
+		FString Html = TEXT("<!doctype html><meta charset=utf-8><title>Land lab</title><style>body{font:14px sans-serif;background:#111;color:#ddd;margin:16px}img{width:49%;vertical-align:top}h3{margin:18px 0 6px}pre{color:#9c9}</style>");
+		FString Cmp = Html + TEXT("<h2>Land lab: the run before (left) and this one (right)</h2>");
+		Html += TEXT("<h2>Land lab</h2><pre>") + Card + TEXT("</pre>");
+		for (int32 k = 0; k < Places.Num(); ++k)
+		{
+			const FString Stem = FString::Printf(TEXT("%02d_%s"), k, *Places[k].Name);
+			Html += FString::Printf(TEXT("<h3>%s: %s</h3><img src=\"%s_map.png\"> <img src=\"%s_view.png\">"), *Stem, *Places[k].Caption, *Stem, *Stem);
+			Cmp += FString::Printf(TEXT("<h3>%s: %s</h3><img src=\"../prev/%s_view.png\"> <img src=\"%s_view.png\"><br><img src=\"../prev/%s_map.png\"> <img src=\"%s_map.png\">"), *Stem, *Places[k].Caption, *Stem, *Stem, *Stem, *Stem);
+		}
+		FFileHelper::SaveStringToFile(Html, *(Out / TEXT("index.html")));
+		FFileHelper::SaveStringToFile(Cmp, *(Out / TEXT("compare.html")));
+	}
+	AddInfo(FString::Printf(TEXT("land lab: %d places drawn to %s in %.1f s (the world worn in %.1f s)"), Places.Num(), *Out, T2 - T1, T1 - T0));
+	TArray<FString> Lines;
+	Card.ParseIntoArrayLines(Lines);
+	for (const FString& Ln : Lines) { AddInfo(Ln); }
+	TestTrue(TEXT("the land lab drew its places"), Places.Num() > 5);
+	return true;
+}
+
+#endif
