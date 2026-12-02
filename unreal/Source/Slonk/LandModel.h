@@ -201,8 +201,8 @@ struct SLONK_API FLandModel
 	/** The shapes, one after another (DeltaShape reads one): each a square of cells about its middle, each cell's distance
 	 *  to the sea and the share of it the delta built, and its channels as points with their water's levels. */
 	TArray<uint8> DeltaShapes;
-	/** Made by MarkMouths from the shapes: each one's fields over the cells about what it built (its distance in to the
-	 *  sea, and the share of it built), and where each mouth's begins (-1: none). */
+	/** Made by MarkMouths from the shapes: each one's fields over the cells about what it built and its front (its distance
+	 *  in to the sea, and how far it lies from what it built), and where each mouth's begins (-1: none). */
 	TArray<uint8> DeltaFields;
 	TArray<int32> MouthFields;
 	/** Made by MarkMouths: each mouth's shape's middle and axes (DeltaFrame, three a mouth) and where its first channel takes
@@ -210,6 +210,9 @@ struct SLONK_API FLandModel
 	 *  were grown. */
 	TArray<FVector> MouthFrames;
 	TArray<double> MouthTrunkT;
+	/** Made by MarkMouths: the box in each mouth's shape's plane that its channels' valleys may reach (least along and
+	 *  across, then most, cm; four a mouth), so a sample outside it and its fields is not counted toward its shapes. */
+	TArray<float> MouthChannelBoxes;
 	/** Made by MarkMouths: the cells a shape lies over or beside, in cell order, and beside each the shape's mouth (its
 	 *  index in MouthCells); a cell may be over more than one. */
 	TArray<int32> MouthNearCell;

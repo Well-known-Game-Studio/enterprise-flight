@@ -1525,6 +1525,8 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 		NoFan->UpdateWater();
 		FPlanetTerrainParams Unbuilt = P; Unbuilt.Land = NoFan;
 		TArray<double> FanReach;
+		int32 Outlets = 0, Blocked = 0, FrontSteps = 0, FrontSteep = 0, FrontCliffs = 0;
+		double WorstFront = 0.0;
 		int32 NDeltas = 0, NRuns = 0, NoSea = 0, FanSamples = 0, Drowned = 0, Raised = 0, AtSea = 0, ChannelSamples = 0, OnChannels = 0, Arcs = 0, ArcSteps = 0, Walked = 0, WalkSteps = 0, Gaps = 0, Sheer = 0;
 		double WorstSheer = 0.0, WorstArc = 0.0, WorstRaise = 0.0;
 		int32 Seen = 0;
@@ -1550,7 +1552,9 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 					const FVector D = Sh.Where(FVector2D(-Sh.HalfCm + (k % Sh.G + 0.5) * Sh.CellCm, -Sh.HalfCm + (k / Sh.G + 0.5) * Sh.CellCm), P.RadiusCm);
 					const FPlanetTerrainSample Sw = SlonkTerrain::SampleStructure(Wet, D, 0.0), Su = SlonkTerrain::SampleStructure(Unbuilt, D, 0.0);
 					++FanSamples;
-					Drowned += Sw.HeightCm < -50.0 && Sw.River < 0.02f ? 1 : 0;
+					// (Under the sea, or under any water that is no channel's: a plain the sea stands over, however shallow, is
+					// drowned too.)
+					Drowned += (Sw.HeightCm < -50.0 || Sw.bWater) && Sw.River < 0.02f ? 1 : 0;
 					double Over = Sw.HeightCm - FMath::Max(FMath::Max(Su.HeightCm, SlonkTerrain::SampleStructure(Dry, D, 0.0).HeightCm), Sh.ApexCm);
 					// (Where a neighbour's delta reaches over it too, the higher of their plains.)
 					for (int32 i2 = 0; Over > 100.0 && i2 < M->MouthCells.Num(); ++i2)
@@ -1591,6 +1595,30 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 						Ln.Add(Top(SlonkTerrain::SampleStructure(Wet, D, 0.0)), Top(SlonkTerrain::SampleStructure(Dry, D, 0.0)), Sh.BuiltAt(L) > 0.0 ? 0 : 1);
 					}
 					ArcSteps += Ln.Count(1.0e3, WorstArc, 0);
+					// (Its front: out from half its reach on eight bearings to its reach and 3 km past, at 50 m, the sea's floor
+					// falling no more than 10 m in a step more than the floor without it does: its front meets the floor, not a
+					// cliff over it.)
+					for (int32 b = 0; b < 8; ++b)
+					{
+						const double Th = (b - 3.5) * 0.25;
+						const FVector2D Way2(FMath::Cos(Th), FMath::Sin(Th));
+						double PrevW = 0.0, PrevD = 0.0;
+						bool bFirst = true;
+						for (double R2 = 0.5 * Sh.ReachCm; R2 <= Sh.ReachCm + 3.0e5; R2 += 5.0e3)
+						{
+							const FVector D = Sh.Where(Way2 * R2, P.RadiusCm);
+							const double Wg = SlonkTerrain::SampleStructure(Wet, D, 0.0).GroundCm, Dg = SlonkTerrain::SampleStructure(Dry, D, 0.0).GroundCm;
+							if (!bFirst && Wg < 0.0)
+							{
+								++FrontSteps;
+								const double Excess = FMath::Abs(Wg - PrevW) - FMath::Abs(Dg - PrevD);
+								if (Excess > 1.0e3) { ++FrontSteep; }
+								if (Excess > 2.5e3) { ++FrontCliffs; }
+								WorstFront = FMath::Max(WorstFront, Excess);
+							}
+							PrevW = Wg; PrevD = Dg; bFirst = false;
+						}
+					}
 				}
 			}
 			// (A walk, every 100 m, for two hundred of them scattered over the shapes: down its river's own course from five of
@@ -1642,6 +1670,29 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 				{
 					const double Wd = FMath::Max(0.5 * (Ch.W0 + Ch.W1), 1.0e3);
 					bool bOut = false;
+					// (Its outlet: from its last point on the way it ends, every 20 m out to 2 km, the sea before any dry land
+					// that is no channel's water: no strip of what it built between it and the sea.)
+					// (Not where it parts: an end another channel begins at is no outlet, the water running on down that one.)
+					bool bParts = false;
+					for (const FLandDeltaShape::FChannel& Other : Sh.Channels) { bParts |= &Other != &Ch && Other.P.Num() > 1 && (Other.P[1] - Ch.P.Last()).Size() < 100.0; }
+					// (And only one its shape has run out to the sea: one ending on the land, a river run on that does not reach it,
+					// is counted with those.)
+					if (Ch.P.Num() >= 3 && !bParts && Sh.SdAt(Ch.P.Last()) < 0.0)
+					{
+						++Outlets;
+						const FVector2D Way2 = (Ch.P.Last() - Ch.P[Ch.P.Num() - 2]).GetSafeNormal();
+						for (int32 k = 0; k <= 100; ++k)
+						{
+							const FPlanetTerrainSample So = SlonkTerrain::SampleStructure(Wet, Sh.Where(Ch.P.Last() + Way2 * (k * 2.0e3), P.RadiusCm), 0.0);
+							// (The sea, or a pool: water that is no channel's; its own channel's water, walked on through.)
+							if (So.bWater && So.River < 0.02f && So.HeightCm < 0.0) { break; }
+							if (!So.bWater)
+							{
+								++Blocked;
+								break;
+							}
+						}
+					}
 					for (int32 q = 1; q + 1 < Ch.P.Num() && !bOut; ++q)
 					{
 						const double Len = (Ch.P[q + 1] - Ch.P[q]).Size();
@@ -1664,7 +1715,13 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 			Seen, NDeltas, Pct(FanReach, 0.5), Pct(FanReach, 0.9), Pct(FanReach, 1.0), NRuns, NoSea, Drowned, FanSamples, AtSea, Raised, WorstRaise / 100.0, OnChannels, ChannelSamples, Arcs, ArcSteps, WorstArc / 100.0, Walked, Gaps, WalkSteps, Sheer, WorstSheer / 100.0));
 		TestTrue(TEXT("rivers building deltas into the sea: land over it, never raised over their plain, no step across them, their channels on water"),
 			NDeltas > 10 && Drowned <= FanSamples / 50 && AtSea <= FanSamples / 20 && Raised == 0 && ArcSteps <= Arcs / 20 && OnChannels >= ChannelSamples * 3 / 4);
-		TestTrue(TEXT("every river's shape at its mouth reaching the sea"), Seen > 10 && NoSea <= Seen / 50);
+		AddInfo(FString::Printf(TEXT("of %d of their channels' ends, %d with dry land between them and the sea; out across their fronts, of %d steps of 50 m, %d where the sea's floor falls 10 m and more more than it does without them and %d 25 m and more (the most %.1f m)"), Outlets, Blocked, FrontSteps, FrontSteep, FrontCliffs, WorstFront / 100.0));
+		// (A steep delta's foreset falls a fifth to a half as far as it goes out; the steps here 25 m and more in 50 m over the
+		// floor's own are where its front fades out over a deep sea, few; none a wall.)
+		TestTrue(TEXT("each delta's front meeting the sea's floor, not a cliff over it"), FrontSteps > 1000 && FrontCliffs <= FrontSteps / 200 && WorstFront <= 1.0e4);
+		// (The few still shut off from the sea run into a neighbour's delta, grown apart from their own, at their square's
+		// edge: two deltas built into one bay.)
+		TestTrue(TEXT("every river's shape at its mouth reaching the sea, its channels open to it"), Seen > 10 && NoSea <= Seen / 50 && Outlets > 100 && Blocked <= Outlets / 20);
 		TestTrue(TEXT("a river building a delta runs on to the sea across it, its banks never sheer"), Walked > 20 && WalkSteps > 0 && Gaps <= WalkSteps / 10 && Sheer <= WalkSteps / 20);
 	}
 
