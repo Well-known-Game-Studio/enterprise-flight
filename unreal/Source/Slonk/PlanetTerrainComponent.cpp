@@ -1596,7 +1596,8 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 {
 	if (!bConfigured) { return false; }
 	// The land model's own water (LandModel.h): the nearest great river (1000 m3/s or more), over the middle of a reach
-	// of it, or the nearest deep lake (50 m or more), over its cell's middle; in sunlight where a sun is given.
+	// of it, or the nearest deep lake (50 m or more), over its cell's middle; in sunlight where a sun is given, and out of
+	// the polar snow where there is one there.
 	if ((Kind.ToLower() == TEXT("stream") || Kind.ToLower() == TEXT("lake")) && Params.Land.IsValid() && Params.Land->HasWater())
 	{
 		const FLandModel& L = *Params.Land;
@@ -1604,13 +1605,17 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 		const FVector From = NearDir.IsNearlyZero() ? FVector::ZAxisVector : NearDir.GetSafeNormal();
 		const FVector Sun = SunDirLocal.GetSafeNormal();
 		double BestD = -2.0; int32 BestC = -1;
-		for (int32 C = 0; C < L.Delta.Num(); ++C)
+		for (int32 Pass = 0; Pass < 2 && BestC < 0; ++Pass)
 		{
-			if (bLake ? L.Lake[C] < 5000.f : (!L.IsRiver(C) || L.DischargeM3s(C) < 1000.0 || L.Lake[C] >= 100.f)) { continue; }
-			const FVector D = bLake ? L.CellDir(C / (L.N * L.N), C % L.N, (C % (L.N * L.N)) / L.N) : L.RiverPoint(C, 0.5);
-			if (!Sun.IsNearlyZero() && FVector::DotProduct(D, Sun) < 0.3) { continue; }
-			const double Dot = FVector::DotProduct(D, From);
-			if (Dot > BestD) { BestD = Dot; BestC = C; }
+			for (int32 C = 0; C < L.Delta.Num(); ++C)
+			{
+				if (bLake ? L.Lake[C] < 5000.f : (!L.IsRiver(C) || L.DischargeM3s(C) < 1000.0 || L.Lake[C] >= 100.f)) { continue; }
+				const FVector D = bLake ? L.CellDir(C / (L.N * L.N), C % L.N, (C % (L.N * L.N)) / L.N) : L.RiverPoint(C, 0.5);
+				if (!Sun.IsNearlyZero() && FVector::DotProduct(D, Sun) < 0.3) { continue; }
+				if (Pass == 0 && FMath::Abs(D.Z) > 0.7) { continue; }
+				const double Dot = FVector::DotProduct(D, From);
+				if (Dot > BestD) { BestD = Dot; BestC = C; }
+			}
 		}
 		if (BestC < 0) { return false; }
 		OutDir = bLake ? L.CellDir(BestC / (L.N * L.N), BestC % L.N, (BestC % (L.N * L.N)) / L.N) : L.RiverPoint(BestC, 0.5);
@@ -1650,8 +1655,9 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 	}
 	// The nearest of the land model's deltas reaching 3 km and more out of the polar snow (or of any out of it, or of any at
 	// all, where none is), over the middle of its lobe, in sunlight where a sun is given.
-	if (Kind.ToLower() == TEXT("delta") && Params.Land.IsValid() && Params.Land->HasWater() && Params.Land->MouthCells.Num() > 0)
+	if (Kind.ToLower() == TEXT("delta"))
 	{
+		if (!Params.Land.IsValid() || !Params.Land->HasWater() || Params.Land->MouthCells.Num() == 0) { return false; }
 		const FLandModel& L = *Params.Land;
 		const FVector From = NearDir.IsNearlyZero() ? FVector::ZAxisVector : NearDir.GetSafeNormal();
 		const FVector Sun = SunDirLocal.GetSafeNormal();

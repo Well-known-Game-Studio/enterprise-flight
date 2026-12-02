@@ -7,9 +7,8 @@
 // depth in decimetres, where each cell drains, the level its water stands at in quarter metres, each river's record of
 // its fall (its eight pieces, as the shares of its fall less a straight fall's, its fill's slope, and where it falls over
 // a scarp or a lake's lip), each lake's shore on the land finer than its cells (which cells it reaches, its points
-// there, and its level), and each river mouth's delta (where its apex and the coast are, and how far its lobe reaches).
-// Each array is
-// differenced along the faces' rows (smooth land and the open sea leave runs of small numbers) and split into its bytes'
+// there, and its level), and each river mouth's delta (where its apex and the coast are, and how far its lobe reaches,
+// kept as they are: a few thousand at most). Each other array is differenced along the faces' rows (smooth land and the open sea leave runs of small numbers) and split into its bytes'
 // planes, then compressed together (Oodle). Its name is the fingerprint of what made it (SlonkLand::Fingerprint), and
 // the oldest are let go of past a size the game sets.
 
@@ -324,7 +323,8 @@ bool SlonkLand::Unpack(const TArray<uint8>& In, uint64 Fp, FLandModel& M)
 			return true;
 		};
 		if (!GetShores(L.ShoreBits, L.ShoreMasks, L.ShoreLevels) || !GetShores(L.ShoreBits2, L.ShoreMasks2, L.ShoreLevels2)) { return false; }
-		// (The mouths: their cells in order, each a cell of the model; UpdateWater lets go of any that are not river cells.)
+		// (The mouths: their cells in order, each a cell of the model; UpdateWater lets them all go where one is not a river
+		// cell's, and the model is then not this one.)
 		int32 NM = 0;
 		if ((int64)Hd.RawSize < At + (int64)sizeof(int32)) { return false; }
 		FMemory::Memcpy(&NM, Raw.GetData() + At, sizeof(NM));

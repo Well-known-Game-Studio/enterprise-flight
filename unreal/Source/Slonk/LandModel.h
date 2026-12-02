@@ -79,6 +79,8 @@ struct FLandWater
 	float River = 0.f;
 	float Banks = 0.f;
 	float Lake = 0.f;
+	/** 0..1: a delta's plain (its share of the lobe there; 0 off any). */
+	float Fan = 0.f;
 	/** On land by a lake or on a river's floodplain: the level of the water beside it, cm, which the refinement's fine detail
 	 *  thins out toward (0 elsewhere: the sea's). */
 	double ShoreCm = 0.0;
@@ -128,8 +130,8 @@ struct SLONK_API FLandModel
 	 *  spill's (UpdateWater makes them so: the flood tilts a lake a centimetre a ring). */
 	TArray<uint8> Down;
 	TArray<float> Surface;
-	/** Made from those (UpdateWater): whether a river or a lake lies in or beside each cell, so the rest of the world is
-	 *  passed over at a glance. */
+	/** Made from those (UpdateWater): whether a river or a lake lies in or beside each cell, or a delta's lobe may reach
+	 *  it, so the rest of the world is passed over at a glance. */
 	TArray<uint8> WaterNear;
 	/** Made with it: which neighbour each cell's largest inflow comes from (0..7; 255 for none), its main stem's. */
 	TArray<uint8> UpK;
@@ -274,6 +276,9 @@ struct SLONK_API FLandModel
 	/** Remakes WaterNear, UpK and the river cells' bits from the rest, after erosion or a model read back (keeping the
 	 *  rivers' records where there is one for each river cell, and letting them go where not). */
 	void UpdateWater();
+	/** Keeps the deltas' records only where each is a river cell's (letting all go where one is not), and marks the cells
+	 *  each one's lobe may reach in WaterNear: UpdateWater does, and the carve once it has made them. */
+	void MarkMouths();
 	/** A river cell's record (RiverKnots), or false where it has none. */
 	bool RiverRecord(int32 C, uint64& OutRecord) const;
 	/** A river's level from cell C (T 0) to R, the cell it drains to (T 1), cm: by its record, or straight from Surface[C]
@@ -289,9 +294,9 @@ struct SLONK_API FLandModel
 	/** A river cell's fall (RiverFalls; 0: none), and half the way its water falls over, as a share of its
 	 *  reach (half its width, and 10 m at the least). */
 	uint32 RiverFall(int32 C) const;
+	double RiverFallHalfT(int32 C) const;
 	/** A river cell's mouth record (MouthRecords; 0: none). */
 	uint32 MouthOf(int32 C) const;
-	double RiverFallHalfT(int32 C) const;
 	static double RecordFillSlope(uint64 Record);
 	/** A lake's share of the four points of its shore about a direction (bilinear: where it passes LakeEdge, its water
 	 *  stands over land under its level; without shores, of the four lake cells), the level of the lake weighing most there,
@@ -359,7 +364,8 @@ namespace SlonkLand
 	 * the land without its water is read along each river's course about every 500 m, and across its floodplain, and each
 	 * river's level is lowered to lie on it, carried down the rivers so that none rises again downstream; each reach keeps
 	 * its fall as eight straight pieces under the land (RiverKnots), one of them with a fall in it where the land drops
-	 * away under its course (RiverFalls), and its cell's level (Surface) is lowered with it.
+	 * away under its course (RiverFalls), and its cell's level (Surface) is lowered with it. Last, where a river runs out
+	 * into the sea, how far the sediment it brings has built a delta out into it (MouthCells, MouthRecords).
 	 * Lakes keep their levels: a river runs out of one at its level as far as the cell it spills to, and into one no lower
 	 * than it, and where its water must so stand over the land, the land is filled up under it with a gentle side sized to
 	 * reach the land within its valley. Off the game thread; deterministic.
