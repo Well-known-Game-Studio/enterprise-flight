@@ -46,6 +46,9 @@ namespace SlonkLandLab
 		FVector Look = FVector::ZeroVector;	// the way the view looks, on the sphere at Dir (zero: from the sun's side)
 		double ElevDeg = 30.0;
 		int32 Shape = -1;	// a mouth's shape to draw as the carve grew it (its index in MouthCells), or none
+		bool bStraight = false;	// drawn with every river's course the cubic through its cells' middles, unbent
+		bool bDry = false;	// drawn without the land model's water (the field's own, and the land as worn)
+		bool bNoShapes = false;	// drawn without the rivers' mouths' shapes (no delta, no river run on)
 	};
 
 	void SavePng(const TArray<FColor>& Px, int32 W, int32 H, const FString& Path);
@@ -588,15 +591,111 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 		}
 	}
 
+	// ---- places asked for (Saved/LandLab/focus.txt, a line each: a name, then cell:<index> or dir:x,y,z, then how many km
+	// across), drawn first ----
+	{
+		FString Focus;
+		if (FFileHelper::LoadFileToString(Focus, *(FPaths::ProjectSavedDir() / TEXT("LandLab") / TEXT("focus.txt"))))
+		{
+			TArray<FString> Lines;
+			Focus.ParseIntoArrayLines(Lines);
+			TArray<FPlace> Asked;
+			for (const FString& Ln : Lines)
+			{
+				TArray<FString> W;
+				Ln.ParseIntoArrayWS(W);
+				if (W.Num() < 3 || W[0].StartsWith(TEXT("#"))) { continue; }
+				FPlace Pl;
+				Pl.Name = TEXT("focus_") + W[0];
+				Pl.ExtentCm = FCString::Atod(*W[2]) * 1.0e5;
+				if (W[1].StartsWith(TEXT("cell:")))
+				{
+					const int32 C = FCString::Atoi(*W[1].Mid(5));
+					if (C < 0 || C >= NC) { continue; }
+					Pl.Dir = M->CellDir(C / (N * N), C % N, (C % (N * N)) / N);
+				}
+				else if (W[1].StartsWith(TEXT("dir:")))
+				{
+					TArray<FString> X;
+					W[1].Mid(4).ParseIntoArray(X, TEXT(","));
+					if (X.Num() != 3) { continue; }
+					Pl.Dir = FVector(FCString::Atod(*X[0]), FCString::Atod(*X[1]), FCString::Atod(*X[2])).GetSafeNormal();
+				}
+				else { continue; }
+				// (With "probe" after it: the river cells within two cells, logged.)
+				if (W.Num() > 3 && W[3] == TEXT("probe"))
+				{
+					const FVector E1 = FVector::CrossProduct(FMath::Abs(Pl.Dir.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, Pl.Dir).GetSafeNormal(), E2 = FVector::CrossProduct(Pl.Dir, E1);
+					auto Km = [&](const FVector& D) { return FString::Printf(TEXT("(%.1f, %.1f) km"), FVector::DotProduct(D - Pl.Dir, E1) * P.RadiusCm / 1.0e5, FVector::DotProduct(D - Pl.Dir, E2) * P.RadiusCm / 1.0e5); };
+					for (int32 i2 = 0; i2 < M->MouthCells.Num(); ++i2)
+					{
+						FLandDeltaShape S2;
+						if (!M->DeltaShape(i2, S2)) { continue; }
+						const FVector2D L2 = S2.Local(Pl.Dir, P.RadiusCm);
+						if (FMath::Abs(L2.X) > S2.HalfCm + 2.0e6 || FMath::Abs(L2.Y) > S2.HalfCm + 2.0e6 || FVector::DotProduct(Pl.Dir, S2.O) < 0.0) { continue; }
+						UE_LOG(LogTemp, Display, TEXT("LAB-PROBE shape of mouth %d: middle at %s, half %.1f km, reach %.1f km, %d channels"), M->MouthCells[i2], *Km(S2.O), S2.HalfCm / 1.0e5, S2.ReachCm / 1.0e5, S2.Channels.Num());
+						for (int32 c = 0; c < S2.Channels.Num(); ++c)
+						{
+							FString Pts;
+							for (const FVector2D& Q : S2.Channels[c].P) { Pts += Km(S2.Where(Q, P.RadiusCm)) + TEXT(" "); }
+							UE_LOG(LogTemp, Display, TEXT("LAB-PROBE   channel %d (%s, %.0f m wide): %s"), c, S2.Channels[c].bTrunk ? TEXT("its river's") : TEXT("an arm"), S2.Channels[c].W0 / 100.0, *Pts);
+						}
+					}
+					for (int32 C = 0; C < NC; ++C)
+					{
+						const FVector Dc = M->CellDir(C / (N * N), C % N, (C % (N * N)) / N);
+						if (FVector::DotProduct(Dc, Pl.Dir) < FMath::Cos(2.2 * CellCm / P.RadiusCm) || !M->IsRiver(C)) { continue; }
+						const int32 R = M->DownOf(C);
+						UE_LOG(LogTemp, Display, TEXT("LAB-PROBE %d at %s -> %d at %s: %.0f m3/s, lake %.0f cm, level %.0f -> %.0f cm, bend %08x, mouth %d, up %d, mid %s"),
+							C, *Km(Dc), R, R >= 0 ? *Km(M->CellDir(R / (N * N), R % N, (R % (N * N)) / N)) : TEXT("-"), M->DischargeM3s(C), M->Lake[C], M->Surface[C], R >= 0 ? M->Surface[R] : 0.f,
+							M->RiverBend(C), M->MouthIndex(C), M->UpOf(C), *Km(M->RiverPoint(C, 0.5)));
+					}
+				}
+				Pl.Caption = FString::Printf(TEXT("asked for: %s"), *Ln);
+				Pl.ElevDeg = 30.0;
+				Asked.Add(Pl);
+				// (And beside it, the rivers unbent, as they were before their bends.)
+				FPlace Pu = Pl;
+				Pu.Name += TEXT("_unbent");
+				Pu.Caption += TEXT(", the rivers unbent");
+				Pu.bStraight = true;
+				Asked.Add(Pu);
+				// (And without the land model's water: what water is left is the field's own.)
+				FPlace Pd2 = Pl;
+				Pd2.Name += TEXT("_nowater");
+				Pd2.Caption += TEXT(", without the land model's water");
+				Pd2.bDry = true;
+				Asked.Add(Pd2);
+				FPlace Pn = Pl;
+				Pn.Name += TEXT("_noshapes");
+				Pn.Caption += TEXT(", without the mouths' shapes");
+				Pn.bNoShapes = true;
+				Asked.Add(Pn);
+			}
+			Places.Insert(Asked, 0);
+		}
+	}
+
+	// (The same land without its mouths' shapes, for the places asked for beside it.)
+	TSharedRef<FLandModel, ESPMode::ThreadSafe> NoShapes = MakeShared<FLandModel, ESPMode::ThreadSafe>(*M);
+	for (uint32& Rec : NoShapes->MouthRecords) { Rec = 0; }
+	for (int32& Sh : NoShapes->MouthShapes) { Sh = -1; }
+	NoShapes->UpdateWater();
+	FPlanetTerrainParams Bare2 = P; Bare2.Land = NoShapes;
+	// (The same land with every river's course unbent, for the places asked for beside it.)
+	TSharedRef<FLandModel, ESPMode::ThreadSafe> Unbent = MakeShared<FLandModel, ESPMode::ThreadSafe>(*M);
+	Unbent->RiverBends.Reset();
+	FPlanetTerrainParams Straight = P; Straight.Land = Unbent;
+
 	// ---- each place drawn: its map, and its view from a little above (over a square twice as wide) ----
 	FString Index = FString::Printf(TEXT("Land lab: the land tests' Earth, %d x %d x 6 cells, worn in %.1f s\n"), N, N, T1 - T0);
 	for (int32 k = 0; k < Places.Num(); ++k)
 	{
 		const FPlace& Pl = Places[k];
 		const FString Stem = FString::Printf(TEXT("%02d_%s"), k, *Pl.Name);
-		const FGrid Map = SampleGrid(Wet, Pl.Dir, Pl.ExtentCm, 512);
+		const FGrid Map = SampleGrid(Pl.bNoShapes ? Bare2 : Pl.bDry ? Dry : Pl.bStraight ? Straight : Wet, Pl.Dir, Pl.ExtentCm, 512);
 		WriteMap(Map, Out / (Stem + TEXT("_map.png")));
-		const FGrid Wide = SampleGrid(Wet, Pl.Dir, 2.0 * Pl.ExtentCm, 640);
+		const FGrid Wide = SampleGrid(Pl.bNoShapes ? Bare2 : Pl.bDry ? Dry : Pl.bStraight ? Straight : Wet, Pl.Dir, 2.0 * Pl.ExtentCm, 640);
 		FVector2D Look(FVector::DotProduct(Pl.Look, Wide.E1), FVector::DotProduct(Pl.Look, Wide.E2));
 		if (Look.IsNearlyZero()) { Look = FVector2D(0.6, 0.8); }
 		WriteView(Wide, Look, Pl.ElevDeg, 0.6 * Pl.ExtentCm, Out / (Stem + TEXT("_view.png")), 1280, 720);
@@ -782,9 +881,44 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 		int32 Across = 0;
 		for (const double A : DeltaAngles) { Across += A > 60.0 ? 1 : 0; }
 		auto Med = [](const TArray<double>& V) { return V.Num() ? V[V.Num() / 2] : 0.0; };
+		// Rivers' winding: along three reaches down each main stem (its course as RiverPoint has it, 32 places a reach),
+		// its length over the way straight across from end to end; the Earth's rivers 1.1 to 1.5 at this scale, a mountain
+		// stream about 1.1; under 1.03, dead straight. And the same with every course unbent.
+		auto Sinuosity = [&](const FLandModel& L, TArray<double>& Out)
+		{
+			for (int64 Kc = 0; Kc < NC && Out.Num() < 4000; Kc += 97)
+			{
+				const int32 C0 = (int32)((Kc * 1000003LL) % NC);
+				if (!L.IsRiver(C0) || L.Lake[C0] >= 100.f) { continue; }
+				double Len = 0.0;
+				FVector Prev = L.RiverPoint(C0, 0.0), First = Prev;
+				int32 C = C0, Reaches = 0;
+				for (; Reaches < 3 && C >= 0 && L.IsRiver(C) && L.Lake[C] < 100.f && L.DownOf(C) >= 0; ++Reaches)
+				{
+					for (int32 q = 1; q <= 32; ++q) { const FVector Pt = L.RiverPoint(C, q / 32.0); Len += (Pt - Prev).Size(); Prev = Pt; }
+					const int32 R = L.DownOf(C);
+					if (L.UpOf(R) != C) { ++Reaches; break; }
+					C = R;
+				}
+				if (Reaches < 3) { continue; }
+				const double Chord = (Prev - First).Size();
+				if (Chord > 0.0) { Out.Add(Len / Chord); }
+			}
+			Out.Sort();
+		};
+		TArray<double> Sin, SinUnbent;
+		Sinuosity(*M, Sin);
+		{
+			FLandModel Flat = *M;
+			Flat.RiverBends.Reset();
+			Sinuosity(Flat, SinUnbent);
+		}
+		auto Under = [](const TArray<double>& V, double X) { int32 K = 0; for (const double A : V) { K += A < X ? 1 : 0; } return K; };
 		Card += FString::Printf(TEXT("rivers: %d cells; Hack's law L ~ A^%.2f (the Earth's 0.5 to 0.6)\n"), M->NumRiverCells, Hack);
 		Card += FString::Printf(TEXT("streams by order:%s; Horton's ratio %.2f (the Earth's 3 to 5)\n"), *RbS, RbN ? RbSum / RbN : 0.0);
 		Card += FString::Printf(TEXT("lakes: %d; their sizes N(>A) ~ A^-%.2f (the Earth's about 1)\n"), Sizes.Num(), LakeB);
+		Card += FString::Printf(TEXT("rivers' winding over three reaches: %.3f / %.3f (median / 90th centile), %d of %d under 1.03 (dead straight); unbent, %.3f / %.3f and %d (the Earth's 1.1 to 1.5)\n"),
+			Med(Sin), Sin.Num() ? Sin[FMath::FloorToInt32(0.9 * (Sin.Num() - 1))] : 0.0, Under(Sin, 1.03), Sin.Num(), Med(SinUnbent), SinUnbent.Num() ? SinUnbent[FMath::FloorToInt32(0.9 * (SinUnbent.Num() - 1))] : 0.0, Under(SinUnbent, 1.03));
 		Card += FString::Printf(TEXT("river mouths: %d of %d running out to an outlet of their own; of %d looked at, each meeting its coast %.0f degrees off square to it (the median), %d past 60 (running along it); through the cells' middles, %.0f degrees and %d\n"),
 			Outlets, M->MouthCells.Num(), Angles.Num(), Med(Angles), Along, Med(GridAngles), GridAlong);
 		Card += FString::Printf(TEXT("mouths without an outlet: %d with their own middle over the sea, %d with no coast near (the sea %.0f km off, the median; %d with none within 4 cells)\n"),

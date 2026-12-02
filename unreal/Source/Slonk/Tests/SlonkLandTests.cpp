@@ -552,10 +552,10 @@ bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 	const bool bSame = bRead && R.N == M->N && R.Delta == M->Delta && R.Flow == M->Flow && R.Lake == M->Lake && R.Rock == M->Rock
 		&& R.Mips.Num() == M->Mips.Num() && R.bAnyDelta == M->bAnyDelta && R.RadiusCm == M->RadiusCm && R.DeltaStep == M->DeltaStep
 		&& R.Down == M->Down && R.Surface == M->Surface && R.WaterNear == M->WaterNear && R.HasWater()
-		&& M->RiverKnots.Num() > 0 && R.RiverKnots == M->RiverKnots && R.NumRiverCells == M->NumRiverCells && Falls > 0 && R.RiverFalls == M->RiverFalls && M->MouthCells.Num() > 0 && R.MouthCells == M->MouthCells && R.MouthRecords == M->MouthRecords && R.MouthOutlets == M->MouthOutlets && R.MouthShapes == M->MouthShapes && R.DeltaShapes == M->DeltaShapes && M->DeltaShapes.Num() > 0
+		&& M->RiverKnots.Num() > 0 && R.RiverKnots == M->RiverKnots && R.NumRiverCells == M->NumRiverCells && Falls > 0 && R.RiverFalls == M->RiverFalls && M->RiverBends.Num() > 0 && R.RiverBends == M->RiverBends && M->MouthCells.Num() > 0 && R.MouthCells == M->MouthCells && R.MouthRecords == M->MouthRecords && R.MouthOutlets == M->MouthOutlets && R.MouthShapes == M->MouthShapes && R.DeltaShapes == M->DeltaShapes && M->DeltaShapes.Num() > 0
 		&& M->ShoreMasks.Num() > 0 && R.ShoreBits == M->ShoreBits && R.ShoreMasks == M->ShoreMasks && R.ShoreLevels == M->ShoreLevels
 		&& M->ShoreMasks2.Num() > 0 && R.ShoreBits2 == M->ShoreBits2 && R.ShoreMasks2 == M->ShoreMasks2 && R.ShoreLevels2 == M->ShoreLevels2;
-	const double Held = (double)M->Delta.Num() * (4 + 1 + 4 + 4 + 1 + 4) + 12.0 * M->RiverKnots.Num() + 16.0 * M->MouthCells.Num() + M->DeltaShapes.Num() + 8.0 * M->ShoreBits.Num() + 12.0 * M->ShoreMasks.Num() + 8.0 * M->ShoreBits2.Num() + 12.0 * M->ShoreMasks2.Num();
+	const double Held = (double)M->Delta.Num() * (4 + 1 + 4 + 4 + 1 + 4) + 16.0 * M->RiverKnots.Num() + 16.0 * M->MouthCells.Num() + M->DeltaShapes.Num() + 8.0 * M->ShoreBits.Num() + 12.0 * M->ShoreMasks.Num() + 8.0 * M->ShoreBits2.Num() + 12.0 * M->ShoreMasks2.Num();
 	AddInfo(FString::Printf(TEXT("a world's model (6 x %d x %d) worn in %.1f s; packed in %.2f s to %.2f MB, %.1f%% of the %.1f MB it holds; read back in %.2f s, %s"),
 		N, N, T1 - T0, T2 - T1, Bytes.Num() / 1048576.0, 100.0 * Bytes.Num() / Held, Held / 1048576.0, T3 - T2, bSame ? TEXT("the same bit for bit") : TEXT("NOT the same")));
 	TestTrue(TEXT("a model packed and read back the same, in a few MB"), bSame && Bytes.Num() < 8 * 1048576);
@@ -589,7 +589,7 @@ bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 		FLandModel FewerSeconds = *M;
 		FewerSeconds.ShoreMasks2.Pop(); FewerSeconds.ShoreLevels2.Pop();
 		SlonkLand::Pack(FewerSeconds, Fp, ShortSeconds);
-		const uint32 Before = 10;
+		const uint32 Before = 11;
 		FMemory::Memcpy(OldVersion.GetData() + 4, &Before, sizeof(Before));
 	}
 	FLandModel X;
@@ -665,7 +665,7 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 		SlonkLand::CarveRivers(*M, P);
 		CarveS = FPlatformTime::Seconds() - Tc;
 		SlonkLand::CarveRivers(Again, P);
-		bSameCarve = Again.Surface == M->Surface && Again.RiverKnots == M->RiverKnots && Again.RiverFalls == M->RiverFalls && Again.MouthCells == M->MouthCells && Again.MouthRecords == M->MouthRecords && Again.MouthOutlets == M->MouthOutlets && Again.MouthShapes == M->MouthShapes && Again.DeltaShapes == M->DeltaShapes && M->RiverKnots.Num() == M->NumRiverCells;
+		bSameCarve = Again.Surface == M->Surface && Again.RiverKnots == M->RiverKnots && Again.RiverFalls == M->RiverFalls && Again.RiverBends == M->RiverBends && Again.MouthCells == M->MouthCells && Again.MouthRecords == M->MouthRecords && Again.MouthOutlets == M->MouthOutlets && Again.MouthShapes == M->MouthShapes && Again.DeltaShapes == M->DeltaShapes && M->RiverKnots.Num() == M->NumRiverCells;
 	}
 	FPlanetTerrainParams Wet = P; Wet.Land = M;
 	// (And the same land worn with its lakes as the model's cells see them, not let down to the land's own sills: how

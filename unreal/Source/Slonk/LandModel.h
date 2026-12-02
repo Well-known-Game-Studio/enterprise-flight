@@ -180,6 +180,12 @@ struct SLONK_API FLandModel
 	 *  upper knot's level to just above there, falls so far over about its own width, and runs on down from there to its
 	 *  lower knot. Empty: none. */
 	TArray<uint32> RiverFalls;
+	/** Beside each river record, in the same order (the carve makes them before the records): how its course bends between
+	 *  its cell's middle and where its reach runs to, down the land's own valleys there: four ways, one to four half waves
+	 *  along it (a byte each from bit 0, int8 in 127ths of BendMax's of its reach), to its left (BendOffset). Empty: every
+	 *  course the cubic through the cells' middles. */
+	TArray<uint32> RiverBends;
+	static constexpr double BendMax[4] = { 0.15, 0.11, 0.09, 0.07 };
 	/** After the wear (SlonkLand::CarveRivers): the river cells whose reach runs out into the sea, in cell order; each one's
 	 *  record, where it has a shape grown there (a delta its sediment built, or its channel run on across the land to the
 	 *  sea where its course ends short of it): where along its course its plain's apex is, and where its course meets the
@@ -354,6 +360,10 @@ struct SLONK_API FLandModel
 	/** A river cell's fall (RiverFalls; 0: none), and half the way its water falls over, as a share of its
 	 *  reach (half its width, and 10 m at the least). */
 	uint32 RiverFall(int32 C) const;
+	/** A river cell's bend (RiverBends; 0: none), and how far a bend takes its course to its left at T, as a share of its
+	 *  reach (none within 15% of either end, fading in to 35%). */
+	uint32 RiverBend(int32 C) const;
+	static double BendOffset(uint32 Bend, double T);
 	double RiverFallHalfT(int32 C) const;
 	/** A river cell's mouth record (MouthRecords; 0: none). */
 	uint32 MouthOf(int32 C) const;

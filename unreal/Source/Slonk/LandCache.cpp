@@ -25,7 +25,7 @@ namespace
 {
 	/** The model's own version: raised whenever the rock's rules, the wear or this format change, so a model kept by an
 	 *  older game is made again rather than read. */
-	constexpr uint32 LandCacheVersion = 11;
+	constexpr uint32 LandCacheVersion = 12;
 	constexpr uint32 LandCacheMagic = 0x4D4C4C53;	// "SLLM"
 
 	/** The flow's steps: a 1024th of a doubling above a hundredth of a cell's rain. */
@@ -189,6 +189,13 @@ void SlonkLand::Pack(const FLandModel& M, uint64 Fp, TArray<uint8>& Out)
 		{
 			for (int32 i = 0; i < NR; ++i) { for (int32 b = 0; b < 4; ++b) { Raw[FBase + b * NR + i] = (uint8)((M.RiverFalls[i] >> (8 * b)) & 0xFF); } }
 		}
+		// Their bends, a plane a byte (none kept, none read).
+		const int32 BBase = Raw.Num();
+		Raw.AddZeroed(4 * NR);
+		if (M.RiverBends.Num() == NR)
+		{
+			for (int32 i = 0; i < NR; ++i) { for (int32 b = 0; b < 4; ++b) { Raw[BBase + b * NR + i] = (uint8)((M.RiverBends[i] >> (8 * b)) & 0xFF); } }
+		}
 		// The lakes' shores, and the second lakes' where two reach one cell: which cells have one (a bit a cell), their
 		// points (a plane a byte) and their lake's level (in quarter metres, as the lakes' own are kept, a plane a byte).
 		const int32 NW = (NC + 63) / 64;
@@ -283,7 +290,7 @@ bool SlonkLand::Unpack(const TArray<uint8>& In, uint64 Fp, FLandModel& M)
 		int32 NR = 0;
 		FMemory::Memcpy(&NR, Raw.GetData() + NC * 10, sizeof(NR));
 		if (NR < 0 || NR > NC) { return false; }
-		const int64 AtShores = (int64)NC * 10 + (int64)sizeof(int32) + 12 * (int64)NR;
+		const int64 AtShores = (int64)NC * 10 + (int64)sizeof(int32) + 16 * (int64)NR;
 		if ((int64)Hd.RawSize < AtShores + (int64)sizeof(int32)) { return false; }
 		const uint8* Rk = Raw.GetData() + NC * 10 + sizeof(int32);
 		L.RiverKnots.SetNumUninitialized(NR);
@@ -304,6 +311,11 @@ bool SlonkLand::Unpack(const TArray<uint8>& In, uint64 Fp, FLandModel& M)
 			bAnyFall |= L.RiverFalls[i] != 0;
 		}
 		if (!bAnyFall) { L.RiverFalls.Reset(); }
+		const uint8* Bb = Fb + 4 * NR;
+		L.RiverBends.SetNumUninitialized(NR);
+		bool bAnyBend = false;
+		for (int32 i = 0; i < NR; ++i) { L.RiverBends[i] = (uint32)Bb[i] | ((uint32)Bb[NR + i] << 8) | ((uint32)Bb[2 * NR + i] << 16) | ((uint32)Bb[3 * NR + i] << 24); bAnyBend |= L.RiverBends[i] != 0; }
+		if (!bAnyBend) { L.RiverBends.Reset(); }
 		const int32 NW = (NC + 63) / 64;
 		int64 At = AtShores;
 		auto GetShores = [&](TArray<uint64>& Bits, TArray<uint64>& Masks, TArray<float>& Levels)
