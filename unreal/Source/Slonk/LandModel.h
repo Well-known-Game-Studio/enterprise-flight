@@ -79,12 +79,47 @@ struct FLandWater
 	float River = 0.f;
 	float Banks = 0.f;
 	float Lake = 0.f;
+	/** 0..1: a delta's plain (the share of it the delta built there; 0 off any). */
+	float Fan = 0.f;
 	/** On land by a lake or on a river's floodplain: the level of the water beside it, cm, which the refinement's fine detail
 	 *  thins out toward (0 elsewhere: the sea's). */
 	double ShoreCm = 0.0;
 	/** How far a lake's rim raised the ground there, cm: the rules' own, where its water would otherwise stand over a drop
 	 *  (0 where the land holds it). */
 	double RimCm = 0.0;
+};
+
+/**
+ * A delta's shape as CarveRivers grew it (FLandModel::DeltaShape): a square of G x G cells about its middle O, its axes Ex
+ * (the way its river runs there) and Ey; each cell's distance in to the sea (cm: negative out at sea) and the share of it
+ * the delta built (0..1, out from what it built over a few cells); its plain rising from half a metre at the sea to its
+ * apex's height ApexCm as far in as ApexSdCm; and its channels, the first its river's own run on from its course's end,
+ * each as points in the plane (cm along Ex and Ey from O; the first point one before it, the way it comes in) with its
+ * water's level at each, its widths at either end and its depth.
+ */
+struct SLONK_API FLandDeltaShape
+{
+	FVector O = FVector::ZeroVector, Ex = FVector::ZeroVector, Ey = FVector::ZeroVector;
+	int32 G = 0;
+	double HalfCm = 0.0, CellCm = 0.0, ReachCm = 0.0, ApexCm = 0.0, ApexSdCm = 0.0, BankCm = 0.0;
+	TArray<float> SdCm;
+	TArray<float> Built;
+	struct FChannel
+	{
+		TArray<FVector2D> P;
+		TArray<float> LevelCm;
+		double W0 = 0.0, W1 = 0.0, DepthCm = 0.0;
+		bool bTrunk = false;
+	};
+	TArray<FChannel> Channels;
+	/** A point of its plane as a direction, and a direction as a point of its plane. */
+	FVector Where(const FVector2D& Local, double RadiusCm) const { return (O + (Ex * Local.X + Ey * Local.Y) / RadiusCm).GetSafeNormal(); }
+	FVector2D Local(const FVector& Dir, double RadiusCm) const { const FVector D = Dir - O; return FVector2D(FVector::DotProduct(D, Ex), FVector::DotProduct(D, Ey)) * RadiusCm; }
+	/** Its plain's height at a distance in from the sea, cm. */
+	double PlainCm(double Sd) const { return 50.0 + (ApexCm - 50.0) * FMath::Clamp(Sd / FMath::Max(ApexSdCm, 1.0), 0.0, 1.0); }
+	/** Bilinear over its cells (clamped at its edges). */
+	double SdAt(const FVector2D& Local) const;
+	double BuiltAt(const FVector2D& Local) const;
 };
 
 /** The land without its water at the points a lake's shore is read at (FLandModel::ShoreSub to a cell's edge), read as they
@@ -128,8 +163,8 @@ struct SLONK_API FLandModel
 	 *  spill's (UpdateWater makes them so: the flood tilts a lake a centimetre a ring). */
 	TArray<uint8> Down;
 	TArray<float> Surface;
-	/** Made from those (UpdateWater): whether a river or a lake lies in or beside each cell, so the rest of the world is
-	 *  passed over at a glance. */
+	/** Made from those (UpdateWater): whether a river or a lake lies in or beside each cell, or a mouth's shape lies over
+	 *  it, so the rest of the world is passed over at a glance. */
 	TArray<uint8> WaterNear;
 	/** Made with it: which neighbour each cell's largest inflow comes from (0..7; 255 for none), its main stem's. */
 	TArray<uint8> UpK;
@@ -145,6 +180,40 @@ struct SLONK_API FLandModel
 	 *  upper knot's level to just above there, falls so far over about its own width, and runs on down from there to its
 	 *  lower knot. Empty: none. */
 	TArray<uint32> RiverFalls;
+	/** Beside each river record, in the same order (the carve makes them before the records): how its course bends between
+	 *  its cell's middle and where its reach runs to, down the land's own valleys there: four ways, one to four half waves
+	 *  along it (a byte each from bit 0, int8 in 127ths of BendMax's of its reach), to its left (BendOffset). Empty: every
+	 *  course the cubic through the cells' middles. */
+	TArray<uint32> RiverBends;
+	static constexpr double BendMax[4] = { 0.15, 0.11, 0.09, 0.07 };
+	/** After the wear (SlonkLand::CarveRivers): the river cells whose reach runs out into the sea, in cell order; each one's
+	 *  record, where it has a shape grown there (a delta its sediment built, or its channel run on across the land to the
+	 *  sea where its course ends short of it): where along its course its plain's apex is, and where its course meets the
+	 *  coast or ends short of it, the shape's middle (bits 0-7 and 8-15, 255ths of the reach), half the side of the shape's
+	 *  square (bits 16-29, in 50 m), and its kind (bits 30-31: 1 a shape; 0, none); where its reach runs out to the sea (its
+	 *  outlet), as an offset from its cell's middle in the plane there (LandFrame: east and north, int16 in 25 m, bits 0-15
+	 *  and 16-31; 0: the middle of the cell it drains to); and where its shape begins in DeltaShapes (-1: none). Empty:
+	 *  none. */
+	TArray<int32> MouthCells;
+	TArray<uint32> MouthRecords;
+	TArray<uint32> MouthOutlets;
+	TArray<int32> MouthShapes;
+	/** The shapes, one after another (DeltaShape reads one): each a square of cells about its middle, each cell's distance
+	 *  to the sea and the share of it the delta built, and its channels as points with their water's levels. */
+	TArray<uint8> DeltaShapes;
+	/** Made by MarkMouths from the shapes: each one's fields over the cells about what it built (its distance in to the
+	 *  sea, and the share of it built), and where each mouth's begins (-1: none). */
+	TArray<uint8> DeltaFields;
+	TArray<int32> MouthFields;
+	/** Made by MarkMouths: each mouth's shape's middle and axes (DeltaFrame, three a mouth) and where its first channel takes
+	 *  its river on (TrunkT), as WaterAt reads them; a model whose rivers' courses change after keeps the shapes where they
+	 *  were grown. */
+	TArray<FVector> MouthFrames;
+	TArray<double> MouthTrunkT;
+	/** Made by MarkMouths: the cells a shape lies over or beside, in cell order, and beside each the shape's mouth (its
+	 *  index in MouthCells); a cell may be over more than one. */
+	TArray<int32> MouthNearCell;
+	TArray<int32> MouthNearIndex;
 	/** Made by UpdateWater: whether each cell carries a river (a bit a cell, 64 cells a word), the river cells before each
 	 *  word, and how many there are. */
 	TArray<uint64> RiverBits;
@@ -268,6 +337,22 @@ struct SLONK_API FLandModel
 	/** Remakes WaterNear, UpK and the river cells' bits from the rest, after erosion or a model read back (keeping the
 	 *  rivers' records where there is one for each river cell, and letting them go where not). */
 	void UpdateWater();
+	/** Keeps the mouths' records and shapes only where each is a river cell's and each shape whole (letting all go where
+	 *  one is not), and marks the cells each shape lies over in WaterNear and MouthNearCell: UpdateWater does, and the carve
+	 *  once it has made them. */
+	void MarkMouths();
+	/** A mouth's index in MouthCells (-1: not a mouth), and its shape read out (false: none). */
+	int32 MouthIndex(int32 C) const;
+	bool DeltaShape(int32 I, struct FLandDeltaShape& Out) const;
+	/** The middle of what a mouth's delta built and how far it reaches from where its river meets the coast, from the fields
+	 *  MarkMouths made (cheap: no shape read out); false where it built nothing. */
+	bool DeltaMiddle(int32 I, FVector& OutAt, double& OutReachCm) const;
+	/** Where a mouth's shape lies: its middle (where its course meets the coast, or ends short of it, by its record) and its
+	 *  axes there, the way its river runs and across it to the left. */
+	void DeltaFrame(int32 C, uint32 Record, FVector& OutO, FVector& OutEx, FVector& OutEy) const;
+	/** Where along a mouth's course its shape's first channel takes its river on (600 m past where its course meets the
+	 *  coast, or its course's end where that is nearer, or it ends short of the sea): the river's own channel ends there. */
+	double TrunkT(int32 C, uint32 Record) const;
 	/** A river cell's record (RiverKnots), or false where it has none. */
 	bool RiverRecord(int32 C, uint64& OutRecord) const;
 	/** A river's level from cell C (T 0) to R, the cell it drains to (T 1), cm: by its record, or straight from Surface[C]
@@ -283,7 +368,16 @@ struct SLONK_API FLandModel
 	/** A river cell's fall (RiverFalls; 0: none), and half the way its water falls over, as a share of its
 	 *  reach (half its width, and 10 m at the least). */
 	uint32 RiverFall(int32 C) const;
+	/** A river cell's bend (RiverBends; 0: none), and how far a bend takes its course to its left at T, as a share of its
+	 *  reach (none within 15% of either end, fading in to 35%). */
+	uint32 RiverBend(int32 C) const;
+	static double BendOffset(uint32 Bend, double T);
 	double RiverFallHalfT(int32 C) const;
+	/** A river cell's mouth record (MouthRecords; 0: none). */
+	uint32 MouthOf(int32 C) const;
+	/** Where a river cell's reach runs to: its outlet where it runs out to the sea (MouthOutlets), else the middle of the
+	 *  cell it drains to. */
+	FVector NextPoint(int32 C) const;
 	static double RecordFillSlope(uint64 Record);
 	/** A lake's share of the four points of its shore about a direction (bilinear: where it passes LakeEdge, its water
 	 *  stands over land under its level; without shores, of the four lake cells), the level of the lake weighing most there,
@@ -351,7 +445,8 @@ namespace SlonkLand
 	 * the land without its water is read along each river's course about every 500 m, and across its floodplain, and each
 	 * river's level is lowered to lie on it, carried down the rivers so that none rises again downstream; each reach keeps
 	 * its fall as eight straight pieces under the land (RiverKnots), one of them with a fall in it where the land drops
-	 * away under its course (RiverFalls), and its cell's level (Surface) is lowered with it.
+	 * away under its course (RiverFalls), and its cell's level (Surface) is lowered with it. Last, where a river runs out
+	 * into the sea, how far the sediment it brings has built a delta out into it (MouthCells, MouthRecords).
 	 * Lakes keep their levels: a river runs out of one at its level as far as the cell it spills to, and into one no lower
 	 * than it, and where its water must so stand over the land, the land is filled up under it with a gentle side sized to
 	 * reach the land within its valley. Off the game thread; deterministic.

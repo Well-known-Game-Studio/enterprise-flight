@@ -931,11 +931,15 @@ namespace SlonkTerrain
 		// Its lakes and rivers, where the model holds them (FLandModel::WaterAt), as fine as the sample asked: the valleys
 		// eased to their floodplains, the channels cut, and the water's level where it stands.
 		FLandWater LandWater;
+		double Laid = 0.0;
 		if (P.Land.IsValid() && P.Land->HasWater() && !P.bAirless)
 		{
 			const double Before = HeightCm;
 			LandWater = P.Land->WaterAt(Dir, AskedWavelengthCm, HeightCm);
 			HeightCm = LandWater.GroundCm;
+			// (A delta's plain is its river's sediment, as deep as it raised the ground: over the sea, or a low coast, the
+			// field's rock and walls there are buried under it.)
+			Laid = (double)LandWater.Fan * SmoothStep(0.0, 200.0, HeightCm - Before);
 			Banks = FMath::Max(Banks, (double)LandWater.Banks);
 			// (In a valley of the model's rivers, or a lake's, the field's own canyon river gives way: its water stands a fixed
 			// height over a bed the model has reshaped, and would float over the fill.)
@@ -994,10 +998,11 @@ namespace SlonkTerrain
 			Snow = P.bAirless || P.bLava || P.SnowlineCm <= 0.0 ? 0.0 : SmoothStep(Line - Band, Line + 2.0 * Band, Hs);
 		}
 		Out.Ice = (float)FMath::Clamp(FMath::Max(Polar, Snow) * (P.bLava ? 0.0 : 1.0), 0.0, 1.0);
-		Out.Rock = (float)FMath::Clamp(FMath::Max(MtnMask * Mtn * 2.5 + Wall + CraterShade * 0.5, CapTop * 0.6), 0.0, 1.0);
+		Out.Rock = (float)(FMath::Clamp(FMath::Max(MtnMask * Mtn * 2.5 + Wall + CraterShade * 0.5, CapTop * 0.6), 0.0, 1.0) * (1.0 - Laid));
 		Out.Wet = (float)Wet;
-		Out.Canyon = (float)FMath::Clamp(Carve, 0.0, 1.0);
-		Out.Wall = (float)FMath::Clamp(Wall, 0.0, 1.0);
+		Out.Canyon = (float)(FMath::Clamp(Carve, 0.0, 1.0) * (1.0 - Laid));
+		Out.Laid = (float)Laid;
+		Out.Wall = (float)(FMath::Clamp(Wall, 0.0, 1.0) * (1.0 - Laid));
 		Out.CutCm = (float)(Cut * P.ReliefCm);
 		Out.Table = (float)FMath::Clamp(Tableland, 0.0, 1.0);
 		Out.Crater = (float)FMath::Clamp(CraterShade, 0.0, 1.0);
@@ -1224,9 +1229,10 @@ namespace SlonkTerrain
 		if (!P.bAirless) { Add *= SmoothStep(0.0, 600.0, S.HeightCm - S.ShoreCm); }
 		S.HeightCm += Add;
 		S.GroundCm += Add;
-		S.Rock = (float)FMath::Clamp(FMath::Max((double)S.Rock, Rocky * 0.9 + Talus * 0.35), 0.0, 1.0);
+		// (Not on a delta's plain, which buries it.)
+		S.Rock = (float)FMath::Clamp(FMath::Max((double)S.Rock, (Rocky * 0.9 + Talus * 0.35) * (1.0 - S.Laid)), 0.0, 1.0);
 		// Crystal and spire are bare rock, whatever ground they stand out of.
-		if (GeoRock > 0.0) { S.Rock = (float)FMath::Clamp(FMath::Max((double)S.Rock, GeoRock), 0.0, 1.0); }
+		if (GeoRock > 0.0) { S.Rock = (float)FMath::Clamp(FMath::Max((double)S.Rock, GeoRock * (1.0 - S.Laid)), 0.0, 1.0); }
 	}
 
 	FPlanetTerrainSample Sample(const FPlanetTerrainParams& P, const FVector& Dir, double MinWavelengthCm)
