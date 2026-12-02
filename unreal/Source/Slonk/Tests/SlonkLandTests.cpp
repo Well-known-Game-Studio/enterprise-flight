@@ -589,7 +589,7 @@ bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 		FLandModel FewerSeconds = *M;
 		FewerSeconds.ShoreMasks2.Pop(); FewerSeconds.ShoreLevels2.Pop();
 		SlonkLand::Pack(FewerSeconds, Fp, ShortSeconds);
-		const uint32 Before = 11;
+		const uint32 Before = 12;
 		FMemory::Memcpy(OldVersion.GetData() + 4, &Before, sizeof(Before));
 	}
 	FLandModel X;
@@ -1007,7 +1007,11 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 			CoarseDry += Cd.bWater && Cd.River > 0.01f ? 1 : 0;
 		}
 		if (WetRun > 0) { ++Crossed; WidthRatio += WetRun * (6.0 / 80.0); ++Measured; }
-		CoarseCut += CoarseWet > CoarseDry ? 1 : 0;
+		// (Not in an estuary's funnel, its mouth's reach or the main stem's above it: there the channel is as wide as the
+		// funnel, many of the river's own widths, and shows coarser.)
+		auto EstuaryAt = [&](int32 X) { const int32 I2 = M->MouthIndex(X); return I2 >= 0 && ((M->MouthRecords[I2] >> 30) & 3) == 2; };
+		const bool bFunnel = EstuaryAt(C) || (M->UpOf(R) == C && EstuaryAt(R));
+		CoarseCut += !bFunnel && CoarseWet > CoarseDry ? 1 : 0;
 		// Its floodplain.
 		if (!bByLake)
 		{
@@ -1125,6 +1129,120 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 	}
 	AddInfo(FString::Printf(TEXT("%d lines across rivers out half a cell, at 10 m: %d steps the land without its water has not (the worst %.1f m over its own and the valley's slope); a cut's smooth wall let pass by %.1f m at most"), Lines, Steps, WorstStep / 100.0, SmoothLines / 100.0));
 	TestTrue(TEXT("no step near a river the land itself has not"), Lines > 100 && Steps == 0);
+
+	// ---- no ramp across a floodplain where a great river's reaches meet that the land without its water has not: a ring
+	// about each cell's middle on its main stem, half its floodplain out (on both reaches' floodplains, which should meet
+	// there at one level), at 25 m, each 100 m of it changing no more than the land's own and 2 m. Those into a mouth's cell
+	// (where the mouth's banks fall with the land to the sea) and inland ones, apart from confluences, lakes, falls and
+	// deltas; any water, river and canyon on the ring left out, and the banks beside water. (Made for the reach into a mouth
+	// that kept its banks to the node while the mouth's fell with the land: 54 of 150 rings into mouths had a ramp then, 10
+	// since. A bent reach's fill falling away past its end along a line through its own floodplain was too rare on this
+	// world for these to see; the lab found it.) ----
+	{
+		int32 Rings[2] = { 0, 0 }, RingRamps[2] = { 0, 0 }, Windows[2] = { 0, 0 }, Ramps[2] = { 0, 0 };
+		double WorstRamp[2] = { 0.0, 0.0 };
+		for (int64 Kc = 0; Kc < NC && (Rings[0] < 150 || Rings[1] < 150); ++Kc)
+		{
+			const int32 C = Scatter(Kc);
+			if (!M->IsRiver(C) || M->DischargeM3s(C) < 500.0 || M->Lake[C] >= 100.f) { continue; }
+			const int32 R = M->DownOf(C);
+			if (R < 0 || M->Lake[R] >= 100.f || M->UpOf(R) != C || !M->IsRiver(R)) { continue; }
+			const int32 RR = M->DownOf(R);
+			if (RR < 0) { continue; }
+			const bool bIntoMouth = M->DownOf(RR) < 0 && M->Surface[RR] <= 0.f;
+			const int32 Kind = bIntoMouth ? 1 : 0;
+			if (Rings[Kind] >= 150 || (!bIntoMouth && M->DownOf(RR) < 0)) { continue; }
+			bool bSkip = M->RiverFall(C) != 0 || M->RiverFall(R) != 0;
+			for (int32 K = 0; K < 8 && !bSkip; ++K)
+			{
+				const int32 Nc = M->Neighbour(R, K), Nu = M->Neighbour(C, K);
+				bSkip |= M->Lake[Nc] >= 100.f || M->Lake[Nu] >= 100.f || (Nc != C && M->DownOf(Nc) == R && M->IsRiver(Nc));
+			}
+			const int32 Im = M->MouthIndex(R);
+			bSkip |= Im >= 0 && ((M->MouthRecords[Im] >> 30) & 3) == 1;
+			if (bSkip) { continue; }
+			++Rings[Kind];
+			const FVector Node = M->RiverPoint(C, 1.0);
+			const double Rr = 0.5 * (8.0 * WidthOf(M->DischargeM3s(C)) + 2.0e4);
+			const FVector E1 = FVector::CrossProduct(FMath::Abs(Node.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, Node).GetSafeNormal(), E2 = FVector::CrossProduct(Node, E1);
+			const int32 Ns = FMath::CeilToInt32(2.0 * UE_DOUBLE_PI * Rr / 2500.0);
+			TArray<double> Wv, Dv;
+			TArray<bool> Ok;
+			for (int32 k = 0; k < Ns; ++k)
+			{
+				const double Th = 2.0 * UE_DOUBLE_PI * k / Ns;
+				const FVector D = (Node + (E1 * FMath::Cos(Th) + E2 * FMath::Sin(Th)) * (Rr / P.RadiusCm)).GetSafeNormal();
+				const FPlanetTerrainSample Sw = SlonkTerrain::SampleStructure(Wet, D, 0.0), Sd = SlonkTerrain::SampleStructure(Dry, D, 0.0);
+				Wv.Add(Sw.HeightCm); Dv.Add(Sd.HeightCm);
+				Ok.Add(!Sw.bWater && Sw.River < 0.01f && Sw.Canyon < 0.05f && !Sd.bWater && Sd.Canyon < 0.05f);
+			}
+			// (Nor the banks beside any water: rising 1 in 20 from its edge to the river's bank's height.)
+			{
+				const int32 Dil = FMath::CeilToInt32(20.0 * (0.3 * DepthOf(M->DischargeM3s(R)) + 30.0) / 2500.0) + 1;
+				TArray<bool> Near0 = Ok;
+				for (int32 k = 0; k < Ns; ++k) { if (!Near0[k]) { for (int32 d = -Dil; d <= Dil; ++d) { Ok[(k + d + Ns) % Ns] = false; } } }
+			}
+			bool bRamp = false;
+			for (int32 k = 0; k + 4 < Ns; ++k)
+			{
+				if (!(Ok[k] && Ok[k + 1] && Ok[k + 2] && Ok[k + 3] && Ok[k + 4])) { continue; }
+				++Windows[Kind];
+				const double Excess = FMath::Abs(Wv[k + 4] - Wv[k]) - FMath::Abs(Dv[k + 4] - Dv[k]);
+				if (Excess > 200.0) { ++Ramps[Kind]; bRamp = true; WorstRamp[Kind] = FMath::Max(WorstRamp[Kind], Excess); }
+			}
+			RingRamps[Kind] += bRamp ? 1 : 0;
+		}
+		// (And across the bent courses of the greatest (5,000 m3/s and more): lines across each one's course at five places
+		// down its reach, out to seven tenths of its floodplain to either side (short of where its valley's sides round into
+		// it), at 25 m, the same way.)
+		int32 BentLines = 0, BentRamps = 0, BentWindows = 0, BentRampWindows = 0;
+		double WorstBent = 0.0;
+		for (int64 Kc = 0; Kc < NC && BentLines < 1000; ++Kc)
+		{
+			const int32 C = Scatter(Kc);
+			if (!M->IsRiver(C) || M->DischargeM3s(C) < 5000.0 || M->Lake[C] >= 100.f || M->RiverBend(C) == 0 || M->RiverFall(C) != 0) { continue; }
+			const int32 R = M->DownOf(C);
+			if (R < 0 || M->Lake[R] >= 100.f || M->DownOf(R) < 0) { continue; }
+			bool bSkip = false;
+			for (int32 K = 0; K < 8 && !bSkip; ++K) { bSkip |= M->Lake[M->Neighbour(C, K)] >= 100.f || M->Lake[M->Neighbour(R, K)] >= 100.f; }
+			const int32 Im = M->MouthIndex(C);
+			bSkip |= Im >= 0 && ((M->MouthRecords[Im] >> 30) & 3) == 1;
+			if (bSkip) { continue; }
+			const double Pl = 8.0 * WidthOf(M->DischargeM3s(C)) + 2.0e4;
+			const int32 Dil = FMath::CeilToInt32(20.0 * (0.3 * DepthOf(M->DischargeM3s(C)) + 30.0) / 2500.0) + 1;
+			for (const double T : { 0.15, 0.3, 0.5, 0.7, 0.85 })
+			{
+				++BentLines;
+				const FVector Mid = M->RiverPoint(C, T);
+				const FVector Way = Across(Mid, M->RiverPoint(C, T + 0.01));
+				const int32 Half = FMath::CeilToInt32(0.7 * Pl / 2500.0), Ns = 2 * Half + 1;
+				TArray<double> Wv, Dv;
+				TArray<bool> Ok;
+				for (int32 k = -Half; k <= Half; ++k)
+				{
+					const FVector D = (Mid + Way * (k * 2500.0 / P.RadiusCm)).GetSafeNormal();
+					const FPlanetTerrainSample Sw = SlonkTerrain::SampleStructure(Wet, D, 0.0), Sd = SlonkTerrain::SampleStructure(Dry, D, 0.0);
+					Wv.Add(Sw.HeightCm); Dv.Add(Sd.HeightCm);
+					Ok.Add(!Sw.bWater && Sw.River < 0.01f && Sw.Canyon < 0.05f && !Sd.bWater && Sd.Canyon < 0.05f);
+				}
+				TArray<bool> Near0 = Ok;
+				for (int32 k = 0; k < Ns; ++k) { if (!Near0[k]) { for (int32 d = FMath::Max(k - Dil, 0); d <= FMath::Min(k + Dil, Ns - 1); ++d) { Ok[d] = false; } } }
+				bool bRamp = false;
+				for (int32 k = 0; k + 4 < Ns; ++k)
+				{
+					if (!(Ok[k] && Ok[k + 1] && Ok[k + 2] && Ok[k + 3] && Ok[k + 4])) { continue; }
+					++BentWindows;
+					const double Excess = FMath::Abs(Wv[k + 4] - Wv[k]) - FMath::Abs(Dv[k + 4] - Dv[k]);
+					if (Excess > 200.0) { ++BentRampWindows; bRamp = true; WorstBent = FMath::Max(WorstBent, Excess); }
+				}
+				BentRamps += bRamp ? 1 : 0;
+			}
+		}
+		AddInfo(FString::Printf(TEXT("rings about great rivers' nodes, half their floodplain out, at 25 m: into a mouth's cell, %d of %d rings with a ramp the land without its water has not (%d of %d stretches of 100 m changing 2 m past the land's own; the worst %.1f m); inland, %d of %d (%d of %d; the worst %.1f m); lines across the greatest bent rivers' floodplains, %d of %d (%d of %d; the worst %.1f m)"),
+			RingRamps[1], Rings[1], Ramps[1], Windows[1], WorstRamp[1] / 100.0, RingRamps[0], Rings[0], Ramps[0], Windows[0], WorstRamp[0] / 100.0, BentRamps, BentLines, BentRampWindows, BentWindows, WorstBent / 100.0));
+		TestTrue(TEXT("no ramp across a floodplain where a great river's reaches meet, or beside a bent one, the land itself has not"),
+			Rings[0] > 50 && Rings[1] > 50 && BentLines > 200 && RingRamps[0] <= Rings[0] / 30 && RingRamps[1] <= Rings[1] / 10 && BentRamps <= BentLines / 30);
+	}
 
 	// ---- beside a fall, no wall across its valley the land without its water has not: lines along its valley, half its
 	// floodplain's width, its width and twice it out to either side, from twice that width above the fall to as far past it,
@@ -1723,6 +1841,69 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 		// edge: two deltas built into one bay.)
 		TestTrue(TEXT("every river's shape at its mouth reaching the sea, its channels open to it"), Seen > 10 && NoSea <= Seen / 50 && Outlets > 100 && Blocked <= Outlets / 20);
 		TestTrue(TEXT("a river building a delta runs on to the sea across it, its banks never sheer"), Walked > 20 && WalkSteps > 0 && Gaps <= WalkSteps / 10 && Sheer <= WalkSteps / 20);
+	}
+
+	// ---- estuaries: where a great river brings too little to build a delta, its last reaches widening to the sea: across
+	// its funnel a fifth, three fifths and six fifths of its length up from the coast (on its mouth's reach, or the main
+	// stem's above it), its water about as wide as the funnel there (four tenths to twice), down to the sea's level near
+	// its mouth; and no bank across it sheer (a metre and more in 10 m that the land without its water has not) ----
+	{
+		int32 NEst = 0, ELines = 0, ENarrow = 0, EWide = 0, EHigh = 0, ESheer = 0, ESteps = 0;
+		TArray<double> MouthKm;
+		for (int32 i = 0; i < M->MouthCells.Num(); ++i)
+		{
+			const uint32 Rec = M->MouthRecords[i];
+			if (((Rec >> 30) & 3) != 2) { continue; }
+			++NEst;
+			const double Lc = (Rec & 0xFF) * 2.5e4, Wm = ((Rec >> 16) & 0x3FFF) * 1.0e3, Tc = ((Rec >> 8) & 0xFF) / 255.0;
+			MouthKm.Add(Wm / 1.0e5);
+			if (NEst % 4 != 0 || ELines >= 600) { continue; }
+			const int32 C = M->MouthCells[i], Up = M->UpOf(C);
+			const double Wr = WidthOf(M->DischargeM3s(C)), Lr = ReachOf(C);
+			for (const double F : { 0.2, 0.6, 1.2 })
+			{
+				// (Where up its course: on its mouth's reach while it reaches that far, else on the main stem's above.)
+				const double U = F * Lc;
+				FVector Mid;
+				FVector Way;
+				if (U <= Tc * Lr) { const double T = Tc - U / Lr; Mid = M->RiverPoint(C, T); Way = M->RiverPoint(C, FMath::Min(T + 0.01, 1.0)) - M->RiverPoint(C, FMath::Max(T - 0.01, 0.0)); }
+				else if (Up >= 0 && M->IsRiver(Up) && M->Lake[Up] < 100.f)
+				{
+					const double T = 1.0 - (U - Tc * Lr) / FMath::Max(ReachOf(Up), 1.0);
+					if (T < 0.05) { continue; }
+					Mid = M->RiverPoint(Up, T); Way = M->RiverPoint(Up, FMath::Min(T + 0.01, 1.0)) - M->RiverPoint(Up, FMath::Max(T - 0.01, 0.0));
+				}
+				else { continue; }
+				Way = (Way - Mid * FVector::DotProduct(Way, Mid)).GetSafeNormal(1.0e-30);
+				if (Way.IsNearlyZero() || SlonkTerrain::SampleStructure(Dry, Mid, 0.0).HeightCm > 3.0e3) { continue; }
+				const FVector Cross = FVector::CrossProduct(Mid, Way).GetSafeNormal();
+				const double Wf = Wr + FMath::Max(Wm - Wr, 0.0) * FMath::Exp(-F);
+				++ELines;
+				// (Across it at 10 m, twice the funnel's width each way.)
+				const int32 Na = FMath::Min(FMath::CeilToInt32(2.0 * Wf / 1.0e3), 2000);
+				int32 WetRun = 0;
+				double Prev = 0.0, PrevDry = 0.0, MidLevel = 0.0;
+				for (int32 a = -Na; a <= Na; ++a)
+				{
+					const FVector Da = (Mid + Cross * (a * 1.0e3 / P.RadiusCm)).GetSafeNormal();
+					const FPlanetTerrainSample Sa = SlonkTerrain::SampleStructure(Wet, Da, 0.0);
+					WetRun += Sa.bWater ? 1 : 0;
+					if (a == 0) { MidLevel = Sa.bWater ? Sa.WaterCm : 1.0e9; }
+					const double Here = Top(Sa), HereDry = Top(SlonkTerrain::SampleStructure(Dry, Da, 0.0));
+					if (a > -Na) { ++ESteps; ESheer += FMath::Abs(Here - Prev) - FMath::Abs(HereDry - PrevDry) > 100.0 ? 1 : 0; }
+					Prev = Here; PrevDry = HereDry;
+				}
+				const double WetCm = WetRun * 1.0e3;
+				ENarrow += WetCm < 0.4 * Wf ? 1 : 0;
+				EWide += WetCm > 2.0 * Wf + 2.0e4 ? 1 : 0;
+				EHigh += F < 1.0 && FMath::Abs(MidLevel) > 150.0 ? 1 : 0;
+			}
+		}
+		MouthKm.Sort();
+		AddInfo(FString::Printf(TEXT("%d estuaries, their mouths %.1f / %.1f / %.1f km wide at the median / 90th centile / most; %d lines across their funnels: %d narrower than four tenths of the funnel, %d wider than twice it, %d near their mouths with their water off the sea's level by 1.5 m and more; %d of %d steps across them sheer"),
+			NEst, Pct(MouthKm, 0.5), Pct(MouthKm, 0.9), Pct(MouthKm, 1.0), ELines, ENarrow, EWide, EHigh, ESheer, ESteps));
+		TestTrue(TEXT("great rivers bringing little meeting the sea in estuaries, as wide as their funnels, at the sea's level, no bank sheer"),
+			NEst > 50 && ELines > 50 && ENarrow <= ELines / 10 && EWide <= ELines / 10 && EHigh <= ELines / 20 && ESheer <= ESteps / 100);
 	}
 
 	// ---- far from any water, the land as the wear left it; and what a sample by a river costs ----

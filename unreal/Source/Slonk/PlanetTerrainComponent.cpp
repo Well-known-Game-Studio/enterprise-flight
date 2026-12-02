@@ -1686,6 +1686,40 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 			BestRd / 1.0e5, L.DischargeM3s(BestC), BestAt.X, BestAt.Y, BestAt.Z);
 		return true;
 	}
+	// The nearest of the land model's estuaries with a mouth 1 km wide and more out of the polar snow (or of any out of it,
+	// or of any at all, where none is), over its funnel a little up from where its river meets the coast, in sunlight where
+	// a sun is given.
+	if (Kind.ToLower() == TEXT("estuary"))
+	{
+		if (!Params.Land.IsValid() || !Params.Land->HasWater() || Params.Land->MouthCells.Num() == 0) { return false; }
+		const FLandModel& L = *Params.Land;
+		const FVector From = NearDir.IsNearlyZero() ? FVector::ZAxisVector : NearDir.GetSafeNormal();
+		const FVector Sun = SunDirLocal.GetSafeNormal();
+		double BestD = -2.0, BestWm = 0.0; int32 BestC = -1; FVector BestAt = FVector::ZeroVector;
+		for (const int32 Pass : { 0, 1, 2 })
+		{
+			for (int32 i = 0; i < L.MouthCells.Num(); ++i)
+			{
+				const uint32 Rec = L.MouthRecords[i];
+				if (((Rec >> 30) & 3) != 2) { continue; }
+				const int32 C = L.MouthCells[i];
+				const double Wm = ((Rec >> 16) & 0x3FFF) * 1.0e3, Tc = ((Rec >> 8) & 0xFF) / 255.0, Lc = (Rec & 0xFF) * 2.5e4;
+				if (Pass == 0 && Wm < 1.0e5) { continue; }
+				const FVector At = L.RiverPoint(C, FMath::Max(Tc - 0.3 * Lc / FMath::Max(L.RiverReachCm(C), 1.0), 0.0));
+				if (!Sun.IsNearlyZero() && FVector::DotProduct(At, Sun) < 0.3) { continue; }
+				if (Pass < 2 && FMath::Abs(At.Z) > 0.7) { continue; }
+				const double Dot = FVector::DotProduct(At, From);
+				if (Dot > BestD) { BestD = Dot; BestC = C; BestWm = Wm; BestAt = At; }
+			}
+			if (BestC >= 0) { break; }
+		}
+		if (BestC < 0) { return false; }
+		OutDir = BestAt;
+		OutHeightCm = FMath::Max(SlonkTerrain::SurfaceHeightCm(Params, OutDir), 0.0);
+		UE_LOG(LogTemp, Log, TEXT("Land water: the nearest estuary, %.0f km off, its mouth %.1f km wide, %.0f m3/s, at dir:%.6f,%.6f,%.6f"), FMath::Acos(FMath::Clamp(BestD, -1.0, 1.0)) * Params.RadiusCm / 1.0e5,
+			BestWm / 1.0e5, L.DischargeM3s(BestC), BestAt.X, BestAt.Y, BestAt.Z);
+		return true;
+	}
 	if ((Kind.ToLower() == TEXT("cliffs") || Kind.ToLower() == TEXT("city") || Kind.ToLower() == TEXT("town")) && !Scatter.bCities) { return false; }
 	if (Kind.ToLower() == TEXT("cliffs") || Kind.ToLower() == TEXT("city") || Kind.ToLower() == TEXT("town"))
 	{

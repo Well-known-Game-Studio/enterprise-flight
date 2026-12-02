@@ -51,7 +51,7 @@ namespace
 		OutE2 = FVector::CrossProduct(P, OutE1).GetSafeNormal();
 	}
 	/** WaterNear's bits. */
-	constexpr uint8 LandNearBit = 1, LandRiverBit = 2, LandLakeBit = 4, LandMouthBit = 8;
+	constexpr uint8 LandNearBit = 1, LandRiverBit = 2, LandLakeBit = 4, LandMouthBit = 8, LandEstuaryBit = 16;
 
 	/** A delta's shape's bytes (FLandModel::DeltaShapes): a head of LandShapeHead bytes (its cells a side; its channels; how
 	 *  far its built land reaches from its middle, in 16ths of a cell; its plain's height at its apex, cm; its apex's
@@ -1044,7 +1044,8 @@ void FLandModel::MarkMouths()
 	{
 		const int32 C = MouthCells[i];
 		const uint32 Kind = (MouthRecords[i] >> 30) & 3;
-		bOk = C >= 0 && C < NC && (i == 0 || MouthCells[i - 1] < C) && (WaterNear[C] & LandRiverBit) && Kind <= 1 && (Kind == 1) == (MouthShapes[i] >= 0);
+		bOk = C >= 0 && C < NC && (i == 0 || MouthCells[i - 1] < C) && (WaterNear[C] & LandRiverBit) && Kind <= 2 && (Kind == 1) == (MouthShapes[i] >= 0)
+			&& (Kind != 2 || ((MouthRecords[i] & 0xFF) > 0 && ((MouthRecords[i] >> 16) & 0x3FFF) > 0));
 		if (!bOk || MouthShapes[i] < 0) { continue; }
 		const int64 At = MouthShapes[i];
 		// (Its square no more than two cells to a half side.)
@@ -1104,6 +1105,14 @@ void FLandModel::MarkMouths()
 	}
 	const double CellCm = RadiusCm * UE_DOUBLE_PI / (2.0 * N);
 	auto DirOf = [this](int32 X) { const int32 NN = N * N, Fc = X / NN, Rr = X - Fc * NN; return CellDir(Fc, Rr % N, Rr / N); };
+	// (An estuary's reaches: its mouth's, and the main stem's above it, which its funnel may reach up.)
+	for (int32 i = 0; i < NM; ++i)
+	{
+		if (((MouthRecords[i] >> 30) & 3) != 2) { continue; }
+		WaterNear[MouthCells[i]] |= LandEstuaryBit;
+		const int32 Up = UpOf(MouthCells[i]);
+		if (Up >= 0 && (WaterNear[Up] & LandRiverBit)) { WaterNear[Up] |= LandEstuaryBit; }
+	}
 	TArray<TPair<int32, int32>> Near;
 	TArray<int32> Stack;
 	TSet<int32> Seen;
@@ -1560,7 +1569,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 		// Each river near it: where it lies across the river's course, and the river there.
 		// (Across: from its channel, which winds; Off: from its course, which does not: its valley follows its course, and its
 		// floodplain is wide enough to hold the channel's winding.)
-		struct FReach { double Across, Off, Level, Wd, Dp, Fade, Coast, FillS, Beyond, LevelHi, LevelLo, ChanFade = 1.0; bool bSoftCut = false; };
+		struct FReach { double Across, Off, Level, Wd, Dp, Fade, Coast, FillS, Beyond, LevelHi, LevelLo, ChanFade = 1.0; bool bSoftCut = false; double PlainCm = 0.0, CoastW = 1.0; };
 		constexpr int32 MaxReaches = 24;
 		FReach Reaches[MaxReaches]; int32 NumReaches = 0;
 		int32 Seen[9]; int32 NumSeen = 0;
@@ -1607,7 +1616,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 				{
 					FNear Nr{ 0.0, 0.0, 0.0, Pc, Pr - Pc };
 					double BestD2 = TNumericLimits<double>::Max();
-					double SegD2[32], SegT[32];
+					double SegD2[32], SegT[32], BeyondStart = 0.0, BeyondEnd = 0.0;
 					FVector2D Pts[33];
 					for (int32 s = 0; s <= NSeg; ++s) { Pts[s] = CourseAt((double)s / NSeg); }
 					FVector2D Prev = Pc;
@@ -1616,8 +1625,8 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 						const FVector2D Pt = Pts[s];
 						const FVector2D Seg = Pt - Prev;
 						const double L2 = FMath::Max(Seg.SizeSquared(), 1.0);
-						if (s == 1) { Nr.Beyond = FMath::Max(Nr.Beyond, FVector2D::DotProduct(Prev, Seg) / FMath::Sqrt(L2)); }
-						if (s == NSeg) { Nr.Beyond = FMath::Max(Nr.Beyond, -FVector2D::DotProduct(Pt, Seg) / FMath::Sqrt(L2)); }
+						if (s == 1) { BeyondStart = FVector2D::DotProduct(Prev, Seg) / FMath::Sqrt(L2); }
+						if (s == NSeg) { BeyondEnd = -FVector2D::DotProduct(Pt, Seg) / FMath::Sqrt(L2); }
 						const double Uu = FMath::Clamp(-FVector2D::DotProduct(Prev, Seg) / L2, 0.0, 1.0);
 						const FVector2D Q = Prev + Seg * Uu;
 						const double D2 = Q.SizeSquared();
@@ -1655,6 +1664,11 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 						}
 						Nr.Dist = FMath::Sqrt(BestD2);
 					}
+					// (Past an end only where that end is the nearest point of the course, fading as another part of it comes as
+					// near: a bent course's first or last piece may point round so that the line across it through its end
+					// runs on through its own floodplain far from that end.)
+					const double TauE = 0.15 * Nr.Dist + 2000.0;
+					Nr.Beyond = FMath::Max3(0.0, BeyondStart * (1.0 - FMath::SmoothStep(0.0, TauE, Pts[0].Size() - Nr.Dist)), BeyondEnd * (1.0 - FMath::SmoothStep(0.0, TauE, Pts[NSeg].Size() - Nr.Dist)));
 					return Nr;
 				};
 				const FNear Near = NearestOn(Bend != 0 || FanK >= 0 ? 32 : 8);
@@ -1663,7 +1677,32 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 				const double Tl = FMath::Min(T, 1.0);
 				// Its flow, width and depth there, on from this cell's to the next's along a main stem.
 				const double Qm3 = FMath::Lerp(DischargeM3s(C), bStem ? DischargeM3s(R) : DischargeM3s(C), Tl);
-				const double Wd = LandRiverWidthCm(Qm3), Dp = LandRiverDepthCm(Qm3);
+				const double WdRiver = LandRiverWidthCm(Qm3), DpRiver = LandRiverDepthCm(Qm3);
+				// Its estuary, where it has one (its mouth's reach, or the main stem's above it): how far up it from the coast,
+				// and the funnel there: its width falling off from its mouth's to the river's own as the e-th power of that
+				// over its length, out to three of them; a third deeper at its mouth; its water down to the sea's over the
+				// funnel's wider part; and no meanders in it.
+				double Est = 0.0, Wd = WdRiver, Dp = DpRiver;
+				if (WaterNear[C] & LandEstuaryBit)
+				{
+					double UpCoast = -1.0;
+					uint32 ERec = 0;
+					const int32 Im = MouthIndex(C);
+					if (Im >= 0 && ((MouthRecords[Im] >> 30) & 3) == 2) { ERec = MouthRecords[Im]; UpCoast = (((ERec >> 8) & 0xFF) / 255.0 - T) * ChordLen; }
+					else if (RR < 0 || (RR >= 0 && UpOf(R) == C))
+					{
+						const int32 Ir = MouthIndex(R);
+						if (Ir >= 0 && ((MouthRecords[Ir] >> 30) & 3) == 2) { ERec = MouthRecords[Ir]; UpCoast = (1.0 - T) * ChordLen + ((ERec >> 8) & 0xFF) / 255.0 * (FlatNext(R) - Flat(R)).Size(); }
+					}
+					if (ERec != 0)
+					{
+						const double Lc = (ERec & 0xFF) * 2.5e4, Wm = ((ERec >> 16) & 0x3FFF) * 1.0e3;
+						const double Upw = FMath::Max(UpCoast, 0.0);
+						Est = FMath::Exp(-Upw / Lc) * (1.0 - FMath::SmoothStep(2.0 * Lc, 3.0 * Lc, Upw));
+						Wd = WdRiver + FMath::Max(Wm - WdRiver, 0.0) * Est;
+						Dp = DpRiver * (1.0 + 0.33 * Est);
+					}
+				}
 				// Its meanders, where it runs flat: a wander about its curve of up to two widths and two fifths, eleven widths
 				// long, on a longer swing of up to three widths, forty widths long (the noise rarely past seven tenths of its
 				// range: some four widths at the most, well inside its floodplain, eight widths and 200 m to either side).
@@ -1671,20 +1710,21 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 				const double Flatness = 1.0 - FMath::SmoothStep(2.0e-4, 2.0e-3, Fall);
 				// (Where its shape's channel takes it on: coming straight to there over its last ten widths, and ending there.)
 				const double Ts = FanK >= 0 ? Fans[FanK].Ts : 2.0;
-				const double EndFade = FanK >= 0 ? 1.0 - FMath::SmoothStep(Ts - FMath::Clamp(10.0 * Wd / FMath::Max(ChordLen, 1.0), 0.05, 0.4), Ts, Tl) : 1.0;
+				const double EndFade = FanK >= 0 ? 1.0 - FMath::SmoothStep(Ts - FMath::Clamp(10.0 * WdRiver / FMath::Max(ChordLen, 1.0), 0.05, 0.4), Ts, Tl) : 1.0;
 				// (A stream running into another, not on as its main stem, comes straight to it over its last ten widths, so it
 				// meets the river it joins at the cell's middle; and no river winds within a twentieth of its reach of a fall,
 				// fading in to three twentieths, so the fall's slot and the valley beside it lie along its course.)
 				const double ReachHere = FMath::Max(ChordLen, 1.0);
-				const double JoinFade = bStem || RR < 0 ? 1.0 : 1.0 - FMath::SmoothStep(1.0 - FMath::Clamp(10.0 * Wd / ReachHere, 0.05, 0.4), 1.0, Tl);
+				const double JoinFade = bStem || RR < 0 ? 1.0 : 1.0 - FMath::SmoothStep(1.0 - FMath::Clamp(10.0 * WdRiver / ReachHere, 0.05, 0.4), 1.0, Tl);
 				double NearFall = 1.0;
 				if (const uint32 Fl0 = RiverFall(C)) { NearFall = FMath::SmoothStep(0.05, 0.15, FMath::Abs(Tl - (((Fl0 >> 8) & 7) + (Fl0 & 0xFF) / 256.0) / 8.0)); }
-				const double Wander = 2.4 * Wd * Flatness * EndFade * JoinFade * NearFall, Swing = 3.0 * Wd * Flatness * EndFade * JoinFade * NearFall;
+				const double InFunnel = 1.0 - FMath::SmoothStep(0.05, 0.3, Est);
+				const double Wander = 2.4 * WdRiver * Flatness * EndFade * JoinFade * NearFall * InFunnel, Swing = 3.0 * WdRiver * Flatness * EndFade * JoinFade * NearFall * InFunnel;
 				if (Dist > LandValleyEnd * CellCm + Wander + Swing + 1.5 * Wd) { continue; }
 				// (Read at fixed widths a factor of root two apart and blended between the two about its own: a noise scaled
 				// by the width itself, which changes along the river, would slide under it thousands of wavelengths out from
 				// the noise's origin, winding it every hundred metres instead of every eleven widths.)
-				const double Class = 2.0 * FMath::Log2(FMath::Max(Wd, 100.0) / 1000.0);
+				const double Class = 2.0 * FMath::Log2(FMath::Max(WdRiver, 100.0) / 1000.0);
 				const int32 K0 = FMath::FloorToInt32(Class);
 				const double Fk = Class - K0;
 				const double Norm = FMath::Sqrt((1.0 - Fk) * (1.0 - Fk) + Fk * Fk);
@@ -1737,9 +1777,16 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 					UnderLo = FMath::Max(Level - Below, 0.0) * (1.0 - FMath::SmoothStep(0.0, S, -Along));
 				}
 				const bool bMouth = RR < 0 && Surface[R] <= 0.f;
+				// (The reach into a mouth's cell: its banks fall as the mouth's do over its last two fifths, so its floodplain
+				// meets the mouth's where they join, rather than standing over it and stopping there in a step across the
+				// plain.)
+				const bool bIntoMouth = !bMouth && RR >= 0 && DownOf(RR) < 0 && Surface[RR] <= 0.f;
+				const double CoastW = bMouth ? 1.0 : bIntoMouth ? FMath::SmoothStep(0.6, 1.0, Tl) : 0.0;
 				// (The land about its mouth as a delta has built it.)
 				const double Coast = FMath::Max(GroundCm + FanRaise, 0.0);
 				if (bMouth) { Level = FMath::Min(Level, Coast); }
+				// (In its estuary's funnel, its water down to the sea's as it widens.)
+				if (Est > 0.0) { Level *= 1.0 - FMath::SmoothStep(0.15, 0.6, Est); }
 				// (Past its delta's apex, across the plain its sediment built, no higher than the plain less its banks.)
 				// (Read on its course, by the share of it built there: none off what the delta built.)
 				if (FanK >= 0 && Fans[FanK].bBuilt)
@@ -1751,8 +1798,9 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 				const double SignedAcross = (Side >= 0.0 ? Dist : -Dist) - Meander;
 				// (Past where its shape's first channel takes it on, its own channel ends; its valley runs on as it would.)
 				Reaches[NumReaches++] = { FMath::Abs(SignedAcross), Dist, Level, Wd, Dp,
-					1.0 - FMath::SmoothStep(LandValleyFull * CellCm, LandValleyEnd * CellCm, Dist), bMouth ? Coast : -1.0,
-					bHasRecord ? RecordFillSlope(Record) : LandValleySlope, Beyond, Level + OverHi, Level - UnderLo, Ts < 1.0 ? 1.0 - FMath::SmoothStep(Ts, Ts + 0.004, T) : 1.0 };
+					1.0 - FMath::SmoothStep(LandValleyFull * CellCm, LandValleyEnd * CellCm, Dist), CoastW > 0.0 ? Coast : -1.0,
+					bHasRecord ? RecordFillSlope(Record) : LandValleySlope, Beyond, Level + OverHi, Level - UnderLo, Ts < 1.0 ? 1.0 - FMath::SmoothStep(Ts, Ts + 0.004, T) : 1.0, false,
+					LandFloodplainCm(WdRiver) + 0.6 * (Wd - WdRiver), CoastW };
 			}
 		}
 		// Each river's valley the land is held to: its floodplain at its level and the valley's sides rising and falling from
@@ -1796,7 +1844,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 				}
 				// (The nearest point of its curve, three straight pieces to each span between its points: how far, how far
 				// along, its water's level there, and how far past either end it lies.)
-				double BestD2 = TNumericLimits<double>::Max(), BestS = 0.0, BestLv = 0.0, Acc = 0.0, Beyond = 0.0;
+				double BestD2 = TNumericLimits<double>::Max(), BestS = 0.0, BestLv = 0.0, Acc = 0.0, BeyondStart = 0.0, BeyondEnd = 0.0;
 				FVector2D Prev = Pf[1];
 				for (int32 q = 1; q < Np - 1; ++q)
 				{
@@ -1806,8 +1854,8 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 						const FVector2D Pt = LandCatmull2(A, B, Cc, Dd, s / 3.0);
 						const FVector2D Seg = Pt - Prev;
 						const double L2 = FMath::Max(Seg.SizeSquared(), 1.0), Len = FMath::Sqrt(L2);
-						if (q == 1 && s == 1) { Beyond = FMath::Max(Beyond, FVector2D::DotProduct(Prev, Seg) / Len); }
-						if (q == Np - 2 && s == 3) { Beyond = FMath::Max(Beyond, -FVector2D::DotProduct(Pt, Seg) / Len); }
+						if (q == 1 && s == 1) { BeyondStart = FVector2D::DotProduct(Prev, Seg) / Len; }
+						if (q == Np - 2 && s == 3) { BeyondEnd = -FVector2D::DotProduct(Pt, Seg) / Len; }
 						const double Us = FMath::Clamp(-FVector2D::DotProduct(Prev, Seg) / L2, 0.0, 1.0);
 						const double D2 = (Prev + Seg * Us).SizeSquared();
 						if (D2 < BestD2) { BestD2 = D2; BestS = Acc + Us * Len; BestLv = FMath::Lerp(Lv[q], Lv[q + 1], (s - 1 + Us) / 3.0); }
@@ -1817,6 +1865,9 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 				}
 				if (BestD2 == TNumericLimits<double>::Max()) { continue; }
 				const double Dist = FMath::Sqrt(BestD2);
+				// (Past an end only where that end is the nearest point of its curve, as for a river's course.)
+				const double TauE = 0.15 * Dist + 2000.0;
+				const double Beyond = FMath::Max3(0.0, BeyondStart * (1.0 - FMath::SmoothStep(0.0, TauE, Pf[1].Size() - Dist)), BeyondEnd * (1.0 - FMath::SmoothStep(0.0, TauE, Pf[Np - 1].Size() - Dist)));
 				const double We = FMath::Lerp(W0, W1, FMath::Clamp(BestS / FMath::Max(Acc, 1.0), 0.0, 1.0));
 				// (Its water no higher than the land about it: down to the sea's where its land comes down to the sea.)
 				BestLv = FMath::Min(BestLv, FMath::Max(GroundCm + FanRaise, 0.0));
@@ -1827,7 +1878,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 				const double OverPlain = bTrunk ? 0.0 : G - FMath::Max(Fn.Target > -1.0e29 ? Fn.Target : Fn.ApexH, 50.0);
 				const double Keep = (1.0 - FMath::SmoothStep(300.0, 1000.0, OverPlain)) * (1.0 - FMath::SmoothStep(3000.0, 6000.0, G - BestLv));
 				Reaches[NumReaches++] = { Dist, Dist, BestLv, We, De, (1.0 - FMath::SmoothStep(LandValleyFull * CellCm, LandValleyEnd * CellCm, Dist)) * Keep,
-					FMath::Max(GroundCm + FanRaise, 0.0), LandValleySlope, Beyond, BestLv, BestLv - 200.0, 1.0, true };
+					FMath::Max(GroundCm + FanRaise, 0.0), LandValleySlope, Beyond, BestLv, BestLv - 200.0, 1.0, true, LandFloodplainCm(We) };
 			}
 		}
 		const double G0 = G;
@@ -1835,9 +1886,11 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 		for (int32 r = 0; r < NumReaches; ++r)
 		{
 			const FReach& Rc = Reaches[r];
-			const double Plain = LandFloodplainCm(Rc.Wd);
-			// (At a mouth its banks fall to nothing where the land about it falls to the sea; at a lake, as it nears the lake.)
-			const double Bank = (0.3 * Rc.Dp + 30.0) * (Rc.Coast >= 0.0 ? FMath::SmoothStep(0.0, 4.0 * (0.3 * Rc.Dp + 30.0), Rc.Coast) : 1.0) * (1.0 - Lakeward);
+			// (Its floodplain: eight widths and 200 m to a side, an estuary's out past its funnel.)
+			const double Plain = Rc.PlainCm;
+			// (At a mouth its banks fall to nothing where the land about it falls to the sea, and so over the end of the reach into
+			// it; at a lake, as it nears the lake.)
+			const double Bank = (0.3 * Rc.Dp + 30.0) * (Rc.Coast >= 0.0 ? FMath::Lerp(1.0, FMath::SmoothStep(0.0, 4.0 * (0.3 * Rc.Dp + 30.0), Rc.Coast), Rc.CoastW) : 1.0) * (1.0 - Lakeward);
 			// (On a delta's plain, no river's floodplain lower than the plain, or than its front where it falls into the sea:
 			// each valley there cuts only its channel into it, rising from the channel's edge to the plain as its banks would,
 			// by each delta's own share there.)
@@ -2751,7 +2804,7 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 			Way = (Way - Kp * FVector::DotProduct(Way, Kp)).GetSafeNormal(1.0e-30);
 			const FVector Across = FVector::CrossProduct(Kp, Way).GetSafeNormal();
 			double R0 = 0.0, Rd = 0.0, Calm = 1.0, Ta = 1.0;
-			if (LoadRef > 0.0 && Load[C] > 0.0 && !Way.IsNearlyZero())
+			if (!Way.IsNearlyZero())
 			{
 				int32 Open = 0;
 				for (int32 b = 0; b < 16; ++b)
@@ -2763,6 +2816,9 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 					Open += bOpen ? 1 : 0;
 				}
 				Calm = FMath::Clamp(1.0 - 1.4 * Open / 16.0, 0.15, 1.0);
+			}
+			if (LoadRef > 0.0 && Load[C] > 0.0 && !Way.IsNearlyZero())
+			{
 				R0 = Rmax * FMath::Pow(FMath::Clamp(Load[C] / LoadRef, 0.0, 1.0), 0.6) * Calm;
 				Rd = R0;
 				for (int32 It = 0; It < 2; ++It)
@@ -2779,11 +2835,31 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 					Ta = FMath::Min(Ta, Tc);
 				}
 			}
-			// (A river that reaches the sea itself and brings too little to build there: nothing to grow.)
-			if (R0 <= 0.0 && Tc >= 0.0) { return; }
+			// A river that reaches the sea itself and brings too little to build there: nothing to grow. A great one of them
+			// (200 m3/s and more), all but level by the sea, meets the sea in an estuary instead: its last reaches widening to the sea as the tides and
+			// waves keep its mouth open, its width there three of its own and up to six more as open as the sea is (to a
+			// quarter of a cell), the funnel's width falling off upstream over five of those widths (two kilometres to six
+			// tenths of a cell); kept as its record (kind 2: the funnel's length in 250 m, where its course meets the coast,
+			// its mouth's width in 10 m), with no shape.
+			if (R0 <= 0.0 && Tc >= 0.0)
+			{
+				if (Q >= 200.0 && !Way.IsNearlyZero())
+				{
+					const double Wm = FMath::Min(Wd * (3.0 + 6.0 * (1.0 - Calm)), 0.25 * CellCm);
+					const double Lc = FMath::Clamp(5.0 * Wm, 2.0e5, 0.6 * CellCm);
+					// (Only a river all but level by the sea, its water twice the funnel's length up from the coast no more
+					// than 3 m over the sea's: the tide reaches up it. A river falling steeply to the sea has none.)
+					const double HeadLevel = M.RiverLevelAt(C, R, FMath::Max(Tc - 2.0 * Lc / FMath::Max(M.RiverReachCm(C), 1.0), 0.0));
+					if (HeadLevel > 300.0) { return; }
+					Recs[i] = (uint32)FMath::Clamp(FMath::RoundToInt32(Lc / 2.5e4), 1, 255) | ((uint32)FMath::RoundToInt32(Tc * 255.0) << 8)
+						| ((uint32)FMath::Clamp(FMath::RoundToInt32(Wm / 1.0e3), 1, 0x3FFF) << 16) | (2u << 30);
+				}
+				return;
+			}
 			// Its square: about where its course meets the coast (or ends), as wide as its delta may reach out from there with
-			// room for its front past it (LandShapeMargin), or out to the sea and that past it; 64 cells a side on an Earth-sized world (some 100 m to a kilometre
-			// each: a channel's step and its levees no narrower than a cell), fewer only for a square under 2.6 km.
+			// room for its front past it (LandShapeMargin), or out to the sea and that past it; 64 cells a side on an
+			// Earth-sized world (some 100 m to a kilometre each: a channel's step and its levees no narrower than a cell),
+			// fewer only for a square under 2.6 km.
 			double Hs = Tc >= 0.0 ? 2.1 * Rd + 1.6e5 : ToSea + FMath::Max(2.1 * Rd, 3.0e5);
 			Hs = FMath::Min(Hs, HalfMax);
 			const int32 HsQ = FMath::Clamp(FMath::CeilToInt32(Hs / 5000.0), 1, 0x3FFF);
@@ -2813,6 +2889,7 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 		M.DeltaShapes.Reset();
 		for (int32 i = 0; i < NMo; ++i)
 		{
+			if (((Recs[i] >> 30) & 3) == 2) { M.MouthRecords[i] = Recs[i]; continue; }
 			if (Recs[i] == 0 || Shapes[i].Num() == 0) { M.MouthRecords[i] = 0; continue; }
 			M.MouthRecords[i] = Recs[i];
 			M.MouthShapes[i] = M.DeltaShapes.Num();
