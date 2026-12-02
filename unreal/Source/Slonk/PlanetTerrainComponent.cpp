@@ -1654,7 +1654,7 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 		return true;
 	}
 	// The nearest of the land model's deltas reaching 3 km and more out of the polar snow (or of any out of it, or of any at
-	// all, where none is), over the middle of its lobe, in sunlight where a sun is given.
+	// all, where none is), over the middle of what it built, in sunlight where a sun is given.
 	if (Kind.ToLower() == TEXT("delta"))
 	{
 		if (!Params.Land.IsValid() || !Params.Land->HasWater() || Params.Land->MouthCells.Num() == 0) { return false; }
@@ -1666,15 +1666,17 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 		{
 			for (int32 i = 0; i < L.MouthCells.Num(); ++i)
 			{
-				const uint32 Rec = L.MouthRecords[i];
-				const double Rd = ((Rec >> 16) & 0x3FFF) * 5000.0;
+				FLandDeltaShape Sh;
+				if (!L.DeltaShape(i, Sh) || Sh.ReachCm <= 0.0) { continue; }
+				const double Rd = Sh.ReachCm;
 				if (Pass == 0 && Rd < 3.0e5) { continue; }
 				const int32 C = L.MouthCells[i];
-				const double Ta = (Rec & 0xFF) / 255.0, Tc = ((Rec >> 8) & 0xFF) / 255.0;
-				const FVector Apex = L.RiverPoint(C, Ta);
-				FVector Ax = L.RiverPoint(C, FMath::Min(Tc + 0.01, 1.0)) - L.RiverPoint(C, FMath::Max(Tc - 0.01, 0.0));
-				Ax = (Ax - Apex * FVector::DotProduct(Ax, Apex)).GetSafeNormal(1.0e-30);
-				const FVector At = (Apex + Ax * (0.5 * Rd / Params.RadiusCm)).GetSafeNormal();
+				// (Over the middle of what it built.)
+				FVector2D Mid = FVector2D::ZeroVector;
+				double Wsum = 0.0;
+				for (int32 k = 0; k < Sh.G * Sh.G; ++k) { if (Sh.Built[k] >= 0.99f) { Mid += FVector2D(-Sh.HalfCm + (k % Sh.G + 0.5) * Sh.CellCm, -Sh.HalfCm + (k / Sh.G + 0.5) * Sh.CellCm); Wsum += 1.0; } }
+				if (Wsum <= 0.0) { continue; }
+				const FVector At = Sh.Where(Mid / Wsum, Params.RadiusCm);
 				if (!Sun.IsNearlyZero() && FVector::DotProduct(At, Sun) < 0.3) { continue; }
 				if (Pass < 2 && FMath::Abs(At.Z) > 0.7) { continue; }
 				const double Dot = FVector::DotProduct(At, From);
@@ -1685,7 +1687,7 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 		if (BestC < 0) { return false; }
 		OutDir = BestAt;
 		OutHeightCm = FMath::Max(SlonkTerrain::SurfaceHeightCm(Params, OutDir), 0.0);
-		UE_LOG(LogTemp, Log, TEXT("Land water: the nearest delta, %.0f km off, reaching %.1f km from its apex, %.0f m3/s, at dir:%.6f,%.6f,%.6f"), FMath::Acos(FMath::Clamp(BestD, -1.0, 1.0)) * Params.RadiusCm / 1.0e5,
+		UE_LOG(LogTemp, Log, TEXT("Land water: the nearest delta, %.0f km off, reaching %.1f km out from its coast, %.0f m3/s, at dir:%.6f,%.6f,%.6f"), FMath::Acos(FMath::Clamp(BestD, -1.0, 1.0)) * Params.RadiusCm / 1.0e5,
 			BestRd / 1.0e5, L.DischargeM3s(BestC), BestAt.X, BestAt.Y, BestAt.Z);
 		return true;
 	}

@@ -151,6 +151,13 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 	M.RiverFalls.Reset();
 	M.MouthCells.Reset();
 	M.MouthRecords.Reset();
+	M.MouthOutlets.Reset();
+	M.MouthShapes.Reset();
+	M.DeltaShapes.Reset();
+	M.DeltaFields.Reset();
+	M.MouthFields.Reset();
+	M.MouthNearCell.Reset();
+	M.MouthNearIndex.Reset();
 	M.RiverBits.Reset();
 	M.RiverRank.Reset();
 	M.NumRiverCells = 0;

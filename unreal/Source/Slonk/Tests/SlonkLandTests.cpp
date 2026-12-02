@@ -552,10 +552,10 @@ bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 	const bool bSame = bRead && R.N == M->N && R.Delta == M->Delta && R.Flow == M->Flow && R.Lake == M->Lake && R.Rock == M->Rock
 		&& R.Mips.Num() == M->Mips.Num() && R.bAnyDelta == M->bAnyDelta && R.RadiusCm == M->RadiusCm && R.DeltaStep == M->DeltaStep
 		&& R.Down == M->Down && R.Surface == M->Surface && R.WaterNear == M->WaterNear && R.HasWater()
-		&& M->RiverKnots.Num() > 0 && R.RiverKnots == M->RiverKnots && R.NumRiverCells == M->NumRiverCells && Falls > 0 && R.RiverFalls == M->RiverFalls && M->MouthCells.Num() > 0 && R.MouthCells == M->MouthCells && R.MouthRecords == M->MouthRecords
+		&& M->RiverKnots.Num() > 0 && R.RiverKnots == M->RiverKnots && R.NumRiverCells == M->NumRiverCells && Falls > 0 && R.RiverFalls == M->RiverFalls && M->MouthCells.Num() > 0 && R.MouthCells == M->MouthCells && R.MouthRecords == M->MouthRecords && R.MouthOutlets == M->MouthOutlets && R.MouthShapes == M->MouthShapes && R.DeltaShapes == M->DeltaShapes && M->DeltaShapes.Num() > 0
 		&& M->ShoreMasks.Num() > 0 && R.ShoreBits == M->ShoreBits && R.ShoreMasks == M->ShoreMasks && R.ShoreLevels == M->ShoreLevels
 		&& M->ShoreMasks2.Num() > 0 && R.ShoreBits2 == M->ShoreBits2 && R.ShoreMasks2 == M->ShoreMasks2 && R.ShoreLevels2 == M->ShoreLevels2;
-	const double Held = (double)M->Delta.Num() * (4 + 1 + 4 + 4 + 1 + 4) + 12.0 * M->RiverKnots.Num() + 8.0 * M->MouthCells.Num() + 8.0 * M->ShoreBits.Num() + 12.0 * M->ShoreMasks.Num() + 8.0 * M->ShoreBits2.Num() + 12.0 * M->ShoreMasks2.Num();
+	const double Held = (double)M->Delta.Num() * (4 + 1 + 4 + 4 + 1 + 4) + 12.0 * M->RiverKnots.Num() + 16.0 * M->MouthCells.Num() + M->DeltaShapes.Num() + 8.0 * M->ShoreBits.Num() + 12.0 * M->ShoreMasks.Num() + 8.0 * M->ShoreBits2.Num() + 12.0 * M->ShoreMasks2.Num();
 	AddInfo(FString::Printf(TEXT("a world's model (6 x %d x %d) worn in %.1f s; packed in %.2f s to %.2f MB, %.1f%% of the %.1f MB it holds; read back in %.2f s, %s"),
 		N, N, T1 - T0, T2 - T1, Bytes.Num() / 1048576.0, 100.0 * Bytes.Num() / Held, Held / 1048576.0, T3 - T2, bSame ? TEXT("the same bit for bit") : TEXT("NOT the same")));
 	TestTrue(TEXT("a model packed and read back the same, in a few MB"), bSame && Bytes.Num() < 8 * 1048576);
@@ -589,7 +589,7 @@ bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 		FLandModel FewerSeconds = *M;
 		FewerSeconds.ShoreMasks2.Pop(); FewerSeconds.ShoreLevels2.Pop();
 		SlonkLand::Pack(FewerSeconds, Fp, ShortSeconds);
-		const uint32 Before = 8;
+		const uint32 Before = 10;
 		FMemory::Memcpy(OldVersion.GetData() + 4, &Before, sizeof(Before));
 	}
 	FLandModel X;
@@ -665,7 +665,7 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 		SlonkLand::CarveRivers(*M, P);
 		CarveS = FPlatformTime::Seconds() - Tc;
 		SlonkLand::CarveRivers(Again, P);
-		bSameCarve = Again.Surface == M->Surface && Again.RiverKnots == M->RiverKnots && Again.RiverFalls == M->RiverFalls && Again.MouthCells == M->MouthCells && Again.MouthRecords == M->MouthRecords && M->RiverKnots.Num() == M->NumRiverCells;
+		bSameCarve = Again.Surface == M->Surface && Again.RiverKnots == M->RiverKnots && Again.RiverFalls == M->RiverFalls && Again.MouthCells == M->MouthCells && Again.MouthRecords == M->MouthRecords && Again.MouthOutlets == M->MouthOutlets && Again.MouthShapes == M->MouthShapes && Again.DeltaShapes == M->DeltaShapes && M->RiverKnots.Num() == M->NumRiverCells;
 	}
 	FPlanetTerrainParams Wet = P; Wet.Land = M;
 	// (And the same land worn with its lakes as the model's cells see them, not let down to the land's own sills: how
@@ -714,7 +714,7 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 	auto TopAt0 = [&](const FPlanetTerrainParams& Pp, const FVector& D) { return Top(SlonkTerrain::SampleStructure(Pp, D, 0.0)); };
 	// (Across a river's course: a step along it of tens of metres is a vector under GetSafeNormal's own floor, so its own.)
 	auto Across = [](const FVector& Mid, const FVector& Ahead) { return FVector::CrossProduct(Mid, (Ahead - Mid).GetSafeNormal(1.0e-30)).GetSafeNormal(); };
-	auto ReachOf = [&](int32 C) { return FMath::Acos(FMath::Clamp(FVector::DotProduct(DirOf(C), DirOf(M->DownOf(C))), -1.0, 1.0)) * P.RadiusCm; };
+	auto ReachOf = [&](int32 C) { return M->RiverReachCm(C); };
 	// (The checks that look at the first so many cells take them scattered over the whole world, not one strip of a face:
 	// 1000003 is coprime to the cells' count.)
 	auto Scatter = [NC](int64 K) { return (int32)((K * 1000003LL) % NC); };
@@ -1508,124 +1508,135 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 		Mouths, MouthSteps, WorstMouth / 100.0, Inflows, InflowSteps, WorstInflow / 100.0, Embanked, FallIns, FallInSteps));
 	TestTrue(TEXT("a river meets the sea and a lake without a step"), Mouths > 20 && Inflows > 20 && MouthSteps == 0 && InflowSteps == 0);
 
-	// ---- deltas: where a river meets the sea, the land its sediment builds out into it: inside its lobe, land (or its own
-	// channels' water) over the sea, its plain a quarter metre and more over it; never raised over the plain at its apex
-	// where it stands over both the land without its water and the same rivers' floodplains without their deltas (a hill
-	// in the lobe is left, and its valleys' sides cut it no lower than the plain); distributaries' water on it; and along
-	// an arc across it at half its reach, at 10 m, no step the land without its water has not; and, from the middle of the
-	// apex down its river's course and on past the cell it drains to the way it came, across its plain (inside its lobe's
-	// least reach, where the land without its water lies no more than 5 m over the plain at its apex: not up a gorge or a
-	// fall's slot above it), its channel's water all the way, with no bank across it sheer (a metre and more in 10 m that the land
-	// without its water has not: its banks rise 1 in 20) ----
+	// ---- deltas: where a river meets the sea, the land its sediment grew out into it (each mouth's shape): where it built,
+	// land (or its own channels' water) over the sea, its plain a quarter metre and more over it, never raised a metre over
+	// the plain at its apex (or a neighbour's reaching over it) where it stands over both the land without its water and the
+	// same rivers without their deltas (a hill is left as it is); its channels' water on it; along an arc across it at half
+	// its reach, at 1 km, no step the land without its water has not where it built (a river's valley in the hills beside
+	// it is the land's); every shape's channels reaching the sea (where its river's course ends short of it, its channel
+	// run on across the land); and walking down each one's first channel from where it takes its river on, its water across
+	// it all the way (over its plain: not across land 5 m over its apex, where it is a valley cut down to the sea), with no
+	// bank across it sheer (a metre and more in 10 m that the land without its water has not) ----
 	{
 		TSharedRef<FLandModel, ESPMode::ThreadSafe> NoFan = MakeShared<FLandModel, ESPMode::ThreadSafe>(*M);
-		NoFan->MouthCells.Reset();
-		NoFan->MouthRecords.Reset();
+		// (Each river's course as it is, to its outlet; none of its shapes grown.)
+		for (uint32& Rec : NoFan->MouthRecords) { Rec = 0; }
+		for (int32& Sh : NoFan->MouthShapes) { Sh = -1; }
 		NoFan->UpdateWater();
 		FPlanetTerrainParams Unbuilt = P; Unbuilt.Land = NoFan;
-		int32 SeaMouths = 0;
-		for (int32 C = 0; C < NC; ++C)
-		{
-			if (!M->IsRiver(C) || M->Lake[C] >= 100.f) { continue; }
-			const int32 R = M->DownOf(C);
-			SeaMouths += M->DownOf(R) < 0 && M->Surface[R] <= 0.f && M->Lake[R] < 100.f ? 1 : 0;
-		}
 		TArray<double> FanReach;
-		int32 FanSamples = 0, Drowned = 0, Raised = 0, OnChannels = 0, Arcs = 0, ArcSteps = 0, AtSea = 0, Walked = 0, WalkSteps = 0, Gaps = 0, Sheer = 0;
-		double WorstSheer = 0.0;
-		double WorstArc = 0.0, WorstRaise = 0.0;
+		int32 NDeltas = 0, NRuns = 0, NoSea = 0, FanSamples = 0, Drowned = 0, Raised = 0, AtSea = 0, ChannelSamples = 0, OnChannels = 0, Arcs = 0, ArcSteps = 0, Walked = 0, WalkSteps = 0, Gaps = 0, Sheer = 0;
+		double WorstSheer = 0.0, WorstArc = 0.0, WorstRaise = 0.0;
+		int32 Seen = 0;
 		for (int32 i = 0; i < M->MouthCells.Num(); ++i)
 		{
-			const int32 C = M->MouthCells[i], R = M->DownOf(C);
-			const uint32 Rec = M->MouthRecords[i];
-			const double Ta = (Rec & 0xFF) / 255.0, Tc = ((Rec >> 8) & 0xFF) / 255.0, Rd = ((Rec >> 16) & 0x3FFF) * 5000.0;
-			FanReach.Add(Rd / 1.0e5);
-			const FVector Apex = M->RiverPoint(C, Ta);
-			FVector Ax = M->RiverPoint(C, FMath::Min(Tc + 0.01, 1.0)) - M->RiverPoint(C, FMath::Max(Tc - 0.01, 0.0));
-			Ax = (Ax - Apex * FVector::DotProduct(Ax, Apex)).GetSafeNormal(1.0e-30);
-			const FVector Side = FVector::CrossProduct(Apex, Ax).GetSafeNormal();
-			const double Bank = 0.3 * DepthOf(M->DischargeM3s(C)) + 30.0;
-			const double Happex = FMath::Max(M->RiverLevelAt(C, R, Ta) + Bank, 50.0);
-			auto FanAt = [&](double Th, double Rr) { return (Apex + (Ax * FMath::Cos(Th) + Side * FMath::Sin(Th)) * (Rr / P.RadiusCm)).GetSafeNormal(); };
-			// (Inside the lobe at its least reach for each bearing: drawn back between its channels' lobes and its wander's
-			// most, 0.55 of its mean.)
-			for (const double Th : { -1.0, -0.5, 0.0, 0.5, 1.0 })
+			FLandDeltaShape Sh;
+			if (!M->DeltaShape(i, Sh)) { continue; }
+			++Seen;
+			bool bSea = false;
+			for (const FLandDeltaShape::FChannel& Ch : Sh.Channels) { bSea |= Ch.P.Num() > 1 && SlonkTerrain::SampleStructure(Dry, Sh.Where(Ch.P.Last(), P.RadiusCm), 0.0).HeightCm < 0.0; }
+			NoSea += bSea ? 0 : 1;
+			if (Sh.ReachCm <= 0.0) { ++NRuns; }
+			else
 			{
-				for (const double Fr : { 0.3, 0.6, 0.9 })
+				++NDeltas;
+				FanReach.Add(Sh.ReachCm / 1.0e5);
+				// (Where it built, well in from its shore: a dozen of its cells, spread over them.)
+				TArray<int32> In;
+				for (int32 k = 0; k < Sh.G * Sh.G; ++k) { if (Sh.Built[k] >= 0.99f && Sh.SdCm[k] >= Sh.CellCm) { In.Add(k); } }
+				for (int32 n = 0; n < FMath::Min(In.Num(), 12); ++n)
 				{
-					const FVector D = FanAt(Th, Fr * 0.55 * Rd * FMath::Pow(FMath::Max(FMath::Cos(0.9 * Th), 0.0), 0.35));
+					const int32 k = In[(n * In.Num()) / FMath::Min(In.Num(), 12)];
+					const FVector D = Sh.Where(FVector2D(-Sh.HalfCm + (k % Sh.G + 0.5) * Sh.CellCm, -Sh.HalfCm + (k / Sh.G + 0.5) * Sh.CellCm), P.RadiusCm);
 					const FPlanetTerrainSample Sw = SlonkTerrain::SampleStructure(Wet, D, 0.0), Su = SlonkTerrain::SampleStructure(Unbuilt, D, 0.0);
 					++FanSamples;
-					// (Under the sea: ground under its level that is no channel's bed.)
 					Drowned += Sw.HeightCm < -50.0 && Sw.River < 0.02f ? 1 : 0;
-					const double Over = Sw.HeightCm - FMath::Max(FMath::Max(Su.HeightCm, SlonkTerrain::SampleStructure(Dry, D, 0.0).HeightCm), Happex);
+					double Over = Sw.HeightCm - FMath::Max(FMath::Max(Su.HeightCm, SlonkTerrain::SampleStructure(Dry, D, 0.0).HeightCm), Sh.ApexCm);
+					// (Where a neighbour's delta reaches over it too, the higher of their plains.)
+					for (int32 i2 = 0; Over > 100.0 && i2 < M->MouthCells.Num(); ++i2)
+					{
+						FLandDeltaShape S2;
+						if (i2 == i || !M->DeltaShape(i2, S2) || S2.ReachCm <= 0.0) { continue; }
+						const FVector2D L2 = S2.Local(D, P.RadiusCm);
+						if (FMath::Abs(L2.X) <= S2.HalfCm && FMath::Abs(L2.Y) <= S2.HalfCm && FVector::DotProduct(D, S2.O) > 0.0 && S2.BuiltAt(L2) > 0.0) { Over = FMath::Min(Over, Sw.HeightCm - S2.ApexCm); }
+					}
 					Raised += Over > 100.0 ? 1 : 0;
 					WorstRaise = FMath::Max(WorstRaise, Over);
-					OnChannels += Sw.bWater && Sw.WaterCm > -1.0 && Sw.River > 0.3f ? 1 : 0;
-					// (Off its channels' water, its plain stands a quarter metre and more over the sea.)
 					AtSea += !Sw.bWater && Sw.HeightCm < 25.0 ? 1 : 0;
 				}
-			}
-			{
-				++Arcs;
-				FStepLine Ln;
-				const int32 Ns = FMath::CeilToInt32(Rd / 1.0e3);
-				for (int32 k = 0; k <= Ns; ++k)
+				// (Its channels' water, at their points over what it built.)
+				for (const FLandDeltaShape::FChannel& Ch : Sh.Channels)
 				{
-					const FVector D = FanAt(-1.0 + 2.0 * k / Ns, 0.5 * Rd);
-					Ln.Add(Top(SlonkTerrain::SampleStructure(Wet, D, 0.0)), Top(SlonkTerrain::SampleStructure(Dry, D, 0.0)));
+					for (int32 q = 1; q < Ch.P.Num() - 1; ++q)
+					{
+						if (Sh.BuiltAt(Ch.P[q]) < 0.99 || Sh.SdAt(Ch.P[q]) < Sh.CellCm) { continue; }
+						const FPlanetTerrainSample Sw = SlonkTerrain::SampleStructure(Wet, Sh.Where(Ch.P[q], P.RadiusCm), 0.0);
+						++ChannelSamples;
+						OnChannels += Sw.bWater && Sw.River > 0.3f ? 1 : 0;
+					}
 				}
-				ArcSteps += Ln.Count(1.0e3, WorstArc);
+				{
+					++Arcs;
+					FStepLine Ln;
+					const int32 Ns = FMath::Max(FMath::CeilToInt32(Sh.ReachCm / 1.0e5), 4);
+					for (int32 k = 0; k <= Ns; ++k)
+					{
+						const double Th = -1.0 + 2.0 * k / Ns;
+						const FVector2D L = FVector2D(FMath::Cos(Th), FMath::Sin(Th)) * (0.5 * Sh.ReachCm);
+						const FVector D = Sh.Where(L, P.RadiusCm);
+						// (Where it built: a river's valley in the hills beside it is the land's.)
+						Ln.Add(Top(SlonkTerrain::SampleStructure(Wet, D, 0.0)), Top(SlonkTerrain::SampleStructure(Dry, D, 0.0)), Sh.BuiltAt(L) > 0.0 ? 0 : 1);
+					}
+					ArcSteps += Ln.Count(1.0e3, WorstArc, 0);
+				}
 			}
-			// (A walk on from the middle of the cell its river drains to, for two hundred of them scattered over the deltas.)
-			if (i % FMath::Max(M->MouthCells.Num() / 200, 1) == 0)
+			// (A walk down its first channel, every 100 m, for two hundred of them scattered over the shapes.)
+			if (Sh.Channels.Num() > 0 && Sh.Channels[0].bTrunk && Seen % FMath::Max(M->MouthCells.Num() / 400, 1) == 0 && Walked < 200)
 			{
 				++Walked;
-				const double Wd = WidthOf(M->DischargeM3s(C));
-				const FVector End = M->RiverPoint(C, 1.0);
-				FVector Way = End - M->RiverPoint(C, 0.97);
-				Way = (Way - End * FVector::DotProduct(Way, End)).GetSafeNormal(1.0e-30);
+				const FLandDeltaShape::FChannel& Ch = Sh.Channels[0];
+				const double Wd = FMath::Max(Ch.W0, 1.0e3);
 				const int32 Na = FMath::Max(FMath::CeilToInt32(4.0 * Wd / 1.0e3), 2);
-				const double Reach = ReachOf(C);
-				for (double Dm = 0.0; Dm < (1.0 - Ta) * Reach + 1.3 * Rd; Dm += 1.0e4)
+				for (int32 q = 1; q + 1 < Ch.P.Num(); ++q)
 				{
-					// (Down its course to the cell it drains to, then on the way it came.)
-					const double Tw = Ta + Dm / Reach;
-					const FVector Mid = Tw <= 1.0 ? M->RiverPoint(C, Tw) : (End + Way * ((Tw - 1.0) * Reach / P.RadiusCm)).GetSafeNormal();
-					FVector Along = Tw <= 0.99 ? M->RiverPoint(C, Tw + 0.01) - Mid : Way;
-					Along = (Along - Mid * FVector::DotProduct(Along, Mid)).GetSafeNormal(1.0e-30);
-					const FVector Cross = FVector::CrossProduct(Mid, Along).GetSafeNormal();
-					if (Top(SlonkTerrain::SampleStructure(Dry, Mid, 0.0)) > Happex + 500.0) { continue; }
-					// (Out of the lobe's least reach on its bearing from the apex: past where its plain surely is.)
+					const double Len = (Ch.P[q + 1] - Ch.P[q]).Size();
+					for (double Dm = 0.0; Dm < Len; Dm += 1.0e4)
 					{
-						const FVector V = Mid - Apex;
-						const double Rr = V.Size() * P.RadiusCm;
-						const double Th = FMath::Atan2(FVector::DotProduct(V, Side), FVector::DotProduct(V, Ax));
-						if (Rr > 0.5 * Rd * FMath::Pow(FMath::Max(FMath::Cos(0.9 * Th), 0.0), 0.35)) { break; }
+						const FVector2D L = FMath::Lerp(Ch.P[q], Ch.P[q + 1], Dm / FMath::Max(Len, 1.0));
+						const FVector Mid = Sh.Where(L, P.RadiusCm);
+						const FVector2D Way2 = (Ch.P[q + 1] - Ch.P[q]).GetSafeNormal();
+						const FVector Cross = Sh.Where(L + FVector2D(-Way2.Y, Way2.X) * 1.0e3, P.RadiusCm) - Mid;
+						// (Out at the sea, its land given out: the walk ends. Across land standing 5 m and more over its plain's
+						// apex, a river's valley cut down to the sea, not its delta: passed over.)
+						if (SlonkTerrain::SampleStructure(Wet, Mid, 0.0).HeightCm < -100.0 && Sh.SdAt(L) < 0.0) { break; }
+						if (Top(SlonkTerrain::SampleStructure(Dry, Mid, 0.0)) > Sh.ApexCm + 500.0) { continue; }
+						bool bWater = false, bLand = false;
+						double Prev = 0.0, PrevDry = 0.0;
+						for (int32 a = -Na; a <= Na; ++a)
+						{
+							// (Across it, 10 m apart.)
+							const FVector Da = (Mid + Cross * (double)a).GetSafeNormal();
+							const FPlanetTerrainSample Sa = SlonkTerrain::SampleStructure(Wet, Da, 0.0);
+							bWater |= Sa.bWater && Sa.River > 0.3f;
+							bLand |= !Sa.bWater;
+							const double Here = Top(Sa), HereDry = Top(SlonkTerrain::SampleStructure(Dry, Da, 0.0));
+							const double Excess = FMath::Abs(Here - Prev) - FMath::Abs(HereDry - PrevDry);
+							if (a > -Na && Excess > 100.0) { ++Sheer; WorstSheer = FMath::Max(WorstSheer, Excess); }
+							Prev = Here; PrevDry = HereDry;
+						}
+						if (!bLand) { break; }
+						++WalkSteps;
+						Gaps += bWater ? 0 : 1;
 					}
-					bool bWater = false, bLand = false;
-					double Prev = 0.0, PrevDry = 0.0;
-					for (int32 a = -Na; a <= Na; ++a)
-					{
-						const FVector Da = (Mid + Cross * (a * 1.0e3 / P.RadiusCm)).GetSafeNormal();
-						const FPlanetTerrainSample Sa = SlonkTerrain::SampleStructure(Wet, Da, 0.0);
-						bWater |= Sa.bWater && Sa.River > 0.3f;
-						bLand |= !Sa.bWater;
-						const double Here = Top(Sa), HereDry = Top(SlonkTerrain::SampleStructure(Dry, Da, 0.0));
-						const double Excess = FMath::Abs(Here - Prev) - FMath::Abs(HereDry - PrevDry);
-						if (a > -Na && Excess > 100.0) { ++Sheer; WorstSheer = FMath::Max(WorstSheer, Excess); }
-						Prev = Here; PrevDry = HereDry;
-					}
-					// (Out at the sea: none of it land.)
-					if (!bLand) { break; }
-					++WalkSteps;
-					Gaps += bWater ? 0 : 1;
 				}
 			}
 		}
-		AddInfo(FString::Printf(TEXT("%d of %d rivers into the sea build deltas, reaching %.1f / %.1f / %.1f km at the median / 90th centile / most; inside their lobes %d of %d places under the sea (%d on their channels' water), %d off the water under a quarter metre over the sea, %d raised a metre and more over their apex's plain (the most %.1f m); %d arcs across them at half their reach: %d steps the land without its water has not (the worst %.1f m); walking %d of them on to the sea, %d of %d steps with no channel's water across, %d banks sheer (the most %.1f m in 10 m over the land's own)"),
-			M->MouthCells.Num(), SeaMouths, Pct(FanReach, 0.5), Pct(FanReach, 0.9), Pct(FanReach, 1.0), Drowned, FanSamples, OnChannels, AtSea, Raised, WorstRaise / 100.0, Arcs, ArcSteps, WorstArc / 100.0, Walked, Gaps, WalkSteps, Sheer, WorstSheer / 100.0));
-		TestTrue(TEXT("rivers building deltas into the sea: land over it, never raised over their plain, no step across them"), M->MouthCells.Num() > 10 && Drowned <= FanSamples / 50 && AtSea <= FanSamples / 20 && Raised == 0 && ArcSteps <= Arcs / 20 && OnChannels > 0);
+		FanReach.Sort();
+		AddInfo(FString::Printf(TEXT("%d shapes at the rivers' mouths: %d deltas, reaching %.1f / %.1f / %.1f km at the median / 90th centile / most, and %d rivers run on across the land to the sea; %d whose channels reach no sea; where they built, %d of %d places under the sea, %d off the water under a quarter metre over it, %d raised a metre and more over their apex's plain (the most %.1f m); %d of %d points of their channels on water; %d arcs across them at half their reach: %d steps the land without its water has not (the worst %.1f m); walking %d of them down their first channel, %d of %d steps with no channel's water across, %d banks sheer (the most %.1f m in 10 m over the land's own)"),
+			Seen, NDeltas, Pct(FanReach, 0.5), Pct(FanReach, 0.9), Pct(FanReach, 1.0), NRuns, NoSea, Drowned, FanSamples, AtSea, Raised, WorstRaise / 100.0, OnChannels, ChannelSamples, Arcs, ArcSteps, WorstArc / 100.0, Walked, Gaps, WalkSteps, Sheer, WorstSheer / 100.0));
+		TestTrue(TEXT("rivers building deltas into the sea: land over it, never raised over their plain, no step across them, their channels on water"),
+			NDeltas > 10 && Drowned <= FanSamples / 50 && AtSea <= FanSamples / 20 && Raised == 0 && ArcSteps <= Arcs / 20 && OnChannels >= ChannelSamples * 3 / 4);
+		TestTrue(TEXT("every river's shape at its mouth reaching the sea"), Seen > 10 && NoSea <= Seen / 50);
 		TestTrue(TEXT("a river building a delta runs on to the sea across it, its banks never sheer"), Walked > 20 && WalkSteps > 0 && Gaps <= WalkSteps / 10 && Sheer <= WalkSteps / 20);
 	}
 
