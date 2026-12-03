@@ -243,11 +243,14 @@ struct FLandDetailTiles::FTile
 {
 	int32 Face = 0, S = 0, X0 = 0, Y0 = 0;
 	uint32 Salt = 0;
-	/** Each level's detail: level k averages 2^k by 2^k cells, (S + 2^k - 1) / 2^k a side. */
-	TArray<float> L[Levels];
+	/** Each level's detail: level k averages 2^k by 2^k cells, (S + 2^k - 1) / 2^k a side; in sixteenths of a thousandth
+	 *  or so (Q: 0 to 4, never under 0), half the room of floats, so the tiles a wide view reads are kept at once. */
+	static constexpr double Q = 1.0 / 16384.0;
+	TArray<uint16> L[Levels];
 	int32 SL[Levels] = { 0 };
 
-	float At0(int32 I, int32 J) const { return L[0][FMath::Clamp(J - Y0, 0, S - 1) * S + FMath::Clamp(I - X0, 0, S - 1)]; }
+	static uint16 Quantize(double V) { return (uint16)FMath::Clamp(FMath::RoundToInt32(V / Q), 0, 65535); }
+	double At0(int32 I, int32 J) const { return L[0][FMath::Clamp(J - Y0, 0, S - 1) * S + FMath::Clamp(I - X0, 0, S - 1)] * Q; }
 
 	/** At (X, Y) on the face's grid (cell (i, j)'s middle at (i, j)), level Lv. */
 	double SampleLevel(double X, double Y, int32 Lv) const
@@ -282,8 +285,8 @@ struct FLandDetailTiles::FTile
 		const double Fx = (X - X0 - (Bk - 1) * 0.5) / Bk, Fy = (Y - Y0 - (Bk - 1) * 0.5) / Bk;
 		const int32 I0 = FMath::Clamp(FMath::FloorToInt32(Fx), 0, Sk - 2), J0 = FMath::Clamp(FMath::FloorToInt32(Fy), 0, Sk - 2);
 		const double Ax = FMath::Clamp(Fx - I0, 0.0, 1.0), Ay = FMath::Clamp(Fy - J0, 0.0, 1.0);
-		const TArray<float>& A = L[Lv];
-		return FMath::Lerp(FMath::Lerp((double)A[J0 * Sk + I0], (double)A[J0 * Sk + I0 + 1], Ax), FMath::Lerp((double)A[(J0 + 1) * Sk + I0], (double)A[(J0 + 1) * Sk + I0 + 1], Ax), Ay);
+		const TArray<uint16>& A = L[Lv];
+		return Q * FMath::Lerp(FMath::Lerp((double)A[J0 * Sk + I0], (double)A[J0 * Sk + I0 + 1], Ax), FMath::Lerp((double)A[(J0 + 1) * Sk + I0], (double)A[(J0 + 1) * Sk + I0 + 1], Ax), Ay);
 	}
 
 	double Sample(double X, double Y, double Level) const
@@ -426,7 +429,7 @@ TSharedPtr<FLandDetailTiles::FTile, ESPMode::ThreadSafe> FLandDetailTiles::Make(
 		for (int32 i = 0; i < Sc; ++i)
 		{
 			const int32 k = (j + C0) * S + i + C0;
-			T->L[0][j * Sc + i] = (float)((Hout[k] - In.Base[k]) / DetailScaleCm);
+			T->L[0][j * Sc + i] = FTile::Quantize((Hout[k] - In.Base[k]) / DetailScaleCm);
 		}
 	}
 	for (int32 Lv = 1; Lv < Levels; ++Lv)
@@ -440,7 +443,7 @@ TSharedPtr<FLandDetailTiles::FTile, ESPMode::ThreadSafe> FLandDetailTiles::Make(
 			{
 				double Sum = 0.0; int32 Nn = 0;
 				for (int32 b = 0; b < 2; ++b) { for (int32 a = 0; a < 2; ++a) { const int32 Ii = 2 * i + a, Jj = 2 * j + b; if (Ii < Sp && Jj < Sp) { Sum += T->L[Lv - 1][Jj * Sp + Ii]; ++Nn; } } }
-				T->L[Lv][j * Sk + i] = (float)(Sum / FMath::Max(Nn, 1));
+				T->L[Lv][j * Sk + i] = (uint16)FMath::RoundToInt32(Sum / FMath::Max(Nn, 1));
 			}
 		}
 	}
@@ -655,7 +658,9 @@ FLandDetailTiles::FTileView FLandDetailTiles::MakeTileForCheck(int32 Face, int32
 	const double T0 = FPlatformTime::Seconds();
 	const TSharedPtr<FTile, ESPMode::ThreadSafe> T = Make(Face, TX, TY);
 	FTileView V;
-	V.S = T->S; V.X0 = T->X0; V.Y0 = T->Y0; V.Detail = T->L[0];
+	V.S = T->S; V.X0 = T->X0; V.Y0 = T->Y0;
+	V.Detail.SetNumUninitialized(T->L[0].Num());
+	for (int32 k = 0; k < T->L[0].Num(); ++k) { V.Detail[k] = (float)(T->L[0][k] * FTile::Q); }
 	V.Lo = 1.0e30f; V.Hi = -1.0e30f;
 	for (const float D : V.Detail) { V.Lo = FMath::Min(V.Lo, D); V.Hi = FMath::Max(V.Hi, D); }
 	V.Seconds = FPlatformTime::Seconds() - T0;

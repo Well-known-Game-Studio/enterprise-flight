@@ -105,7 +105,10 @@ public:
 	/** Past these the samples are coarse enough to leave it out: in full under the first, none past the second, cm. */
 	static constexpr double FullUnderCm = 6.0e4;
 	static constexpr double NoneOverCm = 1.2e5;
-	static constexpr int32 MaxTiles = 64;
+	/** How many are kept: the chunks finer than NoneOverCm reach out some 60 to 120 km from the view, 80 tiles or more about
+	 *  it (with 64, a wide view let go of tiles its chunks still needed and made them again, its chunks waiting on them).
+	 *  Some 215 KB each. */
+	static constexpr int32 MaxTiles = 160;
 	/** Its mean, about, over the land it moves: what the field's own small valleys (whose mean is none) are raised by
 	 *  where they stand in for it, so the land does not step where one gives way to the other. */
 	static constexpr double MeanDetail = 0.45;
