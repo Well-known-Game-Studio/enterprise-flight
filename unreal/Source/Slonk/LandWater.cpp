@@ -25,6 +25,16 @@ namespace
 	FORCEINLINE double LandRiverDepthCm(double Q) { return 35.0 * FMath::Pow(Q, 0.4); }
 	/** How far a river's floodplain reaches to a side of its middle, cm: eight widths and 200 m. */
 	FORCEINLINE double LandFloodplainCm(double WidthCm) { return 8.0 * WidthCm + 2.0e4; }
+	/** How far a river's flat floor reaches to a side of its middle, by how steeply it runs (rise over run): its whole
+	 *  floodplain where it runs gently (1 in 2000 and less), narrowing as it steepens to its banks and as much again, and
+	 *  30 m at the least (1 in 200 and more): a V-shaped valley, its walls coming down to the stream. */
+	FORCEINLINE double LandValleyFloorCm(double WidthCm, double Fall)
+	{
+		return FMath::Lerp(LandFloodplainCm(WidthCm), 0.5 * WidthCm + FMath::Max(WidthCm, 3000.0), FMath::SmoothStep(5.0e-4, 5.0e-3, Fall));
+	}
+	/** A hinge rounded over r to either side of its knee: 0 under -r, u over r, and a parabola between, its slope running
+	 *  smoothly from 0 to 1 (a valley's wall rising from its floor without a hard edge). */
+	FORCEINLINE double LandHinge(double U, double R) { return U <= -R ? 0.0 : (U >= R ? U : FMath::Square(U + R) / (4.0 * R)); }
 	/** The steepest a valley's side is eased to where the hills stand over its river (rise over run). */
 	constexpr double LandValleySlope = 0.35;
 	/** How far from its course a river's valley reaches, in cells: whole to the first, faded out by the second. */
@@ -1804,7 +1814,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 				Reaches[NumReaches++] = { FMath::Abs(SignedAcross), Dist, Level, Wd, Dp,
 					1.0 - FMath::SmoothStep(LandValleyFull * CellCm, LandValleyEnd * CellCm, Dist), CoastW > 0.0 ? Coast : -1.0,
 					bHasRecord ? RecordFillSlope(Record) : LandValleySlope, Beyond, Level + OverHi, Level - UnderLo, Ts < 1.0 ? 1.0 - FMath::SmoothStep(Ts, Ts + 0.004, T) : 1.0, false,
-					LandFloodplainCm(WdRiver) + 0.6 * (Wd - WdRiver), CoastW };
+					LandValleyFloorCm(WdRiver, Fall) + 0.6 * (Wd - WdRiver), CoastW };
 			}
 		}
 		// Each river's valley the land is held to: its floodplain at its level and the valley's sides rising and falling from
@@ -1887,11 +1897,14 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 		}
 		const double G0 = G;
 		double Pull = 0.0, PullWt = 0.0;
+		const double FloorWander = 1.0 + 0.12 * SlonkTerrain::Noise3(Dir * (RadiusCm / 2.5e5) + FVector(5.3, 8.1, 2.7)) + 0.06 * SlonkTerrain::Noise3(Dir * (RadiusCm / 7.0e4) + FVector(1.7, 3.9, 6.2));
 		for (int32 r = 0; r < NumReaches; ++r)
 		{
 			const FReach& Rc = Reaches[r];
-			// (Its floodplain: eight widths and 200 m to a side, an estuary's out past its funnel.)
-			const double Plain = Rc.PlainCm;
+			// (Its flat floor: eight widths and 200 m to a side where it runs gently, narrowing as it steepens, an estuary's out
+			// past its funnel; its edge wandering in and out by up to a sixth or so, slowly over kilometres and less over
+			// hundreds of metres, so it does not run as straight as its course.)
+			const double Plain = Rc.PlainCm * FloorWander;
 			// (At a mouth its banks fall to nothing where the land about it falls to the sea, and so over the end of the reach into
 			// it; at a lake, as it nears the lake.)
 			const double Bank = (0.3 * Rc.Dp + 30.0) * (Rc.Coast >= 0.0 ? FMath::Lerp(1.0, FMath::SmoothStep(0.0, 4.0 * (0.3 * Rc.Dp + 30.0), Rc.Coast), Rc.CoastW) : 1.0) * (1.0 - Lakeward);
@@ -1914,8 +1927,11 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 			// (A gentle fill's side is its own reach's: it falls gently out across its course, and past either end of the
 			// course at the valley's own slope, so it does not spread over the next reach's valley.)
 			const double Perp = FMath::Sqrt(FMath::Max(Rc.Off * Rc.Off - Rc.Beyond * Rc.Beyond, 0.0));
-			const double Rise = LandValleySlope * FMath::Max(Rc.Off - Plain, 0.0);
-			const double RiseF = Rc.FillS * FMath::Max(Perp - Plain, 0.0) + LandValleySlope * Rc.Beyond;
+			// (Its walls rise from its floor rounded over a fifth of its width to either side of its edge, 15 to 300 m, not
+			// from a hard edge.)
+			const double Foot = FMath::Clamp(0.2 * Plain, 1500.0, 3.0e4);
+			const double Rise = LandValleySlope * LandHinge(Rc.Off - Plain, Foot);
+			const double RiseF = Rc.FillS * LandHinge(Perp - Plain, Foot) + LandValleySlope * Rc.Beyond;
 			const double K = FMath::Min(0.2 * Plain, 0.5 * Rise), KF = FMath::Min(0.2 * Plain, 0.5 * RiseF);
 			// (Inside a lake its valley only cuts: it fills nothing, which would raise the lake's bed over its water. Where the land falls to the sea, a fill fades over half its own height above it: the river's
 			// valley stops at the sea, and a floodplain held up to its edge would stand there as a cliff.)
@@ -2267,6 +2283,11 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 	// (And the level of the lowest lake whose water its course is in, in each of its eight pieces: the river no higher there.)
 	TArray<double> InCap;
 	InCap.Init(TNumericLimits<double>::Max(), NR * 8);
+	// (A reach's fall over the chord between its cell's middle and where it runs, as WaterAt reads it: for the greater
+	// river's floor where a stream joins it.)
+	auto FallOfReach = [&M, &DirOf](int32 C) { const int32 R = M.DownOf(C); return R < 0 ? 0.0 : FMath::Max((double)M.Surface[C] - (double)M.Surface[R], 0.0) / FMath::Max(FMath::Acos(FMath::Clamp(FVector::DotProduct(DirOf(C), M.NextPoint(C)), -1.0, 1.0)) * M.RadiusCm, 1.0); };
+	// (Across its whole floodplain, however narrow WaterAt draws its floor where it runs steeply: the least land beside a
+	// river is looked for as widely as before.)
 	auto PlainOf = [&M](int32 C)
 	{
 		const int32 R = M.DownOf(C), RR = M.DownOf(R);
@@ -2411,7 +2432,7 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 		TArray<FMainPt, TInlineAllocator<66>> Main;
 		auto Add = [&](int32 X, double T, double Lv, double Qx)
 		{
-			Main.Add({ M.RiverPoint(X, T), Lv, LandFloodplainCm(LandRiverWidthCm(Qx)), 0.3 * LandRiverDepthCm(Qx) + 30.0 });
+			Main.Add({ M.RiverPoint(X, T), Lv, LandValleyFloorCm(LandRiverWidthCm(Qx), FallOfReach(X)), 0.3 * LandRiverDepthCm(Qx) + 30.0 });
 		};
 		// (Up's reach is R's main stem, which this pass never lowers: its land is read as it stands.)
 		if (Up >= 0 && IsRiverCell(Up))
