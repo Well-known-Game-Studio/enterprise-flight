@@ -36,6 +36,9 @@ struct FLandDetailIn
 	/** S*S, cm a pass: how fast the land rises against the water where it is not held (empty: none). Raised so, from a
 	 *  roughness of a few metres, the water cuts it toward a steady state whose valleys branch as real ones do. */
 	TArray<float> Uplift;
+	/** 0..1: how much each pass's way down is chosen at random among the lower neighbours (each one's fall weighted by up
+	 *  to 1 + this), so the channels do not keep to the grid's eight ways. 0: the flood's ways alone. */
+	double Jitter = 0.0;
 };
 
 namespace SlonkLand

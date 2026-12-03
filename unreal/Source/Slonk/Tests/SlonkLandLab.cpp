@@ -886,7 +886,9 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 		T.E2 = FVector::CrossProduct(T.C, T.E1).GetSafeNormal();
 		const int32 Sc = FMath::CeilToInt32(Extent / T.Cell);
 		T.Mg = Sc / 4; T.S = Sc + 2 * T.Mg; T.Core = Sc * T.Cell;
-		const int32 S = T.S, Sb = S / 4 + 2;
+		// (Its base read every Step cells: 4 (400 m) unless "base=" asks finer.)
+		const int32 Step = FMath::Clamp((int32)Opt(TEXT("base"), 4.0), 1, 8);
+		const int32 S = T.S, Sb = S / Step + 2;
 		auto DirAt = [&](double X, double Y) { return (T.C + (T.E1 * X + T.E2 * Y) / P.RadiusCm).GetSafeNormal(); };
 		auto XOf = [&](double i) { return (i + 0.5 - S * 0.5) * T.Cell; };
 		TArray<float> Bc, Hc;
@@ -895,7 +897,7 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 		{
 			for (int32 i = 0; i < Sb; ++i)
 			{
-				const FVector D = DirAt(XOf(i * 4.0 - 0.5), XOf(j * 4.0 - 0.5));
+				const FVector D = DirAt(XOf(i * (double)Step - 0.5), XOf(j * (double)Step - 0.5));
 				const FPlanetTerrainSample Sm = SlonkTerrain::SampleStructure(Plain, D, 2.0e4);
 				const FLandWater Lw = M->WaterAt(D, 2.0e4, SlonkTerrain::SampleStructure(Dry, D, 2.0e4).HeightCm);
 				Bc[j * Sb + i] = (float)Sm.HeightCm;
@@ -906,7 +908,7 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 		In.S = S; In.CellCm = T.Cell;
 		In.Base.SetNumUninitialized(S * S); In.Rough.SetNumUninitialized(S * S); In.Held.SetNumUninitialized(S * S); In.Floor.SetNumUninitialized(S * S);
 		In.Passes = (int32)Opt(TEXT("passes"), 100); In.Cut = Opt(TEXT("cut"), 0.02); In.Creep = Opt(TEXT("creep"), 0.005);
-		In.ChannelArea = Opt(TEXT("area"), 3.0); In.AreaPower = Opt(TEXT("power"), 0.5);
+		In.ChannelArea = Opt(TEXT("area"), 3.0); In.AreaPower = Opt(TEXT("power"), 0.5); In.Jitter = Opt(TEXT("jitter"), 0.0);
 		const double FloorShare = Opt(TEXT("floor"), 0.5);
 		// (With "uplift=u": the land raised by u of its roughness's depth a pass from a roughness of a fiftieth of it, and
 		// what the water made scaled back to that depth at its most.)
@@ -918,7 +920,7 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 		{
 			for (int32 i = 0; i < S; ++i)
 			{
-				const double U = (i + 0.5) / 4.0, V = (j + 0.5) / 4.0;
+				const double U = (i + 0.5) / Step, V = (j + 0.5) / Step;
 				const int32 I0 = FMath::Clamp(FMath::FloorToInt32(U), 0, Sb - 2), J0 = FMath::Clamp(FMath::FloorToInt32(V), 0, Sb - 2);
 				const double Fx = FMath::Clamp(U - I0, 0.0, 1.0), Fy = FMath::Clamp(V - J0, 0.0, 1.0);
 				auto Bil = [&](const TArray<float>& A) { return FMath::Lerp(FMath::Lerp((double)A[J0 * Sb + I0], (double)A[J0 * Sb + I0 + 1], Fx), FMath::Lerp((double)A[(J0 + 1) * Sb + I0], (double)A[(J0 + 1) * Sb + I0 + 1], Fx), Fy); };

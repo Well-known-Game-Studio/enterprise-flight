@@ -71,6 +71,30 @@ void SlonkLand::ErodeDetail(const FLandDetailIn& In, TArray<float>& OutHeight)
 				Heap.HeapPush(FQ{ Fill[Nk], Nk }, Less);
 			}
 		}
+		// (Where a cell has lower neighbours, its way down the steepest of them, each one's fall weighted at random by up
+		// to 1 + Jitter afresh each pass, so over the passes the water does not keep to the grid's eight ways; the order
+		// the cells are taken in, by the flood's level and then their own height, low to high.)
+		if (In.Jitter > 0.0)
+		{
+			for (int32 k = 0; k < NN; ++k)
+			{
+				if (In.Held[k] || IsEdge(k)) { continue; }
+				const int32 I = k % S, J = k / S;
+				double Best = 0.0;
+				int32 Br = -1;
+				for (int32 n = 0; n < 8; ++n)
+				{
+					const int32 Nk = (J + DetailDJ[n]) * S + I + DetailDI[n];
+					const double Drop = (H[k] - H[Nk]) / (n < 4 ? 1.0 : UE_DOUBLE_SQRT_2);
+					if (Drop <= 0.0) { continue; }
+					const uint32 Hs = (uint32)(k * 2654435761u) ^ (uint32)(Pass * 40503u + n * 2246822519u);
+					const double W = Drop * (1.0 + In.Jitter * ((Hs >> 8) & 0xFFFF) / 65535.0);
+					if (W > Best) { Best = W; Br = Nk; }
+				}
+				if (Br >= 0) { Rec[k] = Br; }
+			}
+			Stack.Sort([&Fill, &H](int32 A, int32 B) { return Fill[A] < Fill[B] || (Fill[A] == Fill[B] && (H[A] < H[B] || (H[A] == H[B] && A < B))); });
+		}
 		// (The area each drains, in cells: from the last reached, the highest, down.)
 		for (int32 k = 0; k < NN; ++k) { Area[k] = 1.0; }
 		for (int32 s = Stack.Num() - 1; s >= 0; --s) { const int32 k = Stack[s]; if (Rec[k] >= 0) { Area[Rec[k]] += Area[k]; } }
