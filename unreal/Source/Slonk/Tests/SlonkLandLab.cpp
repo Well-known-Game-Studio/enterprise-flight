@@ -169,7 +169,7 @@ namespace SlonkLandLab
 		}
 		const float H = G.Top[K] / 100.f;
 		FVector3f C = FMath::Lerp(FVector3f(0.50f, 0.42f, 0.28f), FVector3f(0.16f, 0.28f, 0.09f), FMath::Clamp(G.Wet[K], 0.f, 1.f));
-		C = FMath::Lerp(C, FVector3f(0.68f, 0.60f, 0.43f), FMath::SmoothStep(3.0f, 0.5f, H));
+		C = FMath::Lerp(C, FVector3f(0.68f, 0.60f, 0.43f), 1.0f - FMath::SmoothStep(0.5f, 3.0f, H));	// (sand by the sea, under 0.5 m, fading out by 3 m)
 		C = FMath::Lerp(C, FVector3f(0.38f, 0.36f, 0.33f), FMath::Clamp(G.Rock[K], 0.f, 1.f));
 		C = FMath::Lerp(C, FVector3f(0.86f, 0.88f, 0.92f), FMath::Clamp(G.Ice[K], 0.f, 1.f));
 		return C;
@@ -430,6 +430,39 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 			Places.Add(Pl);
 		}
 	}
+	// ---- estuaries: the three widest at their mouths, and three scattered ----
+	{
+		auto WmOf = [&](int32 i) { return ((M->MouthRecords[i] >> 16) & 0x3FFF) * 1.0e3; };
+		TArray<int32> Es;
+		for (int32 i = 0; i < M->MouthCells.Num(); ++i)
+		{
+			const uint32 Rc = M->MouthRecords[i];
+			if (((Rc >> 30) & 3) != 2) { continue; }
+			if (FMath::Abs(M->RiverPoint(M->MouthCells[i], ((Rc >> 8) & 0xFF) / 255.0).Z) > 0.75) { continue; }
+			Es.Add(i);
+		}
+		Es.Sort([&](int32 A, int32 B) { return WmOf(A) > WmOf(B) || (WmOf(A) == WmOf(B) && A < B); });
+		TArray<int32> Pick;
+		for (int32 k = 0; k < FMath::Min(3, Es.Num()); ++k) { Pick.Add(Es[k]); }
+		for (int32 k = 1; k <= 3 && Es.Num() > 12; ++k) { Pick.AddUnique(Es[(k * Es.Num()) / 4]); }
+		for (const int32 i : Pick)
+		{
+			const int32 C = M->MouthCells[i];
+			const uint32 Rc = M->MouthRecords[i];
+			const double Tc = ((Rc >> 8) & 0xFF) / 255.0, Lc = (Rc & 0xFF) * 2.5e4;
+			const FVector At = M->RiverPoint(C, Tc);
+			const FVector Way = Tangent(At, M->RiverPoint(C, FMath::Min(Tc + 0.02, 1.0)) - M->RiverPoint(C, FMath::Max(Tc - 0.02, 0.0)));
+			FPlace Pl;
+			Pl.Name = FString::Printf(TEXT("estuary_%d"), C);
+			Pl.Caption = FString::Printf(TEXT("estuary, its mouth %.1f km wide, its funnel %.0f km, %.0f m3/s"), WmOf(i) / 1.0e5, Lc / 1.0e5, M->DischargeM3s(C));
+			// (Over its funnel's wider part, from a little out to sea.)
+			Pl.Dir = M->RiverPoint(C, FMath::Max(Tc - 0.4 * Lc / FMath::Max(M->RiverReachCm(C), 1.0), 0.0));
+			Pl.ExtentCm = FMath::Clamp(2.5 * Lc, 8.0e5, 3.0e6);
+			Pl.Look = Tangent(Pl.Dir, -Way + FVector::CrossProduct(At, Way) * 0.6);	// (from the sea and a little aside, looking up the river)
+			Pl.ElevDeg = 28.0;
+			Places.Add(Pl);
+		}
+	}
 	// ---- river mouths into the sea: the three greatest, and three scattered ----
 	{
 		TArray<int32> Ms;
@@ -640,6 +673,40 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 							for (const FVector2D& Q : S2.Channels[c].P) { Pts += Km(S2.Where(Q, P.RadiusCm)) + TEXT(" "); }
 							UE_LOG(LogTemp, Display, TEXT("LAB-PROBE   channel %d (%s, %.0f m wide): %s"), c, S2.Channels[c].bTrunk ? TEXT("its river's") : TEXT("an arm"), S2.Channels[c].W0 / 100.0, *Pts);
 						}
+					}
+					// (And the land and its water along four lines across the place, every 2 km.)
+					for (const double Yk : { -6.0, -3.0, 3.0, 6.0 })
+					{
+						FString Row;
+						for (double Xk = -14.0; Xk <= 14.01; Xk += 2.0)
+						{
+							const FVector D = (Pl.Dir + (E1 * Xk + E2 * Yk) * (1.0e5 / P.RadiusCm)).GetSafeNormal();
+							const double G0 = SlonkTerrain::SampleStructure(Dry, D, 0.0).HeightCm;
+							const FLandWater Lw = M->WaterAt(D, 5000.0, G0);
+							const FPlanetTerrainSample Sm = SlonkTerrain::SampleStructure(Wet, D, 5000.0);
+							Row += FString::Printf(TEXT(" [%.0f: %.0f>%.0f b%.2f f%.2f w%.2f]"), Xk, G0, Lw.GroundCm, Lw.Banks, Lw.Fan, Sm.Wet);
+						}
+						UE_LOG(LogTemp, Display, TEXT("LAB-PROBE line y %.0f km:%s"), Yk, *Row);
+					}
+					// (And, with "line:x0,y0,x1,y1,n" after it, n samples along that line, in km from the place's middle.)
+					for (int32 w = 4; w < W.Num(); ++w)
+					{
+						if (!W[w].StartsWith(TEXT("line:"))) { continue; }
+						TArray<FString> X;
+						W[w].Mid(5).ParseIntoArray(X, TEXT(","));
+						if (X.Num() != 5) { continue; }
+						const double X0 = FCString::Atod(*X[0]), Y0 = FCString::Atod(*X[1]), X1 = FCString::Atod(*X[2]), Y1 = FCString::Atod(*X[3]);
+						const int32 Ns = FMath::Clamp(FCString::Atoi(*X[4]), 2, 400);
+						FString Row;
+						for (int32 q = 0; q < Ns; ++q)
+						{
+							const double U = q / (Ns - 1.0), Xk = FMath::Lerp(X0, X1, U), Yk = FMath::Lerp(Y0, Y1, U);
+							const FVector D = (Pl.Dir + (E1 * Xk + E2 * Yk) * (1.0e5 / P.RadiusCm)).GetSafeNormal();
+							const double G0 = SlonkTerrain::SampleStructure(Dry, D, 0.0).HeightCm;
+							const FLandWater Lw = M->WaterAt(D, 2000.0, G0);
+							Row += FString::Printf(TEXT(" [%.2f,%.2f: %.0f>%.0f b%.2f%s]"), Xk, Yk, G0, Lw.GroundCm, Lw.Banks, Lw.bWater ? TEXT(" w") : TEXT(""));
+						}
+						UE_LOG(LogTemp, Display, TEXT("LAB-PROBE %s:%s"), *W[w], *Row);
 					}
 					for (int32 C = 0; C < NC; ++C)
 					{
@@ -914,6 +981,18 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 			Sinuosity(Flat, SinUnbent);
 		}
 		auto Under = [](const TArray<double>& V, double X) { int32 K = 0; for (const double A : V) { K += A < X ? 1 : 0; } return K; };
+		// Estuaries: the rivers bringing too little to build a delta that meet the sea in a funnel; how wide their mouths are and
+		// how far up their funnels reach (where the width has fallen to a third of the way to the river's own).
+		TArray<double> EstW, EstL;
+		for (int32 i = 0; i < M->MouthCells.Num(); ++i)
+		{
+			const uint32 Rc = M->MouthRecords[i];
+			if (((Rc >> 30) & 3) != 2) { continue; }
+			EstW.Add(((Rc >> 16) & 0x3FFF) * 1.0e3 / 1.0e5);
+			EstL.Add((Rc & 0xFF) * 2.5e4 / 1.0e5);
+		}
+		EstW.Sort();
+		EstL.Sort();
 		Card += FString::Printf(TEXT("rivers: %d cells; Hack's law L ~ A^%.2f (the Earth's 0.5 to 0.6)\n"), M->NumRiverCells, Hack);
 		Card += FString::Printf(TEXT("streams by order:%s; Horton's ratio %.2f (the Earth's 3 to 5)\n"), *RbS, RbN ? RbSum / RbN : 0.0);
 		Card += FString::Printf(TEXT("lakes: %d; their sizes N(>A) ~ A^-%.2f (the Earth's about 1)\n"), Sizes.Num(), LakeB);
@@ -926,6 +1005,8 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 		Card += FString::Printf(TEXT("deltas: %d, reaching %.1f / %.1f / %.1f km from where their rivers meet the coast (median / 90th centile / most), with %.0f / %.0f channels (median / most); %d rivers run on across the land to the sea; %d shapes none of whose channels reach the sea; of %d deltas looked at, the river leaving its course's end %.0f degrees off the way the land it built lies from there (the median), %d past 60 (crossing their delta)\n"),
 			NDeltas, DeltaReach.Num() ? DeltaReach[DeltaReach.Num() / 2] : 0.0, DeltaReach.Num() ? DeltaReach[FMath::FloorToInt32(0.9 * (DeltaReach.Num() - 1))] : 0.0, DeltaReach.Num() ? DeltaReach.Last() : 0.0,
 			DeltaChannels.Num() ? DeltaChannels[DeltaChannels.Num() / 2] : 0.0, DeltaChannels.Num() ? DeltaChannels.Last() : 0.0, NRuns, DryDeltas, DeltaAngles.Num(), Med(DeltaAngles), Across);
+		Card += FString::Printf(TEXT("estuaries: %d, their mouths %.1f / %.1f / %.1f km wide (median / 90th centile / most), their funnels %.0f / %.0f km long (median / most)\n"),
+			EstW.Num(), Med(EstW), EstW.Num() ? EstW[FMath::FloorToInt32(0.9 * (EstW.Num() - 1))] : 0.0, EstW.Num() ? EstW.Last() : 0.0, Med(EstL), EstL.Num() ? EstL.Last() : 0.0);
 	}
 	const double T3 = FPlatformTime::Seconds();
 	Index += Card;
