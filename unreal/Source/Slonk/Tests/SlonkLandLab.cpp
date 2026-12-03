@@ -788,7 +788,8 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 						}
 						UE_LOG(LogTemp, Display, TEXT("LAB-PROBE line y %.0f km:%s"), Yk, *Row);
 					}
-					// (And, with "line:x0,y0,x1,y1,n" after it, n samples along that line, in km from the place's middle.)
+					// (And, with "line:x0,y0,x1,y1,n" after it, n samples along that line, in km from the place's middle: the land
+					// without its water > with the model's water > as drawn, all cm.)
 					for (int32 w = 4; w < W.Num(); ++w)
 					{
 						if (!W[w].StartsWith(TEXT("line:"))) { continue; }
@@ -804,7 +805,8 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 							const FVector D = (Pl.Dir + (E1 * Xk + E2 * Yk) * (1.0e5 / P.RadiusCm)).GetSafeNormal();
 							const double G0 = SlonkTerrain::SampleStructure(Dry, D, 0.0).HeightCm;
 							const FLandWater Lw = M->WaterAt(D, 2000.0, G0);
-							Row += FString::Printf(TEXT(" [%.2f,%.2f: %.0f>%.0f b%.2f%s]"), Xk, Yk, G0, Lw.GroundCm, Lw.Banks, Lw.bWater ? TEXT(" w") : TEXT(""));
+							const double Drawn = SlonkTerrain::SampleStructure(Wet, D, 2000.0).HeightCm;
+							Row += FString::Printf(TEXT(" [%.2f,%.2f: %.0f>%.0f>%.0f b%.2f%s]"), Xk, Yk, G0, Lw.GroundCm, Drawn, Lw.Banks, Lw.bWater ? TEXT(" w") : TEXT(""));
 						}
 						UE_LOG(LogTemp, Display, TEXT("LAB-PROBE %s:%s"), *W[w], *Row);
 					}

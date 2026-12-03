@@ -334,6 +334,10 @@ struct SLONK_API FLandModel
 	 * Off the game thread, on every chunk worker; a direction far from any water is passed over at once.
 	 */
 	FLandWater WaterAt(const FVector& Dir, double MinWavelengthCm, double GroundCm) const;
+	/** The four cells about a direction (planet-local, unit), bilinearly: each one's middle, the way its water runs from
+	 *  there (toward the cell it drains to, in the plane at its middle, unit; zero where it drains nowhere) and its weight.
+	 *  Returns how many (0 where the model has none). For the small valleys the field cuts between the rivers. */
+	int32 DrainageAbout(const FVector& Dir, FVector OutMid[4], FVector OutWay[4], double OutWeight[4]) const;
 	/** The middle of a river's course from a river cell (T 0) to the cell it drains to (T 1), before its meanders: the cubic
 	 *  WaterAt runs it along, through the cell it comes from (its largest inflow) and the one it goes on to. */
 	FVector RiverPoint(int32 C, double T) const;

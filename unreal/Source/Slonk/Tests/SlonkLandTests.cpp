@@ -668,6 +668,7 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 		bSameCarve = Again.Surface == M->Surface && Again.RiverKnots == M->RiverKnots && Again.RiverFalls == M->RiverFalls && Again.RiverBends == M->RiverBends && Again.MouthCells == M->MouthCells && Again.MouthRecords == M->MouthRecords && Again.MouthOutlets == M->MouthOutlets && Again.MouthShapes == M->MouthShapes && Again.DeltaShapes == M->DeltaShapes && M->RiverKnots.Num() == M->NumRiverCells;
 	}
 	FPlanetTerrainParams Wet = P; Wet.Land = M;
+	Wet.bSmallValleys = false;
 	// (And the same land worn with its lakes as the model's cells see them, not let down to the land's own sills: how
 	// much of their water the sills let go.)
 	int32 LakeCells0 = 0, LakeCells1 = 0, Lakes0 = 0, Lakes1 = 0; double Water0 = 0.0, Water1 = 0.0;
@@ -704,6 +705,9 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 	TSharedRef<FLandModel, ESPMode::ThreadSafe> Bare = MakeShared<FLandModel, ESPMode::ThreadSafe>(*M);
 	Bare->WaterNear.Reset();
 	FPlanetTerrainParams Dry = P; Dry.Land = Bare;
+	// (These checks are of how the model's rivers and lakes meet the land: without the small valleys the field cuts between
+	// them, which have their own check below.)
+	Dry.bSmallValleys = false;
 	auto Top = [](const FPlanetTerrainSample& S) { return S.bWater ? S.WaterCm : S.HeightCm; };
 	auto DirOf = [&M, N](int32 C) { return M->CellDir(C / (N * N), C % N, (C % (N * N)) / N); };
 	// (A river's width, depth and bank, as the field makes them: 3 m x sqrt(Q), 0.35 m x Q^0.4, 0.3 depths and 30 cm.)
@@ -1252,6 +1256,40 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 			RingRamps[1], Rings[1], Ramps[1], Windows[1], WorstRamp[1] / 100.0, RingRamps[0], Rings[0], Ramps[0], Windows[0], WorstRamp[0] / 100.0, BentRamps, BentLines, BentRampWindows, BentWindows, WorstBent / 100.0));
 		TestTrue(TEXT("no ramp across a floodplain where a great river's reaches meet, or beside a bent one, the land itself has not"),
 			Rings[0] > 50 && Rings[1] > 50 && BentLines > 200 && RingRamps[0] <= Rings[0] / 30 && RingRamps[1] <= Rings[1] / 10 && BentRamps <= BentLines / 30);
+	}
+
+	// ---- the small valleys the field cuts between the model's rivers: at 3,000 places on land scattered over the world, the
+	// land with them against without: there (5 m and more off at half the places away from water and mountains), with no
+	// cliff (the slope over 10 m no more than 1 in 1 past the land's own), none on a river's floodplain, and none cutting
+	// under the water beside it ----
+	{
+		FPlanetTerrainParams WetV = Wet; WetV.bSmallValleys = true;
+		int32 Places = 0, Away = 0, Cut5 = 0, Steep = 0, OnPlain = 0, PlainCut = 0, ByWater = 0, UnderWater = 0;
+		for (int64 Kc = 0; Kc < NC && Places < 3000; ++Kc)
+		{
+			const int32 C = Scatter(Kc * 11 + 29);
+			const FVector D = M->CellDir(C / (N * N), C % N, (C % (N * N)) / N);
+			if (FMath::Abs(D.Z) > 0.75) { continue; }
+			const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(Wet, D, 0.0), B = SlonkTerrain::SampleStructure(WetV, D, 0.0);
+			if (A.bWater || A.HeightCm <= 0.0) { continue; }
+			++Places;
+			const FLandWater Lw = M->WaterAt(D, 0.0, SlonkTerrain::SampleStructure(Dry, D, 0.0).HeightCm);
+			const double Diff = FMath::Abs(B.HeightCm - A.HeightCm);
+			if (Lw.Banks < 0.01f && Lw.Lake < 0.01f && A.Rock < 0.3f && A.HeightCm > 2.0e4) { ++Away; Cut5 += Diff > 500.0 ? 1 : 0; }
+			if (Lw.Banks > 0.99f) { ++OnPlain; PlainCut += Diff > 1.0 ? 1 : 0; }
+			if (Lw.ShoreCm > 0.0 && A.HeightCm > Lw.ShoreCm) { ++ByWater; UnderWater += B.HeightCm < Lw.ShoreCm - 1.0 ? 1 : 0; }
+			// (Its slope over 10 m east and north, past the land's own there.)
+			const FVector E1 = FVector::CrossProduct(FMath::Abs(D.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, D).GetSafeNormal(), E2 = FVector::CrossProduct(D, E1);
+			for (const FVector& Ed : { E1, E2 })
+			{
+				const FVector D2 = (D + Ed * (1.0e3 / P.RadiusCm)).GetSafeNormal();
+				const double Sa = FMath::Abs(SlonkTerrain::SampleStructure(Wet, D2, 0.0).HeightCm - A.HeightCm), Sb = FMath::Abs(SlonkTerrain::SampleStructure(WetV, D2, 0.0).HeightCm - B.HeightCm);
+				Steep += Sb - Sa > 1.0e3 ? 1 : 0;
+			}
+		}
+		AddInfo(FString::Printf(TEXT("the small valleys, at %d places on land: of %d away from water and mountains, %d changed 5 m and more; %d slopes over 10 m steeper than 1 in 1 past the land's own; of %d on a river's floodplain, %d changed; of %d beside water, %d cut under it"),
+			Places, Away, Cut5, Steep, OnPlain, PlainCut, ByWater, UnderWater));
+		TestTrue(TEXT("the small valleys cut between the rivers, gently, none on a floodplain or under the water beside it"), Places > 2000 && Away > 300 && Cut5 >= Away / 2 && Steep == 0 && OnPlain > 20 && PlainCut == 0 && UnderWater == 0);
 	}
 
 	// ---- no crease across a valley that the land without its water has not: lines across rivers (100 m3/s and more, no
