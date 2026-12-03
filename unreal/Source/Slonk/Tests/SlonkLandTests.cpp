@@ -1386,8 +1386,10 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 		}
 		// (The small valleys they make, at 300 places in each tile, against the land without any.)
 		int32 Places = 0, Away = 0, Moved = 0, Steep = 0, OnPlain = 0, PlainCut = 0, ByWater = 0, UnderWater = 0;
+		TArray<FVector> Edges;
 		for (const FIntVector& T : Tiles)
 		{
+			int32 EdgesHere = 0;
 			for (int32 q = 0; q < 300; ++q)
 			{
 				const double X = T.Y * FLandDetailTiles::Core + FLandDetailTiles::Core * Scatter(q * 7 + 1) / (double)NC, Y = T.Z * FLandDetailTiles::Core + FLandDetailTiles::Core * Scatter(q * 13 + 5) / (double)NC;
@@ -1400,12 +1402,46 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 				if (Lw.Banks < 0.01f && Lw.Lake < 0.01f && A.Rock < 0.3f && A.HeightCm > 2.0e4) { ++Away; Moved += Diff > 500.0 ? 1 : 0; }
 				if (Lw.Banks > 0.99f) { ++OnPlain; PlainCut += Diff > 1.0 ? 1 : 0; }
 				if (Lw.ShoreCm > 0.0 && A.HeightCm > Lw.ShoreCm) { ++ByWater; UnderWater += B.HeightCm < Lw.ShoreCm - 1.0 ? 1 : 0; }
+				if (Lw.ShoreW > 0.02f && Lw.ShoreW < 0.5f && A.Rock < 0.3f && EdgesHere < 4) { Edges.Add(D); ++EdgesHere; }
 				const FVector E1 = FVector::CrossProduct(FMath::Abs(D.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, D).GetSafeNormal(), E2 = FVector::CrossProduct(D, E1);
 				for (const FVector& Ed : { E1, E2 })
 				{
 					const FVector D2 = (D + Ed * (1.0e3 / P.RadiusCm)).GetSafeNormal();
 					const double Sa = FMath::Abs(SlonkTerrain::SampleStructure(Wet, D2, 0.0).HeightCm - A.HeightCm), Sb = FMath::Abs(SlonkTerrain::SampleStructure(WetT, D2, 0.0).HeightCm - B.HeightCm);
 					Steep += Sb - Sa > 1.0e3 ? 1 : 0;
+				}
+			}
+		}
+		// (About floodplains' outer edges, where the cap by the water gives out: every 20 m over 600 m about each, no ground
+		// steeper than 33 degrees with the tiles where it is under 17 degrees without small valleys. Over the cap's last
+		// tenth there it grew tenfold once, and the hills stood up as a scarp.)
+		int32 EdgePoints = 0, EdgeSteep = 0;
+		double EdgeMost = 0.0;
+		for (const FVector& D : Edges)
+		{
+			const FVector E1 = FVector::CrossProduct(FMath::Abs(D.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, D).GetSafeNormal(), E2 = FVector::CrossProduct(D, E1);
+			constexpr int32 Ng = 31;
+			double Ht[Ng * Ng], Hb[Ng * Ng];
+			for (int32 j = 0; j < Ng; ++j)
+			{
+				for (int32 i = 0; i < Ng; ++i)
+				{
+					const FVector Dg = (D + (E1 * ((i - 15) * 2.0e3) + E2 * ((j - 15) * 2.0e3)) / P.RadiusCm).GetSafeNormal();
+					Ht[j * Ng + i] = SlonkTerrain::SampleStructure(WetT, Dg, 4.0e3).HeightCm;
+					Hb[j * Ng + i] = SlonkTerrain::SampleStructure(Wet, Dg, 4.0e3).HeightCm;
+				}
+			}
+			for (int32 j = 1; j < Ng - 1; ++j)
+			{
+				for (int32 i = 1; i < Ng - 1; ++i)
+				{
+					const int32 k = j * Ng + i;
+					const double St = FMath::Sqrt(FMath::Square(Ht[k + 1] - Ht[k - 1]) + FMath::Square(Ht[k + Ng] - Ht[k - Ng])) / 4.0e3;
+					const double Sb = FMath::Sqrt(FMath::Square(Hb[k + 1] - Hb[k - 1]) + FMath::Square(Hb[k + Ng] - Hb[k - Ng])) / 4.0e3;
+					if (Sb > 0.3) { continue; }
+					++EdgePoints;
+					EdgeSteep += St > 0.65 ? 1 : 0;
+					EdgeMost = FMath::Max(EdgeMost, St);
 				}
 			}
 		}
@@ -1429,12 +1465,13 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 			SlonkTerrain::SampleStructure(WetT, D, 0.0);
 			bNoneMade = Tl.NumMade() == Before && Cv == 0.0 && CvMade > 0.99 && CvMadeNo == 0.0;
 		}
-		AddInfo(FString::Printf(TEXT("the land's fine tiles: %d made in %.1f s (%.2f s each); one made twice %s; the most the detail's slope turns between steps of 10 m across their edges %.4f, across a face's %.4f (%d lines), across their middles %.4f; two tiles over the band they blend in off by %.3f on the mean, %.3f at the most; their small valleys at %d places on land: of %d away from water and mountains, %d moved 5 m and more; %d slopes over 10 m steeper than 1 in 1 past the land's own; of %d on a river's floodplain, %d changed; of %d beside water, %d cut under it; a search that may read none made and read %s"),
+		AddInfo(FString::Printf(TEXT("the land's fine tiles: %d made in %.1f s (%.2f s each); one made twice %s; the most the detail's slope turns between steps of 10 m across their edges %.4f, across a face's %.4f (%d lines), across their middles %.4f; two tiles over the band they blend in off by %.3f on the mean, %.3f at the most; their small valleys at %d places on land: of %d away from water and mountains, %d moved 5 m and more; %d slopes over 10 m steeper than 1 in 1 past the land's own; of %d on a river's floodplain, %d changed; of %d beside water, %d cut under it; about %d floodplains' outer edges, of %d points every 20 m %d steeper than 33 degrees (the steepest %.2f); a search that may read none made and read %s"),
 			Tl.NumMade(), Tl.MadeSeconds(), Tl.MadeSeconds() / FMath::Max(Tl.NumMade(), 1), bSameTile ? TEXT("the same") : TEXT("otherwise"), SeamStep, FaceStep, FaceLines, MidStep, BandOff, BandMost,
-			Places, Away, Moved, Steep, OnPlain, PlainCut, ByWater, UnderWater, bNoneMade ? TEXT("none") : TEXT("some")));
+			Places, Away, Moved, Steep, OnPlain, PlainCut, ByWater, UnderWater, Edges.Num(), EdgePoints, EdgeSteep, EdgeMost, bNoneMade ? TEXT("none") : TEXT("some")));
 		TestTrue(TEXT("the land's fine tiles made the same each time, in under a second and a half each"), bSameTile && Tl.MadeSeconds() / FMath::Max(Tl.NumMade(), 1) < 1.5);
 		TestTrue(TEXT("no step in the land's fine tiles where two tiles meet or two faces do, more than across a tile's middle"), Tiles.Num() == 4 && FaceLines >= 6 && SeamStep <= 2.0 * MidStep + 0.002 && FaceStep <= 2.0 * MidStep + 0.002);
 		TestTrue(TEXT("the small valleys of the land's fine tiles cut between the rivers, gently, none on a floodplain or under the water beside it"), Places > 800 && Away > 200 && Moved >= Away / 2 && Steep == 0 && PlainCut == 0 && UnderWater == 0);
+		TestTrue(TEXT("no scarp in the land's fine tiles about a floodplain's outer edge"), Edges.Num() >= 3 && EdgePoints > 1500 && EdgeSteep == 0);
 		TestTrue(TEXT("a search that may read none of the land's fine tiles makes none and reads none, made or not"), bNoneMade);
 	}
 
