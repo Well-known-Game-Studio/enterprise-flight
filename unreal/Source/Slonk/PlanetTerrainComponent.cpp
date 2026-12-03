@@ -18,6 +18,7 @@
 #include "Materials/MaterialInterface.h"
 #include "UDynamicMesh.h"
 #include "HAL/IConsoleManager.h"
+#include "Async/ParallelFor.h"
 
 // The sine of the sun elevation the canyon, rim and river searches prefer, and the half-width of the band that
 // earns full marks: low by default so one wall is lit and the other in shadow; raise it for a sunlit floor.
@@ -1595,6 +1596,79 @@ FPlanetTerrainSample UPlanetTerrainComponent::SampleAtWorld(const FVector& World
 	if (!bConfigured) { return FPlanetTerrainSample(); }
 	const FVector Local = GetComponentTransform().InverseTransformPositionNoScale(WorldPos);
 	return SlonkTerrain::Sample(Params, Local.GetSafeNormal(), MinWavelengthCm);
+}
+
+void UPlanetTerrainComponent::LogSteepest(const FVector& DirIn, double RadiusCm) const
+{
+	if (!bConfigured) { return; }
+	SlonkLand::FWaitForDetailTiles Wait;
+	const FVector Dir = DirIn.GetSafeNormal();
+	const FVector E1 = FVector::CrossProduct(FMath::Abs(Dir.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, Dir).GetSafeNormal(), E2 = FVector::CrossProduct(Dir, E1);
+	const double StepCm = 2000.0;
+	const int32 Ng = FMath::Clamp(FMath::RoundToInt32(2.0 * RadiusCm / StepCm) + 1, 3, 601);
+	const double Half = 0.5 * (Ng - 1) * StepCm;
+	FPlanetTerrainParams NoTiles = Params, NoValleys = Params;
+	NoTiles.Detail.Reset();
+	NoValleys.Detail.Reset();
+	NoValleys.bSmallValleys = false;
+	TArray<double> Ht, Hn, Hb;
+	Ht.SetNumUninitialized(Ng * Ng); Hn.SetNumUninitialized(Ng * Ng); Hb.SetNumUninitialized(Ng * Ng);
+	auto DirAtG = [&](int32 i, int32 j) { return (Dir + (E1 * (i * StepCm - Half) + E2 * (j * StepCm - Half)) / Params.RadiusCm).GetSafeNormal(); };
+	ParallelFor(Ng, [&](int32 j)
+	{
+		SlonkLand::FWaitForDetailTiles WaitHere;
+		for (int32 i = 0; i < Ng; ++i)
+		{
+			const FVector D = DirAtG(i, j);
+			const int32 k = j * Ng + i;
+			Ht[k] = SlonkTerrain::SampleStructure(Params, D, 2.0 * StepCm).HeightCm;
+			Hn[k] = SlonkTerrain::SampleStructure(NoTiles, D, 2.0 * StepCm).HeightCm;
+			Hb[k] = SlonkTerrain::SampleStructure(NoValleys, D, 2.0 * StepCm).HeightCm;
+		}
+	});
+	auto SlopeOf = [&](const TArray<double>& H, int32 k) { return FMath::Sqrt(FMath::Square(H[k + 1] - H[k - 1]) + FMath::Square(H[k + Ng] - H[k - Ng])) / (2.0 * StepCm); };
+	struct FSteep { double S; int32 i, j; };
+	TArray<FSteep> Steep;
+	int32 Over33[3] = { 0, 0, 0 }, Over45[3] = { 0, 0, 0 };
+	for (int32 j = 1; j < Ng - 1; ++j)
+	{
+		for (int32 i = 1; i < Ng - 1; ++i)
+		{
+			const int32 k = j * Ng + i;
+			const double S[3] = { SlopeOf(Ht, k), SlopeOf(Hn, k), SlopeOf(Hb, k) };
+			for (int32 c = 0; c < 3; ++c) { Over33[c] += S[c] > 0.65 ? 1 : 0; Over45[c] += S[c] > 1.0 ? 1 : 0; }
+			if (S[0] > 0.65) { Steep.Add({ S[0], i, j }); }
+		}
+	}
+	Steep.Sort([](const FSteep& A, const FSteep& B) { return A.S > B.S; });
+	UE_LOG(LogTemp, Log, TEXT("Terrain steep: of %d points every 20 m within %.1f km, steeper than 33 / 45 degrees: %d / %d as drawn, %d / %d without the fine tiles, %d / %d without small valleys (x east-ish, y north-ish, km)"),
+		(Ng - 2) * (Ng - 2), RadiusCm / 1.0e5, Over33[0], Over45[0], Over33[1], Over45[1], Over33[2], Over45[2]);
+	for (int32 s = 0, Shown = 0; s < Steep.Num() && Shown < 10; ++s)
+	{
+		const FSteep& St = Steep[s];
+		bool bNear = false;
+		for (int32 t = 0; t < s; ++t) { bNear |= FMath::Abs(Steep[t].i - St.i) + FMath::Abs(Steep[t].j - St.j) < 15; }
+		if (bNear) { continue; }
+		++Shown;
+		const FVector D = DirAtG(St.i, St.j);
+		const FPlanetTerrainSample Sm = SlonkTerrain::SampleStructure(Params, D, 2.0 * StepCm);
+		FLandWater Lw;
+		if (Params.Land.IsValid() && Params.Land->HasWater()) { Lw = Params.Land->WaterAt(D, 2.0 * StepCm, Hb[St.j * Ng + St.i]); }
+		double Cv = 0.0;
+		const double Td = Params.Detail.IsValid() ? Params.Detail->At(D, 2.0 * StepCm, Cv) : 0.0;
+		// (Across it, down its slope: the land every 20 m, as drawn / without the tiles / without small valleys.)
+		const int32 k = St.j * Ng + St.i;
+		const FVector2D Down = FVector2D(Ht[k + 1] - Ht[k - 1], Ht[k + Ng] - Ht[k - Ng]).GetSafeNormal();
+		FString Line;
+		for (int32 d = -6; d <= 6; ++d)
+		{
+			const int32 ii = FMath::Clamp(FMath::RoundToInt32(St.i + d * Down.X), 0, Ng - 1), jj = FMath::Clamp(FMath::RoundToInt32(St.j + d * Down.Y), 0, Ng - 1);
+			const int32 kk = jj * Ng + ii;
+			Line += FString::Printf(TEXT(" %.0f/%.0f/%.0f"), Ht[kk] / 100.0, Hn[kk] / 100.0, Hb[kk] / 100.0);
+		}
+		UE_LOG(LogTemp, Log, TEXT("Terrain steep:   at (%.2f, %.2f): slope %.2f (%.2f without the tiles, %.2f without small valleys); banks %.2f, shore %.2f (level %.0f m), held %.2f, tiles %.3f (cover %.2f), rock %.2f, wet %.2f; up its slope every 20 m (m, drawn/no tiles/no small valleys):%s"),
+			(St.i * StepCm - Half) / 1.0e5, (St.j * StepCm - Half) / 1.0e5, St.S, SlopeOf(Hn, k), SlopeOf(Hb, k), Lw.Banks, Lw.ShoreW, Lw.ShoreCm / 100.0, Sm.Held, Td, Cv, Sm.Rock, Sm.Wet, *Line);
+	}
 }
 
 bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& NearDir, FVector& OutDir, double& OutHeightCm, const FVector& SunDirLocal) const

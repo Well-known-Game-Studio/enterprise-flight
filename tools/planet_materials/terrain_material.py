@@ -413,7 +413,13 @@ float cfade = saturate(NoisePeriodCm / (dist * 0.0045) / 30.0 - 0.3);
 cn = cn / cnorm * cfade + 0.5;
 
 // Layers.
-float steep = saturate(slope * 7.0 - 0.15);
+// Steep enough to be bare: from about 12 degrees, wholly by 33, in the mountains, on walls and crater rims, and where it
+// is dry; on wet lowland hills, their soil held by what grows on it, from about 30 degrees, wholly by 45 (else every
+// valley's side under the hills read as a dark band of rock).
+float steepBare = saturate(slope * 7.0 - 0.15);
+float steepHeld = saturate((slope - 0.134) * 6.5);
+float held = saturate(wet * 2.0 - 0.2) * (1.0 - saturate(rock * 2.5 + canyon * 3.0 + wall * 3.0 + crater * 2.0));
+float steep = lerp(steepBare, steepHeld, held);
 float cliff = smoothstep(0.3, 0.55, slope);
 // Bare rock where it is steep or mountainous; canyon floors are sediment, not rock.
 float rocky = saturate(rock * 0.7 + steep * 1.2 + crater * 0.5);
