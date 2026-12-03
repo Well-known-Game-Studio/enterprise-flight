@@ -2389,6 +2389,68 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 	NodeB.SetNumUninitialized(NR);
 	for (int32 i = 0; i < NR; ++i) { NodeB[i] = Node[Cells[i]]; }
 
+	// ---- where a stream runs into a greater river's valley: the land it is fitted under there is that valley's floor ----
+	// The greater river cuts its valley down to its floodplain (its level and its bank), far under the land that stood
+	// there; a stream that joins it, fitted under the land alone, would stand over that floor in its own valley, held up
+	// as a ridge across it. So each station of a stream's reach into a cell another river runs on through, as far as it
+	// lies in that river's valley (its reach into the cell and on from it), stands for land no higher than the floor
+	// there, less the stream's own bank (its floodplain meets the river's), and the valley's side out past the floor (at
+	// the valley's slope); never under the cell's own level, where it joins. (The river's level there taken as the most it
+	// may be: on its reach into the cell, no higher than the least land it has seen since it set out (as its fit will
+	// have it) nor than its node, or its node's own where a lake holds it; on from the cell, the cell's own: so the stream
+	// is never fitted under the river's water. Its floodplain as WaterAt has it, widening along its reach into the cell
+	// with its flow.) The land along its course is lowered the same, so a fall where it drops into the valley is measured
+	// to the valley's floor as its water is. The bare land is kept for the fills' sides below.
+	TArray<float> BareLand = Land;
+	ParallelFor(NR, [&](int32 i)
+	{
+		const int32 C = Cells[i], R = M.DownOf(C);
+		if (IsLakeCell(C) || !IsFree(R) || M.UpOf(R) == C) { return; }
+		const int32 Up = M.UpOf(R), RR = M.DownOf(R);
+		struct FMainPt { FVector P; double Level, Plain, Bank; };
+		TArray<FMainPt, TInlineAllocator<66>> Main;
+		auto Add = [&](int32 X, double T, double Lv, double Qx)
+		{
+			Main.Add({ M.RiverPoint(X, T), Lv, LandFloodplainCm(LandRiverWidthCm(Qx)), 0.3 * LandRiverDepthCm(Qx) + 30.0 });
+		};
+		// (Up's reach is R's main stem, which this pass never lowers: its land is read as it stands.)
+		if (Up >= 0 && IsRiverCell(Up))
+		{
+			const int32 iu = Slot[Up], nu = Num[iu];
+			const bool bHeld = IsLakeCell(Up) || HoldLast[iu] >= 0;
+			double Least = LevelOf(Up);
+			int32 ju = 0;
+			for (int32 s = 0; s <= 32; ++s)
+			{
+				const double T = s / 32.0;
+				const int32 Upto = FMath::Min(FMath::RoundToInt32(T * nu), nu);
+				for (; ju <= Upto; ++ju) { Least = FMath::Min(Least, (double)BareLand[First[iu] + ju]); }
+				Add(Up, T, bHeld ? LevelOf(Up) : FMath::Max(Least, Node[R]), FMath::Lerp(M.DischargeM3s(Up), M.DischargeM3s(R), T));
+			}
+		}
+		if (RR >= 0) { for (int32 s = 0; s <= 32; ++s) { Add(R, s / 32.0, Node[R], M.DischargeM3s(R)); } }
+		if (Main.Num() == 0) { return; }
+		const double BankS = 0.3 * LandRiverDepthCm(M.DischargeM3s(C)) + 30.0;
+		const int32 n = Num[i];
+		for (int32 j = n; j >= 0; --j)
+		{
+			const FVector P = M.RiverPoint(C, (double)j / n);
+			double Floor = TNumericLimits<double>::Max(), Nearest = TNumericLimits<double>::Max();
+			for (const FMainPt& Mp : Main)
+			{
+				const double D = FMath::Acos(FMath::Clamp(FVector::DotProduct(P, Mp.P), -1.0, 1.0)) * M.RadiusCm;
+				Nearest = FMath::Min(Nearest, D - Mp.Plain);
+				Floor = FMath::Min(Floor, Mp.Level + Mp.Bank - BankS + LandValleySlope * FMath::Max(D - Mp.Plain, 0.0));
+			}
+			// (Past its valley's floor by a few kilometres it is no longer in it: the stream's own land governs.)
+			if (Nearest > 3.0e5) { break; }
+			float& Ld = Land[First[i] + j];
+			Ld = (float)FMath::Min((double)Ld, FMath::Max(Floor, Node[R]));
+			float& Cd = Course[First[i] + j];
+			if (Cd < NoLand) { Cd = (float)FMath::Min((double)Cd, FMath::Max(Floor, Node[R])); }
+		}
+	}, EParallelForFlags::BackgroundPriority);
+
 	// ---- each reach's fall: the highest eight straight pieces under the least land seen since it set out, from the sea up
 	// (a cell lowered by its own reach's fit is fitted to by the reaches into it after) ----
 	TArray<double> Fit;
@@ -2688,7 +2750,7 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 		double Res = 0.0;
 		for (int32 j = 0; j <= n; ++j)
 		{
-			const float Lj = Land[First[i] + j];
+			const float Lj = BareLand[First[i] + j];
 			if (Lj < NoLand) { Res = FMath::Max(Res, LevelAtT((double)j / n) - Lj); }
 		}
 		if (Res <= 100.0) { return; }

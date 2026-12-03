@@ -589,7 +589,7 @@ bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 		FLandModel FewerSeconds = *M;
 		FewerSeconds.ShoreMasks2.Pop(); FewerSeconds.ShoreLevels2.Pop();
 		SlonkLand::Pack(FewerSeconds, Fp, ShortSeconds);
-		const uint32 Before = 12;
+		const uint32 Before = 13;
 		FMemory::Memcpy(OldVersion.GetData() + 4, &Before, sizeof(Before));
 	}
 	FLandModel X;
@@ -1246,6 +1246,74 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 			RingRamps[1], Rings[1], Ramps[1], Windows[1], WorstRamp[1] / 100.0, RingRamps[0], Rings[0], Ramps[0], Windows[0], WorstRamp[0] / 100.0, BentRamps, BentLines, BentRampWindows, BentWindows, WorstBent / 100.0));
 		TestTrue(TEXT("no ramp across a floodplain where a great river's reaches meet, or beside a bent one, the land itself has not"),
 			Rings[0] > 50 && Rings[1] > 50 && BentLines > 200 && RingRamps[0] <= Rings[0] / 30 && RingRamps[1] <= Rings[1] / 10 && BentRamps <= BentLines / 30);
+	}
+
+	// ---- streams into a great river (500 m3/s and more) across its valley's floor: up each one's course from where it
+	// joins, every 100 m while it lies in the great river's floodplain, its water no more than 2 m over that floodplain (the
+	// great river's level at its nearest point, and its bank), or it stands on a ridge over the valley's floor (not where a
+	// lake or a fall is about the join: those have their own rules); and nowhere more than a metre under the water it joins,
+	// falls and a lake upstream of the join or not. ----
+	{
+		int32 Joins = 0, JoinSteps = 0, JoinOver = 0, JoinsPerched = 0, UnderJoins = 0, UnderSteps = 0, Under = 0;
+		double WorstUnder = 0.0;
+		double WorstJoin = 0.0;
+		int32 UnderJoinsHit = 0;
+		for (int64 Kc = 0; Kc < NC && Joins < 400; ++Kc)
+		{
+			const int32 C = Scatter(Kc);
+			if (!M->IsRiver(C) || M->Lake[C] >= 100.f) { continue; }
+			const int32 R = M->DownOf(C);
+			if (R < 0 || !M->IsRiver(R) || M->Lake[R] >= 100.f || M->UpOf(R) == C || M->DischargeM3s(R) < 500.0) { continue; }
+			const int32 Up = M->UpOf(R), RR = M->DownOf(R);
+			if (Up < 0 || RR < 0) { continue; }
+			bool bLakeBy = false;
+			for (int32 K = 0; K < 8; ++K) { bLakeBy |= M->Lake[M->Neighbour(R, K)] >= 100.f || M->Lake[M->Neighbour(C, K)] >= 100.f; }
+			// (Over it: only joins clear of lakes and falls. Under it: any, the great river falling or out of a lake upstream.)
+			const bool bClear = !bLakeBy && M->Lake[Up] < 100.f && M->RiverFall(C) == 0 && M->RiverFall(Up) == 0 && M->RiverFall(R) == 0;
+			if (!bClear && Joins >= 400) { continue; }
+			// (The great river's course about the join, into it and on from it, with its level, floodplain and bank.)
+			TArray<FVector> Mp;
+			TArray<double> Ml, Mpl, Mb;
+			for (const TPair<int32, int32>& Xy : { TPair<int32, int32>(Up, R), TPair<int32, int32>(R, RR) })
+			{
+				const double Qx = M->DischargeM3s(Xy.Key);
+				for (int32 s = 0; s <= 64; ++s)
+				{
+					Mp.Add(M->RiverPoint(Xy.Key, s / 64.0)); Ml.Add(M->RiverLevelAt(Xy.Key, Xy.Value, s / 64.0));
+					Mpl.Add(8.0 * WidthOf(Qx) + 2.0e4); Mb.Add(0.3 * DepthOf(Qx) + 30.0);
+				}
+			}
+			Joins += bClear ? 1 : 0;
+			UnderJoins += 1;
+			const double JoinLevel = M->RiverLevelAt(R, RR, 0.0);
+			bool bAny = false, bUnder = false;
+			const double Lr = FMath::Max(ReachOf(C), 1.0);
+			for (double T = 1.0; T >= 0.0; T -= 1.0e4 / Lr)
+			{
+				const FVector P0 = M->RiverPoint(C, T);
+				double Best = 1.0e30;
+				int32 Kb = 0;
+				for (int32 k = 0; k < Mp.Num(); ++k) { const double D = FMath::Acos(FMath::Clamp(FVector::DotProduct(P0, Mp[k]), -1.0, 1.0)) * P.RadiusCm; if (D < Best) { Best = D; Kb = k; } }
+				if (Best > Mpl[Kb]) { break; }
+				const FPlanetTerrainSample Sj = SlonkTerrain::SampleStructure(Wet, P0, 0.0);
+				if (!Sj.bWater || Sj.River < 0.02f) { continue; }
+				// (Under the water it runs into, at the join. Not against the great river beside it: a stream may come down to
+				// the join's level while still beside the river, which stands higher there on its own way down.)
+				++UnderSteps;
+				const double Down = JoinLevel - Sj.WaterCm;
+				if (Down > 100.0) { ++Under; bUnder = true; WorstUnder = FMath::Max(WorstUnder, Down); }
+				if (!bClear) { continue; }
+				++JoinSteps;
+				const double Over = Sj.WaterCm - (Ml[Kb] + Mb[Kb]);
+				if (Over > 200.0) { ++JoinOver; bAny = true; WorstJoin = FMath::Max(WorstJoin, Over); }
+			}
+			JoinsPerched += bAny ? 1 : 0;
+			UnderJoinsHit += bUnder ? 1 : 0;
+		}
+		AddInfo(FString::Printf(TEXT("streams into great rivers across their floodplains: %d joins, %d of them with water standing 2 m and more over the great river's floodplain (%d of %d places every 100 m; the most %.1f m); of %d joins with falls and lakes about them too, %d with water a metre and more under the water it joins (%d of %d places; the most %.1f m)"),
+			Joins, JoinsPerched, JoinOver, JoinSteps, WorstJoin / 100.0, UnderJoins, UnderJoinsHit, Under, UnderSteps, WorstUnder / 100.0));
+		TestTrue(TEXT("a stream into a great river comes down to its valley's floor, not on a ridge over it, nor under the river's water"),
+			Joins > 50 && JoinSteps > 200 && JoinsPerched <= Joins / 50 && UnderJoinsHit == 0);
 	}
 
 	// ---- beside a fall, no wall across its valley the land without its water has not: lines along its valley, half its
