@@ -7,6 +7,7 @@
 #include "CoreMinimal.h"
 
 struct FLandModel;
+class FLandDetailTiles;
 
 /** How a world's temperature is laid over its globe. */
 enum class EClimateModel : uint8
@@ -130,6 +131,9 @@ struct FPlanetTerrainParams
 	 *  the game. Off only for checks of how the model's own rivers and lakes meet the land, which the small valleys
 	 *  would read as faults of theirs. */
 	bool bSmallValleys = true;
+	/** The world's land eroded finer than its model's cells (LandDetail.h), in tiles made as they are needed: where it has
+	 *  them, the small valleys are theirs. None: the small valleys are the field's own warped ones. */
+	TSharedPtr<FLandDetailTiles, ESPMode::ThreadSafe> Detail;
 	bool operator==(const FPlanetTerrainParams& O) const
 	{
 		return Seed == O.Seed && RadiusCm == O.RadiusCm && ReliefCm == O.ReliefCm && OceanDepthCm == O.OceanDepthCm && SeaLevel == O.SeaLevel
@@ -138,7 +142,7 @@ struct FPlanetTerrainParams
 			&& IceCapStart == O.IceCapStart && Moisture == O.Moisture && SnowlineCm == O.SnowlineCm && bLava == O.bLava && bAirless == O.bAirless
 			&& Climate == O.Climate && ClimateAxis == O.ClimateAxis && WarmthN == O.WarmthN && DayN == O.DayN && TermN == O.TermN && NightN == O.NightN && NightWidth == O.NightWidth
 			&& Geology == O.Geology && GeoStrength == O.GeoStrength && bBareSphere == O.bBareSphere && Crust == O.Crust && Solvent == O.Solvent && Land == O.Land
-			&& bSmallValleys == O.bSmallValleys;
+			&& bSmallValleys == O.bSmallValleys && Detail == O.Detail;
 	}
 	bool operator!=(const FPlanetTerrainParams& O) const { return !(*this == O); }
 };
@@ -187,6 +191,9 @@ struct FPlanetTerrainSample
 	/** On land by a lake or a river of the land model's: the level of the water beside it, cm, which the refinement's fine
 	 *  detail thins out toward; 0 elsewhere (the sea's). */
 	double ShoreCm = 0.0;
+	/** 0..1: how far the land model holds the land here as its water left it: a river's floodplain (out as far as its
+	 *  water is beside it, so a narrow one is not missed between the points that read it), a lake. */
+	float Held = 0.f;
 	bool bWater = false;
 };
 

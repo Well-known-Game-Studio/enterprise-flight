@@ -1,5 +1,6 @@
 #include "PlanetTerrainComponent.h"
 #include "LandModel.h"
+#include "LandDetail.h"
 #include "FloraProfile.h"
 #include "FaunaMeshes.h"
 #include "PlanetCities.h"
@@ -1389,6 +1390,10 @@ void UPlanetTerrainComponent::UpdateView(const FVector& ViewLocationWorld, const
 	const double Rh = FMath::Max(Params.RadiusCm - Params.ReliefCm * 1.5, Params.RadiusCm * 0.9);
 	const double HorizonCos = CamDist > Rh ? Rh / CamDist : 1.0;
 	CollectFinished();
+	// The land's fine tiles about the ground under the view, asked for ahead of the chunks that will need them, nearest
+	// first and a few at a time, while the view is within 100 km of the ground: those within 60 km, as far as the chunks
+	// fine enough to carry them reach.
+	if (Params.Detail.IsValid() && CamDist - Params.RadiusCm < 1.0e7) { Params.Detail->Prefetch(CamDir, 6.0e6, 4); }
 	for (int32 F = 0; F < 6; ++F)
 	{
 		if (Roots[F]) { Select(*Roots[F], CamLocal, CamDist, CamDir, HorizonCos); }
@@ -1594,6 +1599,8 @@ FPlanetTerrainSample UPlanetTerrainComponent::SampleAtWorld(const FVector& World
 
 bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& NearDir, FVector& OutDir, double& OutHeightCm, const FVector& SunDirLocal) const
 {
+	// (A search over hundreds of kilometres: it reads the land's fine tiles where they are made and asks for none.)
+	SlonkLand::FNoDetailTiles NoTiles;
 	if (!bConfigured) { return false; }
 	// The land model's own water (LandModel.h): the nearest great river (1000 m3/s or more), over the middle of a reach
 	// of it, or the nearest deep lake (50 m or more), over its cell's middle; in sunlight where a sun is given, and out of
@@ -1986,6 +1993,9 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FScatterSettings& Sc, const SlonkScatter::FMoteSettings& Mo, int32 Face, int32 Depth, int64 X, int64 Y, int32 Steps,
 	FBuildResult& Out)
 {
+	// (A chunk waits for the land's fine tiles it needs wherever it is built: a build the game thread waits for may run on
+	// it, and a chunk built without them would stand a step from its neighbours.)
+	SlonkLand::FWaitForDetailTiles WaitTiles;
 	const double R = P.RadiusCm;
 	const double Cells = (double)((int64)1 << Depth);
 	const double U0 = -1.0 + 2.0 * X / Cells, U1 = -1.0 + 2.0 * (X + 1) / Cells;

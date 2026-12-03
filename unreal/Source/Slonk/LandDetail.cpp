@@ -14,6 +14,9 @@
 // "Large Scale Terrain Generation from Tectonic Uplift and Fluvial Erosion", 2016, written from its description).
 
 #include "LandDetail.h"
+#include "LandModel.h"
+#include "Async/ParallelFor.h"
+#include "Tasks/Task.h"
 
 namespace
 {
@@ -28,18 +31,18 @@ namespace
 	}
 }
 
-FVector2D SlonkLand::DetailNode(int32 I, int32 J, double Graph)
+FVector2D SlonkLand::DetailNode(int32 I, int32 J, double Graph, uint32 Salt)
 {
 	if (Graph <= 0.0) { return FVector2D(I, J); }
-	const uint32 H = DetailHash(I, J, 0x51A7u);
+	const uint32 H = DetailHash(I, J, 0x51A7u + Salt * 0x9E3779B9u);
 	return FVector2D(I + Graph * ((H & 0xFFFF) / 65535.0 - 0.5), J + Graph * ((H >> 16) / 65535.0 - 0.5));
 }
 
-bool SlonkLand::DetailDiagonalUp(int32 I, int32 J, double Graph)
+bool SlonkLand::DetailDiagonalUp(int32 I, int32 J, double Graph, uint32 Salt)
 {
 	// (The square whose lowest corner is (I, J): true where it is split from (I, J) to (I + 1, J + 1).)
-	const double A = FVector2D::DistSquared(DetailNode(I, J, Graph), DetailNode(I + 1, J + 1, Graph));
-	const double B = FVector2D::DistSquared(DetailNode(I + 1, J, Graph), DetailNode(I, J + 1, Graph));
+	const double A = FVector2D::DistSquared(DetailNode(I, J, Graph, Salt), DetailNode(I + 1, J + 1, Graph, Salt));
+	const double B = FVector2D::DistSquared(DetailNode(I + 1, J, Graph, Salt), DetailNode(I, J + 1, Graph, Salt));
 	return A <= B;
 }
 
@@ -61,11 +64,11 @@ void SlonkLand::ErodeDetail(const FLandDetailIn& In, TArray<float>& OutHeight)
 	{
 		TArray<uint8> Up;
 		Up.SetNumUninitialized(NN);
-		for (int32 k = 0; k < NN; ++k) { Up[k] = bGraph ? (SlonkLand::DetailDiagonalUp(k % S, k / S, In.Graph) ? 1 : 0) : 1; }
+		for (int32 k = 0; k < NN; ++k) { Up[k] = bGraph ? (SlonkLand::DetailDiagonalUp(In.X0 + k % S, In.Y0 + k / S, In.Graph, In.Salt) ? 1 : 0) : 1; }
 		for (int32 k = 0; k < NN; ++k)
 		{
 			const int32 I = k % S, J = k / S;
-			const FVector2D Pk = SlonkLand::DetailNode(I, J, In.Graph);
+			const FVector2D Pk = SlonkLand::DetailNode(In.X0 + I, In.Y0 + J, In.Graph, In.Salt);
 			uint8 L = 0;
 			for (int32 n = 0; n < 8; ++n)
 			{
@@ -79,7 +82,7 @@ void SlonkLand::ErodeDetail(const FLandDetailIn& In, TArray<float>& OutHeight)
 					if (Up[Qj * S + Qi] != (bRising ? 1 : 0)) { continue; }
 				}
 				L |= (uint8)(1u << n);
-				Dist[k * 8 + n] = (float)FVector2D::Distance(Pk, SlonkLand::DetailNode(Ii, Jj, In.Graph));
+				Dist[k * 8 + n] = (float)FVector2D::Distance(Pk, SlonkLand::DetailNode(In.X0 + Ii, In.Y0 + Jj, In.Graph, In.Salt));
 			}
 			Links[k] = L;
 		}
@@ -103,6 +106,7 @@ void SlonkLand::ErodeDetail(const FLandDetailIn& In, TArray<float>& OutHeight)
 	// (Or, with Steady, the land the water would leave at last worked out at once, each cell over the one it drains to by
 	// as much as its uplift asks against its cut, the ways down found afresh on it each time.)
 	const bool bSteady = In.Steady > 0 && bUplift;
+	const bool bRoot = In.AreaPower == 0.5;
 	for (int32 Pass = 0; Pass < (bSteady ? In.Steady : In.Passes); ++Pass)
 	{
 		if (bUplift && !bSteady) { for (int32 k = 0; k < NN; ++k) { if (!In.Held[k] && !IsEdge(k)) { H[k] += In.Uplift[k]; } } }
@@ -135,8 +139,8 @@ void SlonkLand::ErodeDetail(const FLandDetailIn& In, TArray<float>& OutHeight)
 		}
 		// (Each cell's way down: on the jittered graph, or where asked at random, the steepest of its neighbours down the
 		// filled land (each one's fall weighted by up to 1 + Jitter afresh each pass, so over the passes the water does not
-		// keep to one way); the filled land falls strictly toward the outlets, so the ways never loop, and the cells taken
-		// low to high by it come each after the one it drains to.)
+		// keep to one way); the filled land falls strictly toward the outlets, so the ways never loop, and the flood, which
+		// takes the cells low to high by it, has each after the one it drains to.)
 		if (bGraph || In.Jitter > 0.0)
 		{
 			for (int32 k = 0; k < NN; ++k)
@@ -161,7 +165,6 @@ void SlonkLand::ErodeDetail(const FLandDetailIn& In, TArray<float>& OutHeight)
 				}
 				if (Br >= 0) { Rec[k] = Br; }
 			}
-			Stack.Sort([&Fill](int32 A, int32 B) { return Fill[A] < Fill[B] || (Fill[A] == Fill[B] && A < B); });
 		}
 		// (The area each drains, in cells: from the last reached, the highest, down.)
 		for (int32 k = 0; k < NN; ++k) { Area[k] = 1.0; }
@@ -181,7 +184,10 @@ void SlonkLand::ErodeDetail(const FLandDetailIn& In, TArray<float>& OutHeight)
 			{
 				// (Where the cut takes away as much as the uplift brings: its fall to the one it drains to, uplift over cut,
 				// as far as it is, over its area to the power.)
-				H[k] = H[R] + In.Uplift[k] / FMath::Max(In.Cut, 1.0e-9) * Far / FMath::Pow(Area[k], In.AreaPower);
+				H[k] = H[R] + In.Uplift[k] / FMath::Max(In.Cut, 1.0e-9) * Far / (bRoot ? FMath::Sqrt(Area[k]) : FMath::Pow(Area[k], In.AreaPower));
+				// (Never under the base where asked: where the land falls more steeply than the water's own slope, it
+				// stays as it was, rather than the water cutting into it.)
+				if (In.bOverBase) { H[k] = FMath::Max(H[k], (double)In.Base[k]); }
 				continue;
 			}
 			const double F = In.Cut * FMath::Pow(Area[k], In.AreaPower) / Far;
@@ -202,4 +208,438 @@ void SlonkLand::ErodeDetail(const FLandDetailIn& In, TArray<float>& OutHeight)
 		}
 	}
 	for (int32 k = 0; k < NN; ++k) { OutHeight[k] = (float)H[k]; }
+}
+
+// ---- a world's tiles ----
+
+namespace
+{
+	/** How deep the samples on this thread may go: above 0, they make no tiles (SlonkLand::FNoDetailTiles). */
+	thread_local int32 GNoDetailTiles = 0;
+	thread_local int32 GWaitForDetailTiles = 0;
+	std::atomic<uint64> GDetailSerial{ 1 };
+
+	/** The last few tiles this thread read, so most samples find theirs without the lock. */
+	struct FDetailRecent { uint64 Serial = 0, Key = 0; TSharedPtr<FLandDetailTiles::FSlot, ESPMode::ThreadSafe> Slot; };
+	thread_local FDetailRecent GDetailRecent[4];
+	thread_local int32 GDetailRecentNext = 0;
+
+	/** The raw detail (cm over the base) a tile's ridges come to, about (the 99th centile over the land it moves, on a
+	 *  plain and a plateau alike): its detail is read over it, so its valleys' floors stay at the base, where its streams
+	 *  meet the model's rivers, and its ridges come to about 1. */
+	constexpr double DetailScaleCm = 4700.0;
+
+	FORCEINLINE uint64 DetailKey(int32 Face, int32 TX, int32 TY)
+	{
+		return ((uint64)(uint32)Face << 58) | ((uint64)((uint32)(TX + (1 << 28)) & 0x1FFFFFFFu) << 29) | (uint64)((uint32)(TY + (1 << 28)) & 0x1FFFFFFFu);
+	}
+}
+
+struct FLandDetailTiles::FTile
+{
+	int32 Face = 0, S = 0, X0 = 0, Y0 = 0;
+	uint32 Salt = 0;
+	/** Each level's detail: level k averages 2^k by 2^k cells, (S + 2^k - 1) / 2^k a side. */
+	TArray<float> L[Levels];
+	int32 SL[Levels] = { 0 };
+
+	float At0(int32 I, int32 J) const { return L[0][FMath::Clamp(J - Y0, 0, S - 1) * S + FMath::Clamp(I - X0, 0, S - 1)]; }
+
+	/** At (X, Y) on the face's grid (cell (i, j)'s middle at (i, j)), level Lv. */
+	double SampleLevel(double X, double Y, int32 Lv) const
+	{
+		if (Lv == 0)
+		{
+			// (A Catmull-Rom cubic through the nodes about it, so the land is smooth where its 100 m triangles would show as
+			// facets, yet keeps its valleys' floors and its ridges where the water left them: the water ran over the jittered
+			// nodes; drawn, each stands at its cell's middle, at most 40 m off.)
+			const int32 Iu = FMath::FloorToInt32(X), Jv = FMath::FloorToInt32(Y);
+			const double Fx = X - Iu, Fy = Y - Jv;
+			auto Basis = [](double T, double Out[4])
+			{
+				const double T2 = T * T, T3 = T2 * T;
+				Out[0] = 0.5 * (-T3 + 2.0 * T2 - T); Out[1] = 0.5 * (3.0 * T3 - 5.0 * T2 + 2.0); Out[2] = 0.5 * (-3.0 * T3 + 4.0 * T2 + T); Out[3] = 0.5 * (T3 - T2);
+			};
+			double Bx[4], By[4];
+			Basis(Fx, Bx); Basis(Fy, By);
+			double Sum = 0.0;
+			for (int32 b = 0; b < 4; ++b)
+			{
+				double Row = 0.0;
+				for (int32 a = 0; a < 4; ++a) { Row += Bx[a] * At0(Iu - 1 + a, Jv - 1 + b); }
+				Sum += By[b] * Row;
+			}
+			// (Never under the land as drawn without it, as a cubic would dip where the land turns sharply up from a valley's
+			// floor.)
+			return FMath::Max(Sum, 0.0);
+		}
+		// (A coarser level: its blocks' averages, each at its block's middle, eased between.)
+		const int32 Bk = 1 << Lv, Sk = SL[Lv];
+		const double Fx = (X - X0 - (Bk - 1) * 0.5) / Bk, Fy = (Y - Y0 - (Bk - 1) * 0.5) / Bk;
+		const int32 I0 = FMath::Clamp(FMath::FloorToInt32(Fx), 0, Sk - 2), J0 = FMath::Clamp(FMath::FloorToInt32(Fy), 0, Sk - 2);
+		const double Ax = FMath::Clamp(Fx - I0, 0.0, 1.0), Ay = FMath::Clamp(Fy - J0, 0.0, 1.0);
+		const TArray<float>& A = L[Lv];
+		return FMath::Lerp(FMath::Lerp((double)A[J0 * Sk + I0], (double)A[J0 * Sk + I0 + 1], Ax), FMath::Lerp((double)A[(J0 + 1) * Sk + I0], (double)A[(J0 + 1) * Sk + I0 + 1], Ax), Ay);
+	}
+
+	double Sample(double X, double Y, double Level) const
+	{
+		const int32 Lv = FMath::Clamp(FMath::FloorToInt32(Level), 0, Levels - 1);
+		const double F = Level - Lv;
+		const double V = SampleLevel(X, Y, Lv);
+		return F > 1.0e-6 && Lv + 1 < Levels ? FMath::Lerp(V, SampleLevel(X, Y, Lv + 1), F) : V;
+	}
+};
+
+struct FLandDetailTiles::FSlot
+{
+	TSharedPtr<FTile, ESPMode::ThreadSafe> Tile;
+	FEventRef Done{ EEventMode::ManualReset };
+	std::atomic<bool> bReady{ false };
+	/** When it was last read (the CPU's cycles), written at most every hundredth of a second, so the threads reading it
+	 *  together do not fight over it. */
+	std::atomic<uint64> LastUse{ 0 };
+};
+
+namespace
+{
+	FORCEINLINE void Touch(FLandDetailTiles::FSlot& S)
+	{
+		static const uint64 Every = (uint64)(0.01 / FPlatformTime::GetSecondsPerCycle64());
+		const uint64 Now = FPlatformTime::Cycles64();
+		if (Now - S.LastUse.load(std::memory_order_relaxed) > Every) { S.LastUse.store(Now, std::memory_order_relaxed); }
+	}
+}
+
+SlonkLand::FNoDetailTiles::FNoDetailTiles() { ++GNoDetailTiles; }
+SlonkLand::FNoDetailTiles::~FNoDetailTiles() { --GNoDetailTiles; }
+SlonkLand::FWaitForDetailTiles::FWaitForDetailTiles() { ++GWaitForDetailTiles; }
+SlonkLand::FWaitForDetailTiles::~FWaitForDetailTiles() { --GWaitForDetailTiles; }
+
+FLandDetailTiles::FLandDetailTiles(const FPlanetTerrainParams& InWorld)
+	: World(InWorld)
+{
+	World.Detail.Reset();
+	World.bSmallValleys = false;
+	NodeU = (CellCm / FMath::Max(World.RadiusCm, 1.0)) / (UE_DOUBLE_PI * 0.25);
+	for (int32 F = 0; F < 6; ++F)
+	{
+		// (CubeDir(F, 1, 0) is the middle plus the U way, over the root of two.)
+		FaceC[F] = SlonkTerrain::CubeDir(F, 0.0, 0.0);
+		FaceU[F] = SlonkTerrain::CubeDir(F, 1.0, 0.0) * UE_DOUBLE_SQRT_2 - FaceC[F];
+		FaceV[F] = SlonkTerrain::CubeDir(F, 0.0, 1.0) * UE_DOUBLE_SQRT_2 - FaceC[F];
+	}
+	Serial = GDetailSerial.fetch_add(1);
+}
+
+FLandDetailTiles::~FLandDetailTiles() = default;
+
+bool FLandDetailTiles::IsFor(const FPlanetTerrainParams& InWorld) const
+{
+	FPlanetTerrainParams W = InWorld;
+	W.Detail.Reset();
+	W.bSmallValleys = false;
+	return W == World;
+}
+
+int32 FLandDetailTiles::NumTiles() const { FReadScopeLock R(Lock); return Slots.Num(); }
+int32 FLandDetailTiles::NumMade() const { return Made.load(); }
+double FLandDetailTiles::MadeSeconds() const { return MadeMicros.load() * 1.0e-6; }
+
+void FLandDetailTiles::TileOf(const FVector& Dir, int32& OutFace, int32& OutTX, int32& OutTY) const
+{
+	double U = 0.0, V = 0.0;
+	OutFace = 0;
+	SlonkTerrain::FaceUV(Dir, OutFace, U, V);
+	OutTX = FMath::FloorToInt32(((U + 1.0) / NodeU - 0.5) / Core);
+	OutTY = FMath::FloorToInt32(((V + 1.0) / NodeU - 0.5) / Core);
+}
+
+TSharedPtr<FLandDetailTiles::FTile, ESPMode::ThreadSafe> FLandDetailTiles::Make(int32 Face, int32 TX, int32 TY) const
+{
+	const double T0 = FPlatformTime::Seconds();
+	const int32 S = Core + 2 * Margin;
+	const int32 X0 = TX * Core - Margin, Y0 = TY * Core - Margin;
+	FLandDetailIn In;
+	In.S = S; In.CellCm = CellCm;
+	In.Base.SetNumUninitialized(S * S); In.Rough.SetNumUninitialized(S * S); In.Held.SetNumUninitialized(S * S); In.Uplift.SetNumUninitialized(S * S);
+	// (The land as drawn without its small valleys at each node's cell, whether it is held (the sea, a lake, a model
+	// river's floodplain), and a roughness of a metre or so for the water to start on.)
+	const double R = World.RadiusCm;
+	ParallelFor(S, [&](int32 j)
+	{
+		for (int32 i = 0; i < S; ++i)
+		{
+			const int32 k = j * S + i;
+			const FVector D = SlonkTerrain::CubeDir(Face, -1.0 + (X0 + i + 0.5) * NodeU, -1.0 + (Y0 + j + 0.5) * NodeU);
+			const FPlanetTerrainSample Sm = SlonkTerrain::SampleStructure(World, D, 2.0e4);
+			const bool bHeld = Sm.bWater || Sm.HeightCm <= 0.0 || Sm.Held > 0.5f;
+			double Rn = 0.0, Amp = 1.0, Lam = 3.0e5, Norm = 0.0;
+			for (int32 o = 0; o < 5; ++o) { Rn += Amp * SlonkTerrain::Noise3(D * (R / Lam) + FVector(2.1 * o, 6.3, 3.7 * o) + World.Seed * 3.1); Norm += Amp; Amp *= 0.55; Lam *= 0.5; }
+			In.Base[k] = (float)Sm.HeightCm;
+			In.Held[k] = bHeld ? 1 : 0;
+			In.Rough[k] = bHeld ? 0.f : (float)(150.0 * FMath::Clamp(0.5 + Rn / Norm, 0.0, 1.0));
+			In.Uplift[k] = bHeld ? 0.f : 1000.f;
+		}
+	});
+	const double T1 = FPlatformTime::Seconds();
+	// (The water's work: on the jittered graph, to the land it would leave at last, streams over a square kilometre kept
+	// to the base.)
+	In.Cut = 0.8; In.Creep = 0.1; In.ChannelArea = 1.0; In.AreaPower = 0.5;
+	In.Graph = 0.8; In.X0 = X0; In.Y0 = Y0; In.Salt = (uint32)Face + 1;
+	In.HoldArea = 1.0e6 / FMath::Square(CellCm / 100.0);
+	In.Steady = 10; In.SteadyCreep = 0; In.bOverBase = true;
+	TArray<float> Hout;
+	SlonkLand::ErodeDetail(In, Hout);
+	// (Eased down to nothing over the 600 m nearest the held land (a floodplain, a lake, the sea), so the hills between
+	// the small valleys come down to the water gently rather than standing over its edge, where the land the model wore
+	// already rises: each cell's distance to the nearest held one, by two sweeps of steps of 1 and the root of 2.)
+	{
+		TArray<float> Far;
+		Far.SetNumUninitialized(S * S);
+		for (int32 k = 0; k < S * S; ++k) { Far[k] = In.Held[k] ? 0.f : 1.0e6f; }
+		auto Relax = [&](int32 k, int32 i, int32 j, int32 Di, int32 Dj, float Step)
+		{
+			const int32 Ii = i + Di, Jj = j + Dj;
+			if (Ii < 0 || Jj < 0 || Ii >= S || Jj >= S) { return; }
+			Far[k] = FMath::Min(Far[k], Far[Jj * S + Ii] + Step);
+		};
+		for (int32 j = 0; j < S; ++j) { for (int32 i = 0; i < S; ++i) { const int32 k = j * S + i; Relax(k, i, j, -1, 0, 1.f); Relax(k, i, j, 0, -1, 1.f); Relax(k, i, j, -1, -1, 1.4142f); Relax(k, i, j, 1, -1, 1.4142f); } }
+		for (int32 j = S - 1; j >= 0; --j) { for (int32 i = S - 1; i >= 0; --i) { const int32 k = j * S + i; Relax(k, i, j, 1, 0, 1.f); Relax(k, i, j, 0, 1, 1.f); Relax(k, i, j, 1, 1, 1.4142f); Relax(k, i, j, -1, 1, 1.4142f); } }
+		const float Taper = (float)(6.0e4 / CellCm);
+		for (int32 k = 0; k < S * S; ++k) { Hout[k] = In.Base[k] + (Hout[k] - In.Base[k]) * FMath::SmoothStep(0.f, Taper, Far[k]); }
+	}
+	// (Kept over the core and the band about it, a node to spare.)
+	TSharedPtr<FTile, ESPMode::ThreadSafe> T = MakeShared<FTile, ESPMode::ThreadSafe>();
+	const int32 C0 = Margin - Band - 2, Sc = Core + 2 * Band + 4;
+	T->Face = Face; T->S = Sc; T->X0 = X0 + C0; T->Y0 = Y0 + C0; T->Salt = In.Salt;
+	T->L[0].SetNumUninitialized(Sc * Sc); T->SL[0] = Sc;
+	for (int32 j = 0; j < Sc; ++j)
+	{
+		for (int32 i = 0; i < Sc; ++i)
+		{
+			const int32 k = (j + C0) * S + i + C0;
+			T->L[0][j * Sc + i] = (float)((Hout[k] - In.Base[k]) / DetailScaleCm);
+		}
+	}
+	for (int32 Lv = 1; Lv < Levels; ++Lv)
+	{
+		const int32 Sp = T->SL[Lv - 1], Sk = (Sp + 1) / 2;
+		T->SL[Lv] = Sk;
+		T->L[Lv].SetNumUninitialized(Sk * Sk);
+		for (int32 j = 0; j < Sk; ++j)
+		{
+			for (int32 i = 0; i < Sk; ++i)
+			{
+				double Sum = 0.0; int32 Nn = 0;
+				for (int32 b = 0; b < 2; ++b) { for (int32 a = 0; a < 2; ++a) { const int32 Ii = 2 * i + a, Jj = 2 * j + b; if (Ii < Sp && Jj < Sp) { Sum += T->L[Lv - 1][Jj * Sp + Ii]; ++Nn; } } }
+				T->L[Lv][j * Sk + i] = (float)(Sum / FMath::Max(Nn, 1));
+			}
+		}
+	}
+	const int32 Count = Made.fetch_add(1) + 1;
+	MadeMicros.fetch_add((int64)((FPlatformTime::Seconds() - T0) * 1.0e6));
+	if (Count % 8 == 1) { UE_LOG(LogTemp, Log, TEXT("Land detail: tile %d (%d, %d) made in %.2f s (its land read in %.2f s); %d made so far, in %.1f s all told"), Face, TX, TY, FPlatformTime::Seconds() - T0, T1 - T0, Count, MadeSeconds()); }
+	return T;
+}
+
+TSharedPtr<FLandDetailTiles::FTile, ESPMode::ThreadSafe> FLandDetailTiles::Find(int32 Face, int32 TX, int32 TY, bool bMay) const
+{
+	const uint64 Key = DetailKey(Face, TX, TY);
+	for (FDetailRecent& Rc : GDetailRecent)
+	{
+		if (Rc.Serial == Serial && Rc.Key == Key && Rc.Slot.IsValid())
+		{
+			Touch(*Rc.Slot);
+			return Rc.Slot->Tile;
+		}
+	}
+	TSharedPtr<FSlot, ESPMode::ThreadSafe> Slot;
+	{
+		FReadScopeLock Rd(Lock);
+		if (const TSharedPtr<FSlot, ESPMode::ThreadSafe>* Found = Slots.Find(Key)) { Slot = *Found; }
+	}
+	auto Keep = [&](const TSharedPtr<FTile, ESPMode::ThreadSafe>& T)
+	{
+		Touch(*Slot);
+		FDetailRecent& Rc = GDetailRecent[GDetailRecentNext];
+		GDetailRecentNext = (GDetailRecentNext + 1) % 4;
+		Rc.Serial = Serial; Rc.Key = Key; Rc.Slot = Slot;
+		return T;
+	};
+	if (Slot.IsValid() && Slot->bReady.load()) { return Keep(Slot->Tile); }
+	if (!bMay) { return nullptr; }
+	const bool bGame = IsInGameThread() && GWaitForDetailTiles == 0;
+	if (!Slot.IsValid())
+	{
+		// (Not yet asked for: this thread takes it on, or, on the game thread, a pool thread does.)
+		bool bMine = false;
+		{
+			FWriteScopeLock Wr(Lock);
+			if (const TSharedPtr<FSlot, ESPMode::ThreadSafe>* Found = Slots.Find(Key)) { Slot = *Found; }
+			else { Slot = MakeShared<FSlot, ESPMode::ThreadSafe>(); Slots.Add(Key, Slot); bMine = true; }
+		}
+		if (bMine)
+		{
+			if (bGame)
+			{
+				TSharedRef<const FLandDetailTiles, ESPMode::ThreadSafe> Self = AsShared();
+				UE::Tasks::Launch(TEXT("SlonkLandDetailTile"), [Self, Slot, Face, TX, TY]() { Self->Fill(Slot, Face, TX, TY); });
+				return nullptr;
+			}
+			Fill(Slot, Face, TX, TY);
+			return Keep(Slot->Tile);
+		}
+	}
+	if (bGame) { return nullptr; }
+	// (Another thread is making it: wait for it.)
+	Slot->Done->Wait();
+	return Keep(Slot->Tile);
+}
+
+void FLandDetailTiles::Fill(const TSharedPtr<FSlot, ESPMode::ThreadSafe>& Slot, int32 Face, int32 TX, int32 TY) const
+{
+	Slot->Tile = Make(Face, TX, TY);
+	Touch(*Slot);
+	Slot->bReady.store(true);
+	Slot->Done->Trigger();
+	// (Past MaxTiles, the least lately used made ones let go.)
+	FWriteScopeLock Wr(Lock);
+	while (Slots.Num() > MaxTiles)
+	{
+		uint64 Oldest = TNumericLimits<uint64>::Max(), OldKey = 0;
+		for (const TPair<uint64, TSharedPtr<FSlot, ESPMode::ThreadSafe>>& It : Slots)
+		{
+			if (It.Value->bReady.load() && It.Value->LastUse.load() < Oldest) { Oldest = It.Value->LastUse.load(); OldKey = It.Key; }
+		}
+		if (Oldest == TNumericLimits<uint64>::Max()) { break; }
+		Slots.Remove(OldKey);
+	}
+}
+
+void FLandDetailTiles::Prefetch(const FVector& Dir, double RadiusCm, int32 MaxInFlight) const
+{
+	if (Prefetching.load() >= MaxInFlight || RadiusCm <= 0.0) { return; }
+	// (The tiles a grid half a tile apart over the disc about it falls in, nearest first.)
+	const FVector Up = Dir.GetSafeNormal();
+	const FVector E1 = FVector::CrossProduct(FMath::Abs(Up.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, Up).GetSafeNormal(), E2 = FVector::CrossProduct(Up, E1);
+	const double Step = 0.5 * Core * CellCm, R = FMath::Max(World.RadiusCm, 1.0);
+	const int32 Nr = FMath::CeilToInt32(RadiusCm / Step);
+	struct FWant { uint64 Key; int32 Face, TX, TY; double D; };
+	TArray<FWant, TInlineAllocator<128>> Want;
+	for (int32 j = -Nr; j <= Nr; ++j)
+	{
+		for (int32 i = -Nr; i <= Nr; ++i)
+		{
+			const double D = FMath::Sqrt((double)(i * i + j * j)) * Step;
+			if (D > RadiusCm + Step) { continue; }
+			int32 F = 0, Tx = 0, Ty = 0;
+			TileOf((Up + (E1 * (i * Step) + E2 * (j * Step)) / R).GetSafeNormal(), F, Tx, Ty);
+			const uint64 Key = DetailKey(F, Tx, Ty);
+			if (!Want.ContainsByPredicate([Key](const FWant& W) { return W.Key == Key; })) { Want.Add({ Key, F, Tx, Ty, D }); }
+		}
+	}
+	Want.Sort([](const FWant& A, const FWant& B) { return A.D < B.D; });
+	TSharedRef<const FLandDetailTiles, ESPMode::ThreadSafe> Self = AsShared();
+	for (const FWant& W : Want)
+	{
+		if (Prefetching.load() >= MaxInFlight) { break; }
+		TSharedPtr<FSlot, ESPMode::ThreadSafe> Slot;
+		{
+			FReadScopeLock Rd(Lock);
+			if (Slots.Contains(W.Key)) { continue; }
+		}
+		{
+			FWriteScopeLock Wr(Lock);
+			if (Slots.Contains(W.Key)) { continue; }
+			Slot = MakeShared<FSlot, ESPMode::ThreadSafe>();
+			Slots.Add(W.Key, Slot);
+		}
+		Prefetching.fetch_add(1);
+		UE::Tasks::Launch(TEXT("SlonkLandDetailPrefetch"), [Self, Slot, W]() { Self->Fill(Slot, W.Face, W.TX, W.TY); Self->Prefetching.fetch_sub(1); });
+	}
+}
+
+double FLandDetailTiles::FaceAt(int32 Face, double U, double V, double Level, bool bMay, double& OutCover) const
+{
+	// (On the face's grid of cells; each tile in full over its core, shading into its neighbour's over the band about
+	// their edge.)
+	const double X = (U + 1.0) / NodeU - 0.5, Y = (V + 1.0) / NodeU - 0.5;
+	struct FW { int32 T; double W; };
+	auto Spread = [](double Xc, FW Out[2])
+	{
+		const int32 T = FMath::FloorToInt32(Xc / Core);
+		const double F = Xc - (double)T * Core;
+		if (F < Band) { const double S = FMath::SmoothStep(0.0, 1.0, (F + Band) / (2.0 * Band)); Out[0] = { T - 1, 1.0 - S }; Out[1] = { T, S }; }
+		else if (F > Core - Band) { const double S = FMath::SmoothStep(0.0, 1.0, (F - Core + Band) / (2.0 * Band)); Out[0] = { T, 1.0 - S }; Out[1] = { T + 1, S }; }
+		else { Out[0] = { T, 1.0 }; Out[1] = { T + 1, 0.0 }; }
+	};
+	FW Wx[2], Wy[2];
+	Spread(X, Wx); Spread(Y, Wy);
+	double Sum = 0.0;
+	OutCover = 0.0;
+	for (const FW& A : Wx)
+	{
+		for (const FW& B : Wy)
+		{
+			const double W = A.W * B.W;
+			if (W <= 0.0) { continue; }
+			const TSharedPtr<FTile, ESPMode::ThreadSafe> T = Find(Face, A.T, B.T, bMay);
+			if (!T.IsValid()) { continue; }
+			Sum += W * T->Sample(X, Y, Level);
+			OutCover += W;
+		}
+	}
+	return Sum;
+}
+
+double FLandDetailTiles::At(const FVector& Dir, double MinWavelengthCm, double& OutCover) const
+{
+	OutCover = 0.0;
+	const double Keep = 1.0 - FMath::SmoothStep(FullUnderCm, NoneOverCm, MinWavelengthCm);
+	if (Keep <= 0.0) { return 0.0; }
+	const bool bMay = GNoDetailTiles == 0;
+	// (As fine as the sample asks: the cells themselves at 200 m and under, then their averages over 2, 4, 8 and 16.)
+	const double Level = MinWavelengthCm <= 2.0 * CellCm ? 0.0 : FMath::Clamp(FMath::Log2(MinWavelengthCm / (2.0 * CellCm)), 0.0, (double)(Levels - 1));
+	int32 F0 = 0;
+	double U0 = 0.0, V0 = 0.0;
+	if (!SlonkTerrain::FaceUV(Dir, F0, U0, V0)) { return 0.0; }
+	const double BandU = Band * NodeU;
+	if (1.0 - FMath::Max(FMath::Abs(U0), FMath::Abs(V0)) >= BandU)
+	{
+		double Cv = 0.0;
+		const double V = FaceAt(F0, U0, V0, Level, bMay, Cv);
+		OutCover = Keep * Cv;
+		return Keep * V;
+	}
+	// (By a face's edge: each face it lies on or near read on its own grid, shading from one to the other over the band.)
+	double Sum = 0.0, Cv = 0.0, Wt = 0.0;
+	for (int32 F = 0; F < 6; ++F)
+	{
+		const double Xc = FVector::DotProduct(Dir, FaceC[F]);
+		if (Xc <= 1.0e-6) { continue; }
+		const double U = FMath::Atan(FVector::DotProduct(Dir, FaceU[F]) / Xc) * 4.0 / UE_DOUBLE_PI;
+		const double V = FMath::Atan(FVector::DotProduct(Dir, FaceV[F]) / Xc) * 4.0 / UE_DOUBLE_PI;
+		const double W = FMath::SmoothStep(-BandU, BandU, 1.0 - FMath::Max(FMath::Abs(U), FMath::Abs(V)));
+		if (W <= 0.0) { continue; }
+		double C = 0.0;
+		Sum += W * FaceAt(F, U, V, Level, bMay, C);
+		Cv += W * C;
+		Wt += W;
+	}
+	if (Wt <= 0.0) { return 0.0; }
+	OutCover = Keep * Cv / Wt;
+	return Keep * Sum / Wt;
+}
+
+FLandDetailTiles::FTileView FLandDetailTiles::MakeTileForCheck(int32 Face, int32 TX, int32 TY) const
+{
+	const double T0 = FPlatformTime::Seconds();
+	const TSharedPtr<FTile, ESPMode::ThreadSafe> T = Make(Face, TX, TY);
+	FTileView V;
+	V.S = T->S; V.X0 = T->X0; V.Y0 = T->Y0; V.Detail = T->L[0];
+	V.Lo = 1.0e30f; V.Hi = -1.0e30f;
+	for (const float D : V.Detail) { V.Lo = FMath::Min(V.Lo, D); V.Hi = FMath::Max(V.Hi, D); }
+	V.Seconds = FPlatformTime::Seconds() - T0;
+	return V;
 }

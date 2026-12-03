@@ -53,6 +53,7 @@ namespace SlonkLandLab
 		bool bTile = false;	// drawn with the land eroded finer than the model's cells over its view (LandDetail.h), in place of the small valleys
 		TMap<FString, double> TileOpts;	// the tile's settings asked for (cut, creep, passes, area, power, floor)
 		bool bFilter = false;	// drawn with the small valleys' erosion filter set as FilterOpts asks (FGullyTune)
+		bool bGameTile = false;	// drawn with the game's tiles of land eroded finer than the model's cells (FLandDetailTiles)
 		TMap<FString, double> FilterOpts;
 	};
 
@@ -836,6 +837,14 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 					Asked.Add(Pl);
 					continue;
 				}
+				// (With "gametile" after it, the place drawn only so, with the game's own tiles.)
+				if (W.Contains(TEXT("gametile")))
+				{
+					Pl.bGameTile = true;
+					Pl.Name += TEXT("_gametile");
+					Asked.Add(Pl);
+					continue;
+				}
 				// (With "only" after it, the place alone, without the others beside it; or, with "tile", its tile alone.)
 				const bool bOnly = W.Contains(TEXT("only"));
 				if (!(bOnly && W.Contains(TEXT("tile")))) { Asked.Add(Pl); }
@@ -884,6 +893,11 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 
 	// (The land as drawn without the small valleys, for the eroded tiles: their base.)
 	FPlanetTerrainParams Plain = Wet; Plain.bSmallValleys = false;
+	// (The world with the game's tiles of its land eroded finer than the model's cells, made as the places need them,
+	// the lab waiting for them on the game thread.)
+	FPlanetTerrainParams WetT = Wet;
+	WetT.Detail = MakeShared<FLandDetailTiles, ESPMode::ThreadSafe>(Wet);
+	SlonkLand::FWaitForDetailTiles WaitTiles;
 	// A tile of the land eroded finer than the model's cells (LandDetail.h) over a square (Extent across, in the frame
 	// SampleGrid draws it in), at 100 m, grown by a quarter to each side for the water coming in from outside: its base
 	// the land as drawn without the small valleys, read every 400 m and eased between; held where a model river's
@@ -1034,7 +1048,21 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 	{
 		const FPlace& Pl = Places[k];
 		const FString Stem = FString::Printf(TEXT("%02d_%s"), k, *Pl.Name);
-		const FPlanetTerrainParams& Pg = Pl.bTile ? Plain : (Pl.bNoShapes ? Bare2 : Pl.bDry ? Dry : Pl.bStraight ? Straight : Wet);
+		const FPlanetTerrainParams& Pg = Pl.bGameTile ? WetT : Pl.bTile ? Plain : (Pl.bNoShapes ? Bare2 : Pl.bDry ? Dry : Pl.bStraight ? Straight : Wet);
+		if (Pl.bGameTile)
+		{
+			// (The raw detail of the tile it lies in, over its land not held: its centiles, for the scale it is read at.)
+			int32 Fc = 0, Tx = 0, Ty = 0;
+			WetT.Detail->TileOf(Pl.Dir, Fc, Tx, Ty);
+			const FLandDetailTiles::FTileView Tv = WetT.Detail->MakeTileForCheck(Fc, Tx, Ty);
+			TArray<float> Pos;
+			double Mean = 0.0;
+			for (const float D : Tv.Detail) { if (FMath::Abs(D) > 0.5f) { Pos.Add(D); Mean += D; } }
+			Pos.Sort();
+			auto Cent = [&](double Q) { return Pos.Num() ? Pos[FMath::Clamp((int32)(Q * Pos.Num()), 0, Pos.Num() - 1)] : 0.f; };
+			UE_LOG(LogTemp, Display, TEXT("LAB-GAMETILE %s: tile %d (%d, %d) made in %.2f s; %d of %d cells moved; raw detail %.0f / %.0f / %.0f / %.0f / %.0f cm (10th / 50th / 90th / 99th / most), mean %.0f"),
+				*Pl.Name, Fc, Tx, Ty, Tv.Seconds, Pos.Num(), Tv.Detail.Num(), Cent(0.1), Cent(0.5), Cent(0.9), Cent(0.99), Tv.Hi, Pos.Num() ? Mean / Pos.Num() : 0.0);
+		}
 		const FGullyTune TuneWas = SlonkTerrain::GGullyTune;
 		if (Pl.bFilter)
 		{
@@ -1067,6 +1095,7 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 		if (Pl.Shape >= 0 && M->DeltaShape(Pl.Shape, Sh)) { WriteShape(Sh, Pl.Dir, Pl.ExtentCm, P.RadiusCm, Out / (Stem + TEXT("_shape.png"))); }
 		Index += FString::Printf(TEXT("%s: %s; %.1f km across; dir:%.6f,%.6f,%.6f\n"), *Stem, *Pl.Caption, Pl.ExtentCm / 1.0e5, Pl.Dir.X, Pl.Dir.Y, Pl.Dir.Z);
 	}
+	UE_LOG(LogTemp, Display, TEXT("LAB-GAMETILE tiles: %d held, %d made in %.1f s all told"), WetT.Detail->NumTiles(), WetT.Detail->NumMade(), WetT.Detail->MadeSeconds());
 	const double T2 = FPlatformTime::Seconds();
 
 	// ---- the card: the world's rivers and lakes against the Earth's ----

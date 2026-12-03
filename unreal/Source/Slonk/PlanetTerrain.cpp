@@ -3,6 +3,7 @@
 
 #include "PlanetTerrain.h"
 #include "LandModel.h"
+#include "LandDetail.h"
 
 namespace
 {
@@ -971,23 +972,27 @@ namespace SlonkTerrain
 			// field's rock and walls there are buried under it.)
 			Laid = (double)LandWater.Fan * SmoothStep(0.0, 200.0, HeightCm - Before);
 			Banks = FMath::Max(Banks, (double)LandWater.Banks);
+			Out.Held = (float)FMath::Max(FMath::Max((double)LandWater.Banks, (double)LandWater.ShoreW), SmoothStep(0.0, 0.05, (double)LandWater.Lake));
 			// (In a valley of the model's rivers, or a lake's, the field's own canyon river gives way: its water stands a fixed
 			// height over a bed the model has reshaped, and would float over the fill.)
 			if (LandWater.Banks > 0.01f || LandWater.Lake > (float)FLandModel::LakeEdge || FMath::Abs(HeightCm - Before) > 50.0) { River = 0.0; }
 		}
-		// ---- small valleys: the land between the model's rivers cut into low hills and the branching gullies of the streams
-		// too small for it, from 3 km down to the structure's floor (each octave fading out as the sample grows coarser than
-		// it); some 40 to 120 m deep, the deeper where a slow noise makes the country hillier; none by the sea (they deepen
-		// over the first 200 m up), on the mountains (rough enough already), on a river's floodplain or in a lake, and never
-		// cut more than half the land's height over the water beside it, nor under the sea. Only where the model holds its
-		// water: the carve fits the rivers to the land without these, or each river would sink into every small valley its
-		// course crosses. ----
+		// ---- small valleys: the land between the model's rivers cut into low hills and the branching valleys of the streams
+		// too small for it: where the world has them, its land eroded finer than the model's cells (LandDetail.h: tiles
+		// worn by the water to the land it would leave at last), else the field's own warped valleys, from 3 km down to the
+		// structure's floor (each octave fading out as the sample grows coarser than it); some 40 to 120 m deep, the deeper
+		// where a slow noise makes the country hillier; none by the sea (they deepen over the first 200 m up), on the
+		// mountains (rough enough already), on a river's floodplain or in a lake, and by the water no more than half the
+		// land's height over it, nor under the sea. Only where the model holds its water: the carve fits the rivers to the
+		// land without these, or each river would sink into every small valley its course crosses. ----
 		if (P.bSmallValleys && P.Land.IsValid() && P.Land->HasWater() && !P.bAirless && HeightCm > 0.0)
 		{
 			const double Hilly = SmoothStep(-0.3, 0.5, Noise3(Dir * (R / 4.0e6) + P.Seed * 1.7 + FVector(4.1, 7.7, 2.3)));
 			double Depth = (4000.0 + 8000.0 * Hilly) * SmoothStep(0.0, 2.0e4, HeightCm) * (1.0 - SmoothStep(0.05, 0.3, MtnMask * Mtn))
 				* (1.0 - FMath::Clamp(Banks, 0.0, 1.0)) * (1.0 - SmoothStep(0.0, 0.05, (double)LandWater.Lake));
-			if (LandWater.ShoreCm > 0.0) { Depth = FMath::Min(Depth, 0.5 * FMath::Max(HeightCm - LandWater.ShoreCm, 0.0)); }
+			// (By the water, no more than half the land's height over it: eased out with how much the water is beside it,
+			// so the valleys do not deepen at a line where it stops being so.)
+			if (LandWater.ShoreCm > 0.0) { Depth = FMath::Min(Depth, 0.5 * FMath::Max(HeightCm - LandWater.ShoreCm, 0.0) / FMath::Max((double)LandWater.ShoreW, 0.01)); }
 			if (Depth > 1.0)
 			{
 				// (Read in the frames of the four cells about it, each lying along the way its water runs, the noise three
@@ -999,9 +1004,13 @@ namespace SlonkTerrain
 				// leant toward the cell's way down, and the coarser gullies' walls), each fading where the coarser ones crest
 				// or bottom out and where the slope it runs down vanishes. On the plains it makes scratches, not branching
 				// valleys; kept for the mountains to try.)
+				// (Where the world has its land eroded finer than the model's cells (LandDetail.h), as much of them as its tiles
+				// give, the rest these.)
+				double TileSum = 0.0, Cover = 0.0;
+				if (P.Detail.IsValid()) { TileSum = P.Detail->At(Dir, AskedWavelengthCm, Cover); }
 				FVector Mids[4], Ways[4];
 				double Wts[4];
-				const int32 NumC = P.Land->DrainageAbout(Dir, Mids, Ways, Wts);
+				const int32 NumC = Cover < 0.9999 ? P.Land->DrainageAbout(Dir, Mids, Ways, Wts) : 0;
 				double Sum = 0.0, W2 = 0.0;
 				for (int32 c = 0; c < NumC; ++c)
 				{
@@ -1074,7 +1083,8 @@ namespace SlonkTerrain
 					Sum += Wts[c] * Hc;
 				}
 				// (The four blended keep the one's strength between the cells' middles, not half of it there.)
-				const double Dissect = W2 > 0.0 ? Depth * Sum / FMath::Sqrt(W2) : 0.0;
+				const double Lift = P.Detail.IsValid() ? FLandDetailTiles::MeanDetail : 0.0;
+				const double Dissect = Depth * (TileSum + (1.0 - Cover) * ((W2 > 0.0 ? Sum / FMath::Sqrt(W2) : 0.0) + Lift));
 				HeightCm = FMath::Max(HeightCm + Dissect, FMath::Min(HeightCm, 50.0));
 			}
 		}
