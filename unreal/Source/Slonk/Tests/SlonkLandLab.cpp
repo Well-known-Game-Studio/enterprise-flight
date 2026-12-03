@@ -15,6 +15,7 @@
 #include "Misc/Paths.h"
 #include "Async/ParallelFor.h"
 #include "ImageUtils.h"
+#include "../LandDetail.h"
 #include "../LandModel.h"
 #include "../PlanetTerrain.h"
 #include "../WorldGenome.h"
@@ -49,6 +50,8 @@ namespace SlonkLandLab
 		bool bStraight = false;	// drawn with every river's course the cubic through its cells' middles, unbent
 		bool bDry = false;	// drawn without the land model's water (the field's own, and the land as worn)
 		bool bNoShapes = false;	// drawn without the rivers' mouths' shapes (no delta, no river run on)
+		bool bTile = false;	// drawn with the land eroded finer than the model's cells over its view (LandDetail.h), in place of the small valleys
+		TMap<FString, double> TileOpts;	// the tile's settings asked for (cut, creep, passes, area, power, floor)
 	};
 
 	void SavePng(const TArray<FColor>& Px, int32 W, int32 H, const FString& Path);
@@ -835,6 +838,16 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 				Pd2.Caption += TEXT(", without the land model's water");
 				Pd2.bDry = true;
 				Asked.Add(Pd2);
+				// (And with "tile" after it, the land eroded finer than the model's cells, a tile over its view.)
+				if (W.Contains(TEXT("tile")))
+				{
+					FPlace Pt = Pl;
+					Pt.Name += TEXT("_tile");
+					Pt.Caption += TEXT(", the land eroded finer than the model's cells");
+					Pt.bTile = true;
+					for (const FString& Wd : W) { FString Kk, Vv; if (Wd.Split(TEXT("="), &Kk, &Vv)) { Pt.TileOpts.Add(Kk, FCString::Atod(*Vv)); Pt.Name += TEXT("_") + Kk + Vv; } }
+					Asked.Add(Pt);
+				}
 				FPlace Pn = Pl;
 				Pn.Name += TEXT("_noshapes");
 				Pn.Caption += TEXT(", without the mouths' shapes");
@@ -856,15 +869,124 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 	Unbent->RiverBends.Reset();
 	FPlanetTerrainParams Straight = P; Straight.Land = Unbent;
 
+	// (The land as drawn without the small valleys, for the eroded tiles: their base.)
+	FPlanetTerrainParams Plain = Wet; Plain.bSmallValleys = false;
+	// A tile of the land eroded finer than the model's cells (LandDetail.h) over a square (Extent across, in the frame
+	// SampleGrid draws it in), at 100 m, grown by a quarter to each side for the water coming in from outside: its base
+	// the land as drawn without the small valleys, read every 400 m and eased between; held where a model river's
+	// floodplain, a lake or the sea is; its roughness up to 40 to 120 m as the small valleys' depth (a slow noise for how
+	// hilly), less by the sea; and what the water made of it less the base, its detail.
+	struct FTileDetail { int32 S = 0, Mg = 0; double Cell = 1.0e4, Core = 0.0, Lo = 0.0, Hi = 0.0; FVector C, E1, E2; TArray<float> Detail; };
+	auto MakeTile = [&](const FVector& Centre, double Extent, const TMap<FString, double>& Opts)
+	{
+		auto Opt = [&Opts](const TCHAR* K, double Dflt) { const double* V = Opts.Find(K); return V ? *V : Dflt; };
+		FTileDetail T;
+		T.C = Centre.GetSafeNormal();
+		T.E1 = FVector::CrossProduct(FMath::Abs(T.C.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, T.C).GetSafeNormal();
+		T.E2 = FVector::CrossProduct(T.C, T.E1).GetSafeNormal();
+		const int32 Sc = FMath::CeilToInt32(Extent / T.Cell);
+		T.Mg = Sc / 4; T.S = Sc + 2 * T.Mg; T.Core = Sc * T.Cell;
+		const int32 S = T.S, Sb = S / 4 + 2;
+		auto DirAt = [&](double X, double Y) { return (T.C + (T.E1 * X + T.E2 * Y) / P.RadiusCm).GetSafeNormal(); };
+		auto XOf = [&](double i) { return (i + 0.5 - S * 0.5) * T.Cell; };
+		TArray<float> Bc, Hc;
+		Bc.SetNumUninitialized(Sb * Sb); Hc.SetNumUninitialized(Sb * Sb);
+		ParallelFor(Sb, [&](int32 j)
+		{
+			for (int32 i = 0; i < Sb; ++i)
+			{
+				const FVector D = DirAt(XOf(i * 4.0 - 0.5), XOf(j * 4.0 - 0.5));
+				const FPlanetTerrainSample Sm = SlonkTerrain::SampleStructure(Plain, D, 2.0e4);
+				const FLandWater Lw = M->WaterAt(D, 2.0e4, SlonkTerrain::SampleStructure(Dry, D, 2.0e4).HeightCm);
+				Bc[j * Sb + i] = (float)Sm.HeightCm;
+				Hc[j * Sb + i] = Sm.bWater || Sm.HeightCm <= 0.0 || Lw.Banks > 0.5f || Lw.Lake > 0.05f ? 1.f : 0.f;
+			}
+		});
+		FLandDetailIn In;
+		In.S = S; In.CellCm = T.Cell;
+		In.Base.SetNumUninitialized(S * S); In.Rough.SetNumUninitialized(S * S); In.Held.SetNumUninitialized(S * S); In.Floor.SetNumUninitialized(S * S);
+		In.Passes = (int32)Opt(TEXT("passes"), 100); In.Cut = Opt(TEXT("cut"), 0.02); In.Creep = Opt(TEXT("creep"), 0.005);
+		In.ChannelArea = Opt(TEXT("area"), 3.0); In.AreaPower = Opt(TEXT("power"), 0.5);
+		const double FloorShare = Opt(TEXT("floor"), 0.5);
+		// (With "uplift=u": the land raised by u of its roughness's depth a pass from a roughness of a fiftieth of it, and
+		// what the water made scaled back to that depth at its most.)
+		const double Upl = Opt(TEXT("uplift"), 0.0);
+		if (Upl > 0.0) { In.Uplift.SetNumUninitialized(S * S); }
+		TArray<float> AmpOf;
+		AmpOf.SetNumUninitialized(S * S);
+		for (int32 j = 0; j < S; ++j)
+		{
+			for (int32 i = 0; i < S; ++i)
+			{
+				const double U = (i + 0.5) / 4.0, V = (j + 0.5) / 4.0;
+				const int32 I0 = FMath::Clamp(FMath::FloorToInt32(U), 0, Sb - 2), J0 = FMath::Clamp(FMath::FloorToInt32(V), 0, Sb - 2);
+				const double Fx = FMath::Clamp(U - I0, 0.0, 1.0), Fy = FMath::Clamp(V - J0, 0.0, 1.0);
+				auto Bil = [&](const TArray<float>& A) { return FMath::Lerp(FMath::Lerp((double)A[J0 * Sb + I0], (double)A[J0 * Sb + I0 + 1], Fx), FMath::Lerp((double)A[(J0 + 1) * Sb + I0], (double)A[(J0 + 1) * Sb + I0 + 1], Fx), Fy); };
+				const int32 k = j * S + i;
+				const double B = Bil(Bc);
+				In.Base[k] = (float)B;
+				In.Held[k] = Bil(Hc) > 0.5 ? 1 : 0;
+				const FVector D = DirAt(XOf(i), XOf(j));
+				const double Hilly = FMath::SmoothStep(-0.3, 0.5, SlonkTerrain::Noise3(D * (P.RadiusCm / 4.0e6) + P.Seed * 1.7 + FVector(4.1, 7.7, 2.3)));
+				double Rn = 0.0, Amp = 1.0, Lam = 3.0e5, Norm = 0.0;
+				for (int32 o = 0; o < 5; ++o) { Rn += Amp * SlonkTerrain::Noise3(D * (P.RadiusCm / Lam) + FVector(2.1 * o, 6.3, 3.7 * o) + P.Seed * 3.1); Norm += Amp; Amp *= 0.55; Lam *= 0.5; }
+				const double RoughAmp = (4000.0 + 8000.0 * Hilly) * FMath::SmoothStep(0.0, 2.0e4, B);
+				In.Rough[k] = (float)(RoughAmp * FMath::Clamp(0.5 + Rn / Norm, 0.0, 1.0) * (Upl > 0.0 ? 0.02 : 1.0));
+				In.Floor[k] = (float)(B - FloorShare * RoughAmp);
+				AmpOf[k] = (float)RoughAmp;
+				if (Upl > 0.0) { In.Uplift[k] = (float)(Upl * RoughAmp); }
+			}
+		}
+		if (Upl > 0.0) { In.Floor.Reset(); }
+		TArray<float> Hout;
+		SlonkLand::ErodeDetail(In, Hout);
+		T.Detail.SetNumUninitialized(S * S);
+		T.Lo = 1.0e30; T.Hi = -1.0e30;
+		double Most = 0.0;
+		if (Upl > 0.0) { for (int32 k = 0; k < S * S; ++k) { if (AmpOf[k] > 100.f) { Most = FMath::Max(Most, (double)(Hout[k] - In.Base[k]) / AmpOf[k]); } } }
+		for (int32 k = 0; k < S * S; ++k)
+		{
+			T.Detail[k] = Upl > 0.0 && Most > 0.0 ? (float)((Hout[k] - In.Base[k]) / Most) : Hout[k] - In.Base[k];
+			T.Lo = FMath::Min(T.Lo, (double)T.Detail[k]); T.Hi = FMath::Max(T.Hi, (double)T.Detail[k]);
+		}
+		return T;
+	};
+	// (A grid drawn over the tile's frame, its land raised or lowered by the tile's detail there, bilinearly, but its water.)
+	auto AddTile = [&](FGrid& G, const FTileDetail& T)
+	{
+		for (int32 j = 0; j < G.S; ++j)
+		{
+			for (int32 i = 0; i < G.S; ++i)
+			{
+				const int32 k = j * G.S + i;
+				if (G.Water[k]) { continue; }
+				const double X = -G.Half + (i + 0.5) * G.Ds, Y = -G.Half + (j + 0.5) * G.Ds;
+				const double U = X / T.Cell + T.S * 0.5 - 0.5, V = Y / T.Cell + T.S * 0.5 - 0.5;
+				const int32 I0 = FMath::Clamp(FMath::FloorToInt32(U), 0, T.S - 2), J0 = FMath::Clamp(FMath::FloorToInt32(V), 0, T.S - 2);
+				const double Fx = FMath::Clamp(U - I0, 0.0, 1.0), Fy = FMath::Clamp(V - J0, 0.0, 1.0);
+				const double D = FMath::Lerp(FMath::Lerp((double)T.Detail[J0 * T.S + I0], (double)T.Detail[J0 * T.S + I0 + 1], Fx), FMath::Lerp((double)T.Detail[(J0 + 1) * T.S + I0], (double)T.Detail[(J0 + 1) * T.S + I0 + 1], Fx), Fy);
+				G.Ground[k] += (float)D; G.Top[k] += (float)D;
+			}
+		}
+	};
+
 	// ---- each place drawn: its map, and its view from a little above (over a square twice as wide) ----
 	FString Index = FString::Printf(TEXT("Land lab: the land tests' Earth, %d x %d x 6 cells, worn in %.1f s\n"), N, N, T1 - T0);
 	for (int32 k = 0; k < Places.Num(); ++k)
 	{
 		const FPlace& Pl = Places[k];
 		const FString Stem = FString::Printf(TEXT("%02d_%s"), k, *Pl.Name);
-		const FGrid Map = SampleGrid(Pl.bNoShapes ? Bare2 : Pl.bDry ? Dry : Pl.bStraight ? Straight : Wet, Pl.Dir, Pl.ExtentCm, 512);
+		const FPlanetTerrainParams& Pg = Pl.bTile ? Plain : (Pl.bNoShapes ? Bare2 : Pl.bDry ? Dry : Pl.bStraight ? Straight : Wet);
+		FGrid Map = SampleGrid(Pg, Pl.Dir, Pl.ExtentCm, 512);
+		FGrid Wide = SampleGrid(Pg, Pl.Dir, 2.0 * Pl.ExtentCm, 640);
+		if (Pl.bTile)
+		{
+			const double T0t = FPlatformTime::Seconds();
+			FTileDetail Td = MakeTile(Pl.Dir, 2.0 * Pl.ExtentCm, Pl.TileOpts);
+			AddTile(Map, Td); AddTile(Wide, Td);
+			UE_LOG(LogTemp, Display, TEXT("LAB-TILE %s: %d cells a side at %.0f m, eroded in %.2f s; its detail %.1f / %.1f m (least / most)"), *Pl.Name, Td.S, Td.Cell / 100.0, FPlatformTime::Seconds() - T0t, Td.Lo / 100.0, Td.Hi / 100.0);
+		}
 		WriteMap(Map, Out / (Stem + TEXT("_map.png")));
-		const FGrid Wide = SampleGrid(Pl.bNoShapes ? Bare2 : Pl.bDry ? Dry : Pl.bStraight ? Straight : Wet, Pl.Dir, 2.0 * Pl.ExtentCm, 640);
 		FVector2D Look(FVector::DotProduct(Pl.Look, Wide.E1), FVector::DotProduct(Pl.Look, Wide.E2));
 		if (Look.IsNearlyZero()) { Look = FVector2D(0.6, 0.8); }
 		WriteView(Wide, Look, Pl.ElevDeg, 0.6 * Pl.ExtentCm, Out / (Stem + TEXT("_view.png")), 1280, 720);
