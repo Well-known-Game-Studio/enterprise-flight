@@ -1102,11 +1102,14 @@ namespace SlonkTerrain
 		}
 		if (LandWater.bWater)
 		{
+			Out.bModelRiver = LandWater.bRiverOnly && !Out.bWater;
 			Out.bWater = true;
 			Out.WaterCm = LandWater.LevelCm;
 			Out.River = FMath::Max(Out.River, LandWater.River);
 		}
 		else if (!Out.bWater) { Out.ShoreCm = LandWater.ShoreCm; }
+		Out.RiverS = LandWater.RiverS;
+		Out.RiverStem = LandWater.RiverStem;
 
 		// ---- biome ----
 		const double Hr = FMath::Clamp(HeightCm / FMath::Max(P.ReliefCm, 1.0), 0.0, 1.0);

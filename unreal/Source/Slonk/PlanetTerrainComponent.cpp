@@ -2142,19 +2142,21 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 
 	TUniquePtr<FDynamicMesh3> M = MakeUnique<FDynamicMesh3>();
 	M->EnableAttributes();
-	M->Attributes()->SetNumUVLayers(4);
+	M->Attributes()->SetNumUVLayers(6);
 	M->Attributes()->EnablePrimaryColors();
 	FDynamicMeshNormalOverlay* NO = M->Attributes()->PrimaryNormals();
 	FDynamicMeshUVOverlay* UV0 = M->Attributes()->GetUVLayer(0);
 	FDynamicMeshUVOverlay* UV1 = M->Attributes()->GetUVLayer(1);
 	FDynamicMeshUVOverlay* UV2 = M->Attributes()->GetUVLayer(2);
 	FDynamicMeshUVOverlay* UV3 = M->Attributes()->GetUVLayer(3);
+	FDynamicMeshUVOverlay* UV4 = M->Attributes()->GetUVLayer(4);
+	FDynamicMeshUVOverlay* UV5 = M->Attributes()->GetUVLayer(5);
 	FDynamicMeshColorOverlay* CO = M->Attributes()->PrimaryColors();
 
 	const int32 GW = Steps + 1;
 	TArray<int32> Vid; Vid.SetNumUninitialized(GW * GW);
 	TArray<FVector3f> Normals; Normals.SetNumUninitialized(GW * GW);
-	auto AddVert = [&](const FVector& Pv, const FVector3f& Nv, const FVector2f& A, const FVector2f& B, const FVector2f& C, const FVector2f& D, const FVector4f& Col)
+	auto AddVert = [&](const FVector& Pv, const FVector3f& Nv, const FVector2f& A, const FVector2f& B, const FVector2f& C, const FVector2f& D, const FVector2f& E, const FVector2f& F, const FVector4f& Col)
 	{
 		const int32 V = M->AppendVertex(Pv);
 		NO->AppendElement(Nv);
@@ -2162,6 +2164,8 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 		UV1->AppendElement(B);
 		UV2->AppendElement(C);
 		UV3->AppendElement(D);
+		UV4->AppendElement(E);
+		UV5->AppendElement(F);
 		CO->AppendElement(Col);
 		return V;
 	};
@@ -2190,8 +2194,15 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 			const float HeightN = (float)(S.HeightCm / FMath::Max(S.HeightCm >= 0.0 ? P.ReliefCm : P.OceanDepthCm, 1.0));
 			const FVector3f Nf(N);
 			Normals[j * GW + i] = Nf;
+			// (The land model's rivers: how far across the nearest it lies, signed, in its half-widths, and its stem as a
+			// turn, so the material can tell where all three of a triangle's corners have the one river (the turns blended
+			// keep their length) and draw it there to the pixel; and whether the point is in a river's water, for where they
+			// have not. A river's water is drawn from them alone, the sea's and a lake's from the colour's green.)
+			const double StemTurn = S.RiverStem * (2.0 * UE_DOUBLE_PI / 65536.0);
+			const bool bInRiver = S.bModelRiver || FMath::Abs(S.RiverS) < 1.f;
 			Vid[j * GW + i] = AddVert(Pos[k], Nf, FVector2f(HeightN, Slope), FVector2f(S.Wet, S.Rock), FVector2f(S.Ice, S.Canyon), FVector2f(P.Geology != EGeology::None ? S.Geo : S.Linea, Cover.IsValidIndex(j * GW + i) ? Cover[j * GW + i] : 0.f),
-				FVector4f(S.Crater, S.bWater ? 1.f : 0.f, S.Wall, S.Stratum));
+				FVector2f(S.RiverS, (float)FMath::Cos(StemTurn)), FVector2f((float)FMath::Sin(StemTurn), bInRiver ? 1.f : 0.f),
+				FVector4f(S.Crater, S.bWater && !S.bModelRiver ? 1.f : 0.f, S.Wall, S.Stratum));
 			Bounds += Pos[k];
 		}
 	}
@@ -2206,6 +2217,8 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 			UV1->SetTriangle(T, FIndex3i(A, B, C));
 			UV2->SetTriangle(T, FIndex3i(A, B, C));
 			UV3->SetTriangle(T, FIndex3i(A, B, C));
+			UV4->SetTriangle(T, FIndex3i(A, B, C));
+			UV5->SetTriangle(T, FIndex3i(A, B, C));
 			CO->SetTriangle(T, FIndex3i(A, B, C));
 			Tris.Add(T);
 		}
@@ -2245,7 +2258,7 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 		const int32 i = G % GW, j = G / GW;
 		const int32 k = (j + Margin) * W + (i + Margin);
 		const FVector Pv = M->GetVertex(V) - Dirs[k] * SkirtCm;
-		Lower.Add(AddVert(Pv, Normals[G], UV0->GetElement(V), UV1->GetElement(V), UV2->GetElement(V), UV3->GetElement(V), CO->GetElement(V)));
+		Lower.Add(AddVert(Pv, Normals[G], UV0->GetElement(V), UV1->GetElement(V), UV2->GetElement(V), UV3->GetElement(V), UV4->GetElement(V), UV5->GetElement(V), CO->GetElement(V)));
 	}
 	for (int32 k = 0; k < Loop.Num(); ++k)
 	{
