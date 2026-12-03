@@ -990,9 +990,10 @@ namespace SlonkTerrain
 			const double Hilly = SmoothStep(-0.3, 0.5, Noise3(Dir * (R / 4.0e6) + P.Seed * 1.7 + FVector(4.1, 7.7, 2.3)));
 			double Depth = (4000.0 + 8000.0 * Hilly) * SmoothStep(0.0, 2.0e4, HeightCm) * (1.0 - SmoothStep(0.05, 0.3, MtnMask * Mtn))
 				* (1.0 - FMath::Clamp(Banks, 0.0, 1.0)) * (1.0 - SmoothStep(0.0, 0.05, (double)LandWater.Lake));
-			// (By the water, no more than half the land's height over it: eased out with how much the water is beside it,
-			// so the valleys do not deepen at a line where it stops being so.)
-			if (LandWater.ShoreCm > 0.0) { Depth = FMath::Min(Depth, 0.5 * FMath::Max(HeightCm - LandWater.ShoreCm, 0.0) / FMath::Max((double)LandWater.ShoreW, 0.01)); }
+			// (By the water, no more than half the land's height over it: blended out by how much the water is beside it, so the
+			// valleys do not deepen at a line where it stops being so. Blended, not divided by it: the cap over that share grew
+			// tenfold over the last tenth of it, about a floodplain's outer edge, and the hills stood up there as a scarp.)
+			if (LandWater.ShoreCm > 0.0) { Depth = FMath::Lerp(Depth, FMath::Min(Depth, 0.5 * FMath::Max(HeightCm - LandWater.ShoreCm, 0.0)), FMath::Clamp((double)LandWater.ShoreW, 0.0, 1.0)); }
 			if (Depth > 1.0)
 			{
 				// (Read in the frames of the four cells about it, each lying along the way its water runs, the noise three
