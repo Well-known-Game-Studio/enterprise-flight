@@ -39,10 +39,25 @@ struct FLandDetailIn
 	/** 0..1: how much each pass's way down is chosen at random among the lower neighbours (each one's fall weighted by up
 	 *  to 1 + this), so the channels do not keep to the grid's eight ways. 0: the flood's ways alone. */
 	double Jitter = 0.0;
+	/** 0..1: how far each node is moved about its cell's middle at random, in cells, the squares then split by their
+	 *  shorter diagonals so the ways down run every way (DetailNode). 0: the plain grid, each cell joined to its eight. */
+	double Graph = 0.0;
+	/** The area (cells) past which a stream keeps to the base rather than rising with the land about it, as the land's own
+	 *  streams (0: none, the tile's edge and its held land the only base it has). */
+	double HoldArea = 0.0;
+	/** With uplift: 0 to work the land pass by pass; else how many times the land the water would leave at last is worked
+	 *  out at once (each cell over the one it drains to by uplift over cut, as far as it is, over its area to the power;
+	 *  the ways down found afresh each time), and how many creep passes follow each. */
+	int32 Steady = 0;
+	int32 SteadyCreep = 0;
 };
 
 namespace SlonkLand
 {
 	/** Erodes a tile: OutHeight (S*S, cm) the land the water left. Deterministic. */
 	SLONK_API void ErodeDetail(const FLandDetailIn& In, TArray<float>& OutHeight);
+	/** Where the node of cell (I, J) lies, in cells (its middle at (I, J)), on a graph so jittered (FLandDetailIn::Graph). */
+	SLONK_API FVector2D DetailNode(int32 I, int32 J, double Graph);
+	/** Whether the square whose lowest corner is cell (I, J) is split from (I, J) to (I + 1, J + 1), rather than across. */
+	SLONK_API bool DetailDiagonalUp(int32 I, int32 J, double Graph);
 }

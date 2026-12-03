@@ -190,8 +190,31 @@ struct FPlanetTerrainSample
 	bool bWater = false;
 };
 
+/** The small valleys' erosion filter's settings (the lab tries it; the game keeps it off). */
+struct FGullyTune
+{
+	/** Whether the small valleys are the erosion filter's (the lab's, to try) rather than the warped valleys the game has. */
+	bool bFilter = false;
+	/** The first octave of gullies' depth, over the hills', and its wavelength, cm; how many octaves. */
+	double Amp = 1.0 / 6.0;
+	double First = 8.0e4;
+	int32 Octaves = 4;
+	/** How hard the hills' slope steers the first gullies, over the first gullies' own walls' slope. */
+	double Steer = 1.0;
+	/** How much the cell's way down leans them, over the hills' usual slope; and the hills' slope (over their usual)
+	 *  under which the gullies fade, as on a hilltop or a hollow's floor. */
+	double Bias = 0.5;
+	double Fade = 0.5;
+	/** The hills' depth (1: as before) and how much longer they run the way the water does than across it. */
+	double Hills = 1.0;
+	double Stretch = 2.0;
+};
+
 namespace SlonkTerrain
 {
+	/** The erosion filter's settings in force (FGullyTune). */
+	SLONK_API extern FGullyTune GGullyTune;
+
 	/**
 	 * The field has two stages, the way Outerra layers fractal detail over its elevation model. The structure is
 	 * everything from continents down to RefineStartCm (ranges, canyons and their strata, craters, hills). The
