@@ -1409,25 +1409,33 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 				}
 			}
 		}
-		// (A search that may make none, in a tile not yet made: none made, the field's own small valleys there.)
+		// (A search that may read none, in a tile not yet made and in one made: none made, none read, the field's own small
+		// valleys there, so what it finds is the same whichever are made.)
 		bool bNoneMade = false;
 		{
 			const int32 Before = Tl.NumMade();
 			const FIntVector& T = Tiles[0];
 			const FVector D = DirAt(T.X, (T.Y + 5) * FLandDetailTiles::Core + 0.5 * FLandDetailTiles::Core, (T.Z + 5) * FLandDetailTiles::Core + 0.5 * FLandDetailTiles::Core);
+			const FVector DMade = DirAt(T.X, T.Y * FLandDetailTiles::Core + 0.5 * FLandDetailTiles::Core, T.Z * FLandDetailTiles::Core + 0.5 * FLandDetailTiles::Core);
+			double CvMade = 0.0;
+			{
+				SlonkLand::FWaitForDetailTiles Wait;
+				Tl.At(DMade, 0.0, CvMade);
+			}
 			SlonkLand::FNoDetailTiles NoTiles;
-			double Cv = 1.0;
+			double Cv = 1.0, CvMadeNo = 1.0;
 			Tl.At(D, 0.0, Cv);
+			Tl.At(DMade, 0.0, CvMadeNo);
 			SlonkTerrain::SampleStructure(WetT, D, 0.0);
-			bNoneMade = Tl.NumMade() == Before && Cv == 0.0;
+			bNoneMade = Tl.NumMade() == Before && Cv == 0.0 && CvMade > 0.99 && CvMadeNo == 0.0;
 		}
-		AddInfo(FString::Printf(TEXT("the land's fine tiles: %d made in %.1f s (%.2f s each); one made twice %s; the most the detail's slope turns between steps of 10 m across their edges %.4f, across a face's %.4f (%d lines), across their middles %.4f; two tiles over the band they blend in off by %.3f on the mean, %.3f at the most; their small valleys at %d places on land: of %d away from water and mountains, %d moved 5 m and more; %d slopes over 10 m steeper than 1 in 1 past the land's own; of %d on a river's floodplain, %d changed; of %d beside water, %d cut under it; a search that may make none made %s"),
+		AddInfo(FString::Printf(TEXT("the land's fine tiles: %d made in %.1f s (%.2f s each); one made twice %s; the most the detail's slope turns between steps of 10 m across their edges %.4f, across a face's %.4f (%d lines), across their middles %.4f; two tiles over the band they blend in off by %.3f on the mean, %.3f at the most; their small valleys at %d places on land: of %d away from water and mountains, %d moved 5 m and more; %d slopes over 10 m steeper than 1 in 1 past the land's own; of %d on a river's floodplain, %d changed; of %d beside water, %d cut under it; a search that may read none made and read %s"),
 			Tl.NumMade(), Tl.MadeSeconds(), Tl.MadeSeconds() / FMath::Max(Tl.NumMade(), 1), bSameTile ? TEXT("the same") : TEXT("otherwise"), SeamStep, FaceStep, FaceLines, MidStep, BandOff, BandMost,
 			Places, Away, Moved, Steep, OnPlain, PlainCut, ByWater, UnderWater, bNoneMade ? TEXT("none") : TEXT("some")));
 		TestTrue(TEXT("the land's fine tiles made the same each time, in under a second and a half each"), bSameTile && Tl.MadeSeconds() / FMath::Max(Tl.NumMade(), 1) < 1.5);
 		TestTrue(TEXT("no step in the land's fine tiles where two tiles meet or two faces do, more than across a tile's middle"), Tiles.Num() == 4 && FaceLines >= 6 && SeamStep <= 2.0 * MidStep + 0.002 && FaceStep <= 2.0 * MidStep + 0.002);
 		TestTrue(TEXT("the small valleys of the land's fine tiles cut between the rivers, gently, none on a floodplain or under the water beside it"), Places > 800 && Away > 200 && Moved >= Away / 2 && Steep == 0 && PlainCut == 0 && UnderWater == 0);
-		TestTrue(TEXT("a search that may make none of the land's fine tiles makes none"), bNoneMade);
+		TestTrue(TEXT("a search that may read none of the land's fine tiles makes none and reads none, made or not"), bNoneMade);
 	}
 
 	// ---- no crease across a valley that the land without its water has not: lines across rivers (100 m3/s and more, no

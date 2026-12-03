@@ -2262,6 +2262,11 @@ void APlanetBody::UpdateLandModel()
 	// Turned on or off (slonk.Land.Erosion): the terrain made again with it or without.
 	const bool bOn = CVarLandErosion.GetValueOnGameThread() != 0;
 	if (bTerrainActive && (bOn && LandModel.IsValid()) != TerrainParams.Land.IsValid()) { EnsureTerrain(); }
+	// And its fine tiles (slonk.Land.Detail), where its model is had: the terrain made again with them or without, and
+	// those made let go when they are turned off.
+	const bool bDetailOn = CVarLandDetail.GetValueOnGameThread() != 0;
+	if (!bDetailOn) { LandDetail.Reset(); }
+	if (bTerrainActive && TerrainParams.Land.IsValid() && bDetailOn != TerrainParams.Detail.IsValid()) { EnsureTerrain(); }
 	// Let go of far off, as the weather maps are (a model is tens of MB): made again on the next approach.
 	if (Radii > 120.0 && LandModel.IsValid() && !LandFuture.IsValid())
 	{

@@ -119,7 +119,8 @@ public:
 
 	/** The detail at a unit direction (planet-local), as fine as MinWavelengthCm asks, already weighted by how much of it
 	 *  is had there; OutCover that weight, 0..1: the share of the detail the tiles made give (the rest the caller's to
-	 *  fill: none where the sample is too coarse for it, or its tiles are not yet made on a thread that may not make them). */
+	 *  fill: none where the sample is too coarse for it, under a FNoDetailTiles, or where its tiles are not yet made on the
+	 *  game thread, which does not wait for them). */
 	double At(const FVector& Dir, double MinWavelengthCm, double& OutCover) const;
 
 	/** Asks for the tiles within RadiusCm of a unit direction (planet-local) to be made, the nearest first, on pool threads,
@@ -163,8 +164,9 @@ private:
 
 namespace SlonkLand
 {
-	/** While one of these stands on a thread, the samples it takes make no tiles (a search over a wide country, which
-	 *  would make hundreds): they read the ones made, the rest of the detail left to the caller's. */
+	/** While one of these stands on a thread, the samples it takes read no tiles, made or not, all the detail left to the
+	 *  caller's (a search over a wide country, which would make hundreds; and which, reading those made, would find one
+	 *  thing or another as they happened to be made). */
 	struct SLONK_API FNoDetailTiles
 	{
 		FNoDetailTiles();

@@ -203,6 +203,9 @@ void SlonkLand::ErodeDetail(const FLandDetailIn& In, TArray<float>& OutHeight)
 				if (In.Held[k] || IsEdge(k)) { Next[k] = H[k]; continue; }
 				const double Lap = H[k - 1] + H[k + 1] + H[k - S] + H[k + S] - 4.0 * H[k];
 				Next[k] = H[k] + In.Creep * Lap;
+				// (Nor under what the cut keeps it over: its floor, and with the steady state the base where asked.)
+				if (bFloor) { Next[k] = FMath::Max(Next[k], FMath::Min((double)In.Floor[k], HPrev(k))); }
+				if (bSteady && In.bOverBase) { Next[k] = FMath::Max(Next[k], (double)In.Base[k]); }
 			}
 			Swap(H, Next);
 		}
@@ -219,8 +222,9 @@ namespace
 	thread_local int32 GWaitForDetailTiles = 0;
 	std::atomic<uint64> GDetailSerial{ 1 };
 
-	/** The last few tiles this thread read, so most samples find theirs without the lock. */
-	struct FDetailRecent { uint64 Serial = 0, Key = 0; TSharedPtr<FLandDetailTiles::FSlot, ESPMode::ThreadSafe> Slot; };
+	/** The last few tiles this thread read, so most samples find theirs without the lock. Weak: a tile let go (past
+	 *  MaxTiles, or with its world's set) goes, whichever threads read it last. */
+	struct FDetailRecent { uint64 Serial = 0, Key = 0; TWeakPtr<FLandDetailTiles::FSlot, ESPMode::ThreadSafe> Slot; };
 	thread_local FDetailRecent GDetailRecent[4];
 	thread_local int32 GDetailRecentNext = 0;
 
@@ -296,6 +300,9 @@ struct FLandDetailTiles::FSlot
 	TSharedPtr<FTile, ESPMode::ThreadSafe> Tile;
 	FEventRef Done{ EEventMode::ManualReset };
 	std::atomic<bool> bReady{ false };
+	/** The pool task making it, where one was asked to (set before the slot is put out): what waits for it waits on the
+	 *  task, which takes it on itself if it has not started, so a pool thread never waits on a task queued behind it. */
+	UE::Tasks::FTask Task;
 	/** When it was last read (the CPU's cycles), written at most every hundredth of a second, so the threads reading it
 	 *  together do not fight over it. */
 	std::atomic<uint64> LastUse{ 0 };
@@ -448,10 +455,11 @@ TSharedPtr<FLandDetailTiles::FTile, ESPMode::ThreadSafe> FLandDetailTiles::Find(
 	const uint64 Key = DetailKey(Face, TX, TY);
 	for (FDetailRecent& Rc : GDetailRecent)
 	{
-		if (Rc.Serial == Serial && Rc.Key == Key && Rc.Slot.IsValid())
+		if (Rc.Serial != Serial || Rc.Key != Key) { continue; }
+		if (const TSharedPtr<FSlot, ESPMode::ThreadSafe> Held = Rc.Slot.Pin())
 		{
-			Touch(*Rc.Slot);
-			return Rc.Slot->Tile;
+			Touch(*Held);
+			return Held->Tile;
 		}
 	}
 	TSharedPtr<FSlot, ESPMode::ThreadSafe> Slot;
@@ -477,22 +485,30 @@ TSharedPtr<FLandDetailTiles::FTile, ESPMode::ThreadSafe> FLandDetailTiles::Find(
 		{
 			FWriteScopeLock Wr(Lock);
 			if (const TSharedPtr<FSlot, ESPMode::ThreadSafe>* Found = Slots.Find(Key)) { Slot = *Found; }
-			else { Slot = MakeShared<FSlot, ESPMode::ThreadSafe>(); Slots.Add(Key, Slot); bMine = true; }
+			else
+			{
+				Slot = MakeShared<FSlot, ESPMode::ThreadSafe>();
+				if (bGame)
+				{
+					TSharedRef<const FLandDetailTiles, ESPMode::ThreadSafe> Self = AsShared();
+					const TSharedPtr<FSlot, ESPMode::ThreadSafe> Asked = Slot;
+					Slot->Task = UE::Tasks::Launch(TEXT("SlonkLandDetailTile"), [Self, Asked, Face, TX, TY]() { Self->Fill(Asked, Face, TX, TY); });
+				}
+				Slots.Add(Key, Slot);
+				bMine = true;
+			}
 		}
 		if (bMine)
 		{
-			if (bGame)
-			{
-				TSharedRef<const FLandDetailTiles, ESPMode::ThreadSafe> Self = AsShared();
-				UE::Tasks::Launch(TEXT("SlonkLandDetailTile"), [Self, Slot, Face, TX, TY]() { Self->Fill(Slot, Face, TX, TY); });
-				return nullptr;
-			}
+			if (bGame) { return nullptr; }
 			Fill(Slot, Face, TX, TY);
 			return Keep(Slot->Tile);
 		}
 	}
 	if (bGame) { return nullptr; }
-	// (Another thread is making it: wait for it.)
+	// (Another is making it: wait for it. A pool task asked to make it is waited on as a task, so this thread takes it on
+	// itself if it has not started; a thread making it on its own is already at it.)
+	if (Slot->Task.IsValid()) { Slot->Task.Wait(); }
 	Slot->Done->Wait();
 	return Keep(Slot->Tile);
 }
@@ -553,10 +569,10 @@ void FLandDetailTiles::Prefetch(const FVector& Dir, double RadiusCm, int32 MaxIn
 			FWriteScopeLock Wr(Lock);
 			if (Slots.Contains(W.Key)) { continue; }
 			Slot = MakeShared<FSlot, ESPMode::ThreadSafe>();
+			Prefetching.fetch_add(1);
+			Slot->Task = UE::Tasks::Launch(TEXT("SlonkLandDetailPrefetch"), [Self, Slot, W]() { Self->Fill(Slot, W.Face, W.TX, W.TY); Self->Prefetching.fetch_sub(1); });
 			Slots.Add(W.Key, Slot);
 		}
-		Prefetching.fetch_add(1);
-		UE::Tasks::Launch(TEXT("SlonkLandDetailPrefetch"), [Self, Slot, W]() { Self->Fill(Slot, W.Face, W.TX, W.TY); Self->Prefetching.fetch_sub(1); });
 	}
 }
 
@@ -598,7 +614,9 @@ double FLandDetailTiles::At(const FVector& Dir, double MinWavelengthCm, double& 
 	OutCover = 0.0;
 	const double Keep = 1.0 - FMath::SmoothStep(FullUnderCm, NoneOverCm, MinWavelengthCm);
 	if (Keep <= 0.0) { return 0.0; }
-	const bool bMay = GNoDetailTiles == 0;
+	// (A search over a wide country reads none, made or not, so what it finds does not hang on which happen to be made.)
+	if (GNoDetailTiles > 0) { return 0.0; }
+	const bool bMay = true;
 	// (As fine as the sample asks: the cells themselves at 200 m and under, then their averages over 2, 4, 8 and 16.)
 	const double Level = MinWavelengthCm <= 2.0 * CellCm ? 0.0 : FMath::Clamp(FMath::Log2(MinWavelengthCm / (2.0 * CellCm)), 0.0, (double)(Levels - 1));
 	int32 F0 = 0;

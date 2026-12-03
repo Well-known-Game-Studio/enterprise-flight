@@ -1599,7 +1599,7 @@ FPlanetTerrainSample UPlanetTerrainComponent::SampleAtWorld(const FVector& World
 
 bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& NearDir, FVector& OutDir, double& OutHeightCm, const FVector& SunDirLocal) const
 {
-	// (A search over hundreds of kilometres: it reads the land's fine tiles where they are made and asks for none.)
+	// (A search over hundreds of kilometres: it reads none of the land's fine tiles, made or not.)
 	SlonkLand::FNoDetailTiles NoTiles;
 	if (!bConfigured) { return false; }
 	// The land model's own water (LandModel.h): the nearest great river (1000 m3/s or more), over the middle of a reach
