@@ -1571,6 +1571,14 @@ uint32 UPlanetTerrainComponent::ChunkBuildCrcForTest(const FPlanetTerrainParams&
 		for (int32 L = 0; L < A->NumUVLayers(); ++L)
 		{
 			const FDynamicMeshUVOverlay* UV = A->GetUVLayer(L);
+			// (The land model's rivers' layers (UV4, UV5) only where they carry one: a chunk with none builds as it did before
+			// they were added.)
+			if (L >= 4)
+			{
+				bool bAny = false;
+				for (const int32 E : UV->ElementIndicesItr()) { const FVector2f U = UV->GetElement(E); bAny |= L == 4 ? (U.X != 1.0e4f || U.Y != 1.f) : (U.X != 0.f || U.Y != 0.f); }
+				if (!bAny) { continue; }
+			}
 			for (const int32 E : UV->ElementIndicesItr()) { const FVector2f U = UV->GetElement(E); const float F[2] = { U.X, U.Y }; Add(F, sizeof(F)); }
 		}
 		if (const FDynamicMeshColorOverlay* CO = A->PrimaryColors()) { for (const int32 E : CO->ElementIndicesItr()) { const FVector4f C = CO->GetElement(E); const float F[4] = { C.X, C.Y, C.Z, C.W }; Add(F, sizeof(F)); } }
