@@ -1186,13 +1186,21 @@ namespace SlonkTerrain
 			// where the ways out from two reaches meet), as deep as a share of the wall's height there, so they die out at the
 			// valley's floor and at the wall's top; from 1 km down on an Earth. Before, a valley cut deep into a range was
 			// two flat planes, gullied only where the land's own gullies dipped under them. ----
-			if (bGullies && P.bSmallValleys && MTn.WallOctaves > 0 && LandWater.WallCm > 100.f && MtnMask > 0.001)
+			// (They come in with the wall's height from nothing, so with no step where it starts; none on a floodplain, which
+			// another reach beside it may give a wall's rise, by its share as the small valleys go; and beside the water no
+			// more than half the land's height over it, so a wall the water's level was read dry by is not cut under it.)
+			if (bGullies && P.bSmallValleys && MTn.WallOctaves > 0 && LandWater.WallCm > 0.f && MtnMask > 0.001)
 			{
-				const double WallDepth = MTn.WallAmp * (double)LandWater.WallCm * SmoothStep(0.0, 0.3, MtnMask);
-				if (WallDepth > 1.0)
+				const double WallDepth = MTn.WallAmp * (double)LandWater.WallCm * SmoothStep(0.0, 0.3, MtnMask) * (1.0 - FMath::Clamp((double)LandWater.Banks, 0.0, 1.0));
+				if (WallDepth > 1.0e-3)
 				{
-					HeightCm += GullyFilter(Dir, R, (FVector)LandWater.WallAway, WallDepth, MTn.WallFirst * RangeRidgeCm, MTn.WallOctaves, MinWavelengthCm, MTn,
+					double WallSum = GullyFilter(Dir, R, (FVector)LandWater.WallAway, WallDepth, MTn.WallFirst * RangeRidgeCm, MTn.WallOctaves, MinWavelengthCm, MTn,
 						P.Seed * 2.9 + FVector(5.3, 1.1, 7.7), 6151);
+					if (WallSum < 0.0 && LandWater.ShoreCm > 0.0)
+					{
+						WallSum = FMath::Lerp(WallSum, FMath::Max(WallSum, -0.5 * FMath::Max(HeightCm - LandWater.ShoreCm, 0.0)), FMath::Clamp((double)LandWater.ShoreW, 0.0, 1.0));
+					}
+					HeightCm += WallSum;
 				}
 			}
 		}
