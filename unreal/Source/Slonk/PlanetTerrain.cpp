@@ -211,18 +211,45 @@ namespace
 	 * a slope that goes on growing at the rate the evaluated octaves built it), so a coarse level stands where the
 	 * fine ones average. Counting only the evaluated octaves' amplitudes, it stood higher: the fine octaves, damped
 	 * on the flanks, add less than their share. 0..1, ridges at 1; Erode 0 is Ridged() over the whole stack.
+	 * With OutCoarse, what it gives evaluating only CoarseOctaves of them, on the way (the same sums, so the same value).
 	 */
-	double ErodedRidged(const FVector& P, const FVector& Up, int32 Octaves, int32 MaxOctaves, double Lacunarity, double Gain, double Sharp, double SlopeScale, double Erode)
+	double ErodedRidged(const FVector& P, const FVector& Up, int32 Octaves, int32 MaxOctaves, double Lacunarity, double Gain, double Sharp, double SlopeScale, double Erode,
+		int32 CoarseOctaves = -1, double* OutCoarse = nullptr)
 	{
-		// The amplitudes' sum over the whole stack: the output's scale whatever this level of detail evaluates.
-		double Norm = 0.0;
-		for (int32 i = 0; i < MaxOctaves; ++i) { Norm += 0.5 * FMath::Pow(Gain, (double)i); }
+		// The amplitudes' sum over the whole stack: the output's scale whatever this level of detail evaluates. (Kept from
+		// the last call on this thread with the same stack: worked out afresh, its fourteen powers were a good share of a
+		// range's sample, which reads this five times.)
+		static thread_local double LastGain = -1.0, LastNorm = 0.0;
+		static thread_local int32 LastMax = -1;
+		if (Gain != LastGain || MaxOctaves != LastMax)
+		{
+			LastNorm = 0.0;
+			for (int32 i = 0; i < MaxOctaves; ++i) { LastNorm += 0.5 * FMath::Pow(Gain, (double)i); }
+			LastGain = Gain; LastMax = MaxOctaves;
+		}
+		const double Norm = LastNorm;
 		if (Norm <= 0.0) { return 0.0; }
+		// The octaves left out, at what they add on average, from where the evaluated ones leave the sums.
+		auto Finish = [&](double Sum, double Weight, double SlopeSq, double Amp, int32 Evaluated)
+		{
+			const double SlopeSqPer = Evaluated > 0 ? SlopeSq / Evaluated : 0.0;
+			for (int32 i = Evaluated; i < MaxOctaves; ++i)
+			{
+				const double S = MeanRidgeShare * Weight;
+				Sum += S * Amp / (1.0 + Erode * SlopeSq);
+				SlopeSq += SlopeSqPer;
+				Weight = FMath::Clamp(S * 2.0, 0.0, 1.0);
+				Amp *= Gain;
+			}
+			return FMath::Clamp(Sum / Norm, 0.0, 1.0);
+		};
 		double Sum = 0.0, Amp = 0.5, Weight = 1.0, Freq = 1.0, SlopeSq = 0.0;
 		FVector Q = P;
 		const int32 Evaluated = FMath::Clamp(Octaves, 0, MaxOctaves);
+		const int32 Coarse = OutCoarse ? FMath::Clamp(CoarseOctaves, 0, MaxOctaves) : -1;
 		for (int32 i = 0; i < Evaluated; ++i)
 		{
+			if (i == Coarse) { *OutCoarse = Finish(Sum, Weight, SlopeSq, Amp, i); }
 			FVector G;
 			const double N = RidgeBaseD(Q, G);
 			const double S0 = FMath::Max(1.0 - FMath::Abs(N), 0.0);
@@ -240,16 +267,9 @@ namespace
 			Q *= Lacunarity;
 			Q += FVector(5.13, 31.7, 11.9);
 		}
-		const double SlopeSqPer = Evaluated > 0 ? SlopeSq / Evaluated : 0.0;
-		for (int32 i = Evaluated; i < MaxOctaves; ++i)
-		{
-			const double S = MeanRidgeShare * Weight;
-			Sum += S * Amp / (1.0 + Erode * SlopeSq);
-			SlopeSq += SlopeSqPer;
-			Weight = FMath::Clamp(S * 2.0, 0.0, 1.0);
-			Amp *= Gain;
-		}
-		return FMath::Clamp(Sum / Norm, 0.0, 1.0);
+		const double Full = Finish(Sum, Weight, SlopeSq, Amp, Evaluated);
+		if (Coarse >= Evaluated) { *OutCoarse = Full; }
+		return Full;
 	}
 
 	FORCEINLINE double SmoothStep(double Lo, double Hi, double V)
@@ -298,6 +318,15 @@ namespace
 	void GullyOctave3(const FVector& Pt, const FVector& Across, int64 Seed, double& OutCos, double& OutSin)
 	{
 		const int64 Ix = FMath::FloorToInt64(Pt.X), Iy = FMath::FloorToInt64(Pt.Y), Iz = FMath::FloorToInt64(Pt.Z);
+		// (The nearest a cell's point can be along each axis, squared, its point kept to the middle half of its cell: a cell
+		// whose point is never within the kernel is passed by before its hash is read.)
+		auto Near2 = [](double F, double D0[3])
+		{
+			const double In = FMath::Max3(0.25 - F, F - 0.75, 0.0);
+			D0[0] = FMath::Square(F + 0.25); D0[1] = In * In; D0[2] = FMath::Square(1.25 - F);
+		};
+		double Nx[3], Ny[3], Nz[3];
+		Near2(Pt.X - (double)Ix, Nx); Near2(Pt.Y - (double)Iy, Ny); Near2(Pt.Z - (double)Iz, Nz);
 		double Cw = 0.0, Sw = 0.0, Wt = 0.0;
 		for (int32 k = -1; k <= 1; ++k)
 		{
@@ -305,6 +334,7 @@ namespace
 			{
 				for (int32 i = -1; i <= 1; ++i)
 				{
+					if (Nx[i + 1] + Ny[j + 1] + Nz[k + 1] > 1.5625 + 1.0e-6) { continue; }
 					const uint32 H = Hash3(Ix + i, Iy + j, (Iz + k) * 92821 + Seed);
 					const uint32 H2 = H * 2654435761u + 0x9E3779B9u;
 					const FVector Fp((double)(Ix + i) + 0.25 + 0.5 * ((H & 0xFFFF) / 65535.0), (double)(Iy + j) + 0.25 + 0.5 * ((H >> 16) / 65535.0),
@@ -632,15 +662,16 @@ namespace SlonkTerrain
 			// down.)
 			// The range's height per unit of the ridge noise over the length of its first octave's unit: its slope.
 			const double SlopeScale = 0.65 * MtnMask * P.ReliefCm / RangeRidgeCm;
-			Mtn = FMath::Pow(ErodedRidged(QW * 40.0 + FVector(3.0, 71.0, 0.0), Dir, OctavesFor(RangeRidgeCm, MinWavelengthCm, 14, 2.1), 14, 2.1, 0.5, 0.9, SlopeScale, MountainErode), 1.3);
-			MtnCoarse = Mtn;
 			// (Only where the gullies are laid: not on the copies the land model, its carve and its floods read, which leave
-			// them out; the range's slope only where the first of them is fine enough for the sample to have.)
+			// them out; the range's slope only where the first of them is fine enough for the sample to have. The ridges no
+			// finer than the floor, for the gullies to take the finer ones' place, are the first octaves of the whole: read
+			// on the way.)
 			const bool bLaid = bGullies && P.bSmallValleys;
-			if (bLaid && MtnFloorCm > MinWavelengthCm)
-			{
-				MtnCoarse = FMath::Pow(ErodedRidged(QW * 40.0 + FVector(3.0, 71.0, 0.0), Dir, OctavesFor(RangeRidgeCm, MtnFloorCm, 14, 2.1), 14, 2.1, 0.5, 0.9, SlopeScale, MountainErode), 1.3);
-			}
+			double CoarseRidges = 0.0;
+			const bool bCoarse = bLaid && MtnFloorCm > MinWavelengthCm;
+			Mtn = FMath::Pow(ErodedRidged(QW * 40.0 + FVector(3.0, 71.0, 0.0), Dir, OctavesFor(RangeRidgeCm, MinWavelengthCm, 14, 2.1), 14, 2.1, 0.5, 0.9, SlopeScale, MountainErode,
+				bCoarse ? OctavesFor(RangeRidgeCm, MtnFloorCm, 14, 2.1) : -1, bCoarse ? &CoarseRidges : nullptr), 1.3);
+			MtnCoarse = bCoarse ? FMath::Pow(CoarseRidges, 1.3) : Mtn;
 			if (bLaid && MinWavelengthCm < MTn.First * RangeRidgeCm)
 			{
 				// (The range's slope, cm over cm across the ground, as the gullies are steered by: its height, MtnMask Mtn 0.65 of
