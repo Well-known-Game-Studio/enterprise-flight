@@ -474,17 +474,21 @@ namespace SlonkFauna
 		double HalfCm = 0.0;
 		FVector PlanePt = FVector::ZeroVector;
 		/** How far its frame is turned about the plane's normal from its east laid on the plane, radians: carried on from
-		 *  step to step (SlonkFauna::StepHerd), so the frame never turns about its normal as the plane tilts under the herd
-		 *  (its east laid on the plane would, as the way the plane leans turns, carrying every walker round the herd's middle
-		 *  over its planted hooves). */
+		 *  step to step (SlonkFauna::StepHerd, SampleHerdGround's CarryFrom), so the frame never turns about its normal as
+		 *  the plane tilts under the herd (its east laid on the plane would, as the way the plane leans turns, carrying every
+		 *  walker round the herd's middle over its planted hooves). */
 		double Twist = 0.0;
 		bool bValid = false;
 	};
 	/** The ground under a herd whose place is over GroundPos (planet-local, on the drawn ground), the ground's height over
 	 *  the sea-level sphere at a planet-local unit direction from HeightAt (the drawn ground's, the field's where none is
 	 *  drawn): read twice, its nodes laid first on the plane tangent there and then on the plane that first read fits, so
-	 *  the fit is the ground's alone, whatever was read before; each time along its east turned by the Twist Out carries. */
-	SLONK_API void SampleHerdGround(const FFaunaGroup& G, double RadiusCm, const FVector& GroundPos, TFunctionRef<double(const FVector&)> HeightAt, FHerdGround& Out);
+	 *  the fit is the ground's alone, whatever was read before. Each time along CarryFrom (the frame the herd last stood
+	 *  in) carried onto that plane by the least turn between their normals, and Out's Twist left as the frame the nodes
+	 *  kept were laid along carried on to the plane fitted, so they lie along its frame's axes; with no CarryFrom, along
+	 *  its east turned by the Twist Out has, which is kept. */
+	SLONK_API void SampleHerdGround(const FFaunaGroup& G, double RadiusCm, const FVector& GroundPos, TFunctionRef<double(const FVector&)> HeightAt, FHerdGround& Out,
+		const FQuat* CarryFrom = nullptr);
 	/** Where a herd's frame stands for a place on its way (a planet-local unit direction): where the radial there meets the
 	 *  plane its ground was last fitted to (SlonkFauna::SampleHerdGround). */
 	SLONK_API FVector HerdFramePos(const FFaunaGroup& G, double RadiusCm, const FVector& Dir, const FHerdGround& Ground);
