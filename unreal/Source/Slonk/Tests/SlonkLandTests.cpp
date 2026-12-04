@@ -1323,6 +1323,54 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 		SlonkTerrain::GMountainTune = MtnWas;
 	}
 
+	// ---- the small valleys' drainage frames (FLandModel::DrainageAbout) across the cube's edges by its corners: on either side
+	// of an edge, a hair apart, within two cells of its ends, each cell weighed alike (by a hundredth at the most): where
+	// three faces meet, which side cell stood in for the one past the corner changed with the face ----
+	{
+		int32 Pairs = 0, Off = 0;
+		double Worst = 0.0;
+		const double Cell = 2.0 / N;
+		// (On each face's four edges, near both ends, a ten-millionth of the face either side of it: the outer one past the
+		// edge, so on the face beyond.)
+		for (int32 Fc = 0; Fc < 6; ++Fc)
+		{
+			for (int32 Ed = 0; Ed < 4; ++Ed)
+			{
+				for (int32 s = -20; s <= 20; ++s)
+				{
+					if (s == 0) { continue; }
+					const double Along = FMath::Sign((double)s) * (1.0 - FMath::Abs(s) * 0.1 * Cell);
+					const double Sg = Ed & 1 ? 1.0 : -1.0;
+					FVector Mids[2][4], Ways[2][4]; double Wts[2][4]; int32 Num[2];
+					for (int32 Side = 0; Side < 2; ++Side)
+					{
+						const double Out = Sg * (Side ? 1.0 + 1.0e-7 : 1.0 - 1.0e-7);
+						const FVector D = Ed < 2 ? SlonkTerrain::CubeDir(Fc, Out, Along) : SlonkTerrain::CubeDir(Fc, Along, Out);
+						Num[Side] = M->DrainageAbout(D, Mids[Side], Ways[Side], Wts[Side]);
+					}
+					if (Num[0] == 0 || Num[1] == 0) { continue; }
+					++Pairs;
+					double Most = 0.0;
+					for (int32 Side = 0; Side < 2; ++Side)
+					{
+						for (int32 i = 0; i < Num[Side]; ++i)
+						{
+							// (Each cell's weight from this side against the same cell's from the other, none where it has none.)
+							double Mine = 0.0, Theirs = 0.0;
+							for (int32 j = 0; j < Num[Side]; ++j) { Mine += Mids[Side][j].Equals(Mids[Side][i], 1.0e-9) ? Wts[Side][j] : 0.0; }
+							for (int32 j = 0; j < Num[1 - Side]; ++j) { Theirs += Mids[1 - Side][j].Equals(Mids[Side][i], 1.0e-9) ? Wts[1 - Side][j] : 0.0; }
+							Most = FMath::Max(Most, FMath::Abs(Mine - Theirs));
+						}
+					}
+					Off += Most > 0.01 ? 1 : 0;
+					Worst = FMath::Max(Worst, Most);
+				}
+			}
+		}
+		AddInfo(FString::Printf(TEXT("the small valleys' drainage frames across the cube's edges by its corners: %d of %d pairs of places a hair either side weigh a cell differently by a hundredth and more (the most %.3f)"), Off, Pairs, Worst));
+		TestTrue(TEXT("the small valleys' drainage frames the same from either face by a corner"), Pairs > 900 && Off == 0);
+	}
+
 	// ---- the ranges' gullies (FMountainTune) by the model's water: at 3,000 places on the ranges, the land with them against
 	// without (the small valleys with it both ways): none moving a river's floodplain 1 m or more, nor cutting 1 m or more
 	// under the water beside the land (a river's, a lake's): the valleys, cut after them, shape them into their floors ----
@@ -1546,7 +1594,7 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 	// banks: where the ground's slope turns by a quarter (rise over run) and more between neighbouring steps of 10 m, more
 	// than the bare land's does there (a floor meeting its wall at a hard edge, a stamped valley) ----
 	{
-		int32 CLines = 0, CSteps = 0, Creases = 0, CreasedLines = 0;
+		int32 CLines = 0, CSteps = 0, Creases = 0, CreasedLines = 0, EdgeLines = 0;
 		double WorstCrease = 0.0;
 		for (int64 Kc = 0; Kc < NC && CLines < 300; ++Kc)
 		{
@@ -1558,7 +1606,15 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 			for (int32 K = 0; K < 8; ++K) { bLakeBy |= M->Lake[M->Neighbour(C, K)] >= 100.f; }
 			if (bLakeBy) { continue; }
 			++CLines;
-			const double Q = M->DischargeM3s(C), Wd = WidthOf(Q), Pl = 8.0 * Wd + 2.0e4, Bk = 0.3 * DepthOf(Q) + 30.0;
+			// (Its flow and fall halfway down as WaterAt has them; clear of its channel, its banks' ramp, and its meanders
+			// where it runs flat enough to meander (some four widths and a half at the most), and 10 m: a steep river's V
+			// valley has its floor's edge within a hundred metres of its course.)
+			const bool bStemC = M->DownOf(R) >= 0 && M->UpOf(R) == C && M->IsRiver(R);
+			const double Q = FMath::Lerp(M->DischargeM3s(C), bStemC ? M->DischargeM3s(R) : M->DischargeM3s(C), 0.5);
+			const double FallC = FMath::Lerp(FallAt(C), bStemC ? FallAt(R) : FallAt(C), 0.5);
+			const double Wd = WidthOf(Q), Pl = 8.0 * Wd + 2.0e4, Bk = 0.3 * DepthOf(Q) + 30.0;
+			const double Clear = 0.5 * Wd + 20.0 * Bk + 4.5 * Wd * (1.0 - FMath::SmoothStep(2.0e-4, 2.0e-3, FallC)) + 1.0e3;
+			const double Edge = FloorOf(Q, FallC);
 			const FVector Mid = M->RiverPoint(C, 0.5);
 			const FVector Way = Across(Mid, M->RiverPoint(C, 0.55));
 			const int32 Half = FMath::CeilToInt32(2.0 * Pl / 1.0e3);
@@ -1569,8 +1625,17 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 				const FVector D = (Mid + Way * (k * 1.0e3 / P.RadiusCm)).GetSafeNormal();
 				const FPlanetTerrainSample Sw = SlonkTerrain::SampleStructure(Wet, D, 0.0), Sd = SlonkTerrain::SampleStructure(Dry, D, 0.0);
 				Wv.Add(Sw.HeightCm); Dv.Add(Sd.HeightCm);
-				Ok.Add(!Sw.bWater && Sw.River < 0.01f && Sw.Canyon < 0.05f && FMath::Abs(k * 1.0e3) > 0.5 * Wd + 20.0 * Bk + 1.0e4);
+				Ok.Add(!Sw.bWater && Sw.River < 0.01f && Sw.Canyon < 0.05f && FMath::Abs(k * 1.0e3) > Clear);
 			}
+			// (Whether it looks at its floor's edge: the steps within 30 m of it on one side or the other all counted.)
+			bool bEdge = false;
+			for (const double Sd : { -1.0, 1.0 })
+			{
+				bool bAll = true;
+				for (int32 k = FMath::RoundToInt32(Sd * Edge / 1.0e3) - 3; k <= FMath::RoundToInt32(Sd * Edge / 1.0e3) + 3; ++k) { const int32 Ix = k + Half; bAll &= Ix >= 1 && Ix + 1 < Ok.Num() && Ok[Ix - 1] && Ok[Ix] && Ok[Ix + 1]; }
+				bEdge |= bAll;
+			}
+			EdgeLines += bEdge ? 1 : 0;
 			bool bAny = false;
 			for (int32 k = 1; k + 1 < Wv.Num(); ++k)
 			{
@@ -1581,9 +1646,9 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 			}
 			CreasedLines += bAny ? 1 : 0;
 		}
-		AddInfo(FString::Printf(TEXT("%d lines across rivers out to twice their floodplain, at 10 m: %d of them with a crease the land without its water has not (%d of %d places where the slope turns by a quarter and more past the land's own; the most %.2f)"),
-			CLines, CreasedLines, Creases, CSteps, WorstCrease));
-		TestTrue(TEXT("no valley's floor meeting its walls at a hard edge, a crease the land itself has not"), CLines > 100 && CSteps > 10000 && CreasedLines <= CLines / 50);
+		AddInfo(FString::Printf(TEXT("%d lines across rivers out to twice their floodplain, at 10 m, %d of them seeing their floor's edge: %d of them with a crease the land without its water has not (%d of %d places where the slope turns by a quarter and more past the land's own; the most %.2f)"),
+			CLines, EdgeLines, CreasedLines, Creases, CSteps, WorstCrease));
+		TestTrue(TEXT("no valley's floor meeting its walls at a hard edge, a crease the land itself has not"), CLines > 100 && CSteps > 10000 && EdgeLines >= CLines / 2 && CreasedLines <= CLines / 50);
 	}
 
 	// ---- streams into a great river (500 m3/s and more) across its valley's floor: up each one's course from where it
@@ -1614,11 +1679,17 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 			TArray<double> Ml, Mpl, Mb;
 			for (const TPair<int32, int32>& Xy : { TPair<int32, int32>(Up, R), TPair<int32, int32>(R, RR) })
 			{
-				const double Qx = M->DischargeM3s(Xy.Key);
+				// (Its flow and fall along the reach as WaterAt has them: toward the next reach's where it is its main stem, so
+				// the floor widens as the drawn one does.)
+				const int32 X = Xy.Key, Y = Xy.Value;
+				const bool bStemX = M->DownOf(Y) >= 0 && M->UpOf(Y) == X && M->IsRiver(Y);
 				for (int32 s = 0; s <= 64; ++s)
 				{
-					Mp.Add(M->RiverPoint(Xy.Key, s / 64.0)); Ml.Add(M->RiverLevelAt(Xy.Key, Xy.Value, s / 64.0));
-					Mpl.Add(FloorOf(Qx, FallAt(Xy.Key))); Mb.Add(0.3 * DepthOf(Qx) + 30.0);
+					const double Tq = s / 64.0;
+					const double Qx = FMath::Lerp(M->DischargeM3s(X), bStemX ? M->DischargeM3s(Y) : M->DischargeM3s(X), Tq);
+					const double Fx = FMath::Lerp(FallAt(X), bStemX ? FallAt(Y) : FallAt(X), Tq);
+					Mp.Add(M->RiverPoint(X, Tq)); Ml.Add(M->RiverLevelAt(X, Y, Tq));
+					Mpl.Add(FloorOf(Qx, Fx)); Mb.Add(0.3 * DepthOf(Qx) + 30.0);
 				}
 			}
 			Joins += bClear ? 1 : 0;

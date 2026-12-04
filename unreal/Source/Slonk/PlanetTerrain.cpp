@@ -1191,6 +1191,8 @@ namespace SlonkTerrain
 						for (int32 o = 0; o < 4; ++o)
 						{
 							const double Keep = 1.0 - SmoothStep(0.5 * Lambda, Lambda, MinWavelengthCm);
+							// (None of it, nor of any finer: their noise is not read.)
+							if (Keep <= 0.0) { break; }
 							const FVector Pl = FVector(A / Lambda, B / Lambda, 0.37 * o) + Mids[c] * 1.0e3 + P.Seed * 3.1;
 							const FVector Wq = Pl * 0.35;
 							const FVector Pw = Pl + FVector(Noise3(Wq + FVector(1.3, 0.0, 0.0)), Noise3(Wq + FVector(0.0, 5.9, 0.0)), 0.0) * 0.6;

@@ -1961,13 +1961,16 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkFaunaMotesTownsTest, "Slonk.Fauna.MotesTo
 bool FSlonkFaunaMotesTownsTest::RunTest(const FString& Parameters)
 {
 	// On a world with settlements the motes keep out of the towns, as the plants do (but for the parks), and off the
-	// painted ways; the same ground without the rule carries them.
+	// painted ways; the same ground without the rule carries them. (Up to six towns and five road chunks each: with three
+	// and three, the worn ranges' land left one road chunk with no motes to keep off. Out to 1.6 km past a town, where its
+	// chunks' keep-out has it: further out, a road between two towns' points crosses chunks with none, which pass the
+	// ways by.)
 	const FPlanetTerrainParams P = FaunaEarthParams(6371.0);
 	const SlonkScatter::FMoteSettings M = MotesOn();
 	const FCivilization Civ = SlonkCivs::Colonists();
 	const int32 D = MoteDepth(P);
 	TArray<FTownSite> Found;
-	for (int32 i = 0; i < 3000 && Found.Num() < 3; ++i)
+	for (int32 i = 0; i < 3000 && Found.Num() < 6; ++i)
 	{
 		const FVector Dir = Spread(i, 3000);
 		if (SlonkTerrain::SampleStructure(P, Dir).bWater) { continue; }
@@ -2008,10 +2011,10 @@ bool FSlonkFaunaMotesTownsTest::RunTest(const FString& Parameters)
 	for (const FTownSite& T : Found)
 	{
 		int32 Here = 0;
-		for (double Cm = T.RadiusCm + 4.0e4; Cm <= T.RadiusCm + 1.6e5 && Here < 3; Cm += 4.0e4)
+		for (double Cm = T.RadiusCm + 4.0e4; Cm <= T.RadiusCm + 1.6e5 && Here < 5; Cm += 4.0e4)
 		{
 			const int32 Steps = FMath::CeilToInt32(UE_DOUBLE_TWO_PI * Cm / 300.0);
-			for (int32 b = 0; b < Steps && Here < 3; ++b)
+			for (int32 b = 0; b < Steps && Here < 5; ++b)
 			{
 				const FVector Dir = AlongGround(T.Dir, Cm, P.RadiusCm, b * UE_DOUBLE_TWO_PI / Steps);
 				if (SlonkCities::PaintedWayCm(P, Civ, Dir) >= 0.0 || SlonkScatter::MoteDensityAt(P, Dir) < 0.05) { continue; }
