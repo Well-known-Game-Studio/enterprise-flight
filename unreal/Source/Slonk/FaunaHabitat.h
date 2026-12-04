@@ -462,10 +462,10 @@ namespace SlonkFauna
 	 * the frame's middle (its rise over run along the herd's east and north there, and where it stands: a point of it,
 	 * planet-local, over the ground at its middle), and how far the ground stands off that plane at the grid's nodes, cm
 	 * along its normal (HerdData: the grid's corners not kept), each held to HerdData::MaxGroundCm. The herd's frame lies
-	 * on the plane, where the radial through its place meets it: x its east, z the plane's normal
-	 * (SlonkFauna::HerdFrameRot). Its walkers stand on the ground through the nodes; the frame itself rides the plane,
-	 * which goes as smoothly as the ground under the whole herd does, so a bump under its middle moves none of its
-	 * walkers.
+	 * on the plane, where the radial through its place meets it: x its east laid on the plane and turned about the
+	 * plane's normal by Twist, z the normal (SlonkFauna::HerdFrameRot); the grid's nodes lie along its x and y. Its
+	 * walkers stand on the ground through the nodes; the frame itself rides the plane, which goes as smoothly as the
+	 * ground under the whole herd does, so a bump under its middle moves none of its walkers.
 	 */
 	struct FHerdGround
 	{
@@ -473,17 +473,23 @@ namespace SlonkFauna
 		float Node[HerdData::GroundNodes] = {};
 		double HalfCm = 0.0;
 		FVector PlanePt = FVector::ZeroVector;
+		/** How far its frame is turned about the plane's normal from its east laid on the plane, radians: carried on from
+		 *  step to step (SlonkFauna::StepHerd), so the frame never turns about its normal as the plane tilts under the herd
+		 *  (its east laid on the plane would, as the way the plane leans turns, carrying every walker round the herd's middle
+		 *  over its planted hooves). */
+		double Twist = 0.0;
 		bool bValid = false;
 	};
 	/** The ground under a herd whose place is over GroundPos (planet-local, on the drawn ground), the ground's height over
 	 *  the sea-level sphere at a planet-local unit direction from HeightAt (the drawn ground's, the field's where none is
 	 *  drawn): read twice, its nodes laid first on the plane tangent there and then on the plane that first read fits, so
-	 *  the fit is the ground's alone, whatever was read before. */
+	 *  the fit is the ground's alone, whatever was read before; each time along its east turned by the Twist Out carries. */
 	SLONK_API void SampleHerdGround(const FFaunaGroup& G, double RadiusCm, const FVector& GroundPos, TFunctionRef<double(const FVector&)> HeightAt, FHerdGround& Out);
 	/** Where a herd's frame stands for a place on its way (a planet-local unit direction): where the radial there meets the
 	 *  plane its ground was last fitted to (SlonkFauna::SampleHerdGround). */
 	SLONK_API FVector HerdFramePos(const FFaunaGroup& G, double RadiusCm, const FVector& Dir, const FHerdGround& Ground);
-	/** A herd's frame at a place on the ground: its east and north laid on the plane (the herd's own axes, never turned). */
+	/** A herd's frame at a place on the ground: its east and north laid on the plane and turned about its normal by the
+	 *  ground's Twist (the herd's own axes, never turned to the way it faces). */
 	SLONK_API FQuat HerdFrameRot(const FFaunaGroup& G, const FVector& FramePos, const FHerdGround& Ground);
 	/** The ground over a herd's plane at a point of its frame's xy, cm, as the material reads it from its custom primitive
 	 *  data (HerdData::Num floats): bilinear over the grid, each corner made from the three nodes beside it, held at its

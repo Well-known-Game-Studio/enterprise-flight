@@ -2186,6 +2186,12 @@ namespace
 	{
 		return (Up - East * SlopeE - North * SlopeN).GetSafeNormal();
 	}
+	/** A herd frame's x on a plane of normal Z: its east laid on the plane, turned about Z by Twist. */
+	FVector PlaneX(const FVector& East, const FVector& Z, double Twist)
+	{
+		const FVector E = (East - Z * FVector::DotProduct(East, Z)).GetSafeNormal();
+		return E * FMath::Cos(Twist) + FVector::CrossProduct(Z, E) * FMath::Sin(Twist);
+	}
 	/** The grid's node m (HerdData's order: row by row from the most negative y, the corners left out) as (i, j). */
 	FIntPoint GroundNodeAt(int32 M)
 	{
@@ -2224,7 +2230,7 @@ void SlonkFauna::SampleHerdGround(const FFaunaGroup& G, double RadiusCm, const F
 	for (int32 Pass = 0; Pass < 2; ++Pass)
 	{
 		const FVector Z0 = PlaneNormal(Up, East, North, SlopeE, SlopeN);
-		const FVector X0 = (East - Z0 * FVector::DotProduct(East, Z0)).GetSafeNormal();
+		const FVector X0 = PlaneX(East, Z0, Out.Twist);
 		const FVector Y0 = FVector::CrossProduct(Z0, X0);
 		const FVector Mid = GroundPos + Up * Lift;
 		double SumXZ = 0.0, SumXX = 0.0, SumYZ = 0.0, SumYY = 0.0, SumZ = 0.0;
@@ -2274,8 +2280,7 @@ FQuat SlonkFauna::HerdFrameRot(const FFaunaGroup& G, const FVector& FramePos, co
 	FVector Up, East, North;
 	HerdAxes(G, FramePos, Up, East, North);
 	const FVector Z = Ground.bValid ? PlaneNormal(Up, East, North, Ground.SlopeE, Ground.SlopeN) : Up;
-	const FVector X = (East - Z * FVector::DotProduct(East, Z)).GetSafeNormal();
-	return FRotationMatrix::MakeFromXZ(X, Z).ToQuat();
+	return FRotationMatrix::MakeFromXZ(PlaneX(East, Z, Ground.Twist), Z).ToQuat();
 }
 
 float SlonkFauna::HerdGroundAt(const float* Gd, float X, float Y)
@@ -2598,6 +2603,17 @@ void SlonkFauna::StepHerd(FHerdState& S, const FFaunaGroup& G, double RadiusCm, 
 	const FVector Dir = (Pose.PosCm + OffsetCm).GetSafeNormal();
 	if (bRefreshGround || !S.Ground.bValid) { SampleHerdGround(G, RadiusCm, Dir * (RadiusCm + HeightAt(Dir)), HeightAt, S.Ground); }
 	const FVector Pos = HerdFramePos(G, RadiusCm, Dir, S.Ground);
+	// Its frame turned onto the plane from the last step's by the least turn between their normals, never about its own:
+	// its east laid on the plane turns about the normal as the way the plane leans turns, and so turned its frame would
+	// carry every walker round the herd's middle, 15 m out a centimetre or two a second sideways over its planted hooves
+	// at a gallop over the hills.
+	if (S.bStarted)
+	{
+		const FQuat Laid = HerdFrameRot(G, Pos, S.Ground);
+		const FVector Lx = Laid.GetAxisX(), Lz = Laid.GetAxisZ();
+		const FVector Carried = FQuat::FindBetweenNormals(S.FrameRot.GetAxisZ(), Lz).RotateVector(S.FrameRot.GetAxisX());
+		S.Ground.Twist = FMath::UnwindRadians(S.Ground.Twist + FMath::Atan2(FVector::DotProduct(FVector::CrossProduct(Lx, Carried), Lz), FVector::DotProduct(Lx, Carried)));
+	}
 	const FQuat Rot = HerdFrameRot(G, Pos, S.Ground);
 	const FVector Ax = Rot.GetAxisX(), Ay = Rot.GetAxisY(), Az = Rot.GetAxisZ();
 	// A way over the ground (level) laid on its plane straight up or down, so it runs over the same ground.
