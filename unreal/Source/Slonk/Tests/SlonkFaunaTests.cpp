@@ -1961,13 +1961,16 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkFaunaMotesTownsTest, "Slonk.Fauna.MotesTo
 bool FSlonkFaunaMotesTownsTest::RunTest(const FString& Parameters)
 {
 	// On a world with settlements the motes keep out of the towns, as the plants do (but for the parks), and off the
-	// painted ways; the same ground without the rule carries them.
+	// painted ways; the same ground without the rule carries them. (Up to six towns and five road chunks each: with three
+	// and three, the worn ranges' land left one road chunk with no motes to keep off. Out to 1.6 km past a town, where its
+	// chunks' keep-out has it: further out, a road between two towns' points crosses chunks with none, which pass the
+	// ways by.)
 	const FPlanetTerrainParams P = FaunaEarthParams(6371.0);
 	const SlonkScatter::FMoteSettings M = MotesOn();
 	const FCivilization Civ = SlonkCivs::Colonists();
 	const int32 D = MoteDepth(P);
 	TArray<FTownSite> Found;
-	for (int32 i = 0; i < 3000 && Found.Num() < 3; ++i)
+	for (int32 i = 0; i < 3000 && Found.Num() < 6; ++i)
 	{
 		const FVector Dir = Spread(i, 3000);
 		if (SlonkTerrain::SampleStructure(P, Dir).bWater) { continue; }
@@ -2008,10 +2011,10 @@ bool FSlonkFaunaMotesTownsTest::RunTest(const FString& Parameters)
 	for (const FTownSite& T : Found)
 	{
 		int32 Here = 0;
-		for (double Cm = T.RadiusCm + 4.0e4; Cm <= T.RadiusCm + 1.6e5 && Here < 3; Cm += 4.0e4)
+		for (double Cm = T.RadiusCm + 4.0e4; Cm <= T.RadiusCm + 1.6e5 && Here < 5; Cm += 4.0e4)
 		{
 			const int32 Steps = FMath::CeilToInt32(UE_DOUBLE_TWO_PI * Cm / 300.0);
-			for (int32 b = 0; b < Steps && Here < 3; ++b)
+			for (int32 b = 0; b < Steps && Here < 5; ++b)
 			{
 				const FVector Dir = AlongGround(T.Dir, Cm, P.RadiusCm, b * UE_DOUBLE_TWO_PI / Steps);
 				if (SlonkCities::PaintedWayCm(P, Civ, Dir) >= 0.0 || SlonkScatter::MoteDensityAt(P, Dir) < 0.05) { continue; }
@@ -3043,6 +3046,14 @@ bool FSlonkFaunaHerdNoSlideTest::RunTest(const FString& Parameters)
 		const SlonkFauna::FFaunaGroup* Smallest = nullptr;
 		for (const SlonkFauna::FFaunaGroup& H : All) { if (!Smallest || H.SpanM < Smallest->SpanM) { Smallest = &H; } }
 		if (Smallest && !Have(*Smallest)) { Herds.Add(*Smallest); }
+	}
+	// (Where each herd walks: its loop's middle, how much of the land is a range there, and its ground's span along the loop.)
+	for (const SlonkFauna::FFaunaGroup& H : Herds)
+	{
+		float Lo = 1.0e30f, Hi = -1.0e30f;
+		for (const float Gc : H.Ground) { Lo = FMath::Min(Lo, Gc); Hi = FMath::Max(Hi, Gc); }
+		const FPlanetTerrainSample Sc = SlonkTerrain::SampleStructure(W.P, H.Centre, 2.0e4);
+		AddInfo(FString::Printf(TEXT("herd at dir:%.6f,%.6f,%.6f: range %.2f, ground %.0f to %.0f m along its loop of %.2f km"), H.Centre.X, H.Centre.Y, H.Centre.Z, Sc.Mountain, Lo / 100.0, Hi / 100.0, H.LengthCm / 1e5));
 	}
 	const double R = W.P.RadiusCm;
 	const SlonkFauna::FFaunaKindDesc& D = SlonkFauna::KindDesc(EFaunaKind::Herd);
@@ -7660,17 +7671,19 @@ bool FSlonkFaunaEarthGoldenTest::RunTest(const FString& Parameters)
 	// (The jellies are a strange world's, at 0.6: their share of the cells is one of the kinds' draws, which come from a
 	// stream of their own since they stopped following the genome's. This test, run on that code, gave 1546 of them and
 	// the CRC below; everything of the Earth's is as it was.)
-	TestTrue(TEXT("groups of every kind to hold"), Flocks.Num() == 424 && Herds.Num() == 410 && Leapers.Num() == 30 && Jellies.Num() == 1546);
-	// As they were before the species and the alien plans came (this test, run on that code, gave these).
+	TestTrue(TEXT("groups of every kind to hold"), Flocks.Num() == 443 && Herds.Num() == 393 && Leapers.Num() == 30 && Jellies.Num() == 1546);
+	// As they were before the species and the alien plans came (this test, run on that code, gave these; the flocks', herds',
+	// jellies' and a herd's steps taken again when the ranges were worn into gullies, 2026-12-03, which moved the ground
+	// they are placed on and stand on).
 	TestEqual(TEXT("the Earth bird's mesh as it was"), MeshCrc[0], 0x2b5c9454u);
 	TestEqual(TEXT("the Earth grazer's mesh as it was"), MeshCrc[1], 0x794bc941u);
 	TestEqual(TEXT("the Earth fish's mesh as it was"), MeshCrc[2], 0xc1e84ec9u);
 	TestEqual(TEXT("a jelly's mesh as it was"), MeshCrc[3], 0x0c84f68du);
 	TestEqual(TEXT("every world's profile at strangeness 0 as it was"), ProfileCrc, 0xae201e53u);
-	TestEqual(TEXT("the Earth-like world's flocks as they were"), FlockCrc, 0x987cd155u);
-	TestEqual(TEXT("its herds as they were"), HerdCrc, 0x72d681cdu);
+	TestEqual(TEXT("the Earth-like world's flocks as they were"), FlockCrc, 0x05e38c09u);
+	TestEqual(TEXT("its herds as they were"), HerdCrc, 0x8fb80809u);
 	TestEqual(TEXT("its leapers as they were"), LeaperCrc, 0xcd898b04u);
-	TestEqual(TEXT("a strange world's jellies as they were"), JellyCrc, 0x315ec08au);
+	TestEqual(TEXT("a strange world's jellies as they were"), JellyCrc, 0xa98d479du);
 	TestEqual(TEXT("a herd stepped as it was"), StepCrc, 0x00a33f86u);
 	TestEqual(TEXT("the walker branch's copy as it was, for the Earth grazer's rig"), MotionCrc, 0x433b0e77u);
 	// The alien wings and fish came into the fliers' part and the leaper branch: their copies for a bird and an Earth fish

@@ -425,9 +425,12 @@ float cliff = smoothstep(0.3, 0.55, slope);
 float rocky = saturate(rock * 0.7 + steep * 1.2 + crater * 0.5);
 float sediment = canyon * (1.0 - smoothstep(0.03, 0.3, slope + 0.08 * fb0));
 float3 soil = lerp(LandColor2, LandColor, saturate(wet * 1.2 - rocky * 0.3));
-float band = frac(hN * ReliefCm / 22000.0 + fb0 * 0.4);
-float strata = smoothstep(0.25, 0.45, band) * (1.0 - smoothstep(0.7, 0.9, band)) * steep;
-float3 rockc = MountainColor * (0.72 + 0.45 * strata);
+// Its beds, a paler one every 220 m of height: waving and dipping over kilometres with the patches (a range's gullied
+// slopes all read as level stripes, painted on rather than laid down), in some stretches of rock and not others, and
+// half as strong as the canyons' own.
+float band = frac(hN * ReliefCm / 22000.0 + fb0 * 0.4 + (cn - 0.5) * 3.0);
+float strata = smoothstep(0.25, 0.45, band) * (1.0 - smoothstep(0.7, 0.9, band)) * steep * smoothstep(0.42, 0.62, cn);
+float3 rockc = MountainColor * (0.8 + 0.3 * strata);
 rockc = lerp(rockc, rockc * float3(1.25, 0.9, 0.72), saturate(canyon * 1.5) * 0.7);
 // Canyon walls: each stratum of the mesh's staircase gets its own bed colour (limestone creams, red shales and
 // sandstones, grey-greens, dark basement) on its cliff, and the bench below it wears the scree of that bed.

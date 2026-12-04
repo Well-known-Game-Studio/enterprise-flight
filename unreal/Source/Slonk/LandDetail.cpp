@@ -184,7 +184,9 @@ void SlonkLand::ErodeDetail(const FLandDetailIn& In, TArray<float>& OutHeight)
 			{
 				// (Where the cut takes away as much as the uplift brings: its fall to the one it drains to, uplift over cut,
 				// as far as it is, over its area to the power.)
-				H[k] = H[R] + In.Uplift[k] / FMath::Max(In.Cut, 1.0e-9) * Far / (bRoot ? FMath::Sqrt(Area[k]) : FMath::Pow(Area[k], In.AreaPower));
+				double Rise = In.Uplift[k] / FMath::Max(In.Cut, 1.0e-9) * Far / (bRoot ? FMath::Sqrt(Area[k]) : FMath::Pow(Area[k], In.AreaPower));
+				if (In.SlopeMax > 0.0) { Rise = FMath::Min(Rise, In.SlopeMax * Far * In.CellCm); }
+				H[k] = H[R] + Rise;
 				// (Never under the base where asked: where the land falls more steeply than the water's own slope, it
 				// stays as it was, rather than the water cutting into it.)
 				if (In.bOverBase) { H[k] = FMath::Max(H[k], (double)In.Base[k]); }

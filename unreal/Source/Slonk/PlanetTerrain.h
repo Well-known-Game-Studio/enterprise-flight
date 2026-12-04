@@ -127,9 +127,9 @@ struct FPlanetTerrainParams
 	 *  water, ice and time have done to the land. None (or one with no change) leaves the field as it was. */
 	TSharedPtr<const FLandModel, ESPMode::ThreadSafe> Land;
 
-	/** Whether the land between the model's rivers is cut into small valleys (where the model holds its water): always, in
-	 *  the game. Off only for checks of how the model's own rivers and lakes meet the land, which the small valleys
-	 *  would read as faults of theirs. */
+	/** Whether the land is cut finer than the model's rivers: the land between them into small valleys, and the ranges into
+	 *  gullies (where the model holds its water, or the world has no model): always, in the game. Off only for checks of
+	 *  how the model's own rivers and lakes meet the land, which these would read as faults of theirs. */
 	bool bSmallValleys = true;
 	/** The world's land eroded finer than its model's cells (LandDetail.h), in tiles made as they are needed: where it has
 	 *  them, the small valleys are theirs. None: the small valleys are the field's own warped ones. */
@@ -203,6 +203,46 @@ struct FPlanetTerrainSample
 	/** Whether the water here is a land model's river's alone (no sea, lake or the field's own canyon river under it): the
 	 *  material draws it from RiverS rather than from the points' own water. */
 	bool bModelRiver = false;
+	/** 0..about 0.7: how much of the land here is a mountain range's (the range's mask by its ridges, as the structure drew
+	 *  them; 0 off the ranges). */
+	float Mountain = 0.f;
+	/** The range's slope across the ground there (cm over cm, uphill; planet-local), as its gullies are steered by: worked
+	 *  out with it, where the ranges are worn (FMountainTune); zero elsewhere. */
+	FVector3f MountainSlope = FVector3f::ZeroVector;
+};
+
+/** How the mountains are worn (SlonkTerrain::SampleStructure; the lab tries others): the ranges' ridges drawn no finer
+ *  than Floor, and over them an erosion filter's gullies running down their slopes, and down the walls of the valleys the
+ *  land model's rivers cut into them. Lengths are over the ranges' first ridges' wavelength (about 50 km on an Earth). */
+struct FMountainTune
+{
+	/** Whether the ranges are worn so (else their ridges are drawn as finely as asked, and no gullies). */
+	bool bFilter = true;
+	double Floor = 0.24;
+	/** The first gullies' wavelength, and their depth (over the world's relief, by how much of the land is a range there),
+	 *  and how many octaves, each half the last's wavelength. Found in the lab (Lab.Land.Atlas) against the ranges'
+	 *  slopes: deeper, and a fifth to a quarter of their ground stood steeper than 45 degrees; first gullies a twentieth of
+	 *  the ridges' wavelength, and a region of them looked like corduroy at 150 km. */
+	double First = 0.12;
+	double Amp = 0.08;
+	int32 Octaves = 6;
+	/** How hard the land's slope steers the gullies, over the first gullies' own walls' slope; under what share of that
+	 *  slope they fade (a summit, a valley's floor). */
+	double Steer = 1.0;
+	double Fade = 0.3;
+	/** Each octave's depth over the last's: at a half, each laid as steep walls as the last, and the slopes under a kilometre
+	 *  read as smooth beside the wrinkled ridges they replaced; at 0.65, a sixth of the ground up close stood over 45
+	 *  degrees. */
+	double Gain = 0.6;
+	/** How steep the slope each octave runs down must be, over the octave's own walls' slope, before it is had in full:
+	 *  where the coarser octaves' gullies bottom out or crest, that slope passes through nothing and its way turns at once,
+	 *  and an octave run down it turned as fast, standing up in knife-edges. */
+	double Settle = 0.5;
+	/** How much of the coarser octaves' walls' slope the finer run down (with the range's): with all of it, the finer
+	 *  branched off down the coarser ones' walls but turned as fast as that slope does where it passes through nothing,
+	 *  in knife-edges up to 50 m in 10 m; with two fifths, they still branch, and the land turns hardly sharper than
+	 *  without them (with half, the finer octaves at 0.6 stood up to 30 m in 10 m in places). */
+	double Branch = 0.4;
 };
 
 /** The small valleys' erosion filter's settings (the lab tries it; the game keeps it off). */
@@ -229,6 +269,8 @@ namespace SlonkTerrain
 {
 	/** The erosion filter's settings in force (FGullyTune). */
 	SLONK_API extern FGullyTune GGullyTune;
+	/** The mountains' settings in force (FMountainTune). */
+	SLONK_API extern FMountainTune GMountainTune;
 
 	/**
 	 * The field has two stages, the way Outerra layers fractal detail over its elevation model. The structure is

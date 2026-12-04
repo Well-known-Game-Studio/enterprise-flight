@@ -423,7 +423,9 @@ bool FSlonkFloraSpeciesTest::RunTest(const FString& Parameters)
 	Coloured.Species[Slot::Warm2].Own = FLinearColor(0.6f, 0.1f, 0.5f);
 	Coloured.Species[Slot::Warm2].OwnShare = 1.f;
 	int32 Chunks = 0, Beyond = 0, Moved = 0, First = 0, Second = 0, SameNear = 0, Neighbours = 0, Kept = 0, Looked = 0, NotScaled = 0, Warm = 0, CrcMoved = 0, CrcSame = 0, CrcTried = 0;
-	for (const FVector& Dir : Woods(P, 14))
+	// 48 chunks: the stands are some 600 m across and a chunk 310 m, so one chunk's trees are anywhere from a third to
+	// all of them beside their own species, and only many hold the share steady (to about 2.5%, where 8 left it 6%).
+	for (const FVector& Dir : Woods(P, 80))
 	{
 		int32 Face; int64 X, Y;
 		if (!UPlanetTerrainComponent::ChunkAt(Dir, D, Face, X, Y)) { continue; }
@@ -498,15 +500,19 @@ bool FSlonkFloraSpeciesTest::RunTest(const FString& Parameters)
 			CrcSame += A == UPlanetTerrainComponent::ChunkBuildCrcForTest(P, LivingWith(Two), Face, D, X, Y) ? 1 : 0;
 			CrcMoved += A != UPlanetTerrainComponent::ChunkBuildCrcForTest(P, LivingWith(Coloured), Face, D, X, Y) ? 1 : 0;
 		}
-		if (Chunks >= 8) { break; }
+		if (Chunks >= 48) { break; }
 	}
-	AddInfo(FString::Printf(TEXT("%d wooded chunks: %d lowland trees of the first species and %d of the second; %d of %d nearest neighbours of a tree's own species; %d of %d trees found again on the finer chunks in their slots; %d trees half as tall again"),
-		Chunks, First, Second, SameNear, Neighbours, Kept, Looked, Warm));
+	// Trees of the same two shares mixed at random would stand beside their own species this often.
+	const double Mixed = (FMath::Square((double)First) + FMath::Square((double)Second)) / FMath::Max(FMath::Square((double)First + Second), 1.0);
+	const double Same = (double)SameNear / FMath::Max(Neighbours, 1);
+	AddInfo(FString::Printf(TEXT("%d wooded chunks: %d lowland trees of the first species and %d of the second; %d of %d nearest neighbours of a tree's own species (%.1f%%, %.1f%% if mixed at random); %d of %d trees found again on the finer chunks in their slots; %d trees half as tall again"),
+		Chunks, First, Second, SameNear, Neighbours, 100.0 * Same, 100.0 * Mixed, Kept, Looked, Warm));
 	if (!TestTrue(TEXT("found wooded chunks"), Chunks >= 4)) { return true; }
 	TestEqual(TEXT("the Earth's flora fills no slot beyond its four roles"), Beyond, 0);
 	TestEqual(TEXT("a second species moves no plant: each role's trees are shared between its two"), Moved, 0);
 	TestTrue(TEXT("both of a role's species grow"), First > (First + Second) / 8 && Second > (First + Second) / 8);
-	TestTrue(TEXT("in stands: a tree's nearest neighbour is mostly its own species"), Neighbours > 100 && SameNear > Neighbours * 7 / 10);
+	// Stands give about 72% (71% on the land without the mountains' gullies), random mixing about 52%.
+	TestTrue(TEXT("in stands: a tree's nearest neighbour is mostly its own species, well over as often as a random mix"), Neighbours > 10000 && Same > 0.65 && Same > Mixed + 0.1);
 	TestTrue(TEXT("a tree is of the same species on the finer chunks"), Looked > 50 && Kept >= Looked * 85 / 100);
 	TestTrue(TEXT("a species' own height scales its trees and moves none"), Warm > 20 && NotScaled == 0);
 	TestEqual(TEXT("the same chunk builds the same every time"), CrcSame, CrcTried);

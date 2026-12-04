@@ -1449,18 +1449,26 @@ int32 FLandModel::DrainageAbout(const FVector& DirIn, FVector OutMid[4], FVector
 	const int32 I0 = FMath::FloorToInt32(X), J0 = FMath::FloorToInt32(Y);
 	const double Fx = X - I0, Fy = Y - J0;
 	auto DirOfCell = [this](int32 C) { const int32 NN = N * N, Fc = C / NN, Rr = C - Fc * NN; return CellDir(Fc, Rr % N, Rr / N); };
+	// (Where three faces meet, the cell past the face's corner on both ways is none: CellOff stands one of the two side
+	// cells in for it, a different one from each face, so the frames' weights changed from one face to the next. Its weight
+	// goes to the other three alike, which comes to the same from either face along the edges they share, and to none of
+	// it where it fades out, at the corner cell's middle lines.)
+	auto Off = [this](int32 K) { return K < 0 || K >= N; };
+	double Spare = 0.0;
+	for (int32 Dj = 0; Dj <= 1; ++Dj) { for (int32 Di = 0; Di <= 1; ++Di) { if (Off(I0 + Di) && Off(J0 + Dj)) { Spare = (Di ? Fx : 1.0 - Fx) * (Dj ? Fy : 1.0 - Fy); } } }
 	int32 Count = 0;
 	for (int32 Dj = 0; Dj <= 1; ++Dj)
 	{
 		for (int32 Di = 0; Di <= 1; ++Di)
 		{
+			if (Off(I0 + Di) && Off(J0 + Dj)) { continue; }
 			const int32 C = CellOff(F, I0 + Di, J0 + Dj);
 			const FVector Mid = DirOfCell(C);
 			const int32 R = DownOf(C);
 			FVector Way = FVector::ZeroVector;
 			if (R >= 0) { Way = DirOfCell(R) - Mid; Way = (Way - Mid * FVector::DotProduct(Way, Mid)).GetSafeNormal(1.0e-30); }
 			OutMid[Count] = Mid; OutWay[Count] = Way;
-			OutWeight[Count] = (Di ? Fx : 1.0 - Fx) * (Dj ? Fy : 1.0 - Fy);
+			OutWeight[Count] = (Di ? Fx : 1.0 - Fx) * (Dj ? Fy : 1.0 - Fy) + Spare / 3.0;
 			++Count;
 		}
 	}
@@ -2131,6 +2139,8 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 	Worn->DeltaStep = M.DeltaStep; Worn->RadiusCm = M.RadiusCm; Worn->bAnyDelta = M.bAnyDelta;
 	FPlanetTerrainParams Pd = P;
 	Pd.Land = Worn;
+	// (Without the small valleys and the ranges' gullies, which are let out about the rivers.)
+	Pd.bSmallValleys = false;
 	auto DryAt = [&Pd](const FVector& D) { return FMath::Max(SlonkTerrain::SampleStructure(Pd, D, 0.0).HeightCm, 0.0); };
 	auto DirOf = [&M, N](int32 X) { const int32 NN = N * N, Fc = X / NN, Rr = X - Fc * NN; return M.CellDir(Fc, Rr % N, Rr / N); };
 	auto IsRiverCell = [&M](int32 X) { return X >= 0 && (M.RiverBits[X >> 6] & (1ull << (X & 63))) != 0; };
@@ -2377,9 +2387,6 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 	// (And the level of the lowest lake whose water its course is in, in each of its eight pieces: the river no higher there.)
 	TArray<double> InCap;
 	InCap.Init(TNumericLimits<double>::Max(), NR * 8);
-	// (A reach's fall over the chord between its cell's middle and where it runs, as WaterAt reads it: for the greater
-	// river's floor where a stream joins it.)
-	auto FallOfReach = [&M, &DirOf](int32 C) { const int32 R = M.DownOf(C); return R < 0 ? 0.0 : FMath::Max((double)M.Surface[C] - (double)M.Surface[R], 0.0) / FMath::Max(FMath::Acos(FMath::Clamp(FVector::DotProduct(DirOf(C), M.NextPoint(C)), -1.0, 1.0)) * M.RadiusCm, 1.0); };
 	// (Across its whole floodplain, however narrow WaterAt draws its floor where it runs steeply: the least land beside a
 	// river is looked for as widely as before.)
 	auto PlainOf = [&M](int32 C)
@@ -2524,9 +2531,17 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 		const int32 Up = M.UpOf(R), RR = M.DownOf(R);
 		struct FMainPt { FVector P; double Level, Plain, Bank; };
 		TArray<FMainPt, TInlineAllocator<66>> Main;
-		auto Add = [&](int32 X, double T, double Lv, double Qx)
+		// (A reach's fall over the chord between its cell's middle and where it runs, from the levels the cells are fitted
+		// to (WaterAt reads the carved levels, not those the carve began from); and its flow and fall along it as WaterAt
+		// has them: toward the next reach's where it is that reach's main stem, so its floor widens as WaterAt's does.)
+		auto FallOfReach = [&](int32 X) { const int32 Y = M.DownOf(X); return Y < 0 ? 0.0 : FMath::Max(LevelOf(X) - LevelOf(Y), 0.0) / FMath::Max(FMath::Acos(FMath::Clamp(FVector::DotProduct(DirOf(X), M.NextPoint(X)), -1.0, 1.0)) * M.RadiusCm, 1.0); };
+		auto Add = [&](int32 X, double T, double Lv)
 		{
-			Main.Add({ M.RiverPoint(X, T), Lv, LandValleyFloorCm(LandRiverWidthCm(Qx), FallOfReach(X)), 0.3 * LandRiverDepthCm(Qx) + 30.0 });
+			const int32 Y = M.DownOf(X);
+			const bool bStemX = Y >= 0 && M.DownOf(Y) >= 0 && M.UpOf(Y) == X && M.IsRiver(Y);
+			const double Qx = FMath::Lerp(M.DischargeM3s(X), bStemX ? M.DischargeM3s(Y) : M.DischargeM3s(X), T);
+			const double Fx = FMath::Lerp(FallOfReach(X), bStemX ? FallOfReach(Y) : FallOfReach(X), T);
+			Main.Add({ M.RiverPoint(X, T), Lv, LandValleyFloorCm(LandRiverWidthCm(Qx), Fx), 0.3 * LandRiverDepthCm(Qx) + 30.0 });
 		};
 		// (Up's reach is R's main stem, which this pass never lowers: its land is read as it stands.)
 		if (Up >= 0 && IsRiverCell(Up))
@@ -2540,10 +2555,10 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 				const double T = s / 32.0;
 				const int32 Upto = FMath::Min(FMath::RoundToInt32(T * nu), nu);
 				for (; ju <= Upto; ++ju) { Least = FMath::Min(Least, (double)BareLand[First[iu] + ju]); }
-				Add(Up, T, bHeld ? LevelOf(Up) : FMath::Max(Least, Node[R]), FMath::Lerp(M.DischargeM3s(Up), M.DischargeM3s(R), T));
+				Add(Up, T, bHeld ? LevelOf(Up) : FMath::Max(Least, Node[R]));
 			}
 		}
-		if (RR >= 0) { for (int32 s = 0; s <= 32; ++s) { Add(R, s / 32.0, Node[R], M.DischargeM3s(R)); } }
+		if (RR >= 0) { for (int32 s = 0; s <= 32; ++s) { Add(R, s / 32.0, Node[R]); } }
 		if (Main.Num() == 0) { return; }
 		const double BankS = 0.3 * LandRiverDepthCm(M.DischargeM3s(C)) + 30.0;
 		const int32 n = Num[i];
@@ -3287,6 +3302,8 @@ namespace
 		Worn->DeltaStep = M.DeltaStep; Worn->RadiusCm = M.RadiusCm; Worn->bAnyDelta = M.bAnyDelta;
 		FPlanetTerrainParams Pd = P;
 		Pd.Land = Worn;
+		// (Without the small valleys and the ranges' gullies, as the carve.)
+		Pd.bSmallValleys = false;
 		Floods.Reset();
 		Floods.SetNum(Own.Num());
 		ParallelFor(Own.Num(), [&](int32 Id) { LandFloodLake(M, Pd, Points, Comp, Id, Own[Id], Level[Id], Floods[Id]); }, EParallelForFlags::BackgroundPriority);

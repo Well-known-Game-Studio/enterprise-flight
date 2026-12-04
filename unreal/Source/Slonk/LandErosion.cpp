@@ -183,6 +183,9 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 	Sea.SetNumZeroed(NC); Glacier.SetNumZeroed(NC);
 	const bool bSnow = P.SnowlineCm > 0.0 && P.Solvent <= (uint8)ESolvent::Methane;
 	const float Floor = (float)(Set.MaxCut * P.ReliefCm * 0.01);
+	// (The field as the model was built from it: without the small valleys and the ranges' gullies.)
+	FPlanetTerrainParams Pf = P;
+	Pf.bSmallValleys = false;
 	ParallelFor(6 * N, [&](int32 Row)
 	{
 		const int32 F = Row / N, J = Row % N;
@@ -194,7 +197,7 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 			H[C] = G;
 			Sea[C] = M.Ground0[C] < 0.f ? 1 : 0;
 			// Rain by the field's own moisture (its wet margins and dry interiors), a little everywhere.
-			const float Wet = bWet ? M.Wet[C] : SlonkTerrain::SampleStructure(P, D, CellCm).Wet;
+			const float Wet = bWet ? M.Wet[C] : SlonkTerrain::SampleStructure(Pf, D, CellCm).Wet;
 			Rain[C] = 0.15f + FMath::Clamp(Wet, 0.f, 1.f);
 			const ERock Rk = (ERock)M.Rock[C];
 			K[C] = Set.Rate * (1.15f - SlonkLand::Traits(Rk).Hardness) * SlonkLand::SolventStrength(P, Rk);

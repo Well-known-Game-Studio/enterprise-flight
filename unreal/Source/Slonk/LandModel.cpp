@@ -322,16 +322,20 @@ TSharedRef<FLandModel, ESPMode::ThreadSafe> SlonkLand::Build(const FPlanetTerrai
 	L.Ground0.SetNumZeroed(6 * L.N * L.N);
 	L.Wet.SetNumZeroed(6 * L.N * L.N);
 	// Each cell's structure read at the cell's own size, so the noise finer than it does not alias into its rock (the
-	// canyons' walls and the plateaus' tops still do: their masks are worked out whole at every scale).
+	// canyons' walls and the plateaus' tops still do: their masks are worked out whole at every scale). Read without the
+	// small valleys and the ranges' gullies, as the carve reads it: with them, a model whose cells are finer than the
+	// ranges' ridges' floor (an Earth's at 1,024 a face) lost a ridge octave the carve's land keeps.
 	const double CellCm = P.RadiusCm * UE_DOUBLE_PI / (2.0 * L.N);
-	ParallelFor(6 * L.N, [&L, &P, CellCm](int32 Row)
+	FPlanetTerrainParams Pf = P;
+	Pf.bSmallValleys = false;
+	ParallelFor(6 * L.N, [&L, &Pf, CellCm](int32 Row)
 	{
 		const int32 F = Row / L.N, J = Row % L.N;
 		for (int32 I = 0; I < L.N; ++I)
 		{
 			const FVector D = L.CellDir(F, I, J);
-			const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(P, D, CellCm);
-			L.Rock[L.Index(F, I, J)] = (uint8)SlonkLand::RockAt(P, D, S);
+			const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(Pf, D, CellCm);
+			L.Rock[L.Index(F, I, J)] = (uint8)SlonkLand::RockAt(Pf, D, S);
 			L.Ground0[L.Index(F, I, J)] = (float)S.HeightCm;
 			L.Wet[L.Index(F, I, J)] = S.Wet;
 		}
@@ -348,6 +352,7 @@ void SlonkLand::RockShares(const FPlanetTerrainParams& P, int32 Samples, float O
 	// (Read off the land as the field makes it, as a model's rock was laid: what has worn it since moves no rock.)
 	FPlanetTerrainParams Bare = P;
 	Bare.Land.Reset();
+	Bare.bSmallValleys = false;
 	int32 Land = 0;
 	for (int32 i = 0; i < Ns; ++i)
 	{

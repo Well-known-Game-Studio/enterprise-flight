@@ -596,15 +596,15 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 	// A world with no climate of its own (strangeness 0: the home system, the charted neighbours) is the world it always
 	// was, bit for bit: every field of the samples of six kinds of world at three levels of detail, and everything a
 	// chunk build makes (the drawn ground, its attributes, the forest's cover, the rocks and plants), against hashes taken
-	// before the climate axis was added.
+	// before the climate axis was added (taken again when the ranges were worn into gullies, 2026-12-03).
 	struct FWorld { const TCHAR* Name; FPlanetTerrainParams P; uint32 Golden[3]; };
 	const FWorld Worlds[] = {
-		{ TEXT("Earth-like"), EarthLike(6371.0), { 0xf58fa661u, 0xc880ab9eu, 0xd1ad6fbbu } },
-		{ TEXT("desert"), DesertLike(6371.0), { 0xdb6ff17eu, 0xa672dc69u, 0x0af11a45u } },
-		{ TEXT("ocean"), OceanLike(), { 0x702e32ccu, 0x49ce7b9cu, 0xf72ff131u } },
-		{ TEXT("ice"), IceLike(), { 0x0bfaa6d1u, 0x4afff9aeu, 0xdc231971u } },
-		{ TEXT("lava"), LavaLike(), { 0xb87a6896u, 0x25a3e4c0u, 0xb756a9d0u } },
-		{ TEXT("Mars"), MarsLike(), { 0x81055d1cu, 0x6786104du, 0x79007037u } },
+		{ TEXT("Earth-like"), EarthLike(6371.0), { 0x50a3d8c7u, 0x9ec881ecu, 0x1f4aec28u } },
+		{ TEXT("desert"), DesertLike(6371.0), { 0x1009695bu, 0x884b4b48u, 0x0af11a45u } },
+		{ TEXT("ocean"), OceanLike(), { 0x5e726141u, 0x153fff52u, 0x92913edeu } },
+		{ TEXT("ice"), IceLike(), { 0xc3aa9ba8u, 0x2379c9f5u, 0x25a9999eu } },
+		{ TEXT("lava"), LavaLike(), { 0xdedfcf70u, 0x86aed853u, 0xb756a9d0u } },
+		{ TEXT("Mars"), MarsLike(), { 0xe20603f3u, 0xcffdc2f3u, 0x79007037u } },
 	};
 	const double Levels[3] = { 0.0, 2.0e4, 2.0e6 };
 	for (const FWorld& W : Worlds)
@@ -616,7 +616,7 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 			TestEqual(FString::Printf(TEXT("the %s world's field at %.0f cm is as it was"), W.Name, Levels[L]), Crc, W.Golden[L]);
 		}
 	}
-	const uint32 GoldenChunks_[] = { 0x222ab2f2u, 0xe1ff6c7eu, 0x820c2b4bu, 0xcde25a2eu, 0xf7ef04abu, 0x10e116c0u, 0x2c68b675u, 0xec783430u };
+	const uint32 GoldenChunks_[] = { 0x222ab2f2u, 0xe1ff6c7eu, 0x820c2b4bu, 0xcde25a2eu, 0x5a5258c1u, 0xc21510a2u, 0xe7378413u, 0xb1ae3deau };
 	const TArray<FGoldenChunk> Chunks = GoldenChunks();
 	TestEqual(TEXT("the golden chunks"), Chunks.Num(), (int32)UE_ARRAY_COUNT(GoldenChunks_));
 	for (int32 i = 0; i < Chunks.Num() && i < (int32)UE_ARRAY_COUNT(GoldenChunks_); ++i)
@@ -1160,6 +1160,111 @@ bool FSlonkTerrainMountainsReliefTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("the tallest ground of the %.0f km world reaches 55%% of its relief"), Km), Best >= P.ReliefCm * 0.55);
 		TestTrue(FString::Printf(TEXT("and is in its mountains (bare rock), on the %.0f km world"), Km), TopRock > 0.5f);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainMountainGulliesTest, "Slonk.Terrain.MountainGullies", SLONK_TEST_FLAGS)
+bool FSlonkTerrainMountainGulliesTest::RunTest(const FString& Parameters)
+{
+	// The ranges worn into gullies (FMountainTune), on an Earth's ranges at 40 places where a range is two thirds of
+	// itself or more: the slope they are steered by is the range's (against its height's own change as far to either side
+	// as they read it, a quarter of the ridges' floor: at most 5 degrees apart at the median, 15 at the 90th centile, where
+	// it climbs 1 in 20 or more); they are there (at
+	// half the places and more, 20 m and more off the land without them); the ranges' ground stands as a high range's
+	// (its median slope over 60 m between 15 and 35 degrees, under 2% of it over 60); and along eight lines across each
+	// place at 10 m, the land turns between steps (its second difference) no sharper with them than without, but for a margin
+	// (at the 99.9th centile within half again, at the most within three times and 5 m): they had stood up in knife-edges
+	// and cliffs hundreds of metres high where their way down turned at once.
+	const FPlanetTerrainParams P = EarthLike(6371.0);
+	const FMountainTune Was = SlonkTerrain::GMountainTune;
+	TArray<FVector> Places;
+	for (int32 i = 0; i < 40000 && Places.Num() < 40; ++i)
+	{
+		const FVector D = Fibonacci(i * 7919 % 40000, 40000);
+		const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(P, D, 2.0e4);
+		if (!S.bWater && S.Mountain > 0.45f && S.HeightCm > 5.0e4) { Places.Add(D); }
+	}
+	TArray<double> Ang, Deg, Turn, TurnOff;
+	int32 Moved = 0;
+	for (const FVector& C : Places)
+	{
+		const FVector E1 = FVector::CrossProduct(FMath::Abs(C.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector, C).GetSafeNormal(), E2 = FVector::CrossProduct(C, E1);
+		auto At = [&](double X, double Y) { return (C + (E1 * X + E2 * Y) / P.RadiusCm).GetSafeNormal(); };
+		// (The way it is steered against the range's own change.)
+		{
+			const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(P, C, 2.0e4);
+			auto Hm = [&](const FVector& D) { return (double)SlonkTerrain::SampleStructure(P, D, 2.0e4).Mountain * 0.65 * P.ReliefCm; };
+			const double Hs = 0.25 * Was.Floor * P.RadiusCm / FMath::Max((double)P.ContinentScale, 0.1) / 40.0;
+			const FVector Fd = E1 * ((Hm(At(Hs, 0.0)) - Hm(At(-Hs, 0.0))) / (2.0 * Hs)) + E2 * ((Hm(At(0.0, Hs)) - Hm(At(0.0, -Hs))) / (2.0 * Hs));
+			const FVector A = (FVector)S.MountainSlope;
+			if (Fd.Size() > 0.05 && !A.IsNearlyZero()) { Ang.Add(FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(A.GetSafeNormal(), Fd.GetSafeNormal()), -1.0, 1.0)))); }
+		}
+		// (Its slopes, over a square 6 km across every 60 m.)
+		for (int32 j = 1; j < 100; j += 2)
+		{
+			for (int32 i = 1; i < 100; i += 2)
+			{
+				const double X = (i - 50) * 6000.0, Y = (j - 50) * 6000.0;
+				const double H = SlonkTerrain::SampleStructure(P, At(X, Y), 1.2e4).HeightCm;
+				const double Hx = SlonkTerrain::SampleStructure(P, At(X + 6000.0, Y), 1.2e4).HeightCm, Hy = SlonkTerrain::SampleStructure(P, At(X, Y + 6000.0), 1.2e4).HeightCm;
+				if (H > 0.0) { Deg.Add(FMath::RadiansToDegrees(FMath::Atan(FMath::Sqrt(FMath::Square(Hx - H) + FMath::Square(Hy - H)) / 6000.0))); }
+			}
+		}
+		// (Along eight lines 3 km long at 10 m, 750 m apart, with the gullies and without.)
+		for (int32 Pass = 0; Pass < 2; ++Pass)
+		{
+			SlonkTerrain::GMountainTune.bFilter = Pass == 0 ? Was.bFilter : false;
+			TArray<double>& Into = Pass == 0 ? Turn : TurnOff;
+			for (int32 Li = 0; Li < 8; ++Li)
+			{
+				double Hp = 0.0, Hpp = 0.0;
+				int32 Run = 0;
+				for (int32 q = 0; q < 300; ++q)
+				{
+					const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(P, At((q - 150) * 1000.0, (Li - 3.5) * 7.5e4), 2000.0);
+					if (S.bWater || S.HeightCm <= 1.0e4) { Run = 0; continue; }
+					if (++Run >= 3) { Into.Add(FMath::Abs(S.HeightCm - 2.0 * Hp + Hpp) / 100.0); }
+					Hpp = Hp; Hp = S.HeightCm;
+				}
+			}
+		}
+		SlonkTerrain::GMountainTune = Was;
+		FMountainTune Off = Was; Off.bFilter = false;
+		SlonkTerrain::GMountainTune = Off;
+		const double Without = SlonkTerrain::SampleStructure(P, C, 2.0e4).HeightCm;
+		SlonkTerrain::GMountainTune = Was;
+		Moved += FMath::Abs(SlonkTerrain::SampleStructure(P, C, 2.0e4).HeightCm - Without) > 2000.0 ? 1 : 0;
+	}
+	SlonkTerrain::GMountainTune = Was;
+	// (What they cost a sample on the ranges, at 20 m: 20,000 samples about the places on one thread, the best of two, with
+	// them and without. Reported, not held to.)
+	double Sink = 0.0, BestOn = 1.0e30, BestOff = 1.0e30;
+	for (int32 k = 0; k < 4; ++k)
+	{
+		SlonkTerrain::GMountainTune.bFilter = k % 2 == 0 ? Was.bFilter : false;
+		const double T0 = FPlatformTime::Seconds();
+		for (int32 i = 0; i < 20000; ++i)
+		{
+			const FVector& C = Places[i % Places.Num()];
+			const FVector E1 = FVector::CrossProduct(FMath::Abs(C.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector, C).GetSafeNormal();
+			Sink += SlonkTerrain::Sample(P, (C + E1 * ((i / Places.Num()) * 1000.0 / P.RadiusCm)).GetSafeNormal(), 2000.0).HeightCm;
+		}
+		(k % 2 == 0 ? BestOn : BestOff) = FMath::Min(k % 2 == 0 ? BestOn : BestOff, FPlatformTime::Seconds() - T0);
+	}
+	SlonkTerrain::GMountainTune = Was;
+	AddInfo(FString::Printf(TEXT("20,000 samples on the ranges: %.3f s with the gullies, %.3f s without (%+.0f%%; checksum %.0f)"), BestOn, BestOff, (BestOn / FMath::Max(BestOff, 1.0e-9) - 1.0) * 100.0, Sink));
+	Ang.Sort(); Deg.Sort(); Turn.Sort(); TurnOff.Sort();
+	auto Ct = [](const TArray<double>& V, double Q) { return V.Num() ? V[FMath::Clamp((int32)(Q * V.Num()), 0, V.Num() - 1)] : 0.0; };
+	int32 Over60 = 0;
+	for (const double Dg : Deg) { Over60 += Dg > 60.0 ? 1 : 0; }
+	const double Share60 = Deg.Num() ? (double)Over60 / Deg.Num() : 1.0;
+	AddInfo(FString::Printf(TEXT("%d places: steered %.1f / %.1f degrees off the range's own way down (median / 90th, of %d); %d moved 20 m and more; slopes %.1f degrees at the median, %.2f%% over 60; the land's turn between 10 m steps %.2f / %.2f m with the gullies, %.2f / %.2f without (99.9th / most)"),
+		Places.Num(), Ct(Ang, 0.5), Ct(Ang, 0.9), Ang.Num(), Moved, Ct(Deg, 0.5), Share60 * 100.0, Ct(Turn, 0.999), Turn.Num() ? Turn.Last() : 0.0, Ct(TurnOff, 0.999), TurnOff.Num() ? TurnOff.Last() : 0.0));
+	TestTrue(TEXT("forty places on the ranges"), Places.Num() == 40);
+	TestTrue(TEXT("the gullies steered down the range"), Ang.Num() >= 20 && Ct(Ang, 0.5) < 5.0 && Ct(Ang, 0.9) < 15.0);
+	TestTrue(TEXT("the gullies there"), Moved >= Places.Num() / 2);
+	TestTrue(TEXT("a high range's slopes"), Ct(Deg, 0.5) > 15.0 && Ct(Deg, 0.5) < 35.0 && Share60 < 0.02);
+	TestTrue(TEXT("no knife-edge or cliff the land without them has not"), Turn.Num() > 1000 && Ct(Turn, 0.999) <= 1.5 * Ct(TurnOff, 0.999) + 1.0 && (Turn.Num() ? Turn.Last() : 0.0) <= 3.0 * (TurnOff.Num() ? TurnOff.Last() : 0.0) + 5.0);
 	return true;
 }
 
