@@ -1337,15 +1337,21 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 			const int32 C = Scatter(Kc * 13 + 7);
 			const FVector D = M->CellDir(C / (N * N), C % N, (C % (N * N)) / N);
 			if (FMath::Abs(D.Z) > 0.75) { continue; }
-			const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(WetV, D, 0.0);
-			if (A.bWater || A.HeightCm <= 0.0 || A.Mountain < 0.05f) { continue; }
+			// (Dry land picked by the land without them, so a bank they cut under the water is counted, not passed over.)
 			SlonkTerrain::GMountainTune = NoGullies;
 			const FPlanetTerrainSample B = SlonkTerrain::SampleStructure(WetV, D, 0.0);
 			SlonkTerrain::GMountainTune = MtnWas;
+			if (B.bWater || B.HeightCm <= 0.0 || B.Mountain < 0.05f) { continue; }
+			const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(WetV, D, 0.0);
 			++Places;
 			const FLandWater Lw = M->WaterAt(D, 0.0, SlonkTerrain::SampleStructure(Dry, D, 0.0).HeightCm);
 			if (Lw.Banks > 0.99f) { ++OnPlain; const double Dm = FMath::Abs(A.HeightCm - B.HeightCm); PlainMost = FMath::Max(PlainMost, Dm); PlainMoved += Dm > 100.0 ? 1 : 0; }
-			if (Lw.ShoreCm > 0.0 && B.HeightCm > Lw.ShoreCm) { ++ByWater; const double Du = Lw.ShoreCm - A.HeightCm; UnderMost = FMath::Max(UnderMost, Du); UnderWater += Du > 100.0 ? 1 : 0; }
+			if (Lw.ShoreCm > 0.0 && B.HeightCm > Lw.ShoreCm)
+			{
+				++ByWater; const double Du = Lw.ShoreCm - A.HeightCm; UnderMost = FMath::Max(UnderMost, Du); UnderWater += Du > 100.0 ? 1 : 0;
+				if (Du > 100.0) { UE_LOG(LogTemp, Display, TEXT("GULLY-UNDER at dir:%.6f,%.6f,%.6f: %.1f m under the water beside it (%.0f m; lake %.2f, shore %.2f, banks %.2f); with the gullies %s at %.0f m (water %.0f m), without %.0f m"),
+					D.X, D.Y, D.Z, Du / 100.0, Lw.ShoreCm / 100.0, Lw.Lake, Lw.ShoreW, Lw.Banks, A.bWater ? TEXT("water") : TEXT("dry"), A.HeightCm / 100.0, A.WaterCm / 100.0, B.HeightCm / 100.0); }
+			}
 		}
 		SlonkTerrain::GMountainTune = MtnWas;
 		AddInfo(FString::Printf(TEXT("the ranges' gullies, at %d places on the ranges: of %d on a river's floodplain, %d moved 1 m and more (the most %.2f m); of %d beside water, %d cut 1 m and more under it (the most %.1f m)"),

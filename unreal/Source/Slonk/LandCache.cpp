@@ -118,6 +118,8 @@ uint64 SlonkLand::Fingerprint(const FPlanetTerrainParams& P, int32 N, const FEro
 	// the land the settings say), the grid, the wear's settings and the model's version.
 	FPlanetTerrainParams Bare = P;
 	Bare.Land.Reset();
+	// (As the model is built: without the small valleys and the ranges' gullies.)
+	Bare.bSmallValleys = false;
 	TArray<uint8> Buf;
 	FMemoryWriter W(Buf);
 	uint32 Version = LandCacheVersion, Field = SlonkTerrain::FieldVersion;

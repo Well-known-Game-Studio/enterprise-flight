@@ -634,11 +634,14 @@ namespace SlonkTerrain
 			const double SlopeScale = 0.65 * MtnMask * P.ReliefCm / RangeRidgeCm;
 			Mtn = FMath::Pow(ErodedRidged(QW * 40.0 + FVector(3.0, 71.0, 0.0), Dir, OctavesFor(RangeRidgeCm, MinWavelengthCm, 14, 2.1), 14, 2.1, 0.5, 0.9, SlopeScale, MountainErode), 1.3);
 			MtnCoarse = Mtn;
-			if (bGullies && MtnFloorCm > MinWavelengthCm)
+			// (Only where the gullies are laid: not on the copies the land model, its carve and its floods read, which leave
+			// them out; the range's slope only where the first of them is fine enough for the sample to have.)
+			const bool bLaid = bGullies && P.bSmallValleys;
+			if (bLaid && MtnFloorCm > MinWavelengthCm)
 			{
 				MtnCoarse = FMath::Pow(ErodedRidged(QW * 40.0 + FVector(3.0, 71.0, 0.0), Dir, OctavesFor(RangeRidgeCm, MtnFloorCm, 14, 2.1), 14, 2.1, 0.5, 0.9, SlopeScale, MountainErode), 1.3);
 			}
-			if (bGullies)
+			if (bLaid && MinWavelengthCm < MTn.First * RangeRidgeCm)
 			{
 				// (The range's slope, cm over cm across the ground, as the gullies are steered by: its height, MtnMask Mtn 0.65 of
 				// the relief, a quarter of its floor to either side along two ways across the ground, so the slope eases through
@@ -1023,7 +1026,7 @@ namespace SlonkTerrain
 			const double HillAmp = (0.01 + 0.02 * Rocky) * (0.3 + 0.7 * Land) * (1.0 - Banks);
 			H += D * HillAmp;
 			// (On the ranges, these finer than the ridges' floor too: the gullies take their place.)
-			if (bGullies && MtnFloorCm > MinWavelengthCm && MtnMask * Mtn > 0.05)
+			if (bGullies && P.bSmallValleys && MtnFloorCm > MinWavelengthCm && MtnMask * Mtn > 0.05)
 			{
 				const double Dc = FbmN(QW * 60.0 + FVector(0.0, 0.0, 41.0), OctavesFor(DetailLambda, MtnFloorCm, 8, 2.0), 2.0, 0.5 + 0.12 * Rocky);
 				MtnFine += (D - Dc) * HillAmp * SmoothStep(0.05, 0.3, MtnMask * Mtn);
@@ -1060,7 +1063,7 @@ namespace SlonkTerrain
 		// where the ground is level, in place of the ranges' finer ridges. Their depth a share of the relief by how much of
 		// the land is a range; none on the field's own canyon floors; eased in over the field's first 100 m above the sea
 		// (its own height, before the land model's change, so a change raises the land by itself everywhere); never under the
-		// sea. Before the land model's valleys are cut, which shape what the gullies leave into their floodplains and walls
+		// sea, nor by a lake more than half the land's height over it. Before the land model's valleys are cut, which shape what the gullies leave into their floodplains and walls
 		// as they do any land (laid after them, the gullies stood up hundreds of metres at a narrow floodplain's edge, where
 		// they faded in over a few tens of metres). Not where the small valleys are left out (FPlanetTerrainParams::
 		// bSmallValleys): the carve fits the rivers to the land as the model has it, its copy without them. ----
@@ -1102,7 +1105,19 @@ namespace SlonkTerrain
 					Mask = (1.0 - FMath::Pow(1.0 - Mask, 1.5)) * FMath::Max(1.0 - (FMath::Sqrt(Cg * Cg + 0.0025) - 0.05), 0.0);
 					Amp *= MTn.Gain; Lambda *= 0.5;
 				}
-				HeightCm = FMath::Max(HeightCm + Sum - Fade * MtnFine * P.ReliefCm, FMath::Min(HeightCm, 50.0));
+				double Change = Sum - Fade * MtnFine * P.ReliefCm;
+				// (By a lake of the land model's, no more than half the land's height over its water: cut under it, the lake
+				// stood in the gullies by its shore, its arms hundreds of metres deep where the model has it dry.)
+				if (Change < 0.0 && P.Land.IsValid() && P.Land->HasWater())
+				{
+					double LakeLevel = 0.0;
+					const double LakeMask = P.Land->LakeMaskAt(Dir, &LakeLevel);
+					if (LakeMask > 0.0 && HeightCm > LakeLevel)
+					{
+						Change = FMath::Lerp(Change, FMath::Max(Change, -0.5 * (HeightCm - LakeLevel)), SmoothStep(0.0, FLandModel::LakeEdge, LakeMask));
+					}
+				}
+				HeightCm = FMath::Max(HeightCm + Change, FMath::Min(HeightCm, 50.0));
 			}
 		}
 		// Its lakes and rivers, where the model holds them (FLandModel::WaterAt), as fine as the sample asked: the valleys
