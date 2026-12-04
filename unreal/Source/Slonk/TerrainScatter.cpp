@@ -132,14 +132,21 @@ namespace
 namespace SlonkScatter
 {
 	/** The settlements near a chunk, as circles the scatter keeps out of, and the ways the terrain paints round them
-	 *  (the roads between them, a grown town's outer ring ways). */
+	 *  (the roads between them, a grown town's outer ring ways); and the roads that run on between settlements far from
+	 *  any town that is built. */
 	struct FKeepOut
 	{
 		TArray<TPair<FVector, double>> Towns;
 		TArray<FTownSite> Sites;
+		bool bRoads = false;
 		FPlanetTerrainParams Params;
 		FCivilization Civ;
-		void Build(const FPlanetTerrainParams& P, const FCivilization& People, const SlonkScatter::FChunkGrid& G) { BuildAround(P, People, G.Origin, G.EdgeCm * 0.75); }
+		/** A chunk's: its settlements, and the roads that may cross it (out to 50 m past it, past a giant's foot). */
+		void Build(const FPlanetTerrainParams& P, const FCivilization& People, const SlonkScatter::FChunkGrid& G)
+		{
+			BuildAround(P, People, G.Origin, G.EdgeCm * 0.75);
+			bRoads = SlonkCities::RoadMayComeWithin(P, Civ, G.Origin, G.EdgeCm * 0.75 + 5000.0);
+		}
 		/** The settlements within a reach of a place (planet-local cm), the nearest 64. */
 		void BuildAround(const FPlanetTerrainParams& P, const FCivilization& People, const FVector& CentreLocalCm, double ReachCm)
 		{
@@ -166,6 +173,29 @@ namespace SlonkScatter
 		bool OnWay(const FVector& Up) const { return SlonkCities::PaintedWayCm(Params, Civ, Up) < 200.0; }
 		/** Or within a distance of one: a giant's foot is metres across. */
 		bool WayWithin(const FVector& Up, double Cm) const { return SlonkCities::PaintedWayCm(Params, Civ, Up) < Cm; }
+		/** On a road the material draws on a spot's ground, or within a distance of one, where no settlement is near: the
+		 *  road shows where the drawn ground will take it, read as the material reads it (the vertices' slope, wetness and
+		 *  geology across the drawn triangle, as the pixel sees them: the triangle's own face and the field's bilinear
+		 *  values could cross the cutoff the other way on uneven ground). */
+		bool OnDrawnRoad(const FChunkFrame& F, const FSpot& Sp, double Cm) const
+		{
+			if (!bRoads) { return false; }
+			double Slope = 0.0, Wet = 0.0, Geo = 0.0;
+			for (int32 c = 0; c < 3; ++c)
+			{
+				const int32 k = Sp.Vk[c];
+				Slope += Sp.Vw[c] * F.VertexSlope(k);
+				Wet += Sp.Vw[c] * F.G.Samples[k].Wet;
+				Geo += Sp.Vw[c] * F.G.Samples[k].Geo;
+			}
+			if (SlonkCities::RoadShows(Params, Civ, Slope, Wet, Geo) < 0.3) { return false; }
+			return SlonkCities::PaintedRoadWithin(Params, Civ, Sp.Up, Cm);
+		}
+		/** Kept out: a town's ground (bPlant: but for its parks) or a way near a settlement, a drawn road elsewhere. */
+		bool Keeps(const FChunkFrame& F, const FSpot& Sp, double R, bool bPlant, double WayCm) const
+		{
+			return Towns.Num() > 0 ? Contains(Sp.Up, R, bPlant) || WayWithin(Sp.Up, WayCm) : OnDrawnRoad(F, Sp, WayCm);
+		}
 	};
 }
 
@@ -796,7 +826,7 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 			// In a settlement's clearing a tree thins out as the material clears the canopy's colour there, so the two part
 			// at the same edge (the same draw, so a tree outside every clearing stands where it did).
 			if (Cl.Kind == EClass::Tree && S.bCities && Draw >= Density * (1.0 - SlonkCities::ClearingAt(P, ClearCiv, Sp.Up))) { continue; }
-			if (KeepOut.Towns.Num() > 0 && (KeepOut.Contains(Sp.Up, R, !bRock) || KeepOut.OnWay(Sp.Up))) { continue; }
+			if (KeepOut.Keeps(F, Sp, R, !bRock, 200.0)) { continue; }
 			// Nothing grows or lies in a giant's foot.
 			if (Feet.Num() > 0 && InGiantFoot(Sp.Up)) { continue; }
 			// No loose rock lies on a strange world's own geology (a boulder stood out of a spire's side as readily as
@@ -929,7 +959,7 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 			if (bInMark) { continue; }
 			FSpot Sp;
 			if (!F.SpotAt(St.U, St.V, Sp)) { continue; }
-			if (KeepOut.Towns.Num() > 0 && (KeepOut.Contains(Sp.Up, R, false) || KeepOut.WayWithin(Sp.Up, 200.0 + St.FootCm))) { continue; }
+			if (KeepOut.Keeps(F, Sp, R, false, 200.0 + St.FootCm)) { continue; }
 			const FFloraSpecies& Kind = S.Flora.Species[St.Slot];
 			const double Seed = D.Next();
 			const double H = St.HeightCm;
@@ -1084,7 +1114,7 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 			if (KeepDraw >= ShrubKeepHere) { continue; }
 			FDraw D(Mix64(KeyHash ^ 0x6a09e667f3bcc909ULL));
 			if (D.Next() >= S.Life * S.Density * SmoothStep(0.25, 0.55, Zone)) { continue; }
-			if (KeepOut.Towns.Num() > 0 && (KeepOut.Contains(Sp.Up, R, true) || KeepOut.OnWay(Sp.Up))) { continue; }
+			if (KeepOut.Keeps(F, Sp, R, true, 200.0)) { continue; }
 			if (Feet.Num() > 0 && InGiantFoot(Sp.Up)) { continue; }
 			// Which of the world's bushes: its one, or by stands where it has two.
 			int32 Slot = SlonkFlora::Slot::Bush;
@@ -1207,7 +1237,7 @@ void SlonkScatter::PlaceMotes(const FPlanetTerrainParams& P, const FScatterSetti
 		if (S.bCities)
 		{
 			const FKeepOut& KeepOut = KeepOutHere.Get(P, S.People, G);
-			if (KeepOut.Towns.Num() > 0 && (KeepOut.Contains(Sp.Up, R, true) || KeepOut.OnWay(Sp.Up))) { continue; }
+			if (KeepOut.Keeps(F, Sp, R, true, 200.0)) { continue; }
 		}
 		const double Seed = D.Next();
 		// A cloud 6 to 9 m across over its cell, standing on the drawn ground and level with it, turned. The turn is

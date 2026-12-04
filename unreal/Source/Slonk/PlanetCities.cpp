@@ -1306,6 +1306,85 @@ double SlonkCities::PaintedWayCm(const FPlanetTerrainParams& P, const FCivilizat
 	return PaintedClearance(P, Civ, PaintAt(P, Civ, Dir), Dir);
 }
 
+double SlonkCities::PaintedRoadCm(const FPlanetTerrainParams& P, const FCivilization& Civ, const FVector& Dir)
+{
+	const FPaint S = PaintAt(P, Civ, Dir);
+	return S.bRoad ? RoadCurveCm(Dir, S, Civ.Ways(), P.RadiusCm) : 1.0e9;
+}
+
+double SlonkCities::RoadShows(const FPlanetTerrainParams& P, const FCivilization& Civ, double DrawnSlope, double Wet, double Geo)
+{
+	// terrain_material.py's road: (1 - saturate(slope * 8)) * saturate((wet - SettleWet + 0.1) * 5) * (1 - geoBuilt),
+	// SettleWet the people's WetMin (no lower than -1), geoBuilt the world's geology there where it has one.
+	const double SettleWet = FMath::Max((double)Civ.WetMin, -1.0);
+	const double GeoBuilt = P.Geology != EGeology::None ? FMath::SmoothStep(0.02, 0.1, Geo) : 0.0;
+	return (1.0 - FMath::Clamp(DrawnSlope * 8.0, 0.0, 1.0)) * FMath::Clamp((Wet - SettleWet + 0.1) * 5.0, 0.0, 1.0) * (1.0 - GeoBuilt);
+}
+
+bool SlonkCities::PaintedRoadWithin(const FPlanetTerrainParams& P, const FCivilization& Civ, const FVector& Dir, double Cm)
+{
+	// The road at a point runs between its two nearest town points, as PaintAt finds them, where both are lived at (and
+	// neither one a people who do not pave would sooner build into a cliff). Its curve taken right up to its towns is
+	// no further off than the road PaintAt paints, which is cut out of the town at its near end and runs nowhere a
+	// city's ground is, or the settlement weight is low: so a point far off that curve is far off any road.
+	FVector A, B; uint32 HA = 0, HB = 0;
+	if (NearestPoints(Dir, P.RadiusCm, 2, A, HA, B, HB) < 2) { return false; }
+	const EWayStyle Style = Civ.Ways();
+	if (!KeptOf(Civ, HA) || !KeptOf(Civ, HB) || (Style != EWayStyle::Grid && (LikesCliffOf(Civ, HA) || LikesCliffOf(Civ, HB)))) { return false; }
+	FPaint S;
+	S.bRoad = true; S.A = A; S.B = B; S.HA = HA; S.HB = HB;
+	if (RoadCurveCm(Dir, S, Style, P.RadiusCm) >= Cm) { return false; }
+	return PaintedRoadCm(P, Civ, Dir) < Cm;
+}
+
+bool SlonkCities::RoadMayComeWithin(const FPlanetTerrainParams& P, const FCivilization& Civ, const FVector& CentreLocalCm, double ReachCm)
+{
+	// A road runs between the two nearest town points of a place on it, both among the 27 cells round its nearest cell
+	// corner (NearestPoints): each within two and a half cells of it each way, near the surface, and the two within
+	// 3 sqrt(3) cells of each other. Between them it keeps within 0.15 of their distance apart of the straight line (the
+	// grown S-curve's 0.12 is the most it wanders), out to its half-width (4.5 m at the most). So a road near here runs
+	// between two of the town points round the reach that are lived at (and neither one a people who do not pave would
+	// sooner build into a cliff), and whose line passes that close.
+	const double R = P.RadiusCm, Cell = LevelCm[2];
+	const FVector Up = CentreLocalCm.GetSafeNormal(), X = Up * R;
+	const bool bGrid = Civ.Ways() == EWayStyle::Grid;
+	// The ground's tilt across the reach: how far it moves a point's height off the surface and its offset across it.
+	const double Far = ReachCm + 2.5 * UE_DOUBLE_SQRT_3 * Cell;
+	const double Tilt = Far * Far / R + 1000.0;
+	FVector E = FVector::CrossProduct(FVector::ZAxisVector, Up);
+	E = E.SizeSquared() > 1e-12 ? E.GetUnsafeNormal() : FVector::XAxisVector;
+	const FVector N = FVector::CrossProduct(Up, E);
+	const FVector Q = X / Cell - FVector(0.5, 0.5, 0.5);
+	const FIntVector Base(FMath::FloorToInt32(Q.X), FMath::FloorToInt32(Q.Y), FMath::FloorToInt32(Q.Z));
+	const int32 Span = FMath::CeilToInt32(ReachCm / Cell) + 4;
+	const double MaxApart = 3.0 * UE_DOUBLE_SQRT_3 * Cell;
+	TArray<FVector2D, TInlineAllocator<128>> Pts;
+	for (int32 dz = -Span; dz <= Span; ++dz)
+	for (int32 dy = -Span; dy <= Span; ++dy)
+	for (int32 dx = -Span; dx <= Span; ++dx)
+	{
+		const FIntVector C = Base + FIntVector(dx, dy, dz);
+		const uint32 H = CellHash(C, LevelSalt(2));
+		if ((H >> 30) >= LevelKeep[2] || !KeptOf(Civ, H) || (!bGrid && LikesCliffOf(Civ, H))) { continue; }
+		const FVector Rel = (FVector(C) + Jitter(H) + FVector(0.5, 0.5, 0.5)) * Cell - X;
+		if (FMath::Abs(FVector::DotProduct(Rel, Up)) > Cell * 0.9 + Tilt) { continue; }
+		const FVector2D T(FVector::DotProduct(Rel, E), FVector::DotProduct(Rel, N));
+		if (T.SizeSquared() > Far * Far) { continue; }
+		// Against every point found before it: the first pair whose road may pass within the reach settles it.
+		for (const FVector2D& O : Pts)
+		{
+			const FVector2D Ab = T - O;
+			const double L2 = Ab.SizeSquared();
+			if (L2 > MaxApart * MaxApart) { continue; }
+			const double L = FMath::Sqrt(L2);
+			const double U = L2 > 1.0 ? FMath::Clamp(FVector2D::DotProduct(-O, Ab) / L2, 0.0, 1.0) : 0.0;
+			if ((O + Ab * U).Size() - 0.15 * L - 450.0 - Tilt <= ReachCm) { return true; }
+		}
+		Pts.Add(T);
+	}
+	return false;
+}
+
 FString SlonkCities::DescribePaint(const FPlanetTerrainParams& P, const FCivilization& Civ, const FVector& Dir)
 {
 	const FPaint S = PaintAt(P, Civ, Dir);
