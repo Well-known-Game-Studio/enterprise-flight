@@ -7668,7 +7668,7 @@ bool FSlonkFaunaEarthGoldenTest::RunTest(const FString& Parameters)
 	// (The jellies are a strange world's, at 0.6: their share of the cells is one of the kinds' draws, which come from a
 	// stream of their own since they stopped following the genome's. This test, run on that code, gave 1546 of them and
 	// the CRC below; everything of the Earth's is as it was.)
-	TestTrue(TEXT("groups of every kind to hold"), Flocks.Num() == 434 && Herds.Num() == 432 && Leapers.Num() == 30 && Jellies.Num() == 1546);
+	TestTrue(TEXT("groups of every kind to hold"), Flocks.Num() == 443 && Herds.Num() == 393 && Leapers.Num() == 30 && Jellies.Num() == 1546);
 	// As they were before the species and the alien plans came (this test, run on that code, gave these; the flocks', herds',
 	// jellies' and a herd's steps taken again when the ranges were worn into gullies, 2026-12-03, which moved the ground
 	// they are placed on and stand on).
@@ -7677,11 +7677,11 @@ bool FSlonkFaunaEarthGoldenTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("the Earth fish's mesh as it was"), MeshCrc[2], 0xc1e84ec9u);
 	TestEqual(TEXT("a jelly's mesh as it was"), MeshCrc[3], 0x0c84f68du);
 	TestEqual(TEXT("every world's profile at strangeness 0 as it was"), ProfileCrc, 0xae201e53u);
-	TestEqual(TEXT("the Earth-like world's flocks as they were"), FlockCrc, 0x6d32eb10u);
-	TestEqual(TEXT("its herds as they were"), HerdCrc, 0x70f1415au);
+	TestEqual(TEXT("the Earth-like world's flocks as they were"), FlockCrc, 0x05e38c09u);
+	TestEqual(TEXT("its herds as they were"), HerdCrc, 0x8fb80809u);
 	TestEqual(TEXT("its leapers as they were"), LeaperCrc, 0xcd898b04u);
-	TestEqual(TEXT("a strange world's jellies as they were"), JellyCrc, 0x9295758du);
-	TestEqual(TEXT("a herd stepped as it was"), StepCrc, 0xed9f86b5u);
+	TestEqual(TEXT("a strange world's jellies as they were"), JellyCrc, 0xa98d479du);
+	TestEqual(TEXT("a herd stepped as it was"), StepCrc, 0x00a33f86u);
 	TestEqual(TEXT("the walker branch's copy as it was, for the Earth grazer's rig"), MotionCrc, 0x433b0e77u);
 	// The alien wings and fish came into the fliers' part and the leaper branch: their copies for a bird and an Earth fish
 	// (WingForm and FishForm 0) as they were before (this test, run on that code, gave these), so the CRC lines of those

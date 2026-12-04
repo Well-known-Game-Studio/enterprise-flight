@@ -230,16 +230,19 @@ struct FMountainTune
 	 *  slope they fade (a summit, a valley's floor). */
 	double Steer = 1.0;
 	double Fade = 0.3;
-	/** Each octave's depth over the last's. */
-	double Gain = 0.5;
+	/** Each octave's depth over the last's: at a half, each laid as steep walls as the last, and the slopes under a kilometre
+	 *  read as smooth beside the wrinkled ridges they replaced; at 0.65, a sixth of the ground up close stood over 45
+	 *  degrees. */
+	double Gain = 0.6;
 	/** How steep the slope each octave runs down must be, over the octave's own walls' slope, before it is had in full:
 	 *  where the coarser octaves' gullies bottom out or crest, that slope passes through nothing and its way turns at once,
 	 *  and an octave run down it turned as fast, standing up in knife-edges. */
 	double Settle = 0.5;
 	/** How much of the coarser octaves' walls' slope the finer run down (with the range's): with all of it, the finer
 	 *  branched off down the coarser ones' walls but turned as fast as that slope does where it passes through nothing,
-	 *  in knife-edges up to 50 m in 10 m; with half, they still branch, and the land turns no sharper than without them. */
-	double Branch = 0.5;
+	 *  in knife-edges up to 50 m in 10 m; with two fifths, they still branch, and the land turns hardly sharper than
+	 *  without them (with half, the finer octaves at 0.6 stood up to 30 m in 10 m in places). */
+	double Branch = 0.4;
 };
 
 /** The small valleys' erosion filter's settings (the lab tries it; the game keeps it off). */

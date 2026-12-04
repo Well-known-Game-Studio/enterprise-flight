@@ -599,12 +599,12 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 	// before the climate axis was added (taken again when the ranges were worn into gullies, 2026-12-03).
 	struct FWorld { const TCHAR* Name; FPlanetTerrainParams P; uint32 Golden[3]; };
 	const FWorld Worlds[] = {
-		{ TEXT("Earth-like"), EarthLike(6371.0), { 0x6040376bu, 0x4ee2b4a2u, 0x1f4aec28u } },
-		{ TEXT("desert"), DesertLike(6371.0), { 0x4a53fedbu, 0x6f197aa7u, 0x0af11a45u } },
-		{ TEXT("ocean"), OceanLike(), { 0xc0df1877u, 0x5217acdcu, 0x92913edeu } },
-		{ TEXT("ice"), IceLike(), { 0x1848bfb7u, 0x3b3531b5u, 0x25a9999eu } },
-		{ TEXT("lava"), LavaLike(), { 0xecd50beau, 0xa695718bu, 0xb756a9d0u } },
-		{ TEXT("Mars"), MarsLike(), { 0xb7a13137u, 0x8cb8a66eu, 0x79007037u } },
+		{ TEXT("Earth-like"), EarthLike(6371.0), { 0x8c8208ddu, 0x580b46d4u, 0x1f4aec28u } },
+		{ TEXT("desert"), DesertLike(6371.0), { 0xaec31773u, 0x0b9163d2u, 0x0af11a45u } },
+		{ TEXT("ocean"), OceanLike(), { 0xd0582132u, 0x78ec1c85u, 0x92913edeu } },
+		{ TEXT("ice"), IceLike(), { 0x5bb3b9d3u, 0x08a70af6u, 0x25a9999eu } },
+		{ TEXT("lava"), LavaLike(), { 0x2feca384u, 0x47116882u, 0xb756a9d0u } },
+		{ TEXT("Mars"), MarsLike(), { 0x1a8bf55fu, 0x6a7f9273u, 0x79007037u } },
 	};
 	const double Levels[3] = { 0.0, 2.0e4, 2.0e6 };
 	for (const FWorld& W : Worlds)
@@ -616,7 +616,7 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 			TestEqual(FString::Printf(TEXT("the %s world's field at %.0f cm is as it was"), W.Name, Levels[L]), Crc, W.Golden[L]);
 		}
 	}
-	const uint32 GoldenChunks_[] = { 0x222ab2f2u, 0xe1ff6c7eu, 0x820c2b4bu, 0xcde25a2eu, 0xd780fb7au, 0x11f3c56au, 0x1683dda7u, 0x45a600c6u };
+	const uint32 GoldenChunks_[] = { 0x222ab2f2u, 0xe1ff6c7eu, 0x820c2b4bu, 0xcde25a2eu, 0x5a5258c1u, 0xc21510a2u, 0x2d33815bu, 0xb1ae3deau };
 	const TArray<FGoldenChunk> Chunks = GoldenChunks();
 	TestEqual(TEXT("the golden chunks"), Chunks.Num(), (int32)UE_ARRAY_COUNT(GoldenChunks_));
 	for (int32 i = 0; i < Chunks.Num() && i < (int32)UE_ARRAY_COUNT(GoldenChunks_); ++i)
