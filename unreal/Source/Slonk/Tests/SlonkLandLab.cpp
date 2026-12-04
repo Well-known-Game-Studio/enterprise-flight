@@ -842,56 +842,6 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 					Pl.Dir = FVector(FCString::Atod(*X[0]), FCString::Atod(*X[1]), FCString::Atod(*X[2])).GetSafeNormal();
 				}
 				else { continue; }
-				// (With "gline:x0,y0,x1,y1,n" words: along each line (km about the place), the land with the ranges' gullies and
-				// without, and the ranges' slope (across, along the line's frame), logged.)
-				for (const FString& Wg : W)
-				{
-					if (!Wg.StartsWith(TEXT("gline:"))) { continue; }
-					TArray<FString> X;
-					Wg.Mid(6).ParseIntoArray(X, TEXT(","));
-					if (X.Num() != 5) { continue; }
-					const FVector Eg1 = FVector::CrossProduct(FMath::Abs(Pl.Dir.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, Pl.Dir).GetSafeNormal(), Eg2 = FVector::CrossProduct(Pl.Dir, Eg1);
-					const int32 Ns = FMath::Clamp(FCString::Atoi(*X[4]), 2, 400);
-					FString Row;
-					for (int32 q = 0; q < Ns; ++q)
-					{
-						const double U = q / (Ns - 1.0), Xk = FMath::Lerp(FCString::Atod(*X[0]), FCString::Atod(*X[2]), U), Yk = FMath::Lerp(FCString::Atod(*X[1]), FCString::Atod(*X[3]), U);
-						const FVector D = (Pl.Dir + (Eg1 * Xk + Eg2 * Yk) * (1.0e5 / P.RadiusCm)).GetSafeNormal();
-						const FPlanetTerrainSample On = SlonkTerrain::SampleStructure(Wet, D, 2000.0);
-						const FMountainTune Was = SlonkTerrain::GMountainTune;
-						SlonkTerrain::GMountainTune.bFilter = false;
-						const FPlanetTerrainSample Off = SlonkTerrain::SampleStructure(Wet, D, 2000.0);
-						SlonkTerrain::GMountainTune = Was;
-						const FVector Sl = (FVector)On.MountainSlope;
-						Row += FString::Printf(TEXT(" [%.2f: %.1f/%.1f g(%.3f,%.3f) m%.3f h%.2f%s]"), U, On.HeightCm / 100.0, Off.HeightCm / 100.0, FVector::DotProduct(Sl, Eg1), FVector::DotProduct(Sl, Eg2), On.Mountain, On.Held, On.bWater ? TEXT(" w") : TEXT(""));
-					}
-					UE_LOG(LogTemp, Display, TEXT("LAB-GLINE %s:%s"), *Wg, *Row);
-				}
-				// (With "sline:x0,y0,x1,y1,n" words: along each line, the land's height, its snowline and band, and its snow with
-				// where it lies by the gullies and the sun and without (FMountainTune::SnowLie), logged.)
-				for (const FString& Ws : W)
-				{
-					if (!Ws.StartsWith(TEXT("sline:"))) { continue; }
-					TArray<FString> X;
-					Ws.Mid(6).ParseIntoArray(X, TEXT(","));
-					if (X.Num() != 5) { continue; }
-					const FVector Es1 = FVector::CrossProduct(FMath::Abs(Pl.Dir.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, Pl.Dir).GetSafeNormal(), Es2 = FVector::CrossProduct(Pl.Dir, Es1);
-					const int32 Ns = FMath::Clamp(FCString::Atoi(*X[4]), 2, 400);
-					FString Row;
-					for (int32 q = 0; q < Ns; ++q)
-					{
-						const double U = q / (Ns - 1.0), Xk = FMath::Lerp(FCString::Atod(*X[0]), FCString::Atod(*X[2]), U), Yk = FMath::Lerp(FCString::Atod(*X[1]), FCString::Atod(*X[3]), U);
-						const FVector D = (Pl.Dir + (Es1 * Xk + Es2 * Yk) * (1.0e5 / P.RadiusCm)).GetSafeNormal();
-						const FPlanetTerrainSample On = SlonkTerrain::SampleStructure(Wet, D, 2000.0);
-						const FMountainTune Was = SlonkTerrain::GMountainTune;
-						SlonkTerrain::GMountainTune.SnowLie = 0.0;
-						const FPlanetTerrainSample Off = SlonkTerrain::SampleStructure(Wet, D, 2000.0);
-						SlonkTerrain::GMountainTune = Was;
-						const double Line = SlonkTerrain::SnowlineCm(Wet, D);
-						Row += FString::Printf(TEXT(" [%.2f: %.0f m, line %.0f band %.0f, ice %.2f/%.2f%s]"), U, On.HeightCm / 100.0, Line / 100.0, SlonkTerrain::SnowBandCm(Line) / 100.0, On.Ice, Off.Ice, On.bWater ? TEXT(" w") : TEXT(""));
-					}
-					UE_LOG(LogTemp, Display, TEXT("LAB-SLINE %s:%s"), *Ws, *Row);
-				}
 				// (With "probe" after it: the river cells within two cells, logged.)
 				if (W.Num() > 3 && W[3] == TEXT("probe"))
 				{
@@ -974,6 +924,62 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 					else if (Kk == TEXT("msettle")) { Pl.Mtn.Settle = V; } else if (Kk == TEXT("mbranch")) { Pl.Mtn.Branch = V; }
 					else if (Kk == TEXT("mwamp")) { Pl.Mtn.WallAmp = V; } else if (Kk == TEXT("mwfirst")) { Pl.Mtn.WallFirst = V; }
 					else if (Kk == TEXT("mwoct")) { Pl.Mtn.WallOctaves = (int32)V; } else if (Kk == TEXT("msnow")) { Pl.Mtn.SnowLie = V; }
+				}
+				// (The probes along lines, with the place's own mountains' settings, as it is drawn.)
+				{
+					const FMountainTune PlaceWas = SlonkTerrain::GMountainTune;
+					if (Pl.bMtn) { SlonkTerrain::GMountainTune = Pl.Mtn; }
+					// (With "gline:x0,y0,x1,y1,n" words: along each line (km about the place), the land with the ranges' gullies and
+					// without, and the ranges' slope (across, along the line's frame), logged.)
+					for (const FString& Wg : W)
+					{
+						if (!Wg.StartsWith(TEXT("gline:"))) { continue; }
+						TArray<FString> X;
+						Wg.Mid(6).ParseIntoArray(X, TEXT(","));
+						if (X.Num() != 5) { continue; }
+						const FVector Eg1 = FVector::CrossProduct(FMath::Abs(Pl.Dir.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, Pl.Dir).GetSafeNormal(), Eg2 = FVector::CrossProduct(Pl.Dir, Eg1);
+						const int32 Ns = FMath::Clamp(FCString::Atoi(*X[4]), 2, 400);
+						FString Row;
+						for (int32 q = 0; q < Ns; ++q)
+						{
+							const double U = q / (Ns - 1.0), Xk = FMath::Lerp(FCString::Atod(*X[0]), FCString::Atod(*X[2]), U), Yk = FMath::Lerp(FCString::Atod(*X[1]), FCString::Atod(*X[3]), U);
+							const FVector D = (Pl.Dir + (Eg1 * Xk + Eg2 * Yk) * (1.0e5 / P.RadiusCm)).GetSafeNormal();
+							const FPlanetTerrainSample On = SlonkTerrain::SampleStructure(Wet, D, 2000.0);
+							const FMountainTune Was = SlonkTerrain::GMountainTune;
+							SlonkTerrain::GMountainTune.bFilter = false;
+							const FPlanetTerrainSample Off = SlonkTerrain::SampleStructure(Wet, D, 2000.0);
+							SlonkTerrain::GMountainTune = Was;
+							const FVector Sl = (FVector)On.MountainSlope;
+							Row += FString::Printf(TEXT(" [%.2f: %.1f/%.1f g(%.3f,%.3f) m%.3f h%.2f%s]"), U, On.HeightCm / 100.0, Off.HeightCm / 100.0, FVector::DotProduct(Sl, Eg1), FVector::DotProduct(Sl, Eg2), On.Mountain, On.Held, On.bWater ? TEXT(" w") : TEXT(""));
+						}
+						UE_LOG(LogTemp, Display, TEXT("LAB-GLINE %s:%s"), *Wg, *Row);
+					}
+					// (With "sline:x0,y0,x1,y1,n" words: along each line, the land's height, its snowline and band, and its snow with
+					// where it lies by the gullies and the sun and without (FMountainTune::SnowLie), logged.)
+					for (const FString& Ws : W)
+					{
+						if (!Ws.StartsWith(TEXT("sline:"))) { continue; }
+						TArray<FString> X;
+						Ws.Mid(6).ParseIntoArray(X, TEXT(","));
+						if (X.Num() != 5) { continue; }
+						const FVector Es1 = FVector::CrossProduct(FMath::Abs(Pl.Dir.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, Pl.Dir).GetSafeNormal(), Es2 = FVector::CrossProduct(Pl.Dir, Es1);
+						const int32 Ns = FMath::Clamp(FCString::Atoi(*X[4]), 2, 400);
+						FString Row;
+						for (int32 q = 0; q < Ns; ++q)
+						{
+							const double U = q / (Ns - 1.0), Xk = FMath::Lerp(FCString::Atod(*X[0]), FCString::Atod(*X[2]), U), Yk = FMath::Lerp(FCString::Atod(*X[1]), FCString::Atod(*X[3]), U);
+							const FVector D = (Pl.Dir + (Es1 * Xk + Es2 * Yk) * (1.0e5 / P.RadiusCm)).GetSafeNormal();
+							const FPlanetTerrainSample On = SlonkTerrain::SampleStructure(Wet, D, 2000.0);
+							const FMountainTune Was = SlonkTerrain::GMountainTune;
+							SlonkTerrain::GMountainTune.SnowLie = 0.0;
+							const FPlanetTerrainSample Off = SlonkTerrain::SampleStructure(Wet, D, 2000.0);
+							SlonkTerrain::GMountainTune = Was;
+							const double Line = SlonkTerrain::SnowlineCm(Wet, D);
+							Row += FString::Printf(TEXT(" [%.2f: %.0f m, line %.0f band %.0f, ice %.2f/%.2f%s]"), U, On.HeightCm / 100.0, Line / 100.0, SlonkTerrain::SnowBandCm(Line) / 100.0, On.Ice, Off.Ice, On.bWater ? TEXT(" w") : TEXT(""));
+						}
+						UE_LOG(LogTemp, Display, TEXT("LAB-SLINE %s:%s"), *Ws, *Row);
+					}
+					SlonkTerrain::GMountainTune = PlaceWas;
 				}
 				// (With "mtn" after it, the place drawn only so.)
 				if (W.Contains(TEXT("mtn")) && !W.Contains(TEXT("tile")))
