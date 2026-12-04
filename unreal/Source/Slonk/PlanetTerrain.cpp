@@ -1365,14 +1365,15 @@ namespace SlonkTerrain
 			const double Lean = RangeGrad.Size();
 			if (Lean > 1.0e-6)
 			{
-				// (The way away from the sun at noon across the ground: the nearer pole, or on a locked world away from its star.)
+				// (The way away from the sun at noon across the ground, as long as it leans off the vertical: the nearer pole, faded out
+				// over the tropics, where the noon sun stands high and the side it stands on changes at the equator (at full
+				// strength either side of it, the snow had a straight seam along it); on a locked world away from its star, coming to
+				// nothing under the star and at the middle of its far side.)
 				const FVector Away = P.Climate == EClimateModel::Locked ? -P.ClimateAxis : FVector(0.0, 0.0, Dir.Z >= 0.0 ? 1.0 : -1.0);
-				const FVector Shade = Away - Dir * FVector::DotProduct(Away, Dir);
-				if (Shade.SizeSquared() > 1.0e-8)
-				{
-					const double Facing = FVector::DotProduct(-RangeGrad / Lean, Shade.GetUnsafeNormal());
-					Shift += 0.7 * Band * Facing * SmoothStep(0.05, 0.3, Lean) * (1.0 - SmoothStep(0.5 * MTn.First * RangeRidgeCm, MTn.First * RangeRidgeCm, MinWavelengthCm));
-				}
+				FVector Shade = Away - Dir * FVector::DotProduct(Away, Dir);
+				if (P.Climate != EClimateModel::Locked) { Shade *= SmoothStep(0.0, 0.3, FMath::Abs(Dir.Z)); }
+				const double Facing = FVector::DotProduct(-RangeGrad / Lean, Shade);
+				Shift += 0.7 * Band * Facing * SmoothStep(0.05, 0.3, Lean) * (1.0 - SmoothStep(0.5 * MTn.First * RangeRidgeCm, MTn.First * RangeRidgeCm, MinWavelengthCm));
 			}
 			Shift += 0.6 * Band * Noise3(Dir * (R / 6.0e4) + P.Seed * 3.1 + FVector(2.9, 6.3, 4.4)) * (1.0 - SmoothStep(3.0e4, 6.0e4, MinWavelengthCm));
 			return FMath::Clamp(Shift, -2.0 * Band, 2.0 * Band) * MTn.SnowLie;

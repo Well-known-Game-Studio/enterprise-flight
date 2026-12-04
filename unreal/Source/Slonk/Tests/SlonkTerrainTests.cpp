@@ -599,10 +599,10 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 	// before the climate axis was added (taken again when the ranges were worn into gullies, 2026-12-03).
 	struct FWorld { const TCHAR* Name; FPlanetTerrainParams P; uint32 Golden[3]; };
 	const FWorld Worlds[] = {
-		{ TEXT("Earth-like"), EarthLike(6371.0), { 0xf656c15bu, 0x383d9870u, 0x1f4aec28u } },
-		{ TEXT("desert"), DesertLike(6371.0), { 0x9c86f492u, 0x04c4d681u, 0x0af11a45u } },
+		{ TEXT("Earth-like"), EarthLike(6371.0), { 0xdc257edau, 0x124e27f1u, 0x1f4aec28u } },
+		{ TEXT("desert"), DesertLike(6371.0), { 0x2cf1668au, 0xb4b34499u, 0x0af11a45u } },
 		{ TEXT("ocean"), OceanLike(), { 0x5e726141u, 0x153fff52u, 0x92913edeu } },
-		{ TEXT("ice"), IceLike(), { 0x3c693232u, 0xdcba606fu, 0x25a9999eu } },
+		{ TEXT("ice"), IceLike(), { 0xca6a46bfu, 0x2ab914e2u, 0x25a9999eu } },
 		{ TEXT("lava"), LavaLike(), { 0xdedfcf70u, 0x86aed853u, 0xb756a9d0u } },
 		{ TEXT("Mars"), MarsLike(), { 0xe20603f3u, 0xcffdc2f3u, 0x79007037u } },
 	};
@@ -1275,9 +1275,9 @@ bool FSlonkTerrainSnowLiesTest::RunTest(const FString& Parameters)
 	// Where the snow lies on the ranges about their snowline: deeper in the gullies than on the ribs between them (where the
 	// gullies take the land down 20 m and more against where they raise it as much, a tenth more snow on the mean), longer
 	// on the faces turned from the sun than on those turned to it where the range leans 1 in 5 and more (a tenth more), as
-	// much snow on the whole as by height alone (within 0.05 of cover: it moves the snow, it does not add it), and the land as
-	// the land model reads it (without the small valleys and the gullies) with the snow as it was: by its height and the
-	// snowline alone.
+	// much snow on the whole as by height alone (within 0.05 of cover: it moves the snow, it does not add it), no seam where
+	// the sun's side changes at the equator, and the land as the land model reads it (without the small valleys and the
+	// gullies) with the snow as it was: by its height and the snowline alone.
 	const FPlanetTerrainParams P = EarthLike(6371.0);
 	FPlanetTerrainParams Bare = P; Bare.bSmallValleys = false;
 	const FMountainTune Was = SlonkTerrain::GMountainTune;
@@ -1337,6 +1337,26 @@ bool FSlonkTerrainSnowLiesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("more snow in the gullies than on the ribs"), Gm >= Rm + 0.1);
 	TestTrue(TEXT("more snow on the faces turned from the sun"), Sm >= Um + 0.1);
 	TestTrue(TEXT("as much snow on the whole as by height alone"), FMath::Abs(SnowOn - SnowPlain) < 0.05 * FMath::Max(SnowSeen, 1));
+	// (Across the equator, where the side the noon sun stands on changes: on the same Earth with its snowline at 1.5 km, so
+	// its ranges there carry snow, the snow at 20,000 places along the equator on the ranges, a hair either side of it (about
+	// 1.3 m apart), within 0.05 of cover of each other: at full strength either side, the way it lies by the sun flipped there
+	// in a straight seam.)
+	{
+		FPlanetTerrainParams Low = P; Low.SnowlineCm = 1.5e5;
+		double Jump = 0.0;
+		int32 Pairs = 0;
+		for (int32 i = 0; i < 20000; ++i)
+		{
+			const double Lon = UE_DOUBLE_TWO_PI * i / 20000.0;
+			const FVector A = FVector(FMath::Cos(Lon), FMath::Sin(Lon), 1.0e-7).GetSafeNormal(), B = FVector(FMath::Cos(Lon), FMath::Sin(Lon), -1.0e-7).GetSafeNormal();
+			const FPlanetTerrainSample Sa = SlonkTerrain::SampleStructure(Low, A, 2.0e4), Sb = SlonkTerrain::SampleStructure(Low, B, 2.0e4);
+			if (Sa.bWater || Sb.bWater || Sa.Mountain < 0.1f || FMath::Max(Sa.Ice, Sb.Ice) < 0.02f) { continue; }
+			++Pairs;
+			Jump = FMath::Max(Jump, (double)FMath::Abs(Sa.Ice - Sb.Ice));
+		}
+		AddInfo(FString::Printf(TEXT("across the equator: %d snowy places on the ranges, the snow either side of it %.3f apart at the most"), Pairs, Jump));
+		TestTrue(TEXT("no seam in the snow along the equator"), Pairs > 20 && Jump < 0.05);
+	}
 	TestEqual(TEXT("the land as the model reads it keeps its snow by height alone"), BareOff, 0);
 	return true;
 }
