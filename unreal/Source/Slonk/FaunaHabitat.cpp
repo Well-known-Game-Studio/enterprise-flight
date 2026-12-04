@@ -2186,6 +2186,20 @@ namespace
 	{
 		return (Up - East * SlopeE - North * SlopeN).GetSafeNormal();
 	}
+	/** A herd frame's x on a plane of normal Z: its east laid on the plane, turned about Z by Twist. */
+	FVector PlaneX(const FVector& East, const FVector& Z, double Twist)
+	{
+		const FVector E = (East - Z * FVector::DotProduct(East, Z)).GetSafeNormal();
+		return E * FMath::Cos(Twist) + FVector::CrossProduct(Z, E) * FMath::Sin(Twist);
+	}
+	/** The Twist (PlaneX) on a plane of normal Z of a frame (its x and z) carried onto it by the least turn between their
+	 *  normals. */
+	double CarriedTwist(const FVector& East, const FVector& Z, const FVector& FromX, const FVector& FromZ)
+	{
+		const FVector E = (East - Z * FVector::DotProduct(East, Z)).GetSafeNormal();
+		const FVector C = FQuat::FindBetweenNormals(FromZ, Z).RotateVector(FromX);
+		return FMath::Atan2(FVector::DotProduct(FVector::CrossProduct(E, C), Z), FVector::DotProduct(E, C));
+	}
 	/** The grid's node m (HerdData's order: row by row from the most negative y, the corners left out) as (i, j). */
 	FIntPoint GroundNodeAt(int32 M)
 	{
@@ -2210,7 +2224,8 @@ namespace
 	}
 }
 
-void SlonkFauna::SampleHerdGround(const FFaunaGroup& G, double RadiusCm, const FVector& GroundPos, TFunctionRef<double(const FVector&)> HeightAt, FHerdGround& Out)
+void SlonkFauna::SampleHerdGround(const FFaunaGroup& G, double RadiusCm, const FVector& GroundPos, TFunctionRef<double(const FVector&)> HeightAt, FHerdGround& Out,
+	const FQuat* CarryFrom)
 {
 	FVector Up, East, North;
 	HerdAxes(G, GroundPos, Up, East, North);
@@ -2218,14 +2233,18 @@ void SlonkFauna::SampleHerdGround(const FFaunaGroup& G, double RadiusCm, const F
 	FVector Ground[HerdData::GroundNodes];
 	// Twice: its nodes laid on the plane tangent at its place, then on the plane that first read fits (so each is read
 	// under about where the material puts it, and what was read before has no say), each about where the radial through
-	// its place meets the plane found so far; the ground at each node straight down the radial from it.
+	// its place meets the plane found so far; the ground at each node straight down the radial from it. Each time along
+	// the frame it stood in carried onto that plane, so the nodes kept lie along the axes its frame has on the plane fitted
+	// (that frame carried on to it), as near as the two planes are.
 	double SlopeE = 0.0, SlopeN = 0.0, Lift = 0.0;
-	FVector Z = Up;
+	FVector Z = Up, LaidX = East, LaidZ = Up;
 	for (int32 Pass = 0; Pass < 2; ++Pass)
 	{
 		const FVector Z0 = PlaneNormal(Up, East, North, SlopeE, SlopeN);
-		const FVector X0 = (East - Z0 * FVector::DotProduct(East, Z0)).GetSafeNormal();
+		const FVector X0 = PlaneX(East, Z0, CarryFrom ? CarriedTwist(East, Z0, CarryFrom->GetAxisX(), CarryFrom->GetAxisZ()) : Out.Twist);
 		const FVector Y0 = FVector::CrossProduct(Z0, X0);
+		LaidX = X0;
+		LaidZ = Z0;
 		const FVector Mid = GroundPos + Up * Lift;
 		double SumXZ = 0.0, SumXX = 0.0, SumYZ = 0.0, SumYY = 0.0, SumZ = 0.0;
 		for (int32 M = 0; M < HerdData::GroundNodes; ++M)
@@ -2251,6 +2270,7 @@ void SlonkFauna::SampleHerdGround(const FFaunaGroup& G, double RadiusCm, const F
 	Out.SlopeE = SlopeE;
 	Out.SlopeN = SlopeN;
 	Out.PlanePt = GroundPos + Up * Lift;
+	if (CarryFrom) { Out.Twist = CarriedTwist(East, Z, LaidX, LaidZ); }
 	for (int32 M = 0; M < HerdData::GroundNodes; ++M)
 	{
 		Out.Node[M] = (float)FMath::Clamp(FVector::DotProduct(Ground[M] - Out.PlanePt, Z), -HerdData::MaxGroundCm, HerdData::MaxGroundCm);
@@ -2274,8 +2294,7 @@ FQuat SlonkFauna::HerdFrameRot(const FFaunaGroup& G, const FVector& FramePos, co
 	FVector Up, East, North;
 	HerdAxes(G, FramePos, Up, East, North);
 	const FVector Z = Ground.bValid ? PlaneNormal(Up, East, North, Ground.SlopeE, Ground.SlopeN) : Up;
-	const FVector X = (East - Z * FVector::DotProduct(East, Z)).GetSafeNormal();
-	return FRotationMatrix::MakeFromXZ(X, Z).ToQuat();
+	return FRotationMatrix::MakeFromXZ(PlaneX(East, Z, Ground.Twist), Z).ToQuat();
 }
 
 float SlonkFauna::HerdGroundAt(const float* Gd, float X, float Y)
@@ -2596,8 +2615,20 @@ void SlonkFauna::StepHerd(FHerdState& S, const FFaunaGroup& G, double RadiusCm, 
 	// first time), and its frame set where the radial there meets the plane fitted to that ground, which rises and falls
 	// with the ground under the whole herd rather than with whatever bump is under its middle.
 	const FVector Dir = (Pose.PosCm + OffsetCm).GetSafeNormal();
-	if (bRefreshGround || !S.Ground.bValid) { SampleHerdGround(G, RadiusCm, Dir * (RadiusCm + HeightAt(Dir)), HeightAt, S.Ground); }
+	// Its frame turned onto the plane from the last step's by the least turn between their normals, never about its own:
+	// its east laid on the plane turns about the normal as the way the plane leans turns, and so turned its frame would
+	// carry every walker round the herd's middle, 15 m out a centimetre or two a second sideways over its planted hooves
+	// at a gallop over the hills. Its ground read again, its nodes are laid along that frame (SampleHerdGround carries it
+	// onto the plane it fits); kept, the plane is as it was and the frame carried onto it here.
+	const bool bReadGround = bRefreshGround || !S.Ground.bValid;
+	if (bReadGround) { SampleHerdGround(G, RadiusCm, Dir * (RadiusCm + HeightAt(Dir)), HeightAt, S.Ground, S.bStarted ? &S.FrameRot : nullptr); }
 	const FVector Pos = HerdFramePos(G, RadiusCm, Dir, S.Ground);
+	if (S.bStarted && !bReadGround)
+	{
+		FVector Up, East, North;
+		HerdAxes(G, Pos, Up, East, North);
+		S.Ground.Twist = CarriedTwist(East, PlaneNormal(Up, East, North, S.Ground.SlopeE, S.Ground.SlopeN), S.FrameRot.GetAxisX(), S.FrameRot.GetAxisZ());
+	}
 	const FQuat Rot = HerdFrameRot(G, Pos, S.Ground);
 	const FVector Ax = Rot.GetAxisX(), Ay = Rot.GetAxisY(), Az = Rot.GetAxisZ();
 	// A way over the ground (level) laid on its plane straight up or down, so it runs over the same ground.
@@ -2621,11 +2652,14 @@ void SlonkFauna::StepHerd(FHerdState& S, const FFaunaGroup& G, double RadiusCm, 
 		if (Moved > 5000.0) { Moved = 0.0; Way = FVector::ZeroVector; }
 		Ahead = FMath::Max(FVector::DotProduct(Way, Ax * FMath::Cos(S.Heading) + Ay * FMath::Sin(S.Heading)), 0.0);
 	}
-	// The way it is going, on the move (its path's way now and its fright's and the crew's since the last step, once it
-	// goes faster than a creep); else the way it is about to go (its path and that offset a second on); else, its walk
-	// near, the way along its loop; else none (it holds the way it has). Standing grazing, only the way it is about to go:
-	// it turns to that before its frame moves.
-	const FVector Moving = bStep ? LiftOnPlane(Pose.VelCmS + (OffsetCm - S.LastOffset) / Dt) : FVector::ZeroVector;
+	// The way it is going, on the move (the way its frame went over the ground since the last step, its path's walk, its
+	// fright's and the crew's read together, once it goes faster than a creep: a startle holds its path back by the path's
+	// own walk, which its path's pose, read over half a second, would not cancel where the step's walk changes pace along
+	// its loop, a turn its frame never makes, read as a sharp bend over the few centimetres of a step as its gallop comes
+	// on); else the way it is about to go (its path and that offset a second on); else, its walk near, the way along its
+	// loop; else none (it holds the way it has). Standing grazing, only the way it is about to go: it turns to that before
+	// its frame moves.
+	const FVector Moving = bStep ? Way / Dt : FVector::ZeroVector;
 	const FVector Going = LiftOnPlane(PathAt(G, RadiusCm, Now + 1.0).PosCm - Pose.PosCm + ((OffsetAheadCm ? *OffsetAheadCm : OffsetCm) - OffsetCm));
 	double Target = S.Heading;
 	bool bTarget = true;

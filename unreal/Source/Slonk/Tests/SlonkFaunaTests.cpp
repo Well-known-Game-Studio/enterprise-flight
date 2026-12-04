@@ -3010,6 +3010,75 @@ bool FSlonkFaunaHerdOnGroundTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("and read every sixth frame"), WalkFar.WorstPlantedCm <= 50.0 && GrazeFar.WorstPlantedCm <= 50.0);
 	TestTrue(TEXT("and on a coarser drawn ground"), WalkCoarse.WorstPlantedCm <= 50.0);
 	TestTrue(TEXT("on it, on the whole, within a few centimetres"), WalkNear.MeanPlantedCm() < 10.0 && GrazeNear.MeanPlantedCm() < 10.0);
+
+	// A herd's ground's nodes where its frame puts them: each read again at its place in the frame as it is (on the plane,
+	// the ground straight down the radial from it), against what the frame keeps, at every step of a gallop over the hills
+	// (startled on the move by a craft from its side, its frame carried round as its plane's lean turns) and at the step
+	// after its clock has jumped a minute on, which carries its frame onto a plane far from the last: within a tenth of a
+	// millimetre (laid along its frame as it stood before it was carried on, they were 0.003 mm off a step and 0.011 mm
+	// after the jump). Of the first twelve herds over the globe, the one whose loop's ground rises and falls the most.
+	double NodesOff = 0.0, NodesOffJump = 0.0, MostTurn = 0.0, JumpTurn = 0.0, HillM = 0.0;
+	{
+		const SlonkFauna::FFaunaKindDesc& D = SlonkFauna::KindDesc(EFaunaKind::Herd);
+		TArray<SlonkFauna::FFaunaGroup> All;
+		HerdsOverGlobe(W, 12000, All);
+		const SlonkFauna::FFaunaGroup* Hilly = &G;
+		for (int32 i = 0; i < All.Num() && i < 12; ++i)
+		{
+			float Lo = 1.0e30f, Hi = -1.0e30f;
+			for (const float Gc : All[i].Ground) { Lo = FMath::Min(Lo, Gc); Hi = FMath::Max(Hi, Gc); }
+			if ((Hi - Lo) / 100.0 > HillM) { HillM = (Hi - Lo) / 100.0; Hilly = &All[i]; }
+		}
+		const SlonkFauna::FFaunaGroup& H = *Hilly;
+		auto Off = [&](const SlonkFauna::FHerdState& S)
+		{
+			const double Sp = S.Ground.HalfCm * 0.5;
+			const FVector Ax = S.FrameRot.GetAxisX(), Ay = S.FrameRot.GetAxisY(), Az = S.FrameRot.GetAxisZ();
+			double Worst = 0.0;
+			for (int32 M = 0; M < SlonkFauna::HerdData::GroundNodes; ++M)
+			{
+				// HerdData's order: row by row from the most negative y, the corners left out.
+				const FIntPoint Ij = M < 3 ? FIntPoint(1 + M, 0) : (M < 18 ? FIntPoint((M - 3) % 5, 1 + (M - 3) / 5) : FIntPoint(1 + (M - 18), 4));
+				const FVector Dir = (S.FramePos + Ax * ((Ij.X - 2) * Sp) + Ay * ((Ij.Y - 2) * Sp)).GetSafeNormal();
+				const double Read = FMath::Clamp(FVector::DotProduct(Dir * (R + FineAt(Dir)) - S.Ground.PlanePt, Az), -SlonkFauna::HerdData::MaxGroundCm, SlonkFauna::HerdData::MaxGroundCm);
+				Worst = FMath::Max(Worst, FMath::Abs(Read - (double)S.Ground.Node[M]));
+			}
+			return Worst;
+		};
+		const double Start = 3.0 * H.CycleSec + H.WalkA + 12.0;
+		SlonkFauna::FHerdState S;
+		SlonkFauna::FPanic P;
+		SlonkFauna::StartHerd(S, H, Start);
+		auto Step = [&](double Now, double Dt)
+		{
+			const FVector Ahead = SlonkFauna::HerdFrightOffset(H, D, P, R, Now + 1.0);
+			const double Was = S.Ground.Twist;
+			SlonkFauna::StepHerd(S, H, R, Now, Dt, SlonkFauna::HerdFrightOffset(H, D, P, R, Now), P.IsLive(Now), false, true, FineAt, 0.0, nullptr, &Ahead);
+			return FMath::Abs(FMath::UnwindRadians(S.Ground.Twist - Was));
+		};
+		double Now = Start;
+		for (int32 k = 0; k <= 20 * 30; ++k)
+		{
+			Now = Start + k / 30.0;
+			if (k == 60)
+			{
+				const FVector Up = S.FramePos.GetSafeNormal(), Side = S.FrameRot.GetAxisY();
+				SlonkFauna::FFaunaThreat Craft;
+				Craft.PosCm = S.FramePos + Side * 5000.0 + Up * 3000.0;
+				Craft.VelCmS = -Side * 8000.0;
+				Craft.AltitudeCm = 3000.0;
+				SlonkFauna::StartleHerd(P, S, H, D, R, Craft, Now);
+			}
+			const double Turned = Step(Now, k == 0 ? 0.0 : 1.0 / 30.0);
+			MostTurn = FMath::Max(MostTurn, k == 0 ? 0.0 : Turned);
+			NodesOff = FMath::Max(NodesOff, Off(S));
+		}
+		JumpTurn = Step(Now + 60.0, 1.0 / 30.0);
+		NodesOffJump = Off(S);
+	}
+	AddInfo(FString::Printf(TEXT("a herd whose loop's ground rises and falls %.0f m: its ground's nodes read again where its frame puts them: within %.3f mm of what it keeps at every step of a gallop over the hills (its frame carried round by %.6f rad a step at most), %.3f mm after its clock jumped a minute on (carried round %.5f rad)"),
+		HillM, NodesOff * 10.0, MostTurn, NodesOffJump * 10.0, JumpTurn));
+	TestTrue(TEXT("its ground's nodes where its frame puts them"), NodesOff < 0.01 && NodesOffJump < 0.01);
 	return true;
 }
 
@@ -7674,7 +7743,9 @@ bool FSlonkFaunaEarthGoldenTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("groups of every kind to hold"), Flocks.Num() == 443 && Herds.Num() == 393 && Leapers.Num() == 30 && Jellies.Num() == 1546);
 	// As they were before the species and the alien plans came (this test, run on that code, gave these; the flocks', herds',
 	// jellies' and a herd's steps taken again when the ranges were worn into gullies, 2026-12-03, which moved the ground
-	// they are placed on and stand on).
+	// they are placed on and stand on; a herd's steps again the same day when the way it steers for on the move came to be
+	// the way its frame went over the step, when its frame came to be carried onto its plane rather than laid on it, and
+	// when its ground's nodes came to be laid along that frame).
 	TestEqual(TEXT("the Earth bird's mesh as it was"), MeshCrc[0], 0x2b5c9454u);
 	TestEqual(TEXT("the Earth grazer's mesh as it was"), MeshCrc[1], 0x794bc941u);
 	TestEqual(TEXT("the Earth fish's mesh as it was"), MeshCrc[2], 0xc1e84ec9u);
@@ -7684,7 +7755,7 @@ bool FSlonkFaunaEarthGoldenTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("its herds as they were"), HerdCrc, 0x8fb80809u);
 	TestEqual(TEXT("its leapers as they were"), LeaperCrc, 0xcd898b04u);
 	TestEqual(TEXT("a strange world's jellies as they were"), JellyCrc, 0xa98d479du);
-	TestEqual(TEXT("a herd stepped as it was"), StepCrc, 0x00a33f86u);
+	TestEqual(TEXT("a herd stepped as it was"), StepCrc, 0x6190990cu);
 	TestEqual(TEXT("the walker branch's copy as it was, for the Earth grazer's rig"), MotionCrc, 0x433b0e77u);
 	// The alien wings and fish came into the fliers' part and the leaper branch: their copies for a bird and an Earth fish
 	// (WingForm and FishForm 0) as they were before (this test, run on that code, gave these), so the CRC lines of those
