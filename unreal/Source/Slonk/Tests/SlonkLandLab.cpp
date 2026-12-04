@@ -55,14 +55,15 @@ namespace SlonkLandLab
 		bool bFilter = false;	// drawn with the small valleys' erosion filter set as FilterOpts asks (FGullyTune)
 		bool bGameTile = false;	// drawn with the game's tiles of land eroded finer than the model's cells (FLandDetailTiles)
 		TMap<FString, double> FilterOpts;
-		bool bMtn = false;	// drawn with the mountains as Mtn asks (FMountainTune: mfloor, mfilter, mfirst (over the ridges' wavelength), mamp, moct, msteer, mfade, mgain)
+		bool bMtn = false;	// drawn with the mountains as Mtn asks (FMountainTune: mfloor, mfilter, mfirst (over the ridges' wavelength), mamp, moct, msteer, mfade, mgain, msettle, mbranch; the valleys' walls' mwamp, mwfirst, mwoct)
 		FMountainTune Mtn;
 	};
 
 	/** Whether a focus word's key is the mountains' (FMountainTune) rather than a tile's or a filter's. */
 	bool IsMountainKey(const FString& K)
 	{
-		return K == TEXT("mfloor") || K == TEXT("mfilter") || K == TEXT("mfirst") || K == TEXT("mamp") || K == TEXT("moct") || K == TEXT("msteer") || K == TEXT("mfade") || K == TEXT("mgain") || K == TEXT("msettle") || K == TEXT("mbranch");
+		return K == TEXT("mfloor") || K == TEXT("mfilter") || K == TEXT("mfirst") || K == TEXT("mamp") || K == TEXT("moct") || K == TEXT("msteer") || K == TEXT("mfade") || K == TEXT("mgain") || K == TEXT("msettle") || K == TEXT("mbranch")
+			|| K == TEXT("mwamp") || K == TEXT("mwfirst") || K == TEXT("mwoct");
 	}
 
 	void SavePng(const TArray<FColor>& Px, int32 W, int32 H, const FString& Path);
@@ -874,6 +875,8 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 					else if (Kk == TEXT("moct")) { Pl.Mtn.Octaves = (int32)V; } else if (Kk == TEXT("msteer")) { Pl.Mtn.Steer = V; }
 					else if (Kk == TEXT("mfade")) { Pl.Mtn.Fade = V; } else if (Kk == TEXT("mgain")) { Pl.Mtn.Gain = V; }
 					else if (Kk == TEXT("msettle")) { Pl.Mtn.Settle = V; } else if (Kk == TEXT("mbranch")) { Pl.Mtn.Branch = V; }
+					else if (Kk == TEXT("mwamp")) { Pl.Mtn.WallAmp = V; } else if (Kk == TEXT("mwfirst")) { Pl.Mtn.WallFirst = V; }
+					else if (Kk == TEXT("mwoct")) { Pl.Mtn.WallOctaves = (int32)V; }
 				}
 				// (With "mtn" after it, the place drawn only so.)
 				if (W.Contains(TEXT("mtn")) && !W.Contains(TEXT("tile")))
