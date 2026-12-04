@@ -618,9 +618,9 @@ namespace SlonkFauna
 	 * (read again with bRefreshGround, else the last kept); its legs' walk run on by how far its frame went ahead along that
 	 * plane since the last step (none partway through a turn, when its walkers step round where they stand) and by
 	 * its walkers' steps as they turn, its grazing clock by the time it stood grazing; its travel share turned toward what
-	 * its schedule, its fright (bShaken) or the crew (bMoving) ask, and its heading toward the way it is going or about to
-	 * go: its path and OffsetAheadCm (its offset a second on, the way its fright or the crew will take it; OffsetCm if
-	 * null). The heading is set at once while it grazes, turned as it walks (by WalkKap a metre walked, which steers
+	 * its schedule, its fright (bShaken) or the crew (bMoving) ask, and its heading toward the way it is going (the way
+	 * its frame went since its last step) or about to go: its path and OffsetAheadCm (its offset a second on, the way its
+	 * fright or the crew will take it; OffsetCm if null). The heading is set at once while it grazes, turned as it walks (by WalkKap a metre walked, which steers
 	 * toward the way it goes as sharply as it can still straighten out by the time it faces it, at most MaxWalkKap a
 	 * metre and a few radians a second, changing by no more than HerdKapRate a second) and held while its walkers
 	 * turn; a herd on the move asked to go more than TurnAroundRad off its way stops, turns and sets off again. Its legs

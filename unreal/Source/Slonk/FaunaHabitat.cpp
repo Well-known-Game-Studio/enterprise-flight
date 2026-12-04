@@ -2621,11 +2621,14 @@ void SlonkFauna::StepHerd(FHerdState& S, const FFaunaGroup& G, double RadiusCm, 
 		if (Moved > 5000.0) { Moved = 0.0; Way = FVector::ZeroVector; }
 		Ahead = FMath::Max(FVector::DotProduct(Way, Ax * FMath::Cos(S.Heading) + Ay * FMath::Sin(S.Heading)), 0.0);
 	}
-	// The way it is going, on the move (its path's way now and its fright's and the crew's since the last step, once it
-	// goes faster than a creep); else the way it is about to go (its path and that offset a second on); else, its walk
-	// near, the way along its loop; else none (it holds the way it has). Standing grazing, only the way it is about to go:
-	// it turns to that before its frame moves.
-	const FVector Moving = bStep ? LiftOnPlane(Pose.VelCmS + (OffsetCm - S.LastOffset) / Dt) : FVector::ZeroVector;
+	// The way it is going, on the move (the way its frame went over the ground since the last step, its path's walk, its
+	// fright's and the crew's read together, once it goes faster than a creep: a startle holds its path back by the path's
+	// own walk, which its path's pose, read over half a second, would not cancel where the step's walk changes pace along
+	// its loop, a turn its frame never makes, read as a sharp bend over the few centimetres of a step as its gallop comes
+	// on); else the way it is about to go (its path and that offset a second on); else, its walk near, the way along its
+	// loop; else none (it holds the way it has). Standing grazing, only the way it is about to go: it turns to that before
+	// its frame moves.
+	const FVector Moving = bStep ? Way / Dt : FVector::ZeroVector;
 	const FVector Going = LiftOnPlane(PathAt(G, RadiusCm, Now + 1.0).PosCm - Pose.PosCm + ((OffsetAheadCm ? *OffsetAheadCm : OffsetCm) - OffsetCm));
 	double Target = S.Heading;
 	bool bTarget = true;

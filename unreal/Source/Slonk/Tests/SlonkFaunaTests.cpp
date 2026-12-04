@@ -7671,7 +7671,8 @@ bool FSlonkFaunaEarthGoldenTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("groups of every kind to hold"), Flocks.Num() == 443 && Herds.Num() == 393 && Leapers.Num() == 30 && Jellies.Num() == 1546);
 	// As they were before the species and the alien plans came (this test, run on that code, gave these; the flocks', herds',
 	// jellies' and a herd's steps taken again when the ranges were worn into gullies, 2026-12-03, which moved the ground
-	// they are placed on and stand on).
+	// they are placed on and stand on; a herd's steps again the same day when the way it steers for on the move came to be
+	// the way its frame went over the step).
 	TestEqual(TEXT("the Earth bird's mesh as it was"), MeshCrc[0], 0x2b5c9454u);
 	TestEqual(TEXT("the Earth grazer's mesh as it was"), MeshCrc[1], 0x794bc941u);
 	TestEqual(TEXT("the Earth fish's mesh as it was"), MeshCrc[2], 0xc1e84ec9u);
@@ -7681,7 +7682,7 @@ bool FSlonkFaunaEarthGoldenTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("its herds as they were"), HerdCrc, 0x8fb80809u);
 	TestEqual(TEXT("its leapers as they were"), LeaperCrc, 0xcd898b04u);
 	TestEqual(TEXT("a strange world's jellies as they were"), JellyCrc, 0xa98d479du);
-	TestEqual(TEXT("a herd stepped as it was"), StepCrc, 0x00a33f86u);
+	TestEqual(TEXT("a herd stepped as it was"), StepCrc, 0x0d994c99u);
 	TestEqual(TEXT("the walker branch's copy as it was, for the Earth grazer's rig"), MotionCrc, 0x433b0e77u);
 	// The alien wings and fish came into the fliers' part and the leaper branch: their copies for a bird and an Earth fish
 	// (WingForm and FishForm 0) as they were before (this test, run on that code, gave these), so the CRC lines of those
