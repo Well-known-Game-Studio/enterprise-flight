@@ -463,6 +463,76 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 			Places.Add(Pl);
 		}
 	}
+	// ---- landscapes, picked by their relief (the land without its water: the highest less the lowest of the cell's middle
+	// and eight places half a cell about it, over 60,000 cells scattered over the world): the three steepest mountains;
+	// hills (at the 70th and 85th centiles of relief); a high plateau (the flattest land 1.5 km and more up); two lowland
+	// plains (under 300 m, at the 5th and 15th centiles); and a wide region, 150 km across, over the steepest mountains.
+	// Each at least three cells from the others, out of the polar snow. ----
+	{
+		struct FRel { int32 C; double H, Rel; };
+		TArray<FRel> Rs;
+		Rs.Reserve(60000);
+		for (int64 K = 0; K < 60000; ++K)
+		{
+			const int32 C = Scatter(K * 7 + 3);
+			const FVector D = M->CellDir(C / (N * N), C % N, (C % (N * N)) / N);
+			if (FMath::Abs(D.Z) > 0.75) { continue; }
+			const double H0 = SlonkTerrain::SampleStructure(Dry, D, 2.0e5).HeightCm;
+			if (H0 < 1.0e3) { continue; }
+			const FVector E1 = FVector::CrossProduct(FMath::Abs(D.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, D).GetSafeNormal(), E2 = FVector::CrossProduct(D, E1);
+			double Lo = H0, Hi = H0;
+			for (int32 b = 0; b < 8; ++b)
+			{
+				const double Th = b * UE_DOUBLE_PI / 4.0;
+				const double Hb = SlonkTerrain::SampleStructure(Dry, (D + (E1 * FMath::Cos(Th) + E2 * FMath::Sin(Th)) * (0.5 * CellCm / P.RadiusCm)).GetSafeNormal(), 2.0e5).HeightCm;
+				Lo = FMath::Min(Lo, Hb); Hi = FMath::Max(Hi, Hb);
+			}
+			Rs.Add({ C, H0, Hi - Lo });
+		}
+		Rs.Sort([](const FRel& A, const FRel& B) { return A.Rel > B.Rel || (A.Rel == B.Rel && A.C < B.C); });
+		TArray<FVector> Taken;
+		auto Far = [&](int32 C) { const FVector D = M->CellDir(C / (N * N), C % N, (C % (N * N)) / N); for (const FVector& T : Taken) { if (FVector::DotProduct(D, T) > FMath::Cos(3.0 * CellCm / P.RadiusCm)) { return false; } } return true; };
+		auto AddLand = [&](const FRel& Rr, const TCHAR* Kind, double ExtentCm)
+		{
+			const FVector D = M->CellDir(Rr.C / (N * N), Rr.C % N, (Rr.C % (N * N)) / N);
+			Taken.Add(D);
+			FPlace Pl;
+			Pl.Name = FString::Printf(TEXT("%s_%d"), Kind, Rr.C);
+			Pl.Caption = FString::Printf(TEXT("%s: %.0f m up, %.0f m of relief over a cell"), Kind, Rr.H / 100.0, Rr.Rel / 100.0);
+			Pl.Dir = D; Pl.ExtentCm = ExtentCm;
+			Pl.ElevDeg = 32.0;
+			Places.Add(Pl);
+		};
+		int32 Got = 0;
+		for (int32 k = 0; k < Rs.Num() && Got < 3; ++k) { if (Far(Rs[k].C)) { AddLand(Rs[k], TEXT("mountains"), 3.0e6); ++Got; } }
+		for (const double Cq : { 0.30, 0.15 })
+		{
+			for (int32 k = FMath::FloorToInt32(Cq * Rs.Num()); k < Rs.Num(); ++k) { if (Far(Rs[k].C)) { AddLand(Rs[k], TEXT("hills"), 3.0e6); break; } }
+		}
+		{
+			int32 Best = -1;
+			for (int32 k = Rs.Num() - 1; k >= 0 && Best < 0; --k) { if (Rs[k].H >= 1.5e5 && Far(Rs[k].C)) { Best = k; } }
+			if (Best >= 0) { AddLand(Rs[Best], TEXT("plateau"), 3.0e6); }
+		}
+		{
+			TArray<FRel> Low;
+			for (const FRel& Rr : Rs) { if (Rr.H < 3.0e4) { Low.Add(Rr); } }
+			for (const double Cq : { 0.95, 0.85 })
+			{
+				for (int32 k = FMath::FloorToInt32(Cq * Low.Num()); k < Low.Num(); ++k) { if (Far(Low[k].C)) { AddLand(Low[k], TEXT("plain"), 3.0e6); break; } }
+			}
+		}
+		if (Rs.Num() > 0)
+		{
+			FPlace Pl;
+			const int32 C = Rs[0].C;
+			Pl.Name = FString::Printf(TEXT("region_%d"), C);
+			Pl.Caption = FString::Printf(TEXT("the region about the steepest mountains, 150 km across"));
+			Pl.Dir = M->CellDir(C / (N * N), C % N, (C % (N * N)) / N); Pl.ExtentCm = 1.5e7;
+			Pl.ElevDeg = 35.0;
+			Places.Add(Pl);
+		}
+	}
 	// ---- streams joining great rivers (500 m3/s and more): the three greatest streams, and three scattered ----
 	{
 		TArray<int32> Js;
@@ -1035,6 +1105,47 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 		Card += FString::Printf(TEXT("deltas: %d, reaching %.1f / %.1f / %.1f km from where their rivers meet the coast (median / 90th centile / most), with %.0f / %.0f channels (median / most); %d rivers run on across the land to the sea; %d shapes none of whose channels reach the sea; of %d deltas looked at, the river leaving its course's end %.0f degrees off the way the land it built lies from there (the median), %d past 60 (crossing their delta)\n"),
 			NDeltas, DeltaReach.Num() ? DeltaReach[DeltaReach.Num() / 2] : 0.0, DeltaReach.Num() ? DeltaReach[FMath::FloorToInt32(0.9 * (DeltaReach.Num() - 1))] : 0.0, DeltaReach.Num() ? DeltaReach.Last() : 0.0,
 			DeltaChannels.Num() ? DeltaChannels[DeltaChannels.Num() / 2] : 0.0, DeltaChannels.Num() ? DeltaChannels.Last() : 0.0, NRuns, DryDeltas, DeltaAngles.Num(), Med(DeltaAngles), Across);
+		// The land as the game draws it (the field and the model, with its fine detail), at 20,000 places scattered over it
+		// out of the polar snow: how high (its centiles and its mean; the Earth's land stands 840 m on the mean), how steep at
+		// 90 m (from the places 90 m east and north of each), and its relief over 10 km (the highest less the lowest ground of
+		// 25 places over a 10 km square, read at 500 m, at every tenth place).
+		TArray<double> LandH, LandSlope, LandRel;
+		double SumH = 0.0;
+		for (int64 K = 0; K < 400000 && LandH.Num() < 20000; ++K)
+		{
+			const int32 C = (int32)(((K * 13 + 5) * 1000003LL) % NC);
+			const uint32 Hh = (uint32)K * 2654435761u;
+			FVector D = M->CellDir(C / (N * N), C % N, (C % (N * N)) / N);
+			if (FMath::Abs(D.Z) > 0.75) { continue; }
+			const FVector E1 = FVector::CrossProduct(FMath::Abs(D.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, D).GetSafeNormal(), E2 = FVector::CrossProduct(D, E1);
+			D = (D + (E1 * ((Hh & 0xFFFF) / 65535.0 - 0.5) + E2 * ((Hh >> 16) / 65535.0 - 0.5)) * (CellCm / P.RadiusCm)).GetSafeNormal();
+			const FPlanetTerrainSample S0 = SlonkTerrain::Sample(Wet, D, 9000.0);
+			if (S0.bWater || S0.HeightCm <= 0.0) { continue; }
+			const double Hx = SlonkTerrain::Sample(Wet, (D + E1 * (9000.0 / P.RadiusCm)).GetSafeNormal(), 9000.0).HeightCm;
+			const double Hy = SlonkTerrain::Sample(Wet, (D + E2 * (9000.0 / P.RadiusCm)).GetSafeNormal(), 9000.0).HeightCm;
+			LandH.Add(S0.HeightCm / 100.0);
+			SumH += S0.HeightCm / 100.0;
+			LandSlope.Add(FMath::RadiansToDegrees(FMath::Atan(FMath::Sqrt(FMath::Square(Hx - S0.HeightCm) + FMath::Square(Hy - S0.HeightCm)) / 9000.0)));
+			if (LandH.Num() % 10 == 0)
+			{
+				double Lo = 1.0e30, Hi = -1.0e30;
+				for (int32 a = -2; a <= 2; ++a)
+				{
+					for (int32 b2 = -2; b2 <= 2; ++b2)
+					{
+						const double Hq = SlonkTerrain::Sample(Wet, (D + (E1 * a + E2 * b2) * (2.5e5 / P.RadiusCm)).GetSafeNormal(), 5.0e4).HeightCm;
+						Lo = FMath::Min(Lo, Hq); Hi = FMath::Max(Hi, Hq);
+					}
+				}
+				LandRel.Add((Hi - Lo) / 100.0);
+			}
+		}
+		LandH.Sort(); LandSlope.Sort(); LandRel.Sort();
+		auto PctL = [](const TArray<double>& V, double F) { return V.Num() ? V[FMath::Clamp(FMath::FloorToInt32(F * (V.Num() - 1)), 0, V.Num() - 1)] : 0.0; };
+		auto Over = [](const TArray<double>& V, double X) { int32 K2 = 0; for (const double A : V) { K2 += A > X ? 1 : 0; } return V.Num() ? 100.0 * K2 / V.Num() : 0.0; };
+		Card += FString::Printf(TEXT("land as drawn, at %d places: heights %.0f / %.0f / %.0f / %.0f m (10th / 50th / 90th / 99th centile), %.0f m on the mean (the Earth's 840 m); slopes at 90 m %.1f degrees (median), %.1f%% over 15 and %.1f%% over 30; relief over 10 km %.0f / %.0f m (median / 90th centile)\n"),
+			LandH.Num(), PctL(LandH, 0.1), PctL(LandH, 0.5), PctL(LandH, 0.9), PctL(LandH, 0.99), LandH.Num() ? SumH / LandH.Num() : 0.0,
+			PctL(LandSlope, 0.5), Over(LandSlope, 15.0), Over(LandSlope, 30.0), PctL(LandRel, 0.5), PctL(LandRel, 0.9));
 		Card += FString::Printf(TEXT("estuaries: %d, their mouths %.1f / %.1f / %.1f km wide (median / 90th centile / most), their funnels %.0f / %.0f km long (median / most)\n"),
 			EstW.Num(), Med(EstW), EstW.Num() ? EstW[FMath::FloorToInt32(0.9 * (EstW.Num() - 1))] : 0.0, EstW.Num() ? EstW.Last() : 0.0, Med(EstL), EstL.Num() ? EstL.Last() : 0.0);
 	}
