@@ -463,6 +463,36 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 			Places.Add(Pl);
 		}
 	}
+	// ---- streams joining great rivers (500 m3/s and more): the three greatest streams, and three scattered ----
+	{
+		TArray<int32> Js;
+		for (int32 C = 0; C < NC; ++C)
+		{
+			if (!M->IsRiver(C) || M->Lake[C] >= 100.f || M->DischargeM3s(C) < 50.0) { continue; }
+			const int32 R = M->DownOf(C);
+			if (R < 0 || !M->IsRiver(R) || M->Lake[R] >= 100.f || M->UpOf(R) == C || M->DischargeM3s(R) < 500.0 || M->DownOf(R) < 0) { continue; }
+			if (FMath::Abs(M->RiverPoint(C, 1.0).Z) > 0.75) { continue; }
+			Js.Add(C);
+		}
+		Js.Sort([&](int32 A, int32 B) { return M->DischargeM3s(A) > M->DischargeM3s(B) || (M->DischargeM3s(A) == M->DischargeM3s(B) && A < B); });
+		TArray<int32> Pick;
+		for (int32 k = 0; k < FMath::Min(3, Js.Num()); ++k) { Pick.Add(Js[k]); }
+		for (int32 k = 1; k <= 3 && Js.Num() > 12; ++k) { Pick.AddUnique(Js[(k * Js.Num()) / 4]); }
+		for (const int32 C : Pick)
+		{
+			const int32 R = M->DownOf(C);
+			const FVector At = M->RiverPoint(C, 1.0);
+			const double Plain = 8.0 * 300.0 * FMath::Sqrt(M->DischargeM3s(R)) + 2.0e4;	// (its floodplain to a side: eight widths and 200 m)
+			FPlace Pl;
+			Pl.Name = FString::Printf(TEXT("join_%d"), C);
+			Pl.Caption = FString::Printf(TEXT("a stream of %.0f m3/s joining a river of %.0f m3/s"), M->DischargeM3s(C), M->DischargeM3s(R));
+			// (About the join, from down the great river looking up it.)
+			Pl.Dir = At; Pl.ExtentCm = FMath::Max(5.0 * Plain, 6.0e5);
+			Pl.Look = -Tangent(At, M->RiverPoint(R, 0.05) - At);
+			Pl.ElevDeg = 28.0;
+			Places.Add(Pl);
+		}
+	}
 	// ---- river mouths into the sea: the three greatest, and three scattered ----
 	{
 		TArray<int32> Ms;
