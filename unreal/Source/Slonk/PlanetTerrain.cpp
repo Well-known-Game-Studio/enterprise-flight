@@ -3,6 +3,7 @@
 
 #include "PlanetTerrain.h"
 #include "LandModel.h"
+#include "LandDetail.h"
 
 namespace
 {
@@ -257,6 +258,34 @@ namespace
 	}
 
 	/** Octaves whose wavelength stays above MinWavelength, given the wavelength of the first one. */
+	/** One octave of the erosion filter (after Rune Skovbo Johansen's "Fast and Gorgeous Erosion Filter", written from its
+	 *  description): about the sixteen jittered points nearest (in units of the octave's wavelength), stripes one
+	 *  wavelength apart running the way Down (unit), each patch's phase set by its point, weighted by a soft kernel about
+	 *  it; the weighted cosine (the gullies at -1, the ridges between at +1) and sine, normalised so they keep their
+	 *  strength where patches out of step would cancel (their length doubled, to at most one). */
+	void GullyOctave(const FVector2D& Pt, const FVector2D& Down, int64 Seed, double& OutCos, double& OutSin)
+	{
+		const FVector2D Across(-Down.Y, Down.X);
+		const int64 Ix = FMath::FloorToInt64(Pt.X), Iy = FMath::FloorToInt64(Pt.Y);
+		double Cw = 0.0, Sw = 0.0, Wt = 0.0;
+		for (int32 j = -1; j <= 2; ++j)
+		{
+			for (int32 i = -1; i <= 2; ++i)
+			{
+				const uint32 H = Hash3(Ix + i, Iy + j, Seed);
+				const FVector2D Fp((double)(Ix + i) + 0.25 + 0.5 * ((H & 0xFFFF) / 65535.0), (double)(Iy + j) + 0.25 + 0.5 * ((H >> 16) / 65535.0));
+				const FVector2D Dp = Pt - Fp;
+				const double W = FMath::Exp(-2.0 * Dp.SizeSquared());
+				const double T = 2.0 * UE_DOUBLE_PI * FVector2D::DotProduct(Dp, Across);
+				Cw += W * FMath::Cos(T); Sw += W * FMath::Sin(T); Wt += W;
+			}
+		}
+		const double C = Cw / FMath::Max(Wt, 1.0e-12), S = Sw / FMath::Max(Wt, 1.0e-12);
+		const double L = FMath::Sqrt(C * C + S * S);
+		const double K = L > 1.0e-9 ? FMath::Min(2.0 * L, 1.0) / L : 0.0;
+		OutCos = C * K; OutSin = S * K;
+	}
+
 	FORCEINLINE int32 OctavesFor(double FirstWavelengthCm, double MinWavelengthCm, int32 MaxOctaves, double Lacunarity = 2.0)
 	{
 		if (MinWavelengthCm <= 0.0 || FirstWavelengthCm <= MinWavelengthCm)
@@ -396,6 +425,8 @@ namespace
 
 namespace SlonkTerrain
 {
+	FGullyTune GGullyTune;
+
 	double SnowlineCm(const FPlanetTerrainParams& P, const FVector& Dir)
 	{
 		return SnowlineCm(P, Dir, P.SnowlineCm);
@@ -941,32 +972,46 @@ namespace SlonkTerrain
 			// field's rock and walls there are buried under it.)
 			Laid = (double)LandWater.Fan * SmoothStep(0.0, 200.0, HeightCm - Before);
 			Banks = FMath::Max(Banks, (double)LandWater.Banks);
+			Out.Held = (float)FMath::Max(FMath::Max((double)LandWater.Banks, (double)LandWater.ShoreW), SmoothStep(0.0, 0.05, (double)LandWater.Lake));
 			// (In a valley of the model's rivers, or a lake's, the field's own canyon river gives way: its water stands a fixed
 			// height over a bed the model has reshaped, and would float over the fill.)
 			if (LandWater.Banks > 0.01f || LandWater.Lake > (float)FLandModel::LakeEdge || FMath::Abs(HeightCm - Before) > 50.0) { River = 0.0; }
 		}
-		// ---- small valleys: the land between the model's rivers cut into low hills and the valleys of the streams too small
-		// for it, from 3 km down to the structure's floor (four octaves, each a little more than half the last, each fading
-		// out as the sample grows coarser than it, their sum the deeper the more of them line up), rounded where they bottom
-		// out; to 40 to 120 m at the most, the deeper where a slow
-		// noise makes the country hillier; none by the sea (they deepen over the first 200 m up), on the mountains (rough
-		// enough already), on a river's floodplain or in a lake, and never cut more than half the land's height over the
-		// water beside it, nor under the sea. Only where the model holds its water: the carve fits the rivers to the land without
-		// these, or each river would sink into every small valley its course crosses. ----
+		// ---- small valleys: the land between the model's rivers cut into low hills and the branching valleys of the streams
+		// too small for it: where the world has them, its land eroded finer than the model's cells (LandDetail.h: tiles
+		// worn by the water to the land it would leave at last), else the field's own warped valleys, from 3 km down to the
+		// structure's floor (each octave fading out as the sample grows coarser than it); some 40 to 120 m deep, the deeper
+		// where a slow noise makes the country hillier; none by the sea (they deepen over the first 200 m up), on the
+		// mountains (rough enough already), on a river's floodplain or in a lake, and by the water no more than half the
+		// land's height over it, nor under the sea. Only where the model holds its water: the carve fits the rivers to the
+		// land without these, or each river would sink into every small valley its course crosses. ----
 		if (P.bSmallValleys && P.Land.IsValid() && P.Land->HasWater() && !P.bAirless && HeightCm > 0.0)
 		{
 			const double Hilly = SmoothStep(-0.3, 0.5, Noise3(Dir * (R / 4.0e6) + P.Seed * 1.7 + FVector(4.1, 7.7, 2.3)));
 			double Depth = (4000.0 + 8000.0 * Hilly) * SmoothStep(0.0, 2.0e4, HeightCm) * (1.0 - SmoothStep(0.05, 0.3, MtnMask * Mtn))
 				* (1.0 - FMath::Clamp(Banks, 0.0, 1.0)) * (1.0 - SmoothStep(0.0, 0.05, (double)LandWater.Lake));
-			if (LandWater.ShoreCm > 0.0) { Depth = FMath::Min(Depth, 0.5 * FMath::Max(HeightCm - LandWater.ShoreCm, 0.0)); }
+			// (By the water, no more than half the land's height over it: blended out by how much the water is beside it, so the
+			// valleys do not deepen at a line where it stops being so. Blended, not divided by it: the cap over that share grew
+			// tenfold over the last tenth of it, about a floodplain's outer edge, and the hills stood up there as a scarp.)
+			if (LandWater.ShoreCm > 0.0) { Depth = FMath::Lerp(Depth, FMath::Min(Depth, 0.5 * FMath::Max(HeightCm - LandWater.ShoreCm, 0.0)), FMath::Clamp((double)LandWater.ShoreW, 0.0, 1.0)); }
 			if (Depth > 1.0)
 			{
 				// (Read in the frames of the four cells about it, each lying along the way its water runs, the noise three
 				// times longer that way than across it, so the valleys run down toward the rivers; blended by how near each
-				// cell's middle is, so they bend from cell to cell. Each warped by a slower noise, so they wind and branch.)
+				// cell's middle is, so they bend from cell to cell. Each warped by a slower noise, so they wind and branch.
+				// Or, where the lab asks for it (FGullyTune::bFilter), an erosion filter: two octaves of rounded valleys from
+				// 3 km, twice as long the way the water runs as across it, and over them gullies from 800 m down, each octave
+				// half the last and half as deep, each one's stripes running down the slope it is laid on (the hills' own,
+				// leant toward the cell's way down, and the coarser gullies' walls), each fading where the coarser ones crest
+				// or bottom out and where the slope it runs down vanishes. On the plains it makes scratches, not branching
+				// valleys; kept for the mountains to try.)
+				// (Where the world has its land eroded finer than the model's cells (LandDetail.h), as much of them as its tiles
+				// give, the rest these.)
+				double TileSum = 0.0, Cover = 0.0;
+				if (P.Detail.IsValid()) { TileSum = P.Detail->At(Dir, AskedWavelengthCm, Cover); }
 				FVector Mids[4], Ways[4];
 				double Wts[4];
-				const int32 NumC = P.Land->DrainageAbout(Dir, Mids, Ways, Wts);
+				const int32 NumC = Cover < 0.9999 ? P.Land->DrainageAbout(Dir, Mids, Ways, Wts) : 0;
 				double Sum = 0.0, W2 = 0.0;
 				for (int32 c = 0; c < NumC; ++c)
 				{
@@ -976,23 +1021,71 @@ namespace SlonkTerrain
 					const FVector Along = bWay ? Ways[c] : FVector::CrossProduct(FMath::Abs(Mids[c].Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, Mids[c]).GetSafeNormal();
 					const FVector Across = FVector::CrossProduct(Mids[c], Along).GetSafeNormal();
 					const FVector Off = (Dir - Mids[c]) * R;
-					const double A = FVector::DotProduct(Off, Across), B = FVector::DotProduct(Off, Along) / (bWay ? 3.0 : 1.0);
-					double Cs = 0.0, Amp = 1.0, Lambda = 3.0e5;
-					for (int32 o = 0; o < 4; ++o)
+					const FVector2D Pc(FVector::DotProduct(Off, Across), FVector::DotProduct(Off, Along));
+					const FGullyTune& Tn = GGullyTune;
+					if (!Tn.bFilter)
+					{
+						const double A = Pc.X, B = Pc.Y / (bWay ? 3.0 : 1.0);
+						double Cs = 0.0, Amp = 1.0, Lambda = 3.0e5;
+						for (int32 o = 0; o < 4; ++o)
+						{
+							const double Keep = 1.0 - SmoothStep(0.5 * Lambda, Lambda, MinWavelengthCm);
+							const FVector Pl = FVector(A / Lambda, B / Lambda, 0.37 * o) + Mids[c] * 1.0e3 + P.Seed * 3.1;
+							const FVector Wq = Pl * 0.35;
+							const FVector Pw = Pl + FVector(Noise3(Wq + FVector(1.3, 0.0, 0.0)), Noise3(Wq + FVector(0.0, 5.9, 0.0)), 0.0) * 0.6;
+							const double N = Noise3(Pw);
+							// (|N| rounded at its bottom, its mean about 0.3 over the noise.)
+							Cs += Amp * Keep * (FMath::Sqrt(N * N + 0.0064) - 0.08 - 0.3);
+							Amp *= 0.55; Lambda *= 0.53;
+						}
+						Sum += Wts[c] * Cs;
+						continue;
+					}
+					const double Stretch = bWay ? Tn.Stretch : 1.0;
+					const int64 CellSeed = ((int64)(Mids[c].X * 1.0e6) * 73856093LL) ^ ((int64)(Mids[c].Y * 1.0e6) * 19349663LL) ^ ((int64)(Mids[c].Z * 1.0e6) * 83492791LL);
+					const FVector Shift = Mids[c] * 1.0e3 + P.Seed * 3.1;
+					// (The hills' slope, uphill, in their depths over distance.)
+					FVector2D HillGrad(0.0, 0.0);
+					double Hc = 0.0, Amp = Tn.Hills, Lambda = 3.0e5;
+					for (int32 o = 0; o < 2; ++o)
 					{
 						const double Keep = 1.0 - SmoothStep(0.5 * Lambda, Lambda, MinWavelengthCm);
-						const FVector Pl = FVector(A / Lambda, B / Lambda, 0.37 * o) + Mids[c] * 1.0e3 + P.Seed * 3.1;
-						const FVector Wq = Pl * 0.35;
-						const FVector Pw = Pl + FVector(Noise3(Wq + FVector(1.3, 0.0, 0.0)), Noise3(Wq + FVector(0.0, 5.9, 0.0)), 0.0) * 0.6;
-						const double N = Noise3(Pw);
-						// (|N| rounded at its bottom, its mean about 0.3 over the noise.)
-						Cs += Amp * Keep * (FMath::Sqrt(N * N + 0.0064) - 0.08 - 0.3);
+						FVector Gn;
+						const double N = PerlinD(FVector(Pc.X / Lambda, Pc.Y / (Lambda * Stretch), 0.37 * o) + Shift, Gn);
+						const double Rn = FMath::Sqrt(N * N + 0.0064);
+						Hc += Amp * Keep * (Rn - 0.08 - 0.3);
+						HillGrad += FVector2D(Gn.X / Lambda, Gn.Y / (Lambda * Stretch)) * (Amp * Keep * (N / Rn));
 						Amp *= 0.55; Lambda *= 0.53;
 					}
-					Sum += Wts[c] * Cs;
+					// (The way the first gullies run: down the hills, leant toward the cell's way down; fading where the
+					// hills are flat, at their tops and in their hollows, where no way is down.)
+					constexpr double HillSlope = 7.0e-6;
+					const FVector2D Lean = HillGrad + FVector2D(0.0, bWay ? -Tn.Bias * HillSlope : 0.0);
+					const double LeanLen = Lean.Size();
+					double Mask = SmoothStep(0.0, Tn.Fade * HillSlope, LeanLen);
+					Amp = Tn.Amp; Lambda = Tn.First;
+					FVector2D Grad = (LeanLen > 1.0e-15 ? Lean / LeanLen : FVector2D(0.0, -1.0)) * (Tn.Steer * Amp * 2.0 * UE_DOUBLE_PI / Lambda);
+					for (int32 o = 0; o < Tn.Octaves; ++o)
+					{
+						const double Keep = 1.0 - SmoothStep(0.5 * Lambda, Lambda, MinWavelengthCm);
+						if (Keep <= 0.0) { break; }
+						const double GradLen = Grad.Size();
+						const FVector2D Down = GradLen > 1.0e-15 ? -Grad / GradLen : FVector2D(0.0, 1.0);
+						double Cg, Sg;
+						GullyOctave(Pc / Lambda, Down, CellSeed + o * 7919, Cg, Sg);
+						const double Weight = Amp * Keep * Mask * SmoothStep(0.0, 0.5 * Amp * 2.0 * UE_DOUBLE_PI / Lambda, GradLen);
+						Hc += Weight * Cg;
+						// (The slope it lays, by which way it leans (eased through the crest and the bottom, or the finer would step
+						// there), for the finer to run down.)
+						Grad += FVector2D(Down.Y, -Down.X) * (Sg / FMath::Sqrt(Sg * Sg + 0.04) * Weight * 2.0 * UE_DOUBLE_PI / Lambda);
+						Mask = (1.0 - FMath::Pow(1.0 - Mask, 1.5)) * (1.0 - FMath::Abs(Cg));
+						Amp *= 0.5; Lambda *= 0.5;
+					}
+					Sum += Wts[c] * Hc;
 				}
 				// (The four blended keep the one's strength between the cells' middles, not half of it there.)
-				const double Dissect = W2 > 0.0 ? Depth * Sum / FMath::Sqrt(W2) : 0.0;
+				const double Lift = P.Detail.IsValid() ? FLandDetailTiles::MeanDetail : 0.0;
+				const double Dissect = Depth * (TileSum + (1.0 - Cover) * ((W2 > 0.0 ? Sum / FMath::Sqrt(W2) : 0.0) + Lift));
 				HeightCm = FMath::Max(HeightCm + Dissect, FMath::Min(HeightCm, 50.0));
 			}
 		}

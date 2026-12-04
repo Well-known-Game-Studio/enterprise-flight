@@ -7,6 +7,7 @@
 #include "PlanetWeather.h"
 #include "Aurora.h"
 #include "LandModel.h"
+#include "LandDetail.h"
 #include "StarSystem.h"
 #include "StarBody.h"
 #include "PlanetCities.h"
@@ -61,6 +62,8 @@ static TAutoConsoleVariable<int32> CVarAuroras(TEXT("slonk.Aurora.On"), 1,
 // are built again over it when it is done and the view is off the ground, and it is let go of past 120 radii.
 static TAutoConsoleVariable<int32> CVarLandErosion(TEXT("slonk.Land.Erosion"), 1,
 	TEXT("Wear each world's land with its water and ice when the player comes near it (1, the default), or leave the land as the field alone makes it (0)"));
+static TAutoConsoleVariable<int32> CVarLandDetail(TEXT("slonk.Land.Detail"), 1,
+	TEXT("Cut the land between a worn world's rivers by the water finer than its model's cells, in tiles of 24 km made as the ground near the view needs them (1, the default), or with the field's own small valleys (0)"));
 static TAutoConsoleVariable<int32> CVarLandCells(TEXT("slonk.Land.Cells"), 512,
 	TEXT("Cells on each edge of a face of a world's land model, 64 to 1024 (512: about 20 km on an Earth, about 33 MB in memory, 5 MB on the disk). Read when a world's model is made"));
 static TAutoConsoleVariable<int32> CVarLandSync(TEXT("slonk.Land.Sync"), 0,
@@ -2197,6 +2200,13 @@ FPlanetTerrainParams APlanetBody::MakeTerrainParams() const
 	SlonkGenome::ApplyClimate(Genome, ResolvedArchetype, StarBearing, P);
 	// And its geology, where it has one of its own.
 	SlonkGenome::ApplyGeology(Genome, P);
+	// Its land eroded finer than the model's cells, in tiles made as the ground near the view needs them (LandDetail.h),
+	// while its model is had: one set for the land it is made over.
+	if (P.Land.IsValid() && CVarLandDetail.GetValueOnGameThread() != 0)
+	{
+		if (!LandDetail.IsValid() || !LandDetail->IsFor(P)) { LandDetail = MakeShared<FLandDetailTiles, ESPMode::ThreadSafe>(P); }
+		P.Detail = LandDetail;
+	}
 	return P;
 }
 
@@ -2252,6 +2262,11 @@ void APlanetBody::UpdateLandModel()
 	// Turned on or off (slonk.Land.Erosion): the terrain made again with it or without.
 	const bool bOn = CVarLandErosion.GetValueOnGameThread() != 0;
 	if (bTerrainActive && (bOn && LandModel.IsValid()) != TerrainParams.Land.IsValid()) { EnsureTerrain(); }
+	// And its fine tiles (slonk.Land.Detail), where its model is had: the terrain made again with them or without, and
+	// those made let go when they are turned off.
+	const bool bDetailOn = CVarLandDetail.GetValueOnGameThread() != 0;
+	if (!bDetailOn) { LandDetail.Reset(); }
+	if (bTerrainActive && TerrainParams.Land.IsValid() && bDetailOn != TerrainParams.Detail.IsValid()) { EnsureTerrain(); }
 	// Let go of far off, as the weather maps are (a model is tens of MB): made again on the next approach.
 	if (Radii > 120.0 && LandModel.IsValid() && !LandFuture.IsValid())
 	{
@@ -2263,6 +2278,7 @@ void APlanetBody::UpdateLandModel()
 	bLandRequested = true;
 	FPlanetTerrainParams P = MakeTerrainParams();
 	P.Land.Reset();
+	P.Detail.Reset();
 	LandFor = P;
 	// (A world nothing wears, airless, dry or with seas of molten rock, has no model: its land is as the field makes it.)
 	if (!SlonkLand::Wears(P)) { return; }
@@ -2332,6 +2348,7 @@ void APlanetBody::ReadLandFromDisk()
 	TSharedRef<FLandModel, ESPMode::ThreadSafe> L = MakeShared<FLandModel, ESPMode::ThreadSafe>();
 	if (!SlonkLand::LoadCached(SlonkLand::Fingerprint(P, N), *L) || !L->bAnyDelta) { return; }
 	LandModel = L;
+	P.Detail.Reset();
 	LandFor = P;
 	bLandRequested = true;
 	UE_LOG(LogTemp, Log, TEXT("%s: its worn land (6 x %d x %d cells) read from the disk in %.2f s, before its first chunks"), *GetDisplayName(), N, N, FPlatformTime::Seconds() - T0);
@@ -2341,9 +2358,11 @@ void APlanetBody::DropLandModel()
 {
 	LandModel.Reset();
 	LandPending.Reset();
+	LandDetail.Reset();
 	bLandRequested = false;
 	// (The weather's ground keeps none: it is read again from the land as it is when its maps are next made.)
 	WeatherSpec.Terrain.Land.Reset();
+	WeatherSpec.Terrain.Detail.Reset();
 }
 
 void APlanetBody::EnsureTerrain()
@@ -2382,7 +2401,8 @@ void APlanetBody::EnsureTerrain()
 	{
 		FPlanetTerrainParams Bare = P;
 		Bare.Land.Reset();
-		if (Bare != LandFor) { DropLandModel(); P.Land.Reset(); }
+		Bare.Detail.Reset();
+		if (Bare != LandFor) { DropLandModel(); P.Land.Reset(); P.Detail.Reset(); }
 	}
 	// The rocks keep off the streets of a world with towns; set before the chunks are built.
 	Terrain->SetScatterOptions(Terrain->GetScatterSettings().bEnabled, Terrain->GetScatterSettings().Density, HasCities(), GroundLife(), GetPeople());

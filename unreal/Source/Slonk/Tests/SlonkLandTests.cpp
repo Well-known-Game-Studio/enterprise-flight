@@ -8,6 +8,7 @@
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 #include "../LandModel.h"
+#include "../LandDetail.h"
 #include "../PlanetBody.h"
 #include "../PlanetTerrain.h"
 #include "../WorldGenome.h"
@@ -1290,6 +1291,188 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 		AddInfo(FString::Printf(TEXT("the small valleys, at %d places on land: of %d away from water and mountains, %d changed 5 m and more; %d slopes over 10 m steeper than 1 in 1 past the land's own; of %d on a river's floodplain, %d changed; of %d beside water, %d cut under it"),
 			Places, Away, Cut5, Steep, OnPlain, PlainCut, ByWater, UnderWater));
 		TestTrue(TEXT("the small valleys cut between the rivers, gently, none on a floodplain or under the water beside it"), Places > 2000 && Away > 300 && Cut5 >= Away / 2 && Steep == 0 && OnPlain > 20 && PlainCut == 0 && UnderWater == 0);
+	}
+
+	// ---- the land eroded finer than the model's cells, in tiles (FLandDetailTiles): a tile made twice the same; no step where
+	// two tiles meet or two faces do, more than the land's own steepest steps in the middle of a tile (lines across the
+	// edges at 10 m, against lines as long across the middles); the two tiles that meet agreeing over the band they are
+	// blended in; the small valleys they make following the same rules as the field's own (none steeper than 1 in 1 past
+	// the land's own over 10 m, none on a floodplain, none under the water beside them, most places away from the water
+	// moved); a search that may make none making none; and what a tile costs ----
+	{
+		SlonkLand::FWaitForDetailTiles WaitTiles;
+		FPlanetTerrainParams WetT = Wet; WetT.bSmallValleys = true;
+		WetT.Detail = MakeShared<FLandDetailTiles, ESPMode::ThreadSafe>(WetT);
+		const FLandDetailTiles& Tl = *WetT.Detail;
+		const double NodeU = (FLandDetailTiles::CellCm / P.RadiusCm) / (UE_DOUBLE_PI * 0.25);
+		auto DirAt = [&](int32 F, double X, double Y) { return SlonkTerrain::CubeDir(F, -1.0 + (X + 0.5) * NodeU, -1.0 + (Y + 0.5) * NodeU); };
+		auto DetailAt = [&](const FVector& D) { double Cv = 0.0; return Tl.At(D, 0.0, Cv); };
+		// (Places on land away from water, a few tiles apart.)
+		TArray<FIntVector> Tiles;
+		TArray<FVector> TileDirs;
+		for (int64 Kc = 0; Kc < NC && Tiles.Num() < 4; ++Kc)
+		{
+			const int32 C = Scatter(Kc * 37 + 11);
+			const FVector D = M->CellDir(C / (N * N), C % N, (C % (N * N)) / N);
+			if (FMath::Abs(D.Z) > 0.7) { continue; }
+			const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(Wet, D, 0.0);
+			if (A.bWater || A.HeightCm < 3.0e4 || A.Rock > 0.3f) { continue; }
+			int32 F = 0, Tx = 0, Ty = 0;
+			Tl.TileOf(D, F, Tx, Ty);
+			if (Tiles.Contains(FIntVector(F, Tx, Ty))) { continue; }
+			Tiles.Add(FIntVector(F, Tx, Ty)); TileDirs.Add(D);
+		}
+		// (A tile made twice: the same.)
+		const FLandDetailTiles::FTileView Va = Tl.MakeTileForCheck(Tiles[0].X, Tiles[0].Y, Tiles[0].Z), Vb = Tl.MakeTileForCheck(Tiles[0].X, Tiles[0].Y, Tiles[0].Z);
+		const bool bSameTile = Va.Detail == Vb.Detail && Va.S > 0;
+		// (Lines across the edges between each tile and the next along both ways, and across their middles, 6 km at 10 m:
+		// the most the detail's slope turns from one step to the next, which a step in it shows as a spike and a steep
+		// valley's wall does not.)
+		double SeamStep = 0.0, MidStep = 0.0;
+		auto LineStep = [&](int32 F, double X0, double Y0, double Dx, double Dy)
+		{
+			double V0 = DetailAt(DirAt(F, X0, Y0)), V1 = DetailAt(DirAt(F, X0 + Dx * 0.1, Y0 + Dy * 0.1)), Most = 0.0;
+			for (int32 q = 2; q <= 600; ++q)
+			{
+				const double V2 = DetailAt(DirAt(F, X0 + Dx * q * 0.1, Y0 + Dy * q * 0.1));
+				Most = FMath::Max(Most, FMath::Abs(V2 - 2.0 * V1 + V0));
+				V0 = V1; V1 = V2;
+			}
+			return Most;
+		};
+		for (const FIntVector& T : Tiles)
+		{
+			const double Xe = (T.Y + 1) * FLandDetailTiles::Core, Ye = (T.Z + 1) * FLandDetailTiles::Core;
+			for (int32 k = 0; k < 12; ++k)
+			{
+				const double Along = FLandDetailTiles::Core * (0.1 + 0.8 * k / 11.0);
+				SeamStep = FMath::Max(SeamStep, LineStep(T.X, Xe - 30.0, T.Z * FLandDetailTiles::Core + Along, 1.0, 0.0));
+				SeamStep = FMath::Max(SeamStep, LineStep(T.X, T.Y * FLandDetailTiles::Core + Along, Ye - 30.0, 0.0, 1.0));
+				MidStep = FMath::Max(MidStep, LineStep(T.X, Xe - FLandDetailTiles::Core / 2 - 30.0, T.Z * FLandDetailTiles::Core + Along, 1.0, 0.0));
+				MidStep = FMath::Max(MidStep, LineStep(T.X, T.Y * FLandDetailTiles::Core + Along, Ye - FLandDetailTiles::Core / 2 - 30.0, 0.0, 1.0));
+			}
+		}
+		// (And across a face's edge, on land: lines across the edge of the face a land cell by it lies on.)
+		double FaceStep = 0.0;
+		int32 FaceLines = 0;
+		for (int32 j = 8; j < N - 8 && FaceLines < 12; j += 7)
+		{
+			const FVector D = M->CellDir(0, 0, j);
+			const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(Wet, D, 0.0);
+			if (A.bWater || A.HeightCm < 3.0e4 || A.Rock > 0.3f) { continue; }
+			int32 F = 0; double U = 0.0, V = 0.0;
+			SlonkTerrain::FaceUV(D, F, U, V);
+			const double Y = (V + 1.0) / NodeU - 0.5, Xedge = (FMath::Sign(U) > 0 ? 2.0 : 0.0) / NodeU - 0.5;
+			FaceStep = FMath::Max(FaceStep, LineStep(F, Xedge - 30.0, Y, 1.0, 0.0));
+			++FaceLines;
+		}
+		// (Two tiles that meet, over the band they blend in: how far apart they read.)
+		double BandOff = 0.0, BandMost = 0.0; int32 BandN = 0;
+		{
+			const FIntVector& T = Tiles[0];
+			const FLandDetailTiles::FTileView Vn = Tl.MakeTileForCheck(T.X, T.Y + 1, T.Z);
+			const int32 Xe = (T.Y + 1) * FLandDetailTiles::Core;
+			for (int32 y = T.Z * FLandDetailTiles::Core; y < (T.Z + 1) * FLandDetailTiles::Core; ++y)
+			{
+				for (int32 x = Xe - FLandDetailTiles::Band; x < Xe + FLandDetailTiles::Band; ++x)
+				{
+					const int32 Ia = x - Va.X0, Ja = y - Va.Y0, Ib = x - Vn.X0, Jb = y - Vn.Y0;
+					if (Ia < 0 || Ja < 0 || Ia >= Va.S || Ja >= Va.S || Ib < 0 || Jb < 0 || Ib >= Vn.S || Jb >= Vn.S) { continue; }
+					const double Off = FMath::Abs(Va.Detail[Ja * Va.S + Ia] - Vn.Detail[Jb * Vn.S + Ib]);
+					BandOff += Off; BandMost = FMath::Max(BandMost, Off); ++BandN;
+				}
+			}
+			BandOff /= FMath::Max(BandN, 1);
+		}
+		// (The small valleys they make, at 300 places in each tile, against the land without any.)
+		int32 Places = 0, Away = 0, Moved = 0, Steep = 0, OnPlain = 0, PlainCut = 0, ByWater = 0, UnderWater = 0;
+		TArray<FVector> Edges;
+		for (const FIntVector& T : Tiles)
+		{
+			int32 EdgesHere = 0;
+			for (int32 q = 0; q < 300; ++q)
+			{
+				const double X = T.Y * FLandDetailTiles::Core + FLandDetailTiles::Core * Scatter(q * 7 + 1) / (double)NC, Y = T.Z * FLandDetailTiles::Core + FLandDetailTiles::Core * Scatter(q * 13 + 5) / (double)NC;
+				const FVector D = DirAt(T.X, X, Y);
+				const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(Wet, D, 0.0), B = SlonkTerrain::SampleStructure(WetT, D, 0.0);
+				if (A.bWater || A.HeightCm <= 0.0) { continue; }
+				++Places;
+				const FLandWater Lw = M->WaterAt(D, 0.0, SlonkTerrain::SampleStructure(Dry, D, 0.0).HeightCm);
+				const double Diff = FMath::Abs(B.HeightCm - A.HeightCm);
+				if (Lw.Banks < 0.01f && Lw.Lake < 0.01f && A.Rock < 0.3f && A.HeightCm > 2.0e4) { ++Away; Moved += Diff > 500.0 ? 1 : 0; }
+				if (Lw.Banks > 0.99f) { ++OnPlain; PlainCut += Diff > 1.0 ? 1 : 0; }
+				if (Lw.ShoreCm > 0.0 && A.HeightCm > Lw.ShoreCm) { ++ByWater; UnderWater += B.HeightCm < Lw.ShoreCm - 1.0 ? 1 : 0; }
+				if (Lw.ShoreW > 0.02f && Lw.ShoreW < 0.5f && A.Rock < 0.3f && EdgesHere < 4) { Edges.Add(D); ++EdgesHere; }
+				const FVector E1 = FVector::CrossProduct(FMath::Abs(D.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, D).GetSafeNormal(), E2 = FVector::CrossProduct(D, E1);
+				for (const FVector& Ed : { E1, E2 })
+				{
+					const FVector D2 = (D + Ed * (1.0e3 / P.RadiusCm)).GetSafeNormal();
+					const double Sa = FMath::Abs(SlonkTerrain::SampleStructure(Wet, D2, 0.0).HeightCm - A.HeightCm), Sb = FMath::Abs(SlonkTerrain::SampleStructure(WetT, D2, 0.0).HeightCm - B.HeightCm);
+					Steep += Sb - Sa > 1.0e3 ? 1 : 0;
+				}
+			}
+		}
+		// (About floodplains' outer edges, where the cap by the water gives out: every 20 m over 600 m about each, no ground
+		// steeper than 33 degrees with the tiles where it is under 17 degrees without small valleys. Over the cap's last
+		// tenth there it grew tenfold once, and the hills stood up as a scarp.)
+		int32 EdgePoints = 0, EdgeSteep = 0;
+		double EdgeMost = 0.0;
+		for (const FVector& D : Edges)
+		{
+			const FVector E1 = FVector::CrossProduct(FMath::Abs(D.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, D).GetSafeNormal(), E2 = FVector::CrossProduct(D, E1);
+			constexpr int32 Ng = 31;
+			double Ht[Ng * Ng], Hb[Ng * Ng];
+			for (int32 j = 0; j < Ng; ++j)
+			{
+				for (int32 i = 0; i < Ng; ++i)
+				{
+					const FVector Dg = (D + (E1 * ((i - 15) * 2.0e3) + E2 * ((j - 15) * 2.0e3)) / P.RadiusCm).GetSafeNormal();
+					Ht[j * Ng + i] = SlonkTerrain::SampleStructure(WetT, Dg, 4.0e3).HeightCm;
+					Hb[j * Ng + i] = SlonkTerrain::SampleStructure(Wet, Dg, 4.0e3).HeightCm;
+				}
+			}
+			for (int32 j = 1; j < Ng - 1; ++j)
+			{
+				for (int32 i = 1; i < Ng - 1; ++i)
+				{
+					const int32 k = j * Ng + i;
+					const double St = FMath::Sqrt(FMath::Square(Ht[k + 1] - Ht[k - 1]) + FMath::Square(Ht[k + Ng] - Ht[k - Ng])) / 4.0e3;
+					const double Sb = FMath::Sqrt(FMath::Square(Hb[k + 1] - Hb[k - 1]) + FMath::Square(Hb[k + Ng] - Hb[k - Ng])) / 4.0e3;
+					if (Sb > 0.3) { continue; }
+					++EdgePoints;
+					EdgeSteep += St > 0.65 ? 1 : 0;
+					EdgeMost = FMath::Max(EdgeMost, St);
+				}
+			}
+		}
+		// (A search that may read none, in a tile not yet made and in one made: none made, none read, the field's own small
+		// valleys there, so what it finds is the same whichever are made.)
+		bool bNoneMade = false;
+		{
+			const int32 Before = Tl.NumMade();
+			const FIntVector& T = Tiles[0];
+			const FVector D = DirAt(T.X, (T.Y + 5) * FLandDetailTiles::Core + 0.5 * FLandDetailTiles::Core, (T.Z + 5) * FLandDetailTiles::Core + 0.5 * FLandDetailTiles::Core);
+			const FVector DMade = DirAt(T.X, T.Y * FLandDetailTiles::Core + 0.5 * FLandDetailTiles::Core, T.Z * FLandDetailTiles::Core + 0.5 * FLandDetailTiles::Core);
+			double CvMade = 0.0;
+			{
+				SlonkLand::FWaitForDetailTiles Wait;
+				Tl.At(DMade, 0.0, CvMade);
+			}
+			SlonkLand::FNoDetailTiles NoTiles;
+			double Cv = 1.0, CvMadeNo = 1.0;
+			Tl.At(D, 0.0, Cv);
+			Tl.At(DMade, 0.0, CvMadeNo);
+			SlonkTerrain::SampleStructure(WetT, D, 0.0);
+			bNoneMade = Tl.NumMade() == Before && Cv == 0.0 && CvMade > 0.99 && CvMadeNo == 0.0;
+		}
+		AddInfo(FString::Printf(TEXT("the land's fine tiles: %d made in %.1f s (%.2f s each); one made twice %s; the most the detail's slope turns between steps of 10 m across their edges %.4f, across a face's %.4f (%d lines), across their middles %.4f; two tiles over the band they blend in off by %.3f on the mean, %.3f at the most; their small valleys at %d places on land: of %d away from water and mountains, %d moved 5 m and more; %d slopes over 10 m steeper than 1 in 1 past the land's own; of %d on a river's floodplain, %d changed; of %d beside water, %d cut under it; about %d floodplains' outer edges, of %d points every 20 m %d steeper than 33 degrees (the steepest %.2f); a search that may read none made and read %s"),
+			Tl.NumMade(), Tl.MadeSeconds(), Tl.MadeSeconds() / FMath::Max(Tl.NumMade(), 1), bSameTile ? TEXT("the same") : TEXT("otherwise"), SeamStep, FaceStep, FaceLines, MidStep, BandOff, BandMost,
+			Places, Away, Moved, Steep, OnPlain, PlainCut, ByWater, UnderWater, Edges.Num(), EdgePoints, EdgeSteep, EdgeMost, bNoneMade ? TEXT("none") : TEXT("some")));
+		TestTrue(TEXT("the land's fine tiles made the same each time, in under a second and a half each"), bSameTile && Tl.MadeSeconds() / FMath::Max(Tl.NumMade(), 1) < 1.5);
+		TestTrue(TEXT("no step in the land's fine tiles where two tiles meet or two faces do, more than across a tile's middle"), Tiles.Num() == 4 && FaceLines >= 6 && SeamStep <= 2.0 * MidStep + 0.002 && FaceStep <= 2.0 * MidStep + 0.002);
+		TestTrue(TEXT("the small valleys of the land's fine tiles cut between the rivers, gently, none on a floodplain or under the water beside it"), Places > 800 && Away > 200 && Moved >= Away / 2 && Steep == 0 && PlainCut == 0 && UnderWater == 0);
+		TestTrue(TEXT("no scarp in the land's fine tiles about a floodplain's outer edge"), Edges.Num() >= 3 && EdgePoints > 1500 && EdgeSteep == 0);
+		TestTrue(TEXT("a search that may read none of the land's fine tiles makes none and reads none, made or not"), bNoneMade);
 	}
 
 	// ---- no crease across a valley that the land without its water has not: lines across rivers (100 m3/s and more, no

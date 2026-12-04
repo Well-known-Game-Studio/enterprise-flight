@@ -1,5 +1,6 @@
 #include "PlanetCities.h"
 #include "Misc/ScopeRWLock.h"
+#include "LandDetail.h"
 
 namespace
 {
@@ -347,6 +348,9 @@ double SlonkCities::TownRadiusCm(float Strength) { return LevelCm[2] * (0.2 + 0.
 
 void SlonkCities::EnumerateTowns(const FPlanetTerrainParams& P, const FCivilization& Civ, const FVector& CentreLocalCm, double ReachCm, TArray<FTownSite>& Out, int32 MaxTowns)
 {
+	// (Its sites are sought over a wide country: it reads none of the land's fine tiles, made or not, so they come out the
+	// same whichever happen to be made, for the towns and for the scatter keeping out of them alike.)
+	SlonkLand::FNoDetailTiles NoTiles;
 	const double R = P.RadiusCm;
 	int32 NWater = 0, NDry = 0, NHigh = 0, NSteep = 0, NCliff = 0;
 	// A point the people do not live at (their density thins the field, as the terrain material's SettleDensity does),

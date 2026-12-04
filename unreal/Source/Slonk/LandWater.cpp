@@ -2029,8 +2029,9 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 		{
 			const double ByLake = FMath::Lerp(PlainLevel, LakeLevel, FMath::SmoothStep(0.0, LakeEdge, LakeMask));
 			W.ShoreCm = ShoreWt > 0.0 ? FMath::Max(ByLake, PlainLevel) : ByLake;
+			W.ShoreW = (float)FMath::Max(FMath::Min(ShoreWt, 1.0), FMath::SmoothStep(0.0, LakeEdge, LakeMask));
 		}
-		else if (ShoreWt > 0.0) { W.ShoreCm = PlainLevel; }
+		else if (ShoreWt > 0.0) { W.ShoreCm = PlainLevel; W.ShoreW = (float)FMath::Min(ShoreWt, 1.0); }
 	}
 	return W;
 }

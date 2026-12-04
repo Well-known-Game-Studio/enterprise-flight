@@ -84,6 +84,9 @@ struct FLandWater
 	/** On land by a lake or on a river's floodplain: the level of the water beside it, cm, which the refinement's fine detail
 	 *  thins out toward (0 elsewhere: the sea's). */
 	double ShoreCm = 0.0;
+	/** 0..1: how much that water is beside it: 1 on its floodplain or its lake's shore, easing to 0 out where ShoreCm is no
+	 *  longer had (what is laid by it eases out with it, so it ends at no line). */
+	float ShoreW = 0.f;
 	/** How far a lake's rim raised the ground there, cm: the rules' own, where its water would otherwise stand over a drop
 	 *  (0 where the land holds it). */
 	double RimCm = 0.0;

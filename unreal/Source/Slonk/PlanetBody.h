@@ -878,6 +878,9 @@ private:
 	 *  near (UpdateLandModel), then in every terrain parameter made (MakeTerrainParams). */
 	TSharedPtr<const FLandModel, ESPMode::ThreadSafe> LandModel;
 	TSharedPtr<FLandModel, ESPMode::ThreadSafe> LandPending;
+	/** Its land eroded finer than the model's cells (LandDetail.h), in tiles made as the chunks need them: one for the
+	 *  land model it is made over, in every terrain parameter made while that is had. */
+	mutable TSharedPtr<FLandDetailTiles, ESPMode::ThreadSafe> LandDetail;
 	TSharedPtr<FLandTook, ESPMode::ThreadSafe> LandTook;
 	/** The land the model was made for (the terrain's params without it): a model made for other land is let go of. */
 	TFuture<void> LandFuture;
