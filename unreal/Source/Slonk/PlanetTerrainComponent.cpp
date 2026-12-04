@@ -1576,7 +1576,7 @@ uint32 UPlanetTerrainComponent::ChunkBuildCrcForTest(const FPlanetTerrainParams&
 			if (L >= 4)
 			{
 				bool bAny = false;
-				for (const int32 E : UV->ElementIndicesItr()) { const FVector2f U = UV->GetElement(E); bAny |= L == 4 ? (U.X != 1.0e4f || U.Y != 1.f) : (U.X != 0.f || U.Y != 0.f); }
+				for (const int32 E : UV->ElementIndicesItr()) { const FVector2f U = UV->GetElement(E); bAny |= L == 4 ? (U.X != 1.0e4f || U.Y != 0.f) : (U.X != 0.f || U.Y != 0.f); }
 				if (!bAny) { continue; }
 			}
 			for (const int32 E : UV->ElementIndicesItr()) { const FVector2f U = UV->GetElement(E); const float F[2] = { U.X, U.Y }; Add(F, sizeof(F)); }
@@ -1651,13 +1651,16 @@ void UPlanetTerrainComponent::LogSteepest(const FVector& DirIn, double RadiusCm)
 	Steep.Sort([](const FSteep& A, const FSteep& B) { return A.S > B.S; });
 	UE_LOG(LogTemp, Log, TEXT("Terrain steep: of %d points every 20 m within %.1f km, steeper than 33 / 45 degrees: %d / %d as drawn, %d / %d without the fine tiles, %d / %d without small valleys (x east-ish, y north-ish, km)"),
 		(Ng - 2) * (Ng - 2), RadiusCm / 1.0e5, Over33[0], Over45[0], Over33[1], Over45[1], Over33[2], Over45[2]);
-	for (int32 s = 0, Shown = 0; s < Steep.Num() && Shown < 10; ++s)
+	// (The steepest, each 300 m or more from those reported before it: against those alone, so a place passed over for one
+	// reported does not hide others further on down a hillside, and at most ten looks a place.)
+	TArray<int32, TInlineAllocator<10>> Shown;
+	for (int32 s = 0; s < Steep.Num() && Shown.Num() < 10; ++s)
 	{
 		const FSteep& St = Steep[s];
 		bool bNear = false;
-		for (int32 t = 0; t < s; ++t) { bNear |= FMath::Abs(Steep[t].i - St.i) + FMath::Abs(Steep[t].j - St.j) < 15; }
+		for (const int32 t : Shown) { bNear |= FMath::Abs(Steep[t].i - St.i) + FMath::Abs(Steep[t].j - St.j) < 15; }
 		if (bNear) { continue; }
-		++Shown;
+		Shown.Add(s);
 		const FVector D = DirAtG(St.i, St.j);
 		const FPlanetTerrainSample Sm = SlonkTerrain::SampleStructure(Params, D, 2.0 * StepCm);
 		FLandWater Lw;
@@ -2252,6 +2255,30 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 		return V;
 	};
 	FBox Bounds(ForceInit);
+	// (Which drawn points have one river all about them: their own stem, and every point beside them in the grid the same,
+	// exactly. A triangle has its corners among any one corner's neighbours, so where one corner is so, all three are the
+	// one river's: the material draws the river there from how far across it each lies. Blended stems told apart by their
+	// length passed two rivers whose stems lie near on the circle, and drew a river between them.)
+	TArray<uint8> OneRiver;
+	OneRiver.SetNumZeroed(GW * GW);
+	for (int32 j = 0; j <= Steps; ++j)
+	{
+		for (int32 i = 0; i <= Steps; ++i)
+		{
+			const uint16 Stem = Smp[(j + Margin) * W + (i + Margin)].RiverStem;
+			bool bOne = Stem != 0;
+			for (int32 dj = -1; dj <= 1 && bOne; ++dj)
+			{
+				for (int32 di = -1; di <= 1 && bOne; ++di)
+				{
+					const int32 Ii = i + di, Jj = j + dj;
+					if (Ii < 0 || Jj < 0 || Ii > Steps || Jj > Steps) { continue; }
+					bOne = Smp[(Jj + Margin) * W + (Ii + Margin)].RiverStem == Stem;
+				}
+			}
+			OneRiver[j * GW + i] = bOne ? 1 : 0;
+		}
+	}
 	for (int32 j = 0; j <= Steps; ++j)
 	{
 		for (int32 i = 0; i <= Steps; ++i)
@@ -2276,14 +2303,13 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 			const float HeightN = (float)(S.HeightCm / FMath::Max(S.HeightCm >= 0.0 ? P.ReliefCm : P.OceanDepthCm, 1.0));
 			const FVector3f Nf(N);
 			Normals[j * GW + i] = Nf;
-			// (The land model's rivers: how far across the nearest it lies, signed, in its half-widths, and its stem as a
-			// turn, so the material can tell where all three of a triangle's corners have the one river (the turns blended
-			// keep their length) and draw it there to the pixel; and whether the point is in a river's water, for where they
-			// have not. A river's water is drawn from them alone, the sea's and a lake's from the colour's green.)
-			const double StemTurn = S.RiverStem * (2.0 * UE_DOUBLE_PI / 65536.0);
+			// (The land model's rivers: how far across the nearest it lies, signed, in its half-widths, and whether it has one
+			// river all about it (above), so the material can tell where a triangle is the one river's and draw it there to the
+			// pixel; and whether the point is in a river's water, for where it is not. A river's water is drawn from them
+			// alone, the sea's and a lake's from the colour's green.)
 			const bool bInRiver = S.bModelRiver || FMath::Abs(S.RiverS) < 1.f;
 			Vid[j * GW + i] = AddVert(Pos[k], Nf, FVector2f(HeightN, Slope), FVector2f(S.Wet, S.Rock), FVector2f(S.Ice, S.Canyon), FVector2f(P.Geology != EGeology::None ? S.Geo : S.Linea, Cover.IsValidIndex(j * GW + i) ? Cover[j * GW + i] : 0.f),
-				FVector2f(S.RiverS, (float)FMath::Cos(StemTurn)), FVector2f((float)FMath::Sin(StemTurn), bInRiver ? 1.f : 0.f),
+				FVector2f(S.RiverS, OneRiver[j * GW + i] ? 1.f : 0.f), FVector2f(0.f, bInRiver ? 1.f : 0.f),
 				FVector4f(S.Crater, S.bWater && !S.bModelRiver ? 1.f : 0.f, S.Wall, S.Stratum));
 			Bounds += Pos[k];
 		}

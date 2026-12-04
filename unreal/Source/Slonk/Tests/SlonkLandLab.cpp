@@ -1099,13 +1099,15 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 				}
 				Steep.Sort([](const FSteep& A, const FSteep& B) { return A.S > B.S; });
 				UE_LOG(LogTemp, Display, TEXT("LAB-STEEP %s: of %d points every 20 m, %d steeper than 33 degrees and %d than 45 with the tiles; %d steeper than 45 without small valleys"), *Pl.Name, (Ng - 2) * (Ng - 2), Over33, Over45, Base45);
-				for (int32 s = 0, Shown = 0; s < Steep.Num() && Shown < 8; ++s)
+				// (Each 300 m or more from those reported before it, against those alone.)
+				TArray<int32, TInlineAllocator<8>> Shown;
+				for (int32 s = 0; s < Steep.Num() && Shown.Num() < 8; ++s)
 				{
 					const FSteep& St = Steep[s];
 					bool bNear = false;
-					for (int32 t = 0; t < s; ++t) { bNear |= FMath::Abs(Steep[t].i - St.i) + FMath::Abs(Steep[t].j - St.j) < 15; }
+					for (const int32 t : Shown) { bNear |= FMath::Abs(Steep[t].i - St.i) + FMath::Abs(Steep[t].j - St.j) < 15; }
 					if (bNear) { continue; }
-					++Shown;
+					Shown.Add(s);
 					const FVector D = DirAtG(St.i, St.j);
 					const FPlanetTerrainSample Sm = SlonkTerrain::SampleStructure(WetT, D, 2.0 * StepCm);
 					const double G0 = SlonkTerrain::SampleStructure(Dry, D, 0.0).HeightCm;

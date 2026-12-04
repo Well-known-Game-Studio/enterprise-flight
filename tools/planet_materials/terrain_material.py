@@ -2,7 +2,7 @@
 
 The mesh carries the height field: positions, smooth normals and per-vertex biome data (UV0 = height/relief and
 slope, UV1 = moisture and rock, UV2 = ice and canyon, UV3 = lineae and forest cover, UV4 and UV5 = the land model's
-nearest river (how far across it, signed, in its half-widths; its stem as a turn's cosine and sine; whether the point is
+nearest river (how far across it, signed, in its half-widths; whether it has that river all about it; whether it is
 in its water), colour = crater, water (the sea's and a lake's; a river's is drawn from UV4 and UV5), canyon wall, alpha
 the stratum). On a strange world with a geology of its own (GeoKind over 0: EGeology, PlanetTerrain.h) the
 lineae's place in the vertex carries that geology's mark instead, and the material draws it in the world's two geology
@@ -309,14 +309,14 @@ float crater = Col.r; float water = Col.g; float wall = Col.b; float strat = Col
 // The land model's rivers. Linear between the points, the distance across a river (UV4.x, in its half-widths, signed by
 // the side) is exact along a straight stretch however coarse the mesh, so the river is drawn to the pixel from it, as far
 // off as it is seen and with no steps at its banks: at least a pixel and a half wide, as faint as it is narrower than
-// that. Only where all three corners have the one river (the turns its stem gives them, blended, keep their length);
-// where they have not (where rivers meet), from whether each corner is in its water (UV5.y).
+// that. Only where the triangle is the one river's (UV4.y over nothing: a corner of it has that river all about it, so all
+// three have it); where it is not (where rivers meet), from whether each corner is in its water (UV5.y).
 float rS = UV4.x;
 float rPx = max(fwidth(rS), 1e-4);
 float rHw = max(1.0, 0.75 * rPx);
 float rCov = saturate(0.5 + (rHw - abs(rS)) / rPx) / rHw;
 float rIn = saturate(0.5 + (UV5.y - 0.5) / max(fwidth(UV5.y), 1e-4));
-water = max(water, length(float2(UV4.y, UV5.x)) > 0.9995 ? rCov : rIn);
+water = max(water, UV4.y > 1e-4 ? rCov : rIn);
 float dist = max(distance(Cam, WP), 1.0);
 float3 Nn = normalize(N);
 float3 T1 = normalize(cross(Nn, abs(Nn.x) < 0.9 ? float3(1, 0, 0) : float3(0, 1, 0)));
