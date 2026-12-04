@@ -945,6 +945,57 @@ namespace SlonkTerrain
 			// height over a bed the model has reshaped, and would float over the fill.)
 			if (LandWater.Banks > 0.01f || LandWater.Lake > (float)FLandModel::LakeEdge || FMath::Abs(HeightCm - Before) > 50.0) { River = 0.0; }
 		}
+		// ---- small valleys: the land between the model's rivers cut into low hills and the valleys of the streams too small
+		// for it, from 3 km down to the structure's floor (four octaves, each a little more than half the last, each fading
+		// out as the sample grows coarser than it, their sum the deeper the more of them line up), rounded where they bottom
+		// out; to 40 to 120 m at the most, the deeper where a slow
+		// noise makes the country hillier; none by the sea (they deepen over the first 200 m up), on the mountains (rough
+		// enough already), on a river's floodplain or in a lake, and never cut more than half the land's height over the
+		// water beside it, nor under the sea. Only where the model holds its water: the carve fits the rivers to the land without
+		// these, or each river would sink into every small valley its course crosses. ----
+		if (P.bSmallValleys && P.Land.IsValid() && P.Land->HasWater() && !P.bAirless && HeightCm > 0.0)
+		{
+			const double Hilly = SmoothStep(-0.3, 0.5, Noise3(Dir * (R / 4.0e6) + P.Seed * 1.7 + FVector(4.1, 7.7, 2.3)));
+			double Depth = (4000.0 + 8000.0 * Hilly) * SmoothStep(0.0, 2.0e4, HeightCm) * (1.0 - SmoothStep(0.05, 0.3, MtnMask * Mtn))
+				* (1.0 - FMath::Clamp(Banks, 0.0, 1.0)) * (1.0 - SmoothStep(0.0, 0.05, (double)LandWater.Lake));
+			if (LandWater.ShoreCm > 0.0) { Depth = FMath::Min(Depth, 0.5 * FMath::Max(HeightCm - LandWater.ShoreCm, 0.0)); }
+			if (Depth > 1.0)
+			{
+				// (Read in the frames of the four cells about it, each lying along the way its water runs, the noise three
+				// times longer that way than across it, so the valleys run down toward the rivers; blended by how near each
+				// cell's middle is, so they bend from cell to cell. Each warped by a slower noise, so they wind and branch.)
+				FVector Mids[4], Ways[4];
+				double Wts[4];
+				const int32 NumC = P.Land->DrainageAbout(Dir, Mids, Ways, Wts);
+				double Sum = 0.0, W2 = 0.0;
+				for (int32 c = 0; c < NumC; ++c)
+				{
+					if (Wts[c] <= 0.0) { continue; }
+					W2 += Wts[c] * Wts[c];
+					const bool bWay = !Ways[c].IsNearlyZero();
+					const FVector Along = bWay ? Ways[c] : FVector::CrossProduct(FMath::Abs(Mids[c].Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, Mids[c]).GetSafeNormal();
+					const FVector Across = FVector::CrossProduct(Mids[c], Along).GetSafeNormal();
+					const FVector Off = (Dir - Mids[c]) * R;
+					const double A = FVector::DotProduct(Off, Across), B = FVector::DotProduct(Off, Along) / (bWay ? 3.0 : 1.0);
+					double Cs = 0.0, Amp = 1.0, Lambda = 3.0e5;
+					for (int32 o = 0; o < 4; ++o)
+					{
+						const double Keep = 1.0 - SmoothStep(0.5 * Lambda, Lambda, MinWavelengthCm);
+						const FVector Pl = FVector(A / Lambda, B / Lambda, 0.37 * o) + Mids[c] * 1.0e3 + P.Seed * 3.1;
+						const FVector Wq = Pl * 0.35;
+						const FVector Pw = Pl + FVector(Noise3(Wq + FVector(1.3, 0.0, 0.0)), Noise3(Wq + FVector(0.0, 5.9, 0.0)), 0.0) * 0.6;
+						const double N = Noise3(Pw);
+						// (|N| rounded at its bottom, its mean about 0.3 over the noise.)
+						Cs += Amp * Keep * (FMath::Sqrt(N * N + 0.0064) - 0.08 - 0.3);
+						Amp *= 0.55; Lambda *= 0.53;
+					}
+					Sum += Wts[c] * Cs;
+				}
+				// (The four blended keep the one's strength between the cells' middles, not half of it there.)
+				const double Dissect = W2 > 0.0 ? Depth * Sum / FMath::Sqrt(W2) : 0.0;
+				HeightCm = FMath::Max(HeightCm + Dissect, FMath::Min(HeightCm, 50.0));
+			}
+		}
 		Out.GroundCm = HeightCm;
 		Out.bWater = !P.bAirless && HeightCm < 0.0;
 		Out.HeightCm = HeightCm;

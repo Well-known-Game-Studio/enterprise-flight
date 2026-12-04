@@ -126,6 +126,10 @@ struct FPlanetTerrainParams
 	 *  water, ice and time have done to the land. None (or one with no change) leaves the field as it was. */
 	TSharedPtr<const FLandModel, ESPMode::ThreadSafe> Land;
 
+	/** Whether the land between the model's rivers is cut into small valleys (where the model holds its water): always, in
+	 *  the game. Off only for checks of how the model's own rivers and lakes meet the land, which the small valleys
+	 *  would read as faults of theirs. */
+	bool bSmallValleys = true;
 	bool operator==(const FPlanetTerrainParams& O) const
 	{
 		return Seed == O.Seed && RadiusCm == O.RadiusCm && ReliefCm == O.ReliefCm && OceanDepthCm == O.OceanDepthCm && SeaLevel == O.SeaLevel
@@ -133,7 +137,8 @@ struct FPlanetTerrainParams
 			&& CanyonWidthCm == O.CanyonWidthCm && Strata == O.Strata && Craters == O.Craters && CraterScale == O.CraterScale && Maria == O.Maria && Lineae == O.Lineae
 			&& IceCapStart == O.IceCapStart && Moisture == O.Moisture && SnowlineCm == O.SnowlineCm && bLava == O.bLava && bAirless == O.bAirless
 			&& Climate == O.Climate && ClimateAxis == O.ClimateAxis && WarmthN == O.WarmthN && DayN == O.DayN && TermN == O.TermN && NightN == O.NightN && NightWidth == O.NightWidth
-			&& Geology == O.Geology && GeoStrength == O.GeoStrength && bBareSphere == O.bBareSphere && Crust == O.Crust && Solvent == O.Solvent && Land == O.Land;
+			&& Geology == O.Geology && GeoStrength == O.GeoStrength && bBareSphere == O.bBareSphere && Crust == O.Crust && Solvent == O.Solvent && Land == O.Land
+			&& bSmallValleys == O.bSmallValleys;
 	}
 	bool operator!=(const FPlanetTerrainParams& O) const { return !(*this == O); }
 };

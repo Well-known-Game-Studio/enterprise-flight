@@ -1404,6 +1404,34 @@ double FLandModel::LakeMaskAt(const FVector& DirIn, double* OutLevelCm, double* 
 	return Mask;
 }
 
+int32 FLandModel::DrainageAbout(const FVector& DirIn, FVector OutMid[4], FVector OutWay[4], double OutWeight[4]) const
+{
+	if (!IsValid() || Down.Num() != 6 * N * N) { return 0; }
+	const FVector Dir = DirIn.GetSafeNormal();
+	int32 F = 0; double U = 0.0, V = 0.0;
+	SlonkTerrain::FaceUV(Dir, F, U, V);
+	const double X = (U + 1.0) * 0.5 * N - 0.5, Y = (V + 1.0) * 0.5 * N - 0.5;
+	const int32 I0 = FMath::FloorToInt32(X), J0 = FMath::FloorToInt32(Y);
+	const double Fx = X - I0, Fy = Y - J0;
+	auto DirOfCell = [this](int32 C) { const int32 NN = N * N, Fc = C / NN, Rr = C - Fc * NN; return CellDir(Fc, Rr % N, Rr / N); };
+	int32 Count = 0;
+	for (int32 Dj = 0; Dj <= 1; ++Dj)
+	{
+		for (int32 Di = 0; Di <= 1; ++Di)
+		{
+			const int32 C = CellOff(F, I0 + Di, J0 + Dj);
+			const FVector Mid = DirOfCell(C);
+			const int32 R = DownOf(C);
+			FVector Way = FVector::ZeroVector;
+			if (R >= 0) { Way = DirOfCell(R) - Mid; Way = (Way - Mid * FVector::DotProduct(Way, Mid)).GetSafeNormal(1.0e-30); }
+			OutMid[Count] = Mid; OutWay[Count] = Way;
+			OutWeight[Count] = (Di ? Fx : 1.0 - Fx) * (Dj ? Fy : 1.0 - Fy);
+			++Count;
+		}
+	}
+	return Count;
+}
+
 FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, double GroundCm) const
 {
 	FLandWater W;
