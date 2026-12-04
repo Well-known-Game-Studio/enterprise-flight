@@ -1062,6 +1062,68 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 			auto Cent = [&](double Q) { return Pos.Num() ? Pos[FMath::Clamp((int32)(Q * Pos.Num()), 0, Pos.Num() - 1)] : 0.f; };
 			UE_LOG(LogTemp, Display, TEXT("LAB-GAMETILE %s: tile %d (%d, %d) made in %.2f s; %d of %d cells moved; raw detail %.0f / %.0f / %.0f / %.0f / %.0f cm (10th / 50th / 90th / 99th / most), mean %.0f"),
 				*Pl.Name, Fc, Tx, Ty, Tv.Seconds, Pos.Num(), Tv.Detail.Num(), Cent(0.1), Cent(0.5), Cent(0.9), Cent(0.99), Tv.Hi, Pos.Num() ? Mean / Pos.Num() : 0.0);
+			// (Its steepest ground with the tiles, every 20 m over its middle, against the land without its small valleys:
+			// how steep, and what the water there is doing, for the places steeper than the ground's material keeps soil on.)
+			{
+				SlonkLand::FWaitForDetailTiles WaitSteep;
+				FPlanetTerrainParams NoValleys = Wet;
+				NoValleys.bSmallValleys = false;
+				const FVector E1 = FVector::CrossProduct(FMath::Abs(Pl.Dir.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, Pl.Dir).GetSafeNormal(), E2 = FVector::CrossProduct(Pl.Dir, E1);
+				const int32 Ng = 241;
+				const double StepCm = 2000.0, Half = 0.5 * (Ng - 1) * StepCm;
+				TArray<double> Ht, Hb;
+				Ht.SetNumUninitialized(Ng * Ng); Hb.SetNumUninitialized(Ng * Ng);
+				auto DirAtG = [&](int32 i, int32 j) { return (Pl.Dir + (E1 * (i * StepCm - Half) + E2 * (j * StepCm - Half)) / P.RadiusCm).GetSafeNormal(); };
+				ParallelFor(Ng, [&](int32 j)
+				{
+					for (int32 i = 0; i < Ng; ++i)
+					{
+						const FVector D = DirAtG(i, j);
+						Ht[j * Ng + i] = SlonkTerrain::SampleStructure(WetT, D, 2.0 * StepCm).HeightCm;
+						Hb[j * Ng + i] = SlonkTerrain::SampleStructure(NoValleys, D, 2.0 * StepCm).HeightCm;
+					}
+				});
+				struct FSteep { double S, Sb; int32 i, j; };
+				TArray<FSteep> Steep;
+				int32 Over45 = 0, Over33 = 0, Base45 = 0;
+				for (int32 j = 1; j < Ng - 1; ++j)
+				{
+					for (int32 i = 1; i < Ng - 1; ++i)
+					{
+						const int32 kq = j * Ng + i;
+						const double S = FMath::Sqrt(FMath::Square(Ht[kq + 1] - Ht[kq - 1]) + FMath::Square(Ht[kq + Ng] - Ht[kq - Ng])) / (2.0 * StepCm);
+						const double Sb = FMath::Sqrt(FMath::Square(Hb[kq + 1] - Hb[kq - 1]) + FMath::Square(Hb[kq + Ng] - Hb[kq - Ng])) / (2.0 * StepCm);
+						Over45 += S > 1.0 ? 1 : 0; Over33 += S > 0.65 ? 1 : 0; Base45 += Sb > 1.0 ? 1 : 0;
+						if (S > 0.65) { Steep.Add({ S, Sb, i, j }); }
+					}
+				}
+				Steep.Sort([](const FSteep& A, const FSteep& B) { return A.S > B.S; });
+				UE_LOG(LogTemp, Display, TEXT("LAB-STEEP %s: of %d points every 20 m, %d steeper than 33 degrees and %d than 45 with the tiles; %d steeper than 45 without small valleys"), *Pl.Name, (Ng - 2) * (Ng - 2), Over33, Over45, Base45);
+				// (Each 300 m or more from those reported before it, against those alone.)
+				TArray<int32, TInlineAllocator<8>> Shown;
+				for (int32 s = 0; s < Steep.Num() && Shown.Num() < 8; ++s)
+				{
+					const FSteep& St = Steep[s];
+					bool bNear = false;
+					for (const int32 t : Shown) { bNear |= FMath::Abs(Steep[t].i - St.i) + FMath::Abs(Steep[t].j - St.j) < 15; }
+					if (bNear) { continue; }
+					Shown.Add(s);
+					const FVector D = DirAtG(St.i, St.j);
+					const FPlanetTerrainSample Sm = SlonkTerrain::SampleStructure(WetT, D, 2.0 * StepCm);
+					const double G0 = SlonkTerrain::SampleStructure(Dry, D, 0.0).HeightCm;
+					const FLandWater Lw = M->WaterAt(D, 2.0 * StepCm, G0);
+					double Cv = 0.0;
+					const double Td = WetT.Detail->At(D, 2.0 * StepCm, Cv);
+					FString Line;
+					for (int32 d = -6; d <= 6; ++d)
+					{
+						const int32 ii = FMath::Clamp(St.i + d, 0, Ng - 1);
+						Line += FString::Printf(TEXT(" %.0f/%.0f"), Ht[St.j * Ng + ii] / 100.0, Hb[St.j * Ng + ii] / 100.0);
+					}
+					UE_LOG(LogTemp, Display, TEXT("LAB-STEEP   at (%.2f, %.2f) km: slope %.2f (%.2f without small valleys), drawn %.0f m over %.0f without; banks %.2f, shore %.2f (level %.0f m), held %.2f, tiles %.3f (cover %.2f), river %.1f; across x every 20 m (m, with/without):%s"),
+						(St.i * StepCm - Half) / 1.0e5, (St.j * StepCm - Half) / 1.0e5, St.S, St.Sb, Ht[St.j * Ng + St.i] / 100.0, Hb[St.j * Ng + St.i] / 100.0, Lw.Banks, Lw.ShoreW, Lw.ShoreCm / 100.0, Sm.Held, Td, Cv, Lw.RiverS, *Line);
+				}
+			}
 		}
 		const FGullyTune TuneWas = SlonkTerrain::GGullyTune;
 		if (Pl.bFilter)

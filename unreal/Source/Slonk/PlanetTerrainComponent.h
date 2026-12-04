@@ -202,6 +202,10 @@ public:
 	 * height there; false if nothing qualifies. Coarse (a few thousand samples) and synchronous: debug use.
 	 */
 	bool FindFeature(const FString& Kind, const FVector& NearDir, FVector& OutDir, double& OutHeightCm, const FVector& SunDirLocal = FVector::ZeroVector) const;
+	/** Logs the steepest ground within RadiusCm of a unit direction (planet-local), every 20 m, as the terrain draws it (the
+	 *  land's fine tiles waited for), against the land without its fine tiles and without its small valleys, with what the
+	 *  land model's water does there: the dev command "terrain steep". */
+	void LogSteepest(const FVector& Dir, double RadiusCm) const;
 	int32 GetVisibleChunkCount() const { return VisibleChunks; }
 	int32 GetBuiltChunkCount() const { return BuiltChunks; }
 	int32 GetPendingBuildCount() const { return PendingBuilds; }

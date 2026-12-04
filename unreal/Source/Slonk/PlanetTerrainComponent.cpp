@@ -18,6 +18,7 @@
 #include "Materials/MaterialInterface.h"
 #include "UDynamicMesh.h"
 #include "HAL/IConsoleManager.h"
+#include "Async/ParallelFor.h"
 
 // The sine of the sun elevation the canyon, rim and river searches prefer, and the half-width of the band that
 // earns full marks: low by default so one wall is lit and the other in shadow; raise it for a sunlit floor.
@@ -1570,6 +1571,14 @@ uint32 UPlanetTerrainComponent::ChunkBuildCrcForTest(const FPlanetTerrainParams&
 		for (int32 L = 0; L < A->NumUVLayers(); ++L)
 		{
 			const FDynamicMeshUVOverlay* UV = A->GetUVLayer(L);
+			// (The land model's rivers' layers (UV4, UV5) only where they carry one: a chunk with none builds as it did before
+			// they were added.)
+			if (L >= 4)
+			{
+				bool bAny = false;
+				for (const int32 E : UV->ElementIndicesItr()) { const FVector2f U = UV->GetElement(E); bAny |= L == 4 ? (U.X != 1.0e4f || U.Y != 0.f) : (U.X != 0.f || U.Y != 0.f); }
+				if (!bAny) { continue; }
+			}
 			for (const int32 E : UV->ElementIndicesItr()) { const FVector2f U = UV->GetElement(E); const float F[2] = { U.X, U.Y }; Add(F, sizeof(F)); }
 		}
 		if (const FDynamicMeshColorOverlay* CO = A->PrimaryColors()) { for (const int32 E : CO->ElementIndicesItr()) { const FVector4f C = CO->GetElement(E); const float F[4] = { C.X, C.Y, C.Z, C.W }; Add(F, sizeof(F)); } }
@@ -1595,6 +1604,82 @@ FPlanetTerrainSample UPlanetTerrainComponent::SampleAtWorld(const FVector& World
 	if (!bConfigured) { return FPlanetTerrainSample(); }
 	const FVector Local = GetComponentTransform().InverseTransformPositionNoScale(WorldPos);
 	return SlonkTerrain::Sample(Params, Local.GetSafeNormal(), MinWavelengthCm);
+}
+
+void UPlanetTerrainComponent::LogSteepest(const FVector& DirIn, double RadiusCm) const
+{
+	if (!bConfigured) { return; }
+	SlonkLand::FWaitForDetailTiles Wait;
+	const FVector Dir = DirIn.GetSafeNormal();
+	const FVector E1 = FVector::CrossProduct(FMath::Abs(Dir.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, Dir).GetSafeNormal(), E2 = FVector::CrossProduct(Dir, E1);
+	const double StepCm = 2000.0;
+	const int32 Ng = FMath::Clamp(FMath::RoundToInt32(2.0 * RadiusCm / StepCm) + 1, 3, 601);
+	const double Half = 0.5 * (Ng - 1) * StepCm;
+	FPlanetTerrainParams NoTiles = Params, NoValleys = Params;
+	NoTiles.Detail.Reset();
+	NoValleys.Detail.Reset();
+	NoValleys.bSmallValleys = false;
+	TArray<double> Ht, Hn, Hb;
+	Ht.SetNumUninitialized(Ng * Ng); Hn.SetNumUninitialized(Ng * Ng); Hb.SetNumUninitialized(Ng * Ng);
+	auto DirAtG = [&](int32 i, int32 j) { return (Dir + (E1 * (i * StepCm - Half) + E2 * (j * StepCm - Half)) / Params.RadiusCm).GetSafeNormal(); };
+	ParallelFor(Ng, [&](int32 j)
+	{
+		SlonkLand::FWaitForDetailTiles WaitHere;
+		for (int32 i = 0; i < Ng; ++i)
+		{
+			const FVector D = DirAtG(i, j);
+			const int32 k = j * Ng + i;
+			Ht[k] = SlonkTerrain::SampleStructure(Params, D, 2.0 * StepCm).HeightCm;
+			Hn[k] = SlonkTerrain::SampleStructure(NoTiles, D, 2.0 * StepCm).HeightCm;
+			Hb[k] = SlonkTerrain::SampleStructure(NoValleys, D, 2.0 * StepCm).HeightCm;
+		}
+	});
+	auto SlopeOf = [&](const TArray<double>& H, int32 k) { return FMath::Sqrt(FMath::Square(H[k + 1] - H[k - 1]) + FMath::Square(H[k + Ng] - H[k - Ng])) / (2.0 * StepCm); };
+	struct FSteep { double S; int32 i, j; };
+	TArray<FSteep> Steep;
+	int32 Over33[3] = { 0, 0, 0 }, Over45[3] = { 0, 0, 0 };
+	for (int32 j = 1; j < Ng - 1; ++j)
+	{
+		for (int32 i = 1; i < Ng - 1; ++i)
+		{
+			const int32 k = j * Ng + i;
+			const double S[3] = { SlopeOf(Ht, k), SlopeOf(Hn, k), SlopeOf(Hb, k) };
+			for (int32 c = 0; c < 3; ++c) { Over33[c] += S[c] > 0.65 ? 1 : 0; Over45[c] += S[c] > 1.0 ? 1 : 0; }
+			if (S[0] > 0.65) { Steep.Add({ S[0], i, j }); }
+		}
+	}
+	Steep.Sort([](const FSteep& A, const FSteep& B) { return A.S > B.S; });
+	UE_LOG(LogTemp, Log, TEXT("Terrain steep: of %d points every 20 m within %.1f km, steeper than 33 / 45 degrees: %d / %d as drawn, %d / %d without the fine tiles, %d / %d without small valleys (x east-ish, y north-ish, km)"),
+		(Ng - 2) * (Ng - 2), RadiusCm / 1.0e5, Over33[0], Over45[0], Over33[1], Over45[1], Over33[2], Over45[2]);
+	// (The steepest, each 300 m or more from those reported before it: against those alone, so a place passed over for one
+	// reported does not hide others further on down a hillside, and at most ten looks a place.)
+	TArray<int32, TInlineAllocator<10>> Shown;
+	for (int32 s = 0; s < Steep.Num() && Shown.Num() < 10; ++s)
+	{
+		const FSteep& St = Steep[s];
+		bool bNear = false;
+		for (const int32 t : Shown) { bNear |= FMath::Abs(Steep[t].i - St.i) + FMath::Abs(Steep[t].j - St.j) < 15; }
+		if (bNear) { continue; }
+		Shown.Add(s);
+		const FVector D = DirAtG(St.i, St.j);
+		const FPlanetTerrainSample Sm = SlonkTerrain::SampleStructure(Params, D, 2.0 * StepCm);
+		FLandWater Lw;
+		if (Params.Land.IsValid() && Params.Land->HasWater()) { Lw = Params.Land->WaterAt(D, 2.0 * StepCm, Hb[St.j * Ng + St.i]); }
+		double Cv = 0.0;
+		const double Td = Params.Detail.IsValid() ? Params.Detail->At(D, 2.0 * StepCm, Cv) : 0.0;
+		// (Across it, down its slope: the land every 20 m, as drawn / without the tiles / without small valleys.)
+		const int32 k = St.j * Ng + St.i;
+		const FVector2D Down = FVector2D(Ht[k + 1] - Ht[k - 1], Ht[k + Ng] - Ht[k - Ng]).GetSafeNormal();
+		FString Line;
+		for (int32 d = -6; d <= 6; ++d)
+		{
+			const int32 ii = FMath::Clamp(FMath::RoundToInt32(St.i + d * Down.X), 0, Ng - 1), jj = FMath::Clamp(FMath::RoundToInt32(St.j + d * Down.Y), 0, Ng - 1);
+			const int32 kk = jj * Ng + ii;
+			Line += FString::Printf(TEXT(" %.0f/%.0f/%.0f"), Ht[kk] / 100.0, Hn[kk] / 100.0, Hb[kk] / 100.0);
+		}
+		UE_LOG(LogTemp, Log, TEXT("Terrain steep:   at (%.2f, %.2f): slope %.2f (%.2f without the tiles, %.2f without small valleys); banks %.2f, shore %.2f (level %.0f m), held %.2f, tiles %.3f (cover %.2f), rock %.2f, wet %.2f; up its slope every 20 m (m, drawn/no tiles/no small valleys):%s"),
+			(St.i * StepCm - Half) / 1.0e5, (St.j * StepCm - Half) / 1.0e5, St.S, SlopeOf(Hn, k), SlopeOf(Hb, k), Lw.Banks, Lw.ShoreW, Lw.ShoreCm / 100.0, Sm.Held, Td, Cv, Sm.Rock, Sm.Wet, *Line);
+	}
 }
 
 bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& NearDir, FVector& OutDir, double& OutHeightCm, const FVector& SunDirLocal) const
@@ -2142,19 +2227,21 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 
 	TUniquePtr<FDynamicMesh3> M = MakeUnique<FDynamicMesh3>();
 	M->EnableAttributes();
-	M->Attributes()->SetNumUVLayers(4);
+	M->Attributes()->SetNumUVLayers(6);
 	M->Attributes()->EnablePrimaryColors();
 	FDynamicMeshNormalOverlay* NO = M->Attributes()->PrimaryNormals();
 	FDynamicMeshUVOverlay* UV0 = M->Attributes()->GetUVLayer(0);
 	FDynamicMeshUVOverlay* UV1 = M->Attributes()->GetUVLayer(1);
 	FDynamicMeshUVOverlay* UV2 = M->Attributes()->GetUVLayer(2);
 	FDynamicMeshUVOverlay* UV3 = M->Attributes()->GetUVLayer(3);
+	FDynamicMeshUVOverlay* UV4 = M->Attributes()->GetUVLayer(4);
+	FDynamicMeshUVOverlay* UV5 = M->Attributes()->GetUVLayer(5);
 	FDynamicMeshColorOverlay* CO = M->Attributes()->PrimaryColors();
 
 	const int32 GW = Steps + 1;
 	TArray<int32> Vid; Vid.SetNumUninitialized(GW * GW);
 	TArray<FVector3f> Normals; Normals.SetNumUninitialized(GW * GW);
-	auto AddVert = [&](const FVector& Pv, const FVector3f& Nv, const FVector2f& A, const FVector2f& B, const FVector2f& C, const FVector2f& D, const FVector4f& Col)
+	auto AddVert = [&](const FVector& Pv, const FVector3f& Nv, const FVector2f& A, const FVector2f& B, const FVector2f& C, const FVector2f& D, const FVector2f& E, const FVector2f& F, const FVector4f& Col)
 	{
 		const int32 V = M->AppendVertex(Pv);
 		NO->AppendElement(Nv);
@@ -2162,10 +2249,36 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 		UV1->AppendElement(B);
 		UV2->AppendElement(C);
 		UV3->AppendElement(D);
+		UV4->AppendElement(E);
+		UV5->AppendElement(F);
 		CO->AppendElement(Col);
 		return V;
 	};
 	FBox Bounds(ForceInit);
+	// (Which drawn points have one river all about them: their own stem, and every point beside them in the grid the same,
+	// exactly. A triangle has its corners among any one corner's neighbours, so where one corner is so, all three are the
+	// one river's: the material draws the river there from how far across it each lies. Blended stems told apart by their
+	// length passed two rivers whose stems lie near on the circle, and drew a river between them.)
+	TArray<uint8> OneRiver;
+	OneRiver.SetNumZeroed(GW * GW);
+	for (int32 j = 0; j <= Steps; ++j)
+	{
+		for (int32 i = 0; i <= Steps; ++i)
+		{
+			const uint16 Stem = Smp[(j + Margin) * W + (i + Margin)].RiverStem;
+			bool bOne = Stem != 0;
+			for (int32 dj = -1; dj <= 1 && bOne; ++dj)
+			{
+				for (int32 di = -1; di <= 1 && bOne; ++di)
+				{
+					const int32 Ii = i + di, Jj = j + dj;
+					if (Ii < 0 || Jj < 0 || Ii > Steps || Jj > Steps) { continue; }
+					bOne = Smp[(Jj + Margin) * W + (Ii + Margin)].RiverStem == Stem;
+				}
+			}
+			OneRiver[j * GW + i] = bOne ? 1 : 0;
+		}
+	}
 	for (int32 j = 0; j <= Steps; ++j)
 	{
 		for (int32 i = 0; i <= Steps; ++i)
@@ -2190,8 +2303,14 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 			const float HeightN = (float)(S.HeightCm / FMath::Max(S.HeightCm >= 0.0 ? P.ReliefCm : P.OceanDepthCm, 1.0));
 			const FVector3f Nf(N);
 			Normals[j * GW + i] = Nf;
+			// (The land model's rivers: how far across the nearest it lies, signed, in its half-widths, and whether it has one
+			// river all about it (above), so the material can tell where a triangle is the one river's and draw it there to the
+			// pixel; and whether the point is in a river's water, for where it is not. A river's water is drawn from them
+			// alone, the sea's and a lake's from the colour's green.)
+			const bool bInRiver = S.bModelRiver || FMath::Abs(S.RiverS) < 1.f;
 			Vid[j * GW + i] = AddVert(Pos[k], Nf, FVector2f(HeightN, Slope), FVector2f(S.Wet, S.Rock), FVector2f(S.Ice, S.Canyon), FVector2f(P.Geology != EGeology::None ? S.Geo : S.Linea, Cover.IsValidIndex(j * GW + i) ? Cover[j * GW + i] : 0.f),
-				FVector4f(S.Crater, S.bWater ? 1.f : 0.f, S.Wall, S.Stratum));
+				FVector2f(S.RiverS, OneRiver[j * GW + i] ? 1.f : 0.f), FVector2f(0.f, bInRiver ? 1.f : 0.f),
+				FVector4f(S.Crater, S.bWater && !S.bModelRiver ? 1.f : 0.f, S.Wall, S.Stratum));
 			Bounds += Pos[k];
 		}
 	}
@@ -2206,6 +2325,8 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 			UV1->SetTriangle(T, FIndex3i(A, B, C));
 			UV2->SetTriangle(T, FIndex3i(A, B, C));
 			UV3->SetTriangle(T, FIndex3i(A, B, C));
+			UV4->SetTriangle(T, FIndex3i(A, B, C));
+			UV5->SetTriangle(T, FIndex3i(A, B, C));
 			CO->SetTriangle(T, FIndex3i(A, B, C));
 			Tris.Add(T);
 		}
@@ -2245,7 +2366,7 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 		const int32 i = G % GW, j = G / GW;
 		const int32 k = (j + Margin) * W + (i + Margin);
 		const FVector Pv = M->GetVertex(V) - Dirs[k] * SkirtCm;
-		Lower.Add(AddVert(Pv, Normals[G], UV0->GetElement(V), UV1->GetElement(V), UV2->GetElement(V), UV3->GetElement(V), CO->GetElement(V)));
+		Lower.Add(AddVert(Pv, Normals[G], UV0->GetElement(V), UV1->GetElement(V), UV2->GetElement(V), UV3->GetElement(V), UV4->GetElement(V), UV5->GetElement(V), CO->GetElement(V)));
 	}
 	for (int32 k = 0; k < Loop.Num(); ++k)
 	{

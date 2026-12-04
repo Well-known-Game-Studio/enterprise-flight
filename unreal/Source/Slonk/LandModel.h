@@ -90,6 +90,14 @@ struct FLandWater
 	/** How far a lake's rim raised the ground there, cm: the rules' own, where its water would otherwise stand over a drop
 	 *  (0 where the land holds it). */
 	double RimCm = 0.0;
+	/** Its nearest river channel's, where one is near (within its half-width and a sample and a half of it, so every
+	 *  triangle a drawn river crosses has it at each corner): how far across it, signed by the side, in its half-widths
+	 *  (inside it under 1), and its stem (FLandModel::RiverStems; a delta's channel its own); else 1e4 and 0. What draws the
+	 *  land draws the river from these between its points, as finely as the pixels go, however coarse the mesh is. */
+	float RiverS = 1.0e4f;
+	uint16 RiverStem = 0;
+	/** Whether its water is a river's alone (no lake's over it). */
+	bool bRiverOnly = false;
 };
 
 /**
@@ -227,6 +235,10 @@ struct SLONK_API FLandModel
 	TArray<uint64> RiverBits;
 	TArray<int32> RiverRank;
 	int32 NumRiverCells = 0;
+	/** Made by UpdateWater: each river cell's stem, a hash of where the river it runs down as the main stem ends (runs into a
+	 *  greater one, a lake or the sea), one a river cell in cell order: the same all down one river, so what draws it can
+	 *  tell one river from another where two meet. */
+	TArray<uint16> RiverStems;
 	/** After the wear (SlonkLand::LakeShores): where each lake's water stands on the land finer than its cells. The lake is
 	 *  flooded at its level over the land at ShoreSub x ShoreSub points a cell, from its own cells on into each cell its water
 	 *  reaches, as far as the land under its level is joined to its own water: so it fills the hollows and the arms of valleys
@@ -384,6 +396,8 @@ struct SLONK_API FLandModel
 	 *  reach (none within 15% of either end, fading in to 35%). */
 	uint32 RiverBend(int32 C) const;
 	static double BendOffset(uint32 Bend, double T);
+	/** A river cell's stem (RiverStems; 0 where it has none). */
+	uint16 RiverStem(int32 C) const;
 	double RiverFallHalfT(int32 C) const;
 	/** A river cell's mouth record (MouthRecords; 0: none). */
 	uint32 MouthOf(int32 C) const;

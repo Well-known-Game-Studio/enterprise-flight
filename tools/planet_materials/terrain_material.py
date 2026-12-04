@@ -1,8 +1,10 @@
 """Builds M_PlanetTerrain, the surface material of the quadtree planet terrain (UPlanetTerrainComponent).
 
 The mesh carries the height field: positions, smooth normals and per-vertex biome data (UV0 = height/relief and
-slope, UV1 = moisture and rock, UV2 = ice and canyon, UV3 = lineae and forest cover, colour = crater, water, canyon
-wall, alpha the stratum). On a strange world with a geology of its own (GeoKind over 0: EGeology, PlanetTerrain.h) the
+slope, UV1 = moisture and rock, UV2 = ice and canyon, UV3 = lineae and forest cover, UV4 and UV5 = the land model's
+nearest river (how far across it, signed, in its half-widths; whether it has that river all about it; whether it is
+in its water), colour = crater, water (the sea's and a lake's; a river's is drawn from UV4 and UV5), canyon wall, alpha
+the stratum). On a strange world with a geology of its own (GeoKind over 0: EGeology, PlanetTerrain.h) the
 lineae's place in the vertex carries that geology's mark instead, and the material draws it in the world's two geology
 colours: a crystal field clear on its tops and deep on its walls, a pan cracked into polygons, a terrace's stone with a
 pool on every tread, a spire's banded rock, a plain of glass crazed with pale lines. The material only
@@ -304,6 +306,17 @@ CODE = r"""
 float3 p = LP + float3(OX, OY, OZ);
 float hN = UV0.x; float slope = UV0.y; float wet = UV1.x; float rock = UV1.y; float ice = UV2.x; float canyon = UV2.y;
 float crater = Col.r; float water = Col.g; float wall = Col.b; float strat = ColA * 8.0;
+// The land model's rivers. Linear between the points, the distance across a river (UV4.x, in its half-widths, signed by
+// the side) is exact along a straight stretch however coarse the mesh, so the river is drawn to the pixel from it, as far
+// off as it is seen and with no steps at its banks: at least a pixel and a half wide, as faint as it is narrower than
+// that. Only where the triangle is the one river's (UV4.y over nothing: a corner of it has that river all about it, so all
+// three have it); where it is not (where rivers meet), from whether each corner is in its water (UV5.y).
+float rS = UV4.x;
+float rPx = max(fwidth(rS), 1e-4);
+float rHw = max(1.0, 0.75 * rPx);
+float rCov = saturate(0.5 + (rHw - abs(rS)) / rPx) / rHw;
+float rIn = saturate(0.5 + (UV5.y - 0.5) / max(fwidth(UV5.y), 1e-4));
+water = max(water, UV4.y > 1e-4 ? rCov : rIn);
 float dist = max(distance(Cam, WP), 1.0);
 float3 Nn = normalize(N);
 float3 T1 = normalize(cross(Nn, abs(Nn.x) < 0.9 ? float3(1, 0, 0) : float3(0, 1, 0)));
@@ -400,7 +413,13 @@ float cfade = saturate(NoisePeriodCm / (dist * 0.0045) / 30.0 - 0.3);
 cn = cn / cnorm * cfade + 0.5;
 
 // Layers.
-float steep = saturate(slope * 7.0 - 0.15);
+// Steep enough to be bare: from about 12 degrees, wholly by 33, in the mountains, on walls and crater rims, and where it
+// is dry; on wet lowland hills, their soil held by what grows on it, from about 30 degrees, wholly by 45 (else every
+// valley's side under the hills read as a dark band of rock).
+float steepBare = saturate(slope * 7.0 - 0.15);
+float steepHeld = saturate((slope - 0.134) * 6.5);
+float held = saturate(wet * 2.0 - 0.2) * (1.0 - saturate(rock * 2.5 + canyon * 3.0 + wall * 3.0 + crater * 2.0));
+float steep = lerp(steepBare, steepHeld, held);
 float cliff = smoothstep(0.3, 0.55, slope);
 // Bare rock where it is steep or mountainous; canyon floors are sediment, not rock.
 float rocky = saturate(rock * 0.7 + steep * 1.2 + crater * 0.5);
@@ -1004,7 +1023,7 @@ TEX_FOLDER = "/Game/Slonk/Terrain"
 TEX_INPUTS = [f"{s}{k}" for s in TEX_SETS for k in TEX_KINDS]
 
 WPO_INPUTS = ["Fn", "LP", "Col", "OX", "OY", "OZ", "ORX", "ORY", "ORZ", "Cam", "WP", "PlanetRadiusCm", "NoisePeriodCm", "Time", "SwellCm", "UV2", "SeaIce"]
-INPUTS = ["Fn", "N", "LP", "UV0", "UV1", "UV2", "UV3", "Col", "ColA", "OX", "OY", "OZ", "Cell", "ORX", "ORY", "ORZ", "Cam", "WP", "PlanetRadiusCm", "WaterNR", "Time", "SwellCm"] + TEX_INPUTS + [
+INPUTS = ["Fn", "N", "LP", "UV0", "UV1", "UV2", "UV3", "UV4", "UV5", "Col", "ColA", "OX", "OY", "OZ", "Cell", "ORX", "ORY", "ORZ", "Cam", "WP", "PlanetRadiusCm", "WaterNR", "Time", "SwellCm"] + TEX_INPUTS + [
           "OceanColor", "ShallowColor", "LandColor", "LandColor2", "MountainColor", "IceColor", "NightLightColor",
           "OceanRoughness", "LandRoughness", "NightLightIntensity", "LavaEmissive", "SunDirection",
           "NoisePeriodCm", "ReliefCm", "OceanDepthCm", "TX", "TY", "TZ", "StreetGrid", "SettleWet", "SettleDensity", "WayStyle", "CliffAffinity", "CanopyShade", "CoverGain", "TreeLife", "Clearings", "SeaIce",
@@ -1027,7 +1046,7 @@ def build():
     n = to_local_vec(g.node("VertexNormalWS"))
     psp = g.node("PreSkinnedPosition")
     vi = g.node("VertexInterpolator"); g.c(psp, vi, "VS")
-    uv0, uv1, uv2, uv3 = g.texcoord(0), g.texcoord(1), g.texcoord(2), g.texcoord(3)
+    uv0, uv1, uv2, uv3, uv4, uv5 = g.texcoord(0), g.texcoord(1), g.texcoord(2), g.texcoord(3), g.texcoord(4), g.texcoord(5)
     col = g.node("VertexColor")
     ox, oy, oz, cell = g.scalar("ChunkOX", 0.0, cpd=0), g.scalar("ChunkOY", 0.0, cpd=1), g.scalar("ChunkOZ", 0.0, cpd=2), g.scalar("ChunkCell", 100.0, cpd=3)
     orx, ory, orz = g.scalar("ChunkORX", 0.0, cpd=4), g.scalar("ChunkORY", 0.0, cpd=5), g.scalar("ChunkORZ", 1.0, cpd=6)
@@ -1051,7 +1070,7 @@ def build():
             # 0: no geology of its own, and the vertex's mark is the lineae's, as on every world near home.
             "GeoKind": 0.0}
     e = g.custom(CODE, INPUTS, "CMOT_Float3", "terrain layers, textures, bump, lights", extra_outputs=(("Nrm", "CMOT_Float3"), ("Rough", "CMOT_Float1"), ("Emis", "CMOT_Float3"), ("AO", "CMOT_Float1")))
-    for pin, src in [("Fn", fn), ("N", n), ("LP", vi), ("UV0", uv0), ("UV1", uv1), ("UV2", uv2), ("UV3", uv3), ("Col", col), ("OX", ox), ("OY", oy), ("OZ", oz), ("Cell", cell), ("ORX", orx), ("ORY", ory), ("ORZ", orz), ("Cam", cam), ("WP", wp), ("TX", tx), ("TY", ty), ("TZ", tz)]:
+    for pin, src in [("Fn", fn), ("N", n), ("LP", vi), ("UV0", uv0), ("UV1", uv1), ("UV2", uv2), ("UV3", uv3), ("UV4", uv4), ("UV5", uv5), ("Col", col), ("OX", ox), ("OY", oy), ("OZ", oz), ("Cell", cell), ("ORX", orx), ("ORY", ory), ("ORZ", orz), ("Cam", cam), ("WP", wp), ("TX", tx), ("TY", ty), ("TZ", tz)]:
         g.c(src, e, pin)
     wn = g.node("TextureObjectParameter", {"ParameterName": "WaterNR", "Texture": {"refPath": f"{TEX_FOLDER}/T_Water_NR.T_Water_NR"}})
     g.c(wn, e, "WaterNR")

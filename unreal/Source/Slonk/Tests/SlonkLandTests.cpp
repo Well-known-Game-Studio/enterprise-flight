@@ -953,7 +953,7 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 	// river widths) at its level and its bank, not over it; and its channel running on through its cell's middle (its
 	// middle across, 10 m before the cell's middle on the reach coming in and 10 m after on the reach going out, within
 	// 0.2 of a width: its middle is found to a twentieth of one, and the channel winds at up to about 35 degrees to its course), winding as it goes ----
-	int32 Rivers = 0, Crossed = 0, Uphill = 0, OffLevel = 0, CoarseCut = 0, Measured = 0, PlainSamples = 0, PlainOff = 0, Nodes = 0, Jogs = 0;
+	int32 Rivers = 0, Crossed = 0, Uphill = 0, OffLevel = 0, CoarseCut = 0, Measured = 0, PlainSamples = 0, PlainOff = 0, Nodes = 0, Jogs = 0, Drawn = 0, Misdrawn = 0, MisByStep[2] = { 0, 0 }, MisStem = 0, MisSide = 0, MisNone = 0;
 	double WidthRatio = 0.0, WorstJog = 0.0, WanderSum = 0.0;
 	// (And how many stand perched: its level over the land without its water there by 50 m and more, apart from those a
 	// lake holds over the land; and how much of the floodplains is filled up 25 m and more.)
@@ -1022,6 +1022,27 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 		const int32 IEst = M->MouthIndex(R);
 		const bool bFunnel = M->UpOf(R) == C && IEst >= 0 && ((M->MouthRecords[IEst] >> 30) & 3) == 2;
 		CoarseCut += !bFunnel && CoarseWet > CoarseDry ? 1 : 0;
+		// Drawn however coarse the mesh (FPlanetTerrainSample::RiverS): two points a coarse mesh's step apart, one on either
+		// side of it, read the one river, one on each side, and the line between them crosses it where its water is.
+		const double MidWet = bByLake ? 1.0e30 : WetMiddle(Mid, Way, Wd);
+		if (MidWet < 1.0e29)
+		{
+			for (const double StepCm : { 2.0e5, 8.0e5 })
+			{
+				const double Xa = MidWet - 0.37 * StepCm, Xb = MidWet + 0.63 * StepCm;
+				const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(Wet, (Mid + Way * (Xa / P.RadiusCm)).GetSafeNormal(), StepCm);
+				const FPlanetTerrainSample B = SlonkTerrain::SampleStructure(Wet, (Mid + Way * (Xb / P.RadiusCm)).GetSafeNormal(), StepCm);
+				const bool bOne = A.RiverStem != 0 && A.RiverStem == B.RiverStem && A.RiverS * B.RiverS < 0.f;
+				const double X0 = bOne ? Xa + (Xb - Xa) * A.RiverS / (A.RiverS - B.RiverS) : 1.0e30;
+				++Drawn;
+				const bool bMis = !bOne || FMath::Abs(X0 - MidWet) > 0.5 * Wd + 0.05 * StepCm;
+				Misdrawn += bMis ? 1 : 0;
+				MisByStep[StepCm > 5.0e5 ? 1 : 0] += bMis ? 1 : 0;
+				MisStem += bMis && !(A.RiverStem != 0 && A.RiverStem == B.RiverStem) ? 1 : 0;
+				MisSide += bMis && A.RiverStem != 0 && A.RiverStem == B.RiverStem && A.RiverS * B.RiverS >= 0.f ? 1 : 0;
+				MisNone += bMis && (A.RiverStem == 0 || B.RiverStem == 0) ? 1 : 0;
+			}
+		}
 		// Its floodplain (where it has one past its channel and banks: not in a V-shaped valley, where its floor is narrower
 		// than three of its widths).
 		if (!bByLake && 0.6 * Plain > 3.0 * Wd)
@@ -1061,13 +1082,17 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 		}
 	}
 	WidthRatio /= FMath::Max(Measured, 1);
-	AddInfo(FString::Printf(TEXT("%d great rivers: %d wet across their course, %.2f of their flow's width wide on the mean; %d running uphill, %d samples off their level; %d of %d samples of their floodplains off their level and bank; through %d cells' middles %d jogs of 0.2 of a width or more over 20 m (the worst %.2f of a width; their channels %.2f of a width off their course there on the mean); %d cut coarser than they are"),
-		Rivers, Crossed, WidthRatio, Uphill, OffLevel, PlainOff, PlainSamples, Nodes, Jogs, WorstJog, WanderSum / FMath::Max(Nodes, 1), CoarseCut));
+	AddInfo(FString::Printf(TEXT("%d great rivers: %d wet across their course, %.2f of their flow's width wide on the mean; %d running uphill, %d samples off their level; %d of %d samples of their floodplains off their level and bank; through %d cells' middles %d jogs of 0.2 of a width or more over 20 m (the worst %.2f of a width; their channels %.2f of a width off their course there on the mean); %d cut coarser than they are; of %d pairs of points 2 and 8 km apart across them, %d not crossing them where their water is"),
+		Rivers, Crossed, WidthRatio, Uphill, OffLevel, PlainOff, PlainSamples, Nodes, Jogs, WorstJog, WanderSum / FMath::Max(Nodes, 1), CoarseCut, Drawn, Misdrawn));
 	AddInfo(FString::Printf(TEXT("of %d great rivers not held by a lake %d stand 50 m and more over the land without their water halfway down their reach, %d 100 m and more (the most %.0f m); %d of %d samples of their floodplains filled 25 m and more; of %d held, %d stand 50 m and more over it (the most %.0f m)"),
 		Free, Perched50, Perched100, WorstPerch / 100.0, PlainFill, PlainFree, HeldN, HeldPerched50, WorstHeld / 100.0));
 	TestTrue(TEXT("no great river standing over the land, but where a lake holds it"), Free > 1000 && Perched50 == 0 && WorstPerch <= 2.5e3 && HeldPerched50 <= FMath::Max(10, HeldN / 5));
 	TestTrue(TEXT("no floodplain filled up under its river, but where a lake holds it"), PlainFree > 1000 && PlainFill <= PlainFree / 200);
 	TestTrue(TEXT("each great river wet across its course"), Rivers > 50 && Crossed >= Rivers * 0.95);
+	AddInfo(FString::Printf(TEXT("drawn from points a coarse mesh's step apart: of %d pairs each 2 and 8 km apart, %d and %d not crossing a river where its water is (%d reading two rivers, %d of them none on one side; %d one river on one side only)"), Drawn / 2, MisByStep[0], MisByStep[1], MisStem, MisNone, MisSide));
+	// (8 km apart, a course bending over the 4 km to either side is not straight, nor are its tributaries far: such a mesh is
+	// hundreds of kilometres off, where a river is under a pixel.)
+	TestTrue(TEXT("each great river drawn where its water is from points a coarse mesh's step apart across it"), Drawn > 100 && MisByStep[0] <= Drawn / 200 && MisByStep[1] <= Drawn / 16);
 	TestTrue(TEXT("about as wide as its flow makes it"), WidthRatio > 0.6 && WidthRatio < 1.6);
 	TestTrue(TEXT("its water between its cells' levels, its level falling all the way"), Uphill == 0 && OffLevel == 0);
 	TestTrue(TEXT("its floodplain at its level and its bank, not over it"), PlainSamples > 1000 && PlainOff <= PlainSamples / 50);

@@ -2543,6 +2543,24 @@ void AStarshipPawn::ProcessDebugCommand()
 			UE_LOG(LogTemp, Log, TEXT("People on %s: %s"), *Planet->GetDisplayName(), *Planet->GetPeople().Describe());
 		}
 	}
+	else if (Op == TEXT("terrain") && ArgStr(1) == TEXT("steep"))
+	{
+		// terrain steep [km]: the steepest ground within that many km (2) of the point under the ship, logged as the nearest
+		// planet's terrain draws it (UPlanetTerrainComponent::LogSteepest).
+		APlanetBody* Planet = nullptr;
+		double BestD = TNumericLimits<double>::Max();
+		for (TActorIterator<APlanetBody> It(GetWorld()); It; ++It)
+		{
+			const double D = FVector::Dist(It->GetActorLocation(), GetActorLocation());
+			if (It->HasTerrain() && D < BestD) { BestD = D; Planet = *It; }
+		}
+		if (Planet && Planet->Terrain)
+		{
+			const FVector Local = Planet->Terrain->GetComponentTransform().InverseTransformPosition(GetActorLocation());
+			UE_LOG(LogTemp, Log, TEXT("Terrain steep on %s at dir:%.6f,%.6f,%.6f"), *Planet->GetDisplayName(), Local.GetSafeNormal().X, Local.GetSafeNormal().Y, Local.GetSafeNormal().Z);
+			Planet->Terrain->LogSteepest(Local.GetSafeNormal(), FMath::Max(Arg(2, 2.f), 0.1f) * 1.0e5);
+		}
+	}
 	else if (Op == TEXT("terrain") && Movement && (ArgStr(1) == TEXT("goto") || ArgStr(1) == TEXT("glide")))
 	{
 		// terrain goto <canyon|mesa|badlands|mountain|coast|land|stream|lake|fall|delta|estuary> <altitude m> [heading: across|sun|away]: park over that feature of
