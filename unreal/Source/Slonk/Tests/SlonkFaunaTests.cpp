@@ -2054,16 +2054,19 @@ bool FSlonkCitiesFarRoadsTest::RunTest(const FString& Parameters)
 	// The roads the terrain paints run on between settlement points far from any town that is built, and the scatter
 	// keeps its rocks, plants and motes off them there as near the towns, wherever the road shows: on a plants' chunk
 	// and a motes' chunk on each of a dozen stretches of road over 5 km from any town (past every chunk's own list of
-	// towns), none lies on the road where its ground plainly shows it (level and wet), and the same chunks without
-	// the rule carry some there.
+	// towns), on a living world, none lies on the road where its ground plainly shows it (level and wet), and the same
+	// chunks without the rule carry rocks and plants there, and motes.
 	const FPlanetTerrainParams P = FaunaEarthParams(6371.0);
 	const FCivilization Civ = SlonkCivs::Colonists();
 	const SlonkScatter::FMoteSettings M = MotesOn();
 	const int32 DPlants = FMath::CeilToInt32(FMath::Log2(P.RadiusCm * UE_DOUBLE_HALF_PI / 31000.0));
 	const int32 DMotes = MoteDepth(P);
+	// (Life in both, as a living world has: without it the scatter lays rocks alone.)
 	FScatterSettings Settled;
 	Settled.bCities = true;
-	const FScatterSettings Wild;
+	Settled.Life = 1.f;
+	FScatterSettings Wild;
+	Wild.Life = 1.f;
 	// Where the material plainly draws a road: ground rising a fifth at most and wetter than the people settle by
 	// enough that the road is all but whole (its fade's own margin is 0.1 of wet, and of slope 1 - N.up an eighth).
 	auto Shows = [&](const FVector& Dir)
@@ -2135,6 +2138,7 @@ bool FSlonkCitiesFarRoadsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("each 5 km and more from any town"), Towned, 0);
 	TestTrue(TEXT("the same ground would carry rocks and plants on the road without the rule"), PlantsWild > 0);
 	TestEqual(TEXT("no rock or plant on a road far from the towns"), Plants, 0);
+	TestTrue(TEXT("the same ground would carry motes on the road without the rule"), MotesWild > 0);
 	TestEqual(TEXT("no motes on it"), Motes, 0);
 	return true;
 }
