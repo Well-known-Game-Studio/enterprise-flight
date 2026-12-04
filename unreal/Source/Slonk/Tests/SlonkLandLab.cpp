@@ -1551,14 +1551,16 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 		// 25 places over a 10 km square, read at 500 m, at every tenth place).
 		TArray<double> LandH, LandSlope, LandRel;
 		double SumH = 0.0;
-		for (int64 K = 0; K < 400000 && LandH.Num() < 20000; ++K)
+		// (Spread evenly over the sphere, as a Fibonacci lattice of 400,000 points taken in a scattered order: the cells are
+		// smaller toward a face's corners, and taking them evenly by index weighed those corners' land over the rest.)
+		constexpr int64 NFib = 400000;
+		for (int64 K = 0; K < NFib && LandH.Num() < 20000; ++K)
 		{
-			const int32 C = (int32)(((K * 13 + 5) * 1000003LL) % NC);
-			const uint32 Hh = (uint32)K * 2654435761u;
-			FVector D = M->CellDir(C / (N * N), C % N, (C % (N * N)) / N);
+			const int64 Kf = (K * 1000003LL) % NFib;
+			const double Zf = 1.0 - 2.0 * (Kf + 0.5) / NFib, Rf = FMath::Sqrt(FMath::Max(0.0, 1.0 - Zf * Zf)), Phf = Kf * 2.399963229728653;
+			const FVector D(Rf * FMath::Cos(Phf), Rf * FMath::Sin(Phf), Zf);
 			if (FMath::Abs(D.Z) > 0.75) { continue; }
 			const FVector E1 = FVector::CrossProduct(FMath::Abs(D.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, D).GetSafeNormal(), E2 = FVector::CrossProduct(D, E1);
-			D = (D + (E1 * ((Hh & 0xFFFF) / 65535.0 - 0.5) + E2 * ((Hh >> 16) / 65535.0 - 0.5)) * (CellCm / P.RadiusCm)).GetSafeNormal();
 			const FPlanetTerrainSample S0 = SlonkTerrain::Sample(Wet, D, 9000.0);
 			if (S0.bWater || S0.HeightCm <= 0.0) { continue; }
 			const double Hx = SlonkTerrain::Sample(Wet, (D + E1 * (9000.0 / P.RadiusCm)).GetSafeNormal(), 9000.0).HeightCm;
