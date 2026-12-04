@@ -1407,6 +1407,96 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("the ranges' gullies leave the rivers' floodplains as they were and cut under no water beside them"), Places > 2000 && OnPlain > 20 && ByWater > 50 && PlainMoved == 0 && UnderWater == 0);
 	}
 
+	// ---- the walls of the rivers' valleys in the ranges worn by gullies of their own (FMountainTune::WallOctaves), which
+	// the valleys left as planes: at places on a wall 100 m and more high, along a line 2 km across the wall at 10 m (the
+	// way it runs, square to its way up), the land rises and falls about its trend half again as much with them as
+	// without at the median, and twice as much at most places that were all but planes (under 5 m); and along a line 1 km
+	// down the wall at 10 m, it turns between steps no sharper with them than without but for a margin (at the 99.9th
+	// centile within half again and 1 m, at the most within half again and 5 m) ----
+	{
+		FPlanetTerrainParams WetV = Wet; WetV.bSmallValleys = true;
+		const FMountainTune MtnWas = SlonkTerrain::GMountainTune;
+		FMountainTune NoWalls = MtnWas; NoWalls.WallOctaves = 0;
+		TArray<double> SpreadOn, SpreadOff, TurnOn, TurnOff;
+		int32 Walls = 0, Planes = 0, PlanesWorn = 0;
+		// (Places out from the river cells on the ranges, a kilometre and a half to six kilometres, on eight bearings: the first on
+		// a wall 100 m and more high, whose way up is clear, for each cell.)
+		int32 RiverCells = 0, Over100 = 0, Over300 = 0;
+		float Highest = 0.f;
+		for (int64 Kc = 0; Kc < NC * 4 && Walls < 120; ++Kc)
+		{
+			const int32 C = Scatter(Kc * 17 + 3);
+			if (!M->IsRiver(C)) { continue; }
+			const FVector D0 = M->CellDir(C / (N * N), C % N, (C % (N * N)) / N);
+			if (FMath::Abs(D0.Z) > 0.75 || SlonkTerrain::SampleStructure(Dry, D0, 2.0e4).Mountain < 0.05f) { continue; }
+			++RiverCells;
+			const FVector F1 = FVector::CrossProduct(FMath::Abs(D0.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector, D0).GetSafeNormal(), F2 = FVector::CrossProduct(D0, F1);
+			FVector D = D0;
+			FLandWater Lw;
+			bool bFound = false;
+			for (int32 Ring = 1; Ring <= 4 && !bFound; ++Ring)
+			{
+				for (int32 Bb = 0; Bb < 8 && !bFound; ++Bb)
+				{
+					const double Th = Bb * UE_DOUBLE_PI / 4.0;
+					const FVector Dt = (D0 + (F1 * FMath::Cos(Th) + F2 * FMath::Sin(Th)) * (Ring * 1.5e5 / P.RadiusCm)).GetSafeNormal();
+					const FLandWater L = M->WaterAt(Dt, 0.0, SlonkTerrain::SampleStructure(Dry, Dt, 0.0).HeightCm);
+					Highest = FMath::Max(Highest, L.WallCm);
+					Over100 += L.WallCm >= 1.0e4f ? 1 : 0; Over300 += L.WallCm >= 3.0e4f ? 1 : 0;
+					const FVector UpT = (FVector)L.WallAway - Dt * FVector::DotProduct((FVector)L.WallAway, Dt);
+					if (L.WallCm >= 1.0e4f && UpT.Size() >= 0.2 && !SlonkTerrain::SampleStructure(WetV, Dt, 0.0).bWater) { D = Dt; Lw = L; bFound = true; }
+				}
+			}
+			if (!bFound) { continue; }
+			const FVector Up = ((FVector)Lw.WallAway - D * FVector::DotProduct((FVector)Lw.WallAway, D));
+			++Walls;
+			const FVector Dn = -Up.GetSafeNormal(), Along = FVector::CrossProduct(D, Dn);
+			auto At = [&](const FVector& Way, double Cm) { return (D + Way * (Cm / P.RadiusCm)).GetSafeNormal(); };
+			double Spread[2] = { 0.0, 0.0 };
+			for (int32 Pass = 0; Pass < 2; ++Pass)
+			{
+				SlonkTerrain::GMountainTune = Pass == 0 ? MtnWas : NoWalls;
+				// (Across: its spread about the straight line through it, least squares.)
+				double Sx = 0.0, Sy = 0.0, Sxx = 0.0, Sxy = 0.0, Syy = 0.0; int32 Nn = 0;
+				for (int32 q = -100; q <= 100; ++q)
+				{
+					const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(WetV, At(Along, q * 1000.0), 1000.0);
+					if (S.bWater) { continue; }
+					const double X = q * 10.0, Y = S.HeightCm / 100.0;
+					Sx += X; Sy += Y; Sxx += X * X; Sxy += X * Y; Syy += Y * Y; ++Nn;
+				}
+				if (Nn > 100)
+				{
+					const double Mx = Sx / Nn, My = Sy / Nn, Vx = Sxx / Nn - Mx * Mx, Cxy = Sxy / Nn - Mx * My, Vy = Syy / Nn - My * My;
+					Spread[Pass] = FMath::Sqrt(FMath::Max(Vy - (Vx > 0.0 ? Cxy * Cxy / Vx : 0.0), 0.0));
+				}
+				// (Down: its turn between steps.)
+				double Hp = 0.0, Hpp = 0.0; int32 Run = 0;
+				for (int32 q = -50; q <= 50; ++q)
+				{
+					const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(WetV, At(Dn, q * 1000.0), 1000.0);
+					if (S.bWater) { Run = 0; continue; }
+					if (++Run >= 3) { (Pass == 0 ? TurnOn : TurnOff).Add(FMath::Abs(S.HeightCm - 2.0 * Hp + Hpp) / 100.0); }
+					Hpp = Hp; Hp = S.HeightCm;
+				}
+			}
+			SlonkTerrain::GMountainTune = MtnWas;
+			SpreadOn.Add(Spread[0]); SpreadOff.Add(Spread[1]);
+			// (The first few, for the lab's focus places.)
+			if (Walls <= 6) { UE_LOG(LogTemp, Display, TEXT("WALL-PLACE dir:%.6f,%.6f,%.6f: a wall of %.0f m, spread %.1f m with its gullies, %.1f m without"), D.X, D.Y, D.Z, Lw.WallCm / 100.0, Spread[0], Spread[1]); }
+			if (Spread[1] < 5.0) { ++Planes; PlanesWorn += Spread[0] >= 2.0 * Spread[1] ? 1 : 0; }
+		}
+		SlonkTerrain::GMountainTune = MtnWas;
+		SpreadOn.Sort(); SpreadOff.Sort(); TurnOn.Sort(); TurnOff.Sort();
+		auto Ct = [](const TArray<double>& V, double Q) { return V.Num() ? V[FMath::Clamp((int32)(Q * V.Num()), 0, V.Num() - 1)] : 0.0; };
+		AddInfo(FString::Printf(TEXT("the valleys' walls in the ranges: about %d river cells, %d places out from them on a wall 100 m and more high (%d of 300 m and more, the highest %.0f m)"), RiverCells, Over100, Over300, Highest / 100.0));
+		AddInfo(FString::Printf(TEXT("the valleys' walls in the ranges, at %d places on a wall 100 m and more high: across them the land's spread about its trend %.1f m with their gullies, %.1f m without (median); %d of %d all but planes without them (under 5 m) twice as rough with them; down them its turn between 10 m steps %.2f / %.2f m with them, %.2f / %.2f without (99.9th / most)"),
+			Walls, Ct(SpreadOn, 0.5), Ct(SpreadOff, 0.5), PlanesWorn, Planes, Ct(TurnOn, 0.999), TurnOn.Num() ? TurnOn.Last() : 0.0, Ct(TurnOff, 0.999), TurnOff.Num() ? TurnOff.Last() : 0.0));
+		TestTrue(TEXT("walls on the ranges found"), Walls >= 40);
+		TestTrue(TEXT("the valleys' walls worn by their own gullies"), Ct(SpreadOn, 0.5) >= 1.5 * Ct(SpreadOff, 0.5) && PlanesWorn * 4 >= Planes * 3);
+		TestTrue(TEXT("no knife-edge down the walls"), TurnOn.Num() > 1000 && (TurnOn.Num() ? TurnOn.Last() : 0.0) <= 1.5 * (TurnOff.Num() ? TurnOff.Last() : 0.0) + 5.0 && Ct(TurnOn, 0.999) <= 1.5 * Ct(TurnOff, 0.999) + 1.0);
+	}
+
 	// ---- the land eroded finer than the model's cells, in tiles (FLandDetailTiles): a tile made twice the same; no step where
 	// two tiles meet or two faces do, more than the land's own steepest steps in the middle of a tile (lines across the
 	// edges at 10 m, against lines as long across the middles); the two tiles that meet agreeing over the band they are

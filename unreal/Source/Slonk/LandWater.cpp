@@ -1650,7 +1650,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 		// Each river near it: where it lies across the river's course, and the river there.
 		// (Across: from its channel, which winds; Off: from its course, which does not: its valley follows its course, and its
 		// floodplain is wide enough to hold the channel's winding.)
-		struct FReach { double Across, Off, Level, Wd, Dp, Fade, Coast, FillS, Beyond, LevelHi, LevelLo, ChanFade = 1.0; bool bSoftCut = false; double PlainCm = 0.0, CoastW = 1.0, Signed = 1.0e12; uint16 Stem = 0; };
+		struct FReach { double Across, Off, Level, Wd, Dp, Fade, Coast, FillS, Beyond, LevelHi, LevelLo, ChanFade = 1.0; bool bSoftCut = false; double PlainCm = 0.0, CoastW = 1.0, Signed = 1.0e12; uint16 Stem = 0; FVector2D Away = FVector2D::ZeroVector; };
 		constexpr int32 MaxReaches = 24;
 		FReach Reaches[MaxReaches]; int32 NumReaches = 0;
 		int32 Seen[9]; int32 NumSeen = 0;
@@ -1696,12 +1696,16 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 				// it there (0 beside it). Where along it it lies, smoothly: the nearest point of a curve of straight pieces jumps
 				// across the inside of a bend, and the level, flow and fall read there would step; so each piece about as near as
 				// the nearest counts toward it (out to 0.15 of its distance and 20 m further than the nearest's), the nearest most.
-				struct FNear { double T, Dist, Beyond; FVector2D P, Tan; };
+				// And the way from it to the sample, as smoothly: each piece's way out to the sample by the same counts, so the
+				// way eases round where the nearest piece jumps across a bend's inside (shortening there, as the two sides' ways
+				// meet), rather than turning at once.
+				struct FNear { double T, Dist, Beyond; FVector2D P, Tan, Away; };
 				auto NearestOn = [&](int32 NSeg)
 				{
-					FNear Nr{ 0.0, 0.0, 0.0, Pc, Pr - Pc };
+					FNear Nr{ 0.0, 0.0, 0.0, Pc, Pr - Pc, FVector2D::ZeroVector };
 					double BestD2 = TNumericLimits<double>::Max();
 					double SegD2[32], SegT[32], BeyondStart = 0.0, BeyondEnd = 0.0;
+					FVector2D SegQ[32];
 					FVector2D Pts[33];
 					for (int32 s = 0; s <= NSeg; ++s) { Pts[s] = CourseAt((double)s / NSeg); }
 					FVector2D Prev = Pc;
@@ -1717,19 +1721,23 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 						const double D2 = Q.SizeSquared();
 						SegD2[s - 1] = D2;
 						SegT[s - 1] = (s - 1 + Uu) / NSeg;
+						SegQ[s - 1] = Q;
 						if (D2 < BestD2) { BestD2 = D2; Nr.P = Q; Nr.Tan = Seg; }
 						Prev = Pt;
 					}
 					Nr.Dist = FMath::Sqrt(BestD2);
 					const double Tau = 0.15 * Nr.Dist + 2000.0, Inv = 0.5 / (Tau * (2.0 * Nr.Dist + Tau));
 					double TW = 0.0, TT = 0.0;
+					FVector2D TA = FVector2D::ZeroVector;
 					for (int32 s = 0; s < NSeg; ++s)
 					{
 						const double Xs = (SegD2[s] - BestD2) * Inv;
 						const double Ws = FMath::Square(FMath::Max(1.0 - Xs * Xs, 0.0));
 						TW += Ws; TT += Ws * SegT[s];
+						if (Ws > 0.0 && SegD2[s] > 1.0) { TA -= SegQ[s] * (Ws / FMath::Sqrt(SegD2[s])); }
 					}
 					Nr.T = TT / TW;
+					Nr.Away = TA / TW;
 					// (Finer about the nearest piece, where it bends or meets its delta: twelve pieces over the three about it,
 					// on the course itself, so its channel lies on it on a tight bend and meets its delta's where that begins.)
 					if (NSeg >= 32)
@@ -1898,6 +1906,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 					LandValleyFloorCm(WdRiver, Fall) + 0.6 * (WdFull - WdRiver), CoastW };
 				Reaches[NumReaches - 1].Signed = SignedAcross;
 				Reaches[NumReaches - 1].Stem = RiverStem(C);
+				Reaches[NumReaches - 1].Away = Near.Away;
 			}
 		}
 		// Each river's valley the land is held to: its floodplain at its level and the valley's sides rising and falling from
@@ -1982,7 +1991,8 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 			}
 		}
 		const double G0 = G;
-		double Pull = 0.0, PullWt = 0.0, RiverBest = TNumericLimits<double>::Max();
+		double Pull = 0.0, PullWt = 0.0, RiverBest = TNumericLimits<double>::Max(), WallRise = 0.0;
+		FVector2D WallAway = FVector2D::ZeroVector;
 		const double FloorWander = 1.0 + 0.12 * SlonkTerrain::Noise3(Dir * (RadiusCm / 2.5e5) + FVector(5.3, 8.1, 2.7)) + 0.06 * SlonkTerrain::Noise3(Dir * (RadiusCm / 7.0e4) + FVector(1.7, 3.9, 6.2));
 		for (int32 r = 0; r < NumReaches; ++r)
 		{
@@ -2045,6 +2055,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 			}
 			const double Say = FMath::Max(FMath::Abs(Change), Keep) / (0.01 + Near * Near * Near * Near);
 			Pull += Change * Say; PullWt += Say;
+			WallRise += Rise * Say; WallAway += Rc.Away * Say;
 			const double OnPlain = (1.0 - FMath::SmoothStep(Plain, 2.0 * Plain, Rc.Off)) * Wt * (1.0 - InLake);
 			Valley = FMath::Max(Valley, OnPlain);
 			ShoreLevel += Rc.Level * OnPlain; ShoreWt += OnPlain;
@@ -2079,7 +2090,20 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 				W.RiverStem = bPast ? (uint16)((Rc.Stem ^ 0x8000u) | 1u) : Rc.Stem;
 			}
 		}
-		if (PullWt > 0.0) { G = G0 + Pull / PullWt; }
+		if (PullWt > 0.0)
+		{
+			G = G0 + Pull / PullWt;
+			// (Its walls, where it cut the land, by the reaches' say as their heights: the less of how high over its floor
+			// and how far under the land, eased, for what wears them (SlonkTerrain's gullies); the way up them out from the
+			// rivers as long as their slope.)
+			const double Cut = G0 - G, Rise = WallRise / PullWt;
+			if (Cut > 0.0 && Rise > 0.0 && InLake < 1.0)
+			{
+				W.WallCm = (float)(Rise * Cut / (Rise + Cut) * (1.0 - InLake));
+				const FVector2D A = WallAway * (LandValleySlope / PullWt);
+				W.WallAway = (FVector3f)(E1 * A.X + E2 * A.Y);
+			}
+		}
 		if (LevelWt > 0.0) { RiverLevel = LevelSum / LevelWt; }
 	}
 	if (Bed < TNumericLimits<double>::Max()) { G = FMath::Min(G, Bed); }

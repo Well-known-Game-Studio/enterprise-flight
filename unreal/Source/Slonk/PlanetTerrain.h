@@ -243,6 +243,15 @@ struct FMountainTune
 	 *  in knife-edges up to 50 m in 10 m; with two fifths, they still branch, and the land turns hardly sharper than
 	 *  without them (with half, the finer octaves at 0.6 stood up to 30 m in 10 m in places). */
 	double Branch = 0.4;
+	/** The walls of the valleys the land model's rivers cut into the ranges, which the gullies laid before the valleys
+	 *  leave as the valleys' planes: gullies down them to the rivers, as deep as WallAmp of the wall's height there (the
+	 *  less of its height over the valley's floor and how far under the land it cut), from WallFirst of the ridges'
+	 *  wavelength (1 km on an Earth), WallOctaves of them (0, none). Found in the lab: from 1.5 km and a fifth as deep, a
+	 *  wall 150 m high (some 430 m across) only rippled, its first gullies wider than itself; deeper than two fifths, the
+	 *  spurs stood out over the land above the walls. */
+	double WallAmp = 0.3;
+	double WallFirst = 0.02;
+	int32 WallOctaves = 4;
 };
 
 /** The small valleys' erosion filter's settings (the lab tries it; the game keeps it off). */

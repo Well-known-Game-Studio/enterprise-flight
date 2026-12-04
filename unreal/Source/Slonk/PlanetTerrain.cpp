@@ -354,6 +354,47 @@ namespace
 		OutCos = C * K; OutSin = S * K;
 	}
 
+	/** The ranges' erosion filter (FMountainTune), written from Rune Skovbo Johansen's description: Octaves of gullies from
+	 *  Lambda0 (cm) down, each half the last's wavelength and Gain of its depth (the first Depth0, cm), each running down
+	 *  the slope the land leans by (Lean: its gradient across the ground, cm over cm) and the coarser octaves leave, fading
+	 *  where those crest or bottom out and where the ground is level; none finer than the sample asks. At Base (in the
+	 *  octaves' cells, as P.Seed * 2.3 is the ranges') with a seed Salt each. The gullies' sum, cm: under 0 in them, over
+	 *  between them. */
+	double GullyFilter(const FVector& Dir, double R, const FVector& Lean, double Depth0, double Lambda0, int32 Octaves, double MinWavelengthCm,
+		const FMountainTune& MTn, const FVector& Base, int64 Salt)
+	{
+		double Amp = Depth0, Lambda = Lambda0;
+		const double Wall0 = Depth0 * 2.0 * UE_DOUBLE_PI / Lambda;
+		const double LeanLen = Lean.Size();
+		double Mask = SmoothStep(0.0, MTn.Fade * Wall0, LeanLen);
+		const FVector Any = FVector::CrossProduct(Dir, FMath::Abs(Dir.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector).GetSafeNormal();
+		FVector Grad = (LeanLen > 1.0e-15 ? Lean / LeanLen : Any) * (MTn.Steer * Wall0);
+		double Sum = 0.0;
+		for (int32 o = 0; o < Octaves; ++o)
+		{
+			const double Keep = 1.0 - SmoothStep(0.5 * Lambda, Lambda, MinWavelengthCm);
+			if (Keep <= 0.0) { break; }
+			const double GradLen = Grad.Size();
+			const double WallO = Amp * 2.0 * UE_DOUBLE_PI / Lambda;
+			const double Weight = Keep * Mask * SmoothStep(0.0, MTn.Settle * WallO, GradLen);
+			// (None of it here, nor of any finer: their mask is this one's and less.)
+			if (Weight <= 1.0e-6) { break; }
+			const FVector Down = -Grad / GradLen;
+			const FVector Across = FVector::CrossProduct(Dir, Down);
+			double Cg, Sg;
+			GullyOctave3(Dir * (R / Lambda) + Base + FVector(1.7 * o, 3.1 * o, 0.9 * o), Across, Salt * (o + 1), Cg, Sg);
+			Sum += Amp * Weight * Cg;
+			// (The slope it lays, by which way it leans (eased through the crest and the bottom, or the finer would step
+			// there), for the finer to run down.)
+			Grad -= Across * (Sg / FMath::Sqrt(Sg * Sg + 0.04) * Weight * WallO * MTn.Branch);
+			// (Each finer octave fading where this one crests or bottoms out: its depth there eased, as |Cg| has a crease
+			// at 0 that the finer octaves' depth would carry as a crease line in the land.)
+			Mask = (1.0 - FMath::Pow(1.0 - Mask, 1.5)) * FMath::Max(1.0 - (FMath::Sqrt(Cg * Cg + 0.0025) - 0.05), 0.0);
+			Amp *= MTn.Gain; Lambda *= 0.5;
+		}
+		return Sum;
+	}
+
 	FORCEINLINE int32 OctavesFor(double FirstWavelengthCm, double MinWavelengthCm, int32 MaxOctaves, double Lacunarity = 2.0)
 	{
 		if (MinWavelengthCm <= 0.0 || FirstWavelengthCm <= MinWavelengthCm)
@@ -1104,38 +1145,9 @@ namespace SlonkTerrain
 			const double Depth0 = MTn.Amp * MtnMask * 0.65 * P.ReliefCm * (1.0 - 0.88 * Maria) * Fade;
 			if (Depth0 > 1.0)
 			{
-				// (The way the land falls: the range's. Steered down the walls of the rivers' valleys too, by the way to the
-				// nearest river, they stepped hundreds of metres where that way turns, on a bend's inside or between reaches.)
-				const FVector Lean = RangeGrad;
-				double Amp = Depth0, Lambda = MTn.First * RangeRidgeCm;
-				const double Wall0 = Depth0 * 2.0 * UE_DOUBLE_PI / Lambda;
-				const double LeanLen = Lean.Size();
-				double Mask = SmoothStep(0.0, MTn.Fade * Wall0, LeanLen);
-				const FVector Any = FVector::CrossProduct(Dir, FMath::Abs(Dir.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector).GetSafeNormal();
-				FVector Grad = (LeanLen > 1.0e-15 ? Lean / LeanLen : Any) * (MTn.Steer * Wall0);
-				double Sum = 0.0;
-				for (int32 o = 0; o < MTn.Octaves; ++o)
-				{
-					const double Keep = 1.0 - SmoothStep(0.5 * Lambda, Lambda, MinWavelengthCm);
-					if (Keep <= 0.0) { break; }
-					const double GradLen = Grad.Size();
-					const double WallO = Amp * 2.0 * UE_DOUBLE_PI / Lambda;
-					const double Weight = Keep * Mask * SmoothStep(0.0, MTn.Settle * WallO, GradLen);
-					// (None of it here, nor of any finer: their mask is this one's and less.)
-					if (Weight <= 1.0e-6) { break; }
-					const FVector Down = -Grad / GradLen;
-					const FVector Across = FVector::CrossProduct(Dir, Down);
-					double Cg, Sg;
-					GullyOctave3(Dir * (R / Lambda) + P.Seed * 2.3 + FVector(1.7 * o, 3.1 * o, 0.9 * o), Across, 7919 * (o + 1), Cg, Sg);
-					Sum += Amp * Weight * Cg;
-					// (The slope it lays, by which way it leans (eased through the crest and the bottom, or the finer would step
-					// there), for the finer to run down.)
-					Grad -= Across * (Sg / FMath::Sqrt(Sg * Sg + 0.04) * Weight * WallO * MTn.Branch);
-					// (Each finer octave fading where this one crests or bottoms out: its depth there eased, as |Cg| has a crease
-					// at 0 that the finer octaves' depth would carry as a crease line in the land.)
-					Mask = (1.0 - FMath::Pow(1.0 - Mask, 1.5)) * FMath::Max(1.0 - (FMath::Sqrt(Cg * Cg + 0.0025) - 0.05), 0.0);
-					Amp *= MTn.Gain; Lambda *= 0.5;
-				}
+				// (The way the land falls: the range's. The valleys' walls, which the valleys leave as planes, have their own
+				// below.)
+				const double Sum = GullyFilter(Dir, R, RangeGrad, Depth0, MTn.First * RangeRidgeCm, MTn.Octaves, MinWavelengthCm, MTn, P.Seed * 2.3, 7919);
 				double Change = Sum - Fade * MtnFine * P.ReliefCm;
 				// (By a lake of the land model's, no more than half the land's height over its water: cut under it, the lake
 				// stood in the gullies by its shore, its arms hundreds of metres deep where the model has it dry.)
@@ -1168,6 +1180,21 @@ namespace SlonkTerrain
 			// (In a valley of the model's rivers, or a lake's, the field's own canyon river gives way: its water stands a fixed
 			// height over a bed the model has reshaped, and would float over the fill.)
 			if (LandWater.Banks > 0.01f || LandWater.Lake > (float)FLandModel::LakeEdge || FMath::Abs(HeightCm - Before) > 50.0) { River = 0.0; }
+			// ---- the valleys' walls: where a river's valley cuts into a range, its walls (the valley's planes, which leave
+			// little of the gullies laid before it) worn by gullies of their own running down to the rivers, by the same
+			// filter: steered by the way up the walls out from the rivers (WaterAt's, easing round a bend's inside and fading
+			// where the ways out from two reaches meet), as deep as a share of the wall's height there, so they die out at the
+			// valley's floor and at the wall's top; from 1 km down on an Earth. Before, a valley cut deep into a range was
+			// two flat planes, gullied only where the land's own gullies dipped under them. ----
+			if (bGullies && P.bSmallValleys && MTn.WallOctaves > 0 && LandWater.WallCm > 100.f && MtnMask > 0.001)
+			{
+				const double WallDepth = MTn.WallAmp * (double)LandWater.WallCm * SmoothStep(0.0, 0.3, MtnMask);
+				if (WallDepth > 1.0)
+				{
+					HeightCm += GullyFilter(Dir, R, (FVector)LandWater.WallAway, WallDepth, MTn.WallFirst * RangeRidgeCm, MTn.WallOctaves, MinWavelengthCm, MTn,
+						P.Seed * 2.9 + FVector(5.3, 1.1, 7.7), 6151);
+				}
+			}
 		}
 		// ---- small valleys: the land between the model's rivers cut into low hills and the branching valleys of the streams
 		// too small for it: where the world has them, its land eroded finer than the model's cells (LandDetail.h: tiles
