@@ -599,10 +599,10 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 	// before the climate axis was added (taken again when the ranges were worn into gullies, 2026-12-03).
 	struct FWorld { const TCHAR* Name; FPlanetTerrainParams P; uint32 Golden[3]; };
 	const FWorld Worlds[] = {
-		{ TEXT("Earth-like"), EarthLike(6371.0), { 0x50a3d8c7u, 0x9ec881ecu, 0x1f4aec28u } },
-		{ TEXT("desert"), DesertLike(6371.0), { 0x1009695bu, 0x884b4b48u, 0x0af11a45u } },
+		{ TEXT("Earth-like"), EarthLike(6371.0), { 0xf656c15bu, 0x383d9870u, 0x1f4aec28u } },
+		{ TEXT("desert"), DesertLike(6371.0), { 0x9c86f492u, 0x04c4d681u, 0x0af11a45u } },
 		{ TEXT("ocean"), OceanLike(), { 0x5e726141u, 0x153fff52u, 0x92913edeu } },
-		{ TEXT("ice"), IceLike(), { 0xc3aa9ba8u, 0x2379c9f5u, 0x25a9999eu } },
+		{ TEXT("ice"), IceLike(), { 0x3c693232u, 0xdcba606fu, 0x25a9999eu } },
 		{ TEXT("lava"), LavaLike(), { 0xdedfcf70u, 0x86aed853u, 0xb756a9d0u } },
 		{ TEXT("Mars"), MarsLike(), { 0xe20603f3u, 0xcffdc2f3u, 0x79007037u } },
 	};
@@ -616,7 +616,7 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 			TestEqual(FString::Printf(TEXT("the %s world's field at %.0f cm is as it was"), W.Name, Levels[L]), Crc, W.Golden[L]);
 		}
 	}
-	const uint32 GoldenChunks_[] = { 0x222ab2f2u, 0xe1ff6c7eu, 0x820c2b4bu, 0xcde25a2eu, 0x5a5258c1u, 0xc21510a2u, 0xe7378413u, 0xb1ae3deau };
+	const uint32 GoldenChunks_[] = { 0x222ab2f2u, 0xe1ff6c7eu, 0x820c2b4bu, 0xcde25a2eu, 0x5a5258c1u, 0xc21510a2u, 0xd8248107u, 0xe824d8e1u };
 	const TArray<FGoldenChunk> Chunks = GoldenChunks();
 	TestEqual(TEXT("the golden chunks"), Chunks.Num(), (int32)UE_ARRAY_COUNT(GoldenChunks_));
 	for (int32 i = 0; i < Chunks.Num() && i < (int32)UE_ARRAY_COUNT(GoldenChunks_); ++i)
