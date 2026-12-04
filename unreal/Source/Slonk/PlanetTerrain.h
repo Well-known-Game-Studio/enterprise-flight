@@ -194,6 +194,9 @@ struct FPlanetTerrainSample
 	/** 0..1: how far the land model holds the land here as its water left it: a river's floodplain (out as far as its
 	 *  water is beside it, so a narrow one is not missed between the points that read it), a lake. */
 	float Held = 0.f;
+	/** 0..1: a salt crust (FLandWater::Salt): a closed basin's salt pan, flat at its level, or a salt lake's dry rim.
+	 *  Nothing grows on it (its wetness is taken to nothing there). */
+	float Salt = 0.f;
 	/** The land model's nearest river channel, where one is near: how far across it, signed, in its half-widths, and its stem
 	 *  (FLandWater::RiverS, RiverStem; 1e4 and 0 where none is). The chunks hand them to the material, which draws the river
 	 *  from them between the points, so it is had as far off as it is seen, and its banks are not the mesh's steps. */

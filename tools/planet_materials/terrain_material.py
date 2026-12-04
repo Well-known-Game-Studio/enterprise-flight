@@ -608,6 +608,34 @@ land *= 1.0 - saturate(rocky - sediment) * 0.45 * smoothstep(0.72, 1.0, crack);
 float snowy = ice * (1.0 - saturate(slope * 3.0)) ;
 land = lerp(land, IceColor, snowy);
 float3 dpx = ddx(p), dpy = ddy(p);
+// A salt crust (UV5.x: a closed basin's salt pan, flat at its level, or the dry rim just over a salt lake's water):
+// near-white, mottled by the land's slow noise, cracked into polygons some five metres across where they are near
+// enough to see (the cells of a jittered lattice in the ground's own space, a whole number to the period; the line drawn
+// where the pixel is as near the next cell's point as its own, faded as it thins under a pixel).
+float salt = saturate(UV5.x) * (1.0 - water);
+[branch] if (salt > 0.001)
+{
+    const int sn = 2048;
+    float3 sq = p / (NoisePeriodCm / (float)sn);
+    float3 sqi = floor(sq); float3 sqf = sq - sqi;
+    float sd1 = 9.0, sd2 = 9.0;
+    for (int sz = -1; sz <= 1; sz++) { for (int sy = -1; sy <= 1; sy++) { for (int sx = -1; sx <= 1; sx++)
+    {
+        float3 sc = float3(sx, sy, sz);
+        int3 si = int3(sqi + sc);
+        si = ((si % sn) + sn) % sn;
+        uint sh = ((uint)si.x * 73856093u) ^ ((uint)si.y * 19349663u) ^ ((uint)si.z * 83492791u) ^ (131u * 2654435761u);
+        sh = (sh ^ (sh >> 13)) * 0x5bd1e995u; sh ^= sh >> 15;
+        float3 sr = sc + float3((float)(sh & 0xffu), (float)((sh >> 8) & 0xffu), (float)((sh >> 16) & 0xffu)) / 255.0 - sqf;
+        float sd = dot(sr, sr);
+        if (sd < sd1) { sd2 = sd1; sd1 = sd; } else if (sd < sd2) { sd2 = sd; }
+    } } }
+    float sedge = sqrt(sd2) - sqrt(sd1);
+    float spix = dist * 0.0012 / (NoisePeriodCm / (float)sn);
+    float scrack = (1.0 - smoothstep(0.03 + spix, 0.08 + spix * 2.0, sedge)) * saturate(0.06 / max(spix, 0.06));
+    float3 crust = float3(0.86, 0.85, 0.81) * (0.9 + 0.14 * saturate(fb0 + 0.5));
+    land = lerp(land, lerp(crust, crust * 0.72, scrack * 0.7), salt);
+}
 // Turquoise over the first forty metres of water, the deep colour beyond; the depth is in cm, not a fraction
 // of the ocean floor, so a shelf sea reads as sea and not as a lagoon.
 float depth = smoothstep(0.0, 4000.0, max(-hN * OceanDepthCm, 0.0));
