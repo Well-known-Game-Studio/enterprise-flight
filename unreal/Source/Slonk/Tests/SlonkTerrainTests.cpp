@@ -824,7 +824,8 @@ bool FSlonkTerrainSnowlineIsFreezingTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("ground under half the liquid range keeps its wet"), KeptOff, 0);
 	TestEqual(TEXT("ground past 0.85 of it is baked dry"), BakedOff, 0);
 	TestEqual(TEXT("ground between dries partly"), DryingOff, 0);
-	// The snow on the ground follows it, away from the spinning world's polar caps.
+	// The snow on the ground follows it, away from the spinning world's polar caps (out past the two bands either way that
+	// where it lies on the land as drawn moves it).
 	int32 Above = 0, AboveBare = 0, Below = 0, BelowSnowy = 0;
 	for (const FPlanetTerrainParams& P : { SpinningEarth(0.06f), LockedEarth() })
 	{
@@ -837,8 +838,8 @@ bool FSlonkTerrainSnowlineIsFreezingTest::RunTest(const FString& Parameters)
 			if (S.bWater) { continue; }
 			const double Line = SlonkTerrain::SnowlineCm(P, Dir);
 			const double Band = SlonkTerrain::SnowBandCm(Line);
-			if (S.HeightCm > Line + 2.5 * Band) { ++Above; AboveBare += S.Ice < 0.95f ? 1 : 0; }
-			else if (S.HeightCm < Line - 1.2 * Band) { ++Below; BelowSnowy += S.Ice > 0.01f ? 1 : 0; }
+			if (S.HeightCm > Line + 4.5 * Band) { ++Above; AboveBare += S.Ice < 0.95f ? 1 : 0; }
+			else if (S.HeightCm < Line - 3.2 * Band) { ++Below; BelowSnowy += S.Ice > 0.01f ? 1 : 0; }
 		}
 	}
 	AddInfo(FString::Printf(TEXT("%d direction checks; %d land samples well above the freezing isotherm (%d bare), %d below it (%d snowy)"), Tried, Above, AboveBare, Below, BelowSnowy));
@@ -1268,6 +1269,78 @@ bool FSlonkTerrainMountainGulliesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainSnowLiesTest, "Slonk.Terrain.SnowLies", SLONK_TEST_FLAGS)
+bool FSlonkTerrainSnowLiesTest::RunTest(const FString& Parameters)
+{
+	// Where the snow lies on the ranges about their snowline: deeper in the gullies than on the ribs between them (where the
+	// gullies take the land down 20 m and more against where they raise it as much, a tenth more snow on the mean), longer
+	// on the faces turned from the sun than on those turned to it where the range leans 1 in 5 and more (a tenth more), as
+	// much snow on the whole as by height alone (within 0.05 of cover: it moves the snow, it does not add it), and the land as
+	// the land model reads it (without the small valleys and the gullies) with the snow as it was: by its height and the
+	// snowline alone.
+	const FPlanetTerrainParams P = EarthLike(6371.0);
+	FPlanetTerrainParams Bare = P; Bare.bSmallValleys = false;
+	const FMountainTune Was = SlonkTerrain::GMountainTune;
+	FMountainTune Off = Was; Off.bFilter = false;
+	double GullySnow = 0.0, RibSnow = 0.0, ShadeSnow = 0.0, SunSnow = 0.0, SnowOn = 0.0, SnowPlain = 0.0;
+	int32 SnowSeen = 0;
+	FMountainTune Plain = Was; Plain.SnowLie = 0.0;
+	int32 Gullies = 0, Ribs = 0, Shaded = 0, Sunny = 0, Places = 0, BareOff = 0, BareSeen = 0;
+	for (int32 i = 0; i < 60000 && Places < 60; ++i)
+	{
+		const FVector C = Fibonacci(i * 7919 % 60000, 60000);
+		const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(P, C, 2.0e4);
+		const double Line = SlonkTerrain::SnowlineCm(P, C), Band = SlonkTerrain::SnowBandCm(Line);
+		if (S.bWater || S.Mountain < 0.3f || FMath::Abs(C.Z) > 0.6 || S.HeightCm < Line - 2.0 * Band || S.HeightCm > Line + 3.0 * Band) { continue; }
+		++Places;
+		// (The first few, for the lab's focus places.)
+		if (Places <= 4) { UE_LOG(LogTemp, Display, TEXT("SNOW-PLACE dir:%.6f,%.6f,%.6f: %.0f m, the snowline %.0f m"), C.X, C.Y, C.Z, S.HeightCm / 100.0, Line / 100.0); }
+		const FVector E1 = FVector::CrossProduct(FMath::Abs(C.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector, C).GetSafeNormal(), E2 = FVector::CrossProduct(C, E1);
+		const FVector Pole = (FVector(0.0, 0.0, C.Z >= 0.0 ? 1.0 : -1.0) - C * C.Z * (C.Z >= 0.0 ? 1.0 : -1.0)).GetSafeNormal();
+		for (int32 q = 0; q < 400; ++q)
+		{
+			const FVector D = (C + (E1 * ((q % 20 - 9.5) * 1.5e4) + E2 * ((q / 20 - 9.5) * 1.5e4)) / P.RadiusCm).GetSafeNormal();
+			SlonkTerrain::GMountainTune = Was;
+			const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(P, D, 2.0e4);
+			SlonkTerrain::GMountainTune = Off;
+			const FPlanetTerrainSample B = SlonkTerrain::SampleStructure(P, D, 2.0e4);
+			SlonkTerrain::GMountainTune = Was;
+			if (A.bWater || B.bWater) { continue; }
+			const double Dh = A.HeightCm - B.HeightCm;
+			// (The same with the snow by height alone: what the way it lies adds or takes away on the whole.)
+			SlonkTerrain::GMountainTune = Plain;
+			SnowPlain += SlonkTerrain::SampleStructure(P, D, 2.0e4).Ice;
+			SlonkTerrain::GMountainTune = Was;
+			SnowOn += A.Ice; ++SnowSeen;
+			if (Dh < -2000.0) { GullySnow += A.Ice; ++Gullies; } else if (Dh > 2000.0) { RibSnow += A.Ice; ++Ribs; }
+			const FVector G = (FVector)A.MountainSlope;
+			if (G.Size() > 0.2)
+			{
+				const double Facing = FVector::DotProduct(-G.GetSafeNormal(), Pole);
+				if (Facing > 0.7) { ShadeSnow += A.Ice; ++Shaded; } else if (Facing < -0.7) { SunSnow += A.Ice; ++Sunny; }
+			}
+			// (The land as the model reads it: its snow by height and line alone.)
+			if (q % 10 == 0)
+			{
+				const FPlanetTerrainSample M = SlonkTerrain::SampleStructure(Bare, D, 2.0e4);
+				const double L = SlonkTerrain::SnowlineCm(Bare, D), Bd = SlonkTerrain::SnowBandCm(L);
+				const double Expect = FMath::SmoothStep(L - Bd, L + 2.0 * Bd, FMath::Max(M.HeightCm, 0.0));
+				++BareSeen; BareOff += !M.bWater && FMath::Abs(M.Ice - Expect) > 1.0e-3 ? 1 : 0;
+			}
+		}
+	}
+	SlonkTerrain::GMountainTune = Was;
+	const double Gm = GullySnow / FMath::Max(Gullies, 1), Rm = RibSnow / FMath::Max(Ribs, 1), Sm = ShadeSnow / FMath::Max(Shaded, 1), Um = SunSnow / FMath::Max(Sunny, 1);
+	AddInfo(FString::Printf(TEXT("%d places about the snowline on the ranges: snow %.2f in the gullies (%d), %.2f on the ribs (%d); %.2f on the faces turned from the sun (%d), %.2f on those turned to it (%d); %d of %d samples of the land as the model reads it off its height's snow; %.3f of snow on the mean where it lies so, %.3f by height alone"),
+		Places, Gm, Gullies, Rm, Ribs, Sm, Shaded, Um, Sunny, BareOff, BareSeen, SnowOn / FMath::Max(SnowSeen, 1), SnowPlain / FMath::Max(SnowSeen, 1)));
+	TestTrue(TEXT("places about the snowline on the ranges"), Places >= 30 && Gullies > 500 && Ribs > 500 && Shaded > 200 && Sunny > 200);
+	TestTrue(TEXT("more snow in the gullies than on the ribs"), Gm >= Rm + 0.1);
+	TestTrue(TEXT("more snow on the faces turned from the sun"), Sm >= Um + 0.1);
+	TestTrue(TEXT("as much snow on the whole as by height alone"), FMath::Abs(SnowOn - SnowPlain) < 0.05 * FMath::Max(SnowSeen, 1));
+	TestEqual(TEXT("the land as the model reads it keeps its snow by height alone"), BareOff, 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainMountainsLevelsTest, "Slonk.Terrain.MountainsLevels", SLONK_TEST_FLAGS)
 bool FSlonkTerrainMountainsLevelsTest::RunTest(const FString& Parameters)
 {
@@ -1309,9 +1382,10 @@ bool FSlonkTerrainMountainsLevelsTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainSnowlineTest, "Slonk.Terrain.Snowline", SLONK_TEST_FLAGS)
 bool FSlonkTerrainSnowlineTest::RunTest(const FString& Parameters)
 {
-	// Snow lies above the snowline for the latitude and not below it (away from the polar caps), and the forest
-	// stops under it: on high ground trees grow up toward the treeline, about three quarters of the snowline, and
-	// none stands above it.
+	// Snow lies above the snowline for the latitude and not below it (away from the polar caps; out past the two bands
+	// either way that where it lies on the land as drawn moves it, Slonk.Terrain.SnowLies), and the forest stops under
+	// it: on high ground trees grow up toward the treeline, about three quarters of the snowline, and none stands above
+	// it.
 	const FPlanetTerrainParams P = EarthLike(6371.0);
 	int32 Above = 0, AboveBare = 0, Below = 0, BelowSnowy = 0;
 	struct FHigh { double Alpine; FVector Dir; };
@@ -1325,8 +1399,8 @@ bool FSlonkTerrainSnowlineTest::RunTest(const FString& Parameters)
 		if (S.bWater) { continue; }
 		const double Line = SlonkTerrain::SnowlineCm(P, Dir);
 		const double Band = SlonkTerrain::SnowBandCm(Line);
-		if (S.HeightCm > Line + 2.5 * Band) { ++Above; AboveBare += S.Ice < 0.95f ? 1 : 0; }
-		else if (S.HeightCm < Line - 1.2 * Band) { ++Below; BelowSnowy += S.Ice > 0.01f ? 1 : 0; }
+		if (S.HeightCm > Line + 4.5 * Band) { ++Above; AboveBare += S.Ice < 0.95f ? 1 : 0; }
+		else if (S.HeightCm < Line - 3.2 * Band) { ++Below; BelowSnowy += S.Ice > 0.01f ? 1 : 0; }
 		// Forest country climbing toward the treeline (from 0.65 of the snowline), the highest of it first below.
 		if (S.HeightCm > Line * 0.45 && S.HeightCm < Line * 0.75 && S.Wet > 0.4f) { High.Add({ S.HeightCm / Line, Dir }); }
 	}

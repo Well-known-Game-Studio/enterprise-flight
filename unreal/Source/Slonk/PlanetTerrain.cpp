@@ -692,6 +692,9 @@ namespace SlonkTerrain
 		const bool bGullies = MTn.bFilter && MTn.Octaves > 0 && GMountainGullies != 0;
 		const double MtnFloorCm = FMath::Max(MinWavelengthCm, bGullies ? MTn.Floor * RangeRidgeCm : 0.0);
 		FVector RangeGrad = FVector::ZeroVector;
+		// (Where the land is in a gully, -1 on the ribs between them to 1 at a gully's bottom, from the ranges' and their valleys'
+		// walls' gullies, for the snow to lie by.)
+		double Hollow = 0.0;
 		if (MtnMask > 0.001)
 		{
 			// Ridges every ~50 km on an Earth (base wavelength Lambda0/40), fourteen octaves at gain 0.5 (at 0.6 the
@@ -1148,6 +1151,7 @@ namespace SlonkTerrain
 				// (The way the land falls: the range's. The valleys' walls, which the valleys leave as planes, have their own
 				// below.)
 				const double Sum = GullyFilter(Dir, R, RangeGrad, Depth0, MTn.First * RangeRidgeCm, MTn.Octaves, MinWavelengthCm, MTn, P.Seed * 2.3, 7919);
+				Hollow = FMath::Clamp(-Sum / Depth0, -1.0, 1.0);
 				double Change = Sum - Fade * MtnFine * P.ReliefCm;
 				// (By a lake of the land model's, no more than half the land's height over its water: cut under it, the lake
 				// stood in the gullies by its shore, its arms hundreds of metres deep where the model has it dry.)
@@ -1191,8 +1195,11 @@ namespace SlonkTerrain
 				const double WallDepth = MTn.WallAmp * (double)LandWater.WallCm * SmoothStep(0.0, 0.3, MtnMask);
 				if (WallDepth > 1.0)
 				{
-					HeightCm += GullyFilter(Dir, R, (FVector)LandWater.WallAway, WallDepth, MTn.WallFirst * RangeRidgeCm, MTn.WallOctaves, MinWavelengthCm, MTn,
+					const double WallSum = GullyFilter(Dir, R, (FVector)LandWater.WallAway, WallDepth, MTn.WallFirst * RangeRidgeCm, MTn.WallOctaves, MinWavelengthCm, MTn,
 						P.Seed * 2.9 + FVector(5.3, 1.1, 7.7), 6151);
+					HeightCm += WallSum;
+					// (On a wall the valley cut the land's own gullies away: its own, as it stands higher.)
+					Hollow = FMath::Lerp(Hollow, FMath::Clamp(-WallSum / WallDepth, -1.0, 1.0), SmoothStep(0.0, 1.0e4, (double)LandWater.WallCm));
 				}
 			}
 		}
@@ -1337,6 +1344,32 @@ namespace SlonkTerrain
 		const double WetField = FbmN(Q * 2.5 + FVector(43.0, 0.0, 0.0), 3, 2.0, 0.5) * 0.5 + 0.5;
 		double Wet = FMath::Clamp(P.Moisture * 1.4 * (0.5 + WetField) - Hr * 0.6, 0.0, 1.0);
 		double Polar, Snow;
+		// ---- where the snow lies: deeper in the gullies and couloirs, blown off the ribs between them, longer on the faces
+		// turned from the sun, and giving out raggedly; as the height it is measured at moved by a share of its band (a
+		// gully's bottom as if a band and a half higher, a face square to the pole as if seven tenths of a band higher on the
+		// ranges' slopes (a whole band left the sunny faces of a range bare where its shaded ones were white), patches some
+		// 600 m across up to three fifths of a band either way), two bands at the most. Only on the land as drawn (where the gullies
+		// are: the land model and its carve read the snow as before), each part fading with what it is read from as the sample
+		// grows coarser. ----
+		auto SnowLieCm = [&](double Band)
+		{
+			if (!P.bSmallValleys || MTn.SnowLie <= 0.0) { return 0.0; }
+			double Shift = 1.5 * Band * Hollow;
+			const double Lean = RangeGrad.Size();
+			if (Lean > 1.0e-6)
+			{
+				// (The way away from the sun at noon across the ground: the nearer pole, or on a locked world away from its star.)
+				const FVector Away = P.Climate == EClimateModel::Locked ? -P.ClimateAxis : FVector(0.0, 0.0, Dir.Z >= 0.0 ? 1.0 : -1.0);
+				const FVector Shade = Away - Dir * FVector::DotProduct(Away, Dir);
+				if (Shade.SizeSquared() > 1.0e-8)
+				{
+					const double Facing = FVector::DotProduct(-RangeGrad / Lean, Shade.GetUnsafeNormal());
+					Shift += 0.7 * Band * Facing * SmoothStep(0.05, 0.3, Lean) * (1.0 - SmoothStep(0.5 * MTn.First * RangeRidgeCm, MTn.First * RangeRidgeCm, MinWavelengthCm));
+				}
+			}
+			Shift += 0.6 * Band * Noise3(Dir * (R / 6.0e4) + P.Seed * 3.1 + FVector(2.9, 6.3, 4.4)) * (1.0 - SmoothStep(3.0e4, 6.0e4, MinWavelengthCm));
+			return FMath::Clamp(Shift, -2.0 * Band, 2.0 * Band) * MTn.SnowLie;
+		};
 		if (P.Climate == EClimateModel::Classic)
 		{
 			Wet = FMath::Max(Wet, Banks * 0.8);
@@ -1346,7 +1379,7 @@ namespace SlonkTerrain
 			// Snow above the snowline for the latitude, a few hundred metres of patchy cover below it to deep snow above.
 			const double Line = SnowlineCm(P, Dir);
 			const double Band = SnowBandCm(Line);
-			Snow = P.bAirless || P.bLava || P.SnowlineCm <= 0.0 ? 0.0 : SmoothStep(Line - Band, Line + 2.0 * Band, HeightCm);
+			Snow = P.bAirless || P.bLava || P.SnowlineCm <= 0.0 ? 0.0 : SmoothStep(Line - Band, Line + 2.0 * Band, HeightCm + SnowLieCm(Band));
 		}
 		else
 		{
@@ -1363,7 +1396,7 @@ namespace SlonkTerrain
 			// A locked world has no poles to its cold: its cap is the far side's, from the snowline alone.
 			Polar = P.Climate == EClimateModel::Spin ? SmoothStep(P.IceCapStart - 0.06, P.IceCapStart + 0.04, FMath::Abs(Dir.Z)) : 0.0;
 			const double Band = SnowBandCm(Line);
-			Snow = P.bAirless || P.bLava || P.SnowlineCm <= 0.0 ? 0.0 : SmoothStep(Line - Band, Line + 2.0 * Band, Hs);
+			Snow = P.bAirless || P.bLava || P.SnowlineCm <= 0.0 ? 0.0 : SmoothStep(Line - Band, Line + 2.0 * Band, Hs + SnowLieCm(Band));
 		}
 		Out.Ice = (float)FMath::Clamp(FMath::Max(Polar, Snow) * (P.bLava ? 0.0 : 1.0), 0.0, 1.0);
 		Out.Rock = (float)(FMath::Clamp(FMath::Max(MtnMask * Mtn * 2.5 + Wall + CraterShade * 0.5, CapTop * 0.6), 0.0, 1.0) * (1.0 - Laid));
