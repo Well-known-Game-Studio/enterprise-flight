@@ -1962,9 +1962,8 @@ bool FSlonkFaunaMotesTownsTest::RunTest(const FString& Parameters)
 {
 	// On a world with settlements the motes keep out of the towns, as the plants do (but for the parks), and off the
 	// painted ways; the same ground without the rule carries them. (Up to six towns and five road chunks each: with three
-	// and three, the worn ranges' land left one road chunk with no motes to keep off. Out to 1.6 km past a town, where its
-	// chunks' keep-out has it: further out, a road between two towns' points crosses chunks with none, which pass the
-	// ways by.)
+	// and three, the worn ranges' land left one road chunk with no motes to keep off. Out to 1.6 km past a town: the
+	// roads far from any town are Slonk.Cities.FarRoads'.)
 	const FPlanetTerrainParams P = FaunaEarthParams(6371.0);
 	const SlonkScatter::FMoteSettings M = MotesOn();
 	const FCivilization Civ = SlonkCivs::Colonists();
@@ -2046,6 +2045,97 @@ bool FSlonkFaunaMotesTownsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("road chunks in mote country found"), RoadChunks > 0);
 	TestTrue(TEXT("the same roads would carry motes without the rule"), RoadOnWild > 0);
 	TestEqual(TEXT("none on the roads"), RoadOn, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCitiesFarRoadsTest, "Slonk.Cities.FarRoads", SLONK_TEST_FLAGS)
+bool FSlonkCitiesFarRoadsTest::RunTest(const FString& Parameters)
+{
+	// The roads the terrain paints run on between settlement points far from any town that is built, and the scatter
+	// keeps its rocks, plants and motes off them there as near the towns, wherever the road shows: on a plants' chunk
+	// and a motes' chunk on each of a dozen stretches of road over 5 km from any town (past every chunk's own list of
+	// towns), none lies on the road where its ground plainly shows it (level and wet), and the same chunks without
+	// the rule carry some there.
+	const FPlanetTerrainParams P = FaunaEarthParams(6371.0);
+	const FCivilization Civ = SlonkCivs::Colonists();
+	const SlonkScatter::FMoteSettings M = MotesOn();
+	const int32 DPlants = FMath::CeilToInt32(FMath::Log2(P.RadiusCm * UE_DOUBLE_HALF_PI / 31000.0));
+	const int32 DMotes = MoteDepth(P);
+	FScatterSettings Settled;
+	Settled.bCities = true;
+	const FScatterSettings Wild;
+	// Where the material plainly draws a road: ground rising a fifth at most and wetter than the people settle by
+	// enough that the road is all but whole (its fade's own margin is 0.1 of wet, and of slope 1 - N.up an eighth).
+	auto Shows = [&](const FVector& Dir)
+	{
+		const FPlanetTerrainSample S = SlonkTerrain::Sample(P, Dir, 1000.0);
+		return !S.bWater && S.Slope < 0.2f && S.Wet > Civ.WetMin + 0.04f && S.Geo < 0.01f;
+	};
+	// Stretches of road: a walk 6 km from each of a spread of wet land places 11 km or more from any town, a step every
+	// 3 m (a road is a few metres wide), to its first place on a road that shows.
+	TArray<FVector> Found;
+	int32 Walks = 0;
+	for (int32 i = 0; i < 6000 && Found.Num() < 12; ++i)
+	{
+		const FVector From = Spread(i, 6000);
+		const FPlanetTerrainSample S0 = SlonkTerrain::SampleStructure(P, From);
+		if (S0.bWater || S0.Wet < Civ.WetMin + 0.1f) { continue; }
+		TArray<FTownSite> Near;
+		SlonkCities::EnumerateTowns(P, Civ, From * P.RadiusCm, 1.1e6, Near, 1);
+		if (Near.Num() > 0) { continue; }
+		++Walks;
+		for (double Cm = 0.0; Cm < 6.0e5; Cm += 300.0)
+		{
+			const FVector Dir = AlongGround(From, Cm, P.RadiusCm, 0.7);
+			if (SlonkCities::PaintedRoadWithin(P, Civ, Dir, 0.0) && Shows(Dir)) { Found.Add(Dir); break; }
+		}
+	}
+	int32 Plants = 0, PlantsWild = 0, Motes = 0, MotesWild = 0, Pieces = 0, Clouds = 0, Towned = 0;
+	auto OnRoad = [&](const TArray<FTransform>& Xf)
+	{
+		int32 N = 0;
+		for (const FTransform& T : Xf)
+		{
+			const FVector Up = T.GetLocation().GetSafeNormal();
+			N += SlonkCities::PaintedRoadCm(P, Civ, Up) < 150.0 && Shows(Up) ? 1 : 0;
+		}
+		return N;
+	};
+	for (const FVector& Dir : Found)
+	{
+		TArray<FTownSite> Near;
+		SlonkCities::EnumerateTowns(P, Civ, Dir * P.RadiusCm, 5.0e5, Near, 1);
+		Towned += Near.Num() > 0 ? 1 : 0;
+		int32 Face; int64 X, Y;
+		if (UPlanetTerrainComponent::ChunkAt(Dir, DPlants, Face, X, Y))
+		{
+			for (int32 k = 0; k < 2; ++k)
+			{
+				TArray<FTransform> Xf[SlonkScatter::NumMeshes];
+				TArray<double> Drawn[SlonkScatter::NumMeshes];
+				UPlanetTerrainComponent::BuildChunkScatterForTest(P, k == 0 ? Settled : Wild, Face, DPlants, X, Y, 64, Xf, Drawn);
+				for (int32 m = 0; m < SlonkScatter::NumMeshes; ++m)
+				{
+					(k == 0 ? Plants : PlantsWild) += OnRoad(Xf[m]);
+					Pieces += k == 1 ? Xf[m].Num() : 0;
+				}
+			}
+		}
+		if (UPlanetTerrainComponent::ChunkAt(Dir, DMotes, Face, X, Y))
+		{
+			const FMotes Kept = BuildMotes(P, M, Face, DMotes, X, Y, Settled), Free = BuildMotes(P, M, Face, DMotes, X, Y, Wild);
+			Motes += OnRoad(Kept.Xf);
+			MotesWild += OnRoad(Free.Xf);
+			Clouds += Free.Num();
+		}
+	}
+	AddInfo(FString::Printf(TEXT("%d stretches of road far from any town (from %d walks): %d rocks and plants on the road, %d without the rule (of %d on their chunks); %d motes on it, %d without the rule (of %d)"),
+		Found.Num(), Walks, Plants, PlantsWild, Pieces, Motes, MotesWild, Clouds));
+	TestTrue(TEXT("stretches of road far from the towns found"), Found.Num() >= 6);
+	TestEqual(TEXT("each 5 km and more from any town"), Towned, 0);
+	TestTrue(TEXT("the same ground would carry rocks and plants on the road without the rule"), PlantsWild > 0);
+	TestEqual(TEXT("no rock or plant on a road far from the towns"), Plants, 0);
+	TestEqual(TEXT("no motes on it"), Motes, 0);
 	return true;
 }
 
