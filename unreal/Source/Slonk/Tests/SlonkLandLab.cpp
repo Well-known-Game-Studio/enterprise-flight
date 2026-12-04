@@ -55,7 +55,15 @@ namespace SlonkLandLab
 		bool bFilter = false;	// drawn with the small valleys' erosion filter set as FilterOpts asks (FGullyTune)
 		bool bGameTile = false;	// drawn with the game's tiles of land eroded finer than the model's cells (FLandDetailTiles)
 		TMap<FString, double> FilterOpts;
+		bool bMtn = false;	// drawn with the mountains as Mtn asks (FMountainTune: mfloor, mfilter, mfirst (over the ridges' wavelength), mamp, moct, msteer, mfade, mgain)
+		FMountainTune Mtn;
 	};
+
+	/** Whether a focus word's key is the mountains' (FMountainTune) rather than a tile's or a filter's. */
+	bool IsMountainKey(const FString& K)
+	{
+		return K == TEXT("mfloor") || K == TEXT("mfilter") || K == TEXT("mfirst") || K == TEXT("mamp") || K == TEXT("moct") || K == TEXT("msteer") || K == TEXT("mfade") || K == TEXT("mgain") || K == TEXT("msettle") || K == TEXT("mbranch");
+	}
 
 	void SavePng(const TArray<FColor>& Px, int32 W, int32 H, const FString& Path);
 
@@ -761,6 +769,31 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 					Pl.Dir = FVector(FCString::Atod(*X[0]), FCString::Atod(*X[1]), FCString::Atod(*X[2])).GetSafeNormal();
 				}
 				else { continue; }
+				// (With "gline:x0,y0,x1,y1,n" words: along each line (km about the place), the land with the ranges' gullies and
+				// without, and the ranges' slope (across, along the line's frame), logged.)
+				for (const FString& Wg : W)
+				{
+					if (!Wg.StartsWith(TEXT("gline:"))) { continue; }
+					TArray<FString> X;
+					Wg.Mid(6).ParseIntoArray(X, TEXT(","));
+					if (X.Num() != 5) { continue; }
+					const FVector Eg1 = FVector::CrossProduct(FMath::Abs(Pl.Dir.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, Pl.Dir).GetSafeNormal(), Eg2 = FVector::CrossProduct(Pl.Dir, Eg1);
+					const int32 Ns = FMath::Clamp(FCString::Atoi(*X[4]), 2, 400);
+					FString Row;
+					for (int32 q = 0; q < Ns; ++q)
+					{
+						const double U = q / (Ns - 1.0), Xk = FMath::Lerp(FCString::Atod(*X[0]), FCString::Atod(*X[2]), U), Yk = FMath::Lerp(FCString::Atod(*X[1]), FCString::Atod(*X[3]), U);
+						const FVector D = (Pl.Dir + (Eg1 * Xk + Eg2 * Yk) * (1.0e5 / P.RadiusCm)).GetSafeNormal();
+						const FPlanetTerrainSample On = SlonkTerrain::SampleStructure(Wet, D, 2000.0);
+						const FMountainTune Was = SlonkTerrain::GMountainTune;
+						SlonkTerrain::GMountainTune.bFilter = false;
+						const FPlanetTerrainSample Off = SlonkTerrain::SampleStructure(Wet, D, 2000.0);
+						SlonkTerrain::GMountainTune = Was;
+						const FVector Sl = (FVector)On.MountainSlope;
+						Row += FString::Printf(TEXT(" [%.2f: %.1f/%.1f g(%.3f,%.3f) m%.3f h%.2f%s]"), U, On.HeightCm / 100.0, Off.HeightCm / 100.0, FVector::DotProduct(Sl, Eg1), FVector::DotProduct(Sl, Eg2), On.Mountain, On.Held, On.bWater ? TEXT(" w") : TEXT(""));
+					}
+					UE_LOG(LogTemp, Display, TEXT("LAB-GLINE %s:%s"), *Wg, *Row);
+				}
 				// (With "probe" after it: the river cells within two cells, logged.)
 				if (W.Num() > 3 && W[3] == TEXT("probe"))
 				{
@@ -828,6 +861,26 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 				}
 				Pl.Caption = FString::Printf(TEXT("asked for: %s"), *Ln);
 				Pl.ElevDeg = 30.0;
+				// (With mfloor=, mfilter= and the like, the mountains drawn as FMountainTune asks, in every copy of the place.)
+				for (const FString& Wd : W)
+				{
+					FString Kk, Vv;
+					if (!Wd.Split(TEXT("="), &Kk, &Vv) || !IsMountainKey(Kk)) { continue; }
+					const double V = FCString::Atod(*Vv);
+					Pl.bMtn = true;
+					Pl.Name += TEXT("_") + Kk + Vv;
+					if (Kk == TEXT("mfloor")) { Pl.Mtn.Floor = V; } else if (Kk == TEXT("mfilter")) { Pl.Mtn.bFilter = V > 0.0; }
+					else if (Kk == TEXT("mfirst")) { Pl.Mtn.First = V; } else if (Kk == TEXT("mamp")) { Pl.Mtn.Amp = V; }
+					else if (Kk == TEXT("moct")) { Pl.Mtn.Octaves = (int32)V; } else if (Kk == TEXT("msteer")) { Pl.Mtn.Steer = V; }
+					else if (Kk == TEXT("mfade")) { Pl.Mtn.Fade = V; } else if (Kk == TEXT("mgain")) { Pl.Mtn.Gain = V; }
+					else if (Kk == TEXT("msettle")) { Pl.Mtn.Settle = V; } else if (Kk == TEXT("mbranch")) { Pl.Mtn.Branch = V; }
+				}
+				// (With "mtn" after it, the place drawn only so.)
+				if (W.Contains(TEXT("mtn")) && !W.Contains(TEXT("tile")))
+				{
+					Asked.Add(Pl);
+					continue;
+				}
 				// (With "filter" after it, the place drawn only so, its erosion filter set by the key=value words after it:
 				// amp, first, octaves, steer, bias, fade, hills, stretch.)
 				if (W.Contains(TEXT("filter")))
@@ -867,7 +920,7 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 					Pt.Name += TEXT("_tile");
 					Pt.Caption += TEXT(", the land eroded finer than the model's cells");
 					Pt.bTile = true;
-					for (const FString& Wd : W) { FString Kk, Vv; if (Wd.Split(TEXT("="), &Kk, &Vv)) { Pt.TileOpts.Add(Kk, FCString::Atod(*Vv)); Pt.Name += TEXT("_") + Kk + Vv; } }
+					for (const FString& Wd : W) { FString Kk, Vv; if (Wd.Split(TEXT("="), &Kk, &Vv) && !IsMountainKey(Kk)) { Pt.TileOpts.Add(Kk, FCString::Atod(*Vv)); Pt.Name += TEXT("_") + Kk + Vv; } }
 					Asked.Add(Pt);
 				}
 				FPlace Pn = Pl;
@@ -918,8 +971,8 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 		const int32 S = T.S, Sb = S / Step + 2;
 		auto DirAt = [&](double X, double Y) { return (T.C + (T.E1 * X + T.E2 * Y) / P.RadiusCm).GetSafeNormal(); };
 		auto XOf = [&](double i) { return (i + 0.5 - S * 0.5) * T.Cell; };
-		TArray<float> Bc, Hc;
-		Bc.SetNumUninitialized(Sb * Sb); Hc.SetNumUninitialized(Sb * Sb);
+		TArray<float> Bc, Hc, Mc;
+		Bc.SetNumUninitialized(Sb * Sb); Hc.SetNumUninitialized(Sb * Sb); Mc.SetNumUninitialized(Sb * Sb);
 		ParallelFor(Sb, [&](int32 j)
 		{
 			for (int32 i = 0; i < Sb; ++i)
@@ -929,6 +982,7 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 				const FLandWater Lw = M->WaterAt(D, 2.0e4, SlonkTerrain::SampleStructure(Dry, D, 2.0e4).HeightCm);
 				Bc[j * Sb + i] = (float)Sm.HeightCm;
 				Hc[j * Sb + i] = Sm.bWater || Sm.HeightCm <= 0.0 || Lw.Banks > 0.5f || Lw.Lake > 0.05f ? 1.f : 0.f;
+				Mc[j * Sb + i] = Sm.Mountain;
 			}
 		});
 		FLandDetailIn In;
@@ -941,7 +995,15 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 		const double FloorShare = Opt(TEXT("floor"), 0.5);
 		// (With "uplift=u": the land raised by u of its roughness's depth a pass from a roughness of a fiftieth of it, and
 		// what the water made scaled back to that depth at its most.)
-		const double Upl = Opt(TEXT("uplift"), 0.0);
+		const double Upl0 = Opt(TEXT("uplift"), 0.0);
+		// (With "mup=s": on the mountains, the land raised so fast against the cut that a lone cell stands s over the one it
+		// drains to, a cell's side away (rise over run), in full where the range is a third of its most; "smax=" the
+		// steepest any stands so; "over=1" the land kept over the base; "raw=1" its detail in cm as the water left it.)
+		const double Mup = Opt(TEXT("mup"), 0.0);
+		const bool bRaw = Opt(TEXT("raw"), 0.0) > 0.0;
+		In.SlopeMax = Opt(TEXT("smax"), 0.0);
+		In.bOverBase = Opt(TEXT("over"), 0.0) > 0.0;
+		const double Upl = Upl0 > 0.0 || Mup > 0.0 ? FMath::Max(Upl0, 1.0e-6) : 0.0;
 		if (Upl > 0.0) { In.Uplift.SetNumUninitialized(S * S); }
 		TArray<float> AmpOf;
 		AmpOf.SetNumUninitialized(S * S);
@@ -965,7 +1027,8 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 				In.Rough[k] = (float)(RoughAmp * FMath::Clamp(0.5 + Rn / Norm, 0.0, 1.0) * (Upl > 0.0 ? 0.02 : 1.0));
 				In.Floor[k] = (float)(B - FloorShare * RoughAmp);
 				AmpOf[k] = (float)RoughAmp;
-				if (Upl > 0.0) { In.Uplift[k] = (float)(Upl * RoughAmp); }
+				const double Ms = FMath::Clamp(Bil(Mc) / 0.3, 0.0, 1.0);
+				if (Upl > 0.0) { In.Uplift[k] = (float)(Upl0 * RoughAmp * (1.0 - Ms) + Mup * Ms * In.Cut * T.Cell); }
 			}
 		}
 		if (Upl > 0.0) { In.Floor.Reset(); }
@@ -974,7 +1037,7 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 		T.Detail.SetNumUninitialized(S * S);
 		T.Lo = 1.0e30; T.Hi = -1.0e30;
 		double Most = 0.0;
-		if (Upl > 0.0) { for (int32 k = 0; k < S * S; ++k) { if (AmpOf[k] > 100.f) { Most = FMath::Max(Most, (double)(Hout[k] - In.Base[k]) / AmpOf[k]); } } }
+		if (Upl > 0.0 && !bRaw) { for (int32 k = 0; k < S * S; ++k) { if (AmpOf[k] > 100.f) { Most = FMath::Max(Most, (double)(Hout[k] - In.Base[k]) / AmpOf[k]); } } }
 		for (int32 k = 0; k < S * S; ++k)
 		{
 			T.Detail[k] = Upl > 0.0 && Most > 0.0 ? (float)((Hout[k] - In.Base[k]) / Most) : Hout[k] - In.Base[k];
@@ -1138,8 +1201,12 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 				else if (O.Key == TEXT("hills")) { Tn.Hills = O.Value; } else if (O.Key == TEXT("stretch")) { Tn.Stretch = O.Value; }
 			}
 		}
+		const FMountainTune MtnWas = SlonkTerrain::GMountainTune;
+		if (Pl.bMtn) { SlonkTerrain::GMountainTune = Pl.Mtn; }
+		const double T0g = FPlatformTime::Seconds();
 		FGrid Map = SampleGrid(Pg, Pl.Dir, Pl.ExtentCm, 512);
 		FGrid Wide = SampleGrid(Pg, Pl.Dir, 2.0 * Pl.ExtentCm, 640);
+		if (Pl.bMtn) { UE_LOG(LogTemp, Display, TEXT("LAB-MTN %s: drawn in %.2f s"), *Pl.Name, FPlatformTime::Seconds() - T0g); }
 		SlonkTerrain::GGullyTune = TuneWas;
 		if (Pl.bTile)
 		{
@@ -1148,6 +1215,91 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 			FTileDetail Td = MakeTile(Pl.Dir, TileKm ? *TileKm * 1.0e5 : 2.0 * Pl.ExtentCm, Pl.TileOpts);
 			AddTile(Map, Td); AddTile(Wide, Td);
 			UE_LOG(LogTemp, Display, TEXT("LAB-TILE %s: %d cells a side at %.0f m, eroded in %.2f s; its detail %.1f / %.1f m (least / most)"), *Pl.Name, Td.S, Td.Cell / 100.0, FPlatformTime::Seconds() - T0t, Td.Lo / 100.0, Td.Hi / 100.0);
+		}
+		// (On the mountains, the ranges' slope as worked out with them against their height's own change as far to either side
+		// as they read it (a quarter of the ridges' floor): how far apart the two point, at the 50th, 90th and 99th centile of
+		// the places on land 300 m up where the range climbs 1 in 20 or more, and the share of the steeper's length the two
+		// differ by there.)
+		if (Pl.bMtn || Pl.Name.Contains(TEXT("mountains")))
+		{
+			const FVector E1 = FVector::CrossProduct(FMath::Abs(Pl.Dir.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, Pl.Dir).GetSafeNormal(), E2 = FVector::CrossProduct(Pl.Dir, E1);
+			TArray<double> Ang, Len;
+			const double Eps = 0.25 * SlonkTerrain::GMountainTune.Floor * P.RadiusCm / FMath::Max((double)P.ContinentScale, 0.1) / 40.0;
+			for (int32 q = 0; q < 1600; ++q)
+			{
+				const double Xq = ((q % 40) / 39.0 - 0.5) * Pl.ExtentCm, Yq = ((q / 40) / 39.0 - 0.5) * Pl.ExtentCm;
+				const FVector D = (Pl.Dir + (E1 * Xq + E2 * Yq) / P.RadiusCm).GetSafeNormal();
+				const FPlanetTerrainSample Sm = SlonkTerrain::SampleStructure(Pg, D, 2.0e4);
+				const FVector A = (FVector)Sm.MountainSlope;
+				const FVector Ta = FVector::CrossProduct(FMath::Abs(D.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, D).GetSafeNormal(), Tb = FVector::CrossProduct(D, Ta);
+				auto Hm = [&](const FVector& Dd) { return (double)SlonkTerrain::SampleStructure(Pg, Dd.GetSafeNormal(), 2.0e4).Mountain * 0.65 * P.ReliefCm; };
+				const FVector Fd = Ta * ((Hm(D + Ta * (Eps / P.RadiusCm)) - Hm(D - Ta * (Eps / P.RadiusCm))) / (2.0 * Eps)) + Tb * ((Hm(D + Tb * (Eps / P.RadiusCm)) - Hm(D - Tb * (Eps / P.RadiusCm))) / (2.0 * Eps));
+				if (Fd.Size() < 0.05 || A.IsNearlyZero() || Sm.bWater || Sm.HeightCm < 3.0e4) { continue; }
+				Ang.Add(FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(A.GetSafeNormal(), Fd.GetSafeNormal()), -1.0, 1.0))));
+				Len.Add(FMath::Abs(A.Size() - Fd.Size()) / FMath::Max(A.Size(), Fd.Size()));
+			}
+			Ang.Sort(); Len.Sort();
+			auto Ct = [](const TArray<double>& V, double Qn) { return V.Num() ? V[FMath::Clamp((int32)(Qn * V.Num()), 0, V.Num() - 1)] : 0.0; };
+			UE_LOG(LogTemp, Display, TEXT("LAB-MTNSLOPE %s: %d places; the two ways apart %.1f / %.1f / %.1f deg, their lengths %.2f / %.2f / %.2f apart (50th / 90th / 99th)"),
+				*Pl.Name, Ang.Num(), Ct(Ang, 0.5), Ct(Ang, 0.9), Ct(Ang, 0.99), Ct(Len, 0.5), Ct(Len, 0.9), Ct(Len, 0.99));
+			// (And along 40 lines across it at 10 m, the most the land turns between steps (its second difference, m), with the
+			// gullies and without: a step in them is a sharp turn there that the land without them has not.)
+			TArray<double> Turn, TurnOff;
+			double WorstTurn = 0.0, WorstX = 0.0, WorstY = 0.0;
+			const FMountainTune Was = SlonkTerrain::GMountainTune;
+			for (int32 Pass = 0; Pass < 2; ++Pass)
+			{
+				SlonkTerrain::GMountainTune.bFilter = Pass == 0 ? Was.bFilter : false;
+				TArray<double>& Into = Pass == 0 ? Turn : TurnOff;
+				for (int32 Li = 0; Li < 40; ++Li)
+				{
+					const double Yq = (Li / 39.0 - 0.5) * Pl.ExtentCm;
+					double Hp = 0.0, Hpp = 0.0;
+					int32 Run = 0;
+					for (int32 q = 0; q < 300; ++q)
+					{
+						const double Xq = (q / 299.0 - 0.5) * FMath::Min(Pl.ExtentCm, 3.0e5);
+						const FPlanetTerrainSample Sm = SlonkTerrain::SampleStructure(Pg, (Pl.Dir + (E1 * Xq + E2 * Yq) / P.RadiusCm).GetSafeNormal(), 2000.0);
+						// (Over land 100 m up only, three in a row.)
+						if (Sm.bWater || Sm.HeightCm <= 1.0e4) { Run = 0; continue; }
+						const double Hq = Sm.HeightCm;
+						if (++Run >= 3)
+						{
+							const double Tq = FMath::Abs(Hq - 2.0 * Hp + Hpp) / 100.0;
+							Into.Add(Tq);
+							if (Pass == 0 && Tq > WorstTurn) { WorstTurn = Tq; WorstX = Xq / 1.0e5; WorstY = Yq / 1.0e5; }
+						}
+						Hpp = Hp; Hp = Hq;
+					}
+				}
+			}
+			SlonkTerrain::GMountainTune = Was;
+			Turn.Sort(); TurnOff.Sort();
+			UE_LOG(LogTemp, Display, TEXT("LAB-MTNTURN %s: the land's turn between 10 m steps, m: %.2f / %.2f / %.2f / %.2f with the gullies (the most at %.2f, %.2f km), %.2f / %.2f / %.2f / %.2f without (50th / 99th / 99.9th / most)"),
+				*Pl.Name, Ct(Turn, 0.5), Ct(Turn, 0.99), Ct(Turn, 0.999), Turn.Num() ? Turn.Last() : 0.0, WorstX, WorstY, Ct(TurnOff, 0.5), Ct(TurnOff, 0.99), Ct(TurnOff, 0.999), TurnOff.Num() ? TurnOff.Last() : 0.0);
+		}
+		SlonkTerrain::GMountainTune = MtnWas;
+		// (On the mountains, and the places drawn as the lab asks, how steep the land on its map is, in degrees: its median,
+		// and the shares steeper than 30, 45 and 60, over the land out of the water, at the map's own spacing.)
+		if (Pl.bMtn || Pl.bTile || Pl.Name.Contains(TEXT("mountains")))
+		{
+			TArray<double> Deg;
+			for (int32 j = 1; j < Map.S - 1; ++j)
+			{
+				for (int32 i = 1; i < Map.S - 1; ++i)
+				{
+					const int32 kq = j * Map.S + i;
+					if (Map.Water[kq]) { continue; }
+					const double Gx = (Map.Ground[kq + 1] - Map.Ground[kq - 1]) / (2.0 * Map.Ds), Gy = (Map.Ground[kq + Map.S] - Map.Ground[kq - Map.S]) / (2.0 * Map.Ds);
+					Deg.Add(FMath::RadiansToDegrees(FMath::Atan(FMath::Sqrt(Gx * Gx + Gy * Gy))));
+				}
+			}
+			Deg.Sort();
+			auto Share = [&](double A) { int32 Nq = 0; for (const double Dg : Deg) { Nq += Dg > A ? 1 : 0; } return Deg.Num() ? 100.0 * Nq / Deg.Num() : 0.0; };
+			float Lo = 1.0e30f, Hi = -1.0e30f;
+			for (int32 kq = 0; kq < Map.S * Map.S; ++kq) { if (!Map.Water[kq]) { Lo = FMath::Min(Lo, Map.Ground[kq]); Hi = FMath::Max(Hi, Map.Ground[kq]); } }
+			UE_LOG(LogTemp, Display, TEXT("LAB-SLOPE %s: every %.0f m, median %.1f deg, %.1f%% over 30, %.1f%% over 45, %.2f%% over 60; land %.0f to %.0f m"),
+				*Pl.Name, Map.Ds / 100.0, Deg.Num() ? Deg[Deg.Num() / 2] : 0.0, Share(30.0), Share(45.0), Share(60.0), Lo / 100.0, Hi / 100.0);
 		}
 		WriteMap(Map, Out / (Stem + TEXT("_map.png")));
 		FVector2D Look(FVector::DotProduct(Pl.Look, Wide.E1), FVector::DotProduct(Pl.Look, Wide.E2));

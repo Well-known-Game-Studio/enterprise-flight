@@ -1287,9 +1287,11 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 	// ---- the small valleys the field cuts between the model's rivers: at 3,000 places on land scattered over the world, the
 	// land with them against without: there (5 m and more off at half the places away from water and mountains), with no
 	// cliff (the slope over 10 m no more than 1 in 1 past the land's own), none on a river's floodplain, and none cutting
-	// under the water beside it ----
+	// under the water beside it (the ranges' gullies left out, checked apart below) ----
 	{
 		FPlanetTerrainParams WetV = Wet; WetV.bSmallValleys = true;
+		const FMountainTune MtnWas = SlonkTerrain::GMountainTune;
+		SlonkTerrain::GMountainTune.bFilter = false;
 		int32 Places = 0, Away = 0, Cut5 = 0, Steep = 0, OnPlain = 0, PlainCut = 0, ByWater = 0, UnderWater = 0;
 		for (int64 Kc = 0; Kc < NC && Places < 3000; ++Kc)
 		{
@@ -1304,7 +1306,9 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 			if (Lw.Banks < 0.01f && Lw.Lake < 0.01f && A.Rock < 0.3f && A.HeightCm > 2.0e4) { ++Away; Cut5 += Diff > 500.0 ? 1 : 0; }
 			if (Lw.Banks > 0.99f) { ++OnPlain; PlainCut += Diff > 1.0 ? 1 : 0; }
 			if (Lw.ShoreCm > 0.0 && A.HeightCm > Lw.ShoreCm) { ++ByWater; UnderWater += B.HeightCm < Lw.ShoreCm - 1.0 ? 1 : 0; }
-			// (Its slope over 10 m east and north, past the land's own there.)
+			// (Its slope over 10 m east and north, past the land's own there; not on the ranges, whose gullies are steep by
+			// design and checked apart.)
+			if (A.Mountain > 0.02f) { continue; }
 			const FVector E1 = FVector::CrossProduct(FMath::Abs(D.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, D).GetSafeNormal(), E2 = FVector::CrossProduct(D, E1);
 			for (const FVector& Ed : { E1, E2 })
 			{
@@ -1316,6 +1320,37 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 		AddInfo(FString::Printf(TEXT("the small valleys, at %d places on land: of %d away from water and mountains, %d changed 5 m and more; %d slopes over 10 m steeper than 1 in 1 past the land's own; of %d on a river's floodplain, %d changed; of %d beside water, %d cut under it"),
 			Places, Away, Cut5, Steep, OnPlain, PlainCut, ByWater, UnderWater));
 		TestTrue(TEXT("the small valleys cut between the rivers, gently, none on a floodplain or under the water beside it"), Places > 2000 && Away > 300 && Cut5 >= Away / 2 && Steep == 0 && OnPlain > 20 && PlainCut == 0 && UnderWater == 0);
+		SlonkTerrain::GMountainTune = MtnWas;
+	}
+
+	// ---- the ranges' gullies (FMountainTune) by the model's water: at 3,000 places on the ranges, the land with them against
+	// without (the small valleys with it both ways): none moving a river's floodplain 1 m or more, nor cutting 1 m or more
+	// under the water beside the land (a river's, a lake's): the valleys, cut after them, shape them into their floors ----
+	{
+		FPlanetTerrainParams WetV = Wet; WetV.bSmallValleys = true;
+		const FMountainTune MtnWas = SlonkTerrain::GMountainTune;
+		FMountainTune NoGullies = MtnWas; NoGullies.bFilter = false;
+		int32 Places = 0, OnPlain = 0, PlainMoved = 0, ByWater = 0, UnderWater = 0;
+		double PlainMost = 0.0, UnderMost = 0.0;
+		for (int64 Kc = 0; Kc < NC * 4 && Places < 3000; ++Kc)
+		{
+			const int32 C = Scatter(Kc * 13 + 7);
+			const FVector D = M->CellDir(C / (N * N), C % N, (C % (N * N)) / N);
+			if (FMath::Abs(D.Z) > 0.75) { continue; }
+			const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(WetV, D, 0.0);
+			if (A.bWater || A.HeightCm <= 0.0 || A.Mountain < 0.05f) { continue; }
+			SlonkTerrain::GMountainTune = NoGullies;
+			const FPlanetTerrainSample B = SlonkTerrain::SampleStructure(WetV, D, 0.0);
+			SlonkTerrain::GMountainTune = MtnWas;
+			++Places;
+			const FLandWater Lw = M->WaterAt(D, 0.0, SlonkTerrain::SampleStructure(Dry, D, 0.0).HeightCm);
+			if (Lw.Banks > 0.99f) { ++OnPlain; const double Dm = FMath::Abs(A.HeightCm - B.HeightCm); PlainMost = FMath::Max(PlainMost, Dm); PlainMoved += Dm > 100.0 ? 1 : 0; }
+			if (Lw.ShoreCm > 0.0 && B.HeightCm > Lw.ShoreCm) { ++ByWater; const double Du = Lw.ShoreCm - A.HeightCm; UnderMost = FMath::Max(UnderMost, Du); UnderWater += Du > 100.0 ? 1 : 0; }
+		}
+		SlonkTerrain::GMountainTune = MtnWas;
+		AddInfo(FString::Printf(TEXT("the ranges' gullies, at %d places on the ranges: of %d on a river's floodplain, %d moved 1 m and more (the most %.2f m); of %d beside water, %d cut 1 m and more under it (the most %.1f m)"),
+			Places, OnPlain, PlainMoved, PlainMost / 100.0, ByWater, UnderWater, UnderMost / 100.0));
+		TestTrue(TEXT("the ranges' gullies leave the rivers' floodplains as they were and cut under no water beside them"), Places > 2000 && OnPlain > 20 && ByWater > 50 && PlainMoved == 0 && UnderWater == 0);
 	}
 
 	// ---- the land eroded finer than the model's cells, in tiles (FLandDetailTiles): a tile made twice the same; no step where

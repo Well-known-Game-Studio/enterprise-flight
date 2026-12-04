@@ -66,6 +66,9 @@ struct FLandDetailIn
 	/** With Steady: the land kept no lower than the base, so where the base falls more steeply than the water's own slope
 	 *  it stays as it is rather than being cut into. */
 	bool bOverBase = false;
+	/** With Steady: the steepest the land may stand over the cell it drains to (rise over run; 0: no limit), as a
+	 *  mountain's hillsides stand no steeper than the rock and scree hold, however fast the land rises. */
+	double SlopeMax = 0.0;
 };
 
 namespace SlonkLand

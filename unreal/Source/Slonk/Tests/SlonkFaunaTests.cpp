@@ -3044,6 +3044,14 @@ bool FSlonkFaunaHerdNoSlideTest::RunTest(const FString& Parameters)
 		for (const SlonkFauna::FFaunaGroup& H : All) { if (!Smallest || H.SpanM < Smallest->SpanM) { Smallest = &H; } }
 		if (Smallest && !Have(*Smallest)) { Herds.Add(*Smallest); }
 	}
+	// (Where each herd walks: its loop's middle, how much of the land is a range there, and its ground's span along the loop.)
+	for (const SlonkFauna::FFaunaGroup& H : Herds)
+	{
+		float Lo = 1.0e30f, Hi = -1.0e30f;
+		for (const float Gc : H.Ground) { Lo = FMath::Min(Lo, Gc); Hi = FMath::Max(Hi, Gc); }
+		const FPlanetTerrainSample Sc = SlonkTerrain::SampleStructure(W.P, H.Centre, 2.0e4);
+		AddInfo(FString::Printf(TEXT("herd at dir:%.6f,%.6f,%.6f: range %.2f, ground %.0f to %.0f m along its loop of %.2f km"), H.Centre.X, H.Centre.Y, H.Centre.Z, Sc.Mountain, Lo / 100.0, Hi / 100.0, H.LengthCm / 1e5));
+	}
 	const double R = W.P.RadiusCm;
 	const SlonkFauna::FFaunaKindDesc& D = SlonkFauna::KindDesc(EFaunaKind::Herd);
 	FDrawnGround Fine;
@@ -7660,18 +7668,20 @@ bool FSlonkFaunaEarthGoldenTest::RunTest(const FString& Parameters)
 	// (The jellies are a strange world's, at 0.6: their share of the cells is one of the kinds' draws, which come from a
 	// stream of their own since they stopped following the genome's. This test, run on that code, gave 1546 of them and
 	// the CRC below; everything of the Earth's is as it was.)
-	TestTrue(TEXT("groups of every kind to hold"), Flocks.Num() == 424 && Herds.Num() == 410 && Leapers.Num() == 30 && Jellies.Num() == 1546);
-	// As they were before the species and the alien plans came (this test, run on that code, gave these).
+	TestTrue(TEXT("groups of every kind to hold"), Flocks.Num() == 434 && Herds.Num() == 432 && Leapers.Num() == 30 && Jellies.Num() == 1546);
+	// As they were before the species and the alien plans came (this test, run on that code, gave these; the flocks', herds',
+	// jellies' and a herd's steps taken again when the ranges were worn into gullies, 2026-12-03, which moved the ground
+	// they are placed on and stand on).
 	TestEqual(TEXT("the Earth bird's mesh as it was"), MeshCrc[0], 0x2b5c9454u);
 	TestEqual(TEXT("the Earth grazer's mesh as it was"), MeshCrc[1], 0x794bc941u);
 	TestEqual(TEXT("the Earth fish's mesh as it was"), MeshCrc[2], 0xc1e84ec9u);
 	TestEqual(TEXT("a jelly's mesh as it was"), MeshCrc[3], 0x0c84f68du);
 	TestEqual(TEXT("every world's profile at strangeness 0 as it was"), ProfileCrc, 0xae201e53u);
-	TestEqual(TEXT("the Earth-like world's flocks as they were"), FlockCrc, 0x987cd155u);
-	TestEqual(TEXT("its herds as they were"), HerdCrc, 0x72d681cdu);
+	TestEqual(TEXT("the Earth-like world's flocks as they were"), FlockCrc, 0x6d32eb10u);
+	TestEqual(TEXT("its herds as they were"), HerdCrc, 0x70f1415au);
 	TestEqual(TEXT("its leapers as they were"), LeaperCrc, 0xcd898b04u);
-	TestEqual(TEXT("a strange world's jellies as they were"), JellyCrc, 0x315ec08au);
-	TestEqual(TEXT("a herd stepped as it was"), StepCrc, 0x00a33f86u);
+	TestEqual(TEXT("a strange world's jellies as they were"), JellyCrc, 0x9295758du);
+	TestEqual(TEXT("a herd stepped as it was"), StepCrc, 0xed9f86b5u);
 	TestEqual(TEXT("the walker branch's copy as it was, for the Earth grazer's rig"), MotionCrc, 0x433b0e77u);
 	// The alien wings and fish came into the fliers' part and the leaper branch: their copies for a bird and an Earth fish
 	// (WingForm and FishForm 0) as they were before (this test, run on that code, gave these), so the CRC lines of those

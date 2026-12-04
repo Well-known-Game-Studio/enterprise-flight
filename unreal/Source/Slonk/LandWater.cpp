@@ -2131,6 +2131,8 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 	Worn->DeltaStep = M.DeltaStep; Worn->RadiusCm = M.RadiusCm; Worn->bAnyDelta = M.bAnyDelta;
 	FPlanetTerrainParams Pd = P;
 	Pd.Land = Worn;
+	// (Without the small valleys and the ranges' gullies, which are let out about the rivers.)
+	Pd.bSmallValleys = false;
 	auto DryAt = [&Pd](const FVector& D) { return FMath::Max(SlonkTerrain::SampleStructure(Pd, D, 0.0).HeightCm, 0.0); };
 	auto DirOf = [&M, N](int32 X) { const int32 NN = N * N, Fc = X / NN, Rr = X - Fc * NN; return M.CellDir(Fc, Rr % N, Rr / N); };
 	auto IsRiverCell = [&M](int32 X) { return X >= 0 && (M.RiverBits[X >> 6] & (1ull << (X & 63))) != 0; };
@@ -3287,6 +3289,8 @@ namespace
 		Worn->DeltaStep = M.DeltaStep; Worn->RadiusCm = M.RadiusCm; Worn->bAnyDelta = M.bAnyDelta;
 		FPlanetTerrainParams Pd = P;
 		Pd.Land = Worn;
+		// (Without the small valleys and the ranges' gullies, as the carve.)
+		Pd.bSmallValleys = false;
 		Floods.Reset();
 		Floods.SetNum(Own.Num());
 		ParallelFor(Own.Num(), [&](int32 Id) { LandFloodLake(M, Pd, Points, Comp, Id, Own[Id], Level[Id], Floods[Id]); }, EParallelForFlags::BackgroundPriority);
