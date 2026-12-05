@@ -1633,9 +1633,9 @@ void UPlanetTerrainComponent::LogWaterSide(const FVector& DirIn, double RadiusCm
 			const FPlanetTerrainSample Sl = SlonkTerrain::SampleStructure(Params, D, Wl);
 			Levels += FString::Printf(TEXT(" [%.0f m: %s %.2f m, reeds' ground %.2f]"), Wl / 100.0, Sl.bWater ? TEXT("water") : TEXT("land"), Sl.HeightCm / 100.0, Sl.Marsh);
 		}
-		UE_LOG(LogTemp, Log, TEXT("Terrain water side %s: %s ground %.2f m, the water beside %.2f m, held %.2f, salt %.2f, woods' band %.2f, reeds' ground %.2f, wet %.2f, slope %.2f; trees %.2f, reeds %.2f; coarser without the tiles: %s ground %.2f m, the water beside %.2f m, band %.2f, reeds %.2f;%s"),
+		UE_LOG(LogTemp, Log, TEXT("Terrain water side %s: %s ground %.2f m, the water beside %.2f m, held %.2f, salt %.2f, woods' band %.2f, reeds' ground %.2f, salt water or ground %.2f, wet %.2f, slope %.2f; trees %.2f, reeds %.2f; coarser without the tiles: %s ground %.2f m, the water beside %.2f m, band %.2f, reeds %.2f;%s"),
 			k == 0 ? TEXT("here") : *FString::Printf(TEXT("%.0f deg %.0f m"), FMath::RadiansToDegrees(A), RadiusCm / 100.0), Fine.bWater ? TEXT("water,") : TEXT("land,"), Fine.HeightCm / 100.0, Fine.ShoreCm / 100.0,
-			Fine.Held, Fine.Salt, Fine.Bank, Fine.Marsh, Fine.Wet, Fine.Slope, Trees, Reeds, Coarse.bWater ? TEXT("water,") : TEXT("land,"), Coarse.HeightCm / 100.0, Coarse.ShoreCm / 100.0, Coarse.Bank, Coarse.Marsh, *Levels);
+			Fine.Held, Fine.Salt, Fine.Bank, Fine.Marsh, Fine.Brackish, Fine.Wet, Fine.Slope, Trees, Reeds, Coarse.bWater ? TEXT("water,") : TEXT("land,"), Coarse.HeightCm / 100.0, Coarse.ShoreCm / 100.0, Coarse.Bank, Coarse.Marsh, *Levels);
 	}
 }
 
@@ -1873,17 +1873,19 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 		}
 		return false;
 	}
-	// By the coasts: the nearest salt marsh (the marsh's ground a half and more where its water is a third salt and more, no
-	// mangroves there), mangroves (their chance a half and more) or a beach (seven tenths of its ground sand and more), on
-	// land. The marsh and the mangroves about an estuary's funnel (out to twice its mouth's width from where it narrows to a
-	// third), a beach on a line from a coastal cell's middle to its sea's, every 25 m; the forty such nearest, out of the polar
-	// snow and in sunlight where a sun is given, looked at in turn.
-	if (Kind.ToLower() == TEXT("saltmarsh") || Kind.ToLower() == TEXT("mangroves") || Kind.ToLower() == TEXT("beach"))
+	// By the coasts and the closed basins: the nearest salt marsh (the marsh's ground a half and more where its water is a
+	// third salt and more, no mangroves there), mangroves (their chance a half and more), a beach (seven tenths of its ground
+	// sand and more) or salt scrub (level ground six tenths salt and more, off a crust and the marsh), on land. The marsh and
+	// the mangroves about an estuary's funnel (out to twice its mouth's width from where it narrows to a third), a beach on a
+	// line from a coastal cell's middle to its sea's, every 25 m, the salt scrub about the cells a closed basin's shore runs
+	// through, out to two cells; the forty such nearest, out of the polar snow and in sunlight where a sun is given, looked
+	// at in turn.
+	if (Kind.ToLower() == TEXT("saltmarsh") || Kind.ToLower() == TEXT("mangroves") || Kind.ToLower() == TEXT("beach") || Kind.ToLower() == TEXT("saltscrub"))
 	{
 		if (!Params.Land.IsValid() || !Params.Land->HasWater()) { return false; }
 		const FLandModel& L = *Params.Land;
 		const FString K = Kind.ToLower();
-		const bool bBeach = K == TEXT("beach");
+		const bool bBeach = K == TEXT("beach"), bScrub = K == TEXT("saltscrub");
 		const FVector From = NearDir.IsNearlyZero() ? FVector::ZAxisVector : NearDir.GetSafeNormal();
 		const FVector Sun = SunDirLocal.GetSafeNormal();
 		const int32 NN = L.N * L.N;
@@ -1903,6 +1905,20 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 				const FVector D = CellD(C);
 				if ((!Sun.IsNearlyZero() && FVector::DotProduct(D, Sun) < 0.3) || FMath::Abs(D.Z) > 0.7) { continue; }
 				Cands.Add({ -FVector::DotProduct(D, From), D, CellD(Sea), 0.0 });
+			}
+		}
+		else if (bScrub)
+		{
+			// (The closed basins: cells a salt lake's or a salt pan's shore runs through, the ring about each out to two cells.)
+			for (int32 C = 0; C < L.Delta.Num(); ++C)
+			{
+				const int32 Rk = L.ShoreIndex(C), Rk2 = L.ShoreIndex2(C);
+				const bool bClosed = (Rk >= 0 && L.ShoreKinds.IsValidIndex(Rk) && L.ShoreKinds[Rk] > 0) || (Rk2 >= 0 && L.ShoreKinds2.IsValidIndex(Rk2) && L.ShoreKinds2[Rk2] > 0)
+					|| (L.ShoreRank.Num() == 0 && L.LakeKind.IsValidIndex(C) && L.LakeKind[C] > 0);
+				if (!bClosed) { continue; }
+				const FVector D = CellD(C);
+				if ((!Sun.IsNearlyZero() && FVector::DotProduct(D, Sun) < 0.3) || FMath::Abs(D.Z) > 0.7) { continue; }
+				Cands.Add({ -FVector::DotProduct(D, From), D, D, 2.0 * CellCm });
 			}
 		}
 		else
@@ -1939,7 +1955,7 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 				if (S.bWater) { continue; }
 				double Trees = 0.0, Reeds = 0.0, Mangroves = 0.0, Beach = 0.0;
 				SlonkScatter::PlantsOfSample(Params, D, S, Trees, Reeds, &Mangroves, &Beach);
-				const bool bOk = bBeach ? Beach >= 0.7 : K == TEXT("mangroves") ? Mangroves >= 0.5 : (S.Marsh >= 0.5f && S.Brackish >= 0.33f && Mangroves < 0.05);
+				const bool bOk = bBeach ? Beach >= 0.7 : bScrub ? (S.Brackish >= 0.6f && S.Salt < 0.1f && S.Marsh <= 0.f && S.Slope < 0.15f) : K == TEXT("mangroves") ? Mangroves >= 0.5 : (S.Marsh >= 0.5f && S.Brackish >= 0.33f && Mangroves < 0.05);
 				if (!bOk) { continue; }
 				OutDir = D;
 				OutHeightCm = S.HeightCm;

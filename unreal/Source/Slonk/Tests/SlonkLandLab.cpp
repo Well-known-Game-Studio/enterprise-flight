@@ -305,7 +305,8 @@ namespace SlonkLandLab
 	/** What grows over a place, as the scatter would stand it on a living world (its life 1): the ground's colour as the map
 	 *  has it, the trees' canopy dark green by how likely a tree is there (as the terrain material paints the forest from
 	 *  afar), the mangroves among them a darker teal, the reeds a pale straw green by how likely a clump is (the salt marsh's
-	 *  a greyer red), and a beach's sand pale. North up, lit as the map. */
+	 *  a greyer red), a beach's sand pale, and where the ground is salt the salt scrub's grey green. North up, lit as the
+	 *  map. */
 	void WritePlants(const FGrid& G, const FString& Path)
 	{
 		const int32 S = G.S;
@@ -324,6 +325,8 @@ namespace SlonkLandLab
 					// (A beach pale sand; the trees dark green, the mangroves among them a darker teal; the reeds straw, the salt
 					// marsh's a greyer red.)
 					C = FMath::Lerp(C, FVector3f(0.72f, 0.64f, 0.46f), FMath::Clamp(G.Beach[K], 0.f, 1.f));
+					// (The salt scrub's grey green half over the ground where it is salt, off its crust.)
+					C = FMath::Lerp(C, FVector3f(0.34f, 0.37f, 0.32f), 0.5f * FMath::SmoothStep(0.1f, 0.5f, G.Brackish[K]) * (1.f - FMath::SmoothStep(0.2f, 0.6f, G.Salt[K])));
 					const float Mg = G.Trees[K] > 0.f ? FMath::Clamp(G.Mangroves[K] / G.Trees[K], 0.f, 1.f) : 0.f;
 					C = FMath::Lerp(C, FMath::Lerp(FVector3f(0.05f, 0.11f, 0.035f), FVector3f(0.02f, 0.08f, 0.07f), Mg), FMath::Clamp(G.Trees[K] * 1.25f, 0.f, 1.f));
 					const float Salty = FMath::SmoothStep(0.05f, 0.3f, G.Brackish[K]);

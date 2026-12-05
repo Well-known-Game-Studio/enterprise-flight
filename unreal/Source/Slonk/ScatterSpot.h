@@ -165,10 +165,13 @@ namespace SlonkScatter
 
 		/** The terrain material's scrub zone at a spot (terrain_material.py): level, moist, low ground, from the vertex
 		 *  attributes it reads (slope, wet, height over the relief), interpolated across the drawn triangle as the
-		 *  pixel sees them, so a bush goes where the material draws its dot as strongly as it draws it. */
-		double ScrubZoneAt(const FPlanetTerrainParams& P, const FSpot& S) const
+		 *  pixel sees them, so a bush goes where the material draws its dot as strongly as it draws it; none on a beach. And
+		 *  the salt scrub's, whatever the rain, where the ground or the water beside is salt (its brackishness, a tenth to a
+		 *  half: round a closed basin, by an estuary), off a salt crust, on a world with life (SaltLife: its life and the
+		 *  density setting, as the material's TreeLife, times three, to 1). */
+		double ScrubZoneAt(const FPlanetTerrainParams& P, const FSpot& S, double SaltLife = 0.0) const
 		{
-			double Slope = 0.0, Wet = 0.0, Hn = 0.0;
+			double Slope = 0.0, Wet = 0.0, Hn = 0.0, Brackish = 0.0, Salt = 0.0;
 			for (int32 c = 0; c < 3; ++c)
 			{
 				const int32 k = S.Vk[c];
@@ -176,9 +179,12 @@ namespace SlonkScatter
 				Slope += S.Vw[c] * VertexSlope(k);
 				Wet += S.Vw[c] * G.Samples[k].Wet;
 				Hn += S.Vw[c] * H / FMath::Max(H >= 0.0 ? P.ReliefCm : P.OceanDepthCm, 1.0);
+				Brackish += S.Vw[c] * G.Samples[k].Brackish;
+				Salt += S.Vw[c] * G.Samples[k].Salt;
 			}
 			const double Steep = FMath::Clamp(Slope * 7.0 - 0.15, 0.0, 1.0);
-			return (1.0 - Steep) * FMath::Clamp(Wet * 1.6 + 0.15, 0.0, 1.0) * (1.0 - FMath::Clamp(Hn * P.ReliefCm / 350000.0, 0.0, 1.0)) * (1.0 - BeachAt(S));
+			const double Salty = SaltLife > 0.0 && Brackish > 0.0 ? 0.9 * SmoothStep(0.1, 0.5, Brackish) * (1.0 - SmoothStep(0.2, 0.6, Salt)) * FMath::Clamp(SaltLife, 0.0, 1.0) : 0.0;
+			return (1.0 - Steep) * FMath::Max(FMath::Clamp(Wet * 1.6 + 0.15, 0.0, 1.0), Salty) * (1.0 - FMath::Clamp(Hn * P.ReliefCm / 350000.0, 0.0, 1.0)) * (1.0 - BeachAt(S));
 		}
 
 		/** The beach's share at a spot (BeachShare), from the vertex attributes the material reads (height, slope, rock and
@@ -278,8 +284,8 @@ namespace SlonkScatter
 	 *  the forest's stands where it is wet and not steep or rocky, a line of trees along a canyon's river whatever
 	 *  the forest does, none above the treeline or through lying snow. By the land model's water, the stands thin by half
 	 *  across a floodplain or a lake's shore away from the banks, to meadow, and woods stand in the band along a river's
-	 *  banks whatever the stands or the rain (its water feeds them), behind its reeds; by the coasts, salt water keeps the
-	 *  woods back out of the tropics, the mangroves stand in its marsh in them (MangroveDensity), and none on a beach's
+	 *  banks whatever the stands or the rain (its water feeds them), behind its reeds; salt water or ground keeps the
+	 *  woods back but in the tropics' marsh, where the mangroves stand (MangroveDensity), and none on a beach's
 	 *  sand. The trees placed and the ground's cover (SlonkScatter::TreeCover) both read it. */
 	inline double TreeDensity(const FSpot& Sp, const FClimate& Clim, double Forest)
 	{
@@ -291,8 +297,8 @@ namespace SlonkScatter
 			Stands *= 1.0 - 0.5 * FMath::Clamp(Sp.Held, 0.0, 1.0) * (1.0 - Bank);
 			Stands = FMath::Max(Stands, Bank * 0.7 * (1.0 - SmoothStep(0.5, 0.9, Sp.Slope)) * (1.0 - 0.7 * Sp.Rocky) * (1.0 - FMath::Clamp(Sp.Marsh, 0.0, 1.0)));
 		}
-		// By the coasts: salt water keeps the woods back from it, out of the tropics (in them the mangroves stand there).
-		if (Sp.Brackish > 0.0) { Stands *= 1.0 - 0.8 * FMath::Clamp(Sp.Brackish, 0.0, 1.0) * (1.0 - TropicOf(Clim)); }
+		// Salt water or ground keeps the woods back from it, but in the tropics' marsh, where the mangroves stand.
+		if (Sp.Brackish > 0.0) { Stands *= 1.0 - 0.8 * FMath::Clamp(Sp.Brackish, 0.0, 1.0) * (1.0 - TropicOf(Clim) * FMath::Clamp(Sp.Marsh, 0.0, 1.0)); }
 		double D = (Stands + Sp.Gorge * Sp.Wet * 0.35)
 			* (1.0 - SmoothStep(0.65, 0.9, Clim.Alpine)) * (1.0 - SnowLying) * Sp.Grows();
 		// None on a beach's sand.

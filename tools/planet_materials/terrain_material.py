@@ -465,9 +465,13 @@ float3 land = lerp(soil, rockc, rocky);
 float hCm = hN * ReliefCm;
 float beach = (hCm > 0.0 && hCm < 80.0) ? (1.0 - smoothstep(30.0, 80.0, hCm)) * (1.0 - smoothstep(0.012, 0.04, slope)) * (1.0 - smoothstep(0.35, 0.8, rock)) * (1.0 - saturate(UV6.x)) : 0.0;
 // Scrub: dark bushes a few metres across on the gentler, moister ground; a mean tint holds the brightness where
-// the dots have faded with distance. None on a beach.
-float scrubzone = (1.0 - steep) * saturate(wet * 1.6 + 0.15) * (1.0 - saturate(hN * ReliefCm / 350000.0)) * (1.0 - beach);
-land = lerp(land, land * float3(0.45, 0.5, 0.35), scrubzone * saturate(dotsA + 0.1 * (1.0 - saturate(450.0 / (dist * 0.0045) - 0.35))));
+// the dots have faded with distance. None on a beach. And the salt scrub's whatever the rain, a grey, silvery green,
+// where the ground or the water beside is salt (UV6.y a tenth to a half: round a closed basin, by an estuary), off a
+// salt crust, on a world with life (TreeLife, three times, to 1) (SlonkScatter's ScrubZoneAt mirrors this).
+float saltScrub = 0.9 * smoothstep(0.1, 0.5, UV6.y) * (1.0 - smoothstep(0.2, 0.6, saturate(UV5.x))) * saturate(TreeLife * 3.0);
+float scrubzone = (1.0 - steep) * max(saturate(wet * 1.6 + 0.15), saltScrub) * (1.0 - saturate(hN * ReliefCm / 350000.0)) * (1.0 - beach);
+float3 scrubC = lerp(land * float3(0.45, 0.5, 0.35), float3(0.34, 0.37, 0.32), smoothstep(0.1, 0.5, UV6.y));
+land = lerp(land, scrubC, scrubzone * saturate(dotsA + 0.1 * (1.0 - saturate(450.0 / (dist * 0.0045) - 0.35))));
 // Stones: pale specks on the slopes and rock, a little darker on their shaded side.
 float stony = saturate(rocky * 1.2 + (1.0 - scrubzone) * 0.3) * (1.0 - sediment);
 land = lerp(land, land * float3(1.25, 1.2, 1.12), stony * dotsB * 0.35);

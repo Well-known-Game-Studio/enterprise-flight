@@ -203,8 +203,9 @@ struct FPlanetTerrainSample
 	float Bank = 0.f;
 	float Marsh = 0.f;
 	/** By the land model's coasts: 0..1, how sheltered from the sea's waves the shore is (an estuary's funnel, a delta: no
-	 *  beach there, SlonkTerrain::BeachAt); and 0..1, how salt the water beside it is (an estuary's, the sea's along a
-	 *  delta's front), which makes its reeds salt marsh and its bank woods mangroves where it is warm. 0 without a model. */
+	 *  beach there, SlonkScatter::BeachShare); and 0..1, how salt the water beside it is (an estuary's, the sea's along a
+	 *  delta's front) or the ground (round a closed basin), which makes its reeds salt marsh, keeps the woods back but where
+	 *  the mangroves stand in the tropics' marsh, and grows salt scrub. 0 without a model. */
 	float Sheltered = 0.f;
 	float Brackish = 0.f;
 	/** The land model's nearest river channel, where one is near: how far across it, signed, in its half-widths, and its stem
