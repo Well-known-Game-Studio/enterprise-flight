@@ -1,6 +1,7 @@
 #include "StarshipPawn.h"
 #include "SlonkTiming.h"
 #include "SlonkPerf.h"
+#include "WormholeMouth.h"
 
 #include "Camera/CameraComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -2559,6 +2560,110 @@ void AStarshipPawn::ProcessDebugCommand()
 		}
 		else if (ArgStr(1) == TEXT("reset")) { SlonkPerf::Reset(); }
 		else { UE_LOG(LogTemp, Warning, TEXT("perf begin <phase> | perf end | perf report [file] | perf reset")); }
+	}
+	else if (Op == TEXT("wormhole"))
+	{
+		// wormhole spawn [throat km] [2a] [W] [ahead, throat radii] [to <star> | ly <x> <y> <z>]: dev, a pair of mouths (only
+		// one pair at a time): A that many throat radii ahead of the ship (25), B 2 AU off the star named, on its side toward
+		// A, or that many light-years off along the world's axes, else by the nearest star but this system's own; the throat
+		// 50 km in radius, Interstellar's shape (a cylinder 0.01 throat radii long, lensing width 0.05) unless given.
+		// wormhole remove | info | sky test|real (the lab's test skies, for comparing a frame with Lab.Wormhole.Pose) |
+		// goto <throat radii> [degrees] [yaw] (park that far from A on the side away from B, that far off the line, facing it, or turned yaw degrees off it so the ship is not in front of it) |
+		// pose [file] (the camera's view of A for the lab, to Saved/WormholeLab/pose.txt).
+		const FString Sub = ArgStr(1);
+		AWormholeMouth* MouthA = nullptr;
+		TArray<AWormholeMouth*> Mouths;
+		for (TActorIterator<AWormholeMouth> It(GetWorld()); It; ++It) { Mouths.Add(*It); if (It->bIsA) { MouthA = *It; } }
+		if (Sub == TEXT("spawn"))
+		{
+			AWormholeMouth::RemoveAll(GetWorld());
+			const double RhoCm = FMath::Max(Arg(2, 50.f), 0.01f) * 1.0e5;
+			const FWormholeMetric Shape = FWormholeMetric::Dneg(FMath::Max(Arg(3, 0.01f), 0.f), FMath::Max(Arg(4, 0.05f), 1.0e-4f));
+			const FVector AWorld = GetActorLocation() + GetActorForwardVector() * RhoCm * Arg(5, 25.f);
+			FVector BWorld = FVector::ZeroVector;
+			bool bPlaced = false;
+			constexpr double AuCm = 1.495978707e13, LyCm = 9.4607e17;
+			int32 LyAt = INDEX_NONE, ToAt = INDEX_NONE;
+			for (int32 i = 2; i < Args.Num(); ++i) { if (ArgStr(i) == TEXT("ly")) { LyAt = i; } if (ArgStr(i) == TEXT("to")) { ToAt = i; } }
+			if (LyAt != INDEX_NONE)
+			{
+				BWorld = AWorld + FVector(Arg(LyAt + 1, 0.f), Arg(LyAt + 2, 0.f), Arg(LyAt + 3, 10.f)) * LyCm;
+				bPlaced = true;
+			}
+			else
+			{
+				// The star named, or the nearest but the nearest (this system's own).
+				AStarBody* Target = nullptr;
+				TArray<TPair<double, AStarBody*>> ByDist;
+				for (TActorIterator<AStarBody> It(GetWorld()); It; ++It)
+				{
+					if (ToAt != INDEX_NONE && Args.IsValidIndex(ToAt + 1) && It->StarName.Equals(FString::Join(TArrayView<const FString>(Args).RightChop(ToAt + 1), TEXT(" ")), ESearchCase::IgnoreCase)) { Target = *It; }
+					ByDist.Add({ FVector::Dist(It->GetActorLocation(), AWorld), *It });
+				}
+				ByDist.Sort([](const TPair<double, AStarBody*>& X, const TPair<double, AStarBody*>& Y) { return X.Key < Y.Key; });
+				if (!Target && ByDist.Num() > 1) { Target = ByDist[1].Value; }
+				if (Target)
+				{
+					BWorld = Target->GetActorLocation() + (AWorld - Target->GetActorLocation()).GetSafeNormal() * 2.0 * AuCm;
+					bPlaced = true;
+					UE_LOG(LogTemp, Log, TEXT("Wormhole: the far mouth by %s, %.2f ly off"), *Target->StarName, FVector::Dist(BWorld, AWorld) / LyCm);
+				}
+			}
+			if (!bPlaced) { BWorld = AWorld + FVector(0.0, 0.0, 10.0 * LyCm); }
+			AWormholeMouth* A = nullptr;
+			AWormholeMouth* B = nullptr;
+			AWormholeMouth::SpawnPair(GetWorld(), AWorld, BWorld, RhoCm, Shape, A, B);
+		}
+		else if (Sub == TEXT("remove"))
+		{
+			UE_LOG(LogTemp, Log, TEXT("Wormhole: %d mouths removed"), AWormholeMouth::RemoveAll(GetWorld()));
+		}
+		else if (Sub == TEXT("info"))
+		{
+			for (const AWormholeMouth* M : Mouths)
+			{
+				UE_LOG(LogTemp, Log, TEXT("%s"), *M->Describe());
+				// The far side's brightest things: how far off the line straight through the mouth each lies in the far sky,
+				// its disc and glow (angular radii) and their light.
+				const FVector Through = M->ToTwin(-M->GetRelCam().GetSafeNormal());
+				const TArray<FDistantLook>& Looks = M->GetFarLooks();
+				for (int32 i = 0; i < FMath::Min(Looks.Num(), 6); ++i)
+				{
+					const FDistantLook& L = Looks[i];
+					UE_LOG(LogTemp, Log, TEXT("  far %d: %.2f deg off the line through, disc %.3f deg (light %.3g), glow %.2f deg (light %.3g)"), i,
+						FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(L.Dir, Through), -1.0, 1.0))),
+						FMath::RadiansToDegrees(FMath::Atan(L.DiscFraction * L.Width * 0.5 / 4.0e11)), L.DiscIntensity * L.DiscFill,
+						FMath::RadiansToDegrees(FMath::Atan(L.Width * 0.5 / 4.0e11)), L.Intensity);
+				}
+			}
+			if (Mouths.Num() == 0) { UE_LOG(LogTemp, Log, TEXT("Wormhole: none")); }
+		}
+		else if (Sub == TEXT("sky"))
+		{
+			for (AWormholeMouth* M : Mouths) { M->bTestSky = ArgStr(2) == TEXT("test"); }
+		}
+		else if (Sub == TEXT("goto") && MouthA && MouthA->Twin.IsValid())
+		{
+			// From the side away from the other mouth, so that looking at this one is looking along the line toward the other,
+			// turned that many degrees off the line. (goto ... b: at mouth B, light-years off, looking back along the line.)
+			bool bAtB = false;
+			for (int32 i = 2; i < Args.Num(); ++i) { bAtB |= ArgStr(i) == TEXT("b"); }
+			AWormholeMouth* At = bAtB ? MouthA->Twin.Get() : MouthA;
+			const FVector Centre = At->GetActorLocation();
+			const FVector F = (At->Twin->GetActorLocation() - Centre).GetSafeNormal();
+			const FVector Side = FVector::CrossProduct(F, FMath::Abs(F.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector).GetSafeNormal();
+			const FVector Dir = (-F).RotateAngleAxis(Arg(3, 0.f), Side);
+			const FVector Pos = Centre + Dir * At->RhoCm * FMath::Max(Arg(2, 7.0494f), 1.01f);
+			if (Movement) { Movement->SetThrottle(0.0); Movement->Velocity = FVector::ZeroVector; Movement->AngularVelocity = FRotator::ZeroRotator; Movement->ClearTerrainFollow(); }
+			SetActorLocationAndRotation(Pos, FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(Arg(4, 0.f))) * (Centre - Pos).ToOrientationQuat(), false, nullptr, ETeleportType::TeleportPhysics);
+			UE_LOG(LogTemp, Log, TEXT("Wormhole goto: %.3f throat radii from mouth %s, %.1f degrees off the line to the other"), Arg(2, 7.0494f), bAtB ? TEXT("B") : TEXT("A"), Arg(3, 0.f));
+		}
+		else if (Sub == TEXT("pose") && MouthA)
+		{
+			const FString Path = Args.IsValidIndex(2) ? Args[2] : FPaths::ProjectSavedDir() / TEXT("WormholeLab/pose.txt");
+			UE_LOG(LogTemp, Log, TEXT("Wormhole pose %s %s (the camera at %.4f throat radii)"), MouthA->ExportPose(Path) ? TEXT("written to") : TEXT("NOT written to"), *Path, MouthA->GetRelCam().Size());
+		}
+		else { UE_LOG(LogTemp, Warning, TEXT("wormhole spawn [km] [2a] [W] [ahead] [to <star> | ly x y z] | remove | info | sky test|real | goto <radii> [deg] | pose [file]")); }
 	}
 	else if (Op == TEXT("terrain") && ArgStr(1) == TEXT("waterside"))
 	{
