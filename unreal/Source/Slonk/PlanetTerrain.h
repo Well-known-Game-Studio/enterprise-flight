@@ -123,6 +123,12 @@ struct FPlanetTerrainParams
 	uint8 Crust = 0;
 	/** What its rain and rivers are of (ESolvent, WorldGenome.h): how they wear its land (LandModel.h's erosion). */
 	uint8 Solvent = 0;
+	/** How its air goes round, for its land model's rain (SlonkLand::MakeRain): its overturning cells from the equator to each
+	 *  pole and which way it turns (SlonkWeather::Circulate's Cells and SpinSense: 3 and 1 on an Earth); a world held to its
+	 *  star (Climate Locked) blows out from under it whatever these say. 0 cells and not locked, airless or dry: no winds
+	 *  laid out, and the rain is the field's own, as it always was. */
+	int32 WindCells = 0;
+	float WindSense = 0.f;
 	/** The world's stored land model (LandModel.h), where it has one: its change, added to the structure, is what its
 	 *  water, ice and time have done to the land. None (or one with no change) leaves the field as it was. */
 	TSharedPtr<const FLandModel, ESPMode::ThreadSafe> Land;
@@ -141,7 +147,7 @@ struct FPlanetTerrainParams
 			&& CanyonWidthCm == O.CanyonWidthCm && Strata == O.Strata && Craters == O.Craters && CraterScale == O.CraterScale && Maria == O.Maria && Lineae == O.Lineae
 			&& IceCapStart == O.IceCapStart && Moisture == O.Moisture && SnowlineCm == O.SnowlineCm && bLava == O.bLava && bAirless == O.bAirless
 			&& Climate == O.Climate && ClimateAxis == O.ClimateAxis && WarmthN == O.WarmthN && DayN == O.DayN && TermN == O.TermN && NightN == O.NightN && NightWidth == O.NightWidth
-			&& Geology == O.Geology && GeoStrength == O.GeoStrength && bBareSphere == O.bBareSphere && Crust == O.Crust && Solvent == O.Solvent && Land == O.Land
+			&& Geology == O.Geology && GeoStrength == O.GeoStrength && bBareSphere == O.bBareSphere && Crust == O.Crust && Solvent == O.Solvent && WindCells == O.WindCells && WindSense == O.WindSense && Land == O.Land
 			&& bSmallValleys == O.bSmallValleys && Detail == O.Detail;
 	}
 	bool operator!=(const FPlanetTerrainParams& O) const { return !(*this == O); }

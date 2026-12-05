@@ -1387,6 +1387,9 @@ namespace SlonkTerrain
 		const double Hr = FMath::Clamp(HeightCm / FMath::Max(P.ReliefCm, 1.0), 0.0, 1.0);
 		const double WetField = FbmN(Q * 2.5 + FVector(43.0, 0.0, 0.0), 3, 2.0, 0.5) * 0.5 + 0.5;
 		double Wet = FMath::Clamp(P.Moisture * 1.4 * (0.5 + WetField) - Hr * 0.6, 0.0, 1.0);
+		// (Moved about by the world's winds where its land model has them: wetter on windward coasts and slopes, drier in
+		// a range's lee and far inland. As the model wore its land with.)
+		if (P.Land.IsValid() && P.Land->HasRain()) { Wet = FMath::Clamp(Wet * P.Land->RainAt(Dir), 0.0, 1.0); }
 		double Polar, Snow;
 		// ---- where the snow lies: deeper in the gullies and couloirs, blown off the ribs between them, longer on the faces
 		// turned from the sun, and giving out raggedly; as the height it is measured at moved by a share of its band (a

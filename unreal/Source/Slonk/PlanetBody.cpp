@@ -64,6 +64,8 @@ static TAutoConsoleVariable<int32> CVarLandErosion(TEXT("slonk.Land.Erosion"), 1
 	TEXT("Wear each world's land with its water and ice when the player comes near it (1, the default), or leave the land as the field alone makes it (0)"));
 static TAutoConsoleVariable<int32> CVarLandDetail(TEXT("slonk.Land.Detail"), 1,
 	TEXT("Cut the land between a worn world's rivers by the water finer than its model's cells, in tiles of 24 km made as the ground near the view needs them (1, the default), or with the field's own small valleys (0)"));
+static TAutoConsoleVariable<int32> CVarLandRain(TEXT("slonk.Land.Rain"), 1,
+	TEXT("Bring each world's land its rain by its winds (1, the default: windward coasts and slopes and the rising air's bands wetter, the lee of ranges, the subtropics and the far inland drier), or leave its rain the field's own (0). Read when a world's model is made"));
 static TAutoConsoleVariable<int32> CVarLandCells(TEXT("slonk.Land.Cells"), 512,
 	TEXT("Cells on each edge of a face of a world's land model, 64 to 1024 (512: about 20 km on an Earth, about 33 MB in memory, 5 MB on the disk). Read when a world's model is made"));
 static TAutoConsoleVariable<int32> CVarLandSync(TEXT("slonk.Land.Sync"), 0,
@@ -2200,6 +2202,14 @@ FPlanetTerrainParams APlanetBody::MakeTerrainParams() const
 	SlonkGenome::ApplyClimate(Genome, ResolvedArchetype, StarBearing, P);
 	// And its geology, where it has one of its own.
 	SlonkGenome::ApplyGeology(Genome, P);
+	// How its air goes round, for the rain its winds bring its land (SlonkLand::MakeRain): none where none falls, nor with
+	// slonk.Land.Rain off.
+	if (!P.bAirless && P.Moisture > 0.f && CVarLandRain.GetValueOnGameThread() != 0)
+	{
+		const FPlanetCirculation C = GetCirculation();
+		P.WindCells = C.Cells;
+		P.WindSense = C.SpinSense;
+	}
 	// Its land eroded finer than the model's cells, in tiles made as the ground near the view needs them (LandDetail.h),
 	// while its model is had: one set for the land it is made over.
 	if (P.Land.IsValid() && CVarLandDetail.GetValueOnGameThread() != 0)

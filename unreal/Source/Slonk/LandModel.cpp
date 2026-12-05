@@ -3,6 +3,7 @@
 
 #include "LandModel.h"
 #include "PlanetBody.h"
+#include "PlanetWeather.h"
 #include "Async/ParallelFor.h"
 
 namespace
@@ -341,7 +342,211 @@ TSharedRef<FLandModel, ESPMode::ThreadSafe> SlonkLand::Build(const FPlanetTerrai
 		}
 	}, EParallelForFlags::BackgroundPriority);
 	L.bAnyDelta = false;
+	MakeRain(P, L);
 	return M;
+}
+
+double FLandModel::RainAt(const FVector& Dir) const
+{
+	if (!HasRain()) { return 1.0; }
+	const FVector D = Dir.GetSafeNormal();
+	const double Lon = FMath::Atan2(D.Y, D.X), Lat = FMath::Asin(FMath::Clamp(D.Z, -1.0, 1.0));
+	const double X = (Lon / UE_DOUBLE_TWO_PI + (Lon < 0.0 ? 1.0 : 0.0)) * RainW - 0.5, Y = FMath::Clamp((Lat / UE_DOUBLE_PI + 0.5) * RainH - 0.5, 0.0, RainH - 1.0);
+	const int32 X0 = FMath::FloorToInt32(X), Y0 = FMath::Min(FMath::FloorToInt32(Y), RainH - 2);
+	const double Tx = X - X0, Ty = Y - Y0;
+	auto V = [this](int32 I, int32 J) { return (double)Rain[J * RainW + ((I % RainW) + RainW) % RainW] / RainScale; };
+	return FMath::Lerp(FMath::Lerp(V(X0, Y0), V(X0 + 1, Y0), Tx), FMath::Lerp(V(X0, Y0 + 1), V(X0 + 1, Y0 + 1), Tx), Ty);
+}
+
+namespace
+{
+	/** Whether a world's winds bring its land's rain: a world that lays out its cells, or one held to its star, with air and
+	 *  something to fall. */
+	bool HasRainWinds(const FPlanetTerrainParams& P)
+	{
+		return (P.WindCells > 0 || P.Climate == EClimateModel::Locked) && !P.bAirless && P.Moisture > 0.f;
+	}
+	/** The weather's spec of a world's circulation alone, for its winds without storms. */
+	FPlanetWeatherSpec RainWindSpec(const FPlanetTerrainParams& P)
+	{
+		const bool bLocked = P.Climate == EClimateModel::Locked;
+		FPlanetWeatherSpec Spec;
+		Spec.Circulation.Cells = bLocked ? 0 : P.WindCells;
+		Spec.Circulation.SpinSense = P.WindSense;
+		if (bLocked) { Spec.Circulation.SubStellar = P.ClimateAxis.GetSafeNormal(); }
+		return Spec;
+	}
+	/** The wind at the ground of that spec: on a world held to its star the weather's wind is the outflow aloft its clouds
+	 *  ride; at the ground the air flows the other way, in toward the star under the rising air, and brings the rain. */
+	FVector RainWindOf(const FPlanetWeatherSpec& Spec, const FVector& Dir)
+	{
+		static const TArray<FWeatherStorm> NoStorms;
+		return SlonkWeather::WindAt(Spec, NoStorms, Dir) * (Spec.Circulation.SubStellar.IsNearlyZero() ? 1.0 : -1.0);
+	}
+}
+
+FVector SlonkLand::RainWindAt(const FPlanetTerrainParams& P, const FVector& Dir)
+{
+	return HasRainWinds(P) ? RainWindOf(RainWindSpec(P), Dir) : FVector::ZeroVector;
+}
+
+void SlonkLand::MakeRain(const FPlanetTerrainParams& P, FLandModel& L)
+{
+	L.Rain.Reset();
+	const bool bLocked = P.Climate == EClimateModel::Locked;
+	if (!HasRainWinds(P) || L.Ground0.Num() != 6 * L.N * L.N || L.N <= 0) { return; }
+	constexpr int32 W = FLandModel::RainW, H = FLandModel::RainH;
+	// The prevailing wind at the ground (RainWindAt), and the circulation's cells, for where its air rises and sinks.
+	const FPlanetWeatherSpec Spec = RainWindSpec(P);
+	const FPlanetCirculation& Circ = Spec.Circulation;
+	auto DirOf = [](double I, double J)
+	{
+		const double Lon = (I + 0.5) / W * UE_DOUBLE_TWO_PI, Lat = ((J + 0.5) / H - 0.5) * UE_DOUBLE_PI;
+		return FVector(FMath::Cos(Lat) * FMath::Cos(Lon), FMath::Cos(Lat) * FMath::Sin(Lon), FMath::Sin(Lat));
+	};
+	// The land's height on the map, cm, from the nearest cell as baked (the sea's floor under 0).
+	TArray<float> Hgt;
+	Hgt.SetNumUninitialized(W * H);
+	ParallelFor(H, [&](int32 J) { for (int32 I = 0; I < W; ++I) { Hgt[J * W + I] = L.Ground0[L.CellAt(DirOf(I, J))]; } }, EParallelForFlags::BackgroundPriority);
+	auto HeightAt = [&](const FVector& D)
+	{
+		const double Lon = FMath::Atan2(D.Y, D.X), Lat = FMath::Asin(FMath::Clamp(D.Z, -1.0, 1.0));
+		const double X = (Lon / UE_DOUBLE_TWO_PI + (Lon < 0.0 ? 1.0 : 0.0)) * W - 0.5, Y = FMath::Clamp((Lat / UE_DOUBLE_PI + 0.5) * H - 0.5, 0.0, H - 1.0);
+		const int32 X0 = FMath::FloorToInt32(X), Y0 = FMath::Min(FMath::FloorToInt32(Y), H - 2);
+		const double Tx = X - X0, Ty = Y - Y0;
+		auto V = [&](int32 I, int32 Jj) { return (double)Hgt[Jj * W + ((I % W) + W) % W]; };
+		return FMath::Lerp(FMath::Lerp(V(X0, Y0), V(X0 + 1, Y0), Tx), FMath::Lerp(V(X0, Y0 + 1), V(X0 + 1, Y0 + 1), Tx), Ty);
+	};
+	// Steps of the map's own spacing at the equator, 32 of them back upwind; moisture lost over land an e-fold in 6,000 km
+	// (the land gives much back, as its plants breathe it out) and held under exp(-h / 3 km); the sea fills a third of what
+	// is missing each step.
+	constexpr int32 Steps = 32;
+	const double StepRad = UE_DOUBLE_TWO_PI / W, StepKm = StepRad * L.RadiusCm / 1.0e5;
+	const double Keep = FMath::Exp(-StepKm / 6000.0);
+	auto Held = [](double HCm) { return FMath::Exp(-FMath::Max(HCm, 0.0) / 3.0e5); };
+	// Where the circulation's air rises (the trades' meeting at the equator, the storm tracks), more of what it carries
+	// falls; where it sinks (the subtropics, the cold pole, a locked world's far side), less: as the weather lays its
+	// clouds out (SlonkWeather::RisingAt), from 1.6 times to 0.4.
+	auto RiseAt = [&Circ, bLocked](const FVector& D)
+	{
+		if (bLocked)
+		{
+			const double Th = FMath::Acos(FMath::Clamp(FVector::DotProduct(D, Circ.SubStellar), -1.0, 1.0));
+			return 2.0 * FMath::Exp(-FMath::Square(Th / 0.95)) - 1.0;
+		}
+		return (double)SlonkWeather::RisingAt(Circ, FMath::Asin(FMath::Clamp((float)D.Z, -1.f, 1.f)));
+	};
+	TArray<double> F;
+	F.SetNumZeroed(W * H);
+	ParallelFor(H, [&](int32 J)
+	{
+		FVector Path[Steps + 1];
+		for (int32 I = 0; I < W; ++I)
+		{
+			const FVector D0 = DirOf(I, J);
+			const double H0 = HeightAt(D0);
+			// Five ways back upwind, the wind's own and turned up to 24 degrees either side of it at each step, their air's
+			// moisture averaged: the wind wanders, as its waves and storms carry it, so the air reaching a place comes from
+			// a spread of places upwind, not a line (one line drew a streak along each parallel the westerlies blew down).
+			double QSum = 0.0, LiftSum = 0.0;
+			for (int32 Fan = -2; Fan <= 2; ++Fan)
+			{
+				const double Turn = FMath::DegreesToRadians(12.0 * Fan);
+				const double Ct = FMath::Cos(Turn), St = FMath::Sin(Turn);
+				Path[0] = D0;
+				int32 Np = 1;
+				for (; Np <= Steps; ++Np)
+				{
+					const FVector Pv = Path[Np - 1];
+					const FVector Wd = RainWindOf(Spec, Pv);
+					if (Wd.SizeSquared() < 1e-12) { break; }
+					const FVector Back = -Wd.GetSafeNormal();
+					const FVector Way = Back * Ct + FVector::CrossProduct(Pv, Back) * St;
+					Path[Np] = (Pv + Way * StepRad).GetSafeNormal();
+				}
+				// (Down it again from the farthest, the air's moisture carried along. Air off the sea comes in full; air from
+				// farther over land than the trace reaches, as dry as some way in.)
+				double Q = HeightAt(Path[Np - 1]) <= 0.0 ? 1.0 : 0.7;
+				for (int32 k = Np - 2; k >= 0; --k)
+				{
+					const double Hk = HeightAt(Path[k]);
+					if (Hk <= 0.0) { Q += (1.0 - Q) / 3.0; }
+					else { Q = FMath::Min(Q * Keep, Held(Hk)); }
+				}
+				QSum += Q;
+				// (Forced up a slope into the wind it gives up more: 1.6 times for a rise of 1.5 km over a step.)
+				const double HUp = Np > 1 ? HeightAt(Path[1]) : H0;
+				LiftSum += 0.6 * FMath::Clamp((H0 - HUp) / 1.5e5, 0.0, 1.0);
+			}
+			// (What falls goes as the moisture the air carries and as near it is to what air at the place's height can hold:
+			// air come down off a range has been wrung out higher up and warms as it falls, so it rains little in the lee.)
+			const double Q = QSum / 5.0, Lift = LiftSum / 5.0;
+			const double Humid = FMath::Clamp(Q / Held(H0), 0.0, 1.0);
+			F[J * W + I] = Q * Humid * (1.0 + Lift) * (1.0 + 0.6 * RiseAt(D0));
+		}
+	}, EParallelForFlags::BackgroundPriority);
+	// Softened over some 80 km each way on an Earth (a step of the map at the equator, as many of its own across at every
+	// latitude), so the turn from one wind to the next is a change of climate, not a line.
+	{
+		constexpr double Sigma = 1.0;
+		TArray<double> T;
+		T.SetNumUninitialized(W * H);
+		ParallelFor(H, [&](int32 J)
+		{
+			const double CosLat = FMath::Max(FMath::Cos(((J + 0.5) / H - 0.5) * UE_DOUBLE_PI), 0.02);
+			const double Sx = FMath::Min(Sigma / CosLat, W / 8.0);
+			const int32 R = FMath::CeilToInt32(3.0 * Sx);
+			for (int32 I = 0; I < W; ++I)
+			{
+				double Sum = 0.0, Ws = 0.0;
+				for (int32 d = -R; d <= R; ++d) { const double Wt = FMath::Exp(-0.5 * FMath::Square(d / Sx)); Sum += F[J * W + ((I + d) % W + W) % W] * Wt; Ws += Wt; }
+				T[J * W + I] = Sum / Ws;
+			}
+		}, EParallelForFlags::BackgroundPriority);
+		const int32 R = FMath::CeilToInt32(3.0 * Sigma);
+		ParallelFor(H, [&](int32 J)
+		{
+			for (int32 I = 0; I < W; ++I)
+			{
+				double Sum = 0.0, Ws = 0.0;
+				for (int32 d = -R; d <= R; ++d)
+				{
+					const int32 Jj = J + d;
+					if (Jj < 0 || Jj >= H) { continue; }
+					const double Wt = FMath::Exp(-0.5 * FMath::Square(d / Sigma));
+					Sum += T[Jj * W + I] * Wt; Ws += Wt;
+				}
+				F[J * W + I] = Sum / Ws;
+			}
+		}, EParallelForFlags::BackgroundPriority);
+	}
+	// Its median over the land made 1 (each point by its share of the sphere), so the land's typical place keeps the field's
+	// rain: a few soaked coasts would carry a mean, and leave the rest drier than the field's for it.
+	TArray<TPair<double, double>> OnLand;
+	double Wsum = 0.0;
+	for (int32 J = 0; J < H; ++J)
+	{
+		const double Cw = FMath::Cos(((J + 0.5) / H - 0.5) * UE_DOUBLE_PI);
+		for (int32 I = 0; I < W; ++I) { if (Hgt[J * W + I] > 0.f) { OnLand.Emplace(F[J * W + I], Cw); Wsum += Cw; } }
+	}
+	OnLand.Sort([](const TPair<double, double>& A, const TPair<double, double>& B) { return A.Key < B.Key; });
+	double Median = 1.0;
+	for (double Acc = 0.0; const TPair<double, double>& Pt : OnLand)
+	{
+		Acc += Pt.Value;
+		if (Acc >= 0.5 * Wsum) { Median = FMath::Max(Pt.Key, 1e-3); break; }
+	}
+	L.Rain.SetNumUninitialized(W * H);
+	for (int32 k = 0; k < W * H; ++k) { L.Rain[k] = (uint8)FMath::Clamp(FMath::RoundToInt32(FMath::Clamp(F[k] / Median, 0.15, 2.5) * FLandModel::RainScale), 0, 255); }
+	// And the wetness the model wears with, by it.
+	if (L.Wet.Num() == L.Ground0.Num())
+	{
+		ParallelFor(6 * L.N, [&L](int32 Row)
+		{
+			const int32 Fc = Row / L.N, J = Row % L.N;
+			for (int32 I = 0; I < L.N; ++I) { const int32 C = L.Index(Fc, I, J); L.Wet[C] = (float)FMath::Clamp(L.Wet[C] * L.RainAt(L.CellDir(Fc, I, J)), 0.0, 1.0); }
+		}, EParallelForFlags::BackgroundPriority);
+	}
 }
 
 void SlonkLand::RockShares(const FPlanetTerrainParams& P, int32 Samples, float OutShares[(int32)ERock::Count])

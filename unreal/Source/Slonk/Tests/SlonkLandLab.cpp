@@ -26,7 +26,8 @@
 namespace SlonkLandLab
 {
 	/** The land tests' Earth (SlonkLandTests.cpp's LandTestEarth), with water; or, with "desert" in Saved/LandLab/world.txt,
-	 *  their desert (LandTestKind's), with water, for its closed basins. */
+	 *  their desert (LandTestKind's), with water, for its closed basins. With "winds" there too, an Earth's winds (three
+	 *  cells, turning the positive way) bring its rain (SlonkLand::MakeRain). */
 	FPlanetTerrainParams LabEarth()
 	{
 		FPlanetTerrainParams P;
@@ -45,6 +46,7 @@ namespace SlonkLandLab
 			P.Mountains = 0.5f; P.Canyons = 0.9f; P.Strata = 0.9f; P.Moisture = 0.05f; P.SnowlineCm = 6.5e5;
 			P.CanyonDepthCm = SlonkTerrain::ScaleWithWorld(2.0e5, P.RadiusCm); P.CanyonWidthCm = SlonkTerrain::ScaleWithWorld(1.8e6, P.RadiusCm);
 		}
+		if (World.Contains(TEXT("winds"))) { P.WindCells = 3; P.WindSense = 1.f; }
 		return P;
 	}
 
@@ -307,6 +309,31 @@ namespace SlonkLandLab
 	 *  afar), the mangroves among them a darker teal, the reeds a pale straw green by how likely a clump is (the salt marsh's
 	 *  a greyer red), a beach's sand pale, and where the ground is salt the salt scrub's grey green. North up, lit as the
 	 *  map. */
+	/** The rain the winds bring over a place's map (FLandModel::RainAt; north up, shaded as the map is): the land from tan
+	 *  (a fifth of the land's median) through pale (the median) to green (twice it), the water dark. */
+	void WriteRain(const FGrid& G, const FLandModel& M, const FString& Path)
+	{
+		const int32 S = G.S;
+		const FVector Sun = FVector(-0.5, 0.5, 0.707).GetSafeNormal();
+		TArray<FColor> Px;
+		Px.SetNumUninitialized(S * S);
+		ParallelFor(S, [&](int32 j)
+		{
+			for (int32 i = 0; i < S; ++i)
+			{
+				const int32 K = j * S + i;
+				const FVector D = (G.C + (G.E1 * (-G.Half + (i + 0.5) * G.Ds) + G.E2 * (-G.Half + (j + 0.5) * G.Ds)) / G.RadiusCm).GetSafeNormal();
+				const double R = M.RainAt(D);
+				const FLinearColor Parched(0.72f, 0.55f, 0.32f), Mid(0.9f, 0.88f, 0.8f), Lush(0.12f, 0.5f, 0.2f);
+				FLinearColor C = R < 1.0 ? FMath::Lerp(Parched, Mid, (float)FMath::Clamp((R - 0.2) / 0.8, 0.0, 1.0)) : FMath::Lerp(Mid, Lush, (float)FMath::Clamp(R - 1.0, 0.0, 1.0));
+				const double Shade = FMath::Max(FVector::DotProduct(Normal(G, i, j), Sun), 0.0);
+				C = G.Water[K] ? FLinearColor(0.05f, 0.1f, 0.22f) : C * (float)(0.45 + 0.75 * Shade);
+				Px[(S - 1 - j) * S + i] = C.ToFColor(true);
+			}
+		});
+		SavePng(Px, S, S, Path);
+	}
+
 	void WritePlants(const FGrid& G, const FString& Path)
 	{
 		const int32 S = G.S;
@@ -479,6 +506,46 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 		Fm.Move(*Prev, *Out, true, true);
 	}
 	Fm.MakeDirectory(*Out, true);
+
+	// ---- the rain the winds bring, over the whole world (longitude across from the +X axis, north up): the sea dark, the
+	// land from tan (a fifth of its mean) through pale (its mean) to green (twice it), shaded by its slope to the west ----
+	FString RainCard;
+	if (M->HasRain())
+	{
+		constexpr int32 RW = 1024, RH = 512;
+		TArray<FColor> Px;
+		Px.SetNumUninitialized(RW * RH);
+		TArray<TPair<double, double>> OnLand;	// (each the rain and the point's share of the sphere)
+		auto DirAt = [](double U, double V) { const double Lon = U * UE_DOUBLE_TWO_PI, Lat = (0.5 - V) * UE_DOUBLE_PI; return FVector(FMath::Cos(Lat) * FMath::Cos(Lon), FMath::Cos(Lat) * FMath::Sin(Lon), FMath::Sin(Lat)); };
+		auto GroundAt = [&](const FVector& D) { return M->Ground0.Num() == NC ? (double)M->Ground0[M->CellAt(D)] + M->DeltaAt(D, CellCm) : 0.0; };
+		for (int32 y = 0; y < RH; ++y)
+		{
+			for (int32 x = 0; x < RW; ++x)
+			{
+				const FVector D = DirAt((x + 0.5) / RW, (y + 0.5) / RH);
+				const double H = GroundAt(D);
+				FLinearColor C(0.05f, 0.1f, 0.22f);
+				if (H > 0.0)
+				{
+					const double R = M->RainAt(D);
+					OnLand.Emplace(R, FMath::Sqrt(FMath::Max(1.0 - D.Z * D.Z, 0.0)));
+					const FLinearColor Parched(0.72f, 0.55f, 0.32f), Mid(0.9f, 0.88f, 0.8f), Lush(0.12f, 0.5f, 0.2f);
+					C = R < 1.0 ? FMath::Lerp(Parched, Mid, (float)FMath::Clamp((R - 0.2) / 0.8, 0.0, 1.0)) : FMath::Lerp(Mid, Lush, (float)FMath::Clamp(R - 1.0, 0.0, 1.0));
+					const double Hw = GroundAt(DirAt((x - 0.5) / RW, (y + 0.5) / RH));
+					const double Shade = FMath::Clamp(1.0 + (H - Hw) / 1.5e5, 0.6, 1.25);
+					C = C * (float)Shade;
+				}
+				Px[y * RW + x] = C.ToFColor(true);
+			}
+		}
+		SavePng(Px, RW, RH, Out / TEXT("rain_world.png"));
+		OnLand.Sort([](const TPair<double, double>& A, const TPair<double, double>& B) { return A.Key < B.Key; });
+		double Wsum = 0.0, Under = 0.0, Over = 0.0;
+		for (const TPair<double, double>& R : OnLand) { Wsum += R.Value; Under += R.Key < 0.5 ? R.Value : 0.0; Over += R.Key > 1.5 ? R.Value : 0.0; }
+		auto Q = [&](double F) { double Acc = 0.0; for (const TPair<double, double>& R : OnLand) { Acc += R.Value; if (Acc >= F * Wsum) { return R.Key; } } return 0.0; };
+		RainCard = FString::Printf(TEXT("rain the winds bring the land, against the field's own: %.2f / %.2f / %.2f / %.2f / %.2f (1st / 10th / 50th / 90th / 99th centile), %.1f%% under half, %.1f%% over one and a half (rain_world.png)\n"),
+			Q(0.01), Q(0.1), Q(0.5), Q(0.9), Q(0.99), 100.0 * Under / FMath::Max(Wsum, 1e-9), 100.0 * Over / FMath::Max(Wsum, 1e-9));
+	}
 
 	auto Scatter = [NC](int64 K) { return (int32)((K * 1000003LL) % NC); };
 	auto Tangent = [](const FVector& At, const FVector& Way) { return (Way - At * FVector::DotProduct(Way, At)).GetSafeNormal(1.0e-30); };
@@ -662,6 +729,44 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 			Pl.Name = FString::Printf(TEXT("region_%d"), C);
 			Pl.Caption = FString::Printf(TEXT("the region about the steepest mountains, 150 km across"));
 			Pl.Dir = M->CellDir(C / (N * N), C % N, (C % (N * N)) / N); Pl.ExtentCm = 1.5e7;
+			Pl.ElevDeg = 35.0;
+			Places.Add(Pl);
+		}
+	}
+	// ---- the deepest rain shadow, where the winds bring rain (world.txt's "winds"): of the crests 1.5 km up and more, the
+	// one whose land 120 km to one side is wettest against the land as far to the other, looked at from the wet side ----
+	if (M->HasRain() && M->Ground0.Num() == NC)
+	{
+		double BestRatio = 0.0;
+		FVector BestAt = FVector::ZeroVector, BestWet = FVector::ZeroVector, BestDry = FVector::ZeroVector;
+		const double Arm = 1.2e7 / P.RadiusCm;
+		for (int32 C = 0; C < NC; C += 7)
+		{
+			if (M->Ground0[C] < 1.5e5) { continue; }
+			const FVector At = M->CellDir(C / (N * N), C % N, (C % (N * N)) / N);
+			const FVector E1 = FVector::CrossProduct(FMath::Abs(At.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, At).GetSafeNormal();
+			const FVector E2 = FVector::CrossProduct(At, E1);
+			for (int32 a = 0; a < 8; ++a)
+			{
+				const double Ang = a * UE_DOUBLE_PI / 8.0;
+				const FVector Way = E1 * FMath::Cos(Ang) + E2 * FMath::Sin(Ang);
+				const FVector A = (At + Way * Arm).GetSafeNormal(), B = (At - Way * Arm).GetSafeNormal();
+				const double Ha = M->Ground0[M->CellAt(A)], Hb = M->Ground0[M->CellAt(B)];
+				// (Both sides land, and well under the crest: a range between them.)
+				if (Ha <= 0.0 || Hb <= 0.0 || M->Ground0[C] - FMath::Max(Ha, Hb) < 1.0e5) { continue; }
+				const double Ra = M->RainAt(A), Rb = M->RainAt(B);
+				const double Ratio = FMath::Max(Ra, Rb) / FMath::Max(FMath::Min(Ra, Rb), 0.05);
+				if (Ratio > BestRatio) { BestRatio = Ratio; BestAt = At; BestWet = Ra > Rb ? A : B; BestDry = Ra > Rb ? B : A; }
+			}
+		}
+		if (BestRatio > 0.0)
+		{
+			FPlace Pl;
+			Pl.Name = TEXT("rainshadow");
+			Pl.Caption = FString::Printf(TEXT("a rain shadow: %.2f of the median rain on the windward side, %.2f in the lee, 240 km apart across a crest %.0f m up"),
+				M->RainAt(BestWet), M->RainAt(BestDry), M->Ground0[M->CellAt(BestAt)] / 100.0);
+			Pl.Dir = BestAt; Pl.ExtentCm = 3.6e7;
+			Pl.Look = Tangent(BestAt, BestDry - BestWet);	// (from the wet side, across the crest to the dry)
 			Pl.ElevDeg = 35.0;
 			Places.Add(Pl);
 		}
@@ -1456,6 +1561,7 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 		WriteMap(Map, Out / (Stem + TEXT("_map.png")));
 		if (Pl.bMtn || Pl.Name.Contains(TEXT("snow")) || Pl.Name.Contains(TEXT("mountains"))) { WriteSnow(Map, Out / (Stem + TEXT("_snow.png"))); }
 		WritePlants(Map, Out / (Stem + TEXT("_plants.png")));
+		if (M->HasRain()) { WriteRain(Map, *M, Out / (Stem + TEXT("_rain.png"))); }
 		FVector2D Look(FVector::DotProduct(Pl.Look, Wide.E1), FVector::DotProduct(Pl.Look, Wide.E2));
 		if (Look.IsNearlyZero()) { Look = FVector2D(0.6, 0.8); }
 		WriteView(Wide, Look, Pl.ElevDeg, 0.6 * Pl.ExtentCm, Out / (Stem + TEXT("_view.png")), 1280, 720);
@@ -1746,6 +1852,7 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 			EstW.Num(), Med(EstW), EstW.Num() ? EstW[FMath::FloorToInt32(0.9 * (EstW.Num() - 1))] : 0.0, EstW.Num() ? EstW.Last() : 0.0, Med(EstL), EstL.Num() ? EstL.Last() : 0.0);
 	}
 	const double T3 = FPlatformTime::Seconds();
+	Card += RainCard;
 	Index += Card;
 	Index += FString::Printf(TEXT("drawn in %.1f s, the card in %.1f s\n"), T2 - T1, T3 - T2);
 	FFileHelper::SaveStringToFile(Index, *(Out / TEXT("index.txt")));

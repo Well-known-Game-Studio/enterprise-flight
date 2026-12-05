@@ -882,16 +882,128 @@ bool FSlonkLandCoastsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkLandRainShadowsTest, "Slonk.Land.RainShadows", SLONK_TEST_FLAGS)
+bool FSlonkLandRainShadowsTest::RunTest(const FString& Parameters)
+{
+	// The rain the winds bring (SlonkLand::MakeRain), on the land tests' Earth given an Earth's winds (three cells, turning
+	// the positive way), its model built at 256 a face: the land's median rain the field's own; across a range, the foot
+	// 150 km into the wind wetter than the foot as far in its lee, nearly always; the subtropics' sinking air drier than
+	// the convergence zone's and the storm tracks' rising air; the wetness the model is built with and the land is drawn
+	// with the field's times the rain; and none without winds. On a world held to its star, the land under the star
+	// wetter than about its terminator.
+	using namespace SlonkLandTestHelpers;
+	FPlanetTerrainParams P = LandTestEarth();
+	P.Solvent = (uint8)ESolvent::Water;
+	P.WindCells = 3; P.WindSense = 1.f;
+	const int32 N = 256;
+	TSharedRef<FLandModel, ESPMode::ThreadSafe> M = SlonkLand::Build(P, N);
+	FLandModel NoRain = *M;
+	NoRain.Rain.Reset();
+	TestTrue(TEXT("a world with winds has its rain"), M->HasRain());
+	// The places: a Fibonacci sphere's, each on the land as built, each by its share of the sphere (all alike).
+	constexpr int32 Num = 40000;
+	auto Fib = [](int32 i) { const double Z = 1.0 - 2.0 * (i + 0.5) / Num, R = FMath::Sqrt(FMath::Max(0.0, 1.0 - Z * Z)), Ph = i * 2.399963229728653; return FVector(R * FMath::Cos(Ph), R * FMath::Sin(Ph), Z); };
+	auto Land = [&M](const FVector& D) { return (double)M->Ground0[M->CellAt(D)]; };
+	auto Median = [](TArray<double> V) { V.Sort(); return V.Num() ? V[V.Num() / 2] : 0.0; };
+	TArray<double> OnLand, Tropics, Subtropics, Tracks;
+	for (int32 i = 0; i < Num; ++i)
+	{
+		const FVector D = Fib(i);
+		if (Land(D) <= 0.0) { continue; }
+		const double R = M->RainAt(D), Lat = FMath::RadiansToDegrees(FMath::Asin(FMath::Abs(D.Z)));
+		OnLand.Add(R);
+		if (Lat < 6.0) { Tropics.Add(R); }
+		else if (Lat > 18.0 && Lat < 32.0) { Subtropics.Add(R); }
+		else if (Lat > 50.0 && Lat < 62.0) { Tracks.Add(R); }
+	}
+	const double Med = Median(OnLand);
+	AddInfo(FString::Printf(TEXT("the land's rain against the field's at %d places: %.2f on the median; %.2f in the convergence zone (under 6 degrees), %.2f in the subtropics (18 to 32), %.2f in the storm tracks (50 to 62)"),
+		OnLand.Num(), Med, Median(Tropics), Median(Subtropics), Median(Tracks)));
+	TestTrue(TEXT("the land's median rain the field's own"), FMath::Abs(Med - 1.0) < 0.06);
+	TestTrue(TEXT("the subtropics drier than the convergence zone and the storm tracks"), Subtropics.Num() > 100 && Median(Subtropics) < 0.8 * FMath::Min(Median(Tropics), Median(Tracks)));
+	// Across ranges: crests 1.5 km up and more where the wind blows (a fifth of a jet's), with land 150 km either way along
+	// it a kilometre and more under the crest, and the land 60 km either way across it a kilometre up and more (a range
+	// across the wind, not a peak the air goes round).
+	const double Arm = 1.5e7 / P.RadiusCm;
+	TArray<double> Ratios;
+	int32 Wetter = 0;
+	for (int32 i = 0; i < Num; ++i)
+	{
+		const FVector D = Fib(i);
+		const double Hc = Land(D);
+		if (Hc < 1.5e5) { continue; }
+		const FVector Wind = SlonkLand::RainWindAt(P, D);
+		if (Wind.Size() < 0.2) { continue; }
+		const FVector Way = Wind.GetSafeNormal();
+		const FVector Up = (D - Way * Arm).GetSafeNormal(), Lee = (D + Way * Arm).GetSafeNormal();
+		const double Hu = Land(Up), Hl = Land(Lee);
+		if (Hu <= 0.0 || Hl <= 0.0 || Hc - FMath::Max(Hu, Hl) < 1.0e5) { continue; }
+		const FVector Across = FVector::CrossProduct(D, Way);
+		if (Land((D + Across * 0.4 * Arm).GetSafeNormal()) < 1.0e5 || Land((D - Across * 0.4 * Arm).GetSafeNormal()) < 1.0e5) { continue; }
+		const double Ru = M->RainAt(Up), Rl = M->RainAt(Lee);
+		Ratios.Add(Ru / FMath::Max(Rl, 0.01));
+		Wetter += Ru > Rl ? 1 : 0;
+	}
+	const double ShareWetter = Ratios.Num() ? (double)Wetter / Ratios.Num() : 0.0;
+	AddInfo(FString::Printf(TEXT("across %d ranges: the windward foot's rain over the lee's %.2f on the median, the windward wetter at %.0f%%"), Ratios.Num(), Median(Ratios), 100.0 * ShareWetter));
+	TestTrue(TEXT("a range's windward foot wetter than its lee, nearly always"), Ratios.Num() >= 50 && Median(Ratios) > 1.4 && ShareWetter > 0.8);
+	// The wetness: the model's the field's times the rain, and the land's as drawn too (with the model, against the same
+	// model without its rain, where neither is held at 0 or 1).
+	int32 Checked = 0, Off = 0, DrawnChecked = 0, DrawnOff = 0;
+	FPlanetTerrainParams With = P; With.Land = M;
+	FPlanetTerrainParams Without = P; Without.Land = MakeShared<FLandModel, ESPMode::ThreadSafe>(MoveTemp(NoRain));
+	const double CellCm = P.RadiusCm * UE_DOUBLE_PI / (2.0 * N);
+	for (int32 i = 0; i < Num; i += 13)
+	{
+		const FVector D = Fib(i);
+		const int32 C = M->CellAt(D);
+		if (M->Ground0[C] <= 0.0) { continue; }
+		const FVector Cd = M->CellDir(C / (N * N), C % N, (C % (N * N)) / N);
+		FPlanetTerrainParams Pf = P; Pf.bSmallValleys = false;
+		const double Field = SlonkTerrain::SampleStructure(Pf, Cd, CellCm).Wet;
+		const double Want = FMath::Clamp(Field * M->RainAt(Cd), 0.0, 1.0);
+		++Checked; Off += FMath::Abs(M->Wet[C] - Want) > 1e-4 ? 1 : 0;
+		const double A = SlonkTerrain::Sample(With, D, 1.0e4).Wet, B = SlonkTerrain::Sample(Without, D, 1.0e4).Wet;
+		if (B < 0.02 || B > 0.98 || A < 0.02 || A > 0.98) { continue; }
+		++DrawnChecked; DrawnOff += FMath::Abs(A - B * M->RainAt(D)) > 2e-3 ? 1 : 0;
+	}
+	AddInfo(FString::Printf(TEXT("the model's wetness the field's times the rain at %d of %d cells; the land as drawn at %d of %d places"), Checked - Off, Checked, DrawnChecked - DrawnOff, DrawnChecked));
+	TestTrue(TEXT("the wetness the model is built with and the land is drawn with, the field's times the rain"), Checked > 500 && Off == 0 && DrawnChecked > 300 && DrawnOff == 0);
+	// None without winds, nor on an airless world.
+	FPlanetTerrainParams Still = P; Still.WindCells = 0;
+	FPlanetTerrainParams Airless = P; Airless.bAirless = true;
+	TSharedRef<FLandModel, ESPMode::ThreadSafe> Ms = SlonkLand::Build(Still, 64), Ma = SlonkLand::Build(Airless, 64);
+	TestTrue(TEXT("no rain from winds on a world that lays out none, nor an airless one"), !Ms->HasRain() && !Ma->HasRain() && Ms->RainAt(FVector::XAxisVector) == 1.0);
+	// Held to its star (along +X): the land within 35 degrees of it wetter than the land 80 to 100 degrees off it.
+	FPlanetTerrainParams Locked = LandTestEarth();
+	Locked.Climate = EClimateModel::Locked; Locked.ClimateAxis = FVector::XAxisVector;
+	TSharedRef<FLandModel, ESPMode::ThreadSafe> Ml = SlonkLand::Build(Locked, 128);
+	TArray<double> Under, Terminator;
+	for (int32 i = 0; i < Num; ++i)
+	{
+		const FVector D = Fib(i);
+		if (Ml->Ground0[Ml->CellAt(D)] <= 0.0) { continue; }
+		const double Th = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(D.X, -1.0, 1.0)));
+		if (Th < 35.0) { Under.Add(Ml->RainAt(D)); }
+		else if (Th > 80.0 && Th < 100.0) { Terminator.Add(Ml->RainAt(D)); }
+	}
+	AddInfo(FString::Printf(TEXT("held to its star: %.2f under it (within 35 degrees, %d places), %.2f about its terminator (%d)"), Median(Under), Under.Num(), Median(Terminator), Terminator.Num()));
+	TestTrue(TEXT("a locked world's land under its star wetter than about its terminator"), Ml->HasRain() && Under.Num() > 100 && Terminator.Num() > 100 && Median(Under) > 1.3 * Median(Terminator));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkLandCacheTest, "Slonk.Land.Cache", SLONK_TEST_FLAGS)
 bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 {
 	// A world's worn model as the game makes it (6 x 512 x 512 on an Earth), packed for the disk and read back: the same
 	// model bit for bit, in a few MB. Its fingerprint the same for the same world (with its model attached or not) and
-	// another for another world, solvent or grid; bytes of another fingerprint, cut short or broken not read. And the
+	// another for another world, solvent, winds or grid; bytes of another fingerprint, cut short or broken not read. And the
 	// disk: a model kept and read back, the longest unvisited let go of past the size kept.
 	using namespace SlonkLandTestHelpers;
 	FPlanetTerrainParams P = LandTestEarth();
 	P.Solvent = (uint8)ESolvent::Water;
+	// (With an Earth's winds, so its rain is kept too.)
+	P.WindCells = 3; P.WindSense = 1.f;
 	const int32 N = 512;
 	const double T0 = FPlatformTime::Seconds();
 	TSharedRef<FLandModel, ESPMode::ThreadSafe> M = SlonkLand::Build(P, N);
@@ -913,17 +1025,18 @@ bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 		&& M->RiverKnots.Num() > 0 && R.RiverKnots == M->RiverKnots && R.NumRiverCells == M->NumRiverCells && Falls > 0 && R.RiverFalls == M->RiverFalls && M->RiverBends.Num() > 0 && R.RiverBends == M->RiverBends && M->MouthCells.Num() > 0 && R.MouthCells == M->MouthCells && R.MouthRecords == M->MouthRecords && R.MouthOutlets == M->MouthOutlets && R.MouthShapes == M->MouthShapes && R.DeltaShapes == M->DeltaShapes && M->DeltaShapes.Num() > 0 && R.DeltaFields == M->DeltaFields && R.MouthNearCell == M->MouthNearCell && R.MouthNearIndex == M->MouthNearIndex && R.MouthFrames == M->MouthFrames
 		&& M->ShoreMasks.Num() > 0 && R.ShoreBits == M->ShoreBits && R.ShoreMasks == M->ShoreMasks && R.ShoreLevels == M->ShoreLevels
 		&& M->ShoreMasks2.Num() > 0 && R.ShoreBits2 == M->ShoreBits2 && R.ShoreMasks2 == M->ShoreMasks2 && R.ShoreLevels2 == M->ShoreLevels2
-		&& R.ShoreKinds == M->ShoreKinds && R.ShoreKinds2 == M->ShoreKinds2;
-	const double Held = (double)M->Delta.Num() * (4 + 1 + 4 + 4 + 1 + 4) + 16.0 * M->RiverKnots.Num() + 16.0 * M->MouthCells.Num() + M->DeltaShapes.Num() + 8.0 * M->ShoreBits.Num() + 12.0 * M->ShoreMasks.Num() + 8.0 * M->ShoreBits2.Num() + 12.0 * M->ShoreMasks2.Num();
+		&& R.ShoreKinds == M->ShoreKinds && R.ShoreKinds2 == M->ShoreKinds2 && M->HasRain() && R.Rain == M->Rain;
+	const double Held = (double)M->Delta.Num() * (4 + 1 + 4 + 4 + 1 + 4) + 16.0 * M->RiverKnots.Num() + 16.0 * M->MouthCells.Num() + M->DeltaShapes.Num() + 8.0 * M->ShoreBits.Num() + 12.0 * M->ShoreMasks.Num() + 8.0 * M->ShoreBits2.Num() + 12.0 * M->ShoreMasks2.Num() + M->Rain.Num();
 	AddInfo(FString::Printf(TEXT("a world's model (6 x %d x %d) worn in %.1f s; packed in %.2f s to %.2f MB, %.1f%% of the %.1f MB it holds; read back in %.2f s, %s"),
 		N, N, T1 - T0, T2 - T1, Bytes.Num() / 1048576.0, 100.0 * Bytes.Num() / Held, Held / 1048576.0, T3 - T2, bSame ? TEXT("the same bit for bit") : TEXT("NOT the same")));
 	TestTrue(TEXT("a model packed and read back the same, in a few MB"), bSame && Bytes.Num() < 8 * 1048576);
 	// The fingerprint: of what makes the model.
 	FPlanetTerrainParams Other = P; Other.Seed += FVector(1.0, 0.0, 0.0);
 	FPlanetTerrainParams Meth = P; Meth.Solvent = (uint8)ESolvent::Methane;
+	FPlanetTerrainParams Still = P; Still.WindCells = 0;
 	FPlanetTerrainParams Worn = P; Worn.Land = M;
 	TestTrue(TEXT("the same world, the same fingerprint, its model attached or not"), SlonkLand::Fingerprint(P, N) == Fp && SlonkLand::Fingerprint(Worn, N) == Fp);
-	TestTrue(TEXT("another world, solvent or grid, another"), SlonkLand::Fingerprint(Other, N) != Fp && SlonkLand::Fingerprint(Meth, N) != Fp && SlonkLand::Fingerprint(P, 256) != Fp);
+	TestTrue(TEXT("another world, solvent, winds or grid, another"), SlonkLand::Fingerprint(Other, N) != Fp && SlonkLand::Fingerprint(Meth, N) != Fp && SlonkLand::Fingerprint(Still, N) != Fp && SlonkLand::Fingerprint(P, 256) != Fp);
 	// Bytes not read: of another fingerprint, cut short, broken in the cells (the decompressor may say so itself before
 	// the cells' hash does: its message is let pass), with the cells' hash broken (the cells read whole, their hash
 	// wrong), or with how the cells are to be read changed in the header (the step: the hash is seeded with the header),
@@ -948,7 +1061,7 @@ bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 		FLandModel FewerSeconds = *M;
 		FewerSeconds.ShoreMasks2.Pop(); FewerSeconds.ShoreLevels2.Pop();
 		SlonkLand::Pack(FewerSeconds, Fp, ShortSeconds);
-		const uint32 Before = 14;
+		const uint32 Before = 17;
 		FMemory::Memcpy(OldVersion.GetData() + 4, &Before, sizeof(Before));
 	}
 	FLandModel X;

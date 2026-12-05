@@ -1633,9 +1633,10 @@ void UPlanetTerrainComponent::LogWaterSide(const FVector& DirIn, double RadiusCm
 			const FPlanetTerrainSample Sl = SlonkTerrain::SampleStructure(Params, D, Wl);
 			Levels += FString::Printf(TEXT(" [%.0f m: %s %.2f m, reeds' ground %.2f]"), Wl / 100.0, Sl.bWater ? TEXT("water") : TEXT("land"), Sl.HeightCm / 100.0, Sl.Marsh);
 		}
-		UE_LOG(LogTemp, Log, TEXT("Terrain water side %s: %s ground %.2f m, the water beside %.2f m, held %.2f, salt %.2f, woods' band %.2f, reeds' ground %.2f, salt water or ground %.2f, wet %.2f, slope %.2f; trees %.2f, reeds %.2f; coarser without the tiles: %s ground %.2f m, the water beside %.2f m, band %.2f, reeds %.2f;%s"),
+		const double Rain = Params.Land.IsValid() ? Params.Land->RainAt(D) : 1.0;
+		UE_LOG(LogTemp, Log, TEXT("Terrain water side %s: %s ground %.2f m, the water beside %.2f m, held %.2f, salt %.2f, woods' band %.2f, reeds' ground %.2f, salt water or ground %.2f, wet %.2f (the winds' rain %.2f of the median), slope %.2f; trees %.2f, reeds %.2f; coarser without the tiles: %s ground %.2f m, the water beside %.2f m, band %.2f, reeds %.2f;%s"),
 			k == 0 ? TEXT("here") : *FString::Printf(TEXT("%.0f deg %.0f m"), FMath::RadiansToDegrees(A), RadiusCm / 100.0), Fine.bWater ? TEXT("water,") : TEXT("land,"), Fine.HeightCm / 100.0, Fine.ShoreCm / 100.0,
-			Fine.Held, Fine.Salt, Fine.Bank, Fine.Marsh, Fine.Brackish, Fine.Wet, Fine.Slope, Trees, Reeds, Coarse.bWater ? TEXT("water,") : TEXT("land,"), Coarse.HeightCm / 100.0, Coarse.ShoreCm / 100.0, Coarse.Bank, Coarse.Marsh, *Levels);
+			Fine.Held, Fine.Salt, Fine.Bank, Fine.Marsh, Fine.Brackish, Fine.Wet, Rain, Fine.Slope, Trees, Reeds, Coarse.bWater ? TEXT("water,") : TEXT("land,"), Coarse.HeightCm / 100.0, Coarse.ShoreCm / 100.0, Coarse.Bank, Coarse.Marsh, *Levels);
 	}
 }
 
@@ -1872,6 +1873,59 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 			}
 		}
 		return false;
+	}
+	// The deepest rain shadow: of the crests 1.5 km up and more at 160,000 places over the world (some 55 km apart on an
+	// Earth), where the wind that brings the rain blows (SlonkLand::RainWindAt, a fifth of a jet's and more), with land 120 km either way
+	// along it a kilometre and more under the crest and land a kilometre up 50 km either way across it (a range across the
+	// wind), the one whose windward foot's rain is most over its lee's, of those whose windward foot is wet (1.3 times the
+	// land's median rain and more) where there are any, out of the polar snow and in sunlight where a sun is given; parked over the windward foot (heading "wind" looks across the crest to the lee), or with "rainlee" over the lee's
+	// (heading "upwind" looks back across it).
+	if (Kind.ToLower() == TEXT("rainshadow") || Kind.ToLower() == TEXT("rainlee"))
+	{
+		if (!Params.Land.IsValid() || !Params.Land->HasRain()) { return false; }
+		const FLandModel& L = *Params.Land;
+		const FVector From = NearDir.IsNearlyZero() ? FVector::ZAxisVector : NearDir.GetSafeNormal();
+		const FVector Sun = SunDirLocal.GetSafeNormal();
+		const double Arm = 1.2e7 / Params.RadiusCm, Side = 5.0e6 / Params.RadiusCm;
+		constexpr int32 Num = 160000, Rows2 = 400;
+		auto At = [](int32 i) { const double Z = 1.0 - 2.0 * (i + 0.5) / Num, R = FMath::Sqrt(FMath::Max(0.0, 1.0 - Z * Z)), Ph = i * 2.399963229728653; return FVector(R * FMath::Cos(Ph), R * FMath::Sin(Ph), Z); };
+		auto HeightOf = [this](const FVector& D) { return SlonkTerrain::SampleStructure(Params, D, 2.0e5).HeightCm; };
+		struct FShadow { double Ratio = 0.0; FVector Crest = FVector::ZeroVector, Up = FVector::ZeroVector, Lee = FVector::ZeroVector; double Hc = 0.0, Hu = 0.0, Hl = 0.0, Ru = 0.0, Rl = 0.0; };
+		TArray<FShadow> Rows, WetRows;
+		Rows.SetNum(Rows2);
+		WetRows.SetNum(Rows2);
+		ParallelFor(Rows2, [&](int32 j)
+		{
+			for (int32 i = j; i < Num; i += Rows2)
+			{
+				const FVector D = At(i);
+				if ((!Sun.IsNearlyZero() && FVector::DotProduct(D, Sun) < 0.3) || FMath::Abs(D.Z) > 0.7) { continue; }
+				const double Hc = HeightOf(D);
+				if (Hc < 1.5e5) { continue; }
+				const FVector Wind = SlonkLand::RainWindAt(Params, D);
+				if (Wind.Size() < 0.2) { continue; }
+				const FVector Way = (Wind - D * FVector::DotProduct(Wind, D)).GetSafeNormal();
+				const FVector Up = (D - Way * Arm).GetSafeNormal(), Lee = (D + Way * Arm).GetSafeNormal(), Across = FVector::CrossProduct(D, Way);
+				const double Hu = HeightOf(Up), Hl = HeightOf(Lee);
+				if (Hu <= 0.0 || Hl <= 0.0 || Hc - FMath::Max(Hu, Hl) < 1.0e5) { continue; }
+				if (HeightOf((D + Across * Side).GetSafeNormal()) < 1.0e5 || HeightOf((D - Across * Side).GetSafeNormal()) < 1.0e5) { continue; }
+				const double Ru = L.RainAt(Up), Rl = L.RainAt(Lee), Ratio = Ru / FMath::Max(Rl, 0.01);
+				const FShadow This{ Ratio, D, Up, Lee, Hc, Hu, Hl, Ru, Rl };
+				if (Ratio > Rows[j].Ratio) { Rows[j] = This; }
+				if (Ru >= 1.3 && Ratio > WetRows[j].Ratio) { WetRows[j] = This; }
+			}
+		});
+		FShadow Best;
+		for (const FShadow& R : WetRows) { if (R.Ratio > Best.Ratio) { Best = R; } }
+		if (Best.Ratio <= 1.0) { for (const FShadow& R : Rows) { if (R.Ratio > Best.Ratio) { Best = R; } } }
+		if (Best.Ratio <= 1.0) { return false; }
+		const bool bLee = Kind.ToLower() == TEXT("rainlee");
+		OutDir = bLee ? Best.Lee : Best.Up;
+		OutHeightCm = FMath::Max(bLee ? Best.Hl : Best.Hu, 0.0);
+		UE_LOG(LogTemp, Log, TEXT("Rain shadow: a crest %.0f m up, %.0f km off, at dir:%.6f,%.6f,%.6f; its windward foot (%.0f m up) %.2f of the land's median rain, its lee 240 km on (%.0f m up) %.2f; here the %s"),
+			Best.Hc / 100.0, FMath::Acos(FMath::Clamp(FVector::DotProduct(Best.Crest, From), -1.0, 1.0)) * Params.RadiusCm / 1.0e5, Best.Crest.X, Best.Crest.Y, Best.Crest.Z, Best.Hu / 100.0, Best.Ru,
+			Best.Hl / 100.0, Best.Rl, bLee ? TEXT("lee") : TEXT("windward foot"));
+		return true;
 	}
 	// By the coasts and the closed basins: the nearest salt marsh (the marsh's ground a half and more where its water is a
 	// third salt and more, no mangroves there), mangroves (their chance a half and more), a beach (seven tenths of its ground
