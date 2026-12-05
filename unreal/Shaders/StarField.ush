@@ -1,0 +1,196 @@
+// Slonk - the sky by direction: its stars and the Milky Way, shared by every material that draws the sky (M_Stars, the star
+// sphere; M_PP_Warp, which makes up the sky outside the frame; M_Wormhole, the far side's sky and this side's off the
+// screen; M_BlackHole, light bent from off the screen). Included by their custom nodes as /Slonk/StarField.ush.
+//
+// World axes are equatorial, as AStarSystem::DirectionFromSky places the catalogue's stars: X to the vernal equinox, Z to
+// the north celestial pole. So the band lies where it does in the real sky, the galactic centre in Sagittarius.
+//
+//   - Stars in four layers, each a grid of cells over the six faces of a cube (equal angles, so no crowding at the poles
+//     as a latitude-longitude grid had), at most one star a cell somewhere in it, more of them near the galaxy's plane.
+//     Fainter layers have finer cells and fainter stars; within a layer brightness falls as a power law, and colour
+//     goes by temperature (mostly yellow-white, some red, a few blue). Each star is a point spread over a gaussian at
+//     least half a footprint wide, its light the same however it is spread: a star is a point at any resolution, and
+//     a pixel that covers many cells (a far sky squeezed into a wormhole's disc) shows their mean, not a few sparkles.
+//   - The Milky Way: a thin disc of light brighter toward the centre, its bulge, clouds of fractal noise and the dark
+//     lanes of dust along its middle, the noise's octaves finer than the footprint left out.
+//
+// footprint: the angle a pixel spans in the sky looked up (radians): length(ddx(d)) on the star sphere, the lens's own
+// stretching through a wormhole. Frame: the galaxy's north pole and the direction to its centre as seen from where the
+// sky is seen (the Sun's, SlonkSkyHome*, near home; a wormhole's far mouth sees the centre from elsewhere), its bulge's
+// brightness there, and a seed for the stars (0 at home).
+
+#pragma once
+
+static const float3 SlonkSkyHomePole = float3(-0.86766, -0.19807, 0.45598);
+static const float3 SlonkSkyHomeCentre = float3(-0.054878, -0.873438, -0.48387);
+
+uint3 SlonkSkyPcg3(uint3 v)
+{
+	v = v * 1664525u + 1013904223u;
+	v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+	v ^= v >> 16u;
+	v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+	return v;
+}
+
+float3 SlonkSkyHash3(uint3 v)
+{
+	return float3(SlonkSkyPcg3(v)) * (1.0 / 4294967296.0);
+}
+
+// The cube face a direction lies on and where on it, 0..1 each way, the face's angles shared out evenly.
+void SlonkSkyFace(float3 d, out uint face, out float2 uv)
+{
+	float3 a = abs(d);
+	float2 q;
+	if (a.x >= a.y && a.x >= a.z) { face = d.x > 0.0 ? 0u : 1u; q = d.yz / a.x; }
+	else if (a.y >= a.z) { face = d.y > 0.0 ? 2u : 3u; q = d.xz / a.y; }
+	else { face = d.z > 0.0 ? 4u : 5u; q = d.xy / a.z; }
+	uv = atan(q) * (2.0 / 3.14159265) + 0.5;
+}
+
+// And back: the direction at a place on a face.
+float3 SlonkSkyDir(uint face, float2 uv)
+{
+	float2 q = tan((uv - 0.5) * 1.57079633);
+	float3 d;
+	if (face == 0u) { d = float3(1.0, q.x, q.y); }
+	else if (face == 1u) { d = float3(-1.0, q.x, q.y); }
+	else if (face == 2u) { d = float3(q.x, 1.0, q.y); }
+	else if (face == 3u) { d = float3(q.x, -1.0, q.y); }
+	else if (face == 4u) { d = float3(q.x, q.y, 1.0); }
+	else { d = float3(q.x, q.y, -1.0); }
+	return normalize(d);
+}
+
+// A star's colour by its temperature (K), its brightest channel 1 (Tanner Helland's fit, made linear).
+float3 SlonkSkyBlackbody(float T)
+{
+	float t = clamp(T, 1000.0, 40000.0) / 100.0;
+	float r = t <= 66.0 ? 1.0 : saturate(1.2929362 * pow(t - 60.0, -0.1332048));
+	float g = t <= 66.0 ? saturate(0.3900797 * log(t) - 0.6318414) : saturate(1.1298909 * pow(t - 60.0, -0.0755148));
+	float b = t >= 66.0 ? 1.0 : (t <= 19.0 ? 0.0 : saturate(0.5432068 * log(t - 10.0) - 1.1962541));
+	return pow(float3(r, g, b), 2.2);
+}
+
+// One layer of stars: cells n to a face edge, a star in a cell with this chance (more near the plane), its light flux
+// times a power law as the stars' counts by magnitude go (N brighter than L as L^-1.25: most faint, a few very bright;
+// its mean 3.56 x flux). Spread over sigma (radians); where sigma nears the cells' size, their mean.
+float3 SlonkSkyStarLayer(float3 d, uint face, float2 uv, float n, uint layer, uint seed, float sigma, float chance, float flux, float3 pole)
+{
+	float cell = 1.57079633 / n;
+	float spread = max(sigma, cell * 0.004);
+	// The layer's mean light a steradian, near the plane brighter by its crowding (the mean power-law factor is 3.56).
+	float sb = abs(dot(d, pole));
+	float crowd = 1.0 + 2.5 * exp(-sb / 0.18);
+	float3 mean = float3(1.0, 0.9, 0.8) * (chance * crowd * flux * 3.56 / (cell * cell));
+	float toMean = smoothstep(0.2 * cell, 0.7 * cell, sigma);
+	if (toMean >= 0.999) { return mean; }
+	float2 p = uv * n;
+	int2 c0 = (int2)floor(p);
+	float3 col = float3(0.0, 0.0, 0.0);
+	float inv = 1.0 / (6.2831853 * spread * spread);
+	[unroll] for (int dy = -1; dy <= 1; ++dy)
+	{
+		[unroll] for (int dx = -1; dx <= 1; ++dx)
+		{
+			int2 c = c0 + int2(dx, dy);
+			if (c.x < 0 || c.y < 0 || c.x >= (int)n || c.y >= (int)n) { continue; }
+			float3 h = SlonkSkyHash3(uint3((uint)c.x + layer * 8192u, (uint)c.y + face * 8192u, seed * 7u + layer));
+			float3 sd = SlonkSkyDir(face, ((float2)c + 0.15 + 0.7 * h.xy) / n);
+			float sbs = abs(dot(sd, pole));
+			if (h.z > chance * (1.0 + 2.5 * exp(-sbs / 0.18))) { continue; }
+			float ang = length(d - sd);
+			if (ang > 4.0 * spread) { continue; }
+			float3 h2 = SlonkSkyHash3(uint3((uint)c.y * 3u + 11u, (uint)c.x + layer * 977u, seed + face * 131u + 5u));
+			float bright = min(pow(max(h2.x, 1.0e-6), -0.8), 60.0);
+			// Mostly yellow-white, some red, a few blue: the temperature skewed low.
+			float T = 2800.0 + 9000.0 * h2.y * h2.y + 14000.0 * pow(h2.z, 12.0);
+			col += SlonkSkyBlackbody(T) * (flux * bright * inv * exp(-ang * ang / (2.0 * spread * spread)));
+		}
+	}
+	return lerp(col, mean, toMean);
+}
+
+float SlonkSkyHashF(float3 c)
+{
+	return SlonkSkyHash3(uint3(int3(floor(c)) + 32768)).x;
+}
+
+float SlonkSkyNoise(float3 q)
+{
+	float3 fl = floor(q);
+	float3 t = q - fl;
+	t = t * t * (3.0 - 2.0 * t);
+	float x00 = lerp(SlonkSkyHashF(fl), SlonkSkyHashF(fl + float3(1, 0, 0)), t.x);
+	float x10 = lerp(SlonkSkyHashF(fl + float3(0, 1, 0)), SlonkSkyHashF(fl + float3(1, 1, 0)), t.x);
+	float x01 = lerp(SlonkSkyHashF(fl + float3(0, 0, 1)), SlonkSkyHashF(fl + float3(1, 0, 1)), t.x);
+	float x11 = lerp(SlonkSkyHashF(fl + float3(0, 1, 1)), SlonkSkyHashF(fl + float3(1, 1, 1)), t.x);
+	return lerp(lerp(x00, x10, t.y), lerp(x01, x11, t.y), t.z);
+}
+
+// Fractal noise of the direction, its octaves finer than the footprint faded out (their mean, 0.5, left).
+float SlonkSkyFbm(float3 d, float freq, float footprint, int octaves, float3 offset)
+{
+	float sum = 0.0, amp = 0.5, norm = 0.0;
+	[loop] for (int i = 0; i < octaves; ++i)
+	{
+		float keep = 1.0 - smoothstep(0.5, 1.0, footprint * freq);
+		sum += amp * lerp(0.5, SlonkSkyNoise(d * freq + offset), keep);
+		norm += amp;
+		amp *= 0.5;
+		freq *= 2.03;
+	}
+	return sum / norm;
+}
+
+// The Milky Way: a disc of light round the galaxy's plane, brighter and thicker toward its centre, the bulge, clouds
+// and the dust lanes along its middle.
+float3 SlonkSkyMilkyWay(float3 d, float footprint, float3 pole, float3 centre, float bulgeGain, uint seed)
+{
+	float sb = clamp(dot(d, pole), -1.0, 1.0);
+	float b = asin(sb);
+	float3 east = normalize(cross(pole, centre));
+	float l = atan2(dot(d, east), dot(d, centre));
+	float towards = 0.5 + 0.5 * cos(l);
+	float3 off = float3(seed * 0.37, seed * 0.71, seed * 0.13);
+	float clouds = SlonkSkyFbm(d, 9.0, footprint, 6, off);
+	float fine = SlonkSkyFbm(d, 23.0, footprint, 5, off + 17.0);
+	float thick = 0.055 + 0.06 * towards;
+	float disc = exp(-abs(b + 0.02 * (clouds - 0.5)) / thick) * (0.3 + 0.7 * towards * towards);
+	float lw = l;
+	float bulge = bulgeGain * exp(-(lw * lw) / (0.28 * 0.28) - (b * b) / (0.20 * 0.20));
+	float structure = 0.35 + 1.3 * clouds * (0.7 + 0.6 * fine);
+	// The dust: dark lanes in the middle of the band, the Great Rift strongest toward the centre.
+	float dust = exp(-pow((b - 0.01 * (fine - 0.5)) / (0.028 + 0.02 * towards), 2.0)) * smoothstep(0.42, 0.68, fine * 0.6 + clouds * 0.4) * (0.45 + 0.55 * towards);
+	float I = (disc * structure + bulge * (0.6 + 0.8 * clouds)) * (1.0 - 0.8 * dust);
+	float3 arms = float3(0.78, 0.84, 1.0), core = float3(1.0, 0.85, 0.66);
+	float3 tint = lerp(arms, core, saturate(towards * 0.6 + bulge * 0.8));
+	// Dust reddens what it does not block.
+	tint *= lerp(float3(1.0, 1.0, 1.0), float3(1.0, 0.8, 0.6), dust);
+	return tint * (I * 0.9);
+}
+
+// The whole sky at a direction, seen through a pixel of the given footprint.
+float3 SlonkSky(float3 d, float footprint, float3 pole, float3 centre, float bulgeGain, float seedF)
+{
+	d = normalize(d);
+	uint seed = (uint)max(seedF, 0.0);
+	uint face;
+	float2 uv;
+	SlonkSkyFace(d, face, uv);
+	float sigma = max(footprint * 0.5, 1.0e-5);
+	float3 col = float3(0.0, 0.0, 0.0);
+	col += SlonkSkyStarLayer(d, face, uv, 64.0, 0u, seed, sigma, 0.30, 1.0e-5, pole);
+	col += SlonkSkyStarLayer(d, face, uv, 128.0, 1u, seed, sigma, 0.25, 0.25e-5, pole);
+	col += SlonkSkyStarLayer(d, face, uv, 256.0, 2u, seed, sigma, 0.22, 0.06e-5, pole);
+	col += SlonkSkyStarLayer(d, face, uv, 512.0, 3u, seed, sigma, 0.20, 0.015e-5, pole);
+	col += SlonkSkyMilkyWay(d, footprint, pole, centre, bulgeGain, seed);
+	return col;
+}
+
+// The sky from home (the Sun's neighbourhood): what the star sphere draws.
+float3 SlonkSkyHome(float3 d, float footprint)
+{
+	return SlonkSky(d, footprint, SlonkSkyHomePole, SlonkSkyHomeCentre, 1.0, 0.0);
+}

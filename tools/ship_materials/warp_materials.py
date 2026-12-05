@@ -12,7 +12,7 @@ import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ue_mcp"))
 from uemat import *
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from stars_material import STAR_FN
+from stars_material import STAR_FN, STAR_INCLUDES
 
 # ---- M_WarpStreak: additive unlit; a per-instance rainbow hue at transwarp, ends faded along the cylinder.
 STREAK_CODE = """
@@ -126,6 +126,7 @@ if (d0.z > 0.02)
 if (ok < 0.5)
 {
     float3 d = normalize(CamRight * d0.x + CamUp * d0.y + CamFwd * d0.z);
+    float StarFootprint = 2.0 * th.x * View.ViewSizeAndInvSize.z;
 """ + STAR_FN + """
     col = scol;
     float3 sv = normalize(SunView);
@@ -173,7 +174,7 @@ def warp_pp():
     g.c(blur, cl, "Blur"); g.c(g.scalar("StreakMaxBlend", 0.75), cl, "MaxBlend"); g.c(near, cl, "NearExclude"); g.c(far, cl, "FarInclude")
     g.c(transwarp, cl, "Transwarp"); g.c(time_, cl, "T")
     inputs = ["UV", "TravelView", "Beta", "Contract", "Dop", "NearExclude", "FarInclude", "SkyDepth", "SunView", "SunAngle", "SunGlowAngle", "SunColor", "SunGlowColor", "CamRight", "CamUp", "CamFwd", "Transwarp"]
-    rel = g.custom(REL_CODE, inputs, "CMOT_Float3", "relativistic view")
+    rel = g.custom(REL_CODE, inputs, "CMOT_Float3", "relativistic view", includes=STAR_INCLUDES)
     g.c(uv, rel, "UV")
     g.c(g.vec("TravelView", (0, 0, 1)), rel, "TravelView")
     g.c(beta, rel, "Beta"); g.c(contract, rel, "Contract"); g.c(dop, rel, "Dop")

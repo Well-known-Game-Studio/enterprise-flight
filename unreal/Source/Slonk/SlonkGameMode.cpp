@@ -817,21 +817,13 @@ void ASlonkGameMode::UpdateStarLighting()
 			if (UDirectionalLightComponent* LightComp = Cast<UDirectionalLightComponent>(It->GetLightComponent()))
 			{
 				// Warm/cool the sunlight with the star, keeping it bright.
-				const FLinearColor C = StarBody->StarColor / FMath::Max(StarBody->StarColor.GetMax(), KINDA_SMALL_NUMBER);
-				const FLinearColor Wanted(FMath::Lerp(1.f, C.R, 0.6f), FMath::Lerp(1.f, C.G, 0.6f), FMath::Lerp(1.f, C.B, 0.6f));
+				const FLinearColor Wanted = SunlightColorOf(StarBody);
 				if (!LightComp->GetLightColor().Equals(Wanted, 0.002f))
 				{
 					LightComp->SetLightColor(Wanted);
 				}
-				// Brightness by distance: inverse square from the reference, floored for the outer system, black
-				// between the stars.
 				if (BaseSunlightLux < 0.f) { BaseSunlightLux = LightComp->Intensity; }
-				const double DistAU = FVector::Dist(Here, Star->GetActorLocation()) / 1.495978707e13;
-				const double Lum = FMath::Square((double)StarBody->RadiusKm / 696000.0);
-				double Frac = Lum * FMath::Pow((double)SunlightReferenceAU / FMath::Max(DistAU, 1.0e-3), (double)SunlightFalloffExponent);
-				const double FloorFade = 1.0 - FMath::Clamp((DistAU - SunlightFloorToAU) / FMath::Max(SunlightDarkAU - SunlightFloorToAU, 1.0), 0.0, 1.0);
-				Frac = FMath::Clamp(FMath::Max(Frac, (double)SunlightFloorFraction * FloorFade), 0.0, 1.0);
-				const float WantedLux = BaseSunlightLux * (float)Frac;
+				const float WantedLux = SunlightLuxAt(StarBody, Here);
 				if (!FMath::IsNearlyEqual(LightComp->Intensity, WantedLux, FMath::Max(BaseSunlightLux * 0.002f, 0.001f)))
 				{
 					LightComp->SetIntensity(WantedLux);
@@ -839,4 +831,23 @@ void ASlonkGameMode::UpdateStarLighting()
 			}
 		}
 	}
+}
+
+FLinearColor ASlonkGameMode::SunlightColorOf(const AStarBody* Star)
+{
+	if (!Star) { return FLinearColor::White; }
+	const FLinearColor C = Star->StarColor / FMath::Max(Star->StarColor.GetMax(), KINDA_SMALL_NUMBER);
+	return FLinearColor(FMath::Lerp(1.f, C.R, 0.6f), FMath::Lerp(1.f, C.G, 0.6f), FMath::Lerp(1.f, C.B, 0.6f));
+}
+
+float ASlonkGameMode::SunlightLuxAt(const AStarBody* Star, const FVector& Here) const
+{
+	if (!Star || BaseSunlightLux < 0.f) { return -1.f; }
+	// Brightness by distance: inverse square from the reference, floored for the outer system, black between the stars.
+	const double DistAU = FVector::Dist(Here, Star->GetActorLocation()) / 1.495978707e13;
+	const double Lum = FMath::Square((double)Star->RadiusKm / 696000.0);
+	double Frac = Lum * FMath::Pow((double)SunlightReferenceAU / FMath::Max(DistAU, 1.0e-3), (double)SunlightFalloffExponent);
+	const double FloorFade = 1.0 - FMath::Clamp((DistAU - SunlightFloorToAU) / FMath::Max(SunlightDarkAU - SunlightFloorToAU, 1.0), 0.0, 1.0);
+	Frac = FMath::Clamp(FMath::Max(Frac, (double)SunlightFloorFraction * FloorFade), 0.0, 1.0);
+	return BaseSunlightLux * (float)Frac;
 }

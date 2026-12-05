@@ -2561,6 +2561,18 @@ void AStarshipPawn::ProcessDebugCommand()
 		else if (ArgStr(1) == TEXT("reset")) { SlonkPerf::Reset(); }
 		else { UE_LOG(LogTemp, Warning, TEXT("perf begin <phase> | perf end | perf report [file] | perf reset")); }
 	}
+	else if (Op == TEXT("face"))
+	{
+		// face <ra hours> <dec degrees> | face centre|anticentre|pole: dev, turn the ship (at rest) to that point of the sky:
+		// the galaxy's centre (Sagittarius), the opposite way, or its north pole.
+		FVector Dir = AStarSystem::DirectionFromSky(Arg(1, 0.f), Arg(2, 0.f));
+		if (ArgStr(1) == TEXT("centre") || ArgStr(1) == TEXT("center")) { Dir = FVector(-0.054878, -0.873438, -0.48387); }
+		else if (ArgStr(1) == TEXT("anticentre") || ArgStr(1) == TEXT("anticenter")) { Dir = -FVector(-0.054878, -0.873438, -0.48387); }
+		else if (ArgStr(1) == TEXT("pole")) { Dir = FVector(-0.86766, -0.19807, 0.45598); }
+		if (Movement) { Movement->SetThrottle(0.0); Movement->Velocity = FVector::ZeroVector; Movement->AngularVelocity = FRotator::ZeroRotator; }
+		SetActorRotation(Dir.GetSafeNormal().ToOrientationQuat(), ETeleportType::TeleportPhysics);
+		UE_LOG(LogTemp, Log, TEXT("Face: %.4f %.4f %.4f"), Dir.X, Dir.Y, Dir.Z);
+	}
 	else if (Op == TEXT("wormhole"))
 	{
 		// wormhole spawn [throat km] [2a] [W] [ahead, throat radii] [to <star> | ly <x> <y> <z>]: dev, a pair of mouths (only
@@ -2597,7 +2609,13 @@ void AStarshipPawn::ProcessDebugCommand()
 				TArray<TPair<double, AStarBody*>> ByDist;
 				for (TActorIterator<AStarBody> It(GetWorld()); It; ++It)
 				{
-					if (ToAt != INDEX_NONE && Args.IsValidIndex(ToAt + 1) && It->StarName.Equals(FString::Join(TArrayView<const FString>(Args).RightChop(ToAt + 1), TEXT(" ")), ESearchCase::IgnoreCase)) { Target = *It; }
+					if (ToAt != INDEX_NONE && Args.IsValidIndex(ToAt + 1))
+					{
+						// (The name runs to "planet", or to the end.)
+						TArray<FString> Name;
+						for (int32 i = ToAt + 1; i < Args.Num() && ArgStr(i) != TEXT("planet"); ++i) { Name.Add(Args[i]); }
+						if (It->StarName.Equals(FString::Join(Name, TEXT(" ")), ESearchCase::IgnoreCase)) { Target = *It; }
+					}
 					ByDist.Add({ FVector::Dist(It->GetActorLocation(), AWorld), *It });
 				}
 				ByDist.Sort([](const TPair<double, AStarBody*>& X, const TPair<double, AStarBody*>& Y) { return X.Key < Y.Key; });
@@ -2606,6 +2624,25 @@ void AStarshipPawn::ProcessDebugCommand()
 				{
 					BWorld = Target->GetActorLocation() + (AWorld - Target->GetActorLocation()).GetSafeNormal() * 2.0 * AuCm;
 					bPlaced = true;
+					// (... planet <i> [radii]: by the star's i-th world instead, that many of its radii off it on its side
+					// toward A, so the world is seen through the mouth.)
+					int32 PlanetAt = INDEX_NONE;
+					for (int32 i = 2; i < Args.Num(); ++i) { if (ArgStr(i) == TEXT("planet")) { PlanetAt = i; } }
+					if (PlanetAt != INDEX_NONE)
+					{
+						for (TActorIterator<AStarSystem> It(GetWorld()); It; ++It)
+						{
+							if (FVector::Dist(It->GetStarLocation(), Target->GetActorLocation()) > 1.0e12) { continue; }
+							const int32 Index = FMath::Clamp((int32)Arg(PlanetAt + 1, 0.f), 0, FMath::Max(It->Planets.Num() - 1, 0));
+							if (It->Planets.IsValidIndex(Index) && It->Planets[Index])
+							{
+								const APlanetBody* World = It->Planets[Index];
+								BWorld = World->GetActorLocation() + (AWorld - World->GetActorLocation()).GetSafeNormal() * World->GetRadiusCm() * FMath::Max(Arg(PlanetAt + 2, 3.f), 1.2f);
+								UE_LOG(LogTemp, Log, TEXT("Wormhole: the far mouth by %s, %.1f of its radii off it"), *World->GetDisplayName(), FMath::Max(Arg(PlanetAt + 2, 3.f), 1.2f));
+							}
+							break;
+						}
+					}
 					UE_LOG(LogTemp, Log, TEXT("Wormhole: the far mouth by %s, %.2f ly off"), *Target->StarName, FVector::Dist(BWorld, AWorld) / LyCm);
 				}
 			}
@@ -2641,6 +2678,13 @@ void AStarshipPawn::ProcessDebugCommand()
 		else if (Sub == TEXT("sky"))
 		{
 			for (AWormholeMouth* M : Mouths) { M->bTestSky = ArgStr(2) == TEXT("test"); }
+		}
+		else if (Sub == TEXT("near"))
+		{
+			// wormhole near cube|sky|both: this side's light bent in from off the screen from the near cube alone (the
+			// bodies about the mouth), from the sky alone (the stars, the Milky Way, the bright sprites), or both.
+			const int32 Mode = ArgStr(2) == TEXT("cube") ? 1 : ArgStr(2) == TEXT("sky") ? 2 : 0;
+			for (AWormholeMouth* M : Mouths) { M->NearDebug = Mode; }
 		}
 		else if (Sub == TEXT("goto") && MouthA && MouthA->Twin.IsValid())
 		{

@@ -16,8 +16,9 @@ it, and the near side's light in front. The disk's own light is a thin, hot, tur
   - streaked by turbulence drawn round by its Keplerian turning.
 A ray that gets away carries the sky from the direction it leaves in: the scene behind (the star sphere, worlds:
 the opaque scene) looked up on the screen where that direction falls, so the stars behind the hole are pulled
-round it into an Einstein ring. Lensing fades to nothing toward the sphere's rim (it is not nothing there, but
-the sphere must end), where the material fades out.
+round it into an Einstein ring. Light bent from off the screen, or from behind the camera, takes the sky itself there
+(unreal/Shaders/StarField.ush) rather than going dark. Lensing fades to nothing toward the sphere's rim (it is not
+nothing there, but the sphere must end), where the material fades out.
 
 Units: everything in Schwarzschild radii (RsCm); so the proxy placement that shrinks it toward the camera keeps it
 the same. Axis is the disk's axis (world); Time the material's (real seconds times TimeRate).
@@ -87,6 +88,8 @@ CODE = r"""
 float keep = (SC.r + SD) * 0.0;   // (the scene colour and depth nodes, so the material is given those textures)
 float3 ro = (Cam - Centre) / RsCm;
 float3 rd = normalize(WP - Cam);
+// (The pixel's angular size, before anything returns: the sky looked up off the screen is spread over it.)
+float fpPix = max(length(ddx(rd)), length(ddy(rd)));
 float r0 = length(ro);
 float Rl = LensRadius;
 Opacity = 0.0;
@@ -161,17 +164,21 @@ if (escaped)
     float3 radial = cos(phi) * e1 + sin(phi) * e2;
     float3 dirOut = u > 0.0 ? normalize((-sin(phi) * e1 + cos(phi) * e2) * rr - radial * (v * rr * rr)) : normalize(-sin(phi) * e1 + cos(phi) * e2);
     float3 dir = normalize(lerp(rd, dirOut, w));
+    // Light bent from off the screen, or from behind the camera, or where something nearer than the hole is drawn, is not
+    // on the screen to look up: the sky itself there (StarField.ush), spread over a few pixels' worth (the lens stretches
+    // it).
+    float3 sky = SlonkSkyHome(dir, fpPix * 2.0);
+    bg = sky;
     float4 clip = mul(float4(ResolvedView.TranslatedWorldCameraOrigin + dir * 1.0e5, 1.0), ResolvedView.TranslatedWorldToClip);
     if (clip.w > 0.0)
     {
         float2 vuv = clip.xy / clip.w * float2(0.5, -0.5) + 0.5;
-        // (Light bent from off the screen, or from behind the camera, is not on the screen to look up: dark sky.)
         float2 m = min(vuv, 1.0 - vuv);
         float onScreen = saturate(min(m.x, m.y) * 40.0);
         float2 buv = ViewportUVToBufferUV(saturate(vuv));
         float holeDepth = dot(Centre - Cam, ResolvedView.ViewForward);
         float nearer = step(CalcSceneDepth(buv), holeDepth * 0.98);
-        bg = DecodeSceneColorForMaterialNode(buv) * onScreen * (1.0 - nearer);
+        bg = lerp(sky, DecodeSceneColorForMaterialNode(buv), onScreen * (1.0 - nearer));
     }
 }
 // The disk's own light, softly rolled off above Knee (its hue kept): its brightness falls as the radius to the 1.6
@@ -191,7 +198,7 @@ def build():
     wipe(NAME)
     g = G(NAME, {"ShadingModel": "MSM_Unlit", "BlendMode": "BLEND_Translucent", "TwoSided": True})
     fn = g.custom(FUNCS, [], "CMOT_Float1", "black hole functions")
-    e = g.custom(CODE, INPUTS, "CMOT_Float3", "black hole trace", extra_outputs=(("Opacity", "CMOT_Float1"),))
+    e = g.custom(CODE, INPUTS, "CMOT_Float3", "black hole trace", extra_outputs=(("Opacity", "CMOT_Float1"),), includes=["/Slonk/StarField.ush"])
     g.c(fn, e, "Fn")
     for pin, src in [("SC", g.node("SceneColor")), ("SD", g.node("SceneDepth")), ("Cam", g.node("CameraPositionWS")),
                      ("WP", g.node("WorldPosition")), ("Centre", g.node("ObjectPositionWS"))]:
