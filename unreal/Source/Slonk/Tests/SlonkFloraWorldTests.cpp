@@ -142,9 +142,9 @@ namespace SlonkFloraTestHelpers
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkFloraEarthAtZeroTest, "Slonk.Flora.EarthAtZero", SLONK_TEST_FLAGS)
 bool FSlonkFloraEarthAtZeroTest::RunTest(const FString& Parameters)
 {
-	// Every world near home, and every world only faintly strange (to 0.15), grows the Earth's four plants and nothing
-	// else, whatever star it stands under: its flora is the one a flora is made as, its pigment changes no style, and
-	// each of its species is drawn with the foliage material's own defaults.
+	// Every world near home, and every world only faintly strange (to 0.15), grows the Earth's four plants and its reeds,
+	// nothing else, whatever star it stands under: its flora is the one a flora is made as, its pigment changes no style,
+	// and each of its species is drawn with the foliage material's own defaults (but the reeds' plumes, their own buff).
 	using namespace SlonkFloraTestHelpers;
 	int32 Rolled = 0, Off = 0, StyleMoved = 0, LookMoved = 0;
 	const FFloraProfile Earth;
@@ -159,14 +159,14 @@ bool FSlonkFloraEarthAtZeroTest::RunTest(const FString& Parameters)
 					const uint32 Hash = 7919u * k + 13u;
 					const FFloraProfile F = SlonkFlora::Roll(SlonkGenome::Roll(Kind, S, Hash), Kind, Hash, Light);
 					++Rolled;
-					Off += F.IsEarth() && F.SameSpecies(Earth) && F.Num() == 4 ? 0 : 1;
+					Off += F.IsEarth() && F.SameSpecies(Earth) && F.Num() == 5 ? 0 : 1;
 					FPlanetStyle Was, Now;
 					SlonkFlora::ApplyPigment(F, 1.f, Now);
 					StyleMoved += FPlanetStyle::StaticStruct()->CompareScriptStruct(&Was, &Now, PPF_None) ? 0 : 1;
 					for (int32 Slot = 0; Slot < SlonkFlora::MaxSpecies; ++Slot)
 					{
 						const SlonkFlora::FFloraLook L = SlonkFlora::LookOf(F.Species[Slot]);
-						const bool bDefault = L.Stem == FLinearColor(0.24f, 0.18f, 0.13f) && L.Gloss == 0.f && L.Translucence == 1.f && L.Glow == 0.f && L.GlowColor == FLinearColor::Black
+						const bool bDefault = L.Stem == (Slot == SlonkFlora::Slot::Reed ? SlonkFlora::ReedPlumeColor : FLinearColor(0.24f, 0.18f, 0.13f)) && L.Gloss == 0.f && L.Translucence == 1.f && L.Glow == 0.f && L.GlowColor == FLinearColor::Black
 							&& L.GlowForm == FLinearColor(0.f, 0.f, 0.f, 0.f);
 						LookMoved += bDefault ? 0 : 1;
 					}
@@ -175,7 +175,7 @@ bool FSlonkFloraEarthAtZeroTest::RunTest(const FString& Parameters)
 		}
 	}
 	AddInfo(FString::Printf(TEXT("%d floras rolled to strangeness 0.15: %d not the Earth's, %d styles moved, %d looks off the defaults"), Rolled, Off, StyleMoved, LookMoved));
-	TestEqual(TEXT("every flora to strangeness 0.15 is the Earth's four"), Off, 0);
+	TestEqual(TEXT("every flora to strangeness 0.15 is the Earth's four and its reeds"), Off, 0);
 	TestEqual(TEXT("and its pigment changes no style"), StyleMoved, 0);
 	TestEqual(TEXT("and each of its species draws by the material's defaults"), LookMoved, 0);
 	TestTrue(TEXT("no species departs to 0.15"), SlonkFlora::DepartChance(0.f) == 0.f && SlonkFlora::DepartChance(0.15f) == 0.f && SlonkFlora::DepartChance(0.2f) > 0.f);
@@ -211,7 +211,7 @@ bool FSlonkFloraDepartureTest::RunTest(const FString& Parameters)
 			{
 				const FFloraSpecies& Sp = F.Species[Slot];
 				StarMoved += Sp.bLive == Other.Species[Slot].bLive && (!Sp.bLive || Sp.Form == Other.Species[Slot].Form) ? 0 : 1;
-				if (Slot < 4 && !Sp.bLive) { ++RoleEmpty; }
+				if (SlonkFlora::IsRole(Slot) && !Sp.bLive) { ++RoleEmpty; }
 				if (Sp.bLive && Sp.Form.Class != SlonkFlora::ClassOf(Slot)) { ++WrongClass; }
 				if (Sp.bLive && !Sp.Form.IsEarth()) { ++NumStrange; }
 				if (Sp.bLive && Sp.GlowStrength > 0.f) { ++Glowing; }
@@ -676,6 +676,64 @@ bool FSlonkFloraMeshesTest::RunTest(const FString& Parameters)
 	bool bEarthKept = true;
 	for (const EPlant Kind : { EPlant::Grass, EPlant::Shrub, EPlant::Broadleaf, EPlant::Conifer }) { bEarthKept &= SlonkPlants::IsMeshCached(SlonkPlants::EarthForm(Kind)); }
 	TestTrue(TEXT("the Earth's four are kept for good"), bEarthKept);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkFloraReedsTest, "Slonk.Flora.Reeds", SLONK_TEST_FLAGS)
+bool FSlonkFloraReedsTest::RunTest(const FString& Parameters)
+{
+	// The Earth's reeds, what stands by every living world's water (SlonkFlora::Slot::Reed): a role every world fills, the
+	// Earth's own near home; their mesh three levels of detail within a bush's triangles, standing to the unit height on
+	// its foot (its plumes the top of it, buff), every vertex a stem's or foliage's (the plumes the stems'), solid, its
+	// faces showing the side their normals point to and most of its foliage looking up (a bed of clumps a mass of leaves
+	// from above), the same every time; no far crown and no capsule (the crew walk through it); kept for good, as the
+	// Earth's four are.
+	const FFloraSpecies Reeds = SlonkFlora::EarthSpecies(SlonkFlora::Slot::Reed);
+	const FFloraForm Form = Reeds.Form;
+	TestTrue(TEXT("the reeds' slot is a role, of a bush's class, the Earth's reeds near home"), SlonkFlora::IsRole(SlonkFlora::Slot::Reed) && Reeds.bLive && Form.Plan == EFloraPlan::Reed
+		&& Form.IsEarth() && Form.Class == SlonkFlora::ClassOf(SlonkFlora::Slot::Reed) && Form.Class == EFloraClass::Shrub && FFloraProfile().Species[SlonkFlora::Slot::Reed] == Reeds
+		&& Reeds.Surface == EFloraSurface::Leaf && Reeds.GlowStrength <= 0.f && SlonkFlora::LookOf(Reeds).Stem == SlonkFlora::ReedPlumeColor);
+	TestEqual(TEXT("three levels of detail"), SlonkPlants::NumLods(Form), 3);
+	int32 OverBudget = 0, BadColour = 0, BadFacing = 0, Tris[3] = {};
+	double TopZ = 0.0, LowZ = 0.0, Sky0 = 0.0;
+	for (int32 Lod = 0; Lod < 3; ++Lod)
+	{
+		UE::Geometry::FDynamicMesh3 M;
+		if (!TestTrue(TEXT("each level builds"), SlonkPlants::BuildLod(Form, Lod, M) && M.TriangleCount() > 0)) { return true; }
+		Tris[Lod] = M.TriangleCount();
+		OverBudget += M.TriangleCount() > SlonkPlants::MaxTriangles(EFloraClass::Shrub, Lod) ? 1 : 0;
+		const UE::Geometry::FDynamicMeshColorOverlay* C = M.Attributes()->PrimaryColors();
+		FBox Box(ForceInit);
+		for (const int32 V : M.VertexIndicesItr())
+		{
+			Box += (FVector)M.GetVertex(V);
+			const FVector4f Col = C->GetElement(V);
+			BadColour += (Col.X == 0.f || Col.X == 1.f) && Col.W == 0.f && Col.Y >= 0.f && Col.Y <= 1.f && Col.Z >= 0.f && Col.Z <= 1.f ? 0 : 1;
+		}
+		if (Lod == 0) { TopZ = Box.Max.Z; LowZ = Box.Min.Z; }
+		double Bark = 0.0, Leaf = 0.0, Sky = 0.0;
+		SlonkPlants::FacingShares(Form, Lod, Bark, Leaf, Sky);
+		BadFacing += Bark < 0.99 || Leaf < 0.99 ? 1 : 0;
+		if (Lod == 0) { Sky0 = Sky; }
+	}
+	UE::Geometry::FDynamicMesh3 A, B;
+	SlonkPlants::BuildLod(Form, 0, A);
+	SlonkPlants::BuildLod(Form, 0, B);
+	SlonkPlants::FTrunk Trunk;
+	int32 CrownTris = 0; double Volume = 0.0, Facing = 0.0; FBox Crown, Near;
+	AddInfo(FString::Printf(TEXT("the reeds: %d, %d and %d triangles; %.1f to %.1f tall at unit scale, %.0f across; %.0f%% of its foliage's faces look up"), Tris[0], Tris[1], Tris[2], LowZ, TopZ,
+		SlonkPlants::CrownWideCm(Form), Sky0 * 100.0));
+	TestEqual(TEXT("each level within a bush's triangles"), OverBudget, 0);
+	TestTrue(TEXT("standing to the unit height on its foot"), TopZ > 90.0 && TopZ <= 100.5 && LowZ > -5.0 && LowZ <= 0.0);
+	TestEqual(TEXT("every vertex a stem's or foliage's, solid"), BadColour, 0);
+	TestEqual(TEXT("every face showing the side its normals point to"), BadFacing, 0);
+	TestTrue(TEXT("most of its foliage looking up"), Sky0 > 0.6);
+	TestTrue(TEXT("the same every time"), A.TriangleCount() == B.TriangleCount() && A.VertexCount() == B.VertexCount() && A.GetVertex(A.VertexCount() - 1) == B.GetVertex(B.VertexCount() - 1));
+	TestTrue(TEXT("no far crown and no capsule"), !SlonkPlants::FarCrownStats(Form, CrownTris, Volume, Facing, Crown, Near) && !SlonkPlants::TrunkOf(Form, Trunk));
+	SlonkPlants::GetMesh(Form);
+	int32 Holder = 0;
+	SlonkPlants::HoldForms(&Holder, {});
+	TestTrue(TEXT("kept for good, as the Earth's four are"), SlonkPlants::IsMeshCached(Form));
 	return true;
 }
 

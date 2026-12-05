@@ -206,6 +206,11 @@ public:
 	 *  land's fine tiles waited for), against the land without its fine tiles and without its small valleys, with what the
 	 *  land model's water does there: the dev command "terrain steep". */
 	void LogSteepest(const FVector& Dir, double RadiusCm) const;
+	/** Logs what grows by the water about a unit direction (planet-local): at it and on a ring RadiusCm out, the samples' water,
+	 *  height, the water beside them, how much the land model holds them, and the woods' band and the reeds' ground
+	 *  (FPlanetTerrainSample::Bank, Marsh), as the chunks read them (the land's fine tiles waited for) and coarser, without
+	 *  the tiles. Synchronous: debug use. */
+	void LogWaterSide(const FVector& Dir, double RadiusCm) const;
 	int32 GetVisibleChunkCount() const { return VisibleChunks; }
 	int32 GetBuiltChunkCount() const { return BuiltChunks; }
 	int32 GetPendingBuildCount() const { return PendingBuilds; }

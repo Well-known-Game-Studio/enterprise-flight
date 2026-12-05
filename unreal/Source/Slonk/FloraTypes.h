@@ -41,6 +41,9 @@ enum class EFloraPlan : uint8
 	Tubes,
 	/** Bladders swollen on thin stalks: sacs of gas or water, drawn in at their necks. */
 	Bulb,
+	// The Earth's fifth, by the water (after the strange worlds' plans, so theirs keep their numbers).
+	/** A clump of tall stems, each with a few long leaves and a plume at its top: reeds. */
+	Reed,
 	Count
 };
 
@@ -102,8 +105,8 @@ struct FFloraForm
 	 *  are still two plants. */
 	uint16 Variant = 0;
 
-	/** Whether it is one of the Earth's four plans, built as they always were. */
-	bool IsEarth() const { return Plan == EFloraPlan::Tuft || Plan == EFloraPlan::Bush || Plan == EFloraPlan::Crown || Plan == EFloraPlan::Tiers; }
+	/** Whether it is one of the Earth's plans: the four built as they always were, and its reeds. */
+	bool IsEarth() const { return Plan == EFloraPlan::Tuft || Plan == EFloraPlan::Bush || Plan == EFloraPlan::Crown || Plan == EFloraPlan::Tiers || Plan == EFloraPlan::Reed; }
 	/** What its mesh is cached under. An Earth plan's hangs on the plan alone (its proportions build nothing). */
 	uint32 Hash() const
 	{
@@ -170,30 +173,33 @@ struct FFloraSpecies
 namespace SlonkFlora
 {
 	/** The most species a world grows: each is an instanced set on every chunk it stands on, so the count is capped. */
-	constexpr int32 MaxSpecies = 10;
+	constexpr int32 MaxSpecies = 11;
 	/**
 	 * A world's species by slot. The first four are the roles every living world fills, in the order the Earth's four
 	 * plants always had (EPlant: grass, shrub, broadleaf, conifer): its ground cover, its bush, the tree of its warm
 	 * lowlands and the tree of its cold, its heights and its poor ground. A strange world may grow another form in a
-	 * role, and fill the slots after them: a second species of each role, and one or two giants. A slot's class and
-	 * role are the slot's own, whatever is rolled into it.
+	 * role, and fill the slots after them: a second species of each role, and one or two giants. The last is a fifth role
+	 * every living world fills, what stands by its water (its reeds), one species of it. A slot's class and role are the
+	 * slot's own, whatever is rolled into it.
 	 */
 	namespace Slot
 	{
-		enum : int32 { Cover = 0, Bush = 1, Warm = 2, Cold = 3, Warm2 = 4, Cold2 = 5, Giant = 6, Giant2 = 7, Cover2 = 8, Bush2 = 9 };
+		enum : int32 { Cover = 0, Bush = 1, Warm = 2, Cold = 3, Warm2 = 4, Cold2 = 5, Giant = 6, Giant2 = 7, Cover2 = 8, Bush2 = 9, Reed = 10 };
 	}
-	/** The first species of a slot's role, and the second (itself, for a first). */
+	/** Whether a slot is one of the roles every living world fills. */
+	constexpr bool IsRole(int32 S) { return S < 4 || S == Slot::Reed; }
+	/** The first species of a slot's role, and the second (the reeds' role has none: itself). */
 	constexpr int32 FirstOfRole(int32 S) { return S == Slot::Warm2 ? Slot::Warm : S == Slot::Cold2 ? Slot::Cold : S == Slot::Giant2 ? Slot::Giant : S == Slot::Cover2 ? Slot::Cover : S == Slot::Bush2 ? Slot::Bush : S; }
 	constexpr int32 SecondOfRole(int32 S)
 	{
 		const int32 F = FirstOfRole(S);
-		return F == Slot::Warm ? Slot::Warm2 : F == Slot::Cold ? Slot::Cold2 : F == Slot::Giant ? Slot::Giant2 : F == Slot::Cover ? Slot::Cover2 : Slot::Bush2;
+		return F == Slot::Reed ? Slot::Reed : F == Slot::Warm ? Slot::Warm2 : F == Slot::Cold ? Slot::Cold2 : F == Slot::Giant ? Slot::Giant2 : F == Slot::Cover ? Slot::Cover2 : Slot::Bush2;
 	}
-	/** The size class of a slot's species. */
+	/** The size class of a slot's species: the reeds' a bush's (a clump of stems two or three metres tall). */
 	constexpr EFloraClass ClassOf(int32 S)
 	{
 		const int32 F = FirstOfRole(S);
-		return F == Slot::Cover ? EFloraClass::Grass : F == Slot::Bush ? EFloraClass::Shrub : F == Slot::Giant ? EFloraClass::Giant : EFloraClass::Tree;
+		return F == Slot::Cover ? EFloraClass::Grass : (F == Slot::Bush || F == Slot::Reed) ? EFloraClass::Shrub : F == Slot::Giant ? EFloraClass::Giant : EFloraClass::Tree;
 	}
 
 	/**
@@ -222,9 +228,13 @@ namespace SlonkFlora
 	/** How far a breath dims the glow: from 1 down to this. */
 	constexpr float BreathDim = 0.45f;
 
+	/** The Earth's reeds' plumes, drawn in their species' stem colour: a pale buff, where the bark's brown was drawn black. */
+	inline const FLinearColor ReedPlumeColor = FLinearColor(0.46f, 0.37f, 0.29f);
+
 	/** The Earth's species of a slot: its grass, its bush, its broadleaf (leaves a shade darker than the living ground's
-	 *  own colour) and its conifer (needles darker and bluer than leaves, on a tree a little taller); nothing in the slots
-	 *  only a strange world fills. */
+	 *  own colour), its conifer (needles darker and bluer than leaves, on a tree a little taller) and its reeds (a clump
+	 *  seventy centimetres across at unit scale, its leaves arching out round it, its plumes buff); nothing in the slots only
+	 *  a strange world fills. */
 	inline FFloraSpecies EarthSpecies(int32 S)
 	{
 		FFloraSpecies Sp;
@@ -234,6 +244,7 @@ namespace SlonkFlora
 		case Slot::Bush: Sp.bLive = true; Sp.Form.Plan = EFloraPlan::Bush; Sp.Form.Class = EFloraClass::Shrub; break;
 		case Slot::Warm: Sp.bLive = true; Sp.Form.Plan = EFloraPlan::Crown; Sp.Form.Class = EFloraClass::Tree; Sp.Tint = FLinearColor(0.85f, 0.85f, 0.85f); break;
 		case Slot::Cold: Sp.bLive = true; Sp.Form.Plan = EFloraPlan::Tiers; Sp.Form.Class = EFloraClass::Tree; Sp.Tint = FLinearColor(0.62f, 0.72f, 0.7f); Sp.Height = 1.15; break;
+		case Slot::Reed: Sp.bLive = true; Sp.Form.Plan = EFloraPlan::Reed; Sp.Form.Class = EFloraClass::Shrub; Sp.UnitWideCm = 70.0; Sp.StemColor = ReedPlumeColor; break;
 		default: break;
 		}
 		return Sp;
@@ -248,7 +259,8 @@ namespace SlonkFlora
 
 /**
  * What grows on a world: its species by slot (SlonkFlora::Slot), and the pigment its vegetation takes. Made as the
- * Earth's (its four plants in the four roles, no pigment of its own), which is what every world near home grows;
+ * Earth's (its four plants in the four roles and its reeds by the water, no pigment of its own), which is what every world
+ * near home grows;
  * SlonkFlora::Roll (FloraProfile.h) gives a strange world its own. Plain data: the scatter is handed a copy with each
  * chunk it builds.
  */

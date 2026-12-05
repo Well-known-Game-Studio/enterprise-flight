@@ -197,6 +197,11 @@ struct FPlanetTerrainSample
 	/** 0..1: a salt crust (FLandWater::Salt): a closed basin's salt pan, flat at its level, or a salt lake's dry rim.
 	 *  Nothing grows on it (its wetness is taken to nothing there). */
 	float Salt = 0.f;
+	/** What grows by the land model's water (SlonkScatter): 0..1, the band along a river's banks its woods stand in; and
+	 *  0..1, where reeds stand: along a gently running river's edge, on the low ground by a fresh lake, over a delta's low
+	 *  plain by the sea. 0 on a world without a land model, and in the water. */
+	float Bank = 0.f;
+	float Marsh = 0.f;
 	/** The land model's nearest river channel, where one is near: how far across it, signed, in its half-widths, and its stem
 	 *  (FLandWater::RiverS, RiverStem; 1e4 and 0 where none is). The chunks hand them to the material, which draws the river
 	 *  from them between the points, so it is had as far off as it is seen, and its banks are not the mesh's steps. */

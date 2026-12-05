@@ -1509,6 +1509,8 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 	const double LakeMask = LakeMaskAt(Dir, &LakeLevel, &SeaShare, &PanShare, &SaltLakeShare);
 	// (Of the lake here, how much is a salt pan's: a closed basin's that keeps little water, its floor a flat crust.)
 	const double PanW = LakeMask > 0.0 ? FMath::Clamp(PanShare / LakeMask, 0.0, 1.0) : 0.0;
+	// (How much of it is a fresh lake's shore, for what grows by the water: a closed basin's water is salt.)
+	if (LakeMask > 0.0) { W.FreshShore = (float)(FMath::SmoothStep(0.0, LakeEdge, LakeMask) * FMath::Clamp(1.0 - (PanShare + SaltLakeShare) / LakeMask, 0.0, 1.0)); }
 	// (Its water stands where its points' share passes LakeEdge, a twentieth, over land under its level; its rivers' valleys
 	// stop filling from three tenths to eight tenths.)
 	const double InLake = FMath::SmoothStep(0.3, 0.8, LakeMask);
@@ -1682,7 +1684,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 		// Each river near it: where it lies across the river's course, and the river there.
 		// (Across: from its channel, which winds; Off: from its course, which does not: its valley follows its course, and its
 		// floodplain is wide enough to hold the channel's winding.)
-		struct FReach { double Across, Off, Level, Wd, Dp, Fade, Coast, FillS, Beyond, LevelHi, LevelLo, ChanFade = 1.0; bool bSoftCut = false; double PlainCm = 0.0, CoastW = 1.0, Signed = 1.0e12; uint16 Stem = 0; FVector2D Away = FVector2D::ZeroVector; };
+		struct FReach { double Across, Off, Level, Wd, Dp, Fade, Coast, FillS, Beyond, LevelHi, LevelLo, ChanFade = 1.0; bool bSoftCut = false; double PlainCm = 0.0, CoastW = 1.0, Signed = 1.0e12; uint16 Stem = 0; FVector2D Away = FVector2D::ZeroVector; double Gentle = 1.0; };
 		constexpr int32 MaxReaches = 24;
 		FReach Reaches[MaxReaches]; int32 NumReaches = 0;
 		int32 Seen[9]; int32 NumSeen = 0;
@@ -1939,6 +1941,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 				Reaches[NumReaches - 1].Signed = SignedAcross;
 				Reaches[NumReaches - 1].Stem = RiverStem(C);
 				Reaches[NumReaches - 1].Away = Near.Away;
+				Reaches[NumReaches - 1].Gentle = 1.0 - FMath::SmoothStep(2.0e-4, 2.0e-3, Fall);
 			}
 		}
 		// Each river's valley the land is held to: its floodplain at its level and the valley's sides rising and falling from
@@ -2023,7 +2026,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 			}
 		}
 		const double G0 = G;
-		double Pull = 0.0, PullWt = 0.0, RiverBest = TNumericLimits<double>::Max(), WallRise = 0.0;
+		double Pull = 0.0, PullWt = 0.0, RiverBest = TNumericLimits<double>::Max(), WallRise = 0.0, EdgeBest = (double)W.EdgeCm;
 		FVector2D WallAway = FVector2D::ZeroVector;
 		const double FloorWander = 1.0 + 0.12 * SlonkTerrain::Noise3(Dir * (RadiusCm / 2.5e5) + FVector(5.3, 8.1, 2.7)) + 0.06 * SlonkTerrain::Noise3(Dir * (RadiusCm / 7.0e4) + FVector(1.7, 3.9, 6.2));
 		for (int32 r = 0; r < NumReaches; ++r)
@@ -2121,6 +2124,19 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 				RiverBest = Rank;
 				W.RiverS = (float)Sh;
 				W.RiverStem = bPast ? (uint16)((Rc.Stem ^ 0x8000u) | 1u) : Rc.Stem;
+			}
+			// How far from its channel's edge, for what grows by the water: the nearest channel that is there (not given
+			// out), its width and how gently it runs; past either end of its course, from that end.
+			if (Rc.Fade * Rc.ChanFade > 0.5)
+			{
+				const double Edge = FMath::Max((bPast ? Rc.Off : Rc.Across) - 0.5 * Rc.Wd, 0.0);
+				if (Edge < EdgeBest)
+				{
+					EdgeBest = Edge;
+					W.EdgeCm = (float)Edge;
+					W.EdgeWdCm = (float)Rc.Wd;
+					W.EdgeGentle = (float)Rc.Gentle;
+				}
 			}
 		}
 		if (PullWt > 0.0)

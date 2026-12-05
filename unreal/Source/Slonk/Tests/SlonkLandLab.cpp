@@ -18,6 +18,7 @@
 #include "../LandDetail.h"
 #include "../LandModel.h"
 #include "../PlanetTerrain.h"
+#include "../TerrainScatter.h"
 #include "../WorldGenome.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -142,6 +143,8 @@ namespace SlonkLandLab
 		double Ds = 0.0, Half = 0.0, RadiusCm = 1.0;
 		FVector C, E1, E2;
 		TArray<float> Ground, Top, River, Rock, Wet, Ice, Salt;
+		/** How likely a tree and a clump of reeds are to stand there, as the scatter reckons them (SlonkScatter::PlantsOfSample). */
+		TArray<float> Trees, Reeds;
 		TArray<uint8> Water;
 	};
 
@@ -155,6 +158,7 @@ namespace SlonkLandLab
 		const int32 Num = S * S;
 		G.Ground.SetNumUninitialized(Num); G.Top.SetNumUninitialized(Num); G.River.SetNumUninitialized(Num);
 		G.Rock.SetNumUninitialized(Num); G.Wet.SetNumUninitialized(Num); G.Ice.SetNumUninitialized(Num); G.Salt.SetNumUninitialized(Num); G.Water.SetNumUninitialized(Num);
+		G.Trees.SetNumUninitialized(Num); G.Reeds.SetNumUninitialized(Num);
 		ParallelFor(S, [&](int32 j)
 		{
 			for (int32 i = 0; i < S; ++i)
@@ -167,6 +171,9 @@ namespace SlonkLandLab
 				G.Top[k] = (float)(Sm.bWater ? FMath::Max(Sm.WaterCm, Sm.GroundCm) : Sm.HeightCm);
 				G.Water[k] = Sm.bWater ? 1 : 0;
 				G.River[k] = Sm.River; G.Rock[k] = Sm.Rock; G.Wet[k] = Sm.Wet; G.Ice[k] = Sm.Ice; G.Salt[k] = Sm.Salt;
+				double Tr = 0.0, Re = 0.0;
+				SlonkScatter::PlantsOfSample(P, D, Sm, Tr, Re);
+				G.Trees[k] = (float)Tr; G.Reeds[k] = (float)Re;
 			}
 		});
 		return G;
@@ -287,6 +294,34 @@ namespace SlonkLandLab
 					const float Snow = FMath::Clamp(G.Ice[K], 0.f, 1.f) * (1.f - FMath::Clamp(Slope * 3.f, 0.f, 1.f));
 					C = FMath::Lerp(FVector3f(0.16f, 0.13f, 0.10f) * (0.4f + 0.6f * Shade), FVector3f(0.95f, 0.96f, 1.0f) * (0.6f + 0.4f * Shade), Snow);
 				}
+				Px[(S - 1 - j) * S + i] = ToSrgb(C);
+			}
+		});
+		SavePng(Px, S, S, Path);
+	}
+
+	/** What grows over a place, as the scatter would stand it on a living world (its life 1): the ground's colour as the map
+	 *  has it, the trees' canopy dark green by how likely a tree is there (as the terrain material paints the forest from
+	 *  afar), the reeds a pale straw green by how likely a clump is. North up, lit as the map. */
+	void WritePlants(const FGrid& G, const FString& Path)
+	{
+		const int32 S = G.S;
+		const FVector Sun = FVector(-0.5, 0.5, 0.707).GetSafeNormal();
+		TArray<FColor> Px;
+		Px.SetNumUninitialized(S * S);
+		ParallelFor(S, [&](int32 j)
+		{
+			for (int32 i = 0; i < S; ++i)
+			{
+				const int32 K = j * S + i;
+				const double Shade = FMath::Max(FVector::DotProduct(Normal(G, i, j), Sun), 0.0);
+				FVector3f C = Albedo(G, K);
+				if (!G.Water[K])
+				{
+					C = FMath::Lerp(C, FVector3f(0.05f, 0.11f, 0.035f), FMath::Clamp(G.Trees[K] * 1.25f, 0.f, 1.f));
+					C = FMath::Lerp(C, FVector3f(0.50f, 0.50f, 0.20f), FMath::Clamp(G.Reeds[K] * 1.2f, 0.f, 1.f));
+				}
+				C *= (float)(G.Water[K] ? 0.85 + 0.15 * Shade : 0.3 + 0.9 * Shade);
 				Px[(S - 1 - j) * S + i] = ToSrgb(C);
 			}
 		});
@@ -1409,6 +1444,7 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 		}
 		WriteMap(Map, Out / (Stem + TEXT("_map.png")));
 		if (Pl.bMtn || Pl.Name.Contains(TEXT("snow")) || Pl.Name.Contains(TEXT("mountains"))) { WriteSnow(Map, Out / (Stem + TEXT("_snow.png"))); }
+		WritePlants(Map, Out / (Stem + TEXT("_plants.png")));
 		FVector2D Look(FVector::DotProduct(Pl.Look, Wide.E1), FVector::DotProduct(Pl.Look, Wide.E2));
 		if (Look.IsNearlyZero()) { Look = FVector2D(0.6, 0.8); }
 		WriteView(Wide, Look, Pl.ElevDeg, 0.6 * Pl.ExtentCm, Out / (Stem + TEXT("_view.png")), 1280, 720);
