@@ -296,9 +296,9 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 	// with each lake's way out notched down to its lip, and again, until none stands over its lip, or none can come down
 	// further, or eight times. Then each one's shore on that land (LakeShores).
 	FLandShorePoints ShorePoints;
+	TArray<float> Notched = H;
 	if (Set.bLowerLakes)
 	{
-		TArray<float> Notched = H;
 		for (int32 Round = 0; Round < 8; ++Round)
 		{
 			TArray<float> Notch;
@@ -311,6 +311,145 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 			EroDrain(M, Sea, Filled, Order, Rain, Rec, RecDiag, Q);
 			KeepWater();
 			M.UpdateWater();
+		}
+	}
+	// ---- closed basins: a lake the air takes more from than its water brings has no outlet. What flows in (its catchment's
+	// rain, Q at its way out, its own surface's rain with it) against what its surface gives the air: a share of the rain's
+	// unit everywhere, and up to two units more by how warm it is (its temperature over three tenths of the solvent's
+	// liquid range) and how dry (the rain its cell gathers). Where the lake brims over, what flows in makes up more than its
+	// surface could give the air; where it does not, its water stands where the two balance: its deepest cells first, as
+	// many as what flows in will keep. Kept water a twentieth of its cells' and over 2 m deep, it is a salt lake at that
+	// level; less, or what flows in too little to keep three tenths of its deepest cell wet (a hollow a single cell holds,
+	// most of them in a desert, would otherwise have stood as a lake in its bottom however little reached it), a salt pan,
+	// a flat crust at the level twice that inflow would keep (its wet years'). Its deepest cell
+	// is then a sink in the flood at that level, as the sea is: its basin drains into it and none of its water runs on, so
+	// a lake downstream that it fed may close in turn (in rounds, up to six). ----
+	M.LakeKind.Reset();
+	if (Set.bCloseBasins)
+	{
+		TArray<float> Evap;
+		Evap.Init(-1.f, NC);
+		auto EvapOf = [&](int32 C)
+		{
+			if (Evap[C] < 0.f)
+			{
+				const int32 Fc = C / NN, Rr = C - Fc * NN;
+				const double Warm = FMath::Clamp(SlonkTerrain::TemperatureN(P, M.CellDir(Fc, Rr % N, Rr / N), FMath::Max((double)H[C] * 100.0, 0.0)) / 0.3, 0.0, 1.0);
+				Evap[C] = 0.15f + 2.f * (float)Warm * (1.f - FMath::Clamp(Rain[C] - 0.15f, 0.f, 1.f));
+			}
+			return Evap[C];
+		};
+		struct FSink { int32 C; float Level; uint8 Kind; };
+		TArray<FSink> Sinks;
+		TArray<int32> LakeId;
+		for (int32 Round = 0; Round < 6; ++Round)
+		{
+			// (The lakes now: cells a metre and more under the water, joined to their neighbours at the same level over any of
+			// it, so a neck shallower than a metre does not part one water into two.)
+			LakeId.Init(-1, NC);
+			TArray<TArray<int32>> Lakes;
+			for (int32 C = 0; C < NC; ++C)
+			{
+				if (Sea[C] || LakeId[C] >= 0 || Filled[C] - H[C] <= 1.f) { continue; }
+				const int32 Id = Lakes.Num();
+				TArray<int32>& Cells = Lakes.AddDefaulted_GetRef();
+				LakeId[C] = Id; Cells.Add(C);
+				for (int32 k = 0; k < Cells.Num(); ++k)
+				{
+					int32 Nb[8];
+					EroNeighbours(M, Cells[k], Nb);
+					for (int32 Kk = 0; Kk < 8; ++Kk)
+					{
+						const int32 X = Nb[Kk];
+						if (Sea[X] || LakeId[X] >= 0 || Filled[X] - H[X] <= 0.05f || FMath::Abs(Filled[X] - Filled[Cells[k]]) > 0.5f) { continue; }
+						LakeId[X] = Id; Cells.Add(X);
+					}
+				}
+			}
+			bool bNew = false;
+			for (TArray<int32>& Cells : Lakes)
+			{
+				bool bSunk = false;
+				for (const FSink& Sk : Sinks) { bSunk |= LakeId[Sk.C] >= 0 && LakeId[Sk.C] == LakeId[Cells[0]]; }
+				if (bSunk) { continue; }
+				// (Its lip: the lowest of its surface, its way out's side (the flood tilts it up a centimetre a ring inward).)
+				float Qin = 0.f, Efull = 0.f, Top = TNumericLimits<float>::Max();
+				for (const int32 C : Cells) { Qin = FMath::Max(Qin, Q[C]); Efull += EvapOf(C); Top = FMath::Min(Top, Filled[C]); }
+				if (Qin >= Efull) { continue; }
+				// (Its cells from the deepest: the level what flows in keeps, and twice that.)
+				Cells.Sort([&H](int32 A, int32 B) { return H[A] < H[B] || (H[A] == H[B] && A < B); });
+				auto LevelFor = [&](float Want, int32& OutCells)
+				{
+					float Cum = 0.f;
+					for (int32 i = 0; i < Cells.Num(); ++i)
+					{
+						const float E = EvapOf(Cells[i]);
+						if (Cum + E >= Want)
+						{
+							OutCells = i + 1;
+							const float Next = i + 1 < Cells.Num() ? H[Cells[i + 1]] : Top;
+							return FMath::Min(FMath::Lerp(H[Cells[i]], Next, FMath::Clamp((Want - Cum) / FMath::Max(E, 1.0e-6f), 0.f, 1.f)), Top);
+						}
+						Cum += E;
+					}
+					OutCells = Cells.Num();
+					return Top;
+				};
+				int32 Keq = 0, Khi = 0;
+				const float Leq = LevelFor(Qin, Keq), Lhi = LevelFor(2.f * Qin, Khi);
+				const float Bottom = H[Cells[0]];
+				FSink Sk;
+				Sk.C = Cells[0];
+				if (Keq * 20 >= Cells.Num() && Leq - Bottom >= 2.f && Qin >= 0.3f * EvapOf(Cells[0])) { Sk.Level = Leq; Sk.Kind = 1; }
+				else { Sk.Level = FMath::Max(Lhi, Bottom + 1.5f); Sk.Kind = 2; }
+				// (Half a metre under its lip at the most: at its lip, the flood's tilt ran its edge out over it.)
+				Sk.Level = FMath::Min(Sk.Level, Top - 0.5f);
+				if (Sk.Level <= Bottom + 1.f) { Sk.Level = Bottom + 1.f; Sk.Kind = 2; }
+				Sinks.Add(Sk);
+				bNew = true;
+			}
+			if (!bNew) { break; }
+			// (The water's way again, each closed lake's deepest cell a sink at its level.)
+			TArray<uint8> Sunk = Sea;
+			TArray<float> Hs = Notched;
+			TArray<int32> Seeds2 = Seeds;
+			for (const FSink& Sk : Sinks) { Sunk[Sk.C] = 1; Hs[Sk.C] = Sk.Level; Seeds2.Add(Sk.C); }
+			EroFlood(M, Hs, Sunk, Seeds2, Filled, Order);
+			EroDrain(M, Sunk, Filled, Order, Rain, Rec, RecDiag, Q);
+		}
+		if (Sinks.Num() > 0)
+		{
+			KeepWater();
+			M.UpdateWater();
+			// (Each closed lake's cells: those whose water reaches its sink through its own water, at its level all the way
+			// (under water, and within half a metre of the last), its kind. By where the water goes rather than by level: an
+			// open lake beside a closed one at much the same level brims over a lip into another; nor an open lake upstream,
+			// whose river runs on into one.)
+			M.LakeKind.SetNumZeroed(NC);
+			TArray<uint8> SinkKind;
+			SinkKind.SetNumZeroed(NC);
+			for (const FSink& Sk : Sinks) { SinkKind[Sk.C] = Sk.Kind; }
+			TArray<int32> Term;
+			Term.Init(-2, NC);
+			TArray<int32> Chain;
+			auto InWater = [&](int32 X) { return !Sea[X] && M.Lake[X] >= 5.f; };
+			for (int32 C = 0; C < NC; ++C)
+			{
+				if (!InWater(C) || M.Lake[C] < 100.f) { continue; }
+				Chain.Reset();
+				int32 Y = C, End = -1;
+				for (;;)
+				{
+					if (Term[Y] != -2) { End = Term[Y]; break; }
+					Chain.Add(Y);
+					const int32 Dn = M.DownOf(Y);
+					if (Dn < 0) { End = Y; break; }
+					if (!InWater(Dn) || FMath::Abs(M.Surface[Dn] - M.Surface[Y]) > 50.f || Chain.Num() > NC) { End = -1; break; }
+					Y = Dn;
+				}
+				for (const int32 X : Chain) { Term[X] = End; }
+				M.LakeKind[C] = End >= 0 ? SinkKind[End] : 0;
+			}
 		}
 	}
 	SlonkLand::LakeShores(M, P, ShorePoints);

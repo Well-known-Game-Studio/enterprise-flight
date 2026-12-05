@@ -1181,6 +1181,7 @@ namespace SlonkTerrain
 			Laid = (double)LandWater.Fan * SmoothStep(0.0, 200.0, HeightCm - Before);
 			Banks = FMath::Max(Banks, (double)LandWater.Banks);
 			Out.Held = (float)FMath::Max(FMath::Max((double)LandWater.Banks, (double)LandWater.ShoreW), SmoothStep(0.0, 0.05, (double)LandWater.Lake));
+			Out.Salt = LandWater.Salt;
 			// (In a valley of the model's rivers, or a lake's, the field's own canyon river gives way: its water stands a fixed
 			// height over a bed the model has reshaped, and would float over the fill.)
 			if (LandWater.Banks > 0.01f || LandWater.Lake > (float)FLandModel::LakeEdge || FMath::Abs(HeightCm - Before) > 50.0) { River = 0.0; }
@@ -1408,7 +1409,8 @@ namespace SlonkTerrain
 		}
 		Out.Ice = (float)FMath::Clamp(FMath::Max(Polar, Snow) * (P.bLava ? 0.0 : 1.0), 0.0, 1.0);
 		Out.Rock = (float)(FMath::Clamp(FMath::Max(MtnMask * Mtn * 2.5 + Wall + CraterShade * 0.5, CapTop * 0.6), 0.0, 1.0) * (1.0 - Laid));
-		Out.Wet = (float)Wet;
+		// (Nothing grows on a salt crust.)
+		Out.Wet = (float)(Wet * (1.0 - FMath::Clamp((double)Out.Salt, 0.0, 1.0)));
 		Out.Canyon = (float)(FMath::Clamp(Carve, 0.0, 1.0) * (1.0 - Laid));
 		Out.Laid = (float)Laid;
 		Out.Wall = (float)(FMath::Clamp(Wall, 0.0, 1.0) * (1.0 - Laid));

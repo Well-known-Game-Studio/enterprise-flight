@@ -98,6 +98,9 @@ struct FLandWater
 	uint16 RiverStem = 0;
 	/** Whether its water is a river's alone (no lake's over it). */
 	bool bRiverOnly = false;
+	/** 0..1: a salt crust: a salt pan's floor (FLandModel::LakeKind 2, which stands dry and flat at its level), or the
+	 *  dried rim just over a salt lake's water (LakeKind 1). */
+	float Salt = 0.f;
 	/** Where a river's valley cuts the land, on its walls: how high a wall there is to wear, cm (the less of its height
 	 *  over the valley's floor and how far under the land it cut, easing out at both: 0 on the floor, off the walls and in
 	 *  a lake), and the way up it, out from the rivers, as long as its slope (cm over cm; shorter where the ways out from
@@ -260,14 +263,23 @@ struct SLONK_API FLandModel
 	TArray<uint64> ShoreBits2;
 	TArray<uint64> ShoreMasks2;
 	TArray<float> ShoreLevels2;
+	/** Beside each record, its lake's kind (LakeKind's): 0 open, 1 a salt lake, 2 a salt pan. Empty: all open. */
+	TArray<uint8> ShoreKinds;
+	TArray<uint8> ShoreKinds2;
+	/** After the wear (SlonkLand::Erode's closed basins): each cell of a lake the air takes more from than its water brings,
+	 *  its kind: 1 a salt lake, standing short of its lip where what flows in and what the air takes balance; 2 a salt pan,
+	 *  where that leaves little water, a flat crust at the level its wet years reach. 0 for an open lake and every other
+	 *  cell. Made by the wear and passed to its shores (ShoreKinds), which are what is kept on the disk and read; empty on
+	 *  a model read back. */
+	TArray<uint8> LakeKind;
 	/** Made by UpdateWater: the records before each word of ShoreBits (and ShoreBits2). */
 	TArray<int32> ShoreRank;
 	TArray<int32> ShoreRank2;
 	/** A cell's shore record, or -1 (and its second). */
 	int32 ShoreIndex(int32 C) const;
 	int32 ShoreIndex2(int32 C) const;
-	/** Whether a cell's shore point (0..ShoreSub^2-1) is under a lake's water, and its level. */
-	bool ShoreWet(int32 C, int32 Pt, float* OutLevelCm = nullptr) const;
+	/** Whether a cell's shore point (0..ShoreSub^2-1) is under a lake's water, its level and its lake's kind (ShoreKinds). */
+	bool ShoreWet(int32 C, int32 Pt, float* OutLevelCm = nullptr, uint8* OutKind = nullptr) const;
 	/** The cell, and the point in it (0..ShoreSub-1 across and up), of a face's shore point (Gx, Gy): ShoreSub to a cell's
 	 *  edge from the face's corner, which may run off the face's edge onto the next. */
 	void ShorePoint(int32 Face, int32 Gx, int32 Gy, int32& OutCell, int32& OutI, int32& OutJ) const;
@@ -413,8 +425,8 @@ struct SLONK_API FLandModel
 	static double RecordFillSlope(uint64 Record);
 	/** A lake's share of the four points of its shore about a direction (bilinear: where it passes LakeEdge, its water
 	 *  stands over land under its level; without shores, of the four lake cells), the level of the lake weighing most there,
-	 *  and the sea's cells' share of the four cells. */
-	double LakeMaskAt(const FVector& Dir, double* OutLevelCm = nullptr, double* OutSeaShare = nullptr) const;
+	 *  and the sea's cells' share of the four cells; and of the lake's share, a salt pan's and a salt lake's (ShoreKinds). */
+	double LakeMaskAt(const FVector& Dir, double* OutLevelCm = nullptr, double* OutSeaShare = nullptr, double* OutPanShare = nullptr, double* OutSaltLakeShare = nullptr) const;
 };
 
 /** How a world's land is worn (SlonkLand::Erode). */
@@ -439,6 +451,11 @@ struct FErosionSettings
 	 *  not see) is let down to its lip there first (SlonkLand::LakeSills): its water then runs out there, and the cells of
 	 *  it left shallower than a metre are land its river crosses. */
 	bool bLowerLakes = true;
+	/** Whether a lake the air takes more from than its water brings is closed (its basin has no outlet): its water let down
+	 *  to where what flows in (its catchment's rain) and what its surface gives the air (more where it is warm and dry)
+	 *  balance, a salt lake; or where that leaves little water, a salt pan, a flat crust at the level twice that inflow
+	 *  would reach. Its basin then drains into it, and none of its water runs on. (FLandModel::LakeKind.) */
+	bool bCloseBasins = true;
 };
 
 namespace SlonkLand

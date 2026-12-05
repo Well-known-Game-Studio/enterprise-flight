@@ -47,6 +47,8 @@ namespace SlonkScatter
 		double Slope = 0, Rock = 0, Wet = 0, Ice = 0, Canyon = 0, Wall = 0, Crater = 0, Table = 0, River = 0, HeightCm = 0, Stratum = 0;
 		/** A strange world's own geology there (FPlanetTerrainSample::Geo): nothing grows on it. */
 		double Geo = 0;
+		/** A salt crust there (FPlanetTerrainSample::Salt): a pan's floor is bare, no rock lies on it. */
+		double Salt = 0;
 		/** The share of what would grow there that does: all of it off the geology (exactly 1 where there is none), none
 		 *  where the ground is the geology's, as the material draws it (terrain_material.py's geo). */
 		double Grows() const { const double T = FMath::Clamp((Geo - 0.1) / 0.4, 0.0, 1.0); return 1.0 - T * T * (3.0 - 2.0 * T); }
@@ -95,6 +97,7 @@ namespace SlonkScatter
 			S.River = Bi(SA.River, SB.River, SC.River, SD.River);
 			S.HeightCm = Bi(SA.HeightCm, SB.HeightCm, SC.HeightCm, SD.HeightCm);
 			S.Geo = Bi(SA.Geo, SB.Geo, SC.Geo, SD.Geo);
+			S.Salt = Bi(SA.Salt, SB.Salt, SC.Salt, SD.Salt);
 			S.Stratum = FMath::Max(FMath::Max(SA.Stratum, SB.Stratum), FMath::Max(SC.Stratum, SD.Stratum));
 			// On the drawn triangle: the cell's two triangles split along the (i+1, j)-(i, j+1) diagonal, as built.
 			FVector Pa, Pb, Pc;
