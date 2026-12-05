@@ -686,6 +686,9 @@ public:
 	/** Kick the camera (0..1 is a sensible range; stacks). */
 	UFUNCTION(BlueprintCallable, Category = "Starship|Camera")
 	void AddCameraShake(float Amplitude);
+	/** The chase arm's rotation lag let go until the next frame: the ship's world orientation has jumped with the world
+	 *  (going through a wormhole), and the camera must jump with it, not swing after it. */
+	void SnapCameraThisFrame();
 
 	UFUNCTION(BlueprintPure, Category = "Starship")
 	float GetShipLengthCm() const { return ShipLengthMeters * 100.f; }
@@ -828,6 +831,8 @@ private:
 	bool bTransporting = false;
 	bool bFreeLook = false;
 	FVector2D FreeLookAngles = FVector2D::ZeroVector; // (Yaw, Pitch)
+	/** Frames left with the chase arm's rotation lag let go (SnapCameraThisFrame). */
+	int32 CameraSnapFrames = 0;
 	float ShakeAmplitude = 0.f;
 	float ShakeTime = 0.f;
 	float OrbitAngle = 0.f;

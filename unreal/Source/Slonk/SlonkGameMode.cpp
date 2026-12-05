@@ -743,6 +743,12 @@ void ASlonkGameMode::SetSkyCaptureActive(bool bActive)
 	}
 }
 
+void ASlonkGameMode::RelightNow()
+{
+	StarSearchTimer = 0.f;
+	UpdateStarLighting();
+}
+
 void ASlonkGameMode::UpdateStarLighting()
 {
 	UWorld* World = GetWorld();

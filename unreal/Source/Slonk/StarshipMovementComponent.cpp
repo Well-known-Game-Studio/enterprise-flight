@@ -6,6 +6,7 @@
 #include "PlanetTerrainComponent.h"
 #include "StarBody.h"
 #include "SpaceVessel.h"
+#include "WormholeMouth.h"
 
 #include "Components/SceneComponent.h"
 
@@ -219,6 +220,22 @@ void UStarshipMovementComponent::TickComponent(float DeltaTime, ELevelTick TickT
 			}
 		}
 	}
+
+	// Within a wormhole's reach: moved in its own terms (unswept: the world's picture of the throat is squeezed to a
+	// sphere, and its far mouth's side may be light-years off).
+	if (AWormholeMouth* Hole = AWormholeMouth::FindReach(GetWorld(), Here, Wormhole.Get()))
+	{
+		if (Hole->MoveShip(*this, Velocity, NewQuat, SimDt))
+		{
+			Wormhole = Hole;
+			UpdateComponentVelocity();
+			SteeringInput = FVector::ZeroVector;
+			VerticalInput = 0.f;
+			ThrusterInput = FVector::ZeroVector;
+			return;
+		}
+	}
+	Wormhole = nullptr;
 
 	const FVector Delta = Velocity * SimDt;
 

@@ -133,6 +133,11 @@ struct SLONK_API FWormholeTables
 	double SweepOut(double Sigma, double Zeta) const;
 	/** FWormholeMetric::Look, from the tables. */
 	FWormholeRay Look(const FWormholeMetric& W, double L, double CosChi) const;
+	/** The other way about (the lens equation): where someone at L, in direction N about the centre, sees the point SkyN of
+	 *  Side's sky (+1 A's, -1 B's; SkyN in the sphere coordinates both mouths share, as A's frame holds them: a direction
+	 *  about B is BToA of it). Its first image, the least bent: the direction to look, in A's frame, its angle to +e_l (+N)
+	 *  found by halving on the sweep, which grows steadily from the straight ray to each side's edge. */
+	FVector ImageDir(const FWormholeMetric& W, double L, const FVector& N, int32 Side, const FVector& SkyN) const;
 };
 
 /** How the two mouths are joined. Each mouth's sphere carries the same coordinates, the unit vector n from its centre:
@@ -152,4 +157,57 @@ struct SLONK_API FWormholeGlue
 	 *  (a proper rotation: the hand a crew member raises stays the hand). */
 	FQuat FrameAToB(const FVector& NA) const;
 	FQuat FrameBToA(const FVector& NB) const;
+};
+
+/** A ship (or a camera) in the wormhole's own terms, for flying through it: how far along it is (L, signed as for light:
+ *  + on mouth A's side), its direction about the centre (N, a unit vector of the sphere coordinates both mouths share,
+ *  as A's frame holds them), its velocity along (VL) and about (VT, at right angles to N), in throat radii a second, and
+ *  its orientation as A's side would see it (Q, with +e_l along +N). A coasting ship keeps its speed and follows the
+ *  space's great circles, as light does: along, VL' = (r' / r) VT^2; about, VT keeps r |VT| and turns with N. What it
+ *  carries is carried along with it (parallel transport): against A's frame it turns (1 - r') times as fast as N does,
+ *  about N x VT, so not at all far out, as N does at the throat, and back again past it.
+ *
+ *  Its place, velocity and orientation in the world are drawn from these on either side: about A in A's frame, or about
+ *  B in B's through the glue (the direction -R N, and vectors and orientations turned by R times a half turn about N),
+ *  the two agreeing where they meet at L = 0. Which side's world it is drawn in is the caller's to say (the side its
+ *  camera is on): a point a little past the middle of the throat drawn on the other side is where its mirror would be,
+ *  which inside the cylinder is the same place. */
+struct SLONK_API FWormholeTransit
+{
+	double L = 0.0;
+	FVector N = FVector::XAxisVector;
+	double VL = 0.0;
+	FVector VT = FVector::ZeroVector;
+	FQuat Q = FQuat::Identity;
+
+	/** Taken up from a place, velocity and orientation about a mouth (Side +1 A, -1 B), in throat radii, throat radii a
+	 *  second and that side's frame, outside its cylinder: L from the areal radius, the velocity's parts along and about
+	 *  as they are (the space there all but flat). */
+	static FWormholeTransit From(const FWormholeMetric& W, const FWormholeGlue& G, int32 Side, const FVector& Pos, const FVector& Vel, const FQuat& Rot);
+
+	/** Moved on by Dt seconds, coasting, or pushed by Accel (throat radii a second squared, in A's frame as Q holds the
+	 *  ship: a push in the world of a side turned back by Frame's inverse). Sub-stepped so that no step goes more than a
+	 *  fiftieth of the radius there, or a quarter of the lensing mass over a Dneg flare's onset. */
+	void Step(const FWormholeMetric& W, double Dt, const FVector& Accel = FVector::ZeroVector);
+
+	int32 Side() const { return L >= 0.0 ? 1 : -1; }
+	/** How A's frame (in which Q, N and the velocities are held) turns into the frame of the world of Side: none on A's,
+	 *  the glue's turn at N on B's. */
+	FQuat Frame(const FWormholeGlue& G, int32 OnSide) const { return OnSide >= 0 ? FQuat::Identity : G.FrameAToB(N); }
+	/** Its direction about the mouth of Side, in that side's frame. */
+	FVector Dir(const FWormholeGlue& G, int32 OnSide) const { return OnSide >= 0 ? N : G.AToB(N); }
+	/** Its place about the mouth of Side (throat radii, that side's frame). */
+	FVector Pos(const FWormholeMetric& W, const FWormholeGlue& G, int32 OnSide) const { return W.R(L) * Dir(G, OnSide); }
+	/** The rate its place there changes: r' times the rate along, plus the rate about (the world's image of the space is
+	 *  squeezed along it toward the throat, where the image of a ship going through stands still). */
+	FVector ImageVel(const FWormholeMetric& W, const FWormholeGlue& G, int32 OnSide) const;
+	/** Its velocity as it is aboard (along and about at their own rates), in that side's frame. */
+	FVector Vel(const FWormholeGlue& G, int32 OnSide) const { return Frame(G, OnSide).RotateVector(VL * N + VT); }
+	/** Its orientation in that side's frame. */
+	FQuat Rot(const FWormholeGlue& G, int32 OnSide) const { return Frame(G, OnSide) * Q; }
+	/** Its speed, throat radii a second. */
+	double Speed() const { return FMath::Sqrt(VL * VL + VT.SizeSquared()); }
+	/** The point Off away from it (throat radii, in A's frame as Q holds things), carried with it as a state of its own:
+	 *  a camera on a boom (to first order in Off over r, its velocity and orientation the ship's). */
+	FWormholeTransit Offset(const FWormholeMetric& W, const FVector& Off) const;
 };

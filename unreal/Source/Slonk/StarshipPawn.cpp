@@ -1741,8 +1741,16 @@ void AStarshipPawn::UpdateHullGlow(float DeltaTime)
 	}
 }
 
+void AStarshipPawn::SnapCameraThisFrame()
+{
+	if (ChaseArm) { ChaseArm->bEnableCameraRotationLag = false; }
+	CameraSnapFrames = 2;
+}
+
 void AStarshipPawn::UpdateCameras(float DeltaTime)
 {
+	// (The arm's lag back once it has been drawn a frame without it.)
+	if (CameraSnapFrames > 0 && --CameraSnapFrames == 0 && ChaseArm) { ChaseArm->bEnableCameraRotationLag = true; }
 	// Recompute from properties every frame so the camera can be tuned live.
 	ChaseArmBaseLength = GetShipLengthCm() * ChaseDistanceFactor;
 	ChaseArmBaseSocketOffset = FVector(0.0, 0.0, GetShipLengthCm() * ChaseHeightFactor);
@@ -2581,6 +2589,8 @@ void AStarshipPawn::ProcessDebugCommand()
 		// 50 km in radius, Interstellar's shape (a cylinder 0.01 throat radii long, lensing width 0.05) unless given.
 		// wormhole remove | info | sky test|real (the lab's test skies, for comparing a frame with Lab.Wormhole.Pose) |
 		// goto <throat radii> [degrees] [yaw] (park that far from A on the side away from B, that far off the line, facing it, or turned yaw degrees off it so the ship is not in front of it) |
+		// fly <km/s> [b] [deg] [radii] [from b] (through it: coasting from out of reach, aimed b throat radii past A's centre) |
+		// transit (where a ship going through is, its speed and the tides it feels) |
 		// pose [file] (the camera's view of A for the lab, to Saved/WormholeLab/pose.txt).
 		const FString Sub = ArgStr(1);
 		AWormholeMouth* MouthA = nullptr;
@@ -2716,12 +2726,46 @@ void AStarshipPawn::ProcessDebugCommand()
 			SetActorLocationAndRotation(Pos, FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(Arg(4, 0.f))) * (Centre - Pos).ToOrientationQuat(), false, nullptr, ETeleportType::TeleportPhysics);
 			UE_LOG(LogTemp, Log, TEXT("Wormhole goto: %.3f throat radii from mouth %s, %.1f degrees off the line to the other"), Arg(2, 7.0494f), bAtB ? TEXT("B") : TEXT("A"), Arg(3, 0.f));
 		}
+		else if (Sub == TEXT("fly") && MouthA && MouthA->Twin.IsValid())
+		{
+			// wormhole fly <km/s> [b] [degrees] [radii] [from b]: through it (stage 4). The ship set that many throat radii
+			// (40, out of reach) from A on the side away from B, that many degrees off the line, its nose on a line past A's
+			// centre at b throat radii (0: through the middle), coasting at that speed, the throttle held to it. (from b:
+			// from B's side, back through to A.)
+			const double SpeedCm = FMath::Max(Arg(2, 10.f), 0.001f) * 1.0e5;
+			const bool bFromB = Args.Num() >= 2 && ArgStr(Args.Num() - 1) == TEXT("b") && ArgStr(Args.Num() - 2) == TEXT("from");
+			const AWormholeMouth* At = bFromB ? MouthA->Twin.Get() : MouthA;
+			const FVector Centre = At->GetActorLocation();
+			const FVector F = (At->Twin->GetActorLocation() - Centre).GetSafeNormal();
+			const FVector Side = FVector::CrossProduct(F, FMath::Abs(F.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector).GetSafeNormal();
+			const FVector Dir = (-F).RotateAngleAxis(Arg(4, 0.f), Side);
+			const FVector Pos = Centre + Dir * MouthA->RhoCm * FMath::Max(Arg(5, 40.f), 1.5f);
+			const FVector Off = (Side - FVector::DotProduct(Side, Dir) * Dir).GetSafeNormal();
+			const FVector Nose = (Centre + Off * MouthA->RhoCm * Arg(3, 0.f) - Pos).GetSafeNormal();
+			if (WarpDrive && WarpDrive->IsWarpEngaged()) { WarpDrive->DisengageWarp(); }
+			AutopilotState = 0;
+			if (Movement)
+			{
+				Movement->SetWarp(false, 0.0);
+				Movement->ClearTerrainFollow();
+				Movement->AngularVelocity = FRotator::ZeroRotator;
+				Movement->SetThrottle(FMath::Pow(SpeedCm / Movement->FullImpulseSpeed, 1.0 / FMath::Max((double)Movement->ThrottleExponent, 0.1)));
+			}
+			SetActorLocationAndRotation(Pos, Nose.ToOrientationQuat(), false, nullptr, ETeleportType::TeleportPhysics);
+			if (Movement) { Movement->Velocity = Nose * SpeedCm; }
+			FreeLookAngles = FVector2D::ZeroVector;
+			UE_LOG(LogTemp, Log, TEXT("Wormhole fly: %.3f km/s from %.1f throat radii off %s, %.1f degrees off the line, aimed %.3f throat radii past its centre"), SpeedCm / 1.0e5, FMath::Max(Arg(5, 40.f), 1.5f), bFromB ? TEXT("B") : TEXT("A"), Arg(4, 0.f), Arg(3, 0.f));
+		}
+		else if (Sub == TEXT("transit") && MouthA)
+		{
+			UE_LOG(LogTemp, Log, TEXT("%s"), *MouthA->DescribeTransit());
+		}
 		else if (Sub == TEXT("pose") && MouthA)
 		{
 			const FString Path = Args.IsValidIndex(2) ? Args[2] : FPaths::ProjectSavedDir() / TEXT("WormholeLab/pose.txt");
 			UE_LOG(LogTemp, Log, TEXT("Wormhole pose %s %s (the camera at %.4f throat radii)"), MouthA->ExportPose(Path) ? TEXT("written to") : TEXT("NOT written to"), *Path, MouthA->GetRelCam().Size());
 		}
-		else { UE_LOG(LogTemp, Warning, TEXT("wormhole spawn [km] [2a] [W] [ahead] [to <star> | ly x y z] | remove | info | sky test|real | goto <radii> [deg] | pose [file]")); }
+		else { UE_LOG(LogTemp, Warning, TEXT("wormhole spawn [km] [2a] [W] [ahead] [to <star> | ly x y z] | remove | info | sky test|real | goto <radii> [deg] | ride ... | fly <km/s> [b] [deg] [radii] [from b] | transit | pose [file]")); }
 	}
 	else if (Op == TEXT("terrain") && ArgStr(1) == TEXT("waterside"))
 	{
@@ -5608,6 +5652,8 @@ void AStarshipPawn::TickClock(float DeltaTime)
 	if (Movement && Movement->bLanded) { Low(1.f, TEXT("landed")); }
 	else if (Movement && Movement->AltitudeAGLCm >= 0.0 && Movement->AltitudeAGLCm < 2.0e7) { Low(1.f, TEXT("in atmosphere")); }
 	if (TractorBeam && TractorBeam->IsBeamActive()) { Low(1.f, TEXT("tractor beam")); }
+	// Going through a wormhole is flown in real seconds: the tides go by the speed, and the crossing is one frame.
+	if (Movement && Movement->GetWormhole()) { Low(1.f, TEXT("a wormhole")); }
 	// Anything we are closing on: a body ten real seconds away at the closing rate holds x1, a hundred seconds away
 	// x100, the square of the ratio. The hold tightens late, so an approach takes seconds and not the long tail a
 	// hold proportional to the distance would give (the scale keeps the ship from carrying through a world or past
@@ -5622,6 +5668,8 @@ void AStarshipPawn::TickClock(float DeltaTime)
 			for (TActorIterator<AStarBody> It(GetWorld()); It; ++It) { ClockBodies.Add({ *It, It->GetRadiusCm(), It->StarName.IsEmpty() ? It->GetActorNameOrLabel() : It->StarName }); }
 			for (TActorIterator<ASpaceStation> It(GetWorld()); It; ++It) { ClockBodies.Add({ *It, (double)It->SizeCm * 4.0, It->GetDisplayName() }); }
 			for (TActorIterator<AImpactor> It(GetWorld()); It; ++It) { ClockBodies.Add({ *It, (double)It->Radius * 6.0, It->GetDisplayName() }); }   // a rock comes to the ship at 25 km/s
+			// A wormhole's mouth by its reach, where the ship is taken into it.
+			for (TActorIterator<AWormholeMouth> It(GetWorld()); It; ++It) { ClockBodies.Add({ *It, It->ReachRadii * It->RhoCm, TEXT("a wormhole") }); }
 		}
 		const FVector Here = GetActorLocation();
 		for (const FClockBody& B : ClockBodies)

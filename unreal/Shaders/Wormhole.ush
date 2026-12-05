@@ -188,12 +188,18 @@ float3 SlonkWhSideSky(float side, float3 E, float fp,
         if (TestSky > 0.5) { return SlonkWhSkyA(E) * TestGain; }
         float3 sky = SlonkSkyHome(E, fp) * StarFade + SlonkWhBright(NearBright, NearBrightS, E, NearBrightCount);
         float lod = log2(max(fp / max(NearCubeTexel, 1.0e-6), 1.0));
-        float3 bodies = NearCubeOn * TextureCubeSampleLevel(NearCube, NearCubeS, E, lod).rgb;
-        return (NearDebug > 0.5 && NearDebug < 1.5 ? float3(0.0, 0.0, 0.0) : sky) + (NearDebug > 1.5 ? float3(0.0, 0.0, 0.0) : bodies);
+        // The bodies over the sky, hiding what lies behind them: the capture keeps each texel's inverse opacity in alpha
+        // (scene colour, HDR), its mips the share of a footprint a body covers.
+        float4 cube = TextureCubeSampleLevel(NearCube, NearCubeS, E, lod);
+        float clear = lerp(1.0, saturate(cube.a), NearCubeOn);
+        float3 bodies = NearCubeOn * cube.rgb;
+        return (NearDebug > 0.5 && NearDebug < 1.5 ? float3(0.0, 0.0, 0.0) : sky * clear) + (NearDebug > 1.5 ? float3(0.0, 0.0, 0.0) : bodies);
     }
     float3 df = float3(dot(FarRow0, E), dot(FarRow1, E), dot(FarRow2, E));
     if (TestSky > 0.5) { return SlonkWhSkyB(df) * TestGain; }
     float lodF = log2(max(fp / max(FarCubeTexel, 1.0e-6), 1.0));
-    return SlonkSky(df, fp, SlonkSkyHomePole, FarCentre, FarBulge, FarSeed) * StarFade + SlonkWhBright(FarBright, FarBrightS, df, FarBrightCount)
-         + FarCubeOn * TextureCubeSampleLevel(FarCube, FarCubeS, df, lodF).rgb;
+    float4 far = TextureCubeSampleLevel(FarCube, FarCubeS, df, lodF);
+    float clearF = lerp(1.0, saturate(far.a), FarCubeOn);
+    return (SlonkSky(df, fp, SlonkSkyHomePole, FarCentre, FarBulge, FarSeed) * StarFade + SlonkWhBright(FarBright, FarBrightS, df, FarBrightCount)) * clearF
+         + FarCubeOn * far.rgb;
 }

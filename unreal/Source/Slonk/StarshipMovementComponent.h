@@ -302,6 +302,7 @@ public:
 
 	UPROPERTY(BlueprintReadOnly, Category = "State")
 	bool bWarpActive = false;
+	TWeakObjectPtr<class AWormholeMouth> Wormhole;
 
 	/** Speed commanded by the warp drive while bWarpActive (cm/s). */
 	UPROPERTY(BlueprintReadOnly, Category = "State")
@@ -325,6 +326,10 @@ public:
 	/** Adds to the per-frame steering input (accumulates until the next tick). */
 	UFUNCTION(BlueprintCallable, Category = "Starship|Movement")
 	void AddSteeringInput(float Pitch, float Yaw, float Roll);
+
+	/** The wormhole whose reach the ship is in (AWormholeMouth::MoveShip): it moves the ship there in the wormhole's own
+	 *  terms, the attitude and the speed still the ship's; none outside any. */
+	class AWormholeMouth* GetWormhole() const { return Wormhole.Get(); }
 
 	/** Called by the warp drive. While active, the ship moves at exactly WarpSpeed along its forward axis. */
 	UFUNCTION(BlueprintCallable, Category = "Starship|Movement")

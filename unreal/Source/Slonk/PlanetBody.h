@@ -635,6 +635,11 @@ public:
 	FVector GetStarDirection() const;
 
 	static const FName StarTag;
+	/** A place the player is about to be: a wormhole's far mouth while the ship goes through (through it the ship is near
+	 *  there already). A world beyond the horizon within AwaitedRadii of it makes its land, its weather and its ground
+	 *  for a view from there, out of sight, so they are there when the world shifts round it. Null: nothing awaited. */
+	static void SetAwaitedView(const AActor* At) { AwaitedView = At; }
+	static constexpr double AwaitedRadii = 60.0;
 
 private:
 	void ResolveStyleFromArchetype();
@@ -908,6 +913,9 @@ private:
 	int32 SettleTicks = 3;
 	float MeshUnitRadius = 50.f;
 	FVector CachedStarDirection = FVector::ForwardVector;
+	static TWeakObjectPtr<const AActor> AwaitedView;
+	/** Where the awaited view is, when this world is beyond the horizon and within AwaitedRadii of it. */
+	bool AwaitedViewFor(FVector& OutLoc) const;
 	/** A locked world's star bearing has been checked against the star its light is taken from (in a binary system the
 	 *  nearest star may not be the one it was spawned round). */
 	bool bLockBearingChecked = false;
