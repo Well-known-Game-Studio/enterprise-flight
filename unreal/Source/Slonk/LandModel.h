@@ -118,6 +118,10 @@ struct FLandWater
 	 *  that: the most of the channels about. 0 off any estuary. */
 	float EstSalt = 0.f;
 	float EstShelter = 0.f;
+	/** 0..1: how near a closed basin's water (a salt lake's, a salt pan's) it lies (ClosedBasinNearAt), and that basin's
+	 *  level, cm: the ground round it is salt to some metres over its level, where its salt scrub grows. */
+	float BasinNear = 0.f;
+	double BasinLevelCm = 0.0;
 	/** 0..1: how much it lies on a lake's shore whose water is fresh: the lake's points' share of the place, eased to 1 where
 	 *  its water may first stand, a closed basin's (a salt lake's or a pan's) left out. */
 	float FreshShore = 0.f;
@@ -441,6 +445,10 @@ struct SLONK_API FLandModel
 	 *  stands over land under its level; without shores, of the four lake cells), the level of the lake weighing most there,
 	 *  and the sea's cells' share of the four cells; and of the lake's share, a salt pan's and a salt lake's (ShoreKinds). */
 	double LakeMaskAt(const FVector& Dir, double* OutLevelCm = nullptr, double* OutSeaShare = nullptr, double* OutPanShare = nullptr, double* OutSaltLakeShare = nullptr) const;
+	/** How near a closed basin's water (a salt lake's, a salt pan's) a direction lies, 0..1: whole within a step of its shore's
+	 *  points (ShoreSub to a cell's edge), none past three; and that basin's level. Without shores, of the lake cells about
+	 *  it, whole within a cell of their middles, none past two. Quick where none is about. */
+	double ClosedBasinNearAt(const FVector& Dir, double& OutLevelCm) const;
 };
 
 /** How a world's land is worn (SlonkLand::Erode). */

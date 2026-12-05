@@ -1355,8 +1355,8 @@ namespace SlonkTerrain
 		// By the coasts: an estuary's funnel is sheltered from the sea's waves out from its water as far as its width (FLandWater::
 		// EstShelter, EstSalt), its water salt by how near its mouth, and its low flats (to 0.8 m over the sea, gone by 2 m) the
 		// marsh's; a delta's plain is sheltered (wholly where a third of it is the delta's), its front by the sea (to 0.6 m,
-		// gone by 1.5 m) salt. ----
-		if (!Out.bWater && (LandWater.EdgeCm < 1.0e6f || LandWater.FreshShore > 0.f || LandWater.Fan > 0.f))
+		// gone by 1.5 m) salt; and the ground round a closed basin is salt, where its salt scrub grows. ----
+		if (!Out.bWater && (LandWater.EdgeCm < 1.0e6f || LandWater.FreshShore > 0.f || LandWater.Fan > 0.f || LandWater.BasinNear > 0.f))
 		{
 			const double Edge = LandWater.EdgeCm, Wd = LandWater.EdgeWdCm;
 			const double Wander = Noise3(Dir * (R / 3.0e4) + P.Seed * 2.9 + FVector(6.1, 1.3, 8.7)), Patches = Noise3(Dir * (R / 1.2e4) + P.Seed * 4.3 + FVector(3.7, 9.1, 0.5));
@@ -1373,6 +1373,9 @@ namespace SlonkTerrain
 			Marsh = FMath::Max(Marsh, (double)LandWater.Fan * (1.0 - SmoothStep(100.0, 300.0, Hc)));
 			if (Brackish > 0.0) { Marsh = FMath::Max(Marsh, SmoothStep(0.0, 0.3, Brackish) * (1.0 - SmoothStep(80.0, 200.0, Hc))); }
 			Brackish = FMath::Max(Brackish, (double)LandWater.Fan * (1.0 - SmoothStep(60.0, 150.0, Hc)));
+			// (And round a closed basin, its salt ground, where its salt scrub grows: near its water (FLandWater::BasinNear) on the
+			// ground to 4 m over its level, easing out by 12 m.)
+			if (LandWater.BasinNear > 0.f) { Brackish = FMath::Max(Brackish, (double)LandWater.BasinNear * (1.0 - SmoothStep(400.0, 1200.0, HeightCm - LandWater.BasinLevelCm))); }
 			const double Bare = 1.0 - SmoothStep(0.2, 0.6, (double)Out.Salt);
 			Out.Bank = (float)((1.0 - SmoothStep(Band, 2.0 * Band, Edge)) * Bare);
 			Out.Marsh = (float)(Marsh * Bare);

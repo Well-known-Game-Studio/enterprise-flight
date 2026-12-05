@@ -1455,6 +1455,54 @@ double FLandModel::LakeMaskAt(const FVector& DirIn, double* OutLevelCm, double* 
 	return Mask;
 }
 
+double FLandModel::ClosedBasinNearAt(const FVector& DirIn, double& OutLevelCm) const
+{
+	OutLevelCm = 0.0;
+	if (WaterNear.Num() != Delta.Num() || Surface.Num() != Delta.Num() || !IsValid()) { return 0.0; }
+	int32 F = 0; double U = 0.0, V = 0.0;
+	SlonkTerrain::FaceUV(DirIn.GetSafeNormal(), F, U, V);
+	const double X = (U + 1.0) * 0.5 * N - 0.5, Y = (V + 1.0) * 0.5 * N - 0.5;
+	const int32 Xc = FMath::RoundToInt32(X), Yc = FMath::RoundToInt32(Y);
+	double Best = 0.0;
+	if (ShoreRank.Num() == 0)
+	{
+		// (Without shores: the closed lakes' cells about it.)
+		for (int32 dj = -1; dj <= 1; ++dj) for (int32 di = -1; di <= 1; ++di)
+		{
+			const int32 C = CellOff(F, Xc + di, Yc + dj);
+			if (C < 0 || !LakeKind.IsValidIndex(C) || LakeKind[C] == 0) { continue; }
+			const double W = 1.0 - FMath::SmoothStep(1.0, 2.0, FMath::Sqrt(FMath::Square(Xc + di - X) + FMath::Square(Yc + dj - Y)));
+			if (W > Best) { Best = W; OutLevelCm = Surface[C]; }
+		}
+		return Best;
+	}
+	// (Quick: whether a closed lake's shore runs through any of the nine cells about it.)
+	bool bAny = false;
+	for (int32 dj = -1; dj <= 1 && !bAny; ++dj) for (int32 di = -1; di <= 1 && !bAny; ++di)
+	{
+		const int32 C = CellOff(F, Xc + di, Yc + dj);
+		if (C < 0) { continue; }
+		const int32 R = ShoreIndex(C), R2 = ShoreIndex2(C);
+		bAny |= (R >= 0 && ShoreKinds.IsValidIndex(R) && ShoreKinds[R] > 0) || (R2 >= 0 && ShoreKinds2.IsValidIndex(R2) && ShoreKinds2[R2] > 0);
+	}
+	if (!bAny) { return 0.0; }
+	// (Its shore's points under a closed lake's water within three steps.)
+	constexpr int32 S = ShoreSub;
+	const double Xs = (X + 0.5) * S - 0.5, Ys = (Y + 0.5) * S - 0.5;
+	const int32 Xi = FMath::RoundToInt32(Xs), Yi = FMath::RoundToInt32(Ys);
+	for (int32 b = -3; b <= 3; ++b) for (int32 a = -3; a <= 3; ++a)
+	{
+		int32 C = -1, Si = 0, Sj = 0;
+		ShorePoint(F, Xi + a, Yi + b, C, Si, Sj);
+		float Lv = 0.f;
+		uint8 Kind = 0;
+		if (C < 0 || !ShoreWet(C, Sj * S + Si, &Lv, &Kind) || Kind == 0) { continue; }
+		const double W = 1.0 - FMath::SmoothStep(1.0, 3.0, FMath::Sqrt(FMath::Square(Xi + a - Xs) + FMath::Square(Yi + b - Ys)));
+		if (W > Best) { Best = W; OutLevelCm = Lv; }
+	}
+	return Best;
+}
+
 int32 FLandModel::DrainageAbout(const FVector& DirIn, FVector OutMid[4], FVector OutWay[4], double OutWeight[4]) const
 {
 	if (!IsValid() || Down.Num() != 6 * N * N) { return 0; }
@@ -1539,6 +1587,14 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 	if (SaltLakeShare > 0.0 && G >= LakeLevel)
 	{
 		W.Salt = FMath::Max(W.Salt, (float)(FMath::SmoothStep(0.0, LakeEdge, SaltLakeShare) * (1.0 - FMath::SmoothStep(0.0, 800.0, G - LakeLevel))));
+	}
+	// (Round a closed basin: how near its water (a salt lake's or a salt pan's, within three of its shore's points, some 3.5 km
+	// on an Earth), and its level, for how salt its ground is (SlonkTerrain's, by the ground as it is drawn). Its lake's
+	// mask, which gives out at its outline, said nothing of the ground just past its crust.)
+	{
+		double ClosedLevel = 0.0;
+		const double ClosedNear = ClosedBasinNearAt(Dir, ClosedLevel);
+		if (ClosedNear > 0.0) { W.BasinNear = (float)ClosedNear; W.BasinLevelCm = ClosedLevel; }
 	}
 	// (The land itself, its rim raised, before any river's valley: a lake's water stands only where it lies under the
 	// lake's level, so a valley cut under the level near its shore is the river's, not the lake's.)

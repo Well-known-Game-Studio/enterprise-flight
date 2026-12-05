@@ -1171,9 +1171,9 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 			int32 Face; double U, V;
 			if (!SlonkTerrain::FaceUV(Planet.GetSafeNormal(), Face, U, V) || Face != G.Face || !F.Inside(U, V)) { continue; }
 			FSpot Sp;
-			if (!F.SpotAt(U, V, Sp) || Sp.River > 0.08 || Sp.Cliff > 0.3 || Sp.Ice > 0.3 || Sp.Geo > 0.25) { continue; }
+			if (!F.SpotAt(U, V, Sp) || Sp.River > 0.08 || Sp.Cliff > 0.3 || Sp.Ice > 0.3 || Sp.Geo > 0.25 || Sp.Salt > 0.3) { continue; }
 			if (CellOf(OriginNoise + Sp.Pt) != Cell) { continue; }
-			const double Zone = F.ScrubZoneAt(P, Sp);
+			const double Zone = F.ScrubZoneAt(P, Sp, FMath::Clamp((double)S.Life * (double)S.Density * 3.0, 0.0, 1.0));
 			// The bush's own draws from the dot's place on the periodic lattice, so it is the same bush whichever side
 			// of a wrap the chunk's origin lies.
 			const FIntVector Key = ScrubCellKey(Cell);
@@ -1205,6 +1205,8 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 			// The dot's own darkening of the ground, which the bush now stands over.
 			const double Vary = 0.8 + 0.3 * D.Next();
 			FLinearColor Tint = FoliageAt(S.Palette, Dryness, Vary) * FLinearColor(0.55f, 0.62f, 0.45f) * 1.5f;
+			// The salt scrub's a grey, silvery green where the ground or the water beside is salt.
+			if (Sp.Brackish > 0.0) { Tint = FMath::Lerp(Tint, FLinearColor(0.40f, 0.44f, 0.38f) * (float)Vary, (float)SmoothStep(0.1, 0.5, Sp.Brackish)); }
 			Tint *= Kind.Tint;
 			if (Kind.OwnShare > 0.f) { Tint = FMath::Lerp(Tint, Kind.Own * (float)Vary, Kind.OwnShare); }
 			const double Snow = FMath::Clamp(Sp.Ice * 1.2, 0.0, 1.0);
