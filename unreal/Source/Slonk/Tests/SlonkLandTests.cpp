@@ -750,6 +750,109 @@ bool FSlonkLandByTheWaterTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkLandCoastsTest, "Slonk.Land.Coasts", SLONK_TEST_FLAGS)
+bool FSlonkLandCoastsTest::RunTest(const FString& Parameters)
+{
+	// What lies and grows by the coasts (FPlanetTerrainSample::Sheltered, Brackish; SlonkScatter::BeachShare,
+	// MangroveDensity), on the land tests' Earth worn at 256 a face. About its estuaries (rings about each funnel out to
+	// twice its mouth's width), on the low flats (under 0.8 m) where the water beside is a third salt and more: the marsh's
+	// ground (its median a half and more), no beach (sheltered from the waves), mangroves in the tropics (within 15 degrees
+	// of the equator, their median chance a third and more) and none out of them (past 35 degrees). Along open coasts
+	// (lines from coastal cells' middles to their seas', every 25 m, to the water), a beach on a fifth and more of the ground
+	// under 1.5 m. On a beach nothing grows; and on a world without a land model nothing is sheltered or salt.
+	using namespace SlonkLandTestHelpers;
+	FPlanetTerrainParams P0 = LandTestEarth(); P0.Solvent = (uint8)ESolvent::Water;
+	const int32 N = 256, NN = N * N, NC = 6 * NN;
+	TSharedRef<FLandModel, ESPMode::ThreadSafe> M = SlonkLand::Build(P0, N);
+	SlonkLand::Erode(*M, P0);
+	FPlanetTerrainParams P = P0; P.Land = M;
+	const double R = P.RadiusCm, CellCm = R * UE_DOUBLE_PI / (2.0 * N);
+	auto CellD = [&](int32 C) { return M->CellDir(C / NN, C % N, (C % NN) / N); };
+	TArray<double> FlatMarsh, TropicMangroves, ColdMangroves, OpenBeach;
+	double FlatBeach = 0.0;
+	int32 Estuaries = 0, OnBeach = 0, BeachGrowing = 0;
+	auto Look = [&](const FVector& D, double& OutTrees, double& OutReeds, double& OutMangroves, double& OutBeach, FPlanetTerrainSample& OutS)
+	{
+		OutS = SlonkTerrain::Sample(P, D, 300.0);
+		SlonkScatter::PlantsOfSample(P, D, OutS, OutTrees, OutReeds, &OutMangroves, &OutBeach);
+		if (!OutS.bWater && OutBeach >= 0.95) { ++OnBeach; BeachGrowing += OutTrees > 0.05 || OutReeds > 0.05 || OutMangroves > 0.05 ? 1 : 0; }
+	};
+	// ---- about the estuaries ----
+	for (int32 i = 0; i < M->MouthCells.Num(); ++i)
+	{
+		const uint32 Rec = M->MouthRecords[i];
+		if (((Rec >> 30) & 3) != 2) { continue; }
+		const int32 C = M->MouthCells[i];
+		const double Wm = ((Rec >> 16) & 0x3FFF) * 1.0e3, Tc = ((Rec >> 8) & 0xFF) / 255.0, Lc = (Rec & 0xFF) * 2.5e4;
+		const FVector At = M->RiverPoint(C, FMath::Max(Tc - Lc / FMath::Max(M->RiverReachCm(C), 1.0), 0.0));
+		++Estuaries;
+		const double Lat = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(At.Z, -1.0, 1.0)));
+		const FVector E1 = FVector::CrossProduct(At, FMath::Abs(At.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector).GetSafeNormal(), E2 = FVector::CrossProduct(At, E1);
+		for (int32 r = 1; r <= 6; ++r)
+		{
+			for (int32 a = 0; a < 24; ++a)
+			{
+				const double Ang = UE_DOUBLE_TWO_PI * a / 24.0;
+				const FVector D = (At + (E1 * FMath::Cos(Ang) + E2 * FMath::Sin(Ang)) * (r / 6.0 * 2.0 * Wm / R)).GetSafeNormal();
+				double Tr, Re, Mg, Bc; FPlanetTerrainSample S;
+				Look(D, Tr, Re, Mg, Bc, S);
+				if (S.bWater || S.HeightCm > 80.0 || S.Brackish < 0.33f || S.Ice > 0.2f) { continue; }
+				FlatMarsh.Add(S.Marsh);
+				FlatBeach = FMath::Max(FlatBeach, Bc);
+				if (FMath::Abs(Lat) < 15.0) { TropicMangroves.Add(Mg); }
+				if (FMath::Abs(Lat) > 35.0) { ColdMangroves.Add(Mg); }
+			}
+		}
+	}
+	// ---- along the open coasts ----
+	int32 Lines = 0;
+	for (int32 C = 0; C < NC && Lines < 400; C += 7)
+	{
+		if (M->Surface[C] <= 0.f || M->Lake[C] >= 5.f) { continue; }
+		int32 Sea = -1;
+		for (int32 k = 0; k < 8 && Sea < 0; ++k) { const int32 X = M->Neighbour(C, k); if (X >= 0 && M->Surface[X] <= 0.f) { Sea = X; } }
+		if (Sea < 0) { continue; }
+		const FVector A = CellD(C), Way = (CellD(Sea) - A).GetSafeNormal();
+		if (FMath::Abs(A.Z) > 0.8) { continue; }
+		++Lines;
+		for (double s = 0.0; s <= 1.5 * CellCm; s += 2500.0)
+		{
+			const FVector D = (A + Way * (s / R)).GetSafeNormal();
+			double Tr, Re, Mg, Bc; FPlanetTerrainSample S;
+			Look(D, Tr, Re, Mg, Bc, S);
+			if (S.bWater) { break; }
+			if (S.HeightCm <= 0.0 || S.HeightCm > 150.0 || S.Sheltered > 0.f || S.Ice > 0.2f) { continue; }
+			OpenBeach.Add(Bc);
+		}
+	}
+	// ---- without a land model ----
+	int32 FieldPlaces = 0, FieldCoast = 0;
+	{
+		FRandomStream Rng(5051);
+		for (int32 s = 0; s < 3000; ++s)
+		{
+			const FPlanetTerrainSample S = SlonkTerrain::Sample(P0, Rng.GetUnitVector(), 300.0);
+			++FieldPlaces;
+			FieldCoast += S.Sheltered != 0.f || S.Brackish != 0.f || S.Bank != 0.f || S.Marsh != 0.f ? 1 : 0;
+		}
+	}
+	auto Median = [](TArray<double> A) { if (A.Num() == 0) { return -1.0; } A.Sort(); return A[A.Num() / 2]; };
+	auto ShareOver = [](const TArray<double>& A, double V) { int32 K = 0; for (const double X : A) { K += X > V ? 1 : 0; } return A.Num() ? (double)K / A.Num() : 0.0; };
+	const double Marsh = Median(FlatMarsh), Tropic = Median(TropicMangroves), ColdMost = ColdMangroves.Num() ? FMath::Max(ColdMangroves) : 0.0, Open = ShareOver(OpenBeach, 0.5);
+	AddInfo(FString::Printf(TEXT("%d estuaries: on their salt low flats the marsh's ground %.2f (the median of %d places), a beach at most %.2f; mangroves in the tropics %.2f (%d), out of them at most %.2f (%d)"),
+		Estuaries, Marsh, FlatMarsh.Num(), FlatBeach, Tropic, TropicMangroves.Num(), ColdMost, ColdMangroves.Num()));
+	AddInfo(FString::Printf(TEXT("%d lines to open coasts: a beach on %.0f%% of %d places under 1.5 m; on a beach, %d of %d places with anything growing; without a land model, %d of %d places by its water"),
+		Lines, Open * 100.0, OpenBeach.Num(), BeachGrowing, OnBeach, FieldCoast, FieldPlaces));
+	TestTrue(TEXT("enough places looked at"), Estuaries >= 5 && FlatMarsh.Num() >= 50 && TropicMangroves.Num() >= 10 && ColdMangroves.Num() >= 10 && OpenBeach.Num() >= 100 && OnBeach >= 20);
+	TestTrue(TEXT("the marsh on an estuary's salt low flats, and no beach there"), Marsh >= 0.5 && FlatBeach < 0.05);
+	TestTrue(TEXT("mangroves there in the tropics"), Tropic >= 0.33);
+	TestTrue(TEXT("and none out of them"), ColdMost < 0.01);
+	TestTrue(TEXT("a beach along open coasts"), Open >= 0.2);
+	TestEqual(TEXT("nothing growing on a beach"), BeachGrowing, 0);
+	TestEqual(TEXT("nothing by the water on a world without a land model"), FieldCoast, 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkLandCacheTest, "Slonk.Land.Cache", SLONK_TEST_FLAGS)
 bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 {

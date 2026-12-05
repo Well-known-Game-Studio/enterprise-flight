@@ -20,7 +20,7 @@ namespace SlonkFloraRoll
 
 	/** The plan a slot's strange species takes, counted round from the world's first: a role's two species never
 	 *  alike, and a giant the giant of its warm tree's plan. */
-	constexpr int32 PlanOffset[SlonkFlora::MaxSpecies] = { 0, 1, 2, 3, 1, 0, 2, 3, 2, 3, 2 };
+	constexpr int32 PlanOffset[SlonkFlora::MaxSpecies] = { 0, 1, 2, 3, 1, 0, 2, 3, 2, 3, 2, 1 };
 
 	/** The pigments under each light, three apiece. */
 	const FLinearColor Pigments[(int32)EStarLight::Count][3] = {
@@ -66,6 +66,7 @@ const TCHAR* SlonkFlora::PlanName(EFloraPlan P)
 	case EFloraPlan::Tubes: return TEXT("tube cluster");
 	case EFloraPlan::Bulb: return TEXT("bladder");
 	case EFloraPlan::Reed: return TEXT("reeds");
+	case EFloraPlan::Mangrove: return TEXT("mangrove");
 	default: return TEXT("?");
 	}
 }
@@ -210,9 +211,9 @@ FFloraProfile SlonkFlora::Roll(const FWorldGenome& G, EPlanetArchetype Type, uin
 		Sp.Surface = SurfaceOf(Sp.Form.Plan, U[6]);
 		// The living ground's colour, a shade lighter or darker; and for some a colour of their own, turned well away
 		// from the pigment's. The fans less often: they are what catches the light, and wear the pigment that does it.
-		// The two trees that make a world's forests keep near the ground's colour, a shade under it as the Earth's are:
+		// The trees that make a world's forests (and its mangroves' woods) keep near the ground's colour, a shade under it as the Earth's are:
 		// the forest far off is painted in that colour, and its trees must come up out of the paint as themselves.
-		const bool bForest = Sl == Slot::Warm || Sl == Slot::Cold;
+		const bool bForest = Sl == Slot::Warm || Sl == Slot::Cold || Sl == Slot::Mangrove;
 		const float Shade = bForest ? FMath::Lerp(0.75f, 1.f, U[7]) : FMath::Lerp(0.7f, 1.25f, U[7]);
 		Sp.Tint = FLinearColor(Shade, Shade, Shade);
 		if (U[8] >= (Sp.Form.Plan == EFloraPlan::Fan ? 0.8f : 0.55f))
@@ -291,7 +292,7 @@ FString SlonkFlora::DescribeSpecies(const FFloraProfile& F, int32 Sl)
 	if (Sl < 0 || Sl >= MaxSpecies || !F.Species[Sl].bLive) { return FString(); }
 	const FFloraSpecies& Sp = F.Species[Sl];
 	static const TCHAR* Roles[MaxSpecies] = { TEXT("ground cover"), TEXT("bush"), TEXT("lowland tree"), TEXT("cold tree"), TEXT("second lowland tree"), TEXT("second cold tree"),
-		TEXT("giant"), TEXT("second giant"), TEXT("second ground cover"), TEXT("second bush"), TEXT("reeds") };
+		TEXT("giant"), TEXT("second giant"), TEXT("second ground cover"), TEXT("second bush"), TEXT("reeds"), TEXT("mangrove") };
 	if (Sp.Form.IsEarth()) { return FString::Printf(TEXT("slot %d, %s: the Earth's %s"), Sl, Roles[Sl], PlanName(Sp.Form.Plan)); }
 	return FString::Printf(TEXT("slot %d, %s: %s of %d parts (spread %.2f, stem %.2f, arch %.2f, lean %.2f), %s, %.0f%% of its role, %.2f of its class's height, %.0f%% its own colour, %s"),
 		Sl, Roles[Sl], PlanName(Sp.Form.Plan), (int32)Sp.Form.Parts, Sp.Form.Spread, Sp.Form.Stem, Sp.Form.Arch, Sp.Form.Lean, SurfaceName(Sp.Surface), Sp.Share * 100.f, Sp.Height,

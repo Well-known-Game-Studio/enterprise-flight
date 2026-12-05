@@ -1351,7 +1351,11 @@ namespace SlonkTerrain
 		// running river's edge (2.5 m and a sixth of its width, to 20 m, fading out over as much again), on the low ground by
 		// a fresh lake (to 0.6 m over its water, gone by 2 m), and over a delta's low plain by the sea (to 1 m, gone by 3 m);
 		// thinning over a salt crust's edge, none on its whole. The band and the fringe wander from half to half again as wide
-		// over a few hundred metres, and the fringe gives out in places, so neither runs along its river like a hedge. ----
+		// over a few hundred metres, and the fringe gives out in places, so neither runs along its river like a hedge.
+		// By the coasts: an estuary's funnel is sheltered from the sea's waves out from its water as far as its width (FLandWater::
+		// EstShelter, EstSalt), its water salt by how near its mouth, and its low flats (to 0.8 m over the sea, gone by 2 m) the
+		// marsh's; a delta's plain is sheltered (wholly where a third of it is the delta's), its front by the sea (to 0.6 m,
+		// gone by 1.5 m) salt. ----
 		if (!Out.bWater && (LandWater.EdgeCm < 1.0e6f || LandWater.FreshShore > 0.f || LandWater.Fan > 0.f))
 		{
 			const double Edge = LandWater.EdgeCm, Wd = LandWater.EdgeWdCm;
@@ -1360,10 +1364,20 @@ namespace SlonkTerrain
 			const double Fringe = FMath::Clamp(250.0 + Wd / 6.0, 250.0, 2000.0) * (1.0 + 0.5 * Patches);
 			double Marsh = (1.0 - SmoothStep(Fringe, 2.0 * Fringe, Edge)) * (double)LandWater.EdgeGentle * SmoothStep(-0.45, -0.15, Patches);
 			if (LandWater.FreshShore > 0.f) { Marsh = FMath::Max(Marsh, (double)LandWater.FreshShore * (1.0 - SmoothStep(60.0, 200.0, HeightCm - LandWater.ShoreCm))); }
-			Marsh = FMath::Max(Marsh, (double)LandWater.Fan * (1.0 - SmoothStep(100.0, 300.0, HeightCm)));
+			double Brackish = (double)LandWater.EstSalt, Sheltered = FMath::Max(SmoothStep(0.0, 0.3, (double)LandWater.Fan), (double)LandWater.EstShelter);
+			// (The heights the coasts' marsh and its salt reach to wander by up to a metre over a few hundred metres, so on the
+			// low flats by a delta or an estuary, which rise as gently as the land model's cells, they give out raggedly rather
+			// than at a straight line across them.)
+			const double Ragged = (Sheltered > 0.0 || LandWater.EstSalt > 0.f) ? 70.0 * Noise3(Dir * (R / 2.5e4) + P.Seed * 5.7 + FVector(2.2, 7.7, 1.1)) + 35.0 * Noise3(Dir * (R / 6.0e3) + P.Seed * 6.1 + FVector(9.4, 0.6, 3.8)) : 0.0;
+			const double Hc = HeightCm + Ragged;
+			Marsh = FMath::Max(Marsh, (double)LandWater.Fan * (1.0 - SmoothStep(100.0, 300.0, Hc)));
+			if (Brackish > 0.0) { Marsh = FMath::Max(Marsh, SmoothStep(0.0, 0.3, Brackish) * (1.0 - SmoothStep(80.0, 200.0, Hc))); }
+			Brackish = FMath::Max(Brackish, (double)LandWater.Fan * (1.0 - SmoothStep(60.0, 150.0, Hc)));
 			const double Bare = 1.0 - SmoothStep(0.2, 0.6, (double)Out.Salt);
 			Out.Bank = (float)((1.0 - SmoothStep(Band, 2.0 * Band, Edge)) * Bare);
 			Out.Marsh = (float)(Marsh * Bare);
+			Out.Sheltered = (float)FMath::Clamp(Sheltered, 0.0, 1.0);
+			Out.Brackish = (float)FMath::Clamp(Brackish, 0.0, 1.0);
 		}
 
 		// ---- biome ----

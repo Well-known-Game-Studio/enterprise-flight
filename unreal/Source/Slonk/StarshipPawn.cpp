@@ -2580,7 +2580,7 @@ void AStarshipPawn::ProcessDebugCommand()
 	}
 	else if (Op == TEXT("terrain") && Movement && (ArgStr(1) == TEXT("goto") || ArgStr(1) == TEXT("glide")))
 	{
-		// terrain goto <canyon|mesa|badlands|mountain|coast|land|stream|lake|fall|delta|estuary|reeds> <altitude m> [heading: across|sun|away]: park over that feature of
+		// terrain goto <canyon|mesa|badlands|mountain|coast|land|stream|lake|fall|delta|estuary|reeds|saltmarsh|mangroves|beach> <altitude m> [heading: across|sun|away]: park over that feature of
 		// the nearest planet, level, nose along the horizon. "across" flies with the sun on the beam. On a world the tides
 		// hold, also <substellar|ring|nightcap>: under the star, the temperate ring's sunlit edge, the far side's ice.
 		// terrain glide <the same> <seconds>: fly there over that long instead (UStarshipMovementComponent::StartGlide).

@@ -113,6 +113,11 @@ struct FLandWater
 	float EdgeCm = 1.0e7f;
 	float EdgeWdCm = 0.f;
 	float EdgeGentle = 0.f;
+	/** By an estuary, 0..1: how salt the water beside (the estuary's funnel's share there, 1 at its mouth and falling off up
+	 *  it) and how sheltered from the sea's waves, as far out from its water as its width (200 m to 2 km), easing out by twice
+	 *  that: the most of the channels about. 0 off any estuary. */
+	float EstSalt = 0.f;
+	float EstShelter = 0.f;
 	/** 0..1: how much it lies on a lake's shore whose water is fresh: the lake's points' share of the place, eased to 1 where
 	 *  its water may first stand, a closed basin's (a salt lake's or a pan's) left out. */
 	float FreshShore = 0.f;
