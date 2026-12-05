@@ -1,0 +1,199 @@
+// Slonk - a wormhole's lens as M_Wormhole (the mouth seen from outside) and M_PP_Wormhole (the view from inside a mouth or
+// the throat) both draw it: the tables' lookups (Wormhole.h, FWormholeTables), a ray's two ways from anywhere along the
+// wormhole, and the sky each way reaches. Included by their custom nodes as /Slonk/Wormhole.ush, with StarField.ush.
+//
+// A camera at proper distance L (+ on mouth A's side, - on B's), at areal radius Rc, looking at angle chi to +e_l (the
+// way L grows): outside the cylinder a ray goes out on this side or through, by its impact parameter Rc sin chi against
+// the throat's radius; inside it, out of the end it heads for. Either way its sweep round the wormhole is read from the
+// tables, and the sky point it came from lies that far round from the camera's own direction about the mouth, in the
+// plane of that direction and the ray. Where the two ways meet (the disc's edge outside, the band at 90 degrees inside)
+// a pixel holds some of each.
+
+#pragma once
+
+#include "/Slonk/StarField.ush"
+
+// A table's texel coordinate of u in [0, 1] over n texels, their centres at the ends (as FWormholeTables interpolates).
+float SlonkWhTexU(float u, float n) { return (saturate(u) * (n - 1.0) + 0.5) / n; }
+// G, through the throat, by 1 - B (log-spaced to 1e-7 from the throat).
+float SlonkWhG(Texture2D T, SamplerState S, float oneMinusB)
+{
+    float u = 1.0 - log(max(oneMinusB, 1.0e-12)) / -16.11809565;
+    return Texture2DSampleLevel(T, S, float2(SlonkWhTexU(u, 1024.0), 0.25), 0).r;
+}
+// H, turned back, by B - 1 (log-spaced from 1e-7 to 80); past the table what is left of the bending falls as 1 / B.
+float SlonkWhH(Texture2D T, SamplerState S, float bMinusOne, float b)
+{
+    if (b > 81.0)
+    {
+        float last = Texture2DSampleLevel(T, S, float2(SlonkWhTexU(1.0, 1024.0), 0.75), 0).r;
+        return 3.14159265 + (last - 3.14159265) * 81.0 / b;
+    }
+    float u = (log(max(bMinusOne, 1.0e-12)) + 16.11809565) / (4.38202663 + 16.11809565);
+    return Texture2DSampleLevel(T, S, float2(SlonkWhTexU(u, 1024.0), 0.75), 0).r;
+}
+// F, from the camera out, by sin chi (as sin(u pi / 2)) and 1 / r (as 1 - 0.999 (1 - u)^2).
+float SlonkWhF(Texture2D T, SamplerState S, float sigma, float zeta)
+{
+    float us = asin(saturate(sigma)) / 1.57079633;
+    float uz = 1.0 - sqrt(max(0.0, (1.0 - clamp(zeta, 0.001, 1.0)) / 0.999));
+    return Texture2DSampleLevel(T, S, float2(SlonkWhTexU(us, 64.0), SlonkWhTexU(uz, 64.0)), 0).r;
+}
+// The far stars, nebulae and planets as the distant-star sprites draw them (M_StarGlow's far look, without its rays):
+// a limb-darkened disc, and a halo out to the glow's radius.
+float3 SlonkWhBright(Texture2D T, SamplerState S, float3 d, float count)
+{
+    float3 col = float3(0.0, 0.0, 0.0);
+    [loop] for (int i = 0; i < 64; ++i)
+    {
+        if ((float)i >= count) { break; }
+        float x0 = ((float)i + 0.5) / 64.0;
+        float4 a = Texture2DSampleLevel(T, S, float2(x0, 0.5 / 3.0), 0);
+        float4 b = Texture2DSampleLevel(T, S, float2(x0, 1.5 / 3.0), 0);
+        float ang = 2.0 * asin(saturate(length(d - a.xyz) * 0.5));
+        float disc = a.w, glow = b.w;
+        if (ang >= glow) { continue; }
+        if (ang < disc)
+        {
+            float k = ang / max(disc, 1.0e-9);
+            float mu = sqrt(saturate(1.0 - k * k));
+            col += b.rgb * (1.0 - 0.6 * (1.0 - mu));
+        }
+        else
+        {
+            float4 c = Texture2DSampleLevel(T, S, float2(x0, 2.5 / 3.0), 0);
+            float x = saturate((ang - disc) / max(glow - disc, 1.0e-9));
+            float halo = pow(1.0 - x, 3.0) * (0.35 + 0.65 * exp(-x * c.w * 2.0));
+            col += c.rgb * halo;
+        }
+    }
+    return col;
+}
+// The wormhole lab's test skies (Tests/SlonkWormholeLab.cpp, SkyA and SkyB), to compare a frame with its pictures.
+float SlonkWhFromLine(float v, float s) { float f = fmod(abs(v), s); return min(f, s - f); }
+float3 SlonkWhSkyStar(float3 d, float3 dir, float3 c, float rad, float3 col)
+{
+    float a = acos(clamp(dot(d, normalize(dir)), -1.0, 1.0)) / 0.01745329252;
+    if (a < rad) { return c * 0.0 + col; }
+    if (a < 3.0 * rad) { return c + col * (0.15 * (3.0 * rad - a) / (2.0 * rad)); }
+    return c;
+}
+float3 SlonkWhSkyA(float3 d)
+{
+    const float deg = 0.01745329252;
+    float lat = asin(clamp(d.z, -1.0, 1.0)), lon = atan2(d.y, d.x);
+    float3 c = lerp(float3(0.01, 0.015, 0.06), float3(0.04, 0.07, 0.2), saturate(0.5 + 0.5 * d.z));
+    float w = 0.22 * deg;
+    if (SlonkWhFromLine(lat, 15.0 * deg) < w || SlonkWhFromLine(lon, 15.0 * deg) * cos(lat) < w) { c = lerp(c, float3(0.3, 0.45, 0.8), 0.8); }
+    if (abs(lat) < 0.35 * deg) { c = float3(0.9, 0.7, 0.15); }
+    if (abs(lon) * cos(lat) < 0.35 * deg) { c = float3(0.85, 0.12, 0.1); }
+    c = SlonkWhSkyStar(d, float3(1.0, 0.0, 0.0), c, 0.7, float3(4.0, 4.0, 4.0));
+    c = SlonkWhSkyStar(d, float3(0.9, 0.35, 0.25), c, 0.5, float3(3.0, 1.2, 0.4));
+    c = SlonkWhSkyStar(d, float3(0.85, -0.4, -0.3), c, 0.5, float3(0.6, 1.4, 3.0));
+    c = SlonkWhSkyStar(d, float3(-0.2, 0.7, 0.68), c, 0.6, float3(2.0, 2.0, 0.6));
+    return c;
+}
+float3 SlonkWhSkyB(float3 d)
+{
+    const float deg = 0.01745329252;
+    float lat = asin(clamp(d.z, -1.0, 1.0)), lon = atan2(d.y, d.x);
+    int ci = (int)floor(lat / (10.0 * deg)) + (int)floor(lon / (10.0 * deg));
+    float3 c = (ci & 1) ? float3(0.35, 0.12, 0.03) : float3(0.75, 0.38, 0.08);
+    c = lerp(c, float3(0.95, 0.85, 0.6), saturate(0.15 + 0.1 * d.z));
+    float3 p = normalize(float3(1.0, 0.0, 0.1));
+    float3 u = normalize(cross(float3(0.0, 0.0, 1.0), p));
+    float3 v = cross(p, u);
+    float along = dot(d, p);
+    if (along > 0.0)
+    {
+        float x = dot(d, u) / along / deg, y = dot(d, v) / along / deg;
+        float ring = sqrt(x * x + (y / 0.32) * (y / 0.32));
+        bool bRing = ring > 8.0 && ring < 12.5 && !(ring < 10.0 && ring > 9.4);
+        float disc = sqrt(x * x + y * y);
+        if (bRing && (y < 0.0 || disc > 6.0)) { return float3(0.85, 0.8, 0.65) * (0.6 + 0.4 * (ring - 8.0) / 4.5); }
+        if (disc < 6.0)
+        {
+            float lit = 0.35 + 0.65 * saturate(0.5 + 0.5 * (x / 6.0 * 0.6 + y / 6.0 * 0.8));
+            float band = 0.85 + 0.15 * sin(y * 1.7);
+            return float3(0.95, 0.8, 0.5) * (lit * band);
+        }
+    }
+    return c;
+}
+// The areal radius at proper distance L: a Dneg wormhole's (the cylinder half HalfA long, flaring with lensing mass M),
+// or the Ellis wormhole's for M < 0.
+float SlonkWhR(float L, float HalfA, float M)
+{
+    if (M < 0.0) { return sqrt(L * L + 1.0); }
+    float al = abs(L);
+    if (al <= HalfA) { return 1.0; }
+    float x = 2.0 * (al - HalfA) / (3.14159265 * M);
+    return 1.0 + M * (x * atan(x) - 0.5 * log(1.0 + x * x));
+}
+
+// A ray's two ways from a camera at L (Rc its areal radius there): the first and second sweeps, the sides they reach
+// (+1 mouth A's, -1 B's), and the second's share of the pixel (fpPix: the pixel's angular size).
+//   Outside the cylinder: the first is this side's (out, or turned back past the throat), the second through it,
+//     shared by how much of the pixel lies within the throat's radius.
+//   Inside: the first out of the end L grows toward, the second out of the other, shared across the band where the
+//     ray runs along the cylinder.
+void SlonkWhFates(Texture2D GH, SamplerState GHS, Texture2D FT, SamplerState FTS, float L, float Rc, float HalfA,
+                  float cosChi, float sinChi, float fpPix, out float psi1, out float s1, out float psi2, out float s2, out float w2)
+{
+    if (abs(L) >= HalfA)
+    {
+        float S0 = L >= 0.0 ? 1.0 : -1.0;
+        float away = cosChi * S0;
+        float rc = max(Rc, 1.0);
+        float B = rc * sinChi;
+        float Fo = SlonkWhF(FT, FTS, sinChi, 1.0 / rc);
+        psi1 = away >= 0.0 ? Fo : SlonkWhH(GH, GHS, max(B - 1.0, 1.0e-7), max(B, 1.0 + 1.0e-7)) - Fo;
+        s1 = S0;
+        psi2 = SlonkWhG(GH, GHS, max(1.0 - B, 1.0e-7)) - Fo;
+        s2 = -S0;
+        w2 = away < 0.0 ? saturate(0.5 + (1.0 - B) / max(rc * abs(cosChi) * fpPix, 1.0e-7)) : 0.0;
+    }
+    else
+    {
+        // Along the cylinder r is the throat's: the ray sweeps tan chi a throat radius to its end, then out as from the
+        // mouth's edge (F at 1 / r = 1).
+        float Fe = SlonkWhF(FT, FTS, sinChi, 1.0);
+        float tanChi = sinChi / max(abs(cosChi), 1.0e-6);
+        psi1 = min((HalfA - L) * tanChi, 1.0e4) + Fe;
+        s1 = 1.0;
+        psi2 = min((HalfA + L) * tanChi, 1.0e4) + Fe;
+        s2 = -1.0;
+        w2 = saturate(0.5 - cosChi / max(fpPix, 1.0e-6));
+    }
+}
+
+// The sky one way reaches, at E (a direction about mouth A's centre, A's world axes) over a footprint fp:
+//   side > 0, this mouth's (A's): the sky drawn here (SlonkSkyHome), this side's bright sprites (NearBright), and the
+//     worlds about the mouth from the near cube (AWormholeMouth's capture from its centre, the ship and its sky left out);
+//   side < 0, the other mouth's, about it (FarRow0-2: a direction here as there): its sky as it is from there (SlonkSky,
+//     the galaxy's centre where that mouth sees it, its stars' seed), its bright things, and its worlds from the staging
+//     area's cube.
+// TestSky 1: the wormhole lab's two test skies instead (Tests/SlonkWormholeLab.cpp, times TestGain). NearDebug 1/2: this
+// side from the near cube alone / the sky alone.
+float3 SlonkWhSideSky(float side, float3 E, float fp,
+    TextureCube NearCube, SamplerState NearCubeS, float NearCubeOn, float NearCubeTexel,
+    Texture2D NearBright, SamplerState NearBrightS, float NearBrightCount,
+    TextureCube FarCube, SamplerState FarCubeS, float FarCubeOn, float FarCubeTexel,
+    Texture2D FarBright, SamplerState FarBrightS, float FarBrightCount,
+    float3 FarRow0, float3 FarRow1, float3 FarRow2, float3 FarCentre, float FarBulge, float FarSeed, float StarFade,
+    float TestSky, float TestGain, float NearDebug)
+{
+    if (side > 0.0)
+    {
+        if (TestSky > 0.5) { return SlonkWhSkyA(E) * TestGain; }
+        float3 sky = SlonkSkyHome(E, fp) * StarFade + SlonkWhBright(NearBright, NearBrightS, E, NearBrightCount);
+        float lod = log2(max(fp / max(NearCubeTexel, 1.0e-6), 1.0));
+        float3 bodies = NearCubeOn * TextureCubeSampleLevel(NearCube, NearCubeS, E, lod).rgb;
+        return (NearDebug > 0.5 && NearDebug < 1.5 ? float3(0.0, 0.0, 0.0) : sky) + (NearDebug > 1.5 ? float3(0.0, 0.0, 0.0) : bodies);
+    }
+    float3 df = float3(dot(FarRow0, E), dot(FarRow1, E), dot(FarRow2, E));
+    if (TestSky > 0.5) { return SlonkWhSkyB(df) * TestGain; }
+    float lodF = log2(max(fp / max(FarCubeTexel, 1.0e-6), 1.0));
+    return SlonkSky(df, fp, SlonkSkyHomePole, FarCentre, FarBulge, FarSeed) * StarFade + SlonkWhBright(FarBright, FarBrightS, df, FarBrightCount)
+         + FarCubeOn * TextureCubeSampleLevel(FarCube, FarCubeS, df, lodF).rgb;
+}

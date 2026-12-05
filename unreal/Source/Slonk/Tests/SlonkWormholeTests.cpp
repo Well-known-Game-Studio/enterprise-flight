@@ -260,6 +260,59 @@ bool FSlonkWormholeShaderTablesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWormholeShaderFatesTest, "Slonk.Wormhole.ShaderFates", SLONK_TEST_FLAGS)
+bool FSlonkWormholeShaderFatesTest::RunTest(const FString& Parameters)
+{
+	// A ray's way as the lens and the view from inside take it (unreal/Shaders/Wormhole.ush, SlonkWhFates), word for word over
+	// the shader's lookups, against the tables' own Look from anywhere along the wormhole: out past mouth A, in the cylinder,
+	// out past mouth B. (Where two ways share a pixel, at the disc's edge and the band inside, the pixel's size decides: here
+	// a vanishing one, the rays clear of both.)
+	using namespace SlonkWormholeTestHelpers;
+	for (const FWormholeMetric& W : { FWormholeMetric::Dneg(1.0, 0.05), FWormholeMetric::Dneg(0.01, 0.43) })
+	{
+		FWormholeTables T;
+		T.Build(W);
+		const double A = W.HalfLength();
+		double Worst = 0.0;
+		int32 Wrong = 0, N = 0, Inside = 0, OnB = 0;
+		for (int32 K = 0; K < 800; ++K)
+		{
+			const double Q1 = FMath::Fmod(K * 0.6180339887 + 0.1, 1.0), Q2 = FMath::Fmod(K * 0.7548776662 + 0.3, 1.0);
+			// (A third of them from inside the cylinder, however short.)
+			const double L = (K % 3 == 0) ? (Q1 * 2.0 - 1.0) * A * 0.999 : (Q1 * 2.0 - 1.0) * (A + 8.0);
+			const double C = Q2 * 2.0 - 1.0, Sn = FMath::Sqrt(FMath::Max(0.0, 1.0 - C * C));
+			double Psi, Side;
+			if (FMath::Abs(L) >= A)
+			{
+				const double S0 = L >= 0.0 ? 1.0 : -1.0, Rc = FMath::Max(W.R(L), 1.0), B = Rc * Sn;
+				if (FMath::Abs(B - 1.0) < 0.01) { continue; }
+				const double Fo = WhShaderF(T, Sn, 1.0 / Rc);
+				if (C * S0 >= 0.0) { Psi = Fo; Side = S0; }
+				else if (B < 1.0) { Psi = WhShaderG(T, FMath::Max(1.0 - B, 1.0e-7)) - Fo; Side = -S0; }
+				else { Psi = WhShaderH(T, FMath::Max(B - 1.0, 1.0e-7), FMath::Max(B, 1.0 + 1.0e-7)) - Fo; Side = S0; }
+				OnB += L < 0.0 ? 1 : 0;
+			}
+			else
+			{
+				if (FMath::Abs(C) < 0.02) { continue; }
+				const double Fe = WhShaderF(T, Sn, 1.0), Tan = Sn / FMath::Max(FMath::Abs(C), 1.0e-6);
+				if (C >= 0.0) { Psi = FMath::Min((A - L) * Tan, 1.0e4) + Fe; Side = 1.0; }
+				else { Psi = FMath::Min((A + L) * Tan, 1.0e4) + Fe; Side = -1.0; }
+				++Inside;
+			}
+			const FWormholeRay Ref = T.Look(W, L, C);
+			++N;
+			Wrong += (int32)Side != Ref.Side ? 1 : 0;
+			Worst = FMath::Max(Worst, FMath::Abs(Psi - Ref.Psi) / FMath::Max(1.0, Ref.Psi));
+		}
+		AddInfo(FString::Printf(TEXT("2a %.2f: %d rays (%d in the cylinder, %d past mouth B): %d on the wrong side, the worst sweep off by %.2e (relative)"), 2.0 * A, N, Inside, OnB, Wrong, Worst));
+		TestEqual(TEXT("every ray to the side the tables send it"), Wrong, 0);
+		TestTrue(TEXT("every sweep the tables', to 1e-6"), Worst < 1.0e-6);
+		TestTrue(TEXT("rays from inside the cylinder and past mouth B among them"), Inside > 100 && OnB > 100);
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWormholeRingTest, "Slonk.Wormhole.Ring", SLONK_TEST_FLAGS)
 bool FSlonkWormholeRingTest::RunTest(const FString& Parameters)
 {

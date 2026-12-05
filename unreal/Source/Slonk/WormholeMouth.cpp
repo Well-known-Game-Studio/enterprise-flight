@@ -20,6 +20,7 @@
 #include "Engine/TextureRenderTargetCube.h"
 #include "GameFramework/Pawn.h"
 #include "Components/DirectionalLightComponent.h"
+#include "Components/PostProcessComponent.h"
 #include "UDynamicMesh.h"
 #include "Components/DynamicMeshComponent.h"
 #include "PlanetBody.h"
@@ -144,12 +145,26 @@ void AWormholeMouth::MakeTables()
 	}
 	LensMID = UMaterialInstanceDynamic::Create(Mat, this);
 	Lens->SetMaterial(0, LensMID);
-	LensMID->SetTextureParameterValue(TEXT("GHTable"), GHTex);
-	LensMID->SetTextureParameterValue(TEXT("FTable"), FTex);
-	LensMID->SetTextureParameterValue(TEXT("BrightTable"), BrightTex);
-	LensMID->SetTextureParameterValue(TEXT("NearBrightTable"), NearBrightTex);
+	// The view from inside (stage 3): a post-process, at no weight until the camera rides in (StartRide).
+	if (UMaterialInterface* PPMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Slonk/Materials/M_PP_Wormhole.M_PP_Wormhole")))
+	{
+		PPMID = UMaterialInstanceDynamic::Create(PPMat, this);
+		InsideView = NewObject<UPostProcessComponent>(this, TEXT("WormholeInsideView"));
+		InsideView->SetupAttachment(GetRootComponent());
+		InsideView->bUnbound = true;
+		InsideView->BlendWeight = 1.f;
+		InsideView->Priority = 11.f;
+		InsideView->Settings.WeightedBlendables.Array.Add(FWeightedBlendable(0.f, PPMID));
+		InsideView->RegisterComponent();
+	}
+	SetScalarAll(TEXT("HalfA"), (float)Shape.HalfLength());
+	SetScalarAll(TEXT("LensM"), Shape.Shape == EWormholeShape::Ellis ? -1.f : (float)Shape.M);
+	SetTextureAll(TEXT("GHTable"), GHTex);
+	SetTextureAll(TEXT("FTable"), FTex);
+	SetTextureAll(TEXT("BrightTable"), BrightTex);
+	SetTextureAll(TEXT("NearBrightTable"), NearBrightTex);
 	LensMID->SetScalarParameterValue(TEXT("LensRadius"), LensRadiusRho);
-	LensMID->SetScalarParameterValue(TEXT("FarSeed"), FarSeed());
+	SetScalarAll(TEXT("FarSeed"), FarSeed());
 	// The galaxy as the far mouth sees it (StarField.ush): its centre 26,000 light-years from the Sun toward Sagittarius,
 	// seen from there in the galaxy's plane, its bulge brighter or fainter by the square of how far off it is.
 	if (const AWormholeMouth* T = Twin.Get())
@@ -160,15 +175,49 @@ void AWormholeMouth::MakeTables()
 		const FVector ToCentre = Sun + HomeCentre * 26000.0 * WhMouthLyCm - T->GetActorLocation();
 		const FVector InPlane = (ToCentre - Pole * FVector::DotProduct(ToCentre, Pole)).GetSafeNormal();
 		const double Bulge = FMath::Clamp(FMath::Square(26000.0 * WhMouthLyCm / FMath::Max(ToCentre.Size(), 1.0)), 0.05, 20.0);
-		LensMID->SetVectorParameterValue(TEXT("FarCentre"), FLinearColor((float)InPlane.X, (float)InPlane.Y, (float)InPlane.Z, 0.f));
-		LensMID->SetScalarParameterValue(TEXT("FarBulge"), (float)Bulge);
+		SetVectorAll(TEXT("FarCentre"), FLinearColor((float)InPlane.X, (float)InPlane.Y, (float)InPlane.Z, 0.f));
+		SetScalarAll(TEXT("FarBulge"), (float)Bulge);
 	}
 	// The far side's sky, about the twin: the rows of the map a direction here goes to there by.
 	const FVector X = ToTwin(FVector::XAxisVector), Y = ToTwin(FVector::YAxisVector), Z = ToTwin(FVector::ZAxisVector);
-	LensMID->SetVectorParameterValue(TEXT("FarRow0"), FLinearColor((float)X.X, (float)Y.X, (float)Z.X, 0.f));
-	LensMID->SetVectorParameterValue(TEXT("FarRow1"), FLinearColor((float)X.Y, (float)Y.Y, (float)Z.Y, 0.f));
-	LensMID->SetVectorParameterValue(TEXT("FarRow2"), FLinearColor((float)X.Z, (float)Y.Z, (float)Z.Z, 0.f));
+	SetVectorAll(TEXT("FarRow0"), FLinearColor((float)X.X, (float)Y.X, (float)Z.X, 0.f));
+	SetVectorAll(TEXT("FarRow1"), FLinearColor((float)X.Y, (float)Y.Y, (float)Z.Y, 0.f));
+	SetVectorAll(TEXT("FarRow2"), FLinearColor((float)X.Z, (float)Y.Z, (float)Z.Z, 0.f));
 	Lens->SetVisibility(true);
+}
+
+void AWormholeMouth::SetScalarAll(FName Name, float Value)
+{
+	if (LensMID) { LensMID->SetScalarParameterValue(Name, Value); }
+	if (PPMID) { PPMID->SetScalarParameterValue(Name, Value); }
+}
+
+void AWormholeMouth::SetVectorAll(FName Name, const FLinearColor& Value)
+{
+	if (LensMID) { LensMID->SetVectorParameterValue(Name, Value); }
+	if (PPMID) { PPMID->SetVectorParameterValue(Name, Value); }
+}
+
+void AWormholeMouth::SetTextureAll(FName Name, UTexture* Value)
+{
+	if (LensMID) { LensMID->SetTextureParameterValue(Name, Value); }
+	if (PPMID) { PPMID->SetTextureParameterValue(Name, Value); }
+}
+
+void AWormholeMouth::StartRide(double FromL, double ToL, double Seconds)
+{
+	bRiding = true;
+	RideFrom = FromL;
+	RideTo = ToL;
+	RideSeconds = FMath::Max(Seconds, 0.0);
+	RideAge = 0.0;
+	RideL = FromL;
+	RideRadial = RelCam.IsNearlyZero() ? FVector::ZAxisVector : RelCam.GetSafeNormal();
+}
+
+void AWormholeMouth::StopRide()
+{
+	bRiding = false;
 }
 
 float AWormholeMouth::FarSeed() const
@@ -237,8 +286,8 @@ void AWormholeMouth::FindBright(UDistantStarsComponent* Sky)
 	const int32 NNear = PackBright(NearLooks, NearBrightTex, Sky);
 	if (LensMID)
 	{
-		LensMID->SetScalarParameterValue(TEXT("BrightCount"), (float)NFar);
-		LensMID->SetScalarParameterValue(TEXT("NearBrightCount"), (float)NNear);
+		SetScalarAll(TEXT("BrightCount"), (float)NFar);
+		SetScalarAll(TEXT("NearBrightCount"), (float)NNear);
 	}
 }
 
@@ -264,7 +313,7 @@ void AWormholeMouth::UpdateNearCapture(float DeltaSeconds, double CamRadii)
 		NearCapture->ShowFlags.SetTemporalAA(false);
 		NearCapture->ShowFlags.SetMotionBlur(false);
 		NearCapture->RegisterComponent();
-		LensMID->SetTextureParameterValue(TEXT("NearCube"), NearCube);
+		SetTextureAll(TEXT("NearCube"), NearCube);
 		NearCaptureTimer = 0.f;
 	}
 	NearCaptureTimer -= DeltaSeconds;
@@ -278,8 +327,8 @@ void AWormholeMouth::UpdateNearCapture(float DeltaSeconds, double CamRadii)
 	for (TActorIterator<APawn> It(GetWorld()); It; ++It) { NearCapture->HiddenActors.Add(*It); }
 	NearCapture->SetWorldLocation(GetActorLocation());
 	NearCapture->CaptureSceneDeferred();
-	LensMID->SetScalarParameterValue(TEXT("NearCubeOn"), 1.f);
-	LensMID->SetScalarParameterValue(TEXT("NearCubeTexel"), (float)(UE_DOUBLE_HALF_PI / FMath::Max(NearCube->SizeX, 1)));
+	SetScalarAll(TEXT("NearCubeOn"), 1.f);
+	SetScalarAll(TEXT("NearCubeTexel"), (float)(UE_DOUBLE_HALF_PI / FMath::Max(NearCube->SizeX, 1)));
 }
 
 void AWormholeMouth::StageWorld(const APlanetBody* World, const FVector& TwinLoc, const FVector& Stage)
@@ -358,7 +407,7 @@ void AWormholeMouth::UpdateFarStage(float DeltaSeconds, double CamRadii)
 	}
 	if (Staged.Num() == 0)
 	{
-		LensMID->SetScalarParameterValue(TEXT("FarCubeOn"), 0.f);
+		SetScalarAll(TEXT("FarCubeOn"), 0.f);
 		return;
 	}
 	// Lit by their own star, as the level's sun light would light them there.
@@ -406,14 +455,14 @@ void AWormholeMouth::UpdateFarStage(float DeltaSeconds, double CamRadii)
 		FarCapture->ShowFlags.SetAtmosphere(false);
 		FarCapture->ShowFlags.SetFog(false);
 		FarCapture->RegisterComponent();
-		LensMID->SetTextureParameterValue(TEXT("FarCube"), FarCube);
+		SetTextureAll(TEXT("FarCube"), FarCube);
 	}
 	FarCapture->ShowOnlyComponents.Reset();
 	for (UStaticMeshComponent* P : StageParts) { FarCapture->ShowOnlyComponents.Add(P); }
 	FarCapture->SetWorldLocation(Stage);
 	FarCapture->CaptureSceneDeferred();
-	LensMID->SetScalarParameterValue(TEXT("FarCubeOn"), 1.f);
-	LensMID->SetScalarParameterValue(TEXT("FarCubeTexel"), (float)(UE_DOUBLE_HALF_PI / FMath::Max(FarCube->SizeX, 1)));
+	SetScalarAll(TEXT("FarCubeOn"), 1.f);
+	SetScalarAll(TEXT("FarCubeTexel"), (float)(UE_DOUBLE_HALF_PI / FMath::Max(FarCube->SizeX, 1)));
 }
 
 void AWormholeMouth::Tick(float DeltaSeconds)
@@ -436,9 +485,24 @@ void AWormholeMouth::Tick(float DeltaSeconds)
 	if (LensMID)
 	{
 		LensMID->SetVectorParameterValue(TEXT("RelCam"), FLinearColor((float)RelCam.X, (float)RelCam.Y, (float)RelCam.Z, 0.f));
-		LensMID->SetScalarParameterValue(TEXT("TestSky"), bTestSky ? 1.f : 0.f);
-		LensMID->SetScalarParameterValue(TEXT("NearDebug"), (float)NearDebug);
+		SetScalarAll(TEXT("TestSky"), bTestSky ? 1.f : 0.f);
+		SetScalarAll(TEXT("NearDebug"), (float)NearDebug);
 	}
+	// The ride: the view from proper distance RideL along the wormhole, eased from one end of the ride to the other.
+	if (bRiding)
+	{
+		RideAge += DeltaSeconds;
+		const double U = RideSeconds > 0.0 ? FMath::Clamp(RideAge / RideSeconds, 0.0, 1.0) : 1.0;
+		RideL = FMath::Lerp(RideFrom, RideTo, U * U * (3.0 - 2.0 * U));
+	}
+	if (PPMID && InsideView)
+	{
+		PPMID->SetScalarParameterValue(TEXT("CamL"), (float)RideL);
+		PPMID->SetVectorParameterValue(TEXT("CamRadial"), FLinearColor((float)RideRadial.X, (float)RideRadial.Y, (float)RideRadial.Z, 0.f));
+		for (FWeightedBlendable& B : InsideView->Settings.WeightedBlendables.Array) { if (B.Object == PPMID) { B.Weight = bRiding ? 1.f : 0.f; } }
+	}
+	// The inside view draws over all the lens would, so the lens is left out while riding.
+	if (LensMID) { Lens->SetVisibility(!bRiding); }
 	UpdateNearCapture(DeltaSeconds, RelCam.Size());
 	UpdateFarStage(DeltaSeconds, RelCam.Size());
 	BrightTimer -= DeltaSeconds;
@@ -482,5 +546,7 @@ bool AWormholeMouth::ExportPose(const FString& Path) const
 	S += FString::Printf(TEXT("glue %.9f %.9f %.9f\n"), F.X, F.Y, F.Z);
 	S += FString::Printf(TEXT("shape %d %.9f %.9f\n"), Shape.Shape == EWormholeShape::Ellis ? 1 : 0, 2.0 * Shape.HalfLength(), Shape.M * FWormholeMetric::WidthOverMass());
 	S += FString::Printf(TEXT("mouth %s\n"), bIsA ? TEXT("A") : TEXT("B"));
+	// (Riding: the camera at proper distance ell along the wormhole, its direction about the mouth the ride's.)
+	if (bRiding) { S += FString::Printf(TEXT("ell %.9f\nradial %.9f %.9f %.9f\n"), RideL, RideRadial.X, RideRadial.Y, RideRadial.Z); }
 	return FFileHelper::SaveStringToFile(S, *Path);
 }

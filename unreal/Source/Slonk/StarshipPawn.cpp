@@ -2679,6 +2679,20 @@ void AStarshipPawn::ProcessDebugCommand()
 		{
 			for (AWormholeMouth* M : Mouths) { M->bTestSky = ArgStr(2) == TEXT("test"); }
 		}
+		else if (Sub == TEXT("ride") && MouthA)
+		{
+			// wormhole ride <L> | ride <L from> <L to> <seconds> | ride off: the view from inside (stage 3, nothing moves):
+			// the camera taken to proper distance L along the wormhole in throat radii (+ on A's side, out past its mouth;
+			// 0 the throat's middle; - on B's), looking as it looks, its direction about A kept.
+			// (Its word by name: Slonk.Fauna.WatchGoto reads this file for fauna watch's own off.)
+			const FString How = ArgStr(2);
+			if (How == TEXT("off")) { MouthA->StopRide(); }
+			// (ride here: where the camera truly is, outside the mouth: the inside view should then draw what the lens does.)
+			else if (How == TEXT("here")) { const double L = MouthA->Shape.LOfR(FMath::Max(MouthA->GetRelCam().Size(), 1.0)); MouthA->StartRide(L, L, 0.0); }
+			else if (Args.IsValidIndex(4)) { MouthA->StartRide(Arg(2, 6.f), Arg(3, -6.f), Arg(4, 10.f)); }
+			else { MouthA->StartRide(Arg(2, 0.f), Arg(2, 0.f), 0.0); }
+			UE_LOG(LogTemp, Log, TEXT("Wormhole ride: %s"), MouthA->IsRiding() ? *FString::Printf(TEXT("from %.3f to %.3f throat radii along it"), Arg(2, 0.f), Args.IsValidIndex(4) ? Arg(3, -6.f) : Arg(2, 0.f)) : TEXT("off"));
+		}
 		else if (Sub == TEXT("near"))
 		{
 			// wormhole near cube|sky|both: this side's light bent in from off the screen from the near cube alone (the
