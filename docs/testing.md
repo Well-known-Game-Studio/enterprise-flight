@@ -178,7 +178,39 @@ shuttle), the panels, the HUD. They are the smoke suite for a round: `crewtest.p
 the small MCP helper they share, and a runner that starts the editor, waits for the MCP port, runs each script and
 greps the log for the expected lines, so a round can be smoke-tested with one command.
 
-## 3. Continuous integration
+## 3. Performance: the terrain benchmark (`tools/perf/`)
+
+`tools/perf/terrain_bench.sh <tag> [fixed|real] [runs]` flies `tools/perf/terrain_flight.txt` in the game (the editor's
+`-game`, offscreen at 1920×1080) on one world, seed 5. The flight has six phases:
+- **Arrive:** the first 15 s at 400 km;
+- **Orbit:** a camera swing;
+- **Descent:** a 60 s glide to 2 km;
+- **LowFlight:** 60 s at 500 m and about 250 m/s, looking back halfway;
+- **FastFlight:** 30 s at 2 km and about 2 km/s;
+- **Ground:** a crew member beamed down, turning a full circle.
+
+The script marks each phase with `perf begin <phase>`, and `perf report` writes them all out (`SlonkPerf.h`). While a
+phase is open the game keeps:
+- each frame's wall, game, render, RHI and GPU times;
+- each chunk build's time on its worker, by depth and by stage;
+- its wait from the first ask to landing on screen, split into the wait for a launch slot, for a worker and for an
+  upload;
+- the game thread's time in the terrain's update and in applying each chunk;
+- each update's chunk counts, uploads, flips and detail debt (chunks drawn coarser than wanted because their
+  children are still building).
+
+The same phases are regions in an Unreal Insights trace and in a CSV capture. The script exports the trace's timers
+headlessly, phase by phase, for every thread, for the game thread and for the GPU. `tools/perf/summarize.py` turns
+all of it into `Saved/PerfBench/<tag>/summary.md`: the median of the runs, set against another tag's with
+`BASELINE=`.
+- **`fixed`** (the default) runs with `-benchmark -fps=60`: every run flies the same frames, for comparing cost.
+- **`real`** runs on the game's own clock: for how long the ground takes to catch up, as a player sees it.
+- **`EXEC="cvar value;..."`** runs console commands first, for an A/B.
+
+The script copies the save slots aside and puts them back afterwards. It also refuses to start while a Slonk editor
+is up.
+
+## 4. Continuous integration
 
 Building the editor module takes minutes and needs the engine installed, so hosted runners are out for now. A
 self-hosted runner on the development Mac can run `Build.sh SlonkEditor Mac Development` and `tools/run_tests.sh`

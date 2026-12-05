@@ -243,6 +243,11 @@ private:
 		SlonkScatter::FChunkScatter Scatter;
 		/** Its fauna, apart from the scatter (whose every piece the build CRCs hash): the mote clouds. */
 		SlonkScatter::FChunkFauna Fauna;
+		/** For the benchmark flights (SlonkPerf): when the build started on its worker (FPlatformTime seconds), how long
+		 *  it took there, and each stage's share of that (SlonkChunkStage in the .cpp). */
+		double StartedAt = 0.0;
+		double BuildSec = 0.0;
+		double StageSec[8] = {};
 	};
 	struct FNode
 	{
@@ -260,6 +265,11 @@ private:
 		UDynamicMeshComponent* Mesh = nullptr;
 		bool bReady = false;
 		bool bBuilding = false;
+		/** For the benchmark flights: the last update that asked for its build, when the run of updates asking for it
+		 *  began (FPlatformTime seconds; negative while none is asking), and when its build was launched. */
+		uint32 LastRequested = 0;
+		double RequestedAt = -1.0;
+		double LaunchedAt = 0.0;
 		/** Its children are what is drawn (it was split): it merges again only further off than it split (SplitHysteresis). */
 		bool bSplitShown = false;
 		TSharedPtr<FBuildResult, ESPMode::ThreadSafe> Result;
@@ -294,7 +304,8 @@ private:
 	void Select(FNode& N, const FVector& CamLocal, double CamDist, const FVector& CamDir, double HorizonCos);
 	void RequestBuild(FNode& N, double Priority);
 	void LaunchBuilds();
-	void CollectFinished();
+	/** Applies the finished builds, up to MaxUploadsPerUpdate: how many it applied. */
+	int32 CollectFinished();
 	void ApplyResult(FNode& N);
 	void ShowNode(FNode& N, bool bShow);
 	/** The chunk's mesh and its rocks together. */
@@ -407,6 +418,10 @@ private:
 	int32 PendingBuilds = 0;
 	int32 DeepestVisible = 0;
 	int32 ParkedChunks = 0;
+	/** This update's: the chunks and sets shown or hidden, and the chunks drawn coarser than wanted (split, but their
+	 *  children not all built yet), for the benchmark flights. */
+	int32 FlipsThisUpdate = 0;
+	int32 DetailDebt = 0;
 	FVector LastCamLocal = FVector::ZeroVector;
 	FVector PawnLocal = FVector::ZeroVector;
 };

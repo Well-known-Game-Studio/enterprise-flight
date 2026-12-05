@@ -1,0 +1,111 @@
+#!/bin/bash
+# The terrain benchmark (docs/research/terrain-rendering.md, section 6): flies tools/perf/terrain_flight.txt in the game
+# and summarizes what it measured, phase by phase, with tools/perf/summarize.py.
+#
+#   tools/perf/terrain_bench.sh <tag> [fixed|real] [runs]
+#
+#   fixed  (the default) -benchmark -fps=60: every frame is a 60th of a second of the game's time however long it takes,
+#          so each run flies the same frames; for the cost of a frame and of a chunk.
+#   real   the game's own clock: for how long the ground takes to catch up (latency, queue, detail debt) as a player sees.
+#   runs   how many times to fly it (3 by default); the summary takes the median of the runs' medians.
+#
+# Environment:
+#   EXEC="slonk.Planet.HoldSpin 1;r.Shadow.Virtual.Cache 0"  console commands run before the flight (an A/B)
+#   TRACE=0   no Unreal Insights trace (nor its export);  CSV=0  no CSV profiler capture
+#   BASELINE=<a tag's directory>  the summary compares against that run's
+#   RES=1920x1080  the offscreen resolution
+#
+# Writes Saved/PerfBench/<tag>/run<N>/ (report.json, game.log, flight.utrace, timers_<phase>.csv, the CSV capture) and
+# Saved/PerfBench/<tag>/summary.md. Windows (Git Bash); the game is the editor's -game, as the captures are.
+#
+# The game writes the player's save slots as it runs: they are copied aside first and put back after (any slot the run
+# made is removed), and the run refuses to start while a Slonk editor or game is up (it locks the module's DLL).
+set -u
+HERE=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$HERE/../.." && pwd)
+U="$ROOT/unreal"
+PROJ="$U/Slonk.uproject"
+UE="${UE_ROOT:-C:/Program Files/Epic Games/UE_5.8}"
+EDITOR="$UE/Engine/Binaries/Win64/UnrealEditor.exe"
+INSIGHTS="$UE/Engine/Binaries/Win64/UnrealInsights.exe"
+PY="$UE/Engine/Binaries/ThirdParty/Python3/Win64/python.exe"
+TAG=${1:?usage: terrain_bench.sh <tag> [fixed|real] [runs]}
+MODE=${2:-fixed}
+RUNS=${3:-3}
+RES=${RES:-1920x1080}
+TRACE=${TRACE:-1}
+CSV=${CSV:-1}
+OUT="$U/Saved/PerfBench/$TAG"
+SG="$U/Saved/SaveGames"
+PHASES="Arrive,Orbit,Descent,LowFlight,FastFlight,Ground"
+win() { cygpath -w "$1"; }
+
+# A run's trace, its timers by phase exported headless: every thread, the game thread and the render thread. (The
+# export's file names take forward slashes: Insights reads a backslash in them as an escape.)
+export_timers() {
+  local RD=$1 M
+  [ -f "$RD/flight.utrace" ] || return 0
+  M=$(cygpath -m "$RD")
+  : > "$RD/insights.txt"
+  for spec in "timers *" "game GameThread" "render RenderThread*"; do
+    read -r name threads <<< "$spec"
+    printf 'TimingInsights.ExportTimerStatistics "%s/%s_{region}.csv" -threads=%s -timers=* -region=%s -sortBy=TotalInclusiveTime\n' "$M" "$name" "$threads" "$PHASES" >> "$RD/insights.txt"
+  done
+  timeout 900 "$INSIGHTS" "-OpenTraceFile=$(win "$RD/flight.utrace")" -NoUI -AutoQuit "-ABSLOG=$(win "$RD/insights.log")" "-ExecOnAnalysisCompleteCmd=@=$(win "$RD/insights.txt")" > /dev/null 2>&1
+  echo "$TAG $(basename "$RD"): $(ls "$RD"/timers_*.csv 2>/dev/null | wc -l) phases' timers exported"
+}
+# (EXPORT_ONLY=1: export the existing runs' traces again and summarize, flying nothing.)
+if [ "${EXPORT_ONLY:-0}" = 1 ]; then
+  for RD in "$OUT"/run*; do export_timers "$RD"; done
+  "$PY" -I "$HERE/summarize.py" "$OUT" ${BASELINE:+--baseline "$BASELINE"} > "$OUT/summary.md" && echo "$TAG: summary in $OUT/summary.md"
+  exit 0
+fi
+
+if powershell -NoProfile -Command "if (Get-CimInstance Win32_Process -Filter \"Name = 'UnrealEditor.exe'\" | Where-Object { \$_.CommandLine -like '*Slonk.uproject*' }) { exit 1 }"; then :; else
+  echo "$TAG: a Slonk editor or game is running; close it first"; exit 3; fi
+mkdir -p "$OUT"
+printf 'mode %s, %s runs, %s, EXEC="%s", %s\n' "$MODE" "$RUNS" "$RES" "${EXEC:-}" "$(git -C "$ROOT" rev-parse --short HEAD)" > "$OUT/settings.txt"
+
+# The save slots, aside.
+BK="$OUT/saves_backup"; rm -rf "$BK"; mkdir -p "$BK" "$SG"
+cp "$SG"/*.sav "$BK/" 2>/dev/null
+SUMS=$(cd "$BK" && md5sum *.sav 2>/dev/null)
+restore_saves() {
+  for f in "$SG"/*.sav; do [ -e "$f" ] || continue; [ -f "$BK/$(basename "$f")" ] || rm -f "$f"; done
+  cp "$BK"/*.sav "$SG/" 2>/dev/null
+  if [ "$(cd "$SG" && md5sum *.sav 2>/dev/null)" = "$SUMS" ]; then echo "$TAG: save slots restored and verified"; else echo "$TAG: SAVE SLOTS NOT RESTORED CLEANLY: the copies are in $BK"; fi
+}
+trap restore_saves EXIT
+
+W=${RES%x*}; H=${RES#*x}
+for ((r = 1; r <= RUNS; r++)); do
+  RD="$OUT/run$r"; rm -rf "$RD"; mkdir -p "$RD"
+  # The flight, with the A/B's commands first, the report into the run's directory and, without CSV, no capture.
+  {
+    echo "wait 2"
+    IFS=';' read -ra CMDS <<< "${EXEC:-}"
+    for c in "${CMDS[@]}"; do [ -n "${c// }" ] && echo "exec $c"; done
+    while IFS= read -r l; do
+      l=${l%$'\r'}
+      if [ "$l" = "perf report" ]; then echo "perf report $(win "$RD/report.json")"
+      elif [ "$CSV" = 0 ] && [[ $l == "exec csvprofile"* ]]; then :
+      else echo "$l"; fi
+    done < "$HERE/terrain_flight.txt"
+  } > "$RD/flight.txt"
+  ARGS=(-game -RenderOffscreen "-ResX=$W" "-ResY=$H" -ForceRes -NoSound -unattended -ModelContextProtocolPort=8097 "-log=PerfBench_${TAG}_$r.log" "-SlonkScript=$(win "$RD/flight.txt")")
+  [ "$MODE" = fixed ] && ARGS+=(-benchmark -fps=60)
+  # (No gpu channel: Insights 5.8's analysis crashed on this flight's GPU timestamps. The CSV capture has every GPU pass.)
+  [ "$TRACE" != 0 ] && ARGS+=(-trace=cpu,frame,region,counters "-tracefile=$(win "$RD/flight.utrace")")
+  [ "$CSV" != 0 ] && ARGS+=(-csvGpuStats)
+  rm -f "$U/Saved/Profiling/CSV"/*.csv 2>/dev/null
+  echo "$TAG run $r: flying ($MODE)"
+  START=$(date +%s)
+  timeout 1500 "$EDITOR" "$(win "$PROJ")" "${ARGS[@]}" > /dev/null 2>&1
+  echo "$TAG run $r: game exit $? after $(( $(date +%s) - START )) s"
+  cp "$U/Saved/Logs/PerfBench_${TAG}_$r.log" "$RD/game.log" 2>/dev/null
+  mv "$U/Saved/Profiling/CSV"/*.csv "$RD/" 2>/dev/null
+  [ -f "$RD/report.json" ] || echo "$TAG run $r: NO REPORT (see $RD/game.log)"
+  [ "$TRACE" != 0 ] && export_timers "$RD"
+done
+
+"$PY" -I "$HERE/summarize.py" "$OUT" ${BASELINE:+--baseline "$BASELINE"} > "$OUT/summary.md" && echo "$TAG: summary in $OUT/summary.md"
