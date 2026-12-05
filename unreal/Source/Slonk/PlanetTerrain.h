@@ -202,6 +202,11 @@ struct FPlanetTerrainSample
 	 *  plain by the sea. 0 on a world without a land model, and in the water. */
 	float Bank = 0.f;
 	float Marsh = 0.f;
+	/** By the land model's coasts: 0..1, how sheltered from the sea's waves the shore is (an estuary's funnel, a delta: no
+	 *  beach there, SlonkTerrain::BeachAt); and 0..1, how salt the water beside it is (an estuary's, the sea's along a
+	 *  delta's front), which makes its reeds salt marsh and its bank woods mangroves where it is warm. 0 without a model. */
+	float Sheltered = 0.f;
+	float Brackish = 0.f;
 	/** The land model's nearest river channel, where one is near: how far across it, signed, in its half-widths, and its stem
 	 *  (FLandWater::RiverS, RiverStem; 1e4 and 0 where none is). The chunks hand them to the material, which draws the river
 	 *  from them between the points, so it is had as far off as it is seen, and its banks are not the mesh's steps. */

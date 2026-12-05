@@ -1571,7 +1571,7 @@ uint32 UPlanetTerrainComponent::ChunkBuildCrcForTest(const FPlanetTerrainParams&
 		for (int32 L = 0; L < A->NumUVLayers(); ++L)
 		{
 			const FDynamicMeshUVOverlay* UV = A->GetUVLayer(L);
-			// (The land model's rivers' layers (UV4, UV5) only where they carry one: a chunk with none builds as it did before
+			// (The land model's layers (UV4, UV5: its rivers; UV6: its coasts) only where they carry one: a chunk with none builds as it did before
 			// they were added.)
 			if (L >= 4)
 			{
@@ -1868,6 +1868,82 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 				OutHeightCm = S.HeightCm;
 				UE_LOG(LogTemp, Log, TEXT("Land water: the nearest reeds, %.0f km off, by %s, at dir:%.6f,%.6f,%.6f"), FMath::Acos(FMath::Clamp(FVector::DotProduct(D, From), -1.0, 1.0)) * Params.RadiusCm / 1.0e5,
 					bLake ? TEXT("a fresh lake") : TEXT("a gently running river"), D.X, D.Y, D.Z);
+				return true;
+			}
+		}
+		return false;
+	}
+	// By the coasts: the nearest salt marsh (the marsh's ground a half and more where its water is a third salt and more, no
+	// mangroves there), mangroves (their chance a half and more) or a beach (seven tenths of its ground sand and more), on
+	// land. The marsh and the mangroves about an estuary's funnel (out to twice its mouth's width from where it narrows to a
+	// third), a beach on a line from a coastal cell's middle to its sea's, every 25 m; the forty such nearest, out of the polar
+	// snow and in sunlight where a sun is given, looked at in turn.
+	if (Kind.ToLower() == TEXT("saltmarsh") || Kind.ToLower() == TEXT("mangroves") || Kind.ToLower() == TEXT("beach"))
+	{
+		if (!Params.Land.IsValid() || !Params.Land->HasWater()) { return false; }
+		const FLandModel& L = *Params.Land;
+		const FString K = Kind.ToLower();
+		const bool bBeach = K == TEXT("beach");
+		const FVector From = NearDir.IsNearlyZero() ? FVector::ZAxisVector : NearDir.GetSafeNormal();
+		const FVector Sun = SunDirLocal.GetSafeNormal();
+		const int32 NN = L.N * L.N;
+		const double CellCm = Params.RadiusCm * UE_DOUBLE_PI / (2.0 * L.N);
+		auto CellD = [&L, NN](int32 C) { return L.CellDir(C / NN, C % L.N, (C % NN) / L.N); };
+		// (Each candidate: where to look from, and the points to look at.)
+		struct FCand { double Key; FVector At, Toward; double Reach; };
+		TArray<FCand> Cands;
+		if (bBeach)
+		{
+			for (int32 C = 0; C < L.Delta.Num(); ++C)
+			{
+				if (L.Surface[C] <= 0.f || L.Lake[C] >= 5.f) { continue; }
+				int32 Sea = -1;
+				for (int32 k = 0; k < 8 && Sea < 0; ++k) { const int32 X = L.Neighbour(C, k); if (X >= 0 && L.Surface[X] <= 0.f) { Sea = X; } }
+				if (Sea < 0) { continue; }
+				const FVector D = CellD(C);
+				if ((!Sun.IsNearlyZero() && FVector::DotProduct(D, Sun) < 0.3) || FMath::Abs(D.Z) > 0.7) { continue; }
+				Cands.Add({ -FVector::DotProduct(D, From), D, CellD(Sea), 0.0 });
+			}
+		}
+		else
+		{
+			for (int32 i = 0; i < L.MouthCells.Num(); ++i)
+			{
+				const uint32 Rec = L.MouthRecords[i];
+				if (((Rec >> 30) & 3) != 2) { continue; }
+				const int32 C = L.MouthCells[i];
+				const double Wm = ((Rec >> 16) & 0x3FFF) * 1.0e3, Tc = ((Rec >> 8) & 0xFF) / 255.0, Lc = (Rec & 0xFF) * 2.5e4;
+				const FVector At = L.RiverPoint(C, FMath::Max(Tc - Lc / FMath::Max(L.RiverReachCm(C), 1.0), 0.0));
+				if ((!Sun.IsNearlyZero() && FVector::DotProduct(At, Sun) < 0.3) || FMath::Abs(At.Z) > 0.7) { continue; }
+				Cands.Add({ -FVector::DotProduct(At, From), At, At, 2.0 * Wm });
+			}
+		}
+		Cands.Sort([](const FCand& A, const FCand& B) { return A.Key < B.Key; });
+		for (int32 i = 0; i < FMath::Min(Cands.Num(), 40); ++i)
+		{
+			const FCand& Cd = Cands[i];
+			TArray<FVector> Try;
+			if (bBeach)
+			{
+				const FVector Way = (Cd.Toward - Cd.At).GetSafeNormal();
+				for (double s = 0.0; s <= CellCm; s += 2500.0) { Try.Add((Cd.At + Way * (s / Params.RadiusCm)).GetSafeNormal()); }
+			}
+			else
+			{
+				const FVector E1 = FVector::CrossProduct(Cd.At, FMath::Abs(Cd.At.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector).GetSafeNormal(), E2 = FVector::CrossProduct(Cd.At, E1);
+				for (int32 r = 1; r <= 8; ++r) { for (int32 a = 0; a < 32; ++a) { const double Ang = UE_DOUBLE_TWO_PI * a / 32.0; Try.Add((Cd.At + (E1 * FMath::Cos(Ang) + E2 * FMath::Sin(Ang)) * (r / 8.0 * Cd.Reach / Params.RadiusCm)).GetSafeNormal()); } }
+			}
+			for (const FVector& D : Try)
+			{
+				const FPlanetTerrainSample S = SlonkTerrain::Sample(Params, D, 500.0);
+				if (S.bWater) { continue; }
+				double Trees = 0.0, Reeds = 0.0, Mangroves = 0.0, Beach = 0.0;
+				SlonkScatter::PlantsOfSample(Params, D, S, Trees, Reeds, &Mangroves, &Beach);
+				const bool bOk = bBeach ? Beach >= 0.7 : K == TEXT("mangroves") ? Mangroves >= 0.5 : (S.Marsh >= 0.5f && S.Brackish >= 0.33f && Mangroves < 0.05);
+				if (!bOk) { continue; }
+				OutDir = D;
+				OutHeightCm = S.HeightCm;
+				UE_LOG(LogTemp, Log, TEXT("Land water: the nearest %s, %.0f km off, at dir:%.6f,%.6f,%.6f"), *K, FMath::Acos(FMath::Clamp(FVector::DotProduct(D, From), -1.0, 1.0)) * Params.RadiusCm / 1.0e5, D.X, D.Y, D.Z);
 				return true;
 			}
 		}
@@ -2319,7 +2395,7 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 
 	TUniquePtr<FDynamicMesh3> M = MakeUnique<FDynamicMesh3>();
 	M->EnableAttributes();
-	M->Attributes()->SetNumUVLayers(6);
+	M->Attributes()->SetNumUVLayers(7);
 	M->Attributes()->EnablePrimaryColors();
 	FDynamicMeshNormalOverlay* NO = M->Attributes()->PrimaryNormals();
 	FDynamicMeshUVOverlay* UV0 = M->Attributes()->GetUVLayer(0);
@@ -2328,12 +2404,13 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 	FDynamicMeshUVOverlay* UV3 = M->Attributes()->GetUVLayer(3);
 	FDynamicMeshUVOverlay* UV4 = M->Attributes()->GetUVLayer(4);
 	FDynamicMeshUVOverlay* UV5 = M->Attributes()->GetUVLayer(5);
+	FDynamicMeshUVOverlay* UV6 = M->Attributes()->GetUVLayer(6);
 	FDynamicMeshColorOverlay* CO = M->Attributes()->PrimaryColors();
 
 	const int32 GW = Steps + 1;
 	TArray<int32> Vid; Vid.SetNumUninitialized(GW * GW);
 	TArray<FVector3f> Normals; Normals.SetNumUninitialized(GW * GW);
-	auto AddVert = [&](const FVector& Pv, const FVector3f& Nv, const FVector2f& A, const FVector2f& B, const FVector2f& C, const FVector2f& D, const FVector2f& E, const FVector2f& F, const FVector4f& Col)
+	auto AddVert = [&](const FVector& Pv, const FVector3f& Nv, const FVector2f& A, const FVector2f& B, const FVector2f& C, const FVector2f& D, const FVector2f& E, const FVector2f& F, const FVector2f& Gc, const FVector4f& Col)
 	{
 		const int32 V = M->AppendVertex(Pv);
 		NO->AppendElement(Nv);
@@ -2343,6 +2420,7 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 		UV3->AppendElement(D);
 		UV4->AppendElement(E);
 		UV5->AppendElement(F);
+		UV6->AppendElement(Gc);
 		CO->AppendElement(Col);
 		return V;
 	};
@@ -2401,7 +2479,7 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 			// alone, the sea's and a lake's from the colour's green.)
 			const bool bInRiver = S.bModelRiver || FMath::Abs(S.RiverS) < 1.f;
 			Vid[j * GW + i] = AddVert(Pos[k], Nf, FVector2f(HeightN, Slope), FVector2f(S.Wet, S.Rock), FVector2f(S.Ice, S.Canyon), FVector2f(P.Geology != EGeology::None ? S.Geo : S.Linea, Cover.IsValidIndex(j * GW + i) ? Cover[j * GW + i] : 0.f),
-				FVector2f(S.RiverS, OneRiver[j * GW + i] ? 1.f : 0.f), FVector2f(S.Salt - (Reeds.IsValidIndex(j * GW + i) ? Reeds[j * GW + i] : 0.f), bInRiver ? 1.f : 0.f),
+				FVector2f(S.RiverS, OneRiver[j * GW + i] ? 1.f : 0.f), FVector2f(S.Salt - (Reeds.IsValidIndex(j * GW + i) ? Reeds[j * GW + i] : 0.f), bInRiver ? 1.f : 0.f), FVector2f(S.Sheltered, S.Brackish),
 				FVector4f(S.Crater, S.bWater && !S.bModelRiver ? 1.f : 0.f, S.Wall, S.Stratum));
 			Bounds += Pos[k];
 		}
@@ -2419,6 +2497,7 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 			UV3->SetTriangle(T, FIndex3i(A, B, C));
 			UV4->SetTriangle(T, FIndex3i(A, B, C));
 			UV5->SetTriangle(T, FIndex3i(A, B, C));
+			UV6->SetTriangle(T, FIndex3i(A, B, C));
 			CO->SetTriangle(T, FIndex3i(A, B, C));
 			Tris.Add(T);
 		}
@@ -2458,7 +2537,7 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 		const int32 i = G % GW, j = G / GW;
 		const int32 k = (j + Margin) * W + (i + Margin);
 		const FVector Pv = M->GetVertex(V) - Dirs[k] * SkirtCm;
-		Lower.Add(AddVert(Pv, Normals[G], UV0->GetElement(V), UV1->GetElement(V), UV2->GetElement(V), UV3->GetElement(V), UV4->GetElement(V), UV5->GetElement(V), CO->GetElement(V)));
+		Lower.Add(AddVert(Pv, Normals[G], UV0->GetElement(V), UV1->GetElement(V), UV2->GetElement(V), UV3->GetElement(V), UV4->GetElement(V), UV5->GetElement(V), UV6->GetElement(V), CO->GetElement(V)));
 	}
 	for (int32 k = 0; k < Loop.Num(); ++k)
 	{

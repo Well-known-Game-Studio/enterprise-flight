@@ -226,6 +226,51 @@ namespace
 		}
 	}
 
+	/**
+	 * A mangrove: a short trunk from 22 up to half the height, standing on arching prop roots that reach the ground a
+	 * quarter to a third of the height out from it, under a low, broad crown of leaf clusters (six, 18 to 30 out, their
+	 * middles 58 to 72 up, flattened to two thirds as deep as they are wide: about 100 across from 42 to 95). Six roots and
+	 * four branches close to, four and two further off, none as the last but the trunk.
+	 */
+	void BuildMangrove(FBuild& B, int32 Lod)
+	{
+		FRandomStream Rng(5519);
+		const FVector Lean(Rng.FRandRange(-2.f, 2.f), Rng.FRandRange(-2.f, 2.f), 0.0);
+		const TArray<FVector> Trunk = { FVector(0.0, 0.0, 20.0), FVector(0.0, 0.0, 36.0) + Lean * 0.5, FVector(0.0, 0.0, 52.0) + Lean };
+		B.Tube(Trunk, { 3.0, 2.6, 2.1 }, Lod == 0 ? 5 : (Lod == 1 ? 4 : 3), 0.0, 0.15, 0.f);
+		// The prop roots: from the trunk's foot and a little up it, arching out and down to the ground.
+		const int32 Roots = Lod == 0 ? 6 : (Lod == 1 ? 4 : 0);
+		for (int32 r = 0; r < Roots; ++r)
+		{
+			const double A = UE_DOUBLE_TWO_PI * (r + Rng.FRandRange(-0.2f, 0.2f)) / Roots, Out = Rng.FRandRange(24.f, 32.f), From = Rng.FRandRange(20.f, 30.f);
+			const FVector Way(FMath::Cos(A), FMath::Sin(A), 0.0);
+			B.Tube({ FVector(0.0, 0.0, From) + Way * 1.5, Way * (Out * 0.55) + FVector(0.0, 0.0, From * 0.75), Way * Out + FVector(0.0, 0.0, -3.0) }, { 1.0, 0.75, 0.55 }, Lod == 0 ? 4 : 3, 0.0, 0.05, 0.f);
+		}
+		const FVector Mass(0.0, 0.0, 66.0);
+		const int32 Clusters = 6;
+		TArray<FVector> Tops;
+		for (int32 c = 0; c < Clusters; ++c)
+		{
+			// (The five about the middle one evenly round it, so the crown is as broad every way.)
+			const double A = UE_DOUBLE_TWO_PI * (FMath::Max(c - 1, 0) + Rng.FRandRange(-0.2f, 0.2f)) / (Clusters - 1);
+			const double Rr = c == 0 ? 0.0 : Rng.FRandRange(18.f, 30.f);
+			Tops.Add(FVector(Rr * FMath::Cos(A), Rr * FMath::Sin(A), c == 0 ? 72.0 : Rng.FRandRange(58.f, 68.f)) + Lean);
+		}
+		const int32 Branches = Lod == 0 ? 4 : (Lod == 1 ? 2 : 0);
+		for (int32 c = 1; c <= Branches; ++c)
+		{
+			const FVector From = Trunk.Last() - FVector(0.0, 0.0, Rng.FRandRange(0.f, 6.f));
+			B.Tube({ From, FMath::Lerp(From, Tops[c], 0.55) + FVector(0.0, 0.0, 3.0), Tops[c] }, { 1.4, 1.0, 0.5 }, Lod == 0 ? 4 : 3, 0.15, 0.5, 0.f);
+		}
+		const int32 Cards = Lod == 0 ? 30 : (Lod == 1 ? 11 : 4);
+		const double Size = Lod == 0 ? 14.0 : (Lod == 1 ? 23.0 : 38.0);
+		for (int32 c = 0; c < Clusters; ++c)
+		{
+			const double R = Rng.FRandRange(18.f, 24.f);
+			Crown(B, Rng, Tops[c], FVector(R, R, R * 0.65), Cards, Size, Mass, (float)c / Clusters);
+		}
+	}
+
 	void BuildConifer(FBuild& B, int32 Lod)
 	{
 		FRandomStream Rng(3307);
@@ -301,7 +346,7 @@ namespace
 		{
 		case EFloraPlan::Tuft: return EFloraClass::Grass;
 		case EFloraPlan::Bush: case EFloraPlan::Reed: return EFloraClass::Shrub;
-		case EFloraPlan::Crown: case EFloraPlan::Tiers: return EFloraClass::Tree;
+		case EFloraPlan::Crown: case EFloraPlan::Tiers: case EFloraPlan::Mangrove: return EFloraClass::Tree;
 		default: return Form.Class;
 		}
 	}
@@ -320,6 +365,8 @@ namespace
 		case EFloraPlan::Tuft: BuildGrass(B, Lod); break;
 		case EFloraPlan::Bush: BuildShrub(B, Lod); break;
 		case EFloraPlan::Reed: BuildReed(B, Lod); break;
+		// The mangrove's far crown a low, broad dome from 42 to 92, 80 across.
+		case EFloraPlan::Mangrove: if (Lod >= 3) { FarCrown(B, 42.0, 62.0, 92.0, 40.0, 5, 0.3); } else { BuildMangrove(B, Lod); } break;
 		// The broadleaf's six clusters (tops 14-22 out at 58-82 up, 16-22 across) make a crown about 80 wide from 45 to
 		// 100; the conifer's tiers a cone from its lowest skirt, drooping to about 8, to its leader at 97.
 		case EFloraPlan::Crown: if (Lod >= 3) { FarCrown(B, 42.0, 68.0, 100.0, 37.0, 4, 0.4); } else { BuildBroadleaf(B, Lod); } break;
@@ -328,14 +375,15 @@ namespace
 		Out = MoveTemp(B.Mesh);
 	}
 
-	/** Every cached mesh of a form no holder holds, but the Earth's (its four and its reeds), out of the cache and the root
-	 *  set. */
+	/** Every cached mesh of a form no holder holds, but the Earth's (its four, its reeds and its mangroves), out of the cache
+	 *  and the root set. */
 	void LetGoUnheldPlants()
 	{
 		TSet<uint32> Kept;
 		for (const TPair<const void*, TSet<uint32>>& H : GHeldForms) { Kept.Append(H.Value); }
 		for (int32 K = 0; K < SlonkPlants::NumKinds; ++K) { Kept.Add(SlonkPlants::EarthForm((EPlant)K).Hash()); }
 		Kept.Add(SlonkFlora::EarthSpecies(SlonkFlora::Slot::Reed).Form.Hash());
+		Kept.Add(SlonkFlora::EarthSpecies(SlonkFlora::Slot::Mangrove).Form.Hash());
 		for (auto It = GPlants.CreateIterator(); It; ++It)
 		{
 			if (Kept.Contains(It.Key())) { continue; }
@@ -376,6 +424,8 @@ double SlonkPlants::CrownWideCm(const FFloraForm& Form)
 	case EFloraPlan::Tiers: return 68.0;
 	// The reeds' clump: stems from a foot 22 round, leaning out, their leaves arching out round them.
 	case EFloraPlan::Reed: return 70.0;
+	// The mangrove's crown about 100 across.
+	case EFloraPlan::Mangrove: return 100.0;
 	default: return SlonkStrangePlants::WideCm(Form);
 	}
 }
@@ -389,6 +439,7 @@ double SlonkPlants::FootRadiusCm(const FFloraForm& Form)
 	case EFloraPlan::Crown: return 4.0;
 	case EFloraPlan::Tiers: return 3.0;
 	case EFloraPlan::Reed: return 22.0;
+	case EFloraPlan::Mangrove: return 30.0;
 	default: return SlonkStrangePlants::FootCm(Form);
 	}
 }
@@ -398,6 +449,7 @@ bool SlonkPlants::TrunkOf(const FFloraForm& Form, FTrunk& Out)
 	// A capsule round a tree's trunk, so the crew walk round it; grass and bushes are walked through.
 	if (Form.Plan == EFloraPlan::Crown) { Out.Radius = 3.0f; Out.Length = 40.f; Out.Centre = FVector(0.0, 0.0, 22.0); return true; }
 	if (Form.Plan == EFloraPlan::Tiers) { Out.Radius = 2.5f; Out.Length = 60.f; Out.Centre = FVector(0.0, 0.0, 32.0); return true; }
+	if (Form.Plan == EFloraPlan::Mangrove) { Out.Radius = 3.0f; Out.Length = 28.f; Out.Centre = FVector(0.0, 0.0, 36.0); return true; }
 	if (Form.IsEarth()) { return false; }
 	return SlonkStrangePlants::TrunkOf(Form, Out);
 }

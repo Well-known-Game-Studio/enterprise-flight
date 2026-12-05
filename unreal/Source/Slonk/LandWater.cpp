@@ -1684,7 +1684,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 		// Each river near it: where it lies across the river's course, and the river there.
 		// (Across: from its channel, which winds; Off: from its course, which does not: its valley follows its course, and its
 		// floodplain is wide enough to hold the channel's winding.)
-		struct FReach { double Across, Off, Level, Wd, Dp, Fade, Coast, FillS, Beyond, LevelHi, LevelLo, ChanFade = 1.0; bool bSoftCut = false; double PlainCm = 0.0, CoastW = 1.0, Signed = 1.0e12; uint16 Stem = 0; FVector2D Away = FVector2D::ZeroVector; double Gentle = 1.0; };
+		struct FReach { double Across, Off, Level, Wd, Dp, Fade, Coast, FillS, Beyond, LevelHi, LevelLo, ChanFade = 1.0; bool bSoftCut = false; double PlainCm = 0.0, CoastW = 1.0, Signed = 1.0e12; uint16 Stem = 0; FVector2D Away = FVector2D::ZeroVector; double Gentle = 1.0, Est = 0.0; };
 		constexpr int32 MaxReaches = 24;
 		FReach Reaches[MaxReaches]; int32 NumReaches = 0;
 		int32 Seen[9]; int32 NumSeen = 0;
@@ -1942,6 +1942,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 				Reaches[NumReaches - 1].Stem = RiverStem(C);
 				Reaches[NumReaches - 1].Away = Near.Away;
 				Reaches[NumReaches - 1].Gentle = 1.0 - FMath::SmoothStep(2.0e-4, 2.0e-3, Fall);
+				Reaches[NumReaches - 1].Est = Est;
 			}
 		}
 		// Each river's valley the land is held to: its floodplain at its level and the valley's sides rising and falling from
@@ -2137,6 +2138,18 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 					W.EdgeWdCm = (float)Rc.Wd;
 					W.EdgeGentle = (float)Rc.Gentle;
 				}
+			}
+			// And by an estuary, how salt its water beside and how sheltered from the sea's waves: of the channels near enough,
+			// the most, each its share of its estuary's funnel (1 at its mouth) as far out as its width (200 m to 2 km), easing
+			// out by twice that, and as its valley fades; the shelter reaching on, whole until that easing is down to three tenths.
+			// (The nearest channel's alone changed at a line where two were as near, a tributary's or the reach above's beside
+			// the funnel's.)
+			if (Rc.Est > 0.0)
+			{
+				const double Edge = FMath::Max((bPast ? Rc.Off : Rc.Across) - 0.5 * Rc.Wd, 0.0), Dd = FMath::Clamp(Rc.Wd, 2.0e4, 2.0e5);
+				const double ByIt = (1.0 - FMath::SmoothStep(Dd, 2.0 * Dd, Edge)) * FMath::SmoothStep(0.3, 0.7, Rc.Fade * Rc.ChanFade);
+				W.EstSalt = FMath::Max(W.EstSalt, (float)(Rc.Est * ByIt));
+				W.EstShelter = FMath::Max(W.EstShelter, (float)(FMath::SmoothStep(0.0, 0.2, Rc.Est) * FMath::SmoothStep(0.0, 0.3, ByIt)));
 			}
 		}
 		if (PullWt > 0.0)

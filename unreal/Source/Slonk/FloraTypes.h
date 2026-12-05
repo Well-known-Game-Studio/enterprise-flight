@@ -41,9 +41,11 @@ enum class EFloraPlan : uint8
 	Tubes,
 	/** Bladders swollen on thin stalks: sacs of gas or water, drawn in at their necks. */
 	Bulb,
-	// The Earth's fifth, by the water (after the strange worlds' plans, so theirs keep their numbers).
+	// The Earth's by the water (after the strange worlds' plans, so theirs keep their numbers).
 	/** A clump of tall stems, each with a few long leaves and a plume at its top: reeds. */
 	Reed,
+	/** A low, broad crown on a short trunk standing on arching prop roots: a mangrove. */
+	Mangrove,
 	Count
 };
 
@@ -105,8 +107,8 @@ struct FFloraForm
 	 *  are still two plants. */
 	uint16 Variant = 0;
 
-	/** Whether it is one of the Earth's plans: the four built as they always were, and its reeds. */
-	bool IsEarth() const { return Plan == EFloraPlan::Tuft || Plan == EFloraPlan::Bush || Plan == EFloraPlan::Crown || Plan == EFloraPlan::Tiers || Plan == EFloraPlan::Reed; }
+	/** Whether it is one of the Earth's plans: the four built as they always were, its reeds and its mangroves. */
+	bool IsEarth() const { return Plan == EFloraPlan::Tuft || Plan == EFloraPlan::Bush || Plan == EFloraPlan::Crown || Plan == EFloraPlan::Tiers || Plan == EFloraPlan::Reed || Plan == EFloraPlan::Mangrove; }
 	/** What its mesh is cached under. An Earth plan's hangs on the plan alone (its proportions build nothing). */
 	uint32 Hash() const
 	{
@@ -173,27 +175,27 @@ struct FFloraSpecies
 namespace SlonkFlora
 {
 	/** The most species a world grows: each is an instanced set on every chunk it stands on, so the count is capped. */
-	constexpr int32 MaxSpecies = 11;
+	constexpr int32 MaxSpecies = 12;
 	/**
 	 * A world's species by slot. The first four are the roles every living world fills, in the order the Earth's four
 	 * plants always had (EPlant: grass, shrub, broadleaf, conifer): its ground cover, its bush, the tree of its warm
 	 * lowlands and the tree of its cold, its heights and its poor ground. A strange world may grow another form in a
-	 * role, and fill the slots after them: a second species of each role, and one or two giants. The last is a fifth role
-	 * every living world fills, what stands by its water (its reeds), one species of it. A slot's class and role are the
-	 * slot's own, whatever is rolled into it.
+	 * role, and fill the slots after them: a second species of each role, and one or two giants. The last two are roles
+	 * every living world fills by its water, one species each: its reeds, and its mangroves where its coasts are warm. A
+	 * slot's class and role are the slot's own, whatever is rolled into it.
 	 */
 	namespace Slot
 	{
-		enum : int32 { Cover = 0, Bush = 1, Warm = 2, Cold = 3, Warm2 = 4, Cold2 = 5, Giant = 6, Giant2 = 7, Cover2 = 8, Bush2 = 9, Reed = 10 };
+		enum : int32 { Cover = 0, Bush = 1, Warm = 2, Cold = 3, Warm2 = 4, Cold2 = 5, Giant = 6, Giant2 = 7, Cover2 = 8, Bush2 = 9, Reed = 10, Mangrove = 11 };
 	}
 	/** Whether a slot is one of the roles every living world fills. */
-	constexpr bool IsRole(int32 S) { return S < 4 || S == Slot::Reed; }
-	/** The first species of a slot's role, and the second (the reeds' role has none: itself). */
+	constexpr bool IsRole(int32 S) { return S < 4 || S == Slot::Reed || S == Slot::Mangrove; }
+	/** The first species of a slot's role, and the second (the reeds' and the mangroves' roles have none: itself). */
 	constexpr int32 FirstOfRole(int32 S) { return S == Slot::Warm2 ? Slot::Warm : S == Slot::Cold2 ? Slot::Cold : S == Slot::Giant2 ? Slot::Giant : S == Slot::Cover2 ? Slot::Cover : S == Slot::Bush2 ? Slot::Bush : S; }
 	constexpr int32 SecondOfRole(int32 S)
 	{
 		const int32 F = FirstOfRole(S);
-		return F == Slot::Reed ? Slot::Reed : F == Slot::Warm ? Slot::Warm2 : F == Slot::Cold ? Slot::Cold2 : F == Slot::Giant ? Slot::Giant2 : F == Slot::Cover ? Slot::Cover2 : Slot::Bush2;
+		return (F == Slot::Reed || F == Slot::Mangrove) ? F : F == Slot::Warm ? Slot::Warm2 : F == Slot::Cold ? Slot::Cold2 : F == Slot::Giant ? Slot::Giant2 : F == Slot::Cover ? Slot::Cover2 : Slot::Bush2;
 	}
 	/** The size class of a slot's species: the reeds' a bush's (a clump of stems two or three metres tall). */
 	constexpr EFloraClass ClassOf(int32 S)
@@ -232,9 +234,10 @@ namespace SlonkFlora
 	inline const FLinearColor ReedPlumeColor = FLinearColor(0.46f, 0.37f, 0.29f);
 
 	/** The Earth's species of a slot: its grass, its bush, its broadleaf (leaves a shade darker than the living ground's
-	 *  own colour), its conifer (needles darker and bluer than leaves, on a tree a little taller) and its reeds (a clump
-	 *  seventy centimetres across at unit scale, its leaves arching out round it, its plumes buff); nothing in the slots only
-	 *  a strange world fills. */
+	 *  own colour), its conifer (needles darker and bluer than leaves, on a tree a little taller), its reeds (a clump
+	 *  seventy centimetres across at unit scale, its leaves arching out round it, its plumes buff) and its mangroves (a low
+	 *  tree, six tenths of the broadleaf's height, its leaves a darker green); nothing in the slots only a strange
+	 *  world fills. */
 	inline FFloraSpecies EarthSpecies(int32 S)
 	{
 		FFloraSpecies Sp;
@@ -245,6 +248,7 @@ namespace SlonkFlora
 		case Slot::Warm: Sp.bLive = true; Sp.Form.Plan = EFloraPlan::Crown; Sp.Form.Class = EFloraClass::Tree; Sp.Tint = FLinearColor(0.85f, 0.85f, 0.85f); break;
 		case Slot::Cold: Sp.bLive = true; Sp.Form.Plan = EFloraPlan::Tiers; Sp.Form.Class = EFloraClass::Tree; Sp.Tint = FLinearColor(0.62f, 0.72f, 0.7f); Sp.Height = 1.15; break;
 		case Slot::Reed: Sp.bLive = true; Sp.Form.Plan = EFloraPlan::Reed; Sp.Form.Class = EFloraClass::Shrub; Sp.UnitWideCm = 70.0; Sp.StemColor = ReedPlumeColor; break;
+		case Slot::Mangrove: Sp.bLive = true; Sp.Form.Plan = EFloraPlan::Mangrove; Sp.Form.Class = EFloraClass::Tree; Sp.Tint = FLinearColor(0.7f, 0.78f, 0.66f); Sp.Height = 0.6; break;
 		default: break;
 		}
 		return Sp;
@@ -259,8 +263,8 @@ namespace SlonkFlora
 
 /**
  * What grows on a world: its species by slot (SlonkFlora::Slot), and the pigment its vegetation takes. Made as the
- * Earth's (its four plants in the four roles and its reeds by the water, no pigment of its own), which is what every world
- * near home grows;
+ * Earth's (its four plants in the four roles, and its reeds and mangroves by the water, no pigment of its own), which is
+ * what every world near home grows;
  * SlonkFlora::Roll (FloraProfile.h) gives a strange world its own. Plain data: the scatter is handed a copy with each
  * chunk it builds.
  */
