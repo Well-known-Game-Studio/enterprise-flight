@@ -1346,6 +1346,25 @@ namespace SlonkTerrain
 		else if (!Out.bWater) { Out.ShoreCm = LandWater.ShoreCm; }
 		Out.RiverS = LandWater.RiverS;
 		Out.RiverStem = LandWater.RiverStem;
+		// ---- by the water: what grows there takes its kind from the water beside it (SlonkScatter). Woods in a band along a
+		// river's banks, as wide as the river and 10 m more (15 to 80 m), fading out over as much again; reeds along a gently
+		// running river's edge (2.5 m and a sixth of its width, to 20 m, fading out over as much again), on the low ground by
+		// a fresh lake (to 0.6 m over its water, gone by 2 m), and over a delta's low plain by the sea (to 1 m, gone by 3 m);
+		// thinning over a salt crust's edge, none on its whole. The band and the fringe wander from half to half again as wide
+		// over a few hundred metres, and the fringe gives out in places, so neither runs along its river like a hedge. ----
+		if (!Out.bWater && (LandWater.EdgeCm < 1.0e6f || LandWater.FreshShore > 0.f || LandWater.Fan > 0.f))
+		{
+			const double Edge = LandWater.EdgeCm, Wd = LandWater.EdgeWdCm;
+			const double Wander = Noise3(Dir * (R / 3.0e4) + P.Seed * 2.9 + FVector(6.1, 1.3, 8.7)), Patches = Noise3(Dir * (R / 1.2e4) + P.Seed * 4.3 + FVector(3.7, 9.1, 0.5));
+			const double Band = FMath::Clamp(1.2 * Wd + 1000.0, 1500.0, 8000.0) * (1.0 + 0.5 * Wander);
+			const double Fringe = FMath::Clamp(250.0 + Wd / 6.0, 250.0, 2000.0) * (1.0 + 0.5 * Patches);
+			double Marsh = (1.0 - SmoothStep(Fringe, 2.0 * Fringe, Edge)) * (double)LandWater.EdgeGentle * SmoothStep(-0.45, -0.15, Patches);
+			if (LandWater.FreshShore > 0.f) { Marsh = FMath::Max(Marsh, (double)LandWater.FreshShore * (1.0 - SmoothStep(60.0, 200.0, HeightCm - LandWater.ShoreCm))); }
+			Marsh = FMath::Max(Marsh, (double)LandWater.Fan * (1.0 - SmoothStep(100.0, 300.0, HeightCm)));
+			const double Bare = 1.0 - SmoothStep(0.2, 0.6, (double)Out.Salt);
+			Out.Bank = (float)((1.0 - SmoothStep(Band, 2.0 * Band, Edge)) * Bare);
+			Out.Marsh = (float)(Marsh * Bare);
+		}
 
 		// ---- biome ----
 		const double Hr = FMath::Clamp(HeightCm / FMath::Max(P.ReliefCm, 1.0), 0.0, 1.0);

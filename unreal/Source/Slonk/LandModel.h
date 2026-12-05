@@ -107,6 +107,15 @@ struct FLandWater
 	 *  two reaches, or from both sides of a bend's inside, meet). */
 	float WallCm = 0.f;
 	FVector3f WallAway = FVector3f::ZeroVector;
+	/** For what grows by the water: how far it lies from the edge of the nearest river channel there is about it, cm (0 in
+	 *  it; past either end of its course, from that end; 1e7 where none is), that river's width, cm, and how gently it runs
+	 *  there, 0..1 (1 at 1 in 5000 and less, 0 at 1 in 500 and more; a delta's channels 1). */
+	float EdgeCm = 1.0e7f;
+	float EdgeWdCm = 0.f;
+	float EdgeGentle = 0.f;
+	/** 0..1: how much it lies on a lake's shore whose water is fresh: the lake's points' share of the place, eased to 1 where
+	 *  its water may first stand, a closed basin's (a salt lake's or a pan's) left out. */
+	float FreshShore = 0.f;
 };
 
 /**

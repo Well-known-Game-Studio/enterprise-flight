@@ -207,9 +207,11 @@ namespace SlonkScatter
 	 * setting. The terrain material makes it the share of the ground the crowns cover (UV3.y, times its TreeLife, which
 	 * the terrain component sets from those) and paints the ground the canopy's colour by it, so a forest too far off
 	 * for its trees to be drawn is there in colour and its trees fade in over their own colour rather than over bare
-	 * soil. Every chunk carries it, however coarse; the settings reach it through the material, with no rebuild.
+	 * soil. Every chunk carries it, however coarse; the settings reach it through the material, with no rebuild. With
+	 * OutReeds, the reeds' density at each vertex beside, the chance of a clump in its lattice cell (ReedDensity), which
+	 * the material paints a bed of reeds by (UV5.x, under 0) as it does the forest.
 	 */
-	SLONK_API void TreeCover(const FPlanetTerrainParams& P, const FChunkGrid& G, TArray<float>& Out);
+	SLONK_API void TreeCover(const FPlanetTerrainParams& P, const FChunkGrid& G, TArray<float>& Out, TArray<float>* OutReeds = nullptr);
 
 	/** The slot of the species that stands at a spot, of a role's two (First, one of SlonkFlora::Slot's first of a role):
 	 *  the first where the role has one species; else by stands a few hundred metres across, each species its share of
@@ -220,6 +222,10 @@ namespace SlonkScatter
 	 *  (finer than ten metres left out) rather than a chunk's drawn mesh, before the world's life and the density
 	 *  setting: 0 over water. For the searches and the tests. */
 	SLONK_API double GiantDensityAt(const FPlanetTerrainParams& P, const FVector& Dir);
+	/** How likely a tree and a clump of reeds are to stand in their lattice cells at a unit direction, as ScatterChunk
+	 *  reckons them, from a sample of the field there (SlonkTerrain::Sample's) rather than a chunk's drawn mesh, before the
+	 *  world's life and the density setting: 0 over water, in a river or on a cliff. For the land lab and the tests. */
+	SLONK_API void PlantsOfSample(const FPlanetTerrainParams& P, const FVector& Dir, const FPlanetTerrainSample& T, double& OutTrees, double& OutReeds);
 
 	/** A landmark standing on a world. */
 	struct FLandmarkStand

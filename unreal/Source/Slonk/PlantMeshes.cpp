@@ -94,6 +94,86 @@ namespace
 		}
 	}
 
+	/** A ribbon along a curve, as wide as Width says at each point and to a point at its end, lit as facing Nrm: a stem, a
+	 *  leaf or a plume. Side gives the way across it; its face, the side its winding shows, is the way along it crossed with
+	 *  Side (as the engine takes a triangle's normal). */
+	void Ribbon(FBuild& B, TFunctionRef<FVector(double)> At, TFunctionRef<double(double)> Width, const FVector& Side, const FVector& Nrm, int32 Segs, float Part, float Rand, double SwayFrom, double SwayTo)
+	{
+		TArray<int32, TInlineAllocator<8>> L, Rt;
+		for (int32 i = 0; i <= Segs; ++i)
+		{
+			const double T = (double)i / Segs;
+			const FVector P = At(T);
+			const float Sw = (float)FMath::Lerp(SwayFrom, SwayTo, FMath::Pow(T, 1.5));
+			if (i < Segs)
+			{
+				const double Wd = 0.5 * Width(T);
+				L.Add(B.Vert(P - Side * Wd, Nrm, FVector2f(0.f, (float)T), FVector4f(Part, Sw, Rand, SolidSurface)));
+				Rt.Add(B.Vert(P + Side * Wd, Nrm, FVector2f(1.f, (float)T), FVector4f(Part, Sw, Rand, SolidSurface)));
+				if (i > 0) { B.Quad(L[i - 1], Rt[i - 1], Rt[i], L[i]); }
+			}
+			else
+			{
+				B.Tri(L.Last(), Rt.Last(), B.Vert(P, Nrm, FVector2f(0.5f, 1.f), FVector4f(Part, Sw, Rand, SolidSurface)));
+			}
+		}
+	}
+
+	/**
+	 * Reeds: a clump of stems from a foot 22 across, 72 to 92 tall (their plumes to the unit height), leaning a little out
+	 * and all a few degrees one way (as the wind lays a bed of them), each with long, broad leaves arching out and drooping
+	 * from a third, a half and two thirds of the way up, round it, so a bed of clumps is a mass of leaves seen from above,
+	 * and a plume at its top bowing over the same way: a spindle a sixth of its height, in its species' stem colour (the
+	 * Earth's reeds' a pale buff, as a reed's flowering head is). Ten stems of three leaves close to, five of two further
+	 * off and three of one as the last; the plumes on every level.
+	 */
+	void BuildReed(FBuild& B, int32 Lod)
+	{
+		FRandomStream Rng(4409);
+		const int32 Stems = Lod == 0 ? 10 : (Lod == 1 ? 5 : 3);
+		const int32 Leaves = Lod == 0 ? 3 : (Lod == 1 ? 2 : 1);
+		const int32 StemSegs = Lod == 2 ? 1 : 2, LeafSegs = Lod == 2 ? 1 : 2;
+		const FVector Wind = FVector(1.0, 0.25, 0.0).GetSafeNormal();
+		for (int32 s = 0; s < Stems; ++s)
+		{
+			const double A = UE_DOUBLE_TWO_PI * (s + Rng.FRandRange(-0.3f, 0.3f)) / Stems, Rf = 22.0 * FMath::Sqrt(Rng.FRandRange(0.05f, 1.f));
+			const FVector Base(Rf * FMath::Cos(A), Rf * FMath::Sin(A), -2.0);
+			const FVector Out(FMath::Cos(A), FMath::Sin(A), 0.0);
+			const double H = Rng.FRandRange(72.f, 92.f);
+			// Its lean: a little out from the clump's middle, and the bed's way.
+			const FVector Lean = Out * FMath::Tan(FMath::DegreesToRadians(Rng.FRandRange(2.f, 7.f))) + Wind * FMath::Tan(FMath::DegreesToRadians(Rng.FRandRange(3.f, 7.f)));
+			auto StemAt = [&](double T) { return Base + FVector(0.0, 0.0, H * T) + Lean * (H * T * (0.6 + 0.4 * T)); };
+			const float Rand = Rng.FRand();
+			const FVector Side = FVector::CrossProduct(FVector::ZAxisVector, Rng.GetUnitVector()).GetSafeNormal2D();
+			const FVector Across = Side.IsNearlyZero() ? FVector::XAxisVector : Side;
+			// (A ribbon's face, the side its winding shows, is the way along it crossed with the way across it, as the engine
+			// takes a triangle's normal: a stem's looks out level, a leaf's up.)
+			const FVector StemN = (FVector::CrossProduct(FVector::ZAxisVector, Across) + FVector::ZAxisVector * 0.6).GetSafeNormal();
+			Ribbon(B, StemAt, [](double T) { return FMath::Lerp(1.3, 0.6, T); }, Across, StemN, StemSegs, 1.f, Rand, 0.0, 0.9);
+			// Its leaves: long, narrow, arching out and down from the stem.
+			for (int32 l = 0; l < Leaves; ++l)
+			{
+				const double At = (Leaves == 1 ? 0.5 : FMath::Lerp(0.32, 0.68, (double)l / (Leaves - 1))) + Rng.FRandRange(-0.05f, 0.05f);
+				const double Ang = A + Rng.FRandRange(-0.9f, 0.9f) + UE_DOUBLE_TWO_PI * l / Leaves;
+				const FVector Way(FMath::Cos(Ang), FMath::Sin(Ang), 0.0);
+				const double Len = Rng.FRandRange(24.f, 34.f), Rise = FMath::DegreesToRadians(Rng.FRandRange(30.f, 50.f));
+				const FVector From = StemAt(At);
+				auto LeafAt = [&](double T) { return From + Way * (Len * FMath::Cos(Rise) * T) + FVector(0.0, 0.0, Len * (FMath::Sin(Rise) * T - 0.75 * T * T)); };
+				const FVector LeafSide(-Way.Y, Way.X, 0.0);
+				Ribbon(B, LeafAt, [](double T) { return 3.4 * FMath::Sin(UE_DOUBLE_PI * FMath::Lerp(0.15, 1.0, T)) + 0.4; }, LeafSide, (FVector::ZAxisVector + Way * 0.3).GetSafeNormal(),
+					LeafSegs, 1.f, FMath::Clamp(Rand + Rng.FRandRange(-0.1f, 0.1f), 0.f, 1.f), 0.3 + 0.6 * At, 1.0);
+			}
+			// Its plume: a closed spindle bowing over the bed's way, three-sided, so it is lit as a solid from every side (a
+			// flat one, seen from behind in the two-sided material, was lit from below and drawn black).
+			const FVector Top = StemAt(1.0);
+			const double Pl = H * Rng.FRandRange(0.14f, 0.19f);
+			const FVector Bow = (Wind * 0.55 + FVector::ZAxisVector).GetSafeNormal();
+			auto PlumeAt = [&](double T) { return Top + Bow * (Pl * T) - FVector::ZAxisVector * (Pl * 0.35 * T * T) - FVector::ZAxisVector * (Pl * 0.25); };
+			if (Lod == 2) { B.Tube({ PlumeAt(0.0), PlumeAt(1.0) }, { 1.2, 0.3 }, 3, 0.95, 1.0, Rand); }
+			else { B.Tube({ PlumeAt(0.0), PlumeAt(0.4), PlumeAt(1.0) }, { 0.4, 1.4, 0.15 }, 3, 0.95, 1.0, Rand); }
+		}
+	}
+
 	void BuildShrub(FBuild& B, int32 Lod)
 	{
 		FRandomStream Rng(1201);
@@ -220,7 +300,7 @@ namespace
 		switch (Form.Plan)
 		{
 		case EFloraPlan::Tuft: return EFloraClass::Grass;
-		case EFloraPlan::Bush: return EFloraClass::Shrub;
+		case EFloraPlan::Bush: case EFloraPlan::Reed: return EFloraClass::Shrub;
 		case EFloraPlan::Crown: case EFloraPlan::Tiers: return EFloraClass::Tree;
 		default: return Form.Class;
 		}
@@ -239,6 +319,7 @@ namespace
 		{
 		case EFloraPlan::Tuft: BuildGrass(B, Lod); break;
 		case EFloraPlan::Bush: BuildShrub(B, Lod); break;
+		case EFloraPlan::Reed: BuildReed(B, Lod); break;
 		// The broadleaf's six clusters (tops 14-22 out at 58-82 up, 16-22 across) make a crown about 80 wide from 45 to
 		// 100; the conifer's tiers a cone from its lowest skirt, drooping to about 8, to its leader at 97.
 		case EFloraPlan::Crown: if (Lod >= 3) { FarCrown(B, 42.0, 68.0, 100.0, 37.0, 4, 0.4); } else { BuildBroadleaf(B, Lod); } break;
@@ -247,12 +328,14 @@ namespace
 		Out = MoveTemp(B.Mesh);
 	}
 
-	/** Every cached mesh of a form no holder holds, but the Earth's four, out of the cache and the root set. */
+	/** Every cached mesh of a form no holder holds, but the Earth's (its four and its reeds), out of the cache and the root
+	 *  set. */
 	void LetGoUnheldPlants()
 	{
 		TSet<uint32> Kept;
 		for (const TPair<const void*, TSet<uint32>>& H : GHeldForms) { Kept.Append(H.Value); }
 		for (int32 K = 0; K < SlonkPlants::NumKinds; ++K) { Kept.Add(SlonkPlants::EarthForm((EPlant)K).Hash()); }
+		Kept.Add(SlonkFlora::EarthSpecies(SlonkFlora::Slot::Reed).Form.Hash());
 		for (auto It = GPlants.CreateIterator(); It; ++It)
 		{
 			if (Kept.Contains(It.Key())) { continue; }
@@ -291,6 +374,8 @@ double SlonkPlants::CrownWideCm(const FFloraForm& Form)
 	case EFloraPlan::Bush: return 110.0;
 	case EFloraPlan::Crown: return 80.0;
 	case EFloraPlan::Tiers: return 68.0;
+	// The reeds' clump: stems from a foot 22 round, leaning out, their leaves arching out round them.
+	case EFloraPlan::Reed: return 70.0;
 	default: return SlonkStrangePlants::WideCm(Form);
 	}
 }
@@ -303,6 +388,7 @@ double SlonkPlants::FootRadiusCm(const FFloraForm& Form)
 	case EFloraPlan::Bush: return 8.0;
 	case EFloraPlan::Crown: return 4.0;
 	case EFloraPlan::Tiers: return 3.0;
+	case EFloraPlan::Reed: return 22.0;
 	default: return SlonkStrangePlants::FootCm(Form);
 	}
 }

@@ -4,7 +4,8 @@
 // (0 bark or stem, 1 foliage), G how far it sways in the wind (0 at the root, 1 at the tips), B a random value per
 // blade, tier, leaf cluster or part for the colour's variation, and A the kind of surface (0 solid, 0.4 a card of broad
 // leaves, 1 a card of needles) for the material's leaf masks. The Earth's four plans (a tuft of grass, a bush, a
-// broadleaf's crown, a conifer's tiers) are built as they always were; the strange worlds' plans (a stalk under a cap,
+// broadleaf's crown, a conifer's tiers) are built as they always were, and its reeds (stems, leaves and plumes, all
+// solid ribbons) by the water; the strange worlds' plans (a stalk under a cap,
 // fans, a cluster of tubes, bladders on stalks) are built of solid parts alone, their UV laid as SlonkFlora::Uv says so
 // the material can light their glow, for whichever size class the form names: a tuft's handful of triangles among the
 // grass, a bush's, a tree's, or a giant's.
