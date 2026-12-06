@@ -1528,11 +1528,15 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 	// lake's. A salt lake: the dry ground just over its water (up to 8 m) crusted where its shore's points reach.
 	// (Only where the ground lies at the pan's level: land the drawn detail stands up over it inside its outline, which the
 	// model's own land is flooded over, stays as it is.)
+	// (The pan's crust alone, apart from a salt lake's crusted rim: rivers give out on the one, and run on over the other
+	// into their lake.)
+	double PanCrust = 0.0;
 	if (PanW > 0.0)
 	{
 		const double Over = G - LakeLevel;
 		G = FMath::Lerp(G, FMath::Max(G, LakeLevel), FMath::SmoothStep(0.0, LakeEdge, LakeMask) * PanW);
-		W.Salt = (float)(FMath::SmoothStep(0.5 * LakeEdge, 2.0 * LakeEdge, LakeMask) * PanW * (1.0 - FMath::SmoothStep(0.0, 300.0, Over)));
+		PanCrust = FMath::SmoothStep(0.5 * LakeEdge, 2.0 * LakeEdge, LakeMask) * PanW * (1.0 - FMath::SmoothStep(0.0, 300.0, Over));
+		W.Salt = (float)PanCrust;
 	}
 	if (SaltLakeShare > 0.0 && G >= LakeLevel)
 	{
@@ -2096,7 +2100,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 			const double LodChannel = (1.0 - FMath::SmoothStep(Rc.Wd, 2.0 * Rc.Wd, Asked)) * Rc.Fade * Rc.ChanFade;
 			const double Ratio = Rc.Across / (0.5 * Rc.Wd);
 			// (Nor on a salt pan's crust: a river running out onto one gives out at its rim.)
-			if (LodChannel > 0.0 && Ratio < 1.0 && InLake < 0.5 && W.Salt < 0.5f)
+			if (LodChannel > 0.0 && Ratio < 1.0 && InLake < 0.5 && PanCrust < 0.5)
 			{
 				// (A delta's channel, faded where it gives out, cuts as far toward its bed as it has faded, from the ground there:
 				// not to its water, which would leave a dry slot.)
@@ -2116,7 +2120,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 			const bool bPast = Rc.Beyond > 1.0;
 			const double Sh = (bPast ? Rc.Off : Rc.Signed) / (0.5 * FMath::Max(Rc.Wd, 1.0));
 			const double Rank = FMath::Abs(Sh) + (bPast ? 0.5 : 0.0);
-			if (Rc.Fade * Rc.ChanFade > 0.5 && InLake < 0.5 && FMath::Abs(Rc.Signed) < 0.5 * Rc.Wd + 1.5 * Asked + 2000.0 && Rank < RiverBest)
+			if (Rc.Fade * Rc.ChanFade > 0.5 && InLake < 0.5 && PanCrust < 0.5 && FMath::Abs(Rc.Signed) < 0.5 * Rc.Wd + 1.5 * Asked + 2000.0 && Rank < RiverBest)
 			{
 				RiverBest = Rank;
 				W.RiverS = (float)Sh;

@@ -615,7 +615,11 @@ bool FSlonkLandBasinsTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("the %s's closed lakes keep their water"), Cases[w].Name), OutRuns, 0);
 		TestEqual(FString::Printf(TEXT("the %s's pans dry and flat at their level"), Cases[w].Name), PanOff, 0);
 		TestEqual(FString::Printf(TEXT("nothing grows on the %s's pans"), Cases[w].Name), PanWet, 0);
-		if (w == 1) { TestTrue(TEXT("the desert's pans seen"), Pans == 0 || PanSeen > 0); }
+		if (w == 1)
+		{
+			TestTrue(TEXT("the desert has salt pans"), Pans > 0);
+			TestTrue(TEXT("the desert's pans seen"), PanSeen > 0);
+		}
 	}
 	TestTrue(TEXT("the desert has closed basins"), Closed[1] >= 3);
 	TestTrue(TEXT("more of the desert's lakes closed than of the Earth's"), Share[1] > Share[0]);
