@@ -252,6 +252,9 @@ struct FMountainTune
 	double WallAmp = 0.3;
 	double WallFirst = 0.02;
 	int32 WallOctaves = 4;
+	/** How much of the way the snow lies by the gullies, the sun and its ragged edge is had (SampleStructure's SnowLieCm):
+	 *  1 all of it, 0 the snow by height alone, as before it (the lab's msnow=, to compare). */
+	double SnowLie = 1.0;
 };
 
 /** The small valleys' erosion filter's settings (the lab tries it; the game keeps it off). */
