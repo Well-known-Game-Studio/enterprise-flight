@@ -406,7 +406,7 @@ This is a back-of-envelope figure. Step 0 must replace it with the measured `Vis
   - deepest depth;
   - **detail debt**: nodes whose wanted depth is deeper than the depth shown.
 - **Per-depth build times:** record each build's wall time with its depth into a per-depth histogram (min, median, p95, max). Log it at the end of a run and as CSV stats `Slonk/BuildMs_D10` and so on.
-- **Latency:** time from `RequestBuild` to first shown, per depth.
+- **Latency:** time from `RequestBuild` to first shown, per depth. (As built, `Terrain.Latency.ms` stops where the result is applied, `ApplyResult`: a chunk applied waits there for its three siblings before `Select` shows the four, and that wait is not in it.)
 - **Pop size** (after item 3, or estimated before): at each swap, `maxDelta · K / D` in pixels. "Pops per second over 1 px" is then the honest pop metric. Flips alone count invisible swaps too.
 - **Regions:** mark the flight phases with `TRACE_BEGIN_REGION` / `TRACE_END_REGION` (or `CSV_TRACE_REGION_BEGIN/END`, which emit both) [V: `CsvProfiler.h` 193-202].
 
@@ -474,7 +474,7 @@ UnrealInsights.exe -OpenTraceFile="<dir>/flight.utrace" -NoUI -AutoQuit -ABSLOG=
 - Share of builds that filled a detail tile.
 - Builds per second.
 - Queue length (pending, in flight).
-- Latency from request to shown, by depth.
+- Latency from request to applied, by depth (see above: not to shown).
 
 **Uploads**
 - Uploads per frame.
