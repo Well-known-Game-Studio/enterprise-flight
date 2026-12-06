@@ -406,8 +406,9 @@ private:
 	/** The ground under the hull at a planet-local direction going a way along the ground (unit, planet-local): the highest
 	 *  of the drawn surface and the field at full detail, at the keel and to either side, as a radius, cm. */
 	double HullGroundRadius(const class APlanetBody* Body, const FVector& DirLocal, const FVector& WayLocal, bool bField) const;
-	/** The least radius (cm) the middle of a hull in a pose (world) may stand at, so that every point of its underside, as it
-	 *  lies in that pose, stands KeelMarginCm over the ground under it: as drawn, or (bField) the land at full detail. */
+	/** The least radius (cm) the middle of a hull in a pose (world) may stand at, so that every point of its keel's face and its
+	 *  top's (which faces the ground past a right angle of roll or pitch), as it lies in that pose, stands KeelMarginCm over
+	 *  the ground under it: as drawn, or (bField) the land at full detail. */
 	double HullClearRadius(const class APlanetBody* Body, const FTransform& PoseWorld, double KeelMarginCm, bool bField = false) const;
 	/** The margin a hull's underside keeps over the ground: what of the ground clearance its keel's depth leaves, a metre at
 	 *  the least. */

@@ -367,11 +367,13 @@ void UStarshipMovementComponent::LogHullClearance() const
 	SlonkLand::FReadyDetailTiles Ready;
 	UE_LOG(LogTemp, Log, TEXT("Terrain hull: middle %.1f m above sea level, %.1f m over the ground under it; clear by the drawn ground at %.1f m, by the land at full detail at %.1f m"),
 		(Rc - Rad) / 100.0, (Rc - Body->GetSurfaceRadiusCm(Centre)) / 100.0, (HullClearRadius(Body, Pose, KeelMarginCm()) - Rad) / 100.0, (HullClearRadius(Body, Pose, KeelMarginCm(), true) - Rad) / 100.0);
+	// (The face nearer the ground: the keel's, or the top's when the hull is upside down.)
+	const double Face = FVector::DotProduct(Pose.GetRotation().GetUpVector(), Up) >= 0.0 ? -HullExtentCm.Z : HullExtentCm.Z;
 	for (const double Ax : { -HullExtentCm.X, 0.0, HullExtentCm.X })
 	{
 		for (const double Ay : { -HullExtentCm.Y, 0.0, HullExtentCm.Y })
 		{
-			const FVector Pt = Pose.TransformPositionNoScale(FVector(Ax, Ay, -HullExtentCm.Z));
+			const FVector Pt = Pose.TransformPositionNoScale(FVector(Ax, Ay, Face));
 			const double Drawn = Body->GetSurfaceRadiusCm(Pt) - Rad;
 			const double Field = Body->Terrain && Body->HasTerrain() ? SlonkTerrain::SurfaceHeightCm(Body->Terrain->GetParams(), Body->Terrain->GetComponentTransform().InverseTransformPositionNoScale(Pt).GetSafeNormal()) : 0.0;
 			UE_LOG(LogTemp, Log, TEXT("Terrain hull:   point (%+.0f, %+.0f) m: %.1f m under the middle; ground drawn %.1f m, at full detail %.1f m"), Ax / 100.0, Ay / 100.0, -FVector::DotProduct(Pt - Centre, Up) / 100.0, Drawn / 100.0, Field / 100.0);
@@ -382,7 +384,8 @@ void UStarshipMovementComponent::LogHullClearance() const
 double UStarshipMovementComponent::HullClearRadius(const APlanetBody* Body, const FTransform& PoseWorld, double KeelMarginCm, bool bField) const
 {
 	// The hull's underside as it lies in that pose, pitch and roll and all: its keel's nine corners and middles (nose, middle
-	// and tail; port, keel line and starboard), each held KeelMarginCm over the ground (as drawn) under where it is. How far
+	// and tail; port, keel line and starboard), and its top's, each held KeelMarginCm over the ground (as drawn) under where
+	// it is. How far
 	// each stands under or over the pose's middle along the ground's up, so a hull rolled on its side needs its middle a half
 	// width over the ground, not its keel's depth.
 	if (!Body) { return 0.0; }
@@ -395,14 +398,18 @@ double UStarshipMovementComponent::HullClearRadius(const APlanetBody* Body, cons
 	if (Rc < 1.0) { return 0.0; }
 	const FVector Up = (Centre - Mid) / Rc;
 	double Need = -TNumericLimits<double>::Max();
-	for (const double Ax : { -HullExtentCm.X, 0.0, HullExtentCm.X })
+	// (Its top's as well as its keel's: rolled or pitched past a right angle, the top is what faces the ground.)
+	for (const double Az : { -HullExtentCm.Z, HullExtentCm.Z })
 	{
-		for (const double Ay : { -HullExtentCm.Y, 0.0, HullExtentCm.Y })
+		for (const double Ax : { -HullExtentCm.X, 0.0, HullExtentCm.X })
 		{
-			const FVector Pt = PoseWorld.TransformPositionNoScale(FVector(Ax, Ay, -HullExtentCm.Z));
-			const double Below = FVector::DotProduct(Pt - Centre, Up);
-			const double Ground = bReadField ? Body->GetRadiusCm() + SlonkTerrain::SurfaceHeightCm(Body->Terrain->GetParams(), Body->Terrain->GetComponentTransform().InverseTransformPositionNoScale(Pt).GetSafeNormal()) : Body->GetSurfaceRadiusCm(Pt);
-			Need = FMath::Max(Need, Ground + KeelMarginCm - Below);
+			for (const double Ay : { -HullExtentCm.Y, 0.0, HullExtentCm.Y })
+			{
+				const FVector Pt = PoseWorld.TransformPositionNoScale(FVector(Ax, Ay, Az));
+				const double Below = FVector::DotProduct(Pt - Centre, Up);
+				const double Ground = bReadField ? Body->GetRadiusCm() + SlonkTerrain::SurfaceHeightCm(Body->Terrain->GetParams(), Body->Terrain->GetComponentTransform().InverseTransformPositionNoScale(Pt).GetSafeNormal()) : Body->GetSurfaceRadiusCm(Pt);
+				Need = FMath::Max(Need, Ground + KeelMarginCm - Below);
+			}
 		}
 	}
 	return Need;
@@ -840,17 +847,26 @@ void UStarshipMovementComponent::ApplyTerrainFloor(float DeltaTime)
 		// Ease onto the contour over about half a second; up at once where the hull would otherwise be in the ground.
 		WantDist = FMath::Max(FMath::Lerp(Dist, Target, 1.0 - FMath::Exp(-2.5 * DeltaTime)), HullNow);
 	}
-	else if (bCanLand && Near->HasTerrain() && Dist < SurfR + GroundClearanceCm + 100.0 && Velocity.Size() < LandingSpeedCm && VerticalInput <= 0.05f && Throttle < 0.02)
+	else
 	{
-		Land(Near, Centre, Radial, SurfR);
-		return;
-	}
-	else if (Dist < SurfR + GroundClearanceCm + HullExtentCm.X + HullExtentCm.Y)
-	{
-		// Low enough that the hull could be in the ground beside the point it is flown by (its nose, tail or sides, and lower
-		// still pitched or rolled): the floor holds that point its clearance over the ground under it, and every point of its
-		// underside, as it lies, its margin over the ground under each (a ship flown at a hillside stopped with its nose in it).
-		const double Floor = FMath::Max(SurfR + GroundClearanceCm, HullClearRadius(Near, UpdatedComponent->GetComponentTransform(), KeelMarginCm()));
+		// The floor: the point the ship is flown by its clearance over the ground under it, and every point of the hull's
+		// underside, as it lies, its margin over the ground under each (a ship flown at a hillside stopped with its nose in it,
+		// rolled or pitched lower still). Looked at whenever the ship is low enough that ground beside or ahead of its middle
+		// could reach its hull: within the world's relief and the hull's size of the ground under its middle, since a wall
+		// beside a canyon floor can stand that high.
+		double Floor = SurfR + GroundClearanceCm;
+		const double Relief = Near->Terrain ? Near->Terrain->GetParams().ReliefCm : 0.0;
+		if (Dist < SurfR + GroundClearanceCm + Relief + HullExtentCm.X + HullExtentCm.Y + HullExtentCm.Z)
+		{
+			Floor = FMath::Max(Floor, HullClearRadius(Near, UpdatedComponent->GetComponentTransform(), KeelMarginCm()));
+		}
+		// (A craft that lands settles within a metre of that floor, so on a slope, where the hull's ends hold it over the ground
+		// under its middle, it still comes down onto its skids, Land standing it on the slope.)
+		if (bCanLand && Near->HasTerrain() && Dist < Floor + 100.0 && Velocity.Size() < LandingSpeedCm && VerticalInput <= 0.05f && Throttle < 0.02)
+		{
+			Land(Near, Centre, Radial, SurfR);
+			return;
+		}
 		if (Dist < Floor) { WantDist = Floor; }
 	}
 	if (WantDist > 0.0)
