@@ -1879,6 +1879,10 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 			{
 				const FPlanetTerrainSample S = SlonkTerrain::Sample(Params, D, 500.0);
 				if (S.bWater || S.Marsh < 0.5f) { continue; }
+				// (And where reeds grow there: a marsh under snow or above the trees has none.)
+				double Trees = 0.0, Reeds = 0.0;
+				SlonkScatter::PlantsOfSample(Params, D, S, Trees, Reeds);
+				if (Reeds <= 0.0) { continue; }
 				OutDir = D;
 				OutHeightCm = S.HeightCm;
 				UE_LOG(LogTemp, Log, TEXT("Land water: the nearest reeds, %.0f km off, by %s, at dir:%.6f,%.6f,%.6f"), FMath::Acos(FMath::Clamp(FVector::DotProduct(D, From), -1.0, 1.0)) * Params.RadiusCm / 1.0e5,
