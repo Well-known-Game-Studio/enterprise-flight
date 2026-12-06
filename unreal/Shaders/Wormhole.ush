@@ -42,7 +42,7 @@ float SlonkWhF(Texture2D T, SamplerState S, float sigma, float zeta)
 }
 // The far stars, nebulae and planets as the distant-star sprites draw them (M_StarGlow's far look, without its rays):
 // a disc darkened toward its limb by the thing's own coefficient (its fourth texel), and a halo out to the glow's radius.
-float3 SlonkWhBright(Texture2D T, SamplerState S, float3 d, float count)
+float3 SlonkWhBright(Texture2D T, SamplerState S, float3 d, float count, float fp)
 {
     float3 col = float3(0.0, 0.0, 0.0);
     [loop] for (int i = 0; i < 64; ++i)
@@ -53,20 +53,32 @@ float3 SlonkWhBright(Texture2D T, SamplerState S, float3 d, float count)
         float4 b = Texture2DSampleLevel(T, S, float2(x0, 1.5 / 4.0), 0);
         float ang = 2.0 * asin(saturate(length(d - a.xyz) * 0.5));
         float disc = a.w, glow = b.w;
+        // (Where the pixel's footprint is wider than its glow (a pixel spanning the windings in the throat's band), its
+        // light spread evenly over the footprint, as much as its disc and glow hold (the glow's mean about a seventh of its
+        // edge's), so the pixel takes its share rather than catching it or missing it.)
+        float spread = smoothstep(glow * 0.5, glow * 2.0, fp);
+        if (spread > 0.0)
+        {
+            float4 c0 = Texture2DSampleLevel(T, S, float2(x0, 2.5 / 4.0), 0);
+            float fw = max(fp, glow);
+            float3 flux = b.rgb * disc * disc + c0.rgb * 0.15 * max(glow * glow - disc * disc, 0.0);
+            if (ang < fw) { col += spread * flux / max(fw * fw, 1.0e-18); }
+            if (spread >= 1.0) { continue; }
+        }
         if (ang >= glow) { continue; }
         if (ang < disc)
         {
             float k = ang / max(disc, 1.0e-9);
             float mu = sqrt(saturate(1.0 - k * k));
             float limb = Texture2DSampleLevel(T, S, float2(x0, 3.5 / 4.0), 0).r;
-            col += b.rgb * (1.0 - limb * (1.0 - mu));
+            col += (1.0 - spread) * b.rgb * (1.0 - limb * (1.0 - mu));
         }
         else
         {
             float4 c = Texture2DSampleLevel(T, S, float2(x0, 2.5 / 4.0), 0);
             float x = saturate((ang - disc) / max(glow - disc, 1.0e-9));
             float halo = pow(1.0 - x, 3.0) * (0.35 + 0.65 * exp(-x * c.w * 2.0));
-            col += c.rgb * halo;
+            col += (1.0 - spread) * c.rgb * halo;
         }
     }
     return col;
@@ -192,7 +204,7 @@ float3 SlonkWhSideSky(float side, float3 E, float fp,
     if (side > 0.0)
     {
         if (TestSky > 0.5) { return SlonkWhSkyA(E) * TestGain; }
-        float3 sky = SlonkSkyHome(E, fp) * StarFade + SlonkWhBright(NearBright, NearBrightS, E, NearBrightCount);
+        float3 sky = SlonkSkyHome(E, fp) * StarFade + SlonkWhBright(NearBright, NearBrightS, E, NearBrightCount, fp);
         float lod = log2(max(fp / max(NearCubeTexel, 1.0e-6), 1.0));
         float3 bodies = NearCubeOn * TextureCubeSampleLevel(NearCube, NearCubeS, E, lod).rgb;
         return (NearDebug > 0.5 && NearDebug < 1.5 ? float3(0.0, 0.0, 0.0) : sky) + (NearDebug > 1.5 ? float3(0.0, 0.0, 0.0) : bodies);
@@ -200,6 +212,6 @@ float3 SlonkWhSideSky(float side, float3 E, float fp,
     float3 df = float3(dot(FarRow0, E), dot(FarRow1, E), dot(FarRow2, E));
     if (TestSky > 0.5) { return SlonkWhSkyB(df) * TestGain; }
     float lodF = log2(max(fp / max(FarCubeTexel, 1.0e-6), 1.0));
-    return SlonkSky(df, fp, SlonkSkyHomePole, FarCentre, FarBulge, FarSeed) * StarFade + SlonkWhBright(FarBright, FarBrightS, df, FarBrightCount)
+    return SlonkSky(df, fp, SlonkSkyHomePole, FarCentre, FarBulge, FarSeed) * StarFade + SlonkWhBright(FarBright, FarBrightS, df, FarBrightCount, fp)
          + FarCubeOn * TextureCubeSampleLevel(FarCube, FarCubeS, df, lodF).rgb;
 }

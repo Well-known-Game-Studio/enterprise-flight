@@ -30,6 +30,7 @@
 #include "SlonkMaterials.h"
 #include "StarBody.h"
 #include "FloatingOriginComponent.h"
+#include "StarshipPawn.h"
 
 namespace
 {
@@ -514,6 +515,9 @@ void AWormholeMouth::Tick(float DeltaSeconds)
 	if (LensMID)
 	{
 		LensMID->SetVectorParameterValue(TEXT("RelCam"), FLinearColor((float)RelCam.X, (float)RelCam.Y, (float)RelCam.Z, 0.f));
+		// (The mouth's true depth along the view, its throat's front: the scene nearer than that is kept as drawn, the lens
+		// drawing without the depth test over its proxy sphere.)
+		LensMID->SetScalarParameterValue(TEXT("MouthDepth"), (float)FMath::Max(FVector::DotProduct(Centre - View, ViewRot.Vector()) - RhoCm, 0.0));
 		SetScalarAll(TEXT("TestSky"), bTestSky ? 1.f : 0.f);
 		SetScalarAll(TEXT("NearDebug"), (float)NearDebug);
 	}
@@ -526,6 +530,14 @@ void AWormholeMouth::Tick(float DeltaSeconds)
 	}
 	if (PPMID && InsideView)
 	{
+		// (The ship's own hull kept as drawn within the camera's distance from the ship and half its length again, as the
+		// warp's view does, whatever the chase camera's zoom: fixed at 1.5 to 4 km, a far zoom faded the hull.)
+		if (const AStarshipPawn* Ship = Cast<AStarshipPawn>(PC->GetPawn()))
+		{
+			const double CamDist = FVector::Dist(View, Ship->GetActorLocation()), ShipL = Ship->GetShipLengthCm();
+			PPMID->SetScalarParameterValue(TEXT("HullNear"), (float)(CamDist + 0.6 * ShipL));
+			PPMID->SetScalarParameterValue(TEXT("HullFar"), (float)(CamDist + 1.1 * ShipL));
+		}
 		PPMID->SetScalarParameterValue(TEXT("CamL"), (float)RideL);
 		PPMID->SetVectorParameterValue(TEXT("CamRadial"), FLinearColor((float)RideRadial.X, (float)RideRadial.Y, (float)RideRadial.Z, 0.f));
 		for (FWeightedBlendable& B : InsideView->Settings.WeightedBlendables.Array) { if (B.Object == PPMID) { B.Weight = bRiding ? 1.f : 0.f; } }
