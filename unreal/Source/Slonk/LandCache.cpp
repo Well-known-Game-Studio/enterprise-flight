@@ -125,8 +125,8 @@ uint64 SlonkLand::Fingerprint(const FPlanetTerrainParams& P, int32 N, const FEro
 	uint32 Version = LandCacheVersion, Field = SlonkTerrain::FieldVersion;
 	int32 Cells = N, Passes = S.Passes;
 	float Rate = S.Rate, Creep = S.Creep, Start = S.ChannelStart, MaxCut = S.MaxCut;
-	uint8 Carve = S.bCarveRivers ? 1 : 0, Lower = S.bLowerLakes ? 1 : 0;
-	W << Version << Field << Cells << Passes << Rate << Creep << Start << MaxCut << Carve << Lower;
+	uint8 Carve = S.bCarveRivers ? 1 : 0, Lower = S.bLowerLakes ? 1 : 0, Close = S.bCloseBasins ? 1 : 0;
+	W << Version << Field << Cells << Passes << Rate << Creep << Start << MaxCut << Carve << Lower << Close;
 	// (Each setting by name: one added to the params is to be added here too, as the params say beside their fields.)
 	FVector Seed = Bare.Seed, Axis = Bare.ClimateAxis;
 	double Radius = Bare.RadiusCm, Relief = Bare.ReliefCm, Ocean = Bare.OceanDepthCm, CanyonDepth = Bare.CanyonDepthCm, CanyonWidth = Bare.CanyonWidthCm, Snow = Bare.SnowlineCm;
@@ -135,7 +135,8 @@ uint64 SlonkLand::Fingerprint(const FPlanetTerrainParams& P, int32 N, const FEro
 	uint8 Bytes[] = { (uint8)Bare.bLava, (uint8)Bare.bAirless, (uint8)Bare.Climate, (uint8)Bare.Geology, (uint8)Bare.bBareSphere, Bare.Crust, Bare.Solvent };
 	int32 WindCells = Bare.WindCells;
 	float WindSense = Bare.WindSense;
-	W << Seed << Axis << Radius << Relief << Ocean << CanyonDepth << CanyonWidth << Snow << WindCells << WindSense;
+	uint8 RainWinds = Bare.bRainWinds ? 1 : 0;
+	W << Seed << Axis << Radius << Relief << Ocean << CanyonDepth << CanyonWidth << Snow << WindCells << WindSense << RainWinds;
 	for (float& F : Floats) { W << F; }
 	for (uint8& B : Bytes) { W << B; }
 	const double CellCm = Bare.RadiusCm * UE_DOUBLE_PI / (2.0 * FMath::Max(N, 4));
