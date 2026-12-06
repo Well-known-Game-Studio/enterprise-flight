@@ -56,6 +56,18 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Wormhole") double FarSameSkyLy = 1000.0;
 	/** How often the far side's bright things are found again (s). */
 	UPROPERTY(EditAnywhere, Category = "Wormhole") float BrightInterval = 0.5f;
+	/** The near cube's size (texels a face), how often it is caught again (s), and within how many lens radii of the
+	 *  mouth the camera must be for it to be caught at all. */
+	UPROPERTY(EditAnywhere, Category = "Wormhole") int32 NearCubeSize = 1024;
+	UPROPERTY(EditAnywhere, Category = "Wormhole") float NearCaptureInterval = 1.f;
+	UPROPERTY(EditAnywhere, Category = "Wormhole") float NearCaptureLensRadii = 3.f;
+	/** The far staging area's cube size and how often it is caught again (s). */
+	UPROPERTY(EditAnywhere, Category = "Wormhole") int32 FarCubeSize = 1024;
+	UPROPERTY(EditAnywhere, Category = "Wormhole") float FarCaptureInterval = 2.f;
+	/** The worlds set out in the far staging area, as of the last catch. */
+	int32 GetStagedCount() const { return Staged.Num(); }
+	/** Debug (`wormhole near cube|sky|both`): this side's bent light from the near cube alone, the sky alone, or both. */
+	int32 NearDebug = 0;
 	/** The lab's two test skies instead of the real ones (`wormhole sky test`), for comparing a frame with the lab's
 	 *  picture of the same view (Lab.Wormhole.Pose). */
 	bool bTestSky = false;
@@ -88,13 +100,39 @@ private:
 	UPROPERTY() TObjectPtr<UTexture2D> GHTex;
 	UPROPERTY() TObjectPtr<UTexture2D> FTex;
 	UPROPERTY() TObjectPtr<UTexture2D> BrightTex;
+	/** This side's bright things (the sprites as the player sees them about this mouth), for light bent in from off the
+	 *  screen, and the bodies about it caught in a cube (the ship, its star sphere and its sprites left out: the lens draws
+	 *  the sky and the bright things itself, sharp). */
+	UPROPERTY() TObjectPtr<UTexture2D> NearBrightTex;
+	UPROPERTY() TObjectPtr<class USceneCaptureComponentCube> NearCapture;
+	UPROPERTY() TObjectPtr<class UTextureRenderTargetCube> NearCube;
+	/** The far side's staging area: the worlds about the other mouth (within the render horizon, where the sprites leave
+	 *  them to their meshes), set out about this mouth as far off as they are from that one, in their own meshes and
+	 *  materials, seen only by FarCapture and lit only by StageLight (lighting channel 2) from their own star; the cube
+	 *  it catches is the far side's sky's worlds, the far stars and the Milky Way being drawn by the lens itself. */
+	UPROPERTY() TObjectPtr<class USceneCaptureComponentCube> FarCapture;
+	UPROPERTY() TObjectPtr<class UTextureRenderTargetCube> FarCube;
+	UPROPERTY() TObjectPtr<class UDirectionalLightComponent> StageLight;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> StageParts;
+	TArray<TWeakObjectPtr<class APlanetBody>> Staged;
 	float MeshUnitRadius = 1.f;
 	TSharedPtr<FWormholeTables> Tables;
 	TArray<FDistantLook> FarLooks;
+	TArray<FDistantLook> NearLooks;
 	float BrightTimer = 0.f;
+	float NearCaptureTimer = 0.f;
+	float FarCaptureTimer = 0.f;
 	FVector RelCam = FVector::ZeroVector;
 
 	void MakeTables();
 	void FindBright(UDistantStarsComponent* Sky);
+	/** Packs bright things into a list texture as M_Wormhole reads them (three texels each); how many. */
+	int32 PackBright(TArray<FDistantLook>& Looks, UTexture2D* Tex, const UDistantStarsComponent* Sky) const;
+	/** The near cube: made when the camera first comes near, caught again every NearCaptureInterval while it is. */
+	void UpdateNearCapture(float DeltaSeconds, double CamRadii);
+	/** The staging area: its worlds found again, set out and caught every FarCaptureInterval while the camera is near. */
+	void UpdateFarStage(float DeltaSeconds, double CamRadii);
+	/** Sets out one world's far look (surface, clouds, atmosphere) about the stage, as it lies from the other mouth. */
+	void StageWorld(const class APlanetBody* World, const FVector& TwinLoc, const FVector& Stage);
 	UDistantStarsComponent* PlayerSky() const;
 };

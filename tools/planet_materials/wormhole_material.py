@@ -8,16 +8,22 @@ against the throat's radius; how far round the wormhole it swept on its way out 
 the same arithmetic as the CPU's, which Slonk.Wormhole.Tables holds to a tenth of an arcminute. The sky point it came
 from lies that far round from the camera's own direction about the mouth, in the plane of that direction and the ray.
   - This side's light, bent, is looked up on the screen where it comes from (what is behind: the star sphere, the
-    sprites, the planets), unless something nearer than the mouth is drawn there; off the screen, the star sphere's own
-    field (M_Stars' STAR_FN).
-  - The far side's sky is drawn here, about the other mouth (FarRow0-2: a direction here as there): the star field as
-    it is from there (its cells' hash offset by FarSeed, 0 within a thousand light-years: the same field), and the far
-    stars, nebulae and planets as the distant-star sprites would draw them from the far mouth (M_StarGlow's far look
-    without its rays), from BrightTable: three texels each, BrightCount of them.
+    sprites, the planets) while no near cube is caught, unless something nearer than the mouth is drawn there; else, and
+    off the screen, the sky itself
+    (unreal/Shaders/StarField.ush, SlonkSkyHome), this side's bright sprites (NearBrightTable) and the bodies about the
+    mouth from NearCube (AWormholeMouth's capture from its centre, the ship and its sky left out).
+  - The far side's sky is drawn here, about the other mouth (FarRow0-2: a direction here as there): the sky as it is from
+    there (StarField.ush's SlonkSky, the galaxy's centre where the far mouth sees it, FarCentre, its bulge FarBulge
+    bright, and the stars' seed FarSeed, 0 within a thousand light-years: the same stars), and the far stars, nebulae and
+    planets as the distant-star sprites would draw them from the far mouth (M_StarGlow's far look without its rays), from
+    BrightTable: three texels each, BrightCount of them; and the worlds about the far mouth from FarCube, AWormholeMouth's
+    staging area (set out about this mouth in their own looks, lit by their own star, seen only by its capture).
+  - Each sky is looked up over the pixel's footprint where the light comes from (how fast the direction it leaves in
+    turns across the screen): a far sky squeezed into the disc shows the stars' mean light, not a few of them. A pixel
+    on the disc's edge holds both skies in proportion to how much of it lies within B < 1.
   - TestSky 1: the wormhole lab's two procedural skies instead (Tests/SlonkWormholeLab.cpp, times TestGain), so a frame
     can be compared with the lab's picture of the same view (Lab.Wormhole.Pose).
-The bending fades out toward the sphere's rim as the black hole's does. The disc's edge, where the sweep grows without
-bound, is not yet filtered (stage 2).
+The bending fades out toward the sphere's rim as the black hole's does.
 
 Run with the editor open and no play session:  python3 tools/planet_materials/wormhole_material.py
 """
@@ -27,6 +33,7 @@ from uemat import *
 
 NAME = "M_Wormhole"
 DEFAULT_TEX = "/Engine/EngineResources/DefaultTexture.DefaultTexture"
+DEFAULT_CUBE = "/Engine/EngineResources/DefaultTextureCube.DefaultTextureCube"
 
 FUNCS = r"""
 return 0.0;
@@ -58,20 +65,6 @@ float SlonkWhF(Texture2D T, SamplerState S, float sigma, float zeta)
     float us = asin(saturate(sigma)) / 1.57079633;
     float uz = 1.0 - sqrt(max(0.0, (1.0 - clamp(zeta, 0.001, 1.0)) / 0.999));
     return Texture2DSampleLevel(T, S, float2(SlonkWhTexU(us, 64.0), SlonkWhTexU(uz, 64.0)), 0).r;
-}
-// The star sphere's field (M_Stars' STAR_FN), its cells' hash offset by a seed (0: the same field).
-float3 SlonkWhStars(float3 d, float seed)
-{
-    float2 suv = float2(atan2(d.y, d.x) * 0.15915494 + 0.5, acos(clamp(d.z, -1.0, 1.0)) * 0.31830989);
-    float2 q = suv * float2(600.0, 300.0);
-    float2 cell = floor(q);
-    float3 p3 = frac((float3(cell.xyx) + seed * float3(17.0, 29.0, 31.0)) * float3(0.1031, 0.1030, 0.0973));
-    p3 += dot(p3, p3.yzx + 33.33);
-    float2 h = frac((p3.xx + p3.yz) * p3.zy);
-    float pres = saturate((h.x - 0.985) * 66.6667);
-    float dotf = saturate(1.0 - 2.5 * length(frac(q) - 0.5));
-    dotf *= dotf;
-    return pres * dotf * (0.3 + h.y) * float3(10.8, 11.4, 12.0);
 }
 // The far stars, nebulae and planets as the distant-star sprites draw them (M_StarGlow's far look, without its rays):
 // a limb-darkened disc, and a halo out to the glow's radius.
@@ -169,8 +162,6 @@ Opacity = 0.0;
 float3 ro = RelCam;
 float r0 = length(ro);
 float Rl = LensRadius;
-// The sphere is two-sided, so the lens draws with the camera inside it; outside, only its near face.
-if (r0 > Rl && dot(WP - Centre, Cam - WP) < 0.0) { return float3(0.0, 0.0, 0.0); }
 float rc = max(r0, 1.0001);
 float3 nh = r0 > 1.0e-6 ? ro / r0 : float3(0.0, 0.0, 1.0);
 float3 rd = normalize(-CamVec);
@@ -181,69 +172,97 @@ float3 t = sinChi > 1.0e-7 ? perp / sinChi : normalize(cross(nh, abs(nh.z) < 0.9
 float zeta = 1.0 / rc;
 float B = rc * sinChi;
 float Fo = SlonkWhF(FTable, FTableSampler, sinChi, zeta);
-float side = 1.0;
-float psi = Fo;
-if (cosChi < 0.0)
-{
-    if (B < 1.0) { side = -1.0; psi = SlonkWhG(GHTable, GHTableSampler, 1.0 - B) - Fo; }
-    else { psi = SlonkWhH(GHTable, GHTableSampler, B - 1.0, B) - Fo; }
-}
-float3 E = cos(psi) * nh + sin(psi) * t;
+// Both fates, each as though it were the ray's: through the throat, and on this side (out, or turned back). Near the
+// disc's edge a pixel holds some of each, in proportion to how much of it lies within B < 1.
+float psiT = SlonkWhG(GHTable, GHTableSampler, max(1.0 - B, 1.0e-7)) - Fo;
+float psiN = cosChi < 0.0 ? SlonkWhH(GHTable, GHTableSampler, max(B - 1.0, 1.0e-7), max(B, 1.0 + 1.0e-7)) - Fo : Fo;
+float3 ET = cos(psiT) * nh + sin(psiT) * t;
+float3 EN = cos(psiN) * nh + sin(psiN) * t;
 float w = smoothstep(Rl * 0.97, Rl * 0.55, B);
-float3 col = float3(0.0, 0.0, 0.0);
-if (side > 0.0)
+float3 dirNear = normalize(lerp(rd, EN, w));
+float3 dFar = float3(dot(FarRow0, ET), dot(FarRow1, ET), dot(FarRow2, ET));
+// How much sky a pixel spans, here and where its light comes from: the lens's stretching taken from how fast the
+// direction it leaves in turns across the screen (a far sky squeezed into the disc spans much: the star field's mean).
+float fpPix = max(length(ddx(rd)), length(ddy(rd)));
+float fpNear = max(fpPix, max(length(ddx(dirNear)), length(ddy(dirNear))));
+float fpFar = max(fpPix, max(length(ddx(dFar)), length(ddy(dFar))));
+float through = cosChi < 0.0 ? saturate(0.5 + (1.0 - B) / max(rc * abs(cosChi) * fpPix, 1.0e-7)) : 0.0;
+float3 colN = float3(0.0, 0.0, 0.0), colF = float3(0.0, 0.0, 0.0);
+if (TestSky > 0.5)
 {
-    // This side's sky: where the ray leaves for, eased back to its own toward the rim.
-    float3 dir = normalize(lerp(rd, E, w));
-    if (TestSky > 0.5) { col = SlonkWhSkyA(E) * TestGain; }
-    else
+    colN = SlonkWhSkyA(EN) * TestGain;
+    colF = SlonkWhSkyB(dFar) * TestGain;
+}
+else
+{
+    if (through < 0.999)
     {
-        float3 field = SlonkWhStars(dir, 0.0) * StarFade;
-        col = field;
-        float4 clip = mul(float4(ResolvedView.TranslatedWorldCameraOrigin + dir * 1.0e5, 1.0), ResolvedView.TranslatedWorldToClip);
+        // This side's sky: where the ray leaves for, eased back to its own toward the rim; on the screen if it is there
+        // and nothing nearer than the mouth is, else the sky itself.
+        // (The sky drawn here, sharp: the stars, the Milky Way, this side's bright sprites; the bodies about the mouth from
+        // the near cube, caught from its centre with the ship and its sky left out.)
+        float3 sky = SlonkSkyHome(dirNear, fpNear) * StarFade + SlonkWhBright(NearBrightTable, NearBrightTableSampler, dirNear, NearBrightCount);
+        float lod = log2(max(fpNear / max(NearCubeTexel, 1.0e-6), 1.0));
+        float3 bodies = NearCubeOn * TextureCubeSampleLevel(NearCube, NearCubeSampler, dirNear, lod).rgb;
+        float3 field = (NearDebug > 0.5 && NearDebug < 1.5 ? float3(0.0, 0.0, 0.0) : sky) + (NearDebug > 1.5 ? float3(0.0, 0.0, 0.0) : bodies);
+        colN = field;
+        float4 clip = mul(float4(ResolvedView.TranslatedWorldCameraOrigin + dirNear * 1.0e5, 1.0), ResolvedView.TranslatedWorldToClip);
         if (clip.w > 0.0)
         {
             float2 vuv = clip.xy / clip.w * float2(0.5, -0.5) + 0.5;
-            // (Light bent from off the screen, or from behind the camera, is not on the screen to look up: the star field.)
             float2 m = min(vuv, 1.0 - vuv);
             float onScreen = saturate(min(m.x, m.y) * 40.0);
             float2 buv = ViewportUVToBufferUV(saturate(vuv));
             float mouthDepth = dot(Centre - Cam, ResolvedView.ViewForward);
             float nearer = step(CalcSceneDepth(buv), mouthDepth * 0.98);
-            col = lerp(field, DecodeSceneColorForMaterialNode(buv), onScreen * (1.0 - nearer));
+            // (While the near cube is caught, it is used everywhere: the screen behind a translucent lens holds the opaque
+            // scene alone, without clouds, atmospheres, glows or nebulae, and the cube sees from the mouth, nearer where
+            // bent light leaves from than the camera.)
+            colN = lerp(field, DecodeSceneColorForMaterialNode(buv), onScreen * (1.0 - nearer) * (1.0 - NearCubeOn) * (NearDebug > 0.5 ? 0.0 : 1.0));
         }
     }
+    if (through > 0.001)
+    {
+        // The far side's sky, about the other mouth, the galaxy seen from there.
+        // (And the worlds about the far mouth, from the staging area's cube: AWormholeMouth sets them out about this mouth,
+        // in their own looks and lit by their own star.)
+        float lodF = log2(max(fpFar / max(FarCubeTexel, 1.0e-6), 1.0));
+        colF = SlonkSky(dFar, fpFar, SlonkSkyHomePole, FarCentre, FarBulge, FarSeed) * StarFade + SlonkWhBright(BrightTable, BrightTableSampler, dFar, BrightCount)
+             + FarCubeOn * TextureCubeSampleLevel(FarCube, FarCubeSampler, dFar, lodF).rgb;
+    }
 }
-else
-{
-    // The far side's sky, about the other mouth.
-    float3 df = float3(dot(FarRow0, E), dot(FarRow1, E), dot(FarRow2, E));
-    if (TestSky > 0.5) { col = SlonkWhSkyB(df) * TestGain; }
-    else { col = SlonkWhStars(df, FarSeed) * StarFade + SlonkWhBright(BrightTable, BrightTableSampler, df, BrightCount); }
-}
+float3 col = lerp(colN, colF, through);
 Opacity = saturate(w * 1.4);
+// The sphere is two-sided, so the lens draws with the camera inside it; outside, only its near face.
+if (r0 > Rl && dot(WP - Centre, Cam - WP) < 0.0) { Opacity = 0.0; return float3(0.0, 0.0, 0.0); }
 return col + keep;
 """
 
 INPUTS = ["Fn", "SC", "SD", "Cam", "WP", "Centre", "CamVec", "RelCam", "LensRadius", "GHTable", "FTable", "BrightTable", "BrightCount",
-          "FarRow0", "FarRow1", "FarRow2", "FarSeed", "StarFade", "TestSky", "TestGain"]
+          "FarRow0", "FarRow1", "FarRow2", "FarSeed", "FarCentre", "FarBulge", "StarFade", "TestSky", "TestGain",
+          "NearCube", "NearCubeOn", "NearCubeTexel", "NearBrightTable", "NearBrightCount", "NearDebug", "FarCube", "FarCubeOn", "FarCubeTexel"]
 
 
 def build():
     wipe(NAME)
     g = G(NAME, {"ShadingModel": "MSM_Unlit", "BlendMode": "BLEND_Translucent", "TwoSided": True})
     fn = g.custom(FUNCS, [], "CMOT_Float1", "wormhole functions")
-    e = g.custom(CODE, INPUTS, "CMOT_Float3", "wormhole lens", extra_outputs=(("Opacity", "CMOT_Float1"),))
+    e = g.custom(CODE, INPUTS, "CMOT_Float3", "wormhole lens", extra_outputs=(("Opacity", "CMOT_Float1"),), includes=["/Slonk/StarField.ush"])
     g.c(fn, e, "Fn")
     for pin, src in [("SC", g.node("SceneColor")), ("SD", g.node("SceneDepth")), ("Cam", g.node("CameraPositionWS")),
                      ("WP", g.node("WorldPosition")), ("Centre", g.node("ObjectPositionWS")), ("CamVec", g.node("CameraVectorWS"))]:
         g.c(src, e, pin)
-    for name in ("GHTable", "FTable", "BrightTable"):
+    for name in ("GHTable", "FTable", "BrightTable", "NearBrightTable"):
         t = g.node("TextureObjectParameter", {"ParameterName": name, "Texture": {"refPath": DEFAULT_TEX}, "SamplerType": "SAMPLERTYPE_Color"})
         g.c(t, e, name)
-    for name, v in (("LensRadius", 60.0), ("BrightCount", 0.0), ("FarSeed", 0.0), ("StarFade", 1.0), ("TestSky", 0.0), ("TestGain", 40.0)):
+    for name in ("NearCube", "FarCube"):
+        cube = g.node("TextureObjectParameter", {"ParameterName": name, "Texture": {"refPath": DEFAULT_CUBE}, "SamplerType": "SAMPLERTYPE_Color"})
+        g.c(cube, e, name)
+    for name, v in (("LensRadius", 60.0), ("BrightCount", 0.0), ("FarSeed", 0.0), ("FarBulge", 1.0), ("StarFade", 1.0), ("TestSky", 0.0), ("TestGain", 40.0),
+                    ("NearCubeOn", 0.0), ("NearCubeTexel", 0.003), ("NearBrightCount", 0.0), ("NearDebug", 0.0), ("FarCubeOn", 0.0), ("FarCubeTexel", 0.003)):
         g.c(g.scalar(name, v), e, name)
-    for name, v in (("RelCam", (0.0, 0.0, 10.0)), ("FarRow0", (1.0, 0.0, 0.0)), ("FarRow1", (0.0, 1.0, 0.0)), ("FarRow2", (0.0, 0.0, 1.0))):
+    for name, v in (("RelCam", (0.0, 0.0, 10.0)), ("FarRow0", (1.0, 0.0, 0.0)), ("FarRow1", (0.0, 1.0, 0.0)), ("FarRow2", (0.0, 0.0, 1.0)),
+                    ("FarCentre", (-0.054878, -0.873438, -0.48387))):
         p = g.vec(name, v)
         g.c(mask(g, p, r=True, gg=True, b=True), e, name)
     g.out(e, "MP_EmissiveColor")

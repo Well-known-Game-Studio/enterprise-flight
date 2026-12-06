@@ -107,10 +107,11 @@ class G:
     def texcoord(self, index):
         return self.node("TextureCoordinate", {"CoordinateIndex": index})
 
-    def custom(self, code, inputs, outtype="CMOT_Float3", desc="", extra_outputs=()):
+    def custom(self, code, inputs, outtype="CMOT_Float3", desc="", extra_outputs=(), includes=()):
         """Custom HLSL node. `inputs` are pin names used in the code; `extra_outputs` are (name, type) pairs that the
-        code assigns to, available as extra output pins. The Inputs array has to be grown with the exact struct
-        shape first, then filled (a quirk of setting struct arrays over the MCP)."""
+        code assigns to, available as extra output pins; `includes` are virtual shader paths the node includes (as
+        /Slonk/StarField.ush, unreal/Shaders). The Inputs array has to be grown with the exact struct shape first, then
+        filled (a quirk of setting struct arrays over the MCP)."""
         e = self.node("Custom")
         def el(n): return {"inputName": n, "input": {"expression": "None", "outputIndex": 0, "inputName": "None", "mask": 0, "maskR": 0, "maskG": 0, "maskB": 0, "maskA": 0}}
         r = setp(e, {"Inputs": [el("None") for _ in inputs]})
@@ -118,6 +119,8 @@ class G:
         props = {"Inputs": [el(n) for n in inputs], "Code": code, "OutputType": outtype, "Description": desc}
         if extra_outputs:
             props["AdditionalOutputs"] = [{"outputName": n, "outputType": t} for n, t in extra_outputs]
+        if includes:
+            props["IncludeFilePaths"] = list(includes)
         r = setp(e, props)
         if not (isinstance(r, dict) and r.get("returnValue")): print("  !! custom props", r)
         if extra_outputs:

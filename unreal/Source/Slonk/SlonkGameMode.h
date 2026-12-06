@@ -46,6 +46,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slonk|Lighting")
 	float SunlightDarkAU = 1000.f;
 	float BaseSunlightLux = -1.f;
+	/** The sunlight a star gives at a place, as the level's sun light is set from the nearest star: its brightness (lux;
+	 *  negative until the level's light has been read) and its colour (warmed or cooled with the star, kept bright). */
+	float SunlightLuxAt(const class AStarBody* Star, const FVector& Here) const;
+	static FLinearColor SunlightColorOf(const class AStarBody* Star);
 
 	/** Keeps the ship near the origin and shifts the universe around it (real-scale systems). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Slonk|Scale")

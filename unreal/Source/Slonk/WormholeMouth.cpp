@@ -18,8 +18,16 @@
 #include "HAL/FileManager.h"
 #include "UObject/ConstructorHelpers.h"
 #include "UObject/UObjectIterator.h"
-#include "StarBody.h"
+#include "Components/SceneCaptureComponentCube.h"
+#include "Engine/TextureRenderTargetCube.h"
+#include "GameFramework/Pawn.h"
+#include "Components/DirectionalLightComponent.h"
+#include "UDynamicMesh.h"
+#include "Components/DynamicMeshComponent.h"
+#include "PlanetBody.h"
 #include "SlonkGameMode.h"
+#include "SlonkMaterials.h"
+#include "StarBody.h"
 #include "FloatingOriginComponent.h"
 
 namespace
@@ -129,6 +137,7 @@ void AWormholeMouth::MakeTables()
 	TArray<FLinearColor> Empty;
 	Empty.SetNumZeroed(MaxBright * 3);
 	BrightTex = WhMakeFloatTexture(MaxBright, 3, true, Empty.GetData(), TEXT("WormholeBright"));
+	NearBrightTex = WhMakeFloatTexture(MaxBright, 3, true, Empty.GetData(), TEXT("WormholeNearBright"));
 	UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Slonk/Materials/M_Wormhole.M_Wormhole"));
 	if (!Mat)
 	{
@@ -141,8 +150,22 @@ void AWormholeMouth::MakeTables()
 	LensMID->SetTextureParameterValue(TEXT("GHTable"), GHTex);
 	LensMID->SetTextureParameterValue(TEXT("FTable"), FTex);
 	LensMID->SetTextureParameterValue(TEXT("BrightTable"), BrightTex);
+	LensMID->SetTextureParameterValue(TEXT("NearBrightTable"), NearBrightTex);
 	LensMID->SetScalarParameterValue(TEXT("LensRadius"), LensRadiusRho);
 	LensMID->SetScalarParameterValue(TEXT("FarSeed"), FarSeed());
+	// The galaxy as the far mouth sees it (StarField.ush): its centre 26,000 light-years from the Sun toward Sagittarius,
+	// seen from there in the galaxy's plane, its bulge brighter or fainter by the square of how far off it is.
+	if (const AWormholeMouth* T = Twin.Get())
+	{
+		const FVector Pole(-0.86766, -0.19807, 0.45598), HomeCentre(-0.054878, -0.873438, -0.48387);
+		FVector Sun = GetActorLocation();
+		for (TActorIterator<AStarBody> It(GetWorld()); It; ++It) { if (It->StarName == TEXT("Sol")) { Sun = It->GetActorLocation(); break; } }
+		const FVector ToCentre = Sun + HomeCentre * 26000.0 * WhMouthLyCm - T->GetActorLocation();
+		const FVector InPlane = (ToCentre - Pole * FVector::DotProduct(ToCentre, Pole)).GetSafeNormal();
+		const double Bulge = FMath::Clamp(FMath::Square(26000.0 * WhMouthLyCm / FMath::Max(ToCentre.Size(), 1.0)), 0.05, 20.0);
+		LensMID->SetVectorParameterValue(TEXT("FarCentre"), FLinearColor((float)InPlane.X, (float)InPlane.Y, (float)InPlane.Z, 0.f));
+		LensMID->SetScalarParameterValue(TEXT("FarBulge"), (float)Bulge);
+	}
 	// The far side's sky, about the twin: the rows of the map a direction here goes to there by.
 	const FVector X = ToTwin(FVector::XAxisVector), Y = ToTwin(FVector::YAxisVector), Z = ToTwin(FVector::ZAxisVector);
 	LensMID->SetVectorParameterValue(TEXT("FarRow0"), FLinearColor((float)X.X, (float)Y.X, (float)Z.X, 0.f));
@@ -176,26 +199,24 @@ UDistantStarsComponent* AWormholeMouth::PlayerSky() const
 	return nullptr;
 }
 
-void AWormholeMouth::FindBright(UDistantStarsComponent* Sky)
+int32 AWormholeMouth::PackBright(TArray<FDistantLook>& Looks, UTexture2D* Tex, const UDistantStarsComponent* Sky) const
 {
-	const AWormholeMouth* T = Twin.Get();
-	if (!Sky || !T || !BrightTex) { return; }
-	Sky->DescribeSky(T->GetActorLocation(), true, FarLooks);
+	if (!Tex || !Sky) { return 0; }
 	// The brightest first: by the light in the disc and in the glow, over the glow's area as the eye sums it.
 	auto Score = [Sky](const FDistantLook& L)
 	{
 		const double Half = L.Width * 0.5 / Sky->SpriteDistance;
 		return (double)L.DiscIntensity * L.DiscFill * FMath::Square(L.DiscFraction * Half) + (double)L.Intensity * FMath::Square(Half) * 0.1;
 	};
-	FarLooks.Sort([&Score](const FDistantLook& A, const FDistantLook& B) { return Score(A) > Score(B); });
-	if (FarLooks.Num() > MaxBright) { FarLooks.SetNum(MaxBright); }
+	Looks.Sort([&Score](const FDistantLook& A, const FDistantLook& B) { return Score(A) > Score(B); });
+	if (Looks.Num() > MaxBright) { Looks.SetNum(MaxBright); }
 	// Three texels each: its bearing and the disc's angular radius; the disc's light and the glow's angular radius; the
 	// glow's light and its falloff.
 	TSharedRef<TArray<FLinearColor>, ESPMode::ThreadSafe> Px = MakeShared<TArray<FLinearColor>, ESPMode::ThreadSafe>();
 	Px->SetNumZeroed(MaxBright * 3);
-	for (int32 I = 0; I < FarLooks.Num(); ++I)
+	for (int32 I = 0; I < Looks.Num(); ++I)
 	{
-		const FDistantLook& L = FarLooks[I];
+		const FDistantLook& L = Looks[I];
 		const double Glow = FMath::Atan(L.Width * 0.5 / Sky->SpriteDistance);
 		const double Disc = FMath::Atan(L.DiscFraction * L.Width * 0.5 / Sky->SpriteDistance);
 		(*Px)[I] = FLinearColor((float)L.Dir.X, (float)L.Dir.Y, (float)L.Dir.Z, (float)Disc);
@@ -205,9 +226,226 @@ void AWormholeMouth::FindBright(UDistantStarsComponent* Sky)
 		(*Px)[2 * MaxBright + I] = FLinearColor(GC.R, GC.G, GC.B, L.Falloff);
 	}
 	FUpdateTextureRegion2D* Region = new FUpdateTextureRegion2D(0, 0, 0, 0, MaxBright, 3);
-	BrightTex->UpdateTextureRegions(0, 1, Region, MaxBright * sizeof(FLinearColor), sizeof(FLinearColor), (uint8*)Px->GetData(),
+	Tex->UpdateTextureRegions(0, 1, Region, MaxBright * sizeof(FLinearColor), sizeof(FLinearColor), (uint8*)Px->GetData(),
 		[Px](uint8*, const FUpdateTextureRegion2D* R) { delete R; });
-	if (LensMID) { LensMID->SetScalarParameterValue(TEXT("BrightCount"), (float)FarLooks.Num()); }
+	return Looks.Num();
+}
+
+void AWormholeMouth::FindBright(UDistantStarsComponent* Sky)
+{
+	const AWormholeMouth* T = Twin.Get();
+	if (!Sky || !T) { return; }
+	// The far side's, from the other mouth, where nothing of them is drawn; this side's as the player sees them here.
+	// (With worlds set out in the staging area, the sprites leave those within the horizon to them, as here.)
+	// (Its stars and nebulae drawn from the list whatever is staged, the far capture holding no star bodies or nebula
+	// volumes; its planets handed over to their meshes only where they are staged.)
+	Sky->DescribeSky(T->GetActorLocation(), true, Staged.Num() == 0, FarLooks);
+	Sky->DescribeSky(GetActorLocation(), false, NearLooks);
+	const int32 NFar = PackBright(FarLooks, BrightTex, Sky);
+	const int32 NNear = PackBright(NearLooks, NearBrightTex, Sky);
+	if (LensMID)
+	{
+		LensMID->SetScalarParameterValue(TEXT("BrightCount"), (float)NFar);
+		LensMID->SetScalarParameterValue(TEXT("NearBrightCount"), (float)NNear);
+	}
+}
+
+void AWormholeMouth::UpdateNearCapture(float DeltaSeconds, double CamRadii)
+{
+	if (!LensMID || CamRadii > NearCaptureLensRadii * LensRadiusRho) { return; }
+	if (!NearCapture)
+	{
+		NearCube = NewObject<UTextureRenderTargetCube>(this, TEXT("WormholeNearCube"));
+		NearCube->bHDR = true;
+		NearCube->bAutoGenerateMips = true;
+		NearCube->ClearColor = FLinearColor::Black;
+		NearCube->InitAutoFormat(FMath::Clamp(NearCubeSize, 64, 2048));
+		NearCube->UpdateResourceImmediate(true);
+		NearCapture = NewObject<USceneCaptureComponentCube>(this, TEXT("WormholeNearCapture"));
+		NearCapture->SetupAttachment(GetRootComponent());
+		NearCapture->bCaptureEveryFrame = false;
+		NearCapture->bCaptureOnMovement = false;
+		NearCapture->CaptureSource = ESceneCaptureSource::SCS_SceneColorHDR;
+		NearCapture->TextureTarget = NearCube;
+		// (One frame alone, nothing before it to blend with.)
+		NearCapture->ShowFlags.SetAntiAliasing(false);
+		NearCapture->ShowFlags.SetTemporalAA(false);
+		NearCapture->ShowFlags.SetMotionBlur(false);
+		NearCapture->RegisterComponent();
+		LensMID->SetTextureParameterValue(TEXT("NearCube"), NearCube);
+		NearCaptureTimer = 0.f;
+	}
+	NearCaptureTimer -= DeltaSeconds;
+	if (NearCaptureTimer > 0.f) { return; }
+	NearCaptureTimer = NearCaptureInterval;
+	// The bodies only: the mouths' lenses, and every pawn (the ship carries the star sphere and the distant sprites; the
+	// lens draws those itself, sharp, and a ship seen from the mouth's centre would be in the wrong place).
+	NearCapture->HiddenActors.Reset();
+	NearCapture->HiddenActors.Add(this);
+	if (AWormholeMouth* T = Twin.Get()) { NearCapture->HiddenActors.Add(T); }
+	for (TActorIterator<APawn> It(GetWorld()); It; ++It) { NearCapture->HiddenActors.Add(*It); }
+	NearCapture->SetWorldLocation(GetActorLocation());
+	NearCapture->CaptureSceneDeferred();
+	LensMID->SetScalarParameterValue(TEXT("NearCubeOn"), 1.f);
+	LensMID->SetScalarParameterValue(TEXT("NearCubeTexel"), (float)(UE_DOUBLE_HALF_PI / FMath::Max(NearCube->SizeX, 1)));
+}
+
+void AWormholeMouth::StageWorld(const APlanetBody* World, const FVector& TwinLoc, const FVector& Stage)
+{
+	// Its far look as the world draws it from afar (APlanetBody::UpdateShellVisibility): the surface sphere, the cloud
+	// shell, the atmosphere, each as it lies about the world, moved from about the far mouth to about this one.
+	const FTransform WorldTM = World->GetActorTransform();
+	FTransform StagedTM = WorldTM;
+	StagedTM.SetLocation(Stage + (WorldTM.GetLocation() - TwinLoc));
+	UStaticMesh* Sphere = Lens ? Lens->GetStaticMesh() : nullptr;
+	auto Add = [&](const UPrimitiveComponent* Src, UStaticMesh* Mesh, float MeshScale)
+	{
+		UMaterialInterface* Mat = Src ? Src->GetMaterial(0) : nullptr;
+		if (!Mesh || !Mat) { return; }
+		UStaticMeshComponent* P = NewObject<UStaticMeshComponent>(this);
+		P->SetupAttachment(GetRootComponent());
+		P->SetUsingAbsoluteLocation(true);
+		P->SetUsingAbsoluteRotation(true);
+		P->SetUsingAbsoluteScale(true);
+		P->SetMobility(EComponentMobility::Movable);
+		P->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		P->SetGenerateOverlapEvents(false);
+		P->CastShadow = false;
+		P->bCastDynamicShadow = false;
+		P->bVisibleInSceneCaptureOnly = true;
+		P->bVisibleInRayTracing = false;
+		P->bAffectDynamicIndirectLighting = false;
+		P->bAffectDistanceFieldLighting = false;
+		P->SetReceivesDecals(false);
+		P->LightingChannels.bChannel0 = false;
+		P->LightingChannels.bChannel2 = true;
+		P->SetStaticMesh(Mesh);
+		P->SetMaterial(0, Mat);
+		P->SetTranslucentSortPriority(Src->TranslucencySortPriority);
+		const FTransform Rel = Src->GetComponentTransform().GetRelativeTransform(WorldTM);
+		const FTransform At = Rel * StagedTM;
+		P->SetWorldTransform(FTransform(At.GetRotation(), At.GetLocation(), At.GetScale3D() / MeshScale));
+		P->RegisterComponent();
+		StageParts.Add(P);
+	};
+	// The generated spheres where the world has built them (a unit sphere scaled up), else its static placeholders.
+	const bool bFar = World->FarBody && World->FarBody->GetDynamicMesh() && World->FarBody->GetDynamicMesh()->GetTriangleCount() > 0;
+	if (bFar) { Add(World->FarBody, Sphere, MeshUnitRadius); }
+	else if (World->Body) { Add(World->Body, World->Body->GetStaticMesh(), 1.f); }
+	if (World->Style.bClouds)
+	{
+		const bool bFarClouds = World->CloudsMesh && World->CloudsMesh->GetDynamicMesh() && World->CloudsMesh->GetDynamicMesh()->GetTriangleCount() > 0;
+		if (bFarClouds) { Add(World->CloudsMesh, Sphere, MeshUnitRadius); }
+		else if (World->Clouds) { Add(World->Clouds, World->Clouds->GetStaticMesh(), 1.f); }
+	}
+	if (World->Style.bAtmosphere && World->Atmosphere) { Add(World->Atmosphere, World->Atmosphere->GetStaticMesh(), 1.f); }
+}
+
+void AWormholeMouth::UpdateFarStage(float DeltaSeconds, double CamRadii)
+{
+	// (Its light on only while its stage is caught: every mouth's stage shares its lighting channel, and a directional
+	// light reaches everything on it. So only one is caught at a time, the nearest the camera's of those near enough:
+	// with two caught at once, each stage was lit by both suns.)
+	// (Each other mouth's distance from the camera now, not as its own tick last found it: two coming within range in one
+	// frame would each have seen the other out of it.)
+	bool bActive = LensMID && CamRadii <= NearCaptureLensRadii * LensRadiusRho;
+	const APlayerController* SPC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+	if (bActive && SPC && SPC->PlayerCameraManager)
+	{
+		const FVector View = SPC->PlayerCameraManager->GetCameraLocation();
+		const double Mine = CamRadii * RhoCm;
+		for (TActorIterator<AWormholeMouth> It(GetWorld()); It; ++It)
+		{
+			const AWormholeMouth* O = *It;
+			if (O == this || !O->LensMID) { continue; }
+			const double Theirs = FVector::Dist(View, O->GetActorLocation());
+			if (Theirs > O->NearCaptureLensRadii * O->LensRadiusRho * O->RhoCm) { continue; }
+			if (Theirs < Mine || (Theirs == Mine && O->GetUniqueID() < GetUniqueID())) { bActive = false; break; }
+		}
+	}
+	if (StageLight && StageLight->IsVisible() != bActive) { StageLight->SetVisibility(bActive); }
+	if (!bActive) { return; }
+	FarCaptureTimer -= DeltaSeconds;
+	if (FarCaptureTimer > 0.f) { return; }
+	FarCaptureTimer = FarCaptureInterval;
+	const AWormholeMouth* T = Twin.Get();
+	UWorld* W = GetWorld();
+	if (!T || !W) { return; }
+	const FVector TwinLoc = T->GetActorLocation(), Stage = GetActorLocation();
+	// Set out afresh (a few worlds at most, and they move between catches): the worlds within the horizon of the far
+	// mouth, where the sprites would leave them to their meshes.
+	for (UStaticMeshComponent* P : StageParts) { if (P) { P->DestroyComponent(); } }
+	StageParts.Reset();
+	Staged.Reset();
+	for (TActorIterator<APlanetBody> It(W); It; ++It)
+	{
+		if (FVector::Dist(It->GetActorLocation(), TwinLoc) < SlonkMaterials::RenderHorizonCm)
+		{
+			StageWorld(*It, TwinLoc, Stage);
+			Staged.Add(*It);
+		}
+	}
+	if (Staged.Num() == 0)
+	{
+		LensMID->SetScalarParameterValue(TEXT("FarCubeOn"), 0.f);
+		return;
+	}
+	// Lit by their own star, as the level's sun light would light them there.
+	if (!StageLight)
+	{
+		StageLight = NewObject<UDirectionalLightComponent>(this, TEXT("WormholeStageLight"));
+		StageLight->SetupAttachment(GetRootComponent());
+		StageLight->SetUsingAbsoluteRotation(true);
+		StageLight->SetMobility(EComponentMobility::Movable);
+		StageLight->LightingChannels.bChannel0 = false;
+		StageLight->LightingChannels.bChannel2 = true;
+		StageLight->SetCastShadows(false);
+		StageLight->RegisterComponent();
+	}
+	const AStarBody* Star = nullptr;
+	double StarD = TNumericLimits<double>::Max();
+	for (TActorIterator<AStarBody> It(W); It; ++It) { const double D = FVector::Dist(It->GetActorLocation(), TwinLoc); if (D < StarD) { StarD = D; Star = *It; } }
+	if (Star)
+	{
+		StageLight->SetWorldRotation((TwinLoc - Star->GetActorLocation()).GetSafeNormal().Rotation());
+		const ASlonkGameMode* GM = Cast<ASlonkGameMode>(W->GetAuthGameMode());
+		const float Lux = GM ? GM->SunlightLuxAt(Star, TwinLoc) : -1.f;
+		StageLight->SetIntensity(Lux >= 0.f ? Lux : 10.f);
+		StageLight->SetLightColor(ASlonkGameMode::SunlightColorOf(Star));
+	}
+	if (!FarCapture)
+	{
+		FarCube = NewObject<UTextureRenderTargetCube>(this, TEXT("WormholeFarCube"));
+		FarCube->bHDR = true;
+		FarCube->bAutoGenerateMips = true;
+		FarCube->ClearColor = FLinearColor::Black;
+		FarCube->InitAutoFormat(FMath::Clamp(FarCubeSize, 64, 2048));
+		FarCube->UpdateResourceImmediate(true);
+		FarCapture = NewObject<USceneCaptureComponentCube>(this, TEXT("WormholeFarCapture"));
+		FarCapture->SetupAttachment(GetRootComponent());
+		FarCapture->bCaptureEveryFrame = false;
+		FarCapture->bCaptureOnMovement = false;
+		FarCapture->CaptureSource = ESceneCaptureSource::SCS_SceneColorHDR;
+		FarCapture->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
+		FarCapture->TextureTarget = FarCube;
+		FarCapture->ShowFlags.SetAntiAliasing(false);
+		FarCapture->ShowFlags.SetTemporalAA(false);
+		FarCapture->ShowFlags.SetMotionBlur(false);
+		// (This side's air and fog have no place about the far mouth.)
+		FarCapture->ShowFlags.SetAtmosphere(false);
+		FarCapture->ShowFlags.SetFog(false);
+		// (Nor this side's sky light, which the game turns on near a world with air: lighting channels keep the level's
+		// sun off the stage, not the sky's light.)
+		FarCapture->ShowFlags.SetSkyLighting(false);
+		FarCapture->RegisterComponent();
+		LensMID->SetTextureParameterValue(TEXT("FarCube"), FarCube);
+	}
+	FarCapture->ShowOnlyComponents.Reset();
+	for (UStaticMeshComponent* P : StageParts) { FarCapture->ShowOnlyComponents.Add(P); }
+	FarCapture->SetWorldLocation(Stage);
+	FarCapture->CaptureSceneDeferred();
+	LensMID->SetScalarParameterValue(TEXT("FarCubeOn"), 1.f);
+	LensMID->SetScalarParameterValue(TEXT("FarCubeTexel"), (float)(UE_DOUBLE_HALF_PI / FMath::Max(FarCube->SizeX, 1)));
 }
 
 void AWormholeMouth::Tick(float DeltaSeconds)
@@ -231,7 +469,10 @@ void AWormholeMouth::Tick(float DeltaSeconds)
 	{
 		LensMID->SetVectorParameterValue(TEXT("RelCam"), FLinearColor((float)RelCam.X, (float)RelCam.Y, (float)RelCam.Z, 0.f));
 		LensMID->SetScalarParameterValue(TEXT("TestSky"), bTestSky ? 1.f : 0.f);
+		LensMID->SetScalarParameterValue(TEXT("NearDebug"), (float)NearDebug);
 	}
+	UpdateNearCapture(DeltaSeconds, RelCam.Size());
+	UpdateFarStage(DeltaSeconds, RelCam.Size());
 	BrightTimer -= DeltaSeconds;
 	if (BrightTimer <= 0.f)
 	{
