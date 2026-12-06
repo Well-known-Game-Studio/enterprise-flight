@@ -68,8 +68,13 @@ float psi1, s1, psi2, s2, w2;
 """
 
 LENS_CODE = r"""
-float keep = (SC.r + SD) * 0.0;   // (the scene colour and depth nodes, so the material is given those textures)
+float keep = SC.r * 0.0;   // (the scene colour node, so the material is given that texture)
 Opacity = 0.0;
+// Drawn without the depth test (its sphere is a proxy, drawn shrunk toward the camera when far, and the camera may be
+// inside it): the scene in front of the mouth's true depth (MouthDepth, cm along the view, its throat's front) is kept as
+// drawn; what lies behind it, the mouth draws over and bends. (Tested against the sphere, an object inside the sphere
+// behind the mouth hid the lens and stood unbent, and one between the shrunk sphere and the mouth was drawn over.)
+if (SD < MouthDepth) { return float3(0.0, 0.0, 0.0); }
 float3 ro = RelCam;
 float r0 = length(ro);
 float Rl = LensRadius;
@@ -99,8 +104,7 @@ float fp2 = max(fpPix, max(max(length(ddx(E2)), length(ddy(E2))), max(abs(ddx(ps
             float2 m = min(vuv, 1.0 - vuv);
             float onScreen = saturate(min(m.x, m.y) * 40.0);
             float2 buv = ViewportUVToBufferUV(saturate(vuv));
-            float mouthDepth = dot(Centre - Cam, ResolvedView.ViewForward);
-            float nearer = step(CalcSceneDepth(buv), mouthDepth * 0.98);
+            float nearer = step(CalcSceneDepth(buv), MouthDepth);
             col1 = lerp(col1, DecodeSceneColorForMaterialNode(buv), onScreen * (1.0 - nearer));
         }
     }""") + r"""
@@ -123,6 +127,17 @@ float3 E2 = cos(psi2) * nh + sin(psi2) * t;
 // wind round it many times a pixel, their directions repeating while the sky they span is all of it.)
 float fp1 = max(fpPix, max(max(length(ddx(E1)), length(ddy(E1))), max(abs(ddx(psi1)), abs(ddy(psi1)))));
 float fp2 = max(fpPix, max(max(length(ddx(E2)), length(ddy(E2))), max(abs(ddx(psi2)), abs(ddy(psi2)))));
+// (Inside the cylinder, a pixel whose quad lies across the band at 90 degrees: |cos chi| alike either side of it, so the
+// sweeps' rates read 0, while the pixel spans every winding between. Bounded by the sweep over the pixel's own interval of
+// cos chi, out to its edge nearer the band (the cylinder's sweep, the length to its far end times tan chi): where the
+// interval reaches the band, the sky's mean.)
+if (abs(L) < HalfA)
+{
+    float dc = max(abs(ddx(cosChi)), abs(ddy(cosChi)));
+    float ca = max(abs(cosChi), 1.0e-6), ci = max(ca - dc, 1.0e-6);
+    float wind = (HalfA + abs(L)) * sinChi * (1.0 / ci - 1.0 / ca);
+    fp1 = max(fp1, wind); fp2 = max(fp2, wind);
+}
 """ + SKIES.replace("LENS_SCREEN", "") + r"""
 // The ship's own hull and bridge, near the camera, stay as drawn.
 float hull = 1.0 - smoothstep(HullNear, HullFar, SD);
@@ -132,7 +147,7 @@ return lerp(col, SC, hull);
 SKY_INPUTS = ["GHTable", "FTable", "BrightTable", "BrightCount", "FarRow0", "FarRow1", "FarRow2", "FarSeed", "FarCentre", "FarBulge", "StarFade",
               "TestSky", "TestGain", "NearCube", "NearCubeOn", "NearCubeTexel", "NearBrightTable", "NearBrightCount", "NearDebug",
               "FarCube", "FarCubeOn", "FarCubeTexel", "HalfA", "HTailPow"]
-LENS_INPUTS = ["SC", "SD", "Cam", "WP", "Centre", "CamVec", "RelCam", "LensRadius"] + SKY_INPUTS
+LENS_INPUTS = ["SC", "SD", "Cam", "WP", "Centre", "CamVec", "RelCam", "LensRadius", "MouthDepth"] + SKY_INPUTS
 PP_INPUTS = ["SC", "SD", "CamVec", "CamRadial", "CamL", "LensM", "HullNear", "HullFar"] + SKY_INPUTS
 
 
@@ -156,12 +171,13 @@ def wire_sky(g, e):
 
 def lens():
     wipe("M_Wormhole")
-    g = G("M_Wormhole", {"ShadingModel": "MSM_Unlit", "BlendMode": "BLEND_Translucent", "TwoSided": True})
+    g = G("M_Wormhole", {"ShadingModel": "MSM_Unlit", "BlendMode": "BLEND_Translucent", "TwoSided": True, "bDisableDepthTest": True})
     e = g.custom(LENS_CODE, LENS_INPUTS, "CMOT_Float3", "wormhole lens", extra_outputs=(("Opacity", "CMOT_Float1"),), includes=INCLUDES)
     for pin, src in [("SC", g.node("SceneColor")), ("SD", g.node("SceneDepth")), ("Cam", g.node("CameraPositionWS")),
                      ("WP", g.node("WorldPosition")), ("Centre", g.node("ObjectPositionWS")), ("CamVec", g.node("CameraVectorWS"))]:
         g.c(src, e, pin)
     g.c(g.scalar("LensRadius", 60.0), e, "LensRadius")
+    g.c(g.scalar("MouthDepth", 0.0), e, "MouthDepth")
     rel = g.vec("RelCam", (0.0, 0.0, 10.0))
     g.c(mask(g, rel, r=True, gg=True, b=True), e, "RelCam")
     wire_sky(g, e)

@@ -649,8 +649,9 @@ float3 dpx = ddx(p), dpy = ddy(p);
 // A salt crust (UV5.x: a closed basin's salt pan, flat at its level, or the dry rim just over a salt lake's water):
 // near-white, mottled by the land's slow noise, cracked into polygons some five metres across where they are near
 // enough to see (the cells of a jittered lattice in the ground's own space, a whole number to the period; the line drawn
-// where the pixel is as near the next cell's point as its own, faded as it thins under a pixel).
-float salt = saturate(UV5.x) * (1.0 - water);
+// where the pixel is as near the next cell's point as its own, faded as it thins under a pixel). Under a reed bed's cover
+// where one grows over its edge (the bed's own share, as its colour is laid): the crust between the stems, not over them.
+float salt = saturate(UV5.x) * (1.0 - water) * exp(-reedD * 3.0);
 [branch] if (salt > 0.001)
 {
     const int sn = 2048;

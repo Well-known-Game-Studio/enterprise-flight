@@ -53,6 +53,34 @@ bool FSlonkWormholeShapeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+namespace
+{
+	/** Carlson's symmetric elliptic integral R_F(x, y, z), by his duplication (B. C. Carlson, "Numerical computation of real
+	 *  or complex elliptic integrals", 1995): each step moves the three toward their mean, and once they agree within
+	 *  0.0025 the series in their spread is good to the last digits. The tests' own, since std::ellint_1 and
+	 *  std::comp_ellint_1 are in MSVC's library and not libc++'s. */
+	double WhCarlsonRF(double X, double Y, double Z)
+	{
+		for (int32 It = 0; It < 200; ++It)
+		{
+			const double Mean = (X + Y + Z) / 3.0;
+			const double Dx = 1.0 - X / Mean, Dy = 1.0 - Y / Mean, Dz = 1.0 - Z / Mean;
+			if (FMath::Max3(FMath::Abs(Dx), FMath::Abs(Dy), FMath::Abs(Dz)) < 0.0025)
+			{
+				const double E2 = Dx * Dy - Dz * Dz, E3 = Dx * Dy * Dz;
+				return (1.0 + (E2 / 24.0 - 0.1 - 3.0 * E3 / 44.0) * E2 + E3 / 14.0) / FMath::Sqrt(Mean);
+			}
+			const double Sx = FMath::Sqrt(X), Sy = FMath::Sqrt(Y), Sz = FMath::Sqrt(Z);
+			const double Lam = Sx * Sy + Sx * Sz + Sy * Sz;
+			X = 0.25 * (X + Lam); Y = 0.25 * (Y + Lam); Z = 0.25 * (Z + Lam);
+		}
+		return 1.0 / FMath::Sqrt((X + Y + Z) / 3.0);
+	}
+	/** The incomplete elliptic integral of the first kind F(phi | k), modulus k, |phi| <= pi / 2, and the complete K(k). */
+	double WhEllF(double K, double Phi) { const double S = FMath::Sin(Phi), C = FMath::Cos(Phi); return S * WhCarlsonRF(C * C, 1.0 - K * K * S * S, 1.0); }
+	double WhEllK(double K) { return WhCarlsonRF(0.0, 1.0 - K * K, 1.0); }
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWormholeEllisTest, "Slonk.Wormhole.EllisExact", SLONK_TEST_FLAGS)
 bool FSlonkWormholeEllisTest::RunTest(const FString& Parameters)
 {
@@ -63,22 +91,22 @@ bool FSlonkWormholeEllisTest::RunTest(const FString& Parameters)
 	double Worst = 0.0;
 	for (const double B : { 0.1, 0.3, 0.5, 0.7, 0.9, 0.99, 0.999 })
 	{
-		Worst = FMath::Max(Worst, FMath::Abs(El.SweepThrough(B) - 2.0 * B * std::comp_ellint_1(B)));
+		Worst = FMath::Max(Worst, FMath::Abs(El.SweepThrough(B) - 2.0 * B * WhEllK(B)));
 	}
 	for (const double B : { 1.001, 1.01, 1.1, 1.5, 2.0, 5.0, 20.0 })
 	{
-		Worst = FMath::Max(Worst, FMath::Abs(El.SweepBack(B) - 2.0 * std::comp_ellint_1(1.0 / B)));
+		Worst = FMath::Max(Worst, FMath::Abs(El.SweepBack(B) - 2.0 * WhEllK(1.0 / B)));
 	}
 	for (const double Rc : { 1.2, 3.0, 25.0 })
 	{
 		for (const double B : { 0.2, 0.6, 0.95 })
 		{
-			Worst = FMath::Max(Worst, FMath::Abs(El.SweepOut(B, Rc) - B * std::ellint_1(B, FMath::Asin(1.0 / Rc))));
+			Worst = FMath::Max(Worst, FMath::Abs(El.SweepOut(B, Rc) - B * WhEllF(B, FMath::Asin(1.0 / Rc))));
 		}
 		for (const double Frac : { 0.3, 0.8, 0.999 })
 		{
 			const double B = 1.0 + (Rc - 1.0) * Frac;
-			Worst = FMath::Max(Worst, FMath::Abs(El.SweepOut(B, Rc) - std::ellint_1(1.0 / B, FMath::Asin(B / Rc))));
+			Worst = FMath::Max(Worst, FMath::Abs(El.SweepOut(B, Rc) - WhEllF(1.0 / B, FMath::Asin(B / Rc))));
 		}
 	}
 	AddInfo(FString::Printf(TEXT("Ellis sweeps against the closed forms: worst %.2e rad"), Worst));
@@ -589,6 +617,24 @@ bool FSlonkWormholeEdgesTest::RunTest(const FString& Parameters)
 	}
 	AddInfo(FString::Printf(TEXT("Ellis past its table: the bending off by %.1f%% at most"), WorstE * 100.0));
 	TestTrue(TEXT("Ellis's bending past its table as the sweeps say (within 5%)"), WorstE < 0.05);
+	// Square across the throat at the throat (Ellis's, at its middle): circling it for ever, by the sweeps and the tables.
+	const FWormholeRay Ce = E.Look(0.0, 0.0), Ct = TE.Look(E, 0.0, 0.0);
+	AddInfo(FString::Printf(TEXT("square across Ellis's throat at its middle: the sweep %.3g rad, the tables' %.3g"), Ce.Psi, Ct.Psi));
+	TestTrue(TEXT("a ray square across the throat at the throat circles it for ever"), Ce.Psi >= 1.0e8 && Ct.Psi >= 1.0e8);
+	// A million throat radii out (Dneg(1, 0.43)), looking square across: past the tables' first row (1000 radii) the
+	// bending falls on toward nothing as the sweep's does, within 0.1 arcminute (held at the first row's, 1 arcminute off).
+	const FWormholeMetric Dn = FWormholeMetric::Dneg(1.0, 0.43);
+	FWormholeTables TD;
+	TD.Build(Dn);
+	double FarWorst = 0.0;
+	for (const double Rfar : { 2.0e3, 3.0e4, 1.0e6 })
+	{
+		const double Lfar = Dn.LOfR(Rfar);
+		const FWormholeRay Fe = Dn.Look(Lfar, 0.0), Ft = TD.Look(Dn, Lfar, 0.0);
+		FarWorst = FMath::Max(FarWorst, Fe.Side == Ft.Side ? FMath::Abs(Fe.Psi - Ft.Psi) : 1.0);
+	}
+	AddInfo(FString::Printf(TEXT("from 2,000 to a million throat radii out, square across: the tables %.3f arcminutes off the sweep at most"), FMath::RadiansToDegrees(FarWorst) * 60.0));
+	TestTrue(TEXT("far off, the tables' bending as the sweep's"), FMath::RadiansToDegrees(FarWorst) * 60.0 < 0.1);
 	return true;
 }
 
