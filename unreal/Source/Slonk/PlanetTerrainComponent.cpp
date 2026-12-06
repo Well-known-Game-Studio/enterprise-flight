@@ -1405,16 +1405,32 @@ void UPlanetTerrainComponent::Prefetch(FNode& N, const FVector& AtLocal, int32 B
 		RequestBuild(N, Order);
 		return;
 	}
-	// A level the place wants finer: built too, so there is something to draw there whatever the view does meanwhile.
+	// A level the place wants finer: built too, so there is something to draw there whatever the view does meanwhile; and all
+	// four of its children, as Select shows them only together, each asked for and kept whether or not the place is near enough
+	// to it to go on finer there (that is for the traversal below them alone).
 	RequestBuild(N, Order);
 	MakeChildren(N);
-	for (int32 i = 0; i < 4; ++i) { Prefetch(*N.Children[i], AtLocal, Behind); }
+	for (int32 i = 0; i < 4; ++i)
+	{
+		FNode& C = *N.Children[i];
+		C.LastWanted = Stamp;
+		const double ChildDist = FMath::Max(FVector::Dist(AtLocal, C.Origin + C.Centre * C.CentreHeightCm) - C.EdgeCm * 0.75, 0.0);
+		RequestBuild(C, CVarTerrainBuildOrder.GetValueOnGameThread() != 0 ? 4.0 + 2.0 * Behind + ChildDist / FMath::Max(C.EdgeCm, 1.0) : 1.0e15 + 1.0e12 * Behind + ChildDist);
+		Prefetch(C, AtLocal, Behind);
+	}
 }
 
 void UPlanetTerrainComponent::LaunchBuilds()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Slonk_TerrainLaunchBuilds);
 	Requests.Sort([](const FRequest& A, const FRequest& B) { return A.Priority < B.Priority; });
+	// (Each node once, at the most urgent it was asked for: the view and the look-ahead's places, or two of those, can ask for
+	// the same one.)
+	{
+		TSet<const FNode*> Seen;
+		Seen.Reserve(Requests.Num());
+		Requests.RemoveAll([&Seen](const FRequest& R) { bool bAlready = false; Seen.Add(R.Node, &bAlready); return bAlready; });
+	}
 	const int32 Slots = BuildSlots();
 	static int32 SlotsLogged = -1;
 	if (Slots != SlotsLogged) { SlotsLogged = Slots; UE_LOG(LogTemp, Log, TEXT("PlanetTerrain: %d chunk builds at a time (%d task workers)"), Slots, FTaskGraphInterface::Get().GetNumWorkerThreads()); }
@@ -1989,7 +2005,9 @@ void UPlanetTerrainComponent::LogSampleCost(const FVector& DirIn, int32 Depth) c
 			Dirs[j * W + i] = CubeDir(Face, -1.0 + 2.0 * (X + (double)(i - Margin) / Steps) / Cells, -1.0 + 2.0 * (Y + (double)(j - Margin) / Steps) / Cells);
 		}
 	}
-	const double CellCm = FMath::Acos(FMath::Clamp(FVector::DotProduct(Dirs[W / 2 * W + W / 2], Dirs[W / 2 * W + W / 2 + 1]), -1.0, 1.0)) * Params.RadiusCm;
+	// (atan2 of the cross and dot products, as BuildChunk's: at the fine levels the dot rounds to 1 and acos to 0.)
+	const FVector Ca = Dirs[W / 2 * W + W / 2], Cb = Dirs[W / 2 * W + W / 2 + 1];
+	const double CellCm = FMath::Atan2(FVector::CrossProduct(Ca, Cb).Size(), FVector::DotProduct(Ca, Cb)) * Params.RadiusCm;
 	const double MinW = 2.0 * CellCm;
 	// The land's fine tiles made first (a build waits for them), so every run reads the same land.
 	SlonkLand::FWaitForDetailTiles Wait;
