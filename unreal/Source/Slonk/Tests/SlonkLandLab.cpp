@@ -24,7 +24,8 @@
 
 namespace SlonkLandLab
 {
-	/** The land tests' Earth (SlonkLandTests.cpp's LandTestEarth), with water. */
+	/** The land tests' Earth (SlonkLandTests.cpp's LandTestEarth), with water; or, with "desert" in Saved/LandLab/world.txt,
+	 *  their desert (LandTestKind's), with water, for its closed basins. */
 	FPlanetTerrainParams LabEarth()
 	{
 		FPlanetTerrainParams P;
@@ -35,6 +36,14 @@ namespace SlonkLandLab
 		P.Mountains = 0.6f; P.Moisture = 0.55f; P.SnowlineCm = 5.0e5;
 		P.Crust = (uint8)ECrust::Continental;
 		P.Solvent = (uint8)ESolvent::Water;
+		FString World;
+		if (FFileHelper::LoadFileToString(World, *(FPaths::ProjectSavedDir() / TEXT("LandLab") / TEXT("world.txt"))) && World.Contains(TEXT("desert")))
+		{
+			P.ReliefCm = SlonkTerrain::ReliefForRadius(0.002, P.RadiusCm);
+			P.SeaLevel = 0.05f; P.ContinentScale = 2.2f; P.Craters = 0.45f; P.CraterScale = 1.3f; P.Maria = 0.2f; P.IceCapStart = 0.92f;
+			P.Mountains = 0.5f; P.Canyons = 0.9f; P.Strata = 0.9f; P.Moisture = 0.05f; P.SnowlineCm = 6.5e5;
+			P.CanyonDepthCm = SlonkTerrain::ScaleWithWorld(2.0e5, P.RadiusCm); P.CanyonWidthCm = SlonkTerrain::ScaleWithWorld(1.8e6, P.RadiusCm);
+		}
 		return P;
 	}
 
@@ -132,7 +141,7 @@ namespace SlonkLandLab
 		int32 S = 0;
 		double Ds = 0.0, Half = 0.0, RadiusCm = 1.0;
 		FVector C, E1, E2;
-		TArray<float> Ground, Top, River, Rock, Wet, Ice;
+		TArray<float> Ground, Top, River, Rock, Wet, Ice, Salt;
 		TArray<uint8> Water;
 	};
 
@@ -145,7 +154,7 @@ namespace SlonkLandLab
 		G.E2 = FVector::CrossProduct(G.C, G.E1).GetSafeNormal();
 		const int32 Num = S * S;
 		G.Ground.SetNumUninitialized(Num); G.Top.SetNumUninitialized(Num); G.River.SetNumUninitialized(Num);
-		G.Rock.SetNumUninitialized(Num); G.Wet.SetNumUninitialized(Num); G.Ice.SetNumUninitialized(Num); G.Water.SetNumUninitialized(Num);
+		G.Rock.SetNumUninitialized(Num); G.Wet.SetNumUninitialized(Num); G.Ice.SetNumUninitialized(Num); G.Salt.SetNumUninitialized(Num); G.Water.SetNumUninitialized(Num);
 		ParallelFor(S, [&](int32 j)
 		{
 			for (int32 i = 0; i < S; ++i)
@@ -157,7 +166,7 @@ namespace SlonkLandLab
 				G.Ground[k] = (float)Sm.GroundCm;
 				G.Top[k] = (float)(Sm.bWater ? FMath::Max(Sm.WaterCm, Sm.GroundCm) : Sm.HeightCm);
 				G.Water[k] = Sm.bWater ? 1 : 0;
-				G.River[k] = Sm.River; G.Rock[k] = Sm.Rock; G.Wet[k] = Sm.Wet; G.Ice[k] = Sm.Ice;
+				G.River[k] = Sm.River; G.Rock[k] = Sm.Rock; G.Wet[k] = Sm.Wet; G.Ice[k] = Sm.Ice; G.Salt[k] = Sm.Salt;
 			}
 		});
 		return G;
@@ -187,6 +196,7 @@ namespace SlonkLandLab
 		FVector3f C = FMath::Lerp(FVector3f(0.50f, 0.42f, 0.28f), FVector3f(0.16f, 0.28f, 0.09f), FMath::Clamp(G.Wet[K], 0.f, 1.f));
 		C = FMath::Lerp(C, FVector3f(0.68f, 0.60f, 0.43f), 1.0f - FMath::SmoothStep(0.5f, 3.0f, H));	// (sand by the sea, under 0.5 m, fading out by 3 m)
 		C = FMath::Lerp(C, FVector3f(0.38f, 0.36f, 0.33f), FMath::Clamp(G.Rock[K], 0.f, 1.f));
+		C = FMath::Lerp(C, FVector3f(0.86f, 0.85f, 0.81f), FMath::Clamp(G.Salt[K], 0.f, 1.f));	// (a salt crust)
 		const int32 I = K % G.S, J = K / G.S;
 		auto T = [&G](int32 Ii, int32 Jj) { return (double)G.Top[FMath::Clamp(Jj, 0, G.S - 1) * G.S + FMath::Clamp(Ii, 0, G.S - 1)]; };
 		const double Dx = (T(I + 1, J) - T(I - 1, J)) / (2.0 * G.Ds), Dy = (T(I, J + 1) - T(I, J - 1)) / (2.0 * G.Ds);
@@ -565,6 +575,26 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 		for (const double Cq : { 0.30, 0.15 })
 		{
 			for (int32 k = FMath::FloorToInt32(Cq * Rs.Num()); k < Rs.Num(); ++k) { if (Far(Rs[k].C)) { AddLand(Rs[k], TEXT("hills"), 3.0e6); break; } }
+		}
+		// (Closed basins (FLandModel::LakeKind): the deepest of a salt pan's, and a salt lake's shore (a cell of it beside dry
+		// land, the deepest such), two of each, 20 km across.)
+		if (M->LakeKind.Num() == NC)
+		{
+			for (const uint8 Kind : { (uint8)2, (uint8)1 })
+			{
+				TArray<FRel> Ks;
+				for (int32 C = 0; C < NC; ++C)
+				{
+					if (M->LakeKind[C] != Kind) { continue; }
+					bool bShore = false;
+					const int32 Fc = C / (N * N), Rr = C - Fc * N * N;
+					for (int32 dj = -1; dj <= 1; ++dj) { for (int32 di = -1; di <= 1; ++di) { const int32 X = M->CellOff(Fc, Rr % N + di, Rr / N + dj); bShore |= X >= 0 && M->Lake[X] < 100.f; } }
+					if (Kind == 2 ? M->DownOf(C) < 0 : bShore) { Ks.Add({ C, (double)M->Surface[C], (double)M->Lake[C] }); }
+				}
+				Ks.Sort([](const FRel& A, const FRel& B) { return A.Rel > B.Rel || (A.Rel == B.Rel && A.C < B.C); });
+				int32 GotK = 0;
+				for (int32 k = 0; k < Ks.Num() && GotK < 2; ++k) { if (Far(Ks[k].C)) { AddLand(Ks[k], Kind == 2 ? TEXT("pan") : TEXT("saltlake"), 2.0e6); ++GotK; } }
+			}
 		}
 		{
 			int32 Best = -1;

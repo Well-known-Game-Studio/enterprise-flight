@@ -47,6 +47,8 @@ namespace SlonkScatter
 		double Slope = 0, Rock = 0, Wet = 0, Ice = 0, Canyon = 0, Wall = 0, Crater = 0, Table = 0, River = 0, HeightCm = 0, Stratum = 0;
 		/** A strange world's own geology there (FPlanetTerrainSample::Geo): nothing grows on it. */
 		double Geo = 0;
+		/** A salt crust there (FPlanetTerrainSample::Salt): a pan's floor is bare, no rock lies on it. */
+		double Salt = 0;
 		/** The share of what would grow there that does: all of it off the geology (exactly 1 where there is none), none
 		 *  where the ground is the geology's, as the material draws it (terrain_material.py's geo). */
 		double Grows() const { const double T = FMath::Clamp((Geo - 0.1) / 0.4, 0.0, 1.0); return 1.0 - T * T * (3.0 - 2.0 * T); }
@@ -110,6 +112,11 @@ namespace SlonkScatter
 				S.Vk[0] = kD; S.Vk[1] = kC; S.Vk[2] = kB;
 				S.Vw[0] = fx + fy - 1.0; S.Vw[1] = 1.0 - fx; S.Vw[2] = 1.0 - fy;
 			}
+			// (The salt crust as the material draws it, across the triangle (UV5.x): bilinear, a spot on a triangle whose
+			// corners are all crust read some ground bare, and a rock stood on the crust.)
+			S.Salt = S.Vw[0] * G.Samples[S.Vk[0]].Salt + S.Vw[1] * G.Samples[S.Vk[1]].Salt + S.Vw[2] * G.Samples[S.Vk[2]].Salt;
+			// (And the wetness the plants are read from, so the quad's fourth corner grows nothing on a crusted triangle.)
+			S.Wet = S.Vw[0] * G.Samples[S.Vk[0]].Wet + S.Vw[1] * G.Samples[S.Vk[1]].Wet + S.Vw[2] * G.Samples[S.Vk[2]].Wet;
 			S.Pt = Pa * S.Vw[0] + Pb * S.Vw[1] + Pc * S.Vw[2];
 			S.Up = (G.Origin + S.Pt).GetSafeNormal();
 			S.Nt = FVector::CrossProduct(Pb - Pa, Pc - Pa).GetSafeNormal();

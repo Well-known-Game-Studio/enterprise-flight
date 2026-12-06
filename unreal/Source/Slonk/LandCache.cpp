@@ -25,7 +25,7 @@ namespace
 {
 	/** The model's own version: raised whenever the rock's rules, the wear or this format change, so a model kept by an
 	 *  older game is made again rather than read. */
-	constexpr uint32 LandCacheVersion = 16;
+	constexpr uint32 LandCacheVersion = 18;
 	constexpr uint32 LandCacheMagic = 0x4D4C4C53;	// "SLLM"
 
 	/** The flow's steps: a 1024th of a doubling above a hundredth of a cell's rain. */
@@ -125,8 +125,8 @@ uint64 SlonkLand::Fingerprint(const FPlanetTerrainParams& P, int32 N, const FEro
 	uint32 Version = LandCacheVersion, Field = SlonkTerrain::FieldVersion;
 	int32 Cells = N, Passes = S.Passes;
 	float Rate = S.Rate, Creep = S.Creep, Start = S.ChannelStart, MaxCut = S.MaxCut;
-	uint8 Carve = S.bCarveRivers ? 1 : 0, Lower = S.bLowerLakes ? 1 : 0;
-	W << Version << Field << Cells << Passes << Rate << Creep << Start << MaxCut << Carve << Lower;
+	uint8 Carve = S.bCarveRivers ? 1 : 0, Lower = S.bLowerLakes ? 1 : 0, Close = S.bCloseBasins ? 1 : 0;
+	W << Version << Field << Cells << Passes << Rate << Creep << Start << MaxCut << Carve << Lower << Close;
 	// (Each setting by name: one added to the params is to be added here too, as the params say beside their fields.)
 	FVector Seed = Bare.Seed, Axis = Bare.ClimateAxis;
 	double Radius = Bare.RadiusCm, Relief = Bare.ReliefCm, Ocean = Bare.OceanDepthCm, CanyonDepth = Bare.CanyonDepthCm, CanyonWidth = Bare.CanyonWidthCm, Snow = Bare.SnowlineCm;
@@ -199,15 +199,16 @@ void SlonkLand::Pack(const FLandModel& M, uint64 Fp, TArray<uint8>& Out)
 			for (int32 i = 0; i < NR; ++i) { for (int32 b = 0; b < 4; ++b) { Raw[BBase + b * NR + i] = (uint8)((M.RiverBends[i] >> (8 * b)) & 0xFF); } }
 		}
 		// The lakes' shores, and the second lakes' where two reach one cell: which cells have one (a bit a cell), their
-		// points (a plane a byte) and their lake's level (in quarter metres, as the lakes' own are kept, a plane a byte).
+		// points (a plane a byte), their lake's level (in quarter metres, as the lakes' own are kept, a plane a byte) and its
+		// kind (a closed basin's salt lake or pan, a plane; 0 for an open lake).
 		const int32 NW = (NC + 63) / 64;
-		auto PutShores = [&](bool bHave, const TArray<uint64>& Bits, const TArray<uint64>& Masks, const TArray<float>& Levels)
+		auto PutShores = [&](bool bHave, const TArray<uint64>& Bits, const TArray<uint64>& Masks, const TArray<float>& Levels, const TArray<uint8>& Kinds)
 		{
 			const int32 NS = bHave ? Masks.Num() : 0;
 			Raw.Append((const uint8*)&NS, sizeof(NS));
 			if (NS == 0) { return; }
 			const int32 B0 = Raw.Num();
-			Raw.AddUninitialized(8 * NW + 10 * NS);
+			Raw.AddUninitialized(8 * NW + 11 * NS);
 			for (int32 w = 0; w < NW; ++w) { for (int32 b = 0; b < 8; ++b) { Raw[B0 + b * NW + w] = (uint8)((Bits[w] >> (8 * b)) & 0xFF); } }
 			const int32 B1 = B0 + 8 * NW;
 			for (int32 i = 0; i < NS; ++i)
@@ -216,10 +217,11 @@ void SlonkLand::Pack(const FLandModel& M, uint64 Fp, TArray<uint8>& Out)
 				const uint16 Lq = LandSurfaceQ(Levels[i]);
 				Raw[B1 + 8 * NS + i] = (uint8)(Lq & 0xFF);
 				Raw[B1 + 9 * NS + i] = (uint8)(Lq >> 8);
+				Raw[B1 + 10 * NS + i] = Kinds.IsValidIndex(i) ? Kinds[i] : 0;
 			}
 		};
-		PutShores(M.ShoreRank.Num() > 0, M.ShoreBits, M.ShoreMasks, M.ShoreLevels);
-		PutShores(M.ShoreRank.Num() > 0 && M.ShoreRank2.Num() > 0, M.ShoreBits2, M.ShoreMasks2, M.ShoreLevels2);
+		PutShores(M.ShoreRank.Num() > 0, M.ShoreBits, M.ShoreMasks, M.ShoreLevels, M.ShoreKinds);
+		PutShores(M.ShoreRank.Num() > 0 && M.ShoreRank2.Num() > 0, M.ShoreBits2, M.ShoreMasks2, M.ShoreLevels2, M.ShoreKinds2);
 		// The rivers' mouths into the sea: how many, each one's cell, its record, its outlet and where its shape begins; and
 		// the shapes' bytes, how many and they.
 		const int32 NM = M.MouthCells.Num() == M.MouthRecords.Num() && M.MouthCells.Num() == M.MouthOutlets.Num() && M.MouthCells.Num() == M.MouthShapes.Num() ? M.MouthCells.Num() : 0;
@@ -320,13 +322,13 @@ bool SlonkLand::Unpack(const TArray<uint8>& In, uint64 Fp, FLandModel& M)
 		if (!bAnyBend) { L.RiverBends.Reset(); }
 		const int32 NW = (NC + 63) / 64;
 		int64 At = AtShores;
-		auto GetShores = [&](TArray<uint64>& Bits, TArray<uint64>& Masks, TArray<float>& Levels)
+		auto GetShores = [&](TArray<uint64>& Bits, TArray<uint64>& Masks, TArray<float>& Levels, TArray<uint8>& Kinds)
 		{
 			int32 NS = 0;
 			if ((int64)Hd.RawSize < At + (int64)sizeof(int32)) { return false; }
 			FMemory::Memcpy(&NS, Raw.GetData() + At, sizeof(NS));
 			At += sizeof(int32);
-			if (NS < 0 || NS > NC || (int64)Hd.RawSize < At + (NS > 0 ? 8 * (int64)NW + 10 * (int64)NS : 0)) { return false; }
+			if (NS < 0 || NS > NC || (int64)Hd.RawSize < At + (NS > 0 ? 8 * (int64)NW + 11 * (int64)NS : 0)) { return false; }
 			if (NS == 0) { return true; }
 			const uint8* B0 = Raw.GetData() + At;
 			Bits.SetNumZeroed(NW);
@@ -334,15 +336,22 @@ bool SlonkLand::Unpack(const TArray<uint8>& In, uint64 Fp, FLandModel& M)
 			const uint8* B1 = B0 + 8 * NW;
 			Masks.SetNumZeroed(NS);
 			Levels.SetNumUninitialized(NS);
+			Kinds.SetNumUninitialized(NS);
+			bool bAnyKind = false;
 			for (int32 i = 0; i < NS; ++i)
 			{
 				for (int32 b = 0; b < 8; ++b) { Masks[i] |= (uint64)B1[b * NS + i] << (8 * b); }
 				Levels[i] = (float)(B1[8 * NS + i] | (B1[9 * NS + i] << 8)) * 25.f;
+				Kinds[i] = B1[10 * NS + i];
+				if (Kinds[i] > 2) { return false; }
+				bAnyKind |= Kinds[i] != 0;
 			}
-			At += 8 * (int64)NW + 10 * (int64)NS;
+			// (All open: none kept, as the wear leaves them.)
+			if (!bAnyKind) { Kinds.Reset(); }
+			At += 8 * (int64)NW + 11 * (int64)NS;
 			return true;
 		};
-		if (!GetShores(L.ShoreBits, L.ShoreMasks, L.ShoreLevels) || !GetShores(L.ShoreBits2, L.ShoreMasks2, L.ShoreLevels2)) { return false; }
+		if (!GetShores(L.ShoreBits, L.ShoreMasks, L.ShoreLevels, L.ShoreKinds) || !GetShores(L.ShoreBits2, L.ShoreMasks2, L.ShoreLevels2, L.ShoreKinds2)) { return false; }
 		// (The mouths: their cells in order, each a cell of the model; UpdateWater lets them all go where one is not a river
 		// cell's, and the model is then not this one.)
 		int32 NM = 0;
@@ -371,7 +380,9 @@ bool SlonkLand::Unpack(const TArray<uint8>& In, uint64 Fp, FLandModel& M)
 	}
 	L.UpdateMips();
 	const int32 Records = L.RiverKnots.Num(), Shores = L.ShoreMasks.Num(), Shores2 = L.ShoreMasks2.Num(), Mouths = L.MouthCells.Num();
-	L.UpdateWater();
+	// (Its lakes' levels as they were set when it was made: levelled again without the lakes' kinds, a closed lake beside
+	// an open one would be run in with it.)
+	L.UpdateWater(false);
 	// (A record for each river cell, or none, and for each cell its shores mark: a model whose rivers or shores and records
 	// disagree is not this model.)
 	if ((Records > 0 && L.RiverKnots.Num() != Records) || L.ShoreMasks.Num() != Shores || L.ShoreMasks2.Num() != Shores2 || L.MouthCells.Num() != Mouths) { return false; }

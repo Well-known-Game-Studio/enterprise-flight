@@ -525,6 +525,107 @@ bool FSlonkLandErosionTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkLandBasinsTest, "Slonk.Land.Basins", SLONK_TEST_FLAGS)
+bool FSlonkLandBasinsTest::RunTest(const FString& Parameters)
+{
+	// Closed basins (FErosionSettings::bCloseBasins): a lake the air takes more from than its water brings keeps no outlet.
+	// On the land tests' Earth and on a desert, worn at 256 a face: the desert has closed basins, and of its lakes a larger
+	// share closed than the Earth's; every closed lake has a sink among its cells, and the water of each cell the model
+	// holds closed drains to a sink of its kind on the land (none of it runs on to the sea); and a salt pan's floor stands dry and flat at its level (within a metre, at its cells' middles where its crust is
+	// whole) and nothing grows on it (no wetness).
+	using namespace SlonkLandTestHelpers;
+	struct FCase { const TCHAR* Name; FPlanetTerrainParams P; };
+	FPlanetTerrainParams Earth = LandTestEarth(); Earth.Solvent = (uint8)ESolvent::Water;
+	FPlanetTerrainParams Desert = LandTestKind(EPlanetArchetype::Desert); Desert.Solvent = (uint8)ESolvent::Water;
+	const FCase Cases[] = { { TEXT("Earth"), Earth }, { TEXT("desert"), Desert } };
+	double Share[2] = { 0.0, 0.0 };
+	int32 Closed[2] = { 0, 0 };
+	for (int32 w = 0; w < 2; ++w)
+	{
+		const FPlanetTerrainParams& P = Cases[w].P;
+		const int32 N = 256, NN = N * N, NC = 6 * NN;
+		TSharedRef<FLandModel, ESPMode::ThreadSafe> M = SlonkLand::Build(P, N);
+		SlonkLand::Erode(*M, P);
+		FPlanetTerrainParams Wet = P; Wet.Land = M;
+		// (The lakes: cells a metre and more under the water, joined at one level over any of it (a neck shallower than a metre
+		// does not part one water into two); all of them first.)
+		TArray<int32> Id; Id.Init(-1, NC);
+		TArray<TArray<int32>> LakeCells;
+		TArray<uint8> LakeKinds;
+		auto CellD = [&](int32 C) { const int32 Fc = C / NN, Rr = C - Fc * NN; return M->CellDir(Fc, Rr % N, Rr / N); };
+		for (int32 C = 0; C < NC; ++C)
+		{
+			if (Id[C] >= 0 || M->Lake[C] < 100.f || M->Surface[C] <= 0.f) { continue; }
+			const int32 L = LakeCells.Num();
+			TArray<int32>& Cells = LakeCells.AddDefaulted_GetRef();
+			Cells.Add(C); Id[C] = L;
+			uint8 Kind = M->LakeKind.IsValidIndex(C) ? M->LakeKind[C] : 0;
+			for (int32 k = 0; k < Cells.Num(); ++k)
+			{
+				const int32 F0 = Cells[k] / NN, R0 = Cells[k] - F0 * NN, I0 = R0 % N, J0 = R0 / N;
+				for (int32 dj = -1; dj <= 1; ++dj) for (int32 di = -1; di <= 1; ++di)
+				{
+					const int32 X = M->CellOff(F0, I0 + di, J0 + dj);
+					if (X < 0 || Id[X] >= 0 || M->Lake[X] < 5.f || M->Surface[X] <= 0.f || FMath::Abs(M->Surface[X] - M->Surface[C]) > 50.f) { continue; }
+					Id[X] = L; Cells.Add(X);
+					Kind = FMath::Max(Kind, M->LakeKind.IsValidIndex(X) ? M->LakeKind[X] : (uint8)0);
+				}
+			}
+			LakeKinds.Add(Kind);
+		}
+		const int32 Lakes = LakeCells.Num();
+		int32 Salty = 0, Pans = 0, OutRuns = 0, PanSeen = 0, PanOff = 0, PanWet = 0;
+		for (int32 L = 0; L < Lakes; ++L)
+		{
+			const uint8 Kind = LakeKinds[L];
+			if (Kind == 0) { continue; }
+			const TArray<int32>& Cells = LakeCells[L];
+			Salty += Kind == 1 ? 1 : 0; Pans += Kind == 2 ? 1 : 0;
+			// (Its water's way from each of its cells the model holds closed: to a sink on the land, never to the sea; and a sink
+			// of its own among its cells.)
+			bool bSink = false;
+			for (const int32 X : Cells)
+			{
+				bSink |= M->DownOf(X) < 0;
+				if (!M->LakeKind.IsValidIndex(X) || M->LakeKind[X] == 0) { continue; }
+				int32 Y = X;
+				for (int32 Steps = 0; Steps < NC && M->DownOf(Y) >= 0; ++Steps) { Y = M->DownOf(Y); }
+				const bool bOut = !(M->DownOf(Y) < 0 && M->Surface[Y] > 0.f && M->LakeKind[Y] == M->LakeKind[X]);
+				if (bOut && OutRuns < 6) { UE_LOG(LogTemp, Display, TEXT("BASIN-OUT %s cell %d (kind %d, surface %.1f m) runs to %d (surface %.1f m, kind %d)"), Cases[w].Name, X, M->LakeKind[X], M->Surface[X] / 100.f, Y, M->Surface[Y] / 100.f, M->LakeKind[Y]); }
+				OutRuns += bOut ? 1 : 0;
+			}
+			OutRuns += bSink ? 0 : 1;
+			if (Kind == 2)
+			{
+				for (const int32 X : Cells)
+				{
+					const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(Wet, CellD(X), 0.0);
+					if (S.Salt < 0.99f) { continue; }
+					++PanSeen;
+					if ((S.bWater || FMath::Abs(S.HeightCm - M->Surface[X]) > 100.0) && PanOff < 8) { UE_LOG(LogTemp, Display, TEXT("PAN-OFF cell %d: water %d (model river %d, river %.2f, level %.1f m), height %.1f m against its level %.1f m (lake %.1f m), salt %.2f, held %.2f"), X, S.bWater ? 1 : 0, S.bModelRiver ? 1 : 0, S.River, S.WaterCm / 100.0, S.HeightCm / 100.0, M->Surface[X] / 100.f, M->Lake[X] / 100.f, S.Salt, S.Held); }
+					PanOff += S.bWater || FMath::Abs(S.HeightCm - M->Surface[X]) > 100.0 ? 1 : 0;
+					PanWet += S.Wet > 0.f ? 1 : 0;
+				}
+			}
+		}
+		Closed[w] = Salty + Pans;
+		Share[w] = Lakes > 0 ? (double)(Salty + Pans) / Lakes : 0.0;
+		AddInfo(FString::Printf(TEXT("%s: %d lakes, %d closed (%d salt lakes, %d pans); %d closed lakes' cells draining out of them; %d of %d pans' whole crust off their level or wet, %d growing"),
+			Cases[w].Name, Lakes, Salty + Pans, Salty, Pans, OutRuns, PanOff, PanSeen, PanWet));
+		TestEqual(FString::Printf(TEXT("the %s's closed lakes keep their water"), Cases[w].Name), OutRuns, 0);
+		TestEqual(FString::Printf(TEXT("the %s's pans dry and flat at their level"), Cases[w].Name), PanOff, 0);
+		TestEqual(FString::Printf(TEXT("nothing grows on the %s's pans"), Cases[w].Name), PanWet, 0);
+		if (w == 1)
+		{
+			TestTrue(TEXT("the desert has salt pans"), Pans > 0);
+			TestTrue(TEXT("the desert's pans seen"), PanSeen > 0);
+		}
+	}
+	TestTrue(TEXT("the desert has closed basins"), Closed[1] >= 3);
+	TestTrue(TEXT("more of the desert's lakes closed than of the Earth's"), Share[1] > Share[0]);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkLandCacheTest, "Slonk.Land.Cache", SLONK_TEST_FLAGS)
 bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 {
@@ -555,7 +656,8 @@ bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 		&& R.Down == M->Down && R.Surface == M->Surface && R.WaterNear == M->WaterNear && R.HasWater()
 		&& M->RiverKnots.Num() > 0 && R.RiverKnots == M->RiverKnots && R.NumRiverCells == M->NumRiverCells && Falls > 0 && R.RiverFalls == M->RiverFalls && M->RiverBends.Num() > 0 && R.RiverBends == M->RiverBends && M->MouthCells.Num() > 0 && R.MouthCells == M->MouthCells && R.MouthRecords == M->MouthRecords && R.MouthOutlets == M->MouthOutlets && R.MouthShapes == M->MouthShapes && R.DeltaShapes == M->DeltaShapes && M->DeltaShapes.Num() > 0 && R.DeltaFields == M->DeltaFields && R.MouthNearCell == M->MouthNearCell && R.MouthNearIndex == M->MouthNearIndex && R.MouthFrames == M->MouthFrames
 		&& M->ShoreMasks.Num() > 0 && R.ShoreBits == M->ShoreBits && R.ShoreMasks == M->ShoreMasks && R.ShoreLevels == M->ShoreLevels
-		&& M->ShoreMasks2.Num() > 0 && R.ShoreBits2 == M->ShoreBits2 && R.ShoreMasks2 == M->ShoreMasks2 && R.ShoreLevels2 == M->ShoreLevels2;
+		&& M->ShoreMasks2.Num() > 0 && R.ShoreBits2 == M->ShoreBits2 && R.ShoreMasks2 == M->ShoreMasks2 && R.ShoreLevels2 == M->ShoreLevels2
+		&& R.ShoreKinds == M->ShoreKinds && R.ShoreKinds2 == M->ShoreKinds2;
 	const double Held = (double)M->Delta.Num() * (4 + 1 + 4 + 4 + 1 + 4) + 16.0 * M->RiverKnots.Num() + 16.0 * M->MouthCells.Num() + M->DeltaShapes.Num() + 8.0 * M->ShoreBits.Num() + 12.0 * M->ShoreMasks.Num() + 8.0 * M->ShoreBits2.Num() + 12.0 * M->ShoreMasks2.Num();
 	AddInfo(FString::Printf(TEXT("a world's model (6 x %d x %d) worn in %.1f s; packed in %.2f s to %.2f MB, %.1f%% of the %.1f MB it holds; read back in %.2f s, %s"),
 		N, N, T1 - T0, T2 - T1, Bytes.Num() / 1048576.0, 100.0 * Bytes.Num() / Held, Held / 1048576.0, T3 - T2, bSame ? TEXT("the same bit for bit") : TEXT("NOT the same")));
