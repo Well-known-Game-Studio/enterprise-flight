@@ -188,7 +188,9 @@ FWormholeRay FWormholeMetric::Look(double L, double CosChi) const
 	const double SinChi = FMath::Sqrt(FMath::Max(0.0, (1.0 - C) * (1.0 + C)));
 	const double Half = HalfLength();
 	FWormholeRay Out;
-	if (FMath::Abs(L) < Half)
+	// (Its ends with it: at an end exactly, a ray heading in runs the cylinder's length as it does a hair inside, which
+	// the outside's G - F, its G held at B just under 1, read as a fifth as long.)
+	if (FMath::Abs(L) <= Half)
 	{
 		// Inside the cylinder: out by the end it heads for, sweeping tan chi a throat radius on the way.
 		const bool bUp = C >= 0.0;
@@ -397,7 +399,9 @@ FWormholeRay FWormholeTables::Look(const FWormholeMetric& W, double L, double Co
 	const double SinChi = FMath::Sqrt(FMath::Max(0.0, (1.0 - C) * (1.0 + C)));
 	const double Half = W.HalfLength();
 	FWormholeRay Out;
-	if (FMath::Abs(L) < Half)
+	// (Its ends with it: at an end exactly, a ray heading in runs the cylinder's length as it does a hair inside, which
+	// the outside's G - F, its G held at B just under 1, read as a fifth as long.)
+	if (FMath::Abs(L) <= Half)
 	{
 		const bool bUp = C >= 0.0;
 		const double Dist = bUp ? Half - L : Half + L;

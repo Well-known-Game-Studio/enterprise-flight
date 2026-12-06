@@ -362,6 +362,22 @@ bool FSlonkWormholeEdgesTest::RunTest(const FString& Parameters)
 	}
 	AddInfo(FString::Printf(TEXT("from 2,000 to a million throat radii out, square across: the tables %.3f arcminutes off the sweep at most"), FMath::RadiansToDegrees(FarWorst) * 60.0));
 	TestTrue(TEXT("far off, the tables' bending as the sweep's"), FMath::RadiansToDegrees(FarWorst) * 60.0 < 0.1);
+	// At a long cylinder's ends exactly, all but sideways and heading in: the sweep as a hair inside the end, by the
+	// sweeps and the tables (the tables' fell from 100,003 rad to 22,365 at the end).
+	{
+		FWormholeTables TL;
+		TL.Build(Long);
+		double EndWorst = 0.0;
+		for (const int32 Sg : { 1, -1 })
+		{
+			const double La = Sg * Long.HalfLength(), Lin = Sg * (Long.HalfLength() - 1.0e-9), C = -Sg * 0.0001;
+			const FWormholeRay E0 = Long.Look(La, C), E1 = Long.Look(Lin, C), T0 = TL.Look(Long, La, C), T1 = TL.Look(Long, Lin, C);
+			EndWorst = FMath::Max(EndWorst, FMath::Max(FMath::Abs(E0.Psi - E1.Psi) / E1.Psi, FMath::Abs(T0.Psi - T1.Psi) / T1.Psi));
+			EndWorst = FMath::Max(EndWorst, (E0.Side == E1.Side && T0.Side == T1.Side && E0.Side == T0.Side) ? 0.0 : 1.0);
+			AddInfo(FString::Printf(TEXT("at the cylinder's %s end, heading in all but sideways: the sweep %.1f rad there, %.1f a hair inside; the tables' %.1f, %.1f"), Sg > 0 ? TEXT("A") : TEXT("B"), E0.Psi, E1.Psi, T0.Psi, T1.Psi));
+		}
+		TestTrue(TEXT("a long cylinder's ends swept as a hair inside them"), EndWorst < 1.0e-3);
+	}
 	return true;
 }
 
