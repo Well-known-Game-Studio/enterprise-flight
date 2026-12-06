@@ -355,6 +355,25 @@ double UStarshipMovementComponent::HullGroundRadius(const APlanetBody* Body, con
 	return Highest;
 }
 
+double UStarshipMovementComponent::HullFootprintRadius(const APlanetBody* Body) const
+{
+	// The hull as it lies: its nose and tail along its heading across the ground, and its middle, each with its sides.
+	if (!Body || !UpdatedComponent) { return 0.0; }
+	const FTransform PlanetT(Body->GetActorQuat(), Body->GetActorLocation());
+	const FVector Up = (UpdatedComponent->GetComponentLocation() - Body->GetActorLocation()).GetSafeNormal();
+	FVector Fwd = UpdatedComponent->GetForwardVector();
+	Fwd = (Fwd - Up * FVector::DotProduct(Fwd, Up)).GetSafeNormal();
+	if (Fwd.IsNearlyZero()) { Fwd = (UpdatedComponent->GetUpVector() - Up * FVector::DotProduct(UpdatedComponent->GetUpVector(), Up)).GetSafeNormal(); }
+	if (Fwd.IsNearlyZero()) { return Body->GetSurfaceRadiusCm(UpdatedComponent->GetComponentLocation()); }
+	const FVector DirLocal = PlanetT.InverseTransformVectorNoScale(Up), WayLocal = PlanetT.InverseTransformVectorNoScale(Fwd);
+	double Highest = -TNumericLimits<double>::Max();
+	for (const double Along : { -HullExtentCm.X, 0.0, HullExtentCm.X })
+	{
+		Highest = FMath::Max(Highest, HullGroundRadius(Body, (DirLocal + WayLocal * (Along / Body->GetRadiusCm())).GetSafeNormal(), WayLocal, false));
+	}
+	return Highest;
+}
+
 void UStarshipMovementComponent::PlanGlidePath(const TArray<double>& Keel, const TArray<double>& Wide, double Run, double R0, double R1, const FVector& HullExtent, double GroundClearance, FGlidePlan& Out)
 {
 	const int32 N = Keel.Num() - 1;
@@ -749,23 +768,19 @@ void UStarshipMovementComponent::ApplyTerrainFloor(float DeltaTime)
 		// The ground under the hull and ahead of it: from the tail to the nose and side to side, and where the ship will be
 		// in half a second, one and two, each place ahead counting for less by the slope a glide climbs by (so a rise ahead
 		// is climbed toward before it is reached, not met as a wall the hover eases up as it passes under).
-		double Ground = SurfR;
+		double Ground = FMath::Max(SurfR, HullFootprintRadius(Near));
 		{
 			const FVector Up = Radial;
-			FVector Way = Velocity - Up * FVector::DotProduct(Velocity, Up);
+			const FVector Way = Velocity - Up * FVector::DotProduct(Velocity, Up);
 			const double Speed = Way.Size();
-			Way = Speed > 100.0 ? Way / Speed : (UpdatedComponent->GetForwardVector() - Up * FVector::DotProduct(UpdatedComponent->GetForwardVector(), Up)).GetSafeNormal();
-			const FVector Side = FVector::CrossProduct(Up, Way).GetSafeNormal();
-			const FTransform PlanetT(Near->GetActorQuat(), Centre);
-			const FVector DirLocal = PlanetT.InverseTransformVectorNoScale(Up), WayLocal = PlanetT.InverseTransformVectorNoScale(Way);
-			if (!Way.IsNearlyZero() && !Side.IsNearlyZero())
+			if (Speed > 100.0)
 			{
-				for (const double Ahead : { -HullExtentCm.X, HullExtentCm.X, Speed * 0.5, Speed * 1.0, Speed * 2.0 })
+				const FTransform PlanetT(Near->GetActorQuat(), Centre);
+				const FVector DirLocal = PlanetT.InverseTransformVectorNoScale(Up), WayLocal = PlanetT.InverseTransformVectorNoScale(Way / Speed);
+				for (const double Ahead : { Speed * 0.5, Speed * 1.0, Speed * 2.0 })
 				{
-					if (Ahead > HullExtentCm.X + 1.0 && Speed < 100.0) { continue; }
-					const FVector At = (DirLocal + WayLocal * (Ahead / Near->GetRadiusCm())).GetSafeNormal();
-					const double Past = FMath::Max(FMath::Abs(Ahead) - HullExtentCm.X, 0.0);
-					Ground = FMath::Max(Ground, HullGroundRadius(Near, At, WayLocal, false) - 0.3 * Past);
+					const FVector At = (DirLocal + WayLocal * ((HullExtentCm.X + Ahead) / Near->GetRadiusCm())).GetSafeNormal();
+					Ground = FMath::Max(Ground, HullGroundRadius(Near, At, WayLocal, false) - 0.3 * Ahead);
 				}
 			}
 		}
@@ -778,9 +793,12 @@ void UStarshipMovementComponent::ApplyTerrainFloor(float DeltaTime)
 		Land(Near, Centre, Radial, SurfR);
 		return;
 	}
-	else if (Dist < SurfR + GroundClearanceCm)
+	else if (Dist < SurfR + GroundClearanceCm + HullExtentCm.X)
 	{
-		WantDist = SurfR + GroundClearanceCm;
+		// Low enough that the hull's nose, tail or sides could be in rising ground beside the point it is flown by: the
+		// floor is over the highest ground under the whole hull (a ship flown at a hillside stopped with its nose in it).
+		const double Under = FMath::Max(SurfR, HullFootprintRadius(Near));
+		if (Dist < Under + GroundClearanceCm) { WantDist = Under + GroundClearanceCm; }
 	}
 	if (WantDist > 0.0)
 	{

@@ -403,6 +403,9 @@ private:
 	/** The ground under the hull at a planet-local direction going a way along the ground (unit, planet-local): the highest
 	 *  of the drawn surface and the field at full detail, at the keel and to either side, as a radius, cm. */
 	double HullGroundRadius(const class APlanetBody* Body, const FVector& DirLocal, const FVector& WayLocal, bool bField) const;
+	/** The highest ground under the hull as it lies now (its nose, middle and tail along its heading, each with its sides),
+	 *  as drawn, as a radius, cm. */
+	double HullFootprintRadius(const class APlanetBody* Body) const;
 	/** The terrain the look-ahead was last given to, so it can be let go of when the ship leaves it or stops. */
 	TWeakObjectPtr<class UPlanetTerrainComponent> LookAheadTerrain;
 	/** Tells the world's terrain where the ship will be over the next seconds, so its ground is built before it gets there
