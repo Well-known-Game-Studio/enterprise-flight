@@ -1,0 +1,61 @@
+# The terrain benchmark flight: one world (terrestrial, seed 5, a 24-hour day), from 400 km over its mountains down
+# to the ground and onto it on foot. tools/perf/terrain_bench.sh runs it; the six phases (perf begin/end) cut the
+# recorder's report, the Insights trace and the CSV capture alike.
+#   Arrive      the first 15 s over the world: the chunks from nothing to a full view
+#   Orbit       25 s at 400 km, the camera swinging a quarter turn
+#   Descent     a 60 s glide from 400 km to 2 km over the mountains
+#   LowFlight   60 s 500 m over the ground at about 250 m/s (throttle 0.015: speed is full impulse times the
+#               throttle cubed), the camera swung round to look back halfway and then forward again
+#   FastFlight  30 s 2 km over the ground at about 2 km/s (throttle 0.03)
+#   Ground      the ship stopped and hovering at 300 m, a crew member beamed down, turning a full circle in 30 s
+# (The script's waits are the app's clock: with -benchmark -fps=60 each frame is a 60th of a second however long it takes.)
+# (The world's land model is made on its first flight after a change to the land, and read from the disk after: a first
+# run of a new build may fly while it is made. Warm it first, `terrain_bench.sh warm fixed 1`, or read the runs' median.)
+wait 3
+exec showhud
+exec DisableAllScreenMessages
+spawnplanet terrestrial seed 5 day 24
+wait 12
+camera chase
+clock 1
+exec csvprofile start
+wait 0.5
+terrain goto mountain 400000 sun
+perf begin Arrive
+wait 15
+perf begin Orbit
+camera orbit 90 -10 20
+wait 25
+perf begin Descent
+camera orbit 0 0 3
+terrain glide mountain 2000 across 60
+waitglide
+perf begin LowFlight
+hover 500
+throttle 0.015
+wait 25
+camera orbit 180 -5 5
+wait 10
+camera orbit 0 0 5
+wait 25
+perf begin FastFlight
+hover 2000
+throttle 0.03
+wait 30
+perf begin Ground
+throttle 0
+hover 300
+wait 8
+stand
+wait 3
+person camera third
+wait 1
+beam down
+wait 15
+person look 360 0 30
+wait 32
+perf end
+exec csvprofile stop
+perf report
+wait 2
+quit

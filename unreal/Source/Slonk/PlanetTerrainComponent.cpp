@@ -19,6 +19,9 @@
 #include "UDynamicMesh.h"
 #include "HAL/IConsoleManager.h"
 #include "Async/ParallelFor.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "ProfilingDebugging/CountersTrace.h"
+#include "SlonkPerf.h"
 
 // The sine of the sun elevation the canyon, rim and river searches prefer, and the half-width of the band that
 // earns full marks: low by default so one wall is lit and the other in shadow; raise it for a sunlit floor.
@@ -74,7 +77,29 @@ namespace
 		R->DetachFromComponent(FDetachmentTransformRules::KeepRelativeTransform);
 		Free.Add(R);
 	}
+
+	/** A chunk build's stages, timed into FBuildResult::StageSec for the benchmark flights (and the trace, as
+	 *  Slonk_Chunk_<stage>): the structure sampled on the grid (the land's fine tiles waited for in it), the slope
+	 *  lattice, the refinement, the rocks and plants, the motes, the trees' cover, and the mesh (its normals, its
+	 *  attributes, its triangles and its skirt). */
+	namespace SlonkChunkStage
+	{
+		enum : int32 { Structure, Slope, Refine, Scatter, Motes, Cover, Mesh, Count };
+		const TCHAR* const Names[Count] = { TEXT("Structure"), TEXT("Slope"), TEXT("Refine"), TEXT("Scatter"), TEXT("Motes"), TEXT("Cover"), TEXT("Mesh") };
+	}
+	struct FSlonkChunkStageTimer
+	{
+		explicit FSlonkChunkStageTimer(double& InSec) : Sec(InSec), Start(FPlatformTime::Seconds()) {}
+		~FSlonkChunkStageTimer() { Sec += FPlatformTime::Seconds() - Start; }
+		double& Sec;
+		double Start;
+	};
 }
+
+// The rest of the enclosing block is one stage of BuildChunk: its time into Out.StageSec and a trace scope of its name.
+#define SLONK_CHUNK_STAGE(Stage) \
+	TRACE_CPUPROFILER_EVENT_SCOPE(Slonk_Chunk_##Stage); \
+	FSlonkChunkStageTimer ANONYMOUS_VARIABLE(SlonkStage)(Out.StageSec[SlonkChunkStage::Stage])
 
 UPlanetTerrainComponent::UPlanetTerrainComponent()
 {
@@ -317,6 +342,14 @@ bool UPlanetTerrainComponent::FindPlant(int32 Slot, const FVector& FromDir, doub
 
 void UPlanetTerrainComponent::Configure(const FPlanetTerrainParams& InParams, UMaterialInterface* InMaterial)
 {
+	// (Every chunk is built again after this: the benchmark flights count it, and the log says why it came.)
+	if (bConfigured)
+	{
+		UE_LOG(LogTemp, Log, TEXT("PlanetTerrain %s: configured again, every chunk to build anew (land model %s, fine tiles %s)"), *GetNameSafe(GetOwner()),
+			InParams.Land.IsValid() ? TEXT("on") : TEXT("off"), InParams.Detail.IsValid() ? TEXT("on") : TEXT("off"));
+		// (The first configuring rebuilds nothing: only these count.)
+		SlonkPerf::Sample(TEXT("Terrain.Resets"), 1.0);
+	}
 	ResetTree();
 	Params = InParams;
 	Material = InMaterial;
@@ -444,6 +477,8 @@ void UPlanetTerrainComponent::RebuildChunksUpTo(double MaxEdge)
 	// children are rebuilt (Select keeps a parent on screen while they cook), so the ground never opens. Measured as their
 	// build measured them. With no edge to rebuild up to nothing carries what changed, and the builds in flight are left be.
 	if (MaxEdge <= 0.0) { return; }
+	UE_LOG(LogTemp, Log, TEXT("PlanetTerrain %s: the chunks with edges to %.0f m to build again"), *GetNameSafe(GetOwner()), MaxEdge / 100.0);
+	SlonkPerf::Sample(TEXT("Terrain.Rebuilds"), 1.0);
 	for (FNode* N : InFlight) { if (N && N->Task.IsValid()) { N->Task.Wait(); } }
 	for (FNode* N : InFlight) { if (N) { ApplyResult(*N); } }
 	InFlight.Reset();
@@ -649,6 +684,7 @@ void UPlanetTerrainComponent::FreeSubtree(FNode& N)
 
 void UPlanetTerrainComponent::EvictParked()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(Slonk_TerrainEvictParked);
 	// Gather the hidden, finished chunks nobody asked for this update, oldest first.
 	struct FParked { uint32 Wanted; FNode* Node; };
 	TArray<FParked> Parked;
@@ -775,6 +811,7 @@ void UPlanetTerrainComponent::SetChunkVisible(FNode& N, bool bShow)
 		if (!C || C->IsVisible() == bShow) { return; }
 		C->SetVisibility(bShow);
 		++ChunkFlips;
+		++FlipsThisUpdate;
 		if (bShow) { C->ResetSceneVelocity(); }
 	};
 	Show(N.Mesh);
@@ -1061,6 +1098,7 @@ void UPlanetTerrainComponent::ClearSolidRocks()
 
 void UPlanetTerrainComponent::UpdateSolidRocks()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(Slonk_TerrainSolidRocks);
 	const FVector Moved = PawnLocal - SolidLastPawn;
 	SolidLastPawn = PawnLocal;
 	if (!Scatter.bEnabled || !bTerrainVisible) { ClearSolidRocks(); return; }
@@ -1190,6 +1228,9 @@ void UPlanetTerrainComponent::UpdateSolidRocks()
 void UPlanetTerrainComponent::RequestBuild(FNode& N, double Priority)
 {
 	if (N.bReady || N.bBuilding) { return; }
+	// (When the updates began asking for it without a break: what its wait is measured from.)
+	if (N.RequestedAt < 0.0 || N.LastRequested + 1 < Stamp) { N.RequestedAt = FPlatformTime::Seconds(); }
+	N.LastRequested = Stamp;
 	Requests.Add({ &N, Priority });
 }
 
@@ -1224,7 +1265,9 @@ void UPlanetTerrainComponent::Select(FNode& N, const FVector& CamLocal, double C
 			for (int32 i = 0; i < 4; ++i) { Select(*N.Children[i], CamLocal, CamDist, CamDir, HorizonCos); }
 			return;
 		}
-		// Children still cooking: keep this level on screen (build it too if it never was).
+		// Children still cooking: keep this level on screen (build it too if it never was). Drawn coarser than wanted only
+		// where it has a mesh to draw.
+		if (N.Mesh) { ++DetailDebt; }
 		RequestBuild(N, Dist);
 		ShowNode(N, true);
 		for (int32 i = 0; i < 4; ++i) { N.Children[i]->LastWanted = Stamp; if (N.Children[i]->Mesh) { SetChunkVisible(*N.Children[i], false); } }
@@ -1254,6 +1297,7 @@ void UPlanetTerrainComponent::Select(FNode& N, const FVector& CamLocal, double C
 
 void UPlanetTerrainComponent::LaunchBuilds()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(Slonk_TerrainLaunchBuilds);
 	Requests.Sort([](const FRequest& A, const FRequest& B) { return A.Priority < B.Priority; });
 	for (const FRequest& R : Requests)
 	{
@@ -1268,9 +1312,12 @@ void UPlanetTerrainComponent::LaunchBuilds()
 		const SlonkScatter::FMoteSettings Mo = MoteBuildSettings();
 		const int32 Face = N.Face, Depth = N.Depth, Steps = FMath::Clamp(GridSteps, 8, 128);
 		const int64 X = N.X, Y = N.Y;
+		N.LaunchedAt = FPlatformTime::Seconds();
 		N.Task = UE::Tasks::Launch(TEXT("SlonkTerrainChunk"), [P, Sc, Mo, Face, Depth, X, Y, Steps, Out]()
 		{
+			Out->StartedAt = FPlatformTime::Seconds();
 			BuildChunk(P, Sc, Mo, Face, Depth, X, Y, Steps, *Out);
+			Out->BuildSec = FPlatformTime::Seconds() - Out->StartedAt;
 		});
 		InFlight.Add(&N);
 	}
@@ -1278,12 +1325,15 @@ void UPlanetTerrainComponent::LaunchBuilds()
 	{
 		UE_LOG(LogTemp, Warning, TEXT("PlanetTerrain: %d requests but nothing in flight (max %d)"), Requests.Num(), MaxConcurrentBuilds);
 	}
-	PendingBuilds = Requests.Num() + InFlight.Num();
+	// (Waiting: the requests not launched, nor built already.)
+	PendingBuilds = 0;
+	for (const FRequest& R : Requests) { PendingBuilds += !R.Node->bReady && !R.Node->bBuilding ? 1 : 0; }
 	Requests.Reset();
 }
 
-void UPlanetTerrainComponent::CollectFinished()
+int32 UPlanetTerrainComponent::CollectFinished()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(Slonk_TerrainCollect);
 	int32 Uploaded = 0;
 	for (int32 i = InFlight.Num() - 1; i >= 0; --i)
 	{
@@ -1294,10 +1344,39 @@ void UPlanetTerrainComponent::CollectFinished()
 		++Uploaded;
 		InFlight.RemoveAtSwap(i);
 	}
+	return Uploaded;
 }
 
 void UPlanetTerrainComponent::ApplyResult(FNode& N)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(Slonk_TerrainApply);
+	const double ApplyStart = FPlatformTime::Seconds();
+	// The build's times, by its depth: on the worker, and from the first ask to its landing here, with the parts of that
+	// spent waiting for a worker and, built, for an upload slot. And its stages' shares.
+	if (SlonkPerf::IsRecording() && N.Result)
+	{
+		const FBuildResult& R = *N.Result;
+		const FString D = FString::Printf(TEXT(".D%02d"), N.Depth);
+		SlonkPerf::Sample(TEXT("Terrain.Build.ms") + D, R.BuildSec * 1000.0);
+		SlonkPerf::Sample(TEXT("Terrain.Build.ms"), R.BuildSec * 1000.0);
+		// (Its latency to here, where its result is applied: not to its showing, which waits for its three siblings.)
+		if (N.RequestedAt >= 0.0)
+		{
+			SlonkPerf::Sample(TEXT("Terrain.Latency.ms") + D, (ApplyStart - N.RequestedAt) * 1000.0);
+			SlonkPerf::Sample(TEXT("Terrain.Latency.ms"), (ApplyStart - N.RequestedAt) * 1000.0);
+			SlonkPerf::Sample(TEXT("Terrain.QueueWait.ms"), FMath::Max(N.LaunchedAt - N.RequestedAt, 0.0) * 1000.0);
+		}
+		SlonkPerf::Sample(TEXT("Terrain.WorkerWait.ms"), FMath::Max(R.StartedAt - N.LaunchedAt, 0.0) * 1000.0);
+		SlonkPerf::Sample(TEXT("Terrain.UploadWait.ms"), FMath::Max(ApplyStart - (R.StartedAt + R.BuildSec), 0.0) * 1000.0);
+		for (int32 s = 0; s < SlonkChunkStage::Count; ++s)
+		{
+			const FString K = FString(TEXT("Terrain.Stage.")) + SlonkChunkStage::Names[s] + TEXT(".ms");
+			SlonkPerf::Sample(K, R.StageSec[s] * 1000.0);
+			SlonkPerf::Sample(K + D, R.StageSec[s] * 1000.0);
+		}
+	}
+	N.RequestedAt = -1.0;
+	ON_SCOPE_EXIT { if (SlonkPerf::IsRecording()) { SlonkPerf::Sample(TEXT("Terrain.Apply.ms"), (FPlatformTime::Seconds() - ApplyStart) * 1000.0); } };
 	N.bBuilding = false;
 	N.Task = UE::Tasks::TTask<void>();
 	if (!N.Result || !N.Result->Mesh)
@@ -1356,6 +1435,10 @@ void UPlanetTerrainComponent::ApplyResult(FNode& N)
 void UPlanetTerrainComponent::UpdateView(const FVector& ViewLocationWorld, const FVector& PawnLocationWorld)
 {
 	if (!bConfigured) { return; }
+	TRACE_CPUPROFILER_EVENT_SCOPE(Slonk_TerrainUpdateView);
+	const double UpdateStart = FPlatformTime::Seconds();
+	FlipsThisUpdate = 0;
+	DetailDebt = 0;
 	// The ground detail setting changed: the chunks fine enough to carry any scatter build again.
 	if (const int32 Far = FMath::Clamp(CVarScatterFarLevels.GetValueOnGameThread(), 0, 8); Far != Scatter.MaxFarLevels) { SetScatterFarLevels(Far); }
 	++Stamp;
@@ -1390,18 +1473,42 @@ void UPlanetTerrainComponent::UpdateView(const FVector& ViewLocationWorld, const
 	// Horizon from the camera, lowered by the relief so peaks past the geometric horizon still draw.
 	const double Rh = FMath::Max(Params.RadiusCm - Params.ReliefCm * 1.5, Params.RadiusCm * 0.9);
 	const double HorizonCos = CamDist > Rh ? Rh / CamDist : 1.0;
-	CollectFinished();
+	const int32 Uploaded = CollectFinished();
 	// The land's fine tiles about the ground under the view, asked for ahead of the chunks that will need them, nearest
 	// first and a few at a time, while the view is within 100 km of the ground: those within 60 km, as far as the chunks
 	// fine enough to carry them reach.
 	if (Params.Detail.IsValid() && CamDist - Params.RadiusCm < 1.0e7) { Params.Detail->Prefetch(CamDir, 6.0e6, 4); }
-	for (int32 F = 0; F < 6; ++F)
 	{
-		if (Roots[F]) { Select(*Roots[F], CamLocal, CamDist, CamDir, HorizonCos); }
+		TRACE_CPUPROFILER_EVENT_SCOPE(Slonk_TerrainSelect);
+		for (int32 F = 0; F < 6; ++F)
+		{
+			if (Roots[F]) { Select(*Roots[F], CamLocal, CamDist, CamDir, HorizonCos); }
+		}
 	}
 	LaunchBuilds();
 	if ((Stamp % 8) == 0) { EvictParked(); }
 	UpdateSolidRocks();
+	// The update's counts, for a trace's counter tracks and the benchmark flights' phases.
+	TRACE_INT_VALUE(TEXT("Slonk/Terrain/Pending"), PendingBuilds);
+	TRACE_INT_VALUE(TEXT("Slonk/Terrain/InFlight"), InFlight.Num());
+	TRACE_INT_VALUE(TEXT("Slonk/Terrain/Visible"), VisibleChunks);
+	TRACE_INT_VALUE(TEXT("Slonk/Terrain/Built"), BuiltChunks);
+	TRACE_INT_VALUE(TEXT("Slonk/Terrain/Uploads"), Uploaded);
+	TRACE_INT_VALUE(TEXT("Slonk/Terrain/Flips"), FlipsThisUpdate);
+	TRACE_INT_VALUE(TEXT("Slonk/Terrain/DetailDebt"), DetailDebt);
+	if (SlonkPerf::IsRecording())
+	{
+		SlonkPerf::Sample(TEXT("Terrain.UpdateView.ms"), (FPlatformTime::Seconds() - UpdateStart) * 1000.0);
+		SlonkPerf::Sample(TEXT("Terrain.Pending"), PendingBuilds);
+		SlonkPerf::Sample(TEXT("Terrain.InFlight"), InFlight.Num());
+		SlonkPerf::Sample(TEXT("Terrain.Visible"), VisibleChunks);
+		SlonkPerf::Sample(TEXT("Terrain.Built"), BuiltChunks);
+		SlonkPerf::Sample(TEXT("Terrain.Parked"), ParkedChunks);
+		SlonkPerf::Sample(TEXT("Terrain.Deepest"), DeepestVisible);
+		SlonkPerf::Sample(TEXT("Terrain.Uploads"), Uploaded);
+		SlonkPerf::Sample(TEXT("Terrain.Flips"), FlipsThisUpdate);
+		SlonkPerf::Sample(TEXT("Terrain.DetailDebt"), DetailDebt);
+	}
 	if (CVarTerrainLogFlips.GetValueOnGameThread() != 0 && GetWorld())
 	{
 		const double Now = GetWorld()->GetTimeSeconds();
@@ -2334,6 +2441,8 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FScatterSettings& Sc, const SlonkScatter::FMoteSettings& Mo, int32 Face, int32 Depth, int64 X, int64 Y, int32 Steps,
 	FBuildResult& Out)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(Slonk_TerrainChunk);
+	static_assert(SlonkChunkStage::Count <= sizeof(FBuildResult::StageSec) / sizeof(double), "FBuildResult::StageSec holds every stage");
 	// (A chunk waits for the land's fine tiles it needs wherever it is built: a build the game thread waits for may run on
 	// it, and a chunk built without them would stand a step from its neighbours.)
 	SlonkLand::FWaitForDetailTiles WaitTiles;
@@ -2374,13 +2483,16 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 	TArray<FVector> Pos; Pos.SetNumUninitialized(W * W);
 	TArray<FPlanetTerrainSample> Smp; Smp.SetNumUninitialized(W * W);
 	TArray<FVector> Dirs; Dirs.SetNumUninitialized(W * W);
-	for (int32 j = -Margin; j <= Steps + Margin; ++j)
 	{
-		for (int32 i = -Margin; i <= Steps + Margin; ++i)
+		SLONK_CHUNK_STAGE(Structure);
+		for (int32 j = -Margin; j <= Steps + Margin; ++j)
 		{
-			const int32 k = (j + Margin) * W + (i + Margin);
-			Dirs[k] = Dir(i, j);
-			Smp[k] = P.bBareSphere ? FPlanetTerrainSample() : SlonkTerrain::SampleStructure(P, Dirs[k], MinWavelength);
+			for (int32 i = -Margin; i <= Steps + Margin; ++i)
+			{
+				const int32 k = (j + Margin) * W + (i + Margin);
+				Dirs[k] = Dir(i, j);
+				Smp[k] = P.bBareSphere ? FPlanetTerrainSample() : SlonkTerrain::SampleStructure(P, Dirs[k], MinWavelength);
+			}
 		}
 	}
 	// Refinement from the slope of the structure (rise over run by central differences), as Outerra adds its
@@ -2409,14 +2521,17 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 			const bool bOnGrid = FMath::IsNearlyEqual(i, (double)ii) && FMath::IsNearlyEqual(j, (double)jj) && ii >= -Margin && ii <= Steps + Margin && jj >= -Margin && jj <= Steps + Margin;
 			return bOnGrid ? Smp[(jj + Margin) * W + (ii + Margin)].HeightCm : SlonkTerrain::SampleStructure(P, Dir(i, j), MinWavelength).HeightCm;
 		};
-		for (int32 b = -LMargin; b <= LA + LMargin; ++b)
 		{
-			for (int32 a = -LMargin; a <= LA + LMargin; ++a)
+			SLONK_CHUNK_STAGE(Slope);
+			for (int32 b = -LMargin; b <= LA + LMargin; ++b)
 			{
-				const double i = (double)a * Lm, j = (double)b * Lm;
-				const int32 k = (b + LMargin) * LW + (a + LMargin);
-				GxL[k] = (StructureAt(i + SubStep, j) - StructureAt(i - SubStep, j)) / (2.0 * StepCm);
-				GyL[k] = (StructureAt(i, j + SubStep) - StructureAt(i, j - SubStep)) / (2.0 * StepCm);
+				for (int32 a = -LMargin; a <= LA + LMargin; ++a)
+				{
+					const double i = (double)a * Lm, j = (double)b * Lm;
+					const int32 k = (b + LMargin) * LW + (a + LMargin);
+					GxL[k] = (StructureAt(i + SubStep, j) - StructureAt(i - SubStep, j)) / (2.0 * StepCm);
+					GyL[k] = (StructureAt(i, j + SubStep) - StructureAt(i, j - SubStep)) / (2.0 * StepCm);
+				}
 			}
 		}
 		auto LatticeSlope = [&](int32 a, int32 b, double& Gx, double& Gy)
@@ -2424,6 +2539,7 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 			const int32 k = (b + LMargin) * LW + (a + LMargin);
 			Gx = GxL[k]; Gy = GyL[k];
 		};
+		SLONK_CHUNK_STAGE(Refine);
 		for (int32 j = -1; j <= Steps + 1; ++j)
 		{
 			for (int32 i = -1; i <= Steps + 1; ++i)
@@ -2458,17 +2574,22 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 	SlonkScatter::FChunkKeepOut KeepOut;
 	if (!P.bBareSphere && Sc.bEnabled && N_EdgeCm <= SlonkScatter::MaxChunkEdgeCm(Sc, SlonkScatter::FaceEdgeCm(P.RadiusCm)))
 	{
+		SLONK_CHUNK_STAGE(Scatter);
 		SlonkScatter::ScatterChunk(P, Sc, Grid, Out.Scatter, &KeepOut);
 	}
 	// The motes over it, on the same triangles, apart from the scatter: nothing it places moves for them.
 	if (!P.bBareSphere && Mo.bEnabled && N_EdgeCm <= SlonkScatter::MoteMaxChunkEdgeCm(Sc, Mo) * 1.0001)
 	{
+		SLONK_CHUNK_STAGE(Motes);
 		SlonkScatter::PlaceMotes(P, Sc, Mo, Grid, Out.Fauna, &KeepOut);
 	}
 	// The trees' cover at every vertex, on every chunk however coarse: the material paints the ground the canopy's
 	// colour by it, so a forest is there in colour long before (and after) its trees are drawn; and the reeds' the same.
 	TArray<float> Cover, Reeds;
-	SlonkScatter::TreeCover(P, Grid, Cover, &Reeds);
+	{
+		SLONK_CHUNK_STAGE(Cover);
+		SlonkScatter::TreeCover(P, Grid, Cover, &Reeds);
+	}
 	// The grid's heights go back with the mesh: ground queries read the drawn surface from them.
 	Out.Steps = Steps;
 	Out.Heights.SetNumUninitialized((Steps + 1) * (Steps + 1));
@@ -2481,6 +2602,8 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 		}
 	}
 
+	// (The mesh's stage runs to the end of the build.)
+	SLONK_CHUNK_STAGE(Mesh);
 	TUniquePtr<FDynamicMesh3> M = MakeUnique<FDynamicMesh3>();
 	M->EnableAttributes();
 	M->Attributes()->SetNumUVLayers(8);

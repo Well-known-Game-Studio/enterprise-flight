@@ -1,5 +1,6 @@
 #include "StarshipPawn.h"
 #include "SlonkTiming.h"
+#include "SlonkPerf.h"
 
 #include "Camera/CameraComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -2543,6 +2544,25 @@ void AStarshipPawn::ProcessDebugCommand()
 			}
 			UE_LOG(LogTemp, Log, TEXT("People on %s: %s"), *Planet->GetDisplayName(), *Planet->GetPeople().Describe());
 		}
+	}
+	else if (Op == TEXT("perf"))
+	{
+		// perf begin <phase> | perf end | perf report [file] | perf reset: the benchmark flights' phases (SlonkPerf.h). A
+		// phase keeps each frame's times and the terrain's samples and logs their spread at its end; the report writes
+		// every closed phase as JSON (to Saved/Profiling/SlonkPerf/report.json unless a file is given).
+		if (ArgStr(1) == TEXT("begin") && Args.IsValidIndex(2)) { SlonkPerf::BeginPhase(Args[2]); }
+		else if (ArgStr(1) == TEXT("end")) { SlonkPerf::EndPhase(); }
+		else if (ArgStr(1) == TEXT("report"))
+		{
+			SlonkPerf::EndPhase();
+			// (The file is the rest of the command, spaces and all: a path the words were split on would be cut short.)
+			const FString Line = Cmd.TrimStartAndEnd();
+			const int32 At = Line.Find(TEXT("report"));
+			const FString File = At >= 0 ? Line.Mid(At + 6).TrimStartAndEnd().TrimQuotes() : FString();
+			SlonkPerf::WriteReport(!File.IsEmpty() ? File : FPaths::ProjectSavedDir() / TEXT("Profiling/SlonkPerf/report.json"));
+		}
+		else if (ArgStr(1) == TEXT("reset")) { SlonkPerf::Reset(); }
+		else { UE_LOG(LogTemp, Warning, TEXT("perf begin <phase> | perf end | perf report [file] | perf reset")); }
 	}
 	else if (Op == TEXT("terrain") && ArgStr(1) == TEXT("waterside"))
 	{
