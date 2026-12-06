@@ -190,6 +190,20 @@ struct SLONK_API FLandModel
 	TArray<float> Ground0;
 	/** The field's wetness at each cell as it was baked (the rain erosion gathers); emptied with Ground0 once it is worn. */
 	TArray<float> Wet;
+	/**
+	 * The rain the world's winds bring each place against the field's own, on a map of RainW by RainH (longitude east from
+	 * the +X axis, latitude from the south pole; SlonkLand::MakeRain), a byte a point (RainScale of it is 1): windward coasts
+	 * and slopes wetter, the lee of a range and the far interior drier, its median over the land 1. Made with the model from
+	 * its structure's heights, multiplying the wetness the model wears with (Wet) and the wetness the land is drawn with
+	 * (RainAt). Empty where the world lays out no winds: the rain is the field's own.
+	 */
+	TArray<uint8> Rain;
+	static constexpr int32 RainW = 512;
+	static constexpr int32 RainH = 256;
+	static constexpr float RainScale = 100.f;
+	bool HasRain() const { return Rain.Num() == RainW * RainH; }
+	/** The rain's share at a direction (bilinear, wrapped round the seam, clamped at the poles): 1 without a map. */
+	double RainAt(const FVector& Dir) const;
 	/** After erosion (SlonkLand::Erode): the water gathered at each cell, in cells' worth of the world's mean rain (a
 	 *  river's flow), and how deep standing water lies there, cm (a lake's: the level its hollow fills to, less the
 	 *  ground). Empty before. */
@@ -497,8 +511,27 @@ namespace SlonkLand
 	 *  (P.Crust): where its ranges, plateaus, coasts, basins and sea floors are, broken into provinces by noise of its own. */
 	SLONK_API ERock RockAt(const FPlanetTerrainParams& P, const FVector& Dir, const FPlanetTerrainSample& S);
 	/** A world's land model, N cells on a face's edge: its rock read from the structure at each cell (at the cell's own
-	 *  scale), its change 0 everywhere. Off the game thread, in parallel. */
+	 *  scale), its change 0 everywhere, its rain from its winds (MakeRain). Off the game thread, in parallel. */
 	SLONK_API TSharedRef<FLandModel, ESPMode::ThreadSafe> Build(const FPlanetTerrainParams& P, int32 N);
+	/**
+	 * The rain the world's winds bring its land (FLandModel::Rain), from its structure's heights as baked (Ground0), and
+	 * the wetness it wears with (Wet) times it. At each point of the map the prevailing wind at the ground (RainWindAt) is
+	 * followed back upwind some 2,500 km on an Earth, along five ways fanned 24 degrees either side of it (the wind wanders),
+	 * and the air's moisture carried down each: filled again over the sea, a little lost over each stretch of land (an
+	 * e-fold in 6,000 km), and held under what air lifted to the land's height can keep (an e-fold in 3 km), so a range takes
+	 * the rain out of the air crossing it. What reaches the point, times how near it is to what air at the point's height
+	 * holds (air come down off a range rains little), raised up to 1.6 times on a slope rising into the wind (for a rise of
+	 * 1.5 km over a step of the map), and more where the circulation's air rises and less where it sinks
+	 * (SlonkWeather::RisingAt, 1.6 times to 0.4), is its rain, softened over some 80 km. Over the land its median is made 1:
+	 * the land's typical place keeps the field's rain, windward coasts and the rising air's bands wetter, the lee of ranges,
+	 * the subtropics and the far inland drier. None where no winds are laid out (P.WindCells 0 on a world that turns, an
+	 * airless or a dry world).
+	 */
+	SLONK_API void MakeRain(const FPlanetTerrainParams& P, FLandModel& M);
+	/** The prevailing wind at the ground that brings a world's rain (MakeRain's): its circulation's, as the weather lays it
+	 *  out without storms (SlonkWeather::WindAt; a jet's core is about 1), or on a world held to its star the inflow at
+	 *  the ground toward the star. Zero where no winds are laid out. */
+	SLONK_API FVector RainWindAt(const FPlanetTerrainParams& P, const FVector& Dir);
 	/** The share of a world's land of each rock (sampled on a Fibonacci sphere of Samples points; the sea floor left
 	 *  out), for the scanner. */
 	SLONK_API void RockShares(const FPlanetTerrainParams& P, int32 Samples, float OutShares[(int32)ERock::Count]);

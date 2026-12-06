@@ -25,7 +25,7 @@ namespace
 {
 	/** The model's own version: raised whenever the rock's rules, the wear or this format change, so a model kept by an
 	 *  older game is made again rather than read. */
-	constexpr uint32 LandCacheVersion = 18;
+	constexpr uint32 LandCacheVersion = 19;
 	constexpr uint32 LandCacheMagic = 0x4D4C4C53;	// "SLLM"
 
 	/** The flow's steps: a 1024th of a doubling above a hundredth of a cell's rain. */
@@ -133,7 +133,10 @@ uint64 SlonkLand::Fingerprint(const FPlanetTerrainParams& P, int32 N, const FEro
 	float Floats[] = { Bare.SeaLevel, Bare.ContinentScale, Bare.Mountains, Bare.MountainHeight, Bare.Canyons, Bare.Strata, Bare.Craters, Bare.CraterScale,
 		Bare.Maria, Bare.Lineae, Bare.IceCapStart, Bare.Moisture, Bare.WarmthN, Bare.DayN, Bare.TermN, Bare.NightN, Bare.NightWidth, Bare.GeoStrength };
 	uint8 Bytes[] = { (uint8)Bare.bLava, (uint8)Bare.bAirless, (uint8)Bare.Climate, (uint8)Bare.Geology, (uint8)Bare.bBareSphere, Bare.Crust, Bare.Solvent };
-	W << Seed << Axis << Radius << Relief << Ocean << CanyonDepth << CanyonWidth << Snow;
+	int32 WindCells = Bare.WindCells;
+	float WindSense = Bare.WindSense;
+	uint8 RainWinds = Bare.bRainWinds ? 1 : 0;
+	W << Seed << Axis << Radius << Relief << Ocean << CanyonDepth << CanyonWidth << Snow << WindCells << WindSense << RainWinds;
 	for (float& F : Floats) { W << F; }
 	for (uint8& B : Bytes) { W << B; }
 	const double CellCm = Bare.RadiusCm * UE_DOUBLE_PI / (2.0 * FMath::Max(N, 4));
@@ -237,6 +240,11 @@ void SlonkLand::Pack(const FLandModel& M, uint64 Fp, TArray<uint8>& Out)
 		Raw.Append((const uint8*)&NB, sizeof(NB));
 		if (NB > 0) { Raw.Append(M.DeltaShapes.GetData(), NB); }
 	}
+	// The rain its winds bring (none where it lays out no winds), then how many points of it: last, so the rest is read
+	// to where it begins.
+	const int32 NRain = M.HasRain() ? M.Rain.Num() : 0;
+	if (NRain > 0) { Raw.Append(M.Rain); }
+	Raw.Append((const uint8*)&NRain, sizeof(NRain));
 	FLandCacheHeader Hd;
 	Hd.Fingerprint = Fp; Hd.N = N; Hd.DeltaStep = M.DeltaStep; Hd.RadiusCm = M.RadiusCm; Hd.RawSize = Raw.Num();
 	Hd.RawHash = LandRawHash(Hd, Raw);
@@ -264,12 +272,18 @@ bool SlonkLand::Unpack(const TArray<uint8>& In, uint64 Fp, FLandModel& M)
 		|| !FMath::IsFinite(Hd.DeltaStep) || Hd.DeltaStep < 10.f || Hd.DeltaStep != FMath::RoundToFloat(Hd.DeltaStep)
 		|| !FMath::IsFinite(Hd.RadiusCm) || Hd.RadiusCm <= 0.0) { return false; }
 	const int32 N = Hd.N, NC = 6 * N * N;
-	const bool bRivers = Hd.RawSize >= NC * 10 + (int32)sizeof(int32);
-	if (!bRivers && Hd.RawSize != NC * 3) { return false; }
+	if (Hd.RawSize < NC * 3 + (int32)sizeof(int32)) { return false; }
 	TArray<uint8> Raw;
 	Raw.SetNumUninitialized(Hd.RawSize);
 	if (!FCompression::UncompressMemory(NAME_Oodle, Raw.GetData(), Hd.RawSize, In.GetData() + sizeof(FLandCacheHeader), Hd.PackedSize)
 		|| LandRawHash(Hd, Raw) != Hd.RawHash) { return false; }
+	// (The rain last, its count at the very end: the cells and the rivers' records end where it begins.)
+	int32 NRain = 0;
+	FMemory::Memcpy(&NRain, Raw.GetData() + Hd.RawSize - sizeof(int32), sizeof(NRain));
+	if (NRain != 0 && NRain != FLandModel::RainW * FLandModel::RainH) { return false; }
+	const int64 End = (int64)Hd.RawSize - (int64)sizeof(int32) - NRain;
+	const bool bRivers = End >= NC * 10 + (int64)sizeof(int32);
+	if (!bRivers && End != NC * 3) { return false; }
 	FLandModel L;
 	L.N = N;
 	L.RadiusCm = Hd.RadiusCm;
@@ -295,7 +309,7 @@ bool SlonkLand::Unpack(const TArray<uint8>& In, uint64 Fp, FLandModel& M)
 		FMemory::Memcpy(&NR, Raw.GetData() + NC * 10, sizeof(NR));
 		if (NR < 0 || NR > NC) { return false; }
 		const int64 AtShores = (int64)NC * 10 + (int64)sizeof(int32) + 16 * (int64)NR;
-		if ((int64)Hd.RawSize < AtShores + (int64)sizeof(int32)) { return false; }
+		if (End < AtShores + (int64)sizeof(int32)) { return false; }
 		const uint8* Rk = Raw.GetData() + NC * 10 + sizeof(int32);
 		L.RiverKnots.SetNumUninitialized(NR);
 		for (int32 i = 0; i < NR; ++i)
@@ -325,10 +339,10 @@ bool SlonkLand::Unpack(const TArray<uint8>& In, uint64 Fp, FLandModel& M)
 		auto GetShores = [&](TArray<uint64>& Bits, TArray<uint64>& Masks, TArray<float>& Levels, TArray<uint8>& Kinds)
 		{
 			int32 NS = 0;
-			if ((int64)Hd.RawSize < At + (int64)sizeof(int32)) { return false; }
+			if (End < At + (int64)sizeof(int32)) { return false; }
 			FMemory::Memcpy(&NS, Raw.GetData() + At, sizeof(NS));
 			At += sizeof(int32);
-			if (NS < 0 || NS > NC || (int64)Hd.RawSize < At + (NS > 0 ? 8 * (int64)NW + 11 * (int64)NS : 0)) { return false; }
+			if (NS < 0 || NS > NC || End < At + (NS > 0 ? 8 * (int64)NW + 11 * (int64)NS : 0)) { return false; }
 			if (NS == 0) { return true; }
 			const uint8* B0 = Raw.GetData() + At;
 			Bits.SetNumZeroed(NW);
@@ -355,10 +369,10 @@ bool SlonkLand::Unpack(const TArray<uint8>& In, uint64 Fp, FLandModel& M)
 		// (The mouths: their cells in order, each a cell of the model; UpdateWater lets them all go where one is not a river
 		// cell's, and the model is then not this one.)
 		int32 NM = 0;
-		if ((int64)Hd.RawSize < At + (int64)sizeof(int32)) { return false; }
+		if (End < At + (int64)sizeof(int32)) { return false; }
 		FMemory::Memcpy(&NM, Raw.GetData() + At, sizeof(NM));
 		At += sizeof(int32);
-		if (NM < 0 || NM > NC || (int64)Hd.RawSize < At + 16 * (int64)NM + (int64)sizeof(int32)) { return false; }
+		if (NM < 0 || NM > NC || End < At + 16 * (int64)NM + (int64)sizeof(int32)) { return false; }
 		L.MouthCells.SetNumUninitialized(NM);
 		L.MouthRecords.SetNumUninitialized(NM);
 		L.MouthOutlets.SetNumUninitialized(NM);
@@ -374,10 +388,11 @@ bool SlonkLand::Unpack(const TArray<uint8>& In, uint64 Fp, FLandModel& M)
 		int32 NB = 0;
 		FMemory::Memcpy(&NB, Raw.GetData() + At, sizeof(NB));
 		At += sizeof(int32);
-		if (NB < 0 || (int64)Hd.RawSize != At + NB) { return false; }
+		if (NB < 0 || End != At + NB) { return false; }
 		L.DeltaShapes.SetNumUninitialized(NB);
 		if (NB > 0) { FMemory::Memcpy(L.DeltaShapes.GetData(), Raw.GetData() + At, NB); }
 	}
+	if (NRain > 0) { L.Rain = TArray<uint8>(Raw.GetData() + End, NRain); }
 	L.UpdateMips();
 	const int32 Records = L.RiverKnots.Num(), Shores = L.ShoreMasks.Num(), Shores2 = L.ShoreMasks2.Num(), Mouths = L.MouthCells.Num();
 	// (Its lakes' levels as they were set when it was made: levelled again without the lakes' kinds, a closed lake beside

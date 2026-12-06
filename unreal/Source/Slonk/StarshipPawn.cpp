@@ -7,6 +7,7 @@
 #include "PlanetBody.h"
 #include "Camera/CameraActor.h"
 #include "PlanetTerrainComponent.h"
+#include "LandModel.h"
 #include "PlanetFaunaComponent.h"
 #include "StarBody.h"
 #include "StarSystem.h"
@@ -2580,7 +2581,7 @@ void AStarshipPawn::ProcessDebugCommand()
 	}
 	else if (Op == TEXT("terrain") && Movement && (ArgStr(1) == TEXT("goto") || ArgStr(1) == TEXT("glide")))
 	{
-		// terrain goto <canyon|mesa|badlands|mountain|coast|land|stream|lake|fall|delta|estuary|reeds|saltmarsh|mangroves|beach|saltscrub> <altitude m> [heading: across|sun|away]: park over that feature of
+		// terrain goto <canyon|mesa|badlands|mountain|coast|land|stream|lake|fall|delta|estuary|reeds|saltmarsh|mangroves|beach|saltscrub|rainshadow|rainlee> <altitude m> [heading: across|sun|away|wind|upwind]: park over that feature of
 		// the nearest planet, level, nose along the horizon. "across" flies with the sun on the beam. On a world the tides
 		// hold, also <substellar|ring|nightcap>: under the star, the temperate ring's sunlit edge, the far side's ice.
 		// terrain glide <the same> <seconds>: fly there over that long instead (UStarshipMovementComponent::StartGlide).
@@ -2692,6 +2693,12 @@ void AStarshipPawn::ProcessDebugCommand()
 			FVector Fwd = Heading == TEXT("sun") ? Sun : (Heading == TEXT("away") ? -Sun : FVector::CrossProduct(Up, Sun));
 			if (Giant) { Fwd = (Giant->GetActorLocation() - Pos).GetSafeNormal(); }
 			if (bMark) { Fwd = TT.TransformVectorNoScale(MarkLook).GetSafeNormal(); }
+			// "wind" or "upwind": along the wind that brings the land its rain (SlonkLand::RainWindAt), downwind or into it.
+			if (Heading == TEXT("wind") || Heading == TEXT("upwind"))
+			{
+				const FVector Wl = SlonkLand::RainWindAt(Planet->Terrain->GetParams(), Dir) * (Heading == TEXT("upwind") ? -1.0 : 1.0);
+				if (!Wl.IsNearlyZero()) { Fwd = TT.TransformVectorNoScale(Wl).GetSafeNormal(); }
+			}
 			if (Heading == TEXT("sea"))
 			{
 				// Toward the nearest water: sample sixteen bearings out to 12 km and take the closest wet one.
