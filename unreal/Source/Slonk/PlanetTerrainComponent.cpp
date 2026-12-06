@@ -1423,6 +1423,7 @@ void UPlanetTerrainComponent::ApplyResult(FNode& N)
 	// (A bare sphere's material raises its relief by up to ReliefCm: the chunk's box is grown to hold it.)
 	C->BoundsScale = Params.bBareSphere ? 1.f + (float)(2.5 * Params.ReliefCm / FMath::Max(N.EdgeCm, 1.0)) : 1.f;
 	C->GetDynamicMesh()->SetMesh(MoveTemp(*N.Result->Mesh));
+	MeshUploads.Add(C, ++UploadSerial);
 	const bool bShadow = N.EdgeCm < ShadowCastEdgeCm;
 	if (C->CastShadow != bShadow)
 	{

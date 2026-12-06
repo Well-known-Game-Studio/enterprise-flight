@@ -215,7 +215,7 @@ private:
 	struct FStagedChunkFrom { TWeakObjectPtr<class UDynamicMeshComponent> Src; uint64 Key = 0; bool bUsed = false; };
 	TArray<FStagedChunkFrom> StageChunkFrom;
 	/** A chunk copied into the stage (or its copy moved), as it lies about its world, moved from about the far mouth. */
-	void StageChunk(class UDynamicMeshComponent* Src, const FTransform& WorldTM, const FTransform& StagedTM);
+	void StageChunk(class UDynamicMeshComponent* Src, const FTransform& WorldTM, const FTransform& StagedTM, uint32 Upload);
 	TArray<TWeakObjectPtr<class APlanetBody>> Staged;
 	float MeshUnitRadius = 1.f;
 	TSharedPtr<FWormholeTables> Tables;

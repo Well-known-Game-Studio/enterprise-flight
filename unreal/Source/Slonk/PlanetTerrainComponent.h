@@ -183,6 +183,11 @@ public:
 	 *  staging area. Whether they cover all the ground it chose (none of it still waiting for its first chunk): partly
 	 *  built, the ground they leave would be a hole. */
 	bool GetChosenChunks(TArray<UDynamicMeshComponent*>& Out) const;
+	/** Where the last UpdateView looked from (planet-local cm), so a chosen selection can be told from one for another view. */
+	const FVector& GetLastViewLocal() const { return LastCamLocal; }
+	/** A chunk component's upload: rising each time a built mesh is set on it (0: none yet), so a copy of it can tell a mesh
+	 *  rebuilt the same in counts and change stamp from the one it copied. */
+	uint32 MeshUploadOf(const UDynamicMeshComponent* C) const { const uint32* N = MeshUploads.Find(C); return N ? *N : 0; }
 	bool IsTerrainVisible() const { return bTerrainVisible; }
 
 	/**
@@ -434,5 +439,7 @@ private:
 	/** This update's places chosen with nothing built to show there yet (GetChosenChunks). */
 	int32 Uncovered = 0;
 	FVector LastCamLocal = FVector::ZeroVector;
+	TMap<const UDynamicMeshComponent*, uint32> MeshUploads;
+	uint32 UploadSerial = 0;
 	FVector PawnLocal = FVector::ZeroVector;
 };

@@ -400,7 +400,14 @@ void AWormholeMouth::StageWorld(const APlanetBody* World, const FVector& TwinLoc
 	TArray<UDynamicMeshComponent*> Chunks;
 	const bool bAwaitedHere = Twin.IsValid() && APlanetBody::GetAwaitedView() == Twin.Get() && World->MakesAwaitedView();
 	if (bAwaitedHere && World->HasTerrain() && World->Terrain && !World->Terrain->GetChosenChunks(Chunks)) { Chunks.Reset(); }
-	for (UDynamicMeshComponent* C : Chunks) { StageChunk(C, WorldTM, StagedTM); }
+	// (And only once its terrain has chosen them for the far mouth's view: until it updates, it may hold a selection for
+	// another, the player's camera on a visit before or another mouth's, which would show another side of it.)
+	if (Chunks.Num() > 0)
+	{
+		const FVector TwinLocal = World->Terrain->GetComponentTransform().InverseTransformPositionNoScale(Twin->GetActorLocation());
+		if (FVector::Dist(TwinLocal, World->Terrain->GetLastViewLocal()) > 0.01 * FMath::Max(TwinLocal.Size(), 1.0)) { Chunks.Reset(); }
+	}
+	for (UDynamicMeshComponent* C : Chunks) { StageChunk(C, WorldTM, StagedTM, World->Terrain->MeshUploadOf(C)); }
 	const bool bFar = World->FarBody && World->FarBody->GetDynamicMesh() && World->FarBody->GetDynamicMesh()->GetTriangleCount() > 0;
 	if (Chunks.Num() > 0) {}
 	else if (bFar) { Add(World->FarBody, Sphere, MeshUnitRadius); }
@@ -1031,7 +1038,7 @@ FString AWormholeMouth::DescribeTransit() const
 		Shape.TideMs2(Transit.L, Speed, ShipLengthM, RhoCm / 100.0), ShipLengthM, WorstTide, Crossings);
 }
 
-void AWormholeMouth::StageChunk(UDynamicMeshComponent* Src, const FTransform& WorldTM, const FTransform& StagedTM)
+void AWormholeMouth::StageChunk(UDynamicMeshComponent* Src, const FTransform& WorldTM, const FTransform& StagedTM, uint32 Upload)
 {
 	if (!Src || !Src->GetDynamicMesh()) { return; }
 	// What the chunk is now: its mesh (its counts, its change stamp, a point of it) and its place on the world (its data):
@@ -1044,6 +1051,8 @@ void AWormholeMouth::StageChunk(UDynamicMeshComponent* Src, const FTransform& Wo
 	});
 	const FCustomPrimitiveData& Cpd = Src->GetCustomPrimitiveData();
 	HB = HashCombine(HB, FCrc::MemCrc32(Cpd.Data.GetData(), Cpd.Data.Num() * sizeof(float)));
+	// (With the terrain's upload of it: a chunk built again the same in counts and change stamp is still another mesh.)
+	HA = HashCombine(HA, GetTypeHash(Upload));
 	const uint64 Key = ((uint64)HA << 32) | HB;
 	int32 I = StageChunkFrom.IndexOfByPredicate([Src](const FStagedChunkFrom& F) { return F.Src.Get() == Src; });
 	if (I == INDEX_NONE)
