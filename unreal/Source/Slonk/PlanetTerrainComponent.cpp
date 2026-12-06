@@ -821,7 +821,7 @@ void UPlanetTerrainComponent::SetChunkVisible(FNode& N, bool bShow)
 	Show(N.MoteSet);
 }
 
-void UPlanetTerrainComponent::GetChosenChunks(TArray<UDynamicMeshComponent*>& Out) const
+bool UPlanetTerrainComponent::GetChosenChunks(TArray<UDynamicMeshComponent*>& Out) const
 {
 	// (Chosen by the last update alone; and a chosen node's children never with it: kept on screen while they build, it
 	// covers their ground itself.)
@@ -831,6 +831,7 @@ void UPlanetTerrainComponent::GetChosenChunks(TArray<UDynamicMeshComponent*>& Ou
 		for (int32 i = 0; i < 4; ++i) { if (N.Children[i]) { Walk(*N.Children[i]); } }
 	};
 	for (int32 F = 0; F < 6; ++F) { if (Roots[F]) { Walk(*Roots[F]); } }
+	return Uncovered == 0 && Out.Num() > 0;
 }
 
 void UPlanetTerrainComponent::SetTerrainVisible(bool bShow)
@@ -1284,7 +1285,9 @@ void UPlanetTerrainComponent::Select(FNode& N, const FVector& CamLocal, double C
 		if (N.Mesh) { ++DetailDebt; }
 		RequestBuild(N, Dist);
 		ShowNode(N, true);
-		for (int32 i = 0; i < 4; ++i) { N.Children[i]->LastWanted = Stamp; if (N.Children[i]->Mesh) { SetChunkVisible(*N.Children[i], false); } }
+		// (Nothing to show here yet where it never was built.)
+		if (!N.bReady) { ++Uncovered; }
+		for (int32 i = 0; i < 4; ++i) { N.Children[i]->LastWanted = Stamp; N.Children[i]->bChosen = false; if (N.Children[i]->Mesh) { SetChunkVisible(*N.Children[i], false); } }
 		return;
 	}
 	// This level is the right one.
@@ -1296,17 +1299,25 @@ void UPlanetTerrainComponent::Select(FNode& N, const FVector& CamLocal, double C
 		return;
 	}
 	RequestBuild(N, Dist);
-	// Until it lands, whatever the subtree currently shows stays as it is.
-	bool bChildShowing = false;
-	for (int32 i = 0; i < 4; ++i)
+	// Until it lands, whatever the subtree currently shows stays as it is: the nodes it shows chosen by this update too,
+	// whether or not the terrain is shown (what GetChosenChunks draws from, as the screen does), and a place none of them
+	// covers counted as one with nothing to show.
+	TFunction<bool(FNode&)> Keep = [&](FNode& D)
 	{
-		if (N.Children[i])
+		D.LastWanted = Stamp;
+		if (D.bChosen && D.bReady && D.Mesh && (!bTerrainVisible || D.Mesh->IsVisible()))
 		{
-			N.Children[i]->LastWanted = Stamp;
-			if (N.Children[i]->Mesh && N.Children[i]->Mesh->IsVisible()) { bChildShowing = true; ++VisibleChunks; }
+			D.ChosenStamp = Stamp;
+			if (D.Mesh->IsVisible()) { ++VisibleChunks; }
+			return true;
 		}
-	}
-	(void)bChildShowing;
+		bool bAll = true;
+		for (int32 i = 0; i < 4; ++i) { bAll = (D.Children[i] ? Keep(*D.Children[i]) : false) && bAll; }
+		return bAll;
+	};
+	bool bCovered = true;
+	for (int32 i = 0; i < 4; ++i) { bCovered = (N.Children[i] ? Keep(*N.Children[i]) : false) && bCovered; }
+	if (!bCovered) { ++Uncovered; }
 }
 
 void UPlanetTerrainComponent::LaunchBuilds()
@@ -1453,6 +1464,7 @@ void UPlanetTerrainComponent::UpdateView(const FVector& ViewLocationWorld, const
 	const double UpdateStart = FPlatformTime::Seconds();
 	FlipsThisUpdate = 0;
 	DetailDebt = 0;
+	Uncovered = 0;
 	// The ground detail setting changed: the chunks fine enough to carry any scatter build again.
 	if (const int32 Far = FMath::Clamp(CVarScatterFarLevels.GetValueOnGameThread(), 0, 8); Far != Scatter.MaxFarLevels) { SetScatterFarLevels(Far); }
 	++Stamp;
