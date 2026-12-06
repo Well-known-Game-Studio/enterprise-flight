@@ -145,7 +145,8 @@ namespace SlonkScatter
 		void Build(const FPlanetTerrainParams& P, const FCivilization& People, const SlonkScatter::FChunkGrid& G)
 		{
 			BuildAround(P, People, G.Origin, G.EdgeCm * 0.75);
-			bRoads = SlonkCities::RoadMayComeWithin(P, Civ, G.Origin, G.EdgeCm * 0.75 + 5000.0);
+			// (Near a settlement the ways it paints are read instead: no far road's search.)
+			bRoads = Towns.Num() == 0 && SlonkCities::RoadMayComeWithin(P, Civ, G.Origin, G.EdgeCm * 0.75 + 5000.0);
 		}
 		/** The settlements within a reach of a place (planet-local cm), the nearest 64. */
 		void BuildAround(const FPlanetTerrainParams& P, const FCivilization& People, const FVector& CentreLocalCm, double ReachCm)
