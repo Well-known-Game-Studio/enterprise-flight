@@ -135,7 +135,8 @@ uint64 SlonkLand::Fingerprint(const FPlanetTerrainParams& P, int32 N, const FEro
 	uint8 Bytes[] = { (uint8)Bare.bLava, (uint8)Bare.bAirless, (uint8)Bare.Climate, (uint8)Bare.Geology, (uint8)Bare.bBareSphere, Bare.Crust, Bare.Solvent };
 	int32 WindCells = Bare.WindCells;
 	float WindSense = Bare.WindSense;
-	W << Seed << Axis << Radius << Relief << Ocean << CanyonDepth << CanyonWidth << Snow << WindCells << WindSense;
+	uint8 RainWinds = Bare.bRainWinds ? 1 : 0;
+	W << Seed << Axis << Radius << Relief << Ocean << CanyonDepth << CanyonWidth << Snow << WindCells << WindSense << RainWinds;
 	for (float& F : Floats) { W << F; }
 	for (uint8& B : Bytes) { W << B; }
 	const double CellCm = Bare.RadiusCm * UE_DOUBLE_PI / (2.0 * FMath::Max(N, 4));
