@@ -733,8 +733,9 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 			Places.Add(Pl);
 		}
 	}
-	// ---- the deepest rain shadow, where the winds bring rain (world.txt's "winds"): of the crests 1.5 km up and more, the
-	// one whose land 120 km to one side is wettest against the land as far to the other, looked at from the wet side ----
+	// ---- the deepest rain shadow, where the winds bring rain (world.txt's "winds"): of the crests 1.5 km up and more where
+	// the wind blows (a fifth of a jet's), the one whose land 120 km up the wind is wettest against the land as far down
+	// it, looked at from the windward side; none where the lee is the wetter (a band of the circulation's, not a shadow) ----
 	if (M->HasRain() && M->Ground0.Num() == NC)
 	{
 		double BestRatio = 0.0;
@@ -744,20 +745,17 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 		{
 			if (M->Ground0[C] < 1.5e5) { continue; }
 			const FVector At = M->CellDir(C / (N * N), C % N, (C % (N * N)) / N);
-			const FVector E1 = FVector::CrossProduct(FMath::Abs(At.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, At).GetSafeNormal();
-			const FVector E2 = FVector::CrossProduct(At, E1);
-			for (int32 a = 0; a < 8; ++a)
-			{
-				const double Ang = a * UE_DOUBLE_PI / 8.0;
-				const FVector Way = E1 * FMath::Cos(Ang) + E2 * FMath::Sin(Ang);
-				const FVector A = (At + Way * Arm).GetSafeNormal(), B = (At - Way * Arm).GetSafeNormal();
-				const double Ha = M->Ground0[M->CellAt(A)], Hb = M->Ground0[M->CellAt(B)];
-				// (Both sides land, and well under the crest: a range between them.)
-				if (Ha <= 0.0 || Hb <= 0.0 || M->Ground0[C] - FMath::Max(Ha, Hb) < 1.0e5) { continue; }
-				const double Ra = M->RainAt(A), Rb = M->RainAt(B);
-				const double Ratio = FMath::Max(Ra, Rb) / FMath::Max(FMath::Min(Ra, Rb), 0.05);
-				if (Ratio > BestRatio) { BestRatio = Ratio; BestAt = At; BestWet = Ra > Rb ? A : B; BestDry = Ra > Rb ? B : A; }
-			}
+			const FVector Wind = SlonkLand::RainWindAt(P, At);
+			if (Wind.Size() < 0.2) { continue; }
+			const FVector Way = Wind.GetSafeNormal();
+			const FVector A = (At - Way * Arm).GetSafeNormal(), B = (At + Way * Arm).GetSafeNormal();
+			const double Ha = M->Ground0[M->CellAt(A)], Hb = M->Ground0[M->CellAt(B)];
+			// (Both feet land, and well under the crest: a range between them.)
+			if (Ha <= 0.0 || Hb <= 0.0 || M->Ground0[C] - FMath::Max(Ha, Hb) < 1.0e5) { continue; }
+			const double Ra = M->RainAt(A), Rb = M->RainAt(B);
+			if (Ra <= Rb) { continue; }
+			const double Ratio = Ra / FMath::Max(Rb, 0.05);
+			if (Ratio > BestRatio) { BestRatio = Ratio; BestAt = At; BestWet = A; BestDry = B; }
 		}
 		if (BestRatio > 0.0)
 		{

@@ -2632,8 +2632,8 @@ void AStarshipPawn::ProcessDebugCommand()
 		}
 		const FVector GiantDirW = Giant && Planet ? (Giant->GetActorLocation() - Planet->GetActorLocation()).GetSafeNormal() : FVector::ZeroVector;
 		const FVector NearLocal = Giant && Planet && Planet->Terrain ? Planet->Terrain->GetComponentTransform().InverseTransformVectorNoScale(GiantDirW) : FVector::ZeroVector;
-		// Towns are searched out from where the ship is, not from the giant's bearing.
-		const bool bTown = ArgStr(2).ToLower() == TEXT("city") || ArgStr(2).ToLower() == TEXT("town") || ArgStr(2).ToLower() == TEXT("cliffs");
+		// Towns (and reed beds) are searched out from where the ship is, not from the giant's bearing.
+		const bool bTown = ArgStr(2).ToLower() == TEXT("city") || ArgStr(2).ToLower() == TEXT("town") || ArgStr(2).ToLower() == TEXT("cliffs") || ArgStr(2).ToLower() == TEXT("reeds");
 		const FVector ShipLocal = Planet && Planet->Terrain ? Planet->Terrain->GetComponentTransform().InverseTransformPosition(GetActorLocation()).GetSafeNormal() : FVector::ZeroVector;
 		// "night": search from the middle of the night side and prefer what is dark, to look at the lights.
 		const bool bNight = ArgStr(4) == TEXT("night") || ArgStr(5) == TEXT("night");
