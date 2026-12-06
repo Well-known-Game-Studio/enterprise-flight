@@ -45,7 +45,7 @@ static TAutoConsoleVariable<int32> CVarTerrainSolidDiff(TEXT("slonk.Terrain.Soli
 
 // How the chunks' builds are scheduled (docs/perf: each was measured against the one before by the terrain benchmark).
 static TAutoConsoleVariable<int32> CVarTerrainBuilds(TEXT("slonk.Terrain.Builds"), 0,
-	TEXT("Chunk builds in flight at once: 0 (the default) by the machine's worker threads, or that many"));
+	TEXT("Chunk builds in flight at once for every terrain: 0 (the default) each terrain's own MaxConcurrentBuilds, or by the machine's worker threads where that is 0; or that many"));
 static TAutoConsoleVariable<int32> CVarTerrainBuildOrder(TEXT("slonk.Terrain.BuildOrder"), 1,
 	TEXT("Which chunk builds go first: 1 (the default) the ground with nothing drawn yet, then by distance in the chunk's own size, what is behind the camera later; 0 the nearest first"));
 static TAutoConsoleVariable<int32> CVarTerrainBuildPriority(TEXT("slonk.Terrain.BuildPriority"), 1,
@@ -1367,6 +1367,8 @@ int32 UPlanetTerrainComponent::BuildSlots() const
 {
 	const int32 Asked = CVarTerrainBuilds.GetValueOnGameThread();
 	if (Asked > 0) { return FMath::Clamp(Asked, 1, 64); }
+	// (This terrain's own limit, where it is given one.)
+	if (MaxConcurrentBuilds > 0) { return MaxConcurrentBuilds; }
 	// By the machine: half its task workers, the rest left to the frame (the render thread's visibility, the animals, the
 	// land's fine tiles), from 4 to 16.
 	return FMath::Clamp(FTaskGraphInterface::Get().GetNumWorkerThreads() / 2, 4, 16);
@@ -1394,8 +1396,10 @@ void UPlanetTerrainComponent::Prefetch(FNode& N, const FVector& AtLocal, int32 B
 	if (Dist >= SplitFactor * N.EdgeCm * SplitHysteresis) { return; }
 	const double CellCm = N.EdgeCm / FMath::Max(GridSteps, 1);
 	const bool bWantSplit = N.Depth < MaxDepth && CellCm > MinCellCm && Dist < SplitFactor * N.EdgeCm;
-	// (After what the view wants now: the nearer places along the way before the further ones.)
-	const double Order = 4.0 + 2.0 * Behind + Dist / FMath::Max(N.EdgeCm, 1.0);
+	// (After what the view wants now: the nearer places along the way before the further ones. By BuildOrder's ranks, after the
+	// view's in sight at the same rank and among what it has out of sight; nearest first (whose ranks are centimetres), in a
+	// tier of its own after all of the view's.)
+	const double Order = CVarTerrainBuildOrder.GetValueOnGameThread() != 0 ? 4.0 + 2.0 * Behind + Dist / FMath::Max(N.EdgeCm, 1.0) : 1.0e15 + 1.0e12 * Behind + Dist;
 	if (!bWantSplit)
 	{
 		RequestBuild(N, Order);
@@ -1427,13 +1431,13 @@ void UPlanetTerrainComponent::LaunchBuilds()
 		const FPlanetTerrainParams P = Params;
 		const FScatterSettings Sc = BuildScatterSettings();
 		const SlonkScatter::FMoteSettings Mo = MoteBuildSettings();
-		const int32 Face = N.Face, Depth = N.Depth, Steps = FMath::Clamp(GridSteps, 8, 128);
+		const int32 Face = N.Face, Depth = N.Depth, Steps = FMath::Clamp(GridSteps, 8, 128), Coarse = CVarTerrainCoarseSlope.GetValueOnGameThread();
 		const int64 X = N.X, Y = N.Y;
 		N.LaunchedAt = FPlatformTime::Seconds();
-		N.Task = UE::Tasks::Launch(TEXT("SlonkTerrainChunk"), [P, Sc, Mo, Face, Depth, X, Y, Steps, Out]()
+		N.Task = UE::Tasks::Launch(TEXT("SlonkTerrainChunk"), [P, Sc, Mo, Face, Depth, X, Y, Steps, Coarse, Out]()
 		{
 			Out->StartedAt = FPlatformTime::Seconds();
-			BuildChunk(P, Sc, Mo, Face, Depth, X, Y, Steps, *Out);
+			BuildChunk(P, Sc, Mo, Face, Depth, X, Y, Steps, *Out, Coarse);
 			Out->BuildSec = FPlatformTime::Seconds() - Out->StartedAt;
 		}, TaskPriority);
 		InFlight.Add(&N);
@@ -1784,13 +1788,13 @@ void UPlanetTerrainComponent::BuildChunkMotesForTest(const FPlanetTerrainParams&
 	}
 }
 
-void UPlanetTerrainComponent::BuildChunkHeightsForTest(const FPlanetTerrainParams& P, int32 Face, int32 Depth, int64 X, int64 Y, int32 Steps, TArray<float>& OutHeights)
+void UPlanetTerrainComponent::BuildChunkHeightsForTest(const FPlanetTerrainParams& P, int32 Face, int32 Depth, int64 X, int64 Y, int32 Steps, TArray<float>& OutHeights, int32 CoarseSlope)
 {
 	// The ground alone: nothing placed on it.
 	FScatterSettings Bare;
 	Bare.bEnabled = false;
 	FBuildResult R;
-	BuildChunk(P, Bare, SlonkScatter::FMoteSettings(), Face, Depth, X, Y, Steps, R);
+	BuildChunk(P, Bare, SlonkScatter::FMoteSettings(), Face, Depth, X, Y, Steps, R, CoarseSlope);
 	OutHeights = MoveTemp(R.Heights);
 }
 
@@ -2631,7 +2635,7 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 // ---- off-thread chunk build ----
 
 void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FScatterSettings& Sc, const SlonkScatter::FMoteSettings& Mo, int32 Face, int32 Depth, int64 X, int64 Y, int32 Steps,
-	FBuildResult& Out)
+	FBuildResult& Out, int32 CoarseSlope)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Slonk_TerrainChunk);
 	static_assert(SlonkChunkStage::Count <= sizeof(FBuildResult::StageSec) / sizeof(double), "FBuildResult::StageSec holds every stage");
@@ -2706,7 +2710,7 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 		// seen from 5 to 15 km) take their slope over their own cell instead: four more samples of the structure at every
 		// vertex made such a build four times as long, for the refinement's first octaves, a few metres high, under a pixel
 		// at that range (the levels finer than them, nearer the eye, keep the one step).
-		const int32 CoarseSteps = CVarTerrainCoarseSlope.GetValueOnAnyThread();
+		const int32 CoarseSteps = CoarseSlope >= 0 ? CoarseSlope : CVarTerrainCoarseSlope.GetValueOnAnyThread();
 		if (CoarseSteps > 0 && CellCm >= StepCm * CoarseSteps * 0.999) { StepCm = CellCm; }
 		const int32 Lm = FMath::Max(FMath::RoundToInt32(StepCm / CellCm), 1);
 		const double SubStep = StepCm / CellCm;          // in grid cells; under 1 only on the coarse levels

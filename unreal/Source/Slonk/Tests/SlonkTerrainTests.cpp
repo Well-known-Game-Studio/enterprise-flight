@@ -1942,4 +1942,68 @@ bool FSlonkHorizonReachTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainCoarseSlopeTest, "Slonk.Terrain.CoarseSlope", SLONK_TEST_FLAGS)
+bool FSlonkTerrainCoarseSlopeTest::RunTest(const FString& Parameters)
+{
+	// The coarsest refining chunks (cells at least 8 of the refinement's slope steps wide: 76 m on an Earth, chunks of 5 km)
+	// take their slope over their own cell (slonk.Terrain.CoarseSlope 8) rather than over the one step every finer level
+	// takes it over (0), which made such a build four times as long. On an Earth's rocky slopes, where the slope sets the
+	// refinement's kind and so its height, the ground it draws moves by no more than the refinement's first octaves can (a
+	// few metres, under a pixel at the 5 to 15 km it is seen from: a pixel of a 1920-wide, 90-degree view is 5 to 16 m there);
+	// and where it gives way to the next finer level, its four children, the step between the two levels at their shared
+	// points (0.2 m at the most by the one step, taken 2026-12-06: 4 m by its own cell, 0.2 m rms) stays under a pixel too.
+	const FPlanetTerrainParams P = EarthLike(6371.0);
+	const int32 D = DepthFor(P, 5.0e5);
+	const int32 Steps = 64, GW = Steps + 1;
+	const TArray<FVector> Spots = RockySpots(P, 6);
+	TestTrue(TEXT("rocky slopes to look at"), Spots.Num() >= 4);
+	double MaxMove = 0.0, SumSq = 0.0;
+	int32 Count = 0;
+	double StepMax[2] = { 0.0, 0.0 }, StepSq[2] = { 0.0, 0.0 };
+	int32 StepCount = 0;
+	for (const FVector& Dir : Spots)
+	{
+		int32 Face; int64 X, Y;
+		if (!UPlanetTerrainComponent::ChunkAt(Dir, D, Face, X, Y)) { continue; }
+		TArray<float> Coarse, Exact;
+		UPlanetTerrainComponent::BuildChunkHeightsForTest(P, Face, D, X, Y, Steps, Coarse, 8);
+		UPlanetTerrainComponent::BuildChunkHeightsForTest(P, Face, D, X, Y, Steps, Exact, 0);
+		if (Coarse.Num() != GW * GW || Exact.Num() != GW * GW) { AddError(TEXT("a chunk without its heights")); continue; }
+		for (int32 k = 0; k < GW * GW; ++k)
+		{
+			const double M = FMath::Abs((double)Coarse[k] - (double)Exact[k]);
+			MaxMove = FMath::Max(MaxMove, M); SumSq += M * M; ++Count;
+		}
+		// Its four children (cells of 38 m, four steps: the one step), at the points they share with it.
+		for (int32 c = 0; c < 4; ++c)
+		{
+			const int32 Cx = c & 1, Cy = c >> 1;
+			TArray<float> Child;
+			UPlanetTerrainComponent::BuildChunkHeightsForTest(P, Face, D + 1, X * 2 + Cx, Y * 2 + Cy, Steps, Child, 8);
+			if (Child.Num() != GW * GW) { AddError(TEXT("a child without its heights")); continue; }
+			for (int32 j = 0; j <= Steps; j += 2)
+			{
+				for (int32 i = 0; i <= Steps; i += 2)
+				{
+					const int32 Pk = (32 * Cy + j / 2) * GW + (32 * Cx + i / 2);
+					const double Hc = Child[j * GW + i];
+					const double Sc = FMath::Abs((double)Coarse[Pk] - Hc), Se = FMath::Abs((double)Exact[Pk] - Hc);
+					StepMax[0] = FMath::Max(StepMax[0], Sc); StepMax[1] = FMath::Max(StepMax[1], Se);
+					StepSq[0] += Sc * Sc; StepSq[1] += Se * Se; ++StepCount;
+				}
+			}
+		}
+	}
+	const double Rms = Count > 0 ? FMath::Sqrt(SumSq / Count) : 0.0;
+	const double StepRms[2] = { StepCount > 0 ? FMath::Sqrt(StepSq[0] / StepCount) : 0.0, StepCount > 0 ? FMath::Sqrt(StepSq[1] / StepCount) : 0.0 };
+	AddInfo(FString::Printf(TEXT("depth %d, %d points: the ground moved by at most %.2f m (rms %.2f m); to the children, at most %.2f m (rms %.2f m) by its own cell against %.2f m (rms %.2f m) by the one step"),
+		D, Count, MaxMove / 100.0, Rms / 100.0, StepMax[0] / 100.0, StepRms[0] / 100.0, StepMax[1] / 100.0, StepRms[1] / 100.0));
+	TestTrue(TEXT("the switch takes effect at that level"), MaxMove > 1.0);
+	TestTrue(FString::Printf(TEXT("the ground moves no more than the refinement's first octaves, under a pixel (%.2f m)"), MaxMove / 100.0), MaxMove <= 500.0);
+	TestTrue(FString::Printf(TEXT("and little on the whole (rms %.2f m)"), Rms / 100.0), Rms <= 50.0);
+	TestTrue(FString::Printf(TEXT("the step to the children under a pixel at its worst (%.2f m, %.2f m by the one step)"), StepMax[0] / 100.0, StepMax[1] / 100.0), StepMax[0] <= 500.0);
+	TestTrue(FString::Printf(TEXT("and little on the whole (rms %.2f m, %.2f m by the one step)"), StepRms[0] / 100.0, StepRms[1] / 100.0), StepRms[0] <= 50.0);
+	return true;
+}
+
 #endif

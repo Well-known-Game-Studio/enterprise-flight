@@ -218,7 +218,8 @@ is up.
 
 The terrain's own switches, for such an A/B (each change of the speed pass of 2026-12-06 can be turned off alone;
 `docs/perf/terrain-speed.md` has what each was worth):
-- `slonk.Terrain.Builds` (0: half the task workers, 4 to 16) and `slonk.Terrain.BuildPriority` (1: background tasks);
+- `slonk.Terrain.Builds` (0: each terrain's own `MaxConcurrentBuilds`, itself 0 by default: half the task workers, 4 to 16) and
+  `slonk.Terrain.BuildPriority` (1: background tasks);
 - `slonk.Terrain.BuildOrder` (1: the ground with nothing drawn yet first, then by distance in the chunk's own edges, what
   is out of view later; 0: the nearest first);
 - `slonk.Terrain.LookAhead` (1: the ground where the ship will be in the next seconds built before it gets there);

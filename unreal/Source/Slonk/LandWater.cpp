@@ -1063,8 +1063,6 @@ uint16 FLandModel::RiverStem(int32 C) const
 	return (Word & Bit) ? RiverStems[RiverRank[C >> 6] + FMath::CountBits64(Word & (Bit - 1))] : 0;
 }
 
-bool FLandModel::bSkipFarReaches = true;
-
 double FLandModel::BendOffset(uint32 Bend, double T)
 {
 	// (Each way a half wave or more along it, times one: nothing at either end, nor any change in its way there.)
