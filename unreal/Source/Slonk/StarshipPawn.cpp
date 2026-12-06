@@ -2555,7 +2555,11 @@ void AStarshipPawn::ProcessDebugCommand()
 		else if (ArgStr(1) == TEXT("report"))
 		{
 			SlonkPerf::EndPhase();
-			SlonkPerf::WriteReport(Args.IsValidIndex(2) ? Args[2] : FPaths::ProjectSavedDir() / TEXT("Profiling/SlonkPerf/report.json"));
+			// (The file is the rest of the command, spaces and all: a path the words were split on would be cut short.)
+			const FString Line = Cmd.TrimStartAndEnd();
+			const int32 At = Line.Find(TEXT("report"));
+			const FString File = At >= 0 ? Line.Mid(At + 6).TrimStartAndEnd().TrimQuotes() : FString();
+			SlonkPerf::WriteReport(!File.IsEmpty() ? File : FPaths::ProjectSavedDir() / TEXT("Profiling/SlonkPerf/report.json"));
 		}
 		else if (ArgStr(1) == TEXT("reset")) { SlonkPerf::Reset(); }
 		else { UE_LOG(LogTemp, Warning, TEXT("perf begin <phase> | perf end | perf report [file] | perf reset")); }

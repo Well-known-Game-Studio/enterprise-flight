@@ -347,8 +347,9 @@ void UPlanetTerrainComponent::Configure(const FPlanetTerrainParams& InParams, UM
 	{
 		UE_LOG(LogTemp, Log, TEXT("PlanetTerrain %s: configured again, every chunk to build anew (land model %s, fine tiles %s)"), *GetNameSafe(GetOwner()),
 			InParams.Land.IsValid() ? TEXT("on") : TEXT("off"), InParams.Detail.IsValid() ? TEXT("on") : TEXT("off"));
+		// (The first configuring rebuilds nothing: only these count.)
+		SlonkPerf::Sample(TEXT("Terrain.Resets"), 1.0);
 	}
-	SlonkPerf::Sample(TEXT("Terrain.Resets"), 1.0);
 	ResetTree();
 	Params = InParams;
 	Material = InMaterial;
@@ -1264,8 +1265,9 @@ void UPlanetTerrainComponent::Select(FNode& N, const FVector& CamLocal, double C
 			for (int32 i = 0; i < 4; ++i) { Select(*N.Children[i], CamLocal, CamDist, CamDir, HorizonCos); }
 			return;
 		}
-		// Children still cooking: keep this level on screen (build it too if it never was).
-		++DetailDebt;
+		// Children still cooking: keep this level on screen (build it too if it never was). Drawn coarser than wanted only
+		// where it has a mesh to draw.
+		if (N.Mesh) { ++DetailDebt; }
 		RequestBuild(N, Dist);
 		ShowNode(N, true);
 		for (int32 i = 0; i < 4; ++i) { N.Children[i]->LastWanted = Stamp; if (N.Children[i]->Mesh) { SetChunkVisible(*N.Children[i], false); } }
@@ -1323,7 +1325,9 @@ void UPlanetTerrainComponent::LaunchBuilds()
 	{
 		UE_LOG(LogTemp, Warning, TEXT("PlanetTerrain: %d requests but nothing in flight (max %d)"), Requests.Num(), MaxConcurrentBuilds);
 	}
-	PendingBuilds = Requests.Num() + InFlight.Num();
+	// (Waiting: the requests not launched, nor built already.)
+	PendingBuilds = 0;
+	for (const FRequest& R : Requests) { PendingBuilds += !R.Node->bReady && !R.Node->bBuilding ? 1 : 0; }
 	Requests.Reset();
 }
 
