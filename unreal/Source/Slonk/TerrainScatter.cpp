@@ -844,8 +844,10 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 				}
 				else
 				{
-					Density = (0.5 * Sp.Flat * Dry * Dry + 0.45 * Sp.Talus + 0.3 * Sp.Rocky + 0.6 * Sp.Gorge + 0.45 * Air + 0.25 * Sp.WallFoot) * (1.0 - Sp.Ice) * (1.0 - Sp.Salt);
+					Density = (0.5 * Sp.Flat * Dry * Dry + 0.45 * Sp.Talus + 0.3 * Sp.Rocky + 0.6 * Sp.Gorge + 0.45 * Air + 0.25 * Sp.WallFoot) * (1.0 - Sp.Ice);
 				}
+				// None on a salt pan's crust, of any size.
+				Density *= 1.0 - Sp.Salt;
 			}
 			else
 			{
@@ -1171,9 +1173,10 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 			int32 Face; double U, V;
 			if (!SlonkTerrain::FaceUV(Planet.GetSafeNormal(), Face, U, V) || Face != G.Face || !F.Inside(U, V)) { continue; }
 			FSpot Sp;
-			if (!F.SpotAt(U, V, Sp) || Sp.River > 0.08 || Sp.Cliff > 0.3 || Sp.Ice > 0.3 || Sp.Geo > 0.25 || Sp.Salt > 0.3) { continue; }
+			if (!F.SpotAt(U, V, Sp) || Sp.River > 0.08 || Sp.Cliff > 0.3 || Sp.Ice > 0.3 || Sp.Geo > 0.25) { continue; }
 			if (CellOf(OriginNoise + Sp.Pt) != Cell) { continue; }
-			const double Zone = F.ScrubZoneAt(P, Sp, FMath::Clamp((double)S.Life * (double)S.Density * 3.0, 0.0, 1.0));
+			// (Thinning over a salt crust's edge as the salt scrub's zone does, and none on the whole crust, of any bush.)
+			const double Zone = F.ScrubZoneAt(P, Sp, FMath::Clamp((double)S.Life * (double)S.Density * 3.0, 0.0, 1.0)) * (1.0 - SmoothStep(0.2, 0.6, Sp.Salt));
 			// The bush's own draws from the dot's place on the periodic lattice, so it is the same bush whichever side
 			// of a wrap the chunk's origin lies.
 			const FIntVector Key = ScrubCellKey(Cell);
