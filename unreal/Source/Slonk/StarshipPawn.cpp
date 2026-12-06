@@ -2639,7 +2639,8 @@ void AStarshipPawn::ProcessDebugCommand()
 					{
 						for (TActorIterator<AStarSystem> It(GetWorld()); It; ++It)
 						{
-							if (FVector::Dist(It->GetStarLocation(), Target->GetActorLocation()) > 1.0e12) { continue; }
+							// (The system the star is one of: its own, or a companion's, however far from its primary.)
+							if (It->Star != Target && It->Companion != Target && FVector::Dist(It->GetStarLocation(), Target->GetActorLocation()) > 1.0e12) { continue; }
 							const int32 Index = FMath::Clamp((int32)Arg(PlanetAt + 1, 0.f), 0, FMath::Max(It->Planets.Num() - 1, 0));
 							if (It->Planets.IsValidIndex(Index) && It->Planets[Index])
 							{

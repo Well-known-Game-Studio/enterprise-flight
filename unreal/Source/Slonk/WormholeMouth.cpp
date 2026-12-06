@@ -31,6 +31,7 @@
 #include "StarBody.h"
 #include "FloatingOriginComponent.h"
 #include "StarshipPawn.h"
+#include "PersonPawn.h"
 
 namespace
 {
@@ -522,10 +523,17 @@ void AWormholeMouth::Tick(float DeltaSeconds)
 	if (LensMID)
 	{
 		LensMID->SetVectorParameterValue(TEXT("RelCam"), FLinearColor((float)RelCam.X, (float)RelCam.Y, (float)RelCam.Z, 0.f));
-		// (The mouth's true depth along the view, its throat's front: the scene nearer than that is kept as drawn, the lens
-		// drawing without the depth test over its proxy sphere.)
-		LensMID->SetScalarParameterValue(TEXT("MouthDepth"), (float)FMath::Max(FVector::DotProduct(Centre - View, ViewRot.Vector()) - RhoCm, 0.0));
+		// (The mouth's true distance from the camera, to its throat: the scene nearer than that along a pixel's ray is kept as
+		// drawn, the lens drawing without the depth test over its proxy sphere.)
+		LensMID->SetScalarParameterValue(TEXT("MouthDist"), (float)FMath::Max(FVector::Dist(Centre, View) - RhoCm, 0.0));
 		SetScalarAll(TEXT("TestSky"), bTestSky ? 1.f : 0.f);
+		// (This side's stars as the player's sky shows them: faded out in a world's daylight, as the star sphere is. The far
+		// side's sky keeps its own.)
+		float NearFade = 1.f;
+		const AStarshipPawn* Sky = Cast<AStarshipPawn>(PC->GetPawn());
+		if (!Sky) { if (const APersonPawn* Person = Cast<APersonPawn>(PC->GetPawn())) { Sky = Person->Craft.Get(); } }
+		if (Sky) { NearFade = Sky->GetStarFieldFade(); }
+		SetScalarAll(TEXT("NearStarFade"), NearFade);
 		SetScalarAll(TEXT("NearDebug"), (float)NearDebug);
 	}
 	// The ride: the view from proper distance RideL along the wormhole, eased from one end of the ride to the other.

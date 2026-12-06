@@ -260,7 +260,14 @@ namespace SlonkWormholeTestHelpers
 		const int32 J = FMath::Min((int32)Y, 62);
 		const double Ty = Y - J;
 		const double A0 = WhFilterRow(&T.F[J * 64], 64, AWormholeMouth::TexU(Us, 64)), A1 = WhFilterRow(&T.F[(J + 1) * 64], 64, AWormholeMouth::TexU(Us, 64));
-		return (1.0 - Ty) * A0 + Ty * A1;
+		double F = (1.0 - Ty) * A0 + Ty * A1;
+		// (Past the first row, the bending falling on as the far tail's, as the shader and the tables take it.)
+		if (Zeta < 0.001)
+		{
+			const double Flat = FMath::Asin(FMath::Clamp(Sigma, 0.0, 1.0));
+			F = Flat + (F - Flat) * FMath::Pow(FMath::Max(Zeta, 0.0) / 0.001, T.HTailPower);
+		}
+		return F;
 	}
 }
 
@@ -282,6 +289,9 @@ bool FSlonkWormholeShaderTablesTest::RunTest(const FString& Parameters)
 		Worst = FMath::Max(Worst, FMath::Abs(WhShaderH(T, BMinusOne, 1.0 + BMinusOne) - T.SweepBack(1.0 + BMinusOne)) / FMath::Max(1.0, T.SweepBack(1.0 + BMinusOne)));
 		const double Sigma = FMath::Fmod(K * 0.6180339887, 1.0), Zeta = 0.0005 + FMath::Fmod(K * 0.7548776662, 1.0);
 		Worst = FMath::Max(Worst, FMath::Abs(WhShaderF(T, Sigma, FMath::Min(Zeta, 1.0)) - T.SweepOut(Sigma, FMath::Min(Zeta, 1.0))) / FMath::Max(1.0, T.SweepOut(Sigma, FMath::Min(Zeta, 1.0))));
+		// (And past the first row, cameras from a thousand to a million throat radii out, looking every way.)
+		const double ZetaFar = std::exp(std::log(1.0e-6) + Q * (std::log(1.0e-3) - std::log(1.0e-6)));
+		Worst = FMath::Max(Worst, FMath::Abs(WhShaderF(T, Sigma, ZetaFar) - T.SweepOut(Sigma, ZetaFar)) / FMath::Max(1.0, T.SweepOut(Sigma, ZetaFar)));
 	}
 	AddInfo(FString::Printf(TEXT("the shader's lookups against the tables': worst %.2e (relative)"), Worst));
 	TestTrue(TEXT("the shader reads the tables as the CPU does, to 1e-6"), Worst < 1.0e-6);
@@ -310,7 +320,7 @@ bool FSlonkWormholeShaderFatesTest::RunTest(const FString& Parameters)
 			const double L = (K % 3 == 0) ? (Q1 * 2.0 - 1.0) * A * 0.999 : (Q1 * 2.0 - 1.0) * (A + 8.0);
 			const double C = Q2 * 2.0 - 1.0, Sn = FMath::Sqrt(FMath::Max(0.0, 1.0 - C * C));
 			double Psi, Side;
-			if (FMath::Abs(L) >= A)
+			if (FMath::Abs(L) > A)
 			{
 				const double S0 = L >= 0.0 ? 1.0 : -1.0, Rc = FMath::Max(W.R(L), 1.0), B = Rc * Sn;
 				if (FMath::Abs(B - 1.0) < 0.01) { continue; }
