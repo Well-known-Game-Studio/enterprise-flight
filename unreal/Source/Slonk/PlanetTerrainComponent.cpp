@@ -55,8 +55,11 @@ static TAutoConsoleVariable<int32> CVarTerrainCoarseSlope(TEXT("slonk.Terrain.Co
 static TAutoConsoleVariable<int32> CVarTerrainLookAhead(TEXT("slonk.Terrain.LookAhead"), 1,
 	TEXT("Build the ground ahead of a ship in flight before it gets there (1, the default), or only what the view needs now (0)"));
 // How the chunks are drawn.
-static TAutoConsoleVariable<int32> CVarTerrainStaticDraw(TEXT("slonk.Terrain.StaticDraw"), 1,
-	TEXT("Draw the chunks on the engine's static path, their draw commands kept from frame to frame (1, the default: a chunk's mesh never changes once it is set), or the dynamic path, made again every frame for every view (0). Chunks built after a change take it."));
+// (Both measured against the dynamic path and the whole scene, 2026-12-06 (docs/perf/terrain-speed.md): neither drew faster.
+// A chunk shown again is a new proxy, which the static path caches its draw commands for; and a chunk let out of the ray-
+// traced scene is made anew. Kept to measure again.)
+static TAutoConsoleVariable<int32> CVarTerrainStaticDraw(TEXT("slonk.Terrain.StaticDraw"), 0,
+	TEXT("Draw the chunks on the engine's static path, their draw commands kept from frame to frame (1), or the dynamic path, made again every frame for every view (0, the default). Chunks built after a change take it."));
 static TAutoConsoleVariable<float> CVarTerrainRayTraceKm(TEXT("slonk.Terrain.RayTraceKm"), 0.f,
 	TEXT("Chunks with edges longer than this (km) are left out of the ray-traced scene (0, the default: none left out). Chunks built after a change take it."));
 
@@ -1506,8 +1509,8 @@ void UPlanetTerrainComponent::ApplyResult(FNode& N)
 	}
 	UDynamicMeshComponent* C = N.Mesh;
 	C->SetVisibility(false);
-	// (How it is drawn, set before its mesh, so the proxy is made once: the static path, as its mesh never changes once set;
-	// and the ray-traced scene left to the nearer chunks where slonk.Terrain.RayTraceKm says.)
+	// (How it is drawn, set before its mesh, so the proxy is made once: the static path where slonk.Terrain.StaticDraw says, and
+	// the ray-traced scene left to the nearer chunks where slonk.Terrain.RayTraceKm says.)
 	{
 		const EDynamicMeshDrawPath Path = CVarTerrainStaticDraw.GetValueOnGameThread() != 0 ? EDynamicMeshDrawPath::StaticDraw : EDynamicMeshDrawPath::DynamicDraw;
 		if (C->GetMeshDrawPath() != Path) { C->SetMeshDrawPath(Path); }

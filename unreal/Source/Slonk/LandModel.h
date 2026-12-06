@@ -238,6 +238,9 @@ struct SLONK_API FLandModel
 	 *  course the cubic through the cells' middles. */
 	TArray<uint32> RiverBends;
 	static constexpr double BendMax[4] = { 0.15, 0.11, 0.09, 0.07 };
+	/** WaterAt passes over a reach whose whole course lies further off than its valley reaches before it finds the nearest
+	 *  point of it (true), as it does after (false): the same water either way, for a test to compare. */
+	static bool bSkipFarReaches;
 	/** After the wear (SlonkLand::CarveRivers): the river cells whose reach runs out into the sea, in cell order; each one's
 	 *  record, where it has a shape grown there (a delta its sediment built, or its channel run on across the land to the
 	 *  sea where its course ends short of it): where along its course its plain's apex is, and where its course meets the

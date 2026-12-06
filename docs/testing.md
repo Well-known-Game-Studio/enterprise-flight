@@ -216,6 +216,20 @@ all of it into `Saved/PerfBench/<tag>/summary.md`: the median of the runs, set a
 The script copies the save slots aside and puts them back afterwards. It also refuses to start while a Slonk editor
 is up.
 
+The terrain's own switches, for such an A/B (each change of the speed pass of 2026-12-06 can be turned off alone;
+`docs/perf/terrain-speed.md` has what each was worth):
+- `slonk.Terrain.Builds` (0: half the task workers, 4 to 16) and `slonk.Terrain.BuildPriority` (1: background tasks);
+- `slonk.Terrain.BuildOrder` (1: the ground with nothing drawn yet first, then by distance in the chunk's own edges, what
+  is out of view later; 0: the nearest first);
+- `slonk.Terrain.LookAhead` (1: the ground where the ship will be in the next seconds built before it gets there);
+- `slonk.Terrain.CoarseSlope` (8: the coarsest refining chunks take their slope over their own cell);
+- `slonk.Terrain.StaticDraw` (0: the chunks on the engine's dynamic draw path; 1: the static one) and
+  `slonk.Terrain.RayTraceKm` (0: every chunk in the ray-traced scene). Neither of the others drew faster when measured.
+
+What a sample costs, and which part of the land it goes on, is the dev command `terrain cost [depths]`: it times the
+structure samples of the chunk under the ship at each depth (14 and 16 by default) on one thread, whole and with the
+land's fine tiles, its small valleys and gullies, or its land model taken away.
+
 ## 4. Continuous integration
 
 Building the editor module takes minutes and needs the engine installed, so hosted runners are out for now. A
