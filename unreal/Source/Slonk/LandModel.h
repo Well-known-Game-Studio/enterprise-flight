@@ -98,6 +98,12 @@ struct FLandWater
 	uint16 RiverStem = 0;
 	/** Whether its water is a river's alone (no lake's over it). */
 	bool bRiverOnly = false;
+	/** Where a river's valley cuts the land, on its walls: how high a wall there is to wear, cm (the less of its height
+	 *  over the valley's floor and how far under the land it cut, easing out at both: 0 on the floor, off the walls and in
+	 *  a lake), and the way up it, out from the rivers, as long as its slope (cm over cm; shorter where the ways out from
+	 *  two reaches, or from both sides of a bend's inside, meet). */
+	float WallCm = 0.f;
+	FVector3f WallAway = FVector3f::ZeroVector;
 };
 
 /**
