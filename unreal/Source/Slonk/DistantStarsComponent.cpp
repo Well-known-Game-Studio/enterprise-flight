@@ -83,7 +83,7 @@ UStaticMeshComponent* UDistantStarsComponent::EnsureSprite(int32 Index)
 	return Sprites[Index];
 }
 
-void UDistantStarsComponent::DescribeSky(const FVector& Here, bool bSole, TArray<FDistantLook>& Out) const
+void UDistantStarsComponent::DescribeSky(const FVector& Here, bool bSole, bool bSolePlanets, TArray<FDistantLook>& Out) const
 {
 	Out.Reset();
 	for (const TWeakObjectPtr<AStarBody>& Weak : Stars)
@@ -178,7 +178,7 @@ void UDistantStarsComponent::DescribeSky(const FVector& Here, bool bSole, TArray
 		if (FMath::Square(Pl->GetRadiusCm() / Dist) < PlanetMinApparentArea) { continue; }
 		// Full beyond the horizon (nothing else is drawn there); inside it the sprite fades as the mesh grows
 		// from a few pixels to a readable disc.
-		const float Fade = bSole || Dist >= SlonkMaterials::RenderHorizonCm ? 1.f : 1.f - FMath::SmoothStep(PlanetMinApparentDeg, PlanetMinApparentDeg * 2.5f, (float)AngDeg);
+		const float Fade = bSolePlanets || Dist >= SlonkMaterials::RenderHorizonCm ? 1.f : 1.f - FMath::SmoothStep(PlanetMinApparentDeg, PlanetMinApparentDeg * 2.5f, (float)AngDeg);
 		if (Fade <= 0.001f) { continue; }
 		const bool bDisc = AngDeg >= PlanetDiscMinDeg;
 		// The lit fraction facing us: the phase from the sun's and our bearings at the planet.

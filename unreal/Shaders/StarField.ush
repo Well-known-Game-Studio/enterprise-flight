@@ -49,6 +49,17 @@ void SlonkSkyFace(float3 d, out uint face, out float2 uv)
 	uv = atan(q) * (2.0 / 3.14159265) + 0.5;
 }
 
+// Where a direction lies on a given face, as SlonkSkyFace maps it: 0..1 each way on it, past them off its edge (for the
+// stars just over a face's edge, whose light spreads across it).
+float2 SlonkSkyUVOn(float3 d, uint face)
+{
+	float2 q;
+	if (face < 2u) { q = d.yz / max(abs(d.x), 1.0e-6); }
+	else if (face < 4u) { q = d.xz / max(abs(d.y), 1.0e-6); }
+	else { q = d.xy / max(abs(d.z), 1.0e-6); }
+	return atan(q) * (2.0 / 3.14159265) + 0.5;
+}
+
 // And back: the direction at a place on a face.
 float3 SlonkSkyDir(uint face, float2 uv)
 {
@@ -75,8 +86,9 @@ float3 SlonkSkyBlackbody(float T)
 
 // One layer of stars: cells n to a face edge, a star in a cell with this chance (more near the plane), its light flux
 // times a power law as the stars' counts by magnitude go (N brighter than L as L^-1.25: most faint, a few very bright;
-// its mean 3.56 x flux). Spread over sigma (radians); where sigma nears the cells' size, their mean.
-float3 SlonkSkyStarLayer(float3 d, uint face, float2 uv, float n, uint layer, uint seed, float sigma, float chance, float flux, float3 pole)
+// its mean 3.56 x flux). Spread over sigma (radians); where sigma nears the cells' size, their mean (times meanW: 0 for
+// the stars of a neighbouring face just over its edge, whose mean the pixel's own face already gives).
+float3 SlonkSkyStarLayer(float3 d, uint face, float2 uv, float n, uint layer, uint seed, float sigma, float chance, float flux, float3 pole, float meanW)
 {
 	float cell = 1.57079633 / n;
 	float spread = max(sigma, cell * 0.004);
@@ -85,7 +97,7 @@ float3 SlonkSkyStarLayer(float3 d, uint face, float2 uv, float n, uint layer, ui
 	float crowd = 1.0 + 2.5 * exp(-sb / 0.18);
 	float3 mean = float3(1.0, 0.9, 0.8) * (chance * crowd * flux * 3.56 / (cell * cell));
 	float toMean = smoothstep(0.2 * cell, 0.7 * cell, sigma);
-	if (toMean >= 0.999) { return mean; }
+	if (toMean >= 0.999) { return mean * meanW; }
 	float2 p = uv * n;
 	int2 c0 = (int2)floor(p);
 	float3 col = float3(0.0, 0.0, 0.0);
@@ -109,7 +121,17 @@ float3 SlonkSkyStarLayer(float3 d, uint face, float2 uv, float n, uint layer, ui
 			col += SlonkSkyBlackbody(T) * (flux * bright * inv * exp(-ang * ang / (2.0 * spread * spread)));
 		}
 	}
-	return lerp(col, mean, toMean);
+	return lerp(col, mean * meanW, toMean);
+}
+
+// The four layers of stars on a face (meanW as for one layer).
+float3 SlonkSkyStars(float3 d, uint face, float2 uv, uint seed, float sigma, float3 pole, float meanW)
+{
+	float3 col = SlonkSkyStarLayer(d, face, uv, 64.0, 0u, seed, sigma, 0.30, 1.0e-5, pole, meanW);
+	col += SlonkSkyStarLayer(d, face, uv, 128.0, 1u, seed, sigma, 0.25, 0.25e-5, pole, meanW);
+	col += SlonkSkyStarLayer(d, face, uv, 256.0, 2u, seed, sigma, 0.22, 0.06e-5, pole, meanW);
+	col += SlonkSkyStarLayer(d, face, uv, 512.0, 3u, seed, sigma, 0.20, 0.015e-5, pole, meanW);
+	return col;
 }
 
 float SlonkSkyHashF(float3 c)
@@ -180,11 +202,15 @@ float3 SlonkSky(float3 d, float footprint, float3 pole, float3 centre, float bul
 	float2 uv;
 	SlonkSkyFace(d, face, uv);
 	float sigma = max(footprint * 0.5, 1.0e-5);
-	float3 col = float3(0.0, 0.0, 0.0);
-	col += SlonkSkyStarLayer(d, face, uv, 64.0, 0u, seed, sigma, 0.30, 1.0e-5, pole);
-	col += SlonkSkyStarLayer(d, face, uv, 128.0, 1u, seed, sigma, 0.25, 0.25e-5, pole);
-	col += SlonkSkyStarLayer(d, face, uv, 256.0, 2u, seed, sigma, 0.22, 0.06e-5, pole);
-	col += SlonkSkyStarLayer(d, face, uv, 512.0, 3u, seed, sigma, 0.20, 0.015e-5, pole);
+	float3 col = SlonkSkyStars(d, face, uv, seed, sigma, pole, 1.0);
+	// Within a coarsest cell (1.4 degrees) of a face's edge, the stars just over it on the next face as well: their light
+	// spreads across the edge, and would otherwise end at it where the face looked up changes.
+	float3 a = abs(d);
+	float m = max(a.x, max(a.y, a.z)) * 0.952;
+	uint axis = face / 2u;
+	if (axis != 0u && a.x >= m) { uint f = d.x > 0.0 ? 0u : 1u; col += SlonkSkyStars(d, f, SlonkSkyUVOn(d, f), seed, sigma, pole, 0.0); }
+	if (axis != 1u && a.y >= m) { uint f = d.y > 0.0 ? 2u : 3u; col += SlonkSkyStars(d, f, SlonkSkyUVOn(d, f), seed, sigma, pole, 0.0); }
+	if (axis != 2u && a.z >= m) { uint f = d.z > 0.0 ? 4u : 5u; col += SlonkSkyStars(d, f, SlonkSkyUVOn(d, f), seed, sigma, pole, 0.0); }
 	col += SlonkSkyMilkyWay(d, footprint, pole, centre, bulgeGain, seed);
 	return col;
 }

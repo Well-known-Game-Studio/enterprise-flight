@@ -95,7 +95,6 @@ float3 here = SceneTextureLookup(Parameters, ClampSceneTextureUV(ViewportUVToSce
 float depthHere = SceneTextureLookup(Parameters, ClampSceneTextureUV(ViewportUVToSceneTextureUV(UV, 1), 1), 1, false).r;
 float farHere = smoothstep(NearExclude, FarInclude, depthHere);   // 0 on the hull / bridge, 1 on the universe
 float b = clamp(Beta, 0.0, 0.995);
-if (farHere <= 0.001 || b <= 0.001) { return here; }
 float3 a = normalize(TravelView);
 float g = rsqrt(1.0 - b * b);
 float cp = clamp(dot(dp, a), -1.0, 1.0);
@@ -106,6 +105,11 @@ float pl = length(perp);
 perp = pl > 1e-5 ? perp / pl : float3(0.0, 0.0, 0.0);
 float3 d0 = a * c0 + perp * sqrt(saturate(1.0 - c0 * c0));
 d0 = normalize(lerp(dp, d0, Contract));
+// The footprint of the direction looked up, after the aberration and the contraction (which at 0.995 c squeeze the sky
+// some twentyfold), from how fast it turns across the screen: before any branch, so its screen derivatives are sound.
+float3 d0w = normalize(CamRight * d0.x + CamUp * d0.y + CamFwd * d0.z);
+float StarFootprint = max(max(length(ddx(d0w)), length(ddy(d0w))), 1.0e-6);
+if (farHere <= 0.001 || b <= 0.001) { return here; }
 float3 col = float3(0.0, 0.0, 0.0);
 float ok = 0.0;
 if (d0.z > 0.02)
@@ -125,8 +129,7 @@ if (d0.z > 0.02)
 }
 if (ok < 0.5)
 {
-    float3 d = normalize(CamRight * d0.x + CamUp * d0.y + CamFwd * d0.z);
-    float StarFootprint = 2.0 * th.x * View.ViewSizeAndInvSize.z;
+    float3 d = d0w;
 """ + STAR_FN + """
     col = scol;
     float3 sv = normalize(SunView);

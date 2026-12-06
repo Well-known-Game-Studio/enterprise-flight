@@ -26,7 +26,6 @@
 #include "SlonkGameMode.h"
 #include "SlonkMaterials.h"
 #include "StarBody.h"
-#include "SlonkGameMode.h"
 #include "FloatingOriginComponent.h"
 
 namespace
@@ -236,7 +235,9 @@ void AWormholeMouth::FindBright(UDistantStarsComponent* Sky)
 	if (!Sky || !T) { return; }
 	// The far side's, from the other mouth, where nothing of them is drawn; this side's as the player sees them here.
 	// (With worlds set out in the staging area, the sprites leave those within the horizon to them, as here.)
-	Sky->DescribeSky(T->GetActorLocation(), Staged.Num() == 0, FarLooks);
+	// (Its stars and nebulae drawn from the list whatever is staged, the far capture holding no star bodies or nebula
+	// volumes; its planets handed over to their meshes only where they are staged.)
+	Sky->DescribeSky(T->GetActorLocation(), true, Staged.Num() == 0, FarLooks);
 	Sky->DescribeSky(GetActorLocation(), false, NearLooks);
 	const int32 NFar = PackBright(FarLooks, BrightTex, Sky);
 	const int32 NNear = PackBright(NearLooks, NearBrightTex, Sky);
@@ -340,7 +341,11 @@ void AWormholeMouth::StageWorld(const APlanetBody* World, const FVector& TwinLoc
 
 void AWormholeMouth::UpdateFarStage(float DeltaSeconds, double CamRadii)
 {
-	if (!LensMID || CamRadii > NearCaptureLensRadii * LensRadiusRho) { return; }
+	// (Its light on only while its stage is caught: the other mouth's stage shares its lighting channel, and a directional
+	// light reaches everything on it.)
+	const bool bActive = LensMID && CamRadii <= NearCaptureLensRadii * LensRadiusRho;
+	if (StageLight && StageLight->IsVisible() != bActive) { StageLight->SetVisibility(bActive); }
+	if (!bActive) { return; }
 	FarCaptureTimer -= DeltaSeconds;
 	if (FarCaptureTimer > 0.f) { return; }
 	FarCaptureTimer = FarCaptureInterval;
@@ -386,7 +391,7 @@ void AWormholeMouth::UpdateFarStage(float DeltaSeconds, double CamRadii)
 		StageLight->SetWorldRotation((TwinLoc - Star->GetActorLocation()).GetSafeNormal().Rotation());
 		const ASlonkGameMode* GM = Cast<ASlonkGameMode>(W->GetAuthGameMode());
 		const float Lux = GM ? GM->SunlightLuxAt(Star, TwinLoc) : -1.f;
-		StageLight->SetIntensity(Lux > 0.f ? Lux : 10.f);
+		StageLight->SetIntensity(Lux >= 0.f ? Lux : 10.f);
 		StageLight->SetLightColor(ASlonkGameMode::SunlightColorOf(Star));
 	}
 	if (!FarCapture)

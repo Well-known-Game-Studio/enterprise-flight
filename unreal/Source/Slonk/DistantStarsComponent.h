@@ -121,8 +121,11 @@ public:
 
 	/** The far stars, nebulae and planets as seen from Here (world cm), as the sprites draw them, in the order they
 	 *  are drawn. bSole: nothing else of them is drawn from there (no star body, nebula volume or planet mesh: a
-	 *  wormhole's far mouth), so none is faded for a hand-over and the near ones are kept. Uses the last scan. */
-	void DescribeSky(const FVector& Here, bool bSole, TArray<FDistantLook>& Out) const;
+	 *  wormhole's far mouth), so none is faded for a hand-over and the near ones are kept. bSolePlanets: the same for
+	 *  the planets alone (a far mouth whose worlds are staged in their own meshes, its stars and nebulae not), as bSole
+	 *  where not given. Uses the last scan. */
+	void DescribeSky(const FVector& Here, bool bSole, TArray<FDistantLook>& Out) const { DescribeSky(Here, bSole, bSole, Out); }
+	void DescribeSky(const FVector& Here, bool bSole, bool bSolePlanets, TArray<FDistantLook>& Out) const;
 
 private:
 	void Rescan();
