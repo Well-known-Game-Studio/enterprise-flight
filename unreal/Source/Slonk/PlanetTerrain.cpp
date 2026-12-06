@@ -1370,7 +1370,9 @@ namespace SlonkTerrain
 		// EstShelter, EstSalt), its water salt by how near its mouth, and its low flats (to 0.8 m over the sea, gone by 2 m) the
 		// marsh's; a delta's plain is sheltered (wholly where a third of it is the delta's), its front by the sea (to 0.6 m,
 		// gone by 1.5 m) salt. ----
-		if (!Out.bWater && (LandWater.EdgeCm < 1.0e6f || LandWater.FreshShore > 0.f || LandWater.Fan > 0.f))
+		// (Where any of them reaches: a river's edge is read only where its channel shows (WaterAt), and an estuary's salt and
+		// shelter fade in further out than that, so they are let in by their own.)
+		if (!Out.bWater && (LandWater.EdgeCm < 1.0e6f || LandWater.FreshShore > 0.f || LandWater.Fan > 0.f || LandWater.EstSalt > 0.f || LandWater.EstShelter > 0.f))
 		{
 			const double Edge = LandWater.EdgeCm, Wd = LandWater.EdgeWdCm;
 			const double Wander = Noise3(Dir * (R / 3.0e4) + P.Seed * 2.9 + FVector(6.1, 1.3, 8.7)), Patches = Noise3(Dir * (R / 1.2e4) + P.Seed * 4.3 + FVector(3.7, 9.1, 0.5));
