@@ -1034,25 +1034,32 @@ bool FSlonkLandRainShadowsTest::RunTest(const FString& Parameters)
 	FPlanetTerrainParams Locked = LandTestEarth();
 	Locked.Climate = EClimateModel::Locked; Locked.ClimateAxis = FVector::XAxisVector; Locked.bRainWinds = true;
 	TSharedRef<FLandModel, ESPMode::ThreadSafe> Ml = SlonkLand::Build(Locked, 128);
-	// (Its land as drawn too: its heat under its star dries it before its rain is laid on, as the model's was.)
+	// (Its land as drawn too: its heat under its star dries it before its rain is laid on, as the model's was. On a copy with
+	// a hot day side (the sea 0.9 of the solvent's liquid range under its star, 0.3 at the terminator), so the heat dries
+	// part of the land and not all: the order shows where the rain would have taken the ground past wholly wet before the
+	// heat dried it (its share of the field's wetness and the rain over 1), which laid on first would have been held at 1.)
 	{
-		FLandModel NoRainL = *Ml;
+		FPlanetTerrainParams Hot = Locked; Hot.DayN = 0.9f; Hot.TermN = 0.3f; Hot.NightN = -0.4f;
+		TSharedRef<FLandModel, ESPMode::ThreadSafe> Mh = SlonkLand::Build(Hot, 128);
+		FLandModel NoRainL = *Mh;
 		NoRainL.Rain.Empty();
-		FPlanetTerrainParams WithL = Locked; WithL.Land = Ml;
-		FPlanetTerrainParams WithoutL = Locked; WithoutL.Land = MakeShared<FLandModel, ESPMode::ThreadSafe>(MoveTemp(NoRainL));
-		int32 LChecked = 0, LOff = 0, LDried = 0;
-		for (int32 i = 0; i < Num; i += 13)
+		FPlanetTerrainParams WithL = Hot; WithL.Land = Mh;
+		FPlanetTerrainParams WithoutL = Hot; WithoutL.Land = MakeShared<FLandModel, ESPMode::ThreadSafe>(MoveTemp(NoRainL));
+		int32 LChecked = 0, LOff = 0, LDried = 0, LOrder = 0;
+		for (int32 i = 0; i < Num; i += 7)
 		{
 			const FVector D = Fib(i);
-			if (Ml->Ground0[Ml->CellAt(D)] <= 0.0) { continue; }
+			if (Mh->Ground0[Mh->CellAt(D)] <= 0.0) { continue; }
 			const FPlanetTerrainSample Sa = SlonkTerrain::Sample(WithL, D, 1.0e4), Sb = SlonkTerrain::Sample(WithoutL, D, 1.0e4);
-			const double A = Sa.Wet, B = Sb.Wet;
-			if (B < 0.02 || B > 0.98 || A < 0.02 || A > 0.98) { continue; }
-			++LChecked; LOff += FMath::Abs(A - B * Ml->RainAt(D)) > 2e-3 ? 1 : 0;
-			LDried += FMath::Acos(FMath::Clamp(D.X, -1.0, 1.0)) < FMath::DegreesToRadians(35.0) ? 1 : 0;
+			const double A = Sa.Wet, B = Sb.Wet, Rn = Mh->RainAt(D);
+			if (B < 0.02 || B > 0.98 || A < 0.02 || A > 0.98 || Sa.Bank > 0.f) { continue; }
+			++LChecked; LOff += FMath::Abs(A - B * Rn) > 2e-3 ? 1 : 0;
+			// (How much its heat dried it, as the terrain reads it.)
+			const double Dried = 1.0 - FMath::SmoothStep(0.5, 0.85, SlonkTerrain::TemperatureN(Hot, D, FMath::Max(Sb.HeightCm, 0.0)));
+			if (Dried > 0.05 && Dried < 0.95) { ++LDried; LOrder += B / Dried * Rn > 1.02 ? 1 : 0; }
 		}
-		AddInfo(FString::Printf(TEXT("held to its star: the land as drawn the field's times the rain at %d of %d places (%d under its star)"), LChecked - LOff, LChecked, LDried));
-		TestTrue(TEXT("a locked world's land drawn with its rain laid on after its heat dried it"), LChecked > 100 && LOff == 0);
+		AddInfo(FString::Printf(TEXT("held to its star, hot under it: the land as drawn the field's times the rain at %d of %d places; %d of them part dried by its heat, %d where the rain laid on first would have been held at wholly wet"), LChecked - LOff, LChecked, LDried, LOrder));
+		TestTrue(TEXT("a locked world's land drawn with its rain laid on after its heat dried it"), LChecked > 100 && LOff == 0 && LDried >= 50 && LOrder >= 10);
 	}
 	TArray<double> Under, Terminator;
 	for (int32 i = 0; i < Num; ++i)
