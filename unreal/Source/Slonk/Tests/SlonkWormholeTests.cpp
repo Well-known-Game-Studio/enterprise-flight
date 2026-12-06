@@ -391,4 +391,46 @@ bool FSlonkWormholeTidesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWormholeEdgesTest, "Slonk.Wormhole.Edges", SLONK_TEST_FLAGS)
+bool FSlonkWormholeEdgesTest::RunTest(const FString& Parameters)
+{
+	// A cylinder of no length: its two flares meet at the middle, curved most there, and the tides are felt there.
+	const FWormholeMetric Z = FWormholeMetric::Dneg(0.0, 0.05);
+	TestTrue(TEXT("no cylinder: curved most at the middle, where the tides are felt"),
+		FMath::IsNearlyEqual(Z.DDR(0.0), 4.0 / (UE_DOUBLE_PI * UE_DOUBLE_PI * Z.M), 1.0e-9) && Z.TideMs2(0.0, 100.0, 300.0, 1000.0) > 0.0);
+	// A long cylinder: a ray running along it all but sideways is traced across it (nothing bends there) to the far side,
+	// sweeping as Look finds; a ray that never gets away is said to sweep endlessly, with no far tail laid on.
+	const FWormholeMetric Long = FWormholeMetric::Dneg(10.0, 0.05);
+	const FWormholeRay Tr = Long.Trace(3.0, -0.0001), Lk = Long.Look(3.0, -0.0001);
+	AddInfo(FString::Printf(TEXT("along a cylinder 10 throat radii long from L 3, cos chi -0.0001: traced to side %d sweeping %.1f rad, Look side %d %.1f rad"), Tr.Side, Tr.Psi, Lk.Side, Lk.Psi));
+	TestTrue(TEXT("along a long cylinder through to the far side, sweeping as Look says"), Tr.Side == -1 && Lk.Side == -1 && FMath::Abs(Tr.Psi - Lk.Psi) < 1.0e-3 * Lk.Psi);
+	// The tables' grazing rays where the cylinder flares (their corner a ray along the throat itself, whose sweep has no
+	// end): as the sweeps say, to a few percent.
+	const FWormholeMetric I = FWormholeMetric::Interstellar();
+	FWormholeTables TI;
+	TI.Build(I);
+	double Worst = 0.0;
+	for (const double C : { 0.01, 0.02, 0.05, 0.1, 0.2 })
+	{
+		const FWormholeRay Ex = I.Look(I.A, C), Tb = TI.Look(I, I.A, C);
+		const double Off = Ex.Side == Tb.Side ? FMath::Abs(Ex.Psi - Tb.Psi) / FMath::Max(Ex.Psi, 1.0) : 1.0;
+		AddInfo(FString::Printf(TEXT("where Interstellar's cylinder flares, cos chi %.2f: the sweep %.4f rad, the tables' %.4f"), C, Ex.Psi, Tb.Psi));
+		Worst = FMath::Max(Worst, Off);
+	}
+	TestTrue(TEXT("the tables' grazing rays by the throat as the sweeps say (within 5%)"), Worst < 0.05);
+	// Ellis past H's table (B 81): its bending falls off as 1 / B^2, not a lensing mass's 1 / B.
+	const FWormholeMetric E = FWormholeMetric::Ellis();
+	FWormholeTables TE;
+	TE.Build(E);
+	double WorstE = 0.0;
+	for (const double Bt : { 100.0, 162.0, 400.0 })
+	{
+		const double Ex = E.SweepBack(Bt) - UE_DOUBLE_PI, Tb = TE.SweepBack(Bt) - UE_DOUBLE_PI;
+		WorstE = FMath::Max(WorstE, FMath::Abs(Tb - Ex) / FMath::Abs(Ex));
+	}
+	AddInfo(FString::Printf(TEXT("Ellis past its table: the bending off by %.1f%% at most"), WorstE * 100.0));
+	TestTrue(TEXT("Ellis's bending past its table as the sweeps say (within 5%)"), WorstE < 0.05);
+	return true;
+}
+
 #endif

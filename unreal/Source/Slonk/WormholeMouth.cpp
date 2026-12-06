@@ -27,6 +27,7 @@
 #include "SlonkGameMode.h"
 #include "SlonkMaterials.h"
 #include "StarBody.h"
+#include "FloatingOriginComponent.h"
 
 namespace
 {
@@ -226,8 +227,11 @@ float AWormholeMouth::FarSeed() const
 	if (!T) { return 0.f; }
 	const FVector Far = T->GetActorLocation();
 	if (FVector::Dist(Far, GetActorLocation()) / WhMouthLyCm < FarSameSkyLy) { return 0.f; }
-	// Its own field: seeded by the region (a thousand light-years a side) the far mouth lies in.
-	const FIntVector Cell((int32)FMath::FloorToDouble(Far.X / (1000.0 * WhMouthLyCm)), (int32)FMath::FloorToDouble(Far.Y / (1000.0 * WhMouthLyCm)), (int32)FMath::FloorToDouble(Far.Z / (1000.0 * WhMouthLyCm)));
+	// Its own field: seeded by the region (a thousand light-years a side) the far mouth lies in, in the universe's own
+	// coordinates (the world's shift as the floating origin rebases, which would change the region and its field).
+	const UFloatingOriginComponent* Origin = ASlonkGameMode::FindFloatingOrigin(GetWorld());
+	const FVector U = Origin ? Origin->WorldToUniverse(Far) : Far;
+	const FIntVector Cell((int32)FMath::FloorToDouble(U.X / (1000.0 * WhMouthLyCm)), (int32)FMath::FloorToDouble(U.Y / (1000.0 * WhMouthLyCm)), (int32)FMath::FloorToDouble(U.Z / (1000.0 * WhMouthLyCm)));
 	return (float)(1 + (GetTypeHash(Cell) % 9973u));
 }
 
@@ -280,7 +284,9 @@ void AWormholeMouth::FindBright(UDistantStarsComponent* Sky)
 	if (!Sky || !T) { return; }
 	// The far side's, from the other mouth, where nothing of them is drawn; this side's as the player sees them here.
 	// (With worlds set out in the staging area, the sprites leave those within the horizon to them, as here.)
-	Sky->DescribeSky(T->GetActorLocation(), Staged.Num() == 0, FarLooks);
+	// (Its stars and nebulae drawn from the list whatever is staged, the far capture holding no star bodies or nebula
+	// volumes; its planets handed over to their meshes only where they are staged.)
+	Sky->DescribeSky(T->GetActorLocation(), true, Staged.Num() == 0, FarLooks);
 	Sky->DescribeSky(GetActorLocation(), false, NearLooks);
 	const int32 NFar = PackBright(FarLooks, BrightTex, Sky);
 	const int32 NNear = PackBright(NearLooks, NearBrightTex, Sky);
@@ -384,7 +390,11 @@ void AWormholeMouth::StageWorld(const APlanetBody* World, const FVector& TwinLoc
 
 void AWormholeMouth::UpdateFarStage(float DeltaSeconds, double CamRadii)
 {
-	if (!LensMID || CamRadii > NearCaptureLensRadii * LensRadiusRho) { return; }
+	// (Its light on only while its stage is caught: the other mouth's stage shares its lighting channel, and a directional
+	// light reaches everything on it.)
+	const bool bActive = LensMID && CamRadii <= NearCaptureLensRadii * LensRadiusRho;
+	if (StageLight && StageLight->IsVisible() != bActive) { StageLight->SetVisibility(bActive); }
+	if (!bActive) { return; }
 	FarCaptureTimer -= DeltaSeconds;
 	if (FarCaptureTimer > 0.f) { return; }
 	FarCaptureTimer = FarCaptureInterval;
@@ -430,7 +440,7 @@ void AWormholeMouth::UpdateFarStage(float DeltaSeconds, double CamRadii)
 		StageLight->SetWorldRotation((TwinLoc - Star->GetActorLocation()).GetSafeNormal().Rotation());
 		const ASlonkGameMode* GM = Cast<ASlonkGameMode>(W->GetAuthGameMode());
 		const float Lux = GM ? GM->SunlightLuxAt(Star, TwinLoc) : -1.f;
-		StageLight->SetIntensity(Lux > 0.f ? Lux : 10.f);
+		StageLight->SetIntensity(Lux >= 0.f ? Lux : 10.f);
 		StageLight->SetLightColor(ASlonkGameMode::SunlightColorOf(Star));
 	}
 	if (!FarCapture)

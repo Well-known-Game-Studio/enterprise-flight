@@ -2209,6 +2209,7 @@ FPlanetTerrainParams APlanetBody::MakeTerrainParams() const
 		const FPlanetCirculation C = GetCirculation();
 		P.WindCells = C.Cells;
 		P.WindSense = C.SpinSense;
+		P.bRainWinds = true;
 	}
 	// Its land eroded finer than the model's cells, in tiles made as the ground near the view needs them (LandDetail.h),
 	// while its model is had: one set for the land it is made over.
