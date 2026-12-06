@@ -5,6 +5,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "../Wormhole.h"
+#include "../WormholeMouth.h"
 #include <cmath>
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -224,6 +225,66 @@ bool FSlonkWormholeTablesTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("no ray on the wrong side"), WrongSides, 0);
 		TestTrue(TEXT("no sky point more than half an arcminute off on the screen"), Arcmin < 0.5);
 	}
+	return true;
+}
+
+namespace SlonkWormholeTestHelpers
+{
+	/** A texture's bilinear filter along a row of N texels, clamped, at texture coordinate U (the GPU's arithmetic). */
+	double WhFilterRow(const float* Row, int32 N, double U)
+	{
+		const double X = FMath::Clamp(U * N - 0.5, 0.0, (double)(N - 1));
+		const int32 I = FMath::Min((int32)X, N - 2);
+		const double T = X - I;
+		return (1.0 - T) * Row[I] + T * Row[I + 1];
+	}
+	/** M_Wormhole's lookups (tools/planet_materials/wormhole_material.py: SlonkWhG, SlonkWhH, SlonkWhF), word for word in
+	 *  their constants, through the filter, from the tables' textures as AWormholeMouth lays them out. */
+	double WhShaderG(const FWormholeTables& T, double OneMinusB)
+	{
+		const double U = 1.0 - std::log(FMath::Max(OneMinusB, 1.0e-12)) / -16.11809565;
+		return WhFilterRow(T.G.GetData(), FWormholeTables::N1, AWormholeMouth::TexU(U, 1024));
+	}
+	double WhShaderH(const FWormholeTables& T, double BMinusOne, double B)
+	{
+		if (B > 81.0) { return 3.14159265 + (WhFilterRow(T.H.GetData(), FWormholeTables::N1, AWormholeMouth::TexU(1.0, 1024)) - 3.14159265) * 81.0 / B; }
+		const double U = (std::log(FMath::Max(BMinusOne, 1.0e-12)) + 16.11809565) / (4.38202663 + 16.11809565);
+		return WhFilterRow(T.H.GetData(), FWormholeTables::N1, AWormholeMouth::TexU(U, 1024));
+	}
+	double WhShaderF(const FWormholeTables& T, double Sigma, double Zeta)
+	{
+		const double Us = FMath::Asin(FMath::Clamp(Sigma, 0.0, 1.0)) / 1.57079633;
+		const double Uz = 1.0 - FMath::Sqrt(FMath::Max(0.0, (1.0 - FMath::Clamp(Zeta, 0.001, 1.0)) / 0.999));
+		// The bilinear filter across the rows of 1 / r, then along them.
+		const double Y = FMath::Clamp(AWormholeMouth::TexU(Uz, 64) * 64 - 0.5, 0.0, 63.0);
+		const int32 J = FMath::Min((int32)Y, 62);
+		const double Ty = Y - J;
+		const double A0 = WhFilterRow(&T.F[J * 64], 64, AWormholeMouth::TexU(Us, 64)), A1 = WhFilterRow(&T.F[(J + 1) * 64], 64, AWormholeMouth::TexU(Us, 64));
+		return (1.0 - Ty) * A0 + Ty * A1;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWormholeShaderTablesTest, "Slonk.Wormhole.ShaderTables", SLONK_TEST_FLAGS)
+bool FSlonkWormholeShaderTablesTest::RunTest(const FString& Parameters)
+{
+	// The lens's lookups, as the shader makes them from the textures, against the tables' own (which Slonk.Wormhole.Tables
+	// holds to the quadratures): the same mappings, constants and texel centres, so the picture is the tested one.
+	using namespace SlonkWormholeTestHelpers;
+	FWormholeTables T;
+	T.Build(FWormholeMetric::Interstellar());
+	double Worst = 0.0;
+	for (int32 K = 0; K < 400; ++K)
+	{
+		const double Q = (K + 0.5) / 400.0;
+		const double OneMinusB = std::exp(std::log(1.0e-7) * (1.0 - Q));
+		Worst = FMath::Max(Worst, FMath::Abs(WhShaderG(T, OneMinusB) - T.SweepThrough(1.0 - OneMinusB)) / FMath::Max(1.0, T.SweepThrough(1.0 - OneMinusB)));
+		const double BMinusOne = std::exp(std::log(1.0e-7) + Q * (std::log(200.0) - std::log(1.0e-7)));
+		Worst = FMath::Max(Worst, FMath::Abs(WhShaderH(T, BMinusOne, 1.0 + BMinusOne) - T.SweepBack(1.0 + BMinusOne)) / FMath::Max(1.0, T.SweepBack(1.0 + BMinusOne)));
+		const double Sigma = FMath::Fmod(K * 0.6180339887, 1.0), Zeta = 0.0005 + FMath::Fmod(K * 0.7548776662, 1.0);
+		Worst = FMath::Max(Worst, FMath::Abs(WhShaderF(T, Sigma, FMath::Min(Zeta, 1.0)) - T.SweepOut(Sigma, FMath::Min(Zeta, 1.0))) / FMath::Max(1.0, T.SweepOut(Sigma, FMath::Min(Zeta, 1.0))));
+	}
+	AddInfo(FString::Printf(TEXT("the shader's lookups against the tables': worst %.2e (relative)"), Worst));
+	TestTrue(TEXT("the shader reads the tables as the CPU does, to 1e-6"), Worst < 1.0e-6);
 	return true;
 }
 

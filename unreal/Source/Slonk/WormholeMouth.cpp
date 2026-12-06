@@ -1,0 +1,279 @@
+// Slonk - a wormhole's mouths in the world (WormholeMouth.h).
+
+#include "WormholeMouth.h"
+
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
+#include "Engine/World.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/Engine.h"
+#include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "HAL/FileManager.h"
+#include "UObject/ConstructorHelpers.h"
+#include "UObject/UObjectIterator.h"
+#include "StarBody.h"
+#include "SlonkGameMode.h"
+#include "FloatingOriginComponent.h"
+
+namespace
+{
+	constexpr double WhMouthLyCm = 9.4607e17;
+	/** Within the ship's star sphere (5e11 cm), as AStarBody's surroundings are drawn (its ProxyCm). */
+	constexpr double WhMouthProxyCm = 4.5e11;
+
+	/** A float texture of W x H texels, one float each or four, bilinear and clamped: what M_Wormhole reads its tables
+	 *  and its list of bright things from. */
+	UTexture2D* WhMakeFloatTexture(int32 W, int32 H, bool bFour, const void* Data, const TCHAR* Name)
+	{
+		UTexture2D* Tex = UTexture2D::CreateTransient(W, H, bFour ? PF_A32B32G32R32F : PF_R32_FLOAT, MakeUniqueObjectName(GetTransientPackage(), UTexture2D::StaticClass(), Name));
+		if (!Tex) { return nullptr; }
+		Tex->SRGB = false;
+		Tex->Filter = TF_Bilinear;
+		Tex->AddressX = TA_Clamp;
+		Tex->AddressY = TA_Clamp;
+		Tex->NeverStream = true;
+#if WITH_EDITORONLY_DATA
+		Tex->MipGenSettings = TMGS_NoMipmaps;
+#endif
+		const int64 Bytes = (int64)W * H * (bFour ? 16 : 4);
+		FTexture2DMipMap& Mip = Tex->GetPlatformData()->Mips[0];
+		void* Dest = Mip.BulkData.Lock(LOCK_READ_WRITE);
+		Dest = Mip.BulkData.Realloc(Bytes);
+		FMemory::Memcpy(Dest, Data, Bytes);
+		Mip.BulkData.Unlock();
+		Tex->UpdateResource();
+		return Tex;
+	}
+}
+
+AWormholeMouth::AWormholeMouth()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	// After the camera has moved for the frame: the lens is placed for it.
+	PrimaryActorTick.TickGroup = TG_PostUpdateWork;
+	USceneComponent* Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	Root->SetMobility(EComponentMobility::Movable);
+	SetRootComponent(Root);
+	Lens = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Lens"));
+	Lens->SetupAttachment(Root);
+	Lens->SetUsingAbsoluteLocation(true);
+	Lens->SetUsingAbsoluteScale(true);
+	Lens->SetMobility(EComponentMobility::Movable);
+	Lens->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Lens->SetGenerateOverlapEvents(false);
+	Lens->CastShadow = false;
+	Lens->bCastDynamicShadow = false;
+	Lens->bAffectDistanceFieldLighting = false;
+	Lens->bAffectDynamicIndirectLighting = false;
+	Lens->SetReceivesDecals(false);
+	// Over everything translucent behind it, as the black hole's lens is: it redraws what is behind.
+	Lens->SetTranslucentSortPriority(3);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereFinder(TEXT("/Engine/ArtTools/RenderToTexture/Meshes/S_1_Unit_Sphere_HI.S_1_Unit_Sphere_HI"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> FallbackSphereFinder(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	if (SphereFinder.Succeeded()) { Lens->SetStaticMesh(SphereFinder.Object); MeshUnitRadius = 1.f; }
+	else if (FallbackSphereFinder.Succeeded()) { Lens->SetStaticMesh(FallbackSphereFinder.Object); MeshUnitRadius = 50.f; }
+}
+
+void AWormholeMouth::SpawnPair(UWorld* World, const FVector& AWorld, const FVector& BWorld, double RhoCm, const FWormholeMetric& Shape, AWormholeMouth*& OutA, AWormholeMouth*& OutB)
+{
+	OutA = OutB = nullptr;
+	if (!World) { return; }
+	FActorSpawnParameters Sp;
+	Sp.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AWormholeMouth* A = World->SpawnActor<AWormholeMouth>(AWorld, FRotator::ZeroRotator, Sp);
+	AWormholeMouth* B = World->SpawnActor<AWormholeMouth>(BWorld, FRotator::ZeroRotator, Sp);
+	if (!A || !B) { return; }
+	const FWormholeGlue Glue = FWormholeGlue::Straight((BWorld - AWorld).GetSafeNormal());
+	const TSharedPtr<FWormholeTables> Tables = MakeShared<FWormholeTables>();
+	Tables->Build(Shape);
+	for (AWormholeMouth* M : { A, B })
+	{
+		M->Shape = Shape;
+		M->RhoCm = RhoCm;
+		M->Glue = Glue;
+		M->Tables = Tables;
+	}
+	A->bIsA = true; A->Twin = B;
+	B->bIsA = false; B->Twin = A;
+	A->MakeTables();
+	B->MakeTables();
+	OutA = A;
+	OutB = B;
+	UE_LOG(LogTemp, Log, TEXT("%s"), *A->Describe());
+}
+
+int32 AWormholeMouth::RemoveAll(UWorld* World)
+{
+	int32 N = 0;
+	if (!World) { return 0; }
+	for (TActorIterator<AWormholeMouth> It(World); It; ++It) { It->Destroy(); ++N; }
+	return N;
+}
+
+void AWormholeMouth::MakeTables()
+{
+	if (!Tables.IsValid() || !Tables->IsBuilt()) { return; }
+	// G in the first row, H in the second; F by its rows of 1 / r_camera.
+	TArray<float> GH;
+	GH.Append(Tables->G);
+	GH.Append(Tables->H);
+	GHTex = WhMakeFloatTexture(FWormholeTables::N1, 2, false, GH.GetData(), TEXT("WormholeGH"));
+	FTex = WhMakeFloatTexture(FWormholeTables::NS, FWormholeTables::NZ, false, Tables->F.GetData(), TEXT("WormholeF"));
+	TArray<FLinearColor> Empty;
+	Empty.SetNumZeroed(MaxBright * 3);
+	BrightTex = WhMakeFloatTexture(MaxBright, 3, true, Empty.GetData(), TEXT("WormholeBright"));
+	UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Slonk/Materials/M_Wormhole.M_Wormhole"));
+	if (!Mat)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Wormhole: M_Wormhole is not built (tools/planet_materials/wormhole_material.py): the lens is hidden"));
+		Lens->SetVisibility(false);
+		return;
+	}
+	LensMID = UMaterialInstanceDynamic::Create(Mat, this);
+	Lens->SetMaterial(0, LensMID);
+	LensMID->SetTextureParameterValue(TEXT("GHTable"), GHTex);
+	LensMID->SetTextureParameterValue(TEXT("FTable"), FTex);
+	LensMID->SetTextureParameterValue(TEXT("BrightTable"), BrightTex);
+	LensMID->SetScalarParameterValue(TEXT("LensRadius"), LensRadiusRho);
+	LensMID->SetScalarParameterValue(TEXT("FarSeed"), FarSeed());
+	// The far side's sky, about the twin: the rows of the map a direction here goes to there by.
+	const FVector X = ToTwin(FVector::XAxisVector), Y = ToTwin(FVector::YAxisVector), Z = ToTwin(FVector::ZAxisVector);
+	LensMID->SetVectorParameterValue(TEXT("FarRow0"), FLinearColor((float)X.X, (float)Y.X, (float)Z.X, 0.f));
+	LensMID->SetVectorParameterValue(TEXT("FarRow1"), FLinearColor((float)X.Y, (float)Y.Y, (float)Z.Y, 0.f));
+	LensMID->SetVectorParameterValue(TEXT("FarRow2"), FLinearColor((float)X.Z, (float)Y.Z, (float)Z.Z, 0.f));
+	Lens->SetVisibility(true);
+}
+
+float AWormholeMouth::FarSeed() const
+{
+	const AWormholeMouth* T = Twin.Get();
+	if (!T) { return 0.f; }
+	const FVector Far = T->GetActorLocation();
+	if (FVector::Dist(Far, GetActorLocation()) / WhMouthLyCm < FarSameSkyLy) { return 0.f; }
+	// Its own field: seeded by the region (a thousand light-years a side) the far mouth lies in, in the universe's own
+	// coordinates (the world's shift as the floating origin rebases, which would change the region and its field).
+	const UFloatingOriginComponent* Origin = ASlonkGameMode::FindFloatingOrigin(GetWorld());
+	const FVector U = Origin ? Origin->WorldToUniverse(Far) : Far;
+	const FIntVector Cell((int32)FMath::FloorToDouble(U.X / (1000.0 * WhMouthLyCm)), (int32)FMath::FloorToDouble(U.Y / (1000.0 * WhMouthLyCm)), (int32)FMath::FloorToDouble(U.Z / (1000.0 * WhMouthLyCm)));
+	return (float)(1 + (GetTypeHash(Cell) % 9973u));
+}
+
+UDistantStarsComponent* AWormholeMouth::PlayerSky() const
+{
+	const UWorld* W = GetWorld();
+	const APlayerController* PC = W ? W->GetFirstPlayerController() : nullptr;
+	const APawn* P = PC ? PC->GetPawn() : nullptr;
+	if (UDistantStarsComponent* S = P ? P->FindComponentByClass<UDistantStarsComponent>() : nullptr) { return S; }
+	// (On foot: the ship's.)
+	for (TObjectIterator<UDistantStarsComponent> It; It; ++It) { if (It->GetWorld() == W) { return *It; } }
+	return nullptr;
+}
+
+void AWormholeMouth::FindBright(UDistantStarsComponent* Sky)
+{
+	const AWormholeMouth* T = Twin.Get();
+	if (!Sky || !T || !BrightTex) { return; }
+	Sky->DescribeSky(T->GetActorLocation(), true, FarLooks);
+	// The brightest first: by the light in the disc and in the glow, over the glow's area as the eye sums it.
+	auto Score = [Sky](const FDistantLook& L)
+	{
+		const double Half = L.Width * 0.5 / Sky->SpriteDistance;
+		return (double)L.DiscIntensity * L.DiscFill * FMath::Square(L.DiscFraction * Half) + (double)L.Intensity * FMath::Square(Half) * 0.1;
+	};
+	FarLooks.Sort([&Score](const FDistantLook& A, const FDistantLook& B) { return Score(A) > Score(B); });
+	if (FarLooks.Num() > MaxBright) { FarLooks.SetNum(MaxBright); }
+	// Three texels each: its bearing and the disc's angular radius; the disc's light and the glow's angular radius; the
+	// glow's light and its falloff.
+	TSharedRef<TArray<FLinearColor>, ESPMode::ThreadSafe> Px = MakeShared<TArray<FLinearColor>, ESPMode::ThreadSafe>();
+	Px->SetNumZeroed(MaxBright * 3);
+	for (int32 I = 0; I < FarLooks.Num(); ++I)
+	{
+		const FDistantLook& L = FarLooks[I];
+		const double Glow = FMath::Atan(L.Width * 0.5 / Sky->SpriteDistance);
+		const double Disc = FMath::Atan(L.DiscFraction * L.Width * 0.5 / Sky->SpriteDistance);
+		(*Px)[I] = FLinearColor((float)L.Dir.X, (float)L.Dir.Y, (float)L.Dir.Z, (float)Disc);
+		const FLinearColor DC = L.StarColor * (L.DiscIntensity * L.DiscFill);
+		(*Px)[MaxBright + I] = FLinearColor(DC.R, DC.G, DC.B, (float)Glow);
+		const FLinearColor GC = L.CoronaColor * L.Intensity;
+		(*Px)[2 * MaxBright + I] = FLinearColor(GC.R, GC.G, GC.B, L.Falloff);
+	}
+	FUpdateTextureRegion2D* Region = new FUpdateTextureRegion2D(0, 0, 0, 0, MaxBright, 3);
+	BrightTex->UpdateTextureRegions(0, 1, Region, MaxBright * sizeof(FLinearColor), sizeof(FLinearColor), (uint8*)Px->GetData(),
+		[Px](uint8*, const FUpdateTextureRegion2D* R) { delete R; });
+	if (LensMID) { LensMID->SetScalarParameterValue(TEXT("BrightCount"), (float)FarLooks.Num()); }
+}
+
+void AWormholeMouth::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	const UWorld* W = GetWorld();
+	const APlayerController* PC = W ? W->GetFirstPlayerController() : nullptr;
+	if (!PC || !Lens) { return; }
+	FVector View;
+	FRotator ViewRot;
+	PC->GetPlayerViewPoint(View, ViewRot);
+	const FVector Centre = GetActorLocation();
+	RelCam = (View - Centre) / RhoCm;
+	// Shrunk toward the camera into the ship's star sphere when it is too far to draw where it is (the same angles).
+	const double LensCm = LensRadiusRho * RhoCm;
+	const double Dist = FVector::Dist(Centre, View);
+	const double K = FMath::Min(1.0, WhMouthProxyCm / FMath::Max(Dist + LensCm, 1.0));
+	Lens->SetWorldLocation(View + (Centre - View) * K);
+	Lens->SetWorldScale3D(FVector(LensCm * K / MeshUnitRadius));
+	if (LensMID)
+	{
+		LensMID->SetVectorParameterValue(TEXT("RelCam"), FLinearColor((float)RelCam.X, (float)RelCam.Y, (float)RelCam.Z, 0.f));
+		LensMID->SetScalarParameterValue(TEXT("TestSky"), bTestSky ? 1.f : 0.f);
+	}
+	BrightTimer -= DeltaSeconds;
+	if (BrightTimer <= 0.f)
+	{
+		BrightTimer = BrightInterval;
+		FindBright(PlayerSky());
+	}
+}
+
+FString AWormholeMouth::Describe() const
+{
+	const AWormholeMouth* T = Twin.Get();
+	const double Rc = RelCam.Size();
+	const double Ly = T ? FVector::Dist(T->GetActorLocation(), GetActorLocation()) / WhMouthLyCm : 0.0;
+	return FString::Printf(TEXT("Wormhole mouth %s: throat %.1f km across the radius, cylinder %.3g, lensing width %.3g (throat radii); the other mouth %.4g ly off (%s sky); the camera at %.2f throat radii (disc %.3f deg, ring %.3f deg); %d bright things beyond"),
+		bIsA ? TEXT("A") : TEXT("B"), RhoCm / 1.0e5, 2.0 * Shape.HalfLength(), Shape.M * FWormholeMetric::WidthOverMass(), Ly, FarSeed() > 0.f ? TEXT("its own") : TEXT("this"),
+		Rc, Rc > 1.0 ? FMath::RadiansToDegrees(FWormholeMetric::DiscRadius(Rc)) : 90.0, Rc > 1.0 ? FMath::RadiansToDegrees(Shape.RingRadius(Rc)) : 0.0, FarLooks.Num());
+}
+
+bool AWormholeMouth::ExportPose(const FString& Path) const
+{
+	const UWorld* W = GetWorld();
+	const APlayerController* PC = W ? W->GetFirstPlayerController() : nullptr;
+	if (!PC || !PC->PlayerCameraManager) { return false; }
+	FVector View;
+	FRotator Rot;
+	PC->GetPlayerViewPoint(View, Rot);
+	const FRotationMatrix Mx(Rot);
+	const FVector Rel = (View - GetActorLocation()) / RhoCm;
+	FVector2D Size(1920.0, 1080.0);
+	if (GEngine && GEngine->GameViewport) { GEngine->GameViewport->GetViewportSize(Size); }
+	const FVector F = bIsA ? FVector(Glue.Rot.GetRotationAxis()) : -FVector(Glue.Rot.GetRotationAxis());
+	FString S;
+	S += FString::Printf(TEXT("cam %.9f %.9f %.9f\n"), Rel.X, Rel.Y, Rel.Z);
+	S += FString::Printf(TEXT("forward %.9f %.9f %.9f\n"), Mx.GetUnitAxis(EAxis::X).X, Mx.GetUnitAxis(EAxis::X).Y, Mx.GetUnitAxis(EAxis::X).Z);
+	S += FString::Printf(TEXT("right %.9f %.9f %.9f\n"), Mx.GetUnitAxis(EAxis::Y).X, Mx.GetUnitAxis(EAxis::Y).Y, Mx.GetUnitAxis(EAxis::Y).Z);
+	S += FString::Printf(TEXT("up %.9f %.9f %.9f\n"), Mx.GetUnitAxis(EAxis::Z).X, Mx.GetUnitAxis(EAxis::Z).Y, Mx.GetUnitAxis(EAxis::Z).Z);
+	S += FString::Printf(TEXT("hfov %.6f\n"), PC->PlayerCameraManager->GetFOVAngle());
+	S += FString::Printf(TEXT("size %d %d\n"), (int32)Size.X, (int32)Size.Y);
+	S += FString::Printf(TEXT("glue %.9f %.9f %.9f\n"), F.X, F.Y, F.Z);
+	S += FString::Printf(TEXT("shape %d %.9f %.9f\n"), Shape.Shape == EWormholeShape::Ellis ? 1 : 0, 2.0 * Shape.HalfLength(), Shape.M * FWormholeMetric::WidthOverMass());
+	S += FString::Printf(TEXT("mouth %s\n"), bIsA ? TEXT("A") : TEXT("B"));
+	// (Its folder made first: on a fresh Saved, the lab's has not been yet.)
+	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path), true);
+	return FFileHelper::SaveStringToFile(S, *Path);
+}

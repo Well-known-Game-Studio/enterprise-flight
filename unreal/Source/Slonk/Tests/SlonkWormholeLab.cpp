@@ -155,6 +155,43 @@ namespace SlonkWormholeLab
 		return Px;
 	}
 
+	/** A view from anywhere outside mouth A: the camera at P (throat radii, A's world axes) looking along Fwd with Right
+	 *  and Up, HFovDeg across, as M_Wormhole draws it with its test skies (the game's `wormhole pose`). */
+	TArray<FColor> RenderPose(const FWormholeMetric& W, const FWormholeTables& T, const FWormholeGlue& Glue, const FVector& P, const FVector& Fwd, const FVector& Right, const FVector& Up, double HFovDeg, int32 Wd, int32 Ht)
+	{
+		TArray<FColor> Px;
+		Px.SetNumUninitialized(Wd * Ht);
+		const double Rc = FMath::Max(P.Size(), 1.0001);
+		const FVector N0 = P.GetSafeNormal();
+		const double L = W.LOfR(Rc);
+		const double Tx = FMath::Tan(0.5 * HFovDeg * LabDeg), Ty = Tx * Ht / Wd;
+		const int32 SS = 2;
+		ParallelFor(Ht, [&](int32 Row)
+		{
+			for (int32 Col = 0; Col < Wd; ++Col)
+			{
+				FLinearColor Sum(0.f, 0.f, 0.f, 0.f);
+				for (int32 Sy = 0; Sy < SS; ++Sy)
+				{
+					for (int32 Sx = 0; Sx < SS; ++Sx)
+					{
+						const double U = (Col + (Sx + 0.5) / SS) / Wd * 2.0 - 1.0, V = 1.0 - (Row + (Sy + 0.5) / SS) / Ht * 2.0;
+						const FVector N = (Fwd + U * Tx * Right + V * Ty * Up).GetSafeNormal();
+						const double CosChi = FVector::DotProduct(N, N0);
+						FVector Tan = N - CosChi * N0;
+						Tan = Tan.SizeSquared() > 1.0e-20 ? Tan.GetSafeNormal() : FVector::YAxisVector;
+						const FWormholeRay Ray = T.Look(W, L, CosChi);
+						const double Psi = FMath::Min(Ray.Psi, 1.0e6);
+						const FVector E = FMath::Cos(Psi) * N0 + FMath::Sin(Psi) * Tan;
+						Sum += Ray.Side > 0 ? SkyA(E) : SkyB(Glue.AToB(E));
+					}
+				}
+				Px[Row * Wd + Col] = ToSrgb(Sum / (float)(SS * SS));
+			}
+		});
+		return Px;
+	}
+
 	/** Circles about the view's centre at angular radii (degrees), drawn into a view from RenderView. */
 	void DrawCircle(TArray<FColor>& Px, int32 Wd, int32 Ht, double HFovDeg, double RadiusDeg, const FColor& Col)
 	{
@@ -319,6 +356,49 @@ bool FSlonkWormholeLabFigures::RunTest(const FString& Parameters)
 	Card += FString::Printf(TEXT("\nIn %.1f s.\n"), FPlatformTime::Seconds() - T0);
 	FFileHelper::SaveStringToFile(Card, *(Out / TEXT("card.txt")));
 	AddInfo(Card);
+	return true;
+}
+
+#endif
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWormholeLabPose, "Lab.Wormhole.Pose", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FSlonkWormholeLabPose::RunTest(const FString& Parameters)
+{
+	// The game's view of mouth A (`wormhole pose` writes Saved/WormholeLab/pose.txt), drawn from the tables with the test
+	// skies M_Wormhole draws under `wormhole sky test`: Saved/WormholeLab/latest/pose.png, to set beside the game's frame.
+	using namespace SlonkWormholeLab;
+	const FString Root = FPaths::ProjectSavedDir() / TEXT("WormholeLab");
+	FString Text;
+	if (!FFileHelper::LoadFileToString(Text, *(Root / TEXT("pose.txt"))))
+	{
+		AddWarning(TEXT("No Saved/WormholeLab/pose.txt: run `wormhole pose` in the game first"));
+		return true;
+	}
+	TMap<FString, TArray<double>> Keys;
+	TArray<FString> Lines;
+	Text.ParseIntoArrayLines(Lines);
+	for (const FString& Line : Lines)
+	{
+		TArray<FString> Parts;
+		Line.ParseIntoArrayWS(Parts);
+		if (Parts.Num() < 2) { continue; }
+		TArray<double>& V = Keys.Add(Parts[0]);
+		for (int32 I = 1; I < Parts.Num(); ++I) { V.Add(FCString::Atod(*Parts[I])); }
+	}
+	auto Vec = [&Keys](const TCHAR* K) { const TArray<double>* V = Keys.Find(K); return V && V->Num() >= 3 ? FVector((*V)[0], (*V)[1], (*V)[2]) : FVector::ZeroVector; };
+	auto Num = [&Keys](const TCHAR* K, int32 I, double Def) { const TArray<double>* V = Keys.Find(K); return V && V->Num() > I ? (*V)[I] : Def; };
+	const FWormholeMetric W = Num(TEXT("shape"), 0, 0.0) > 0.5 ? FWormholeMetric::Ellis() : FWormholeMetric::Dneg(Num(TEXT("shape"), 1, 0.01), Num(TEXT("shape"), 2, 0.05));
+	FWormholeTables T;
+	T.Build(W);
+	const FWormholeGlue Glue = FWormholeGlue::Straight(Vec(TEXT("glue")));
+	const int32 Wd = FMath::Clamp((int32)Num(TEXT("size"), 0, 1920.0), 64, 4096) / 2, Ht = FMath::Clamp((int32)Num(TEXT("size"), 1, 1080.0), 64, 4096) / 2;
+	const TArray<FColor> Px = RenderPose(W, T, Glue, Vec(TEXT("cam")), Vec(TEXT("forward")), Vec(TEXT("right")), Vec(TEXT("up")), Num(TEXT("hfov"), 0, 90.0), Wd, Ht);
+	IFileManager::Get().MakeDirectory(*(Root / TEXT("latest")), true);
+	SavePng(Px, Wd, Ht, Root / TEXT("latest") / TEXT("pose.png"));
+	AddInfo(FString::Printf(TEXT("pose.png: the camera at %.4f throat radii, %.1f degrees across, %d x %d"), Vec(TEXT("cam")).Size(), Num(TEXT("hfov"), 0, 90.0), Wd, Ht));
 	return true;
 }
 

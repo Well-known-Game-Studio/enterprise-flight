@@ -83,6 +83,126 @@ UStaticMeshComponent* UDistantStarsComponent::EnsureSprite(int32 Index)
 	return Sprites[Index];
 }
 
+void UDistantStarsComponent::DescribeSky(const FVector& Here, bool bSole, TArray<FDistantLook>& Out) const
+{
+	Out.Reset();
+	for (const TWeakObjectPtr<AStarBody>& Weak : Stars)
+	{
+		const AStarBody* Star = Weak.Get();
+		if (!Star)
+		{
+			continue;
+		}
+		const FVector To = Star->GetActorLocation() - Here;
+		const double Dist = To.Size();
+		if (Dist < 1.0 || (!bSole && Dist <= AStarBody::GlowHandStartCm))
+		{
+			continue;
+		}
+		FDistantLook& L = Out.AddDefaulted_GetRef();
+		L.Dir = To / Dist;
+
+		// True angular diameter of the photosphere, projected onto the sprite distance.
+		const double StarRadius = Star->GetRadiusCm();
+		// True to size, colour and brightness where it takes over from the star itself; the far look further out.
+		const double Blend = AStarBody::FarLookBlend(Dist, StarRadius, ScaleFullDistance);
+		const double SizeScale = FMath::Lerp(1.0, (double)ApparentSizeScale, Blend);
+		const double DiscWidth = 2.0 * StarRadius / Dist * SpriteDistance * SizeScale;
+		const double FarRatio = FMath::Clamp(FarDimStartCm / Dist, 0.0, 1.0);
+		const double FarGlow = FMath::Pow(FarRatio, (double)FarDimIntensityExp);
+		const double FarSize = FMath::Clamp(FMath::Pow(FarRatio, 0.25), 0.25, 1.0);
+		// A far star is a point: its colour is the photosphere's, not the corona's.
+		const FLinearColor FarColor = FMath::Lerp(Star->StarColor, Star->CoronaColor, (float)FarRatio);
+		L.Width = FMath::Max(DiscWidth * (1.0 + GlowRadii), SpriteDistance * (double)MinAngularSize * FarSize);
+		L.DiscFraction = (float)(DiscWidth / L.Width);
+		// The disc: none while the body is drawn in front of this plane, then faded in over it; in the body's colour
+		// (its material deepens it) and brightness at the hand-over, the far look's past it. (Seen from where nothing of
+		// the star is drawn, the disc and the glow are all there is of it, however near.)
+		const float B = (float)Blend;
+		L.DiscFill = bSole ? 1.f : AStarBody::FarDiscWeight(Dist, StarRadius);
+		L.DiscIntensity = Star->Intensity * FMath::Lerp(AStarBody::BodyDiscScale * AStarBody::HandBodyGain, 1.f, B);
+		L.DiscLimbDarkening = Star->LimbDarkening;
+		const FLinearColor Deep(FMath::Pow(FMath::Clamp(Star->StarColor.R, 0.f, 1.f), 2.2f), FMath::Pow(FMath::Clamp(Star->StarColor.G, 0.f, 1.f), 2.2f), FMath::Pow(FMath::Clamp(Star->StarColor.B, 0.f, 1.f), 2.2f));
+		L.StarColor = FMath::Lerp(Deep, Star->StarColor, B);
+		L.CoronaColor = FarColor;
+		L.Falloff = Star->CoronaFalloff;
+		L.Intensity = Star->CoronaIntensity * GlowIntensityScale * (float)FarGlow * (bSole ? 1.f : AStarBody::FarGlowWeight(Dist));
+	}
+	// Nebulae: a soft glow in the cloud's own colours at its true angular size (the glow reaching about the cloud's
+	// edge; never under NebulaMinApparentDeg, a smudge of a few pixels), brightening out of nothing as it grows past
+	// NebulaMinAngularDeg rather than switching on. Inside the render horizon the volume is drawn too, and the
+	// sprite gives way to it over the next doubling of the cloud's size, so the two are never different sizes and
+	// never both at full strength (unless nothing of the cloud is drawn from here).
+	for (const TWeakObjectPtr<ANebula>& Weak : Nebulae)
+	{
+		const ANebula* Neb = Weak.Get();
+		if (!Neb) { continue; }
+		const FVector To = Neb->GetActorLocation() - Here;
+		const double Dist = To.Size();
+		const double R = Neb->GetRadiusCm();
+		if (Dist < 1.0) { continue; }
+		const double AngDeg = FMath::RadiansToDegrees(2.0 * FMath::Atan(R / Dist));
+		if (AngDeg < NebulaMinAngularDeg) { continue; }
+		// The cloud's size where the volume comes on (the horizon), and the hand-over from there.
+		const float HorizonDeg = (float)FMath::RadiansToDegrees(2.0 * FMath::Atan(R / SlonkMaterials::RenderHorizonCm));
+		const float Appear = FMath::SmoothStep(NebulaMinAngularDeg, NebulaMinAngularDeg * 3.f, (float)AngDeg);
+		const float Handover = bSole || Dist >= SlonkMaterials::RenderHorizonCm ? 1.f : 1.f - FMath::SmoothStep(HorizonDeg, HorizonDeg * 2.f, (float)AngDeg);
+		const float Fade = Appear * Handover;
+		if (Fade <= 0.001f) { continue; }
+		FDistantLook& L = Out.AddDefaulted_GetRef();
+		L.Dir = To / Dist;
+		L.Width = SpriteDistance * FMath::Tan(FMath::DegreesToRadians(FMath::Max(AngDeg, (double)NebulaMinApparentDeg)) * 0.5) * 2.0 * 1.6;
+		const FLinearColor C = (Neb->ColorA + Neb->ColorB) * 0.25f + Neb->EmissiveColor * 0.5f;
+		L.DiscFraction = 0.f;
+		L.DiscFill = 0.f;
+		L.DiscIntensity = 0.f;
+		L.DiscLimbDarkening = 0.f;
+		L.StarColor = C;
+		L.CoronaColor = C;
+		L.Falloff = 2.f;
+		L.Intensity = Neb->Brightness * Neb->Emission * NebulaGlowScale * Fade;
+	}
+	// Planets and moons beyond the horizon: a point of light, then a lit disc at the true angular size, in the
+	// world's own colours, bright by how much of the lit half faces us. Inside the horizon the mesh is drawn
+	// and the sprite fades out as it grows past a few pixels (unless no mesh is drawn from here).
+	const FVector SunHere = Stars.Num() > 0 && Stars[0].IsValid() ? Stars[0]->GetActorLocation() : FVector::ZeroVector;
+	for (const TWeakObjectPtr<APlanetBody>& Weak : Planets)
+	{
+		const APlanetBody* Pl = Weak.Get();
+		if (!Pl) { continue; }
+		const FVector To = Pl->GetActorLocation() - Here;
+		const double Dist = To.Size();
+		if (Dist < 1.0) { continue; }
+		const FVector Dir = To / Dist;
+		const double AngDeg = FMath::RadiansToDegrees(2.0 * FMath::Atan(Pl->GetRadiusCm() / Dist));
+		if (FMath::Square(Pl->GetRadiusCm() / Dist) < PlanetMinApparentArea) { continue; }
+		// Full beyond the horizon (nothing else is drawn there); inside it the sprite fades as the mesh grows
+		// from a few pixels to a readable disc.
+		const float Fade = bSole || Dist >= SlonkMaterials::RenderHorizonCm ? 1.f : 1.f - FMath::SmoothStep(PlanetMinApparentDeg, PlanetMinApparentDeg * 2.5f, (float)AngDeg);
+		if (Fade <= 0.001f) { continue; }
+		const bool bDisc = AngDeg >= PlanetDiscMinDeg;
+		// The lit fraction facing us: the phase from the sun's and our bearings at the planet.
+		const FVector ToSun = (SunHere - Pl->GetActorLocation()).GetSafeNormal();
+		const double Lit = 0.5 + 0.5 * FVector::DotProduct(ToSun, -Dir);
+		const FPlanetStyle& St = Pl->Style;
+		FLinearColor C = FMath::Lerp(St.LandColor, St.OceanColor, FMath::Clamp(St.SeaLevel, 0.f, 1.f));
+		if (St.bClouds) { C = FMath::Lerp(C, St.CloudColor, St.CloudCoverage * 0.5f); }
+		if (St.bAtmosphere) { C = FMath::Lerp(C, St.AtmosphereColor, 0.15f); }
+		FDistantLook& L = Out.AddDefaulted_GetRef();
+		L.Dir = Dir;
+		const double DiscWidth = SpriteDistance * FMath::Tan(FMath::DegreesToRadians(AngDeg) * 0.5) * 2.0;
+		L.Width = FMath::Max(DiscWidth * 1.3, SpriteDistance * FMath::Tan(FMath::DegreesToRadians((double)PlanetMinApparentDeg) * 0.5) * 2.0);
+		L.DiscFraction = bDisc ? (float)(DiscWidth / L.Width) : 0.f;
+		L.DiscFill = bDisc ? 1.f : 0.f;
+		L.DiscIntensity = PlanetDiscIntensity * (float)Lit * Fade;
+		L.DiscLimbDarkening = 0.6f;
+		L.StarColor = C;
+		L.CoronaColor = C;
+		L.Falloff = 3.f;
+		L.Intensity = (bDisc ? 0.15f * PlanetDiscIntensity : PlanetPointIntensity) * (float)FMath::Max(Lit, 0.15) * Fade;
+	}
+}
+
 void UDistantStarsComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	FSlonkScopeTimer SlonkTimer_(TEXT("TickComponent DistantStarsComponent"));
@@ -101,153 +221,33 @@ void UDistantStarsComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 		SetWorldRotation(FRotator::ZeroRotator);
 	}
 
-	const FVector Here = GetComponentLocation();
-	int32 Used = 0;
-	for (const TWeakObjectPtr<AStarBody>& Weak : Stars)
+	DescribeSky(GetComponentLocation(), false, Looks);
+	for (int32 i = 0; i < Looks.Num(); ++i)
 	{
-		const AStarBody* Star = Weak.Get();
-		if (!Star)
-		{
-			continue;
-		}
-		const FVector To = Star->GetActorLocation() - Here;
-		const double Dist = To.Size();
-		if (Dist <= AStarBody::GlowHandStartCm || Dist < 1.0)
-		{
-			continue;
-		}
-		const FVector Dir = To / Dist;
-		UStaticMeshComponent* Sprite = EnsureSprite(Used);
-		UMaterialInstanceDynamic* Mid = SpriteMIDs[Used];
-		++Used;
-
-		// True angular diameter of the photosphere, projected onto the sprite distance.
-		const double StarRadius = Star->GetRadiusCm();
-		// True to size, colour and brightness where it takes over from the star itself; the far look further out.
-		const double Blend = AStarBody::FarLookBlend(Dist, StarRadius, ScaleFullDistance);
-		const double SizeScale = FMath::Lerp(1.0, (double)ApparentSizeScale, Blend);
-		const double DiscWidth = 2.0 * StarRadius / Dist * SpriteDistance * SizeScale;
-		const double FarRatio = FMath::Clamp(FarDimStartCm / Dist, 0.0, 1.0);
-		const double FarGlow = FMath::Pow(FarRatio, (double)FarDimIntensityExp);
-		const double FarSize = FMath::Clamp(FMath::Pow(FarRatio, 0.25), 0.25, 1.0);
-		// A far star is a point: its colour is the photosphere's, not the corona's.
-		const FLinearColor FarColor = FMath::Lerp(Star->StarColor, Star->CoronaColor, (float)FarRatio);
-		const double Width = FMath::Max(DiscWidth * (1.0 + GlowRadii), SpriteDistance * (double)MinAngularSize * FarSize);
-
-		Sprite->SetRelativeLocation(Dir * SpriteDistance);
+		const FDistantLook& L = Looks[i];
+		UStaticMeshComponent* Sprite = EnsureSprite(i);
+		UMaterialInstanceDynamic* Mid = SpriteMIDs[i];
+		Sprite->SetRelativeLocation(L.Dir * SpriteDistance);
 		// The engine plane faces +Z; point it back at the viewer.
-		Sprite->SetWorldRotation(FRotationMatrix::MakeFromZ(-Dir).Rotator());
-		Sprite->SetWorldScale3D(FVector(Width / 100.0));
+		Sprite->SetWorldRotation(FRotationMatrix::MakeFromZ(-L.Dir).Rotator());
+		Sprite->SetWorldScale3D(FVector(L.Width / 100.0));
 		if (!Sprite->IsVisible())
 		{
 			Sprite->SetVisibility(true);
 		}
 		if (Mid)
 		{
-			Mid->SetScalarParameterValue(TEXT("DiscFraction"), (float)(DiscWidth / Width));
-			// The disc: none while the body is drawn in front of this plane, then faded in over it; in the body's colour
-			// (its material deepens it) and brightness at the hand-over, the far look's past it.
-			const float B = (float)Blend;
-			Mid->SetScalarParameterValue(TEXT("DiscFill"), AStarBody::FarDiscWeight(Dist, StarRadius));
-			Mid->SetScalarParameterValue(TEXT("DiscIntensity"), Star->Intensity * FMath::Lerp(AStarBody::BodyDiscScale * AStarBody::HandBodyGain, 1.f, B));
-			Mid->SetScalarParameterValue(TEXT("DiscLimbDarkening"), Star->LimbDarkening);
-			const FLinearColor Deep(FMath::Pow(FMath::Clamp(Star->StarColor.R, 0.f, 1.f), 2.2f), FMath::Pow(FMath::Clamp(Star->StarColor.G, 0.f, 1.f), 2.2f), FMath::Pow(FMath::Clamp(Star->StarColor.B, 0.f, 1.f), 2.2f));
-			Mid->SetVectorParameterValue(TEXT("StarColor"), FMath::Lerp(Deep, Star->StarColor, B));
-			Mid->SetVectorParameterValue(TEXT("CoronaColor"), FarColor);
-			Mid->SetScalarParameterValue(TEXT("Falloff"), Star->CoronaFalloff);
-			Mid->SetScalarParameterValue(TEXT("Intensity"), Star->CoronaIntensity * GlowIntensityScale * (float)FarGlow * AStarBody::FarGlowWeight(Dist));
+			Mid->SetScalarParameterValue(TEXT("DiscFraction"), L.DiscFraction);
+			Mid->SetScalarParameterValue(TEXT("DiscFill"), L.DiscFill);
+			Mid->SetScalarParameterValue(TEXT("DiscIntensity"), L.DiscIntensity);
+			Mid->SetScalarParameterValue(TEXT("DiscLimbDarkening"), L.DiscLimbDarkening);
+			Mid->SetVectorParameterValue(TEXT("StarColor"), L.StarColor);
+			Mid->SetVectorParameterValue(TEXT("CoronaColor"), L.CoronaColor);
+			Mid->SetScalarParameterValue(TEXT("Falloff"), L.Falloff);
+			Mid->SetScalarParameterValue(TEXT("Intensity"), L.Intensity);
 		}
 	}
-	// Nebulae: a soft glow in the cloud's own colours at its true angular size (the glow reaching about the cloud's
-	// edge; never under NebulaMinApparentDeg, a smudge of a few pixels), brightening out of nothing as it grows past
-	// NebulaMinAngularDeg rather than switching on. Inside the render horizon the volume is drawn too, and the
-	// sprite gives way to it over the next doubling of the cloud's size, so the two are never different sizes and
-	// never both at full strength.
-	for (const TWeakObjectPtr<ANebula>& Weak : Nebulae)
-	{
-		const ANebula* Neb = Weak.Get();
-		if (!Neb) { continue; }
-		const FVector To = Neb->GetActorLocation() - Here;
-		const double Dist = To.Size();
-		const double R = Neb->GetRadiusCm();
-		if (Dist < 1.0) { continue; }
-		const double AngDeg = FMath::RadiansToDegrees(2.0 * FMath::Atan(R / Dist));
-		if (AngDeg < NebulaMinAngularDeg) { continue; }
-		// The cloud's size where the volume comes on (the horizon), and the hand-over from there.
-		const float HorizonDeg = (float)FMath::RadiansToDegrees(2.0 * FMath::Atan(R / SlonkMaterials::RenderHorizonCm));
-		const float Appear = FMath::SmoothStep(NebulaMinAngularDeg, NebulaMinAngularDeg * 3.f, (float)AngDeg);
-		const float Handover = Dist >= SlonkMaterials::RenderHorizonCm ? 1.f : 1.f - FMath::SmoothStep(HorizonDeg, HorizonDeg * 2.f, (float)AngDeg);
-		const float Fade = Appear * Handover;
-		if (Fade <= 0.001f) { continue; }
-		const FVector Dir = To / Dist;
-		UStaticMeshComponent* Sprite = EnsureSprite(Used);
-		UMaterialInstanceDynamic* Mid = SpriteMIDs[Used];
-		++Used;
-		const double Width = SpriteDistance * FMath::Tan(FMath::DegreesToRadians(FMath::Max(AngDeg, (double)NebulaMinApparentDeg)) * 0.5) * 2.0 * 1.6;
-		Sprite->SetRelativeLocation(Dir * SpriteDistance);
-		Sprite->SetWorldRotation(FRotationMatrix::MakeFromZ(-Dir).Rotator());
-		Sprite->SetWorldScale3D(FVector(Width / 100.0));
-		if (!Sprite->IsVisible()) { Sprite->SetVisibility(true); }
-		if (Mid)
-		{
-			const FLinearColor C = (Neb->ColorA + Neb->ColorB) * 0.25f + Neb->EmissiveColor * 0.5f;
-			Mid->SetScalarParameterValue(TEXT("DiscFraction"), 0.f);
-			Mid->SetScalarParameterValue(TEXT("DiscFill"), 0.f);
-			Mid->SetScalarParameterValue(TEXT("DiscIntensity"), 0.f);
-			Mid->SetVectorParameterValue(TEXT("StarColor"), C);
-			Mid->SetVectorParameterValue(TEXT("CoronaColor"), C);
-			Mid->SetScalarParameterValue(TEXT("Falloff"), 2.f);
-			Mid->SetScalarParameterValue(TEXT("Intensity"), Neb->Brightness * Neb->Emission * NebulaGlowScale * Fade);
-		}
-	}
-	// Planets and moons beyond the horizon: a point of light, then a lit disc at the true angular size, in the
-	// world's own colours, bright by how much of the lit half faces us. Inside the horizon the mesh is drawn
-	// and the sprite fades out as it grows past a few pixels.
-	const FVector SunHere = Stars.Num() > 0 && Stars[0].IsValid() ? Stars[0]->GetActorLocation() : FVector::ZeroVector;
-	for (const TWeakObjectPtr<APlanetBody>& Weak : Planets)
-	{
-		const APlanetBody* Pl = Weak.Get();
-		if (!Pl) { continue; }
-		const FVector To = Pl->GetActorLocation() - Here;
-		const double Dist = To.Size();
-		if (Dist < 1.0) { continue; }
-		const FVector Dir = To / Dist;
-		const double AngDeg = FMath::RadiansToDegrees(2.0 * FMath::Atan(Pl->GetRadiusCm() / Dist));
-		if (FMath::Square(Pl->GetRadiusCm() / Dist) < PlanetMinApparentArea) { continue; }
-		// Full beyond the horizon (nothing else is drawn there); inside it the sprite fades as the mesh grows
-		// from a few pixels to a readable disc.
-		const float Fade = Dist >= SlonkMaterials::RenderHorizonCm ? 1.f : 1.f - FMath::SmoothStep(PlanetMinApparentDeg, PlanetMinApparentDeg * 2.5f, (float)AngDeg);
-		if (Fade <= 0.001f) { continue; }
-		const bool bDisc = AngDeg >= PlanetDiscMinDeg;
-		// The lit fraction facing us: the phase from the sun's and our bearings at the planet.
-		const FVector ToSun = (SunHere - Pl->GetActorLocation()).GetSafeNormal();
-		const double Lit = 0.5 + 0.5 * FVector::DotProduct(ToSun, -Dir);
-		const FPlanetStyle& St = Pl->Style;
-		FLinearColor C = FMath::Lerp(St.LandColor, St.OceanColor, FMath::Clamp(St.SeaLevel, 0.f, 1.f));
-		if (St.bClouds) { C = FMath::Lerp(C, St.CloudColor, St.CloudCoverage * 0.5f); }
-		if (St.bAtmosphere) { C = FMath::Lerp(C, St.AtmosphereColor, 0.15f); }
-		UStaticMeshComponent* Sprite = EnsureSprite(Used);
-		UMaterialInstanceDynamic* Mid = SpriteMIDs[Used];
-		++Used;
-		const double DiscWidth = SpriteDistance * FMath::Tan(FMath::DegreesToRadians(AngDeg) * 0.5) * 2.0;
-		const double Width = FMath::Max(DiscWidth * 1.3, SpriteDistance * FMath::Tan(FMath::DegreesToRadians((double)PlanetMinApparentDeg) * 0.5) * 2.0);
-		Sprite->SetRelativeLocation(Dir * SpriteDistance);
-		Sprite->SetWorldRotation(FRotationMatrix::MakeFromZ(-Dir).Rotator());
-		Sprite->SetWorldScale3D(FVector(Width / 100.0));
-		if (!Sprite->IsVisible()) { Sprite->SetVisibility(true); }
-		if (Mid)
-		{
-			Mid->SetScalarParameterValue(TEXT("DiscFraction"), bDisc ? (float)(DiscWidth / Width) : 0.f);
-			Mid->SetScalarParameterValue(TEXT("DiscFill"), bDisc ? 1.f : 0.f);
-			Mid->SetScalarParameterValue(TEXT("DiscIntensity"), PlanetDiscIntensity * (float)Lit * Fade);
-			Mid->SetScalarParameterValue(TEXT("DiscLimbDarkening"), 0.6f);
-			Mid->SetVectorParameterValue(TEXT("StarColor"), C);
-			Mid->SetVectorParameterValue(TEXT("CoronaColor"), C);
-			Mid->SetScalarParameterValue(TEXT("Falloff"), 3.f);
-			Mid->SetScalarParameterValue(TEXT("Intensity"), (bDisc ? 0.15f * PlanetDiscIntensity : PlanetPointIntensity) * (float)FMath::Max(Lit, 0.15) * Fade);
-		}
-	}
-	for (int32 i = Used; i < Sprites.Num(); ++i)
+	for (int32 i = Looks.Num(); i < Sprites.Num(); ++i)
 	{
 		if (Sprites[i] && Sprites[i]->IsVisible())
 		{

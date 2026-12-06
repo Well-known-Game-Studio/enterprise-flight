@@ -15,6 +15,22 @@ class UStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 
+/** How one far thing looks from a viewpoint, as a glow sprite draws it (M_StarGlow's far look): its bearing, the sprite's
+ *  width at SpriteDistance (cm), and the glow's parameters. */
+struct FDistantLook
+{
+	FVector Dir = FVector::ForwardVector;
+	double Width = 0.0;
+	float DiscFraction = 0.f;
+	float DiscFill = 0.f;
+	float DiscIntensity = 0.f;
+	float DiscLimbDarkening = 0.f;
+	float Falloff = 2.f;
+	float Intensity = 0.f;
+	FLinearColor StarColor = FLinearColor::White;
+	FLinearColor CoronaColor = FLinearColor::White;
+};
+
 /**
  * Attach to the player ship (absolute rotation, so children sit on world axes). Each tick it finds
  * every AStarBody further away than AStarBody::GlowHandStartCm and places a camera-facing
@@ -103,9 +119,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Distant Stars")
 	float FarDimIntensityExp = 0.2f;
 
+	/** The far stars, nebulae and planets as seen from Here (world cm), as the sprites draw them, in the order they
+	 *  are drawn. bSole: nothing else of them is drawn from there (no star body, nebula volume or planet mesh: a
+	 *  wormhole's far mouth), so none is faded for a hand-over and the near ones are kept. Uses the last scan. */
+	void DescribeSky(const FVector& Here, bool bSole, TArray<FDistantLook>& Out) const;
+
 private:
 	void Rescan();
 	UStaticMeshComponent* EnsureSprite(int32 Index);
+	TArray<FDistantLook> Looks;
 
 	UPROPERTY() TObjectPtr<UStaticMesh> PlaneMesh;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Sprites;
