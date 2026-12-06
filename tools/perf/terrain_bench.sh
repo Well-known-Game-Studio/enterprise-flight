@@ -19,7 +19,9 @@
 # Saved/PerfBench/<tag>/summary.md. Windows (Git Bash); the game is the editor's -game, as the captures are.
 #
 # The game writes the player's save slots as it runs: they are copied aside first and put back after (any slot the run
-# made is removed), and the run refuses to start while a Slonk editor or game is up (it locks the module's DLL).
+# made is removed), and each run starts with none, so every run flies the same new game (a frontier's stations, a
+# mission's impactors, or what the run before saved, would each change the scene). The run refuses to start while a
+# Slonk editor or game is up (it locks the module's DLL). Only the CSV captures a run makes are taken into its folder.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
@@ -57,8 +59,9 @@ export_timers() {
 # (EXPORT_ONLY=1: export the existing runs' traces again and summarize, flying nothing.)
 if [ "${EXPORT_ONLY:-0}" = 1 ]; then
   for RD in "$OUT"/run*; do export_timers "$RD"; done
-  "$PY" -I "$HERE/summarize.py" "$OUT" ${BASELINE:+--baseline "$BASELINE"} > "$OUT/summary.md" && echo "$TAG: summary in $OUT/summary.md"
-  exit 0
+  "$PY" -I "$HERE/summarize.py" "$OUT" ${BASELINE:+--baseline "$BASELINE"} > "$OUT/summary.md"
+  RC=$?; [ "$RC" = 0 ] && echo "$TAG: summary in $OUT/summary.md" || echo "$TAG: the summary failed ($RC)"
+  exit "$RC"
 fi
 
 if powershell -NoProfile -Command "if (Get-CimInstance Win32_Process -Filter \"Name = 'UnrealEditor.exe'\" | Where-Object { \$_.CommandLine -like '*Slonk.uproject*' }) { exit 1 }"; then :; else
@@ -87,6 +90,8 @@ rm -rf "$OUT"/run*
 MISSING=0
 for ((r = 1; r <= RUNS; r++)); do
   RD="$OUT/run$r"; rm -rf "$RD"; mkdir -p "$RD"
+  # (No save slots: a new game each run. The player's are in $BK, put back on the way out.)
+  rm -f "$SG"/*.sav
   # The flight, with the A/B's commands first, the report into the run's directory and, without CSV, no capture.
   {
     echo "wait 2"
@@ -106,17 +111,22 @@ for ((r = 1; r <= RUNS; r++)); do
   # (No gpu channel: Insights 5.8's analysis crashed on this flight's GPU timestamps. The CSV capture has every GPU pass.)
   [ "$TRACE" != 0 ] && ARGS+=(-trace=cpu,frame,region,counters "-tracefile=$(win "$RD/flight.utrace")")
   [ "$CSV" != 0 ] && ARGS+=(-csvGpuStats)
-  rm -f "$U/Saved/Profiling/CSV"/*.csv 2>/dev/null
+  # (The CSV captures already there, left where they are: only those this run makes are taken.)
+  CSVDIR="$U/Saved/Profiling/CSV"; mkdir -p "$CSVDIR"
+  BEFORE=$(ls "$CSVDIR"/*.csv 2>/dev/null)
   echo "$TAG run $r: flying ($MODE)"
   START=$(date +%s)
   timeout 1500 "$EDITOR" "$(win "$PROJ")" "${ARGS[@]}" > /dev/null 2>&1
   echo "$TAG run $r: game exit $? after $(( $(date +%s) - START )) s"
   cp "$U/Saved/Logs/PerfBench_${TAG}_$r.log" "$RD/game.log" 2>/dev/null
-  mv "$U/Saved/Profiling/CSV"/*.csv "$RD/" 2>/dev/null
+  for f in "$CSVDIR"/*.csv; do [ -e "$f" ] || continue; grep -qxF "$f" <<< "$BEFORE" || mv "$f" "$RD/"; done
   [ -f "$RD/report.json" ] || { echo "$TAG run $r: NO REPORT (see $RD/game.log)"; MISSING=$((MISSING + 1)); }
   [ "$TRACE" != 0 ] && export_timers "$RD"
 done
 
-"$PY" -I "$HERE/summarize.py" "$OUT" ${BASELINE:+--baseline "$BASELINE"} > "$OUT/summary.md" && echo "$TAG: summary in $OUT/summary.md"
-# (A run that wrote no report fails the whole: its flight crashed or ran out of time.)
+"$PY" -I "$HERE/summarize.py" "$OUT" ${BASELINE:+--baseline "$BASELINE"} > "$OUT/summary.md"
+SUMRC=$?
+[ "$SUMRC" = 0 ] && echo "$TAG: summary in $OUT/summary.md" || echo "$TAG: the summary failed ($SUMRC)"
+# (A run that wrote no report fails the whole: its flight crashed or ran out of time. So does a summary that failed.)
 [ "$MISSING" = 0 ] || { echo "$TAG: $MISSING of $RUNS runs wrote no report"; exit 5; }
+[ "$SUMRC" = 0 ] || exit 6

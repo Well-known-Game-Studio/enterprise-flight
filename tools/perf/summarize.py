@@ -37,9 +37,9 @@ ROWS = [
     ("Chunks built", "Terrain.Build.ms", "count", ""),
     ("Build (worker, each)", "Terrain.Build.ms", "median", "ms"),
     ("Build p95", "Terrain.Build.ms", "p95", "ms"),
-    ("Asked to landed", "Terrain.Latency.ms", "median", "ms"),
-    ("Asked to landed p95", "Terrain.Latency.ms", "p95", "ms"),
-    ("Asked to landed max", "Terrain.Latency.ms", "max", "ms"),
+    ("Asked to applied", "Terrain.Latency.ms", "median", "ms"),
+    ("Asked to applied p95", "Terrain.Latency.ms", "p95", "ms"),
+    ("Asked to applied max", "Terrain.Latency.ms", "max", "ms"),
     ("  waiting for a launch slot", "Terrain.QueueWait.ms", "median", "ms"),
     ("  waiting for a launch slot p95", "Terrain.QueueWait.ms", "p95", "ms"),
     ("  waiting for a worker", "Terrain.WorkerWait.ms", "median", "ms"),
@@ -223,11 +223,11 @@ def load_caps(bench):
 
 
 def timers(bench, prefix, phase, top):
-    """The trace's timers in a phase, the median over runs of each one's total inclusive time (ms): the top ones."""
+    """The trace's timers in a phase, the median over runs of each one's total inclusive time (ms): the top ones. A timer
+    a run's export lacks ran no time in it: counted as 0 there, so the median is over every run read."""
     per = {}
     nruns = 0
-    for path in glob.glob(os.path.join(bench, "run*", f"{prefix}_{phase}.csv")):
-        nruns += 1
+    for path in sorted(glob.glob(os.path.join(bench, "run*", f"{prefix}_{phase}.csv"))):
         with open(path, encoding="utf-8-sig", newline="") as f:
             rows = list(csv.DictReader(f))
         if not rows:
@@ -238,15 +238,20 @@ def timers(bench, prefix, phase, top):
         count = next((c for c in cols if c.lower() in ("count", "instancecount")), None)
         if not name or not incl:
             continue
+        nruns += 1
+        for vs in per.values():
+            vs.append(None)
         for row in rows:
             try:
                 t = float(row[incl])
             except (TypeError, ValueError):
                 continue
-            # Insights writes seconds.
-            per.setdefault(row[name], []).append((t * 1000.0, float(row[count]) if count and row.get(count) else 0.0))
+            # Insights writes seconds. (Each timer a slot a run: a run before that lacked it, 0.)
+            vs = per.setdefault(row[name], [None] * nruns)
+            vs[nruns - 1] = (t * 1000.0, float(row[count]) if count and row.get(count) else 0.0)
     if not per:
         return None
+    per = {n: [v if v is not None else (0.0, 0.0) for v in vs] for n, vs in per.items()}
     out = [(n, statistics.median(v[0] for v in vs), statistics.median(v[1] for v in vs)) for n, vs in per.items()]
     out.sort(key=lambda x: -x[1])
     return out[:top], nruns
@@ -302,7 +307,7 @@ def main():
         ds = depths(runs, ph)
         if ds:
             print("\nBuilds by depth (build and wait in ms; the stages' columns are the mean build's ms in each):\n")
-            print("| depth | builds | build median | build p95 | asked to landed median | p95 | " + " | ".join(STAGES) + " |")
+            print("| depth | builds | build median | build p95 | asked to applied median | p95 | " + " | ".join(STAGES) + " |")
             print("|---" * (6 + len(STAGES)) + "|")
             for d in ds:
                 cells = [str(int(d)), fmt(figure(runs, ph, "Terrain.Build.ms.D" + d, "count")),
