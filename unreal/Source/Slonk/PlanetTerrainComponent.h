@@ -269,8 +269,10 @@ private:
 		UDynamicMeshComponent* Mesh = nullptr;
 		bool bReady = false;
 		bool bBuilding = false;
-		/** The last update chose to show it, whether or not the terrain is shown (GetChosenChunks). */
+		/** The last update chose to show it, whether or not the terrain is shown (GetChosenChunks): the update's stamp, so a
+		 *  node hidden by any other path (parked, freed, culled) since is not counted. */
 		bool bChosen = false;
+		uint32 ChosenStamp = 0;
 		/** For the benchmark flights: the last update that asked for its build, when the run of updates asking for it
 		 *  began (FPlatformTime seconds; negative while none is asking), and when its build was launched. */
 		uint32 LastRequested = 0;

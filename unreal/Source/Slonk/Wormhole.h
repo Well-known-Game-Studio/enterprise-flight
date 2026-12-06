@@ -111,6 +111,8 @@ struct SLONK_API FWormholeTables
 	static constexpr int32 NS = 64;
 	static constexpr int32 NZ = 64;
 	TArray<float> G, H, F;
+	/** How H's bending falls off past its table, as B to this power: 1 for Dneg (a lensing mass's), 2 for Ellis's. */
+	double HTailPower = 1.0;
 
 	/** Fills the tables for a shape (on as many workers as there are). */
 	void Build(const FWormholeMetric& W);

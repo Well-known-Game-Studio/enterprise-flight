@@ -236,7 +236,8 @@ namespace
 	{
 		FRandomStream Rng(5519);
 		const FVector Lean(Rng.FRandRange(-2.f, 2.f), Rng.FRandRange(-2.f, 2.f), 0.0);
-		const TArray<FVector> Trunk = { FVector(0.0, 0.0, 20.0), FVector(0.0, 0.0, 36.0) + Lean * 0.5, FVector(0.0, 0.0, 52.0) + Lean };
+		// (Without its roots, the simplest, the trunk stands on the ground itself.)
+		const TArray<FVector> Trunk = { FVector(0.0, 0.0, Lod >= 2 ? 0.0 : 20.0), FVector(0.0, 0.0, 36.0) + Lean * 0.5, FVector(0.0, 0.0, 52.0) + Lean };
 		B.Tube(Trunk, { 3.0, 2.6, 2.1 }, Lod == 0 ? 5 : (Lod == 1 ? 4 : 3), 0.0, 0.15, 0.f);
 		// The prop roots: from the trunk's foot and a little up it, arching out and down to the ground.
 		const int32 Roots = Lod == 0 ? 6 : (Lod == 1 ? 4 : 0);

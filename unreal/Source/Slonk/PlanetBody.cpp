@@ -2220,6 +2220,7 @@ FPlanetTerrainParams APlanetBody::MakeTerrainParams() const
 		const FPlanetCirculation C = GetCirculation();
 		P.WindCells = C.Cells;
 		P.WindSense = C.SpinSense;
+		P.bRainWinds = true;
 	}
 	// Its land eroded finer than the model's cells, in tiles made as the ground near the view needs them (LandDetail.h),
 	// while its model is had: one set for the land it is made over.
@@ -2239,7 +2240,8 @@ void APlanetBody::UpdateLandModel()
 	if (PC) { FRotator ViewRot; PC->GetPlayerViewPoint(ViewLoc, ViewRot); }
 	// (Out of sight but about to be seen from close by, through a wormhole: made for that view.)
 	FVector Awaited;
-	if (PC && AwaitedViewFor(Awaited)) { ViewLoc = Awaited; }
+	const bool bAwaited = PC && AwaitedViewFor(Awaited);
+	if (bAwaited) { ViewLoc = Awaited; }
 	const double Radii = PC ? FVector::Dist(ViewLoc, GetActorLocation()) / FMath::Max((double)GetRadiusCm(), 1.0) : 1.0e9;
 	const bool bSync = CVarLandSync.GetValueOnGameThread() != 0;
 	// A model made: the land is worn from now on, everything that reads it reading it worn (the chunks and the towns
@@ -2249,7 +2251,8 @@ void APlanetBody::UpdateLandModel()
 	if (LandFuture.IsValid() && LandFuture.IsReady())
 	{
 		bool bHold = false;
-		if (!bSync && PC && Radii < 2.0)
+		// (Not for an awaited view: nothing stands on a world out of sight, and its model should be taken up before arrival.)
+		if (!bSync && PC && !bAwaited && Radii < 2.0)
 		{
 			const FVector Local = Body ? Body->GetComponentTransform().InverseTransformPosition(ViewLoc) * Body->GetComponentScale() : ViewLoc - GetActorLocation();
 			const double AboveCm = Local.Size() - GetRadiusCm() - SlonkTerrain::SurfaceHeightCm(TerrainParams, Local.GetSafeNormal());

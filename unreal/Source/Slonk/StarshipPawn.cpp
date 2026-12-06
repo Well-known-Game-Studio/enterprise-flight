@@ -2564,7 +2564,11 @@ void AStarshipPawn::ProcessDebugCommand()
 		else if (ArgStr(1) == TEXT("report"))
 		{
 			SlonkPerf::EndPhase();
-			SlonkPerf::WriteReport(Args.IsValidIndex(2) ? Args[2] : FPaths::ProjectSavedDir() / TEXT("Profiling/SlonkPerf/report.json"));
+			// (The file is the rest of the command, spaces and all: a path the words were split on would be cut short.)
+			const FString Line = Cmd.TrimStartAndEnd();
+			const int32 At = Line.Find(TEXT("report"));
+			const FString File = At >= 0 ? Line.Mid(At + 6).TrimStartAndEnd().TrimQuotes() : FString();
+			SlonkPerf::WriteReport(!File.IsEmpty() ? File : FPaths::ProjectSavedDir() / TEXT("Profiling/SlonkPerf/report.json"));
 		}
 		else if (ArgStr(1) == TEXT("reset")) { SlonkPerf::Reset(); }
 		else { UE_LOG(LogTemp, Warning, TEXT("perf begin <phase> | perf end | perf report [file] | perf reset")); }
@@ -2599,14 +2603,17 @@ void AStarshipPawn::ProcessDebugCommand()
 		if (Sub == TEXT("spawn"))
 		{
 			AWormholeMouth::RemoveAll(GetWorld());
-			const double RhoCm = FMath::Max(Arg(2, 50.f), 0.01f) * 1.0e5;
-			const FWormholeMetric Shape = FWormholeMetric::Dneg(FMath::Max(Arg(3, 0.01f), 0.f), FMath::Max(Arg(4, 0.05f), 1.0e-4f));
-			const FVector AWorld = GetActorLocation() + GetActorForwardVector() * RhoCm * Arg(5, 25.f);
+			// (The destination first: the shape's numbers are those before it, each left at its default when not given.)
+			int32 LyAt = INDEX_NONE, ToAt = INDEX_NONE;
+			for (int32 i = 2; i < Args.Num(); ++i) { if (ArgStr(i) == TEXT("ly") && LyAt == INDEX_NONE) { LyAt = i; } if (ArgStr(i) == TEXT("to") && ToAt == INDEX_NONE) { ToAt = i; } }
+			const int32 ShapeEnd = FMath::Min(LyAt == INDEX_NONE ? Args.Num() : LyAt, ToAt == INDEX_NONE ? Args.Num() : ToAt);
+			auto ShapeArg = [&](int32 i, float Default) { return i < ShapeEnd ? Arg(i, Default) : Default; };
+			const double RhoCm = FMath::Max(ShapeArg(2, 50.f), 0.01f) * 1.0e5;
+			const FWormholeMetric Shape = FWormholeMetric::Dneg(FMath::Max(ShapeArg(3, 0.01f), 0.f), FMath::Max(ShapeArg(4, 0.05f), 1.0e-4f));
+			const FVector AWorld = GetActorLocation() + GetActorForwardVector() * RhoCm * ShapeArg(5, 25.f);
 			FVector BWorld = FVector::ZeroVector;
 			bool bPlaced = false;
 			constexpr double AuCm = 1.495978707e13, LyCm = 9.4607e17;
-			int32 LyAt = INDEX_NONE, ToAt = INDEX_NONE;
-			for (int32 i = 2; i < Args.Num(); ++i) { if (ArgStr(i) == TEXT("ly")) { LyAt = i; } if (ArgStr(i) == TEXT("to")) { ToAt = i; } }
 			if (LyAt != INDEX_NONE)
 			{
 				BWorld = AWorld + FVector(Arg(LyAt + 1, 0.f), Arg(LyAt + 2, 0.f), Arg(LyAt + 3, 10.f)) * LyCm;
@@ -2689,6 +2696,10 @@ void AStarshipPawn::ProcessDebugCommand()
 		{
 			for (AWormholeMouth* M : Mouths) { M->bTestSky = ArgStr(2) == TEXT("test"); }
 		}
+		else if (Sub == TEXT("ride") && MouthA && !MouthA->CanRide())
+		{
+			UE_LOG(LogTemp, Warning, TEXT("Wormhole ride: no view from inside (M_PP_Wormhole was not found)"));
+		}
 		else if (Sub == TEXT("ride") && MouthA)
 		{
 			// wormhole ride <L> | ride <L from> <L to> <seconds> | ride off: the view from inside (stage 3, nothing moves):
@@ -2732,17 +2743,20 @@ void AStarshipPawn::ProcessDebugCommand()
 			// (40, out of reach) from A on the side away from B, that many degrees off the line, its nose on a line past A's
 			// centre at b throat radii (0: through the middle), coasting at that speed, the throttle held to it. (from b:
 			// from B's side, back through to A.)
-			const double SpeedCm = FMath::Max(Arg(2, 10.f), 0.001f) * 1.0e5;
 			const bool bFromB = Args.Num() >= 2 && ArgStr(Args.Num() - 1) == TEXT("b") && ArgStr(Args.Num() - 2) == TEXT("from");
+			// (Its numbers only those before "from b", each left at its default when not given.)
+			const int32 FlyEnd = bFromB ? Args.Num() - 2 : Args.Num();
+			auto FlyArg = [&](int32 i, float Default) { return i < FlyEnd ? Arg(i, Default) : Default; };
+			const double SpeedCm = FMath::Max(FlyArg(2, 10.f), 0.001f) * 1.0e5;
 			const AWormholeMouth* At = bFromB ? MouthA->Twin.Get() : MouthA;
 			const FVector Centre = At->GetActorLocation();
 			const FVector F = (At->Twin->GetActorLocation() - Centre).GetSafeNormal();
 			const FVector Side = FVector::CrossProduct(F, FMath::Abs(F.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector).GetSafeNormal();
-			const FVector Dir = (-F).RotateAngleAxis(Arg(4, 0.f), Side);
-			const FVector Pos = Centre + Dir * MouthA->RhoCm * FMath::Max(Arg(5, 40.f), 1.5f);
+			const FVector Dir = (-F).RotateAngleAxis(FlyArg(4, 0.f), Side);
+			const FVector Pos = Centre + Dir * MouthA->RhoCm * FMath::Max(FlyArg(5, 40.f), 1.5f);
 			const FVector Off = (Side - FVector::DotProduct(Side, Dir) * Dir).GetSafeNormal();
-			const FVector Nose = (Centre + Off * MouthA->RhoCm * Arg(3, 0.f) - Pos).GetSafeNormal();
-			if (WarpDrive && WarpDrive->IsWarpEngaged()) { WarpDrive->DisengageWarp(); }
+			const FVector Nose = (Centre + Off * MouthA->RhoCm * FlyArg(3, 0.f) - Pos).GetSafeNormal();
+			if (WarpDrive && WarpDrive->IsWarpEngaged()) { WarpDrive->AbortWarp(); }
 			AutopilotState = 0;
 			if (Movement)
 			{
@@ -2754,7 +2768,7 @@ void AStarshipPawn::ProcessDebugCommand()
 			SetActorLocationAndRotation(Pos, Nose.ToOrientationQuat(), false, nullptr, ETeleportType::TeleportPhysics);
 			if (Movement) { Movement->Velocity = Nose * SpeedCm; }
 			FreeLookAngles = FVector2D::ZeroVector;
-			UE_LOG(LogTemp, Log, TEXT("Wormhole fly: %.3f km/s from %.1f throat radii off %s, %.1f degrees off the line, aimed %.3f throat radii past its centre"), SpeedCm / 1.0e5, FMath::Max(Arg(5, 40.f), 1.5f), bFromB ? TEXT("B") : TEXT("A"), Arg(4, 0.f), Arg(3, 0.f));
+			UE_LOG(LogTemp, Log, TEXT("Wormhole fly: %.3f km/s from %.1f throat radii off %s, %.1f degrees off the line, aimed %.3f throat radii past its centre"), SpeedCm / 1.0e5, FMath::Max(FlyArg(5, 40.f), 1.5f), bFromB ? TEXT("B") : TEXT("A"), FlyArg(4, 0.f), FlyArg(3, 0.f));
 		}
 		else if (Sub == TEXT("transit") && MouthA)
 		{

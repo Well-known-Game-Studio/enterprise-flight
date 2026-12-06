@@ -142,9 +142,9 @@ void AWormholeMouth::MakeTables()
 	GHTex = WhMakeFloatTexture(FWormholeTables::N1, 2, false, GH.GetData(), TEXT("WormholeGH"));
 	FTex = WhMakeFloatTexture(FWormholeTables::NS, FWormholeTables::NZ, false, Tables->F.GetData(), TEXT("WormholeF"));
 	TArray<FLinearColor> Empty;
-	Empty.SetNumZeroed(MaxBright * 3);
-	BrightTex = WhMakeFloatTexture(MaxBright, 3, true, Empty.GetData(), TEXT("WormholeBright"));
-	NearBrightTex = WhMakeFloatTexture(MaxBright, 3, true, Empty.GetData(), TEXT("WormholeNearBright"));
+	Empty.SetNumZeroed(MaxBright * 4);
+	BrightTex = WhMakeFloatTexture(MaxBright, 4, true, Empty.GetData(), TEXT("WormholeBright"));
+	NearBrightTex = WhMakeFloatTexture(MaxBright, 4, true, Empty.GetData(), TEXT("WormholeNearBright"));
 	UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Slonk/Materials/M_Wormhole.M_Wormhole"));
 	if (!Mat)
 	{
@@ -167,6 +167,8 @@ void AWormholeMouth::MakeTables()
 		InsideView->RegisterComponent();
 	}
 	SetScalarAll(TEXT("HalfA"), (float)Shape.HalfLength());
+	// (How H's bending falls off past its table: as the tables were built for this shape.)
+	SetScalarAll(TEXT("HTailPow"), (float)Tables->HTailPower);
 	SetScalarAll(TEXT("LensM"), Shape.Shape == EWormholeShape::Ellis ? -1.f : (float)Shape.M);
 	SetTextureAll(TEXT("GHTable"), GHTex);
 	SetTextureAll(TEXT("FTable"), FTex);
@@ -235,8 +237,11 @@ float AWormholeMouth::FarSeed() const
 	if (!T) { return 0.f; }
 	const FVector Far = T->GetActorLocation();
 	if (FVector::Dist(Far, GetActorLocation()) / WhMouthLyCm < FarSameSkyLy) { return 0.f; }
-	// Its own field: seeded by the region (a thousand light-years a side) the far mouth lies in.
-	const FIntVector Cell((int32)FMath::FloorToDouble(Far.X / (1000.0 * WhMouthLyCm)), (int32)FMath::FloorToDouble(Far.Y / (1000.0 * WhMouthLyCm)), (int32)FMath::FloorToDouble(Far.Z / (1000.0 * WhMouthLyCm)));
+	// Its own field: seeded by the region (a thousand light-years a side) the far mouth lies in, in the universe's own
+	// coordinates (the world's shift as the floating origin rebases, which would change the region and its field).
+	const UFloatingOriginComponent* Origin = ASlonkGameMode::FindFloatingOrigin(GetWorld());
+	const FVector U = Origin ? Origin->WorldToUniverse(Far) : Far;
+	const FIntVector Cell((int32)FMath::FloorToDouble(U.X / (1000.0 * WhMouthLyCm)), (int32)FMath::FloorToDouble(U.Y / (1000.0 * WhMouthLyCm)), (int32)FMath::FloorToDouble(U.Z / (1000.0 * WhMouthLyCm)));
 	return (float)(1 + (GetTypeHash(Cell) % 9973u));
 }
 
@@ -265,7 +270,7 @@ int32 AWormholeMouth::PackBright(TArray<FDistantLook>& Looks, UTexture2D* Tex, c
 	// Three texels each: its bearing and the disc's angular radius; the disc's light and the glow's angular radius; the
 	// glow's light and its falloff.
 	TSharedRef<TArray<FLinearColor>, ESPMode::ThreadSafe> Px = MakeShared<TArray<FLinearColor>, ESPMode::ThreadSafe>();
-	Px->SetNumZeroed(MaxBright * 3);
+	Px->SetNumZeroed(MaxBright * 4);
 	for (int32 I = 0; I < Looks.Num(); ++I)
 	{
 		const FDistantLook& L = Looks[I];
@@ -276,8 +281,10 @@ int32 AWormholeMouth::PackBright(TArray<FDistantLook>& Looks, UTexture2D* Tex, c
 		(*Px)[MaxBright + I] = FLinearColor(DC.R, DC.G, DC.B, (float)Glow);
 		const FLinearColor GC = L.CoronaColor * L.Intensity;
 		(*Px)[2 * MaxBright + I] = FLinearColor(GC.R, GC.G, GC.B, L.Falloff);
+		// (And how much its disc darkens to its limb, its own, as M_StarGlow draws it.)
+		(*Px)[3 * MaxBright + I] = FLinearColor(L.DiscLimbDarkening, 0.f, 0.f, 0.f);
 	}
-	FUpdateTextureRegion2D* Region = new FUpdateTextureRegion2D(0, 0, 0, 0, MaxBright, 3);
+	FUpdateTextureRegion2D* Region = new FUpdateTextureRegion2D(0, 0, 0, 0, MaxBright, 4);
 	Tex->UpdateTextureRegions(0, 1, Region, MaxBright * sizeof(FLinearColor), sizeof(FLinearColor), (uint8*)Px->GetData(),
 		[Px](uint8*, const FUpdateTextureRegion2D* R) { delete R; });
 	return Looks.Num();
@@ -289,7 +296,9 @@ void AWormholeMouth::FindBright(UDistantStarsComponent* Sky)
 	if (!Sky || !T) { return; }
 	// The far side's, from the other mouth, where nothing of them is drawn; this side's as the player sees them here.
 	// (With worlds set out in the staging area, the sprites leave those within the horizon to them, as here.)
-	Sky->DescribeSky(T->GetActorLocation(), Staged.Num() == 0, FarLooks);
+	// (Its stars and nebulae drawn from the list whatever is staged, the far capture holding no star bodies or nebula
+	// volumes; its planets handed over to their meshes only where they are staged.)
+	Sky->DescribeSky(T->GetActorLocation(), true, Staged.Num() == 0, FarLooks);
 	Sky->DescribeSky(GetActorLocation(), false, NearLooks);
 	const int32 NFar = PackBright(FarLooks, BrightTex, Sky);
 	const int32 NNear = PackBright(NearLooks, NearBrightTex, Sky);
@@ -380,8 +389,11 @@ void AWormholeMouth::StageWorld(const APlanetBody* World, const FVector& TwinLoc
 	};
 	// The ground as its terrain chose it for the view from the far mouth, where it has (a world made ready for that view,
 	// APlanetBody::SetAwaitedView); else the generated far sphere (a unit sphere scaled up), else its static placeholder.
+	// (Only where they were chosen for the view from the far mouth: a world beyond the horizon, made ready for that view. A
+	// world within it has its ground chosen for the player's camera, which may see another side of it: its far sphere then.)
 	TArray<UDynamicMeshComponent*> Chunks;
-	if (World->HasTerrain() && World->Terrain) { World->Terrain->GetChosenChunks(Chunks); }
+	const bool bAwaitedHere = World->IsBeyondHorizon() && Twin.IsValid() && APlanetBody::GetAwaitedView() == Twin.Get();
+	if (bAwaitedHere && World->HasTerrain() && World->Terrain) { World->Terrain->GetChosenChunks(Chunks); }
 	for (UDynamicMeshComponent* C : Chunks) { StageChunk(C, WorldTM, StagedTM); }
 	const bool bFar = World->FarBody && World->FarBody->GetDynamicMesh() && World->FarBody->GetDynamicMesh()->GetTriangleCount() > 0;
 	if (Chunks.Num() > 0) {}
@@ -403,7 +415,11 @@ void AWormholeMouth::StageWorld(const APlanetBody* World, const FVector& TwinLoc
 
 void AWormholeMouth::UpdateFarStage(float DeltaSeconds, double CamRadii)
 {
-	if (!LensMID || CamRadii > NearCaptureLensRadii * LensRadiusRho) { return; }
+	// (Its light on only while its stage is caught: the other mouth's stage shares its lighting channel, and a directional
+	// light reaches everything on it.)
+	const bool bActive = LensMID && CamRadii <= NearCaptureLensRadii * LensRadiusRho;
+	if (StageLight && StageLight->IsVisible() != bActive) { StageLight->SetVisibility(bActive); }
+	if (!bActive) { return; }
 	FarCaptureTimer -= DeltaSeconds;
 	if (FarCaptureTimer > 0.f) { return; }
 	FarCaptureTimer = FarCaptureInterval;
@@ -460,7 +476,7 @@ void AWormholeMouth::UpdateFarStage(float DeltaSeconds, double CamRadii)
 		StageLight->SetWorldRotation((TwinLoc - Star->GetActorLocation()).GetSafeNormal().Rotation());
 		const ASlonkGameMode* GM = Cast<ASlonkGameMode>(W->GetAuthGameMode());
 		const float Lux = GM ? GM->SunlightLuxAt(Star, TwinLoc) : -1.f;
-		StageLight->SetIntensity(Lux > 0.f ? Lux : 10.f);
+		StageLight->SetIntensity(Lux >= 0.f ? Lux : 10.f);
 		StageLight->SetLightColor(ASlonkGameMode::SunlightColorOf(Star));
 	}
 	if (!FarCapture)
@@ -527,12 +543,21 @@ void AWormholeMouth::Tick(float DeltaSeconds)
 		RideL = FMath::Lerp(RideFrom, RideTo, U * U * (3.0 - 2.0 * U));
 	}
 	// The inside view: a transit's (mouth A sets both mouths' each tick of one), else the ride's.
-	if (bIsA && bInTransit) { UpdateTransitView(); UpdateTransitLight(); }
+	if (bIsA && bInTransit)
+	{
+		// (The ship no longer the player's (stepped out, a shuttle launched) or gone: its transit ends, and with it the view
+		// and the light it was given.)
+		const APlayerController* TPC = W ? W->GetFirstPlayerController() : nullptr;
+		if (!TransitShip.IsValid() || !TPC || TPC->GetPawn() != TransitShip.Get()) { EndTransit(); }
+		else { UpdateTransitView(); UpdateTransitLight(); }
+	}
 	if (!bTransitView) { ApplyInsideView(bRiding, RideL, RideRadial); }
-	UpdateNearCapture(DeltaSeconds, RelCam.Size());
-	UpdateFarStage(DeltaSeconds, RelCam.Size());
+	// (Riding, the view is from inside however far the camera truly is: the captures are kept up for it.)
+	const double CapRadii = bRiding ? 0.0 : RelCam.Size();
+	UpdateNearCapture(DeltaSeconds, CapRadii);
+	UpdateFarStage(DeltaSeconds, CapRadii);
 	// Out of the far stage's range: the far mouth's worlds no longer wait for a view from there.
-	if (RelCam.Size() > NearCaptureLensRadii * LensRadiusRho && !(bIsA && bInTransit) && Twin.IsValid() && APlanetBody::GetAwaitedView() == Twin.Get())
+	if (CapRadii > NearCaptureLensRadii * LensRadiusRho && !(bIsA && bInTransit) && Twin.IsValid() && APlanetBody::GetAwaitedView() == Twin.Get())
 	{
 		APlanetBody::SetAwaitedView(nullptr);
 	}
@@ -648,6 +673,13 @@ bool AWormholeMouth::MoveShip(UStarshipMovementComponent& Move, FVector& Velocit
 		const int32 S = DA <= DB ? 1 : -1;
 		if (FMath::Min(DA, DB) > ReachRadii * RhoCm) { return false; }
 		const FVector Centre = S > 0 ? GetActorLocation() : B->GetActorLocation();
+		// No warp in the wormhole's reach (the tides at warp would tear any hull apart): dropped at once, before it is taken
+		// up, the ship at the impulse speed it asks for rather than this tick's warp speed.
+		if (UWarpDriveComponent* Warp = Ship->FindComponentByClass<UWarpDriveComponent>())
+		{
+			if (Warp->IsWarpEngaged()) { Warp->AbortWarp(); Velocity = Rot.GetForwardVector() * FMath::Max(Move.GetImpulseTargetSpeed(), 0.0); }
+		}
+		Move.SetWarp(false, 0.0);
 		Transit = FWormholeTransit::From(Shape, Glue, S, (Loc - Centre) / RhoCm, Velocity / RhoCm, Rot);
 		WorldSide = S;
 		bInTransit = true;
@@ -658,9 +690,6 @@ bool AWormholeMouth::MoveShip(UStarshipMovementComponent& Move, FVector& Velocit
 		if (const AStarshipPawn* P = Cast<AStarshipPawn>(Ship)) { ShipLengthM = FMath::Max(P->GetShipLengthCm() / 100.0, 1.0); }
 		StarOfA = WhNearestStar(World, GetActorLocation());
 		StarOfB = WhNearestStar(World, B->GetActorLocation());
-		// No warp in the wormhole's reach: the tides at warp would tear any hull apart.
-		if (UWarpDriveComponent* Warp = Ship->FindComponentByClass<UWarpDriveComponent>()) { if (Warp->IsWarpEngaged()) { Warp->DisengageWarp(); } }
-		Move.SetWarp(false, 0.0);
 		// The far side's system made now, before the ship gets there: through the wormhole it is already near it; and its
 		// worlds about the far mouth make their land and ground for the view from there, out of sight, ready for it.
 		const FVector FarLoc = S > 0 ? B->GetActorLocation() : GetActorLocation();
