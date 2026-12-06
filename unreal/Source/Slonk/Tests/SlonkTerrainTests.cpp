@@ -596,15 +596,16 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 	// A world with no climate of its own (strangeness 0: the home system, the charted neighbours) is the world it always
 	// was, bit for bit: every field of the samples of six kinds of world at three levels of detail, and everything a
 	// chunk build makes (the drawn ground, its attributes, the forest's cover, the rocks and plants), against hashes taken
-	// before the climate axis was added (taken again when the ranges were worn into gullies, 2026-12-03).
+	// before the climate axis was added (taken again when the ranges were worn into gullies, 2026-12-03, and when the gullies
+	// were eased in over the ranges' fringe and the snow lay by them as they show, 2026-12-05).
 	struct FWorld { const TCHAR* Name; FPlanetTerrainParams P; uint32 Golden[3]; };
 	const FWorld Worlds[] = {
-		{ TEXT("Earth-like"), EarthLike(6371.0), { 0xdc257edau, 0x124e27f1u, 0x1f4aec28u } },
-		{ TEXT("desert"), DesertLike(6371.0), { 0x2cf1668au, 0xb4b34499u, 0x0af11a45u } },
-		{ TEXT("ocean"), OceanLike(), { 0x5e726141u, 0x153fff52u, 0x92913edeu } },
-		{ TEXT("ice"), IceLike(), { 0xca6a46bfu, 0x2ab914e2u, 0x25a9999eu } },
-		{ TEXT("lava"), LavaLike(), { 0xdedfcf70u, 0x86aed853u, 0xb756a9d0u } },
-		{ TEXT("Mars"), MarsLike(), { 0xe20603f3u, 0xcffdc2f3u, 0x79007037u } },
+		{ TEXT("Earth-like"), EarthLike(6371.0), { 0x0ff8141du, 0x223ea3e4u, 0x1f4aec28u } },
+		{ TEXT("desert"), DesertLike(6371.0), { 0x1da027acu, 0x432da15fu, 0x0af11a45u } },
+		{ TEXT("ocean"), OceanLike(), { 0x2e6b6efbu, 0x542e6669u, 0x92913edeu } },
+		{ TEXT("ice"), IceLike(), { 0xb12ac044u, 0x5162bdb7u, 0x25a9999eu } },
+		{ TEXT("lava"), LavaLike(), { 0x42fcdcb1u, 0xa78f2e97u, 0xb756a9d0u } },
+		{ TEXT("Mars"), MarsLike(), { 0x1384103du, 0x8d938559u, 0x79007037u } },
 	};
 	const double Levels[3] = { 0.0, 2.0e4, 2.0e6 };
 	for (const FWorld& W : Worlds)
@@ -1356,6 +1357,51 @@ bool FSlonkTerrainSnowLiesTest::RunTest(const FString& Parameters)
 		}
 		AddInfo(FString::Printf(TEXT("across the equator: %d snowy places on the ranges, the snow either side of it %.3f apart at the most"), Pairs, Jump));
 		TestTrue(TEXT("no seam in the snow along the equator"), Pairs > 20 && Jump < 0.05);
+	}
+	// (Where the gullies give out at the ranges' edge: out from places on the ranges' fringe on four bearings, 250 m at a
+	// time, to where the land with the gullies first stands as without them, halved down to under a millimetre; there,
+	// with the snowline put at the land's height, the snow either side within 0.01 of cover. Read as a share of their
+	// depth, the snow lay by gullies a centimetre deep as by gullies 200 m deep, and stopped at once where they ended.)
+	{
+		double Seam = 0.0, SeamPlain = 0.0, LandStep = 0.0;
+		int32 Edges = 0;
+		for (int32 i = 0; i < 60000 && Edges < 40; ++i)
+		{
+			const FVector C = Fibonacci(i * 7919 % 60000, 60000);
+			const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(P, C, 2.0e4);
+			if (S.bWater || S.Mountain < 0.02f || S.Mountain > 0.3f || FMath::Abs(C.Z) > 0.6) { continue; }
+			const FVector E1 = FVector::CrossProduct(FMath::Abs(C.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector, C).GetSafeNormal(), E2 = FVector::CrossProduct(C, E1);
+			for (int32 Bb = 0; Bb < 4 && Edges < 40; ++Bb)
+			{
+				const FVector Way = Bb == 0 ? E1 : Bb == 1 ? E2 : Bb == 2 ? -E1 : -E2;
+				auto At = [&](double Cm) { return (C + Way * (Cm / P.RadiusCm)).GetSafeNormal(); };
+				auto Height = [&](const FVector& D, const FMountainTune& T) { SlonkTerrain::GMountainTune = T; const FPlanetTerrainSample Sm = SlonkTerrain::SampleStructure(P, D, 1.0); SlonkTerrain::GMountainTune = Was; return Sm; };
+				auto Gullied = [&](const FVector& D) { return FMath::Abs(Height(D, Was).HeightCm - Height(D, Off).HeightCm) > 1.0e-6; };
+				double Lo = 0.0, Hi = -1.0;
+				for (int32 Step = 1; Step <= 120; ++Step)
+				{
+					if (!Gullied(At(Step * 2.5e4))) { Hi = Step * 2.5e4; break; }
+					Lo = Step * 2.5e4;
+				}
+				if (Hi < 0.0 || !Gullied(At(Lo))) { continue; }
+				for (int32 It = 0; It < 30 && Hi - Lo > 0.05; ++It) { const double Mid = 0.5 * (Lo + Hi); (Gullied(At(Mid)) ? Lo : Hi) = Mid; }
+				const FPlanetTerrainSample A = Height(At(Lo), Was), B = Height(At(Hi), Was);
+				if (A.bWater || B.bWater || A.HeightCm < 1.0e4) { continue; }
+				// (The snowline at the land's height there: the snow's band in the middle of its fall.)
+				FPlanetTerrainParams Pl = P;
+				Pl.SnowlineCm = A.HeightCm / FMath::Pow(FMath::Max(1.0 - FMath::Square(At(Lo).Z), 1.0e-6), 0.75);
+				SlonkTerrain::GMountainTune = Was;
+				const double Ja = FMath::Abs(SlonkTerrain::SampleStructure(Pl, At(Lo), 1.0).Ice - SlonkTerrain::SampleStructure(Pl, At(Hi), 1.0).Ice);
+				SlonkTerrain::GMountainTune = Plain;
+				const double Jp = FMath::Abs(SlonkTerrain::SampleStructure(Pl, At(Lo), 1.0).Ice - SlonkTerrain::SampleStructure(Pl, At(Hi), 1.0).Ice);
+				SlonkTerrain::GMountainTune = Was;
+				++Edges; Seam = FMath::Max(Seam, Ja); SeamPlain = FMath::Max(SeamPlain, Jp); LandStep = FMath::Max(LandStep, FMath::Abs(A.HeightCm - B.HeightCm));
+			}
+		}
+		SlonkTerrain::GMountainTune = Was;
+		AddInfo(FString::Printf(TEXT("where the gullies give out at the ranges' edge: %d places, the land either side %.3f m apart at the most, the snow %.4f (%.4f by height alone)"), Edges, LandStep / 100.0, Seam, SeamPlain));
+		TestTrue(TEXT("no step in the land where the gullies give out"), Edges >= 20 && LandStep < 5.0);
+		TestTrue(TEXT("no seam in the snow where the gullies give out"), Edges >= 20 && Seam < 0.01);
 	}
 	TestEqual(TEXT("the land as the model reads it keeps its snow by height alone"), BareOff, 0);
 	return true;

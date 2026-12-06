@@ -339,7 +339,11 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 			}
 			return Evap[C];
 		};
-		struct FSink { int32 C; float Level; uint8 Kind; float Qin; };
+		/** A closed lake: its deepest cell, the level and kind its water keeps, what flowed in when it was last balanced, and
+		 *  its basin as it was when it closed (its cells from the deepest, and its lip), which it is balanced over again as
+		 *  what flows in falls: its water since stands lower, and over the cells it covers now, under a lip at its own
+		 *  level, the same inflow read a lower level and a smaller share of the basin, a salt lake read as a pan. */
+		struct FSink { int32 C; float Level; uint8 Kind; float Qin; TArray<int32> Basin; float Lip; };
 		TArray<FSink> Sinks;
 		TArray<int32> LakeId;
 		for (int32 Round = 0; Round < 6; ++Round)
@@ -367,13 +371,16 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 				}
 			}
 			bool bNew = false;
+			// (Each lake's sink, if it closed in a round before: found by its deepest cell's lake.)
+			TArray<int32> SinkOf;
+			SinkOf.Init(INDEX_NONE, Lakes.Num());
+			for (int32 S = 0; S < Sinks.Num(); ++S) { const int32 Id = LakeId[Sinks[S].C]; if (Id >= 0 && SinkOf[Id] == INDEX_NONE) { SinkOf[Id] = S; } }
 			for (int32 Id = 0; Id < Lakes.Num(); ++Id)
 			{
 				TArray<int32>& Cells = Lakes[Id];
 				// (A lake closed in a round before is balanced again: a lake upstream that closed with it, or since, no longer
 				// feeds it, and what flows in can only have fallen.)
-				int32 SinkAt = INDEX_NONE;
-				for (int32 S = 0; S < Sinks.Num(); ++S) { if (LakeId[Sinks[S].C] == Id) { SinkAt = S; break; } }
+				const int32 SinkAt = SinkOf[Id];
 				// What flows in: all the lake gives on, the flow at each of its cells draining out of it (or into its sink), so
 				// branches that leave it by different ways all count. (Its lip: the lowest of its surface, its way out's side; the
 				// flood tilts it up a centimetre a ring inward.)
@@ -387,38 +394,47 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 				}
 				if (SinkAt == INDEX_NONE && Qin >= Efull) { continue; }
 				if (SinkAt != INDEX_NONE && Qin >= Sinks[SinkAt].Qin * 0.999f) { continue; }
-				// (Its cells from the deepest: the level what flows in keeps, and twice that.)
-				Cells.Sort([&H](int32 A, int32 B) { return H[A] < H[B] || (H[A] == H[B] && A < B); });
+				// (Its basin's cells from the deepest, and its lip: as it closed, for a lake closed before; the level what flows
+				// in keeps, and twice that.)
+				if (SinkAt == INDEX_NONE) { Cells.Sort([&H](int32 A, int32 B) { return H[A] < H[B] || (H[A] == H[B] && A < B); }); }
+				const TArray<int32>& Basin = SinkAt != INDEX_NONE ? Sinks[SinkAt].Basin : Cells;
+				const float Lip = SinkAt != INDEX_NONE ? Sinks[SinkAt].Lip : Top;
 				auto LevelFor = [&](float Want, int32& OutCells)
 				{
 					float Cum = 0.f;
-					for (int32 i = 0; i < Cells.Num(); ++i)
+					for (int32 i = 0; i < Basin.Num(); ++i)
 					{
-						const float E = EvapOf(Cells[i]);
+						const float E = EvapOf(Basin[i]);
 						if (Cum + E >= Want)
 						{
 							OutCells = i + 1;
-							const float Next = i + 1 < Cells.Num() ? H[Cells[i + 1]] : Top;
-							return FMath::Min(FMath::Lerp(H[Cells[i]], Next, FMath::Clamp((Want - Cum) / FMath::Max(E, 1.0e-6f), 0.f, 1.f)), Top);
+							const float Next = i + 1 < Basin.Num() ? H[Basin[i + 1]] : Lip;
+							return FMath::Min(FMath::Lerp(H[Basin[i]], Next, FMath::Clamp((Want - Cum) / FMath::Max(E, 1.0e-6f), 0.f, 1.f)), Lip);
 						}
 						Cum += E;
 					}
-					OutCells = Cells.Num();
-					return Top;
+					OutCells = Basin.Num();
+					return Lip;
 				};
 				int32 Keq = 0, Khi = 0;
 				const float Leq = LevelFor(Qin, Keq), Lhi = LevelFor(2.f * Qin, Khi);
-				const float Bottom = H[Cells[0]];
+				const float Bottom = H[Basin[0]];
 				FSink Sk;
-				Sk.C = Cells[0];
-				if (Keq * 20 >= Cells.Num() && Leq - Bottom >= 2.f && Qin >= 0.3f * EvapOf(Cells[0])) { Sk.Level = Leq; Sk.Kind = 1; }
+				Sk.C = Basin[0];
+				if (Keq * 20 >= Basin.Num() && Leq - Bottom >= 2.f && Qin >= 0.3f * EvapOf(Basin[0])) { Sk.Level = Leq; Sk.Kind = 1; }
 				else { Sk.Level = FMath::Max(Lhi, Bottom + 1.5f); Sk.Kind = 2; }
-				// (Half a metre under its lip at the most: at its lip, the flood's tilt ran its edge out over it.)
-				Sk.Level = FMath::Min(Sk.Level, Top - 0.5f);
+				// (A metre over its deepest cell at least, as a lake's cells are, where the basin has it.)
 				if (Sk.Level <= Bottom + 1.f) { Sk.Level = Bottom + 1.f; Sk.Kind = 2; }
+				// (Under its lip, last: half a metre, or where the basin is shallower than a metre and a half what the flood's tilt
+				// needs across it (a centimetre a ring) and 5 cm more; at its lip, the flood's tilt ran its edge out over it. A
+				// pan in so shallow a basin stands under a metre deep.)
+				const float Tilt = 0.01f * (FMath::Sqrt((float)Basin.Num()) + 1.f) + 0.05f;
+				Sk.Level = FMath::Min(Sk.Level, Lip - FMath::Min(0.5f, FMath::Max(Lip - Bottom - 1.f, Tilt)));
+				if (Sk.Level < Bottom + 1.f) { Sk.Kind = 2; }
 				Sk.Qin = Qin;
-				if (SinkAt != INDEX_NONE) { Sk.C = Sinks[SinkAt].C; Sinks[SinkAt] = Sk; }
-				else { Sinks.Add(Sk); }
+				Sk.Lip = Lip;
+				if (SinkAt != INDEX_NONE) { Sk.C = Sinks[SinkAt].C; Sk.Basin = MoveTemp(Sinks[SinkAt].Basin); Sinks[SinkAt] = MoveTemp(Sk); }
+				else { Sk.Basin = Cells; Sinks.Add(MoveTemp(Sk)); }
 				bNew = true;
 			}
 			if (!bNew) { break; }
@@ -433,7 +449,6 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 		if (Sinks.Num() > 0)
 		{
 			KeepWater();
-			M.UpdateWater();
 			// (Each closed lake's cells: those whose water reaches its sink through its own water, at its level all the way
 			// (under water, and within half a metre of the last), its kind. By where the water goes rather than by level: an
 			// open lake beside a closed one at much the same level brims over a lip into another; nor an open lake upstream,
@@ -448,7 +463,8 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 			auto InWater = [&](int32 X) { return !Sea[X] && M.Lake[X] >= 5.f; };
 			for (int32 C = 0; C < NC; ++C)
 			{
-				if (!InWater(C) || M.Lake[C] < 100.f) { continue; }
+				// (From each cell a metre and more under the water, and each sink, a pan in a shallow basin's under a metre.)
+				if (!InWater(C) || (M.Lake[C] < 100.f && SinkKind[C] == 0)) { continue; }
 				Chain.Reset();
 				int32 Y = C, End = -1;
 				for (;;)
@@ -463,6 +479,9 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 				for (const int32 X : Chain) { Term[X] = End; }
 				M.LakeKind[C] = End >= 0 ? SinkKind[End] : 0;
 			}
+			// (Then each lake at one level, a closed lake apart from an open one beside it (FLandModel::UpdateWater): read
+			// before, an open lake beside a pan came down to the pan's level, and its water ran on into the pan's.)
+			M.UpdateWater();
 		}
 	}
 	SlonkLand::LakeShores(M, P, ShorePoints);

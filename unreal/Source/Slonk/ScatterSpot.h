@@ -100,7 +100,6 @@ namespace SlonkScatter
 			S.River = Bi(SA.River, SB.River, SC.River, SD.River);
 			S.HeightCm = Bi(SA.HeightCm, SB.HeightCm, SC.HeightCm, SD.HeightCm);
 			S.Geo = Bi(SA.Geo, SB.Geo, SC.Geo, SD.Geo);
-			S.Salt = Bi(SA.Salt, SB.Salt, SC.Salt, SD.Salt);
 			S.Bank = Bi(SA.Bank, SB.Bank, SC.Bank, SD.Bank);
 			S.Marsh = Bi(SA.Marsh, SB.Marsh, SC.Marsh, SD.Marsh);
 			S.Held = Bi(SA.Held, SB.Held, SC.Held, SD.Held);
@@ -119,6 +118,9 @@ namespace SlonkScatter
 				S.Vk[0] = kD; S.Vk[1] = kC; S.Vk[2] = kB;
 				S.Vw[0] = fx + fy - 1.0; S.Vw[1] = 1.0 - fx; S.Vw[2] = 1.0 - fy;
 			}
+			// (The salt crust as the material draws it, across the triangle (UV5.x): bilinear, a spot on a triangle whose
+			// corners are all crust read some ground bare, and a rock stood on the crust.)
+			S.Salt = S.Vw[0] * G.Samples[S.Vk[0]].Salt + S.Vw[1] * G.Samples[S.Vk[1]].Salt + S.Vw[2] * G.Samples[S.Vk[2]].Salt;
 			S.Pt = Pa * S.Vw[0] + Pb * S.Vw[1] + Pc * S.Vw[2];
 			S.Up = (G.Origin + S.Pt).GetSafeNormal();
 			S.Nt = FVector::CrossProduct(Pb - Pa, Pc - Pa).GetSafeNormal();

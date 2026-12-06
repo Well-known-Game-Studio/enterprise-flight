@@ -1151,8 +1151,13 @@ namespace SlonkTerrain
 				// (The way the land falls: the range's. The valleys' walls, which the valleys leave as planes, have their own
 				// below.)
 				const double Sum = GullyFilter(Dir, R, RangeGrad, Depth0, MTn.First * RangeRidgeCm, MTn.Octaves, MinWavelengthCm, MTn, P.Seed * 2.3, 7919);
-				Hollow = FMath::Clamp(-Sum / Depth0, -1.0, 1.0);
-				double Change = Sum - Fade * MtnFine * P.ReliefCm;
+				// (Eased in over the ranges' fringe from where they start: at once, the land stood a few metres up or down
+				// where the range's share came to a thousandth.)
+				const double EaseIn = SmoothStep(0.001, 0.03, MtnMask);
+				// (Where the snow lies by them: as deep in them as they are, a share of their depth, and as they show: out to
+				// nothing as they fade, at the ranges' edge and on the plains, so the snow has no seam where they end.)
+				Hollow = FMath::Clamp(-Sum / Depth0, -1.0, 1.0) * SmoothStep(1.0, 2000.0, Depth0) * EaseIn;
+				double Change = (Sum - Fade * MtnFine * P.ReliefCm) * EaseIn;
 				// (By a lake of the land model's, no more than half the land's height over its water: cut under it, the lake
 				// stood in the gullies by its shore, its arms hundreds of metres deep where the model has it dry.)
 				if (Change < 0.0 && P.Land.IsValid() && P.Land->HasWater())
@@ -1180,6 +1185,8 @@ namespace SlonkTerrain
 			// field's rock and walls there are buried under it.)
 			Laid = (double)LandWater.Fan * SmoothStep(0.0, 200.0, HeightCm - Before);
 			Banks = FMath::Max(Banks, (double)LandWater.Banks);
+			// (The gullies' hollows gone where the valleys' floodplains lie over them, for the snow as for the land.)
+			Hollow *= 1.0 - FMath::Clamp((double)LandWater.Banks, 0.0, 1.0);
 			Out.Held = (float)FMath::Max(FMath::Max((double)LandWater.Banks, (double)LandWater.ShoreW), SmoothStep(0.0, 0.05, (double)LandWater.Lake));
 			Out.Salt = LandWater.Salt;
 			// (In a valley of the model's rivers, or a lake's, the field's own canyon river gives way: its water stands a fixed
@@ -1196,7 +1203,12 @@ namespace SlonkTerrain
 			// more than half the land's height over it, so a wall the water's level was read dry by is not cut under it.)
 			if (bGullies && P.bSmallValleys && MTn.WallOctaves > 0 && LandWater.WallCm > 0.f && MtnMask > 0.001)
 			{
-				const double WallDepth = MTn.WallAmp * (double)LandWater.WallCm * SmoothStep(0.0, 0.3, MtnMask) * (1.0 - FMath::Clamp((double)LandWater.Banks, 0.0, 1.0));
+				// (And none where the ways up from two reaches disagree, over a divide or round a bend's inside: the way the gullies
+				// run swings round there within tens of metres, and the pattern swung with it stood up in knife-edges 15 to 20 m
+				// high. The way up is a single reach's slope, 0.35, where they agree, and shorter as they part.)
+				const double WallAgree = SmoothStep(0.15, 0.3, (double)LandWater.WallAway.Size());
+				const double WallDepth = MTn.WallAmp * (double)LandWater.WallCm * WallAgree * SmoothStep(0.0, 0.3, MtnMask) * (1.0 - FMath::Clamp((double)LandWater.Banks, 0.0, 1.0));
+				double WallHollow = 0.0;
 				if (WallDepth > 1.0e-3)
 				{
 					double WallSum = GullyFilter(Dir, R, (FVector)LandWater.WallAway, WallDepth, MTn.WallFirst * RangeRidgeCm, MTn.WallOctaves, MinWavelengthCm, MTn,
@@ -1206,9 +1218,11 @@ namespace SlonkTerrain
 						WallSum = FMath::Lerp(WallSum, FMath::Max(WallSum, -0.5 * FMath::Max(HeightCm - LandWater.ShoreCm, 0.0)), FMath::Clamp((double)LandWater.ShoreW, 0.0, 1.0));
 					}
 					HeightCm += WallSum;
-					// (On a wall the valley cut the land's own gullies away: its own, as it stands higher.)
-					Hollow = FMath::Lerp(Hollow, FMath::Clamp(-WallSum / WallDepth, -1.0, 1.0), SmoothStep(0.0, 1.0e4, (double)LandWater.WallCm));
+					WallHollow = FMath::Clamp(-WallSum / WallDepth, -1.0, 1.0) * SmoothStep(0.0, 2000.0, WallDepth);
 				}
+				// (On a wall the valley cut the land's own gullies away: its own, as it stands higher, as they show (none
+				// where they fade out).)
+				Hollow = FMath::Lerp(Hollow, WallHollow, SmoothStep(0.0, 1.0e4, (double)LandWater.WallCm));
 			}
 		}
 		// ---- small valleys: the land between the model's rivers cut into low hills and the branching valleys of the streams
@@ -1380,7 +1394,8 @@ namespace SlonkTerrain
 		// grows coarser. ----
 		auto SnowLieCm = [&](double Band)
 		{
-			if (!P.bSmallValleys || MTn.SnowLie <= 0.0) { return 0.0; }
+			// (Not on the water: the sea's ice and a lake's by the cold alone, as before.)
+			if (!P.bSmallValleys || MTn.SnowLie <= 0.0 || Out.bWater) { return 0.0; }
 			double Shift = 1.5 * Band * Hollow;
 			const double Lean = RangeGrad.Size();
 			if (Lean > 1.0e-6)
