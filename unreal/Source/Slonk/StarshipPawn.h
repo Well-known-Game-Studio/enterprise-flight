@@ -223,6 +223,8 @@ public:
 
 	/** Brightness of the star sphere, 0..1: the game mode fades it into a daylit sky. */
 	void SetStarFieldFade(float Fade);
+	/** How far the star field shows (1) or is faded out by a world's daylight (0). */
+	float GetStarFieldFade() const { return StarFieldFade; }
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components|Defence")
 	TObjectPtr<UShieldComponent> Shield;

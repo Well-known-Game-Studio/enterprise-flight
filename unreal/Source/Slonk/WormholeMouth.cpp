@@ -38,6 +38,7 @@
 #include "HAL/PlatformTime.h"
 #include "Misc/Crc.h"
 #include "PlanetTerrainComponent.h"
+#include "PersonPawn.h"
 
 namespace
 {
@@ -446,14 +447,21 @@ void AWormholeMouth::UpdateFarStage(float DeltaSeconds, double CamRadii)
 	// (Its light on only while its stage is caught: every mouth's stage shares its lighting channel, and a directional
 	// light reaches everything on it. So only one is caught at a time, the nearest the camera's of those near enough:
 	// with two caught at once, each stage was lit by both suns.)
+	// (Each other mouth's distance from the camera now, not as its own tick last found it: two coming within range in one
+	// frame would each have seen the other out of it.)
 	bool bActive = LensMID && CamRadii <= NearCaptureLensRadii * LensRadiusRho;
-	StageCamCm = bActive ? CamRadii * RhoCm : -1.0;
-	if (bActive && GetWorld())
+	const APlayerController* SPC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+	if (bActive && SPC && SPC->PlayerCameraManager)
 	{
+		const FVector View = SPC->PlayerCameraManager->GetCameraLocation();
+		const double Mine = CamRadii * RhoCm;
 		for (TActorIterator<AWormholeMouth> It(GetWorld()); It; ++It)
 		{
 			const AWormholeMouth* O = *It;
-			if (O != this && O->StageCamCm >= 0.0 && (O->StageCamCm < StageCamCm || (O->StageCamCm == StageCamCm && O->GetUniqueID() < GetUniqueID()))) { bActive = false; break; }
+			if (O == this || !O->LensMID) { continue; }
+			const double Theirs = FVector::Dist(View, O->GetActorLocation());
+			if (Theirs > O->NearCaptureLensRadii * O->LensRadiusRho * O->RhoCm) { continue; }
+			if (Theirs < Mine || (Theirs == Mine && O->GetUniqueID() < GetUniqueID())) { bActive = false; break; }
 		}
 	}
 	if (StageLight && StageLight->IsVisible() != bActive) { StageLight->SetVisibility(bActive); }
@@ -575,10 +583,17 @@ void AWormholeMouth::Tick(float DeltaSeconds)
 	if (LensMID)
 	{
 		LensMID->SetVectorParameterValue(TEXT("RelCam"), FLinearColor((float)RelCam.X, (float)RelCam.Y, (float)RelCam.Z, 0.f));
-		// (The mouth's true depth along the view, its throat's front: the scene nearer than that is kept as drawn, the lens
-		// drawing without the depth test over its proxy sphere.)
-		LensMID->SetScalarParameterValue(TEXT("MouthDepth"), (float)FMath::Max(FVector::DotProduct(Centre - View, ViewRot.Vector()) - RhoCm, 0.0));
+		// (The mouth's true distance from the camera, to its throat: the scene nearer than that along a pixel's ray is kept as
+		// drawn, the lens drawing without the depth test over its proxy sphere.)
+		LensMID->SetScalarParameterValue(TEXT("MouthDist"), (float)FMath::Max(FVector::Dist(Centre, View) - RhoCm, 0.0));
 		SetScalarAll(TEXT("TestSky"), bTestSky ? 1.f : 0.f);
+		// (This side's stars as the player's sky shows them: faded out in a world's daylight, as the star sphere is. The far
+		// side's sky keeps its own.)
+		float NearFade = 1.f;
+		const AStarshipPawn* Sky = Cast<AStarshipPawn>(PC->GetPawn());
+		if (!Sky) { if (const APersonPawn* Person = Cast<APersonPawn>(PC->GetPawn())) { Sky = Person->Craft.Get(); } }
+		if (Sky) { NearFade = Sky->GetStarFieldFade(); }
+		SetScalarAll(TEXT("NearStarFade"), NearFade);
 		SetScalarAll(TEXT("NearDebug"), (float)NearDebug);
 	}
 	// The ride: the view from proper distance RideL along the wormhole, eased from one end of the ride to the other.
@@ -728,6 +743,8 @@ bool AWormholeMouth::MoveShip(UStarshipMovementComponent& Move, FVector& Velocit
 	// The player's ship alone: going through moves the universe round it.
 	if (!bIsA || !B || !Ship || !Move.UpdatedComponent || !PC || PC->GetPawn() != Ship || !Tables.IsValid()) { return false; }
 	FVector Loc = Move.UpdatedComponent->GetComponentLocation();
+	// (Where the ship stood this tick, which the camera was last set from, before any move into reach.)
+	const FVector ShipAt = Loc;
 	// Moved since the transit set it (a teleport, a goto): taken up afresh from where it is now.
 	if (bInTransit && (TransitShip.Get() != Ship || !(Loc - (WorldSide > 0 ? this : B)->GetActorLocation() - LastRelCm).IsNearlyZero(1000.0)))
 	{
@@ -797,10 +814,20 @@ bool AWormholeMouth::MoveShip(UStarshipMovementComponent& Move, FVector& Velocit
 	// The camera on its boom from the ship (where it was last drawn from, the ship where it was), as A's frame holds it.
 	if (PC->PlayerCameraManager)
 	{
-		CamOff = Transit.Frame(Glue, WorldSide).UnrotateVector(PC->PlayerCameraManager->GetCameraLocation() - Loc) / RhoCm;
+		// (From where the ship stood, as the camera was set: taken from where it entered, a fast entry's move would be read as
+		// the boom's length, and the camera held back from crossing.)
+		CamOff = Transit.Frame(Glue, WorldSide).UnrotateVector(PC->PlayerCameraManager->GetCameraLocation() - ShipAt) / RhoCm;
 	}
+	const double L0 = Transit.L;
 	Transit.Step(Shape, SimDt);
-	const double Tide = Shape.TideMs2(Transit.L, Transit.Speed() * RhoCm / 100.0, ShipLengthM, RhoCm / 100.0);
+	// (The tides the most they were over the step: at both its ends, and where it passed the end of the cylinder, where a
+	// flare is curved most; a step from outside to inside the cylinder ends where there are none.)
+	const double TideV = Transit.Speed() * RhoCm / 100.0;
+	double Tide = FMath::Max(Shape.TideMs2(L0, TideV, ShipLengthM, RhoCm / 100.0), Shape.TideMs2(Transit.L, TideV, ShipLengthM, RhoCm / 100.0));
+	for (const double End : { Shape.HalfLength() + 1.0e-9, -Shape.HalfLength() - 1.0e-9 })
+	{
+		if ((L0 - End) * (Transit.L - End) <= 0.0) { Tide = FMath::Max(Tide, Shape.TideMs2(End, TideV, ShipLengthM, RhoCm / 100.0)); }
+	}
 	WorstTide = FMath::Max(WorstTide, Tide);
 	if (Tide > HullTideLimitMs2 && !bTideWarned)
 	{

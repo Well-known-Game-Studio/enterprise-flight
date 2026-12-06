@@ -208,10 +208,6 @@ private:
 	UPROPERTY() TObjectPtr<class USceneCaptureComponentCube> FarCapture;
 	UPROPERTY() TObjectPtr<class UTextureRenderTargetCube> FarCube;
 	UPROPERTY() TObjectPtr<class UDirectionalLightComponent> StageLight;
-	/** How far the camera is from this mouth (cm) while it is near enough for its far stage to be caught, else -1: of two
-	 *  mouths both near enough (each pair's stage shares lighting channel 2, and a directional light reaches everything on
-	 *  it), only the nearer's stage is caught and lit. */
-	double StageCamCm = -1.0;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> StageParts;
 	/** The far worlds' ground as their terrain chose it for the view from the far mouth (copies of its chunks, kept while
 	 *  they stay the same), in place of their far spheres. */

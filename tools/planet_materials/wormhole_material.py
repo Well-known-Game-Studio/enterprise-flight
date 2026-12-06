@@ -46,14 +46,14 @@ if (w2 < 0.999)
 {
     col1 = SlonkWhSideSky(s1, E1, fp1, NearCube, NearCubeSampler, NearCubeOn, NearCubeTexel, NearBrightTable, NearBrightTableSampler, NearBrightCount,
         FarCube, FarCubeSampler, FarCubeOn, FarCubeTexel, BrightTable, BrightTableSampler, BrightCount,
-        FarRow0, FarRow1, FarRow2, FarCentre, FarBulge, FarSeed, StarFade, TestSky, TestGain, NearDebug);
+        FarRow0, FarRow1, FarRow2, FarCentre, FarBulge, FarSeed, StarFade, NearStarFade, TestSky, TestGain, NearDebug);
     LENS_SCREEN
 }
 if (w2 > 0.001)
 {
     col2 = SlonkWhSideSky(s2, E2, fp2, NearCube, NearCubeSampler, NearCubeOn, NearCubeTexel, NearBrightTable, NearBrightTableSampler, NearBrightCount,
         FarCube, FarCubeSampler, FarCubeOn, FarCubeTexel, BrightTable, BrightTableSampler, BrightCount,
-        FarRow0, FarRow1, FarRow2, FarCentre, FarBulge, FarSeed, StarFade, TestSky, TestGain, NearDebug);
+        FarRow0, FarRow1, FarRow2, FarCentre, FarBulge, FarSeed, StarFade, NearStarFade, TestSky, TestGain, NearDebug);
 }
 float3 col = lerp(col1, col2, w2);
 """
@@ -71,10 +71,13 @@ LENS_CODE = r"""
 float keep = SC.r * 0.0;   // (the scene colour node, so the material is given that texture)
 Opacity = 0.0;
 // Drawn without the depth test (its sphere is a proxy, drawn shrunk toward the camera when far, and the camera may be
-// inside it): the scene in front of the mouth's true depth (MouthDepth, cm along the view, its throat's front) is kept as
-// drawn; what lies behind it, the mouth draws over and bends. (Tested against the sphere, an object inside the sphere
-// behind the mouth hid the lens and stood unbent, and one between the shrunk sphere and the mouth was drawn over.)
-if (SD < MouthDepth) { return float3(0.0, 0.0, 0.0); }
+// inside it): the scene nearer the camera along the pixel's own ray than the mouth's throat (MouthDist, cm from the
+// camera, the mouth's true place) is kept as drawn, whichever way the camera looks; what lies further, the mouth draws
+// over and bends. (Tested against the sphere, an object inside the sphere behind the mouth hid the lens and stood
+// unbent, and one between the shrunk sphere and the mouth was drawn over; by depth along the view, looking away from a
+// mouth kept nothing, and its sky was drawn over the ship.)
+float3 rdv = normalize(-CamVec);
+if (SD / max(dot(rdv, ResolvedView.ViewForward), 1.0e-3) < MouthDist) { return float3(0.0, 0.0, 0.0); }
 float3 ro = RelCam;
 float r0 = length(ro);
 float Rl = LensRadius;
@@ -104,7 +107,7 @@ float fp2 = max(fpPix, max(max(length(ddx(E2)), length(ddy(E2))), max(abs(ddx(ps
             float2 m = min(vuv, 1.0 - vuv);
             float onScreen = saturate(min(m.x, m.y) * 40.0);
             float2 buv = ViewportUVToBufferUV(saturate(vuv));
-            float nearer = step(CalcSceneDepth(buv), MouthDepth);
+            float nearer = step(CalcSceneDepth(buv) / max(dot(E1, ResolvedView.ViewForward), 1.0e-3), MouthDist);
             col1 = lerp(col1, DecodeSceneColorForMaterialNode(buv), onScreen * (1.0 - nearer));
         }
     }""") + r"""
@@ -131,12 +134,13 @@ float fp2 = max(fpPix, max(max(length(ddx(E2)), length(ddy(E2))), max(abs(ddx(ps
 // sweeps' rates read 0, while the pixel spans every winding between. Bounded by the sweep over the pixel's own interval of
 // cos chi, out to its edge nearer the band (the cylinder's sweep, the length to its far end times tan chi): where the
 // interval reaches the band, the sky's mean.)
-if (abs(L) < HalfA)
+if (abs(L) <= HalfA)
 {
     float dc = max(abs(ddx(cosChi)), abs(ddy(cosChi)));
     float ca = max(abs(cosChi), 1.0e-6), ci = max(ca - dc, 1.0e-6);
-    float wind = (HalfA + abs(L)) * sinChi * (1.0 / ci - 1.0 / ca);
-    fp1 = max(fp1, wind); fp2 = max(fp2, wind);
+    // (Each way by its own length to its end: the first out of A's end, the second out of B's.)
+    float winds = sinChi * (1.0 / ci - 1.0 / ca);
+    fp1 = max(fp1, (HalfA - L) * winds); fp2 = max(fp2, (HalfA + L) * winds);
 }
 """ + SKIES.replace("LENS_SCREEN", "") + r"""
 // The ship's own hull and bridge, near the camera, stay as drawn.
@@ -144,10 +148,10 @@ float hull = 1.0 - smoothstep(HullNear, HullFar, SD);
 return lerp(col, SC, hull);
 """
 
-SKY_INPUTS = ["GHTable", "FTable", "BrightTable", "BrightCount", "FarRow0", "FarRow1", "FarRow2", "FarSeed", "FarCentre", "FarBulge", "StarFade",
+SKY_INPUTS = ["GHTable", "FTable", "BrightTable", "BrightCount", "FarRow0", "FarRow1", "FarRow2", "FarSeed", "FarCentre", "FarBulge", "StarFade", "NearStarFade",
               "TestSky", "TestGain", "NearCube", "NearCubeOn", "NearCubeTexel", "NearBrightTable", "NearBrightCount", "NearDebug",
               "FarCube", "FarCubeOn", "FarCubeTexel", "HalfA", "HTailPow"]
-LENS_INPUTS = ["SC", "SD", "Cam", "WP", "Centre", "CamVec", "RelCam", "LensRadius", "MouthDepth"] + SKY_INPUTS
+LENS_INPUTS = ["SC", "SD", "Cam", "WP", "Centre", "CamVec", "RelCam", "LensRadius", "MouthDist"] + SKY_INPUTS
 PP_INPUTS = ["SC", "SD", "CamVec", "CamRadial", "CamL", "LensM", "HullNear", "HullFar"] + SKY_INPUTS
 
 
@@ -160,7 +164,7 @@ def wire_sky(g, e):
     for name in ("NearCube", "FarCube"):
         cube = g.node("TextureObjectParameter", {"ParameterName": name, "Texture": {"refPath": DEFAULT_CUBE}, "SamplerType": "SAMPLERTYPE_Color"})
         g.c(cube, e, name)
-    for name, v in (("BrightCount", 0.0), ("FarSeed", 0.0), ("FarBulge", 1.0), ("StarFade", 1.0), ("TestSky", 0.0), ("TestGain", 40.0),
+    for name, v in (("BrightCount", 0.0), ("FarSeed", 0.0), ("FarBulge", 1.0), ("StarFade", 1.0), ("NearStarFade", 1.0), ("TestSky", 0.0), ("TestGain", 40.0),
                     ("NearCubeOn", 0.0), ("NearCubeTexel", 0.003), ("NearBrightCount", 0.0), ("NearDebug", 0.0), ("FarCubeOn", 0.0), ("FarCubeTexel", 0.003),
                     ("HalfA", 0.005), ("HTailPow", 1.0)):
         g.c(g.scalar(name, v), e, name)
@@ -177,7 +181,7 @@ def lens():
                      ("WP", g.node("WorldPosition")), ("Centre", g.node("ObjectPositionWS")), ("CamVec", g.node("CameraVectorWS"))]:
         g.c(src, e, pin)
     g.c(g.scalar("LensRadius", 60.0), e, "LensRadius")
-    g.c(g.scalar("MouthDepth", 0.0), e, "MouthDepth")
+    g.c(g.scalar("MouthDist", 0.0), e, "MouthDist")
     rel = g.vec("RelCam", (0.0, 0.0, 10.0))
     g.c(mask(g, rel, r=True, gg=True, b=True), e, "RelCam")
     wire_sky(g, e)

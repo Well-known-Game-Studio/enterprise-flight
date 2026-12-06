@@ -189,6 +189,11 @@ greps the log for the expected lines, so a round can be smoke-tested with one co
 - **FastFlight:** 30 s at 2 km and about 2 km/s;
 - **Ground:** a crew member beamed down, turning a full circle.
 
+Each run starts with no save slots: a new game every time. The player's slots are kept aside and put back and checked at
+the end, and a run that cannot put them back fails. One benchmark runs at a time. The world's land model is made on its
+first flight after a change to the land, then read from the disk: on a new build, warm it with one unrecorded run
+(`terrain_bench.sh warm fixed 1`) or read the median of three.
+
 The script marks each phase with `perf begin <phase>`, and `perf report` writes them all out (`SlonkPerf.h`). While a
 phase is open the game keeps:
 - each frame's wall, game, render, RHI and GPU times;
