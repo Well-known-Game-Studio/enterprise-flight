@@ -77,13 +77,20 @@ void UStarshipMovementComponent::TickComponent(float DeltaTime, ELevelTick TickT
 	// In a wormhole's reach, or coming into it this frame: the frame's own seconds (the clock's hold for a wormhole takes
 	// only from the next frame, and a mouth just made is not yet among those it holds for), so the transit is never taken
 	// up with a dilated step that could carry it through and out at once.
+	// (The player's ship alone, as only it is taken through: any other near a mouth keeps the clock's seconds.)
+	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	const bool bPlayerShip = OwnerPawn && OwnerPawn->IsPlayerControlled();
+	bool bInReach = false;
+	if (bPlayerShip)
 	{
 		const FVector Here0 = UpdatedComponent->GetComponentLocation(), There0 = Here0 + Velocity * SimDt;
-		if (Wormhole.IsValid() || AWormholeMouth::FindReach(GetWorld(), Here0, nullptr, &There0)) { SimDt = DeltaTime; }
+		bInReach = (Wormhole.IsValid() && Wormhole->IsInTransit()) || AWormholeMouth::FindReach(GetWorld(), Here0, nullptr, &There0) != nullptr;
+		if (bInReach) { SimDt = DeltaTime; }
 	}
-	// Through a wormhole no orbit's hold nor glide: they move the ship by their own rules, past the transit, which would
-	// keep its view and light and the clock's hold while another moved the ship.
-	if (Wormhole.IsValid() && Wormhole->IsInTransit())
+	// Within a wormhole's reach no orbit's hold nor glide: they move the ship by their own rules, past the transit (which
+	// would keep its view and light and the clock's hold while another moved the ship), and before it is taken up (which
+	// would let it pass through the reach without going through).
+	if (bInReach)
 	{
 		if (bOrbitHold) { ClearOrbitHold(); }
 		bGliding = false;

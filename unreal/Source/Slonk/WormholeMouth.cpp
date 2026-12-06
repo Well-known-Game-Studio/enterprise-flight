@@ -683,6 +683,8 @@ bool AWormholeMouth::MoveShip(UStarshipMovementComponent& Move, FVector& Velocit
 	// The player's ship alone: going through moves the universe round it.
 	if (!bIsA || !B || !Ship || !Move.UpdatedComponent || !PC || PC->GetPawn() != Ship || !Tables.IsValid()) { return false; }
 	FVector Loc = Move.UpdatedComponent->GetComponentLocation();
+	// (Where the ship stood this tick, which the camera was last set from, before any move into reach.)
+	const FVector ShipAt = Loc;
 	// Moved since the transit set it (a teleport, a goto): taken up afresh from where it is now.
 	if (bInTransit && (TransitShip.Get() != Ship || !(Loc - (WorldSide > 0 ? this : B)->GetActorLocation() - LastRelCm).IsNearlyZero(1000.0)))
 	{
@@ -764,10 +766,20 @@ bool AWormholeMouth::MoveShip(UStarshipMovementComponent& Move, FVector& Velocit
 	// The camera on its boom from the ship (where it was last drawn from, the ship where it was), as A's frame holds it.
 	if (PC->PlayerCameraManager)
 	{
-		CamOff = Transit.Frame(Glue, WorldSide).UnrotateVector(PC->PlayerCameraManager->GetCameraLocation() - Loc) / RhoCm;
+		// (From where the ship stood, as the camera was set: taken from where it entered, a fast entry's move would be read as
+		// the boom's length, and the camera held back from crossing.)
+		CamOff = Transit.Frame(Glue, WorldSide).UnrotateVector(PC->PlayerCameraManager->GetCameraLocation() - ShipAt) / RhoCm;
 	}
+	const double L0 = Transit.L;
 	Transit.Step(Shape, SimDt);
-	const double Tide = Shape.TideMs2(Transit.L, Transit.Speed() * RhoCm / 100.0, ShipLengthM, RhoCm / 100.0);
+	// (The tides the most they were over the step: at both its ends, and where it passed the end of the cylinder, where a
+	// flare is curved most; a step from outside to inside the cylinder ends where there are none.)
+	const double TideV = Transit.Speed() * RhoCm / 100.0;
+	double Tide = FMath::Max(Shape.TideMs2(L0, TideV, ShipLengthM, RhoCm / 100.0), Shape.TideMs2(Transit.L, TideV, ShipLengthM, RhoCm / 100.0));
+	for (const double End : { Shape.HalfLength() + 1.0e-9, -Shape.HalfLength() - 1.0e-9 })
+	{
+		if ((L0 - End) * (Transit.L - End) <= 0.0) { Tide = FMath::Max(Tide, Shape.TideMs2(End, TideV, ShipLengthM, RhoCm / 100.0)); }
+	}
 	WorstTide = FMath::Max(WorstTide, Tide);
 	if (Tide > HullTideLimitMs2 && !bTideWarned)
 	{

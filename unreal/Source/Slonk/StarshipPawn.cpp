@@ -2765,6 +2765,10 @@ void AStarshipPawn::ProcessDebugCommand()
 			auto FlyArg = [&](int32 i, float Default) { return i < FlyEnd ? Arg(i, Default) : Default; };
 			const double SpeedCm = FMath::Max(FlyArg(2, 10.f), 0.001f) * 1.0e5;
 			const AWormholeMouth* At = bFromB ? MouthA->Twin.Get() : MouthA;
+			// (The world rebased about the mouth first: from B, light-years out, the place by it would lie past the world's
+			// bounds, and the offset from it be lost.)
+			UFloatingOriginComponent* FlyOrigin = ASlonkGameMode::FindFloatingOrigin(GetWorld());
+			if (FlyOrigin) { FlyOrigin->ShiftWorld(-At->GetActorLocation()); }
 			const FVector Centre = At->GetActorLocation();
 			const FVector F = (At->Twin->GetActorLocation() - Centre).GetSafeNormal();
 			const FVector Side = FVector::CrossProduct(F, FMath::Abs(F.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector).GetSafeNormal();
@@ -2786,8 +2790,8 @@ void AStarshipPawn::ProcessDebugCommand()
 				Movement->SetThrottle(FMath::Pow(SpeedCm / Movement->FullImpulseSpeed, 1.0 / FMath::Max((double)Movement->ThrottleExponent, 0.1)));
 			}
 			SetActorLocationAndRotation(Pos, Nose.ToOrientationQuat(), false, nullptr, ETeleportType::TeleportPhysics);
-			// (Rebased at once: from B the ship stands light-years out.)
-			if (UFloatingOriginComponent* Origin = ASlonkGameMode::FindFloatingOrigin(GetWorld())) { Origin->ShiftWorld(-GetActorLocation()); }
+			// (And about the ship, at once.)
+			if (FlyOrigin) { FlyOrigin->ShiftWorld(-GetActorLocation()); }
 			if (Movement) { Movement->Velocity = Nose * SpeedCm; }
 			FreeLookAngles = FVector2D::ZeroVector;
 			UE_LOG(LogTemp, Log, TEXT("Wormhole fly: %.3f km/s from %.1f throat radii off %s, %.1f degrees off the line, aimed %.3f throat radii past its centre"), SpeedCm / 1.0e5, FMath::Max(FlyArg(5, 40.f), 1.5f), bFromB ? TEXT("B") : TEXT("A"), FlyArg(4, 0.f), FlyArg(3, 0.f));
