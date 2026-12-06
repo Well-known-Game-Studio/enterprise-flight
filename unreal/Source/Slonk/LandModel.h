@@ -409,8 +409,10 @@ struct SLONK_API FLandModel
 	/** The cell a cell's largest inflow comes from, or -1 (a source). */
 	int32 UpOf(int32 C) const;
 	/** Remakes WaterNear, UpK and the river cells' bits from the rest, after erosion or a model read back (keeping the
-	 *  rivers' records where there is one for each river cell, and letting them go where not). */
-	void UpdateWater();
+	 *  rivers' records where there is one for each river cell, and letting them go where not); and, but for a model read
+	 *  back (bLevelLakes false), sets each lake at one level, a closed lake apart from an open one beside it (by LakeKind,
+	 *  which the disk does not keep: its levels are kept as they were set). */
+	void UpdateWater(bool bLevelLakes = true);
 	/** Keeps the mouths' records and shapes only where each is a river cell's and each shape whole (letting all go where
 	 *  one is not), and marks the cells each shape lies over in WaterNear and MouthNearCell: UpdateWater does, and the carve
 	 *  once it has made them. */
