@@ -374,6 +374,8 @@ private:
 	void ApplyTerrainFloor(float DeltaTime);
 	/** Settle on the ground under the craft: skids on the slope, heading kept, position remembered in the planet's frame. */
 	void Land(class APlanetBody* Body, const FVector& Centre, const FVector& Radial, double SurfR);
+	/** Where Land would stand the craft: over the ground under it by its clearance, on the slope its skids read. */
+	FTransform LandingPose(const class APlanetBody* Body, const FVector& Centre, const FVector& Radial, double SurfR) const;
 	/** Each tick while landed: ride the planet's spin, zero the motion, lift off when asked. */
 	void HoldLanded(float DeltaTime);
 	TWeakObjectPtr<class APlanetBody> LandedBody;

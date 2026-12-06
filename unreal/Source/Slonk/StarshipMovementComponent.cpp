@@ -434,15 +434,19 @@ void UStarshipMovementComponent::PlanGlidePath(const TArray<double>& Keel, const
 	TArray<double>& Floor = Out.Floor;
 	TArray<double> Under, Clr;
 	Floor.SetNum(N + 1); Under.SetNum(N + 1); Clr.SetNum(N + 1);
-	const int32 Reach = FMath::CeilToInt32(HalfLen / FMath::Max(Seg, 1.0));
+	// (Each place's floor covers the ground under the hull anywhere on the straight pieces of the way either side of it, out to
+	// the next place each way: a way through its places at their floors then clears everything under it between them too, as
+	// a piece's every point stands as high as its lower end. Its footprint there as wide as it grows by the next place.)
+	const int32 Reach = FMath::CeilToInt32((HalfLen + Seg) / FMath::Max(Seg, 1.0));
+	auto FootprintAt = [&](double X) { return FMath::SmoothStep(0.0, FMath::Max(2.0 * HalfLen, 1.0), FMath::Min(X, Run - X)); };
 	for (int32 i = 0; i <= N; ++i)
 	{
 		const double X = i * Seg;
-		const double Footprint = FMath::SmoothStep(0.0, FMath::Max(2.0 * HalfLen, 1.0), FMath::Min(X, Run - X));
+		const double Footprint = FMath::Max3(FootprintAt(X), FootprintAt(FMath::Max(X - Seg, 0.0)), FootprintAt(FMath::Min(X + Seg, Run)));
 		double G = FMath::Lerp(Keel[i], FMath::Max(Keel[i], Wide[i]), Footprint);
 		for (int32 j = FMath::Max(i - Reach, 0); j <= FMath::Min(i + Reach, N); ++j)
 		{
-			if (FMath::Abs(j - i) * Seg <= HalfLen * Footprint + 1.0) { G = FMath::Max(G, FMath::Lerp(Keel[j], FMath::Max(Keel[j], Wide[j]), Footprint)); }
+			if (FMath::Abs(j - i) * Seg <= HalfLen * Footprint + Seg + 1.0) { G = FMath::Max(G, FMath::Lerp(Keel[j], FMath::Max(Keel[j], Wide[j]), Footprint)); }
 		}
 		Under[i] = G;
 	}
@@ -861,11 +865,18 @@ void UStarshipMovementComponent::ApplyTerrainFloor(float DeltaTime)
 			Floor = FMath::Max(Floor, HullClearRadius(Near, UpdatedComponent->GetComponentTransform(), KeelMarginCm()));
 		}
 		// (A craft that lands settles within a metre of that floor, so on a slope, where the hull's ends hold it over the ground
-		// under its middle, it still comes down onto its skids, Land standing it on the slope.)
+		// under its middle, it still comes down onto its skids, Land standing it on the slope; but only where the hull, as Land
+		// would stand it, is clear of the ground under every point of it, give or take half its keel's depth (the ground's own
+		// bumps under a corner, which the skids' slope reads over a few metres): a rock under a corner, or ground rising more
+		// sharply than that slope, keeps it hovering on the floor.)
 		if (bCanLand && Near->HasTerrain() && Dist < Floor + 100.0 && Velocity.Size() < LandingSpeedCm && VerticalInput <= 0.05f && Throttle < 0.02)
 		{
-			Land(Near, Centre, Radial, SurfR);
-			return;
+			const FTransform Settled = LandingPose(Near, Centre, Radial, SurfR);
+			if (HullClearRadius(Near, Settled, -0.5 * HullExtentCm.Z) <= FVector::Dist(Settled.GetLocation(), Centre) + 1.0)
+			{
+				Land(Near, Centre, Radial, SurfR);
+				return;
+			}
 		}
 		if (Dist < Floor) { WantDist = Floor; }
 	}
@@ -1008,9 +1019,8 @@ FVector UStarshipMovementComponent::UpdateProximity(const FVector& Here, const F
 	return BestDir;
 }
 
-void UStarshipMovementComponent::Land(APlanetBody* Body, const FVector& Centre, const FVector& Radial, double SurfR)
+FTransform UStarshipMovementComponent::LandingPose(const APlanetBody* Body, const FVector& Centre, const FVector& Radial, double SurfR) const
 {
-	if (!Body || !UpdatedComponent) { return; }
 	// The slope under the skids, from the ground height a few metres out along two tangents.
 	const FVector Up = Radial;
 	FVector T1 = FVector::CrossProduct(Up, UpdatedComponent->GetForwardVector()).GetSafeNormal();
@@ -1026,7 +1036,15 @@ void UStarshipMovementComponent::Land(APlanetBody* Body, const FVector& Centre, 
 	Fwd = (Fwd - Normal * FVector::DotProduct(Fwd, Normal)).GetSafeNormal();
 	if (Fwd.IsNearlyZero()) { Fwd = T2; }
 	const FQuat Rot = FRotationMatrix::MakeFromXZ(Fwd, Normal).ToQuat();
-	const FVector Pos = Centre + Up * (SurfR + GroundClearanceCm);
+	return FTransform(Rot, Centre + Up * (SurfR + GroundClearanceCm));
+}
+
+void UStarshipMovementComponent::Land(APlanetBody* Body, const FVector& Centre, const FVector& Radial, double SurfR)
+{
+	if (!Body || !UpdatedComponent) { return; }
+	const FTransform Pose = LandingPose(Body, Centre, Radial, SurfR);
+	const FQuat Rot = Pose.GetRotation();
+	const FVector Pos = Pose.GetLocation();
 	UpdatedComponent->SetWorldLocationAndRotation(Pos, Rot, false, nullptr, ETeleportType::TeleportPhysics);
 	const FTransform PlanetT(Body->GetActorQuat(), Centre);
 	LandedLocal = FTransform(Rot, Pos).GetRelativeTransform(PlanetT);
@@ -1046,7 +1064,7 @@ void UStarshipMovementComponent::Land(APlanetBody* Body, const FVector& Centre, 
 	GroundBody = Body;
 	AltitudeAGLCm = GroundClearanceCm;
 	GroundHeightCm = SurfR - Body->GetRadiusCm();
-	UE_LOG(LogTemp, Log, TEXT("Landed on %s, ground %.0f m above sea, slope %.1f deg"), *Body->GetDisplayName(), GroundHeightCm / 100.0, FMath::RadiansToDegrees(FMath::Acos(FVector::DotProduct(Normal, Up))));
+	UE_LOG(LogTemp, Log, TEXT("Landed on %s, ground %.0f m above sea, slope %.1f deg"), *Body->GetDisplayName(), GroundHeightCm / 100.0, FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Rot.GetUpVector(), Radial), -1.0, 1.0))));
 }
 
 void UStarshipMovementComponent::HoldLanded(float DeltaTime)

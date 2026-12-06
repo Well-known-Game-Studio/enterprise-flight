@@ -60,6 +60,16 @@ namespace SlonkAutopilotTestHelpers
 		{
 			LeastOver = FMath::Min(LeastOver, P.R[k] - ApGroundAt(Keel, Wide, Run, P.X[k]));
 			if (k > 0) { Back += P.X[k] < P.X[k - 1] - 1.0 || P.S[k] < P.S[k - 1] ? 1 : 0; }
+			// (And along each straight piece of it, not only at its ends: ground rising steeply between two places can stand
+			// over a piece's middle while both its ends clear it.)
+			if (k > (bStartsUnder ? 1 : 0))
+			{
+				for (int32 f = 1; f < 8; ++f)
+				{
+					const double X = FMath::Lerp(P.X[k - 1], P.X[k], f / 8.0), Rr = FMath::Lerp(P.R[k - 1], P.R[k], f / 8.0);
+					LeastOver = FMath::Min(LeastOver, Rr - ApGroundAt(Keel, Wide, Run, X));
+				}
+			}
 		}
 		const double Need = ApHull.Z + ApMargin;
 		T.TestEqual(FString::Printf(TEXT("%s: the path runs on, never back"), Name), Back, 0);
@@ -147,6 +157,19 @@ bool FSlonkAutopilotGlidePlanTest::RunTest(const FString& Parameters)
 		FPlan P;
 		UStarshipMovementComponent::PlanGlidePath(Keel, Wide, Run, R0, R1, ApHull, ApClearance, P);
 		ApCheckPlan(*this, TEXT("rolling ground"), Keel, Wide, Run, R0, R1, P);
+	}
+
+	// A wall 1 km high rising over the first 50 m, from a start 200 m over the ground at its foot: the first straight piece of the
+	// way, between the start and the first place past the wall's foot, ran through the wall while both its ends cleared it.
+	// Now the start's own floor covers the piece out to that place, and the ship climbs before it moves off.
+	{
+		TArray<double> Keel, Wide;
+		for (int32 i = 0; i <= N; ++i) { const double X = At(i); const double H = X <= 0.0 ? 0.0 : X < 5000.0 ? 1.0e5 * X / 5000.0 : 1.0e5; Keel.Add(ApRadius + H); Wide.Add(ApRadius + H); }
+		const double R0 = ApRadius + 2.0e4, R1 = ApRadius + 1.2e5;
+		FPlan P;
+		UStarshipMovementComponent::PlanGlidePath(Keel, Wide, Run, R0, R1, ApHull, ApClearance, P);
+		ApCheckPlan(*this, TEXT("a wall at the start"), Keel, Wide, Run, R0, R1, P);
+		TestTrue(TEXT("a wall at the start: up first"), P.X.Num() > 2 && P.X[1] < 1.0 && P.R[1] >= ApRadius + 1.0e5 + ApHull.Z);
 	}
 
 	// Starting under the least clearance (a ship 10 m over the ground): straight up to it before it moves off.
