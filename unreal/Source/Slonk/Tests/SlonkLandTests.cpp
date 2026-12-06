@@ -638,13 +638,16 @@ bool FSlonkLandByTheWaterTest::RunTest(const FString& Parameters)
 	// its water over 0.2) and none at a steeply running one's (both 1 in 300 and more: under one in twenty such places with
 	// any); reeds cover the low plains of the Earth's deltas (the median over 0.3, at their middles, under a metre high);
 	// and over both worlds' land none stand away from the water (250 m and more from a river's edge, off a fresh lake's
-	// shore and a delta's plain), nor on a salt crust.
+	// shore and a delta's plain), nor on a salt crust. Up the lakes' shores away from the rivers and deltas: reeds stand at
+	// a fresh lake's low shore (within 3 m of its water and under 60 cm over it, the median over 0.2), none (but one place
+	// in twenty) more than 2 m above it, and none by a salt lake or pan.
 	using namespace SlonkLandTestHelpers;
 	FPlanetTerrainParams Earth = LandTestEarth(); Earth.Solvent = (uint8)ESolvent::Water;
 	FPlanetTerrainParams Desert = LandTestKind(EPlanetArchetype::Desert); Desert.Solvent = (uint8)ESolvent::Water;
 	const int32 N = 256, NN = N * N, NC = 6 * NN;
-	TArray<double> InBand, OutThere, ReedsGentle, ReedsSteep, ReedsDelta;
+	TArray<double> InBand, OutThere, ReedsGentle, ReedsSteep, ReedsDelta, ReedsLake;
 	int32 Away = 0, AwayGrowing = 0, Salted = 0, SaltGrowing = 0, DryLines = 0, Lines = 0;
+	int32 LakeLines = 0, HighShore = 0, HighGrowing = 0, SaltShore = 0, SaltShoreGrowing = 0;
 	for (int32 w = 0; w < 2; ++w)
 	{
 		const FPlanetTerrainParams& P0 = w == 0 ? Desert : Earth;
@@ -714,6 +717,48 @@ bool FSlonkLandByTheWaterTest::RunTest(const FString& Parameters)
 			SlonkScatter::PlantsOfSample(P, At, Sm, Tr, Re);
 			ReedsDelta.Add(Re);
 		}
+		// ---- the lakes' shores, away from the rivers and the deltas: out from lake cells on four bearings to the water's edge
+		// as drawn (20 m at a time, then a metre), then 40 m on up the shore a metre at a time ----
+		for (int32 C = 0, WorldLakes = 0; C < NC && WorldLakes < 2000; C += 2)
+		{
+			if (M->Lake[C] < 100.f || M->Surface[C] <= 0.f) { continue; }
+			const uint8 Kind = M->LakeKind.IsValidIndex(C) ? M->LakeKind[C] : 0;
+			const int32 Fc = C / NN, Rr = C - Fc * NN;
+			const FVector D0 = M->CellDir(Fc, Rr % N, Rr / N);
+			if (!SlonkTerrain::Sample(P, D0, 300.0).bWater) { continue; }
+			++WorldLakes;
+			const FVector E1 = FVector::CrossProduct(FMath::Abs(D0.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector, D0).GetSafeNormal(), E2 = FVector::CrossProduct(D0, E1);
+			for (int32 Bb = 0; Bb < 4; ++Bb)
+			{
+				const FVector Way = Bb == 0 ? E1 : Bb == 1 ? E2 : Bb == 2 ? -E1 : -E2;
+				auto At = [&](double Cm) { return (D0 + Way * (Cm / R)).GetSafeNormal(); };
+				double Edge = -1.0;
+				for (int32 k = 1; k <= 150; ++k)
+				{
+					if (SlonkTerrain::Sample(P, At(k * 2000.0), 300.0).bWater) { continue; }
+					for (int32 f = 1; f <= 20; ++f) { if (!SlonkTerrain::Sample(P, At((k - 1) * 2000.0 + f * 100.0), 300.0).bWater) { Edge = (k - 1) * 2000.0 + f * 100.0; break; } }
+					break;
+				}
+				if (Edge < 0.0) { continue; }
+				const FLandWater Le = M->WaterAt(At(Edge), 300.0, SlonkTerrain::SampleStructure(Dry, At(Edge), 0.0).HeightCm);
+				if (Le.EdgeCm < 2.5e4f || Le.Fan > 0.f || Le.ShoreCm <= 0.0) { continue; }
+				++LakeLines;
+				for (int32 q = 0; q <= 40; ++q)
+				{
+					const FVector D = At(Edge + q * 100.0);
+					const FPlanetTerrainSample Sm = SlonkTerrain::Sample(P, D, 300.0);
+					if (Sm.bWater) { continue; }
+					const FLandWater Lw = M->WaterAt(D, 300.0, SlonkTerrain::SampleStructure(Dry, D, 0.0).HeightCm);
+					if (Lw.EdgeCm < 2.5e4f || Lw.Fan > 0.f) { continue; }
+					double Tr = 0.0, Re = 0.0;
+					SlonkScatter::PlantsOfSample(P, D, Sm, Tr, Re);
+					const double Rise = Sm.HeightCm - Le.ShoreCm;
+					if (Kind != 0) { ++SaltShore; SaltShoreGrowing += Re > 0.0 || Sm.Marsh > 0.f ? 1 : 0; }
+					else if (q <= 3 && Rise < 60.0 && Sm.Ice < 0.2f) { ReedsLake.Add(Re); }
+					else if (Rise > 200.0) { ++HighShore; HighGrowing += Sm.Marsh > 0.f ? 1 : 0; }
+				}
+			}
+		}
 		// ---- away from the water, and on a salt crust ----
 		FRandomStream Rng(9011 + w);
 		for (int32 s = 0; s < 6000; ++s)
@@ -744,6 +789,8 @@ bool FSlonkLandByTheWaterTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("%d lines across rivers, %d through dry country: the chance of a tree 5-15 m from the water %.2f (%d places), 380-420 m out %.2f (%d); reeds within 3 m of a gentle river's water %.2f (%d), a steep one's with any %.0f%% (%d); on the Earth's deltas' low plains %.2f (%d)"),
 		Lines, DryLines, Band, InBand.Num(), Out, OutThere.Num(), Gentle, ReedsGentle.Num(), Steep * 100.0, ReedsSteep.Num(), Delta, ReedsDelta.Num()));
 	AddInfo(FString::Printf(TEXT("away from the water, %d of %d places with woods or reeds by it; on the salt pans' crust, %d of %d"), AwayGrowing, Away, SaltGrowing, Salted));
+	AddInfo(FString::Printf(TEXT("%d lines up the lakes' shores away from the rivers and deltas: reeds within 3 m of a fresh lake's water, under 60 cm over it, %.2f (median of %d; %.0f%% with any); over 2 m above it, %d of %d places with reeds; by a salt lake or pan, %d of %d"),
+		LakeLines, Median(ReedsLake), ReedsLake.Num(), ShareOver(ReedsLake, 0.0) * 100.0, HighGrowing, HighShore, SaltShoreGrowing, SaltShore));
 	TestTrue(TEXT("enough places looked at"), DryLines >= 40 && InBand.Num() >= 100 && OutThere.Num() >= 100 && ReedsGentle.Num() >= 20 && ReedsSteep.Num() >= 20 && ReedsDelta.Num() >= 5 && Away >= 1000 && Salted >= 20);
 	TestTrue(TEXT("woods along the banks of a river through dry country"), Band >= 0.3 && Band >= 3.0 * Out);
 	TestTrue(TEXT("reeds at a gently running river's edge"), Gentle > 0.2);
@@ -751,6 +798,10 @@ bool FSlonkLandByTheWaterTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("reeds over the deltas' low plains"), Delta > 0.3);
 	TestEqual(TEXT("none away from the water"), AwayGrowing, 0);
 	TestEqual(TEXT("none on a salt crust"), SaltGrowing, 0);
+	TestTrue(TEXT("enough lakes' shores looked at"), ReedsLake.Num() >= 30 && HighShore >= 50 && SaltShore >= 50);
+	TestTrue(TEXT("reeds at a fresh lake's low shore"), Median(ReedsLake) > 0.2);
+	TestTrue(TEXT("none on a lake's shore over 2 m above it"), HighGrowing * 20 <= HighShore);
+	TestEqual(TEXT("none by a salt lake or pan"), SaltShoreGrowing, 0);
 	return true;
 }
 
