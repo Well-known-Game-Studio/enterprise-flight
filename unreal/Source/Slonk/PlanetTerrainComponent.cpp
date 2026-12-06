@@ -1263,8 +1263,9 @@ void UPlanetTerrainComponent::UpdateSolidRocks()
 void UPlanetTerrainComponent::RequestBuild(FNode& N, double Priority)
 {
 	if (N.bReady || N.bBuilding) { return; }
-	// (When the updates began asking for it without a break: what its wait is measured from.)
-	if (N.RequestedAt < 0.0 || N.LastRequested + 1 < Stamp) { N.RequestedAt = FPlatformTime::Seconds(); }
+	// (When the updates began asking for it without a break: what its wait is measured from. The look-ahead asks every fourth
+	// update, so a gap of up to four is no break.)
+	if (N.RequestedAt < 0.0 || N.LastRequested + 4 < Stamp) { N.RequestedAt = FPlatformTime::Seconds(); }
 	N.LastRequested = Stamp;
 	Requests.Add({ &N, Priority });
 }
@@ -1617,8 +1618,13 @@ void UPlanetTerrainComponent::UpdateView(const FVector& ViewLocationWorld, const
 		{
 			if (Roots[F]) { Select(*Roots[F], CamLocal, CamDist, CamDir, HorizonCos); }
 		}
-		// The ground ahead of a ship in flight, asked for after what the view needs now.
-		// (Every face the place is near: one by an edge or a corner wants its neighbours' ground too.)
+	}
+	// The ground ahead of a ship in flight, asked for after what the view needs now: every fourth update (what it asks for waits
+	// behind the view's anyway), and always on the updates that let parked chunks go, so none it keeps is let go.
+	// (Every face the place is near: one by an edge or a corner wants its neighbours' ground too.)
+	if ((Stamp % 4) == 0 && LookAheadLocal.Num() > 0)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(Slonk_TerrainPrefetch);
 		for (int32 k = 0; k < LookAheadLocal.Num(); ++k)
 		{
 			for (int32 F = 0; F < 6; ++F) { if (Roots[F]) { Prefetch(*Roots[F], LookAheadLocal[k], k); } }

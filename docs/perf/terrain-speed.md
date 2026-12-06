@@ -1,0 +1,152 @@
+# Terrain speed pass (2026-12-06)
+
+_After the first baseline (`terrain-baseline-fixed.md`, `terrain-baseline-real.md`) and the land work that followed it, the terrain was measured again on main (722a7c8, the land as #135-#149 left it) and made to build sooner and cost less. Every figure is from `tools/perf/terrain_bench.sh` in fixed mode (`-benchmark -fps=60`, 1920x1080), the editor's -game on an RTX 4090 and an i9-14900K, the median of three runs; the raw runs are not kept in the repository._
+
+## What a chunk's build spends its time on
+
+`terrain cost [depths]` (`UPlanetTerrainComponent::LogSampleCost`) times one chunk's structure samples on one thread on seed 5:
+
+| place | a structure sample | without the fine tiles | without small valleys and gullies | without the land model |
+|---|---|---|---|---|
+| a mountain range | 6.3-7.2 µs | about the same | 2.7-3.0 µs | 5.9-6.6 µs |
+| beside a river | 6.6 µs | about the same | about the same | 1.5 µs |
+| a coast, a canyon | 2.5-8 µs | mixed | mixed | mixed |
+
+On a range, the gullies and small valleys are 57% of a sample. Beside a river, the land model's water (`FLandModel::WaterAt`) is 77%: most of it is finding the nearest point of each nearby river's curve. A build takes a 69×69 grid of them, about 30 ms on one thread and 45-60 ms on a busy worker.
+
+The refinement's slope took more than that on the coarse levels. At depths 11-13 (cells 76, 38 and 19 m on an Earth), the slope stencil's samples fall off the grid: four more structure samples per vertex, 180-220 ms a build, against 50 for the grid itself. And one ring of the slope lattice was computed that nothing reads; on depth 14 and finer, where the stencil lies on the grid, that ring was most of the stage's 10 ms.
+
+## What changed
+
+| change | exact? | switch |
+|---|---|---|
+| The slope lattice only where the refinement reads it, each point taken when a land vertex first needs it; off-grid structure samples kept per build (at depth 13 the stencils of neighbouring points meet) | yes: the golden chunks are unchanged | none |
+| The coarsest refining level (cells at least 8 slope steps wide: depth 11 on an Earth, 5 km chunks seen from 5-15 km) takes its slope over its own cell: the refinement's first octaves, a few metres, under a pixel at that range | no, at that level only (no golden chunk is) | `slonk.Terrain.CoarseSlope` 8 (0: off) |
+| A river's reach whose whole course lies further off than its valley reaches is passed over before its nearest point is found. The bound: a Catmull-Rom cubic strays from its chord by at most 4/27 of how far its tangents differ from it, plus the reach's bend amplitudes | yes: `Slonk.Land.WaterSkip` compares 240,000 reads field by field | `FLandModel::bSkipFarReaches` (tests) |
+| Builds in flight: half the task workers, 4-16 (15 here) instead of 8 | | `slonk.Terrain.Builds` 0 (n: that many) |
+| Build order: ground with nothing drawn yet first, then by distance in the chunk's own edges (what the eye sees of a level change, alike at every level), chunks wholly out of view (65° off) later | | `slonk.Terrain.BuildOrder` 1 (0: nearest first) |
+| Builds as background tasks, behind the frame's own work | | `slonk.Terrain.BuildPriority` 1 (0: normal) |
+| The ground where the ship will be in the next seconds (a glide's way, or straight on at its speed under 100 km), built after what the view wants now and kept from being let go | | `slonk.Terrain.LookAhead` 1 |
+
+## Before and after
+
+Each column is the median of its runs:
+- **main:** main as it was (722a7c8).
+- **all off:** this branch with every switch at main's setting, so only the exact build changes, and the autopilot PR's paths, differ from main. Three runs, flown alternately with an earlier all-on build.
+- **all on:** the defaults, two runs, flown alternately with 12 slots and with no look-ahead.
+
+"Wait" runs from a chunk's first ask to its being applied. "Detail debt" is the chunks drawn coarser than wanted at once.
+
+| phase | | main | all off | all on |
+|---|---|---|---|---|
+| Arrive | frame (ms) | 3.96 | 4.50 | 4.66 |
+|  | game thread | 3.51 | 4.14 | 4.29 |
+|  | render thread | 3.91 | 4.15 | 4.06 |
+|  | GPU | 3.10 | 3.09 | 3.09 |
+|  | terrain update (game thread) | 0.04 | 0.05 | 0.06 |
+|  | chunks shown | 148 | 148 | 148 |
+|  | wait, mean (ms) | 64.13 | 63.94 | 70.47 |
+|  | wait, p95 | 573 | 799 | 324 |
+|  | wait, worst | 753 | 860 | 426 |
+|  | detail debt, most | 29 | 29 | 24 |
+|  | frames over 33 ms | 0 | 0 | 0 |
+| Descent | frame (ms) | 4.13 | 5.26 | 5.42 |
+|  | game thread | 3.81 | 4.66 | 4.90 |
+|  | render thread | 4.03 | 4.90 | 4.95 |
+|  | GPU | 3.34 | 4.37 | 4.38 |
+|  | terrain update (game thread) | 0.04 | 0.07 | 0.10 |
+|  | chunks shown | 148 | 192 | 192 |
+|  | wait, mean (ms) | 127 | 69.91 | 72.95 |
+|  | wait, p95 | 828 | 807 | 378 |
+|  | wait, worst | 1624 | 2648 | 1532 |
+|  | detail debt, most | 61 | 42 | 10 |
+|  | frames over 33 ms | 13 | 12 | 9.50 |
+| LowFlight | frame (ms) | 6.68 | 7.00 | 7.16 |
+|  | game thread | 5.19 | 5.53 | 5.61 |
+|  | render thread | 6.46 | 6.86 | 7.04 |
+|  | GPU | 5.82 | 6.31 | 6.41 |
+|  | terrain update (game thread) | 0.30 | 0.31 | 0.36 |
+|  | chunks shown | 462 | 585 | 664 |
+|  | wait, mean (ms) | 153 | 118 | 68.78 |
+|  | wait, p95 | 3247 | 2390 | 283 |
+|  | wait, worst | 27483 | 18656 | 1216 |
+|  | detail debt, most | 89 | 72 | 30 |
+|  | frames over 33 ms | 0 | 0 | 0 |
+| FastFlight | frame (ms) | 5.46 | 5.67 | 6.16 |
+|  | game thread | 4.77 | 5.24 | 5.99 |
+|  | render thread | 5.34 | 5.53 | 5.64 |
+|  | GPU | 4.65 | 4.82 | 5.02 |
+|  | terrain update (game thread) | 0.14 | 0.17 | 0.40 |
+|  | chunks shown | 274 | 320 | 386 |
+|  | wait, mean (ms) | 354 | 335 | 480 |
+|  | wait, p95 | 3578 | 3499 | 1616 |
+|  | wait, worst | 37023 | 8139 | 7220 |
+|  | detail debt, most | 49 | 41 | 63 |
+|  | frames over 33 ms | 1 | 0 | 1 |
+| Ground | frame (ms) | 7.32 | 7.42 | 7.70 |
+|  | game thread | 4.40 | 5.19 | 5.19 |
+|  | render thread | 7.28 | 7.35 | 7.63 |
+|  | GPU | 6.62 | 6.76 | 6.97 |
+|  | terrain update (game thread) | 0.26 | 0.37 | 0.45 |
+|  | chunks shown | 778 | 849 | 873 |
+|  | wait, mean (ms) | 357 | 293 | 491 |
+|  | wait, p95 | 20113 | 15681 | 5057 |
+|  | wait, worst | 52212 | 22256 | 14240 |
+|  | detail debt, most | 80 | 69 | 80 |
+|  | frames over 33 ms | 5 | 6 | 6 |
+
+**Waits:**
+- Low flight's 95th-percentile wait for a chunk fell from 2.4 s (all off) to 0.28 s, and its worst from 18.7 s to 1.2 s.
+- On the ground, the p95 fell from 15.7 s to 5.1 s.
+- In the descent (a glide), the p95 halved and the detail debt fell from 42 to 10.
+
+**Detail drawn:** in low flight 664 chunks against 585 (462 on main): what was wanted and still waiting before.
+
+**Frame cost:**
+- Drawing that detail costs 0.1-0.3 ms a frame in low flight, the descent and on the ground.
+- In fast flight (2 km/s) it costs 0.5 ms, mostly on the game thread. That is twice as many chunks built and applied, and the frame's own tasks share the CPU with 15 builds.
+- 12 slots saved 0.17 ms there, but made the waits 1.5-2x longer in fast flight and the descent.
+- The look-ahead runs every fourth update. Every update, it had cost the terrain update 0.1 ms more in fast flight. On every update or every fourth, it halves the descent's p95 (378 ms against 892 without it).
+
+## Each change alone
+
+Each change was turned off on its own while the others stayed on, three runs each:
+- **Slots:** 8 at a time, as before.
+- **Order:** the nearest chunk first.
+- **Priority:** builds as normal tasks.
+- **Coarse slope:** every level by the one step.
+- **Static draw:** the chunks on the engine's static draw path.
+- **RT 2 km:** chunks over 2 km left out of the ray-traced scene.
+
+Shown: the 95th-percentile wait from asking for a chunk to its being applied (ms), the most chunks drawn coarser than wanted at once (detail debt), and the frame time (ms). The first column is main; the second is all changes on.
+
+| phase | | main | all on | slots 8 | nearest first | normal priority | every level one step | static draw | RT 2 km |
+|---|---|---|---|---|---|---|---|---|---|
+| Descent | wait p95 | 828 | 412 | 1100 | 428 | 371 | 541 | 401 | 457 |
+| | detail debt max | 61 | 12 | 28 | 13 | 10 | 14 | 12 | 12 |
+| LowFlight | wait p95 | 3247 | 280 | 561 | 283 | 283 | 257 | 284 | 412 |
+| | wait max | 27483 | 1203 | 6768 | 1334 | 1222 | 1104 | 1220 | 2812 |
+| | detail debt max | 89 | 30 | 56 | 31 | 30 | 29 | 29 | 30 |
+| | frame | 6.68 | 7.06 | 7.03 | 7.06 | 7.05 | 7.13 | 7.13 | 7.13 |
+| FastFlight | wait p95 | 3578 | 1655 | 2857 | 1292 | 1645 | 1912 | 1660 | 1689 |
+| | frame | 5.46 | 6.07 | 5.64 | 6.20 | 6.09 | 5.85 | 6.17 | 6.11 |
+| Ground | wait p95 | 20113 | 5158 | 9684 | 8662 | 5130 | 5542 | 5131 | 5039 |
+| | wait max | 52212 | 14236 | 19119 | 14700 | 14349 | 14059 | 14423 | 14428 |
+| | frame | 7.32 | 7.88 | 7.81 | 7.91 | 7.92 | 8.02 | 7.69 | 7.97 |
+
+- **More builds at once is most of the gain.** With all the others on and 8 slots, low flight still waited 6.8 s at the worst.
+- **The order counts most on the ground,** where the view turns about a crew member: p95 8.7 s nearest first, 5.2 s by the order.
+- **The other changes matter little alone once there are 15 slots,** because the queue seldom backs up. With 8 slots, everything else on cut low flight's p95 from 2.5 s (all off) to 0.56 s.
+- **The coarse slope makes a depth-11 build 4× shorter** (260 to 67 ms). Its effect on the waits is small here because the flight builds few depth-11 chunks.
+- **The static draw path drew no faster.** The render thread was 1-3% either way phase by phase, worse on the ground. A chunk shown again is a new proxy, whose draw commands the static path must cache anew. It is off by default (`slonk.Terrain.StaticDraw` 0).
+- **Leaving coarse chunks out of the ray-traced scene was slower** (the render thread +0.6 ms on arrival, frames over 33 ms in low flight), so `slonk.Terrain.RayTraceKm` stays 0.
+
+The frame costs 0.4-0.6 ms more in low and fast flight and on the ground. That is the detail now drawn where it was wanted: 664 chunks shown in low flight against 462, 384 against 274 in fast flight. Before, they were still waiting to be built.
+
+**A trap in measuring:** from one config's three runs to the next, the game thread moved by up to 0.7 ms even on arrival, where no chunk refines at all. That is the desktop's background load. Compare frame times only between configs flown alternately (the final table above was).
+
+## Next
+
+- **The sample itself.** The ranges' gullies (their steering's four lean reads of the range and six octaves of the filter) and the river's nearest points are most of it now. Neither can be approximated without moving the land, but the nearest-point search could start from the previous sample's answer.
+- **Depth 12's slope** still takes four structure samples a vertex (about 200 ms a build). An exact way needs the structure's own gradient.
+- **The research report's lean chunk primitive (step 2) and geomorphing (step 3).** The render thread follows the primitive count, and it now draws more chunks.
