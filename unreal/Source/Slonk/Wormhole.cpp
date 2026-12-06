@@ -146,6 +146,9 @@ double FWormholeMetric::SweepOut(double B, double RCam) const
 	// its digits however near the edge the ray runs.
 	if (B <= 0.0) { return 0.0; }
 	const double R0 = FMath::Max(RCam, 1.0);
+	// (A ray along the throat's circle itself, its turning point where r' is 0: it circles there for ever, the sweep
+	// endless (the integral's log divergence, which the quadrature would cut off at its tolerance).)
+	if (B >= 1.0 && R0 <= 1.0) { return 1.0e9; }
 	const double Bc = FMath::Min(B, R0);
 	const double Theta0 = FMath::Atan2(FMath::Sqrt(FMath::Max(0.0, (R0 - Bc) * (R0 + Bc))), Bc);
 	const double Lead = Bc * (R0 - 1.0) / R0;
@@ -371,6 +374,14 @@ double FWormholeTables::SweepBack(double Beta) const
 
 double FWormholeTables::SweepOut(double Sigma, double Zeta) const
 {
+	// (Past the table's first row, a camera more than 1000 throat radii out: the bending over the flat sweep asin(sigma)
+	// falls on toward nothing with the throat's size as seen, as the far tail does (HTailPower), rather than held at the
+	// first row's.)
+	if (Zeta < 0.001)
+	{
+		const double Flat = FMath::Asin(FMath::Clamp(Sigma, 0.0, 1.0));
+		return Flat + (SweepOut(Sigma, 0.001) - Flat) * FMath::Pow(FMath::Max(Zeta, 0.0) / 0.001, HTailPower);
+	}
 	const double X = FMath::Clamp(UOfSigmaF(Sigma), 0.0, 1.0) * (NS - 1);
 	const double Y = FMath::Clamp(UOfZetaF(FMath::Clamp(Zeta, 0.001, 1.0)), 0.0, 1.0) * (NZ - 1);
 	const int32 J = FMath::Min((int32)X, NS - 2), I = FMath::Min((int32)Y, NZ - 2);
@@ -396,6 +407,8 @@ FWormholeRay FWormholeTables::Look(const FWormholeMetric& W, double L, double Co
 	}
 	const int32 S0 = L >= 0.0 ? 1 : -1;
 	const double Rc = W.R(L), B = Rc * SinChi;
+	// (Square across the throat itself: circling it for ever, as the exact sweep does.)
+	if (C == 0.0 && Rc <= 1.0) { Out.Side = S0; Out.Psi = 1.0e9; return Out; }
 	const double Fo = SweepOut(SinChi, 1.0 / Rc);
 	if (C * S0 >= 0.0) { Out.Side = S0; Out.Psi = Fo; }
 	else if (B < 1.0) { Out.Side = -S0; Out.Psi = SweepThrough(B) - Fo; }
@@ -503,7 +516,9 @@ void FWormholeTransit::Step(const FWormholeMetric& W, double Dt, const FVector& 
 	auto Add = [](const FS& S, const FS& D, double H) { return FS{ S.L + H * D.L, S.N + H * D.N, S.VL + H * D.VL, S.VT + H * D.VT }; };
 	// Coasting, its speed and r |VT| are kept exactly: each stride is set back on them (the steps lose a little where r''
 	// jumps at a Dneg cylinder's ends).
-	const bool bCoast = Accel.IsNearlyZero();
+	// (Only with no thrust at all: in throat radii a second squared a hull's thrust may be well under a tolerance, and set
+	// back on the coasting speed it would not speed the ship up.)
+	const bool bCoast = Accel.IsZero();
 	const double Speed2 = VL * VL + VT.SizeSquared(), Spin = W.R(L) * VT.Size();
 	double Left = Dt;
 	for (int32 It = 0; It < 100000 && Left > 0.0; ++It)

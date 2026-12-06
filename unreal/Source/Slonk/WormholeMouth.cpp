@@ -14,6 +14,8 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "HAL/FileManager.h"
 #include "UObject/ConstructorHelpers.h"
 #include "UObject/UObjectIterator.h"
 #include "Components/SceneCaptureComponentCube.h"
@@ -415,9 +417,19 @@ void AWormholeMouth::StageWorld(const APlanetBody* World, const FVector& TwinLoc
 
 void AWormholeMouth::UpdateFarStage(float DeltaSeconds, double CamRadii)
 {
-	// (Its light on only while its stage is caught: the other mouth's stage shares its lighting channel, and a directional
-	// light reaches everything on it.)
-	const bool bActive = LensMID && CamRadii <= NearCaptureLensRadii * LensRadiusRho;
+	// (Its light on only while its stage is caught: every mouth's stage shares its lighting channel, and a directional
+	// light reaches everything on it. So only one is caught at a time, the nearest the camera's of those near enough:
+	// with two caught at once, each stage was lit by both suns.)
+	bool bActive = LensMID && CamRadii <= NearCaptureLensRadii * LensRadiusRho;
+	StageCamCm = bActive ? CamRadii * RhoCm : -1.0;
+	if (bActive && GetWorld())
+	{
+		for (TActorIterator<AWormholeMouth> It(GetWorld()); It; ++It)
+		{
+			const AWormholeMouth* O = *It;
+			if (O != this && O->StageCamCm >= 0.0 && (O->StageCamCm < StageCamCm || (O->StageCamCm == StageCamCm && O->GetUniqueID() < GetUniqueID()))) { bActive = false; break; }
+		}
+	}
 	if (StageLight && StageLight->IsVisible() != bActive) { StageLight->SetVisibility(bActive); }
 	if (!bActive) { return; }
 	FarCaptureTimer -= DeltaSeconds;
@@ -500,6 +512,9 @@ void AWormholeMouth::UpdateFarStage(float DeltaSeconds, double CamRadii)
 		// (This side's air and fog have no place about the far mouth.)
 		FarCapture->ShowFlags.SetAtmosphere(false);
 		FarCapture->ShowFlags.SetFog(false);
+		// (Nor this side's sky light, which the game turns on near a world with air: lighting channels keep the level's
+		// sun off the stage, not the sky's light.)
+		FarCapture->ShowFlags.SetSkyLighting(false);
 		FarCapture->RegisterComponent();
 		SetTextureAll(TEXT("FarCube"), FarCube);
 	}
@@ -532,6 +547,9 @@ void AWormholeMouth::Tick(float DeltaSeconds)
 	if (LensMID)
 	{
 		LensMID->SetVectorParameterValue(TEXT("RelCam"), FLinearColor((float)RelCam.X, (float)RelCam.Y, (float)RelCam.Z, 0.f));
+		// (The mouth's true depth along the view, its throat's front: the scene nearer than that is kept as drawn, the lens
+		// drawing without the depth test over its proxy sphere.)
+		LensMID->SetScalarParameterValue(TEXT("MouthDepth"), (float)FMath::Max(FVector::DotProduct(Centre - View, ViewRot.Vector()) - RhoCm, 0.0));
 		SetScalarAll(TEXT("TestSky"), bTestSky ? 1.f : 0.f);
 		SetScalarAll(TEXT("NearDebug"), (float)NearDebug);
 	}
@@ -552,6 +570,17 @@ void AWormholeMouth::Tick(float DeltaSeconds)
 		else { UpdateTransitView(); UpdateTransitLight(); }
 	}
 	if (!bTransitView) { ApplyInsideView(bRiding, RideL, RideRadial); }
+	// (The ship's own hull kept as drawn within the camera's distance from the ship and half its length again, as the warp's
+	// view does, whatever the chase camera's zoom: fixed at 1.5 to 4 km, a far zoom faded the hull.)
+	if (PPMID)
+	{
+		if (const AStarshipPawn* Ship = Cast<AStarshipPawn>(PC->GetPawn()))
+		{
+			const double CamDist = FVector::Dist(View, Ship->GetActorLocation()), ShipL = Ship->GetShipLengthCm();
+			PPMID->SetScalarParameterValue(TEXT("HullNear"), (float)(CamDist + 0.6 * ShipL));
+			PPMID->SetScalarParameterValue(TEXT("HullFar"), (float)(CamDist + 1.1 * ShipL));
+		}
+	}
 	// (Riding, the view is from inside however far the camera truly is: the captures are kept up for it.)
 	const double CapRadii = bRiding ? 0.0 : RelCam.Size();
 	UpdateNearCapture(DeltaSeconds, CapRadii);
@@ -604,6 +633,8 @@ bool AWormholeMouth::ExportPose(const FString& Path) const
 	S += FString::Printf(TEXT("mouth %s\n"), bIsA ? TEXT("A") : TEXT("B"));
 	// (Riding: the camera at proper distance ell along the wormhole, its direction about the mouth the ride's.)
 	if (bRiding) { S += FString::Printf(TEXT("ell %.9f\nradial %.9f %.9f %.9f\n"), RideL, RideRadial.X, RideRadial.Y, RideRadial.Z); }
+	// (Its folder made first: on a fresh Saved, the lab's has not been yet.)
+	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path), true);
 	return FFileHelper::SaveStringToFile(S, *Path);
 }
 
@@ -636,8 +667,17 @@ void AWormholeMouth::ApplyInsideView(bool bOn, double L, const FVector& Radial)
 	if (LensMID) { Lens->SetVisibility(!bOn); }
 }
 
-AWormholeMouth* AWormholeMouth::FindReach(UWorld* World, const FVector& Loc, AWormholeMouth* Current)
+AWormholeMouth* AWormholeMouth::FindReach(UWorld* World, const FVector& Loc, AWormholeMouth* Current, const FVector* MoveEnd)
 {
+	// (Within reach of a mouth, or coming within it on the move to MoveEnd: a fast move, at warp, could start and end a
+	// frame outside the reach either side of a mouth.)
+	auto Within = [&Loc, MoveEnd](const FVector& C, double R)
+	{
+		const FVector D = MoveEnd ? *MoveEnd - Loc : FVector::ZeroVector;
+		const double L2 = D.SizeSquared();
+		const double T = L2 > 0.0 ? FMath::Clamp(FVector::DotProduct(C - Loc, D) / L2, 0.0, 1.0) : 0.0;
+		return FVector::DistSquared(Loc + D * T, C) < R * R;
+	};
 	if (Current && IsValid(Current) && Current->bInTransit) { return Current; }
 	if (!World) { return nullptr; }
 	for (TActorIterator<AWormholeMouth> It(World); It; ++It)
@@ -646,7 +686,7 @@ AWormholeMouth* AWormholeMouth::FindReach(UWorld* World, const FVector& Loc, AWo
 		const AWormholeMouth* B = A->Twin.Get();
 		if (!A->bIsA || !B) { continue; }
 		const double Reach = A->ReachRadii * A->RhoCm;
-		if (FVector::DistSquared(Loc, A->GetActorLocation()) < Reach * Reach || FVector::DistSquared(Loc, B->GetActorLocation()) < Reach * Reach) { return A; }
+		if (Within(A->GetActorLocation(), Reach) || Within(B->GetActorLocation(), Reach)) { return A; }
 	}
 	return nullptr;
 }
@@ -659,7 +699,7 @@ bool AWormholeMouth::MoveShip(UStarshipMovementComponent& Move, FVector& Velocit
 	APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
 	// The player's ship alone: going through moves the universe round it.
 	if (!bIsA || !B || !Ship || !Move.UpdatedComponent || !PC || PC->GetPawn() != Ship || !Tables.IsValid()) { return false; }
-	const FVector Loc = Move.UpdatedComponent->GetComponentLocation();
+	FVector Loc = Move.UpdatedComponent->GetComponentLocation();
 	// Moved since the transit set it (a teleport, a goto): taken up afresh from where it is now.
 	if (bInTransit && (TransitShip.Get() != Ship || !(Loc - (WorldSide > 0 ? this : B)->GetActorLocation() - LastRelCm).IsNearlyZero(1000.0)))
 	{
@@ -669,9 +709,28 @@ bool AWormholeMouth::MoveShip(UStarshipMovementComponent& Move, FVector& Velocit
 	{
 		// Taken up on the side it is nearer: its place, velocity and orientation about that mouth as they are (the space
 		// there all but flat).
-		const double DA = FVector::Dist(Loc, GetActorLocation()), DB = FVector::Dist(Loc, B->GetActorLocation());
+		double DA = FVector::Dist(Loc, GetActorLocation()), DB = FVector::Dist(Loc, B->GetActorLocation());
+		// (Coming into reach on this move, from outside it: taken up where it enters, the rest of the step the transit's.)
+		const double Reach = ReachRadii * RhoCm;
+		if (FMath::Min(DA, DB) > Reach)
+		{
+			double Enter = -1.0;
+			for (const FVector& C : { GetActorLocation(), B->GetActorLocation() })
+			{
+				// |Loc + Velocity t - C| = Reach, the earlier root within the step.
+				const FVector P = Loc - C;
+				const double Aq = Velocity.SizeSquared(), Bq = FVector::DotProduct(P, Velocity), Cq = P.SizeSquared() - Reach * Reach;
+				const double Disc = Bq * Bq - Aq * Cq;
+				if (Aq <= 0.0 || Disc < 0.0) { continue; }
+				const double T = (-Bq - FMath::Sqrt(Disc)) / Aq;
+				if (T >= 0.0 && T <= SimDt && (Enter < 0.0 || T < Enter)) { Enter = T; }
+			}
+			if (Enter < 0.0) { return false; }
+			Loc += Velocity * Enter;
+			SimDt -= Enter;
+			DA = FVector::Dist(Loc, GetActorLocation()); DB = FVector::Dist(Loc, B->GetActorLocation());
+		}
 		const int32 S = DA <= DB ? 1 : -1;
-		if (FMath::Min(DA, DB) > ReachRadii * RhoCm) { return false; }
 		const FVector Centre = S > 0 ? GetActorLocation() : B->GetActorLocation();
 		// No warp in the wormhole's reach (the tides at warp would tear any hull apart): dropped at once, before it is taken
 		// up, the ship at the impulse speed it asks for rather than this tick's warp speed.

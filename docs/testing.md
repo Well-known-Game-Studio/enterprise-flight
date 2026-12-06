@@ -193,8 +193,9 @@ The script marks each phase with `perf begin <phase>`, and `perf report` writes 
 phase is open the game keeps:
 - each frame's wall, game, render, RHI and GPU times;
 - each chunk build's time on its worker, by depth and by stage;
-- its wait from the first ask to landing on screen, split into the wait for a launch slot, for a worker and for an
-  upload;
+- its wait from the first ask to its result being applied (`ApplyResult`), split into the wait for a launch slot, for a
+  worker and for an upload. Not to its showing: a chunk applied is shown only when its three siblings are ready too
+  (`Select` swaps a parent for all four children at once), and that wait for the siblings is not in it;
 - the game thread's time in the terrain's update and in applying each chunk;
 - each update's chunk counts, uploads, flips and detail debt (chunks drawn coarser than wanted because their
   children are still building).

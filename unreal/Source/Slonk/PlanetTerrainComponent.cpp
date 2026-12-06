@@ -1373,6 +1373,7 @@ void UPlanetTerrainComponent::ApplyResult(FNode& N)
 		const FString D = FString::Printf(TEXT(".D%02d"), N.Depth);
 		SlonkPerf::Sample(TEXT("Terrain.Build.ms") + D, R.BuildSec * 1000.0);
 		SlonkPerf::Sample(TEXT("Terrain.Build.ms"), R.BuildSec * 1000.0);
+		// (Its latency to here, where its result is applied: not to its showing, which waits for its three siblings.)
 		if (N.RequestedAt >= 0.0)
 		{
 			SlonkPerf::Sample(TEXT("Terrain.Latency.ms") + D, (ApplyStart - N.RequestedAt) * 1000.0);

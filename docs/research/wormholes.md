@@ -272,7 +272,7 @@ The deflection 2K(ρ/b) − π matches the published Ellis result [S: Nakajima &
 
 - **The plain 2D table you proposed.** Index (ℓ_c, χ) → (s, ψ_∞, dψ/dχ). It works for directions well away from the critical curve, but my first try, with 64×256 in (ℓ_c, β), had errors of tens of arcminutes. The cause is that ψ diverges at β → 1 along a curve that moves with the camera, so no fixed 2D grid samples it well everywhere.
 - **The composed table (recommended).** Store:
-  - **G(β)** and **H(β)** as 1D textures of 1024 texels. Use log mappings: for G, β = 1 − e^{u·ln 10⁻⁷}; for H, β − 1 log-spaced from 10⁻⁷ to 80. These carry all the divergence.
+  - **G(β)** and **H(β)** as 1D textures of 1024 texels. Use log mappings: for G, β = 1 − e^{(1−u)·ln 10⁻⁷} (β just under 1 at u = 0, falling to 0 at u = 1); for H, β − 1 log-spaced from 10⁻⁷ to 80. These carry all the divergence.
   - **F(σ, ζ)** as a 64×64 2D texture, with σ = sin χ (local) and ζ = ρ/r_c. It is smooth except at the single corner σ = ζ = 1. Mappings: σ = sin(uπ/2), ζ = 1 − 0.999(1−u)².
 
   Then ψ_∞ = F, G − F or H − F, and s comes from the analytic test (B vs ρ, sign of cos χ).

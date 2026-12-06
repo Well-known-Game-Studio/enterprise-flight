@@ -2721,6 +2721,11 @@ void AStarshipPawn::ProcessDebugCommand()
 			const int32 Mode = ArgStr(2) == TEXT("cube") ? 1 : ArgStr(2) == TEXT("sky") ? 2 : 0;
 			for (AWormholeMouth* M : Mouths) { M->NearDebug = Mode; }
 		}
+		else if (Sub == TEXT("goto") && MouthA && MouthA->Twin.IsValid() && WarpDrive && WarpDrive->IsWarpEngaged())
+		{
+			// (Not at warp: the drive would carry the ship on from where it is put.)
+			UE_LOG(LogTemp, Warning, TEXT("Wormhole goto: drop out of warp first"));
+		}
 		else if (Sub == TEXT("goto") && MouthA && MouthA->Twin.IsValid())
 		{
 			// From the side away from the other mouth, so that looking at this one is looking along the line toward the other,
@@ -2733,8 +2738,15 @@ void AStarshipPawn::ProcessDebugCommand()
 			const FVector Side = FVector::CrossProduct(F, FMath::Abs(F.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector).GetSafeNormal();
 			const FVector Dir = (-F).RotateAngleAxis(Arg(3, 0.f), Side);
 			const FVector Pos = Centre + Dir * At->RhoCm * FMath::Max(Arg(2, 7.0494f), 1.01f);
+			// (Parked there: out of an orbit's hold, which would take the ship back to its orbit, and off any ground it stood on.)
+			if (Movement && Movement->bOrbitHold) { SetOrbitHold(false); }
+			if (Movement && Movement->bLanded) { Movement->TakeOff(); }
 			if (Movement) { Movement->SetThrottle(0.0); Movement->Velocity = FVector::ZeroVector; Movement->AngularVelocity = FRotator::ZeroRotator; Movement->ClearTerrainFollow(); }
-			SetActorLocationAndRotation(Pos, FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(Arg(4, 0.f))) * (Centre - Pos).ToOrientationQuat(), false, nullptr, ETeleportType::TeleportPhysics);
+			// (Turned that many degrees about its own up, off the mouth, however the mouths are set.)
+			SetActorLocationAndRotation(Pos, (Centre - Pos).ToOrientationQuat() * FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(Arg(4, 0.f))), false, nullptr, ETeleportType::TeleportPhysics);
+			// (Rebased at once, as a jump is: at mouth B the ship stands light-years out, and the floating origin may have
+			// ticked already this frame.)
+			if (UFloatingOriginComponent* Origin = ASlonkGameMode::FindFloatingOrigin(GetWorld())) { Origin->ShiftWorld(-GetActorLocation()); }
 			UE_LOG(LogTemp, Log, TEXT("Wormhole goto: %.3f throat radii from mouth %s, %.1f degrees off the line to the other"), Arg(2, 7.0494f), bAtB ? TEXT("B") : TEXT("A"), Arg(3, 0.f));
 		}
 		else if (Sub == TEXT("fly") && MouthA && MouthA->Twin.IsValid())
@@ -2758,6 +2770,10 @@ void AStarshipPawn::ProcessDebugCommand()
 			const FVector Nose = (Centre + Off * MouthA->RhoCm * FlyArg(3, 0.f) - Pos).GetSafeNormal();
 			if (WarpDrive && WarpDrive->IsWarpEngaged()) { WarpDrive->AbortWarp(); }
 			AutopilotState = 0;
+			// (Out of an orbit's hold, which would take the ship back to its orbit, and off any ground it stood on, which a slow
+			// fly would not lift it from.)
+			if (Movement && Movement->bOrbitHold) { SetOrbitHold(false); }
+			if (Movement && Movement->bLanded) { Movement->TakeOff(); }
 			if (Movement)
 			{
 				Movement->SetWarp(false, 0.0);
@@ -2766,6 +2782,8 @@ void AStarshipPawn::ProcessDebugCommand()
 				Movement->SetThrottle(FMath::Pow(SpeedCm / Movement->FullImpulseSpeed, 1.0 / FMath::Max((double)Movement->ThrottleExponent, 0.1)));
 			}
 			SetActorLocationAndRotation(Pos, Nose.ToOrientationQuat(), false, nullptr, ETeleportType::TeleportPhysics);
+			// (Rebased at once: from B the ship stands light-years out.)
+			if (UFloatingOriginComponent* Origin = ASlonkGameMode::FindFloatingOrigin(GetWorld())) { Origin->ShiftWorld(-GetActorLocation()); }
 			if (Movement) { Movement->Velocity = Nose * SpeedCm; }
 			FreeLookAngles = FVector2D::ZeroVector;
 			UE_LOG(LogTemp, Log, TEXT("Wormhole fly: %.3f km/s from %.1f throat radii off %s, %.1f degrees off the line, aimed %.3f throat radii past its centre"), SpeedCm / 1.0e5, FMath::Max(FlyArg(5, 40.f), 1.5f), bFromB ? TEXT("B") : TEXT("A"), FlyArg(4, 0.f), FlyArg(3, 0.f));
@@ -2849,8 +2867,8 @@ void AStarshipPawn::ProcessDebugCommand()
 		}
 		const FVector GiantDirW = Giant && Planet ? (Giant->GetActorLocation() - Planet->GetActorLocation()).GetSafeNormal() : FVector::ZeroVector;
 		const FVector NearLocal = Giant && Planet && Planet->Terrain ? Planet->Terrain->GetComponentTransform().InverseTransformVectorNoScale(GiantDirW) : FVector::ZeroVector;
-		// Towns are searched out from where the ship is, not from the giant's bearing.
-		const bool bTown = ArgStr(2).ToLower() == TEXT("city") || ArgStr(2).ToLower() == TEXT("town") || ArgStr(2).ToLower() == TEXT("cliffs");
+		// Towns (and reed beds) are searched out from where the ship is, not from the giant's bearing.
+		const bool bTown = ArgStr(2).ToLower() == TEXT("city") || ArgStr(2).ToLower() == TEXT("town") || ArgStr(2).ToLower() == TEXT("cliffs") || ArgStr(2).ToLower() == TEXT("reeds");
 		const FVector ShipLocal = Planet && Planet->Terrain ? Planet->Terrain->GetComponentTransform().InverseTransformPosition(GetActorLocation()).GetSafeNormal() : FVector::ZeroVector;
 		// "night": search from the middle of the night side and prefer what is dark, to look at the lights.
 		const bool bNight = ArgStr(4) == TEXT("night") || ArgStr(5) == TEXT("night");
