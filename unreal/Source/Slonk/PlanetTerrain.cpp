@@ -1391,7 +1391,14 @@ namespace SlonkTerrain
 			Brackish = FMath::Max(Brackish, (double)LandWater.Fan * (1.0 - SmoothStep(60.0, 150.0, Hc)));
 			// (And round a closed basin, its salt ground, where its salt scrub grows: near its water (FLandWater::BasinNear) on the
 			// ground to 4 m over its level, easing out by 12 m.)
-			if (LandWater.BasinNear > 0.f) { Brackish = FMath::Max(Brackish, (double)LandWater.BasinNear * FLandModel::BasinSaltOver(HeightCm - LandWater.BasinLevelCm)); }
+			// (Of the basins about, the one whose salt reaches furthest up the ground as drawn: WaterAt's choice was by its
+			// ground before the rivers cut it, and a cut could bring the ground within another's reach.)
+			if (LandWater.BasinNear > 0.f && P.Land.IsValid())
+			{
+				double BasinLevel = 0.0;
+				const double Near = P.Land->ClosedBasinNearAt(Dir, HeightCm, BasinLevel);
+				Brackish = FMath::Max(Brackish, Near * FLandModel::BasinSaltOver(HeightCm - BasinLevel));
+			}
 			const double Bare = 1.0 - SmoothStep(0.2, 0.6, (double)Out.Salt);
 			Out.Bank = (float)((1.0 - SmoothStep(Band, 2.0 * Band, Edge)) * Bare);
 			Out.Marsh = (float)(Marsh * Bare);
