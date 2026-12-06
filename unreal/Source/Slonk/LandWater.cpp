@@ -817,7 +817,7 @@ FVector FLandModel::RiverPoint(int32 C, double T) const
 	return (At + Left * (BendOffset(Bend, T) * RiverReachCm(C) / RadiusCm)).GetSafeNormal();
 }
 
-void FLandModel::UpdateWater()
+void FLandModel::UpdateWater(bool bLevelLakes)
 {
 	WaterNear.Reset();
 	UpK.Reset();
@@ -834,6 +834,7 @@ void FLandModel::UpdateWater()
 	}
 	// Each lake at one level: its spill's, the lowest its water stands at over its cells (the flood tilts a lake a
 	// centimetre a ring toward where it spills; the water's surface is flat).
+	if (bLevelLakes)
 	{
 		TArray<int32> Stack, Members;
 		TArray<uint8> Done;
