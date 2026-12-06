@@ -364,7 +364,7 @@ namespace
 	 *  something to fall. */
 	bool HasRainWinds(const FPlanetTerrainParams& P)
 	{
-		return (P.WindCells > 0 || P.Climate == EClimateModel::Locked) && !P.bAirless && P.Moisture > 0.f;
+		return P.bRainWinds && (P.WindCells > 0 || P.Climate == EClimateModel::Locked) && !P.bAirless && P.Moisture > 0.f;
 	}
 	/** The weather's spec of a world's circulation alone, for its winds without storms. */
 	FPlanetWeatherSpec RainWindSpec(const FPlanetTerrainParams& P)
