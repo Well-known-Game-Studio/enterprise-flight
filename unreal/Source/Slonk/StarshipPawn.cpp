@@ -2581,14 +2581,17 @@ void AStarshipPawn::ProcessDebugCommand()
 		if (Sub == TEXT("spawn"))
 		{
 			AWormholeMouth::RemoveAll(GetWorld());
-			const double RhoCm = FMath::Max(Arg(2, 50.f), 0.01f) * 1.0e5;
-			const FWormholeMetric Shape = FWormholeMetric::Dneg(FMath::Max(Arg(3, 0.01f), 0.f), FMath::Max(Arg(4, 0.05f), 1.0e-4f));
-			const FVector AWorld = GetActorLocation() + GetActorForwardVector() * RhoCm * Arg(5, 25.f);
+			// (The destination first: the shape's numbers are those before it, each left at its default when not given.)
+			int32 LyAt = INDEX_NONE, ToAt = INDEX_NONE;
+			for (int32 i = 2; i < Args.Num(); ++i) { if (ArgStr(i) == TEXT("ly") && LyAt == INDEX_NONE) { LyAt = i; } if (ArgStr(i) == TEXT("to") && ToAt == INDEX_NONE) { ToAt = i; } }
+			const int32 ShapeEnd = FMath::Min(LyAt == INDEX_NONE ? Args.Num() : LyAt, ToAt == INDEX_NONE ? Args.Num() : ToAt);
+			auto ShapeArg = [&](int32 i, float Default) { return i < ShapeEnd ? Arg(i, Default) : Default; };
+			const double RhoCm = FMath::Max(ShapeArg(2, 50.f), 0.01f) * 1.0e5;
+			const FWormholeMetric Shape = FWormholeMetric::Dneg(FMath::Max(ShapeArg(3, 0.01f), 0.f), FMath::Max(ShapeArg(4, 0.05f), 1.0e-4f));
+			const FVector AWorld = GetActorLocation() + GetActorForwardVector() * RhoCm * ShapeArg(5, 25.f);
 			FVector BWorld = FVector::ZeroVector;
 			bool bPlaced = false;
 			constexpr double AuCm = 1.495978707e13, LyCm = 9.4607e17;
-			int32 LyAt = INDEX_NONE, ToAt = INDEX_NONE;
-			for (int32 i = 2; i < Args.Num(); ++i) { if (ArgStr(i) == TEXT("ly")) { LyAt = i; } if (ArgStr(i) == TEXT("to")) { ToAt = i; } }
 			if (LyAt != INDEX_NONE)
 			{
 				BWorld = AWorld + FVector(Arg(LyAt + 1, 0.f), Arg(LyAt + 2, 0.f), Arg(LyAt + 3, 10.f)) * LyCm;

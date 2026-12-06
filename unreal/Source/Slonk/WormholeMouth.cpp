@@ -17,6 +17,8 @@
 #include "UObject/ConstructorHelpers.h"
 #include "UObject/UObjectIterator.h"
 #include "StarBody.h"
+#include "SlonkGameMode.h"
+#include "FloatingOriginComponent.h"
 
 namespace
 {
@@ -153,8 +155,11 @@ float AWormholeMouth::FarSeed() const
 	if (!T) { return 0.f; }
 	const FVector Far = T->GetActorLocation();
 	if (FVector::Dist(Far, GetActorLocation()) / WhMouthLyCm < FarSameSkyLy) { return 0.f; }
-	// Its own field: seeded by the region (a thousand light-years a side) the far mouth lies in.
-	const FIntVector Cell((int32)FMath::FloorToDouble(Far.X / (1000.0 * WhMouthLyCm)), (int32)FMath::FloorToDouble(Far.Y / (1000.0 * WhMouthLyCm)), (int32)FMath::FloorToDouble(Far.Z / (1000.0 * WhMouthLyCm)));
+	// Its own field: seeded by the region (a thousand light-years a side) the far mouth lies in, in the universe's own
+	// coordinates (the world's shift as the floating origin rebases, which would change the region and its field).
+	const UFloatingOriginComponent* Origin = ASlonkGameMode::FindFloatingOrigin(GetWorld());
+	const FVector U = Origin ? Origin->WorldToUniverse(Far) : Far;
+	const FIntVector Cell((int32)FMath::FloorToDouble(U.X / (1000.0 * WhMouthLyCm)), (int32)FMath::FloorToDouble(U.Y / (1000.0 * WhMouthLyCm)), (int32)FMath::FloorToDouble(U.Z / (1000.0 * WhMouthLyCm)));
 	return (float)(1 + (GetTypeHash(Cell) % 9973u));
 }
 
