@@ -380,7 +380,9 @@ bool SlonkLand::Unpack(const TArray<uint8>& In, uint64 Fp, FLandModel& M)
 	}
 	L.UpdateMips();
 	const int32 Records = L.RiverKnots.Num(), Shores = L.ShoreMasks.Num(), Shores2 = L.ShoreMasks2.Num(), Mouths = L.MouthCells.Num();
-	L.UpdateWater();
+	// (Its lakes' levels as they were set when it was made: levelled again without the lakes' kinds, a closed lake beside
+	// an open one would be run in with it.)
+	L.UpdateWater(false);
 	// (A record for each river cell, or none, and for each cell its shores mark: a model whose rivers or shores and records
 	// disagree is not this model.)
 	if ((Records > 0 && L.RiverKnots.Num() != Records) || L.ShoreMasks.Num() != Shores || L.ShoreMasks2.Num() != Shores2 || L.MouthCells.Num() != Mouths) { return false; }
