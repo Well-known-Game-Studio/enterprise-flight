@@ -145,6 +145,8 @@ namespace SlonkLandLab
 		TArray<float> Ground, Top, River, Rock, Wet, Ice, Salt;
 		/** How likely a tree and a clump of reeds are to stand there, as the scatter reckons them (SlonkScatter::PlantsOfSample). */
 		TArray<float> Trees, Reeds;
+		/** And how likely a mangrove is among the trees, how salt the water beside is, and how much is a beach's sand. */
+		TArray<float> Mangroves, Brackish, Beach;
 		TArray<uint8> Water;
 	};
 
@@ -158,7 +160,7 @@ namespace SlonkLandLab
 		const int32 Num = S * S;
 		G.Ground.SetNumUninitialized(Num); G.Top.SetNumUninitialized(Num); G.River.SetNumUninitialized(Num);
 		G.Rock.SetNumUninitialized(Num); G.Wet.SetNumUninitialized(Num); G.Ice.SetNumUninitialized(Num); G.Salt.SetNumUninitialized(Num); G.Water.SetNumUninitialized(Num);
-		G.Trees.SetNumUninitialized(Num); G.Reeds.SetNumUninitialized(Num);
+		G.Trees.SetNumUninitialized(Num); G.Reeds.SetNumUninitialized(Num); G.Mangroves.SetNumUninitialized(Num); G.Brackish.SetNumUninitialized(Num); G.Beach.SetNumUninitialized(Num);
 		ParallelFor(S, [&](int32 j)
 		{
 			for (int32 i = 0; i < S; ++i)
@@ -171,9 +173,9 @@ namespace SlonkLandLab
 				G.Top[k] = (float)(Sm.bWater ? FMath::Max(Sm.WaterCm, Sm.GroundCm) : Sm.HeightCm);
 				G.Water[k] = Sm.bWater ? 1 : 0;
 				G.River[k] = Sm.River; G.Rock[k] = Sm.Rock; G.Wet[k] = Sm.Wet; G.Ice[k] = Sm.Ice; G.Salt[k] = Sm.Salt;
-				double Tr = 0.0, Re = 0.0;
-				SlonkScatter::PlantsOfSample(P, D, Sm, Tr, Re);
-				G.Trees[k] = (float)Tr; G.Reeds[k] = (float)Re;
+				double Tr = 0.0, Re = 0.0, Mg = 0.0, Bc = 0.0;
+				SlonkScatter::PlantsOfSample(P, D, Sm, Tr, Re, &Mg, &Bc);
+				G.Trees[k] = (float)Tr; G.Reeds[k] = (float)Re; G.Mangroves[k] = (float)Mg; G.Brackish[k] = Sm.Brackish; G.Beach[k] = (float)Bc;
 			}
 		});
 		return G;
@@ -302,7 +304,8 @@ namespace SlonkLandLab
 
 	/** What grows over a place, as the scatter would stand it on a living world (its life 1): the ground's colour as the map
 	 *  has it, the trees' canopy dark green by how likely a tree is there (as the terrain material paints the forest from
-	 *  afar), the reeds a pale straw green by how likely a clump is. North up, lit as the map. */
+	 *  afar), the mangroves among them a darker teal, the reeds a pale straw green by how likely a clump is (the salt marsh's
+	 *  a greyer red), and a beach's sand pale. North up, lit as the map. */
 	void WritePlants(const FGrid& G, const FString& Path)
 	{
 		const int32 S = G.S;
@@ -318,8 +321,13 @@ namespace SlonkLandLab
 				FVector3f C = Albedo(G, K);
 				if (!G.Water[K])
 				{
-					C = FMath::Lerp(C, FVector3f(0.05f, 0.11f, 0.035f), FMath::Clamp(G.Trees[K] * 1.25f, 0.f, 1.f));
-					C = FMath::Lerp(C, FVector3f(0.50f, 0.50f, 0.20f), FMath::Clamp(G.Reeds[K] * 1.2f, 0.f, 1.f));
+					// (A beach pale sand; the trees dark green, the mangroves among them a darker teal; the reeds straw, the salt
+					// marsh's a greyer red.)
+					C = FMath::Lerp(C, FVector3f(0.72f, 0.64f, 0.46f), FMath::Clamp(G.Beach[K], 0.f, 1.f));
+					const float Mg = G.Trees[K] > 0.f ? FMath::Clamp(G.Mangroves[K] / G.Trees[K], 0.f, 1.f) : 0.f;
+					C = FMath::Lerp(C, FMath::Lerp(FVector3f(0.05f, 0.11f, 0.035f), FVector3f(0.02f, 0.08f, 0.07f), Mg), FMath::Clamp(G.Trees[K] * 1.25f, 0.f, 1.f));
+					const float Salty = FMath::SmoothStep(0.05f, 0.3f, G.Brackish[K]);
+					C = FMath::Lerp(C, FMath::Lerp(FVector3f(0.50f, 0.50f, 0.20f), FVector3f(0.40f, 0.26f, 0.22f), Salty), FMath::Clamp(G.Reeds[K] * 1.2f, 0.f, 1.f));
 				}
 				C *= (float)(G.Water[K] ? 0.85 + 0.15 * Shade : 0.3 + 0.9 * Shade);
 				Px[(S - 1 - j) * S + i] = ToSrgb(C);

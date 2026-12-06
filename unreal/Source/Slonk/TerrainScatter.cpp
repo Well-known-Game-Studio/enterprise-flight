@@ -59,6 +59,8 @@ namespace
 	/** And of the one that mixes a role's two species where their stands meet: a number of the plant's own, apart from
 	 *  the draws that place it, so a world with one species to a role places every plant as it always did. */
 	constexpr uint64 SpeciesSalt = 0x9d2c5680a3b1f4e7ULL;
+	/** And of the one that picks a mangrove among the trees where they stand with others (MangroveShare). */
+	constexpr uint64 MangroveSalt = 0x2b7e151628aed2a6ULL;
 	/** And the giants' lattice's own (SlonkScatter::GiantSpacingCm and the rest): on chunks to 2.5 km (seen to about
 	 *  7 km) and half of them on each of three levels more (to 60 km), where one two hundred metres tall is still a few
 	 *  pixels of far crown. */
@@ -312,7 +314,9 @@ namespace
 		Sp.Slope = T.Slope; Sp.Rock = T.Rock; Sp.Wet = T.Wet; Sp.Ice = T.Ice; Sp.Canyon = T.Canyon; Sp.Wall = T.Wall;
 		Sp.Crater = T.Crater; Sp.Table = T.Table; Sp.River = T.River; Sp.HeightCm = T.HeightCm; Sp.Stratum = T.Stratum;
 		Sp.Geo = T.Geo;
-		Sp.Salt = T.Salt; Sp.Bank = T.Bank; Sp.Marsh = T.Marsh; Sp.Held = T.Held;
+		Sp.Salt = T.Salt; Sp.Bank = T.Bank; Sp.Marsh = T.Marsh; Sp.Held = T.Held; Sp.Sheltered = T.Sheltered; Sp.Brackish = T.Brackish;
+		// (The beach from the structure's slope, as the drawn ground's would be: one less the cosine of its angle.)
+		Sp.Beach = SlonkScatter::BeachShare(T.HeightCm, 1.0 - 1.0 / FMath::Sqrt(1.0 + (double)T.Slope * (double)T.Slope), T.Rock, T.Sheltered);
 		Sp.Up = Up; Sp.Nt = Up; Sp.Pt = Up * (P.RadiusCm + T.HeightCm);
 		// The regimes from the slope, as SpotAt has them.
 		Sp.Cliff = SmoothStep(0.7, 1.3, Sp.Slope);
@@ -389,16 +393,20 @@ int32 SlonkScatter::SpeciesAt(const FPlanetTerrainParams& P, const FFloraProfile
 	return U < (double)A.Share / FMath::Max((double)A.Share + (double)B.Share, 1e-6) ? First : Second;
 }
 
-void SlonkScatter::PlantsOfSample(const FPlanetTerrainParams& P, const FVector& Dir, const FPlanetTerrainSample& T, double& OutTrees, double& OutReeds)
+void SlonkScatter::PlantsOfSample(const FPlanetTerrainParams& P, const FVector& Dir, const FPlanetTerrainSample& T, double& OutTrees, double& OutReeds, double* OutMangroves, double* OutBeach)
 {
 	OutTrees = OutReeds = 0.0;
+	if (OutMangroves) { *OutMangroves = 0.0; }
+	if (OutBeach) { *OutBeach = 0.0; }
 	if (T.bWater || T.River > 0.08f || P.bAirless) { return; }
 	const FVector Up = Dir.GetSafeNormal();
 	const FSpot Sp = SpotOfSample(P, Up, T);
+	if (OutBeach) { *OutBeach = Sp.Beach; }
 	if (Sp.Cliff > 0.3) { return; }
 	const FClimate Clim = ClimateAt(P, Sp);
 	OutTrees = TreeDensity(Sp, Clim, ForestAt(P, Sp));
 	OutReeds = ReedDensity(Sp, Clim);
+	if (OutMangroves) { *OutMangroves = MangroveDensity(Sp, Clim); }
 }
 
 double SlonkScatter::GiantDensityAt(const FPlanetTerrainParams& P, const FVector& Dir)
@@ -708,6 +716,7 @@ void SlonkScatter::TreeCover(const FPlanetTerrainParams& P, const FChunkGrid& G,
 			const double U = F.U0 + F.Wd * (double)i / G.Steps, V = F.V0 + F.Wd * (double)j / G.Steps;
 			FSpot Sp;
 			if (!F.SpotAt(U, V, Sp) || Sp.River > 0.08 || Sp.Cliff > 0.3) { continue; }
+			Sp.Beach = F.BeachAt(Sp);
 			const FClimate Clim = ClimateAt(P, Sp);
 			Out[j * GW + i] = (float)TreeDensity(Sp, Clim, ForestAt(P, Sp));
 			if (OutReeds) { (*OutReeds)[j * GW + i] = (float)ReedDensity(Sp, Clim); }
@@ -818,7 +827,9 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 			const double Dry = 1.0 - Sp.Wet;
 			// For a plant: the climate, which sets how much grows and what (the treeline, the conifers).
 			const FClimate Clim = bRock ? FClimate() : ClimateAt(P, Sp);
-			double Density = 0.0;
+			double Density = 0.0, MangroveShare = 0.0;
+			// A plant stands on no beach's sand (the material's, as the pixel sees it).
+			if (!bRock) { Sp.Beach = F.BeachAt(Sp); }
 			if (bRock)
 			{
 				// Snow and ice bury all but the biggest.
@@ -846,6 +857,8 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 				if (Cl.Kind == EClass::Tree)
 				{
 					Density = TreeDensity(Sp, Clim, Forest);
+					// (How many of the trees there are mangroves: their density's share of it.)
+					if (Sp.Brackish > 0.0 && Density > 0.0) { MangroveShare = FMath::Clamp(MangroveDensity(Sp, Clim) / Density, 0.0, 1.0); }
 				}
 				else if (Cl.Kind == EClass::Reed)
 				{
@@ -857,8 +870,8 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 						* (1.0 - SmoothStep(0.75, 1.0, Clim.Alpine)) * (1.0 - 0.5 * Forest * Sp.Wet) * 0.9 * Sp.Grows();
 					// The grass holds on into more heat than the trees: it thins out past seven tenths of the liquid range.
 					if (Clim.bClimate) { Density *= 1.0 - SmoothStep(0.7, 0.95, Clim.Heat); }
-					// And gives way to the reeds where they stand.
-					Density *= 1.0 - 0.8 * Sp.Marsh;
+					// And gives way to the reeds where they stand, and to a beach's sand.
+					Density *= (1.0 - 0.8 * Sp.Marsh) * (1.0 - Sp.Beach);
 				}
 				Density *= S.Life;
 			}
@@ -941,9 +954,12 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 				// The role, and which of the role's species stands here: the world's one, or by stands where it has two
 				// (a number of the plant's own mixes their edges, the same on every level of the quadtree).
 				const bool bReed = Cl.Kind == EClass::Reed;
-				const int32 Role = bTree ? (bConifer ? SlonkFlora::Slot::Cold : SlonkFlora::Slot::Warm) : bReed ? SlonkFlora::Slot::Reed : SlonkFlora::Slot::Cover;
+				// In the tropics' salt marsh the trees are mangroves, by their share of the trees there (a number of the tree's
+				// own, apart from the draws that place it, so a tree anywhere else stands as it did).
+				const bool bMangrove = bTree && MangroveShare > 0.0 && FDraw(CellHash(G.Face, L, GX, GY, Cl.Salt ^ MangroveSalt)).Next() < MangroveShare;
+				const int32 Role = bTree ? (bMangrove ? SlonkFlora::Slot::Mangrove : bConifer ? SlonkFlora::Slot::Cold : SlonkFlora::Slot::Warm) : bReed ? SlonkFlora::Slot::Reed : SlonkFlora::Slot::Cover;
 				int32 Slot = Role;
-				if (!bReed && (S.Flora.Species[SlonkFlora::SecondOfRole(Role)].bLive || !S.Flora.Species[Role].bLive))
+				if (!bReed && !bMangrove && (S.Flora.Species[SlonkFlora::SecondOfRole(Role)].bLive || !S.Flora.Species[Role].bLive))
 				{
 					Slot = SpeciesAt(P, S.Flora, Role, Sp.Up, FDraw(CellHash(G.Face, L, GX, GY, Cl.Salt ^ SpeciesSalt)).Next());
 				}
@@ -952,9 +968,11 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 				// A species' own height against its class's: the conifer stands a little taller than the broadleaf.
 				double H = Cl.MinCm * FMath::Pow(Cl.MaxCm / Cl.MinCm, FMath::Pow(D.Next(), 1.3));
 				H *= Kind.Height;
-				// Near the treeline what grows is stunted; reeds stand shorter toward their bed's edge.
+				// Near the treeline what grows is stunted; reeds stand shorter toward their bed's edge, and where their water is
+				// salt they are the salt marsh's, a third as tall (half a metre to a metre).
+				const double Salty = bReed ? SmoothStep(0.05, 0.3, Sp.Brackish) : 0.0;
 				if (bTree) { H *= 1.0 - 0.45 * SmoothStep(0.45, 0.85, Clim.Alpine); }
-				if (bReed) { H *= 0.65 + 0.35 * FMath::Clamp(Sp.Marsh, 0.0, 1.0); }
+				if (bReed) { H *= (0.65 + 0.35 * FMath::Clamp(Sp.Marsh, 0.0, 1.0)) * (1.0 - 0.67 * Salty); }
 				const double Wx = FMath::Lerp(0.85, 1.15, D.Next()), Wy = Wx * FMath::Lerp(0.9, 1.1, D.Next());
 				// Upright: trees grow to the vertical whatever the slope, reeds nearly; a tuft of grass follows the ground a little.
 				const FQuat Rot = StandingFrame(Sp, bTree ? 0.05 : bReed ? 0.1 : 0.35, bTree ? 3.0 : bReed ? 4.0 : 8.0, D);
@@ -971,6 +989,12 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 				// Reeds the living ground's green browned toward its dry colour as they dry, as the material paints their bed (lit,
 				// not shaded as the bed is).
 				if (bReed) { Tint = FMath::Lerp(S.Palette.Land, S.Palette.Land2, (float)(0.2 + 0.5 * Dryness)) * (float)(0.95 * Vary); }
+				// The salt marsh's greyer, and a third of its clumps the red its succulents turn.
+				if (Salty > 0.0)
+				{
+					const FLinearColor Marsh = Seed < 0.33 ? FLinearColor(0.34f, 0.15f, 0.12f) * (float)Vary : S.Palette.Land * FLinearColor(0.8f, 0.9f, 0.82f) * (float)(0.9 * Vary);
+					Tint = FMath::Lerp(Tint, Marsh, (float)Salty);
+				}
 				Tint *= Kind.Tint;
 				if (Kind.OwnShare > 0.f) { Tint = FMath::Lerp(Tint, Kind.Own * (float)Vary, Kind.OwnShare); }
 				const double FadeCm = FadeFarCm(G, Cl.MaxEdgeCm, FarLevels, Cl.Keep, KeepDraw, S.FadeEdges);

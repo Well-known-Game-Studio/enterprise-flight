@@ -224,8 +224,9 @@ namespace SlonkScatter
 	SLONK_API double GiantDensityAt(const FPlanetTerrainParams& P, const FVector& Dir);
 	/** How likely a tree and a clump of reeds are to stand in their lattice cells at a unit direction, as ScatterChunk
 	 *  reckons them, from a sample of the field there (SlonkTerrain::Sample's) rather than a chunk's drawn mesh, before the
-	 *  world's life and the density setting: 0 over water, in a river or on a cliff. For the land lab and the tests. */
-	SLONK_API void PlantsOfSample(const FPlanetTerrainParams& P, const FVector& Dir, const FPlanetTerrainSample& T, double& OutTrees, double& OutReeds);
+	 *  world's life and the density setting: 0 over water, in a river or on a cliff; and if asked, how likely a mangrove is
+	 *  among the trees, and the beach's share there. For the land lab and the tests. */
+	SLONK_API void PlantsOfSample(const FPlanetTerrainParams& P, const FVector& Dir, const FPlanetTerrainSample& T, double& OutTrees, double& OutReeds, double* OutMangroves = nullptr, double* OutBeach = nullptr);
 
 	/** A landmark standing on a world. */
 	struct FLandmarkStand

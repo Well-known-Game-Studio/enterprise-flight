@@ -3,7 +3,9 @@
 The mesh carries the height field: positions, smooth normals and per-vertex biome data (UV0 = height/relief and
 slope, UV1 = moisture and rock, UV2 = ice and canyon, UV3 = lineae and forest cover, UV4 and UV5 = the land model's
 nearest river (how far across it, signed, in its half-widths; whether it has that river all about it; whether it is
-in its water) and, in UV5.x, a salt crust (over 0) or a bed of reeds (under 0), colour = crater, water (the sea's and a lake's; a river's is drawn from UV4 and UV5), canyon wall, alpha
+in its water) and, in UV5.x, a salt crust (over 0) or a bed of reeds (under 0), UV6 = how sheltered from the sea's
+waves the shore is and how salt the water beside it (the land model's coasts), colour = crater, water (the sea's and a
+lake's; a river's is drawn from UV4 and UV5), canyon wall, alpha
 the stratum). On a strange world with a geology of its own (GeoKind over 0: EGeology, PlanetTerrain.h) the
 lineae's place in the vertex carries that geology's mark instead, and the material draws it in the world's two geology
 colours: a crystal field clear on its tops and deep on its walls, a pan cracked into polygons, a terrace's stone with a
@@ -455,9 +457,16 @@ soil *= 1.0 + 0.22 * (val[0] - 0.5) * wgt[0] + 0.14 * (val[1] - 0.5) * wgt[1];
 // Rock gets stronger patchiness at 16 m and 8 m so the texture sets' 5 m tiles do not read as a weave.
 rockc *= 1.0 + 0.25 * (val[0] - 0.5) * wgt[0] + 0.15 * (val[1] - 0.5) * wgt[1];
 float3 land = lerp(soil, rockc, rocky);
+// A beach (SlonkScatter::BeachShare mirrors this, and keeps the plants off it): the lowest ground over the sea (all of it
+// to 30 cm, none past 80: the land's coasts rise so gently that this is a strip some 25 to 300 m wide), as gentle as a
+// beach lies (its slope under 0.012, about 9 degrees; none past 0.04, 16), not a mountain's rock, behind an open coast
+// (UV6.x: how sheltered from the waves the land model has the shore, an estuary's funnel or a delta; 0 on a world without
+// one).
+float hCm = hN * ReliefCm;
+float beach = (hCm > 0.0 && hCm < 80.0) ? (1.0 - smoothstep(30.0, 80.0, hCm)) * (1.0 - smoothstep(0.012, 0.04, slope)) * (1.0 - smoothstep(0.35, 0.8, rock)) * (1.0 - saturate(UV6.x)) : 0.0;
 // Scrub: dark bushes a few metres across on the gentler, moister ground; a mean tint holds the brightness where
-// the dots have faded with distance.
-float scrubzone = (1.0 - steep) * saturate(wet * 1.6 + 0.15) * (1.0 - saturate(hN * ReliefCm / 350000.0));
+// the dots have faded with distance. None on a beach.
+float scrubzone = (1.0 - steep) * saturate(wet * 1.6 + 0.15) * (1.0 - saturate(hN * ReliefCm / 350000.0)) * (1.0 - beach);
 land = lerp(land, land * float3(0.45, 0.5, 0.35), scrubzone * saturate(dotsA + 0.1 * (1.0 - saturate(450.0 / (dist * 0.0045) - 0.35))));
 // Stones: pale specks on the slopes and rock, a little darker on their shaded side.
 float stony = saturate(rocky * 1.2 + (1.0 - scrubzone) * 0.3) * (1.0 - sediment);
@@ -614,7 +623,18 @@ float reedD = min(saturate(-UV5.x) * TreeLife, 0.9) * (1.0 - water);
 {
     float3 reedC = lerp(LandColor, LandColor2, 0.2 + 0.5 * saturate(1.0 - wet * 1.3)) * 0.72;
     reedC = lerp(reedC, float3(0.37, 0.30, 0.23), 0.35 * saturate(0.5 + 1.6 * fb0));
+    // Where the water beside is salt (UV6.y: an estuary's, the sea's along a delta's front) the bed is the salt marsh's:
+    // greyer, and in patches the red its succulents turn.
+    float3 marshC = lerp(LandColor * float3(0.8, 0.9, 0.82) * 0.8, float3(0.30, 0.15, 0.12), 0.35 * saturate(0.5 + 1.6 * fb0));
+    reedC = lerp(reedC, marshC, smoothstep(0.05, 0.3, UV6.y));
     land = lerp(land, reedC, 1.0 - exp(-reedD * 3.0));
+}
+// A beach's sand: the shallows' (the sea's sand where its water is shallow, LandColor2's), paler where it lies dry over
+// the waves' reach (from 5 to 30 cm up), mottled a little.
+[branch] if (beach > 0.001)
+{
+    float3 sandC = LandColor2 * lerp(0.85, 1.12, smoothstep(5.0, 30.0, hCm)) * (0.94 + 0.1 * saturate(fb0 + 0.5));
+    land = lerp(land, sandC, beach);
 }
 land *= 0.8 * (0.94 + 0.12 * (fb0 + 0.5));
 land *= 1.0 - saturate(rocky - sediment) * 0.45 * smoothstep(0.72, 1.0, crack);
@@ -1067,7 +1087,7 @@ TEX_FOLDER = "/Game/Slonk/Terrain"
 TEX_INPUTS = [f"{s}{k}" for s in TEX_SETS for k in TEX_KINDS]
 
 WPO_INPUTS = ["Fn", "LP", "Col", "OX", "OY", "OZ", "ORX", "ORY", "ORZ", "Cam", "WP", "PlanetRadiusCm", "NoisePeriodCm", "Time", "SwellCm", "UV2", "SeaIce"]
-INPUTS = ["Fn", "N", "LP", "UV0", "UV1", "UV2", "UV3", "UV4", "UV5", "Col", "ColA", "OX", "OY", "OZ", "Cell", "ORX", "ORY", "ORZ", "Cam", "WP", "PlanetRadiusCm", "WaterNR", "Time", "SwellCm"] + TEX_INPUTS + [
+INPUTS = ["Fn", "N", "LP", "UV0", "UV1", "UV2", "UV3", "UV4", "UV5", "UV6", "Col", "ColA", "OX", "OY", "OZ", "Cell", "ORX", "ORY", "ORZ", "Cam", "WP", "PlanetRadiusCm", "WaterNR", "Time", "SwellCm"] + TEX_INPUTS + [
           "OceanColor", "ShallowColor", "LandColor", "LandColor2", "MountainColor", "IceColor", "NightLightColor",
           "OceanRoughness", "LandRoughness", "NightLightIntensity", "LavaEmissive", "SunDirection",
           "NoisePeriodCm", "ReliefCm", "OceanDepthCm", "TX", "TY", "TZ", "StreetGrid", "SettleWet", "SettleDensity", "WayStyle", "CliffAffinity", "CanopyShade", "CoverGain", "TreeLife", "Clearings", "SeaIce",
@@ -1090,7 +1110,7 @@ def build():
     n = to_local_vec(g.node("VertexNormalWS"))
     psp = g.node("PreSkinnedPosition")
     vi = g.node("VertexInterpolator"); g.c(psp, vi, "VS")
-    uv0, uv1, uv2, uv3, uv4, uv5 = g.texcoord(0), g.texcoord(1), g.texcoord(2), g.texcoord(3), g.texcoord(4), g.texcoord(5)
+    uv0, uv1, uv2, uv3, uv4, uv5, uv6 = g.texcoord(0), g.texcoord(1), g.texcoord(2), g.texcoord(3), g.texcoord(4), g.texcoord(5), g.texcoord(6)
     col = g.node("VertexColor")
     ox, oy, oz, cell = g.scalar("ChunkOX", 0.0, cpd=0), g.scalar("ChunkOY", 0.0, cpd=1), g.scalar("ChunkOZ", 0.0, cpd=2), g.scalar("ChunkCell", 100.0, cpd=3)
     orx, ory, orz = g.scalar("ChunkORX", 0.0, cpd=4), g.scalar("ChunkORY", 0.0, cpd=5), g.scalar("ChunkORZ", 1.0, cpd=6)
@@ -1114,7 +1134,7 @@ def build():
             # 0: no geology of its own, and the vertex's mark is the lineae's, as on every world near home.
             "GeoKind": 0.0}
     e = g.custom(CODE, INPUTS, "CMOT_Float3", "terrain layers, textures, bump, lights", extra_outputs=(("Nrm", "CMOT_Float3"), ("Rough", "CMOT_Float1"), ("Emis", "CMOT_Float3"), ("AO", "CMOT_Float1")))
-    for pin, src in [("Fn", fn), ("N", n), ("LP", vi), ("UV0", uv0), ("UV1", uv1), ("UV2", uv2), ("UV3", uv3), ("UV4", uv4), ("UV5", uv5), ("Col", col), ("OX", ox), ("OY", oy), ("OZ", oz), ("Cell", cell), ("ORX", orx), ("ORY", ory), ("ORZ", orz), ("Cam", cam), ("WP", wp), ("TX", tx), ("TY", ty), ("TZ", tz)]:
+    for pin, src in [("Fn", fn), ("N", n), ("LP", vi), ("UV0", uv0), ("UV1", uv1), ("UV2", uv2), ("UV3", uv3), ("UV4", uv4), ("UV5", uv5), ("UV6", uv6), ("Col", col), ("OX", ox), ("OY", oy), ("OZ", oz), ("Cell", cell), ("ORX", orx), ("ORY", ory), ("ORZ", orz), ("Cam", cam), ("WP", wp), ("TX", tx), ("TY", ty), ("TZ", tz)]:
         g.c(src, e, pin)
     wn = g.node("TextureObjectParameter", {"ParameterName": "WaterNR", "Texture": {"refPath": f"{TEX_FOLDER}/T_Water_NR.T_Water_NR"}})
     g.c(wn, e, "WaterNR")

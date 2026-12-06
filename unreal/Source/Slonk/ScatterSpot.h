@@ -52,6 +52,10 @@ namespace SlonkScatter
 		/** By the land model's water (FPlanetTerrainSample): the band of woods along a river's banks, where reeds stand, and
 		 *  how much the land model holds the ground as its water left it (a floodplain, a lake's shore). */
 		double Bank = 0, Marsh = 0, Held = 0;
+		/** By the land model's coasts: how sheltered from the sea's waves, and how salt the water beside it is
+		 *  (FPlanetTerrainSample::Sheltered, Brackish); and how much of it is a beach's sand (BeachShare: set by the callers
+		 *  that know the drawn ground's slope, 0 else). */
+		double Sheltered = 0, Brackish = 0, Beach = 0;
 		/** The share of what would grow there that does: all of it off the geology (exactly 1 where there is none), none
 		 *  where the ground is the geology's, as the material draws it (terrain_material.py's geo). */
 		double Grows() const { const double T = FMath::Clamp((Geo - 0.1) / 0.4, 0.0, 1.0); return 1.0 - T * T * (3.0 - 2.0 * T); }
@@ -63,6 +67,19 @@ namespace SlonkScatter
 		int32 Vk[3] = { 0, 0, 0 };
 		double Vw[3] = { 0.0, 0.0, 0.0 };
 	};
+
+	/** How much of the ground is a beach's sand, 0..1, as the terrain material lays it (terrain_material.py's beach, which
+	 *  this mirrors): the lowest ground over the sea (all of it to 30 cm, none past 80: the land's coasts rise so gently that
+	 *  this is a strip some 25 to 300 m wide, 80 on the median, where ground under 3 m ran on 400 m), as gentle as a beach
+	 *  lies (its drawn slope, one less the cosine, under 0.012, about 9 degrees; none past 0.04, 16), not a mountain's rock,
+	 *  behind an open coast (none where the land model has the shore sheltered from the waves: an estuary's funnel, a
+	 *  delta). Nothing grows on it. */
+	inline double BeachShare(double HeightCm, double VertexSlope, double Rock, double Sheltered)
+	{
+		if (HeightCm <= 0.0 || HeightCm >= 80.0) { return 0.0; }
+		return (1.0 - SmoothStep(30.0, 80.0, HeightCm)) * (1.0 - SmoothStep(0.012, 0.04, VertexSlope)) * (1.0 - SmoothStep(0.35, 0.8, Rock))
+			* (1.0 - FMath::Clamp(Sheltered, 0.0, 1.0));
+	}
 
 	struct FChunkFrame
 	{
@@ -103,6 +120,8 @@ namespace SlonkScatter
 			S.Bank = Bi(SA.Bank, SB.Bank, SC.Bank, SD.Bank);
 			S.Marsh = Bi(SA.Marsh, SB.Marsh, SC.Marsh, SD.Marsh);
 			S.Held = Bi(SA.Held, SB.Held, SC.Held, SD.Held);
+			S.Sheltered = Bi(SA.Sheltered, SB.Sheltered, SC.Sheltered, SD.Sheltered);
+			S.Brackish = Bi(SA.Brackish, SB.Brackish, SC.Brackish, SD.Brackish);
 			S.Stratum = FMath::Max(FMath::Max(SA.Stratum, SB.Stratum), FMath::Max(SC.Stratum, SD.Stratum));
 			// On the drawn triangle: the cell's two triangles split along the (i+1, j)-(i, j+1) diagonal, as built.
 			FVector Pa, Pb, Pc;
@@ -167,7 +186,24 @@ namespace SlonkScatter
 				Hn += S.Vw[c] * H / FMath::Max(H >= 0.0 ? P.ReliefCm : P.OceanDepthCm, 1.0);
 			}
 			const double Steep = FMath::Clamp(Slope * 7.0 - 0.15, 0.0, 1.0);
-			return (1.0 - Steep) * FMath::Clamp(Wet * 1.6 + 0.15, 0.0, 1.0) * (1.0 - FMath::Clamp(Hn * P.ReliefCm / 350000.0, 0.0, 1.0));
+			return (1.0 - Steep) * FMath::Clamp(Wet * 1.6 + 0.15, 0.0, 1.0) * (1.0 - FMath::Clamp(Hn * P.ReliefCm / 350000.0, 0.0, 1.0)) * (1.0 - BeachAt(S));
+		}
+
+		/** The beach's share at a spot (BeachShare), from the vertex attributes the material reads (height, slope, rock and
+		 *  how sheltered the shore is), interpolated across the drawn triangle as the pixel sees them. */
+		double BeachAt(const FSpot& S) const
+		{
+			double H = 0.0, Slope = 0.0, Rock = 0.0, Sheltered = 0.0;
+			for (int32 c = 0; c < 3; ++c)
+			{
+				const FPlanetTerrainSample& V = G.Samples[S.Vk[c]];
+				H += S.Vw[c] * V.HeightCm;
+				Rock += S.Vw[c] * V.Rock;
+				Sheltered += S.Vw[c] * V.Sheltered;
+			}
+			if (H <= 0.0 || H >= 80.0) { return 0.0; }
+			for (int32 c = 0; c < 3; ++c) { Slope += S.Vw[c] * VertexSlope(S.Vk[c]); }
+			return BeachShare(H, Slope, Rock, Sheltered);
 		}
 	};
 
@@ -231,12 +267,33 @@ namespace SlonkScatter
 		return SmoothStep(-0.15, 0.25, SlonkTerrain::Fbm(Sp.Up * (P.RadiusCm / 120000.0) + P.Seed * 3.7, 3));
 	}
 
+	/** How warm a spot is for what grows by the sea in the tropics, 0..1: whole where the snowline stands within a tenth of
+	 *  its height at the equator (to some 22 degrees of latitude at the sea on an Earth), none past a fifth (some 31). */
+	inline double TropicOf(const FClimate& Clim) { return 1.0 - SmoothStep(0.1, 0.2, Clim.Cold); }
+	/** How far the mangroves' climate lets them grow: the tropics, and within the trees' own limits of heat and cold on a
+	 *  world with a climate of its own. */
+	inline double MangroveClimate(const FClimate& Clim)
+	{
+		return TropicOf(Clim) * (Clim.bClimate ? (1.0 - SmoothStep(0.45, 0.75, Clim.Heat)) * SmoothStep(0.0, 0.06, Clim.Heat) : 1.0);
+	}
+
+	/** How likely a mangrove is to stand in a tree's lattice cell at a spot, before the world's life and the density setting:
+	 *  thick on the marsh's ground where its water is salt (an estuary's low flats, a delta's front) in the tropics; none on
+	 *  a steep bank or a beach's sand, or past the trees' own limits of heat and cold on a world with a climate of its own. */
+	inline double MangroveDensity(const FSpot& Sp, const FClimate& Clim)
+	{
+		if (Sp.Brackish <= 0.0 || Sp.Marsh <= 0.0) { return 0.0; }
+		return FMath::Clamp(Sp.Marsh, 0.0, 1.0) * SmoothStep(0.05, 0.3, Sp.Brackish) * MangroveClimate(Clim) * 0.85 * (1.0 - SmoothStep(0.25, 0.55, Sp.Slope))
+			* (1.0 - FMath::Clamp(Sp.Beach, 0.0, 1.0)) * (1.0 - SmoothStep(0.2, 0.6, Sp.Ice)) * Sp.Grows();
+	}
+
 	/** How likely a tree is to stand in its lattice cell at a spot, before the world's life and the density setting:
 	 *  the forest's stands where it is wet and not steep or rocky, a line of trees along a canyon's river whatever
 	 *  the forest does, none above the treeline or through lying snow. By the land model's water, the stands thin by half
 	 *  across a floodplain or a lake's shore away from the banks, to meadow, and woods stand in the band along a river's
-	 *  banks whatever the stands or the rain (its water feeds them), behind its reeds. The trees placed and the ground's
-	 *  cover (SlonkScatter::TreeCover) both read it. */
+	 *  banks whatever the stands or the rain (its water feeds them), behind its reeds; by the coasts, salt water keeps the
+	 *  woods back out of the tropics, the mangroves stand in its marsh in them (MangroveDensity), and none on a beach's
+	 *  sand. The trees placed and the ground's cover (SlonkScatter::TreeCover) both read it. */
 	inline double TreeDensity(const FSpot& Sp, const FClimate& Clim, double Forest)
 	{
 		const double SnowLying = SmoothStep(0.2, 0.6, Sp.Ice);
@@ -247,23 +304,33 @@ namespace SlonkScatter
 			Stands *= 1.0 - 0.5 * FMath::Clamp(Sp.Held, 0.0, 1.0) * (1.0 - Bank);
 			Stands = FMath::Max(Stands, Bank * 0.7 * (1.0 - SmoothStep(0.5, 0.9, Sp.Slope)) * (1.0 - 0.7 * Sp.Rocky));
 		}
+		// By the coasts: salt water keeps the woods back from it, out of the tropics (in them the mangroves stand there).
+		if (Sp.Brackish > 0.0) { Stands *= 1.0 - 0.8 * FMath::Clamp(Sp.Brackish, 0.0, 1.0) * (1.0 - TropicOf(Clim)); }
 		// (None in the reeds: the woods, the stands and a gorge's line of trees alike stand behind them.)
-		const double D = (Stands + Sp.Gorge * Sp.Wet * 0.35)
+		double D = (Stands + Sp.Gorge * Sp.Wet * 0.35)
 			* (1.0 - SmoothStep(0.65, 0.9, Clim.Alpine)) * (1.0 - SnowLying) * Sp.Grows() * (1.0 - FMath::Clamp(Sp.Marsh, 0.0, 1.0));
+		// None on a beach's sand.
+		if (Sp.Beach > 0.0) { D *= 1.0 - FMath::Clamp(Sp.Beach, 0.0, 1.0); }
 		// A climate of its own: no tree where the air runs past three quarters of the liquid range, and none in the tundra
 		// just above freezing, where only the grass holds on.
-		return Clim.bClimate ? D * (1.0 - SmoothStep(0.45, 0.75, Clim.Heat)) * SmoothStep(0.0, 0.06, Clim.Heat) : D;
+		if (Clim.bClimate) { D = D * (1.0 - SmoothStep(0.45, 0.75, Clim.Heat)) * SmoothStep(0.0, 0.06, Clim.Heat); }
+		// And the mangroves, a tree of their own (MangroveDensity), where they stand.
+		return Sp.Brackish > 0.0 ? FMath::Max(D, MangroveDensity(Sp, Clim)) : D;
 	}
 
 	/** How likely a clump of reeds is to stand in its lattice cell at a spot, before the world's life and the density
 	 *  setting: where the land model's water gives them ground (Marsh: a gentle river's edge, a fresh lake's low shore, a
-	 *  delta's low plain), thick; none on a steep bank, through lying snow, toward the treeline, or past the grass's own
-	 *  limits of heat and cold on a world with a climate of its own. */
+	 *  delta's low plain, an estuary's low flats), thick; where its water is salt they are the salt marsh's (shorter,
+	 *  greyer: the scatter's), and in the tropics give way there to the mangroves; none on a steep bank or a beach's sand,
+	 *  through lying snow, toward the treeline, or past the grass's own limits of heat and cold on a world with a climate of
+	 *  its own. */
 	inline double ReedDensity(const FSpot& Sp, const FClimate& Clim)
 	{
 		if (Sp.Marsh <= 0.0) { return 0.0; }
-		const double D = FMath::Clamp(Sp.Marsh, 0.0, 1.0) * 0.85 * (1.0 - SmoothStep(0.25, 0.55, Sp.Slope)) * (1.0 - SmoothStep(0.2, 0.6, Sp.Ice))
-			* (1.0 - SmoothStep(0.6, 0.85, Clim.Alpine)) * Sp.Grows();
+		double D = FMath::Clamp(Sp.Marsh, 0.0, 1.0) * 0.85 * (1.0 - SmoothStep(0.25, 0.55, Sp.Slope)) * (1.0 - SmoothStep(0.2, 0.6, Sp.Ice))
+			* (1.0 - SmoothStep(0.6, 0.85, Clim.Alpine)) * Sp.Grows() * (1.0 - FMath::Clamp(Sp.Beach, 0.0, 1.0));
+		// (Giving way to the mangroves only as far as they can grow there: on a world too hot for them the reeds stay.)
+		if (Sp.Brackish > 0.0) { D *= 1.0 - SmoothStep(0.05, 0.3, Sp.Brackish) * MangroveClimate(Clim); }
 		return Clim.bClimate ? D * (1.0 - SmoothStep(0.7, 0.95, Clim.Heat)) * SmoothStep(0.0, 0.06, Clim.Heat) : D;
 	}
 
@@ -275,7 +342,8 @@ namespace SlonkScatter
 	{
 		const double Groves = SmoothStep(0.05, 0.45, SlonkTerrain::Fbm(Sp.Up * (P.RadiusCm / 900000.0) + P.Seed * 5.3 + FVector(2.0, 7.0, 4.0), 2));
 		const double SnowLying = SmoothStep(0.2, 0.6, Sp.Ice);
-		const double D = Groves * SmoothStep(0.2, 0.5, Sp.Wet) * Sp.Flat * (1.0 - 0.8 * Sp.Rocky) * (1.0 - SnowLying) * (1.0 - SmoothStep(0.6, 0.85, Clim.Alpine)) * 0.45 * Sp.Grows();
+		const double D = Groves * SmoothStep(0.2, 0.5, Sp.Wet) * Sp.Flat * (1.0 - 0.8 * Sp.Rocky) * (1.0 - SnowLying) * (1.0 - SmoothStep(0.6, 0.85, Clim.Alpine)) * 0.45 * Sp.Grows()
+			* (1.0 - FMath::Clamp(Sp.Beach, 0.0, 1.0));
 		return Clim.bClimate ? D * (1.0 - SmoothStep(0.45, 0.75, Clim.Heat)) * SmoothStep(0.0, 0.06, Clim.Heat) : D;
 	}
 

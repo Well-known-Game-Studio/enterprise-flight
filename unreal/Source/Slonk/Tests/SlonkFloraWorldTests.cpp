@@ -142,9 +142,10 @@ namespace SlonkFloraTestHelpers
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkFloraEarthAtZeroTest, "Slonk.Flora.EarthAtZero", SLONK_TEST_FLAGS)
 bool FSlonkFloraEarthAtZeroTest::RunTest(const FString& Parameters)
 {
-	// Every world near home, and every world only faintly strange (to 0.15), grows the Earth's four plants and its reeds,
-	// nothing else, whatever star it stands under: its flora is the one a flora is made as, its pigment changes no style,
-	// and each of its species is drawn with the foliage material's own defaults (but the reeds' plumes, their own buff).
+	// Every world near home, and every world only faintly strange (to 0.15), grows the Earth's four plants, its reeds and its
+	// mangroves, nothing else, whatever star it stands under: its flora is the one a flora is made as, its pigment changes
+	// no style, and each of its species is drawn with the foliage material's own defaults (but the reeds' plumes, their own
+	// buff).
 	using namespace SlonkFloraTestHelpers;
 	int32 Rolled = 0, Off = 0, StyleMoved = 0, LookMoved = 0;
 	const FFloraProfile Earth;
@@ -159,7 +160,7 @@ bool FSlonkFloraEarthAtZeroTest::RunTest(const FString& Parameters)
 					const uint32 Hash = 7919u * k + 13u;
 					const FFloraProfile F = SlonkFlora::Roll(SlonkGenome::Roll(Kind, S, Hash), Kind, Hash, Light);
 					++Rolled;
-					Off += F.IsEarth() && F.SameSpecies(Earth) && F.Num() == 5 ? 0 : 1;
+					Off += F.IsEarth() && F.SameSpecies(Earth) && F.Num() == 6 ? 0 : 1;
 					FPlanetStyle Was, Now;
 					SlonkFlora::ApplyPigment(F, 1.f, Now);
 					StyleMoved += FPlanetStyle::StaticStruct()->CompareScriptStruct(&Was, &Now, PPF_None) ? 0 : 1;
@@ -175,7 +176,7 @@ bool FSlonkFloraEarthAtZeroTest::RunTest(const FString& Parameters)
 		}
 	}
 	AddInfo(FString::Printf(TEXT("%d floras rolled to strangeness 0.15: %d not the Earth's, %d styles moved, %d looks off the defaults"), Rolled, Off, StyleMoved, LookMoved));
-	TestEqual(TEXT("every flora to strangeness 0.15 is the Earth's four and its reeds"), Off, 0);
+	TestEqual(TEXT("every flora to strangeness 0.15 is the Earth's four, its reeds and its mangroves"), Off, 0);
 	TestEqual(TEXT("and its pigment changes no style"), StyleMoved, 0);
 	TestEqual(TEXT("and each of its species draws by the material's defaults"), LookMoved, 0);
 	TestTrue(TEXT("no species departs to 0.15"), SlonkFlora::DepartChance(0.f) == 0.f && SlonkFlora::DepartChance(0.15f) == 0.f && SlonkFlora::DepartChance(0.2f) > 0.f);
@@ -676,6 +677,61 @@ bool FSlonkFloraMeshesTest::RunTest(const FString& Parameters)
 	bool bEarthKept = true;
 	for (const EPlant Kind : { EPlant::Grass, EPlant::Shrub, EPlant::Broadleaf, EPlant::Conifer }) { bEarthKept &= SlonkPlants::IsMeshCached(SlonkPlants::EarthForm(Kind)); }
 	TestTrue(TEXT("the Earth's four are kept for good"), bEarthKept);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkFloraMangrovesTest, "Slonk.Flora.Mangroves", SLONK_TEST_FLAGS)
+bool FSlonkFloraMangrovesTest::RunTest(const FString& Parameters)
+{
+	// The Earth's mangroves, what stands by every living world's salt water where it is warm (SlonkFlora::Slot::Mangrove): a
+	// role every world fills, of a tree's class, the Earth's own near home, lower than its broadleaf; their mesh three levels
+	// of detail within a tree's triangles and a far crown of a few triangles wound outward within the crown, standing to
+	// the unit height on its foot (its prop roots reaching out a quarter to a third of it), its faces showing the side
+	// their normals point to, the same every time; a capsule round its trunk inside it; kept for good, as the Earth's four
+	// are.
+	const FFloraSpecies Mg = SlonkFlora::EarthSpecies(SlonkFlora::Slot::Mangrove);
+	const FFloraForm Form = Mg.Form;
+	TestTrue(TEXT("the mangroves' slot is a role, of a tree's class, the Earth's mangroves near home, lower than its broadleaf"), SlonkFlora::IsRole(SlonkFlora::Slot::Mangrove) && Mg.bLive
+		&& Form.Plan == EFloraPlan::Mangrove && Form.IsEarth() && Form.Class == SlonkFlora::ClassOf(SlonkFlora::Slot::Mangrove) && Form.Class == EFloraClass::Tree
+		&& FFloraProfile().Species[SlonkFlora::Slot::Mangrove] == Mg && Mg.HasEarthLook() && Mg.Height < SlonkFlora::EarthSpecies(SlonkFlora::Slot::Warm).Height);
+	TestEqual(TEXT("four levels of detail"), SlonkPlants::NumLods(Form), 4);
+	int32 OverBudget = 0, BadFacing = 0, Tris[3] = {};
+	double TopZ = 0.0, LowZ = 0.0, Reach = 0.0;
+	for (int32 Lod = 0; Lod < 3; ++Lod)
+	{
+		UE::Geometry::FDynamicMesh3 M;
+		if (!TestTrue(TEXT("each level builds"), SlonkPlants::BuildLod(Form, Lod, M) && M.TriangleCount() > 0)) { return true; }
+		Tris[Lod] = M.TriangleCount();
+		OverBudget += M.TriangleCount() > SlonkPlants::MaxTriangles(EFloraClass::Tree, Lod) ? 1 : 0;
+		if (Lod == 0)
+		{
+			FBox Box(ForceInit);
+			for (const int32 V : M.VertexIndicesItr()) { const FVector P = (FVector)M.GetVertex(V); Box += P; if (P.Z < 5.0) { Reach = FMath::Max(Reach, P.Size2D()); } }
+			TopZ = Box.Max.Z; LowZ = Box.Min.Z;
+		}
+		double Bark = 0.0, Leaf = 0.0, Sky = 0.0;
+		SlonkPlants::FacingShares(Form, Lod, Bark, Leaf, Sky);
+		BadFacing += Bark < 0.99 || Leaf < 0.9 ? 1 : 0;
+	}
+	int32 CrownTris = 0; double Volume = 0.0, Facing = 0.0; FBox Crown, Near;
+	const bool bCrown = SlonkPlants::FarCrownStats(Form, CrownTris, Volume, Facing, Crown, Near);
+	SlonkPlants::FTrunk Trunk;
+	const bool bTrunk = SlonkPlants::TrunkOf(Form, Trunk);
+	UE::Geometry::FDynamicMesh3 A, B;
+	SlonkPlants::BuildLod(Form, 0, A);
+	SlonkPlants::BuildLod(Form, 0, B);
+	AddInfo(FString::Printf(TEXT("the mangrove: %d, %d and %d triangles and a far crown of %d; %.1f to %.1f tall at unit scale, its roots out to %.1f"), Tris[0], Tris[1], Tris[2], CrownTris, LowZ, TopZ, Reach));
+	TestEqual(TEXT("each level within a tree's triangles"), OverBudget, 0);
+	TestTrue(TEXT("standing to the unit height on its foot, its roots out a quarter to a third of it"), TopZ > 88.0 && TopZ <= 100.5 && LowZ > -6.0 && LowZ <= 0.0 && Reach >= 22.0 && Reach <= 35.0);
+	TestEqual(TEXT("every face showing the side its normals point to"), BadFacing, 0);
+	TestTrue(TEXT("a far crown of a few triangles, wound outward, within the crown"), bCrown && CrownTris > 0 && CrownTris <= SlonkPlants::MaxTriangles(EFloraClass::Tree, 3) && Volume > 0.0
+		&& Near.ExpandBy(3.0).IsInside(Crown));
+	TestTrue(TEXT("a capsule round its trunk inside it"), bTrunk && Trunk.Radius > 0.f && Trunk.Centre.Z - 0.5 * Trunk.Length - Trunk.Radius >= LowZ - 1.0 && Trunk.Centre.Z + 0.5 * Trunk.Length + Trunk.Radius <= TopZ);
+	TestTrue(TEXT("the same every time"), A.TriangleCount() == B.TriangleCount() && A.VertexCount() == B.VertexCount() && A.GetVertex(A.VertexCount() - 1) == B.GetVertex(B.VertexCount() - 1));
+	SlonkPlants::GetMesh(Form);
+	int32 Holder = 0;
+	SlonkPlants::HoldForms(&Holder, {});
+	TestTrue(TEXT("kept for good, as the Earth's four are"), SlonkPlants::IsMeshCached(Form));
 	return true;
 }
 
