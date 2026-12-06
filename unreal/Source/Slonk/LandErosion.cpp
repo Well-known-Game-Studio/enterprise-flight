@@ -427,10 +427,12 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 				if (Sk.Level <= Bottom + 1.f) { Sk.Level = Bottom + 1.f; Sk.Kind = 2; }
 				// (Under its lip, last: half a metre, or where the basin is shallower than a metre and a half what the flood's tilt
 				// needs across it (a centimetre a ring) and 5 cm more; at its lip, the flood's tilt ran its edge out over it. A
-				// pan in so shallow a basin stands under a metre deep.)
+				// basin too shallow for a pan a metre deep under that is left open, as a lake's cells are a metre deep: closed
+				// under a metre, it was no lake's, and drew neither water nor crust. A sink closed before keeps its basin and
+				// lip, so this holds for it again.)
 				const float Tilt = 0.01f * (FMath::Sqrt((float)Basin.Num()) + 1.f) + 0.05f;
 				Sk.Level = FMath::Min(Sk.Level, Lip - FMath::Min(0.5f, FMath::Max(Lip - Bottom - 1.f, Tilt)));
-				if (Sk.Level < Bottom + 1.f) { Sk.Kind = 2; }
+				if (Sk.Level < Bottom + 1.f) { continue; }
 				Sk.Qin = Qin;
 				Sk.Lip = Lip;
 				if (SinkAt != INDEX_NONE) { Sk.C = Sinks[SinkAt].C; Sk.Basin = MoveTemp(Sinks[SinkAt].Basin); Sinks[SinkAt] = MoveTemp(Sk); }
@@ -463,8 +465,7 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 			auto InWater = [&](int32 X) { return !Sea[X] && M.Lake[X] >= 5.f; };
 			for (int32 C = 0; C < NC; ++C)
 			{
-				// (From each cell a metre and more under the water, and each sink, a pan in a shallow basin's under a metre.)
-				if (!InWater(C) || (M.Lake[C] < 100.f && SinkKind[C] == 0)) { continue; }
+				if (!InWater(C) || M.Lake[C] < 100.f) { continue; }
 				Chain.Reset();
 				int32 Y = C, End = -1;
 				for (;;)

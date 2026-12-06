@@ -261,7 +261,14 @@ namespace SlonkWormholeTestHelpers
 		const int32 J = FMath::Min((int32)Y, 62);
 		const double Ty = Y - J;
 		const double A0 = WhFilterRow(&T.F[J * 64], 64, AWormholeMouth::TexU(Us, 64)), A1 = WhFilterRow(&T.F[(J + 1) * 64], 64, AWormholeMouth::TexU(Us, 64));
-		return (1.0 - Ty) * A0 + Ty * A1;
+		double F = (1.0 - Ty) * A0 + Ty * A1;
+		// (Past the first row, the bending falling on as the far tail's, as the shader and the tables take it.)
+		if (Zeta < 0.001)
+		{
+			const double Flat = FMath::Asin(FMath::Clamp(Sigma, 0.0, 1.0));
+			F = Flat + (F - Flat) * FMath::Pow(FMath::Max(Zeta, 0.0) / 0.001, T.HTailPower);
+		}
+		return F;
 	}
 }
 
@@ -283,6 +290,9 @@ bool FSlonkWormholeShaderTablesTest::RunTest(const FString& Parameters)
 		Worst = FMath::Max(Worst, FMath::Abs(WhShaderH(T, BMinusOne, 1.0 + BMinusOne) - T.SweepBack(1.0 + BMinusOne)) / FMath::Max(1.0, T.SweepBack(1.0 + BMinusOne)));
 		const double Sigma = FMath::Fmod(K * 0.6180339887, 1.0), Zeta = 0.0005 + FMath::Fmod(K * 0.7548776662, 1.0);
 		Worst = FMath::Max(Worst, FMath::Abs(WhShaderF(T, Sigma, FMath::Min(Zeta, 1.0)) - T.SweepOut(Sigma, FMath::Min(Zeta, 1.0))) / FMath::Max(1.0, T.SweepOut(Sigma, FMath::Min(Zeta, 1.0))));
+		// (And past the first row, cameras from a thousand to a million throat radii out, looking every way.)
+		const double ZetaFar = std::exp(std::log(1.0e-6) + Q * (std::log(1.0e-3) - std::log(1.0e-6)));
+		Worst = FMath::Max(Worst, FMath::Abs(WhShaderF(T, Sigma, ZetaFar) - T.SweepOut(Sigma, ZetaFar)) / FMath::Max(1.0, T.SweepOut(Sigma, ZetaFar)));
 	}
 	AddInfo(FString::Printf(TEXT("the shader's lookups against the tables': worst %.2e (relative)"), Worst));
 	TestTrue(TEXT("the shader reads the tables as the CPU does, to 1e-6"), Worst < 1.0e-6);
@@ -311,7 +321,7 @@ bool FSlonkWormholeShaderFatesTest::RunTest(const FString& Parameters)
 			const double L = (K % 3 == 0) ? (Q1 * 2.0 - 1.0) * A * 0.999 : (Q1 * 2.0 - 1.0) * (A + 8.0);
 			const double C = Q2 * 2.0 - 1.0, Sn = FMath::Sqrt(FMath::Max(0.0, 1.0 - C * C));
 			double Psi, Side;
-			if (FMath::Abs(L) >= A)
+			if (FMath::Abs(L) > A)
 			{
 				const double S0 = L >= 0.0 ? 1.0 : -1.0, Rc = FMath::Max(W.R(L), 1.0), B = Rc * Sn;
 				if (FMath::Abs(B - 1.0) < 0.01) { continue; }
@@ -635,6 +645,22 @@ bool FSlonkWormholeEdgesTest::RunTest(const FString& Parameters)
 	}
 	AddInfo(FString::Printf(TEXT("from 2,000 to a million throat radii out, square across: the tables %.3f arcminutes off the sweep at most"), FMath::RadiansToDegrees(FarWorst) * 60.0));
 	TestTrue(TEXT("far off, the tables' bending as the sweep's"), FMath::RadiansToDegrees(FarWorst) * 60.0 < 0.1);
+	// At a long cylinder's ends exactly, all but sideways and heading in: the sweep as a hair inside the end, by the
+	// sweeps and the tables (the tables' fell from 100,003 rad to 22,365 at the end).
+	{
+		FWormholeTables TL;
+		TL.Build(Long);
+		double EndWorst = 0.0;
+		for (const int32 Sg : { 1, -1 })
+		{
+			const double La = Sg * Long.HalfLength(), Lin = Sg * (Long.HalfLength() - 1.0e-9), C = -Sg * 0.0001;
+			const FWormholeRay E0 = Long.Look(La, C), E1 = Long.Look(Lin, C), T0 = TL.Look(Long, La, C), T1 = TL.Look(Long, Lin, C);
+			EndWorst = FMath::Max(EndWorst, FMath::Max(FMath::Abs(E0.Psi - E1.Psi) / E1.Psi, FMath::Abs(T0.Psi - T1.Psi) / T1.Psi));
+			EndWorst = FMath::Max(EndWorst, (E0.Side == E1.Side && T0.Side == T1.Side && E0.Side == T0.Side) ? 0.0 : 1.0);
+			AddInfo(FString::Printf(TEXT("at the cylinder's %s end, heading in all but sideways: the sweep %.1f rad there, %.1f a hair inside; the tables' %.1f, %.1f"), Sg > 0 ? TEXT("A") : TEXT("B"), E0.Psi, E1.Psi, T0.Psi, T1.Psi));
+		}
+		TestTrue(TEXT("a long cylinder's ends swept as a hair inside them"), EndWorst < 1.0e-3);
+	}
 	return true;
 }
 

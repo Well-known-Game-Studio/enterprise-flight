@@ -2649,7 +2649,8 @@ void AStarshipPawn::ProcessDebugCommand()
 					{
 						for (TActorIterator<AStarSystem> It(GetWorld()); It; ++It)
 						{
-							if (FVector::Dist(It->GetStarLocation(), Target->GetActorLocation()) > 1.0e12) { continue; }
+							// (The system the star is one of: its own, or a companion's, however far from its primary.)
+							if (It->Star != Target && It->Companion != Target && FVector::Dist(It->GetStarLocation(), Target->GetActorLocation()) > 1.0e12) { continue; }
 							const int32 Index = FMath::Clamp((int32)Arg(PlanetAt + 1, 0.f), 0, FMath::Max(It->Planets.Num() - 1, 0));
 							if (It->Planets.IsValidIndex(Index) && It->Planets[Index])
 							{
@@ -2733,6 +2734,10 @@ void AStarshipPawn::ProcessDebugCommand()
 			bool bAtB = false;
 			for (int32 i = 2; i < Args.Num(); ++i) { bAtB |= ArgStr(i) == TEXT("b"); }
 			AWormholeMouth* At = bAtB ? MouthA->Twin.Get() : MouthA;
+			// (The world rebased about the mouth first: light-years out, the place by it would lie past the world's bounds,
+			// and the offset from it be lost.)
+			UFloatingOriginComponent* Origin = ASlonkGameMode::FindFloatingOrigin(GetWorld());
+			if (Origin) { Origin->ShiftWorld(-At->GetActorLocation()); }
 			const FVector Centre = At->GetActorLocation();
 			const FVector F = (At->Twin->GetActorLocation() - Centre).GetSafeNormal();
 			const FVector Side = FVector::CrossProduct(F, FMath::Abs(F.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector).GetSafeNormal();
@@ -2744,9 +2749,8 @@ void AStarshipPawn::ProcessDebugCommand()
 			if (Movement) { Movement->SetThrottle(0.0); Movement->Velocity = FVector::ZeroVector; Movement->AngularVelocity = FRotator::ZeroRotator; Movement->ClearTerrainFollow(); }
 			// (Turned that many degrees about its own up, off the mouth, however the mouths are set.)
 			SetActorLocationAndRotation(Pos, (Centre - Pos).ToOrientationQuat() * FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(Arg(4, 0.f))), false, nullptr, ETeleportType::TeleportPhysics);
-			// (Rebased at once, as a jump is: at mouth B the ship stands light-years out, and the floating origin may have
-			// ticked already this frame.)
-			if (UFloatingOriginComponent* Origin = ASlonkGameMode::FindFloatingOrigin(GetWorld())) { Origin->ShiftWorld(-GetActorLocation()); }
+			// (And about the ship, as a jump is: the floating origin may have ticked already this frame.)
+			if (Origin) { Origin->ShiftWorld(-GetActorLocation()); }
 			UE_LOG(LogTemp, Log, TEXT("Wormhole goto: %.3f throat radii from mouth %s, %.1f degrees off the line to the other"), Arg(2, 7.0494f), bAtB ? TEXT("B") : TEXT("A"), Arg(3, 0.f));
 		}
 		else if (Sub == TEXT("fly") && MouthA && MouthA->Twin.IsValid())
