@@ -50,6 +50,8 @@ public:
 	 *  negative until the level's light has been read) and its colour (warmed or cooled with the star, kept bright). */
 	float SunlightLuxAt(const class AStarBody* Star, const FVector& Here) const;
 	static FLinearColor SunlightColorOf(const class AStarBody* Star);
+	/** The sun light set again now, its star found again (after a jump across the galaxy, not a second later). */
+	void RelightNow();
 
 	/** Keeps the ship near the origin and shifts the universe around it (real-scale systems). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Slonk|Scale")

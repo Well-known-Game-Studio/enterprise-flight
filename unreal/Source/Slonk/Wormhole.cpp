@@ -420,6 +420,33 @@ FWormholeRay FWormholeTables::Look(const FWormholeMetric& W, double L, double Co
 	return Out;
 }
 
+FVector FWormholeTables::ImageDir(const FWormholeMetric& W, double L, const FVector& N, int32 Side, const FVector& SkyN) const
+{
+	const FVector Nn = N.GetSafeNormal();
+	const FVector Sky = SkyN.GetSafeNormal();
+	const double Psi = FMath::Acos(FMath::Clamp(FVector::DotProduct(Nn, Sky), -1.0, 1.0));
+	FVector Tan = Sky - FVector::DotProduct(Sky, Nn) * Nn;
+	if (Tan.SizeSquared() < 1.0e-20) { Tan = FVector::CrossProduct(Nn, FMath::Abs(Nn.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector); }
+	Tan = Tan.GetSafeNormal();
+	// By u = cos chi x Sgn (Sgn: +1 inside the cylinder, else the side the camera is on): the rays to Sgn's sky have u from
+	// the edge up to 1 (the sweep falling from endless to none), the rays to the other from -1 up to the edge (rising).
+	const bool bInside = FMath::Abs(L) < W.HalfLength();
+	const int32 Sgn = bInside ? 1 : (L >= 0.0 ? 1 : -1);
+	const double Rc = W.R(L);
+	const double Edge = bInside ? 0.0 : -FMath::Sqrt(FMath::Max(0.0, 1.0 - 1.0 / (Rc * Rc)));
+	const bool bOwn = (Side >= 0 ? 1 : -1) == Sgn;
+	double Lo = bOwn ? Edge : -1.0, Hi = bOwn ? 1.0 : Edge;
+	for (int32 It = 0; It < 64; ++It)
+	{
+		const double Mid = 0.5 * (Lo + Hi);
+		const double P = Look(W, L, Mid * Sgn).Psi;
+		// Own side: the sweep falls as u rises; the other: it rises.
+		if ((P > Psi) == bOwn) { Lo = Mid; } else { Hi = Mid; }
+	}
+	const double C = FMath::Clamp(0.5 * (Lo + Hi) * Sgn, -1.0, 1.0);
+	return C * Nn + FMath::Sqrt(FMath::Max(0.0, 1.0 - C * C)) * Tan;
+}
+
 // ---- The gluing ----
 
 FWormholeGlue FWormholeGlue::Straight(const FVector& AToB)
@@ -437,4 +464,109 @@ FQuat FWormholeGlue::FrameAToB(const FVector& NA) const
 FQuat FWormholeGlue::FrameBToA(const FVector& NB) const
 {
 	return Rot.Inverse() * FQuat(NB.GetSafeNormal(), UE_DOUBLE_PI);
+}
+
+// ---- Flying through ----
+
+FWormholeTransit FWormholeTransit::From(const FWormholeMetric& W, const FWormholeGlue& G, int32 Side, const FVector& Pos, const FVector& Vel, const FQuat& Rot)
+{
+	FWormholeTransit T;
+	const double Rad = FMath::Max(Pos.Size(), 1.0);
+	const FVector Dir = Pos.IsNearlyZero() ? FVector::XAxisVector : Pos.GetSafeNormal();
+	T.N = Side >= 0 ? Dir : G.BToA(Dir);
+	T.L = (Side >= 0 ? 1.0 : -1.0) * FMath::Max(W.LOfR(Rad), 1.0e-9);
+	const FQuat F = T.Frame(G, Side);
+	const FVector V = F.UnrotateVector(Vel);
+	T.VL = FVector::DotProduct(V, T.N);
+	T.VT = V - T.VL * T.N;
+	T.Q = F.Inverse() * Rot;
+	return T;
+}
+
+FVector FWormholeTransit::ImageVel(const FWormholeMetric& W, const FWormholeGlue& G, int32 OnSide) const
+{
+	// About A, d(r N)/dt = r' VL N + VT; about B the same through the glue, r' taken on the side it is drawn on.
+	const double Rp = W.DR(FMath::Abs(L)) * (Side() == (OnSide >= 0 ? 1 : -1) ? 1.0 : -1.0);
+	return Frame(G, OnSide).RotateVector(Rp * VL * N + VT);
+}
+
+void FWormholeTransit::Step(const FWormholeMetric& W, double Dt, const FVector& Accel)
+{
+	if (Dt <= 0.0) { return; }
+	const double Half = W.HalfLength();
+	const double Sp = FMath::Max(Speed(), 1.0e-12);
+	// The longest stride: a fiftieth of the radius, finer where a Dneg flare starts (r'' jumps there and fades over M).
+	auto Stride = [&](double Lx)
+	{
+		double S = 0.02 * W.R(Lx);
+		if (W.Shape == EWormholeShape::Dneg && FMath::Abs(FMath::Abs(Lx) - Half) < 20.0 * W.M + 0.01) { S = FMath::Min(S, FMath::Max(0.25 * W.M, 1.0e-4)); }
+		return S;
+	};
+	const FVector AN = Accel;
+	// d/dt of (L, N, VL, VT): L' = VL, N' = VT / r, VL' = (r'/r) VT^2 + a.N, VT' = -(r'/r) VL VT - (VT^2 / r) N + a's part about.
+	struct FS { double L; FVector N; double VL; FVector VT; };
+	auto Deriv = [&](const FS& S)
+	{
+		const double Rr = W.R(S.L), Rp = W.DR(S.L);
+		const double VT2 = S.VT.SizeSquared();
+		const double AL = FVector::DotProduct(AN, S.N);
+		FS D;
+		D.L = S.VL;
+		D.N = S.VT / Rr;
+		D.VL = Rp / Rr * VT2 + AL;
+		D.VT = -(Rp / Rr) * S.VL * S.VT - (VT2 / Rr) * S.N + (AN - AL * S.N);
+		return D;
+	};
+	auto Add = [](const FS& S, const FS& D, double H) { return FS{ S.L + H * D.L, S.N + H * D.N, S.VL + H * D.VL, S.VT + H * D.VT }; };
+	// Coasting, its speed and r |VT| are kept exactly: each stride is set back on them (the steps lose a little where r''
+	// jumps at a Dneg cylinder's ends).
+	// (Only with no thrust at all: in throat radii a second squared a hull's thrust may be well under a tolerance, and set
+	// back on the coasting speed it would not speed the ship up.)
+	const bool bCoast = Accel.IsZero();
+	const double Speed2 = VL * VL + VT.SizeSquared(), Spin = W.R(L) * VT.Size();
+	double Left = Dt;
+	for (int32 It = 0; It < 100000 && Left > 0.0; ++It)
+	{
+		const double Spd = FMath::Max(Speed(), Sp * 1.0e-6);
+		const double H = FMath::Min(Left, Stride(L) / Spd);
+		const FS S0{ L, N, VL, VT };
+		const FS K1 = Deriv(S0);
+		const FS K2 = Deriv(Add(S0, K1, 0.5 * H));
+		const FS K3 = Deriv(Add(S0, K2, 0.5 * H));
+		const FS K4 = Deriv(Add(S0, K3, H));
+		FS S1;
+		S1.L = S0.L + H / 6.0 * (K1.L + 2.0 * K2.L + 2.0 * K3.L + K4.L);
+		S1.N = (S0.N + H / 6.0 * (K1.N + 2.0 * K2.N + 2.0 * K3.N + K4.N)).GetSafeNormal();
+		S1.VL = S0.VL + H / 6.0 * (K1.VL + 2.0 * K2.VL + 2.0 * K3.VL + K4.VL);
+		S1.VT = S0.VT + H / 6.0 * (K1.VT + 2.0 * K2.VT + 2.0 * K3.VT + K4.VT);
+		S1.VT -= FVector::DotProduct(S1.VT, S1.N) * S1.N;
+		if (bCoast)
+		{
+			const double VTm = FMath::Min(Spin / W.R(S1.L), FMath::Sqrt(Speed2));
+			const double Len = S1.VT.Size();
+			if (Len > 1.0e-300) { S1.VT *= VTm / Len; }
+			S1.VL = (S1.VL >= 0.0 ? 1.0 : -1.0) * FMath::Sqrt(FMath::Max(0.0, Speed2 - VTm * VTm));
+		}
+		// What it carries turns against A's frame by (1 - r') times N's turn, about N x (its way round), r' at the stride's middle.
+		const FVector Axis = FVector::CrossProduct(S0.N, S1.N);
+		const double Sin = Axis.Size(), Cos = FVector::DotProduct(S0.N, S1.N);
+		if (Sin > 1.0e-15)
+		{
+			const double Turn = FMath::Atan2(Sin, Cos) * (1.0 - W.DR(0.5 * (S0.L + S1.L)));
+			Q = (FQuat(Axis / Sin, Turn) * Q).GetNormalized();
+		}
+		L = S1.L; N = S1.N; VL = S1.VL; VT = S1.VT;
+		Left -= H;
+	}
+}
+
+FWormholeTransit FWormholeTransit::Offset(const FWormholeMetric& W, const FVector& Off) const
+{
+	FWormholeTransit C = *this;
+	const double Along = FVector::DotProduct(Off, N);
+	const FVector About = Off - Along * N;
+	C.L = L + Along;
+	const double Ang = About.Size() / W.R(L);
+	if (Ang > 1.0e-15) { C.N = (N * FMath::Cos(Ang) + About.GetSafeNormal() * FMath::Sin(Ang)).GetSafeNormal(); }
+	return C;
 }

@@ -1,6 +1,7 @@
 // Slonk - automation tests for the wormholes' model (Wormhole.h): the shape as the paper gives it, the sweeps against the
 // Ellis wormhole's closed forms, the sharp and weak limits and a ray traced step by step, the tables against the sweeps,
-// the disc and the Einstein ring where the research report measured them, the gluing of the two mouths, and the tides.
+// the disc and the Einstein ring where the research report measured them, the gluing of the two mouths, the tides,
+// a ship flown through (stage 4) and the lens equation turned round.
 // Under "Slonk.Wormhole."; tools/run_tests.sh runs them headless.
 
 #include "Misc/AutomationTest.h"
@@ -426,6 +427,164 @@ bool FSlonkWormholeTidesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("54 m/s across a 300 m ship"), FMath::IsNearlyEqual(V300, 53.7, 0.5));
 	TestTrue(TEXT("the readout there is the stretch"), FMath::IsNearlyEqual(W.TideMs2(W.A + 1.0e-9, V300, 300.0, Rho), 10.0, 1.0e-3));
 	TestTrue(TEXT("none along the cylinder"), W.TideMs2(0.0, 1000.0, 300.0, Rho) == 0.0);
+	return true;
+}
+
+namespace SlonkWormholeTestHelpers
+{
+	/** A ship coasting from L0 on A's side toward the centre, impact parameter Beta, at one throat radius a second, flown
+	 *  until it is past |LEnd| on either side heading out; how far round its direction swept (summed step by step). */
+	/** How far apart two orientations are, by their quaternions' parts (either sign the same turn): fine to 1e-16, where
+	 *  FQuat::AngularDistance's acos stops at about 2e-8. */
+	double WhQuatOff(const FQuat& A, const FQuat& B)
+	{
+		const double D = FMath::Square(A.X - B.X) + FMath::Square(A.Y - B.Y) + FMath::Square(A.Z - B.Z) + FMath::Square(A.W - B.W);
+		const double S = FMath::Square(A.X + B.X) + FMath::Square(A.Y + B.Y) + FMath::Square(A.Z + B.Z) + FMath::Square(A.W + B.W);
+		return 2.0 * FMath::Sqrt(FMath::Min(D, S));
+	}
+	struct FWhFlight { FWormholeTransit T; double Swept = 0.0; double WorstSpeed = 0.0, WorstB = 0.0; int32 Steps = 0; };
+	FWhFlight WhFly(const FWormholeMetric& W, double L0, double Beta, double LEnd, const FQuat& Q0 = FQuat::Identity)
+	{
+		FWhFlight F;
+		const double R0 = W.R(L0), S = Beta / R0;
+		F.T.L = L0;
+		F.T.N = FVector::XAxisVector;
+		F.T.VL = -FMath::Sqrt(FMath::Max(0.0, 1.0 - S * S));
+		F.T.VT = FVector::YAxisVector * S;
+		F.T.Q = Q0;
+		for (int32 It = 0; It < 200000; ++It)
+		{
+			const FVector N0 = F.T.N;
+			F.T.Step(W, 0.01);
+			F.Swept += FMath::Acos(FMath::Clamp(FVector::DotProduct(N0, F.T.N), -1.0, 1.0));
+			F.WorstSpeed = FMath::Max(F.WorstSpeed, FMath::Abs(F.T.Speed() - 1.0));
+			F.WorstB = FMath::Max(F.WorstB, FMath::Abs(W.R(F.T.L) * F.T.VT.Size() - Beta));
+			++F.Steps;
+			if (FMath::Abs(F.T.L) > LEnd && F.T.L * F.T.VL > 0.0) { break; }
+		}
+		return F;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWormholeTransitTest, "Slonk.Wormhole.Transit", SLONK_TEST_FLAGS)
+bool FSlonkWormholeTransitTest::RunTest(const FString& Parameters)
+{
+	using namespace SlonkWormholeTestHelpers;
+	// A coasting ship goes as light does: through, its direction sweeps G - F - F (the sweeps from where it starts and
+	// where it stops out to the sky left out); turned back, H - F - F; its speed and r |VT| kept all the way.
+	const TArray<FWormholeMetric> Shapes = { FWormholeMetric::Dneg(1.0, 0.05), FWormholeMetric::Dneg(0.01, 0.43), FWormholeMetric::Ellis() };
+	double WorstPsi = 0.0, WorstKept = 0.0, WorstNose = 0.0;
+	int32 WrongSide = 0;
+	for (const FWormholeMetric& W : Shapes)
+	{
+		for (const double Beta : { 0.0, 0.3, 0.7, 0.95, 1.2, 2.0, 5.0 })
+		{
+			// Its nose along its way, rolled a little: carried along with it, the nose stays along its way.
+			const FQuat Q0 = FRotationMatrix::MakeFromXZ(FVector(-FMath::Sqrt(1.0 - FMath::Square(Beta / W.R(20.0))), Beta / W.R(20.0), 0.0), FVector(0.0, 0.3, 1.0)).ToQuat();
+			const FWhFlight F = WhFly(W, 20.0, Beta, 20.0, Q0);
+			const double R0 = W.R(20.0), R1 = W.R(F.T.L);
+			const bool bThrough = Beta < 1.0;
+			const double Want = (bThrough ? W.SweepThrough(Beta) : W.SweepBack(Beta)) - W.SweepOut(Beta, R0) - W.SweepOut(Beta, R1);
+			WrongSide += (F.T.Side() == (bThrough ? -1 : 1)) ? 0 : 1;
+			WorstPsi = FMath::Max(WorstPsi, FMath::Abs(F.Swept - Want));
+			WorstKept = FMath::Max3(WorstKept, F.WorstSpeed, F.WorstB);
+			const FVector Way = (F.T.VL * F.T.N + F.T.VT).GetSafeNormal();
+			WorstNose = FMath::Max(WorstNose, FMath::Acos(FMath::Clamp(FVector::DotProduct(F.T.Q.GetForwardVector(), Way), -1.0, 1.0)));
+			if (FMath::Abs(F.Swept - Want) > 1.0e-4) { AddInfo(FString::Printf(TEXT("shape a %.3f M %.3f, B %.2f: swept %.6f, the sweeps say %.6f"), W.A, W.M, Beta, F.Swept, Want)); }
+		}
+	}
+	AddInfo(FString::Printf(TEXT("21 flights: worst sweep %.2e rad, speed and r|VT| kept to %.2e, the nose off its way by %.2e rad"), WorstPsi, WorstKept, WorstNose));
+	TestEqual(TEXT("through under the throat's radius, turned back over it"), WrongSide, 0);
+	TestTrue(TEXT("the ship's sweep is light's (within 1e-4 rad)"), WorstPsi < 1.0e-4);
+	TestTrue(TEXT("its speed and r |VT| are kept (within 1e-7)"), WorstKept < 1.0e-7);
+	TestTrue(TEXT("what it carries is carried along: its nose stays along its way (within 1e-5 rad)"), WorstNose < 1.0e-5);
+
+	// Flown in along the line from A to B: out of B along it, heading on, turned not at all, wherever it is drawn.
+	const FVector Fw = FVector(0.3, -0.8, 0.52).GetSafeNormal();
+	const FWormholeGlue Glue = FWormholeGlue::Straight(Fw);
+	const FWormholeMetric W = FWormholeMetric::Dneg(1.0, 0.05);
+	const FQuat Q0 = FRotationMatrix::MakeFromXZ(Fw, FVector(0.2, 0.1, 1.0)).ToQuat();
+	FWormholeTransit T = FWormholeTransit::From(W, Glue, 1, -20.0 * Fw, Fw, Q0);
+	const FWormholeTransit T0 = T;
+	for (int32 It = 0; It < 10000 && T.L > -W.LOfR(20.0); ++It) { T.Step(W, 0.01); }
+	const double Run = (T.Pos(W, Glue, -1).GetSafeNormal() - Fw).Size() + (T.Vel(Glue, -1) - Fw).Size() + WhQuatOff(T.Rot(Glue, -1), Q0);
+	AddInfo(FString::Printf(TEXT("a straight run: out of B %.3e from the line, its velocity and orientation off by that much in all"), Run));
+	TestTrue(TEXT("a straight run comes out along the line, heading on, turned not at all"), Run < 1.0e-6);
+	// Taken up again from B's side, the same state.
+	const FWormholeTransit TB = FWormholeTransit::From(W, Glue, -1, T.Pos(W, Glue, -1), T.Vel(Glue, -1), T.Rot(Glue, -1));
+	TestTrue(TEXT("taken up from B's side, the same state"), FMath::Abs(TB.L - T.L) < 1.0e-6 && (TB.N - T.N).Size() < 1.0e-9 && FMath::Abs(TB.VL - T.VL) < 1.0e-9 && (TB.VT - T.VT).Size() < 1.0e-9 && WhQuatOff(TB.Q, T.Q) < 1.0e-9);
+
+	// There and back: off the line through A to B, turned round, the same time back: where it began, as it began.
+	// (Aimed past the centre at half the throat's radius.)
+	const FVector P0 = FVector(-0.9, 0.3, 0.2).GetSafeNormal(), Side0 = FVector::CrossProduct(P0, FVector::ZAxisVector).GetSafeNormal();
+	const double Aim = 0.5 / W.R(W.LOfR(20.0));
+	FWormholeTransit Off = FWormholeTransit::From(W, Glue, 1, 20.0 * P0, (-P0 * FMath::Sqrt(1.0 - Aim * Aim) + Side0 * Aim) * 0.8, FQuat(FVector(0.1, 0.7, 0.2).GetSafeNormal(), 0.9));
+	const FWormholeTransit Start = Off;
+	int32 Steps = 0;
+	for (; Steps < 20000 && !(Off.L < -5.0 && Off.VL < 0.0); ++Steps) { Off.Step(W, 0.01); }
+	const bool bWentThrough = Off.L < 0.0;
+	Off.VL = -Off.VL; Off.VT = -Off.VT;
+	for (int32 It = 0; It < Steps; ++It) { Off.Step(W, 0.01); }
+	const double Back = FMath::Abs(Off.L - Start.L) + (Off.N - Start.N).Size() + WhQuatOff(Off.Q, Start.Q) + FMath::Abs(Off.VL + Start.VL) + (Off.VT + Start.VT).Size();
+	AddInfo(FString::Printf(TEXT("there and back (%d steps each way): %.2e from where and how it began"), Steps, Back));
+	TestTrue(TEXT("off the line it still went through"), bWentThrough);
+	TestTrue(TEXT("there and back is where it began (within 1e-6)"), Back < 1.0e-6);
+
+	// Where the two sides meet (L = 0, where r' = 0), a state drawn on either is the same through the glue.
+	double Seam = 0.0;
+	for (const FWormholeMetric& S : Shapes)
+	{
+		FWormholeTransit At = Start;
+		At.L = 1.0e-12;
+		const FQuat X = Glue.FrameAToB(At.N);
+		Seam = FMath::Max(Seam, (At.Pos(S, Glue, -1) - Glue.AToB(At.Pos(S, Glue, 1))).Size());
+		Seam = FMath::Max(Seam, (At.ImageVel(S, Glue, -1) - X.RotateVector(At.ImageVel(S, Glue, 1))).Size());
+		Seam = FMath::Max(Seam, (At.Vel(Glue, -1) - X.RotateVector(At.Vel(Glue, 1))).Size());
+		Seam = FMath::Max(Seam, WhQuatOff(At.Rot(Glue, -1), X * At.Rot(Glue, 1)));
+	}
+	TestTrue(TEXT("at the middle the two sides draw the same place, velocity and orientation"), Seam < 1.0e-9);
+
+	// A camera on a boom: along the way its L, about it its direction turned by the arc over r.
+	FWormholeTransit Ship;
+	Ship.L = 3.0; Ship.N = FVector::XAxisVector;
+	const FWormholeTransit Cam = Ship.Offset(W, FVector(-0.01, 0.002, 0.0));
+	TestTrue(TEXT("a camera on a boom is carried with the ship"), FMath::IsNearlyEqual(Cam.L, 2.99, 1.0e-12) && FMath::IsNearlyEqual(FMath::Acos(Cam.N.X), 0.002 / W.R(3.0), 1.0e-9));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWormholeImagesTest, "Slonk.Wormhole.Images", SLONK_TEST_FLAGS)
+bool FSlonkWormholeImagesTest::RunTest(const FString& Parameters)
+{
+	// The lens equation turned round: where a point of either sky shows to someone anywhere along the wormhole, and back
+	// through Look the same point.
+	FRandomStream Rand(11);
+	double Worst = 0.0;
+	int32 Tried = 0, Wrong = 0;
+	for (const FWormholeMetric& W : { FWormholeMetric::Dneg(1.0, 0.05), FWormholeMetric::Dneg(0.01, 0.43) })
+	{
+		FWormholeTables T;
+		T.Build(W);
+		for (const double L : { 30.0, 5.0, 1.2, 0.3, -0.2, -3.0 })
+		{
+			for (int32 K = 0; K < 200; ++K)
+			{
+				const FVector N = Rand.GetUnitVector(), Sky = Rand.GetUnitVector();
+				const int32 Side = (K & 1) ? 1 : -1;
+				const FVector E = T.ImageDir(W, L, N, Side, Sky);
+				const FWormholeRay Ray = T.Look(W, L, FVector::DotProduct(E, N));
+				const double Psi = FMath::Acos(FMath::Clamp(FVector::DotProduct(N, Sky), -1.0, 1.0));
+				// In the plane of N and the sky point, on its side of N.
+				const FVector TanE = (E - FVector::DotProduct(E, N) * N).GetSafeNormal(), TanS = (Sky - FVector::DotProduct(Sky, N) * N).GetSafeNormal();
+				const bool bPlane = Psi < 1.0e-6 || FVector::DotProduct(TanE, TanS) > 1.0 - 1.0e-9;
+				++Tried;
+				if (Ray.Side != Side || !bPlane) { ++Wrong; continue; }
+				Worst = FMath::Max(Worst, FMath::Abs(Ray.Psi - Psi));
+			}
+		}
+	}
+	AddInfo(FString::Printf(TEXT("%d sky points: %d shown on the wrong side or out of their plane; the worst sweep off by %.2e rad"), Tried, Wrong, Worst));
+	TestEqual(TEXT("each point's image looks back to its own sky"), Wrong, 0);
+	TestTrue(TEXT("and to the point itself (within 1e-6 rad)"), Worst < 1.0e-6);
 	return true;
 }
 

@@ -29,8 +29,13 @@
 #include "SlonkGameMode.h"
 #include "SlonkMaterials.h"
 #include "StarBody.h"
-#include "FloatingOriginComponent.h"
+#include "StarSystem.h"
+#include "StarshipMovementComponent.h"
 #include "StarshipPawn.h"
+#include "WarpDriveComponent.h"
+#include "FloatingOriginComponent.h"
+#include "Engine/DirectionalLight.h"
+#include "HAL/PlatformTime.h"
 #include "PersonPawn.h"
 
 namespace
@@ -543,22 +548,27 @@ void AWormholeMouth::Tick(float DeltaSeconds)
 		const double U = RideSeconds > 0.0 ? FMath::Clamp(RideAge / RideSeconds, 0.0, 1.0) : 1.0;
 		RideL = FMath::Lerp(RideFrom, RideTo, U * U * (3.0 - 2.0 * U));
 	}
-	if (PPMID && InsideView)
+	// The inside view: a transit's (mouth A sets both mouths' each tick of one), else the ride's.
+	if (bIsA && bInTransit)
 	{
-		// (The ship's own hull kept as drawn within the camera's distance from the ship and half its length again, as the
-		// warp's view does, whatever the chase camera's zoom: fixed at 1.5 to 4 km, a far zoom faded the hull.)
+		// (The ship no longer the player's (stepped out, a shuttle launched) or gone: its transit ends, and with it the view
+		// and the light it was given.)
+		const APlayerController* TPC = W ? W->GetFirstPlayerController() : nullptr;
+		if (!TransitShip.IsValid() || !TPC || TPC->GetPawn() != TransitShip.Get()) { EndTransit(); }
+		else { UpdateTransitView(); UpdateTransitLight(); }
+	}
+	if (!bTransitView) { ApplyInsideView(bRiding, RideL, RideRadial); }
+	// (The ship's own hull kept as drawn within the camera's distance from the ship and half its length again, as the warp's
+	// view does, whatever the chase camera's zoom: fixed at 1.5 to 4 km, a far zoom faded the hull.)
+	if (PPMID)
+	{
 		if (const AStarshipPawn* Ship = Cast<AStarshipPawn>(PC->GetPawn()))
 		{
 			const double CamDist = FVector::Dist(View, Ship->GetActorLocation()), ShipL = Ship->GetShipLengthCm();
 			PPMID->SetScalarParameterValue(TEXT("HullNear"), (float)(CamDist + 0.6 * ShipL));
 			PPMID->SetScalarParameterValue(TEXT("HullFar"), (float)(CamDist + 1.1 * ShipL));
 		}
-		PPMID->SetScalarParameterValue(TEXT("CamL"), (float)RideL);
-		PPMID->SetVectorParameterValue(TEXT("CamRadial"), FLinearColor((float)RideRadial.X, (float)RideRadial.Y, (float)RideRadial.Z, 0.f));
-		for (FWeightedBlendable& B : InsideView->Settings.WeightedBlendables.Array) { if (B.Object == PPMID) { B.Weight = bRiding ? 1.f : 0.f; } }
 	}
-	// The inside view draws over all the lens would, so the lens is left out while riding.
-	if (LensMID) { Lens->SetVisibility(!bRiding); }
 	// (Riding, the view is from inside however far the camera truly is: the captures are kept up for it.)
 	const double CapRadii = bRiding ? 0.0 : RelCam.Size();
 	UpdateNearCapture(DeltaSeconds, CapRadii);
@@ -609,4 +619,366 @@ bool AWormholeMouth::ExportPose(const FString& Path) const
 	// (Its folder made first: on a fresh Saved, the lab's has not been yet.)
 	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path), true);
 	return FFileHelper::SaveStringToFile(S, *Path);
+}
+
+// ---- Going through (stage 4) ----
+
+namespace
+{
+	const AStarBody* WhNearestStar(const UWorld* World, const FVector& Loc)
+	{
+		const AStarBody* Best = nullptr;
+		double BestD = TNumericLimits<double>::Max();
+		for (TActorIterator<AStarBody> It(World); It; ++It)
+		{
+			const double D = FVector::DistSquared(It->GetActorLocation(), Loc);
+			if (D < BestD) { BestD = D; Best = *It; }
+		}
+		return Best;
+	}
+}
+
+void AWormholeMouth::ApplyInsideView(bool bOn, double L, const FVector& Radial)
+{
+	if (PPMID && InsideView)
+	{
+		PPMID->SetScalarParameterValue(TEXT("CamL"), (float)L);
+		PPMID->SetVectorParameterValue(TEXT("CamRadial"), FLinearColor((float)Radial.X, (float)Radial.Y, (float)Radial.Z, 0.f));
+		for (FWeightedBlendable& B : InsideView->Settings.WeightedBlendables.Array) { if (B.Object == PPMID) { B.Weight = bOn ? 1.f : 0.f; } }
+	}
+	// The inside view draws over all the lens would, so the lens is left out while it is on.
+	if (LensMID) { Lens->SetVisibility(!bOn); }
+}
+
+AWormholeMouth* AWormholeMouth::FindReach(UWorld* World, const FVector& Loc, AWormholeMouth* Current, const FVector* MoveEnd)
+{
+	// (Within reach of a mouth, or coming within it on the move to MoveEnd: a fast move, at warp, could start and end a
+	// frame outside the reach either side of a mouth.)
+	auto Within = [&Loc, MoveEnd](const FVector& C, double R)
+	{
+		const FVector D = MoveEnd ? *MoveEnd - Loc : FVector::ZeroVector;
+		const double L2 = D.SizeSquared();
+		const double T = L2 > 0.0 ? FMath::Clamp(FVector::DotProduct(C - Loc, D) / L2, 0.0, 1.0) : 0.0;
+		return FVector::DistSquared(Loc + D * T, C) < R * R;
+	};
+	if (Current && IsValid(Current) && Current->bInTransit) { return Current; }
+	if (!World) { return nullptr; }
+	for (TActorIterator<AWormholeMouth> It(World); It; ++It)
+	{
+		AWormholeMouth* A = *It;
+		const AWormholeMouth* B = A->Twin.Get();
+		if (!A->bIsA || !B) { continue; }
+		const double Reach = A->ReachRadii * A->RhoCm;
+		if (Within(A->GetActorLocation(), Reach) || Within(B->GetActorLocation(), Reach)) { return A; }
+	}
+	return nullptr;
+}
+
+bool AWormholeMouth::MoveShip(UStarshipMovementComponent& Move, FVector& Velocity, const FQuat& Rot, double SimDt)
+{
+	AWormholeMouth* B = Twin.Get();
+	AActor* Ship = Move.GetOwner();
+	UWorld* World = GetWorld();
+	APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+	// The player's ship alone: going through moves the universe round it.
+	if (!bIsA || !B || !Ship || !Move.UpdatedComponent || !PC || PC->GetPawn() != Ship || !Tables.IsValid()) { return false; }
+	FVector Loc = Move.UpdatedComponent->GetComponentLocation();
+	// (Where the ship stood this tick, which the camera was last set from, before any move into reach.)
+	const FVector ShipAt = Loc;
+	// Moved since the transit set it (a teleport, a goto): taken up afresh from where it is now.
+	if (bInTransit && (TransitShip.Get() != Ship || !(Loc - (WorldSide > 0 ? this : B)->GetActorLocation() - LastRelCm).IsNearlyZero(1000.0)))
+	{
+		EndTransit();
+	}
+	if (!bInTransit)
+	{
+		// Taken up on the side it is nearer: its place, velocity and orientation about that mouth as they are (the space
+		// there all but flat).
+		double DA = FVector::Dist(Loc, GetActorLocation()), DB = FVector::Dist(Loc, B->GetActorLocation());
+		// (Coming into reach on this move, from outside it: taken up where it enters, the rest of the step the transit's.)
+		const double Reach = ReachRadii * RhoCm;
+		if (FMath::Min(DA, DB) > Reach)
+		{
+			double Enter = -1.0;
+			for (const FVector& C : { GetActorLocation(), B->GetActorLocation() })
+			{
+				// |Loc + Velocity t - C| = Reach, the earlier root within the step.
+				const FVector P = Loc - C;
+				const double Aq = Velocity.SizeSquared(), Bq = FVector::DotProduct(P, Velocity), Cq = P.SizeSquared() - Reach * Reach;
+				const double Disc = Bq * Bq - Aq * Cq;
+				if (Aq <= 0.0 || Disc < 0.0) { continue; }
+				const double T = (-Bq - FMath::Sqrt(Disc)) / Aq;
+				if (T >= 0.0 && T <= SimDt && (Enter < 0.0 || T < Enter)) { Enter = T; }
+			}
+			if (Enter < 0.0) { return false; }
+			Loc += Velocity * Enter;
+			SimDt -= Enter;
+			DA = FVector::Dist(Loc, GetActorLocation()); DB = FVector::Dist(Loc, B->GetActorLocation());
+		}
+		const int32 S = DA <= DB ? 1 : -1;
+		const FVector Centre = S > 0 ? GetActorLocation() : B->GetActorLocation();
+		// No warp in the wormhole's reach (the tides at warp would tear any hull apart): dropped at once, before it is taken
+		// up, the ship at the impulse speed it asks for rather than this tick's warp speed.
+		if (UWarpDriveComponent* Warp = Ship->FindComponentByClass<UWarpDriveComponent>())
+		{
+			if (Warp->IsWarpEngaged()) { Warp->AbortWarp(); Velocity = Rot.GetForwardVector() * FMath::Max(Move.GetImpulseTargetSpeed(), 0.0); }
+		}
+		Move.SetWarp(false, 0.0);
+		Transit = FWormholeTransit::From(Shape, Glue, S, (Loc - Centre) / RhoCm, Velocity / RhoCm, Rot);
+		WorldSide = S;
+		bInTransit = true;
+		TransitShip = Ship;
+		LightShip(Ship, true);
+		WorstTide = 0.0;
+		bTideWarned = false;
+		if (const AStarshipPawn* P = Cast<AStarshipPawn>(Ship)) { ShipLengthM = FMath::Max(P->GetShipLengthCm() / 100.0, 1.0); }
+		StarOfA = WhNearestStar(World, GetActorLocation());
+		StarOfB = WhNearestStar(World, B->GetActorLocation());
+		// The far side's system made now, before the ship gets there: through the wormhole it is already near it; and its
+		// worlds about the far mouth make their land and ground for the view from there, out of sight, ready for it.
+		const FVector FarLoc = S > 0 ? B->GetActorLocation() : GetActorLocation();
+		APlanetBody::SetAwaitedView(S > 0 ? (AActor*)B : (AActor*)this);
+		AStarSystem* FarSys = nullptr;
+		double FarD = TNumericLimits<double>::Max();
+		for (TActorIterator<AStarSystem> It(World); It; ++It)
+		{
+			const double D = FVector::DistSquared(It->GetActorLocation(), FarLoc);
+			if (D < FarD) { FarD = D; FarSys = *It; }
+		}
+		if (FarSys && !FarSys->bRevealed)
+		{
+			const double T0 = FPlatformTime::Seconds();
+			FarSys->Reveal();
+			UE_LOG(LogTemp, Log, TEXT("Wormhole transit: the far side's system %s revealed in %.3f s"), *FarSys->GetActorNameOrLabel(), FPlatformTime::Seconds() - T0);
+		}
+		UE_LOG(LogTemp, Log, TEXT("Wormhole transit: taken up on %s's side at L %.4f (%.2f throat radii), %.3f km/s, impact parameter %.4f"),
+			S > 0 ? TEXT("A") : TEXT("B"), Transit.L, Shape.R(Transit.L), Transit.Speed() * RhoCm / 1.0e5, Shape.R(Transit.L) * Transit.VT.Size() / FMath::Max(Transit.Speed(), 1.0e-12));
+	}
+	else
+	{
+		// Its attitude and velocity as the ship set them this tick, as A's frame holds them.
+		const FQuat F = Transit.Frame(Glue, WorldSide);
+		Transit.Q = (F.Inverse() * Rot).GetNormalized();
+		const FVector V = F.UnrotateVector(Velocity) / RhoCm;
+		Transit.VL = FVector::DotProduct(V, Transit.N);
+		Transit.VT = V - Transit.VL * Transit.N;
+	}
+	// The camera on its boom from the ship (where it was last drawn from, the ship where it was), as A's frame holds it.
+	if (PC->PlayerCameraManager)
+	{
+		// (From where the ship stood, as the camera was set: taken from where it entered, a fast entry's move would be read as
+		// the boom's length, and the camera held back from crossing.)
+		CamOff = Transit.Frame(Glue, WorldSide).UnrotateVector(PC->PlayerCameraManager->GetCameraLocation() - ShipAt) / RhoCm;
+	}
+	const double L0 = Transit.L;
+	Transit.Step(Shape, SimDt);
+	// (The tides the most they were over the step: at both its ends, and where it passed the end of the cylinder, where a
+	// flare is curved most; a step from outside to inside the cylinder ends where there are none.)
+	const double TideV = Transit.Speed() * RhoCm / 100.0;
+	double Tide = FMath::Max(Shape.TideMs2(L0, TideV, ShipLengthM, RhoCm / 100.0), Shape.TideMs2(Transit.L, TideV, ShipLengthM, RhoCm / 100.0));
+	for (const double End : { Shape.HalfLength() + 1.0e-9, -Shape.HalfLength() - 1.0e-9 })
+	{
+		if ((L0 - End) * (Transit.L - End) <= 0.0) { Tide = FMath::Max(Tide, Shape.TideMs2(End, TideV, ShipLengthM, RhoCm / 100.0)); }
+	}
+	WorstTide = FMath::Max(WorstTide, Tide);
+	if (Tide > HullTideLimitMs2 && !bTideWarned)
+	{
+		bTideWarned = true;
+		UE_LOG(LogTemp, Warning, TEXT("Wormhole transit: the tides stretch the hull %.1f m/s^2 across its %.0f m at L %.4f (%.2f km/s): over the hull's %.1f"), Tide, ShipLengthM, Transit.L, Transit.Speed() * RhoCm / 1.0e5, HullTideLimitMs2);
+	}
+	// The world is the side the camera is on: when the camera passes the throat's middle, it crosses.
+	const FWormholeTransit Cam = Transit.Offset(Shape, CamOff);
+	CamL = Cam.L;
+	if (Cam.Side() != WorldSide) { Cross(Move, Cam.Side()); }
+	AWormholeMouth* Near = WorldSide > 0 ? this : B;
+	LastRelCm = RhoCm * Transit.Pos(Shape, Glue, WorldSide);
+	Move.UpdatedComponent->SetWorldLocationAndRotation(Near->GetActorLocation() + LastRelCm, Transit.Rot(Glue, WorldSide), false, nullptr, ETeleportType::None);
+	Velocity = RhoCm * Transit.Vel(Glue, WorldSide);
+	// Out of reach again, heading out: let go (a little past where it was taken up, so it is not taken straight back).
+	if (Shape.R(Transit.L) > ReachRadii * 1.02 && Transit.L * Transit.VL > 0.0) { EndTransit(); }
+	return true;
+}
+
+void AWormholeMouth::Cross(UStarshipMovementComponent& Move, int32 NewSide)
+{
+	AWormholeMouth* B = Twin.Get();
+	UWorld* World = GetWorld();
+	if (!B || !World) { return; }
+	const double T0 = FPlatformTime::Seconds();
+	const int32 From = WorldSide;
+	WorldSide = NewSide;
+	++Crossings;
+	// The ship at the other mouth, as its place, velocity and orientation are drawn there, and the universe shifted so it is
+	// by the origin again: the far system about it now, this one light-years off.
+	AWormholeMouth* To = NewSide > 0 ? this : B;
+	const FVector Loc = To->GetActorLocation() + RhoCm * Transit.Pos(Shape, Glue, NewSide);
+	Move.UpdatedComponent->SetWorldLocationAndRotation(Loc, Transit.Rot(Glue, NewSide), false, nullptr, ETeleportType::TeleportPhysics);
+	if (UFloatingOriginComponent* Origin = ASlonkGameMode::FindFloatingOrigin(World)) { Origin->ShiftWorld(-Loc); }
+	// The camera: a cut (no history to blend or blur across the jump), and the chase arm's lag let go for the frame (the
+	// ship's world orientation turned by the glue, its camera with it).
+	APlayerController* PC = World->GetFirstPlayerController();
+	if (PC && PC->PlayerCameraManager) { PC->PlayerCameraManager->SetGameCameraCutThisFrame(); }
+	if (AStarshipPawn* P = Cast<AStarshipPawn>(Move.GetOwner())) { P->SnapCameraThisFrame(); }
+	// The new side's captures caught this frame; the light from the new side's star, found again now.
+	To->CatchNow();
+	APlanetBody::SetAwaitedView(NewSide > 0 ? (AActor*)B : (AActor*)this);
+	UpdateTransitView();
+	UpdateTransitLight();
+	if (ASlonkGameMode* GM = World->GetAuthGameMode<ASlonkGameMode>()) { GM->RelightNow(); }
+	UE_LOG(LogTemp, Log, TEXT("Wormhole transit: crossed from %s's side to %s's at L %.5f (the camera at %.5f), %.3f km/s, in %.2f ms"),
+		From > 0 ? TEXT("A") : TEXT("B"), NewSide > 0 ? TEXT("A") : TEXT("B"), Transit.L, CamL, Transit.Speed() * RhoCm / 1.0e5, (FPlatformTime::Seconds() - T0) * 1000.0);
+}
+
+void AWormholeMouth::EndTransit()
+{
+	if (!bInTransit) { return; }
+	bInTransit = false;
+	for (AWormholeMouth* M : { this, Twin.Get() })
+	{
+		if (M) { M->bTransitView = false; M->ApplyInsideView(false, 0.0, FVector::ZAxisVector); }
+	}
+	if (SunA) { SunA->SetVisibility(false); }
+	if (SunB) { SunB->SetVisibility(false); }
+	if (AActor* Ship = TransitShip.Get()) { LightShip(Ship, false); }
+	TransitShip = nullptr;
+	APlanetBody::SetAwaitedView(nullptr);
+	UE_LOG(LogTemp, Log, TEXT("Wormhole transit: out of reach on %s's side at %.2f throat radii; crossed %d times; the tides at most %.2f m/s^2 across %.0f m"),
+		WorldSide > 0 ? TEXT("A") : TEXT("B"), Shape.R(Transit.L), Crossings, WorstTide, ShipLengthM);
+}
+
+void AWormholeMouth::Destroyed()
+{
+	if (bInTransit) { EndTransit(); }
+	Super::Destroyed();
+}
+
+void AWormholeMouth::UpdateTransitView()
+{
+	AWormholeMouth* B = Twin.Get();
+	if (!B) { return; }
+	// From inside while the camera is near the throat (or in the cylinder), drawn by the mouth of its side; through the
+	// lens beyond.
+	const FWormholeTransit Cam = Transit.Offset(Shape, CamOff);
+	CamL = Cam.L;
+	const int32 S = WorldSide;
+	const bool bInside = Shape.R(Cam.L) < InsideViewRadii || FMath::Abs(Cam.L) <= Shape.HalfLength();
+	AWormholeMouth* Near = S > 0 ? this : B;
+	AWormholeMouth* Far = S > 0 ? B : this;
+	Near->bTransitView = true;
+	Near->ApplyInsideView(bInside, FMath::Max(S * Cam.L, 0.0), Cam.Dir(Glue, S));
+	Far->bTransitView = true;
+	Far->ApplyInsideView(false, 0.0, FVector::ZAxisVector);
+}
+
+UDirectionalLightComponent* AWormholeMouth::MakeShipSun(const TCHAR* Name)
+{
+	UDirectionalLightComponent* L = NewObject<UDirectionalLightComponent>(this, Name);
+	L->SetupAttachment(GetRootComponent());
+	L->SetUsingAbsoluteRotation(true);
+	L->SetMobility(EComponentMobility::Movable);
+	L->SetAtmosphereSunLight(false);
+	L->SetCastShadows(true);
+	L->LightingChannels.bChannel0 = false;
+	L->LightingChannels.bChannel1 = true;
+	L->LightingChannels.bChannel2 = false;
+	// Shadows as the level's sun light casts them.
+	for (TActorIterator<ADirectionalLight> It(GetWorld()); It; ++It)
+	{
+		if (const UDirectionalLightComponent* Sun = Cast<UDirectionalLightComponent>(It->GetLightComponent()))
+		{
+			L->DynamicShadowDistanceMovableLight = Sun->DynamicShadowDistanceMovableLight;
+			L->DynamicShadowCascades = Sun->DynamicShadowCascades;
+			break;
+		}
+	}
+	L->SetVisibility(false);
+	L->RegisterComponent();
+	return L;
+}
+
+void AWormholeMouth::LightShip(AActor* Ship, bool bTransit)
+{
+	if (!Ship) { return; }
+	if (bTransit)
+	{
+		ShipPrimChannels.Reset();
+		ShipLightChannels.Reset();
+		TArray<AActor*> Actors = { Ship };
+		Ship->GetAttachedActors(Actors, false, true);
+		for (AActor* A : Actors)
+		{
+			if (!A) { continue; }
+			TArray<UPrimitiveComponent*> Prims;
+			A->GetComponents(Prims);
+			for (UPrimitiveComponent* P : Prims)
+			{
+				ShipPrimChannels.Emplace(P, P->LightingChannels);
+				P->SetLightingChannels(false, true, false);
+			}
+			// Its own lights (running lights, the bridge) light it on its new channel too.
+			TArray<ULightComponent*> Lights;
+			A->GetComponents(Lights);
+			for (ULightComponent* L : Lights)
+			{
+				ShipLightChannels.Emplace(L, L->LightingChannels);
+				L->LightingChannels.bChannel1 = true;
+				L->MarkRenderStateDirty();
+			}
+		}
+		return;
+	}
+	for (const TPair<TWeakObjectPtr<UPrimitiveComponent>, FLightingChannels>& E : ShipPrimChannels)
+	{
+		if (UPrimitiveComponent* P = E.Key.Get()) { P->SetLightingChannels(E.Value.bChannel0, E.Value.bChannel1, E.Value.bChannel2); }
+	}
+	for (const TPair<TWeakObjectPtr<ULightComponent>, FLightingChannels>& E : ShipLightChannels)
+	{
+		if (ULightComponent* L = E.Key.Get()) { L->LightingChannels = E.Value; L->MarkRenderStateDirty(); }
+	}
+	ShipPrimChannels.Reset();
+	ShipLightChannels.Reset();
+}
+
+void AWormholeMouth::UpdateTransitLight()
+{
+	UWorld* World = GetWorld();
+	AWormholeMouth* B = Twin.Get();
+	ASlonkGameMode* GM = World ? World->GetAuthGameMode<ASlonkGameMode>() : nullptr;
+	const AStarBody* SA = StarOfA.Get();
+	const AStarBody* SB = StarOfB.Get();
+	const AActor* Ship = TransitShip.Get();
+	if (!GM || !B || !SA || !SB || !Ship || !Tables.IsValid()) { return; }
+	if (!SunA) { SunA = MakeShipSun(TEXT("WormholeSunA")); }
+	if (!SunB) { SunB = MakeShipSun(TEXT("WormholeSunB")); }
+	// Each star where its image shows to the ship (the least bent), its light weighted by its side's share of the sky
+	// about the ship: half each at the throat, the far side's falling as 1 / 4r^2 outside.
+	const int32 S = WorldSide;
+	const FQuat F = Transit.Frame(Glue, S);
+	const FVector SkyA = (SA->GetActorLocation() - GetActorLocation()).GetSafeNormal();
+	const FVector SkyB = Glue.BToA((SB->GetActorLocation() - B->GetActorLocation()).GetSafeNormal());
+	const FVector EA = F.RotateVector(Tables->ImageDir(Shape, Transit.L, Transit.N, 1, SkyA));
+	const FVector EB = F.RotateVector(Tables->ImageDir(Shape, Transit.L, Transit.N, -1, SkyB));
+	const double Rr = Shape.R(Transit.L);
+	const double CosC = FMath::Abs(Transit.L) <= Shape.HalfLength() ? 0.0 : FMath::Sqrt(FMath::Max(0.0, 1.0 - 1.0 / (Rr * Rr)));
+	const double WA = Transit.Side() > 0 ? 0.5 * (1.0 + CosC) : 0.5 * (1.0 - CosC);
+	// Each star's light as the level's sun would give it at its own mouth (the ship is a few throat radii from either).
+	auto Shine = [&](UDirectionalLightComponent* L, const AStarBody* Star, const AWormholeMouth* At, const FVector& E, double W)
+	{
+		const FVector Dir = -E;
+		if (FVector::DotProduct(L->GetForwardVector(), Dir) < FMath::Cos(FMath::DegreesToRadians(0.1))) { L->SetWorldRotation(Dir.Rotation()); }
+		L->SetLightColor(ASlonkGameMode::SunlightColorOf(Star));
+		L->SetIntensity(FMath::Max(GM->SunlightLuxAt(Star, At->GetActorLocation()), 0.f) * (float)W);
+		L->SetVisibility(W > 1.0e-4);
+	};
+	Shine(SunA, SA, this, EA, WA);
+	Shine(SunB, SB, B, EB, 1.0 - WA);
+}
+
+FString AWormholeMouth::DescribeTransit() const
+{
+	if (!bInTransit) { return FString::Printf(TEXT("Wormhole transit: none (reach %.0f throat radii; crossed %d times so far)"), ReachRadii, Crossings); }
+	const double Speed = Transit.Speed() * RhoCm / 100.0;
+	return FString::Printf(TEXT("Wormhole transit: the ship at L %.5f (r %.4f) on %s's side, the world %s's, the camera at L %.5f; %.3f km/s; the tides %.2f m/s^2 across %.0f m (at most %.2f so far); crossed %d times"),
+		Transit.L, Shape.R(Transit.L), Transit.Side() > 0 ? TEXT("A") : TEXT("B"), WorldSide > 0 ? TEXT("A") : TEXT("B"), CamL, Speed / 1000.0,
+		Shape.TideMs2(Transit.L, Speed, ShipLengthM, RhoCm / 100.0), ShipLengthM, WorstTide, Crossings);
 }

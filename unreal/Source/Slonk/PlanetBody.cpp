@@ -76,6 +76,15 @@ static TAutoConsoleVariable<float> CVarAuroraGain(TEXT("slonk.Aurora.Gain"), 0.1
 	TEXT("How bright the auroras glow, as a share of a sunlit cloud top's radiance (a look straight down through an Earth's quiet arc gives about a fifth of it, the limb more)"));
 
 const FName APlanetBody::StarTag(TEXT("Star"));
+TWeakObjectPtr<const AActor> APlanetBody::AwaitedView;
+
+bool APlanetBody::AwaitedViewFor(FVector& OutLoc) const
+{
+	const AActor* At = AwaitedView.Get();
+	if (!bBeyondHorizon || !At || At->GetWorld() != GetWorld()) { return false; }
+	OutLoc = At->GetActorLocation();
+	return FVector::Dist(OutLoc, GetActorLocation()) < AwaitedRadii * FMath::Max((double)GetRadiusCm(), 1.0);
+}
 
 namespace
 {
@@ -2227,6 +2236,10 @@ void APlanetBody::UpdateLandModel()
 	APlayerController* PC = World && World->IsGameWorld() ? World->GetFirstPlayerController() : nullptr;
 	FVector ViewLoc = FVector::ZeroVector;
 	if (PC) { FRotator ViewRot; PC->GetPlayerViewPoint(ViewLoc, ViewRot); }
+	// (Out of sight but about to be seen from close by, through a wormhole: made for that view.)
+	FVector Awaited;
+	const bool bAwaited = PC && AwaitedViewFor(Awaited);
+	if (bAwaited) { ViewLoc = Awaited; }
 	const double Radii = PC ? FVector::Dist(ViewLoc, GetActorLocation()) / FMath::Max((double)GetRadiusCm(), 1.0) : 1.0e9;
 	const bool bSync = CVarLandSync.GetValueOnGameThread() != 0;
 	// A model made: the land is worn from now on, everything that reads it reading it worn (the chunks and the towns
@@ -2236,7 +2249,8 @@ void APlanetBody::UpdateLandModel()
 	if (LandFuture.IsValid() && LandFuture.IsReady())
 	{
 		bool bHold = false;
-		if (!bSync && PC && Radii < 2.0)
+		// (Not for an awaited view: nothing stands on a world out of sight, and its model should be taken up before arrival.)
+		if (!bSync && PC && !bAwaited && Radii < 2.0)
 		{
 			const FVector Local = Body ? Body->GetComponentTransform().InverseTransformPosition(ViewLoc) * Body->GetComponentScale() : ViewLoc - GetActorLocation();
 			const double AboveCm = Local.Size() - GetRadiusCm() - SlonkTerrain::SurfaceHeightCm(TerrainParams, Local.GetSafeNormal());
@@ -2766,6 +2780,13 @@ void APlanetBody::TickView(float DeltaTime)
 		}
 		else if (Fauna) { Fauna->Suspend(); }
 	}
+	// Out of sight, but about to be seen from close by through a wormhole: its ground made for that view, hidden (the whole
+	// world is hidden beyond the horizon), there to be shown the moment the world shifts round it.
+	else if (FVector Awaited; bTerrainActive && Terrain && AwaitedViewFor(Awaited))
+	{
+		Terrain->UpdateView(Awaited, Awaited);
+		if (Fauna) { Fauna->Suspend(); }
+	}
 	// A world not being updated keeps no animals: nothing would move them, or write them as it turns.
 	else if (Fauna) { Fauna->Suspend(); }
 
@@ -2864,6 +2885,8 @@ void APlanetBody::Tick(float DeltaTime)
 			{
 				FVector ViewLoc; FRotator ViewRot;
 				PC->GetPlayerViewPoint(ViewLoc, ViewRot);
+				FVector Awaited;
+				if (AwaitedViewFor(Awaited)) { ViewLoc = Awaited; }
 				const double Radii = FVector::Dist(ViewLoc, GetActorLocation()) / FMath::Max((double)GetRadiusCm(), 1.0);
 				if (Radii < 40.0 && !bWeatherRequested)
 				{

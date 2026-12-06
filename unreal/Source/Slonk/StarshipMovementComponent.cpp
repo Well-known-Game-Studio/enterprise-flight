@@ -6,6 +6,7 @@
 #include "PlanetTerrainComponent.h"
 #include "StarBody.h"
 #include "SpaceVessel.h"
+#include "WormholeMouth.h"
 
 #include "Components/SceneComponent.h"
 
@@ -72,7 +73,28 @@ void UStarshipMovementComponent::TickComponent(float DeltaTime, ELevelTick TickT
 	DeltaTime = FMath::Min(DeltaTime, 0.1f);
 	// The world's seconds this frame: translation, speed and the orbit run on them; attitude and the inputs keep the
 	// frame's own, so the ship steers the same at x3600 as at x1 (docs/time-design.md).
-	const float SimDt = UGameClockSubsystem::Sim(this, DeltaTime);
+	float SimDt = UGameClockSubsystem::Sim(this, DeltaTime);
+	// In a wormhole's reach, or coming into it this frame: the frame's own seconds (the clock's hold for a wormhole takes
+	// only from the next frame, and a mouth just made is not yet among those it holds for), so the transit is never taken
+	// up with a dilated step that could carry it through and out at once.
+	// (The player's ship alone, as only it is taken through: any other near a mouth keeps the clock's seconds.)
+	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	const bool bPlayerShip = OwnerPawn && OwnerPawn->IsPlayerControlled();
+	bool bInReach = false;
+	if (bPlayerShip)
+	{
+		const FVector Here0 = UpdatedComponent->GetComponentLocation(), There0 = Here0 + Velocity * SimDt;
+		bInReach = (Wormhole.IsValid() && Wormhole->IsInTransit()) || AWormholeMouth::FindReach(GetWorld(), Here0, nullptr, &There0) != nullptr;
+		if (bInReach) { SimDt = DeltaTime; }
+	}
+	// Within a wormhole's reach no orbit's hold nor glide: they move the ship by their own rules, past the transit (which
+	// would keep its view and light and the clock's hold while another moved the ship), and before it is taken up (which
+	// would let it pass through the reach without going through).
+	if (bInReach)
+	{
+		if (bOrbitHold) { ClearOrbitHold(); }
+		bGliding = false;
+	}
 
 	if (bLanded)
 	{
@@ -219,6 +241,27 @@ void UStarshipMovementComponent::TickComponent(float DeltaTime, ELevelTick TickT
 			}
 		}
 	}
+
+	// Within a wormhole's reach: moved in its own terms (unswept: the world's picture of the throat is squeezed to a
+	// sphere, and its far mouth's side may be light-years off).
+	const FVector MoveEnd = Here + Velocity * SimDt;
+	if (AWormholeMouth* Hole = AWormholeMouth::FindReach(GetWorld(), Here, Wormhole.Get(), &MoveEnd))
+	{
+		if (Hole->MoveShip(*this, Velocity, NewQuat, SimDt))
+		{
+			Wormhole = Hole;
+			// The ground about it as for any move (what it stands over, how high, the air's pressure and the terrain's
+			// clearance), so none is left from before a crossing: a floor's push moves the ship, and the wormhole takes it
+			// up again from where it is (its move since the transit set it).
+			ApplyTerrainFloor(DeltaTime);
+			UpdateComponentVelocity();
+			SteeringInput = FVector::ZeroVector;
+			VerticalInput = 0.f;
+			ThrusterInput = FVector::ZeroVector;
+			return;
+		}
+	}
+	Wormhole = nullptr;
 
 	const FVector Delta = Velocity * SimDt;
 

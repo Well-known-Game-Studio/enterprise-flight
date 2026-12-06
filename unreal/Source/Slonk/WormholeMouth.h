@@ -11,7 +11,12 @@
 // The lens is placed for the camera as the black hole's is: shrunk toward it, the same angles, when the mouth is too far
 // to draw where it is; the picture is computed from the camera's true place, in throat radii, so the shrinking changes
 // nothing. The two mouths are joined as FWormholeGlue joins them (a straight run along the line from A to B).
-// Nothing can go through yet (stage 4), nor see from inside a mouth (stage 3).
+//
+// The view from inside a mouth or the throat (stage 3) is M_PP_Wormhole, a post-process each mouth holds. Going through
+// (stage 4): within ReachRadii of either mouth the player's ship is moved in the wormhole's own terms (FWormholeTransit,
+// kept by mouth A), and when its camera passes the throat's middle the world crosses with it (the ship set at the other
+// mouth, turned by the glue, the universe shifted round it); the camera sees from inside near the throat, the far star
+// lights the ship through it, and the tides it would feel are read out.
 
 #pragma once
 
@@ -34,6 +39,7 @@ class SLONK_API AWormholeMouth : public AActor
 public:
 	AWormholeMouth();
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void Destroyed() override;
 
 	/** A pair: mouth A at AWorld and B at BWorld (world cm; B may be light-years off), a throat RhoCm in radius, the
 	 *  shape in throat radii. Joined for a straight run from A to B. */
@@ -97,6 +103,34 @@ public:
 	bool CanRide() const { return PPMID != nullptr && InsideView != nullptr; }
 	double GetRideL() const { return RideL; }
 
+	/** Going through (stage 4). Within ReachRadii throat radii of either mouth the player's ship is moved in the wormhole's
+	 *  own terms (its attitude and speed still its own), drawn on the side its camera is on; ReachRadii is where the space
+	 *  is close enough to flat that the world's straight lines and the wormhole's meet (r' within a few thousandths of 1
+	 *  for the shapes the game uses). */
+	UPROPERTY(EditAnywhere, Category = "Wormhole") float ReachRadii = 30.f;
+	/** Within this areal radius (throat radii) of the mouth its side is on, the camera sees from inside (M_PP_Wormhole);
+	 *  beyond it, through the lens. */
+	UPROPERTY(EditAnywhere, Category = "Wormhole") float InsideViewRadii = 2.f;
+	/** The sideways stretch across the hull (m/s^2) the log warns of. */
+	UPROPERTY(EditAnywhere, Category = "Wormhole") float HullTideLimitMs2 = 15.f;
+
+	/** The pair's mouth A whose reach Loc is in, or whose transit is under way (Current, while it is). */
+	static AWormholeMouth* FindReach(UWorld* World, const FVector& Loc, AWormholeMouth* Current, const FVector* MoveEnd = nullptr);
+	/** Moves the player's ship within reach for SimDt seconds, from UStarshipMovementComponent's tick (Rot and Velocity as
+	 *  the ship set them this tick; Velocity given back as it is after): taken up on coming within reach, crossed when its
+	 *  camera passes the throat's middle, let go once out of reach again. False, the ship untouched, when it is not in
+	 *  reach or is not the player's. */
+	bool MoveShip(class UStarshipMovementComponent& Move, FVector& Velocity, const FQuat& Rot, double SimDt);
+	bool IsInTransit() const { return bInTransit; }
+	const FWormholeTransit& GetTransit() const { return Transit; }
+	/** Which mouth's side the world is about: +1 A's, -1 B's. */
+	int32 GetWorldSide() const { return WorldSide; }
+	/** How many times the world has crossed, and where along the wormhole the camera was last seen from. */
+	int32 GetCrossings() const { return Crossings; }
+	double GetCameraL() const { return CamL; }
+	/** The transit in a line (`wormhole transit`). */
+	FString DescribeTransit() const;
+
 	/** One line about this mouth: shape, size, where the twin is, the camera's distance. */
 	FString Describe() const;
 
@@ -110,6 +144,47 @@ private:
 	/** The view from inside: M_PP_Wormhole, weighted in while riding. */
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> PPMID;
 	UPROPERTY() TObjectPtr<class UPostProcessComponent> InsideView;
+	/** The inside view drawn now for a transit (set by mouth A each tick), not the ride's. */
+	bool bTransitView = false;
+	/** The inside view on or off, from L along (+ on this mouth's side) in direction Radial about it (this side's frame),
+	 *  the lens hidden while it is on. */
+	void ApplyInsideView(bool bOn, double L, const FVector& Radial);
+
+	// The transit (kept by mouth A): the ship's state, the side the world is about, the camera on its boom from the ship
+	// (throat radii, A's frame as the transit holds things), the stars of either side, and the far star's light.
+	bool bInTransit = false;
+	FWormholeTransit Transit;
+	int32 WorldSide = 1;
+	FVector CamOff = FVector::ZeroVector;
+	double CamL = 0.0;
+	double ShipLengthM = 300.0;
+	double WorstTide = 0.0;
+	bool bTideWarned = false;
+	int32 Crossings = 0;
+	TWeakObjectPtr<const class AStarBody> StarOfA;
+	TWeakObjectPtr<const class AStarBody> StarOfB;
+	/** The ship, and where the transit last set it from the mouth of its side (a teleport since starts it afresh). */
+	TWeakObjectPtr<AActor> TransitShip;
+	FVector LastRelCm = FVector::ZeroVector;
+	/** The two stars' light on the ship alone (lighting channel 1, the ship moved onto it for the transit; the worlds keep
+	 *  their own sun): A's star's and B's, each from where its image shows, by its side's share of the sky. */
+	UPROPERTY() TObjectPtr<class UDirectionalLightComponent> SunA;
+	UPROPERTY() TObjectPtr<class UDirectionalLightComponent> SunB;
+	/** The ship's primitives' and lights' lighting channels as they were. */
+	TArray<TPair<TWeakObjectPtr<class UPrimitiveComponent>, FLightingChannels>> ShipPrimChannels;
+	TArray<TPair<TWeakObjectPtr<class ULightComponent>, FLightingChannels>> ShipLightChannels;
+	/** The ship moved onto the transit's own light (lighting channel 1 alone), or back as it was. */
+	void LightShip(AActor* Ship, bool bTransit);
+	class UDirectionalLightComponent* MakeShipSun(const TCHAR* Name);
+	/** The world crossed to NewSide's: the ship set at that mouth, turned by the glue, the universe shifted round it. */
+	void Cross(class UStarshipMovementComponent& Move, int32 NewSide);
+	void EndTransit();
+	/** Which mouth draws the inside view, from where (A, each tick of a transit). */
+	void UpdateTransitView();
+	/** Each side's star on the ship (SunA, SunB) from where its image shows, by its side's share of the sky. */
+	void UpdateTransitLight();
+	/** The captures caught on the next tick (the world just crossed to this side). */
+	void CatchNow() { NearCaptureTimer = 0.f; FarCaptureTimer = 0.f; BrightTimer = 0.f; }
 	bool bRiding = false;
 	double RideL = 0.0, RideFrom = 0.0, RideTo = 0.0, RideSeconds = 0.0, RideAge = 0.0;
 	FVector RideRadial = FVector::ZAxisVector;
