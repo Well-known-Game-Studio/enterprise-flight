@@ -270,6 +270,12 @@ namespace SlonkScatter
 	/** How warm a spot is for what grows by the sea in the tropics, 0..1: whole where the snowline stands within a tenth of
 	 *  its height at the equator (to some 22 degrees of latitude at the sea on an Earth), none past a fifth (some 31). */
 	inline double TropicOf(const FClimate& Clim) { return 1.0 - SmoothStep(0.1, 0.2, Clim.Cold); }
+	/** How far the mangroves' climate lets them grow: the tropics, and within the trees' own limits of heat and cold on a
+	 *  world with a climate of its own. */
+	inline double MangroveClimate(const FClimate& Clim)
+	{
+		return TropicOf(Clim) * (Clim.bClimate ? (1.0 - SmoothStep(0.45, 0.75, Clim.Heat)) * SmoothStep(0.0, 0.06, Clim.Heat) : 1.0);
+	}
 
 	/** How likely a mangrove is to stand in a tree's lattice cell at a spot, before the world's life and the density setting:
 	 *  thick on the marsh's ground where its water is salt (an estuary's low flats, a delta's front) in the tropics; none on
@@ -277,9 +283,8 @@ namespace SlonkScatter
 	inline double MangroveDensity(const FSpot& Sp, const FClimate& Clim)
 	{
 		if (Sp.Brackish <= 0.0 || Sp.Marsh <= 0.0) { return 0.0; }
-		const double D = FMath::Clamp(Sp.Marsh, 0.0, 1.0) * SmoothStep(0.05, 0.3, Sp.Brackish) * TropicOf(Clim) * 0.85 * (1.0 - SmoothStep(0.25, 0.55, Sp.Slope))
+		return FMath::Clamp(Sp.Marsh, 0.0, 1.0) * SmoothStep(0.05, 0.3, Sp.Brackish) * MangroveClimate(Clim) * 0.85 * (1.0 - SmoothStep(0.25, 0.55, Sp.Slope))
 			* (1.0 - FMath::Clamp(Sp.Beach, 0.0, 1.0)) * (1.0 - SmoothStep(0.2, 0.6, Sp.Ice)) * Sp.Grows();
-		return Clim.bClimate ? D * (1.0 - SmoothStep(0.45, 0.75, Clim.Heat)) * SmoothStep(0.0, 0.06, Clim.Heat) : D;
 	}
 
 	/** How likely a tree is to stand in its lattice cell at a spot, before the world's life and the density setting:
@@ -324,7 +329,8 @@ namespace SlonkScatter
 		if (Sp.Marsh <= 0.0) { return 0.0; }
 		double D = FMath::Clamp(Sp.Marsh, 0.0, 1.0) * 0.85 * (1.0 - SmoothStep(0.25, 0.55, Sp.Slope)) * (1.0 - SmoothStep(0.2, 0.6, Sp.Ice))
 			* (1.0 - SmoothStep(0.6, 0.85, Clim.Alpine)) * Sp.Grows() * (1.0 - FMath::Clamp(Sp.Beach, 0.0, 1.0));
-		if (Sp.Brackish > 0.0) { D *= 1.0 - SmoothStep(0.05, 0.3, Sp.Brackish) * TropicOf(Clim); }
+		// (Giving way to the mangroves only as far as they can grow there: on a world too hot for them the reeds stay.)
+		if (Sp.Brackish > 0.0) { D *= 1.0 - SmoothStep(0.05, 0.3, Sp.Brackish) * MangroveClimate(Clim); }
 		return Clim.bClimate ? D * (1.0 - SmoothStep(0.7, 0.95, Clim.Heat)) * SmoothStep(0.0, 0.06, Clim.Heat) : D;
 	}
 
