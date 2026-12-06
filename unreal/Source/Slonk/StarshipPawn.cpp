@@ -800,6 +800,8 @@ void AStarshipPawn::ApplyHullDimensions()
 void AStarshipPawn::BeginPlay()
 {
 	Super::BeginPlay();
+	// (The hull's size for the ground it must clear: a glide and the terrain following keep all of it over the ground.)
+	if (Movement) { Movement->HullExtentCm = FVector(ShipLengthMeters, ShipWidthMeters, ShipHeightMeters) * 50.0; }
 	if (Interior)
 	{
 		// The turbolift's arrivals: at one of the plan's doors the rider walks out; at a set's shut door a fade

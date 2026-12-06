@@ -9,6 +9,9 @@
 #include "WormholeMouth.h"
 
 #include "Components/SceneComponent.h"
+#include "Algo/BinarySearch.h"
+#include "Async/ParallelFor.h"
+#include "PlanetTerrain.h"
 
 UStarshipMovementComponent::UStarshipMovementComponent()
 {
@@ -286,6 +289,19 @@ void UStarshipMovementComponent::TickComponent(float DeltaTime, ELevelTick TickT
 
 	ApplyTerrainFloor(DeltaTime);
 
+	// The ground ahead built before the ship gets there: where it will be in one, two and four seconds at its speed over
+	// the ground, while it flies low over a world (under 100 km) faster than a walk; else none.
+	{
+		APlanetBody* Over = Cast<APlanetBody>(GroundBody.Get());
+		TArray<FVector> Points;
+		if (Over && !bWarpActive && AltitudeAGLCm >= 0.0 && AltitudeAGLCm < 1.0e7 && Velocity.SizeSquared() > FMath::Square(3000.0))
+		{
+			const FVector Here2 = UpdatedComponent->GetComponentLocation();
+			for (const double Tau : { 1.0, 2.0, 4.0 }) { Points.Add(Here2 + Velocity * Tau); }
+		}
+		SetLookAhead(Over, Points);
+	}
+
 	UpdateComponentVelocity();
 	SteeringInput = FVector::ZeroVector;
 	VerticalInput = 0.f;
@@ -302,52 +318,174 @@ double UStarshipMovementComponent::GroundVerticalRate(double AltitudeCm) const
 
 namespace
 {
-	/** A glide keeps this far over the ground on its way (it starts and ends where it is told). */
-	constexpr double GlideClearanceCm = 12000.0;
-	/** And climbs or descends to clear it no steeper than this (rise over run). */
+	/** A glide keeps the hull's keel this far over the ground on its way (it starts and ends where it is told). */
+	constexpr double GlideClearanceCm = 9000.0;
+	/** And climbs or descends to clear it no steeper than this (rise over run) on its way... */
 	constexpr double GlideSlope = 0.3;
-	/** Heights sampled along the way. */
-	constexpr int32 GlideSteps = 128;
+	/** ...but out of its start and into its end, where ground near either stands over the straight way, as steep as
+	 *  this: out of a canyon it climbs before it crosses the rim, not through the wall. */
+	constexpr double GlideEndSlope = 1.2;
+	/** The ground looked at every this far along the way (from 128 to 2048 places). */
+	constexpr double GlideSpacingCm = 5000.0;
+	/** Smootherstep: no jolt at either end. */
+	double GlidePace(double T) { T = FMath::Clamp(T, 0.0, 1.0); return T * T * T * (T * (T * 6.0 - 15.0) + 10.0); }
+}
+
+double UStarshipMovementComponent::HullGroundRadius(const APlanetBody* Body, const FVector& DirLocal, const FVector& WayLocal, bool bField) const
+{
+	// The keel and either side of the hull: the drawn surface where a chunk shows (else the field at full detail), and with
+	// bField the field at full detail too, whichever stands higher (a coarse chunk can stand over a valley the field cuts).
+	const double Rad = Body->GetRadiusCm();
+	const FTransform PlanetT(Body->GetActorQuat(), Body->GetActorLocation());
+	FVector Side = FVector::CrossProduct(DirLocal, WayLocal);
+	Side = Side.IsNearlyZero() ? FVector::ZeroVector : Side.GetSafeNormal();
+	double Highest = -TNumericLimits<double>::Max();
+	for (int32 s = -1; s <= 1; ++s)
+	{
+		const FVector D = (DirLocal + Side * (s * HullExtentCm.Y / Rad)).GetSafeNormal();
+		const FVector World = PlanetT.TransformPosition(D * Rad);
+		double G = Body->GetSurfaceRadiusCm(World);
+		if (bField && Body->Terrain)
+		{
+			const FVector TD = Body->Terrain->GetComponentTransform().InverseTransformPositionNoScale(World).GetSafeNormal();
+			G = FMath::Max(G, Rad + SlonkTerrain::SurfaceHeightCm(Body->Terrain->GetParams(), TD));
+		}
+		Highest = FMath::Max(Highest, G);
+	}
+	return Highest;
+}
+
+void UStarshipMovementComponent::PlanGlidePath(const TArray<double>& Keel, const TArray<double>& Wide, double Run, double R0, double R1, const FVector& HullExtent, double GroundClearance, FGlidePlan& Out)
+{
+	const int32 N = Keel.Num() - 1;
+	Out = FGlidePlan();
+	if (N < 1 || Wide.Num() != Keel.Num()) { return; }
+	const double Seg = Run / N;
+	// What the hull must clear at each place: the ground under it from its tail to its nose and side to side, its keel's
+	// depth and a margin over that. Within a hull's length or two of either end, where the ship is told to be, its footprint
+	// narrows to the keel there and the margin to the height it is told to start or end at (a glide may end beside a cliff).
+	const double HalfLen = HullExtent.X;
+	const double Clear = HullExtent.Z + GlideClearanceCm;
+	const double Taper = FMath::Min(FMath::Max(4.0 * HalfLen, 8.0e4), Run / 3.0);
+	const double StartClear = FMath::Clamp(R0 - Keel[0], GroundClearance, Clear), EndClear = FMath::Clamp(R1 - Keel[N], GroundClearance, Clear);
+	TArray<double>& Floor = Out.Floor;
+	TArray<double> Clr;
+	Floor.SetNum(N + 1); Clr.SetNum(N + 1);
+	const int32 Reach = FMath::CeilToInt32(HalfLen / FMath::Max(Seg, 1.0));
+	for (int32 i = 0; i <= N; ++i)
+	{
+		const double X = i * Seg;
+		const double EndNear = FMath::Min(X, Run - X);
+		const double Footprint = FMath::SmoothStep(0.0, FMath::Max(2.0 * HalfLen, 1.0), EndNear);
+		double G = Keel[i];
+		for (int32 j = FMath::Max(i - Reach, 0); j <= FMath::Min(i + Reach, N); ++j)
+		{
+			if (FMath::Abs(j - i) * Seg <= HalfLen * Footprint + 1.0) { G = FMath::Max(G, FMath::Lerp(Keel[j], Wide[j], Footprint)); }
+		}
+		Clr[i] = FMath::Min(FMath::Lerp(StartClear, Clear, FMath::SmoothStep(0.0, Taper, X)), FMath::Lerp(EndClear, Clear, FMath::SmoothStep(0.0, Taper, Run - X)));
+		Floor[i] = G + Clr[i];
+	}
+	// The way over it: the straight run from the start's height to the end's where that clears, every ridge raising the way
+	// round it on GlideSlope so the ship climbs before it rather than at it; out of the start and into the end no higher
+	// than a climb at GlideEndSlope from there would take it, so the ship keeps low where it can; never under the floor.
+	TArray<double>& Way = Out.Way;
+	Way.SetNum(N + 1);
+	for (int32 i = 0; i <= N; ++i) { Way[i] = FMath::Max(Floor[i], FMath::Lerp(R0, R1, (double)i / N)); }
+	for (int32 i = 1; i <= N; ++i) { Way[i] = FMath::Max(Way[i], Way[i - 1] - GlideSlope * Seg); }
+	for (int32 i = N - 1; i >= 0; --i) { Way[i] = FMath::Max(Way[i], Way[i + 1] - GlideSlope * Seg); }
+	for (int32 i = 0; i <= N; ++i)
+	{
+		const double X = i * Seg;
+		Way[i] = FMath::Max(Floor[i], FMath::Min(Way[i], FMath::Min(R0 + GlideEndSlope * X, R1 + GlideEndSlope * (Run - X))));
+	}
+	// Its corners rounded (never under the floor), so the climb and the level run meet without a jolt.
+	for (int32 Pass = 0; Pass < 6; ++Pass)
+	{
+		double Prev = Way[0];
+		for (int32 i = 1; i < N; ++i)
+		{
+			const double Smooth = 0.25 * (Prev + 2.0 * Way[i] + Way[i + 1]);
+			Prev = Way[i];
+			Way[i] = FMath::Max(Smooth, Floor[i]);
+		}
+	}
+	// The path: from where the ship is, straight up first if it starts lower than the way (under the floor), along the way,
+	// and straight down to where it is told to end if the way ends over it. Its length runs along the path itself.
+	auto AddPoint = [&Out](double X, double R, double C)
+	{
+		const double S = Out.S.Num() > 0 ? Out.S.Last() + FMath::Sqrt(FMath::Square(X - Out.X.Last()) + FMath::Square(R - Out.R.Last())) : 0.0;
+		Out.X.Add(X); Out.R.Add(R); Out.S.Add(S); Out.Clear.Add(C);
+	};
+	AddPoint(0.0, R0, StartClear);
+	for (int32 i = 0; i <= N; ++i) { if (i > 0 || FMath::Abs(Way[0] - R0) > 1.0) { AddPoint(i * Seg, Way[i], Clr[i]); } }
+	if (FMath::Abs(Way[N] - R1) > 1.0) { AddPoint(Run, R1, EndClear); }
+	Out.LeastKeelCm = TNumericLimits<double>::Max();
+	for (int32 i = 0; i <= N; ++i) { Out.LeastKeelCm = FMath::Min(Out.LeastKeelCm, Way[i] - (Floor[i] - Clr[i]) - HullExtent.Z); }
 }
 
 void UStarshipMovementComponent::StartGlide(APlanetBody* Body, const FTransform& EndWorld, double EndAltitudeCm, float Seconds)
 {
 	if (!Body || !UpdatedComponent) { return; }
+	const double PlanStart = FPlatformTime::Seconds();
 	const FTransform PlanetT(Body->GetActorQuat(), Body->GetActorLocation());
 	const FTransform Here(UpdatedComponent->GetComponentQuat(), UpdatedComponent->GetComponentLocation());
 	GlideStartLocal = Here.GetRelativeTransform(PlanetT);
 	GlideEndLocal = FTransform(EndWorld.GetRotation(), EndWorld.GetLocation()).GetRelativeTransform(PlanetT);
 	const FVector D0 = GlideStartLocal.GetLocation().GetSafeNormal(), D1 = GlideEndLocal.GetLocation().GetSafeNormal();
 	const double R0 = GlideStartLocal.GetLocation().Size(), R1 = GlideEndLocal.GetLocation().Size();
-	const double Seg = FMath::Acos(FMath::Clamp(FVector::DotProduct(D0, D1), -1.0, 1.0)) * Body->GetRadiusCm() / GlideSteps;
+	const double Rad = Body->GetRadiusCm();
+	const double Run = FMath::Acos(FMath::Clamp(FVector::DotProduct(D0, D1), -1.0, 1.0)) * Rad;
+	const int32 N = FMath::Clamp(FMath::CeilToInt32(Run / GlideSpacingCm), 128, 2048);
 	const FQuat Turn = FQuat::FindBetweenNormals(D0, D1);
-	// The least height at each step: the straight run from the start's to the end's, or the ground plus a margin.
-	TArray<double> Least;
-	Least.SetNum(GlideSteps + 1);
-	for (int32 i = 0; i <= GlideSteps; ++i)
+	auto DirAt = [&](double F) { return FQuat::Slerp(FQuat::Identity, Turn, F).RotateVector(D0).GetSafeNormal(); };
+	// The way along the ground (the great circle's), or where start and end are one place, the start's heading.
+	FVector Axis = FVector::CrossProduct(D0, D1);
+	if (Axis.Size() * Rad < 100.0) { Axis = FVector::CrossProduct(D0, GlideStartLocal.GetRotation().GetForwardVector()); }
+	Axis = Axis.GetSafeNormal();
+	// The ground under the hull at every place along the way: the drawn surface and the field at full detail (a chunk drawn
+	// coarser than the land is can stand over it or under it, and the chunks still to come draw the field), at the keel and
+	// to either side, the field's samples on the workers. (The land's fine tiles not waited for: where one is not made yet,
+	// its mean lift stands in, which the clearance covers; the check as the glide flies takes the ground as it is drawn.)
+	TArray<FVector> Dirs, TerrainDirs;
+	Dirs.SetNum(N + 1); TerrainDirs.SetNum(3 * (N + 1));
+	const FTransform TerrainT = Body->Terrain ? Body->Terrain->GetComponentTransform() : PlanetT;
+	for (int32 i = 0; i <= N; ++i)
 	{
-		const double F = (double)i / GlideSteps;
-		const FVector D = FQuat::Slerp(FQuat::Identity, Turn, F).RotateVector(D0);
-		const double Ground = Body->GetSurfaceRadiusCm(PlanetT.TransformPosition(D * Body->GetRadiusCm()));
-		Least[i] = FMath::Max(FMath::Lerp(R0, R1, F), Ground + GlideClearanceCm);
+		Dirs[i] = DirAt((double)i / N);
+		const FVector Side = FVector::CrossProduct(Dirs[i], FVector::CrossProduct(Axis, Dirs[i])).GetSafeNormal();
+		for (int32 s = -1; s <= 1; ++s)
+		{
+			const FVector D = (Dirs[i] + Side * (s * HullExtentCm.Y / Rad)).GetSafeNormal();
+			TerrainDirs[3 * i + s + 1] = TerrainT.InverseTransformPositionNoScale(PlanetT.TransformPosition(D * Rad)).GetSafeNormal();
+		}
 	}
-	// Each ridge raises the path round it on a slope, so the ship climbs before it rather than at it.
-	GlideHeights.SetNum(GlideSteps + 1);
-	for (int32 i = 0; i <= GlideSteps; ++i)
+	TArray<double> Field;
+	Field.SetNumZeroed(TerrainDirs.Num());
+	if (Body->Terrain && Body->HasTerrain())
 	{
-		double H = Least[i];
-		for (int32 j = 0; j <= GlideSteps; ++j) { H = FMath::Max(H, Least[j] - GlideSlope * FMath::Abs(i - j) * Seg); }
-		GlideHeights[i] = H;
+		const FPlanetTerrainParams& TP = Body->Terrain->GetParams();
+		ParallelFor(TerrainDirs.Num(), [&](int32 k) { Field[k] = SlonkTerrain::SurfaceHeightCm(TP, TerrainDirs[k]); });
 	}
-	// The ends are where the ship is and where it is going, eased into over the first and last few steps (slow ones:
-	// the glide's own pace eases in and out).
-	const int32 Ease = FMath::Max(GlideSteps / 16, 1);
-	for (int32 i = 0; i <= Ease; ++i)
+	TArray<double> Keel, Wide;
+	Keel.SetNum(N + 1); Wide.SetNum(N + 1);
+	for (int32 i = 0; i <= N; ++i)
 	{
-		const double W = FMath::SmoothStep(0.0, 1.0, (double)i / Ease);
-		GlideHeights[i] = FMath::Lerp(R0, GlideHeights[i], W);
-		GlideHeights[GlideSteps - i] = FMath::Lerp(R1, GlideHeights[GlideSteps - i], W);
+		double G[3];
+		for (int32 s = 0; s < 3; ++s)
+		{
+			double Drawn = -TNumericLimits<double>::Max();
+			if (Body->Terrain) { Body->Terrain->DrawnHeightAtLocalDir(TerrainDirs[3 * i + s], Drawn); }
+			G[s] = Rad + FMath::Max(Drawn, Body->HasTerrain() ? Field[3 * i + s] : 0.0);
+		}
+		Keel[i] = G[1];
+		Wide[i] = FMath::Max3(G[0], G[1], G[2]);
 	}
+	FGlidePlan Plan;
+	PlanGlidePath(Keel, Wide, Run, R0, R1, HullExtentCm, GroundClearanceCm, Plan);
+	GlideX = MoveTemp(Plan.X); GlideR = MoveTemp(Plan.R); GlideS = MoveTemp(Plan.S); GlideClear = MoveTemp(Plan.Clear);
+	GlideRunCm = Run;
+	GlideLift = 0.0;
+	GlideLeastKeelCm = TNumericLimits<double>::Max(); GlideMostLiftCm = 0.0;
 	GlideBody = Body;
 	GlideEndAltitudeCm = EndAltitudeCm;
 	GlideSeconds = FMath::Max(Seconds, 0.5f);
@@ -360,35 +498,103 @@ void UStarshipMovementComponent::StartGlide(APlanetBody* Body, const FTransform&
 	Throttle = 0.0;
 	AngularVelocity = FRotator::ZeroRotator;
 	double Highest = R0;
-	for (const double H : GlideHeights) { Highest = FMath::Max(Highest, H); }
-	UE_LOG(LogTemp, Log, TEXT("Glide over %.0f s: %.2f km, from %.0f m to %.0f m above sea level, %.0f m at the highest"), GlideSeconds,
-		Seg * GlideSteps / 1.0e5, (R0 - Body->GetRadiusCm()) / 100.0, (R1 - Body->GetRadiusCm()) / 100.0, (Highest - Body->GetRadiusCm()) / 100.0);
+	for (const double H : GlideR) { Highest = FMath::Max(Highest, H); }
+	UE_LOG(LogTemp, Log, TEXT("Glide over %.0f s: %.2f km in %d places, from %.0f m to %.0f m above sea level, %.0f m at the highest, the keel at least %.0f m over the ground the plan saw (%.0f m asked away from the ends), planned in %.0f ms"), GlideSeconds,
+		Run / 1.0e5, N + 1, (R0 - Rad) / 100.0, (R1 - Rad) / 100.0, (Highest - Rad) / 100.0, Plan.LeastKeelCm / 100.0, GlideClearanceCm / 100.0, (FPlatformTime::Seconds() - PlanStart) * 1000.0);
+}
+
+void UStarshipMovementComponent::GlideAt(double Share, double& OutX, double& OutR, double& OutClear) const
+{
+	const int32 Last = GlideS.Num() - 1;
+	if (Last < 1) { OutX = 0.0; OutR = GlideR.Num() > 0 ? GlideR[0] : 0.0; OutClear = 0.0; return; }
+	const double S = FMath::Clamp(Share, 0.0, 1.0) * GlideS[Last];
+	// (The first point whose length is past S: the path's points run in order of their length.)
+	int32 Hi = Algo::UpperBound(GlideS, S);
+	Hi = FMath::Clamp(Hi, 1, Last);
+	const int32 Lo = Hi - 1;
+	const double Len = GlideS[Hi] - GlideS[Lo];
+	const double F = Len > 1.0e-6 ? FMath::Clamp((S - GlideS[Lo]) / Len, 0.0, 1.0) : 1.0;
+	OutX = FMath::Lerp(GlideX[Lo], GlideX[Hi], F);
+	OutR = FMath::Lerp(GlideR[Lo], GlideR[Hi], F);
+	OutClear = FMath::Lerp(GlideClear[Lo], GlideClear[Hi], F);
+}
+
+void UStarshipMovementComponent::SetLookAhead(APlanetBody* Body, const TArray<FVector>& WorldPoints)
+{
+	// (The player's craft alone: the terrain keeps one list, and another ship's would take its place.)
+	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	if (!OwnerPawn || !OwnerPawn->IsPlayerControlled()) { Body = nullptr; }
+	UPlanetTerrainComponent* T = Body && Body->HasTerrain() ? Body->Terrain.Get() : nullptr;
+	if (UPlanetTerrainComponent* Old = LookAheadTerrain.Get(); Old && Old != T) { Old->SetLookAhead({}); }
+	LookAheadTerrain = T;
+	if (T) { T->SetLookAhead(WorldPoints); }
 }
 
 void UStarshipMovementComponent::TickGlide(float DeltaTime)
 {
 	APlanetBody* Body = GlideBody.Get();
-	if (!Body || GlideHeights.Num() < 2 || !UpdatedComponent) { bGliding = false; return; }
+	if (!Body || GlideS.Num() < 2 || !UpdatedComponent) { bGliding = false; SetLookAhead(nullptr, {}); return; }
 	GlideAge += DeltaTime;
 	const float T = FMath::Clamp(GlideAge / GlideSeconds, 0.f, 1.f);
-	// Smootherstep: no jolt at either end.
-	const double S = (double)T * T * T * (T * (T * 6.0 - 15.0) + 10.0);
+	const double S = GlidePace(T);
 	const FTransform PlanetT(Body->GetActorQuat(), Body->GetActorLocation());
 	const FVector D0 = GlideStartLocal.GetLocation().GetSafeNormal(), D1 = GlideEndLocal.GetLocation().GetSafeNormal();
 	const FQuat Turn = FQuat::FindBetweenNormals(D0, D1);
-	const FVector D = FQuat::Slerp(FQuat::Identity, Turn, S).RotateVector(D0).GetSafeNormal();
-	const int32 N = GlideHeights.Num() - 1;
-	const double X = S * N;
-	const int32 I = FMath::Clamp((int32)X, 0, N - 1);
-	const FVector Local = D * FMath::Lerp(GlideHeights[I], GlideHeights[I + 1], FMath::Clamp(X - I, 0.0, 1.0));
+	auto DirOf = [&](double X) { return FQuat::Slerp(FQuat::Identity, Turn, GlideRunCm > 1.0 ? FMath::Clamp(X / GlideRunCm, 0.0, 1.0) : S).RotateVector(D0).GetSafeNormal(); };
+	double X, Rp, ClearHere;
+	GlideAt(S, X, Rp, ClearHere);
+	const FVector D = DirOf(X);
+	FVector Axis = FVector::CrossProduct(D0, D1);
+	if (Axis.Size() * Body->GetRadiusCm() < 100.0) { Axis = FVector::CrossProduct(D0, GlideStartLocal.GetRotation().GetForwardVector()); }
+	Axis = Axis.GetSafeNormal();
+	// The ground ahead as it is drawn now: chunks finer than the plan saw, or a hill the field's mean stood in for, lift the
+	// ship over the plan before it gets there, by the same slope the plan climbs by; the lift lets go slowly once past.
+	// (A look over the next two seconds of the glide, from here, the hull's footprint each time.)
+	double Need = 0.0;
+	TArray<FVector> Ahead;
+	for (const float Tau : { 0.f, 0.4f, 1.f, 2.f })
+	{
+		double Xk, Rk, Ck;
+		GlideAt(GlidePace(T + Tau / GlideSeconds), Xk, Rk, Ck);
+		const FVector Dk = DirOf(Xk);
+		const FVector Wayk = FVector::CrossProduct(Axis, Dk).GetSafeNormal();
+		// (From the tail to the nose at the place now; the places ahead by the keel and sides alone.)
+		double Ground = HullGroundRadius(Body, Dk, Wayk, false);
+		if (Tau == 0.f)
+		{
+			for (const double Along : { -HullExtentCm.X, HullExtentCm.X })
+			{
+				Ground = FMath::Max(Ground, HullGroundRadius(Body, (Dk + Wayk * (Along / Body->GetRadiusCm())).GetSafeNormal(), Wayk, false));
+			}
+		}
+		// (Half the plan's clearance at the least: the plan's own keeps to its margin over the field; this is for the ground
+		// the plan did not know.)
+		Need = FMath::Max(Need, Ground + 0.5 * Ck + 0.5 * HullExtentCm.Z - Rk - GlideSlope * FMath::Abs(Xk - X));
+	}
+	GlideLift = Need >= GlideLift ? FMath::Lerp(GlideLift, Need, 1.0 - FMath::Exp(-8.0 * DeltaTime)) : FMath::Lerp(GlideLift, Need, 1.0 - FMath::Exp(-0.7 * DeltaTime));
+	// (Never inside: whatever the easing, the keel over the ground under the hull now.)
+	GlideLift = FMath::Max(GlideLift, HullGroundRadius(Body, D, FVector::CrossProduct(Axis, D).GetSafeNormal(), false) + GroundClearanceCm - Rp);
+	const FVector Local = D * (Rp + FMath::Max(GlideLift, 0.0));
+	// The ground ahead built before the ship gets there: where the glide will be in one, two, four and eight seconds.
+	{
+		TArray<FVector> Points;
+		for (const float Tau : { 1.f, 2.f, 4.f, 8.f })
+		{
+			if (T >= 1.f) { break; }
+			double Xk, Rk, Ck;
+			GlideAt(GlidePace(T + Tau / GlideSeconds), Xk, Rk, Ck);
+			Points.Add(PlanetT.TransformPosition(DirOf(Xk) * Rk));
+		}
+		SetLookAhead(Body, Points);
+	}
 	// Heading: a run of more than a couple of hundred metres turns to face the way first and to the end's heading
 	// last, level on the ground under it; a short one turns straight from the one heading to the other.
 	const FQuat Q0 = GlideStartLocal.GetRotation(), Q1 = GlideEndLocal.GetRotation();
-	const FVector Axis = FVector::CrossProduct(D0, D1);
+	const FVector Chord = FVector::CrossProduct(D0, D1);
 	FQuat Q;
-	if (Axis.Size() * Body->GetRadiusCm() > 20000.0)
+	if (Chord.Size() * Body->GetRadiusCm() > 20000.0)
 	{
-		const FVector Way = FVector::CrossProduct(Axis.GetSafeNormal(), D).GetSafeNormal();
+		const FVector Way = FVector::CrossProduct(Chord.GetSafeNormal(), D).GetSafeNormal();
 		const FQuat Along = FRotationMatrix::MakeFromXZ(Way, D).ToQuat();
 		Q = FQuat::Slerp(Q0, Along, FMath::SmoothStep(0.f, 0.25f, T));
 		Q = FQuat::Slerp(Q, Q1, FMath::SmoothStep(0.75f, 1.f, T));
@@ -410,6 +616,14 @@ void UStarshipMovementComponent::TickGlide(float DeltaTime)
 	const double SurfR = Body->GetSurfaceRadiusCm(World);
 	GroundHeightCm = SurfR - Body->GetRadiusCm();
 	AltitudeAGLCm = Local.Size() - SurfR;
+	// (For the log: how near the hull's keel came to the ground as drawn under it, from its tail to its nose and side to side.)
+	{
+		const FVector WayNow = FVector::CrossProduct(Axis, D).GetSafeNormal();
+		double Under = HullGroundRadius(Body, D, WayNow, false);
+		for (const double Along : { -HullExtentCm.X, HullExtentCm.X }) { Under = FMath::Max(Under, HullGroundRadius(Body, (D + WayNow * (Along / Body->GetRadiusCm())).GetSafeNormal(), WayNow, false)); }
+		GlideLeastKeelCm = FMath::Min(GlideLeastKeelCm, Local.Size() - HullExtentCm.Z - Under);
+		GlideMostLiftCm = FMath::Max(GlideMostLiftCm, GlideLift);
+	}
 	if (T >= 1.f)
 	{
 		bGliding = false;
@@ -417,7 +631,9 @@ void UStarshipMovementComponent::TickGlide(float DeltaTime)
 		AngularVelocity = FRotator::ZeroRotator;
 		Throttle = 0.0;
 		SetTerrainFollow(GlideEndAltitudeCm);
-		UE_LOG(LogTemp, Log, TEXT("Glide done: %.0f m over the ground"), AltitudeAGLCm / 100.0);
+		SetLookAhead(nullptr, {});
+		UE_LOG(LogTemp, Log, TEXT("Glide done: %.0f m over the ground; on the way the keel came within %.0f m of the ground as drawn under the hull, lifted up to %.0f m over the plan"),
+			AltitudeAGLCm / 100.0, GlideLeastKeelCm / 100.0, GlideMostLiftCm / 100.0);
 	}
 }
 
@@ -530,10 +746,32 @@ void UStarshipMovementComponent::ApplyTerrainFloor(float DeltaTime)
 		{
 			HoverAltitudeCm = FMath::Max(HoverAltitudeCm + VerticalInput * GroundVerticalRate(HoverAltitudeCm) * DeltaTime, GroundClearanceCm);
 		}
-		const double Target = SurfR + HoverAltitudeCm;
-		// Ease onto the contour over about half a second: the ground is sampled at the ship, so a cliff ahead
-		// becomes a climb as it passes under the hull rather than a wall.
-		WantDist = FMath::Lerp(Dist, Target, 1.0 - FMath::Exp(-2.5 * DeltaTime));
+		// The ground under the hull and ahead of it: from the tail to the nose and side to side, and where the ship will be
+		// in half a second, one and two, each place ahead counting for less by the slope a glide climbs by (so a rise ahead
+		// is climbed toward before it is reached, not met as a wall the hover eases up as it passes under).
+		double Ground = SurfR;
+		{
+			const FVector Up = Radial;
+			FVector Way = Velocity - Up * FVector::DotProduct(Velocity, Up);
+			const double Speed = Way.Size();
+			Way = Speed > 100.0 ? Way / Speed : (UpdatedComponent->GetForwardVector() - Up * FVector::DotProduct(UpdatedComponent->GetForwardVector(), Up)).GetSafeNormal();
+			const FVector Side = FVector::CrossProduct(Up, Way).GetSafeNormal();
+			const FTransform PlanetT(Near->GetActorQuat(), Centre);
+			const FVector DirLocal = PlanetT.InverseTransformVectorNoScale(Up), WayLocal = PlanetT.InverseTransformVectorNoScale(Way);
+			if (!Way.IsNearlyZero() && !Side.IsNearlyZero())
+			{
+				for (const double Ahead : { -HullExtentCm.X, HullExtentCm.X, Speed * 0.5, Speed * 1.0, Speed * 2.0 })
+				{
+					if (Ahead > HullExtentCm.X + 1.0 && Speed < 100.0) { continue; }
+					const FVector At = (DirLocal + WayLocal * (Ahead / Near->GetRadiusCm())).GetSafeNormal();
+					const double Past = FMath::Max(FMath::Abs(Ahead) - HullExtentCm.X, 0.0);
+					Ground = FMath::Max(Ground, HullGroundRadius(Near, At, WayLocal, false) - 0.3 * Past);
+				}
+			}
+		}
+		const double Target = Ground + HoverAltitudeCm;
+		// Ease onto the contour over about half a second; up at once where the hull would otherwise be in the ground.
+		WantDist = FMath::Max(FMath::Lerp(Dist, Target, 1.0 - FMath::Exp(-2.5 * DeltaTime)), Ground + FMath::Min(HoverAltitudeCm, GroundClearanceCm + HullExtentCm.Z));
 	}
 	else if (bCanLand && Near->HasTerrain() && Dist < SurfR + GroundClearanceCm + 100.0 && Velocity.Size() < LandingSpeedCm && VerticalInput <= 0.05f && Throttle < 0.02)
 	{
