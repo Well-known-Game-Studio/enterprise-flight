@@ -2844,6 +2844,12 @@ void AStarshipPawn::ProcessDebugCommand()
 			Planet->Terrain->LogSteepest(Local.GetSafeNormal(), FMath::Max(Arg(2, 2.f), 0.1f) * 1.0e5);
 		}
 	}
+	else if (Op == TEXT("terrain") && ArgStr(1) == TEXT("hull") && Movement)
+	{
+		// terrain hull: the ground under each point of the hull's underside, drawn and at full detail (UStarshipMovementComponent::
+		// LogHullClearance).
+		Movement->LogHullClearance();
+	}
 	else if (Op == TEXT("terrain") && ArgStr(1) == TEXT("cost"))
 	{
 		// terrain cost [depths...]: what a structure sample costs under the ship, at each chunk depth given (14 and 16), with

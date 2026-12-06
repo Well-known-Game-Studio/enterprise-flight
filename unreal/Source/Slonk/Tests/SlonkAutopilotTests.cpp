@@ -1,6 +1,6 @@
 // Slonk - automation tests for the glide's plan (UStarshipMovementComponent::PlanGlidePath): over ground given place by place,
-// the hull never under its floor, out of a canyon before its wall, over a narrow ridge by its clearance, down beside a cliff
-// at its end, and over rolling ground, from where it starts to where it is told to end.
+// the hull never under its floor nor in the ground, out of a canyon before its wall, over a narrow ridge by its clearance,
+// down beside a cliff at its end, and over rolling ground, from where it starts to where it is told to end.
 // Under "Slonk.Autopilot."; tools/run_tests.sh runs them headless.
 
 #include "Misc/AutomationTest.h"
@@ -19,35 +19,49 @@ namespace SlonkAutopilotTestHelpers
 	const FVector ApHull(15250.0, 7100.0, 3600.0);
 	constexpr double ApClearance = 3000.0;
 
-	/** The ground under a plan at a distance along it (cm), from its places (Keel: under the keel), on their straight pieces. */
-	double ApGroundAt(const TArray<double>& Keel, double Run, double X)
+	/** The margin the hull's underside keeps over the ground (UStarshipMovementComponent::KeelMarginCm with these). */
+	const double ApMargin = FMath::Max(ApClearance - ApHull.Z, 100.0);
+
+	/** The highest ground under the hull at a distance along a plan (cm), from its places (Keel: under the keel; Wide: across
+	 *  the hull's width), on their straight pieces, from its tail to its nose; narrowing to the keel within a hull's length or
+	 *  two of either end, where the hull turns to its start's or end's heading (as PlanGlidePath lays it). */
+	double ApGroundAt(const TArray<double>& Keel, const TArray<double>& Wide, double Run, double X)
 	{
-		const int32 N = Keel.Num() - 1;
-		const double F = FMath::Clamp(X / Run, 0.0, 1.0) * N;
-		const int32 I = FMath::Clamp((int32)F, 0, N - 1);
-		return FMath::Lerp(Keel[I], Keel[I + 1], F - I);
+		const int32 N = Wide.Num() - 1;
+		const double Fp = FMath::SmoothStep(0.0, 2.0 * ApHull.X, FMath::Min(X, Run - X));
+		auto At = [&](const TArray<double>& A, double Xs)
+		{
+			const double F = FMath::Clamp(Xs / Run, 0.0, 1.0) * N;
+			const int32 I = FMath::Clamp((int32)F, 0, N - 1);
+			return FMath::Lerp(A[I], A[I + 1], F - I);
+		};
+		double G = At(Keel, X);
+		for (const double Dx : { -ApHull.X * Fp, 0.0, ApHull.X * Fp }) { G = FMath::Max(G, FMath::Lerp(At(Keel, X + Dx), At(Wide, X + Dx), Fp)); }
+		return G;
 	}
 
-	/** Checks what every plan must: it starts and ends where told, its places' way never under their floor, and every point
-	 *  of its path as high over the ground under it as the hull's keel and the least clearance, or as low as it is told to
-	 *  start or end at if that is lower. */
-	void ApCheckPlan(FAutomationTestBase& T, const TCHAR* Name, const TArray<double>& Keel, double Run, double R0, double R1, const UStarshipMovementComponent::FGlidePlan& P)
+	/** Checks what every plan must: it starts where the ship is and ends where told, or as much higher as the hull needs to be
+	 *  out of the ground there; its places' way never under their floor; and every point of its path (but where it starts, if
+	 *  the ship starts lower) with the hull's underside its margin over the highest ground under the hull. */
+	void ApCheckPlan(FAutomationTestBase& T, const TCHAR* Name, const TArray<double>& Keel, const TArray<double>& Wide, double Run, double R0, double R1, const UStarshipMovementComponent::FGlidePlan& P)
 	{
 		T.TestTrue(FString::Printf(TEXT("%s: a path"), Name), P.X.Num() >= Keel.Num() && P.Way.Num() == Keel.Num());
 		if (P.X.Num() < 2) { return; }
 		T.TestEqual(FString::Printf(TEXT("%s: starts where the ship is"), Name), P.R[0], R0, 1.0);
-		T.TestEqual(FString::Printf(TEXT("%s: ends where it is told"), Name), P.R.Last(), R1, 1.0);
+		const double R1e = FMath::Max(R1, ApGroundAt(Keel, Wide, Run, Run) + ApHull.Z + ApMargin);
+		T.TestEqual(FString::Printf(TEXT("%s: ends where it is told, or where the hull clears the ground"), Name), P.R.Last(), R1e, 1.0);
 		T.TestEqual(FString::Printf(TEXT("%s: ends at the end's distance"), Name), P.X.Last(), Run, 1.0);
 		int32 Under = 0, Back = 0;
 		for (int32 i = 0; i < P.Way.Num(); ++i) { Under += P.Way[i] < P.Floor[i] - 1.0 ? 1 : 0; }
 		T.TestEqual(FString::Printf(TEXT("%s: the way never under its floor"), Name), Under, 0);
 		double LeastOver = TNumericLimits<double>::Max();
-		for (int32 k = 0; k < P.X.Num(); ++k)
+		const bool bStartsUnder = R0 - ApGroundAt(Keel, Wide, Run, 0.0) < ApHull.Z + ApMargin;
+		for (int32 k = bStartsUnder ? 1 : 0; k < P.X.Num(); ++k)
 		{
-			LeastOver = FMath::Min(LeastOver, P.R[k] - ApGroundAt(Keel, Run, P.X[k]));
+			LeastOver = FMath::Min(LeastOver, P.R[k] - ApGroundAt(Keel, Wide, Run, P.X[k]));
 			if (k > 0) { Back += P.X[k] < P.X[k - 1] - 1.0 || P.S[k] < P.S[k - 1] ? 1 : 0; }
 		}
-		const double Need = FMath::Min3(R0 - Keel[0], R1 - Keel.Last(), ApClearance + ApHull.Z);
+		const double Need = ApHull.Z + ApMargin;
 		T.TestEqual(FString::Printf(TEXT("%s: the path runs on, never back"), Name), Back, 0);
 		T.AddInfo(FString::Printf(TEXT("%s: at least %.0f m over the ground under it (%.0f m needed), %d points, %.2f km of path"), Name, LeastOver / 100.0, Need / 100.0, P.X.Num(), P.S.Last() / 1.0e5));
 		T.TestTrue(FString::Printf(TEXT("%s: over the ground under it all the way (%.0f m, %.0f m needed)"), Name, LeastOver / 100.0, Need / 100.0), LeastOver >= Need - 1.0);
@@ -77,7 +91,7 @@ bool FSlonkAutopilotGlidePlanTest::RunTest(const FString& Parameters)
 		const double R0 = ApRadius + 2.0e4, R1 = ApRadius + 2.0e4;
 		FPlan P;
 		UStarshipMovementComponent::PlanGlidePath(Keel, Wide, Run, R0, R1, ApHull, ApClearance, P);
-		ApCheckPlan(*this, TEXT("out of a canyon"), Keel, Run, R0, R1, P);
+		ApCheckPlan(*this, TEXT("out of a canyon"), Keel, Wide, Run, R0, R1, P);
 		// (The keel clear of the wall's top by the glide's clearance when the nose reaches it, and climbing over the canyon's
 		// floor well before: at the wall's foot, a hull's half length short of it, already over half the wall's height.)
 		const int32 Top = FMath::RoundToInt32(N * (1.7e5 - ApHull.X) / Run), Foot = FMath::RoundToInt32(N * (1.5e5 - ApHull.X) / Run);
@@ -97,21 +111,24 @@ bool FSlonkAutopilotGlidePlanTest::RunTest(const FString& Parameters)
 		const double R0 = ApRadius + 2.0e4, R1 = ApRadius + 2.0e4;
 		FPlan P;
 		UStarshipMovementComponent::PlanGlidePath(Keel, Wide, Run, R0, R1, ApHull, ApClearance, P);
-		ApCheckPlan(*this, TEXT("a narrow ridge"), Keel, Run, R0, R1, P);
+		ApCheckPlan(*this, TEXT("a narrow ridge"), Keel, Wide, Run, R0, R1, P);
 		const int32 Ahead = FMath::FloorToInt32(ApHull.X / (Run / N));
 		TestTrue(TEXT("a narrow ridge: the keel clears it by the glide's clearance"), P.Way[N / 2] - ApHull.Z >= ApRadius + 3.0e4 + 9000.0 - 1.0);
 		TestTrue(TEXT("a narrow ridge: the nose clears it a hull's half length before"), P.Way[N / 2 - Ahead] - ApHull.Z >= ApRadius + 3.0e4 + 9000.0 - 1.0);
 	}
 
-	// Ending beside a cliff 300 m high that stands to the side of the last few hundred metres (in the hull's width, not under its
-	// keel), 60 m over the ground: it comes down to where it is told, not first over the cliff's top and then straight down.
+	// Ending 60 m over the ground beside a cliff 300 m high that stands to the side of the last few hundred metres along the way
+	// (in the width of the hull laid along it, not under its keel): there the hull is turning to the end's own heading, so the
+	// plan takes the keel and comes down to where it is told, not first over the cliff's top and then straight down (StartGlide
+	// raises the end where the hull in that heading would be in the ground, and the check as it flies holds the hull, as it
+	// lies each tick, out of it).
 	{
 		TArray<double> Keel, Wide;
 		for (int32 i = 0; i <= N; ++i) { Keel.Add(ApRadius); Wide.Add(ApRadius + (At(i) > Run - 4.0e4 ? 3.0e4 : 0.0)); }
 		const double R0 = ApRadius + 2.0e4, R1 = ApRadius + 6000.0;
 		FPlan P;
 		UStarshipMovementComponent::PlanGlidePath(Keel, Wide, Run, R0, R1, ApHull, ApClearance, P);
-		ApCheckPlan(*this, TEXT("beside a cliff"), Keel, Run, R0, R1, P);
+		ApCheckPlan(*this, TEXT("beside a cliff"), Keel, Wide, Run, R0, R1, P);
 		TestTrue(FString::Printf(TEXT("beside a cliff: its last place no more than 150 m over where it ends (%.0f m)"), (P.Way[N] - R1) / 100.0), P.Way[N] - R1 <= 1.5e4);
 	}
 
@@ -129,7 +146,7 @@ bool FSlonkAutopilotGlidePlanTest::RunTest(const FString& Parameters)
 		const double R0 = Keel[0] + 1.0e4, R1 = Keel[N] + 3.0e4;
 		FPlan P;
 		UStarshipMovementComponent::PlanGlidePath(Keel, Wide, Run, R0, R1, ApHull, ApClearance, P);
-		ApCheckPlan(*this, TEXT("rolling ground"), Keel, Run, R0, R1, P);
+		ApCheckPlan(*this, TEXT("rolling ground"), Keel, Wide, Run, R0, R1, P);
 	}
 
 	// Starting under the least clearance (a ship 10 m over the ground): straight up to it before it moves off.

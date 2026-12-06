@@ -256,11 +256,14 @@ public:
 	 *  radius, its length along the path, the clearance kept there (cm); and at each of the places the ground was looked at,
 	 *  the floor the way keeps over (the ground under the hull and the clearance) and the way's own radius; the least the
 	 *  keel stood over the ground under it on the way. */
-	struct FGlidePlan { TArray<double> X, R, S, Clear, Floor, Way; double LeastKeelCm = 0.0; };
+	struct FGlidePlan { TArray<double> X, R, S, Clear, Floor, Way; double LeastKeelCm = 0.0; /** Where it ends: where it was told, or higher where the hull would be in the ground there. */ double EndR = 0.0; };
 	/** Plans a glide over ground looked at every Run / (Keel.Num() - 1) along it (Keel: the ground's radius under the keel,
 	 *  Wide: the highest across the hull's width, cm), from radius R0 to R1, for a hull of half extents HullExtent and a
 	 *  least clearance GroundClearance (cm). StartGlide's, and the tests'. */
 	static void PlanGlidePath(const TArray<double>& Keel, const TArray<double>& Wide, double Run, double R0, double R1, const FVector& HullExtent, double GroundClearance, FGlidePlan& Out);
+	/** Logs the ground under each point of the hull's underside as it lies now, as drawn and at full detail, and how high its
+	 *  middle must stand for each to clear it: the dev command "terrain hull". */
+	void LogHullClearance() const;
 	UPROPERTY(BlueprintReadOnly, Category = "Terrain")
 	bool bCanyonFollow = false;
 
@@ -403,9 +406,12 @@ private:
 	/** The ground under the hull at a planet-local direction going a way along the ground (unit, planet-local): the highest
 	 *  of the drawn surface and the field at full detail, at the keel and to either side, as a radius, cm. */
 	double HullGroundRadius(const class APlanetBody* Body, const FVector& DirLocal, const FVector& WayLocal, bool bField) const;
-	/** The highest ground under the hull as it lies now (its nose, middle and tail along its heading, each with its sides),
-	 *  as drawn, as a radius, cm. */
-	double HullFootprintRadius(const class APlanetBody* Body) const;
+	/** The least radius (cm) the middle of a hull in a pose (world) may stand at, so that every point of its underside, as it
+	 *  lies in that pose, stands KeelMarginCm over the ground under it: as drawn, or (bField) the land at full detail. */
+	double HullClearRadius(const class APlanetBody* Body, const FTransform& PoseWorld, double KeelMarginCm, bool bField = false) const;
+	/** The margin a hull's underside keeps over the ground: what of the ground clearance its keel's depth leaves, a metre at
+	 *  the least. */
+	double KeelMarginCm() const { return FMath::Max(GroundClearanceCm - HullExtentCm.Z, 100.0); }
 	/** The terrain the look-ahead was last given to, so it can be let go of when the ship leaves it or stops. */
 	TWeakObjectPtr<class UPlanetTerrainComponent> LookAheadTerrain;
 	/** Tells the world's terrain where the ship will be over the next seconds, so its ground is built before it gets there
