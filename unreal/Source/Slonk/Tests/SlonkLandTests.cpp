@@ -3330,7 +3330,7 @@ bool FSlonkLandWaterSkipTest::RunTest(const FString& Parameters)
 	Pairs.SetNum(Dirs.Num() * 3);
 	auto Read = [&](bool bSkip)
 	{
-		FLandModel::bSkipFarReaches = bSkip;
+		M->bSkipFarReaches = bSkip;
 		ParallelFor(Dirs.Num(), [&](int32 i)
 		{
 			const double Ground = SlonkTerrain::SampleStructure(P0, Dirs[i], 2.0e4).HeightCm;
@@ -3342,7 +3342,6 @@ bool FSlonkLandWaterSkipTest::RunTest(const FString& Parameters)
 	const double T1 = FPlatformTime::Seconds();
 	Read(false);
 	const double T2 = FPlatformTime::Seconds();
-	FLandModel::bSkipFarReaches = true;
 	int32 Differ = 0, InRiver = 0;
 	FString First;
 	for (int32 i = 0; i < Pairs.Num(); ++i)

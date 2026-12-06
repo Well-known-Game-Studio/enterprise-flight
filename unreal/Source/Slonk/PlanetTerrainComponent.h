@@ -56,9 +56,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Terrain")
 	float ShadowCastEdgeCm = 6.0e6f;
 
-	/** Builds in flight at once. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Terrain", meta = (ClampMin = "1", ClampMax = "32"))
-	int32 MaxConcurrentBuilds = 8;
+	/** Builds in flight at once: 0 (the default) by the machine, half its task workers from 4 to 16; or this many. The
+	 *  console variable slonk.Terrain.Builds, set over 0, stands over this for every terrain (for an A/B). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Terrain", meta = (ClampMin = "0", ClampMax = "32"))
+	int32 MaxConcurrentBuilds = 0;
 
 	/** Meshes handed to the renderer per update. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Terrain", meta = (ClampMin = "1", ClampMax = "32"))
@@ -170,7 +171,7 @@ public:
 	/** A chunk's height grid as a chunk build makes it (the heights of its drawn triangles' corners, cm above sea level,
 	 *  (Steps + 1)^2), and the drawn height in such a grid at a planet-local direction, from its triangles, as
 	 *  DrawnHeightAtLocalDir reads a chunk on screen. For tests. */
-	static void BuildChunkHeightsForTest(const FPlanetTerrainParams& P, int32 Face, int32 Depth, int64 X, int64 Y, int32 Steps, TArray<float>& OutHeights);
+	static void BuildChunkHeightsForTest(const FPlanetTerrainParams& P, int32 Face, int32 Depth, int64 X, int64 Y, int32 Steps, TArray<float>& OutHeights, int32 CoarseSlope = -1);
 	static double ChunkHeightAtForTest(const TArray<float>& Heights, int32 Steps, int32 Depth, int64 X, int64 Y, const FVector& Dir);
 
 	/** Pick LOD for this view (world space), launch builds, swap finished meshes in. Call a few times a second. */
@@ -366,8 +367,10 @@ private:
 	static bool FaceUV(const FVector& Dir, int32& OutFace, double& OutU, double& OutV);
 	/** The drawn height at (U, V) from a chunk's grid of heights, on its triangles. */
 	static double GridHeightAt(const TArray<float>& Heights, int32 Steps, int32 Depth, int64 X, int64 Y, double U, double V);
+	/** CoarseSlope: how many of the refinement's slope steps wide a cell must be for its chunk to take its slope over its own
+	 *  cell (slonk.Terrain.CoarseSlope; 0: never; -1: as that console variable says). */
 	static void BuildChunk(const FPlanetTerrainParams& P, const FScatterSettings& Sc, const SlonkScatter::FMoteSettings& Mo, int32 Face, int32 Depth, int64 X, int64 Y, int32 Steps,
-		FBuildResult& Out);
+		FBuildResult& Out, int32 CoarseSlope = -1);
 
 	FPlanetTerrainParams Params;
 	FScatterSettings Scatter;
