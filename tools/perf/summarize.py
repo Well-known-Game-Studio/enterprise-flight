@@ -103,6 +103,30 @@ def mean_of(runs, phase, key):
     return statistics.median(vals) if vals else None
 
 
+def rate_of(runs, phase, key):
+    """A key's sum over the phase's seconds in each run, the median over runs (not the median sum over the median time)."""
+    vals = []
+    for r in runs or []:
+        p = r.get(phase)
+        if p and p.get("seconds"):
+            vals.append((p["keys"][key]["sum"] if key in p["keys"] else 0.0) / p["seconds"])
+    return statistics.median(vals) if vals else None
+
+
+def share_of(runs, phase, key, keys):
+    """A key's sum as a share of the keys' in each run, the median over runs (each run's own shares, not a total made up
+    of medians from different runs)."""
+    vals = []
+    for r in runs:
+        p = r.get(phase)
+        if not p:
+            continue
+        total = sum(p["keys"][k]["sum"] for k in keys if k in p["keys"])
+        if total > 0:
+            vals.append((p["keys"][key]["sum"] if key in p["keys"] else 0.0) / total)
+    return statistics.median(vals) if vals else None
+
+
 def fmt(v, unit=""):
     if v is None:
         return "-"
@@ -240,6 +264,8 @@ def main():
     bench = args[0]
     base = args[args.index("--baseline") + 1] if "--baseline" in args else None
     runs, caps = load_runs(bench), load_caps(bench)
+    if not runs:
+        sys.exit(f"no runs with a report in {bench}")
     bruns, bcaps = (load_runs(base), load_caps(base)) if base else (None, None)
     tag = os.path.basename(os.path.normpath(bench))
     print(f"# Terrain benchmark: {tag}\n")
@@ -260,20 +286,19 @@ def main():
             b = figure(bruns, ph, key, stat) if base else None
             if key == "Terrain.Flips":
                 label = "Chunk and set flips a second"
-                v = v / secs if v is not None and secs else None
-                bs = figure(bruns, ph, "@seconds", None) if base else None
-                b = b / bs if b is not None and bs else None
+                v = rate_of(runs, ph, key)
+                b = rate_of(bruns, ph, key) if base else None
             row(label, b, v, unit, base)
         for label, col, stat, unit in CSV_ROWS:
             row(label, csv_figure(bcaps, ph, col, stat) if base else None, csv_figure(caps, ph, col, stat), unit, base)
         # A build's stages: the mean build's time in each, and the stage's share of all the builds' time.
-        st = [(s, mean_of(runs, ph, f"Terrain.Stage.{s}.ms"), figure(runs, ph, f"Terrain.Stage.{s}.ms", "sum")) for s in STAGES]
-        total = sum(x[2] for x in st if x[2]) or 0.0
-        if total > 0:
-            print("\nA build's stages (the mean build's time in each; the share of all the builds' time):\n")
+        stage_keys = [f"Terrain.Stage.{s}.ms" for s in STAGES]
+        st = [(s, mean_of(runs, ph, k), share_of(runs, ph, k, stage_keys)) for s, k in zip(STAGES, stage_keys)]
+        if any(x[2] for x in st):
+            print("\nA build's stages (the mean build's time in each; its share of all the builds' time, each the median of the runs'):\n")
             print("| stage | mean ms | share |\n|---|---|---|")
-            for s, mean, sm in st:
-                print(f"| {s} | {fmt(mean, 'ms')} | {(sm or 0) / total * 100:.0f}% |")
+            for s, mean, sh in st:
+                print(f"| {s} | {fmt(mean, 'ms')} | {(sh or 0) * 100:.0f}% |")
         ds = depths(runs, ph)
         if ds:
             print("\nBuilds by depth (build and wait in ms; the stages' columns are the mean build's ms in each):\n")
