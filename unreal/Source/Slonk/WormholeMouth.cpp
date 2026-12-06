@@ -14,6 +14,8 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "HAL/FileManager.h"
 #include "UObject/ConstructorHelpers.h"
 #include "UObject/UObjectIterator.h"
 #include "StarBody.h"
@@ -271,5 +273,7 @@ bool AWormholeMouth::ExportPose(const FString& Path) const
 	S += FString::Printf(TEXT("glue %.9f %.9f %.9f\n"), F.X, F.Y, F.Z);
 	S += FString::Printf(TEXT("shape %d %.9f %.9f\n"), Shape.Shape == EWormholeShape::Ellis ? 1 : 0, 2.0 * Shape.HalfLength(), Shape.M * FWormholeMetric::WidthOverMass());
 	S += FString::Printf(TEXT("mouth %s\n"), bIsA ? TEXT("A") : TEXT("B"));
+	// (Its folder made first: on a fresh Saved, the lab's has not been yet.)
+	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path), true);
 	return FFileHelper::SaveStringToFile(S, *Path);
 }
