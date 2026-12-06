@@ -9,6 +9,8 @@
 #   FastFlight  30 s 2 km over the ground at about 2 km/s (throttle 0.03)
 #   Ground      the ship stopped and hovering at 300 m, a crew member beamed down, turning a full circle in 30 s
 # (The script's waits are the app's clock: with -benchmark -fps=60 each frame is a 60th of a second however long it takes.)
+# (The world's land model is made on its first flight after a change to the land, and read from the disk after: a first
+# run of a new build may fly while it is made. Warm it first, `terrain_bench.sh warm fixed 1`, or read the runs' median.)
 wait 3
 exec showhud
 exec DisableAllScreenMessages
