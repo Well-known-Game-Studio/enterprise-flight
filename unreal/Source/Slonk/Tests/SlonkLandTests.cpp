@@ -1417,8 +1417,12 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 		FPlanetTerrainParams WetV = Wet; WetV.bSmallValleys = true;
 		const FMountainTune MtnWas = SlonkTerrain::GMountainTune;
 		FMountainTune NoWalls = MtnWas; NoWalls.WallOctaves = 0;
-		TArray<double> SpreadOn, SpreadOff, TurnOn, TurnOff;
+		TArray<double> SpreadOn, SpreadOff, TurnOn, TurnOff, MovedWall;
 		int32 Walls = 0, Planes = 0, PlanesWorn = 0;
+		// (And places where the way up the walls turns back on itself (over the divide to the next valley, round a bend's
+		// inside), where the gullies' way turns fastest and the ways from two reaches may cancel: their own lines.)
+		struct FMeet { FVector D; double WallCm; double Way; };
+		TArray<FMeet> Meets;
 		// (Places out from the river cells on the ranges, a kilometre and a half to six kilometres, on eight bearings: the first on
 		// a wall 100 m and more high, whose way up is clear, for each cell.)
 		int32 RiverCells = 0, Over100 = 0, Over300 = 0;
@@ -1482,11 +1486,90 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 			}
 			SlonkTerrain::GMountainTune = MtnWas;
 			SpreadOn.Add(Spread[0]); SpreadOff.Add(Spread[1]);
+			{
+				const double Hon = SlonkTerrain::SampleStructure(WetV, D, 1000.0).HeightCm;
+				SlonkTerrain::GMountainTune = NoWalls;
+				const double Hoff = SlonkTerrain::SampleStructure(WetV, D, 1000.0).HeightCm;
+				SlonkTerrain::GMountainTune = MtnWas;
+				MovedWall.Add(FMath::Abs(Hon - Hoff) / (MtnWas.WallAmp * Lw.WallCm));
+			}
 			// (The first few, for the lab's focus places.)
 			if (Walls <= 6) { UE_LOG(LogTemp, Display, TEXT("WALL-PLACE dir:%.6f,%.6f,%.6f: a wall of %.0f m, spread %.1f m with its gullies, %.1f m without"), D.X, D.Y, D.Z, Lw.WallCm / 100.0, Spread[0], Spread[1]); }
 			if (Spread[1] < 5.0) { ++Planes; PlanesWorn += Spread[0] >= 2.0 * Spread[1] ? 1 : 0; }
 		}
 		SlonkTerrain::GMountainTune = MtnWas;
+		// (Where they meet: out from the river cells on the ranges on eight bearings, 250 m at a time to 6 km, where the way
+		// up turns back between two steps, halved down to a few centimetres; dry.)
+		for (int64 Kc = 0; Kc < NC * 4 && Meets.Num() < 60; ++Kc)
+		{
+			const int32 C = Scatter(Kc * 23 + 5);
+			if (!M->IsRiver(C)) { continue; }
+			const FVector D0 = M->CellDir(C / (N * N), C % N, (C % (N * N)) / N);
+			if (FMath::Abs(D0.Z) > 0.75 || SlonkTerrain::SampleStructure(Dry, D0, 2.0e4).Mountain < 0.05f) { continue; }
+			const FVector F1 = FVector::CrossProduct(FMath::Abs(D0.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector, D0).GetSafeNormal(), F2 = FVector::CrossProduct(D0, F1);
+			auto WayUp = [&](const FVector& Dt, float& WallCm)
+			{
+				const FLandWater L = M->WaterAt(Dt, 0.0, SlonkTerrain::SampleStructure(Dry, Dt, 0.0).HeightCm);
+				WallCm = L.WallCm;
+				return (FVector)L.WallAway - Dt * FVector::DotProduct((FVector)L.WallAway, Dt);
+			};
+			for (int32 Bb = 0; Bb < 8 && Meets.Num() < 60; ++Bb)
+			{
+				const double Th = Bb * UE_DOUBLE_PI / 4.0;
+				const FVector Way = F1 * FMath::Cos(Th) + F2 * FMath::Sin(Th);
+				auto At = [&](double Cm) { return (D0 + Way * (Cm / P.RadiusCm)).GetSafeNormal(); };
+				float Wc = 0.f;
+				FVector Prev = WayUp(At(2.5e4), Wc);
+				for (int32 Step = 2; Step <= 24; ++Step)
+				{
+					const FVector Here = WayUp(At(Step * 2.5e4), Wc);
+					if (Prev.Size() > 0.05 && Here.Size() > 0.05 && FVector::DotProduct(Prev, Here) < 0.0)
+					{
+						double Lo = (Step - 1) * 2.5e4, Hi = Step * 2.5e4;
+						for (int32 It = 0; It < 14; ++It)
+						{
+							const double Mid = 0.5 * (Lo + Hi);
+							(FVector::DotProduct(WayUp(At(Mid), Wc), Prev) > 0.0 ? Lo : Hi) = Mid;
+						}
+						const FVector Dm = At(0.5 * (Lo + Hi));
+						const FVector Um = WayUp(Dm, Wc);
+						if (!SlonkTerrain::SampleStructure(WetV, Dm, 0.0).bWater) { Meets.Add({ Dm, (double)Wc, Um.Size() }); }
+						break;
+					}
+					Prev = Here;
+				}
+			}
+		}
+		// (There, the wall's height, how far the gullies move the land where the ways all but cancel (the way up under 0.15,
+		// against a reach's 0.35), and its turn between 10 m steps along two lines 1 km across it, with them and without.)
+		TArray<double> MovedMeet, MeetWall, MeetOn, MeetOff;
+		int32 Cancel = 0;
+		for (const FMeet& Mt : Meets)
+		{
+			const FVector D = Mt.D;
+			const FVector F1 = FVector::CrossProduct(FMath::Abs(D.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector, D).GetSafeNormal(), F2 = FVector::CrossProduct(D, F1);
+			double H[2] = { 0.0, 0.0 };
+			for (int32 Pass = 0; Pass < 2; ++Pass)
+			{
+				SlonkTerrain::GMountainTune = Pass == 0 ? MtnWas : NoWalls;
+				H[Pass] = SlonkTerrain::SampleStructure(WetV, D, 1000.0).HeightCm;
+				for (const FVector& Way : { F1, F2 })
+				{
+					double Hp = 0.0, Hpp = 0.0; int32 Run = 0;
+					for (int32 q = -50; q <= 50; ++q)
+					{
+						const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(WetV, (D + Way * (q * 1000.0 / P.RadiusCm)).GetSafeNormal(), 1000.0);
+						if (S.bWater) { Run = 0; continue; }
+						if (++Run >= 3) { (Pass == 0 ? MeetOn : MeetOff).Add(FMath::Abs(S.HeightCm - 2.0 * Hp + Hpp) / 100.0); }
+						Hpp = Hp; Hp = S.HeightCm;
+					}
+				}
+			}
+			SlonkTerrain::GMountainTune = MtnWas;
+			MeetWall.Add(Mt.WallCm / 100.0);
+			if (Mt.Way < 0.15) { ++Cancel; MovedMeet.Add(FMath::Abs(H[0] - H[1]) / 100.0); }
+		}
+		MovedWall.Sort(); MovedMeet.Sort(); MeetWall.Sort(); MeetOn.Sort(); MeetOff.Sort();
 		SpreadOn.Sort(); SpreadOff.Sort(); TurnOn.Sort(); TurnOff.Sort();
 		auto Ct = [](const TArray<double>& V, double Q) { return V.Num() ? V[FMath::Clamp((int32)(Q * V.Num()), 0, V.Num() - 1)] : 0.0; };
 		AddInfo(FString::Printf(TEXT("the valleys' walls in the ranges: about %d river cells, %d places out from them on a wall 100 m and more high (%d of 300 m and more, the highest %.0f m)"), RiverCells, Over100, Over300, Highest / 100.0));
@@ -1495,6 +1578,12 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("walls on the ranges found"), Walls >= 40);
 		TestTrue(TEXT("the valleys' walls worn by their own gullies"), Ct(SpreadOn, 0.5) >= 1.5 * Ct(SpreadOff, 0.5) && PlanesWorn * 4 >= Planes * 3);
 		TestTrue(TEXT("no knife-edge down the walls"), TurnOn.Num() > 1000 && (TurnOn.Num() ? TurnOn.Last() : 0.0) <= 1.5 * (TurnOff.Num() ? TurnOff.Last() : 0.0) + 5.0 && Ct(TurnOn, 0.999) <= 1.5 * Ct(TurnOff, 0.999) + 1.0);
+		AddInfo(FString::Printf(TEXT("where the way up the walls turns back, at %d places: the wall %.1f / %.1f m high (median / most; the gullies %.0f%% of its height on the walls, median); at the %d where the ways all but cancel the gullies move the land %.2f / %.2f m (median / most: the way up read here from the land's ground without them, the terrain's from its own); and it turns between 10 m steps across them %.2f / %.2f m with them, %.2f / %.2f without (99.9th / most)"),
+			Meets.Num(), Ct(MeetWall, 0.5), MeetWall.Num() ? MeetWall.Last() : 0.0, 100.0 * MtnWas.WallAmp * Ct(MovedWall, 0.5), Cancel, Ct(MovedMeet, 0.5), MovedMeet.Num() ? MovedMeet.Last() : 0.0,
+			Ct(MeetOn, 0.999), MeetOn.Num() ? MeetOn.Last() : 0.0, Ct(MeetOff, 0.999), MeetOff.Num() ? MeetOff.Last() : 0.0));
+		TestTrue(TEXT("places where the way up the walls turns back found"), Meets.Num() >= 30);
+		TestTrue(TEXT("the walls' gullies all but gone where the ways up them cancel"), Cancel >= 10 && Ct(MovedMeet, 0.5) <= 0.5);
+		TestTrue(TEXT("no knife-edge where the way up the walls turns back"), MeetOn.Num() > 500 && MeetOn.Last() <= 1.5 * MeetOff.Last() + 5.0 && Ct(MeetOn, 0.999) <= 1.5 * Ct(MeetOff, 0.999) + 1.0);
 	}
 
 	// ---- the land eroded finer than the model's cells, in tiles (FLandDetailTiles): a tile made twice the same; no step where
