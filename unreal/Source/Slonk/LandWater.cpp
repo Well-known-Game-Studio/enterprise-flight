@@ -1457,9 +1457,16 @@ double FLandModel::LakeMaskAt(const FVector& DirIn, double* OutLevelCm, double* 
 	return Mask;
 }
 
-double FLandModel::ClosedBasinNearAt(const FVector& DirIn, double& OutLevelCm) const
+double FLandModel::ClosedBasinNearAt(const FVector& DirIn, double GroundCm, double& OutLevelCm) const
 {
 	OutLevelCm = 0.0;
+	// (Each basin about by the salt it leaves here: its nearness, and how far over its level the ground is.)
+	double BestSalt = -1.0;
+	auto Consider = [&](double W, double LevelCm, double& InOutBest)
+	{
+		const double Salt = W * BasinSaltOver(GroundCm - LevelCm);
+		if (W > 0.0 && (Salt > BestSalt || (Salt == BestSalt && W > InOutBest))) { BestSalt = Salt; InOutBest = W; OutLevelCm = LevelCm; }
+	};
 	if (WaterNear.Num() != Delta.Num() || Surface.Num() != Delta.Num() || !IsValid()) { return 0.0; }
 	int32 F = 0; double U = 0.0, V = 0.0;
 	SlonkTerrain::FaceUV(DirIn.GetSafeNormal(), F, U, V);
@@ -1475,7 +1482,7 @@ double FLandModel::ClosedBasinNearAt(const FVector& DirIn, double& OutLevelCm) c
 			const int32 C = CellOff(F, Xc + di, Yc + dj);
 			if (C < 0 || !LakeKind.IsValidIndex(C) || LakeKind[C] == 0) { continue; }
 			const double W = 1.0 - FMath::SmoothStep(0.5, 1.5, FMath::Sqrt(FMath::Square(Xc + di - X) + FMath::Square(Yc + dj - Y)));
-			if (W > Best) { Best = W; OutLevelCm = Surface[C]; }
+			Consider(W, Surface[C], Best);
 		}
 		return Best;
 	}
@@ -1501,7 +1508,7 @@ double FLandModel::ClosedBasinNearAt(const FVector& DirIn, double& OutLevelCm) c
 		uint8 Kind = 0;
 		if (C < 0 || !ShoreWet(C, Sj * S + Si, &Lv, &Kind) || Kind == 0) { continue; }
 		const double W = 1.0 - FMath::SmoothStep(1.0, 3.0, FMath::Sqrt(FMath::Square(Xi + a - Xs) + FMath::Square(Yi + b - Ys)));
-		if (W > Best) { Best = W; OutLevelCm = Lv; }
+		Consider(W, Lv, Best);
 	}
 	return Best;
 }
@@ -1600,7 +1607,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 	// mask, which gives out at its outline, said nothing of the ground just past its crust.)
 	{
 		double ClosedLevel = 0.0;
-		const double ClosedNear = ClosedBasinNearAt(Dir, ClosedLevel);
+		const double ClosedNear = ClosedBasinNearAt(Dir, G, ClosedLevel);
 		if (ClosedNear > 0.0) { W.BasinNear = (float)ClosedNear; W.BasinLevelCm = ClosedLevel; }
 	}
 	// (The land itself, its rim raised, before any river's valley: a lake's water stands only where it lies under the

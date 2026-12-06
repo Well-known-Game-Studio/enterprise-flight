@@ -447,8 +447,13 @@ struct SLONK_API FLandModel
 	double LakeMaskAt(const FVector& Dir, double* OutLevelCm = nullptr, double* OutSeaShare = nullptr, double* OutPanShare = nullptr, double* OutSaltLakeShare = nullptr) const;
 	/** How near a closed basin's water (a salt lake's, a salt pan's) a direction lies, 0..1: whole within a step of its shore's
 	 *  points (ShoreSub to a cell's edge), none past three; and that basin's level. Without shores, of the lake cells about
-	 *  it, whole within a cell of their middles, none past two. Quick where none is about. */
-	double ClosedBasinNearAt(const FVector& Dir, double& OutLevelCm) const;
+	 *  it, whole within a cell of their middles, none past two. Quick where none is about. Of two basins about at different
+	 *  levels, the one whose salt reaches furthest up the ground there (GroundCm: its height, as near as the model reads
+	 *  it): the nearer may be the lower, its salt given out at this height, where the higher's still lies. */
+	double ClosedBasinNearAt(const FVector& Dir, double GroundCm, double& OutLevelCm) const;
+	/** How salt a closed basin leaves the ground over its level (by its nearness, BasinNear): all of it to 4 m over, none
+	 *  past 12 m. */
+	static double BasinSaltOver(double OverCm) { return 1.0 - FMath::SmoothStep(400.0, 1200.0, OverCm); }
 };
 
 /** How a world's land is worn (SlonkLand::Erode). */
