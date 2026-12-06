@@ -78,14 +78,16 @@ float3 nh = r0 > 1.0e-6 ? ro / r0 : float3(0.0, 0.0, 1.0);
 float3 rd = normalize(-CamVec);
 """ + FRAME + r"""
 // (The camera outside the mouth on its side: past any cylinder.)
-SlonkWhFates(GHTable, GHTableSampler, FTable, FTableSampler, 1.0e9, rc, HalfA, cosChi, sinChi, fpPix, psi1, s1, psi2, s2, w2);
+SlonkWhFates(GHTable, GHTableSampler, FTable, FTableSampler, 1.0e9, rc, HalfA, HTailPow, cosChi, sinChi, fpPix, psi1, s1, psi2, s2, w2);
 float B = rc * sinChi;
 float w = smoothstep(Rl * 0.97, Rl * 0.55, B);
 // This side's light eased back to its own toward the rim; how much sky each way's pixel spans where its light comes from.
 float3 E1 = normalize(lerp(rd, cos(psi1) * nh + sin(psi1) * t, w));
 float3 E2 = cos(psi2) * nh + sin(psi2) * t;
-float fp1 = max(fpPix, max(length(ddx(E1)), length(ddy(E1))));
-float fp2 = max(fpPix, max(length(ddx(E2)), length(ddy(E2))));
+// (And how fast each way's sweep runs across the pixel, unwrapped: where rays wind round the throat many times a pixel,
+// their directions repeat while the sky they span is all of it, so the pixel takes its mean.)
+float fp1 = max(fpPix, max(max(length(ddx(E1)), length(ddy(E1))), w * max(abs(ddx(psi1)), abs(ddy(psi1)))));
+float fp2 = max(fpPix, max(max(length(ddx(E2)), length(ddy(E2))), max(abs(ddx(psi2)), abs(ddy(psi2)))));
 """ + SKIES.replace("LENS_SCREEN", r"""// (Without a near cube, this side's light from the screen where it comes from, unless something nearer than the
     // mouth is drawn there.)
     if (TestSky < 0.5 && NearCubeOn < 0.5 && NearDebug < 0.5)
@@ -114,11 +116,13 @@ float3 nh = normalize(CamRadial);
 float L = CamL;
 float rc = SlonkWhR(L, HalfA, LensM);
 """ + FRAME + r"""
-SlonkWhFates(GHTable, GHTableSampler, FTable, FTableSampler, L, rc, HalfA, cosChi, sinChi, fpPix, psi1, s1, psi2, s2, w2);
+SlonkWhFates(GHTable, GHTableSampler, FTable, FTableSampler, L, rc, HalfA, HTailPow, cosChi, sinChi, fpPix, psi1, s1, psi2, s2, w2);
 float3 E1 = cos(psi1) * nh + sin(psi1) * t;
 float3 E2 = cos(psi2) * nh + sin(psi2) * t;
-float fp1 = max(fpPix, max(length(ddx(E1)), length(ddy(E1))));
-float fp2 = max(fpPix, max(length(ddx(E2)), length(ddy(E2))));
+// (And how fast each way's sweep runs across the pixel, unwrapped: in the band at 90 degrees inside the cylinder the rays
+// wind round it many times a pixel, their directions repeating while the sky they span is all of it.)
+float fp1 = max(fpPix, max(max(length(ddx(E1)), length(ddy(E1))), max(abs(ddx(psi1)), abs(ddy(psi1)))));
+float fp2 = max(fpPix, max(max(length(ddx(E2)), length(ddy(E2))), max(abs(ddx(psi2)), abs(ddy(psi2)))));
 """ + SKIES.replace("LENS_SCREEN", "") + r"""
 // The ship's own hull and bridge, near the camera, stay as drawn.
 float hull = 1.0 - smoothstep(HullNear, HullFar, SD);
@@ -127,7 +131,7 @@ return lerp(col, SC, hull);
 
 SKY_INPUTS = ["GHTable", "FTable", "BrightTable", "BrightCount", "FarRow0", "FarRow1", "FarRow2", "FarSeed", "FarCentre", "FarBulge", "StarFade",
               "TestSky", "TestGain", "NearCube", "NearCubeOn", "NearCubeTexel", "NearBrightTable", "NearBrightCount", "NearDebug",
-              "FarCube", "FarCubeOn", "FarCubeTexel", "HalfA"]
+              "FarCube", "FarCubeOn", "FarCubeTexel", "HalfA", "HTailPow"]
 LENS_INPUTS = ["SC", "SD", "Cam", "WP", "Centre", "CamVec", "RelCam", "LensRadius"] + SKY_INPUTS
 PP_INPUTS = ["SC", "SD", "CamVec", "CamRadial", "CamL", "LensM", "HullNear", "HullFar"] + SKY_INPUTS
 
@@ -143,7 +147,7 @@ def wire_sky(g, e):
         g.c(cube, e, name)
     for name, v in (("BrightCount", 0.0), ("FarSeed", 0.0), ("FarBulge", 1.0), ("StarFade", 1.0), ("TestSky", 0.0), ("TestGain", 40.0),
                     ("NearCubeOn", 0.0), ("NearCubeTexel", 0.003), ("NearBrightCount", 0.0), ("NearDebug", 0.0), ("FarCubeOn", 0.0), ("FarCubeTexel", 0.003),
-                    ("HalfA", 0.005)):
+                    ("HalfA", 0.005), ("HTailPow", 1.0)):
         g.c(g.scalar(name, v), e, name)
     for name, v in (("FarRow0", (1.0, 0.0, 0.0)), ("FarRow1", (0.0, 1.0, 0.0)), ("FarRow2", (0.0, 0.0, 1.0)), ("FarCentre", (-0.054878, -0.873438, -0.48387))):
         p = g.vec(name, v)

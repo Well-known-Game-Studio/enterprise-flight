@@ -2686,6 +2686,10 @@ void AStarshipPawn::ProcessDebugCommand()
 		{
 			for (AWormholeMouth* M : Mouths) { M->bTestSky = ArgStr(2) == TEXT("test"); }
 		}
+		else if (Sub == TEXT("ride") && MouthA && !MouthA->CanRide())
+		{
+			UE_LOG(LogTemp, Warning, TEXT("Wormhole ride: no view from inside (M_PP_Wormhole was not found)"));
+		}
 		else if (Sub == TEXT("ride") && MouthA)
 		{
 			// wormhole ride <L> | ride <L from> <L to> <seconds> | ride off: the view from inside (stage 3, nothing moves):

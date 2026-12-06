@@ -21,13 +21,14 @@ float SlonkWhG(Texture2D T, SamplerState S, float oneMinusB)
     float u = 1.0 - log(max(oneMinusB, 1.0e-12)) / -16.11809565;
     return Texture2DSampleLevel(T, S, float2(SlonkWhTexU(u, 1024.0), 0.25), 0).r;
 }
-// H, turned back, by B - 1 (log-spaced from 1e-7 to 80); past the table what is left of the bending falls as 1 / B.
-float SlonkWhH(Texture2D T, SamplerState S, float bMinusOne, float b)
+// H, turned back, by B - 1 (log-spaced from 1e-7 to 80); past the table what is left of the bending falls as B to the
+// tail's power (1 for a lensing mass's, Dneg; 2 for Ellis's: FWormholeTables::HTailPower).
+float SlonkWhH(Texture2D T, SamplerState S, float bMinusOne, float b, float tailPow)
 {
     if (b > 81.0)
     {
         float last = Texture2DSampleLevel(T, S, float2(SlonkWhTexU(1.0, 1024.0), 0.75), 0).r;
-        return 3.14159265 + (last - 3.14159265) * 81.0 / b;
+        return 3.14159265 + (last - 3.14159265) * pow(81.0 / b, tailPow);
     }
     float u = (log(max(bMinusOne, 1.0e-12)) + 16.11809565) / (4.38202663 + 16.11809565);
     return Texture2DSampleLevel(T, S, float2(SlonkWhTexU(u, 1024.0), 0.75), 0).r;
@@ -40,7 +41,7 @@ float SlonkWhF(Texture2D T, SamplerState S, float sigma, float zeta)
     return Texture2DSampleLevel(T, S, float2(SlonkWhTexU(us, 64.0), SlonkWhTexU(uz, 64.0)), 0).r;
 }
 // The far stars, nebulae and planets as the distant-star sprites draw them (M_StarGlow's far look, without its rays):
-// a limb-darkened disc, and a halo out to the glow's radius.
+// a disc darkened toward its limb by the thing's own coefficient (its fourth texel), and a halo out to the glow's radius.
 float3 SlonkWhBright(Texture2D T, SamplerState S, float3 d, float count)
 {
     float3 col = float3(0.0, 0.0, 0.0);
@@ -48,8 +49,8 @@ float3 SlonkWhBright(Texture2D T, SamplerState S, float3 d, float count)
     {
         if ((float)i >= count) { break; }
         float x0 = ((float)i + 0.5) / 64.0;
-        float4 a = Texture2DSampleLevel(T, S, float2(x0, 0.5 / 3.0), 0);
-        float4 b = Texture2DSampleLevel(T, S, float2(x0, 1.5 / 3.0), 0);
+        float4 a = Texture2DSampleLevel(T, S, float2(x0, 0.5 / 4.0), 0);
+        float4 b = Texture2DSampleLevel(T, S, float2(x0, 1.5 / 4.0), 0);
         float ang = 2.0 * asin(saturate(length(d - a.xyz) * 0.5));
         float disc = a.w, glow = b.w;
         if (ang >= glow) { continue; }
@@ -57,11 +58,12 @@ float3 SlonkWhBright(Texture2D T, SamplerState S, float3 d, float count)
         {
             float k = ang / max(disc, 1.0e-9);
             float mu = sqrt(saturate(1.0 - k * k));
-            col += b.rgb * (1.0 - 0.6 * (1.0 - mu));
+            float limb = Texture2DSampleLevel(T, S, float2(x0, 3.5 / 4.0), 0).r;
+            col += b.rgb * (1.0 - limb * (1.0 - mu));
         }
         else
         {
-            float4 c = Texture2DSampleLevel(T, S, float2(x0, 2.5 / 3.0), 0);
+            float4 c = Texture2DSampleLevel(T, S, float2(x0, 2.5 / 4.0), 0);
             float x = saturate((ang - disc) / max(glow - disc, 1.0e-9));
             float halo = pow(1.0 - x, 3.0) * (0.35 + 0.65 * exp(-x * c.w * 2.0));
             col += c.rgb * halo;
@@ -137,7 +139,10 @@ float SlonkWhR(float L, float HalfA, float M)
 //     shared by how much of the pixel lies within the throat's radius.
 //   Inside: the first out of the end L grows toward, the second out of the other, shared across the band where the
 //     ray runs along the cylinder.
-void SlonkWhFates(Texture2D GH, SamplerState GHS, Texture2D FT, SamplerState FTS, float L, float Rc, float HalfA,
+// The second way's share of the pixel (w2) is by how far inside the cone of the rays that take it its direction lies,
+// in footprints: about the way to the throat, asin(1 / r) wide outside the cylinder; a hemisphere along it (and at its
+// ends, where r = 1 and the two agree), so the share runs on smoothly as the camera passes out of the cylinder.
+void SlonkWhFates(Texture2D GH, SamplerState GHS, Texture2D FT, SamplerState FTS, float L, float Rc, float HalfA, float HTailPow,
                   float cosChi, float sinChi, float fpPix, out float psi1, out float s1, out float psi2, out float s2, out float w2)
 {
     if (abs(L) >= HalfA)
@@ -147,11 +152,12 @@ void SlonkWhFates(Texture2D GH, SamplerState GHS, Texture2D FT, SamplerState FTS
         float rc = max(Rc, 1.0);
         float B = rc * sinChi;
         float Fo = SlonkWhF(FT, FTS, sinChi, 1.0 / rc);
-        psi1 = away >= 0.0 ? Fo : SlonkWhH(GH, GHS, max(B - 1.0, 1.0e-7), max(B, 1.0 + 1.0e-7)) - Fo;
+        psi1 = away >= 0.0 ? Fo : SlonkWhH(GH, GHS, max(B - 1.0, 1.0e-7), max(B, 1.0 + 1.0e-7), HTailPow) - Fo;
         s1 = S0;
         psi2 = SlonkWhG(GH, GHS, max(1.0 - B, 1.0e-7)) - Fo;
         s2 = -S0;
-        w2 = away < 0.0 ? saturate(0.5 + (1.0 - B) / max(rc * abs(cosChi) * fpPix, 1.0e-7)) : 0.0;
+        float cone = asin(saturate(1.0 / rc));
+        w2 = saturate(0.5 + (cone - acos(clamp(-away, -1.0, 1.0))) / max(fpPix, 1.0e-7));
     }
     else
     {
@@ -163,7 +169,7 @@ void SlonkWhFates(Texture2D GH, SamplerState GHS, Texture2D FT, SamplerState FTS
         s1 = 1.0;
         psi2 = min((HalfA + L) * tanChi, 1.0e4) + Fe;
         s2 = -1.0;
-        w2 = saturate(0.5 - cosChi / max(fpPix, 1.0e-6));
+        w2 = saturate(0.5 + (1.57079633 - acos(clamp(-cosChi, -1.0, 1.0))) / max(fpPix, 1.0e-7));
     }
 }
 

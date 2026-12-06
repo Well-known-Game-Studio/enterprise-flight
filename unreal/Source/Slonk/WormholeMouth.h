@@ -93,6 +93,8 @@ public:
 	void StartRide(double FromL, double ToL, double Seconds);
 	void StopRide();
 	bool IsRiding() const { return bRiding; }
+	/** Whether the view from inside can be drawn (M_PP_Wormhole was found). */
+	bool CanRide() const { return PPMID != nullptr && InsideView != nullptr; }
 	double GetRideL() const { return RideL; }
 
 	/** One line about this mouth: shape, size, where the twin is, the camera's distance. */

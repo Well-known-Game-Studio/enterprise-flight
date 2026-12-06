@@ -134,9 +134,9 @@ void AWormholeMouth::MakeTables()
 	GHTex = WhMakeFloatTexture(FWormholeTables::N1, 2, false, GH.GetData(), TEXT("WormholeGH"));
 	FTex = WhMakeFloatTexture(FWormholeTables::NS, FWormholeTables::NZ, false, Tables->F.GetData(), TEXT("WormholeF"));
 	TArray<FLinearColor> Empty;
-	Empty.SetNumZeroed(MaxBright * 3);
-	BrightTex = WhMakeFloatTexture(MaxBright, 3, true, Empty.GetData(), TEXT("WormholeBright"));
-	NearBrightTex = WhMakeFloatTexture(MaxBright, 3, true, Empty.GetData(), TEXT("WormholeNearBright"));
+	Empty.SetNumZeroed(MaxBright * 4);
+	BrightTex = WhMakeFloatTexture(MaxBright, 4, true, Empty.GetData(), TEXT("WormholeBright"));
+	NearBrightTex = WhMakeFloatTexture(MaxBright, 4, true, Empty.GetData(), TEXT("WormholeNearBright"));
 	UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Slonk/Materials/M_Wormhole.M_Wormhole"));
 	if (!Mat)
 	{
@@ -159,6 +159,8 @@ void AWormholeMouth::MakeTables()
 		InsideView->RegisterComponent();
 	}
 	SetScalarAll(TEXT("HalfA"), (float)Shape.HalfLength());
+	// (How H's bending falls off past its table: as the tables were built for this shape.)
+	SetScalarAll(TEXT("HTailPow"), (float)Tables->HTailPower);
 	SetScalarAll(TEXT("LensM"), Shape.Shape == EWormholeShape::Ellis ? -1.f : (float)Shape.M);
 	SetTextureAll(TEXT("GHTable"), GHTex);
 	SetTextureAll(TEXT("FTable"), FTex);
@@ -260,7 +262,7 @@ int32 AWormholeMouth::PackBright(TArray<FDistantLook>& Looks, UTexture2D* Tex, c
 	// Three texels each: its bearing and the disc's angular radius; the disc's light and the glow's angular radius; the
 	// glow's light and its falloff.
 	TSharedRef<TArray<FLinearColor>, ESPMode::ThreadSafe> Px = MakeShared<TArray<FLinearColor>, ESPMode::ThreadSafe>();
-	Px->SetNumZeroed(MaxBright * 3);
+	Px->SetNumZeroed(MaxBright * 4);
 	for (int32 I = 0; I < Looks.Num(); ++I)
 	{
 		const FDistantLook& L = Looks[I];
@@ -271,8 +273,10 @@ int32 AWormholeMouth::PackBright(TArray<FDistantLook>& Looks, UTexture2D* Tex, c
 		(*Px)[MaxBright + I] = FLinearColor(DC.R, DC.G, DC.B, (float)Glow);
 		const FLinearColor GC = L.CoronaColor * L.Intensity;
 		(*Px)[2 * MaxBright + I] = FLinearColor(GC.R, GC.G, GC.B, L.Falloff);
+		// (And how much its disc darkens to its limb, its own, as M_StarGlow draws it.)
+		(*Px)[3 * MaxBright + I] = FLinearColor(L.DiscLimbDarkening, 0.f, 0.f, 0.f);
 	}
-	FUpdateTextureRegion2D* Region = new FUpdateTextureRegion2D(0, 0, 0, 0, MaxBright, 3);
+	FUpdateTextureRegion2D* Region = new FUpdateTextureRegion2D(0, 0, 0, 0, MaxBright, 4);
 	Tex->UpdateTextureRegions(0, 1, Region, MaxBright * sizeof(FLinearColor), sizeof(FLinearColor), (uint8*)Px->GetData(),
 		[Px](uint8*, const FUpdateTextureRegion2D* R) { delete R; });
 	return Looks.Num();
@@ -513,8 +517,10 @@ void AWormholeMouth::Tick(float DeltaSeconds)
 	}
 	// The inside view draws over all the lens would, so the lens is left out while riding.
 	if (LensMID) { Lens->SetVisibility(!bRiding); }
-	UpdateNearCapture(DeltaSeconds, RelCam.Size());
-	UpdateFarStage(DeltaSeconds, RelCam.Size());
+	// (Riding, the view is from inside however far the camera truly is: the captures are kept up for it.)
+	const double CapRadii = bRiding ? 0.0 : RelCam.Size();
+	UpdateNearCapture(DeltaSeconds, CapRadii);
+	UpdateFarStage(DeltaSeconds, CapRadii);
 	BrightTimer -= DeltaSeconds;
 	if (BrightTimer <= 0.f)
 	{
