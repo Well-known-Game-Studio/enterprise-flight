@@ -43,6 +43,23 @@ static TAutoConsoleVariable<int32> CVarTerrainLogFlips(TEXT("slonk.Terrain.LogFl
 static TAutoConsoleVariable<int32> CVarTerrainSolidDiff(TEXT("slonk.Terrain.SolidDiff"), 1,
 	TEXT("The rocks and trunks the crew's boots meet, kept up by difference (1, the default: only what came into reach or left it is added or removed) or made all anew at each change (0)"));
 
+// How the chunks' builds are scheduled (docs/perf: each was measured against the one before by the terrain benchmark).
+static TAutoConsoleVariable<int32> CVarTerrainBuilds(TEXT("slonk.Terrain.Builds"), 0,
+	TEXT("Chunk builds in flight at once: 0 (the default) by the machine's worker threads, or that many"));
+static TAutoConsoleVariable<int32> CVarTerrainBuildOrder(TEXT("slonk.Terrain.BuildOrder"), 1,
+	TEXT("Which chunk builds go first: 1 (the default) the ground with nothing drawn yet, then by distance in the chunk's own size, what is behind the camera later; 0 the nearest first"));
+static TAutoConsoleVariable<int32> CVarTerrainBuildPriority(TEXT("slonk.Terrain.BuildPriority"), 1,
+	TEXT("The chunk builds' task priority: 1 (the default) background, behind the frame's own work; 0 normal"));
+static TAutoConsoleVariable<int32> CVarTerrainCoarseSlope(TEXT("slonk.Terrain.CoarseSlope"), 8,
+	TEXT("Chunks whose cells are at least this many of the refinement's slope steps wide take their slope over their own cell (8, the default: on an Earth the 5 km chunks; 0: every level by the one step). Chunks built after a change take it."));
+static TAutoConsoleVariable<int32> CVarTerrainLookAhead(TEXT("slonk.Terrain.LookAhead"), 1,
+	TEXT("Build the ground ahead of a ship in flight before it gets there (1, the default), or only what the view needs now (0)"));
+// How the chunks are drawn.
+static TAutoConsoleVariable<int32> CVarTerrainStaticDraw(TEXT("slonk.Terrain.StaticDraw"), 1,
+	TEXT("Draw the chunks on the engine's static path, their draw commands kept from frame to frame (1, the default: a chunk's mesh never changes once it is set), or the dynamic path, made again every frame for every view (0). Chunks built after a change take it."));
+static TAutoConsoleVariable<float> CVarTerrainRayTraceKm(TEXT("slonk.Terrain.RayTraceKm"), 0.f,
+	TEXT("Chunks with edges longer than this (km) are left out of the ray-traced scene (0, the default: none left out). Chunks built after a change take it."));
+
 using namespace UE::Geometry;
 
 namespace
@@ -1266,12 +1283,16 @@ void UPlanetTerrainComponent::Select(FNode& N, const FVector& CamLocal, double C
 	const double Dist = FMath::Max(FMath::Min(FVector::Dist(CamLocal, NodeAt), FVector::Dist(PawnLocal, NodeAt)) - N.EdgeCm * 0.75, 0.0);
 	const double CellCm = N.EdgeCm / FMath::Max(GridSteps, 1);
 	const bool bWantSplit = N.Depth < MaxDepth && CellCm > MinCellCm && Dist < SplitFactor * N.EdgeCm * (N.bSplitShown ? SplitHysteresis : 1.f);
+	// (Which build goes first: by distance alone, nearest first (slonk.Terrain.BuildOrder 0), or by BuildOrder, where the ground
+	// with nothing drawn on it yet goes before everything.)
+	const bool bByOrder = CVarTerrainBuildOrder.GetValueOnGameThread() != 0;
+	constexpr double FirstOfAll = -1.0e3;
 	if (bWantSplit)
 	{
 		MakeChildren(N);
 		for (int32 i = 0; i < 4; ++i)
 		{
-			RequestBuild(*N.Children[i], FMath::Min(FVector::Dist(CamLocal, N.Children[i]->Origin), FVector::Dist(PawnLocal, N.Children[i]->Origin)));
+			RequestBuild(*N.Children[i], bByOrder ? BuildOrder(*N.Children[i], CamLocal) : FMath::Min(FVector::Dist(CamLocal, N.Children[i]->Origin), FVector::Dist(PawnLocal, N.Children[i]->Origin)));
 		}
 		if (AllChildrenReady(N))
 		{
@@ -1283,7 +1304,7 @@ void UPlanetTerrainComponent::Select(FNode& N, const FVector& CamLocal, double C
 		// Children still cooking: keep this level on screen (build it too if it never was). Drawn coarser than wanted only
 		// where it has a mesh to draw.
 		if (N.Mesh) { ++DetailDebt; }
-		RequestBuild(N, Dist);
+		RequestBuild(N, bByOrder ? (N.bReady ? 0.0 : FirstOfAll) + BuildOrder(N, CamLocal) : Dist);
 		ShowNode(N, true);
 		// (Nothing to show here yet where it never was built.)
 		if (!N.bReady) { ++Uncovered; }
@@ -1298,7 +1319,6 @@ void UPlanetTerrainComponent::Select(FNode& N, const FVector& CamLocal, double C
 		FreeSubtree(N);
 		return;
 	}
-	RequestBuild(N, Dist);
 	// Until it lands, whatever the subtree currently shows stays as it is: the nodes it shows chosen by this update too,
 	// whether or not the terrain is shown (what GetChosenChunks draws from, as the screen does), and a place none of them
 	// covers counted as one with nothing to show.
@@ -1318,15 +1338,83 @@ void UPlanetTerrainComponent::Select(FNode& N, const FVector& CamLocal, double C
 	bool bCovered = true;
 	for (int32 i = 0; i < 4; ++i) { bCovered = (N.Children[i] ? Keep(*N.Children[i]) : false) && bCovered; }
 	if (!bCovered) { ++Uncovered; }
+	RequestBuild(N, bByOrder ? (bCovered ? 0.0 : FirstOfAll) + BuildOrder(N, CamLocal) : Dist);
+}
+
+double UPlanetTerrainComponent::BuildOrder(const FNode& N, const FVector& CamLocal) const
+{
+	// How far off it is in its own edges: what the eye sees of it coming in or going out at a level change, alike at every
+	// level (the nearest first starved the coarse chunks far off, which cover the most of the screen, for tens of seconds).
+	const FVector NodeAt = N.Origin + N.Centre * N.CentreHeightCm;
+	const double Reach = N.EdgeCm * 0.75;
+	const double ToCam = FVector::Dist(CamLocal, NodeAt);
+	double Order = FMath::Max(FMath::Min(ToCam, FVector::Dist(PawnLocal, NodeAt)) - Reach, 0.0) / FMath::Max(N.EdgeCm, 1.0);
+	// Wholly out of the camera's view (more than 65 degrees off where it looks, which takes in the corners of a wide screen):
+	// after what is in it, unless it is under the pawn.
+	if (!ViewFwdLocal.IsZero() && ToCam > Reach && FVector::Dist(PawnLocal, NodeAt) > Reach)
+	{
+		const double Off = FMath::Acos(FMath::Clamp(FVector::DotProduct(ViewFwdLocal, (NodeAt - CamLocal) / ToCam), -1.0, 1.0)) - FMath::Asin(FMath::Min(Reach / ToCam, 1.0));
+		if (Off > FMath::DegreesToRadians(65.0)) { Order = Order * 3.0 + 2.0; }
+	}
+	return Order;
+}
+
+int32 UPlanetTerrainComponent::BuildSlots() const
+{
+	const int32 Asked = CVarTerrainBuilds.GetValueOnGameThread();
+	if (Asked > 0) { return FMath::Clamp(Asked, 1, 64); }
+	// By the machine: half its task workers, the rest left to the frame (the render thread's visibility, the animals, the
+	// land's fine tiles), from 4 to 16.
+	return FMath::Clamp(FTaskGraphInterface::Get().GetNumWorkerThreads() / 2, 4, 16);
+}
+
+void UPlanetTerrainComponent::SetLookAhead(const TArray<FVector>& WorldPoints)
+{
+	LookAheadWorld = WorldPoints;
+}
+
+void UPlanetTerrainComponent::Prefetch(FNode& N, const FVector& AtLocal, int32 Behind)
+{
+	// (Not over the place's horizon, lowered by the relief, as Select's for the camera.)
+	const double AtDist = AtLocal.Size();
+	const double Rh = FMath::Max(Params.RadiusCm - Params.ReliefCm * 1.5, Params.RadiusCm * 0.9);
+	const double HorizonAng = AtDist > Rh ? FMath::Acos(Rh / AtDist) : 0.0;
+	const double Ang = FMath::Acos(FMath::Clamp(FVector::DotProduct(AtLocal / FMath::Max(AtDist, 1.0), N.Centre), -1.0, 1.0));
+	if (Ang - N.EdgeCm * 0.75 / Params.RadiusCm > HorizonAng) { return; }
+	N.LastWanted = Stamp;
+	const FVector NodeAt = N.Origin + N.Centre * N.CentreHeightCm;
+	const double Reach = N.EdgeCm * 0.75;
+	const double Dist = FMath::Max(FVector::Dist(AtLocal, NodeAt) - Reach, 0.0);
+	// Only the part of the tree about the place: what Select would choose for a pawn there, no further out than the split
+	// distance (beyond it the view's own choice covers the ground).
+	if (Dist >= SplitFactor * N.EdgeCm * SplitHysteresis) { return; }
+	const double CellCm = N.EdgeCm / FMath::Max(GridSteps, 1);
+	const bool bWantSplit = N.Depth < MaxDepth && CellCm > MinCellCm && Dist < SplitFactor * N.EdgeCm;
+	// (After what the view wants now: the nearer places along the way before the further ones.)
+	const double Order = 4.0 + 2.0 * Behind + Dist / FMath::Max(N.EdgeCm, 1.0);
+	if (!bWantSplit)
+	{
+		RequestBuild(N, Order);
+		return;
+	}
+	// A level the place wants finer: built too, so there is something to draw there whatever the view does meanwhile.
+	RequestBuild(N, Order);
+	MakeChildren(N);
+	for (int32 i = 0; i < 4; ++i) { Prefetch(*N.Children[i], AtLocal, Behind); }
 }
 
 void UPlanetTerrainComponent::LaunchBuilds()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Slonk_TerrainLaunchBuilds);
 	Requests.Sort([](const FRequest& A, const FRequest& B) { return A.Priority < B.Priority; });
+	const int32 Slots = BuildSlots();
+	static int32 SlotsLogged = -1;
+	if (Slots != SlotsLogged) { SlotsLogged = Slots; UE_LOG(LogTemp, Log, TEXT("PlanetTerrain: %d chunk builds at a time (%d task workers)"), Slots, FTaskGraphInterface::Get().GetNumWorkerThreads()); }
+	// (Behind the frame's own tasks on the workers, so a 300 ms build never holds up the frame's visibility or animation.)
+	const UE::Tasks::ETaskPriority TaskPriority = CVarTerrainBuildPriority.GetValueOnGameThread() != 0 ? UE::Tasks::ETaskPriority::BackgroundNormal : UE::Tasks::ETaskPriority::Normal;
 	for (const FRequest& R : Requests)
 	{
-		if (InFlight.Num() >= MaxConcurrentBuilds) { break; }
+		if (InFlight.Num() >= Slots) { break; }
 		FNode& N = *R.Node;
 		if (N.bReady || N.bBuilding) { continue; }
 		N.bBuilding = true;
@@ -1343,12 +1431,12 @@ void UPlanetTerrainComponent::LaunchBuilds()
 			Out->StartedAt = FPlatformTime::Seconds();
 			BuildChunk(P, Sc, Mo, Face, Depth, X, Y, Steps, *Out);
 			Out->BuildSec = FPlatformTime::Seconds() - Out->StartedAt;
-		});
+		}, TaskPriority);
 		InFlight.Add(&N);
 	}
 	if (Requests.Num() > 0 && InFlight.Num() == 0)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("PlanetTerrain: %d requests but nothing in flight (max %d)"), Requests.Num(), MaxConcurrentBuilds);
+		UE_LOG(LogTemp, Warning, TEXT("PlanetTerrain: %d requests but nothing in flight (max %d)"), Requests.Num(), Slots);
 	}
 	// (Waiting: the requests not launched, nor built already.)
 	PendingBuilds = 0;
@@ -1418,6 +1506,15 @@ void UPlanetTerrainComponent::ApplyResult(FNode& N)
 	}
 	UDynamicMeshComponent* C = N.Mesh;
 	C->SetVisibility(false);
+	// (How it is drawn, set before its mesh, so the proxy is made once: the static path, as its mesh never changes once set;
+	// and the ray-traced scene left to the nearer chunks where slonk.Terrain.RayTraceKm says.)
+	{
+		const EDynamicMeshDrawPath Path = CVarTerrainStaticDraw.GetValueOnGameThread() != 0 ? EDynamicMeshDrawPath::StaticDraw : EDynamicMeshDrawPath::DynamicDraw;
+		if (C->GetMeshDrawPath() != Path) { C->SetMeshDrawPath(Path); }
+		const float RtKm = CVarTerrainRayTraceKm.GetValueOnGameThread();
+		const bool bTrace = RtKm <= 0.f || N.EdgeCm <= RtKm * 1.0e5;
+		if (C->GetEnableRaytracing() != bTrace) { C->SetEnableRaytracing(bTrace); }
+	}
 	C->SetRelativeLocation(N.Result->Origin);
 	C->SetRelativeRotation(FRotator::ZeroRotator);
 	// (A bare sphere's material raises its relief by up to ReliefCm: the chunk's box is grown to hold it.)
@@ -1458,7 +1555,7 @@ void UPlanetTerrainComponent::ApplyResult(FNode& N)
 	N.bReady = true;
 }
 
-void UPlanetTerrainComponent::UpdateView(const FVector& ViewLocationWorld, const FVector& PawnLocationWorld)
+void UPlanetTerrainComponent::UpdateView(const FVector& ViewLocationWorld, const FVector& PawnLocationWorld, const FVector& ViewForwardWorld)
 {
 	if (!bConfigured) { return; }
 	TRACE_CPUPROFILER_EVENT_SCOPE(Slonk_TerrainUpdateView);
@@ -1494,6 +1591,12 @@ void UPlanetTerrainComponent::UpdateView(const FVector& ViewLocationWorld, const
 	// The chunks refine for the camera (what is seen) and for the pawn (what is stood on, a chase camera's length
 	// behind it): the split distance is the nearer of the two.
 	PawnLocal = GetComponentTransform().InverseTransformPositionNoScale(PawnLocationWorld);
+	ViewFwdLocal = ViewForwardWorld.IsNearlyZero() ? FVector::ZeroVector : GetComponentTransform().InverseTransformVectorNoScale(ViewForwardWorld).GetSafeNormal();
+	LookAheadLocal.Reset();
+	if (CVarTerrainLookAhead.GetValueOnGameThread() != 0)
+	{
+		for (const FVector& W : LookAheadWorld) { LookAheadLocal.Add(GetComponentTransform().InverseTransformPositionNoScale(W)); }
+	}
 	LastCamLocal = CamLocal;
 	const double CamDist = CamLocal.Size();
 	const FVector CamDir = CamDist > 1.0 ? CamLocal / CamDist : FVector::ZAxisVector;
@@ -1510,6 +1613,12 @@ void UPlanetTerrainComponent::UpdateView(const FVector& ViewLocationWorld, const
 		for (int32 F = 0; F < 6; ++F)
 		{
 			if (Roots[F]) { Select(*Roots[F], CamLocal, CamDist, CamDir, HorizonCos); }
+		}
+		// The ground ahead of a ship in flight, asked for after what the view needs now.
+		// (Every face the place is near: one by an edge or a corner wants its neighbours' ground too.)
+		for (int32 k = 0; k < LookAheadLocal.Num(); ++k)
+		{
+			for (int32 F = 0; F < 6; ++F) { if (Roots[F]) { Prefetch(*Roots[F], LookAheadLocal[k], k); } }
 		}
 	}
 	LaunchBuilds();
@@ -1848,6 +1957,53 @@ void UPlanetTerrainComponent::LogSteepest(const FVector& DirIn, double RadiusCm)
 		UE_LOG(LogTemp, Log, TEXT("Terrain steep:   at (%.2f, %.2f): slope %.2f (%.2f without the tiles, %.2f without small valleys); banks %.2f, shore %.2f (level %.0f m), held %.2f, tiles %.3f (cover %.2f), rock %.2f, wet %.2f; up its slope every 20 m (m, drawn/no tiles/no small valleys):%s"),
 			(St.i * StepCm - Half) / 1.0e5, (St.j * StepCm - Half) / 1.0e5, St.S, SlopeOf(Hn, k), SlopeOf(Hb, k), Lw.Banks, Lw.ShoreW, Lw.ShoreCm / 100.0, Sm.Held, Td, Cv, Sm.Rock, Sm.Wet, *Line);
 	}
+}
+
+void UPlanetTerrainComponent::LogSampleCost(const FVector& DirIn, int32 Depth) const
+{
+	if (!bConfigured) { return; }
+	// The chunk at that depth under the direction: its grid's directions with the build's margin, as BuildChunk lays them.
+	int32 Face; int64 X, Y;
+	if (!ChunkAt(DirIn.GetSafeNormal(), Depth, Face, X, Y)) { return; }
+	const int32 Steps = FMath::Clamp(GridSteps, 8, 128), Margin = 2, W = Steps + 1 + 2 * Margin;
+	const double Cells = (double)((int64)1 << Depth);
+	TArray<FVector> Dirs;
+	Dirs.SetNumUninitialized(W * W);
+	for (int32 j = 0; j < W; ++j)
+	{
+		for (int32 i = 0; i < W; ++i)
+		{
+			Dirs[j * W + i] = CubeDir(Face, -1.0 + 2.0 * (X + (double)(i - Margin) / Steps) / Cells, -1.0 + 2.0 * (Y + (double)(j - Margin) / Steps) / Cells);
+		}
+	}
+	const double CellCm = FMath::Acos(FMath::Clamp(FVector::DotProduct(Dirs[W / 2 * W + W / 2], Dirs[W / 2 * W + W / 2 + 1]), -1.0, 1.0)) * Params.RadiusCm;
+	const double MinW = 2.0 * CellCm;
+	// The land's fine tiles made first (a build waits for them), so every run reads the same land.
+	SlonkLand::FWaitForDetailTiles Wait;
+	for (const FVector& D : Dirs) { SlonkTerrain::SampleStructure(Params, D, MinW); }
+	// Each part of the land taken away in turn: what a structure sample costs on this one thread without it.
+	FPlanetTerrainParams NoTiles = Params, NoValleys = Params, NoModel = Params, Bare = Params;
+	NoTiles.Detail.Reset();
+	NoValleys.bSmallValleys = false;
+	NoModel.Land.Reset(); NoModel.Detail.Reset();
+	Bare.Land.Reset(); Bare.Detail.Reset(); Bare.bSmallValleys = false;
+	auto Time = [&](const FPlanetTerrainParams& P, int32 Repeat)
+	{
+		double Sum = 0.0;
+		const double T0 = FPlatformTime::Seconds();
+		for (int32 r = 0; r < Repeat; ++r) { for (const FVector& D : Dirs) { Sum += SlonkTerrain::SampleStructure(P, D, MinW).HeightCm; } }
+		const double Us = (FPlatformTime::Seconds() - T0) * 1.0e6 / (Repeat * Dirs.Num());
+		return FVector2D(Us, Sum);
+	};
+	const FVector2D Full = Time(Params, 2), Tiles = Time(NoTiles, 2), Valleys = Time(NoValleys, 2), Model = Time(NoModel, 2), BareT = Time(Bare, 2);
+	double FullSample = 0.0;
+	{
+		const double T0 = FPlatformTime::Seconds();
+		for (const FVector& D : Dirs) { FullSample += SlonkTerrain::Sample(Params, D, MinW).HeightCm; }
+		FullSample = (FPlatformTime::Seconds() - T0) * 1.0e6 / Dirs.Num();
+	}
+	UE_LOG(LogTemp, Log, TEXT("Terrain cost: chunk f%d d%d (%lld,%lld), cells %.1f m, %d samples on one thread: a structure sample %.2f us (%.1f ms a chunk); without the fine tiles %.2f, without small valleys and gullies %.2f, without the land model %.2f, without all three %.2f; a whole sample (slope and refinement) %.2f us"),
+		Face, Depth, X, Y, CellCm / 100.0, Dirs.Num(), Full.X, Full.X * Dirs.Num() / 1000.0, Tiles.X, Valleys.X, Model.X, BareT.X, FullSample);
 }
 
 bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& NearDir, FVector& OutDir, double& OutHeightCm, const FVector& SunDirLocal) const
@@ -2537,35 +2693,61 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 		double StepCm = CellCm;
 		while (StepCm > SlonkTerrain::SlopeStepCm * 0.5) { StepCm *= 0.5; }
 		while (StepCm * 2.0 <= SlonkTerrain::SlopeStepCm * 0.5) { StepCm *= 2.0; }
+		// The coarsest levels that refine (cells at least slonk.Terrain.CoarseSlope steps wide: 76 m on an Earth, chunks of 5 km
+		// seen from 5 to 15 km) take their slope over their own cell instead: four more samples of the structure at every
+		// vertex made such a build four times as long, for the refinement's first octaves, a few metres high, under a pixel
+		// at that range (the levels finer than them, nearer the eye, keep the one step).
+		const int32 CoarseSteps = CVarTerrainCoarseSlope.GetValueOnAnyThread();
+		if (CoarseSteps > 0 && CellCm >= StepCm * CoarseSteps * 0.999) { StepCm = CellCm; }
 		const int32 Lm = FMath::Max(FMath::RoundToInt32(StepCm / CellCm), 1);
 		const double SubStep = StepCm / CellCm;          // in grid cells; under 1 only on the coarse levels
 		const int32 LA = Steps / Lm;                     // lattice cells across the chunk
-		const int32 LMargin = 3, LW = LA + 1 + 2 * LMargin;   // the slope one past the vertex ring one past the chunk
+		// The lattice the refinement reads: the vertex ring one past the chunk (i from -1 to Steps + 1) lies between lattice
+		// points -1 and LA + 2, whatever Lm is. Each point's slope is taken when a vertex first reads it, so the points only
+		// water reads (which the refinement leaves alone) are never taken.
+		const int32 LLo = -1, LHi = LA + 2, LW = LHi - LLo + 1;
 		TArray<double> GxL, GyL; GxL.SetNumUninitialized(LW * LW); GyL.SetNumUninitialized(LW * LW);
+		TArray<uint8> LTaken; LTaken.SetNumZeroed(LW * LW);
+		// The structure off the grid, each place taken once: on the coarse levels the stencils of neighbouring lattice points
+		// meet half a cell between them, and on the finer ones the lattice's outer points share the places past the grid.
+		// (Keyed in sixteenths of a cell: every SubStep is a power of two of a cell, a sixteenth or more.)
+		TMap<uint64, double> OffGrid;
 		auto StructureAt = [&](double i, double j) -> double
 		{
 			const int32 ii = FMath::RoundToInt32(i), jj = FMath::RoundToInt32(j);
 			const bool bOnGrid = FMath::IsNearlyEqual(i, (double)ii) && FMath::IsNearlyEqual(j, (double)jj) && ii >= -Margin && ii <= Steps + Margin && jj >= -Margin && jj <= Steps + Margin;
-			return bOnGrid ? Smp[(jj + Margin) * W + (ii + Margin)].HeightCm : SlonkTerrain::SampleStructure(P, Dir(i, j), MinWavelength).HeightCm;
+			if (bOnGrid) { return Smp[(jj + Margin) * W + (ii + Margin)].HeightCm; }
+			const uint64 Key = ((uint64)(uint32)FMath::RoundToInt32(i * 16.0) << 32) | (uint64)(uint32)FMath::RoundToInt32(j * 16.0);
+			if (const double* Known = OffGrid.Find(Key)) { return *Known; }
+			return OffGrid.Add(Key, SlonkTerrain::SampleStructure(P, Dir(i, j), MinWavelength).HeightCm);
 		};
+		auto LatticeSlope = [&](int32 a, int32 b, double& Gx, double& Gy)
+		{
+			const int32 k = (b - LLo) * LW + (a - LLo);
+			if (!LTaken[k])
+			{
+				const double i = (double)a * Lm, j = (double)b * Lm;
+				GxL[k] = (StructureAt(i + SubStep, j) - StructureAt(i - SubStep, j)) / (2.0 * StepCm);
+				GyL[k] = (StructureAt(i, j + SubStep) - StructureAt(i, j - SubStep)) / (2.0 * StepCm);
+				LTaken[k] = 1;
+			}
+			Gx = GxL[k]; Gy = GyL[k];
+		};
+		// (Taken ahead of the refinement, every point a land vertex reads, so the stage's time is the slope's own.)
 		{
 			SLONK_CHUNK_STAGE(Slope);
-			for (int32 b = -LMargin; b <= LA + LMargin; ++b)
+			for (int32 j = -1; j <= Steps + 1; ++j)
 			{
-				for (int32 a = -LMargin; a <= LA + LMargin; ++a)
+				for (int32 i = -1; i <= Steps + 1; ++i)
 				{
-					const double i = (double)a * Lm, j = (double)b * Lm;
-					const int32 k = (b + LMargin) * LW + (a + LMargin);
-					GxL[k] = (StructureAt(i + SubStep, j) - StructureAt(i - SubStep, j)) / (2.0 * StepCm);
-					GyL[k] = (StructureAt(i, j + SubStep) - StructureAt(i, j - SubStep)) / (2.0 * StepCm);
+					if (Smp[(j + Margin) * W + (i + Margin)].bWater) { continue; }
+					const int32 a0 = FMath::FloorToInt32((double)i / Lm), b0 = FMath::FloorToInt32((double)j / Lm);
+					double Gx, Gy;
+					LatticeSlope(a0, b0, Gx, Gy); LatticeSlope(a0 + 1, b0, Gx, Gy);
+					LatticeSlope(a0, b0 + 1, Gx, Gy); LatticeSlope(a0 + 1, b0 + 1, Gx, Gy);
 				}
 			}
 		}
-		auto LatticeSlope = [&](int32 a, int32 b, double& Gx, double& Gy)
-		{
-			const int32 k = (b + LMargin) * LW + (a + LMargin);
-			Gx = GxL[k]; Gy = GyL[k];
-		};
 		SLONK_CHUNK_STAGE(Refine);
 		for (int32 j = -1; j <= Steps + 1; ++j)
 		{
