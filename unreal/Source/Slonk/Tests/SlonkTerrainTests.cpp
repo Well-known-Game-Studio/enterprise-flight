@@ -1403,6 +1403,40 @@ bool FSlonkTerrainSnowLiesTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("no step in the land where the gullies give out"), Edges >= 20 && LandStep < 5.0);
 		TestTrue(TEXT("no seam in the snow where the gullies give out"), Edges >= 20 && Seam < 0.01);
 	}
+	// (Down the levels of detail: at 40 places about the snowline on the ranges, the snow where it lies so less the snow by
+	// height alone, from samples 200 m coarse to 200 km, each level 2% coarser than the last: no level's more than 0.06 of
+	// cover from the last's (the patches fade out from 300 m to 600 m, the faces' lean and the gullies by the ranges'
+	// ridges, each over a doubling: at a tenth a step the gullies' first octave moved it 0.2, smoothly), and at 200 km, all
+	// of them faded, none at all.)
+	{
+		double WorstStep = 0.0, WorstCoarse = 0.0;
+		int32 Seen = 0;
+		for (int32 i = 0; i < 60000 && Seen < 40; ++i)
+		{
+			const FVector C = Fibonacci(i * 7919 % 60000, 60000);
+			const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(P, C, 2.0e4);
+			const double Line = SlonkTerrain::SnowlineCm(P, C), Band = SlonkTerrain::SnowBandCm(Line);
+			if (S.bWater || S.Mountain < 0.3f || FMath::Abs(C.Z) > 0.6 || S.HeightCm < Line - Band || S.HeightCm > Line + 2.0 * Band) { continue; }
+			++Seen;
+			double Last = 0.0;
+			bool bFirst = true;
+			for (double Mw = 2.0e4; Mw <= 2.0e7 * 1.0001; Mw *= 1.02)
+			{
+				SlonkTerrain::GMountainTune = Was;
+				const double IceOn = SlonkTerrain::SampleStructure(P, C, Mw).Ice;
+				SlonkTerrain::GMountainTune = Plain;
+				const double IceOff = SlonkTerrain::SampleStructure(P, C, Mw).Ice;
+				SlonkTerrain::GMountainTune = Was;
+				const double Dl = IceOn - IceOff;
+				if (!bFirst) { WorstStep = FMath::Max(WorstStep, FMath::Abs(Dl - Last)); }
+				bFirst = false; Last = Dl;
+				if (Mw >= 2.0e7 * 0.98) { WorstCoarse = FMath::Max(WorstCoarse, FMath::Abs(Dl)); }
+			}
+		}
+		SlonkTerrain::GMountainTune = Was;
+		AddInfo(FString::Printf(TEXT("down the levels of detail at %d places about the snowline: the snow where it lies so less by height alone moves %.4f of cover at most from one level to the next (2%% coarser), %.6f at 200 km"), Seen, WorstStep, WorstCoarse));
+		TestTrue(TEXT("the snow's lie fades out smoothly down the levels of detail, to none"), Seen >= 30 && WorstStep < 0.06 && WorstCoarse < 1.0e-6);
+	}
 	TestEqual(TEXT("the land as the model reads it keeps its snow by height alone"), BareOff, 0);
 	return true;
 }
