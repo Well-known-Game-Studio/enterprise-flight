@@ -140,6 +140,12 @@ namespace SlonkScatter
 			// (The salt crust as the material draws it, across the triangle (UV5.x): bilinear, a spot on a triangle whose
 			// corners are all crust read some ground bare, and a rock stood on the crust.)
 			S.Salt = S.Vw[0] * G.Samples[S.Vk[0]].Salt + S.Vw[1] * G.Samples[S.Vk[1]].Salt + S.Vw[2] * G.Samples[S.Vk[2]].Salt;
+			// (And the wetness, the banks and the marsh the plants are read from, so the quad's fourth corner grows nothing on
+			// a crusted triangle.)
+			auto Tri = [&](auto Field) { return S.Vw[0] * Field(G.Samples[S.Vk[0]]) + S.Vw[1] * Field(G.Samples[S.Vk[1]]) + S.Vw[2] * Field(G.Samples[S.Vk[2]]); };
+			S.Wet = Tri([](const FPlanetTerrainSample& X) { return (double)X.Wet; });
+			S.Bank = Tri([](const FPlanetTerrainSample& X) { return (double)X.Bank; });
+			S.Marsh = Tri([](const FPlanetTerrainSample& X) { return (double)X.Marsh; });
 			S.Pt = Pa * S.Vw[0] + Pb * S.Vw[1] + Pc * S.Vw[2];
 			S.Up = (G.Origin + S.Pt).GetSafeNormal();
 			S.Nt = FVector::CrossProduct(Pb - Pa, Pc - Pa).GetSafeNormal();
@@ -270,6 +276,12 @@ namespace SlonkScatter
 	/** How warm a spot is for what grows by the sea in the tropics, 0..1: whole where the snowline stands within a tenth of
 	 *  its height at the equator (to some 22 degrees of latitude at the sea on an Earth), none past a fifth (some 31). */
 	inline double TropicOf(const FClimate& Clim) { return 1.0 - SmoothStep(0.1, 0.2, Clim.Cold); }
+	/** How far the mangroves' climate lets them grow: the tropics, and within the trees' own limits of heat and cold on a
+	 *  world with a climate of its own. */
+	inline double MangroveClimate(const FClimate& Clim)
+	{
+		return TropicOf(Clim) * (Clim.bClimate ? (1.0 - SmoothStep(0.45, 0.75, Clim.Heat)) * SmoothStep(0.0, 0.06, Clim.Heat) : 1.0);
+	}
 
 	/** How likely a mangrove is to stand in a tree's lattice cell at a spot, before the world's life and the density setting:
 	 *  thick on the marsh's ground where its water is salt (an estuary's low flats, a delta's front) in the tropics; none on
@@ -277,9 +289,8 @@ namespace SlonkScatter
 	inline double MangroveDensity(const FSpot& Sp, const FClimate& Clim)
 	{
 		if (Sp.Brackish <= 0.0 || Sp.Marsh <= 0.0) { return 0.0; }
-		const double D = FMath::Clamp(Sp.Marsh, 0.0, 1.0) * SmoothStep(0.05, 0.3, Sp.Brackish) * TropicOf(Clim) * 0.85 * (1.0 - SmoothStep(0.25, 0.55, Sp.Slope))
+		return FMath::Clamp(Sp.Marsh, 0.0, 1.0) * SmoothStep(0.05, 0.3, Sp.Brackish) * MangroveClimate(Clim) * 0.85 * (1.0 - SmoothStep(0.25, 0.55, Sp.Slope))
 			* (1.0 - FMath::Clamp(Sp.Beach, 0.0, 1.0)) * (1.0 - SmoothStep(0.2, 0.6, Sp.Ice)) * Sp.Grows();
-		return Clim.bClimate ? D * (1.0 - SmoothStep(0.45, 0.75, Clim.Heat)) * SmoothStep(0.0, 0.06, Clim.Heat) : D;
 	}
 
 	/** How likely a tree is to stand in its lattice cell at a spot, before the world's life and the density setting:
@@ -324,7 +335,8 @@ namespace SlonkScatter
 		if (Sp.Marsh <= 0.0) { return 0.0; }
 		double D = FMath::Clamp(Sp.Marsh, 0.0, 1.0) * 0.85 * (1.0 - SmoothStep(0.25, 0.55, Sp.Slope)) * (1.0 - SmoothStep(0.2, 0.6, Sp.Ice))
 			* (1.0 - SmoothStep(0.6, 0.85, Clim.Alpine)) * Sp.Grows() * (1.0 - FMath::Clamp(Sp.Beach, 0.0, 1.0));
-		if (Sp.Brackish > 0.0) { D *= 1.0 - SmoothStep(0.05, 0.3, Sp.Brackish) * TropicOf(Clim); }
+		// (Giving way to the mangroves only as far as they can grow there: on a world too hot for them the reeds stay.)
+		if (Sp.Brackish > 0.0) { D *= 1.0 - SmoothStep(0.05, 0.3, Sp.Brackish) * MangroveClimate(Clim); }
 		return Clim.bClimate ? D * (1.0 - SmoothStep(0.7, 0.95, Clim.Heat)) * SmoothStep(0.0, 0.06, Clim.Heat) : D;
 	}
 
