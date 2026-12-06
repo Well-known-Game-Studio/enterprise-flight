@@ -1317,9 +1317,11 @@ void APlanetBody::KickSubstormForDebug(float Strength)
 void APlanetBody::UpdateAurora(float DeltaTime)
 {
 	if (!AuroraMesh) { return; }
-	const bool bShow = bFarBuilt && Aurora.bOn && AuroraMID && !bBeyondHorizon && CVarAuroras.GetValueOnGameThread() != 0;
+	const bool bShow = ShowsAurora() && !bBeyondHorizon;
 	if (AuroraMesh->IsVisible() != bShow) { AuroraMesh->SetVisibility(bShow); }
-	if (!bShow) { return; }
+	// (Kept moving out of sight too while a view from close by is awaited: a wormhole's far stage draws it from there.)
+	FVector Awaited;
+	if (!bShow && !(ShowsAurora() && AwaitedViewFor(Awaited))) { return; }
 	const FAuroraNow N = GetAuroraNow();
 	// The folds and the rays move with the clock, but at no more than 30 times real time: at the clock's fastest they
 	// would turn to flicker (the ovals and the substorms keep the clock's own time).
@@ -2712,6 +2714,13 @@ void APlanetBody::SetBeyondHorizon(bool bBeyond)
 		if (P) { P->SetVisibility(bPatchesActive && !bBeyond); }
 	}
 	if (Terrain) { Terrain->SetTerrainVisible(bTerrainActive && !bBeyond); }
+	// Back within the horizon (the world shifted round it): its auroras shown at once, not on its next tick.
+	if (!bBeyond) { UpdateAurora(0.f); }
+}
+
+bool APlanetBody::ShowsAurora() const
+{
+	return bFarBuilt && Aurora.bOn && AuroraMID && CVarAuroras.GetValueOnGameThread() != 0;
 }
 
 void APlanetBody::OnConstruction(const FTransform& Transform)

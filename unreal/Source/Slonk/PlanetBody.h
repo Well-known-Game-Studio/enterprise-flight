@@ -639,6 +639,11 @@ public:
 	 *  there already). A world beyond the horizon within AwaitedRadii of it makes its land, its weather and its ground
 	 *  for a view from there, out of sight, so they are there when the world shifts round it. Null: nothing awaited. */
 	static void SetAwaitedView(const AActor* At) { AwaitedView = At; }
+	static const AActor* GetAwaitedView() { return AwaitedView.Get(); }
+	/** Whether this world makes its ground for the awaited view: beyond the horizon, and within AwaitedRadii of it. */
+	bool MakesAwaitedView() const { FVector At; return AwaitedViewFor(At); }
+	/** Whether its auroras are drawn (where it is within the horizon): built, on and not turned off. */
+	bool ShowsAurora() const;
 	static constexpr double AwaitedRadii = 60.0;
 
 private:

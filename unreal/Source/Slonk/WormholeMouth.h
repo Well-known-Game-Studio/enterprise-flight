@@ -209,6 +209,13 @@ private:
 	UPROPERTY() TObjectPtr<class UTextureRenderTargetCube> FarCube;
 	UPROPERTY() TObjectPtr<class UDirectionalLightComponent> StageLight;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> StageParts;
+	/** The far worlds' ground as their terrain chose it for the view from the far mouth (copies of its chunks, kept while
+	 *  they stay the same), in place of their far spheres. */
+	UPROPERTY() TArray<TObjectPtr<class UDynamicMeshComponent>> StageChunks;
+	struct FStagedChunkFrom { TWeakObjectPtr<class UDynamicMeshComponent> Src; uint64 Key = 0; bool bUsed = false; };
+	TArray<FStagedChunkFrom> StageChunkFrom;
+	/** A chunk copied into the stage (or its copy moved), as it lies about its world, moved from about the far mouth. */
+	void StageChunk(class UDynamicMeshComponent* Src, const FTransform& WorldTM, const FTransform& StagedTM, uint32 Upload);
 	TArray<TWeakObjectPtr<class APlanetBody>> Staged;
 	float MeshUnitRadius = 1.f;
 	TSharedPtr<FWormholeTables> Tables;

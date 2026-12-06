@@ -178,6 +178,16 @@ public:
 	void UpdateView(const FVector& ViewLocationWorld, const FVector& PawnLocationWorld);
 
 	void SetTerrainVisible(bool bShow);
+	/** The chunks the last UpdateView chose to show, built and ready, whether the terrain is shown or not: a world beyond
+	 *  the horizon made ready for an awaited view (APlanetBody::SetAwaitedView) is drawn from them in a wormhole's far
+	 *  staging area. Whether they cover all the ground it chose (none of it still waiting for its first chunk): partly
+	 *  built, the ground they leave would be a hole. */
+	bool GetChosenChunks(TArray<UDynamicMeshComponent*>& Out) const;
+	/** Where the last UpdateView looked from (planet-local cm), so a chosen selection can be told from one for another view. */
+	const FVector& GetLastViewLocal() const { return LastCamLocal; }
+	/** A chunk component's upload: rising each time a built mesh is set on it (0: none yet), so a copy of it can tell a mesh
+	 *  rebuilt the same in counts and change stamp from the one it copied. */
+	uint32 MeshUploadOf(const UDynamicMeshComponent* C) const { const uint32* N = MeshUploads.Find(C); return N ? *N : 0; }
 	bool IsTerrainVisible() const { return bTerrainVisible; }
 
 	/**
@@ -265,6 +275,10 @@ private:
 		UDynamicMeshComponent* Mesh = nullptr;
 		bool bReady = false;
 		bool bBuilding = false;
+		/** The last update chose to show it, whether or not the terrain is shown (GetChosenChunks): the update's stamp, so a
+		 *  node hidden by any other path (parked, freed, culled) since is not counted. */
+		bool bChosen = false;
+		uint32 ChosenStamp = 0;
 		/** For the benchmark flights: the last update that asked for its build, when the run of updates asking for it
 		 *  began (FPlatformTime seconds; negative while none is asking), and when its build was launched. */
 		uint32 LastRequested = 0;
@@ -422,6 +436,10 @@ private:
 	 *  children not all built yet), for the benchmark flights. */
 	int32 FlipsThisUpdate = 0;
 	int32 DetailDebt = 0;
+	/** This update's places chosen with nothing built to show there yet (GetChosenChunks). */
+	int32 Uncovered = 0;
 	FVector LastCamLocal = FVector::ZeroVector;
+	TMap<const UDynamicMeshComponent*, uint32> MeshUploads;
+	uint32 UploadSerial = 0;
 	FVector PawnLocal = FVector::ZeroVector;
 };

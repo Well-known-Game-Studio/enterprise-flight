@@ -36,6 +36,8 @@
 #include "FloatingOriginComponent.h"
 #include "Engine/DirectionalLight.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/Crc.h"
+#include "PlanetTerrainComponent.h"
 #include "PersonPawn.h"
 
 namespace
@@ -388,9 +390,27 @@ void AWormholeMouth::StageWorld(const APlanetBody* World, const FVector& TwinLoc
 		P->RegisterComponent();
 		StageParts.Add(P);
 	};
-	// The generated spheres where the world has built them (a unit sphere scaled up), else its static placeholders.
+	// The ground as its terrain chose it for the view from the far mouth, where it has (a world made ready for that view,
+	// APlanetBody::SetAwaitedView); else the generated far sphere (a unit sphere scaled up), else its static placeholder.
+	// (Only where they were chosen for the view from the far mouth: a world beyond the horizon, made ready for that view. A
+	// world within it has its ground chosen for the player's camera, which may see another side of it: its far sphere then.)
+	// (Only near enough the far mouth to make its ground for it, as the world itself reads it, AwaitedRadii: one further off
+	// keeps chunks chosen for another view; and only once its chunks cover all the ground they were chosen for, the far
+	// sphere until then: partly built, the rest would be a hole.)
+	TArray<UDynamicMeshComponent*> Chunks;
+	const bool bAwaitedHere = Twin.IsValid() && APlanetBody::GetAwaitedView() == Twin.Get() && World->MakesAwaitedView();
+	if (bAwaitedHere && World->HasTerrain() && World->Terrain && !World->Terrain->GetChosenChunks(Chunks)) { Chunks.Reset(); }
+	// (And only once its terrain has chosen them for the far mouth's view: until it updates, it may hold a selection for
+	// another, the player's camera on a visit before or another mouth's, which would show another side of it.)
+	if (Chunks.Num() > 0)
+	{
+		const FVector TwinLocal = World->Terrain->GetComponentTransform().InverseTransformPositionNoScale(Twin->GetActorLocation());
+		if (FVector::Dist(TwinLocal, World->Terrain->GetLastViewLocal()) > 0.01 * FMath::Max(TwinLocal.Size(), 1.0)) { Chunks.Reset(); }
+	}
+	for (UDynamicMeshComponent* C : Chunks) { StageChunk(C, WorldTM, StagedTM, World->Terrain->MeshUploadOf(C)); }
 	const bool bFar = World->FarBody && World->FarBody->GetDynamicMesh() && World->FarBody->GetDynamicMesh()->GetTriangleCount() > 0;
-	if (bFar) { Add(World->FarBody, Sphere, MeshUnitRadius); }
+	if (Chunks.Num() > 0) {}
+	else if (bFar) { Add(World->FarBody, Sphere, MeshUnitRadius); }
 	else if (World->Body) { Add(World->Body, World->Body->GetStaticMesh(), 1.f); }
 	if (World->Style.bClouds)
 	{
@@ -399,6 +419,34 @@ void AWormholeMouth::StageWorld(const APlanetBody* World, const FVector& TwinLoc
 		else if (World->Clouds) { Add(World->Clouds, World->Clouds->GetStaticMesh(), 1.f); }
 	}
 	if (World->Style.bAtmosphere && World->Atmosphere) { Add(World->Atmosphere, World->Atmosphere->GetStaticMesh(), 1.f); }
+	// Its auroras, kept moving for the awaited view.
+	if (World->ShowsAurora() && World->AuroraMesh && World->AuroraMesh->GetDynamicMesh() && World->AuroraMesh->GetDynamicMesh()->GetTriangleCount() > 0)
+	{
+		Add(World->AuroraMesh, Sphere, MeshUnitRadius);
+	}
+}
+
+namespace
+{
+	/** The star system nearest a place made (revealed), if it has not been: a catalogue's far system has no worlds until
+	 *  it is. */
+	void WhRevealNear(UWorld* World, const FVector& Loc)
+	{
+		if (!World) { return; }
+		AStarSystem* Sys = nullptr;
+		double BestD = TNumericLimits<double>::Max();
+		for (TActorIterator<AStarSystem> It(World); It; ++It)
+		{
+			const double D = FVector::DistSquared(It->GetActorLocation(), Loc);
+			if (D < BestD) { BestD = D; Sys = *It; }
+		}
+		if (Sys && !Sys->bRevealed)
+		{
+			const double T0 = FPlatformTime::Seconds();
+			Sys->Reveal();
+			UE_LOG(LogTemp, Log, TEXT("Wormhole: the far side's system %s revealed in %.3f s"), *Sys->GetActorNameOrLabel(), FPlatformTime::Seconds() - T0);
+		}
+	}
 }
 
 void AWormholeMouth::UpdateFarStage(float DeltaSeconds, double CamRadii)
@@ -437,6 +485,11 @@ void AWormholeMouth::UpdateFarStage(float DeltaSeconds, double CamRadii)
 	for (UStaticMeshComponent* P : StageParts) { if (P) { P->DestroyComponent(); } }
 	StageParts.Reset();
 	Staged.Reset();
+	// Through the mouth the view is the far mouth's: the worlds about it make their ground for it, out of sight (the far
+	// side's system made first, if it has not been: until then it has no worlds to make).
+	APlanetBody::SetAwaitedView(T);
+	WhRevealNear(W, TwinLoc);
+	for (FStagedChunkFrom& F : StageChunkFrom) { F.bUsed = false; }
 	for (TActorIterator<APlanetBody> It(W); It; ++It)
 	{
 		if (FVector::Dist(It->GetActorLocation(), TwinLoc) < SlonkMaterials::RenderHorizonCm)
@@ -444,6 +497,14 @@ void AWormholeMouth::UpdateFarStage(float DeltaSeconds, double CamRadii)
 			StageWorld(*It, TwinLoc, Stage);
 			Staged.Add(*It);
 		}
+	}
+	// The ground no longer chosen let go of.
+	for (int32 I = StageChunks.Num() - 1; I >= 0; --I)
+	{
+		if (StageChunkFrom[I].bUsed) { continue; }
+		if (StageChunks[I]) { StageChunks[I]->DestroyComponent(); }
+		StageChunks.RemoveAt(I);
+		StageChunkFrom.RemoveAt(I);
 	}
 	if (Staged.Num() == 0)
 	{
@@ -502,6 +563,7 @@ void AWormholeMouth::UpdateFarStage(float DeltaSeconds, double CamRadii)
 	}
 	FarCapture->ShowOnlyComponents.Reset();
 	for (UStaticMeshComponent* P : StageParts) { FarCapture->ShowOnlyComponents.Add(P); }
+	for (UDynamicMeshComponent* P : StageChunks) { FarCapture->ShowOnlyComponents.Add(P); }
 	FarCapture->SetWorldLocation(Stage);
 	FarCapture->CaptureSceneDeferred();
 	SetScalarAll(TEXT("FarCubeOn"), 1.f);
@@ -573,6 +635,11 @@ void AWormholeMouth::Tick(float DeltaSeconds)
 	const double CapRadii = bRiding ? 0.0 : RelCam.Size();
 	UpdateNearCapture(DeltaSeconds, CapRadii);
 	UpdateFarStage(DeltaSeconds, CapRadii);
+	// Out of the far stage's range: the far mouth's worlds no longer wait for a view from there.
+	if (CapRadii > NearCaptureLensRadii * LensRadiusRho && !(bIsA && bInTransit) && Twin.IsValid() && APlanetBody::GetAwaitedView() == Twin.Get())
+	{
+		APlanetBody::SetAwaitedView(nullptr);
+	}
 	BrightTimer -= DeltaSeconds;
 	if (BrightTimer <= 0.f)
 	{
@@ -586,9 +653,9 @@ FString AWormholeMouth::Describe() const
 	const AWormholeMouth* T = Twin.Get();
 	const double Rc = RelCam.Size();
 	const double Ly = T ? FVector::Dist(T->GetActorLocation(), GetActorLocation()) / WhMouthLyCm : 0.0;
-	return FString::Printf(TEXT("Wormhole mouth %s: throat %.1f km across the radius, cylinder %.3g, lensing width %.3g (throat radii); the other mouth %.4g ly off (%s sky); the camera at %.2f throat radii (disc %.3f deg, ring %.3f deg); %d bright things beyond"),
+	return FString::Printf(TEXT("Wormhole mouth %s: throat %.1f km across the radius, cylinder %.3g, lensing width %.3g (throat radii); the other mouth %.4g ly off (%s sky); the camera at %.2f throat radii (disc %.3f deg, ring %.3f deg); %d bright things beyond; %d worlds staged, %d chunks of their ground"),
 		bIsA ? TEXT("A") : TEXT("B"), RhoCm / 1.0e5, 2.0 * Shape.HalfLength(), Shape.M * FWormholeMetric::WidthOverMass(), Ly, FarSeed() > 0.f ? TEXT("its own") : TEXT("this"),
-		Rc, Rc > 1.0 ? FMath::RadiansToDegrees(FWormholeMetric::DiscRadius(Rc)) : 90.0, Rc > 1.0 ? FMath::RadiansToDegrees(Shape.RingRadius(Rc)) : 0.0, FarLooks.Num());
+		Rc, Rc > 1.0 ? FMath::RadiansToDegrees(FWormholeMetric::DiscRadius(Rc)) : 90.0, Rc > 1.0 ? FMath::RadiansToDegrees(Shape.RingRadius(Rc)) : 0.0, FarLooks.Num(), Staged.Num(), StageChunks.Num());
 }
 
 bool AWormholeMouth::ExportPose(const FString& Path) const
@@ -738,19 +805,7 @@ bool AWormholeMouth::MoveShip(UStarshipMovementComponent& Move, FVector& Velocit
 		// worlds about the far mouth make their land and ground for the view from there, out of sight, ready for it.
 		const FVector FarLoc = S > 0 ? B->GetActorLocation() : GetActorLocation();
 		APlanetBody::SetAwaitedView(S > 0 ? (AActor*)B : (AActor*)this);
-		AStarSystem* FarSys = nullptr;
-		double FarD = TNumericLimits<double>::Max();
-		for (TActorIterator<AStarSystem> It(World); It; ++It)
-		{
-			const double D = FVector::DistSquared(It->GetActorLocation(), FarLoc);
-			if (D < FarD) { FarD = D; FarSys = *It; }
-		}
-		if (FarSys && !FarSys->bRevealed)
-		{
-			const double T0 = FPlatformTime::Seconds();
-			FarSys->Reveal();
-			UE_LOG(LogTemp, Log, TEXT("Wormhole transit: the far side's system %s revealed in %.3f s"), *FarSys->GetActorNameOrLabel(), FPlatformTime::Seconds() - T0);
-		}
+		WhRevealNear(World, FarLoc);
 		UE_LOG(LogTemp, Log, TEXT("Wormhole transit: taken up on %s's side at L %.4f (%.2f throat radii), %.3f km/s, impact parameter %.4f"),
 			S > 0 ? TEXT("A") : TEXT("B"), Transit.L, Shape.R(Transit.L), Transit.Speed() * RhoCm / 1.0e5, Shape.R(Transit.L) * Transit.VT.Size() / FMath::Max(Transit.Speed(), 1.0e-12));
 	}
@@ -841,7 +896,7 @@ void AWormholeMouth::EndTransit()
 	if (SunB) { SunB->SetVisibility(false); }
 	if (AActor* Ship = TransitShip.Get()) { LightShip(Ship, false); }
 	TransitShip = nullptr;
-	APlanetBody::SetAwaitedView(nullptr);
+	// (The awaited view is kept while the camera is near a mouth: its far stage lets it go, out of range.)
 	UE_LOG(LogTemp, Log, TEXT("Wormhole transit: out of reach on %s's side at %.2f throat radii; crossed %d times; the tides at most %.2f m/s^2 across %.0f m"),
 		WorldSide > 0 ? TEXT("A") : TEXT("B"), Shape.R(Transit.L), Crossings, WorstTide, ShipLengthM);
 }
@@ -981,4 +1036,63 @@ FString AWormholeMouth::DescribeTransit() const
 	return FString::Printf(TEXT("Wormhole transit: the ship at L %.5f (r %.4f) on %s's side, the world %s's, the camera at L %.5f; %.3f km/s; the tides %.2f m/s^2 across %.0f m (at most %.2f so far); crossed %d times"),
 		Transit.L, Shape.R(Transit.L), Transit.Side() > 0 ? TEXT("A") : TEXT("B"), WorldSide > 0 ? TEXT("A") : TEXT("B"), CamL, Speed / 1000.0,
 		Shape.TideMs2(Transit.L, Speed, ShipLengthM, RhoCm / 100.0), ShipLengthM, WorstTide, Crossings);
+}
+
+void AWormholeMouth::StageChunk(UDynamicMeshComponent* Src, const FTransform& WorldTM, const FTransform& StagedTM, uint32 Upload)
+{
+	if (!Src || !Src->GetDynamicMesh()) { return; }
+	// What the chunk is now: its mesh (its counts, its change stamp, a point of it) and its place on the world (its data):
+	// copied again only when that changes (the terrain's components are pooled, each showing one chunk and then another).
+	uint32 HA = 0, HB = 0;
+	Src->GetDynamicMesh()->ProcessMesh([&HA, &HB](const UE::Geometry::FDynamicMesh3& M)
+	{
+		HA = HashCombine(GetTypeHash(M.GetChangeStamp()), HashCombine(GetTypeHash(M.VertexCount()), GetTypeHash(M.TriangleCount())));
+		for (int32 V : M.VertexIndicesItr()) { HB = GetTypeHash(FVector(M.GetVertex(V))); break; }
+	});
+	const FCustomPrimitiveData& Cpd = Src->GetCustomPrimitiveData();
+	HB = HashCombine(HB, FCrc::MemCrc32(Cpd.Data.GetData(), Cpd.Data.Num() * sizeof(float)));
+	// (With the terrain's upload of it: a chunk built again the same in counts and change stamp is still another mesh.)
+	HA = HashCombine(HA, GetTypeHash(Upload));
+	const uint64 Key = ((uint64)HA << 32) | HB;
+	int32 I = StageChunkFrom.IndexOfByPredicate([Src](const FStagedChunkFrom& F) { return F.Src.Get() == Src; });
+	if (I == INDEX_NONE)
+	{
+		UDynamicMeshComponent* D = NewObject<UDynamicMeshComponent>(this);
+		D->SetupAttachment(GetRootComponent());
+		D->SetUsingAbsoluteLocation(true);
+		D->SetUsingAbsoluteRotation(true);
+		D->SetUsingAbsoluteScale(true);
+		D->SetMobility(EComponentMobility::Movable);
+		D->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		D->SetGenerateOverlapEvents(false);
+		D->CastShadow = false;
+		D->bCastDynamicShadow = false;
+		D->bVisibleInSceneCaptureOnly = true;
+		D->bVisibleInRayTracing = false;
+		D->bAffectDynamicIndirectLighting = false;
+		D->bAffectDistanceFieldLighting = false;
+		D->SetReceivesDecals(false);
+		D->LightingChannels.bChannel0 = false;
+		D->LightingChannels.bChannel2 = true;
+		D->RegisterComponent();
+		I = StageChunks.Add(D);
+		StageChunkFrom.Add({ Src, 0, false });
+	}
+	UDynamicMeshComponent* D = StageChunks[I];
+	FStagedChunkFrom& F = StageChunkFrom[I];
+	if (F.Key != Key)
+	{
+		UE::Geometry::FDynamicMesh3 Copy;
+		Src->GetDynamicMesh()->ProcessMesh([&Copy](const UE::Geometry::FDynamicMesh3& M) { Copy = M; });
+		D->SetMesh(MoveTemp(Copy));
+		for (int32 K = 0; K < Cpd.Data.Num(); ++K) { D->SetCustomPrimitiveDataFloat(K, Cpd.Data[K]); }
+		F.Key = Key;
+	}
+	// (Its material as the chunk's now, mesh or not: the terrain makes its material anew when it is configured again, and
+	// hands its pooled chunks the new one, which takes the terrain's live parameters.)
+	if (D->GetMaterial(0) != Src->GetMaterial(0)) { D->SetMaterial(0, Src->GetMaterial(0)); }
+	F.bUsed = true;
+	// As it lies about its world, moved from about the far mouth to about this one.
+	const FTransform Rel = Src->GetComponentTransform().GetRelativeTransform(WorldTM);
+	D->SetWorldTransform(Rel * StagedTM);
 }
