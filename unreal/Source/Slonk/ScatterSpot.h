@@ -49,6 +49,9 @@ namespace SlonkScatter
 		double Geo = 0;
 		/** A salt crust there (FPlanetTerrainSample::Salt): a pan's floor is bare, no rock lies on it. */
 		double Salt = 0;
+		/** By the land model's water (FPlanetTerrainSample): the band of woods along a river's banks, where reeds stand, and
+		 *  how much the land model holds the ground as its water left it (a floodplain, a lake's shore). */
+		double Bank = 0, Marsh = 0, Held = 0;
 		/** The share of what would grow there that does: all of it off the geology (exactly 1 where there is none), none
 		 *  where the ground is the geology's, as the material draws it (terrain_material.py's geo). */
 		double Grows() const { const double T = FMath::Clamp((Geo - 0.1) / 0.4, 0.0, 1.0); return 1.0 - T * T * (3.0 - 2.0 * T); }
@@ -97,6 +100,9 @@ namespace SlonkScatter
 			S.River = Bi(SA.River, SB.River, SC.River, SD.River);
 			S.HeightCm = Bi(SA.HeightCm, SB.HeightCm, SC.HeightCm, SD.HeightCm);
 			S.Geo = Bi(SA.Geo, SB.Geo, SC.Geo, SD.Geo);
+			S.Bank = Bi(SA.Bank, SB.Bank, SC.Bank, SD.Bank);
+			S.Marsh = Bi(SA.Marsh, SB.Marsh, SC.Marsh, SD.Marsh);
+			S.Held = Bi(SA.Held, SB.Held, SC.Held, SD.Held);
 			S.Stratum = FMath::Max(FMath::Max(SA.Stratum, SB.Stratum), FMath::Max(SC.Stratum, SD.Stratum));
 			// On the drawn triangle: the cell's two triangles split along the (i+1, j)-(i, j+1) diagonal, as built.
 			FVector Pa, Pb, Pc;
@@ -115,8 +121,12 @@ namespace SlonkScatter
 			// (The salt crust as the material draws it, across the triangle (UV5.x): bilinear, a spot on a triangle whose
 			// corners are all crust read some ground bare, and a rock stood on the crust.)
 			S.Salt = S.Vw[0] * G.Samples[S.Vk[0]].Salt + S.Vw[1] * G.Samples[S.Vk[1]].Salt + S.Vw[2] * G.Samples[S.Vk[2]].Salt;
-			// (And the wetness the plants are read from, so the quad's fourth corner grows nothing on a crusted triangle.)
-			S.Wet = S.Vw[0] * G.Samples[S.Vk[0]].Wet + S.Vw[1] * G.Samples[S.Vk[1]].Wet + S.Vw[2] * G.Samples[S.Vk[2]].Wet;
+			// (And the wetness, the banks and the marsh the plants are read from, so the quad's fourth corner grows nothing on
+			// a crusted triangle.)
+			auto Tri = [&](auto Field) { return S.Vw[0] * Field(G.Samples[S.Vk[0]]) + S.Vw[1] * Field(G.Samples[S.Vk[1]]) + S.Vw[2] * Field(G.Samples[S.Vk[2]]); };
+			S.Wet = Tri([](const FPlanetTerrainSample& X) { return (double)X.Wet; });
+			S.Bank = Tri([](const FPlanetTerrainSample& X) { return (double)X.Bank; });
+			S.Marsh = Tri([](const FPlanetTerrainSample& X) { return (double)X.Marsh; });
 			S.Pt = Pa * S.Vw[0] + Pb * S.Vw[1] + Pc * S.Vw[2];
 			S.Up = (G.Origin + S.Pt).GetSafeNormal();
 			S.Nt = FVector::CrossProduct(Pb - Pa, Pc - Pa).GetSafeNormal();
@@ -223,17 +233,38 @@ namespace SlonkScatter
 
 	/** How likely a tree is to stand in its lattice cell at a spot, before the world's life and the density setting:
 	 *  the forest's stands where it is wet and not steep or rocky, a line of trees along a canyon's river whatever
-	 *  the forest does, none above the treeline or through lying snow. The trees placed and the ground's cover
-	 *  (SlonkScatter::TreeCover) both read it. */
+	 *  the forest does, none above the treeline or through lying snow. By the land model's water, the stands thin by half
+	 *  across a floodplain or a lake's shore away from the banks, to meadow, and woods stand in the band along a river's
+	 *  banks whatever the stands or the rain (its water feeds them), behind its reeds. The trees placed and the ground's
+	 *  cover (SlonkScatter::TreeCover) both read it. */
 	inline double TreeDensity(const FSpot& Sp, const FClimate& Clim, double Forest)
 	{
 		const double SnowLying = SmoothStep(0.2, 0.6, Sp.Ice);
-		const double D = (Forest * SmoothStep(0.3, 0.65, Sp.Wet) * (1.0 - SmoothStep(0.35, 0.75, Sp.Slope)) * (1.0 - 0.7 * Sp.Rocky) * 0.8
-			+ Sp.Gorge * Sp.Wet * 0.35)
-			* (1.0 - SmoothStep(0.65, 0.9, Clim.Alpine)) * (1.0 - SnowLying) * Sp.Grows();
+		double Stands = Forest * SmoothStep(0.3, 0.65, Sp.Wet) * (1.0 - SmoothStep(0.35, 0.75, Sp.Slope)) * (1.0 - 0.7 * Sp.Rocky) * 0.8;
+		if (Sp.Held > 0.0 || Sp.Bank > 0.0)
+		{
+			const double Bank = FMath::Clamp(Sp.Bank, 0.0, 1.0);
+			Stands *= 1.0 - 0.5 * FMath::Clamp(Sp.Held, 0.0, 1.0) * (1.0 - Bank);
+			Stands = FMath::Max(Stands, Bank * 0.7 * (1.0 - SmoothStep(0.5, 0.9, Sp.Slope)) * (1.0 - 0.7 * Sp.Rocky));
+		}
+		// (None in the reeds: the woods, the stands and a gorge's line of trees alike stand behind them.)
+		const double D = (Stands + Sp.Gorge * Sp.Wet * 0.35)
+			* (1.0 - SmoothStep(0.65, 0.9, Clim.Alpine)) * (1.0 - SnowLying) * Sp.Grows() * (1.0 - FMath::Clamp(Sp.Marsh, 0.0, 1.0));
 		// A climate of its own: no tree where the air runs past three quarters of the liquid range, and none in the tundra
 		// just above freezing, where only the grass holds on.
 		return Clim.bClimate ? D * (1.0 - SmoothStep(0.45, 0.75, Clim.Heat)) * SmoothStep(0.0, 0.06, Clim.Heat) : D;
+	}
+
+	/** How likely a clump of reeds is to stand in its lattice cell at a spot, before the world's life and the density
+	 *  setting: where the land model's water gives them ground (Marsh: a gentle river's edge, a fresh lake's low shore, a
+	 *  delta's low plain), thick; none on a steep bank, through lying snow, toward the treeline, or past the grass's own
+	 *  limits of heat and cold on a world with a climate of its own. */
+	inline double ReedDensity(const FSpot& Sp, const FClimate& Clim)
+	{
+		if (Sp.Marsh <= 0.0) { return 0.0; }
+		const double D = FMath::Clamp(Sp.Marsh, 0.0, 1.0) * 0.85 * (1.0 - SmoothStep(0.25, 0.55, Sp.Slope)) * (1.0 - SmoothStep(0.2, 0.6, Sp.Ice))
+			* (1.0 - SmoothStep(0.6, 0.85, Clim.Alpine)) * Sp.Grows();
+		return Clim.bClimate ? D * (1.0 - SmoothStep(0.7, 0.95, Clim.Heat)) * SmoothStep(0.0, 0.06, Clim.Heat) : D;
 	}
 
 	/** How likely a strange world's giant is to stand in its lattice cell at a spot, before the world's life and the

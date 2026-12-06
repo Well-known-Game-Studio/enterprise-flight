@@ -1606,6 +1606,39 @@ FPlanetTerrainSample UPlanetTerrainComponent::SampleAtWorld(const FVector& World
 	return SlonkTerrain::Sample(Params, Local.GetSafeNormal(), MinWavelengthCm);
 }
 
+void UPlanetTerrainComponent::LogWaterSide(const FVector& DirIn, double RadiusCm) const
+{
+	if (!bConfigured) { return; }
+	const FVector Dir = DirIn.GetSafeNormal();
+	const FVector E1 = FVector::CrossProduct(Dir, FMath::Abs(Dir.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector).GetSafeNormal(), E2 = FVector::CrossProduct(Dir, E1);
+	for (int32 k = 0; k <= 8; ++k)
+	{
+		const double A = UE_DOUBLE_TWO_PI * (k - 1) / 8.0;
+		const FVector D = k == 0 ? Dir : (Dir + (E1 * FMath::Cos(A) + E2 * FMath::Sin(A)) * (RadiusCm / Params.RadiusCm)).GetSafeNormal();
+		FPlanetTerrainSample Fine, Coarse;
+		{
+			SlonkLand::FWaitForDetailTiles Wait;
+			Fine = SlonkTerrain::Sample(Params, D, 100.0);
+		}
+		{
+			SlonkLand::FNoDetailTiles NoTiles;
+			Coarse = SlonkTerrain::Sample(Params, D, 500.0);
+		}
+		double Trees = 0.0, Reeds = 0.0;
+		SlonkScatter::PlantsOfSample(Params, D, Fine, Trees, Reeds);
+		// (And the structure alone, as the chunks of three levels read it, a fine one, a middling and a coarse.)
+		FString Levels;
+		for (const double Wl : { 250.0, 2500.0, 25000.0 })
+		{
+			const FPlanetTerrainSample Sl = SlonkTerrain::SampleStructure(Params, D, Wl);
+			Levels += FString::Printf(TEXT(" [%.0f m: %s %.2f m, reeds' ground %.2f]"), Wl / 100.0, Sl.bWater ? TEXT("water") : TEXT("land"), Sl.HeightCm / 100.0, Sl.Marsh);
+		}
+		UE_LOG(LogTemp, Log, TEXT("Terrain water side %s: %s ground %.2f m, the water beside %.2f m, held %.2f, salt %.2f, woods' band %.2f, reeds' ground %.2f, wet %.2f, slope %.2f; trees %.2f, reeds %.2f; coarser without the tiles: %s ground %.2f m, the water beside %.2f m, band %.2f, reeds %.2f;%s"),
+			k == 0 ? TEXT("here") : *FString::Printf(TEXT("%.0f deg %.0f m"), FMath::RadiansToDegrees(A), RadiusCm / 100.0), Fine.bWater ? TEXT("water,") : TEXT("land,"), Fine.HeightCm / 100.0, Fine.ShoreCm / 100.0,
+			Fine.Held, Fine.Salt, Fine.Bank, Fine.Marsh, Fine.Wet, Fine.Slope, Trees, Reeds, Coarse.bWater ? TEXT("water,") : TEXT("land,"), Coarse.HeightCm / 100.0, Coarse.ShoreCm / 100.0, Coarse.Bank, Coarse.Marsh, *Levels);
+	}
+}
+
 void UPlanetTerrainComponent::LogSteepest(const FVector& DirIn, double RadiusCm) const
 {
 	if (!bConfigured) { return; }
@@ -1781,6 +1814,83 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 	// The nearest of the land model's estuaries with a mouth 1 km wide and more out of the polar snow (or of any out of it,
 	// or of any at all, where none is), over its funnel a little up from where its river meets the coast, in sunlight where
 	// a sun is given.
+	// The nearest bed of reeds (FPlanetTerrainSample::Marsh a half and more, on land): beside a gently running river of the
+	// land model's (it and the reach after it 1 in 5000 and less, 50 m3/s and more), across its course at its reach's middle
+	// out to 300 m either side, or on a fresh lake's shore, about its cell's middle out to a cell; the forty such rivers and
+	// lakes nearest, out of the polar snow and in sunlight where a sun is given, looked at in turn.
+	if (Kind.ToLower() == TEXT("reeds"))
+	{
+		if (!Params.Land.IsValid() || !Params.Land->HasWater()) { return false; }
+		const FLandModel& L = *Params.Land;
+		const FVector From = NearDir.IsNearlyZero() ? FVector::ZAxisVector : NearDir.GetSafeNormal();
+		const FVector Sun = SunDirLocal.GetSafeNormal();
+		const int32 NN = L.N * L.N;
+		auto CellD = [&L, NN](int32 C) { return L.CellDir(C / NN, C % L.N, (C % NN) / L.N); };
+		auto FallOf = [&L](int32 X, int32 Y) { return FMath::Max((double)L.Surface[X] - (double)L.Surface[Y], 0.0) / FMath::Max(L.RiverReachCm(X), 1.0); };
+		// (A lake's kind: the wear's own, or on a model read from the disk, which keeps its shores' kinds alone, from its cell's
+		// shore points.)
+		auto Fresh = [&L](int32 C)
+		{
+			if (L.LakeKind.IsValidIndex(C)) { return L.LakeKind[C] == 0; }
+			for (int32 Pt = 0; Pt < FLandModel::ShoreSub * FLandModel::ShoreSub; ++Pt)
+			{
+				uint8 Kd = 0;
+				if (L.ShoreWet(C, Pt, nullptr, &Kd) && Kd != 0) { return false; }
+			}
+			return true;
+		};
+		TArray<TPair<double, int32>> Cands;
+		for (int32 C = 0; C < L.Delta.Num(); ++C)
+		{
+			// (A lake's cells on its shore alone (those with shore records): one out in its water has no ground within the ring
+			// looked at about it.)
+			const bool bLake = L.Lake[C] >= 100.f && L.Surface[C] > 0.f && L.ShoreIndex(C) >= 0 && Fresh(C);
+			bool bRiver = false;
+			if (!bLake && L.IsRiver(C) && L.Lake[C] < 5.f && L.DischargeM3s(C) >= 50.0)
+			{
+				const int32 R = L.DownOf(C), RR = R >= 0 ? L.DownOf(R) : -1;
+				bRiver = R >= 0 && L.Surface[R] > 0.f && FallOf(C, R) <= 2.0e-4 && (RR < 0 || L.Surface[RR] <= 0.f || FallOf(R, RR) <= 2.0e-4);
+			}
+			if (!bLake && !bRiver) { continue; }
+			const FVector D = bLake ? CellD(C) : L.RiverPoint(C, 0.5);
+			if ((!Sun.IsNearlyZero() && FVector::DotProduct(D, Sun) < 0.3) || FMath::Abs(D.Z) > 0.7) { continue; }
+			Cands.Add({ -FVector::DotProduct(D, From), C });
+		}
+		Cands.Sort([](const TPair<double, int32>& A, const TPair<double, int32>& B) { return A.Key < B.Key; });
+		const double CellCm = Params.RadiusCm * UE_DOUBLE_PI / (2.0 * L.N);
+		for (int32 i = 0; i < FMath::Min(Cands.Num(), 40); ++i)
+		{
+			const int32 C = Cands[i].Value;
+			const bool bLake = L.Lake[C] >= 100.f;
+			const FVector Mid = bLake ? CellD(C) : L.RiverPoint(C, 0.5);
+			TArray<FVector> Try;
+			if (bLake)
+			{
+				const FVector E1 = FVector::CrossProduct(Mid, FMath::Abs(Mid.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector).GetSafeNormal(), E2 = FVector::CrossProduct(Mid, E1);
+				for (int32 r = 1; r <= 4; ++r) { for (int32 a = 0; a < 48; ++a) { const double Ang = UE_DOUBLE_TWO_PI * a / 48.0; Try.Add((Mid + (E1 * FMath::Cos(Ang) + E2 * FMath::Sin(Ang)) * (0.25 * r * CellCm / Params.RadiusCm)).GetSafeNormal()); } }
+			}
+			else
+			{
+				const FVector Across = FVector::CrossProduct(Mid, (L.RiverPoint(C, 0.55) - L.RiverPoint(C, 0.45)).GetSafeNormal()).GetSafeNormal();
+				for (int32 k = -30; k <= 30; ++k) { Try.Add((Mid + Across * (k * 1000.0 / Params.RadiusCm)).GetSafeNormal()); }
+			}
+			for (const FVector& D : Try)
+			{
+				const FPlanetTerrainSample S = SlonkTerrain::Sample(Params, D, 500.0);
+				if (S.bWater || S.Marsh < 0.5f) { continue; }
+				// (And where reeds grow there: a marsh under snow or above the trees has none.)
+				double Trees = 0.0, Reeds = 0.0;
+				SlonkScatter::PlantsOfSample(Params, D, S, Trees, Reeds);
+				if (Reeds <= 0.0) { continue; }
+				OutDir = D;
+				OutHeightCm = S.HeightCm;
+				UE_LOG(LogTemp, Log, TEXT("Land water: the nearest reeds, %.0f km off, by %s, at dir:%.6f,%.6f,%.6f"), FMath::Acos(FMath::Clamp(FVector::DotProduct(D, From), -1.0, 1.0)) * Params.RadiusCm / 1.0e5,
+					bLake ? TEXT("a fresh lake") : TEXT("a gently running river"), D.X, D.Y, D.Z);
+				return true;
+			}
+		}
+		return false;
+	}
 	if (Kind.ToLower() == TEXT("estuary"))
 	{
 		if (!Params.Land.IsValid() || !Params.Land->HasWater() || Params.Land->MouthCells.Num() == 0) { return false; }
@@ -2210,9 +2320,9 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 		SlonkScatter::PlaceMotes(P, Sc, Mo, Grid, Out.Fauna, &KeepOut);
 	}
 	// The trees' cover at every vertex, on every chunk however coarse: the material paints the ground the canopy's
-	// colour by it, so a forest is there in colour long before (and after) its trees are drawn.
-	TArray<float> Cover;
-	SlonkScatter::TreeCover(P, Grid, Cover);
+	// colour by it, so a forest is there in colour long before (and after) its trees are drawn; and the reeds' the same.
+	TArray<float> Cover, Reeds;
+	SlonkScatter::TreeCover(P, Grid, Cover, &Reeds);
 	// The grid's heights go back with the mesh: ground queries read the drawn surface from them.
 	Out.Steps = Steps;
 	Out.Heights.SetNumUninitialized((Steps + 1) * (Steps + 1));
@@ -2309,7 +2419,7 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 			// alone, the sea's and a lake's from the colour's green.)
 			const bool bInRiver = S.bModelRiver || FMath::Abs(S.RiverS) < 1.f;
 			Vid[j * GW + i] = AddVert(Pos[k], Nf, FVector2f(HeightN, Slope), FVector2f(S.Wet, S.Rock), FVector2f(S.Ice, S.Canyon), FVector2f(P.Geology != EGeology::None ? S.Geo : S.Linea, Cover.IsValidIndex(j * GW + i) ? Cover[j * GW + i] : 0.f),
-				FVector2f(S.RiverS, OneRiver[j * GW + i] ? 1.f : 0.f), FVector2f(S.Salt, bInRiver ? 1.f : 0.f),
+				FVector2f(S.RiverS, OneRiver[j * GW + i] ? 1.f : 0.f), FVector2f(S.Salt - (Reeds.IsValidIndex(j * GW + i) ? Reeds[j * GW + i] : 0.f), bInRiver ? 1.f : 0.f),
 				FVector4f(S.Crater, S.bWater && !S.bModelRiver ? 1.f : 0.f, S.Wall, S.Stratum));
 			Bounds += Pos[k];
 		}

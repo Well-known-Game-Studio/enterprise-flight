@@ -3,7 +3,7 @@
 The mesh carries the height field: positions, smooth normals and per-vertex biome data (UV0 = height/relief and
 slope, UV1 = moisture and rock, UV2 = ice and canyon, UV3 = lineae and forest cover, UV4 and UV5 = the land model's
 nearest river (how far across it, signed, in its half-widths; whether it has that river all about it; whether it is
-in its water), colour = crater, water (the sea's and a lake's; a river's is drawn from UV4 and UV5), canyon wall, alpha
+in its water) and, in UV5.x, a salt crust (over 0) or a bed of reeds (under 0), colour = crater, water (the sea's and a lake's; a river's is drawn from UV4 and UV5), canyon wall, alpha
 the stratum). On a strange world with a geology of its own (GeoKind over 0: EGeology, PlanetTerrain.h) the
 lineae's place in the vertex carries that geology's mark instead, and the material draws it in the world's two geology
 colours: a crystal field clear on its tops and deep on its walls, a pan cracked into polygons, a terrace's stone with a
@@ -603,6 +603,19 @@ float vmu = max(dot(Nn, normalize(Cam - WP)), 0.08);
 float cover = 1.0 - pow(saturate(exp(-treeD * 1.7) + (1.0 - exp(-treeD * 1.7)) * clearing), CoverGain / vmu);
 float3 canopy = lerp(LandColor, LandColor2, saturate(1.0 - wet * 1.3) * 0.55) * CanopyShade;
 land = lerp(land, canopy, saturate(cover));
+// Reeds (UV5.x under 0: how likely a clump of reeds is to stand in its lattice cell there, as the scatter places them, by
+// the world's life and the density setting, TreeLife, as the trees'): a bed of them painted their colour, the living
+// ground's browned toward its dry colour as it dries, darkened by the shade inside a bed of stems two or three metres tall,
+// and in patches by the land's slow noise their plumes' buff over its top; so a bed too far off for its reeds to be drawn
+// (past a few hundred metres) is there in colour, and the reeds come up over their own. (A paler green than the ground's
+// was lost against the ground: a world's living ground is often as pale.)
+float reedD = min(saturate(-UV5.x) * TreeLife, 0.9) * (1.0 - water);
+[branch] if (reedD > 0.001)
+{
+    float3 reedC = lerp(LandColor, LandColor2, 0.2 + 0.5 * saturate(1.0 - wet * 1.3)) * 0.72;
+    reedC = lerp(reedC, float3(0.37, 0.30, 0.23), 0.35 * saturate(0.5 + 1.6 * fb0));
+    land = lerp(land, reedC, 1.0 - exp(-reedD * 3.0));
+}
 land *= 0.8 * (0.94 + 0.12 * (fb0 + 0.5));
 land *= 1.0 - saturate(rocky - sediment) * 0.45 * smoothstep(0.72, 1.0, crack);
 float snowy = ice * (1.0 - saturate(slope * 3.0)) ;

@@ -6,7 +6,7 @@
 
 namespace
 {
-	enum class EClass : uint8 { Boulder, Stone, Pebble, Tree, Grass };
+	enum class EClass : uint8 { Boulder, Stone, Pebble, Tree, Reed, Grass };
 	/** A size class: a lattice of candidates, the chunks it rides on, and how big its pieces are. */
 	struct FClass
 	{
@@ -34,14 +34,19 @@ namespace
 	// from its face's, so a level lands on edges between half and all of its limit: the trees reach about 0.5-0.9,
 	// 0.9-1.9, 1.8-3.7, 3.7-7.4 and, on Horizon, 20-40 km by the world's size, where its chunks are their depth's share of
 	// the face's edge (towards a face's edges they run up to 30% smaller, and a level lands a depth higher or lower: the
-	// trees on Horizon end from about 15 to 60 km off there). Past the trees the terrain's own colours carry the forest. Turning with the planet costs an instance nothing on the CPU (UPlanetInstancesComponent), but each is still
-	// drawn, in the velocity pass too as it moves: a tree past a couple of kilometres is its far crown, a handful of
+	// trees on Horizon end from about 15 to 60 km off there). Past the trees the terrain's own colours carry the forest.
+	// Reeds, only where the land model's water gives them ground (SlonkTerrain's Marsh), on chunks to 40 m and a third of
+	// them on the level after (chunks to 80 m, seen to about 240 m; the material paints their bed beyond, as it does the
+	// forest); before the grass, which they stand over, so a chunk's cap takes the grass first. Turning with the planet
+	// costs an instance nothing on the CPU (UPlanetInstancesComponent), but each is still drawn, in the velocity pass too
+	// as it moves: a tree past a couple of kilometres is its far crown, a handful of
 	// triangles (SlonkPlants), so its far levels cost the GPU a fraction of what its cards would.
 	constexpr FClass Classes[] = {
 		{ EClass::Boulder, 750.0, 26000.0, 120.0, 420.0, 0x51ed270b2f1c7e3dULL, 1, 0.5 },
 		{ EClass::Stone, 220.0, 6500.0, 26.0, 95.0, 0x2545f4914f6cdd1dULL, 0, 1.0 },
 		{ EClass::Pebble, 60.0, 1700.0, 6.0, 22.0, 0x8c4b5bd7d9a1e5f3ULL, 0, 1.0 },
 		{ EClass::Tree, 600.0, 31000.0, 700.0, 2200.0, 0x3c6ef372fe94f82bULL, 6, 0.4 },
+		{ EClass::Reed, 110.0, 4000.0, 150.0, 290.0, 0x6c8e9cf570932bd5ULL, 1, 0.35 },
 		{ EClass::Grass, 45.0, 1700.0, 25.0, 60.0, 0xa54ff53a5f1d36f1ULL, 1, 0.5 },
 	};
 	/** Shrubs stand on the material's scrub dots, on chunks to 76 m (seen to about 250 m; the painted dots beyond),
@@ -300,14 +305,14 @@ namespace
 
 	/** The spot as a chunk would read it at a unit direction, on the field's own ground rather than a drawn triangle,
 	 *  and the field's sample there. */
-	SlonkScatter::FSpot FieldSpot(const FPlanetTerrainParams& P, const FVector& Up, FPlanetTerrainSample& OutT)
+	SlonkScatter::FSpot SpotOfSample(const FPlanetTerrainParams& P, const FVector& Up, const FPlanetTerrainSample& T)
 	{
 		using SlonkScatter::SmoothStep;
-		const FPlanetTerrainSample T = SlonkTerrain::Sample(P, Up, 1000.0);
 		SlonkScatter::FSpot Sp;
 		Sp.Slope = T.Slope; Sp.Rock = T.Rock; Sp.Wet = T.Wet; Sp.Ice = T.Ice; Sp.Canyon = T.Canyon; Sp.Wall = T.Wall;
 		Sp.Crater = T.Crater; Sp.Table = T.Table; Sp.River = T.River; Sp.HeightCm = T.HeightCm; Sp.Stratum = T.Stratum;
 		Sp.Geo = T.Geo;
+		Sp.Salt = T.Salt; Sp.Bank = T.Bank; Sp.Marsh = T.Marsh; Sp.Held = T.Held;
 		Sp.Up = Up; Sp.Nt = Up; Sp.Pt = Up * (P.RadiusCm + T.HeightCm);
 		// The regimes from the slope, as SpotAt has them.
 		Sp.Cliff = SmoothStep(0.7, 1.3, Sp.Slope);
@@ -316,8 +321,12 @@ namespace
 		Sp.Rocky = SmoothStep(0.35, 0.8, Sp.Rock) * (1.0 - Sp.Cliff);
 		Sp.WallFoot = SmoothStep(0.05, 0.3, Sp.Wall) * (1.0 - Sp.Cliff);
 		Sp.Gorge = Sp.Canyon * (1.0 - SmoothStep(0.03, 0.2, Sp.Slope));
-		OutT = T;
 		return Sp;
+	}
+	SlonkScatter::FSpot FieldSpot(const FPlanetTerrainParams& P, const FVector& Up, FPlanetTerrainSample& OutT)
+	{
+		OutT = SlonkTerrain::Sample(P, Up, 1000.0);
+		return SpotOfSample(P, Up, OutT);
 	}
 
 	/**
@@ -378,6 +387,18 @@ int32 SlonkScatter::SpeciesAt(const FPlanetTerrainParams& P, const FFloraProfile
 	const double Field = SlonkTerrain::Fbm(Up * (P.RadiusCm / 60000.0) + P.Seed * 9.1 + FVector(3.0 * First, 5.0, 1.0), 2);
 	const double U = FMath::Clamp(0.5 + 0.9 * Field + 0.3 * (Mix - 0.5), 0.0, 1.0);
 	return U < (double)A.Share / FMath::Max((double)A.Share + (double)B.Share, 1e-6) ? First : Second;
+}
+
+void SlonkScatter::PlantsOfSample(const FPlanetTerrainParams& P, const FVector& Dir, const FPlanetTerrainSample& T, double& OutTrees, double& OutReeds)
+{
+	OutTrees = OutReeds = 0.0;
+	if (T.bWater || T.River > 0.08f || P.bAirless) { return; }
+	const FVector Up = Dir.GetSafeNormal();
+	const FSpot Sp = SpotOfSample(P, Up, T);
+	if (Sp.Cliff > 0.3) { return; }
+	const FClimate Clim = ClimateAt(P, Sp);
+	OutTrees = TreeDensity(Sp, Clim, ForestAt(P, Sp));
+	OutReeds = ReedDensity(Sp, Clim);
 }
 
 double SlonkScatter::GiantDensityAt(const FPlanetTerrainParams& P, const FVector& Dir)
@@ -669,10 +690,11 @@ void SlonkScatter::LandmarksNear(const FPlanetTerrainParams& P, const FScatterSe
 	Out.Sort([&From](const FLandmarkStand& A, const FLandmarkStand& B) { return FVector::DotProduct(A.Up, From) > FVector::DotProduct(B.Up, From); });
 }
 
-void SlonkScatter::TreeCover(const FPlanetTerrainParams& P, const FChunkGrid& G, TArray<float>& Out)
+void SlonkScatter::TreeCover(const FPlanetTerrainParams& P, const FChunkGrid& G, TArray<float>& Out, TArray<float>* OutReeds)
 {
 	const int32 GW = G.Steps + 1;
 	Out.Init(0.f, GW * GW);
+	if (OutReeds) { OutReeds->Init(0.f, GW * GW); }
 	if (P.bAirless || !G.Samples || !G.Dirs || !G.Pos || G.Steps <= 0) { return; }
 	const FChunkFrame F(G);
 	// The forest's alone: the settlements' clearings are the material's, cut per pixel from the same settlement points
@@ -686,7 +708,9 @@ void SlonkScatter::TreeCover(const FPlanetTerrainParams& P, const FChunkGrid& G,
 			const double U = F.U0 + F.Wd * (double)i / G.Steps, V = F.V0 + F.Wd * (double)j / G.Steps;
 			FSpot Sp;
 			if (!F.SpotAt(U, V, Sp) || Sp.River > 0.08 || Sp.Cliff > 0.3) { continue; }
-			Out[j * GW + i] = (float)TreeDensity(Sp, ClimateAt(P, Sp), ForestAt(P, Sp));
+			const FClimate Clim = ClimateAt(P, Sp);
+			Out[j * GW + i] = (float)TreeDensity(Sp, Clim, ForestAt(P, Sp));
+			if (OutReeds) { (*OutReeds)[j * GW + i] = (float)ReedDensity(Sp, Clim); }
 		}
 	}
 }
@@ -750,6 +774,14 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 		return false;
 	};
 
+	// Whether any of the chunk's ground is the reeds' (the land model's water gives it them): most has none, and its
+	// reeds' lattice is not walked.
+	bool bAnyMarsh = false;
+	if (bLiving && S.Flora.Species[SlonkFlora::Slot::Reed].bLive)
+	{
+		for (int32 k = 0, Num = G.W * G.W; k < Num && !bAnyMarsh; ++k) { bAnyMarsh = G.Samples[k].Marsh > 0.f; }
+	}
+
 	int32 Rocks = 0, Plants = 0;
 	for (const FClass& Cl : Classes)
 	{
@@ -760,6 +792,7 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 		const double KeepHere = FMath::Pow(Cl.Keep, (double)Above);
 		const bool bRock = Cl.Kind == EClass::Boulder || Cl.Kind == EClass::Stone || Cl.Kind == EClass::Pebble;
 		if (!bRock && !bLiving) { continue; }
+		if (Cl.Kind == EClass::Reed && !bAnyMarsh) { continue; }
 		// The class's lattice level: cells of 2 / 2^L in face coordinates, nested in the chunks of the quadtree.
 		const int32 L = FMath::Clamp(FMath::RoundToInt32(FMath::Log2(FaceArcCm / Cl.SpacingCm)), 0, 40);
 		const double Delta = 2.0 / (double)((int64)1 << L);
@@ -814,12 +847,18 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 				{
 					Density = TreeDensity(Sp, Clim, Forest);
 				}
+				else if (Cl.Kind == EClass::Reed)
+				{
+					Density = ReedDensity(Sp, Clim);
+				}
 				else
 				{
 					Density = SmoothStep(0.15, 0.45, Sp.Wet) * (1.0 - SmoothStep(0.3, 0.7, Sp.Slope)) * (1.0 - Sp.Rocky) * (1.0 - SnowLying)
 						* (1.0 - SmoothStep(0.75, 1.0, Clim.Alpine)) * (1.0 - 0.5 * Forest * Sp.Wet) * 0.9 * Sp.Grows();
 					// The grass holds on into more heat than the trees: it thins out past seven tenths of the liquid range.
 					if (Clim.bClimate) { Density *= 1.0 - SmoothStep(0.7, 0.95, Clim.Heat); }
+					// And gives way to the reeds where they stand.
+					Density *= 1.0 - 0.8 * Sp.Marsh;
 				}
 				Density *= S.Life;
 			}
@@ -901,9 +940,10 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 				const bool bConifer = bTree && D.Next() < SmoothStep(0.25, 0.6, Clim.Cold) + 0.3 * Sp.Rocky;
 				// The role, and which of the role's species stands here: the world's one, or by stands where it has two
 				// (a number of the plant's own mixes their edges, the same on every level of the quadtree).
-				const int32 Role = bTree ? (bConifer ? SlonkFlora::Slot::Cold : SlonkFlora::Slot::Warm) : SlonkFlora::Slot::Cover;
+				const bool bReed = Cl.Kind == EClass::Reed;
+				const int32 Role = bTree ? (bConifer ? SlonkFlora::Slot::Cold : SlonkFlora::Slot::Warm) : bReed ? SlonkFlora::Slot::Reed : SlonkFlora::Slot::Cover;
 				int32 Slot = Role;
-				if (S.Flora.Species[SlonkFlora::SecondOfRole(Role)].bLive || !S.Flora.Species[Role].bLive)
+				if (!bReed && (S.Flora.Species[SlonkFlora::SecondOfRole(Role)].bLive || !S.Flora.Species[Role].bLive))
 				{
 					Slot = SpeciesAt(P, S.Flora, Role, Sp.Up, FDraw(CellHash(G.Face, L, GX, GY, Cl.Salt ^ SpeciesSalt)).Next());
 				}
@@ -912,21 +952,25 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 				// A species' own height against its class's: the conifer stands a little taller than the broadleaf.
 				double H = Cl.MinCm * FMath::Pow(Cl.MaxCm / Cl.MinCm, FMath::Pow(D.Next(), 1.3));
 				H *= Kind.Height;
-				// Near the treeline what grows is stunted.
+				// Near the treeline what grows is stunted; reeds stand shorter toward their bed's edge.
 				if (bTree) { H *= 1.0 - 0.45 * SmoothStep(0.45, 0.85, Clim.Alpine); }
+				if (bReed) { H *= 0.65 + 0.35 * FMath::Clamp(Sp.Marsh, 0.0, 1.0); }
 				const double Wx = FMath::Lerp(0.85, 1.15, D.Next()), Wy = Wx * FMath::Lerp(0.9, 1.1, D.Next());
-				// Upright: trees grow to the vertical whatever the slope; a tuft of grass follows the ground a little.
-				const FQuat Rot = StandingFrame(Sp, bTree ? 0.05 : 0.35, bTree ? 3.0 : 8.0, D);
+				// Upright: trees grow to the vertical whatever the slope, reeds nearly; a tuft of grass follows the ground a little.
+				const FQuat Rot = StandingFrame(Sp, bTree ? 0.05 : bReed ? 0.1 : 0.35, bTree ? 3.0 : bReed ? 4.0 : 8.0, D);
 				const FVector Z = Rot.GetAxisZ();
 				// The base sunk into the ground, deeper for a tree on a slope so its downhill side meets it.
 				const double SlopeTan = FMath::Sqrt(FMath::Max(1.0 - FMath::Square(FVector::DotProduct(Sp.Nt, Sp.Up)), 0.0));
-				const double Sink = bTree ? 30.0 + H * 0.02 * SlopeTan * 3.0 : 2.0;
+				const double Sink = bTree ? 30.0 + H * 0.02 * SlopeTan * 3.0 : bReed ? 4.0 + 20.0 * SlopeTan : 2.0;
 				const FTransform Xf(Rot, Sp.Pt - Z * Sink, FVector(H * Wx, H * Wy, H) / SlonkPlants::UnitCm);
 				const double Vary = 0.78 + 0.34 * D.Next();
 				FLinearColor Tint = FoliageAt(S.Palette, Dryness, Vary);
 				// The grass is the ground's own colour so the two meet; a species' own shade over that (needles darker and
 				// bluer than leaves), and for a strange one a share of a colour of its own.
 				if (Cl.Kind == EClass::Grass) { Tint = FMath::Lerp(S.Palette.Land2, S.Palette.Land, (float)FMath::Clamp(Sp.Wet * 1.2 - Sp.Rocky * 0.3, 0.0, 1.0)) * (float)(0.8 * Vary); }
+				// Reeds the living ground's green browned toward its dry colour as they dry, as the material paints their bed (lit,
+				// not shaded as the bed is).
+				if (bReed) { Tint = FMath::Lerp(S.Palette.Land, S.Palette.Land2, (float)(0.2 + 0.5 * Dryness)) * (float)(0.95 * Vary); }
 				Tint *= Kind.Tint;
 				if (Kind.OwnShare > 0.f) { Tint = FMath::Lerp(Tint, Kind.Own * (float)Vary, Kind.OwnShare); }
 				const double FadeCm = FadeFarCm(G, Cl.MaxEdgeCm, FarLevels, Cl.Keep, KeepDraw, S.FadeEdges);

@@ -2543,6 +2543,23 @@ void AStarshipPawn::ProcessDebugCommand()
 			UE_LOG(LogTemp, Log, TEXT("People on %s: %s"), *Planet->GetDisplayName(), *Planet->GetPeople().Describe());
 		}
 	}
+	else if (Op == TEXT("terrain") && ArgStr(1) == TEXT("waterside"))
+	{
+		// terrain waterside [m]: what grows by the water under the ship and on a ring that many metres (30) about it, logged
+		// as the nearest planet's terrain reads it (UPlanetTerrainComponent::LogWaterSide).
+		APlanetBody* Planet = nullptr;
+		double BestD = TNumericLimits<double>::Max();
+		for (TActorIterator<APlanetBody> It(GetWorld()); It; ++It)
+		{
+			const double D = FVector::Dist(It->GetActorLocation(), GetActorLocation());
+			if (It->HasTerrain() && D < BestD) { BestD = D; Planet = *It; }
+		}
+		if (Planet && Planet->Terrain)
+		{
+			const FVector Local = Planet->Terrain->GetComponentTransform().InverseTransformPosition(GetActorLocation());
+			Planet->Terrain->LogWaterSide(Local.GetSafeNormal(), FMath::Max(Arg(2, 30.f), 1.f) * 100.0);
+		}
+	}
 	else if (Op == TEXT("terrain") && ArgStr(1) == TEXT("steep"))
 	{
 		// terrain steep [km]: the steepest ground within that many km (2) of the point under the ship, logged as the nearest
@@ -2563,7 +2580,7 @@ void AStarshipPawn::ProcessDebugCommand()
 	}
 	else if (Op == TEXT("terrain") && Movement && (ArgStr(1) == TEXT("goto") || ArgStr(1) == TEXT("glide")))
 	{
-		// terrain goto <canyon|mesa|badlands|mountain|coast|land|stream|lake|fall|delta|estuary> <altitude m> [heading: across|sun|away]: park over that feature of
+		// terrain goto <canyon|mesa|badlands|mountain|coast|land|stream|lake|fall|delta|estuary|reeds> <altitude m> [heading: across|sun|away]: park over that feature of
 		// the nearest planet, level, nose along the horizon. "across" flies with the sun on the beam. On a world the tides
 		// hold, also <substellar|ring|nightcap>: under the star, the temperate ring's sunlit edge, the far side's ice.
 		// terrain glide <the same> <seconds>: fly there over that long instead (UStarshipMovementComponent::StartGlide).
@@ -2594,8 +2611,8 @@ void AStarshipPawn::ProcessDebugCommand()
 		}
 		const FVector GiantDirW = Giant && Planet ? (Giant->GetActorLocation() - Planet->GetActorLocation()).GetSafeNormal() : FVector::ZeroVector;
 		const FVector NearLocal = Giant && Planet && Planet->Terrain ? Planet->Terrain->GetComponentTransform().InverseTransformVectorNoScale(GiantDirW) : FVector::ZeroVector;
-		// Towns are searched out from where the ship is, not from the giant's bearing.
-		const bool bTown = ArgStr(2).ToLower() == TEXT("city") || ArgStr(2).ToLower() == TEXT("town") || ArgStr(2).ToLower() == TEXT("cliffs");
+		// Towns (and reed beds) are searched out from where the ship is, not from the giant's bearing.
+		const bool bTown = ArgStr(2).ToLower() == TEXT("city") || ArgStr(2).ToLower() == TEXT("town") || ArgStr(2).ToLower() == TEXT("cliffs") || ArgStr(2).ToLower() == TEXT("reeds");
 		const FVector ShipLocal = Planet && Planet->Terrain ? Planet->Terrain->GetComponentTransform().InverseTransformPosition(GetActorLocation()).GetSafeNormal() : FVector::ZeroVector;
 		// "night": search from the middle of the night side and prefer what is dark, to look at the lights.
 		const bool bNight = ArgStr(4) == TEXT("night") || ArgStr(5) == TEXT("night");
