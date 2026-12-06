@@ -400,14 +400,21 @@ void AWormholeMouth::UpdateFarStage(float DeltaSeconds, double CamRadii)
 	// (Its light on only while its stage is caught: every mouth's stage shares its lighting channel, and a directional
 	// light reaches everything on it. So only one is caught at a time, the nearest the camera's of those near enough:
 	// with two caught at once, each stage was lit by both suns.)
+	// (Each other mouth's distance from the camera now, not as its own tick last found it: two coming within range in one
+	// frame would each have seen the other out of it.)
 	bool bActive = LensMID && CamRadii <= NearCaptureLensRadii * LensRadiusRho;
-	StageCamCm = bActive ? CamRadii * RhoCm : -1.0;
-	if (bActive && GetWorld())
+	const APlayerController* SPC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+	if (bActive && SPC && SPC->PlayerCameraManager)
 	{
+		const FVector View = SPC->PlayerCameraManager->GetCameraLocation();
+		const double Mine = CamRadii * RhoCm;
 		for (TActorIterator<AWormholeMouth> It(GetWorld()); It; ++It)
 		{
 			const AWormholeMouth* O = *It;
-			if (O != this && O->StageCamCm >= 0.0 && (O->StageCamCm < StageCamCm || (O->StageCamCm == StageCamCm && O->GetUniqueID() < GetUniqueID()))) { bActive = false; break; }
+			if (O == this || !O->LensMID) { continue; }
+			const double Theirs = FVector::Dist(View, O->GetActorLocation());
+			if (Theirs > O->NearCaptureLensRadii * O->LensRadiusRho * O->RhoCm) { continue; }
+			if (Theirs < Mine || (Theirs == Mine && O->GetUniqueID() < GetUniqueID())) { bActive = false; break; }
 		}
 	}
 	if (StageLight && StageLight->IsVisible() != bActive) { StageLight->SetVisibility(bActive); }

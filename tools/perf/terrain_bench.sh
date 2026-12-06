@@ -64,23 +64,37 @@ if [ "${EXPORT_ONLY:-0}" = 1 ]; then
   exit "$RC"
 fi
 
+# One benchmark at a time (two would share the save slots): a lock taken before anything is looked at, held to the end.
+mkdir -p "$U/Saved/PerfBench"
+LOCK="$U/Saved/PerfBench/.lock"
+mkdir "$LOCK" 2> /dev/null || { echo "$TAG: another benchmark holds $LOCK (or one that did not finish left it: remove it once none runs)"; exit 7; }
+trap 'rmdir "$LOCK" 2> /dev/null' EXIT
 if powershell -NoProfile -Command "if (Get-CimInstance Win32_Process -Filter \"Name = 'UnrealEditor.exe'\" | Where-Object { \$_.CommandLine -like '*Slonk.uproject*' }) { exit 1 }"; then :; else
   echo "$TAG: a Slonk editor or game is running; close it first"; exit 3; fi
+# (A backup a run that did not finish left behind may hold the player's only copies: never overwritten.)
+LEFT=$(ls -d "$U/Saved/PerfBench"/*/saves_backup 2> /dev/null | head -1)
+[ -z "$LEFT" ] || { echo "$TAG: a backup of the save slots is still in $LEFT, from a run that did not finish: check the slots against it, put back any that need it, and remove it before running again"; exit 4; }
 mkdir -p "$OUT"
 printf 'mode %s, %s runs, %s, EXEC="%s", %s\n' "$MODE" "$RUNS" "$RES" "${EXEC:-}" "$(git -C "$ROOT" rev-parse --short HEAD)" > "$OUT/settings.txt"
 
 # The save slots, aside: every one copied and checked against itself before anything runs (a backup that fails would
 # otherwise let the restore below delete the slots it did not hold).
-BK="$OUT/saves_backup"; rm -rf "$BK"
+BK="$OUT/saves_backup"
 mkdir -p "$BK" "$SG" || { echo "$TAG: no backup folder at $BK: not started"; exit 4; }
 ORIG=$(cd "$SG" && md5sum *.sav 2>/dev/null)
 if ls "$SG"/*.sav > /dev/null 2>&1; then cp "$SG"/*.sav "$BK/" || { echo "$TAG: the save slots could not be copied to $BK: not started"; exit 4; }; fi
 SUMS=$(cd "$BK" && md5sum *.sav 2>/dev/null)
 [ "$SUMS" = "$ORIG" ] || { echo "$TAG: the backup in $BK does not match the save slots: not started"; exit 4; }
+# (Put back and checked on the way out, however it ends; the backup let go of only once the slots match it, and a run
+# whose slots do not fails, exit 8, whatever else it did.)
 restore_saves() {
+  local RC=$?
   for f in "$SG"/*.sav; do [ -e "$f" ] || continue; [ -f "$BK/$(basename "$f")" ] || rm -f "$f"; done
   cp "$BK"/*.sav "$SG/" 2>/dev/null
-  if [ "$(cd "$SG" && md5sum *.sav 2>/dev/null)" = "$SUMS" ]; then echo "$TAG: save slots restored and verified"; else echo "$TAG: SAVE SLOTS NOT RESTORED CLEANLY: the copies are in $BK"; fi
+  if [ "$(cd "$SG" && md5sum *.sav 2>/dev/null)" = "$SUMS" ]; then echo "$TAG: save slots restored and verified"; rm -rf "$BK"
+  else echo "$TAG: SAVE SLOTS NOT RESTORED CLEANLY: the copies are in $BK"; RC=8; fi
+  rmdir "$LOCK" 2> /dev/null
+  exit $RC
 }
 trap restore_saves EXIT
 
