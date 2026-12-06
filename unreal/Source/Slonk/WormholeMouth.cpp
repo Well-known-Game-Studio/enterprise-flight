@@ -343,9 +343,19 @@ void AWormholeMouth::StageWorld(const APlanetBody* World, const FVector& TwinLoc
 
 void AWormholeMouth::UpdateFarStage(float DeltaSeconds, double CamRadii)
 {
-	// (Its light on only while its stage is caught: the other mouth's stage shares its lighting channel, and a directional
-	// light reaches everything on it.)
-	const bool bActive = LensMID && CamRadii <= NearCaptureLensRadii * LensRadiusRho;
+	// (Its light on only while its stage is caught: every mouth's stage shares its lighting channel, and a directional
+	// light reaches everything on it. So only one is caught at a time, the nearest the camera's of those near enough:
+	// with two caught at once, each stage was lit by both suns.)
+	bool bActive = LensMID && CamRadii <= NearCaptureLensRadii * LensRadiusRho;
+	StageCamCm = bActive ? CamRadii * RhoCm : -1.0;
+	if (bActive && GetWorld())
+	{
+		for (TActorIterator<AWormholeMouth> It(GetWorld()); It; ++It)
+		{
+			const AWormholeMouth* O = *It;
+			if (O != this && O->StageCamCm >= 0.0 && (O->StageCamCm < StageCamCm || (O->StageCamCm == StageCamCm && O->GetUniqueID() < GetUniqueID()))) { bActive = false; break; }
+		}
+	}
 	if (StageLight && StageLight->IsVisible() != bActive) { StageLight->SetVisibility(bActive); }
 	if (!bActive) { return; }
 	FarCaptureTimer -= DeltaSeconds;
@@ -417,6 +427,9 @@ void AWormholeMouth::UpdateFarStage(float DeltaSeconds, double CamRadii)
 		// (This side's air and fog have no place about the far mouth.)
 		FarCapture->ShowFlags.SetAtmosphere(false);
 		FarCapture->ShowFlags.SetFog(false);
+		// (Nor this side's sky light, which the game turns on near a world with air: lighting channels keep the level's
+		// sun off the stage, not the sky's light.)
+		FarCapture->ShowFlags.SetSkyLighting(false);
 		FarCapture->RegisterComponent();
 		LensMID->SetTextureParameterValue(TEXT("FarCube"), FarCube);
 	}
