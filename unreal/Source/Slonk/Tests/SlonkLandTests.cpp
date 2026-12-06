@@ -533,7 +533,8 @@ bool FSlonkLandBasinsTest::RunTest(const FString& Parameters)
 	// On the land tests' Earth and on a desert, worn at 256 a face: the desert has closed basins, and of its lakes a larger
 	// share closed than the Earth's; every closed lake has a sink among its cells, and the water of each cell the model
 	// holds closed drains to a sink of its kind on the land (none of it runs on to the sea); and a salt pan's floor stands dry and flat at its level (within a metre, at its cells' middles where its crust is
-	// whole) and nothing grows on it (no wetness).
+	// whole) and nothing grows on it (no wetness); and the desert's ground just past its pans' crusts (under 4 m over their
+	// level) is salt, where their salt scrub grows (the median a half and more).
 	using namespace SlonkLandTestHelpers;
 	struct FCase { const TCHAR* Name; FPlanetTerrainParams P; };
 	FPlanetTerrainParams Earth = LandTestEarth(); Earth.Solvent = (uint8)ESolvent::Water;
@@ -576,6 +577,7 @@ bool FSlonkLandBasinsTest::RunTest(const FString& Parameters)
 		}
 		const int32 Lakes = LakeCells.Num();
 		int32 Salty = 0, Pans = 0, OutRuns = 0, PanSeen = 0, PanOff = 0, PanWet = 0;
+		TArray<double> RingSalt;
 		for (int32 L = 0; L < Lakes; ++L)
 		{
 			const uint8 Kind = LakeKinds[L];
@@ -607,6 +609,27 @@ bool FSlonkLandBasinsTest::RunTest(const FString& Parameters)
 					PanOff += S.bWater || FMath::Abs(S.HeightCm - M->Surface[X]) > 100.0 ? 1 : 0;
 					PanWet += S.Wet > 0.f ? 1 : 0;
 				}
+				// (The ground just past its crust: out from each of its cells along eight bearings, every 800 m, the first three
+				// places on land off its crust, under 4 m over its level: salt, where its salt scrub grows.)
+				const double CellCm = P.RadiusCm * UE_DOUBLE_PI / (2.0 * N);
+				for (int32 q = 0; q < Cells.Num() && q < 4; ++q)
+				{
+					const FVector Cd = CellD(Cells[q]);
+					const FVector E1 = FVector::CrossProduct(Cd, FMath::Abs(Cd.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector).GetSafeNormal(), E2 = FVector::CrossProduct(Cd, E1);
+					for (int32 a = 0; a < 8; ++a)
+					{
+						const FVector Way = E1 * FMath::Cos(UE_DOUBLE_TWO_PI * a / 8.0) + E2 * FMath::Sin(UE_DOUBLE_TWO_PI * a / 8.0);
+						int32 Got = 0;
+						for (double s = 0.0; s <= 2.0 * CellCm && Got < 3; s += 8.0e4)
+						{
+							const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(Wet, (Cd + Way * (s / P.RadiusCm)).GetSafeNormal(), 0.0);
+							if (S.bWater || S.Salt > 0.2f) { if (Got > 0) { break; } continue; }
+							if (S.HeightCm > M->Surface[Cells[q]] + 400.0) { break; }
+							RingSalt.Add(S.Brackish);
+							++Got;
+						}
+					}
+				}
 			}
 		}
 		Closed[w] = Salty + Pans;
@@ -616,10 +639,17 @@ bool FSlonkLandBasinsTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("the %s's closed lakes keep their water"), Cases[w].Name), OutRuns, 0);
 		TestEqual(FString::Printf(TEXT("the %s's pans dry and flat at their level"), Cases[w].Name), PanOff, 0);
 		TestEqual(FString::Printf(TEXT("nothing grows on the %s's pans"), Cases[w].Name), PanWet, 0);
+		RingSalt.Sort();
+		if (RingSalt.Num() > 0)
+		{
+			AddInfo(FString::Printf(TEXT("%s: the ground just past its pans' crusts salt %.2f (the median of %d places), %.2f at the lowest tenth"), Cases[w].Name, RingSalt[RingSalt.Num() / 2], RingSalt.Num(), RingSalt[RingSalt.Num() / 10]));
+		}
 		if (w == 1)
 		{
 			TestTrue(TEXT("the desert has salt pans"), Pans > 0);
 			TestTrue(TEXT("the desert's pans seen"), PanSeen > 0);
+			// (Outside any guard: a scan that finds no ground past the crusts fails, rather than skipping its check.)
+			TestTrue(TEXT("the ground just past the desert's pans' crusts salt, where their salt scrub grows"), RingSalt.Num() >= 20 && RingSalt[RingSalt.Num() / 2] >= 0.5);
 		}
 	}
 	TestTrue(TEXT("the desert has closed basins"), Closed[1] >= 3);
