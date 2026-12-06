@@ -789,6 +789,7 @@ UDynamicMeshComponent* UPlanetTerrainComponent::AcquireMesh()
 
 void UPlanetTerrainComponent::ShowNode(FNode& N, bool bShow)
 {
+	N.bChosen = bShow;
 	if (N.Mesh)
 	{
 		const bool bWant = bShow && bTerrainVisible;
@@ -816,6 +817,16 @@ void UPlanetTerrainComponent::SetChunkVisible(FNode& N, bool bShow)
 	Show(N.Mesh);
 	for (UStaticMeshComponent* R : N.Sets) { Show(R); }
 	Show(N.MoteSet);
+}
+
+void UPlanetTerrainComponent::GetChosenChunks(TArray<UDynamicMeshComponent*>& Out) const
+{
+	TFunction<void(const FNode&)> Walk = [&](const FNode& N)
+	{
+		if (N.bChosen && N.bReady && N.Mesh) { Out.Add(N.Mesh); }
+		for (int32 i = 0; i < 4; ++i) { if (N.Children[i]) { Walk(*N.Children[i]); } }
+	};
+	for (int32 F = 0; F < 6; ++F) { if (Roots[F]) { Walk(*Roots[F]); } }
 }
 
 void UPlanetTerrainComponent::SetTerrainVisible(bool bShow)

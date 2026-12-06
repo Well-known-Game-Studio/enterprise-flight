@@ -178,6 +178,10 @@ public:
 	void UpdateView(const FVector& ViewLocationWorld, const FVector& PawnLocationWorld);
 
 	void SetTerrainVisible(bool bShow);
+	/** The chunks the last UpdateView chose to show, built and ready, whether the terrain is shown or not: a world beyond
+	 *  the horizon made ready for an awaited view (APlanetBody::SetAwaitedView) is drawn from them in a wormhole's far
+	 *  staging area. */
+	void GetChosenChunks(TArray<UDynamicMeshComponent*>& Out) const;
 	bool IsTerrainVisible() const { return bTerrainVisible; }
 
 	/**
@@ -265,6 +269,8 @@ private:
 		UDynamicMeshComponent* Mesh = nullptr;
 		bool bReady = false;
 		bool bBuilding = false;
+		/** The last update chose to show it, whether or not the terrain is shown (GetChosenChunks). */
+		bool bChosen = false;
 		/** For the benchmark flights: the last update that asked for its build, when the run of updates asking for it
 		 *  began (FPlatformTime seconds; negative while none is asking), and when its build was launched. */
 		uint32 LastRequested = 0;
