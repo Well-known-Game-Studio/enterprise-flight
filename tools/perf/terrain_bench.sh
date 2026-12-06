@@ -66,10 +66,14 @@ if powershell -NoProfile -Command "if (Get-CimInstance Win32_Process -Filter \"N
 mkdir -p "$OUT"
 printf 'mode %s, %s runs, %s, EXEC="%s", %s\n' "$MODE" "$RUNS" "$RES" "${EXEC:-}" "$(git -C "$ROOT" rev-parse --short HEAD)" > "$OUT/settings.txt"
 
-# The save slots, aside.
-BK="$OUT/saves_backup"; rm -rf "$BK"; mkdir -p "$BK" "$SG"
-cp "$SG"/*.sav "$BK/" 2>/dev/null
+# The save slots, aside: every one copied and checked against itself before anything runs (a backup that fails would
+# otherwise let the restore below delete the slots it did not hold).
+BK="$OUT/saves_backup"; rm -rf "$BK"
+mkdir -p "$BK" "$SG" || { echo "$TAG: no backup folder at $BK: not started"; exit 4; }
+ORIG=$(cd "$SG" && md5sum *.sav 2>/dev/null)
+if ls "$SG"/*.sav > /dev/null 2>&1; then cp "$SG"/*.sav "$BK/" || { echo "$TAG: the save slots could not be copied to $BK: not started"; exit 4; }; fi
 SUMS=$(cd "$BK" && md5sum *.sav 2>/dev/null)
+[ "$SUMS" = "$ORIG" ] || { echo "$TAG: the backup in $BK does not match the save slots: not started"; exit 4; }
 restore_saves() {
   for f in "$SG"/*.sav; do [ -e "$f" ] || continue; [ -f "$BK/$(basename "$f")" ] || rm -f "$f"; done
   cp "$BK"/*.sav "$SG/" 2>/dev/null
@@ -78,11 +82,16 @@ restore_saves() {
 trap restore_saves EXIT
 
 W=${RES%x*}; H=${RES#*x}
+# (A tag run again with fewer runs: the old runs' folders let go of, so the summary reads this set alone.)
+rm -rf "$OUT"/run*
+MISSING=0
 for ((r = 1; r <= RUNS; r++)); do
   RD="$OUT/run$r"; rm -rf "$RD"; mkdir -p "$RD"
   # The flight, with the A/B's commands first, the report into the run's directory and, without CSV, no capture.
   {
     echo "wait 2"
+    # (The ground detail as the game's default, whatever the player's saved setting: the A/B's own commands after it.)
+    echo "exec slonk.Scatter.FarLevels 3"
     IFS=';' read -ra CMDS <<< "${EXEC:-}"
     for c in "${CMDS[@]}"; do [ -n "${c// }" ] && echo "exec $c"; done
     while IFS= read -r l; do
@@ -104,8 +113,10 @@ for ((r = 1; r <= RUNS; r++)); do
   echo "$TAG run $r: game exit $? after $(( $(date +%s) - START )) s"
   cp "$U/Saved/Logs/PerfBench_${TAG}_$r.log" "$RD/game.log" 2>/dev/null
   mv "$U/Saved/Profiling/CSV"/*.csv "$RD/" 2>/dev/null
-  [ -f "$RD/report.json" ] || echo "$TAG run $r: NO REPORT (see $RD/game.log)"
+  [ -f "$RD/report.json" ] || { echo "$TAG run $r: NO REPORT (see $RD/game.log)"; MISSING=$((MISSING + 1)); }
   [ "$TRACE" != 0 ] && export_timers "$RD"
 done
 
 "$PY" -I "$HERE/summarize.py" "$OUT" ${BASELINE:+--baseline "$BASELINE"} > "$OUT/summary.md" && echo "$TAG: summary in $OUT/summary.md"
+# (A run that wrote no report fails the whole: its flight crashed or ran out of time.)
+[ "$MISSING" = 0 ] || { echo "$TAG: $MISSING of $RUNS runs wrote no report"; exit 5; }

@@ -107,7 +107,8 @@ double FWormholeMetric::DDR(double L) const
 {
 	if (Shape == EWormholeShape::Ellis) { const double R2 = L * L + 1.0; return 1.0 / (R2 * FMath::Sqrt(R2)); }
 	const double Al = FMath::Abs(L);
-	if (Al <= A) { return 0.0; }
+	// (Flat along a cylinder of some length; with none, the two flares meet at the middle, curved most there.)
+	if (A > 0.0 && Al <= A) { return 0.0; }
 	const double X = 2.0 * (Al - A) / (UE_DOUBLE_PI * M);
 	return 4.0 / (UE_DOUBLE_PI * UE_DOUBLE_PI * M) / (1.0 + X * X);
 }
@@ -217,9 +218,21 @@ FWormholeRay FWormholeMetric::Trace(double L, double CosChi, double FarL) const
 		DP = B * B * DR(L_) / (Rr * Rr * Rr);
 	};
 	const double Half = HalfLength();
+	bool bEscaped = false;
+	// (What the cylinder sweeps, kept apart: the guard against a ray caught round the throat counts the integrated sweep
+	// alone, so a long cylinder's many turns do not stop a ray that does get through.)
+	double PsiAlong = 0.0;
 	for (int32 It = 0; It < 50000000; ++It)
 	{
-		if (FMath::Abs(Lp) > FarL && Lp * P > 0.0) { break; }
+		if (FMath::Abs(Lp) > FarL && Lp * P > 0.0) { bEscaped = true; break; }
+		// (Along the cylinder, r = 1 and nothing bends: across it to the end it heads for at once, sweeping B a unit of L.)
+		if (Half > 0.0 && FMath::Abs(Lp) < Half && FMath::Abs(P) > 1.0e-12)
+		{
+			const double End = P > 0.0 ? Half : -Half;
+			PsiAlong += B * (End - Lp) / P;
+			Lp = End + (P > 0.0 ? 1.0e-12 : -1.0e-12);
+			continue;
+		}
 		const double Rr = R(Lp);
 		double H = FMath::Clamp(0.002 * Rr, 2.0e-4, 2.0);
 		// (Finer over a Dneg flare's onset, where r'' jumps and changes over a lensing mass.)
@@ -237,6 +250,16 @@ FWormholeRay FWormholeMetric::Trace(double L, double CosChi, double FarL) const
 		if (Q > 0.0 && FMath::Abs(P) > 1.0e-3) { P = (P >= 0.0 ? 1.0 : -1.0) * FMath::Sqrt(Q); }
 		if (Psi > 300.0) { break; }
 	}
+	// Never got away (round the throat endlessly, or along a cylinder it barely runs along): no tail, an endless sweep, as
+	// Look gives such a ray.
+	if (!bEscaped)
+	{
+		FWormholeRay Stuck;
+		Stuck.Side = Lp > 0.0 ? 1 : -1;
+		Stuck.Psi = 1.0e9;
+		return Stuck;
+	}
+	Psi += PsiAlong;
 	// The rest of the way out, as in flat space (with r' = 1 - M / r's first correction).
 	const double Rf = R(Lp);
 	const double Tail = FMath::Asin(FMath::Min(1.0, B / Rf));
@@ -318,9 +341,15 @@ void FWormholeTables::Build(const FWormholeMetric& W)
 	ParallelFor(NS * NZ, [this, &W](int32 K)
 	{
 		const int32 Iz = K / NS, Js = K % NS;
+		if (Iz == NZ - 1 && Js == NS - 1) { return; }
 		const double Rc = 1.0 / ZetaF((double)Iz / (NZ - 1));
 		F[K] = (float)W.SweepOut(SigmaF((double)Js / (NS - 1)) * Rc, Rc);
 	});
+	// (Its corner is a ray along the throat itself, whose sweep has no end: set so the last cell's lookups along the throat
+	// are right at its middle, rather than reaching toward an endless value and spoiling the grazing rays beside it.)
+	const double SigMid = SigmaF((NS - 1.5) / (NS - 1));
+	F[(NZ - 1) * NS + NS - 1] = (float)(2.0 * W.SweepOut(SigMid, 1.0) - (double)F[(NZ - 1) * NS + NS - 2]);
+	HTailPower = W.Shape == EWormholeShape::Ellis ? 2.0 : 1.0;
 }
 
 double FWormholeTables::SweepThrough(double Beta) const
@@ -333,8 +362,9 @@ double FWormholeTables::SweepBack(double Beta) const
 	const double BetaMax = BetaH(1.0);
 	if (Beta > BetaMax)
 	{
-		// Beyond the table, far from the throat: what is left of the bending falls off as 1 / B.
-		return UE_DOUBLE_PI + (H.Last() - UE_DOUBLE_PI) * BetaMax / Beta;
+		// Beyond the table, far from the throat: what is left of the bending falls off as 1 / B (a lensing mass's), as
+		// 1 / B^2 for Ellis.
+		return UE_DOUBLE_PI + (H.Last() - UE_DOUBLE_PI) * FMath::Pow(BetaMax / Beta, HTailPower);
 	}
 	return WhLerp1(H, UOfBetaH(Beta));
 }

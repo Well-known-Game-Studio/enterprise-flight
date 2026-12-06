@@ -1382,14 +1382,20 @@ namespace SlonkTerrain
 			Out.Sheltered = (float)FMath::Clamp(Sheltered, 0.0, 1.0);
 			Out.Brackish = (float)FMath::Clamp(Brackish, 0.0, 1.0);
 		}
+		// (The water as sheltered as its shore, so what draws the land does not blend an open shore's sand in from it.)
+		else if (Out.bWater && (LandWater.Fan > 0.f || LandWater.EstShelter > 0.f))
+		{
+			Out.Sheltered = (float)FMath::Clamp(FMath::Max(SmoothStep(0.0, 0.3, (double)LandWater.Fan), (double)LandWater.EstShelter), 0.0, 1.0);
+		}
 
 		// ---- biome ----
 		const double Hr = FMath::Clamp(HeightCm / FMath::Max(P.ReliefCm, 1.0), 0.0, 1.0);
 		const double WetField = FbmN(Q * 2.5 + FVector(43.0, 0.0, 0.0), 3, 2.0, 0.5) * 0.5 + 0.5;
 		double Wet = FMath::Clamp(P.Moisture * 1.4 * (0.5 + WetField) - Hr * 0.6, 0.0, 1.0);
 		// (Moved about by the world's winds where its land model has them: wetter on windward coasts and slopes, drier in
-		// a range's lee and far inland. As the model wore its land with.)
-		if (P.Land.IsValid() && P.Land->HasRain()) { Wet = FMath::Clamp(Wet * P.Land->RainAt(Dir), 0.0, 1.0); }
+		// a range's lee and far inland. As the model wore its land with: after a climate's own heat has dried it, before the
+		// rivers' banks are wetted.)
+		auto Rained = [&]() { if (P.Land.IsValid() && P.Land->HasRain()) { Wet = FMath::Clamp(Wet * P.Land->RainAt(Dir), 0.0, 1.0); } };
 		double Polar, Snow;
 		// ---- where the snow lies: deeper in the gullies and couloirs, blown off the ribs between them, longer on the faces
 		// turned from the sun, and giving out raggedly; as the height it is measured at moved by a share of its band (a
@@ -1420,6 +1426,7 @@ namespace SlonkTerrain
 		};
 		if (P.Climate == EClimateModel::Classic)
 		{
+			Rained();
 			Wet = FMath::Max(Wet, Banks * 0.8);
 			if (P.bAirless) { Wet = 0.0; }
 			const double Lat = FMath::Abs(Dir.Z);
@@ -1439,6 +1446,7 @@ namespace SlonkTerrain
 			const double Hs = FMath::Max(HeightCm, 0.0);
 			const double TN = LapseNPerCm * (Line - Hs);
 			Wet *= 1.0 - SmoothStep(0.5, 0.85, TN);
+			Rained();
 			Wet = FMath::Max(Wet, Banks * 0.8);
 			if (P.bAirless) { Wet = 0.0; }
 			// A locked world has no poles to its cold: its cap is the far side's, from the snowline alone.

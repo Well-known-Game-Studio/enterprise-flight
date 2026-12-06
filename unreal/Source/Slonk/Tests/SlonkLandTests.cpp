@@ -639,12 +639,17 @@ bool FSlonkLandBasinsTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("the %s's closed lakes keep their water"), Cases[w].Name), OutRuns, 0);
 		TestEqual(FString::Printf(TEXT("the %s's pans dry and flat at their level"), Cases[w].Name), PanOff, 0);
 		TestEqual(FString::Printf(TEXT("nothing grows on the %s's pans"), Cases[w].Name), PanWet, 0);
-		if (w == 1) { TestTrue(TEXT("the desert's pans seen"), Pans == 0 || PanSeen > 0); }
+		RingSalt.Sort();
 		if (RingSalt.Num() > 0)
 		{
-			RingSalt.Sort();
 			AddInfo(FString::Printf(TEXT("%s: the ground just past its pans' crusts salt %.2f (the median of %d places), %.2f at the lowest tenth"), Cases[w].Name, RingSalt[RingSalt.Num() / 2], RingSalt.Num(), RingSalt[RingSalt.Num() / 10]));
-			if (w == 1) { TestTrue(TEXT("the ground just past the desert's pans' crusts salt, where their salt scrub grows"), RingSalt.Num() >= 20 && RingSalt[RingSalt.Num() / 2] >= 0.5); }
+		}
+		if (w == 1)
+		{
+			TestTrue(TEXT("the desert has salt pans"), Pans > 0);
+			TestTrue(TEXT("the desert's pans seen"), PanSeen > 0);
+			// (Outside any guard: a scan that finds no ground past the crusts fails, rather than skipping its check.)
+			TestTrue(TEXT("the ground just past the desert's pans' crusts salt, where their salt scrub grows"), RingSalt.Num() >= 20 && RingSalt[RingSalt.Num() / 2] >= 0.5);
 		}
 	}
 	TestTrue(TEXT("the desert has closed basins"), Closed[1] >= 3);
@@ -894,7 +899,7 @@ bool FSlonkLandRainShadowsTest::RunTest(const FString& Parameters)
 	using namespace SlonkLandTestHelpers;
 	FPlanetTerrainParams P = LandTestEarth();
 	P.Solvent = (uint8)ESolvent::Water;
-	P.WindCells = 3; P.WindSense = 1.f;
+	P.WindCells = 3; P.WindSense = 1.f; P.bRainWinds = true;
 	const int32 N = 256;
 	TSharedRef<FLandModel, ESPMode::ThreadSafe> M = SlonkLand::Build(P, N);
 	FLandModel NoRain = *M;
@@ -976,8 +981,28 @@ bool FSlonkLandRainShadowsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("no rain from winds on a world that lays out none, nor an airless one"), !Ms->HasRain() && !Ma->HasRain() && Ms->RainAt(FVector::XAxisVector) == 1.0);
 	// Held to its star (along +X): the land within 35 degrees of it wetter than the land 80 to 100 degrees off it.
 	FPlanetTerrainParams Locked = LandTestEarth();
-	Locked.Climate = EClimateModel::Locked; Locked.ClimateAxis = FVector::XAxisVector;
+	Locked.Climate = EClimateModel::Locked; Locked.ClimateAxis = FVector::XAxisVector; Locked.bRainWinds = true;
 	TSharedRef<FLandModel, ESPMode::ThreadSafe> Ml = SlonkLand::Build(Locked, 128);
+	// (Its land as drawn too: its heat under its star dries it before its rain is laid on, as the model's was.)
+	{
+		FLandModel NoRainL = *Ml;
+		NoRainL.Rain.Empty();
+		FPlanetTerrainParams WithL = Locked; WithL.Land = Ml;
+		FPlanetTerrainParams WithoutL = Locked; WithoutL.Land = MakeShared<FLandModel, ESPMode::ThreadSafe>(MoveTemp(NoRainL));
+		int32 LChecked = 0, LOff = 0, LDried = 0;
+		for (int32 i = 0; i < Num; i += 13)
+		{
+			const FVector D = Fib(i);
+			if (Ml->Ground0[Ml->CellAt(D)] <= 0.0) { continue; }
+			const FPlanetTerrainSample Sa = SlonkTerrain::Sample(WithL, D, 1.0e4), Sb = SlonkTerrain::Sample(WithoutL, D, 1.0e4);
+			const double A = Sa.Wet, B = Sb.Wet;
+			if (B < 0.02 || B > 0.98 || A < 0.02 || A > 0.98) { continue; }
+			++LChecked; LOff += FMath::Abs(A - B * Ml->RainAt(D)) > 2e-3 ? 1 : 0;
+			LDried += FMath::Acos(FMath::Clamp(D.X, -1.0, 1.0)) < FMath::DegreesToRadians(35.0) ? 1 : 0;
+		}
+		AddInfo(FString::Printf(TEXT("held to its star: the land as drawn the field's times the rain at %d of %d places (%d under its star)"), LChecked - LOff, LChecked, LDried));
+		TestTrue(TEXT("a locked world's land drawn with its rain laid on after its heat dried it"), LChecked > 100 && LOff == 0);
+	}
 	TArray<double> Under, Terminator;
 	for (int32 i = 0; i < Num; ++i)
 	{
@@ -1003,7 +1028,7 @@ bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 	FPlanetTerrainParams P = LandTestEarth();
 	P.Solvent = (uint8)ESolvent::Water;
 	// (With an Earth's winds, so its rain is kept too.)
-	P.WindCells = 3; P.WindSense = 1.f;
+	P.WindCells = 3; P.WindSense = 1.f; P.bRainWinds = true;
 	const int32 N = 512;
 	const double T0 = FPlatformTime::Seconds();
 	TSharedRef<FLandModel, ESPMode::ThreadSafe> M = SlonkLand::Build(P, N);
