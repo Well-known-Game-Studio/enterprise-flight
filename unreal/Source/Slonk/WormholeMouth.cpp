@@ -635,8 +635,17 @@ void AWormholeMouth::ApplyInsideView(bool bOn, double L, const FVector& Radial)
 	if (LensMID) { Lens->SetVisibility(!bOn); }
 }
 
-AWormholeMouth* AWormholeMouth::FindReach(UWorld* World, const FVector& Loc, AWormholeMouth* Current)
+AWormholeMouth* AWormholeMouth::FindReach(UWorld* World, const FVector& Loc, AWormholeMouth* Current, const FVector* MoveEnd)
 {
+	// (Within reach of a mouth, or coming within it on the move to MoveEnd: a fast move, at warp, could start and end a
+	// frame outside the reach either side of a mouth.)
+	auto Within = [&Loc, MoveEnd](const FVector& C, double R)
+	{
+		const FVector D = MoveEnd ? *MoveEnd - Loc : FVector::ZeroVector;
+		const double L2 = D.SizeSquared();
+		const double T = L2 > 0.0 ? FMath::Clamp(FVector::DotProduct(C - Loc, D) / L2, 0.0, 1.0) : 0.0;
+		return FVector::DistSquared(Loc + D * T, C) < R * R;
+	};
 	if (Current && IsValid(Current) && Current->bInTransit) { return Current; }
 	if (!World) { return nullptr; }
 	for (TActorIterator<AWormholeMouth> It(World); It; ++It)
@@ -645,7 +654,7 @@ AWormholeMouth* AWormholeMouth::FindReach(UWorld* World, const FVector& Loc, AWo
 		const AWormholeMouth* B = A->Twin.Get();
 		if (!A->bIsA || !B) { continue; }
 		const double Reach = A->ReachRadii * A->RhoCm;
-		if (FVector::DistSquared(Loc, A->GetActorLocation()) < Reach * Reach || FVector::DistSquared(Loc, B->GetActorLocation()) < Reach * Reach) { return A; }
+		if (Within(A->GetActorLocation(), Reach) || Within(B->GetActorLocation(), Reach)) { return A; }
 	}
 	return nullptr;
 }
@@ -658,7 +667,7 @@ bool AWormholeMouth::MoveShip(UStarshipMovementComponent& Move, FVector& Velocit
 	APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
 	// The player's ship alone: going through moves the universe round it.
 	if (!bIsA || !B || !Ship || !Move.UpdatedComponent || !PC || PC->GetPawn() != Ship || !Tables.IsValid()) { return false; }
-	const FVector Loc = Move.UpdatedComponent->GetComponentLocation();
+	FVector Loc = Move.UpdatedComponent->GetComponentLocation();
 	// Moved since the transit set it (a teleport, a goto): taken up afresh from where it is now.
 	if (bInTransit && (TransitShip.Get() != Ship || !(Loc - (WorldSide > 0 ? this : B)->GetActorLocation() - LastRelCm).IsNearlyZero(1000.0)))
 	{
@@ -668,9 +677,28 @@ bool AWormholeMouth::MoveShip(UStarshipMovementComponent& Move, FVector& Velocit
 	{
 		// Taken up on the side it is nearer: its place, velocity and orientation about that mouth as they are (the space
 		// there all but flat).
-		const double DA = FVector::Dist(Loc, GetActorLocation()), DB = FVector::Dist(Loc, B->GetActorLocation());
+		double DA = FVector::Dist(Loc, GetActorLocation()), DB = FVector::Dist(Loc, B->GetActorLocation());
+		// (Coming into reach on this move, from outside it: taken up where it enters, the rest of the step the transit's.)
+		const double Reach = ReachRadii * RhoCm;
+		if (FMath::Min(DA, DB) > Reach)
+		{
+			double Enter = -1.0;
+			for (const FVector& C : { GetActorLocation(), B->GetActorLocation() })
+			{
+				// |Loc + Velocity t - C| = Reach, the earlier root within the step.
+				const FVector P = Loc - C;
+				const double Aq = Velocity.SizeSquared(), Bq = FVector::DotProduct(P, Velocity), Cq = P.SizeSquared() - Reach * Reach;
+				const double Disc = Bq * Bq - Aq * Cq;
+				if (Aq <= 0.0 || Disc < 0.0) { continue; }
+				const double T = (-Bq - FMath::Sqrt(Disc)) / Aq;
+				if (T >= 0.0 && T <= SimDt && (Enter < 0.0 || T < Enter)) { Enter = T; }
+			}
+			if (Enter < 0.0) { return false; }
+			Loc += Velocity * Enter;
+			SimDt -= Enter;
+			DA = FVector::Dist(Loc, GetActorLocation()); DB = FVector::Dist(Loc, B->GetActorLocation());
+		}
 		const int32 S = DA <= DB ? 1 : -1;
-		if (FMath::Min(DA, DB) > ReachRadii * RhoCm) { return false; }
 		const FVector Centre = S > 0 ? GetActorLocation() : B->GetActorLocation();
 		// No warp in the wormhole's reach (the tides at warp would tear any hull apart): dropped at once, before it is taken
 		// up, the ship at the impulse speed it asks for rather than this tick's warp speed.

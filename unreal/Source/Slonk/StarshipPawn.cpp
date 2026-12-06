@@ -2770,6 +2770,10 @@ void AStarshipPawn::ProcessDebugCommand()
 			const FVector Nose = (Centre + Off * MouthA->RhoCm * FlyArg(3, 0.f) - Pos).GetSafeNormal();
 			if (WarpDrive && WarpDrive->IsWarpEngaged()) { WarpDrive->AbortWarp(); }
 			AutopilotState = 0;
+			// (Out of an orbit's hold, which would take the ship back to its orbit, and off any ground it stood on, which a slow
+			// fly would not lift it from.)
+			if (Movement && Movement->bOrbitHold) { SetOrbitHold(false); }
+			if (Movement && Movement->bLanded) { Movement->TakeOff(); }
 			if (Movement)
 			{
 				Movement->SetWarp(false, 0.0);
@@ -2778,6 +2782,8 @@ void AStarshipPawn::ProcessDebugCommand()
 				Movement->SetThrottle(FMath::Pow(SpeedCm / Movement->FullImpulseSpeed, 1.0 / FMath::Max((double)Movement->ThrottleExponent, 0.1)));
 			}
 			SetActorLocationAndRotation(Pos, Nose.ToOrientationQuat(), false, nullptr, ETeleportType::TeleportPhysics);
+			// (Rebased at once: from B the ship stands light-years out.)
+			if (UFloatingOriginComponent* Origin = ASlonkGameMode::FindFloatingOrigin(GetWorld())) { Origin->ShiftWorld(-GetActorLocation()); }
 			if (Movement) { Movement->Velocity = Nose * SpeedCm; }
 			FreeLookAngles = FVector2D::ZeroVector;
 			UE_LOG(LogTemp, Log, TEXT("Wormhole fly: %.3f km/s from %.1f throat radii off %s, %.1f degrees off the line, aimed %.3f throat radii past its centre"), SpeedCm / 1.0e5, FMath::Max(FlyArg(5, 40.f), 1.5f), bFromB ? TEXT("B") : TEXT("A"), FlyArg(4, 0.f), FlyArg(3, 0.f));

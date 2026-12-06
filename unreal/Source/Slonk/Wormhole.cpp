@@ -516,7 +516,9 @@ void FWormholeTransit::Step(const FWormholeMetric& W, double Dt, const FVector& 
 	auto Add = [](const FS& S, const FS& D, double H) { return FS{ S.L + H * D.L, S.N + H * D.N, S.VL + H * D.VL, S.VT + H * D.VT }; };
 	// Coasting, its speed and r |VT| are kept exactly: each stride is set back on them (the steps lose a little where r''
 	// jumps at a Dneg cylinder's ends).
-	const bool bCoast = Accel.IsNearlyZero();
+	// (Only with no thrust at all: in throat radii a second squared a hull's thrust may be well under a tolerance, and set
+	// back on the coasting speed it would not speed the ship up.)
+	const bool bCoast = Accel.IsZero();
 	const double Speed2 = VL * VL + VT.SizeSquared(), Spin = W.R(L) * VT.Size();
 	double Left = Dt;
 	for (int32 It = 0; It < 100000 && Left > 0.0; ++It)
