@@ -46,7 +46,7 @@ namespace SlonkLandLab
 			P.Mountains = 0.5f; P.Canyons = 0.9f; P.Strata = 0.9f; P.Moisture = 0.05f; P.SnowlineCm = 6.5e5;
 			P.CanyonDepthCm = SlonkTerrain::ScaleWithWorld(2.0e5, P.RadiusCm); P.CanyonWidthCm = SlonkTerrain::ScaleWithWorld(1.8e6, P.RadiusCm);
 		}
-		if (World.Contains(TEXT("winds"))) { P.WindCells = 3; P.WindSense = 1.f; }
+		if (World.Contains(TEXT("winds"))) { P.WindCells = 3; P.WindSense = 1.f; P.bRainWinds = true; }
 		return P;
 	}
 

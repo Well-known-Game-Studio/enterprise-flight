@@ -99,6 +99,8 @@ public:
 	void StartRide(double FromL, double ToL, double Seconds);
 	void StopRide();
 	bool IsRiding() const { return bRiding; }
+	/** Whether the view from inside can be drawn (M_PP_Wormhole was found). */
+	bool CanRide() const { return PPMID != nullptr && InsideView != nullptr; }
 	double GetRideL() const { return RideL; }
 
 	/** Going through (stage 4). Within ReachRadii throat radii of either mouth the player's ship is moved in the wormhole's

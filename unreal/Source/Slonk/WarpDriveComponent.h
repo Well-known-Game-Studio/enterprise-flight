@@ -101,6 +101,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Starship|Warp")
 	void DisengageWarp();
+	/** Out of warp at once, no drop (a wormhole's reach: the tides at warp would tear the hull apart), the drive idle and
+	 *  the ship's warp let go. */
+	void AbortWarp();
 
 	UFUNCTION(BlueprintCallable, Category = "Starship|Warp")
 	void ToggleWarp();

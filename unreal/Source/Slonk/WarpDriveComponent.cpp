@@ -85,10 +85,24 @@ void UWarpDriveComponent::EngageWarp()
 	{
 		return;
 	}
+	// None within a wormhole's reach.
+	if (Movement && Movement->GetWormhole())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Warp: not within a wormhole's reach"));
+		return;
+	}
 	if (State == EWarpState::Idle || State == EWarpState::Dropping)
 	{
 		SetState(EWarpState::Charging);
 	}
+}
+
+void UWarpDriveComponent::AbortWarp()
+{
+	if (State == EWarpState::Idle) { return; }
+	CurrentSpeed = 0.0;
+	SetState(EWarpState::Idle);
+	if (Movement) { Movement->SetWarp(false, 0.0); }
 }
 
 void UWarpDriveComponent::DisengageWarp()

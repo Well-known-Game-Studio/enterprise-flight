@@ -228,6 +228,10 @@ void UStarshipMovementComponent::TickComponent(float DeltaTime, ELevelTick TickT
 		if (Hole->MoveShip(*this, Velocity, NewQuat, SimDt))
 		{
 			Wormhole = Hole;
+			// The ground about it as for any move (what it stands over, how high, the air's pressure and the terrain's
+			// clearance), so none is left from before a crossing: a floor's push moves the ship, and the wormhole takes it
+			// up again from where it is (its move since the transit set it).
+			ApplyTerrainFloor(DeltaTime);
 			UpdateComponentVelocity();
 			SteeringInput = FVector::ZeroVector;
 			VerticalInput = 0.f;
