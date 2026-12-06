@@ -115,6 +115,8 @@ namespace SlonkScatter
 			// (The salt crust as the material draws it, across the triangle (UV5.x): bilinear, a spot on a triangle whose
 			// corners are all crust read some ground bare, and a rock stood on the crust.)
 			S.Salt = S.Vw[0] * G.Samples[S.Vk[0]].Salt + S.Vw[1] * G.Samples[S.Vk[1]].Salt + S.Vw[2] * G.Samples[S.Vk[2]].Salt;
+			// (And the wetness the plants are read from, so the quad's fourth corner grows nothing on a crusted triangle.)
+			S.Wet = S.Vw[0] * G.Samples[S.Vk[0]].Wet + S.Vw[1] * G.Samples[S.Vk[1]].Wet + S.Vw[2] * G.Samples[S.Vk[2]].Wet;
 			S.Pt = Pa * S.Vw[0] + Pb * S.Vw[1] + Pc * S.Vw[2];
 			S.Up = (G.Origin + S.Pt).GetSafeNormal();
 			S.Nt = FVector::CrossProduct(Pb - Pa, Pc - Pa).GetSafeNormal();

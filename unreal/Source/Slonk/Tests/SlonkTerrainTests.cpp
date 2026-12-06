@@ -617,7 +617,9 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 			TestEqual(FString::Printf(TEXT("the %s world's field at %.0f cm is as it was"), W.Name, Levels[L]), Crc, W.Golden[L]);
 		}
 	}
-	const uint32 GoldenChunks_[] = { 0x222ab2f2u, 0xe1ff6c7eu, 0x820c2b4bu, 0xcde25a2eu, 0x5a5258c1u, 0xc21510a2u, 0xd8248107u, 0xe824d8e1u };
+	// (The desert's scrub chunk, 5, taken again when the plants came to read their ground's wetness across the drawn
+	// triangle, as its salt is, 2026-12-06.)
+	const uint32 GoldenChunks_[] = { 0x222ab2f2u, 0xe1ff6c7eu, 0x820c2b4bu, 0xcde25a2eu, 0x5a5258c1u, 0xd28ea1ccu, 0xd8248107u, 0xe824d8e1u };
 	const TArray<FGoldenChunk> Chunks = GoldenChunks();
 	TestEqual(TEXT("the golden chunks"), Chunks.Num(), (int32)UE_ARRAY_COUNT(GoldenChunks_));
 	for (int32 i = 0; i < Chunks.Num() && i < (int32)UE_ARRAY_COUNT(GoldenChunks_); ++i)
