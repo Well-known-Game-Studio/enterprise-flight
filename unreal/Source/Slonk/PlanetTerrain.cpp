@@ -1191,7 +1191,11 @@ namespace SlonkTerrain
 			// more than half the land's height over it, so a wall the water's level was read dry by is not cut under it.)
 			if (bGullies && P.bSmallValleys && MTn.WallOctaves > 0 && LandWater.WallCm > 0.f && MtnMask > 0.001)
 			{
-				const double WallDepth = MTn.WallAmp * (double)LandWater.WallCm * SmoothStep(0.0, 0.3, MtnMask) * (1.0 - FMath::Clamp((double)LandWater.Banks, 0.0, 1.0));
+				// (And none where the ways up from two reaches disagree, over a divide or round a bend's inside: the way the gullies
+				// run swings round there within tens of metres, and the pattern swung with it stood up in knife-edges 15 to 20 m
+				// high. The way up is a single reach's slope, 0.35, where they agree, and shorter as they part.)
+				const double WallAgree = SmoothStep(0.15, 0.3, (double)LandWater.WallAway.Size());
+				const double WallDepth = MTn.WallAmp * (double)LandWater.WallCm * WallAgree * SmoothStep(0.0, 0.3, MtnMask) * (1.0 - FMath::Clamp((double)LandWater.Banks, 0.0, 1.0));
 				if (WallDepth > 1.0e-3)
 				{
 					double WallSum = GullyFilter(Dir, R, (FVector)LandWater.WallAway, WallDepth, MTn.WallFirst * RangeRidgeCm, MTn.WallOctaves, MinWavelengthCm, MTn,
