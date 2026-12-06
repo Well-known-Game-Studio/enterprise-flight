@@ -2639,7 +2639,8 @@ void AStarshipPawn::ProcessDebugCommand()
 					{
 						for (TActorIterator<AStarSystem> It(GetWorld()); It; ++It)
 						{
-							if (FVector::Dist(It->GetStarLocation(), Target->GetActorLocation()) > 1.0e12) { continue; }
+							// (The system the star is one of: its own, or a companion's, however far from its primary.)
+							if (It->Star != Target && It->Companion != Target && FVector::Dist(It->GetStarLocation(), Target->GetActorLocation()) > 1.0e12) { continue; }
 							const int32 Index = FMath::Clamp((int32)Arg(PlanetAt + 1, 0.f), 0, FMath::Max(It->Planets.Num() - 1, 0));
 							if (It->Planets.IsValidIndex(Index) && It->Planets[Index])
 							{
@@ -2685,6 +2686,24 @@ void AStarshipPawn::ProcessDebugCommand()
 		else if (Sub == TEXT("sky"))
 		{
 			for (AWormholeMouth* M : Mouths) { M->bTestSky = ArgStr(2) == TEXT("test"); }
+		}
+		else if (Sub == TEXT("ride") && MouthA && !MouthA->CanRide())
+		{
+			UE_LOG(LogTemp, Warning, TEXT("Wormhole ride: no view from inside (M_PP_Wormhole was not found)"));
+		}
+		else if (Sub == TEXT("ride") && MouthA)
+		{
+			// wormhole ride <L> | ride <L from> <L to> <seconds> | ride off: the view from inside (stage 3, nothing moves):
+			// the camera taken to proper distance L along the wormhole in throat radii (+ on A's side, out past its mouth;
+			// 0 the throat's middle; - on B's), looking as it looks, its direction about A kept.
+			// (Its word by name: Slonk.Fauna.WatchGoto reads this file for fauna watch's own off.)
+			const FString How = ArgStr(2);
+			if (How == TEXT("off")) { MouthA->StopRide(); }
+			// (ride here: where the camera truly is, outside the mouth: the inside view should then draw what the lens does.)
+			else if (How == TEXT("here")) { const double L = MouthA->Shape.LOfR(FMath::Max(MouthA->GetRelCam().Size(), 1.0)); MouthA->StartRide(L, L, 0.0); }
+			else if (Args.IsValidIndex(4)) { MouthA->StartRide(Arg(2, 6.f), Arg(3, -6.f), Arg(4, 10.f)); }
+			else { MouthA->StartRide(Arg(2, 0.f), Arg(2, 0.f), 0.0); }
+			UE_LOG(LogTemp, Log, TEXT("Wormhole ride: %s"), MouthA->IsRiding() ? *FString::Printf(TEXT("from %.3f to %.3f throat radii along it"), Arg(2, 0.f), Args.IsValidIndex(4) ? Arg(3, -6.f) : Arg(2, 0.f)) : TEXT("off"));
 		}
 		else if (Sub == TEXT("near"))
 		{

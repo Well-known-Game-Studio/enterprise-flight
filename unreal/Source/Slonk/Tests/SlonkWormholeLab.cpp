@@ -157,13 +157,14 @@ namespace SlonkWormholeLab
 
 	/** A view from anywhere outside mouth A: the camera at P (throat radii, A's world axes) looking along Fwd with Right
 	 *  and Up, HFovDeg across, as M_Wormhole draws it with its test skies (the game's `wormhole pose`). */
-	TArray<FColor> RenderPose(const FWormholeMetric& W, const FWormholeTables& T, const FWormholeGlue& Glue, const FVector& P, const FVector& Fwd, const FVector& Right, const FVector& Up, double HFovDeg, int32 Wd, int32 Ht)
+	TArray<FColor> RenderPose(const FWormholeMetric& W, const FWormholeTables& T, const FWormholeGlue& Glue, const FVector& P, const FVector& Fwd, const FVector& Right, const FVector& Up, double HFovDeg, int32 Wd, int32 Ht, double RideL = TNumericLimits<double>::Max())
 	{
 		TArray<FColor> Px;
 		Px.SetNumUninitialized(Wd * Ht);
 		const double Rc = FMath::Max(P.Size(), 1.0001);
 		const FVector N0 = P.GetSafeNormal();
-		const double L = W.LOfR(Rc);
+		// (Riding, the camera is at proper distance RideL along the wormhole, its direction about the mouth P's.)
+		const double L = RideL < TNumericLimits<double>::Max() ? RideL : W.LOfR(Rc);
 		const double Tx = FMath::Tan(0.5 * HFovDeg * LabDeg), Ty = Tx * Ht / Wd;
 		const int32 SS = 2;
 		ParallelFor(Ht, [&](int32 Row)
@@ -395,10 +396,14 @@ bool FSlonkWormholeLabPose::RunTest(const FString& Parameters)
 	T.Build(W);
 	const FWormholeGlue Glue = FWormholeGlue::Straight(Vec(TEXT("glue")));
 	const int32 Wd = FMath::Clamp((int32)Num(TEXT("size"), 0, 1920.0), 64, 4096) / 2, Ht = FMath::Clamp((int32)Num(TEXT("size"), 1, 1080.0), 64, 4096) / 2;
-	const TArray<FColor> Px = RenderPose(W, T, Glue, Vec(TEXT("cam")), Vec(TEXT("forward")), Vec(TEXT("right")), Vec(TEXT("up")), Num(TEXT("hfov"), 0, 90.0), Wd, Ht);
+	const bool bRide = Keys.Contains(TEXT("ell"));
+	const FVector At = bRide ? Vec(TEXT("radial")) : Vec(TEXT("cam"));
+	const TArray<FColor> Px = RenderPose(W, T, Glue, At, Vec(TEXT("forward")), Vec(TEXT("right")), Vec(TEXT("up")), Num(TEXT("hfov"), 0, 90.0), Wd, Ht,
+		bRide ? Num(TEXT("ell"), 0, 0.0) : TNumericLimits<double>::Max());
 	IFileManager::Get().MakeDirectory(*(Root / TEXT("latest")), true);
 	SavePng(Px, Wd, Ht, Root / TEXT("latest") / TEXT("pose.png"));
-	AddInfo(FString::Printf(TEXT("pose.png: the camera at %.4f throat radii, %.1f degrees across, %d x %d"), Vec(TEXT("cam")).Size(), Num(TEXT("hfov"), 0, 90.0), Wd, Ht));
+	AddInfo(FString::Printf(TEXT("pose.png: the camera at %.4f throat radii%s, %.1f degrees across, %d x %d"), Vec(TEXT("cam")).Size(),
+		bRide ? *FString::Printf(TEXT(", riding at L %.4f"), Num(TEXT("ell"), 0, 0.0)) : TEXT(""), Num(TEXT("hfov"), 0, 90.0), Wd, Ht));
 	return true;
 }
 

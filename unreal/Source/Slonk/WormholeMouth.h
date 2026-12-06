@@ -87,6 +87,16 @@ public:
 	/** Writes the camera's view of this mouth (its place in throat radii, its axes, its field of view, the shape and
 	 *  the gluing) for Lab.Wormhole.Pose to draw the same view from the tables. */
 	bool ExportPose(const FString& Path) const;
+	/** The view from inside (stage 3, `wormhole ride`): the camera taken to proper distance L along the wormhole (+ on mouth
+	 *  A's side, - on B's), its own direction about the mouth kept as it was, drawn by M_PP_Wormhole over the whole screen
+	 *  but the ship; eased from FromL to ToL over Seconds (0: at once). Nothing moves: the view alone rides. */
+	void StartRide(double FromL, double ToL, double Seconds);
+	void StopRide();
+	bool IsRiding() const { return bRiding; }
+	/** Whether the view from inside can be drawn (M_PP_Wormhole was found). */
+	bool CanRide() const { return PPMID != nullptr && InsideView != nullptr; }
+	double GetRideL() const { return RideL; }
+
 	/** One line about this mouth: shape, size, where the twin is, the camera's distance. */
 	FString Describe() const;
 
@@ -97,6 +107,16 @@ public:
 private:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Lens;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> LensMID;
+	/** The view from inside: M_PP_Wormhole, weighted in while riding. */
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> PPMID;
+	UPROPERTY() TObjectPtr<class UPostProcessComponent> InsideView;
+	bool bRiding = false;
+	double RideL = 0.0, RideFrom = 0.0, RideTo = 0.0, RideSeconds = 0.0, RideAge = 0.0;
+	FVector RideRadial = FVector::ZAxisVector;
+	/** A parameter both materials share (the lens and the view from inside), set on both. */
+	void SetScalarAll(FName Name, float Value);
+	void SetVectorAll(FName Name, const FLinearColor& Value);
+	void SetTextureAll(FName Name, class UTexture* Value);
 	UPROPERTY() TObjectPtr<UTexture2D> GHTex;
 	UPROPERTY() TObjectPtr<UTexture2D> FTex;
 	UPROPERTY() TObjectPtr<UTexture2D> BrightTex;
