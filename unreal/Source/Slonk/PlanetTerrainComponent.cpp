@@ -1571,7 +1571,7 @@ uint32 UPlanetTerrainComponent::ChunkBuildCrcForTest(const FPlanetTerrainParams&
 		for (int32 L = 0; L < A->NumUVLayers(); ++L)
 		{
 			const FDynamicMeshUVOverlay* UV = A->GetUVLayer(L);
-			// (The land model's layers (UV4, UV5: its rivers; UV6: its coasts) only where they carry one: a chunk with none builds as it did before
+			// (The land model's layers (UV4, UV5: its rivers and salt; UV6: its coasts; UV7: its reeds) only where they carry one: a chunk with none builds as it did before
 			// they were added.)
 			if (L >= 4)
 			{
@@ -1827,10 +1827,24 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 		const int32 NN = L.N * L.N;
 		auto CellD = [&L, NN](int32 C) { return L.CellDir(C / NN, C % L.N, (C % NN) / L.N); };
 		auto FallOf = [&L](int32 X, int32 Y) { return FMath::Max((double)L.Surface[X] - (double)L.Surface[Y], 0.0) / FMath::Max(L.RiverReachCm(X), 1.0); };
+		// (A lake's kind: the wear's own, or on a model read from the disk, which keeps its shores' kinds alone, from its cell's
+		// shore points.)
+		auto Fresh = [&L](int32 C)
+		{
+			if (L.LakeKind.IsValidIndex(C)) { return L.LakeKind[C] == 0; }
+			for (int32 Pt = 0; Pt < FLandModel::ShoreSub * FLandModel::ShoreSub; ++Pt)
+			{
+				uint8 Kd = 0;
+				if (L.ShoreWet(C, Pt, nullptr, &Kd) && Kd != 0) { return false; }
+			}
+			return true;
+		};
 		TArray<TPair<double, int32>> Cands;
 		for (int32 C = 0; C < L.Delta.Num(); ++C)
 		{
-			const bool bLake = L.Lake[C] >= 100.f && L.Surface[C] > 0.f && (!L.LakeKind.IsValidIndex(C) || L.LakeKind[C] == 0);
+			// (A lake's cells on its shore alone (those with shore records): one out in its water has no ground within the ring
+			// looked at about it.)
+			const bool bLake = L.Lake[C] >= 100.f && L.Surface[C] > 0.f && L.ShoreIndex(C) >= 0 && Fresh(C);
 			bool bRiver = false;
 			if (!bLake && L.IsRiver(C) && L.Lake[C] < 5.f && L.DischargeM3s(C) >= 50.0)
 			{
@@ -2411,7 +2425,7 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 
 	TUniquePtr<FDynamicMesh3> M = MakeUnique<FDynamicMesh3>();
 	M->EnableAttributes();
-	M->Attributes()->SetNumUVLayers(7);
+	M->Attributes()->SetNumUVLayers(8);
 	M->Attributes()->EnablePrimaryColors();
 	FDynamicMeshNormalOverlay* NO = M->Attributes()->PrimaryNormals();
 	FDynamicMeshUVOverlay* UV0 = M->Attributes()->GetUVLayer(0);
@@ -2421,12 +2435,13 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 	FDynamicMeshUVOverlay* UV4 = M->Attributes()->GetUVLayer(4);
 	FDynamicMeshUVOverlay* UV5 = M->Attributes()->GetUVLayer(5);
 	FDynamicMeshUVOverlay* UV6 = M->Attributes()->GetUVLayer(6);
+	FDynamicMeshUVOverlay* UV7 = M->Attributes()->GetUVLayer(7);
 	FDynamicMeshColorOverlay* CO = M->Attributes()->PrimaryColors();
 
 	const int32 GW = Steps + 1;
 	TArray<int32> Vid; Vid.SetNumUninitialized(GW * GW);
 	TArray<FVector3f> Normals; Normals.SetNumUninitialized(GW * GW);
-	auto AddVert = [&](const FVector& Pv, const FVector3f& Nv, const FVector2f& A, const FVector2f& B, const FVector2f& C, const FVector2f& D, const FVector2f& E, const FVector2f& F, const FVector2f& Gc, const FVector4f& Col)
+	auto AddVert = [&](const FVector& Pv, const FVector3f& Nv, const FVector2f& A, const FVector2f& B, const FVector2f& C, const FVector2f& D, const FVector2f& E, const FVector2f& F, const FVector2f& Gc, const FVector2f& Hc, const FVector4f& Col)
 	{
 		const int32 V = M->AppendVertex(Pv);
 		NO->AppendElement(Nv);
@@ -2437,6 +2452,7 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 		UV4->AppendElement(E);
 		UV5->AppendElement(F);
 		UV6->AppendElement(Gc);
+		UV7->AppendElement(Hc);
 		CO->AppendElement(Col);
 		return V;
 	};
@@ -2495,7 +2511,10 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 			// alone, the sea's and a lake's from the colour's green.)
 			const bool bInRiver = S.bModelRiver || FMath::Abs(S.RiverS) < 1.f;
 			Vid[j * GW + i] = AddVert(Pos[k], Nf, FVector2f(HeightN, Slope), FVector2f(S.Wet, S.Rock), FVector2f(S.Ice, S.Canyon), FVector2f(P.Geology != EGeology::None ? S.Geo : S.Linea, Cover.IsValidIndex(j * GW + i) ? Cover[j * GW + i] : 0.f),
-				FVector2f(S.RiverS, OneRiver[j * GW + i] ? 1.f : 0.f), FVector2f(S.Salt - (Reeds.IsValidIndex(j * GW + i) ? Reeds[j * GW + i] : 0.f), bInRiver ? 1.f : 0.f), FVector2f(S.Sheltered, S.Brackish),
+				FVector2f(S.RiverS, OneRiver[j * GW + i] ? 1.f : 0.f), FVector2f(S.Salt, bInRiver ? 1.f : 0.f), FVector2f(S.Sheltered, S.Brackish),
+				// (The reeds in a layer of their own (UV7), not netted against the salt crust in UV5: where the two meet, a crust's
+				// edge giving way to a bed, both are kept, and the crust is drawn where the reeds are not, whatever grows.)
+				FVector2f(Reeds.IsValidIndex(j * GW + i) ? Reeds[j * GW + i] : 0.f, 0.f),
 				FVector4f(S.Crater, S.bWater && !S.bModelRiver ? 1.f : 0.f, S.Wall, S.Stratum));
 			Bounds += Pos[k];
 		}
@@ -2514,6 +2533,7 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 			UV4->SetTriangle(T, FIndex3i(A, B, C));
 			UV5->SetTriangle(T, FIndex3i(A, B, C));
 			UV6->SetTriangle(T, FIndex3i(A, B, C));
+			UV7->SetTriangle(T, FIndex3i(A, B, C));
 			CO->SetTriangle(T, FIndex3i(A, B, C));
 			Tris.Add(T);
 		}
@@ -2553,7 +2573,7 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 		const int32 i = G % GW, j = G / GW;
 		const int32 k = (j + Margin) * W + (i + Margin);
 		const FVector Pv = M->GetVertex(V) - Dirs[k] * SkirtCm;
-		Lower.Add(AddVert(Pv, Normals[G], UV0->GetElement(V), UV1->GetElement(V), UV2->GetElement(V), UV3->GetElement(V), UV4->GetElement(V), UV5->GetElement(V), UV6->GetElement(V), CO->GetElement(V)));
+		Lower.Add(AddVert(Pv, Normals[G], UV0->GetElement(V), UV1->GetElement(V), UV2->GetElement(V), UV3->GetElement(V), UV4->GetElement(V), UV5->GetElement(V), UV6->GetElement(V), UV7->GetElement(V), CO->GetElement(V)));
 	}
 	for (int32 k = 0; k < Loop.Num(); ++k)
 	{

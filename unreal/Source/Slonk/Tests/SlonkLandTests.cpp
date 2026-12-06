@@ -639,12 +639,17 @@ bool FSlonkLandBasinsTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("the %s's closed lakes keep their water"), Cases[w].Name), OutRuns, 0);
 		TestEqual(FString::Printf(TEXT("the %s's pans dry and flat at their level"), Cases[w].Name), PanOff, 0);
 		TestEqual(FString::Printf(TEXT("nothing grows on the %s's pans"), Cases[w].Name), PanWet, 0);
-		if (w == 1) { TestTrue(TEXT("the desert's pans seen"), Pans == 0 || PanSeen > 0); }
+		RingSalt.Sort();
 		if (RingSalt.Num() > 0)
 		{
-			RingSalt.Sort();
 			AddInfo(FString::Printf(TEXT("%s: the ground just past its pans' crusts salt %.2f (the median of %d places), %.2f at the lowest tenth"), Cases[w].Name, RingSalt[RingSalt.Num() / 2], RingSalt.Num(), RingSalt[RingSalt.Num() / 10]));
-			if (w == 1) { TestTrue(TEXT("the ground just past the desert's pans' crusts salt, where their salt scrub grows"), RingSalt.Num() >= 20 && RingSalt[RingSalt.Num() / 2] >= 0.5); }
+		}
+		if (w == 1)
+		{
+			TestTrue(TEXT("the desert has salt pans"), Pans > 0);
+			TestTrue(TEXT("the desert's pans seen"), PanSeen > 0);
+			// (Outside any guard: a scan that finds no ground past the crusts fails, rather than skipping its check.)
+			TestTrue(TEXT("the ground just past the desert's pans' crusts salt, where their salt scrub grows"), RingSalt.Num() >= 20 && RingSalt[RingSalt.Num() / 2] >= 0.5);
 		}
 	}
 	TestTrue(TEXT("the desert has closed basins"), Closed[1] >= 3);
