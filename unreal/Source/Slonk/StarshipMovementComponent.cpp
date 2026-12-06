@@ -450,7 +450,10 @@ void UStarshipMovementComponent::PlanGlidePath(const TArray<double>& Keel, const
 		}
 		Under[i] = G;
 	}
-	const double R1e = FMath::Max(R1, Under[N] + MinClear);
+	// (Where it ends: where it is told, or over the ground under its own keel there by its keel's depth and margin at the
+	// least: not over the floor of the piece before it, which may stand over ground the end itself is clear of. StartGlide
+	// checks the whole hull as it will lie there. The way comes straight down to it from that piece's floor if need be.)
+	const double R1e = FMath::Max(R1, Keel[N] + MinClear);
 	Out.EndR = R1e;
 	const double StartClear = FMath::Clamp(R0 - Under[0], MinClear, Clear), EndClear = FMath::Clamp(R1e - Under[N], MinClear, Clear);
 	for (int32 i = 0; i <= N; ++i)

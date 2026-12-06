@@ -159,6 +159,20 @@ bool FSlonkAutopilotGlidePlanTest::RunTest(const FString& Parameters)
 		ApCheckPlan(*this, TEXT("rolling ground"), Keel, Wide, Run, R0, R1, P);
 	}
 
+	// The same over a glide as long as the hero's, 140 km, its places capped at 2,049 (68 m apart): the floor of the piece
+	// before the end reaches the cliff beside it, but the end is the end's own: it still ends 60 m over the ground under it.
+	{
+		const int32 Nl = 2048;
+		const double RunL = 1.4e7;
+		TArray<double> Keel, Wide;
+		for (int32 i = 0; i <= Nl; ++i) { Keel.Add(ApRadius); Wide.Add(ApRadius + (RunL * i / Nl > RunL - 4.0e4 ? 3.0e4 : 0.0)); }
+		const double R0 = ApRadius + 2.0e4, R1 = ApRadius + 6000.0;
+		FPlan P;
+		UStarshipMovementComponent::PlanGlidePath(Keel, Wide, RunL, R0, R1, ApHull, ApClearance, P);
+		ApCheckPlan(*this, TEXT("beside a cliff, 140 km"), Keel, Wide, RunL, R0, R1, P);
+		TestEqual(TEXT("beside a cliff, 140 km: ends where it is told"), P.EndR, R1, 1.0);
+	}
+
 	// A wall 1 km high rising over the first 50 m, from a start 200 m over the ground at its foot: the first straight piece of the
 	// way, between the start and the first place past the wall's foot, ran through the wall while both its ends cleared it.
 	// Now the start's own floor covers the piece out to that place, and the ship climbs before it moves off.
