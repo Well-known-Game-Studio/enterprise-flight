@@ -1827,10 +1827,24 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 		const int32 NN = L.N * L.N;
 		auto CellD = [&L, NN](int32 C) { return L.CellDir(C / NN, C % L.N, (C % NN) / L.N); };
 		auto FallOf = [&L](int32 X, int32 Y) { return FMath::Max((double)L.Surface[X] - (double)L.Surface[Y], 0.0) / FMath::Max(L.RiverReachCm(X), 1.0); };
+		// (A lake's kind: the wear's own, or on a model read from the disk, which keeps its shores' kinds alone, from its cell's
+		// shore points.)
+		auto Fresh = [&L](int32 C)
+		{
+			if (L.LakeKind.IsValidIndex(C)) { return L.LakeKind[C] == 0; }
+			for (int32 Pt = 0; Pt < FLandModel::ShoreSub * FLandModel::ShoreSub; ++Pt)
+			{
+				uint8 Kd = 0;
+				if (L.ShoreWet(C, Pt, nullptr, &Kd) && Kd != 0) { return false; }
+			}
+			return true;
+		};
 		TArray<TPair<double, int32>> Cands;
 		for (int32 C = 0; C < L.Delta.Num(); ++C)
 		{
-			const bool bLake = L.Lake[C] >= 100.f && L.Surface[C] > 0.f && (!L.LakeKind.IsValidIndex(C) || L.LakeKind[C] == 0);
+			// (A lake's cells on its shore alone (those with shore records): one out in its water has no ground within the ring
+			// looked at about it.)
+			const bool bLake = L.Lake[C] >= 100.f && L.Surface[C] > 0.f && L.ShoreIndex(C) >= 0 && Fresh(C);
 			bool bRiver = false;
 			if (!bLake && L.IsRiver(C) && L.Lake[C] < 5.f && L.DischargeM3s(C) >= 50.0)
 			{

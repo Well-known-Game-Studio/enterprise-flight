@@ -339,7 +339,7 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 			}
 			return Evap[C];
 		};
-		struct FSink { int32 C; float Level; uint8 Kind; };
+		struct FSink { int32 C; float Level; uint8 Kind; float Qin; };
 		TArray<FSink> Sinks;
 		TArray<int32> LakeId;
 		for (int32 Round = 0; Round < 6; ++Round)
@@ -367,15 +367,26 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 				}
 			}
 			bool bNew = false;
-			for (TArray<int32>& Cells : Lakes)
+			for (int32 Id = 0; Id < Lakes.Num(); ++Id)
 			{
-				bool bSunk = false;
-				for (const FSink& Sk : Sinks) { bSunk |= LakeId[Sk.C] >= 0 && LakeId[Sk.C] == LakeId[Cells[0]]; }
-				if (bSunk) { continue; }
-				// (Its lip: the lowest of its surface, its way out's side (the flood tilts it up a centimetre a ring inward).)
+				TArray<int32>& Cells = Lakes[Id];
+				// (A lake closed in a round before is balanced again: a lake upstream that closed with it, or since, no longer
+				// feeds it, and what flows in can only have fallen.)
+				int32 SinkAt = INDEX_NONE;
+				for (int32 S = 0; S < Sinks.Num(); ++S) { if (LakeId[Sinks[S].C] == Id) { SinkAt = S; break; } }
+				// What flows in: all the lake gives on, the flow at each of its cells draining out of it (or into its sink), so
+				// branches that leave it by different ways all count. (Its lip: the lowest of its surface, its way out's side; the
+				// flood tilts it up a centimetre a ring inward.)
 				float Qin = 0.f, Efull = 0.f, Top = TNumericLimits<float>::Max();
-				for (const int32 C : Cells) { Qin = FMath::Max(Qin, Q[C]); Efull += EvapOf(C); Top = FMath::Min(Top, Filled[C]); }
-				if (Qin >= Efull) { continue; }
+				for (const int32 C : Cells)
+				{
+					const int32 R = Rec[C];
+					if (R == C || LakeId[R] != Id) { Qin += Q[C]; }
+					Efull += EvapOf(C);
+					Top = FMath::Min(Top, Filled[C]);
+				}
+				if (SinkAt == INDEX_NONE && Qin >= Efull) { continue; }
+				if (SinkAt != INDEX_NONE && Qin >= Sinks[SinkAt].Qin * 0.999f) { continue; }
 				// (Its cells from the deepest: the level what flows in keeps, and twice that.)
 				Cells.Sort([&H](int32 A, int32 B) { return H[A] < H[B] || (H[A] == H[B] && A < B); });
 				auto LevelFor = [&](float Want, int32& OutCells)
@@ -405,7 +416,9 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 				// (Half a metre under its lip at the most: at its lip, the flood's tilt ran its edge out over it.)
 				Sk.Level = FMath::Min(Sk.Level, Top - 0.5f);
 				if (Sk.Level <= Bottom + 1.f) { Sk.Level = Bottom + 1.f; Sk.Kind = 2; }
-				Sinks.Add(Sk);
+				Sk.Qin = Qin;
+				if (SinkAt != INDEX_NONE) { Sk.C = Sinks[SinkAt].C; Sinks[SinkAt] = Sk; }
+				else { Sinks.Add(Sk); }
 				bNew = true;
 			}
 			if (!bNew) { break; }

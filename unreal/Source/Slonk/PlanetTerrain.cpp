@@ -1379,6 +1379,11 @@ namespace SlonkTerrain
 			Out.Sheltered = (float)FMath::Clamp(Sheltered, 0.0, 1.0);
 			Out.Brackish = (float)FMath::Clamp(Brackish, 0.0, 1.0);
 		}
+		// (The water as sheltered as its shore, so what draws the land does not blend an open shore's sand in from it.)
+		else if (Out.bWater && (LandWater.Fan > 0.f || LandWater.EstShelter > 0.f))
+		{
+			Out.Sheltered = (float)FMath::Clamp(FMath::Max(SmoothStep(0.0, 0.3, (double)LandWater.Fan), (double)LandWater.EstShelter), 0.0, 1.0);
+		}
 
 		// ---- biome ----
 		const double Hr = FMath::Clamp(HeightCm / FMath::Max(P.ReliefCm, 1.0), 0.0, 1.0);

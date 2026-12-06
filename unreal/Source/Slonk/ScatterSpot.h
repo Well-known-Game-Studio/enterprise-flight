@@ -270,7 +270,7 @@ namespace SlonkScatter
 	{
 		if (Sp.Brackish <= 0.0 || Sp.Marsh <= 0.0) { return 0.0; }
 		const double D = FMath::Clamp(Sp.Marsh, 0.0, 1.0) * SmoothStep(0.05, 0.3, Sp.Brackish) * TropicOf(Clim) * 0.85 * (1.0 - SmoothStep(0.25, 0.55, Sp.Slope))
-			* (1.0 - FMath::Clamp(Sp.Beach, 0.0, 1.0)) * Sp.Grows();
+			* (1.0 - FMath::Clamp(Sp.Beach, 0.0, 1.0)) * (1.0 - SmoothStep(0.2, 0.6, Sp.Ice)) * Sp.Grows();
 		return Clim.bClimate ? D * (1.0 - SmoothStep(0.45, 0.75, Clim.Heat)) * SmoothStep(0.0, 0.06, Clim.Heat) : D;
 	}
 
@@ -289,12 +289,13 @@ namespace SlonkScatter
 		{
 			const double Bank = FMath::Clamp(Sp.Bank, 0.0, 1.0);
 			Stands *= 1.0 - 0.5 * FMath::Clamp(Sp.Held, 0.0, 1.0) * (1.0 - Bank);
-			Stands = FMath::Max(Stands, Bank * 0.7 * (1.0 - SmoothStep(0.5, 0.9, Sp.Slope)) * (1.0 - 0.7 * Sp.Rocky) * (1.0 - FMath::Clamp(Sp.Marsh, 0.0, 1.0)));
+			Stands = FMath::Max(Stands, Bank * 0.7 * (1.0 - SmoothStep(0.5, 0.9, Sp.Slope)) * (1.0 - 0.7 * Sp.Rocky));
 		}
 		// By the coasts: salt water keeps the woods back from it, out of the tropics (in them the mangroves stand there).
 		if (Sp.Brackish > 0.0) { Stands *= 1.0 - 0.8 * FMath::Clamp(Sp.Brackish, 0.0, 1.0) * (1.0 - TropicOf(Clim)); }
+		// (None in the reeds: the woods, the stands and a gorge's line of trees alike stand behind them.)
 		double D = (Stands + Sp.Gorge * Sp.Wet * 0.35)
-			* (1.0 - SmoothStep(0.65, 0.9, Clim.Alpine)) * (1.0 - SnowLying) * Sp.Grows();
+			* (1.0 - SmoothStep(0.65, 0.9, Clim.Alpine)) * (1.0 - SnowLying) * Sp.Grows() * (1.0 - FMath::Clamp(Sp.Marsh, 0.0, 1.0));
 		// None on a beach's sand.
 		if (Sp.Beach > 0.0) { D *= 1.0 - FMath::Clamp(Sp.Beach, 0.0, 1.0); }
 		// A climate of its own: no tree where the air runs past three quarters of the liquid range, and none in the tundra
@@ -327,7 +328,8 @@ namespace SlonkScatter
 	{
 		const double Groves = SmoothStep(0.05, 0.45, SlonkTerrain::Fbm(Sp.Up * (P.RadiusCm / 900000.0) + P.Seed * 5.3 + FVector(2.0, 7.0, 4.0), 2));
 		const double SnowLying = SmoothStep(0.2, 0.6, Sp.Ice);
-		const double D = Groves * SmoothStep(0.2, 0.5, Sp.Wet) * Sp.Flat * (1.0 - 0.8 * Sp.Rocky) * (1.0 - SnowLying) * (1.0 - SmoothStep(0.6, 0.85, Clim.Alpine)) * 0.45 * Sp.Grows();
+		const double D = Groves * SmoothStep(0.2, 0.5, Sp.Wet) * Sp.Flat * (1.0 - 0.8 * Sp.Rocky) * (1.0 - SnowLying) * (1.0 - SmoothStep(0.6, 0.85, Clim.Alpine)) * 0.45 * Sp.Grows()
+			* (1.0 - FMath::Clamp(Sp.Beach, 0.0, 1.0));
 		return Clim.bClimate ? D * (1.0 - SmoothStep(0.45, 0.75, Clim.Heat)) * SmoothStep(0.0, 0.06, Clim.Heat) : D;
 	}
 
