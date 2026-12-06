@@ -846,6 +846,8 @@ void FLandModel::UpdateWater()
 			Stack.Add(C);
 			Done[C] = 1;
 			float Level = Surface[C];
+			// (A closed lake apart from an open one beside it, or another closed one: each its own basin's.)
+			const bool bKinds = LakeKind.Num() == NC;
 			while (Stack.Num() > 0)
 			{
 				const int32 X = Stack.Pop(EAllowShrinking::No);
@@ -854,7 +856,7 @@ void FLandModel::UpdateWater()
 				for (int32 K = 0; K < 8; ++K)
 				{
 					const int32 Nb = Neighbour(X, K);
-					if (!Done[Nb] && Lake[Nb] >= 100.f) { Done[Nb] = 1; Stack.Add(Nb); }
+					if (!Done[Nb] && Lake[Nb] >= 100.f && (!bKinds || LakeKind[Nb] == LakeKind[X])) { Done[Nb] = 1; Stack.Add(Nb); }
 				}
 			}
 			for (const int32 X : Members) { Surface[X] = Level; }
@@ -3184,6 +3186,8 @@ namespace
 		Cells.Reset();
 		Level.Reset();
 		TArray<int32> Stack;
+		// (A closed lake apart from an open one beside it: each its own, so neither's shore takes the other's kind.)
+		const bool bKinds = M.LakeKind.Num() == NC;
 		for (int32 C = 0; C < NC; ++C)
 		{
 			if (Comp[C] >= 0 || M.Lake[C] < 100.f) { continue; }
@@ -3200,7 +3204,7 @@ namespace
 				for (int32 K = 0; K < 8; ++K)
 				{
 					const int32 Nb = M.Neighbour(X, K);
-					if (Comp[Nb] < 0 && M.Lake[Nb] >= 100.f) { Comp[Nb] = Id; Stack.Add(Nb); }
+					if (Comp[Nb] < 0 && M.Lake[Nb] >= 100.f && (!bKinds || M.LakeKind[Nb] == M.LakeKind[X])) { Comp[Nb] = Id; Stack.Add(Nb); }
 				}
 			}
 			// (In cell order: the same each time, whatever order the flood found them in.)
