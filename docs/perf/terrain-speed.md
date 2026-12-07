@@ -147,13 +147,13 @@ The frame costs 0.4-0.6 ms more in low and fast flight and on the ground. That i
 
 ## Holes in the ground
 
-The hero's glide filmed again with the new autopilot (`terrain glide cliffs 200 uphill 30`: 141 km in 30 s, about 200 m a frame) showed the sky through the land: chunk-sized holes, each for one frame. They appeared on open ground under the ship as well as behind rises. The cause was the renderer's occlusion culling. A chunk shown again, or a pooled component shown for other ground, kept the occlusion it had where it was last drawn. With no query of its own from the frame before, the renderer culls it if that was occluded (`docs/research/terrain-rendering.md` 2.2). The fix gives a chunk a new primitive id each time it is shown, so to the renderer it is a new primitive, unoccluded in its first frame (`slonk.Terrain.FreshOcclusion` 1).
+The hero's glide filmed again with the new autopilot (`terrain glide cliffs 200 uphill 30`: 141 km in 30 s, about 200 m a frame) showed the sky through the land: chunk-sized holes, each for a frame or two. They appeared on open ground under the ship as well as behind rises. The cause was the renderer's occlusion culling. A chunk shown again, or a pooled component shown for other ground, kept the occlusion it had where it was last drawn. With no query of its own from the frame before, the renderer culls it if that was occluded (`docs/research/terrain-rendering.md` 2.2). The fix gives a chunk a new primitive id each time it is shown, so to the renderer it is a new primitive, unoccluded in its first frame (`slonk.Terrain.FreshOcclusion` 1).
 
-The same glide filmed once for each setting, with the holes counted by `tools/perf/ground_holes.py` (745 frames):
+The same glide filmed once for each setting, with the holes counted by `tools/perf/ground_holes.py` (745 frames; counted again on 2026-12-07 with each frame held against the frames 4 to 10 away from it, which counts a hole of two frames as well, where the first count, frame against frame, had 9 before the fix and none after):
 
 | Occlusion | Holes |
 |---|---|
-| Hardware queries, as before | 9 |
+| Hardware queries, as before | 12 (three of them two frames long) |
 | None (`r.AllowOcclusionQueries 0`) | 0 |
 | HZB (`r.HZBOcclusion 1`) | 0 |
 | Hardware queries, with the fix | 0 |

@@ -2779,6 +2779,8 @@ void APlanetBody::TickView(float DeltaTime)
 			// choosing then keeps their parents on screen this same frame, so the ground never opens.
 			if (Fauna) { Fauna->RefreshWorld(); }
 			Terrain->UpdateView(ViewLoc, Pawn ? Pawn->GetActorLocation() : ViewLoc, ViewRot.Vector());
+			if (PlayerViewFrame + 1 < GFrameCounter) { PlayerViewSince = GFrameCounter; }
+			PlayerViewFrame = GFrameCounter;
 			// The animals after the chunks: their groups move along their paths, written with the planet instances.
 			if (Fauna) { Fauna->UpdateView(PC, ViewLoc, GetStarDirection()); }
 			// The seas' plankton and shoals as slonk.Fauna.Enable has it now.
