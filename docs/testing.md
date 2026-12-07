@@ -226,9 +226,9 @@ The terrain's own switches, for such an A/B (each change of the speed pass of 20
 - `slonk.Terrain.CoarseSlope` (8: the coarsest refining chunks take their slope over their own cell);
 - `slonk.Terrain.StaticDraw` (0: the chunks on the engine's dynamic draw path; 1: the static one) and
   `slonk.Terrain.RayTraceKm` (0: every chunk in the ray-traced scene). Neither of the others drew faster when measured;
-- `slonk.Terrain.StructureSpacing` (5: on the deep levels the structure is taken on a lattice no more than 5 m apart and laid
+- `slonk.Terrain.StructureSpacing` (5, the most: on the deep levels the structure is taken on a lattice no more than 5 m apart and laid
   between the vertices where it is smooth; 0: at every vertex, as the golden chunks were first taken);
-- `slonk.Land.TileLevels` (1: the land's fine tiles read in full by the 20 km chunks and finer, not at all by the 39 km ones;
+- `slonk.Land.TileLevels` (1: the land's fine tiles read in full by one level and those finer, none by the next coarser: on an Earth the 20 km chunks and the 39 km ones;
   0: some by those by a face's edges too) and `slonk.Land.MaxDetailTiles` (320 kept);
 - `slonk.Terrain.FreshOcclusion` (1: a chunk shown again is a new primitive to the renderer, its first frame never culled
   by the occlusion it had where it was last drawn; 0: it keeps that, and the sky shows through holes in fast flight).

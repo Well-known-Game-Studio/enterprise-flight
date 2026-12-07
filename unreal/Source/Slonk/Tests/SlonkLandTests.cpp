@@ -3361,4 +3361,58 @@ bool FSlonkLandWaterSkipTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkLandDetailTileLevelsTest, "Slonk.Land.DetailTileLevels", SLONK_TEST_FLAGS)
+bool FSlonkLandDetailTileLevelsTest::RunTest(const FString& Parameters)
+{
+	// The land's fine tiles are read in full by every sample of one of the terrain's levels and those finer, and by none of the
+	// next coarser one's, on a world of any size (FLandDetailTiles::FullUnderGap). A level's samples ask for twice its chunks'
+	// cells, which span 1.41 times over a cube face, so the bounds must fall in the gap between two levels' asks: a level read
+	// in part, by its chunks near a face's edges, made three times the tiles on arriving there. On an Earth the bounds are where
+	// they were set, between the 20 km chunks and the 39 km ones.
+	const int32 Steps = 64;
+	for (const double Km : { 1500.0, 3389.5, 4500.0, 5100.0, 6371.0, 8000.0, 9500.0, 12000.0 })
+	{
+		FPlanetTerrainParams P;
+		P.RadiusCm = Km * 1.0e5;
+		const FLandDetailTiles T(P, Steps);
+		const double Full = T.FullUnderCm(), None = T.NoneOverCm();
+		int32 InPart = 0, FirstFull = -1;
+		FString Line;
+		for (int32 D = 2; D <= 20; ++D)
+		{
+			// (The chunks' cells as BuildChunk measures them, along a chunk's middle row from its first vertex, over the face: its
+			// middle column and rows, and its edges.)
+			const int64 Cells = (int64)1 << D;
+			const double Du = 2.0 / ((double)Cells * Steps);
+			double Lo = TNumericLimits<double>::Max(), Hi = 0.0;
+			for (int32 a = 0; a <= 32; ++a)
+			{
+				for (int32 b = 0; b <= 32; ++b)
+				{
+					const int64 X = FMath::Min<int64>(Cells - 1, (int64)a * Cells / 32), Y = FMath::Min<int64>(Cells - 1, (int64)b * Cells / 32);
+					const double U0 = -1.0 + 2.0 * X / Cells, Vm = -1.0 + 2.0 * (Y + 0.5) / Cells;
+					const FVector A = SlonkTerrain::CubeDir(0, U0, Vm), B = SlonkTerrain::CubeDir(0, U0 + Du, Vm);
+					const double Cell = FMath::Atan2(FVector::CrossProduct(A, B).Size(), FVector::DotProduct(A, B)) * P.RadiusCm;
+					Lo = FMath::Min(Lo, Cell); Hi = FMath::Max(Hi, Cell);
+				}
+			}
+			const double AskLo = 2.0 * Lo, AskHi = 2.0 * Hi;
+			if (AskHi > Full && AskLo < None)
+			{
+				++InPart;
+				Line += FString::Printf(TEXT(" depth %d asks %.0f to %.0f m;"), D, AskLo / 100.0, AskHi / 100.0);
+			}
+			if (FirstFull < 0 && AskHi <= Full) { FirstFull = D; }
+		}
+		AddInfo(FString::Printf(TEXT("a %.0f km world: in full under %.0f m (depth %d and finer), none past %.0f m"), Km, Full / 100.0, FirstFull, None / 100.0));
+		TestEqual(FString::Printf(TEXT("a %.0f km world: no level read in part%s"), Km, *Line), InPart, 0);
+		if (Km == 6371.0)
+		{
+			TestTrue(FString::Printf(TEXT("on an Earth, between the 20 km chunks and the 39 km ones (%.0f to %.0f m, depth %d)"), Full / 100.0, None / 100.0, FirstFull),
+				FirstFull == 9 && FMath::Abs(Full - 6.2e4) < 500.0 && FMath::Abs(None - 8.5e4) < 500.0);
+		}
+	}
+	return true;
+}
+
 #endif

@@ -22,7 +22,7 @@
 // How many tiles are kept (FLandDetailTiles::MaxTiles by default): a view by a face's edge wants both faces' tiles about it.
 static TAutoConsoleVariable<int32> CVarLandMaxDetailTiles(TEXT("slonk.Land.MaxDetailTiles"), FLandDetailTiles::MaxTiles,
 	TEXT("How many of the land's fine tiles are kept, the least lately used let go past it"));
-// Which samples read them (FLandDetailTiles::FullUnderCm): by the terrain's levels, or as before (for comparing).
+// Which samples read them (FLandDetailTiles::FullUnderGap): by the terrain's levels, or as before (for comparing).
 static TAutoConsoleVariable<int32> CVarLandTileLevels(TEXT("slonk.Land.TileLevels"), 1,
 	TEXT("The land's fine tiles read in full by the 20 km chunks and finer and not at all by the 39 km ones (1, the default), or in part by those by a cube face's edges too (0, as before). Chunks built after a change take it."));
 
@@ -340,12 +340,21 @@ SlonkLand::FWaitForDetailTiles::~FWaitForDetailTiles() { --GWaitForDetailTiles; 
 SlonkLand::FReadyDetailTiles::FReadyDetailTiles() { ++GReadyDetailTiles; }
 SlonkLand::FReadyDetailTiles::~FReadyDetailTiles() { --GReadyDetailTiles; }
 
-FLandDetailTiles::FLandDetailTiles(const FPlanetTerrainParams& InWorld)
+FLandDetailTiles::FLandDetailTiles(const FPlanetTerrainParams& InWorld, int32 ChunkSteps)
 	: World(InWorld)
 {
 	World.Detail.Reset();
 	World.bSmallValleys = false;
 	NodeU = (CellCm / FMath::Max(World.RadiusCm, 1.0)) / (UE_DOUBLE_PI * 0.25);
+	// The bounds between two of its terrain's levels: the widest cells of depth d are Widest0 / 2^d, its samples ask for 1.41 to
+	// 2 of them and the next level's for 1 or less; the gap taken is the one whose middle (1.19 of them) is nearest an Earth's.
+	{
+		const double Widest0 = FMath::Max(World.RadiusCm, 1.0) * UE_DOUBLE_PI * 0.5 / FMath::Max(ChunkSteps, 1);
+		const double Depth = FMath::RoundToDouble(FMath::Log2(Widest0 * 1.19 / GapNearCm));
+		const double Widest = Widest0 / FMath::Pow(2.0, Depth);
+		FullUnder = Widest * FullUnderGap;
+		NoneOver = Widest * NoneOverGap;
+	}
 	for (int32 F = 0; F < 6; ++F)
 	{
 		// (CubeDir(F, 1, 0) is the middle plus the U way, over the root of two.)
@@ -631,7 +640,7 @@ double FLandDetailTiles::At(const FVector& Dir, double MinWavelengthCm, double& 
 {
 	OutCover = 0.0;
 	const bool bByLevel = CVarLandTileLevels.GetValueOnAnyThread() != 0;
-	const double Keep = 1.0 - FMath::SmoothStep(bByLevel ? FullUnderCm : OldFullUnderCm, bByLevel ? NoneOverCm : OldNoneOverCm, MinWavelengthCm);
+	const double Keep = 1.0 - FMath::SmoothStep(bByLevel ? FullUnder : OldFullUnderCm, bByLevel ? NoneOver : OldNoneOverCm, MinWavelengthCm);
 	if (Keep <= 0.0) { return 0.0; }
 	// (A search over a wide country reads none, made or not, so what it finds does not hang on which happen to be made.)
 	if (GNoDetailTiles > 0) { return 0.0; }

@@ -339,7 +339,9 @@ namespace SlonkTerrain
 	 *  or a crater's bowl: regions, smooth where their edges are not. Between samples where none is (and whose shores' levels
 	 *  and rivers agree), the structure is smooth enough to be laid between them (BuildChunk's lattice on the deep levels). */
 	SLONK_API bool IsSharpSample(const FPlanetTerrainSample& S);
-	/** A weighted sum of samples, field by field (the weights summing to 1); its flags and indices the heaviest's. */
+	/** A weighted sum of samples, field by field (the weights summing to 1): the heights as summed, the other fields kept within the
+	 *  samples' own; how far across the nearest river summed where all have the same one on one side of it. Its flags and
+	 *  indices the heaviest's. */
 	SLONK_API FPlanetTerrainSample BlendSamples(const FPlanetTerrainSample* const* Samples, const double* Weights, int32 Num);
 
 	/** The refinement stage: adds detail from RefineStartCm down to MinWavelengthCm to a structure sample, given the

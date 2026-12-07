@@ -54,9 +54,9 @@ static TAutoConsoleVariable<int32> CVarTerrainBuildPriority(TEXT("slonk.Terrain.
 static TAutoConsoleVariable<int32> CVarTerrainCoarseSlope(TEXT("slonk.Terrain.CoarseSlope"), 8,
 	TEXT("Chunks whose cells are at least this many of the refinement's slope steps wide take their slope over their own cell (8, the default: on an Earth the 5 km chunks; 0: every level by the one step). Chunks built after a change take it."));
 // The deep levels' structure taken on a coarser lattice and laid between (BuildChunk's structure stage): its points no more than
-// this many metres apart; 0 takes it at every vertex.
+// this many metres apart (and never more than 5 m, a quarter of the slope's step); 0 takes it at every vertex.
 static TAutoConsoleVariable<float> CVarTerrainStructureSpacing(TEXT("slonk.Terrain.StructureSpacing"), 5.f,
-	TEXT("On the deep levels, the structure taken on a lattice no more than this many metres apart and laid between the vertices where it is smooth (5, the default); 0 at every vertex. Chunks built after a change take it."));
+	TEXT("On the deep levels, the structure taken on a lattice no more than this many metres apart (5, the default, and the most) and laid between the vertices where it is smooth; 0 at every vertex. Chunks built after a change take it."));
 static TAutoConsoleVariable<int32> CVarTerrainLookAhead(TEXT("slonk.Terrain.LookAhead"), 1,
 	TEXT("Build the ground ahead of a ship in flight before it gets there (1, the default), or only what the view needs now (0)"));
 // How the chunks are drawn.
@@ -1538,6 +1538,13 @@ void UPlanetTerrainComponent::ApplyResult(FNode& N)
 			SlonkPerf::Sample(K, R.StageSec[s] * 1000.0);
 			SlonkPerf::Sample(K + D, R.StageSec[s] * 1000.0);
 		}
+		// (A deep build's structure lattice (slonk.Terrain.StructureSpacing): its points, and the vertices between them that were
+		// sampled for themselves, by an edge near them.)
+		if (R.StructureNodes > 0)
+		{
+			SlonkPerf::Sample(TEXT("Terrain.Structure.Nodes") + D, R.StructureNodes);
+			SlonkPerf::Sample(TEXT("Terrain.Structure.Exact") + D, R.StructureExact);
+		}
 	}
 	N.RequestedAt = -1.0;
 	ON_SCOPE_EXIT { if (SlonkPerf::IsRecording()) { SlonkPerf::Sample(TEXT("Terrain.Apply.ms"), (FPlatformTime::Seconds() - ApplyStart) * 1000.0); } };
@@ -2759,6 +2766,11 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 	const double CellCm = FMath::Max(FMath::Atan2(FVector::CrossProduct(D0, D1).Size(), FVector::DotProduct(D0, D1)) * R, 1.0e-3);
 	const double MinWavelength = CellCm * 2.0;
 	const double N_EdgeCm = CellCm * Steps;
+	// And the widest cells any chunk of this depth has (along a face's middle lines, where CubeDir's equal angles are widest: a
+	// quarter turn over the face's cells across): a chunk's own are up to 1.41 times narrower by a face's edges. What two
+	// neighbours must take alike, in their grids' cells (the structure's lattice, the slope's step), is taken by these, the
+	// level's, not by each chunk's own: else on some line over every face the two would take it differently either side.
+	const double LevelCellCm = R * UE_DOUBLE_PI * 0.5 / (Cells * Steps);
 
 	// Sample the structure on a grid with a two-cell margin: the refinement wants the structure's slope at every
 	// vertex, and the border normals want refined neighbours, so the slope needs one more ring beyond that.
@@ -2776,11 +2788,17 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 		// between is the lattice's (Catmull-Rom, every field) where every point its weights reach is smooth, else sampled as
 		// before. (The lattice's points are the vertices' own, on dyadic face coordinates, so two chunks side by side take the
 		// same ones; a vertex on a lattice line reads that line's points alone, so both sides of a shared edge read the same.)
-		const double SpacingCm = StructureSpacingCm >= 0.0 ? StructureSpacingCm : (double)CVarTerrainStructureSpacing.GetValueOnAnyThread() * 100.0;
+		// The stride is the level's, the same for every chunk of it: taken by the level's widest cells (LevelCellCm), not the
+		// chunk's own. So no two neighbours take different lattices, which would read their shared edge two ways, and the points
+		// are no more than StructureSpacing apart either way. And no wider than a quarter of SlonkTerrain::SlopeStepCm (5 m): the
+		// slope's step below (over 5 m of the level's widest cells, a power of two of them) is then a whole number of strides,
+		// so every point the slope reads on the grid is a lattice point, as exact as one read off it.
+		const double SpacingCm = FMath::Min(StructureSpacingCm >= 0.0 ? StructureSpacingCm : (double)CVarTerrainStructureSpacing.GetValueOnAnyThread() * 100.0,
+			SlonkTerrain::SlopeStepCm * 0.25);
 		int32 Sc = 1;
 		if (SpacingCm > 0.0 && !P.bBareSphere)
 		{
-			while (Sc < 16 && Sc * 2 * CellCm <= SpacingCm && Steps % (Sc * 2) == 0) { Sc *= 2; }
+			while (Sc < 16 && Sc * 2 * LevelCellCm <= SpacingCm && Steps % (Sc * 2) == 0) { Sc *= 2; }
 		}
 		if (Sc == 1)
 		{
@@ -2874,15 +2892,24 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 		// cells halve level by level. Finer chunks take it as every Lm-th grid point (child lattices fall on their
 		// parents'); the few coarser ones, whose cells are wider than the step, sample the structure that far to
 		// each side of every grid point. Between lattice points the slope is interpolated.
-		double StepCm = CellCm;
-		while (StepCm > SlonkTerrain::SlopeStepCm * 0.5) { StepCm *= 0.5; }
-		while (StepCm * 2.0 <= SlonkTerrain::SlopeStepCm * 0.5) { StepCm *= 2.0; }
+		// (How many cells the step is, a power of two, is the level's, by its widest cells (LevelCellCm): taken by each chunk's
+		// own, two neighbours either side of where those cross a power of two of the step (on Mars's levels, a fifth of the
+		// way from a face's middle to its edge) read their slopes over 5 m and 10 m, and their shared edge stood up to 14 cm
+		// apart. So the step is in (SlopeStepCm / 4, SlopeStepCm / 2] of the level's widest cells, 1.41 times less by a face's
+		// edges.)
+		double Scale = 1.0;
+		{
+			double LevelStep = LevelCellCm;
+			while (LevelStep > SlonkTerrain::SlopeStepCm * 0.5) { LevelStep *= 0.5; Scale *= 0.5; }
+			while (LevelStep * 2.0 <= SlonkTerrain::SlopeStepCm * 0.5) { LevelStep *= 2.0; Scale *= 2.0; }
+		}
+		double StepCm = CellCm * Scale;
 		// The coarsest levels that refine (cells at least slonk.Terrain.CoarseSlope steps wide: 76 m on an Earth, chunks of 5 km
 		// seen from 5 to 15 km) take their slope over their own cell instead: four more samples of the structure at every
 		// vertex made such a build four times as long, for the refinement's first octaves, a few metres high, under a pixel
 		// at that range (the levels finer than them, nearer the eye, keep the one step).
 		const int32 CoarseSteps = CoarseSlope >= 0 ? CoarseSlope : CVarTerrainCoarseSlope.GetValueOnAnyThread();
-		if (CoarseSteps > 0 && CellCm >= StepCm * CoarseSteps * 0.999) { StepCm = CellCm; }
+		if (CoarseSteps > 0 && 1.0 >= Scale * CoarseSteps * 0.999) { StepCm = CellCm; }
 		const int32 Lm = FMath::Max(FMath::RoundToInt32(StepCm / CellCm), 1);
 		const double SubStep = StepCm / CellCm;          // in grid cells; under 1 only on the coarse levels
 		const int32 LA = Steps / Lm;                     // lattice cells across the chunk
