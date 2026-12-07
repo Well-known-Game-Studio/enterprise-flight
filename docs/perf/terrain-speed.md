@@ -224,6 +224,10 @@ The frame was the same either way.
 
 Also tried: 24 build slots instead of 15. Arrivals were 15-35% faster, but the frame's 95th centile went from about 21 ms to 29 ms, and the tiles took longer each. So it stays 15. And asking for every level under the camera at once, rather than each once the level above it is drawn, made no difference: the queue, not the chain of levels, is what holds the ground back.
 
+## Arriving: the herds' footing (2026-12-07)
+
+**The herds.** In the herd shot of 2026-12-06, a walker's body and its planted hooves glided together, about 14 cm/s for the first second and a half. The herd's frame is fitted to the drawn ground, so the ground refining under it was the suspect. Followed frame by frame in the game (each planted hoof where the material puts it, through the watch camera's jump down to the herd on the salt pan, and again with one build slot so the ground refined while it filmed), a planted hoof moved less than a centimetre in the frame the ground under it was drawn finer, and not at all between. On screen the walker did not drift. `Slonk.Fauna.HerdRefiningGround` steps six herds, grazing and walking, while the ground under them is drawn finer a level every quarter second, from cells of 38 m to 15 cm: a planted hoof stepped 3.2 cm in a frame at most (on ground leaning 0.1, at the first and coarsest step) and slid 0.5 cm/s more on average than on the finest ground alone. The old take had begun filming as the camera cut to its place: its first frames are another view, blurred. The drift there was most likely the frame's temporal smoothing settling after the cut. The herds are unchanged.
+
 ## Next
 
 - **The sample itself, where it is still taken at every vertex:** by the water and in canyons, and on the levels from 38 m to 5 m cells. There the river's nearest points (2.9 µs of a sample in green country, its curve made again for each sample) could be laid out once a chunk in its own plane, and the closed basins' search (twice a sample) done once.

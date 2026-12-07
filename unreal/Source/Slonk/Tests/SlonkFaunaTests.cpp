@@ -3527,6 +3527,66 @@ bool FSlonkFaunaHerdNoSlideTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkFaunaHerdRefiningGroundTest, "Slonk.Fauna.HerdRefiningGround", SLONK_TEST_FLAGS)
+bool FSlonkFaunaHerdRefiningGroundTest::RunTest(const FString& Parameters)
+{
+	// A herd come upon as the ground under it is drawn finer (the view arrived by it): the chunks under it splitting a
+	// level every quarter second, from 2.4 km across (cells of 38 m) to 9.5 m (cells of 15 cm), as the game reads it each
+	// frame. Each time the drawn ground changes, the herd's plane and its nodes move with it, and its planted hooves only
+	// as far as the ground under them rose or fell times how steeply the ground leans there: a step in one frame, never a
+	// glide. Grazing and on the move, for the test's herd and the first five found over the globe; against the same
+	// seconds on the finest ground alone.
+	const SlonkFauna::FFaunaWorld W = EarthHerds();
+	TArray<SlonkFauna::FFaunaGroup> Herds;
+	{
+		SlonkFauna::FFaunaGroup First;
+		if (!TestHerd(W, First)) { AddError(TEXT("no herd found on the Earth-like world")); return false; }
+		Herds.Add(First);
+		TArray<SlonkFauna::FFaunaGroup> All;
+		HerdsOverGlobe(W, 12000, All);
+		for (int32 i = 0; i < All.Num() && Herds.Num() < 6; ++i) { if (All[i].Id != First.Id) { Herds.Add(All[i]); } }
+	}
+	const double R = W.P.RadiusCm;
+	constexpr int32 Coarsest = 12, Finest = 20;
+	FDrawnGround Levels[Finest - Coarsest + 1];
+	for (int32 d = Coarsest; d <= Finest; ++d) { Levels[d - Coarsest].P = W.P; Levels[d - Coarsest].Depth = d; }
+	constexpr double Hz = 30.0, Before = 1.0, PerLevel = 0.25, After = 1.0;
+	const double Seconds = Before + PerLevel * (Finest - Coarsest) + After;
+	double WorstJumpCm = 0.0, WorstFineCm = 0.0, WorstMeanSlip = 0.0, SteepestAtWorst = 0.0;
+	for (const SlonkFauna::FFaunaGroup& G : Herds)
+	{
+		const double C0 = 3.0 * G.CycleSec;
+		for (const double Start : { C0 + G.WalkB + 5.0, C0 + G.TrotA - 25.0 })
+		{
+			int32 Level = 0;
+			double Slope = 0.0;
+			auto Refining = [&](const FVector& Dir) { return Levels[Level].At(Dir); };
+			auto FinestAt = [&](const FVector& Dir) { return Levels[Finest - Coarsest].At(Dir); };
+			const FHerdRun Run = RunHerdWith(G, R, Start, Seconds, Hz, 1, Refining, [&](SlonkFauna::FHerdState& S, double Now, double)
+			{
+				Level = FMath::Clamp((int32)FMath::FloorToDouble((Now - Start - Before) / PerLevel) + 1, 0, Finest - Coarsest);
+				Slope = FMath::Max(Slope, FMath::Sqrt(FMath::Square(S.Ground.SlopeE) + FMath::Square(S.Ground.SlopeN)));
+				return FHerdDrive();
+			}, 1);
+			const FHerdRun Settled = RunHerd(G, R, Start, Seconds, Hz, 1, FinestAt, 1);
+			const double Jump = Run.WorstSlip / Hz, Fine = Settled.WorstSlip / Hz;
+			AddInfo(FString::Printf(TEXT("herd %llx %s, its ground leaning %.3f at most: a planted hoof moved %.2f cm in a frame at worst (%.1f s in), %.2f cm/s on average; on the finest ground alone %.2f cm and %.2f cm/s"),
+				G.Id, Start > C0 + G.WalkB ? TEXT("grazing") : TEXT("on the move"), Slope, Jump, Run.WorstSlipAt, Run.MeanSlip(), Fine, Settled.MeanSlip()));
+			if (Jump > WorstJumpCm) { WorstJumpCm = Jump; SteepestAtWorst = Slope; }
+			WorstFineCm = FMath::Max(WorstFineCm, Fine);
+			WorstMeanSlip = FMath::Max(WorstMeanSlip, Run.MeanSlip() - Settled.MeanSlip());
+		}
+	}
+	AddInfo(FString::Printf(TEXT("as the ground under the herds was drawn finer: a planted hoof moved %.2f cm in a frame at worst (its ground leaning %.3f), against %.2f cm on the finest ground; its slide over the seconds %.2f cm/s more on average"),
+		WorstJumpCm, SteepestAtWorst, WorstFineCm, WorstMeanSlip));
+	// (3.2 cm and 0.48 cm/s when written: a herd walking on ground leaning 0.1, at the first and largest step, its chunks
+	// from 2.4 km across to 1.2 km.)
+	TestTrue(TEXT("six herds followed"), Herds.Num() >= 6);
+	TestTrue(TEXT("a planted hoof steps less than 5 cm in a frame as the ground under it is drawn finer"), WorstJumpCm < 5.0);
+	TestTrue(TEXT("and slides less than a centimetre a second more over the seconds it takes"), WorstMeanSlip < 1.0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkFaunaHerdStartleTest, "Slonk.Fauna.HerdStartle", SLONK_TEST_FLAGS)
 bool FSlonkFaunaHerdStartleTest::RunTest(const FString& Parameters)
 {
