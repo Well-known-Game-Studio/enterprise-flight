@@ -63,6 +63,13 @@ The details, costs and sources are in section 7.
 | 6 | **Near-ground relief experiment:** POM with Pixel Depth Offset and contact shadows on the texture sets, within about 30-50 m | Close-up depth on soil, scree and rock | Medium / medium (GPU cost, PDO defeats early-Z) |
 | 7 | **Not now:** full GPU height generation with readback for collision. Revisit only if step 0 shows the CPU build is still the bottleneck after steps 2-4 | — | Very high |
 
+**Where it stands (2026-12-06).**
+- **Step 0** is the benchmark (`tools/perf/`).
+- **Step 1:** background build tasks are in. Measured, the static draw path drew no faster and leaving coarse chunks out of ray tracing was slower; both stay switches, off.
+- **Step 4:** the build scheduling is in: by distance in the chunk's own edges, out-of-view later, uncovered ground first, and the ground ahead of a ship in flight. Selection itself is still by distance.
+- **The chunk build:** the slope stage's waste is gone and the far river reaches are skipped. See `docs/perf/terrain-speed.md`.
+- **Steps 2, 3, 5 and 6** are still to do.
+
 ---
 
 ## 2. Today's design, and what the engine does with it

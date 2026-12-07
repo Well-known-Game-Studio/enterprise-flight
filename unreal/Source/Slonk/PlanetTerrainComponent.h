@@ -56,9 +56,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Terrain")
 	float ShadowCastEdgeCm = 6.0e6f;
 
-	/** Builds in flight at once. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Terrain", meta = (ClampMin = "1", ClampMax = "32"))
-	int32 MaxConcurrentBuilds = 8;
+	/** Builds in flight at once: 0 (the default) by the machine, half its task workers from 4 to 16; or this many. The
+	 *  console variable slonk.Terrain.Builds, set over 0, stands over this for every terrain (for an A/B). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Terrain", meta = (ClampMin = "0", ClampMax = "32"))
+	int32 MaxConcurrentBuilds = 0;
 
 	/** Meshes handed to the renderer per update. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Terrain", meta = (ClampMin = "1", ClampMax = "32"))
@@ -170,12 +171,17 @@ public:
 	/** A chunk's height grid as a chunk build makes it (the heights of its drawn triangles' corners, cm above sea level,
 	 *  (Steps + 1)^2), and the drawn height in such a grid at a planet-local direction, from its triangles, as
 	 *  DrawnHeightAtLocalDir reads a chunk on screen. For tests. */
-	static void BuildChunkHeightsForTest(const FPlanetTerrainParams& P, int32 Face, int32 Depth, int64 X, int64 Y, int32 Steps, TArray<float>& OutHeights);
+	static void BuildChunkHeightsForTest(const FPlanetTerrainParams& P, int32 Face, int32 Depth, int64 X, int64 Y, int32 Steps, TArray<float>& OutHeights, int32 CoarseSlope = -1);
 	static double ChunkHeightAtForTest(const TArray<float>& Heights, int32 Steps, int32 Depth, int64 X, int64 Y, const FVector& Dir);
 
 	/** Pick LOD for this view (world space), launch builds, swap finished meshes in. Call a few times a second. */
-	/** Refine for the camera and for the pawn (the ground it stands on matters a chase camera's length away). */
-	void UpdateView(const FVector& ViewLocationWorld, const FVector& PawnLocationWorld);
+	/** Refine for the camera and for the pawn (the ground it stands on matters a chase camera's length away). The way the
+	 *  camera looks (world space; zero: none known) builds what is in front of it before what is behind. */
+	void UpdateView(const FVector& ViewLocationWorld, const FVector& PawnLocationWorld, const FVector& ViewForwardWorld = FVector::ZeroVector);
+	/** Places ahead of the pawn (world space) that the ground should be ready for before it gets there: the way an autopilot
+	 *  will fly in the next few seconds. Each refines the ground as the pawn would standing there, built after what the
+	 *  camera needs now. Held until set again (an empty list lets them go). */
+	void SetLookAhead(const TArray<FVector>& WorldPoints);
 
 	void SetTerrainVisible(bool bShow);
 	/** The chunks the last UpdateView chose to show, built and ready, whether the terrain is shown or not: a world beyond
@@ -216,6 +222,10 @@ public:
 	 *  land's fine tiles waited for), against the land without its fine tiles and without its small valleys, with what the
 	 *  land model's water does there: the dev command "terrain steep". */
 	void LogSteepest(const FVector& Dir, double RadiusCm) const;
+	/** Logs what a structure sample costs on one thread over the grid of the chunk at Depth under a unit direction (planet-
+	 *  local), whole and with the land's fine tiles, its small valleys and gullies, or its land model taken away: the dev
+	 *  command "terrain cost". */
+	void LogSampleCost(const FVector& Dir, int32 Depth) const;
 	/** Logs what grows by the water about a unit direction (planet-local): at it and on a ring RadiusCm out, the samples' water,
 	 *  height, the water beside them, how much the land model holds them, and the woods' band and the reeds' ground
 	 *  (FPlanetTerrainSample::Bank, Marsh), as the chunks read them (the land's fine tiles waited for) and coarser, without
@@ -357,8 +367,10 @@ private:
 	static bool FaceUV(const FVector& Dir, int32& OutFace, double& OutU, double& OutV);
 	/** The drawn height at (U, V) from a chunk's grid of heights, on its triangles. */
 	static double GridHeightAt(const TArray<float>& Heights, int32 Steps, int32 Depth, int64 X, int64 Y, double U, double V);
+	/** CoarseSlope: how many of the refinement's slope steps wide a cell must be for its chunk to take its slope over its own
+	 *  cell (slonk.Terrain.CoarseSlope; 0: never; -1: as that console variable says). */
 	static void BuildChunk(const FPlanetTerrainParams& P, const FScatterSettings& Sc, const SlonkScatter::FMoteSettings& Mo, int32 Face, int32 Depth, int64 X, int64 Y, int32 Steps,
-		FBuildResult& Out);
+		FBuildResult& Out, int32 CoarseSlope = -1);
 
 	FPlanetTerrainParams Params;
 	FScatterSettings Scatter;
@@ -442,4 +454,17 @@ private:
 	TMap<const UDynamicMeshComponent*, uint32> MeshUploads;
 	uint32 UploadSerial = 0;
 	FVector PawnLocal = FVector::ZeroVector;
+	/** The way the camera looks, planet-local (zero: not known), for which builds go first (BuildOrder). */
+	FVector ViewFwdLocal = FVector::ZeroVector;
+	/** The look-ahead's places (SetLookAhead), planet-local, and the transform they were set under (the planet turns). */
+	TArray<FVector> LookAheadWorld;
+	TArray<FVector> LookAheadLocal;
+	/** How urgent a build is (lower first): by its distance from the view in its own edges, behind the camera later. */
+	double BuildOrder(const FNode& N, const FVector& CamLocal) const;
+	/** How many builds may be in flight (slonk.Terrain.Builds, or by the machine's workers). */
+	int32 BuildSlots() const;
+	/** The ground a look-ahead place will want (as Select would choose it for a pawn standing there), asked for after what
+	 *  the view wants now (Behind: how many places nearer the pawn come before it) and kept from being let go; nothing is
+	 *  shown or hidden. */
+	void Prefetch(FNode& N, const FVector& AtLocal, int32 Behind);
 };

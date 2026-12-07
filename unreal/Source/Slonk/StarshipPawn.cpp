@@ -2842,6 +2842,27 @@ void AStarshipPawn::ProcessDebugCommand()
 			Planet->Terrain->LogSteepest(Local.GetSafeNormal(), FMath::Max(Arg(2, 2.f), 0.1f) * 1.0e5);
 		}
 	}
+	else if (Op == TEXT("terrain") && ArgStr(1) == TEXT("cost"))
+	{
+		// terrain cost [depths...]: what a structure sample costs under the ship, at each chunk depth given (14 and 16), with
+		// parts of the land taken away (UPlanetTerrainComponent::LogSampleCost).
+		APlanetBody* Planet = nullptr;
+		double BestD = TNumericLimits<double>::Max();
+		for (TActorIterator<APlanetBody> It(GetWorld()); It; ++It)
+		{
+			const double D = FVector::Dist(It->GetActorLocation(), GetActorLocation());
+			if (It->HasTerrain() && D < BestD) { BestD = D; Planet = *It; }
+		}
+		if (Planet && Planet->Terrain)
+		{
+			const FVector Local = Planet->Terrain->GetComponentTransform().InverseTransformPosition(GetActorLocation()).GetSafeNormal();
+			TArray<int32> Depths;
+			for (int32 i = 2; i < Args.Num(); ++i) { if (ArgStr(i).IsNumeric()) { Depths.Add(FCString::Atoi(*ArgStr(i))); } }
+			if (Depths.Num() == 0) { Depths = { 14, 16 }; }
+			UE_LOG(LogTemp, Log, TEXT("Terrain cost on %s at dir:%.6f,%.6f,%.6f"), *Planet->GetDisplayName(), Local.X, Local.Y, Local.Z);
+			for (const int32 Dp : Depths) { Planet->Terrain->LogSampleCost(Local, FMath::Clamp(Dp, 4, 20)); }
+		}
+	}
 	else if (Op == TEXT("terrain") && Movement && (ArgStr(1) == TEXT("goto") || ArgStr(1) == TEXT("glide")))
 	{
 		// terrain goto <canyon|mesa|badlands|mountain|coast|land|stream|lake|fall|delta|estuary|reeds|saltmarsh|mangroves|beach|saltscrub|rainshadow|rainlee> <altitude m> [heading: across|sun|away|wind|upwind]: park over that feature of

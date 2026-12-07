@@ -1777,6 +1777,25 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 				const FVector2D Pc = Flat(C), Pr = FlatNext(C);
 				const FVector2D Pu = Up >= 0 ? Flat(Up) : Pc * 2.0 - Pr;
 				const FVector2D Prr = FlatOnFrom(C, R, Pc, Pr);
+				// (Passed over at once where its whole course lies further off than its valley could reach, as it is below for less
+				// once its nearest point is found, which is most of a reach's cost: its course keeps within a little of the straight
+				// line between its cells' middles. A cubic Hermite strays from its chord by no more than 4/27 of how far its two
+				// tangents differ from the chord (t(1-t)^2 and t^2(1-t) at their most), and its bend by no more than its amplitudes;
+				// its curve's straight pieces lie within the same. How far its valley reaches: as far as below at the most, its
+				// meanders and width at the widest its flow reaches. Not where it is an estuary, whose funnel widens past that.)
+				if (bSkipFarReaches && !(WaterNear[C] & LandEstuaryBit))
+				{
+					const FVector2D Chord = Pr - Pc;
+					const double L2 = Chord.SizeSquared();
+					const double Uc = L2 > 0.0 ? FMath::Clamp(-FVector2D::DotProduct(Pc, Chord) / L2, 0.0, 1.0) : 0.0;
+					const double ChordDist = (Pc + Chord * Uc).Size();
+					const uint32 BendBits = RiverBend(C);
+					double BendAmp = 0.0;
+					for (int32 k = 0; k < 4; ++k) { BendAmp += FMath::Abs((double)(int8)((BendBits >> (8 * k)) & 0xFF)) / 127.0 * BendMax[k]; }
+					const double Stray = 4.0 / 27.0 * (((Pr - Pu) * 0.5 - Chord).Size() + ((Prr - Pc) * 0.5 - Chord).Size()) + BendAmp * Chord.Size();
+					const double WidestCm = LandRiverWidthCm(FMath::Max(DischargeM3s(C), R >= 0 ? DischargeM3s(R) : 0.0));
+					if ((ChordDist - Stray) * (1.0 - 1.0e-6) - 100.0 > LandValleyEnd * CellCm + (2.4 + 3.0 + 1.5) * WidestCm) { continue; }
+				}
 				// (Whether it has a shape at its mouth, a delta built there or its channel run on to the sea: its course's end
 				// then meets its shape's first channel, straight.)
 				// (Read from its own mouth, not from the shapes the sample counts about it, which leave off where their land and

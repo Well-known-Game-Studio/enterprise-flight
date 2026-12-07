@@ -3300,4 +3300,65 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkLandWaterSkipTest, "Slonk.Land.WaterSkip", SLONK_TEST_FLAGS)
+bool FSlonkLandWaterSkipTest::RunTest(const FString& Parameters)
+{
+	// FLandModel::WaterAt passes over a river's reach whose course lies further off than its valley could reach before it
+	// finds the nearest point of the course (the most of a reach's cost), by a bound on how far the course strays from its
+	// chord: the water it gives is the same, field for field and bit for bit, as when it found the point first and passed
+	// the reach over then. About every river cell of the land tests' Earth (over it and out to a cell and a half about it,
+	// at three levels of detail) and over the whole world.
+	using namespace SlonkLandTestHelpers;
+	FPlanetTerrainParams P0 = LandTestEarth(); P0.Solvent = (uint8)ESolvent::Water;
+	const int32 N = 256, NN = N * N;
+	TSharedRef<FLandModel, ESPMode::ThreadSafe> M = SlonkLand::Build(P0, N);
+	SlonkLand::Erode(*M, P0);
+	const double R = P0.RadiusCm, CellCm = R * UE_DOUBLE_PI / (2.0 * N);
+	FRandomStream Rng(4242);
+	TArray<FVector> Dirs;
+	for (int32 C = 0; C < M->WaterNear.Num() && Dirs.Num() < 60000; ++C)
+	{
+		if (!M->IsRiver(C) || Rng.FRand() > 0.25f) { continue; }
+		const FVector At = M->CellDir(C / NN, C % N, (C % NN) / N);
+		const FVector E1 = FVector::CrossProduct(At, FMath::Abs(At.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector).GetSafeNormal(), E2 = FVector::CrossProduct(At, E1);
+		for (int32 k = 0; k < 6; ++k) { Dirs.Add((At + (E1 * Rng.FRandRange(-1.5, 1.5) + E2 * Rng.FRandRange(-1.5, 1.5)) * (CellCm / R)).GetSafeNormal()); }
+	}
+	for (int32 k = 0; k < 20000; ++k) { Dirs.Add(Rng.GetUnitVector()); }
+	const double Asks[3] = { 300.0, 5000.0, 1.0e5 };
+	struct FPair { FLandWater A, B; };
+	TArray<FPair> Pairs;
+	Pairs.SetNum(Dirs.Num() * 3);
+	auto Read = [&](bool bSkip)
+	{
+		M->bSkipFarReaches = bSkip;
+		ParallelFor(Dirs.Num(), [&](int32 i)
+		{
+			const double Ground = SlonkTerrain::SampleStructure(P0, Dirs[i], 2.0e4).HeightCm;
+			for (int32 a = 0; a < 3; ++a) { (bSkip ? Pairs[3 * i + a].A : Pairs[3 * i + a].B) = M->WaterAt(Dirs[i], Asks[a], Ground); }
+		});
+	};
+	const double T0 = FPlatformTime::Seconds();
+	Read(true);
+	const double T1 = FPlatformTime::Seconds();
+	Read(false);
+	const double T2 = FPlatformTime::Seconds();
+	int32 Differ = 0, InRiver = 0;
+	FString First;
+	for (int32 i = 0; i < Pairs.Num(); ++i)
+	{
+		const FLandWater& A = Pairs[i].A; const FLandWater& B = Pairs[i].B;
+		const bool bSame = A.GroundCm == B.GroundCm && A.bWater == B.bWater && A.LevelCm == B.LevelCm && A.River == B.River && A.Banks == B.Banks && A.Lake == B.Lake
+			&& A.Fan == B.Fan && A.ShoreCm == B.ShoreCm && A.ShoreW == B.ShoreW && A.RimCm == B.RimCm && A.RiverS == B.RiverS && A.RiverStem == B.RiverStem
+			&& A.bRiverOnly == B.bRiverOnly && A.Salt == B.Salt && A.WallCm == B.WallCm && A.WallAway == B.WallAway && A.EdgeCm == B.EdgeCm && A.EdgeWdCm == B.EdgeWdCm
+			&& A.EdgeGentle == B.EdgeGentle && A.EstSalt == B.EstSalt && A.EstShelter == B.EstShelter && A.BasinNear == B.BasinNear && A.BasinLevelCm == B.BasinLevelCm
+			&& A.FreshShore == B.FreshShore;
+		InRiver += A.Banks > 0.f || A.River > 0.f ? 1 : 0;
+		if (!bSame && Differ++ == 0) { First = FString::Printf(TEXT("dir %s at %.0f cm: ground %.3f / %.3f, banks %.4f / %.4f, river s %.4f / %.4f"), *Dirs[i / 3].ToString(), Asks[i % 3], A.GroundCm, B.GroundCm, A.Banks, B.Banks, A.RiverS, B.RiverS); }
+	}
+	AddInfo(FString::Printf(TEXT("%d reads (%d by a river's banks): %.2f s passing far reaches over first, %.2f s finding their nearest points first"), Pairs.Num(), InRiver, T1 - T0, T2 - T1));
+	TestTrue(TEXT("reads by rivers to compare"), InRiver > 1000);
+	TestEqual(FString::Printf(TEXT("the water the same either way (%s)"), *First), Differ, 0);
+	return true;
+}
+
 #endif
