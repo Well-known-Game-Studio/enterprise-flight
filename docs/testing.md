@@ -236,6 +236,20 @@ the `MovieFrame*.png` that `r.DumpingMovie` saves. It counts the sky-blue pixels
 frames whose count jumps for one frame. A 30 s glide over the hills (the hero's, `terrain glide cliffs 200 uphill 30`) had 9
 before the fix behind `slonk.Terrain.FreshOcclusion`, and none after. Run it over a take before cutting it into a video.
 
+**Waiting for the ground in a take.** A capture's `wait <s>` is on the app's clock. Between recordings, that clock runs about
+four times faster than real time, so a take could start recording before the ground under a camera that had just moved was
+built. That gave bare ground with the rocks and plants popping in, and a herd sliding while the ground under it was
+refined. `waitterrain [max s]` waits until the ground under the view is drawn as finely as the view wants: no chunk is
+drawn coarser than wanted, and no place is bare. It waits at most that many seconds of real time (60 by default) and logs
+how long it took. Put it after every move that a recording follows: `terrain goto`, `fauna goto`, `fauna watch`, a beam-down.
+
+Measured on 2026-12-06, real time on the development PC:
+- after `terrain goto` across a world: about 30 s;
+- after `fauna goto herd` 8 km on: about 10 s;
+- after the watch camera's 240 m jump down to a walker's eye height: about 4 s.
+
+In each case all 15 build slots were busy throughout, and a chunk's wait was nearly all queueing.
+
 What a sample costs, and which part of the land it goes on, is the dev command `terrain cost [depths]`: it times the
 structure samples of the chunk under the ship at each depth (14 and 16 by default) on one thread, whole and with the
 land's fine tiles, its small valleys and gullies, or its land model taken away.

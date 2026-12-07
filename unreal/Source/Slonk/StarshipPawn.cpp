@@ -5641,6 +5641,20 @@ void AStarshipPawn::TickScript()
 	if (bScriptWaitFoot && !(PC && Cast<APersonPawn>(PC->GetPawn()))) { return; }
 	if (bScriptWaitGlide && To->Movement && To->Movement->IsGliding()) { return; }
 	if (bScriptWaitWalk && ActivePerson.IsValid() && ActivePerson->IsScriptWalking()) { return; }
+	if (bScriptWaitTerrain)
+	{
+		// The ground under the view drawn as finely as it wants: no chunk drawn coarser than wanted, no place bare. (Not before
+		// a few updates have run since: the update before a jump knew nothing of the new place.)
+		const APlanetBody* Planet = To->Movement ? Cast<APlanetBody>(To->Movement->GroundBody.Get()) : nullptr;
+		const UPlanetTerrainComponent* T = Planet ? Planet->Terrain.Get() : nullptr;
+		const double Real = FPlatformTime::Seconds() - ScriptWaitTerrainReal;
+		const bool bSettled = !T || (GFrameCounter > ScriptWaitTerrainFrame + 3 && T->GetDetailDebt() == 0 && T->GetUncoveredCount() == 0);
+		if (!bSettled && Real < ScriptWaitTerrainMax) { return; }
+		UE_LOG(LogTemp, Log, TEXT("waitterrain: %s after %.1f s (%.1f s of the app's clock, %llu frames)%s"), bSettled ? TEXT("the ground under the view drawn as wanted") : TEXT("gave up"),
+			Real, Now - ScriptWaitTerrainApp, (unsigned long long)(GFrameCounter - ScriptWaitTerrainFrame),
+			T && !bSettled ? *FString::Printf(TEXT(": %d chunks still coarser than wanted, %d places bare"), T->GetDetailDebt(), T->GetUncoveredCount()) : TEXT(""));
+		bScriptWaitTerrain = false;
+	}
 	bScriptWaitWalk = false;
 	bScriptWaitWarp = false;
 	bScriptWaitPilot = false;
@@ -5657,6 +5671,15 @@ void AStarshipPawn::TickScript()
 		if (L == TEXT("waitfoot")) { bScriptWaitFoot = true; return; }
 		if (L == TEXT("waitglide")) { bScriptWaitGlide = true; return; }
 		if (L == TEXT("waitwalk")) { bScriptWaitWalk = true; return; }
+		if (L == TEXT("waitterrain") || L.StartsWith(TEXT("waitterrain ")))
+		{
+			bScriptWaitTerrain = true;
+			ScriptWaitTerrainReal = FPlatformTime::Seconds();
+			ScriptWaitTerrainApp = Now;
+			ScriptWaitTerrainFrame = GFrameCounter;
+			ScriptWaitTerrainMax = L.Len() > 12 ? FMath::Max(FCString::Atod(*L.Mid(12)), 0.0) : 60.0;
+			return;
+		}
 		if (L == TEXT("quit")) { FPlatformMisc::RequestExit(false); return; }
 		To->DebugCommand = L;
 		To->ProcessDebugCommand();
