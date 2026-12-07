@@ -96,6 +96,19 @@ namespace
 	}
 
 	/**
+	 * The longest edge of a chunk that carries a piece, cm (SlonkScatter::CarriedEdge): its class's limit on the last of
+	 * its far levels its keep draw falls under, with LevelsAbove's own give, so a chunk carries it exactly when its edge
+	 * (the one its build measured) is no longer. The material fades a piece in as its chunk is first drawn only where the
+	 * chunk drawn there before was longer, and so did not carry it.
+	 */
+	double CarriedEdgeCm(double MaxEdgeCm, int32 FarLevels, double Keep, double KeepDraw)
+	{
+		int32 Top = 0;
+		for (int32 k = FarLevels; k > 0; --k) { if (KeepDraw < FMath::Pow(Keep, (double)k)) { Top = k; break; } }
+		return MaxEdgeCm * (Top == 0 ? 1.0001 : FMath::Pow(2.0, (double)Top + 1e-6));
+	}
+
+	/**
 	 * How many of its far levels a class uses on a world whose faces' chunk edge is FaceEdge (SlonkScatter::FaceEdgeCm,
 	 * the same for every chunk of the world, so parent and child, and the chunks across a face, agree): as many as the
 	 * settings allow; and on their last step (Horizon) the trees as many more as they need to reach HorizonTreeReachCm. A
@@ -941,7 +954,7 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 				const bool bBed = P.Strata > 0.f && Sp.Wall > 0.02 && Sp.Stratum > 0.0;
 				const double Layer = bBed ? (double)FMath::Min(FMath::FloorToInt32(Sp.Stratum * 8.0) + FMath::FloorToInt32(D.Next() * 2.99), 7) : -1.0;
 				const double OnWall = bBed ? FMath::Clamp(Sp.Wall * 1.5, 0.0, 1.0) : 0.0;
-				const float C[NumCustomFloats] = { Tint.R, Tint.G, Tint.B, (float)Snow, (float)Seed, (float)(Sx / 100.0), (float)(Sy / 100.0), (float)(Sz / 100.0), (float)Layer, (float)OnWall };
+				const float C[NumCustomFloats] = { Tint.R, Tint.G, Tint.B, (float)Snow, (float)Seed, (float)(Sx / 100.0), (float)(Sy / 100.0), (float)(Sz / 100.0), (float)Layer, (float)OnWall, (float)CarriedEdgeCm(Cl.MaxEdgeCm, FarLevels, Cl.Keep, KeepDraw) };
 				AddPiece(Out, Kind, Xf, C, Across >= SolidMinCm && G.EdgeCm <= SolidMaxEdgeCm);
 				++Rocks;
 			}
@@ -998,7 +1011,7 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 				Tint *= Kind.Tint;
 				if (Kind.OwnShare > 0.f) { Tint = FMath::Lerp(Tint, Kind.Own * (float)Vary, Kind.OwnShare); }
 				const double FadeCm = FadeFarCm(G, Cl.MaxEdgeCm, FarLevels, Cl.Keep, KeepDraw, S.FadeEdges);
-				const float C[NumCustomFloats] = { Tint.R, Tint.G, Tint.B, (float)Snow, (float)Seed, (float)(H * Wx / 100.0), (float)(H * Wy / 100.0), (float)(H / 100.0), (float)Dryness, (float)FadeCm };
+				const float C[NumCustomFloats] = { Tint.R, Tint.G, Tint.B, (float)Snow, (float)Seed, (float)(H * Wx / 100.0), (float)(H * Wy / 100.0), (float)(H / 100.0), (float)Dryness, (float)FadeCm, (float)CarriedEdgeCm(Cl.MaxEdgeCm, FarLevels, Cl.Keep, KeepDraw) };
 				AddPiece(Out, FloraMesh(Slot), Xf, C, bTree && H >= SolidTreeCm && G.EdgeCm <= SolidMaxEdgeCm);
 				++Plants;
 			}
@@ -1046,7 +1059,7 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 			if (Kind.OwnShare > 0.f) { Tint = FMath::Lerp(Tint, Kind.Own * (float)Vary, Kind.OwnShare); }
 			const double Snow = FMath::Clamp(Sp.Ice * 1.2, 0.0, 1.0) * (1.0 - FMath::Clamp(Sp.Slope * 2.0, 0.0, 1.0));
 			const double FadeCm = FadeFarCm(G, GiantMaxEdgeCm, GiantFar, GiantKeep, KeepDraw, S.FadeEdges);
-			const float C[NumCustomFloats] = { Tint.R, Tint.G, Tint.B, (float)Snow, (float)Seed, (float)(H * Wx / 100.0), (float)(H * Wy / 100.0), (float)(H / 100.0), (float)Dryness, (float)FadeCm };
+			const float C[NumCustomFloats] = { Tint.R, Tint.G, Tint.B, (float)Snow, (float)Seed, (float)(H * Wx / 100.0), (float)(H * Wy / 100.0), (float)(H / 100.0), (float)Dryness, (float)FadeCm, (float)CarriedEdgeCm(GiantMaxEdgeCm, GiantFar, GiantKeep, KeepDraw) };
 			AddPiece(Out, FloraMesh(St.Slot), Xf, C, H >= SolidTreeCm && G.EdgeCm <= SolidMaxEdgeCm);
 			++Plants;
 		}
@@ -1131,8 +1144,9 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 		}
 		const FTransform Xf(Rot, Pt - Rot.GetAxisZ() * Sink, FVector(Size * Wx, Size * Wy, Size * Wz));
 		Tint *= (float)(0.85 + 0.3 * D.Next());
-		// As a rock's (M_GroundRock): its tint, its snow, its seed, its size in metres along its axes, and no canyon bed.
-		const float C[NumCustomFloats] = { Tint.R, Tint.G, Tint.B, (float)Snow, (float)D.Next(), (float)(Size * Wx), (float)(Size * Wy), (float)(Size * Wz), -1.f, 0.f };
+		// As a rock's (M_GroundRock): its tint, its snow, its seed, its size in metres along its axes, no canyon bed, and every
+		// level that carries landmarks carries it.
+		const float C[NumCustomFloats] = { Tint.R, Tint.G, Tint.B, (float)Snow, (float)D.Next(), (float)(Size * Wx), (float)(Size * Wy), (float)(Size * Wz), -1.f, 0.f, (float)(LandmarkMaxEdgeCm * 1.0001) };
 		AddPiece(Out, LandmarkMesh(St.Kind), Xf, C, G.EdgeCm <= SolidMaxEdgeCm);
 	}
 
@@ -1215,7 +1229,7 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 			if (Kind.OwnShare > 0.f) { Tint = FMath::Lerp(Tint, Kind.Own * (float)Vary, Kind.OwnShare); }
 			const double Snow = FMath::Clamp(Sp.Ice * 1.2, 0.0, 1.0);
 			const double FadeCm = FadeFarCm(G, ShrubMaxEdgeCm, ShrubFar, ShrubKeep, KeepDraw, S.FadeEdges);
-			const float C[NumCustomFloats] = { Tint.R, Tint.G, Tint.B, (float)Snow, (float)D.Next(), (float)(Wide / 100.0), (float)(Wide / 100.0), (float)(H / 100.0), (float)Dryness, (float)FadeCm };
+			const float C[NumCustomFloats] = { Tint.R, Tint.G, Tint.B, (float)Snow, (float)D.Next(), (float)(Wide / 100.0), (float)(Wide / 100.0), (float)(H / 100.0), (float)Dryness, (float)FadeCm, (float)CarriedEdgeCm(ShrubMaxEdgeCm, ShrubFar, ShrubKeep, KeepDraw) };
 			AddPiece(Out, FloraMesh(Slot), Xf, C, false);
 			++Plants;
 		}
@@ -1335,7 +1349,7 @@ void SlonkScatter::PlaceMotes(const FPlanetTerrainParams& P, const FScatterSetti
 		// The wetter the ground, the more of its motes are fireflies at night.
 		const double Fireflies = 0.35 + 0.55 * SmoothStep(0.3, 0.8, Sp.Wet);
 		const double FadeCm = FadeFarCm(G, MoteMaxEdgeCm, FarLevels, MoteKeep, KeepDraw, S.FadeEdges);
-		const float C[NumCustomFloats] = { Day.R, Day.G, Day.B, (float)Glow, (float)Seed, (float)SpanM, (float)Phase, (float)RateHz, (float)Fireflies, (float)FadeCm };
+		const float C[NumCustomFloats] = { Day.R, Day.G, Day.B, (float)Glow, (float)Seed, (float)SpanM, (float)Phase, (float)RateHz, (float)Fireflies, (float)FadeCm, (float)CarriedEdgeCm(MoteMaxEdgeCm, FarLevels, MoteKeep, KeepDraw) };
 		Out.Motes.Add(Xf);
 		Out.MoteCustom.Append(C, NumCustomFloats);
 	}

@@ -154,10 +154,11 @@ public:
 	/** The rocks and plants a chunk carries, built as a chunk build builds them, as planet-local transforms by mesh;
 	 *  the drawn height (cm above sea level) at each one's direction, from the chunk's own triangles; and the chunk's
 	 *  origin, planet-local; and, if asked, the forest's cover at each grid vertex as the material reads it (UV3.y,
-	 *  SlonkScatter::TreeCover). For tests. */
+	 *  SlonkScatter::TreeCover), each piece's custom floats by mesh (SlonkScatter::NumCustomFloats each) and the edge the
+	 *  build measured (which says what it carries). For tests. */
 	static void BuildChunkScatterForTest(const FPlanetTerrainParams& P, const FScatterSettings& S, int32 Face, int32 Depth, int64 X, int64 Y, int32 Steps,
 		TArray<FTransform> (&OutPlanetLocal)[SlonkScatter::NumMeshes], TArray<double> (&OutDrawnHeightCm)[SlonkScatter::NumMeshes], FVector* OutOrigin = nullptr, TArray<float>* OutTreeCover = nullptr,
-		TArray<float>* OutMark = nullptr, double* OutSkirtCm = nullptr);
+		TArray<float>* OutMark = nullptr, double* OutSkirtCm = nullptr, TArray<float> (*OutCustom)[SlonkScatter::NumMeshes] = nullptr, double* OutBuiltEdgeCm = nullptr);
 	/** Everything a chunk build makes, as one CRC: the drawn vertices, their normals and every attribute the material
 	 *  reads (the forest's cover among them), the grid's heights, the triangles, and the rocks' and plants' transforms
 	 *  and custom data. Two builds agree bit for bit when their CRCs do. For the tests that hold a world's look fixed. */
@@ -324,6 +325,9 @@ private:
 		/** Its mote clouds: one set in M_Fauna, attached to its mesh as the scatter's sets are, shown and hidden with it. */
 		UStaticMeshComponent* MoteSet = nullptr;
 		int32 MoteCount = 0;
+		/** The update that last hid its mesh, drawn till then: a chunk shown in the same update in its place carries its
+		 *  rocks and plants on (FadeFromEdge). */
+		uint32 HiddenStamp = 0;
 	};
 
 	void ResetTree();
@@ -342,6 +346,13 @@ private:
 	void ShowNode(FNode& N, bool bShow);
 	/** The chunk's mesh and its rocks together. */
 	void SetChunkVisible(FNode& N, bool bShow);
+	/** As a chunk is shown, the edge of the chunk that drew its ground till now, cm (the one its build measured), whose
+	 *  rocks and plants it carries on, so only those it has and that one had not fade in (M_GroundRock and M_Foliage, by
+	 *  each piece's SlonkScatter::CarriedEdge): 0 where finer chunks drew it (they carried all it has), a coarser one's
+	 *  where that was drawn (hidden by this update as its children are shown), and 1e30 where nothing was. */
+	double FadeFromEdge(const FNode& N) const;
+	/** The material's clock (the world's seconds wrapped to the hour, as its Time node with a period of 3600). */
+	float FadeClock() const;
 	UDynamicMeshComponent* AcquireMesh();
 	void ApplyScatter(FNode& N, SlonkScatter::FChunkScatter& Sc);
 	void ReleaseScatter(FNode& N);
@@ -458,6 +469,12 @@ private:
 	 *  children not all built yet), for the benchmark flights. */
 	int32 FlipsThisUpdate = 0;
 	int32 DetailDebt = 0;
+	/** The rocks' and plants' sets fading in (slonk.Scatter.FadeInSec), till when (FadeClock, unwrapped as the world's
+	 *  seconds): their shadows drawn again each frame meanwhile, as a still world caches them, and once more at the end.
+	 *  And the fade's length the materials were last given. */
+	TArray<TPair<TWeakObjectPtr<UStaticMeshComponent>, double>> Fading;
+	float FadeInSet = -1.f;
+	FTransform FadeLastXf;
 	/** This update's places chosen with nothing built to show there yet (GetChosenChunks). */
 	int32 Uncovered = 0;
 	FVector LastCamLocal = FVector::ZeroVector;
