@@ -225,7 +225,16 @@ The terrain's own switches, for such an A/B (each change of the speed pass of 20
 - `slonk.Terrain.LookAhead` (1: the ground where the ship will be in the next seconds built before it gets there);
 - `slonk.Terrain.CoarseSlope` (8: the coarsest refining chunks take their slope over their own cell);
 - `slonk.Terrain.StaticDraw` (0: the chunks on the engine's dynamic draw path; 1: the static one) and
-  `slonk.Terrain.RayTraceKm` (0: every chunk in the ray-traced scene). Neither of the others drew faster when measured.
+  `slonk.Terrain.RayTraceKm` (0: every chunk in the ray-traced scene). Neither of the others drew faster when measured;
+- `slonk.Terrain.FreshOcclusion` (1: a chunk shown again is a new primitive to the renderer, its first frame never culled
+  by the occlusion it had where it was last drawn; 0: it keeps that, and the sky shows through holes in fast flight).
+
+**Holes in the ground.** `tools/perf/ground_holes.py` checks a capture's frames for holes in the land: frames where the sky
+shows through the ground for one frame. Run it in Blender:
+`blender -b --python-exit-code 1 -P tools/perf/ground_holes.py -- <frames dir> <first> <last> <out.csv>`. The frames are
+the `MovieFrame*.png` that `r.DumpingMovie` saves. It counts the sky-blue pixels in each frame's lower half and prints the
+frames whose count jumps for one frame. A 30 s glide over the hills (the hero's, `terrain glide cliffs 200 uphill 30`) had 9
+before the fix behind `slonk.Terrain.FreshOcclusion`, and none after. Run it over a take before cutting it into a video.
 
 What a sample costs, and which part of the land it goes on, is the dev command `terrain cost [depths]`: it times the
 structure samples of the chunk under the ship at each depth (14 and 16 by default) on one thread, whole and with the

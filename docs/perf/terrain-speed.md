@@ -145,6 +145,26 @@ The frame costs 0.4-0.6 ms more in low and fast flight and on the ground. That i
 
 **A trap in measuring:** from one config's three runs to the next, the game thread moved by up to 0.7 ms even on arrival, where no chunk refines at all. That is the desktop's background load. Compare frame times only between configs flown alternately (the final table above was).
 
+## Holes in the ground
+
+The hero's glide filmed again with the new autopilot (`terrain glide cliffs 200 uphill 30`: 141 km in 30 s, about 200 m a frame) showed the sky through the land: chunk-sized holes, each for one frame. They appeared on open ground under the ship as well as behind rises. The cause was the renderer's occlusion culling. A chunk shown again, or a pooled component shown for other ground, kept the occlusion it had where it was last drawn. With no query of its own from the frame before, the renderer culls it if that was occluded (`docs/research/terrain-rendering.md` 2.2). The fix gives a chunk a new primitive id each time it is shown, so to the renderer it is a new primitive, unoccluded in its first frame (`slonk.Terrain.FreshOcclusion` 1).
+
+The same glide filmed once for each setting, with the holes counted by `tools/perf/ground_holes.py` (745 frames):
+
+| Occlusion | Holes |
+|---|---|
+| Hardware queries, as before | 9 |
+| None (`r.AllowOcclusionQueries 0`) | 0 |
+| HZB (`r.HZBOcclusion 1`) | 0 |
+| Hardware queries, with the fix | 0 |
+
+What each costs, in the terrain benchmark (3 runs each, flown alternately with the queries as before):
+- **No occlusion:** the render thread falls 12-29%, so the median frame falls 4-25% (7.76 to 5.80 ms on the ground). But the 95th centile frame rises 14-15% in low flight and on the ground, the worst frame in low flight rises from 26-29 ms to 115-128 ms, and the process holds 1.2-1.8 GB more, already on arrival: everything in the view is taken as seen and streamed in, the world's far side too.
+- **HZB:** no memory cost and the render thread 13-33% lower, but the median frame is 0.4-1 ms slower in every phase (+5 to +19%). It waits on the GPU's results.
+- **The fix:** within 2% of the old frame everywhere (frame, threads, GPU and memory).
+
+So the hardware queries stay, with the fix.
+
 ## Next
 
 - **The sample itself.** The ranges' gullies (their steering's four lean reads of the range and six octaves of the filter) and the river's nearest points are most of it now. Neither can be approximated without moving the land, but the nearest-point search could start from the previous sample's answer.
