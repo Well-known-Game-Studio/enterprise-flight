@@ -10,6 +10,7 @@
 #include "Camera/CameraActor.h"
 #include "PlanetTerrainComponent.h"
 #include "LandModel.h"
+#include "LandDetail.h"
 #include "PlanetFaunaComponent.h"
 #include "StarBody.h"
 #include "StarSystem.h"
@@ -5650,9 +5651,13 @@ void AStarshipPawn::TickScript()
 		const double Real = FPlatformTime::Seconds() - ScriptWaitTerrainReal;
 		const bool bSettled = !T || (GFrameCounter > ScriptWaitTerrainFrame + 3 && T->GetDetailDebt() == 0 && T->GetUncoveredCount() == 0);
 		if (!bSettled && Real < ScriptWaitTerrainMax) { return; }
-		UE_LOG(LogTemp, Log, TEXT("waitterrain: %s after %.1f s (%.1f s of the app's clock, %llu frames)%s"), bSettled ? TEXT("the ground under the view drawn as wanted") : TEXT("gave up"),
+		// (And the land's fine tiles made meanwhile, and how long their making took all told, across every thread.)
+		const FLandDetailTiles* Tiles = T ? T->GetParams().Detail.Get() : nullptr;
+		const FString TileLine = Tiles ? FString::Printf(TEXT("; the land's fine tiles: %d made in %.1f s of work all told (%d held)"), Tiles->NumMade() - ScriptWaitTilesMade,
+			Tiles->MadeSeconds() - ScriptWaitTilesSec, Tiles->NumTiles()) : FString();
+		UE_LOG(LogTemp, Log, TEXT("waitterrain: %s after %.1f s (%.1f s of the app's clock, %llu frames)%s%s"), bSettled ? TEXT("the ground under the view drawn as wanted") : TEXT("gave up"),
 			Real, Now - ScriptWaitTerrainApp, (unsigned long long)(GFrameCounter - ScriptWaitTerrainFrame),
-			T && !bSettled ? *FString::Printf(TEXT(": %d chunks still coarser than wanted, %d places bare"), T->GetDetailDebt(), T->GetUncoveredCount()) : TEXT(""));
+			T && !bSettled ? *FString::Printf(TEXT(": %d chunks still coarser than wanted, %d places bare"), T->GetDetailDebt(), T->GetUncoveredCount()) : TEXT(""), *TileLine);
 		bScriptWaitTerrain = false;
 	}
 	bScriptWaitWalk = false;
@@ -5678,6 +5683,10 @@ void AStarshipPawn::TickScript()
 			ScriptWaitTerrainApp = Now;
 			ScriptWaitTerrainFrame = GFrameCounter;
 			ScriptWaitTerrainMax = L.Len() > 12 ? FMath::Max(FCString::Atod(*L.Mid(12)), 0.0) : 60.0;
+			const APlanetBody* P0 = To->Movement ? Cast<APlanetBody>(To->Movement->GroundBody.Get()) : nullptr;
+			const FLandDetailTiles* T0 = P0 && P0->Terrain ? P0->Terrain->GetParams().Detail.Get() : nullptr;
+			ScriptWaitTilesMade = T0 ? T0->NumMade() : 0;
+			ScriptWaitTilesSec = T0 ? T0->MadeSeconds() : 0.0;
 			return;
 		}
 		if (L == TEXT("quit")) { FPlatformMisc::RequestExit(false); return; }

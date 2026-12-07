@@ -165,6 +165,27 @@ What each costs, in the terrain benchmark (3 runs each, flown alternately with t
 
 So the hardware queries stay, with the fix.
 
+## Arriving somewhere new: the land's fine tiles
+
+After a jump across a world (`terrain goto`), the ground under the view took about 30 s of real time to be drawn as wanted (`waitterrain` measures it). All 15 build slots were busy throughout. Half the builds' worker time went to the 39 km chunks (depth 8), 2.6 s each. Each was waiting on the land's fine tiles (`LandDetail.h`: 24 km of land eroded at 100 m, 0.4 to 1.4 s to make). The first build that needs a tile makes it, and every other build that needs it waits.
+
+A sample reads the tiles by the wavelength it asks for, twice its chunk's cells. The cells of one level span 1.41 times over a cube face, smallest at its corners. With the old bounds (in full under 600 m, none past 1.2 km), the 39 km chunks read none in a face's middle but 40% by its edges. Shown out to about 150 km from the view, those chunks wanted about 280 tiles on arriving by a face's edge: three times the area the 20 km chunks do, for part of valleys finer than their cells. Only 160 were kept, so 313 were made.
+
+Now the bounds fall between the levels: in full at 620 m and under, none from 850 m (`slonk.Land.TileLevels` 1; 0 is the old bounds). On an Earth, every sample of the 20 km chunks and finer asks for 611 m or less and reads them in full, as before. No sample of the 39 km chunks (864 m or more) reads any. 320 are kept (`slonk.Land.MaxDetailTiles`).
+
+The same arrivals, two runs each, alternated (real time; tiles made):
+
+| Arrival | Before | After |
+|---|---|---|
+| Across the world to salt-scrub country, by a face's edge | 31.1 / 28.2 s (313 tiles) | 15.8 / 14.8 s (96) |
+| To the hero's canyon | 33.3 / 29.3 s (270) | 17.2 / 14.6 s (76) |
+| To a herd 8 km on | 10.0 / 8.2 s | 8.9 / 10.2 s |
+| The watch camera's jump to a walker's eye height | 3.6 / 3.0 s | 3.8 / 2.9 s |
+
+The last two make no new tiles, so they are the chunk builds' alone. The frame and the process's memory were the same either way.
+
+Also tried: 24 build slots instead of 15. Arrivals were 15-35% faster, but the frame's 95th centile went from about 21 ms to 29 ms, and the tiles took longer each. So it stays 15. And asking for every level under the camera at once, rather than each once the level above it is drawn, made no difference: the queue, not the chain of levels, is what holds the ground back.
+
 ## Next
 
 - **The sample itself.** The ranges' gullies (their steering's four lean reads of the range and six octaves of the filter) and the river's nearest points are most of it now. Neither can be approximated without moving the land, but the nearest-point search could start from the previous sample's answer.

@@ -17,6 +17,14 @@
 #include "LandModel.h"
 #include "Async/ParallelFor.h"
 #include "Tasks/Task.h"
+#include "HAL/IConsoleManager.h"
+
+// How many tiles are kept (FLandDetailTiles::MaxTiles by default): a view by a face's edge wants both faces' tiles about it.
+static TAutoConsoleVariable<int32> CVarLandMaxDetailTiles(TEXT("slonk.Land.MaxDetailTiles"), FLandDetailTiles::MaxTiles,
+	TEXT("How many of the land's fine tiles are kept, the least lately used let go past it"));
+// Which samples read them (FLandDetailTiles::FullUnderCm): by the terrain's levels, or as before (for comparing).
+static TAutoConsoleVariable<int32> CVarLandTileLevels(TEXT("slonk.Land.TileLevels"), 1,
+	TEXT("The land's fine tiles read in full by the 20 km chunks and finer and not at all by the 39 km ones (1, the default), or in part by those by a cube face's edges too (0, as before). Chunks built after a change take it."));
 
 namespace
 {
@@ -530,7 +538,8 @@ void FLandDetailTiles::Fill(const TSharedPtr<FSlot, ESPMode::ThreadSafe>& Slot, 
 	Slot->Done->Trigger();
 	// (Past MaxTiles, the least lately used made ones let go.)
 	FWriteScopeLock Wr(Lock);
-	while (Slots.Num() > MaxTiles)
+	const int32 Keep = FMath::Max(CVarLandMaxDetailTiles.GetValueOnAnyThread(), 16);
+	while (Slots.Num() > Keep)
 	{
 		uint64 Oldest = TNumericLimits<uint64>::Max(), OldKey = 0;
 		for (const TPair<uint64, TSharedPtr<FSlot, ESPMode::ThreadSafe>>& It : Slots)
@@ -621,7 +630,8 @@ double FLandDetailTiles::FaceAt(int32 Face, double U, double V, double Level, bo
 double FLandDetailTiles::At(const FVector& Dir, double MinWavelengthCm, double& OutCover) const
 {
 	OutCover = 0.0;
-	const double Keep = 1.0 - FMath::SmoothStep(FullUnderCm, NoneOverCm, MinWavelengthCm);
+	const bool bByLevel = CVarLandTileLevels.GetValueOnAnyThread() != 0;
+	const double Keep = 1.0 - FMath::SmoothStep(bByLevel ? FullUnderCm : OldFullUnderCm, bByLevel ? NoneOverCm : OldNoneOverCm, MinWavelengthCm);
 	if (Keep <= 0.0) { return 0.0; }
 	// (A search over a wide country reads none, made or not, so what it finds does not hang on which happen to be made.)
 	if (GNoDetailTiles > 0) { return 0.0; }
