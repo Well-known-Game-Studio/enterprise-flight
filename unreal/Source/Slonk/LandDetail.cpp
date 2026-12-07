@@ -222,6 +222,8 @@ namespace
 	/** How deep the samples on this thread may go: above 0, they make no tiles (SlonkLand::FNoDetailTiles). */
 	thread_local int32 GNoDetailTiles = 0;
 	thread_local int32 GWaitForDetailTiles = 0;
+	/** Above 0: the samples on this thread read only the tiles already made (SlonkLand::FReadyDetailTiles). */
+	thread_local int32 GReadyDetailTiles = 0;
 	std::atomic<uint64> GDetailSerial{ 1 };
 
 	/** The last few tiles this thread read, so most samples find theirs without the lock. Weak: a tile let go (past
@@ -327,6 +329,8 @@ SlonkLand::FNoDetailTiles::FNoDetailTiles() { ++GNoDetailTiles; }
 SlonkLand::FNoDetailTiles::~FNoDetailTiles() { --GNoDetailTiles; }
 SlonkLand::FWaitForDetailTiles::FWaitForDetailTiles() { ++GWaitForDetailTiles; }
 SlonkLand::FWaitForDetailTiles::~FWaitForDetailTiles() { --GWaitForDetailTiles; }
+SlonkLand::FReadyDetailTiles::FReadyDetailTiles() { ++GReadyDetailTiles; }
+SlonkLand::FReadyDetailTiles::~FReadyDetailTiles() { --GReadyDetailTiles; }
 
 FLandDetailTiles::FLandDetailTiles(const FPlanetTerrainParams& InWorld)
 	: World(InWorld)
@@ -621,7 +625,8 @@ double FLandDetailTiles::At(const FVector& Dir, double MinWavelengthCm, double& 
 	if (Keep <= 0.0) { return 0.0; }
 	// (A search over a wide country reads none, made or not, so what it finds does not hang on which happen to be made.)
 	if (GNoDetailTiles > 0) { return 0.0; }
-	const bool bMay = true;
+	// (Under a FReadyDetailTiles, only those already made.)
+	const bool bMay = GReadyDetailTiles == 0;
 	// (As fine as the sample asks: the cells themselves at 200 m and under, then their averages over 2, 4, 8 and 16.)
 	const double Level = MinWavelengthCm <= 2.0 * CellCm ? 0.0 : FMath::Clamp(FMath::Log2(MinWavelengthCm / (2.0 * CellCm)), 0.0, (double)(Levels - 1));
 	int32 F0 = 0;

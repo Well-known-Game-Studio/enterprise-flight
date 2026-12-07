@@ -178,6 +178,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Terrain")
 	double GroundClearanceCm = 3000.0;
 
+	/** Half the hull's length, width and height, cm (the pawn sets them from its own): a glide and the terrain following
+	 *  keep the whole hull clear of the ground, not only the point it is flown by. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Terrain")
+	FVector HullExtentCm = FVector(15250.0, 7100.0, 3600.0);
+
 	/** Terrain following: hold HoverAltitudeCm above the ground under the ship; PgUp/PgDn (vertical) change it. */
 	UPROPERTY(BlueprintReadOnly, Category = "Terrain")
 	bool bTerrainFollow = false;
@@ -246,6 +251,19 @@ public:
 	 */
 	void StartGlide(class APlanetBody* Body, const FTransform& EndWorld, double EndAltitudeCm, float Seconds);
 	bool IsGliding() const { return bGliding; }
+
+	/** A glide's path in the vertical plane of its great circle: each point's distance along the ground from the start, its
+	 *  radius, its length along the path, the clearance kept there (cm); and at each of the places the ground was looked at,
+	 *  the floor the way keeps over (the ground under the hull and the clearance) and the way's own radius; the least the
+	 *  keel stood over the ground under it on the way. */
+	struct FGlidePlan { TArray<double> X, R, S, Clear, Floor, Way; double LeastKeelCm = 0.0; /** Where it ends: where it was told, or higher where the hull would be in the ground there. */ double EndR = 0.0; };
+	/** Plans a glide over ground looked at every Run / (Keel.Num() - 1) along it (Keel: the ground's radius under the keel,
+	 *  Wide: the highest across the hull's width, cm), from radius R0 to R1, for a hull of half extents HullExtent and a
+	 *  least clearance GroundClearance (cm). StartGlide's, and the tests'. */
+	static void PlanGlidePath(const TArray<double>& Keel, const TArray<double>& Wide, double Run, double R0, double R1, const FVector& HullExtent, double GroundClearance, FGlidePlan& Out);
+	/** Logs the ground under each point of the hull's underside as it lies now, as drawn and at full detail, and how high its
+	 *  middle must stand for each to clear it: the dev command "terrain hull". */
+	void LogHullClearance() const;
 	UPROPERTY(BlueprintReadOnly, Category = "Terrain")
 	bool bCanyonFollow = false;
 
@@ -356,6 +374,8 @@ private:
 	void ApplyTerrainFloor(float DeltaTime);
 	/** Settle on the ground under the craft: skids on the slope, heading kept, position remembered in the planet's frame. */
 	void Land(class APlanetBody* Body, const FVector& Centre, const FVector& Radial, double SurfR);
+	/** Where Land would stand the craft: over the ground under it by its clearance, on the slope its skids read. */
+	FTransform LandingPose(const class APlanetBody* Body, const FVector& Centre, const FVector& Radial, double SurfR) const;
 	/** Each tick while landed: ride the planet's spin, zero the motion, lift off when asked. */
 	void HoldLanded(float DeltaTime);
 	TWeakObjectPtr<class APlanetBody> LandedBody;
@@ -363,16 +383,43 @@ private:
 	/** The ground body's rotation when we last rode it: the carry follows its actual turn since then. */
 	TWeakObjectPtr<AActor> CarryBody;
 	FQuat CarryBodyQuat = FQuat::Identity;
-	/** The glide under way: its body, the start and end in that body's frame (unscaled), the heights along the path
-	 *  (planet radii, cm, at even steps from start to end), and the clock. */
+	/** The glide under way: its body, the start and end in that body's frame (unscaled), the path in the vertical plane
+	 *  of the great circle between them (each point's distance along the ground from the start and its radius, cm; a
+	 *  point may stand straight over the one before, for a climb out of a canyon before the ship moves off), the path's
+	 *  length up to each point (cm, along the path itself, which the glide's pace runs on), and the clock. */
 	bool bGliding = false;
 	TWeakObjectPtr<class APlanetBody> GlideBody;
 	FTransform GlideStartLocal, GlideEndLocal;
-	TArray<double> GlideHeights;
+	TArray<double> GlideX, GlideR, GlideS;
+	/** The clearance the plan kept over the ground at each point (cm, from the point the ship is flown by). */
+	TArray<double> GlideClear;
+	double GlideRunCm = 0.0;
 	double GlideEndAltitudeCm = 0.0;
 	float GlideAge = 0.f, GlideSeconds = 1.f;
 	FVector GlideLastLocal = FVector::ZeroVector;
+	/** How far the ship is lifted over the plan for ground the plan did not know (drawn since, or finer), cm. */
+	double GlideLift = 0.0;
+	/** For the log: the least the keel cleared the ground drawn under the hull by on the way, and the most it was lifted. */
+	double GlideLeastKeelCm = 0.0, GlideMostLiftCm = 0.0;
 	void TickGlide(float DeltaTime);
+	/** Where on the glide's path a share of its length lies: the distance along the ground, the radius, and the clearance
+	 *  the plan kept there. */
+	void GlideAt(double Share, double& OutX, double& OutR, double& OutClear) const;
+	/** The ground under the hull at a planet-local direction going a way along the ground (unit, planet-local): the highest
+	 *  of the drawn surface and the field at full detail, at the keel and to either side, as a radius, cm. */
+	double HullGroundRadius(const class APlanetBody* Body, const FVector& DirLocal, const FVector& WayLocal, bool bField) const;
+	/** The least radius (cm) the middle of a hull in a pose (world) may stand at, so that every point of its keel's face and its
+	 *  top's (which faces the ground past a right angle of roll or pitch), as it lies in that pose, stands KeelMarginCm over
+	 *  the ground under it: as drawn, or (bField) the land at full detail. */
+	double HullClearRadius(const class APlanetBody* Body, const FTransform& PoseWorld, double KeelMarginCm, bool bField = false) const;
+	/** The margin a hull's underside keeps over the ground: what of the ground clearance its keel's depth leaves, a metre at
+	 *  the least. */
+	double KeelMarginCm() const { return FMath::Max(GroundClearanceCm - HullExtentCm.Z, 100.0); }
+	/** The terrain the look-ahead was last given to, so it can be let go of when the ship leaves it or stops. */
+	TWeakObjectPtr<class UPlanetTerrainComponent> LookAheadTerrain;
+	/** Tells the world's terrain where the ship will be over the next seconds, so its ground is built before it gets there
+	 *  (UPlanetTerrainComponent::SetLookAhead); none: let it go. */
+	void SetLookAhead(class APlanetBody* Body, const TArray<FVector>& WorldPoints);
 	TArray<TWeakObjectPtr<class APlanetBody>> TerrainBodies;
 	float TerrainScanTimer = 0.f;
 

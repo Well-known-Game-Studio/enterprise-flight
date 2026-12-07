@@ -800,6 +800,8 @@ void AStarshipPawn::ApplyHullDimensions()
 void AStarshipPawn::BeginPlay()
 {
 	Super::BeginPlay();
+	// (The hull's size for the ground it must clear: a glide and the terrain following keep all of it over the ground.)
+	if (Movement) { Movement->HullExtentCm = FVector(ShipLengthMeters, ShipWidthMeters, ShipHeightMeters) * 50.0; }
 	if (Interior)
 	{
 		// The turbolift's arrivals: at one of the plan's doors the rider walks out; at a set's shut door a fade
@@ -2841,6 +2843,12 @@ void AStarshipPawn::ProcessDebugCommand()
 			UE_LOG(LogTemp, Log, TEXT("Terrain steep on %s at dir:%.6f,%.6f,%.6f"), *Planet->GetDisplayName(), Local.GetSafeNormal().X, Local.GetSafeNormal().Y, Local.GetSafeNormal().Z);
 			Planet->Terrain->LogSteepest(Local.GetSafeNormal(), FMath::Max(Arg(2, 2.f), 0.1f) * 1.0e5);
 		}
+	}
+	else if (Op == TEXT("terrain") && ArgStr(1) == TEXT("hull") && Movement)
+	{
+		// terrain hull: the ground under each point of the hull's underside, drawn and at full detail (UStarshipMovementComponent::
+		// LogHullClearance).
+		Movement->LogHullClearance();
 	}
 	else if (Op == TEXT("terrain") && ArgStr(1) == TEXT("cost"))
 	{

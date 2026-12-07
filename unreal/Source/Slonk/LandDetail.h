@@ -185,4 +185,11 @@ namespace SlonkLand
 		FWaitForDetailTiles();
 		~FWaitForDetailTiles();
 	};
+	/** While one of these stands on a thread, its samples read the tiles already made and neither make nor wait for any:
+	 *  where one is not made, the mean lift stands in (a glide's plan, which the game thread waits for). */
+	struct SLONK_API FReadyDetailTiles
+	{
+		FReadyDetailTiles();
+		~FReadyDetailTiles();
+	};
 }
