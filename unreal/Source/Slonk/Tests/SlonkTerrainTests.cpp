@@ -11,6 +11,8 @@
 #include "../PlanetBody.h"
 #include "../WorldGenome.h"
 #include "../ScienceScannerComponent.h"
+#include "../LandModel.h"
+#include "../LandDetail.h"
 #include "Engine/StaticMesh.h"
 #include "StaticMeshResources.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -618,8 +620,11 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 		}
 	}
 	// (The desert's scrub chunk, 5, taken again when the plants came to read their ground's wetness across the drawn
-	// triangle, as its salt is, 2026-12-06.)
-	const uint32 GoldenChunks_[] = { 0x222ab2f2u, 0xe1ff6c7eu, 0x820c2b4bu, 0xcde25a2eu, 0x5a5258c1u, 0xd28ea1ccu, 0xd8248107u, 0xe824d8e1u };
+	// triangle, as its salt is, 2026-12-06. The deep ones, 2, 3, 4, 6 and 7 (cells of 2.4 m and less), taken again when their
+	// structure came to be laid between the points of a lattice 5 m apart where it is smooth, 2026-12-07
+	// (slonk.Terrain.StructureSpacing; at 0 they build as they did: 0x820c2b4b, 0xcde25a2e, 0x5a5258c1, 0xd8248107,
+	// 0xe824d8e1).)
+	const uint32 GoldenChunks_[] = { 0x222ab2f2u, 0xe1ff6c7eu, 0x4f6a3003u, 0x5be2d7dcu, 0xf370e94bu, 0xd28ea1ccu, 0x03d2ec25u, 0x5770c131u };
 	const TArray<FGoldenChunk> Chunks = GoldenChunks();
 	TestEqual(TEXT("the golden chunks"), Chunks.Num(), (int32)UE_ARRAY_COUNT(GoldenChunks_));
 	for (int32 i = 0; i < Chunks.Num() && i < (int32)UE_ARRAY_COUNT(GoldenChunks_); ++i)
@@ -1939,6 +1944,139 @@ bool FSlonkHorizonReachTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("9,500 km world, Horizon: %d wooded chunks near a face's edge at depth %d; their children carry %d trees, the chunks themselves %d"), Tried, D, OnKids, OnCoarse));
 	TestTrue(TEXT("found wooded chunks near a face's edge"), Tried >= 2);
 	TestEqual(TEXT("a chunk six levels above the trees' own carries none on a world whose trees take five"), OnCoarse, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainStructureLatticeTest, "Slonk.Terrain.StructureLattice", SLONK_TEST_FLAGS)
+bool FSlonkTerrainStructureLatticeTest::RunTest(const FString& Parameters)
+{
+	// On the deep levels the structure (its detail stopping at 200 m but for the water and the field's sharp profiles) is
+	// taken on a lattice no more than 5 m apart and laid between the vertices where every point the weights reach is smooth
+	// (slonk.Terrain.StructureSpacing 5); else, and everywhere at 0, at every vertex. On an Earth's green and rocky ground, a
+	// desert's, Mars's and an ice world's, and an Earth's with its land model by its rivers and over its valleys' held ground,
+	// at the levels of 2.4 m, 0.6 m and 0.15 m cells: the drawn ground moves by under half a centimetre on the whole and some
+	// centimetres at the most (taken 2026-12-07: 0.4 cm rms at the most, on an ice world; 18.5 cm at one point, on a floodplain
+	// 80 cm over its river, on the 2.4 m cells, where the lattice is widest), and two chunks side by side meet as exactly along
+	// their shared edge as they did; and the build is quicker.
+	struct FCase { const TCHAR* Name; FPlanetTerrainParams P; TArray<FVector> Spots; };
+	const FPlanetTerrainParams Earth = EarthLike(6371.0), Desert = DesertLike(6371.0), Mars = MarsLike(), Ice = IceLike();
+	TArray<FCase> Cases;
+	Cases.Add({ TEXT("an Earth's green ground"), Earth, GreenSpots(Earth, 2) });
+	Cases.Add({ TEXT("an Earth's rocky ground"), Earth, RockySpots(Earth, 2) });
+	Cases.Add({ TEXT("a desert's"), Desert, RockySpots(Desert, 2) });
+	Cases.Add({ TEXT("Mars's"), Mars, RockySpots(Mars, 2) });
+	Cases.Add({ TEXT("an ice world's"), Ice, RockySpots(Ice, 2) });
+	// An Earth with its land model's rivers and lakes (a small one, worn) and its fine tiles: by its rivers' channels, where
+	// the vertices nearest them are sampled and those further off laid between, and over the ground their valleys hold.
+	{
+		FPlanetTerrainParams Wet = Earth;
+		Wet.Solvent = (uint8)ESolvent::Water;
+		TSharedRef<FLandModel, ESPMode::ThreadSafe> M = SlonkLand::Build(Wet, 128);
+		SlonkLand::Erode(*M, Wet);
+		Wet.Land = M;
+		Wet.Detail = MakeShared<FLandDetailTiles, ESPMode::ThreadSafe>(Wet);
+		TArray<FVector> ByRivers, Held;
+		const int32 N = 20000;
+		// (A search over the globe reads none of the fine tiles, made or not: else it asks for thousands.)
+		SlonkLand::FNoDetailTiles NoTiles;
+		for (int32 i = 0; i < N && (ByRivers.Num() < 3 || Held.Num() < 2); ++i)
+		{
+			const FVector Dir = Fibonacci(i, N);
+			const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(Wet, Dir, 30.0);
+			if (S.bWater) { continue; }
+			if (FMath::Abs(S.RiverS) > 3.f && FMath::Abs(S.RiverS) < 12.f && ByRivers.Num() < 3) { ByRivers.Add(Dir); }
+			else if (S.Held > 0.3f && FMath::Abs(S.RiverS) > 50.f && Held.Num() < 2) { Held.Add(Dir); }
+		}
+		TestTrue(TEXT("a land model's rivers and their valleys to look at"), ByRivers.Num() >= 2 && Held.Num() >= 1);
+		Cases.Add({ TEXT("by a land model's rivers"), Wet, ByRivers });
+		Cases.Add({ TEXT("over its valleys' held ground"), Wet, Held });
+	}
+	const int32 Steps = 64, GW = Steps + 1;
+	const double CellsCm[3] = { 240.0, 60.0, 15.0 };
+	double WorstMax = 0.0, WorstRms = 0.0, ExactSec = 0.0, LatticeSec = 0.0;
+	int32 Chunks = 0, SeamPoints = 0, SeamOff = 0, SeamOffExact = 0;
+	double SeamWorst = 0.0, SeamWorstExact = 0.0;
+	for (const FCase& C : Cases)
+	{
+		double MaxMove = 0.0, SumSq = 0.0; int32 Count = 0;
+		int32 Marks[18] = {}; int32 Looked = 0;
+		FString Worst;
+		for (const FVector& Dir : C.Spots)
+		{
+			for (const double CellCm : CellsCm)
+			{
+				const int32 D = DepthFor(C.P, CellCm * Steps);
+				int32 Face; int64 X, Y;
+				if (!UPlanetTerrainComponent::ChunkAt(Dir, D, Face, X, Y)) { continue; }
+				TArray<float> Exact, Lattice, Next;
+				// (Built once first, so the fine tiles it waits on are made before either is timed.)
+				UPlanetTerrainComponent::BuildChunkHeightsForTest(C.P, Face, D, X, Y, Steps, Exact, -1, 0.0);
+				double T0 = FPlatformTime::Seconds();
+				UPlanetTerrainComponent::BuildChunkHeightsForTest(C.P, Face, D, X, Y, Steps, Exact, -1, 0.0);
+				double T1 = FPlatformTime::Seconds();
+				UPlanetTerrainComponent::BuildChunkHeightsForTest(C.P, Face, D, X, Y, Steps, Lattice, -1, 500.0);
+				double T2 = FPlatformTime::Seconds();
+				ExactSec += T1 - T0; LatticeSec += T2 - T1;
+				if (Exact.Num() != GW * GW || Lattice.Num() != GW * GW) { AddError(TEXT("a chunk without its heights")); continue; }
+				++Chunks;
+				for (int32 k = 0; k < GW * GW; ++k)
+				{
+					const double M = FMath::Abs((double)Lattice[k] - (double)Exact[k]);
+					if (M > MaxMove)
+					{
+						const double Cells = (double)((int64)1 << D);
+						const FVector Dk = SlonkTerrain::CubeDir(Face, -1.0 + 2.0 * (X + (k % GW) / (double)Steps) / Cells, -1.0 + 2.0 * (Y + (k / GW) / (double)Steps) / Cells);
+						const FPlanetTerrainSample Sk = SlonkTerrain::SampleStructure(C.P, Dk, 2.0 * CellCm);
+						Worst = FString::Printf(TEXT("d%d vertex (%d, %d): %.1f against %.1f cm; there held %.3f, river s %.1f, shore %.1f m, bank %.3f, marsh %.3f, slope %.3f, rock %.3f, canyon %.3f, table %.3f, crater %.3f"),
+							D, k % GW, k / GW, (double)Lattice[k], (double)Exact[k], Sk.Held, Sk.RiverS, Sk.ShoreCm / 100.0, Sk.Bank, Sk.Marsh, Sk.Slope, Sk.Rock, Sk.Canyon, Sk.Table, Sk.Crater);
+					}
+					MaxMove = FMath::Max(MaxMove, M); SumSq += M * M; ++Count;
+				}
+				// The chunk beside it on its face, at its edge: its first column is this one's last.
+				if (X + 1 < ((int64)1 << D))
+				{
+					UPlanetTerrainComponent::BuildChunkHeightsForTest(C.P, Face, D, X + 1, Y, Steps, Next, -1, 500.0);
+					TArray<float> NextExact;
+					UPlanetTerrainComponent::BuildChunkHeightsForTest(C.P, Face, D, X + 1, Y, Steps, NextExact, -1, 0.0);
+					if (Next.Num() == GW * GW && NextExact.Num() == GW * GW)
+					{
+						for (int32 j = 0; j <= Steps; ++j)
+						{
+							++SeamPoints; SeamOff += Lattice[j * GW + Steps] == Next[j * GW] ? 0 : 1; SeamOffExact += Exact[j * GW + Steps] == NextExact[j * GW] ? 0 : 1;
+							SeamWorst = FMath::Max(SeamWorst, (double)FMath::Abs(Lattice[j * GW + Steps] - Next[j * GW])); SeamWorstExact = FMath::Max(SeamWorstExact, (double)FMath::Abs(Exact[j * GW + Steps] - NextExact[j * GW]));
+						}
+					}
+				}
+				// (Which of a sample's marks keep the lattice off here: a 9 by 9 look over the chunk.)
+				for (int32 b = 0; b <= 8; ++b) for (int32 a = 0; a <= 8; ++a)
+				{
+					const double Cells = (double)((int64)1 << D);
+					const FVector Dd = SlonkTerrain::CubeDir(Face, -1.0 + 2.0 * (X + a / 8.0) / Cells, -1.0 + 2.0 * (Y + b / 8.0) / Cells);
+					const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(C.P, Dd, 2.0 * CellCm);
+					const bool Fl[18] = { S.bWater, S.bModelRiver, S.River > 0.f, S.Bank > 0.f, S.Held > 0.f, S.Laid > 0.f, S.Salt > 0.f, S.Marsh > 0.f, S.Sheltered > 0.f, S.ShoreCm != 0.0, S.Canyon > 0.f, S.Wall > 0.f, S.CutCm != 0.f, S.Table > 0.f, S.Badland > 0.f, S.Crater > 0.f, S.Linea > 0.f, S.Geo > 0.f };
+					for (int32 f = 0; f < 18; ++f) { Marks[f] += Fl[f] ? 1 : 0; }
+					++Looked;
+				}
+			}
+		}
+		const double Rms = Count > 0 ? FMath::Sqrt(SumSq / Count) : 0.0;
+		AddInfo(FString::Printf(TEXT("%s: %d points, the ground moved by at most %.1f cm (rms %.2f cm); the most at %s"), C.Name, Count, MaxMove, Rms, *Worst));
+		{
+			const TCHAR* Names[18] = { TEXT("water"), TEXT("model river"), TEXT("river"), TEXT("bank"), TEXT("held"), TEXT("laid"), TEXT("salt"), TEXT("marsh"), TEXT("sheltered"), TEXT("shore"), TEXT("canyon"), TEXT("wall"), TEXT("cut"), TEXT("table"), TEXT("badland"), TEXT("crater"), TEXT("linea"), TEXT("geo") };
+			FString Line;
+			for (int32 f = 0; f < 18; ++f) { if (Marks[f] > 0) { Line += FString::Printf(TEXT(" %s %d"), Names[f], Marks[f]); } }
+			AddInfo(FString::Printf(TEXT("%s: of %d samples looked at, marked:%s"), C.Name, Looked, *Line));
+		}
+		WorstMax = FMath::Max(WorstMax, MaxMove); WorstRms = FMath::Max(WorstRms, Rms);
+	}
+	AddInfo(FString::Printf(TEXT("%d chunks: built in %.2f s at every vertex, %.2f s on the lattice (%.1f times as quick); %d of %d points along their shared edges off"),
+		Chunks, ExactSec, LatticeSec, ExactSec / FMath::Max(LatticeSec, 1e-6), SeamOff, SeamPoints));
+	AddInfo(FString::Printf(TEXT("along the shared edges: on the lattice %d off (by %.3f cm at the most), at every vertex %d off (by %.3f cm)"), SeamOff, SeamWorst, SeamOffExact, SeamWorstExact));
+	TestTrue(TEXT("chunks to compare"), Chunks >= 20);
+	TestTrue(FString::Printf(TEXT("the ground moves by some centimetres at the most (%.1f cm)"), WorstMax), WorstMax <= 25.0);
+	TestTrue(FString::Printf(TEXT("and under half a centimetre on the whole (rms %.2f cm)"), WorstRms), WorstRms <= 0.5);
+	TestTrue(TEXT("two chunks side by side meet along their shared edge as they do with every vertex sampled"), SeamPoints > 0 && SeamOff <= SeamOffExact && SeamWorst <= SeamWorstExact + 0.01);
+	TestTrue(FString::Printf(TEXT("the build is quicker (%.1f times)"), ExactSec / FMath::Max(LatticeSec, 1e-6)), LatticeSec < ExactSec);
 	return true;
 }
 

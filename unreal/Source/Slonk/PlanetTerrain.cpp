@@ -650,6 +650,44 @@ namespace SlonkTerrain
 		return FVector::DotProduct(CubeDir(OutFace, OutU, OutV), Dir.GetSafeNormal()) > 0.999999;
 	}
 
+	bool IsSharpSample(const FPlanetTerrainSample& S)
+	{
+		// (Edges, not presences: the water's reach over a valley (Held, ShoreCm, Bank, Marsh) and a canyon's floor (Canyon, CutCm)
+		// are smooth there, where their edges are: the water itself, a model river's channel and banks within six of its
+		// half-widths (a node 5 m off sees the narrowest, tens of metres wide), the walls.)
+		// (And where held ground gives way to the valley's side: the floodplain's edge, a crease in the land.)
+		return S.bWater || FMath::Abs(S.RiverS) < 6.f || (S.Held > 0.02f && S.Held < 0.98f) || S.River > 0.f || S.Salt > 0.f || S.Laid > 0.f
+			|| S.Wall > 0.f || S.Badland > 0.f || S.Linea > 0.f || S.Geo > 0.f;
+	}
+
+	FPlanetTerrainSample BlendSamples(const FPlanetTerrainSample* const* Samples, const double* Weights, int32 Num)
+	{
+		FPlanetTerrainSample Out;
+		if (Num <= 0) { return Out; }
+		int32 Heaviest = 0;
+		for (int32 n = 1; n < Num; ++n) { if (Weights[n] > Weights[Heaviest]) { Heaviest = n; } }
+		Out = *Samples[Heaviest];
+		double H = 0.0, G = 0.0, Wc = 0.0, Sh = 0.0;
+		double F[22] = {};
+		FVector Ms = FVector::ZeroVector;
+		for (int32 n = 0; n < Num; ++n)
+		{
+			const FPlanetTerrainSample& S = *Samples[n];
+			const double Wt = Weights[n];
+			H += Wt * S.HeightCm; G += Wt * S.GroundCm; Wc += Wt * S.WaterCm; Sh += Wt * S.ShoreCm;
+			const float V[22] = { S.River, S.Rock, S.Wet, S.Canyon, S.Wall, S.Laid, S.CutCm, S.Table, S.Ice, S.Crater, S.Linea, S.Slope, S.Stratum, S.Badland,
+				S.Geo, S.Held, S.Salt, S.Bank, S.Marsh, S.Sheltered, S.Brackish, S.Mountain };
+			for (int32 f = 0; f < 22; ++f) { F[f] += Wt * V[f]; }
+			Ms += Wt * FVector(S.MountainSlope);
+		}
+		Out.HeightCm = H; Out.GroundCm = G; Out.WaterCm = Wc; Out.ShoreCm = Sh;
+		float* const Dst[22] = { &Out.River, &Out.Rock, &Out.Wet, &Out.Canyon, &Out.Wall, &Out.Laid, &Out.CutCm, &Out.Table, &Out.Ice, &Out.Crater, &Out.Linea,
+			&Out.Slope, &Out.Stratum, &Out.Badland, &Out.Geo, &Out.Held, &Out.Salt, &Out.Bank, &Out.Marsh, &Out.Sheltered, &Out.Brackish, &Out.Mountain };
+		for (int32 f = 0; f < 22; ++f) { *Dst[f] = (float)F[f]; }
+		Out.MountainSlope = FVector3f(Ms);
+		return Out;
+	}
+
 	FPlanetTerrainSample SampleStructure(const FPlanetTerrainParams& P, const FVector& Dir, double MinWavelengthCm)
 	{
 		FPlanetTerrainSample Out;

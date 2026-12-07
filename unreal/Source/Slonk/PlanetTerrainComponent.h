@@ -171,7 +171,7 @@ public:
 	/** A chunk's height grid as a chunk build makes it (the heights of its drawn triangles' corners, cm above sea level,
 	 *  (Steps + 1)^2), and the drawn height in such a grid at a planet-local direction, from its triangles, as
 	 *  DrawnHeightAtLocalDir reads a chunk on screen. For tests. */
-	static void BuildChunkHeightsForTest(const FPlanetTerrainParams& P, int32 Face, int32 Depth, int64 X, int64 Y, int32 Steps, TArray<float>& OutHeights, int32 CoarseSlope = -1);
+	static void BuildChunkHeightsForTest(const FPlanetTerrainParams& P, int32 Face, int32 Depth, int64 X, int64 Y, int32 Steps, TArray<float>& OutHeights, int32 CoarseSlope = -1, double StructureSpacingCm = -1.0);
 	static double ChunkHeightAtForTest(const TArray<float>& Heights, int32 Steps, int32 Depth, int64 X, int64 Y, const FVector& Dir);
 
 	/** Pick LOD for this view (world space), launch builds, swap finished meshes in. Call a few times a second. */
@@ -272,6 +272,10 @@ private:
 		double StartedAt = 0.0;
 		double BuildSec = 0.0;
 		double StageSec[8] = {};
+		/** The structure's lattice on the deep levels: how many points it took, and how many vertices between were sampled
+		 *  themselves (by the water or a sharp profile); both 0 where every vertex was. */
+		int32 StructureNodes = 0;
+		int32 StructureExact = 0;
 	};
 	struct FNode
 	{
@@ -373,8 +377,10 @@ private:
 	static double GridHeightAt(const TArray<float>& Heights, int32 Steps, int32 Depth, int64 X, int64 Y, double U, double V);
 	/** CoarseSlope: how many of the refinement's slope steps wide a cell must be for its chunk to take its slope over its own
 	 *  cell (slonk.Terrain.CoarseSlope; 0: never; -1: as that console variable says). */
+	/** StructureSpacingCm: on the deep levels, the structure taken on a lattice no more than this far apart and laid between
+	 *  the vertices where it is smooth (slonk.Terrain.StructureSpacing; 0: at every vertex; -1: as that console variable says). */
 	static void BuildChunk(const FPlanetTerrainParams& P, const FScatterSettings& Sc, const SlonkScatter::FMoteSettings& Mo, int32 Face, int32 Depth, int64 X, int64 Y, int32 Steps,
-		FBuildResult& Out, int32 CoarseSlope = -1);
+		FBuildResult& Out, int32 CoarseSlope = -1, double StructureSpacingCm = -1.0);
 
 	FPlanetTerrainParams Params;
 	FScatterSettings Scatter;

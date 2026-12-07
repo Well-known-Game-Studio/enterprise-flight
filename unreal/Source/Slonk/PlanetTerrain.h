@@ -331,6 +331,16 @@ namespace SlonkTerrain
 
 	/** The structure stage alone: nothing finer than RefineStartCm. */
 	SLONK_API FPlanetTerrainSample SampleStructure(const FPlanetTerrainParams& P, const FVector& Dir, double MinWavelengthCm = 0.0);
+	/** Whether a structure sample stands in anything sharper than the structure's own detail (RefineStartCm): the water, a
+	 *  model river's channel and banks (within six of its half-widths), where held ground gives way to a valley's side (the
+	 *  floodplain's edge), the field's river, a salt crust, a delta's sediment, a
+	 *  canyon's walls (a tableland's scarps, mesas and buttes among them), badlands, lineae, a strange world's geology. Not the
+	 *  water's reach over a valley (the ground it holds, its shore's level, the woods' and reeds' bands) nor a canyon's floor
+	 *  or a crater's bowl: regions, smooth where their edges are not. Between samples where none is (and whose shores' levels
+	 *  and rivers agree), the structure is smooth enough to be laid between them (BuildChunk's lattice on the deep levels). */
+	SLONK_API bool IsSharpSample(const FPlanetTerrainSample& S);
+	/** A weighted sum of samples, field by field (the weights summing to 1); its flags and indices the heaviest's. */
+	SLONK_API FPlanetTerrainSample BlendSamples(const FPlanetTerrainSample* const* Samples, const double* Weights, int32 Num);
 
 	/** The refinement stage: adds detail from RefineStartCm down to MinWavelengthCm to a structure sample, given the
 	 *  structure's slope there as rise over run. Does nothing under water or when MinWavelengthCm is coarser. */

@@ -184,10 +184,47 @@ The same arrivals, two runs each, alternated (real time; tiles made):
 
 The last two make no new tiles, so they are the chunk builds' alone. The frame and the process's memory were the same either way.
 
+## Deep chunks: the structure on a lattice
+
+Once the tiles were made, the ground's arrivals were the chunk builds' alone: all 15 slots busy, and a deep chunk (cells of 10 m and less) about 90 ms. Nearly all of that was its 4761 structure samples. On one thread at depth 18 (`terrain cost`), a sample was:
+
+| | Green country | Salt scrub | Canyon |
+|---|---|---|---|
+| The whole sample | 6.3 µs | 12.0 µs | 7.9 µs |
+| Of it: the base field | 1.5 | 2.4 | 3.1 |
+| The land model's rivers (`WaterAt`) | 4.3 (2.9 their nearest points) | 0.8 | 0.7 |
+| Closed basins (twice) | 0.2 | 3.0 | 0.2 |
+| Small valleys and the ranges' gullies | 0.1 | 4.2 | 3.7 |
+
+It was the same at every depth from 12 to 20. The structure's detail stops at 200 m (`RefineStartCm`): the refinement draws what is finer. Only two parts are finer than that: the water (cut as fine as the sample asks) and the field's own sharp profiles (a canyon's stepped walls, its gorge, badlands, lineae). So on the deep levels the structure was taken 20 to 1000 times more densely than its detail.
+
+Now, on the deep levels, it is taken on a lattice of its own no more than 5 m apart (`slonk.Terrain.StructureSpacing` 5; 0 samples every vertex as before). Each vertex between is laid between the lattice's points (Catmull-Rom, every field) where every point its weights reach is smooth (`SlonkTerrain::IsSharpSample`). Otherwise it is sampled itself, as before. "Sharp" means:
+- the water, a model river's channel and banks within six of its half-widths, and the edge of the ground a valley holds;
+- the field's river, a salt crust, a delta's sediment, a canyon's walls, badlands, lineae, a strange world's geology;
+- or, between the points, a change of the nearest water's level or of the nearest river.
+
+Not the water's reach over a whole valley, nor a canyon's floor: those are regions, smooth where their edges are not. The lattice's points lie on dyadic face coordinates, so chunks side by side take the same ones. A vertex on a lattice line reads only that line's points, so both sides of a shared edge read alike.
+
+`Slonk.Terrain.StructureLattice` builds 42 deep chunks both ways. The worlds are an Earth's green and rocky ground, a desert, Mars, an ice world, and an Earth with its land model, by its rivers and over its valleys' held ground. The drawn ground moved by at most 0.4 cm rms on any of them. The most at any one point was 18.5 cm, on a floodplain 80 cm over its river, at the 2.4 m cells where the lattice is widest. Two chunks side by side meet along their shared edge exactly as they did before. The game's own views from 30 m (a meadow, a river's valley, a mountain), filmed both ways, differ only on the river's moving surface. With the lattice at 0, the golden chunks build as they did, bit for bit; the five deep ones were taken again for the lattice.
+
+In the game, the same arrivals, two runs each, alternated (real time):
+
+| | At every vertex | On the lattice |
+|---|---|---|
+| To a herd 8 km on | 7.3 / 7.4 s | 4.9 / 5.0 s |
+| The watch camera's jump to a walker's eye height | 2.8 / 2.9 s | 1.6 / 1.6 s |
+| Across the world, and to the canyon | about 13 s each | the same (the tiles, and the canyon's walls) |
+| A build at depth 16 | 98 ms | 33 to 36 ms |
+| at depth 17 | 97 ms | 16 to 19 ms |
+| at depths 18 to 20 | 89 to 96 ms | 10 to 14 ms |
+
+The frame was the same either way.
+
 Also tried: 24 build slots instead of 15. Arrivals were 15-35% faster, but the frame's 95th centile went from about 21 ms to 29 ms, and the tiles took longer each. So it stays 15. And asking for every level under the camera at once, rather than each once the level above it is drawn, made no difference: the queue, not the chain of levels, is what holds the ground back.
 
 ## Next
 
-- **The sample itself.** The ranges' gullies (their steering's four lean reads of the range and six octaves of the filter) and the river's nearest points are most of it now. Neither can be approximated without moving the land, but the nearest-point search could start from the previous sample's answer.
+- **The sample itself, where it is still taken at every vertex:** by the water and in canyons, and on the levels from 38 m to 5 m cells. There the river's nearest points (2.9 µs of a sample in green country, its curve made again for each sample) could be laid out once a chunk in its own plane, and the closed basins' search (twice a sample) done once.
+- **The land's fine tiles** are most of an arrival across a world now: 96 of them, about 65 s of work. A build that needs one waits for it.
 - **Depth 12's slope** still takes four structure samples a vertex (about 200 ms a build). An exact way needs the structure's own gradient.
 - **The research report's lean chunk primitive (step 2) and geomorphing (step 3).** The render thread follows the primitive count, and it now draws more chunks.
