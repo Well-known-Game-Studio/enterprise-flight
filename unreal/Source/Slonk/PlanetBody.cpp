@@ -2226,7 +2226,7 @@ FPlanetTerrainParams APlanetBody::MakeTerrainParams() const
 	// while its model is had: one set for the land it is made over.
 	if (P.Land.IsValid() && CVarLandDetail.GetValueOnGameThread() != 0)
 	{
-		if (!LandDetail.IsValid() || !LandDetail->IsFor(P)) { LandDetail = MakeShared<FLandDetailTiles, ESPMode::ThreadSafe>(P); }
+		if (!LandDetail.IsValid() || !LandDetail->IsFor(P)) { LandDetail = MakeShared<FLandDetailTiles, ESPMode::ThreadSafe>(P, Terrain ? FMath::Clamp(Terrain->GridSteps, 8, 128) : 64); }
 		P.Detail = LandDetail;
 	}
 	return P;

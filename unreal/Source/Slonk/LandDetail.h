@@ -105,19 +105,37 @@ public:
 	static constexpr int32 Margin = 60;
 	static constexpr int32 Band = 20;
 	static constexpr int32 Levels = 5;
-	/** Past these the samples are coarse enough to leave it out: in full under the first, none past the second, cm. */
-	static constexpr double FullUnderCm = 6.0e4;
-	static constexpr double NoneOverCm = 1.2e5;
-	/** How many are kept: the chunks finer than NoneOverCm reach out some 60 to 120 km from the view, 80 tiles or more about
-	 *  it (with 64, a wide view let go of tiles its chunks still needed and made them again, its chunks waiting on them).
-	 *  Some 215 KB each. */
-	static constexpr int32 MaxTiles = 160;
+	/** Past its bounds the samples are coarse enough to leave it out: in full under the first, none past the second. Set
+	 *  between two of the terrain's levels (slonk.Land.TileLevels 1). A chunk's samples ask for twice its cells, and the cells
+	 *  of a level span 1.41 times over a cube face (widest along its middle lines, R pi/2 over the level's vertices across, and
+	 *  narrowest by its edges' middles), so a level's samples ask for 1.41 to 2 of its widest cells and the next finer level's
+	 *  for 1 of them or less: the bounds lie in that gap, at FullUnderGap and NoneOverGap of the widest cells of the level
+	 *  whose gap is nearest an Earth's (GapNearCm). On an Earth (64 steps a chunk) every sample of the 20 km chunks (depth 9)
+	 *  asks for 611 m or less and reads them in full (under 620 m), and every one of the 39 km chunks' (depth 8) for 864 m or
+	 *  more and reads none (past 849 m); on a world of another size, its own levels' gap about there. Before (OldFullUnderCm
+	 *  to OldNoneOverCm, slonk.Land.TileLevels 0), the 39 km chunks by a face's edges read some 40%: shown out to about 150 km
+	 *  from the view, they wanted about 280 tiles on arriving there, three times the area the 20 km chunks do, for a part of
+	 *  valleys finer than their cells. */
+	static constexpr double FullUnderGap = 1.015;
+	static constexpr double NoneOverGap = 1.39;
+	static constexpr double GapNearCm = 7.26e4;
+	static constexpr double OldFullUnderCm = 6.0e4;
+	static constexpr double OldNoneOverCm = 1.2e5;
+	/** This world's bounds, cm (above), for its terrain's chunks of ChunkSteps cells across. */
+	double FullUnderCm() const { return FullUnder; }
+	double NoneOverCm() const { return NoneOver; }
+	/** How many are kept (slonk.Land.MaxDetailTiles): the chunks that read them reach some 60 to 75 km from the view, twice
+	 *  as many tiles about it by a face's edge, where both faces' are read (with 64, a wide view let go of tiles its chunks
+	 *  still needed and made them again, its chunks waiting on them; with 160, a view by a face's edge, under the old
+	 *  bounds, made 313 for the 279 it wanted). Some 215 KB each. */
+	static constexpr int32 MaxTiles = 320;
 	/** Its mean, about, over the land it moves: what the field's own small valleys (whose mean is none) are raised by
 	 *  where they stand in for it, so the land does not step where one gives way to the other. */
 	static constexpr double MeanDetail = 0.45;
 
-	/** For a world as these params draw it (its Detail and small valleys aside). */
-	explicit FLandDetailTiles(const FPlanetTerrainParams& World);
+	/** For a world as these params draw it (its Detail and small valleys aside), whose terrain's chunks are ChunkSteps cells
+	 *  across (UPlanetTerrainComponent::GridSteps): where its levels fall, for which read the tiles. */
+	explicit FLandDetailTiles(const FPlanetTerrainParams& World, int32 ChunkSteps = 64);
 	~FLandDetailTiles();
 
 	/** Whether it was made for the world these params draw. */
@@ -158,6 +176,8 @@ private:
 	FPlanetTerrainParams World;
 	/** One cell's side in a face's U (and V). */
 	double NodeU = 0.0;
+	/** The bounds by the terrain's levels (FullUnderCm()), cm. */
+	double FullUnder = 0.0, NoneOver = 0.0;
 	/** Each face's middle and its U and V ways (CubeDir(F, U, V) is the middle plus tan(U pi/4) and tan(V pi/4) of them). */
 	FVector FaceC[6], FaceU[6], FaceV[6];
 	uint64 Serial = 0;

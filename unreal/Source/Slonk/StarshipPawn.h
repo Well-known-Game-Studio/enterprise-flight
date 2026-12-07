@@ -546,6 +546,9 @@ public:
 	/** When waitterrain began (real seconds, the app's clock, the frame) and how long it may wait (real seconds). */
 	double ScriptWaitTerrainReal = 0.0, ScriptWaitTerrainApp = 0.0, ScriptWaitTerrainMax = 60.0;
 	uint64 ScriptWaitTerrainFrame = 0;
+	/** The land's fine tiles made, and their making's seconds all told, when waitterrain began. */
+	int32 ScriptWaitTilesMade = 0;
+	double ScriptWaitTilesSec = 0.0;
 	void StartScript(const FString& Path);
 	void TickScript();
 

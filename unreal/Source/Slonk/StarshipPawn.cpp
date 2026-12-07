@@ -10,6 +10,7 @@
 #include "Camera/CameraActor.h"
 #include "PlanetTerrainComponent.h"
 #include "LandModel.h"
+#include "LandDetail.h"
 #include "PlanetFaunaComponent.h"
 #include "StarBody.h"
 #include "StarSystem.h"
@@ -5642,6 +5643,19 @@ void AStarshipPawn::TickScript()
 	if (bScriptWaitFoot && !(PC && Cast<APersonPawn>(PC->GetPawn()))) { return; }
 	if (bScriptWaitGlide && To->Movement && To->Movement->IsGliding()) { return; }
 	if (bScriptWaitWalk && ActivePerson.IsValid() && ActivePerson->IsScriptWalking()) { return; }
+	// The land's fine tiles made on every world so far, and their making's time all told: what a wait saw made is the change
+	// over it, whichever world the view arrived on.
+	auto TilesMade = [this](int32& Made, double& Sec)
+	{
+		Made = 0; Sec = 0.0;
+		if (UWorld* World = GetWorld())
+		{
+			for (TActorIterator<APlanetBody> It(World); It; ++It)
+			{
+				if (const FLandDetailTiles* D = It->Terrain ? It->Terrain->GetParams().Detail.Get() : nullptr) { Made += D->NumMade(); Sec += D->MadeSeconds(); }
+			}
+		}
+	};
 	if (bScriptWaitTerrain)
 	{
 		// The ground under the view drawn as finely as it wants: no chunk drawn coarser than wanted, no place bare. The world is
@@ -5669,10 +5683,17 @@ void AStarshipPawn::TickScript()
 		// (No world's ground in the view for 10 s: a wait in open space, said so rather than waited out.)
 		const bool bNoGround = !T && Real >= FMath::Min(10.0, ScriptWaitTerrainMax);
 		if (!bSettled && !bNoGround && Real < ScriptWaitTerrainMax) { return; }
-		UE_LOG(LogTemp, Log, TEXT("waitterrain: %s after %.1f s (%.1f s of the app's clock, %llu frames)%s"),
+		// (And the land's fine tiles made meanwhile, on every world, and how long their making took all told, across every
+		// thread; and how many the view's world holds.)
+		int32 Made = 0; double MadeSec = 0.0;
+		TilesMade(Made, MadeSec);
+		const FLandDetailTiles* Tiles = T ? T->GetParams().Detail.Get() : nullptr;
+		const FString TileLine = Tiles ? FString::Printf(TEXT("; the land's fine tiles: %d made in %.1f s of work all told (%d held)"), Made - ScriptWaitTilesMade,
+			MadeSec - ScriptWaitTilesSec, Tiles->NumTiles()) : FString();
+		UE_LOG(LogTemp, Log, TEXT("waitterrain: %s after %.1f s (%.1f s of the app's clock, %llu frames)%s%s"),
 			bSettled ? TEXT("the ground under the view drawn as wanted") : (T ? TEXT("gave up") : TEXT("no world's ground in the view")),
 			Real, Now - ScriptWaitTerrainApp, (unsigned long long)(GFrameCounter - ScriptWaitTerrainFrame),
-			T && !bSettled ? *FString::Printf(TEXT(": %d chunks still coarser than wanted, %d places bare"), T->GetDetailDebt(), T->GetUncoveredCount()) : TEXT(""));
+			T && !bSettled ? *FString::Printf(TEXT(": %d chunks still coarser than wanted, %d places bare"), T->GetDetailDebt(), T->GetUncoveredCount()) : TEXT(""), *TileLine);
 		bScriptWaitTerrain = false;
 	}
 	bScriptWaitWalk = false;
@@ -5705,6 +5726,7 @@ void AStarshipPawn::TickScript()
 				if (FDefaultValueHelper::ParseDouble(Arg, Max) && Max > 0.0) { ScriptWaitTerrainMax = Max; }
 				else { UE_LOG(LogTemp, Warning, TEXT("waitterrain: '%s' is not a number of seconds over 0; waiting at most 60"), *Arg); }
 			}
+			TilesMade(ScriptWaitTilesMade, ScriptWaitTilesSec);
 			return;
 		}
 		if (L == TEXT("quit")) { FPlatformMisc::RequestExit(false); return; }

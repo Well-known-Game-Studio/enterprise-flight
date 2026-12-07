@@ -53,6 +53,10 @@ static TAutoConsoleVariable<int32> CVarTerrainBuildPriority(TEXT("slonk.Terrain.
 	TEXT("The chunk builds' task priority: 1 (the default) background, behind the frame's own work; 0 normal"));
 static TAutoConsoleVariable<int32> CVarTerrainCoarseSlope(TEXT("slonk.Terrain.CoarseSlope"), 8,
 	TEXT("Chunks whose cells are at least this many of the refinement's slope steps wide take their slope over their own cell (8, the default: on an Earth the 5 km chunks; 0: every level by the one step). Chunks built after a change take it."));
+// The deep levels' structure taken on a coarser lattice and laid between (BuildChunk's structure stage): its points no more than
+// this many metres apart (and never more than 5 m, a quarter of the slope's step); 0 takes it at every vertex.
+static TAutoConsoleVariable<float> CVarTerrainStructureSpacing(TEXT("slonk.Terrain.StructureSpacing"), 5.f,
+	TEXT("On the deep levels, the structure taken on a lattice no more than this many metres apart (5, the default, and the most) and laid between the vertices where it is smooth; 0 at every vertex. Chunks built after a change take it."));
 static TAutoConsoleVariable<int32> CVarTerrainLookAhead(TEXT("slonk.Terrain.LookAhead"), 1,
 	TEXT("Build the ground ahead of a ship in flight before it gets there (1, the default), or only what the view needs now (0)"));
 // How the chunks are drawn.
@@ -1470,12 +1474,13 @@ void UPlanetTerrainComponent::LaunchBuilds()
 		const FScatterSettings Sc = BuildScatterSettings();
 		const SlonkScatter::FMoteSettings Mo = MoteBuildSettings();
 		const int32 Face = N.Face, Depth = N.Depth, Steps = FMath::Clamp(GridSteps, 8, 128), Coarse = CVarTerrainCoarseSlope.GetValueOnGameThread();
+		const double SpacingCm = (double)CVarTerrainStructureSpacing.GetValueOnGameThread() * 100.0;
 		const int64 X = N.X, Y = N.Y;
 		N.LaunchedAt = FPlatformTime::Seconds();
-		N.Task = UE::Tasks::Launch(TEXT("SlonkTerrainChunk"), [P, Sc, Mo, Face, Depth, X, Y, Steps, Coarse, Out]()
+		N.Task = UE::Tasks::Launch(TEXT("SlonkTerrainChunk"), [P, Sc, Mo, Face, Depth, X, Y, Steps, Coarse, SpacingCm, Out]()
 		{
 			Out->StartedAt = FPlatformTime::Seconds();
-			BuildChunk(P, Sc, Mo, Face, Depth, X, Y, Steps, *Out, Coarse);
+			BuildChunk(P, Sc, Mo, Face, Depth, X, Y, Steps, *Out, Coarse, SpacingCm);
 			Out->BuildSec = FPlatformTime::Seconds() - Out->StartedAt;
 		}, TaskPriority);
 		InFlight.Add(&N);
@@ -1532,6 +1537,13 @@ void UPlanetTerrainComponent::ApplyResult(FNode& N)
 			const FString K = FString(TEXT("Terrain.Stage.")) + SlonkChunkStage::Names[s] + TEXT(".ms");
 			SlonkPerf::Sample(K, R.StageSec[s] * 1000.0);
 			SlonkPerf::Sample(K + D, R.StageSec[s] * 1000.0);
+		}
+		// (A deep build's structure lattice (slonk.Terrain.StructureSpacing): its points, and the vertices between them that were
+		// sampled for themselves, by an edge near them.)
+		if (R.StructureNodes > 0)
+		{
+			SlonkPerf::Sample(TEXT("Terrain.Structure.Nodes") + D, R.StructureNodes);
+			SlonkPerf::Sample(TEXT("Terrain.Structure.Exact") + D, R.StructureExact);
 		}
 	}
 	N.RequestedAt = -1.0;
@@ -1826,13 +1838,13 @@ void UPlanetTerrainComponent::BuildChunkMotesForTest(const FPlanetTerrainParams&
 	}
 }
 
-void UPlanetTerrainComponent::BuildChunkHeightsForTest(const FPlanetTerrainParams& P, int32 Face, int32 Depth, int64 X, int64 Y, int32 Steps, TArray<float>& OutHeights, int32 CoarseSlope)
+void UPlanetTerrainComponent::BuildChunkHeightsForTest(const FPlanetTerrainParams& P, int32 Face, int32 Depth, int64 X, int64 Y, int32 Steps, TArray<float>& OutHeights, int32 CoarseSlope, double StructureSpacingCm)
 {
 	// The ground alone: nothing placed on it.
 	FScatterSettings Bare;
 	Bare.bEnabled = false;
 	FBuildResult R;
-	BuildChunk(P, Bare, SlonkScatter::FMoteSettings(), Face, Depth, X, Y, Steps, R, CoarseSlope);
+	BuildChunk(P, Bare, SlonkScatter::FMoteSettings(), Face, Depth, X, Y, Steps, R, CoarseSlope, StructureSpacingCm);
 	OutHeights = MoveTemp(R.Heights);
 }
 
@@ -2033,7 +2045,24 @@ void UPlanetTerrainComponent::LogSampleCost(const FVector& DirIn, int32 Depth) c
 	const double MinW = 2.0 * CellCm;
 	// The land's fine tiles made first (a build waits for them), so every run reads the same land.
 	SlonkLand::FWaitForDetailTiles Wait;
-	for (const FVector& D : Dirs) { SlonkTerrain::SampleStructure(Params, D, MinW); }
+	{
+		// (And which of a sample's marks of something sharp (SlonkTerrain::IsSharpSample) are set over the chunk: where they are,
+		// the deep levels' structure lattice samples every vertex.)
+		int32 Marks[17] = {}, Sharp = 0;
+		for (const FVector& D : Dirs)
+		{
+			const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(Params, D, MinW);
+			const bool Fl[17] = { S.bWater, S.bModelRiver, S.River > 0.f, S.Bank > 0.f, S.Held > 0.f, S.Laid > 0.f, S.Salt > 0.f, S.Marsh > 0.f, S.Sheltered > 0.f, S.ShoreCm != 0.0,
+				S.Canyon > 0.f, S.Wall > 0.f, S.CutCm != 0.f, S.Badland > 0.f, S.Linea > 0.f, S.Geo > 0.f, S.RiverS < 1.0e4f };
+			for (int32 f = 0; f < 17; ++f) { Marks[f] += Fl[f] ? 1 : 0; }
+			Sharp += SlonkTerrain::IsSharpSample(S) ? 1 : 0;
+		}
+		const TCHAR* Names[17] = { TEXT("water"), TEXT("model river"), TEXT("river"), TEXT("bank"), TEXT("held"), TEXT("laid"), TEXT("salt"), TEXT("marsh"), TEXT("sheltered"), TEXT("shore"),
+			TEXT("canyon"), TEXT("wall"), TEXT("cut"), TEXT("badland"), TEXT("linea"), TEXT("geo"), TEXT("river s") };
+		FString Line;
+		for (int32 f = 0; f < 17; ++f) { if (Marks[f] > 0) { Line += FString::Printf(TEXT(" %s %d"), Names[f], Marks[f]); } }
+		UE_LOG(LogTemp, Log, TEXT("Terrain cost: chunk f%d d%d: %d of %d samples sharp; marked:%s"), Face, Depth, Sharp, Dirs.Num(), *Line);
+	}
 	// Each part of the land taken away in turn: what a structure sample costs on this one thread without it.
 	FPlanetTerrainParams NoTiles = Params, NoValleys = Params, NoModel = Params, Bare = Params;
 	NoTiles.Detail.Reset();
@@ -2057,6 +2086,32 @@ void UPlanetTerrainComponent::LogSampleCost(const FVector& DirIn, int32 Depth) c
 	}
 	UE_LOG(LogTemp, Log, TEXT("Terrain cost: chunk f%d d%d (%lld,%lld), cells %.1f m, %d samples on one thread: a structure sample %.2f us (%.1f ms a chunk); without the fine tiles %.2f, without small valleys and gullies %.2f, without the land model %.2f, without all three %.2f; a whole sample (slope and refinement) %.2f us"),
 		Face, Depth, X, Y, CellCm / 100.0, Dirs.Num(), Full.X, Full.X * Dirs.Num() / 1000.0, Tiles.X, Valleys.X, Model.X, BareT.X, FullSample);
+	// The land model's own calls a structure sample makes, each alone over the same directions (at the heights the samples
+	// gave), us a call: which of them the land model's share is.
+	if (Params.Land.IsValid())
+	{
+		const FLandModel& L = *Params.Land;
+		TArray<double> Hs;
+		Hs.SetNumUninitialized(Dirs.Num());
+		for (int32 k = 0; k < Dirs.Num(); ++k) { Hs[k] = SlonkTerrain::SampleStructure(Params, Dirs[k], MinW).HeightCm; }
+		double Sink = 0.0;
+		auto Each = [&](TFunctionRef<double(int32)> Call)
+		{
+			const double T0 = FPlatformTime::Seconds();
+			for (int32 r = 0; r < 2; ++r) { for (int32 k = 0; k < Dirs.Num(); ++k) { Sink += Call(k); } }
+			return (FPlatformTime::Seconds() - T0) * 1.0e6 / (2 * Dirs.Num());
+		};
+		const double UsDelta = Each([&](int32 k) { return L.DeltaAt(Dirs[k], MinW); });
+		const double UsLake = Each([&](int32 k) { return L.LakeMaskAt(Dirs[k]); });
+		const double UsWater = L.HasWater() ? Each([&](int32 k) { return (double)L.WaterAt(Dirs[k], MinW, Hs[k]).GroundCm; }) : 0.0;
+		const double UsDrain = Each([&](int32 k) { FVector M[4], Wy[4]; double Wt[4]; return (double)L.DrainageAbout(Dirs[k], M, Wy, Wt); });
+		const double UsBasin = Each([&](int32 k) { double Lv = 0.0; return L.ClosedBasinNearAt(Dirs[k], Hs[k], Lv); });
+		const double UsRain = Each([&](int32 k) { return L.RainAt(Dirs[k]); });
+		double UsTiles = 0.0;
+		if (Params.Detail.IsValid()) { UsTiles = Each([&](int32 k) { double Cv = 0.0; return Params.Detail->At(Dirs[k], MinW, Cv); }); }
+		UE_LOG(LogTemp, Log, TEXT("Terrain cost: the land model's calls, us each: DeltaAt %.2f, LakeMaskAt %.2f, WaterAt %.2f, DrainageAbout %.2f, ClosedBasinNearAt %.2f, RainAt %.2f; the fine tiles' At %.2f (%.0f)"),
+			UsDelta, UsLake, UsWater, UsDrain, UsBasin, UsRain, UsTiles, FMath::Fmod(Sink, 10.0));
+	}
 }
 
 bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& NearDir, FVector& OutDir, double& OutHeightCm, const FVector& SunDirLocal) const
@@ -2675,7 +2730,7 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 // ---- off-thread chunk build ----
 
 void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FScatterSettings& Sc, const SlonkScatter::FMoteSettings& Mo, int32 Face, int32 Depth, int64 X, int64 Y, int32 Steps,
-	FBuildResult& Out, int32 CoarseSlope)
+	FBuildResult& Out, int32 CoarseSlope, double StructureSpacingCm)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Slonk_TerrainChunk);
 	static_assert(SlonkChunkStage::Count <= sizeof(FBuildResult::StageSec) / sizeof(double), "FBuildResult::StageSec holds every stage");
@@ -2711,6 +2766,11 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 	const double CellCm = FMath::Max(FMath::Atan2(FVector::CrossProduct(D0, D1).Size(), FVector::DotProduct(D0, D1)) * R, 1.0e-3);
 	const double MinWavelength = CellCm * 2.0;
 	const double N_EdgeCm = CellCm * Steps;
+	// And the widest cells any chunk of this depth has (along a face's middle lines, where CubeDir's equal angles are widest: a
+	// quarter turn over the face's cells across): a chunk's own are up to 1.41 times narrower by a face's edges. What two
+	// neighbours must take alike, in their grids' cells (the structure's lattice, the slope's step), is taken by these, the
+	// level's, not by each chunk's own: else on some line over every face the two would take it differently either side.
+	const double LevelCellCm = R * UE_DOUBLE_PI * 0.5 / (Cells * Steps);
 
 	// Sample the structure on a grid with a two-cell margin: the refinement wants the structure's slope at every
 	// vertex, and the border normals want refined neighbours, so the slope needs one more ring beyond that.
@@ -2721,14 +2781,103 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 	TArray<FVector> Dirs; Dirs.SetNumUninitialized(W * W);
 	{
 		SLONK_CHUNK_STAGE(Structure);
-		for (int32 j = -Margin; j <= Steps + Margin; ++j)
+		// The structure's detail stops at the refinement's first wavelength (200 m: SlonkTerrain::RefineStartCm) but the water's
+		// (WaterAt: its channels, banks and shores, cut as fine as the sample asks) and the field's own sharp profiles (a canyon's
+		// stepped walls, its gorge, mesas, badlands, craters, lineae): on the deep levels, where the cells are metres and less,
+		// it is taken on a coarser lattice of its own (every Sc-th point, no more than StructureSpacing apart), and each vertex
+		// between is the lattice's (Catmull-Rom, every field) where every point its weights reach is smooth, else sampled as
+		// before. (The lattice's points are the vertices' own, on dyadic face coordinates, so two chunks side by side take the
+		// same ones; a vertex on a lattice line reads that line's points alone, so both sides of a shared edge read the same.)
+		// The stride is the level's, the same for every chunk of it: taken by the level's widest cells (LevelCellCm), not the
+		// chunk's own. So no two neighbours take different lattices, which would read their shared edge two ways, and the points
+		// are no more than StructureSpacing apart either way. And no wider than a quarter of SlonkTerrain::SlopeStepCm (5 m): the
+		// slope's step below (over 5 m of the level's widest cells, a power of two of them) is then a whole number of strides,
+		// so every point the slope reads on the grid is a lattice point, as exact as one read off it.
+		const double SpacingCm = FMath::Min(StructureSpacingCm >= 0.0 ? StructureSpacingCm : (double)CVarTerrainStructureSpacing.GetValueOnAnyThread() * 100.0,
+			SlonkTerrain::SlopeStepCm * 0.25);
+		int32 Sc = 1;
+		if (SpacingCm > 0.0 && !P.bBareSphere)
 		{
-			for (int32 i = -Margin; i <= Steps + Margin; ++i)
+			while (Sc < 16 && Sc * 2 * LevelCellCm <= SpacingCm && Steps % (Sc * 2) == 0) { Sc *= 2; }
+		}
+		if (Sc == 1)
+		{
+			for (int32 j = -Margin; j <= Steps + Margin; ++j)
 			{
-				const int32 k = (j + Margin) * W + (i + Margin);
-				Dirs[k] = Dir(i, j);
-				Smp[k] = P.bBareSphere ? FPlanetTerrainSample() : SlonkTerrain::SampleStructure(P, Dirs[k], MinWavelength);
+				for (int32 i = -Margin; i <= Steps + Margin; ++i)
+				{
+					const int32 k = (j + Margin) * W + (i + Margin);
+					Dirs[k] = Dir(i, j);
+					Smp[k] = P.bBareSphere ? FPlanetTerrainSample() : SlonkTerrain::SampleStructure(P, Dirs[k], MinWavelength);
+				}
 			}
+		}
+		else
+		{
+			auto FloorDiv = [](int32 A, int32 B) { return A >= 0 ? A / B : -((-A + B - 1) / B); };
+			const int32 C0 = FloorDiv(-Margin, Sc) - 1, C1 = FloorDiv(Steps + Margin, Sc) + 2, CW = C1 - C0 + 1;
+			TArray<FPlanetTerrainSample> Nodes; Nodes.SetNumUninitialized(CW * CW);
+			TArray<uint8> Sharp; Sharp.SetNumUninitialized(CW * CW);
+			for (int32 d = C0; d <= C1; ++d)
+			{
+				for (int32 c = C0; c <= C1; ++c)
+				{
+					const int32 n = (d - C0) * CW + (c - C0);
+					Nodes[n] = SlonkTerrain::SampleStructure(P, Dir((double)(c * Sc), (double)(d * Sc)), MinWavelength);
+					Sharp[n] = SlonkTerrain::IsSharpSample(Nodes[n]) ? 1 : 0;
+				}
+			}
+			auto Weights = [](double T, double Out[4])
+			{
+				const double T2 = T * T, T3 = T2 * T;
+				Out[0] = -0.5 * T3 + T2 - 0.5 * T; Out[1] = 1.5 * T3 - 2.5 * T2 + 1.0; Out[2] = -1.5 * T3 + 2.0 * T2 + 0.5 * T; Out[3] = 0.5 * T3 - 0.5 * T2;
+			};
+			int32 Exact = 0;
+			for (int32 j = -Margin; j <= Steps + Margin; ++j)
+			{
+				const int32 d0 = FloorDiv(j, Sc);
+				double Wj[4]; Weights((double)(j - d0 * Sc) / Sc, Wj);
+				for (int32 i = -Margin; i <= Steps + Margin; ++i)
+				{
+					const int32 k = (j + Margin) * W + (i + Margin);
+					Dirs[k] = Dir(i, j);
+					const int32 c0 = FloorDiv(i, Sc);
+					if (i == c0 * Sc && j == d0 * Sc) { Smp[k] = Nodes[(d0 - C0) * CW + (c0 - C0)]; continue; }
+					double Wi[4]; Weights((double)(i - c0 * Sc) / Sc, Wi);
+					// (Smooth where every point the weights reach is, and the nearest water's shore and the nearest river are the same
+					// ones at all of them: where they change, what grows by them would be laid between two waters.)
+					bool bSmooth = true;
+					double ShoreLo = TNumericLimits<double>::Max(), ShoreHi = TNumericLimits<double>::Lowest();
+					int32 Stem = -1;
+					for (int32 b = 0; b < 4 && bSmooth; ++b)
+					{
+						if (Wj[b] == 0.0) { continue; }
+						for (int32 a = 0; a < 4; ++a)
+						{
+							if (Wi[a] == 0.0) { continue; }
+							const int32 n = (d0 - 1 + b - C0) * CW + (c0 - 1 + a - C0);
+							const FPlanetTerrainSample& Nd = Nodes[n];
+							ShoreLo = FMath::Min(ShoreLo, Nd.ShoreCm); ShoreHi = FMath::Max(ShoreHi, Nd.ShoreCm);
+							if (Stem < 0) { Stem = Nd.RiverStem; }
+							if (Sharp[n] || Nd.RiverStem != Stem || ShoreHi - ShoreLo > 50.0) { bSmooth = false; break; }
+						}
+					}
+					if (!bSmooth) { Smp[k] = SlonkTerrain::SampleStructure(P, Dirs[k], MinWavelength); ++Exact; continue; }
+					const FPlanetTerrainSample* Pts[16]; double Wt[16]; int32 Np = 0;
+					for (int32 b = 0; b < 4; ++b)
+					{
+						if (Wj[b] == 0.0) { continue; }
+						for (int32 a = 0; a < 4; ++a)
+						{
+							if (Wi[a] == 0.0) { continue; }
+							Pts[Np] = &Nodes[(d0 - 1 + b - C0) * CW + (c0 - 1 + a - C0)]; Wt[Np] = Wi[a] * Wj[b]; ++Np;
+						}
+					}
+					Smp[k] = SlonkTerrain::BlendSamples(Pts, Wt, Np);
+				}
+			}
+			Out.StructureNodes = CW * CW;
+			Out.StructureExact = Exact;
 		}
 	}
 	// Refinement from the slope of the structure (rise over run by central differences), as Outerra adds its
@@ -2743,15 +2892,24 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 		// cells halve level by level. Finer chunks take it as every Lm-th grid point (child lattices fall on their
 		// parents'); the few coarser ones, whose cells are wider than the step, sample the structure that far to
 		// each side of every grid point. Between lattice points the slope is interpolated.
-		double StepCm = CellCm;
-		while (StepCm > SlonkTerrain::SlopeStepCm * 0.5) { StepCm *= 0.5; }
-		while (StepCm * 2.0 <= SlonkTerrain::SlopeStepCm * 0.5) { StepCm *= 2.0; }
+		// (How many cells the step is, a power of two, is the level's, by its widest cells (LevelCellCm): taken by each chunk's
+		// own, two neighbours either side of where those cross a power of two of the step (on Mars's levels, a fifth of the
+		// way from a face's middle to its edge) read their slopes over 5 m and 10 m, and their shared edge stood up to 14 cm
+		// apart. So the step is in (SlopeStepCm / 4, SlopeStepCm / 2] of the level's widest cells, 1.41 times less by a face's
+		// edges.)
+		double Scale = 1.0;
+		{
+			double LevelStep = LevelCellCm;
+			while (LevelStep > SlonkTerrain::SlopeStepCm * 0.5) { LevelStep *= 0.5; Scale *= 0.5; }
+			while (LevelStep * 2.0 <= SlonkTerrain::SlopeStepCm * 0.5) { LevelStep *= 2.0; Scale *= 2.0; }
+		}
+		double StepCm = CellCm * Scale;
 		// The coarsest levels that refine (cells at least slonk.Terrain.CoarseSlope steps wide: 76 m on an Earth, chunks of 5 km
 		// seen from 5 to 15 km) take their slope over their own cell instead: four more samples of the structure at every
 		// vertex made such a build four times as long, for the refinement's first octaves, a few metres high, under a pixel
 		// at that range (the levels finer than them, nearer the eye, keep the one step).
 		const int32 CoarseSteps = CoarseSlope >= 0 ? CoarseSlope : CVarTerrainCoarseSlope.GetValueOnAnyThread();
-		if (CoarseSteps > 0 && CellCm >= StepCm * CoarseSteps * 0.999) { StepCm = CellCm; }
+		if (CoarseSteps > 0 && 1.0 >= Scale * CoarseSteps * 0.999) { StepCm = CellCm; }
 		const int32 Lm = FMath::Max(FMath::RoundToInt32(StepCm / CellCm), 1);
 		const double SubStep = StepCm / CellCm;          // in grid cells; under 1 only on the coarse levels
 		const int32 LA = Steps / Lm;                     // lattice cells across the chunk

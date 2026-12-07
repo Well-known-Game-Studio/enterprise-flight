@@ -63,12 +63,13 @@ The details, costs and sources are in section 7.
 | 6 | **Near-ground relief experiment:** POM with Pixel Depth Offset and contact shadows on the texture sets, within about 30-50 m | Close-up depth on soil, scree and rock | Medium / medium (GPU cost, PDO defeats early-Z) |
 | 7 | **Not now:** full GPU height generation with readback for collision. Revisit only if step 0 shows the CPU build is still the bottleneck after steps 2-4 | — | Very high |
 
-**Where it stands (2026-12-06).**
+**Where it stands (2026-12-07).**
 - **Step 0** is the benchmark (`tools/perf/`).
 - **Step 1:** background build tasks are in. Measured, the static draw path drew no faster and leaving coarse chunks out of ray tracing was slower; both stay switches, off.
 - **Step 4:** the build scheduling is in: by distance in the chunk's own edges, out-of-view later, uncovered ground first, and the ground ahead of a ship in flight. Selection itself is still by distance.
 - **The chunk build:** the slope stage's waste is gone and the far river reaches are skipped. See `docs/perf/terrain-speed.md`.
 - **Holes in the ground:** a chunk shown again, or a pooled one shown for other ground, was culled for a frame by the occlusion it had where it was last drawn. It is now a new primitive to the renderer each time it is shown (`slonk.Terrain.FreshOcclusion`; see 2.2 and `docs/perf/terrain-speed.md`).
+- **Arriving somewhere new:** the land's fine tiles are read by whole levels (the 20 km chunks and finer), not by a face's distortion, so an arrival makes a third of them. On the deep levels the structure (its detail stopping at 200 m but for the water and the sharp profiles) is taken on a lattice no more than 5 m apart and laid between the vertices where it is smooth. Deep builds are 3 to 9 times as quick, and the ground under a camera come somewhere new is drawn in half the time or less (`docs/perf/terrain-speed.md`).
 - **Steps 2, 3, 5 and 6** are still to do.
 
 ---
