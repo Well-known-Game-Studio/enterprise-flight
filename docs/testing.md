@@ -225,7 +225,36 @@ The terrain's own switches, for such an A/B (each change of the speed pass of 20
 - `slonk.Terrain.LookAhead` (1: the ground where the ship will be in the next seconds built before it gets there);
 - `slonk.Terrain.CoarseSlope` (8: the coarsest refining chunks take their slope over their own cell);
 - `slonk.Terrain.StaticDraw` (0: the chunks on the engine's dynamic draw path; 1: the static one) and
-  `slonk.Terrain.RayTraceKm` (0: every chunk in the ray-traced scene). Neither of the others drew faster when measured.
+  `slonk.Terrain.RayTraceKm` (0: every chunk in the ray-traced scene). Neither of the others drew faster when measured;
+- `slonk.Terrain.FreshOcclusion` (1: a chunk shown again is a new primitive to the renderer, its first frame never culled
+  by the occlusion it had where it was last drawn; 0: it keeps that, and the sky shows through holes in fast flight).
+
+**Holes in the ground.** `tools/perf/ground_holes.py` checks a capture's frames for holes in the land: frames where the sky
+shows through the ground for a frame or a few. Run it in Blender:
+`blender -b --python-exit-code 1 -P tools/perf/ground_holes.py -- <frames dir> <first> <last> <out.csv>`. The frames are
+the `MovieFrame*.png` that `r.DumpingMovie` saves. It counts the sky-blue pixels in each frame's lower half and prints the
+runs of frames whose count is well over the frames 4 to 10 away on either side, and any frames missing from the take.
+`python tools/perf/ground_holes.py --counts <out.csv>` counts them again from a run's counts. A 30 s glide over the hills
+(the hero's, `terrain glide cliffs 200 uphill 30`) had 12 before the fix behind `slonk.Terrain.FreshOcclusion`, and none
+after. Run it over a take before cutting it into a video, and look at what it names: something blue coming into the
+view, a craft's hull or a river's water, is counted too.
+
+**Waiting for the ground in a take.** A capture's `wait <s>` is on the app's clock. Between recordings, that clock runs about
+four times faster than real time, so a take could start recording before the ground under a camera that had just moved was
+built. That gave bare ground with the rocks and plants popping in, and a herd sliding while the ground under it was
+refined. `waitterrain [max s]` waits until the ground under the view is drawn as finely as the view wants: no chunk is
+drawn coarser than wanted, and no place is bare. The ground is the world's whose terrain follows the player's view (a watch
+camera's or a walker's, wherever the ship is), the nearest such, once it has been updated for the view for a few frames
+since the wait began. It waits at most that many seconds of real time (60 by default; a limit that is not a number is
+warned of and taken as 60) and logs how long it took. With no world's ground in the view for 10 s it says so and goes
+on. Put it after every move that a recording follows: `terrain goto`, `fauna goto`, `fauna watch`, a beam-down.
+
+Measured on 2026-12-06, real time on the development PC:
+- after `terrain goto` across a world: about 30 s;
+- after `fauna goto herd` 8 km on: about 10 s;
+- after the watch camera's 240 m jump down to a walker's eye height: about 4 s.
+
+In each case all 15 build slots were busy throughout, and a chunk's wait was nearly all queueing.
 
 What a sample costs, and which part of the land it goes on, is the dev command `terrain cost [depths]`: it times the
 structure samples of the chunk under the ship at each depth (14 and 16 by default) on one thread, whole and with the

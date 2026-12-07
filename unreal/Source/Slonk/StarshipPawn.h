@@ -530,7 +530,9 @@ public:
 	 * on the command line, or `script <file>`. One command a line; `wait <seconds>` (the app's clock: the capture's,
 	 * not the game clock's scale), `waitpilot` (until the autopilot lets go), `waitwarp` (until the drive engages),
 	 * `waitfoot` (until the player is on foot: a shuttle home and docked), `waitglide` (until a terrain glide ends),
-	 * `waitwalk` (until the person's `walk` arrives), `quit`; `#` comments.
+	 * `waitwalk` (until the person's `walk` arrives), `waitterrain [max s]` (until the ground under the view is drawn as
+	 * finely as the view wants, at most that many seconds of real time, 60 by default; it logs how long it took), `quit`;
+	 * `#` comments.
 	 */
 	TArray<FString> ScriptLines;
 	int32 ScriptLine = 0;
@@ -540,6 +542,10 @@ public:
 	bool bScriptWaitFoot = false;
 	bool bScriptWaitGlide = false;
 	bool bScriptWaitWalk = false;
+	bool bScriptWaitTerrain = false;
+	/** When waitterrain began (real seconds, the app's clock, the frame) and how long it may wait (real seconds). */
+	double ScriptWaitTerrainReal = 0.0, ScriptWaitTerrainApp = 0.0, ScriptWaitTerrainMax = 60.0;
+	uint64 ScriptWaitTerrainFrame = 0;
 	void StartScript(const FString& Path);
 	void TickScript();
 

@@ -68,6 +68,7 @@ The details, costs and sources are in section 7.
 - **Step 1:** background build tasks are in. Measured, the static draw path drew no faster and leaving coarse chunks out of ray tracing was slower; both stay switches, off.
 - **Step 4:** the build scheduling is in: by distance in the chunk's own edges, out-of-view later, uncovered ground first, and the ground ahead of a ship in flight. Selection itself is still by distance.
 - **The chunk build:** the slope stage's waste is gone and the far river reaches are skipped. See `docs/perf/terrain-speed.md`.
+- **Holes in the ground:** a chunk shown again, or a pooled one shown for other ground, was culled for a frame by the occlusion it had where it was last drawn. It is now a new primitive to the renderer each time it is shown (`slonk.Terrain.FreshOcclusion`; see 2.2 and `docs/perf/terrain-speed.md`).
 - **Steps 2, 3, 5 and 6** are still to do.
 
 ---
@@ -93,7 +94,8 @@ The details, costs and sources are in section 7.
   - `r.Lumen.HardwareRayTracing` defaults to 1 (`LumenHardwareRayTracingCommon.cpp` 17-18).
   - So each upload validates ray-tracing geometry, which means a BLAS build (`MeshRenderBufferSet.h` ~189-205).
 - **Lumen cards:** generated from the bounds for every dynamic mesh proxy unless `geometry.DynamicMesh.AllowMeshCardGeneration` is 0 (`BaseDynamicMeshSceneProxy.cpp` 26-39, 831-853).
-- **Show and hide:** both recreate render state (see 1.1 item 2).
+- **Show and hide:** both recreate render state (see 1.1 item 2). A hidden component keeps a proxy in the scene that is not drawn (`USceneComponent::ShouldComponentAddToScene` does not look at visibility).
+- **Occlusion:** the hardware occlusion queries keep each primitive's history by its id (`FPrimitiveOcclusionHistoryKey`, `SceneVisibility.cpp` 2788). With no query of its own from the frame before, a primitive takes the state it had when last considered (`WasOccludedLastFrame`, 2861), however long ago and wherever it was drawn then. The history is dropped only after `PrimitiveProbablyVisibleTime` (8 s) unconsidered. A primitive with no history is unoccluded. `SetChunkVisible` gives a chunk a new id from the engine's counter (`FPrimitiveSceneInfoData::NextPrimitiveId`) each time it is shown, so it is drawn on its first frame. The old proxy is removed by the id in its own `FPrimitiveSceneInfo`. HZB occlusion (`r.HZBOcclusion 1`) and no occlusion at all also ended the holes, at a cost (`docs/perf/terrain-speed.md`).
 
 **[I] Estimate of the scale.** With the split rule `Dist < 1.6 × Edge` (line 1212), each depth shows a ring of roughly 25-50 chunks around a camera near the ground. Twenty depths then give something like 500-1,000 resident chunk proxies. At 2.3 MB each that would be **1-2 GB of vertex buffers**, plus a BLAS each.
 

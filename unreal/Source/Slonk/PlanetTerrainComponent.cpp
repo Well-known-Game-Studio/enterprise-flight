@@ -22,6 +22,7 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "SlonkPerf.h"
+#include "PrimitiveSceneInfoData.h"
 
 // The sine of the sun elevation the canyon, rim and river searches prefer, and the half-width of the band that
 // earns full marks: low by default so one wall is lit and the other in shadow; raise it for a sunlit floor.
@@ -62,6 +63,12 @@ static TAutoConsoleVariable<int32> CVarTerrainStaticDraw(TEXT("slonk.Terrain.Sta
 	TEXT("Draw the chunks on the engine's static path, their draw commands kept from frame to frame (1), or the dynamic path, made again every frame for every view (0, the default). Chunks built after a change take it."));
 static TAutoConsoleVariable<float> CVarTerrainRayTraceKm(TEXT("slonk.Terrain.RayTraceKm"), 0.f,
 	TEXT("Chunks with edges longer than this (km) are left out of the ray-traced scene (0, the default: none left out). Chunks built after a change take it."));
+// The renderer's occlusion queries keep each primitive's last result by its id while it is hidden, and with no query of its
+// own from the frame before, a primitive shown again is taken to be as occluded as it was where it was last drawn. A chunk
+// hidden behind a hill when it was parked, or a pooled one last drawn on other ground, was culled for a frame or more and
+// the sky showed through a hole in the land: 12 in a 30 s glide at 4.7 km/s, none with this switch (docs/perf/terrain-speed.md).
+static TAutoConsoleVariable<int32> CVarTerrainFreshOcclusion(TEXT("slonk.Terrain.FreshOcclusion"), 1,
+	TEXT("A chunk shown again is drawn as a new primitive is, its first frame never culled as occluded by where it was last drawn (1, the default), or keeps its old occlusion (0)"));
 
 using namespace UE::Geometry;
 
@@ -824,13 +831,28 @@ void UPlanetTerrainComponent::ShowNode(FNode& N, bool bShow)
 	}
 }
 
+namespace
+{
+	/** A new primitive id from the engine's own counter, the one each component is given when it is made. */
+	struct FSlonkPrimitiveIds : FPrimitiveSceneInfoData
+	{
+		static uint32 Next() { return (uint32)NextPrimitiveId.Increment(); }
+	};
+}
+
 void UPlanetTerrainComponent::SetChunkVisible(FNode& N, bool bShow)
 {
 	// Shown again (or a pooled component shown for another chunk), a primitive would keep the place it was last drawn at
 	// as its previous one, and the frame's anti-aliasing would smear it from there: its motion history is let go.
-	auto Show = [this, bShow](UPrimitiveComponent* C)
+	// And its occlusion: the renderer keys that by the primitive's id and, with no query from the frame before, takes it to be
+	// as occluded as when it was last drawn, perhaps behind a hill or on other ground. Given a new id it is a new primitive
+	// to the renderer, never culled in its first frame. (A hidden chunk's proxy stays in the scene, not drawn; showing it makes
+	// a new one at the frame's end, under the id it has then. The old proxy goes by the id it was made with.)
+	const bool bFresh = bShow && CVarTerrainFreshOcclusion.GetValueOnGameThread() != 0;
+	auto Show = [this, bShow, bFresh](UPrimitiveComponent* C)
 	{
 		if (!C || C->IsVisible() == bShow) { return; }
+		if (bFresh) { C->GetSceneData().PrimitiveSceneId.PrimIDValue = FSlonkPrimitiveIds::Next(); }
 		C->SetVisibility(bShow);
 		++ChunkFlips;
 		++FlipsThisUpdate;

@@ -15,6 +15,7 @@
 #include "StarSystem.h"
 #include "SpaceVessel.h"
 #include "EngineUtils.h"
+#include "Misc/DefaultValueHelper.h"
 #include "DrawDebugHelpers.h"
 #include "SlonkGameMode.h"
 #include "SlonkMaterials.h"
@@ -5641,6 +5642,39 @@ void AStarshipPawn::TickScript()
 	if (bScriptWaitFoot && !(PC && Cast<APersonPawn>(PC->GetPawn()))) { return; }
 	if (bScriptWaitGlide && To->Movement && To->Movement->IsGliding()) { return; }
 	if (bScriptWaitWalk && ActivePerson.IsValid() && ActivePerson->IsScriptWalking()) { return; }
+	if (bScriptWaitTerrain)
+	{
+		// The ground under the view drawn as finely as it wants: no chunk drawn coarser than wanted, no place bare. The world is
+		// the one whose terrain follows the player's view (APlanetBody::TickView: a watch camera's or a walker's view, whatever
+		// craft is flown and wherever it is), the nearest such. Its counts are taken once it has been updated for the view every
+		// frame for a few since the wait began: the update before a jump knew nothing of the new place, and a world not updated
+		// keeps its last update's counts.
+		const APlanetBody* Planet = nullptr;
+		if (UWorld* World = GetWorld(); World && PC)
+		{
+			FVector ViewLoc; FRotator ViewRot;
+			PC->GetPlayerViewPoint(ViewLoc, ViewRot);
+			double Best = TNumericLimits<double>::Max();
+			for (TActorIterator<APlanetBody> It(World); It; ++It)
+			{
+				if (!It->Terrain || It->GetPlayerViewFrame() + 1 < GFrameCounter) { continue; }
+				const double Above = FVector::Dist(ViewLoc, It->GetActorLocation()) - It->GetRadiusCm();
+				if (Above < Best) { Best = Above; Planet = *It; }
+			}
+		}
+		const UPlanetTerrainComponent* T = Planet ? Planet->Terrain.Get() : nullptr;
+		const double Real = FPlatformTime::Seconds() - ScriptWaitTerrainReal;
+		const bool bFresh = T && GFrameCounter > FMath::Max(Planet->GetPlayerViewSince(), ScriptWaitTerrainFrame) + 3;
+		const bool bSettled = bFresh && T->GetDetailDebt() == 0 && T->GetUncoveredCount() == 0;
+		// (No world's ground in the view for 10 s: a wait in open space, said so rather than waited out.)
+		const bool bNoGround = !T && Real >= FMath::Min(10.0, ScriptWaitTerrainMax);
+		if (!bSettled && !bNoGround && Real < ScriptWaitTerrainMax) { return; }
+		UE_LOG(LogTemp, Log, TEXT("waitterrain: %s after %.1f s (%.1f s of the app's clock, %llu frames)%s"),
+			bSettled ? TEXT("the ground under the view drawn as wanted") : (T ? TEXT("gave up") : TEXT("no world's ground in the view")),
+			Real, Now - ScriptWaitTerrainApp, (unsigned long long)(GFrameCounter - ScriptWaitTerrainFrame),
+			T && !bSettled ? *FString::Printf(TEXT(": %d chunks still coarser than wanted, %d places bare"), T->GetDetailDebt(), T->GetUncoveredCount()) : TEXT(""));
+		bScriptWaitTerrain = false;
+	}
 	bScriptWaitWalk = false;
 	bScriptWaitWarp = false;
 	bScriptWaitPilot = false;
@@ -5657,6 +5691,22 @@ void AStarshipPawn::TickScript()
 		if (L == TEXT("waitfoot")) { bScriptWaitFoot = true; return; }
 		if (L == TEXT("waitglide")) { bScriptWaitGlide = true; return; }
 		if (L == TEXT("waitwalk")) { bScriptWaitWalk = true; return; }
+		if (L == TEXT("waitterrain") || L.StartsWith(TEXT("waitterrain ")))
+		{
+			bScriptWaitTerrain = true;
+			ScriptWaitTerrainReal = FPlatformTime::Seconds();
+			ScriptWaitTerrainApp = Now;
+			ScriptWaitTerrainFrame = GFrameCounter;
+			// (At most this many seconds of real time, 60 unless given; a limit that is not a number is said so, not taken as 0.)
+			ScriptWaitTerrainMax = 60.0;
+			if (const FString Arg = L.Mid(11).TrimStartAndEnd(); !Arg.IsEmpty())
+			{
+				double Max = 0.0;
+				if (FDefaultValueHelper::ParseDouble(Arg, Max) && Max > 0.0) { ScriptWaitTerrainMax = Max; }
+				else { UE_LOG(LogTemp, Warning, TEXT("waitterrain: '%s' is not a number of seconds over 0; waiting at most 60"), *Arg); }
+			}
+			return;
+		}
 		if (L == TEXT("quit")) { FPlatformMisc::RequestExit(false); return; }
 		To->DebugCommand = L;
 		To->ProcessDebugCommand();

@@ -236,6 +236,10 @@ public:
 	int32 GetPendingBuildCount() const { return PendingBuilds; }
 	int32 GetDeepestVisibleDepth() const { return DeepestVisible; }
 	int32 GetParkedChunkCount() const { return ParkedChunks; }
+	/** The last update's chunks drawn coarser than wanted (their children still building), and its places with nothing
+	 *  built to show yet: both 0 once the ground under the view is all drawn as it should be. */
+	int32 GetDetailDebt() const { return DetailDebt; }
+	int32 GetUncoveredCount() const { return Uncovered; }
 
 	/** Has every planet instance in the world's scene written into the GPU scene this frame (UPlanetInstancesComponent::
 	 *  QueueWriteAll), through this terrain's anchor, made if there is none: for planet instances that are not the
