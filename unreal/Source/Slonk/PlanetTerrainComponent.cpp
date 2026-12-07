@@ -70,7 +70,7 @@ static TAutoConsoleVariable<float> CVarTerrainRayTraceKm(TEXT("slonk.Terrain.Ray
 // The renderer's occlusion queries keep each primitive's last result by its id while it is hidden, and with no query of its
 // own from the frame before, a primitive shown again is taken to be as occluded as it was where it was last drawn. A chunk
 // hidden behind a hill when it was parked, or a pooled one last drawn on other ground, was culled for a frame or more and
-// the sky showed through a hole in the land: 9 in a 30 s glide at 4.7 km/s, none with this switch (docs/perf/terrain-speed.md).
+// the sky showed through a hole in the land: 12 in a 30 s glide at 4.7 km/s, none with this switch (docs/perf/terrain-speed.md).
 static TAutoConsoleVariable<int32> CVarTerrainFreshOcclusion(TEXT("slonk.Terrain.FreshOcclusion"), 1,
 	TEXT("A chunk shown again is drawn as a new primitive is, its first frame never culled as occluded by where it was last drawn (1, the default), or keeps its old occlusion (0)"));
 

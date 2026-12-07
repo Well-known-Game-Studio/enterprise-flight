@@ -480,6 +480,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Planet")
 	bool HasTerrain() const { return bTerrainActive; }
 
+	/** The frame (GFrameCounter) its terrain was last updated for the player's view, and the first of the unbroken run of
+	 *  frames it has been since: whether its ground's counts (UPlanetTerrainComponent::GetDetailDebt) are the view's as it is
+	 *  now (a capture's waitterrain). 0 before any. */
+	uint64 GetPlayerViewFrame() const { return PlayerViewFrame; }
+	uint64 GetPlayerViewSince() const { return PlayerViewSince; }
+
 	/** Distance from the centre to the ground (land or sea surface) under a world position, cm. The body radius without terrain. */
 	UFUNCTION(BlueprintPure, Category = "Planet")
 	double GetSurfaceRadiusCm(const FVector& WorldPos) const;
@@ -721,6 +727,8 @@ private:
 	float CloudShellFade = 1.f;
 	float LayerReachKm = 1.0e9f;
 	bool bTerrainActive = false;
+	uint64 PlayerViewFrame = 0;
+	uint64 PlayerViewSince = 0;
 	float SkyBehind = 0.f;
 	/** Whether the seas carry life (SlonkFauna::SeaLifeOf, set with the terrain material's parameters): a ship hovering
 	 *  low stirs only a living sea's plankton. */

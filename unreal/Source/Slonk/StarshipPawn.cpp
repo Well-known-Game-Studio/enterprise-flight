@@ -16,6 +16,7 @@
 #include "StarSystem.h"
 #include "SpaceVessel.h"
 #include "EngineUtils.h"
+#include "Misc/DefaultValueHelper.h"
 #include "DrawDebugHelpers.h"
 #include "SlonkGameMode.h"
 #include "SlonkMaterials.h"
@@ -5642,20 +5643,55 @@ void AStarshipPawn::TickScript()
 	if (bScriptWaitFoot && !(PC && Cast<APersonPawn>(PC->GetPawn()))) { return; }
 	if (bScriptWaitGlide && To->Movement && To->Movement->IsGliding()) { return; }
 	if (bScriptWaitWalk && ActivePerson.IsValid() && ActivePerson->IsScriptWalking()) { return; }
+	// The land's fine tiles made on every world so far, and their making's time all told: what a wait saw made is the change
+	// over it, whichever world the view arrived on.
+	auto TilesMade = [this](int32& Made, double& Sec)
+	{
+		Made = 0; Sec = 0.0;
+		if (UWorld* World = GetWorld())
+		{
+			for (TActorIterator<APlanetBody> It(World); It; ++It)
+			{
+				if (const FLandDetailTiles* D = It->Terrain ? It->Terrain->GetParams().Detail.Get() : nullptr) { Made += D->NumMade(); Sec += D->MadeSeconds(); }
+			}
+		}
+	};
 	if (bScriptWaitTerrain)
 	{
-		// The ground under the view drawn as finely as it wants: no chunk drawn coarser than wanted, no place bare. (Not before
-		// a few updates have run since: the update before a jump knew nothing of the new place.)
-		const APlanetBody* Planet = To->Movement ? Cast<APlanetBody>(To->Movement->GroundBody.Get()) : nullptr;
+		// The ground under the view drawn as finely as it wants: no chunk drawn coarser than wanted, no place bare. The world is
+		// the one whose terrain follows the player's view (APlanetBody::TickView: a watch camera's or a walker's view, whatever
+		// craft is flown and wherever it is), the nearest such. Its counts are taken once it has been updated for the view every
+		// frame for a few since the wait began: the update before a jump knew nothing of the new place, and a world not updated
+		// keeps its last update's counts.
+		const APlanetBody* Planet = nullptr;
+		if (UWorld* World = GetWorld(); World && PC)
+		{
+			FVector ViewLoc; FRotator ViewRot;
+			PC->GetPlayerViewPoint(ViewLoc, ViewRot);
+			double Best = TNumericLimits<double>::Max();
+			for (TActorIterator<APlanetBody> It(World); It; ++It)
+			{
+				if (!It->Terrain || It->GetPlayerViewFrame() + 1 < GFrameCounter) { continue; }
+				const double Above = FVector::Dist(ViewLoc, It->GetActorLocation()) - It->GetRadiusCm();
+				if (Above < Best) { Best = Above; Planet = *It; }
+			}
+		}
 		const UPlanetTerrainComponent* T = Planet ? Planet->Terrain.Get() : nullptr;
 		const double Real = FPlatformTime::Seconds() - ScriptWaitTerrainReal;
-		const bool bSettled = !T || (GFrameCounter > ScriptWaitTerrainFrame + 3 && T->GetDetailDebt() == 0 && T->GetUncoveredCount() == 0);
-		if (!bSettled && Real < ScriptWaitTerrainMax) { return; }
-		// (And the land's fine tiles made meanwhile, and how long their making took all told, across every thread.)
+		const bool bFresh = T && GFrameCounter > FMath::Max(Planet->GetPlayerViewSince(), ScriptWaitTerrainFrame) + 3;
+		const bool bSettled = bFresh && T->GetDetailDebt() == 0 && T->GetUncoveredCount() == 0;
+		// (No world's ground in the view for 10 s: a wait in open space, said so rather than waited out.)
+		const bool bNoGround = !T && Real >= FMath::Min(10.0, ScriptWaitTerrainMax);
+		if (!bSettled && !bNoGround && Real < ScriptWaitTerrainMax) { return; }
+		// (And the land's fine tiles made meanwhile, on every world, and how long their making took all told, across every
+		// thread; and how many the view's world holds.)
+		int32 Made = 0; double MadeSec = 0.0;
+		TilesMade(Made, MadeSec);
 		const FLandDetailTiles* Tiles = T ? T->GetParams().Detail.Get() : nullptr;
-		const FString TileLine = Tiles ? FString::Printf(TEXT("; the land's fine tiles: %d made in %.1f s of work all told (%d held)"), Tiles->NumMade() - ScriptWaitTilesMade,
-			Tiles->MadeSeconds() - ScriptWaitTilesSec, Tiles->NumTiles()) : FString();
-		UE_LOG(LogTemp, Log, TEXT("waitterrain: %s after %.1f s (%.1f s of the app's clock, %llu frames)%s%s"), bSettled ? TEXT("the ground under the view drawn as wanted") : TEXT("gave up"),
+		const FString TileLine = Tiles ? FString::Printf(TEXT("; the land's fine tiles: %d made in %.1f s of work all told (%d held)"), Made - ScriptWaitTilesMade,
+			MadeSec - ScriptWaitTilesSec, Tiles->NumTiles()) : FString();
+		UE_LOG(LogTemp, Log, TEXT("waitterrain: %s after %.1f s (%.1f s of the app's clock, %llu frames)%s%s"),
+			bSettled ? TEXT("the ground under the view drawn as wanted") : (T ? TEXT("gave up") : TEXT("no world's ground in the view")),
 			Real, Now - ScriptWaitTerrainApp, (unsigned long long)(GFrameCounter - ScriptWaitTerrainFrame),
 			T && !bSettled ? *FString::Printf(TEXT(": %d chunks still coarser than wanted, %d places bare"), T->GetDetailDebt(), T->GetUncoveredCount()) : TEXT(""), *TileLine);
 		bScriptWaitTerrain = false;
@@ -5682,11 +5718,15 @@ void AStarshipPawn::TickScript()
 			ScriptWaitTerrainReal = FPlatformTime::Seconds();
 			ScriptWaitTerrainApp = Now;
 			ScriptWaitTerrainFrame = GFrameCounter;
-			ScriptWaitTerrainMax = L.Len() > 12 ? FMath::Max(FCString::Atod(*L.Mid(12)), 0.0) : 60.0;
-			const APlanetBody* P0 = To->Movement ? Cast<APlanetBody>(To->Movement->GroundBody.Get()) : nullptr;
-			const FLandDetailTiles* T0 = P0 && P0->Terrain ? P0->Terrain->GetParams().Detail.Get() : nullptr;
-			ScriptWaitTilesMade = T0 ? T0->NumMade() : 0;
-			ScriptWaitTilesSec = T0 ? T0->MadeSeconds() : 0.0;
+			// (At most this many seconds of real time, 60 unless given; a limit that is not a number is said so, not taken as 0.)
+			ScriptWaitTerrainMax = 60.0;
+			if (const FString Arg = L.Mid(11).TrimStartAndEnd(); !Arg.IsEmpty())
+			{
+				double Max = 0.0;
+				if (FDefaultValueHelper::ParseDouble(Arg, Max) && Max > 0.0) { ScriptWaitTerrainMax = Max; }
+				else { UE_LOG(LogTemp, Warning, TEXT("waitterrain: '%s' is not a number of seconds over 0; waiting at most 60"), *Arg); }
+			}
+			TilesMade(ScriptWaitTilesMade, ScriptWaitTilesSec);
 			return;
 		}
 		if (L == TEXT("quit")) { FPlatformMisc::RequestExit(false); return; }
