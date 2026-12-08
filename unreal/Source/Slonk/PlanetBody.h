@@ -20,6 +20,8 @@
 
 class UPlanetTerrainComponent;
 class UPlanetFaunaComponent;
+class UPlanetPrecipComponent;
+namespace SlonkPrecip { struct FSkyOver; }
 
 class UStaticMeshComponent;
 class USphereComponent;
@@ -253,6 +255,10 @@ public:
 	 *  terrain, configured with its scatter. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UPlanetFaunaComponent> Fauna;
+
+	/** What falls from the clouds about the camera, rain, snow or ash (PrecipComponent.h): made with the terrain. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UPlanetPrecipComponent> Precip;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> Atmosphere;
@@ -624,6 +630,16 @@ public:
 	 *  of the layer on its way down to the place. OutCover, if asked for, is that cover itself. 0 on a world without
 	 *  clouds. For what lights itself and so takes no cloud's shadow from the engine: the animals' dust and spray. */
 	float CloudShadeAt(const FVector& WorldPos, const FVector& ToSunWorld, float* OutCover = nullptr) const;
+	/** The sky straight over a place as the world's weather map has it there, carried on as the layer carries it (its
+	 *  cover as CloudShadeAt reads it, the map's masses, cells, cloud type and storm): what falls there is worked out from
+	 *  it (Precipitation.h). The style's even sky before the map is made; a clear one on a world without clouds. */
+	SlonkPrecip::FSkyOver SkyOver(const FVector& WorldPos) const;
+	/** The wind at the clouds over a place, cm/s: SlonkWeather::WindAt there (its storms' swirl too), at the circulation's
+	 *  speed. In the frame the weather is laid out in (GetWeatherFrame), and in the world's axes. Zero before the map
+	 *  is asked for, or where the weather holds still. */
+	FVector CloudWindAt(const FVector& WorldPos, FVector* OutWorldCmS = nullptr) const;
+	/** The game clock's seconds the weather is at (the world's own time without a clock). */
+	double GetWeatherNow() const { return WeatherNow(); }
 
 	UFUNCTION(BlueprintPure, Category = "Planet")
 	bool IsDetailMeshActive() const { return bDetailActive; }

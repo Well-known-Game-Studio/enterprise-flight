@@ -1,6 +1,7 @@
 #include "PlanetBody.h"
 #include "PlanetTerrainComponent.h"
 #include "PlanetFaunaComponent.h"
+#include "PrecipComponent.h"
 #include "FaunaProfile.h"
 #include "StarshipMovementComponent.h"
 #include "GameClock.h"
@@ -2070,6 +2071,48 @@ float APlanetBody::CloudShadeAt(const FVector& WorldPos, const FVector& ToSunWor
 	return SlonkWeather::DeckShade(Cover);
 }
 
+SlonkPrecip::FSkyOver APlanetBody::SkyOver(const FVector& WorldPos) const
+{
+	SlonkPrecip::FSkyOver Sky;
+	if (!Style.bClouds || Style.CloudThicknessKm <= 0.f || Style.CloudCoverage <= 0.f) { return Sky; }
+	// Straight up from the place, in the cloud shell's frame, and where the map shown there was carried from (as
+	// CloudShadeAt reads it, there along the sun's way).
+	const FVector Here = GetCloudFrame().InverseTransformVectorNoScale((WorldPos - GetActorLocation()).GetSafeNormal());
+	const FVector Was = SlonkWeather::Drifted(WeatherSpec, Here, -GetWeatherAdvect());
+	FLinearColor Map(0.5f, 0.5f, 0.f, 0.f);
+	const bool bMap = WeatherMap != nullptr && WeatherImage.IsValid() && WeatherImage->IsValid()
+		&& SlonkWeather::SampleAll(WeatherImage->Pixels(), WeatherImage->W, WeatherImage->H, Was, Map);
+	// What the ground holds there (its share of the masses, R, and of the cloud's type, G), laid back over its ground.
+	float GHere = 0.5f, GWas = 0.5f, THere = 0.5f, TWas = 0.5f;
+	if (bMap && WeatherGroundImage.IsValid() && WeatherGroundImage->IsValid()
+		&& SlonkWeather::SampleAt(WeatherGroundImage->Pixels(), WeatherGroundImage->W, WeatherGroundImage->H, Here, GHere, THere)
+		&& SlonkWeather::SampleAt(WeatherGroundImage->Pixels(), WeatherGroundImage->W, WeatherGroundImage->H, Was, GWas, TWas))
+	{
+		Map.R = FMath::Clamp(Map.R + GHere - GWas, 0.f, 1.f);
+		Map.B = FMath::Clamp(Map.B + THere - TWas, 0.f, 1.f);
+	}
+	const float In = bMap ? WeatherStrength : 0.f;
+	Sky.Cover = SlonkWeather::CoverOf(Map.R, Map.G, Style.CloudCoverage, Style.CloudDeck, In);
+	Sky.Masses = FMath::Lerp(0.5f, Map.R, In);
+	Sky.Cells = FMath::Lerp(0.5f, Map.G, In);
+	// Before the map, the style's own sky: sheet where it is a deck.
+	Sky.Sheet = FMath::Lerp(FMath::Clamp(Style.CloudDeck, 0.f, 1.f), Map.B, In);
+	Sky.Kind = WeatherSpec.Storms;
+	Sky.Storm = Sky.Kind != EStormKind::None ? Map.A * In : 0.f;
+	return Sky;
+}
+
+FVector APlanetBody::CloudWindAt(const FVector& WorldPos, FVector* OutWorldCmS) const
+{
+	if (OutWorldCmS) { *OutWorldCmS = FVector::ZeroVector; }
+	if (!bWeatherRequested || WeatherSpec.Circulation.WindRate <= 0.f) { return FVector::ZeroVector; }
+	const FTransform Frame = GetWeatherFrame();
+	const FVector Dir = Frame.InverseTransformVectorNoScale((WorldPos - GetActorLocation()).GetSafeNormal());
+	const FVector Wind = SlonkWeather::WindAt(WeatherSpec, GetWeatherStorms(), Dir) * ((double)WeatherSpec.Circulation.WindRate * GetRadiusCm());
+	if (OutWorldCmS) { *OutWorldCmS = Frame.TransformVectorNoScale(Wind); }
+	return Wind;
+}
+
 void APlanetBody::UpdateSunDirectionParams()
 {
 	const FLinearColor SunDir(CachedStarDirection.X, CachedStarDirection.Y, CachedStarDirection.Z, 0.f);
@@ -2417,6 +2460,11 @@ void APlanetBody::EnsureTerrain()
 		Fauna = NewObject<UPlanetFaunaComponent>(this, TEXT("Fauna"));
 		Fauna->SetupAttachment(Terrain);
 		Fauna->RegisterComponent();
+	}
+	if (!Precip)
+	{
+		Precip = NewObject<UPlanetPrecipComponent>(this, TEXT("Precip"));
+		Precip->RegisterComponent();
 	}
 	// A world near the player whose worn land is kept on the disk has it read now, before its first chunks are built, so
 	// they are built worn: nothing to swap a moment later, and nothing held while the view stands on its ground.
@@ -2783,13 +2831,19 @@ void APlanetBody::TickView(float DeltaTime)
 			PlayerViewFrame = GFrameCounter;
 			// The animals after the chunks: their groups move along their paths, written with the planet instances.
 			if (Fauna) { Fauna->UpdateView(PC, ViewLoc, GetStarDirection()); }
+			// What falls from the clouds over the camera.
+			if (Precip) { Precip->UpdateView(PC, ViewLoc); }
 			// The seas' plankton and shoals as slonk.Fauna.Enable has it now.
 			if (bFaunaOnApplied != SlonkFauna::IsEnabled()) { ApplyTerrainMaterialParams(); }
 			// The player's craft keeps its wake up from its own tick (UpdateShipWake); one it stopped keeping is cleared.
 			if (ShipStirApplied > 0.f && World->GetTimeSeconds() - ShipWakeAt > 0.5) { UpdateShipWake(nullptr); }
 			UpdateCities(ViewLoc, DeltaTime);
 		}
-		else if (Fauna) { Fauna->Suspend(); }
+		else
+		{
+			if (Fauna) { Fauna->Suspend(); }
+			if (Precip) { Precip->Suspend(); }
+		}
 	}
 	// Out of sight, but about to be seen from close by through a wormhole: its ground made for that view, hidden (the whole
 	// world is hidden beyond the horizon), there to be shown the moment the world shifts round it.
@@ -2797,9 +2851,14 @@ void APlanetBody::TickView(float DeltaTime)
 	{
 		Terrain->UpdateView(Awaited, Awaited);
 		if (Fauna) { Fauna->Suspend(); }
+		if (Precip) { Precip->Suspend(); }
 	}
-	// A world not being updated keeps no animals: nothing would move them, or write them as it turns.
-	else if (Fauna) { Fauna->Suspend(); }
+	// A world not being updated keeps no animals: nothing would move them, or write them as it turns. Nor rain.
+	else
+	{
+		if (Fauna) { Fauna->Suspend(); }
+		if (Precip) { Precip->Suspend(); }
+	}
 
 }
 

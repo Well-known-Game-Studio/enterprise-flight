@@ -104,6 +104,15 @@ middle, half way to the next and round the seam; where the sun's light crosses t
 deck shading all the ground under it and a broken sky none of it as a whole; and the herds' dust and the leapers'
 spray, which light themselves, dimmed by the sun's share of their light under a deck and exactly as they were under a
 clear sky.
+`Slonk.Weather.Precip.*` (Tests/SlonkPrecipTests.cpp) covers what falls from the clouds over the player
+(Precipitation.h): nothing from a sky seven tenths cloud; drizzle of fine, slow drops from a thin deck and a steady rain
+from a thick one; showers from heaped cloud in cells that come and go over a place within hours and change by under
+three hundredths in a second; a thunderstorm's downpour in its cells, rain under its anvil between them and its gusts;
+snow under the solvent's freezing point, sleet just over it and rain over that, as much of each; methane's big, slow
+drops under a light world's gravity, acid's yellow ones, none of molten rock or without seas or a climate, rain drying
+aloft near boiling, ash under an ash storm and none in a dust storm; and what NS_Precip is given: drops for rain and
+flakes for snow, as many as the square root of the rate (at most the most), the ball ahead of a moving camera, and none
+by night or at a density of 0.
 `Slonk.Missions.TimeLoop*` (Tests/SlonkSystemTests.cpp) cover a loop in time. `TimeLoop`: held, not running out, not
 abandoned; its hours untouched by the clock; brought round by the run for clear space (an order, with no check), by
 the ship going to warp (once, not every tick of it), and by its hours being spent; an attempt's hours taken from the
@@ -234,6 +243,16 @@ The terrain's own switches, for such an A/B (each change of the speed pass of 20
   by the occlusion it had where it was last drawn; 0: it keeps that, and the sky shows through holes in fast flight);
 - `slonk.Scatter.FadeInSec` (0.5: the rocks and plants a chunk brings that the ground drawn before had not fade in over
   that long as it is first drawn; 0: they appear at once; 60 at most).
+
+**Rain and snow.** What falls about the camera (NS_Precip, built by `tools/fx/precip.py`) is switched by
+`slonk.Weather.Precip` (1; 0 none), thinned or thickened by `slonk.Weather.PrecipDensity` (1), and for filming one kind
+at a place `slonk.Weather.PrecipForce` takes the sky over the camera as a thin deck (1, drizzle), a thick one (2, steady
+rain), heaped cloud in dense cells (3, showers), a thunderstorm (4) or an ash plume (5), the place's temperature and world
+kept. `ship weather here` prints the sky over the camera, its temperature, what falls and what is drawn (the drops and
+flakes held, the camera's speed). `ship weather goto rain|snow|storm [m up] [heading]` sets the ship that high over the
+land where the most of that kind falls on the day side, under the clouds' base. A thunderstorm's downpour (48,000
+drops) cost 0.4 ms of the GPU at 1600x900 and a snowfall (32,000 flakes) 0.34 ms, each at the same place on and off
+twice (`perf begin`/`perf end`).
 
 **Holes in the ground.** `tools/perf/ground_holes.py` checks a capture's frames for holes in the land: frames where the sky
 shows through the ground for a frame or a few. Run it in Blender:

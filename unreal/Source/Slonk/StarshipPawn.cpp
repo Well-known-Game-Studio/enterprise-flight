@@ -7,6 +7,7 @@
 #include "GameFramework/PlayerController.h"
 #include "StarshipHUD.h"
 #include "PlanetBody.h"
+#include "PrecipComponent.h"
 #include "Camera/CameraActor.h"
 #include "PlanetTerrainComponent.h"
 #include "LandModel.h"
@@ -2110,6 +2111,14 @@ void AStarshipPawn::ProcessDebugCommand()
 				UE_LOG(LogTemp, Log, TEXT("Weather show: %s on %s"), SlonkWeather::ViewName(V), *Planet->GetDisplayName());
 			}
 		}
+		else if (ArgStr(1) == TEXT("here"))
+		{
+			// weather here: what falls from the clouds over the camera on the world, and why (the sky over it, the air's
+			// temperature, what is drawn about it; slonk.Weather.PrecipForce takes the sky as one kind for filming).
+			const FString S = Planet->Precip ? Planet->Precip->Describe() : FString(TEXT("nothing falls on this world"));
+			UE_LOG(LogTemp, Log, TEXT("Weather here on %s: %s"), *Planet->GetDisplayName(), *S.Replace(TEXT("\n"), TEXT("; ")));
+			ScreenMessage(S, FColor::Cyan);
+		}
 		else if (ArgStr(1) == TEXT("storms"))
 		{
 			// weather storms <thunder|dust|ion|ash|none>: the world's storms of that kind from now on, its map made again
@@ -2120,6 +2129,55 @@ void AStarshipPawn::ProcessDebugCommand()
 			{
 				Planet->SetStormsForDebug((uint8)K + 1);
 				UE_LOG(LogTemp, Log, TEXT("Weather: %s's storms now %s %.2f"), *Planet->GetDisplayName(), SlonkWeather::StormName(Planet->GetStormKind()), Planet->GetStormAmount());
+			}
+		}
+		else if (ArgStr(1) == TEXT("goto") && (ArgStr(2) == TEXT("rain") || ArgStr(2) == TEXT("snow") || ArgStr(2) == TEXT("storm")))
+		{
+			// weather goto <rain|snow|storm> [m up] [heading]: down on the land where the most of it falls on the day side (the
+			// sun 20 degrees up or more), that high over the ground, looking along the heading terrain goto takes (across
+			// the sun by default): rain where the air on the ground is over its freezing point, snow where it is under,
+			// a thunderstorm's heart; on ground 300 m under the clouds' base at least (a mountain in the cloud is a
+			// whiteout). Looked for every 3 degrees from 66 degrees south to 66 north (78 for snow).
+			const FString Kind = ArgStr(2);
+			const FTransform& TT = Planet->Terrain ? Planet->Terrain->GetComponentTransform() : Planet->GetActorTransform();
+			const FPlanetTerrainParams* TP = Planet->Terrain ? &Planet->Terrain->GetParams() : nullptr;
+			const FVector Sun = Planet->GetStarDirection();
+			FVector Best = FVector::ZeroVector;
+			double BestScore = 0.0;
+			int32 Looked = 0;
+			const double Reach = Kind == TEXT("snow") ? 78.0 : 66.0;
+			const double UnderBaseCm = (double)Planet->Style.CloudBaseKm * 1.0e5 - 3.0e4;
+			for (double Lat = -Reach; TP && Lat <= Reach; Lat += 3.0)
+			{
+				for (double Lon = -180.0; Lon < 180.0; Lon += 3.0 / FMath::Max(FMath::Cos(FMath::DegreesToRadians(Lat)), 0.2))
+				{
+					const double La = FMath::DegreesToRadians(Lat), Lo = FMath::DegreesToRadians(Lon);
+					const FVector Dir(FMath::Cos(La) * FMath::Cos(Lo), FMath::Cos(La) * FMath::Sin(Lo), FMath::Sin(La));
+					const FVector World = TT.TransformPositionNoScale(Dir * Planet->GetRadiusCm());
+					if (FVector::DotProduct((World - Planet->GetActorLocation()).GetSafeNormal(), Sun) < 0.34) { continue; }
+					const SlonkPrecip::FSkyOver Sky = Planet->SkyOver(World);
+					const float Deck = FMath::SmoothStep(0.9f, 0.99f, Sky.Cover) * Sky.Sheet * (0.15f + 3.85f * FMath::SmoothStep(0.7f, 0.95f, Sky.Masses));
+					const float Thunder = Sky.Kind == EStormKind::Thunder ? Sky.Storm : 0.f;
+					const double Score = Kind == TEXT("storm") ? Thunder : Deck;
+					if (Score <= BestScore) { continue; }
+					const double H = SlonkTerrain::Sample(*TP, Dir, 2.0e5).HeightCm;
+					if (H <= 0.0 || H > UnderBaseCm) { continue; }
+					const double T = SlonkTerrain::TemperatureN(*TP, Dir, H);
+					if ((Kind == TEXT("snow") && T > -0.02) || (Kind != TEXT("snow") && T < 0.03)) { continue; }
+					++Looked;
+					BestScore = Score;
+					Best = Dir;
+				}
+			}
+			if (Best.IsNearlyZero()) { UE_LOG(LogTemp, Log, TEXT("Weather goto: no %s on %s's day side"), *Kind, *Planet->GetDisplayName()); }
+			else
+			{
+				UE_LOG(LogTemp, Log, TEXT("Weather goto: the most %s on %s's day side, %.2f (of %d places that beat the one before)"), *Kind, *Planet->GetDisplayName(), BestScore, Looked);
+				// On this world: terrain goto takes the ground the ship follows, which is still the last world's after a
+				// spawnplanet (it is chosen again each tick, and is this one from the next).
+				if (Movement) { Movement->GroundBody = Planet; }
+				DebugCommand = FString::Printf(TEXT("terrain goto dir:%.6f,%.6f,%.6f %.0f %s"), Best.X, Best.Y, Best.Z, Arg(3, 25.f), Args.IsValidIndex(4) ? *ArgStr(4) : TEXT("across"));
+				ProcessDebugCommand();
 			}
 		}
 		else if (ArgStr(1) == TEXT("goto"))
