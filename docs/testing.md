@@ -113,6 +113,20 @@ drops under a light world's gravity, acid's yellow ones, none of molten rock or 
 aloft near boiling, ash under an ash storm and none in a dust storm; and what NS_Precip is given: drops for rain and
 flakes for snow, as many as the square root of the rate (at most the most), the ball ahead of a moving camera, and none
 by night or at a density of 0.
+`Slonk.Weather.Fog.*` (Tests/SlonkFogTests.cpp) covers what hangs in the air about the player (Fog.h): the time of
+day's round (the hour angle rising with the clock; the night's fog none by day or in the evening, full by midnight and
+at dawn, thinning an hour after sunrise and gone three hours on; lingering where a winter's noon sun is low but gone by
+noon; all through a polar night, never through a polar day; smooth minute by minute at five latitudes and three
+seasons; on a world held to its star, on its night side alone); fog in the low ground after a clear, calm night (about
+200 m to see at its thickest, 180 m deep over the low ground, its top a lid some metres across; on some dawns and in some
+places, not all; none under a deck, in a wind, on dry ground, in hot or deep-frozen air, at noon, out at sea, without a
+climate or of molten rock; tinted by the world's liquid); sea fog where the ground holds a cool sea's deck (about 350 m
+to see, up to 400 m over the sea; on most mornings there; none without the deck, far inland, in a gale or over a frozen
+sea; thinner at noon than at midnight); the veil of what falls (a light rain's 16 km to see, a downpour's two, a
+drizzle's small slow drops more for their rate, a moderate snow's kilometre, sleet between rain's and snow's, a world's
+big slow drops more than an Earth's; up to the clouds), a dust storm's murk of its dust's colour (a few hundred metres to
+see, on a world without a climate too), an ash fall's grey, an ion storm's thin glowing air; and which nights and places
+bring fog changing smoothly over a kilometre and a minute.
 `Slonk.Missions.TimeLoop*` (Tests/SlonkSystemTests.cpp) cover a loop in time. `TimeLoop`: held, not running out, not
 abandoned; its hours untouched by the clock; brought round by the run for clear space (an order, with no check), by
 the ship going to warp (once, not every tick of it), and by its hours being spent; an attempt's hours taken from the
@@ -253,6 +267,16 @@ flakes held, the camera's speed). `ship weather goto rain|snow|storm [m up] [hea
 land where the most of that kind falls on the day side, under the clouds' base. A thunderstorm's downpour (48,000
 drops) cost 0.4 ms of the GPU at 1600x900 and a snowfall (32,000 flakes) 0.34 ms, each at the same place on and off
 twice (`perf begin`/`perf end`).
+
+**Fog.** What hangs in the air about the camera (M_PP_Fog, a post-process over the scene built by
+`tools/planet_materials/fog_material.py` over `unreal/Shaders/Fog.ush`) is switched by `slonk.Weather.Fog` (1; 0 none),
+thinned or thickened by `slonk.Weather.FogDensity` (1), and for filming one kind at a place `slonk.Weather.FogForce` takes
+the fog there as the night's at its thickest in the low ground about (1) or a sea fog (2), whatever the place's weather
+and time. `ship weather here` prints it after what falls: the fog and the veil, how far one sees, the time of day's
+round, the land about (its low ground, how much is land, how wet). `ship weather goto fog|seafog [m] [heading]` finds
+the thickest of that kind on the world now, as its weather and time have it (the night's fog where the sun has just
+risen and hills stand out of it, a sea fog along a coast), and sets the ship m over its top (60; less to be in it).
+The fog and a snowfall's veil together cost 0.08 ms of the GPU at 1600x900 (the same place on and off twice).
 
 **Holes in the ground.** `tools/perf/ground_holes.py` checks a capture's frames for holes in the land: frames where the sky
 shows through the ground for a frame or a few. Run it in Blender:

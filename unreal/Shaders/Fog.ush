@@ -1,0 +1,201 @@
+// Slonk - the fog and the veil about the camera (unreal/Source/Slonk/Fog.h has the model and the material's contract),
+// drawn over the scene by M_PP_Fog (tools/planet_materials/fog_material.py). Lengths in metres.
+//
+// Each layer is an extinction even up to near its top, thinning to nothing across it: its density at a height H over the
+// sea is Ext under Top - Soft, nothing over Top + Soft, falling straight between (an inversion's lid: no tail over it,
+// which a ray running level a little over the top would gather for hundreds of kilometres). Along a stretch of the ray
+// over which the height runs straight from Ha to Hb, the light it takes is Ext L (G(Hb) - G(Ha)) / (Hb - Ha), G the
+// integral of that shape, so each of the ray's stretches is summed exactly; the stretches are short enough that the
+// world's curve under them (the ray's height rising with the square of its length) is a few metres at most.
+
+#pragma once
+
+// The integral of a layer's density's shape up to a height.
+float SlonkFogShapeInt(float H, float Top, float Soft)
+{
+	const float A = Top - Soft;
+	if (H <= A)
+	{
+		return H;
+	}
+	if (H >= Top + Soft)
+	{
+		return Top;
+	}
+	const float U = H - A;
+	return H - U * U / (4.0 * Soft);
+}
+
+// The layer's density's shape at a height (0..1).
+float SlonkFogShape(float H, float Top, float Soft)
+{
+	return saturate((Top + Soft - H) / (2.0 * Soft));
+}
+
+// The optical depth of a layer along a stretch of length L whose height runs straight from Ha to Hb.
+float SlonkFogDepth(float Ha, float Hb, float L, float Ext, float Top, float Soft)
+{
+	if (Ext <= 0.0)
+	{
+		return 0.0;
+	}
+	const float DH = Hb - Ha;
+	if (abs(DH) < 0.01)
+	{
+		return Ext * L * SlonkFogShape(0.5 * (Ha + Hb), Top, Soft);
+	}
+	return Ext * L * (SlonkFogShapeInt(Hb, Top, Soft) - SlonkFogShapeInt(Ha, Top, Soft)) / DH;
+}
+
+// The ray's height over the sea T along it, from a camera at height H0 (R0 = the world's radius + H0, Mu the cosine of
+// the ray's angle from the camera's up), written so the small rise is not lost against the radius in single floats.
+float SlonkFogHeight(float T, float H0, float R0, float Mu)
+{
+	const float X = T * (2.0 * R0 * Mu + T);
+	return H0 + X / (sqrt(max(R0 * R0 + X, 0.0)) + R0);
+}
+
+// A smooth value noise, 0..1, on a lattice of unit cells (P in cells): the fog's top's undulations.
+float SlonkFogHash(float3 P)
+{
+	P = frac(P * 0.1031);
+	P += dot(P, P.zyx + 31.32);
+	return frac((P.x + P.y) * P.z);
+}
+float SlonkFogNoise(float3 P)
+{
+	const float3 I = floor(P);
+	const float3 F = P - I;
+	const float3 W = F * F * (3.0 - 2.0 * F);
+	const float A = lerp(SlonkFogHash(I), SlonkFogHash(I + float3(1, 0, 0)), W.x);
+	const float B = lerp(SlonkFogHash(I + float3(0, 1, 0)), SlonkFogHash(I + float3(1, 1, 0)), W.x);
+	const float C = lerp(SlonkFogHash(I + float3(0, 0, 1)), SlonkFogHash(I + float3(1, 0, 1)), W.x);
+	const float D = lerp(SlonkFogHash(I + float3(0, 1, 1)), SlonkFogHash(I + float3(1, 1, 1)), W.x);
+	return lerp(lerp(A, B, W.y), lerp(C, D, W.y), W.z);
+}
+// The fog's top's rise or fall (-1..1) at a place on the world (its own frame, metres): swells some 400 m across, and
+// over them ripples of 150 and 60 m on lattices turned off the first (so no cell's edges line up).
+float SlonkFogBump(float3 P)
+{
+	const float3x3 Turn = float3x3(0.80, -0.36, 0.48, 0.60, 0.48, -0.64, 0.0, 0.80, 0.60);
+	const float3 Q = mul(Turn, P);
+	const float3 R = mul(Turn, Q);
+	return (0.55 * SlonkFogNoise(P / 400.0) + 0.3 * SlonkFogNoise(Q / 150.0 + 17.3) + 0.15 * SlonkFogNoise(R / 60.0 + 41.7)) * 2.0 - 1.0;
+}
+
+// The scene's colour with the fog and the veil over it. Depth is the scene's depth (cm, along the view's axis Forward),
+// Dir the pixel's ray (unit). The fog's top rises and falls by two and a half times its lid's half-width about Top over
+// the world (CamLocal: the camera in the world's own frame, metres, the wind's drift taken off; LocalX..Z that frame's
+// axes in the world's), its hollows a little darker. The veil reaches VeilReach (m) from the camera along the ground (a
+// shower's cell; far for a deck's rain). SunE is the sun's light at the camera through the air (the sky atmosphere's),
+// SunDir toward the sun, Sky the clear sky's mean radiance over the camera (its sky view, about the horizon and overhead),
+// Shade how much of the sun the clouds keep off there, DeckTint the clouds' colour.
+float3 SlonkFogPP(float3 SceneColor, float DepthCm, float3 Dir, float3 Forward, float3 Up, float Alt, float Radius,
+	float Start, float Fade, float FogExt, float FogTop, float FogSoft, float VeilExt, float VeilTop, float VeilSoft,
+	float VeilReach, float3 FogColor, float3 VeilColor, float3 SunE, float3 SunDir, float3 Sky, float Shade, float3 DeckTint,
+	float Glint, float3 Glow, float3 CamLocal, float3 LocalX, float3 LocalY, float3 LocalZ)
+{
+	const float3 D = normalize(Dir);
+	const float3 U = normalize(Up);
+	const float Mu = dot(D, U);
+	// The scene's own distance along the ray (the sky's, far off, held to 300 km).
+	float Ray = DepthCm * 0.01 / max(dot(D, Forward), 1.0e-3);
+	Ray = Ray < 3.0e5 ? Ray : 3.0e5;
+	const float3 Unfogged = SceneColor;
+	if (Fade <= 0.0 || (FogExt <= 0.0 && VeilExt <= 0.0) || Radius <= 0.0)
+	{
+		return Unfogged;
+	}
+	const float R0 = Radius + Alt;
+	const float FSoft = max(FogSoft, 1.0);
+	const float VSoft = max(VeilSoft, 1.0);
+	const float Bump = 2.5 * FSoft;
+	// How high the layers reach: the ray between where it comes under that height and where it leaves it, round the
+	// world's curve. The roots of |c + t D| = Radius + HMax, in the stable form.
+	const float HMax = max(FogExt > 0.0 ? FogTop + Bump + FSoft : -1.0e9, VeilExt > 0.0 ? VeilTop + VSoft : -1.0e9);
+	const float B = R0 * Mu;
+	const float C = (Alt - HMax) * (2.0 * Radius + Alt + HMax);
+	const float Disc = B * B - C;
+	if (Disc <= 0.0)
+	{
+		return Unfogged;
+	}
+	const float Sq = sqrt(Disc);
+	const float Q = -(B + (B >= 0.0 ? Sq : -Sq));
+	if (abs(Q) < 1.0e-6)
+	{
+		return Unfogged;
+	}
+	const float T1 = Q;
+	const float T2 = C / Q;
+	const float TIn = min(T1, T2);
+	const float TOut = max(T1, T2);
+	const float TA = max(Start, TIn);
+	const float TB = min(Ray, TOut);
+	if (TB <= TA)
+	{
+		return Unfogged;
+	}
+	// Twelve stretches, shortest near the camera. At each stretch's middle: the fog's top's rise there (none over a
+	// stretch long against its swells, which would only speckle), and the veil's thinning out past its reach along the
+	// ground; and the fog's rise there weighed by how much of the fog seen along the ray each stretch's is (its shading).
+	const float3 DL = float3(dot(D, LocalX), dot(D, LocalY), dot(D, LocalZ));
+	const float Across = sqrt(saturate(1.0 - Mu * Mu));
+	const float Reach = max(VeilReach, 100.0);
+	float TauF = 0.0;
+	float TauV = 0.0;
+	float Tp = TA;
+	float Hp = SlonkFogHeight(TA, Alt, R0, Mu);
+	float SeenSum = 0.0;
+	float SeenW = 0.0;
+	[unroll]
+	for (int I = 1; I <= 12; ++I)
+	{
+		const float S = (float)I / 12.0;
+		const float T = TA + (TB - TA) * S * S;
+		const float H = SlonkFogHeight(T, Alt, R0, Mu);
+		const float L = T - Tp;
+		const float Tm = 0.5 * (T + Tp);
+		float Rise = 0.0;
+		if (FogExt > 0.0)
+		{
+			Rise = SlonkFogBump(CamLocal + DL * Tm) * saturate(240.0 / max(L, 1.0));
+			const float Before = TauF;
+			TauF += SlonkFogDepth(Hp, H, L, FogExt, FogTop + Bump * Rise, FSoft);
+			// How much of the fog seen is this stretch's: the swells' shading is their rise there, so weighed.
+			const float W = (1.0 - exp(Before - TauF)) * exp(-Before);
+			SeenSum += W * Rise;
+			SeenW += W;
+		}
+		TauV += SlonkFogDepth(Hp, H, L, VeilExt, VeilTop, VSoft) * (1.0 - smoothstep(0.7 * Reach, 1.3 * Reach, Tm * Across));
+		Tp = T;
+		Hp = H;
+	}
+	const float Tau = (TauF + TauV) * saturate(Fade);
+	if (Tau <= 1.0e-5)
+	{
+		return Unfogged;
+	}
+	const float Trans = exp(-Tau);
+	const float Share = TauF / max(TauF + TauV, 1.0e-6);
+	const float3 Albedo = lerp(VeilColor, FogColor, Share);
+	const float Seen = SeenW > 1.0e-6 ? SeenSum / SeenW : 0.0;
+	// Under a clear sky: the sun at the camera, a share of it thrown forward about the sun (Henyey-Greenstein, g 0.6, over
+	// its mean: ten times the mean toward the sun, a sixth of it away; Glint, none under a deck), the less of it in a thick
+	// fog the lower the sun (its light comes in through the top; the veil is thin, lit through), and the sky's own light
+	// from all about. Under a deck: the deck's diffuse light alone, the sun's colour through the clouds', about as bright as
+	// its base (a thick deck lets a tenth or so of the sun through, the more the higher the sun). The fog's swells a little
+	// brighter than its hollows.
+	const float G = 0.6;
+	const float3 L0 = normalize(SunDir);
+	const float Cos = dot(D, L0);
+	const float Phase = (1.0 - G * G) / pow(max(1.0 + G * G - 2.0 * G * Cos, 1.0e-4), 1.5);
+	const float Mix = lerp(1.0, Phase, saturate(Glint));
+	const float SunUp = max(dot(L0, U), 0.0);
+	const float SunShare = lerp(1.0, saturate(0.06 + 1.2 * SunUp), Share);
+	const float3 Clear = SunE * (SunShare * (0.3 + 0.7 * Mix) * 0.31830989) + Sky * 0.8;
+	const float3 Deck = SunE * DeckTint * ((0.04 + 0.2 * SunUp) * 0.31830989);
+	const float3 Light = lerp(Clear, Deck, saturate(Shade)) * lerp(1.0, 1.0 + 0.18 * Seen, Share);
+	const float3 Own = Albedo * Light + Glow;
+	return SceneColor * Trans + Own * (1.0 - Trans);
+}

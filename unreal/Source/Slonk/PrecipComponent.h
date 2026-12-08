@@ -8,6 +8,7 @@
 #include "Precipitation.h"
 #include "PrecipComponent.generated.h"
 
+class APlanetBody;
 class APlayerController;
 class UNiagaraComponent;
 class UNiagaraSystem;
@@ -22,10 +23,10 @@ public:
 
 	/**
 	 * What falls over the camera, drawn about it, each frame the world is looked at from close by (APlanetBody::TickView).
-	 * The sky over the camera, the air's temperature there and the wind are read again every half second (PrecipFor);
-	 * the camera's way and the ground's every frame. Nothing is drawn while the player is sheltered (aboard, or on the
-	 * bridge), above the clouds' tops, at night, without the system or with slonk.Weather.Precip 0: what is already out
-	 * falls on and fades.
+	 * The sky over the camera, the air's temperature there and the wind are read again every half second (PrecipFor),
+	 * whatever is drawn (the fog's veil is drawn from them: UPlanetFogComponent); the camera's way and the ground's every
+	 * frame. Nothing is drawn while the player is sheltered (aboard, or on the bridge), above the clouds' tops, at night,
+	 * without the system or with slonk.Weather.Precip 0: what is already out falls on and fades.
 	 */
 	void UpdateView(const APlayerController* PC, const FVector& ViewLocationWorld);
 	/** Nothing more drawn (the world no longer looked at from close by): what is out falls on and fades. */
@@ -36,6 +37,10 @@ public:
 	const SlonkPrecip::FSkyOver& GetSky() const { return Sky; }
 	/** Lines for the readout (ship weather here): the sky over the camera, its temperature, what falls, what is drawn. */
 	FString Describe() const;
+
+	/** What falls at a place is worked out from (PrecipFor), read from the world: the sky over it, the air's temperature
+	 *  at its height, the world's liquid and gravity, the wind at the clouds over it. */
+	static SlonkPrecip::FPrecipInput InputAt(const APlanetBody& Planet, const FVector& WorldPos);
 
 private:
 	bool EnsureSystem();

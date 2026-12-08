@@ -2,6 +2,7 @@
 #include "PlanetTerrainComponent.h"
 #include "PlanetFaunaComponent.h"
 #include "PrecipComponent.h"
+#include "FogComponent.h"
 #include "FaunaProfile.h"
 #include "StarshipMovementComponent.h"
 #include "GameClock.h"
@@ -2099,6 +2100,8 @@ SlonkPrecip::FSkyOver APlanetBody::SkyOver(const FVector& WorldPos) const
 	Sky.Sheet = FMath::Lerp(FMath::Clamp(Style.CloudDeck, 0.f, 1.f), Map.B, In);
 	Sky.Kind = WeatherSpec.Storms;
 	Sky.Storm = Sky.Kind != EStormKind::None ? Map.A * In : 0.f;
+	// What the ground adds to the cloud's type where the place is (a cool sea's low deck), for the fog under it.
+	Sky.GroundDeck = (THere - 0.5f) * In;
 	return Sky;
 }
 
@@ -2465,6 +2468,11 @@ void APlanetBody::EnsureTerrain()
 	{
 		Precip = NewObject<UPlanetPrecipComponent>(this, TEXT("Precip"));
 		Precip->RegisterComponent();
+	}
+	if (!Fog)
+	{
+		Fog = NewObject<UPlanetFogComponent>(this, TEXT("Fog"));
+		Fog->RegisterComponent();
 	}
 	// A world near the player whose worn land is kept on the disk has it read now, before its first chunks are built, so
 	// they are built worn: nothing to swap a moment later, and nothing held while the view stands on its ground.
@@ -2833,6 +2841,8 @@ void APlanetBody::TickView(float DeltaTime)
 			if (Fauna) { Fauna->UpdateView(PC, ViewLoc, GetStarDirection()); }
 			// What falls from the clouds over the camera.
 			if (Precip) { Precip->UpdateView(PC, ViewLoc); }
+			// What hangs in the air about it (after the rain, whose sky it reads).
+			if (Fog) { Fog->UpdateView(PC, ViewLoc); }
 			// The seas' plankton and shoals as slonk.Fauna.Enable has it now.
 			if (bFaunaOnApplied != SlonkFauna::IsEnabled()) { ApplyTerrainMaterialParams(); }
 			// The player's craft keeps its wake up from its own tick (UpdateShipWake); one it stopped keeping is cleared.
@@ -2843,6 +2853,7 @@ void APlanetBody::TickView(float DeltaTime)
 		{
 			if (Fauna) { Fauna->Suspend(); }
 			if (Precip) { Precip->Suspend(); }
+		if (Fog) { Fog->Suspend(); }
 		}
 	}
 	// Out of sight, but about to be seen from close by through a wormhole: its ground made for that view, hidden (the whole
@@ -2852,12 +2863,14 @@ void APlanetBody::TickView(float DeltaTime)
 		Terrain->UpdateView(Awaited, Awaited);
 		if (Fauna) { Fauna->Suspend(); }
 		if (Precip) { Precip->Suspend(); }
+		if (Fog) { Fog->Suspend(); }
 	}
 	// A world not being updated keeps no animals: nothing would move them, or write them as it turns. Nor rain.
 	else
 	{
 		if (Fauna) { Fauna->Suspend(); }
 		if (Precip) { Precip->Suspend(); }
+		if (Fog) { Fog->Suspend(); }
 	}
 
 }

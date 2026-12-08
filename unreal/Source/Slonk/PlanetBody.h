@@ -21,6 +21,7 @@
 class UPlanetTerrainComponent;
 class UPlanetFaunaComponent;
 class UPlanetPrecipComponent;
+class UPlanetFogComponent;
 namespace SlonkPrecip { struct FSkyOver; }
 
 class UStaticMeshComponent;
@@ -259,6 +260,10 @@ public:
 	/** What falls from the clouds about the camera, rain, snow or ash (PrecipComponent.h): made with the terrain. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UPlanetPrecipComponent> Precip;
+
+	/** What hangs in the air about the camera, fog and the veil of what falls (FogComponent.h): made with the terrain. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UPlanetFogComponent> Fog;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> Atmosphere;

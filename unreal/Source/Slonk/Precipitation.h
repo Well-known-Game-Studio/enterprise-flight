@@ -56,6 +56,9 @@ namespace SlonkPrecip
 		float Sheet = 0.f;
 		float Storm = 0.f;
 		EStormKind Kind = EStormKind::None;
+		/** How much the ground there adds to the cloud's type (the map's ground layer, less its half): over a cool sea
+		 *  under sinking air, its low deck of sheet cloud (up to about 0.3); under it a sea fog may lie (Fog.h). */
+		float GroundDeck = 0.f;
 	};
 
 	/** What falls at a place is worked out from. */

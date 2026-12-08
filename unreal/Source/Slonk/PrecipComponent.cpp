@@ -42,6 +42,28 @@ bool UPlanetPrecipComponent::EnsureSystem()
 	return System != nullptr;
 }
 
+SlonkPrecip::FPrecipInput UPlanetPrecipComponent::InputAt(const APlanetBody& Planet, const FVector& WorldPos)
+{
+	SlonkPrecip::FPrecipInput In;
+	if (!Planet.Terrain) { return In; }
+	const FVector FromMiddle = WorldPos - Planet.GetActorLocation();
+	const FVector Up = FromMiddle.GetSafeNormal();
+	In.Sky = Planet.SkyOver(WorldPos);
+	const FPlanetTerrainParams& TP = Planet.Terrain->GetParams();
+	// The terrain's climate in its own frame (the planet's), at the place's height over the sea.
+	const FVector UpLocal = Planet.Terrain->GetComponentTransform().InverseTransformVectorNoScale(Up).GetSafeNormal();
+	In.TempN = SlonkTerrain::TemperatureN(TP, UpLocal, FromMiddle.Size() - Planet.GetRadiusCm());
+	In.Solvent = (ESolvent)TP.Solvent;
+	In.bClimate = SlonkGenome::HasClimate(Planet.ResolvedArchetype);
+	In.GravityCmS2 = Planet.GetSurfaceGravityCmS2();
+	In.Dir = Planet.GetWeatherFrame().InverseTransformVectorNoScale(Up);
+	In.RadiusCm = Planet.GetRadiusCm();
+	In.TimeSec = Planet.GetWeatherNow();
+	In.Seed = GetTypeHash(TP.Seed);
+	In.CloudWindCmS = Planet.CloudWindAt(WorldPos);
+	return In;
+}
+
 void UPlanetPrecipComponent::Stop()
 {
 	Drawn = SlonkPrecip::FPrecipFx();
@@ -88,26 +110,21 @@ void UPlanetPrecipComponent::UpdateView(const APlayerController* PC, const FVect
 	const FVector FromMiddle = ViewLocationWorld - Planet->GetActorLocation();
 	const double AltitudeCm = FromMiddle.Size() - Planet->GetRadiusCm();
 	const double TopCm = ((double)St.CloudBaseKm + (double)St.CloudThicknessKm) * 1.0e5;
-	Why = !Enabled() ? TEXT("slonk.Weather.Precip 0")
-		: bSheltered ? TEXT("sheltered")
-		: !St.bClouds || St.CloudThicknessKm <= 0.f ? TEXT("no clouds")
-		: AltitudeCm > TopCm ? TEXT("over the clouds' tops")
-		: AltitudeCm < -100.0 ? TEXT("under the sea")
-		: nullptr;
-	if (Why || !EnsureSystem())
-	{
-		if (!Why) { Why = TEXT("no system"); }
-		Stop();
-		return;
-	}
+	const bool bClouds = St.bClouds && St.CloudThicknessKm > 0.f;
 
-	// The sky over the camera, the air's temperature there and the wind, read again every half second.
-	if (Now - ReadAt > 0.5 || Now < ReadAt)
+	// The sky over the camera, the air's temperature there and the wind, read again every half second, whether or not
+	// anything is drawn here: the fog's veil (UPlanetFogComponent) is drawn from it, sheltered or not.
+	if (!bClouds)
+	{
+		Sky = FSkyOver();
+		Precip = FPrecip();
+		ReadAt = -1.0e9;
+	}
+	else if (Now - ReadAt > 0.5 || Now < ReadAt)
 	{
 		ReadAt = Now;
 		const FVector Up = FromMiddle.GetSafeNormal();
-		FPrecipInput In;
-		In.Sky = Planet->SkyOver(ViewLocationWorld);
+		FPrecipInput In = InputAt(*Planet, ViewLocationWorld);
 		switch (CVarWeatherPrecipForce.GetValueOnGameThread())
 		{
 		case 1: In.Sky.Cover = 1.f; In.Sky.Sheet = 1.f; In.Sky.Masses = 0.5f; In.Sky.Storm = 0.f; break;
@@ -118,19 +135,7 @@ void UPlanetPrecipComponent::UpdateView(const APlayerController* PC, const FVect
 		default: break;
 		}
 		Sky = In.Sky;
-		const FPlanetTerrainParams& TP = Planet->Terrain->GetParams();
-		// The terrain's climate in its own frame (the planet's), at the camera's height over the sea.
-		const FVector UpLocal = Planet->Terrain->GetComponentTransform().InverseTransformVectorNoScale(Up).GetSafeNormal();
-		TempN = SlonkTerrain::TemperatureN(TP, UpLocal, AltitudeCm);
-		In.TempN = TempN;
-		In.Solvent = (ESolvent)TP.Solvent;
-		In.bClimate = SlonkGenome::HasClimate(Planet->ResolvedArchetype);
-		In.GravityCmS2 = Planet->GetSurfaceGravityCmS2();
-		In.Dir = Planet->GetWeatherFrame().InverseTransformVectorNoScale(Up);
-		In.RadiusCm = Planet->GetRadiusCm();
-		In.TimeSec = Planet->GetWeatherNow();
-		In.Seed = GetTypeHash(TP.Seed);
-		In.CloudWindCmS = Planet->CloudWindAt(ViewLocationWorld);
+		TempN = In.TempN;
 		Precip = PrecipFor(In);
 		WindWorldCmS = Planet->GetWeatherFrame().TransformVectorNoScale(Precip.WindCmS);
 		// It lights itself: dimmed by hand under the clouds, unseen at night (as the herds' dust is).
@@ -139,6 +144,19 @@ void UPlanetPrecipComponent::UpdateView(const APlayerController* PC, const FVect
 		Night = 1.0 - FMath::SmoothStep(-0.12, 0.08, FVector::DotProduct(Up, Sun));
 		// Within the clouds' top kilometre it thins out; above them nothing falls past the camera.
 		UnderTops = 1.0 - FMath::SmoothStep(TopCm - 1.0e5, TopCm, AltitudeCm);
+	}
+
+	Why = !Enabled() ? TEXT("slonk.Weather.Precip 0")
+		: bSheltered ? TEXT("sheltered")
+		: !bClouds ? TEXT("no clouds")
+		: AltitudeCm > TopCm ? TEXT("over the clouds' tops")
+		: AltitudeCm < -100.0 ? TEXT("under the sea")
+		: nullptr;
+	if (Why || !EnsureSystem())
+	{
+		if (!Why) { Why = TEXT("no system"); }
+		Stop();
+		return;
 	}
 
 	FPrecipView View;

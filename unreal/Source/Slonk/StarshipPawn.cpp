@@ -8,6 +8,7 @@
 #include "StarshipHUD.h"
 #include "PlanetBody.h"
 #include "PrecipComponent.h"
+#include "FogComponent.h"
 #include "Camera/CameraActor.h"
 #include "PlanetTerrainComponent.h"
 #include "LandModel.h"
@@ -2115,7 +2116,9 @@ void AStarshipPawn::ProcessDebugCommand()
 		{
 			// weather here: what falls from the clouds over the camera on the world, and why (the sky over it, the air's
 			// temperature, what is drawn about it; slonk.Weather.PrecipForce takes the sky as one kind for filming).
-			const FString S = Planet->Precip ? Planet->Precip->Describe() : FString(TEXT("nothing falls on this world"));
+			// And what hangs in the air about it (the fog, the veil of what falls: slonk.Weather.FogForce for filming).
+			FString S = Planet->Precip ? Planet->Precip->Describe() : FString(TEXT("nothing falls on this world"));
+			if (Planet->Fog) { S += TEXT("\n") + Planet->Fog->Describe(); }
 			UE_LOG(LogTemp, Log, TEXT("Weather here on %s: %s"), *Planet->GetDisplayName(), *S.Replace(TEXT("\n"), TEXT("; ")));
 			ScreenMessage(S, FColor::Cyan);
 		}
@@ -2129,6 +2132,61 @@ void AStarshipPawn::ProcessDebugCommand()
 			{
 				Planet->SetStormsForDebug((uint8)K + 1);
 				UE_LOG(LogTemp, Log, TEXT("Weather: %s's storms now %s %.2f"), *Planet->GetDisplayName(), SlonkWeather::StormName(Planet->GetStormKind()), Planet->GetStormAmount());
+			}
+		}
+		else if (ArgStr(1) == TEXT("goto") && (ArgStr(2) == TEXT("fog") || ArgStr(2) == TEXT("seafog")))
+		{
+			// weather goto <fog|seafog> [m] [heading]: to the thickest fog of that kind on the world now, as its weather and
+			// its time of day have it (UPlanetFogComponent::InputAt, FogFor): the night's fog in the low ground where the sun
+			// has just risen (1 to 8 degrees up, so it is lit), the more where hills stand out of it; a sea fog where the sun is 5
+			// degrees up or more, the more along a coast. m over the fog's top (60 by default), looking along the heading terrain
+			// goto takes (across the sun by default). Looked for every 3 degrees from 72 degrees south to 72 north.
+			const bool bSea = ArgStr(2) == TEXT("seafog");
+			const FTransform& TT = Planet->Terrain ? Planet->Terrain->GetComponentTransform() : Planet->GetActorTransform();
+			const FPlanetTerrainParams* TP = Planet->Terrain ? &Planet->Terrain->GetParams() : nullptr;
+			const FVector Sun = Planet->GetStarDirection();
+			FVector Best = FVector::ZeroVector;
+			SlonkFog::FFog BestFog;
+			double BestGroundM = 0.0;
+			float BestShare = 0.f, BestScore = 0.f;
+			int32 Looked = 0;
+			for (double Lat = -72.0; TP && Lat <= 72.0; Lat += 3.0)
+			{
+				for (double Lon = -180.0; Lon < 180.0; Lon += 3.0 / FMath::Max(FMath::Cos(FMath::DegreesToRadians(Lat)), 0.2))
+				{
+					const double La = FMath::DegreesToRadians(Lat), Lo = FMath::DegreesToRadians(Lon);
+					const FVector Dir(FMath::Cos(La) * FMath::Cos(Lo), FMath::Cos(La) * FMath::Sin(Lo), FMath::Sin(La));
+					const FVector Ground0 = TT.TransformPositionNoScale(Dir * Planet->GetRadiusCm());
+					const double SunUp = FVector::DotProduct((Ground0 - Planet->GetActorLocation()).GetSafeNormal(), Sun);
+					if (bSea ? SunUp < 0.087 : (SunUp < 0.017 || SunUp > 0.14)) { continue; }
+					const SlonkPrecip::FSkyOver Sky0 = Planet->SkyOver(Ground0);
+					if (bSea ? Sky0.GroundDeck < 0.02f : Sky0.Cover > 0.85f) { continue; }
+					const FPlanetTerrainSample S0 = SlonkTerrain::SampleStructure(*TP, Dir, 5.0e4);
+					const double GroundM = (S0.bWater ? S0.WaterCm : S0.HeightCm) / 100.0;
+					if (!bSea && S0.bWater) { continue; }
+					const FVector At = TT.TransformPositionNoScale(Dir * (Planet->GetRadiusCm() + FMath::Max(GroundM, 0.0) * 100.0));
+					const SlonkPrecip::FPrecip Falls = SlonkPrecip::PrecipFor(UPlanetPrecipComponent::InputAt(*Planet, At));
+					double LowM = 0.0, HighM = 0.0; float Land = 1.f, Wet = 0.5f;
+					UPlanetFogComponent::ReadLand(*Planet, At, LowM, Land, Wet, &HighM);
+					const SlonkFog::FFog F = SlonkFog::FogFor(UPlanetFogComponent::InputAt(*Planet, At, Sky0, Falls, LowM, Land, Wet, GroundM));
+					++Looked;
+					const float Share = bSea ? F.SeaShare : F.ValleyShare;
+					// Worth looking at: hills standing out of it, a sea fog along a coast, and the place itself a little over its top.
+					const float Out = (float)FMath::SmoothStep(50.0, 400.0, HighM - (double)F.FogTopM);
+					const float Near = 1.f - (float)FMath::SmoothStep(100.0, 400.0, GroundM - (double)F.FogTopM);
+					const float Score = Share * (0.25f + 0.75f * Near) * (bSea ? 0.4f + 0.6f * FMath::SmoothStep(0.15f, 0.45f, Land) * (0.5f + 0.5f * Out) : 0.3f + 0.7f * Out);
+					if (Score > BestScore) { BestScore = Score; BestShare = Share; Best = Dir; BestFog = F; BestGroundM = GroundM; }
+				}
+			}
+			if (Best.IsNearlyZero() || BestShare < 0.05f) { UE_LOG(LogTemp, Log, TEXT("Weather goto: no %s on %s now (%d places looked at)"), bSea ? TEXT("sea fog") : TEXT("fog in the low ground at sunrise"), *Planet->GetDisplayName(), Looked); }
+			else
+			{
+				const double OverM = FMath::Max((double)BestFog.FogTopM - BestGroundM, 0.0) + (double)Arg(3, 60.f);
+				UE_LOG(LogTemp, Log, TEXT("Weather goto: the thickest %s on %s now, %.2f (%d places looked at): %s; the ground %.0f m, %.0f m over it"),
+					bSea ? TEXT("sea fog") : TEXT("fog in the low ground at sunrise"), *Planet->GetDisplayName(), BestShare, Looked, *SlonkFog::Describe(BestFog), BestGroundM, OverM);
+				if (Movement) { Movement->GroundBody = Planet; }
+				DebugCommand = FString::Printf(TEXT("terrain goto dir:%.6f,%.6f,%.6f %.0f %s"), Best.X, Best.Y, Best.Z, OverM, Args.IsValidIndex(4) ? *ArgStr(4) : TEXT("across"));
+				ProcessDebugCommand();
 			}
 		}
 		else if (ArgStr(1) == TEXT("goto") && (ArgStr(2) == TEXT("rain") || ArgStr(2) == TEXT("snow") || ArgStr(2) == TEXT("storm")))
