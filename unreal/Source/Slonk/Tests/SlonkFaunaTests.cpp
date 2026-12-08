@@ -7634,7 +7634,10 @@ namespace
 		for (const int32 T : M.TriangleIndicesItr()) { Out.Put(M.GetTriangle(T)); Out.Put(N->GetTriangle(T)); Out.Put(U->GetTriangle(T)); Out.Put(C->GetTriangle(T)); }
 		return Out.Crc();
 	}
-	/** Every field a group had before the species came, and its members as MembersOf makes them. */
+	/** How many members PutGroup found with the scatter's slot (Custom::ScatterEdge) set: none should be. */
+	int32 MembersWithScatterEdge = 0;
+	/** Every field a group had before the species came, and its members as MembersOf makes them (their own floats: the
+	 *  scatter's slot, which came after, left out and counted where it is set). */
 	void PutGroup(FGoldenBytes& Out, const SlonkFauna::FFaunaGroup& G)
 	{
 		Out.Put(G.Id); Out.Put((uint8)G.Kind); Out.Put((uint8)G.Habitat); Out.Put(G.Seed); Out.PutVec(G.Centre); Out.PutVec(G.East); Out.PutVec(G.North);
@@ -7655,13 +7658,18 @@ namespace
 			Out.Put(T.GetRotation().X); Out.Put(T.GetRotation().Y); Out.Put(T.GetRotation().Z); Out.Put(T.GetRotation().W);
 			Out.PutVec(T.GetScale3D());
 		}
-		for (const float F : Cu) { Out.Put(F); }
+		for (int32 i = 0; i < Cu.Num(); ++i)
+		{
+			if (i % SlonkFauna::Custom::Num != SlonkFauna::Custom::ScatterEdge) { Out.Put(Cu[i]); }
+			else if (Cu[i] != 0.f) { ++MembersWithScatterEdge; }
+		}
 	}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkFaunaEarthGoldenTest, "Slonk.Fauna.EarthGolden", SLONK_TEST_FLAGS)
 bool FSlonkFaunaEarthGoldenTest::RunTest(const FString& Parameters)
 {
+	MembersWithScatterEdge = 0;
 	// What the Earth's animals were before the alien body plans came, held to the bit: their meshes, the profiles every
 	// world rolls at strangeness 0, the flocks, herds and leaping fish of the Earth-like world and their members, a herd
 	// stepped through a minute of walking, a startle and its flight and someone walking at it, and the walker branch's
@@ -7910,6 +7918,7 @@ bool FSlonkFaunaEarthGoldenTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("its herds as they were"), HerdCrc, 0x1492ef27u);
 	TestEqual(TEXT("its leapers as they were"), LeaperCrc, 0xcd898b04u);
 	TestEqual(TEXT("a strange world's jellies as they were"), JellyCrc, 0x9a28a509u);
+	TestEqual(TEXT("no member with the scatter's slot set"), MembersWithScatterEdge, 0);
 	TestEqual(TEXT("a herd stepped as it was"), StepCrc, 0x6190990cu);
 	TestEqual(TEXT("the walker branch's copy as it was, for the Earth grazer's rig"), MotionCrc, 0x433b0e77u);
 	// The alien wings and fish came into the fliers' part and the leaper branch: their copies for a bird and an Earth fish
