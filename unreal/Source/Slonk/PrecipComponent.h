@@ -31,6 +31,9 @@ public:
 	void UpdateView(const APlayerController* PC, const FVector& ViewLocationWorld);
 	/** Nothing more drawn (the world no longer looked at from close by): what is out falls on and fades. */
 	void Suspend();
+	/** The terrain's material was made anew (UPlanetTerrainComponent::Configure): give it the ground's wetness, the sky
+	 *  its puddles mirror and the rain on its water again. */
+	void TerrainRemade();
 
 	/** What falls over the camera, as last read, and the sky it was read from. */
 	const SlonkPrecip::FPrecip& GetPrecip() const { return Precip; }
@@ -61,6 +64,10 @@ private:
 	/** The air's temperature over the camera (a share of the solvent's liquid range) and what kept anything from being
 	 *  drawn, for the readout. */
 	double TempN = 0.0;
+	/** What reaches the ground under the camera, and the air's temperature there: what wets and dries the ground and
+	 *  rings its water (the camera may be a few km up, in air that freezes what is rain by the ground). */
+	SlonkPrecip::FPrecip GroundPrecip;
+	double GroundTempN = 0.0;
 	const TCHAR* Why = TEXT("not looked at yet");
 	/** When the sky was last read (the world's seconds), and what was read with it: the wind near the ground in the
 	 *  world's axes, how much of the sun the clouds keep off, how deep in the night it is, how far under the clouds'

@@ -110,7 +110,7 @@ namespace SlonkPrecip
 		/** Their tint (a share of the light on them) and opacity. */
 		FLinearColor DropColor = FLinearColor::White;
 		FLinearColor FlakeColor = FLinearColor::White;
-		/** The air's motion near the ground, cm/s, in the frame the input's wind was given in: a quarter of the wind at
+		/** The air's motion near the ground, cm/s, in the frame the input's wind was given in: a fifth of the wind at
 		 *  the clouds, twice that in a storm's gusts. */
 		FVector WindCmS = FVector::ZeroVector;
 		bool Falls() const { return MmPerHour > 0.f || Ash > 0.f; }

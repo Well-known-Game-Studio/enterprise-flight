@@ -88,6 +88,13 @@ void UPlanetPrecipComponent::Suspend()
 	Stop();
 }
 
+void UPlanetPrecipComponent::TerrainRemade()
+{
+	WetShown = -1.f;
+	WetSkyShown = -1.f;
+	RainShown = -1.f;
+}
+
 void UPlanetPrecipComponent::UpdateView(const APlayerController* PC, const FVector& ViewLocationWorld)
 {
 	using namespace SlonkPrecip;
@@ -127,6 +134,7 @@ void UPlanetPrecipComponent::UpdateView(const APlayerController* PC, const FVect
 	{
 		Sky = FSkyOver();
 		Precip = FPrecip();
+		GroundPrecip = FPrecip();
 		ReadAt = -1.0e9;
 	}
 	else if (bArrived || Now - ReadAt > 0.5 || Now < ReadAt)
@@ -146,6 +154,12 @@ void UPlanetPrecipComponent::UpdateView(const APlayerController* PC, const FVect
 		Sky = In.Sky;
 		TempN = In.TempN;
 		Precip = PrecipFor(In);
+		// And as it reaches the ground under the camera, in the air there.
+		FPrecipInput OnGround = In;
+		const FVector UpLocal = Planet->Terrain->GetComponentTransform().InverseTransformVectorNoScale(Up).GetSafeNormal();
+		OnGround.TempN = SlonkTerrain::TemperatureN(Planet->Terrain->GetParams(), UpLocal, FMath::Max(Planet->Terrain->SurfaceHeightAtWorld(ViewLocationWorld), 0.0));
+		GroundTempN = OnGround.TempN;
+		GroundPrecip = PrecipFor(OnGround);
 		WindWorldCmS = Planet->GetWeatherFrame().TransformVectorNoScale(Precip.WindCmS);
 		// It lights itself: dimmed by hand under the clouds, unseen at night (as the herds' dust is).
 		const FVector Sun = Planet->GetStarDirection();
@@ -157,8 +171,8 @@ void UPlanetPrecipComponent::UpdateView(const APlayerController* PC, const FVect
 
 	// The ground about the camera wetted by what falls and dried after it (on the game's clock), as the terrain draws it:
 	// found as it stands on arriving somewhere new.
-	if (bArrived) { Wetness = bClouds ? WetnessFor(Precip) : 0.f; }
-	else { Wetness = StepWetness(Wetness, Precip, TempN, Shade, UGameClockSubsystem::Sim(this, (float)FMath::Max(Dt, 0.0))); }
+	if (bArrived) { Wetness = bClouds ? WetnessFor(GroundPrecip) : 0.f; }
+	else { Wetness = StepWetness(Wetness, GroundPrecip, GroundTempN, Shade, UGameClockSubsystem::Sim(this, (float)FMath::Max(Dt, 0.0))); }
 	const float WetForce = CVarWeatherWetForce.GetValueOnGameThread();
 	const float WetDrawn = WetForce >= 0.f ? FMath::Min(WetForce, 1.f) : Wetness;
 	if (Planet->Terrain && (FMath::Abs(WetDrawn - WetShown) > 0.004f || (WetDrawn == 0.f && WetShown != 0.f)))
@@ -175,7 +189,7 @@ void UPlanetPrecipComponent::UpdateView(const APlayerController* PC, const FVect
 	}
 	// Rings where its drops land on standing water about the camera (the terrain's RainRate: mm an hour of liquid reaching
 	// the ground; none under snow).
-	const float Rate = bClouds ? Precip.MmPerHour * (1.f - Precip.Frozen) : 0.f;
+	const float Rate = bClouds ? GroundPrecip.MmPerHour * (1.f - GroundPrecip.Frozen) : 0.f;
 	if (Planet->Terrain && (FMath::Abs(Rate - RainShown) > 0.05f * FMath::Max(RainShown, 0.2f) || (Rate == 0.f && RainShown != 0.f)))
 	{
 		Planet->Terrain->SetScalarParameter(TEXT("RainRate"), Rate);
@@ -209,7 +223,8 @@ void UPlanetPrecipComponent::UpdateView(const APlayerController* PC, const FVect
 	Drawn = FxFor(Precip, View);
 	if (!Drawn.Falls())
 	{
-		Why = Night >= 1.0 ? TEXT("night") : Precip.Falls() ? TEXT("over the clouds' tops") : nullptr;
+		Why = Night >= 1.0 ? TEXT("night") : DensityScale() <= 0.f ? TEXT("slonk.Weather.PrecipDensity 0")
+			: UnderTops <= 0.0 ? TEXT("over the clouds' tops") : Precip.Falls() ? TEXT("too little to draw") : nullptr;
 		Stop();
 		return;
 	}
@@ -250,7 +265,8 @@ FString UPlanetPrecipComponent::Describe() const
 	FString S = FString::Printf(TEXT("sky over the camera: cover %.2f, %s cloud %.2f, masses %.2f, cells %.2f"), Sky.Cover, Sky.Sheet >= 0.5f ? TEXT("sheet") : TEXT("heaped"), Sky.Sheet,
 		Sky.Masses, Sky.Cells);
 	if (Sky.Kind != EStormKind::None) { S += FString::Printf(TEXT(", %s storm %.2f"), SlonkWeather::StormName(Sky.Kind), Sky.Storm); }
-	S += FString::Printf(TEXT("\nair %.3f of the liquid range; falls: %s; the ground %.2f wet"), TempN, *SlonkPrecip::Describe(Precip), Wetness);
+	S += FString::Printf(TEXT("\nair %.3f of the liquid range; falls: %s; by the ground air %.3f, %s; the ground %.2f wet"), TempN, *SlonkPrecip::Describe(Precip),
+		GroundTempN, *SlonkPrecip::Describe(GroundPrecip), Wetness);
 	if (Drawn.Falls())
 	{
 		S += FString::Printf(TEXT("\ndrawn: %.0f drops a second (%.0f out), %.0f flakes a second (%.0f out); wind %.1f m/s; shade %.2f, night %.2f"), Drawn.RainRate,

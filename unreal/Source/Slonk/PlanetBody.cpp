@@ -1340,9 +1340,10 @@ void APlanetBody::UpdateAurora(float DeltaTime)
 	// (Kept moving out of sight too while a view from close by is awaited: a wormhole's far stage draws it from there.)
 	FVector Awaited = FVector::ZeroVector;
 	if (!bShow && !(ShowsAurora() && AwaitedViewFor(Awaited))) { return; }
-	// Seen from inside the top of their layer (from the ground under them), with the material that draws them from there;
-	// a km either side of it before changing over, so a camera on the sphere does not flick between the two. (From the
-	// awaited view's place while it is awaited.)
+	// Seen from inside the top of their layer (from the ground under them), with the material that draws them from there,
+	// changed over at the sphere itself: each draws nothing from the other's side (M_PlanetAuroraSky from outside it, the
+	// one-sided M_PlanetAurora from under its faces, which lie up to a km or so inside it). (From the awaited view's place
+	// while it is awaited.)
 	FVector ViewLoc = Awaited; FRotator ViewRot;
 	const APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
 	if (PC && bShow) { PC->GetPlayerViewPoint(ViewLoc, ViewRot); }
@@ -1350,8 +1351,7 @@ void APlanetBody::UpdateAurora(float DeltaTime)
 	{
 		const double TopCm = GetRadiusCm() + Aurora.TopKm * 1.0e5;
 		const double FromCentre = FVector::Dist(ViewLoc, GetActorLocation());
-		const bool bInside = bAuroraFromInside ? FromCentre < TopCm + 1.0e5 : FromCentre < TopCm - 1.0e5;
-		bAuroraFromInside = bInside;
+		bAuroraFromInside = FromCentre < TopCm;
 	}
 	UMaterialInstanceDynamic* Shown = bAuroraFromInside && AuroraSkyMID ? AuroraSkyMID.Get() : AuroraMID.Get();
 	if (AuroraMesh->GetMaterial(0) != Shown) { AuroraMesh->SetMaterial(0, Shown); }
@@ -2617,6 +2617,9 @@ void APlanetBody::ApplyTerrainMaterialParams()
 	// The ship's stir as last given, to a material made anew; none over a sea with nothing in it to stir.
 	if (!bLivingSea) { ShipStirApplied = 0.f; }
 	Terrain->SetScalarParameter(TEXT("ShipStir"), ShipStirApplied);
+	// And the weather on the ground about the camera (its wetness, the sky its puddles mirror, the rain on its water),
+	// given again on the rain's next look.
+	if (Precip) { Precip->TerrainRemade(); }
 }
 
 float APlanetBody::ShipStirOf(const FVector& FromCentreCm, double SeaRadiusCm, bool bLanded)

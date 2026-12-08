@@ -2157,7 +2157,8 @@ void AStarshipPawn::ProcessDebugCommand()
 				const FVector East = FVector::CrossProduct(North, Up);
 				const FVector Fwd = ViewRot.Vector();
 				const float Heading = (float)FMath::Atan2(FVector::DotProduct(Fwd, East), FVector::DotProduct(Fwd, North));
-				Planet->Lightning->Force(Arg(2, 3.f) * 1000.f, Heading + FMath::DegreesToRadians(Arg(3, 0.f)), Kind);
+				// (East lies to the left of north in the engine's axes, so a bearing grows to the left: right of the heading is less.)
+				Planet->Lightning->Force(Arg(2, 3.f) * 1000.f, Heading - FMath::DegreesToRadians(Arg(3, 0.f)), Kind);
 				UE_LOG(LogTemp, Log, TEXT("Weather flash: %s %.1f km off at %.0f degrees"), Kind == SlonkLightning::EFlashKind::InCloud ? TEXT("within the cloud") : TEXT("to the ground"), Arg(2, 3.f), Arg(3, 0.f));
 			}
 		}

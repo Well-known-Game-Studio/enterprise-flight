@@ -17,6 +17,13 @@
 
 #define SLONK_AURORA_N 40
 
+// The wave number (radians a km along the oval) of a wave some lambda km long, rounded to a whole number of cycles round
+// the oval (Ukm: its radius round the axis at night, km), so no wave jumps where magnetic local time wraps (at noon).
+float SlonkAuroraK(float lambda, float Ukm)
+{
+	return max(round(Ukm * 6.2831853 / lambda), 1.0) / max(Ukm, 1.0e-3);
+}
+
 struct FSlonkAuroraAt
 {
 	float3 S;    // colatitude off each arc's sheet (radians, at its foot)
@@ -51,7 +58,7 @@ FSlonkAuroraAt SlonkAuroraAt(float3 x, float3 off, float3 ax, float3 e1, float3 
 	// The folds the curtains hang in, 300 and 110 km along them and some 15 km deep, each sheet its own, drifting a km a
 	// second or so.
 	float a = 15.0 / Rkm;
-	float q1 = o.U * (6.2831853 / 300.0), q2 = o.U * (6.2831853 / 110.0);
+	float q1 = o.U * SlonkAuroraK(300.0, Ukm), q2 = o.U * SlonkAuroraK(110.0, Ukm);
 	float3 mf = a * float3(0.6 * sin(q1 + PhB.z) + 0.4 * sin(q2 - PhC + sgn),
 	                       0.6 * sin(q1 + 2.1 - PhB.z) + 0.4 * sin(q2 + 2.0 + PhC),
 	                       0.6 * sin(q1 + 4.2 + PhB.z) + 0.4 * sin(q2 + 4.0 - PhC));
@@ -85,9 +92,9 @@ float3 SlonkAuroraBandGlow(float hn, float sub, float3 Low, float3 Main, float3 
 // A sheet's: its lower border sharp and wavering a little along it, the main line over it reaching higher in some rays
 // than others (rayTop), the top's fainter line above it (oxygen's red on an Earth), gone by the layer's top, the pink
 // fringe along the border.
-float3 SlonkAuroraSheetGlow(float hn, float u, float rayTop, float sub, float3 PhB, float3 Low, float3 Main, float3 High)
+float3 SlonkAuroraSheetGlow(float hn, float u, float Ukm, float rayTop, float sub, float3 PhB, float3 Low, float3 Main, float3 High)
 {
-	float hq = hn - 0.012 * (0.5 + 0.5 * sin(u * (6.2831853 / 70.0) + 3.0 * PhB.x));
+	float hq = hn - 0.012 * (0.5 + 0.5 * sin(u * SlonkAuroraK(70.0, Ukm) + 3.0 * PhB.x));
 	float g = smoothstep(0.0, 0.012, hq) * exp(-max(hq - 0.012, 0.0) / (0.075 * rayTop));
 	float hi = 0.12 * smoothstep(0.12, 0.35, hn) * exp(-max(hn - 0.35, 0.0) / 0.2) * (1.0 - smoothstep(0.65, 1.0, hn));
 	float lo = exp(-pow((hq - 0.006) / 0.01, 2.0)) * (0.2 + 1.2 * sub);
@@ -97,7 +104,7 @@ float3 SlonkAuroraSheetGlow(float hn, float u, float rayTop, float sub, float3 P
 // One sheet crossed at x (t along the ray from the camera, planet radii) with s changing at slope along the ray and the
 // oval's km u at dudt: its glow along the ray, before the overall brightness.
 float3 SlonkAuroraCrossing(float3 x, float t, float3 d, float slope, float u, float dudt, float sig, float lum, float rb, float rt,
-	float3 off, float3 ax, float Rkm, float PixAng, float sub, float3 PhA, float3 PhB, float PhC, float3 Low, float3 Main, float3 High)
+	float3 off, float3 ax, float Rkm, float Ukm, float PixAng, float sub, float3 PhA, float3 PhB, float PhC, float3 Low, float3 Main, float3 High)
 {
 	float hn = (length(x) - rb) / max(rt - rb, 1.0e-6);
 	// How much of the curtain along its length a pixel covers here (km): its footprint on the sheet, drawn out along the
@@ -109,23 +116,23 @@ float3 SlonkAuroraCrossing(float3 x, float t, float3 d, float slope, float u, fl
 	float foot = t * Rkm * PixAng * sqrt(1.0 - c2 + c2 / (dn * dn));
 	// The curls (12 km, 2 km deep) tilt the sheet's face: where one is edge-on to the eye the sheet brightens.
 	float cc = 1.0 - smoothstep(1.8, 4.2, foot);
-	float qc = u * (6.2831853 / 12.0) + 3.0 * sin(u * (6.2831853 / 45.0) + 2.0 * PhA.z) + 5.0 * PhC;
-	float dFdu = (2.0 / Rkm) * cos(qc) * (6.2831853 / 12.0 + 3.0 * cos(u * (6.2831853 / 45.0) + 2.0 * PhA.z) * (6.2831853 / 45.0));
+	float qc = u * SlonkAuroraK(12.0, Ukm) + 3.0 * sin(u * SlonkAuroraK(45.0, Ukm) + 2.0 * PhA.z) + 5.0 * PhC;
+	float dFdu = (2.0 / Rkm) * cos(qc) * (SlonkAuroraK(12.0, Ukm) + 3.0 * cos(u * SlonkAuroraK(45.0, Ukm) + 2.0 * PhA.z) * SlonkAuroraK(45.0, Ukm));
 	float s = abs(slope - cc * dFdu * dudt);
 	// sigma sqrt(pi) / |ds/dt|, held to a path through the sheet some 80 km long when it is seen edge-on.
 	float amp = sig * 1.7724539 / max(s, 0.1);
 	// The rays, a few km apart and drifting along the arc half a km a second (three waves that never line up, each fading
 	// where a pixel spans it), in bundles some 30 km apart that reach higher or lower.
-	float n1 = sin(u * (6.2831853 / 4.3) + 11.0 * PhC + 1.5 * sin(u * (6.2831853 / 23.0) + 5.0 * PhB.z));
-	float n2 = sin(u * (6.2831853 / 2.7) - 7.0 * PhC + 1.3);
-	float n3 = sin(u * (6.2831853 / 9.1) + 4.0 * PhC + PhB.x);
+	float n1 = sin(u * SlonkAuroraK(4.3, Ukm) + 11.0 * PhC + 1.5 * sin(u * SlonkAuroraK(23.0, Ukm) + 5.0 * PhB.z));
+	float n2 = sin(u * SlonkAuroraK(2.7, Ukm) - 7.0 * PhC + 1.3);
+	float n3 = sin(u * SlonkAuroraK(9.1, Ukm) + 4.0 * PhC + PhB.x);
 	float xr = ((1.0 - smoothstep(1.1, 2.2, foot)) * n1 + 0.6 * (1.0 - smoothstep(0.7, 1.4, foot)) * n2 + 0.5 * (1.0 - smoothstep(2.3, 4.6, foot)) * n3) / 2.1;
 	float r1 = 0.5 + 0.5 * xr;
-	float nb = 0.7 * sin(u * (6.2831853 / 30.0) - 3.0 * PhC + 2.0 * sin(u * (6.2831853 / 130.0) + PhB.y)) + 0.3 * sin(u * (6.2831853 / 17.0) + 2.0 * PhC);
+	float nb = 0.7 * sin(u * SlonkAuroraK(30.0, Ukm) - 3.0 * PhC + 2.0 * sin(u * SlonkAuroraK(130.0, Ukm) + PhB.y)) + 0.3 * sin(u * SlonkAuroraK(17.0, Ukm) + 2.0 * PhC);
 	float pb = 0.5 + 0.5 * nb * (1.0 - smoothstep(4.3, 8.5, foot));
 	float rays = (0.55 + 1.2 * r1 * r1) * (0.4 + 1.2 * pb);
 	float rayTop = 0.6 + 1.4 * pb * pb;
-	return SlonkAuroraSheetGlow(hn, u, rayTop, sub, PhB, Low, Main, High) * (amp * lum * rays);
+	return SlonkAuroraSheetGlow(hn, u, Ukm, rayTop, sub, PhB, Low, Main, High) * (amp * lum * rays);
 }
 
 // P: the shell's point behind the pixel, C: the camera, both from the planet's centre (cm); the rest as M_PlanetAurora's,
@@ -190,7 +197,10 @@ float3 SlonkAuroraSky(float3 P, float3 C, float Rad, float Bot, float Top, float
 		acc += SlonkAuroraBandGlow(A.Hn, OvB.z, Low, Main, High) * (A.Band * ((i == 0 || i == SLONK_AURORA_N) ? 0.5 : 1.0));
 		if (i >= 1)
 		{
-			float dudt = (A.U - u1) / dt;
+			// (Across magnetic noon, where the oval's km wrap, the step taken the short way round.)
+			float du = A.U - u1;
+			du -= 6.2831853 * Ukm * round(du / (6.2831853 * Ukm));
+			float dudt = du / dt;
 			float3 wt = float3(1.0, 0.7, 0.5 * (A.W3 + w31));
 			[unroll]
 			for (int j = 0; j < 3; ++j)
@@ -201,8 +211,8 @@ float3 SlonkAuroraSky(float3 P, float3 C, float Rad, float Bot, float Top, float
 					// Crossed between the last point and this one.
 					float f = sa / (sa - sb);
 					float tc = t - dt + f * dt;
-					sheets += wt[j] * SlonkAuroraCrossing(cam + d * tc, tc, d, (sb - sa) / dt, lerp(u1, A.U, f), dudt, lerp(sig1[j], A.Sig[j], f),
-						lerp(lum1, A.Lum, f), rb, rt, off, ax, Rkm, PixAng, OvB.z, PhA, PhB, PhC, Low, Main, High);
+					sheets += wt[j] * SlonkAuroraCrossing(cam + d * tc, tc, d, (sb - sa) / dt, u1 + du * f, dudt, lerp(sig1[j], A.Sig[j], f),
+						lerp(lum1, A.Lum, f), rb, rt, off, ax, Rkm, Ukm, PixAng, OvB.z, PhA, PhB, PhC, Low, Main, High);
 				}
 				else if (i >= 2 && s2[j] * sa > 0.0 && sa * sb > 0.0 && abs(sa) < abs(s2[j]) && abs(sa) < abs(sb))
 				{
@@ -217,9 +227,9 @@ float3 SlonkAuroraSky(float3 P, float3 C, float Rad, float Bot, float Top, float
 						float h = sqrt(-smin / c2);
 						float sl = 2.0 * c2 * h;
 						float tc = t - dt + tv;
-						float3 g = SlonkAuroraCrossing(cam + d * tc, tc, d, sl, u1 + dudt * tv, dudt, sig1[j], lum1, rb, rt, off, ax, Rkm, PixAng,
+						float3 g = SlonkAuroraCrossing(cam + d * tc, tc, d, sl, u1 + dudt * tv, dudt, sig1[j], lum1, rb, rt, off, ax, Rkm, Ukm, PixAng,
 							OvB.z, PhA, PhB, PhC, Low, Main, High);
-						g += SlonkAuroraCrossing(cam + d * tc, tc, d, -sl, u1 + dudt * tv, dudt, sig1[j], lum1, rb, rt, off, ax, Rkm, PixAng,
+						g += SlonkAuroraCrossing(cam + d * tc, tc, d, -sl, u1 + dudt * tv, dudt, sig1[j], lum1, rb, rt, off, ax, Rkm, Ukm, PixAng,
 							OvB.z, PhA, PhB, PhC, Low, Main, High);
 						sheets += wt[j] * g;
 					}
