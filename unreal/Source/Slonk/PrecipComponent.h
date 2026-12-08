@@ -78,4 +78,6 @@ private:
 	float Wetness = 0.f;
 	float WetShown = -1.f;
 	float WetSkyShown = -1.f;
+	/** The rain reaching the ground that the terrain was last given for its rings (mm an hour; -1: give it again). */
+	float RainShown = -1.f;
 };

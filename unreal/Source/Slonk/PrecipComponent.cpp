@@ -84,6 +84,7 @@ void UPlanetPrecipComponent::Suspend()
 	bHaveView = false;
 	WetShown = -1.f;
 	WetSkyShown = -1.f;
+	RainShown = -1.f;
 	Stop();
 }
 
@@ -171,6 +172,14 @@ void UPlanetPrecipComponent::UpdateView(const APlayerController* PC, const FVect
 	{
 		Planet->Terrain->SetScalarParameter(TEXT("WetSky"), SkyShare);
 		WetSkyShown = SkyShare;
+	}
+	// Rings where its drops land on standing water about the camera (the terrain's RainRate: mm an hour of liquid reaching
+	// the ground; none under snow).
+	const float Rate = bClouds ? Precip.MmPerHour * (1.f - Precip.Frozen) : 0.f;
+	if (Planet->Terrain && (FMath::Abs(Rate - RainShown) > 0.05f * FMath::Max(RainShown, 0.2f) || (Rate == 0.f && RainShown != 0.f)))
+	{
+		Planet->Terrain->SetScalarParameter(TEXT("RainRate"), Rate);
+		RainShown = Rate;
 	}
 
 	Why = !Enabled() ? TEXT("slonk.Weather.Precip 0")

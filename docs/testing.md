@@ -300,6 +300,16 @@ its light on the land (a point light, no shadows), the cloud's base lit from wit
 that far off, that many degrees right of the camera's heading (in any sky, for filming); `ship weather goto storm 25
 across night` finds a thunderstorm on the night side. A flash lasts a few frames: film it with `r.DumpingMovie 12`.
 
+**Splashes.** Rain still falling on standing water (the sea, lakes and rivers, and the puddles of wet ground) rings it
+where its drops land, within some 30 m of the camera, and dimples it past that as far as the wet ground is drawn, so it
+mirrors less sharply (the terrain material's RainRate, the liquid reaching the ground in mm an hour, from
+UPlanetPrecipComponent): a jet where each drop struck, then rings spreading to 11 cm, the more the harder it rains (all
+the cells of their lattice struck from 6 mm an hour). Under an overcast sky they show as a fine stir on the water about
+the camera rather than as crisp rings: there is little in the sky for them to mirror. On foot (`terrain goto river 40`,
+`stand`, `beam down`, `person look 0 -25`) with `slonk.Weather.Precip 0` (no drops in the way; what falls is still
+reckoned) and `slonk.Weather.PrecipForce 2` against `0`; the world-normal view (`viewmode visualizebuffer`,
+`r.BufferVisualizationTarget WorldNormal`) shows the rings themselves.
+
 **Auroras from the ground.** From inside the top of the auroras' layer (from the ground under them, or a craft among them)
 the aurora mesh wears M_PlanetAuroraSky (`tools/planet_materials/aurora_sky_material.py` over `unreal/Shaders/Aurora.ush`)
 in place of M_PlanetAurora: the same ovals, traced along the field, their arcs drawn as thin curtains carrying the arcs'
