@@ -41,7 +41,11 @@ static TAutoConsoleVariable<int32> CVarScatterGPUInstances(TEXT("slonk.Scatter.G
 // The rocks and plants a chunk brings as it is first drawn, where the ground drawn there before had none of them, fade in
 // over this long (M_GroundRock and M_Foliage, dithered as the plants' far fade is) rather than appearing at once.
 static TAutoConsoleVariable<float> CVarScatterFadeIn(TEXT("slonk.Scatter.FadeInSec"), 0.5f,
-	TEXT("Seconds the rocks and plants new to the ground drawn fade in over as their chunk is first drawn (0.5, the default; 0 at once)"));
+	TEXT("Seconds the rocks and plants new to the ground drawn fade in over as their chunk is first drawn (0.5, the default; 0 at once; 60 at most)"));
+
+/** slonk.Scatter.FadeInSec as the sets and materials take it: a minute at most, well inside the half hour either way the
+ *  materials' hour clock tells a fade's age within. */
+static float ScatterFadeInSec() { return FMath::Clamp(CVarScatterFadeIn.GetValueOnGameThread(), 0.f, 60.f); }
 
 static TAutoConsoleVariable<int32> CVarTerrainLogFlips(TEXT("slonk.Terrain.LogFlips"), 0,
 	TEXT("Log, every two seconds, how many of a terrain's chunks were shown or hidden in that time (1): a view standing still should flip none"));
@@ -214,6 +218,8 @@ void UPlanetTerrainComponent::MakeFloraMaterials()
 		// its night.
 		M->SetVectorParameterValue(TEXT("IceColor"), Scatter.Palette.Ice);
 		M->SetVectorParameterValue(TEXT("SunDirection"), FaunaSunDirection);
+		// And the fade in as slonk.Scatter.FadeInSec has it now (UpdateView passes on only a change to it).
+		M->SetScalarParameterValue(TEXT("FadeInSec"), ScatterFadeInSec());
 		FloraMIDs[Slot] = M;
 	}
 }
@@ -865,15 +871,19 @@ void UPlanetTerrainComponent::SetChunkVisible(FNode& N, bool bShow)
 	{
 		if (bShow)
 		{
-			const float FadeIn = FMath::Max(CVarScatterFadeIn.GetValueOnGameThread(), 0.f);
-			const double From = FadeIn > 0.f ? FadeFromEdge(N) : 0.0;
+			// (Asked only of a chunk carrying rocks or plants: the coarse ones, with the most beneath them, carry none.)
+			bool bAnySet = false;
+			for (const UStaticMeshComponent* R : N.Sets) { bAnySet |= R != nullptr; }
+			const float FadeIn = ScatterFadeInSec();
+			const double From = FadeIn > 0.f && bAnySet ? FadeFromEdge(N) : 0.0;
 			const float Data[2] = { FadeClock(), (float)FMath::Min(From, 1.0e30) };
 			const double Until = (GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0) + FadeIn;
 			for (UStaticMeshComponent* R : N.Sets)
 			{
 				if (!R) { continue; }
 				R->SetCustomPrimitiveDataFloatArray(0, TConstArrayView<float>(Data, 2));
-				if (From > 0.0) { Fading.Add({ R, Until }); }
+				// (A set hidden mid-fade and shown again, or pooled and shown for another chunk, till its latest fade ends.)
+				if (From > 0.0) { Fading.Add(R, Until); }
 			}
 		}
 		else { N.HiddenStamp = Stamp; }
@@ -895,6 +905,9 @@ void UPlanetTerrainComponent::SetChunkVisible(FNode& N, bool bShow)
 double UPlanetTerrainComponent::FadeFromEdge(const FNode& N) const
 {
 	// Finer chunks drawn here till now (hidden as this one is shown in their place): every piece it carries, they carried.
+	// Where they drew only some of it (a coarser chunk built late, its finer ones kept on screen meanwhile but not all of
+	// them built), what is in the rest comes in at once, as the ground there does: a set has the one edge to fade from, and
+	// fading all of it would take out what the finer chunks had drawn for half a second.
 	TFunction<bool(const FNode&)> AnyDrawn = [&AnyDrawn](const FNode& D)
 	{
 		for (const TUniquePtr<FNode>& C : D.Children) { if (C && ((C->Mesh && C->Mesh->IsVisible()) || AnyDrawn(*C))) { return true; } }
@@ -1061,8 +1074,7 @@ void UPlanetTerrainComponent::ApplyScatter(FNode& N, SlonkScatter::FChunkScatter
 		if (R->bVisibleInRayTracing != bTraced) { R->SetVisibleInRayTracing(bTraced); }
 		// The wind's reach as it is now, on a set made earlier too.
 		if (SlonkScatter::IsPlant(K) && R->GetWorldPositionOffsetDisableDistance() != (int32)PlantWindDistanceCm) { R->SetWorldPositionOffsetDisableDistance((int32)PlantWindDistanceCm); }
-		// (Shown here only on a chunk already drawn, whose pieces were drawn with it: none fades.)
-		if (N.Mesh->IsVisible()) { const float Data[2] = { FadeClock(), 0.f }; R->SetCustomPrimitiveDataFloatArray(0, TConstArrayView<float>(Data, 2)); }
+		// (Hidden with the chunk's mesh, as its build landed: SetChunkVisible tells each set what it fades in from as it is shown.)
 		R->SetVisibility(N.Mesh->IsVisible());
 		(SlonkScatter::IsPlant(K) ? N.PlantCount : N.RockCount) += Xf.Num();
 	}
@@ -1690,7 +1702,7 @@ void UPlanetTerrainComponent::UpdateView(const FVector& ViewLocationWorld, const
 	if (FoliageMID) { FoliageMID->SetVectorParameterValue(TEXT("ViewPos"), FLinearColor((float)ViewLocationWorld.X, (float)ViewLocationWorld.Y, (float)ViewLocationWorld.Z, 0.f)); }
 	for (UMaterialInstanceDynamic* M : FloraMIDs) { if (M) { M->SetVectorParameterValue(TEXT("ViewPos"), FLinearColor((float)ViewLocationWorld.X, (float)ViewLocationWorld.Y, (float)ViewLocationWorld.Z, 0.f)); } }
 	// How long the pieces new to the ground drawn fade in over, as slonk.Scatter.FadeInSec has it now.
-	if (const float FadeIn = FMath::Max(CVarScatterFadeIn.GetValueOnGameThread(), 0.f); FadeIn != FadeInSet)
+	if (const float FadeIn = ScatterFadeInSec(); FadeIn != FadeInSet)
 	{
 		FadeInSet = FadeIn;
 		if (RockMID) { RockMID->SetScalarParameterValue(TEXT("FadeInSec"), FadeIn); }
@@ -1704,11 +1716,17 @@ void UPlanetTerrainComponent::UpdateView(const FVector& ViewLocationWorld, const
 	if (Fading.Num() > 0)
 	{
 		const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
-		for (int32 i = Fading.Num() - 1; i >= 0; --i)
+		for (auto It = Fading.CreateIterator(); It; ++It)
 		{
-			UStaticMeshComponent* R = Fading[i].Key.Get();
+			UStaticMeshComponent* R = It.Key().Get();
 			if (bStill && R && R->IsVisible()) { R->MarkRenderTransformDirty(); }
-			if (!R || Now > Fading[i].Value) { Fading.RemoveAtSwap(i, EAllowShrinking::No); }
+			if (!R) { It.RemoveCurrent(); continue; }
+			if (Now <= It.Value()) { continue; }
+			// Its fade done, the set is told it has nothing to fade from: the materials tell a fade's age on the hour's clock,
+			// within half an hour either way, and would take one shown more than half an hour ago for one not yet begun,
+			// its pieces hidden till the hour came round.
+			R->SetCustomPrimitiveDataFloat(1, 0.f);
+			It.RemoveCurrent();
 		}
 	}
 	// The motes' too, for their fade, their turn to the camera and their speck floor, with how many pixels a radian is.

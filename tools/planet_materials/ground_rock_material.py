@@ -15,7 +15,8 @@ SlonkScatter::ScatterChunk:
         (slonk.Scatter.FadeInSec) from when its chunk was first drawn (ShownAt, its set's custom primitive data 0, on the
         hour's clock) if the chunk drawn there before was longer than that (FromEdge, its data 1) and so had none of it:
         a rock a finer chunk brings, or any where nothing was drawn, fades in; one carried on does not. Dithered as the
-        plants are (M_Foliage), so the material is masked; a rock not fading is kept whole.
+        plants are (M_Foliage), so the material is masked; a rock not fading is kept whole. The age is told within half an
+        hour either way, so the terrain sets FromEdge to 0 again once the fade is done.
 The normal is perturbed in the scaled rock frame and handed to an Instance to World transform divided by the scale, so
 it comes out right on a squashed slab. (Instance, not Local: in a pixel shader Local to World is the whole instanced
 set's transform, which knows nothing of how each rock is turned, and every rock and landmark was lit as if it lay

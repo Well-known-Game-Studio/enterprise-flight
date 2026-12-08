@@ -16,7 +16,8 @@ SlonkScatter::ScatterChunk:
     10  the longest edge of a chunk that carries it, cm (SlonkScatter::CarriedEdge): it fades in, dithered the same way,
         over FadeInSec (slonk.Scatter.FadeInSec) from when its chunk was first drawn (ShownAt, its set's custom primitive
         data 0, on the hour's clock) if the chunk drawn there before was longer than that (FromEdge, its data 1) and so had
-        none of it: a plant a finer chunk brings, or any where nothing was drawn, fades in; one carried on does not.
+        none of it: a plant a finer chunk brings, or any where nothing was drawn, fades in; one carried on does not. The
+        age is told within half an hour either way, so the terrain sets FromEdge to 0 again once the fade is done.
 Two-sided foliage shading lets the sun through the leaves. The wind bends each plant from its root, along the lines
 of latitude (about the planet's axis, the instanced set's own up) so a stand sways one way, in slow gusts at its own phase, and the leaves and needles flutter on top;
 UPlanetTerrainComponent stops it beyond PlantWindDistanceCm. IceColor is set per planet by the terrain component.

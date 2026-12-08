@@ -469,10 +469,10 @@ private:
 	 *  children not all built yet), for the benchmark flights. */
 	int32 FlipsThisUpdate = 0;
 	int32 DetailDebt = 0;
-	/** The rocks' and plants' sets fading in (slonk.Scatter.FadeInSec), till when (FadeClock, unwrapped as the world's
-	 *  seconds): their shadows drawn again each frame meanwhile, as a still world caches them, and once more at the end.
-	 *  And the fade's length the materials were last given. */
-	TArray<TPair<TWeakObjectPtr<UStaticMeshComponent>, double>> Fading;
+	/** The rocks' and plants' sets fading in (slonk.Scatter.FadeInSec), each till its latest fade ends (FadeClock, unwrapped
+	 *  as the world's seconds): their shadows drawn again each frame meanwhile, as a still world caches them, and once more
+	 *  at the end, when the set is told it is done. And the fade's length the materials were last given. */
+	TMap<TWeakObjectPtr<UStaticMeshComponent>, double> Fading;
 	float FadeInSet = -1.f;
 	FTransform FadeLastXf;
 	/** This update's places chosen with nothing built to show there yet (GetChosenChunks). */
