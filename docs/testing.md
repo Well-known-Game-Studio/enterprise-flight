@@ -112,7 +112,10 @@ snow under the solvent's freezing point, sleet just over it and rain over that, 
 drops under a light world's gravity, acid's yellow ones, none of molten rock or without seas or a climate, rain drying
 aloft near boiling, ash under an ash storm and none in a dust storm; and what NS_Precip is given: drops for rain and
 flakes for snow, as many as the square root of the rate (at most the most), the ball ahead of a moving camera, and none
-by night or at a density of 0.
+by night or at a density of 0. `Slonk.Weather.Precip.Wetness`: the ground soaked by a downpour in a few minutes, by a
+steady rain in half an hour, more slowly by a drizzle, not at all by snow; half dry an hour after the rain in mild sun,
+sooner in hot air, slower under a deck and much slower frozen, dry after a day; the same in one step as in many; found
+soaked on arriving under rain.
 `Slonk.Weather.Fog.*` (Tests/SlonkFogTests.cpp) covers what hangs in the air about the player (Fog.h): the time of
 day's round (the hour angle rising with the clock; the night's fog none by day or in the evening, full by midnight and
 at dawn, thinning an hour after sunrise and gone three hours on; lingering where a winter's noon sun is low but gone by
@@ -275,7 +278,9 @@ kept. `ship weather here` prints the sky over the camera, its temperature, what 
 flakes held, the camera's speed). `ship weather goto rain|snow|storm [m up] [heading]` sets the ship that high over the
 land where the most of that kind falls on the day side, under the clouds' base. A thunderstorm's downpour (48,000
 drops) cost 0.4 ms of the GPU at 1600x900 and a snowfall (32,000 flakes) 0.34 ms, each at the same place on and off
-twice (`perf begin`/`perf end`).
+twice (`perf begin`/`perf end`). Under rain the ground about the camera is wetted and dries after it (the terrain
+material's Wetness: darker, glossier, puddled on the flat within some 15 km); `slonk.Weather.WetForce` (-1: as the rain
+has it) takes it as that wet (0 dry to 1 soaked) for comparing.
 
 **Fog.** What hangs in the air about the camera (M_PP_Fog, a post-process over the scene built by
 `tools/planet_materials/fog_material.py` over `unreal/Shaders/Fog.ush`) is switched by `slonk.Weather.Fog` (1; 0 none),

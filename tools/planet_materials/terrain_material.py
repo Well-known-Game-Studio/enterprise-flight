@@ -972,6 +972,33 @@ Rough = lerp(Rough, 0.8, linea * 0.5);
 Rough = lerp(Rough, 0.07, geoGloss);
 Rough = lerp(Rough, 0.35, seaIce);
 AO = lerp(1.0, texOrm.r, nearFade * (1.0 - water) * (1.0 - geoGloss));
+// The ground wet after rain (Wetness: UPlanetPrecipComponent's, 0 dry to 1 soaked, about the camera out to some WetReach
+// cm, fading past it): soil darkened as water fills it, rock less so, both glossier; and standing water on the flat in
+// the hollows of the 16 m noise once it is soaked, dark and mirror-smooth, the bump gone under it. None on the sea, on
+// snow or on glass; at 0 the ground is exactly as it was.
+// Standing water mirrors the sky over it (water's Fresnel, Schlick from 0.02; the clear sky's own light in the mirrored
+// direction from the sky view, greyed and dimmed under cloud as WetSky, the sun's share the clouds let through, falls).
+float3 wetSky = float3(0.0, 0.0, 0.0);
+if (Wetness > 0.0)
+{
+    float rainWet = Wetness * (1.0 - smoothstep(WetReach * 0.7, WetReach * 1.3, dist)) * (1.0 - water) * (1.0 - snowy) * (1.0 - geoGloss);
+    base *= lerp(1.0, lerp(0.45, 0.7, rocky), rainWet);
+    Rough = lerp(Rough, lerp(0.35, 0.25, rocky), rainWet);
+    float puddle = smoothstep(0.62, 0.72, val[0]) * wgt[0] * (1.0 - smoothstep(0.015, 0.05, slope)) * rainWet * smoothstep(0.6, 1.0, Wetness);
+    base = lerp(base, base * 0.3, puddle);
+    Rough = lerp(Rough, 0.03, puddle);
+    Nrm = normalize(lerp(Nrm, Nn, puddle));
+    if (puddle > 0.0)
+    {
+        float3 vw = normalize(CamVecWS);
+        float3 nw = normalize(VNWS);
+        float cosV = saturate(dot(vw, nw));
+        float fres = 0.02 + 0.98 * pow(1.0 - cosV, 5.0);
+        float3 skyR = MaterialExpressionSkyAtmosphereViewLuminance(Parameters, reflect(-vw, nw));
+        float3 skyG = dot(skyR, float3(0.2126, 0.7152, 0.0722)).xxx * 0.4;
+        wetSky = puddle * fres * lerp(skyG, skyR, saturate(WetSky));
+    }
+}
 
 float lowland = 1.0 - saturate(hN * ReliefCm / 250000.0);
 // The settlement points were found above the forest, which their clearings thin.
@@ -1084,6 +1111,7 @@ if (water < 0.5 && lit > 0.0)
 Emis = NightLightColor * (NightLightIntensity * city * night + 0.35 * paving * night + 1.5 * wayGlow * night) + float3(1.0, 0.28, 0.05) * (LavaEmissive * water * (0.6 + 0.8 * (fb0 + 0.5)));
 // The plankton's glow, stirred in the sea above, by night.
 if (plankton > 0.0) { Emis += PlanktonColor.rgb * (plankton * night); }
+Emis += wetSky;
 return base;
 """
 
@@ -1097,7 +1125,7 @@ INPUTS = ["Fn", "N", "LP", "UV0", "UV1", "UV2", "UV3", "UV4", "UV5", "UV6", "UV7
           "OceanColor", "ShallowColor", "LandColor", "LandColor2", "MountainColor", "IceColor", "NightLightColor",
           "OceanRoughness", "LandRoughness", "NightLightIntensity", "LavaEmissive", "SunDirection",
           "NoisePeriodCm", "ReliefCm", "OceanDepthCm", "TX", "TY", "TZ", "StreetGrid", "SettleWet", "SettleDensity", "WayStyle", "CliffAffinity", "CanopyShade", "CoverGain", "TreeLife", "Clearings", "SeaIce",
-          "PlanktonGlow", "PlanktonColor", "ShoalDensity", "ShipGroundPos", "ShipStir", "GeoKind", "GeoColor", "GeoColor2"]
+          "PlanktonGlow", "PlanktonColor", "ShoalDensity", "ShipGroundPos", "ShipStir", "GeoKind", "GeoColor", "GeoColor2", "Wetness", "WetReach", "WetSky", "CamVecWS", "VNWS"]
 
 
 def build():
@@ -1138,9 +1166,11 @@ def build():
             # 0: a sea with no plankton, no shoals and no ship stirring it, left exactly as it was.
             "PlanktonGlow": 0.0, "ShoalDensity": 0.0, "ShipStir": 0.0,
             # 0: no geology of its own, and the vertex's mark is the lineae's, as on every world near home.
-            "GeoKind": 0.0}
+            "GeoKind": 0.0,
+            # 0: dry ground, exactly as it was (rain wets it about the camera: UPlanetPrecipComponent).
+            "Wetness": 0.0, "WetReach": 1.5e6, "WetSky": 1.0}
     e = g.custom(CODE, INPUTS, "CMOT_Float3", "terrain layers, textures, bump, lights", extra_outputs=(("Nrm", "CMOT_Float3"), ("Rough", "CMOT_Float1"), ("Emis", "CMOT_Float3"), ("AO", "CMOT_Float1")))
-    for pin, src in [("Fn", fn), ("N", n), ("LP", vi), ("UV0", uv0), ("UV1", uv1), ("UV2", uv2), ("UV3", uv3), ("UV4", uv4), ("UV5", uv5), ("UV6", uv6), ("UV7", uv7), ("Col", col), ("OX", ox), ("OY", oy), ("OZ", oz), ("Cell", cell), ("ORX", orx), ("ORY", ory), ("ORZ", orz), ("Cam", cam), ("WP", wp), ("TX", tx), ("TY", ty), ("TZ", tz)]:
+    for pin, src in [("Fn", fn), ("N", n), ("LP", vi), ("UV0", uv0), ("UV1", uv1), ("UV2", uv2), ("UV3", uv3), ("UV4", uv4), ("UV5", uv5), ("UV6", uv6), ("UV7", uv7), ("Col", col), ("OX", ox), ("OY", oy), ("OZ", oz), ("Cell", cell), ("ORX", orx), ("ORY", ory), ("ORZ", orz), ("Cam", cam), ("WP", wp), ("TX", tx), ("TY", ty), ("TZ", tz), ("CamVecWS", g.node("CameraVectorWS")), ("VNWS", g.node("VertexNormalWS"))]:
         g.c(src, e, pin)
     wn = g.node("TextureObjectParameter", {"ParameterName": "WaterNR", "Texture": {"refPath": f"{TEX_FOLDER}/T_Water_NR.T_Water_NR"}})
     g.c(wn, e, "WaterNR")

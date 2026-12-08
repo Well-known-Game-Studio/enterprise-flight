@@ -35,6 +35,8 @@ public:
 	/** What falls over the camera, as last read, and the sky it was read from. */
 	const SlonkPrecip::FPrecip& GetPrecip() const { return Precip; }
 	const SlonkPrecip::FSkyOver& GetSky() const { return Sky; }
+	/** How wet the ground about the camera is (0 dry, 1 soaked), as the terrain draws it (StepWetness). */
+	float GetWetness() const { return Wetness; }
 	/** Lines for the readout (ship weather here): the sky over the camera, its temperature, what falls, what is drawn. */
 	FString Describe() const;
 
@@ -72,4 +74,8 @@ private:
 	FVector LastView = FVector::ZeroVector;
 	FVector CamVel = FVector::ZeroVector;
 	bool bHaveView = false;
+	/** How wet the ground about the camera is, and what the terrain was last given (-1: give it again). */
+	float Wetness = 0.f;
+	float WetShown = -1.f;
+	float WetSkyShown = -1.f;
 };

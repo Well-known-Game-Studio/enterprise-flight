@@ -284,4 +284,42 @@ bool FSlonkPrecipFxTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkPrecipWetnessTest, "Slonk.Weather.Precip.Wetness", SLONK_TEST_FLAGS)
+bool FSlonkPrecipWetnessTest::RunTest(const FString& Parameters)
+{
+	using namespace SlonkPrecip;
+	FPrecip Rain;
+	Rain.MmPerHour = 4.f;
+	FPrecip Down;
+	Down.MmPerHour = 30.f;
+	FPrecip Drizzle;
+	Drizzle.MmPerHour = 0.3f;
+	FPrecip Snow;
+	Snow.MmPerHour = 2.f;
+	Snow.Frozen = 1.f;
+	const FPrecip None;
+	// Wetted: a downpour soaks the dry ground within minutes, a steady rain within half an hour, a drizzle more slowly.
+	auto After = [](float W, const FPrecip& P, double TempN, double Shade, double Sec)
+	{
+		for (double T = 0.0; T < Sec; T += 1.0) { W = StepWetness(W, P, TempN, Shade, 1.0); }
+		return W;
+	};
+	TestTrue(TEXT("a downpour soaks the ground in a few minutes"), After(0.f, Down, 0.3, 1.0, 300.0) > 0.95f && After(0.f, Down, 0.3, 1.0, 30.0) < 0.5f);
+	TestTrue(TEXT("a steady rain in half an hour"), After(0.f, Rain, 0.3, 1.0, 1800.0) > 0.95f && After(0.f, Rain, 0.3, 1.0, 300.0) < 0.5f);
+	TestTrue(TEXT("a drizzle more slowly"), After(0.f, Drizzle, 0.3, 1.0, 1800.0) < After(0.f, Rain, 0.3, 1.0, 1800.0));
+	TestTrue(TEXT("snow does not wet it"), After(0.f, Snow, -0.05, 1.0, 1800.0) == 0.f);
+	// Dried once it stops: over hours in mild air, quicker in heat and sun, slower under a deck and frozen.
+	const float Mild = After(1.f, None, 0.3, 0.0, 3600.0);
+	TestTrue(FString::Printf(TEXT("half dry or so an hour after the rain in mild sun (%.2f)"), Mild), Mild > 0.3f && Mild < 0.8f);
+	TestTrue(TEXT("dry in hot air sooner"), After(1.f, None, 0.7, 0.0, 3600.0) < Mild);
+	TestTrue(TEXT("slower under a deck"), After(1.f, None, 0.3, 1.0, 3600.0) > Mild);
+	TestTrue(TEXT("much slower frozen"), After(1.f, None, -0.1, 0.0, 3600.0) > 0.9f);
+	TestTrue(TEXT("dry after a day"), After(1.f, None, 0.3, 0.0, 86400.0) < 0.01f);
+	// The same however the time is cut.
+	TestTrue(TEXT("the same in one step as in many"), FMath::IsNearlyEqual(StepWetness(0.f, Rain, 0.3, 1.0, 600.0), After(0.f, Rain, 0.3, 1.0, 600.0), 1.0e-3f));
+	// Arriving somewhere: soaked under rain, dry without, snow none.
+	TestTrue(TEXT("found soaked under rain, dry without"), WetnessFor(Rain) == 1.f && WetnessFor(None) == 0.f && WetnessFor(Snow) == 0.f);
+	return true;
+}
+
 #endif

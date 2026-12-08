@@ -252,3 +252,25 @@ FString SlonkPrecip::Describe(const FPrecip& P)
 	if (P.Virga > 0.f) { S += FString::Printf(TEXT(", %.0f%% dries aloft"), P.Virga * 100.f); }
 	return S;
 }
+
+float SlonkPrecip::StepWetness(float Wet, const FPrecip& P, double TempN, double Shade, double DtSec)
+{
+	const double W = FMath::Clamp((double)Wet, 0.0, 1.0);
+	const double Dt = FMath::Max(DtSec, 0.0);
+	const double Liquid = (double)P.MmPerHour * (1.0 - FMath::Clamp((double)P.Frozen, 0.0, 1.0));
+	if (Liquid > 0.05)
+	{
+		// Its first half millimetre or so wets the ground through (an e-fold of 0.6 mm).
+		return (float)(W + (1.0 - W) * (1.0 - FMath::Exp(-Liquid * Dt / (0.6 * 3600.0))));
+	}
+	// Dried over an hour and a half in mild air: twice as fast in a desert's heat, more slowly under a deck, ten times as
+	// slowly frozen.
+	double Tau = 1.5 * 3600.0 * (1.0 + 1.5 * FMath::Clamp(Shade, 0.0, 1.0)) / (1.0 + 2.0 * FMath::Max(TempN - 0.3, 0.0));
+	if (TempN < 0.0) { Tau *= 10.0; }
+	return (float)(W * FMath::Exp(-Dt / Tau));
+}
+
+float SlonkPrecip::WetnessFor(const FPrecip& P)
+{
+	return P.MmPerHour * (1.f - FMath::Clamp(P.Frozen, 0.f, 1.f)) > 0.2f ? 1.f : 0.f;
+}

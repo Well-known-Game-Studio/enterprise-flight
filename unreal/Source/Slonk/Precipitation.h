@@ -184,6 +184,14 @@ namespace SlonkPrecip
 	 *  dimmer under cloud, to two fifths under a deck, and less seen as the light goes. */
 	SLONK_API FPrecipFx FxFor(const FPrecip& P, const FPrecipView& V);
 
+	/** How wet the ground is (0 dry, 1 soaked: dark, glossy, puddled on the flat), stepped over DtSec of the game's clock
+	 *  under what falls (P): soaked by its first half millimetre or so of rain (a downpour in a minute or two, a steady
+	 *  rain in half an hour, a drizzle in hours); dried once it stops over an hour and a half, the quicker the hotter its air (TempN), the
+	 *  slower under a deck (Shade) and much slower frozen; snow and sleet's frozen share do not wet it (snow lies). */
+	SLONK_API float StepWetness(float Wet, const FPrecip& P, double TempN, double Shade, double DtSec);
+	/** Where the ground stands under what falls now, as found on arriving somewhere new: soaked under rain, else dry. */
+	SLONK_API float WetnessFor(const FPrecip& P);
+
 	/** One line for the readout: what falls and how hard ("steady rain 2.1 mm/h, sleet 30%", "none"). */
 	SLONK_API FString Describe(const FPrecip& P);
 	SLONK_API const TCHAR* RegimeName(ERegime R);
