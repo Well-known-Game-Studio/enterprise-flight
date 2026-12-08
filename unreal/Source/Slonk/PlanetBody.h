@@ -473,6 +473,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> AtmosphereMaterial;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> RingMaterial;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> AuroraMaterial;
+	/** The auroras seen from inside the top of their layer (M_PlanetAuroraSky): from the ground, or among them. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> AuroraSkyMaterial;
 
 	UFUNCTION(BlueprintPure, Category = "Planet")
 	double GetRadiusCm() const;
@@ -906,6 +908,10 @@ private:
 	/** The auroras (Aurora.h): resolved with the appearance from the world's field, its star and its distance from it. */
 	FAuroraSpec Aurora;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> AuroraMID;
+	/** The auroras from inside (AuroraSkyMaterial): the mesh wears it while the camera is inside its sphere, which
+	 *  M_PlanetAurora (drawn from outside, one-sided) would leave empty. */
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> AuroraSkyMID;
+	bool bAuroraFromInside = false;
 	/** The radiance of a sunlit cloud top under the scene's sun (ApplyMaterials), which the ovals' brightness is set by. */
 	float AuroraSunlit = 7.f;
 	/** Debug: a substorm kicked off at this game time, of this strength (KickSubstormForDebug); before any, -1. */

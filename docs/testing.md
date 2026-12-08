@@ -300,6 +300,18 @@ its light on the land (a point light, no shadows), the cloud's base lit from wit
 that far off, that many degrees right of the camera's heading (in any sky, for filming); `ship weather goto storm 25
 across night` finds a thunderstorm on the night side. A flash lasts a few frames: film it with `r.DumpingMovie 12`.
 
+**Auroras from the ground.** From inside the top of the auroras' layer (from the ground under them, or a craft among them)
+the aurora mesh wears M_PlanetAuroraSky (`tools/planet_materials/aurora_sky_material.py` over `unreal/Shaders/Aurora.ush`)
+in place of M_PlanetAurora: the same ovals, traced along the field, their arcs drawn as thin curtains carrying the arcs'
+power (folded, curled, combed into rays that meet overhead at the magnetic zenith), fogged by the volumetric clouds in
+front of them. `slonk.Aurora.SkyGain` (1) sets how bright they are from there beside the view from orbit. `ship aurora
+ground [km] [pole|along|equator] [m] [cloudy]` sets the ship on the night side that far toward the equator from the
+oval's middle near magnetic midnight (150 km: its curtains hang toward the pole; 0: under them), m up (30), looking
+toward the pole, along the oval or away, where the sky is clearest (cloudy: nearest half covered); then `camera orbit 0
+25 0.3` looks up at them, `camera orbit 0 75 0.3` overhead. `ship aurora storm` brightens them. With curtains across
+most of the view they cost 0.47 ms of the GPU at 1600x900 (the same place on and off twice); away from the ovals, or by
+day, a pixel gives up after three points.
+
 **Holes in the ground.** `tools/perf/ground_holes.py` checks a capture's frames for holes in the land: frames where the sky
 shows through the ground for a frame or a few. Run it in Blender:
 `blender -b --python-exit-code 1 -P tools/perf/ground_holes.py -- <frames dir> <first> <last> <out.csv>`. The frames are

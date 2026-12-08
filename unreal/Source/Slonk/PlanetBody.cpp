@@ -77,6 +77,9 @@ static TAutoConsoleVariable<int32> CVarLandCacheMB(TEXT("slonk.Land.CacheMB"), 5
 	TEXT("How much of the worlds' worn land to keep on the disk, MB (Saved/LandCache, about 5 MB a world at 512 cells, so about 100 worlds; the longest unvisited let go of past it), or none (0: every model made again on each visit)"));
 static TAutoConsoleVariable<float> CVarAuroraGain(TEXT("slonk.Aurora.Gain"), 0.12f,
 	TEXT("How bright the auroras glow, as a share of a sunlit cloud top's radiance (a look straight down through an Earth's quiet arc gives about a fifth of it, the limb more)"));
+// From the ground the arcs are thin curtains carrying the same power (Aurora.ush), much brighter where one is seen edge-on.
+static TAutoConsoleVariable<float> CVarAuroraSkyGain(TEXT("slonk.Aurora.SkyGain"), 1.f,
+	TEXT("How bright the auroras glow seen from inside the top of their layer (from the ground under them), times slonk.Aurora.Gain's"));
 
 const FName APlanetBody::StarTag(TEXT("Star"));
 TWeakObjectPtr<const AActor> APlanetBody::AwaitedView;
@@ -205,6 +208,7 @@ APlanetBody::APlanetBody()
 	AtmosphereMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_PlanetAtmosphere.M_PlanetAtmosphere")));
 	RingMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_PlanetRings.M_PlanetRings")));
 	AuroraMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_PlanetAurora.M_PlanetAurora")));
+	AuroraSkyMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_PlanetAuroraSky.M_PlanetAuroraSky")));
 	TerrainMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_PlanetTerrain.M_PlanetTerrain")));
 	RingRockMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(SlonkMaterials::AsteroidPath));
 }
@@ -1148,16 +1152,27 @@ void APlanetBody::ApplyMaterials()
 			if (UMaterialInterface* Mat = AuroraMaterial.LoadSynchronous()) { AuroraMID = UMaterialInstanceDynamic::Create(Mat, this); }
 			else { UE_LOG(LogTemp, Warning, TEXT("%s: no aurora material (%s): no auroras drawn"), *GetDisplayName(), *AuroraMaterial.ToString()); }
 		}
+		// The view from inside (from the ground under them): without its material, none from there.
+		if (!AuroraSkyMID)
+		{
+			if (UMaterialInterface* Mat = AuroraSkyMaterial.LoadSynchronous()) { AuroraSkyMID = UMaterialInstanceDynamic::Create(Mat, this); }
+			else { UE_LOG(LogTemp, Warning, TEXT("%s: no aurora material for the view from inside (%s): none seen from the ground"), *GetDisplayName(), *AuroraSkyMaterial.ToString()); }
+		}
 		if (AuroraMID)
 		{
-			if (AuroraMesh->GetMaterial(0) != AuroraMID) { AuroraMesh->SetMaterial(0, AuroraMID); }
+			UMaterialInstanceDynamic* Shown = bAuroraFromInside && AuroraSkyMID ? AuroraSkyMID.Get() : AuroraMID.Get();
+			if (AuroraMesh->GetMaterial(0) != Shown) { AuroraMesh->SetMaterial(0, Shown); }
 			const double R = GetRadiusCm();
-			AuroraMID->SetScalarParameterValue(TEXT("AuroraRadius"), (float)R);
-			AuroraMID->SetScalarParameterValue(TEXT("AuroraBottom"), (float)(R + Aurora.BottomKm * 1.0e5));
-			AuroraMID->SetScalarParameterValue(TEXT("AuroraTop"), (float)(R + Aurora.TopKm * 1.0e5));
-			AuroraMID->SetVectorParameterValue(TEXT("AuroraLow"), Aurora.Low);
-			AuroraMID->SetVectorParameterValue(TEXT("AuroraMain"), Aurora.Main);
-			AuroraMID->SetVectorParameterValue(TEXT("AuroraHigh"), Aurora.High);
+			for (UMaterialInstanceDynamic* MID : { AuroraMID.Get(), AuroraSkyMID.Get() })
+			{
+				if (!MID) { continue; }
+				MID->SetScalarParameterValue(TEXT("AuroraRadius"), (float)R);
+				MID->SetScalarParameterValue(TEXT("AuroraBottom"), (float)(R + Aurora.BottomKm * 1.0e5));
+				MID->SetScalarParameterValue(TEXT("AuroraTop"), (float)(R + Aurora.TopKm * 1.0e5));
+				MID->SetVectorParameterValue(TEXT("AuroraLow"), Aurora.Low);
+				MID->SetVectorParameterValue(TEXT("AuroraMain"), Aurora.Main);
+				MID->SetVectorParameterValue(TEXT("AuroraHigh"), Aurora.High);
+			}
 		}
 	}
 	UpdateSunDirectionParams();
@@ -1323,8 +1338,23 @@ void APlanetBody::UpdateAurora(float DeltaTime)
 	const bool bShow = ShowsAurora() && !bBeyondHorizon;
 	if (AuroraMesh->IsVisible() != bShow) { AuroraMesh->SetVisibility(bShow); }
 	// (Kept moving out of sight too while a view from close by is awaited: a wormhole's far stage draws it from there.)
-	FVector Awaited;
+	FVector Awaited = FVector::ZeroVector;
 	if (!bShow && !(ShowsAurora() && AwaitedViewFor(Awaited))) { return; }
+	// Seen from inside the top of their layer (from the ground under them), with the material that draws them from there;
+	// a km either side of it before changing over, so a camera on the sphere does not flick between the two. (From the
+	// awaited view's place while it is awaited.)
+	FVector ViewLoc = Awaited; FRotator ViewRot;
+	const APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+	if (PC && bShow) { PC->GetPlayerViewPoint(ViewLoc, ViewRot); }
+	if (PC || !bShow)
+	{
+		const double TopCm = GetRadiusCm() + Aurora.TopKm * 1.0e5;
+		const double FromCentre = FVector::Dist(ViewLoc, GetActorLocation());
+		const bool bInside = bAuroraFromInside ? FromCentre < TopCm + 1.0e5 : FromCentre < TopCm - 1.0e5;
+		bAuroraFromInside = bInside;
+	}
+	UMaterialInstanceDynamic* Shown = bAuroraFromInside && AuroraSkyMID ? AuroraSkyMID.Get() : AuroraMID.Get();
+	if (AuroraMesh->GetMaterial(0) != Shown) { AuroraMesh->SetMaterial(0, Shown); }
 	const FAuroraNow N = GetAuroraNow();
 	// The folds and the rays move with the clock, but at no more than 30 times real time: at the clock's fastest they
 	// would turn to flicker (the ovals and the substorms keep the clock's own time).
@@ -1333,15 +1363,21 @@ void APlanetBody::UpdateAurora(float DeltaTime)
 	for (int32 i = 0; i < 7; ++i) { AuroraPhase[i] = FMath::Fmod(AuroraPhase[i] + Rates[i] * Dt, 2.0 * PI); }
 	const FVector Axis = GetMagneticAxisWorld();
 	const FVector Off = GetActorTransform().TransformVectorNoScale(Aurora.Field.Offset) * GetRadiusCm();
-	AuroraMID->SetVectorParameterValue(TEXT("AuroraAxis"), FLinearColor(Axis.X, Axis.Y, Axis.Z, 0.f));
-	AuroraMID->SetVectorParameterValue(TEXT("AuroraOffset"), FLinearColor(Off.X, Off.Y, Off.Z, 0.f));
-	AuroraMID->SetVectorParameterValue(TEXT("SunDirection"), FLinearColor(CachedStarDirection.X, CachedStarDirection.Y, CachedStarDirection.Z, 0.f));
-	AuroraMID->SetVectorParameterValue(TEXT("AuroraOvalA"), FLinearColor(N.ColatDay, N.ColatNight, N.WidthDay, 0.f));
-	AuroraMID->SetVectorParameterValue(TEXT("AuroraOvalB"), FLinearColor(N.WidthNight, N.Brightness * AuroraSunlit * CVarAuroraGain.GetValueOnGameThread(), N.Substorm, 0.f));
-	AuroraMID->SetScalarParameterValue(TEXT("AuroraSubstormAge"), N.SubstormAge);
-	AuroraMID->SetVectorParameterValue(TEXT("AuroraPhaseA"), FLinearColor((float)AuroraPhase[0], (float)AuroraPhase[1], (float)AuroraPhase[2], 0.f));
-	AuroraMID->SetVectorParameterValue(TEXT("AuroraPhaseB"), FLinearColor((float)AuroraPhase[3], (float)AuroraPhase[4], (float)AuroraPhase[5], 0.f));
-	AuroraMID->SetScalarParameterValue(TEXT("AuroraPhaseC"), (float)AuroraPhase[6]);
+	const float Bright = N.Brightness * AuroraSunlit * CVarAuroraGain.GetValueOnGameThread();
+	for (UMaterialInstanceDynamic* MID : { AuroraMID.Get(), AuroraSkyMID.Get() })
+	{
+		if (!MID) { continue; }
+		MID->SetVectorParameterValue(TEXT("AuroraAxis"), FLinearColor(Axis.X, Axis.Y, Axis.Z, 0.f));
+		MID->SetVectorParameterValue(TEXT("AuroraOffset"), FLinearColor(Off.X, Off.Y, Off.Z, 0.f));
+		MID->SetVectorParameterValue(TEXT("SunDirection"), FLinearColor(CachedStarDirection.X, CachedStarDirection.Y, CachedStarDirection.Z, 0.f));
+		MID->SetVectorParameterValue(TEXT("AuroraOvalA"), FLinearColor(N.ColatDay, N.ColatNight, N.WidthDay, 0.f));
+		// (From the ground, as bright as slonk.Aurora.SkyGain has it beside the view from orbit.)
+		MID->SetVectorParameterValue(TEXT("AuroraOvalB"), FLinearColor(N.WidthNight, MID == AuroraSkyMID ? Bright * CVarAuroraSkyGain.GetValueOnGameThread() : Bright, N.Substorm, 0.f));
+		MID->SetScalarParameterValue(TEXT("AuroraSubstormAge"), N.SubstormAge);
+		MID->SetVectorParameterValue(TEXT("AuroraPhaseA"), FLinearColor((float)AuroraPhase[0], (float)AuroraPhase[1], (float)AuroraPhase[2], 0.f));
+		MID->SetVectorParameterValue(TEXT("AuroraPhaseB"), FLinearColor((float)AuroraPhase[3], (float)AuroraPhase[4], (float)AuroraPhase[5], 0.f));
+		MID->SetScalarParameterValue(TEXT("AuroraPhaseC"), (float)AuroraPhase[6]);
+	}
 }
 
 FPlanetCirculation APlanetBody::GetCirculation() const
@@ -2861,8 +2897,8 @@ void APlanetBody::TickView(float DeltaTime)
 		{
 			if (Fauna) { Fauna->Suspend(); }
 			if (Precip) { Precip->Suspend(); }
-		if (Fog) { Fog->Suspend(); }
-		if (Lightning) { Lightning->Suspend(); }
+			if (Fog) { Fog->Suspend(); }
+			if (Lightning) { Lightning->Suspend(); }
 		}
 	}
 	// Out of sight, but about to be seen from close by through a wormhole: its ground made for that view, hidden (the whole

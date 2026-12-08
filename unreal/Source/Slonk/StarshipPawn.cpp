@@ -2330,6 +2330,7 @@ void AStarshipPawn::ProcessDebugCommand()
 		// aurora storm [0..1]: a substorm breaking out now.
 		// aurora goto [km] [degrees off]: that far from the night side's oval at magnetic midnight (over the pole turned from
 		//   the star), looking at it from that far off its vertical, from the equator's side.
+		// aurora ground [km] [pole|along|equator] [m] [cloudy]: on the ground under the night side's oval (below).
 		APlanetBody* Planet = nullptr;
 		if (AStarshipHUD* H = PlayerHUD())
 		{
@@ -2405,6 +2406,59 @@ void AStarshipPawn::ProcessDebugCommand()
 				FreeLookAngles = FVector2D::ZeroVector;
 				UE_LOG(LogTemp, Log, TEXT("Aurora goto: %.0f km from %s's oval at magnetic midnight, %.0f degrees magnetic latitude, %.0f degrees off its vertical; the sun %.0f degrees below its horizon"),
 					Far / 1.0e5, *Planet->GetDisplayName(), 90.0 - FMath::RadiansToDegrees(C), FMath::RadiansToDegrees(Off), SunBelowDeg);
+			}
+		}
+		else if (Sub == TEXT("ground"))
+		{
+			// aurora ground [km] [pole|along|equator] [m] [cloudy]: down on the night side, that far toward the equator from
+			// the oval's middle at magnetic midnight (150 km by default, so its curtains hang in the sky toward the pole; 0
+			// under them), m over the ground (30 by default), looking toward the pole, along the oval or away. Of the places
+			// within three hours of midnight there with the sun 12 degrees under the horizon or more, the one with the
+			// clearest sky (cloudy: the one nearest half covered, to see the clouds hide them).
+			const FAuroraNow N = Planet->GetAuroraNow();
+			if (!Planet->GetAurora().bOn || !Planet->Terrain) { UE_LOG(LogTemp, Log, TEXT("Aurora ground: %s has none, or no ground: %s"), *Planet->GetDisplayName(), *SlonkAurora::Describe(Planet->GetAurora(), Now)); }
+			else
+			{
+				const FVector Sun = Planet->GetStarDirection();
+				FVector Pole = Planet->GetMagneticAxisWorld();
+				if (FVector::DotProduct(Pole, Sun) > 0.0) { Pole = -Pole; }
+				FVector Midnight = -Sun - Pole * FVector::DotProduct(-Sun, Pole);
+				Midnight = Midnight.IsNearlyZero() ? FVector::CrossProduct(Pole, FVector::UpVector).GetSafeNormal() : Midnight.GetSafeNormal();
+				const FVector East = FVector::CrossProduct(Pole, Midnight);
+				const double R = Planet->GetRadiusCm();
+				const double C = N.ColatNight + (double)Arg(2, 150.f) * 1.0e5 / R;
+				const FVector Centre = Planet->GetActorLocation();
+				FVector Best = FVector::ZeroVector;
+				float BestClear = -1.f, BestSunUp = 0.f, BestCover = 0.f;
+				const bool bCloudy = ArgStr(5) == TEXT("cloudy");
+				for (int32 k = -9; k <= 9; ++k)
+				{
+					const double A = FMath::DegreesToRadians(5.0 * k);
+					const FVector From = (Pole * FMath::Cos(C) + (Midnight * FMath::Cos(A) + East * FMath::Sin(A)) * FMath::Sin(C)).GetSafeNormal();
+					const FVector Up = (Planet->GetMagneticCentreWorld() + From * R - Centre).GetSafeNormal();
+					const float SunUp = (float)FVector::DotProduct(Up, Sun);
+					if (SunUp > -0.21f) { continue; }
+					// (A little the nearer midnight among equals.)
+					const float Cover = Planet->SkyOver(Centre + Up * R).Cover;
+					const float Clear = (bCloudy ? 1.f - FMath::Abs(Cover - 0.55f) : 1.f - Cover) - 0.002f * FMath::Abs(k);
+					if (Clear > BestClear) { BestClear = Clear; Best = Up; BestSunUp = SunUp; BestCover = Cover; }
+				}
+				if (Best.IsNearlyZero()) { UE_LOG(LogTemp, Log, TEXT("Aurora ground: no night under %s's oval near magnetic midnight now"), *Planet->GetDisplayName()); }
+				else
+				{
+					const FVector Local = Planet->Terrain->GetComponentTransform().InverseTransformVectorNoScale(Best).GetSafeNormal();
+					UE_LOG(LogTemp, Log, TEXT("Aurora ground: %.0f km toward the equator from %s's oval near magnetic midnight, %.0f degrees magnetic latitude; the sun %.0f degrees below the horizon, the sky %.0f%% covered"),
+						Arg(2, 150.f), *Planet->GetDisplayName(), 90.0 - FMath::RadiansToDegrees(C), FMath::RadiansToDegrees(FMath::Asin(-BestSunUp)), 100.f * BestCover);
+					if (Movement) { Movement->GroundBody = Planet; }
+					DebugCommand = FString::Printf(TEXT("terrain goto dir:%.6f,%.6f,%.6f %.0f across"), Local.X, Local.Y, Local.Z, Arg(4, 30.f));
+					ProcessDebugCommand();
+					// Then facing the way asked, level.
+					const FVector Up = (GetActorLocation() - Planet->GetActorLocation()).GetSafeNormal();
+					const FVector ToPole = (Pole - Up * FVector::DotProduct(Pole, Up)).GetSafeNormal();
+					const FString Way = ArgStr(3);
+					const FVector Fwd = Way == TEXT("along") ? FVector::CrossProduct(Up, ToPole) : (Way == TEXT("equator") ? -ToPole : ToPole);
+					if (!Fwd.IsNearlyZero()) { SetActorRotation(FRotationMatrix::MakeFromXZ(Fwd, Up).ToQuat(), ETeleportType::TeleportPhysics); }
+				}
 			}
 		}
 		if (Planet)
