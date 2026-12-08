@@ -5,6 +5,7 @@
 #include "Engine/DirectionalLight.h"
 #include "Engine/World.h"
 #include "GameClock.h"
+#include "LightningComponent.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
@@ -231,7 +232,12 @@ void UPlanetFogComponent::UpdateView(const APlayerController* PC, const FVector&
 	Ease(Shown.VeilExt, Fog.VeilExt);
 	EaseColor(Shown.Glow, Fog.Glow);
 	bShownSet = true;
-	if (Shown.FogExt < 1.0e-6f && Shown.VeilExt < 1.0e-6f)
+	// A lightning flash close by lights the cloud's base and the veil (the planet's lightning, updated before this).
+	FVector GlowWorld = FVector::ZeroVector;
+	FLinearColor GlowLum = FLinearColor::Black;
+	float GlowReachM = 2000.f;
+	const bool bGlow = Planet->Lightning && Planet->Lightning->GetGlow(GlowWorld, GlowLum, GlowReachM);
+	if (Shown.FogExt < 1.0e-6f && Shown.VeilExt < 1.0e-6f && !bGlow)
 	{
 		Why = TEXT("nothing hangs here");
 		Show(false);
@@ -272,6 +278,13 @@ void UPlanetFogComponent::UpdateView(const APlayerController* PC, const FVector&
 	MID->SetScalarParameterValue(TEXT("Glint"), (float)(0.5 * (1.0 - Shade)));
 	MID->SetScalarParameterValue(TEXT("Shade"), (float)Shade);
 	MID->SetVectorParameterValue(TEXT("Glow"), Glow);
+	MID->SetScalarParameterValue(TEXT("CloudBase"), Planet->Style.CloudBaseKm * 1000.f);
+	{
+		const FVector Rel = (GlowWorld - ViewLocationWorld) / 100.0;
+		MID->SetVectorParameterValue(TEXT("GlowPos"), FLinearColor((float)Rel.X, (float)Rel.Y, (float)Rel.Z, 0.f));
+		MID->SetVectorParameterValue(TEXT("GlowLum"), bGlow ? GlowLum : FLinearColor::Black);
+		MID->SetScalarParameterValue(TEXT("GlowReach"), GlowReachM);
+	}
 	// The fog's top's swells lie on the world (its own frame) and drift at half the wind near the ground.
 	{
 		const FTransform& TT = Planet->Terrain->GetComponentTransform();

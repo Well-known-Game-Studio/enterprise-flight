@@ -9,6 +9,7 @@
 #include "PlanetBody.h"
 #include "PrecipComponent.h"
 #include "FogComponent.h"
+#include "LightningComponent.h"
 #include "Camera/CameraActor.h"
 #include "PlanetTerrainComponent.h"
 #include "LandModel.h"
@@ -2119,6 +2120,7 @@ void AStarshipPawn::ProcessDebugCommand()
 			// And what hangs in the air about it (the fog, the veil of what falls: slonk.Weather.FogForce for filming).
 			FString S = Planet->Precip ? Planet->Precip->Describe() : FString(TEXT("nothing falls on this world"));
 			if (Planet->Fog) { S += TEXT("\n") + Planet->Fog->Describe(); }
+			if (Planet->Lightning) { S += TEXT("\n") + Planet->Lightning->Describe(); }
 			UE_LOG(LogTemp, Log, TEXT("Weather here on %s: %s"), *Planet->GetDisplayName(), *S.Replace(TEXT("\n"), TEXT("; ")));
 			ScreenMessage(S, FColor::Cyan);
 		}
@@ -2132,6 +2134,31 @@ void AStarshipPawn::ProcessDebugCommand()
 			{
 				Planet->SetStormsForDebug((uint8)K + 1);
 				UE_LOG(LogTemp, Log, TEXT("Weather: %s's storms now %s %.2f"), *Planet->GetDisplayName(), SlonkWeather::StormName(Planet->GetStormKind()), Planet->GetStormAmount());
+			}
+		}
+		else if (ArgStr(1) == TEXT("flash"))
+		{
+			// weather flash [km] [degrees] [ground|cloud]: a lightning flash now, that far off along the ground (3 km), that
+			// many degrees right of where the camera looks (0), to the ground (the default) or within the cloud: for filming
+			// and checking (it is drawn in any sky).
+			const FString How = ArgStr(4);
+			const SlonkLightning::EFlashKind Kind = How == TEXT("cloud") ? SlonkLightning::EFlashKind::InCloud : SlonkLightning::EFlashKind::ToGround;
+			if (Planet->Lightning)
+			{
+				// The camera's heading as a bearing from north (north toward the spin axis's pole, east across it, as the
+				// lightning lays its flashes out).
+				FVector ViewLoc = GetActorLocation();
+				FRotator ViewRot = GetActorRotation();
+				if (const APlayerController* ViewPC = Cast<APlayerController>(GetController())) { ViewPC->GetPlayerViewPoint(ViewLoc, ViewRot); }
+				const FVector Up = (ViewLoc - Planet->GetActorLocation()).GetSafeNormal();
+				const FVector Axis = Planet->GetActorUpVector();
+				FVector North = Axis - Up * FVector::DotProduct(Axis, Up);
+				North = North.IsNearlyZero() ? FVector::CrossProduct(Up, FVector::RightVector).GetSafeNormal() : North.GetSafeNormal();
+				const FVector East = FVector::CrossProduct(North, Up);
+				const FVector Fwd = ViewRot.Vector();
+				const float Heading = (float)FMath::Atan2(FVector::DotProduct(Fwd, East), FVector::DotProduct(Fwd, North));
+				Planet->Lightning->Force(Arg(2, 3.f) * 1000.f, Heading + FMath::DegreesToRadians(Arg(3, 0.f)), Kind);
+				UE_LOG(LogTemp, Log, TEXT("Weather flash: %s %.1f km off at %.0f degrees"), Kind == SlonkLightning::EFlashKind::InCloud ? TEXT("within the cloud") : TEXT("to the ground"), Arg(2, 3.f), Arg(3, 0.f));
 			}
 		}
 		else if (ArgStr(1) == TEXT("goto") && (ArgStr(2) == TEXT("fog") || ArgStr(2) == TEXT("seafog")))
@@ -2195,7 +2222,8 @@ void AStarshipPawn::ProcessDebugCommand()
 			// sun 20 degrees up or more), that high over the ground, looking along the heading terrain goto takes (across
 			// the sun by default): rain where the air on the ground is over its freezing point, snow where it is under,
 			// a thunderstorm's heart; on ground 300 m under the clouds' base at least (a mountain in the cloud is a
-			// whiteout). Looked for every 3 degrees from 66 degrees south to 66 north (78 for snow).
+			// whiteout). Looked for every 3 degrees from 66 degrees south to 66 north (78 for snow). A storm on the night side with
+			// night after the heading.
 			const FString Kind = ArgStr(2);
 			const FTransform& TT = Planet->Terrain ? Planet->Terrain->GetComponentTransform() : Planet->GetActorTransform();
 			const FPlanetTerrainParams* TP = Planet->Terrain ? &Planet->Terrain->GetParams() : nullptr;
@@ -2205,6 +2233,8 @@ void AStarshipPawn::ProcessDebugCommand()
 			int32 Looked = 0;
 			const double Reach = Kind == TEXT("snow") ? 78.0 : 66.0;
 			const double UnderBaseCm = (double)Planet->Style.CloudBaseKm * 1.0e5 - 3.0e4;
+			// (A storm by night when asked: weather goto storm 25 across night.)
+			const bool bNight = Kind == TEXT("storm") && ArgStr(5) == TEXT("night");
 			for (double Lat = -Reach; TP && Lat <= Reach; Lat += 3.0)
 			{
 				for (double Lon = -180.0; Lon < 180.0; Lon += 3.0 / FMath::Max(FMath::Cos(FMath::DegreesToRadians(Lat)), 0.2))
@@ -2212,7 +2242,8 @@ void AStarshipPawn::ProcessDebugCommand()
 					const double La = FMath::DegreesToRadians(Lat), Lo = FMath::DegreesToRadians(Lon);
 					const FVector Dir(FMath::Cos(La) * FMath::Cos(Lo), FMath::Cos(La) * FMath::Sin(Lo), FMath::Sin(La));
 					const FVector World = TT.TransformPositionNoScale(Dir * Planet->GetRadiusCm());
-					if (FVector::DotProduct((World - Planet->GetActorLocation()).GetSafeNormal(), Sun) < 0.34) { continue; }
+					const double SunUpHere = FVector::DotProduct((World - Planet->GetActorLocation()).GetSafeNormal(), Sun);
+					if (bNight ? SunUpHere > -0.2 : SunUpHere < 0.34) { continue; }
 					const SlonkPrecip::FSkyOver Sky = Planet->SkyOver(World);
 					const float Deck = FMath::SmoothStep(0.9f, 0.99f, Sky.Cover) * Sky.Sheet * (0.15f + 3.85f * FMath::SmoothStep(0.7f, 0.95f, Sky.Masses));
 					const float Thunder = Sky.Kind == EStormKind::Thunder ? Sky.Storm : 0.f;

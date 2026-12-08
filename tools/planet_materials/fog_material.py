@@ -5,7 +5,8 @@ Each pixel's ray, from the camera to the scene's depth (the sky's held to 300 km
 the sea-level sphere (the fog and the veil, each even up to near its top and thinning to nothing across it), round the
 world's curve; what they take of the scene is put back as their own light: the sun at the camera through the air (the
 sky atmosphere's SkyAtmosphereLightIlluminance there), a share of it thrown forward about the sun, and the clear sky's own
-light about the camera (its sky view looked up overhead, and four ways at 20 and 3 degrees up), their glow.
+light about the camera (its sky view looked up overhead, and four ways at 20 and 3 degrees up), their glow, and a
+lightning flash's light on the cloud's base about it and on the veil near it.
 
 Run with the editor open and no play session:  python3 tools/planet_materials/fog_material.py
 """
@@ -32,15 +33,17 @@ for (int K = 0; K < 4; ++K)
 }
 Sky /= 9.0;
 return SlonkFogPP(SC, SD, -CamVec, View.ViewForward, Up, Alt, Radius, Start, Fade, FogExt, FogTop, FogSoft, VeilExt, VeilTop, VeilSoft,
-    VeilReach, FogColor, VeilColor, SunE, SunDir, Sky, Shade, DeckTint, Glint, Glow, CamLocal, LocalX, LocalY, LocalZ);
+    VeilReach, FogColor, VeilColor, SunE, SunDir, Sky, Shade, DeckTint, Glint, Glow, CamLocal, LocalX, LocalY, LocalZ,
+    CloudBase, GlowPos, GlowLum, GlowReach);
 """
 
 SCALARS = (("Alt", 2.0), ("Radius", 6.371e6), ("Start", 0.0), ("Fade", 0.0),
            ("FogExt", 0.0), ("FogTop", 0.0), ("FogSoft", 10.0),
            ("VeilExt", 0.0), ("VeilTop", 0.0), ("VeilSoft", 200.0), ("VeilReach", 6.0e4),
-           ("Shade", 0.0), ("Glint", 0.0))
+           ("Shade", 0.0), ("Glint", 0.0), ("CloudBase", 2000.0), ("GlowReach", 2000.0))
 VECTORS = (("Up", (0.0, 0.0, 1.0)), ("FogColor", (1.0, 1.0, 1.0)), ("VeilColor", (1.0, 1.0, 1.0)), ("Glow", (0.0, 0.0, 0.0)), ("DeckTint", (1.0, 1.0, 1.0)),
-           ("CamLocal", (0.0, 0.0, 6.371e6)), ("LocalX", (1.0, 0.0, 0.0)), ("LocalY", (0.0, 1.0, 0.0)), ("LocalZ", (0.0, 0.0, 1.0)))
+           ("CamLocal", (0.0, 0.0, 6.371e6)), ("LocalX", (1.0, 0.0, 0.0)), ("LocalY", (0.0, 1.0, 0.0)), ("LocalZ", (0.0, 0.0, 1.0)),
+           ("GlowPos", (0.0, 0.0, 2000.0)), ("GlowLum", (0.0, 0.0, 0.0)))
 INPUTS = ["SC", "SD", "CamVec", "SunE", "SunDir"] + [n for n, _ in SCALARS] + [n for n, _ in VECTORS]
 
 

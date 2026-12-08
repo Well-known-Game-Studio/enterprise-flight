@@ -83,17 +83,43 @@ float SlonkFogBump(float3 P)
 	return (0.55 * SlonkFogNoise(P / 400.0) + 0.3 * SlonkFogNoise(Q / 150.0 + 17.3) + 0.15 * SlonkFogNoise(R / 60.0 + 41.7)) * 2.0 - 1.0;
 }
 
+// A flash's light seen along a ray (D, at Mu to the camera's up, the scene Ray m off, Trans of it seen through what
+// hangs): on the cloud's base about it, where the ray meets the base (CloudBase m over the sea; the camera Alt m up)
+// before the scene, seen through what hangs below; and on the veil near it.
+float3 SlonkFogFlash(float3 D, float Mu, float Alt, float Ray, float Trans, float CloudBase, float3 GlowPos, float3 GlowLum, float GlowReach)
+{
+	float3 Flash = float3(0.0, 0.0, 0.0);
+	if (GlowLum.r + GlowLum.g + GlowLum.b <= 0.0)
+	{
+		return Flash;
+	}
+	const float Spread = max(GlowReach, 100.0);
+	if (Mu > 0.01 && Alt < CloudBase)
+	{
+		const float TBase = (CloudBase - Alt) / Mu;
+		if (TBase < Ray)
+		{
+			Flash += GlowLum * exp(-length(D * TBase - GlowPos) / Spread) * Trans;
+		}
+	}
+	const float Along = max(dot(GlowPos, D), 0.0);
+	Flash += GlowLum * 0.25 * exp(-length(GlowPos - D * Along) / (2.0 * Spread)) * (1.0 - Trans);
+	return Flash;
+}
+
 // The scene's colour with the fog and the veil over it. Depth is the scene's depth (cm, along the view's axis Forward),
 // Dir the pixel's ray (unit). The fog's top rises and falls by two and a half times its lid's half-width about Top over
 // the world (CamLocal: the camera in the world's own frame, metres, the wind's drift taken off; LocalX..Z that frame's
 // axes in the world's), its hollows a little darker. The veil reaches VeilReach (m) from the camera along the ground (a
 // shower's cell; far for a deck's rain). SunE is the sun's light at the camera through the air (the sky atmosphere's),
 // SunDir toward the sun, Sky the clear sky's mean radiance over the camera (its sky view, about the horizon and overhead),
-// Shade how much of the sun the clouds keep off there, DeckTint the clouds' colour.
+// Shade how much of the sun the clouds keep off there, DeckTint the clouds' colour. A flash lights the cloud's base
+// (CloudBase m over the sea) about GlowPos (m from the camera) with GlowLum, over some GlowReach m.
 float3 SlonkFogPP(float3 SceneColor, float DepthCm, float3 Dir, float3 Forward, float3 Up, float Alt, float Radius,
 	float Start, float Fade, float FogExt, float FogTop, float FogSoft, float VeilExt, float VeilTop, float VeilSoft,
 	float VeilReach, float3 FogColor, float3 VeilColor, float3 SunE, float3 SunDir, float3 Sky, float Shade, float3 DeckTint,
-	float Glint, float3 Glow, float3 CamLocal, float3 LocalX, float3 LocalY, float3 LocalZ)
+	float Glint, float3 Glow, float3 CamLocal, float3 LocalX, float3 LocalY, float3 LocalZ, float CloudBase, float3 GlowPos, float3 GlowLum,
+	float GlowReach)
 {
 	const float3 D = normalize(Dir);
 	const float3 U = normalize(Up);
@@ -101,7 +127,7 @@ float3 SlonkFogPP(float3 SceneColor, float DepthCm, float3 Dir, float3 Forward, 
 	// The scene's own distance along the ray (the sky's, far off, held to 300 km).
 	float Ray = DepthCm * 0.01 / max(dot(D, Forward), 1.0e-3);
 	Ray = Ray < 3.0e5 ? Ray : 3.0e5;
-	const float3 Unfogged = SceneColor;
+	const float3 Unfogged = SceneColor + SlonkFogFlash(D, Mu, Alt, Ray, 1.0, CloudBase, GlowPos, GlowLum, GlowReach);
 	if (Fade <= 0.0 || (FogExt <= 0.0 && VeilExt <= 0.0) || Radius <= 0.0)
 	{
 		return Unfogged;
@@ -197,5 +223,5 @@ float3 SlonkFogPP(float3 SceneColor, float DepthCm, float3 Dir, float3 Forward, 
 	const float3 Deck = SunE * DeckTint * ((0.04 + 0.2 * SunUp) * 0.31830989);
 	const float3 Light = lerp(Clear, Deck, saturate(Shade)) * lerp(1.0, 1.0 + 0.18 * Seen, Share);
 	const float3 Own = Albedo * Light + Glow;
-	return SceneColor * Trans + Own * (1.0 - Trans);
+	return SceneColor * Trans + Own * (1.0 - Trans) + SlonkFogFlash(D, Mu, Alt, Ray, Trans, CloudBase, GlowPos, GlowLum, GlowReach);
 }

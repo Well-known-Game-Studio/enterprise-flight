@@ -3,6 +3,7 @@
 #include "PlanetFaunaComponent.h"
 #include "PrecipComponent.h"
 #include "FogComponent.h"
+#include "LightningComponent.h"
 #include "FaunaProfile.h"
 #include "StarshipMovementComponent.h"
 #include "GameClock.h"
@@ -2474,6 +2475,11 @@ void APlanetBody::EnsureTerrain()
 		Fog = NewObject<UPlanetFogComponent>(this, TEXT("Fog"));
 		Fog->RegisterComponent();
 	}
+	if (!Lightning)
+	{
+		Lightning = NewObject<UPlanetLightningComponent>(this, TEXT("Lightning"));
+		Lightning->RegisterComponent();
+	}
 	// A world near the player whose worn land is kept on the disk has it read now, before its first chunks are built, so
 	// they are built worn: nothing to swap a moment later, and nothing held while the view stands on its ground.
 	if (!bTerrainActive) { ReadLandFromDisk(); }
@@ -2841,6 +2847,8 @@ void APlanetBody::TickView(float DeltaTime)
 			if (Fauna) { Fauna->UpdateView(PC, ViewLoc, GetStarDirection()); }
 			// What falls from the clouds over the camera.
 			if (Precip) { Precip->UpdateView(PC, ViewLoc); }
+			// Lightning close by in the storm over it (after the rain, whose sky it reads; before the fog, which draws its glow).
+			if (Lightning) { Lightning->UpdateView(PC, ViewLoc); }
 			// What hangs in the air about it (after the rain, whose sky it reads).
 			if (Fog) { Fog->UpdateView(PC, ViewLoc); }
 			// The seas' plankton and shoals as slonk.Fauna.Enable has it now.
@@ -2854,6 +2862,7 @@ void APlanetBody::TickView(float DeltaTime)
 			if (Fauna) { Fauna->Suspend(); }
 			if (Precip) { Precip->Suspend(); }
 		if (Fog) { Fog->Suspend(); }
+		if (Lightning) { Lightning->Suspend(); }
 		}
 	}
 	// Out of sight, but about to be seen from close by through a wormhole: its ground made for that view, hidden (the whole
@@ -2864,6 +2873,7 @@ void APlanetBody::TickView(float DeltaTime)
 		if (Fauna) { Fauna->Suspend(); }
 		if (Precip) { Precip->Suspend(); }
 		if (Fog) { Fog->Suspend(); }
+		if (Lightning) { Lightning->Suspend(); }
 	}
 	// A world not being updated keeps no animals: nothing would move them, or write them as it turns. Nor rain.
 	else
@@ -2871,6 +2881,7 @@ void APlanetBody::TickView(float DeltaTime)
 		if (Fauna) { Fauna->Suspend(); }
 		if (Precip) { Precip->Suspend(); }
 		if (Fog) { Fog->Suspend(); }
+		if (Lightning) { Lightning->Suspend(); }
 	}
 
 }

@@ -127,6 +127,15 @@ drizzle's small slow drops more for their rate, a moderate snow's kilometre, sle
 big slow drops more than an Earth's; up to the clouds), a dust storm's murk of its dust's colour (a few hundred metres to
 see, on a world without a climate too), an ash fall's grey, an ion storm's thin glowing air; and which nights and places
 bring fog changing smoothly over a kilometre and a minute.
+`Slonk.Weather.Lightning.*` (Tests/SlonkLightningTests.cpp) covers lightning close by (Lightning.h): some ten flashes a
+minute at a thunderstorm's heart, more in an ion storm's crackle, a few an hour in a dust storm, none at a weak storm's
+edge or under none; a third of a thunderstorm's to the ground, half an ash plume's, few of an ion storm's; over an hour
+slot by slot, about the rate, a third to the ground, as many to each square kilometre out to the reach, each within its
+slot and reach, the same again, in order of time; the flashes lighting a time those of the slots before it; a world's
+own seed its own flashes; a stroke's light at its peak within milliseconds, a rise for each return stroke after the
+first, the channel lit at its strokes and dark after, none for a flash within the cloud, whose flicker lasts a quarter
+of a second; a bolt's path joined end to end from the cloud's base to the ground where it strikes, kinked every few tens
+of metres, wandering some tenths of its height aside, branched, nothing below the ground, the same by its seed.
 `Slonk.Missions.TimeLoop*` (Tests/SlonkSystemTests.cpp) cover a loop in time. `TimeLoop`: held, not running out, not
 abandoned; its hours untouched by the clock; brought round by the run for clear space (an order, with no check), by
 the ship going to warp (once, not every tick of it), and by its hours being spent; an attempt's hours taken from the
@@ -277,6 +286,14 @@ round, the land about (its low ground, how much is land, how wet). `ship weather
 the thickest of that kind on the world now, as its weather and time have it (the night's fog where the sun has just
 risen and hills stand out of it, a sea fog along a coast), and sets the ship m over its top (60; less to be in it).
 The fog and a snowfall's veil together cost 0.08 ms of the GPU at 1600x900 (the same place on and off twice).
+
+**Lightning close by.** In a storm over the camera (a thunderstorm's, an ash plume's, an ion storm's, now and then a dust
+storm's) flashes come within 12 km on the world's own seconds: a bolt to the ground drawn from the cloud's base
+(M_LightningBolt over cylinders, built by `tools/planet_materials/lightning_material.py`, three pixels wide at least),
+its light on the land (a point light, no shadows), the cloud's base lit from within about each flash (through M_PP_Fog).
+`slonk.Weather.Lightning` (1; 0 none) switches it. `ship weather flash [km] [degrees] [ground|cloud]` makes a flash now
+that far off, that many degrees right of the camera's heading (in any sky, for filming); `ship weather goto storm 25
+across night` finds a thunderstorm on the night side. A flash lasts a few frames: film it with `r.DumpingMovie 12`.
 
 **Holes in the ground.** `tools/perf/ground_holes.py` checks a capture's frames for holes in the land: frames where the sky
 shows through the ground for a frame or a few. Run it in Blender:
