@@ -11,6 +11,12 @@ SlonkScatter::ScatterChunk:
     8   the canyon-wall bed the rock fell from (-1 for none), coloured with the terrain material's own hash so the
         two agree on the GPU
     9   how much of the bed's colour it wears
+    10  the longest edge of a chunk that carries it, cm (SlonkScatter::CarriedEdge): it fades in over FadeInSec
+        (slonk.Scatter.FadeInSec) from when its chunk was first drawn (ShownAt, its set's custom primitive data 0, on the
+        hour's clock) if the chunk drawn there before was longer than that (FromEdge, its data 1) and so had none of it:
+        a rock a finer chunk brings, or any where nothing was drawn, fades in; one carried on does not. Dithered as the
+        plants are (M_Foliage), so the material is masked; a rock not fading is kept whole. The age is told within half an
+        hour either way, so the terrain sets FromEdge to 0 again once the fade is done.
 The normal is perturbed in the scaled rock frame and handed to an Instance to World transform divided by the scale, so
 it comes out right on a squashed slab. (Instance, not Local: in a pixel shader Local to World is the whole instanced
 set's transform, which knows nothing of how each rock is turned, and every rock and landmark was lit as if it lay
@@ -71,11 +77,27 @@ return col;
 
 INPUTS = ["LP", "LN", "Tint", "Snow", "Seed", "SX", "SY", "SZ", "Layer", "OnWall", "IceColor", "CliffBC", "CliffNR"]
 
+FADE_CODE = r"""
+// Fading in as its chunk is first drawn where the chunk drawn before had none of it: dithered against interleaved
+// gradient noise that moves each frame, which the temporal upscaler smooths into a fade (as M_Foliage's plants).
+float keep = 1.0;
+if (FadeInSec > 0.0 && FromEdge > CarriedEdge)
+{
+    float age = Clock - ShownAt;
+    age += age < -1800.0 ? 3600.0 : (age > 1800.0 ? -3600.0 : 0.0);
+    keep = saturate(age / FadeInSec);
+}
+if (keep >= 1.0) { return 1.0; }
+float2 px = Parameters.SvPosition.xy + 5.588238 * (float)(View.StateFrameIndexMod8);
+float ign = frac(52.9829189 * frac(dot(px, float2(0.06711056, 0.00583715))));
+return keep > ign ? 1.0 : 0.0;
+"""
+
 
 def build():
     wipe(NAME)
-    g = G(NAME, {"ShadingModel": "MSM_DefaultLit", "BlendMode": "BLEND_Opaque", "bTangentSpaceNormal": False, "TwoSided": False,
-                 "bUsedWithInstancedStaticMeshes": True})
+    g = G(NAME, {"ShadingModel": "MSM_DefaultLit", "BlendMode": "BLEND_Masked", "OpacityMaskClipValue": 0.5, "bTangentSpaceNormal": False,
+                 "TwoSided": False, "bUsedWithInstancedStaticMeshes": True})
     e = g.custom(CODE, INPUTS, "CMOT_Float3", "ground rock", extra_outputs=(("Nrm", "CMOT_Float3"), ("Rough", "CMOT_Float1"), ("AO", "CMOT_Float1")))
     # The mesh's own position and normal exist in the vertex shader only: interpolated across to the pixels.
     for cls, pin in (("PreSkinnedPosition", "LP"), ("PreSkinnedNormal", "LN")):
@@ -96,6 +118,13 @@ def build():
     g.out(nn, "MP_Normal")
     g.out(e, "MP_Roughness", "Rough")
     g.out(e, "MP_AmbientOcclusion", "AO")
+    # The fade in, apart from the colour's node so the depth passes run it alone.
+    f = g.custom(FADE_CODE, ["Clock", "ShownAt", "FromEdge", "CarriedEdge", "FadeInSec"], "CMOT_Float1", "fade in")
+    for pin, src in [("Clock", g.node("Time", {"bOverride_Period": True, "Period": 3600.0})), ("ShownAt", g.scalar("ShownAt", 0.0, cpd=0)),
+                     ("FromEdge", g.scalar("FromEdge", 0.0, cpd=1)), ("CarriedEdge", g.node("PerInstanceCustomData", {"DataIndex": 10, "ConstDefaultValue": 0.0})),
+                     ("FadeInSec", g.scalar("FadeInSec", 0.5))]:
+        g.c(src, f, pin)
+    g.out(f, "MP_OpacityMask")
     g.finish()
 
 

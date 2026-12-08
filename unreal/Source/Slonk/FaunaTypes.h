@@ -205,11 +205,12 @@ namespace SlonkFauna
 	 * a phase for the ripple through its group (rolling across the formation); its wingbeat or stride, Hz (a whole
 	 * number of beats each minute, so the clock's wrap shows no seam); one value of its kind's own (a flier: its bearing
 	 * from the group's middle, radians, which a startle scatters it along); and the distance from the camera it fades
-	 * out by, cm.
+	 * out by, cm. The last is the scatter's (the longest chunk edge that carries a rock or plant, SlonkScatter::CarriedEdge),
+	 * 0 on an animal and read by no animal's material.
 	 */
 	namespace Custom
 	{
-		enum : int32 { PigmentR, PigmentG, PigmentB, Glow, Seed, SizeM, Phase, RateHz, PerKind, FadeCm, Num };
+		enum : int32 { PigmentR, PigmentG, PigmentB, Glow, Seed, SizeM, Phase, RateHz, PerKind, FadeCm, ScatterEdge, Num };
 	}
 	/**
 	 * A mote cloud's custom floats, in the same slots (SlonkScatter::PlaceMotes writes them): its colour by day (the

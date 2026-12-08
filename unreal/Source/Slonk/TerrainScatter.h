@@ -79,8 +79,11 @@ namespace SlonkScatter
 	 *  axes (its texture is laid in centimetres of rock, whatever the scale), and for a rock fallen from a canyon
 	 *  wall the bed it came from (-1 for none) and how much of its colour it wears. For a plant: the foliage tint
 	 *  RGB, snow, seed, the size in metres, how dry it is (0 lush, 1 parched), and the distance from the camera it
-	 *  fades out by, cm (M_Foliage dithers it away over the last fifth; 0 never). */
-	constexpr int32 NumCustomFloats = 10;
+	 *  fades out by, cm (M_Foliage dithers it away over the last fifth; 0 never). For every piece, last: the longest
+	 *  edge of a chunk that carries it, cm (CarriedEdge), which M_GroundRock and M_Foliage fade it in by as its chunk is
+	 *  first drawn (UPlanetTerrainComponent::FadeFromEdge). Eleven fit in the three float4s ten took. */
+	constexpr int32 NumCustomFloats = 11;
+	constexpr int32 CarriedEdge = 10;
 	/** Rocks at least this big across (cm), and trees at least this tall, get collision near the crew. */
 	constexpr double SolidMinCm = 45.0;
 	constexpr double SolidTreeCm = 200.0;

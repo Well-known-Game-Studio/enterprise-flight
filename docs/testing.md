@@ -231,7 +231,9 @@ The terrain's own switches, for such an A/B (each change of the speed pass of 20
 - `slonk.Land.TileLevels` (1: the land's fine tiles read in full by one level and those finer, none by the next coarser: on an Earth the 20 km chunks and the 39 km ones;
   0: some by those by a face's edges too) and `slonk.Land.MaxDetailTiles` (320 kept);
 - `slonk.Terrain.FreshOcclusion` (1: a chunk shown again is a new primitive to the renderer, its first frame never culled
-  by the occlusion it had where it was last drawn; 0: it keeps that, and the sky shows through holes in fast flight).
+  by the occlusion it had where it was last drawn; 0: it keeps that, and the sky shows through holes in fast flight);
+- `slonk.Scatter.FadeInSec` (0.5: the rocks and plants a chunk brings that the ground drawn before had not fade in over
+  that long as it is first drawn; 0: they appear at once; 60 at most).
 
 **Holes in the ground.** `tools/perf/ground_holes.py` checks a capture's frames for holes in the land: frames where the sky
 shows through the ground for a frame or a few. Run it in Blender:

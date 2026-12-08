@@ -624,8 +624,11 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 	// structure came to be laid between the points of a lattice 5 m apart where it is smooth, 2026-12-07
 	// (slonk.Terrain.StructureSpacing; at 0 they build as they did: 0x820c2b4b, 0xcde25a2e, 0x5a5258c1, 0xd8248107,
 	// 0xe824d8e1). And 4 again the same day, when the fields laid between those points were kept within the points' own (it
-	// was 0xf370e94b).)
-	const uint32 GoldenChunks_[] = { 0x222ab2f2u, 0xe1ff6c7eu, 0x4f6a3003u, 0x5be2d7dcu, 0x40cf8aceu, 0xd28ea1ccu, 0x03d2ec25u, 0x5770c131u };
+	// was 0xf370e94b). And all eight the same day again, when each rock and plant came to carry an eleventh float, the
+	// longest edge of a chunk that carries it (SlonkScatter::CarriedEdge), for its fade in: with that float left out of the
+	// hash they built as before, at both spacings; at 0 the deep ones are now 0x3f4ff1df, 0x50a97840, 0xf9e7a5cc, 0x484fe704
+	// and 0x8ca78ccc.)
+	const uint32 GoldenChunks_[] = { 0xc695d4b5u, 0x6cc22305u, 0xd577c1dau, 0x9c142997u, 0x41be2aaau, 0x0d69d604u, 0x1b0323adu, 0x0dc62e22u };
 	const TArray<FGoldenChunk> Chunks = GoldenChunks();
 	TestEqual(TEXT("the golden chunks"), Chunks.Num(), (int32)UE_ARRAY_COUNT(GoldenChunks_));
 	for (int32 i = 0; i < Chunks.Num() && i < (int32)UE_ARRAY_COUNT(GoldenChunks_); ++i)
@@ -651,6 +654,66 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("the snowline is the old formula's, bit for bit"), Off, 0);
 	TestEqual(TEXT("the searches' coldness is the old latitude, bit for bit"), ColdOff, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainScatterCarriedEdgeTest, "Slonk.Terrain.ScatterCarriedEdge", SLONK_TEST_FLAGS)
+bool FSlonkTerrainScatterCarriedEdgeTest::RunTest(const FString& Parameters)
+{
+	// Each rock and plant carries the longest edge of a chunk that carries it (SlonkScatter::CarriedEdge), which the
+	// materials fade it in by as its chunk is first drawn: only where the chunk drawn there before was longer, and so had
+	// none of it. For the golden chunks, each built with its parent and its parent's parent: every piece a chunk has is
+	// one it carries by its own edge; none a coarser chunk has is taken as new to it (it would blink out and fade back in
+	// as that chunk splits); and of those taken as carried on, how many the coarser one has (the others differ by what
+	// the coarser ground under them says, and come in at once, as every piece did before).
+	int32 Pieces = 0, NotOwn = 0, NewButThere = 0, Carried = 0, CarriedThere = 0, New = 0;
+	for (const FGoldenChunk& C : GoldenChunks())
+	{
+		TArray<FTransform> Xf[4][SlonkScatter::NumMeshes];
+		TArray<double> Drawn[4][SlonkScatter::NumMeshes];
+		TArray<float> Cu[4][SlonkScatter::NumMeshes];
+		double Edge[4] = {};
+		for (int32 Up = 0; Up < 3 && C.Depth - Up >= 0; ++Up)
+		{
+			UPlanetTerrainComponent::BuildChunkScatterForTest(C.P, C.S, C.Face, C.Depth - Up, C.X >> Up, C.Y >> Up, 64, Xf[Up], Drawn[Up], nullptr, nullptr, nullptr, nullptr, &Cu[Up], &Edge[Up]);
+		}
+		const double R = C.P.RadiusCm;
+		for (int32 Up = 0; Up < 3; ++Up)
+		{
+			for (int32 K = 0; K < SlonkScatter::NumMeshes; ++K)
+			{
+				for (int32 i = 0; i < Xf[Up][K].Num(); ++i)
+				{
+					const double Carries = Cu[Up][K][i * SlonkScatter::NumCustomFloats + SlonkScatter::CarriedEdge];
+					++Pieces;
+					NotOwn += Carries < Edge[Up] ? 1 : 0;
+				}
+			}
+		}
+		// The child's pieces against each coarser chunk's (the same candidate stands at the same direction on every level).
+		for (int32 Up = 1; Up < 3; ++Up)
+		{
+			for (int32 K = 0; K < SlonkScatter::NumMeshes; ++K)
+			{
+				TArray<FVector> There;
+				for (const FTransform& T : Xf[Up][K]) { There.Add(T.GetLocation().GetSafeNormal()); }
+				for (int32 i = 0; i < Xf[0][K].Num(); ++i)
+				{
+					const FVector Dir = Xf[0][K][i].GetLocation().GetSafeNormal();
+					bool bThere = false;
+					for (const FVector& D : There) { if ((D - Dir).Size() * R < 1.0) { bThere = true; break; } }
+					const double Carries = Cu[0][K][i * SlonkScatter::NumCustomFloats + SlonkScatter::CarriedEdge];
+					if ((float)Edge[Up] > (float)Carries) { ++New; NewButThere += bThere ? 1 : 0; }
+					else { ++Carried; CarriedThere += bThere ? 1 : 0; }
+				}
+			}
+		}
+	}
+	AddInfo(FString::Printf(TEXT("%d pieces on the golden chunks and their parents and grandparents, %d not carried by their own chunk's edge; of the chunks' own against the coarser two: %d taken as new (%d of them there), %d as carried on (%d there, %.1f%%)"),
+		Pieces, NotOwn, New, NewButThere, Carried, CarriedThere, Carried > 0 ? 100.0 * CarriedThere / Carried : 0.0));
+	TestTrue(TEXT("pieces to follow, new and carried on"), Pieces > 1000 && New > 100 && Carried > 100);
+	TestEqual(TEXT("every piece a chunk has is one its edge carries"), NotOwn, 0);
+	TestEqual(TEXT("none a coarser chunk has is taken as new"), NewButThere, 0);
 	return true;
 }
 
