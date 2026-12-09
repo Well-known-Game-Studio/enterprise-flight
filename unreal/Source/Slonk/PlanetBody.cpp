@@ -1008,14 +1008,20 @@ void APlanetBody::ApplyMaterials()
 		}
 	}
 	// A giant's own face, made once for a giant whose material is there (worn while slonk.Giant.Face is on: DeckMID).
-	if (IsGiant() && !GiantFaceMID)
+	if (IsGiant() && !GiantFaceMID && !bGiantFaceMissing)
 	{
 		if (UMaterialInterface* Mat = GiantFaceMaterial.LoadSynchronous())
 		{
 			GiantFaceMID = UMaterialInstanceDynamic::Create(Mat, this);
 			GiantFaceDetailMID = UMaterialInstanceDynamic::Create(Mat, this);
+			// (It reads no map till one is made.)
+			SetWeatherTextures();
 		}
-		else { UE_LOG(LogTemp, Warning, TEXT("%s: no giant's face material (%s): its painted deck drawn"), *GetDisplayName(), *GiantFaceMaterial.ToString()); }
+		else
+		{
+			bGiantFaceMissing = true;
+			UE_LOG(LogTemp, Warning, TEXT("%s: no giant's face material (%s): its painted deck drawn"), *GetDisplayName(), *GiantFaceMaterial.ToString());
+		}
 	}
 	// And its decks inside, for a giant with a face (drawn while slonk.Giant.Decks is on and the layer is: UsesGiantDecks).
 	if (GiantFaceMID && !GiantDecksMID)
@@ -1145,7 +1151,7 @@ void APlanetBody::ApplyMaterials()
 		Face->SetVectorParameterValue(TEXT("GiantZone"), S.MountainColor);
 		Face->SetVectorParameterValue(TEXT("GiantCloud"), S.CloudColor);
 		Face->SetScalarParameterValue(TEXT("GiantRadiusKm"), RadiusKm);
-		Face->SetScalarParameterValue(TEXT("GiantSeed"), Seed.R + 0.37f * Seed.G);
+		Face->SetScalarParameterValue(TEXT("GiantSeed"), GiantFaceSeed());
 		Face->SetScalarParameterValue(TEXT("RingInner"), RingInner);
 		Face->SetScalarParameterValue(TEXT("RingOuter"), RingOuter);
 		Face->SetScalarParameterValue(TEXT("RingOpacity"), S.RingOpacity);
@@ -1566,13 +1572,31 @@ float APlanetBody::GetWeatherAdvect() const
 
 void APlanetBody::SetWeatherTextures()
 {
-	// A giant's face reads the map as the shell does.
+	// A giant's face reads the map as the shell does; with none (before its first, after it is dropped), a texel of no
+	// storms, no ovals and no drift, so it keeps no dropped map from being freed.
+	if ((GiantFaceMID || GiantFaceDetailMID) && !GiantNoMap)
+	{
+		GiantNoMap = UTexture2D::CreateTransient(1, 1, PF_B8G8R8A8);
+		if (GiantNoMap)
+		{
+			// (B G R A: no type, no ovals; R and G carry the drift's 16 bits, 0.5 none.)
+			const FColor Texel(128, 128, 0, 0);
+			FTexture2DMipMap& Mip = GiantNoMap->GetPlatformData()->Mips[0];
+			FMemory::Memcpy(Mip.BulkData.Lock(LOCK_READ_WRITE), &Texel, sizeof(FColor));
+			Mip.BulkData.Unlock();
+			GiantNoMap->SRGB = false;
+			GiantNoMap->UpdateResource();
+		}
+	}
 	for (UMaterialInstanceDynamic* Face : GiantMIDs())
 	{
-		if (!Face || !WeatherMap) { continue; }
-		Face->SetTextureParameterValue(TEXT("WeatherMap"), WeatherMap);
-		Face->SetTextureParameterValue(TEXT("WeatherMapPrev"), WeatherMapPrev ? WeatherMapPrev.Get() : WeatherMap.Get());
-		Face->SetTextureParameterValue(TEXT("WeatherDrift"), WeatherDriftMap);
+		if (!Face) { continue; }
+		UTexture* Map = WeatherMap ? static_cast<UTexture*>(WeatherMap.Get()) : static_cast<UTexture*>(GiantNoMap.Get());
+		UTexture* Prev = WeatherMap ? static_cast<UTexture*>(WeatherMapPrev ? WeatherMapPrev.Get() : WeatherMap.Get()) : Map;
+		UTexture* Drift = WeatherMap && WeatherDriftMap ? static_cast<UTexture*>(WeatherDriftMap.Get()) : static_cast<UTexture*>(GiantNoMap.Get());
+		Face->SetTextureParameterValue(TEXT("WeatherMap"), Map);
+		Face->SetTextureParameterValue(TEXT("WeatherMapPrev"), Prev);
+		Face->SetTextureParameterValue(TEXT("WeatherDrift"), Drift);
 	}
 	if (!CloudMID) { return; }
 	CloudMID->SetTextureParameterValue(TEXT("WeatherMap"), WeatherMap);
@@ -1599,11 +1623,10 @@ void APlanetBody::UpdateWeatherMotion()
 	// The fine detail the shell draws over the map's clouds drifts with them, in two phases crossfaded as the layers
 	// of the map's noise are, but each living only a few hours on an Earth (it is fine, so its shear and how far it goes
 	// before it fades must stay small); each phase born again at a fresh place in the detail's volume.
-	FLinearColor Adv(0.f, 0.f, 0.f, 0.f), Seed0(0.f, 0.f, 0.f, 0.f), Seed1(0.f, 0.f, 0.f, 0.f);
-	if (bMoving && Rate > 0.0)
+	// (Phases of a life Life, the seeds of the k-th pair from SeedBase.)
+	auto Phases = [Rate, Now](double Life, int32 SeedBase, FLinearColor& OutAdv, FLinearColor& OutSeed0, FLinearColor& OutSeed1)
 	{
-		const double Life = 0.04 / Rate;
-		FLinearColor* Seeds[2] = { &Seed0, &Seed1 };
+		FLinearColor* Seeds[2] = { &OutSeed0, &OutSeed1 };
 		float A[2] = { 0.f, 0.f }, Wt[2] = { 1.f, 0.f };
 		for (int32 k = 0; k < 2; ++k)
 		{
@@ -1612,24 +1635,39 @@ void APlanetBody::UpdateWeatherMotion()
 			const double F = Clock - Cycle;
 			A[k] = (float)(Rate * F * Life);
 			Wt[k] = (float)(1.0 - FMath::Abs(2.0 * F - 1.0));
-			const FVector S = SlonkWeather::DetailSeed((int64)Cycle, k);
+			const FVector S = SlonkWeather::DetailSeed((int64)Cycle, SeedBase + k);
 			*Seeds[k] = FLinearColor((float)S.X, (float)S.Y, (float)S.Z, 0.f);
 		}
-		Adv = FLinearColor(A[0], A[1], Wt[1], 0.f);
-	}
+		OutAdv = FLinearColor(A[0], A[1], Wt[1], 0.f);
+	};
+	FLinearColor Adv(0.f, 0.f, 0.f, 0.f), Seed0(0.f, 0.f, 0.f, 0.f), Seed1(0.f, 0.f, 0.f, 0.f);
+	if (bMoving && Rate > 0.0) { Phases(0.04 / Rate, 0, Adv, Seed0, Seed1); }
 	CloudMID->SetVectorParameterValue(TEXT("DetailAdvect"), Adv);
 	CloudMID->SetVectorParameterValue(TEXT("DetailSeed0"), Seed0);
 	CloudMID->SetVectorParameterValue(TEXT("DetailSeed1"), Seed1);
-	// And a giant's face, carried on alike.
+	// And a giant's face, carried on alike: its phases running before its first map too (from the circulation laid out
+	// for it), so its detail does not jump as the map comes in; its low warp (what scallops the bands' edges) in phases
+	// of its own ten times as long-lived (crossfaded as often as the fine detail, the edges melted and formed again every
+	// few seconds of a time-lapse).
+	const bool bFaceMoving = WeatherMap ? bMoving : Rate > 0.0;
+	FLinearColor FaceAdv = Adv, FaceSeed0 = Seed0, FaceSeed1 = Seed1, WarpAdv(0.f, 0.f, 0.f, 0.f), WarpSeed0(0.f, 0.f, 0.f, 0.f), WarpSeed1(0.f, 0.f, 0.f, 0.f);
+	if (bFaceMoving && Rate > 0.0)
+	{
+		Phases(0.04 / Rate, 0, FaceAdv, FaceSeed0, FaceSeed1);
+		Phases(0.4 / Rate, 2, WarpAdv, WarpSeed0, WarpSeed1);
+	}
 	for (UMaterialInstanceDynamic* Face : GiantMIDs())
 	{
 		if (!Face) { continue; }
 		Face->SetScalarParameterValue(TEXT("WeatherAdvect"), bMoving ? (float)(Rate * FMath::Max(Now - WeatherMapTime, 0.0)) : 0.f);
 		Face->SetScalarParameterValue(TEXT("WeatherAdvectPrev"), bMoving ? (float)(Rate * FMath::Max(Now - WeatherPrevTime, 0.0)) : 0.f);
 		Face->SetScalarParameterValue(TEXT("WeatherBlend"), WeatherBlend);
-		Face->SetVectorParameterValue(TEXT("DetailAdvect"), Adv);
-		Face->SetVectorParameterValue(TEXT("DetailSeed0"), Seed0);
-		Face->SetVectorParameterValue(TEXT("DetailSeed1"), Seed1);
+		Face->SetVectorParameterValue(TEXT("DetailAdvect"), FaceAdv);
+		Face->SetVectorParameterValue(TEXT("DetailSeed0"), FaceSeed0);
+		Face->SetVectorParameterValue(TEXT("DetailSeed1"), FaceSeed1);
+		Face->SetVectorParameterValue(TEXT("WarpAdvect"), WarpAdv);
+		Face->SetVectorParameterValue(TEXT("WarpSeed0"), WarpSeed0);
+		Face->SetVectorParameterValue(TEXT("WarpSeed1"), WarpSeed1);
 	}
 }
 
@@ -1645,7 +1683,8 @@ TArray<UMaterialInstanceDynamic*> APlanetBody::GiantMIDs() const
 
 bool APlanetBody::UsesGiantDecks() const
 {
-	return UsesGiantFace() && GiantDecksMID && GiantDeckMapMID && GiantFlashMapMID && CVarGiantDecks.GetValueOnGameThread() != 0;
+	// (With its map: the face is worn before it, but the decks are drawn only near, long after it is made.)
+	return UsesGiantFace() && WeatherMap && GiantDecksMID && GiantDeckMapMID && GiantFlashMapMID && CVarGiantDecks.GetValueOnGameThread() != 0;
 }
 
 UMaterialInterface* APlanetBody::GetGiantDecksMaterial() const
@@ -1665,6 +1704,38 @@ UMaterialInterface* APlanetBody::GetGiantDecksMaterial() const
 		return nullptr;
 	}
 	return GiantDecksMID.Get();
+}
+
+float APlanetBody::GiantFaceSeed() const
+{
+	// (The planet's material seed, ApplyMaterials': its first two parts; where it was first placed, GetSeedLocation's.)
+	const FVector L = bSeedLocationSet ? SeedLocation : GetActorLocation();
+	return FMath::Frac(L.X / 7.3e9) * 100.f + 0.37f * FMath::Frac(L.Y / 5.1e9) * 100.f;
+}
+
+void APlanetBody::GiantColumnAt(const FVector& WorldPos, bool& bOutZone, float& OutInner, float& OutTop) const
+{
+	// The face's band coordinate (Giant.ush's SlonkGiantDeckHeight) at the place, in the cloud shell's frame: the latitude
+	// at the map's band scale, its widths varied by the same slow wave, without the warp and the turbulence.
+	const FVector Here = GetCloudFrame().InverseTransformVectorNoScale((WorldPos - GetActorLocation()).GetSafeNormal());
+	const double Lat = FMath::Asin(FMath::Clamp(Here.Z, -1.0, 1.0));
+	const double NB = FMath::Max((double)Style.BandScale * 0.45, 4.0);
+	const double Seed = GiantFaceSeed();
+	const double Y0 = Lat * NB / UE_DOUBLE_PI;
+	const double Y = Y0 + 0.3 * FMath::Sin(Y0 * 1.047 + Seed * 3.1) + 0.12 * FMath::Sin(Y0 * 2.36 + Seed * 5.7);
+	const double Bi = FMath::FloorToDouble(Y), F = Y - Bi;
+	bOutZone = FMath::Frac(Bi * 0.5) < 0.25;
+	OutInner = (float)FMath::Min(F, 1.0 - F);
+	// (SlonkGiantHash, as the GPU has it.)
+	const double Hash = FMath::Frac(FMath::Sin(FMath::Fmod((Bi + 0.37) * 12.9898 + Seed * 1.7 * 78.233, 314.159265)) * 43758.5453);
+	float Top = bOutZone ? 0.62f : 0.08f + 0.32f * FMath::Clamp(0.45f - 0.7f * (float)Hash, 0.f, 1.f);
+	// The map's ovals (its G in a giant's map) domes in the belts, its thunderstorms towers over all.
+	const SlonkPrecip::FSkyOver Sky = SkyOver(WorldPos);
+	if (!bOutZone) { Top = FMath::Max(Top, FMath::Lerp(Top, 0.7f, FMath::SmoothStep(0.3f, 1.f, Sky.Cells) * FMath::SmoothStep(0.08f, 0.2f, OutInner))); }
+	const float St = FMath::SmoothStep(0.05f, 0.95f, Sky.Storm);
+	// (SlonkGiantStormHeight with the turbulence at its mean.)
+	Top = FMath::Max(Top, St * FMath::SmoothStep(-0.05f, 0.35f, 0.6f * (St - 0.5f)) * 0.875f);
+	OutTop = Top;
 }
 
 void APlanetBody::GiantDeckSpanKm(float& OutBottomKm, float& OutTopKm) const
@@ -1723,7 +1794,7 @@ void APlanetBody::UpdateGiantDecks()
 	// Drawn every few frames (the frame it lies in set on the decks with it, so they read it where it was drawn), the
 	// decks' own parameters each frame.
 	const uint64 Every = (uint64)FMath::Max(CVarGiantDeckMapEvery.GetValueOnGameThread(), 1);
-	const bool bDraw = bNewMap || GFrameCounter >= GiantDeckMapFrame + Every || GFrameCounter < GiantDeckMapFrame;
+	bool bDraw = bNewMap || GFrameCounter >= GiantDeckMapFrame + Every || GFrameCounter < GiantDeckMapFrame;
 	// The map's frame: the plane tangent to the deck under the camera, its east and north, in the cloud frame (where the
 	// weather map and the face's detail lie); out to the reach the layer's rays may run to.
 	const FTransform Frame = GetCloudFrame();
@@ -1734,6 +1805,10 @@ void APlanetBody::UpdateGiantDecks()
 	E1 = E1.SizeSquared() > 1.0e-10 ? E1.GetSafeNormal() : FVector::XAxisVector;
 	const FVector E2 = FVector::CrossProduct(N0, E1);
 	const float W = GiantDeckReachKm(AltKm) / FMath::Max(RadiusKm, 1.f);
+	// (At once, wherever the camera has gone a twentieth of the map's reach since it was drawn: after a jump, the decks
+	// about the camera lay outside the map drawn about its last place, and were missing for a frame.)
+	if (FVector::DotProduct(N0, GiantDeckN0Drawn) < FMath::Cos(0.05 * (double)W)) { bDraw = true; }
+	if (bDraw) { GiantDeckN0Drawn = N0; }
 	for (UMaterialInstanceDynamic* M : { GiantDecksMID.Get(), GiantDeckMapMID.Get(), GiantFlashMapMID.Get() })
 	{
 		if (!bDraw) { break; }
@@ -1775,7 +1850,10 @@ void APlanetBody::UpdateGiantDecks()
 
 bool APlanetBody::UsesGiantFace() const
 {
-	return IsGiant() && GiantFaceMID && WeatherMap && CVarGiantFace.GetValueOnGameThread() != 0;
+	// (Worn before its map is made, and after it is dropped: its bands are its own, its storms and ovals the map's, faded
+	// in with it over its first two seconds, WeatherStrength. Swapped for it as the map came, the giant changed its look
+	// in one frame.)
+	return IsGiant() && GiantFaceMID && CVarGiantFace.GetValueOnGameThread() != 0;
 }
 
 UMaterialInstanceDynamic* APlanetBody::DeckMID(bool bDetail) const
@@ -1797,7 +1875,8 @@ void APlanetBody::UpdateGiantFace()
 	const FTransform Frame = GetCloudFrame();
 	const FVector X = Frame.TransformVectorNoScale(FVector::XAxisVector), Y = Frame.TransformVectorNoScale(FVector::YAxisVector), Z = Frame.TransformVectorNoScale(FVector::ZAxisVector);
 	const FVector Up = GetActorUpVector();
-	const float Bands = FMath::Max(WeatherSpec.BandScale * 0.45f, 4.f);
+	// (The style's band scale, which the map is laid out at: the same before the map as after.)
+	const float Bands = FMath::Max(Style.BandScale * 0.45f, 4.f);
 	const FLinearColor Tune(CVarGiantStretch.GetValueOnGameThread(), CVarGiantWarp.GetValueOnGameThread(), CVarGiantContrast.GetValueOnGameThread(), 0.f);
 	for (UMaterialInstanceDynamic* Face : GiantMIDs())
 	{
@@ -1814,6 +1893,7 @@ void APlanetBody::UpdateGiantFace()
 		Face->SetScalarParameterValue(TEXT("GiantDebug"), (float)CVarGiantDebug.GetValueOnGameThread());
 		// (As bright as sunlit cloud, by day or night.)
 		Face->SetScalarParameterValue(TEXT("GiantDebugBright"), AuroraSunlit * 0.3f);
+		Face->SetScalarParameterValue(TEXT("WeatherStrength"), WeatherMap ? WeatherStrength : 0.f);
 	}
 }
 
@@ -3234,7 +3314,7 @@ void APlanetBody::TickView(float DeltaTime)
 	{
 		UWorld* World = GetWorld();
 		APlayerController* PC = World && World->IsGameWorld() ? World->GetFirstPlayerController() : nullptr;
-		if (PC && !bBeyondHorizon && CloudShellFade < 0.999f)
+		if (PC && !bBeyondHorizon && CloudShellFade < 0.999f && UsesGiantDecks())
 		{
 			if (!Precip)
 			{

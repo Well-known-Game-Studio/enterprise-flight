@@ -2226,6 +2226,11 @@ void AStarshipPawn::ProcessDebugCommand()
 			const FString Kind = ArgStr(2);
 			const FVector Sun = Planet->GetStarDirection();
 			const FVector Pole = Planet->GetActorUpVector();
+			if (Kind != TEXT("zone") && Kind != TEXT("belt") && Kind != TEXT("storm"))
+			{
+				UE_LOG(LogTemp, Warning, TEXT("Weather goto on a giant: zone, belt or storm [km over the deck's datum] [the sun's height] [along|across|down|up]"));
+				return;
+			}
 			const double Want = FMath::Sin(FMath::DegreesToRadians(FMath::Clamp((double)Arg(4, 30.f), -90.0, 90.0)));
 			FVector Best = FVector::ZeroVector;
 			double BestScore = -1.0e9;
@@ -2238,16 +2243,20 @@ void AStarshipPawn::ProcessDebugCommand()
 					const FVector Dir = BT.TransformVectorNoScale(FVector(FMath::Cos(La) * FMath::Cos(Lo), FMath::Cos(La) * FMath::Sin(Lo), FMath::Sin(La)));
 					const double SunMiss = FMath::Abs(FVector::DotProduct(Dir, Sun) - Want);
 					if (SunMiss > 0.12) { continue; }
-					const SlonkPrecip::FSkyOver Sky = Planet->SkyOver(Planet->GetActorLocation() + Dir * Planet->GetRadiusCm());
-					// (The map's type is its zones, 1, and belts, 0; its alpha the thunderstorms.)
+					const FVector At = Planet->GetActorLocation() + Dir * Planet->GetRadiusCm();
+					const SlonkPrecip::FSkyOver Sky = Planet->SkyOver(At);
+					// (A zone or a belt as the decks draw them, deep in its band, out of the storms; or the stormiest.)
+					bool bZone = false; float Inner = 0.f, Top = 0.f;
+					Planet->GiantColumnAt(At, bZone, Inner, Top);
 					const double Score = Kind == TEXT("storm") ? Sky.Storm
-						: Kind == TEXT("belt") ? (1.0 - Sky.Sheet) - 2.0 * Sky.Storm : Sky.Sheet - 2.0 * Sky.Storm;
+						: (Kind == TEXT("zone")) == bZone ? Inner - 2.0 * Sky.Storm : -1.0;
 					if (Score - SunMiss <= BestScore) { continue; }
 					BestScore = Score - SunMiss;
 					Best = Dir;
 				}
 			}
 			if (Best.IsNearlyZero()) { UE_LOG(LogTemp, Log, TEXT("Weather goto: no place on %s with the sun that high"), *Planet->GetDisplayName()); }
+			else if (Kind == TEXT("storm") && BestScore < 0.05) { UE_LOG(LogTemp, Log, TEXT("Weather goto: no thunderstorm on %s with the sun that high"), *Planet->GetDisplayName()); }
 			else
 			{
 				const double UpKm = FMath::Max((double)Arg(3, 60.f), 0.5);
@@ -2263,10 +2272,14 @@ void AStarshipPawn::ProcessDebugCommand()
 				SetActorLocationAndRotation(Loc, FRotationMatrix::MakeFromXZ(Fwd, Best).Rotator(), false, nullptr, ETeleportType::TeleportPhysics);
 				if (UFloatingOriginComponent* Origin = ASlonkGameMode::FindFloatingOrigin(GetWorld())) { Origin->ShiftWorld(-GetActorLocation()); }
 				FreeLookAngles = FVector2D::ZeroVector;
-				const SlonkPrecip::FSkyOver Sky = Planet->SkyOver(Planet->GetActorLocation() + Best * Planet->GetRadiusCm());
-				UE_LOG(LogTemp, Log, TEXT("Weather goto: %s's %s at %.1f degrees latitude, %.0f km over the deck (%.2f bar), the sun %.0f degrees up; type %.2f, storm %.2f"),
+				const FVector At = Planet->GetActorLocation() + Best * Planet->GetRadiusCm();
+				const SlonkPrecip::FSkyOver Sky = Planet->SkyOver(At);
+				bool bZone = false; float Inner = 0.f, Top = 0.f;
+				Planet->GiantColumnAt(At, bZone, Inner, Top);
+				UE_LOG(LogTemp, Log, TEXT("Weather goto: %s's %s at %.1f degrees latitude, %.0f km over the deck (%.2f bar), the sun %.0f degrees up; a %s %.2f into its band, its top deck %.2f high, storm %.2f"),
 					*Planet->GetDisplayName(), *Kind, FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(FVector::DotProduct(Best, Pole), -1.0, 1.0))), UpKm,
-					Planet->PressureBarAt(UpKm * 1.0e5), FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(FVector::DotProduct(Best, Sun), -1.0, 1.0))), Sky.Sheet, Sky.Storm);
+					Planet->PressureBarAt(UpKm * 1.0e5), FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(FVector::DotProduct(Best, Sun), -1.0, 1.0))),
+					bZone ? TEXT("zone") : TEXT("belt"), Inner, Top, Sky.Storm);
 			}
 		}
 		else if (ArgStr(1) == TEXT("goto") && (ArgStr(2) == TEXT("rain") || ArgStr(2) == TEXT("snow") || ArgStr(2) == TEXT("storm")))
@@ -4051,8 +4064,9 @@ void AStarshipPawn::ProcessDebugCommand()
 				const FVector Now = World->GetActorLocation();
 				if (ArgStr(3) == TEXT("sun") || ArgStr(3) == TEXT("night") || ArgStr(3) == TEXT("dusk") || ArgStr(3) == TEXT("low"))
 				{
-					// (Low, as close as a hundredth of a radius over the deck: the others not under 1.05.)
-					const double Dist = Info.RadiusCm * FMath::Max((double)Arg(1, 1.5f), ArgStr(3) == TEXT("low") ? 1.01 : 1.05);
+					// (Low, over a giant's deck as close as a hundredth of a radius: the others, and any world with ground (its
+					// mountains may stand over 1.01), not under 1.05.)
+					const double Dist = Info.RadiusCm * FMath::Max((double)Arg(1, 1.5f), ArgStr(3) == TEXT("low") && World->IsGiant() ? 1.01 : 1.05);
 					const FVector Loc = Now + (Flat * FMath::Cos(E) + Pole * FMath::Sin(E)) * Dist;
 					SetActorLocationAndRotation(Loc, (Now - Loc).Rotation(), false, nullptr, ETeleportType::TeleportPhysics);
 					if (UFloatingOriginComponent* Origin = ASlonkGameMode::FindFloatingOrigin(GetWorld())) { Origin->ShiftWorld(-GetActorLocation()); }

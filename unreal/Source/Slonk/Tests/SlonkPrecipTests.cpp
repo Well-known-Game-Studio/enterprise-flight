@@ -329,19 +329,24 @@ bool FSlonkPrecipGiantTest::RunTest(const FString& Parameters)
 	// A Jupiter's gravity; the decks' depths as GiantDecks.ush lays them out (0 the water clouds' bases, 1 the anvils).
 	const double G = 2479.0;
 	const FVector Wind(3000.0, 0.0, 0.0);
-	const FPrecip OverTops = GiantPrecipFor(0.9f, 1.f, 0.f, G, Wind);
-	const FPrecip UnderZone = GiantPrecipFor(0.48f, 1.f, 0.f, G, Wind);
-	const FPrecip BeltGap = GiantPrecipFor(0.48f, 0.f, 0.f, G, Wind);
-	const FPrecip UnderMid = GiantPrecipFor(0.22f, 0.f, 0.f, G, Wind);
-	const FPrecip Deep = GiantPrecipFor(0.08f, 0.f, 0.f, G, Wind);
-	const FPrecip StormLow = GiantPrecipFor(0.2f, 0.f, 1.f, G, Wind);
-	const FPrecip StormHigh = GiantPrecipFor(0.55f, 0.f, 1.f, G, Wind);
+	// A zone's top deck 0.62 high, a belt's 0.3, a deep belt's 0.15, a thunderstorm's tower 0.85.
+	const FPrecip OverTops = GiantPrecipFor(0.9f, 0.62f, true, 0.f, G, Wind);
+	const FPrecip UnderZone = GiantPrecipFor(0.48f, 0.62f, true, 0.f, G, Wind);
+	const FPrecip BeltGap = GiantPrecipFor(0.48f, 0.3f, false, 0.f, G, Wind);
+	const FPrecip OverDeepBelt = GiantPrecipFor(0.3f, 0.15f, false, 0.f, G, Wind);
+	const FPrecip UnderBelt = GiantPrecipFor(0.22f, 0.3f, false, 0.f, G, Wind);
+	const FPrecip UnderZoneMid = GiantPrecipFor(0.22f, 0.62f, true, 0.f, G, Wind);
+	const FPrecip Deep = GiantPrecipFor(0.08f, 0.3f, false, 0.f, G, Wind);
+	const FPrecip StormLow = GiantPrecipFor(0.2f, 0.85f, false, 1.f, G, Wind);
+	const FPrecip StormHigh = GiantPrecipFor(0.55f, 0.85f, false, 1.f, G, Wind);
 	AddInfo(FString::Printf(TEXT("under a zone's deck: %s; under the belts' deck: %s; in the water clouds: %s; a storm low: %s, high: %s"),
-		*Describe(UnderZone), *Describe(UnderMid), *Describe(Deep), *Describe(StormLow), *Describe(StormHigh)));
+		*Describe(UnderZone), *Describe(UnderBelt), *Describe(Deep), *Describe(StormLow), *Describe(StormHigh)));
 	TestFalse(TEXT("nothing falls over the decks' tops"), OverTops.Falls());
 	TestTrue(TEXT("ammonia snow falls under a zone's top deck"), UnderZone.Falls() && UnderZone.Frozen == 1.f);
 	TestFalse(TEXT("but not at that height in a belt, where there is no deck over it"), BeltGap.Falls());
-	TestTrue(TEXT("the deeper deck's snow falls under it"), UnderMid.Falls() && UnderMid.Frozen == 1.f);
+	TestFalse(TEXT("nor over a deep belt's low tops"), OverDeepBelt.Falls());
+	TestTrue(TEXT("a belt's deck snows under it"), UnderBelt.Falls() && UnderBelt.Frozen == 1.f);
+	TestTrue(TEXT("and the belts' deck under a zone's snows under it too"), UnderZoneMid.Falls() && UnderZoneMid.Frozen == 1.f);
 	TestTrue(TEXT("water rains under the water clouds' tops"), Deep.Falls() && Deep.Frozen == 0.f && Deep.DropMm > 0.f);
 	TestTrue(TEXT("a thunderstorm pours low in its tower"), StormLow.MmPerHour > 20.f && StormLow.Regime == ERegime::Downpour);
 	TestTrue(TEXT("and hails high in it, falling fast"), StormHigh.Frozen == 1.f && StormHigh.FlakeFallMS > UnderZone.FlakeFallMS * 3.f);

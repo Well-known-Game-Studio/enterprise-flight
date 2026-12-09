@@ -156,12 +156,13 @@ void UPlanetLightningComponent::UpdateView(const APlayerController* PC, const FV
 
 	FFlash Flashes[6];
 	int32 N = FlashesAt(Near, Now, Flashes, 5);
-	if (bGiant) { for (int32 I = 0; I < N; ++I) { Flashes[I].Kind = EFlashKind::InCloud; } }
 	if (bForced)
 	{
 		if (Now < Forced.StartSec + FlashLifeSec) { Flashes[N++] = Forced; }
 		else { bForced = false; }
 	}
+	// (On a giant all within the cloud, `weather flash`'s too: it has no ground to strike.)
+	if (bGiant) { for (int32 I = 0; I < N; ++I) { Flashes[I].Kind = EFlashKind::InCloud; } }
 	// The brightest now lights the land and the cloud; the latest to the ground with its channel lit is drawn.
 	int32 Brightest = -1, Bolted = -1;
 	float BestB = 0.f;
@@ -254,7 +255,10 @@ FString UPlanetLightningComponent::Describe() const
 {
 	using namespace SlonkLightning;
 	const float Rate = PerMinute(Near);
-	FString S = FString::Printf(TEXT("lightning: %.1f flashes a minute within %.0f km (%.0f%% to the ground)"), Rate, FlashReachM / 1000.f, GroundShare(Near.Kind) * 100.f);
+	const APlanetBody* Planet = Cast<APlanetBody>(GetOwner());
+	const bool bGiant = Planet && Planet->IsGiant();
+	FString S = bGiant ? FString::Printf(TEXT("lightning: %.1f flashes a minute within %.0f km, all within the cloud"), Rate, FlashReachM / 1000.f)
+		: FString::Printf(TEXT("lightning: %.1f flashes a minute within %.0f km (%.0f%% to the ground)"), Rate, FlashReachM / 1000.f, GroundShare(Near.Kind) * 100.f);
 	if (Seen > 0)
 	{
 		S += FString::Printf(TEXT("; %d seen, the last %s %.1f km off"), Seen, LastFlash.Kind == EFlashKind::ToGround ? TEXT("to the ground") : TEXT("within the cloud"), LastFlash.DistanceM / 1000.f);

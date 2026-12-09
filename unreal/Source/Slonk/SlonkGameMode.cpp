@@ -721,11 +721,10 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			// Their shadows marched toward the sun from each sample (M_GiantDecks), far enough to cross a deck above with
 			// the sun low; the engine's clouds as before.
 			VolumetricCloud->SetShadowTracingDistance(Decks ? 40.f : 15.f);
-			// (And they are traced out to where the deck map reaches, so they fade out before the rays stop.)
-			if (Decks) { VolumetricCloud->SetTracingStartMaxDistance(6500.f); }
 			// Rays may start as far off as the hand-over band's outer edge plus the way round to the limb, and run
 			// a long way inside the layer at grazing angles from up there.
-			VolumetricCloud->SetTracingStartMaxDistance((VolumetricCloudRangeKm + VolumetricCloudFadeKm) * 3.f);
+			// (A giant's decks out to where their deck map reaches, so they fade out before the rays stop.)
+			VolumetricCloud->SetTracingStartMaxDistance(Decks ? 6500.f : (VolumetricCloudRangeKm + VolumetricCloudFadeKm) * 3.f);
 			// A giant's deck is seen at grazing angles for hundreds of km before the horizon.
 			const bool bGiantLayer = AtmospherePlanet->IsGiant();
 			VolumetricCloud->SetTracingMaxDistance(bGiantLayer ? 400.f : 150.f);

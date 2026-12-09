@@ -125,12 +125,13 @@ namespace SlonkPrecip
 	SLONK_API FPrecip PrecipFor(const FPrecipInput& In);
 
 	/** What falls among a giant's decks (GiantDecks.ush lays them out) at S of their depth (0 the water clouds' bases at 7
-	 *  bar, 1 the storms' anvils at 0.3), in a column of the map's type Zone (1 a zone, 0 a belt) and its thunderstorm
-	 *  Storm (0..1): ammonia snow from a zone's top deck, within it and under it down to the deck beneath; ammonium
-	 *  hydrosulphide snow under that deck, and under a belt's; water rain under the water clouds' tops; in a thunderstorm
-	 *  a downpour up to its freezing level and hail over it. Its drops and flakes by the world's gravity; the air's motion
-	 *  a tenth of the wind at the clouds (CloudWindCmS: the ship rides the jet), more in a storm's gusts. */
-	SLONK_API FPrecip GiantPrecipFor(float S, float Zone, float Storm, double GravityCmS2, const FVector& CloudWindCmS);
+	 *  bar, 1 the storms' anvils at 0.3), in a column whose top deck stands Top high (0..1; APlanetBody::GiantColumnAt), a
+	 *  zone's (bZone) or a belt's, with a thunderstorm Storm (0..1): snow from the top deck, within it and some way under
+	 *  it (a zone's of ammonia, white; a belt's the deeper decks', tan); under a zone's top deck the belts' deck at its own
+	 *  depth, its snow under it; water rain under the water clouds' tops; in a thunderstorm a downpour up to its freezing
+	 *  level and hail over it. Its drops and flakes by the world's gravity; the air's motion a tenth of the wind at the
+	 *  clouds (CloudWindCmS: the ship rides the jet), more in a storm's gusts. */
+	SLONK_API FPrecip GiantPrecipFor(float S, float Top, bool bZone, float Storm, double GravityCmS2, const FVector& CloudWindCmS);
 
 	/** How long a shower's cell lives, s, and how wide the cells are, cm: Earth's air-mass showers, a few kilometres each,
 	 *  last half an hour to an hour. */

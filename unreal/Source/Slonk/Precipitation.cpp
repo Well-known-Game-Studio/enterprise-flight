@@ -62,15 +62,17 @@ float SlonkPrecip::LiquidDensity(ESolvent S)
 	}
 }
 
-SlonkPrecip::FPrecip SlonkPrecip::GiantPrecipFor(float S, float Zone, float Storm, double GravityCmS2, const FVector& CloudWindCmS)
+SlonkPrecip::FPrecip SlonkPrecip::GiantPrecipFor(float S, float Top, bool bZone, float Storm, double GravityCmS2, const FVector& CloudWindCmS)
 {
 	using namespace SlonkPrecipDetail;
 	FPrecip P;
-	const float Z = FMath::Clamp(Zone, 0.f, 1.f), St = FMath::Clamp(Storm, 0.f, 1.f);
-	// The decks' depths (GiantDecks.ush): a zone's ammonia deck from about 0.52 to its tops near 0.7, the ammonium
-	// hydrosulphide from 0.25 to 0.40 (a belt's own deck about as deep), the water clouds from 0.02 to 0.15.
-	const float NH3Snow = 0.6f * Z * FMath::SmoothStep(0.36f, 0.42f, S) * (1.f - FMath::SmoothStep(0.62f, 0.7f, S));
-	const float NH4Snow = 0.4f * FMath::SmoothStep(0.13f, 0.18f, S) * (1.f - FMath::SmoothStep(0.34f, 0.4f, S));
+	const float St = FMath::Clamp(Storm, 0.f, 1.f);
+	// The decks' depths (GiantDecks.ush): the column's top deck down from its top a sixth of the layer under a zone, a
+	// tenth in a belt; under a zone's, the belts' deck from 0.25 to 0.40; the water clouds from 0.02 to 0.15.
+	const float Base = Top - FMath::Lerp(0.10f, 0.16f, FMath::Clamp((Top - 0.35f) / 0.25f, 0.f, 1.f));
+	const float TopSnow = (bZone ? 0.6f : 0.4f) * FMath::SmoothStep(Base - 0.12f, Base - 0.06f, S) * (1.f - FMath::SmoothStep(Top - 0.06f, Top, S));
+	const float NH3Snow = bZone ? TopSnow : 0.f;
+	const float NH4Snow = (bZone ? 0.f : TopSnow) + (Base > 0.44f ? 0.4f : 0.f) * FMath::SmoothStep(0.13f, 0.18f, S) * (1.f - FMath::SmoothStep(0.36f, 0.42f, S));
 	const float WaterRain = 1.2f * (1.f - FMath::SmoothStep(0.12f, 0.17f, S));
 	// A thunderstorm's tower: a downpour of water up to where it freezes (about 0.3), hail and graupel over it.
 	const float Down = St * (1.f - FMath::SmoothStep(0.26f, 0.34f, S)) * 35.f;

@@ -323,11 +323,13 @@ most of the view they cost 0.47 ms of the GPU at 1600x900 (the same place on and
 day, a pixel gives up after three points.
 
 **A giant's face.** A gas or ice giant's deck wears M_GiantFace (`tools/planet_materials/giant_face_material.py` over
-`unreal/Shaders/Giant.ush`) once its weather map is made, in place of the painted deck: its zones and belts where the
+`unreal/Shaders/Giant.ush`) in place of the painted deck, its bands its own before its weather map is made and its
+storms and ovals fading in with the map (over its first two seconds): its zones and belts where the
 map's are (the map read in the cloud shell's frame and carried on as the shell carries it), each band its own width,
 tint and depth, the edges scalloped, turbulence drawn out along the jets and filaments along them, the map's ovals and
 thunderstorms white in the belts, the poles darker; detail of its own down to a few km (the engine's cloud volume, its
-mips fading what a pixel cannot hold), drifting in the shell's two phases; the rings' shadow; the storms' lightning on
+mips fading what a pixel cannot hold), drifting in the shell's two phases (the bands' edges' low warp in two of its
+own, ten times as long-lived, so a time-lapse does not melt them); the rings' shadow; the storms' lightning on
 the night side. The shell over it then draws nothing but is still the debug views' (`ship weather show`).
 `slonk.Giant.Face` (1; 0 the painted deck and the shell's clouds as before) compares them; `slonk.Giant.Albedo` (0.3,
 the brightest the face gives back: a real giant's half would sit in the tone curve's shoulder at the exposure the game
@@ -355,10 +357,12 @@ at the face's own height in the face's own colour (so from above the decks are t
 belts' deck at its own depth, the water clouds deepest and broken, the thunderstorms rising from them to their tops;
 the face's turbulence heaping and thinning them, the cloud volume's puffs over it; their shadows marched toward the sun.
 The face's detail round the camera is drawn into a deck map every other frame (M_GiantDeckMap, M_GiantFlashMap) that the
-march reads. Among them ammonia snow falls under a zone's top deck, the deeper decks' snow under theirs, a downpour and
-hail in a thunderstorm (`UPlanetPrecipComponent`, `SlonkPrecip::GiantPrecipFor`), and lightning flashes close by within
-the storms, lighting the cloud about the ship. `ship weather goto <zone|belt|storm> [km over the deck's datum, 60] [the
-sun's height, 30] [along|across|down|up]` puts the ship among them (`weather here` says what falls). `slonk.Giant.Decks`
+march reads. Among them snow falls from each column's own top deck (a zone's ammonia, a belt's tan) and from the belts'
+deck under a zone's, a downpour and hail in a thunderstorm (`UPlanetPrecipComponent`, `SlonkPrecip::GiantPrecipFor`,
+the column worked out as the decks draw it: `APlanetBody::GiantColumnAt`), and lightning flashes close by within the
+storms, all within the cloud, lighting the cloud about the ship. `ship weather goto <zone|belt|storm> [km over the
+deck's datum, 60] [the sun's height, 30] [along|across|down|up]` puts the ship among them, deep in a band as the decks
+draw it (`weather here` says the column, how deep in the decks the ship is and what falls). `slonk.Giant.Decks`
 (1; 0 the engine's cloud material), `slonk.Giant.DeckDensity` (1: some five optical depths through a zone's top deck),
 `slonk.Giant.DeckAlbedo` (0.9), `slonk.Giant.DeckLight` (1), `slonk.Giant.DeckMap` (1024 texels a side),
 `slonk.Giant.DeckMapEvery` (2 frames) tune them. They cost 1.0 ms of the GPU at 1600x900 over the engine's layer at

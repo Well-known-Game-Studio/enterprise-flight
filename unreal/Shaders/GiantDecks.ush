@@ -41,7 +41,8 @@ float3 SlonkDeckDir(float2 uv, float3 N0, float3 E1, float3 E2, float W)
 // face blends them, as (W1 + 0.5, Turb + 0.5, Fil); none finer than MinKm (the volume's puffs are the decks' finer
 // detail: the map's octaves stop there, the most of its cost where its texels are finest, under the camera).
 float3 SlonkDeckMapTexel(float2 UV, Texture3D Vol, SamplerState VolSampler, Texture2D Drift, SamplerState DriftSampler, float Rkm,
-	float TuneF, float W, float MinKm, float3 DAdv, float3 DSeed0, float3 DSeed1, float3 TuneV, float3 N0, float3 E1, float3 E2)
+	float TuneF, float W, float MinKm, float3 DAdv, float3 DSeed0, float3 DSeed1, float3 DAdvS, float3 DSeedS0, float3 DSeedS1,
+	float3 TuneV, float3 N0, float3 E1, float3 E2)
 {
 	float4 Tune = float4(TuneV, TuneF);
 	float3 d = SlonkDeckDir(UV, N0, E1, E2, W);
@@ -54,8 +55,18 @@ float3 SlonkDeckMapTexel(float2 UV, Texture3D Vol, SamplerState VolSampler, Text
 	#endif
 	float4 dr = Drift.SampleLevel(DriftSampler, float2(0.5, acos(clamp(d.z, -1.0, 1.0)) / 3.14159265359), 0);
 	float drift = ((dr.r * 65280.0 + dr.g * 255.0) / 65535.0 - 0.5) * 8.0;
-	FSlonkGiantDetail Dt = SlonkGiantDetailAt(Vol, VolSampler, d, gdx, gdy, drift, DAdv, DSeed0, DSeed1, Rkm, Tune);
+	FSlonkGiantDetail Dt = SlonkGiantDetailAt(Vol, VolSampler, d, gdx, gdy, drift, DAdv, DSeed0, DSeed1, DAdvS, DSeedS0, DSeedS1, Rkm, Tune);
 	return float3(Dt.W1 + 0.5, Dt.Turb + 0.5, Dt.Fil);
+}
+
+// A texel of the flash map (M_GiantFlashMap) at UV: the storms' lightning at the place under it (SlonkGiantFlash, the
+// map read as the face reads it).
+float3 SlonkFlashMapTexel(float2 UV, float T, Texture2D Map, SamplerState MapSampler, Texture2D MapPrev, SamplerState MapPrevSampler,
+	Texture2D Drift, SamplerState DriftSampler, float Adv, float AdvPrev, float Blend, float WS, float LRate, float LScale, float W,
+	float3 N0, float3 E1, float3 E2)
+{
+	float3 d = SlonkDeckDir(UV, N0, E1, E2, W);
+	return SlonkGiantFlash(d, T, LRate, LScale, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Adv, AdvPrev, Blend, WS).xxx;
 }
 
 // A deck's shape across its depth: 0 outside [b, t] (s, b, t in the layer's 0..1), rising over its lowest third and
@@ -135,6 +146,8 @@ float3 SlonkGiantDecksAt(float3 P, float Sh, Texture2D Deck, SamplerState DeckSa
 	    n = float2(0.0, 0.0);
 	    [branch] if (wt < 0.98) { n += (1.0 - wt) * SlonkDeckNoise(Vol, VolSampler, q, -drift * DAdv.x, DSeed0 * 3.7); }
 	    [branch] if (wt > 0.02) { n += wt * SlonkDeckNoise(Vol, VolSampler, q, -drift * DAdv.y, DSeed1 * 3.7); }
+	    // (Two independent noises averaged halfway through a crossfade flatten toward their mean: kept to their contrast.)
+	    n = saturate(0.5 + (n - 0.5) / max(sqrt(wt * wt + (1.0 - wt) * (1.0 - wt)), 0.5));
 	}
 	// The face's turbulence in the decks: their tops heaped where it is high and thin where it is low (so from above they
 	// show its swirls, as the face does), the puffs over it.

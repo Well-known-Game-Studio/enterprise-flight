@@ -31,12 +31,11 @@ INCLUDES = ["/Slonk/Giant.ush", "/Slonk/GiantDecks.ush"]
 VOLUME = "/Engine/EngineSky/VolumetricClouds/VT_PerlinWorley_Balanced.VT_PerlinWorley_Balanced"
 
 MAP_CODE = r"""
-return SlonkDeckMapTexel(UV, Vol, VolSampler, Drift, DriftSampler, Rkm, TuneF, W, MinKm, DAdv, DSeed0, DSeed1, TuneV, N0, E1, E2);
+return SlonkDeckMapTexel(UV, Vol, VolSampler, Drift, DriftSampler, Rkm, TuneF, W, MinKm, DAdv, DSeed0, DSeed1, DAdvS, DSeedS0, DSeedS1, TuneV, N0, E1, E2);
 """
 
 FLASH_CODE = r"""
-float3 d = SlonkDeckDir(UV, N0, E1, E2, W);
-return SlonkGiantFlash(d, T, LRate, LScale, Map, MapSampler, Drift, DriftSampler, Adv).xxx;
+return SlonkFlashMapTexel(UV, T, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Adv, AdvPrev, Blend, WS, LRate, LScale, W, N0, E1, E2);
 """
 
 DECKS_CODE = r"""
@@ -55,8 +54,10 @@ COMMON_VECTORS = (("CloudX", (1.0, 0.0, 0.0), "CX"), ("CloudY", (0.0, 1.0, 0.0),
 
 MAP_SCALARS = (("GiantRadiusKm", 60000.0, "Rkm"), ("GiantFilaments", 1.0, "TuneF"), ("DeckW", 0.05, "W"), ("DeckMapMinKm", 3.0, "MinKm"))
 MAP_VECTORS = (("DetailAdvect", (0.0, 0.0, 0.0), "DAdv"), ("DetailSeed0", (0.0, 0.0, 0.0), "DSeed0"), ("DetailSeed1", (0.0, 0.0, 0.0), "DSeed1"),
+               ("WarpAdvect", (0.0, 0.0, 0.0), "DAdvS"), ("WarpSeed0", (0.0, 0.0, 0.0), "DSeedS0"), ("WarpSeed1", (0.0, 0.0, 0.0), "DSeedS1"),
                ("GiantTune", (4.0, 2.5, 1.0), "TuneV"), ("DeckN0", (0.0, 0.0, 1.0), "N0"), ("DeckE1", (1.0, 0.0, 0.0), "E1"), ("DeckE2", (0.0, 1.0, 0.0), "E2"))
-FLASH_SCALARS = (("WeatherAdvect", 0.0, "Adv"), ("LightningRate", 0.0, "LRate"), ("LightningScale", 53.0, "LScale"), ("DeckW", 0.05, "W"))
+FLASH_SCALARS = (("WeatherAdvect", 0.0, "Adv"), ("WeatherAdvectPrev", 0.0, "AdvPrev"), ("WeatherBlend", 1.0, "Blend"), ("WeatherStrength", 0.0, "WS"),
+                 ("LightningRate", 0.0, "LRate"), ("LightningScale", 53.0, "LScale"), ("DeckW", 0.05, "W"))
 FLASH_VECTORS = (("DeckN0", (0.0, 0.0, 1.0), "N0"), ("DeckE1", (1.0, 0.0, 0.0), "E1"), ("DeckE2", (0.0, 1.0, 0.0), "E2"))
 DECKS_SCALARS = COMMON_SCALARS + (("DeckW", 0.05, "W"), ("DeckBottomCm", 1.0e6, "Zb"), ("DeckTopCm", 9.0e6, "Zt"),
                                   ("DeckDensity", 1.0, "DeckDensity"), ("DeckAlbedo", 0.9, "DeckAlbedo"), ("DeckFade", 0.0, "Fade"),
@@ -65,11 +66,10 @@ DECKS_SCALARS = COMMON_SCALARS + (("DeckW", 0.05, "W"), ("DeckBottomCm", 1.0e6, 
 DECKS_VECTORS = COMMON_VECTORS + (("NearFlashPos", (0.0, 0.0, 0.0), "NearPos"), ("NearFlashLight", (0.0, 0.0, 0.0), "NearLight"))
 
 INPUTS_MAP_CODE = ["UV", "Vol", "Drift"] + [x[2] for x in MAP_SCALARS] + [x[2] for x in MAP_VECTORS]
-INPUTS_FLASH_CODE = ["UV", "T", "Map", "Drift"] + [x[2] for x in FLASH_SCALARS] + [x[2] for x in FLASH_VECTORS]
+INPUTS_FLASH_CODE = ["UV", "T", "Map", "MapPrev", "Drift"] + [x[2] for x in FLASH_SCALARS] + [x[2] for x in FLASH_VECTORS]
 INPUTS_DECKS_CODE = ["P", "Sh", "Deck", "Flash", "Map", "MapPrev", "Drift", "Vol"] + [x[2] for x in DECKS_SCALARS] + [x[2] for x in DECKS_VECTORS]
-TYPES_MAP_CODE = {"UV": "float2"}
-TYPES_FLASH_CODE = {"UV": "float2"}
 TEXTURES = (("WeatherMap", "Map"), ("WeatherMapPrev", "MapPrev"), ("WeatherDrift", "Drift"))
+# (Every vector the materials take: what the offline compile checks of the nodes' code type their inputs by.)
 VECTORS = COMMON_VECTORS + MAP_VECTORS + FLASH_VECTORS
 
 
@@ -117,7 +117,7 @@ def build_flash(tex, sampler):
     e = g.custom(FLASH_CODE, INPUTS_FLASH_CODE, "CMOT_Float3", "giant flash map", includes=INCLUDES)
     g.c(mask(g, g.texcoord(0), r=True, gg=True), e, "UV")
     g.c(g.node("Time"), e, "T")
-    wire(g, e, FLASH_SCALARS, FLASH_VECTORS, (("WeatherMap", "Map"), ("WeatherDrift", "Drift")), tex, sampler)
+    wire(g, e, FLASH_SCALARS, FLASH_VECTORS, (("WeatherMap", "Map"), ("WeatherMapPrev", "MapPrev"), ("WeatherDrift", "Drift")), tex, sampler)
     g.out(e, "MP_EmissiveColor")
     g.finish()
 

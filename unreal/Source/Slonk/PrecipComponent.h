@@ -83,6 +83,11 @@ private:
 	bool bHaveView = false;
 	/** How wet the ground about the camera is, and what the terrain was last given (-1: give it again). */
 	float Wetness = 0.f;
+	/** Among a giant's decks: how deep in them the camera is (0..1), and the column over it (GiantColumnAt). */
+	float GiantS = 0.f;
+	float GiantTop = 0.f;
+	float GiantInner = 0.f;
+	bool bGiantZone = false;
 	float WetShown = -1.f;
 	float WetSkyShown = -1.f;
 	/** The rain reaching the ground that the terrain was last given for its rings (mm an hour; -1: give it again). */
