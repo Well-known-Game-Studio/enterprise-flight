@@ -1,19 +1,27 @@
 """Builds M_GiantFace: a gas or ice giant's face, its zones and belts, their jets' turbulence and its storms, worn by the
-deck (APlanetBody's far and detail spheres) in place of M_PlanetSurface while slonk.Giant.Face is on. Lit (the sun's
-light and the sky atmosphere's as on any surface), rough, from unreal/Shaders/Giant.ush.
+deck (APlanetBody's far and detail spheres) in place of M_PlanetSurface while slonk.Giant.Face is on, before its weather
+map is made as after. Lit (the sun's light and the sky atmosphere's as on any surface), rough. Its Custom node only
+calls unreal/Shaders/Giant.ush's SlonkGiantFaceAt, so the face is tuned in the .ush alone (it recompiles in -game); the
+builder is run again only when the node's inputs change.
 
-The weather map is read as the cloud shell reads it (cloud_storms.py's UV_CODE: carried round its latitude by the drift
-for WeatherAdvect radians of the wind's travel, the map before by WeatherAdvectPrev, crossfaded by WeatherBlend), in the
-shell's frame (CloudX, CloudY, CloudZ: its axes in the world's, set each tick); its detail drifts in the shell's two
-phases (DetailAdvect, DetailSeed0, DetailSeed1), drawn from the engine's Perlin-Worley cloud volume. The rings' shadow
-(RingInner, RingOuter in the planet's radii, RingOpacity, RingProfile's R, over the plane square to BodyUp). The storms'
-lightning on the night side, emissive, as the shell draws it (LightningColor, LightningRate, LightningBrightness,
-LightningScale), the shell's own dark while the face is worn.
+The weather map is read as the cloud shell reads it (carried round its latitude by the drift for WeatherAdvect radians
+of the wind's travel, the map before by WeatherAdvectPrev, crossfaded by WeatherBlend), in the shell's frame (CloudX,
+CloudY, CloudZ: its axes in the world's, set each tick), its storms and ovals faded in with it (WeatherStrength); with no
+map, a texel of none. Its detail drifts in the shell's two phases (DetailAdvect, DetailSeed0, DetailSeed1), its low warp
+in two of its own ten times as long-lived (WarpAdvect, WarpSeed0, WarpSeed1), drawn from the engine's Perlin-Worley cloud
+volume. The rings' shadow (RingInner, RingOuter in the planet's radii, RingOpacity, RingProfile's R, over the plane
+square to BodyUp). The storms' lightning on the night side, emissive, on the shell's lattice of cells but each cell
+flashing whole where its own point lies in a storm (LightningColor, LightningRate, LightningBrightness, LightningScale;
+the shell is hidden while the face is worn). The decks by depth (GiantRelief km from the deck's datum to the highest
+tops): the normal tilted by the height's slope (world-space normal out), the storms' towers casting shadows where the
+sun is low, over the sun's sheen too (the specular's share out). SkyBehind as every surface has it (seen through another
+world's sky).
 
 Parameters: WeatherMap, WeatherMapPrev, WeatherDrift, RingProfile (textures); WeatherAdvect, WeatherAdvectPrev,
-WeatherBlend, GiantRadiusKm, GiantBands, GiantSeed, RingInner, RingOuter, RingOpacity; CloudX, CloudY, CloudZ, BodyUp,
-SunDirection, DetailAdvect, DetailSeed0, DetailSeed1, GiantTune (stretch, warp, contrast), GiantFilaments, GiantAlbedo, GiantBelt,
-GiantEdge, GiantDark, GiantDark2, GiantZone, GiantCloud.
+WeatherBlend, WeatherStrength, GiantRadiusKm, GiantBands, GiantSeed, RingInner, RingOuter, RingOpacity; CloudX, CloudY,
+CloudZ, BodyUp, SunDirection, DetailAdvect, DetailSeed0, DetailSeed1, WarpAdvect, WarpSeed0, WarpSeed1, GiantTune
+(stretch, warp, contrast), GiantFilaments, GiantAlbedo, GiantBelt, GiantEdge, GiantDark, GiantDark2, GiantZone,
+GiantCloud, GiantRelief, GiantDebug, GiantDebugBright, SkyBehind.
 
 Run with the editor open and no play session:  python tools/planet_materials/giant_face_material.py
 """
@@ -26,58 +34,19 @@ INCLUDES = ["/Slonk/Giant.ush"]
 VOLUME = "/Engine/EngineSky/VolumetricClouds/VT_PerlinWorley_Balanced.VT_PerlinWorley_Balanced"
 
 CODE = r"""
-float4 Tune = float4(TuneV, TuneF);
-float3 dw = normalize(P);
-// The shell's frame, where the map lies.
-float3 d = normalize(float3(dot(dw, CX), dot(dw, CY), dot(dw, CZ)));
-#if PIXELSHADER
-float3 gdx = ddx(d), gdy = ddy(d);
-#else
-float3 gdx = float3(0, 0, 0), gdy = float3(0, 0, 0);
-#endif
-// The map here as the shell has it: carried round its latitude by the drift, the one before by its own travel, faded
-// from that one to this.
-float2 uv0 = float2(atan2(d.y, d.x) / 6.28318530718 + 0.5, acos(clamp(d.z, -1.0, 1.0)) / 3.14159265359);
-float4 dr = Drift.SampleLevel(DriftSampler, float2(0.5, uv0.y), 0);
-float drift = ((dr.r * 65280.0 + dr.g * 255.0) / 65535.0 - 0.5) * 8.0;
-float2 uvc = float2(uv0.x - drift * Adv / 6.28318530718, uv0.y);
-float2 uvp = float2(uv0.x - drift * AdvPrev / 6.28318530718, uv0.y);
-float bl = saturate(Blend);
-// The detail in the shell's two phases, each carried round its latitude its own way (the second weighed DAdv.z).
-float wt = saturate(DAdv.z);
-FSlonkGiantDetail D0 = (FSlonkGiantDetail)0, D1 = (FSlonkGiantDetail)0;
-[branch] if (wt < 0.98) { D0 = SlonkGiantPhase(Vol, VolSampler, d, gdx, gdy, -drift * DAdv.x, DSeed0, Rkm, Tune); }
-[branch] if (wt > 0.02) { D1 = SlonkGiantPhase(Vol, VolSampler, d, gdx, gdy, -drift * DAdv.y, DSeed1, Rkm, Tune); }
-FSlonkGiantDetail Dt;
-Dt.W1 = lerp(D0.W1, D1.W1, wt);
-Dt.Turb = lerp(D0.Turb, D1.Turb, wt) / max(sqrt(wt * wt + (1.0 - wt) * (1.0 - wt)), 0.5);
-Dt.Fil = lerp(D0.Fil, D1.Fil, wt);
-// The map's ovals and storms read again at a place jittered by the detail (two texels of the map at most), so they
-// show no texels.
-float2 jit = float2(Dt.W1, Dt.Turb) * (4.0 / 2048.0);
-float4 mj = lerp(MapPrev.SampleLevel(MapPrevSampler, uvp + jit, 0), Map.SampleLevel(MapSampler, uvc + jit, 0), bl);
-float3 col = SlonkGiantColor(d, mj, Dt, Bands, Seed, Belt, Edge, Dark, Dark2, Zone, Cloud, Tune, Albedo);
-// The rings' shadow (in the world's axes, the planet's radii).
-col *= SlonkGiantRingShadow(dw, normalize(Sun), normalize(Up), RInner, ROuter, ROpacity, Profile, ProfileSampler);
-// Lightning in its storms, on the night side only (lost by day against the sunlit cloud): the shell's own, drawn here
-// while the face is worn (the shell's then dark).
-Emis = float3(0.0, 0.0, 0.0);
-float dark = smoothstep(0.1, -0.1, dot(dw, normalize(Sun)));
-[branch] if (dark > 0.0 && mj.a > 0.01 && LBright > 0.0)
-{
-    Emis = LColor * (LBright * dark * SlonkGiantFlash(d, T, saturate(mj.a), LRate, LScale));
-}
-return col;
+return SlonkGiantFaceAt(P, Vol, VolSampler, T, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Profile, ProfileSampler, Adv, AdvPrev, Blend, Rkm, Bands, Seed, RInner, ROuter, ROpacity, TuneF, Albedo, LRate, LBright, LScale, Relief, Dbg, DbgBright, WS, CX, CY, CZ, Up, Sun, DAdv, DSeed0, DSeed1, DAdvS, DSeedS0, DSeedS1, Belt, Edge, Dark, Dark2, Zone, Cloud, TuneV, LColor, Emis, Nrm, Spec);
 """
 
 SCALARS = (("WeatherAdvect", 0.0, "Adv"), ("WeatherAdvectPrev", 0.0, "AdvPrev"), ("WeatherBlend", 1.0, "Blend"),
            ("GiantRadiusKm", 60000.0, "Rkm"), ("GiantBands", 30.0, "Bands"), ("GiantSeed", 1.3, "Seed"),
            ("RingInner", 0.0, "RInner"), ("RingOuter", 0.0, "ROuter"), ("RingOpacity", 0.0, "ROpacity"), ("GiantFilaments", 1.0, "TuneF"),
            ("GiantAlbedo", 0.3, "Albedo"), ("LightningRate", 0.0, "LRate"), ("LightningBrightness", 0.0, "LBright"),
-           ("LightningScale", 53.0, "LScale"))
+           ("LightningScale", 53.0, "LScale"), ("GiantRelief", 40.0, "Relief"), ("GiantDebug", 0.0, "Dbg"), ("GiantDebugBright", 10.0, "DbgBright"),
+           ("WeatherStrength", 0.0, "WS"))
 VECTORS = (("CloudX", (1.0, 0.0, 0.0), "CX"), ("CloudY", (0.0, 1.0, 0.0), "CY"), ("CloudZ", (0.0, 0.0, 1.0), "CZ"),
            ("BodyUp", (0.0, 0.0, 1.0), "Up"), ("SunDirection", (1.0, 0.0, 0.0), "Sun"),
            ("DetailAdvect", (0.0, 0.0, 0.0), "DAdv"), ("DetailSeed0", (0.0, 0.0, 0.0), "DSeed0"), ("DetailSeed1", (0.0, 0.0, 0.0), "DSeed1"),
+           ("WarpAdvect", (0.0, 0.0, 0.0), "DAdvS"), ("WarpSeed0", (0.0, 0.0, 0.0), "DSeedS0"), ("WarpSeed1", (0.0, 0.0, 0.0), "DSeedS1"),
            ("GiantBelt", (0.88, 0.76, 0.52), "Belt"), ("GiantEdge", (0.96, 0.90, 0.74), "Edge"), ("GiantDark", (0.58, 0.32, 0.18), "Dark"),
            ("GiantDark2", (0.84, 0.50, 0.26), "Dark2"), ("GiantZone", (0.96, 0.94, 0.88), "Zone"), ("GiantCloud", (0.98, 0.95, 0.88), "Cloud"),
            ("GiantTune", (4.0, 2.5, 1.0), "TuneV"), ("LightningColor", (0.75, 0.82, 1.0), "LColor"))
@@ -99,8 +68,8 @@ def build():
     tex, sampler = map_texture()
     print("  map texture", tex, sampler)
     wipe(NAME)
-    g = G(NAME, {"ShadingModel": "MSM_DefaultLit", "BlendMode": "BLEND_Opaque", "TwoSided": False})
-    e = g.custom(CODE, INPUTS, "CMOT_Float3", "giant face", extra_outputs=(("Emis", "CMOT_Float3"),), includes=INCLUDES)
+    g = G(NAME, {"ShadingModel": "MSM_DefaultLit", "BlendMode": "BLEND_Opaque", "TwoSided": False, "bTangentSpaceNormal": False})
+    e = g.custom(CODE, INPUTS, "CMOT_Float3", "giant face", extra_outputs=(("Emis", "CMOT_Float3"), ("Nrm", "CMOT_Float3"), ("Spec", "CMOT_Float1")), includes=INCLUDES)
     g.c(g.sub(g.node("WorldPosition"), g.node("ObjectPositionWS")), e, "P")
     g.c(g.node("TextureObject", {"Texture": {"refPath": VOLUME}}), e, "Vol")
     g.c(g.node("Time"), e, "T")
@@ -112,9 +81,20 @@ def build():
         # (Vectors as float3s: a vector parameter's float4 output is not reliably reachable over the MCP.)
         g.c(mask(g, g.vec(name, rgb), r=True, gg=True, b=True), e, pin)
     g.out(e, "MP_BaseColor")
-    g.out(e, "MP_EmissiveColor", "Emis")
+    # A world seen through another world's sky (from a moon with air near the giant) adds back the sky's own luminance
+    # less the aerial in-scatter, over the transmittance, as every surface does (terrain_material.py's SkyBehind):
+    # without it the giant drew as a dark cut-out in that sky.
+    sb = g.custom("return K * (L - AP.rgb) / max(AP.a, 0.001);", ["L", "AP", "K"], "CMOT_Float3", "SkyBehind")
+    g.c(g.node("SkyAtmosphereViewLuminance"), sb, "L")
+    g.c(g.node("SkyAtmosphereAerialPerspective"), sb, "AP")
+    g.c(g.scalar("SkyBehind", 0.0), sb, "K")
+    emis = g.node("Add")
+    g.c(e, emis, "A", "Emis")
+    g.c(sb, emis, "B")
+    g.out(emis, "MP_EmissiveColor")
+    g.out(e, "MP_Normal", "Nrm")
     g.out(g.const(0.92), "MP_Roughness")
-    g.out(g.const(0.15), "MP_Specular")
+    g.out(e, "MP_Specular", "Spec")
     g.finish()
 
 

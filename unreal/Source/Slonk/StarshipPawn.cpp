@@ -3959,13 +3959,29 @@ void AStarshipPawn::ProcessDebugCommand()
 			const FVector Pole = AxisStar ? AxisStar->GetActorUpVector() : FVector::UpVector;
 			FVector Flat = GetActorLocation() - T;
 			// (jump <radii> <degrees> sun|night|dusk, to a world: from its day side with the sun behind, from its night
-			// side, or from over its terminator, to see its weather by day, its lightning by night, or both.)
+			// side, or from over its terminator, to see its weather by day, its lightning by night, or both. And low
+			// [degrees]: over its day side where the sun stands that many degrees up, 8 by default, to see what its
+			// low light picks out and the shadows it casts.)
 			if (const APlanetBody* World = Cast<APlanetBody>(Info.Actor))
 			{
 				const FVector Sun = World->GetStarDirection();
 				if (ArgStr(3) == TEXT("sun")) { Flat = Sun; }
 				else if (ArgStr(3) == TEXT("night")) { Flat = -Sun; }
 				else if (ArgStr(3) == TEXT("dusk")) { Flat = FVector::CrossProduct(Pole, Sun); }
+				else if (ArgStr(3) == TEXT("low"))
+				{
+					// (The bearing round the pole, toward the dusk side, that gives the sun that height at the latitude the
+					// ship is put at, the degrees over the plane: from the plane's bearing alone it stood that high only on
+					// the equator, 4 degrees for 8 asked at 60.)
+					const double Up = FMath::DegreesToRadians(FMath::Clamp((double)Arg(4, 8.f), 0.0, 90.0));
+					const double Lat = FMath::DegreesToRadians((double)Arg(2, 0.f));
+					const double Sz = FVector::DotProduct(Pole, Sun);
+					FVector Sp = Sun - Pole * Sz;
+					const double SpLen = Sp.Size();
+					Sp = SpLen > 1.0e-6 ? Sp / SpLen : FVector::CrossProduct(Pole, FVector::RightVector).GetSafeNormal();
+					const double CosL = FMath::Clamp((FMath::Sin(Up) - FMath::Sin(Lat) * Sz) / FMath::Max(FMath::Cos(Lat) * SpLen, 1.0e-6), -1.0, 1.0);
+					Flat = Sp * CosL + FVector::CrossProduct(Pole, Sp).GetSafeNormal() * FMath::Sqrt(FMath::Max(1.0 - CosL * CosL, 0.0));
+				}
 			}
 			Flat -= Pole * FVector::DotProduct(Flat, Pole);
 			Flat = Flat.IsNearlyZero() ? FVector::CrossProduct(Pole, FVector::RightVector).GetSafeNormal() : Flat.GetSafeNormal();
@@ -3981,9 +3997,11 @@ void AStarshipPawn::ProcessDebugCommand()
 				// bearing asked for, as far off, facing the world.
 				// (The jump rebased the world on the ship: the world is where it is now, not where it was.)
 				const FVector Now = World->GetActorLocation();
-				if (ArgStr(3) == TEXT("sun") || ArgStr(3) == TEXT("night") || ArgStr(3) == TEXT("dusk"))
+				if (ArgStr(3) == TEXT("sun") || ArgStr(3) == TEXT("night") || ArgStr(3) == TEXT("dusk") || ArgStr(3) == TEXT("low"))
 				{
-					const double Dist = Info.RadiusCm * FMath::Max((double)Arg(1, 1.5f), 1.05);
+					// (Low, over a giant's deck as close as a hundredth of a radius: the others, and any world with ground (its
+					// mountains may stand over 1.01), not under 1.05.)
+					const double Dist = Info.RadiusCm * FMath::Max((double)Arg(1, 1.5f), ArgStr(3) == TEXT("low") && World->IsGiant() ? 1.01 : 1.05);
 					const FVector Loc = Now + (Flat * FMath::Cos(E) + Pole * FMath::Sin(E)) * Dist;
 					SetActorLocationAndRotation(Loc, (Now - Loc).Rotation(), false, nullptr, ETeleportType::TeleportPhysics);
 					if (UFloatingOriginComponent* Origin = ASlonkGameMode::FindFloatingOrigin(GetWorld())) { Origin->ShiftWorld(-GetActorLocation()); }
