@@ -475,6 +475,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> AuroraMaterial;
 	/** The auroras seen from inside the top of their layer (M_PlanetAuroraSky): from the ground, or among them. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> AuroraSkyMaterial;
+	/** A giant's face (M_GiantFace, Giant.ush): its zones, belts, jets and storms on the deck, in place of SurfaceMaterial. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> GiantFaceMaterial;
 
 	UFUNCTION(BlueprintPure, Category = "Planet")
 	double GetRadiusCm() const;
@@ -704,6 +706,13 @@ private:
 	void ClearRingParticles();
 	void UpdateSunDirectionParams();
 	TArray<UMaterialInstanceDynamic*> SurfaceMIDs() const;
+	/** A giant drawn with its own face (GiantFaceMaterial, while slonk.Giant.Face is on), and the instance its far or
+	 *  detail sphere wears: the face's, else the surface's. */
+	bool UsesGiantFace() const;
+	UMaterialInstanceDynamic* DeckMID(bool bDetail) const;
+	/** The face's parameters that change as the world turns and the weather moves (each tick), and its instances put on the
+	 *  deck or taken off it as slonk.Giant.Face has it. */
+	void UpdateGiantFace();
 
 	UPROPERTY() TArray<TObjectPtr<UDynamicMeshComponent>> Patches;
 	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> PatchMIDs;
@@ -911,6 +920,10 @@ private:
 	/** The auroras from inside (AuroraSkyMaterial): the mesh wears it while the camera is inside its sphere, which
 	 *  M_PlanetAurora (drawn from outside, one-sided) would leave empty. */
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> AuroraSkyMID;
+	/** A giant's face on its far and its detail spheres (GiantFaceMaterial), and whether the deck wears it now. */
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> GiantFaceMID;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> GiantFaceDetailMID;
+	bool bGiantFaceShown = false;
 	bool bAuroraFromInside = false;
 	/** The radiance of a sunlit cloud top under the scene's sun (ApplyMaterials), which the ovals' brightness is set by. */
 	float AuroraSunlit = 7.f;

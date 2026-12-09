@@ -1,0 +1,190 @@
+// A giant's face: its zones and belts, their jets' turbulence and its storms, drawn on the deck from far orbit down to a
+// few hundred km (M_GiantFace, from tools/planet_materials/giant_face_material.py, on APlanetBody's deck meshes when the
+// world is a gas or an ice giant).
+//
+// The layout follows the weather map's (PlanetWeather.cpp builds a giant's: its zones and belts a sine of latitude at its
+// band scale; B its type, the storm ovals as zone; A its thunderstorms, in the belts), read in the cloud shell's frame and
+// carried on between its makings as the shell carries it, so the face moves with the weather and matches the cloud layer
+// over it: the bands drawn across their own coordinate at the map's band scale (SlonkGiantColor), the ovals and the
+// storms from the map. Over it, detail of its own at
+// every scale the map is too coarse for (a texel is about 180 km on a large giant), drawn from the engine's tiling cloud
+// volume (Perlin-Worley; its mips fade what is finer than a pixel) and carried round each latitude by the same two
+// crossfaded phases the shell's detail is (DAdv, DSeed0, DSeed1):
+//   - the band edges scalloped and pulled into hooks, the bands of varied widths;
+//   - turbulence stretched along the parallels by the jets' shear (Tune.x), warped into eddies (Tune.y);
+//   - ridged filaments drawn out along the jets, pale in the belts and tan in the zones (Tune.w);
+//   - each band its own depth and tint, its own edge (a hash of the band it lies in at the map's band scale, NB);
+//   - the thunderstorms' white plumes in the belts; the poles darker, greyer and mottled.
+// The palette is the world's (Belt, Edge, Dark, Dark2, Zone, Cloud) taken as perceptual colours: squared into linear
+// light here (the old deck shaded them as they were, which left a giant pale). Tune.z is the belts' contrast.
+
+float SlonkGiantHash(float x, float s)
+{
+	return frac(sin(x * 12.9898 + s * 78.233) * 43758.5453);
+}
+
+// The volume's channel c at q (in its tiles), filtered for the footprint the derivatives give (in tiles).
+float SlonkGiantVol(Texture3D Vol, SamplerState VolS, float3 q, float3 gx, float3 gy, int c)
+{
+#if PIXELSHADER
+	float4 v = Vol.SampleGrad(VolS, q, gx, gy);
+#else
+	float4 v = Vol.SampleLevel(VolS, q, 0);
+#endif
+	return c == 0 ? v.r : (c == 1 ? v.g : (c == 2 ? v.b : v.a));
+}
+
+// fbm of channel c, n octaves at most, centred on 0 (about +-0.5); octaves finer than the footprint skipped (their mips
+// would give their mean anyway). Each octave turned 37 degrees about the polar axis from the one before and set off, so
+// the volume's cells never line up into a lattice (about the polar axis only: the stretch along the parallels stays).
+float SlonkGiantFbm(Texture3D Vol, SamplerState VolS, float3 q, float3 gx, float3 gy, int c, int n, float lac)
+{
+	float s = 0.0, a = 0.5, norm = 0.0, f = 1.0;
+	float foot = max(length(gx), length(gy));
+	float3 qr = q, xr = gx, yr = gy;
+	[loop] for (int k = 0; k < n; k++)
+	{
+		if (foot * f > 0.5) { break; }
+		s += a * (SlonkGiantVol(Vol, VolS, qr * f + float3(0.37, 0.71, 0.13) * k, xr * f, yr * f, c) - 0.5);
+		norm += a; a *= 0.5; f *= lac;
+		qr = float3(0.8 * qr.x - 0.6 * qr.y, 0.6 * qr.x + 0.8 * qr.y, qr.z);
+		xr = float3(0.8 * xr.x - 0.6 * xr.y, 0.6 * xr.x + 0.8 * xr.y, xr.z);
+		yr = float3(0.8 * yr.x - 0.6 * yr.y, 0.6 * yr.x + 0.8 * yr.y, yr.z);
+	}
+	// (The octaves left out are taken as their mean: the sum's scale kept as if all were in.)
+	return norm > 0.0 ? s / max(norm, 0.5) : 0.0;
+}
+
+struct FSlonkGiantDetail
+{
+	float W1;    // the low warp, about +-0.5
+	float Turb;  // the turbulence, about +-0.5
+	float Fil;   // the filaments, 0..1
+};
+
+// One phase's detail at the cloud-frame direction d, carried round its latitude by ang radians, born at seed.
+FSlonkGiantDetail SlonkGiantPhase(Texture3D Vol, SamplerState VolS, float3 d, float3 gdx, float3 gdy, float ang, float3 seed,
+	float Rkm, float4 Tune)
+{
+	FSlonkGiantDetail o;
+	float ca = cos(ang), sa = sin(ang);
+	float3 r = float3(d.x * ca - d.y * sa, d.x * sa + d.y * ca, d.z);
+	float3 rx = float3(gdx.x * ca - gdx.y * sa, gdx.x * sa + gdx.y * ca, gdx.z);
+	float3 ry = float3(gdy.x * ca - gdy.y * sa, gdy.x * sa + gdy.y * ca, gdy.z);
+	// In tiles of the volume a 4000 km across, the polar axis drawn finer (Tune.x) so what lies in the plane of the
+	// parallels is long along them.
+	float k = Rkm / 4000.0;
+	float3 st = float3(k, k, k * Tune.x);
+	float3 q = r * st + seed;
+	float3 qx = rx * st, qy = ry * st;
+	o.W1 = SlonkGiantFbm(Vol, VolS, q * 0.3, qx * 0.3, qy * 0.3, 1, 3, 2.0);
+	float w2 = SlonkGiantFbm(Vol, VolS, q * 0.3 + 7.3, qx * 0.3, qy * 0.3, 2, 3, 2.0);
+	float3 qw = q + float3(o.W1, w2, 0.25 * o.W1) * Tune.y;
+	o.Turb = SlonkGiantFbm(Vol, VolS, qw, qx, qy, 0, 10, 2.03);
+	float3 sf = float3(1.7, 1.7, 1.7 * 2.5);
+	float rf = SlonkGiantFbm(Vol, VolS, qw * sf + 5.5, qx * sf, qy * sf, 3, 8, 2.03);
+	o.Fil = pow(saturate(1.0 - abs(2.0 * (rf + 0.5) - 1.0)), 3.0);
+	return o;
+}
+
+// d: the cloud-frame direction here; Map: the weather map here (blended and carried as the shell has it); D: the detail;
+// NB: the map's band scale (its zones and belts a sine of latitude NB times round). Returns the face's albedo (linear).
+//
+// The bands are drawn across a coordinate of their own, y: the latitude at the map's band scale (a band each unit; even
+// ones zones, as the map's sine has them), its widths varied slowly (a monotonic wave, so some bands are wide and some
+// narrow), warped by the low warp and the turbulence so the edges are scalloped and pulled into hooks. Zones and belts
+// fall where the map's do but for its own warp (a fifth of a band at most). Across each band: a zone's cream, its tint
+// and streaks its own; a belt's rust and brown, as deep as its own hash has it, lifted in places; at the edges, where
+// the jets run, a pale streaked rim and the bands blended over a little. The map's ovals (its type where this is belt)
+// show as white spots in the belts, its thunderstorms (alpha) as white plumes.
+float3 SlonkGiantColor(float3 d, float4 Map, FSlonkGiantDetail D, float NB, float Seed,
+	float3 Belt, float3 Edge, float3 Dark, float3 Dark2, float3 Zone, float3 Cloud, float4 Tune, float Albedo)
+{
+	float3 cBelt = Belt * Belt, cEdge = Edge * Edge, cDark = Dark * Dark, cDark2 = Dark2 * Dark2, cZone = Zone * Zone, cCloud = Cloud * Cloud;
+	float lat = asin(clamp(d.z, -1.0, 1.0));
+	float y0 = lat * NB / 3.14159265;
+	float y = y0 + 0.3 * sin(y0 * 1.047 + Seed * 3.1) + 0.12 * sin(y0 * 2.36 + Seed * 5.7);
+	float yw = y + D.W1 * 0.45 + D.Turb * 0.22;
+	float bi = floor(yw);
+	float f = yw - bi;
+	float zoneF = frac(bi * 0.5) < 0.25 ? 1.0 : 0.0;
+	// Its own character: b0 its tint, b1 its depth, b2 its hue.
+	float b0 = SlonkGiantHash(bi, Seed), b1 = SlonkGiantHash(bi + 0.37, Seed * 1.7), b2 = SlonkGiantHash(bi + 0.71, Seed * 2.3);
+	float inner = min(f, 1.0 - f);
+	// Belts: rust and brown, lifted toward the belt colour where the turbulence lifts them, each its own depth; pale filaments.
+	float3 darkmix = lerp(cDark, cDark2, smoothstep(-0.3, 0.3, D.Turb + 0.6 * (b2 - 0.5)));
+	float lift = saturate(0.45 + 1.6 * D.Turb - 0.7 * b1);
+	float3 beltc = lerp(darkmix, cBelt, 0.3 * lift);
+	beltc = max(cBelt + (beltc - cBelt) * Tune.z, 0.0);
+	beltc = lerp(beltc, cEdge, 0.25 * D.Fil * Tune.w);
+	// Zones: cream tinted by the band, brighter where the turbulence lifts them, faint tan filaments.
+	float3 cream = lerp(cZone, cBelt, 0.12 + 0.4 * b0);
+	float3 zonec = lerp(cream * 0.88, cCloud, smoothstep(-0.2, 0.35, D.Turb));
+	zonec = lerp(zonec, cBelt * 0.9, 0.3 * D.Fil * (0.3 + b1) * Tune.w);
+	// Blended over at the edges (the neighbour's colour half way at the edge itself).
+	float3 own = zoneF > 0.5 ? zonec : beltc;
+	float3 other = zoneF > 0.5 ? beltc : zonec;
+	float3 col = lerp(other, own, 0.5 + 0.5 * smoothstep(0.0, 0.14, inner));
+	// The jet along the edge: a pale streaked rim.
+	float rim = 1.0 - smoothstep(0.0, 0.1, inner);
+	col = lerp(col, cEdge, 0.2 * rim * smoothstep(-0.1, 0.3, D.Turb + D.Fil * 0.3));
+	// The map's ovals: white spots where its type is zone and this is a belt; its thunderstorms' plumes, white in the
+	// belts. Both taken softly from the map (whose storm mask steps from one texel to the next: thresholded, it shows
+	// them as squares) and shaped by the detail: where the map has them, the turbulence's highs.
+	float oval = smoothstep(0.3, 1.0, Map.b) * (1.0 - zoneF) * smoothstep(0.08, 0.2, inner);
+	oval *= smoothstep(-0.15, 0.25, D.Turb + 0.5 * (oval - 0.5));
+	col = lerp(col, lerp(cZone, cCloud, 0.5), 0.75 * oval);
+	float st = smoothstep(0.05, 0.95, Map.a);
+	st *= smoothstep(-0.05, 0.35, D.Turb + 0.6 * (st - 0.5));
+	col = lerp(col, cCloud * 1.03, 0.6 * st);
+	// The poles: darker, greyer, mottled.
+	float pol = smoothstep(0.95, 1.3, abs(lat));
+	float grey = dot(col, float3(0.333, 0.333, 0.334));
+	col = lerp(col, col * 0.55 + grey * 0.2, pol * saturate(0.7 + 0.6 * D.Turb));
+	// As much of the light as its clouds give back under the game's exposure (Albedo: slonk.Giant.Albedo; a Jupiter's
+	// zones give back about half, which the exposure the worlds are filmed at would leave in the tone curve's shoulder).
+	return saturate(col) * Albedo;
+}
+
+// Lightning in the storms, as the cloud shell draws it (cloud_storms.py: the same cells, the same flashes, so the two
+// agree): cells on a lattice LScale to the radius, each at a jittered point, flashing at its own rate and phase (a
+// stroke and a second just after), where the storm (s, the map's alpha) is stronger than the cell's own draw; the 27
+// cells about here, each flash's light gone within a cell's width. Returns the flash's strength here, 0..about 1.8.
+float SlonkGiantFlash(float3 d, float T, float s, float LRate, float LScale)
+{
+	float3 p = d * LScale;
+	float3 c0 = floor(p) - 1.0;
+	float flash = 0.0;
+	[loop] for (int i = 0; i < 27; i++)
+	{
+		float3 c = c0 + float3(i % 3, (i / 3) % 3, i / 9);
+		uint h = ((uint)(int)c.x * 73856093u) ^ ((uint)(int)c.y * 19349663u) ^ ((uint)(int)c.z * 83492791u);
+		h = (h ^ (h >> 13)) * 0x5bd1e995u; h ^= h >> 15;
+		float3 r = float3(h & 1023u, (h >> 10) & 1023u, (h >> 20) & 1023u) / 1023.0;
+		uint h2 = h * 2654435761u + 0x9E3779B9u; h2 ^= h2 >> 16; h2 *= 0x85EBCA6Bu; h2 ^= h2 >> 13;
+		float u1 = (float)(h2 & 0xffffu) / 65535.0;
+		float u2 = (float)(h2 >> 16) / 65535.0;
+		float dd = length(p - (c + r));
+		float ft = frac(T * LRate * (0.4 + u2) + u2 * 7.31);
+		float on = (ft < 0.05 ? (0.55 + 0.45 * sin(ft * 900.0)) : 0.0) + (abs(ft - 0.08) < 0.015 ? 0.6 : 0.0);
+		float core = saturate(1.0 - dd * dd * 4.0);
+		float halo = saturate(1.0 - dd * dd);
+		flash = max(flash, on * (core * core + 0.8 * halo * halo * halo) * step(u1, s));
+	}
+	return flash;
+}
+
+// The rings' shadow here (1: none): where the ray from here toward the sun crosses the ring plane (normal Up, through
+// the centre), the ring profile's density there (its R, 0..1, over RingInner..RingOuter in the planet's radii) times the
+// rings' opacity.
+float SlonkGiantRingShadow(float3 p, float3 Sun, float3 Up, float Inner, float Outer, float Opacity, Texture2D Profile, SamplerState ProfileS)
+{
+	float sn = dot(Sun, Up);
+	if (Outer <= Inner || abs(sn) < 1.0e-4) { return 1.0; }
+	float t = -dot(p, Up) / sn;
+	if (t <= 0.0) { return 1.0; }
+	float r = length(p + Sun * t);
+	if (r < Inner || r > Outer) { return 1.0; }
+	float dens = Profile.SampleLevel(ProfileS, float2((r - Inner) / (Outer - Inner), 0.5), 0).r;
+	return 1.0 - saturate(dens * Opacity);
+}
