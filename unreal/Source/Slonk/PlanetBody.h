@@ -923,6 +923,12 @@ private:
 	/** A giant's face on its far and its detail spheres (GiantFaceMaterial), and whether the deck wears it now. */
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> GiantFaceMID;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> GiantFaceDetailMID;
+	/** Whether the face's material was looked for and is not there (warned of once). */
+	bool bGiantFaceMissing = false;
+	/** What the face reads in place of a map while it has none (a giant wears its face before its map is made, and after
+	 *  it is dropped): a texel of no storms and no ovals, the drift none. Holding a dropped map's textures, the face kept
+	 *  them from being freed. */
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> GiantNoMap;
 	bool bGiantFaceShown = false;
 	bool bAuroraFromInside = false;
 	/** The radiance of a sunlit cloud top under the scene's sun (ApplyMaterials), which the ovals' brightness is set by. */

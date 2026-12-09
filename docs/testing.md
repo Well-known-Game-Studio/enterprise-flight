@@ -323,11 +323,13 @@ most of the view they cost 0.47 ms of the GPU at 1600x900 (the same place on and
 day, a pixel gives up after three points.
 
 **A giant's face.** A gas or ice giant's deck wears M_GiantFace (`tools/planet_materials/giant_face_material.py` over
-`unreal/Shaders/Giant.ush`) once its weather map is made, in place of the painted deck: its zones and belts where the
+`unreal/Shaders/Giant.ush`) in place of the painted deck, its bands its own before its weather map is made and its
+storms and ovals fading in with the map (over its first two seconds): its zones and belts where the
 map's are (the map read in the cloud shell's frame and carried on as the shell carries it), each band its own width,
 tint and depth, the edges scalloped, turbulence drawn out along the jets and filaments along them, the map's ovals and
 thunderstorms white in the belts, the poles darker; detail of its own down to a few km (the engine's cloud volume, its
-mips fading what a pixel cannot hold), drifting in the shell's two phases; the rings' shadow; the storms' lightning on
+mips fading what a pixel cannot hold), drifting in the shell's two phases (the bands' edges' low warp in two of its
+own, ten times as long-lived, so a time-lapse does not melt them); the rings' shadow; the storms' lightning on
 the night side. The shell over it then draws nothing but is still the debug views' (`ship weather show`).
 `slonk.Giant.Face` (1; 0 the painted deck and the shell's clouds as before) compares them; `slonk.Giant.Albedo` (0.3,
 the brightest the face gives back: a real giant's half would sit in the tone curve's shoulder at the exposure the game

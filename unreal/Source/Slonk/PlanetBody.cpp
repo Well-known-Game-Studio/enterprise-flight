@@ -990,14 +990,20 @@ void APlanetBody::ApplyMaterials()
 		}
 	}
 	// A giant's own face, made once for a giant whose material is there (worn while slonk.Giant.Face is on: DeckMID).
-	if (IsGiant() && !GiantFaceMID)
+	if (IsGiant() && !GiantFaceMID && !bGiantFaceMissing)
 	{
 		if (UMaterialInterface* Mat = GiantFaceMaterial.LoadSynchronous())
 		{
 			GiantFaceMID = UMaterialInstanceDynamic::Create(Mat, this);
 			GiantFaceDetailMID = UMaterialInstanceDynamic::Create(Mat, this);
+			// (It reads no map till one is made.)
+			SetWeatherTextures();
 		}
-		else { UE_LOG(LogTemp, Warning, TEXT("%s: no giant's face material (%s): its painted deck drawn"), *GetDisplayName(), *GiantFaceMaterial.ToString()); }
+		else
+		{
+			bGiantFaceMissing = true;
+			UE_LOG(LogTemp, Warning, TEXT("%s: no giant's face material (%s): its painted deck drawn"), *GetDisplayName(), *GiantFaceMaterial.ToString());
+		}
 	}
 	if (bGiantFaceShown != UsesGiantFace())
 	{
@@ -1531,13 +1537,31 @@ float APlanetBody::GetWeatherAdvect() const
 
 void APlanetBody::SetWeatherTextures()
 {
-	// A giant's face reads the map as the shell does.
+	// A giant's face reads the map as the shell does; with none (before its first, after it is dropped), a texel of no
+	// storms, no ovals and no drift, so it keeps no dropped map from being freed.
+	if ((GiantFaceMID || GiantFaceDetailMID) && !GiantNoMap)
+	{
+		GiantNoMap = UTexture2D::CreateTransient(1, 1, PF_B8G8R8A8);
+		if (GiantNoMap)
+		{
+			// (B G R A: no type, no ovals; R and G carry the drift's 16 bits, 0.5 none.)
+			const FColor Texel(128, 128, 0, 0);
+			FTexture2DMipMap& Mip = GiantNoMap->GetPlatformData()->Mips[0];
+			FMemory::Memcpy(Mip.BulkData.Lock(LOCK_READ_WRITE), &Texel, sizeof(FColor));
+			Mip.BulkData.Unlock();
+			GiantNoMap->SRGB = false;
+			GiantNoMap->UpdateResource();
+		}
+	}
 	for (UMaterialInstanceDynamic* Face : { GiantFaceMID.Get(), GiantFaceDetailMID.Get() })
 	{
-		if (!Face || !WeatherMap) { continue; }
-		Face->SetTextureParameterValue(TEXT("WeatherMap"), WeatherMap);
-		Face->SetTextureParameterValue(TEXT("WeatherMapPrev"), WeatherMapPrev ? WeatherMapPrev.Get() : WeatherMap.Get());
-		Face->SetTextureParameterValue(TEXT("WeatherDrift"), WeatherDriftMap);
+		if (!Face) { continue; }
+		UTexture* Map = WeatherMap ? static_cast<UTexture*>(WeatherMap.Get()) : static_cast<UTexture*>(GiantNoMap.Get());
+		UTexture* Prev = WeatherMap ? static_cast<UTexture*>(WeatherMapPrev ? WeatherMapPrev.Get() : WeatherMap.Get()) : Map;
+		UTexture* Drift = WeatherMap && WeatherDriftMap ? static_cast<UTexture*>(WeatherDriftMap.Get()) : static_cast<UTexture*>(GiantNoMap.Get());
+		Face->SetTextureParameterValue(TEXT("WeatherMap"), Map);
+		Face->SetTextureParameterValue(TEXT("WeatherMapPrev"), Prev);
+		Face->SetTextureParameterValue(TEXT("WeatherDrift"), Drift);
 	}
 	if (!CloudMID) { return; }
 	CloudMID->SetTextureParameterValue(TEXT("WeatherMap"), WeatherMap);
@@ -1564,11 +1588,10 @@ void APlanetBody::UpdateWeatherMotion()
 	// The fine detail the shell draws over the map's clouds drifts with them, in two phases crossfaded as the layers
 	// of the map's noise are, but each living only a few hours on an Earth (it is fine, so its shear and how far it goes
 	// before it fades must stay small); each phase born again at a fresh place in the detail's volume.
-	FLinearColor Adv(0.f, 0.f, 0.f, 0.f), Seed0(0.f, 0.f, 0.f, 0.f), Seed1(0.f, 0.f, 0.f, 0.f);
-	if (bMoving && Rate > 0.0)
+	// (Phases of a life Life, the seeds of the k-th pair from SeedBase.)
+	auto Phases = [Rate, Now](double Life, int32 SeedBase, FLinearColor& OutAdv, FLinearColor& OutSeed0, FLinearColor& OutSeed1)
 	{
-		const double Life = 0.04 / Rate;
-		FLinearColor* Seeds[2] = { &Seed0, &Seed1 };
+		FLinearColor* Seeds[2] = { &OutSeed0, &OutSeed1 };
 		float A[2] = { 0.f, 0.f }, Wt[2] = { 1.f, 0.f };
 		for (int32 k = 0; k < 2; ++k)
 		{
@@ -1577,30 +1600,48 @@ void APlanetBody::UpdateWeatherMotion()
 			const double F = Clock - Cycle;
 			A[k] = (float)(Rate * F * Life);
 			Wt[k] = (float)(1.0 - FMath::Abs(2.0 * F - 1.0));
-			const FVector S = SlonkWeather::DetailSeed((int64)Cycle, k);
+			const FVector S = SlonkWeather::DetailSeed((int64)Cycle, SeedBase + k);
 			*Seeds[k] = FLinearColor((float)S.X, (float)S.Y, (float)S.Z, 0.f);
 		}
-		Adv = FLinearColor(A[0], A[1], Wt[1], 0.f);
-	}
+		OutAdv = FLinearColor(A[0], A[1], Wt[1], 0.f);
+	};
+	FLinearColor Adv(0.f, 0.f, 0.f, 0.f), Seed0(0.f, 0.f, 0.f, 0.f), Seed1(0.f, 0.f, 0.f, 0.f);
+	if (bMoving && Rate > 0.0) { Phases(0.04 / Rate, 0, Adv, Seed0, Seed1); }
 	CloudMID->SetVectorParameterValue(TEXT("DetailAdvect"), Adv);
 	CloudMID->SetVectorParameterValue(TEXT("DetailSeed0"), Seed0);
 	CloudMID->SetVectorParameterValue(TEXT("DetailSeed1"), Seed1);
-	// And a giant's face, carried on alike.
+	// And a giant's face, carried on alike: its phases running before its first map too (from the circulation laid out
+	// for it), so its detail does not jump as the map comes in; its low warp (what scallops the bands' edges) in phases
+	// of its own ten times as long-lived (crossfaded as often as the fine detail, the edges melted and formed again every
+	// few seconds of a time-lapse).
+	const bool bFaceMoving = WeatherMap ? bMoving : Rate > 0.0;
+	FLinearColor FaceAdv = Adv, FaceSeed0 = Seed0, FaceSeed1 = Seed1, WarpAdv(0.f, 0.f, 0.f, 0.f), WarpSeed0(0.f, 0.f, 0.f, 0.f), WarpSeed1(0.f, 0.f, 0.f, 0.f);
+	if (bFaceMoving && Rate > 0.0)
+	{
+		Phases(0.04 / Rate, 0, FaceAdv, FaceSeed0, FaceSeed1);
+		Phases(0.4 / Rate, 2, WarpAdv, WarpSeed0, WarpSeed1);
+	}
 	for (UMaterialInstanceDynamic* Face : { GiantFaceMID.Get(), GiantFaceDetailMID.Get() })
 	{
 		if (!Face) { continue; }
 		Face->SetScalarParameterValue(TEXT("WeatherAdvect"), bMoving ? (float)(Rate * FMath::Max(Now - WeatherMapTime, 0.0)) : 0.f);
 		Face->SetScalarParameterValue(TEXT("WeatherAdvectPrev"), bMoving ? (float)(Rate * FMath::Max(Now - WeatherPrevTime, 0.0)) : 0.f);
 		Face->SetScalarParameterValue(TEXT("WeatherBlend"), WeatherBlend);
-		Face->SetVectorParameterValue(TEXT("DetailAdvect"), Adv);
-		Face->SetVectorParameterValue(TEXT("DetailSeed0"), Seed0);
-		Face->SetVectorParameterValue(TEXT("DetailSeed1"), Seed1);
+		Face->SetVectorParameterValue(TEXT("DetailAdvect"), FaceAdv);
+		Face->SetVectorParameterValue(TEXT("DetailSeed0"), FaceSeed0);
+		Face->SetVectorParameterValue(TEXT("DetailSeed1"), FaceSeed1);
+		Face->SetVectorParameterValue(TEXT("WarpAdvect"), WarpAdv);
+		Face->SetVectorParameterValue(TEXT("WarpSeed0"), WarpSeed0);
+		Face->SetVectorParameterValue(TEXT("WarpSeed1"), WarpSeed1);
 	}
 }
 
 bool APlanetBody::UsesGiantFace() const
 {
-	return IsGiant() && GiantFaceMID && WeatherMap && CVarGiantFace.GetValueOnGameThread() != 0;
+	// (Worn before its map is made, and after it is dropped: its bands are its own, its storms and ovals the map's, faded
+	// in with it over its first two seconds, WeatherStrength. Swapped for it as the map came, the giant changed its look
+	// in one frame.)
+	return IsGiant() && GiantFaceMID && CVarGiantFace.GetValueOnGameThread() != 0;
 }
 
 UMaterialInstanceDynamic* APlanetBody::DeckMID(bool bDetail) const
@@ -1622,7 +1663,8 @@ void APlanetBody::UpdateGiantFace()
 	const FTransform Frame = GetCloudFrame();
 	const FVector X = Frame.TransformVectorNoScale(FVector::XAxisVector), Y = Frame.TransformVectorNoScale(FVector::YAxisVector), Z = Frame.TransformVectorNoScale(FVector::ZAxisVector);
 	const FVector Up = GetActorUpVector();
-	const float Bands = FMath::Max(WeatherSpec.BandScale * 0.45f, 4.f);
+	// (The style's band scale, which the map is laid out at: the same before the map as after.)
+	const float Bands = FMath::Max(Style.BandScale * 0.45f, 4.f);
 	const FLinearColor Tune(CVarGiantStretch.GetValueOnGameThread(), CVarGiantWarp.GetValueOnGameThread(), CVarGiantContrast.GetValueOnGameThread(), 0.f);
 	for (UMaterialInstanceDynamic* Face : { GiantFaceMID.Get(), GiantFaceDetailMID.Get() })
 	{
@@ -1639,6 +1681,7 @@ void APlanetBody::UpdateGiantFace()
 		Face->SetScalarParameterValue(TEXT("GiantDebug"), (float)CVarGiantDebug.GetValueOnGameThread());
 		// (As bright as sunlit cloud, by day or night.)
 		Face->SetScalarParameterValue(TEXT("GiantDebugBright"), AuroraSunlit * 0.3f);
+		Face->SetScalarParameterValue(TEXT("WeatherStrength"), WeatherMap ? WeatherStrength : 0.f);
 	}
 }
 

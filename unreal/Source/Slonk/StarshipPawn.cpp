@@ -3999,8 +3999,9 @@ void AStarshipPawn::ProcessDebugCommand()
 				const FVector Now = World->GetActorLocation();
 				if (ArgStr(3) == TEXT("sun") || ArgStr(3) == TEXT("night") || ArgStr(3) == TEXT("dusk") || ArgStr(3) == TEXT("low"))
 				{
-					// (Low, as close as a hundredth of a radius over the deck: the others not under 1.05.)
-					const double Dist = Info.RadiusCm * FMath::Max((double)Arg(1, 1.5f), ArgStr(3) == TEXT("low") ? 1.01 : 1.05);
+					// (Low, over a giant's deck as close as a hundredth of a radius: the others, and any world with ground (its
+					// mountains may stand over 1.01), not under 1.05.)
+					const double Dist = Info.RadiusCm * FMath::Max((double)Arg(1, 1.5f), ArgStr(3) == TEXT("low") && World->IsGiant() ? 1.01 : 1.05);
 					const FVector Loc = Now + (Flat * FMath::Cos(E) + Pole * FMath::Sin(E)) * Dist;
 					SetActorLocationAndRotation(Loc, (Now - Loc).Rotation(), false, nullptr, ETeleportType::TeleportPhysics);
 					if (UFloatingOriginComponent* Origin = ASlonkGameMode::FindFloatingOrigin(GetWorld())) { Origin->ShiftWorld(-GetActorLocation()); }

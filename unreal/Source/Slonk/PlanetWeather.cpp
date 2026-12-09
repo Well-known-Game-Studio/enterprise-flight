@@ -643,7 +643,7 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 			{
 				// Zones and belts: a sine of latitude at the band scale, its phase warped into festoons; eddies stretched
 				// along the parallels; a few storm ovals from jittered points. Each layer's carried round by its band's jet.
-				float Warp = 0.f, Eddy = 0.f, Storm = 0.f, CellN = 0.f, Cn = 0.f;
+				float Warp = 0.f, Eddy = 0.f, Storm = 0.f, Cn = 0.f;
 				for (int32 k = 0; k < NumLayers; ++k)
 				{
 					const FLayer& L = Layers[k];
@@ -652,7 +652,6 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 					const FVector& Sd = L.Seed;
 					Warp += L.W * (WeatherFbm(Dk * Scale * 1.6f + Sd, 3) * 0.35f + WeatherFbm(Dk * Scale * 0.6f + Sd * 1.7f, 2) * 0.5f);
 					Eddy += L.W * WeatherFbm(FVector(Dk.X * Scale * 3.f, Dk.Y * Scale * 3.f, Dk.Z * Scale * 12.f) + Sd * 2.3f, 4);
-					CellN += L.W * WeatherFbm(FVector(Dk.X * Scale * 25.f, Dk.Y * Scale * 25.f, Dk.Z * Scale * 75.f) + Sd * 3.1f, 3, 2.2f, 0.55f);
 					if (Kind != EStormKind::None)
 					{
 						Cn += L.W * WeatherFbm(FVector(Dk.X * Scale * 8.f, Dk.Y * Scale * 8.f, Dk.Z * Scale * 24.f) + Sd * 4.7f + FVector(9.1f, 3.3f, 6.6f), 3);
@@ -673,13 +672,16 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 					// (An oval fades with its layer.)
 					Storm += L.W * Share * Ov;
 				}
-				Warp *= Spread; Eddy *= Spread; CellN *= Spread; Cn *= Spread;
+				Warp *= Spread; Eddy *= Spread; Cn *= Spread;
 				const float NB = FMath::Max(Spec.BandScale * 0.45f, 4.f);
 				const float Band = FMath::Sin(Lat * NB + Warp);
 				const float Zone = FMath::SmoothStep(-0.35f, 0.35f, Band);
 				if (OutDebug) { OutDebug->Rise[I] = Band; }
 				Masses[I] = (Zone - 0.5f) * 0.9f + Eddy * 0.5f + Storm * 0.7f;
-				Cells[I] = CellN;
+				// (Its G the ovals' share alone, which the giant's face and decks draw them from: in its type, laid over as
+				// zone, they could not be told from the zones, the face's own bands straying from the map's. A giant has no
+				// cells for G to hold: the shell's and the engine layer's, drawn only in place of the face, lose their grain.)
+				Cells[I] = FMath::Clamp(Storm, 0.f, 1.f);
 				Type[I] = FMath::Lerp(Zone, 1.f, Storm);
 				// A giant's thunderstorms stand in its belts (where Jupiter's lightning is seen), in clusters strung
 				// along them by the eddies.
