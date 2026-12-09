@@ -358,7 +358,9 @@ belts' deck at its own depth, the water clouds deepest and broken, the thunderst
 the face's turbulence heaping and thinning them, the cloud volume's puffs over it, drawn out along the jets; a zone's
 tops heaped into convection cells a few hundred km across (domes and the troughs between them); the storms' anvils
 spreading flat over their reach; a thin high haze over all; a finer erosion within some 100 km of the camera; their
-shadows marched toward the sun. They are drawn most of the way to the horizon (`APlanetBody::GiantDeckReachKm`) and
+shadows marched toward the sun. Over the top deck of the column the camera is in, the sun's cloud shadow map is left
+off (it keeps one slab a texel and smears its edge beyond its reach, and so shadowed the ship over a belt and the face
+past the decks as if under every deck: a dark band along the horizon); under that deck it shades the ship. They are drawn most of the way to the horizon (`APlanetBody::GiantDeckReachKm`) and
 thin out before it, so the limb is the face's.
 The face's detail round the camera is drawn into a deck map every other frame (M_GiantDeckMap, M_GiantFlashMap) that the
 march reads. Among them snow falls from each column's own top deck (a zone's ammonia, a belt's tan) and from the belts'

@@ -535,7 +535,22 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 	// dark arcs across the sea, and a clump's shadow is under a pixel from up there anyway. Fade the shadows out
 	// between 50 and 250 km up (the light is one actor; the setter is cheap but still gated).
 	{
-		const float ShadowFade = 1.f - FMath::Clamp((float)((AltitudeKm - 50.0) / 200.0), 0.f, 1.f);
+		float ShadowFade = 1.f - FMath::Clamp((float)((AltitudeKm - 50.0) / 200.0), 0.f, 1.f);
+		// Among a giant's decks the map is wrong two ways. It keeps one slab a texel (the front of the topmost cloud and
+		// the mean extinction under it), so over a belt, with only a thin haze over it, the ship was shadowed as if under
+		// the deck below it; and its edge texels, smeared beyond its reach, shadowed the face as if under every deck where
+		// it shows past the decks (beyond the layer's tracing distance, toward the horizon): a dark band along it. Over the
+		// top deck of the column the camera is in nothing shadows the ship, and the face stands for the decks' tops: no
+		// cloud shadow there; under that deck, the map's.
+		if (AtmospherePlanet->IsGiant() && AtmospherePlanet->GetGiantDecksMaterial())
+		{
+			bool bZone = false;
+			float Inner = 0.f, TopDeck = 0.f, BottomKm = 0.f, TopKm = 0.f;
+			AtmospherePlanet->GiantColumnAt(ViewLoc, bZone, Inner, TopDeck);
+			AtmospherePlanet->GiantDeckSpanKm(BottomKm, TopKm);
+			const float Depth = (float)((AltitudeKm - BottomKm) / FMath::Max(TopKm - BottomKm, 1.f));
+			ShadowFade = 1.f - FMath::SmoothStep(TopDeck + 0.01f, TopDeck + 0.05f, Depth);
+		}
 		const float Strength = CloudShadowStrength * ShadowFade;
 		for (TActorIterator<ADirectionalLight> It(World); It; ++It)
 		{
