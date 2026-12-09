@@ -7,6 +7,9 @@
 #include "GameFramework/PlayerController.h"
 #include "StarshipHUD.h"
 #include "PlanetBody.h"
+#include "PrecipComponent.h"
+#include "FogComponent.h"
+#include "LightningComponent.h"
 #include "Camera/CameraActor.h"
 #include "PlanetTerrainComponent.h"
 #include "LandModel.h"
@@ -2110,6 +2113,17 @@ void AStarshipPawn::ProcessDebugCommand()
 				UE_LOG(LogTemp, Log, TEXT("Weather show: %s on %s"), SlonkWeather::ViewName(V), *Planet->GetDisplayName());
 			}
 		}
+		else if (ArgStr(1) == TEXT("here"))
+		{
+			// weather here: what falls from the clouds over the camera on the world, and why (the sky over it, the air's
+			// temperature, what is drawn about it; slonk.Weather.PrecipForce takes the sky as one kind for filming).
+			// And what hangs in the air about it (the fog, the veil of what falls: slonk.Weather.FogForce for filming).
+			FString S = Planet->Precip ? Planet->Precip->Describe() : FString(TEXT("nothing falls on this world"));
+			if (Planet->Fog) { S += TEXT("\n") + Planet->Fog->Describe(); }
+			if (Planet->Lightning) { S += TEXT("\n") + Planet->Lightning->Describe(); }
+			UE_LOG(LogTemp, Log, TEXT("Weather here on %s: %s"), *Planet->GetDisplayName(), *S.Replace(TEXT("\n"), TEXT("; ")));
+			ScreenMessage(S, FColor::Cyan);
+		}
 		else if (ArgStr(1) == TEXT("storms"))
 		{
 			// weather storms <thunder|dust|ion|ash|none>: the world's storms of that kind from now on, its map made again
@@ -2120,6 +2134,140 @@ void AStarshipPawn::ProcessDebugCommand()
 			{
 				Planet->SetStormsForDebug((uint8)K + 1);
 				UE_LOG(LogTemp, Log, TEXT("Weather: %s's storms now %s %.2f"), *Planet->GetDisplayName(), SlonkWeather::StormName(Planet->GetStormKind()), Planet->GetStormAmount());
+			}
+		}
+		else if (ArgStr(1) == TEXT("flash"))
+		{
+			// weather flash [km] [degrees] [ground|cloud]: a lightning flash now, that far off along the ground (3 km), that
+			// many degrees right of where the camera looks (0), to the ground (the default) or within the cloud: for filming
+			// and checking (it is drawn in any sky).
+			const FString How = ArgStr(4);
+			const SlonkLightning::EFlashKind Kind = How == TEXT("cloud") ? SlonkLightning::EFlashKind::InCloud : SlonkLightning::EFlashKind::ToGround;
+			if (Planet->Lightning)
+			{
+				// The camera's heading as a bearing from north (north toward the spin axis's pole, east across it, as the
+				// lightning lays its flashes out).
+				FVector ViewLoc = GetActorLocation();
+				FRotator ViewRot = GetActorRotation();
+				if (const APlayerController* ViewPC = Cast<APlayerController>(GetController())) { ViewPC->GetPlayerViewPoint(ViewLoc, ViewRot); }
+				const FVector Up = (ViewLoc - Planet->GetActorLocation()).GetSafeNormal();
+				const FVector Axis = Planet->GetActorUpVector();
+				FVector North = Axis - Up * FVector::DotProduct(Axis, Up);
+				North = North.IsNearlyZero() ? FVector::CrossProduct(Up, FVector::RightVector).GetSafeNormal() : North.GetSafeNormal();
+				const FVector East = FVector::CrossProduct(North, Up);
+				const FVector Fwd = ViewRot.Vector();
+				const float Heading = (float)FMath::Atan2(FVector::DotProduct(Fwd, East), FVector::DotProduct(Fwd, North));
+				// (East lies to the left of north in the engine's axes, so a bearing grows to the left: right of the heading is less.)
+				Planet->Lightning->Force(Arg(2, 3.f) * 1000.f, Heading - FMath::DegreesToRadians(Arg(3, 0.f)), Kind);
+				UE_LOG(LogTemp, Log, TEXT("Weather flash: %s %.1f km off at %.0f degrees"), Kind == SlonkLightning::EFlashKind::InCloud ? TEXT("within the cloud") : TEXT("to the ground"), Arg(2, 3.f), Arg(3, 0.f));
+			}
+		}
+		else if (ArgStr(1) == TEXT("goto") && (ArgStr(2) == TEXT("fog") || ArgStr(2) == TEXT("seafog")))
+		{
+			// weather goto <fog|seafog> [m] [heading]: to the thickest fog of that kind on the world now, as its weather and
+			// its time of day have it (UPlanetFogComponent::InputAt, FogFor): the night's fog in the low ground where the sun
+			// has just risen (1 to 8 degrees up, so it is lit), the more where hills stand out of it; a sea fog where the sun is 5
+			// degrees up or more, the more along a coast. m over the fog's top (60 by default), looking along the heading terrain
+			// goto takes (across the sun by default). Looked for every 3 degrees from 72 degrees south to 72 north.
+			const bool bSea = ArgStr(2) == TEXT("seafog");
+			const FTransform& TT = Planet->Terrain ? Planet->Terrain->GetComponentTransform() : Planet->GetActorTransform();
+			const FPlanetTerrainParams* TP = Planet->Terrain ? &Planet->Terrain->GetParams() : nullptr;
+			const FVector Sun = Planet->GetStarDirection();
+			FVector Best = FVector::ZeroVector;
+			SlonkFog::FFog BestFog;
+			double BestGroundM = 0.0;
+			float BestShare = 0.f, BestScore = 0.f;
+			int32 Looked = 0;
+			for (double Lat = -72.0; TP && Lat <= 72.0; Lat += 3.0)
+			{
+				for (double Lon = -180.0; Lon < 180.0; Lon += 3.0 / FMath::Max(FMath::Cos(FMath::DegreesToRadians(Lat)), 0.2))
+				{
+					const double La = FMath::DegreesToRadians(Lat), Lo = FMath::DegreesToRadians(Lon);
+					const FVector Dir(FMath::Cos(La) * FMath::Cos(Lo), FMath::Cos(La) * FMath::Sin(Lo), FMath::Sin(La));
+					const FVector Ground0 = TT.TransformPositionNoScale(Dir * Planet->GetRadiusCm());
+					const double SunUp = FVector::DotProduct((Ground0 - Planet->GetActorLocation()).GetSafeNormal(), Sun);
+					if (bSea ? SunUp < 0.087 : (SunUp < 0.017 || SunUp > 0.14)) { continue; }
+					const SlonkPrecip::FSkyOver Sky0 = Planet->SkyOver(Ground0);
+					if (bSea ? Sky0.GroundDeck < 0.02f : Sky0.Cover > 0.85f) { continue; }
+					const FPlanetTerrainSample S0 = SlonkTerrain::SampleStructure(*TP, Dir, 5.0e4);
+					const double GroundM = (S0.bWater ? S0.WaterCm : S0.HeightCm) / 100.0;
+					if (!bSea && S0.bWater) { continue; }
+					const FVector At = TT.TransformPositionNoScale(Dir * (Planet->GetRadiusCm() + FMath::Max(GroundM, 0.0) * 100.0));
+					const SlonkPrecip::FPrecip Falls = SlonkPrecip::PrecipFor(UPlanetPrecipComponent::InputAt(*Planet, At));
+					double LowM = 0.0, HighM = 0.0; float Land = 1.f, Wet = 0.5f;
+					UPlanetFogComponent::ReadLand(*Planet, At, LowM, Land, Wet, &HighM);
+					const SlonkFog::FFog F = SlonkFog::FogFor(UPlanetFogComponent::InputAt(*Planet, At, Sky0, Falls, LowM, Land, Wet, GroundM));
+					++Looked;
+					const float Share = bSea ? F.SeaShare : F.ValleyShare;
+					// Worth looking at: hills standing out of it, a sea fog along a coast, and the place itself a little over its top.
+					const float Out = (float)FMath::SmoothStep(50.0, 400.0, HighM - (double)F.FogTopM);
+					const float Near = 1.f - (float)FMath::SmoothStep(100.0, 400.0, GroundM - (double)F.FogTopM);
+					const float Score = Share * (0.25f + 0.75f * Near) * (bSea ? 0.4f + 0.6f * FMath::SmoothStep(0.15f, 0.45f, Land) * (0.5f + 0.5f * Out) : 0.3f + 0.7f * Out);
+					if (Score > BestScore) { BestScore = Score; BestShare = Share; Best = Dir; BestFog = F; BestGroundM = GroundM; }
+				}
+			}
+			if (Best.IsNearlyZero() || BestShare < 0.05f) { UE_LOG(LogTemp, Log, TEXT("Weather goto: no %s on %s now (%d places looked at)"), bSea ? TEXT("sea fog") : TEXT("fog in the low ground at sunrise"), *Planet->GetDisplayName(), Looked); }
+			else
+			{
+				const double OverM = FMath::Max((double)BestFog.FogTopM - BestGroundM, 0.0) + (double)Arg(3, 60.f);
+				UE_LOG(LogTemp, Log, TEXT("Weather goto: the thickest %s on %s now, %.2f (%d places looked at): %s; the ground %.0f m, %.0f m over it"),
+					bSea ? TEXT("sea fog") : TEXT("fog in the low ground at sunrise"), *Planet->GetDisplayName(), BestShare, Looked, *SlonkFog::Describe(BestFog), BestGroundM, OverM);
+				if (Movement) { Movement->GroundBody = Planet; }
+				DebugCommand = FString::Printf(TEXT("terrain goto dir:%.6f,%.6f,%.6f %.0f %s"), Best.X, Best.Y, Best.Z, OverM, Args.IsValidIndex(4) ? *ArgStr(4) : TEXT("across"));
+				ProcessDebugCommand();
+			}
+		}
+		else if (ArgStr(1) == TEXT("goto") && (ArgStr(2) == TEXT("rain") || ArgStr(2) == TEXT("snow") || ArgStr(2) == TEXT("storm")))
+		{
+			// weather goto <rain|snow|storm> [m up] [heading]: down on the land where the most of it falls on the day side (the
+			// sun 20 degrees up or more), that high over the ground, looking along the heading terrain goto takes (across
+			// the sun by default): rain where the air on the ground is over its freezing point, snow where it is under,
+			// a thunderstorm's heart; on ground 300 m under the clouds' base at least (a mountain in the cloud is a
+			// whiteout). Looked for every 3 degrees from 66 degrees south to 66 north (78 for snow). A storm on the night side with
+			// night after the heading.
+			const FString Kind = ArgStr(2);
+			const FTransform& TT = Planet->Terrain ? Planet->Terrain->GetComponentTransform() : Planet->GetActorTransform();
+			const FPlanetTerrainParams* TP = Planet->Terrain ? &Planet->Terrain->GetParams() : nullptr;
+			const FVector Sun = Planet->GetStarDirection();
+			FVector Best = FVector::ZeroVector;
+			double BestScore = 0.0;
+			int32 Looked = 0;
+			const double Reach = Kind == TEXT("snow") ? 78.0 : 66.0;
+			const double UnderBaseCm = (double)Planet->Style.CloudBaseKm * 1.0e5 - 3.0e4;
+			// (A storm by night when asked: weather goto storm 25 across night.)
+			const bool bNight = Kind == TEXT("storm") && ArgStr(5) == TEXT("night");
+			for (double Lat = -Reach; TP && Lat <= Reach; Lat += 3.0)
+			{
+				for (double Lon = -180.0; Lon < 180.0; Lon += 3.0 / FMath::Max(FMath::Cos(FMath::DegreesToRadians(Lat)), 0.2))
+				{
+					const double La = FMath::DegreesToRadians(Lat), Lo = FMath::DegreesToRadians(Lon);
+					const FVector Dir(FMath::Cos(La) * FMath::Cos(Lo), FMath::Cos(La) * FMath::Sin(Lo), FMath::Sin(La));
+					const FVector World = TT.TransformPositionNoScale(Dir * Planet->GetRadiusCm());
+					const double SunUpHere = FVector::DotProduct((World - Planet->GetActorLocation()).GetSafeNormal(), Sun);
+					if (bNight ? SunUpHere > -0.2 : SunUpHere < 0.34) { continue; }
+					const SlonkPrecip::FSkyOver Sky = Planet->SkyOver(World);
+					const float Deck = FMath::SmoothStep(0.9f, 0.99f, Sky.Cover) * Sky.Sheet * (0.15f + 3.85f * FMath::SmoothStep(0.7f, 0.95f, Sky.Masses));
+					const float Thunder = Sky.Kind == EStormKind::Thunder ? Sky.Storm : 0.f;
+					const double Score = Kind == TEXT("storm") ? Thunder : Deck;
+					if (Score <= BestScore) { continue; }
+					const double H = SlonkTerrain::Sample(*TP, Dir, 2.0e5).HeightCm;
+					if (H <= 0.0 || H > UnderBaseCm) { continue; }
+					const double T = SlonkTerrain::TemperatureN(*TP, Dir, H);
+					if ((Kind == TEXT("snow") && T > -0.02) || (Kind != TEXT("snow") && T < 0.03)) { continue; }
+					++Looked;
+					BestScore = Score;
+					Best = Dir;
+				}
+			}
+			if (Best.IsNearlyZero()) { UE_LOG(LogTemp, Log, TEXT("Weather goto: no %s on %s's day side"), *Kind, *Planet->GetDisplayName()); }
+			else
+			{
+				UE_LOG(LogTemp, Log, TEXT("Weather goto: the most %s on %s's day side, %.2f (of %d places that beat the one before)"), *Kind, *Planet->GetDisplayName(), BestScore, Looked);
+				// On this world: terrain goto takes the ground the ship follows, which is still the last world's after a
+				// spawnplanet (it is chosen again each tick, and is this one from the next).
+				if (Movement) { Movement->GroundBody = Planet; }
+				DebugCommand = FString::Printf(TEXT("terrain goto dir:%.6f,%.6f,%.6f %.0f %s"), Best.X, Best.Y, Best.Z, Arg(3, 25.f), Args.IsValidIndex(4) ? *ArgStr(4) : TEXT("across"));
+				ProcessDebugCommand();
 			}
 		}
 		else if (ArgStr(1) == TEXT("goto"))
@@ -2183,6 +2331,7 @@ void AStarshipPawn::ProcessDebugCommand()
 		// aurora storm [0..1]: a substorm breaking out now.
 		// aurora goto [km] [degrees off]: that far from the night side's oval at magnetic midnight (over the pole turned from
 		//   the star), looking at it from that far off its vertical, from the equator's side.
+		// aurora ground [km] [pole|along|equator] [m] [cloudy]: on the ground under the night side's oval (below).
 		APlanetBody* Planet = nullptr;
 		if (AStarshipHUD* H = PlayerHUD())
 		{
@@ -2258,6 +2407,59 @@ void AStarshipPawn::ProcessDebugCommand()
 				FreeLookAngles = FVector2D::ZeroVector;
 				UE_LOG(LogTemp, Log, TEXT("Aurora goto: %.0f km from %s's oval at magnetic midnight, %.0f degrees magnetic latitude, %.0f degrees off its vertical; the sun %.0f degrees below its horizon"),
 					Far / 1.0e5, *Planet->GetDisplayName(), 90.0 - FMath::RadiansToDegrees(C), FMath::RadiansToDegrees(Off), SunBelowDeg);
+			}
+		}
+		else if (Sub == TEXT("ground"))
+		{
+			// aurora ground [km] [pole|along|equator] [m] [cloudy]: down on the night side, that far toward the equator from
+			// the oval's middle at magnetic midnight (150 km by default, so its curtains hang in the sky toward the pole; 0
+			// under them), m over the ground (30 by default), looking toward the pole, along the oval or away. Of the places
+			// within three hours of midnight there with the sun 12 degrees under the horizon or more, the one with the
+			// clearest sky (cloudy: the one nearest half covered, to see the clouds hide them).
+			const FAuroraNow N = Planet->GetAuroraNow();
+			if (!Planet->GetAurora().bOn || !Planet->Terrain) { UE_LOG(LogTemp, Log, TEXT("Aurora ground: %s has none, or no ground: %s"), *Planet->GetDisplayName(), *SlonkAurora::Describe(Planet->GetAurora(), Now)); }
+			else
+			{
+				const FVector Sun = Planet->GetStarDirection();
+				FVector Pole = Planet->GetMagneticAxisWorld();
+				if (FVector::DotProduct(Pole, Sun) > 0.0) { Pole = -Pole; }
+				FVector Midnight = -Sun - Pole * FVector::DotProduct(-Sun, Pole);
+				Midnight = Midnight.IsNearlyZero() ? FVector::CrossProduct(Pole, FVector::UpVector).GetSafeNormal() : Midnight.GetSafeNormal();
+				const FVector East = FVector::CrossProduct(Pole, Midnight);
+				const double R = Planet->GetRadiusCm();
+				const double C = N.ColatNight + (double)Arg(2, 150.f) * 1.0e5 / R;
+				const FVector Centre = Planet->GetActorLocation();
+				FVector Best = FVector::ZeroVector;
+				float BestClear = -1.f, BestSunUp = 0.f, BestCover = 0.f;
+				const bool bCloudy = ArgStr(5) == TEXT("cloudy");
+				for (int32 k = -9; k <= 9; ++k)
+				{
+					const double A = FMath::DegreesToRadians(5.0 * k);
+					const FVector From = (Pole * FMath::Cos(C) + (Midnight * FMath::Cos(A) + East * FMath::Sin(A)) * FMath::Sin(C)).GetSafeNormal();
+					const FVector Up = (Planet->GetMagneticCentreWorld() + From * R - Centre).GetSafeNormal();
+					const float SunUp = (float)FVector::DotProduct(Up, Sun);
+					if (SunUp > -0.21f) { continue; }
+					// (A little the nearer midnight among equals.)
+					const float Cover = Planet->SkyOver(Centre + Up * R).Cover;
+					const float Clear = (bCloudy ? 1.f - FMath::Abs(Cover - 0.55f) : 1.f - Cover) - 0.002f * FMath::Abs(k);
+					if (Clear > BestClear) { BestClear = Clear; Best = Up; BestSunUp = SunUp; BestCover = Cover; }
+				}
+				if (Best.IsNearlyZero()) { UE_LOG(LogTemp, Log, TEXT("Aurora ground: no night under %s's oval near magnetic midnight now"), *Planet->GetDisplayName()); }
+				else
+				{
+					const FVector Local = Planet->Terrain->GetComponentTransform().InverseTransformVectorNoScale(Best).GetSafeNormal();
+					UE_LOG(LogTemp, Log, TEXT("Aurora ground: %.0f km toward the equator from %s's oval near magnetic midnight, %.0f degrees magnetic latitude; the sun %.0f degrees below the horizon, the sky %.0f%% covered"),
+						Arg(2, 150.f), *Planet->GetDisplayName(), 90.0 - FMath::RadiansToDegrees(C), FMath::RadiansToDegrees(FMath::Asin(-BestSunUp)), 100.f * BestCover);
+					if (Movement) { Movement->GroundBody = Planet; }
+					DebugCommand = FString::Printf(TEXT("terrain goto dir:%.6f,%.6f,%.6f %.0f across"), Local.X, Local.Y, Local.Z, Arg(4, 30.f));
+					ProcessDebugCommand();
+					// Then facing the way asked, level.
+					const FVector Up = (GetActorLocation() - Planet->GetActorLocation()).GetSafeNormal();
+					const FVector ToPole = (Pole - Up * FVector::DotProduct(Pole, Up)).GetSafeNormal();
+					const FString Way = ArgStr(3);
+					const FVector Fwd = Way == TEXT("along") ? FVector::CrossProduct(Up, ToPole) : (Way == TEXT("equator") ? -ToPole : ToPole);
+					if (!Fwd.IsNearlyZero()) { SetActorRotation(FRotationMatrix::MakeFromXZ(Fwd, Up).ToQuat(), ETeleportType::TeleportPhysics); }
+				}
 			}
 		}
 		if (Planet)

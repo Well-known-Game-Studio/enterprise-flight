@@ -104,6 +104,41 @@ middle, half way to the next and round the seam; where the sun's light crosses t
 deck shading all the ground under it and a broken sky none of it as a whole; and the herds' dust and the leapers'
 spray, which light themselves, dimmed by the sun's share of their light under a deck and exactly as they were under a
 clear sky.
+`Slonk.Weather.Precip.*` (Tests/SlonkPrecipTests.cpp) covers what falls from the clouds over the player
+(Precipitation.h): nothing from a sky seven tenths cloud; drizzle of fine, slow drops from a thin deck and a steady rain
+from a thick one; showers from heaped cloud in cells that come and go over a place within hours and change by under
+three hundredths in a second; a thunderstorm's downpour in its cells, rain under its anvil between them and its gusts;
+snow under the solvent's freezing point, sleet just over it and rain over that, as much of each; methane's big, slow
+drops under a light world's gravity, acid's yellow ones, none of molten rock or without seas or a climate, rain drying
+aloft near boiling, ash under an ash storm and none in a dust storm; and what NS_Precip is given: drops for rain and
+flakes for snow, as many as the square root of the rate (at most the most), the ball ahead of a moving camera, and none
+by night or at a density of 0. `Slonk.Weather.Precip.Wetness`: the ground soaked by a downpour in a few minutes, by a
+steady rain in half an hour, more slowly by a drizzle, not at all by snow; half dry an hour after the rain in mild sun,
+sooner in hot air, slower under a deck and much slower frozen, dry after a day; the same in one step as in many; found
+soaked on arriving under rain.
+`Slonk.Weather.Fog.*` (Tests/SlonkFogTests.cpp) covers what hangs in the air about the player (Fog.h): the time of
+day's round (the hour angle rising with the clock; the night's fog none by day or in the evening, full by midnight and
+at dawn, thinning an hour after sunrise and gone three hours on; lingering where a winter's noon sun is low but gone by
+noon; all through a polar night, never through a polar day; smooth minute by minute at five latitudes and three
+seasons; on a world held to its star, on its night side alone); fog in the low ground after a clear, calm night (about
+200 m to see at its thickest, 180 m deep over the low ground, its top a lid some metres across; on some dawns and in some
+places, not all; none under a deck, in a wind, on dry ground, in hot or deep-frozen air, at noon, out at sea, without a
+climate or of molten rock; tinted by the world's liquid); sea fog where the ground holds a cool sea's deck (about 350 m
+to see, up to 400 m over the sea; on most mornings there; none without the deck, far inland, in a gale or over a frozen
+sea; thinner at noon than at midnight); the veil of what falls (a light rain's 16 km to see, a downpour's two, a
+drizzle's small slow drops more for their rate, a moderate snow's kilometre, sleet between rain's and snow's, a world's
+big slow drops more than an Earth's; up to the clouds), a dust storm's murk of its dust's colour (a few hundred metres to
+see, on a world without a climate too), an ash fall's grey, an ion storm's thin glowing air; and which nights and places
+bring fog changing smoothly over a kilometre and a minute.
+`Slonk.Weather.Lightning.*` (Tests/SlonkLightningTests.cpp) covers lightning close by (Lightning.h): some ten flashes a
+minute at a thunderstorm's heart, more in an ion storm's crackle, a few an hour in a dust storm, none at a weak storm's
+edge or under none; a third of a thunderstorm's to the ground, half an ash plume's, few of an ion storm's; over an hour
+slot by slot, about the rate, a third to the ground, as many to each square kilometre out to the reach, each within its
+slot and reach, the same again, in order of time; the flashes lighting a time those of the slots before it; a world's
+own seed its own flashes; a stroke's light at its peak within milliseconds, a rise for each return stroke after the
+first, the channel lit at its strokes and dark after, none for a flash within the cloud, whose flicker lasts a quarter
+of a second; a bolt's path joined end to end from the cloud's base to the ground where it strikes, kinked every few tens
+of metres, wandering some tenths of its height aside, branched, nothing below the ground, the same by its seed.
 `Slonk.Missions.TimeLoop*` (Tests/SlonkSystemTests.cpp) cover a loop in time. `TimeLoop`: held, not running out, not
 abandoned; its hours untouched by the clock; brought round by the run for clear space (an order, with no check), by
 the ship going to warp (once, not every tick of it), and by its hours being spent; an attempt's hours taken from the
@@ -234,6 +269,58 @@ The terrain's own switches, for such an A/B (each change of the speed pass of 20
   by the occlusion it had where it was last drawn; 0: it keeps that, and the sky shows through holes in fast flight);
 - `slonk.Scatter.FadeInSec` (0.5: the rocks and plants a chunk brings that the ground drawn before had not fade in over
   that long as it is first drawn; 0: they appear at once; 60 at most).
+
+**Rain and snow.** What falls about the camera (NS_Precip, built by `tools/fx/precip.py`) is switched by
+`slonk.Weather.Precip` (1; 0 none), thinned or thickened by `slonk.Weather.PrecipDensity` (1), and for filming one kind
+at a place `slonk.Weather.PrecipForce` takes the sky over the camera as a thin deck (1, drizzle), a thick one (2, steady
+rain), heaped cloud in dense cells (3, showers), a thunderstorm (4) or an ash plume (5), the place's temperature and world
+kept. `ship weather here` prints the sky over the camera, its temperature, what falls and what is drawn (the drops and
+flakes held, the camera's speed). `ship weather goto rain|snow|storm [m up] [heading]` sets the ship that high over the
+land where the most of that kind falls on the day side, under the clouds' base. A thunderstorm's downpour (48,000
+drops) cost 0.4 ms of the GPU at 1600x900 and a snowfall (32,000 flakes) 0.34 ms, each at the same place on and off
+twice (`perf begin`/`perf end`). Under rain the ground about the camera is wetted and dries after it (the terrain
+material's Wetness: darker, glossier, puddled on the flat within some 15 km); `slonk.Weather.WetForce` (-1: as the rain
+has it) takes it as that wet (0 dry to 1 soaked) for comparing.
+
+**Fog.** What hangs in the air about the camera (M_PP_Fog, a post-process over the scene built by
+`tools/planet_materials/fog_material.py` over `unreal/Shaders/Fog.ush`) is switched by `slonk.Weather.Fog` (1; 0 none),
+thinned or thickened by `slonk.Weather.FogDensity` (1), and for filming one kind at a place `slonk.Weather.FogForce` takes
+the fog there as the night's at its thickest in the low ground about (1) or a sea fog (2), whatever the place's weather
+and time. `ship weather here` prints it after what falls: the fog and the veil, how far one sees, the time of day's
+round, the land about (its low ground, how much is land, how wet). `ship weather goto fog|seafog [m] [heading]` finds
+the thickest of that kind on the world now, as its weather and time have it (the night's fog where the sun has just
+risen and hills stand out of it, a sea fog along a coast), and sets the ship m over its top (60; less to be in it).
+The fog and a snowfall's veil together cost 0.08 ms of the GPU at 1600x900 (the same place on and off twice).
+
+**Lightning close by.** In a storm over the camera (a thunderstorm's, an ash plume's, an ion storm's, now and then a dust
+storm's) flashes come within 12 km on the world's own seconds: a bolt to the ground drawn from the cloud's base
+(M_LightningBolt over cylinders, built by `tools/planet_materials/lightning_material.py`, three pixels wide at least),
+its light on the land (a point light, no shadows), the cloud's base lit from within about each flash (through M_PP_Fog).
+`slonk.Weather.Lightning` (1; 0 none) switches it. `ship weather flash [km] [degrees] [ground|cloud]` makes a flash now
+that far off, that many degrees right of the camera's heading (in any sky, for filming); `ship weather goto storm 25
+across night` finds a thunderstorm on the night side. A flash lasts a few frames: film it with `r.DumpingMovie 12`.
+
+**Splashes.** Rain still falling on standing water (the sea, lakes and rivers, and the puddles of wet ground) rings it
+where its drops land, within some 30 m of the camera, and dimples it past that as far as the wet ground is drawn, so it
+mirrors less sharply (the terrain material's RainRate, the liquid reaching the ground in mm an hour, from
+UPlanetPrecipComponent): a jet where each drop struck, then rings spreading to 11 cm, the more the harder it rains (all
+the cells of their lattice struck from 6 mm an hour). Under an overcast sky they show as a fine stir on the water about
+the camera rather than as crisp rings: there is little in the sky for them to mirror. On foot (`terrain goto river 40`,
+`stand`, `beam down`, `person look 0 -25`) with `slonk.Weather.Precip 0` (no drops in the way; what falls is still
+reckoned) and `slonk.Weather.PrecipForce 2` against `0`; the world-normal view (`viewmode visualizebuffer`,
+`r.BufferVisualizationTarget WorldNormal`) shows the rings themselves.
+
+**Auroras from the ground.** From inside the top of the auroras' layer (from the ground under them, or a craft among them)
+the aurora mesh wears M_PlanetAuroraSky (`tools/planet_materials/aurora_sky_material.py` over `unreal/Shaders/Aurora.ush`)
+in place of M_PlanetAurora: the same ovals, traced along the field, their arcs drawn as thin curtains carrying the arcs'
+power (folded, curled, combed into rays that meet overhead at the magnetic zenith), fogged by the volumetric clouds in
+front of them. `slonk.Aurora.SkyGain` (1) sets how bright they are from there beside the view from orbit. `ship aurora
+ground [km] [pole|along|equator] [m] [cloudy]` sets the ship on the night side that far toward the equator from the
+oval's middle near magnetic midnight (150 km: its curtains hang toward the pole; 0: under them), m up (30), looking
+toward the pole, along the oval or away, where the sky is clearest (cloudy: nearest half covered); then `camera orbit 0
+25 0.3` looks up at them, `camera orbit 0 75 0.3` overhead. `ship aurora storm` brightens them. With curtains across
+most of the view they cost 0.47 ms of the GPU at 1600x900 (the same place on and off twice); away from the ovals, or by
+day, a pixel gives up after three points.
 
 **Holes in the ground.** `tools/perf/ground_holes.py` checks a capture's frames for holes in the land: frames where the sky
 shows through the ground for a frame or a few. Run it in Blender:

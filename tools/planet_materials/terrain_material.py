@@ -132,6 +132,40 @@ void SlonkGerstner(float2 pu, float time, float periodCm, float swellCm, out flo
     }
     nrm = normalize(float3(-dn, 1.0 - dz));
 }
+// Rain on standing water (rate: mm an hour of liquid reaching the ground): rings where its drops land. Two lattices of
+// 36 cm cells turned against each other; a drop lands in a cell once a cycle (0.7 to 1.2 s, each cell its own) at a place
+// and a time its hash gives, in the share of cells the rain's rate strikes (all of them from 6 mm an hour): a jet thrown
+// up where it struck for the first tenth of a second, and rings a few millimetres high spreading to 11 cm and dying away.
+// Returns the slope of the water it makes (cm per cm along q).
+float2 SlonkRainRings(float2 q, float time, float rate)
+{
+    float2 g = 0;
+    float share = saturate(rate / 6.0);
+    [unroll] for (int L = 0; L < 2; L++)
+    {
+        float2 ql = L == 0 ? q : mul(float2x2(0.7986, -0.6018, 0.6018, 0.7986), q) + 17.0;
+        float2 c = ql / 36.0; float2 cf = floor(c);
+        uint2 ci = uint2(int2(cf) + 1048576);
+        uint h = ci.x * 73856093u ^ ci.y * 19349663u ^ (uint)(L + 1) * 83492791u;
+        h = (h ^ (h >> 13)) * 0x5bd1e995u; h ^= h >> 15;
+        float period = 0.7 + 0.5 * (float)(h & 1023u) / 1023.0;
+        float cyc = time / period + (float)((h >> 10) & 1023u) / 1023.0;
+        float age = frac(cyc);
+        uint hn = (h ^ ((uint)(int)floor(cyc) * 2654435761u)) * 0x27d4eb2du; hn ^= hn >> 15;
+        if ((float)(hn & 4095u) / 4095.0 >= share) { continue; }
+        float2 at = (cf + 0.3 + 0.4 * float2((float)((hn >> 12) & 255u), (float)((hn >> 20) & 255u)) / 255.0) * 36.0;
+        float2 v = ql - at;
+        float d = length(v);
+        float x = d - 11.0 * sqrt(age);
+        float e = exp(-x * x / 4.0) * (1.0 - age);
+        float dh = 0.3 * e * (2.1 * cos(2.1 * x) - 0.5 * x * sin(2.1 * x));
+        dh -= 0.55 * d * exp(-d * d / 1.44) * (1.0 - smoothstep(0.0, 0.12, age));
+        float2 gl = v * (dh / max(d, 0.5));
+        // (Back from the turned lattice's axes to q's.)
+        g += L == 0 ? gl : mul(float2x2(0.7986, 0.6018, -0.6018, 0.7986), gl);
+    }
+    return g;
+}
 // The settlements' hash (SlonkCities' Mix and Hash01).
 uint SlonkMix(uint a, uint b) { uint h = a ^ (b + 0x9e3779b9u + (a << 6) + (a >> 2)); h = (h ^ (h >> 13)) * 0x5bd1e995u; return h ^ (h >> 15); }
 float SlonkU(uint h) { return (float)(h & 0xffffu) / 65535.0; }
@@ -716,6 +750,12 @@ if (water > 0.001)
     SlonkGerstner(pu, Time, NoisePeriodCm, SwellCm, gd, gn);
     float swellFade = 1.0 - smoothstep(80000.0, 250000.0, dist);
     waterN += (Tw * gn.x + Bw * gn.y) * swellFade;
+    // Rain on it (RainRate): rings where the drops land, within some 30 m (past that a ring is a pixel or less).
+    if (RainRate > 0.0 && dist < 3000.0)
+    {
+        float2 rg = SlonkRainRings(pu, Time, RainRate);
+        waterN -= (Tw * rg.x + Bw * rg.y) * (1.0 - smoothstep(1500.0, 3000.0, dist));
+    }
     foam = 0.0;
     float depthCm = max(-hN * OceanDepthCm, 0.0);
     // Surf: foam over the first four metres of depth, broken up by the crest mask so it is a ragged line.
@@ -966,12 +1006,54 @@ texN *= 1.0 - geoGloss;
 Nrm = normalize(Nn - T1 * dh1 - T2 * dh2 + texN * (1.0 - water) + waterN * water * (1.0 - seaIce));
 float seaRough = lerp(OceanRoughness, 0.12, river);
 seaRough = lerp(lerp(seaRough, 0.09, 0.5 * (1.0 - smoothstep(300000.0, 2000000.0, dist))), 0.7, foam);
+// Rain still falling on it dimples it past where its rings are seen, so it mirrors less sharply (as far as the wet ground
+// is drawn about the camera).
+float rainDimple = saturate(RainRate / 6.0) * (1.0 - smoothstep(WetReach * 0.7, WetReach * 1.3, dist));
+seaRough = max(seaRough, 0.22 * rainDimple);
 Rough = lerp(lerp(LandRoughness * (0.8 + 0.2 * rocky), 0.35, snowy), seaRough, water);
 Rough = lerp(Rough, texOrm.g, 0.6 * nearFade * (1.0 - water) * (1.0 - snowy));
 Rough = lerp(Rough, 0.8, linea * 0.5);
 Rough = lerp(Rough, 0.07, geoGloss);
 Rough = lerp(Rough, 0.35, seaIce);
 AO = lerp(1.0, texOrm.r, nearFade * (1.0 - water) * (1.0 - geoGloss));
+// The ground wet after rain (Wetness: UPlanetPrecipComponent's, 0 dry to 1 soaked, about the camera out to some WetReach
+// cm, fading past it): soil darkened as water fills it, rock less so, both glossier; and standing water on the flat in
+// the hollows of the 16 m noise once it is soaked, dark and mirror-smooth, the bump gone under it. None on the sea, on
+// snow or on glass; at 0 the ground is exactly as it was.
+// Standing water mirrors the sky over it (water's Fresnel, Schlick from 0.02; the clear sky's own light in the mirrored
+// direction from the sky view, greyed and dimmed under cloud as WetSky, the sun's share the clouds let through, falls).
+float3 wetSky = float3(0.0, 0.0, 0.0);
+if (Wetness > 0.0)
+{
+    float rainWet = Wetness * (1.0 - smoothstep(WetReach * 0.7, WetReach * 1.3, dist)) * (1.0 - water) * (1.0 - snowy) * (1.0 - geoGloss);
+    base *= lerp(1.0, lerp(0.45, 0.7, rocky), rainWet);
+    Rough = lerp(Rough, lerp(0.35, 0.25, rocky), rainWet);
+    float puddle = smoothstep(0.62, 0.72, val[0]) * wgt[0] * (1.0 - smoothstep(0.015, 0.05, slope)) * rainWet * smoothstep(0.6, 1.0, Wetness);
+    base = lerp(base, base * 0.3, puddle);
+    Rough = lerp(Rough, 0.03 + 0.17 * saturate(RainRate / 6.0), puddle);
+    Nrm = normalize(lerp(Nrm, Nn, puddle));
+    // Rain still falling on it (RainRate): rings where the drops land, within some 30 m, on the axes the sea's are drawn on.
+    if (RainRate > 0.0 && puddle > 0.0 && dist < 3000.0)
+    {
+        float3 aUq = abs(U);
+        float2 pq; float3 Tq, Bq;
+        if (aUq.x >= aUq.y && aUq.x >= aUq.z) { pq = p.yz; Tq = float3(0, 1, 0); Bq = float3(0, 0, 1); }
+        else if (aUq.y >= aUq.z) { pq = p.xz; Tq = float3(1, 0, 0); Bq = float3(0, 0, 1); }
+        else { pq = p.xy; Tq = float3(1, 0, 0); Bq = float3(0, 1, 0); }
+        float2 rg = SlonkRainRings(pq, Time, RainRate);
+        Nrm = normalize(Nrm - (Tq * rg.x + Bq * rg.y) * (puddle * (1.0 - smoothstep(1500.0, 3000.0, dist))));
+    }
+    if (puddle > 0.0)
+    {
+        float3 vw = normalize(CamVecWS);
+        float3 nw = normalize(VNWS);
+        float cosV = saturate(dot(vw, nw));
+        float fres = 0.02 + 0.98 * pow(1.0 - cosV, 5.0);
+        float3 skyR = MaterialExpressionSkyAtmosphereViewLuminance(Parameters, reflect(-vw, nw));
+        float3 skyG = dot(skyR, float3(0.2126, 0.7152, 0.0722)).xxx * 0.4;
+        wetSky = puddle * fres * lerp(skyG, skyR, saturate(WetSky));
+    }
+}
 
 float lowland = 1.0 - saturate(hN * ReliefCm / 250000.0);
 // The settlement points were found above the forest, which their clearings thin.
@@ -1084,6 +1166,7 @@ if (water < 0.5 && lit > 0.0)
 Emis = NightLightColor * (NightLightIntensity * city * night + 0.35 * paving * night + 1.5 * wayGlow * night) + float3(1.0, 0.28, 0.05) * (LavaEmissive * water * (0.6 + 0.8 * (fb0 + 0.5)));
 // The plankton's glow, stirred in the sea above, by night.
 if (plankton > 0.0) { Emis += PlanktonColor.rgb * (plankton * night); }
+Emis += wetSky;
 return base;
 """
 
@@ -1097,7 +1180,7 @@ INPUTS = ["Fn", "N", "LP", "UV0", "UV1", "UV2", "UV3", "UV4", "UV5", "UV6", "UV7
           "OceanColor", "ShallowColor", "LandColor", "LandColor2", "MountainColor", "IceColor", "NightLightColor",
           "OceanRoughness", "LandRoughness", "NightLightIntensity", "LavaEmissive", "SunDirection",
           "NoisePeriodCm", "ReliefCm", "OceanDepthCm", "TX", "TY", "TZ", "StreetGrid", "SettleWet", "SettleDensity", "WayStyle", "CliffAffinity", "CanopyShade", "CoverGain", "TreeLife", "Clearings", "SeaIce",
-          "PlanktonGlow", "PlanktonColor", "ShoalDensity", "ShipGroundPos", "ShipStir", "GeoKind", "GeoColor", "GeoColor2"]
+          "PlanktonGlow", "PlanktonColor", "ShoalDensity", "ShipGroundPos", "ShipStir", "GeoKind", "GeoColor", "GeoColor2", "Wetness", "WetReach", "WetSky", "RainRate", "CamVecWS", "VNWS"]
 
 
 def build():
@@ -1138,9 +1221,11 @@ def build():
             # 0: a sea with no plankton, no shoals and no ship stirring it, left exactly as it was.
             "PlanktonGlow": 0.0, "ShoalDensity": 0.0, "ShipStir": 0.0,
             # 0: no geology of its own, and the vertex's mark is the lineae's, as on every world near home.
-            "GeoKind": 0.0}
+            "GeoKind": 0.0,
+            # 0: dry ground, exactly as it was (rain wets it about the camera: UPlanetPrecipComponent).
+            "Wetness": 0.0, "WetReach": 1.5e6, "WetSky": 1.0, "RainRate": 0.0}
     e = g.custom(CODE, INPUTS, "CMOT_Float3", "terrain layers, textures, bump, lights", extra_outputs=(("Nrm", "CMOT_Float3"), ("Rough", "CMOT_Float1"), ("Emis", "CMOT_Float3"), ("AO", "CMOT_Float1")))
-    for pin, src in [("Fn", fn), ("N", n), ("LP", vi), ("UV0", uv0), ("UV1", uv1), ("UV2", uv2), ("UV3", uv3), ("UV4", uv4), ("UV5", uv5), ("UV6", uv6), ("UV7", uv7), ("Col", col), ("OX", ox), ("OY", oy), ("OZ", oz), ("Cell", cell), ("ORX", orx), ("ORY", ory), ("ORZ", orz), ("Cam", cam), ("WP", wp), ("TX", tx), ("TY", ty), ("TZ", tz)]:
+    for pin, src in [("Fn", fn), ("N", n), ("LP", vi), ("UV0", uv0), ("UV1", uv1), ("UV2", uv2), ("UV3", uv3), ("UV4", uv4), ("UV5", uv5), ("UV6", uv6), ("UV7", uv7), ("Col", col), ("OX", ox), ("OY", oy), ("OZ", oz), ("Cell", cell), ("ORX", orx), ("ORY", ory), ("ORZ", orz), ("Cam", cam), ("WP", wp), ("TX", tx), ("TY", ty), ("TZ", tz), ("CamVecWS", g.node("CameraVectorWS")), ("VNWS", g.node("VertexNormalWS"))]:
         g.c(src, e, pin)
     wn = g.node("TextureObjectParameter", {"ParameterName": "WaterNR", "Texture": {"refPath": f"{TEX_FOLDER}/T_Water_NR.T_Water_NR"}})
     g.c(wn, e, "WaterNR")

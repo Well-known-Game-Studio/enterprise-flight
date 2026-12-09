@@ -359,6 +359,9 @@ namespace SlonkWeather
 	/** The map's masses and cells (0..1 each) at a direction in the frame the map is laid over (the cloud shell's), read
 	 *  between its texels and round its seam as the materials' sampler reads it. False without a map of that size. */
 	bool SampleAt(const TArray<FColor>& Pixels, int32 W, int32 H, const FVector& Dir, float& OutMasses, float& OutCells);
+	/** The same for all four of the map's channels, 0..1 each (R the masses, G the cells, B the cloud's type, A the
+	 *  storm). */
+	bool SampleAll(const TArray<FColor>& Pixels, int32 W, int32 H, const FVector& Dir, FLinearColor& Out);
 	/** How much of the sky over a place the cloud layer covers, 0 (clear) to 1 (a deck), from the map's masses and cells
 	 *  there, as M_SlonkVolumetricCloud lays its coverage out: the bias it adds to its layout (its Cloud_GlobalCoverage
 	 *  as ASlonkGameMode sets it from the style's Coverage and CloudDeck, and what the masses and the cells push it by

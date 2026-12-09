@@ -20,6 +20,10 @@
 
 class UPlanetTerrainComponent;
 class UPlanetFaunaComponent;
+class UPlanetPrecipComponent;
+class UPlanetFogComponent;
+class UPlanetLightningComponent;
+namespace SlonkPrecip { struct FSkyOver; }
 
 class UStaticMeshComponent;
 class USphereComponent;
@@ -254,6 +258,18 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UPlanetFaunaComponent> Fauna;
 
+	/** What falls from the clouds about the camera, rain, snow or ash (PrecipComponent.h): made with the terrain. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UPlanetPrecipComponent> Precip;
+
+	/** What hangs in the air about the camera, fog and the veil of what falls (FogComponent.h): made with the terrain. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UPlanetFogComponent> Fog;
+
+	/** Lightning close by in a storm over the camera (LightningComponent.h): made with the terrain. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UPlanetLightningComponent> Lightning;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> Atmosphere;
 
@@ -457,6 +473,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> AtmosphereMaterial;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> RingMaterial;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> AuroraMaterial;
+	/** The auroras seen from inside the top of their layer (M_PlanetAuroraSky): from the ground, or among them. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> AuroraSkyMaterial;
 
 	UFUNCTION(BlueprintPure, Category = "Planet")
 	double GetRadiusCm() const;
@@ -624,6 +642,16 @@ public:
 	 *  of the layer on its way down to the place. OutCover, if asked for, is that cover itself. 0 on a world without
 	 *  clouds. For what lights itself and so takes no cloud's shadow from the engine: the animals' dust and spray. */
 	float CloudShadeAt(const FVector& WorldPos, const FVector& ToSunWorld, float* OutCover = nullptr) const;
+	/** The sky straight over a place as the world's weather map has it there, carried on as the layer carries it (its
+	 *  cover as CloudShadeAt reads it, the map's masses, cells, cloud type and storm): what falls there is worked out from
+	 *  it (Precipitation.h). The style's even sky before the map is made; a clear one on a world without clouds. */
+	SlonkPrecip::FSkyOver SkyOver(const FVector& WorldPos) const;
+	/** The wind at the clouds over a place, cm/s: SlonkWeather::WindAt there (its storms' swirl too), at the circulation's
+	 *  speed. In the frame the weather is laid out in (GetWeatherFrame), and in the world's axes. Zero before the map
+	 *  is asked for, or where the weather holds still. */
+	FVector CloudWindAt(const FVector& WorldPos, FVector* OutWorldCmS = nullptr) const;
+	/** The game clock's seconds the weather is at (the world's own time without a clock). */
+	double GetWeatherNow() const { return WeatherNow(); }
 
 	UFUNCTION(BlueprintPure, Category = "Planet")
 	bool IsDetailMeshActive() const { return bDetailActive; }
@@ -880,6 +908,10 @@ private:
 	/** The auroras (Aurora.h): resolved with the appearance from the world's field, its star and its distance from it. */
 	FAuroraSpec Aurora;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> AuroraMID;
+	/** The auroras from inside (AuroraSkyMaterial): the mesh wears it while the camera is inside its sphere, which
+	 *  M_PlanetAurora (drawn from outside, one-sided) would leave empty. */
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> AuroraSkyMID;
+	bool bAuroraFromInside = false;
 	/** The radiance of a sunlit cloud top under the scene's sun (ApplyMaterials), which the ovals' brightness is set by. */
 	float AuroraSunlit = 7.f;
 	/** Debug: a substorm kicked off at this game time, of this strength (KickSubstormForDebug); before any, -1. */

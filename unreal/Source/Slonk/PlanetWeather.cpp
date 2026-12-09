@@ -1248,6 +1248,25 @@ bool SlonkWeather::SampleAt(const TArray<FColor>& Pixels, int32 W, int32 H, cons
 	return true;
 }
 
+bool SlonkWeather::SampleAll(const TArray<FColor>& Pixels, int32 W, int32 H, const FVector& Dir, FLinearColor& Out)
+{
+	if (W < 2 || H < 2 || Pixels.Num() != W * H) { return false; }
+	// As SampleAt reads the masses and the cells.
+	const FVector D = Dir.GetSafeNormal();
+	const double U = FMath::Atan2(D.Y, D.X) / UE_DOUBLE_TWO_PI + 0.5;
+	const double V = FMath::Acos(FMath::Clamp(D.Z, -1.0, 1.0)) / UE_DOUBLE_PI;
+	const double X = U * W - 0.5, Y = FMath::Clamp(V * H - 0.5, 0.0, (double)(H - 1));
+	const int32 X0 = FMath::FloorToInt32(X), Y0 = FMath::Min(FMath::FloorToInt32(Y), H - 2);
+	const float Fx = (float)(X - X0), Fy = (float)(Y - Y0);
+	const auto At = [&Pixels, W](int32 Xi, int32 Yi) -> FLinearColor
+	{
+		const FColor& C = Pixels[Yi * W + ((Xi % W) + W) % W];
+		return FLinearColor(C.R / 255.f, C.G / 255.f, C.B / 255.f, C.A / 255.f);
+	};
+	Out = FMath::Lerp(FMath::Lerp(At(X0, Y0), At(X0 + 1, Y0), Fx), FMath::Lerp(At(X0, Y0 + 1), At(X0 + 1, Y0 + 1), Fx), Fy);
+	return true;
+}
+
 float SlonkWeather::CoverOf(float Masses, float Cells, float Coverage, float Deck, float WeatherIn)
 {
 	const float In = FMath::Clamp(WeatherIn, 0.f, 1.f);
