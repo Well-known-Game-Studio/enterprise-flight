@@ -7,15 +7,16 @@ for WeatherAdvect radians of the wind's travel, the map before by WeatherAdvectP
 shell's frame (CloudX, CloudY, CloudZ: its axes in the world's, set each tick); its detail drifts in the shell's two
 phases (DetailAdvect, DetailSeed0, DetailSeed1), drawn from the engine's Perlin-Worley cloud volume. The rings' shadow
 (RingInner, RingOuter in the planet's radii, RingOpacity, RingProfile's R, over the plane square to BodyUp). The storms'
-lightning on the night side, emissive, as the shell draws it (LightningColor, LightningRate, LightningBrightness,
-LightningScale), the shell's own dark while the face is worn. The decks by depth (GiantRelief km from the deck's datum
-to the highest tops): the normal tilted by the height's slope (world-space normal out), the storms' towers and the
-zones' edges casting shadows where the sun is low.
+lightning on the night side, emissive, on the shell's lattice of cells but each cell flashing whole where its own point
+lies in a storm (LightningColor, LightningRate, LightningBrightness, LightningScale; the shell is hidden while the face
+is worn). The decks by depth (GiantRelief km from the deck's datum to the highest tops): the normal tilted by the
+height's slope (world-space normal out), the storms' towers casting shadows where the sun is low. SkyBehind as every
+surface has it (seen through another world's sky).
 
 Parameters: WeatherMap, WeatherMapPrev, WeatherDrift, RingProfile (textures); WeatherAdvect, WeatherAdvectPrev,
 WeatherBlend, GiantRadiusKm, GiantBands, GiantSeed, RingInner, RingOuter, RingOpacity; CloudX, CloudY, CloudZ, BodyUp,
 SunDirection, DetailAdvect, DetailSeed0, DetailSeed1, GiantTune (stretch, warp, contrast), GiantFilaments, GiantAlbedo, GiantBelt,
-GiantEdge, GiantDark, GiantDark2, GiantZone, GiantCloud.
+GiantEdge, GiantDark, GiantDark2, GiantZone, GiantCloud, GiantRelief, GiantDebug, GiantDebugBright, SkyBehind.
 
 Run with the editor open and no play session:  python tools/planet_materials/giant_face_material.py
 """
@@ -42,9 +43,13 @@ float3 gdx = float3(0, 0, 0), gdy = float3(0, 0, 0);
 float2 uv0 = float2(atan2(d.y, d.x) / 6.28318530718 + 0.5, acos(clamp(d.z, -1.0, 1.0)) / 3.14159265359);
 float4 dr = Drift.SampleLevel(DriftSampler, float2(0.5, uv0.y), 0);
 float drift = ((dr.r * 65280.0 + dr.g * 255.0) / 65535.0 - 0.5) * 8.0;
-float2 uvc = float2(uv0.x - drift * Adv / 6.28318530718, uv0.y);
-float2 uvp = float2(uv0.x - drift * AdvPrev / 6.28318530718, uv0.y);
-float bl = saturate(Blend);
+// (The uv's slope over the screen, the seam's wrap taken out, so a far disc reads the map's mips.)
+#if PIXELSHADER
+float2 guvx = ddx(uv0), guvy = ddy(uv0);
+guvx.x -= round(guvx.x); guvy.x -= round(guvy.x);
+#else
+float2 guvx = float2(0, 0), guvy = float2(0, 0);
+#endif
 // The detail in the shell's two phases, each carried round its latitude its own way (the second weighed DAdv.z).
 float wt = saturate(DAdv.z);
 FSlonkGiantDetail D0 = (FSlonkGiantDetail)0, D1 = (FSlonkGiantDetail)0;
@@ -55,13 +60,15 @@ Dt.W1 = lerp(D0.W1, D1.W1, wt);
 Dt.Turb = lerp(D0.Turb, D1.Turb, wt) / max(sqrt(wt * wt + (1.0 - wt) * (1.0 - wt)), 0.5);
 Dt.Fil = lerp(D0.Fil, D1.Fil, wt);
 Dt.TurbC = lerp(D0.TurbC, D1.TurbC, wt) / max(sqrt(wt * wt + (1.0 - wt) * (1.0 - wt)), 0.5);
-// The map's ovals and storms read again at a place jittered by the detail (two texels of the map at most, by its
-// coarse part: the decks' height is read from this too, and must not change from one pixel to the next), so they
-// show no texels.
-float2 jit = float2(Dt.W1, Dt.TurbC) * (4.0 / 2048.0);
-float4 mj = lerp(MapPrev.SampleLevel(MapPrevSampler, uvp + jit, 0), Map.SampleLevel(MapSampler, uvc + jit, 0), bl);
+// The map's ovals and storms read at a place jittered by the detail (two texels of the map at most), so they show no
+// texels: for their colours by all of it; for the decks' heights by its coarse part, and smoothly (a cubic B-spline
+// where a texel is larger than a pixel), since the normal is taken from their slope.
+float2 jitC = float2(Dt.W1, Dt.Turb) * (4.0 / 2048.0);
+float2 jitH = float2(Dt.W1, Dt.TurbC) * (4.0 / 2048.0);
+float4 mc = SlonkGiantMapAt(d, jitC, guvx, guvy, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Adv, AdvPrev, Blend);
+float4 mh = SlonkGiantMapSmooth(d, jitH, guvx, guvy, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Adv, AdvPrev, Blend);
 float H = 0.0;
-float3 col = SlonkGiantColor(d, mj, Dt, Bands, Seed, Belt, Edge, Dark, Dark2, Zone, Cloud, Tune, Albedo, H);
+float3 col = SlonkGiantColor(d, mc, mh, Dt, Bands, Seed, Belt, Edge, Dark, Dark2, Zone, Cloud, Tune, Albedo, H);
 // The decks by depth: their relief (Relief km from the deck's datum to the highest tops, Hr in the planet's radii) lit
 // by the sun as it slopes, the normal tilted by the slope of their height over the screen (its derivatives over the
 // surface's, in the world's axes; only a pixel shader has them), the height taken without detail finer than a few
@@ -78,7 +85,7 @@ float3 N = dw;
     float det = dot(dpdx, r1);
     if (abs(det) > 1.0e-6) { N = normalize(dw - (hx * r1 + hy * r2) / det); }
 #endif
-    col *= SlonkGiantShadow(d, H, Relief / Rkm, sunC, Map, MapSampler, Drift, DriftSampler, Adv);
+    col *= SlonkGiantShadow(d, H, Relief / Rkm, sunC, jitH, guvx, guvy, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Adv, AdvPrev, Blend);
 }
 Nrm = N;
 // The rings' shadow (in the world's axes, the planet's radii).
@@ -97,7 +104,7 @@ float dark = smoothstep(0.1, -0.1, dot(dw, normalize(Sun)));
 // factor (red) over the height, 3 the normal's tilt off the sphere's (exaggerated, as RGB).
 [branch] if (Dbg > 0.5)
 {
-    float3 v = Dbg < 1.5 ? H.xxx : (Dbg < 2.5 ? float3(SlonkGiantShadow(d, H, Relief / Rkm, sunC, Map, MapSampler, Drift, DriftSampler, Adv), H, H)
+    float3 v = Dbg < 1.5 ? H.xxx : (Dbg < 2.5 ? float3(SlonkGiantShadow(d, H, Relief / Rkm, sunC, jitH, guvx, guvy, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Adv, AdvPrev, Blend), H, H)
         : saturate(0.5 + (N - dw) * 20.0));
     Emis = v * DbgBright;
     col = float3(0.0, 0.0, 0.0);
@@ -147,7 +154,17 @@ def build():
         # (Vectors as float3s: a vector parameter's float4 output is not reliably reachable over the MCP.)
         g.c(mask(g, g.vec(name, rgb), r=True, gg=True, b=True), e, pin)
     g.out(e, "MP_BaseColor")
-    g.out(e, "MP_EmissiveColor", "Emis")
+    # A world seen through another world's sky (from a moon with air near the giant) adds back the sky's own luminance
+    # less the aerial in-scatter, over the transmittance, as every surface does (terrain_material.py's SkyBehind):
+    # without it the giant drew as a dark cut-out in that sky.
+    sb = g.custom("return K * (L - AP.rgb) / max(AP.a, 0.001);", ["L", "AP", "K"], "CMOT_Float3", "SkyBehind")
+    g.c(g.node("SkyAtmosphereViewLuminance"), sb, "L")
+    g.c(g.node("SkyAtmosphereAerialPerspective"), sb, "AP")
+    g.c(g.scalar("SkyBehind", 0.0), sb, "K")
+    emis = g.node("Add")
+    g.c(e, emis, "A", "Emis")
+    g.c(sb, emis, "B")
+    g.out(emis, "MP_EmissiveColor")
     g.out(e, "MP_Normal", "Nrm")
     g.out(g.const(0.92), "MP_Roughness")
     g.out(g.const(0.15), "MP_Specular")

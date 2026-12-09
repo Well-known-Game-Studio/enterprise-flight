@@ -3970,8 +3970,17 @@ void AStarshipPawn::ProcessDebugCommand()
 				else if (ArgStr(3) == TEXT("dusk")) { Flat = FVector::CrossProduct(Pole, Sun); }
 				else if (ArgStr(3) == TEXT("low"))
 				{
+					// (The bearing round the pole, toward the dusk side, that gives the sun that height at the latitude the
+					// ship is put at, the degrees over the plane: from the plane's bearing alone it stood that high only on
+					// the equator, 4 degrees for 8 asked at 60.)
 					const double Up = FMath::DegreesToRadians(FMath::Clamp((double)Arg(4, 8.f), 0.0, 90.0));
-					Flat = Sun * FMath::Sin(Up) + FVector::CrossProduct(Pole, Sun).GetSafeNormal() * FMath::Cos(Up);
+					const double Lat = FMath::DegreesToRadians((double)Arg(2, 0.f));
+					const double Sz = FVector::DotProduct(Pole, Sun);
+					FVector Sp = Sun - Pole * Sz;
+					const double SpLen = Sp.Size();
+					Sp = SpLen > 1.0e-6 ? Sp / SpLen : FVector::CrossProduct(Pole, FVector::RightVector).GetSafeNormal();
+					const double CosL = FMath::Clamp((FMath::Sin(Up) - FMath::Sin(Lat) * Sz) / FMath::Max(FMath::Cos(Lat) * SpLen, 1.0e-6), -1.0, 1.0);
+					Flat = Sp * CosL + FVector::CrossProduct(Pole, Sp).GetSafeNormal() * FMath::Sqrt(FMath::Max(1.0 - CosL * CosL, 0.0));
 				}
 			}
 			Flat -= Pole * FVector::DotProduct(Flat, Pole);

@@ -77,7 +77,6 @@ static TAutoConsoleVariable<int32> CVarLandCacheMB(TEXT("slonk.Land.CacheMB"), 5
 	TEXT("How much of the worlds' worn land to keep on the disk, MB (Saved/LandCache, about 5 MB a world at 512 cells, so about 100 worlds; the longest unvisited let go of past it), or none (0: every model made again on each visit)"));
 static TAutoConsoleVariable<float> CVarAuroraGain(TEXT("slonk.Aurora.Gain"), 0.12f,
 	TEXT("How bright the auroras glow, as a share of a sunlit cloud top's radiance (a look straight down through an Earth's quiet arc gives about a fifth of it, the limb more)"));
-// From the ground the arcs are thin curtains carrying the same power (Aurora.ush), much brighter where one is seen edge-on.
 // A giant's own face (M_GiantFace, Giant.ush) in place of the painted deck, and its look's settings for comparing.
 static TAutoConsoleVariable<int32> CVarGiantFace(TEXT("slonk.Giant.Face"), 1,
 	TEXT("Draw a gas or ice giant's deck with its own face (1, the default: its zones, belts, jets' turbulence and storms, from the weather map with detail of its own) or the painted deck it had before (0)"));
@@ -92,9 +91,10 @@ static TAutoConsoleVariable<float> CVarGiantFilaments(TEXT("slonk.Giant.Filament
 static TAutoConsoleVariable<float> CVarGiantRelief(TEXT("slonk.Giant.Relief"), 40.f,
 	TEXT("How deep a giant's decks are drawn, km from the deck's datum to its highest tops (the belts' cloud lowest, the zones' higher, the storms' towers highest): their slopes lit by the sun, their shadows where it is low (0 flat)"));
 static TAutoConsoleVariable<int32> CVarGiantDebug(TEXT("slonk.Giant.Debug"), 0,
-	TEXT("A debug view of a giant's face in place of its colours: 1 its decks' height, 2 the shadow (red) over the cheap height, 3 the normal's tilt; 0 none"));
+	TEXT("A debug view of a giant's face in place of its colours: 1 its decks' height, 2 the shadow (red) over the height, 3 the normal's tilt; 0 none"));
 static TAutoConsoleVariable<float> CVarGiantAlbedo(TEXT("slonk.Giant.Albedo"), 0.3f,
 	TEXT("How much of the light a giant's face gives back, at its brightest (the exposure the game is filmed at leaves a real giant's half in the tone curve's shoulder)"));
+// From the ground the arcs are thin curtains carrying the same power (Aurora.ush), much brighter where one is seen edge-on.
 static TAutoConsoleVariable<float> CVarAuroraSkyGain(TEXT("slonk.Aurora.SkyGain"), 1.f,
 	TEXT("How bright the auroras glow seen from inside the top of their layer (from the ground under them), times slonk.Aurora.Gain's"));
 
@@ -1192,6 +1192,8 @@ void APlanetBody::ApplyMaterials()
 		if (Mid) { Mid->SetScalarParameterValue(TEXT("SkyBehind"), SkyBehind); }
 	}
 	for (UMaterialInstanceDynamic* Mid : SurfaceMIDs()) { Mid->SetScalarParameterValue(TEXT("SkyBehind"), SkyBehind); }
+	// (The giant's face too: from a moon with air near it, without it the giant drew as a dark cut-out in that sky.)
+	for (UMaterialInstanceDynamic* Mid : { GiantFaceMID.Get(), GiantFaceDetailMID.Get() }) { if (Mid) { Mid->SetScalarParameterValue(TEXT("SkyBehind"), SkyBehind); } }
 	if (RingMID)
 	{
 		RingMID->SetScalarParameterValue(TEXT("RingInner"), S.RingInner);
@@ -3209,6 +3211,7 @@ void APlanetBody::SetSkyBehind(float K)
 		if (Mid) { Mid->SetScalarParameterValue(TEXT("SkyBehind"), K); }
 	}
 	for (UMaterialInstanceDynamic* Mid : SurfaceMIDs()) { Mid->SetScalarParameterValue(TEXT("SkyBehind"), K); }
+	for (UMaterialInstanceDynamic* Mid : { GiantFaceMID.Get(), GiantFaceDetailMID.Get() }) { if (Mid) { Mid->SetScalarParameterValue(TEXT("SkyBehind"), K); } }
 	// Relief worlds are drawn by their terrain quadtree from any distance, so the term lives in that material too.
 	if (Terrain) { Terrain->SetScalarParameter(TEXT("SkyBehind"), K); }
 }
