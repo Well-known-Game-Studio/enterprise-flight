@@ -78,6 +78,19 @@ static TAutoConsoleVariable<int32> CVarLandCacheMB(TEXT("slonk.Land.CacheMB"), 5
 static TAutoConsoleVariable<float> CVarAuroraGain(TEXT("slonk.Aurora.Gain"), 0.12f,
 	TEXT("How bright the auroras glow, as a share of a sunlit cloud top's radiance (a look straight down through an Earth's quiet arc gives about a fifth of it, the limb more)"));
 // From the ground the arcs are thin curtains carrying the same power (Aurora.ush), much brighter where one is seen edge-on.
+// A giant's own face (M_GiantFace, Giant.ush) in place of the painted deck, and its look's settings for comparing.
+static TAutoConsoleVariable<int32> CVarGiantFace(TEXT("slonk.Giant.Face"), 1,
+	TEXT("Draw a gas or ice giant's deck with its own face (1, the default: its zones, belts, jets' turbulence and storms, from the weather map with detail of its own) or the painted deck it had before (0)"));
+static TAutoConsoleVariable<float> CVarGiantStretch(TEXT("slonk.Giant.Stretch"), 4.f,
+	TEXT("How long a giant's turbulence is drawn out along its parallels by the jets (the face's polar axis drawn that many times finer)"));
+static TAutoConsoleVariable<float> CVarGiantWarp(TEXT("slonk.Giant.Warp"), 2.5f,
+	TEXT("How hard a giant's turbulence is warped into eddies"));
+static TAutoConsoleVariable<float> CVarGiantContrast(TEXT("slonk.Giant.Contrast"), 1.f,
+	TEXT("How dark a giant's belts are drawn beside its zones (1 as its palette has them)"));
+static TAutoConsoleVariable<float> CVarGiantFilaments(TEXT("slonk.Giant.Filaments"), 1.f,
+	TEXT("How much of a giant's filaments along its jets show (0 none)"));
+static TAutoConsoleVariable<float> CVarGiantAlbedo(TEXT("slonk.Giant.Albedo"), 0.3f,
+	TEXT("How much of the light a giant's face gives back, at its brightest (the exposure the game is filmed at leaves a real giant's half in the tone curve's shoulder)"));
 static TAutoConsoleVariable<float> CVarAuroraSkyGain(TEXT("slonk.Aurora.SkyGain"), 1.f,
 	TEXT("How bright the auroras glow seen from inside the top of their layer (from the ground under them), times slonk.Aurora.Gain's"));
 
@@ -209,6 +222,7 @@ APlanetBody::APlanetBody()
 	RingMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_PlanetRings.M_PlanetRings")));
 	AuroraMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_PlanetAurora.M_PlanetAurora")));
 	AuroraSkyMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_PlanetAuroraSky.M_PlanetAuroraSky")));
+	GiantFaceMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_GiantFace.M_GiantFace")));
 	TerrainMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_PlanetTerrain.M_PlanetTerrain")));
 	RingRockMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(SlonkMaterials::AsteroidPath));
 }
@@ -971,18 +985,29 @@ void APlanetBody::ApplyMaterials()
 			DetailSurfaceMID = UMaterialInstanceDynamic::Create(Mat, this);
 		}
 	}
-	if (DetailSurfaceMID && bDetailBuilt && DetailBody->GetMaterial(0) != DetailSurfaceMID)
+	// A giant's own face, made once for a giant whose material is there (worn while slonk.Giant.Face is on: DeckMID).
+	if (IsGiant() && !GiantFaceMID)
 	{
-		DetailBody->SetMaterial(0, DetailSurfaceMID);
+		if (UMaterialInterface* Mat = GiantFaceMaterial.LoadSynchronous())
+		{
+			GiantFaceMID = UMaterialInstanceDynamic::Create(Mat, this);
+			GiantFaceDetailMID = UMaterialInstanceDynamic::Create(Mat, this);
+		}
+		else { UE_LOG(LogTemp, Warning, TEXT("%s: no giant's face material (%s): its painted deck drawn"), *GetDisplayName(), *GiantFaceMaterial.ToString()); }
+	}
+	bGiantFaceShown = UsesGiantFace();
+	if (UMaterialInstanceDynamic* Deck = DeckMID(true); Deck && bDetailBuilt && DetailBody->GetMaterial(0) != Deck)
+	{
+		DetailBody->SetMaterial(0, Deck);
 	}
 	EnsureMID(CloudMID, CloudMaterial, Clouds, TEXT("PlanetClouds"), true);
 	if (CloudMID && bFarBuilt && CloudsMesh->GetMaterial(0) != CloudMID)
 	{
 		CloudsMesh->SetMaterial(0, CloudMID);
 	}
-	if (SurfaceMID && bFarBuilt && FarBody->GetMaterial(0) != SurfaceMID)
+	if (UMaterialInstanceDynamic* Deck = DeckMID(false); Deck && bFarBuilt && FarBody->GetMaterial(0) != Deck)
 	{
-		FarBody->SetMaterial(0, SurfaceMID);
+		FarBody->SetMaterial(0, Deck);
 	}
 	EnsureMID(AtmosphereMID, AtmosphereMaterial, Atmosphere, TEXT("PlanetAtmosphere"), false);
 
@@ -1065,10 +1090,30 @@ void APlanetBody::ApplyMaterials()
 		// HeightScale is the displacement (cm) of the tallest peak: the material normalises land height to 0..1.
 		Mid->SetScalarParameterValue(TEXT("HeightScale"), bDetail ? S.ReliefFraction * GetRadiusCm() : 0.f);
 	}
+	// A giant's face: its palette (the style's band colours: the belt, its warm edge, the dark belts, the zones, the high
+	// cloud), its size, its own seed, and the rings it lies under.
+	for (UMaterialInstanceDynamic* Face : { GiantFaceMID.Get(), GiantFaceDetailMID.Get() })
+	{
+		if (!Face) { continue; }
+		Face->SetVectorParameterValue(TEXT("GiantBelt"), S.OceanColor);
+		Face->SetVectorParameterValue(TEXT("GiantEdge"), S.ShallowColor);
+		Face->SetVectorParameterValue(TEXT("GiantDark"), S.LandColor);
+		Face->SetVectorParameterValue(TEXT("GiantDark2"), S.LandColor2);
+		Face->SetVectorParameterValue(TEXT("GiantZone"), S.MountainColor);
+		Face->SetVectorParameterValue(TEXT("GiantCloud"), S.CloudColor);
+		Face->SetScalarParameterValue(TEXT("GiantRadiusKm"), RadiusKm);
+		Face->SetScalarParameterValue(TEXT("GiantSeed"), Seed.R + 0.37f * Seed.G);
+		Face->SetScalarParameterValue(TEXT("RingInner"), RingInner);
+		Face->SetScalarParameterValue(TEXT("RingOuter"), RingOuter);
+		Face->SetScalarParameterValue(TEXT("RingOpacity"), S.RingOpacity);
+		if (RingProfileTexture) { Face->SetTextureParameterValue(TEXT("RingProfile"), RingProfileTexture); }
+	}
 	if (CloudMID)
 	{
-		// A giant's shell zones let the painted belts show through: the deck is the look, the shell its white tops.
-		CloudMID->SetScalarParameterValue(TEXT("CloudOpacity"), (IsGiant() ? 0.6f : 0.85f) * CloudShellFade);
+		// A giant's shell zones let the painted belts show through: the deck is the look, the shell its white tops. With
+		// its own face, which draws its clouds and storms, the shell shows only its lightning (a flash brings its own
+		// opacity).
+		CloudMID->SetScalarParameterValue(TEXT("CloudOpacity"), (bGiantFaceShown ? 0.f : IsGiant() ? 0.6f : 0.85f) * CloudShellFade);
 		CloudMID->SetScalarParameterValue(TEXT("ShellFade"), CloudShellFade);
 		// Unlit clouds: match the radiance a white lit surface would have under the scene's sunlight (E / pi).
 		CloudMID->SetScalarParameterValue(TEXT("RingInner"), RingInner);
@@ -1096,12 +1141,22 @@ void APlanetBody::ApplyMaterials()
 		const FStormLook Look = GetStormLook();
 		const float Sunlit = SunLux / PI * 0.75f;
 		CloudMID->SetVectorParameterValue(TEXT("StormTint"), Look.Tint);
-		CloudMID->SetScalarParameterValue(TEXT("StormCover"), Look.Cover);
+		// (Under a giant's own face, which draws its storms, the shell's only their lightning.)
+		CloudMID->SetScalarParameterValue(TEXT("StormCover"), bGiantFaceShown ? 0.f : Look.Cover);
 		CloudMID->SetVectorParameterValue(TEXT("StormGlow"), Look.Glow * Sunlit);
 		CloudMID->SetVectorParameterValue(TEXT("LightningColor"), Look.LightningColor);
 		CloudMID->SetScalarParameterValue(TEXT("LightningRate"), Look.LightningRate);
-		CloudMID->SetScalarParameterValue(TEXT("LightningBrightness"), Look.LightningBrightness * Sunlit);
+		CloudMID->SetScalarParameterValue(TEXT("LightningBrightness"), bGiantFaceShown ? 0.f : Look.LightningBrightness * Sunlit);
 		CloudMID->SetScalarParameterValue(TEXT("LightningScale"), FMath::Clamp(RadiusKm / 200.f, 20.f, 60.f));
+		// (A giant's face draws the same flashes, on its night side, while it is worn: the shell's then dark.)
+		for (UMaterialInstanceDynamic* Face : { GiantFaceMID.Get(), GiantFaceDetailMID.Get() })
+		{
+			if (!Face) { continue; }
+			Face->SetVectorParameterValue(TEXT("LightningColor"), Look.LightningColor);
+			Face->SetScalarParameterValue(TEXT("LightningRate"), Look.LightningRate);
+			Face->SetScalarParameterValue(TEXT("LightningBrightness"), Look.LightningBrightness * Sunlit);
+			Face->SetScalarParameterValue(TEXT("LightningScale"), FMath::Clamp(RadiusKm / 200.f, 20.f, 60.f));
+		}
 		// The shell's clouds laid along the wind (once the flow map is in): their detail about 125 km across on an Earth,
 		// finer in proportion on a smaller world, and the cirrus over them (none on a giant, whose bands are its own).
 		CloudMID->SetScalarParameterValue(TEXT("DetailScale"), FMath::Clamp(RadiusKm / 250.f, 8.f, 80.f));
@@ -1464,6 +1519,14 @@ float APlanetBody::GetWeatherAdvect() const
 
 void APlanetBody::SetWeatherTextures()
 {
+	// A giant's face reads the map as the shell does.
+	for (UMaterialInstanceDynamic* Face : { GiantFaceMID.Get(), GiantFaceDetailMID.Get() })
+	{
+		if (!Face || !WeatherMap) { continue; }
+		Face->SetTextureParameterValue(TEXT("WeatherMap"), WeatherMap);
+		Face->SetTextureParameterValue(TEXT("WeatherMapPrev"), WeatherMapPrev ? WeatherMapPrev.Get() : WeatherMap.Get());
+		Face->SetTextureParameterValue(TEXT("WeatherDrift"), WeatherDriftMap);
+	}
 	if (!CloudMID) { return; }
 	CloudMID->SetTextureParameterValue(TEXT("WeatherMap"), WeatherMap);
 	CloudMID->SetTextureParameterValue(TEXT("WeatherFlow"), WeatherFlowMap);
@@ -1510,6 +1573,57 @@ void APlanetBody::UpdateWeatherMotion()
 	CloudMID->SetVectorParameterValue(TEXT("DetailAdvect"), Adv);
 	CloudMID->SetVectorParameterValue(TEXT("DetailSeed0"), Seed0);
 	CloudMID->SetVectorParameterValue(TEXT("DetailSeed1"), Seed1);
+	// And a giant's face, carried on alike.
+	for (UMaterialInstanceDynamic* Face : { GiantFaceMID.Get(), GiantFaceDetailMID.Get() })
+	{
+		if (!Face) { continue; }
+		Face->SetScalarParameterValue(TEXT("WeatherAdvect"), bMoving ? (float)(Rate * FMath::Max(Now - WeatherMapTime, 0.0)) : 0.f);
+		Face->SetScalarParameterValue(TEXT("WeatherAdvectPrev"), bMoving ? (float)(Rate * FMath::Max(Now - WeatherPrevTime, 0.0)) : 0.f);
+		Face->SetScalarParameterValue(TEXT("WeatherBlend"), WeatherBlend);
+		Face->SetVectorParameterValue(TEXT("DetailAdvect"), Adv);
+		Face->SetVectorParameterValue(TEXT("DetailSeed0"), Seed0);
+		Face->SetVectorParameterValue(TEXT("DetailSeed1"), Seed1);
+	}
+}
+
+bool APlanetBody::UsesGiantFace() const
+{
+	return IsGiant() && GiantFaceMID && WeatherMap && CVarGiantFace.GetValueOnGameThread() != 0;
+}
+
+UMaterialInstanceDynamic* APlanetBody::DeckMID(bool bDetail) const
+{
+	if (UsesGiantFace()) { return bDetail ? GiantFaceDetailMID.Get() : GiantFaceMID.Get(); }
+	return bDetail ? DetailSurfaceMID.Get() : SurfaceMID.Get();
+}
+
+void APlanetBody::UpdateGiantFace()
+{
+	if (!GiantFaceMID) { return; }
+	// On the deck or off it (its map made or dropped, slonk.Giant.Face changed), and the shell with it.
+	// (ApplyMaterials puts the deck's instance on and sets the shell to match: its clouds, storms and lightning left to
+	// the face while it is worn.)
+	if (UsesGiantFace() != bGiantFaceShown) { ApplyMaterials(); }
+	if (!bGiantFaceShown) { return; }
+	// The map's frame (the cloud shell's) in the world's axes, as the world turns; the rings' plane; the bands the map is
+	// laid in (PlanetWeather.cpp: a sine of latitude this many times round); the look's settings.
+	const FTransform Frame = GetCloudFrame();
+	const FVector X = Frame.TransformVectorNoScale(FVector::XAxisVector), Y = Frame.TransformVectorNoScale(FVector::YAxisVector), Z = Frame.TransformVectorNoScale(FVector::ZAxisVector);
+	const FVector Up = GetActorUpVector();
+	const float Bands = FMath::Max(WeatherSpec.BandScale * 0.45f, 4.f);
+	const FLinearColor Tune(CVarGiantStretch.GetValueOnGameThread(), CVarGiantWarp.GetValueOnGameThread(), CVarGiantContrast.GetValueOnGameThread(), 0.f);
+	for (UMaterialInstanceDynamic* Face : { GiantFaceMID.Get(), GiantFaceDetailMID.Get() })
+	{
+		Face->SetVectorParameterValue(TEXT("CloudX"), FLinearColor(X.X, X.Y, X.Z, 0.f));
+		Face->SetVectorParameterValue(TEXT("CloudY"), FLinearColor(Y.X, Y.Y, Y.Z, 0.f));
+		Face->SetVectorParameterValue(TEXT("CloudZ"), FLinearColor(Z.X, Z.Y, Z.Z, 0.f));
+		Face->SetVectorParameterValue(TEXT("BodyUp"), FLinearColor(Up.X, Up.Y, Up.Z, 0.f));
+		Face->SetVectorParameterValue(TEXT("SunDirection"), FLinearColor(CachedStarDirection.X, CachedStarDirection.Y, CachedStarDirection.Z, 0.f));
+		Face->SetScalarParameterValue(TEXT("GiantBands"), Bands);
+		Face->SetVectorParameterValue(TEXT("GiantTune"), Tune);
+		Face->SetScalarParameterValue(TEXT("GiantFilaments"), CVarGiantFilaments.GetValueOnGameThread());
+		Face->SetScalarParameterValue(TEXT("GiantAlbedo"), CVarGiantAlbedo.GetValueOnGameThread());
+	}
 }
 
 void APlanetBody::DropWeatherMaps()
@@ -2978,6 +3092,7 @@ void APlanetBody::Tick(float DeltaTime)
 		}
 	}
 	PollWeatherMap(DeltaTime);
+	UpdateGiantFace();
 	UpdateAurora(DeltaTime);
 	// The shell drifts round as a whole by the game's clock (its winds, roughly), except while its weather map moves:
 	// then the map's own weather does the moving, each latitude its own way, and the shell holds still under it.
@@ -3092,7 +3207,7 @@ void APlanetBody::SetCloudShellFade(float Fade)
 	if (CloudMID)
 	{
 		// (A giant's shell is thinner, its zones letting the painted belts show through, as ApplyMaterials sets it.)
-		CloudMID->SetScalarParameterValue(TEXT("CloudOpacity"), (IsGiant() ? 0.6f : 0.85f) * CloudShellFade);
+		CloudMID->SetScalarParameterValue(TEXT("CloudOpacity"), (bGiantFaceShown ? 0.f : IsGiant() ? 0.6f : 0.85f) * CloudShellFade);
 		CloudMID->SetScalarParameterValue(TEXT("ShellFade"), CloudShellFade);
 	}
 	if (bWasShown != (Fade > 0.001f)) { UpdateShellVisibility(); }
@@ -3119,9 +3234,9 @@ void APlanetBody::BuildDetailMesh()
 	DetailBody->NotifyMeshUpdated();
 	bDetailBuilt = true;
 	// The material slot only exists once the mesh does.
-	if (DetailSurfaceMID)
+	if (UMaterialInstanceDynamic* Deck = DeckMID(true))
 	{
-		DetailBody->SetMaterial(0, DetailSurfaceMID);
+		DetailBody->SetMaterial(0, Deck);
 	}
 }
 
@@ -3577,7 +3692,8 @@ void APlanetBody::ApplyPatchRegions()
 void APlanetBody::UpdatePatches(const FVector& ViewLoc)
 {
 	const int32 Levels = FMath::Clamp(PatchLevels, 0, 4);
-	if (Levels == 0 || !bDetailActive || !Body)
+	// (None under a giant's own face: they carry a rocky world's relief, and the face is drawn from the direction alone.)
+	if (Levels == 0 || !bDetailActive || !Body || bGiantFaceShown)
 	{
 		SetPatchesActive(false);
 		return;
