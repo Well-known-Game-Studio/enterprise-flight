@@ -112,10 +112,20 @@ FVector UPlanetLightningComponent::FlashGround(const APlanetBody& Planet, const 
 	const FVector East = FVector::CrossProduct(North, Up);
 	const double A = (double)F.DistanceM * 100.0 / FMath::Max(Planet.GetRadiusCm(), 1.0);
 	const FVector Dir = (Up * FMath::Cos(A) + (North * FMath::Cos((double)F.Bearing) + East * FMath::Sin((double)F.Bearing)) * FMath::Sin(A)).GetSafeNormal();
+	OutUp = Dir;
+	// A giant has no ground: its flashes are within the storm's tower about the camera's own depth, three km under it
+	// (their light drawn at the camera's height), no deeper than its water clouds.
+	if (!Planet.Terrain)
+	{
+		float BottomKm = 0.f, TopKm = 0.f;
+		Planet.GiantDeckSpanKm(BottomKm, TopKm);
+		const double CamM = (FVector::Dist(ViewLocationWorld, Centre) - Planet.GetRadiusCm()) / 100.0;
+		OutGroundM = FMath::Max(CamM - 3000.0, (double)BottomKm * 1000.0);
+		return Centre + Dir * (Planet.GetRadiusCm() + OutGroundM * 100.0);
+	}
 	const FVector DirLocal = Planet.Terrain->GetComponentTransform().InverseTransformVectorNoScale(Dir).GetSafeNormal();
 	const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(Planet.Terrain->GetParams(), DirLocal, 5.0e4);
 	OutGroundM = FMath::Max((S.bWater ? S.WaterCm : S.HeightCm) / 100.0, 0.0);
-	OutUp = Dir;
 	return Centre + Dir * (Planet.GetRadiusCm() + OutGroundM * 100.0);
 }
 
@@ -125,9 +135,13 @@ void UPlanetLightningComponent::UpdateView(const APlayerController* PC, const FV
 	using namespace SlonkLightningComponentDetail;
 	APlanetBody* Planet = Cast<APlanetBody>(GetOwner());
 	UWorld* World = GetWorld();
-	if (!Planet || !World || !Planet->Terrain) { return; }
+	// (A world with ground, or a giant: among its decks, where its flashes are all within the cloud.)
+	const bool bGiant = Planet && Planet->IsGiant();
+	if (!Planet || !World || (!Planet->Terrain && !bGiant)) { return; }
 	const double AltitudeCm = FVector::Dist(ViewLocationWorld, Planet->GetActorLocation()) - Planet->GetRadiusCm();
-	if (!Enabled() || AltitudeCm > 4.0e6)
+	float DeckBottomKm = 0.f, DeckTopKm = 0.f;
+	if (bGiant) { Planet->GiantDeckSpanKm(DeckBottomKm, DeckTopKm); }
+	if (!Enabled() || AltitudeCm > (bGiant ? (double)DeckTopKm * 1.0e5 : 4.0e6))
 	{
 		Hide();
 		return;
@@ -138,7 +152,7 @@ void UPlanetLightningComponent::UpdateView(const APlayerController* PC, const FV
 	Near.Kind = Sky.Kind;
 	Near.Storm = Sky.Storm;
 	Near.LookRate = Look.LightningRate;
-	Near.Seed = GetTypeHash(Planet->Terrain->GetParams().Seed) ^ 0x6a09e667u;
+	Near.Seed = (Planet->Terrain ? GetTypeHash(Planet->Terrain->GetParams().Seed) : GetTypeHash(Planet->GetRadiusCm())) ^ 0x6a09e667u;
 
 	FFlash Flashes[6];
 	int32 N = FlashesAt(Near, Now, Flashes, 5);
@@ -147,6 +161,8 @@ void UPlanetLightningComponent::UpdateView(const APlayerController* PC, const FV
 		if (Now < Forced.StartSec + FlashLifeSec) { Flashes[N++] = Forced; }
 		else { bForced = false; }
 	}
+	// (On a giant all within the cloud, `weather flash`'s too: it has no ground to strike.)
+	if (bGiant) { for (int32 I = 0; I < N; ++I) { Flashes[I].Kind = EFlashKind::InCloud; } }
 	// The brightest now lights the land and the cloud; the latest to the ground with its channel lit is drawn.
 	int32 Brightest = -1, Bolted = -1;
 	float BestB = 0.f;
@@ -171,13 +187,15 @@ void UPlanetLightningComponent::UpdateView(const APlayerController* PC, const FV
 		if (const UDirectionalLightComponent* L = Cast<UDirectionalLightComponent>(It->GetLightComponent())) { SunLux = L->Intensity; break; }
 	}
 	const float Sunlit = SunLux / UE_PI * 0.75f;
+	// (A giant's flash is lit three km over where FlashGround puts it: at the camera's height.)
 	const double BaseM = (double)Planet->Style.CloudBaseKm * 1000.0;
+	auto BaseFor = [&](double GroundM) { return bGiant ? GroundM + 3000.0 : BaseM; };
 	{
 		const FFlash& F = Flashes[Brightest];
 		double GroundM = 0.0;
 		FVector Up;
 		const FVector Ground = FlashGround(*Planet, ViewLocationWorld, F, GroundM, Up);
-		const double HeightM = FMath::Max(BaseM - GroundM, 300.0);
+		const double HeightM = FMath::Max(BaseFor(GroundM) - GroundM, 300.0);
 		const bool bCloud = F.Kind == EFlashKind::InCloud;
 		// The light: a third of the way up a bolt, at the cloud's base for a flash within it.
 		Light->SetWorldLocation(Ground + Up * (HeightM * (bCloud ? 1.0 : 0.35) * 100.0));
@@ -237,7 +255,10 @@ FString UPlanetLightningComponent::Describe() const
 {
 	using namespace SlonkLightning;
 	const float Rate = PerMinute(Near);
-	FString S = FString::Printf(TEXT("lightning: %.1f flashes a minute within %.0f km (%.0f%% to the ground)"), Rate, FlashReachM / 1000.f, GroundShare(Near.Kind) * 100.f);
+	const APlanetBody* Planet = Cast<APlanetBody>(GetOwner());
+	const bool bGiant = Planet && Planet->IsGiant();
+	FString S = bGiant ? FString::Printf(TEXT("lightning: %.1f flashes a minute within %.0f km, all within the cloud"), Rate, FlashReachM / 1000.f)
+		: FString::Printf(TEXT("lightning: %.1f flashes a minute within %.0f km (%.0f%% to the ground)"), Rate, FlashReachM / 1000.f, GroundShare(Near.Kind) * 100.f);
 	if (Seen > 0)
 	{
 		S += FString::Printf(TEXT("; %d seen, the last %s %.1f km off"), Seen, LastFlash.Kind == EFlashKind::ToGround ? TEXT("to the ground") : TEXT("within the cloud"), LastFlash.DistanceM / 1000.f);

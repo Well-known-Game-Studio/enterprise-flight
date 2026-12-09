@@ -431,6 +431,21 @@ public:
 	bool HasSolidSurface() const { return !IsGiant(); }
 	/** Atmospheric pressure in bar at an altitude above the deck of a giant (10 bar at the deck, a scale height per e-fold). */
 	float PressureBarAt(double AltitudeCm) const;
+	/** A giant's decks inside, drawn by the volumetric cloud layer while it wears its face (slonk.Giant.Decks): their
+	 *  material instance, or null where the engine's cloud material is to be drawn. */
+	UMaterialInterface* GetGiantDecksMaterial() const;
+	/** Where a giant's decks lie over its deck's datum, km: from 7 bar to 0.3 (PressureBarAt), its water clouds' bases to
+	 *  its storms' anvils. */
+	void GiantDeckSpanKm(float& OutBottomKm, float& OutTopKm) const;
+	/** The column of a giant's decks over a place as the decks draw it (GiantDecks.ush), without the detail only the GPU
+	 *  has (the turbulence and the low warp, which move a band's edges a third of a band at most): whether it is a zone
+	 *  (else a belt), how far into its band it lies (0 at an edge, 0.5 in its middle), and how high its top deck stands
+	 *  (0..1 of the decks' depth, GiantDeckSpanKm), the map's ovals domes and its thunderstorms towers over it. */
+	void GiantColumnAt(const FVector& WorldPos, bool& bOutZone, float& OutInner, float& OutTop) const;
+	/** The seed a giant's face lays its bands' widths, tints and depths out by (its GiantSeed). */
+	float GiantFaceSeed() const;
+	/** How far out round the camera a giant's deck map reaches, km (where the layer's rays may run: further the higher). */
+	float GiantDeckReachKm(double AltitudeKm) const;
 	/** Keep the cloud shell drawn beyond this many km from the camera while the ray-marched layer covers the near disc. */
 	void SetLayerReachKm(float ReachKm);
 
@@ -477,6 +492,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> AuroraSkyMaterial;
 	/** A giant's face (M_GiantFace, Giant.ush): its zones, belts, jets and storms on the deck, in place of SurfaceMaterial. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> GiantFaceMaterial;
+	/** A giant's decks inside (M_GiantDecks, GiantDecks.ush): the volumetric cloud layer's material while the giant wears its
+	 *  face, and the two the deck map round the camera is drawn with (M_GiantDeckMap, M_GiantFlashMap). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> GiantDecksMaterial;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> GiantDeckMapMaterial;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> GiantFlashMapMaterial;
 
 	UFUNCTION(BlueprintPure, Category = "Planet")
 	double GetRadiusCm() const;
@@ -713,6 +733,13 @@ private:
 	/** The face's parameters that change as the world turns and the weather moves (each tick), and its instances put on the
 	 *  deck or taken off it as slonk.Giant.Face has it. */
 	void UpdateGiantFace();
+	/** A giant's face's instances and its decks' (those made), which take the same parameters. */
+	TArray<UMaterialInstanceDynamic*> GiantMIDs() const;
+	/** Whether the decks are drawn now (the face worn, the decks' materials there, slonk.Giant.Decks on). */
+	bool UsesGiantDecks() const;
+	/** The deck map round the camera drawn again, and the decks' own parameters set, while the layer is drawn over this
+	 *  world (each frame, after the camera has moved). */
+	void UpdateGiantDecks();
 
 	UPROPERTY() TArray<TObjectPtr<UDynamicMeshComponent>> Patches;
 	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> PatchMIDs;
@@ -930,6 +957,16 @@ private:
 	 *  them from being freed. */
 	UPROPERTY(Transient) TObjectPtr<UTexture2D> GiantNoMap;
 	bool bGiantFaceShown = false;
+	/** A giant's decks inside: the layer's instance, the deck map's and the flash map's, and the maps they are drawn into. */
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> GiantDecksMID;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> GiantDeckMapMID;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> GiantFlashMapMID;
+	UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> GiantDeckMap;
+	UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> GiantFlashMap;
+	/** The frame the deck map was last drawn on (it is drawn every slonk.Giant.DeckMapEvery frames). */
+	uint64 GiantDeckMapFrame = 0;
+	/** Where the deck map was last drawn about (the place under the camera, cloud frame): drawn again at once if the camera has moved far since. */
+	FVector GiantDeckN0Drawn = FVector::ZeroVector;
 	bool bAuroraFromInside = false;
 	/** The radiance of a sunlit cloud top under the scene's sun (ApplyMaterials), which the ovals' brightness is set by. */
 	float AuroraSunlit = 7.f;

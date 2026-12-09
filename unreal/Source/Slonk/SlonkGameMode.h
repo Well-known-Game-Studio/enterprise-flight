@@ -214,6 +214,10 @@ private:
 	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> CloudMID;
 	TWeakObjectPtr<class APlanetBody> CloudStyledPlanet;
 	float CloudViewSamples = 0.6f;
+	/** Whether the layer was last laid out for a giant's decks (their own material and span), and the sun's cloud shadow
+	 *  map's reach it was last given, km. */
+	bool bCloudStyledDecks = false;
+	float CloudShadowExtentSet = 150.f;
 	TWeakObjectPtr<class UTexture2D> CloudWeatherSet;
 	TWeakObjectPtr<class UTexture2D> CloudDriftSet;
 	TWeakObjectPtr<class UTexture2D> CloudGroundSet;

@@ -38,6 +38,9 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Materials/Material.h"
+#include "Kismet/KismetRenderingLibrary.h"
 #include "Materials/MaterialInterface.h"
 #include "SlonkMaterials.h"
 #include "UObject/ConstructorHelpers.h"
@@ -94,6 +97,18 @@ static TAutoConsoleVariable<int32> CVarGiantDebug(TEXT("slonk.Giant.Debug"), 0,
 	TEXT("A debug view of a giant's face in place of its colours: 1 its decks' height, 2 the shadow (red) over the height, 3 the normal's tilt; 0 none"));
 static TAutoConsoleVariable<float> CVarGiantAlbedo(TEXT("slonk.Giant.Albedo"), 0.3f,
 	TEXT("How much of the light a giant's face gives back, at its brightest (the exposure the game is filmed at leaves a real giant's half in the tone curve's shoulder)"));
+static TAutoConsoleVariable<int32> CVarGiantDecks(TEXT("slonk.Giant.Decks"), 1,
+	TEXT("Draw a giant's decks inside with our own density on the volumetric cloud layer (1, the default: three decks by depth laid out as the face is, its storms' towers and lightning among them) or the engine's cloud material (0)"));
+static TAutoConsoleVariable<float> CVarGiantDeckDensity(TEXT("slonk.Giant.DeckDensity"), 1.f,
+	TEXT("How thick a giant's decks are inside, times their extinction (1: about three kilometres' sight in the top deck, some five optical depths through it, as a Jupiter's ammonia deck has)"));
+static TAutoConsoleVariable<float> CVarGiantDeckAlbedo(TEXT("slonk.Giant.DeckAlbedo"), 0.9f,
+	TEXT("How much of the light a giant's decks scatter, times the face's colours (the face's own albedo, slonk.Giant.Albedo, is what they give back seen from above)"));
+static TAutoConsoleVariable<float> CVarGiantDeckLight(TEXT("slonk.Giant.DeckLight"), 1.f,
+	TEXT("How bright a giant's lightning glows inside its decks, times the face's"));
+static TAutoConsoleVariable<int32> CVarGiantDeckMapEvery(TEXT("slonk.Giant.DeckMapEvery"), 2,
+	TEXT("Draw a giant's deck map round the camera every this many frames (1 each frame; the detail drifts slowly, and the decks read it in the frame it was drawn in)"));
+static TAutoConsoleVariable<int32> CVarGiantDeckMap(TEXT("slonk.Giant.DeckMap"), 1024,
+	TEXT("The deck map's size, texels a side: the face's detail round the camera that a giant's decks are drawn from"));
 // From the ground the arcs are thin curtains carrying the same power (Aurora.ush), much brighter where one is seen edge-on.
 static TAutoConsoleVariable<float> CVarAuroraSkyGain(TEXT("slonk.Aurora.SkyGain"), 1.f,
 	TEXT("How bright the auroras glow seen from inside the top of their layer (from the ground under them), times slonk.Aurora.Gain's"));
@@ -227,6 +242,9 @@ APlanetBody::APlanetBody()
 	AuroraMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_PlanetAurora.M_PlanetAurora")));
 	AuroraSkyMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_PlanetAuroraSky.M_PlanetAuroraSky")));
 	GiantFaceMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_GiantFace.M_GiantFace")));
+	GiantDecksMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_GiantDecks.M_GiantDecks")));
+	GiantDeckMapMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_GiantDeckMap.M_GiantDeckMap")));
+	GiantFlashMapMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_GiantFlashMap.M_GiantFlashMap")));
 	TerrainMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_PlanetTerrain.M_PlanetTerrain")));
 	RingRockMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(SlonkMaterials::AsteroidPath));
 }
@@ -1005,6 +1023,23 @@ void APlanetBody::ApplyMaterials()
 			UE_LOG(LogTemp, Warning, TEXT("%s: no giant's face material (%s): its painted deck drawn"), *GetDisplayName(), *GiantFaceMaterial.ToString());
 		}
 	}
+	// And its decks inside, for a giant with a face (drawn while slonk.Giant.Decks is on and the layer is: UsesGiantDecks).
+	if (GiantFaceMID && !GiantDecksMID)
+	{
+		UMaterialInterface* Decks = GiantDecksMaterial.LoadSynchronous();
+		UMaterialInterface* Map = GiantDeckMapMaterial.LoadSynchronous();
+		UMaterialInterface* Flash = GiantFlashMapMaterial.LoadSynchronous();
+		if (Decks && Map && Flash)
+		{
+			// (Its shaders made now if they are not yet, so the cloud layer never draws a fallback for it: the renderer's
+			// cloud passes assert on a material that is not a volume one.)
+			Decks->EnsureIsComplete();
+			GiantDecksMID = UMaterialInstanceDynamic::Create(Decks, this);
+			GiantDeckMapMID = UMaterialInstanceDynamic::Create(Map, this);
+			GiantFlashMapMID = UMaterialInstanceDynamic::Create(Flash, this);
+		}
+		else { UE_LOG(LogTemp, Warning, TEXT("%s: no giant's decks materials (%s): the engine's cloud layer drawn inside"), *GetDisplayName(), *GiantDecksMaterial.ToString()); }
+	}
 	if (bGiantFaceShown != UsesGiantFace())
 	{
 		bGiantFaceShown = UsesGiantFace();
@@ -1106,7 +1141,7 @@ void APlanetBody::ApplyMaterials()
 	}
 	// A giant's face: its palette (the style's band colours: the belt, its warm edge, the dark belts, the zones, the high
 	// cloud), its size, its own seed, and the rings it lies under.
-	for (UMaterialInstanceDynamic* Face : { GiantFaceMID.Get(), GiantFaceDetailMID.Get() })
+	for (UMaterialInstanceDynamic* Face : GiantMIDs())
 	{
 		if (!Face) { continue; }
 		Face->SetVectorParameterValue(TEXT("GiantBelt"), S.OceanColor);
@@ -1116,7 +1151,7 @@ void APlanetBody::ApplyMaterials()
 		Face->SetVectorParameterValue(TEXT("GiantZone"), S.MountainColor);
 		Face->SetVectorParameterValue(TEXT("GiantCloud"), S.CloudColor);
 		Face->SetScalarParameterValue(TEXT("GiantRadiusKm"), RadiusKm);
-		Face->SetScalarParameterValue(TEXT("GiantSeed"), Seed.R + 0.37f * Seed.G);
+		Face->SetScalarParameterValue(TEXT("GiantSeed"), GiantFaceSeed());
 		Face->SetScalarParameterValue(TEXT("RingInner"), RingInner);
 		Face->SetScalarParameterValue(TEXT("RingOuter"), RingOuter);
 		Face->SetScalarParameterValue(TEXT("RingOpacity"), S.RingOpacity);
@@ -1163,7 +1198,7 @@ void APlanetBody::ApplyMaterials()
 		CloudMID->SetScalarParameterValue(TEXT("LightningBrightness"), bGiantFaceShown ? 0.f : Look.LightningBrightness * Sunlit);
 		CloudMID->SetScalarParameterValue(TEXT("LightningScale"), FMath::Clamp(RadiusKm / 200.f, 20.f, 60.f));
 		// (A giant's face draws the same flashes, on its night side, while it is worn: the shell's then dark.)
-		for (UMaterialInstanceDynamic* Face : { GiantFaceMID.Get(), GiantFaceDetailMID.Get() })
+		for (UMaterialInstanceDynamic* Face : GiantMIDs())
 		{
 			if (!Face) { continue; }
 			Face->SetVectorParameterValue(TEXT("LightningColor"), Look.LightningColor);
@@ -1553,7 +1588,7 @@ void APlanetBody::SetWeatherTextures()
 			GiantNoMap->UpdateResource();
 		}
 	}
-	for (UMaterialInstanceDynamic* Face : { GiantFaceMID.Get(), GiantFaceDetailMID.Get() })
+	for (UMaterialInstanceDynamic* Face : GiantMIDs())
 	{
 		if (!Face) { continue; }
 		UTexture* Map = WeatherMap ? static_cast<UTexture*>(WeatherMap.Get()) : static_cast<UTexture*>(GiantNoMap.Get());
@@ -1621,7 +1656,7 @@ void APlanetBody::UpdateWeatherMotion()
 		Phases(0.04 / Rate, 0, FaceAdv, FaceSeed0, FaceSeed1);
 		Phases(0.4 / Rate, 2, WarpAdv, WarpSeed0, WarpSeed1);
 	}
-	for (UMaterialInstanceDynamic* Face : { GiantFaceMID.Get(), GiantFaceDetailMID.Get() })
+	for (UMaterialInstanceDynamic* Face : GiantMIDs())
 	{
 		if (!Face) { continue; }
 		Face->SetScalarParameterValue(TEXT("WeatherAdvect"), bMoving ? (float)(Rate * FMath::Max(Now - WeatherMapTime, 0.0)) : 0.f);
@@ -1633,6 +1668,183 @@ void APlanetBody::UpdateWeatherMotion()
 		Face->SetVectorParameterValue(TEXT("WarpAdvect"), WarpAdv);
 		Face->SetVectorParameterValue(TEXT("WarpSeed0"), WarpSeed0);
 		Face->SetVectorParameterValue(TEXT("WarpSeed1"), WarpSeed1);
+	}
+}
+
+TArray<UMaterialInstanceDynamic*> APlanetBody::GiantMIDs() const
+{
+	TArray<UMaterialInstanceDynamic*> Out;
+	for (UMaterialInstanceDynamic* M : { GiantFaceMID.Get(), GiantFaceDetailMID.Get(), GiantDecksMID.Get(), GiantDeckMapMID.Get(), GiantFlashMapMID.Get() })
+	{
+		if (M) { Out.Add(M); }
+	}
+	return Out;
+}
+
+bool APlanetBody::UsesGiantDecks() const
+{
+	// (With its map: the face is worn before it, but the decks are drawn only near, long after it is made.)
+	return UsesGiantFace() && WeatherMap && GiantDecksMID && GiantDeckMapMID && GiantFlashMapMID && CVarGiantDecks.GetValueOnGameThread() != 0;
+}
+
+UMaterialInterface* APlanetBody::GetGiantDecksMaterial() const
+{
+	if (!UsesGiantDecks()) { return nullptr; }
+	// Only a volume material used with the cloud layer (else the renderer falls back to the default surface material,
+	// and asserts on it); its shaders made when its instance was (UMaterialInterface::EnsureIsComplete).
+	const UMaterial* Base = GiantDecksMID->GetMaterial();
+	if (!Base || Base->MaterialDomain != MD_Volume || !Base->GetUsageByFlag(MATUSAGE_VolumetricCloud))
+	{
+		static bool bWarned = false;
+		if (!bWarned)
+		{
+			bWarned = true;
+			UE_LOG(LogTemp, Warning, TEXT("%s: the giant's decks material is not a volume material used with the cloud layer: the engine's cloud material drawn"), *GetDisplayName());
+		}
+		return nullptr;
+	}
+	return GiantDecksMID.Get();
+}
+
+float APlanetBody::GiantFaceSeed() const
+{
+	// (The planet's material seed, ApplyMaterials': its first two parts; where it was first placed, GetSeedLocation's.)
+	const FVector L = bSeedLocationSet ? SeedLocation : GetActorLocation();
+	return FMath::Frac(L.X / 7.3e9) * 100.f + 0.37f * FMath::Frac(L.Y / 5.1e9) * 100.f;
+}
+
+void APlanetBody::GiantColumnAt(const FVector& WorldPos, bool& bOutZone, float& OutInner, float& OutTop) const
+{
+	// The face's band coordinate (Giant.ush's SlonkGiantDeckHeight) at the place, in the cloud shell's frame: the latitude
+	// at the map's band scale, its widths varied by the same slow wave, without the warp and the turbulence.
+	const FVector Here = GetCloudFrame().InverseTransformVectorNoScale((WorldPos - GetActorLocation()).GetSafeNormal());
+	const double Lat = FMath::Asin(FMath::Clamp(Here.Z, -1.0, 1.0));
+	const double NB = FMath::Max((double)Style.BandScale * 0.45, 4.0);
+	const double Seed = GiantFaceSeed();
+	const double Y0 = Lat * NB / UE_DOUBLE_PI;
+	const double Y = Y0 + 0.3 * FMath::Sin(Y0 * 1.047 + Seed * 3.1) + 0.12 * FMath::Sin(Y0 * 2.36 + Seed * 5.7);
+	const double Bi = FMath::FloorToDouble(Y), F = Y - Bi;
+	bOutZone = FMath::Frac(Bi * 0.5) < 0.25;
+	OutInner = (float)FMath::Min(F, 1.0 - F);
+	// (SlonkGiantHash, as the GPU has it.)
+	const double Hash = FMath::Frac(FMath::Sin(FMath::Fmod((Bi + 0.37) * 12.9898 + Seed * 1.7 * 78.233, 314.159265)) * 43758.5453);
+	float Top = bOutZone ? 0.62f : 0.08f + 0.32f * FMath::Clamp(0.45f - 0.7f * (float)Hash, 0.f, 1.f);
+	// The map's ovals (its G in a giant's map) domes in the belts, its thunderstorms towers over all.
+	const SlonkPrecip::FSkyOver Sky = SkyOver(WorldPos);
+	if (!bOutZone) { Top = FMath::Max(Top, FMath::Lerp(Top, 0.7f, FMath::SmoothStep(0.3f, 1.f, Sky.Cells) * FMath::SmoothStep(0.08f, 0.2f, OutInner))); }
+	const float St = FMath::SmoothStep(0.05f, 0.95f, Sky.Storm);
+	// (SlonkGiantStormHeight with the turbulence at its mean.)
+	Top = FMath::Max(Top, St * FMath::SmoothStep(-0.05f, 0.35f, 0.6f * (St - 0.5f)) * 0.875f);
+	OutTop = Top;
+}
+
+void APlanetBody::GiantDeckSpanKm(float& OutBottomKm, float& OutTopKm) const
+{
+	// (PressureBarAt: 10 bar at the datum, falling e-fold each scale height.)
+	const float ScaleKm = Style.AtmosphereScaleHeightKm > 0.f ? Style.AtmosphereScaleHeightKm : 20.f;
+	OutBottomKm = ScaleKm * FMath::Loge(10.f / 7.f);
+	OutTopKm = ScaleKm * FMath::Loge(10.f / 0.3f);
+}
+
+float APlanetBody::GiantDeckReachKm(double AltitudeKm) const
+{
+	// The layer's rays start as far off as 6500 km over a giant's decks (ASlonkGameMode), and run 400 km in it: a few
+	// times the height out, 600 km from among the decks, 6000 at the most (the decks fading out over its outer part,
+	// well inside where the rays stop).
+	return FMath::Clamp((float)(500.0 + 4.0 * FMath::Max(AltitudeKm, 0.0)), 600.f, 6000.f);
+}
+
+void APlanetBody::UpdateGiantDecks()
+{
+	// Only while the layer is drawn over this world (the game mode's hand-over: the shell's fade under 1).
+	if (!UsesGiantDecks() || CloudShellFade >= 0.999f) { return; }
+	UWorld* World = GetWorld();
+	APlayerController* PC = World && World->IsGameWorld() ? World->GetFirstPlayerController() : nullptr;
+	if (!PC) { return; }
+	FVector ViewLoc; FRotator ViewRot;
+	PC->GetPlayerViewPoint(ViewLoc, ViewRot);
+	// The maps, made once (again if slonk.Giant.DeckMap is changed): the detail's three channels at half floats; the
+	// flashes in one, coarser (a flash lights a few hundred km).
+	const int32 Size = FMath::Clamp(CVarGiantDeckMap.GetValueOnGameThread(), 128, 4096);
+	auto MakeMap = [this](int32 N, ETextureRenderTargetFormat Format, const FLinearColor& Clear)
+	{
+		UTextureRenderTarget2D* RT = NewObject<UTextureRenderTarget2D>(this);
+		RT->RenderTargetFormat = Format;
+		RT->ClearColor = Clear;
+		RT->bAutoGenerateMips = false;
+		RT->AddressX = TA_Clamp;
+		RT->AddressY = TA_Clamp;
+		RT->InitAutoFormat(N, N);
+		RT->UpdateResourceImmediate(true);
+		return RT;
+	};
+	bool bNewMap = false;
+	if (!GiantDeckMap || GiantDeckMap->SizeX != Size)
+	{
+		GiantDeckMap = MakeMap(Size, RTF_RGBA16f, FLinearColor(0.5f, 0.5f, 0.f, 0.f));
+		GiantDecksMID->SetTextureParameterValue(TEXT("DeckMap"), GiantDeckMap);
+		bNewMap = true;
+	}
+	if (!GiantFlashMap)
+	{
+		GiantFlashMap = MakeMap(256, RTF_R16f, FLinearColor::Black);
+		GiantDecksMID->SetTextureParameterValue(TEXT("FlashMap"), GiantFlashMap);
+		bNewMap = true;
+	}
+	// Drawn every few frames (the frame it lies in set on the decks with it, so they read it where it was drawn), the
+	// decks' own parameters each frame.
+	const uint64 Every = (uint64)FMath::Max(CVarGiantDeckMapEvery.GetValueOnGameThread(), 1);
+	bool bDraw = bNewMap || GFrameCounter >= GiantDeckMapFrame + Every || GFrameCounter < GiantDeckMapFrame;
+	// The map's frame: the plane tangent to the deck under the camera, its east and north, in the cloud frame (where the
+	// weather map and the face's detail lie); out to the reach the layer's rays may run to.
+	const FTransform Frame = GetCloudFrame();
+	const FVector Centre = GetActorLocation();
+	const double AltKm = (FVector::Dist(ViewLoc, Centre) - GetRadiusCm()) / 1.0e5;
+	const FVector N0 = Frame.InverseTransformVectorNoScale((ViewLoc - Centre).GetSafeNormal());
+	FVector E1 = FVector::CrossProduct(FVector::ZAxisVector, N0);
+	E1 = E1.SizeSquared() > 1.0e-10 ? E1.GetSafeNormal() : FVector::XAxisVector;
+	const FVector E2 = FVector::CrossProduct(N0, E1);
+	const float W = GiantDeckReachKm(AltKm) / FMath::Max(RadiusKm, 1.f);
+	// (At once, wherever the camera has gone a twentieth of the map's reach since it was drawn: after a jump, the decks
+	// about the camera lay outside the map drawn about its last place, and were missing for a frame.)
+	if (FVector::DotProduct(N0, GiantDeckN0Drawn) < FMath::Cos(0.05 * (double)W)) { bDraw = true; }
+	if (bDraw) { GiantDeckN0Drawn = N0; }
+	for (UMaterialInstanceDynamic* M : { GiantDecksMID.Get(), GiantDeckMapMID.Get(), GiantFlashMapMID.Get() })
+	{
+		if (!bDraw) { break; }
+		M->SetVectorParameterValue(TEXT("DeckN0"), FLinearColor(N0.X, N0.Y, N0.Z, 0.f));
+		M->SetVectorParameterValue(TEXT("DeckE1"), FLinearColor(E1.X, E1.Y, E1.Z, 0.f));
+		M->SetVectorParameterValue(TEXT("DeckE2"), FLinearColor(E2.X, E2.Y, E2.Z, 0.f));
+		M->SetScalarParameterValue(TEXT("DeckW"), W);
+	}
+	// The decks' own: where they lie, the planet's centre (the samples are placed from it), how thick and how pale, and
+	// how far the layer has come in over the face (the hand-over).
+	float BottomKm = 0.f, TopKm = 0.f;
+	GiantDeckSpanKm(BottomKm, TopKm);
+	GiantDecksMID->SetScalarParameterValue(TEXT("DeckBottomCm"), BottomKm * 1.0e5f);
+	GiantDecksMID->SetScalarParameterValue(TEXT("DeckTopCm"), TopKm * 1.0e5f);
+	GiantDecksMID->SetVectorParameterValue(TEXT("PlanetCenter"), FLinearColor((float)Centre.X, (float)Centre.Y, (float)Centre.Z, 0.f));
+	GiantDecksMID->SetScalarParameterValue(TEXT("DeckDensity"), FMath::Max(CVarGiantDeckDensity.GetValueOnGameThread(), 0.f));
+	GiantDecksMID->SetScalarParameterValue(TEXT("DeckAlbedo"), FMath::Clamp(CVarGiantDeckAlbedo.GetValueOnGameThread(), 0.f, 1.f));
+	GiantDecksMID->SetScalarParameterValue(TEXT("DeckLight"), FMath::Max(CVarGiantDeckLight.GetValueOnGameThread(), 0.f));
+	// (The face's flash brightness is a radiance, a sunlit cloud's share: the decks give it out a 4000th a metre, so the
+	// few km of cloud a view crosses in a flash's light glow about as brightly as the face's flash does.)
+	GiantDecksMID->SetScalarParameterValue(TEXT("DeckLightGain"), 2.5e-4f);
+	GiantDecksMID->SetScalarParameterValue(TEXT("DeckFade"), 1.f - CloudShellFade);
+	// A flash close by lights the cloud about it (UPlanetLightningComponent's glow, from the planet's centre).
+	FVector GlowAt = Centre; FLinearColor Glow = FLinearColor::Black; float GlowReachM = 0.f;
+	const bool bGlow = Lightning && Lightning->GetGlow(GlowAt, Glow, GlowReachM);
+	const FVector GlowRel = GlowAt - Centre;
+	GiantDecksMID->SetVectorParameterValue(TEXT("NearFlashPos"), FLinearColor((float)GlowRel.X, (float)GlowRel.Y, (float)GlowRel.Z, 0.f));
+	GiantDecksMID->SetVectorParameterValue(TEXT("NearFlashLight"), bGlow ? Glow : FLinearColor::Black);
+	// (Over some 10 km: a flash lights the cloud about the camera from within the storm.)
+	GiantDecksMID->SetScalarParameterValue(TEXT("NearFlashKm"), FMath::Max(GlowReachM / 1000.f, 2.5f) * 4.f);
+	// Drawn now, for this frame's march.
+	if (bDraw)
+	{
+		GiantDeckMapFrame = GFrameCounter;
+		UKismetRenderingLibrary::DrawMaterialToRenderTarget(this, GiantDeckMap, GiantDeckMapMID);
+		UKismetRenderingLibrary::DrawMaterialToRenderTarget(this, GiantFlashMap, GiantFlashMapMID);
 	}
 }
 
@@ -1666,7 +1878,7 @@ void APlanetBody::UpdateGiantFace()
 	// (The style's band scale, which the map is laid out at: the same before the map as after.)
 	const float Bands = FMath::Max(Style.BandScale * 0.45f, 4.f);
 	const FLinearColor Tune(CVarGiantStretch.GetValueOnGameThread(), CVarGiantWarp.GetValueOnGameThread(), CVarGiantContrast.GetValueOnGameThread(), 0.f);
-	for (UMaterialInstanceDynamic* Face : { GiantFaceMID.Get(), GiantFaceDetailMID.Get() })
+	for (UMaterialInstanceDynamic* Face : GiantMIDs())
 	{
 		Face->SetVectorParameterValue(TEXT("CloudX"), FLinearColor(X.X, X.Y, X.Z, 0.f));
 		Face->SetVectorParameterValue(TEXT("CloudY"), FLinearColor(Y.X, Y.Y, Y.Z, 0.f));
@@ -3073,9 +3285,9 @@ void APlanetBody::TickView(float DeltaTime)
 		else
 		{
 			if (Fauna) { Fauna->Suspend(); }
-			if (Precip) { Precip->Suspend(); }
+			if (Precip && !IsGiant()) { Precip->Suspend(); }
 			if (Fog) { Fog->Suspend(); }
-			if (Lightning) { Lightning->Suspend(); }
+			if (Lightning && !IsGiant()) { Lightning->Suspend(); }
 		}
 	}
 	// Out of sight, but about to be seen from close by through a wormhole: its ground made for that view, hidden (the whole
@@ -3084,17 +3296,48 @@ void APlanetBody::TickView(float DeltaTime)
 	{
 		Terrain->UpdateView(Awaited, Awaited);
 		if (Fauna) { Fauna->Suspend(); }
-		if (Precip) { Precip->Suspend(); }
+		if (Precip && !IsGiant()) { Precip->Suspend(); }
 		if (Fog) { Fog->Suspend(); }
-		if (Lightning) { Lightning->Suspend(); }
+		if (Lightning && !IsGiant()) { Lightning->Suspend(); }
 	}
 	// A world not being updated keeps no animals: nothing would move them, or write them as it turns. Nor rain.
 	else
 	{
 		if (Fauna) { Fauna->Suspend(); }
-		if (Precip) { Precip->Suspend(); }
+		if (Precip && !IsGiant()) { Precip->Suspend(); }
 		if (Fog) { Fog->Suspend(); }
-		if (Lightning) { Lightning->Suspend(); }
+		if (Lightning && !IsGiant()) { Lightning->Suspend(); }
+	}
+	// A giant's decks round the camera, while the layer is drawn over it, and what falls among them (made for a giant
+	// the first time it is looked at from among its decks; the view within the layer's hand-over band).
+	if (IsGiant())
+	{
+		UWorld* World = GetWorld();
+		APlayerController* PC = World && World->IsGameWorld() ? World->GetFirstPlayerController() : nullptr;
+		if (PC && !bBeyondHorizon && CloudShellFade < 0.999f && UsesGiantDecks())
+		{
+			if (!Precip)
+			{
+				Precip = NewObject<UPlanetPrecipComponent>(this, TEXT("Precip"));
+				Precip->RegisterComponent();
+			}
+			if (!Lightning)
+			{
+				Lightning = NewObject<UPlanetLightningComponent>(this, TEXT("Lightning"));
+				Lightning->RegisterComponent();
+			}
+			FVector ViewLoc; FRotator ViewRot;
+			PC->GetPlayerViewPoint(ViewLoc, ViewRot);
+			Precip->UpdateView(PC, ViewLoc);
+			// (After what falls, whose sky it reads; before the decks, which glow with its light.)
+			Lightning->UpdateView(PC, ViewLoc);
+		}
+		else
+		{
+			if (Precip) { Precip->Suspend(); }
+			if (Lightning) { Lightning->Suspend(); }
+		}
+		UpdateGiantDecks();
 	}
 
 }

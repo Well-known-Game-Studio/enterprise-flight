@@ -1,0 +1,195 @@
+// A giant's decks inside (step 5c of the weather): the clouds the face is the top of, drawn in depth by the engine's
+// volumetric cloud renderer with a density of our own (M_GiantDecks, from tools/planet_materials/giant_decks_material.py),
+// from far orbit's hand-over down into them. Needs Giant.ush.
+//
+// Three decks by pressure, as a Jupiter's are: its ammonia ice on top (the zones' high white tops, about 0.7 bar), its
+// ammonium hydrosulphide under them (the belts' rust and brown, about 2 bar), its water clouds deepest (about 5 bar,
+// broken, where the thunderstorms are born). The layer runs from 7 bar to 0.3 (APlanetBody::GiantDeckSpanKm) and the
+// face's height (0..1, SlonkGiantColor) is a place in it: a column's top deck tops out at that height, in the face's own
+// colour, so seen from above the decks are the face, and under a zone's the other two decks lie at their own depths;
+// the thunderstorms rise from the water deck to their tops; the belts' deepest holes look down onto the water deck.
+//
+// What is drawn about the column at each place (the face's detail, both its phases: SlonkGiantDetailAt) is drawn first
+// into a map round the camera (M_GiantDeckMap: the deck map; its flashes into M_GiantFlashMap), so the march reads it in
+// one fetch; the map lies on the plane tangent to the deck under the camera (N0, its east E1 and north E2, in the cloud
+// frame), out to W of the planet's radius, its texels fine under the camera and coarse at its edge
+// (SlonkDeckUV, SlonkDeckDir).
+
+// The deck map's radius (0..1 its middle to its edge) for a place r of W out: r = a m + (1 - a) m^2, so the texels are
+// a twelfth as wide under the camera as their average and twice as wide at the edge (where all is far off).
+#define SLONK_DECK_A 0.08
+
+float2 SlonkDeckUV(float3 d, float3 N0, float3 E1, float3 E2, float W)
+{
+	float dn = max(dot(d, N0), 1.0e-3);
+	float2 xy = float2(dot(d, E1), dot(d, E2)) / dn;
+	float r = length(xy) / max(W, 1.0e-6);
+	float m = (-SLONK_DECK_A + sqrt(SLONK_DECK_A * SLONK_DECK_A + 4.0 * (1.0 - SLONK_DECK_A) * r)) / (2.0 * (1.0 - SLONK_DECK_A));
+	return 0.5 + 0.5 * (r > 1.0e-9 ? xy * (m / (r * W)) : float2(0.0, 0.0));
+}
+
+float3 SlonkDeckDir(float2 uv, float3 N0, float3 E1, float3 E2, float W)
+{
+	float2 v = (uv - 0.5) * 2.0;
+	float m = length(v);
+	float r = W * (SLONK_DECK_A * m + (1.0 - SLONK_DECK_A) * m * m);
+	float2 xy = m > 1.0e-9 ? v * (r / m) : float2(0.0, 0.0);
+	return normalize(N0 + xy.x * E1 + xy.y * E2);
+}
+
+// A texel of the deck map (M_GiantDeckMap) at UV: the face's detail at the place under it, both its phases blended as the
+// face blends them, as (W1 + 0.5, Turb + 0.5, Fil); none finer than MinKm (the volume's puffs are the decks' finer
+// detail: the map's octaves stop there, the most of its cost where its texels are finest, under the camera).
+float3 SlonkDeckMapTexel(float2 UV, Texture3D Vol, SamplerState VolSampler, Texture2D Drift, SamplerState DriftSampler, float Rkm,
+	float TuneF, float W, float MinKm, float3 DAdv, float3 DSeed0, float3 DSeed1, float3 DAdvS, float3 DSeedS0, float3 DSeedS1,
+	float3 TuneV, float3 N0, float3 E1, float3 E2)
+{
+	float4 Tune = float4(TuneV, TuneF);
+	float3 d = SlonkDeckDir(UV, N0, E1, E2, W);
+	#if PIXELSHADER
+	float3 gdx = ddx(d), gdy = ddy(d);
+	float fp = max(length(gdx), length(gdy)), fpMin = MinKm / max(Rkm, 1.0);
+	if (fp < fpMin) { gdx *= fpMin / max(fp, 1.0e-12); gdy *= fpMin / max(fp, 1.0e-12); }
+	#else
+	float3 gdx = float3(0, 0, 0), gdy = float3(0, 0, 0);
+	#endif
+	float4 dr = Drift.SampleLevel(DriftSampler, float2(0.5, acos(clamp(d.z, -1.0, 1.0)) / 3.14159265359), 0);
+	float drift = ((dr.r * 65280.0 + dr.g * 255.0) / 65535.0 - 0.5) * 8.0;
+	FSlonkGiantDetail Dt = SlonkGiantDetailAt(Vol, VolSampler, d, gdx, gdy, drift, DAdv, DSeed0, DSeed1, DAdvS, DSeedS0, DSeedS1, Rkm, Tune);
+	return float3(Dt.W1 + 0.5, Dt.Turb + 0.5, Dt.Fil);
+}
+
+// A texel of the flash map (M_GiantFlashMap) at UV: the storms' lightning at the place under it (SlonkGiantFlash, the
+// map read as the face reads it).
+float3 SlonkFlashMapTexel(float2 UV, float T, Texture2D Map, SamplerState MapSampler, Texture2D MapPrev, SamplerState MapPrevSampler,
+	Texture2D Drift, SamplerState DriftSampler, float Adv, float AdvPrev, float Blend, float WS, float LRate, float LScale, float W,
+	float3 N0, float3 E1, float3 E2)
+{
+	float3 d = SlonkDeckDir(UV, N0, E1, E2, W);
+	return SlonkGiantFlash(d, T, LRate, LScale, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Adv, AdvPrev, Blend, WS).xxx;
+}
+
+// A deck's shape across its depth: 0 outside [b, t] (s, b, t in the layer's 0..1), rising over its lowest third and
+// falling over its top two fifths; eaten into by the noise n (0..1) by k at its edges, so its tops billow and its base
+// hangs in lumps.
+float SlonkDeckShape(float s, float b, float t, float n, float k)
+{
+	float u = (s - b) / max(t - b, 1.0e-3);
+	float hump = saturate(u / 0.3) * saturate((1.0 - u) / 0.4);
+	return saturate((hump - k * (1.0 - n)) / max(1.0 - k, 0.05));
+}
+
+// The cloud volume's noise at the cloud-frame point q (in its tiles), carried round the polar axis by ang (a phase of
+// the detail's drift, as the face's), turned off the planet's axes (so the volume's tiles never line up in rows along
+// the parallels): its Perlin-Worley in two octaves, the larger 2.7 times (x), and its finer Worley (y), 0..1.
+float2 SlonkDeckNoise(Texture3D Vol, SamplerState VolS, float3 q, float ang, float3 seed)
+{
+	float ca = cos(ang), sa = sin(ang);
+	float3 r = float3(q.x * ca - q.y * sa, q.x * sa + q.y * ca, q.z);
+	// (About x by 0.62 rad, then about y by 0.33.)
+	r = float3(r.x, 0.814 * r.y - 0.581 * r.z, 0.581 * r.y + 0.814 * r.z);
+	r = float3(0.946 * r.x + 0.324 * r.z, r.y, -0.324 * r.x + 0.946 * r.z) + seed;
+	float pw = Vol.SampleLevel(VolS, r, 0).r;
+	float pw2 = Vol.SampleLevel(VolS, r * 0.37 + float3(0.51, 0.23, 0.77), 0).r;
+	float w = Vol.SampleLevel(VolS, r * 3.1 + 0.37, 0).g;
+	return float2(saturate((0.6 * pw + 0.4 * pw2 - 0.2) / 0.65), w);
+}
+
+// The decks at a sample of the volumetric cloud layer (M_GiantDecks): P the sample from the planet's centre (cm), Sh how
+// far along a shadow ray it is (0 a view sample); the face's own parameters and the deck map's. Returns the albedo, with
+// the extinction per metre (Ext) and the lightning's light within (Emis).
+float3 SlonkGiantDecksAt(float3 P, float Sh, Texture2D Deck, SamplerState DeckSampler, Texture2D Flash,
+	SamplerState FlashSampler, Texture2D Map, SamplerState MapSampler, Texture2D MapPrev, SamplerState MapPrevSampler,
+	Texture2D Drift, SamplerState DriftSampler, Texture3D Vol, SamplerState VolSampler, float Adv, float AdvPrev,
+	float Blend, float Rkm, float Bands, float Seed, float TuneF, float W, float Zb, float Zt, float DeckDensity,
+	float DeckAlbedo, float Fade, float NoiseCm, float LBright0, float DeckLight, float LGain, float NearKm, float3 CX,
+	float3 CY, float3 CZ, float3 DAdv, float3 DSeed0, float3 DSeed1, float3 Belt, float3 Edge, float3 Dark,
+	float3 Dark2, float3 Zone, float3 Cloud, float3 TuneV, float3 LColor, float3 N0, float3 E1, float3 E2,
+	float3 NearPos, float3 NearLight, out float3 Ext, out float3 Emis)
+{
+	float4 Tune = float4(TuneV, TuneF);
+	Ext = float3(0.0, 0.0, 0.0);
+	Emis = float3(0.0, 0.0, 0.0);
+	float rr = length(P);
+	float s = (rr - Rkm * 1.0e5 - Zb) / max(Zt - Zb, 1.0);
+	[branch] if (s <= 0.0 || s >= 1.0 || Fade <= 0.0) { return float3(0.0, 0.0, 0.0); }
+	float3 dw = P / rr;
+	float3 d = normalize(float3(dot(dw, CX), dot(dw, CY), dot(dw, CZ)));
+	// The face's detail at this place, from the deck map, thinning out to none well inside its edge (a fifth of the
+	// cloud there, seen edge-on near the horizon, still showed where the renderer stops its rays, a staircase at its
+	// quarter resolution): the face beyond.
+	float2 duv = SlonkDeckUV(d, N0, E1, E2, W);
+	float edge = 1.0 - smoothstep(0.3, 0.9, length(duv - 0.5) * 2.0);
+	[branch] if (edge <= 0.0) { return float3(0.0, 0.0, 0.0); }
+	float3 dm = Deck.SampleLevel(DeckSampler, duv, 0).rgb;
+	FSlonkGiantDetail D;
+	D.W1 = dm.x - 0.5; D.Turb = dm.y - 0.5; D.Fil = dm.z; D.TurbC = D.Turb;
+	// The column as the face has it: its colour and its top (the face's height), from the map read as the face reads it.
+	float2 jit = float2(D.W1, D.Turb) * (4.0 / 2048.0);
+	float4 mc = SlonkGiantMapAt(d, jit, float2(0.0, 0.0), float2(0.0, 0.0), Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Adv, AdvPrev, Blend);
+	// A sample of a shadow ray (the march toward the sun from a view sample, Sh along it): only how dense the decks are
+	// (their heights, without the colours, the puffs or the light), so the shadows cost little.
+	bool bShadow = Sh > 0.0;
+	float H = 0.0;
+	float3 col = float3(0.0, 0.0, 0.0);
+	[branch] if (bShadow) { H = SlonkGiantDeckHeight(d, mc, D, Bands, Seed); }
+	else { col = SlonkGiantColor(d, mc, mc, D, Bands, Seed, Belt, Edge, Dark, Dark2, Zone, Cloud, Tune, 1.0, H); }
+	// The puffs and lumps: the cloud volume about this point, carried round with the detail's two phases.
+	float4 dr = Drift.SampleLevel(DriftSampler, float2(0.5, acos(clamp(d.z, -1.0, 1.0)) / 3.14159265359), 0);
+	float drift = ((dr.r * 65280.0 + dr.g * 255.0) / 65535.0 - 0.5) * 8.0;
+	float3 q = d * (rr / NoiseCm);
+	q.z *= 1.5;
+	float wt = saturate(DAdv.z);
+	float2 n = float2(0.55, 0.5);
+	[branch] if (!bShadow)
+	{
+	    n = float2(0.0, 0.0);
+	    [branch] if (wt < 0.98) { n += (1.0 - wt) * SlonkDeckNoise(Vol, VolSampler, q, -drift * DAdv.x, DSeed0 * 3.7); }
+	    [branch] if (wt > 0.02) { n += wt * SlonkDeckNoise(Vol, VolSampler, q, -drift * DAdv.y, DSeed1 * 3.7); }
+	    // (Two independent noises averaged halfway through a crossfade flatten toward their mean: kept to their contrast.)
+	    n = saturate(0.5 + (n - 0.5) / max(sqrt(wt * wt + (1.0 - wt) * (1.0 - wt)), 0.5));
+	}
+	// The face's turbulence in the decks: their tops heaped where it is high and thin where it is low (so from above they
+	// show its swirls, as the face does), the puffs over it.
+	float lump = saturate(n.x * 0.75 + 0.6 * (D.Turb + 0.15));
+	// The top deck: down from the column's top a sixth of the layer under a zone, a tenth in a belt.
+	float bt = H - lerp(0.10, 0.16, saturate((H - 0.35) / 0.25));
+	float dTop = SlonkDeckShape(s, bt, H + 0.01, lump, 0.55);
+	// Under a zone's top deck, the belts' deck at its own depth.
+	float dMid = smoothstep(0.42, 0.48, bt) * SlonkDeckShape(s, 0.25, 0.40, n.x, 0.5);
+	// The thunderstorms: from the water deck up to their tops, billowing.
+	float st = smoothstep(0.05, 0.95, mc.a);
+	st *= smoothstep(-0.05, 0.35, D.Turb + 0.6 * (st - 0.5));
+	float dSt = st * SlonkDeckShape(s, 0.02, H, n.x, 0.4);
+	// The water deck, deepest: broken, heaped where the storms are.
+	float cover = saturate(0.35 + 0.8 * (n.y - 0.5) + 0.7 * st);
+	float dWat = SlonkDeckShape(s, 0.02, 0.15, n.x * cover + 0.35 * cover, 0.6);
+	float dens = max(max(dTop, dMid), max(dSt, dWat));
+	Ext = (DeckDensity * 0.35e-3 * edge * Fade * (dTop + 0.7 * dMid + 0.8 * dWat + 1.4 * dSt)).xxx;
+	[branch] if (dens <= 0.0 || bShadow) { return float3(0.0, 0.0, 0.0); }
+	// (Each deck under a column takes its colour, the face's, greyer the deeper: seen from above, the decks are the face.)
+	float3 cMid = lerp(col, lerp(Dark * Dark, Belt * Belt, 0.45), 0.5);
+	float3 cWat = lerp(col, float3(0.62, 0.64, 0.66), 0.35) * 0.9;
+	float3 cSt = lerp(Cloud * Cloud, col, 0.3);
+	float3 alb = (dTop * col + dMid * cMid + dWat * cWat + dSt * cSt) / (dTop + dMid + dWat + dSt);
+	// A flash close by (the lightning about the camera, UPlanetLightningComponent: NearPos from the planet's centre, its
+	// light NearLight), lighting the cloud about it over NearKm.
+	[branch] if (any(NearLight > 0.0))
+	{
+		float3 dn = (P - NearPos) / max(NearKm * 1.0e5, 1.0);
+		// (NearLight is a radiance, a sunlit cloud's share as the face's flashes are: given out over the some 10 km of
+		// cloud a view crosses in the glow, a 10,000th a metre.)
+		Emis += NearLight * (1.0e-4 * exp(-dot(dn, dn)) * (dTop + dMid + dWat + dSt) * Fade);
+	}
+	// The storms' lightning, deep in the water deck and up through their towers, lighting the cloud it is in.
+	float F = Flash.SampleLevel(FlashSampler, duv, 0).r;
+	[branch] if (F > 0.0 && LBright0 > 0.0)
+	{
+	    float g = exp(-(s - 0.08) * (s - 0.08) / 0.008) + 0.6 * dSt;
+	    Emis += LColor * (LBright0 * DeckLight * LGain * F * g * (dWat + dSt + 0.3 * dMid) * edge * Fade);
+	}
+	// (Paler than the face's colours: scattered over and over through a deck, a tint deepens, and the decks seen from
+	// above came out more orange than the face.)
+	alb = lerp(dot(alb, float3(0.3, 0.59, 0.11)).xxx, alb, 0.55);
+	return saturate(alb * DeckAlbedo);
+}

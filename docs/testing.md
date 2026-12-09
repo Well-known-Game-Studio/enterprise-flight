@@ -350,6 +350,25 @@ the day side where the sun stands that many degrees up (8; as close as 1.01 radi
 then `camera orbit 0 8 0.3`. The night side's lightning flashes in fewer of the storms' cells, each lighting the cloud
 it is in, and the shell over the face is hidden (shown again for `ship weather show`).
 
+**A giant's decks inside.** Within the cloud layer's hand-over (from 1500 km down) a giant wearing its face draws its
+decks in depth with a density of our own (M_GiantDecks on the engine's volumetric cloud layer; `unreal/Shaders/GiantDecks.ush`,
+`tools/planet_materials/giant_decks_material.py`): from 7 bar to 0.3 over the deck's datum, a column's top deck tops out
+at the face's own height in the face's own colour (so from above the decks are the face), under a zone's top deck the
+belts' deck at its own depth, the water clouds deepest and broken, the thunderstorms rising from them to their tops;
+the face's turbulence heaping and thinning them, the cloud volume's puffs over it; their shadows marched toward the sun.
+The face's detail round the camera is drawn into a deck map every other frame (M_GiantDeckMap, M_GiantFlashMap) that the
+march reads. Among them snow falls from each column's own top deck (a zone's ammonia, a belt's tan) and from the belts'
+deck under a zone's, a downpour and hail in a thunderstorm (`UPlanetPrecipComponent`, `SlonkPrecip::GiantPrecipFor`,
+the column worked out as the decks draw it: `APlanetBody::GiantColumnAt`), and lightning flashes close by within the
+storms, all within the cloud, lighting the cloud about the ship. `ship weather goto <zone|belt|storm> [km over the
+deck's datum, 60] [the sun's height, 30] [along|across|down|up]` puts the ship among them, deep in a band as the decks
+draw it (`weather here` says the column, how deep in the decks the ship is and what falls). `slonk.Giant.Decks`
+(1; 0 the engine's cloud material), `slonk.Giant.DeckDensity` (1: some five optical depths through a zone's top deck),
+`slonk.Giant.DeckAlbedo` (0.9), `slonk.Giant.DeckLight` (1), `slonk.Giant.DeckMap` (1024 texels a side),
+`slonk.Giant.DeckMapEvery` (2 frames) tune them. They cost 1.0 ms of the GPU at 1600x900 over the engine's layer at
+1200 km, 1.5 at 200 km and 1.7 at 55 km. The cloud renderer draws them at a quarter of the screen's resolution, so the
+planet's limb and the decks' far end show steps from 900 to 1500 km (as the engine's layer did).
+
 **Holes in the ground.** `tools/perf/ground_holes.py` checks a capture's frames for holes in the land: frames where the sky
 shows through the ground for a frame or a few. Run it in Blender:
 `blender -b --python-exit-code 1 -P tools/perf/ground_holes.py -- <frames dir> <first> <last> <out.csv>`. The frames are

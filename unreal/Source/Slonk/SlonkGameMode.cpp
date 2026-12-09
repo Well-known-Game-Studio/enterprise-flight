@@ -20,6 +20,10 @@
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/VolumetricCloudComponent.h"
+
+// How far round the camera the sun's cloud shadow map reaches over a giant's decks, km (0: the 150 it has elsewhere).
+static TAutoConsoleVariable<float> CVarGiantDeckShadowKm(TEXT("slonk.Giant.DeckShadowKm"), 0.f,
+	TEXT("How far round the camera the sun's cloud shadow map reaches over a giant's decks, km (0: 150, as elsewhere: the decks shadow themselves by marching, the map only shades the ship and the face)"));
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -592,6 +596,14 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 		}
 		if (!bVolumetric) { AtmospherePlanet->SetLayerReachKm(1.0e9f); }
 		AtmospherePlanet->SetCloudShellFade(Shell);
+		// A giant wearing its face draws its decks inside with a material of its own (M_GiantDecks, its parameters set
+		// by the planet each frame), laid out as the face is, in place of the engine's.
+		UMaterialInterface* Decks = bVolumetric ? AtmospherePlanet->GetGiantDecksMaterial() : nullptr;
+		UMaterialInterface* WantMat = Decks ? Decks : (CloudMID ? static_cast<UMaterialInterface*>(CloudMID) : nullptr);
+		if (bVolumetric && WantMat && VolumetricCloud->GetMaterial() != WantMat)
+		{
+			VolumetricCloud->SetMaterial(WantMat);
+		}
 		if (bVolumetric && CloudMID)
 		{
 			CloudMID->SetScalarParameterValue(TEXT("Cloud_GlobalDensity"), 0.008f * S.CloudDensity * (1.f - Shell));
@@ -660,6 +672,20 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 		}
 		if (bVolumetric)
 		{
+			const float ShadowKm = CVarGiantDeckShadowKm.GetValueOnGameThread();
+			const float WantExtent = Decks && ShadowKm > 0.f ? ShadowKm : 150.f;
+			if (FMath::Abs(WantExtent - CloudShadowExtentSet) > 0.1f * CloudShadowExtentSet)
+			{
+				CloudShadowExtentSet = WantExtent;
+				for (TActorIterator<ADirectionalLight> It(GetWorld()); It; ++It)
+				{
+					if (UDirectionalLightComponent* LightComp = Cast<UDirectionalLightComponent>(It->GetLightComponent()))
+					{
+						LightComp->CloudShadowExtent = WantExtent;
+						LightComp->MarkRenderStateDirty();
+					}
+				}
+			}
 			// From orbit the layer is a texture on a disc, not a sky overhead: fewer samples per ray do, and the
 			// cost from low orbit (a third again on top of the frame at 300 km) comes back down.
 			// 0.6 inside the atmosphere, 0.3 from 300 km up: measured at 300 km the layer went from 10 ms to under 1 at
@@ -672,8 +698,9 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 				VolumetricCloud->SetViewSampleCountScale(Samples);
 			}
 		}
-		if (bVolumetric && CloudStyledPlanet.Get() != AtmospherePlanet)
+		if (bVolumetric && (CloudStyledPlanet.Get() != AtmospherePlanet || bCloudStyledDecks != (Decks != nullptr)))
 		{
+			bCloudStyledDecks = Decks != nullptr;
 			// The layer from the style: where it sits, how thick, how dense, how continuous, what colour. The
 			// engine's simple cloud material reads a coverage bias (its default -0.2 is a scattered sky) and a
 			// density per metre (0.008 is a cumulus), and a deck pushes the bias up so the gaps close.
@@ -683,9 +710,21 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			// under the sea, where the ocean surface cut the ray march into dark arcs from orbit.
 			VolumetricCloud->SetLayerBottomAltitude(S.CloudBaseKm + RadiusKm * 0.0005f);
 			VolumetricCloud->SetLayerHeight(S.CloudThicknessKm);
+			if (Decks)
+			{
+				// A giant's decks: from its water clouds' bases at 7 bar to its storms' anvils at 0.3.
+				float BottomKm = 0.f, TopKm = 0.f;
+				AtmospherePlanet->GiantDeckSpanKm(BottomKm, TopKm);
+				VolumetricCloud->SetLayerBottomAltitude(BottomKm + RadiusKm * 0.0005f);
+				VolumetricCloud->SetLayerHeight(TopKm - BottomKm);
+			}
+			// Their shadows marched toward the sun from each sample (M_GiantDecks), far enough to cross a deck above with
+			// the sun low; the engine's clouds as before.
+			VolumetricCloud->SetShadowTracingDistance(Decks ? 40.f : 15.f);
 			// Rays may start as far off as the hand-over band's outer edge plus the way round to the limb, and run
 			// a long way inside the layer at grazing angles from up there.
-			VolumetricCloud->SetTracingStartMaxDistance((VolumetricCloudRangeKm + VolumetricCloudFadeKm) * 3.f);
+			// (A giant's decks out to where their deck map reaches, so they fade out before the rays stop.)
+			VolumetricCloud->SetTracingStartMaxDistance(Decks ? 6500.f : (VolumetricCloudRangeKm + VolumetricCloudFadeKm) * 3.f);
 			// A giant's deck is seen at grazing angles for hundreds of km before the horizon.
 			const bool bGiantLayer = AtmospherePlanet->IsGiant();
 			VolumetricCloud->SetTracingMaxDistance(bGiantLayer ? 400.f : 150.f);
