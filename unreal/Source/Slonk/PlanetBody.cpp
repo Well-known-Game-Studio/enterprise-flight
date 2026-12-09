@@ -101,10 +101,20 @@ static TAutoConsoleVariable<int32> CVarGiantDecks(TEXT("slonk.Giant.Decks"), 1,
 	TEXT("Draw a giant's decks inside with our own density on the volumetric cloud layer (1, the default: three decks by depth laid out as the face is, its storms' towers and lightning among them) or the engine's cloud material (0)"));
 static TAutoConsoleVariable<float> CVarGiantDeckDensity(TEXT("slonk.Giant.DeckDensity"), 1.f,
 	TEXT("How thick a giant's decks are inside, times their extinction (1: about three kilometres' sight in the top deck, some five optical depths through it, as a Jupiter's ammonia deck has)"));
-static TAutoConsoleVariable<float> CVarGiantDeckAlbedo(TEXT("slonk.Giant.DeckAlbedo"), 0.9f,
+static TAutoConsoleVariable<float> CVarGiantDeckAlbedo(TEXT("slonk.Giant.DeckAlbedo"), 0.3f,
 	TEXT("How much of the light a giant's decks scatter, times the face's colours (the face's own albedo, slonk.Giant.Albedo, is what they give back seen from above)"));
 static TAutoConsoleVariable<float> CVarGiantDeckLight(TEXT("slonk.Giant.DeckLight"), 1.f,
 	TEXT("How bright a giant's lightning glows inside its decks, times the face's"));
+static TAutoConsoleVariable<float> CVarGiantDeckColour(TEXT("slonk.Giant.DeckColour"), 1.f,
+	TEXT("How much of the face's colour a giant's decks keep (1 all of it; 0 grey): scattered over and over through a deck, a tint deepens"));
+static TAutoConsoleVariable<float> CVarGiantDeckPuffs(TEXT("slonk.Giant.DeckPuffs"), 1.f,
+	TEXT("How strongly the cloud volume's puffs eat into a giant's decks (0 smooth)"));
+static TAutoConsoleVariable<float> CVarGiantDeckAnvils(TEXT("slonk.Giant.DeckAnvils"), 1.f,
+	TEXT("How wide a giant's thunderstorms spread their anvils over their tops (0 plain towers)"));
+static TAutoConsoleVariable<float> CVarGiantDeckCells(TEXT("slonk.Giant.DeckCells"), 1.f,
+	TEXT("How strongly a giant's decks heap into convection cells (0 none)"));
+static TAutoConsoleVariable<float> CVarGiantDeckShear(TEXT("slonk.Giant.DeckShear"), 1.f,
+	TEXT("How far a giant's decks' puffs are drawn out along the jets (1 as tuned)"));
 static TAutoConsoleVariable<int32> CVarGiantDeckMapEvery(TEXT("slonk.Giant.DeckMapEvery"), 2,
 	TEXT("Draw a giant's deck map round the camera every this many frames (1 each frame; the detail drifts slowly, and the decks read it in the frame it was drawn in)"));
 static TAutoConsoleVariable<int32> CVarGiantDeckMap(TEXT("slonk.Giant.DeckMap"), 1024,
@@ -1746,12 +1756,23 @@ void APlanetBody::GiantDeckSpanKm(float& OutBottomKm, float& OutTopKm) const
 	OutTopKm = ScaleKm * FMath::Loge(10.f / 0.3f);
 }
 
+float APlanetBody::GiantDeckInside(double AltitudeKm) const
+{
+	float BottomKm = 0.f, TopKm = 0.f;
+	GiantDeckSpanKm(BottomKm, TopKm);
+	const float Depth = (float)((AltitudeKm - BottomKm) / FMath::Max(TopKm - BottomKm, 1.f));
+	return 1.f - FMath::SmoothStep(0.9f, 1.3f, Depth);
+}
+
 float APlanetBody::GiantDeckReachKm(double AltitudeKm) const
 {
-	// The layer's rays start as far off as 6500 km over a giant's decks (ASlonkGameMode), and run 400 km in it: a few
-	// times the height out, 600 km from among the decks, 6000 at the most (the decks fading out over its outer part,
-	// well inside where the rays stop).
-	return FMath::Clamp((float)(500.0 + 4.0 * FMath::Max(AltitudeKm, 0.0)), 600.f, 6000.f);
+	// Most of the way to the horizon (the decks fade out from two fifths of the way to four fifths, GiantDecks.ush, so
+	// they end well before the limb, where the cloud renderer's quarter resolution showed steps against the sky), out to
+	// where the layer's rays may start (26000 km over a giant's decks, ASlonkGameMode); 600 km at the least.
+	const double H = FMath::Max(AltitudeKm, 0.0);
+	const double Horizon = FMath::Sqrt(H * (2.0 * (double)RadiusKm + H));
+	// (From among the decks, all the way: GiantDeckInside.)
+	return FMath::Clamp((float)(FMath::Lerp(0.85, 1.0, (double)GiantDeckInside(AltitudeKm)) * Horizon + 300.0), 600.f, 25000.f);
 }
 
 void APlanetBody::UpdateGiantDecks()
@@ -1831,6 +1852,15 @@ void APlanetBody::UpdateGiantDecks()
 	// few km of cloud a view crosses in a flash's light glow about as brightly as the face's flash does.)
 	GiantDecksMID->SetScalarParameterValue(TEXT("DeckLightGain"), 2.5e-4f);
 	GiantDecksMID->SetScalarParameterValue(TEXT("DeckFade"), 1.f - CloudShellFade);
+	// The look's settings (colour kept; puffs), the shapes' (anvils, cells, shear), and the camera (from the centre), which
+	// the decks' finest detail is drawn about.
+	// (How far among the decks the camera is: from a little over their tops down, their deck map reaching the horizon.)
+	GiantDecksMID->SetVectorParameterValue(TEXT("DeckTune"), FLinearColor(FMath::Clamp(CVarGiantDeckColour.GetValueOnGameThread(), 0.f, 1.f),
+		FMath::Max(CVarGiantDeckPuffs.GetValueOnGameThread(), 0.f), GiantDeckInside(AltKm), 0.f));
+	GiantDecksMID->SetVectorParameterValue(TEXT("DeckShape"), FLinearColor(FMath::Max(CVarGiantDeckAnvils.GetValueOnGameThread(), 0.f),
+		FMath::Max(CVarGiantDeckCells.GetValueOnGameThread(), 0.f), FMath::Max(CVarGiantDeckShear.GetValueOnGameThread(), 0.f), 0.f));
+	const FVector CamRel = ViewLoc - Centre;
+	GiantDecksMID->SetVectorParameterValue(TEXT("DeckCamera"), FLinearColor((float)CamRel.X, (float)CamRel.Y, (float)CamRel.Z, 0.f));
 	// A flash close by lights the cloud about it (UPlanetLightningComponent's glow, from the planet's centre).
 	FVector GlowAt = Centre; FLinearColor Glow = FLinearColor::Black; float GlowReachM = 0.f;
 	const bool bGlow = Lightning && Lightning->GetGlow(GlowAt, Glow, GlowReachM);

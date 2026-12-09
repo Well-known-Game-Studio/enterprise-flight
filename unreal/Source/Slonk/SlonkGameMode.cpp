@@ -21,6 +21,11 @@
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/VolumetricCloudComponent.h"
 
+// How high over a giant its decks are drawn in depth, and the band over that where they thin out to the face.
+static TAutoConsoleVariable<float> CVarGiantDeckRangeKm(TEXT("slonk.Giant.DeckRangeKm"), 3000.f,
+	TEXT("How high over a giant's deck its decks are drawn in depth at full density, km (the engine's layer elsewhere starts at VolumetricCloudRangeKm)"));
+static TAutoConsoleVariable<float> CVarGiantDeckFadeKm(TEXT("slonk.Giant.DeckFadeKm"), 2000.f,
+	TEXT("The band over slonk.Giant.DeckRangeKm where a giant's decks thin out to its face, km"));
 // How far round the camera the sun's cloud shadow map reaches over a giant's decks, km (0: the 150 it has elsewhere).
 static TAutoConsoleVariable<float> CVarGiantDeckShadowKm(TEXT("slonk.Giant.DeckShadowKm"), 0.f,
 	TEXT("How far round the camera the sun's cloud shadow map reaches over a giant's decks, km (0: 150, as elsewhere: the decks shadow themselves by marching, the map only shades the ship and the face)"));
@@ -586,8 +591,13 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 		// density out to VolumetricCloudRangeKm, the shell at full opacity VolumetricCloudFadeKm further out, and
 		// in between the layer thins as the shell comes in, so nothing pops at the hand-over.
 		const bool bHasLayer = bUseVolumetricClouds && S.bClouds && S.CloudThicknessKm > 0.f;
-		const float RangeRadii = 1.f + VolumetricCloudRangeKm / FMath::Max(RadiusKm, 1.f);
-		const float FadeRadii = VolumetricCloudFadeKm / FMath::Max(RadiusKm, 1.f);
+		// (A giant's own decks from much higher: they are its face in depth, so they can take over while the whole disc
+		// is in view, and the hand-over is made where the far-off deck is hard to tell from the face.)
+		const bool bGiantDecksHere = AtmospherePlanet->IsGiant() && AtmospherePlanet->GetGiantDecksMaterial() != nullptr;
+		const float HandRangeKm = bGiantDecksHere ? FMath::Max(CVarGiantDeckRangeKm.GetValueOnGameThread(), 100.f) : VolumetricCloudRangeKm;
+		const float HandFadeKm = bGiantDecksHere ? FMath::Max(CVarGiantDeckFadeKm.GetValueOnGameThread(), 100.f) : VolumetricCloudFadeKm;
+		const float RangeRadii = 1.f + HandRangeKm / FMath::Max(RadiusKm, 1.f);
+		const float FadeRadii = HandFadeKm / FMath::Max(RadiusKm, 1.f);
 		const float Shell = bHasLayer ? FMath::SmoothStep(RangeRadii, RangeRadii + FadeRadii, (float)BestRadii) : 1.f;
 		const bool bVolumetric = bHasLayer && Shell < 0.999f;
 		if (VolumetricCloud->IsVisible() != bVolumetric)
@@ -723,8 +733,9 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			VolumetricCloud->SetShadowTracingDistance(Decks ? 40.f : 15.f);
 			// Rays may start as far off as the hand-over band's outer edge plus the way round to the limb, and run
 			// a long way inside the layer at grazing angles from up there.
-			// (A giant's decks out to where their deck map reaches, so they fade out before the rays stop.)
-			VolumetricCloud->SetTracingStartMaxDistance(Decks ? 6500.f : (VolumetricCloudRangeKm + VolumetricCloudFadeKm) * 3.f);
+			// (A giant's decks out to where their deck map reaches, most of the way to the horizon from 5000 km up, so they
+			// fade out before the rays stop.)
+			VolumetricCloud->SetTracingStartMaxDistance(Decks ? 26000.f : (VolumetricCloudRangeKm + VolumetricCloudFadeKm) * 3.f);
 			// A giant's deck is seen at grazing angles for hundreds of km before the horizon.
 			const bool bGiantLayer = AtmospherePlanet->IsGiant();
 			VolumetricCloud->SetTracingMaxDistance(bGiantLayer ? 400.f : 150.f);

@@ -446,6 +446,8 @@ public:
 	float GiantFaceSeed() const;
 	/** How far out round the camera a giant's deck map reaches, km (where the layer's rays may run: further the higher). */
 	float GiantDeckReachKm(double AltitudeKm) const;
+	/** How far among a giant's decks a camera that high is: 0 well over their tops, 1 from a little over them down. */
+	float GiantDeckInside(double AltitudeKm) const;
 	/** Keep the cloud shell drawn beyond this many km from the camera while the ray-marched layer covers the near disc. */
 	void SetLayerReachKm(float ReachKm);
 
