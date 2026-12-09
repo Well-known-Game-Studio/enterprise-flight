@@ -337,6 +337,17 @@ filling the view (1.1 radii) a frame takes 4.3 ms of the GPU at 1600x900 with th
 and the shell's clouds (the same place, twice each way). `ship spawnplanet gasgiant|icegiant` then `ship jump 3.2 12
 sun`, `jump 1.3 12 sun` and `jump 1.1 12 sun` look at it from far to close.
 
+**A giant's decks by depth.** The face stands on decks of its own height (`slonk.Giant.Relief`, 40 km from the deck's
+datum to the highest tops; 0 flat): a belt's lower, darker cloud, its deepest holes darkest; a zone's higher tops; the
+map's ovals as domes and its thunderstorms as towers over them. Its slope lights it as the sun falls on it (the normal
+from the height's slope over the screen, taken from the detail the volume is magnified in, so it is smooth), and where
+the sun is low (under 30 degrees) the storms' towers shadow the decks beside them, some 300 km long with the sun 6
+degrees up. They cost nothing measurable. `slonk.Giant.Debug` shows the parts: 1 the height, 2 the shadow (red) over
+it, 3 the normal's tilt (exaggerated twenty times). `ship jump <radii> <degrees> low [sun's height]` sets the ship over
+the day side where the sun stands that many degrees up (8; as close as 1.01 radii), to see them: `jump 1.1 10 low 8`
+then `camera orbit 0 8 0.3`. The night side's lightning flashes in fewer of the storms' cells, each lighting the cloud
+it is in, and the shell over the face is hidden (shown again for `ship weather show`).
+
 **Holes in the ground.** `tools/perf/ground_holes.py` checks a capture's frames for holes in the land: frames where the sky
 shows through the ground for a frame or a few. Run it in Blender:
 `blender -b --python-exit-code 1 -P tools/perf/ground_holes.py -- <frames dir> <first> <last> <out.csv>`. The frames are

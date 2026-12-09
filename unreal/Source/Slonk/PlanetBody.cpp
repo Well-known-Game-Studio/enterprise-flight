@@ -89,6 +89,10 @@ static TAutoConsoleVariable<float> CVarGiantContrast(TEXT("slonk.Giant.Contrast"
 	TEXT("How dark a giant's belts are drawn beside its zones (1 as its palette has them)"));
 static TAutoConsoleVariable<float> CVarGiantFilaments(TEXT("slonk.Giant.Filaments"), 1.f,
 	TEXT("How much of a giant's filaments along its jets show (0 none)"));
+static TAutoConsoleVariable<float> CVarGiantRelief(TEXT("slonk.Giant.Relief"), 40.f,
+	TEXT("How deep a giant's decks are drawn, km from the deck's datum to its highest tops (the belts' cloud lowest, the zones' higher, the storms' towers highest): their slopes lit by the sun, their shadows where it is low (0 flat)"));
+static TAutoConsoleVariable<int32> CVarGiantDebug(TEXT("slonk.Giant.Debug"), 0,
+	TEXT("A debug view of a giant's face in place of its colours: 1 its decks' height, 2 the shadow (red) over the cheap height, 3 the normal's tilt; 0 none"));
 static TAutoConsoleVariable<float> CVarGiantAlbedo(TEXT("slonk.Giant.Albedo"), 0.3f,
 	TEXT("How much of the light a giant's face gives back, at its brightest (the exposure the game is filmed at leaves a real giant's half in the tone curve's shoulder)"));
 static TAutoConsoleVariable<float> CVarAuroraSkyGain(TEXT("slonk.Aurora.SkyGain"), 1.f,
@@ -995,7 +999,11 @@ void APlanetBody::ApplyMaterials()
 		}
 		else { UE_LOG(LogTemp, Warning, TEXT("%s: no giant's face material (%s): its painted deck drawn"), *GetDisplayName(), *GiantFaceMaterial.ToString()); }
 	}
-	bGiantFaceShown = UsesGiantFace();
+	if (bGiantFaceShown != UsesGiantFace())
+	{
+		bGiantFaceShown = UsesGiantFace();
+		UpdateShellVisibility();
+	}
 	if (UMaterialInstanceDynamic* Deck = DeckMID(true); Deck && bDetailBuilt && DetailBody->GetMaterial(0) != Deck)
 	{
 		DetailBody->SetMaterial(0, Deck);
@@ -1456,6 +1464,8 @@ FPlanetCirculation APlanetBody::GetCirculation() const
 bool APlanetBody::SetWeatherView(EWeatherView View)
 {
 	WeatherView = View;
+	// (A giant's shell, hidden under its face, shown again for the view.)
+	if (bGiantFaceShown) { UpdateShellVisibility(); }
 	if (View == EWeatherView::Off)
 	{
 		if (CloudMID) { CloudMID->SetScalarParameterValue(TEXT("DebugView"), 0.f); }
@@ -1623,6 +1633,10 @@ void APlanetBody::UpdateGiantFace()
 		Face->SetVectorParameterValue(TEXT("GiantTune"), Tune);
 		Face->SetScalarParameterValue(TEXT("GiantFilaments"), CVarGiantFilaments.GetValueOnGameThread());
 		Face->SetScalarParameterValue(TEXT("GiantAlbedo"), CVarGiantAlbedo.GetValueOnGameThread());
+		Face->SetScalarParameterValue(TEXT("GiantRelief"), FMath::Max(CVarGiantRelief.GetValueOnGameThread(), 0.f));
+		Face->SetScalarParameterValue(TEXT("GiantDebug"), (float)CVarGiantDebug.GetValueOnGameThread());
+		// (As bright as sunlit cloud, by day or night.)
+		Face->SetScalarParameterValue(TEXT("GiantDebugBright"), AuroraSunlit * 0.3f);
 	}
 }
 
@@ -2813,7 +2827,8 @@ void APlanetBody::UpdateShellVisibility()
 		Clouds->SetVisibility(false);
 		FarBody->SetVisibility(bShow && !bDetailActive && !bTerrainActive);
 		// With the ray-marched layer on, the shell stays drawn for the per-pixel distance fade beyond the layer's reach.
-		CloudsMesh->SetVisibility(bShow && Style.bClouds && (CloudShellFade > 0.001f || LayerReachKm < 1.0e8f));
+		// Under a giant's own face, which draws its clouds, storms and lightning, none but a debug view (ship weather show).
+		CloudsMesh->SetVisibility(bShow && Style.bClouds && (CloudShellFade > 0.001f || LayerReachKm < 1.0e8f) && (!bGiantFaceShown || WeatherView != EWeatherView::Off));
 	}
 	else
 	{

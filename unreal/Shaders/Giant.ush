@@ -37,22 +37,35 @@ float SlonkGiantVol(Texture3D Vol, SamplerState VolS, float3 q, float3 gx, float
 // fbm of channel c, n octaves at most, centred on 0 (about +-0.5); octaves finer than the footprint skipped (their mips
 // would give their mean anyway). Each octave turned 37 degrees about the polar axis from the one before and set off, so
 // the volume's cells never line up into a lattice (about the polar axis only: the stretch along the parallels stays).
-float SlonkGiantFbm(Texture3D Vol, SamplerState VolS, float3 q, float3 gx, float3 gy, int c, int n, float lac)
+// Returns the sum (x) and, gathered in the same reads, the sum of the octaves the volume is magnified in (y: smooth over
+// a few pixels, what the decks' slope is taken from; none from far off, where the slope is the bands' and the storms').
+float2 SlonkGiantFbm2(Texture3D Vol, SamplerState VolS, float3 q, float3 gx, float3 gy, int c, int n, float lac)
 {
-	float s = 0.0, a = 0.5, norm = 0.0, f = 1.0;
+	float s = 0.0, sc = 0.0, a = 0.5, norm = 0.0, normc = 0.0, f = 1.0;
 	float foot = max(length(gx), length(gy));
 	float3 qr = q, xr = gx, yr = gy;
 	[loop] for (int k = 0; k < n; k++)
 	{
 		if (foot * f > 0.5) { break; }
-		s += a * (SlonkGiantVol(Vol, VolS, qr * f + float3(0.37, 0.71, 0.13) * k, xr * f, yr * f, c) - 0.5);
-		norm += a; a *= 0.5; f *= lac;
+		float v = a * (SlonkGiantVol(Vol, VolS, qr * f + float3(0.37, 0.71, 0.13) * k, xr * f, yr * f, c) - 0.5);
+		s += v; norm += a;
+		// (Only octaves whose texels are two pixels across or more, the volume magnified and so smooth from one pixel to
+		// the next: an octave carries detail down to its texels, 128 to a tile, far finer than its own scale. Faded out
+		// over an octave, so none pops in or out as the view comes nearer.)
+		float wc = saturate(2.0 - foot * f * 512.0);
+		sc += v * wc; normc += a * wc;
+		a *= 0.5; f *= lac;
 		qr = float3(0.8 * qr.x - 0.6 * qr.y, 0.6 * qr.x + 0.8 * qr.y, qr.z);
 		xr = float3(0.8 * xr.x - 0.6 * xr.y, 0.6 * xr.x + 0.8 * xr.y, xr.z);
 		yr = float3(0.8 * yr.x - 0.6 * yr.y, 0.6 * yr.x + 0.8 * yr.y, yr.z);
 	}
 	// (The octaves left out are taken as their mean: the sum's scale kept as if all were in.)
-	return norm > 0.0 ? s / max(norm, 0.5) : 0.0;
+	return float2(norm > 0.0 ? s / max(norm, 0.5) : 0.0, normc > 0.0 ? sc / max(normc, 0.5) : 0.0);
+}
+
+float SlonkGiantFbm(Texture3D Vol, SamplerState VolS, float3 q, float3 gx, float3 gy, int c, int n, float lac)
+{
+	return SlonkGiantFbm2(Vol, VolS, q, gx, gy, c, n, lac).x;
 }
 
 struct FSlonkGiantDetail
@@ -60,6 +73,7 @@ struct FSlonkGiantDetail
 	float W1;    // the low warp, about +-0.5
 	float Turb;  // the turbulence, about +-0.5
 	float Fil;   // the filaments, 0..1
+	float TurbC; // the turbulence without what is finer than a few pixels (the decks' slope is taken from it)
 };
 
 // One phase's detail at the cloud-frame direction d, carried round its latitude by ang radians, born at seed.
@@ -80,7 +94,9 @@ FSlonkGiantDetail SlonkGiantPhase(Texture3D Vol, SamplerState VolS, float3 d, fl
 	o.W1 = SlonkGiantFbm(Vol, VolS, q * 0.3, qx * 0.3, qy * 0.3, 1, 3, 2.0);
 	float w2 = SlonkGiantFbm(Vol, VolS, q * 0.3 + 7.3, qx * 0.3, qy * 0.3, 2, 3, 2.0);
 	float3 qw = q + float3(o.W1, w2, 0.25 * o.W1) * Tune.y;
-	o.Turb = SlonkGiantFbm(Vol, VolS, qw, qx, qy, 0, 10, 2.03);
+	float2 tb = SlonkGiantFbm2(Vol, VolS, qw, qx, qy, 0, 10, 2.03);
+	o.Turb = tb.x;
+	o.TurbC = tb.y;
 	float3 sf = float3(1.7, 1.7, 1.7 * 2.5);
 	float rf = SlonkGiantFbm(Vol, VolS, qw * sf + 5.5, qx * sf, qy * sf, 3, 8, 2.03);
 	o.Fil = pow(saturate(1.0 - abs(2.0 * (rf + 0.5) - 1.0)), 3.0);
@@ -98,7 +114,7 @@ FSlonkGiantDetail SlonkGiantPhase(Texture3D Vol, SamplerState VolS, float3 d, fl
 // the jets run, a pale streaked rim and the bands blended over a little. The map's ovals (its type where this is belt)
 // show as white spots in the belts, its thunderstorms (alpha) as white plumes.
 float3 SlonkGiantColor(float3 d, float4 Map, FSlonkGiantDetail D, float NB, float Seed,
-	float3 Belt, float3 Edge, float3 Dark, float3 Dark2, float3 Zone, float3 Cloud, float4 Tune, float Albedo)
+	float3 Belt, float3 Edge, float3 Dark, float3 Dark2, float3 Zone, float3 Cloud, float4 Tune, float Albedo, out float Height)
 {
 	float3 cBelt = Belt * Belt, cEdge = Edge * Edge, cDark = Dark * Dark, cDark2 = Dark2 * Dark2, cZone = Zone * Zone, cCloud = Cloud * Cloud;
 	float lat = asin(clamp(d.z, -1.0, 1.0));
@@ -124,7 +140,22 @@ float3 SlonkGiantColor(float3 d, float4 Map, FSlonkGiantDetail D, float NB, floa
 	// Blended over at the edges (the neighbour's colour half way at the edge itself).
 	float3 own = zoneF > 0.5 ? zonec : beltc;
 	float3 other = zoneF > 0.5 ? beltc : zonec;
-	float3 col = lerp(other, own, 0.5 + 0.5 * smoothstep(0.0, 0.14, inner));
+	float edgeW = 0.5 + 0.5 * smoothstep(0.0, 0.14, inner);
+	float3 col = lerp(other, own, edgeW);
+	// The decks by depth (0 the deck's datum, 1 the highest tops): a zone's high white tops, lumpy with the turbulence;
+	// a belt's lower cloud, lifted where the turbulence lifts it, its deepest holes the darkest; the edges sloping
+	// between them as the colours blend.
+	// (From the turbulence without its finest octaves, so the slope taken from the height over the screen is smooth.)
+	float ywC = y + D.W1 * 0.45 + D.TurbC * 0.22;
+	float biC = floor(ywC), fC = ywC - biC;
+	float zoneC = frac(biC * 0.5) < 0.25 ? 1.0 : 0.0;
+	float edgeC = 0.5 + 0.5 * smoothstep(0.0, 0.14, min(fC, 1.0 - fC));
+	float liftC = saturate(0.45 + 1.6 * D.TurbC - 0.7 * SlonkGiantHash(biC + 0.37, Seed * 1.7));
+	float hz = 0.62 + 0.12 * D.TurbC;
+	float hb = 0.08 + 0.32 * liftC;
+	Height = lerp(zoneC > 0.5 ? hb : hz, zoneC > 0.5 ? hz : hb, edgeC);
+	// (Down in a belt's deepest holes the cloud is darker still, as the deeper deck shows through.)
+	col *= lerp(1.0, 0.75, (1.0 - zoneF) * (1.0 - smoothstep(0.05, 0.2, hb)) * smoothstep(0.1, 0.3, inner));
 	// The jet along the edge: a pale streaked rim.
 	float rim = 1.0 - smoothstep(0.0, 0.1, inner);
 	col = lerp(col, cEdge, 0.2 * rim * smoothstep(-0.1, 0.3, D.Turb + D.Fil * 0.3));
@@ -134,9 +165,15 @@ float3 SlonkGiantColor(float3 d, float4 Map, FSlonkGiantDetail D, float NB, floa
 	float oval = smoothstep(0.3, 1.0, Map.b) * (1.0 - zoneF) * smoothstep(0.08, 0.2, inner);
 	oval *= smoothstep(-0.15, 0.25, D.Turb + 0.5 * (oval - 0.5));
 	col = lerp(col, lerp(cZone, cCloud, 0.5), 0.75 * oval);
+	// An oval a dome over the belt about it.
+	Height = max(Height, lerp(Height, 0.7, smoothstep(0.3, 1.0, Map.b) * (1.0 - zoneC) * smoothstep(0.08, 0.2, min(fC, 1.0 - fC))));
 	float st = smoothstep(0.05, 0.95, Map.a);
 	st *= smoothstep(-0.05, 0.35, D.Turb + 0.6 * (st - 0.5));
 	col = lerp(col, cCloud * 1.03, 0.6 * st);
+	// The thunderstorms standing out of the belts: towers over the zones' tops, billowing with the turbulence.
+	float stC = smoothstep(0.05, 0.95, Map.a);
+	stC *= smoothstep(-0.05, 0.35, D.TurbC + 0.6 * (stC - 0.5));
+	Height = max(Height, stC * (0.75 + 0.25 * saturate(0.5 + 2.0 * D.TurbC)));
 	// The poles: darker, greyer, mottled.
 	float pol = smoothstep(0.95, 1.3, abs(lat));
 	float grey = dot(col, float3(0.333, 0.333, 0.334));
@@ -146,11 +183,53 @@ float3 SlonkGiantColor(float3 d, float4 Map, FSlonkGiantDetail D, float NB, floa
 	return saturate(col) * Albedo;
 }
 
-// Lightning in the storms, as the cloud shell draws it (cloud_storms.py: the same cells, the same flashes, so the two
-// agree): cells on a lattice LScale to the radius, each at a jittered point, flashing at its own rate and phase (a
-// stroke and a second just after), where the storm (s, the map's alpha) is stronger than the cell's own draw; the 27
-// cells about here, each flash's light gone within a cell's width. Returns the flash's strength here, 0..about 1.8.
-float SlonkGiantFlash(float3 d, float T, float s, float LRate, float LScale)
+// The storms' towers at the cloud-frame direction d (0..0.95 of the decks' relief), from the map alone (its alpha
+// where d is, carried as the face reads it): what casts the decks' shadows (their bands' edges slope far more gently
+// than a low sun, the turbulence's lumps too little to cast more than a crack).
+float SlonkGiantTowerAt(float3 d, Texture2D Map, SamplerState MapS, Texture2D Drift, SamplerState DriftS, float Adv)
+{
+	float2 uv0 = float2(atan2(d.y, d.x) / 6.28318530718 + 0.5, acos(clamp(d.z, -1.0, 1.0)) / 3.14159265359);
+	float4 dr = Drift.SampleLevel(DriftS, float2(0.5, uv0.y), 0);
+	float drift = ((dr.r * 65280.0 + dr.g * 255.0) / 65535.0 - 0.5) * 8.0;
+	return 0.95 * smoothstep(0.05, 0.95, Map.SampleLevel(MapS, float2(uv0.x - drift * Adv / 6.28318530718, uv0.y), 0).a);
+}
+
+// How much of the sun reaches the decks at n (the cloud-frame direction) standing h of the relief Hr up (planet radii;
+// the relief's whole height Hr), the sun at sun (cloud frame): the ray toward it marched over the storms' towers in 8
+// steps till it clears their tops, shadowed where one stands over it (softly, over a tenth of the relief; to 0.3 of
+// the sun, the air over the decks lighting the shade a little). Only where
+// the sun is low (under 30 degrees, where shadows a relief this shallow casts are long enough to see); 1 elsewhere.
+float SlonkGiantShadow(float3 n, float h, float Hr, float3 sun, Texture2D Map, SamplerState MapS, Texture2D Drift,
+	SamplerState DriftS, float Adv)
+{
+	float se = dot(n, sun);
+	if (se <= 0.0 || se > 0.5 || Hr <= 0.0) { return 1.0; }
+	float r0 = 1.0 + h * Hr;
+	// Far enough along the ray that it stands over the highest tops: t se + t^2 / 2 = Hr (1 - h), the world's curve
+	// lifting it too (about 1000 km on a large giant with the sun a degree up).
+	float tMax = -se + sqrt(se * se + 2.0 * Hr * max(0.95 - h, 0.0));
+	float occ = 0.0;
+	[loop] for (int i = 1; i <= 8; i++)
+	{
+		float t = tMax * (i / 8.0);
+		float3 x = n * r0 + sun * t;
+		float rx = length(x);
+		float hRay = (rx - 1.0) / Hr;
+		if (hRay >= 0.95) { break; }
+		occ = max(occ, saturate((SlonkGiantTowerAt(x / rx, Map, MapS, Drift, DriftS, Adv) - hRay) / 0.1));
+	}
+	return 1.0 - 0.7 * occ;
+}
+
+// Lightning in the storms: cells on a lattice LScale to the radius (the cloud shell's, cloud_storms.py), each at a
+// jittered point, flashing at its own rate and phase (a stroke and a second just after); a cell flashes where the
+// storm at its own point (the map's alpha there, carried as the face reads it, a third of it) is stronger than the
+// cell's own draw,
+// so a flash is whole, not cut along the storm mask's texels (the map read only for the cells flashing now). Its light
+// on the cloud a core some 300 km across on a large giant and a faint halo, gone within a cell's width. Returns the
+// flash's strength here, 0..about 1.2.
+float SlonkGiantFlash(float3 d, float T, float LRate, float LScale, Texture2D Map, SamplerState MapS, Texture2D Drift,
+	SamplerState DriftS, float Adv)
 {
 	float3 p = d * LScale;
 	float3 c0 = floor(p) - 1.0;
@@ -164,12 +243,20 @@ float SlonkGiantFlash(float3 d, float T, float s, float LRate, float LScale)
 		uint h2 = h * 2654435761u + 0x9E3779B9u; h2 ^= h2 >> 16; h2 *= 0x85EBCA6Bu; h2 ^= h2 >> 13;
 		float u1 = (float)(h2 & 0xffffu) / 65535.0;
 		float u2 = (float)(h2 >> 16) / 65535.0;
-		float dd = length(p - (c + r));
 		float ft = frac(T * LRate * (0.4 + u2) + u2 * 7.31);
 		float on = (ft < 0.05 ? (0.55 + 0.45 * sin(ft * 900.0)) : 0.0) + (abs(ft - 0.08) < 0.015 ? 0.6 : 0.0);
-		float core = saturate(1.0 - dd * dd * 4.0);
-		float halo = saturate(1.0 - dd * dd);
-		flash = max(flash, on * (core * core + 0.8 * halo * halo * halo) * step(u1, s));
+		float dd = length(p - (c + r));
+		[branch] if (on > 0.0 && dd < 1.0)
+		{
+			float3 cd = normalize(c + r);
+			float2 uv0 = float2(atan2(cd.y, cd.x) / 6.28318530718 + 0.5, acos(clamp(cd.z, -1.0, 1.0)) / 3.14159265359);
+			float4 dr = Drift.SampleLevel(DriftS, float2(0.5, uv0.y), 0);
+			float drift = ((dr.r * 65280.0 + dr.g * 255.0) / 65535.0 - 0.5) * 8.0;
+			float sc = smoothstep(0.05, 0.95, Map.SampleLevel(MapS, float2(uv0.x - drift * Adv / 6.28318530718, uv0.y), 0).a);
+			float core = saturate(1.0 - dd * dd * 12.0);
+			float halo = saturate(1.0 - dd * dd);
+			flash = max(flash, on * (core * core + 0.25 * halo * halo * halo) * step(u1, sc * 0.3));
+		}
 	}
 	return flash;
 }

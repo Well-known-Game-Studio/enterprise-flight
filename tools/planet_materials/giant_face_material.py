@@ -8,7 +8,9 @@ shell's frame (CloudX, CloudY, CloudZ: its axes in the world's, set each tick); 
 phases (DetailAdvect, DetailSeed0, DetailSeed1), drawn from the engine's Perlin-Worley cloud volume. The rings' shadow
 (RingInner, RingOuter in the planet's radii, RingOpacity, RingProfile's R, over the plane square to BodyUp). The storms'
 lightning on the night side, emissive, as the shell draws it (LightningColor, LightningRate, LightningBrightness,
-LightningScale), the shell's own dark while the face is worn.
+LightningScale), the shell's own dark while the face is worn. The decks by depth (GiantRelief km from the deck's datum
+to the highest tops): the normal tilted by the height's slope (world-space normal out), the storms' towers and the
+zones' edges casting shadows where the sun is low.
 
 Parameters: WeatherMap, WeatherMapPrev, WeatherDrift, RingProfile (textures); WeatherAdvect, WeatherAdvectPrev,
 WeatherBlend, GiantRadiusKm, GiantBands, GiantSeed, RingInner, RingOuter, RingOpacity; CloudX, CloudY, CloudZ, BodyUp,
@@ -52,20 +54,53 @@ FSlonkGiantDetail Dt;
 Dt.W1 = lerp(D0.W1, D1.W1, wt);
 Dt.Turb = lerp(D0.Turb, D1.Turb, wt) / max(sqrt(wt * wt + (1.0 - wt) * (1.0 - wt)), 0.5);
 Dt.Fil = lerp(D0.Fil, D1.Fil, wt);
-// The map's ovals and storms read again at a place jittered by the detail (two texels of the map at most), so they
+Dt.TurbC = lerp(D0.TurbC, D1.TurbC, wt) / max(sqrt(wt * wt + (1.0 - wt) * (1.0 - wt)), 0.5);
+// The map's ovals and storms read again at a place jittered by the detail (two texels of the map at most, by its
+// coarse part: the decks' height is read from this too, and must not change from one pixel to the next), so they
 // show no texels.
-float2 jit = float2(Dt.W1, Dt.Turb) * (4.0 / 2048.0);
+float2 jit = float2(Dt.W1, Dt.TurbC) * (4.0 / 2048.0);
 float4 mj = lerp(MapPrev.SampleLevel(MapPrevSampler, uvp + jit, 0), Map.SampleLevel(MapSampler, uvc + jit, 0), bl);
-float3 col = SlonkGiantColor(d, mj, Dt, Bands, Seed, Belt, Edge, Dark, Dark2, Zone, Cloud, Tune, Albedo);
+float H = 0.0;
+float3 col = SlonkGiantColor(d, mj, Dt, Bands, Seed, Belt, Edge, Dark, Dark2, Zone, Cloud, Tune, Albedo, H);
+// The decks by depth: their relief (Relief km from the deck's datum to the highest tops, Hr in the planet's radii) lit
+// by the sun as it slopes, the normal tilted by the slope of their height over the screen (its derivatives over the
+// surface's, in the world's axes; only a pixel shader has them), the height taken without detail finer than a few
+// pixels (D.TurbC) so the slope does not sparkle; and the storms' towers shadowing them where the sun is low.
+float3 sunC = normalize(float3(dot(Sun, CX), dot(Sun, CY), dot(Sun, CZ)));
+float3 N = dw;
+[branch] if (Relief > 0.0)
+{
+#if PIXELSHADER
+    float hcm = H * Relief * 1.0e5;
+    float3 dpdx = ddx(P), dpdy = ddy(P);
+    float hx = ddx(hcm), hy = ddy(hcm);
+    float3 r1 = cross(dpdy, dw), r2 = cross(dw, dpdx);
+    float det = dot(dpdx, r1);
+    if (abs(det) > 1.0e-6) { N = normalize(dw - (hx * r1 + hy * r2) / det); }
+#endif
+    col *= SlonkGiantShadow(d, H, Relief / Rkm, sunC, Map, MapSampler, Drift, DriftSampler, Adv);
+}
+Nrm = N;
 // The rings' shadow (in the world's axes, the planet's radii).
 col *= SlonkGiantRingShadow(dw, normalize(Sun), normalize(Up), RInner, ROuter, ROpacity, Profile, ProfileSampler);
 // Lightning in its storms, on the night side only (lost by day against the sunlit cloud): the shell's own, drawn here
 // while the face is worn (the shell's then dark).
 Emis = float3(0.0, 0.0, 0.0);
 float dark = smoothstep(0.1, -0.1, dot(dw, normalize(Sun)));
-[branch] if (dark > 0.0 && mj.a > 0.01 && LBright > 0.0)
+[branch] if (dark > 0.0 && LBright > 0.0)
 {
-    Emis = LColor * (LBright * dark * SlonkGiantFlash(d, T, saturate(mj.a), LRate, LScale));
+    // (The flash lights the cloud it is in: textured by its turbulence, tinted by its colour.)
+    float3 lit = lerp(float3(1.0, 1.0, 1.0), col / max(Albedo * 0.7, 1.0e-3), 0.6);
+    Emis = LColor * lit * (0.5 * LBright * dark * saturate(0.4 + 1.2 * (0.5 + Dt.Turb)) * SlonkGiantFlash(d, T, LRate, LScale, Map, MapSampler, Drift, DriftSampler, Adv));
+}
+// A debug view (slonk.Giant.Debug): 1 the decks' height (black the datum, white the highest tops), 2 the shadow's
+// factor (red) over the height, 3 the normal's tilt off the sphere's (exaggerated, as RGB).
+[branch] if (Dbg > 0.5)
+{
+    float3 v = Dbg < 1.5 ? H.xxx : (Dbg < 2.5 ? float3(SlonkGiantShadow(d, H, Relief / Rkm, sunC, Map, MapSampler, Drift, DriftSampler, Adv), H, H)
+        : saturate(0.5 + (N - dw) * 20.0));
+    Emis = v * DbgBright;
+    col = float3(0.0, 0.0, 0.0);
 }
 return col;
 """
@@ -74,7 +109,7 @@ SCALARS = (("WeatherAdvect", 0.0, "Adv"), ("WeatherAdvectPrev", 0.0, "AdvPrev"),
            ("GiantRadiusKm", 60000.0, "Rkm"), ("GiantBands", 30.0, "Bands"), ("GiantSeed", 1.3, "Seed"),
            ("RingInner", 0.0, "RInner"), ("RingOuter", 0.0, "ROuter"), ("RingOpacity", 0.0, "ROpacity"), ("GiantFilaments", 1.0, "TuneF"),
            ("GiantAlbedo", 0.3, "Albedo"), ("LightningRate", 0.0, "LRate"), ("LightningBrightness", 0.0, "LBright"),
-           ("LightningScale", 53.0, "LScale"))
+           ("LightningScale", 53.0, "LScale"), ("GiantRelief", 40.0, "Relief"), ("GiantDebug", 0.0, "Dbg"), ("GiantDebugBright", 10.0, "DbgBright"))
 VECTORS = (("CloudX", (1.0, 0.0, 0.0), "CX"), ("CloudY", (0.0, 1.0, 0.0), "CY"), ("CloudZ", (0.0, 0.0, 1.0), "CZ"),
            ("BodyUp", (0.0, 0.0, 1.0), "Up"), ("SunDirection", (1.0, 0.0, 0.0), "Sun"),
            ("DetailAdvect", (0.0, 0.0, 0.0), "DAdv"), ("DetailSeed0", (0.0, 0.0, 0.0), "DSeed0"), ("DetailSeed1", (0.0, 0.0, 0.0), "DSeed1"),
@@ -99,8 +134,8 @@ def build():
     tex, sampler = map_texture()
     print("  map texture", tex, sampler)
     wipe(NAME)
-    g = G(NAME, {"ShadingModel": "MSM_DefaultLit", "BlendMode": "BLEND_Opaque", "TwoSided": False})
-    e = g.custom(CODE, INPUTS, "CMOT_Float3", "giant face", extra_outputs=(("Emis", "CMOT_Float3"),), includes=INCLUDES)
+    g = G(NAME, {"ShadingModel": "MSM_DefaultLit", "BlendMode": "BLEND_Opaque", "TwoSided": False, "bTangentSpaceNormal": False})
+    e = g.custom(CODE, INPUTS, "CMOT_Float3", "giant face", extra_outputs=(("Emis", "CMOT_Float3"), ("Nrm", "CMOT_Float3")), includes=INCLUDES)
     g.c(g.sub(g.node("WorldPosition"), g.node("ObjectPositionWS")), e, "P")
     g.c(g.node("TextureObject", {"Texture": {"refPath": VOLUME}}), e, "Vol")
     g.c(g.node("Time"), e, "T")
@@ -113,6 +148,7 @@ def build():
         g.c(mask(g, g.vec(name, rgb), r=True, gg=True, b=True), e, pin)
     g.out(e, "MP_BaseColor")
     g.out(e, "MP_EmissiveColor", "Emis")
+    g.out(e, "MP_Normal", "Nrm")
     g.out(g.const(0.92), "MP_Roughness")
     g.out(g.const(0.15), "MP_Specular")
     g.finish()
