@@ -2217,6 +2217,58 @@ void AStarshipPawn::ProcessDebugCommand()
 				ProcessDebugCommand();
 			}
 		}
+		else if (ArgStr(1) == TEXT("goto") && Planet->IsGiant())
+		{
+			// weather goto <zone|belt|storm> [km up] [sun's height] [along|across|down|up], on a giant: among its decks, that
+			// high over the deck's datum (the 10 bar level; 60 km), in the middle of a zone, of a belt or in one of its
+			// thunderstorms, where the sun stands that many degrees up (30), looking along the band (east), across it
+			// (north), or along it and 30 degrees down or up. Looked for every 2 degrees from 60 degrees south to 60 north.
+			const FString Kind = ArgStr(2);
+			const FVector Sun = Planet->GetStarDirection();
+			const FVector Pole = Planet->GetActorUpVector();
+			const double Want = FMath::Sin(FMath::DegreesToRadians(FMath::Clamp((double)Arg(4, 30.f), -90.0, 90.0)));
+			FVector Best = FVector::ZeroVector;
+			double BestScore = -1.0e9;
+			const FTransform& BT = Planet->GetActorTransform();
+			for (double Lat = -60.0; Lat <= 60.0; Lat += 2.0)
+			{
+				for (double Lon = -180.0; Lon < 180.0; Lon += 2.0 / FMath::Max(FMath::Cos(FMath::DegreesToRadians(Lat)), 0.3))
+				{
+					const double La = FMath::DegreesToRadians(Lat), Lo = FMath::DegreesToRadians(Lon);
+					const FVector Dir = BT.TransformVectorNoScale(FVector(FMath::Cos(La) * FMath::Cos(Lo), FMath::Cos(La) * FMath::Sin(Lo), FMath::Sin(La)));
+					const double SunMiss = FMath::Abs(FVector::DotProduct(Dir, Sun) - Want);
+					if (SunMiss > 0.12) { continue; }
+					const SlonkPrecip::FSkyOver Sky = Planet->SkyOver(Planet->GetActorLocation() + Dir * Planet->GetRadiusCm());
+					// (The map's type is its zones, 1, and belts, 0; its alpha the thunderstorms.)
+					const double Score = Kind == TEXT("storm") ? Sky.Storm
+						: Kind == TEXT("belt") ? (1.0 - Sky.Sheet) - 2.0 * Sky.Storm : Sky.Sheet - 2.0 * Sky.Storm;
+					if (Score - SunMiss <= BestScore) { continue; }
+					BestScore = Score - SunMiss;
+					Best = Dir;
+				}
+			}
+			if (Best.IsNearlyZero()) { UE_LOG(LogTemp, Log, TEXT("Weather goto: no place on %s with the sun that high"), *Planet->GetDisplayName()); }
+			else
+			{
+				const double UpKm = FMath::Max((double)Arg(3, 60.f), 0.5);
+				const FVector Centre = Planet->GetActorLocation();
+				const FVector Loc = Centre + Best * (Planet->GetRadiusCm() + UpKm * 1.0e5);
+				const FVector East = FVector::CrossProduct(Pole, Best).GetSafeNormal(), North = FVector::CrossProduct(Best, East);
+				const FString Look = ArgStr(5);
+				FVector Fwd = Look == TEXT("across") ? North : East;
+				if (Look == TEXT("down")) { Fwd = (East * FMath::Cos(PI / 6.0) - Best * FMath::Sin(PI / 6.0)); }
+				else if (Look == TEXT("up")) { Fwd = (East * FMath::Cos(PI / 6.0) + Best * FMath::Sin(PI / 6.0)); }
+				if (WarpDrive && WarpDrive->IsWarpEngaged()) { WarpDrive->DisengageWarp(); }
+				if (Movement) { Movement->GroundBody = Planet; Movement->SetThrottle(0.0); Movement->Velocity = FVector::ZeroVector; Movement->AngularVelocity = FRotator::ZeroRotator; Movement->SetWarp(false, 0.0); }
+				SetActorLocationAndRotation(Loc, FRotationMatrix::MakeFromXZ(Fwd, Best).Rotator(), false, nullptr, ETeleportType::TeleportPhysics);
+				if (UFloatingOriginComponent* Origin = ASlonkGameMode::FindFloatingOrigin(GetWorld())) { Origin->ShiftWorld(-GetActorLocation()); }
+				FreeLookAngles = FVector2D::ZeroVector;
+				const SlonkPrecip::FSkyOver Sky = Planet->SkyOver(Planet->GetActorLocation() + Best * Planet->GetRadiusCm());
+				UE_LOG(LogTemp, Log, TEXT("Weather goto: %s's %s at %.1f degrees latitude, %.0f km over the deck (%.2f bar), the sun %.0f degrees up; type %.2f, storm %.2f"),
+					*Planet->GetDisplayName(), *Kind, FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(FVector::DotProduct(Best, Pole), -1.0, 1.0))), UpKm,
+					Planet->PressureBarAt(UpKm * 1.0e5), FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(FVector::DotProduct(Best, Sun), -1.0, 1.0))), Sky.Sheet, Sky.Storm);
+			}
+		}
 		else if (ArgStr(1) == TEXT("goto") && (ArgStr(2) == TEXT("rain") || ArgStr(2) == TEXT("snow") || ArgStr(2) == TEXT("storm")))
 		{
 			// weather goto <rain|snow|storm> [m up] [heading]: down on the land where the most of it falls on the day side (the

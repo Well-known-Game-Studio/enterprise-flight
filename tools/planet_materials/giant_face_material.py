@@ -50,16 +50,8 @@ guvx.x -= round(guvx.x); guvy.x -= round(guvy.x);
 #else
 float2 guvx = float2(0, 0), guvy = float2(0, 0);
 #endif
-// The detail in the shell's two phases, each carried round its latitude its own way (the second weighed DAdv.z).
-float wt = saturate(DAdv.z);
-FSlonkGiantDetail D0 = (FSlonkGiantDetail)0, D1 = (FSlonkGiantDetail)0;
-[branch] if (wt < 0.98) { D0 = SlonkGiantPhase(Vol, VolSampler, d, gdx, gdy, -drift * DAdv.x, DSeed0, Rkm, Tune); }
-[branch] if (wt > 0.02) { D1 = SlonkGiantPhase(Vol, VolSampler, d, gdx, gdy, -drift * DAdv.y, DSeed1, Rkm, Tune); }
-FSlonkGiantDetail Dt;
-Dt.W1 = lerp(D0.W1, D1.W1, wt);
-Dt.Turb = lerp(D0.Turb, D1.Turb, wt) / max(sqrt(wt * wt + (1.0 - wt) * (1.0 - wt)), 0.5);
-Dt.Fil = lerp(D0.Fil, D1.Fil, wt);
-Dt.TurbC = lerp(D0.TurbC, D1.TurbC, wt) / max(sqrt(wt * wt + (1.0 - wt) * (1.0 - wt)), 0.5);
+// The detail in the shell's two phases, each carried round its latitude its own way.
+FSlonkGiantDetail Dt = SlonkGiantDetailAt(Vol, VolSampler, d, gdx, gdy, drift, DAdv, DSeed0, DSeed1, Rkm, Tune);
 // The map's ovals and storms read at a place jittered by the detail (two texels of the map at most), so they show no
 // texels: for their colours by all of it; for the decks' heights by its coarse part, and smoothly (a cubic B-spline
 // where a texel is larger than a pixel), since the normal is taken from their slope.

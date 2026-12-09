@@ -62,6 +62,47 @@ float SlonkPrecip::LiquidDensity(ESolvent S)
 	}
 }
 
+SlonkPrecip::FPrecip SlonkPrecip::GiantPrecipFor(float S, float Zone, float Storm, double GravityCmS2, const FVector& CloudWindCmS)
+{
+	using namespace SlonkPrecipDetail;
+	FPrecip P;
+	const float Z = FMath::Clamp(Zone, 0.f, 1.f), St = FMath::Clamp(Storm, 0.f, 1.f);
+	// The decks' depths (GiantDecks.ush): a zone's ammonia deck from about 0.52 to its tops near 0.7, the ammonium
+	// hydrosulphide from 0.25 to 0.40 (a belt's own deck about as deep), the water clouds from 0.02 to 0.15.
+	const float NH3Snow = 0.6f * Z * FMath::SmoothStep(0.36f, 0.42f, S) * (1.f - FMath::SmoothStep(0.62f, 0.7f, S));
+	const float NH4Snow = 0.4f * FMath::SmoothStep(0.13f, 0.18f, S) * (1.f - FMath::SmoothStep(0.34f, 0.4f, S));
+	const float WaterRain = 1.2f * (1.f - FMath::SmoothStep(0.12f, 0.17f, S));
+	// A thunderstorm's tower: a downpour of water up to where it freezes (about 0.3), hail and graupel over it.
+	const float Down = St * (1.f - FMath::SmoothStep(0.26f, 0.34f, S)) * 35.f;
+	const float Hail = St * FMath::SmoothStep(0.26f, 0.34f, S) * (1.f - FMath::SmoothStep(0.75f, 0.85f, S)) * 6.f;
+	const float Liquid = WaterRain + Down;
+	const float Frozen = NH3Snow + NH4Snow + Hail;
+	P.MmPerHour = Liquid + Frozen;
+	if (P.MmPerHour < LeastMmPerHour) { return FPrecip(); }
+	P.Frozen = Frozen / P.MmPerHour;
+	P.Regime = Down > 5.f ? ERegime::Downpour : Liquid > 1.f ? ERegime::Steady : Liquid > 0.f ? ERegime::Drizzle : ERegime::Steady;
+	const double GravityScale = FMath::Sqrt(FMath::Max(GravityCmS2, 1.0) / EarthGravityCmS2);
+	if (Liquid > 0.f)
+	{
+		P.DropMm = (float)FMath::Clamp(0.9 * FMath::Pow((double)FMath::Max(Liquid, 0.5f), 0.21), 0.5, 4.0);
+		P.DropFallMS = DropFallMS(P.DropMm, GravityCmS2, ESolvent::Water);
+		P.DropColor = DropTint(ESolvent::Water);
+		P.DropColor.A = P.Regime == ERegime::Downpour ? 0.55f : 0.45f;
+	}
+	if (Frozen > 0.f)
+	{
+		// Hail small and falling fast; the decks' snow fine and slow, ammonia's white, the deeper deck's tan.
+		const float HailShare = Hail / Frozen;
+		P.FlakeMm = FMath::Lerp(2.5f, 1.5f, HailShare);
+		P.FlakeFallMS = (float)(FMath::Lerp(1.0, 6.0, (double)HailShare) * GravityScale);
+		const FLinearColor Ammonia = FlakeTint(ESolvent::Ammonia), Tan(0.86f, 0.74f, 0.6f);
+		P.FlakeColor = FMath::Lerp(Ammonia, Tan, NH4Snow / Frozen);
+		P.FlakeColor.A = FMath::Lerp(0.8f, 0.6f, HailShare);
+	}
+	P.WindCmS = (CloudWindCmS * (0.1 * (1.0 + 2.0 * St))).GetClampedToMaxSize(2500.0);
+	return P;
+}
+
 float SlonkPrecip::DropFallMS(float DiameterMm, double GravityCmS2, ESolvent S)
 {
 	using namespace SlonkPrecipDetail;

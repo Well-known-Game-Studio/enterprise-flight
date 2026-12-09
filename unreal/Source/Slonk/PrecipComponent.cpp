@@ -100,7 +100,9 @@ void UPlanetPrecipComponent::UpdateView(const APlayerController* PC, const FVect
 	using namespace SlonkPrecip;
 	APlanetBody* Planet = Cast<APlanetBody>(GetOwner());
 	UWorld* World = GetWorld();
-	if (!Planet || !World || !Planet->Terrain) { return; }
+	// (A world with ground, or a giant: among its decks.)
+	const bool bGiant = Planet && Planet->IsGiant();
+	if (!Planet || !World || (!Planet->Terrain && !bGiant)) { return; }
 	const double Now = World->GetTimeSeconds();
 	const double Dt = World->GetDeltaSeconds();
 	// A jump (or the first look): the ground found as it would stand under what falls there, not dried or soaked into.
@@ -125,8 +127,15 @@ void UPlanetPrecipComponent::UpdateView(const APlayerController* PC, const FVect
 	const FPlanetStyle& St = Planet->Style;
 	const FVector FromMiddle = ViewLocationWorld - Planet->GetActorLocation();
 	const double AltitudeCm = FromMiddle.Size() - Planet->GetRadiusCm();
-	const double TopCm = ((double)St.CloudBaseKm + (double)St.CloudThicknessKm) * 1.0e5;
+	double TopCm = ((double)St.CloudBaseKm + (double)St.CloudThicknessKm) * 1.0e5;
 	const bool bClouds = St.bClouds && St.CloudThicknessKm > 0.f;
+	// A giant's decks (APlanetBody::GiantDeckSpanKm): what falls is read from how deep in them the camera is.
+	float DeckBottomKm = 0.f, DeckTopKm = 0.f;
+	if (bGiant)
+	{
+		Planet->GiantDeckSpanKm(DeckBottomKm, DeckTopKm);
+		TopCm = (double)DeckTopKm * 1.0e5;
+	}
 
 	// The sky over the camera, the air's temperature there and the wind, read again every half second, whether or not
 	// anything is drawn here: the fog's veil (UPlanetFogComponent) is drawn from it, sheltered or not.
@@ -137,7 +146,24 @@ void UPlanetPrecipComponent::UpdateView(const APlayerController* PC, const FVect
 		GroundPrecip = FPrecip();
 		ReadAt = -1.0e9;
 	}
-	else if (bArrived || Now - ReadAt > 0.5 || Now < ReadAt)
+	else if (bGiant && (bArrived || Now - ReadAt > 0.5 || Now < ReadAt))
+	{
+		// Among a giant's decks: the column over the camera (the map's zone or belt, its thunderstorm) and how deep in the
+		// decks the camera is; no ground under it to wet.
+		ReadAt = Now;
+		const FVector Up = FromMiddle.GetSafeNormal();
+		Sky = Planet->SkyOver(ViewLocationWorld);
+		const float S = (float)((AltitudeCm / 1.0e5 - DeckBottomKm) / FMath::Max(DeckTopKm - DeckBottomKm, 1.f));
+		Precip = GiantPrecipFor(S, Sky.Sheet, Sky.Storm, Planet->GetSurfaceGravityCmS2(), Planet->CloudWindAt(ViewLocationWorld));
+		GroundPrecip = FPrecip();
+		TempN = GroundTempN = 0.f;
+		WindWorldCmS = Planet->GetWeatherFrame().TransformVectorNoScale(Precip.WindCmS);
+		// Lit by what comes down through the decks over it: the deeper, the dimmer (by hand, as the herds' dust is).
+		Shade = FMath::Lerp(0.5, 0.15, FMath::Clamp((double)S, 0.0, 1.0));
+		Night = 1.0 - FMath::SmoothStep(-0.12, 0.08, FVector::DotProduct(Up, Planet->GetStarDirection()));
+		UnderTops = 1.0 - FMath::SmoothStep(TopCm - 1.0e5, TopCm, AltitudeCm);
+	}
+	else if (!bGiant && (bArrived || Now - ReadAt > 0.5 || Now < ReadAt))
 	{
 		ReadAt = Now;
 		const FVector Up = FromMiddle.GetSafeNormal();

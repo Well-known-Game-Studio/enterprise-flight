@@ -106,6 +106,25 @@ FSlonkGiantDetail SlonkGiantPhase(Texture3D Vol, SamplerState VolS, float3 d, fl
 	return o;
 }
 
+// The detail at the cloud-frame direction d in the shell's two phases, each carried round its latitude its own way
+// (drift: the patterns' drift there, SlonkGiantMapAt's; DAdv.x and .y each phase's travel, DAdv.z the second's weight;
+// DSeed0, DSeed1 where each was born), crossfaded keeping the turbulence's contrast.
+FSlonkGiantDetail SlonkGiantDetailAt(Texture3D Vol, SamplerState VolS, float3 d, float3 gdx, float3 gdy, float drift, float3 DAdv,
+	float3 DSeed0, float3 DSeed1, float Rkm, float4 Tune)
+{
+	float wt = saturate(DAdv.z);
+	FSlonkGiantDetail D0 = (FSlonkGiantDetail)0, D1 = (FSlonkGiantDetail)0;
+	[branch] if (wt < 0.98) { D0 = SlonkGiantPhase(Vol, VolS, d, gdx, gdy, -drift * DAdv.x, DSeed0, Rkm, Tune); }
+	[branch] if (wt > 0.02) { D1 = SlonkGiantPhase(Vol, VolS, d, gdx, gdy, -drift * DAdv.y, DSeed1, Rkm, Tune); }
+	float k = 1.0 / max(sqrt(wt * wt + (1.0 - wt) * (1.0 - wt)), 0.5);
+	FSlonkGiantDetail Dt;
+	Dt.W1 = lerp(D0.W1, D1.W1, wt);
+	Dt.Turb = lerp(D0.Turb, D1.Turb, wt) * k;
+	Dt.Fil = lerp(D0.Fil, D1.Fil, wt);
+	Dt.TurbC = lerp(D0.TurbC, D1.TurbC, wt) * k;
+	return Dt;
+}
+
 // A band's own colour (linear, before the albedo): a zone's (bZone 1) or a belt's, by its own hashes (b0 its tint, b1
 // its depth, b2 its hue) and the detail here.
 float3 SlonkGiantBandColor(float bZone, float b0, float b1, float b2, FSlonkGiantDetail D, float3 cBelt, float3 cEdge,
@@ -153,6 +172,28 @@ float SlonkGiantOvalOf(float b, float lat, float NB)
 	return smoothstep(0.45, 1.0, saturate((b - zm) / max(1.0 - zm, 0.15)));
 }
 
+// The decks' height at the cloud-frame direction d (0 the deck's datum, 1 the highest tops), as SlonkGiantColor has it,
+// on its own (for what needs only how high the cloud stands: the decks' shadow rays): the bands' heights across the
+// face's band coordinate, from the turbulence without its finest octaves, sloping between the bands at their edges (each
+// by its own hash, so the two sides of an edge agree); the map's ovals (MapH, read smoothly) domes over the belts about
+// them; its thunderstorms towers over the zones' tops, billowing with the turbulence.
+float SlonkGiantDeckHeight(float3 d, float4 MapH, FSlonkGiantDetail D, float NB, float Seed)
+{
+	float lat = asin(clamp(d.z, -1.0, 1.0));
+	float y0 = lat * NB / 3.14159265;
+	float y = y0 + 0.3 * sin(y0 * 1.047 + Seed * 3.1) + 0.12 * sin(y0 * 2.36 + Seed * 5.7);
+	float ywC = y + D.W1 * 0.45 + D.TurbC * 0.22;
+	float biC = floor(ywC), fC = ywC - biC;
+	float zoneC = frac(biC * 0.5) < 0.25 ? 1.0 : 0.0;
+	float bnC = biC + (fC < 0.5 ? -1.0 : 1.0);
+	float innerC = min(fC, 1.0 - fC);
+	float edgeC = 0.5 + 0.5 * smoothstep(0.0, 0.14, innerC);
+	float h = lerp(SlonkGiantBandHeight(1.0 - zoneC, SlonkGiantHash(bnC + 0.37, Seed * 1.7), D.TurbC),
+		SlonkGiantBandHeight(zoneC, SlonkGiantHash(biC + 0.37, Seed * 1.7), D.TurbC), edgeC);
+	h = max(h, lerp(h, 0.7, SlonkGiantOvalOf(MapH.b, lat, NB) * (1.0 - zoneC) * smoothstep(0.08, 0.2, innerC)));
+	return max(h, SlonkGiantStormHeight(MapH.a, D.TurbC));
+}
+
 // d: the cloud-frame direction here; Map: the weather map here for the colours, MapH for the heights (both blended and
 // carried as the shell has it, each read at its own jitter: MapH smoothly, SlonkGiantMapSmooth); D: the detail; NB:
 // the map's band scale (its zones and belts a sine of latitude NB times round). Returns the face's albedo (linear),
@@ -189,14 +230,11 @@ float3 SlonkGiantColor(float3 d, float4 Map, float4 MapH, FSlonkGiantDetail D, f
 	float3 col = lerp(other, own, edgeW);
 	// The decks by depth, sloping between the bands as the colours blend. (From the turbulence without its finest
 	// octaves, so the slope taken from the height over the screen is smooth.)
+	Height = SlonkGiantDeckHeight(d, MapH, D, NB, Seed);
 	float ywC = y + D.W1 * 0.45 + D.TurbC * 0.22;
-	float biC = floor(ywC), fC = ywC - biC;
+	float biC = floor(ywC);
 	float zoneC = frac(biC * 0.5) < 0.25 ? 1.0 : 0.0;
-	float bnC = biC + (fC < 0.5 ? -1.0 : 1.0);
-	float innerC = min(fC, 1.0 - fC);
-	float edgeC = 0.5 + 0.5 * smoothstep(0.0, 0.14, innerC);
 	float hOwn = SlonkGiantBandHeight(zoneC, SlonkGiantHash(biC + 0.37, Seed * 1.7), D.TurbC);
-	Height = lerp(SlonkGiantBandHeight(1.0 - zoneC, SlonkGiantHash(bnC + 0.37, Seed * 1.7), D.TurbC), hOwn, edgeC);
 	// (Down in a belt's deepest holes the cloud is darker still, as the deeper deck shows through.)
 	col *= lerp(1.0, 0.75, (1.0 - zoneF) * (1.0 - zoneC) * (1.0 - smoothstep(0.05, 0.2, hOwn)) * smoothstep(0.1, 0.3, inner));
 	// The jet along the edge: a pale streaked rim.
@@ -208,13 +246,9 @@ float3 SlonkGiantColor(float3 d, float4 Map, float4 MapH, FSlonkGiantDetail D, f
 	float oval = SlonkGiantOvalOf(Map.b, lat, NB) * (1.0 - zoneF) * smoothstep(0.08, 0.2, inner);
 	oval *= smoothstep(-0.15, 0.25, D.Turb + 0.5 * (oval - 0.5));
 	col = lerp(col, lerp(cZone, cCloud, 0.5), 0.75 * oval);
-	// An oval a dome over the belt about it.
-	Height = max(Height, lerp(Height, 0.7, SlonkGiantOvalOf(MapH.b, lat, NB) * (1.0 - zoneC) * smoothstep(0.08, 0.2, innerC)));
 	float st = smoothstep(0.05, 0.95, Map.a);
 	st *= smoothstep(-0.05, 0.35, D.Turb + 0.6 * (st - 0.5));
 	col = lerp(col, cCloud * 1.03, 0.6 * st);
-	// The thunderstorms standing out of the belts: towers over the zones' tops, billowing with the turbulence.
-	Height = max(Height, SlonkGiantStormHeight(MapH.a, D.TurbC));
 	// The poles: darker, greyer, mottled.
 	float pol = smoothstep(0.95, 1.3, abs(lat));
 	float grey = dot(col, float3(0.333, 0.333, 0.334));
