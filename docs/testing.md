@@ -368,7 +368,9 @@ which the CPU repeats bit for bit (`GiantBandHash`), so the column it works out 
 the decks the layer marches a view ray out to where they thin out to the face (`APlanetBody::GiantDeckTraceKm`;
 `slonk.Giant.DeckTrace` 0 the 400 km it marches among them, wherever the camera is), at the same cost, and the decks
 thin out short of where it stops, so they never end along a line. They are drawn most of the way to the horizon (`APlanetBody::GiantDeckReachKm`) and
-thin out before it, so the limb is the face's. They lie in the rings' shadow as the face does.
+thin out before it, so the limb is the face's. They lie in the rings' shadow as the face does. Their lightning lights
+the decks within `slonk.Giant.DeckFlashKm` (150) of each flash, coming and going over a few frames, as an Earth-like
+world's does.
 The face's detail round the camera is drawn into a deck map every other frame (M_GiantDeckMap, M_GiantFlashMap) that the
 march reads. Among them snow falls from each column's own top deck (a zone's ammonia, a belt's tan) and from the belts'
 deck under a zone's, a downpour and hail in a thunderstorm (`UPlanetPrecipComponent`, `SlonkPrecip::GiantPrecipFor`,
@@ -395,11 +397,18 @@ out in (`APlanetBody::WorldCloudShellBandKm`; the shell's LayerReachKm and Layer
 (its masses and cells, its detail averaged along the wind, its cirrus: cloud_storms.py's CODE, `SlonkWorldFieldAt`, change
 the two together) is drawn into maps: the costly detail, with the cirrus's noise and the storm, into a detail map (512
 texels a side, `slonk.Clouds.DetailMap`), then the field, cirrus and type into the cloud map (1024, `slonk.Clouds.Map`).
-They are drawn again at once when the camera has moved a twentieth of their reach or the reach has changed, every
-`slonk.Clouds.MapEvery` frames (2) while a weather map fades in, and otherwise as the field moves: once it has been
-carried half the cloud map's finest texel, or after 8 frames (about where the camera is then, if it has moved; over a
-still camera the detail map one frame and the cloud map the next). The
-flash map is drawn only while there is lightning. In depth each column stands as the map's type has it: heaped (cumulus, the columns whose puffs at the
+Between drawings the layer carries the maps on with the wind itself (it reads them where they had the field when drawn,
+turned back about the pole by the wind's travel since at each latitude: `SlonkWorldCarried`, `MapCarry`), so they are
+drawn again only at once when the camera has moved a twentieth of their reach, the reach has changed or a new map has
+come in, every `slonk.Clouds.MapEvery` frames (2) while a weather map fades in, when one of the detail's phases is born
+anew, and otherwise every 16 frames (about where the camera is then, if it has moved; over a still camera the detail map
+one frame and the cloud map the next). Close up, where the weather map's texels (some 20 km on an Earth) are wider than
+the cloud map's, the field reads the weather map smoothly (a cubic B-spline), so a cyclone's eye and the clouds' edges no
+longer follow its squares. The flash map is drawn only while there is lightning, and a flash lights the cloud within
+`slonk.Clouds.FlashKm` (60) of it, coming and going over a few frames (the shell's flashes, a lattice cell of some 200 km
+across and flickering frame by frame, lit a third of the view at once from 60 km up, and the cloud renderer, which
+traces a quarter of its pixels each frame and keeps the rest from the frames before, showed its tracing pattern over
+them as a grid of dots); a flash close by is eased in and out the same way. In depth each column stands as the map's type has it: heaped (cumulus, the columns whose puffs at the
 layer's base stand over the shell's cover, so from above they cover what it does), or a deck (stratus, nimbostratus in a
 mass) whose top rises and falls with the shell's streaks, with domes of convection where the field is strongest; the
 storms' towers to the layer's top with their anvils (thunder and ion storms), a storm's veil low down (its cover), the
@@ -407,18 +416,28 @@ cirrus high over all drawn out along the wind; tinted, glowing and lit by lightn
 shell's own cells) as the shell's storms are, and in the rings' shadow as the shell is. The shell's storms are drawn where
 its clouds are, beyond the layer too, and it is opaque where its deck is as the layer takes over (ShellOpacityScale).
 Once they are drawn, the cover the ground's shade and what falls on it read is the shell's, which they follow
-(`SlonkWeather::ShellCoverOf`), and a storm's veil shades the ground under it (`APlanetBody::CloudShadeAt`). They are lit as the shell is, at its height:
+(`SlonkWeather::ShellCoverOf`), and a storm's veil shades the ground under it (`APlanetBody::CloudShadeAt`). Deep in the
+cloud (from 200 m under a column's top to 2 km) its light is brought from the sun's colour at the shell's height to its
+own brightness, as the sky's blue light scattered in over the top does to a real overcast; under a deck the fog's veil is
+lit the same way (`Fog.ush`). (From under a deck the sky was tan, the sun's light through the low air alone; it is grey
+now, and the tops seen from above keep their colour.) They are lit as the shell is, at its height:
 the sun's light at each sample has the sky's haze between there and the shell's height taken back off (`SlonkSunGain`,
 from the sky's own coefficients), and the light's cloud scattered luminance is `slonk.Clouds.LightScale` (1.93) while
 they are drawn, their albedo `slonk.Clouds.Albedo` (0.7, which leaves room for that gain before a colour clips); their phase and multiple scattering are `slonk.Clouds.PhaseG`/`PhaseG2`/`PhaseBlend` and
 `slonk.Clouds.MSContribution`/`MSOcclusion`/`MSEccentricity` (calibrated against the shell over a low's deck from 2000 km:
 within a few levels of sRGB). A conservative density lets the renderer skip the air over them, and a sample is worked
 out only as far as what it may hold needs (its puffs only where a heap, a deck, a tower, the veil or an anvil may be).
-At the game's usual clock (60 times, which moves the field past half a texel between frames from a few hundred km up)
-they cost about 1 ms of the GPU at 1600x900 over the shell alone at 2500 km and some 0.4 to 0.5 ms over the engine's
-layer at 900 and 250 km; under 200 km, where the ship holds the clock to real time and the maps are drawn every 8
-frames, and at real time anywhere, about 0.5 ms over the shell at 2500 km and some 0.1 ms less than the engine's layer
-at 900 and 250 km. `slonk.Clouds.Ours` (1; 0 the engine's cloud material), `slonk.Clouds.Density`, `Albedo`,
+They cost about 0.45 ms of the GPU at 1600x900 over the shell alone at 2500 km and about as much as the engine's layer
+at 900 and 250 km, at the game's usual clock (60 times) and at real time alike, the maps carried on between drawings.
+(Drawn as the field moved, at 60 times they cost twice that at 2500 km and 0.4 to 0.5 ms over the engine's layer lower
+down.) The anvils' reach is read smoothly from the map's mip 3 (`SlonkWorldReach`). The sun's cloud shadow map reaches
+`slonk.Clouds.ShadowKmPerKm` (5) times the camera's height round it over them, from 150 km to `slonk.Clouds.ShadowKmMax`
+(400), so its edge, where its texels smear, stays out of the view from a few tens of km up (at 1000 km it shaded the ship
+and the ground in the clouds' gaps). Everywhere the clouds' shadow on the ground and the ship fades out between 50 and
+250 km up by the light's cloud shadow strength on surfaces (`CloudShadowOnSurfaceStrength`; its cloud shadow strength
+only has the map drawn or not, so as the fade it was a switch at 250 km), a giant's shadow switch eases the same way.
+Inside a cyclone's eye from 60 km the map's one slab a texel still lights the sea in blocks and throws shafts through the
+air: the engine's map. `slonk.Clouds.Ours` (1; 0 the engine's cloud material), `slonk.Clouds.Density`, `Albedo`,
 `Colour`, `Puffs`, `Storms`, `Cirrus`, `Near`, `NoiseKm`, `Light` and `MapEvery` tune them.
 
 **Holes in the ground.** `tools/perf/ground_holes.py` checks a capture's frames for holes in the land: frames where the sky

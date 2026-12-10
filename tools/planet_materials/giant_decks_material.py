@@ -37,7 +37,7 @@ return SlonkDeckMapTexel(UV, Vol, VolSampler, Drift, DriftSampler, Rkm, TuneF, W
 """
 
 FLASH_CODE = r"""
-return SlonkFlashMapTexel(UV, T, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Adv, AdvPrev, Blend, WS, LRate, LScale, W, N0, E1, E2);
+return SlonkFlashMapTexel(UV, T, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Adv, AdvPrev, Blend, WS, LRate, LScale, W, Size, N0, E1, E2);
 """
 
 DECKS_CODE = r"""
@@ -59,7 +59,8 @@ MAP_VECTORS = (("DetailAdvect", (0.0, 0.0, 0.0), "DAdv"), ("DetailSeed0", (0.0, 
                ("WarpAdvect", (0.0, 0.0, 0.0), "DAdvS"), ("WarpSeed0", (0.0, 0.0, 0.0), "DSeedS0"), ("WarpSeed1", (0.0, 0.0, 0.0), "DSeedS1"),
                ("GiantTune", (4.0, 2.5, 1.0), "TuneV"), ("DeckN0", (0.0, 0.0, 1.0), "N0"), ("DeckE1", (1.0, 0.0, 0.0), "E1"), ("DeckE2", (0.0, 1.0, 0.0), "E2"))
 FLASH_SCALARS = (("WeatherAdvect", 0.0, "Adv"), ("WeatherAdvectPrev", 0.0, "AdvPrev"), ("WeatherBlend", 1.0, "Blend"), ("WeatherStrength", 0.0, "WS"),
-                 ("LightningRate", 0.0, "LRate"), ("LightningScale", 53.0, "LScale"), ("DeckW", 0.05, "W"))
+                 ("LightningRate", 0.0, "LRate"), ("LightningScale", 53.0, "LScale"), ("DeckW", 0.05, "W"),
+                 ("FlashSize", 0.001, "Size"))
 FLASH_VECTORS = (("DeckN0", (0.0, 0.0, 1.0), "N0"), ("DeckE1", (1.0, 0.0, 0.0), "E1"), ("DeckE2", (0.0, 1.0, 0.0), "E2"))
 DECKS_SCALARS = COMMON_SCALARS + (("DeckW", 0.05, "W"), ("DeckBottomCm", 1.0e6, "Zb"), ("DeckTopCm", 9.0e6, "Zt"),
                                   ("DeckDensity", 1.0, "DeckDensity"), ("DeckAlbedo", 0.9, "DeckAlbedo"), ("DeckFade", 0.0, "Fade"),

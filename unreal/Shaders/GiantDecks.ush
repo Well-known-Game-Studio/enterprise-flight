@@ -63,14 +63,52 @@ float3 SlonkDeckMapTexel(float2 UV, Texture3D Vol, SamplerState VolSampler, Text
 	return float3(Dt.W1 + 0.5, Dt.Turb + 0.5, Dt.Fil);
 }
 
-// A texel of the flash map (M_GiantFlashMap) at UV: the storms' lightning at the place under it (SlonkGiantFlash, the
-// map read as the face reads it).
-float3 SlonkFlashMapTexel(float2 UV, float T, Texture2D Map, SamplerState MapSampler, Texture2D MapPrev, SamplerState MapPrevSampler,
-	Texture2D Drift, SamplerState DriftSampler, float Adv, float AdvPrev, float Blend, float WS, float LRate, float LScale, float W,
-	float3 N0, float3 E1, float3 E2)
+// How a flash in the clouds in depth comes and goes as its cell's clock ft runs (0..1 a cycle): a stroke over its first
+// twentieth and a second one just after, each rising and falling smoothly (the shell's and the face's flicker frame by
+// frame, which the cloud renderer, rebuilding three quarters of its pixels from the frames before, shows as a grid).
+float SlonkVolumeFlashOn(float ft)
 {
-	float3 d = SlonkDeckDir(UV, N0, E1, E2, W);
-	return SlonkGiantFlash(d, T, LRate, LScale, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Adv, AdvPrev, Blend, WS).xxx;
+	float a = sin(3.14159265 * saturate(ft / 0.05));
+	float b = sin(3.14159265 * saturate((ft - 0.065) / 0.03));
+	return 0.9 * a * a + 0.6 * b * b;
+}
+
+// The width of the deck map's texel m (0..1 its middle to its edge) out, in the planet's radii, for a map of N texels a
+// side (SlonkDeckUV's r = W (a m + (1 - a) m^2)).
+float SlonkDeckTexel(float m, float W, float N)
+{
+	return W * (SLONK_DECK_A + 2.0 * (1.0 - SLONK_DECK_A) * m) * 2.0 / N;
+}
+
+// The lightning in the clouds in depth at the cloud-frame direction d: the flashes of the shell's (or the face's) cells,
+// LScale to the radius, each at its jittered point and on its own clock, lighting the cloud within Size of it (in the
+// planet's radii; its core a third of that) where Storm (the storm here, 0..1) beats the cell's own draw.
+float SlonkVolumeFlash(float3 d, float T, float LRate, float LScale, float Size, float Storm)
+{
+	float3 p = d * LScale;
+	float3 c0 = floor(p) - 1.0;
+	float k = 1.0 / max(Size * LScale, 1.0e-6);
+	float flash = 0.0;
+	[loop] for (int i = 0; i < 27; i++)
+	{
+		float3 c = c0 + float3(i % 3, (i / 3) % 3, i / 9);
+		uint h = ((uint)(int)c.x * 73856093u) ^ ((uint)(int)c.y * 19349663u) ^ ((uint)(int)c.z * 83492791u);
+		h = (h ^ (h >> 13)) * 0x5bd1e995u; h ^= h >> 15;
+		float3 r = float3(h & 1023u, (h >> 10) & 1023u, (h >> 20) & 1023u) / 1023.0;
+		uint h2 = h * 2654435761u + 0x9E3779B9u; h2 ^= h2 >> 16; h2 *= 0x85EBCA6Bu; h2 ^= h2 >> 13;
+		float u1 = (float)(h2 & 0xffffu) / 65535.0;
+		float u2 = (float)(h2 >> 16) / 65535.0;
+		// (Its distance in Size: the core within a third of it, the cloud about it lit to its edge.)
+		float dd = length(p - (c + r)) * k;
+		[branch] if (dd < 1.0 && u1 < Storm)
+		{
+			float on = SlonkVolumeFlashOn(frac(T * LRate * (0.4 + u2) + u2 * 7.31));
+			float core = saturate(1.0 - dd * dd * 9.0);
+			float halo = saturate(1.0 - dd * dd);
+			flash = max(flash, on * (core * core + 0.8 * halo * halo * halo));
+		}
+	}
+	return flash;
 }
 
 // The map at the cloud-frame direction d as SlonkGiantMapAt reads it, at a coarser mip (Level): a storm's reach
@@ -87,6 +125,22 @@ float4 SlonkGiantMapAtLevel(float3 d, float2 Jit, float Level, Texture2D Map, Sa
 	float4 m = Map.SampleLevel(MapS, uvc, Level);
 	[branch] if (Blend < 1.0) { m = lerp(MapPrev.SampleLevel(MapPrevS, uvp, Level), m, saturate(Blend)); }
 	return m;
+}
+
+// A texel of the flash map (M_GiantFlashMap) at UV: the storms' lightning at the place under it, the face's flashes (its
+// cells and clocks, SlonkGiantFlash's) as the clouds in depth draw them (SlonkVolumeFlash: Size across, never under a
+// texel and a half here, coming and going over a few frames).
+float3 SlonkFlashMapTexel(float2 UV, float T, Texture2D Map, SamplerState MapSampler, Texture2D MapPrev, SamplerState MapPrevSampler,
+	Texture2D Drift, SamplerState DriftSampler, float Adv, float AdvPrev, float Blend, float WS, float LRate, float LScale, float W,
+	float Size, float3 N0, float3 E1, float3 E2)
+{
+	float m = length(UV - 0.5) * 2.0;
+	[branch] if (m > 1.01 || LRate <= 0.0) { return float3(0.0, 0.0, 0.0); }
+	float3 d = SlonkDeckDir(UV, N0, E1, E2, W);
+	// (The face's cells flash where its storms are, a cell's storm at its own point: here, the storm about this place.)
+	float sc = WS * smoothstep(0.05, 0.95, SlonkGiantMapAtLevel(d, float2(0.0, 0.0), 0.0, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Adv, AdvPrev, Blend).a);
+	[branch] if (sc <= 0.0) { return float3(0.0, 0.0, 0.0); }
+	return SlonkVolumeFlash(d, T, LRate, LScale, max(Size, 1.5 * SlonkDeckTexel(m, W, 256.0)), sc * 0.3).xxx;
 }
 
 // How far a view ray from the camera C has run inside a cloud layer between the radii Rb and Rt by the time it reaches P

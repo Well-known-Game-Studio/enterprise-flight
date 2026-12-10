@@ -154,6 +154,10 @@ static TAutoConsoleVariable<float> CVarCloudsMSEccentricity(TEXT("slonk.Clouds.M
 	TEXT("A world's clouds in depth: how much less forward each octave of the multiple scattering scatters (0..1)"));
 static TAutoConsoleVariable<float> CVarCloudsNoiseKm(TEXT("slonk.Clouds.NoiseKm"), 20.f,
 	TEXT("The cloud volume's tile over a world's clouds in depth, km (its puffs a few km across at 20)"));
+static TAutoConsoleVariable<float> CVarCloudsFlashKm(TEXT("slonk.Clouds.FlashKm"), 60.f,
+	TEXT("How far about it a flash of lightning lights a world's clouds in depth, km (never under a texel and a half of the flash map there)"));
+static TAutoConsoleVariable<float> CVarGiantDeckFlashKm(TEXT("slonk.Giant.DeckFlashKm"), 150.f,
+	TEXT("How far about it a flash of lightning lights a giant's decks, km (never under a texel and a half of the flash map there)"));
 static TAutoConsoleVariable<int32> CVarCloudsMapEvery(TEXT("slonk.Clouds.MapEvery"), 2,
 	TEXT("Draw a world's cloud map round the camera every this many frames (1 each frame)"));
 static TAutoConsoleVariable<int32> CVarCloudsDetailMap(TEXT("slonk.Clouds.DetailMap"), 512,
@@ -1973,6 +1977,25 @@ float APlanetBody::GiantDeckTraceKm(double AltitudeKm) const
 	return FMath::Lerp(FMath::Clamp(GiantDeckReachKm(AltitudeKm), 400.f, 6000.f), 400.f, GiantDeckInside(AltitudeKm));
 }
 
+void APlanetBody::EaseNearGlow(float DeltaSeconds, FVector& OutRel, FLinearColor& OutGlow, float& OutReachM)
+{
+	// A flash close by (UPlanetLightningComponent's glow) as the clouds in depth are lit by it: eased in and out over some
+	// 50 ms. The cloud renderer traces a quarter of its pixels a frame and keeps the rest from the frames before, so a
+	// glow over the cloud about the camera that flickers frame by frame showed its tracing pattern as a grid of dots.
+	FVector At = GetActorLocation(); FLinearColor Glow = FLinearColor::Black; float ReachM = 0.f;
+	if (Lightning && Lightning->GetGlow(At, Glow, ReachM))
+	{
+		NearGlowRel = At - GetActorLocation();
+		NearGlowReachM = ReachM;
+	}
+	const float K = 1.f - FMath::Exp(-FMath::Max(DeltaSeconds, 0.f) / 0.05f);
+	NearGlowEased += (Glow - NearGlowEased) * K;
+	if (NearGlowEased.R + NearGlowEased.G + NearGlowEased.B < 1.0e-4f * (Glow.R + Glow.G + Glow.B + 1.f)) { NearGlowEased = FLinearColor::Black; }
+	OutRel = NearGlowRel;
+	OutGlow = NearGlowEased;
+	OutReachM = NearGlowReachM;
+}
+
 void APlanetBody::UpdateGiantDecks()
 {
 	// Only while the layer is drawn over this world (the game mode's hand-over: the shell's fade under 1).
@@ -2051,14 +2074,15 @@ void APlanetBody::UpdateGiantDecks()
 		FMath::Max(CVarGiantDeckCells.GetValueOnGameThread(), 0.f), FMath::Max(CVarGiantDeckShear.GetValueOnGameThread(), 0.f), 0.f));
 	const FVector CamRel = ViewLoc - Centre;
 	GiantDecksMID->SetVectorParameterValue(TEXT("DeckCamera"), FLinearColor((float)CamRel.X, (float)CamRel.Y, (float)CamRel.Z, 0.f));
-	// A flash close by lights the cloud about it (UPlanetLightningComponent's glow, from the planet's centre).
-	FVector GlowAt = Centre; FLinearColor Glow = FLinearColor::Black; float GlowReachM = 0.f;
-	const bool bGlow = Lightning && Lightning->GetGlow(GlowAt, Glow, GlowReachM);
-	const FVector GlowRel = GlowAt - Centre;
+	// A flash close by lights the cloud about it (UPlanetLightningComponent's glow, from the planet's centre), eased over
+	// a few frames (EaseNearGlow); the storms' flashes from the flash map, each lighting slonk.Giant.DeckFlashKm about it.
+	FVector GlowRel; FLinearColor Glow; float GlowReachM = 0.f;
+	EaseNearGlow(World->GetDeltaSeconds(), GlowRel, Glow, GlowReachM);
 	GiantDecksMID->SetVectorParameterValue(TEXT("NearFlashPos"), FLinearColor((float)GlowRel.X, (float)GlowRel.Y, (float)GlowRel.Z, 0.f));
-	GiantDecksMID->SetVectorParameterValue(TEXT("NearFlashLight"), bGlow ? Glow : FLinearColor::Black);
+	GiantDecksMID->SetVectorParameterValue(TEXT("NearFlashLight"), Glow);
 	// (Over some 10 km: a flash lights the cloud about the camera from within the storm.)
 	GiantDecksMID->SetScalarParameterValue(TEXT("NearFlashKm"), FMath::Max(GlowReachM / 1000.f, 2.5f) * 4.f);
+	if (bDraw) { GiantFlashMapMID->SetScalarParameterValue(TEXT("FlashSize"), FMath::Max(CVarGiantDeckFlashKm.GetValueOnGameThread(), 1.f) / FMath::Max(RadiusKm, 1.f)); }
 	// Drawn now, for this frame's march.
 	if (bDraw)
 	{
@@ -2209,27 +2233,33 @@ void APlanetBody::UpdateWorldClouds()
 	// When the maps are drawn: at once wherever the camera has gone a twentieth of the map's reach since they were, or the
 	// reach has changed by a twentieth (after a jump straight up the map drawn for the ground would cover a disc far short
 	// of the shell's); every slonk.Clouds.MapEvery frames while a weather map fades in (over the one before, or the first
-	// coming in from none: the detail map holds its storm by the map's strength); else as the field moves, once it has
-	// been carried half the cloud map's finest texel (the map carried on, or either of the detail's phases: in radians of
-	// the wind's travel times the most a latitude drifts, 4), every slonk.Clouds.MapEvery frames at the most and every 8
-	// at the least. (At the game's usual clock, 60 times, an Earth's field moves some 0.1 km a frame: past half a texel
-	// a few hundred km up, not from a few thousand. Under 200 km the ship holds the clock to real time, and it moves a
-	// few metres.)
-	const double Ang = FMath::Atan(W);
-	const double Facing = FVector::DotProduct(N0, WorldCloudN0Drawn);
-	const bool bJumped = bMade || Facing < FMath::Cos(0.05 * Ang) || FMath::Abs(W - WorldCloudWDrawn) > 0.05f * WorldCloudWDrawn;
+	// coming in from none: the detail map holds its storm by the map's strength); and as the field changes otherwise than
+	// the layer carries it on between drawings (MapCarry, SlonkWorldCarried: the map and the detail's two phases all go
+	// round at the wind's rate), as when a phase is born anew elsewhere, once that is half the cloud map's finest texel
+	// (in radians of the wind's travel times the most a latitude drifts, 4); else every 16 frames (the phases' crossfade,
+	// over hours of the game's clock), and never more often than every slonk.Clouds.MapEvery frames. (Drawn as the field
+	// moved, at the game's usual clock, 60 times, some 0.1 km a frame on an Earth, the maps were drawn every 2 to 4 frames
+	// from a few hundred km up.)
 	float AdvNow = 0.f, BlendNow = 1.f;
 	FLinearColor DAdvNow(0.f, 0.f, 0.f, 0.f);
 	CloudMID->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("WeatherAdvect")), AdvNow);
 	CloudMID->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("WeatherBlend")), BlendNow);
 	CloudMID->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("DetailAdvect")), DAdvNow);
+	const double Ang = FMath::Atan(W);
+	const double Facing = FVector::DotProduct(N0, WorldCloudN0Drawn);
+	// (Also at once where the field has been carried back, a new map come in with its carrying begun again, or carried a
+	// twentieth of the map's reach since the cloud map was drawn: the layer would read the maps from far off.)
+	const double MapGone = (double)AdvNow - (double)WorldCloudMapAdv;
+	const bool bJumped = bMade || Facing < FMath::Cos(0.05 * Ang) || FMath::Abs(W - WorldCloudWDrawn) > 0.05f * WorldCloudWDrawn
+		|| MapGone < 0.0 || MapGone * 4.0 > 0.05 * Ang;
 	const uint64 Every = (uint64)FMath::Max(CVarCloudsMapEvery.GetValueOnGameThread(), 1);
 	const uint64 Since = GFrameCounter >= WorldCloudMapFrame ? GFrameCounter - WorldCloudMapFrame : Every;
-	const double CarriedKm = FMath::Max3(FMath::Abs(AdvNow - WorldCloudAdvDrawn.X), FMath::Abs(DAdvNow.R - WorldCloudAdvDrawn.Y),
-		FMath::Abs(DAdvNow.G - WorldCloudAdvDrawn.Z)) * 4.0 * (double)RadiusKm;
+	const double DetailGone = (double)AdvNow - (double)WorldCloudAdvDrawn.X;
+	const double StrayKm = FMath::Max(FMath::Abs(DAdvNow.R - WorldCloudAdvDrawn.Y - DetailGone), FMath::Abs(DAdvNow.G - WorldCloudAdvDrawn.Z - DetailGone))
+		* 4.0 * (double)RadiusKm;
 	const double HalfTexelKm = 0.5 * 0.08 * (double)W * (double)RadiusKm * 2.0 / (double)Size;
 	const bool bFading = BlendNow < 1.f || (WeatherMap && WeatherStrength < 1.f);
-	const bool bDue = Since >= Every && (bFading || CarriedKm > HalfTexelKm || Since >= FMath::Max<uint64>(Every, 8));
+	const bool bDue = Since >= Every && (bFading || StrayKm > HalfTexelKm || Since >= FMath::Max<uint64>(Every, 16));
 	// (Due with the camera gone at all since, both maps now about where it is: the map's edge, where the layer thins out
 	// to the shell, then stays centred on the camera as the shell's band is, never more than a few frames' travel off.
 	// Due by time alone over a still camera, the detail map this frame and the cloud map, which reads it, the next, so no
@@ -2343,13 +2373,14 @@ void APlanetBody::UpdateWorldClouds()
 		FMath::Max(CVarCloudsCirrus.GetValueOnGameThread(), 0.f), FMath::Max(CVarCloudsNear.GetValueOnGameThread(), 0.f), 0.f));
 	const FVector CamRel = ViewLoc - Centre;
 	L->SetVectorParameterValue(TEXT("DeckCamera"), FLinearColor((float)CamRel.X, (float)CamRel.Y, (float)CamRel.Z, 0.f));
-	// A flash close by lights the cloud about it (UPlanetLightningComponent's glow, from the planet's centre).
-	FVector GlowAt = Centre; FLinearColor Glow = FLinearColor::Black; float GlowReachM = 0.f;
-	const bool bGlow = Lightning && Lightning->GetGlow(GlowAt, Glow, GlowReachM);
-	const FVector GlowRel = GlowAt - Centre;
+	// A flash close by lights the cloud about it (UPlanetLightningComponent's glow, from the planet's centre), eased over
+	// a few frames (EaseNearGlow); the storms' flashes from the flash map, each lighting slonk.Clouds.FlashKm about it.
+	FVector GlowRel; FLinearColor Glow; float GlowReachM = 0.f;
+	EaseNearGlow(World->GetDeltaSeconds(), GlowRel, Glow, GlowReachM);
 	L->SetVectorParameterValue(TEXT("NearFlashPos"), FLinearColor((float)GlowRel.X, (float)GlowRel.Y, (float)GlowRel.Z, 0.f));
-	L->SetVectorParameterValue(TEXT("NearFlashLight"), bGlow ? Glow : FLinearColor::Black);
+	L->SetVectorParameterValue(TEXT("NearFlashLight"), Glow);
 	L->SetScalarParameterValue(TEXT("NearFlashKm"), FMath::Max(GlowReachM / 1000.f, 1.f) * 3.f);
+	if (bDrawFlash) { WorldFlashMapMID->SetScalarParameterValue(TEXT("FlashSize"), FMath::Max(CVarCloudsFlashKm.GetValueOnGameThread(), 1.f) / FMath::Max(RadiusKm, 1.f)); }
 	// Drawn now, for this frame's march: the detail before the cloud map, which reads it.
 	if (bDrawDetail)
 	{
@@ -2357,7 +2388,13 @@ void APlanetBody::UpdateWorldClouds()
 		WorldCloudAdvDrawn = FVector(AdvNow, DAdvNow.R, DAdvNow.G);
 		UKismetRenderingLibrary::DrawMaterialToRenderTarget(this, WorldDetailMap, WorldDetailMapMID);
 	}
-	if (bDrawCloud) { UKismetRenderingLibrary::DrawMaterialToRenderTarget(this, WorldCloudMap, WorldCloudMapMID); }
+	if (bDrawCloud)
+	{
+		WorldCloudMapAdv = AdvNow;
+		UKismetRenderingLibrary::DrawMaterialToRenderTarget(this, WorldCloudMap, WorldCloudMapMID);
+	}
+	// (How far the field has been carried since the cloud map was drawn: the layer reads the maps where they had it.)
+	L->SetScalarParameterValue(TEXT("MapCarry"), FMath::Max(AdvNow - WorldCloudMapAdv, 0.f));
 	if (bDrawFlash)
 	{
 		WorldFlashFrame = GFrameCounter;
