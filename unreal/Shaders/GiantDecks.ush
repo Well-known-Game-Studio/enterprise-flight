@@ -15,6 +15,8 @@
 // frame), out to W of the planet's radius, its texels fine under the camera and coarse at its edge
 // (SlonkDeckUV, SlonkDeckDir).
 
+#pragma once
+
 // The deck map's radius (0..1 its middle to its edge) for a place r of W out: r = a m + (1 - a) m^2, so the texels are
 // a twelfth as wide under the camera as their average and twice as wide at the edge (where all is far off).
 #define SLONK_DECK_A 0.08
@@ -53,6 +55,8 @@ float3 SlonkDeckMapTexel(float2 UV, Texture3D Vol, SamplerState VolSampler, Text
 	#else
 	float3 gdx = float3(0, 0, 0), gdy = float3(0, 0, 0);
 	#endif
+	// (Only the disc the decks read, the map's corners never: a few texels' margin for the bilinear reads at its edge.)
+	[branch] if (length(UV - 0.5) * 2.0 > 1.01) { return float3(0.5, 0.5, 0.0); }
 	float4 dr = Drift.SampleLevel(DriftSampler, float2(0.5, acos(clamp(d.z, -1.0, 1.0)) / 3.14159265359), 0);
 	float drift = ((dr.r * 65280.0 + dr.g * 255.0) / 65535.0 - 0.5) * 8.0;
 	FSlonkGiantDetail Dt = SlonkGiantDetailAt(Vol, VolSampler, d, gdx, gdy, drift, DAdv, DSeed0, DSeed1, DAdvS, DSeedS0, DSeedS1, Rkm, Tune);
@@ -67,6 +71,41 @@ float3 SlonkFlashMapTexel(float2 UV, float T, Texture2D Map, SamplerState MapSam
 {
 	float3 d = SlonkDeckDir(UV, N0, E1, E2, W);
 	return SlonkGiantFlash(d, T, LRate, LScale, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Adv, AdvPrev, Blend, WS).xxx;
+}
+
+// The map at the cloud-frame direction d as SlonkGiantMapAt reads it, at a coarser mip (Level): a storm's reach
+// about its tower, over which its anvil spreads.
+float4 SlonkGiantMapAtLevel(float3 d, float2 Jit, float Level, Texture2D Map, SamplerState MapS, Texture2D MapPrev,
+	SamplerState MapPrevS, Texture2D Drift, SamplerState DriftS, float Adv, float AdvPrev, float Blend)
+{
+	float2 uv0 = float2(atan2(d.y, d.x) / 6.28318530718 + 0.5, acos(clamp(d.z, -1.0, 1.0)) / 3.14159265359);
+	float4 dr = Drift.SampleLevel(DriftS, float2(0.5, uv0.y), 0);
+	float drift = ((dr.r * 65280.0 + dr.g * 255.0) / 65535.0 - 0.5) * 8.0;
+	float2 uvc = float2(uv0.x - drift * Adv / 6.28318530718, uv0.y) + Jit;
+	float2 uvp = float2(uv0.x - drift * AdvPrev / 6.28318530718, uv0.y) + Jit;
+	// (The map before only while it is faded from.)
+	float4 m = Map.SampleLevel(MapS, uvc, Level);
+	[branch] if (Blend < 1.0) { m = lerp(MapPrev.SampleLevel(MapPrevS, uvp, Level), m, saturate(Blend)); }
+	return m;
+}
+
+// How far a view ray from the camera C has run inside a cloud layer between the radii Rb and Rt by the time it reaches P
+// (all from the planet's centre, cm), km: from where it came into the layer (the camera itself, among the clouds), as
+// the cloud renderer counts the distance it marches before it stops (its TracingMaxDistance).
+float SlonkLayerRunKm(float3 C, float3 P, float Rb, float Rt)
+{
+	// (In km: the squares of radii in cm lose too much in floats.)
+	float3 c = C * 1.0e-5;
+	float3 v = P * 1.0e-5 - c;
+	float L = length(v);
+	v /= max(L, 1.0e-6);
+	float rc = length(c), rb = Rb * 1.0e-5, rt = Rt * 1.0e-5;
+	float b = dot(c, v);
+	float t0 = 0.0;
+	// (Over the layer, in at its top; under it, in at its bottom, on the way out of the sphere under it.)
+	[flatten] if (rc > rt) { t0 = -b - sqrt(max(b * b - (rc - rt) * (rc + rt), 0.0)); }
+	else if (rc < rb) { t0 = -b + sqrt(max(b * b - (rc - rb) * (rc + rb), 0.0)); }
+	return max(L - max(t0, 0.0), 0.0);
 }
 
 // A deck's shape across its depth: 0 outside [b, t] (s, b, t in the layer's 0..1), rising over its lowest third and
@@ -99,13 +138,14 @@ float2 SlonkDeckNoise(Texture3D Vol, SamplerState VolS, float3 q, float ang, flo
 // far along a shadow ray it is (0 a view sample); the face's own parameters and the deck map's. Returns the albedo, with
 // the extinction per metre (Ext) and the lightning's light within (Emis).
 float3 SlonkGiantDecksAt(float3 P, float Sh, Texture2D Deck, SamplerState DeckSampler, Texture2D Flash,
-	SamplerState FlashSampler, Texture2D Map, SamplerState MapSampler, Texture2D MapPrev, SamplerState MapPrevSampler,
+	SamplerState FlashSampler, Texture2D RingP, SamplerState RingPSampler, Texture2D Map, SamplerState MapSampler, Texture2D MapPrev, SamplerState MapPrevSampler,
 	Texture2D Drift, SamplerState DriftSampler, Texture3D Vol, SamplerState VolSampler, float Adv, float AdvPrev,
 	float Blend, float Rkm, float Bands, float Seed, float TuneF, float W, float Zb, float Zt, float DeckDensity,
-	float DeckAlbedo, float Fade, float NoiseCm, float LBright0, float DeckLight, float LGain, float NearKm, float3 CX,
-	float3 CY, float3 CZ, float3 DAdv, float3 DSeed0, float3 DSeed1, float3 Belt, float3 Edge, float3 Dark,
-	float3 Dark2, float3 Zone, float3 Cloud, float3 TuneV, float3 LColor, float3 N0, float3 E1, float3 E2,
-	float3 NearPos, float3 NearLight, out float3 Ext, out float3 Emis)
+	float DeckAlbedo, float Fade, float NoiseCm, float LBright0, float DeckLight, float LGain, float NearKm,
+	float TraceKm, float RingIn, float RingOut, float RingOp, float3 CX, float3 CY, float3 CZ, float3 DAdv, float3 DSeed0, float3 DSeed1, float3 Belt, float3 Edge,
+	float3 Dark, float3 Dark2, float3 Zone, float3 Cloud, float3 TuneV, float3 LColor, float3 N0, float3 E1, float3 E2,
+	float3 NearPos, float3 NearLight, float3 DTune, float3 DShape, float3 CamP, float3 SunW, float3 BodyUp, out float3 Ext,
+	out float3 Emis)
 {
 	float4 Tune = float4(TuneV, TuneF);
 	Ext = float3(0.0, 0.0, 0.0);
@@ -115,11 +155,17 @@ float3 SlonkGiantDecksAt(float3 P, float Sh, Texture2D Deck, SamplerState DeckSa
 	[branch] if (s <= 0.0 || s >= 1.0 || Fade <= 0.0) { return float3(0.0, 0.0, 0.0); }
 	float3 dw = P / rr;
 	float3 d = normalize(float3(dot(dw, CX), dot(dw, CY), dot(dw, CZ)));
-	// The face's detail at this place, from the deck map, thinning out to none well inside its edge (a fifth of the
-	// cloud there, seen edge-on near the horizon, still showed where the renderer stops its rays, a staircase at its
-	// quarter resolution): the face beyond.
+	// The face's detail at this place, from the deck map, thinning out from some two fifths of the way to the horizon
+	// to none at four fifths (the map reaching 0.85 of it): the face beyond, so the decks never meet the sky at the limb,
+	// where the cloud renderer's quarter resolution shows as steps.
 	float2 duv = SlonkDeckUV(d, N0, E1, E2, W);
-	float edge = 1.0 - smoothstep(0.3, 0.9, length(duv - 0.5) * 2.0);
+	// (From among the decks, out to the horizon itself: thinned out short of it, the gap between two decks opened onto the
+	// face beyond, a bright line along the horizon. DTune.z: how far among them the camera is.)
+	float edge = 1.0 - smoothstep(lerp(0.65, 0.93, DTune.z), lerp(0.97, 1.0, DTune.z), length(duv - 0.5) * 2.0);
+	// And short of where the renderer stops marching a view ray (TraceKm inside the layer from where the ray came in), so
+	// that the decks thin out into the face beyond it rather than end along a line. (A shadow ray's samples keep their
+	// density: the decks there still shade what is under them.)
+	[branch] if (Sh <= 0.0) { edge *= 1.0 - smoothstep(0.6, 0.97, SlonkLayerRunKm(CamP, P, Rkm * 1.0e5 + Zb, Rkm * 1.0e5 + Zt) / max(TraceKm, 1.0)); }
 	[branch] if (edge <= 0.0) { return float3(0.0, 0.0, 0.0); }
 	float3 dm = Deck.SampleLevel(DeckSampler, duv, 0).rgb;
 	FSlonkGiantDetail D;
@@ -130,15 +176,14 @@ float3 SlonkGiantDecksAt(float3 P, float Sh, Texture2D Deck, SamplerState DeckSa
 	// A sample of a shadow ray (the march toward the sun from a view sample, Sh along it): only how dense the decks are
 	// (their heights, without the colours, the puffs or the light), so the shadows cost little.
 	bool bShadow = Sh > 0.0;
-	float H = 0.0;
-	float3 col = float3(0.0, 0.0, 0.0);
-	[branch] if (bShadow) { H = SlonkGiantDeckHeight(d, mc, D, Bands, Seed); }
-	else { col = SlonkGiantColor(d, mc, mc, D, Bands, Seed, Belt, Edge, Dark, Dark2, Zone, Cloud, Tune, 1.0, H); }
+	// (Its colour, SlonkGiantColor, worked out further on only for a view sample with cloud in it: its height, which the
+	// colour's call gives the same, here.)
+	float H = SlonkGiantDeckHeight(d, mc, D, Bands, Seed);
 	// The puffs and lumps: the cloud volume about this point, carried round with the detail's two phases.
 	float4 dr = Drift.SampleLevel(DriftSampler, float2(0.5, acos(clamp(d.z, -1.0, 1.0)) / 3.14159265359), 0);
 	float drift = ((dr.r * 65280.0 + dr.g * 255.0) / 65535.0 - 0.5) * 8.0;
 	float3 q = d * (rr / NoiseCm);
-	q.z *= 1.5;
+	q.z *= 1.5 + 1.5 * DShape.z;
 	float wt = saturate(DAdv.z);
 	float2 n = float2(0.55, 0.5);
 	[branch] if (!bShadow)
@@ -149,29 +194,102 @@ float3 SlonkGiantDecksAt(float3 P, float Sh, Texture2D Deck, SamplerState DeckSa
 	    // (Two independent noises averaged halfway through a crossfade flatten toward their mean: kept to their contrast.)
 	    n = saturate(0.5 + (n - 0.5) / max(sqrt(wt * wt + (1.0 - wt) * (1.0 - wt)), 0.5));
 	}
+	// Close to the camera, a finer erosion (some 50 m to its texels) so the cloud about the ship is crisp at its edges, in
+	// both the detail's phases as the puffs are (the first alone changed the edges at once as it was born again).
+	float kc = max(sqrt(wt * wt + (1.0 - wt) * (1.0 - wt)), 0.5);
+	[branch] if (!bShadow)
+	{
+		float nearW = 1.0 - smoothstep(3.0e6, 1.2e7, length(P - CamP));
+		[branch] if (nearW > 0.0)
+		{
+			float fine = 0.0;
+			[unroll] for (int ph = 0; ph < 2; ph++)
+			{
+				float wph = ph == 0 ? 1.0 - wt : wt;
+				[branch] if (wph > 0.02)
+				{
+					float ang = -drift * (ph == 0 ? DAdv.x : DAdv.y);
+					float ca = cos(ang), sa = sin(ang);
+					float3 qf = float3(q.x * ca - q.y * sa, q.x * sa + q.y * ca, q.z) * 4.3 + (ph == 0 ? DSeed0 : DSeed1) * 1.3 + 0.71;
+					fine += wph * Vol.SampleLevel(VolSampler, qf, 0).g;
+				}
+			}
+			fine = saturate(0.5 + (fine - 0.5) / kc);
+			n.x = saturate(n.x - nearW * 0.3 * DTune.y * (1.0 - fine));
+		}
+	}
+	// The zones' tops heaped into convection cells a few hundred km across (the volume's coarser Worley, drifting with
+	// the first phase): domes and the troughs between them.
+	// (In both the detail's phases, in the shadows' samples too: the first alone moved every cell at once as it was born
+	// again.)
+	float cells = 0.5;
+	[branch] if (DShape.y > 0.0 && H > 0.5)
+	{
+		float3 qc0 = d * (rr / 3.5e7);
+		float mcell = 0.0;
+		[unroll] for (int ph = 0; ph < 2; ph++)
+		{
+			float wph = ph == 0 ? 1.0 - wt : wt;
+			[branch] if (wph > 0.02)
+			{
+				float ang = -drift * (ph == 0 ? DAdv.x : DAdv.y);
+				float ca = cos(ang), sa = sin(ang);
+				float3 qc = float3(qc0.x * ca - qc0.y * sa, qc0.x * sa + qc0.y * ca, qc0.z * 1.6) + (ph == 0 ? DSeed0 : DSeed1) * 0.7;
+				mcell += wph * Vol.SampleLevel(VolSampler, qc, 0).b;
+			}
+		}
+		cells = saturate(0.5 + (mcell - 0.5) / kc);
+		// (Domed: broad rounded tops and narrow troughs between, some 10 km deep on a Jupiter.)
+		float dome = 1.0 - pow(1.0 - saturate(cells), 2.0);
+		H += DShape.y * 0.12 * (dome - 0.55) * smoothstep(0.5, 0.6, H);
+	}
 	// The face's turbulence in the decks: their tops heaped where it is high and thin where it is low (so from above they
 	// show its swirls, as the face does), the puffs over it.
-	float lump = saturate(n.x * 0.75 + 0.6 * (D.Turb + 0.15));
+	float lump = saturate(n.x * 0.75 * DTune.y + 0.6 * (D.Turb + 0.15) + 0.375 * (1.0 - DTune.y));
 	// The top deck: down from the column's top a sixth of the layer under a zone, a tenth in a belt.
 	float bt = H - lerp(0.10, 0.16, saturate((H - 0.35) / 0.25));
 	float dTop = SlonkDeckShape(s, bt, H + 0.01, lump, 0.55);
 	// Under a zone's top deck, the belts' deck at its own depth.
-	float dMid = smoothstep(0.42, 0.48, bt) * SlonkDeckShape(s, 0.25, 0.40, n.x, 0.5);
+	float mb = 0.25 + 0.05 * D.W1, mt = 0.40 + 0.06 * D.Turb + 0.03 * (n.y - 0.5);
+	float dMid = smoothstep(0.42, 0.48, bt) * SlonkDeckShape(s, mb, mt, saturate(lump + 0.15 * (n.y - 0.5)), 0.6);
 	// The thunderstorms: from the water deck up to their tops, billowing.
 	float st = smoothstep(0.05, 0.95, mc.a);
 	st *= smoothstep(-0.05, 0.35, D.Turb + 0.6 * (st - 0.5));
 	float dSt = st * SlonkDeckShape(s, 0.02, H, n.x, 0.4);
+	// Their anvils: spread at their tops over a storm's wider reach (the map's storms at a coarser mip), flat-topped,
+	// thinning out at their edges.
+	float dAnv = 0.0;
+	// (Gated by the slab an anvil can stand in, not by the storm's own footprint here: gated by that, they ended at its
+	// fine outline, in the weather map's texel squares, and never spread over their reach.)
+	[branch] if (DShape.x > 0.0 && s > 0.77 && s < 0.94)
+	{
+		// (Its reach the storm's at a coarser mip, softened and frayed by the puffs at its edges, so it neither hides a
+		// belt whole nor ends in the steps the cloud renderer's quarter resolution draws a hard edge in.)
+		// (From where the storms are dense over the coarser reach, not wherever there is one: spread over all of it they
+		// veiled a storm-rich belt whole from far off, its towers lost under them.)
+		float sw = smoothstep(0.15, 0.65, SlonkGiantMapAtLevel(d, jit, 3.0, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Adv, AdvPrev, Blend).a);
+		sw *= smoothstep(0.05, 0.6, sw + 0.5 * (n.x - 0.5));
+		float ha = 0.86 + 0.07 * sw;
+		dAnv = 0.6 * DShape.x * sw * SlonkDeckShape(s, ha - 0.08, ha, saturate(lump + 0.2 * sw), 0.5);
+	}
+	// A thin high haze over everything, thicker over the zones, patchy (the softness a far deck is seen through).
+	float dHaze = SlonkDeckShape(s, 0.72, 0.92, 0.5 + 0.5 * n.y, 0.3) * (0.4 + 0.6 * smoothstep(0.5, 0.6, H)) * (0.5 + n.y);
 	// The water deck, deepest: broken, heaped where the storms are.
 	float cover = saturate(0.35 + 0.8 * (n.y - 0.5) + 0.7 * st);
-	float dWat = SlonkDeckShape(s, 0.02, 0.15, n.x * cover + 0.35 * cover, 0.6);
-	float dens = max(max(dTop, dMid), max(dSt, dWat));
-	Ext = (DeckDensity * 0.35e-3 * edge * Fade * (dTop + 0.7 * dMid + 0.8 * dWat + 1.4 * dSt)).xxx;
+	// (Its noise kept to SlonkDeckShape's 0..1: over 1 it gave the deck a floor at every height, a veil over the storms.)
+	float dWat = SlonkDeckShape(s, 0.02, 0.15, saturate(n.x * cover + 0.35 * cover), 0.6);
+	float dens = max(max(max(dTop, dMid), max(dSt, dWat)), max(dAnv, dHaze));
+	Ext = (DeckDensity * 0.35e-3 * edge * Fade * (dTop + 0.7 * dMid + 0.8 * dWat + 1.4 * dSt + 1.1 * dAnv + 0.04 * dHaze)).xxx;
 	[branch] if (dens <= 0.0 || bShadow) { return float3(0.0, 0.0, 0.0); }
+	float Hc = 0.0;
+	float3 col = SlonkGiantColor(d, mc, mc, D, Bands, Seed, Belt, Edge, Dark, Dark2, Zone, Cloud, Tune, 1.0, Hc);
 	// (Each deck under a column takes its colour, the face's, greyer the deeper: seen from above, the decks are the face.)
 	float3 cMid = lerp(col, lerp(Dark * Dark, Belt * Belt, 0.45), 0.5);
 	float3 cWat = lerp(col, float3(0.62, 0.64, 0.66), 0.35) * 0.9;
 	float3 cSt = lerp(Cloud * Cloud, col, 0.3);
-	float3 alb = (dTop * col + dMid * cMid + dWat * cWat + dSt * cSt) / (dTop + dMid + dWat + dSt);
+	float3 cHaze = lerp(col, Zone * Zone, 0.5);
+	float wHaze = 0.04 * dHaze;
+	float3 alb = (dTop * col + dMid * cMid + dWat * cWat + dSt * cSt + dAnv * cSt + wHaze * cHaze) / max(dTop + dMid + dWat + dSt + dAnv + wHaze, 1.0e-4);
 	// A flash close by (the lightning about the camera, UPlanetLightningComponent: NearPos from the planet's centre, its
 	// light NearLight), lighting the cloud about it over NearKm.
 	[branch] if (any(NearLight > 0.0))
@@ -182,14 +300,16 @@ float3 SlonkGiantDecksAt(float3 P, float Sh, Texture2D Deck, SamplerState DeckSa
 		Emis += NearLight * (1.0e-4 * exp(-dot(dn, dn)) * (dTop + dMid + dWat + dSt) * Fade);
 	}
 	// The storms' lightning, deep in the water deck and up through their towers, lighting the cloud it is in.
-	float F = Flash.SampleLevel(FlashSampler, duv, 0).r;
-	[branch] if (F > 0.0 && LBright0 > 0.0)
+	float F = LBright0 > 0.0 ? Flash.SampleLevel(FlashSampler, duv, 0).r : 0.0;
+	[branch] if (F > 0.0)
 	{
 	    float g = exp(-(s - 0.08) * (s - 0.08) / 0.008) + 0.6 * dSt;
 	    Emis += LColor * (LBright0 * DeckLight * LGain * F * g * (dWat + dSt + 0.3 * dMid) * edge * Fade);
 	}
 	// (Paler than the face's colours: scattered over and over through a deck, a tint deepens, and the decks seen from
 	// above came out more orange than the face.)
-	alb = lerp(dot(alb, float3(0.3, 0.59, 0.11)).xxx, alb, 0.55);
+	alb = lerp(dot(alb, float3(0.3, 0.59, 0.11)).xxx, alb, DTune.x);
+	// In the rings' shadow where they cast one (in the world's axes, the planet's radii), as the face is.
+	alb *= SlonkGiantRingShadow(dw, normalize(SunW), normalize(BodyUp), RingIn, RingOut, RingOp, RingP, RingPSampler);
 	return saturate(alb * DeckAlbedo);
 }

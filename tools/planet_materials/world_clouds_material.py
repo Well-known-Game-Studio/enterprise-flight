@@ -1,0 +1,205 @@
+"""Builds an Earth-like world's clouds in depth (unreal/Shaders/WorldClouds.ush over Giant.ush and GiantDecks.ush). Each
+material's Custom node only calls the .ush's function (SlonkWorldCloudMapTexel, SlonkWorldCloudsAt), so the look is tuned
+in the .ush alone (it recompiles in -game); the builder is run again only when the nodes' inputs change.
+
+M_WorldCloudMap: drawn into the cloud map round the camera every few frames (APlanetBody::UpdateWorldClouds): at each
+  texel the cloud shell's clouds at the place under it, as its storm node draws them (the field its opacity comes of, the
+  cirrus and the map's type: SlonkWorldFieldAt), its detail no finer than the texel. The map lies on the plane tangent to
+  the ground under the camera (DeckN0, its east DeckE1, north DeckE2, in the cloud frame), out to DeckW of the planet's
+  radius (SlonkDeckDir). Unlit, opaque.
+M_WorldFlashMap: the shell's lightning on the same map (SlonkWorldFlashMapTexel: its cells, rates and draws), in its R.
+M_WorldClouds: the engine's volumetric cloud layer's material over a world with weather of its own and no face (Volume
+  domain, additive, used with the volumetric cloud): the clouds at each sample as the cloud map lays them out, in depth
+  by their type, the storms' towers, anvils and veils, the cirrus: its albedo (base colour), its extinction per metre
+  (subsurface colour), the light within (emissive: a flash close by, the storms' lightning and glow); its shadows marched toward the sun from each sample, the samples of those marches (CloudSampleAttribute's
+  ShadowSampleDistance over 0) taking only the density.
+
+Parameters shared with the cloud shell (M_PlanetClouds; APlanetBody copies them from it): WeatherMap, WeatherMapPrev,
+WeatherFlow, WeatherFlowPrev, WeatherDrift, WeatherGround, WeatherGroundPrev, WeatherAdvect, WeatherAdvectPrev,
+WeatherBlend, WeatherGroundOn, WeatherStrength, Coverage, CloudDeck, DetailScale, DetailAdvect, DetailSeed0, DetailSeed1,
+CloudColor, StormTint, StormGlow, StormCover, LightningColor, LightningBrightness, LightningRate, LightningScale. Their own:
+CloudMap, CloudFlashMap (textures), CloudsLightGain, DeckN0, DeckE1, DeckE2, DeckW, PlanetCenter, PlanetRadiusKm, CloudX, CloudY,
+CloudZ, LayerBottomCm, LayerTopCm (over the ground), CloudsTopCm (the style's own clouds' top over the layer's bottom),
+CloudsDensity, CloudsAlbedo, CloudsFade, CloudsNoiseCm, CloudsTune, CloudsShape, DeckCamera, NearFlashPos (from the
+planet's centre), NearFlashLight, NearFlashKm, CloudsTraceKm (how far the layer's rays are marched inside it; 0 none),
+and as the shell has them RingInner, RingOuter, RingOpacity, RingProfile and BodyUp (the rings' shadow).
+
+Run with the editor open and no play session:  python tools/planet_materials/world_clouds_material.py [map] [flash] [clouds]
+"""
+import json, os, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ue_mcp"))
+from uemat import *
+
+INCLUDES = ["/Slonk/Giant.ush", "/Slonk/GiantDecks.ush", "/Slonk/WorldClouds.ush"]
+VOLUME = "/Engine/EngineSky/VolumetricClouds/VT_PerlinWorley_Balanced.VT_PerlinWorley_Balanced"
+
+MAP_CODE = r"""
+return SlonkWorldCloudMapTexel(UV, DTex, DTexSampler, Map, MapSampler, Prev, PrevSampler, Flow, FlowSampler, FlowPrev, FlowPrevSampler, Drift, DriftSampler, Ground, GroundSampler, GroundPrev, GroundPrevSampler, Vol, VolSampler, Adv, AdvPrev, Blend, GroundOn, WS, Cov, Deck, DScale, W, Pass, DAdv, DSeed0, DSeed1, N0, E1, E2);
+"""
+
+FLASH_CODE = r"""
+return SlonkWorldFlashMapTexel(UV, T, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Adv, AdvPrev, Blend, WS, LRate, LScale, W, N0, E1, E2);
+"""
+
+CLOUDS_CODE = r"""
+return SlonkWorldCloudsAt(P, Sh, CMap, CMapSampler, DMap, DMapSampler, FMap, FMapSampler, RingP, RingPSampler, Map, MapSampler, MapPrev, MapPrevSampler, Flow, FlowSampler, Drift, DriftSampler, Vol, VolSampler, Adv, AdvPrev, Blend, WS, Rkm, W, Zb, Zt, Zc, Density, Albedo, Fade, NoiseCm, NearKm, TraceKm, SCover, LBright, LGain, RefKm, RingIn, RingOut, RingOp, CX, CY, CZ, DAdv, DSeed0, DSeed1, Cloud, N0, E1, E2, NearPos, NearLight, Tune, Shape, CamP, STint, SGlow, LColor, SunW, AtmoR, AtmoM, AtmoH, BodyUp, Ext, Emis);
+"""
+
+MAYBE_CODE = r"""
+return SlonkWorldCloudsMayBe(P, CMap, CMapSampler, DMap, DMapSampler, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Rkm, W, Zb, Zt, Zc, Fade, Adv, AdvPrev, Blend, WS, CX, CY, CZ, N0, E1, E2, Shape);
+"""
+
+FRAME_VECTORS = (("DeckN0", (0.0, 0.0, 1.0), "N0"), ("DeckE1", (1.0, 0.0, 0.0), "E1"), ("DeckE2", (0.0, 1.0, 0.0), "E2"))
+DETAIL_VECTORS = (("DetailAdvect", (0.0, 0.0, 0.0), "DAdv"), ("DetailSeed0", (0.0, 0.0, 0.0), "DSeed0"), ("DetailSeed1", (0.0, 0.0, 0.0), "DSeed1"))
+MAP_TEXTURES = (("WeatherMap", "Map"), ("WeatherMapPrev", "Prev"), ("WeatherFlow", "Flow"), ("WeatherFlowPrev", "FlowPrev"),
+                ("WeatherDrift", "Drift"), ("WeatherGround", "Ground"), ("WeatherGroundPrev", "GroundPrev"))
+MAP_SCALARS = (("WeatherAdvect", 0.0, "Adv"), ("WeatherAdvectPrev", 0.0, "AdvPrev"), ("WeatherBlend", 1.0, "Blend"),
+               ("WeatherGroundOn", 0.0, "GroundOn"), ("WeatherStrength", 0.0, "WS"), ("Coverage", 0.5, "Cov"),
+               ("CloudDeck", 0.0, "Deck"), ("DetailScale", 25.0, "DScale"), ("DeckW", 0.05, "W"), ("CloudMapPass", 0.0, "Pass"))
+MAP_VECTORS = DETAIL_VECTORS + FRAME_VECTORS
+
+FLASH_TEXTURES = (("WeatherMap", "Map"), ("WeatherMapPrev", "MapPrev"), ("WeatherDrift", "Drift"))
+FLASH_SCALARS = (("WeatherAdvect", 0.0, "Adv"), ("WeatherAdvectPrev", 0.0, "AdvPrev"), ("WeatherBlend", 1.0, "Blend"),
+                 ("WeatherStrength", 0.0, "WS"), ("LightningRate", 0.0, "LRate"), ("LightningScale", 53.0, "LScale"), ("DeckW", 0.05, "W"))
+FLASH_VECTORS = FRAME_VECTORS
+
+CLOUDS_TEXTURES = (("WeatherMap", "Map"), ("WeatherMapPrev", "MapPrev"), ("WeatherFlow", "Flow"), ("WeatherDrift", "Drift"))
+CLOUDS_SCALARS = (("WeatherAdvect", 0.0, "Adv"), ("WeatherAdvectPrev", 0.0, "AdvPrev"), ("WeatherBlend", 1.0, "Blend"),
+                  ("WeatherStrength", 0.0, "WS"), ("PlanetRadiusKm", 6371.0, "Rkm"), ("DeckW", 0.05, "W"),
+                  ("LayerBottomCm", 2.0e5, "Zb"), ("LayerTopCm", 1.4e6, "Zt"), ("CloudsTopCm", 6.0e5, "Zc"),
+                  ("CloudsDensity", 1.0, "Density"), ("CloudsAlbedo", 0.9, "Albedo"), ("CloudsFade", 0.0, "Fade"),
+                  ("CloudsNoiseCm", 2.0e6, "NoiseCm"), ("NearFlashKm", 4.0, "NearKm"), ("CloudsTraceKm", 300.0, "TraceKm"),
+                  ("StormCover", 0.0, "SCover"), ("LightningBrightness", 0.0, "LBright"), ("CloudsLightGain", 1.0, "LGain"),
+                  ("CloudsRefKm", 8.0, "RefKm"), ("RingInner", 0.0, "RingIn"), ("RingOuter", 0.0, "RingOut"),
+                  ("RingOpacity", 0.0, "RingOp"))
+CLOUDS_VECTORS = (("CloudX", (1.0, 0.0, 0.0), "CX"), ("CloudY", (0.0, 1.0, 0.0), "CY"), ("CloudZ", (0.0, 0.0, 1.0), "CZ")) + DETAIL_VECTORS + \
+                 (("CloudColor", (1.0, 1.0, 1.0), "Cloud"),) + FRAME_VECTORS + \
+                 (("NearFlashPos", (0.0, 0.0, 0.0), "NearPos"), ("NearFlashLight", (0.0, 0.0, 0.0), "NearLight"),
+                  ("CloudsTune", (1.0, 1.0, 0.0), "Tune"), ("CloudsShape", (1.0, 1.0, 1.0), "Shape"), ("DeckCamera", (0.0, 0.0, 0.0), "CamP"),
+                  ("StormTint", (1.0, 1.0, 1.0), "STint"), ("StormGlow", (0.0, 0.0, 0.0), "SGlow"), ("LightningColor", (0.75, 0.82, 1.0), "LColor"),
+                  ("CloudsSunDir", (0.0, 0.0, 1.0), "SunW"), ("AtmoRayleigh", (0.0, 0.0, 0.0), "AtmoR"), ("AtmoMie", (0.0, 0.0, 0.0), "AtmoM"),
+                  ("AtmoHeights", (8.0, 2.0, 3.0), "AtmoH"), ("BodyUp", (0.0, 0.0, 1.0), "BodyUp"))
+
+MAYBE_TEXTURES = (("WeatherMap", "Map"), ("WeatherMapPrev", "MapPrev"), ("WeatherDrift", "Drift"))
+MAYBE_SCALARS = (("PlanetRadiusKm", 6371.0, "Rkm"), ("DeckW", 0.05, "W"), ("LayerBottomCm", 2.0e5, "Zb"), ("LayerTopCm", 1.4e6, "Zt"),
+                 ("CloudsTopCm", 6.0e5, "Zc"), ("CloudsFade", 0.0, "Fade"), ("WeatherAdvect", 0.0, "Adv"),
+                 ("WeatherAdvectPrev", 0.0, "AdvPrev"), ("WeatherBlend", 1.0, "Blend"), ("WeatherStrength", 0.0, "WS"))
+MAYBE_VECTORS = (("CloudX", (1.0, 0.0, 0.0), "CX"), ("CloudY", (0.0, 1.0, 0.0), "CY"), ("CloudZ", (0.0, 0.0, 1.0), "CZ")) + FRAME_VECTORS +                 (("CloudsShape", (1.0, 1.0, 1.0), "Shape"),)
+
+INPUTS_MAP_CODE = ["UV", "DTex"] + [x[1] for x in MAP_TEXTURES] + ["Vol"] + [x[2] for x in MAP_SCALARS] + [x[2] for x in MAP_VECTORS]
+INPUTS_FLASH_CODE = ["UV", "T"] + [x[1] for x in FLASH_TEXTURES] + [x[2] for x in FLASH_SCALARS] + [x[2] for x in FLASH_VECTORS]
+INPUTS_MAYBE_CODE = ["P", "CMap", "DMap"] + [x[1] for x in MAYBE_TEXTURES] + [x[2] for x in MAYBE_SCALARS] + [x[2] for x in MAYBE_VECTORS]
+INPUTS_CLOUDS_CODE = ["P", "Sh", "CMap", "DMap", "FMap", "RingP"] + [x[1] for x in CLOUDS_TEXTURES] + ["Vol"] + [x[2] for x in CLOUDS_SCALARS] + [x[2] for x in CLOUDS_VECTORS]
+# (What the offline compile checks of the nodes' code type their inputs by: the scratchpad's harness.)
+TEXTURES = MAP_TEXTURES + FLASH_TEXTURES + CLOUDS_TEXTURES + MAYBE_TEXTURES + (("CloudMap", "CMap"), ("CloudDetailMap", "DMap"), ("CloudFlashMap", "FMap"),
+                                                                  ("CloudDetailMap", "DTex"), ("RingProfile", "RingP"))
+VECTORS = MAP_VECTORS + FLASH_VECTORS + CLOUDS_VECTORS + MAYBE_VECTORS
+
+
+def map_texture():
+    """The WeatherMap parameter's default texture and sampler type on M_GiantFace, so the runtime maps bind alike."""
+    m = M("M_GiantFace")
+    for e in T(MT, "get_expressions", {"material_or_function": m}).get("returnValue", []):
+        if "TextureObjectParameter" not in e.get("refPath", ""):
+            continue
+        p = getp(e, ["ParameterName", "Texture", "SamplerType"])
+        if p.get("ParameterName") == "WeatherMap" and p.get("Texture"):
+            return p["Texture"], p.get("SamplerType")
+    raise SystemExit("M_GiantFace has no WeatherMap parameter to copy the texture and sampler type of")
+
+
+def wire(g, e, scalars, vectors, textures, tex, sampler):
+    for name, pin in textures:
+        g.c(g.node("TextureObjectParameter", {"ParameterName": name, "Texture": tex, "SamplerType": sampler}), e, pin)
+    for name, v, pin in scalars:
+        g.c(g.scalar(name, v), e, pin)
+    for name, rgb, pin in vectors:
+        # (Vectors as float3s: a vector parameter's float4 output is not reliably reachable over the MCP.)
+        g.c(mask(g, g.vec(name, rgb), r=True, gg=True, b=True), e, pin)
+
+
+def rt_param(g, name):
+    """A render target's texture object parameter (its default a black texture; the planet sets the map)."""
+    return g.node("TextureObjectParameter", {"ParameterName": name, "SamplerType": "SAMPLERTYPE_LinearColor"})
+
+
+def build_map(tex, sampler):
+    wipe("M_WorldCloudMap")
+    g = G("M_WorldCloudMap", {"MaterialDomain": "MD_Surface", "ShadingModel": "MSM_Unlit", "BlendMode": "BLEND_Opaque"})
+    e = g.custom(MAP_CODE, INPUTS_MAP_CODE, "CMOT_Float3", "world cloud map", includes=INCLUDES)
+    g.c(mask(g, g.texcoord(0), r=True, gg=True), e, "UV")
+    # (The detail map drawn first, read by the cloud map's pass: unset on the detail map's own instance, which never reads it.)
+    g.c(rt_param(g, "CloudDetailMap"), e, "DTex")
+    g.c(g.node("TextureObject", {"Texture": {"refPath": VOLUME}}), e, "Vol")
+    wire(g, e, MAP_SCALARS, MAP_VECTORS, MAP_TEXTURES, tex, sampler)
+    g.out(e, "MP_EmissiveColor")
+    g.finish()
+
+
+def build_flash(tex, sampler):
+    wipe("M_WorldFlashMap")
+    g = G("M_WorldFlashMap", {"MaterialDomain": "MD_Surface", "ShadingModel": "MSM_Unlit", "BlendMode": "BLEND_Opaque"})
+    e = g.custom(FLASH_CODE, INPUTS_FLASH_CODE, "CMOT_Float3", "world flash map", includes=INCLUDES)
+    g.c(mask(g, g.texcoord(0), r=True, gg=True), e, "UV")
+    g.c(g.node("Time"), e, "T")
+    wire(g, e, FLASH_SCALARS, FLASH_VECTORS, FLASH_TEXTURES, tex, sampler)
+    g.out(e, "MP_EmissiveColor")
+    g.finish()
+
+
+def build_clouds(tex, sampler):
+    wipe("M_WorldClouds")
+    g = G("M_WorldClouds", {"MaterialDomain": "MD_Volume", "BlendMode": "BLEND_Additive", "ShadingModel": "MSM_DefaultLit", "bUsedWithVolumetricCloud": True})
+    e = g.custom(CLOUDS_CODE, INPUTS_CLOUDS_CODE, "CMOT_Float3", "world clouds", extra_outputs=(("Ext", "CMOT_Float3"), ("Emis", "CMOT_Float3")), includes=INCLUDES)
+    pos = g.sub(g.node("WorldPosition"), mask(g, g.vec("PlanetCenter", (0.0, 0.0, 0.0)), r=True, gg=True, b=True))
+    cmap = rt_param(g, "CloudMap")
+    dmap = rt_param(g, "CloudDetailMap")
+    g.c(pos, e, "P")
+    g.c(g.node("CloudSampleAttribute"), e, "Sh", "ShadowSampleDistance")
+    g.c(cmap, e, "CMap")
+    g.c(dmap, e, "DMap")
+    g.c(rt_param(g, "CloudFlashMap"), e, "FMap")
+    # (The rings' profile, as the shell has it: their shadow on the clouds.)
+    g.c(g.node("TextureObjectParameter", {"ParameterName": "RingProfile", "Texture": tex, "SamplerType": sampler}), e, "RingP")
+    g.c(g.node("TextureObject", {"Texture": {"refPath": VOLUME}}), e, "Vol")
+    wire(g, e, CLOUDS_SCALARS, CLOUDS_VECTORS, CLOUDS_TEXTURES, tex, sampler)
+    g.out(e, "MP_BaseColor")
+    g.out(e, "MP_SubsurfaceColor", "Ext")
+    g.out(e, "MP_EmissiveColor", "Emis")
+    # Phase: a cloud's strong forward lobe with some back (CloudsPhase: G, G2, their blend); the multiple scattering's
+    # octaves (CloudsScatter: contribution, occlusion, eccentricity), so a heap's sunlit side is bright and its inside
+    # lit; shadows marched toward the sun from each sample. (As parameters, tuned live: APlanetBody sets them.)
+    vo = g.node("VolumetricAdvancedMaterialOutput", {"ConstPhaseG": 0.7, "ConstPhaseG2": -0.25, "ConstPhaseBlend": 0.3,
+                                                     "MultiScatteringApproximationOctaveCount": 3, "ConstMultiScatteringContribution": 0.7,
+                                                     "ConstMultiScatteringOcclusion": 0.4, "ConstMultiScatteringEccentricity": 0.6,
+                                                     "bRayMarchVolumeShadow": True, "bGroundContribution": False})
+    ph = g.vec("CloudsPhase", (0.7, -0.25, 0.3))
+    ms = g.vec("CloudsScatter", (0.7, 0.4, 0.6))
+    g.c(mask(g, ph, r=True), vo, "PhaseG")
+    g.c(mask(g, ph, gg=True), vo, "PhaseG2")
+    g.c(mask(g, ph, b=True), vo, "PhaseBlend")
+    g.c(mask(g, ms, r=True), vo, "MultiScatteringContribution")
+    g.c(mask(g, ms, gg=True), vo, "MultiScatteringOcclusion")
+    g.c(mask(g, ms, b=True), vo, "MultiScatteringEccentricity")
+    # Where there may be cloud at all (its conservative density): the cloud renderer skips the rest of a sample where
+    # there can be none, the empty air over the clouds most of all, seen from high up.
+    mb = g.custom(MAYBE_CODE, INPUTS_MAYBE_CODE, "CMOT_Float1", "world clouds may be", includes=INCLUDES)
+    g.c(pos, mb, "P")
+    g.c(cmap, mb, "CMap")
+    g.c(dmap, mb, "DMap")
+    wire(g, mb, MAYBE_SCALARS, MAYBE_VECTORS, MAYBE_TEXTURES, tex, sampler)
+    g.c(mb, vo, "ConservativeDensity")
+    g.finish()
+
+
+def build(only=None):
+    tex, sampler = map_texture()
+    print("  map texture", tex, sampler)
+    for name, fn in (("map", build_map), ("flash", build_flash), ("clouds", build_clouds)):
+        if only is None or name in only:
+            fn(tex, sampler)
+
+
+if __name__ == "__main__":
+    # (python world_clouds_material.py [map] [flash] [clouds]: those only; all three with none named.)
+    build(sys.argv[1:] or None)

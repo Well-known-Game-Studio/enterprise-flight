@@ -371,6 +371,11 @@ namespace SlonkWeather
 	 *  (APlanetBody::GetWeatherStrength): at 0 the style's own even sky. The numbers are the material's node graph's:
 	 *  change them together. */
 	float CoverOf(float Masses, float Cells, float Coverage, float Deck, float WeatherIn);
+	/** The same cover as the cloud shell lays its clouds out (cloud_storms.py's storm node, which a world's clouds in
+	 *  depth follow: WorldClouds.ush's SlonkWorldFieldAt), the map at full strength: its field, the masses' and the cells'
+	 *  smoothsteps about the Coverage weighted 0.75 and 0.25 with the deck's 0.35 over them (its detail's streaks, about
+	 *  0, left out), read as cover over the field's 0.43 to 0.64. Change them together. */
+	float ShellCoverOf(float Masses, float Cells, float Coverage, float Deck);
 	/** Where the sun's light on its way to a place crosses a shell of LayerRadiusCm about the planet's middle (the
 	 *  middle of the cloud layer), both from that middle: the place itself if it is at or over the shell or no sun is
 	 *  given. OutSunUp is how high the sun stands there, the cosine of its angle from the zenith (1 with no sun given). */

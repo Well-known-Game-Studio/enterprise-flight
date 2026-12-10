@@ -41,7 +41,7 @@ PINS = [("Base", "float3"), ("Op", "float"), ("A", "float"), ("WS", "float"), ("
         ("Dbg", "float4"), ("DbgOn", "float"), ("DbgBright", "float"),
         ("Prev", "Texture2D"), ("FlowPrev", "Texture2D"), ("DriftT", "Texture2D"), ("AdvPrev", "float"), ("Blend", "float"),
         ("DAdv", "float3"), ("DSeed0", "float3"), ("DSeed1", "float3"),
-        ("Ground", "Texture2D"), ("GroundPrev", "Texture2D"), ("Adv", "float"), ("GroundOn", "float")]
+        ("Ground", "Texture2D"), ("GroundPrev", "Texture2D"), ("Adv", "float"), ("GroundOn", "float"), ("OpScale", "float")]
 
 # The WeatherUV node's code (its inputs D, Drift, Adv): the map's UV at a direction, carried back along its latitude
 # by the drift there for Adv radians of the wind's travel (what is here now was there when the map was made).
@@ -155,12 +155,15 @@ float field = mass * 0.75 + cell * 0.25 + (detail - 0.5) * 0.9 + Deck * 0.35;
 float cloudF = smoothstep(0.43, 0.64, field);
 float cir = saturate(Flow.a * smoothstep(0.42, 0.62, ci) * 0.55) * CirrusOn;
 float fsIn = saturate(FS);
-Op = lerp(Op, saturate(max(cloudF, cir)) * OpBase, fsIn);
+// (OpScale: up to 1 / 0.85 as a world's own clouds in depth take over, which are opaque where the shell is at its
+// fullest: so the shell beyond them is too, and nothing brightens across the hand-over.)
+Op = lerp(Op, saturate(saturate(max(cloudF, cir)) * OpBase * OpScale), fsIn);
 Base *= lerp(1.0, 0.8 + 0.25 * detail + 0.15 * cir, fsIn);
-// The storm here (the map's alpha), faded in with the map; how much of the shell shows (its fade with the volumetric
-// layer close in, 1 at full: CloudOpacity is that times the shell's own opacity, which is less on a giant).
+// The storm here (the map's alpha), faded in with the map; how much of the shell shows: its fade with the volumetric
+// layer close in (1 at full: CloudOpacity is that times the shell's own opacity, which is less on a giant), or beyond the
+// layer's reach, where the shell's clouds are drawn whatever the height (OpBase, at most 0.85): the storms with them.
 float s = saturate(A) * WS;
-float fade = saturate(ShellFade);
+float fade = max(saturate(ShellFade), saturate(OpBase / 0.85));
 // The clouds tinted wherever the storm is (fully from a sixth of it, so its thin edges are not a paler rim), and the
 // ground hidden under it as far as the storm covers.
 float3 col = lerp(Base, Base * Tint, saturate(s * 6.0));
@@ -211,7 +214,7 @@ PARAMS = [  # (name, kind, default)
     ("CirrusOn", "scalar", 1.0), ("DebugView", "scalar", 0.0), ("DebugBrightness", "scalar", 10.0), ("ShellFade", "scalar", 1.0),
     ("WeatherAdvect", "scalar", 0.0), ("WeatherAdvectPrev", "scalar", 0.0), ("WeatherBlend", "scalar", 1.0),
     ("DetailAdvect", "vec", (0.0, 0.0, 0.0)), ("DetailSeed0", "vec", (0.0, 0.0, 0.0)), ("DetailSeed1", "vec", (0.0, 0.0, 0.0)),
-    ("WeatherGroundOn", "scalar", 0.0)]
+    ("WeatherGroundOn", "scalar", 0.0), ("ShellOpacityScale", "scalar", 1.0)]
 # Texture objects of the maps, each with the WeatherMap sampler's default texture and sampler type.
 TEXOBJ = ["WeatherMapPrev", "WeatherFlowPrev", "WeatherDrift", "WeatherGround", "WeatherGroundPrev"]
 # The detail's volume: the engine's own cloud noise (Perlin-Worley, tiling).
@@ -398,7 +401,7 @@ def run():
              "AdvPrev": (pnodes["WeatherAdvectPrev"], ""), "Blend": (pnodes["WeatherBlend"], ""), "DAdv": (pnodes["DetailAdvect"], ""),
              "DSeed0": (pnodes["DetailSeed0"], ""), "DSeed1": (pnodes["DetailSeed1"], ""),
              "Ground": (pnodes["WeatherGround"], ""), "GroundPrev": (pnodes["WeatherGroundPrev"], ""), "Adv": (pnodes["WeatherAdvect"], ""),
-             "GroundOn": (pnodes["WeatherGroundOn"], "")}
+             "GroundOn": (pnodes["WeatherGroundOn"], ""), "OpScale": (pnodes["ShellOpacityScale"], "")}
     for pin, src in wires.items():
         conn(src[0], src[1], cu, pin)
     T(MT + "connect_to_output", {"expression": cu, "output_name": "", "material_property": "MP_EmissiveColor"})

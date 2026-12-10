@@ -83,6 +83,11 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/Paths.h"
 
+// How many stops the ship's camera opens up by among a giant's decks (0 none): its exposure is locked for the bright
+// worlds seen from orbit, where a giant's face gives back what its cloud tops do, and inside the decks it was a murk.
+static TAutoConsoleVariable<float> CVarGiantDeckAdapt(TEXT("slonk.Giant.DeckAdapt"), 1.3f,
+	TEXT("How many stops the ship's camera opens up by among a giant's decks, from their tops down (0 none)"));
+
 AStarshipPawn::AStarshipPawn()
 {
 	PrimaryActorTick.bCanEverTick = true;
@@ -1044,8 +1049,17 @@ void AStarshipPawn::ApplyExposure()
 	const bool bLock = LockedExposureEV > -100.f;
 	S.bOverride_AutoExposureMinBrightness = bLock;
 	S.bOverride_AutoExposureMaxBrightness = bLock;
-	S.AutoExposureMinBrightness = LockedExposureEV;
-	S.AutoExposureMaxBrightness = LockedExposureEV;
+	// (Among a giant's decks, opened up as an eye would be: by DeckAdapt stops from their tops down over their top tenth.)
+	float Adapt = 0.f;
+	if (const APlanetBody* Giant = Movement ? Cast<APlanetBody>(Movement->GroundBody.Get()) : nullptr; Giant && Giant->IsGiant() && Giant->GetGiantDecksMaterial())
+	{
+		float BottomKm = 0.f, TopKm = 0.f;
+		Giant->GiantDeckSpanKm(BottomKm, TopKm);
+		const float Depth = (float)((Movement->AltitudeAGLCm / 1.0e5 - BottomKm) / FMath::Max(TopKm - BottomKm, 1.f));
+		Adapt = FMath::Max(CVarGiantDeckAdapt.GetValueOnGameThread(), 0.f) * (1.f - FMath::SmoothStep(0.9f, 1.1f, Depth));
+	}
+	S.AutoExposureMinBrightness = LockedExposureEV - Adapt;
+	S.AutoExposureMaxBrightness = LockedExposureEV - Adapt;
 }
 
 void AStarshipPawn::ApplyHullWindows(float Scale, const FQuat& Rot, const FVector& RelLoc)

@@ -214,13 +214,29 @@ private:
 	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> CloudMID;
 	TWeakObjectPtr<class APlanetBody> CloudStyledPlanet;
 	float CloudViewSamples = 0.6f;
-	/** Whether the layer was last laid out for a giant's decks (their own material and span), and the sun's cloud shadow
-	 *  map's reach it was last given, km. */
-	bool bCloudStyledDecks = false;
+	/** Which of our own materials the layer was last laid out for (a giant's decks, a world's clouds: their own spans;
+	 *  none the engine's), and the sun's cloud shadow map's reach it was last given, km. */
+	TWeakObjectPtr<class UMaterialInterface> CloudStyledOurs;
 	float CloudShadowExtentSet = 150.f;
-	TWeakObjectPtr<class UTexture2D> CloudWeatherSet;
-	TWeakObjectPtr<class UTexture2D> CloudDriftSet;
-	TWeakObjectPtr<class UTexture2D> CloudGroundSet;
+	/** How far the layer marches a view ray inside it, as it was last set, km (a giant's decks: further the higher). */
+	float CloudTraceSet = -1.f;
+	/** The light's scale for what it scatters in clouds, as last set (our own clouds on an Earth: brighter). */
+	float CloudLumScaleSet = 1.f;
+	/** Among a giant's decks, how much of the sun's cloud shadow the camera takes, eased (negative: none yet), and over
+	 *  which giant. */
+	float GiantShadowEased = -1.f;
+	TWeakObjectPtr<class APlanetBody> GiantShadowPlanet;
+	/** The weather's textures bound on the engine's cloud material, as last set; the material's own, bound in their place
+	 *  where the world has none or the sky is another's (setting none keeps what an instance holds: the last world's maps
+	 *  were kept from being freed after it dropped them). */
+	TWeakObjectPtr<class UTexture> CloudWeatherSet;
+	TWeakObjectPtr<class UTexture> CloudDriftSet;
+	TWeakObjectPtr<class UTexture> CloudGroundSet;
+	UPROPERTY(Transient) TObjectPtr<class UTexture> CloudPatternDefault;
+	UPROPERTY(Transient) TObjectPtr<class UTexture> CloudDriftDefault;
+	UPROPERTY(Transient) TObjectPtr<class UTexture> CloudGroundDefault;
+	/** Binds the weather's textures on the engine's cloud material, each changed only (a null, the material's own). */
+	void SetCloudWeatherTextures(class UTexture* Weather, class UTexture* Drift, class UTexture* Ground);
 	UPROPERTY() TObjectPtr<class APlanetBody> AtmospherePlanet;
 	void SpawnTestTargets();
 };
