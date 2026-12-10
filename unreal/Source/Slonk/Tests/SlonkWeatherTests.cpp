@@ -137,6 +137,62 @@ bool FSlonkWeatherCoverTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWeatherShellCoverTest, "Slonk.Weather.ShellCover", SLONK_TEST_FLAGS)
+bool FSlonkWeatherShellCoverTest::RunTest(const FString& Parameters)
+{
+	// The cover over a place as the cloud shell lays its clouds out, which a world's own clouds in depth follow (the
+	// ground's shade and what falls on it read it once they are drawn): none in the clear air between the masses, all of
+	// the sky inside a mass's cells; never less with more masses, cells, coverage or deck. Over a whole map the mean
+	// cover rises with the style's coverage, never all or nothing, and at an Earth's coverage it is about the engine
+	// layer's (CoverOf), so the shade and the rain do not jump as our clouds take over.
+	using namespace SlonkWeatherTestHelpers;
+	TestEqual(TEXT("clear air between the masses"), SlonkWeather::ShellCoverOf(0.f, 0.f, 0.45f, 0.f), 0.f);
+	TestEqual(TEXT("all of the sky inside a mass's cells"), SlonkWeather::ShellCoverOf(1.f, 1.f, 0.45f, 0.f), 1.f);
+	int32 Falls = 0;
+	for (int32 i = 0; i <= 20; ++i)
+	{
+		for (int32 j = 0; j <= 20; ++j)
+		{
+			const float M = i / 20.f, C = j / 20.f;
+			const float Here = SlonkWeather::ShellCoverOf(M, C, 0.45f, 0.2f);
+			Falls += Here < 0.f || Here > 1.f ? 1 : 0;
+			Falls += SlonkWeather::ShellCoverOf(FMath::Min(M + 0.05f, 1.f), C, 0.45f, 0.2f) < Here ? 1 : 0;
+			Falls += SlonkWeather::ShellCoverOf(M, FMath::Min(C + 0.05f, 1.f), 0.45f, 0.2f) < Here ? 1 : 0;
+			Falls += SlonkWeather::ShellCoverOf(M, C, 0.55f, 0.2f) < Here ? 1 : 0;
+			Falls += SlonkWeather::ShellCoverOf(M, C, 0.45f, 0.6f) < Here ? 1 : 0;
+		}
+	}
+	TestEqual(TEXT("never less with more masses, cells, coverage or deck, and always a share of the sky"), Falls, 0);
+	const int32 W = 256, H = 128;
+	TArray<FColor> Map;
+	WeatherMapForTest(Map, W, H, FVector(3.1, 7.7, 1.3));
+	double Means[3] = {}, Engine = 0.0;
+	const float Coverages[3] = { 0.2f, 0.45f, 0.7f };
+	for (int32 k = 0; k < 3; ++k)
+	{
+		double Sum = 0.0, SumEngine = 0.0, Weight = 0.0;
+		for (int32 Row = 0; Row < H; ++Row)
+		{
+			const double Wt = FMath::Cos((0.5 - (Row + 0.5) / H) * UE_DOUBLE_PI);
+			for (int32 Col = 0; Col < W; ++Col)
+			{
+				const FColor& Px = Map[Row * W + Col];
+				Sum += Wt * SlonkWeather::ShellCoverOf(Px.R / 255.f, Px.G / 255.f, Coverages[k], 0.f);
+				SumEngine += Wt * SlonkWeather::CoverOf(Px.R / 255.f, Px.G / 255.f, Coverages[k], 0.f, 1.f);
+				Weight += Wt;
+			}
+		}
+		Means[k] = Sum / Weight;
+		if (k == 1) { Engine = SumEngine / Weight; }
+	}
+	AddInfo(FString::Printf(TEXT("the mean cover over a map as the shell lays it out: %.2f at a coverage of 0.2, %.2f at 0.45 (the engine layer's %.2f), %.2f at 0.7"),
+		Means[0], Means[1], Engine, Means[2]));
+	TestTrue(TEXT("over a whole map the mean cover rises with the style's coverage, and is never all or nothing"),
+		Means[0] > 0.01 && Means[0] < Means[1] && Means[1] < Means[2] && Means[2] < 0.99);
+	TestTrue(TEXT("at an Earth's coverage about the engine layer's"), FMath::Abs(Means[1] - Engine) < 0.2);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWeatherCirculationTest, "Slonk.Weather.Circulation", SLONK_TEST_FLAGS)
 bool FSlonkWeatherCirculationTest::RunTest(const FString& Parameters)
 {

@@ -20,7 +20,8 @@ DetailSeed1, GiantTune, GiantFilaments, GiantBelt, GiantEdge, GiantDark, GiantDa
 LightningRate, LightningScale, LightningBrightness. Their own: DeckMap, FlashMap (textures), DeckN0, DeckE1, DeckE2, DeckW,
 DeckMapMinKm, PlanetCenter, DeckBottomCm, DeckTopCm (over the deck's datum), DeckDensity, DeckFade, DeckAlbedo,
 DeckNoiseCm, DeckLight, DeckLightGain, NearFlashPos (from the planet's centre), NearFlashLight, NearFlashKm, DeckTune,
-DeckShape, DeckCamera (from the planet's centre), DeckTraceKm (how far the layer's rays are marched inside it).
+DeckShape, DeckCamera (from the planet's centre), DeckTraceKm (how far the layer's rays are marched inside it); and as the
+face has them, RingInner, RingOuter, RingOpacity, RingProfile, SunDirection and BodyUp (the rings' shadow).
 
 Run with the editor open and no play session:  python tools/planet_materials/giant_decks_material.py [map] [flash] [decks]
 """
@@ -40,7 +41,7 @@ return SlonkFlashMapTexel(UV, T, Map, MapSampler, MapPrev, MapPrevSampler, Drift
 """
 
 DECKS_CODE = r"""
-return SlonkGiantDecksAt(P, Sh, Deck, DeckSampler, Flash, FlashSampler, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Vol, VolSampler, Adv, AdvPrev, Blend, Rkm, Bands, Seed, TuneF, W, Zb, Zt, DeckDensity, DeckAlbedo, Fade, NoiseCm, LBright0, DeckLight, LGain, NearKm, TraceKm, CX, CY, CZ, DAdv, DSeed0, DSeed1, Belt, Edge, Dark, Dark2, Zone, Cloud, TuneV, LColor, N0, E1, E2, NearPos, NearLight, DTune, DShape, CamP, Ext, Emis);
+return SlonkGiantDecksAt(P, Sh, Deck, DeckSampler, Flash, FlashSampler, RingP, RingPSampler, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Vol, VolSampler, Adv, AdvPrev, Blend, Rkm, Bands, Seed, TuneF, W, Zb, Zt, DeckDensity, DeckAlbedo, Fade, NoiseCm, LBright0, DeckLight, LGain, NearKm, TraceKm, RingIn, RingOut, RingOp, CX, CY, CZ, DAdv, DSeed0, DSeed1, Belt, Edge, Dark, Dark2, Zone, Cloud, TuneV, LColor, N0, E1, E2, NearPos, NearLight, DTune, DShape, CamP, SunW, BodyUp, Ext, Emis);
 """
 
 COMMON_SCALARS = (("WeatherAdvect", 0.0, "Adv"), ("WeatherAdvectPrev", 0.0, "AdvPrev"), ("WeatherBlend", 1.0, "Blend"),
@@ -64,15 +65,17 @@ DECKS_SCALARS = COMMON_SCALARS + (("DeckW", 0.05, "W"), ("DeckBottomCm", 1.0e6, 
                                   ("DeckDensity", 1.0, "DeckDensity"), ("DeckAlbedo", 0.9, "DeckAlbedo"), ("DeckFade", 0.0, "Fade"),
                                   ("DeckNoiseCm", 3.0e6, "NoiseCm"), ("LightningBrightness", 0.0, "LBright0"), ("DeckLight", 1.0, "DeckLight"),
                                   ("DeckLightGain", 0.002, "LGain"), ("NearFlashKm", 4.0, "NearKm"),
-                                  ("DeckTraceKm", 400.0, "TraceKm"))
+                                  ("DeckTraceKm", 400.0, "TraceKm"), ("RingInner", 0.0, "RingIn"), ("RingOuter", 0.0, "RingOut"),
+                                  ("RingOpacity", 0.0, "RingOp"))
 DECKS_VECTORS = COMMON_VECTORS + (("NearFlashPos", (0.0, 0.0, 0.0), "NearPos"), ("NearFlashLight", (0.0, 0.0, 0.0), "NearLight"),
                                   ("DeckTune", (0.55, 1.0, 1.0), "DTune"), ("DeckShape", (1.0, 1.0, 1.0), "DShape"),
-                                  ("DeckCamera", (0.0, 0.0, 0.0), "CamP"))
+                                  ("DeckCamera", (0.0, 0.0, 0.0), "CamP"), ("SunDirection", (0.0, 0.0, 1.0), "SunW"),
+                                  ("BodyUp", (0.0, 0.0, 1.0), "BodyUp"))
 
 INPUTS_MAP_CODE = ["UV", "Vol", "Drift"] + [x[2] for x in MAP_SCALARS] + [x[2] for x in MAP_VECTORS]
 INPUTS_FLASH_CODE = ["UV", "T", "Map", "MapPrev", "Drift"] + [x[2] for x in FLASH_SCALARS] + [x[2] for x in FLASH_VECTORS]
-INPUTS_DECKS_CODE = ["P", "Sh", "Deck", "Flash", "Map", "MapPrev", "Drift", "Vol"] + [x[2] for x in DECKS_SCALARS] + [x[2] for x in DECKS_VECTORS]
-TEXTURES = (("WeatherMap", "Map"), ("WeatherMapPrev", "MapPrev"), ("WeatherDrift", "Drift"))
+INPUTS_DECKS_CODE = ["P", "Sh", "Deck", "Flash", "RingP", "Map", "MapPrev", "Drift", "Vol"] + [x[2] for x in DECKS_SCALARS] + [x[2] for x in DECKS_VECTORS]
+TEXTURES = (("WeatherMap", "Map"), ("WeatherMapPrev", "MapPrev"), ("WeatherDrift", "Drift"), ("RingProfile", "RingP"))
 # (Every vector the materials take: what the offline compile checks of the nodes' code type their inputs by.)
 VECTORS = COMMON_VECTORS + MAP_VECTORS + FLASH_VECTORS
 

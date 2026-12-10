@@ -31,7 +31,7 @@ static TAutoConsoleVariable<float> CVarGiantDeckFadeKm(TEXT("slonk.Giant.DeckFad
 // high up.
 static TAutoConsoleVariable<float> CVarCloudsRangeKm(TEXT("slonk.Clouds.RangeKm"), 2500.f,
 	TEXT("How high over a world its clouds in depth (slonk.Clouds.Ours) are drawn at full density, km (the engine's layer starts at VolumetricCloudRangeKm)"));
-static TAutoConsoleVariable<float> CVarCloudsLightScale(TEXT("slonk.Clouds.LightScale"), 1.5f,
+static TAutoConsoleVariable<float> CVarCloudsLightScale(TEXT("slonk.Clouds.LightScale"), 1.93f,
 	TEXT("How much brighter the sun lights a world's clouds in depth than the engine's scattering has it (the light's cloud scattered luminance scale while they are drawn: its multiple scattering is an approximation, and the shell they hand over to is lit brighter)"));
 static TAutoConsoleVariable<float> CVarCloudsFadeKm(TEXT("slonk.Clouds.FadeKm"), 1500.f,
 	TEXT("The band over slonk.Clouds.RangeKm where a world's clouds in depth thin out to its cloud shell, km"));
@@ -561,12 +561,20 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			ShadowFade = GiantShadowEased;
 		}
 		else { GiantShadowEased = -1.f; }
-		const float Strength = CloudShadowStrength * ShadowFade;
+		// (Set in steps, each re-registering the light: of 0.02, of 0.05 while a giant's shadow eases, which moves it every
+		// frame; but always onto either end, so it is never left a step short of none, its shadow map still drawn, nor of
+		// all of it.)
+		float Strength = CloudShadowStrength * ShadowFade;
+		if (Strength < 0.02f) { Strength = 0.f; }
+		else if (Strength > CloudShadowStrength - 0.02f) { Strength = CloudShadowStrength; }
+		const float Step = GiantShadowEased >= 0.f ? 0.05f : 0.02f;
 		for (TActorIterator<ADirectionalLight> It(World); It; ++It)
 		{
 			if (UDirectionalLightComponent* LightComp = Cast<UDirectionalLightComponent>(It->GetLightComponent()))
 			{
-				if (!FMath::IsNearlyEqual(LightComp->CloudShadowStrength, Strength, 0.02f))
+				const float Had = LightComp->CloudShadowStrength;
+				const bool bEnd = Had != Strength && (Strength == 0.f || Strength == CloudShadowStrength);
+				if (bEnd || FMath::Abs(Had - Strength) > Step)
 				{
 					LightComp->CloudShadowStrength = Strength;
 					LightComp->MarkRenderStateDirty();
@@ -677,7 +685,7 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			CloudMID->SetVectorParameterValue(TEXT("ZoneColor"), S.MountainColor);
 			CloudMID->SetVectorParameterValue(TEXT("BeltColor"), S.OceanColor);
 			// Beyond the layer's reach the shell covers the rest of the disc (on a giant the horizon is thousands of km off).
-			// (Beyond where our own clouds start to thin out, toward the horizon: APlanetBody::WorldCloudShellFromKm.)
+			// (Beyond where our own clouds start to thin out, toward the horizon: APlanetBody::WorldCloudShellBandKm.)
 			if (WorldClouds)
 			{
 				float FromKm = 0.f, ToKm = 0.f;

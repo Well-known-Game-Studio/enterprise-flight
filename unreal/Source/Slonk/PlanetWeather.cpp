@@ -1283,6 +1283,14 @@ float SlonkWeather::CoverOf(float Masses, float Cells, float Coverage, float Dec
 	return FMath::SmoothStep(-0.55f, 0.25f, Bias);
 }
 
+float SlonkWeather::ShellCoverOf(float Masses, float Cells, float Coverage, float Deck)
+{
+	const float Clear = 1.f - Coverage;
+	const float Mass = FMath::SmoothStep(Clear - 0.25f, Clear + 0.1f, Masses);
+	const float Cell = FMath::SmoothStep(Clear - 0.1f, Clear + 0.1f, Cells);
+	return FMath::SmoothStep(0.43f, 0.64f, Mass * 0.75f + Cell * 0.25f + Deck * 0.35f);
+}
+
 FVector SlonkWeather::SunThroughLayer(const FVector& PlaceFromCentre, const FVector& ToSun, double LayerRadiusCm, double& OutSunUp)
 {
 	const FVector Sun = ToSun.GetSafeNormal();

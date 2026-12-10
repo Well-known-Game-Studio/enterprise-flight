@@ -21,7 +21,8 @@ CloudColor, StormTint, StormGlow, StormCover, LightningColor, LightningBrightnes
 CloudMap, CloudFlashMap (textures), CloudsLightGain, DeckN0, DeckE1, DeckE2, DeckW, PlanetCenter, PlanetRadiusKm, CloudX, CloudY,
 CloudZ, LayerBottomCm, LayerTopCm (over the ground), CloudsTopCm (the style's own clouds' top over the layer's bottom),
 CloudsDensity, CloudsAlbedo, CloudsFade, CloudsNoiseCm, CloudsTune, CloudsShape, DeckCamera, NearFlashPos (from the
-planet's centre), NearFlashLight, NearFlashKm, CloudsTraceKm (how far the layer's rays are marched inside it).
+planet's centre), NearFlashLight, NearFlashKm, CloudsTraceKm (how far the layer's rays are marched inside it; 0 none),
+and as the shell has them RingInner, RingOuter, RingOpacity, RingProfile and BodyUp (the rings' shadow).
 
 Run with the editor open and no play session:  python tools/planet_materials/world_clouds_material.py [map] [flash] [clouds]
 """
@@ -41,11 +42,11 @@ return SlonkWorldFlashMapTexel(UV, T, Map, MapSampler, MapPrev, MapPrevSampler, 
 """
 
 CLOUDS_CODE = r"""
-return SlonkWorldCloudsAt(P, Sh, CMap, CMapSampler, DMap, DMapSampler, FMap, FMapSampler, Map, MapSampler, MapPrev, MapPrevSampler, Flow, FlowSampler, Drift, DriftSampler, Vol, VolSampler, Adv, AdvPrev, Blend, WS, Rkm, W, Zb, Zt, Zc, Density, Albedo, Fade, NoiseCm, NearKm, TraceKm, SCover, LBright, LGain, RefKm, CX, CY, CZ, DAdv, DSeed0, DSeed1, Cloud, N0, E1, E2, NearPos, NearLight, Tune, Shape, CamP, STint, SGlow, LColor, SunW, AtmoR, AtmoM, AtmoH, Ext, Emis);
+return SlonkWorldCloudsAt(P, Sh, CMap, CMapSampler, DMap, DMapSampler, FMap, FMapSampler, RingP, RingPSampler, Map, MapSampler, MapPrev, MapPrevSampler, Flow, FlowSampler, Drift, DriftSampler, Vol, VolSampler, Adv, AdvPrev, Blend, WS, Rkm, W, Zb, Zt, Zc, Density, Albedo, Fade, NoiseCm, NearKm, TraceKm, SCover, LBright, LGain, RefKm, RingIn, RingOut, RingOp, CX, CY, CZ, DAdv, DSeed0, DSeed1, Cloud, N0, E1, E2, NearPos, NearLight, Tune, Shape, CamP, STint, SGlow, LColor, SunW, AtmoR, AtmoM, AtmoH, BodyUp, Ext, Emis);
 """
 
 MAYBE_CODE = r"""
-return SlonkWorldCloudsMayBe(P, CMap, CMapSampler, DMap, DMapSampler, Rkm, W, Zb, Zt, Zc, Fade, CX, CY, CZ, N0, E1, E2, Shape);
+return SlonkWorldCloudsMayBe(P, CMap, CMapSampler, DMap, DMapSampler, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Rkm, W, Zb, Zt, Zc, Fade, Adv, AdvPrev, Blend, WS, CX, CY, CZ, N0, E1, E2, Shape);
 """
 
 FRAME_VECTORS = (("DeckN0", (0.0, 0.0, 1.0), "N0"), ("DeckE1", (1.0, 0.0, 0.0), "E1"), ("DeckE2", (0.0, 1.0, 0.0), "E2"))
@@ -69,25 +70,29 @@ CLOUDS_SCALARS = (("WeatherAdvect", 0.0, "Adv"), ("WeatherAdvectPrev", 0.0, "Adv
                   ("CloudsDensity", 1.0, "Density"), ("CloudsAlbedo", 0.9, "Albedo"), ("CloudsFade", 0.0, "Fade"),
                   ("CloudsNoiseCm", 2.0e6, "NoiseCm"), ("NearFlashKm", 4.0, "NearKm"), ("CloudsTraceKm", 300.0, "TraceKm"),
                   ("StormCover", 0.0, "SCover"), ("LightningBrightness", 0.0, "LBright"), ("CloudsLightGain", 1.0, "LGain"),
-                  ("CloudsRefKm", 8.0, "RefKm"))
+                  ("CloudsRefKm", 8.0, "RefKm"), ("RingInner", 0.0, "RingIn"), ("RingOuter", 0.0, "RingOut"),
+                  ("RingOpacity", 0.0, "RingOp"))
 CLOUDS_VECTORS = (("CloudX", (1.0, 0.0, 0.0), "CX"), ("CloudY", (0.0, 1.0, 0.0), "CY"), ("CloudZ", (0.0, 0.0, 1.0), "CZ")) + DETAIL_VECTORS + \
                  (("CloudColor", (1.0, 1.0, 1.0), "Cloud"),) + FRAME_VECTORS + \
                  (("NearFlashPos", (0.0, 0.0, 0.0), "NearPos"), ("NearFlashLight", (0.0, 0.0, 0.0), "NearLight"),
                   ("CloudsTune", (1.0, 1.0, 0.0), "Tune"), ("CloudsShape", (1.0, 1.0, 1.0), "Shape"), ("DeckCamera", (0.0, 0.0, 0.0), "CamP"),
                   ("StormTint", (1.0, 1.0, 1.0), "STint"), ("StormGlow", (0.0, 0.0, 0.0), "SGlow"), ("LightningColor", (0.75, 0.82, 1.0), "LColor"),
                   ("CloudsSunDir", (0.0, 0.0, 1.0), "SunW"), ("AtmoRayleigh", (0.0, 0.0, 0.0), "AtmoR"), ("AtmoMie", (0.0, 0.0, 0.0), "AtmoM"),
-                  ("AtmoHeights", (8.0, 2.0, 3.0), "AtmoH"))
+                  ("AtmoHeights", (8.0, 2.0, 3.0), "AtmoH"), ("BodyUp", (0.0, 0.0, 1.0), "BodyUp"))
 
+MAYBE_TEXTURES = (("WeatherMap", "Map"), ("WeatherMapPrev", "MapPrev"), ("WeatherDrift", "Drift"))
 MAYBE_SCALARS = (("PlanetRadiusKm", 6371.0, "Rkm"), ("DeckW", 0.05, "W"), ("LayerBottomCm", 2.0e5, "Zb"), ("LayerTopCm", 1.4e6, "Zt"),
-                 ("CloudsTopCm", 6.0e5, "Zc"), ("CloudsFade", 0.0, "Fade"))
+                 ("CloudsTopCm", 6.0e5, "Zc"), ("CloudsFade", 0.0, "Fade"), ("WeatherAdvect", 0.0, "Adv"),
+                 ("WeatherAdvectPrev", 0.0, "AdvPrev"), ("WeatherBlend", 1.0, "Blend"), ("WeatherStrength", 0.0, "WS"))
 MAYBE_VECTORS = (("CloudX", (1.0, 0.0, 0.0), "CX"), ("CloudY", (0.0, 1.0, 0.0), "CY"), ("CloudZ", (0.0, 0.0, 1.0), "CZ")) + FRAME_VECTORS +                 (("CloudsShape", (1.0, 1.0, 1.0), "Shape"),)
 
 INPUTS_MAP_CODE = ["UV", "DTex"] + [x[1] for x in MAP_TEXTURES] + ["Vol"] + [x[2] for x in MAP_SCALARS] + [x[2] for x in MAP_VECTORS]
 INPUTS_FLASH_CODE = ["UV", "T"] + [x[1] for x in FLASH_TEXTURES] + [x[2] for x in FLASH_SCALARS] + [x[2] for x in FLASH_VECTORS]
-INPUTS_MAYBE_CODE = ["P", "CMap", "DMap"] + [x[2] for x in MAYBE_SCALARS] + [x[2] for x in MAYBE_VECTORS]
-INPUTS_CLOUDS_CODE = ["P", "Sh", "CMap", "DMap", "FMap"] + [x[1] for x in CLOUDS_TEXTURES] + ["Vol"] + [x[2] for x in CLOUDS_SCALARS] + [x[2] for x in CLOUDS_VECTORS]
+INPUTS_MAYBE_CODE = ["P", "CMap", "DMap"] + [x[1] for x in MAYBE_TEXTURES] + [x[2] for x in MAYBE_SCALARS] + [x[2] for x in MAYBE_VECTORS]
+INPUTS_CLOUDS_CODE = ["P", "Sh", "CMap", "DMap", "FMap", "RingP"] + [x[1] for x in CLOUDS_TEXTURES] + ["Vol"] + [x[2] for x in CLOUDS_SCALARS] + [x[2] for x in CLOUDS_VECTORS]
 # (What the offline compile checks of the nodes' code type their inputs by: the scratchpad's harness.)
-TEXTURES = MAP_TEXTURES + FLASH_TEXTURES + CLOUDS_TEXTURES + (("CloudMap", "CMap"), ("CloudDetailMap", "DMap"), ("CloudFlashMap", "FMap"), ("CloudDetailMap", "DTex"))
+TEXTURES = MAP_TEXTURES + FLASH_TEXTURES + CLOUDS_TEXTURES + MAYBE_TEXTURES + (("CloudMap", "CMap"), ("CloudDetailMap", "DMap"), ("CloudFlashMap", "FMap"),
+                                                                  ("CloudDetailMap", "DTex"), ("RingProfile", "RingP"))
 VECTORS = MAP_VECTORS + FLASH_VECTORS + CLOUDS_VECTORS + MAYBE_VECTORS
 
 
@@ -154,6 +159,8 @@ def build_clouds(tex, sampler):
     g.c(cmap, e, "CMap")
     g.c(dmap, e, "DMap")
     g.c(rt_param(g, "CloudFlashMap"), e, "FMap")
+    # (The rings' profile, as the shell has it: their shadow on the clouds.)
+    g.c(g.node("TextureObjectParameter", {"ParameterName": "RingProfile", "Texture": tex, "SamplerType": sampler}), e, "RingP")
     g.c(g.node("TextureObject", {"Texture": {"refPath": VOLUME}}), e, "Vol")
     wire(g, e, CLOUDS_SCALARS, CLOUDS_VECTORS, CLOUDS_TEXTURES, tex, sampler)
     g.out(e, "MP_BaseColor")
@@ -180,7 +187,7 @@ def build_clouds(tex, sampler):
     g.c(pos, mb, "P")
     g.c(cmap, mb, "CMap")
     g.c(dmap, mb, "DMap")
-    wire(g, mb, MAYBE_SCALARS, MAYBE_VECTORS, (), None, None)
+    wire(g, mb, MAYBE_SCALARS, MAYBE_VECTORS, MAYBE_TEXTURES, tex, sampler)
     g.c(mb, vo, "ConservativeDensity")
     g.finish()
 

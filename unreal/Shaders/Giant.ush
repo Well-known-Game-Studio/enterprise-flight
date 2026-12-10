@@ -303,7 +303,10 @@ float4 SlonkGiantMapAt(float3 d, float2 Jit, float2 gx, float2 gy, Texture2D Map
 	float drift = ((dr.r * 65280.0 + dr.g * 255.0) / 65535.0 - 0.5) * 8.0;
 	float2 uvc = float2(uv0.x - drift * Adv / 6.28318530718, uv0.y) + Jit;
 	float2 uvp = float2(uv0.x - drift * AdvPrev / 6.28318530718, uv0.y) + Jit;
-	return lerp(MapPrev.SampleGrad(MapPrevS, uvp, gx, gy), Map.SampleGrad(MapS, uvc, gx, gy), saturate(Blend));
+	// (The map before only while it is faded from, a second after each new one.)
+	float4 m = Map.SampleGrad(MapS, uvc, gx, gy);
+	[branch] if (Blend < 1.0) { m = lerp(MapPrev.SampleGrad(MapPrevS, uvp, gx, gy), m, saturate(Blend)); }
+	return m;
 }
 
 // A texture read through a cubic B-spline (four bilinear reads at mip 0): smooth in its slope too, where a bilinear

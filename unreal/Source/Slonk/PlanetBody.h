@@ -465,6 +465,9 @@ public:
 	 *  slonk.Clouds.Ours): the volumetric cloud layer's material over a world with weather and no face, or null where
 	 *  the engine's cloud material is to be drawn. */
 	UMaterialInterface* GetWorldCloudsMaterial() const;
+	/** How far a world's own clouds in depth have come in over its sky as the weather map fades in (0 where it has none):
+	 *  the cover over a place then the shell's, which they follow (CloudShadeAt, SkyOver). */
+	float WorldCloudsIn() const;
 	/** Whether this world's clouds will be drawn in depth with our own density (its weather's maps in, its materials
 	 *  there): from halfway through the map's fade-in, GetWorldCloudsMaterial; before, the engine's layer thins out. */
 	bool HasWorldClouds() const;
@@ -963,8 +966,10 @@ private:
 	EWeatherView WeatherDebugTaskView = EWeatherView::Off;
 	int32 WeatherMapGeneration = 0;
 	int32 WeatherDebugTaskGeneration = -1;
-	/** Lets go of the world's weather maps, and the cloud shell's hold on them. */
+	/** Lets go of the world's weather maps, every instance's hold on them (GetNoWeatherMap's texel bound in their place),
+	 *  and the maps drawn from them. */
 	void DropWeatherMaps();
+	UTexture2D* GetNoWeatherMap();
 	/** The world's hash, from its place, as its look is rolled from it. */
 	uint32 StyleHash();
 	TSharedPtr<TArray<FColor>, ESPMode::ThreadSafe> WeatherDebugPixels;
@@ -995,10 +1000,10 @@ private:
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> GiantFaceDetailMID;
 	/** Whether the face's material was looked for and is not there (warned of once). */
 	bool bGiantFaceMissing = false;
-	/** What the face reads in place of a map while it has none (a giant wears its face before its map is made, and after
-	 *  it is dropped): a texel of no storms and no ovals, the drift none. Holding a dropped map's textures, the face kept
-	 *  them from being freed. */
-	UPROPERTY(Transient) TObjectPtr<UTexture2D> GiantNoMap;
+	/** What the instances read in place of a map while there is none (a giant wears its face before its map is made; the
+	 *  maps are dropped far off): a texel of no storms and no ovals, the drift none. Holding a dropped map's textures, an
+	 *  instance kept them from being freed. Made when first needed (GetNoWeatherMap). */
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> WeatherNoMap;
 	bool bGiantFaceShown = false;
 	/** A giant's decks inside: the layer's instance, the deck map's and the flash map's, and the maps they are drawn into. */
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> GiantDecksMID;
@@ -1023,6 +1028,12 @@ private:
 	uint64 WorldCloudMapFrame = 0;
 	FVector WorldCloudN0Drawn = FVector::ZeroVector;
 	float WorldCloudWDrawn = 0.f;
+	/** The field's carrying when the maps were last drawn (the map's, and the detail's two phases'), the cloud map still to
+	 *  be drawn after its detail map, the frame the flash map was drawn on, and whether it then held lightning. */
+	FVector WorldCloudAdvDrawn = FVector::ZeroVector;
+	bool bWorldCloudMapPending = false;
+	uint64 WorldFlashFrame = 0;
+	bool bWorldFlashLit = false;
 	bool bWorldCloudsMissing = false;
 	/** Whether this world's clouds are drawn in depth with our own density (a world with weather and a flow map, not a
 	 *  giant, its materials there, slonk.Clouds.Ours on). */
