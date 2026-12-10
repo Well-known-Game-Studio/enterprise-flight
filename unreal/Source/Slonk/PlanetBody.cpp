@@ -1750,6 +1750,67 @@ void APlanetBody::GiantColumnAt(const FVector& WorldPos, bool& bOutZone, float& 
 	OutTop = Top;
 }
 
+float APlanetBody::GiantSunShadowAt(const FVector& WorldPos, double AltitudeKm) const
+{
+	// The column's top as the decks draw it, as near as the CPU can have it without the detail only the GPU has.
+	const FVector Here = GetCloudFrame().InverseTransformVectorNoScale((WorldPos - GetActorLocation()).GetSafeNormal());
+	const double Lat = FMath::Asin(FMath::Clamp(Here.Z, -1.0, 1.0));
+	const double NB = FMath::Max((double)Style.BandScale * 0.45, 4.0);
+	const double Seed = GiantFaceSeed();
+	const double Y0 = Lat * NB / UE_DOUBLE_PI;
+	const double Y = Y0 + 0.3 * FMath::Sin(Y0 * 1.047 + Seed * 3.1) + 0.12 * FMath::Sin(Y0 * 2.36 + Seed * 5.7);
+	const double Bi = FMath::FloorToDouble(Y), F = Y - Bi;
+	const float Inner = (float)FMath::Min(F, 1.0 - F);
+	// Its band's top and its neighbour's across the nearer edge, blended as SlonkGiantDeckHeight blends them (so it does
+	// not step at the CPU's edge, which strays from the drawn one by a third of a band at most), each at the turbulence's
+	// mean, then the most the zones' domes and turbulence raise a zone's top (0.12 over its mean).
+	const auto BandTop = [Seed](double B)
+	{
+		const bool bZone = FMath::Frac(B * 0.5) < 0.25;
+		const double Hash = FMath::Frac(FMath::Sin(FMath::Fmod((B + 0.37) * 12.9898 + Seed * 1.7 * 78.233, 314.159265)) * 43758.5453);
+		return bZone ? 0.62f + 0.12f : 0.08f + 0.32f * FMath::Clamp(0.45f - 0.7f * (float)Hash, 0.f, 1.f);
+	};
+	float Top = FMath::Lerp(BandTop(Bi + (F < 0.5 ? -1.0 : 1.0)), BandTop(Bi), 0.5f + 0.5f * FMath::SmoothStep(0.f, 0.14f, Inner));
+	// The map's ovals domes in the belts and its thunderstorms towers over all, as GiantColumnAt has them.
+	const SlonkPrecip::FSkyOver Sky = SkyOver(WorldPos);
+	if (FMath::Frac(Bi * 0.5) >= 0.25) { Top = FMath::Max(Top, FMath::Lerp(Top, 0.7f, FMath::SmoothStep(0.3f, 1.f, Sky.Cells) * FMath::SmoothStep(0.08f, 0.2f, Inner))); }
+	const float St = FMath::SmoothStep(0.05f, 0.95f, Sky.Storm);
+	Top = FMath::Max(Top, St * FMath::SmoothStep(-0.05f, 0.35f, 0.6f * (St - 0.5f)) * 0.875f);
+	float BottomKm = 0.f, TopKm = 0.f;
+	GiantDeckSpanKm(BottomKm, TopKm);
+	const float Depth = (float)((AltitudeKm - BottomKm) / FMath::Max(TopKm - BottomKm, 1.f));
+	// Over the column's top nothing shadows the ship (and the face stands for the decks' tops); under it, the map's.
+	float Shade = 1.f - FMath::SmoothStep(Top + 0.01f, Top + 0.05f, Depth);
+	// And an anvil's: where the storms over some 8 of the map's texels about the place (as GiantDecks.ush reads them,
+	// from its mip 3) spread one over it, to its top and not far under its base (under it the map's one slab a texel
+	// darkens too much: the decks below count in its mean).
+	if (WeatherMap && WeatherImage.IsValid() && WeatherImage->IsValid() && WeatherSpec.Storms != EStormKind::None)
+	{
+		const FVector Was = SlonkWeather::Drifted(WeatherSpec, Here, -GetWeatherAdvect());
+		const double WLat = FMath::Asin(FMath::Clamp(Was.Z, -1.0, 1.0)), WLon = FMath::Atan2(Was.Y, Was.X);
+		const double DLon = 3.0 * UE_DOUBLE_TWO_PI / FMath::Max(WeatherImage->W, 1), DLat = 3.0 * UE_DOUBLE_PI / FMath::Max(WeatherImage->H, 1);
+		float Sum = 0.f;
+		int32 N = 0;
+		for (int32 j = -1; j <= 1; ++j)
+		{
+			for (int32 i = -1; i <= 1; ++i)
+			{
+				const double La = FMath::Clamp(WLat + j * DLat, -UE_DOUBLE_HALF_PI, UE_DOUBLE_HALF_PI), Lo = WLon + i * DLon;
+				FLinearColor M;
+				if (SlonkWeather::SampleAll(WeatherImage->Pixels(), WeatherImage->W, WeatherImage->H, FVector(FMath::Cos(La) * FMath::Cos(Lo), FMath::Cos(La) * FMath::Sin(Lo), FMath::Sin(La)), M))
+				{
+					Sum += M.A; ++N;
+				}
+			}
+		}
+		const float Sw = N > 0 ? FMath::SmoothStep(0.15f, 0.65f, Sum / N * WeatherStrength) : 0.f;
+		const float Anvil = FMath::SmoothStep(0.02f, 0.2f, Sw * FMath::Max(CVarGiantDeckAnvils.GetValueOnGameThread(), 0.f));
+		const float AnvilTop = 0.86f + 0.07f * Sw;
+		Shade = FMath::Max(Shade, Anvil * (1.f - FMath::SmoothStep(AnvilTop, AnvilTop + 0.04f, Depth)) * (1.f - FMath::SmoothStep(0.05f, 0.25f, AnvilTop - 0.08f - Depth)));
+	}
+	return Shade;
+}
+
 void APlanetBody::GiantDeckSpanKm(float& OutBottomKm, float& OutTopKm) const
 {
 	// (PressureBarAt: 10 bar at the datum, falling e-fold each scale height.)

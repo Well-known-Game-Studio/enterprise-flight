@@ -220,6 +220,10 @@ private:
 	float CloudShadowExtentSet = 150.f;
 	/** How far the layer marches a view ray inside it, as it was last set, km (a giant's decks: further the higher). */
 	float CloudTraceSet = -1.f;
+	/** Among a giant's decks, how much of the sun's cloud shadow the camera takes, eased (negative: none yet), and over
+	 *  which giant. */
+	float GiantShadowEased = -1.f;
+	TWeakObjectPtr<class APlanetBody> GiantShadowPlanet;
 	TWeakObjectPtr<class UTexture2D> CloudWeatherSet;
 	TWeakObjectPtr<class UTexture2D> CloudDriftSet;
 	TWeakObjectPtr<class UTexture2D> CloudGroundSet;

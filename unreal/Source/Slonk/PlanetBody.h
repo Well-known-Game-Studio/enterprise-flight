@@ -442,6 +442,12 @@ public:
 	 *  (else a belt), how far into its band it lies (0 at an edge, 0.5 in its middle), and how high its top deck stands
 	 *  (0..1 of the decks' depth, GiantDeckSpanKm), the map's ovals domes and its thunderstorms towers over it. */
 	void GiantColumnAt(const FVector& WorldPos, bool& bOutZone, float& OutInner, float& OutTop) const;
+	/** How much of the sun's cloud shadow map a camera at a place among a giant's decks should take, 0..1: none over the
+	 *  top of the column it is in (the map keeps one slab a texel, and over a belt shadowed the ship as if under the deck
+	 *  below it, and the face past the decks as if under every deck), the map's under it or under an anvil. The top is
+	 *  the decks' own, as near as the CPU has it: continuous across a band's edge, with the zones' domes, the ovals, the
+	 *  towers and the anvils' reach. */
+	float GiantSunShadowAt(const FVector& WorldPos, double AltitudeKm) const;
 	/** The seed a giant's face lays its bands' widths, tints and depths out by (its GiantSeed). */
 	float GiantFaceSeed() const;
 	/** How far out round the camera a giant's deck map reaches, km (where the layer's rays may run: further the higher). */

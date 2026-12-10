@@ -18,6 +18,8 @@
 // The palette is the world's (Belt, Edge, Dark, Dark2, Zone, Cloud) taken as perceptual colours: squared into linear
 // light here (the old deck shaded them as they were, which left a giant pale). Tune.z is the belts' contrast.
 
+#pragma once
+
 float SlonkGiantHash(float x, float s)
 {
 	// (Its argument taken modulo 100 pi, where the hardware's sine is held to its precision: a giant's seed runs to

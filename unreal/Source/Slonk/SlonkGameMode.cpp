@@ -542,15 +542,16 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 		// it shows past the decks (beyond the layer's tracing distance, toward the horizon): a dark band along it. Over the
 		// top deck of the column the camera is in nothing shadows the ship, and the face stands for the decks' tops: no
 		// cloud shadow there; under that deck, the map's.
+		// (Eased over a third of a second or so: where the CPU's column strays from the drawn one, a band's edge or an
+		// anvil's, the shadow comes and goes rather than pops.)
 		if (AtmospherePlanet->IsGiant() && AtmospherePlanet->GetGiantDecksMaterial())
 		{
-			bool bZone = false;
-			float Inner = 0.f, TopDeck = 0.f, BottomKm = 0.f, TopKm = 0.f;
-			AtmospherePlanet->GiantColumnAt(ViewLoc, bZone, Inner, TopDeck);
-			AtmospherePlanet->GiantDeckSpanKm(BottomKm, TopKm);
-			const float Depth = (float)((AltitudeKm - BottomKm) / FMath::Max(TopKm - BottomKm, 1.f));
-			ShadowFade = 1.f - FMath::SmoothStep(TopDeck + 0.01f, TopDeck + 0.05f, Depth);
+			const float Want = AtmospherePlanet->GiantSunShadowAt(ViewLoc, AltitudeKm);
+			GiantShadowEased = GiantShadowEased < 0.f || GiantShadowPlanet.Get() != AtmospherePlanet ? Want : FMath::FInterpTo(GiantShadowEased, Want, World->GetDeltaSeconds(), 3.f);
+			GiantShadowPlanet = AtmospherePlanet;
+			ShadowFade = GiantShadowEased;
 		}
+		else { GiantShadowEased = -1.f; }
 		const float Strength = CloudShadowStrength * ShadowFade;
 		for (TActorIterator<ADirectionalLight> It(World); It; ++It)
 		{
