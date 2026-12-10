@@ -628,13 +628,13 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 		const float RangeRadii = 1.f + HandRangeKm / FMath::Max(RadiusKm, 1.f);
 		const float FadeRadii = HandFadeKm / FMath::Max(RadiusKm, 1.f);
 		float Shell = bHasLayer ? FMath::SmoothStep(RangeRadii, RangeRadii + FadeRadii, (float)BestRadii) : 1.f;
-		// (Our own clouds' band blended from the engine layer's over the weather map's fade-in, so the hand-over does not
-		// jump the frame the map comes in.)
+		// (Our own clouds' band blended from the engine layer's over the second half of the weather map's fade-in, as ours
+		// come in, so the hand-over does not jump the frame the map comes in.)
 		if (bHasLayer && bWorldCloudsHere)
 		{
 			const float OldRange = 1.f + VolumetricCloudRangeKm / FMath::Max(RadiusKm, 1.f);
 			const float OldShell = FMath::SmoothStep(OldRange, OldRange + VolumetricCloudFadeKm / FMath::Max(RadiusKm, 1.f), (float)BestRadii);
-			Shell = FMath::Lerp(OldShell, Shell, FMath::Clamp(AtmospherePlanet->GetWeatherStrength(), 0.f, 1.f));
+			Shell = FMath::Lerp(OldShell, Shell, FMath::Clamp(2.f * AtmospherePlanet->GetWeatherStrength() - 1.f, 0.f, 1.f));
 		}
 		const bool bVolumetric = bHasLayer && Shell < 0.999f;
 		if (VolumetricCloud->IsVisible() != bVolumetric)
@@ -656,7 +656,10 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 		}
 		if (bVolumetric && CloudMID)
 		{
-			CloudMID->SetScalarParameterValue(TEXT("Cloud_GlobalDensity"), 0.008f * S.CloudDensity * (1.f - Shell));
+			// (Thinning out over the first half of the weather map's fade-in where our own clouds come in over its second.)
+			const bool bWorldCloudsComing = !AtmospherePlanet->IsGiant() && AtmospherePlanet->HasWorldClouds();
+			const float EngineIn = bWorldCloudsComing ? FMath::Clamp(1.f - 2.f * AtmospherePlanet->GetWeatherStrength(), 0.f, 1.f) : 1.f;
+			CloudMID->SetScalarParameterValue(TEXT("Cloud_GlobalDensity"), 0.008f * S.CloudDensity * (1.f - Shell) * EngineIn);
 			// The weather map is laid over the cloud shell's frame: the layer samples it by the direction from the
 			// planet's centre in that frame, so the two agree wherever the hand-over catches them.
 			const FTransform Frame = AtmospherePlanet->GetCloudFrame();

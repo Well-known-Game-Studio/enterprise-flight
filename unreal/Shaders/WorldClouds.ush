@@ -279,8 +279,9 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	// the shell's detail (its R).
 	float3 dm = DMap.SampleLevel(DMapSampler, cuv, 0).rgb;
 	float storm = saturate(dm.z);
-	// Nothing here: clear of the shell's clouds, under the cirrus, and no storm.
-	[branch] if (c <= 0.0 && cm.y <= 0.0 && storm <= 0.01) { return float3(0.0, 0.0, 0.0); }
+	// Nothing here: clear of the shell's clouds, under the cirrus, no storm, and out of the anvils' slab (they spread over a
+	// storm's wider reach, past its own outline and the clouds under it).
+	[branch] if (c <= 0.0 && cm.y <= 0.0 && storm <= 0.01 && !(Shape.x > 0.0 && s > 0.76 && s < 0.91)) { return float3(0.0, 0.0, 0.0); }
 	float4 dr = Drift.SampleLevel(DriftSampler, float2(0.5, acos(clamp(d.z, -1.0, 1.0)) / 3.14159265359), 0);
 	float drift = ((dr.r * 65280.0 + dr.g * 255.0) / 65535.0 - 0.5) * 8.0;
 	// Which columns hold cloud: the cloud volume's puffs at the layer's base (one value up a whole column, so the share of
@@ -319,13 +320,24 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 		float kc = max(sqrt(wt * wt + (1.0 - wt) * (1.0 - wt)), 0.5);
 		n0 = saturate(0.5 + (n0 - 0.5) / kc);
 		n = lerp(saturate(0.5 + (nn - 0.5) / kc), float2(n0, 0.5), farW);
-		// Close to the camera, a finer erosion so the cloud about the ship is crisp at its edges.
+		// Close to the camera, a finer erosion so the cloud about the ship is crisp at its edges, in both the detail's phases
+		// as the puffs are (one alone changed the edges at once as it was born again).
 		float nearW = Shape.z * (1.0 - smoothstep(5.0e5, 3.0e6, length(P - CamP)));
 		[branch] if (nearW > 0.0)
 		{
-			float ca = cos(-drift * DAdv.x), sa = sin(-drift * DAdv.x);
-			float3 qf = float3(q.x * ca - q.y * sa, q.x * sa + q.y * ca, q.z) * 5.3 + DSeed0 * 1.3 + 0.71;
-			float fine = Vol.SampleLevel(VolSampler, qf, 0).g;
+			float fine = 0.0;
+			[unroll] for (int ph = 0; ph < 2; ph++)
+			{
+				float wph = ph == 0 ? 1.0 - wt : wt;
+				[branch] if (wph > 0.02)
+				{
+					float ang = -drift * (ph == 0 ? DAdv.x : DAdv.y);
+					float ca = cos(ang), sa = sin(ang);
+					float3 qf = float3(q.x * ca - q.y * sa, q.x * sa + q.y * ca, q.z) * 5.3 + (ph == 0 ? DSeed0 : DSeed1) * 1.3 + 0.71;
+					fine += wph * Vol.SampleLevel(VolSampler, qf, 0).g;
+				}
+			}
+			fine = saturate(0.5 + (fine - 0.5) / kc);
 			n.x = saturate(n.x - nearW * 0.3 * Tune.y * (1.0 - fine));
 		}
 	}
@@ -383,17 +395,35 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 			float2 fl = fw.rg * 2.0 - 1.0;
 			float3 wv = Ew * fl.x + Nw * fl.y;
 			float3 tw = dot(wv, wv) > 1e-6 ? normalize(wv) : Ew;
-			// (Five taps close by, three from 150 km off: the streaks a pixel's width from there.)
-			int taps = length(P - CamP) < 1.5e7 ? 2 : 1;
-			float a = 0.0, ws = 0.0;
-			[loop] for (int j = -taps; j <= taps; j++)
+			// Taps at 0 and 0.9 either way along the wind, and at 0.45 either way close by (weighed out from 120 km to 180,
+			// the far average a part of the near, so nothing steps between them); in both the detail's phases.
+			float fNear = 1.0 - smoothstep(1.2e7, 1.8e7, length(P - CamP));
+			float wtc = saturate(DAdv.z);
+			float m = 0.0, wsum = 0.0;
+			[unroll] for (int ph = 0; ph < 2; ph++)
 			{
-				float wj = 1.0 - abs((float)j) / 3.0;
-				a += wj * SlonkDeckPuffs(Vol, VolSampler, q * 0.6 + tw * ((float)j * 0.45 * (3.0 - (float)taps)), -drift * DAdv.x, DSeed0 * 2.3 + 0.4);
-				ws += wj;
+				float wph = ph == 0 ? 1.0 - wtc : wtc;
+				[branch] if (wph > 0.02)
+				{
+					float ang = -drift * (ph == 0 ? DAdv.x : DAdv.y);
+					float3 sd = (ph == 0 ? DSeed0 : DSeed1) * 2.3 + 0.4;
+					float a = SlonkDeckPuffs(Vol, VolSampler, q * 0.6, ang, sd);
+					float w9 = lerp(2.0 / 3.0, 1.0 / 3.0, fNear);
+					a += w9 * (SlonkDeckPuffs(Vol, VolSampler, q * 0.6 + tw * 0.9, ang, sd) + SlonkDeckPuffs(Vol, VolSampler, q * 0.6 - tw * 0.9, ang, sd));
+					float ws = 1.0 + 2.0 * w9;
+					[branch] if (fNear > 0.0)
+					{
+						float w4 = (2.0 / 3.0) * fNear;
+						a += w4 * (SlonkDeckPuffs(Vol, VolSampler, q * 0.6 + tw * 0.45, ang, sd) + SlonkDeckPuffs(Vol, VolSampler, q * 0.6 - tw * 0.45, ang, sd));
+						ws += 2.0 * w4;
+					}
+					m += wph * (a / ws - 0.5);
+					wsum += wph * wph;
+				}
 			}
-			// (Averaged along the wind the puffs lose contrast: stretched back out.)
-			ci = saturate((a / ws - 0.5) * 1.8 + 0.5);
+			// (Two phases' averages flatten toward their mean halfway through a crossfade, and averaged along the wind the
+			// puffs lose contrast: both stretched back out.)
+			ci = saturate(m * rsqrt(max(wsum, 1.0e-4)) * 1.8 + 0.5);
 		}
 		dCi = Shape.y * SlonkDeckShape(s, 0.8, 0.9, ci, 0.55);
 	}

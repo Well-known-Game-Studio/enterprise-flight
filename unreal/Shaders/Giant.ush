@@ -20,11 +20,19 @@
 
 #pragma once
 
+uint SlonkGiantPcg(uint v)
+{
+	uint state = v * 747796405u + 2891336453u;
+	uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+	return (word >> 22u) ^ word;
+}
+
 float SlonkGiantHash(float x, float s)
 {
-	// (Its argument taken modulo 100 pi, where the hardware's sine is held to its precision: a giant's seed runs to
-	// over a hundred, and far outside it the bands' tints would differ from one GPU to the next.)
-	return frac(sin(fmod(x * 12.9898 + s * 78.233, 314.159265)) * 43758.5453);
+	// (Of its arguments' bits, by integers: the same on every GPU and on the CPU, APlanetBody's GiantBandHash, so the
+	// CPU knows a band's depth as the decks draw it. A sine's hash at a giant's seeds, run in floats here and in doubles
+	// there, agreed for only a fifth of the bands.)
+	return (float)(SlonkGiantPcg(asuint(x) ^ SlonkGiantPcg(asuint(s))) >> 8) / 16777216.0;
 }
 
 // The volume's channel c at q (in its tiles), filtered for the footprint the derivatives give (in tiles).

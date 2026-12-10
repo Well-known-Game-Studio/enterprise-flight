@@ -465,6 +465,9 @@ public:
 	 *  slonk.Clouds.Ours): the volumetric cloud layer's material over a world with weather and no face, or null where
 	 *  the engine's cloud material is to be drawn. */
 	UMaterialInterface* GetWorldCloudsMaterial() const;
+	/** Whether this world's clouds will be drawn in depth with our own density (its weather's maps in, its materials
+	 *  there): from halfway through the map's fade-in, GetWorldCloudsMaterial; before, the engine's layer thins out. */
+	bool HasWorldClouds() const;
 	/** Where those clouds lie over the ground, km: from the style's cloud base to the storms' tops and the cirrus over
 	 *  the style's own clouds (CloudBaseKm, CloudThicknessKm). */
 	void WorldCloudSpanKm(float& OutBottomKm, float& OutTopKm) const;
@@ -1007,6 +1010,7 @@ private:
 	uint64 GiantDeckMapFrame = 0;
 	/** Where the deck map was last drawn about (the place under the camera, cloud frame): drawn again at once if the camera has moved far since. */
 	FVector GiantDeckN0Drawn = FVector::ZeroVector;
+	float GiantDeckWDrawn = 0.f;
 	/** A world's clouds in depth: the layer's instance, the cloud map's, and the map it is drawn into; when and where it
 	 *  was last drawn, as the deck map's; whether the materials were looked for and are not there (warned of once). */
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> WorldCloudsMID;
@@ -1018,6 +1022,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> WorldFlashMap;
 	uint64 WorldCloudMapFrame = 0;
 	FVector WorldCloudN0Drawn = FVector::ZeroVector;
+	float WorldCloudWDrawn = 0.f;
 	bool bWorldCloudsMissing = false;
 	/** Whether this world's clouds are drawn in depth with our own density (a world with weather and a flow map, not a
 	 *  giant, its materials there, slonk.Clouds.Ours on). */

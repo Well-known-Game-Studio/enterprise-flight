@@ -177,6 +177,22 @@ bool APlanetBody::AwaitedViewFor(FVector& OutLoc) const
 
 namespace
 {
+	/** Giant.ush's SlonkGiantHash, bit for bit: a band's draw from its index and the face's seed, as floats (the GPU's),
+	 *  hashed by their bits. */
+	uint32 GiantPcg(uint32 V)
+	{
+		const uint32 State = V * 747796405u + 2891336453u;
+		const uint32 Word = ((State >> ((State >> 28u) + 4u)) ^ State) * 277803737u;
+		return (Word >> 22u) ^ Word;
+	}
+	float GiantBandHash(float X, float S)
+	{
+		uint32 Xb = 0, Sb = 0;
+		FMemory::Memcpy(&Xb, &X, sizeof(float));
+		FMemory::Memcpy(&Sb, &S, sizeof(float));
+		return (float)(GiantPcg(Xb ^ GiantPcg(Sb)) >> 8) / 16777216.f;
+	}
+
 	UStaticMeshComponent* MakeShell(AActor* Owner, const TCHAR* Name, USceneComponent* Parent, UStaticMesh* Mesh)
 	{
 		UStaticMeshComponent* C = Owner->CreateDefaultSubobject<UStaticMeshComponent>(Name);
@@ -1101,6 +1117,14 @@ void APlanetBody::ApplyMaterials()
 		UMaterialInterface* Layer = WorldCloudsMaterial.LoadSynchronous();
 		UMaterialInterface* Map = WorldCloudMapMaterial.LoadSynchronous();
 		UMaterialInterface* Flash = WorldFlashMapMaterial.LoadSynchronous();
+		// (Only a volume material used with the cloud layer: else the renderer falls back to the default surface material,
+		// and asserts on it. Found otherwise, none of it is made, its maps not drawn for nothing.)
+		const UMaterial* LayerBase = Layer ? Layer->GetMaterial() : nullptr;
+		if (Layer && (!LayerBase || LayerBase->MaterialDomain != MD_Volume || !LayerBase->GetUsageByFlag(MATUSAGE_VolumetricCloud)))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("%s: the world clouds material is not a volume material used with the cloud layer: the engine's cloud material drawn"), *GetDisplayName());
+			Layer = nullptr;
+		}
 		if (Layer && Map && Flash)
 		{
 			// (As a giant's decks: its shaders made now, so the cloud layer never draws a fallback for it.)
@@ -1804,9 +1828,9 @@ void APlanetBody::GiantColumnAt(const FVector& WorldPos, bool& bOutZone, float& 
 	const double Bi = FMath::FloorToDouble(Y), F = Y - Bi;
 	bOutZone = FMath::Frac(Bi * 0.5) < 0.25;
 	OutInner = (float)FMath::Min(F, 1.0 - F);
-	// (SlonkGiantHash, as the GPU has it.)
-	const double Hash = FMath::Frac(FMath::Sin(FMath::Fmod((Bi + 0.37) * 12.9898 + Seed * 1.7 * 78.233, 314.159265)) * 43758.5453);
-	float Top = bOutZone ? 0.62f : 0.08f + 0.32f * FMath::Clamp(0.45f - 0.7f * (float)Hash, 0.f, 1.f);
+	// (SlonkGiantHash, as the GPU has it: of the band's index and the seed as floats.)
+	const float Hash = GiantBandHash((float)Bi + 0.37f, GiantFaceSeed() * 1.7f);
+	float Top = bOutZone ? 0.62f : 0.08f + 0.32f * FMath::Clamp(0.45f - 0.7f * Hash, 0.f, 1.f);
 	// The map's ovals (its G in a giant's map) domes in the belts, its thunderstorms towers over all.
 	const SlonkPrecip::FSkyOver Sky = SkyOver(WorldPos);
 	if (!bOutZone) { Top = FMath::Max(Top, FMath::Lerp(Top, 0.7f, FMath::SmoothStep(0.3f, 1.f, Sky.Cells) * FMath::SmoothStep(0.08f, 0.2f, OutInner))); }
@@ -1828,51 +1852,54 @@ float APlanetBody::GiantSunShadowAt(const FVector& WorldPos, double AltitudeKm) 
 	const double Bi = FMath::FloorToDouble(Y), F = Y - Bi;
 	const float Inner = (float)FMath::Min(F, 1.0 - F);
 	// Its band's top and its neighbour's across the nearer edge, blended as SlonkGiantDeckHeight blends them (so it does
-	// not step at the CPU's edge, which strays from the drawn one by a third of a band at most), each at the turbulence's
-	// mean, then the most the zones' domes and turbulence raise a zone's top (0.12 over its mean).
-	const auto BandTop = [Seed](double B)
+	// not step at the CPU's edge, which strays from the drawn one by a third of a band at most), and how far over that top
+	// the decks may still stand: a zone's at its mean (0.62, the cells' domes a little over it) with the domes and the
+	// turbulence reaching some 0.07 higher as deep as its cells are (slonk.Giant.DeckCells); a belt's at its own depth (its
+	// draw, GiantBandHash, as the GPU's), 0.04 over it.
+	const float SeedF = GiantFaceSeed();
+	const float CellsDepth = FMath::Max(CVarGiantDeckCells.GetValueOnGameThread(), 0.f);
+	const auto Band = [SeedF, CellsDepth](double B, float& OutTop, float& OutWidth)
 	{
 		const bool bZone = FMath::Frac(B * 0.5) < 0.25;
-		const double Hash = FMath::Frac(FMath::Sin(FMath::Fmod((B + 0.37) * 12.9898 + Seed * 1.7 * 78.233, 314.159265)) * 43758.5453);
-		return bZone ? 0.62f + 0.12f : 0.08f + 0.32f * FMath::Clamp(0.45f - 0.7f * (float)Hash, 0.f, 1.f);
+		const float B1 = GiantBandHash((float)B + 0.37f, SeedF * 1.7f);
+		OutTop = bZone ? 0.62f + 0.015f * CellsDepth : 0.08f + 0.32f * FMath::Clamp(0.45f - 0.7f * B1, 0.f, 1.f);
+		OutWidth = bZone ? 0.04f + 0.07f * CellsDepth : 0.04f;
 	};
-	float Top = FMath::Lerp(BandTop(Bi + (F < 0.5 ? -1.0 : 1.0)), BandTop(Bi), 0.5f + 0.5f * FMath::SmoothStep(0.f, 0.14f, Inner));
-	// The map's ovals domes in the belts and its thunderstorms towers over all, as GiantColumnAt has them.
-	const SlonkPrecip::FSkyOver Sky = SkyOver(WorldPos);
-	if (FMath::Frac(Bi * 0.5) >= 0.25) { Top = FMath::Max(Top, FMath::Lerp(Top, 0.7f, FMath::SmoothStep(0.3f, 1.f, Sky.Cells) * FMath::SmoothStep(0.08f, 0.2f, Inner))); }
-	const float St = FMath::SmoothStep(0.05f, 0.95f, Sky.Storm);
+	float TopOwn = 0.f, WidthOwn = 0.f, TopOther = 0.f, WidthOther = 0.f;
+	Band(Bi, TopOwn, WidthOwn);
+	Band(Bi + (F < 0.5 ? -1.0 : 1.0), TopOther, WidthOther);
+	const float EdgeW = 0.5f + 0.5f * FMath::SmoothStep(0.f, 0.14f, Inner);
+	float Top = FMath::Lerp(TopOther, TopOwn, EdgeW);
+	const float Width = FMath::Lerp(WidthOther, WidthOwn, EdgeW);
+	// The map's ovals (its G) domes in the belts and its storms (its A) towers over all, as the decks read the map: as it
+	// is, not faded in with WeatherStrength (the decks are drawn only once it is in, and take it whole).
+	FLinearColor M(0.5f, 0.f, 0.f, 0.f);
+	const bool bMap = WeatherMap && WeatherImage.IsValid() && WeatherImage->IsValid();
+	const FVector Was = SlonkWeather::Drifted(WeatherSpec, Here, -GetWeatherAdvect());
+	if (bMap) { SlonkWeather::SampleAll(WeatherImage->Pixels(), WeatherImage->W, WeatherImage->H, Was, M); }
+	if (FMath::Frac(Bi * 0.5) >= 0.25) { Top = FMath::Max(Top, FMath::Lerp(Top, 0.7f, FMath::SmoothStep(0.3f, 1.f, M.G) * FMath::SmoothStep(0.08f, 0.2f, Inner))); }
+	const bool bStorms = WeatherSpec.Storms != EStormKind::None;
+	const float St = bStorms ? FMath::SmoothStep(0.05f, 0.95f, M.A) : 0.f;
 	Top = FMath::Max(Top, St * FMath::SmoothStep(-0.05f, 0.35f, 0.6f * (St - 0.5f)) * 0.875f);
 	float BottomKm = 0.f, TopKm = 0.f;
 	GiantDeckSpanKm(BottomKm, TopKm);
 	const float Depth = (float)((AltitudeKm - BottomKm) / FMath::Max(TopKm - BottomKm, 1.f));
 	// Over the column's top nothing shadows the ship (and the face stands for the decks' tops); under it, the map's.
-	float Shade = 1.f - FMath::SmoothStep(Top + 0.01f, Top + 0.05f, Depth);
-	// And an anvil's: where the storms over some 8 of the map's texels about the place (as GiantDecks.ush reads them,
-	// from its mip 3) spread one over it, to its top and not far under its base (under it the map's one slab a texel
-	// darkens too much: the decks below count in its mean).
-	if (WeatherMap && WeatherImage.IsValid() && WeatherImage->IsValid() && WeatherSpec.Storms != EStormKind::None)
+	float Shade = 1.f - FMath::SmoothStep(Top + 0.01f, Top + Width, Depth);
+	// And an anvil's: where the storms over the map's mip 3 about the place (as GiantDecks.ush reads them, frayed as a
+	// shadow ray's sample frays them) spread one over it, to its top and not far under its base (under it the map's one
+	// slab a texel darkens too much: the decks below count in its mean).
+	if (bMap && bStorms && WeatherImage->Mips.Num() > 3)
 	{
-		const FVector Was = SlonkWeather::Drifted(WeatherSpec, Here, -GetWeatherAdvect());
-		const double WLat = FMath::Asin(FMath::Clamp(Was.Z, -1.0, 1.0)), WLon = FMath::Atan2(Was.Y, Was.X);
-		const double DLon = 3.0 * UE_DOUBLE_TWO_PI / FMath::Max(WeatherImage->W, 1), DLat = 3.0 * UE_DOUBLE_PI / FMath::Max(WeatherImage->H, 1);
-		float Sum = 0.f;
-		int32 N = 0;
-		for (int32 j = -1; j <= 1; ++j)
+		FLinearColor M3;
+		if (SlonkWeather::SampleAll(WeatherImage->Mips[3], FMath::Max(WeatherImage->W >> 3, 1), FMath::Max(WeatherImage->H >> 3, 1), Was, M3))
 		{
-			for (int32 i = -1; i <= 1; ++i)
-			{
-				const double La = FMath::Clamp(WLat + j * DLat, -UE_DOUBLE_HALF_PI, UE_DOUBLE_HALF_PI), Lo = WLon + i * DLon;
-				FLinearColor M;
-				if (SlonkWeather::SampleAll(WeatherImage->Pixels(), WeatherImage->W, WeatherImage->H, FVector(FMath::Cos(La) * FMath::Cos(Lo), FMath::Cos(La) * FMath::Sin(Lo), FMath::Sin(La)), M))
-				{
-					Sum += M.A; ++N;
-				}
-			}
+			float Sw = FMath::SmoothStep(0.15f, 0.65f, M3.A);
+			Sw *= FMath::SmoothStep(0.05f, 0.6f, Sw + 0.025f);
+			const float Anvil = FMath::SmoothStep(0.02f, 0.2f, Sw * FMath::Max(CVarGiantDeckAnvils.GetValueOnGameThread(), 0.f));
+			const float AnvilTop = 0.86f + 0.07f * Sw;
+			Shade = FMath::Max(Shade, Anvil * (1.f - FMath::SmoothStep(AnvilTop, AnvilTop + 0.04f, Depth)) * (1.f - FMath::SmoothStep(0.05f, 0.25f, AnvilTop - 0.08f - Depth)));
 		}
-		const float Sw = N > 0 ? FMath::SmoothStep(0.15f, 0.65f, Sum / N * WeatherStrength) : 0.f;
-		const float Anvil = FMath::SmoothStep(0.02f, 0.2f, Sw * FMath::Max(CVarGiantDeckAnvils.GetValueOnGameThread(), 0.f));
-		const float AnvilTop = 0.86f + 0.07f * Sw;
-		Shade = FMath::Max(Shade, Anvil * (1.f - FMath::SmoothStep(AnvilTop, AnvilTop + 0.04f, Depth)) * (1.f - FMath::SmoothStep(0.05f, 0.25f, AnvilTop - 0.08f - Depth)));
 	}
 	return Shade;
 }
@@ -1973,8 +2000,9 @@ void APlanetBody::UpdateGiantDecks()
 	const float W = GiantDeckReachKm(AltKm) / FMath::Max(RadiusKm, 1.f);
 	// (At once, wherever the camera has gone a twentieth of the map's reach since it was drawn: after a jump, the decks
 	// about the camera lay outside the map drawn about its last place, and were missing for a frame.)
-	if (FVector::DotProduct(N0, GiantDeckN0Drawn) < FMath::Cos(0.05 * (double)W)) { bDraw = true; }
-	if (bDraw) { GiantDeckN0Drawn = N0; }
+	// (Or its reach has changed by a twentieth, as after a jump straight up or down.)
+	if (FVector::DotProduct(N0, GiantDeckN0Drawn) < FMath::Cos(0.05 * (double)W) || FMath::Abs(W - GiantDeckWDrawn) > 0.05f * GiantDeckWDrawn) { bDraw = true; }
+	if (bDraw) { GiantDeckN0Drawn = N0; GiantDeckWDrawn = W; }
 	for (UMaterialInstanceDynamic* M : { GiantDecksMID.Get(), GiantDeckMapMID.Get(), GiantFlashMapMID.Get() })
 	{
 		if (!bDraw) { break; }
@@ -2032,22 +2060,17 @@ bool APlanetBody::UsesWorldClouds() const
 		&& WorldCloudsMID && WorldCloudMapMID && WorldDetailMapMID && WorldFlashMapMID && CVarCloudsOurs.GetValueOnGameThread() != 0;
 }
 
+bool APlanetBody::HasWorldClouds() const
+{
+	return UsesWorldClouds();
+}
+
 UMaterialInterface* APlanetBody::GetWorldCloudsMaterial() const
 {
-	if (!UsesWorldClouds()) { return nullptr; }
-	// (As a giant's decks: only a volume material used with the cloud layer.)
-	const UMaterial* Base = WorldCloudsMID->GetMaterial();
-	if (!Base || Base->MaterialDomain != MD_Volume || !Base->GetUsageByFlag(MATUSAGE_VolumetricCloud))
-	{
-		static bool bWarned = false;
-		if (!bWarned)
-		{
-			bWarned = true;
-			UE_LOG(LogTemp, Warning, TEXT("%s: the world clouds material is not a volume material used with the cloud layer: the engine's cloud material drawn"), *GetDisplayName());
-		}
-		return nullptr;
-	}
-	return WorldCloudsMID.Get();
+	// (Drawn from halfway through the weather map's fade-in: the engine's layer thins out over its first half, ours comes
+	// in over its second, so the layer's material changes where there is none of either. Its material was checked when its
+	// instance was made: a volume material used with the cloud layer.)
+	return UsesWorldClouds() && WeatherStrength >= 0.5f ? WorldCloudsMID.Get() : nullptr;
 }
 
 void APlanetBody::WorldCloudSpanKm(float& OutBottomKm, float& OutTopKm) const
@@ -2164,9 +2187,10 @@ void APlanetBody::UpdateWorldClouds()
 	E1 = E1.SizeSquared() > 1.0e-10 ? E1.GetSafeNormal() : FVector::XAxisVector;
 	const FVector E2 = FVector::CrossProduct(N0, E1);
 	const float W = WorldCloudReachKm(AltKm) / FMath::Max(RadiusKm, 1.f);
-	// (At once, wherever the camera has gone a twentieth of the map's reach since it was drawn.)
-	if (FVector::DotProduct(N0, WorldCloudN0Drawn) < FMath::Cos(0.05 * (double)FMath::Atan(W))) { bDraw = true; }
-	if (bDraw) { WorldCloudN0Drawn = N0; }
+	// (At once, wherever the camera has gone a twentieth of the map's reach since it was drawn, or the reach has changed
+	// by a twentieth: after a jump straight up the map drawn for the ground would cover a disc far short of the shell's.)
+	if (FVector::DotProduct(N0, WorldCloudN0Drawn) < FMath::Cos(0.05 * (double)FMath::Atan(W)) || FMath::Abs(W - WorldCloudWDrawn) > 0.05f * WorldCloudWDrawn) { bDraw = true; }
+	if (bDraw) { WorldCloudN0Drawn = N0; WorldCloudWDrawn = W; }
 	UMaterialInstanceDynamic* All[4] = { WorldCloudsMID.Get(), WorldCloudMapMID.Get(), WorldDetailMapMID.Get(), WorldFlashMapMID.Get() };
 	for (UMaterialInstanceDynamic* M : All)
 	{
@@ -2224,7 +2248,7 @@ void APlanetBody::UpdateWorldClouds()
 	L->SetScalarParameterValue(TEXT("CloudsTopCm"), FMath::Max(Style.CloudThicknessKm, 0.5f) * 1.0e5f);
 	L->SetScalarParameterValue(TEXT("CloudsDensity"), FMath::Max(CVarCloudsDensity.GetValueOnGameThread(), 0.f) * FMath::Max(Style.CloudDensity, 0.f));
 	L->SetScalarParameterValue(TEXT("CloudsAlbedo"), FMath::Clamp(CVarCloudsAlbedo.GetValueOnGameThread(), 0.f, 1.f));
-	L->SetScalarParameterValue(TEXT("CloudsFade"), 1.f - CloudShellFade);
+	L->SetScalarParameterValue(TEXT("CloudsFade"), (1.f - CloudShellFade) * FMath::Clamp(2.f * WeatherStrength - 1.f, 0.f, 1.f));
 	// (How far the layer marches a view ray inside it, ASlonkGameMode's: the clouds thin out short of it.)
 	L->SetScalarParameterValue(TEXT("CloudsTraceKm"), WorldCloudTraceKm(AltKm));
 	L->SetScalarParameterValue(TEXT("CloudsNoiseCm"), FMath::Max(CVarCloudsNoiseKm.GetValueOnGameThread(), 0.5f) * 1.0e5f);

@@ -361,8 +361,10 @@ spreading flat over their reach where its storms are dense; a thin high haze ove
 shadows marched toward the sun. Over the top deck of the column the camera is in, the sun's cloud shadow map is left
 off (it keeps one slab a texel and smears its edge beyond its reach, and so shadowed the ship over a belt and the face
 past the decks as if under every deck: a dark band along the horizon); under that deck or an anvil it shades the ship
-(`APlanetBody::GiantSunShadowAt`: the column's top as the decks draw it, continuous across a band's edge, with the
-zones' domes, the ovals, the towers and the anvils' reach; eased over a third of a second). From over
+(`APlanetBody::GiantSunShadowAt`: the column's top as the decks draw it, continuous across a band's edge, a zone's
+domes over its mean top, the ovals, the towers and the anvils' reach from the map's mip 3; eased over a third of a
+second). A band's depth and tints are drawn from an integer hash of its index and the face's seed (`SlonkGiantHash`),
+which the CPU repeats bit for bit (`GiantBandHash`), so the column it works out is the one the decks draw. From over
 the decks the layer marches a view ray out to where they thin out to the face (`APlanetBody::GiantDeckTraceKm`;
 `slonk.Giant.DeckTrace` 0 the 400 km it marches among them, wherever the camera is), at the same cost, and the decks
 thin out short of where it stops, so they never end along a line. They are drawn most of the way to the horizon (`APlanetBody::GiantDeckReachKm`) and
@@ -386,7 +388,9 @@ at 160 km.
 our own (M_WorldClouds on the engine's volumetric cloud layer; `unreal/Shaders/WorldClouds.ush`,
 `tools/planet_materials/world_clouds_material.py`), laid out as its cloud shell lays its clouds out, so it takes over from
 the shell from 4000 km down (at full density from `slonk.Clouds.RangeKm`, 2500, thinning to the shell over
-`slonk.Clouds.FadeKm`, 1500, above it), out toward the horizon, the shell coming in beyond them over the band they thin
+`slonk.Clouds.FadeKm`, 1500, above it; as its weather map comes in, the engine's layer thins out over the first half of
+the map's fade-in and ours comes in over the second, the layer's material changed where there is none of either), out
+toward the horizon, the shell coming in beyond them over the band they thin
 out in (`APlanetBody::WorldCloudShellBandKm`; the shell's LayerReachKm and LayerFadeKm). The shell's field round the camera
 (its masses and cells, its detail averaged along the wind, its cirrus: cloud_storms.py's CODE, `SlonkWorldFieldAt`, change
 the two together) is drawn into maps every other frame: the costly detail, with the cirrus's noise and the storm, into a
