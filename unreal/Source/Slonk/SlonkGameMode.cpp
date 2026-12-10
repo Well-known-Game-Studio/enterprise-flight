@@ -711,6 +711,15 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 					}
 				}
 			}
+			// How far a view ray is marched inside the layer: a giant's deck is seen at grazing angles for hundreds of km
+			// before the horizon, and its decks of our own out to where they thin out to the face from over them
+			// (APlanetBody::GiantDeckTraceKm; their density fades short of it).
+			const float WantTrace = Decks ? AtmospherePlanet->GiantDeckTraceKm(AltitudeKm) : AtmospherePlanet->IsGiant() ? 400.f : 150.f;
+			if (CloudTraceSet < 0.f || FMath::Abs(WantTrace - CloudTraceSet) > 0.05f * CloudTraceSet)
+			{
+				CloudTraceSet = WantTrace;
+				VolumetricCloud->SetTracingMaxDistance(WantTrace);
+			}
 			// From orbit the layer is a texture on a disc, not a sky overhead: fewer samples per ray do, and the
 			// cost from low orbit (a third again on top of the frame at 300 km) comes back down.
 			// 0.6 inside the atmosphere, 0.3 from 300 km up: measured at 300 km the layer went from 10 ms to under 1 at
@@ -751,13 +760,10 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			// (A giant's decks out to where their deck map reaches, most of the way to the horizon from 5000 km up, so they
 			// fade out before the rays stop.)
 			VolumetricCloud->SetTracingStartMaxDistance(Decks ? 26000.f : (VolumetricCloudRangeKm + VolumetricCloudFadeKm) * 3.f);
-			// A giant's deck is seen at grazing angles for hundreds of km before the horizon.
-			const bool bGiantLayer = AtmospherePlanet->IsGiant();
-			VolumetricCloud->SetTracingMaxDistance(bGiantLayer ? 400.f : 150.f);
 			if (CloudMID)
 			{
 				// The engine material's shape noises are sized for Earth cumulus; a giant's cells are ten times the size.
-				const float K = bGiantLayer ? 0.1f : 1.f;
+				const float K = AtmospherePlanet->IsGiant() ? 0.1f : 1.f;
 				CloudMID->SetVectorParameterValue(TEXT("Noise1_Coordinates"), FLinearColor(4.167f * K, 4.444f * K, 9.091f * K, 7.f));
 				CloudMID->SetVectorParameterValue(TEXT("Noise2_Coordinates"), FLinearColor(60.f * K, 60.f * K, 75.f * K, -6.f));
 				CloudMID->SetVectorParameterValue(TEXT("Noise3_Coordinates"), FLinearColor(30.f * K, 40.f * K, 25.f * K, 8.f));

@@ -19,7 +19,8 @@ WeatherAdvectPrev, WeatherBlend, GiantRadiusKm, GiantBands, GiantSeed, CloudX, C
 DetailSeed1, GiantTune, GiantFilaments, GiantBelt, GiantEdge, GiantDark, GiantDark2, GiantZone, GiantCloud, LightningColor,
 LightningRate, LightningScale, LightningBrightness. Their own: DeckMap, FlashMap (textures), DeckN0, DeckE1, DeckE2, DeckW,
 DeckMapMinKm, PlanetCenter, DeckBottomCm, DeckTopCm (over the deck's datum), DeckDensity, DeckFade, DeckAlbedo,
-DeckNoiseCm, DeckLight, DeckLightGain, NearFlashPos (from the planet's centre), NearFlashLight, NearFlashKm.
+DeckNoiseCm, DeckLight, DeckLightGain, NearFlashPos (from the planet's centre), NearFlashLight, NearFlashKm, DeckTune,
+DeckShape, DeckCamera (from the planet's centre), DeckTraceKm (how far the layer's rays are marched inside it).
 
 Run with the editor open and no play session:  python tools/planet_materials/giant_decks_material.py [map] [flash] [decks]
 """
@@ -39,7 +40,7 @@ return SlonkFlashMapTexel(UV, T, Map, MapSampler, MapPrev, MapPrevSampler, Drift
 """
 
 DECKS_CODE = r"""
-return SlonkGiantDecksAt(P, Sh, Deck, DeckSampler, Flash, FlashSampler, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Vol, VolSampler, Adv, AdvPrev, Blend, Rkm, Bands, Seed, TuneF, W, Zb, Zt, DeckDensity, DeckAlbedo, Fade, NoiseCm, LBright0, DeckLight, LGain, NearKm, CX, CY, CZ, DAdv, DSeed0, DSeed1, Belt, Edge, Dark, Dark2, Zone, Cloud, TuneV, LColor, N0, E1, E2, NearPos, NearLight, DTune, DShape, CamP, Ext, Emis);
+return SlonkGiantDecksAt(P, Sh, Deck, DeckSampler, Flash, FlashSampler, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Vol, VolSampler, Adv, AdvPrev, Blend, Rkm, Bands, Seed, TuneF, W, Zb, Zt, DeckDensity, DeckAlbedo, Fade, NoiseCm, LBright0, DeckLight, LGain, NearKm, TraceKm, CX, CY, CZ, DAdv, DSeed0, DSeed1, Belt, Edge, Dark, Dark2, Zone, Cloud, TuneV, LColor, N0, E1, E2, NearPos, NearLight, DTune, DShape, CamP, Ext, Emis);
 """
 
 COMMON_SCALARS = (("WeatherAdvect", 0.0, "Adv"), ("WeatherAdvectPrev", 0.0, "AdvPrev"), ("WeatherBlend", 1.0, "Blend"),
@@ -62,7 +63,8 @@ FLASH_VECTORS = (("DeckN0", (0.0, 0.0, 1.0), "N0"), ("DeckE1", (1.0, 0.0, 0.0), 
 DECKS_SCALARS = COMMON_SCALARS + (("DeckW", 0.05, "W"), ("DeckBottomCm", 1.0e6, "Zb"), ("DeckTopCm", 9.0e6, "Zt"),
                                   ("DeckDensity", 1.0, "DeckDensity"), ("DeckAlbedo", 0.9, "DeckAlbedo"), ("DeckFade", 0.0, "Fade"),
                                   ("DeckNoiseCm", 3.0e6, "NoiseCm"), ("LightningBrightness", 0.0, "LBright0"), ("DeckLight", 1.0, "DeckLight"),
-                                  ("DeckLightGain", 0.002, "LGain"), ("NearFlashKm", 4.0, "NearKm"))
+                                  ("DeckLightGain", 0.002, "LGain"), ("NearFlashKm", 4.0, "NearKm"),
+                                  ("DeckTraceKm", 400.0, "TraceKm"))
 DECKS_VECTORS = COMMON_VECTORS + (("NearFlashPos", (0.0, 0.0, 0.0), "NearPos"), ("NearFlashLight", (0.0, 0.0, 0.0), "NearLight"),
                                   ("DeckTune", (0.55, 1.0, 1.0), "DTune"), ("DeckShape", (1.0, 1.0, 1.0), "DShape"),
                                   ("DeckCamera", (0.0, 0.0, 0.0), "CamP"))

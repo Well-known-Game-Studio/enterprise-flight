@@ -360,7 +360,10 @@ tops heaped into convection cells a few hundred km across (domes and the troughs
 spreading flat over their reach; a thin high haze over all; a finer erosion within some 100 km of the camera; their
 shadows marched toward the sun. Over the top deck of the column the camera is in, the sun's cloud shadow map is left
 off (it keeps one slab a texel and smears its edge beyond its reach, and so shadowed the ship over a belt and the face
-past the decks as if under every deck: a dark band along the horizon); under that deck it shades the ship. They are drawn most of the way to the horizon (`APlanetBody::GiantDeckReachKm`) and
+past the decks as if under every deck: a dark band along the horizon); under that deck it shades the ship. From over
+the decks the layer marches a view ray out to where they thin out to the face (`APlanetBody::GiantDeckTraceKm`;
+`slonk.Giant.DeckTrace` 0 the 400 km it marches among them, wherever the camera is), at the same cost, and the decks
+thin out short of where it stops, so they never end along a line. They are drawn most of the way to the horizon (`APlanetBody::GiantDeckReachKm`) and
 thin out before it, so the limb is the face's.
 The face's detail round the camera is drawn into a deck map every other frame (M_GiantDeckMap, M_GiantFlashMap) that the
 march reads. Among them snow falls from each column's own top deck (a zone's ammonia, a belt's tan) and from the belts'

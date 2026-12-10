@@ -448,6 +448,10 @@ public:
 	float GiantDeckReachKm(double AltitudeKm) const;
 	/** How far among a giant's decks a camera that high is: 0 well over their tops, 1 from a little over them down. */
 	float GiantDeckInside(double AltitudeKm) const;
+	/** How far the cloud layer marches a view ray inside a giant's decks from a camera that high, km (its
+	 *  TracingMaxDistance): among them 400, so the near decks are finely stepped; over them out to where the decks thin
+	 *  out to the face, so they end in that fade rather than along the line where the march stops. */
+	float GiantDeckTraceKm(double AltitudeKm) const;
 	/** Keep the cloud shell drawn beyond this many km from the camera while the ray-marched layer covers the near disc. */
 	void SetLayerReachKm(float ReachKm);
 

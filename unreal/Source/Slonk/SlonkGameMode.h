@@ -218,6 +218,8 @@ private:
 	 *  map's reach it was last given, km. */
 	bool bCloudStyledDecks = false;
 	float CloudShadowExtentSet = 150.f;
+	/** How far the layer marches a view ray inside it, as it was last set, km (a giant's decks: further the higher). */
+	float CloudTraceSet = -1.f;
 	TWeakObjectPtr<class UTexture2D> CloudWeatherSet;
 	TWeakObjectPtr<class UTexture2D> CloudDriftSet;
 	TWeakObjectPtr<class UTexture2D> CloudGroundSet;

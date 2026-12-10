@@ -115,6 +115,8 @@ static TAutoConsoleVariable<float> CVarGiantDeckCells(TEXT("slonk.Giant.DeckCell
 	TEXT("How strongly a giant's decks heap into convection cells (0 none)"));
 static TAutoConsoleVariable<float> CVarGiantDeckShear(TEXT("slonk.Giant.DeckShear"), 1.f,
 	TEXT("How far a giant's decks' puffs are drawn out along the jets (1 as tuned)"));
+static TAutoConsoleVariable<int32> CVarGiantDeckTrace(TEXT("slonk.Giant.DeckTrace"), 1,
+	TEXT("March a view ray over a giant's decks out to where they thin out to the face (1, the default) or 400 km inside the layer wherever the camera is (0, as before: the decks ended along a line some 500 km off from 120 km up)"));
 static TAutoConsoleVariable<int32> CVarGiantDeckMapEvery(TEXT("slonk.Giant.DeckMapEvery"), 2,
 	TEXT("Draw a giant's deck map round the camera every this many frames (1 each frame; the detail drifts slowly, and the decks read it in the frame it was drawn in)"));
 static TAutoConsoleVariable<int32> CVarGiantDeckMap(TEXT("slonk.Giant.DeckMap"), 1024,
@@ -1775,6 +1777,15 @@ float APlanetBody::GiantDeckReachKm(double AltitudeKm) const
 	return FMath::Clamp((float)(FMath::Lerp(0.85, 1.0, (double)GiantDeckInside(AltitudeKm)) * Horizon + 300.0), 600.f, 25000.f);
 }
 
+float APlanetBody::GiantDeckTraceKm(double AltitudeKm) const
+{
+	// (The renderer spreads the same samples over a long ray however long it is: out to the reach from over the decks,
+	// where a view ray runs through hundreds of km of the high haze before it reaches a deck's top, at no more cost but
+	// coarser steps; among them, where the decks close by fill the view, 400 km.)
+	if (CVarGiantDeckTrace.GetValueOnGameThread() == 0) { return 400.f; }
+	return FMath::Lerp(FMath::Clamp(GiantDeckReachKm(AltitudeKm), 400.f, 6000.f), 400.f, GiantDeckInside(AltitudeKm));
+}
+
 void APlanetBody::UpdateGiantDecks()
 {
 	// Only while the layer is drawn over this world (the game mode's hand-over: the shell's fade under 1).
@@ -1852,6 +1863,8 @@ void APlanetBody::UpdateGiantDecks()
 	// few km of cloud a view crosses in a flash's light glow about as brightly as the face's flash does.)
 	GiantDecksMID->SetScalarParameterValue(TEXT("DeckLightGain"), 2.5e-4f);
 	GiantDecksMID->SetScalarParameterValue(TEXT("DeckFade"), 1.f - CloudShellFade);
+	// (How far the layer marches a view ray inside it, ASlonkGameMode's: the decks thin out short of it.)
+	GiantDecksMID->SetScalarParameterValue(TEXT("DeckTraceKm"), GiantDeckTraceKm(AltKm));
 	// The look's settings (colour kept; puffs), the shapes' (anvils, cells, shear), and the camera (from the centre), which
 	// the decks' finest detail is drawn about.
 	// (How far among the decks the camera is: from a little over their tops down, their deck map reaching the horizon.)

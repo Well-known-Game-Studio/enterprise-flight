@@ -82,6 +82,25 @@ float4 SlonkGiantMapAtLevel(float3 d, float2 Jit, float Level, Texture2D Map, Sa
 	return lerp(MapPrev.SampleLevel(MapPrevS, uvp, Level), Map.SampleLevel(MapS, uvc, Level), saturate(Blend));
 }
 
+// How far a view ray from the camera C has run inside a cloud layer between the radii Rb and Rt by the time it reaches P
+// (all from the planet's centre, cm), km: from where it came into the layer (the camera itself, among the clouds), as
+// the cloud renderer counts the distance it marches before it stops (its TracingMaxDistance).
+float SlonkLayerRunKm(float3 C, float3 P, float Rb, float Rt)
+{
+	// (In km: the squares of radii in cm lose too much in floats.)
+	float3 c = C * 1.0e-5;
+	float3 v = P * 1.0e-5 - c;
+	float L = length(v);
+	v /= max(L, 1.0e-6);
+	float rc = length(c), rb = Rb * 1.0e-5, rt = Rt * 1.0e-5;
+	float b = dot(c, v);
+	float t0 = 0.0;
+	// (Over the layer, in at its top; under it, in at its bottom, on the way out of the sphere under it.)
+	[flatten] if (rc > rt) { t0 = -b - sqrt(max(b * b - (rc - rt) * (rc + rt), 0.0)); }
+	else if (rc < rb) { t0 = -b + sqrt(max(b * b - (rc - rb) * (rc + rb), 0.0)); }
+	return max(L - max(t0, 0.0), 0.0);
+}
+
 // A deck's shape across its depth: 0 outside [b, t] (s, b, t in the layer's 0..1), rising over its lowest third and
 // falling over its top two fifths; eaten into by the noise n (0..1) by k at its edges, so its tops billow and its base
 // hangs in lumps.
@@ -115,9 +134,9 @@ float3 SlonkGiantDecksAt(float3 P, float Sh, Texture2D Deck, SamplerState DeckSa
 	SamplerState FlashSampler, Texture2D Map, SamplerState MapSampler, Texture2D MapPrev, SamplerState MapPrevSampler,
 	Texture2D Drift, SamplerState DriftSampler, Texture3D Vol, SamplerState VolSampler, float Adv, float AdvPrev,
 	float Blend, float Rkm, float Bands, float Seed, float TuneF, float W, float Zb, float Zt, float DeckDensity,
-	float DeckAlbedo, float Fade, float NoiseCm, float LBright0, float DeckLight, float LGain, float NearKm, float3 CX,
-	float3 CY, float3 CZ, float3 DAdv, float3 DSeed0, float3 DSeed1, float3 Belt, float3 Edge, float3 Dark,
-	float3 Dark2, float3 Zone, float3 Cloud, float3 TuneV, float3 LColor, float3 N0, float3 E1, float3 E2,
+	float DeckAlbedo, float Fade, float NoiseCm, float LBright0, float DeckLight, float LGain, float NearKm,
+	float TraceKm, float3 CX, float3 CY, float3 CZ, float3 DAdv, float3 DSeed0, float3 DSeed1, float3 Belt, float3 Edge,
+	float3 Dark, float3 Dark2, float3 Zone, float3 Cloud, float3 TuneV, float3 LColor, float3 N0, float3 E1, float3 E2,
 	float3 NearPos, float3 NearLight, float3 DTune, float3 DShape, float3 CamP, out float3 Ext, out float3 Emis)
 {
 	float4 Tune = float4(TuneV, TuneF);
@@ -135,6 +154,10 @@ float3 SlonkGiantDecksAt(float3 P, float Sh, Texture2D Deck, SamplerState DeckSa
 	// (From among the decks, out to the horizon itself: thinned out short of it, the gap between two decks opened onto the
 	// face beyond, a bright line along the horizon. DTune.z: how far among them the camera is.)
 	float edge = 1.0 - smoothstep(lerp(0.65, 0.93, DTune.z), lerp(0.97, 1.0, DTune.z), length(duv - 0.5) * 2.0);
+	// And short of where the renderer stops marching a view ray (TraceKm inside the layer from where the ray came in), so
+	// that the decks thin out into the face beyond it rather than end along a line. (A shadow ray's samples keep their
+	// density: the decks there still shade what is under them.)
+	[branch] if (Sh <= 0.0) { edge *= 1.0 - smoothstep(0.6, 0.97, SlonkLayerRunKm(CamP, P, Rkm * 1.0e5 + Zb, Rkm * 1.0e5 + Zt) / max(TraceKm, 1.0)); }
 	[branch] if (edge <= 0.0) { return float3(0.0, 0.0, 0.0); }
 	float3 dm = Deck.SampleLevel(DeckSampler, duv, 0).rgb;
 	FSlonkGiantDetail D;
