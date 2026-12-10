@@ -42,11 +42,11 @@ return SlonkWorldFlashMapTexel(UV, T, Map, MapSampler, MapPrev, MapPrevSampler, 
 """
 
 CLOUDS_CODE = r"""
-return SlonkWorldCloudsAt(P, Sh, CMap, CMapSampler, DMap, DMapSampler, FMap, FMapSampler, RingP, RingPSampler, Map, MapSampler, MapPrev, MapPrevSampler, Flow, FlowSampler, Drift, DriftSampler, Vol, VolSampler, Adv, AdvPrev, Blend, WS, Carry, Rkm, W, Zb, Zt, Zc, Density, Albedo, Fade, NoiseCm, NearKm, TraceKm, SCover, LBright, LGain, RefKm, RingIn, RingOut, RingOp, CX, CY, CZ, DAdv, DSeed0, DSeed1, Cloud, N0, E1, E2, NearPos, NearLight, Tune, Shape, CamP, STint, SGlow, LColor, SunW, AtmoR, AtmoM, AtmoH, BodyUp, Ext, Emis);
+return SlonkWorldCloudsAt(P, Sh, CMap, CMapSampler, DMap, DMapSampler, FMap, FMapSampler, RingP, RingPSampler, Map, MapSampler, MapPrev, MapPrevSampler, Flow, FlowSampler, Drift, DriftSampler, Vol, VolSampler, Adv, AdvPrev, Blend, WS, Carry, DCarry, Rkm, W, Zb, Zt, Zc, Density, Albedo, Fade, NoiseCm, NearKm, TraceKm, SCover, LBright, LGain, RefKm, RingIn, RingOut, RingOp, CX, CY, CZ, DAdv, DSeed0, DSeed1, Cloud, N0, E1, E2, NearPos, NearLight, Tune, Shape, CamP, STint, SGlow, LColor, SunW, AtmoR, AtmoM, AtmoH, BodyUp, Ext, Emis);
 """
 
 MAYBE_CODE = r"""
-return SlonkWorldCloudsMayBe(P, CMap, CMapSampler, DMap, DMapSampler, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Rkm, W, Zb, Zt, Zc, Fade, Adv, AdvPrev, Blend, WS, Carry, CX, CY, CZ, N0, E1, E2, Shape);
+return SlonkWorldCloudsMayBe(P, CMap, CMapSampler, DMap, DMapSampler, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Rkm, W, Zb, Zt, Zc, Fade, Adv, AdvPrev, Blend, WS, Carry, DCarry, CX, CY, CZ, N0, E1, E2, Shape);
 """
 
 FRAME_VECTORS = (("DeckN0", (0.0, 0.0, 1.0), "N0"), ("DeckE1", (1.0, 0.0, 0.0), "E1"), ("DeckE2", (0.0, 1.0, 0.0), "E2"))
@@ -66,7 +66,7 @@ FLASH_VECTORS = FRAME_VECTORS
 
 CLOUDS_TEXTURES = (("WeatherMap", "Map"), ("WeatherMapPrev", "MapPrev"), ("WeatherFlow", "Flow"), ("WeatherDrift", "Drift"))
 CLOUDS_SCALARS = (("WeatherAdvect", 0.0, "Adv"), ("WeatherAdvectPrev", 0.0, "AdvPrev"), ("WeatherBlend", 1.0, "Blend"),
-                  ("WeatherStrength", 0.0, "WS"), ("MapCarry", 0.0, "Carry"), ("PlanetRadiusKm", 6371.0, "Rkm"), ("DeckW", 0.05, "W"),
+                  ("WeatherStrength", 0.0, "WS"), ("MapCarry", 0.0, "Carry"), ("DetailCarry", 0.0, "DCarry"), ("PlanetRadiusKm", 6371.0, "Rkm"), ("DeckW", 0.05, "W"),
                   ("LayerBottomCm", 2.0e5, "Zb"), ("LayerTopCm", 1.4e6, "Zt"), ("CloudsTopCm", 6.0e5, "Zc"),
                   ("CloudsDensity", 1.0, "Density"), ("CloudsAlbedo", 0.9, "Albedo"), ("CloudsFade", 0.0, "Fade"),
                   ("CloudsNoiseCm", 2.0e6, "NoiseCm"), ("NearFlashKm", 4.0, "NearKm"), ("CloudsTraceKm", 300.0, "TraceKm"),
@@ -85,7 +85,7 @@ MAYBE_TEXTURES = (("WeatherMap", "Map"), ("WeatherMapPrev", "MapPrev"), ("Weathe
 MAYBE_SCALARS = (("PlanetRadiusKm", 6371.0, "Rkm"), ("DeckW", 0.05, "W"), ("LayerBottomCm", 2.0e5, "Zb"), ("LayerTopCm", 1.4e6, "Zt"),
                  ("CloudsTopCm", 6.0e5, "Zc"), ("CloudsFade", 0.0, "Fade"), ("WeatherAdvect", 0.0, "Adv"),
                  ("WeatherAdvectPrev", 0.0, "AdvPrev"), ("WeatherBlend", 1.0, "Blend"), ("WeatherStrength", 0.0, "WS"),
-                 ("MapCarry", 0.0, "Carry"))
+                 ("MapCarry", 0.0, "Carry"), ("DetailCarry", 0.0, "DCarry"))
 MAYBE_VECTORS = (("CloudX", (1.0, 0.0, 0.0), "CX"), ("CloudY", (0.0, 1.0, 0.0), "CY"), ("CloudZ", (0.0, 0.0, 1.0), "CZ")) + FRAME_VECTORS +                 (("CloudsShape", (1.0, 1.0, 1.0), "Shape"),)
 
 INPUTS_MAP_CODE = ["UV", "DTex"] + [x[1] for x in MAP_TEXTURES] + ["Vol"] + [x[2] for x in MAP_SCALARS] + [x[2] for x in MAP_VECTORS]

@@ -398,7 +398,8 @@ out in (`APlanetBody::WorldCloudShellBandKm`; the shell's LayerReachKm and Layer
 the two together) is drawn into maps: the costly detail, with the cirrus's noise and the storm, into a detail map (512
 texels a side, `slonk.Clouds.DetailMap`), then the field, cirrus and type into the cloud map (1024, `slonk.Clouds.Map`).
 Between drawings the layer carries the maps on with the wind itself (it reads them where they had the field when drawn,
-turned back about the pole by the wind's travel since at each latitude: `SlonkWorldCarried`, `MapCarry`), so they are
+turned back about the pole by the wind's travel since at each latitude: `SlonkWorldCarried`, `MapCarry` and
+`DetailCarry`, each from its own map's drawing), so they are
 drawn again only at once when the camera has moved a twentieth of their reach, the reach has changed or a new map has
 come in, every `slonk.Clouds.MapEvery` frames (2) while a weather map fades in, when one of the detail's phases is born
 anew, and otherwise every 16 frames (about where the camera is then, if it has moved; over a still camera the detail map
@@ -419,8 +420,9 @@ Once they are drawn, the cover the ground's shade and what falls on it read is t
 (`SlonkWeather::ShellCoverOf`), and a storm's veil shades the ground under it (`APlanetBody::CloudShadeAt`). Deep in the
 cloud (from 200 m under a column's top to 2 km) its light is brought from the sun's colour at the shell's height to its
 own brightness, as the sky's blue light scattered in over the top does to a real overcast; under a deck the fog's veil is
-lit the same way (`Fog.ush`). (From under a deck the sky was tan, the sun's light through the low air alone; it is grey
-now, and the tops seen from above keep their colour.) They are lit as the shell is, at its height:
+lit the same way (`Fog.ush`: the sun's brightness, the star's tint and the clouds', not the low air's). (From under a deck
+the sky was tan, the sun's light through the low air alone; it is grey now under a sun-like star, and the tops seen from
+above keep their colour.) They are lit as the shell is, at its height:
 the sun's light at each sample has the sky's haze between there and the shell's height taken back off (`SlonkSunGain`,
 from the sky's own coefficients), and the light's cloud scattered luminance is `slonk.Clouds.LightScale` (1.93) while
 they are drawn, their albedo `slonk.Clouds.Albedo` (0.7, which leaves room for that gain before a colour clips); their phase and multiple scattering are `slonk.Clouds.PhaseG`/`PhaseG2`/`PhaseBlend` and
@@ -433,9 +435,11 @@ at 900 and 250 km, at the game's usual clock (60 times) and at real time alike, 
 down.) The anvils' reach is read smoothly from the map's mip 3 (`SlonkWorldReach`). The sun's cloud shadow map reaches
 `slonk.Clouds.ShadowKmPerKm` (5) times the camera's height round it over them, from 150 km to `slonk.Clouds.ShadowKmMax`
 (400), so its edge, where its texels smear, stays out of the view from a few tens of km up (at 1000 km it shaded the ship
-and the ground in the clouds' gaps). Everywhere the clouds' shadow on the ground and the ship fades out between 50 and
-250 km up by the light's cloud shadow strength on surfaces (`CloudShadowOnSurfaceStrength`; its cloud shadow strength
-only has the map drawn or not, so as the fade it was a switch at 250 km), a giant's shadow switch eases the same way.
+and the ground in the clouds' gaps). Everywhere the clouds' shadow on the ground, the ship and the air fades out between
+50 and 250 km up by the light's cloud shadow strengths on surfaces and on the atmosphere (`CloudShadowOnSurfaceStrength`,
+`CloudShadowOnAtmosphereStrength`; its cloud shadow strength scales the optical depth the map keeps, so under a thick deck
+it hardly faded, and at 0 the map is not drawn: as the fade it was nearly a switch at 250 km), a giant's shadow switch
+eases the same way.
 Inside a cyclone's eye from 60 km the map's one slab a texel still lights the sea in blocks and throws shafts through the
 air: the engine's map. `slonk.Clouds.Ours` (1; 0 the engine's cloud material), `slonk.Clouds.Density`, `Albedo`,
 `Colour`, `Puffs`, `Storms`, `Cirrus`, `Near`, `NoiseKm`, `Light` and `MapEvery` tune them.

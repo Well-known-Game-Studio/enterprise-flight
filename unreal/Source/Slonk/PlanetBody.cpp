@@ -2395,6 +2395,9 @@ void APlanetBody::UpdateWorldClouds()
 	}
 	// (How far the field has been carried since the cloud map was drawn: the layer reads the maps where they had it.)
 	L->SetScalarParameterValue(TEXT("MapCarry"), FMath::Max(AdvNow - WorldCloudMapAdv, 0.f));
+	// (And since the detail map was: on a redraw by time alone it is drawn the frame before the cloud map, and read with the
+	// cloud map's carry it stood a whole redraw's travel downwind for that frame.)
+	L->SetScalarParameterValue(TEXT("DetailCarry"), FMath::Max(AdvNow - (float)WorldCloudAdvDrawn.X, 0.f));
 	if (bDrawFlash)
 	{
 		WorldFlashFrame = GFrameCounter;

@@ -592,11 +592,11 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			ShadowFade = GiantShadowEased;
 		}
 		else { GiantShadowEased = -1.f; }
-		// (The fade is the shadow's strength on surfaces, the ground's and the ship's: the light's cloud shadow strength
-		// only has the map drawn or not (and scales the clouds' own shadow tracing), so as the fade it was a switch at 250
-		// km. Set in steps, each re-registering the light: of 0.02, of 0.05 while a giant's shadow eases, which moves it
-		// every frame; but always onto either end, so it is never left a step short of none, its map still drawn, nor of
-		// all of it.)
+		// (The fade is the shadow's strength on surfaces, the ground's and the ship's, and on the air: the light's cloud
+		// shadow strength scales the optical depth the map keeps, so under a thick deck it hardly faded, and at 0 the map is
+		// not drawn at all (a switch at 250 km). It stays whole while the shadow is shown. Set in steps, each re-registering
+		// the light: of 0.02, of 0.05 while a giant's shadow eases, which moves it every frame; but always onto either end,
+		// so it is never left a step short of none, its map still drawn, nor of all of it.)
 		float OnSurface = FMath::Clamp(ShadowFade, 0.f, 1.f);
 		if (OnSurface < 0.02f) { OnSurface = 0.f; }
 		else if (OnSurface > 0.98f) { OnSurface = 1.f; }
@@ -608,9 +608,11 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			{
 				const float Had = LightComp->CloudShadowOnSurfaceStrength;
 				const bool bEnd = Had != OnSurface && (OnSurface == 0.f || OnSurface == 1.f);
-				if (bEnd || FMath::Abs(Had - OnSurface) > Step || LightComp->CloudShadowStrength != Strength)
+				if (bEnd || FMath::Abs(Had - OnSurface) > Step || LightComp->CloudShadowStrength != Strength
+					|| LightComp->CloudShadowOnAtmosphereStrength != OnSurface)
 				{
 					LightComp->CloudShadowOnSurfaceStrength = OnSurface;
+					LightComp->CloudShadowOnAtmosphereStrength = OnSurface;
 					LightComp->CloudShadowStrength = Strength;
 					LightComp->MarkRenderStateDirty();
 				}

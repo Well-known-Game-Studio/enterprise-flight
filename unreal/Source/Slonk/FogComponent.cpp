@@ -202,7 +202,7 @@ void UPlanetFogComponent::UpdateView(const APlayerController* PC, const FVector&
 		Shade = Planet->CloudShadeAt(ViewLocationWorld, Planet->GetStarDirection());
 		for (TActorIterator<ADirectionalLight> It(World); It; ++It)
 		{
-			if (const UDirectionalLightComponent* L = Cast<UDirectionalLightComponent>(It->GetLightComponent())) { SunLux = L->Intensity; break; }
+			if (const UDirectionalLightComponent* L = Cast<UDirectionalLightComponent>(It->GetLightComponent())) { SunLux = L->Intensity; SunColor = L->GetLightColor(); break; }
 		}
 	}
 
@@ -271,9 +271,14 @@ void UPlanetFogComponent::UpdateView(const APlayerController* PC, const FVector&
 	MID->SetVectorParameterValue(TEXT("VeilColor"), Shown.VeilColor);
 	MID->SetScalarParameterValue(TEXT("VeilReach"), Shown.VeilReachM);
 	{
+		// The clouds' own colour, and the star's: the deck's light is its brightness through the air (Fog.ush), which keeps
+		// the star's tint as the clouds over it do (an orange star's overcast is warm), only not the low air's.
 		const FLinearColor C = Planet->Style.CloudColor;
 		const float M = FMath::Max3(C.R, C.G, C.B);
-		MID->SetVectorParameterValue(TEXT("DeckTint"), M > 1.0e-3f ? FLinearColor(C.R / M, C.G / M, C.B / M, 1.f) : FLinearColor::White);
+		const FLinearColor Tint = M > 1.0e-3f ? FLinearColor(C.R / M, C.G / M, C.B / M, 1.f) : FLinearColor::White;
+		const float Lum = 0.2126f * SunColor.R + 0.7152f * SunColor.G + 0.0722f * SunColor.B;
+		const FLinearColor Star = Lum > 1.0e-3f ? FLinearColor(SunColor.R / Lum, SunColor.G / Lum, SunColor.B / Lum, 1.f) : FLinearColor::White;
+		MID->SetVectorParameterValue(TEXT("DeckTint"), FLinearColor(Tint.R * Star.R, Tint.G * Star.G, Tint.B * Star.B, 1.f));
 	}
 	MID->SetScalarParameterValue(TEXT("Glint"), (float)(0.5 * (1.0 - Shade)));
 	MID->SetScalarParameterValue(TEXT("Shade"), (float)Shade);

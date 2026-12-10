@@ -253,8 +253,9 @@ float SlonkWorldReach(float3 d, Texture2D Map, SamplerState MapS, Texture2D MapP
 	return m;
 }
 
-// The cloud-frame direction d as it lay when the cloud map was drawn, the field having been carried on round the polar
-// axis since by Carry (WeatherAdvect's gain since), times its latitude's drift (Drift): where to read the maps, so they
+// The cloud-frame direction d as it lay when a map was drawn, the field having been carried on round the polar axis
+// since by Carry (WeatherAdvect's gain since that map's drawing: MapCarry for the cloud map, DetailCarry for the detail
+// map, drawn a frame apart on a redraw by time alone), times its latitude's drift (Drift): where to read the maps, so they
 // move with the wind between their drawings as the shell does, rather than standing until drawn again. (The detail's
 // two phases are carried at the same rate; a phase born anew, or a new map fading in, has the maps drawn again.)
 float3 SlonkWorldCarried(float3 d, float drift, float Carry)
@@ -271,7 +272,7 @@ float3 SlonkWorldCarried(float3 d, float drift, float Carry)
 float SlonkWorldCloudsMayBe(float3 P, Texture2D CMap, SamplerState CMapSampler, Texture2D DMap, SamplerState DMapSampler,
 	Texture2D Map, SamplerState MapSampler, Texture2D MapPrev, SamplerState MapPrevSampler, Texture2D Drift, SamplerState DriftSampler,
 	float Rkm, float W, float Zb, float Zt, float Zc, float Fade, float Adv, float AdvPrev, float Blend, float WS, float Carry,
-	float3 CX, float3 CY, float3 CZ, float3 N0, float3 E1, float3 E2, float3 Shape)
+	float DCarry, float3 CX, float3 CY, float3 CZ, float3 N0, float3 E1, float3 E2, float3 Shape)
 {
 	float rr = length(P);
 	float s = (rr - Rkm * 1.0e5 - Zb) / max(Zt - Zb, 1.0);
@@ -284,7 +285,8 @@ float SlonkWorldCloudsMayBe(float3 P, Texture2D CMap, SamplerState CMapSampler, 
 	float2 cuv = SlonkDeckUV(SlonkWorldCarried(d, drift, Carry), N0, E1, E2, W);
 	[branch] if (length(cuv - 0.5) * 2.0 >= 1.0) { return 0.0; }
 	float3 cm = CMap.SampleLevel(CMapSampler, cuv, 0).rgb;
-	float3 dm = DMap.SampleLevel(DMapSampler, cuv, 0).rgb;
+	// (The detail map carried on from its own drawing, a frame before or after the cloud map's: DCarry.)
+	float3 dm = DMap.SampleLevel(DMapSampler, SlonkDeckUV(SlonkWorldCarried(d, drift, DCarry), N0, E1, E2, W), 0).rgb;
 	float storm = dm.z;
 	float e = (cm.x - 0.43) / 0.21;
 	float sc = saturate(Zc / max(Zt - Zb, 1.0));
@@ -321,7 +323,7 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	Texture2D RingP, SamplerState RingPSampler,
 	Texture2D Map, SamplerState MapSampler, Texture2D MapPrev, SamplerState MapPrevSampler, Texture2D Flow,
 	SamplerState FlowSampler, Texture2D Drift, SamplerState DriftSampler, Texture3D Vol, SamplerState VolSampler, float Adv,
-	float AdvPrev, float Blend, float WS, float Carry, float Rkm, float W, float Zb, float Zt, float Zc, float Density, float Albedo,
+	float AdvPrev, float Blend, float WS, float Carry, float DCarry, float Rkm, float W, float Zb, float Zt, float Zc, float Density, float Albedo,
 	float Fade, float NoiseCm, float NearKm, float TraceKm, float SCover, float LBright, float LGain, float RefKm, float RingIn,
 	float RingOut, float RingOp, float3 CX, float3 CY,
 	float3 CZ, float3 DAdv, float3 DSeed0, float3 DSeed1, float3 Cloud, float3 N0, float3 E1, float3 E2, float3 NearPos,
@@ -358,7 +360,8 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	float ty = saturate(cm.z);
 	// The storm here (the weather map's, as the shell reads it, blended, carried and faded in by WS: the detail map's B) and
 	// the shell's detail (its R).
-	float3 dm = DMap.SampleLevel(DMapSampler, cuv, 0).rgb;
+	// (The detail map carried on from its own drawing, a frame before or after the cloud map's: DCarry.)
+	float3 dm = DMap.SampleLevel(DMapSampler, SlonkDeckUV(SlonkWorldCarried(d, drift, DCarry), N0, E1, E2, W), 0).rgb;
 	float storm = saturate(dm.z);
 	// What may be here (as SlonkWorldCloudsMayBe bounds it), before the costly reads: the column's heaps and decks under the
 	// highest tops they can have, a storm's towers and veil, an anvil (where the storms over the map's mip 3 spread one:
@@ -415,11 +418,14 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 		n = float2(n0, 0.5);
 		// The column's own top, from its puff: its heap's, its deck's at the most its depth's noise raises it, its dome's.
 		float kTop = saturate((n0 - (1.0 - c)) / max(c, 0.15));
-		float colTop = kTop > 0.0 ? sc * (0.18 + 0.82 * saturate(0.25 + 0.6 * e)) * (0.35 + 0.65 * sqrt(kTop)) : 0.0;
+		float hCuTop = kTop > 0.0 ? sc * (0.18 + 0.82 * saturate(0.25 + 0.6 * e)) * (0.35 + 0.65 * sqrt(kTop)) : 0.0;
 		float hShTop = sc * (0.3 + 0.5 * saturate(e - 0.6)) * (1.0 + 0.45 * (0.7 * (dm.x - 0.5) + 0.6 * (n0 - 0.5))) + 0.02 * sc;
 		float domeW = smoothstep(0.55, 0.85, n0) * smoothstep(0.7, 1.4, e + 0.4 * (dm.x - 0.5));
-		colTop = max(colTop, max(hShTop, hShTop + sc * 0.45 * domeW * (0.5 + 0.5 * n0)));
-		topS = colTop;
+		float hDeckTop = max(hShTop, hShTop + sc * 0.45 * domeW * (0.5 + 0.5 * n0));
+		float colTop = max(hCuTop, hDeckTop);
+		// (The light's depth under the top the column's own type gives it, a heap's or a deck's: the highest either could
+		// have, which bounds the reads, put a low heap's sunlit top deep in a deck it does not have.)
+		topS = lerp(hCuTop, hDeckTop, ty);
 		// (The puffs in depth only where they can be seen: thinning out from 150 km off to 400, the columns' puffs alone
 		// beyond, so the far clouds, seen from high up across the whole disc, cost a fraction of the near.)
 		float camKm = length(P - CamP) * 1.0e-5;
@@ -558,7 +564,8 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	// The storms' lightning, as the shell's flashes (the flash map), in the cloud they are in; and their own glow.
 	[branch] if (storm > 0.0)
 	{
-		float F = LBright > 0.0 ? FMap.SampleLevel(FMapSampler, cuv, 0).r : 0.0;
+		// (Where the flash map has them as it is drawn, fixed in the cloud frame as the shell's: not carried on.)
+		float F = LBright > 0.0 ? FMap.SampleLevel(FMapSampler, SlonkDeckUV(d, N0, E1, E2, W), 0).r : 0.0;
 		Emis += LColor * (LBright * LGain * F * eLow) + SGlow * (storm * Ext.x);
 	}
 	// The style's cloud colour (the shell's), greyer in a storm's tower; the cirrus a touch bluer; tinted where a storm is
