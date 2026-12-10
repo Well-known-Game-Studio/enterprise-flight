@@ -345,7 +345,9 @@ float4 SlonkGiantMapSmooth(float3 d, float2 Jit, float2 gx, float2 gy, Texture2D
 	float drift = ((dr.r * 65280.0 + dr.g * 255.0) / 65535.0 - 0.5) * 8.0;
 	float2 uvc = float2(uv0.x - drift * Adv / 6.28318530718, uv0.y) + Jit;
 	float2 uvp = float2(uv0.x - drift * AdvPrev / 6.28318530718, uv0.y) + Jit;
-	float4 smooth = lerp(SlonkGiantBSpline(MapPrev, MapPrevS, uvp, size), SlonkGiantBSpline(Map, MapS, uvc, size), saturate(Blend));
+	// (The map before only while it is faded from, as SlonkGiantMapAt reads it.)
+	float4 smooth = SlonkGiantBSpline(Map, MapS, uvc, size);
+	[branch] if (Blend < 1.0) { smooth = lerp(SlonkGiantBSpline(MapPrev, MapPrevS, uvp, size), smooth, saturate(Blend)); }
 	return lerp(smooth, grad, k);
 }
 

@@ -322,6 +322,21 @@ void ASlonkGameMode::Tick(float DeltaTime)
 	}
 }
 
+void ASlonkGameMode::SetCloudWeatherTextures(UTexture* Weather, UTexture* Drift, UTexture* Ground)
+{
+	if (!CloudMID) { return; }
+	auto Bind = [this](const TCHAR* Name, TWeakObjectPtr<UTexture>& Set, UTexture* Want, UTexture* Default)
+	{
+		UTexture* T = Want ? Want : Default;
+		if (Set.Get() == T || !T) { return; }
+		Set = T;
+		CloudMID->SetTextureParameterValue(Name, T);
+	};
+	Bind(TEXT("Layout_CloudGlobalPattern"), CloudWeatherSet, Weather, CloudPatternDefault);
+	Bind(TEXT("WeatherDrift"), CloudDriftSet, Drift, CloudDriftDefault);
+	Bind(TEXT("WeatherGround"), CloudGroundSet, Ground, CloudGroundDefault);
+}
+
 void ASlonkGameMode::UpdateSkyAtmosphere()
 {
 	UWorld* World = GetWorld();
@@ -363,6 +378,8 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			AtmospherePlanet->SetCloudShellFade(1.f);
 		}
 		AtmospherePlanet = Best;
+		// (The last world's weather let go of: it drops its maps far off, and this material would hold them.)
+		SetCloudWeatherTextures(nullptr, nullptr, nullptr);
 	}
 
 	// The real-time sky capture only has a sky to capture while an atmosphere is active; without one the
@@ -423,6 +440,16 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			// A dynamic instance so each world can set its coverage, density and colour.
 			CloudMID = UMaterialInstanceDynamic::Create(CloudMat, this);
 			VolumetricCloud->SetMaterial(CloudMID ? static_cast<UMaterialInterface*>(CloudMID) : CloudMat);
+			// (The material's own textures for the weather's, put back where a world has none.)
+			if (CloudMID)
+			{
+				UTexture* T = nullptr;
+				if (CloudMID->GetTextureParameterValue(FHashedMaterialParameterInfo(TEXT("Layout_CloudGlobalPattern")), T)) { CloudPatternDefault = T; }
+				T = nullptr;
+				if (CloudMID->GetTextureParameterValue(FHashedMaterialParameterInfo(TEXT("WeatherDrift")), T)) { CloudDriftDefault = T; }
+				T = nullptr;
+				if (CloudMID->GetTextureParameterValue(FHashedMaterialParameterInfo(TEXT("WeatherGround")), T)) { CloudGroundDefault = T; }
+			}
 		}
 		VolumetricCloud->SetLayerBottomAltitude(CloudLayerBottomKm);
 		VolumetricCloud->SetLayerHeight(CloudLayerHeightKm);
@@ -709,33 +736,14 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 					else if (Comps.Num() >= 1) { CloudMID->SetScalarParameterValue(*Name.TrimStartAndEnd(), FCString::Atof(*Comps[0])); }
 				}
 			}
-			if (UTexture2D* Weather = AtmospherePlanet->GetWeatherMap())
-			{
-				if (CloudWeatherSet.Get() != Weather)
-				{
-					CloudWeatherSet = Weather;
-					CloudMID->SetTextureParameterValue(TEXT("Layout_CloudGlobalPattern"), Weather);
-				}
-			}
-			// The weather moves: between its makings the map is carried on round each latitude as the shell carries
-			// it (the layer has no map before to fade from: it takes each new one as it comes, close to what it showed).
-			if (UTexture2D* Drift = AtmospherePlanet->GetWeatherDriftMap())
-			{
-				if (CloudDriftSet.Get() != Drift)
-				{
-					CloudDriftSet = Drift;
-					CloudMID->SetTextureParameterValue(TEXT("WeatherDrift"), Drift);
-				}
-			}
-			CloudMID->SetScalarParameterValue(TEXT("WeatherAdvect"), AtmospherePlanet->GetWeatherAdvect());
-			// What the ground holds in place (a range's caps, a cool sea's deck) is laid back over its ground as the map is
-			// carried on (weather_uv.py's WeatherGround node).
+			// The world's weather map; the weather moves: between its makings the map is carried on round each latitude as
+			// the shell carries it (the layer has no map before to fade from: it takes each new one as it comes, close to
+			// what it showed). What the ground holds in place (a range's caps, a cool sea's deck) is laid back over its
+			// ground as the map is carried on (weather_uv.py's WeatherGround node). (None of them yet, or dropped: the
+			// material's own, its advect 0.)
 			UTexture2D* GroundTex = AtmospherePlanet->GetWeatherGroundMap();
-			if (CloudGroundSet.Get() != GroundTex)
-			{
-				CloudGroundSet = GroundTex;
-				CloudMID->SetTextureParameterValue(TEXT("WeatherGround"), GroundTex);
-			}
+			SetCloudWeatherTextures(AtmospherePlanet->GetWeatherMap(), AtmospherePlanet->GetWeatherDriftMap(), GroundTex);
+			CloudMID->SetScalarParameterValue(TEXT("WeatherAdvect"), AtmospherePlanet->GetWeatherAdvect());
 			CloudMID->SetScalarParameterValue(TEXT("WeatherGroundOn"), GroundTex && AtmospherePlanet->IsWeatherMoving() ? 1.f : 0.f);
 		}
 		if (bVolumetric)

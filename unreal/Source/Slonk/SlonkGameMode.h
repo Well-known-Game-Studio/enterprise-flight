@@ -226,9 +226,17 @@ private:
 	 *  which giant. */
 	float GiantShadowEased = -1.f;
 	TWeakObjectPtr<class APlanetBody> GiantShadowPlanet;
-	TWeakObjectPtr<class UTexture2D> CloudWeatherSet;
-	TWeakObjectPtr<class UTexture2D> CloudDriftSet;
-	TWeakObjectPtr<class UTexture2D> CloudGroundSet;
+	/** The weather's textures bound on the engine's cloud material, as last set; the material's own, bound in their place
+	 *  where the world has none or the sky is another's (setting none keeps what an instance holds: the last world's maps
+	 *  were kept from being freed after it dropped them). */
+	TWeakObjectPtr<class UTexture> CloudWeatherSet;
+	TWeakObjectPtr<class UTexture> CloudDriftSet;
+	TWeakObjectPtr<class UTexture> CloudGroundSet;
+	UPROPERTY(Transient) TObjectPtr<class UTexture> CloudPatternDefault;
+	UPROPERTY(Transient) TObjectPtr<class UTexture> CloudDriftDefault;
+	UPROPERTY(Transient) TObjectPtr<class UTexture> CloudGroundDefault;
+	/** Binds the weather's textures on the engine's cloud material, each changed only (a null, the material's own). */
+	void SetCloudWeatherTextures(class UTexture* Weather, class UTexture* Drift, class UTexture* Ground);
 	UPROPERTY() TObjectPtr<class APlanetBody> AtmospherePlanet;
 	void SpawnTestTargets();
 };

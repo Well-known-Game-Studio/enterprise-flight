@@ -381,7 +381,7 @@ draw it (`weather here` says the column, how deep in the decks the ship is and w
 `slonk.Giant.DeckColour` (1), `slonk.Giant.DeckPuffs` (1), `slonk.Giant.DeckCells` (1), `slonk.Giant.DeckAnvils` (1),
 `slonk.Giant.DeckShear` (1), `slonk.Giant.DeckLight` (1), `slonk.Giant.DeckMap` (1024 texels a side) and
 `slonk.Giant.DeckMapEvery` (2 frames) tune them; among them the ship's camera opens up by `slonk.Giant.DeckAdapt`
-(1.3 stops). They cost about 1.1 ms of the GPU at 1600x900 over the face alone at 3000 km and about 1.0 over the
+(1.3 stops). They cost about 1.2 ms of the GPU at 1600x900 over the face alone at 3000 km and about 1.0 over the
 engine's layer at 160 km.
 
 **A world's clouds in depth.** Any other world with weather (not a giant) draws its clouds in depth with a density of
@@ -396,8 +396,9 @@ out in (`APlanetBody::WorldCloudShellBandKm`; the shell's LayerReachKm and Layer
 the two together) is drawn into maps: the costly detail, with the cirrus's noise and the storm, into a detail map (512
 texels a side, `slonk.Clouds.DetailMap`), then the field, cirrus and type into the cloud map (1024, `slonk.Clouds.Map`).
 They are drawn again at once when the camera has moved a twentieth of their reach or the reach has changed, every
-`slonk.Clouds.MapEvery` frames (2) while a new weather map fades in, and otherwise as the field moves: once it has been
-carried half the cloud map's finest texel, or after 8 frames, the detail map one frame and the cloud map the next. The
+`slonk.Clouds.MapEvery` frames (2) while a weather map fades in, and otherwise as the field moves: once it has been
+carried half the cloud map's finest texel, or after 8 frames (about where the camera is then, if it has moved; over a
+still camera the detail map one frame and the cloud map the next). The
 flash map is drawn only while there is lightning. In depth each column stands as the map's type has it: heaped (cumulus, the columns whose puffs at the
 layer's base stand over the shell's cover, so from above they cover what it does), or a deck (stratus, nimbostratus in a
 mass) whose top rises and falls with the shell's streaks, with domes of convection where the field is strongest; the
@@ -413,8 +414,11 @@ they are drawn, their albedo `slonk.Clouds.Albedo` (0.7, which leaves room for t
 `slonk.Clouds.MSContribution`/`MSOcclusion`/`MSEccentricity` (calibrated against the shell over a low's deck from 2000 km:
 within a few levels of sRGB). A conservative density lets the renderer skip the air over them, and a sample is worked
 out only as far as what it may hold needs (its puffs only where a heap, a deck, a tower, the veil or an anvil may be).
-They cost about 0.5 ms of the GPU at 1600x900 over the shell alone at 2500 km, and some 0.1 ms less than the engine's
-layer at 900 km and at 250 km. `slonk.Clouds.Ours` (1; 0 the engine's cloud material), `slonk.Clouds.Density`, `Albedo`,
+At the game's usual clock (60 times, which moves the field past half a texel between frames from a few hundred km up)
+they cost about 1 ms of the GPU at 1600x900 over the shell alone at 2500 km and some 0.4 to 0.5 ms over the engine's
+layer at 900 and 250 km; under 200 km, where the ship holds the clock to real time and the maps are drawn every 8
+frames, and at real time anywhere, about 0.5 ms over the shell at 2500 km and some 0.1 ms less than the engine's layer
+at 900 and 250 km. `slonk.Clouds.Ours` (1; 0 the engine's cloud material), `slonk.Clouds.Density`, `Albedo`,
 `Colour`, `Puffs`, `Storms`, `Cirrus`, `Near`, `NoiseKm`, `Light` and `MapEvery` tune them.
 
 **Holes in the ground.** `tools/perf/ground_holes.py` checks a capture's frames for holes in the land: frames where the sky

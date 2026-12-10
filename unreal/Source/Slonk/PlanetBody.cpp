@@ -2208,12 +2208,16 @@ void APlanetBody::UpdateWorldClouds()
 	const float W = WorldCloudReachKm(AltKm) / FMath::Max(RadiusKm, 1.f);
 	// When the maps are drawn: at once wherever the camera has gone a twentieth of the map's reach since they were, or the
 	// reach has changed by a twentieth (after a jump straight up the map drawn for the ground would cover a disc far short
-	// of the shell's); while a new weather map is faded in; and as the field moves (the map carried on and the detail's
-	// phases, in radians of the wind's travel times the most a latitude drifts, 4) by half the cloud map's finest texel,
-	// every slonk.Clouds.MapEvery frames at the most and every 8 at the least. (At the game's usual clock the field moves
-	// metres a frame: drawn every other frame, the maps cost some 1 ms for nothing.)
-	const bool bMoved = bMade || FVector::DotProduct(N0, WorldCloudN0Drawn) < FMath::Cos(0.05 * (double)FMath::Atan(W))
-		|| FMath::Abs(W - WorldCloudWDrawn) > 0.05f * WorldCloudWDrawn;
+	// of the shell's); every slonk.Clouds.MapEvery frames while a weather map fades in (over the one before, or the first
+	// coming in from none: the detail map holds its storm by the map's strength); else as the field moves, once it has
+	// been carried half the cloud map's finest texel (the map carried on, or either of the detail's phases: in radians of
+	// the wind's travel times the most a latitude drifts, 4), every slonk.Clouds.MapEvery frames at the most and every 8
+	// at the least. (At the game's usual clock, 60 times, an Earth's field moves some 0.1 km a frame: past half a texel
+	// a few hundred km up, not from a few thousand. Under 200 km the ship holds the clock to real time, and it moves a
+	// few metres.)
+	const double Ang = FMath::Atan(W);
+	const double Facing = FVector::DotProduct(N0, WorldCloudN0Drawn);
+	const bool bJumped = bMade || Facing < FMath::Cos(0.05 * Ang) || FMath::Abs(W - WorldCloudWDrawn) > 0.05f * WorldCloudWDrawn;
 	float AdvNow = 0.f, BlendNow = 1.f;
 	FLinearColor DAdvNow(0.f, 0.f, 0.f, 0.f);
 	CloudMID->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("WeatherAdvect")), AdvNow);
@@ -2221,12 +2225,17 @@ void APlanetBody::UpdateWorldClouds()
 	CloudMID->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("DetailAdvect")), DAdvNow);
 	const uint64 Every = (uint64)FMath::Max(CVarCloudsMapEvery.GetValueOnGameThread(), 1);
 	const uint64 Since = GFrameCounter >= WorldCloudMapFrame ? GFrameCounter - WorldCloudMapFrame : Every;
-	const double CarriedKm = (FMath::Abs(AdvNow - WorldCloudAdvDrawn.X) + FMath::Abs(DAdvNow.R - WorldCloudAdvDrawn.Y)
-		+ FMath::Abs(DAdvNow.G - WorldCloudAdvDrawn.Z)) * 4.0 * (double)RadiusKm;
+	const double CarriedKm = FMath::Max3(FMath::Abs(AdvNow - WorldCloudAdvDrawn.X), FMath::Abs(DAdvNow.R - WorldCloudAdvDrawn.Y),
+		FMath::Abs(DAdvNow.G - WorldCloudAdvDrawn.Z)) * 4.0 * (double)RadiusKm;
 	const double HalfTexelKm = 0.5 * 0.08 * (double)W * (double)RadiusKm * 2.0 / (double)Size;
-	const bool bDue = Since >= Every && (BlendNow < 1.f || CarriedKm > HalfTexelKm || Since >= FMath::Max<uint64>(Every, 8));
-	// (Moved, both maps now, in the frame they lie in; due by time alone, the detail map this frame and the cloud map, which
-	// reads it, the next, so no frame carries both.)
+	const bool bFading = BlendNow < 1.f || (WeatherMap && WeatherStrength < 1.f);
+	const bool bDue = Since >= Every && (bFading || CarriedKm > HalfTexelKm || Since >= FMath::Max<uint64>(Every, 8));
+	// (Due with the camera gone at all since, both maps now about where it is: the map's edge, where the layer thins out
+	// to the shell, then stays centred on the camera as the shell's band is, never more than a few frames' travel off.
+	// Due by time alone over a still camera, the detail map this frame and the cloud map, which reads it, the next, so no
+	// frame carries both.)
+	const bool bDrifted = Facing < FMath::Cos(0.002 * Ang) || FMath::Abs(W - WorldCloudWDrawn) > 0.002f * WorldCloudWDrawn;
+	const bool bMoved = bJumped || (bDue && bDrifted);
 	const bool bDrawDetail = bMoved || (bDue && !bWorldCloudMapPending);
 	const bool bDrawCloud = bMoved || bWorldCloudMapPending;
 	bWorldCloudMapPending = !bMoved && bDrawDetail;
