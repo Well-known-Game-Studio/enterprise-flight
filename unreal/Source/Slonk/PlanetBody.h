@@ -458,8 +458,28 @@ public:
 	 *  TracingMaxDistance): among them 400, so the near decks are finely stepped; over them out to where the decks thin
 	 *  out to the face, so they end in that fade rather than along the line where the march stops. */
 	float GiantDeckTraceKm(double AltitudeKm) const;
-	/** Keep the cloud shell drawn beyond this many km from the camera while the ray-marched layer covers the near disc. */
-	void SetLayerReachKm(float ReachKm);
+	/** Keep the cloud shell drawn beyond this many km from the camera while the ray-marched layer covers the near disc,
+	 *  coming in over FadeKm short of it. */
+	void SetLayerReachKm(float ReachKm, float FadeKm = 600.f);
+	/** A world's clouds in depth with a density of our own, laid out as its cloud shell lays them out (WorldClouds.ush,
+	 *  slonk.Clouds.Ours): the volumetric cloud layer's material over a world with weather and no face, or null where
+	 *  the engine's cloud material is to be drawn. */
+	UMaterialInterface* GetWorldCloudsMaterial() const;
+	/** Where those clouds lie over the ground, km: from the style's cloud base to the storms' tops and the cirrus over
+	 *  the style's own clouds (CloudBaseKm, CloudThicknessKm). */
+	void WorldCloudSpanKm(float& OutBottomKm, float& OutTopKm) const;
+	/** How far out round the camera they are drawn, km: most of the way to where the layer's top meets the horizon (the
+	 *  shell beyond), all the way from close over them. */
+	float WorldCloudReachKm(double AltitudeKm) const;
+	/** How far among those clouds a camera that high is: 0 well over their tops, 1 from a little over them down. */
+	float WorldCloudInside(double AltitudeKm) const;
+	/** How far the cloud layer marches a view ray inside those clouds from a camera that high, km (its
+	 *  TracingMaxDistance), as a giant's decks have it (GiantDeckTraceKm): among and under them 300, over them out to
+	 *  where they thin out to the shell. */
+	float WorldCloudTraceKm(double AltitudeKm) const;
+	/** Over what distances from a camera that high the cloud shell comes in while those clouds are drawn
+	 *  (SetLayerReachKm): from where they start to thin out toward the horizon to where they are gone, km. */
+	void WorldCloudShellBandKm(double AltitudeKm, float& OutFromKm, float& OutToKm) const;
 
 	/** Whether this world has settlements (lit at night, built by day). */
 	bool HasCities() const;
@@ -509,6 +529,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> GiantDecksMaterial;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> GiantDeckMapMaterial;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> GiantFlashMapMaterial;
+	/** A world's clouds in depth (M_WorldClouds, WorldClouds.ush): the volumetric cloud layer's material over a world
+	 *  with weather and no face, and the one the cloud map round the camera is drawn with (M_WorldCloudMap). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> WorldCloudsMaterial;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> WorldCloudMapMaterial;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> WorldFlashMapMaterial;
 
 	UFUNCTION(BlueprintPure, Category = "Planet")
 	double GetRadiusCm() const;
@@ -802,6 +827,9 @@ private:
 	bool bUsingSkyAtmosphere = false;
 	float CloudShellFade = 1.f;
 	float LayerReachKm = 1.0e9f;
+	float LayerFadeKm = 600.f;
+	/** How much the shell's opacity is scaled by (up to 1 / 0.85 as a world's own clouds in depth take over). */
+	float CloudShellOpScale = 1.f;
 	bool bTerrainActive = false;
 	uint64 PlayerViewFrame = 0;
 	uint64 PlayerViewSince = 0;
@@ -979,6 +1007,24 @@ private:
 	uint64 GiantDeckMapFrame = 0;
 	/** Where the deck map was last drawn about (the place under the camera, cloud frame): drawn again at once if the camera has moved far since. */
 	FVector GiantDeckN0Drawn = FVector::ZeroVector;
+	/** A world's clouds in depth: the layer's instance, the cloud map's, and the map it is drawn into; when and where it
+	 *  was last drawn, as the deck map's; whether the materials were looked for and are not there (warned of once). */
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> WorldCloudsMID;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> WorldCloudMapMID;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> WorldFlashMapMID;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> WorldDetailMapMID;
+	UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> WorldCloudMap;
+	UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> WorldDetailMap;
+	UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> WorldFlashMap;
+	uint64 WorldCloudMapFrame = 0;
+	FVector WorldCloudN0Drawn = FVector::ZeroVector;
+	bool bWorldCloudsMissing = false;
+	/** Whether this world's clouds are drawn in depth with our own density (a world with weather and a flow map, not a
+	 *  giant, its materials there, slonk.Clouds.Ours on). */
+	bool UsesWorldClouds() const;
+	/** The cloud map round the camera drawn (every few frames) and the layer's parameters set, the shell's copied over,
+	 *  while the layer is drawn over this world. */
+	void UpdateWorldClouds();
 	bool bAuroraFromInside = false;
 	/** The radiance of a sunlit cloud top under the scene's sun (ApplyMaterials), which the ovals' brightness is set by. */
 	float AuroraSunlit = 7.f;

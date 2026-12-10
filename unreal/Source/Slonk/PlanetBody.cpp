@@ -121,6 +121,45 @@ static TAutoConsoleVariable<int32> CVarGiantDeckMapEvery(TEXT("slonk.Giant.DeckM
 	TEXT("Draw a giant's deck map round the camera every this many frames (1 each frame; the detail drifts slowly, and the decks read it in the frame it was drawn in)"));
 static TAutoConsoleVariable<int32> CVarGiantDeckMap(TEXT("slonk.Giant.DeckMap"), 1024,
 	TEXT("The deck map's size, texels a side: the face's detail round the camera that a giant's decks are drawn from"));
+// A world's clouds in depth with our own density (WorldClouds.ush), laid out as its cloud shell lays them out.
+static TAutoConsoleVariable<int32> CVarCloudsOurs(TEXT("slonk.Clouds.Ours"), 1,
+	TEXT("Draw a world's clouds in depth with our own density on the volumetric cloud layer, laid out as its cloud shell lays them out (1, the default: heaps, decks, storms' towers and cirrus by the weather map's type, taking over from the shell high up) or the engine's cloud material (0)"));
+static TAutoConsoleVariable<float> CVarCloudsDensity(TEXT("slonk.Clouds.Density"), 1.f,
+	TEXT("How thick a world's clouds are in depth, times their extinction (1: some four optical depths a kilometre through a heap or a deck)"));
+static TAutoConsoleVariable<float> CVarCloudsAlbedo(TEXT("slonk.Clouds.Albedo"), 0.9f,
+	TEXT("How much of the light a world's clouds scatter in depth, times the style's cloud colour (the shell's)"));
+static TAutoConsoleVariable<float> CVarCloudsColour(TEXT("slonk.Clouds.Colour"), 1.f,
+	TEXT("How much of the style's cloud colour a world's clouds keep in depth (1 all of it; 0 grey)"));
+static TAutoConsoleVariable<float> CVarCloudsPuffs(TEXT("slonk.Clouds.Puffs"), 1.f,
+	TEXT("How strongly the cloud volume's puffs eat into a world's clouds (0 smooth)"));
+static TAutoConsoleVariable<float> CVarCloudsStorms(TEXT("slonk.Clouds.Storms"), 1.f,
+	TEXT("How strongly a world's thunderstorms tower to the layer's top with their anvils (0 none: the weather map's heaps and decks only)"));
+static TAutoConsoleVariable<float> CVarCloudsCirrus(TEXT("slonk.Clouds.Cirrus"), 1.f,
+	TEXT("How much cirrus a world's clouds carry high over all, where the shell draws it (0 none)"));
+static TAutoConsoleVariable<float> CVarCloudsNear(TEXT("slonk.Clouds.Near"), 1.f,
+	TEXT("How strongly a finer erosion sharpens a world's clouds close to the camera (0 none)"));
+static TAutoConsoleVariable<float> CVarCloudsLight(TEXT("slonk.Clouds.Light"), 1.f,
+	TEXT("How bright the storms' lightning glows in a world's clouds in depth, times the shell's flashes"));
+static TAutoConsoleVariable<float> CVarCloudsPhaseG(TEXT("slonk.Clouds.PhaseG"), 0.7f,
+	TEXT("A world's clouds in depth: their phase function's forward lobe (Henyey-Greenstein g)"));
+static TAutoConsoleVariable<float> CVarCloudsPhaseG2(TEXT("slonk.Clouds.PhaseG2"), -0.25f,
+	TEXT("A world's clouds in depth: their phase function's back lobe (g)"));
+static TAutoConsoleVariable<float> CVarCloudsPhaseBlend(TEXT("slonk.Clouds.PhaseBlend"), 0.3f,
+	TEXT("A world's clouds in depth: how much of the back lobe their phase function has (0..1)"));
+static TAutoConsoleVariable<float> CVarCloudsMSContribution(TEXT("slonk.Clouds.MSContribution"), 0.85f,
+	TEXT("A world's clouds in depth: each octave of the multiple scattering's share of the one before (0..1)"));
+static TAutoConsoleVariable<float> CVarCloudsMSOcclusion(TEXT("slonk.Clouds.MSOcclusion"), 0.25f,
+	TEXT("A world's clouds in depth: how much less each octave of the multiple scattering is shadowed (0..1)"));
+static TAutoConsoleVariable<float> CVarCloudsMSEccentricity(TEXT("slonk.Clouds.MSEccentricity"), 0.6f,
+	TEXT("A world's clouds in depth: how much less forward each octave of the multiple scattering scatters (0..1)"));
+static TAutoConsoleVariable<float> CVarCloudsNoiseKm(TEXT("slonk.Clouds.NoiseKm"), 20.f,
+	TEXT("The cloud volume's tile over a world's clouds in depth, km (its puffs a few km across at 20)"));
+static TAutoConsoleVariable<int32> CVarCloudsMapEvery(TEXT("slonk.Clouds.MapEvery"), 2,
+	TEXT("Draw a world's cloud map round the camera every this many frames (1 each frame)"));
+static TAutoConsoleVariable<int32> CVarCloudsDetailMap(TEXT("slonk.Clouds.DetailMap"), 512,
+	TEXT("The detail map's size, texels a side: the shell's detail round the camera (its streaks, the costly part of its field), coarser than the cloud map"));
+static TAutoConsoleVariable<int32> CVarCloudsMap(TEXT("slonk.Clouds.Map"), 1024,
+	TEXT("The cloud map's size, texels a side: the shell's clouds round the camera that a world's clouds in depth are drawn from"));
 // From the ground the arcs are thin curtains carrying the same power (Aurora.ush), much brighter where one is seen edge-on.
 static TAutoConsoleVariable<float> CVarAuroraSkyGain(TEXT("slonk.Aurora.SkyGain"), 1.f,
 	TEXT("How bright the auroras glow seen from inside the top of their layer (from the ground under them), times slonk.Aurora.Gain's"));
@@ -257,6 +296,9 @@ APlanetBody::APlanetBody()
 	GiantDecksMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_GiantDecks.M_GiantDecks")));
 	GiantDeckMapMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_GiantDeckMap.M_GiantDeckMap")));
 	GiantFlashMapMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_GiantFlashMap.M_GiantFlashMap")));
+	WorldCloudsMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_WorldClouds.M_WorldClouds")));
+	WorldCloudMapMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_WorldCloudMap.M_WorldCloudMap")));
+	WorldFlashMapMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_WorldFlashMap.M_WorldFlashMap")));
 	TerrainMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_PlanetTerrain.M_PlanetTerrain")));
 	RingRockMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(SlonkMaterials::AsteroidPath));
 }
@@ -1052,6 +1094,30 @@ void APlanetBody::ApplyMaterials()
 		}
 		else { UE_LOG(LogTemp, Warning, TEXT("%s: no giant's decks materials (%s): the engine's cloud layer drawn inside"), *GetDisplayName(), *GiantDecksMaterial.ToString()); }
 	}
+	// Any other world with clouds: its clouds in depth, laid out as its shell lays them out (drawn while slonk.Clouds.Ours
+	// is on and the layer is, once its weather's flow map is in: UsesWorldClouds).
+	if (!IsGiant() && Style.bClouds && !WorldCloudsMID && !bWorldCloudsMissing)
+	{
+		UMaterialInterface* Layer = WorldCloudsMaterial.LoadSynchronous();
+		UMaterialInterface* Map = WorldCloudMapMaterial.LoadSynchronous();
+		UMaterialInterface* Flash = WorldFlashMapMaterial.LoadSynchronous();
+		if (Layer && Map && Flash)
+		{
+			// (As a giant's decks: its shaders made now, so the cloud layer never draws a fallback for it.)
+			Layer->EnsureIsComplete();
+			WorldCloudsMID = UMaterialInstanceDynamic::Create(Layer, this);
+			WorldCloudMapMID = UMaterialInstanceDynamic::Create(Map, this);
+			// (The same material drawn a second time for the detail map, Pass 1, from an instance of its own.)
+			WorldDetailMapMID = UMaterialInstanceDynamic::Create(Map, this);
+			WorldDetailMapMID->SetScalarParameterValue(TEXT("CloudMapPass"), 1.f);
+			WorldFlashMapMID = UMaterialInstanceDynamic::Create(Flash, this);
+		}
+		else
+		{
+			bWorldCloudsMissing = true;
+			UE_LOG(LogTemp, Warning, TEXT("%s: no world clouds materials (%s): the engine's cloud layer drawn"), *GetDisplayName(), *WorldCloudsMaterial.ToString());
+		}
+	}
 	if (bGiantFaceShown != UsesGiantFace())
 	{
 		bGiantFaceShown = UsesGiantFace();
@@ -1838,6 +1904,24 @@ float APlanetBody::GiantDeckReachKm(double AltitudeKm) const
 	return FMath::Clamp((float)(FMath::Lerp(0.85, 1.0, (double)GiantDeckInside(AltitudeKm)) * Horizon + 300.0), 600.f, 25000.f);
 }
 
+namespace
+{
+	/** A map round the camera that a cloud layer's material reads (a giant's deck map, a world's cloud map): N texels a
+	 *  side, clamped at its edges, no mips. */
+	UTextureRenderTarget2D* MakeCloudMapTarget(UObject* Outer, int32 N, ETextureRenderTargetFormat Format, const FLinearColor& Clear)
+	{
+		UTextureRenderTarget2D* RT = NewObject<UTextureRenderTarget2D>(Outer);
+		RT->RenderTargetFormat = Format;
+		RT->ClearColor = Clear;
+		RT->bAutoGenerateMips = false;
+		RT->AddressX = TA_Clamp;
+		RT->AddressY = TA_Clamp;
+		RT->InitAutoFormat(N, N);
+		RT->UpdateResourceImmediate(true);
+		return RT;
+	}
+}
+
 float APlanetBody::GiantDeckTraceKm(double AltitudeKm) const
 {
 	// (The renderer spreads the same samples over a long ray however long it is: out to the reach from over the decks,
@@ -1859,18 +1943,7 @@ void APlanetBody::UpdateGiantDecks()
 	// The maps, made once (again if slonk.Giant.DeckMap is changed): the detail's three channels at half floats; the
 	// flashes in one, coarser (a flash lights a few hundred km).
 	const int32 Size = FMath::Clamp(CVarGiantDeckMap.GetValueOnGameThread(), 128, 4096);
-	auto MakeMap = [this](int32 N, ETextureRenderTargetFormat Format, const FLinearColor& Clear)
-	{
-		UTextureRenderTarget2D* RT = NewObject<UTextureRenderTarget2D>(this);
-		RT->RenderTargetFormat = Format;
-		RT->ClearColor = Clear;
-		RT->bAutoGenerateMips = false;
-		RT->AddressX = TA_Clamp;
-		RT->AddressY = TA_Clamp;
-		RT->InitAutoFormat(N, N);
-		RT->UpdateResourceImmediate(true);
-		return RT;
-	};
+	auto MakeMap = [this](int32 N, ETextureRenderTargetFormat Format, const FLinearColor& Clear) { return MakeCloudMapTarget(this, N, Format, Clear); };
 	bool bNewMap = false;
 	if (!GiantDeckMap || GiantDeckMap->SizeX != Size)
 	{
@@ -1949,6 +2022,243 @@ void APlanetBody::UpdateGiantDecks()
 		GiantDeckMapFrame = GFrameCounter;
 		UKismetRenderingLibrary::DrawMaterialToRenderTarget(this, GiantDeckMap, GiantDeckMapMID);
 		UKismetRenderingLibrary::DrawMaterialToRenderTarget(this, GiantFlashMap, GiantFlashMapMID);
+	}
+}
+
+bool APlanetBody::UsesWorldClouds() const
+{
+	// (Once the flow map is in: the shell lays its clouds out along the wind from then, and the layer follows it.)
+	return !IsGiant() && Style.bClouds && Style.CloudThicknessKm > 0.f && WeatherMap && WeatherFlowMap && CloudMID
+		&& WorldCloudsMID && WorldCloudMapMID && WorldDetailMapMID && WorldFlashMapMID && CVarCloudsOurs.GetValueOnGameThread() != 0;
+}
+
+UMaterialInterface* APlanetBody::GetWorldCloudsMaterial() const
+{
+	if (!UsesWorldClouds()) { return nullptr; }
+	// (As a giant's decks: only a volume material used with the cloud layer.)
+	const UMaterial* Base = WorldCloudsMID->GetMaterial();
+	if (!Base || Base->MaterialDomain != MD_Volume || !Base->GetUsageByFlag(MATUSAGE_VolumetricCloud))
+	{
+		static bool bWarned = false;
+		if (!bWarned)
+		{
+			bWarned = true;
+			UE_LOG(LogTemp, Warning, TEXT("%s: the world clouds material is not a volume material used with the cloud layer: the engine's cloud material drawn"), *GetDisplayName());
+		}
+		return nullptr;
+	}
+	return WorldCloudsMID.Get();
+}
+
+void APlanetBody::WorldCloudSpanKm(float& OutBottomKm, float& OutTopKm) const
+{
+	// The style's clouds from their base (the heaps and the decks fill its thickness), and over them as much again for
+	// the storms' towers and anvils and the cirrus (4 km at the least: an Earth's 6 km of cloud from 2 km up tops out at
+	// 14, its tropopause's height).
+	OutBottomKm = FMath::Max(Style.CloudBaseKm, 0.f);
+	OutTopKm = OutBottomKm + FMath::Max(Style.CloudThicknessKm * 2.f, Style.CloudThicknessKm + 4.f);
+}
+
+float APlanetBody::WorldCloudInside(double AltitudeKm) const
+{
+	float BottomKm = 0.f, TopKm = 0.f;
+	WorldCloudSpanKm(BottomKm, TopKm);
+	return 1.f - FMath::SmoothStep(1.f, 3.f, (float)(AltitudeKm / FMath::Max(TopKm, 1.f)));
+}
+
+float APlanetBody::WorldCloudReachKm(double AltitudeKm) const
+{
+	// Out to where the layer's top meets the horizon, by the angle round the planet the map's projection is laid out in
+	// (SlonkDeckUV: a place's distance from the middle of the map is the tangent of that angle, in radii): the camera's
+	// horizon and the top's beyond it. From high up, most of the way (the clouds thin out from two fifths of it to four
+	// fifths, WorldClouds.ush, and the shell is drawn beyond, so the layer never meets the sky at the limb); from among
+	// them, all of it.
+	float BottomKm = 0.f, TopKm = 0.f;
+	WorldCloudSpanKm(BottomKm, TopKm);
+	const double R = FMath::Max((double)RadiusKm, 1.0);
+	const double Cam = FMath::Acos(R / (R + FMath::Max(AltitudeKm, 0.0)));
+	const double Top = FMath::Acos(R / (R + (double)TopKm));
+	const double Angle = FMath::Min(FMath::Lerp(0.85, 1.0, (double)WorldCloudInside(AltitudeKm)) * (Cam + Top), 1.4);
+	return FMath::Clamp((float)(R * FMath::Tan(Angle)), 100.f, 25000.f);
+}
+
+float APlanetBody::WorldCloudTraceKm(double AltitudeKm) const
+{
+	// (The renderer spreads the same samples over any ray longer than some 15 km: further costs no more but steps more
+	// coarsely. Among and under the clouds 300 km, which reaches the clouds over the horizon from the ground, some 260 km
+	// of an Earth's layer along a view of it, its clouds close by still finely stepped.)
+	return FMath::Lerp(FMath::Clamp(WorldCloudReachKm(AltitudeKm), 300.f, 6000.f), 300.f, WorldCloudInside(AltitudeKm));
+}
+
+void APlanetBody::WorldCloudShellBandKm(double AltitudeKm, float& OutFromKm, float& OutToKm) const
+{
+	// Where the clouds thin out toward the edge of their map (WorldClouds.ush: from lerp(0.65, 0.93, inside) of its warped
+	// radius to lerp(0.97, 1, inside), SlonkDeckUV), as distances from the camera to the middle of the layer there, as the
+	// shell measures its own (from the camera to the point on it).
+	float BottomKm = 0.f, TopKm = 0.f;
+	WorldCloudSpanKm(BottomKm, TopKm);
+	const double R = FMath::Max((double)RadiusKm, 1.0);
+	const double Inside = (double)WorldCloudInside(AltitudeKm);
+	const double A = 0.08;
+	const double W = (double)WorldCloudReachKm(AltitudeKm) / R;
+	const double Rc = R + FMath::Max(AltitudeKm, 0.0), Rl = R + 0.5 * (BottomKm + TopKm);
+	const auto DistAt = [&](double M)
+	{
+		const double Theta = FMath::Atan(W * (A * M + (1.0 - A) * M * M));
+		return FMath::Sqrt(FMath::Max(Rc * Rc + Rl * Rl - 2.0 * Rc * Rl * FMath::Cos(Theta), 0.0));
+	};
+	double From = DistAt(FMath::Lerp(0.65, 0.93, Inside)), To = DistAt(FMath::Lerp(0.97, 1.0, Inside));
+	// (Or where the march thins them, if that is nearer: from 0.6 of it in the layer to 0.97, past where a level view comes
+	// into the layer.)
+	const double Entry = AltitudeKm > TopKm ? FMath::Sqrt(FMath::Max((Rc - (R + TopKm)) * (Rc + (R + TopKm)), 0.0))
+		: AltitudeKm < BottomKm ? FMath::Sqrt(FMath::Max(((R + BottomKm) - Rc) * ((R + BottomKm) + Rc), 0.0)) : 0.0;
+	const double Trace = (double)WorldCloudTraceKm(AltitudeKm);
+	if (Entry + 0.97 * Trace < To) { From = FMath::Min(From, Entry + 0.6 * Trace); To = Entry + 0.97 * Trace; }
+	OutFromKm = (float)From;
+	OutToKm = (float)FMath::Max(To, From + 1.0);
+}
+
+void APlanetBody::UpdateWorldClouds()
+{
+	// Only while the layer is drawn over this world (the game mode's hand-over: the shell's fade under 1).
+	if (!UsesWorldClouds() || CloudShellFade >= 0.999f) { return; }
+	UWorld* World = GetWorld();
+	APlayerController* PC = World && World->IsGameWorld() ? World->GetFirstPlayerController() : nullptr;
+	if (!PC) { return; }
+	FVector ViewLoc; FRotator ViewRot;
+	PC->GetPlayerViewPoint(ViewLoc, ViewRot);
+	// The maps, made once (again if slonk.Clouds.Map is changed): the field, the cirrus and the type; the shell's
+	// lightning in one, coarser (a flash lights some 200 km on an Earth).
+	const int32 Size = FMath::Clamp(CVarCloudsMap.GetValueOnGameThread(), 128, 4096);
+	bool bDraw = false;
+	if (!WorldCloudMap || WorldCloudMap->SizeX != Size)
+	{
+		WorldCloudMap = MakeCloudMapTarget(this, Size, RTF_RGBA16f, FLinearColor::Black);
+		WorldCloudsMID->SetTextureParameterValue(TEXT("CloudMap"), WorldCloudMap);
+		bDraw = true;
+	}
+	// (The shell's detail, its streaks 5 to 100 km across on an Earth, coarser: the costly part of the field, some forty
+	// reads of the cloud volume a texel; with the cirrus's noise and the storm. Read by the cloud map's pass and the layer.)
+	const int32 DetailSize = FMath::Clamp(CVarCloudsDetailMap.GetValueOnGameThread(), 64, 4096);
+	if (!WorldDetailMap || WorldDetailMap->SizeX != DetailSize)
+	{
+		WorldDetailMap = MakeCloudMapTarget(this, DetailSize, RTF_RGBA16f, FLinearColor(0.5f, 0.45f, 0.f));
+		WorldCloudsMID->SetTextureParameterValue(TEXT("CloudDetailMap"), WorldDetailMap);
+		WorldCloudMapMID->SetTextureParameterValue(TEXT("CloudDetailMap"), WorldDetailMap);
+		bDraw = true;
+	}
+	if (!WorldFlashMap)
+	{
+		WorldFlashMap = MakeCloudMapTarget(this, 256, RTF_R16f, FLinearColor::Black);
+		WorldCloudsMID->SetTextureParameterValue(TEXT("CloudFlashMap"), WorldFlashMap);
+		bDraw = true;
+	}
+	const uint64 Every = (uint64)FMath::Max(CVarCloudsMapEvery.GetValueOnGameThread(), 1);
+	bDraw = bDraw || GFrameCounter >= WorldCloudMapFrame + Every || GFrameCounter < WorldCloudMapFrame;
+	// The map's frame, as a giant's deck map's: the plane tangent to the ground under the camera, out to the reach.
+	const FTransform Frame = GetCloudFrame();
+	const FVector Centre = GetActorLocation();
+	const double AltKm = (FVector::Dist(ViewLoc, Centre) - GetRadiusCm()) / 1.0e5;
+	const FVector N0 = Frame.InverseTransformVectorNoScale((ViewLoc - Centre).GetSafeNormal());
+	FVector E1 = FVector::CrossProduct(FVector::ZAxisVector, N0);
+	E1 = E1.SizeSquared() > 1.0e-10 ? E1.GetSafeNormal() : FVector::XAxisVector;
+	const FVector E2 = FVector::CrossProduct(N0, E1);
+	const float W = WorldCloudReachKm(AltKm) / FMath::Max(RadiusKm, 1.f);
+	// (At once, wherever the camera has gone a twentieth of the map's reach since it was drawn.)
+	if (FVector::DotProduct(N0, WorldCloudN0Drawn) < FMath::Cos(0.05 * (double)FMath::Atan(W))) { bDraw = true; }
+	if (bDraw) { WorldCloudN0Drawn = N0; }
+	UMaterialInstanceDynamic* All[4] = { WorldCloudsMID.Get(), WorldCloudMapMID.Get(), WorldDetailMapMID.Get(), WorldFlashMapMID.Get() };
+	for (UMaterialInstanceDynamic* M : All)
+	{
+		if (!bDraw) { break; }
+		M->SetVectorParameterValue(TEXT("DeckN0"), FLinearColor(N0.X, N0.Y, N0.Z, 0.f));
+		M->SetVectorParameterValue(TEXT("DeckE1"), FLinearColor(E1.X, E1.Y, E1.Z, 0.f));
+		M->SetVectorParameterValue(TEXT("DeckE2"), FLinearColor(E2.X, E2.Y, E2.Z, 0.f));
+		M->SetScalarParameterValue(TEXT("DeckW"), W);
+	}
+	// The shell's own weather, as it has it now (its maps, how far they are carried and faded, the detail's phases, the
+	// style's cover and colour, its storms' look and lightning), so the two lay their clouds out alike.
+	static const FName Scalars[] = { TEXT("WeatherAdvect"), TEXT("WeatherAdvectPrev"), TEXT("WeatherBlend"), TEXT("WeatherGroundOn"),
+		TEXT("WeatherStrength"), TEXT("Coverage"), TEXT("CloudDeck"), TEXT("DetailScale"), TEXT("StormCover"), TEXT("LightningBrightness"),
+		TEXT("LightningRate"), TEXT("LightningScale") };
+	static const FName Vectors[] = { TEXT("DetailAdvect"), TEXT("DetailSeed0"), TEXT("DetailSeed1"), TEXT("CloudColor"), TEXT("StormTint"),
+		TEXT("StormGlow"), TEXT("LightningColor") };
+	static const FName Textures[] = { TEXT("WeatherMap"), TEXT("WeatherMapPrev"), TEXT("WeatherFlow"), TEXT("WeatherFlowPrev"),
+		TEXT("WeatherDrift"), TEXT("WeatherGround"), TEXT("WeatherGroundPrev") };
+	for (const FName& N : Scalars)
+	{
+		float V = 0.f;
+		if (!CloudMID->GetScalarParameterValue(FHashedMaterialParameterInfo(N), V)) { continue; }
+		for (UMaterialInstanceDynamic* M : All) { M->SetScalarParameterValue(N, V); }
+	}
+	for (const FName& N : Vectors)
+	{
+		FLinearColor V;
+		if (!CloudMID->GetVectorParameterValue(FHashedMaterialParameterInfo(N), V)) { continue; }
+		for (UMaterialInstanceDynamic* M : All) { M->SetVectorParameterValue(N, V); }
+	}
+	for (const FName& N : Textures)
+	{
+		UTexture* V = nullptr;
+		if (!CloudMID->GetTextureParameterValue(FHashedMaterialParameterInfo(N), V)) { continue; }
+		for (UMaterialInstanceDynamic* M : All)
+		{
+			// (Only when it changed: the maps are made again only every so often.)
+			UTexture* Had = nullptr;
+			if (!M->GetTextureParameterValue(FHashedMaterialParameterInfo(N), Had, true) || Had != V) { M->SetTextureParameterValue(N, V); }
+		}
+	}
+	// The layer's own: where it lies (from the planet's centre; its axes the cloud frame's), how thick and how pale, how
+	// far it has come in over the shell (the hand-over), its look's settings and the camera.
+	float BottomKm = 0.f, TopKm = 0.f;
+	WorldCloudSpanKm(BottomKm, TopKm);
+	UMaterialInstanceDynamic* L = WorldCloudsMID.Get();
+	const FVector X = Frame.TransformVectorNoScale(FVector::XAxisVector), Y = Frame.TransformVectorNoScale(FVector::YAxisVector), Z = Frame.TransformVectorNoScale(FVector::ZAxisVector);
+	L->SetVectorParameterValue(TEXT("CloudX"), FLinearColor(X.X, X.Y, X.Z, 0.f));
+	L->SetVectorParameterValue(TEXT("CloudY"), FLinearColor(Y.X, Y.Y, Y.Z, 0.f));
+	L->SetVectorParameterValue(TEXT("CloudZ"), FLinearColor(Z.X, Z.Y, Z.Z, 0.f));
+	L->SetVectorParameterValue(TEXT("PlanetCenter"), FLinearColor((float)Centre.X, (float)Centre.Y, (float)Centre.Z, 0.f));
+	L->SetScalarParameterValue(TEXT("PlanetRadiusKm"), (float)(GetRadiusCm() / 1.0e5));
+	L->SetScalarParameterValue(TEXT("LayerBottomCm"), BottomKm * 1.0e5f);
+	L->SetScalarParameterValue(TEXT("LayerTopCm"), TopKm * 1.0e5f);
+	L->SetScalarParameterValue(TEXT("CloudsTopCm"), FMath::Max(Style.CloudThicknessKm, 0.5f) * 1.0e5f);
+	L->SetScalarParameterValue(TEXT("CloudsDensity"), FMath::Max(CVarCloudsDensity.GetValueOnGameThread(), 0.f) * FMath::Max(Style.CloudDensity, 0.f));
+	L->SetScalarParameterValue(TEXT("CloudsAlbedo"), FMath::Clamp(CVarCloudsAlbedo.GetValueOnGameThread(), 0.f, 1.f));
+	L->SetScalarParameterValue(TEXT("CloudsFade"), 1.f - CloudShellFade);
+	// (How far the layer marches a view ray inside it, ASlonkGameMode's: the clouds thin out short of it.)
+	L->SetScalarParameterValue(TEXT("CloudsTraceKm"), WorldCloudTraceKm(AltKm));
+	L->SetScalarParameterValue(TEXT("CloudsNoiseCm"), FMath::Max(CVarCloudsNoiseKm.GetValueOnGameThread(), 0.5f) * 1.0e5f);
+	L->SetScalarParameterValue(TEXT("CloudsLightGain"), FMath::Max(CVarCloudsLight.GetValueOnGameThread(), 0.f));
+	// Where the shell takes its light (its sphere's radius, ApplyMaterials': the clouds' top, kept inside the sky), which
+	// the layer is lit as if at; the sun; the phase and the multiple scattering, tuned live.
+	L->SetScalarParameterValue(TEXT("CloudsRefKm"), FMath::Min(Style.CloudBaseKm + Style.CloudThicknessKm, Style.AtmosphereDepth * 0.1125f * RadiusKm));
+	L->SetVectorParameterValue(TEXT("CloudsSunDir"), FLinearColor(CachedStarDirection.X, CachedStarDirection.Y, CachedStarDirection.Z, 0.f));
+	L->SetVectorParameterValue(TEXT("CloudsPhase"), FLinearColor(CVarCloudsPhaseG.GetValueOnGameThread(), CVarCloudsPhaseG2.GetValueOnGameThread(),
+		FMath::Clamp(CVarCloudsPhaseBlend.GetValueOnGameThread(), 0.f, 1.f), 0.f));
+	L->SetVectorParameterValue(TEXT("CloudsScatter"), FLinearColor(FMath::Clamp(CVarCloudsMSContribution.GetValueOnGameThread(), 0.f, 1.f),
+		FMath::Clamp(CVarCloudsMSOcclusion.GetValueOnGameThread(), 0.f, 1.f), FMath::Clamp(CVarCloudsMSEccentricity.GetValueOnGameThread(), 0.f, 1.f), 0.f));
+	L->SetVectorParameterValue(TEXT("CloudsTune"), FLinearColor(FMath::Clamp(CVarCloudsColour.GetValueOnGameThread(), 0.f, 1.f),
+		FMath::Max(CVarCloudsPuffs.GetValueOnGameThread(), 0.f), WorldCloudInside(AltKm), 0.f));
+	// (Towers only where the storms are thunderheads, or charged air: dust and ash are the shell's to draw.)
+	const bool bTowers = StormKind == EStormKind::Thunder || StormKind == EStormKind::Ion;
+	L->SetVectorParameterValue(TEXT("CloudsShape"), FLinearColor(bTowers ? FMath::Max(CVarCloudsStorms.GetValueOnGameThread(), 0.f) : 0.f,
+		FMath::Max(CVarCloudsCirrus.GetValueOnGameThread(), 0.f), FMath::Max(CVarCloudsNear.GetValueOnGameThread(), 0.f), 0.f));
+	const FVector CamRel = ViewLoc - Centre;
+	L->SetVectorParameterValue(TEXT("DeckCamera"), FLinearColor((float)CamRel.X, (float)CamRel.Y, (float)CamRel.Z, 0.f));
+	// A flash close by lights the cloud about it (UPlanetLightningComponent's glow, from the planet's centre).
+	FVector GlowAt = Centre; FLinearColor Glow = FLinearColor::Black; float GlowReachM = 0.f;
+	const bool bGlow = Lightning && Lightning->GetGlow(GlowAt, Glow, GlowReachM);
+	const FVector GlowRel = GlowAt - Centre;
+	L->SetVectorParameterValue(TEXT("NearFlashPos"), FLinearColor((float)GlowRel.X, (float)GlowRel.Y, (float)GlowRel.Z, 0.f));
+	L->SetVectorParameterValue(TEXT("NearFlashLight"), bGlow ? Glow : FLinearColor::Black);
+	L->SetScalarParameterValue(TEXT("NearFlashKm"), FMath::Max(GlowReachM / 1000.f, 1.f) * 3.f);
+	// Drawn now, for this frame's march.
+	if (bDraw)
+	{
+		WorldCloudMapFrame = GFrameCounter;
+		UKismetRenderingLibrary::DrawMaterialToRenderTarget(this, WorldDetailMap, WorldDetailMapMID);
+		UKismetRenderingLibrary::DrawMaterialToRenderTarget(this, WorldCloudMap, WorldCloudMapMID);
+		UKismetRenderingLibrary::DrawMaterialToRenderTarget(this, WorldFlashMap, WorldFlashMapMID);
 	}
 }
 
@@ -2554,12 +2864,17 @@ float APlanetBody::PressureBarAt(double AltitudeCm) const
 	return 10.f * FMath::Exp(-(float)(AltitudeCm / 100000.0) / ScaleKm);
 }
 
-void APlanetBody::SetLayerReachKm(float ReachKm)
+void APlanetBody::SetLayerReachKm(float ReachKm, float FadeKm)
 {
-	if (FMath::IsNearlyEqual(LayerReachKm, ReachKm, 1.f)) { return; }
+	if (FMath::IsNearlyEqual(LayerReachKm, ReachKm, 1.f) && FMath::IsNearlyEqual(LayerFadeKm, FadeKm, 1.f)) { return; }
 	const bool bWasOn = LayerReachKm < 1.0e8f;
 	LayerReachKm = ReachKm;
-	if (CloudMID) { CloudMID->SetScalarParameterValue(TEXT("LayerReachKm"), ReachKm); }
+	LayerFadeKm = FadeKm;
+	if (CloudMID)
+	{
+		CloudMID->SetScalarParameterValue(TEXT("LayerReachKm"), ReachKm);
+		CloudMID->SetScalarParameterValue(TEXT("LayerFadeKm"), FadeKm);
+	}
 	if (bWasOn != (ReachKm < 1.0e8f)) { UpdateShellVisibility(); }
 }
 
@@ -3443,7 +3758,12 @@ void APlanetBody::TickView(float DeltaTime)
 		}
 		UpdateGiantDecks();
 	}
-
+	// Any other world's clouds in depth round the camera, while the layer is drawn over it (after the lightning, whose
+	// glow they take).
+	else if (!bBeyondHorizon)
+	{
+		UpdateWorldClouds();
+	}
 }
 
 void APlanetBody::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -3609,11 +3929,16 @@ void APlanetBody::SetSkyBehind(float K)
 void APlanetBody::SetCloudShellFade(float Fade)
 {
 	Fade = FMath::Clamp(Fade, 0.f, 1.f);
-	if (FMath::IsNearlyEqual(CloudShellFade, Fade, 1e-3f)) { return; }
+	// (Its clouds as opaque as a world's own clouds in depth where it is at its fullest, as they take over: the shell
+	// lets some of the ground show through a deck from orbit, they do not.)
+	const float OpScale = UsesWorldClouds() ? FMath::Lerp(1.f, 1.f / 0.85f, 1.f - Fade) : 1.f;
+	if (FMath::IsNearlyEqual(CloudShellFade, Fade, 1e-3f) && FMath::IsNearlyEqual(CloudShellOpScale, OpScale, 1e-3f)) { return; }
 	const bool bWasShown = CloudShellFade > 0.001f;
 	CloudShellFade = Fade;
+	CloudShellOpScale = OpScale;
 	if (CloudMID)
 	{
+		CloudMID->SetScalarParameterValue(TEXT("ShellOpacityScale"), OpScale);
 		// (A giant's shell is thinner, its zones letting the painted belts show through, as ApplyMaterials sets it.)
 		CloudMID->SetScalarParameterValue(TEXT("CloudOpacity"), (bGiantFaceShown ? 0.f : IsGiant() ? 0.6f : 0.85f) * CloudShellFade);
 		CloudMID->SetScalarParameterValue(TEXT("ShellFade"), CloudShellFade);

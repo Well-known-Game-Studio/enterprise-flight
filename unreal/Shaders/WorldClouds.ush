@@ -1,0 +1,434 @@
+// An Earth-like world's clouds in depth (the clouds' refining, after a giant's decks): the engine's volumetric cloud
+// renderer drawing a density of our own (M_WorldClouds, from tools/planet_materials/world_clouds_material.py) laid out
+// as the cloud shell lays its clouds out (M_PlanetClouds' storm node, cloud_storms.py's CODE), so seen from above the
+// layer is the shell, and takes over from it high up and out most of the way to the horizon. Needs Giant.ush and
+// GiantDecks.ush (the deck map's projection, SlonkDeckUV and SlonkDeckDir; SlonkDeckShape; SlonkDeckNoise;
+// SlonkGiantMapAtLevel).
+//
+// The shell's field at each place (the map's masses and cells, its detail averaged along the wind, the cirrus) is drawn
+// first into a map round the camera every other frame (M_WorldCloudMap: the cloud map), so the march reads it in one
+// fetch. In depth each column stands as the map's type has it: heaped (its B at 0) a field of cumulus, their tops the
+// higher the further the field is over the shell's edge of cloud; a sheet (B at 1) a deck, stratus or, deep in a mass,
+// nimbostratus; the storms' towers to the layer's top with their anvils spread over them; and the cirrus high over all,
+// drawn out along the wind.
+
+#pragma once
+
+// The shell's clouds at the cloud-frame direction n as its storm node draws them (cloud_storms.py's CODE: change the two
+// together): the field its opacity is a smoothstep of (0.43 to 0.64), the cirrus (its share of the sky, before
+// CirrusOn), the map's type and its storm (by WeatherStrength). gx, gy are the map UV's derivatives (their jump at the
+// seam taken off), gpx, gpy the detail coordinate's (n's times DScale); zero where there are none (the top mip). The
+// detail (its streaks and the cirrus's noise) is the costly part, some forty reads of the cloud volume: worked out here
+// where bDetail, else taken from DIn (detail, the cirrus's noise), drawn coarser into a map of its own.
+float4 SlonkWorldFieldAt(float3 n, float2 gx, float2 gy, float3 gpx, float3 gpy, Texture2D Map, SamplerState MapS,
+	Texture2D Prev, SamplerState PrevS, Texture2D Flow, SamplerState FlowS, Texture2D FlowPrev, SamplerState FlowPrevS,
+	Texture2D DriftT, SamplerState DriftS, Texture2D Ground, SamplerState GroundS, Texture2D GroundPrev,
+	SamplerState GroundPrevS, Texture3D Vol, SamplerState VolS, float Adv, float AdvPrev, float Blend, float GroundOn,
+	float WS, float Cov, float Deck, float DScale, float3 DAdv, float3 DSeed0, float3 DSeed1, bool bDetail, float2 DIn,
+	out float Detail, out float CiNoise)
+{
+	float2 uv0 = float2(atan2(n.y, n.x) / 6.28318530718 + 0.5, acos(clamp(n.z, -1.0, 1.0)) / 3.14159265359);
+	float4 drs = DriftT.SampleLevel(DriftS, float2(0.5, uv0.y), 0);
+	float drift = ((drs.r * 65280.0 + drs.g * 255.0) / 65535.0 - 0.5) * 8.0;
+	// The map now (carried on by Adv, as WeatherUV carries it) and the one before (AdvPrev), faded by Blend.
+	float2 uvc = float2(uv0.x - drift * Adv / 6.28318530718, uv0.y);
+	float2 uvp = float2(uv0.x - drift * AdvPrev / 6.28318530718, uv0.y);
+	float4 mc = Map.SampleGrad(MapS, uvc, gx, gy);
+	float4 fc = Flow.SampleGrad(FlowS, uvc, gx, gy);
+	float4 mp = Prev.SampleGrad(PrevS, uvp, gx, gy);
+	float4 fp = FlowPrev.SampleGrad(FlowPrevS, uvp, gx, gy);
+	// What the ground holds in place, taken off where each map was carried from and laid back here, over its ground.
+	[branch] if (GroundOn > 0.0)
+	{
+		float2 gh = Ground.SampleGrad(GroundS, uv0, gx, gy).rg, gc = Ground.SampleGrad(GroundS, uvc, gx, gy).rg;
+		float2 qh = GroundPrev.SampleGrad(GroundPrevS, uv0, gx, gy).rg, qc = GroundPrev.SampleGrad(GroundPrevS, uvp, gx, gy).rg;
+		float gon = saturate(GroundOn);
+		mc.rb = saturate(mc.rb + (gh - gc) * gon);
+		mp.rb = saturate(mp.rb + (qh - qc) * gon);
+	}
+	float bl = saturate(Blend);
+	float4 M = lerp(mp, mc, bl);
+	float4 Fw = lerp(fp, fc, bl);
+	// The wind here (east and north), its speed: the detail averaged along it.
+	float3 Ew = cross(float3(0, 0, 1), n);
+	Ew = dot(Ew, Ew) > 1e-8 ? normalize(Ew) : float3(0, 1, 0);
+	float3 Nw = cross(n, Ew);
+	float2 fl = Fw.rg * 2.0 - 1.0;
+	float3 wt = Ew * fl.x + Nw * fl.y;
+	float3 tw = dot(wt, wt) > 1e-6 ? normalize(wt) : Ew;
+	float len = lerp(0.08, 0.32, saturate(Fw.b * 1.6));
+	float detail = DIn.x, ci = DIn.y;
+	[branch] if (bDetail)
+	{
+	float d1 = 0.0, d2 = 0.0, wq = 0.0;
+	ci = 0.0;
+	[unroll] for (int ph = 0; ph < 2; ph++)
+	{
+		float wph = ph == 0 ? 1.0 - DAdv.z : DAdv.z;
+		[branch] if (wph > 0.02)
+		{
+			float ang = -drift * (ph == 0 ? DAdv.x : DAdv.y);
+			float ca = cos(ang), sa = sin(ang);
+			float3 pq = float3(n.x * ca - n.y * sa, n.x * sa + n.y * ca, n.z) * DScale + (ph == 0 ? DSeed0 : DSeed1);
+			float a1 = 0.0, a2 = 0.0, a3 = 0.0, ws = 0.0;
+			[unroll] for (int k = -3; k <= 3; k++)
+			{
+				float wk = 1.0 - abs((float)k) / 4.0;
+				float3 q = pq + tw * ((float)k * len);
+				a1 += wk * Vol.SampleGrad(VolS, q * 0.25, gpx * 0.25, gpy * 0.25).r;
+				a2 += wk * Vol.SampleGrad(VolS, pq * 0.9 + tw * ((float)k * len * 0.4) + 0.37, gpx * 0.9, gpy * 0.9).g;
+				a3 += wk * Vol.SampleGrad(VolS, (pq + tw * ((float)k * len * 3.0)) * 0.4 + 0.71, gpx * 0.4, gpy * 0.4).r;
+				ws += wk;
+			}
+			d1 += wph * (a1 / ws - 0.45); d2 += wph * (a2 / ws - 0.45); ci += wph * (a3 / ws - 0.45);
+			wq += wph * wph;
+		}
+	}
+	float nq = rsqrt(max(wq, 1e-4));
+	d1 = 0.45 + d1 * nq; d2 = 0.45 + d2 * nq; ci = 0.45 + ci * nq;
+	detail = saturate((d1 * 0.6 + d2 * 0.4 - 0.45) * 3.5 + 0.5);
+	}
+	Detail = detail;
+	CiNoise = ci;
+	float clr = 1.0 - Cov;
+	float mass = smoothstep(clr - 0.25, clr + 0.1, M.r);
+	float cell = smoothstep(clr - 0.1, clr + 0.1, M.g);
+	float field = mass * 0.75 + cell * 0.25 + (detail - 0.5) * 0.9 + Deck * 0.35;
+	float cir = saturate(Fw.a * smoothstep(0.42, 0.62, ci) * 0.55);
+	return float4(field, cir, M.b, saturate(M.a) * WS);
+}
+
+// A texel of the cloud maps (M_WorldCloudMap) at UV: the shell's clouds at the place under it (SlonkWorldFieldAt), its
+// detail no finer than the texel (the map's own derivatives). Drawn twice: first, Pass 1, as (detail, the cirrus's noise,
+// storm) into the detail map, coarser (the detail's streaks are 5 to 100 km across on an Earth, and that is the costly
+// part); then, Pass 0, as (field, cirrus, type) into the cloud map, from the weather's maps and the detail map (DTex) at
+// the same place, cheaply. (The detail brightens the clouds along the wind's streaks as the shell does; the storm, by
+// WeatherStrength, is where its towers stand. A material's emissive, which the maps are drawn from, has three channels.)
+float3 SlonkWorldCloudMapTexel(float2 UV, Texture2D DTex, SamplerState DTexSampler, Texture2D Map, SamplerState MapSampler, Texture2D Prev, SamplerState PrevSampler,
+	Texture2D Flow, SamplerState FlowSampler, Texture2D FlowPrev, SamplerState FlowPrevSampler, Texture2D Drift,
+	SamplerState DriftSampler, Texture2D Ground, SamplerState GroundSampler, Texture2D GroundPrev,
+	SamplerState GroundPrevSampler, Texture3D Vol, SamplerState VolSampler, float Adv, float AdvPrev, float Blend,
+	float GroundOn, float WS, float Cov, float Deck, float DScale, float W, float Pass, float3 DAdv, float3 DSeed0, float3 DSeed1,
+	float3 N0, float3 E1, float3 E2)
+{
+	float3 d = SlonkDeckDir(UV, N0, E1, E2, W);
+	#if PIXELSHADER
+	float2 uv0 = float2(atan2(d.y, d.x) / 6.28318530718 + 0.5, acos(clamp(d.z, -1.0, 1.0)) / 3.14159265359);
+	float2 gx = ddx(uv0), gy = ddy(uv0);
+	gx.x -= round(gx.x); gy.x -= round(gy.x);
+	float3 gpx = ddx(d) * DScale, gpy = ddy(d) * DScale;
+	#else
+	float2 gx = float2(0, 0), gy = float2(0, 0);
+	float3 gpx = float3(0, 0, 0), gpy = float3(0, 0, 0);
+	#endif
+	bool bDetail = Pass > 0.5;
+	float2 din = bDetail ? float2(0.5, 0.45) : DTex.SampleLevel(DTexSampler, UV, 0).rg;
+	float detail = 0.5, ci = 0.45;
+	float4 f = SlonkWorldFieldAt(d, gx, gy, gpx, gpy, Map, MapSampler, Prev, PrevSampler, Flow, FlowSampler, FlowPrev, FlowPrevSampler,
+		Drift, DriftSampler, Ground, GroundSampler, GroundPrev, GroundPrevSampler, Vol, VolSampler, Adv, AdvPrev, Blend, GroundOn,
+		WS, Cov, Deck, DScale, DAdv, DSeed0, DSeed1, bDetail, din, detail, ci);
+	return bDetail ? float3(detail, ci, f.w) : f.xyz;
+}
+
+// A texel of the flash map (M_WorldFlashMap) at UV: the shell's lightning at the place under it, as its storm node draws
+// it (cloud_storms.py's CODE: the same cells LScale to the radius, each at its jittered point, flashing at its own rate
+// and phase where the storm here is stronger than the cell's own draw; change the two together).
+float3 SlonkWorldFlashMapTexel(float2 UV, float T, Texture2D Map, SamplerState MapSampler, Texture2D MapPrev,
+	SamplerState MapPrevSampler, Texture2D Drift, SamplerState DriftSampler, float Adv, float AdvPrev, float Blend, float WS,
+	float LRate, float LScale, float W, float3 N0, float3 E1, float3 E2)
+{
+	float3 d = SlonkDeckDir(UV, N0, E1, E2, W);
+	float s = saturate(SlonkGiantMapAtLevel(d, float2(0.0, 0.0), 0.0, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Adv, AdvPrev, Blend).a) * WS;
+	[branch] if (s <= 0.0 || LRate <= 0.0) { return float3(0.0, 0.0, 0.0); }
+	float3 p = d * LScale;
+	float3 c0 = floor(p) - 1.0;
+	float flash = 0.0;
+	[loop] for (int i = 0; i < 27; i++)
+	{
+		float3 c = c0 + float3(i % 3, (i / 3) % 3, i / 9);
+		uint h = ((uint)(int)c.x * 73856093u) ^ ((uint)(int)c.y * 19349663u) ^ ((uint)(int)c.z * 83492791u);
+		h = (h ^ (h >> 13)) * 0x5bd1e995u; h ^= h >> 15;
+		float3 r = float3(h & 1023u, (h >> 10) & 1023u, (h >> 20) & 1023u) / 1023.0;
+		uint h2 = h * 2654435761u + 0x9E3779B9u; h2 ^= h2 >> 16; h2 *= 0x85EBCA6Bu; h2 ^= h2 >> 13;
+		float u1 = (float)(h2 & 0xffffu) / 65535.0;
+		float u2 = (float)(h2 >> 16) / 65535.0;
+		float dd = length(p - (c + r));
+		float ft = frac(T * LRate * (0.4 + u2) + u2 * 7.31);
+		float on = (ft < 0.05 ? (0.55 + 0.45 * sin(ft * 900.0)) : 0.0) + (abs(ft - 0.08) < 0.015 ? 0.6 : 0.0);
+		float core = saturate(1.0 - dd * dd * 4.0); float halo = saturate(1.0 - dd * dd);
+		flash = max(flash, on * (core * core + 0.8 * halo * halo * halo) * step(u1, s));
+	}
+	return flash.xxx;
+}
+
+// A heap's shape across its height: 0 outside [b, t] (s, b, t in the layer's 0..1), its base flat (risen over its lowest
+// twentieth) and its top rounded (falling over its top half); eaten into by the noise n (0..1) by k, the more the higher
+// up it is, so its sides and its top billow while its base stays flat.
+float SlonkHeapShape(float s, float b, float t, float n, float k)
+{
+	float u = (s - b) / max(t - b, 1.0e-3);
+	float hump = saturate(u / 0.05) * saturate(1.0 - pow(saturate((u - 0.35) / 0.65), 2.0)) * step(u, 1.0);
+	float ku = k * (0.5 + 0.5 * saturate(u));
+	return saturate((hump - ku * (1.0 - n)) / max(1.0 - ku, 0.05));
+}
+
+// The cloud volume's Perlin-Worley puffs alone at the cloud-frame point q (SlonkDeckNoise's x, without its finer
+// Worley): carried round the polar axis by ang, turned off the planet's axes, 0..1.
+float SlonkDeckPuffs(Texture3D Vol, SamplerState VolS, float3 q, float ang, float3 seed)
+{
+	float ca = cos(ang), sa = sin(ang);
+	float3 r = float3(q.x * ca - q.y * sa, q.x * sa + q.y * ca, q.z);
+	r = float3(r.x, 0.814 * r.y - 0.581 * r.z, 0.581 * r.y + 0.814 * r.z);
+	r = float3(0.946 * r.x + 0.324 * r.z, r.y, -0.324 * r.x + 0.946 * r.z) + seed;
+	float pw = Vol.SampleLevel(VolS, r, 0).r;
+	float pw2 = Vol.SampleLevel(VolS, r * 0.37 + float3(0.51, 0.23, 0.77), 0).r;
+	return saturate((0.6 * pw + 0.4 * pw2 - 0.2) / 0.65);
+}
+
+// How much brighter the sun's light is at the height RefKm (over the sea) than at hKm, each colour, along its way down
+// at mu (the cosine of its angle from the zenith there): the air's and the haze's transmittance between the two taken
+// back off, each an exponential layer (AtmoR, AtmoM: the Rayleigh and the haze's extinction a km at the sky's ground;
+// AtmoH: their scale heights, km, and how far the sky's ground lies under the sea), through a flat air mass capped near
+// the terminator. (The cloud renderer lights each sample with the sun as it reaches it, which on a hazy world is the
+// haze's colour under the shell's height: the shell takes its light at its own.)
+float3 SlonkSunGain(float hKm, float RefKm, float mu, float3 AtmoR, float3 AtmoM, float3 AtmoH)
+{
+	float hs = max(hKm, 0.0) + AtmoH.z, ht = max(RefKm, 0.0) + AtmoH.z;
+	float3 tau = AtmoR * AtmoH.x * (exp(-hs / max(AtmoH.x, 0.01)) - exp(-ht / max(AtmoH.x, 0.01)))
+		+ AtmoM * AtmoH.y * (exp(-hs / max(AtmoH.y, 0.01)) - exp(-ht / max(AtmoH.y, 0.01)));
+	return exp(clamp(tau, 0.0, 4.0) / max(mu, 0.15));
+}
+
+// Whether there may be cloud at a sample of the layer at all (M_WorldClouds' conservative density: 0 where there can be
+// none, and the cloud renderer skips the sample without working out the rest): the column's heaps and decks under their
+// highest tops, a storm's towers and veil, the anvils' and the cirrus's slabs. Cheap: the cloud map and the detail map
+// read once.
+float SlonkWorldCloudsMayBe(float3 P, Texture2D CMap, SamplerState CMapSampler, Texture2D DMap, SamplerState DMapSampler,
+	float Rkm, float W, float Zb, float Zt, float Zc, float Fade, float3 CX, float3 CY, float3 CZ, float3 N0, float3 E1, float3 E2,
+	float3 Shape)
+{
+	float rr = length(P);
+	float s = (rr - Rkm * 1.0e5 - Zb) / max(Zt - Zb, 1.0);
+	[branch] if (s <= 0.0 || s >= 1.0 || Fade <= 0.0) { return 0.0; }
+	float3 dw = P / rr;
+	float3 d = normalize(float3(dot(dw, CX), dot(dw, CY), dot(dw, CZ)));
+	float2 cuv = SlonkDeckUV(d, N0, E1, E2, W);
+	[branch] if (length(cuv - 0.5) * 2.0 >= 1.0) { return 0.0; }
+	float3 cm = CMap.SampleLevel(CMapSampler, cuv, 0).rgb;
+	float3 dm = DMap.SampleLevel(DMapSampler, cuv, 0).rgb;
+	float storm = dm.z;
+	float e = (cm.x - 0.43) / 0.21;
+	float sc = saturate(Zc / max(Zt - Zb, 1.0));
+	// (The tops SlonkWorldCloudsAt can give the column at most: its heaps', its deck's with the most its relief raises it
+	// (the columns' puffs at 1), and the domes over the deck where the field is strong enough for them.)
+	float heapTop = sc * (0.18 + 0.82 * saturate(0.25 + 0.6 * e));
+	float deckTop = sc * (0.3 + 0.5 * saturate(e - 0.6)) * (1.0 + 0.45 * (0.7 * (dm.x - 0.5) + 0.3)) + 0.02 * sc;
+	float domeTop = e + 0.4 * (dm.x - 0.5) > 0.7 ? deckTop + 0.45 * sc : 0.0;
+	float lowTop = max(max(heapTop, deckTop), domeTop) + 0.01;
+	bool may = (e > 0.0 && s < lowTop)
+		|| (storm > 0.01 && (s < 0.42 || (Shape.x > 0.0 && s < 0.92)))
+		|| (Shape.x > 0.0 && s > 0.76 && s < 0.91)
+		|| (Shape.y > 0.0 && cm.y > 0.0 && s > 0.78 && s < 0.92);
+	return may ? 1.0 : 0.0;
+}
+
+// The clouds at a sample of the volumetric cloud layer (M_WorldClouds): P the sample from the planet's centre (cm), Sh
+// how far along a shadow ray it is (0 a view sample); the cloud map, the flash map and the weather's. The layer runs from
+// Zb to Zt over the ground (cm); the style's own clouds reach Zc (their base and thickness: the heaps and the decks under
+// it, the storms and the cirrus over). Returns the albedo, with the extinction per metre (Ext) and the light given out
+// within (Emis: a flash close by, the storms' lightning and glow). Tune: (how the colour is kept, how much the puffs
+// erode, how far among the clouds the camera is); Shape: (the storms' towers and anvils, the cirrus, the near erosion).
+// The storms as the shell has them: STint their tint, SGlow their glow (a radiance), SCover how much of the ground they
+// hide; LColor, LBright the lightning's colour and radiance, LGain how bright it glows here, times the shell's. DMap the
+// shell's detail (the detail map); SunW the sun's direction (world), RefKm the height the shell takes its light at, and
+// AtmoR, AtmoM, AtmoH the air and its haze (SlonkSunGain).
+float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapSampler, Texture2D DMap, SamplerState DMapSampler, Texture2D FMap, SamplerState FMapSampler,
+	Texture2D Map, SamplerState MapSampler, Texture2D MapPrev, SamplerState MapPrevSampler, Texture2D Flow,
+	SamplerState FlowSampler, Texture2D Drift, SamplerState DriftSampler, Texture3D Vol, SamplerState VolSampler, float Adv,
+	float AdvPrev, float Blend, float WS, float Rkm, float W, float Zb, float Zt, float Zc, float Density, float Albedo,
+	float Fade, float NoiseCm, float NearKm, float TraceKm, float SCover, float LBright, float LGain, float RefKm, float3 CX, float3 CY,
+	float3 CZ, float3 DAdv, float3 DSeed0, float3 DSeed1, float3 Cloud, float3 N0, float3 E1, float3 E2, float3 NearPos,
+	float3 NearLight, float3 Tune, float3 Shape, float3 CamP, float3 STint, float3 SGlow, float3 LColor, float3 SunW,
+	float3 AtmoR, float3 AtmoM, float3 AtmoH, out float3 Ext, out float3 Emis)
+{
+	Ext = float3(0.0, 0.0, 0.0);
+	Emis = float3(0.0, 0.0, 0.0);
+	float rr = length(P);
+	float s = (rr - Rkm * 1.0e5 - Zb) / max(Zt - Zb, 1.0);
+	[branch] if (s <= 0.0 || s >= 1.0 || Fade <= 0.0) { return float3(0.0, 0.0, 0.0); }
+	float3 dw = P / rr;
+	float3 d = normalize(float3(dot(dw, CX), dot(dw, CY), dot(dw, CZ)));
+	bool bShadow = Sh > 0.0;
+	// The shell's field here, from the cloud map; thinning out toward the map's edge (the shell drawn beyond, from where
+	// the layer starts to thin: APlanetBody::WorldCloudShellFromKm), out to the horizon itself from among the clouds.
+	float2 cuv = SlonkDeckUV(d, N0, E1, E2, W);
+	float edge = 1.0 - smoothstep(lerp(0.65, 0.93, Tune.z), lerp(0.97, 1.0, Tune.z), length(cuv - 0.5) * 2.0);
+	// And short of where the renderer stops marching a view ray (TraceKm inside the layer from where the ray came in, as
+	// a giant's decks), so they thin out into the shell beyond it rather than end along a line. (A shadow ray's samples
+	// keep their density.)
+	[branch] if (!bShadow) { edge *= 1.0 - smoothstep(0.6, 0.97, SlonkLayerRunKm(CamP, P, Rkm * 1.0e5 + Zb, Rkm * 1.0e5 + Zt) / max(TraceKm, 1.0)); }
+	[branch] if (edge <= 0.0) { return float3(0.0, 0.0, 0.0); }
+	float3 cm = CMap.SampleLevel(CMapSampler, cuv, 0).rgb;
+	// (How far the field is over the shell's edge of cloud, 0 there and 1 where the shell is opaque; the shell's own
+	// opacity; the share of the layer the style's clouds fill.)
+	float e = (cm.x - 0.43) / 0.21;
+	float c = smoothstep(0.0, 1.0, e);
+	float sc = saturate(Zc / max(Zt - Zb, 1.0));
+	float ty = saturate(cm.z);
+	// The storm here (the weather map's, as the shell reads it, blended, carried and faded in by WS: the detail map's B) and
+	// the shell's detail (its R).
+	float3 dm = DMap.SampleLevel(DMapSampler, cuv, 0).rgb;
+	float storm = saturate(dm.z);
+	// Nothing here: clear of the shell's clouds, under the cirrus, and no storm.
+	[branch] if (c <= 0.0 && cm.y <= 0.0 && storm <= 0.01) { return float3(0.0, 0.0, 0.0); }
+	float4 dr = Drift.SampleLevel(DriftSampler, float2(0.5, acos(clamp(d.z, -1.0, 1.0)) / 3.14159265359), 0);
+	float drift = ((dr.r * 65280.0 + dr.g * 255.0) / 65535.0 - 0.5) * 8.0;
+	// Which columns hold cloud: the cloud volume's puffs at the layer's base (one value up a whole column, so the share of
+	// the columns that are cloud, seen from above, is the shell's c), carried round with the detail's two phases; and the
+	// puffs here, in depth, which billow the heaps' sides and tops. A shadow ray's sample takes the phase that weighs more
+	// (both are half weighed where it changes, never at a phase's rebirth) and the column's puffs for both.
+	float3 q = d * (rr / NoiseCm);
+	float3 q0 = d * ((Rkm * 1.0e5 + Zb) / NoiseCm);
+	float wt = saturate(DAdv.z);
+	float n0 = 0.0;
+	float2 n = float2(0.0, 0.5);
+	[branch] if (bShadow)
+	{
+		bool b1 = wt >= 0.5;
+		n0 = SlonkDeckPuffs(Vol, VolSampler, q0, -drift * (b1 ? DAdv.y : DAdv.x), (b1 ? DSeed1 : DSeed0) * 3.7);
+		n.x = n0;
+	}
+	else
+	{
+		// (The puffs in depth only where they can be seen: thinning out from 150 km off to 400, the columns' puffs alone
+		// beyond, so the far clouds, seen from high up across the whole disc, cost a fraction of the near.)
+		float camKm = length(P - CamP) * 1.0e-5;
+		float farW = smoothstep(150.0, 400.0, camKm);
+		float2 nn = float2(0.0, 0.0);
+		[branch] if (wt < 0.98)
+		{
+			n0 += (1.0 - wt) * SlonkDeckPuffs(Vol, VolSampler, q0, -drift * DAdv.x, DSeed0 * 3.7);
+			[branch] if (farW < 1.0) { nn += (1.0 - wt) * SlonkDeckNoise(Vol, VolSampler, q, -drift * DAdv.x, DSeed0 * 3.7); }
+		}
+		[branch] if (wt > 0.02)
+		{
+			n0 += wt * SlonkDeckPuffs(Vol, VolSampler, q0, -drift * DAdv.y, DSeed1 * 3.7);
+			[branch] if (farW < 1.0) { nn += wt * SlonkDeckNoise(Vol, VolSampler, q, -drift * DAdv.y, DSeed1 * 3.7); }
+		}
+		// (Two independent noises averaged halfway through a crossfade flatten toward their mean: kept to their contrast.)
+		float kc = max(sqrt(wt * wt + (1.0 - wt) * (1.0 - wt)), 0.5);
+		n0 = saturate(0.5 + (n0 - 0.5) / kc);
+		n = lerp(saturate(0.5 + (nn - 0.5) / kc), float2(n0, 0.5), farW);
+		// Close to the camera, a finer erosion so the cloud about the ship is crisp at its edges.
+		float nearW = Shape.z * (1.0 - smoothstep(5.0e5, 3.0e6, length(P - CamP)));
+		[branch] if (nearW > 0.0)
+		{
+			float ca = cos(-drift * DAdv.x), sa = sin(-drift * DAdv.x);
+			float3 qf = float3(q.x * ca - q.y * sa, q.x * sa + q.y * ca, q.z) * 5.3 + DSeed0 * 1.3 + 0.71;
+			float fine = Vol.SampleLevel(VolSampler, qf, 0).g;
+			n.x = saturate(n.x - nearW * 0.3 * Tune.y * (1.0 - fine));
+		}
+	}
+	// Heaped: cumulus, in the share of the sky the shell covers (the columns whose puffs stand over 1 - c), their tops the
+	// higher the further into the field (fair-weather heaps at its edges, towering ones deep in a mass) and the further
+	// into its column's puff, their edges thinning out (a hard edge the cloud renderer's reduced resolution draws in steps).
+	float k = saturate((n0 - (1.0 - c)) / max(c, 0.15));
+	float hCu = sc * (0.18 + 0.82 * saturate(0.25 + 0.6 * e)) * (0.35 + 0.65 * sqrt(k));
+	float lump = saturate(n.x * 0.75 * Tune.y + 0.375 * (1.0 - Tune.y) + 0.25 * k);
+	float dCu = smoothstep(0.0, 0.2, k) * SlonkHeapShape(s, 0.0, hCu, lump, 0.5);
+	// A sheet: a deck where the shell is opaque, broken at its edges; stratus low, nimbostratus thick deep in a mass. Its
+	// top rises and falls with the shell's streaks and the columns' puffs (a km or so either way on an Earth) and billows
+	// where the puffs eat into it; where the field is strongest, convection pushes domes up out of it (as in a front's or
+	// a low's deck); and it thins where the field is weaker, so what is under it shows grey through.
+	float ps = smoothstep(0.35, 0.65, c + 0.35 * (n0 - 0.5));
+	float relief = 0.7 * (dm.x - 0.5) + 0.6 * (n0 - 0.5);
+	float hSh = sc * (0.3 + 0.5 * saturate(e - 0.6)) * (1.0 + 0.45 * relief) + 0.04 * sc * (n.y - 0.5);
+	float dome = smoothstep(0.55, 0.85, n0) * smoothstep(0.7, 1.4, e + 0.4 * (dm.x - 0.5));
+	float hDome = hSh + sc * 0.45 * dome * (0.5 + 0.5 * n0);
+	float dSh = ps * max(SlonkDeckShape(s, 0.0, hSh, saturate(0.45 + 0.55 * n.x), 0.5), dome * SlonkHeapShape(s, 0.0, hDome, lump, 0.5));
+	dSh *= lerp(0.25, 1.0, smoothstep(0.3, 1.0, e + 0.3 * (dm.x - 0.5)));
+	float dLow = lerp(dCu, dSh, ty);
+	// The storms (thunderheads and charged air: Shape.x): towers from the base up to the layer's top where the storm is
+	// strong, billowing; their anvils spread flat at the top over a storm's wider reach (the map's storms at a coarser
+	// mip), frayed at their edges. (The anvils gated by the slab they can stand in, as a giant's.)
+	float dSt = 0.0, dAnv = 0.0;
+	[branch] if (Shape.x > 0.0)
+	{
+		float st = smoothstep(0.1, 0.9, storm) * smoothstep(0.25, 0.65, n0 + 0.3 * (storm - 0.5));
+		dSt = Shape.x * st * SlonkHeapShape(s, 0.0, 0.9 - 0.08 * (1.0 - n.x), n.x, 0.4);
+		[branch] if (s > 0.76 && s < 0.91)
+		{
+			float sw = smoothstep(0.03, 0.5, SlonkGiantMapAtLevel(d, float2(0.0, 0.0), 3.0, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Adv, AdvPrev, Blend).a * WS);
+			sw *= smoothstep(0.05, 0.6, sw + 0.5 * (n.x - 0.5));
+			float ha = 0.84 + 0.06 * sw;
+			dAnv = 0.8 * Shape.x * sw * SlonkDeckShape(s, ha - 0.07, ha, saturate(lump + 0.2 * sw), 0.5);
+		}
+	}
+	// What a storm hides the ground with (dust lifted, ash, a charged sheet, a thunderstorm's rain and murk: SCover, as the
+	// shell's storm cover): a veil low in the layer where the storm is.
+	float dVeil = SCover * smoothstep(0.05, 0.5, storm) * SlonkDeckShape(s, 0.0, 0.4, saturate(0.5 + 0.5 * n.y), 0.3);
+	// The cirrus: a thin sheet high over all, in the shell's streaks, drawn out along the wind (the flow map's): the puffs
+	// averaged along it, as the shell draws its own (a shadow ray's sample: their mean).
+	float dCi = 0.0;
+	[branch] if (Shape.y > 0.0 && cm.y > 0.0 && s > 0.78 && s < 0.92)
+	{
+		float ci = 0.5;
+		[branch] if (!bShadow)
+		{
+			float2 uv0 = float2(atan2(d.y, d.x) / 6.28318530718 + 0.5, acos(clamp(d.z, -1.0, 1.0)) / 3.14159265359);
+			float4 fw = Flow.SampleLevel(FlowSampler, float2(uv0.x - drift * Adv / 6.28318530718, uv0.y), 0);
+			float3 Ew = cross(float3(0, 0, 1), d);
+			Ew = dot(Ew, Ew) > 1e-8 ? normalize(Ew) : float3(0, 1, 0);
+			float3 Nw = cross(d, Ew);
+			float2 fl = fw.rg * 2.0 - 1.0;
+			float3 wv = Ew * fl.x + Nw * fl.y;
+			float3 tw = dot(wv, wv) > 1e-6 ? normalize(wv) : Ew;
+			// (Five taps close by, three from 150 km off: the streaks a pixel's width from there.)
+			int taps = length(P - CamP) < 1.5e7 ? 2 : 1;
+			float a = 0.0, ws = 0.0;
+			[loop] for (int j = -taps; j <= taps; j++)
+			{
+				float wj = 1.0 - abs((float)j) / 3.0;
+				a += wj * SlonkDeckPuffs(Vol, VolSampler, q * 0.6 + tw * ((float)j * 0.45 * (3.0 - (float)taps)), -drift * DAdv.x, DSeed0 * 2.3 + 0.4);
+				ws += wj;
+			}
+			// (Averaged along the wind the puffs lose contrast: stretched back out.)
+			ci = saturate((a / ws - 0.5) * 1.8 + 0.5);
+		}
+		dCi = Shape.y * SlonkDeckShape(s, 0.8, 0.9, ci, 0.55);
+	}
+	float dens = max(max(max(dLow, dSt), max(dAnv, dCi)), dVeil);
+	// (Extinction per metre: some four optical depths a km through a heap or a deck; the cirrus so thin that its sheet
+	// hides what the shell's does, its share of the sky's cover, some 0.7 optical depths through its km at the most; a
+	// storm's veil some three through its depth at a dust storm's cover.)
+	float kMain = Density * edge * Fade;
+	float eLow = kMain * 4.0e-3 * (dLow + 1.2 * dSt);
+	Ext = (eLow + kMain * (2.5e-3 * dAnv + 1.3e-3 * cm.y * dCi + 1.2e-3 * dVeil)).xxx;
+	[branch] if (dens <= 0.0 || bShadow) { return float3(0.0, 0.0, 0.0); }
+	// Light given out within as an emitter with the cloud's own extinction gives it out: as much a metre as it is dense, so
+	// an opaque cloud glows with the radiance the shell gives it. A flash close by (UPlanetLightningComponent: NearPos from
+	// the planet's centre, its light NearLight, a radiance) lights the cloud about it over NearKm.
+	[branch] if (any(NearLight > 0.0))
+	{
+		float3 dn = (P - NearPos) / max(NearKm * 1.0e5, 1.0);
+		Emis += NearLight * (exp(-dot(dn, dn)) * eLow);
+	}
+	// The storms' lightning, as the shell's flashes (the flash map), in the cloud they are in; and their own glow.
+	[branch] if (storm > 0.0)
+	{
+		float F = LBright > 0.0 ? FMap.SampleLevel(FMapSampler, cuv, 0).r : 0.0;
+		Emis += LColor * (LBright * LGain * F * eLow) + SGlow * (storm * Ext.x);
+	}
+	// The style's cloud colour (the shell's), greyer in a storm's tower; the cirrus a touch bluer; tinted where a storm is
+	// as the shell tints it (fully from a sixth of it); brightened along the wind's streaks as the shell brightens its own
+	// (its detail and cirrus: 0.8 + 0.25 detail + 0.15 cirrus).
+	float3 col = Cloud;
+	float3 alb = (dLow * col + dSt * col * 0.9 + dAnv * col + dCi * lerp(col, float3(0.92, 0.95, 1.0), 0.4) + dVeil * col) / max(dLow + dSt + dAnv + dCi + dVeil, 1.0e-4);
+	alb *= lerp(float3(1.0, 1.0, 1.0), STint, saturate(storm * 6.0));
+	alb *= 0.8 + 0.25 * dm.x + 0.15 * cm.y;
+	alb = lerp(dot(alb, float3(0.3, 0.59, 0.11)).xxx, alb, Tune.x);
+	// Lit as the shell is, at its own height: the haze's colour under it taken back off (SlonkSunGain).
+	float hKm = (rr * 1.0e-5) - Rkm;
+	alb *= SlonkSunGain(hKm, RefKm, dot(dw, SunW), AtmoR, AtmoM, AtmoH);
+	return saturate(alb * Albedo);
+}

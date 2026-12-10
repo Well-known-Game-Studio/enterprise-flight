@@ -357,10 +357,12 @@ at the face's own height in the face's own colour (so from above the decks are t
 belts' deck at its own depth, the water clouds deepest and broken, the thunderstorms rising from them to their tops;
 the face's turbulence heaping and thinning them, the cloud volume's puffs over it, drawn out along the jets; a zone's
 tops heaped into convection cells a few hundred km across (domes and the troughs between them); the storms' anvils
-spreading flat over their reach; a thin high haze over all; a finer erosion within some 100 km of the camera; their
+spreading flat over their reach where its storms are dense; a thin high haze over all; a finer erosion within some 100 km of the camera; their
 shadows marched toward the sun. Over the top deck of the column the camera is in, the sun's cloud shadow map is left
 off (it keeps one slab a texel and smears its edge beyond its reach, and so shadowed the ship over a belt and the face
-past the decks as if under every deck: a dark band along the horizon); under that deck it shades the ship. From over
+past the decks as if under every deck: a dark band along the horizon); under that deck or an anvil it shades the ship
+(`APlanetBody::GiantSunShadowAt`: the column's top as the decks draw it, continuous across a band's edge, with the
+zones' domes, the ovals, the towers and the anvils' reach; eased over a third of a second). From over
 the decks the layer marches a view ray out to where they thin out to the face (`APlanetBody::GiantDeckTraceKm`;
 `slonk.Giant.DeckTrace` 0 the 400 km it marches among them, wherever the camera is), at the same cost, and the decks
 thin out short of where it stops, so they never end along a line. They are drawn most of the way to the horizon (`APlanetBody::GiantDeckReachKm`) and
@@ -379,6 +381,31 @@ draw it (`weather here` says the column, how deep in the decks the ship is and w
 `slonk.Giant.DeckMapEvery` (2 frames) tune them; among them the ship's camera opens up by `slonk.Giant.DeckAdapt`
 (1.3 stops). They cost about 1.0 ms of the GPU at 1600x900 over the face alone at 3000 km and over the engine's layer
 at 160 km.
+
+**A world's clouds in depth.** Any other world with weather (not a giant) draws its clouds in depth with a density of
+our own (M_WorldClouds on the engine's volumetric cloud layer; `unreal/Shaders/WorldClouds.ush`,
+`tools/planet_materials/world_clouds_material.py`), laid out as its cloud shell lays its clouds out, so it takes over from
+the shell from 4000 km down (at full density from `slonk.Clouds.RangeKm`, 2500, thinning to the shell over
+`slonk.Clouds.FadeKm`, 1500, above it), out toward the horizon, the shell coming in beyond them over the band they thin
+out in (`APlanetBody::WorldCloudShellBandKm`; the shell's LayerReachKm and LayerFadeKm). The shell's field round the camera
+(its masses and cells, its detail averaged along the wind, its cirrus: cloud_storms.py's CODE, `SlonkWorldFieldAt`, change
+the two together) is drawn into maps every other frame: the costly detail, with the cirrus's noise and the storm, into a
+detail map (512 texels a side, `slonk.Clouds.DetailMap`), then the field, cirrus and type into the cloud map (1024,
+`slonk.Clouds.Map`). In depth each column stands as the map's type has it: heaped (cumulus, the columns whose puffs at the
+layer's base stand over the shell's cover, so from above they cover what it does), or a deck (stratus, nimbostratus in a
+mass) whose top rises and falls with the shell's streaks, with domes of convection where the field is strongest; the
+storms' towers to the layer's top with their anvils (thunder and ion storms), a storm's veil low down (its cover), the
+cirrus high over all drawn out along the wind; tinted, glowing and lit by lightning (a flash map, M_WorldFlashMap, the
+shell's own cells) as the shell's storms are. The shell's storms are drawn where its clouds are, beyond the layer too, and
+it is opaque where its deck is as the layer takes over (ShellOpacityScale). They are lit as the shell is, at its height:
+the sun's light at each sample has the sky's haze between there and the shell's height taken back off (`SlonkSunGain`,
+from the sky's own coefficients), and the light's cloud scattered luminance is `slonk.Clouds.LightScale` (1.5) while they
+are drawn; their phase and multiple scattering are `slonk.Clouds.PhaseG`/`PhaseG2`/`PhaseBlend` and
+`slonk.Clouds.MSContribution`/`MSOcclusion`/`MSEccentricity` (calibrated against the shell over a low's deck from 2000 km:
+within a few levels of sRGB). A conservative density lets the renderer skip the air over them. They cost 2.3 ms of
+the GPU at 1600x900 over the shell alone at 2500 km (1 ms of it the maps), 0.9 over the engine's layer at 900 km and
+about as much as it at 250 km. `slonk.Clouds.Ours` (1; 0 the engine's cloud material), `slonk.Clouds.Density`, `Albedo`,
+`Colour`, `Puffs`, `Storms`, `Cirrus`, `Near`, `NoiseKm`, `Light` and `MapEvery` tune them.
 
 **Holes in the ground.** `tools/perf/ground_holes.py` checks a capture's frames for holes in the land: frames where the sky
 shows through the ground for a frame or a few. Run it in Blender:

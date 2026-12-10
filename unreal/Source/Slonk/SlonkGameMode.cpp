@@ -26,6 +26,15 @@ static TAutoConsoleVariable<float> CVarGiantDeckRangeKm(TEXT("slonk.Giant.DeckRa
 	TEXT("How high over a giant's deck its decks are drawn in depth at full density, km (the engine's layer elsewhere starts at VolumetricCloudRangeKm)"));
 static TAutoConsoleVariable<float> CVarGiantDeckFadeKm(TEXT("slonk.Giant.DeckFadeKm"), 2000.f,
 	TEXT("The band over slonk.Giant.DeckRangeKm where a giant's decks thin out to its face, km"));
+// How high over any other world its clouds in depth (our own, WorldClouds.ush) are drawn at full density, and the band
+// over that where they thin out to the shell: they are laid out as the shell lays its clouds out, so they take over
+// high up.
+static TAutoConsoleVariable<float> CVarCloudsRangeKm(TEXT("slonk.Clouds.RangeKm"), 2500.f,
+	TEXT("How high over a world its clouds in depth (slonk.Clouds.Ours) are drawn at full density, km (the engine's layer starts at VolumetricCloudRangeKm)"));
+static TAutoConsoleVariable<float> CVarCloudsLightScale(TEXT("slonk.Clouds.LightScale"), 1.5f,
+	TEXT("How much brighter the sun lights a world's clouds in depth than the engine's scattering has it (the light's cloud scattered luminance scale while they are drawn: its multiple scattering is an approximation, and the shell they hand over to is lit brighter)"));
+static TAutoConsoleVariable<float> CVarCloudsFadeKm(TEXT("slonk.Clouds.FadeKm"), 1500.f,
+	TEXT("The band over slonk.Clouds.RangeKm where a world's clouds in depth thin out to its cloud shell, km"));
 // How far round the camera the sun's cloud shadow map reaches over a giant's decks, km (0: the 150 it has elsewhere).
 static TAutoConsoleVariable<float> CVarGiantDeckShadowKm(TEXT("slonk.Giant.DeckShadowKm"), 0.f,
 	TEXT("How far round the camera the sun's cloud shadow map reaches over a giant's decks, km (0: 150, as elsewhere: the decks shadow themselves by marching, the map only shades the ship and the face)"));
@@ -609,12 +618,24 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 		const bool bHasLayer = bUseVolumetricClouds && S.bClouds && S.CloudThicknessKm > 0.f;
 		// (A giant's own decks from much higher: they are its face in depth, so they can take over while the whole disc
 		// is in view, and the hand-over is made where the far-off deck is hard to tell from the face.)
+		// (Any other world's clouds in depth, laid out as its shell lays them out, from high up too.)
 		const bool bGiantDecksHere = AtmospherePlanet->IsGiant() && AtmospherePlanet->GetGiantDecksMaterial() != nullptr;
-		const float HandRangeKm = bGiantDecksHere ? FMath::Max(CVarGiantDeckRangeKm.GetValueOnGameThread(), 100.f) : VolumetricCloudRangeKm;
-		const float HandFadeKm = bGiantDecksHere ? FMath::Max(CVarGiantDeckFadeKm.GetValueOnGameThread(), 100.f) : VolumetricCloudFadeKm;
+		const bool bWorldCloudsHere = !AtmospherePlanet->IsGiant() && AtmospherePlanet->GetWorldCloudsMaterial() != nullptr;
+		const float HandRangeKm = bGiantDecksHere ? FMath::Max(CVarGiantDeckRangeKm.GetValueOnGameThread(), 100.f)
+			: bWorldCloudsHere ? FMath::Max(CVarCloudsRangeKm.GetValueOnGameThread(), 100.f) : VolumetricCloudRangeKm;
+		const float HandFadeKm = bGiantDecksHere ? FMath::Max(CVarGiantDeckFadeKm.GetValueOnGameThread(), 100.f)
+			: bWorldCloudsHere ? FMath::Max(CVarCloudsFadeKm.GetValueOnGameThread(), 100.f) : VolumetricCloudFadeKm;
 		const float RangeRadii = 1.f + HandRangeKm / FMath::Max(RadiusKm, 1.f);
 		const float FadeRadii = HandFadeKm / FMath::Max(RadiusKm, 1.f);
-		const float Shell = bHasLayer ? FMath::SmoothStep(RangeRadii, RangeRadii + FadeRadii, (float)BestRadii) : 1.f;
+		float Shell = bHasLayer ? FMath::SmoothStep(RangeRadii, RangeRadii + FadeRadii, (float)BestRadii) : 1.f;
+		// (Our own clouds' band blended from the engine layer's over the weather map's fade-in, so the hand-over does not
+		// jump the frame the map comes in.)
+		if (bHasLayer && bWorldCloudsHere)
+		{
+			const float OldRange = 1.f + VolumetricCloudRangeKm / FMath::Max(RadiusKm, 1.f);
+			const float OldShell = FMath::SmoothStep(OldRange, OldRange + VolumetricCloudFadeKm / FMath::Max(RadiusKm, 1.f), (float)BestRadii);
+			Shell = FMath::Lerp(OldShell, Shell, FMath::Clamp(AtmospherePlanet->GetWeatherStrength(), 0.f, 1.f));
+		}
 		const bool bVolumetric = bHasLayer && Shell < 0.999f;
 		if (VolumetricCloud->IsVisible() != bVolumetric)
 		{
@@ -624,8 +645,11 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 		AtmospherePlanet->SetCloudShellFade(Shell);
 		// A giant wearing its face draws its decks inside with a material of its own (M_GiantDecks, its parameters set
 		// by the planet each frame), laid out as the face is, in place of the engine's.
-		UMaterialInterface* Decks = bVolumetric ? AtmospherePlanet->GetGiantDecksMaterial() : nullptr;
-		UMaterialInterface* WantMat = Decks ? Decks : (CloudMID ? static_cast<UMaterialInterface*>(CloudMID) : nullptr);
+		// (Any other world with weather its clouds in depth, M_WorldClouds, laid out as its shell is.)
+		UMaterialInterface* Decks = bVolumetric && bGiantDecksHere ? AtmospherePlanet->GetGiantDecksMaterial() : nullptr;
+		UMaterialInterface* WorldClouds = bVolumetric && bWorldCloudsHere ? AtmospherePlanet->GetWorldCloudsMaterial() : nullptr;
+		UMaterialInterface* Ours = Decks ? Decks : WorldClouds;
+		UMaterialInterface* WantMat = Ours ? Ours : (CloudMID ? static_cast<UMaterialInterface*>(CloudMID) : nullptr);
 		if (bVolumetric && WantMat && VolumetricCloud->GetMaterial() != WantMat)
 		{
 			VolumetricCloud->SetMaterial(WantMat);
@@ -650,7 +674,14 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			CloudMID->SetVectorParameterValue(TEXT("ZoneColor"), S.MountainColor);
 			CloudMID->SetVectorParameterValue(TEXT("BeltColor"), S.OceanColor);
 			// Beyond the layer's reach the shell covers the rest of the disc (on a giant the horizon is thousands of km off).
-			AtmospherePlanet->SetLayerReachKm((VolumetricCloudRangeKm + VolumetricCloudFadeKm) * 1.8f);
+			// (Beyond where our own clouds start to thin out, toward the horizon: APlanetBody::WorldCloudShellFromKm.)
+			if (WorldClouds)
+			{
+				float FromKm = 0.f, ToKm = 0.f;
+				AtmospherePlanet->WorldCloudShellBandKm(AltitudeKm, FromKm, ToKm);
+				AtmospherePlanet->SetLayerReachKm(ToKm, ToKm - FromKm);
+			}
+			else { AtmospherePlanet->SetLayerReachKm((VolumetricCloudRangeKm + VolumetricCloudFadeKm) * 1.8f); }
 			// With the map in, its masses carry the coverage: the bias sits at a scattered sky and the map pushes it
 			// to a deck inside a mass and clear air outside; without it the style's bias sets a uniform sky.
 			const float StyleBias = S.CloudCoverage * 1.2f - 0.7f + S.CloudDeck * 0.3f;
@@ -715,11 +746,36 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			// How far a view ray is marched inside the layer: a giant's deck is seen at grazing angles for hundreds of km
 			// before the horizon, and its decks of our own out to where they thin out to the face from over them
 			// (APlanetBody::GiantDeckTraceKm; their density fades short of it).
-			const float WantTrace = Decks ? AtmospherePlanet->GiantDeckTraceKm(AltitudeKm) : AtmospherePlanet->IsGiant() ? 400.f : 150.f;
+			const float WantTrace = Decks ? AtmospherePlanet->GiantDeckTraceKm(AltitudeKm) : WorldClouds ? AtmospherePlanet->WorldCloudTraceKm(AltitudeKm)
+				: AtmospherePlanet->IsGiant() ? 400.f : 150.f;
 			if (CloudTraceSet < 0.f || FMath::Abs(WantTrace - CloudTraceSet) > 0.05f * CloudTraceSet)
 			{
 				CloudTraceSet = WantTrace;
 				VolumetricCloud->SetTracingMaxDistance(WantTrace);
+			}
+			// Our own clouds are lit as the shell is, at its height (WorldClouds.ush's SlonkSunGain): the sky's air and haze
+			// as they are now, each a km at the sky's ground, their scale heights, and how far that ground lies under the sea.
+			if (UMaterialInstanceDynamic* WC = Cast<UMaterialInstanceDynamic>(WorldClouds))
+			{
+				const FLinearColor AirExt = SkyAtmosphere->RayleighScattering * SkyAtmosphere->RayleighScatteringScale;
+				const FLinearColor HazeExt = SkyAtmosphere->MieScattering * SkyAtmosphere->MieScatteringScale + SkyAtmosphere->MieAbsorption * SkyAtmosphere->MieAbsorptionScale;
+				WC->SetVectorParameterValue(TEXT("AtmoRayleigh"), FLinearColor(AirExt.R, AirExt.G, AirExt.B, 0.f));
+				WC->SetVectorParameterValue(TEXT("AtmoMie"), FLinearColor(HazeExt.R, HazeExt.G, HazeExt.B, 0.f));
+				WC->SetVectorParameterValue(TEXT("AtmoHeights"), FLinearColor(SkyAtmosphere->RayleighExponentialDistribution, SkyAtmosphere->MieExponentialDistribution, RadiusKm * 0.0005f, 0.f));
+			}
+			// And brighter, as the shell is (the light's own scale for what it scatters in clouds; 1 for any other layer).
+			const float WantLum = WorldClouds ? FMath::Max(CVarCloudsLightScale.GetValueOnGameThread(), 0.f) : 1.f;
+			if (!FMath::IsNearlyEqual(WantLum, CloudLumScaleSet, 0.01f))
+			{
+				CloudLumScaleSet = WantLum;
+				for (TActorIterator<ADirectionalLight> It(GetWorld()); It; ++It)
+				{
+					if (UDirectionalLightComponent* LightComp = Cast<UDirectionalLightComponent>(It->GetLightComponent()))
+					{
+						LightComp->CloudScatteredLuminanceScale = FLinearColor(WantLum, WantLum, WantLum);
+						LightComp->MarkRenderStateDirty();
+					}
+				}
 			}
 			// From orbit the layer is a texture on a disc, not a sky overhead: fewer samples per ray do, and the
 			// cost from low orbit (a third again on top of the frame at 300 km) comes back down.
@@ -733,9 +789,9 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 				VolumetricCloud->SetViewSampleCountScale(Samples);
 			}
 		}
-		if (bVolumetric && (CloudStyledPlanet.Get() != AtmospherePlanet || bCloudStyledDecks != (Decks != nullptr)))
+		if (bVolumetric && (CloudStyledPlanet.Get() != AtmospherePlanet || CloudStyledOurs.Get() != Ours))
 		{
-			bCloudStyledDecks = Decks != nullptr;
+			CloudStyledOurs = Ours;
 			// The layer from the style: where it sits, how thick, how dense, how continuous, what colour. The
 			// engine's simple cloud material reads a coverage bias (its default -0.2 is a scattered sky) and a
 			// density per metre (0.008 is a cumulus), and a deck pushes the bias up so the gaps close.
@@ -753,6 +809,14 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 				VolumetricCloud->SetLayerBottomAltitude(BottomKm + RadiusKm * 0.0005f);
 				VolumetricCloud->SetLayerHeight(TopKm - BottomKm);
 			}
+			else if (WorldClouds)
+			{
+				// Our own clouds: from the style's cloud base up past its clouds' tops to the storms' and the cirrus.
+				float BottomKm = 0.f, TopKm = 0.f;
+				AtmospherePlanet->WorldCloudSpanKm(BottomKm, TopKm);
+				VolumetricCloud->SetLayerBottomAltitude(BottomKm + RadiusKm * 0.0005f);
+				VolumetricCloud->SetLayerHeight(TopKm - BottomKm);
+			}
 			// Their shadows marched toward the sun from each sample (M_GiantDecks), far enough to cross a deck above with
 			// the sun low; the engine's clouds as before.
 			VolumetricCloud->SetShadowTracingDistance(Decks ? 40.f : 15.f);
@@ -760,7 +824,8 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			// a long way inside the layer at grazing angles from up there.
 			// (A giant's decks out to where their deck map reaches, most of the way to the horizon from 5000 km up, so they
 			// fade out before the rays stop.)
-			VolumetricCloud->SetTracingStartMaxDistance(Decks ? 26000.f : (VolumetricCloudRangeKm + VolumetricCloudFadeKm) * 3.f);
+			// (Our own clouds alike, out to where their cloud map reaches.)
+			VolumetricCloud->SetTracingStartMaxDistance(Ours ? 26000.f : (VolumetricCloudRangeKm + VolumetricCloudFadeKm) * 3.f);
 			if (CloudMID)
 			{
 				// The engine material's shape noises are sized for Earth cumulus; a giant's cells are ten times the size.
