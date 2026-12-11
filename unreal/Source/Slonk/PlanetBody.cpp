@@ -2217,7 +2217,8 @@ void APlanetBody::UpdateWorldClouds()
 	}
 	if (!WorldFlashMap)
 	{
-		WorldFlashMap = MakeCloudMapTarget(this, 256, RTF_R16f, FLinearColor::Black);
+		// (512 a side: a flash far off at 256 was a few blocky texels; it is drawn only while there is lightning.)
+		WorldFlashMap = MakeCloudMapTarget(this, 512, RTF_R16f, FLinearColor::Black);
 		WorldCloudsMID->SetTextureParameterValue(TEXT("CloudFlashMap"), WorldFlashMap);
 		bWorldFlashLit = false;
 	}

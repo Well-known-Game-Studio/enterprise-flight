@@ -177,7 +177,7 @@ float3 SlonkWorldFlashMapTexel(float2 UV, float T, Texture2D Map, SamplerState M
 	float3 d = SlonkDeckDir(UV, N0, E1, E2, W);
 	float s = saturate(SlonkGiantMapAtLevel(d, float2(0.0, 0.0), 0.0, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Adv, AdvPrev, Blend).a) * WS;
 	[branch] if (s <= 0.0 || LRate <= 0.0) { return float3(0.0, 0.0, 0.0); }
-	return SlonkVolumeFlash(d, T, LRate, LScale, max(Size, 1.5 * SlonkDeckTexel(m, W, 256.0)), s).xxx;
+	return SlonkVolumeFlash(d, T, LRate, LScale, max(Size, 1.5 * SlonkDeckTexel(m, W, 512.0)), s).xxx;
 }
 
 // A heap's shape across its height: 0 outside [b, t] (s, b, t in the layer's 0..1), its base flat (risen over its lowest

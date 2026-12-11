@@ -2231,6 +2231,56 @@ void AStarshipPawn::ProcessDebugCommand()
 				ProcessDebugCommand();
 			}
 		}
+		else if (ArgStr(1) == TEXT("goto") && ArgStr(2) == TEXT("ringshadow"))
+		{
+			// weather goto ringshadow [km up] [degrees off]: over the day side where the rings' shadow lies thickest on the
+			// clouds, the sun highest, looking down from that far off the vertical on the sunward side (none on a world
+			// without rings; a giant too).
+			const FVector Sun = Planet->GetStarDirection();
+			const FVector Up = Planet->GetActorUpVector();
+			const double Inner = Planet->Style.RingInner, Outer = Planet->Style.RingOuter;
+			const double Sn = FVector::DotProduct(Sun, Up);
+			FVector BestDir = FVector::ZeroVector;
+			double BestScore = 0.0;
+			if (Planet->Style.bRings && Outer > Inner && FMath::Abs(Sn) > 1.0e-3)
+			{
+				// (Every degree over the day side: where the way to the sun crosses the ring plane among the rings, by the
+				// rings' density there and the sun's height.)
+				const FVector E1 = FVector::CrossProduct(Up, Sun).GetSafeNormal(), E2 = FVector::CrossProduct(Sun, E1);
+				for (int32 A = 0; A < 90; ++A)
+				{
+					for (int32 B = 0; B < 360; B += 2)
+					{
+						const double Th = FMath::DegreesToRadians((double)A), Ph = FMath::DegreesToRadians((double)B);
+						const FVector D = (Sun * FMath::Cos(Th) + (E1 * FMath::Cos(Ph) + E2 * FMath::Sin(Ph)) * FMath::Sin(Th)).GetSafeNormal();
+						const double T = -FVector::DotProduct(D, Up) / Sn;
+						if (T <= 0.0) { continue; }
+						const double R = (D + Sun * T).Size();
+						if (R < Inner || R > Outer) { continue; }
+						const double Score = Planet->RingDensityAt((float)((R - Inner) / (Outer - Inner))) * Planet->Style.RingOpacity * FMath::Cos(Th);
+						if (Score > BestScore) { BestScore = Score; BestDir = D; }
+					}
+				}
+			}
+			if (BestScore <= 0.0) { UE_LOG(LogTemp, Log, TEXT("Weather goto: %s's rings cast no shadow on its day side now"), *Planet->GetDisplayName()); }
+			else
+			{
+				const double UpKm = FMath::Max((double)Arg(3, 2000.f), 10.0);
+				const double Off = FMath::DegreesToRadians((double)Arg(4, 20.f));
+				FVector Side = Sun - BestDir * FVector::DotProduct(Sun, BestDir);
+				Side = Side.IsNearlyZero() ? FVector::CrossProduct(BestDir, FVector::UpVector).GetSafeNormal() : Side.GetSafeNormal();
+				const FVector Centre = Planet->GetActorLocation(), Over = Centre + BestDir * Planet->GetRadiusCm();
+				const FVector Loc = Over + (BestDir * FMath::Cos(Off) + Side * FMath::Sin(Off)) * (UpKm * 1.0e5);
+				if (WarpDrive && WarpDrive->IsWarpEngaged()) { WarpDrive->DisengageWarp(); }
+				if (Movement) { Movement->SetThrottle(0.0); Movement->Velocity = FVector::ZeroVector; Movement->AngularVelocity = FRotator::ZeroRotator; Movement->SetWarp(false, 0.0); }
+				SetActorLocationAndRotation(Loc, (Over - Loc).Rotation(), false, nullptr, ETeleportType::TeleportPhysics);
+				if (UFloatingOriginComponent* Origin = ASlonkGameMode::FindFloatingOrigin(GetWorld())) { Origin->ShiftWorld(-GetActorLocation()); }
+				FreeLookAngles = FVector2D::ZeroVector;
+				UE_LOG(LogTemp, Log, TEXT("Weather goto: the rings' shadow on %s at %.1f degrees latitude, %.0f km up, the sun %.0f degrees from its zenith, %.2f of its light kept off"),
+					*Planet->GetDisplayName(), FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(FVector::DotProduct(BestDir, Up), -1.0, 1.0))), UpKm,
+					FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(BestDir, Sun), -1.0, 1.0))), FMath::Clamp(BestScore / FMath::Max(FVector::DotProduct(BestDir, Sun), 1.0e-3), 0.0, 1.0));
+			}
+		}
 		else if (ArgStr(1) == TEXT("goto") && Planet->IsGiant())
 		{
 			// weather goto <zone|belt|storm> [km up] [sun's height] [along|across|down|up], on a giant: among its decks, that
@@ -2351,11 +2401,12 @@ void AStarshipPawn::ProcessDebugCommand()
 		}
 		else if (ArgStr(1) == TEXT("goto"))
 		{
-			// weather goto <tropical|low> [km up] [degrees off]: over the storm of that kind on the world's map nearest the
-			// middle of its day side, that high over its middle, looking down at it from that far off the vertical (on
-			// the sunward side, so the sun is behind the camera). A storm in its prime, where there is one (the weather
-			// moves: some are newborn or dying).
+			// weather goto <tropical|low> [km up] [degrees off] [night]: over the storm of that kind on the world's map nearest the
+			// middle of its day side (its night side, with night: for its lightning seen from over it), that high over its
+			// middle, looking down at it from that far off the vertical (on the sunward side, so the sun is behind the
+			// camera). A storm in its prime, where there is one (the weather moves: some are newborn or dying).
 			const bool bTropical = ArgStr(2) != TEXT("low");
+			const bool bNight = ArgStr(5) == TEXT("night");
 			const FTransform Frame = Planet->GetWeatherFrame();
 			const FVector Sun = Planet->GetStarDirection();
 			const FWeatherStorm* Best = nullptr;
@@ -2368,7 +2419,7 @@ void AStarshipPawn::ProcessDebugCommand()
 			{
 				if (S.bTropical != bTropical || S.Strength < Prime * 0.7f) { continue; }
 				const FVector Dir = Frame.TransformVectorNoScale(S.Centre).GetSafeNormal();
-				const double Dot = FVector::DotProduct(Dir, Sun);
+				const double Dot = FVector::DotProduct(Dir, Sun) * (bNight ? -1.0 : 1.0);
 				if (Dot > BestDot) { BestDot = Dot; Best = &S; BestDir = Dir; }
 			}
 			if (!Best) { UE_LOG(LogTemp, Log, TEXT("Weather: %s has no %s on its map"), *Planet->GetDisplayName(), bTropical ? TEXT("tropical cyclone") : TEXT("low")); }
@@ -2388,7 +2439,7 @@ void AStarshipPawn::ProcessDebugCommand()
 				FreeLookAngles = FVector2D::ZeroVector;
 				UE_LOG(LogTemp, Log, TEXT("Weather goto: over a %s at %.1f degrees latitude, %.0f km up, the sun %.0f degrees from its zenith; %.0f%% through its life, at %.0f%% strength"),
 					bTropical ? TEXT("tropical cyclone") : TEXT("low"), FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(Best->Centre.Z, -1.0, 1.0))),
-					(UpCm - Planet->GetRadiusCm()) / 1.0e5, FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(BestDot, -1.0, 1.0))), Best->Age * 100.f, Best->Strength * 100.f);
+					(UpCm - Planet->GetRadiusCm()) / 1.0e5, FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(bNight ? -BestDot : BestDot, -1.0, 1.0))), Best->Age * 100.f, Best->Strength * 100.f);
 			}
 		}
 		else

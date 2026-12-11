@@ -405,11 +405,15 @@ come in, every `slonk.Clouds.MapEvery` frames (2) while a weather map fades in, 
 anew, and otherwise every 16 frames (about where the camera is then, if it has moved; over a still camera the detail map
 one frame and the cloud map the next). Close up, where the weather map's texels (some 20 km on an Earth) are wider than
 the cloud map's, the field reads the weather map smoothly (a cubic B-spline), so a cyclone's eye and the clouds' edges no
-longer follow its squares. The flash map is drawn only while there is lightning, and a flash lights the cloud within
-`slonk.Clouds.FlashKm` (60) of it, coming and going over a few frames (the shell's flashes, a lattice cell of some 200 km
-across and flickering frame by frame, lit a third of the view at once from 60 km up, and the cloud renderer, which
-traces a quarter of its pixels each frame and keeps the rest from the frames before, showed its tracing pattern over
-them as a grid of dots); a flash close by is eased in and out the same way. In depth each column stands as the map's type has it: heaped (cumulus, the columns whose puffs at the
+longer follow its squares. The flash map (512 texels a side) is drawn only while there is lightning, and a flash lights
+the cloud within `slonk.Clouds.FlashKm` (60) of it, glowing over some 0.45 s from when the shell's flashes (a main stroke
+over a quarter of a second rising over its first half, a second after it: `SlonkVolumeFlashOn`). The shell's flashes, a
+lattice cell of some 200 km across, flicker frame by frame over a twentieth of their cycle: in depth they lit a third of
+the view at once from 60 km up, and the cloud renderer, which traces a quarter of its pixels each frame and keeps the
+rest from the frames before, showed its tracing pattern over them as a grid of dots, and over a flash at night as
+stripes. A flash close by is eased in and out the same way. `weather goto <tropical|low> [km] [degrees] night` looks
+down on a storm on the night side, `weather goto ringshadow [km] [degrees]` where the rings' shadow lies on the day side
+(none on the worlds spawned for tests: they have no tilt, the sun always in the rings' plane). In depth each column stands as the map's type has it: heaped (cumulus, the columns whose puffs at the
 layer's base stand over the shell's cover, so from above they cover what it does), or a deck (stratus, nimbostratus in a
 mass) whose top rises and falls with the shell's streaks, with domes of convection where the field is strongest; the
 storms' towers to the layer's top with their anvils (thunder and ion storms), a storm's veil low down (its cover), the
