@@ -1031,9 +1031,17 @@ private:
 	/** The field's carrying when the maps were last drawn (the map's, and the detail's two phases'), the cloud map still to
 	 *  be drawn after its detail map, the frame the flash map was drawn on, and whether it then held lightning. */
 	FVector WorldCloudAdvDrawn = FVector::ZeroVector;
+	/** The map's carrying (WeatherAdvect) when the cloud map was last drawn: the layer carries the maps on from there. */
+	float WorldCloudMapAdv = 0.f;
 	bool bWorldCloudMapPending = false;
 	uint64 WorldFlashFrame = 0;
 	bool bWorldFlashLit = false;
+	/** A flash close by as the clouds in depth are lit by it, eased (EaseNearGlow): where (from the planet's centre), how
+	 *  bright, how far its light reaches. */
+	FVector NearGlowRel = FVector::ZeroVector;
+	FLinearColor NearGlowEased = FLinearColor::Black;
+	float NearGlowReachM = 0.f;
+	void EaseNearGlow(float DeltaSeconds, FVector& OutRel, FLinearColor& OutGlow, float& OutReachM);
 	bool bWorldCloudsMissing = false;
 	/** Whether this world's clouds are drawn in depth with our own density (a world with weather and a flow map, not a
 	 *  giant, its materials there, slonk.Clouds.Ours on). */

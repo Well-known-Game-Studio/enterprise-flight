@@ -33,6 +33,10 @@ static TAutoConsoleVariable<float> CVarCloudsRangeKm(TEXT("slonk.Clouds.RangeKm"
 	TEXT("How high over a world its clouds in depth (slonk.Clouds.Ours) are drawn at full density, km (the engine's layer starts at VolumetricCloudRangeKm)"));
 static TAutoConsoleVariable<float> CVarCloudsLightScale(TEXT("slonk.Clouds.LightScale"), 1.93f,
 	TEXT("How much brighter the sun lights a world's clouds in depth than the engine's scattering has it (the light's cloud scattered luminance scale while they are drawn: its multiple scattering is an approximation, and the shell they hand over to is lit brighter)"));
+static TAutoConsoleVariable<float> CVarCloudsShadowKmPerKm(TEXT("slonk.Clouds.ShadowKmPerKm"), 5.f,
+	TEXT("Over a world's clouds in depth, how far round the sun's cloud shadow map reaches for each km the camera is up (150 km at the least)"));
+static TAutoConsoleVariable<float> CVarCloudsShadowKmMax(TEXT("slonk.Clouds.ShadowKmMax"), 400.f,
+	TEXT("Over a world's clouds in depth, the furthest round the sun's cloud shadow map reaches, km"));
 static TAutoConsoleVariable<float> CVarCloudsFadeKm(TEXT("slonk.Clouds.FadeKm"), 1500.f,
 	TEXT("The band over slonk.Clouds.RangeKm where a world's clouds in depth thin out to its cloud shell, km"));
 // How far round the camera the sun's cloud shadow map reaches over a giant's decks, km (0: the 150 it has elsewhere).
@@ -588,21 +592,27 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			ShadowFade = GiantShadowEased;
 		}
 		else { GiantShadowEased = -1.f; }
-		// (Set in steps, each re-registering the light: of 0.02, of 0.05 while a giant's shadow eases, which moves it every
-		// frame; but always onto either end, so it is never left a step short of none, its shadow map still drawn, nor of
-		// all of it.)
-		float Strength = CloudShadowStrength * ShadowFade;
-		if (Strength < 0.02f) { Strength = 0.f; }
-		else if (Strength > CloudShadowStrength - 0.02f) { Strength = CloudShadowStrength; }
+		// (The fade is the shadow's strength on surfaces, the ground's and the ship's, and on the air: the light's cloud
+		// shadow strength scales the optical depth the map keeps, so under a thick deck it hardly faded, and at 0 the map is
+		// not drawn at all (a switch at 250 km). It stays whole while the shadow is shown. Set in steps, each re-registering
+		// the light: of 0.02, of 0.05 while a giant's shadow eases, which moves it every frame; but always onto either end,
+		// so it is never left a step short of none, its map still drawn, nor of all of it.)
+		float OnSurface = FMath::Clamp(ShadowFade, 0.f, 1.f);
+		if (OnSurface < 0.02f) { OnSurface = 0.f; }
+		else if (OnSurface > 0.98f) { OnSurface = 1.f; }
+		const float Strength = OnSurface > 0.f ? CloudShadowStrength : 0.f;
 		const float Step = GiantShadowEased >= 0.f ? 0.05f : 0.02f;
 		for (TActorIterator<ADirectionalLight> It(World); It; ++It)
 		{
 			if (UDirectionalLightComponent* LightComp = Cast<UDirectionalLightComponent>(It->GetLightComponent()))
 			{
-				const float Had = LightComp->CloudShadowStrength;
-				const bool bEnd = Had != Strength && (Strength == 0.f || Strength == CloudShadowStrength);
-				if (bEnd || FMath::Abs(Had - Strength) > Step)
+				const float Had = LightComp->CloudShadowOnSurfaceStrength;
+				const bool bEnd = Had != OnSurface && (OnSurface == 0.f || OnSurface == 1.f);
+				if (bEnd || FMath::Abs(Had - OnSurface) > Step || LightComp->CloudShadowStrength != Strength
+					|| LightComp->CloudShadowOnAtmosphereStrength != OnSurface)
 				{
+					LightComp->CloudShadowOnSurfaceStrength = OnSurface;
+					LightComp->CloudShadowOnAtmosphereStrength = OnSurface;
 					LightComp->CloudShadowStrength = Strength;
 					LightComp->MarkRenderStateDirty();
 				}
@@ -749,7 +759,12 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 		if (bVolumetric)
 		{
 			const float ShadowKm = CVarGiantDeckShadowKm.GetValueOnGameThread();
-			const float WantExtent = Decks && ShadowKm > 0.f ? ShadowKm : 150.f;
+			// (Over our own clouds on an Earth-like world, as far round as slonk.Clouds.ShadowKmPerKm times the height, up to
+			// slonk.Clouds.ShadowKmMax: from some 30 km up the 150 km the map has elsewhere ended in the view, its edge texels
+			// smeared beyond it, and a cyclone's eye from 60 km showed the sea in it lit in a square. The map keeps its texels'
+			// number, so it costs the same; at 1000 km it shaded the ship and the ground in the clouds' gaps from 200 km up.)
+			const float WantExtent = Decks && ShadowKm > 0.f ? ShadowKm : WorldClouds
+				? FMath::Clamp((float)AltitudeKm * FMath::Max(CVarCloudsShadowKmPerKm.GetValueOnGameThread(), 0.f), 150.f, FMath::Max(CVarCloudsShadowKmMax.GetValueOnGameThread(), 150.f)) : 150.f;
 			if (FMath::Abs(WantExtent - CloudShadowExtentSet) > 0.1f * CloudShadowExtentSet)
 			{
 				CloudShadowExtentSet = WantExtent;

@@ -78,6 +78,8 @@ private:
 	/** What lights it, read with it: the clouds' shade over the camera, the sun's light outside the air (lux). */
 	double Shade = 0.0;
 	double SunLux = 0.0;
+	/** The sun's light colour (the star's tint), as SunLux is read. */
+	FLinearColor SunColor = FLinearColor::White;
 	double Fade = 0.0;
 	/** How far the wind near the ground has carried the fog's top's swells over the world (its own frame, m). */
 	FVector DriftM = FVector::ZeroVector;

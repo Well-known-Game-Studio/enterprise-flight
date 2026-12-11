@@ -220,7 +220,9 @@ float3 SlonkFogPP(float3 SceneColor, float DepthCm, float3 Dir, float3 Forward, 
 	const float SunUp = max(dot(L0, U), 0.0);
 	const float SunShare = lerp(1.0, saturate(0.06 + 1.2 * SunUp), Share);
 	const float3 Clear = SunE * (SunShare * (0.3 + 0.7 * Mix) * 0.31830989) + Sky * 0.8;
-	const float3 Deck = SunE * DeckTint * ((0.04 + 0.2 * SunUp) * 0.31830989);
+	// (Under a deck the light is the sun's scattered through the cloud with the blue sky's over its top: its brightness, the
+	// clouds' own tint, not the colour the low air gives the sun's direct light, which turned an overcast tan.)
+	const float3 Deck = dot(SunE, float3(0.2126, 0.7152, 0.0722)) * DeckTint * ((0.04 + 0.2 * SunUp) * 0.31830989);
 	const float3 Light = lerp(Clear, Deck, saturate(Shade)) * lerp(1.0, 1.0 + 0.18 * Seen, Share);
 	const float3 Own = Albedo * Light + Glow;
 	return SceneColor * Trans + Own * (1.0 - Trans) + SlonkFogFlash(D, Mu, Alt, Ray, Trans, CloudBase, GlowPos, GlowLum, GlowReach);
