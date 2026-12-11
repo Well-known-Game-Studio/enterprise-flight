@@ -10,8 +10,8 @@ Ports, bit for bit where it matters, the shader's pieces:
     its lattice's planes.
 Checks that each rank is uniform (Kolmogorov-Smirnov distance), that the column puffs' rank carried through a blend
 with a pattern keeps the share of columns over any threshold (the cover the shell agrees with), measures how wide the
-cells the lattice cuts on a plane are (PlanetBody.cpp sizes the lattice by it) and how fast a closed cell's rank grows
-from its rim (WorldClouds.ush sizes the rims by it), and writes cover masks of 400 km squares
+cells the lattice cuts on a plane are (PlanetBody.cpp sizes the lattice by it) and how far from its rim a closed cell's
+rank reaches the rims' width (WorldClouds.ush sizes the rims by it), and writes cover masks of 400 km squares
 (closed cells, open cells, streets, and the puffs alone, at the weight the shader gives them) as PNGs to look at.
 """
 import math
@@ -90,14 +90,16 @@ def eq_blend(u, v, w):
     return np.where(w <= 0.0, u, np.clip(r, 0.0, 1.0))
 
 
-def streets(p, across, lam, salt=3):
-    """SlonkOrgStreets: rows along the wind lam apart, as a uniform rank: 1 - |the phasor's phase| / pi. Four kernels a
+def streets(p, across, lam, salt=3, reach=False):
+    """SlonkOrgStreets: rows along the wind lam apart, as a uniform rank: 1 - |the phasor's phase| / pi. Eight kernels a
     cell on a lattice of 3.4 lam, each window reaching 0.95 of a cell along the wind and up and 0.36 across, so within
-    the 27 cells searched. p (N, 3) in km, across (N, 3) unit vectors across the rows."""
+    the 27 cells searched. p (N, 3) in km, across (N, 3) unit vectors across the rows. With reach=True, also how many
+    kernels reach each point."""
     cell = 3.4 * lam
     pl = p / cell
     base = np.floor(pl)
     z = np.zeros((len(p), 2))
+    hits = np.zeros(len(p), dtype=np.int32)
     up = p / np.linalg.norm(p, axis=1, keepdims=True)
     along_dir = np.cross(across, up)
     along_dir /= np.linalg.norm(along_dir, axis=1, keepdims=True)
@@ -106,7 +108,7 @@ def streets(p, across, lam, salt=3):
             for dx in (-1, 0, 1):
                 c = base + np.array([dx, dy, dz])
                 h = hash_cell(c, salt)
-                for j in range(4):
+                for j in range(8):
                     g = hash_next(h, j + 1)
                     q = (c + np.stack([unit(g), unit(hash_next(g, 7)), unit(hash_next(g, 11))], axis=1)) * cell
                     r = p - q
@@ -114,10 +116,12 @@ def streets(p, across, lam, salt=3):
                     ac = np.sum(r * across, axis=1) / (0.36 * cell)
                     ar = np.sum(r * up, axis=1) / (0.95 * cell)
                     win = np.clip(1.0 - (al * al + ac * ac + ar * ar), 0.0, 1.0) ** 2
+                    hits += (win > 0.0).astype(np.int32)
                     ph = 2 * np.pi * np.sum(r * across, axis=1) / lam + 2 * np.pi * unit(hash_next(g, 13))
                     z[:, 0] += win * np.cos(ph)
                     z[:, 1] += win * np.sin(ph)
-    return 1.0 - np.abs(np.arctan2(z[:, 1], z[:, 0])) / np.pi
+    u = 1.0 - np.abs(np.arctan2(z[:, 1], z[:, 0])) / np.pi
+    return (u, hits) if reach else u
 
 
 def streets_seams(lam=6.0, lines=24, seed=3):
@@ -168,10 +172,11 @@ def cell_diameter(n=400, size=32.0):
     return 2.0 * math.sqrt(area / math.pi)
 
 
-def rim_slope(n=200000, seed=5):
-    """How fast the closed cells' rank (1 - SlonkPoissonRatio) grows from a rim, per lattice spacing, on a plane: the
-    distance to the bisector of the nearest two points, taken in the plane, against the rank, where it is under 0.05
-    (WorldClouds.ush sizes the rims by it)."""
+def rim_reach(n=200000, seed=5):
+    """The closed cells' rank as the shader writes it (1 - SlonkPoissonRatio, each cell's own brightness blended in at
+    0.2) on a plane, against the distance from the rim (the bisector of the nearest two points, taken in the plane), in
+    lattice spacings: the rank on a rim itself (median), and how far out it reaches 0.25 (median; WorldClouds.ush sizes
+    the rims by it)."""
     rng = np.random.default_rng(seed)
     p = np.column_stack([rng.random(n) * 40, rng.random(n) * 40, np.full(n, 17.37)])
     base = np.floor(p)
@@ -179,6 +184,7 @@ def rim_slope(n=200000, seed=5):
     f2 = np.full(n, 1e9)
     q1 = np.zeros((n, 3))
     q2 = np.zeros((n, 3))
+    g1 = np.zeros(n, dtype=np.uint32)
     for dz in (-1, 0, 1):
         for dy in (-1, 0, 1):
             for dx in (-1, 0, 1):
@@ -196,13 +202,13 @@ def rim_slope(n=200000, seed=5):
                     f2 = np.where(b1, f1, np.where(b2, dd, f2))
                     q1 = np.where(b1[:, None], q, q1)
                     f1 = np.where(b1, dd, f1)
-    rank = 1.0 - np.clip((f1 / f2) ** 1.5, 0.0, 1.0)
+                    g1 = np.where(b1, g, g1)
+    rank = eq_blend(1.0 - np.clip((f1 / f2) ** 1.5, 0.0, 1.0), unit(hash_next(g1.astype(np.uint32), 5)), 0.2)
     nrm = q2 - q1
     span = np.linalg.norm(nrm, axis=1)
     inplane = np.linalg.norm(nrm[:, :2] / span[:, None], axis=1)
     x = (f2 - f1) / (2.0 * span) / np.maximum(inplane, 1e-6)
-    near = rank < 0.05
-    return float(np.median(rank[near] / x[near]))
+    return float(np.median(rank[x < 0.005])), float(np.median(x[np.abs(rank - 0.25) < 0.008]))
 
 
 def ks(x):
@@ -287,9 +293,12 @@ def main():
     d = cell_diameter()
     print(f"Cells cut on a plane: some {d:.3f} of the lattice across (PlanetBody.cpp takes 0.74)")
     ok &= abs(d - 0.74) < 0.03
-    k = rim_slope()
-    print(f"Closed cells' rank from a rim: some {k:.2f} a lattice spacing (WorldClouds.ush takes some 5)")
-    ok &= abs(k - 5.0) < 0.75
+    on_rim, at25 = rim_reach()
+    print(f"Closed cells' rank: {on_rim:.3f} on a rim, 0.25 some 1/{1 / at25:.1f} of the lattice out (WorldClouds.ush takes some 0.04 and 1/20)")
+    ok &= on_rim < 0.08 and abs(1.0 / at25 - 20.0) < 4.0
+    _, hits = streets(p, across, 6.0, reach=True)
+    print(f"Streets: points no kernel reaches {np.mean(hits == 0) * 100:.4f}%, kernels reaching a point on average {hits.mean():.1f}")
+    ok &= np.mean(hits == 0) < 1e-4
 
     # (b) Cover kept: the puffs' rank carried through a blend with the pattern and back through their quantile, over a
     # square 1600 km wide (some 3000 cells: over fewer, the share any one square's cells happen to cover strays by more

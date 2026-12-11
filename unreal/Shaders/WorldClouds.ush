@@ -414,11 +414,34 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 		wE = om.g * gate;
 		closedW = saturate(2.0 * om.b - 1.0) * gate;
 	}
-	// (A closed cell's rim, where its downdraft thins the deck, out to the rank OrgShape.y (slonk.Clouds.OrgRimWidth): the
-	// rank (CloudOrg.ush: 0 where two cells meet) grows some 5 times as fast as the distance from the rim in the cells'
-	// lattice spacings (cloud_org_lab.py), so a rank of r is some r / 5 of the lattice either side, at any size of cell.)
+	// A closed cell's rim, where its downdraft thins the deck: the closed cells' rank under OrgShape.y
+	// (slonk.Clouds.OrgRimWidth), whole under 0.3 of that. (The rank, CloudOrg.ush's, is some 0.04 where two cells meet,
+	// under 0.12 but for the brightest cells, and grows some 5 or 6 times as fast as the distance from the rim in the
+	// lattice's spacings: 0.25 is some a twentieth of the lattice out, at any size of cell: cloud_org_lab.py.) The rims
+	// thin the heaps and the deck alike (a closed cell's deck is often half heaped, stratocumulus), their extinction with
+	// them, by OrgShape.x (slonk.Clouds.OrgRim), so the sea shows faint through them from over it; and the middles are
+	// that much thicker, so a deck at full cover keeps its mean extinction (heaps, which the pattern sets too, stand
+	// more in the middles and come out a little denser). The rank uniform, the rim's mean is 0.65 of its width, the
+	// middles' 1 less that, and their product's 0.1286 of 0.7 of it, which give the middles' boost. Each worked out at
+	// the map's four texels about the sample and blended as its filter blends them: the filtered rank fills in each
+	// rim's dip where the rims are a texel or two across, and the rims came out narrower than the middles' boost
+	// (the deck some 2 to 9% more opaque than unorganised).
 	float rimW = max(OrgShape.y, 0.02);
-	float rimC = 1.0 - smoothstep(0.3 * rimW, rimW, om.r);
+	float rimC = 0.0, rimK = 1.0;
+	float tr = OrgShape.x * closedW;
+	[branch] if (closedW > 0.0)
+	{
+		float2 osz;
+		OMap.GetDimensions(osz.x, osz.y);
+		float2 fq = frac(cuv * osz - 0.5);
+		// (GatherRed's order: the texels at (0, 1), (1, 1), (1, 0) and (0, 0) of the four.)
+		float4 wq = float4((1.0 - fq.x) * fq.y, fq.x * fq.y, fq.x * (1.0 - fq.y), (1.0 - fq.x) * (1.0 - fq.y));
+		float4 rc = 1.0 - smoothstep(0.3 * rimW, rimW, OMap.GatherRed(OMapSampler, cuv));
+		float eR = 0.65 * rimW, eRR = 0.1286 * 0.7 * rimW;
+		float bst = eR / max(1.0 - eR - tr * eRR, 0.05);
+		rimC = dot(rc, wq);
+		rimK = dot((1.0 - tr * rc) * (1.0 + bst * tr * (1.0 - rc)), wq);
+	}
 	[branch] if (bShadow)
 	{
 		[branch] if (needN0)
@@ -548,19 +571,7 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	float hDome = hSh + sc * 0.45 * dome * (0.5 + 0.5 * n0m);
 	float dSh = ps * max(SlonkDeckShape(s, 0.0, hSh, saturate(0.45 + 0.55 * n.x), lerp(0.5, 0.4, closedW)), dome * SlonkHeapShape(s, 0.0, hDome, lump, 0.5));
 	dSh *= lerp(0.25, 1.0, smoothstep(0.3, 1.0, e + 0.3 * (dm.x - 0.5)));
-	// (The cells' rims, where the pattern's rank is low (CloudOrg.ush: 0 where two cells meet), thinned by OrgShape.x
-	// (slonk.Clouds.OrgRim) in the heaps and the deck alike (a closed cell's deck is often half heaped, stratocumulus), its
-	// extinction with them, so the sea shows faint through them from over it; their middles that much thicker, so the deck
-	// keeps its mean extinction. The rank uniform and the rim whole to 0.3 of its width, then easing off over smoothstep's
-	// ramp, the rim's mean is 0.65 of the width, the middles' 1 less that, and their product's 0.1286 of 0.7 of it, which
-	// give the middles' boost.)
-	float tr = OrgShape.x * closedW;
-	float rimK = 1.0;
-	[branch] if (tr > 0.0)
-	{
-		float eR = 0.65 * rimW, eRR = 0.1286 * 0.7 * rimW;
-		rimK = (1.0 - tr * rimC) * (1.0 + eR / max(1.0 - eR - tr * eRR, 0.05) * tr * (1.0 - rimC));
-	}
+	// (The closed cells' rims thinned and their middles thickened: rimK, above.)
 	float dLow = lerp(dCu, dSh, ty) * rimK;
 	// The storms (thunderheads and charged air: Shape.x): towers from the base up to the layer's top where the storm is
 	// strong, billowing; their anvils spread flat at the top over a storm's wider reach (the map's storms at a coarser

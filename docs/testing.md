@@ -483,10 +483,13 @@ depth:
 
 - each cell's rims are thinned, the heaps and the deck alike and their extinction with them (`slonk.Clouds.OrgRim`, 0.9),
   so the sea shows faint through them;
-- the rims reach to a rank of `slonk.Clouds.OrgRimWidth` (0.25), whole to a third of that. The rank grows some 5 times as
-  fast as the distance from a rim in the lattice's spacings, so 0.25 is a twentieth of the lattice either side, some
+- the rims reach to a rank of `slonk.Clouds.OrgRimWidth` (0.25), whole to 0.3 of that. The rank is some 0.04 where two
+  cells meet (each cell's own brightness is blended into it) and reaches 0.25 some a twentieth of the lattice out, some
   2 km on an Earth;
-- the rims are lowered by 0.3, and the middles thickened to keep the deck's mean extinction;
+- the rims are lowered by 0.3, and the middles thickened so a deck at full cover keeps its mean extinction (heaps,
+  which the pattern places too, stand more in the middles and come out a little denser). The rim is worked out at the
+  map's four texels about each sample and blended as its filter blends them: the filtered rank filled in each rim's dip
+  where the rims were a texel or two across, and the deck came out 2 to 9% more opaque;
 - the deck is thinner and as much denser (`slonk.Clouds.OrgThin`, 0.6), without domes.
 
 From 380 km under a low sun, a cool sea's deck shows its cells plainly; under a high sun over a thick deck, faintly. Its
@@ -500,9 +503,9 @@ layer's depth (the style's cloud base plus 0.3 km). A Poisson lattice cuts the s
 - open cells' lattice is 1.7 times that;
 - rows lie 2.5 times the depth apart (3 to 10 km).
 
-`slonk.Clouds.OrgCellKm`, `OrgOpenKm` and `OrgStreetKm` set them. The streets' kernels lie four to a cell of a lattice
+`slonk.Clouds.OrgCellKm`, `OrgOpenKm` and `OrgStreetKm` set them. The streets' kernels lie eight to a cell of a lattice
 3.4 times the rows' spacing, each reaching under a cell along any axis, so the 27 cells searched hold every kernel that
-reaches a point and the rows run on across the lattice's planes.
+reaches a point and the rows run on across the lattice's planes. (With four to a cell, one point in some 800 had none.)
 
 The patterns are drawn only where both the map and the view resolve them, and are gated:
 
@@ -522,7 +525,9 @@ the view was 1.1% darker, the ninths to 2%: their rims opened. `slonk.Clouds.Org
 - 17: closed cells everywhere, as the clouds read them.
 
 Modes 8 to 16 have the map hold one regime's conditions or weights for `slonk.Clouds.OrgDump`. It logs each channel's
-spread, each texel weighed by the ground it covers, over all of it and over where there is cloud to organise.
+spread, each texel weighed by the ground it covers, over all of it and over where it is above 0.01. The map holds 0
+where there is no cloud to organise, so that second spread leaves out both the empty texels and those where the condition
+or weight itself is 0.
 
 **Holes in the ground.** `tools/perf/ground_holes.py` checks a capture's frames for holes in the land: frames where the sky
 shows through the ground for a frame or a few. Run it in Blender:

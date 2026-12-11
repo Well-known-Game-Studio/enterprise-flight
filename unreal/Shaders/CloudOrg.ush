@@ -94,12 +94,13 @@ float SlonkPoissonRatio(float3 p, uint salt, out uint OutH)
 }
 
 // Rows along the wind Lam km apart at p (km from the planet's centre), Across the unit vector across them: a phasor
-// noise's phase, four kernels a cell on a jittered lattice of 3.4 Lam, as a uniform rank: 1 - |phase| / pi, a triangle
+// noise's phase, eight kernels a cell on a jittered lattice of 3.4 Lam, as a uniform rank: 1 - |phase| / pi, a triangle
 // wave of the distance to a row's axis (1 on it), the rows joining and splitting where kernels of different phases meet.
 // Each kernel's window reaches 0.95 of a cell along the wind and up and 0.36 across (3.2 and 1.2 Lam), so never more
 // than 0.95 of a cell along any of the lattice's axes: the 27 cells about p hold every kernel that reaches it, and the
 // rank runs on smoothly across the lattice's planes (a window reaching further, cut off where the search ends, shifted
-// the rows there; cloud_org_lab.py checks both).
+// the rows there; cloud_org_lab.py checks both). (With four a cell some one point in 800 had no kernel at all, a flat
+// rank of 0.5 with an edge round it; eight leave some one in 500000.)
 float SlonkOrgStreets(float3 p, float3 Across, float Lam, uint salt)
 {
 	float cell = 3.4 * Lam;
@@ -112,7 +113,7 @@ float SlonkOrgStreets(float3 p, float3 Across, float Lam, uint salt)
 	{
 		int3 c = b + int3(i % 3 - 1, (i / 3) % 3 - 1, i / 9 - 1);
 		uint h = SlonkOrgHash(c, salt);
-		[unroll] for (int j = 0; j < 4; j++)
+		[unroll] for (int j = 0; j < 8; j++)
 		{
 			uint g = SlonkOrgNext(h, (uint)j + 1u);
 			float3 q = ((float3)c + float3(SlonkOrgUnit(g), SlonkOrgUnit(SlonkOrgNext(g, 7u)), SlonkOrgUnit(SlonkOrgNext(g, 11u)))) * cell;
