@@ -448,6 +448,65 @@ Inside a cyclone's eye from 60 km the map's one slab a texel still lights the se
 air: the engine's map. `slonk.Clouds.Ours` (1; 0 the engine's cloud material), `slonk.Clouds.Density`, `Albedo`,
 `Colour`, `Puffs`, `Storms`, `Cirrus`, `Near`, `NoiseKm`, `Light` and `MapEvery` tune them.
 
+**The clouds' organisation.** Where the weather has the air for it, the columns of a world's clouds in depth organise as
+they do over an Earth's oceans: closed cells in a marine deck over a cool sea, open cells in heaped cold air over the sea,
+and streets in a wind fresh off a cold coast or over sunlit land (`unreal/Shaders/CloudOrg.ush`). An organisation map
+(M_WorldOrgMap, the cloud map's size and layout) is drawn with the cloud map and carried with it. Each regime is as
+strong as the least of its conditions:
+
+- the map's field, cirrus, type and storm;
+- the wind;
+- the ground layer's land share and warmth, which Generate writes into its B and A.
+
+A cool sea's deck is a ground layer whose air sinks over water some 0.12 to 0.22 of the way from the solvent's freezing
+point to its boiling. (Generate's own cool test passes nearly every sea, and closed cells came out in a tropical
+cyclone's bands.)
+
+The pattern takes the place of the column puffs' rank, not their value. A column's rank is blended with the pattern's
+(each uniform) into a rank that is uniform again (`SlonkEqBlend`, the exact distribution of their weighted sum), then
+read back through the puffs' own quantiles (`SLONK_PUFF_Q`, measured in game with `slonk.Clouds.OrgDebug 3` and then
+`slonk.Clouds.OrgDump`). So the share of columns over the shell's cover is kept, and with it the cover the layer agrees
+with the shell on: with it on and off, each ninth of the view kept its brightness within 0.6% at five places from 300
+to 900 km, and each view within 0.2%. The pattern takes at most 0.7 of the rank. At that weight the cells and rows read
+plainly with their edges still ragged with the puffs (`tools/planet_materials/cloud_org_lab.py` checks the blend's
+uniformity and the cover kept, and writes masks of each pattern). The columns' heights go halfway to their own puffs, so
+the tops keep their texture.
+
+Most of a deck is under a cover of 1, where every column is cloud, so there only the closed cells can show, in their
+depth:
+
+- each cell's rims, a sixteenth of the lattice either side (a rank of some 0.42: the rank grows some 12 times as fast as
+  the distance from a rim), are thinned in the heaps and the deck alike (`slonk.Clouds.OrgRim`, 0.9) and lowered by
+  0.3;
+- the middles are thickened to keep the mean;
+- the deck is thinner and as much denser (`slonk.Clouds.OrgThin`, 0.6), without domes.
+
+Open cells and streets show where the cover is partial, toward a field's edges.
+
+The cells' lattice points are pushed about by the cloud volume's smooth noise, so the rims wander. Sizes come from the
+layer's depth (the style's cloud base plus 0.3 km): closed cells some 12 times it across, open cells some 20, and rows
+2.5 apart. A Poisson cell lattice cuts the sphere into cells 0.74 of its spacing (`slonk.Clouds.OrgCellKm`,
+`OrgOpenKm`, `OrgStreetKm` to set them).
+
+The patterns are drawn only where both the map and the view resolve them, and are gated:
+
+- off over `slonk.Clouds.OrgTopKm` (2500, fading over its last 40%);
+- short of the shell's band;
+- wherever `slonk.Clouds.Organise` is 0.
+
+They cost at most some 0.04 ms of the GPU on the median frame at 250 to 2500 km, at clock 1 and 60, and 0.05 to 0.19 ms
+more on the frames that draw the maps. `slonk.Clouds.OrgDebug` shows:
+
+- 1: the closed cells' share and the pattern's hold;
+- 2: the pattern's rank;
+- 4: the ground as the organisation reads it;
+- 5, 6, 7: one regime everywhere;
+- 17: closed cells everywhere, as the clouds read them.
+
+Modes 8 to 16 have the map hold one regime's conditions or weights for `slonk.Clouds.OrgDump`, which logs each channel's
+spread over the ground where there is cloud to organise. Over a generated Earth, the closed cells' weight has a median of
+0.55 over a cool sea's deck at 380 km.
+
 **Holes in the ground.** `tools/perf/ground_holes.py` checks a capture's frames for holes in the land: frames where the sky
 shows through the ground for a frame or a few. Run it in Blender:
 `blender -b --python-exit-code 1 -P tools/perf/ground_holes.py -- <frames dir> <first> <last> <out.csv>`. The frames are

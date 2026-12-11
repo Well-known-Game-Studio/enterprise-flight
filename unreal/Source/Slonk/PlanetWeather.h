@@ -329,7 +329,9 @@ namespace SlonkWeather
 	 *  at a quarter or half its size): what its ranges, rain shadows, deserts and cool seas add to the masses (R) and to
 	 *  the cloud's type (G), as 0.5 + that. Between makings the materials carry the map on with the wind but not this:
 	 *  they take it off the map as it reads where the map was carried from and lay it back where its ground is (SampleAt reads it:
-	 *  its masses are the R share, its cells the G). A map with no ground has a layer of 0.5 everywhere. */
+	 *  its masses are the R share, its cells the G). A map with no ground has a layer of 0.5 everywhere. Its B is the share
+	 *  of land there and its A how warm the ground is (FWeatherGround::Warm: 0 at the solvent's freezing point, 1 at its
+	 *  boiling), which the clouds' organisation reads (CloudOrg.ush); with no ground, 0 and 0.5. */
 	void Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TArray<FColor>& Out, TArray<FColor>* OutFlow = nullptr, FWeatherDebugLayers* OutDebug = nullptr,
 		TArray<FColor>* OutGround = nullptr);
 	/** The ground layer's size (Generate's OutGround): a texel about 80 km across on an Earth, finer than the ground grid

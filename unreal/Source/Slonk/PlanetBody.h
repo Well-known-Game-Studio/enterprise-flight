@@ -465,6 +465,9 @@ public:
 	 *  slonk.Clouds.Ours): the volumetric cloud layer's material over a world with weather and no face, or null where
 	 *  the engine's cloud material is to be drawn. */
 	UMaterialInterface* GetWorldCloudsMaterial() const;
+	/** Logs the clouds' column puff's quantiles from the organisation map, held there by slonk.Clouds.OrgDebug 3, as
+	 *  CloudOrg.ush's SLONK_PUFF_Q (slonk.Clouds.OrgDump). */
+	void DumpCloudOrgQuantiles();
 	/** How far a world's own clouds in depth have come in over its sky as the weather map fades in (0 where it has none):
 	 *  the cover over a place then the shell's, which they follow (CloudShadeAt, SkyOver). */
 	float WorldCloudsIn() const;
@@ -540,6 +543,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> WorldCloudsMaterial;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> WorldCloudMapMaterial;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> WorldFlashMapMaterial;
+	/** The clouds' organisation round the camera (M_WorldOrgMap: CloudOrg.ush), drawn with the cloud map. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> WorldOrgMapMaterial;
 
 	UFUNCTION(BlueprintPure, Category = "Planet")
 	double GetRadiusCm() const;
@@ -1025,6 +1030,11 @@ private:
 	UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> WorldCloudMap;
 	UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> WorldDetailMap;
 	UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> WorldFlashMap;
+	/** The clouds' organisation's instance and map (none where its material is missing), and whether the map has been drawn
+	 *  since it was made. */
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> WorldOrgMapMID;
+	UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> WorldOrgMap;
+	bool bWorldOrgDrawn = false;
 	uint64 WorldCloudMapFrame = 0;
 	FVector WorldCloudN0Drawn = FVector::ZeroVector;
 	float WorldCloudWDrawn = 0.f;

@@ -473,7 +473,13 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 	Masses.SetNumUninitialized(N); Cells.SetNumUninitialized(N); Type.SetNumUninitialized(N); StormF.SetNumZeroed(N);
 	// What the ground adds to the masses and the type here, kept apart for the ground layer (OutGround).
 	TArray<float> GroundM, GroundT;
-	if (OutGround) { GroundM.SetNumZeroed(N); GroundT.SetNumZeroed(N); }
+	// (And the ground itself, for the clouds' organisation: the share of land and how warm it is, 0.5 with none.)
+	TArray<float> GroundLand, GroundWarm;
+	if (OutGround)
+	{
+		GroundM.SetNumZeroed(N); GroundT.SetNumZeroed(N); GroundLand.SetNumZeroed(N);
+		GroundWarm.Init(0.5f, N);
+	}
 	TArray<FVector2f> FlowF;
 	TArray<float> Cirrus;
 	FlowF.SetNumZeroed(N); Cirrus.SetNumZeroed(N);
@@ -766,6 +772,7 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 			{
 				Land = Ground->At(Ground->Land, D0);
 				Warm = Ground->At(Ground->Warm, D0);
+				if (OutGround) { GroundLand[I] = Land; GroundWarm[I] = Warm; }
 				const float Hkm = Ground->At(Ground->HeightKm, D0);
 				if (OutDebug)
 				{
@@ -892,10 +899,18 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 			for (int32 Gx = 0; Gx < GW; ++Gx)
 			{
 				const int32 X0 = (Gx * W) / GW, X1 = FMath::Max(((Gx + 1) * W) / GW, X0 + 1);
-				double SM = 0.0, ST = 0.0; int32 Nn = 0;
-				for (int32 Y = Y0; Y < Y1; ++Y) { for (int32 X = X0; X < X1; ++X) { SM += GroundM[Y * W + X]; ST += GroundT[Y * W + X]; ++Nn; } }
+				double SM = 0.0, ST = 0.0, SL = 0.0, SW = 0.0; int32 Nn = 0;
+				for (int32 Y = Y0; Y < Y1; ++Y)
+				{
+					for (int32 X = X0; X < X1; ++X)
+					{
+						const int32 J = Y * W + X;
+						SM += GroundM[J]; ST += GroundT[J]; SL += GroundLand[J]; SW += GroundWarm[J]; ++Nn;
+					}
+				}
 				auto B = [](double V) { return (uint8)FMath::Clamp(FMath::RoundToInt((0.5 + V) * 255.0), 0, 255); };
-				(*OutGround)[Gy * GW + Gx] = FColor(B(SM / Nn), B(ST / Nn), 0, 255);
+				auto U8 = [](double V) { return (uint8)FMath::Clamp(FMath::RoundToInt(V * 255.0), 0, 255); };
+				(*OutGround)[Gy * GW + Gx] = FColor(B(SM / Nn), B(ST / Nn), U8(SL / Nn), U8(SW / Nn));
 			}
 		}, EParallelForFlags::BackgroundPriority);
 	}

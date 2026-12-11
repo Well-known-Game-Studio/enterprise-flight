@@ -154,6 +154,22 @@ static TAutoConsoleVariable<float> CVarCloudsMSEccentricity(TEXT("slonk.Clouds.M
 	TEXT("A world's clouds in depth: how much less forward each octave of the multiple scattering scatters (0..1)"));
 static TAutoConsoleVariable<float> CVarCloudsNoiseKm(TEXT("slonk.Clouds.NoiseKm"), 20.f,
 	TEXT("The cloud volume's tile over a world's clouds in depth, km (its puffs a few km across at 20)"));
+static TAutoConsoleVariable<int32> CVarCloudsOrganise(TEXT("slonk.Clouds.Organise"), 1,
+	TEXT("A world's clouds in depth organised by regime (CloudOrg.ush): closed cells over cool seas, open cells in cold air over warmer seas, streets in the wind off cold coasts and over sunlit land (0 off)"));
+static TAutoConsoleVariable<float> CVarCloudsOrgTopKm(TEXT("slonk.Clouds.OrgTopKm"), 2500.f,
+	TEXT("The clouds' organisation from this high down, km (coming in over its last 40%)"));
+static TAutoConsoleVariable<float> CVarCloudsOrgCellKm(TEXT("slonk.Clouds.OrgCellKm"), 0.f,
+	TEXT("A marine deck's closed cells' size, km (0: from the style's cloud base, some 25 on an Earth)"));
+static TAutoConsoleVariable<float> CVarCloudsOrgOpenKm(TEXT("slonk.Clouds.OrgOpenKm"), 0.f,
+	TEXT("Open cells' size, km (0: 1.8 times the closed cells')"));
+static TAutoConsoleVariable<float> CVarCloudsOrgStreetKm(TEXT("slonk.Clouds.OrgStreetKm"), 0.f,
+	TEXT("How far apart cloud streets lie, km (0: from the style's cloud base, some 6 on an Earth)"));
+static TAutoConsoleVariable<float> CVarCloudsOrgThin(TEXT("slonk.Clouds.OrgThin"), 0.6f,
+	TEXT("A closed cell's deck's height, of a deck's elsewhere (as much denser: as opaque)"));
+static TAutoConsoleVariable<float> CVarCloudsOrgRim(TEXT("slonk.Clouds.OrgRim"), 0.9f,
+	TEXT("How much a closed cell's rims are thinned (its middle thickened to keep the mean)"));
+static TAutoConsoleVariable<int32> CVarCloudsOrgDebug(TEXT("slonk.Clouds.OrgDebug"), 0,
+	TEXT("The clouds' organisation's debug views: 1 closed cells' share red and the pattern's hold green, 2 the pattern's rank, 3 the map holds the raw column puff (for slonk.Clouds.OrgDump), 4 the ground as it reads it (land, warmth, cool sea), 5 6 7 closed cells, open cells or streets everywhere; 8 to 16 have the map hold, for slonk.Clouds.OrgDump, where there is cloud to organise: 8 the closed cells' sheet, cover, cool sea; 9 the calm, the sea, the cool water; 10 the regimes' weights (closed, open, streets); 11 the same before the view's fades; 12 the heap, the latitude, the cold air; 13 the wind, the cold air over the sea, the heat over land; 14 the cover, the type, the wind's speed; 15 the field (a third), the cirrus, the storm; 16 the wind from the pole, the land upwind, the water warmer than upwind"));
 static TAutoConsoleVariable<float> CVarCloudsFlashKm(TEXT("slonk.Clouds.FlashKm"), 60.f,
 	TEXT("How far about it a flash of lightning lights a world's clouds in depth, km (never under a texel and a half of the flash map there)"));
 static TAutoConsoleVariable<float> CVarGiantDeckFlashKm(TEXT("slonk.Giant.DeckFlashKm"), 150.f,
@@ -319,6 +335,7 @@ APlanetBody::APlanetBody()
 	WorldCloudsMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_WorldClouds.M_WorldClouds")));
 	WorldCloudMapMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_WorldCloudMap.M_WorldCloudMap")));
 	WorldFlashMapMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_WorldFlashMap.M_WorldFlashMap")));
+	WorldOrgMapMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_WorldOrgMap.M_WorldOrgMap")));
 	TerrainMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_PlanetTerrain.M_PlanetTerrain")));
 	RingRockMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(SlonkMaterials::AsteroidPath));
 }
@@ -1139,6 +1156,9 @@ void APlanetBody::ApplyMaterials()
 			WorldDetailMapMID = UMaterialInstanceDynamic::Create(Map, this);
 			WorldDetailMapMID->SetScalarParameterValue(TEXT("CloudMapPass"), 1.f);
 			WorldFlashMapMID = UMaterialInstanceDynamic::Create(Flash, this);
+			// (The clouds' organisation's map, if its material is there: the layer is drawn without it otherwise.)
+			if (UMaterialInterface* Org = WorldOrgMapMaterial.LoadSynchronous()) { WorldOrgMapMID = UMaterialInstanceDynamic::Create(Org, this); }
+			else { UE_LOG(LogTemp, Warning, TEXT("%s: no world clouds organisation material (%s): the clouds in depth drawn without it"), *GetDisplayName(), *WorldOrgMapMaterial.ToString()); }
 		}
 		else
 		{
@@ -2092,6 +2112,92 @@ void APlanetBody::UpdateGiantDecks()
 	}
 }
 
+void APlanetBody::DumpCloudOrgQuantiles()
+{
+	// The organisation map read back (slonk.Clouds.OrgDebug 3 has it hold the raw column puff at the layer's base, one
+	// phase), each texel weighed by the ground it covers (the map is finer under the camera: SlonkDeckUV's warp), and the
+	// puff's 17 quantiles at k/16 (the ends at 0.1% and 99.9%) logged as CloudOrg.ush's SLONK_PUFF_Q.
+	if (!WorldOrgMap || !bWorldOrgDrawn) { return; }
+	FTextureRenderTargetResource* Res = WorldOrgMap->GameThread_GetRenderTargetResource();
+	if (!Res) { return; }
+	TArray<FFloat16Color> Px;
+	Res->ReadFloat16Pixels(Px);
+	const int32 N = WorldOrgMap->SizeX;
+	if (Px.Num() != N * N) { return; }
+	TArray<TPair<float, float>> V;
+	V.Reserve(Px.Num());
+	double WSum = 0.0;
+	for (int32 Y = 0; Y < N; ++Y)
+	{
+		for (int32 X = 0; X < N; ++X)
+		{
+			const double U = (X + 0.5) / N - 0.5, Vv = (Y + 0.5) / N - 0.5;
+			const double M = 2.0 * FMath::Sqrt(U * U + Vv * Vv);
+			if (M > 0.98 || M < 1.0e-3) { continue; }
+			// (dr/dm of r = W (a m + (1 - a) m^2), times m: the ring of ground a texel at m stands for.)
+			const double Wt = (0.08 + 2.0 * 0.92 * M) * (0.08 * M + 0.92 * M * M);
+			V.Add(TPair<float, float>(Px[Y * N + X].R.GetFloat(), (float)Wt));
+			WSum += Wt;
+		}
+	}
+	V.Sort([](const TPair<float, float>& A, const TPair<float, float>& B) { return A.Key < B.Key; });
+	TArray<FString> Q;
+	double Acc = 0.0;
+	int32 I = 0;
+	for (int32 K = 0; K <= 16; ++K)
+	{
+		const double Want = (K == 0 ? 0.001 : K == 16 ? 0.999 : K / 16.0) * WSum;
+		while (I < V.Num() - 1 && Acc + V[I].Value < Want) { Acc += V[I].Value; ++I; }
+		Q.Add(FString::Printf(TEXT("%.4f"), V.IsValidIndex(I) ? V[I].Key : 0.f));
+	}
+	UE_LOG(LogTemp, Log, TEXT("%s: the column puff's quantiles over %d texels: static const float SLONK_PUFF_Q[17] = { %s };"), *GetDisplayName(), V.Num(), *FString::Join(Q, TEXT(", ")));
+	// (And each channel's spread, for the other debug views: 1 the regimes' weights, 4 the ground as the organisation reads
+	// it, 8 and 9 the closed cells' factors. A texel the view marks as none of its business (below 0) is left out; the
+	// spread is given over all the rest and over those above 0.01, with their share, each weighed by its ground.)
+	for (int32 Ch = 0; Ch < 3; ++Ch)
+	{
+		TArray<TPair<float, float>> C;
+		C.Reserve(Px.Num());
+		double CSum = 0.0, LiveSum = 0.0;
+		for (int32 J = 0; J < Px.Num(); ++J)
+		{
+			const int32 X = J % N, Y = J / N;
+			const double U = (X + 0.5) / N - 0.5, Vv = (Y + 0.5) / N - 0.5;
+			const double M = 2.0 * FMath::Sqrt(U * U + Vv * Vv);
+			if (M > 0.98 || M < 1.0e-3) { continue; }
+			const float Val = Ch == 0 ? Px[J].R.GetFloat() : Ch == 1 ? Px[J].G.GetFloat() : Px[J].B.GetFloat();
+			if (Val < 0.f) { continue; }
+			const double Wt = (0.08 + 2.0 * 0.92 * M) * (0.08 * M + 0.92 * M * M);
+			C.Add(TPair<float, float>(Val, (float)Wt));
+			CSum += Wt;
+			LiveSum += Val > 0.01f ? Wt : 0.0;
+		}
+		if (C.Num() == 0 || CSum <= 0.0) { continue; }
+		C.Sort([](const TPair<float, float>& A, const TPair<float, float>& B) { return A.Key < B.Key; });
+		auto At = [&C](double From, double Total, double F)
+		{
+			double Acc = 0.0;
+			for (const TPair<float, float>& E : C)
+			{
+				if (E.Key < From) { continue; }
+				Acc += E.Value;
+				if (Acc >= F * Total) { return E.Key; }
+			}
+			return C.Last().Key;
+		};
+		UE_LOG(LogTemp, Log, TEXT("%s: the organisation map's channel %d over %d texels: 5%% %.3f, 25%% %.3f, 50%% %.3f, 75%% %.3f, 95%% %.3f; above 0.01 over %.1f%% of the ground: 5%% %.3f, 25%% %.3f, 50%% %.3f, 75%% %.3f, 95%% %.3f"),
+			*GetDisplayName(), Ch, C.Num(), At(-1.0, CSum, 0.05), At(-1.0, CSum, 0.25), At(-1.0, CSum, 0.5), At(-1.0, CSum, 0.75), At(-1.0, CSum, 0.95),
+			100.0 * LiveSum / CSum, At(0.0101, LiveSum, 0.05), At(0.0101, LiveSum, 0.25), At(0.0101, LiveSum, 0.5), At(0.0101, LiveSum, 0.75), At(0.0101, LiveSum, 0.95));
+	}
+}
+
+static FAutoConsoleCommandWithWorld GCloudsOrgDump(TEXT("slonk.Clouds.OrgDump"),
+	TEXT("Logs the clouds' column puff's quantiles from the organisation map (with slonk.Clouds.OrgDebug 3), as CloudOrg.ush's SLONK_PUFF_Q"),
+	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
+	{
+		for (TActorIterator<APlanetBody> It(World); It; ++It) { It->DumpCloudOrgQuantiles(); }
+	}));
+
 bool APlanetBody::UsesWorldClouds() const
 {
 	// (Once the flow map is in: the shell lays its clouds out along the wind from then, and the layer follows it.)
@@ -2215,6 +2321,29 @@ void APlanetBody::UpdateWorldClouds()
 		WorldCloudMapMID->SetTextureParameterValue(TEXT("CloudDetailMap"), WorldDetailMap);
 		bMade = true;
 	}
+	// The clouds' organisation (CloudOrg.ush): drawn with the cloud map, in its layout and size, from under
+	// slonk.Clouds.OrgTopKm (fading in over its last 40%: from higher its cells are under a pixel, and the hand-over to the
+	// shell keeps the layer as it was).
+	const float OrgGate = CVarCloudsOrganise.GetValueOnGameThread() != 0 && WorldOrgMapMID
+		? 1.f - FMath::SmoothStep(0.6f * FMath::Max(CVarCloudsOrgTopKm.GetValueOnGameThread(), 1.f), FMath::Max(CVarCloudsOrgTopKm.GetValueOnGameThread(), 1.f),
+			(float)((FVector::Dist(ViewLoc, GetActorLocation()) - GetRadiusCm()) / 1.0e5)) : 0.f;
+	const bool bOrg = OrgGate > 0.f;
+	if (bOrg && (!WorldOrgMap || WorldOrgMap->SizeX != Size))
+	{
+		WorldOrgMap = MakeCloudMapTarget(this, Size, RTF_RGBA16f, FLinearColor(0.5f, 0.f, 0.5f));
+		WorldCloudsMID->SetTextureParameterValue(TEXT("CloudOrgMap"), WorldOrgMap);
+		WorldOrgMapMID->SetTextureParameterValue(TEXT("CloudMap"), WorldCloudMap);
+		WorldOrgMapMID->SetTextureParameterValue(TEXT("CloudDetailMap"), WorldDetailMap);
+		bWorldOrgDrawn = false;
+	}
+	if (bOrg && bMade)
+	{
+		WorldOrgMapMID->SetTextureParameterValue(TEXT("CloudMap"), WorldCloudMap);
+		WorldOrgMapMID->SetTextureParameterValue(TEXT("CloudDetailMap"), WorldDetailMap);
+	}
+	// (Drawn with the cloud map only: one not yet drawn has both drawn now.)
+	if (bOrg && !bWorldOrgDrawn) { bMade = true; }
+	if (!bOrg) { bWorldOrgDrawn = false; }
 	if (!WorldFlashMap)
 	{
 		// (512 a side: a flash far off at 256 was a few blocky texels; it is drawn only while there is lightning.)
@@ -2285,8 +2414,9 @@ void APlanetBody::UpdateWorldClouds()
 	// The maps' frame on every instance as the maps are drawn in it.
 	if (bMoved)
 	{
-		for (UMaterialInstanceDynamic* M : { L, WorldCloudMapMID.Get(), WorldDetailMapMID.Get(), WorldFlashMapMID.Get() })
+		for (UMaterialInstanceDynamic* M : { L, WorldCloudMapMID.Get(), WorldDetailMapMID.Get(), WorldFlashMapMID.Get(), WorldOrgMapMID.Get() })
 		{
+			if (!M) { continue; }
 			M->SetVectorParameterValue(TEXT("DeckN0"), FLinearColor(N0.X, N0.Y, N0.Z, 0.f));
 			M->SetVectorParameterValue(TEXT("DeckE1"), FLinearColor(E1.X, E1.Y, E1.Z, 0.f));
 			M->SetVectorParameterValue(TEXT("DeckE2"), FLinearColor(E2.X, E2.Y, E2.Z, 0.f));
@@ -2308,6 +2438,7 @@ void APlanetBody::UpdateWorldClouds()
 	if (bDrawDetail) { Copy.Add(WorldDetailMapMID.Get()); }
 	if (bDrawCloud) { Copy.Add(WorldCloudMapMID.Get()); }
 	if (bDrawFlash) { Copy.Add(WorldFlashMapMID.Get()); }
+	if (bDrawCloud && bOrg) { Copy.Add(WorldOrgMapMID.Get()); }
 	for (const FName& N : Scalars)
 	{
 		float V = 0.f;
@@ -2393,7 +2524,46 @@ void APlanetBody::UpdateWorldClouds()
 	{
 		WorldCloudMapAdv = AdvNow;
 		UKismetRenderingLibrary::DrawMaterialToRenderTarget(this, WorldCloudMap, WorldCloudMapMID);
+		// The clouds' organisation, from the cloud map just drawn (so it shares its carrying): the sun two hours ago (heaps
+		// follow the ground's heating, which lags it), the cells' and the streets' sizes from the style's cloud base (the
+		// boundary layer's depth, which sets them: a closed cell some 12 times as wide as the layer is deep, an open one some
+		// 20, rows some 2.5 apart; the cells' lattice is 1 / 0.74 of the cells it cuts on the sphere), how finely the view
+		// resolves them, the spin's sense (none for a world turning one face to its star), and whether the ground layer holds
+		// the land.
+		if (bOrg)
+		{
+			UMaterialInstanceDynamic* O = WorldOrgMapMID.Get();
+			const double Lag = FMath::Clamp((double)SpinDegPerSec * 7200.0, -45.0, 45.0);
+			const FVector SunNow = Frame.InverseTransformVectorNoScale(CachedStarDirection);
+			const FVector SunThen = (bWeatherRequested && !IsTidallyLocked()) ? SunNow.RotateAngleAxis(Lag, FVector::ZAxisVector) : SunNow;
+			O->SetVectorParameterValue(TEXT("OrgSun"), FLinearColor((float)SunThen.X, (float)SunThen.Y, (float)SunThen.Z, 0.f));
+			const float BaseKm = FMath::Max(Style.CloudBaseKm, 0.f) + 0.3f;
+			const float CellKm = CVarCloudsOrgCellKm.GetValueOnGameThread() > 0.f ? CVarCloudsOrgCellKm.GetValueOnGameThread() : FMath::Clamp(16.f * BaseKm, 20.f, 60.f);
+			const float OpenKm = CVarCloudsOrgOpenKm.GetValueOnGameThread() > 0.f ? CVarCloudsOrgOpenKm.GetValueOnGameThread() : 1.7f * CellKm;
+			const float StreetKm = CVarCloudsOrgStreetKm.GetValueOnGameThread() > 0.f ? CVarCloudsOrgStreetKm.GetValueOnGameThread() : FMath::Clamp(2.5f * BaseKm, 3.f, 10.f);
+			O->SetVectorParameterValue(TEXT("OrgKm"), FLinearColor(CellKm, OpenKm, StreetKm, 0.f));
+			float FovDeg = 90.f;
+			if (PC->PlayerCameraManager) { FovDeg = PC->PlayerCameraManager->GetFOVAngle(); }
+			FVector2D Vp(1600.f, 900.f);
+			if (GEngine && GEngine->GameViewport) { GEngine->GameViewport->GetViewportSize(Vp); }
+			const float PixRad = 2.f * 2.f * FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(FovDeg, 5.f, 170.f)) * 0.5f) / FMath::Max(Vp.X, 64.f);
+			O->SetVectorParameterValue(TEXT("OrgView"), FLinearColor((float)AltKm, PixRad, WorldCloudInside(AltKm), 0.f));
+			const int32 Dbg = CVarCloudsOrgDebug.GetValueOnGameThread();
+			O->SetVectorParameterValue(TEXT("OrgMisc"), FLinearColor(1.f, Dbg >= 3 ? (float)Dbg : 0.f, IsTidallyLocked() ? 0.f : (SpinDegPerSec >= 0.f ? 1.f : -1.f), 0.f));
+			O->SetScalarParameterValue(TEXT("OrgGroundKnown"), WeatherGround && WeatherSpec.bTerrain ? 1.f : 0.f);
+			O->SetScalarParameterValue(TEXT("PlanetRadiusKm"), (float)(GetRadiusCm() / 1.0e5));
+			O->SetScalarParameterValue(TEXT("CloudsNoiseCm"), FMath::Max(CVarCloudsNoiseKm.GetValueOnGameThread(), 0.5f) * 1.0e5f);
+			O->SetScalarParameterValue(TEXT("LayerBottomCm"), FMath::Max(Style.CloudBaseKm, 0.f) * 1.0e5f);
+			UKismetRenderingLibrary::DrawMaterialToRenderTarget(this, WorldOrgMap, O);
+			bWorldOrgDrawn = true;
+		}
 	}
+	// (The organisation as the layer reads it: on once its map is drawn, how far in by height, a closed cell's deck
+	// thinned to slonk.Clouds.OrgThin of its height; its rims' thinning, and the debug views.)
+	L->SetVectorParameterValue(TEXT("CloudsOrg"), FLinearColor(bOrg && bWorldOrgDrawn ? 1.f : 0.f, OrgGate,
+		FMath::Clamp(CVarCloudsOrgThin.GetValueOnGameThread(), 0.2f, 1.f), 0.f));
+	L->SetVectorParameterValue(TEXT("CloudsOrgShape"), FLinearColor(FMath::Clamp(CVarCloudsOrgRim.GetValueOnGameThread(), 0.f, 0.98f), 0.f,
+		(float)CVarCloudsOrgDebug.GetValueOnGameThread(), 0.f));
 	// (How far the field has been carried since the cloud map was drawn: the layer reads the maps where they had it.)
 	L->SetScalarParameterValue(TEXT("MapCarry"), FMath::Max(AdvNow - WorldCloudMapAdv, 0.f));
 	// (And since the detail map was: on a redraw by time alone it is drawn the frame before the cloud map, and read with the
@@ -2477,7 +2647,7 @@ void APlanetBody::DropWeatherMaps()
 	// of no weather on them in their place, so the maps are freed. And the maps drawn from them, made again when next
 	// drawn (a giant's deck map and a world's cloud map are 8 MB each).
 	UTexture2D* NoMap = CloudMID || WorldCloudsMID || GiantDecksMID ? GetNoWeatherMap() : nullptr;
-	for (UMaterialInstanceDynamic* M : { CloudMID.Get(), WorldCloudsMID.Get(), WorldCloudMapMID.Get(), WorldDetailMapMID.Get(), WorldFlashMapMID.Get() })
+	for (UMaterialInstanceDynamic* M : { CloudMID.Get(), WorldCloudsMID.Get(), WorldCloudMapMID.Get(), WorldDetailMapMID.Get(), WorldFlashMapMID.Get(), WorldOrgMapMID.Get() })
 	{
 		if (!M || !NoMap) { continue; }
 		for (const TCHAR* N : { TEXT("WeatherMap"), TEXT("WeatherMapPrev"), TEXT("WeatherFlow"), TEXT("WeatherFlowPrev"), TEXT("WeatherDrift"),
@@ -2488,8 +2658,9 @@ void APlanetBody::DropWeatherMaps()
 	}
 	if (NoMap && WorldCloudsMID)
 	{
-		for (const TCHAR* N : { TEXT("CloudMap"), TEXT("CloudDetailMap"), TEXT("CloudFlashMap") }) { WorldCloudsMID->SetTextureParameterValue(N, NoMap); }
+		for (const TCHAR* N : { TEXT("CloudMap"), TEXT("CloudDetailMap"), TEXT("CloudFlashMap"), TEXT("CloudOrgMap") }) { WorldCloudsMID->SetTextureParameterValue(N, NoMap); }
 		if (WorldCloudMapMID) { WorldCloudMapMID->SetTextureParameterValue(TEXT("CloudDetailMap"), NoMap); }
+		if (WorldOrgMapMID) { for (const TCHAR* N : { TEXT("CloudMap"), TEXT("CloudDetailMap") }) { WorldOrgMapMID->SetTextureParameterValue(N, NoMap); } }
 	}
 	if (NoMap && GiantDecksMID)
 	{
@@ -2499,6 +2670,8 @@ void APlanetBody::DropWeatherMaps()
 	WorldCloudMap = nullptr;
 	WorldDetailMap = nullptr;
 	WorldFlashMap = nullptr;
+	WorldOrgMap = nullptr;
+	bWorldOrgDrawn = false;
 	GiantDeckMap = nullptr;
 	GiantFlashMap = nullptr;
 	if (CloudMID)
