@@ -63,7 +63,8 @@ uint SlonkOrgNext(uint h, uint k)
 float SlonkOrgUnit(uint h) { return (float)(h >> 8) / 16777216.0; }
 
 // (F1 / F2)^3 at p (lattice units) of a 3D Poisson process of two points a cell (capped at six): exactly uniform at any
-// point, 0 where two cells meet and 1 at a cell's middle: a cell's rank. OutH, the nearest point's hash.
+// point, 1 where two cells meet and 0 at a cell's point (its middle): closed cells take 1 less it as their rank (0 at
+// their rims), open cells it as it is (their rings of cloud where cells meet). OutH, the nearest point's hash.
 float SlonkPoissonRatio(float3 p, uint salt, out uint OutH)
 {
 	// (Turned off the lattice's axes, as the cloud volume's octaves are, so no row of cells lines up with a parallel.)
@@ -93,26 +94,31 @@ float SlonkPoissonRatio(float3 p, uint salt, out uint OutH)
 }
 
 // Rows along the wind Lam km apart at p (km from the planet's centre), Across the unit vector across them: a phasor
-// noise's phase, its kernels on a jittered lattice of 2 Lam, as a uniform rank: 1 - |phase| / pi, a triangle wave of the
-// distance to a row's axis (1 on it), the rows joining and splitting where kernels of different phases meet.
+// noise's phase, four kernels a cell on a jittered lattice of 3.4 Lam, as a uniform rank: 1 - |phase| / pi, a triangle
+// wave of the distance to a row's axis (1 on it), the rows joining and splitting where kernels of different phases meet.
+// Each kernel's window reaches 0.95 of a cell along the wind and up and 0.36 across (3.2 and 1.2 Lam), so never more
+// than 0.95 of a cell along any of the lattice's axes: the 27 cells about p hold every kernel that reaches it, and the
+// rank runs on smoothly across the lattice's planes (a window reaching further, cut off where the search ends, shifted
+// the rows there; cloud_org_lab.py checks both).
 float SlonkOrgStreets(float3 p, float3 Across, float Lam, uint salt)
 {
-	float cell = 2.0 * Lam;
+	float cell = 3.4 * Lam;
 	float3 pl = p / cell;
 	int3 b = (int3)floor(pl);
-	float3 along = normalize(cross(Across, normalize(p)));
+	float3 up = normalize(p);
+	float3 along = normalize(cross(Across, up));
 	float2 z = float2(0.0, 0.0);
 	[loop] for (int i = 0; i < 27; i++)
 	{
 		int3 c = b + int3(i % 3 - 1, (i / 3) % 3 - 1, i / 9 - 1);
 		uint h = SlonkOrgHash(c, salt);
-		[unroll] for (int j = 0; j < 2; j++)
+		[unroll] for (int j = 0; j < 4; j++)
 		{
 			uint g = SlonkOrgNext(h, (uint)j + 1u);
 			float3 q = ((float3)c + float3(SlonkOrgUnit(g), SlonkOrgUnit(SlonkOrgNext(g, 7u)), SlonkOrgUnit(SlonkOrgNext(g, 11u)))) * cell;
 			float3 r = p - q;
-			float al = dot(r, along) / (1.6 * cell), ac = dot(r, Across) / (0.6 * cell);
-			float win = saturate(1.0 - (al * al + ac * ac));
+			float al = dot(r, along) / (0.95 * cell), ac = dot(r, Across) / (0.36 * cell), ar = dot(r, up) / (0.95 * cell);
+			float win = saturate(1.0 - (al * al + ac * ac + ar * ar));
 			win *= win;
 			float ph = 6.28318530718 * (dot(r, Across) / Lam + SlonkOrgUnit(SlonkOrgNext(g, 13u)));
 			z += win * float2(cos(ph), sin(ph));
@@ -145,9 +151,6 @@ float3 SlonkOrgWarp(Texture3D Vol, SamplerState VolS, float3 p)
 	return p + 0.5 * float3(Vol.SampleLevel(VolS, q + float3(0.13, 0.71, 0.37), 0).r, Vol.SampleLevel(VolS, q + float3(0.59, 0.17, 0.83), 0).r,
 		Vol.SampleLevel(VolS, q + float3(0.91, 0.43, 0.05), 0).r) - 0.25;
 }
-
-// Generate's own warmth test (PlanetWeather.cpp: where a sea is cool enough for its deck): 1 cold, 0 warm.
-float SlonkOrgCool(float warm) { return 1.0 - smoothstep(0.35, 0.6, warm); }
 
 // A texel of the organisation map (M_WorldOrgMap) at UV, in the cloud map's layout (DeckN0/E1/E2, W) and drawn with it:
 // (the pattern's rank U, how far the pattern takes the place of the columns' puffs, 0.5 + half the closed cells' share).
@@ -217,19 +220,27 @@ float3 SlonkWorldOrgMapTexel(float2 UV, Texture2D CTex, SamplerState CTexSampler
 	// cold sector, the wind from the pole, where the layer has deepened into open cells.)
 	float coldOff = max(smoothstep(0.5, 0.9, landUp), smoothstep(0.02, 0.1, warm - warmUp));
 	float coldAdv = max(equatorward * midlat, coldOff);
-	float heat = smoothstep(0.1, 0.45, dot(d, OrgSun)) * (1.0 - SlonkOrgCool(warm));
+	// (Heated land: sunlit, two hours back, and clear of snow and frost; Generate's cool test, for a sea's deck, would pass
+	// none of an Earth's land, whose ground is under a third of the way from freezing to boiling even at the equator.)
+	float heat = smoothstep(0.1, 0.45, dot(d, OrgSun)) * smoothstep(0.03, 0.15, warm);
 	// The regimes, each only out of the storms: a marine deck's closed cells (a cool sea's deck, or a quiet sheet over a
 	// cool sea, its type anything short of heaps (a stratocumulus deck sits halfway); a front's or a low's shield, deep in
 	// the field or under cirrus, and a tropical storm's bands over warm water keep their own look); streets where heaps
 	// form in a wind fresh off a cold coast or over sunlit land; open cells in heaped cold air over the sea, up to a deck
 	// whose cover leaves the cells' middles only a little sky. Each as far as the least of its conditions holds (a product
-	// of them, each a little short, would leave every regime faint where all of them hold).
+	// of them, each a little short, would leave every regime faint where all of them hold). (SlonkWeather::OrgRegimes is
+	// the CPU's, from the weather's maps: change the two together.)
 	float deckish = smoothstep(0.2, 0.4, ty);
 	float quiet = 0.6 * coolW * (1.0 - smoothstep(0.75, 1.3, e)) * (1.0 - smoothstep(0.08, 0.3, cir));
 	float rC = min(min(calm, sea), min(min(deckish, smoothstep(0.55, 0.8, c)), max(coolSea, quiet)));
 	float rS = min(min(calm, heap), min(windy, min(smoothstep(0.1, 0.25, c), 1.0 - smoothstep(0.8, 0.95, c)))) * max(sea * coldOff, land * heat);
 	float rO = min(min(calm, sea), min(min(heap, midlat), min(smoothstep(0.2, 0.35, c), 1.0 - smoothstep(0.9, 0.995, c))))
 		* lerp(0.75, 1.0, coldAdv) * (1.0 - rS);
+	// (Each whole where its conditions hold well enough, 0.6 of the way: a deck organised two thirds of the way showed its
+	// cells no more than one not organised at all.)
+	rC = smoothstep(0.0, 0.6, rC);
+	rS = smoothstep(0.0, 0.6, rS);
+	rO = smoothstep(0.0, 0.6, rO);
 	// Each only where the map and the view resolve it (a cell some 4 to 6 times what a texel or a pixel there spans, a
 	// street 2.5 to 4 times), and short of where the layer thins out to the shell (the shell's band sees the layer as it was).
 	float mb = lerp(0.65, 0.93, OrgView.z);

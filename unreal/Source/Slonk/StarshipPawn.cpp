@@ -2281,6 +2281,61 @@ void AStarshipPawn::ProcessDebugCommand()
 					FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(BestDir, Sun), -1.0, 1.0))), FMath::Clamp(BestScore / FMath::Max(FVector::DotProduct(BestDir, Sun), 1.0e-3), 0.0, 1.0));
 			}
 		}
+		else if (ArgStr(1) == TEXT("goto") && (ArgStr(2) == TEXT("closed") || ArgStr(2) == TEXT("open") || ArgStr(2) == TEXT("streets")))
+		{
+			// weather goto <closed|open|streets> [km up] [degrees off]: over the day side where the clouds' organisation has
+			// that regime most as the weather's maps have it now (APlanetBody::OrgRegimesAt: closed cells, open cells or
+			// streets), the sun highest among the places within 0.02 of the most, that high over it (400 km: under
+			// slonk.Clouds.OrgTopKm, its cells resolved), looking down from that far off the vertical on the sunward side.
+			// Looked for every degree where the sun stands over 20 degrees up.
+			const int32 Which = ArgStr(2) == TEXT("closed") ? 0 : ArgStr(2) == TEXT("open") ? 1 : 2;
+			const FVector Sun = Planet->GetStarDirection();
+			const FVector Up = Planet->GetActorUpVector();
+			const FVector E1 = FVector::CrossProduct(Up, FMath::Abs(FVector::DotProduct(Up, FVector::XAxisVector)) < 0.9 ? FVector::XAxisVector : FVector::YAxisVector).GetSafeNormal();
+			const FVector E2 = FVector::CrossProduct(Up, E1);
+			struct FPlace { FVector Dir; double W; double SunUp; };
+			TArray<FPlace> Places;
+			double BestW = 0.0;
+			for (int32 La = -89; La <= 89; ++La)
+			{
+				for (int32 Lo = 0; Lo < 360; ++Lo)
+				{
+					const double Lat = FMath::DegreesToRadians((double)La), Lon = FMath::DegreesToRadians((double)Lo);
+					const FVector D = (Up * FMath::Sin(Lat) + (E1 * FMath::Cos(Lon) + E2 * FMath::Sin(Lon)) * FMath::Cos(Lat)).GetSafeNormal();
+					const double SunUp = FVector::DotProduct(D, Sun);
+					if (SunUp < 0.34) { continue; }
+					const double W = Planet->OrgRegimesAt(D)[Which];
+					if (W < 0.05) { continue; }
+					Places.Add({ D, W, SunUp });
+					BestW = FMath::Max(BestW, W);
+				}
+			}
+			FVector BestDir = FVector::ZeroVector;
+			double BestSun = -1.0;
+			for (const FPlace& Pl : Places)
+			{
+				if (Pl.W >= BestW - 0.02 && Pl.SunUp > BestSun) { BestDir = Pl.Dir; BestSun = Pl.SunUp; }
+			}
+			if (BestW < 0.05) { UE_LOG(LogTemp, Log, TEXT("Weather goto: no %s on %s's day side now"), Which == 0 ? TEXT("closed cells") : Which == 1 ? TEXT("open cells") : TEXT("streets"), *Planet->GetDisplayName()); }
+			else
+			{
+				const double UpKm = FMath::Max((double)Arg(3, 400.f), 10.0);
+				const double Off = FMath::DegreesToRadians((double)Arg(4, 20.f));
+				FVector Side = Sun - BestDir * FVector::DotProduct(Sun, BestDir);
+				Side = Side.IsNearlyZero() ? FVector::CrossProduct(BestDir, FVector::UpVector).GetSafeNormal() : Side.GetSafeNormal();
+				const FVector Centre = Planet->GetActorLocation(), Over = Centre + BestDir * Planet->GetRadiusCm();
+				const FVector Loc = Over + (BestDir * FMath::Cos(Off) + Side * FMath::Sin(Off)) * (UpKm * 1.0e5);
+				if (WarpDrive && WarpDrive->IsWarpEngaged()) { WarpDrive->DisengageWarp(); }
+				if (Movement) { Movement->SetThrottle(0.0); Movement->Velocity = FVector::ZeroVector; Movement->AngularVelocity = FRotator::ZeroRotator; Movement->SetWarp(false, 0.0); }
+				SetActorLocationAndRotation(Loc, (Over - Loc).Rotation(), false, nullptr, ETeleportType::TeleportPhysics);
+				if (UFloatingOriginComponent* Origin = ASlonkGameMode::FindFloatingOrigin(GetWorld())) { Origin->ShiftWorld(-GetActorLocation()); }
+				FreeLookAngles = FVector2D::ZeroVector;
+				UE_LOG(LogTemp, Log, TEXT("Weather goto: %s at %.2f over %s at %.1f degrees latitude, %.0f km up, the sun %.0f degrees from its zenith"),
+					Which == 0 ? TEXT("closed cells") : Which == 1 ? TEXT("open cells") : TEXT("streets"), BestW, *Planet->GetDisplayName(),
+					FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(FVector::DotProduct(BestDir, Up), -1.0, 1.0))), UpKm,
+					FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(BestSun, -1.0, 1.0))));
+			}
+		}
 		else if (ArgStr(1) == TEXT("goto") && Planet->IsGiant())
 		{
 			// weather goto <zone|belt|storm> [km up] [sun's height] [along|across|down|up], on a giant: among its decks, that
@@ -2401,12 +2456,15 @@ void AStarshipPawn::ProcessDebugCommand()
 		}
 		else if (ArgStr(1) == TEXT("goto"))
 		{
-			// weather goto <tropical|low> [km up] [degrees off] [night]: over the storm of that kind on the world's map nearest the
-			// middle of its day side (its night side, with night: for its lightning seen from over it), that high over its
-			// middle, looking down at it from that far off the vertical (on the sunward side, so the sun is behind the
-			// camera). A storm in its prime, where there is one (the weather moves: some are newborn or dying).
+			// weather goto <tropical|low> [km up] [degrees off] [night]: over the storm of that kind on the world's map nearest
+			// the middle of its day side (its night side, with night, anywhere after the kind: for its lightning seen from over
+			// it), that high over its middle, looking down at it from that far off the vertical (on the sunward side, so the
+			// sun is behind the camera). A storm in its prime, where there is one (the weather moves: some are newborn or dying).
 			const bool bTropical = ArgStr(2) != TEXT("low");
-			const bool bNight = ArgStr(5) == TEXT("night");
+			bool bNight = false;
+			TArray<int32> NumAt;
+			for (int32 I = 3; I < Args.Num(); ++I) { if (ArgStr(I) == TEXT("night")) { bNight = true; } else { NumAt.Add(I); } }
+			const auto NumArg = [&](int32 K, float Default) { return NumAt.IsValidIndex(K) ? Arg(NumAt[K], Default) : Default; };
 			const FTransform Frame = Planet->GetWeatherFrame();
 			const FVector Sun = Planet->GetStarDirection();
 			const FWeatherStorm* Best = nullptr;
@@ -2425,8 +2483,8 @@ void AStarshipPawn::ProcessDebugCommand()
 			if (!Best) { UE_LOG(LogTemp, Log, TEXT("Weather: %s has no %s on its map"), *Planet->GetDisplayName(), bTropical ? TEXT("tropical cyclone") : TEXT("low")); }
 			else
 			{
-				const double UpCm = Planet->GetRadiusCm() + FMath::Max((double)Arg(3, 2000.f), 10.0) * 1.0e5;
-				const double Off = FMath::DegreesToRadians((double)Arg(4, 20.f));
+				const double UpCm = Planet->GetRadiusCm() + FMath::Max((double)NumArg(0, 2000.f), 10.0) * 1.0e5;
+				const double Off = FMath::DegreesToRadians((double)NumArg(1, 20.f));
 				// Off the vertical toward the sun, about the storm's middle.
 				FVector Side = Sun - BestDir * FVector::DotProduct(Sun, BestDir);
 				Side = Side.IsNearlyZero() ? FVector::CrossProduct(BestDir, FVector::UpVector).GetSafeNormal() : Side.GetSafeNormal();

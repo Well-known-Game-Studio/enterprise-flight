@@ -712,6 +712,11 @@ public:
 	 *  of the layer on its way down to the place. OutCover, if asked for, is that cover itself. 0 on a world without
 	 *  clouds. For what lights itself and so takes no cloud's shadow from the engine: the animals' dust and spray. */
 	float CloudShadeAt(const FVector& WorldPos, const FVector& ToSunWorld, float* OutCover = nullptr) const;
+	/** The clouds' organisation's regimes over a place (a direction from the planet's middle) as the weather's maps have
+	 *  them now, before the view's fades (SlonkWeather::OrgRegimes: X closed cells, Y open cells, Z streets, 0..1 each;
+	 *  read as the cloud map and the organisation's map read the weather's: CloudOrg.ush). Zero with no map shown, or on a
+	 *  world without clouds in depth. */
+	FVector OrgRegimesAt(const FVector& DirWorld) const;
 	/** The sky straight over a place as the world's weather map has it there, carried on as the layer carries it (its
 	 *  cover as CloudShadeAt reads it, the map's masses, cells, cloud type and storm): what falls there is worked out from
 	 *  it (Precipitation.h). The style's even sky before the map is made; a clear one on a world without clouds. */
@@ -953,6 +958,8 @@ private:
 	/** The map shown now: its pixels (for the cover over a place, CloudShadeAt) and the game time it was made for; the
 	 *  time of the one before; how far the shell has faded from that one to this (0..1); real seconds since this came. */
 	TSharedPtr<const FWeatherImage, ESPMode::ThreadSafe> WeatherImage;
+	/** Its flow map's pixels (the wind: for the clouds' organisation, OrgRegimesAt). */
+	TSharedPtr<const FWeatherImage, ESPMode::ThreadSafe> WeatherFlowImage;
 	double WeatherMapTime = 0.0;
 	double WeatherPrevTime = 0.0;
 	float WeatherBlend = 1.f;

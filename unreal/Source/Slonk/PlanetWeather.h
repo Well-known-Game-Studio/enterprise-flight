@@ -378,6 +378,41 @@ namespace SlonkWeather
 	 *  smoothsteps about the Coverage weighted 0.75 and 0.25 with the deck's 0.35 over them (its detail's streaks, about
 	 *  0, left out), read as cover over the field's 0.43 to 0.64. Change them together. */
 	float ShellCoverOf(float Masses, float Cells, float Coverage, float Deck);
+	/** The shell's field itself, which ShellCoverOf reads as cover over 0.43 to 0.64 (and the clouds' organisation as how
+	 *  deep in the field a place is). */
+	float ShellFieldOf(float Masses, float Cells, float Coverage, float Deck);
+	/** What the clouds' organisation reads at a place (CloudOrg.ush's SlonkWorldOrgMapTexel), each as its map has it. */
+	struct FOrgPlace
+	{
+		/** The shell's field (ShellFieldOf), its cirrus (0..1) and the cloud's type (0 heaped, 1 a sheet). */
+		float Field = 0.f;
+		float Cirrus = 0.f;
+		float Type = 0.f;
+		/** The storm there (the map's A, as far as the weather is in). */
+		float Storm = 0.f;
+		/** The wind's speed (the flow map's B times 1.6, to 1), and how far it blows toward the equator (-1..1: the
+		 *  wind's northward share, toward the south pole in the northern hemisphere and the north in the southern). */
+		float WindSpeed = 0.f;
+		float TowardEquator = 0.f;
+		/** The ground layer's land share and warmth (its B and A: 0 at the solvent's freezing point, 1 at its boiling)
+		 *  there and some 160 km upwind (on an Earth: 0.025 of the radius), and its deck share (its G, 0.5 none). */
+		float Land = 0.f;
+		float Warm = 0.5f;
+		float LandUp = 0.f;
+		float WarmUp = 0.5f;
+		float Sinks = 0.5f;
+		/** The latitude (radians) and how high the sun stood two hours ago (the cosine of its angle from the zenith). */
+		float LatitudeRad = 0.f;
+		float SunUp = 0.f;
+		/** Whether the world turns (so has the winds of latitudes: not one turning a face to its star) and whether its
+		 *  ground is known (the ground layer drawn from its terrain). */
+		bool bLatitudes = true;
+		bool bGroundKnown = false;
+	};
+	/** The clouds' organisation's regimes at a place before the view's fades, 0..1 each: X closed cells, Y open cells,
+	 *  Z streets (CloudOrg.ush's numbers: change the two together). The map's detail's streaks and the cirrus's noise are
+	 *  the renderer's, so a place's field and cirrus here are their means, as ShellCoverOf's are. */
+	FVector OrgRegimes(const FOrgPlace& P);
 	/** Where the sun's light on its way to a place crosses a shell of LayerRadiusCm about the planet's middle (the
 	 *  middle of the cloud layer), both from that middle: the place itself if it is at or over the shell or no sun is
 	 *  given. OutSunUp is how high the sun stands there, the cosine of its angle from the zenith (1 with no sun given). */

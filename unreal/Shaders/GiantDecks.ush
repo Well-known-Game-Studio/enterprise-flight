@@ -136,7 +136,7 @@ float4 SlonkGiantMapAtLevel(float3 d, float2 Jit, float Level, Texture2D Map, Sa
 
 // A texel of the flash map (M_GiantFlashMap) at UV: the storms' lightning at the place under it, the face's flashes (its
 // cells and clocks, SlonkGiantFlash's) as the clouds in depth draw them (SlonkVolumeFlash: Size across, never under a
-// texel and a half here, coming and going over a few frames).
+// texel and a half here, glowing over some 0.45 s: SlonkVolumeFlashOn).
 float3 SlonkFlashMapTexel(float2 UV, float T, Texture2D Map, SamplerState MapSampler, Texture2D MapPrev, SamplerState MapPrevSampler,
 	Texture2D Drift, SamplerState DriftSampler, float Adv, float AdvPrev, float Blend, float WS, float LRate, float LScale, float W,
 	float Size, float3 N0, float3 E1, float3 E2)

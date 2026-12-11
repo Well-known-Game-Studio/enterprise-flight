@@ -6,10 +6,12 @@ Ports, bit for bit where it matters, the shader's pieces:
   - the lattice hash (SlonkVolumeFlash's: GiantDecks.ush);
   - SlonkEqBlend, the exact rank of (1 - w) u + w v for two independent uniform ranks;
   - SlonkPoissonRatio, (F1 / F2)^3 of a 3D Poisson process of 2 points a cell: exactly uniform at any point;
-  - SlonkOrgStreets, the rows' phasor noise: 1 - |phase| / pi, uniform, a triangle wave across the rows.
+  - SlonkOrgStreets, the rows' phasor noise: 1 - |phase| / pi, uniform, a triangle wave across the rows, smooth across
+    its lattice's planes.
 Checks that each rank is uniform (Kolmogorov-Smirnov distance), that the column puffs' rank carried through a blend
 with a pattern keeps the share of columns over any threshold (the cover the shell agrees with), measures how wide the
-cells the lattice cuts on a plane are (PlanetBody.cpp sizes the lattice by it), and writes cover masks of 400 km squares
+cells the lattice cuts on a plane are (PlanetBody.cpp sizes the lattice by it) and how fast a closed cell's rank grows
+from its rim (WorldClouds.ush sizes the rims by it), and writes cover masks of 400 km squares
 (closed cells, open cells, streets, and the puffs alone, at the weight the shader gives them) as PNGs to look at.
 """
 import math
@@ -89,29 +91,53 @@ def eq_blend(u, v, w):
 
 
 def streets(p, across, lam, salt=3):
-    """SlonkOrgStreets: rows along the wind lam apart (lattice units of 2 lam for its kernels), as a uniform rank:
-    1 - |the phasor's phase| / pi. p (N, 3) in km, across (N, 3) unit vectors across the rows."""
-    cell = 2.0 * lam
+    """SlonkOrgStreets: rows along the wind lam apart, as a uniform rank: 1 - |the phasor's phase| / pi. Four kernels a
+    cell on a lattice of 3.4 lam, each window reaching 0.95 of a cell along the wind and up and 0.36 across, so within
+    the 27 cells searched. p (N, 3) in km, across (N, 3) unit vectors across the rows."""
+    cell = 3.4 * lam
     pl = p / cell
     base = np.floor(pl)
     z = np.zeros((len(p), 2))
-    along_dir = np.cross(across, p / np.linalg.norm(p, axis=1, keepdims=True))
+    up = p / np.linalg.norm(p, axis=1, keepdims=True)
+    along_dir = np.cross(across, up)
+    along_dir /= np.linalg.norm(along_dir, axis=1, keepdims=True)
     for dz in (-1, 0, 1):
         for dy in (-1, 0, 1):
             for dx in (-1, 0, 1):
                 c = base + np.array([dx, dy, dz])
                 h = hash_cell(c, salt)
-                for j in range(2):
+                for j in range(4):
                     g = hash_next(h, j + 1)
                     q = (c + np.stack([unit(g), unit(hash_next(g, 7)), unit(hash_next(g, 11))], axis=1)) * cell
                     r = p - q
-                    al = np.sum(r * along_dir, axis=1) / (1.6 * cell)
-                    ac = np.sum(r * across, axis=1) / (0.6 * cell)
-                    win = np.clip(1.0 - (al * al + ac * ac), 0.0, 1.0) ** 2
+                    al = np.sum(r * along_dir, axis=1) / (0.95 * cell)
+                    ac = np.sum(r * across, axis=1) / (0.36 * cell)
+                    ar = np.sum(r * up, axis=1) / (0.95 * cell)
+                    win = np.clip(1.0 - (al * al + ac * ac + ar * ar), 0.0, 1.0) ** 2
                     ph = 2 * np.pi * np.sum(r * across, axis=1) / lam + 2 * np.pi * unit(hash_next(g, 13))
                     z[:, 0] += win * np.cos(ph)
                     z[:, 1] += win * np.sin(ph)
     return 1.0 - np.abs(np.arctan2(z[:, 1], z[:, 0])) / np.pi
+
+
+def streets_seams(lam=6.0, lines=24, seed=3):
+    """The largest change of the streets' rank between two points 6 m apart where they straddle a plane of the kernels'
+    lattice (where a search block's edge falls), beside the 99.9th percentile of the change elsewhere, along lines due
+    north at 20 to 60 degrees of latitude, the rows north to south."""
+    rng = np.random.default_rng(seed)
+    at_planes, elsewhere = [], []
+    rkm = 6371.0
+    for _ in range(lines):
+        lat0, lon = math.radians(rng.uniform(20, 60)), rng.uniform(0, 2 * math.pi)
+        lats = lat0 + np.arange(3000) * (0.006 / rkm)
+        p = np.stack([np.cos(lats) * math.cos(lon), np.cos(lats) * math.sin(lon), np.sin(lats)], axis=1) * rkm
+        u = streets(p, np.tile(np.array([-math.sin(lon), math.cos(lon), 0.0]), (len(p), 1)), lam)
+        step = np.abs(np.diff(u))
+        b = np.floor(p / (3.4 * lam))
+        plane = np.any(b[1:] != b[:-1], axis=1)
+        at_planes += list(step[plane])
+        elsewhere += list(step[~plane])
+    return max(at_planes), float(np.percentile(elsewhere, 99.9))
 
 
 def cell_diameter(n=400, size=32.0):
@@ -140,6 +166,43 @@ def cell_diameter(n=400, size=32.0):
                     owner = np.where(better, key, owner)
     area = size * size / len(np.unique(owner))
     return 2.0 * math.sqrt(area / math.pi)
+
+
+def rim_slope(n=200000, seed=5):
+    """How fast the closed cells' rank (1 - SlonkPoissonRatio) grows from a rim, per lattice spacing, on a plane: the
+    distance to the bisector of the nearest two points, taken in the plane, against the rank, where it is under 0.05
+    (WorldClouds.ush sizes the rims by it)."""
+    rng = np.random.default_rng(seed)
+    p = np.column_stack([rng.random(n) * 40, rng.random(n) * 40, np.full(n, 17.37)])
+    base = np.floor(p)
+    f1 = np.full(n, 1e9)
+    f2 = np.full(n, 1e9)
+    q1 = np.zeros((n, 3))
+    q2 = np.zeros((n, 3))
+    for dz in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                c = base + np.array([dx, dy, dz])
+                h = hash_cell(c, 1)
+                u = unit(h)
+                count = sum((u > t).astype(np.int32) for t in POISSON2_CDF)
+                for j in range(6):
+                    g = hash_next(h, j + 1)
+                    q = c + np.stack([unit(g), unit(hash_next(g, 7)), unit(hash_next(g, 11))], axis=1)
+                    dd = np.where(j < count, np.sum((p - q) ** 2, axis=1), 1e9)
+                    b1 = dd < f1
+                    b2 = (~b1) & (dd < f2)
+                    q2 = np.where(b1[:, None], q1, np.where(b2[:, None], q, q2))
+                    f2 = np.where(b1, f1, np.where(b2, dd, f2))
+                    q1 = np.where(b1[:, None], q, q1)
+                    f1 = np.where(b1, dd, f1)
+    rank = 1.0 - np.clip((f1 / f2) ** 1.5, 0.0, 1.0)
+    nrm = q2 - q1
+    span = np.linalg.norm(nrm, axis=1)
+    inplane = np.linalg.norm(nrm[:, :2] / span[:, None], axis=1)
+    x = (f2 - f1) / (2.0 * span) / np.maximum(inplane, 1e-6)
+    near = rank < 0.05
+    return float(np.median(rank[near] / x[near]))
 
 
 def ks(x):
@@ -217,9 +280,16 @@ def main():
     across = np.tile(north, (len(p), 1))
     s = streets(p, across, 6.0)
     print(f"Streets: KS {ks(s):.4f}")
+    ok &= ks(s) < 0.01
+    seam, smooth = streets_seams()
+    print(f"Streets across their lattice's planes: largest step {seam:.4f} (elsewhere 99.9% under {smooth:.4f})")
+    ok &= seam < 0.02
     d = cell_diameter()
     print(f"Cells cut on a plane: some {d:.3f} of the lattice across (PlanetBody.cpp takes 0.74)")
     ok &= abs(d - 0.74) < 0.03
+    k = rim_slope()
+    print(f"Closed cells' rank from a rim: some {k:.2f} a lattice spacing (WorldClouds.ush takes some 5)")
+    ok &= abs(k - 5.0) < 0.75
 
     # (b) Cover kept: the puffs' rank carried through a blend with the pattern and back through their quantile, over a
     # square 1600 km wide (some 3000 cells: over fewer, the share any one square's cells happen to cover strays by more

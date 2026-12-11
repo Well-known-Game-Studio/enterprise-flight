@@ -26,7 +26,7 @@ CloudsDensity, CloudsAlbedo, CloudsFade, CloudsNoiseCm, CloudsTune, CloudsShape,
 planet's centre), NearFlashLight, NearFlashKm, CloudsTraceKm (how far the layer's rays are marched inside it; 0 none),
 and as the shell has them RingInner, RingOuter, RingOpacity, RingProfile and BodyUp (the rings' shadow).
 
-Run with the editor open and no play session:  python tools/planet_materials/world_clouds_material.py [map] [flash] [clouds]
+Run with the editor open and no play session:  python tools/planet_materials/world_clouds_material.py [map] [flash] [org] [clouds]
 """
 import json, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ue_mcp"))
@@ -86,7 +86,7 @@ CLOUDS_VECTORS = (("CloudX", (1.0, 0.0, 0.0), "CX"), ("CloudY", (0.0, 1.0, 0.0),
                   ("StormTint", (1.0, 1.0, 1.0), "STint"), ("StormGlow", (0.0, 0.0, 0.0), "SGlow"), ("LightningColor", (0.75, 0.82, 1.0), "LColor"),
                   ("CloudsSunDir", (0.0, 0.0, 1.0), "SunW"), ("AtmoRayleigh", (0.0, 0.0, 0.0), "AtmoR"), ("AtmoMie", (0.0, 0.0, 0.0), "AtmoM"),
                   ("AtmoHeights", (8.0, 2.0, 3.0), "AtmoH"), ("BodyUp", (0.0, 0.0, 1.0), "BodyUp"),
-                  ("CloudsOrg", (0.0, 0.0, 0.6), "Org"), ("CloudsOrgShape", (0.65, 0.0, 0.0), "OrgShape"))
+                  ("CloudsOrg", (0.0, 0.0, 0.6), "Org"), ("CloudsOrgShape", (0.9, 0.25, 0.0), "OrgShape"))
 
 ORG_TEXTURES = (("WeatherFlow", "Flow"), ("WeatherFlowPrev", "FlowPrev"), ("WeatherDrift", "Drift"), ("WeatherGround", "Ground"))
 ORG_SCALARS = (("WeatherAdvect", 0.0, "Adv"), ("WeatherAdvectPrev", 0.0, "AdvPrev"), ("WeatherBlend", 1.0, "Blend"),
