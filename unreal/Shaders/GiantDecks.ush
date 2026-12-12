@@ -63,13 +63,17 @@ float3 SlonkDeckMapTexel(float2 UV, Texture3D Vol, SamplerState VolSampler, Text
 	return float3(Dt.W1 + 0.5, Dt.Turb + 0.5, Dt.Fil);
 }
 
-// How a flash in the clouds in depth comes and goes as its cell's clock ft runs (0..1 a cycle): a stroke over its first
-// twentieth and a second one just after, each rising and falling smoothly (the shell's and the face's flicker frame by
-// frame, which the cloud renderer, rebuilding three quarters of its pixels from the frames before, shows as a grid).
-float SlonkVolumeFlashOn(float ft)
+// How a flash in the clouds in depth comes and goes, t seconds into its cell's cycle of Cycle seconds: a stroke glowing
+// over a quarter of a second, rising over the first half, and a second one after it, as lightning lights the cloud about
+// it seen from over it (several strokes and the current between them); squeezed into a cycle shorter than 0.6 s. (The
+// shell's and the face's flicker frame by frame, and lasted a twentieth of their cycle, a frame or two: the cloud
+// renderer, rebuilding three quarters of its pixels from the frames before, showed its tracing pattern over a flash at
+// night.)
+float SlonkVolumeFlashOn(float t, float Cycle)
 {
-	float a = sin(3.14159265 * saturate(ft / 0.05));
-	float b = sin(3.14159265 * saturate((ft - 0.065) / 0.03));
+	float u = t / min(1.0, Cycle / 0.6);
+	float a = sin(3.14159265 * saturate(u / 0.25));
+	float b = sin(3.14159265 * saturate((u - 0.3) / 0.15));
 	return 0.9 * a * a + 0.6 * b * b;
 }
 
@@ -104,7 +108,8 @@ float SlonkVolumeFlash(float3 d, float T, float LRate, float LScale, float Size,
 		float dd = length(p - (c + r)) * k;
 		[branch] if (dd < 1.0 && u1 < Storm)
 		{
-			float on = SlonkVolumeFlashOn(frac(T * LRate * (0.4 + u2) + u2 * 7.31));
+			float rate = max(LRate * (0.4 + u2), 1.0e-4);
+			float on = SlonkVolumeFlashOn(frac(T * rate + u2 * 7.31) / rate, 1.0 / rate);
 			float core = saturate(1.0 - dd * dd * 9.0);
 			float halo = saturate(1.0 - dd * dd);
 			flash = max(flash, on * (core * core + 0.8 * halo * halo * halo));
@@ -131,7 +136,7 @@ float4 SlonkGiantMapAtLevel(float3 d, float2 Jit, float Level, Texture2D Map, Sa
 
 // A texel of the flash map (M_GiantFlashMap) at UV: the storms' lightning at the place under it, the face's flashes (its
 // cells and clocks, SlonkGiantFlash's) as the clouds in depth draw them (SlonkVolumeFlash: Size across, never under a
-// texel and a half here, coming and going over a few frames).
+// texel and a half here, glowing over some 0.45 s: SlonkVolumeFlashOn).
 float3 SlonkFlashMapTexel(float2 UV, float T, Texture2D Map, SamplerState MapSampler, Texture2D MapPrev, SamplerState MapPrevSampler,
 	Texture2D Drift, SamplerState DriftSampler, float Adv, float AdvPrev, float Blend, float WS, float LRate, float LScale, float W,
 	float Size, float3 N0, float3 E1, float3 E2)

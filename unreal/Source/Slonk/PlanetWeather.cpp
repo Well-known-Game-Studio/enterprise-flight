@@ -473,7 +473,13 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 	Masses.SetNumUninitialized(N); Cells.SetNumUninitialized(N); Type.SetNumUninitialized(N); StormF.SetNumZeroed(N);
 	// What the ground adds to the masses and the type here, kept apart for the ground layer (OutGround).
 	TArray<float> GroundM, GroundT;
-	if (OutGround) { GroundM.SetNumZeroed(N); GroundT.SetNumZeroed(N); }
+	// (And the ground itself, for the clouds' organisation: the share of land and how warm it is, 0.5 with none.)
+	TArray<float> GroundLand, GroundWarm;
+	if (OutGround)
+	{
+		GroundM.SetNumZeroed(N); GroundT.SetNumZeroed(N); GroundLand.SetNumZeroed(N);
+		GroundWarm.Init(0.5f, N);
+	}
 	TArray<FVector2f> FlowF;
 	TArray<float> Cirrus;
 	FlowF.SetNumZeroed(N); Cirrus.SetNumZeroed(N);
@@ -766,6 +772,7 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 			{
 				Land = Ground->At(Ground->Land, D0);
 				Warm = Ground->At(Ground->Warm, D0);
+				if (OutGround) { GroundLand[I] = Land; GroundWarm[I] = Warm; }
 				const float Hkm = Ground->At(Ground->HeightKm, D0);
 				if (OutDebug)
 				{
@@ -892,10 +899,18 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 			for (int32 Gx = 0; Gx < GW; ++Gx)
 			{
 				const int32 X0 = (Gx * W) / GW, X1 = FMath::Max(((Gx + 1) * W) / GW, X0 + 1);
-				double SM = 0.0, ST = 0.0; int32 Nn = 0;
-				for (int32 Y = Y0; Y < Y1; ++Y) { for (int32 X = X0; X < X1; ++X) { SM += GroundM[Y * W + X]; ST += GroundT[Y * W + X]; ++Nn; } }
+				double SM = 0.0, ST = 0.0, SL = 0.0, SW = 0.0; int32 Nn = 0;
+				for (int32 Y = Y0; Y < Y1; ++Y)
+				{
+					for (int32 X = X0; X < X1; ++X)
+					{
+						const int32 J = Y * W + X;
+						SM += GroundM[J]; ST += GroundT[J]; SL += GroundLand[J]; SW += GroundWarm[J]; ++Nn;
+					}
+				}
 				auto B = [](double V) { return (uint8)FMath::Clamp(FMath::RoundToInt((0.5 + V) * 255.0), 0, 255); };
-				(*OutGround)[Gy * GW + Gx] = FColor(B(SM / Nn), B(ST / Nn), 0, 255);
+				auto U8 = [](double V) { return (uint8)FMath::Clamp(FMath::RoundToInt(V * 255.0), 0, 255); };
+				(*OutGround)[Gy * GW + Gx] = FColor(B(SM / Nn), B(ST / Nn), U8(SL / Nn), U8(SW / Nn));
 			}
 		}, EParallelForFlags::BackgroundPriority);
 	}
@@ -1283,12 +1298,47 @@ float SlonkWeather::CoverOf(float Masses, float Cells, float Coverage, float Dec
 	return FMath::SmoothStep(-0.55f, 0.25f, Bias);
 }
 
-float SlonkWeather::ShellCoverOf(float Masses, float Cells, float Coverage, float Deck)
+float SlonkWeather::ShellFieldOf(float Masses, float Cells, float Coverage, float Deck)
 {
 	const float Clear = 1.f - Coverage;
 	const float Mass = FMath::SmoothStep(Clear - 0.25f, Clear + 0.1f, Masses);
 	const float Cell = FMath::SmoothStep(Clear - 0.1f, Clear + 0.1f, Cells);
-	return FMath::SmoothStep(0.43f, 0.64f, Mass * 0.75f + Cell * 0.25f + Deck * 0.35f);
+	return Mass * 0.75f + Cell * 0.25f + Deck * 0.35f;
+}
+
+float SlonkWeather::ShellCoverOf(float Masses, float Cells, float Coverage, float Deck)
+{
+	return FMath::SmoothStep(0.43f, 0.64f, ShellFieldOf(Masses, Cells, Coverage, Deck));
+}
+
+FVector SlonkWeather::OrgRegimes(const FOrgPlace& P)
+{
+	// CloudOrg.ush's SlonkWorldOrgMapTexel, line for line: change the two together.
+	const auto S = [](float A, float B, float X) { return FMath::SmoothStep(A, B, X); };
+	const float E = (P.Field - 0.43f) / 0.21f, C = S(0.f, 1.f, E);
+	const float Land = P.bGroundKnown ? P.Land : 0.f, Warm = P.bGroundKnown ? P.Warm : 0.5f;
+	const float LandUp = P.bGroundKnown ? P.LandUp : 0.f, WarmUp = P.bGroundKnown ? P.WarmUp : 0.5f;
+	const float Sinks = P.bGroundKnown ? S(0.52f, 0.6f, P.Sinks) : 0.f;
+	const float CoolW = P.bGroundKnown ? 1.f - S(0.12f, 0.22f, P.Warm) : 0.f;
+	const float CoolSea = Sinks * CoolW;
+	const float Sea = 1.f - Land;
+	const float Sheet = S(0.35f, 0.75f, P.Type), Heap = 1.f - Sheet;
+	const float Windy = S(0.35f, 0.65f, P.WindSpeed);
+	const float Calm = 1.f - S(0.05f, 0.3f, P.Storm);
+	const float AbsLat = FMath::Abs(P.LatitudeRad);
+	const float MidLat = P.bLatitudes ? S(0.42f, 0.68f, AbsLat) * (1.f - S(1.13f, 1.31f, AbsLat)) : 0.5f;
+	const float Equatorward = P.bLatitudes ? S(-0.1f, 0.5f, P.TowardEquator) : 0.f;
+	const float ColdOff = FMath::Max(S(0.5f, 0.9f, LandUp), S(0.02f, 0.1f, Warm - WarmUp));
+	const float ColdAdv = FMath::Max(Equatorward * MidLat, ColdOff);
+	const float Heat = S(0.1f, 0.45f, P.SunUp) * S(0.03f, 0.15f, Warm);
+	const float Deckish = S(0.2f, 0.4f, P.Type);
+	const float Quiet = 0.6f * CoolW * (1.f - S(0.75f, 1.3f, E)) * (1.f - S(0.08f, 0.3f, P.Cirrus));
+	const float RC = FMath::Min(FMath::Min(Calm, Sea), FMath::Min(FMath::Min(Deckish, S(0.55f, 0.8f, C)), FMath::Max(CoolSea, Quiet)));
+	const float RS = FMath::Min(FMath::Min(Calm, Heap), FMath::Min(Windy, FMath::Min(S(0.1f, 0.25f, C), 1.f - S(0.8f, 0.95f, C))))
+		* FMath::Max(Sea * ColdOff, Land * Heat);
+	const float RO = FMath::Min(FMath::Min(Calm, Sea), FMath::Min(FMath::Min(Heap, MidLat), FMath::Min(S(0.2f, 0.35f, C), 1.f - S(0.9f, 0.995f, C))))
+		* FMath::Lerp(0.75f, 1.f, ColdAdv) * (1.f - RS);
+	return FVector(S(0.f, 0.6f, RC), S(0.f, 0.6f, RO), S(0.f, 0.6f, RS));
 }
 
 FVector SlonkWeather::SunThroughLayer(const FVector& PlaceFromCentre, const FVector& ToSun, double LayerRadiusCm, double& OutSunUp)

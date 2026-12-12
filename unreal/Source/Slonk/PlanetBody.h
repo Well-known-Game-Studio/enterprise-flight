@@ -465,6 +465,9 @@ public:
 	 *  slonk.Clouds.Ours): the volumetric cloud layer's material over a world with weather and no face, or null where
 	 *  the engine's cloud material is to be drawn. */
 	UMaterialInterface* GetWorldCloudsMaterial() const;
+	/** Logs the clouds' column puff's quantiles from the organisation map, held there by slonk.Clouds.OrgDebug 3, as
+	 *  CloudOrg.ush's SLONK_PUFF_Q (slonk.Clouds.OrgDump). */
+	void DumpCloudOrgQuantiles();
 	/** How far a world's own clouds in depth have come in over its sky as the weather map fades in (0 where it has none):
 	 *  the cover over a place then the shell's, which they follow (CloudShadeAt, SkyOver). */
 	float WorldCloudsIn() const;
@@ -540,6 +543,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> WorldCloudsMaterial;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> WorldCloudMapMaterial;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> WorldFlashMapMaterial;
+	/** The clouds' organisation round the camera (M_WorldOrgMap: CloudOrg.ush), drawn with the cloud map. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Planet|Materials") TSoftObjectPtr<UMaterialInterface> WorldOrgMapMaterial;
 
 	UFUNCTION(BlueprintPure, Category = "Planet")
 	double GetRadiusCm() const;
@@ -707,6 +712,11 @@ public:
 	 *  of the layer on its way down to the place. OutCover, if asked for, is that cover itself. 0 on a world without
 	 *  clouds. For what lights itself and so takes no cloud's shadow from the engine: the animals' dust and spray. */
 	float CloudShadeAt(const FVector& WorldPos, const FVector& ToSunWorld, float* OutCover = nullptr) const;
+	/** The clouds' organisation's regimes over a place (a direction from the planet's middle) as the weather's maps have
+	 *  them now, before the view's fades (SlonkWeather::OrgRegimes: X closed cells, Y open cells, Z streets, 0..1 each;
+	 *  read as the cloud map and the organisation's map read the weather's: CloudOrg.ush). Zero with no map shown, or on a
+	 *  world without clouds in depth. */
+	FVector OrgRegimesAt(const FVector& DirWorld) const;
 	/** The sky straight over a place as the world's weather map has it there, carried on as the layer carries it (its
 	 *  cover as CloudShadeAt reads it, the map's masses, cells, cloud type and storm): what falls there is worked out from
 	 *  it (Precipitation.h). The style's even sky before the map is made; a clear one on a world without clouds. */
@@ -948,6 +958,8 @@ private:
 	/** The map shown now: its pixels (for the cover over a place, CloudShadeAt) and the game time it was made for; the
 	 *  time of the one before; how far the shell has faded from that one to this (0..1); real seconds since this came. */
 	TSharedPtr<const FWeatherImage, ESPMode::ThreadSafe> WeatherImage;
+	/** Its flow map's pixels (the wind: for the clouds' organisation, OrgRegimesAt). */
+	TSharedPtr<const FWeatherImage, ESPMode::ThreadSafe> WeatherFlowImage;
 	double WeatherMapTime = 0.0;
 	double WeatherPrevTime = 0.0;
 	float WeatherBlend = 1.f;
@@ -1025,6 +1037,11 @@ private:
 	UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> WorldCloudMap;
 	UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> WorldDetailMap;
 	UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> WorldFlashMap;
+	/** The clouds' organisation's instance and map (none where its material is missing), and whether the map has been drawn
+	 *  since it was made. */
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> WorldOrgMapMID;
+	UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> WorldOrgMap;
+	bool bWorldOrgDrawn = false;
 	uint64 WorldCloudMapFrame = 0;
 	FVector WorldCloudN0Drawn = FVector::ZeroVector;
 	float WorldCloudWDrawn = 0.f;

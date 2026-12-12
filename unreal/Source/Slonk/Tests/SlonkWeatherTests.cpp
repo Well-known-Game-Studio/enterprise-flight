@@ -1140,8 +1140,27 @@ bool FSlonkWeatherGroundHeldTest::RunTest(const FString& Parameters)
 	TArray<FColor> BareMap, BareLayer;
 	SlonkWeather::Generate(Bare, 256, 128, BareMap, nullptr, nullptr, &BareLayer);
 	int32 Off = 0;
-	for (const FColor& Px : BareLayer) { Off += Px.R != 128 || Px.G != 128 ? 1 : 0; }
-	TestTrue(TEXT("a world without ground holds nothing in place"), BareLayer.Num() == GW * GH && Off == 0);
+	for (const FColor& Px : BareLayer) { Off += Px.R != 128 || Px.G != 128 || Px.B != 0 || Px.A != 128 ? 1 : 0; }
+	TestTrue(TEXT("a world without ground holds nothing in place, and has no land, its warmth halfway"), BareLayer.Num() == GW * GH && Off == 0);
+	// The layer's B and A are the ground's land share and warmth there (the clouds' organisation reads them), as the ground
+	// grid has them, boxed: checked at the layer's texels' middles against the grid, within what the boxing spreads.
+	{
+		int32 LandOff = 0, WarmOff = 0, Seen = 0;
+		for (int32 Gy = 4; Gy < GH - 4; Gy += 3)
+		{
+			for (int32 Gx = 0; Gx < GW; Gx += 3)
+			{
+				const FVector Dir = WeatherTexelDir(Gx, Gy, GW, GH);
+				const float L = Spec.Ground->At(Spec.Ground->Land, Dir), T = Spec.Ground->At(Spec.Ground->Warm, Dir);
+				const FColor& Px = Layer[Gy * GW + Gx];
+				LandOff += FMath::Abs(Px.B / 255.f - L) > 0.35f ? 1 : 0;
+				WarmOff += FMath::Abs(Px.A / 255.f - T) > 0.15f ? 1 : 0;
+				++Seen;
+			}
+		}
+		AddInfo(FString::Printf(TEXT("the layer's land share off the ground's by over 0.35 at %d of %d texels, its warmth by over 0.15 at %d"), LandOff, Seen, WarmOff));
+		TestTrue(TEXT("the layer holds the ground's land share and warmth"), Seen > 500 && LandOff < Seen / 20 && WarmOff < Seen / 20);
+	}
 	int32 Held = 0;
 	for (const FColor& Px : Layer) { Held += FMath::Abs((int32)Px.R - 128) > 10 ? 1 : 0; }
 	const double HeldShare = (double)Held / Layer.Num();
