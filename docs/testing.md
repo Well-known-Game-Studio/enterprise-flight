@@ -554,7 +554,7 @@ world from 300, 900 and 2400 km (2026-12-13): octave 1 has a mean of 0.535 and a
 phases are summed about 0.45 (cloud_storms.py and WorldClouds.ush), so midway through a crossfade octave 1's sum rises
 by some 0.035 and the field by some 0.07: the shell's cover rises and falls with each phase's life.
 
-**The cover's cascade.** `slonk.Clouds.Cover 1` (off by default until it has been looked over) has the shell, the
+**The cover's cascade.** `slonk.Clouds.Cover` (1, on; 0 the shell's own field as before, to compare) has the shell, the
 clouds in depth and the CPU's readers share one cover (`unreal/Shaders/CloudCover.ush`, `SlonkWeather::CloudCoverOf`):
 the sky is cloud where the shell's own field (its masses, cells and deck, saturating deep in a mass so its cells and its
 detail still break a low's deck), its detail at its own strength (measured: `slonk.Clouds.DetailDebug`) and the columns
