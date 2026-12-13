@@ -383,7 +383,8 @@ namespace SlonkWeather
 	 *  deep in the field a place is). */
 	float ShellFieldOf(float Masses, float Cells, float Coverage, float Deck);
 	/** The shell's cover as ShellCoverOf has it, but its mean over the shell's detail as measured (its combined octaves
-	 *  near a Gaussian of mean 0.50 and spread 0.075: slonk.Clouds.DetailDebug), not at the detail's middle. */
+	 *  near a Gaussian of spread 0.073: slonk.Clouds.DetailDebug) and over the detail's crossfade (the old way's 0.45
+	 *  centring raised the detail's mean midway through it), not at the detail's middle. */
 	float ShellCoverMeanOf(float Masses, float Cells, float Coverage, float Deck);
 	/** The cover's cascade (unreal/Shaders/CloudCover.ush; slonk.Clouds.Cover): the sky cloud where the shell's field
 	 *  (the masses, cells and deck, as ShellFieldOf), its detail and the columns of the clouds in depth (a spread of their
@@ -415,12 +416,13 @@ namespace SlonkWeather
 	/** The standard normal's CDF as CloudCover.ush's SlonkPhi has it (within 1.4e-4). */
 	float Phi(float X);
 	/** The cover a place has under the cascade, its mean over the shell's detail and the columns (CloudCover.ush's
-	 *  SlonkCoverAt, its c averaged over them; the detail's spread taken at a middling wind): Masses, Cells, Type the
-	 *  map's there, Storm the storm there times the weather's strength, Deck the style's (its Coverage the cascade's). */
-	float CloudCoverOf(float Masses, float Cells, float Type, float Storm, float Deck, const FCoverCascade& C);
-	/** The field the cascade's cover is held as on the clouds in depth's cloud map (CloudCover.ush's SlonkCoverField), at
-	 *  the detail's mean: what the clouds' organisation reads for FOrgPlace::Field. */
-	float CloudCoverFieldOf(float Masses, float Cells, float Type, float Storm, float Deck, const FCoverCascade& C);
+	 *  SlonkCoverAt, its c averaged over them): Masses, Cells, Type the map's there, Storm the storm there times the
+	 *  weather's strength, Deck the style's (its Coverage the cascade's), Wind the wind's speed there (0..1, the flow
+	 *  map's: the detail's spread narrows in a strong wind). */
+	float CloudCoverOf(float Masses, float Cells, float Type, float Storm, float Deck, const FCoverCascade& C, float Wind = 0.5f);
+	/** The field the cascade's cover is held as on the clouds in depth's cloud map (CloudCover.ush's SlonkCoverField),
+	 *  averaged over the shell's detail: what the clouds' organisation reads for FOrgPlace::Field. */
+	float CloudCoverFieldOf(float Masses, float Cells, float Type, float Storm, float Deck, const FCoverCascade& C, float Wind = 0.5f);
 	/** The bias that gives the cascade, over a weather map (BGRA, W x H; a mip will do), the mean cover the shell's own
 	 *  way gives it (ShellCoverMeanOf), each texel weighed by the ground it stands for: so turning the cascade on moves a
 	 *  world's cover between the scales, not up or down. */

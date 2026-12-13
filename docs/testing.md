@@ -541,7 +541,7 @@ type, cover and cool sea's deck or quiet cool sheet; 13 the wind, the cold air f
 the streets'). It logs each channel's spread, each texel weighed by the ground it covers, over all of it and over where
 it is above 0.01, and the puff's table only from a map drawn in mode 3 (a mode reaches the map at its next drawing, some
 17 frames at the most). The map holds 0 where the cover is under 0.1, where no regime organises, so that second spread
-leaves out both the empty texels and those where the condition or weight itself is 0. In modes 3, 4 and 8 to 16 the
+leaves out both the empty texels and those where the condition or weight itself is 0. In modes 3, 4, 8 to 16 and 18 the
 clouds are drawn unorganised: the map holds no pattern.
 
 `slonk.Clouds.DetailDebug 1` has the detail map hold one phase of the shell's detail as it is, before its stretch (its
@@ -562,21 +562,29 @@ of the clouds in depth (a spread of their own) stand over a bias. The shell draw
 each place the share of its columns that are cloud, `Phi(S / sigma)`; the clouds in depth draw the columns themselves
 (by rank, so their share is that cover); the CPU has the mean over the detail. So a large gap is clear in all three, a
 deck solid, and where the field stands about the bias the small clouds the shell cannot draw show on it as their share.
-The bias is set for each world from its weather map so it keeps the shell's own mean cover (`SlonkWeather::CoverBiasFor`,
-logged as it is worked out). The cloud map holds the cover as a field the old readers take (`smoothstep(0, 1, e)` is the
-cover; past a whole cover the field grows as before). Each octave of the detail is summed through a crossfade about its
-own mean, as measured, so the cover no longer rises and falls with the detail's phases. Its knobs:
+The bias is set for each world from its weather map so it keeps the shell's own mean cover, over its detail and the
+detail's crossfade, whose 0.45 centring had raised the old shell's cover midway (`SlonkWeather::CoverBiasFor`, logged
+as it is worked out, once a world and again when a knob it depends on changes: some 8000 texels, what does not
+depend on the bias worked out once and the search reading only Phi). A column is cloud, and how
+much, by a ramp across the threshold as wide as the cover leaves room for (to 0.3), heaps and sheets alike, so a whole
+cover is solid and the columns' mean is the cover (from the threshold up alone, a fifth of a whole heaped mass's columns
+were thinned and it showed the sea through in flecks). The cloud map holds the cover as a field the old readers take (`smoothstep(0, 1, e)` is the
+cover; past a whole cover the field grows as before). Each octave of the detail, and the cirrus's noise, is summed through a
+crossfade about its own mean, as measured, so the cover and the cirrus no longer rise and fall with the detail's phases.
+The CPU reads the wind's speed where the weather map was carried from (the detail narrows in a strong wind), and its
+field for the organisation is the cloud map's averaged over the detail (seven Gauss-Hermite points). Its knobs:
 `slonk.Clouds.CoverHeapSpread` (0.12) and `CoverSheetSpread` (0.05), the columns' spread in the field's units for heaped
 cloud and for sheets (the old edge of cloud some 0.06: larger, more partial cover in small clouds); `CoverHeapDetail` and
-`CoverSheetDetail` (1, the detail's strength); `CoverStormSheet` (1, a thunderstorm as a sheet); `CoverKappa` (1, a
+`CoverSheetDetail` (1, the detail's strength); `CoverStormSheet` (1, a thunderstorm as a sheet; a dust, ash or ion storm
+never); `CoverKappa` (1, a
 deck's height past full); `CoverFill` (1, the shell's small clouds at their share, under 1 fainter); `CoverBias` (under 0:
 set per world). Over an Earth-like map at three coverages (`Slonk.Clouds.Cover.Mean`, per pixel of the shell under eight
-draws of its detail), the mean cover is kept within 0.006, some twice as many pixels are partly cloudy (21 to 24%, from
-12%) and 87 to 96% of the old clear sky stays nearly clear; a columns' spread of 0.17 as heaped's default had filled half
-the gaps. In captures a low's breaks are where they were, its edges and heaped fields go partial, and streets show over
+draws of its detail at four points of its crossfade), the mean cover is kept within 0.005, some twice as many pixels are
+partly cloudy (20 to 26%, from 11 to 13%) and 81 to 94% of the old clear sky stays nearly clear. In captures a low's breaks are where they were, its edges and heaped fields go partial, and streets show over
 land. It costs the GPU within the runs' noise (within 0.04 ms on the median frame, at most some 0.07 on the 95th, at
 250 to 2500 km, clock 1 and 60). Tests: `Slonk.Clouds.Cover.Phi`, `Fold` (the shell's cover averaged over the detail is the
-CPU's mean, within 0.015), `Field`, `Mean`. Readers: the ground's shade (`CloudShadeAt`, which now lays the map's type back
+CPU's mean: 0.015 at the worst, the test allows 0.02), `Field` (the cloud map's field holds its cover; the CPU's is its
+mean over the detail, within 0.009), `Mean`. Readers: the ground's shade (`CloudShadeAt`, which now lays the map's type back
 over its ground too), `SkyOver` and `OrgRegimesAt` take the cascade's cover where it is on.
 
 **Holes in the ground.** `tools/perf/ground_holes.py` checks a capture's frames for holes in the land: frames where the sky

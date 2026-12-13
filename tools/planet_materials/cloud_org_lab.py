@@ -379,7 +379,11 @@ def main():
     rank = lambda x: np.interp(x, Qt, Uk)
     opened, _ = poisson_ratio(p / 63.0, salt=2)
     st = streets(p, np.tile(north, (len(p), 1)), 6.0)
-    cases = [("plain", rank(m0))]
+    # (Plain: a puff with a Gaussian's tails ranked through a table of its own quantiles at the shader's ranks, as the
+    # game's is measured: the table's straight pieces are what is checked.)
+    g0 = gaussian_noise(p, 5.0, 3)
+    Fg, _ = knot_table(g0, Uk)
+    cases = [("plain", Fg(g0))]
     for wt in (0.25, 0.5):
         kc = max(math.sqrt(wt * wt + (1 - wt) ** 2), 0.5)
         cases.append((f"crossfade {wt:.2f}", rank(0.514 + ((1 - wt) * m0 + wt * m1 - 0.514) / kc)))

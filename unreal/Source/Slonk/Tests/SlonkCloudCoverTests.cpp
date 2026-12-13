@@ -25,8 +25,8 @@ namespace SlonkCloudCoverTestHelpers
 		SlonkWeather::Generate(Spec, W, H, Out);
 	}
 	/** The GPU's cover at a place for the detail's unit draw zD at a middling wind (CloudCover.ush's SlonkCoverAt, written
-	 *  out again). */
-	float GpuCover(float Masses, float Cells, float Type, float Storm, float Deck, float ZD, const SlonkWeather::FCoverCascade& C)
+	 *  out again), and the cloud map's field for it (SlonkCoverField). */
+	float GpuCover(float Masses, float Cells, float Type, float Storm, float Deck, float ZD, const SlonkWeather::FCoverCascade& C, float* OutField = nullptr)
 	{
 		const float Psi = FMath::Max(FMath::Max(FMath::SmoothStep(0.35f, 0.75f, Type), FMath::Clamp(Deck, 0.f, 1.f)), C.StormSheet * FMath::SmoothStep(0.1f, 0.6f, Storm));
 		const float Sig = FMath::Max(FMath::Lerp(C.HeapSpread, C.SheetSpread, Psi), 0.005f), KD = FMath::Lerp(C.HeapDetail, C.SheetDetail, Psi);
@@ -35,7 +35,13 @@ namespace SlonkCloudCoverTestHelpers
 		const float Dm = 0.6f * C.M1 + 0.4f * C.M2;
 		const float DRaw = Dm + C.DetailSpread * (1.f - 0.34f * 0.5f) * ZD;
 		const float S = Field0 + 3.15f * (Dm - 0.45f) + 3.15f * KD * (DRaw - Dm) - C.Bias;
-		return FMath::Clamp((SlonkWeather::Phi(S / Sig) - 0.01f) / 0.98f, 0.f, 1.f);
+		const float Cv = FMath::Clamp((SlonkWeather::Phi(S / Sig) - 0.01f) / 0.98f, 0.f, 1.f);
+		if (OutField)
+		{
+			const float E = 0.5f - FMath::Sin(FMath::Asin(FMath::Clamp(1.f - 2.f * Cv, -1.f, 1.f)) / 3.f) + C.Kappa * FMath::Max(S - 2.326f * Sig, 0.f) / 0.21f;
+			*OutField = 0.43f + 0.21f * E;
+		}
+		return Cv;
 	}
 }
 
@@ -89,26 +95,46 @@ bool FSlonkCloudCoverFoldTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCloudCoverFieldTest, "Slonk.Clouds.Cover.Field", SLONK_TEST_FLAGS)
 bool FSlonkCloudCoverFieldTest::RunTest(const FString& Parameters)
 {
-	// The cover held as a field (CloudCover.ush's SlonkCoverField), read back the old way (smoothstep(0, 1, (field - 0.43)
-	// / 0.21)), is the cover itself short of a whole cover; and the field never falls as the masses rise, so a deck stands
-	// the higher the further its air is past filling its columns.
+	// The cloud map's field (CloudCover.ush's SlonkCoverField), read back the old way (smoothstep(0, 1, (field - 0.43) /
+	// 0.21)), is its cover itself short of a whole cover, and past it grows as the field does; the CPU's field (what the
+	// organisation reads) is that field averaged over the detail; and neither falls as the masses rise, so a deck stands
+	// the higher the further its field is past filling its columns.
+	using namespace SlonkCloudCoverTestHelpers;
 	SlonkWeather::FCoverCascade C;
 	C.bOn = true;
-	double Worst = 0.0;
+	FRandomStream R(31);
+	double Worst = 0.0, WorstMean = 0.0;
 	int32 Falls = 0;
 	for (int32 I = 0; I <= 100; ++I)
 	{
 		for (const float Ty : { 0.f, 0.5f, 1.f })
 		{
 			const float M = I / 100.f;
-			const float Cv = SlonkWeather::CloudCoverOf(M, 0.5f, Ty, 0.f, 0.f, C);
-			const float F = SlonkWeather::CloudCoverFieldOf(M, 0.5f, Ty, 0.f, 0.f, C);
-			if (Cv < 0.99f) { Worst = FMath::Max(Worst, (double)FMath::Abs(FMath::SmoothStep(0.f, 1.f, (F - 0.43f) / 0.21f) - Cv)); }
-			Falls += SlonkWeather::CloudCoverFieldOf(FMath::Min(M + 0.01f, 1.f), 0.5f, Ty, 0.f, 0.f, C) < F - 1.0e-5f ? 1 : 0;
+			for (const float Z : { -1.5f, 0.f, 1.5f })
+			{
+				float F = 0.f;
+				const float Cv = GpuCover(M, 0.5f, Ty, 0.f, 0.f, Z, C, &F);
+				if (Cv < 0.99f) { Worst = FMath::Max(Worst, (double)FMath::Abs(FMath::SmoothStep(0.f, 1.f, (F - 0.43f) / 0.21f) - Cv)); }
+			}
+			// (The mean over the detail by many draws.)
+			double Mean = 0.0;
+			const int32 N = 20000;
+			for (int32 K = 0; K < N; ++K)
+			{
+				const double U1 = FMath::Max(R.FRand(), 1.0e-7f), U2 = R.FRand();
+				float F = 0.f;
+				GpuCover(M, 0.5f, Ty, 0.f, 0.f, (float)(FMath::Sqrt(-2.0 * FMath::Loge(U1)) * FMath::Cos(UE_DOUBLE_TWO_PI * U2)), C, &F);
+				Mean += F;
+			}
+			Mean /= N;
+			const float Cpu = SlonkWeather::CloudCoverFieldOf(M, 0.5f, Ty, 0.f, 0.f, C);
+			WorstMean = FMath::Max(WorstMean, FMath::Abs(Mean - Cpu));
+			Falls += SlonkWeather::CloudCoverFieldOf(FMath::Min(M + 0.01f, 1.f), 0.5f, Ty, 0.f, 0.f, C) < Cpu - 1.0e-5f ? 1 : 0;
 		}
 	}
-	AddInfo(FString::Printf(TEXT("the field read back off the cover by %.2e at the worst"), Worst));
-	TestTrue(TEXT("the field holds the cover"), Worst < 1.0e-3);
+	AddInfo(FString::Printf(TEXT("the cloud map's field read back off its cover by %.2e at the worst; the CPU's field off its mean over the detail by %.4f"), Worst, WorstMean));
+	TestTrue(TEXT("the cloud map's field holds its cover"), Worst < 1.0e-3);
+	TestTrue(TEXT("the CPU's field is the cloud map's averaged over the detail"), WorstMean < 0.01);
 	TestEqual(TEXT("the field never falls as the masses rise"), Falls, 0);
 	return true;
 }
@@ -117,7 +143,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCloudCoverMeanTest, "Slonk.Clouds.Cover.M
 bool FSlonkCloudCoverMeanTest::RunTest(const FString& Parameters)
 {
 	// Turned on, the cascade keeps a world's mean cover where the shell's own way had it (its bias set over the map:
-	// CoverBiasFor), at three coverages, over the shell's pixels (each texel under eight draws of its detail); more of
+	// CoverBiasFor), at three coverages, over the shell's pixels (each texel under eight draws of its detail, through its
+	// crossfade); more of
 	// them are partly cloudy (neither under 5% nor over 95%) than the shell's own way's, which is clear or whole nearly
 	// everywhere; and its clear sky stays: where the shell's own way is clear, the cascade leaves most of it nearly clear
 	// (under 5%). (Logged over heaped cloud's columns' spreads about the default, the knob between crisp edges and gaps
@@ -138,20 +165,25 @@ bool FSlonkCloudCoverMeanTest::RunTest(const FString& Parameters)
 			C.Coverage = Cov;
 			C.Bias = SlonkWeather::CoverBiasFor(Map, W, H, Cov, 0.f, C);
 			double Old = 0.0, New = 0.0, Wsum = 0.0, OldPart = 0.0, NewPart = 0.0, Gap = 0.0, GapKept = 0.0;
-			// (Per pixel of the shell: each texel under eight draws of its detail, the octiles of its spread.)
+			// (Per pixel of the shell: each texel under eight draws of its detail, the octiles of its spread, at four points
+			// of the detail's crossfade, whose 0.45 centring raised the old way's detail midway.)
 			static const float ZD[8] = { -1.534f, -0.887f, -0.489f, -0.157f, 0.157f, 0.489f, 0.887f, 1.534f };
+			static const float WX[4] = { 0.0694318f, 0.330009f, 0.669991f, 0.930568f };
+			static const float WW[4] = { 0.173927f, 0.326073f, 0.326073f, 0.173927f };
 			for (int32 Row = 0; Row < H; ++Row)
 			{
-				const double Wt = FMath::Cos((0.5 - (Row + 0.5) / H) * UE_DOUBLE_PI) / 8.0;
 				for (int32 Col = 0; Col < W; ++Col)
 				{
 					const FColor& Px = Map[Row * W + Col];
 					const float M = Px.R / 255.f, G = Px.G / 255.f, Ty = Px.B / 255.f, St = Px.A / 255.f;
 					const float F0 = SlonkWeather::ShellFieldOf(M, G, Cov, 0.f);
+					for (int32 J = 0; J < 4; ++J)
 					for (const float Z : ZD)
 					{
+						const double Wt = FMath::Cos((0.5 - (Row + 0.5) / H) * UE_DOUBLE_PI) * WW[J] / 8.0;
 						// (The shell's own way: its field and its detail stretched and clipped, through its edge of cloud.)
-						const float Detail = FMath::Clamp((0.50f + 0.073f * Z - 0.45f) * 3.5f + 0.5f, 0.f, 1.f);
+						const float Mean = 0.45f + 0.0514f / FMath::Sqrt(WX[J] * WX[J] + (1.f - WX[J]) * (1.f - WX[J]));
+						const float Detail = FMath::Clamp((Mean + 0.073f * Z - 0.45f) * 3.5f + 0.5f, 0.f, 1.f);
 						const float O = FMath::SmoothStep(0.43f, 0.64f, F0 + (Detail - 0.5f) * 0.9f);
 						const float Nw = GpuCover(M, G, Ty, St, 0.f, Z, C);
 						Old += Wt * O; New += Wt * Nw; Wsum += Wt;
@@ -165,7 +197,7 @@ bool FSlonkCloudCoverMeanTest::RunTest(const FString& Parameters)
 			Old /= Wsum; New /= Wsum; OldPart /= Wsum; NewPart /= Wsum; Gap /= Wsum;
 			AddInfo(FString::Printf(TEXT("heaped spread %.2f, coverage %.1f: bias %.3f, mean cover %.3f (the shell's own way %.3f), partly cloudy %.0f%% of the shell's pixels (before %.0f%%); of the old clear sky (%.0f%%) %.0f%% left nearly clear"),
 				Spread, Cov, C.Bias, New, Old, 100.0 * NewPart, 100.0 * OldPart, 100.0 * Gap, 100.0 * Kept));
-			if (Spread == Default) { bAll &= FMath::Abs(New - Old) < 0.02 && NewPart > OldPart && Kept > 0.8; }
+			if (Spread == Default) { bAll &= FMath::Abs(New - Old) < 0.01 && NewPart > OldPart && Kept > 0.8; }
 		}
 	}
 	TestTrue(TEXT("the world keeps its mean cover, spread between clear and whole, its large gaps left clear"), bAll);

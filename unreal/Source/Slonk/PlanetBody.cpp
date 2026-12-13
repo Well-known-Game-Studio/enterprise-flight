@@ -189,7 +189,7 @@ static TAutoConsoleVariable<float> CVarCloudsCoverHeapDetail(TEXT("slonk.Clouds.
 static TAutoConsoleVariable<float> CVarCloudsCoverSheetDetail(TEXT("slonk.Clouds.CoverSheetDetail"), 1.f,
 	TEXT("The cover's cascade: the shell's detail's strength in a sheet (1 the shell's own)"));
 static TAutoConsoleVariable<float> CVarCloudsCoverStormSheet(TEXT("slonk.Clouds.CoverStormSheet"), 1.f,
-	TEXT("The cover's cascade: how far a thunderstorm counts as a sheet (its cover in its large levels)"));
+	TEXT("The cover's cascade: how far a thunderstorm counts as a sheet (its cover in its large levels; a dust, ash or ion storm never does)"));
 static TAutoConsoleVariable<int32> CVarCloudsDetailDebug(TEXT("slonk.Clouds.DetailDebug"), 0,
 	TEXT("A world's clouds in depth: 1 has the detail map hold one phase of the shell's detail as it is, before its stretch (its two octaves, red and green) and the wind's speed (blue), for slonk.Clouds.OrgDebug 18 and OrgDump to measure (the clouds drawn from it are wrong meanwhile)"));
 static TAutoConsoleVariable<float> CVarCloudsFlashKm(TEXT("slonk.Clouds.FlashKm"), 60.f,
@@ -1774,11 +1774,25 @@ void APlanetBody::SetWeatherTextures()
 	CloudMID->SetScalarParameterValue(TEXT("WeatherGroundOn"), WeatherGround && IsWeatherMoving() ? 1.f : 0.f);
 }
 
+float APlanetBody::WindSpeedAt(const FVector& WasDir) const
+{
+	// The flow map's speed (its B times 1.6, to 1) where the map was carried from, as the shell reads it; a middling wind
+	// with no flow map.
+	FLinearColor Fw(0.5f, 0.5f, 0.3125f, 0.f);
+	if (WeatherFlowImage.IsValid() && WeatherFlowImage->IsValid())
+	{
+		SlonkWeather::SampleAll(WeatherFlowImage->Pixels(), WeatherFlowImage->W, WeatherFlowImage->H, WasDir, Fw);
+	}
+	return FMath::Clamp(Fw.B * 1.6f, 0.f, 1.f);
+}
+
 SlonkWeather::FCoverCascade APlanetBody::CoverCascade() const
 {
 	SlonkWeather::FCoverCascade C;
 	C.bOn = !IsGiant() && CVarCloudsCover.GetValueOnGameThread() != 0;
-	C.StormSheet = FMath::Clamp(CVarCloudsCoverStormSheet.GetValueOnGameThread(), 0.f, 1.f);
+	// (A thunderstorm's cover is a sheet's, its anvils and shield large; a dust, ash or ion storm in the map's alpha is
+	// not cloud of its kind.)
+	C.StormSheet = StormKind == EStormKind::Thunder ? FMath::Clamp(CVarCloudsCoverStormSheet.GetValueOnGameThread(), 0.f, 1.f) : 0.f;
 	C.Fill = FMath::Clamp(CVarCloudsCoverFill.GetValueOnGameThread(), 0.05f, 1.f);
 	C.Coverage = Style.CloudCoverage;
 	C.Kappa = FMath::Max(CVarCloudsCoverKappa.GetValueOnGameThread(), 0.f);
@@ -1790,7 +1804,7 @@ SlonkWeather::FCoverCascade APlanetBody::CoverCascade() const
 	// it depends on changes: the map's coarse mip is steady from one making to the next).
 	const float Set = CVarCloudsCoverBias.GetValueOnGameThread();
 	if (Set >= 0.f) { C.Bias = Set; return C; }
-	const FVector4f Key(Style.CloudCoverage, Style.CloudDeck, C.HeapSpread + 10.f * C.SheetSpread, C.HeapDetail + 10.f * C.SheetDetail + 100.f * C.StormSheet);
+	const TArray<float, TInlineAllocator<8>> Key = { Style.CloudCoverage, Style.CloudDeck, C.HeapSpread, C.SheetSpread, C.HeapDetail, C.SheetDetail, C.StormSheet };
 	if (C.bOn && WeatherImage.IsValid() && WeatherImage->IsValid() && (!bCoverBiasKnown || Key != CoverBiasKey))
 	{
 		const int32 Lv = FMath::Min(2, WeatherImage->Mips.Num() - 1);
@@ -2226,7 +2240,7 @@ bool APlanetBody::DumpCloudOrgQuantiles()
 		}
 		UE_LOG(LogTemp, Log, TEXT("%s: the column puff's quantiles over %d texels: static const float SLONK_PUFF_Q[SLONK_PUFF_N] = { %s };"), *GetDisplayName(), V.Num(), *FString::Join(Q, TEXT(", ")));
 	}
-	else if (WorldOrgDrawnDebug == 18 && bWorldDetailDrawnDebug && WorldDetailMap)
+	else if (WorldOrgDrawnDebug == 18 && bWorldOrgCopiedDetailDebug && WorldDetailMap)
 	{
 		// The shell's detail as it is (slonk.Clouds.DetailDebug: one phase's two octaves before their stretch, R and G, and
 		// the wind's speed, B), by the detail map's footprint there (its texel on the ground: SlonkDeckTexel) and by the
@@ -2290,7 +2304,7 @@ bool APlanetBody::DumpCloudOrgQuantiles()
 	}
 	else
 	{
-		UE_LOG(LogTemp, Log, TEXT("%s: the organisation map was drawn in slonk.Clouds.OrgDebug %d, so no SLONK_PUFF_Q from it: set 3 and wait for its next drawing (some 17 frames)"), *GetDisplayName(), WorldOrgDrawnDebug);
+		UE_LOG(LogTemp, Log, TEXT("%s: the organisation map was drawn in slonk.Clouds.OrgDebug %d: set 3 for SLONK_PUFF_Q, or 18 with slonk.Clouds.DetailDebug 1 for the detail's spread, and wait for its next drawing (some 17 frames)"), *GetDisplayName(), WorldOrgDrawnDebug);
 	}
 	// (And each channel's spread, for the other debug views: 4 the ground as the organisation reads it, 8 to 16 the
 	// regimes' conditions and weights, which hold 0 where there is no cloud to organise in the view: the spread over every
@@ -2333,7 +2347,7 @@ bool APlanetBody::DumpCloudOrgQuantiles()
 }
 
 static FAutoConsoleCommandWithWorld GCloudsOrgDump(TEXT("slonk.Clouds.OrgDump"),
-	TEXT("Logs the clouds' column puff's quantiles from the organisation map (drawn in slonk.Clouds.OrgDebug 3), as CloudOrg.ush's SLONK_PUFF_Q, and each of the map's channels' spread"),
+	TEXT("Logs from the organisation map: the clouds' column puff's quantiles as CloudOrg.ush's SLONK_PUFF_Q (drawn in slonk.Clouds.OrgDebug 3), or the shell's detail's spread by footprint and wind (drawn in 18 with slonk.Clouds.DetailDebug 1), and each of the map's channels' spread"),
 	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
 	{
 		bool bAny = false;
@@ -2706,6 +2720,7 @@ void APlanetBody::UpdateWorldClouds()
 			UKismetRenderingLibrary::DrawMaterialToRenderTarget(this, WorldOrgMap, O);
 			bWorldOrgDrawn = true;
 			WorldOrgDrawnDebug = Dbg;
+			bWorldOrgCopiedDetailDebug = bWorldDetailDrawnDebug;
 		}
 	}
 	// (The organisation as the layer reads it: on once its map is drawn, how far in by height, a closed cell's deck
@@ -3425,7 +3440,7 @@ float APlanetBody::CloudShadeAt(const FVector& WorldPos, const FVector& ToSunWor
 	// cascade's mean where it is on.)
 	const float Ours = bMap ? WorldCloudsIn() : 0.f;
 	const SlonkWeather::FCoverCascade Cc = CoverCascade();
-	const float Shell = Cc.bOn ? SlonkWeather::CloudCoverOf(Masses, Cells, Type, FMath::Clamp(Map.A, 0.f, 1.f) * WeatherStrength, Style.CloudDeck, Cc)
+	const float Shell = Cc.bOn ? SlonkWeather::CloudCoverOf(Masses, Cells, Type, FMath::Clamp(Map.A, 0.f, 1.f) * WeatherStrength, Style.CloudDeck, Cc, WindSpeedAt(Was))
 		: SlonkWeather::ShellCoverOf(Masses, Cells, Style.CloudCoverage, Style.CloudDeck);
 	const float Cover = FMath::Lerp(SlonkWeather::CoverOf(Masses, Cells, Style.CloudCoverage, Style.CloudDeck, bMap ? WeatherStrength : 0.f),
 		Shell, Ours);
@@ -3473,7 +3488,7 @@ FVector APlanetBody::OrgRegimesAt(const FVector& DirWorld) const
 	}
 	SlonkWeather::FOrgPlace P;
 	const SlonkWeather::FCoverCascade Cc = CoverCascade();
-	P.Field = Cc.bOn ? SlonkWeather::CloudCoverFieldOf(Masses, M.G, Type, FMath::Clamp(M.A, 0.f, 1.f) * WeatherStrength, Style.CloudDeck, Cc)
+	P.Field = Cc.bOn ? SlonkWeather::CloudCoverFieldOf(Masses, M.G, Type, FMath::Clamp(M.A, 0.f, 1.f) * WeatherStrength, Style.CloudDeck, Cc, WindSpeedAt(Was))
 		: SlonkWeather::ShellFieldOf(Masses, M.G, Style.CloudCoverage, Style.CloudDeck);
 	P.Type = Type;
 	P.Storm = FMath::Clamp(M.A, 0.f, 1.f) * WeatherStrength;
@@ -3534,7 +3549,7 @@ SlonkPrecip::FSkyOver APlanetBody::SkyOver(const FVector& WorldPos) const
 	const float In = bMap ? WeatherStrength : 0.f;
 	// (Where a world's own clouds in depth are drawn, the shell's cover, which they follow, as they come in.)
 	const SlonkWeather::FCoverCascade Cc = CoverCascade();
-	const float Shell = Cc.bOn ? SlonkWeather::CloudCoverOf(Map.R, Map.G, Map.B, FMath::Clamp(Map.A, 0.f, 1.f) * WeatherStrength, Style.CloudDeck, Cc)
+	const float Shell = Cc.bOn ? SlonkWeather::CloudCoverOf(Map.R, Map.G, Map.B, FMath::Clamp(Map.A, 0.f, 1.f) * WeatherStrength, Style.CloudDeck, Cc, WindSpeedAt(Was))
 		: SlonkWeather::ShellCoverOf(Map.R, Map.G, Style.CloudCoverage, Style.CloudDeck);
 	Sky.Cover = FMath::Lerp(SlonkWeather::CoverOf(Map.R, Map.G, Style.CloudCoverage, Style.CloudDeck, In), Shell, bMap ? WorldCloudsIn() : 0.f);
 	Sky.Masses = FMath::Lerp(0.5f, Map.R, In);

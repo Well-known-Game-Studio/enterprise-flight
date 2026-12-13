@@ -128,6 +128,8 @@ float len = lerp(0.08, 0.32, sp);
 // through a crossfade and the field some 0.07 with it).
 bool bCover = CoverA.x > 0.5;
 float m1 = bCover ? CoverDetail.x : 0.45, m2 = bCover ? CoverDetail.y : 0.45;
+// (The cirrus's noise reads the volume's R as octave 1 does, at another scale: the same mean.)
+float mc = bCover ? CoverDetail.x : 0.45;
 float d1 = 0.0, d2 = 0.0, ci = 0.0, wq = 0.0;
 [unroll] for (int ph = 0; ph < 2; ph++)
 {
@@ -147,28 +149,32 @@ float d1 = 0.0, d2 = 0.0, ci = 0.0, wq = 0.0;
             a3 += wk * SLONK_VOL((pq + tw * ((float)k * len * 3.0)) * 0.4 + 0.71, 0.4).r;
             ws += wk;
         }
-        d1 += wph * (a1 / ws - m1); d2 += wph * (a2 / ws - m2); ci += wph * (a3 / ws - 0.45);
+        d1 += wph * (a1 / ws - m1); d2 += wph * (a2 / ws - m2); ci += wph * (a3 / ws - mc);
         wq += wph * wph;
     }
 }
 float nq = rsqrt(max(wq, 1e-4));
-d1 = m1 + d1 * nq; d2 = m2 + d2 * nq; ci = 0.45 + ci * nq;
+d1 = m1 + d1 * nq; d2 = m2 + d2 * nq; ci = mc + ci * nq;
 // (Averaged along the wind the detail loses contrast: stretched back out.)
 float detail = saturate((d1 * 0.6 + d2 * 0.4 - 0.45) * 3.5 + 0.5);
-float clr = 1.0 - Cov;
-float mass = smoothstep(clr - 0.25, clr + 0.1, Map.r);
-float cell = smoothstep(clr - 0.1, clr + 0.1, Map.g);
-float field = mass * 0.75 + cell * 0.25 + (detail - 0.5) * 0.9 + Deck * 0.35;
-float cloudF = smoothstep(0.43, 0.64, field);
 // The cover's cascade (CloudCover.ush, slonk.Clouds.Cover; WorldClouds.ush's map draws the same): the share of the sky's
-// columns that are cloud, the levels the shell draws (the masses, the cells, the detail) and the columns' spread folded
-// in, so a gap the weather leaves is clear and the small clouds in it show as their share; that share dimmed as far as
-// CoverA.z, the shell's fill, is under 1.
+// columns that are cloud, what the shell draws (its field and its detail) and the columns' spread folded in, so a gap
+// the weather leaves is clear and the small clouds in it show as their share; that share dimmed as far as CoverA.z,
+// the shell's fill, is under 1. Else the shell's own field, its opacity a smoothstep of it.
+float cloudF = 0.0;
 [branch] if (bCover)
 {
     float4 cs = SlonkCoverAt(Map.r, Map.g, Map.b, saturate(Map.a) * WS, d1 * 0.6 + d2 * 0.4, sp, Deck, CoverA, CoverBias,
         CoverShareH, CoverShareS, CoverDetail);
-    cloudF = pow(cs.x, 1.0 / max(CoverA.z, 0.05));
+    cloudF = CoverA.z < 0.999 ? pow(cs.x, 1.0 / max(CoverA.z, 0.05)) : cs.x;
+}
+else
+{
+    float clr = 1.0 - Cov;
+    float mass = smoothstep(clr - 0.25, clr + 0.1, Map.r);
+    float cell = smoothstep(clr - 0.1, clr + 0.1, Map.g);
+    float field = mass * 0.75 + cell * 0.25 + (detail - 0.5) * 0.9 + Deck * 0.35;
+    cloudF = smoothstep(0.43, 0.64, field);
 }
 float cir = saturate(Flow.a * smoothstep(0.42, 0.62, ci) * 0.55) * CirrusOn;
 float fsIn = saturate(FS);
