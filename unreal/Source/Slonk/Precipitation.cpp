@@ -166,10 +166,14 @@ SlonkPrecip::FPrecip SlonkPrecip::PrecipFor(const FPrecipInput& In)
 		const float Deck = FMath::SmoothStep(0.9f, 0.99f, Cover);
 		const float Thick = FMath::SmoothStep(0.7f, 0.95f, Masses);
 		const float Steady = Deck * Sheet * (0.15f + 3.85f * Thick);
-		// Heaped cloud where the sky is nearly all cloud: showers, in cells, the more of them the denser the cells.
-		const float Towering = FMath::SmoothStep(0.75f, 0.95f, Cover) * (1.f - Sheet);
+		// Heaped cloud where the sky is nearly all cloud: showers, in cells, the more of them the denser the cells; and in a
+		// deep moist mass (its masses high), from a broken sky too, from half cover, as a field of heaps with towering
+		// ones among it showers: the fewer the less cloud there is, their cells over less of the ground and lighter. (Under
+		// the cover's cascade a heaped sky is often partly cloudy where it was whole or clear.)
+		const float Towering = FMath::Max(FMath::SmoothStep(0.75f, 0.95f, Cover), FMath::SmoothStep(0.5f, 0.9f, Cover) * FMath::SmoothStep(0.65f, 0.9f, Masses))
+			* (1.f - Sheet);
 		const float Shower = Towering > 0.f
-			? Towering * ShowerAt(In.Dir, In.RadiusCm, In.CloudWindCmS, In.TimeSec, In.Seed, FMath::SmoothStep(0.4f, 0.9f, Sky.Cells)) * 8.f * (0.5f + Masses)
+			? Towering * ShowerAt(In.Dir, In.RadiusCm, In.CloudWindCmS, In.TimeSec, In.Seed, FMath::SmoothStep(0.4f, 0.9f, Sky.Cells) * FMath::SmoothStep(0.45f, 0.95f, Cover)) * 8.f * (0.5f + Masses)
 			: 0.f;
 		// A thunderstorm: downpours in its cells (a field of their own), a steadier rain under its anvil between them.
 		const float Thunder = Sky.Kind == EStormKind::Thunder ? Storm : 0.f;

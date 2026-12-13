@@ -343,11 +343,13 @@ namespace SlonkWeather
 	bool ViewNamed(const FString& Name, EWeatherView& Out);
 	/** What a debug view's colours mean, one line for the screen. */
 	const TCHAR* ViewLegend(EWeatherView V);
+	struct FCoverCascade;
 	/** A debug view of a world's weather as an image over its map (W x H, the map's own layout): the layer coloured,
 	 *  wind arrows over the wind view, and over every view the coastlines (where the ground is known) and a grid of
-	 *  latitude and longitude every 30 degrees, the equator brighter. */
+	 *  latitude and longitude every 30 degrees, the equator brighter. The cover view shows the cover's cascade's mean
+	 *  (CloudCoverOf, the style's Deck) where Cascade is given and on, else the engine layer's old cover. */
 	void DebugImage(EWeatherView V, EStormKind Storms, int32 W, int32 H, const TArray<FColor>& Map, const TArray<FColor>& Flow,
-		const FWeatherDebugLayers& Layers, float Coverage, TArray<FColor>& Out);
+		const FWeatherDebugLayers& Layers, float Coverage, TArray<FColor>& Out, float Deck = 0.f, const FCoverCascade* Cascade = nullptr);
 	/** Writes the map as a PNG (debugging: set SLONK_DUMP_WEATHER in the editor's environment). Any thread. */
 	void SavePng(const TArray<FColor>& Pixels, int32 W, int32 H, const FString& Path);
 	/** The pixels with their mip chain, each mip the mean of four of the one before, down to a row. Any thread. */

@@ -1051,6 +1051,9 @@ private:
 	/** The slonk.Clouds.OrgDebug the organisation map was last drawn in (slonk.Clouds.OrgDump reads the puff's quantiles
 	 *  only from a map drawn in 3). */
 	int32 WorldOrgDrawnDebug = 0;
+	/** How far the style's cloud base was lifted over the land (the uplands' height), km: the clouds' organisation sizes its
+	 *  cells from the base before it. */
+	float CloudBaseLiftKm = 0.f;
 	/** The cover's cascade's bias, worked out for this world from its weather map (CoverCascade), and what it was worked
 	 *  out for. Mutable: worked out as the cascade is asked for. */
 	mutable float CoverBiasNow = 0.535f;
