@@ -117,8 +117,10 @@ namespace SlonkPrecip
 	};
 
 	/** What falls at a place: drizzle under a thin deck of sheet cloud and a steady rain under a thick one, showers under
-	 *  heaped cloud where the sky is nearly all cloud (in cells some kilometres across that drift with the wind and come
-	 *  and go within the hour: ShowerAt), a downpour in a thunderstorm's cells; frozen where the air there is at its
+	 *  heaped cloud where the sky is nearly all cloud and, in a deep moist mass (its masses from some 0.65), from a broken
+	 *  sky too, from half cover, fewer and lighter and their cells over less of the ground the less cloud there is (in
+	 *  cells some kilometres across that drift with the wind and come and go within the hour: ShowerAt), a downpour in a
+	 *  thunderstorm's cells; frozen where the air there is at its
 	 *  solvent's freezing point or under it, sleet a little over it; none of the solvent on a world without one that
 	 *  rains (no seas, or molten rock) or without a climate, and drying away where the air is near boiling; ash under an
 	 *  ash storm. */

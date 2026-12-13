@@ -124,6 +124,20 @@ bool FSlonkCloudOrgRegimesTest::RunTest(const FString& Parameters)
 		P.bLatitudes = false;
 		const float Locked = SlonkWeather::OrgRegimes(P).Y;
 		TestTrue(FString::Printf(TEXT("Fewer open cells on a world with no latitudes' winds (%.3f)"), Locked), Locked < 0.95f * R.Y);
+		// Cold air is a gate: the same broken heaped sea with the wind from the equator and the water no warmer than the
+		// air's ground upwind has none; nor with warm land upwind (a summer coast's air over a cool sea); with the
+		// water a tenth of the liquid's range warmer than the ground upwind (air off ice or colder land), all of them.
+		P = ColdSector();
+		P.TowardEquator = -1.f;
+		TestTrue(FString::Printf(TEXT("No open cells without cold air (%.3f)"), SlonkWeather::OrgRegimes(P).Y), SlonkWeather::OrgRegimes(P).Y < 0.01);
+		P.LandUp = 1.f;
+		P.WarmUp = 0.6f;
+		TestTrue(FString::Printf(TEXT("No open cells in warm air off a coast (%.3f)"), SlonkWeather::OrgRegimes(P).Y), SlonkWeather::OrgRegimes(P).Y < 0.01);
+		// (In a light wind: that air in a stronger one makes streets too, which take a share of the open cells.)
+		P.LandUp = 0.f;
+		P.WarmUp = P.Warm - 0.1f;
+		P.WindSpeed = 0.2f;
+		TestTrue(FString::Printf(TEXT("Open cells over water warmer than the ground upwind (%.3f)"), SlonkWeather::OrgRegimes(P).Y), SlonkWeather::OrgRegimes(P).Y > 0.95);
 	}
 	// A strong wind fresh off a cold coast: streets, and the open cells give way to them.
 	{

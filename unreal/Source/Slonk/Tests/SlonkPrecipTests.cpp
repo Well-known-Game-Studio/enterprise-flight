@@ -90,7 +90,9 @@ bool FSlonkPrecipSkiesTest::RunTest(const FString& Parameters)
 			Full += PF.MmPerHour; FullWet += PF.Falls() ? 1 : 0;
 		}
 		AddInfo(FString::Printf(TEXT("heaps in a deep moist mass over eight hours: seven tenths cloud wet %d times, %.1f mm; nearly all cloud wet %d times, %.1f mm"), BrokenWet, Broken / 12.0, FullWet, Full / 12.0));
-		TestTrue(TEXT("a broken heaped sky in a deep moist mass showers now and then, less often and less than one nearly all cloud"), BrokenWet > 0 && BrokenWet < FullWet && Broken < 0.7 * Full);
+		// (Bounds the cells' share scaled by the cover meets and the share alone does not: unscaled, the broken sky was
+		// wet nearly as often, 88 times to 89, with half the rain.)
+		TestTrue(TEXT("a broken heaped sky in a deep moist mass showers now and then, less often and less than one nearly all cloud"), BrokenWet > 0 && BrokenWet * 4 < FullWet * 3 && Broken < 0.35 * Full);
 	}
 
 	// A thin deck of sheet cloud drizzles: fine drops, slow, a fraction of a mm an hour.

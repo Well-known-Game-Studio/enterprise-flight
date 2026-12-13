@@ -264,8 +264,11 @@ float3 SlonkWorldOrgMapTexel(float2 UV, Texture2D CTex, SamplerState CTexSampler
 	float equatorward = bLat ? smoothstep(-0.1, 0.5, -sign(d.z) * dot(tw, Nw)) : 0.0;
 	// (Cold air over the sea: fresh off a coast or over water warmer than it came from, where streets form; or deep in a
 	// cold sector, the wind from the pole, where the layer has deepened into open cells.)
-	float coldOff = max(smoothstep(0.5, 0.9, landUp), smoothstep(0.02, 0.1, warm - warmUp));
-	float coldAdv = max(equatorward * midlat, coldOff);
+	// (The air colder than the water under it: off colder ground or ice upwind, or come over warmer water.)
+	float colder = smoothstep(0.02, 0.1, warm - warmUp);
+	float coldOff = max(smoothstep(0.5, 0.9, landUp), colder);
+	// (Open cells' cold air: from the pole, or colder than the water; not any air off a coast, which may be warm.)
+	float coldAdv = max(equatorward * midlat, colder);
 	// (Heated land: sunlit, two hours back, and clear of snow and frost; Generate's cool test, for a sea's deck, would pass
 	// none of an Earth's land, whose ground is under a third of the way from freezing to boiling even at the equator.)
 	float heat = smoothstep(0.1, 0.45, dot(d, OrgSun)) * smoothstep(0.03, 0.15, warm);
@@ -280,9 +283,10 @@ float3 SlonkWorldOrgMapTexel(float2 UV, Texture2D CTex, SamplerState CTexSampler
 	float quiet = 0.6 * coolW * (1.0 - smoothstep(0.75, 1.3, e)) * (1.0 - smoothstep(0.08, 0.3, cir));
 	float rC = min(min(calm, sea), min(min(deckish, smoothstep(0.55, 0.8, c)), max(coolSea, quiet)));
 	float rS = min(min(calm, heap), min(windy, min(smoothstep(0.1, 0.25, c), 1.0 - smoothstep(0.8, 0.95, c)))) * max(sea * coldOff, land * heat);
-	// (Open cells only in cold air coming over the sea, a gate as the others are, whole from a moderate cold sector's
-	// wind toward the equator: their share follows how strong the outbreak is, and with a broken heaped sky over most
-	// seas under the cover's cascade, as a lean on them they spread over every heaped sea.)
+	// (Open cells only in cold air coming over the sea, a gate as the others are: whole once the wind turns some 12
+	// degrees toward the equator in mid-latitudes, or where the water is warmer than the ground upwind by a tenth of the
+	// liquid's range. It reads the wind's direction and the warmth upwind, not how strong the outbreak is. As a lean,
+	// with a broken heaped sky over most seas under the cover's cascade, they spread over every heaped sea.)
 	float rO = min(min(min(calm, sea), min(min(heap, midlat), min(smoothstep(0.2, 0.35, c), 1.0 - smoothstep(0.9, 0.995, c)))),
 		smoothstep(0.15, 0.5, coldAdv)) * (1.0 - rS);
 	// (Each whole where its conditions hold well enough, 0.6 of the way: a deck organised two thirds of the way showed its

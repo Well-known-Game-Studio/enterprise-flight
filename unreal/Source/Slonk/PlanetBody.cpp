@@ -159,7 +159,7 @@ static TAutoConsoleVariable<int32> CVarCloudsOrganise(TEXT("slonk.Clouds.Organis
 static TAutoConsoleVariable<float> CVarCloudsOrgTopKm(TEXT("slonk.Clouds.OrgTopKm"), 2500.f,
 	TEXT("The clouds' organisation from this high down, km (coming in over its last 40%)"));
 static TAutoConsoleVariable<float> CVarCloudsOrgCellKm(TEXT("slonk.Clouds.OrgCellKm"), 0.f,
-	TEXT("A marine deck's closed cells' lattice, km, the cells some 0.74 of it across (0: 16 times the style's cloud base and 0.3 km, 20 to 60: on an Earth cells some 21 to 33 km across, some 35 times its marine boundary layer's depth, as satellites find them)"));
+	TEXT("A marine deck's closed cells' lattice, km, the cells some 0.74 of it across (0: 16 times the style's cloud base and 0.3 km, 20 to 60: on an Earth cells some 21 to 33 km across, some 27 times its marine boundary layer's depth (the lattice some 37), near the 30 to 40 satellites find)"));
 static TAutoConsoleVariable<float> CVarCloudsOrgOpenKm(TEXT("slonk.Clouds.OrgOpenKm"), 0.f,
 	TEXT("Open cells' lattice, km (0: 1.7 times the closed cells', a cold outbreak's layer deeper)"));
 static TAutoConsoleVariable<float> CVarCloudsOrgStreetKm(TEXT("slonk.Clouds.OrgStreetKm"), 0.f,
@@ -2702,10 +2702,10 @@ void APlanetBody::UpdateWorldClouds()
 			const FVector SunThen = (bWeatherRequested && !IsTidallyLocked()) ? SunNow.RotateAngleAxis(Lag, FVector::ZAxisVector) : SunNow;
 			O->SetVectorParameterValue(TEXT("OrgSun"), FLinearColor((float)SunThen.X, (float)SunThen.Y, (float)SunThen.Z, 0.f));
 			const float BaseKm = FMath::Max(Style.CloudBaseKm, 0.f) + 0.3f;
-			// (The style's cloud base is the layer's bottom, some twice a marine boundary layer's depth on an Earth: so a
-			// closed cell's lattice of 16 times it and 0.3 km cuts cells some 21 to 33 km across there, some 35 times the
-			// boundary layer's depth, as satellites find them (30 to 40); open cells stand in deeper layers, a cold
-			// outbreak's, 1.7 times.)
+			// (The style's cloud base, over the sea, is the layer's bottom, some twice a marine boundary layer's depth on an
+			// Earth: so a closed cell's lattice of 16 times it and 0.3 km cuts cells some 21 to 33 km across there, some 27
+			// times the boundary layer's depth (the lattice some 37), near the 30 to 40 satellites find; open cells stand
+			// in deeper layers, a cold outbreak's, 1.7 times.)
 			const float CellKm = CVarCloudsOrgCellKm.GetValueOnGameThread() > 0.f ? CVarCloudsOrgCellKm.GetValueOnGameThread() : FMath::Clamp(16.f * BaseKm, 20.f, 60.f);
 			const float OpenKm = CVarCloudsOrgOpenKm.GetValueOnGameThread() > 0.f ? CVarCloudsOrgOpenKm.GetValueOnGameThread() : 1.7f * CellKm;
 			const float StreetKm = CVarCloudsOrgStreetKm.GetValueOnGameThread() > 0.f ? CVarCloudsOrgStreetKm.GetValueOnGameThread() : FMath::Clamp(2.5f * BaseKm, 3.f, 10.f);

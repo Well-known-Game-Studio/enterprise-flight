@@ -988,7 +988,7 @@ const TCHAR* SlonkWeather::ViewLegend(EWeatherView V)
 {
 	switch (V)
 	{
-	case EWeatherView::Cover: return TEXT("cover: the cloud the masses and cells make (the cover's cascade's mean, slonk.Clouds.Cover), white on dark");
+	case EWeatherView::Cover: return TEXT("cover: the cloud the masses and cells make, white on dark (the cover's cascade's mean where slonk.Clouds.Cover is on, never on a giant; else the engine layer's cover)");
 	case EWeatherView::Masses: return TEXT("masses: the weather map's continent-scale masses (red channel), dark to white");
 	case EWeatherView::Cells: return TEXT("cells: the weather map's kilometre cells (green channel), dark to white");
 	case EWeatherView::Type: return TEXT("type: heaped cloud orange, sheet cloud pale blue");
@@ -1453,8 +1453,9 @@ FVector SlonkWeather::OrgRegimes(const FOrgPlace& P)
 	const float AbsLat = FMath::Abs(P.LatitudeRad);
 	const float MidLat = P.bLatitudes ? S(0.42f, 0.68f, AbsLat) * (1.f - S(1.13f, 1.31f, AbsLat)) : 0.5f;
 	const float Equatorward = P.bLatitudes ? S(-0.1f, 0.5f, P.TowardEquator) : 0.f;
-	const float ColdOff = FMath::Max(S(0.5f, 0.9f, LandUp), S(0.02f, 0.1f, Warm - WarmUp));
-	const float ColdAdv = FMath::Max(Equatorward * MidLat, ColdOff);
+	const float Colder = S(0.02f, 0.1f, Warm - WarmUp);
+	const float ColdOff = FMath::Max(S(0.5f, 0.9f, LandUp), Colder);
+	const float ColdAdv = FMath::Max(Equatorward * MidLat, Colder);
 	const float Heat = S(0.1f, 0.45f, P.SunUp) * S(0.03f, 0.15f, Warm);
 	const float Deckish = S(0.2f, 0.4f, P.Type);
 	const float Quiet = 0.6f * CoolW * (1.f - S(0.75f, 1.3f, E)) * (1.f - S(0.08f, 0.3f, P.Cirrus));
