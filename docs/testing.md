@@ -619,9 +619,10 @@ a deck world's layers' top, its haze's and its collar's factor, and the extincti
 <tropical|low|noon> [km]` stands that far from the storm, or from the middle of the day side with noon, along the line of
 sight, so 54 km at 30 degrees is some 47 km up, under a Venus's deck; the log gives the height.)
 
-**A Venus's superrotation.** A Venus turns slowly, its day some 10 to 170 of Earth's and mostly backward (rolled as other
-worlds' days are, rescaled, so nothing rolled after it moves): one cell reaches from its equator to each pole. Where it
-does and the sky is one deck (`FPlanetWeatherSpec::Superrotation`, the style's deck from 0.8 to 1), the deck superrotates
+**A Venus's superrotation.** A Venus's day is rolled as other worlds' are (9 to 71 hours, so it has a day and a night to
+fly through), and its deep air (a scale height of some 16 km) runs in one cell from its equator to each pole when its day
+is longer than about a day of Earth's (a Venus-sized world's: some 25 hours; a smaller world's sooner). Where it does and
+the sky is one deck (`FPlanetWeatherSpec::Superrotation`, the style's deck from 0.8 to 1), the deck superrotates
 (`SlonkWeather::DriftAt`): some 95 m/s at the equator, lapping a Venus-sized world in some 4.5 days, as fast out to 50
 degrees and a little faster about 45 (Venus's mid-latitude jet, 102 against 94 m/s), slowing to nothing over the poles.
 The air under it keeps the cells' own wind, and a one-cell world under heaps keeps half its wind (some 21 m/s). Test: the

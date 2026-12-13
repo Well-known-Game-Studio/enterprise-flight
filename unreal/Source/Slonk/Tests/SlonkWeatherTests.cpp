@@ -949,6 +949,20 @@ bool FSlonkWeatherMovesTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("a slow spinner's deck laps it in 4 to 5 days"), Slow.Circulation.Cells == 1 && LapDays > 4.0 && LapDays < 5.0);
 		TestTrue(TEXT("as fast out to 50 degrees, a little faster in its jet, slowing toward the poles"), V50 / VEq > 1.0 && V50 / VEq < 1.15 && FMath::Abs(V70) < FMath::Abs(V50) && FMath::Abs(V88) < 0.1 * FMath::Abs(VEq));
 		TestTrue(TEXT("one cell under heaps keeps half its wind"), FMath::Abs(VHeaped) > 15.0 && FMath::Abs(VHeaped) < 30.0 && FMath::Sign(VHeaped) == FMath::Sign(VEq));
+		// A Venus with a day and a night to fly through (its day rolled as other worlds', 9 to 71 hours): its deep air (a
+		// scale height of 16 km) runs in one cell, its deck superrotating, in a day of 48 hours; in a day of 12 in cells
+		// as an Earth's, its deck at their pace.
+		FCirculationInput LongIn = EarthAir(); LongIn.RadiusKm = 6051.0; LongIn.ScaleHeightKm = 16.f; LongIn.bWarmSeas = false;
+		FCirculationInput ShortIn = LongIn;
+		LongIn.SpinDegPerSec = 360.0 / (48.0 * 3600.0);
+		ShortIn.SpinDegPerSec = 360.0 / (12.0 * 3600.0);
+		FPlanetWeatherSpec Long = Spec; Long.Circulation = SlonkWeather::Circulate(LongIn); Long.Superrotation = 1.f;
+		FPlanetWeatherSpec Short = Spec; Short.Circulation = SlonkWeather::Circulate(ShortIn); Short.Superrotation = 1.f;
+		const double VLong = SpeedAt(Long, 0.f), VShort = SpeedAt(Short, 0.f);
+		AddInfo(FString::Printf(TEXT("a Venus with a 48-hour day: %d cell(s), its deck %.0f m/s at the equator; with a 12-hour day: %d cells, its deck %.0f m/s"),
+			Long.Circulation.Cells, VLong, Short.Circulation.Cells, VShort));
+		TestTrue(TEXT("a Venus on a 48-hour day: one cell, its deck superrotating; on a 12-hour day: cells, its deck at their pace"),
+			Long.Circulation.Cells == 1 && FMath::Abs(VLong) > 80.0 && FMath::Abs(VLong) < 120.0 && Short.Circulation.Cells >= 3 && FMath::Abs(VShort) < 40.0);
 	}
 	const FVector There = SlonkWeather::Drifted(Spec, D, 0.05f), Back = SlonkWeather::Drifted(Spec, There, -0.05f);
 	TestTrue(TEXT("carried and carried back is where it was, along its latitude"), Back.Equals(D, 1e-5) && FMath::IsNearlyEqual(There.Z, D.Z, 1e-5) && !There.Equals(D, 1e-3));

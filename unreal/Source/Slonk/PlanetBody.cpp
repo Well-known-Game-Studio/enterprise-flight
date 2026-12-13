@@ -933,15 +933,10 @@ void APlanetBody::ResolveStyleFromArchetype()
 	}
 	// Real day lengths (9 to 70 hours): the ground under a ship flying the terrain must not race past at km/s.
 	SpinDegPerSec = Rng.FRandRange(0.1f, 0.8f) * (Rng.FRand() < 0.2f ? -1.f : 1.f) * 0.014f;
-	// A Venus turns slowly (its day some 117 of Earth's, backward), so one cell reaches from its equator to each pole and
-	// its deck superrotates over it (SlonkWeather::DriftAt); turning in a day or two, its air would run in five cells a
-	// hemisphere, as an Earth's, under a Venus's deck. Its day some 10 to 170 of Earth's from the same roll (nothing
-	// rolled after it moves), backward where other worlds' would turn forward (most of them).
-	if (Type == EPlanetArchetype::Venus)
-	{
-		const float Roll = FMath::Clamp((FMath::Abs(SpinDegPerSec) / 0.014f - 0.1f) / 0.7f, 0.f, 1.f);
-		SpinDegPerSec = 360.f / (FMath::Lerp(10.f, 170.f, Roll) * 86400.f) * (SpinDegPerSec < 0.f ? 1.f : -1.f);
-	}
+	// A Venus too (a day and a night to fly through, not Venus's 117 of Earth's): its deep air (a scale height of some 16
+	// km) runs in one cell from its equator to each pole when its day is longer than about a day of Earth's (a
+	// Venus-sized world's), and its deck superrotates over it (SlonkWeather::DriftAt); faster, in three or five cells a
+	// hemisphere under the deck, as an Earth's.
 	if (Type == EPlanetArchetype::GasGiant || Type == EPlanetArchetype::IceGiant)
 	{
 		SpinDegPerSec *= 2.f;
