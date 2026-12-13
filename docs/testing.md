@@ -369,8 +369,8 @@ the decks the layer marches a view ray out to where they thin out to the face (`
 `slonk.Giant.DeckTrace` 0 the 400 km it marches among them, wherever the camera is), at the same cost, and the decks
 thin out short of where it stops, so they never end along a line. They are drawn most of the way to the horizon (`APlanetBody::GiantDeckReachKm`) and
 thin out before it, so the limb is the face's. They lie in the rings' shadow as the face does. Their lightning lights
-the decks within `slonk.Giant.DeckFlashKm` (150) of each flash, coming and going over a few frames, as an Earth-like
-world's does.
+the decks within `slonk.Giant.DeckFlashKm` (150) of each flash, glowing over some 0.45 s (`SlonkVolumeFlashOn`), as an
+Earth-like world's does.
 The face's detail round the camera is drawn into a deck map every other frame (M_GiantDeckMap, M_GiantFlashMap) that the
 march reads. Among them snow falls from each column's own top deck (a zone's ammonia, a belt's tan) and from the belts'
 deck under a zone's, a downpour and hail in a thunderstorm (`UPlanetPrecipComponent`, `SlonkPrecip::GiantPrecipFor`,
@@ -405,11 +405,16 @@ come in, every `slonk.Clouds.MapEvery` frames (2) while a weather map fades in, 
 anew, and otherwise every 16 frames (about where the camera is then, if it has moved; over a still camera the detail map
 one frame and the cloud map the next). Close up, where the weather map's texels (some 20 km on an Earth) are wider than
 the cloud map's, the field reads the weather map smoothly (a cubic B-spline), so a cyclone's eye and the clouds' edges no
-longer follow its squares. The flash map is drawn only while there is lightning, and a flash lights the cloud within
-`slonk.Clouds.FlashKm` (60) of it, coming and going over a few frames (the shell's flashes, a lattice cell of some 200 km
-across and flickering frame by frame, lit a third of the view at once from 60 km up, and the cloud renderer, which
-traces a quarter of its pixels each frame and keeps the rest from the frames before, showed its tracing pattern over
-them as a grid of dots); a flash close by is eased in and out the same way. In depth each column stands as the map's type has it: heaped (cumulus, the columns whose puffs at the
+longer follow its squares. The flash map (512 texels a side) is drawn on any world whose storms carry lightning (the
+style's, whether a storm is in view or not), and a flash lights
+the cloud within `slonk.Clouds.FlashKm` (60) of it, glowing over some 0.45 s from when the shell's flashes (a main stroke
+over a quarter of a second rising over its first half, a second after it: `SlonkVolumeFlashOn`). The shell's flashes, a
+lattice cell of some 200 km across, flicker frame by frame over a twentieth of their cycle: in depth they lit a third of
+the view at once from 60 km up, and the cloud renderer, which traces a quarter of its pixels each frame and keeps the
+rest from the frames before, showed its tracing pattern over them as a grid of dots, and over a flash at night as
+stripes. A flash close by is eased in and out over some 50 ms (`APlanetBody::EaseNearGlow`). `weather goto <tropical|low>
+[km] [degrees] [night]` (night anywhere after the kind) looks down on a storm on the night side, `weather goto ringshadow [km] [degrees]` where the rings' shadow lies on the day side
+(none on the worlds spawned for tests: they have no tilt, the sun always in the rings' plane). In depth each column stands as the map's type has it: heaped (cumulus, the columns whose puffs at the
 layer's base stand over the shell's cover, so from above they cover what it does), or a deck (stratus, nimbostratus in a
 mass) whose top rises and falls with the shell's streaks, with domes of convection where the field is strongest; the
 storms' towers to the layer's top with their anvils (thunder and ion storms), a storm's veil low down (its cover), the
@@ -443,6 +448,100 @@ eases the same way.
 Inside a cyclone's eye from 60 km the map's one slab a texel still lights the sea in blocks and throws shafts through the
 air: the engine's map. `slonk.Clouds.Ours` (1; 0 the engine's cloud material), `slonk.Clouds.Density`, `Albedo`,
 `Colour`, `Puffs`, `Storms`, `Cirrus`, `Near`, `NoiseKm`, `Light` and `MapEvery` tune them.
+
+**The clouds' organisation.** Where the weather has the air for it, the columns of a world's clouds in depth organise as
+they do over an Earth's oceans: closed cells in a marine deck over a cool sea, open cells in heaped cold air over the sea,
+and streets in a wind fresh off a cold coast or over sunlit land, clear of frost (`unreal/Shaders/CloudOrg.ush`). An
+organisation map (M_WorldOrgMap, the cloud map's size and layout) is drawn with the cloud map and carried with it. Each
+regime is as strong as the least of its conditions, eased to whole where they hold 0.6 of the way:
+
+- the map's field, cirrus, type and storm;
+- the wind;
+- the ground layer's land share and warmth, which Generate writes into its B and A (the warmth as 0.2 + 0.8 of it, so
+  as far as a quarter of the way under freezing reads: the cold of air off ice or snow).
+
+A cool sea's deck is a ground layer whose air sinks over water cooler than some 0.12 of the way from the solvent's
+freezing point to its boiling, fading out by 0.22. (Generate's own cool test passes nearly every sea, and closed cells came out in a tropical
+cyclone's bands.) The CPU has the same regimes from the weather's maps (`SlonkWeather::OrgRegimes`,
+`APlanetBody::OrgRegimesAt`: change the two together; test `Slonk.Clouds.OrgRegimes`). `weather goto
+<closed|open|streets> [km] [degrees]` (400 km and 20 degrees) looks down on where the day side has the most of one.
+
+The pattern takes the place of the column puffs' rank, not their value. A column's rank is blended with the pattern's
+(each uniform) into a rank that is uniform again (`SlonkEqBlend`, the exact distribution of their weighted sum), then
+read back through the puffs' own quantiles (`SLONK_PUFF_Q` at the ranks `SLONK_PUFF_U`, k/16 and finer toward the ends,
+measured in game with `slonk.Clouds.OrgDebug 3` and then `slonk.Clouds.OrgDump`; straight from the 1/16 quantile to the
+0.1% one, the tails held too many columns, and a cover of 0.1 came back some 2.5 times what it was). So the share of
+columns over the shell's cover is kept, and with it the cover the layer agrees with the shell on. The pattern takes at
+most 0.7 of the rank: at that weight the cells and rows read plainly with their edges still ragged with the puffs. The
+columns' heights go halfway to their own puffs, so the tops keep their texture. Through the detail's crossfade a
+column's puff, organised or not, is the two phases' raw puffs averaged and taken back out to one phase's spread about
+the puff's mean (`SlonkPuffCross`), so the cover holds as the phases trade places: within 0.0024 over a puff with the
+measured spread (kept about 0.5, the saturated puffs drifted it by up to 1.4%; ranking each phase and blending the ranks
+exactly held it to the bit but cost 0.05 to 0.1 ms). `tools/planet_materials/cloud_org_lab.py` checks:
+
+- the blend's uniformity and the cover kept, exactly and through the shader's table over a puff with a Gaussian's tails,
+  and through the crossfade;
+- the streets' smoothness across their lattice;
+- the cells' size and how fast a closed cell's rank grows from its rim;
+
+and it writes masks of each pattern.
+
+Most of a deck is under a cover of 1, where every column is cloud, so there only the closed cells can show, in their
+depth:
+
+- each cell's rims are thinned, the heaps and the deck alike and their extinction with them (`slonk.Clouds.OrgRim`, 0.9),
+  so the sea shows faint through them;
+- the rims reach to a rank of `slonk.Clouds.OrgRimWidth` (0.25), whole to 0.3 of that. The rank is some 0.04 where two
+  cells meet (each cell's own brightness is blended into it) and reaches 0.25 some a twentieth of the lattice out, some
+  2 km on an Earth;
+- the rims are lowered by 0.3, and the middles thickened so a deck at full cover keeps its mean extinction (heaps,
+  which the pattern places too, stand more in the middles and come out a little denser). The rim is worked out at the
+  map's four texels about each sample (gathered at their shared corner) and blended as its filter blends them (from
+  the filtered rank instead, which filled in each rim's dip where the rims were a texel or two across, the deck had
+  come out 2 to 9% more opaque than unorganised);
+- the deck is thinner and as much denser (`slonk.Clouds.OrgThin`, 0.6), without domes.
+
+From 380 km under a low sun, a cool sea's deck shows its cells plainly; under a high sun over a thick deck, faintly. Its
+brightness is not kept where its rims open, though its cover is. Open cells and streets show where the cover is partial,
+toward a field's edges: a field's cover is mostly 0 or 1, so they are seldom seen.
+
+The cells' lattice points are pushed about by the cloud volume's smooth noise, so the rims wander. Sizes come from the
+layer's depth (the style's cloud base plus 0.3 km). A Poisson lattice cuts the sphere into cells 0.74 of its spacing, so:
+
+- closed cells' lattice is 16 times the depth (20 to 60 km), the cells some 12 times the depth across;
+- open cells' lattice is 1.7 times that;
+- rows lie 2.5 times the depth apart (3 to 10 km).
+
+`slonk.Clouds.OrgCellKm`, `OrgOpenKm` and `OrgStreetKm` set them. The streets' kernels lie eight to a cell of a lattice
+3.4 times the rows' spacing, each reaching under a cell along any axis, so the 27 cells searched hold every kernel that
+reaches a point and the rows run on across the lattice's planes. (With four to a cell, one point in some 800 had none.)
+
+The patterns are drawn only where both the map and the view resolve them, and are gated:
+
+- off over `slonk.Clouds.OrgTopKm` (2500, fading over its last 40%);
+- short of the shell's band, and over the far stretch of a view ray where the layer thins out (its shadow rays too);
+- wherever `slonk.Clouds.Organise` is 0.
+
+They cost at most some 0.065 ms of the GPU on the median frame at 250 to 2500 km, at clock 1 and 60, and some 0.1 to
+0.23 ms more on the frames that draw the maps (1600x900, on and off within one run, measured on the final shaders: the
+streets' eight kernels a cell, the rims at four texels). With it on and off, each ninth of the view kept its brightness
+within 0.3% at four places from 300 to 900 km. Over a cool sea's deck at 380 km, where the closed cells' weight has a
+median of 0.7, the view was 1.1% darker, the ninths to 2%: their rims opened (both measured before the rims were taken
+at four texels). `slonk.Clouds.OrgDebug` shows:
+
+- 1: the closed cells' share and the pattern's hold;
+- 2: the pattern's rank;
+- 4: the ground as the organisation reads it;
+- 5, 6, 7: one regime everywhere;
+- 17: closed cells everywhere, as the clouds read them.
+
+Modes 8 to 16 have the map hold one regime's conditions or weights for `slonk.Clouds.OrgDump` (8 the closed cells' deck
+type, cover and cool sea's deck or quiet cool sheet; 13 the wind, the cold air fresh over the sea and the heat over land,
+the streets'). It logs each channel's spread, each texel weighed by the ground it covers, over all of it and over where
+it is above 0.01, and the puff's table only from a map drawn in mode 3 (a mode reaches the map at its next drawing, some
+17 frames at the most). The map holds 0 where the cover is under 0.1, where no regime organises, so that second spread
+leaves out both the empty texels and those where the condition or weight itself is 0. In modes 3, 4 and 8 to 16 the
+clouds are drawn unorganised: the map holds no pattern.
 
 **Holes in the ground.** `tools/perf/ground_holes.py` checks a capture's frames for holes in the land: frames where the sky
 shows through the ground for a frame or a few. Run it in Blender:
