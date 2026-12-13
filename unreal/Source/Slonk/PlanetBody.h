@@ -471,6 +471,12 @@ public:
 	/** How far a world's own clouds in depth have come in over its sky as the weather map fades in (0 where it has none):
 	 *  the cover over a place then the shell's, which they follow (CloudShadeAt, SkyOver). */
 	float WorldCloudsIn() const;
+	/** The cover's cascade as the shell, the clouds in depth and the CPU's readers take it (slonk.Clouds.Cover and its
+	 *  CVars; its bias set for this world so it keeps the shell's own mean cover). */
+	SlonkWeather::FCoverCascade CoverCascade() const;
+	/** The wind's speed at the clouds (0..1, the flow map's) where the weather map was carried from (Was), as the shell
+	 *  reads it: the cover's cascade's detail narrows in a strong wind. */
+	float WindSpeedAt(const FVector& WasDir) const;
 	/** Whether this world's clouds will be drawn in depth with our own density (its weather's maps in, its materials
 	 *  there): from halfway through the map's fade-in, GetWorldCloudsMaterial; before, the engine's layer thins out. */
 	bool HasWorldClouds() const;
@@ -1045,6 +1051,15 @@ private:
 	/** The slonk.Clouds.OrgDebug the organisation map was last drawn in (slonk.Clouds.OrgDump reads the puff's quantiles
 	 *  only from a map drawn in 3). */
 	int32 WorldOrgDrawnDebug = 0;
+	/** The cover's cascade's bias, worked out for this world from its weather map (CoverCascade), and what it was worked
+	 *  out for. Mutable: worked out as the cascade is asked for. */
+	mutable float CoverBiasNow = 0.535f;
+	mutable bool bCoverBiasKnown = false;
+	mutable TArray<float, TInlineAllocator<8>> CoverBiasKey;
+	/** Whether the detail map was last drawn in slonk.Clouds.DetailDebug (one phase's raw detail). */
+	bool bWorldDetailDrawnDebug = false;
+	/** Whether the detail map the organisation map last copied (slonk.Clouds.OrgDebug 18) was drawn in DetailDebug. */
+	bool bWorldOrgCopiedDetailDebug = false;
 	uint64 WorldCloudMapFrame = 0;
 	FVector WorldCloudN0Drawn = FVector::ZeroVector;
 	float WorldCloudWDrawn = 0.f;

@@ -1,0 +1,67 @@
+// Slonk - a world's cloud cover as one cascade the shell and its clouds in depth share (slonk.Clouds.Cover): the sky is
+// cloud where the shell's field (the weather map's masses and cells and the style's deck, as the shell has always laid
+// them out, saturating deep in a mass so its cells and the detail still break it) plus the shell's detail (its streaks
+// along the wind, 5 to 100 km on an Earth, as measured: slonk.Clouds.DetailDebug) plus the clouds in depth's columns
+// (their puffs and the organisation's patterns, a few km to some 60, a spread sigma) stands over a bias.
+// The shell draws the field and the detail, and gives each place the share of its columns that are cloud,
+// c = Phi(S / sigma), S what it draws less the bias: so a gap the weather leaves is clear, a deck is solid, and where
+// the field stands about the bias the small clouds it cannot draw show as their share. The clouds in depth draw the
+// columns themselves, cloud where a column's rank stands over 1 - c, so their mean over a place is c too. The CPU's
+// SlonkWeather::CloudCoverOf has the mean over the detail and the columns: Phi(S0 / sqrt(sigma^2 + the detail's^2)).
+// The bias is set for each world so it keeps the shell's own mean cover (SlonkWeather::CoverBiasFor). Change the three
+// together.
+//
+// The columns' spread, and the detail's strength, by how sheet-like the cloud is (psi: the map's type, the style's
+// deck, a thunderstorm's sheet): heaped cloud keeps more of its cover in small clouds the shell does not draw (an
+// Earth's trade cumulus and fair-weather heaps), sheets little (a deck's edge and its breaks are large).
+
+#pragma once
+
+// The standard normal's CDF, within 1.4e-4 (a logistic in x and x^3), the same on the CPU (SlonkWeather::Phi).
+float SlonkPhi(float x)
+{
+	return 1.0 / (1.0 + exp(-x * (1.5976 + 0.070566 * x * x)));
+}
+
+// The inverse of smoothstep(0, 1, x) on [0, 1].
+float SlonkInvSmooth(float y)
+{
+	return 0.5 - sin(asin(clamp(1.0 - 2.0 * y, -1.0, 1.0)) / 3.0);
+}
+
+// The cover at a place: (c, S, sigma, the detail's and the columns' spread together), c the share of the columns that
+// are cloud there, S what the shell draws less the bias (field units), sigma the columns' spread. m, g, ty: the weather
+// map's masses, cells and type there (blended, carried and laid back over the ground as the shell reads them); st: the
+// storm there times the weather's strength; dRaw: the shell's detail as it is (0.6 and 0.4 of its octaves, each phase
+// summed about its own mean: CoverDetail.xy); sp: the wind's speed (0..1); Deck: the style's deck.
+// CoverA (on, how far a thunderstorm counts as a sheet, the shell's fill), CoverBias (the bias, the style's coverage,
+// how far a deck rises past filling its columns, kappa), CoverShareH and CoverShareS (the columns' spread in the field's units and
+// the detail's strength, 1 the shell's own, for heaped cloud and for sheets), CoverDetail (the octaves' means, the
+// combined detail's spread in still air: it narrows by a third in a strong wind, averaged along longer streaks).
+float4 SlonkCoverAt(float m, float g, float ty, float st, float dRaw, float sp, float Deck, float3 CoverA, float3 CoverBias,
+	float3 CoverShareH, float3 CoverShareS, float3 CoverDetail)
+{
+	float psi = max(max(smoothstep(0.35, 0.75, ty), saturate(Deck)), CoverA.y * smoothstep(0.1, 0.6, st));
+	float sig = max(lerp(CoverShareH.x, CoverShareS.x, psi), 0.005);
+	float kD = lerp(CoverShareH.y, CoverShareS.y, psi);
+	float clr = 1.0 - CoverBias.y;
+	float field0 = smoothstep(clr - 0.25, clr + 0.1, m) * 0.75 + smoothstep(clr - 0.1, clr + 0.1, g) * 0.25 + Deck * 0.35;
+	// (The detail as the shell's field takes it, 0.9 of its stretch by 3.5 about 0.45, unclipped: its mean, and its
+	// swing about its mean times kD.)
+	float dm = 0.6 * CoverDetail.x + 0.4 * CoverDetail.y;
+	float S = field0 + 3.15 * (dm - 0.45) + 3.15 * kD * (dRaw - dm) - CoverBias.x;
+	float sD = 3.15 * kD * CoverDetail.z * (1.0 - 0.34 * saturate(sp));
+	// (Under 1% clear, over 99% whole: a true gap is clear, a deck solid.)
+	float c = saturate((SlonkPhi(S / sig) - 0.01) / 0.98);
+	return float4(c, S, sig, sqrt(sig * sig + sD * sD));
+}
+
+// The cover as the clouds in depth's cloud map holds it, a field the old way's readers take as they always have: its
+// share of the columns, c, back through the smoothstep they read it by (smoothstep(0, 1, e) = c, e = (field - 0.43) /
+// 0.21), and past a whole cover, how far the field stands past filling its columns (kappa times that over the old
+// band's 0.21), which raises a deck, its domes and its thickness as the field past the shell's edge always did.
+float SlonkCoverField(float4 cs, float Kappa)
+{
+	float e = SlonkInvSmooth(cs.x) + Kappa * max(cs.y - 2.326 * cs.z, 0.0) / 0.21;
+	return 0.43 + 0.21 * e;
+}

@@ -207,6 +207,9 @@ float3 SlonkWorldOrgMapTexel(float2 UV, Texture2D CTex, SamplerState CTexSampler
 	float texKm = SlonkDeckTexel(m, W, 1024.0) * Rkm;
 	#endif
 	[branch] if (m > 1.01 || OrgMisc.x <= 0.0) { return float3(0.5, 0.0, 0.5); }
+	// (18: the detail map as read here, for OrgDump: with slonk.Clouds.DetailDebug, the detail's raw octaves and the
+	// wind's speed.)
+	[branch] if (OrgMisc.y > 17.5 && OrgMisc.y < 18.5) { return DTex.SampleLevel(DTexSampler, UV, 0).rgb; }
 	// Short of where the layer thins out to the shell (the shell's band sees the layer as it was), nothing to work out:
 	// out past some 0.6 of the map from high up, half the map's texels. (But for the views of the ground, debug 3 and 4,
 	// which show it everywhere; 8 to 16 hold 0 there.)

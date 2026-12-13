@@ -41,7 +41,10 @@ PINS = [("Base", "float3"), ("Op", "float"), ("A", "float"), ("WS", "float"), ("
         ("Dbg", "float4"), ("DbgOn", "float"), ("DbgBright", "float"),
         ("Prev", "Texture2D"), ("FlowPrev", "Texture2D"), ("DriftT", "Texture2D"), ("AdvPrev", "float"), ("Blend", "float"),
         ("DAdv", "float3"), ("DSeed0", "float3"), ("DSeed1", "float3"),
-        ("Ground", "Texture2D"), ("GroundPrev", "Texture2D"), ("Adv", "float"), ("GroundOn", "float"), ("OpScale", "float")]
+        ("Ground", "Texture2D"), ("GroundPrev", "Texture2D"), ("Adv", "float"), ("GroundOn", "float"), ("OpScale", "float"),
+        ("CoverA", "float3"), ("CoverBias", "float3"), ("CoverShareH", "float3"), ("CoverShareS", "float3"), ("CoverDetail", "float3")]
+# The node includes the cover's cascade (unreal/Shaders/CloudCover.ush: SlonkCoverAt), shared with the clouds in depth.
+INCLUDES = ["/Slonk/CloudCover.ush"]
 
 # The WeatherUV node's code (its inputs D, Drift, Adv): the map's UV at a direction, carried back along its latitude
 # by the drift there for Adv radians of the wind's travel (what is here now was there when the map was made).
@@ -120,7 +123,13 @@ float len = lerp(0.08, 0.32, sp);
 #endif
 // The detail drifts with the clouds in two phases, each carried round its latitude by the drift for DAdv.x (DAdv.y)
 // radians of the wind's travel and born again at a fresh place in the volume (DSeed0, DSeed1) as it fades out, the
-// second weighed DAdv.z; summed to keep the detail's contrast through the crossfade (about its middle, 0.45).
+// second weighed DAdv.z; summed to keep the detail's contrast through the crossfade (about its middle, 0.45; each octave
+// about its own mean, as measured, where the cover's cascade is on: about 0.45, octave 1's sum rose some 0.035 midway
+// through a crossfade and the field some 0.07 with it).
+bool bCover = CoverA.x > 0.5;
+float m1 = bCover ? CoverDetail.x : 0.45, m2 = bCover ? CoverDetail.y : 0.45;
+// (The cirrus's noise reads the volume's R as octave 1 does, at another scale: the same mean.)
+float mc = bCover ? CoverDetail.x : 0.45;
 float d1 = 0.0, d2 = 0.0, ci = 0.0, wq = 0.0;
 [unroll] for (int ph = 0; ph < 2; ph++)
 {
@@ -140,19 +149,33 @@ float d1 = 0.0, d2 = 0.0, ci = 0.0, wq = 0.0;
             a3 += wk * SLONK_VOL((pq + tw * ((float)k * len * 3.0)) * 0.4 + 0.71, 0.4).r;
             ws += wk;
         }
-        d1 += wph * (a1 / ws - 0.45); d2 += wph * (a2 / ws - 0.45); ci += wph * (a3 / ws - 0.45);
+        d1 += wph * (a1 / ws - m1); d2 += wph * (a2 / ws - m2); ci += wph * (a3 / ws - mc);
         wq += wph * wph;
     }
 }
 float nq = rsqrt(max(wq, 1e-4));
-d1 = 0.45 + d1 * nq; d2 = 0.45 + d2 * nq; ci = 0.45 + ci * nq;
+d1 = m1 + d1 * nq; d2 = m2 + d2 * nq; ci = mc + ci * nq;
 // (Averaged along the wind the detail loses contrast: stretched back out.)
 float detail = saturate((d1 * 0.6 + d2 * 0.4 - 0.45) * 3.5 + 0.5);
-float clr = 1.0 - Cov;
-float mass = smoothstep(clr - 0.25, clr + 0.1, Map.r);
-float cell = smoothstep(clr - 0.1, clr + 0.1, Map.g);
-float field = mass * 0.75 + cell * 0.25 + (detail - 0.5) * 0.9 + Deck * 0.35;
-float cloudF = smoothstep(0.43, 0.64, field);
+// The cover's cascade (CloudCover.ush, slonk.Clouds.Cover; WorldClouds.ush's map draws the same): the share of the sky's
+// columns that are cloud, what the shell draws (its field and its detail) and the columns' spread folded in, so a gap
+// the weather leaves is clear and the small clouds in it show as their share; that share dimmed as far as CoverA.z,
+// the shell's fill, is under 1. Else the shell's own field, its opacity a smoothstep of it.
+float cloudF = 0.0;
+[branch] if (bCover)
+{
+    float4 cs = SlonkCoverAt(Map.r, Map.g, Map.b, saturate(Map.a) * WS, d1 * 0.6 + d2 * 0.4, sp, Deck, CoverA, CoverBias,
+        CoverShareH, CoverShareS, CoverDetail);
+    cloudF = CoverA.z < 0.999 ? pow(cs.x, 1.0 / max(CoverA.z, 0.05)) : cs.x;
+}
+else
+{
+    float clr = 1.0 - Cov;
+    float mass = smoothstep(clr - 0.25, clr + 0.1, Map.r);
+    float cell = smoothstep(clr - 0.1, clr + 0.1, Map.g);
+    float field = mass * 0.75 + cell * 0.25 + (detail - 0.5) * 0.9 + Deck * 0.35;
+    cloudF = smoothstep(0.43, 0.64, field);
+}
 float cir = saturate(Flow.a * smoothstep(0.42, 0.62, ci) * 0.55) * CirrusOn;
 float fsIn = saturate(FS);
 // (OpScale: up to 1 / 0.85 as a world's own clouds in depth take over, which are opaque where the shell is at its
@@ -214,7 +237,9 @@ PARAMS = [  # (name, kind, default)
     ("CirrusOn", "scalar", 1.0), ("DebugView", "scalar", 0.0), ("DebugBrightness", "scalar", 10.0), ("ShellFade", "scalar", 1.0),
     ("WeatherAdvect", "scalar", 0.0), ("WeatherAdvectPrev", "scalar", 0.0), ("WeatherBlend", "scalar", 1.0),
     ("DetailAdvect", "vec", (0.0, 0.0, 0.0)), ("DetailSeed0", "vec", (0.0, 0.0, 0.0)), ("DetailSeed1", "vec", (0.0, 0.0, 0.0)),
-    ("WeatherGroundOn", "scalar", 0.0), ("ShellOpacityScale", "scalar", 1.0)]
+    ("WeatherGroundOn", "scalar", 0.0), ("ShellOpacityScale", "scalar", 1.0),
+    ("CoverA", "vec", (0.0, 1.0, 1.0)), ("CoverBias", "vec", (0.535, 0.5, 1.0)), ("CoverShareH", "vec", (0.12, 1.0, 0.0)),
+    ("CoverShareS", "vec", (0.05, 1.0, 0.0)), ("CoverDetail", "vec", (0.535, 0.451, 0.088))]
 # Texture objects of the maps, each with the WeatherMap sampler's default texture and sampler type.
 TEXOBJ = ["WeatherMapPrev", "WeatherFlowPrev", "WeatherDrift", "WeatherGround", "WeatherGroundPrev"]
 # The detail's volume: the engine's own cloud noise (Perlin-Worley, tiling).
@@ -230,6 +255,7 @@ DESC = %(desc)r
 PINS = %(pins)r
 CODE = %(code)r
 PARAMS = %(params)r
+INCLUDES = %(includes)r
 VOLUME = %(volume)r
 TEXOBJ = %(texobj)r
 UV_CODE = %(uvcode)r
@@ -389,7 +415,7 @@ def run():
     cu = add("MaterialExpressionCustom", -1200, 2400)
     setp(cu, {"Inputs": [el("None") for _ in PINS]})
     setp(cu, {"Inputs": [el(n) for n, t in PINS], "Code": CODE, "OutputType": "CMOT_Float3", "Description": DESC,
-              "AdditionalOutputs": [{"outputName": "OutOpacity", "outputType": "CMOT_Float1"}]})
+              "AdditionalOutputs": [{"outputName": "OutOpacity", "outputType": "CMOT_Float1"}], "IncludeFilePaths": INCLUDES})
     wires = {"Base": (base, baseo), "Op": (opac, opaco), "A": (smp, "A"), "WS": (wstr, ""), "Dir": dirsrc, "T": (tm, ""),
              "Tint": (pnodes["StormTint"], ""), "Cover": (pnodes["StormCover"], ""), "Glow": (pnodes["StormGlow"], ""),
              "LColor": (pnodes["LightningColor"], ""), "LRate": (pnodes["LightningRate"], ""), "LBright": (pnodes["LightningBrightness"], ""),
@@ -401,7 +427,9 @@ def run():
              "AdvPrev": (pnodes["WeatherAdvectPrev"], ""), "Blend": (pnodes["WeatherBlend"], ""), "DAdv": (pnodes["DetailAdvect"], ""),
              "DSeed0": (pnodes["DetailSeed0"], ""), "DSeed1": (pnodes["DetailSeed1"], ""),
              "Ground": (pnodes["WeatherGround"], ""), "GroundPrev": (pnodes["WeatherGroundPrev"], ""), "Adv": (pnodes["WeatherAdvect"], ""),
-             "GroundOn": (pnodes["WeatherGroundOn"], ""), "OpScale": (pnodes["ShellOpacityScale"], "")}
+             "GroundOn": (pnodes["WeatherGroundOn"], ""), "OpScale": (pnodes["ShellOpacityScale"], ""),
+             "CoverA": (pnodes["CoverA"], ""), "CoverBias": (pnodes["CoverBias"], ""), "CoverShareH": (pnodes["CoverShareH"], ""),
+             "CoverShareS": (pnodes["CoverShareS"], ""), "CoverDetail": (pnodes["CoverDetail"], "")}
     for pin, src in wires.items():
         conn(src[0], src[1], cu, pin)
     T(MT + "connect_to_output", {"expression": cu, "output_name": "", "material_property": "MP_EmissiveColor"})
@@ -419,13 +447,16 @@ def hlsl(path):
     pins = [(n, t) for n, t in PINS if not t.startswith("Texture")]
     args = ", ".join(f"{t} {n}" for n, t in pins) + ", inout float OutOpacity"
     call = ", ".join({"float": "1", "float3": "float3(0,0,1)", "float4": "float4(1,1,1,1)"}[t] for n, t in pins)
-    open(path, "w").write(f"{globs}float3 SlonkStorm({args})\n{{\n{CODE}\n}}\n\nfloat4 PS() : SV_Target {{ float o = 0; return float4(SlonkStorm({call}, o), o); }}\n")
+    # (The node's includes, as the material compiler puts them before it: unreal/Shaders.)
+    shaders = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "unreal", "Shaders")
+    inc = "".join(open(os.path.join(shaders, i.split("/")[-1]), encoding="utf-8").read() + "\n" for i in INCLUDES)
+    open(path, "w").write(f"{inc}{globs}float3 SlonkStorm({args})\n{{\n{CODE}\n}}\n\nfloat4 PS() : SV_Target {{ float o = 0; return float4(SlonkStorm({call}, o), o); }}\n")
     print("wrote", path)
 
 
 def build():
     import mcp
-    script = SCRIPT % {"name": NAME, "desc": DESC, "pins": PINS, "code": CODE, "params": PARAMS, "volume": DETAIL_VOLUME, "texobj": TEXOBJ, "uvcode": UV_CODE}
+    script = SCRIPT % {"name": NAME, "desc": DESC, "pins": PINS, "code": CODE, "params": PARAMS, "volume": DETAIL_VOLUME, "texobj": TEXOBJ, "uvcode": UV_CODE, "includes": INCLUDES}
     r = mcp.tool("editor_toolset.toolsets.programmatic.ProgrammaticToolset", "execute_tool_script", {"script": script})
     print(json.dumps(r, default=str)[:3000])
 

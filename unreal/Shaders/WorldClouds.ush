@@ -3,8 +3,9 @@
 // as the cloud shell lays its clouds out (M_PlanetClouds' storm node, cloud_storms.py's CODE), so seen from above the
 // layer is the shell, and takes over from it high up and out most of the way to the horizon. Needs Giant.ush and
 // GiantDecks.ush (the deck map's projection, SlonkDeckUV and SlonkDeckDir; SlonkDeckShape; SlonkDeckNoise;
-// SlonkGiantMapAtLevel), then CloudOrg.ush (the organisation, and the columns' puffs, SlonkDeckPuffsRaw), included before
-// it in every material that includes it (world_clouds_material.py's INCLUDES).
+// SlonkGiantMapAtLevel), then CloudOrg.ush (the organisation, and the columns' puffs, SlonkDeckPuffsRaw) and
+// CloudCover.ush (the cover's cascade, slonk.Clouds.Cover), included before it in every material that includes it
+// (world_clouds_material.py's INCLUDES).
 //
 // The shell's field at each place (the map's masses and cells, its detail averaged along the wind, the cirrus) is drawn
 // first into a map round the camera every other frame (M_WorldCloudMap: the cloud map), so the march reads it in one
@@ -26,8 +27,14 @@ float4 SlonkWorldFieldAt(float3 n, float2 gx, float2 gy, float3 gpx, float3 gpy,
 	Texture2D DriftT, SamplerState DriftS, Texture2D Ground, SamplerState GroundS, Texture2D GroundPrev,
 	SamplerState GroundPrevS, Texture3D Vol, SamplerState VolS, float Adv, float AdvPrev, float Blend, float GroundOn,
 	float WS, float Cov, float Deck, float DScale, float3 DAdv, float3 DSeed0, float3 DSeed1, bool bDetail, float2 DIn,
-	out float Detail, out float CiNoise)
+	float3 CoverA, float3 CoverBias, float3 CoverShareH, float3 CoverShareS, float3 CoverDetail,
+	out float Detail, out float CiNoise, out float3 RawD)
 {
+	// (The cover's cascade, CloudCover.ush, where CoverA.x: the field as it encodes the cover; else the shell's old one.)
+	bool bCover = CoverA.x > 0.5;
+	// (RawD: the detail's two octaves as summed over the phases, before its stretch, and the wind's speed; for
+	// slonk.Clouds.DetailDebug, which measures them.)
+	RawD = float3(0.45, 0.45, 0.0);
 	float2 uv0 = float2(atan2(n.y, n.x) / 6.28318530718 + 0.5, acos(clamp(n.z, -1.0, 1.0)) / 3.14159265359);
 	float4 drs = DriftT.SampleLevel(DriftS, float2(0.5, uv0.y), 0);
 	float drift = ((drs.r * 65280.0 + drs.g * 255.0) / 65535.0 - 0.5) * 8.0;
@@ -89,6 +96,11 @@ float4 SlonkWorldFieldAt(float3 n, float2 gx, float2 gy, float3 gpx, float3 gpy,
 	[branch] if (bDetail)
 	{
 	float d1 = 0.0, d2 = 0.0, wq = 0.0;
+	// (Each octave summed about its own mean, as measured, where the cascade is on: about 0.45, octave 1's sum rose some
+	// 0.035 midway through a crossfade and the field some 0.07 with it.)
+	float m1 = bCover ? CoverDetail.x : 0.45, m2 = bCover ? CoverDetail.y : 0.45;
+	// (The cirrus's noise reads the volume's R as octave 1 does, at another scale: the same mean.)
+	float mc = bCover ? CoverDetail.x : 0.45;
 	ci = 0.0;
 	[unroll] for (int ph = 0; ph < 2; ph++)
 	{
@@ -108,20 +120,28 @@ float4 SlonkWorldFieldAt(float3 n, float2 gx, float2 gy, float3 gpx, float3 gpy,
 				a3 += wk * Vol.SampleGrad(VolS, (pq + tw * ((float)k * len * 3.0)) * 0.4 + 0.71, gpx * 0.4, gpy * 0.4).r;
 				ws += wk;
 			}
-			d1 += wph * (a1 / ws - 0.45); d2 += wph * (a2 / ws - 0.45); ci += wph * (a3 / ws - 0.45);
+			d1 += wph * (a1 / ws - m1); d2 += wph * (a2 / ws - m2); ci += wph * (a3 / ws - mc);
 			wq += wph * wph;
 		}
 	}
 	float nq = rsqrt(max(wq, 1e-4));
-	d1 = 0.45 + d1 * nq; d2 = 0.45 + d2 * nq; ci = 0.45 + ci * nq;
-	detail = saturate((d1 * 0.6 + d2 * 0.4 - 0.45) * 3.5 + 0.5);
+	d1 = m1 + d1 * nq; d2 = m2 + d2 * nq; ci = mc + ci * nq;
+	RawD = float3(d1, d2, saturate(Fw.b * 1.6));
+	// (Unclipped, so the cover can take the detail back out of it: its readers clip it, SlonkWorldCloudsAt among them.)
+	detail = (d1 * 0.6 + d2 * 0.4 - 0.45) * 3.5 + 0.5;
 	}
 	Detail = detail;
 	CiNoise = ci;
 	float clr = 1.0 - Cov;
 	float mass = smoothstep(clr - 0.25, clr + 0.1, M.r);
 	float cell = smoothstep(clr - 0.1, clr + 0.1, M.g);
-	float field = mass * 0.75 + cell * 0.25 + (detail - 0.5) * 0.9 + Deck * 0.35;
+	float field = mass * 0.75 + cell * 0.25 + (saturate(detail) - 0.5) * 0.9 + Deck * 0.35;
+	[branch] if (bCover && !bDetail)
+	{
+		float4 cs = SlonkCoverAt(M.r, M.g, M.b, saturate(M.a) * WS, (detail - 0.5) / 3.5 + 0.45, saturate(Fw.b * 1.6), Deck, CoverA,
+			CoverBias, CoverShareH, CoverShareS, CoverDetail);
+		field = SlonkCoverField(cs, CoverBias.z);
+	}
 	float cir = saturate(Fw.a * smoothstep(0.42, 0.62, ci) * 0.55);
 	return float4(field, cir, M.b, saturate(M.a) * WS);
 }
@@ -137,7 +157,7 @@ float3 SlonkWorldCloudMapTexel(float2 UV, Texture2D DTex, SamplerState DTexSampl
 	SamplerState DriftSampler, Texture2D Ground, SamplerState GroundSampler, Texture2D GroundPrev,
 	SamplerState GroundPrevSampler, Texture3D Vol, SamplerState VolSampler, float Adv, float AdvPrev, float Blend,
 	float GroundOn, float WS, float Cov, float Deck, float DScale, float W, float Pass, float3 DAdv, float3 DSeed0, float3 DSeed1,
-	float3 N0, float3 E1, float3 E2)
+	float3 N0, float3 E1, float3 E2, float3 CoverA, float3 CoverBias, float3 CoverShareH, float3 CoverShareS, float3 CoverDetail)
 {
 	float3 d = SlonkDeckDir(UV, N0, E1, E2, W);
 	#if PIXELSHADER
@@ -150,14 +170,20 @@ float3 SlonkWorldCloudMapTexel(float2 UV, Texture2D DTex, SamplerState DTexSampl
 	float3 gpx = float3(0, 0, 0), gpy = float3(0, 0, 0);
 	#endif
 	bool bDetail = Pass > 0.5;
+	// (Pass 2, slonk.Clouds.DetailDebug: the detail map holds one phase's detail as it is, before its stretch (its two
+	// octaves) and the wind's speed, to measure their spread.)
+	bool bRawDbg = Pass > 1.5;
+	float3 dadv = bRawDbg ? float3(DAdv.xy, 0.0) : DAdv;
 	// (Only the disc the layer reads, the map's corners never: a few texels' margin for the bilinear reads at its edge.
 	// After the derivatives, so a quad across the cut still has them.)
 	[branch] if (length(UV - 0.5) * 2.0 > 1.01) { return bDetail ? float3(0.5, 0.45, 0.0) : float3(0.0, 0.0, 0.0); }
 	float2 din = bDetail ? float2(0.5, 0.45) : DTex.SampleLevel(DTexSampler, UV, 0).rg;
 	float detail = 0.5, ci = 0.45;
+	float3 rawD;
 	float4 f = SlonkWorldFieldAt(d, gx, gy, gpx, gpy, Map, MapSampler, Prev, PrevSampler, Flow, FlowSampler, FlowPrev, FlowPrevSampler,
 		Drift, DriftSampler, Ground, GroundSampler, GroundPrev, GroundPrevSampler, Vol, VolSampler, Adv, AdvPrev, Blend, GroundOn,
-		WS, Cov, Deck, DScale, DAdv, DSeed0, DSeed1, bDetail, din, detail, ci);
+		WS, Cov, Deck, DScale, dadv, DSeed0, DSeed1, bDetail, din, CoverA, CoverBias, CoverShareH, CoverShareS, CoverDetail, detail, ci, rawD);
+	[branch] if (bRawDbg) { return rawD; }
 	return bDetail ? float3(detail, ci, f.w) : f.xyz;
 }
 
@@ -283,6 +309,7 @@ float SlonkWorldCloudsMayBe(float3 P, Texture2D CMap, SamplerState CMapSampler, 
 	float3 cm = CMap.SampleLevel(CMapSampler, cuv, 0).rgb;
 	// (The detail map carried on from its own drawing, a frame before or after the cloud map's: DCarry.)
 	float3 dm = DMap.SampleLevel(DMapSampler, SlonkDeckUV(SlonkWorldCarried(d, drift, DCarry), N0, E1, E2, W), 0).rgb;
+	dm.x = saturate(dm.x);
 	float storm = dm.z;
 	float e = (cm.x - 0.43) / 0.21;
 	float sc = saturate(Zc / max(Zt - Zb, 1.0));
@@ -364,6 +391,7 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	// the shell's detail (its R).
 	// (The detail map carried on from its own drawing, a frame before or after the cloud map's: DCarry.)
 	float3 dm = DMap.SampleLevel(DMapSampler, SlonkDeckUV(SlonkWorldCarried(d, drift, DCarry), N0, E1, E2, W), 0).rgb;
+	dm.x = saturate(dm.x);
 	float storm = saturate(dm.z);
 	// What may be here (as SlonkWorldCloudsMayBe bounds it), before the costly reads: the column's heaps and decks under the
 	// highest tops they can have, a storm's towers and veil, an anvil (where the storms over the map's mip 3 spread one:
@@ -396,6 +424,11 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	// (The column's own puff, for its shape and its heights' texture: n0 itself, unless the organisation has n0 say which
 	// columns are cloud (its rank carried through the pattern), when the puffs still roughen the tops it gives them.)
 	float n0h = 0.5;
+	// (Which columns are cloud goes by their ranks, uniform: the column's own puff's, uC, and as the organisation has it,
+	// uCol; a column is cloud where its rank stands over 1 - c, so the share of the columns that are cloud is c itself,
+	// the shell's opacity there. By the puff's value, which is not uniform, a shell's 0.3 had some 12% of the columns, its
+	// 0.7 some 90%. The value itself, n0 and n0h, still shapes the heaps' lumps, tops, domes and towers.)
+	float uC = 0.5, uCol = 0.5;
 	float2 n = float2(0.5, 0.5);
 	bool needN0 = inLow || inSt || inVeil || inAnv;
 	// (The column's top, worked out for a view sample: how deep in the cloud the sample is, which its light's colour
@@ -407,13 +440,13 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	bool bOrg = Org.x > 0.0;
 	float3 om = float3(0.5, 0.0, 0.5);
 	float wE = 0.0, closedW = 0.0, uR = 0.5;
-	// (Read only where it can act, or a debug view shows it; and in the debug views whose map holds the ground or the
-	// regimes' factors, 3, 4 and 8 to 16, not as a pattern: the clouds they colour stay as they are.)
+	// (Read only where it can act, or a debug view shows it; and in the debug views whose map holds the ground, the
+	// regimes' factors or the detail, 3, 4, 8 to 16 and 18, not as a pattern: the clouds they colour stay as they are.)
 	float gate = Org.y * (1.0 - smoothstep(0.4, 0.6, runF));
 	[branch] if (bOrg && needN0 && (gate > 0.0 || OrgShape.z > 1.5))
 	{
 		om = OMap.SampleLevel(OMapSampler, cuv, 0).rgb;
-		bool bOrgData = !(OrgShape.z > 2.5 && OrgShape.z < 4.5) && !(OrgShape.z > 7.5 && OrgShape.z < 16.5);
+		bool bOrgData = !(OrgShape.z > 2.5 && OrgShape.z < 4.5) && !(OrgShape.z > 7.5 && OrgShape.z < 16.5) && !(OrgShape.z > 17.5 && OrgShape.z < 18.5);
 		wE = bOrgData ? om.g * gate : 0.0;
 		closedW = bOrgData ? saturate(2.0 * om.b - 1.0) * gate : 0.0;
 	}
@@ -453,14 +486,16 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 		[branch] if (needN0)
 		{
 			bool b1 = wt >= 0.5;
-			[branch] if (bOrg)
+			float x0 = SlonkDeckPuffsRaw(Vol, VolSampler, q0, -drift * (b1 ? DAdv.y : DAdv.x), (b1 ? DSeed1 : DSeed0) * 3.7);
+			n0h = saturate(x0);
+			uC = SlonkPuffRank(x0);
+			uCol = uC;
+			[branch] if (bOrg && wE > 0.005)
 			{
-				float x0 = SlonkDeckPuffsRaw(Vol, VolSampler, q0, -drift * (b1 ? DAdv.y : DAdv.x), (b1 ? DSeed1 : DSeed0) * 3.7);
-				n0h = saturate(x0);
-				[branch] if (wE > 0.005) { n0 = saturate(SlonkPuffQuantile(SlonkEqBlend(SlonkPuffRank(x0), om.r, wE))); }
-				else { n0 = n0h; }
+				uCol = SlonkEqBlend(uC, om.r, wE);
+				n0 = saturate(SlonkPuffQuantile(uCol));
 			}
-			else { n0 = SlonkDeckPuffs(Vol, VolSampler, q0, -drift * (b1 ? DAdv.y : DAdv.x), (b1 ? DSeed1 : DSeed0) * 3.7); n0h = n0; }
+			else { n0 = n0h; }
 			n.x = n0h;
 		}
 	}
@@ -481,9 +516,12 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 			r1 = bP1 ? r1 : r0;
 			float x0 = SlonkPuffCross(r0, r1, wt, bP0 && bP1 ? kc : 1.0);
 			n0h = saturate(x0);
+			uC = SlonkPuffRank(x0);
+			uCol = uC;
 			[branch] if (bOrg && wE > 0.005)
 			{
-				uR = SlonkEqBlend(SlonkPuffRank(x0), om.r, wE);
+				uR = SlonkEqBlend(uC, om.r, wE);
+				uCol = uR;
 				n0 = saturate(SlonkPuffQuantile(uR));
 			}
 			else { n0 = n0h; }
@@ -491,10 +529,11 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 		n = float2(n0h, 0.5);
 		// (The heights halfway between the organised column's and its own puff's.)
 		float n0m = 0.5 * (n0 + n0h);
-		// The column's own top, from its puff: its heap's, its deck's at the most its depth's noise raises it, its dome's.
-		float kTop = saturate((n0 - (1.0 - c)) / max(c, 0.15));
-		float kTopH = saturate((n0m - (1.0 - c)) / max(c, 0.15));
-		float hCuTop = kTop > 0.0 ? sc * (0.18 + 0.82 * saturate(0.25 + 0.6 * e)) * (0.35 + 0.65 * sqrt(kTopH)) * (1.0 - 0.3 * rimC * closedW) : 0.0;
+		// The column's own top: whether it is cloud and how far over the threshold, by its rank; its heap's, its deck's at the
+		// most its depth's noise raises it, its dome's.
+		float kTopH = saturate((0.5 * (uCol + uC) - (1.0 - c)) / max(c, 0.15));
+		// (A heap stands wherever the columns' ramp across the threshold has it: as below.)
+		float hCuTop = uCol > 1.0 - c - 0.5 * max(min(0.3, 2.0 * min(c, 1.0 - c)), 1.0e-3) ? sc * (0.18 + 0.82 * saturate(0.25 + 0.6 * e)) * (0.35 + 0.65 * sqrt(kTopH)) * (1.0 - 0.3 * rimC * closedW) : 0.0;
 		// (A closed cell's deck thinner and denser, flatter, without domes: SlonkWorldCloudsMayBe's bounds hold.)
 		float hShTop = (sc * (0.3 + 0.5 * saturate(e - 0.6)) * (1.0 + 0.45 * (0.7 * (dm.x - 0.5) + 0.6 * (1.0 - 0.3 * closedW) * (n0m - 0.5)))
 			+ 0.02 * sc) * lerp(1.0, Org.z * (1.0 - 0.3 * rimC), closedW);
@@ -537,21 +576,28 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 			}
 		}
 	}
-	// Heaped: cumulus, in the share of the sky the shell covers (the columns whose puffs stand over 1 - c), their tops the
+	// Heaped: cumulus, in the share of the sky the shell covers (the columns whose ranks stand over 1 - c), their tops the
 	// higher the further into the field (fair-weather heaps at its edges, towering ones deep in a mass) and the further
-	// into its column's puff, their edges thinning out (a hard edge the cloud renderer's reduced resolution draws in steps).
-	// (Which columns: the organised n0; how high: halfway to the column's own puff, n0h.)
+	// over the threshold their column stands, their edges thinning out (a hard edge the cloud renderer's reduced resolution
+	// draws in steps). (Which columns: the organised rank uCol; how high: halfway to the column's own, uC.)
 	float n0m = 0.5 * (n0 + n0h);
-	float k = saturate((n0 - (1.0 - c)) / max(c, 0.15));
-	float hCu = sc * (0.18 + 0.82 * saturate(0.25 + 0.6 * e)) * (0.35 + 0.65 * sqrt(saturate((n0m - (1.0 - c)) / max(c, 0.15))))
+	float k = saturate((uCol - (1.0 - c)) / max(c, 0.15));
+	// (Which columns, and how much of each: a ramp across the threshold as wide as the cover leaves room for, to 0.3, so
+	// the share of the columns that are cloud is c itself and a whole cover solid; k, from the threshold up, only sets
+	// how high and lumpy each heap stands. From the threshold up alone, now that the columns go by rank, a fifth of a
+	// whole heaped mass's columns were thinned, and it showed the sea through in flecks beside an opaque shell.)
+	float we = max(min(0.3, 2.0 * min(c, 1.0 - c)), 1.0e-3);
+	float kd = saturate((uCol - (1.0 - c)) / we + 0.5);
+	float hCu = sc * (0.18 + 0.82 * saturate(0.25 + 0.6 * e)) * (0.35 + 0.65 * sqrt(saturate((0.5 * (uCol + uC) - (1.0 - c)) / max(c, 0.15))))
 		* (1.0 - 0.3 * rimC * closedW);
 	float lump = saturate(n.x * 0.75 * Tune.y + 0.375 * (1.0 - Tune.y) + 0.25 * k);
-	float dCu = smoothstep(0.0, 0.2, k) * SlonkHeapShape(s, 0.0, hCu, lump, 0.5);
+	float dCu = kd * SlonkHeapShape(s, 0.0, hCu, lump, 0.5);
 	// A sheet: a deck where the shell is opaque, broken at its edges; stratus low, nimbostratus thick deep in a mass. Its
 	// top rises and falls with the shell's streaks and the columns' puffs (a km or so either way on an Earth) and billows
 	// where the puffs eat into it; where the field is strongest, convection pushes domes up out of it (as in a front's or
 	// a low's deck); and it thins where the field is weaker, so what is under it shows grey through.
-	float ps = smoothstep(0.35, 0.65, c + 0.35 * (n0 - 0.5));
+	// (Which columns of a sheet: as the heaps', the same ramp.)
+	float ps = kd;
 	// (In a marine deck's closed cells (CloudOrg.ush): thinner and as much denser, so as opaque; flatter, no domes; its
 	// cells' rims thinned and their middles that much thicker, so the deck holds its mean.)
 	// (Each cell's deck a little higher in its middle than at its rims: domed, as they are.)
@@ -689,6 +735,6 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	[branch] if (OrgShape.z > 0.5 && OrgShape.z < 1.5) { return float3(closedW, wE, 0.15); }
 	[branch] if (OrgShape.z > 1.5 && OrgShape.z < 2.5) { return om.rrr; }
 	[branch] if (OrgShape.z > 3.5 && OrgShape.z < 4.5) { return om; }
-	[branch] if (OrgShape.z > 16.5) { return float3(closedW, rimC, om.r); }
+	[branch] if (OrgShape.z > 16.5 && OrgShape.z < 17.5) { return float3(closedW, rimC, om.r); }
 	return alb / max(1.0, max(alb.r, max(alb.g, alb.b)));
 }

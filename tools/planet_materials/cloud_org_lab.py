@@ -372,6 +372,29 @@ def main():
         worst = max(abs(cov(N, c) - cov(m0, c)) for c in covers)
         print(f"cover kept through the crossfade of two phases, wt {wt:.2f}: worst |difference| {worst:.4f}")
         ok &= worst < 0.01
+    # (b4) The layer's columns by rank (WorldClouds.ush: cloud where the rank stands over 1 - c): the share of columns that
+    # are cloud is the shell's cover c itself, plain, through the crossfade and through each pattern. (By the puff's
+    # value, n0 > 1 - c, a shell's 0.3 had some 12% of the columns: logged beside.)
+    Uk, Qt = shader_table("SLONK_PUFF_U"), shader_table("SLONK_PUFF_Q")
+    rank = lambda x: np.interp(x, Qt, Uk)
+    opened, _ = poisson_ratio(p / 63.0, salt=2)
+    st = streets(p, np.tile(north, (len(p), 1)), 6.0)
+    # (Plain: a puff with a Gaussian's tails ranked through a table of its own quantiles at the shader's ranks, as the
+    # game's is measured: the table's straight pieces are what is checked.)
+    g0 = gaussian_noise(p, 5.0, 3)
+    Fg, _ = knot_table(g0, Uk)
+    cases = [("plain", Fg(g0))]
+    for wt in (0.25, 0.5):
+        kc = max(math.sqrt(wt * wt + (1 - wt) ** 2), 0.5)
+        cases.append((f"crossfade {wt:.2f}", rank(0.514 + ((1 - wt) * m0 + wt * m1 - 0.514) / kc)))
+    for name, U in (("closed", 1.0 - cells), ("open", opened), ("streets", st)):
+        cases.append((f"{name} at 0.7", eq_blend(rank(m0), U, 0.7)))
+    for name, u in cases:
+        worst = max(abs(np.mean(u > 1 - c) - c) for c in covers)
+        print(f"columns by rank, {name}: share of columns cloud off c by {worst:.4f} at worst")
+        # (Through a pattern the share any one square's cells happen to cover strays more, as in (b).)
+        ok &= worst < (0.01 if " at " in name else 0.005)
+    print("columns by the puff's value (before): share at c " + ", ".join(f"{c:.1f}: {np.mean(m0 > 1 - c):.3f}" for c in (0.1, 0.3, 0.5, 0.7, 0.9)))
 
     # (c, d) Cover masks of 400 km squares, 1 km a pixel, beside the puffs alone.
     p, east, north = patch(n=400)
