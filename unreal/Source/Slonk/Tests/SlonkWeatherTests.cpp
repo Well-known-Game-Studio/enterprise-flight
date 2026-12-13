@@ -928,6 +928,17 @@ bool FSlonkWeatherMovesTest::RunTest(const FString& Parameters)
 	FPlanetWeatherSpec Locked = Spec; Locked.Circulation = SlonkWeather::Circulate(LockIn);
 	TestTrue(TEXT("a giant's bands drift each its own way; a locked world's clouds stand under its star"), Flips >= 6 && SlonkWeather::DriftAt(Locked, 0.3f) == 0.f && Locked.Circulation.WindRate > 0.f);
 	const FVector D = FVector(0.3, 0.5, 0.6).GetSafeNormal();
+	// A slow spinner's one cell: its deck superrotates, its cloud top lapping a Venus-sized world in some 4 to 5 days
+	// (Venus's, near 100 m/s) at its equator and as fast in angle toward its poles.
+	{
+		FCirculationInput SlowIn = EarthAir(); SlowIn.RadiusKm = 6051.0; SlowIn.SpinDegPerSec = -360.0 / (243.0 * 86400.0);
+		FPlanetWeatherSpec Slow = Spec; Slow.Circulation = SlonkWeather::Circulate(SlowIn);
+		const double Eq = SlonkWeather::DriftAt(Slow, 0.f) * Slow.Circulation.WindRate, Mid = SlonkWeather::DriftAt(Slow, FMath::DegreesToRadians(50.f)) * Slow.Circulation.WindRate;
+		const double LapDays = Eq != 0.0 ? UE_DOUBLE_TWO_PI / FMath::Abs(Eq) / 86400.0 : 1.0e9;
+		AddInfo(FString::Printf(TEXT("a Venus's one cell: %d cell(s), its deck lapping the world in %.1f days at the equator (%.0f m/s), %.1f at 50 degrees"),
+			Slow.Circulation.Cells, LapDays, FMath::Abs(Eq) * 6.051e6, Mid != 0.0 ? UE_DOUBLE_TWO_PI / FMath::Abs(Mid) / 86400.0 : 1.0e9));
+		TestTrue(TEXT("a slow spinner's deck laps it in 4 to 5 days"), Slow.Circulation.Cells == 1 && LapDays > 4.0 && LapDays < 5.0 && FMath::Abs(Mid / Eq - 1.0) < 0.05);
+	}
 	const FVector There = SlonkWeather::Drifted(Spec, D, 0.05f), Back = SlonkWeather::Drifted(Spec, There, -0.05f);
 	TestTrue(TEXT("carried and carried back is where it was, along its latitude"), Back.Equals(D, 1e-5) && FMath::IsNearlyEqual(There.Z, D.Z, 1e-5) && !There.Equals(D, 1e-3));
 	TArray<FColor> DImg;

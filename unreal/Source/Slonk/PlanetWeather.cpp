@@ -253,7 +253,11 @@ float SlonkWeather::DriftAt(const FPlanetWeatherSpec& Spec, float LatitudeRad)
 	const float Lat = FMath::Clamp(LatitudeRad, -UE_HALF_PI, UE_HALF_PI);
 	// The cells' wind at longitude 0, where east is +Y.
 	const float U = (float)SlonkWeather::WindAt(Spec, TArray<FWeatherStorm>(), FVector(FMath::Cos(Lat), 0.f, FMath::Sin(Lat))).Y;
-	return FMath::Clamp(0.5f * U / FMath::Max(FMath::Cos(Lat), 0.12f), -3.5f, 3.5f);
+	// The patterns drift at half the wind; but one cell's deck superrotates far faster than the air beneath it (a Venus's
+	// cloud top laps the world in some 4.5 days, near 100 m/s, its ground's air about 1 m/s): there the deck drifts at
+	// 2.33 times the cells' wind, its rate left as it is for the air under it (the showers', the gusts').
+	const float K = Spec.Zonal <= 0.f && C.Cells == 1 ? 2.33f : 0.5f;
+	return FMath::Clamp(K * U / FMath::Max(FMath::Cos(Lat), 0.12f), -3.5f, 3.5f);
 }
 
 FVector SlonkWeather::Drifted(const FPlanetWeatherSpec& Spec, const FVector& Dir, float Advect)
