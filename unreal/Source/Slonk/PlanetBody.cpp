@@ -898,6 +898,7 @@ void APlanetBody::ResolveStyleFromArchetype()
 	// The layer was placed from sea level, but on a world with relief most land stands a kilometre or more above
 	// it, so over the plateaus people fly across and land on the cloud base sat on the ground. Lift the layer by
 	// the typical land height, read once from the height field at a coarse wavelength (a hundred-odd samples).
+	CloudBaseLiftKm = 0.f;
 	if (Style.CloudThicknessKm > 0.f && Style.ReliefFraction > 0.f && Style.BandStrength < 0.5f
 		&& Type != EPlanetArchetype::GasGiant && Type != EPlanetArchetype::IceGiant)
 	{
@@ -919,6 +920,7 @@ void APlanetBody::ResolveStyleFromArchetype()
 			Land.Sort();
 			const float LandKm = (float)FMath::Clamp(Land[(Land.Num() * 2) / 3] / 1.0e5, 0.0, 6.0);
 			Style.CloudBaseKm += LandKm;
+			CloudBaseLiftKm = LandKm;
 			Style.CloudHeightFraction = (Style.CloudBaseKm + Style.CloudThicknessKm) / FMath::Max(RadiusKm, 1.f);
 			UE_LOG(LogTemp, Log, TEXT("%s: cloud base lifted %.1f km over the land (median %.1f km, peaks %.1f km) to %.1f km"), *GetDisplayName(), LandKm, Land[Land.Num() / 2] / 1.0e5, Land.Last() / 1.0e5, Style.CloudBaseKm);
 		}
@@ -2701,9 +2703,11 @@ void APlanetBody::UpdateWorldClouds()
 			const FVector SunNow = Frame.InverseTransformVectorNoScale(CachedStarDirection);
 			const FVector SunThen = (bWeatherRequested && !IsTidallyLocked()) ? SunNow.RotateAngleAxis(Lag, FVector::ZAxisVector) : SunNow;
 			O->SetVectorParameterValue(TEXT("OrgSun"), FLinearColor((float)SunThen.X, (float)SunThen.Y, (float)SunThen.Z, 0.f));
-			const float BaseKm = FMath::Max(Style.CloudBaseKm, 0.f) + 0.3f;
-			// (The style's cloud base, over the sea, is the layer's bottom, some twice a marine boundary layer's depth on an
-			// Earth: so a closed cell's lattice of 16 times it and 0.3 km cuts cells some 21 to 33 km across there, some 27
+			// (From the cloud base the style rolled, at sea level: the lift over the land, which raises the whole layer,
+			// would size a marine deck's cells by the uplands' height.)
+			const float BaseKm = FMath::Max(Style.CloudBaseKm - CloudBaseLiftKm, 0.f) + 0.3f;
+			// (The style's cloud base as rolled, before its lift over the land, is the layer's bottom at sea level, some twice
+			// a marine boundary layer's depth on an Earth: so a closed cell's lattice of 16 times it and 0.3 km cuts cells some 21 to 33 km across there, some 27
 			// times the boundary layer's depth (the lattice some 37), near the 30 to 40 satellites find; open cells stand
 			// in deeper layers, a cold outbreak's, 1.7 times.)
 			const float CellKm = CVarCloudsOrgCellKm.GetValueOnGameThread() > 0.f ? CVarCloudsOrgCellKm.GetValueOnGameThread() : FMath::Clamp(16.f * BaseKm, 20.f, 60.f);

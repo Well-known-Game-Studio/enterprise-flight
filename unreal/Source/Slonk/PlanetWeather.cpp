@@ -1028,7 +1028,7 @@ void SlonkWeather::DebugImage(EWeatherView V, EStormKind Storms, int32 W, int32 
 			case EWeatherView::Cover:
 				C = FMath::Lerp(Dark, FLinearColor::White, bCascade
 					? CloudCoverOf(M.R / 255.f, M.G / 255.f, M.B / 255.f, M.A / 255.f, Deck, *Cascade, bFlow ? FMath::Min(Flow[I].B / 255.f * 1.6f, 1.f) : 0.5f)
-					: CoverOf(M.R / 255.f, M.G / 255.f, Coverage, 0.f, 1.f));
+					: CoverOf(M.R / 255.f, M.G / 255.f, Coverage, Deck, 1.f));
 				break;
 			case EWeatherView::Masses: C = FMath::Lerp(Dark, FLinearColor::White, M.R / 255.f); break;
 			case EWeatherView::Cells: C = FMath::Lerp(Dark, FLinearColor::White, M.G / 255.f); break;
@@ -1454,14 +1454,13 @@ FVector SlonkWeather::OrgRegimes(const FOrgPlace& P)
 	const float MidLat = P.bLatitudes ? S(0.42f, 0.68f, AbsLat) * (1.f - S(1.13f, 1.31f, AbsLat)) : 0.5f;
 	const float Equatorward = P.bLatitudes ? S(-0.1f, 0.5f, P.TowardEquator) : 0.f;
 	const float Colder = S(0.02f, 0.1f, Warm - WarmUp);
-	const float ColdOff = FMath::Max(S(0.5f, 0.9f, LandUp), Colder);
 	const float ColdAdv = FMath::Max(Equatorward * MidLat, Colder);
 	const float Heat = S(0.1f, 0.45f, P.SunUp) * S(0.03f, 0.15f, Warm);
 	const float Deckish = S(0.2f, 0.4f, P.Type);
 	const float Quiet = 0.6f * CoolW * (1.f - S(0.75f, 1.3f, E)) * (1.f - S(0.08f, 0.3f, P.Cirrus));
 	const float RC = FMath::Min(FMath::Min(Calm, Sea), FMath::Min(FMath::Min(Deckish, S(0.55f, 0.8f, C)), FMath::Max(CoolSea, Quiet)));
 	const float RS = FMath::Min(FMath::Min(Calm, Heap), FMath::Min(Windy, FMath::Min(S(0.1f, 0.25f, C), 1.f - S(0.8f, 0.95f, C))))
-		* FMath::Max(Sea * ColdOff, Land * Heat);
+		* FMath::Max(Sea * Colder, Land * Heat);
 	const float RO = FMath::Min(FMath::Min(FMath::Min(Calm, Sea), FMath::Min(FMath::Min(Heap, MidLat), FMath::Min(S(0.2f, 0.35f, C), 1.f - S(0.9f, 0.995f, C)))),
 		S(0.15f, 0.5f, ColdAdv)) * (1.f - RS);
 	return FVector(S(0.f, 0.6f, RC), S(0.f, 0.6f, RO), S(0.f, 0.6f, RS));

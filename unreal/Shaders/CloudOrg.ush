@@ -262,12 +262,10 @@ float3 SlonkWorldOrgMapTexel(float2 UV, Texture2D CTex, SamplerState CTexSampler
 	bool bLat = abs(OrgMisc.z) > 0.5;
 	float midlat = bLat ? smoothstep(0.42, 0.68, abs(lat)) * (1.0 - smoothstep(1.13, 1.31, abs(lat))) : 0.5;
 	float equatorward = bLat ? smoothstep(-0.1, 0.5, -sign(d.z) * dot(tw, Nw)) : 0.0;
-	// (Cold air over the sea: fresh off a coast or over water warmer than it came from, where streets form; or deep in a
-	// cold sector, the wind from the pole, where the layer has deepened into open cells.)
-	// (The air colder than the water under it: off colder ground or ice upwind, or come over warmer water.)
+	// (Cold air over the sea: colder than the water under it, off colder ground or ice upwind or come over warmer water,
+	// where streets form in a wind (not any air off a coast, which may be warm, and stable over a cooler sea); or deep in
+	// a cold sector, the wind from the pole, where the layer has deepened into open cells.)
 	float colder = smoothstep(0.02, 0.1, warm - warmUp);
-	float coldOff = max(smoothstep(0.5, 0.9, landUp), colder);
-	// (Open cells' cold air: from the pole, or colder than the water; not any air off a coast, which may be warm.)
 	float coldAdv = max(equatorward * midlat, colder);
 	// (Heated land: sunlit, two hours back, and clear of snow and frost; Generate's cool test, for a sea's deck, would pass
 	// none of an Earth's land, whose ground is under a third of the way from freezing to boiling even at the equator.)
@@ -282,10 +280,10 @@ float3 SlonkWorldOrgMapTexel(float2 UV, Texture2D CTex, SamplerState CTexSampler
 	float deckish = smoothstep(0.2, 0.4, ty);
 	float quiet = 0.6 * coolW * (1.0 - smoothstep(0.75, 1.3, e)) * (1.0 - smoothstep(0.08, 0.3, cir));
 	float rC = min(min(calm, sea), min(min(deckish, smoothstep(0.55, 0.8, c)), max(coolSea, quiet)));
-	float rS = min(min(calm, heap), min(windy, min(smoothstep(0.1, 0.25, c), 1.0 - smoothstep(0.8, 0.95, c)))) * max(sea * coldOff, land * heat);
+	float rS = min(min(calm, heap), min(windy, min(smoothstep(0.1, 0.25, c), 1.0 - smoothstep(0.8, 0.95, c)))) * max(sea * colder, land * heat);
 	// (Open cells only in cold air coming over the sea, a gate as the others are: whole once the wind turns some 12
-	// degrees toward the equator in mid-latitudes, or where the water is warmer than the ground upwind by a tenth of the
-	// liquid's range. It reads the wind's direction and the warmth upwind, not how strong the outbreak is. As a lean,
+	// degrees toward the equator in mid-latitudes, or where the water is warmer than the ground upwind by some six
+	// hundredths of the liquid's range (some 6 degrees for water). It reads the wind's direction and the warmth upwind, not how strong the outbreak is. As a lean,
 	// with a broken heaped sky over most seas under the cover's cascade, they spread over every heaped sea.)
 	float rO = min(min(min(calm, sea), min(min(heap, midlat), min(smoothstep(0.2, 0.35, c), 1.0 - smoothstep(0.9, 0.995, c)))),
 		smoothstep(0.15, 0.5, coldAdv)) * (1.0 - rS);
@@ -318,7 +316,7 @@ float3 SlonkWorldOrgMapTexel(float2 UV, Texture2D CTex, SamplerState CTexSampler
 		[branch] if (c < 0.1) { return float3(0.0, 0.0, 0.0); }
 		return force < 8.5 ? float3(deckish, smoothstep(0.55, 0.8, c), max(coolSea, quiet)) : force < 9.5 ? float3(calm, sea, coolW)
 			: force < 10.5 ? float3(wC, wO, wS) : force < 11.5 ? float3(rC, rO, rS) : force < 12.5 ? float3(heap, midlat, coldAdv)
-			: force < 13.5 ? float3(windy, sea * coldOff, land * heat) : force < 14.5 ? float3(c, ty, sp)
+			: force < 13.5 ? float3(windy, sea * colder, land * heat) : force < 14.5 ? float3(c, ty, sp)
 			: force < 15.5 ? float3(saturate(e / 3.0), cir, storm)
 			: float3(equatorward, smoothstep(0.5, 0.9, landUp), smoothstep(0.02, 0.1, warm - warmUp));
 	}

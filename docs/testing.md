@@ -456,10 +456,12 @@ air: the engine's map. `slonk.Clouds.Ours` (1; 0 the engine's cloud material), `
 **The clouds' organisation.** Where the weather has the air for it, the columns of a world's clouds in depth organise as
 they do over an Earth's oceans: closed cells in a marine deck over a cool sea, open cells in heaped cold air over the sea
 (a gate as the others are, whole once the wind turns some 12 degrees toward the equator in mid-latitudes or where the
-water is a tenth of the liquid's range warmer than the ground upwind, air off ice or colder land; it reads the wind's
+water is some six hundredths of the liquid's range warmer than the ground upwind (some 6 degrees for water), air off ice,
+colder land or colder water; it reads the wind's
 direction and the warmth upwind, not how strong the outbreak is: as a lean, under the cover's cascade they spread over
 every broken heaped sea),
-and streets in a wind fresh off a cold coast or over sunlit land, clear of frost (`unreal/Shaders/CloudOrg.ush`). An
+and streets in a wind of air colder than the sea under it (off a cold coast or ice, not any coast) or over sunlit land,
+clear of frost (`unreal/Shaders/CloudOrg.ush`). An
 organisation map (M_WorldOrgMap, the cloud map's size and layout) is drawn with the cloud map and carried with it. Each
 regime is as strong as the least of its conditions, eased to whole where they hold 0.6 of the way:
 
@@ -515,8 +517,9 @@ under the cover's cascade, at a field's edges and over broken heaped fields (str
 style keeps a deck (an ocean world's) has its masses whole sheets with sharp edges, and so seldom open cells.
 
 The cells' lattice points are pushed about by the cloud volume's smooth noise, so the rims wander. Sizes come from the
-layer's depth (the style's cloud base plus 0.3 km: the layer's bottom over the sea, on an Earth 1.5 to 2.5 km, some twice
-its marine boundary layer's depth). A Poisson lattice cuts the sphere into cells 0.74 of its spacing, so:
+layer's depth (the style's cloud base as rolled, before its lift over the land, plus 0.3 km: the layer's bottom at sea
+level, on an Earth 1.5 to 2.5 km, some twice its marine boundary layer's depth; the lift, the uplands' height, raises the
+whole layer some 1.3 to 1.7 km on an Earth and sized the cells some 40 km and the open ones some 70 before). A Poisson lattice cuts the sphere into cells 0.74 of its spacing, so:
 
 - closed cells' lattice is 16 times the depth (20 to 60 km), the cells some 12 times it across: on an Earth 21 to 33 km,
   some 27 times its marine boundary layer's depth (the lattice some 37), near the 30 to 40 satellites find (the research

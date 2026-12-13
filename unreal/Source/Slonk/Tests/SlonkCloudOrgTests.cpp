@@ -126,7 +126,7 @@ bool FSlonkCloudOrgRegimesTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("Fewer open cells on a world with no latitudes' winds (%.3f)"), Locked), Locked < 0.95f * R.Y);
 		// Cold air is a gate: the same broken heaped sea with the wind from the equator and the water no warmer than the
 		// air's ground upwind has none; nor with warm land upwind (a summer coast's air over a cool sea); with the
-		// water a tenth of the liquid's range warmer than the ground upwind (air off ice or colder land), all of them.
+		// water a tenth of the liquid's range warmer than colder water upwind, or than colder land, all of them.
 		P = ColdSector();
 		P.TowardEquator = -1.f;
 		TestTrue(FString::Printf(TEXT("No open cells without cold air (%.3f)"), SlonkWeather::OrgRegimes(P).Y), SlonkWeather::OrgRegimes(P).Y < 0.01);
@@ -137,13 +137,21 @@ bool FSlonkCloudOrgRegimesTest::RunTest(const FString& Parameters)
 		P.LandUp = 0.f;
 		P.WarmUp = P.Warm - 0.1f;
 		P.WindSpeed = 0.2f;
-		TestTrue(FString::Printf(TEXT("Open cells over water warmer than the ground upwind (%.3f)"), SlonkWeather::OrgRegimes(P).Y), SlonkWeather::OrgRegimes(P).Y > 0.95);
+		TestTrue(FString::Printf(TEXT("Open cells over water warmer than the colder water upwind (%.3f)"), SlonkWeather::OrgRegimes(P).Y), SlonkWeather::OrgRegimes(P).Y > 0.95);
+		P.LandUp = 1.f;
+		TestTrue(FString::Printf(TEXT("Open cells in air off colder land (%.3f)"), SlonkWeather::OrgRegimes(P).Y), SlonkWeather::OrgRegimes(P).Y > 0.95);
 	}
-	// A strong wind fresh off a cold coast: streets, and the open cells give way to them.
+	// A strong wind fresh off a cold coast (the land upwind colder than the water): streets, and the open cells give way
+	// to them; off a warm coast (a summer coast's air over a cooler sea, stable), none.
 	{
 		SlonkWeather::FOrgPlace P = ColdSector();
 		P.WindSpeed = 0.8f;
 		P.LandUp = 1.f;
+		P.WarmUp = P.Warm - 0.1f;
+		SlonkWeather::FOrgPlace Warm = P;
+		Warm.TowardEquator = -1.f;
+		Warm.WarmUp = 0.6f;
+		TestTrue(FString::Printf(TEXT("No streets in a strong wind off a warm coast (%.3f)"), SlonkWeather::OrgRegimes(Warm).Z), SlonkWeather::OrgRegimes(Warm).Z < 0.01);
 		const FVector R = SlonkWeather::OrgRegimes(P);
 		InRange(R, TEXT("Off a cold coast"));
 		TestTrue(FString::Printf(TEXT("A strong wind off a cold coast has streets (%.3f)"), R.Z), R.Z > 0.95);
