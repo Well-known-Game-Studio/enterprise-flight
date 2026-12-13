@@ -171,7 +171,9 @@ static TAutoConsoleVariable<float> CVarCloudsOrgRim(TEXT("slonk.Clouds.OrgRim"),
 static TAutoConsoleVariable<float> CVarCloudsOrgRimWidth(TEXT("slonk.Clouds.OrgRimWidth"), 0.25f,
 	TEXT("How wide a closed cell's rims are, as the rank they reach to (the rank some 5 times the distance from the rim in the cells' lattice: 0.25 some a 20th of it either side)"));
 static TAutoConsoleVariable<int32> CVarCloudsOrgDebug(TEXT("slonk.Clouds.OrgDebug"), 0,
-	TEXT("The clouds' organisation's debug views: 1 closed cells' share red and the pattern's hold green, 2 the pattern's rank, 3 the map holds the raw column puff (for slonk.Clouds.OrgDump), 4 the ground as it reads it (land, warmth, cool sea), 5 6 7 closed cells, open cells or streets everywhere; 8 to 16 have the map hold, for slonk.Clouds.OrgDump, where there is cloud any regime could organise (a cover from 0.1): 8 the closed cells' deck type (anything short of heaps), cover, cool sea's deck or quiet cool sheet; 9 the calm, the sea, the cool water; 10 the regimes' weights (closed, open, streets); 11 the same before the view's fades; 12 the heap, the latitude, the cold air; 13 the wind, the cold air fresh over the sea, the heat over land; 14 the cover, the type, the wind's speed; 15 the field (a third), the cirrus, the storm; 16 the wind from the pole, the land upwind, the water warmer than upwind; 17 closed cells everywhere, the layer showing their share red, the rim green and the pattern's rank blue"));
+	TEXT("The clouds' organisation's debug views: 1 closed cells' share red and the pattern's hold green, 2 the pattern's rank, 3 the map holds the raw column puff (for slonk.Clouds.OrgDump), 4 the ground as it reads it (land, warmth, cool sea), 5 6 7 closed cells, open cells or streets everywhere; 8 to 16 have the map hold, for slonk.Clouds.OrgDump, where there is cloud any regime could organise (a cover from 0.1): 8 the closed cells' deck type (anything short of heaps), cover, cool sea's deck or quiet cool sheet; 9 the calm, the sea, the cool water; 10 the regimes' weights (closed, open, streets); 11 the same before the view's fades; 12 the heap, the latitude, the cold air; 13 the wind, the cold air fresh over the sea, the heat over land; 14 the cover, the type, the wind's speed; 15 the field (a third), the cirrus, the storm; 16 the wind from the pole, the land upwind, the water warmer than upwind; 17 closed cells everywhere, the layer showing their share red, the rim green and the pattern's rank blue; 18 the map holds the detail map as read (with slonk.Clouds.DetailDebug: the shell's detail as it is, for OrgDump)"));
+static TAutoConsoleVariable<int32> CVarCloudsDetailDebug(TEXT("slonk.Clouds.DetailDebug"), 0,
+	TEXT("A world's clouds in depth: 1 has the detail map hold one phase of the shell's detail as it is, before its stretch (its two octaves, red and green) and the wind's speed (blue), for slonk.Clouds.OrgDebug 18 and OrgDump to measure (the clouds drawn from it are wrong meanwhile)"));
 static TAutoConsoleVariable<float> CVarCloudsFlashKm(TEXT("slonk.Clouds.FlashKm"), 60.f,
 	TEXT("How far about it a flash of lightning lights a world's clouds in depth, km (never under a texel and a half of the flash map there)"));
 static TAutoConsoleVariable<float> CVarGiantDeckFlashKm(TEXT("slonk.Giant.DeckFlashKm"), 150.f,
@@ -2169,6 +2171,68 @@ bool APlanetBody::DumpCloudOrgQuantiles()
 		}
 		UE_LOG(LogTemp, Log, TEXT("%s: the column puff's quantiles over %d texels: static const float SLONK_PUFF_Q[SLONK_PUFF_N] = { %s };"), *GetDisplayName(), V.Num(), *FString::Join(Q, TEXT(", ")));
 	}
+	else if (WorldOrgDrawnDebug == 18 && bWorldDetailDrawnDebug && WorldDetailMap)
+	{
+		// The shell's detail as it is (slonk.Clouds.DetailDebug: one phase's two octaves before their stretch, R and G, and
+		// the wind's speed, B), by the detail map's footprint there (its texel on the ground: SlonkDeckTexel) and by the
+		// wind: each bin's share of the ground, the octaves' means and spreads and their correlation, and the combined
+		// detail's (0.6 and 0.4 of them) mean, spread and deciles, for the cover's cascade (its detail level).
+		const double Rkm = GetRadiusCm() / 1.0e5, DetN = (double)WorldDetailMap->SizeX;
+		struct FS { double W = 0, A = 0, B = 0, AA = 0, BB = 0, AB = 0; TArray<TPair<float, float>> C; };
+		TArray<FS> ByF, ByW;
+		ByF.SetNum(6); ByW.SetNum(3);
+		double FMin = 1.0e9, FMax = 0.0;
+		for (int32 Pass = 0; Pass < 2; ++Pass)
+		{
+			for (int32 J = 0; J < Px.Num(); ++J)
+			{
+				const int32 X = J % N, Y = J / N;
+				const double U = (X + 0.5) / N - 0.5, Vv = (Y + 0.5) / N - 0.5;
+				const double M = 2.0 * FMath::Sqrt(U * U + Vv * Vv);
+				if (M > 0.98 || M < 1.0e-3) { continue; }
+				const double F = Wd * (0.08 + 1.84 * M) * 2.0 / DetN * Rkm;
+				if (Pass == 0) { FMin = FMath::Min(FMin, F); FMax = FMath::Max(FMax, F); continue; }
+				const double A = Px[J].R.GetFloat(), B = Px[J].G.GetFloat(), Sp = Px[J].B.GetFloat(), Wt = GroundOf(M);
+				const int32 Fb = FMath::Clamp((int32)(6.0 * FMath::Loge(F / FMin) / FMath::Max(FMath::Loge(FMax / FMin), 1.0e-6)), 0, 5);
+				const int32 Wb = Sp < 0.3 ? 0 : Sp < 0.6 ? 1 : 2;
+				for (FS* S : { &ByF[Fb], &ByW[Wb] })
+				{
+					S->W += Wt; S->A += Wt * A; S->B += Wt * B; S->AA += Wt * A * A; S->BB += Wt * B * B; S->AB += Wt * A * B;
+					S->C.Add(TPair<float, float>((float)(0.6 * A + 0.4 * B), (float)Wt));
+				}
+			}
+		}
+		double WAll = 0.0;
+		for (const FS& S : ByF) { WAll += S.W; }
+		const auto LogBin = [&](const TCHAR* What, FS& S)
+		{
+			if (S.W <= 0.0) { return; }
+			const double MA = S.A / S.W, MB = S.B / S.W, SA = FMath::Sqrt(FMath::Max(S.AA / S.W - MA * MA, 0.0)), SB = FMath::Sqrt(FMath::Max(S.BB / S.W - MB * MB, 0.0));
+			const double R = (S.AB / S.W - MA * MB) / FMath::Max(SA * SB, 1.0e-9);
+			S.C.Sort([](const TPair<float, float>& X, const TPair<float, float>& Y) { return X.Key < Y.Key; });
+			double CM = 0.0, CC = 0.0;
+			for (const TPair<float, float>& E : S.C) { CM += E.Value * E.Key; CC += E.Value * E.Key * E.Key; }
+			CM /= S.W;
+			const double CS = FMath::Sqrt(FMath::Max(CC / S.W - CM * CM, 0.0));
+			FString Dec;
+			double Acc = 0.0; int32 K = 1;
+			for (const TPair<float, float>& E : S.C)
+			{
+				Acc += E.Value;
+				while (K <= 9 && Acc >= K * 0.1 * S.W) { Dec += FString::Printf(TEXT(" %.3f"), E.Key); ++K; }
+			}
+			UE_LOG(LogTemp, Log, TEXT("%s: the detail %s: %.1f%% of the ground; octave 1 mean %.4f sd %.4f, octave 2 mean %.4f sd %.4f, correlation %.3f; combined mean %.4f sd %.4f, deciles%s"),
+				*GetDisplayName(), What, 100.0 * S.W / FMath::Max(WAll, 1.0e-9), MA, SA, MB, SB, R, CM, CS, *Dec);
+		};
+		for (int32 B = 0; B < 6; ++B)
+		{
+			const double F0 = FMin * FMath::Pow(FMax / FMin, B / 6.0), F1 = FMin * FMath::Pow(FMax / FMin, (B + 1) / 6.0);
+			LogBin(*FString::Printf(TEXT("where its texel is %.1f to %.1f km"), F0, F1), ByF[B]);
+		}
+		LogBin(TEXT("in a wind under 0.3"), ByW[0]);
+		LogBin(TEXT("in a wind of 0.3 to 0.6"), ByW[1]);
+		LogBin(TEXT("in a wind over 0.6"), ByW[2]);
+	}
 	else
 	{
 		UE_LOG(LogTemp, Log, TEXT("%s: the organisation map was drawn in slonk.Clouds.OrgDebug %d, so no SLONK_PUFF_Q from it: set 3 and wait for its next drawing (some 17 frames)"), *GetDisplayName(), WorldOrgDrawnDebug);
@@ -2545,7 +2609,9 @@ void APlanetBody::UpdateWorldClouds()
 	{
 		WorldCloudMapFrame = GFrameCounter;
 		WorldCloudAdvDrawn = FVector(AdvNow, DAdvNow.R, DAdvNow.G);
+		WorldDetailMapMID->SetScalarParameterValue(TEXT("CloudMapPass"), CVarCloudsDetailDebug.GetValueOnGameThread() != 0 ? 2.f : 1.f);
 		UKismetRenderingLibrary::DrawMaterialToRenderTarget(this, WorldDetailMap, WorldDetailMapMID);
+		bWorldDetailDrawnDebug = CVarCloudsDetailDebug.GetValueOnGameThread() != 0;
 	}
 	if (bDrawCloud)
 	{

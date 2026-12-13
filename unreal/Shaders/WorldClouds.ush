@@ -26,8 +26,11 @@ float4 SlonkWorldFieldAt(float3 n, float2 gx, float2 gy, float3 gpx, float3 gpy,
 	Texture2D DriftT, SamplerState DriftS, Texture2D Ground, SamplerState GroundS, Texture2D GroundPrev,
 	SamplerState GroundPrevS, Texture3D Vol, SamplerState VolS, float Adv, float AdvPrev, float Blend, float GroundOn,
 	float WS, float Cov, float Deck, float DScale, float3 DAdv, float3 DSeed0, float3 DSeed1, bool bDetail, float2 DIn,
-	out float Detail, out float CiNoise)
+	out float Detail, out float CiNoise, out float3 RawD)
 {
+	// (RawD: the detail's two octaves as summed over the phases, before its stretch, and the wind's speed; for
+	// slonk.Clouds.DetailDebug, which measures them.)
+	RawD = float3(0.45, 0.45, 0.0);
 	float2 uv0 = float2(atan2(n.y, n.x) / 6.28318530718 + 0.5, acos(clamp(n.z, -1.0, 1.0)) / 3.14159265359);
 	float4 drs = DriftT.SampleLevel(DriftS, float2(0.5, uv0.y), 0);
 	float drift = ((drs.r * 65280.0 + drs.g * 255.0) / 65535.0 - 0.5) * 8.0;
@@ -114,6 +117,7 @@ float4 SlonkWorldFieldAt(float3 n, float2 gx, float2 gy, float3 gpx, float3 gpy,
 	}
 	float nq = rsqrt(max(wq, 1e-4));
 	d1 = 0.45 + d1 * nq; d2 = 0.45 + d2 * nq; ci = 0.45 + ci * nq;
+	RawD = float3(d1, d2, saturate(Fw.b * 1.6));
 	detail = saturate((d1 * 0.6 + d2 * 0.4 - 0.45) * 3.5 + 0.5);
 	}
 	Detail = detail;
@@ -150,14 +154,20 @@ float3 SlonkWorldCloudMapTexel(float2 UV, Texture2D DTex, SamplerState DTexSampl
 	float3 gpx = float3(0, 0, 0), gpy = float3(0, 0, 0);
 	#endif
 	bool bDetail = Pass > 0.5;
+	// (Pass 2, slonk.Clouds.DetailDebug: the detail map holds one phase's detail as it is, before its stretch (its two
+	// octaves) and the wind's speed, to measure their spread.)
+	bool bRawDbg = Pass > 1.5;
+	float3 dadv = bRawDbg ? float3(DAdv.xy, 0.0) : DAdv;
 	// (Only the disc the layer reads, the map's corners never: a few texels' margin for the bilinear reads at its edge.
 	// After the derivatives, so a quad across the cut still has them.)
 	[branch] if (length(UV - 0.5) * 2.0 > 1.01) { return bDetail ? float3(0.5, 0.45, 0.0) : float3(0.0, 0.0, 0.0); }
 	float2 din = bDetail ? float2(0.5, 0.45) : DTex.SampleLevel(DTexSampler, UV, 0).rg;
 	float detail = 0.5, ci = 0.45;
+	float3 rawD;
 	float4 f = SlonkWorldFieldAt(d, gx, gy, gpx, gpy, Map, MapSampler, Prev, PrevSampler, Flow, FlowSampler, FlowPrev, FlowPrevSampler,
 		Drift, DriftSampler, Ground, GroundSampler, GroundPrev, GroundPrevSampler, Vol, VolSampler, Adv, AdvPrev, Blend, GroundOn,
-		WS, Cov, Deck, DScale, DAdv, DSeed0, DSeed1, bDetail, din, detail, ci);
+		WS, Cov, Deck, DScale, dadv, DSeed0, DSeed1, bDetail, din, detail, ci, rawD);
+	[branch] if (bRawDbg) { return rawD; }
 	return bDetail ? float3(detail, ci, f.w) : f.xyz;
 }
 

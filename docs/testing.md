@@ -543,6 +543,16 @@ it is above 0.01, and the puff's table only from a map drawn in mode 3 (a mode r
 leaves out both the empty texels and those where the condition or weight itself is 0. In modes 3, 4 and 8 to 16 the
 clouds are drawn unorganised: the map holds no pattern.
 
+`slonk.Clouds.DetailDebug 1` has the detail map hold one phase of the shell's detail as it is, before its stretch (its
+two octaves and the wind's speed), and `slonk.Clouds.OrgDebug 18` copies the detail map into the organisation map, where
+`slonk.Clouds.OrgDump` logs the detail's octaves' means, spreads and correlation and the combined detail's (0.6 and 0.4
+of them) mean, spread and deciles, by the detail map's footprint and by the wind. Over an Earth-like world and an ocean
+world from 300, 900 and 2400 km (2026-12-13): octave 1 has a mean of 0.535 and a spread of 0.105, octave 2 0.451 and
+0.085, uncorrelated; combined, a mean of 0.50 and a spread of 0.073, its deciles a Gaussian's within 0.02, the spread
+0.086 in winds under 0.3 and 0.067 over 0.6 (the stronger the wind, the longer the streaks it is averaged along). The
+phases are summed about 0.45 (cloud_storms.py and WorldClouds.ush), so midway through a crossfade octave 1's sum rises
+by some 0.035 and the field by some 0.07: the shell's cover rises and falls with each phase's life.
+
 **Holes in the ground.** `tools/perf/ground_holes.py` checks a capture's frames for holes in the land: frames where the sky
 shows through the ground for a frame or a few. Run it in Blender:
 `blender -b --python-exit-code 1 -P tools/perf/ground_holes.py -- <frames dir> <first> <last> <out.csv>`. The frames are

@@ -1045,6 +1045,8 @@ private:
 	/** The slonk.Clouds.OrgDebug the organisation map was last drawn in (slonk.Clouds.OrgDump reads the puff's quantiles
 	 *  only from a map drawn in 3). */
 	int32 WorldOrgDrawnDebug = 0;
+	/** Whether the detail map was last drawn in slonk.Clouds.DetailDebug (one phase's raw detail). */
+	bool bWorldDetailDrawnDebug = false;
 	uint64 WorldCloudMapFrame = 0;
 	FVector WorldCloudN0Drawn = FVector::ZeroVector;
 	float WorldCloudWDrawn = 0.f;
