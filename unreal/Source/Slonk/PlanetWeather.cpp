@@ -988,7 +988,7 @@ const TCHAR* SlonkWeather::ViewLegend(EWeatherView V)
 {
 	switch (V)
 	{
-	case EWeatherView::Cover: return TEXT("cover: the cloud the masses and cells make, white on dark");
+	case EWeatherView::Cover: return TEXT("cover: the cloud the masses and cells make (the cover's cascade's mean, slonk.Clouds.Cover), white on dark");
 	case EWeatherView::Masses: return TEXT("masses: the weather map's continent-scale masses (red channel), dark to white");
 	case EWeatherView::Cells: return TEXT("cells: the weather map's kilometre cells (green channel), dark to white");
 	case EWeatherView::Type: return TEXT("type: heaped cloud orange, sheet cloud pale blue");
@@ -1007,8 +1007,9 @@ const TCHAR* SlonkWeather::ViewLegend(EWeatherView V)
 }
 
 void SlonkWeather::DebugImage(EWeatherView V, EStormKind Storms, int32 W, int32 H, const TArray<FColor>& Map, const TArray<FColor>& Flow,
-	const FWeatherDebugLayers& Layers, float Coverage, TArray<FColor>& Out)
+	const FWeatherDebugLayers& Layers, float Coverage, TArray<FColor>& Out, float Deck, const FCoverCascade* Cascade)
 {
+	const bool bCascade = Cascade && Cascade->bOn;
 	const int32 N = W * H;
 	Out.SetNumUninitialized(N);
 	const bool bFlow = Flow.Num() == N, bLayers = Layers.Rise.Num() == N, bGround = bLayers && Layers.bGround;
@@ -1024,7 +1025,11 @@ void SlonkWeather::DebugImage(EWeatherView V, EStormKind Storms, int32 W, int32 
 			FLinearColor C = Dark;
 			switch (V)
 			{
-			case EWeatherView::Cover: C = FMath::Lerp(Dark, FLinearColor::White, CoverOf(M.R / 255.f, M.G / 255.f, Coverage, 0.f, 1.f)); break;
+			case EWeatherView::Cover:
+				C = FMath::Lerp(Dark, FLinearColor::White, bCascade
+					? CloudCoverOf(M.R / 255.f, M.G / 255.f, M.B / 255.f, M.A / 255.f, Deck, *Cascade, bFlow ? FMath::Min(Flow[I].B / 255.f * 1.6f, 1.f) : 0.5f)
+					: CoverOf(M.R / 255.f, M.G / 255.f, Coverage, 0.f, 1.f));
+				break;
 			case EWeatherView::Masses: C = FMath::Lerp(Dark, FLinearColor::White, M.R / 255.f); break;
 			case EWeatherView::Cells: C = FMath::Lerp(Dark, FLinearColor::White, M.G / 255.f); break;
 			case EWeatherView::Type: C = FMath::Lerp(FLinearColor(1.f, 0.55f, 0.2f), FLinearColor(0.6f, 0.8f, 1.f), M.B / 255.f); break;
@@ -1456,8 +1461,8 @@ FVector SlonkWeather::OrgRegimes(const FOrgPlace& P)
 	const float RC = FMath::Min(FMath::Min(Calm, Sea), FMath::Min(FMath::Min(Deckish, S(0.55f, 0.8f, C)), FMath::Max(CoolSea, Quiet)));
 	const float RS = FMath::Min(FMath::Min(Calm, Heap), FMath::Min(Windy, FMath::Min(S(0.1f, 0.25f, C), 1.f - S(0.8f, 0.95f, C))))
 		* FMath::Max(Sea * ColdOff, Land * Heat);
-	const float RO = FMath::Min(FMath::Min(Calm, Sea), FMath::Min(FMath::Min(Heap, MidLat), FMath::Min(S(0.2f, 0.35f, C), 1.f - S(0.9f, 0.995f, C))))
-		* FMath::Lerp(0.75f, 1.f, ColdAdv) * (1.f - RS);
+	const float RO = FMath::Min(FMath::Min(FMath::Min(Calm, Sea), FMath::Min(FMath::Min(Heap, MidLat), FMath::Min(S(0.2f, 0.35f, C), 1.f - S(0.9f, 0.995f, C)))),
+		S(0.15f, 0.5f, ColdAdv)) * (1.f - RS);
 	return FVector(S(0.f, 0.6f, RC), S(0.f, 0.6f, RO), S(0.f, 0.6f, RS));
 }
 

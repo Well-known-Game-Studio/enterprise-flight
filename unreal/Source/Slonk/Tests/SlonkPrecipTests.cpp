@@ -52,7 +52,8 @@ bool FSlonkPrecipSkiesTest::RunTest(const FString& Parameters)
 {
 	using namespace SlonkPrecip;
 	using namespace SlonkPrecipTestHelpers;
-	// A clear or a broken sky lets nothing fall, of either kind of cloud, however deep or cellular.
+	// A broken sky lets nothing fall from sheet cloud, nor from heaped cloud in drier air (its masses low), however
+	// cellular; and a clear sky nothing at all.
 	bool bClearDry = true;
 	for (float Sheet : { 0.f, 1.f })
 	{
@@ -64,12 +65,33 @@ bool FSlonkPrecipSkiesTest::RunTest(const FString& Parameters)
 				{
 					FPrecipInput In = EarthUnder(0.7f, Sheet, Masses, Cells);
 					In.TimeSec = T;
-					bClearDry &= !PrecipFor(In).Falls();
+					if (Sheet > 0.5f || Masses < 0.5f) { bClearDry &= !PrecipFor(In).Falls(); }
+					FPrecipInput Clear = EarthUnder(0.f, Sheet, Masses, Cells);
+					Clear.TimeSec = T;
+					bClearDry &= !PrecipFor(Clear).Falls();
 				}
 			}
 		}
 	}
-	TestTrue(TEXT("nothing falls from a sky seven tenths cloud"), bClearDry);
+	TestTrue(TEXT("nothing falls from a clear sky, nor from a broken one of sheet cloud or of heaps in drier air"), bClearDry);
+	// A broken heaped sky in a deep moist mass showers now and then: less often and less than one nearly all cloud.
+	{
+		double Broken = 0.0, Full = 0.0;
+		int32 BrokenWet = 0, FullWet = 0;
+		for (double T = 0.0; T < 8.0 * 3600.0; T += 300.0)
+		{
+			FPrecipInput In = EarthUnder(0.7f, 0.f, 1.f, 0.8f);
+			In.TimeSec = T;
+			const FPrecip P = PrecipFor(In);
+			Broken += P.MmPerHour; BrokenWet += P.Falls() ? 1 : 0;
+			FPrecipInput InF = EarthUnder(0.97f, 0.f, 1.f, 0.8f);
+			InF.TimeSec = T;
+			const FPrecip PF = PrecipFor(InF);
+			Full += PF.MmPerHour; FullWet += PF.Falls() ? 1 : 0;
+		}
+		AddInfo(FString::Printf(TEXT("heaps in a deep moist mass over eight hours: seven tenths cloud wet %d times, %.1f mm; nearly all cloud wet %d times, %.1f mm"), BrokenWet, Broken / 12.0, FullWet, Full / 12.0));
+		TestTrue(TEXT("a broken heaped sky in a deep moist mass showers now and then, less often and less than one nearly all cloud"), BrokenWet > 0 && BrokenWet < FullWet && Broken < 0.7 * Full);
+	}
 
 	// A thin deck of sheet cloud drizzles: fine drops, slow, a fraction of a mm an hour.
 	const FPrecip Drizzle = PrecipFor(EarthUnder(1.f, 1.f, 0.5f));
