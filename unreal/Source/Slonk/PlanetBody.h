@@ -1050,7 +1050,7 @@ private:
 	int32 WorldOrgDrawnDebug = 0;
 	/** The cover's cascade's bias, worked out for this world from its weather map (CoverCascade), and what it was worked
 	 *  out for. Mutable: worked out as the cascade is asked for. */
-	mutable float CoverBiasNow = 0.5f;
+	mutable float CoverBiasNow = 0.535f;
 	mutable bool bCoverBiasKnown = false;
 	mutable FVector4f CoverBiasKey = FVector4f(-1.f, -1.f, -1.f, -1.f);
 	/** Whether the detail map was last drawn in slonk.Clouds.DetailDebug (one phase's raw detail). */

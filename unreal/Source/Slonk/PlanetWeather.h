@@ -385,8 +385,9 @@ namespace SlonkWeather
 	/** The shell's cover as ShellCoverOf has it, but its mean over the shell's detail as measured (its combined octaves
 	 *  near a Gaussian of mean 0.50 and spread 0.075: slonk.Clouds.DetailDebug), not at the detail's middle. */
 	float ShellCoverMeanOf(float Masses, float Cells, float Coverage, float Deck);
-	/** The cover's cascade (unreal/Shaders/CloudCover.ush; slonk.Clouds.Cover): the sky cloud where the masses, the cells,
-	 *  the shell's detail and the columns of the clouds in depth, each a unit spread, sum over 0. */
+	/** The cover's cascade (unreal/Shaders/CloudCover.ush; slonk.Clouds.Cover): the sky cloud where the shell's field
+	 *  (the masses, cells and deck, as ShellFieldOf), its detail and the columns of the clouds in depth (a spread of their
+	 *  own) stand over a bias. */
 	struct FCoverCascade
 	{
 		/** On (never on a giant); how far a thunderstorm counts as a sheet; the shell's fill (its small clouds' share of
@@ -394,19 +395,18 @@ namespace SlonkWeather
 		bool bOn = false;
 		float StormSheet = 1.f;
 		float Fill = 1.f;
-		/** The masses are read about Bias (set so a world keeps the shell's own mean cover: CoverBiasFor), Spread a unit
-		 *  (0.10: over an Earth-like map at its coverage, some 95% of the old way's large gaps stay nearly clear while
-		 *  four times as much of the map is partly cloudy; 0.17 left half its gaps; Slonk.Clouds.Cover.Mean logs them);
-		 *  Kappa, how much further a deck stands the further past filling its columns. */
-		float Bias = 0.5f;
-		float Spread = 0.10f;
-		float Kappa = 0.5f;
-		/** The detail's and the cells' shares of the spread (squared) for heaped cloud and for sheets; the columns have
-		 *  the rest. */
-		float HeapDetail = 0.25f;
-		float HeapCells = 0.25f;
-		float SheetDetail = 0.6f;
-		float SheetCells = 0.25f;
+		/** The field is read about Bias (set so a world keeps the shell's own mean cover: CoverBiasFor), the style's
+		 *  Coverage laying the masses and cells out as the shell does; Kappa, how much further a deck stands the further
+		 *  past filling its columns (1: as the field past the shell's edge raised it). */
+		float Bias = 0.535f;
+		float Coverage = 0.5f;
+		float Kappa = 1.f;
+		/** The columns' spread in the field's units (the old shell's edge of cloud some 0.06) and the detail's strength (1
+		 *  the shell's own), for heaped cloud and for sheets. */
+		float HeapSpread = 0.12f;
+		float SheetSpread = 0.05f;
+		float HeapDetail = 1.f;
+		float SheetDetail = 1.f;
 		/** The detail's octaves' means and the combined detail's spread in still air, as measured. */
 		float M1 = 0.535f;
 		float M2 = 0.451f;
@@ -415,8 +415,8 @@ namespace SlonkWeather
 	/** The standard normal's CDF as CloudCover.ush's SlonkPhi has it (within 1.4e-4). */
 	float Phi(float X);
 	/** The cover a place has under the cascade, its mean over the shell's detail and the columns (CloudCover.ush's
-	 *  SlonkCoverAt, its c averaged over them): Masses, Cells, Type the map's there, Storm the storm there times the
-	 *  weather's strength, Deck the style's. */
+	 *  SlonkCoverAt, its c averaged over them; the detail's spread taken at a middling wind): Masses, Cells, Type the
+	 *  map's there, Storm the storm there times the weather's strength, Deck the style's (its Coverage the cascade's). */
 	float CloudCoverOf(float Masses, float Cells, float Type, float Storm, float Deck, const FCoverCascade& C);
 	/** The field the cascade's cover is held as on the clouds in depth's cloud map (CloudCover.ush's SlonkCoverField), at
 	 *  the detail's mean: what the clouds' organisation reads for FOrgPlace::Field. */

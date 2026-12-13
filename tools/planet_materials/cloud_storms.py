@@ -232,8 +232,8 @@ PARAMS = [  # (name, kind, default)
     ("WeatherAdvect", "scalar", 0.0), ("WeatherAdvectPrev", "scalar", 0.0), ("WeatherBlend", "scalar", 1.0),
     ("DetailAdvect", "vec", (0.0, 0.0, 0.0)), ("DetailSeed0", "vec", (0.0, 0.0, 0.0)), ("DetailSeed1", "vec", (0.0, 0.0, 0.0)),
     ("WeatherGroundOn", "scalar", 0.0), ("ShellOpacityScale", "scalar", 1.0),
-    ("CoverA", "vec", (0.0, 1.0, 1.0)), ("CoverBias", "vec", (0.5, 0.10, 0.5)), ("CoverShareH", "vec", (0.25, 0.25, 0.0)),
-    ("CoverShareS", "vec", (0.6, 0.25, 0.0)), ("CoverDetail", "vec", (0.535, 0.451, 0.088))]
+    ("CoverA", "vec", (0.0, 1.0, 1.0)), ("CoverBias", "vec", (0.535, 0.5, 1.0)), ("CoverShareH", "vec", (0.12, 1.0, 0.0)),
+    ("CoverShareS", "vec", (0.05, 1.0, 0.0)), ("CoverDetail", "vec", (0.535, 0.451, 0.088))]
 # Texture objects of the maps, each with the WeatherMap sampler's default texture and sampler type.
 TEXOBJ = ["WeatherMapPrev", "WeatherFlowPrev", "WeatherDrift", "WeatherGround", "WeatherGroundPrev"]
 # The detail's volume: the engine's own cloud noise (Perlin-Worley, tiling).

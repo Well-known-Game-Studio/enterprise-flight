@@ -68,8 +68,8 @@ MAP_SCALARS = (("WeatherAdvect", 0.0, "Adv"), ("WeatherAdvectPrev", 0.0, "AdvPre
                ("CloudDeck", 0.0, "Deck"), ("DetailScale", 25.0, "DScale"), ("DeckW", 0.05, "W"), ("CloudMapPass", 0.0, "Pass"))
 # (The cover's cascade, CloudCover.ush: off, CoverA.x 0, until slonk.Clouds.Cover; APlanetBody sets them on the shell's
 # instance and copies them here.)
-COVER_VECTORS = (("CoverA", (0.0, 1.0, 1.0), "CoverA"), ("CoverBias", (0.5, 0.10, 0.5), "CoverBias"),
-                 ("CoverShareH", (0.25, 0.25, 0.0), "CoverShareH"), ("CoverShareS", (0.6, 0.25, 0.0), "CoverShareS"),
+COVER_VECTORS = (("CoverA", (0.0, 1.0, 1.0), "CoverA"), ("CoverBias", (0.535, 0.5, 1.0), "CoverBias"),
+                 ("CoverShareH", (0.12, 1.0, 0.0), "CoverShareH"), ("CoverShareS", (0.05, 1.0, 0.0), "CoverShareS"),
                  ("CoverDetail", (0.535, 0.451, 0.088), "CoverDetail"))
 MAP_VECTORS = DETAIL_VECTORS + FRAME_VECTORS + COVER_VECTORS
 

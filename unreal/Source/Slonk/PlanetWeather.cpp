@@ -1335,23 +1335,26 @@ float SlonkWeather::Phi(float X)
 
 namespace
 {
-	/** CloudCover.ush's SlonkCoverAt at the detail's mean (zD 0): the levels the shell draws but the detail, the detail's
-	 *  and the columns' spread together, and the columns' alone. */
+	/** CloudCover.ush's SlonkCoverAt at the detail's mean: what the shell draws less the bias, the columns' spread, and
+	 *  theirs and the detail's together (the detail's at a middling wind). */
 	void CoverLevels(float Masses, float Cells, float Type, float Storm, float Deck, const SlonkWeather::FCoverCascade& C, float& OutS, float& OutDOP, float& OutOP)
 	{
 		const float Psi = FMath::Max(FMath::Max(FMath::SmoothStep(0.35f, 0.75f, Type), FMath::Clamp(Deck, 0.f, 1.f)), C.StormSheet * FMath::SmoothStep(0.1f, 0.6f, Storm));
-		const float D2 = FMath::Lerp(C.HeapDetail, C.SheetDetail, Psi), G2 = FMath::Lerp(C.HeapCells, C.SheetCells, Psi);
-		const float OP2 = FMath::Max(1.f - D2 - G2, 0.02f);
-		const float Mu = (Masses - C.Bias) / FMath::Max(C.Spread, 0.01f);
-		OutS = Mu + FMath::Sqrt(FMath::Max(G2, 0.f)) * (Cells - 0.5f) / 0.17f;
-		OutDOP = FMath::Sqrt(OP2 + FMath::Max(D2, 0.f));
-		OutOP = FMath::Sqrt(OP2);
+		const float Sig = FMath::Max(FMath::Lerp(C.HeapSpread, C.SheetSpread, Psi), 0.005f);
+		const float KD = FMath::Lerp(C.HeapDetail, C.SheetDetail, Psi);
+		const float Clr = 1.f - C.Coverage;
+		const float Field0 = FMath::SmoothStep(Clr - 0.25f, Clr + 0.1f, Masses) * 0.75f + FMath::SmoothStep(Clr - 0.1f, Clr + 0.1f, Cells) * 0.25f + Deck * 0.35f;
+		const float Dm = 0.6f * C.M1 + 0.4f * C.M2;
+		OutS = Field0 + 3.15f * (Dm - 0.45f) - C.Bias;
+		const float SD = 3.15f * KD * C.DetailSpread * (1.f - 0.34f * 0.5f);
+		OutOP = Sig;
+		OutDOP = FMath::Sqrt(Sig * Sig + SD * SD);
 	}
 }
 
 float SlonkWeather::CloudCoverOf(float Masses, float Cells, float Type, float Storm, float Deck, const FCoverCascade& C)
 {
-	// (The detail, a unit spread of share D2, averaged out: Phi((S + aD zD) / aOP) over zD is Phi(S / sqrt(aD^2 + aOP^2)).)
+	// (The detail, a spread of its own, averaged out: Phi((S + sD zD) / sigma) over zD is Phi(S / sqrt(sigma^2 + sD^2)).)
 	float S = 0.f, DOP = 1.f, OP = 1.f;
 	CoverLevels(Masses, Cells, Type, Storm, Deck, C, S, DOP, OP);
 	return FMath::Clamp((Phi(S / DOP) - 0.01f) / 0.98f, 0.f, 1.f);
@@ -1363,7 +1366,7 @@ float SlonkWeather::CloudCoverFieldOf(float Masses, float Cells, float Type, flo
 	CoverLevels(Masses, Cells, Type, Storm, Deck, C, S, DOP, OP);
 	const float Cv = FMath::Clamp((Phi(S / DOP) - 0.01f) / 0.98f, 0.f, 1.f);
 	// (CloudCover.ush's SlonkInvSmooth and SlonkCoverField, the spread folded in being the detail's and the columns'.)
-	const float E = 0.5f - FMath::Sin(FMath::Asin(FMath::Clamp(1.f - 2.f * Cv, -1.f, 1.f)) / 3.f) + C.Kappa * FMath::Max(S - 2.326f * DOP, 0.f) / FMath::Max(DOP, 0.05f);
+	const float E = 0.5f - FMath::Sin(FMath::Asin(FMath::Clamp(1.f - 2.f * Cv, -1.f, 1.f)) / 3.f) + C.Kappa * FMath::Max(S - 2.326f * DOP, 0.f) / 0.21f;
 	return 0.43f + 0.21f * E;
 }
 
@@ -1391,7 +1394,8 @@ float SlonkWeather::CoverBiasFor(const TArray<FColor>& Pixels, int32 W, int32 H,
 	Target /= WSum;
 	// The cascade's mean cover falls as the bias rises: halved on until within a thousandth of a unit.
 	FCoverCascade Ct = C;
-	double Lo = -1.5, Hi = 2.5;
+	Ct.Coverage = Coverage;
+	double Lo = -1.0, Hi = 2.5;
 	for (int32 It = 0; It < 32 && Hi - Lo > 1.0e-4; ++It)
 	{
 		Ct.Bias = (float)(0.5 * (Lo + Hi));
