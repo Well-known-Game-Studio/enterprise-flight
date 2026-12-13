@@ -155,6 +155,10 @@ struct FPlanetWeatherSpec
 	float BandScale = 14.f;
 	/** How the world's air goes round (SlonkWeather::Circulate); none laid out leaves the masses to the noise alone. */
 	FPlanetCirculation Circulation;
+	/** How far its sky is one deck that superrotates where one cell reaches the poles (a Venus's, a hazy slow moon's:
+	 *  the style's deck from 0.8 to 1): SlonkWeather::DriftAt carries such a deck at a Venus's cloud-top speed. 0 keeps
+	 *  any one-cell world's patterns at half its wind. */
+	float Superrotation = 0.f;
 	/** What its storms are of, and how stormy it is, 0..1: the share of the places its kind of storm could be that it
 	 *  is. The map's alpha is the storm there (0 everywhere with none). */
 	EStormKind Storms = EStormKind::None;
@@ -286,11 +290,25 @@ namespace SlonkWeather
 	/** How fast the clouds' patterns drift round a latitude (radians, measured from the equator): radians of longitude
 	 *  for each radian a wind of 1 goes (the circulation's WindRate a second), east positive. The patterns move with the
 	 *  wind lower down, about half the cells' zonal wind there, and a parallel near the pole is short, so it laps
-	 *  sooner. None on a locked world (its clouds stand under its star) or with no circulation laid out. */
+	 *  sooner; a one-cell world's deck (Spec.Superrotation) superrotates as a Venus's, near 100 m/s out to 50 degrees,
+	 *  lapping a Venus-sized world in some 4.5 days. None on a locked world (its clouds stand under its star) or with no
+	 *  circulation laid out. */
 	float DriftAt(const FPlanetWeatherSpec& Spec, float LatitudeRad);
 	/** Dir carried round its latitude by the drift (DriftAt) for Advect radians of the wind's travel (WindRate x
 	 *  seconds); negative goes back to where what is at Dir now was. */
 	FVector Drifted(const FPlanetWeatherSpec& Spec, const FVector& Dir, float Advect);
+	/** A deck world's deck in layers, as the clouds in depth draw it (WorldClouds.ush's SlonkDeckLayers, which this
+	 *  mirrors): the share of the clouds' full density at V, the height over the deck's base in its own depth there (a
+	 *  Venus's 22 km; 1 at its top). Its lower cloud the densest, to 0.14 (a Venus's 47.5 to 50.5 km), its middle cloud
+	 *  to 0.41 (56.5 km), its upper cloud thinner to its top (70 km here, 72 on Venus), and a haze over it thinning out by
+	 *  1.9 (90 km). */
+	float DeckLayerShare(float V);
+	/** Where a deck world's deck tops out and how dense its column is at Z, the sine of the latitude (SlonkDeckFrame):
+	 *  its top falling by Drop (of its depth) from 50 degrees to 80 (Venus's sinks from 72 km to 64 toward its poles),
+	 *  and its density raised about 75 degrees by Collar (Venus's cold collar: its column twice as deep as at low
+	 *  latitudes at Collar 1, the deck there sunk to 0.64 of its depth). OutTop: the deck's top, of its depth at the
+	 *  equator; OutK: the density's factor. */
+	void DeckLayerFrame(float Z, float Drop, float Collar, float& OutTop, float& OutK);
 	/** How long, game seconds, each of the two layers of noise the clouds are drawn from lives before it is born again
 	 *  from a fresh seed (so the drift's shear never runs on): about two days on an Earth, two weeks on a Jupiter. 0 on a
 	 *  world whose weather does not move. */

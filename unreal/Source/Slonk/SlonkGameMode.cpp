@@ -482,10 +482,13 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 				LightComp->MarkRenderStateDirty();
 			}
 			// The clouds throw their shadows on the ground and take the ship's and the terrain's; the sun also
-			// shades the atmosphere through them.
-			if (LightComp->bCastShadowsOnClouds != bShadowsOnClouds)
+			// shades the atmosphere through them. (Not deep in a deck world's deck, where the sun's own light is gone
+			// and what lights the cloud comes from all about: the renderer takes the ship's sharp shadow out of all of
+			// it, even its many times scattered light, and a dark plume ran from the ship for kilometres.)
+			const bool bOnClouds = bShadowsOnClouds && !bSunHiddenInDeck;
+			if (LightComp->bCastShadowsOnClouds != bOnClouds)
 			{
-				LightComp->bCastShadowsOnClouds = bShadowsOnClouds;
+				LightComp->bCastShadowsOnClouds = bOnClouds;
 				LightComp->MarkRenderStateDirty();
 			}
 			if (!LightComp->bCastCloudShadows)
@@ -598,6 +601,10 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 		// the light: of 0.02, of 0.05 while a giant's shadow eases, which moves it every frame; but always onto either end,
 		// so it is never left a step short of none, its map still drawn, nor of all of it.)
 		float OnSurface = FMath::Clamp(ShadowFade, 0.f, 1.f);
+		// (Deep in a deck world's deck: from 1.5 optical depths of it over the camera, where some four fifths of the light
+		// is scattered, and back out under 1, so it does not flicker as the ship climbs through it.)
+		const float DeckOver = AtmospherePlanet->DeckOpticalDepthAbove(ViewLoc);
+		bSunHiddenInDeck = bSunHiddenInDeck ? DeckOver > 1.f : DeckOver > 1.5f;
 		if (OnSurface < 0.02f) { OnSurface = 0.f; }
 		else if (OnSurface > 0.98f) { OnSurface = 1.f; }
 		const float Strength = OnSurface > 0.f ? CloudShadowStrength : 0.f;

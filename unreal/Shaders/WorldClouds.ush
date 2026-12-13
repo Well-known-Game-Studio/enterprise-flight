@@ -287,6 +287,33 @@ float3 SlonkWorldCarried(float3 d, float drift, float Carry)
 	return float3(d.x * ca - d.y * sa, d.x * sa + d.y * ca, d.z);
 }
 
+// A deck world's deck in layers (a Venus's): the share of the clouds' full density at v, the height over the deck's base
+// in its own depth there (1 at its top). Its lower cloud the densest, to 0.14 (a Venus's 47.5 to 50.5 km), its middle
+// cloud to 0.41 (56.5 km), its upper cloud thinner to its top (70 km), and a haze over it thinning out by 1.9 (90 km):
+// some 3.5, 2, 0.8 and 0.03 optical depths a km at a Venus's density, some 32 through the column (SlonkWeather::
+// DeckLayerShare, which mirrors it: change the two together).
+float SlonkDeckLayers(float v)
+{
+	float lower = smoothstep(-0.02, 0.03, v) * (1.0 - smoothstep(0.12, 0.16, v));
+	float middle = smoothstep(0.12, 0.16, v) * (1.0 - smoothstep(0.39, 0.43, v));
+	float upper = smoothstep(0.39, 0.43, v) * (1.0 - smoothstep(0.9, 1.04, v));
+	float haze = smoothstep(0.9, 1.04, v) * exp(-max(v - 1.0, 0.0) / 0.3);
+	return 0.44 * lower + 0.25 * middle + 0.1 * upper + 0.004 * haze;
+}
+
+// Where a deck world's deck tops out (Top, of its depth at the equator) and how dense its column is (K) at z, the sine of
+// the latitude: its top falling by DeckL.y (of its depth) from 50 degrees to 80 (Venus's sinks from 72 km to 64 toward
+// its poles), and its density raised about 75 degrees by DeckL.z (Venus's cold collar: its column there twice the low
+// latitudes', the deck sunk to 0.64 of their depth). (SlonkWeather::DeckLayerFrame mirrors it.)
+void SlonkDeckFrame(float z, float3 DeckL, out float Top, out float K)
+{
+	float a = abs(clamp(z, -1.0, 1.0));
+	Top = 1.0 - DeckL.y * smoothstep(0.766, 0.985, a);
+	float lat = degrees(asin(a));
+	float c = (lat - 75.0) / 7.0;
+	K = 1.0 + 2.1 * DeckL.z * exp(-c * c);
+}
+
 // Whether there may be cloud at a sample of the layer at all (M_WorldClouds' conservative density: 0 where there can be
 // none, and the cloud renderer skips the sample without working out the rest): the column's heaps and decks under their
 // highest tops, a storm's towers and veil, the anvils' and the cirrus's slabs. Cheap: the cloud map and the detail map
@@ -294,7 +321,7 @@ float3 SlonkWorldCarried(float3 d, float drift, float Carry)
 float SlonkWorldCloudsMayBe(float3 P, Texture2D CMap, SamplerState CMapSampler, Texture2D DMap, SamplerState DMapSampler,
 	Texture2D Map, SamplerState MapSampler, Texture2D MapPrev, SamplerState MapPrevSampler, Texture2D Drift, SamplerState DriftSampler,
 	float Rkm, float W, float Zb, float Zt, float Zc, float Fade, float Adv, float AdvPrev, float Blend, float WS, float Carry,
-	float DCarry, float3 CX, float3 CY, float3 CZ, float3 N0, float3 E1, float3 E2, float3 Shape)
+	float DCarry, float3 CX, float3 CY, float3 CZ, float3 N0, float3 E1, float3 E2, float3 Shape, float3 DeckL)
 {
 	float rr = length(P);
 	float s = (rr - Rkm * 1.0e5 - Zb) / max(Zt - Zb, 1.0);
@@ -318,7 +345,10 @@ float SlonkWorldCloudsMayBe(float3 P, Texture2D CMap, SamplerState CMapSampler, 
 	float heapTop = sc * (0.18 + 0.82 * saturate(0.25 + 0.6 * e));
 	float deckTop = sc * (0.3 + 0.5 * saturate(e - 0.6)) * (1.0 + 0.45 * (0.7 * (dm.x - 0.5) + 0.3)) + 0.02 * sc;
 	float domeTop = e + 0.4 * (dm.x - 0.5) > 0.7 ? deckTop + 0.45 * sc : 0.0;
-	float lowTop = max(max(heapTop, deckTop), domeTop) + 0.01;
+	// (A deck world's layers and haze to twice its top's height.)
+	float layTop = 0.0;
+	[branch] if (DeckL.x > 0.0) { float t, k; SlonkDeckFrame(d.z, DeckL, t, k); layTop = 2.0 * t * sc; }
+	float lowTop = max(max(max(heapTop, deckTop), domeTop), layTop) + 0.01;
 	// (A tower where the storm is over 0.1, to 0.9 at the most; a veil where it is over 0.05, under 0.4; an anvil where the
 	// storms over the map's mip 3 spread one, in its slab (0.77 to 0.9: read only there); the cirrus's sheet, 0.8 to 0.9.)
 	bool may = (e > 0.0 && s < lowTop)
@@ -351,7 +381,7 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	float RingOut, float RingOp, float3 CX, float3 CY,
 	float3 CZ, float3 DAdv, float3 DSeed0, float3 DSeed1, float3 Cloud, float3 N0, float3 E1, float3 E2, float3 NearPos,
 	float3 NearLight, float3 Tune, float3 Shape, float3 CamP, float3 STint, float3 SGlow, float3 LColor, float3 SunW,
-	float3 AtmoR, float3 AtmoM, float3 AtmoH, float3 BodyUp, float3 Org, float3 OrgShape, out float3 Ext, out float3 Emis)
+	float3 AtmoR, float3 AtmoM, float3 AtmoH, float3 BodyUp, float3 Org, float3 OrgShape, float3 DeckL, out float3 Ext, out float3 Emis)
 {
 	Ext = float3(0.0, 0.0, 0.0);
 	Emis = float3(0.0, 0.0, 0.0);
@@ -399,7 +429,15 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	float heapTop = sc * (0.18 + 0.82 * saturate(0.25 + 0.6 * e));
 	float deckTop = sc * (0.3 + 0.5 * saturate(e - 0.6)) * (1.0 + 0.45 * (0.7 * (dm.x - 0.5) + 0.3)) + 0.02 * sc;
 	float domeTop = e + 0.4 * (dm.x - 0.5) > 0.7 ? deckTop + 0.45 * sc : 0.0;
-	bool inLow = e > 0.0 && s < max(max(heapTop, deckTop), domeTop) + 0.01;
+	// A deck world's deck in layers (DeckL.x of it: SlonkDeckLayers), its top here (uTop, of the style's depth) and its
+	// column's density (layK), and its haze up to twice its top.
+	float uTop = 1.0, layK = 1.0, layTop = 0.0;
+	[branch] if (DeckL.x > 0.0) { SlonkDeckFrame(d.z, DeckL, uTop, layK); layTop = 2.0 * uTop * sc; }
+	bool inLow = e > 0.0 && s < max(max(max(heapTop, deckTop), domeTop), layTop) + 0.01;
+	// (Over a whole deck world's layers, its haze alone: some 0.03 optical depths a km and thinning, whose churn by the
+	// puffs could not be seen, so neither the columns' puffs nor the organisation are read for it, nor for its shadow
+	// samples; its columns at their mean share, the cover.)
+	bool hazeOnly = DeckL.x >= 1.0 && s > 1.04 * uTop * sc;
 	bool inSt = Shape.x > 0.0 && storm > 0.1 && s < 0.9;
 	bool inVeil = SCover > 0.0 && storm > 0.05 && s < 0.4;
 	float reach = 0.0;
@@ -430,7 +468,7 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	// 0.7 some 90%. The value itself, n0 and n0h, still shapes the heaps' lumps, tops, domes and towers.)
 	float uC = 0.5, uCol = 0.5;
 	float2 n = float2(0.5, 0.5);
-	bool needN0 = inLow || inSt || inVeil || inAnv;
+	bool needN0 = (inLow && !hazeOnly) || inSt || inVeil || inAnv;
 	// (The column's top, worked out for a view sample: how deep in the cloud the sample is, which its light's colour
 	// follows.)
 	float topS = 0.0;
@@ -539,10 +577,12 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 			+ 0.02 * sc) * lerp(1.0, Org.z * (1.0 - 0.3 * rimC), closedW);
 		float domeW = smoothstep(0.55, 0.85, n0m) * smoothstep(0.7, 1.4, e + 0.4 * (dm.x - 0.5)) * (1.0 - closedW);
 		float hDeckTop = max(hShTop, hShTop + sc * 0.45 * domeW * (0.5 + 0.5 * n0m));
-		float colTop = max(hCuTop, hDeckTop);
+		// (A deck world's: its layers' top, the puffs in depth not read in its haze.)
+		float colTop = DeckL.x >= 1.0 ? 1.04 * uTop * sc : max(max(hCuTop, hDeckTop), DeckL.x > 0.0 ? 1.04 * uTop * sc : 0.0);
 		// (The light's depth under the top the column's own type gives it, a heap's or a deck's: the highest either could
-		// have, which bounds the reads, put a low heap's sunlit top deep in a deck it does not have.)
-		topS = lerp(hCuTop, hDeckTop, ty);
+		// have, which bounds the reads, put a low heap's sunlit top deep in a deck it does not have. A deck world's deck's,
+		// its layers' top.)
+		topS = lerp(lerp(hCuTop, hDeckTop, ty), uTop * sc, DeckL.x);
 		// (The puffs in depth only where they can be seen: thinning out from 150 km off to 400, the columns' puffs alone
 		// beyond, so the far clouds, seen from high up across the whole disc, cost a fraction of the near.)
 		float camKm = length(P - CamP) * 1.0e-5;
@@ -610,6 +650,21 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	dSh *= lerp(0.25, 1.0, smoothstep(0.3, 1.0, e + 0.3 * (dm.x - 0.5)));
 	// (The closed cells' rims thinned and their middles thickened: rimK, above.)
 	float dLow = lerp(dCu, dSh, ty) * rimK;
+	// (Its extinction's own: a closed cell's deck thinner and as much denser.)
+	float xLow = lerp(dCu, dSh / scThin, ty) * rimK;
+	// A deck world's deck in layers, in place of the heaps and the deck by DeckL.x: its lower cloud the densest, its middle
+	// and upper thinner, a haze over it (SlonkDeckLayers), by the height over its base in its own depth here; its column
+	// denser in a polar collar (layK); churned by the shell's streaks and the puffs in depth (a Venus's extinction at a
+	// height changes manyfold within days: here some 40% either way across the streaks and 25% in the puffs).
+	[branch] if (DeckL.x > 0.0)
+	{
+		// (The streaks about their mean: the detail map's R stands some 0.18 over 0.5 where the cascade sums each octave
+		// about its own measured mean, (0.6 x 0.535 + 0.4 x 0.451 - 0.45) x 3.5, so the churn's mean is 1 and some 2.5% of
+		// the texels stand at either end.)
+		float dLay = (hazeOnly ? c : ps) * layK * SlonkDeckLayers(s / max(uTop * sc, 1.0e-3)) * lerp(0.6, 1.4, saturate(dm.x - 0.18)) * (0.75 + 0.5 * n.x);
+		dLow = lerp(dLow, dLay, DeckL.x);
+		xLow = lerp(xLow, dLay, DeckL.x);
+	}
 	// The storms (thunderheads and charged air: Shape.x): towers from the base up to the layer's top where the storm is
 	// strong, billowing; their anvils spread flat at the top over a storm's wider reach (the map's storms at a coarser
 	// mip), frayed at their edges. (The anvils gated by the slab they can stand in, as a giant's.)
@@ -682,7 +737,7 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	// hides what the shell's does, its share of the sky's cover, some 0.7 optical depths through its km at the most; a
 	// storm's veil some three through its depth at a dust storm's cover.)
 	float kMain = Density * edge * Fade;
-	float eLow = kMain * 4.0e-3 * (lerp(dCu, dSh / scThin, ty) * rimK + 1.2 * dSt);
+	float eLow = kMain * 4.0e-3 * (xLow + 1.2 * dSt);
 	Ext = (eLow + kMain * (2.5e-3 * dAnv + 1.3e-3 * cm.y * dCi + 1.2e-3 * dVeil)).xxx;
 	[branch] if (dens <= 0.0 || bShadow) { return float3(0.0, 0.0, 0.0); }
 	// Light given out within as an emitter with the cloud's own extinction gives it out: as much a metre as it is dense, so
