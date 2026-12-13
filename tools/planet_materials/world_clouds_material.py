@@ -22,6 +22,7 @@ WeatherFlow, WeatherFlowPrev, WeatherDrift, WeatherGround, WeatherGroundPrev, We
 WeatherBlend, WeatherGroundOn, WeatherStrength, Coverage, CloudDeck, DetailScale, DetailAdvect, DetailSeed0, DetailSeed1,
 CloudColor, StormTint, StormGlow, StormCover, LightningColor, LightningBrightness, LightningRate, LightningScale. Their own:
 CloudMap, CloudFlashMap, CloudOrgMap (textures), CloudsOrg, CloudsOrgShape (the organisation as the layer reads it),
+CoverA, CoverBias, CoverShareH, CoverShareS, CoverDetail (the cover's cascade, on M_WorldCloudMap: CloudCover.ush),
 CloudsLightGain, DeckN0, DeckE1, DeckE2, DeckW, PlanetCenter, PlanetRadiusKm, CloudX, CloudY,
 CloudZ, LayerBottomCm, LayerTopCm (over the ground), CloudsTopCm (the style's own clouds' top over the layer's bottom),
 CloudsDensity, CloudsAlbedo, CloudsFade, CloudsNoiseCm, CloudsTune, CloudsShape, DeckCamera, NearFlashPos (from the
@@ -35,11 +36,11 @@ import json, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ue_mcp"))
 from uemat import *
 
-INCLUDES = ["/Slonk/Giant.ush", "/Slonk/GiantDecks.ush", "/Slonk/CloudOrg.ush", "/Slonk/WorldClouds.ush"]
+INCLUDES = ["/Slonk/Giant.ush", "/Slonk/GiantDecks.ush", "/Slonk/CloudOrg.ush", "/Slonk/CloudCover.ush", "/Slonk/WorldClouds.ush"]
 VOLUME = "/Engine/EngineSky/VolumetricClouds/VT_PerlinWorley_Balanced.VT_PerlinWorley_Balanced"
 
 MAP_CODE = r"""
-return SlonkWorldCloudMapTexel(UV, DTex, DTexSampler, Map, MapSampler, Prev, PrevSampler, Flow, FlowSampler, FlowPrev, FlowPrevSampler, Drift, DriftSampler, Ground, GroundSampler, GroundPrev, GroundPrevSampler, Vol, VolSampler, Adv, AdvPrev, Blend, GroundOn, WS, Cov, Deck, DScale, W, Pass, DAdv, DSeed0, DSeed1, N0, E1, E2);
+return SlonkWorldCloudMapTexel(UV, DTex, DTexSampler, Map, MapSampler, Prev, PrevSampler, Flow, FlowSampler, FlowPrev, FlowPrevSampler, Drift, DriftSampler, Ground, GroundSampler, GroundPrev, GroundPrevSampler, Vol, VolSampler, Adv, AdvPrev, Blend, GroundOn, WS, Cov, Deck, DScale, W, Pass, DAdv, DSeed0, DSeed1, N0, E1, E2, CoverA, CoverBias, CoverShareH, CoverShareS, CoverDetail);
 """
 
 FLASH_CODE = r"""
@@ -65,7 +66,12 @@ MAP_TEXTURES = (("WeatherMap", "Map"), ("WeatherMapPrev", "Prev"), ("WeatherFlow
 MAP_SCALARS = (("WeatherAdvect", 0.0, "Adv"), ("WeatherAdvectPrev", 0.0, "AdvPrev"), ("WeatherBlend", 1.0, "Blend"),
                ("WeatherGroundOn", 0.0, "GroundOn"), ("WeatherStrength", 0.0, "WS"), ("Coverage", 0.5, "Cov"),
                ("CloudDeck", 0.0, "Deck"), ("DetailScale", 25.0, "DScale"), ("DeckW", 0.05, "W"), ("CloudMapPass", 0.0, "Pass"))
-MAP_VECTORS = DETAIL_VECTORS + FRAME_VECTORS
+# (The cover's cascade, CloudCover.ush: off, CoverA.x 0, until slonk.Clouds.Cover; APlanetBody sets them on the shell's
+# instance and copies them here.)
+COVER_VECTORS = (("CoverA", (0.0, 1.0, 1.0), "CoverA"), ("CoverBias", (0.5, 0.10, 0.5), "CoverBias"),
+                 ("CoverShareH", (0.25, 0.25, 0.0), "CoverShareH"), ("CoverShareS", (0.6, 0.25, 0.0), "CoverShareS"),
+                 ("CoverDetail", (0.535, 0.451, 0.088), "CoverDetail"))
+MAP_VECTORS = DETAIL_VECTORS + FRAME_VECTORS + COVER_VECTORS
 
 FLASH_TEXTURES = (("WeatherMap", "Map"), ("WeatherMapPrev", "MapPrev"), ("WeatherDrift", "Drift"))
 FLASH_SCALARS = (("WeatherAdvect", 0.0, "Adv"), ("WeatherAdvectPrev", 0.0, "AdvPrev"), ("WeatherBlend", 1.0, "Blend"),

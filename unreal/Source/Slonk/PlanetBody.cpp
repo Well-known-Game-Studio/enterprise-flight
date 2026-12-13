@@ -172,6 +172,26 @@ static TAutoConsoleVariable<float> CVarCloudsOrgRimWidth(TEXT("slonk.Clouds.OrgR
 	TEXT("How wide a closed cell's rims are, as the rank they reach to (the rank some 5 times the distance from the rim in the cells' lattice: 0.25 some a 20th of it either side)"));
 static TAutoConsoleVariable<int32> CVarCloudsOrgDebug(TEXT("slonk.Clouds.OrgDebug"), 0,
 	TEXT("The clouds' organisation's debug views: 1 closed cells' share red and the pattern's hold green, 2 the pattern's rank, 3 the map holds the raw column puff (for slonk.Clouds.OrgDump), 4 the ground as it reads it (land, warmth, cool sea), 5 6 7 closed cells, open cells or streets everywhere; 8 to 16 have the map hold, for slonk.Clouds.OrgDump, where there is cloud any regime could organise (a cover from 0.1): 8 the closed cells' deck type (anything short of heaps), cover, cool sea's deck or quiet cool sheet; 9 the calm, the sea, the cool water; 10 the regimes' weights (closed, open, streets); 11 the same before the view's fades; 12 the heap, the latitude, the cold air; 13 the wind, the cold air fresh over the sea, the heat over land; 14 the cover, the type, the wind's speed; 15 the field (a third), the cirrus, the storm; 16 the wind from the pole, the land upwind, the water warmer than upwind; 17 closed cells everywhere, the layer showing their share red, the rim green and the pattern's rank blue; 18 the map holds the detail map as read (with slonk.Clouds.DetailDebug: the shell's detail as it is, for OrgDump)"));
+static TAutoConsoleVariable<int32> CVarCloudsCover(TEXT("slonk.Clouds.Cover"), 0,
+	TEXT("A world's clouds as one cover cascade (CloudCover.ush): the shell and the clouds in depth agree on each place's cover, a gap the weather leaves clear in both, the small clouds the shell cannot draw shown on it as their share (0 the shell's own field, as before; never on a giant)"));
+static TAutoConsoleVariable<float> CVarCloudsCoverSpread(TEXT("slonk.Clouds.CoverSpread"), 0.10f,
+	TEXT("The cover's cascade: the weather map's masses' spread that makes a unit (smaller: more of the sky in large gaps and whole decks; larger: more in partial fields)"));
+static TAutoConsoleVariable<float> CVarCloudsCoverBias(TEXT("slonk.Clouds.CoverBias"), -1.f,
+	TEXT("The cover's cascade: the masses' bias (under 0: set for each world so it keeps the shell's own mean cover)"));
+static TAutoConsoleVariable<float> CVarCloudsCoverKappa(TEXT("slonk.Clouds.CoverKappa"), 0.5f,
+	TEXT("The cover's cascade: how much higher and thicker a deck stands the further its air is past filling its columns"));
+static TAutoConsoleVariable<float> CVarCloudsCoverFill(TEXT("slonk.Clouds.CoverFill"), 1.f,
+	TEXT("The cover's cascade: the shell's small clouds (those it cannot draw) shown at their share to the power 1 over this (1: their share, under 1 fainter)"));
+static TAutoConsoleVariable<float> CVarCloudsCoverHeapDetail(TEXT("slonk.Clouds.CoverHeapDetail"), 0.25f,
+	TEXT("The cover's cascade: the shell's detail's share of heaped cloud's spread (squared; the columns have what the detail and the cells leave)"));
+static TAutoConsoleVariable<float> CVarCloudsCoverHeapCells(TEXT("slonk.Clouds.CoverHeapCells"), 0.25f,
+	TEXT("The cover's cascade: the map's cells' share of heaped cloud's spread (squared)"));
+static TAutoConsoleVariable<float> CVarCloudsCoverSheetDetail(TEXT("slonk.Clouds.CoverSheetDetail"), 0.6f,
+	TEXT("The cover's cascade: the shell's detail's share of a sheet's spread (squared)"));
+static TAutoConsoleVariable<float> CVarCloudsCoverSheetCells(TEXT("slonk.Clouds.CoverSheetCells"), 0.25f,
+	TEXT("The cover's cascade: the map's cells' share of a sheet's spread (squared)"));
+static TAutoConsoleVariable<float> CVarCloudsCoverStormSheet(TEXT("slonk.Clouds.CoverStormSheet"), 1.f,
+	TEXT("The cover's cascade: how far a thunderstorm counts as a sheet (its cover in its large levels)"));
 static TAutoConsoleVariable<int32> CVarCloudsDetailDebug(TEXT("slonk.Clouds.DetailDebug"), 0,
 	TEXT("A world's clouds in depth: 1 has the detail map hold one phase of the shell's detail as it is, before its stretch (its two octaves, red and green) and the wind's speed (blue), for slonk.Clouds.OrgDebug 18 and OrgDump to measure (the clouds drawn from it are wrong meanwhile)"));
 static TAutoConsoleVariable<float> CVarCloudsFlashKm(TEXT("slonk.Clouds.FlashKm"), 60.f,
@@ -1756,6 +1776,37 @@ void APlanetBody::SetWeatherTextures()
 	CloudMID->SetScalarParameterValue(TEXT("WeatherGroundOn"), WeatherGround && IsWeatherMoving() ? 1.f : 0.f);
 }
 
+SlonkWeather::FCoverCascade APlanetBody::CoverCascade() const
+{
+	SlonkWeather::FCoverCascade C;
+	C.bOn = !IsGiant() && CVarCloudsCover.GetValueOnGameThread() != 0;
+	C.StormSheet = FMath::Clamp(CVarCloudsCoverStormSheet.GetValueOnGameThread(), 0.f, 1.f);
+	C.Fill = FMath::Clamp(CVarCloudsCoverFill.GetValueOnGameThread(), 0.05f, 1.f);
+	C.Spread = FMath::Max(CVarCloudsCoverSpread.GetValueOnGameThread(), 0.02f);
+	C.Kappa = FMath::Max(CVarCloudsCoverKappa.GetValueOnGameThread(), 0.f);
+	const auto Share = [](float V) { return FMath::Clamp(V, 0.f, 0.95f); };
+	C.HeapDetail = Share(CVarCloudsCoverHeapDetail.GetValueOnGameThread());
+	C.HeapCells = FMath::Min(Share(CVarCloudsCoverHeapCells.GetValueOnGameThread()), 0.98f - C.HeapDetail);
+	C.SheetDetail = Share(CVarCloudsCoverSheetDetail.GetValueOnGameThread());
+	C.SheetCells = FMath::Min(Share(CVarCloudsCoverSheetCells.GetValueOnGameThread()), 0.98f - C.SheetDetail);
+	// The bias: as set, or so the world keeps the shell's own mean cover over its weather map (worked out again when what
+	// it depends on changes: the map's coarse mip is steady from one making to the next).
+	const float Set = CVarCloudsCoverBias.GetValueOnGameThread();
+	if (Set >= 0.f) { C.Bias = Set; return C; }
+	const FVector4f Key(Style.CloudCoverage, Style.CloudDeck, C.Spread, C.HeapDetail + 10.f * C.HeapCells + 100.f * C.SheetDetail + 1000.f * C.SheetCells + 10000.f * C.StormSheet);
+	if (C.bOn && WeatherImage.IsValid() && WeatherImage->IsValid() && (!bCoverBiasKnown || Key != CoverBiasKey))
+	{
+		const int32 Lv = FMath::Min(2, WeatherImage->Mips.Num() - 1);
+		CoverBiasNow = SlonkWeather::CoverBiasFor(WeatherImage->Mips[Lv], FMath::Max(WeatherImage->W >> Lv, 1), FMath::Max(WeatherImage->H >> Lv, 1),
+			Style.CloudCoverage, Style.CloudDeck, C);
+		CoverBiasKey = Key;
+		bCoverBiasKnown = true;
+		UE_LOG(LogTemp, Log, TEXT("%s: the cover's cascade reads the masses about %.3f (the shell's own mean cover kept)"), *GetDisplayName(), CoverBiasNow);
+	}
+	C.Bias = CoverBiasNow;
+	return C;
+}
+
 void APlanetBody::UpdateWeatherMotion()
 {
 	if (!CloudMID) { return; }
@@ -1790,6 +1841,13 @@ void APlanetBody::UpdateWeatherMotion()
 	CloudMID->SetVectorParameterValue(TEXT("DetailAdvect"), Adv);
 	CloudMID->SetVectorParameterValue(TEXT("DetailSeed0"), Seed0);
 	CloudMID->SetVectorParameterValue(TEXT("DetailSeed1"), Seed1);
+	// The cover's cascade, as the shell and the clouds in depth's cloud map read it (CloudCover.ush).
+	const SlonkWeather::FCoverCascade Cc = CoverCascade();
+	CloudMID->SetVectorParameterValue(TEXT("CoverA"), FLinearColor(Cc.bOn ? 1.f : 0.f, Cc.StormSheet, Cc.Fill, 0.f));
+	CloudMID->SetVectorParameterValue(TEXT("CoverBias"), FLinearColor(Cc.Bias, Cc.Spread, Cc.Kappa, 0.f));
+	CloudMID->SetVectorParameterValue(TEXT("CoverShareH"), FLinearColor(Cc.HeapDetail, Cc.HeapCells, 0.f, 0.f));
+	CloudMID->SetVectorParameterValue(TEXT("CoverShareS"), FLinearColor(Cc.SheetDetail, Cc.SheetCells, 0.f, 0.f));
+	CloudMID->SetVectorParameterValue(TEXT("CoverDetail"), FLinearColor(Cc.M1, Cc.M2, Cc.DetailSpread, 0.f));
 	// And a giant's face, carried on alike: its phases running before its first map too (from the circulation laid out
 	// for it), so its detail does not jump as the map comes in; its low warp (what scallops the bands' edges) in phases
 	// of its own ten times as long-lived (crossfaded as often as the fine detail, the edges melted and formed again every
@@ -2521,7 +2579,8 @@ void APlanetBody::UpdateWorldClouds()
 		TEXT("WeatherStrength"), TEXT("Coverage"), TEXT("CloudDeck"), TEXT("DetailScale"), TEXT("StormCover"), TEXT("LightningBrightness"),
 		TEXT("LightningRate"), TEXT("LightningScale") };
 	static const FName Vectors[] = { TEXT("DetailAdvect"), TEXT("DetailSeed0"), TEXT("DetailSeed1"), TEXT("CloudColor"), TEXT("StormTint"),
-		TEXT("StormGlow"), TEXT("LightningColor") };
+		TEXT("StormGlow"), TEXT("LightningColor"), TEXT("CoverA"), TEXT("CoverBias"), TEXT("CoverShareH"), TEXT("CoverShareS"),
+		TEXT("CoverDetail") };
 	static const FName Textures[] = { TEXT("WeatherMap"), TEXT("WeatherMapPrev"), TEXT("WeatherFlow"), TEXT("WeatherFlowPrev"),
 		TEXT("WeatherDrift"), TEXT("WeatherGround"), TEXT("WeatherGroundPrev") };
 	TArray<UMaterialInstanceDynamic*, TInlineAllocator<4>> Copy;
@@ -2735,6 +2794,7 @@ void APlanetBody::DropWeatherMaps()
 	WeatherSpare.Reset();
 	WeatherImage.Reset();
 	WeatherFlowImage.Reset();
+	bCoverBiasKnown = false;
 	WeatherJob.Reset();
 	WeatherSpec.Ground.Reset();
 	WeatherStrength = 0.f;
@@ -3353,20 +3413,25 @@ float APlanetBody::CloudShadeAt(const FVector& WorldPos, const FVector& ToSunWor
 	const FVector Was = SlonkWeather::Drifted(WeatherSpec, Here, -GetWeatherAdvect());
 	const bool bMap = WeatherMap != nullptr && WeatherImage.IsValid() && WeatherImage->IsValid()
 		&& SlonkWeather::SampleAll(WeatherImage->Pixels(), WeatherImage->W, WeatherImage->H, Was, Map);
-	float Masses = Map.R, Cells = Map.G;
+	float Masses = Map.R, Cells = Map.G, Type = Map.B;
 	// What the ground holds there laid back over its ground, as the materials lay it: its share taken off where the map
-	// was carried from, and put back here.
-	float GHere = 0.5f, GWas = 0.5f, Unused = 0.f;
+	// was carried from, and put back here (its masses, and its type, which the cover's cascade reads).
+	float GHere = 0.5f, GWas = 0.5f, THere = 0.5f, TWas = 0.5f;
 	if (bMap && WeatherGroundImage.IsValid() && WeatherGroundImage->IsValid()
-		&& SlonkWeather::SampleAt(WeatherGroundImage->Pixels(), WeatherGroundImage->W, WeatherGroundImage->H, Here, GHere, Unused)
-		&& SlonkWeather::SampleAt(WeatherGroundImage->Pixels(), WeatherGroundImage->W, WeatherGroundImage->H, Was, GWas, Unused))
+		&& SlonkWeather::SampleAt(WeatherGroundImage->Pixels(), WeatherGroundImage->W, WeatherGroundImage->H, Here, GHere, THere)
+		&& SlonkWeather::SampleAt(WeatherGroundImage->Pixels(), WeatherGroundImage->W, WeatherGroundImage->H, Was, GWas, TWas))
 	{
 		Masses = FMath::Clamp(Masses + GHere - GWas, 0.f, 1.f);
+		Type = FMath::Clamp(Type + THere - TWas, 0.f, 1.f);
 	}
-	// (Where a world's own clouds in depth are drawn, the shell's cover, which they follow, as they come in.)
+	// (Where a world's own clouds in depth are drawn, the shell's cover, which they follow, as they come in: the cover's
+	// cascade's mean where it is on.)
 	const float Ours = bMap ? WorldCloudsIn() : 0.f;
+	const SlonkWeather::FCoverCascade Cc = CoverCascade();
+	const float Shell = Cc.bOn ? SlonkWeather::CloudCoverOf(Masses, Cells, Type, FMath::Clamp(Map.A, 0.f, 1.f) * WeatherStrength, Style.CloudDeck, Cc)
+		: SlonkWeather::ShellCoverOf(Masses, Cells, Style.CloudCoverage, Style.CloudDeck);
 	const float Cover = FMath::Lerp(SlonkWeather::CoverOf(Masses, Cells, Style.CloudCoverage, Style.CloudDeck, bMap ? WeatherStrength : 0.f),
-		SlonkWeather::ShellCoverOf(Masses, Cells, Style.CloudCoverage, Style.CloudDeck), Ours);
+		Shell, Ours);
 	if (OutCover) { *OutCover = Cover; }
 	float Shade = SlonkWeather::DeckShade(Cover);
 	// And their storms' veil (dust, ash, a charged sheet, a thunderstorm's murk) low in the layer, as they draw it
@@ -3410,7 +3475,9 @@ FVector APlanetBody::OrgRegimesAt(const FVector& DirWorld) const
 		Type = FMath::Clamp(Type + GHere.G - GWas.G, 0.f, 1.f);
 	}
 	SlonkWeather::FOrgPlace P;
-	P.Field = SlonkWeather::ShellFieldOf(Masses, M.G, Style.CloudCoverage, Style.CloudDeck);
+	const SlonkWeather::FCoverCascade Cc = CoverCascade();
+	P.Field = Cc.bOn ? SlonkWeather::CloudCoverFieldOf(Masses, M.G, Type, FMath::Clamp(M.A, 0.f, 1.f) * WeatherStrength, Style.CloudDeck, Cc)
+		: SlonkWeather::ShellFieldOf(Masses, M.G, Style.CloudCoverage, Style.CloudDeck);
 	P.Type = Type;
 	P.Storm = FMath::Clamp(M.A, 0.f, 1.f) * WeatherStrength;
 	// The wind there (the flow map carried as the map is), its speed and how far toward the equator it blows. (The
@@ -3469,8 +3536,10 @@ SlonkPrecip::FSkyOver APlanetBody::SkyOver(const FVector& WorldPos) const
 	}
 	const float In = bMap ? WeatherStrength : 0.f;
 	// (Where a world's own clouds in depth are drawn, the shell's cover, which they follow, as they come in.)
-	Sky.Cover = FMath::Lerp(SlonkWeather::CoverOf(Map.R, Map.G, Style.CloudCoverage, Style.CloudDeck, In),
-		SlonkWeather::ShellCoverOf(Map.R, Map.G, Style.CloudCoverage, Style.CloudDeck), bMap ? WorldCloudsIn() : 0.f);
+	const SlonkWeather::FCoverCascade Cc = CoverCascade();
+	const float Shell = Cc.bOn ? SlonkWeather::CloudCoverOf(Map.R, Map.G, Map.B, FMath::Clamp(Map.A, 0.f, 1.f) * WeatherStrength, Style.CloudDeck, Cc)
+		: SlonkWeather::ShellCoverOf(Map.R, Map.G, Style.CloudCoverage, Style.CloudDeck);
+	Sky.Cover = FMath::Lerp(SlonkWeather::CoverOf(Map.R, Map.G, Style.CloudCoverage, Style.CloudDeck, In), Shell, bMap ? WorldCloudsIn() : 0.f);
 	Sky.Masses = FMath::Lerp(0.5f, Map.R, In);
 	Sky.Cells = FMath::Lerp(0.5f, Map.G, In);
 	// Before the map, the style's own sky: sheet where it is a deck.
