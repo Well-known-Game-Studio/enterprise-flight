@@ -407,12 +407,15 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	bool bOrg = Org.x > 0.0;
 	float3 om = float3(0.5, 0.0, 0.5);
 	float wE = 0.0, closedW = 0.0, uR = 0.5;
-	[branch] if (bOrg && needN0)
+	// (Read only where it can act, or a debug view shows it; and in the debug views whose map holds the ground or the
+	// regimes' factors, 3, 4 and 8 to 16, not as a pattern: the clouds they colour stay as they are.)
+	float gate = Org.y * (1.0 - smoothstep(0.4, 0.6, runF));
+	[branch] if (bOrg && needN0 && (gate > 0.0 || OrgShape.z > 1.5))
 	{
 		om = OMap.SampleLevel(OMapSampler, cuv, 0).rgb;
-		float gate = Org.y * (1.0 - smoothstep(0.4, 0.6, runF));
-		wE = om.g * gate;
-		closedW = saturate(2.0 * om.b - 1.0) * gate;
+		bool bOrgData = !(OrgShape.z > 2.5 && OrgShape.z < 4.5) && !(OrgShape.z > 7.5 && OrgShape.z < 16.5);
+		wE = bOrgData ? om.g * gate : 0.0;
+		closedW = bOrgData ? saturate(2.0 * om.b - 1.0) * gate : 0.0;
 	}
 	// A closed cell's rim, where its downdraft thins the deck: the closed cells' rank under OrgShape.y
 	// (slonk.Clouds.OrgRimWidth), whole under 0.3 of that. (The rank, CloudOrg.ush's, is some 0.04 where two cells meet,
@@ -423,9 +426,9 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	// that much thicker, so a deck at full cover keeps its mean extinction (heaps, which the pattern sets too, stand
 	// more in the middles and come out a little denser). The rank uniform, the rim's mean is 0.65 of its width, the
 	// middles' 1 less that, and their product's 0.1286 of 0.7 of it, which give the middles' boost. Each worked out at
-	// the map's four texels about the sample and blended as its filter blends them: the filtered rank fills in each
-	// rim's dip where the rims are a texel or two across, and the rims came out narrower than the middles' boost
-	// (the deck some 2 to 9% more opaque than unorganised).
+	// the map's four texels about the sample and blended as its filter blends them (from the filtered rank instead, which
+	// fills in each rim's dip where the rims are a texel or two across, the rims came out narrower than the middles'
+	// boost, the deck some 2 to 9% more opaque than unorganised).
 	float rimW = max(OrgShape.y, 0.02);
 	float rimC = 0.0, rimK = 1.0;
 	float tr = OrgShape.x * closedW;
@@ -433,10 +436,13 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	{
 		float2 osz;
 		OMap.GetDimensions(osz.x, osz.y);
-		float2 fq = frac(cuv * osz - 0.5);
-		// (GatherRed's order: the texels at (0, 1), (1, 1), (1, 0) and (0, 0) of the four.)
+		float2 tq = cuv * osz - 0.5;
+		float2 iq = floor(tq);
+		float2 fq = tq - iq;
+		// (GatherRed's order: the texels at (0, 1), (1, 1), (1, 0) and (0, 0) of the four; gathered at their shared corner,
+		// so the hardware's rounding of the coordinate cannot pick the next four along a texel's edge.)
 		float4 wq = float4((1.0 - fq.x) * fq.y, fq.x * fq.y, fq.x * (1.0 - fq.y), (1.0 - fq.x) * (1.0 - fq.y));
-		float4 rc = 1.0 - smoothstep(0.3 * rimW, rimW, OMap.GatherRed(OMapSampler, cuv));
+		float4 rc = 1.0 - smoothstep(0.3 * rimW, rimW, OMap.GatherRed(OMapSampler, (iq + 1.0) / osz));
 		float eR = 0.65 * rimW, eRR = 0.1286 * 0.7 * rimW;
 		float bst = eR / max(1.0 - eR - tr * eRR, 0.05);
 		rimC = dot(rc, wq);
@@ -462,40 +468,25 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	{
 		[branch] if (needN0)
 		{
-			[branch] if (bOrg)
+			// The column's own puff through the detail's crossfade: the phases' raw puffs averaged and taken back out to one
+			// phase's spread about the puff's mean (CloudOrg.ush's SlonkPuffCross), so the share of the columns over any
+			// threshold, the cover the shell agrees with, holds as the phases trade places (kept about 0.5, the saturated
+			// puffs drifted it by up to 2% with each phase's life), organised or not. The organised column's, n0, has its
+			// rank blended with the pattern's and read back through the puff's quantiles.
+			bool bP0 = wt < 0.98, bP1 = wt > 0.02;
+			float r0 = 0.0, r1 = 0.0;
+			[branch] if (bP0) { r0 = SlonkDeckPuffsRaw(Vol, VolSampler, q0, -drift * DAdv.x, DSeed0 * 3.7); }
+			[branch] if (bP1) { r1 = SlonkDeckPuffsRaw(Vol, VolSampler, q0, -drift * DAdv.y, DSeed1 * 3.7); }
+			r0 = bP0 ? r0 : r1;
+			r1 = bP1 ? r1 : r0;
+			float x0 = SlonkPuffCross(r0, r1, wt, bP0 && bP1 ? kc : 1.0);
+			n0h = saturate(x0);
+			[branch] if (bOrg && wE > 0.005)
 			{
-				// (The puffs unsaturated, so their rank keeps the share at either end: the cover through the blend; and
-				// saturated as they always were, for the column's own puff, so where nothing is organised all is as it was.)
-				float m0 = 0.0, ms0 = 0.0;
-				[branch] if (wt < 0.98)
-				{
-					float r0 = SlonkDeckPuffsRaw(Vol, VolSampler, q0, -drift * DAdv.x, DSeed0 * 3.7);
-					m0 += (1.0 - wt) * r0;
-					ms0 += (1.0 - wt) * saturate(r0);
-				}
-				[branch] if (wt > 0.02)
-				{
-					float r1 = SlonkDeckPuffsRaw(Vol, VolSampler, q0, -drift * DAdv.y, DSeed1 * 3.7);
-					m0 += wt * r1;
-					ms0 += wt * saturate(r1);
-				}
-				n0h = saturate(0.5 + (ms0 - 0.5) / kc);
-				[branch] if (wE > 0.005)
-				{
-					uR = SlonkEqBlend(SlonkPuffRank(0.5 + (m0 - 0.5) / kc), om.r, wE);
-					n0 = saturate(SlonkPuffQuantile(uR));
-				}
-				else { n0 = n0h; }
+				uR = SlonkEqBlend(SlonkPuffRank(x0), om.r, wE);
+				n0 = saturate(SlonkPuffQuantile(uR));
 			}
-			else
-			{
-				float m0 = 0.0;
-				[branch] if (wt < 0.98) { m0 += (1.0 - wt) * SlonkDeckPuffs(Vol, VolSampler, q0, -drift * DAdv.x, DSeed0 * 3.7); }
-				[branch] if (wt > 0.02) { m0 += wt * SlonkDeckPuffs(Vol, VolSampler, q0, -drift * DAdv.y, DSeed1 * 3.7); }
-				// (Two independent noises averaged halfway through a crossfade flatten toward their mean: kept to their contrast.)
-				n0 = saturate(0.5 + (m0 - 0.5) / kc);
-				n0h = n0;
-			}
+			else { n0 = n0h; }
 		}
 		n = float2(n0h, 0.5);
 		// (The heights halfway between the organised column's and its own puff's.)

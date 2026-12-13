@@ -171,7 +171,7 @@ static TAutoConsoleVariable<float> CVarCloudsOrgRim(TEXT("slonk.Clouds.OrgRim"),
 static TAutoConsoleVariable<float> CVarCloudsOrgRimWidth(TEXT("slonk.Clouds.OrgRimWidth"), 0.25f,
 	TEXT("How wide a closed cell's rims are, as the rank they reach to (the rank some 5 times the distance from the rim in the cells' lattice: 0.25 some a 20th of it either side)"));
 static TAutoConsoleVariable<int32> CVarCloudsOrgDebug(TEXT("slonk.Clouds.OrgDebug"), 0,
-	TEXT("The clouds' organisation's debug views: 1 closed cells' share red and the pattern's hold green, 2 the pattern's rank, 3 the map holds the raw column puff (for slonk.Clouds.OrgDump), 4 the ground as it reads it (land, warmth, cool sea), 5 6 7 closed cells, open cells or streets everywhere; 8 to 16 have the map hold, for slonk.Clouds.OrgDump, where there is cloud to organise: 8 the closed cells' sheet, cover, cool sea; 9 the calm, the sea, the cool water; 10 the regimes' weights (closed, open, streets); 11 the same before the view's fades; 12 the heap, the latitude, the cold air; 13 the wind, the cold air over the sea, the heat over land; 14 the cover, the type, the wind's speed; 15 the field (a third), the cirrus, the storm; 16 the wind from the pole, the land upwind, the water warmer than upwind"));
+	TEXT("The clouds' organisation's debug views: 1 closed cells' share red and the pattern's hold green, 2 the pattern's rank, 3 the map holds the raw column puff (for slonk.Clouds.OrgDump), 4 the ground as it reads it (land, warmth, cool sea), 5 6 7 closed cells, open cells or streets everywhere; 8 to 16 have the map hold, for slonk.Clouds.OrgDump, where there is cloud any regime could organise (a cover from 0.1): 8 the closed cells' deck type (anything short of heaps), cover, cool sea's deck or quiet cool sheet; 9 the calm, the sea, the cool water; 10 the regimes' weights (closed, open, streets); 11 the same before the view's fades; 12 the heap, the latitude, the cold air; 13 the wind, the cold air fresh over the sea, the heat over land; 14 the cover, the type, the wind's speed; 15 the field (a third), the cirrus, the storm; 16 the wind from the pole, the land upwind, the water warmer than upwind; 17 closed cells everywhere, the layer showing their share red, the rim green and the pattern's rank blue"));
 static TAutoConsoleVariable<float> CVarCloudsFlashKm(TEXT("slonk.Clouds.FlashKm"), 60.f,
 	TEXT("How far about it a flash of lightning lights a world's clouds in depth, km (never under a texel and a half of the flash map there)"));
 static TAutoConsoleVariable<float> CVarGiantDeckFlashKm(TEXT("slonk.Giant.DeckFlashKm"), 150.f,
@@ -2114,12 +2114,14 @@ void APlanetBody::UpdateGiantDecks()
 	}
 }
 
-void APlanetBody::DumpCloudOrgQuantiles()
+bool APlanetBody::DumpCloudOrgQuantiles()
 {
 	// The organisation map read back (slonk.Clouds.OrgDebug 3 has it hold the raw column puff at the layer's base, one
 	// phase), each texel weighed by the ground it covers (the map is finer under the camera: SlonkDeckUV's warp), and the
-	// puff's 17 quantiles at k/16 (the ends at 0.1% and 99.9%) logged as CloudOrg.ush's SLONK_PUFF_Q.
-	if (!WorldOrgMap || !bWorldOrgDrawn) { return; }
+	// puff's quantiles at CloudOrg.ush's SLONK_PUFF_U (k/16, finer toward the ends, which stand for 0.05% and 99.95%)
+	// logged as its SLONK_PUFF_Q: only from a map drawn in debug 3 (the debug mode reaches the map at its next drawing,
+	// with the cloud map's, some 17 frames at the most).
+	if (!WorldOrgMap || !bWorldOrgDrawn) { return false; }
 	// (A texel at m from the map's middle stands for the ground under its stretch of the tangent plane, rho = W (a m +
 	// (1 - a) m^2) out (SlonkDeckDir's gnomonic warp, a = 0.08): per its own area, m dm dphi, the plane's rho drho dphi,
 	// and the sphere's that over (1 + rho^2)^1.5.)
@@ -2130,11 +2132,11 @@ void APlanetBody::DumpCloudOrgQuantiles()
 		return Wd * Wd * (0.08 + 1.84 * M) * (0.08 + 0.92 * M) / FMath::Pow(1.0 + Rho * Rho, 1.5);
 	};
 	FTextureRenderTargetResource* Res = WorldOrgMap->GameThread_GetRenderTargetResource();
-	if (!Res) { return; }
+	if (!Res) { return false; }
 	TArray<FFloat16Color> Px;
 	Res->ReadFloat16Pixels(Px);
 	const int32 N = WorldOrgMap->SizeX;
-	if (Px.Num() != N * N) { return; }
+	if (Px.Num() != N * N) { return false; }
 	TArray<TPair<float, float>> V;
 	V.Reserve(Px.Num());
 	double WSum = 0.0;
@@ -2150,17 +2152,27 @@ void APlanetBody::DumpCloudOrgQuantiles()
 			WSum += Wt;
 		}
 	}
-	V.Sort([](const TPair<float, float>& A, const TPair<float, float>& B) { return A.Key < B.Key; });
-	TArray<FString> Q;
-	double Acc = 0.0;
-	int32 I = 0;
-	for (int32 K = 0; K <= 16; ++K)
+	if (WorldOrgDrawnDebug == 3)
 	{
-		const double Want = (K == 0 ? 0.001 : K == 16 ? 0.999 : K / 16.0) * WSum;
-		while (I < V.Num() - 1 && Acc + V[I].Value < Want) { Acc += V[I].Value; ++I; }
-		Q.Add(FString::Printf(TEXT("%.4f"), V.IsValidIndex(I) ? V[I].Key : 0.f));
+		V.Sort([](const TPair<float, float>& A, const TPair<float, float>& B) { return A.Key < B.Key; });
+		// (CloudOrg.ush's SLONK_PUFF_U: change the two together.)
+		static const double Ranks[] = { 0.0005, 0.005, 0.0125, 0.025, 1.0 / 16, 2.0 / 16, 3.0 / 16, 4.0 / 16, 5.0 / 16, 6.0 / 16,
+			7.0 / 16, 8.0 / 16, 9.0 / 16, 10.0 / 16, 11.0 / 16, 12.0 / 16, 13.0 / 16, 14.0 / 16, 15.0 / 16, 0.975, 0.9875, 0.995, 0.9995 };
+		TArray<FString> Q;
+		double Acc = 0.0;
+		int32 I = 0;
+		for (const double R : Ranks)
+		{
+			const double Want = R * WSum;
+			while (I < V.Num() - 1 && Acc + V[I].Value < Want) { Acc += V[I].Value; ++I; }
+			Q.Add(FString::Printf(TEXT("%.4f"), V.IsValidIndex(I) ? V[I].Key : 0.f));
+		}
+		UE_LOG(LogTemp, Log, TEXT("%s: the column puff's quantiles over %d texels: static const float SLONK_PUFF_Q[SLONK_PUFF_N] = { %s };"), *GetDisplayName(), V.Num(), *FString::Join(Q, TEXT(", ")));
 	}
-	UE_LOG(LogTemp, Log, TEXT("%s: the column puff's quantiles over %d texels: static const float SLONK_PUFF_Q[17] = { %s };"), *GetDisplayName(), V.Num(), *FString::Join(Q, TEXT(", ")));
+	else
+	{
+		UE_LOG(LogTemp, Log, TEXT("%s: the organisation map was drawn in slonk.Clouds.OrgDebug %d, so no SLONK_PUFF_Q from it: set 3 and wait for its next drawing (some 17 frames)"), *GetDisplayName(), WorldOrgDrawnDebug);
+	}
 	// (And each channel's spread, for the other debug views: 4 the ground as the organisation reads it, 8 to 16 the
 	// regimes' conditions and weights, which hold 0 where there is no cloud to organise in the view: the spread over every
 	// texel, and over those above 0.01 with their share of the ground, each weighed by its ground.)
@@ -2198,13 +2210,16 @@ void APlanetBody::DumpCloudOrgQuantiles()
 			*GetDisplayName(), Ch, C.Num(), At(-1.0, CSum, 0.05), At(-1.0, CSum, 0.25), At(-1.0, CSum, 0.5), At(-1.0, CSum, 0.75), At(-1.0, CSum, 0.95),
 			100.0 * LiveSum / CSum, At(0.0101, LiveSum, 0.05), At(0.0101, LiveSum, 0.25), At(0.0101, LiveSum, 0.5), At(0.0101, LiveSum, 0.75), At(0.0101, LiveSum, 0.95));
 	}
+	return true;
 }
 
 static FAutoConsoleCommandWithWorld GCloudsOrgDump(TEXT("slonk.Clouds.OrgDump"),
-	TEXT("Logs the clouds' column puff's quantiles from the organisation map (with slonk.Clouds.OrgDebug 3), as CloudOrg.ush's SLONK_PUFF_Q"),
+	TEXT("Logs the clouds' column puff's quantiles from the organisation map (drawn in slonk.Clouds.OrgDebug 3), as CloudOrg.ush's SLONK_PUFF_Q, and each of the map's channels' spread"),
 	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
 	{
-		for (TActorIterator<APlanetBody> It(World); It; ++It) { It->DumpCloudOrgQuantiles(); }
+		bool bAny = false;
+		for (TActorIterator<APlanetBody> It(World); It; ++It) { bAny |= It->DumpCloudOrgQuantiles(); }
+		if (!bAny) { UE_LOG(LogTemp, Log, TEXT("slonk.Clouds.OrgDump: no world has an organisation map drawn to read (slonk.Clouds.Organise, a world's clouds in depth)")); }
 	}));
 
 bool APlanetBody::UsesWorldClouds() const
@@ -2357,7 +2372,8 @@ void APlanetBody::UpdateWorldClouds()
 	if (!bOrg) { bWorldOrgDrawn = false; }
 	if (!WorldFlashMap)
 	{
-		// (512 a side: a flash far off at 256 was a few blocky texels; it is drawn only while there is lightning.)
+		// (512 a side: a flash far off at 256 was a few blocky texels. Drawn every slonk.Clouds.MapEvery frames on any world
+		// whose storms carry lightning, the style's, whether a storm is in view or not.)
 		WorldFlashMap = MakeCloudMapTarget(this, 512, RTF_R16f, FLinearColor::Black);
 		WorldCloudsMID->SetTextureParameterValue(TEXT("CloudFlashMap"), WorldFlashMap);
 		bWorldFlashLit = false;
@@ -2567,6 +2583,7 @@ void APlanetBody::UpdateWorldClouds()
 			O->SetScalarParameterValue(TEXT("LayerBottomCm"), FMath::Max(Style.CloudBaseKm, 0.f) * 1.0e5f);
 			UKismetRenderingLibrary::DrawMaterialToRenderTarget(this, WorldOrgMap, O);
 			bWorldOrgDrawn = true;
+			WorldOrgDrawnDebug = Dbg;
 		}
 	}
 	// (The organisation as the layer reads it: on once its map is drawn, how far in by height, a closed cell's deck
@@ -2839,7 +2856,18 @@ void APlanetBody::AdoptWeatherMap(FWeatherJob& Job)
 	WeatherFlowMap = Flow;
 	WeatherMapTime = Job.Spec.Time;
 	WeatherImage = Job.Map;
-	WeatherFlowImage = Job.Flow;
+	// (The CPU reads the wind only for the clouds' organisation's regimes, `weather goto closed|open|streets`: a copy of
+	// the flow map's mip 2 kept, half a MiB on a 2048 map, not the map and its mips, which a queued texture update may
+	// still be reading.)
+	WeatherFlowImage.Reset();
+	if (Job.Flow.IsValid() && Job.Flow->IsValid())
+	{
+		const int32 Lv = Job.Flow->Mips.Num() > 2 && (Job.Flow->W >> 2) >= 2 && (Job.Flow->H >> 2) >= 2 ? 2 : 0;
+		TSharedRef<FWeatherImage, ESPMode::ThreadSafe> Small = MakeShared<FWeatherImage, ESPMode::ThreadSafe>();
+		Small->W = Job.Flow->W >> Lv; Small->H = Job.Flow->H >> Lv;
+		Small->Mips.Add(Job.Flow->Mips[Lv]);
+		if (Small->IsValid()) { WeatherFlowImage = Small; }
+	}
 	WeatherSpec.Time = Job.Spec.Time;
 	// (The ground it read kept for the maps after: unless the land was worn since, and is to be read again.)
 	if (Job.Spec.Ground.IsValid() && Job.Spec.Terrain.Land == WeatherSpec.Terrain.Land) { WeatherSpec.Ground = Job.Spec.Ground; }
@@ -3308,7 +3336,7 @@ FVector APlanetBody::OrgRegimesAt(const FVector& DirWorld) const
 		return bGroundImg && SlonkWeather::SampleAll(WeatherGroundImage->Pixels(), WeatherGroundImage->W, WeatherGroundImage->H, D, Out);
 	};
 	float Masses = M.R, Type = M.B;
-	FLinearColor GHere(0.5f, 0.5f, 0.f, 0.5f), GWas = GHere;
+	FLinearColor GHere(0.5f, 0.5f, 0.f, 0.6f), GWas = GHere;
 	const bool bHere = GroundAt(Here, GHere);
 	if (bHere && GroundAt(Was, GWas))
 	{
@@ -3334,13 +3362,14 @@ FVector APlanetBody::OrgRegimesAt(const FVector& DirWorld) const
 	}
 	P.WindSpeed = FMath::Clamp(Fw.B * 1.6f, 0.f, 1.f);
 	P.TowardEquator = (float)(-FMath::Sign(Here.Z) * FVector::DotProduct(Tw, Nw));
-	FLinearColor GUp(0.5f, 0.5f, 0.f, 0.5f);
+	FLinearColor GUp(0.5f, 0.5f, 0.f, 0.6f);
 	GroundAt((Here - Tw * 0.025).GetSafeNormal(), GUp);
+	// (The layer's warmth as it holds it: 0.2 + 0.8 of it, so as far as a quarter of the way under freezing.)
 	P.Land = GHere.B;
-	P.Warm = GHere.A;
+	P.Warm = (GHere.A - 0.2f) / 0.8f;
 	P.Sinks = GHere.G;
 	P.LandUp = GUp.B;
-	P.WarmUp = GUp.A;
+	P.WarmUp = (GUp.A - 0.2f) / 0.8f;
 	P.bGroundKnown = bHere && WeatherGround && WeatherSpec.bTerrain;
 	// The latitude, and the sun two hours ago (the ground's heating lags it), as the organisation's map has them.
 	P.LatitudeRad = (float)FMath::Asin(FMath::Clamp(Here.Z, -1.0, 1.0));

@@ -910,7 +910,8 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 				}
 				auto B = [](double V) { return (uint8)FMath::Clamp(FMath::RoundToInt((0.5 + V) * 255.0), 0, 255); };
 				auto U8 = [](double V) { return (uint8)FMath::Clamp(FMath::RoundToInt(V * 255.0), 0, 255); };
-				(*OutGround)[Gy * GW + Gx] = FColor(B(SM / Nn), B(ST / Nn), U8(SL / Nn), U8(SW / Nn));
+				// (The warmth as 0.2 + 0.8 of it, so a quarter of the way under freezing still reads: air off ice or snow.)
+				(*OutGround)[Gy * GW + Gx] = FColor(B(SM / Nn), B(ST / Nn), U8(SL / Nn), U8(0.2 + 0.8 * SW / Nn));
 			}
 		}, EParallelForFlags::BackgroundPriority);
 	}

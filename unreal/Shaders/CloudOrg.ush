@@ -23,25 +23,50 @@ float SlonkEqBlend(float u, float v, float w)
 	return saturate(r);
 }
 
-// The columns' puff (SlonkDeckPuffsRaw, crossfaded: unsaturated) as a rank and back: piecewise straight through its 17
-// quantiles at k/16 (the first and last at 0.1% and 99.9%), measured in game (slonk.Clouds.OrgDebug 3, then OrgDump: over
-// an Earth's low from 900 and 300 km, the two within 0.002 but at the ends), so a rank carried through SlonkEqBlend comes
-// back with the puff's own spread and its cover. Measure again if the puffs (SlonkDeckPuffsRaw) or the volume change.
-static const float SLONK_PUFF_Q[17] = { 0.0195, 0.2673, 0.3290, 0.3717, 0.4062, 0.4360, 0.4636, 0.4898, 0.5147,
-	0.5400, 0.5659, 0.5931, 0.6225, 0.6564, 0.6978, 0.7578, 0.9768 };
+// One phase of the columns' puff (SlonkDeckPuffsRaw, unsaturated) as a rank and back: piecewise straight through its
+// quantiles SLONK_PUFF_Q at the ranks SLONK_PUFF_U (k/16, and finer toward the ends, where the puff's density falls away:
+// straight from the 1/16 quantile to the 0.1% one put too many columns deep in each tail, and a cover under a quarter or
+// over three quarters came back off by as much as two and a half times its clear or cloudy share), measured in game
+// (slonk.Clouds.OrgDebug 3, then OrgDump, over an Earth's low from 900 and 300 km, the two within 0.002), so a rank
+// carried through SlonkEqBlend comes back with the puff's own spread and its cover. The ends stand for the 0.05% and
+// 99.95% quantiles. Measure again if the puffs (SlonkDeckPuffsRaw) or the volume change. (Through the detail's
+// crossfade a column's puff keeps this spread: SlonkPuffCross.)
+#define SLONK_PUFF_N 23
+static const float SLONK_PUFF_U[SLONK_PUFF_N] = { 0.0, 0.005, 0.0125, 0.025, 0.0625, 0.125, 0.1875, 0.25, 0.3125,
+	0.375, 0.4375, 0.5, 0.5625, 0.625, 0.6875, 0.75, 0.8125, 0.875, 0.9375, 0.975, 0.9875, 0.995, 1.0 };
+static const float SLONK_PUFF_Q[SLONK_PUFF_N] = { 0.0000, 0.1016, 0.1536, 0.1989, 0.2671, 0.3290, 0.3715, 0.4059,
+	0.4359, 0.4635, 0.4896, 0.5147, 0.5398, 0.5657, 0.5931, 0.6226, 0.6562, 0.6978, 0.7576, 0.8216, 0.8621, 0.9095, 1.0003 };
 
 float SlonkPuffRank(float x)
 {
-	float r = 0.0;
-	[unroll] for (int k = 0; k < 16; k++) { r += saturate((x - SLONK_PUFF_Q[k]) / max(SLONK_PUFF_Q[k + 1] - SLONK_PUFF_Q[k], 1.0e-5)); }
-	return r / 16.0;
+	float r = SLONK_PUFF_U[0];
+	[unroll] for (int k = 0; k < SLONK_PUFF_N - 1; k++)
+	{
+		r += (SLONK_PUFF_U[k + 1] - SLONK_PUFF_U[k]) * saturate((x - SLONK_PUFF_Q[k]) / max(SLONK_PUFF_Q[k + 1] - SLONK_PUFF_Q[k], 1.0e-5));
+	}
+	return r;
 }
 
 float SlonkPuffQuantile(float u)
 {
 	float x = SLONK_PUFF_Q[0];
-	[unroll] for (int k = 0; k < 16; k++) { x += (SLONK_PUFF_Q[k + 1] - SLONK_PUFF_Q[k]) * saturate(16.0 * u - (float)k); }
+	[unroll] for (int k = 0; k < SLONK_PUFF_N - 1; k++)
+	{
+		x += (SLONK_PUFF_Q[k + 1] - SLONK_PUFF_Q[k]) * saturate((u - SLONK_PUFF_U[k]) / (SLONK_PUFF_U[k + 1] - SLONK_PUFF_U[k]));
+	}
 	return x;
+}
+
+// A column's puff through the detail's crossfade (wt the second phase's share, kc the spread of the two phases' weighted
+// mean, sqrt(wt^2 + (1 - wt)^2)): the phases' raw puffs averaged, and taken back out to one phase's spread about the
+// puff's mean (its inner quantiles fit a Gaussian of mean 0.514 to within 0.002, its tails a little lighter), so it keeps
+// one phase's spread, and the cover the shell agrees with, through the crossfade: within some 0.001 (cloud_org_lab.py,
+// over a puff with the measured quantiles). (Kept about 0.5, the saturated puffs drifted the cover by up to 2% with each
+// phase's life; ranking each phase and blending the ranks exactly holds it to the bit but cost some 0.05 to 0.1 ms.)
+#define SLONK_PUFF_MEAN 0.514
+float SlonkPuffCross(float r0, float r1, float wt, float kc)
+{
+	return SLONK_PUFF_MEAN + ((1.0 - wt) * r0 + wt * r1 - SLONK_PUFF_MEAN) / kc;
 }
 
 // The lattice's hashes (SlonkVolumeFlash's family), a salt folded in; a further draw from one; a unit from one.
@@ -120,9 +145,15 @@ float SlonkOrgStreets(float3 p, float3 Across, float Lam, uint salt)
 			float3 r = p - q;
 			float al = dot(r, along) / (0.95 * cell), ac = dot(r, Across) / (0.36 * cell), ar = dot(r, up) / (0.95 * cell);
 			float win = saturate(1.0 - (al * al + ac * ac + ar * ar));
-			win *= win;
-			float ph = 6.28318530718 * (dot(r, Across) / Lam + SlonkOrgUnit(SlonkOrgNext(g, 13u)));
-			z += win * float2(cos(ph), sin(ph));
+			// (Some one kernel in twenty reaches a point: the phase's hash and its sine only for those.)
+			[branch] if (win > 0.0)
+			{
+				win *= win;
+				float ph = 6.28318530718 * (dot(r, Across) / Lam + SlonkOrgUnit(SlonkOrgNext(g, 13u)));
+				float sn, cs;
+				sincos(ph, sn, cs);
+				z += win * float2(cs, sn);
+			}
 		}
 	}
 	return 1.0 - abs(atan2(z.y, z.x)) / 3.14159265359;
@@ -158,7 +189,7 @@ float3 SlonkOrgWarp(Texture3D Vol, SamplerState VolS, float3 p)
 // CTex and DTex the cloud and detail maps just drawn (the field, cirrus and type; the storm); the flow carried as the map
 // is (Adv, AdvPrev, Blend); the ground layer (its B the land share, A the warmth) where GroundKnown. OrgSun the sun two
 // hours ago in the cloud frame (heaps follow the ground's heating, which lags the sun); OrgKm the cells', open cells' and
-// streets' sizes; OrgView (the camera's height km, a pixel's angle, how far among the clouds); OrgMisc (on, debug, the
+// streets' sizes; OrgView (the camera's height km, two pixels' angle, how far among the clouds); OrgMisc (on, debug, the
 // spin's sense: 1 or -1, 0 for a world turning one face to its star, whose latitudes hold no cold air of their own).
 float3 SlonkWorldOrgMapTexel(float2 UV, Texture2D CTex, SamplerState CTexSampler, Texture2D DTex, SamplerState DTexSampler,
 	Texture2D Flow, SamplerState FlowSampler, Texture2D FlowPrev, SamplerState FlowPrevSampler, Texture2D Drift,
@@ -176,6 +207,15 @@ float3 SlonkWorldOrgMapTexel(float2 UV, Texture2D CTex, SamplerState CTexSampler
 	float texKm = SlonkDeckTexel(m, W, 1024.0) * Rkm;
 	#endif
 	[branch] if (m > 1.01 || OrgMisc.x <= 0.0) { return float3(0.5, 0.0, 0.5); }
+	// Short of where the layer thins out to the shell (the shell's band sees the layer as it was), nothing to work out:
+	// out past some 0.6 of the map from high up, half the map's texels. (But for the views of the ground, debug 3 and 4,
+	// which show it everywhere; 8 to 16 hold 0 there.)
+	float mb = lerp(0.65, 0.93, OrgView.z);
+	float fB = 1.0 - smoothstep(mb - 0.2, mb - 0.05, m);
+	[branch] if (fB <= 0.0 && !(OrgMisc.y > 2.5 && OrgMisc.y < 4.5))
+	{
+		return OrgMisc.y > 7.5 && OrgMisc.y < 16.5 ? float3(0.0, 0.0, 0.0) : float3(0.5, 0.0, 0.5);
+	}
 	float Rc = Rkm + OrgView.x, Rl = Rkm + Zb * 1.0e-5, ct = dot(d, N0);
 	float D = sqrt(max(Rc * Rc + Rl * Rl - 2.0 * Rc * Rl * ct, 1.0));
 	float ci = abs(Rc * ct - Rl) / D;
@@ -201,11 +241,13 @@ float3 SlonkWorldOrgMapTexel(float2 UV, Texture2D CTex, SamplerState CTexSampler
 	float4 g = Ground.SampleLevel(GroundSampler, uv0, 0);
 	float3 du = normalize(d - 0.025 * tw);
 	float4 gu = Ground.SampleLevel(GroundSampler, float2(atan2(du.y, du.x) / 6.28318530718 + 0.5, acos(clamp(du.z, -1.0, 1.0)) / 3.14159265359), 0);
-	float land = GroundKnown > 0.0 ? g.b : 0.0, warm = GroundKnown > 0.0 ? g.a : 0.5;
-	float landUp = GroundKnown > 0.0 ? gu.b : 0.0, warmUp = GroundKnown > 0.0 ? gu.a : 0.5;
+	// (The warmth as the layer holds it, 0.2 + 0.8 of it: from a quarter of the liquid's range under its freezing point, so
+	// the cold of air off ice or snow is seen, to its boiling.)
+	float land = GroundKnown > 0.0 ? g.b : 0.0, warm = GroundKnown > 0.0 ? (g.a - 0.2) / 0.8 : 0.5;
+	float landUp = GroundKnown > 0.0 ? gu.b : 0.0, warmUp = GroundKnown > 0.0 ? (gu.a - 0.2) / 0.8 : 0.5;
 	// (The ground layer's type share where its air sinks over a sea, Generate's deck: its own cool test passes nearly every
-	// sea, so a marine deck's water is tested here, as a share of the liquid's range: cool under some 0.12 to 0.22 of it,
-	// 15 to 20 degrees for water, where marine decks lie.)
+	// sea, so a marine deck's water is tested here, as a share of the liquid's range: whole under some 0.12 of it, gone
+	// by 0.22, 12 to 22 degrees for water, where marine decks lie.)
 	float sinks = GroundKnown > 0.0 ? smoothstep(0.52, 0.6, g.g) : 0.0;
 	float coolW = GroundKnown > 0.0 ? 1.0 - smoothstep(0.12, 0.22, warm) : 0.0;
 	float coolSea = sinks * coolW;
@@ -242,10 +284,8 @@ float3 SlonkWorldOrgMapTexel(float2 UV, Texture2D CTex, SamplerState CTexSampler
 	rC = smoothstep(0.0, 0.6, rC);
 	rS = smoothstep(0.0, 0.6, rS);
 	rO = smoothstep(0.0, 0.6, rO);
-	// Each only where the map and the view resolve it (a cell some 4 to 6 times what a texel or a pixel there spans, a
-	// street 2.5 to 4 times), and short of where the layer thins out to the shell (the shell's band sees the layer as it was).
-	float mb = lerp(0.65, 0.93, OrgView.z);
-	float fB = 1.0 - smoothstep(mb - 0.2, mb - 0.05, m);
+	// Each only where the map and the view resolve it (a cell's lattice some 4 to 6 times the larger of a texel and a half
+	// and two pixels there, a street's spacing 2.5 to 4 times), and short of where the layer thins out to the shell (fB).
 	// (slonk.Clouds.OrgDebug 5, 6, 7: closed cells, open cells or streets everywhere, to tune their look.)
 	float force = OrgMisc.y;
 	// (17: closed cells everywhere, as 5, which the cloud material shows as it reads them: WorldClouds.ush.)
@@ -259,15 +299,16 @@ float3 SlonkWorldOrgMapTexel(float2 UV, Texture2D CTex, SamplerState CTexSampler
 	float wS = rS * smoothstep(2.5, 4.0, OrgKm.z / res) * fB;
 	// (4: the ground as the organisation reads it: land share, warmth, the cool sea's deck share.)
 	[branch] if (force > 3.5 && force < 4.5) { return float3(land, warm, coolSea); }
-	// (8 to 13, for OrgDump, where there is cloud to organise in the view: the closed cells' factors (the sheet, the cover,
-	// the cool sea's deck; the calm, the sea, the cool water); the weights; the regimes before the view's fades; the open
-	// cells' (the heap, the latitude, the cold air); the streets' (the wind, the cold air over the sea, the heat over land).)
+	// (8 to 16, for OrgDump, where there is cloud any regime could organise in the view (a cover from 0.1): the closed
+	// cells' factors (the type short of heaps, the cover, the cool sea's deck or a quiet cool sheet; the calm, the sea, the
+	// cool water); the weights; the regimes before the view's fades; the open cells' (the heap, the latitude, the cold
+	// air); the streets' (the wind, the cold air fresh over the sea, the heat over land); ...)
 	[branch] if (force > 7.5 && force < 16.5)
 	{
-		[branch] if (c < 0.3 || fB <= 0.0) { return float3(0.0, 0.0, 0.0); }
-		return force < 8.5 ? float3(sheet, smoothstep(0.55, 0.8, c), coolSea) : force < 9.5 ? float3(calm, sea, coolW)
+		[branch] if (c < 0.1) { return float3(0.0, 0.0, 0.0); }
+		return force < 8.5 ? float3(deckish, smoothstep(0.55, 0.8, c), max(coolSea, quiet)) : force < 9.5 ? float3(calm, sea, coolW)
 			: force < 10.5 ? float3(wC, wO, wS) : force < 11.5 ? float3(rC, rO, rS) : force < 12.5 ? float3(heap, midlat, coldAdv)
-			: force < 13.5 ? float3(windy, sea * coldAdv, land * heat) : force < 14.5 ? float3(c, ty, sp)
+			: force < 13.5 ? float3(windy, sea * coldOff, land * heat) : force < 14.5 ? float3(c, ty, sp)
 			: force < 15.5 ? float3(saturate(e / 3.0), cir, storm)
 			: float3(equatorward, smoothstep(0.5, 0.9, landUp), smoothstep(0.02, 0.1, warm - warmUp));
 	}
@@ -277,8 +318,13 @@ float3 SlonkWorldOrgMapTexel(float2 UV, Texture2D CTex, SamplerState CTexSampler
 		float3 q0 = d * ((Rkm * 1.0e5 + Zb) / NoiseCm);
 		return float3(SlonkDeckPuffsRaw(Vol, VolSampler, q0, -drift * DAdv.x, DSeed0 * 3.7), 0.0, 0.0);
 	}
+	// (Only the regimes strong enough to be drawn, over 0.02: the weaker ones' share of the hold would blend a rank of 0.5,
+	// no pattern, into the columns'.)
+	wC = wC > 0.02 ? wC : 0.0;
+	wO = wO > 0.02 ? wO : 0.0;
+	wS = wS > 0.02 ? wS : 0.0;
 	float wSum = wC + wO + wS;
-	[branch] if (wSum < 0.002) { return float3(0.5, 0.0, 0.5); }
+	[branch] if (wSum <= 0.0) { return float3(0.5, 0.0, 0.5); }
 	// The patterns in each of the detail's two phases (carried round with the wind as they are, and crossfaded as they are,
 	// a little sharper), blended by their weights into one rank.
 	float a = smoothstep(0.3, 0.7, DAdv.z);

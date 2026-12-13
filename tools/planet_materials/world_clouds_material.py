@@ -1,4 +1,5 @@
-"""Builds an Earth-like world's clouds in depth (unreal/Shaders/WorldClouds.ush over Giant.ush and GiantDecks.ush). Each
+"""Builds an Earth-like world's clouds in depth (unreal/Shaders/WorldClouds.ush and CloudOrg.ush over Giant.ush and
+GiantDecks.ush). Each
 material's Custom node only calls the .ush's function (SlonkWorldCloudMapTexel, SlonkWorldCloudsAt), so the look is tuned
 in the .ush alone (it recompiles in -game); the builder is run again only when the nodes' inputs change.
 
@@ -20,11 +21,13 @@ Parameters shared with the cloud shell (M_PlanetClouds; APlanetBody copies them 
 WeatherFlow, WeatherFlowPrev, WeatherDrift, WeatherGround, WeatherGroundPrev, WeatherAdvect, WeatherAdvectPrev,
 WeatherBlend, WeatherGroundOn, WeatherStrength, Coverage, CloudDeck, DetailScale, DetailAdvect, DetailSeed0, DetailSeed1,
 CloudColor, StormTint, StormGlow, StormCover, LightningColor, LightningBrightness, LightningRate, LightningScale. Their own:
-CloudMap, CloudFlashMap (textures), CloudsLightGain, DeckN0, DeckE1, DeckE2, DeckW, PlanetCenter, PlanetRadiusKm, CloudX, CloudY,
+CloudMap, CloudFlashMap, CloudOrgMap (textures), CloudsOrg, CloudsOrgShape (the organisation as the layer reads it),
+CloudsLightGain, DeckN0, DeckE1, DeckE2, DeckW, PlanetCenter, PlanetRadiusKm, CloudX, CloudY,
 CloudZ, LayerBottomCm, LayerTopCm (over the ground), CloudsTopCm (the style's own clouds' top over the layer's bottom),
 CloudsDensity, CloudsAlbedo, CloudsFade, CloudsNoiseCm, CloudsTune, CloudsShape, DeckCamera, NearFlashPos (from the
 planet's centre), NearFlashLight, NearFlashKm, CloudsTraceKm (how far the layer's rays are marched inside it; 0 none),
-and as the shell has them RingInner, RingOuter, RingOpacity, RingProfile and BodyUp (the rings' shadow).
+and as the shell has them RingInner, RingOuter, RingOpacity, RingProfile and BodyUp (the rings' shadow). M_WorldOrgMap's
+own: OrgSun, OrgKm, OrgView, OrgMisc, OrgGroundKnown.
 
 Run with the editor open and no play session:  python tools/planet_materials/world_clouds_material.py [map] [flash] [org] [clouds]
 """

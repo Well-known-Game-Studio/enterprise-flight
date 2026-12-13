@@ -330,8 +330,9 @@ namespace SlonkWeather
 	 *  the cloud's type (G), as 0.5 + that. Between makings the materials carry the map on with the wind but not this:
 	 *  they take it off the map as it reads where the map was carried from and lay it back where its ground is (SampleAt reads it:
 	 *  its masses are the R share, its cells the G). A map with no ground has a layer of 0.5 everywhere. Its B is the share
-	 *  of land there and its A how warm the ground is (FWeatherGround::Warm: 0 at the solvent's freezing point, 1 at its
-	 *  boiling), which the clouds' organisation reads (CloudOrg.ush); with no ground, 0 and 0.5. */
+	 *  of land there and its A how warm the ground is, as 0.2 + 0.8 of it (FWeatherGround::Warm: 0 at the solvent's
+	 *  freezing point, 1 at its boiling; held from a quarter of the way under freezing, below which it is clipped), which
+	 *  the clouds' organisation reads (CloudOrg.ush); with no ground, 0 and 0.6 (a warmth of 0.5). */
 	void Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TArray<FColor>& Out, TArray<FColor>* OutFlow = nullptr, FWeatherDebugLayers* OutDebug = nullptr,
 		TArray<FColor>* OutGround = nullptr);
 	/** The ground layer's size (Generate's OutGround): a texel about 80 km across on an Earth, finer than the ground grid
@@ -391,10 +392,11 @@ namespace SlonkWeather
 		/** The storm there (the map's A, as far as the weather is in). */
 		float Storm = 0.f;
 		/** The wind's speed (the flow map's B times 1.6, to 1), and how far it blows toward the equator (-1..1: the
-		 *  wind's northward share, toward the south pole in the northern hemisphere and the north in the southern). */
+		 *  wind's share toward the equator, southward in the northern hemisphere and northward in the southern). */
 		float WindSpeed = 0.f;
 		float TowardEquator = 0.f;
-		/** The ground layer's land share and warmth (its B and A: 0 at the solvent's freezing point, 1 at its boiling)
+		/** The ground layer's land share and warmth (its B, and its A taken back from 0.2 + 0.8 of it: 0 at the
+		 *  solvent's freezing point, 1 at its boiling, from -0.25)
 		 *  there and some 160 km upwind (on an Earth: 0.025 of the radius), and its deck share (its G, 0.5 none). */
 		float Land = 0.f;
 		float Warm = 0.5f;

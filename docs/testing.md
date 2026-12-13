@@ -405,7 +405,8 @@ come in, every `slonk.Clouds.MapEvery` frames (2) while a weather map fades in, 
 anew, and otherwise every 16 frames (about where the camera is then, if it has moved; over a still camera the detail map
 one frame and the cloud map the next). Close up, where the weather map's texels (some 20 km on an Earth) are wider than
 the cloud map's, the field reads the weather map smoothly (a cubic B-spline), so a cyclone's eye and the clouds' edges no
-longer follow its squares. The flash map (512 texels a side) is drawn only while there is lightning, and a flash lights
+longer follow its squares. The flash map (512 texels a side) is drawn on any world whose storms carry lightning (the
+style's, whether a storm is in view or not), and a flash lights
 the cloud within `slonk.Clouds.FlashKm` (60) of it, glowing over some 0.45 s from when the shell's flashes (a main stroke
 over a quarter of a second rising over its first half, a second after it: `SlonkVolumeFlashOn`). The shell's flashes, a
 lattice cell of some 200 km across, flicker frame by frame over a twentieth of their cycle: in depth they lit a third of
@@ -456,23 +457,30 @@ regime is as strong as the least of its conditions, eased to whole where they ho
 
 - the map's field, cirrus, type and storm;
 - the wind;
-- the ground layer's land share and warmth, which Generate writes into its B and A.
+- the ground layer's land share and warmth, which Generate writes into its B and A (the warmth as 0.2 + 0.8 of it, so
+  as far as a quarter of the way under freezing reads: the cold of air off ice or snow).
 
-A cool sea's deck is a ground layer whose air sinks over water some 0.12 to 0.22 of the way from the solvent's freezing
-point to its boiling. (Generate's own cool test passes nearly every sea, and closed cells came out in a tropical
+A cool sea's deck is a ground layer whose air sinks over water cooler than some 0.12 of the way from the solvent's
+freezing point to its boiling, fading out by 0.22. (Generate's own cool test passes nearly every sea, and closed cells came out in a tropical
 cyclone's bands.) The CPU has the same regimes from the weather's maps (`SlonkWeather::OrgRegimes`,
 `APlanetBody::OrgRegimesAt`: change the two together; test `Slonk.Clouds.OrgRegimes`). `weather goto
 <closed|open|streets> [km] [degrees]` (400 km and 20 degrees) looks down on where the day side has the most of one.
 
 The pattern takes the place of the column puffs' rank, not their value. A column's rank is blended with the pattern's
 (each uniform) into a rank that is uniform again (`SlonkEqBlend`, the exact distribution of their weighted sum), then
-read back through the puffs' own quantiles (`SLONK_PUFF_Q`, measured in game with `slonk.Clouds.OrgDebug 3` and then
-`slonk.Clouds.OrgDump`). So the share of columns over the shell's cover is kept, and with it the cover the layer agrees
-with the shell on. The pattern takes at most 0.7 of the rank: at that weight the cells and rows read plainly with their
-edges still ragged with the puffs. The columns' heights go halfway to their own puffs, so the tops keep their texture.
-Where nothing is organised all is as it was, to the bit. `tools/planet_materials/cloud_org_lab.py` checks:
+read back through the puffs' own quantiles (`SLONK_PUFF_Q` at the ranks `SLONK_PUFF_U`, k/16 and finer toward the ends,
+measured in game with `slonk.Clouds.OrgDebug 3` and then `slonk.Clouds.OrgDump`; straight from the 1/16 quantile to the
+0.1% one, the tails held too many columns, and a cover of 0.1 came back some 2.5 times what it was). So the share of
+columns over the shell's cover is kept, and with it the cover the layer agrees with the shell on. The pattern takes at
+most 0.7 of the rank: at that weight the cells and rows read plainly with their edges still ragged with the puffs. The
+columns' heights go halfway to their own puffs, so the tops keep their texture. Through the detail's crossfade a
+column's puff, organised or not, is the two phases' raw puffs averaged and taken back out to one phase's spread about
+the puff's mean (`SlonkPuffCross`), so the cover holds as the phases trade places: within 0.0024 over a puff with the
+measured spread (kept about 0.5, the saturated puffs drifted it by up to 1.4%; ranking each phase and blending the ranks
+exactly held it to the bit but cost 0.05 to 0.1 ms). `tools/planet_materials/cloud_org_lab.py` checks:
 
-- the blend's uniformity and the cover kept;
+- the blend's uniformity and the cover kept, exactly and through the shader's table over a puff with a Gaussian's tails,
+  and through the crossfade;
 - the streets' smoothness across their lattice;
 - the cells' size and how fast a closed cell's rank grows from its rim;
 
@@ -488,8 +496,9 @@ depth:
   2 km on an Earth;
 - the rims are lowered by 0.3, and the middles thickened so a deck at full cover keeps its mean extinction (heaps,
   which the pattern places too, stand more in the middles and come out a little denser). The rim is worked out at the
-  map's four texels about each sample and blended as its filter blends them: the filtered rank filled in each rim's dip
-  where the rims were a texel or two across, and the deck came out 2 to 9% more opaque;
+  map's four texels about each sample (gathered at their shared corner) and blended as its filter blends them (from
+  the filtered rank instead, which filled in each rim's dip where the rims were a texel or two across, the deck had
+  come out 2 to 9% more opaque than unorganised);
 - the deck is thinner and as much denser (`slonk.Clouds.OrgThin`, 0.6), without domes.
 
 From 380 km under a low sun, a cool sea's deck shows its cells plainly; under a high sun over a thick deck, faintly. Its
@@ -513,10 +522,12 @@ The patterns are drawn only where both the map and the view resolve them, and ar
 - short of the shell's band, and over the far stretch of a view ray where the layer thins out (its shadow rays too);
 - wherever `slonk.Clouds.Organise` is 0.
 
-They cost at most some 0.04 ms of the GPU on the median frame at 250 to 2500 km, at clock 1 and 60, and some 0.05 to
-0.2 ms more on the frames that draw the maps. With it on and off, each ninth of the view kept its brightness within 0.3%
-at four places from 300 to 900 km. Over a cool sea's deck at 380 km, where the closed cells' weight has a median of 0.7,
-the view was 1.1% darker, the ninths to 2%: their rims opened. `slonk.Clouds.OrgDebug` shows:
+They cost at most some 0.065 ms of the GPU on the median frame at 250 to 2500 km, at clock 1 and 60, and some 0.1 to
+0.23 ms more on the frames that draw the maps (1600x900, on and off within one run, measured on the final shaders: the
+streets' eight kernels a cell, the rims at four texels). With it on and off, each ninth of the view kept its brightness
+within 0.3% at four places from 300 to 900 km. Over a cool sea's deck at 380 km, where the closed cells' weight has a
+median of 0.7, the view was 1.1% darker, the ninths to 2%: their rims opened (both measured before the rims were taken
+at four texels). `slonk.Clouds.OrgDebug` shows:
 
 - 1: the closed cells' share and the pattern's hold;
 - 2: the pattern's rank;
@@ -524,10 +535,13 @@ the view was 1.1% darker, the ninths to 2%: their rims opened. `slonk.Clouds.Org
 - 5, 6, 7: one regime everywhere;
 - 17: closed cells everywhere, as the clouds read them.
 
-Modes 8 to 16 have the map hold one regime's conditions or weights for `slonk.Clouds.OrgDump`. It logs each channel's
-spread, each texel weighed by the ground it covers, over all of it and over where it is above 0.01. The map holds 0
-where there is no cloud to organise, so that second spread leaves out both the empty texels and those where the condition
-or weight itself is 0.
+Modes 8 to 16 have the map hold one regime's conditions or weights for `slonk.Clouds.OrgDump` (8 the closed cells' deck
+type, cover and cool sea's deck or quiet cool sheet; 13 the wind, the cold air fresh over the sea and the heat over land,
+the streets'). It logs each channel's spread, each texel weighed by the ground it covers, over all of it and over where
+it is above 0.01, and the puff's table only from a map drawn in mode 3 (a mode reaches the map at its next drawing, some
+17 frames at the most). The map holds 0 where the cover is under 0.1, where no regime organises, so that second spread
+leaves out both the empty texels and those where the condition or weight itself is 0. In modes 3, 4 and 8 to 16 the
+clouds are drawn unorganised: the map holds no pattern.
 
 **Holes in the ground.** `tools/perf/ground_holes.py` checks a capture's frames for holes in the land: frames where the sky
 shows through the ground for a frame or a few. Run it in Blender:

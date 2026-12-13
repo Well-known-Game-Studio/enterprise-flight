@@ -13,9 +13,12 @@ with a pattern keeps the share of columns over any threshold (the cover the shel
 cells the lattice cuts on a plane are (PlanetBody.cpp sizes the lattice by it) and how far from its rim a closed cell's
 rank reaches the rims' width (WorldClouds.ush sizes the rims by it), and writes cover masks of 400 km squares
 (closed cells, open cells, streets, and the puffs alone, at the weight the shader gives them) as PNGs to look at.
+The cover is also checked through the shader's own piecewise table (SLONK_PUFF_U, read from CloudOrg.ush, at the ranks
+OrgDump measures), over a stand-in puff with a Gaussian's tails, and through the detail's crossfade of two phases.
 """
 import math
 import os
+import re
 import struct
 import sys
 import zlib
@@ -238,6 +241,38 @@ def value_noise(p, scale_km, seed):
     return (out - 0.5) * 2.2 + 0.5
 
 
+def gaussian_noise(p, scale_km, seed, mu=0.514, sigma=0.160):
+    """A stand-in for the column puffs with a Gaussian's tails (the measured puff's inner quantiles fit one with mu 0.514
+    and sigma 0.16 to within 0.002): six value noises averaged, scaled to mu and sigma."""
+    acc = sum(value_noise(p, scale_km * (1.0 + 0.17 * k), seed * 7 + k) for k in range(6))
+    return mu + (acc - acc.mean()) / acc.std() * sigma
+
+
+def shader_table(name):
+    """CloudOrg.ush's SLONK_PUFF_U (the ranks its puff table is measured at) or SLONK_PUFF_Q (the measured puff there)."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "unreal", "Shaders", "CloudOrg.ush")
+    src = open(path, encoding="utf-8").read()
+    m = re.search(name + r"\[SLONK_PUFF_N\]\s*=\s*\{([^}]*)\}", src)
+    return np.array([float(v) for v in m.group(1).split(",")])
+
+
+def measured_noise(p, scale_km, seed):
+    """A stand-in for the column puffs with the measured puff's own spread: a smooth noise's rank taken through the
+    shader's table of the puff's quantiles."""
+    x = value_noise(p, scale_km, seed)
+    rank = (np.argsort(np.argsort(x)) + 0.5) / len(x)
+    return np.interp(rank, shader_table("SLONK_PUFF_U"), shader_table("SLONK_PUFF_Q"))
+
+
+def knot_table(x, ranks):
+    """The shader's rank and quantile for a puff x: piecewise straight through x's quantiles at the ranks (the ends
+    measured at 0.05% and 99.95%, as OrgDump does), as SlonkPuffRank and SlonkPuffQuantile walk them."""
+    at = ranks.copy()
+    at[0], at[-1] = 0.0005, 0.9995
+    q = np.quantile(x, at)
+    return (lambda v: np.interp(v, q, ranks)), (lambda u: np.interp(u, ranks, q))
+
+
 def write_png(path, img):
     """A greyscale PNG of img (H, W) in 0..1."""
     h, w = img.shape
@@ -313,6 +348,29 @@ def main():
         N = Q(eq_blend(F(x0), 1.0 - cells, w))
         worst = max(abs(np.mean(np.clip(N, 0, 1) > 1 - c) - np.mean(np.clip(x0, 0, 1) > 1 - c)) for c in np.linspace(0.1, 0.95, 18))
         print(f"cover kept, w {w:.2f}: worst |difference| {worst:.4f}")
+        ok &= worst < 0.01
+    # (b2) The same through the shader's own table, over a puff with a Gaussian's tails, and from a cover of 0.05 to 0.95
+    # (straight from the 1/16 quantile to the 0.1% one, the tails held too many columns: a cover of 0.1 came back some
+    # 2.5 times what it was); (b3) and through the detail's crossfade (SlonkPuffCross: the phases averaged and taken back
+    # out to one phase's spread about the puff's mean), over puffs with the measured spread.
+    ranks = shader_table("SLONK_PUFF_U")
+    x0 = gaussian_noise(p, 5.0, 1)
+    x1 = gaussian_noise(p, 5.0, 2)
+    Fk, Qk = knot_table(x0, ranks)
+    covers = np.linspace(0.05, 0.95, 19)
+    cov = lambda N, c: np.mean(np.clip(N, 0, 1) > 1 - c)
+    for w in (0.3, 0.7):
+        N = Qk(eq_blend(Fk(x0), 1.0 - cells, w))
+        worst = max(abs(cov(N, c) - cov(x0, c)) for c in covers)
+        print(f"cover kept through the shader's {len(ranks)}-knot table, w {w:.2f}: worst |difference| {worst:.4f}")
+        ok &= worst < 0.01
+    m0 = measured_noise(p, 5.0, 1)
+    m1 = measured_noise(p, 5.0, 2)
+    for wt in (0.25, 0.5):
+        kc = max(math.sqrt(wt * wt + (1 - wt) ** 2), 0.5)
+        N = 0.514 + ((1 - wt) * m0 + wt * m1 - 0.514) / kc
+        worst = max(abs(cov(N, c) - cov(m0, c)) for c in covers)
+        print(f"cover kept through the crossfade of two phases, wt {wt:.2f}: worst |difference| {worst:.4f}")
         ok &= worst < 0.01
 
     # (c, d) Cover masks of 400 km squares, 1 km a pixel, beside the puffs alone.
