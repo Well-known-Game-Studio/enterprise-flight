@@ -396,6 +396,11 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	// (The column's own puff, for its shape and its heights' texture: n0 itself, unless the organisation has n0 say which
 	// columns are cloud (its rank carried through the pattern), when the puffs still roughen the tops it gives them.)
 	float n0h = 0.5;
+	// (Which columns are cloud goes by their ranks, uniform: the column's own puff's, uC, and as the organisation has it,
+	// uCol; a column is cloud where its rank stands over 1 - c, so the share of the columns that are cloud is c itself,
+	// the shell's opacity there. By the puff's value, which is not uniform, a shell's 0.3 had some 12% of the columns, its
+	// 0.7 some 90%. The value itself, n0 and n0h, still shapes the heaps' lumps, tops, domes and towers.)
+	float uC = 0.5, uCol = 0.5;
 	float2 n = float2(0.5, 0.5);
 	bool needN0 = inLow || inSt || inVeil || inAnv;
 	// (The column's top, worked out for a view sample: how deep in the cloud the sample is, which its light's colour
@@ -453,14 +458,16 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 		[branch] if (needN0)
 		{
 			bool b1 = wt >= 0.5;
-			[branch] if (bOrg)
+			float x0 = SlonkDeckPuffsRaw(Vol, VolSampler, q0, -drift * (b1 ? DAdv.y : DAdv.x), (b1 ? DSeed1 : DSeed0) * 3.7);
+			n0h = saturate(x0);
+			uC = SlonkPuffRank(x0);
+			uCol = uC;
+			[branch] if (bOrg && wE > 0.005)
 			{
-				float x0 = SlonkDeckPuffsRaw(Vol, VolSampler, q0, -drift * (b1 ? DAdv.y : DAdv.x), (b1 ? DSeed1 : DSeed0) * 3.7);
-				n0h = saturate(x0);
-				[branch] if (wE > 0.005) { n0 = saturate(SlonkPuffQuantile(SlonkEqBlend(SlonkPuffRank(x0), om.r, wE))); }
-				else { n0 = n0h; }
+				uCol = SlonkEqBlend(uC, om.r, wE);
+				n0 = saturate(SlonkPuffQuantile(uCol));
 			}
-			else { n0 = SlonkDeckPuffs(Vol, VolSampler, q0, -drift * (b1 ? DAdv.y : DAdv.x), (b1 ? DSeed1 : DSeed0) * 3.7); n0h = n0; }
+			else { n0 = n0h; }
 			n.x = n0h;
 		}
 	}
@@ -481,9 +488,12 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 			r1 = bP1 ? r1 : r0;
 			float x0 = SlonkPuffCross(r0, r1, wt, bP0 && bP1 ? kc : 1.0);
 			n0h = saturate(x0);
+			uC = SlonkPuffRank(x0);
+			uCol = uC;
 			[branch] if (bOrg && wE > 0.005)
 			{
-				uR = SlonkEqBlend(SlonkPuffRank(x0), om.r, wE);
+				uR = SlonkEqBlend(uC, om.r, wE);
+				uCol = uR;
 				n0 = saturate(SlonkPuffQuantile(uR));
 			}
 			else { n0 = n0h; }
@@ -491,9 +501,10 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 		n = float2(n0h, 0.5);
 		// (The heights halfway between the organised column's and its own puff's.)
 		float n0m = 0.5 * (n0 + n0h);
-		// The column's own top, from its puff: its heap's, its deck's at the most its depth's noise raises it, its dome's.
-		float kTop = saturate((n0 - (1.0 - c)) / max(c, 0.15));
-		float kTopH = saturate((n0m - (1.0 - c)) / max(c, 0.15));
+		// The column's own top: whether it is cloud and how far over the threshold, by its rank; its heap's, its deck's at the
+		// most its depth's noise raises it, its dome's.
+		float kTop = saturate((uCol - (1.0 - c)) / max(c, 0.15));
+		float kTopH = saturate((0.5 * (uCol + uC) - (1.0 - c)) / max(c, 0.15));
 		float hCuTop = kTop > 0.0 ? sc * (0.18 + 0.82 * saturate(0.25 + 0.6 * e)) * (0.35 + 0.65 * sqrt(kTopH)) * (1.0 - 0.3 * rimC * closedW) : 0.0;
 		// (A closed cell's deck thinner and denser, flatter, without domes: SlonkWorldCloudsMayBe's bounds hold.)
 		float hShTop = (sc * (0.3 + 0.5 * saturate(e - 0.6)) * (1.0 + 0.45 * (0.7 * (dm.x - 0.5) + 0.6 * (1.0 - 0.3 * closedW) * (n0m - 0.5)))
@@ -537,13 +548,13 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 			}
 		}
 	}
-	// Heaped: cumulus, in the share of the sky the shell covers (the columns whose puffs stand over 1 - c), their tops the
+	// Heaped: cumulus, in the share of the sky the shell covers (the columns whose ranks stand over 1 - c), their tops the
 	// higher the further into the field (fair-weather heaps at its edges, towering ones deep in a mass) and the further
-	// into its column's puff, their edges thinning out (a hard edge the cloud renderer's reduced resolution draws in steps).
-	// (Which columns: the organised n0; how high: halfway to the column's own puff, n0h.)
+	// over the threshold their column stands, their edges thinning out (a hard edge the cloud renderer's reduced resolution
+	// draws in steps). (Which columns: the organised rank uCol; how high: halfway to the column's own, uC.)
 	float n0m = 0.5 * (n0 + n0h);
-	float k = saturate((n0 - (1.0 - c)) / max(c, 0.15));
-	float hCu = sc * (0.18 + 0.82 * saturate(0.25 + 0.6 * e)) * (0.35 + 0.65 * sqrt(saturate((n0m - (1.0 - c)) / max(c, 0.15))))
+	float k = saturate((uCol - (1.0 - c)) / max(c, 0.15));
+	float hCu = sc * (0.18 + 0.82 * saturate(0.25 + 0.6 * e)) * (0.35 + 0.65 * sqrt(saturate((0.5 * (uCol + uC) - (1.0 - c)) / max(c, 0.15))))
 		* (1.0 - 0.3 * rimC * closedW);
 	float lump = saturate(n.x * 0.75 * Tune.y + 0.375 * (1.0 - Tune.y) + 0.25 * k);
 	float dCu = smoothstep(0.0, 0.2, k) * SlonkHeapShape(s, 0.0, hCu, lump, 0.5);
@@ -551,7 +562,10 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	// top rises and falls with the shell's streaks and the columns' puffs (a km or so either way on an Earth) and billows
 	// where the puffs eat into it; where the field is strongest, convection pushes domes up out of it (as in a front's or
 	// a low's deck); and it thins where the field is weaker, so what is under it shows grey through.
-	float ps = smoothstep(0.35, 0.65, c + 0.35 * (n0 - 0.5));
+	// (Which columns of a sheet: those whose rank stands over 1 - c, its edge a ramp across it as wide as the cover leaves
+	// room for, to 0.3, so the share of the sheet's columns is c itself.)
+	float we = max(min(0.3, 2.0 * min(c, 1.0 - c)), 1.0e-3);
+	float ps = saturate((uCol - (1.0 - c)) / we + 0.5);
 	// (In a marine deck's closed cells (CloudOrg.ush): thinner and as much denser, so as opaque; flatter, no domes; its
 	// cells' rims thinned and their middles that much thicker, so the deck holds its mean.)
 	// (Each cell's deck a little higher in its middle than at its rims: domed, as they are.)
