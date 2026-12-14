@@ -1,5 +1,7 @@
 #include "PlanetBody.h"
 #include "Fog.h"
+#include "Misc/PackageName.h"
+#include "Components/PostProcessComponent.h"
 #include "PlanetTerrainComponent.h"
 #include "PlanetFaunaComponent.h"
 #include "PrecipComponent.h"
@@ -139,6 +141,8 @@ static TAutoConsoleVariable<float> CVarCloudsCirrus(TEXT("slonk.Clouds.Cirrus"),
 	TEXT("How much cirrus a world's clouds carry high over all, where the shell draws it (0 none)"));
 static TAutoConsoleVariable<float> CVarCloudsNear(TEXT("slonk.Clouds.Near"), 1.f,
 	TEXT("How strongly a finer erosion sharpens a world's clouds close to the camera (0 none)"));
+static TAutoConsoleVariable<int32> CVarCloudsFlashPP(TEXT("slonk.Clouds.FlashPP"), 1,
+	TEXT("Draw the storms' lightning in a world's clouds in depth after the cloud renderer has rebuilt them (M_PP_CloudFlash: WorldClouds.ush's SlonkWorldFlashPP), smooth at every pixel and every frame, at the shell's radiance, the layer's own flashes dark: the renderer traces a quarter of the pixels and rebuilds the rest from the frames before, and a flash showed its tracing pattern as a grid. 0 the layer's own, as before"));
 static TAutoConsoleVariable<float> CVarCloudsLight(TEXT("slonk.Clouds.Light"), 1.f,
 	TEXT("How bright the storms' lightning glows in a world's clouds in depth, times the shell's flashes"));
 static TAutoConsoleVariable<float> CVarCloudsPhaseG(TEXT("slonk.Clouds.PhaseG"), 0.7f,
@@ -2662,7 +2666,11 @@ void APlanetBody::WorldCloudShellBandKm(double AltitudeKm, float& OutFromKm, flo
 void APlanetBody::UpdateWorldClouds()
 {
 	// Only while the layer is drawn over this world (the game mode's hand-over: the shell's fade under 1).
-	if (!UsesWorldClouds() || CloudShellFade >= 0.999f) { return; }
+	if (!UsesWorldClouds() || CloudShellFade >= 0.999f)
+	{
+		if (WorldFlashPP) { WorldFlashPP->bEnabled = false; }
+		return;
+	}
 	UWorld* World = GetWorld();
 	APlayerController* PC = World && World->IsGameWorld() ? World->GetFirstPlayerController() : nullptr;
 	if (!PC) { return; }
@@ -2779,7 +2787,9 @@ void APlanetBody::UpdateWorldClouds()
 	CloudMID->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("LightningRate")), LRate);
 	CloudMID->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("LightningBrightness")), LBright);
 	const bool bLit = LRate > 0.f && LBright > 0.f;
-	const bool bDrawFlash = (bLit || bWorldFlashLit) && (bMoved || GFrameCounter >= WorldFlashFrame + Every || GFrameCounter < WorldFlashFrame);
+	// (Drawn after the clouds are rebuilt, every frame: a flash rises within a few, and every second frame stepped it.)
+	const bool bFlashPP = CVarCloudsFlashPP.GetValueOnGameThread() != 0 && EnsureWorldFlashPP();
+	const bool bDrawFlash = (bLit || bWorldFlashLit) && (bMoved || GFrameCounter >= WorldFlashFrame + (bFlashPP ? 1 : Every) || GFrameCounter < WorldFlashFrame);
 	UMaterialInstanceDynamic* L = WorldCloudsMID.Get();
 	// The maps' frame on every instance as the maps are drawn in it.
 	if (bMoved)
@@ -2883,6 +2893,38 @@ void APlanetBody::UpdateWorldClouds()
 	L->SetVectorParameterValue(TEXT("NearFlashPos"), FLinearColor((float)GlowRel.X, (float)GlowRel.Y, (float)GlowRel.Z, 0.f));
 	L->SetVectorParameterValue(TEXT("NearFlashLight"), Glow);
 	L->SetScalarParameterValue(TEXT("NearFlashKm"), FMath::Max(GlowReachM / 1000.f, 1.f) * 3.f);
+	// The flashes drawn after the clouds are rebuilt (SlonkWorldFlashPP), fed the layer's own frame, maps and lightning; the
+	// layer's own then dark. On only while there is lightning to draw.
+	if (bFlashPP)
+	{
+		UMaterialInstanceDynamic* Pp = WorldFlashPPMID.Get();
+		for (const TCHAR* N : { TEXT("CloudMap"), TEXT("CloudFlashMap") })
+		{
+			UTexture* T = nullptr;
+			L->GetTextureParameterValue(FHashedMaterialParameterInfo(N), T);
+			Pp->SetTextureParameterValue(N, T);
+		}
+		for (const TCHAR* N : { TEXT("PlanetRadiusKm"), TEXT("LayerBottomCm"), TEXT("CloudsTopCm"), TEXT("CloudsDensity"), TEXT("CloudsFade"),
+			TEXT("LightningBrightness"), TEXT("CloudsLightGain"), TEXT("DeckW"), TEXT("NearFlashKm") })
+		{
+			float V = 0.f;
+			L->GetScalarParameterValue(FHashedMaterialParameterInfo(N), V);
+			Pp->SetScalarParameterValue(N, V);
+		}
+		for (const TCHAR* N : { TEXT("DeckCamera"), TEXT("LightningColor"), TEXT("CloudX"), TEXT("CloudY"), TEXT("CloudZ"), TEXT("DeckN0"),
+			TEXT("DeckE1"), TEXT("DeckE2"), TEXT("NearFlashPos"), TEXT("NearFlashLight"), TEXT("CloudsTune") })
+		{
+			FLinearColor V = FLinearColor::Black;
+			L->GetVectorParameterValue(FHashedMaterialParameterInfo(N), V);
+			Pp->SetVectorParameterValue(N, V);
+		}
+		const bool bGlow = Glow.R > 0.f || Glow.G > 0.f || Glow.B > 0.f;
+		WorldFlashPP->bEnabled = bLit || bGlow;
+		WorldFlashPPFrame = GFrameCounter;
+		L->SetScalarParameterValue(TEXT("LightningBrightness"), 0.f);
+		L->SetVectorParameterValue(TEXT("NearFlashLight"), FLinearColor::Black);
+	}
+	else if (WorldFlashPP) { WorldFlashPP->bEnabled = false; }
 	if (bDrawFlash) { WorldFlashMapMID->SetScalarParameterValue(TEXT("FlashSize"), FMath::Max(CVarCloudsFlashKm.GetValueOnGameThread(), 1.f) / FMath::Max(RadiusKm, 1.f)); }
 	// Drawn now, for this frame's march: the detail before the cloud map, which reads it.
 	if (bDrawDetail)
@@ -2958,6 +3000,30 @@ void APlanetBody::UpdateWorldClouds()
 		bWorldFlashLit = bLit;
 		UKismetRenderingLibrary::DrawMaterialToRenderTarget(this, WorldFlashMap, WorldFlashMapMID);
 	}
+}
+
+bool APlanetBody::EnsureWorldFlashPP()
+{
+	if (WorldFlashPPMID && WorldFlashPP) { return true; }
+	if (bWorldFlashPPMissing) { return false; }
+	static const TCHAR* Package = TEXT("/Game/Slonk/Materials/M_PP_CloudFlash");
+	UMaterialInterface* Mat = FPackageName::DoesPackageExist(Package) ? LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Slonk/Materials/M_PP_CloudFlash.M_PP_CloudFlash")) : nullptr;
+	if (!Mat)
+	{
+		bWorldFlashPPMissing = true;
+		UE_LOG(LogTemp, Log, TEXT("%s: M_PP_CloudFlash not usable: the clouds in depth draw their own flashes"), *GetDisplayName());
+		return false;
+	}
+	WorldFlashPPMID = UMaterialInstanceDynamic::Create(Mat, this);
+	// Its own post-process, unbound: over the whole view while this world's clouds in depth are drawn.
+	WorldFlashPP = NewObject<UPostProcessComponent>(this, NAME_None, RF_Transient);
+	WorldFlashPP->bUnbound = true;
+	WorldFlashPP->BlendWeight = 1.f;
+	WorldFlashPP->Priority = 0.f;
+	WorldFlashPP->bEnabled = false;
+	WorldFlashPP->Settings.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, WorldFlashPPMID));
+	WorldFlashPP->RegisterComponent();
+	return true;
 }
 
 bool APlanetBody::UsesGiantFace() const
@@ -4648,6 +4714,8 @@ void APlanetBody::Tick(float DeltaTime)
 {
 	FSlonkScopeTimer SlonkTimer_(TEXT("Tick PlanetBody"));
 	Super::Tick(DeltaTime);
+	// (The flashes' post-process off as soon as the layer is not updated: far off, a giant, beyond the horizon.)
+	if (WorldFlashPP && WorldFlashPP->bEnabled && WorldFlashPPFrame + 2 < GFrameCounter) { WorldFlashPP->bEnabled = false; }
 	if (SettleTicks > 0)
 	{
 		--SettleTicks;

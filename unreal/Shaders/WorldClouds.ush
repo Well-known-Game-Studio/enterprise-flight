@@ -826,3 +826,90 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	[branch] if (OrgShape.z > 16.5 && OrgShape.z < 17.5) { return float3(closedW, rimC, om.r); }
 	return alb / max(1.0, max(alb.r, max(alb.g, alb.b)));
 }
+
+// The storms' lightning in a world's clouds in depth, drawn over the scene after the cloud renderer has rebuilt it
+// (M_PP_CloudFlash, slonk.Clouds.FlashPP): the renderer traces the clouds at a quarter of the pixels and rebuilds the rest
+// from the frames before, so a flash, which changes within a few frames, showed its tracing pattern as a grid. Drawn here
+// at every pixel, every frame (the layer's own flashes then dark): along the view ray (Dir; the scene DepthCm along the
+// view's axis Forward) through the layer from its base up to the style's clouds' top (Rkm, Zb, Zc), six stretches, each
+// the cloud the cloud map has there (its cover, CMap's field) giving out the flash map's light (FMap: the shell's
+// lattice's flashes, LColor x LBright x LGain) and the near flash's (NearLight about NearPos over NearKm), and hiding what
+// lies past it: so an opaque cloud glows with the shell's radiance from orbit, and the base of one from under it. CamRel
+// the camera from the planet's centre, CX..CZ the cloud frame's axes, N0, E1, E2, W the maps' own frame (SlonkDeckUV);
+// faded with the layer (Fade). (Change it with SlonkWorldCloudsAt, whose cloud it stands for.)
+float3 SlonkWorldFlashPP(float3 Scene, float DepthCm, float3 Dir, float3 Forward, float3 CamRel, Texture2D CMap, SamplerState CMapSampler,
+	Texture2D FMap, SamplerState FMapSampler, float Rkm, float Zb, float Zc, float Density, float Fade, float LBright, float LGain,
+	float3 LColor, float3 CX, float3 CY, float3 CZ, float3 N0, float3 E1, float3 E2, float W, float3 NearPos, float3 NearLight, float NearKm,
+	float3 Tune)
+{
+	const bool bNear = any(NearLight > 0.0);
+	[branch] if ((LBright <= 0.0 && !bNear) || Fade <= 0.0)
+	{
+		return Scene;
+	}
+	const float3 D = normalize(Dir);
+	const float Ray = min(DepthCm / max(dot(D, Forward), 1.0e-3), 4.0e8);
+	// The ray's span in the layer: inside the clouds' top's sphere and over the base's (the stable forms of the roots).
+	const float Rb = Rkm * 1.0e5 + Zb;
+	const float Rt = Rb + Zc;
+	const float r0 = length(CamRel);
+	const float B = dot(CamRel, D);
+	const float Ct = (r0 - Rt) * (r0 + Rt);
+	const float Dt = B * B - Ct;
+	[branch] if (Dt <= 0.0)
+	{
+		return Scene;
+	}
+	const float St = sqrt(Dt);
+	float t0 = max(-B - St, 0.0);
+	float t1 = -B + St;
+	const float Cb = (r0 - Rb) * (r0 + Rb);
+	const float Db = B * B - Cb;
+	[branch] if (Db > 0.0)
+	{
+		const float Sb = sqrt(Db);
+		// (Under the base: from where the ray rises through it; over it: to where it comes down to it.)
+		[branch] if (r0 < Rb) { t0 = max(t0, -B + Sb); }
+		else if (-B - Sb > t0) { t1 = min(t1, -B - Sb); }
+	}
+	t1 = min(t1, Ray);
+	[branch] if (t1 <= t0)
+	{
+		return Scene;
+	}
+	float3 Tr = float3(1.0, 1.0, 1.0);
+	float3 Glow = float3(0.0, 0.0, 0.0);
+	float tp = t0;
+	[unroll] for (int I = 1; I <= 6; ++I)
+	{
+		const float S = (float)I / 6.0;
+		const float t = t0 + (t1 - t0) * S * S;
+		const float3 P = CamRel + D * (0.5 * (t + tp));
+		const float3 d = normalize(float3(dot(P, CX), dot(P, CY), dot(P, CZ)));
+		const float2 uv = SlonkDeckUV(d, N0, E1, E2, W);
+		// (Thinning toward the maps' edge as the layer's clouds do: a hard edge there cut a flash off along a line.)
+		const float inMap = 1.0 - smoothstep(lerp(0.65, 0.93, Tune.z), lerp(0.97, 1.0, Tune.z), length(uv - 0.5) * 2.0);
+		// (The cover there, the cloud map's field as the layer reads it; its extinction a metre, the layer's at a whole
+		// column's mean.)
+		const float cov = smoothstep(0.0, 1.0, (CMap.SampleLevel(CMapSampler, uv, 0).r - 0.43) / 0.21) * inMap;
+		const float a = 1.0 - exp(-Density * 4.0e-3 * cov * (t - tp) * 0.01);
+		float3 Src = float3(0.0, 0.0, 0.0);
+		// (The flash map read smooth, a B-spline over its texels: its 512 over the whole map are several km each from high up,
+		// and read straight a flash's round edge came out in steps.)
+		[branch] if (LBright > 0.0 && inMap > 0.0)
+		{
+			float2 fsz;
+			FMap.GetDimensions(fsz.x, fsz.y);
+			Src = LColor * (LBright * LGain * SlonkGiantBSpline(FMap, FMapSampler, uv, fsz).r);
+		}
+		[branch] if (bNear)
+		{
+			const float3 dn = (P - NearPos) / max(NearKm * 1.0e5, 1.0);
+			Src += NearLight * exp(-dot(dn, dn));
+		}
+		Glow += Tr * a * Src;
+		Tr *= 1.0 - a;
+		tp = t;
+	}
+	return Scene + Glow * saturate(Fade);
+}

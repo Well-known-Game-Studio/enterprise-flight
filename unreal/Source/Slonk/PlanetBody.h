@@ -1066,6 +1066,14 @@ private:
 	UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> WorldCloudMap;
 	UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> WorldDetailMap;
 	UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> WorldFlashMap;
+	/** The storms' lightning in the clouds in depth drawn after the cloud renderer has rebuilt them (M_PP_CloudFlash,
+	 *  slonk.Clouds.FlashPP): its instance, its unbound post-process, whether its material is missing (the layer's own
+	 *  flashes kept then), and the frame it was last fed in (switched off when the layer is not updated). */
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> WorldFlashPPMID;
+	UPROPERTY(Transient) TObjectPtr<class UPostProcessComponent> WorldFlashPP;
+	bool bWorldFlashPPMissing = false;
+	uint64 WorldFlashPPFrame = 0;
+	bool EnsureWorldFlashPP();
 	/** The clouds' organisation's instance and map (none where its material is missing), and whether the map has been drawn
 	 *  since it was made. */
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> WorldOrgMapMID;

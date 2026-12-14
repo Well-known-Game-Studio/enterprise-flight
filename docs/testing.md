@@ -672,6 +672,20 @@ blue). Tests: `Slonk.Clouds.Terminator.Chapman` (the air mass along the ray), `.
 dark past the floor's shadow, falling without a step), `.Colours`. Check: a world from 2.6 radii at dusk, with
 `slonk.Clouds.Terminator 0` and 1.
 
+**Lightning after the clouds are rebuilt.** The cloud renderer traces a quarter of the clouds' pixels and rebuilds the
+rest from the frames before, so a flash in the clouds in depth, which rises and fades within a few frames, showed the
+tracing pattern as a grid of dots and dashes (from orbit at night; with
+`r.VolumetricRenderTarget.MinimumDistanceKmToEnableReprojection 100000` it was smooth). The storms' flashes and the near
+flash are now drawn after the clouds are rebuilt (`M_PP_CloudFlash`, a post-process before depth of field ahead of the
+fog's; `WorldClouds.ush`'s `SlonkWorldFlashPP`; `slonk.Clouds.FlashPP`, 1, 0 the layer's own as before): along each
+pixel's ray through the layer from its base to the style's clouds' top, six stretches, each the cloud the cloud map has
+there giving out the flash map's light (read with a B-spline: its texels are several km from high up) and the near
+flash's, and hiding what lies past it, thinning toward the maps' edge as the layer does; the layer's own flashes dark,
+the flash map drawn every frame. An opaque cloud glows at the shell's radiance (the engine had added the layer's
+emission once per multiple-scattering octave, some 4 to 10 times the shell's). Check: a night-side thunderstorm
+(`weather storms thunder`, `weather goto storm 300000 across night`, the camera turned down) frame by frame through a
+flash, with `slonk.Clouds.FlashPP` 0 and 1; from under the base, `weather flash 3 30 cloud`.
+
 **Under a deck.** The sky light's real-time capture is taken where the light stands, and the floating origin left it
 wherever the world was last shifted onto the ship: after a glide down from 120 km it saw the sky from over the deck, and
 the ground and the ship under the deck were near black under a bright base. It is kept on the view, within a km
