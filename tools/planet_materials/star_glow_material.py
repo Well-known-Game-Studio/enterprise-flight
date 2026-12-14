@@ -1,5 +1,6 @@
 """Builds M_StarGlow, the light round a star (AStarBody's Corona: an engine plane turned to face the camera each frame,
-through the star's centre, so the front of the photosphere hides what lies behind the disc). Unlit and additive.
+through the star's centre, so the front of the photosphere hides what lies behind the disc), and the far stand-in for
+stars and worlds too far off to draw (UDistantStarsComponent). Unlit and additive, fogged by a world's air and clouds.
 
 Two looks, crossed by Near (AStarBody sets it from the camera's distance in the star's radii):
   - far (Near 0): the star as an eye sees one across a system: a hot core of halo and fine rays of uneven length,
@@ -209,7 +210,11 @@ INPUTS = ["Fn", "UV", "Off", "V", "Time", "StarUp", "StarRadiusCm", "DiscFractio
 
 def build():
     wipe(NAME)
-    g = G(NAME, {"ShadingModel": "MSM_Unlit", "BlendMode": "BLEND_Additive", "TwoSided": True, "bUsedWithInstancedStaticMeshes": True})
+    # (Fogged, so a world's air and clouds hide it as they do the sky behind them: the sprites stand millions of km off,
+    # far past any cloud, but a translucent is drawn after the clouds are laid over the scene and is hidden by them only
+    # with all three flags; without them a far star or world shone through a Venus's deck by night.)
+    g = G(NAME, {"ShadingModel": "MSM_Unlit", "BlendMode": "BLEND_Additive", "TwoSided": True, "bUsedWithInstancedStaticMeshes": True,
+                 "bUseTranslucencyVertexFog": True, "bComputeFogPerPixel": True, "bApplyCloudFogging": True})
     fn = g.custom(FUNCS, [], "CMOT_Float1", "glow functions")
     e = g.custom(CODE, INPUTS, "CMOT_Float3", "corona")
     g.c(fn, e, "Fn")

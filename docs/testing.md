@@ -705,7 +705,11 @@ down; under a whole deck its intensity is 1.2 (the capture sees the base now; 2 
 Test: `Slonk.Weather.Fog.DeckAir`. Check: on that Venus, `terrain goto dir:<a place> 120000 across`, `terrain glide dir:<the same>
 41000 across 40`, then `terrain goto` lower (the haze, the base glowing over it, the ground coming out lower down). Inside
 the deck the ship's shadow on the clouds goes from 0.6 optical depths of deck over the camera (it had thrown a dark plume
-through the upper cloud), and back under 0.4.
+through the upper cloud), and back under 0.4. The far stars and worlds drawn as glow sprites (`M_StarGlow`, from
+`UDistantStarsComponent`, millions of km off) are fogged by the air and the clouds as the sky behind them is (the material's
+three translucency fog flags, as the aurora curtains'): they had shone through a Venus's deck by night as bright points
+with rays. Check: under that Venus's deck at night (a `terrain goto` where the sun is 8 or 20 degrees down) no point
+shows, and with `r.VolumetricCloud 0` the same place shows the far world again.
 
 **Holes in the ground.** `tools/perf/ground_holes.py` checks a capture's frames for holes in the land: frames where the sky
 shows through the ground for a frame or a few. Run it in Blender:
