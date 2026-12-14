@@ -382,6 +382,8 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			AtmospherePlanet->SetCloudShellFade(1.f);
 		}
 		AtmospherePlanet = Best;
+		// (Not in the last world's deck any more: the new one's is read below.)
+		bSunHiddenInDeck = false;
 		// (The last world's weather let go of: it drops its maps far off, and this material would hold them.)
 		SetCloudWeatherTextures(nullptr, nullptr, nullptr);
 	}
@@ -410,6 +412,13 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			VolumetricCloud->SetVisibility(false);
 		}
 		return;
+	}
+	// Deep in a deck world's deck (the sun's shadows off the clouds, in the lights below, this frame): from 1.5 optical
+	// depths of it over the camera, where some four fifths of the light is scattered, and back out under 1, so it does not
+	// flicker as the ship climbs through it.
+	{
+		const float DeckOver = AtmospherePlanet->DeckOpticalDepthAbove(ViewLoc);
+		bSunHiddenInDeck = bSunHiddenInDeck ? DeckOver > 1.f : DeckOver > 1.5f;
 	}
 
 	if (!AtmosphereHolder)
@@ -601,10 +610,6 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 		// the light: of 0.02, of 0.05 while a giant's shadow eases, which moves it every frame; but always onto either end,
 		// so it is never left a step short of none, its map still drawn, nor of all of it.)
 		float OnSurface = FMath::Clamp(ShadowFade, 0.f, 1.f);
-		// (Deep in a deck world's deck: from 1.5 optical depths of it over the camera, where some four fifths of the light
-		// is scattered, and back out under 1, so it does not flicker as the ship climbs through it.)
-		const float DeckOver = AtmospherePlanet->DeckOpticalDepthAbove(ViewLoc);
-		bSunHiddenInDeck = bSunHiddenInDeck ? DeckOver > 1.f : DeckOver > 1.5f;
 		if (OnSurface < 0.02f) { OnSurface = 0.f; }
 		else if (OnSurface > 0.98f) { OnSurface = 1.f; }
 		const float Strength = OnSurface > 0.f ? CloudShadowStrength : 0.f;

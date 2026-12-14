@@ -613,9 +613,10 @@ by 8 km of its 22 from 50 degrees to 80 (Venus's tops fall from 72 km to 64), an
 shell's streaks churn it by some 40% either way about their mean and the puffs in depth by 25%. Over the layers' top the
 haze alone is drawn cheaply, without the columns' puffs or the organisation. A deck far over its world's highest peaks
 (three times their height) is no longer lifted by the land: a Venus's had been raised 2.5 km. Test:
-`Slonk.Weather.DeckLayers`. `weather column` logs the clouds in depth over the middle of their maps as the layer's
+`Slonk.Weather.DeckLayers` (the fall and the collar on a one-cell Venus alone: `SlonkWeather::DeckPoles`). `weather column` logs the clouds in depth over the middle of their maps as the layer's
 material has them: its parameters read back, the cloud and detail maps' texels there, an Earth's heaps' and deck's tops,
-a deck world's layers' top, its haze's and its collar's factor, and the extinction up the column. (`weather goto
+a deck world's layers' top, its haze's and its collar's factor, and the extinction up the column (its middle column's, at
+its share of the cover: none where the sky is clear). (`weather goto
 <tropical|low|noon> [km]` stands that far from the storm, or from the middle of the day side with noon, along the line of
 sight, so 54 km at 30 degrees is some 47 km up, under a Venus's deck; the log gives the height.)
 

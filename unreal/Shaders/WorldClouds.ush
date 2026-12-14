@@ -421,6 +421,8 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	// the shell's detail (its R).
 	// (The detail map carried on from its own drawing, a frame before or after the cloud map's: DCarry.)
 	float3 dm = DMap.SampleLevel(DMapSampler, SlonkDeckUV(SlonkWorldCarried(d, drift, DCarry), N0, E1, E2, W), 0).rgb;
+	// (A deck world's layers' churn by the streaks reads them unclipped, so it swings as far either way: dmRaw.)
+	float dmRaw = dm.x;
 	dm.x = saturate(dm.x);
 	float storm = saturate(dm.z);
 	// What may be here (as SlonkWorldCloudsMayBe bounds it), before the costly reads: the column's heaps and decks under the
@@ -587,7 +589,7 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 		// beyond, so the far clouds, seen from high up across the whole disc, cost a fraction of the near.)
 		float camKm = length(P - CamP) * 1.0e-5;
 		float farW = smoothstep(150.0, 400.0, camKm);
-		bool needNN = farW < 1.0 && ((inLow && s < colTop + 0.01) || inSt || inVeil || inAnv);
+		bool needNN = farW < 1.0 && ((inLow && !hazeOnly && s < colTop + 0.01) || inSt || inVeil || inAnv);
 		[branch] if (needNN)
 		{
 			float2 nn = float2(0.0, 0.0);
@@ -661,7 +663,7 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 		// (The streaks about their mean: the detail map's R stands some 0.18 over 0.5 where the cascade sums each octave
 		// about its own measured mean, (0.6 x 0.535 + 0.4 x 0.451 - 0.45) x 3.5, so the churn's mean is 1 and some 2.5% of
 		// the texels stand at either end.)
-		float dLay = (hazeOnly ? c : ps) * layK * SlonkDeckLayers(s / max(uTop * sc, 1.0e-3)) * lerp(0.6, 1.4, saturate(dm.x - 0.18)) * (0.75 + 0.5 * n.x);
+		float dLay = (hazeOnly ? c : ps) * layK * SlonkDeckLayers(s / max(uTop * sc, 1.0e-3)) * lerp(0.6, 1.4, saturate(dmRaw - 0.18)) * (0.75 + 0.5 * n.x);
 		dLow = lerp(dLow, dLay, DeckL.x);
 		xLow = lerp(xLow, dLay, DeckL.x);
 	}

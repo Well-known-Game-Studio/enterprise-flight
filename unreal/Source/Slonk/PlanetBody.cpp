@@ -165,7 +165,7 @@ static TAutoConsoleVariable<float> CVarCloudsOrgOpenKm(TEXT("slonk.Clouds.OrgOpe
 static TAutoConsoleVariable<float> CVarCloudsOrgStreetKm(TEXT("slonk.Clouds.OrgStreetKm"), 0.f,
 	TEXT("How far apart cloud streets lie, km (0: 2.5 times the style's cloud base and 0.3 km, 3 to 10: some 6 on an Earth)"));
 static TAutoConsoleVariable<float> CVarCloudsDeckLayers(TEXT("slonk.Clouds.DeckLayers"), 1.f,
-	TEXT("How far a deck world's clouds in depth (a Venus's) are its deck in layers (WorldClouds.ush's SlonkDeckLayers: its lower cloud the densest, its middle and upper thinner, a haze over it, its top sinking toward the poles of a one-cell world and its column deeper in a polar collar) in place of the heaps and the deck an Earth's have (0)"));
+	TEXT("How far a deck world's clouds in depth (a Venus's) are its deck in layers (WorldClouds.ush's SlonkDeckLayers: its lower cloud the densest, its middle and upper thinner, a haze over it, its top sinking toward the poles of a one-cell Venus and its column deeper in a polar collar, a hazy moon's level) in place of the heaps and the deck an Earth's have (0)"));
 static TAutoConsoleVariable<float> CVarCloudsOrgThin(TEXT("slonk.Clouds.OrgThin"), 0.6f,
 	TEXT("A closed cell's deck's height, of a deck's elsewhere (as much denser: as opaque)"));
 static TAutoConsoleVariable<float> CVarCloudsOrgRim(TEXT("slonk.Clouds.OrgRim"), 0.9f,
@@ -709,7 +709,7 @@ void APlanetBody::ResolveStyleFromArchetype()
 		S.CloudCoverage = Rng.FRandRange(0.9f, 1.0f);
 		S.CloudScale = 3.f;
 		S.CloudColor = Jitter(FLinearColor(1.0f, 0.88f, 0.55f), 0.1f);
-		S.CloudSpinDegPerSec = 0.0012f;		// Venus: the deck laps the planet in four days while its map stands still (moving, its one cell's deck superrotates, some 4.5 days a lap: SlonkWeather::DriftAt)
+		S.CloudSpinDegPerSec = 0.0012f;		// (Rolled again below for every world. Moving, a Venus's deck superrotates where its day gives it one cell, some 4.5 days a lap: SlonkWeather::DriftAt; in cells it drifts at their half wind.)
 		S.CloudDrift = 0.08f;
 		S.CloudHeightFraction = 0.012f;
 		S.AtmosphereColor = Jitter(FLinearColor(1.0f, 0.8f, 0.45f), 0.1f);
@@ -2366,17 +2366,21 @@ FLinearColor APlanetBody::CloudDeckLayers() const
 	// SlonkWeather::DriftAt), sinks toward the poles, 8 km of its 22, its column deeper in a cold collar about 75 degrees
 	// (Venus's own, as Venus Express found them: a hazy moon's poles are another matter, and keep its deck level).
 	const float On = Style.bClouds ? FMath::Clamp(CVarCloudsDeckLayers.GetValueOnGameThread(), 0.f, 1.f) * FMath::SmoothStep(0.8f, 1.f, Style.CloudDeck) : 0.f;
-	const FPlanetCirculation& C = WeatherSpec.Circulation;
-	const bool bVenusPoles = ResolvedArchetype == EPlanetArchetype::Venus && WeatherSpec.Zonal <= 0.f && C.Cells == 1 && C.SubStellar.IsNearlyZero();
-	return FLinearColor(On, bVenusPoles ? 8.f / 22.f : 0.f, bVenusPoles ? 1.f : 0.f, 0.f);
+	float Drop = 0.f, Collar = 0.f;
+	SlonkWeather::DeckPoles(ResolvedArchetype == EPlanetArchetype::Venus, WeatherSpec, Drop, Collar);
+	return FLinearColor(On, Drop, Collar, 0.f);
 }
 
 float APlanetBody::DeckOpticalDepthAbove(const FVector& WorldPos) const
 {
 	// A deck world's clouds in depth over a place as its layers draw them (SlonkWeather::DeckLayerShare, the shader's
-	// twin, at its streaks' mean), from there up through its deck and its haze; 0 where its deck is not in layers.
+	// twin, at its streaks' mean), from there up through its deck and its haze; 0 where its deck is not in layers. Their
+	// share of the columns there the cover (the shader draws the layers in that share of them and the haze at it): none
+	// in a gap.
 	const FLinearColor L = CloudDeckLayers();
 	if (L.R <= 0.f || !UsesWorldClouds()) { return 0.f; }
+	const float Cover = SkyOver(WorldPos).Cover;
+	if (Cover <= 0.f) { return 0.f; }
 	const FVector Rel = WorldPos - GetActorLocation();
 	const double AltKm = Rel.Size() / 1.0e5 - (double)RadiusKm;
 	float Top = 1.f, K = 1.f;
@@ -2388,14 +2392,15 @@ float APlanetBody::DeckOpticalDepthAbove(const FVector& WorldPos) const
 	const float Dv = (2.f - From) / N;
 	float Sum = 0.f;
 	for (int32 I = 0; I < N; ++I) { Sum += SlonkWeather::DeckLayerShare(From + (I + 0.5f) * Dv); }
-	return Sum * Dv * DepthKm * 4.f * FMath::Max(CVarCloudsDensity.GetValueOnGameThread(), 0.f) * FMath::Max(Style.CloudDensity, 0.f) * K * L.R;
+	return Sum * Dv * DepthKm * 4.f * FMath::Max(CVarCloudsDensity.GetValueOnGameThread(), 0.f) * FMath::Max(Style.CloudDensity, 0.f) * K * L.R * FMath::Min(Cover, 1.f);
 }
 
 FString APlanetBody::DescribeCloudColumn()
 {
 	// The clouds in depth over the middle of their maps (where the camera was when they were drawn) as the layer's
 	// material has them: its own parameters read back, the cloud map's and the detail map's texels there, and the deck's
-	// and the heaps' tops and density up the column (WorldClouds.ush's, the puffs at their middle).
+	// and the heaps' tops and density up the column (WorldClouds.ush's, the puffs at their middle and the column at the
+	// middle of the ranks: its share of the cover, so a clear sky's column is clear and a broken one's half).
 	if (!UsesWorldClouds() || !WorldCloudMap || !WorldDetailMap) { return TEXT("no clouds in depth here"); }
 	UMaterialInstanceDynamic* L = WorldCloudsMID.Get();
 	const auto Sc = [L](const TCHAR* N) { float V = -1.f; L->GetScalarParameterValue(FHashedMaterialParameterInfo(N), V); return V; };
@@ -2419,18 +2424,25 @@ FString APlanetBody::DescribeCloudColumn()
 	const FLinearColor Cam = Vc(TEXT("DeckCamera")), Org = Vc(TEXT("CloudsOrg")), Tune = Vc(TEXT("CloudsTune")), Shape = Vc(TEXT("CloudsShape"));
 	const double CamKm = FVector(Cam.R, Cam.G, Cam.B).Size() / 1.0e5 - Rkm;
 	const float Span = FMath::Max(Zt - Zb, 1.f), SCam = (float)((CamKm * 1.0e5 - Zb) / Span);
+	const auto Sat = [](float X) { return FMath::Clamp(X, 0.f, 1.f); };
 	const float E = (Cm.R - 0.43f) / 0.21f, C = FMath::SmoothStep(0.f, 1.f, E), ScF = FMath::Clamp(Zc / Span, 0.f, 1.f), Ty = FMath::Clamp(Cm.B, 0.f, 1.f), Dx = FMath::Clamp(Dm.R, 0.f, 1.f);
 	const float HeapTop = ScF * (0.18f + 0.82f * FMath::Clamp(0.25f + 0.6f * E, 0.f, 1.f));
 	const float HSh = ScF * (0.3f + 0.5f * FMath::Clamp(E - 0.6f, 0.f, 1.f)) * (1.f + 0.45f * 0.7f * (Dx - 0.5f));
-	const auto Sat = [](float X) { return FMath::Clamp(X, 0.f, 1.f); };
-	// (The deck's shape, its puffs at 0.5: SlonkDeckShape with k 0.5; the heap's, SlonkHeapShape with its lump at 0.5.)
+	// (The middle column of the ranks: its share of the cover, Kd, the shader's kd at uCol 0.5; its heap's top and lump,
+	// hCu and lump there, by k.)
+	const float Kt = Sat((0.5f - (1.f - C)) / FMath::Max(C, 0.15f));
+	const float We = FMath::Max(FMath::Min(0.3f, 2.f * FMath::Min(C, 1.f - C)), 1.0e-3f);
+	const float Kd = Sat((0.5f - (1.f - C)) / We + 0.5f);
+	const float HCu = HeapTop * (0.35f + 0.65f * FMath::Sqrt(Kt));
+	const float Lump = 0.375f + 0.25f * Kt;
+	// (The deck's shape, its puffs at 0.5: SlonkDeckShape with k 0.5; the heap's, SlonkHeapShape with k 0.5 and its lump.)
 	const auto Deck = [&](float S) { const float U = S / FMath::Max(HSh, 1.0e-3f); const float Hump = Sat(U / 0.3f) * Sat((1.f - U) / 0.4f); return Sat((Hump - 0.5f * 0.275f) / 0.5f); };
 	const auto Heap = [&](float S)
 	{
-		const float U = S / FMath::Max(HeapTop, 1.0e-3f);
+		const float U = S / FMath::Max(HCu, 1.0e-3f);
 		const float Hump = Sat(U / 0.05f) * Sat(1.f - FMath::Square(Sat((U - 0.35f) / 0.65f))) * (U <= 1.f ? 1.f : 0.f);
 		const float Ku = 0.5f * (0.5f + 0.5f * Sat(U));
-		return Sat((Hump - Ku * 0.5f) / FMath::Max(1.f - Ku, 0.05f));
+		return Sat((Hump - Ku * (1.f - Lump)) / FMath::Max(1.f - Ku, 0.05f));
 	};
 	// (A deck world's layers in their place as far as they are on, at the camera's latitude in the cloud frame, their
 	// churn at its middle: SlonkDeckLayers.)
@@ -2442,16 +2454,20 @@ FString APlanetBody::DescribeCloudColumn()
 	for (int32 K = 0; K <= 20; ++K)
 	{
 		const float S = 0.05f * K;
-		const float DLow = FMath::Lerp(FMath::Lerp(Heap(S), Deck(S) * FMath::Lerp(0.25f, 1.f, FMath::SmoothStep(0.3f, 1.f, E + 0.3f * (Dx - 0.5f))), Ty),
-			LayK * SlonkWeather::DeckLayerShare(S / FMath::Max(LayTop * ScF, 1.0e-3f)) * FMath::Lerp(0.6f, 1.4f, FMath::Clamp(Dx - 0.18f, 0.f, 1.f)), FMath::Clamp(DeckL.R, 0.f, 1.f));
+		// (None where the field leaves the sky clear, nor at the layer's floor and roof; the layers in the column's share
+		// of the cover, their haze at the cover itself; their churn by the streaks as the detail map has them, unclipped.)
+		const float Earth = Kd * FMath::Lerp(Heap(S), Deck(S) * FMath::Lerp(0.25f, 1.f, FMath::SmoothStep(0.3f, 1.f, E + 0.3f * (Dx - 0.5f))), Ty);
+		const bool bHaze = DeckL.R >= 1.f && S > 1.04f * LayTop * ScF;
+		const float Lay = (bHaze ? C : Kd) * LayK * SlonkWeather::DeckLayerShare(S / FMath::Max(LayTop * ScF, 1.0e-3f)) * FMath::Lerp(0.6f, 1.4f, Sat(Dm.R - 0.18f));
+		const float DLow = E > 0.f && S > 0.f && S < 1.f ? FMath::Lerp(Earth, Lay, FMath::Clamp(DeckL.R, 0.f, 1.f)) : 0.f;
 		Prof += FString::Printf(TEXT(" %.1f km %.3f/km;"), (Zb + S * Span) / 1.0e5, Sc(TEXT("CloudsDensity")) * 4.f * DLow);
 	}
 	// (A deck world's layers: how far they are on, their top and their haze's at the camera's latitude, the collar's factor.)
 	const FString LayersText = DeckL.R > 0.f ? FString::Printf(TEXT("; the deck in layers %.2f (its top's fall %.2f, its collar %.2f): its top %.1f km, its haze's %.1f km, its column's density x%.2f"),
 		DeckL.R, DeckL.G, DeckL.B, (Zb + LayTop * ScF * Span) / 1.0e5, (Zb + FMath::Min(2.f * LayTop * ScF, 1.f) * Span) / 1.0e5, LayK) : FString();
-	return FString::Printf(TEXT("the layer %.1f to %.1f km, the style's clouds %.1f km of it, radius %.1f km; the camera %.2f km up (%.3f of the layer); density %.2f, fade %.2f, trace %.0f km; org (%.2f, %.2f, %.2f), tune (%.2f, %.2f, %.2f), shape (%.2f, %.2f, %.2f); the cloud map (%.3f, %.3f, %.3f): field %.2f, cover %.2f, type %.2f; the detail map (%.3f, %.3f, %.3f); an Earth's heaps' top %.3f, its deck's %.3f of the layer%s; extinction up the column:%s"),
+	return FString::Printf(TEXT("the layer %.1f to %.1f km, the style's clouds %.1f km of it, radius %.1f km; the camera %.2f km up (%.3f of the layer); density %.2f, fade %.2f, trace %.0f km; org (%.2f, %.2f, %.2f), tune (%.2f, %.2f, %.2f), shape (%.2f, %.2f, %.2f); the cloud map (%.3f, %.3f, %.3f): field %.2f, cover %.2f, type %.2f; the detail map (%.3f, %.3f, %.3f); an Earth's heaps' top %.3f (the middle column's, %.2f of it cloud), its deck's %.3f of the layer%s; extinction up the column:%s"),
 		Zb / 1.0e5, Zt / 1.0e5, Zc / 1.0e5, Rkm, CamKm, SCam, Sc(TEXT("CloudsDensity")), Sc(TEXT("CloudsFade")), Sc(TEXT("CloudsTraceKm")),
-		Org.R, Org.G, Org.B, Tune.R, Tune.G, Tune.B, Shape.R, Shape.G, Shape.B, Cm.R, Cm.G, Cm.B, E, C, Ty, Dm.R, Dm.G, Dm.B, HeapTop, HSh, *LayersText, *Prof);
+		Org.R, Org.G, Org.B, Tune.R, Tune.G, Tune.B, Shape.R, Shape.G, Shape.B, Cm.R, Cm.G, Cm.B, E, C, Ty, Dm.R, Dm.G, Dm.B, HCu, Kd, HSh, *LayersText, *Prof);
 }
 
 static FAutoConsoleCommandWithWorld GCloudsOrgDump(TEXT("slonk.Clouds.OrgDump"),

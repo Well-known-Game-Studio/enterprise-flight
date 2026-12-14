@@ -83,7 +83,7 @@ struct FPlanetCirculation
 	/** A locked world's climate axis, planet-local and unit (the rising air under its star); zero when it turns. */
 	FVector SubStellar = FVector::ZeroVector;
 	/** How fast its winds carry its weather: radians of arc a second at a wind of 1 (WindAt's, about a jet's core), its
-	 *  winds' speed over its radius (30 m/s on a world of cells, 60 a slow spinner's superrotating deck, 100 a gas
+	 *  winds' speed over its radius (30 m/s on a world of cells, 60 a one-cell world's (its deck, where it is one, superrotating near 100: DriftAt), 100 a gas
 	 *  giant's jets, 300 an ice giant's, 20 a locked world's): 4.7e-6 on an Earth. 0 holds the weather still. */
 	float WindRate = 0.f;
 
@@ -309,6 +309,11 @@ namespace SlonkWeather
 	 *  latitudes at Collar 1, the deck there sunk to 0.64 of its depth). OutTop: the deck's top, of its depth at the
 	 *  equator; OutK: the density's factor. */
 	void DeckLayerFrame(float Z, float Drop, float Collar, float& OutTop, float& OutK);
+	/** A deck world's poles as its clouds in depth draw them (APlanetBody::CloudDeckLayers): a Venus's (bVenus), where one
+	 *  cell reaches from its equator to its poles, sinks toward them by 8 km of its 22 and is deeper in a collar about 75
+	 *  degrees (OutDrop 8/22, OutCollar 1, for DeckLayerFrame); a Venus's in cells, a giant's, a locked world's and any
+	 *  other world's stay level (0, 0). */
+	void DeckPoles(bool bVenus, const FPlanetWeatherSpec& Spec, float& OutDrop, float& OutCollar);
 	/** How long, game seconds, each of the two layers of noise the clouds are drawn from lives before it is born again
 	 *  from a fresh seed (so the drift's shear never runs on): about two days on an Earth, two weeks on a Jupiter. 0 on a
 	 *  world whose weather does not move. */

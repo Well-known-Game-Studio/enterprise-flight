@@ -272,6 +272,16 @@ void SlonkWeather::DeckLayerFrame(float Z, float Drop, float Collar, float& OutT
 	OutK = 1.f + 2.1f * Collar * FMath::Exp(-FMath::Square((LatDeg - 75.f) / 7.f));
 }
 
+void SlonkWeather::DeckPoles(bool bVenus, const FPlanetWeatherSpec& Spec, float& OutDrop, float& OutCollar)
+{
+	// (Venus's own poles, as Venus Express found them, under the one cell that carries its deck to them: a hazy moon's
+	// poles are another matter.)
+	const FPlanetCirculation& C = Spec.Circulation;
+	const bool bPoles = bVenus && Spec.Zonal <= 0.f && C.Cells == 1 && C.SubStellar.IsNearlyZero();
+	OutDrop = bPoles ? 8.f / 22.f : 0.f;
+	OutCollar = bPoles ? 1.f : 0.f;
+}
+
 float SlonkWeather::DriftAt(const FPlanetWeatherSpec& Spec, float LatitudeRad)
 {
 	const FPlanetCirculation& C = Spec.Circulation;
@@ -359,7 +369,7 @@ FVector SlonkWeather::WindAt(const FPlanetWeatherSpec& Spec, const TArray<FWeath
 	}
 	else if (C.Cells == 1)
 	{
-		// One cell: the deck superrotates (as a Venus's laps the world in days), drifting poleward aloft.
+		// One cell: the air aloft runs eastward and poleward (the deck itself, where it is one, superrotates over it: DriftAt).
 		U = 0.7f * FMath::Cos(Lat);
 		V = 0.2f * FMath::Sin(2.f * FMath::Abs(Lat));
 		Wind = East * (U * Pro) + North * (V * Hemi);
@@ -437,7 +447,8 @@ FPlanetCirculation SlonkWeather::Circulate(const FCirculationInput& In)
 	const double Raw = UE_DOUBLE_HALF_PI / FMath::Max(CellRad, 0.05);
 	C.Cells = FMath::Clamp(2 * FMath::RoundToInt((Raw - 1.0) * 0.5) + 1, 1, 5);
 	C.Strength = 0.45f;
-	// Jets of about 30 m/s over the cells; a slow spinner's deck superrotates at twice that.
+	// Jets of about 30 m/s over the cells; one cell's winds at twice that (its deck, where it is one, superrotates faster still:
+	// DriftAt, near 100 m/s).
 	C.WindRate = (float)((C.Cells == 1 ? 60.0 : 30.0) / A);
 	// Baroclinic lows along each storm track, as many as the deformation radius fits round it: about six on an Earth,
 	// more and smaller the faster and bigger the world.

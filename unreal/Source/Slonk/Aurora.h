@@ -2,7 +2,7 @@
 //
 // A world with a dynamo has a magnetic field: a giant always (Jupiter's fourteen times the Earth's at its cloud tops,
 // an ice giant's tilted far from its spin and set off its centre), a rocky world when it is big enough to keep a
-// molten core and turns quickly enough to stir it, none on a slow spinner like a Venus or a small dead one like a Mars.
+// molten core and turns quickly enough to stir it, none on a world whose core does not convect, as a Venus's, or a small dead one like a Mars.
 // Its star blows a wind against the field: the Sun's, an M dwarf's close in (its worlds lie a tenth of an AU from it, so
 // its wind presses on them a hundred times as hard), a young star's far stronger, an A star's or a white dwarf's barely
 // at all. Where the wind's pressure balances the field's (the magnetopause, ten radii out on the Earth), the field lines

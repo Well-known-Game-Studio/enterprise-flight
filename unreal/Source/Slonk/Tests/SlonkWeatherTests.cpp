@@ -1275,10 +1275,30 @@ bool FSlonkWeatherDeckLayersTest::RunTest(const FString& Parameters)
 	float Step = 0.f;
 	for (int32 I = 1; I <= 2000; ++I) { Step = FMath::Max(Step, FMath::Abs(SlonkWeather::DeckLayerShare(I * 0.001f) - SlonkWeather::DeckLayerShare((I - 1) * 0.001f))); }
 	TestTrue(TEXT("no step up the column"), Step < 0.02f);
-	// (No fall and no collar where one cell does not reach the poles.)
-	float TopFlat = 0.f, KFlat = 0.f;
-	SlonkWeather::DeckLayerFrame(0.97f, 0.f, 0.f, TopFlat, KFlat);
-	TestTrue(TEXT("a deck with none level and even"), TopFlat == 1.f && KFlat == 1.f);
+	// The fall and the collar only on a Venus whose one cell reaches its poles (SlonkWeather::DeckPoles, as
+	// APlanetBody::CloudDeckLayers takes them): one on a 48-hour day; not on a 12-hour day's cells, nor a hazy moon's one
+	// cell, nor a locked Venus; and a deck without them level and even.
+	{
+		FCirculationInput LongIn; LongIn.RadiusKm = 6051.0; LongIn.ScaleHeightKm = 16.f; LongIn.SpinDegPerSec = 360.0 / (48.0 * 3600.0);
+		FCirculationInput ShortIn = LongIn; ShortIn.SpinDegPerSec = 360.0 / (12.0 * 3600.0);
+		FCirculationInput LockedIn = LongIn; LockedIn.bLocked = true; LockedIn.StarBearing = FVector(1.f, 0.f, 0.f);
+		FPlanetWeatherSpec Long, Short, Locked;
+		Long.Circulation = SlonkWeather::Circulate(LongIn);
+		Short.Circulation = SlonkWeather::Circulate(ShortIn);
+		Locked.Circulation = SlonkWeather::Circulate(LockedIn);
+		float LDrop = 0.f, LCollar = 0.f, SDrop = 1.f, SCollar = 1.f, MDrop = 1.f, MCollar = 1.f, KDrop = 1.f, KCollar = 1.f;
+		SlonkWeather::DeckPoles(true, Long, LDrop, LCollar);
+		SlonkWeather::DeckPoles(true, Short, SDrop, SCollar);
+		SlonkWeather::DeckPoles(false, Long, MDrop, MCollar);
+		SlonkWeather::DeckPoles(true, Locked, KDrop, KCollar);
+		AddInfo(FString::Printf(TEXT("a Venus on a 48-hour day (%d cell): fall %.3f, collar %.1f; on a 12-hour day (%d cells): %.3f, %.1f; a hazy moon's one cell: %.3f, %.1f; a locked Venus: %.3f, %.1f"),
+			Long.Circulation.Cells, LDrop, LCollar, Short.Circulation.Cells, SDrop, SCollar, MDrop, MCollar, KDrop, KCollar));
+		TestTrue(TEXT("the fall and the collar on a one-cell Venus alone"), Long.Circulation.Cells == 1 && FMath::IsNearlyEqual(LDrop, 8.f / 22.f) && LCollar == 1.f
+			&& Short.Circulation.Cells >= 3 && SDrop == 0.f && SCollar == 0.f && MDrop == 0.f && MCollar == 0.f && KDrop == 0.f && KCollar == 0.f);
+		float TopFlat = 0.f, KFlat = 0.f;
+		SlonkWeather::DeckLayerFrame(0.97f, SDrop, SCollar, TopFlat, KFlat);
+		TestTrue(TEXT("a deck without them level and even"), TopFlat == 1.f && KFlat == 1.f);
+	}
 	return true;
 }
 
