@@ -601,6 +601,34 @@ CPU's mean: 0.015 at the worst, the test allows 0.02), `Field` (the cloud map's 
 mean over the detail, within 0.009), `Mean`. Readers: the ground's shade (`CloudShadeAt`, which now lays the map's type back
 over its ground too), `SkyOver` and `OrgRegimesAt` take the cascade's cover where it is on.
 
+**A deck world's deck in layers.** `slonk.Clouds.DeckLayers` (1; 0 the heaps and the deck an Earth's have) draws a deck
+world's clouds in depth (its style's deck from 0.8 to 1: a Venus's, a hazy moon's) as a Venus's deck is layered
+(`SlonkDeckLayers` in `WorldClouds.ush`, `SlonkWeather::DeckLayerShare` its CPU twin): its lower cloud the densest (some
+3.5 optical depths a km at a Venus's density, 48 to 51 km on a Venus), its middle cloud 2 a km to 57 km, its upper cloud
+0.8 a km to its top at 70 km, and a haze over it to 90 km (0.03 a km): some 32 optical depths through the column, 10 of
+them in the lower cloud (inside the older tabulations' 6 to 12; the middle's, the upper's and the total are this game's
+choices, each layer thinner than the one under it). A Venus's, where one cell reaches from its equator to its poles, sinks
+by 8 km of its 22 from 50 degrees to 80 (Venus's tops fall from 72 km to 64), and its column is deeper in a collar about
+75 degrees, twice the low latitudes' (`SlonkWeather::DeckLayerFrame`; Titov et al.); a hazy moon's stays level. The
+shell's streaks churn it by some 40% either way about their mean and the puffs in depth by 25%. Over the layers' top the
+haze alone is drawn cheaply, without the columns' puffs or the organisation. A deck far over its world's highest peaks
+(three times their height) is no longer lifted by the land: a Venus's had been raised 2.5 km. Test:
+`Slonk.Weather.DeckLayers` (the fall and the collar on a one-cell Venus alone: `SlonkWeather::DeckPoles`). `weather column` logs the clouds in depth over the middle of their maps as the layer's
+material has them: its parameters read back, the cloud and detail maps' texels there, an Earth's heaps' and deck's tops,
+a deck world's layers' top, its haze's and its collar's factor, and the extinction up the column (its middle column's, at
+its share of the cover: none where the sky is clear). (`weather goto
+<tropical|low|noon> [km]` stands that far from the storm, or from the middle of the day side with noon, along the line of
+sight, so 54 km at 30 degrees is some 47 km up, under a Venus's deck; the log gives the height.)
+
+**A Venus's superrotation.** A Venus's day is rolled as other worlds' are (9 to 71 hours, so it has a day and a night to
+fly through), and its deep air (a scale height of some 16 km) runs in one cell from its equator to each pole when its day
+is longer than about a day of Earth's (a Venus-sized world's: some 25 hours; a smaller world's sooner). Where it does and
+the sky is one deck (`FPlanetWeatherSpec::Superrotation`, the style's deck from 0.8 to 1), the deck superrotates
+(`SlonkWeather::DriftAt`): some 95 m/s at the equator, lapping a Venus-sized world in some 4.5 days, as fast out to 50
+degrees and a little faster about 45 (Venus's mid-latitude jet, 102 against 94 m/s), slowing to nothing over the poles.
+The air under it keeps the cells' own wind, and a one-cell world under heaps keeps half its wind (some 21 m/s). Test: the
+Venus case in `Slonk.Weather.Moves`.
+
 **Holes in the ground.** `tools/perf/ground_holes.py` checks a capture's frames for holes in the land: frames where the sky
 shows through the ground for a frame or a few. Run it in Blender:
 `blender -b --python-exit-code 1 -P tools/perf/ground_holes.py -- <frames dir> <first> <last> <out.csv>`. The frames are

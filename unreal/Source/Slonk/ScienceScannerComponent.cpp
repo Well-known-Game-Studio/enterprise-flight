@@ -415,10 +415,12 @@ void UScienceScannerComponent::FactsForWorld(const APlanetBody* P, FScanRecord& 
 	{
 		R.Facts.Add(TEXT("Tidally locked: one face always turned to the star"));
 	}
-	else if (P->SpinDegPerSec > 1.0e-6f)
+	else if (FMath::Abs(P->SpinDegPerSec) > 1.0e-6f)
 	{
-		const double Hours = 360.0 / P->SpinDegPerSec / 3600.0;
-		R.Facts.Add(Hours < 48.0 ? FString::Printf(TEXT("Rotation period %.1f h"), Hours) : FString::Printf(TEXT("Rotation period %.1f days"), Hours / 24.0));
+		// (A world turning the other way, as a Venus may, retrograde.)
+		const double Hours = 360.0 / FMath::Abs(P->SpinDegPerSec) / 3600.0;
+		const TCHAR* Sense = P->SpinDegPerSec < 0.f ? TEXT(", retrograde") : TEXT("");
+		R.Facts.Add(Hours < 48.0 ? FString::Printf(TEXT("Rotation period %.1f h%s"), Hours, Sense) : FString::Printf(TEXT("Rotation period %.1f days%s"), Hours / 24.0, Sense));
 	}
 	// Orbit and temperature band from the system's star and its class (the hand-made home worlds have no Star set).
 	const AStarSystem* Sys = AStarSystem::Nearest(P->GetWorld(), P->GetActorLocation());

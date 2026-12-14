@@ -382,6 +382,8 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			AtmospherePlanet->SetCloudShellFade(1.f);
 		}
 		AtmospherePlanet = Best;
+		// (Not in the last world's deck any more: the new one's is read below.)
+		bSunHiddenInDeck = false;
 		// (The last world's weather let go of: it drops its maps far off, and this material would hold them.)
 		SetCloudWeatherTextures(nullptr, nullptr, nullptr);
 	}
@@ -410,6 +412,13 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			VolumetricCloud->SetVisibility(false);
 		}
 		return;
+	}
+	// Deep in a deck world's deck (the sun's shadows off the clouds, in the lights below, this frame): from 1.5 optical
+	// depths of it over the camera, where some four fifths of the light is scattered, and back out under 1, so it does not
+	// flicker as the ship climbs through it.
+	{
+		const float DeckOver = AtmospherePlanet->DeckOpticalDepthAbove(ViewLoc);
+		bSunHiddenInDeck = bSunHiddenInDeck ? DeckOver > 1.f : DeckOver > 1.5f;
 	}
 
 	if (!AtmosphereHolder)
@@ -482,10 +491,13 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 				LightComp->MarkRenderStateDirty();
 			}
 			// The clouds throw their shadows on the ground and take the ship's and the terrain's; the sun also
-			// shades the atmosphere through them.
-			if (LightComp->bCastShadowsOnClouds != bShadowsOnClouds)
+			// shades the atmosphere through them. (Not deep in a deck world's deck, where the sun's own light is gone
+			// and what lights the cloud comes from all about: the renderer takes the ship's sharp shadow out of all of
+			// it, even its many times scattered light, and a dark plume ran from the ship for kilometres.)
+			const bool bOnClouds = bShadowsOnClouds && !bSunHiddenInDeck;
+			if (LightComp->bCastShadowsOnClouds != bOnClouds)
 			{
-				LightComp->bCastShadowsOnClouds = bShadowsOnClouds;
+				LightComp->bCastShadowsOnClouds = bOnClouds;
 				LightComp->MarkRenderStateDirty();
 			}
 			if (!LightComp->bCastCloudShadows)

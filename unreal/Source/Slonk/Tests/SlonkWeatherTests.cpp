@@ -928,6 +928,42 @@ bool FSlonkWeatherMovesTest::RunTest(const FString& Parameters)
 	FPlanetWeatherSpec Locked = Spec; Locked.Circulation = SlonkWeather::Circulate(LockIn);
 	TestTrue(TEXT("a giant's bands drift each its own way; a locked world's clouds stand under its star"), Flips >= 6 && SlonkWeather::DriftAt(Locked, 0.3f) == 0.f && Locked.Circulation.WindRate > 0.f);
 	const FVector D = FVector(0.3, 0.5, 0.6).GetSafeNormal();
+	// A slow spinner's one cell under a deck: the deck superrotates, its cloud top lapping a Venus-sized world in some 4
+	// to 5 days (Venus's, near 100 m/s) at its equator, about as fast in speed out to 50 degrees (a little faster in its
+	// mid-latitude jet) and slowing to nothing over the poles; one cell under heaps keeps half its wind.
+	{
+		FCirculationInput SlowIn = EarthAir(); SlowIn.RadiusKm = 6051.0; SlowIn.SpinDegPerSec = -360.0 / (243.0 * 86400.0);
+		FPlanetWeatherSpec Slow = Spec; Slow.Circulation = SlonkWeather::Circulate(SlowIn); Slow.Superrotation = 1.f;
+		const auto SpeedAt = [&](const FPlanetWeatherSpec& S, float Deg)
+		{
+			const float Lat = FMath::DegreesToRadians(Deg);
+			return SlonkWeather::DriftAt(S, Lat) * S.Circulation.WindRate * FMath::Cos(Lat) * 6.051e6;
+		};
+		const double Eq = SlonkWeather::DriftAt(Slow, 0.f) * Slow.Circulation.WindRate;
+		const double LapDays = Eq != 0.0 ? UE_DOUBLE_TWO_PI / FMath::Abs(Eq) / 86400.0 : 1.0e9;
+		const double VEq = SpeedAt(Slow, 0.f), V50 = SpeedAt(Slow, 50.f), V70 = SpeedAt(Slow, 70.f), V88 = SpeedAt(Slow, 88.f);
+		FPlanetWeatherSpec Heaped = Slow; Heaped.Superrotation = 0.f;
+		const double VHeaped = SpeedAt(Heaped, 0.f);
+		AddInfo(FString::Printf(TEXT("a Venus's one cell: %d cell(s), its deck lapping the world in %.1f days at the equator; %.0f m/s there, %.0f at 50 degrees, %.0f at 70, %.0f at 88; under heaps %.0f m/s"),
+			Slow.Circulation.Cells, LapDays, VEq, V50, V70, V88, VHeaped));
+		TestTrue(TEXT("a slow spinner's deck laps it in 4 to 5 days"), Slow.Circulation.Cells == 1 && LapDays > 4.0 && LapDays < 5.0);
+		TestTrue(TEXT("as fast out to 50 degrees, a little faster in its jet, slowing toward the poles"), V50 / VEq > 1.0 && V50 / VEq < 1.15 && FMath::Abs(V70) < FMath::Abs(V50) && FMath::Abs(V88) < 0.1 * FMath::Abs(VEq));
+		TestTrue(TEXT("one cell under heaps keeps half its wind"), FMath::Abs(VHeaped) > 15.0 && FMath::Abs(VHeaped) < 30.0 && FMath::Sign(VHeaped) == FMath::Sign(VEq));
+		// A Venus with a day and a night to fly through (its day rolled as other worlds', 9 to 71 hours): its deep air (a
+		// scale height of 16 km) runs in one cell, its deck superrotating, in a day of 48 hours; in a day of 12 in cells
+		// as an Earth's, its deck at their pace.
+		FCirculationInput LongIn = EarthAir(); LongIn.RadiusKm = 6051.0; LongIn.ScaleHeightKm = 16.f; LongIn.bWarmSeas = false;
+		FCirculationInput ShortIn = LongIn;
+		LongIn.SpinDegPerSec = 360.0 / (48.0 * 3600.0);
+		ShortIn.SpinDegPerSec = 360.0 / (12.0 * 3600.0);
+		FPlanetWeatherSpec Long = Spec; Long.Circulation = SlonkWeather::Circulate(LongIn); Long.Superrotation = 1.f;
+		FPlanetWeatherSpec Short = Spec; Short.Circulation = SlonkWeather::Circulate(ShortIn); Short.Superrotation = 1.f;
+		const double VLong = SpeedAt(Long, 0.f), VShort = SpeedAt(Short, 0.f);
+		AddInfo(FString::Printf(TEXT("a Venus with a 48-hour day: %d cell(s), its deck %.0f m/s at the equator; with a 12-hour day: %d cells, its deck %.0f m/s"),
+			Long.Circulation.Cells, VLong, Short.Circulation.Cells, VShort));
+		TestTrue(TEXT("a Venus on a 48-hour day: one cell, its deck superrotating; on a 12-hour day: cells, its deck at their pace"),
+			Long.Circulation.Cells == 1 && FMath::Abs(VLong) > 80.0 && FMath::Abs(VLong) < 120.0 && Short.Circulation.Cells >= 3 && FMath::Abs(VShort) < 40.0);
+	}
 	const FVector There = SlonkWeather::Drifted(Spec, D, 0.05f), Back = SlonkWeather::Drifted(Spec, There, -0.05f);
 	TestTrue(TEXT("carried and carried back is where it was, along its latitude"), Back.Equals(D, 1e-5) && FMath::IsNearlyEqual(There.Z, D.Z, 1e-5) && !There.Equals(D, 1e-3));
 	TArray<FColor> DImg;
@@ -1193,6 +1229,76 @@ bool FSlonkWeatherGroundHeldTest::RunTest(const FString& Parameters)
 		100.0 * HeldShare, ECarried, ECorrected, Nn));
 	TestTrue(TEXT("the ground holds a share of a world, not all of it"), HeldShare > 0.01 && HeldShare < 0.6);
 	TestTrue(TEXT("what the ground holds stays over its ground as the map is carried on"), Nn > 200 && ECorrected < ECarried * 0.85);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWeatherDeckLayersTest, "Slonk.Weather.DeckLayers", SLONK_TEST_FLAGS)
+bool FSlonkWeatherDeckLayersTest::RunTest(const FString& Parameters)
+{
+	// A Venus's deck in layers as the clouds in depth draw it (SlonkWeather::DeckLayerShare, DeckLayerFrame: WorldClouds.ush
+	// mirrors them), at a Venus's density (8 optical depths a km at full) through its 22 km from 48 km up: some 33 optical
+	// depths through the column at low latitudes, the lower cloud 6 to 12 of them (Titov et al.), each layer thinner than
+	// the one under it, under 1 in the haze; its top 8 km lower over the poles and its column twice as deep in the collar
+	// about 75 degrees; and no step anywhere up the column.
+	const float DepthKm = 22.f, Full = 8.f, Drop = 8.f / 22.f;
+	const auto Column = [&](float LatDeg, double Parts[4])
+	{
+		float Top = 1.f, K = 1.f;
+		SlonkWeather::DeckLayerFrame(FMath::Sin(FMath::DegreesToRadians(LatDeg)), Drop, 1.f, Top, K);
+		const int32 N = 8800;
+		const double Dz = 2.0 * DepthKm / N;
+		double Tau = 0.0;
+		for (int32 I = 0; I < 4; ++I) { Parts[I] = 0.0; }
+		for (int32 I = 0; I < N; ++I)
+		{
+			const float V = (float)((I + 0.5) * Dz / (DepthKm * Top));
+			const double D = Full * K * SlonkWeather::DeckLayerShare(V) * Dz;
+			Tau += D;
+			Parts[V < 0.14f ? 0 : V < 0.41f ? 1 : V < 1.f ? 2 : 3] += D;
+		}
+		return Tau;
+	};
+	double Eq[4], Collar[4], Pole[4];
+	const double TEq = Column(10.f, Eq), TCollar = Column(75.f, Collar), TPole = Column(90.f, Pole);
+	AddInfo(FString::Printf(TEXT("optical depth through the column: %.1f at low latitudes (lower cloud %.1f, middle %.1f, upper %.1f, haze %.2f), %.1f in the collar, %.1f over the pole"),
+		TEq, Eq[0], Eq[1], Eq[2], Eq[3], TCollar, TPole));
+	TestTrue(TEXT("some 33 optical depths through a Venus's deck"), TEq > 28.0 && TEq < 38.0);
+	TestTrue(TEXT("its lower cloud 6 to 12 of them"), Eq[0] > 6.0 && Eq[0] < 12.0);
+	TestTrue(TEXT("each layer thinner a km than the one under it"), SlonkWeather::DeckLayerShare(0.07f) > SlonkWeather::DeckLayerShare(0.27f)
+		&& SlonkWeather::DeckLayerShare(0.27f) > SlonkWeather::DeckLayerShare(0.7f) && SlonkWeather::DeckLayerShare(0.7f) > SlonkWeather::DeckLayerShare(1.2f));
+	TestTrue(TEXT("under 1 optical depth in the haze"), Eq[3] > 0.05 && Eq[3] < 1.0);
+	TestTrue(TEXT("its column twice as deep in the polar collar"), TCollar > 1.85 * TEq && TCollar < 2.15 * TEq);
+	float TopEq = 1.f, TopPole = 1.f, K = 1.f;
+	SlonkWeather::DeckLayerFrame(0.f, Drop, 1.f, TopEq, K);
+	SlonkWeather::DeckLayerFrame(1.f, Drop, 1.f, TopPole, K);
+	TestTrue(TEXT("its top 8 km lower over the poles"), FMath::IsNearlyEqual((TopEq - TopPole) * DepthKm, 8.f, 0.05f));
+	float Step = 0.f;
+	for (int32 I = 1; I <= 2000; ++I) { Step = FMath::Max(Step, FMath::Abs(SlonkWeather::DeckLayerShare(I * 0.001f) - SlonkWeather::DeckLayerShare((I - 1) * 0.001f))); }
+	TestTrue(TEXT("no step up the column"), Step < 0.02f);
+	// The fall and the collar only on a Venus whose one cell reaches its poles (SlonkWeather::DeckPoles, as
+	// APlanetBody::CloudDeckLayers takes them): one on a 48-hour day; not on a 12-hour day's cells, nor a hazy moon's one
+	// cell, nor a locked Venus; and a deck without them level and even.
+	{
+		FCirculationInput LongIn; LongIn.RadiusKm = 6051.0; LongIn.ScaleHeightKm = 16.f; LongIn.SpinDegPerSec = 360.0 / (48.0 * 3600.0);
+		FCirculationInput ShortIn = LongIn; ShortIn.SpinDegPerSec = 360.0 / (12.0 * 3600.0);
+		FCirculationInput LockedIn = LongIn; LockedIn.bLocked = true; LockedIn.StarBearing = FVector(1.f, 0.f, 0.f);
+		FPlanetWeatherSpec Long, Short, Locked;
+		Long.Circulation = SlonkWeather::Circulate(LongIn);
+		Short.Circulation = SlonkWeather::Circulate(ShortIn);
+		Locked.Circulation = SlonkWeather::Circulate(LockedIn);
+		float LDrop = 0.f, LCollar = 0.f, SDrop = 1.f, SCollar = 1.f, MDrop = 1.f, MCollar = 1.f, KDrop = 1.f, KCollar = 1.f;
+		SlonkWeather::DeckPoles(true, Long, LDrop, LCollar);
+		SlonkWeather::DeckPoles(true, Short, SDrop, SCollar);
+		SlonkWeather::DeckPoles(false, Long, MDrop, MCollar);
+		SlonkWeather::DeckPoles(true, Locked, KDrop, KCollar);
+		AddInfo(FString::Printf(TEXT("a Venus on a 48-hour day (%d cell): fall %.3f, collar %.1f; on a 12-hour day (%d cells): %.3f, %.1f; a hazy moon's one cell: %.3f, %.1f; a locked Venus: %.3f, %.1f"),
+			Long.Circulation.Cells, LDrop, LCollar, Short.Circulation.Cells, SDrop, SCollar, MDrop, MCollar, KDrop, KCollar));
+		TestTrue(TEXT("the fall and the collar on a one-cell Venus alone"), Long.Circulation.Cells == 1 && FMath::IsNearlyEqual(LDrop, 8.f / 22.f) && LCollar == 1.f
+			&& Short.Circulation.Cells >= 3 && SDrop == 0.f && SCollar == 0.f && MDrop == 0.f && MCollar == 0.f && KDrop == 0.f && KCollar == 0.f);
+		float TopFlat = 0.f, KFlat = 0.f;
+		SlonkWeather::DeckLayerFrame(0.97f, SDrop, SCollar, TopFlat, KFlat);
+		TestTrue(TEXT("a deck without them level and even"), TopFlat == 1.f && KFlat == 1.f);
+	}
 	return true;
 }
 

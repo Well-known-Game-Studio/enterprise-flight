@@ -72,7 +72,8 @@ FMagneticField SlonkAurora::FieldFor(EPlanetArchetype Type, float RadiusKm, floa
 	case EPlanetArchetype::Venus:
 	case EPlanetArchetype::Mars:
 	case EPlanetArchetype::Moon:
-		// A Venus turns too slowly to stir its core, a Mars's has frozen, a moon's is too small.
+		// A Venus's core does not convect (no plates to cool it: a stagnant lid), whatever its day; a Mars's has frozen, a
+		// moon's is too small.
 		break;
 	default:
 	{

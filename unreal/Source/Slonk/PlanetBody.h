@@ -468,6 +468,16 @@ public:
 	/** Logs the clouds' column puff's quantiles from the organisation map, held there by slonk.Clouds.OrgDebug 3, as
 	 *  CloudOrg.ush's SLONK_PUFF_Q, and its channels' spreads (slonk.Clouds.OrgDump); false where it has no map drawn. */
 	bool DumpCloudOrgQuantiles();
+	/** The clouds in depth over the middle of their maps as the layer's material has them (its parameters, the maps' texels
+	 *  there, the heaps' and the deck's tops and the extinction up the column): weather column. */
+	FString DescribeCloudColumn();
+	/** A deck world's deck in layers as the clouds in depth draw it (slonk.Clouds.DeckLayers, WorldClouds.ush's
+	 *  SlonkDeckLayers): how far they are on (its style's deck from 0.8 to 1), its top's fall toward the poles (of its
+	 *  depth) and its polar collar (both a Venus's, where one cell reaches its poles). */
+	FLinearColor CloudDeckLayers() const;
+	/** The optical depth of a deck world's clouds in depth over WorldPos, up through its layers and its haze as they are
+	 *  drawn (at their churn's mean); 0 where its deck is not in layers. Deep in it the sun's own light is gone. */
+	float DeckOpticalDepthAbove(const FVector& WorldPos) const;
 	/** How far a world's own clouds in depth have come in over its sky as the weather map fades in (0 where it has none):
 	 *  the cover over a place then the shell's, which they follow (CloudShadeAt, SkyOver). */
 	float WorldCloudsIn() const;

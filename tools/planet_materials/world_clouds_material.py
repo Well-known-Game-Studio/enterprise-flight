@@ -25,7 +25,8 @@ CloudMap, CloudFlashMap, CloudOrgMap (textures), CloudsOrg, CloudsOrgShape (the 
 CoverA, CoverBias, CoverShareH, CoverShareS, CoverDetail (the cover's cascade, on M_WorldCloudMap: CloudCover.ush),
 CloudsLightGain, DeckN0, DeckE1, DeckE2, DeckW, PlanetCenter, PlanetRadiusKm, CloudX, CloudY,
 CloudZ, LayerBottomCm, LayerTopCm (over the ground), CloudsTopCm (the style's own clouds' top over the layer's bottom),
-CloudsDensity, CloudsAlbedo, CloudsFade, CloudsNoiseCm, CloudsTune, CloudsShape, DeckCamera, NearFlashPos (from the
+CloudsDensity, CloudsAlbedo, CloudsFade, CloudsNoiseCm, CloudsTune, CloudsShape, CloudsDeck (a deck world's deck in
+layers: how far, its top's fall toward the poles, its polar collar), DeckCamera, NearFlashPos (from the
 planet's centre), NearFlashLight, NearFlashKm, CloudsTraceKm (how far the layer's rays are marched inside it; 0 none),
 and as the shell has them RingInner, RingOuter, RingOpacity, RingProfile and BodyUp (the rings' shadow). M_WorldOrgMap's
 own: OrgSun, OrgKm, OrgView, OrgMisc, OrgGroundKnown.
@@ -52,11 +53,11 @@ return SlonkWorldOrgMapTexel(UV, CTex, CTexSampler, DTex, DTexSampler, Flow, Flo
 """
 
 CLOUDS_CODE = r"""
-return SlonkWorldCloudsAt(P, Sh, CMap, CMapSampler, DMap, DMapSampler, FMap, FMapSampler, RingP, RingPSampler, OMap, OMapSampler, Map, MapSampler, MapPrev, MapPrevSampler, Flow, FlowSampler, Drift, DriftSampler, Vol, VolSampler, Adv, AdvPrev, Blend, WS, Carry, DCarry, Rkm, W, Zb, Zt, Zc, Density, Albedo, Fade, NoiseCm, NearKm, TraceKm, SCover, LBright, LGain, RefKm, RingIn, RingOut, RingOp, CX, CY, CZ, DAdv, DSeed0, DSeed1, Cloud, N0, E1, E2, NearPos, NearLight, Tune, Shape, CamP, STint, SGlow, LColor, SunW, AtmoR, AtmoM, AtmoH, BodyUp, Org, OrgShape, Ext, Emis);
+return SlonkWorldCloudsAt(P, Sh, CMap, CMapSampler, DMap, DMapSampler, FMap, FMapSampler, RingP, RingPSampler, OMap, OMapSampler, Map, MapSampler, MapPrev, MapPrevSampler, Flow, FlowSampler, Drift, DriftSampler, Vol, VolSampler, Adv, AdvPrev, Blend, WS, Carry, DCarry, Rkm, W, Zb, Zt, Zc, Density, Albedo, Fade, NoiseCm, NearKm, TraceKm, SCover, LBright, LGain, RefKm, RingIn, RingOut, RingOp, CX, CY, CZ, DAdv, DSeed0, DSeed1, Cloud, N0, E1, E2, NearPos, NearLight, Tune, Shape, CamP, STint, SGlow, LColor, SunW, AtmoR, AtmoM, AtmoH, BodyUp, Org, OrgShape, DeckL, Ext, Emis);
 """
 
 MAYBE_CODE = r"""
-return SlonkWorldCloudsMayBe(P, CMap, CMapSampler, DMap, DMapSampler, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Rkm, W, Zb, Zt, Zc, Fade, Adv, AdvPrev, Blend, WS, Carry, DCarry, CX, CY, CZ, N0, E1, E2, Shape);
+return SlonkWorldCloudsMayBe(P, CMap, CMapSampler, DMap, DMapSampler, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Rkm, W, Zb, Zt, Zc, Fade, Adv, AdvPrev, Blend, WS, Carry, DCarry, CX, CY, CZ, N0, E1, E2, Shape, DeckL);
 """
 
 FRAME_VECTORS = (("DeckN0", (0.0, 0.0, 1.0), "N0"), ("DeckE1", (1.0, 0.0, 0.0), "E1"), ("DeckE2", (0.0, 1.0, 0.0), "E2"))
@@ -95,7 +96,8 @@ CLOUDS_VECTORS = (("CloudX", (1.0, 0.0, 0.0), "CX"), ("CloudY", (0.0, 1.0, 0.0),
                   ("StormTint", (1.0, 1.0, 1.0), "STint"), ("StormGlow", (0.0, 0.0, 0.0), "SGlow"), ("LightningColor", (0.75, 0.82, 1.0), "LColor"),
                   ("CloudsSunDir", (0.0, 0.0, 1.0), "SunW"), ("AtmoRayleigh", (0.0, 0.0, 0.0), "AtmoR"), ("AtmoMie", (0.0, 0.0, 0.0), "AtmoM"),
                   ("AtmoHeights", (8.0, 2.0, 3.0), "AtmoH"), ("BodyUp", (0.0, 0.0, 1.0), "BodyUp"),
-                  ("CloudsOrg", (0.0, 0.0, 0.6), "Org"), ("CloudsOrgShape", (0.9, 0.25, 0.0), "OrgShape"))
+                  ("CloudsOrg", (0.0, 0.0, 0.6), "Org"), ("CloudsOrgShape", (0.9, 0.25, 0.0), "OrgShape"),
+                  ("CloudsDeck", (0.0, 0.0, 0.0), "DeckL"))
 
 ORG_TEXTURES = (("WeatherFlow", "Flow"), ("WeatherFlowPrev", "FlowPrev"), ("WeatherDrift", "Drift"), ("WeatherGround", "Ground"))
 ORG_SCALARS = (("WeatherAdvect", 0.0, "Adv"), ("WeatherAdvectPrev", 0.0, "AdvPrev"), ("WeatherBlend", 1.0, "Blend"),
@@ -109,7 +111,8 @@ MAYBE_SCALARS = (("PlanetRadiusKm", 6371.0, "Rkm"), ("DeckW", 0.05, "W"), ("Laye
                  ("CloudsTopCm", 6.0e5, "Zc"), ("CloudsFade", 0.0, "Fade"), ("WeatherAdvect", 0.0, "Adv"),
                  ("WeatherAdvectPrev", 0.0, "AdvPrev"), ("WeatherBlend", 1.0, "Blend"), ("WeatherStrength", 0.0, "WS"),
                  ("MapCarry", 0.0, "Carry"), ("DetailCarry", 0.0, "DCarry"))
-MAYBE_VECTORS = (("CloudX", (1.0, 0.0, 0.0), "CX"), ("CloudY", (0.0, 1.0, 0.0), "CY"), ("CloudZ", (0.0, 0.0, 1.0), "CZ")) + FRAME_VECTORS +                 (("CloudsShape", (1.0, 1.0, 1.0), "Shape"),)
+MAYBE_VECTORS = (("CloudX", (1.0, 0.0, 0.0), "CX"), ("CloudY", (0.0, 1.0, 0.0), "CY"), ("CloudZ", (0.0, 0.0, 1.0), "CZ")) + FRAME_VECTORS + \
+                (("CloudsShape", (1.0, 1.0, 1.0), "Shape"), ("CloudsDeck", (0.0, 0.0, 0.0), "DeckL"))
 
 INPUTS_MAP_CODE = ["UV", "DTex"] + [x[1] for x in MAP_TEXTURES] + ["Vol"] + [x[2] for x in MAP_SCALARS] + [x[2] for x in MAP_VECTORS]
 INPUTS_FLASH_CODE = ["UV", "T"] + [x[1] for x in FLASH_TEXTURES] + [x[2] for x in FLASH_SCALARS] + [x[2] for x in FLASH_VECTORS]

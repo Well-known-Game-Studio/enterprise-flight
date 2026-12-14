@@ -2138,6 +2138,14 @@ void AStarshipPawn::ProcessDebugCommand()
 			UE_LOG(LogTemp, Log, TEXT("Weather here on %s: %s"), *Planet->GetDisplayName(), *S.Replace(TEXT("\n"), TEXT("; ")));
 			ScreenMessage(S, FColor::Cyan);
 		}
+		else if (ArgStr(1) == TEXT("column"))
+		{
+			// weather column: the clouds in depth over the camera as the layer's material has them (its parameters, the
+			// maps' texels, the tops and the extinction up the column).
+			const FString S = Planet->DescribeCloudColumn();
+			UE_LOG(LogTemp, Log, TEXT("Weather column on %s: %s"), *Planet->GetDisplayName(), *S);
+			ScreenMessage(S, FColor::Cyan);
+		}
 		else if (ArgStr(1) == TEXT("storms"))
 		{
 			// weather storms <thunder|dust|ion|ash|none>: the world's storms of that kind from now on, its map made again
@@ -2456,11 +2464,14 @@ void AStarshipPawn::ProcessDebugCommand()
 		}
 		else if (ArgStr(1) == TEXT("goto"))
 		{
-			// weather goto <tropical|low> [km up] [degrees off] [night]: over the storm of that kind on the world's map nearest
-			// the middle of its day side (its night side, with night, anywhere after the kind: for its lightning seen from over
-			// it), that high over its middle, looking down at it from that far off the vertical (on the sunward side, so the
-			// sun is behind the camera). A storm in its prime, where there is one (the weather moves: some are newborn or dying).
-			const bool bTropical = ArgStr(2) != TEXT("low");
+			// weather goto <tropical|low|noon> [km off] [degrees off] [night]: over the storm of that kind on the world's map
+			// nearest the middle of its day side (its night side, with night, anywhere after the kind: for its lightning seen
+			// from over it), or over that middle itself (noon: a world with no lows, a Venus's one cell), that far from it along
+			// the line of sight, looking down at it from that far off the vertical (on the sunward side, so the sun is behind
+			// the camera): as high as that less the slant (the log says how high). A storm in its prime, where there is one
+			// (the weather moves: some are newborn or dying).
+			const bool bNoon = ArgStr(2) == TEXT("noon");
+			const bool bTropical = !bNoon && ArgStr(2) != TEXT("low");
 			bool bNight = false;
 			TArray<int32> NumAt;
 			for (int32 I = 3; I < Args.Num(); ++I) { if (ArgStr(I) == TEXT("night")) { bNight = true; } else { NumAt.Add(I); } }
@@ -2475,12 +2486,13 @@ void AStarshipPawn::ProcessDebugCommand()
 			for (const FWeatherStorm& S : Storms) { if (S.bTropical == bTropical) { Prime = FMath::Max(Prime, S.Strength); } }
 			for (const FWeatherStorm& S : Storms)
 			{
-				if (S.bTropical != bTropical || S.Strength < Prime * 0.7f) { continue; }
+				if (bNoon || S.bTropical != bTropical || S.Strength < Prime * 0.7f) { continue; }
 				const FVector Dir = Frame.TransformVectorNoScale(S.Centre).GetSafeNormal();
 				const double Dot = FVector::DotProduct(Dir, Sun) * (bNight ? -1.0 : 1.0);
 				if (Dot > BestDot) { BestDot = Dot; Best = &S; BestDir = Dir; }
 			}
-			if (!Best) { UE_LOG(LogTemp, Log, TEXT("Weather: %s has no %s on its map"), *Planet->GetDisplayName(), bTropical ? TEXT("tropical cyclone") : TEXT("low")); }
+			if (bNoon) { BestDir = (bNight ? -Sun : Sun).GetSafeNormal(); BestDot = 1.0; }
+			if (!Best && !bNoon) { UE_LOG(LogTemp, Log, TEXT("Weather: %s has no %s on its map"), *Planet->GetDisplayName(), bTropical ? TEXT("tropical cyclone") : TEXT("low")); }
 			else
 			{
 				const double UpCm = Planet->GetRadiusCm() + FMath::Max((double)NumArg(0, 2000.f), 10.0) * 1.0e5;
@@ -2495,9 +2507,22 @@ void AStarshipPawn::ProcessDebugCommand()
 				SetActorLocationAndRotation(Loc, (Over - Loc).Rotation(), false, nullptr, ETeleportType::TeleportPhysics);
 				if (UFloatingOriginComponent* Origin = ASlonkGameMode::FindFloatingOrigin(GetWorld())) { Origin->ShiftWorld(-GetActorLocation()); }
 				FreeLookAngles = FVector2D::ZeroVector;
-				UE_LOG(LogTemp, Log, TEXT("Weather goto: over a %s at %.1f degrees latitude, %.0f km up, the sun %.0f degrees from its zenith; %.0f%% through its life, at %.0f%% strength"),
-					bTropical ? TEXT("tropical cyclone") : TEXT("low"), FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(Best->Centre.Z, -1.0, 1.0))),
-					(UpCm - Planet->GetRadiusCm()) / 1.0e5, FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(bNight ? -BestDot : BestDot, -1.0, 1.0))), Best->Age * 100.f, Best->Strength * 100.f);
+				// (The km asked for are how far off the storm's middle the ship stands, along its line of sight; it stands as
+				// high as that less the slant, some 47 km at 54 km off and 30 degrees.)
+				if (bNoon)
+				{
+					// (Its latitude in the weather frame, as a storm's is given.)
+					const FVector InFrame = Frame.InverseTransformVectorNoScale(BestDir).GetSafeNormal();
+					UE_LOG(LogTemp, Log, TEXT("Weather goto: over the middle of the %s side at %.1f degrees latitude, %.0f km off it and %.1f km up"),
+						bNight ? TEXT("night") : TEXT("day"), FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(InFrame.Z, -1.0, 1.0))),
+						(UpCm - Planet->GetRadiusCm()) / 1.0e5, ((Loc - Centre).Size() - Planet->GetRadiusCm()) / 1.0e5);
+				}
+				else
+				{
+					UE_LOG(LogTemp, Log, TEXT("Weather goto: over a %s at %.1f degrees latitude, %.0f km off it and %.1f km up, the sun %.0f degrees from its zenith; %.0f%% through its life, at %.0f%% strength"),
+						bTropical ? TEXT("tropical cyclone") : TEXT("low"), FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(Best->Centre.Z, -1.0, 1.0))),
+						(UpCm - Planet->GetRadiusCm()) / 1.0e5, ((Loc - Centre).Size() - Planet->GetRadiusCm()) / 1.0e5, FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(bNight ? -BestDot : BestDot, -1.0, 1.0))), Best->Age * 100.f, Best->Strength * 100.f);
+				}
 			}
 		}
 		else
