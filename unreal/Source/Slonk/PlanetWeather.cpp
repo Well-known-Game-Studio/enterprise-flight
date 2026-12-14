@@ -282,6 +282,148 @@ void SlonkWeather::DeckPoles(bool bVenus, const FPlanetWeatherSpec& Spec, float&
 	OutCollar = bPoles ? 1.f : 0.f;
 }
 
+FLinearColor SlonkWeather::DeckFaceAt(const FVector& N, float Detail, float CiDev, const FVector& Face, const FVector& Wave, const FVector& Mode, const FVector& SunC)
+{
+	// (DeckFace.ush's SlonkDeckFace: change the two together.)
+	const float S = (float)Face.X;
+	if (S <= 0.f) { return FLinearColor(1.f, 1.f, 1.f, 1.f); }
+	const FVector Nn = N.GetSafeNormal();
+	const float Z = (float)FMath::Clamp(Nn.Z, -1.0, 1.0);
+	const float Deg = FMath::RadiansToDegrees(FMath::Asin(FMath::Abs(Z)));
+	const float Lon = (float)FMath::Atan2(Nn.Y, Nn.X);
+	const float Sense = Mode.Y < 0.0 ? -1.f : 1.f;
+	const auto Sq = [](float X) { return X * X; };
+	float U = 0.f, Keep = 1.f;
+	if (FMath::Abs(Mode.X) > 1.5)
+	{
+		const float Summer = Mode.X > 0.0 ? 1.f : -1.f;
+		const float T = FMath::Clamp(FMath::Asin(Z) * Summer / 0.4f, -8.f, 8.f);
+		U = -0.25f * FMath::Tanh(T) + 0.6f * FMath::SmoothStep(50.f, 68.f, Deg) * (Z * Summer < 0.f ? 1.f : 0.f);
+	}
+	else if (Face.Y > 1.5)
+	{
+		U = 0.4f * FMath::Cos(Deg / 90.f * (float)Face.Y * UE_PI);
+	}
+	else
+	{
+		U = 0.2f * (1.f - FMath::SmoothStep(30.f, 50.f, Deg)) - 0.45f * FMath::SmoothStep(42.f, 58.f, Deg) * (1.f - FMath::SmoothStep(80.f, 86.f, Deg))
+			- 0.5f * (float)Face.Z * FMath::Exp(-Sq((Deg - 75.f) / 7.f));
+		Keep = 1.f - 0.75f * FMath::SmoothStep(58.f, 66.f, Deg);
+		const float Lead = Sense * 1.3f * Sq(FMath::Clamp(Deg / 45.f, 0.f, 1.4f));
+		const auto Lobe = [](float X, float K, float Off) { return FMath::Pow(0.5f + 0.5f * FMath::Cos(X), K) - Off; };
+		const float Stem = FMath::Exp(-Sq(Deg / 20.f)) * Lobe(Lon - (float)Wave.X, 4.f, 0.1875f);
+		const float Arms = FMath::Exp(-Sq((Deg - 30.f) / 11.f)) * Lobe(Lon - (float)Wave.X - Lead, 4.f, 0.1875f);
+		const float Ross = FMath::Exp(-Sq((Deg - 35.f) / 13.f)) * Lobe(Lon - (float)Wave.Y - Lead, 3.f, 0.375f);
+		U += 1.2f * Stem + Arms * (0.35f + 0.65f * (float)Wave.Z) + 0.6f * Ross * (1.f - (float)Wave.Z);
+		U += 2.5f * CiDev * FMath::SmoothStep(32.f, 42.f, Deg) * (1.f - FMath::SmoothStep(58.f, 64.f, Deg));
+	}
+	if (FMath::Abs(Mode.X) < 1.5)
+	{
+		const float A = 0.44f * Sense;
+		const FVector Sd = FVector(SunC.X * FMath::Cos(A) - SunC.Y * FMath::Sin(A), SunC.X * FMath::Sin(A) + SunC.Y * FMath::Cos(A), SunC.Z);
+		const float Mot = FMath::SmoothStep(0.42f, 0.9f, (float)FVector::DotProduct(Nn, (Sd + FVector(1.0e-6)).GetSafeNormal()));
+		U -= 0.4f * Mot * (Detail - 0.5f);
+	}
+	U = FMath::Clamp(U, -1.f, 1.f);
+	const FVector3f W(0.75f, 0.88f, 1.f);
+	const auto F = [&](float Wc) { return (1.f + S * Wc * 0.12f * FMath::Max(-U, 0.f)) / (1.f + S * Wc * 2.f * FMath::Max(U, 0.f)); };
+	return FLinearColor(F(W.X), F(W.Y), F(W.Z), Keep);
+}
+
+void SlonkWeather::DeckFaceParams(bool bVenus, const FPlanetWeatherSpec& Spec, float Strength, double Time, const FVector& SunC, FVector& OutFace, FVector& OutWave, FVector& OutMode)
+{
+	const FPlanetCirculation& C = Spec.Circulation;
+	float Drop = 0.f, Collar = 0.f;
+	DeckPoles(bVenus, Spec, Drop, Collar);
+	const bool bOn = Strength > 0.f && Spec.Zonal <= 0.f && C.SubStellar.IsNearlyZero() && C.Cells >= 1;
+	OutFace = FVector(bOn ? Strength : 0.f, FMath::Max(C.Cells, 1), Collar);
+	// The deck's lap, radians a second over the ground at its equator (signed): its waves ride it, where one cell carries
+	// it round.
+	const double Lap = C.Cells == 1 && Spec.Superrotation > 0.f ? (double)DriftAt(Spec, 0.f) * (double)C.WindRate : 0.0;
+	OutWave = FVector(FMath::Fmod(1.15 * Lap * Time + 1.3, UE_DOUBLE_TWO_PI), FMath::Fmod(0.88 * Lap * Time + 4.1, UE_DOUBLE_TWO_PI),
+		0.5 + 0.5 * FMath::Cos(FMath::Abs(Lap) * Time / 9.0));
+	OutMode = FVector(bVenus ? 1.0 : (SunC.Z < 0.0 ? -2.0 : 2.0), Lap < 0.0 ? -1.0 : 1.0, 0.0);
+}
+
+SlonkWeather::FTerminatorAir SlonkWeather::TerminatorAir(ETerminatorKind Kind, double RadiusKm, double TopKm, double ThickKm, double ScaleHeightKm,
+	float DeckK, float HazeK, bool bOzone, double SunRadiusRad)
+{
+	// Each kind's air and haze over its tops at 550 nm, the haze delta-scaled (what it scatters forward it passes on):
+	// an Earth's 0.097 of gas from the sea and its thin upper haze; a lava world's ash and sulphate; a Venus's some 40 mbar
+	// of carbon dioxide over its tops at 70 km (scale height some 4.8 km there) and its upper haze of small droplets; a
+	// Mars's 6 mbar and its dust (grey, a gentle exponent); a hazy moon's thick tholin haze (taking the blue hard).
+	FTerminatorAir A;
+	if (Kind == ETerminatorKind::Off) { return A; }
+	const double Hs = FMath::Max(ScaleHeightKm, 0.5);
+	const double Hk = FMath::Max((double)HazeK, 0.0);
+	double TauG = 0.0, TauH = 0.0, Alpha = 1.4, Hg = Hs, Hh = 5.0;
+	switch (Kind)
+	{
+	case ETerminatorKind::Earthlike:
+		TauG = 0.097 * FMath::Exp(-TopKm / Hs);
+		TauH = (0.03 * FMath::Exp(-TopKm / 3.0) + 0.007) * 0.535 * Hk;
+		break;
+	case ETerminatorKind::Lava:
+		TauG = 0.097 * FMath::Exp(-TopKm / Hs);
+		TauH = 0.06 * 0.712 * Hk; Alpha = 0.8; Hh = 6.0;
+		break;
+	case ETerminatorKind::Venus:
+		Hg = 4.8 * Hs / 16.0;
+		TauG = 0.0065 * FMath::Exp(-(TopKm - 70.0) / Hg);
+		TauH = 0.042 * 0.482 * Hk * FMath::Exp(-(TopKm - 70.0) / 4.0); Alpha = 1.25; Hh = 4.0;
+		break;
+	case ETerminatorKind::Mars:
+		Hg = 10.8 * Hs / 11.0;
+		TauG = 0.0025 * FMath::Exp(-TopKm / Hg);
+		TauH = 0.5 * 0.539 * Hk * FMath::Exp(-TopKm / Hs); Alpha = 0.4; Hh = Hs;
+		break;
+	case ETerminatorKind::HazyMoon:
+		TauG = 0.001;
+		TauH = 0.5 * 0.620 * Hk; Alpha = 2.6; Hh = 65.0 * Hs / 40.0;
+		break;
+	default: break;
+	}
+	A.Tau = FVector(TauG, TauH, Alpha);
+	// (The floor's shadow eased over the sun's disc and the tops' own relief, some km up and down; a deck's the more, its
+	// upper cloud and haze thin enough near its top that the light seeps past its body the longer: a sphere's hard edge
+	// drew a Venus's terminator as a cut.)
+	A.H = FVector(Hg, Hh, SunRadiusRad + FMath::Lerp(0.01, 0.045, FMath::Clamp((double)DeckK, 0.0, 1.0)));
+	const double Floor = RadiusKm + FMath::Clamp((double)DeckK, 0.0, 1.0) * FMath::Max(TopKm - FMath::Max(0.15 * ThickKm, 1.0), 0.0);
+	A.R = FVector(RadiusKm + TopKm, Floor, 0.0);
+	// (An Earth's ozone, its Chappuis band, some 0.028 at 550 nm in a layer about 25 km up.)
+	A.O3 = bOzone && (Kind == ETerminatorKind::Earthlike) ? FVector(0.0282, RadiusKm + 25.0, 0.0) : FVector::ZeroVector;
+	A.bOn = true;
+	return A;
+}
+
+double SlonkWeather::Chapman(double X, double Mu)
+{
+	// (Terminator.ush's SlonkChapman: change the two together.)
+	const auto Up = [](double Xx, double M) { return 1.0 / (0.61 * M + 0.39 * FMath::Sqrt(M * M + 4.185 / Xx)); };
+	if (Mu >= 0.0) { return Up(X, Mu); }
+	const double S = FMath::Sqrt(1.0 - Mu * Mu), Xt = X * S, Dx = X * Mu * Mu / (1.0 + S);
+	return 2.0 * FMath::Sqrt(1.5707963 * Xt) * (1.0 + 0.375 / Xt) * FMath::Exp(FMath::Min(Dx, 80.0)) - Up(X, -Mu);
+}
+
+FVector SlonkWeather::TerminatorT(double RKm, double Mu, const FTerminatorAir& Air)
+{
+	// (Terminator.ush's SlonkTerminatorT: change the two together.)
+	if (!Air.bOn) { return FVector(1.0); }
+	const FVector KGas(0.52, 1.0, 2.36), KO3(1.7, 1.0, 0.0);
+	const double Dz = RKm - Air.R.X, Hg = FMath::Max(Air.H.X, 0.01), Hh = FMath::Max(Air.H.Y, 0.01);
+	const FVector Kh(FMath::Exp(-0.162 * Air.Tau.Z), 1.0, FMath::Exp(0.2145 * Air.Tau.Z));
+	FVector Tau = KGas * (Air.Tau.X * FMath::Exp(-Dz / Hg) * FMath::Max(Chapman(RKm / Hg, Mu) - Chapman(RKm / Hg, 1.0), 0.0))
+		+ Kh * (Air.Tau.Y * FMath::Exp(-Dz / Hh) * FMath::Max(Chapman(RKm / Hh, Mu) - Chapman(RKm / Hh, 1.0), 0.0));
+	if (Air.O3.X > 0.0 && RKm < Air.O3.Y)
+	{
+		const double M = Air.O3.Y / FMath::Sqrt(FMath::Max((Air.O3.Y - RKm) * (Air.O3.Y + RKm) + RKm * RKm * Mu * Mu, 1.0));
+		Tau += KO3 * (Air.O3.X * FMath::Max(M - 1.0, 0.0));
+	}
+	const double MuB = -FMath::Sqrt(FMath::Max((RKm - Air.R.Y) * (RKm + Air.R.Y), 0.0)) / FMath::Max(RKm, 1.0);
+	const double Shade = FMath::SmoothStep(MuB - Air.H.Z, MuB + Air.H.Z, Mu);
+	return FVector(FMath::Exp(-FMath::Min(Tau.X, 50.0)), FMath::Exp(-FMath::Min(Tau.Y, 50.0)), FMath::Exp(-FMath::Min(Tau.Z, 50.0))) * Shade;
+}
+
 float SlonkWeather::DriftAt(const FPlanetWeatherSpec& Spec, float LatitudeRad)
 {
 	const FPlanetCirculation& C = Spec.Circulation;

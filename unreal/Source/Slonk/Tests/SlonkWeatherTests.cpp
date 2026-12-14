@@ -1302,4 +1302,65 @@ bool FSlonkWeatherDeckLayersTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWeatherDeckFaceTest, "Slonk.Weather.DeckFace", SLONK_TEST_FLAGS)
+bool FSlonkWeatherDeckFaceTest::RunTest(const FString& Parameters)
+{
+	// A deck world's face from orbit (SlonkWeather::DeckFaceAt, DeckFace.ush's twin), its streaks at their mean: a one-cell
+	// Venus's low latitudes darker than its mid-latitudes, the collar's ring about 75 degrees the brightest, the whole a
+	// little darker than its colour; its Y riding the deck, the Kelvin wave lapping 1.15 times as fast; the hood's streaks
+	// flattened. A Venus in cells banded, every cell's width. A hazy moon's summer hemisphere brighter than its winter's,
+	// its winter pole the darkest. Nothing at strength 0.
+	using namespace SlonkWeatherTestHelpers;
+	const FVector Sun(1.f, 0.f, 0.f);
+	const auto Lum = [](const FLinearColor& C) { return 0.2126f * C.R + 0.7152f * C.G + 0.0722f * C.B; };
+	// The mean over a band of latitudes, every longitude, each weighed by its circle.
+	const auto Band = [&](const FVector& Face, const FVector& Wave, const FVector& Mode, float From, float To)
+	{
+		double Sum = 0.0, W = 0.0;
+		for (float Lat = From; Lat <= To; Lat += 1.f)
+		{
+			const float L = FMath::DegreesToRadians(Lat), Cw = FMath::Cos(L);
+			for (int32 K = 0; K < 72; ++K)
+			{
+				const float Lon = K * UE_TWO_PI / 72.f;
+				const FVector N(FMath::Cos(L) * FMath::Cos(Lon), FMath::Cos(L) * FMath::Sin(Lon), FMath::Sin(L));
+				Sum += Cw * Lum(SlonkWeather::DeckFaceAt(N, 0.5f, 0.f, Face, Wave, Mode, Sun)); W += Cw;
+			}
+		}
+		return (float)(Sum / FMath::Max(W, 1.0e-9));
+	};
+	FCirculationInput OneIn = EarthAir(); OneIn.RadiusKm = 6051.0; OneIn.ScaleHeightKm = 16.f; OneIn.bWarmSeas = false; OneIn.SpinDegPerSec = 360.0 / (48.0 * 3600.0);
+	FCirculationInput CellsIn = OneIn; CellsIn.SpinDegPerSec = 360.0 / (12.0 * 3600.0);
+	FPlanetWeatherSpec One; One.Circulation = SlonkWeather::Circulate(OneIn); One.Superrotation = 1.f;
+	FPlanetWeatherSpec Cells; Cells.Circulation = SlonkWeather::Circulate(CellsIn); Cells.Superrotation = 1.f;
+	FVector Face, Wave, Mode;
+	SlonkWeather::DeckFaceParams(true, One, 1.f, 1000.0, Sun, Face, Wave, Mode);
+	const float Low = Band(Face, Wave, Mode, -25.f, 25.f), Mid = Band(Face, Wave, Mode, 50.f, 60.f), Ring = Band(Face, Wave, Mode, 70.f, 78.f), All = Band(Face, Wave, Mode, -89.f, 89.f);
+	AddInfo(FString::Printf(TEXT("a one-cell Venus's face: %.3f within 25 degrees of its equator, %.3f at 50-60, %.3f at 70-78, %.3f over the sphere"), Low, Mid, Ring, All));
+	TestTrue(TEXT("its low latitudes darker than its mid-latitudes, the collar's ring the brightest, the whole a little darker"), Low < 0.8f * Mid && Ring > Mid && All > 0.6f && All < 0.95f);
+	// (Its waves' phases a minute apart against the deck's lap.)
+	FVector Wave2, Face2, Mode2;
+	SlonkWeather::DeckFaceParams(true, One, 1.f, 1060.0, Sun, Face2, Wave2, Mode2);
+	const double Lap = (double)SlonkWeather::DriftAt(One, 0.f) * One.Circulation.WindRate;
+	const double Kelvin = FMath::UnwindRadians(Wave2.X - Wave.X) / 60.0, Rossby = FMath::UnwindRadians(Wave2.Y - Wave.Y) / 60.0;
+	AddInfo(FString::Printf(TEXT("the deck laps at %.3g rad/s, its Kelvin wave at %.3g, its Rossby wave at %.3g"), Lap, Kelvin, Rossby));
+	TestTrue(TEXT("its Y rides the deck, the Kelvin wave 1.15 times as fast, the Rossby wave 0.88"), Lap != 0.0 && FMath::IsNearlyEqual(Kelvin / Lap, 1.15, 0.01) && FMath::IsNearlyEqual(Rossby / Lap, 0.88, 0.01));
+	TestTrue(TEXT("the hood's streaks flattened"), SlonkWeather::DeckFaceAt(FVector(0.2f, 0.f, 0.98f), 0.5f, 0.f, Face, Wave, Mode, Sun).A < 0.5f
+		&& SlonkWeather::DeckFaceAt(FVector(1.f, 0.f, 0.f), 0.5f, 0.f, Face, Wave, Mode, Sun).A == 1.f);
+	FVector CFace, CWave, CMode;
+	SlonkWeather::DeckFaceParams(true, Cells, 1.f, 1000.0, Sun, CFace, CWave, CMode);
+	const float Step = 90.f / FMath::Max((float)CFace.Y, 1.f);
+	const float Rising = Band(CFace, CWave, CMode, -3.f, 3.f), Sinking = Band(CFace, CWave, CMode, Step - 3.f, Step + 3.f);
+	AddInfo(FString::Printf(TEXT("a Venus in %d cells: %.3f at its equator's rising air, %.3f at %.0f degrees"), (int32)CFace.Y, Rising, Sinking, Step));
+	TestTrue(TEXT("a Venus in cells banded, its rising branches darker"), CFace.Y >= 3.0 && Rising < 0.95f * Sinking);
+	FVector MFace, MWave, MMode;
+	SlonkWeather::DeckFaceParams(false, One, 1.f, 1000.0, FVector(0.9f, 0.f, 0.4f), MFace, MWave, MMode);
+	const float Summer = Band(MFace, MWave, MMode, 10.f, 40.f), Winter = Band(MFace, MWave, MMode, -40.f, -10.f), Hood = Band(MFace, MWave, MMode, -88.f, -70.f);
+	AddInfo(FString::Printf(TEXT("a hazy moon: %.3f in its summer hemisphere, %.3f in its winter's, %.3f under its winter hood"), Summer, Winter, Hood));
+	TestTrue(TEXT("a hazy moon's summer brighter, its winter hood the darkest"), MMode.X > 1.5 && Summer > Winter && Hood < Winter);
+	SlonkWeather::DeckFaceParams(true, One, 0.f, 1000.0, Sun, Face, Wave, Mode);
+	TestTrue(TEXT("nothing at strength 0"), SlonkWeather::DeckFaceAt(FVector(0.6f, 0.3f, 0.2f), 0.9f, 0.1f, Face, Wave, Mode, Sun).Equals(FLinearColor(1.f, 1.f, 1.f, 1.f)));
+	return true;
+}
+
 #endif

@@ -644,6 +644,34 @@ often and some 15% as brightly (seen through its deck), so its night side shows 
 thirty bright discs at once. Check: `spawnplanet venus 6052 day 48`, `zoom 4`, `jump 2.6 30 dusk`,
 `clock 1200`: no holes, no line on the disc, and at most a flash or two on the night side.
 
+**A deck's face.** A deck world's deck shows a face from orbit (`DeckFace.ush`'s `SlonkDeckFace`, shared by the shell
+and the clouds in depth, near the deck's top; its CPU twin `SlonkWeather::DeckFaceAt`, its parameters
+`SlonkWeather::DeckFaceParams`; `slonk.Clouds.DeckFace`, 1): Venus's ultraviolet face (an unknown absorber some 70 km up
+marks it by up to some 30% at 365 nm; in visible light it is near featureless, 0 here) in the deck's own colours, dark
+markings tan and bright ones whiter. A one-cell Venus: its low latitudes darker, where convection mixes the absorber up;
+its mid-latitudes brighter and the brightest ring over its cold collar about 75 degrees, the polar hood flat; the dark
+sideways Y, an equatorial Kelvin wave lapping 1.15 times as fast as the deck (Venus's 4-day mode) and a Rossby wave about
+35 degrees 0.88 times (its 5-day mode), taking turns over some three weeks, their arms bent back as the mid-latitudes lap
+faster; bright lace over the convection under the sun and after noon; streaks spiralling poleward through the
+mid-latitudes. A Venus in cells (a faster day) banded, its rising branches darker; a hazy moon's summer hemisphere
+brighter and a darker hood over its winter pole. Test: `Slonk.Weather.DeckFace` (the bands' contrast, the waves' speeds,
+the hood, a Venus in cells, a hazy moon). From in or under the deck it is even, as Venus's is.
+
+**The terminator's colour.** A world's clouds toward its terminator are lit by the sunlight that has crossed the air
+and haze over their tops at the sun's slant (`Terminator.ush`'s `SlonkTerminatorT`, shared by the shell, through a node
+put where its lit term took the sky's light, and the clouds in depth, the engine's own transmittance to each sample taken
+back out; its CPU twin `SlonkWeather::TerminatorT`, its air `SlonkWeather::TerminatorAir`, `APlanetBody::GetTerminatorAir`;
+`slonk.Clouds.Terminator`, 1, and `slonk.Clouds.TermHaze`): the gas reddening as the fourth power of the wavelength, the
+haze's small droplets more gently, an Earth's ozone; relative to an overhead sun, so a world's cloud colour is its noon
+colour; the tops lit past the ground's terminator till the ground, or a deck's body under its top, shades them. An Earth's
+tops orange-red at the horizon (0.26, 0.20, 0.06 of noon's) and lit a little into the night; a Venus's a softer
+tan-orange (0.39, 0.29, 0.14: some 40 mbar of carbon dioxide and its upper haze over its tops at 70 km); a Mars's near
+grey, its dust taking the colours nearly alike, its twilight long; a hazy moon's red-brown; a lava world's deep red. The
+shell's fixed sunset tint is set to its own cloud colour while it is on (it had made the warm-sky worlds' terminators
+blue). Tests: `Slonk.Clouds.Terminator.Chapman` (the air mass along the ray), `.Shape` (noon kept, never brighter,
+dark past the floor's shadow, falling without a step), `.Colours`. Check: a world from 2.6 radii at dusk, with
+`slonk.Clouds.Terminator 0` and 1.
+
 **Under a deck.** The sky light's real-time capture is taken where the light stands, and the floating origin left it
 wherever the world was last shifted onto the ship: after a glide down from 120 km it saw the sky from over the deck, and
 the ground and the ship under the deck were near black under a bright base. It is kept on the view, within a km

@@ -44,10 +44,20 @@ PINS = [("Base", "float3"), ("Op", "float"), ("A", "float"), ("WS", "float"), ("
         ("DAdv", "float3"), ("DSeed0", "float3"), ("DSeed1", "float3"),
         ("Ground", "Texture2D"), ("GroundPrev", "Texture2D"), ("Adv", "float"), ("GroundOn", "float"), ("OpScale", "float"),
         ("CoverA", "float3"), ("CoverBias", "float3"), ("CoverShareH", "float3"), ("CoverShareS", "float3"), ("CoverDetail", "float3"),
-        ("LSize", "float"), ("SunL", "float3")]
-# The node includes the cover's cascade (unreal/Shaders/CloudCover.ush: SlonkCoverAt) and the flashes (Flash.ush:
-# SlonkVolumeFlash), shared with the clouds in depth.
-INCLUDES = ["/Slonk/CloudCover.ush", "/Slonk/Flash.ush"]
+        ("LSize", "float"), ("SunL", "float3"), ("DFace", "float3"), ("DWave", "float3"), ("DMode", "float3")]
+# The node includes the cover's cascade (unreal/Shaders/CloudCover.ush: SlonkCoverAt), the flashes (Flash.ush:
+# SlonkVolumeFlash) and a deck world's face (DeckFace.ush: SlonkDeckFace), shared with the clouds in depth.
+INCLUDES = ["/Slonk/CloudCover.ush", "/Slonk/Flash.ush", "/Slonk/DeckFace.ush"]
+
+# The terminator's colour (unreal/Shaders/Terminator.ush, shared with the clouds in depth): a node of its own put where the
+# hand-built graph scales the shell's lit term by the sky's light (the Lerp on SkyLit, read by the lit term's multiply),
+# taking that ratio (Ratio) and the hand-built terminator's sun cosine (Mu, the SmoothStep on TerminatorStart's value):
+# the sunlight reaching the tops through the air and haze over them at the sun's slant where TermOn, the ratio as it was
+# where not. (The fixed sunset tint, CloudSunsetColor, is set to the cloud's own colour from C++ while it is on.)
+TERM_DESC = "SlonkTerminator"
+TERM_PINS = [("Ratio", "float3"), ("Mu", "float"), ("TermTau", "float3"), ("TermH", "float3"), ("TermR", "float3"), ("TermO3", "float3"), ("TermOn", "float")]
+TERM_CODE = "return lerp(Ratio, SlonkTerminatorT(TermR.x, Mu, TermTau, TermH, TermR, TermO3), saturate(TermOn));"
+TERM_INCLUDES = ["/Slonk/Terminator.ush"]
 
 # The WeatherUV node's code (its inputs D, Drift, Adv): the map's UV at a direction, carried back along its latitude
 # by the drift there for Adv radians of the wind's travel (what is here now was there when the map was made).
@@ -184,7 +194,10 @@ float fsIn = saturate(FS);
 // (OpScale: up to 1 / 0.85 as a world's own clouds in depth take over, which are opaque where the shell is at its
 // fullest: so the shell beyond them is too, and nothing brightens across the hand-over.)
 Op = lerp(Op, saturate(saturate(max(cloudF, cir)) * OpBase * OpScale), fsIn);
-Base *= lerp(1.0, 0.8 + 0.25 * detail + 0.15 * cir, fsIn);
+// A deck world's face from orbit (DeckFace.ush: where its deck is darker or brighter, as Venus's is in the ultraviolet),
+// the streaks flattened under its polar hood; 1 on any other world.
+float4 face = SlonkDeckFace(n, detail, ci - mc, DFace, DWave, DMode, SunL);
+Base *= lerp(1.0, (lerp(0.925, 0.8 + 0.25 * detail, face.a) + 0.15 * cir) * face.rgb, fsIn);
 // The storm here (the map's alpha), faded in with the map; how much of the shell shows: its fade with the volumetric
 // layer close in (1 at full: CloudOpacity is that times the shell's own opacity, which is less on a giant), or beyond the
 // layer's reach, where the shell's clouds are drawn whatever the height (OpBase, at most 0.85): the storms with them.
@@ -239,7 +252,10 @@ PARAMS = [  # (name, kind, default)
     ("WeatherGroundOn", "scalar", 0.0), ("ShellOpacityScale", "scalar", 1.0),
     ("CoverA", "vec", (0.0, 1.0, 1.0)), ("CoverBias", "vec", (0.535, 0.5, 1.0)), ("CoverShareH", "vec", (0.12, 1.0, 0.0)),
     ("CoverShareS", "vec", (0.05, 1.0, 0.0)), ("CoverDetail", "vec", (0.535, 0.451, 0.088)),
-    ("LightningSize", "scalar", 0.01), ("StormSun", "vec", (1.0, 0.0, 0.0))]
+    ("LightningSize", "scalar", 0.01), ("StormSun", "vec", (1.0, 0.0, 0.0)),
+    ("DeckFace", "vec", (0.0, 1.0, 0.0)), ("DeckWave", "vec", (0.0, 0.0, 1.0)), ("DeckMode", "vec", (1.0, 1.0, 0.0)),
+    ("TermTau", "vec", (0.0, 0.0, 0.0)), ("TermH", "vec", (8.5, 5.0, 0.0047)), ("TermR", "vec", (6380.0, 6371.0, 0.0)),
+    ("TermO3", "vec", (0.0, 0.0, 0.0)), ("TermOn", "scalar", 0.0)]
 # Texture objects of the maps, each with the WeatherMap sampler's default texture and sampler type.
 TEXOBJ = ["WeatherMapPrev", "WeatherFlowPrev", "WeatherDrift", "WeatherGround", "WeatherGroundPrev"]
 # The detail's volume: the engine's own cloud noise (Perlin-Worley, tiling).
@@ -256,6 +272,10 @@ PINS = %(pins)r
 CODE = %(code)r
 PARAMS = %(params)r
 INCLUDES = %(includes)r
+TERM_DESC = %(term_desc)r
+TERM_PINS = %(term_pins)r
+TERM_CODE = %(term_code)r
+TERM_INCLUDES = %(term_includes)r
 VOLUME = %(volume)r
 TEXOBJ = %(texobj)r
 UV_CODE = %(uvcode)r
@@ -317,11 +337,41 @@ def run():
         base, baseo = ins["Base"]
         opac, opaco = ins["Op"]
         log.append("storm node found: rebuilding it")
+    # The terminator node's place (TERM_DESC): its sky-light ratio, its sun cosine and what reads it, from the node itself
+    # where this script put one before, else from the hand-built graph (the Lerp on SkyLit, read once; the SmoothStep on
+    # TerminatorStart's value).
+    def param_named(src, name):
+        if src is None: return False
+        e3 = info.get(src[0]["refPath"])
+        return e3 is not None and e3[1] == "MaterialExpressionScalarParameter" and g(e3[2], "ParameterName") == name
+    def readers_of(ref):
+        out = []
+        for e2 in T(MT + "get_expressions", {"material_or_function": MAT}):
+            for pin, src in inputs(e2).items():
+                if src[0]["refPath"] == ref: out.append((e2, pin))
+        return out
+    term_ratio = term_mu = term_reader = None
+    for ref, (e, cls, p) in info.items():
+        if cls == "MaterialExpressionCustom" and g(p, "Description") == TERM_DESC:
+            ins = inputs(e)
+            term_ratio, term_mu = ins.get("Ratio"), ins.get("Mu")
+            rd = readers_of(ref)
+            term_reader = rd[0] if len(rd) == 1 else None
+    if term_ratio is None:
+        for ref, (e, cls, p) in info.items():
+            if cls == "MaterialExpressionLinearInterpolate" and param_named(inputs(e).get("Alpha"), "SkyLit"):
+                term_ratio = (e, "")
+                rd = readers_of(ref)
+                term_reader = rd[0] if len(rd) == 1 else None
+            if cls == "MaterialExpressionSmoothStep" and param_named(inputs(e).get("Min"), "TerminatorStart"):
+                term_mu = inputs(e).get("Value")
+    if term_ratio is None or term_mu is None or term_reader is None:
+        return {"error": "could not find the terminator's place (the Lerp on SkyLit read once, the SmoothStep on TerminatorStart)", "log": log}
     # Take out what this script added before: the storm node, its parameters, its texture sample and time.
     removed = 0
     for ref, (e, cls, p) in info.items():
         tex = g(p, "Texture")
-        mine = (cls == "MaterialExpressionCustom" and g(p, "Description") == DESC) or \
+        mine = (cls == "MaterialExpressionCustom" and g(p, "Description") in (DESC, TERM_DESC)) or \
                (cls in ("MaterialExpressionScalarParameter", "MaterialExpressionVectorParameter") and g(p, "ParameterName") in OURS) or \
                (cls == "MaterialExpressionTextureSampleParameter2D" and g(p, "ParameterName") in ("WeatherFlow", "WeatherDebug")) or \
                (cls == "MaterialExpressionTextureObjectParameter" and g(p, "ParameterName") in TEXOBJ) or \
@@ -430,9 +480,20 @@ def run():
              "GroundOn": (pnodes["WeatherGroundOn"], ""), "OpScale": (pnodes["ShellOpacityScale"], ""),
              "CoverA": (pnodes["CoverA"], ""), "CoverBias": (pnodes["CoverBias"], ""), "CoverShareH": (pnodes["CoverShareH"], ""),
              "CoverShareS": (pnodes["CoverShareS"], ""), "CoverDetail": (pnodes["CoverDetail"], ""),
-             "LSize": (pnodes["LightningSize"], ""), "SunL": (pnodes["StormSun"], "")}
+             "LSize": (pnodes["LightningSize"], ""), "SunL": (pnodes["StormSun"], ""),
+             "DFace": (pnodes["DeckFace"], ""), "DWave": (pnodes["DeckWave"], ""), "DMode": (pnodes["DeckMode"], "")}
     for pin, src in wires.items():
         conn(src[0], src[1], cu, pin)
+    tn = add("MaterialExpressionCustom", -1200, 3400)
+    setp(tn, {"Inputs": [el("None") for _ in TERM_PINS]})
+    setp(tn, {"Inputs": [el(n) for n, t in TERM_PINS], "Code": TERM_CODE, "OutputType": "CMOT_Float3", "Description": TERM_DESC,
+              "IncludeFilePaths": TERM_INCLUDES})
+    conn(term_ratio[0], term_ratio[1], tn, "Ratio")
+    conn(term_mu[0], term_mu[1], tn, "Mu")
+    for pin in ("TermTau", "TermH", "TermR", "TermO3", "TermOn"):
+        conn(pnodes[pin], "", tn, pin)
+    conn(tn, "", term_reader[0], term_reader[1])
+    log.append("the terminator node in the lit term's %%s" %% term_reader[1])
     T(MT + "connect_to_output", {"expression": cu, "output_name": "", "material_property": "MP_EmissiveColor"})
     T(MT + "connect_to_output", {"expression": cu, "output_name": "OutOpacity", "material_property": "MP_Opacity"})
     T(MT + "recompile", {"material_or_function": MAT})
@@ -457,7 +518,8 @@ def hlsl(path):
 
 def build():
     import mcp
-    script = SCRIPT % {"name": NAME, "desc": DESC, "pins": PINS, "code": CODE, "params": PARAMS, "volume": DETAIL_VOLUME, "texobj": TEXOBJ, "uvcode": UV_CODE, "includes": INCLUDES}
+    script = SCRIPT % {"name": NAME, "desc": DESC, "pins": PINS, "code": CODE, "params": PARAMS, "volume": DETAIL_VOLUME, "texobj": TEXOBJ, "uvcode": UV_CODE, "includes": INCLUDES,
+              "term_desc": TERM_DESC, "term_pins": TERM_PINS, "term_code": TERM_CODE, "term_includes": TERM_INCLUDES}
     r = mcp.tool("editor_toolset.toolsets.programmatic.ProgrammaticToolset", "execute_tool_script", {"script": script})
     print(json.dumps(r, default=str)[:3000])
 

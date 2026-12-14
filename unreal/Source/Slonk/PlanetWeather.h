@@ -314,6 +314,45 @@ namespace SlonkWeather
 	 *  degrees (OutDrop 8/22, OutCollar 1, for DeckLayerFrame); a Venus's in cells, a giant's, a locked world's and any
 	 *  other world's stay level (0, 0). */
 	void DeckPoles(bool bVenus, const FPlanetWeatherSpec& Spec, float& OutDrop, float& OutCollar);
+	/** A deck world's face from orbit (DeckFace.ush's SlonkDeckFace, its twin: change the two together): at the cloud-frame
+	 *  direction N, an albedo factor (rgb) and how much of the shell's streaks to keep (A), for its streaks there (Detail,
+	 *  0..1, and CiDev, its long streaks' noise less its mean) and the parameters DeckFaceParams gives, the sun SunC in the
+	 *  cloud frame. Where its deck is darker or brighter, as Venus's ultraviolet face is. */
+	FLinearColor DeckFaceAt(const FVector& N, float Detail, float CiDev, const FVector& Face, const FVector& Wave, const FVector& Mode, const FVector& SunC);
+	/** The face's parameters for a world: Face (its strength, Strength, as its sky is a deck; its cells a hemisphere; its
+	 *  polar collar, DeckPoles'), Wave (at game time Time: the equatorial Kelvin wave's phase, lapping some 15% faster
+	 *  than its superrotating deck, as Venus's 4-day mode; the Rossby wave's about 35 degrees, some 12% slower, its 5-day
+	 *  mode; the Kelvin wave's share, the two taking turns over some three weeks), Mode (1 a Venus, +-2 a hazy moon, its
+	 *  sign the hemisphere the sun is over (SunC, in the cloud frame): its summer; the deck's sense round the pole). The
+	 *  waves only where one cell carries the deck round (DriftAt's superrotation): a Venus in cells is banded. */
+	void DeckFaceParams(bool bVenus, const FPlanetWeatherSpec& Spec, float Strength, double Time, const FVector& SunC, FVector& OutFace, FVector& OutWave, FVector& OutMode);
+
+	/** What kind of air over a world's cloud tops colours its terminator (Terminator.ush): an Earth-like world's (an
+	 *  Earth's, an ocean world's, a desert's, an ice world's), a lava world's, a Venus's, a Mars's, a hazy moon's; none
+	 *  on a giant or an airless world. */
+	enum class ETerminatorKind : uint8 { Off, Earthlike, Lava, Venus, Mars, HazyMoon };
+	/** The air and haze over a world's cloud tops as Terminator.ush's SlonkTerminatorT takes them: Tau (the gas's optical
+	 *  depth over the tops at 550 nm, the haze's (delta-scaled), the haze's Angstrom exponent), H (their scale heights,
+	 *  km; how far the floor's shadow is eased: the sun's angular radius and the tops' relief, radians), R (the tops' radius, km; the floor's: the ground's, or a deck's body under
+	 *  its top), O3 (an ozone layer's optical depth at 550 nm, its radius km). */
+	struct FTerminatorAir
+	{
+		FVector Tau = FVector::ZeroVector;
+		FVector H = FVector(8.5, 5.0, 0.0047);
+		FVector R = FVector(6380.0, 6371.0, 0.0);
+		FVector O3 = FVector::ZeroVector;
+		bool bOn = false;
+	};
+	/** A world's air over its tops, from its kind, its radius, its clouds' top and depth (km), its air's scale height
+	 *  (km), how far its sky is one deck (0..1), its haze's strength (1 its kind's own) and whether it has an Earth's
+	 *  ozone; the sun's angular radius (radians). */
+	FTerminatorAir TerminatorAir(ETerminatorKind Kind, double RadiusKm, double TopKm, double ThickKm, double ScaleHeightKm, float DeckK, float HazeK, bool bOzone, double SunRadiusRad = 0.0047);
+	/** The Chapman function (the air mass along a ray at cosine Mu from the vertical, from radius r, through an exponential
+	 *  layer of scale height H; X = r / H), above the horizon and below it (Terminator.ush's SlonkChapman). */
+	double Chapman(double X, double Mu);
+	/** The sunlight reaching radius RKm under a sun at Mu, as a share of an overhead sun's there, rgb (Terminator.ush's
+	 *  SlonkTerminatorT: change the two together). */
+	FVector TerminatorT(double RKm, double Mu, const FTerminatorAir& Air);
 	/** How long, game seconds, each of the two layers of noise the clouds are drawn from lives before it is born again
 	 *  from a fresh seed (so the drift's shear never runs on): about two days on an Earth, two weeks on a Jupiter. 0 on a
 	 *  world whose weather does not move. */

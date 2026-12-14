@@ -165,6 +165,12 @@ static TAutoConsoleVariable<float> CVarCloudsOrgOpenKm(TEXT("slonk.Clouds.OrgOpe
 	TEXT("Open cells' lattice, km (0: 1.7 times the closed cells', a cold outbreak's layer deeper)"));
 static TAutoConsoleVariable<float> CVarCloudsOrgStreetKm(TEXT("slonk.Clouds.OrgStreetKm"), 0.f,
 	TEXT("How far apart cloud streets lie, km (0: 2.5 times the style's cloud base and 0.3 km, 3 to 10: some 6 on an Earth)"));
+static TAutoConsoleVariable<int32> CVarCloudsTerminator(TEXT("slonk.Clouds.Terminator"), 1,
+	TEXT("Colour a world's clouds toward its terminator by the air and haze over their tops at the sun's slant (Terminator.ush: the gas reddening hard, the haze more gently, an Earth's ozone; the tops lit past the ground's terminator till the ground or a deck's body shades them), the shell and the clouds in depth alike; 0 the old fixed sunset tint"));
+static TAutoConsoleVariable<float> CVarCloudsTermHaze(TEXT("slonk.Clouds.TermHaze"), 1.f,
+	TEXT("How much of its kind's haze over its cloud tops a world's terminator is coloured through (1 its own: an Earth's thin upper haze, a Venus's droplets over its deck, a Mars's dust, a hazy moon's tholin)"));
+static TAutoConsoleVariable<float> CVarCloudsDeckFace(TEXT("slonk.Clouds.DeckFace"), 1.f,
+	TEXT("How strongly a deck world's deck shows its face from orbit (DeckFace.ush): Venus's ultraviolet markings in the deck's own colours (the low latitudes darker, the mid-latitudes and the collar's ring brighter, the dark sideways Y riding the deck, lace under the sun, streaks spiralling poleward; a Venus in cells banded; a hazy moon's summer hemisphere brighter and a hood over its winter pole). 0 the truthful visible-light deck, near featureless"));
 static TAutoConsoleVariable<float> CVarDeckAirTau(TEXT("slonk.Deck.AirTau"), 0.1f,
 	TEXT("How thick a deck world's deep air under its deck is drawn, as a share of a Venus's (some 15 optical depths at 550 nm from its ground up, 8 in red and 33 in blue, as its 92 bars of carbon dioxide scatter; a hazy moon's 2): lit by the deck's diffuse light, it glows under the deck. At 0.1 the ground shows as a darker limb from under the deck and comes out of the haze some 10 km up; at 1, Venus's own, it is hidden till the last km or so; 0 none, the ground seen to the horizon"));
 static TAutoConsoleVariable<float> CVarCloudsDeckLayers(TEXT("slonk.Clouds.DeckLayers"), 1.f,
@@ -1864,6 +1870,29 @@ void APlanetBody::UpdateWeatherMotion()
 	// The sun in the shell's own frame as the world turns, which its lightning is gated by: the night side's alone.
 	const FVector SunInShell = GetCloudFrame().InverseTransformVectorNoScale(GetStarDirection());
 	CloudMID->SetVectorParameterValue(TEXT("StormSun"), FLinearColor(SunInShell.X, SunInShell.Y, SunInShell.Z, 0.f));
+	// Its terminator's colour (Terminator.ush): the air and haze over its tops at the sun's slant, the shell's fixed sunset
+	// tint set to its own colour while it is on (so the tint does nothing), the shell's and the clouds in depth's alike.
+	{
+		const SlonkWeather::FTerminatorAir Air = GetTerminatorAir();
+		const auto V = [](const FVector& A) { return FLinearColor((float)A.X, (float)A.Y, (float)A.Z, 0.f); };
+		CloudMID->SetScalarParameterValue(TEXT("TermOn"), Air.bOn ? 1.f : 0.f);
+		CloudMID->SetVectorParameterValue(TEXT("TermTau"), V(Air.Tau));
+		CloudMID->SetVectorParameterValue(TEXT("TermH"), V(Air.H));
+		CloudMID->SetVectorParameterValue(TEXT("TermR"), V(Air.R));
+		CloudMID->SetVectorParameterValue(TEXT("TermO3"), V(Air.O3));
+		CloudMID->SetVectorParameterValue(TEXT("CloudSunsetColor"), Air.bOn ? Style.CloudColor : FLinearColor(1.f, 0.6f, 0.35f, 1.f));
+	}
+	// A deck world's face from orbit (DeckFace.ush; SlonkWeather::DeckFaceParams), its waves riding its deck: the shell's,
+	// and the clouds in depth's (copied to theirs with the weather's parameters).
+	{
+		const float Strength = Style.bClouds && !IsGiant() ? FMath::SmoothStep(0.8f, 1.f, Style.CloudDeck) * FMath::Max(CVarCloudsDeckFace.GetValueOnGameThread(), 0.f) : 0.f;
+		FVector Face, Wave, Mode;
+		SlonkWeather::DeckFaceParams(ResolvedArchetype == EPlanetArchetype::Venus, WeatherSpec, Strength, Now, SunInShell, Face, Wave, Mode);
+		const auto V = [](const FVector& A) { return FLinearColor((float)A.X, (float)A.Y, (float)A.Z, 0.f); };
+		CloudMID->SetVectorParameterValue(TEXT("DeckFace"), V(Face));
+		CloudMID->SetVectorParameterValue(TEXT("DeckWave"), V(Wave));
+		CloudMID->SetVectorParameterValue(TEXT("DeckMode"), V(Mode));
+	}
 	// The fine detail the shell draws over the map's clouds drifts with them, in two phases crossfaded as the layers
 	// of the map's noise are, but each living only a few hours on an Earth (it is fine, so its shear and how far it goes
 	// before it fades must stay small); each phase born again at a fresh place in the detail's volume.
@@ -2395,6 +2424,26 @@ FLinearColor APlanetBody::CloudDeckLayers() const
 	return FLinearColor(On, Drop, Collar, 0.f);
 }
 
+SlonkWeather::FTerminatorAir APlanetBody::GetTerminatorAir() const
+{
+	using SlonkWeather::ETerminatorKind;
+	ETerminatorKind Kind = ETerminatorKind::Off;
+	if (Style.bAtmosphere && Style.bClouds && !IsGiant() && CVarCloudsTerminator.GetValueOnGameThread() != 0)
+	{
+		switch (ResolvedArchetype)
+		{
+		case EPlanetArchetype::Terrestrial: case EPlanetArchetype::Ocean: case EPlanetArchetype::Desert: case EPlanetArchetype::Ice: Kind = ETerminatorKind::Earthlike; break;
+		case EPlanetArchetype::Lava: Kind = ETerminatorKind::Lava; break;
+		case EPlanetArchetype::Venus: Kind = ETerminatorKind::Venus; break;
+		case EPlanetArchetype::Mars: Kind = ETerminatorKind::Mars; break;
+		case EPlanetArchetype::Moon: Kind = ETerminatorKind::HazyMoon; break;
+		default: break;
+		}
+	}
+	return SlonkWeather::TerminatorAir(Kind, RadiusKm, Style.CloudBaseKm + Style.CloudThicknessKm, Style.CloudThicknessKm, Style.AtmosphereScaleHeightKm,
+		FMath::SmoothStep(0.8f, 1.f, Style.CloudDeck), FMath::Max(CVarCloudsTermHaze.GetValueOnGameThread(), 0.f), Genome.Solvent == ESolvent::Water);
+}
+
 void APlanetBody::GetDeckAir(SlonkFog::FDeckAir& Out) const
 {
 	// (Its share of a deck world as the deck in layers is: the style's deck from 0.8 to 1.)
@@ -2749,10 +2798,10 @@ void APlanetBody::UpdateWorldClouds()
 	// frame, on a map's instance as it is drawn (each change queues its instance's work on the render thread).
 	static const FName Scalars[] = { TEXT("WeatherAdvect"), TEXT("WeatherAdvectPrev"), TEXT("WeatherBlend"), TEXT("WeatherGroundOn"),
 		TEXT("WeatherStrength"), TEXT("Coverage"), TEXT("CloudDeck"), TEXT("DetailScale"), TEXT("StormCover"), TEXT("LightningBrightness"),
-		TEXT("LightningRate"), TEXT("LightningScale") };
+		TEXT("LightningRate"), TEXT("LightningScale"), TEXT("TermOn") };
 	static const FName Vectors[] = { TEXT("DetailAdvect"), TEXT("DetailSeed0"), TEXT("DetailSeed1"), TEXT("CloudColor"), TEXT("StormTint"),
 		TEXT("StormGlow"), TEXT("LightningColor"), TEXT("CoverA"), TEXT("CoverBias"), TEXT("CoverShareH"), TEXT("CoverShareS"),
-		TEXT("CoverDetail") };
+		TEXT("CoverDetail"), TEXT("DeckFace"), TEXT("DeckWave"), TEXT("DeckMode"), TEXT("TermTau"), TEXT("TermH"), TEXT("TermR"), TEXT("TermO3") };
 	static const FName Textures[] = { TEXT("WeatherMap"), TEXT("WeatherMapPrev"), TEXT("WeatherFlow"), TEXT("WeatherFlowPrev"),
 		TEXT("WeatherDrift"), TEXT("WeatherGround"), TEXT("WeatherGroundPrev") };
 	TArray<UMaterialInstanceDynamic*, TInlineAllocator<4>> Copy;

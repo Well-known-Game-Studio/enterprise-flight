@@ -1,0 +1,65 @@
+// Slonk - the colour of a world's clouds toward its terminator (slonk.Clouds.Terminator): the sunlight reaching its cloud
+// tops has crossed the air and the haze above them at the sun's slant, so near the terminator it is dimmed and reddened by
+// that column, the gas the most (Rayleigh's, the fourth power of the wavelength), the haze's small droplets more gently
+// (an Angstrom exponent), an ozone layer's Chappuis band taking the green and red (on a world with an Earth's air), and
+// the tops stay lit some way past the ground's terminator till the ground (or a deck's own body, under its top) shades
+// them. Relative to an overhead sun at the same height, so a world's cloud colour is its noon colour. Shared by the cloud
+// shell (tools/planet_materials/cloud_storms.py's SlonkTerminator node) and the clouds in depth (WorldClouds.ush), so the
+// two agree at the hand-over; its CPU twin SlonkWeather::TerminatorT (change the two together).
+
+#pragma once
+
+// The gas's optical depth per unit at 550 nm in the screen's three colours (Rayleigh's lambda^-4 over a 5778 K sun, into
+// sRGB), and an ozone layer's Chappuis band likewise.
+static const float3 SLONK_TERM_KGAS = float3(0.52, 1.0, 2.36);
+static const float3 SLONK_TERM_KO3 = float3(1.7, 1.0, 0.0);
+
+// The Chapman function (the air mass along a ray from radius r at cosine mu to the vertical, for an exponential layer of
+// scale height H; x = r / H): a sun above the horizon, and below it (the ray through the layer's lowest point and out),
+// within some 2% of the integral for x 40 to 1600 and mu from -0.1 up.
+float SlonkChapmanUp(float x, float mu)
+{
+	return 1.0 / (0.61 * mu + 0.39 * sqrt(mu * mu + 4.185 / x));
+}
+float SlonkChapman(float x, float mu)
+{
+	if (mu >= 0.0)
+	{
+		return SlonkChapmanUp(x, mu);
+	}
+	const float s = sqrt(1.0 - mu * mu);
+	const float xt = x * s;
+	const float dx = x * mu * mu / (1.0 + s);
+	return 2.0 * sqrt(1.5707963 * xt) * (1.0 + 0.375 / xt) * exp(min(dx, 80.0)) - SlonkChapmanUp(x, -mu);
+}
+
+// The sunlight reaching radius rKm (km from the world's middle: the tops', or a sample's over them) under a sun at mu, as a
+// share of an overhead sun's there, rgb, 0..1. TermTau: (the gas's optical depth over the tops at 550 nm, the haze's
+// (delta-scaled: what it scatters forward it passes on), the haze's Angstrom exponent); TermH: (the gas's scale height km,
+// the haze's, the sun's angular radius radians); TermR: (the tops' radius km, the floor's: the ground's, or a deck's
+// body under its top); TermO3: (an ozone layer's optical depth at 550 nm, its radius km, 0).
+float3 SlonkTerminatorT(float rKm, float mu, float3 TermTau, float3 TermH, float3 TermR, float3 TermO3)
+{
+	const float dz = rKm - TermR.x;
+	const float hg = max(TermH.x, 0.01);
+	const float hh = max(TermH.y, 0.01);
+	const float3 kh = float3(exp(-0.162 * TermTau.z), 1.0, exp(0.2145 * TermTau.z));
+	float3 tau = TermTau.x * exp(-dz / hg) * SLONK_TERM_KGAS * max(SlonkChapman(rKm / hg, mu) - SlonkChapman(rKm / hg, 1.0), 0.0)
+		+ TermTau.y * exp(-dz / hh) * kh * max(SlonkChapman(rKm / hh, mu) - SlonkChapman(rKm / hh, 1.0), 0.0);
+	[branch] if (TermO3.x > 0.0 && rKm < TermO3.y)
+	{
+		const float m = TermO3.y * rsqrt(max((TermO3.y - rKm) * (TermO3.y + rKm) + rKm * rKm * mu * mu, 1.0));
+		tau += TermO3.x * SLONK_TERM_KO3 * max(m - 1.0, 0.0);
+	}
+	// (The floor's shadow: the sun under the line grazing it, eased over the sun's own disc.)
+	const float muB = -sqrt(max((rKm - TermR.y) * (rKm + TermR.y), 0.0)) / max(rKm, 1.0);
+	return exp(-min(tau, 50.0)) * smoothstep(muB - TermH.z, muB + TermH.z, mu);
+}
+
+// The clouds in depth: what to multiply a sample's albedo by so the light the engine gives it (its transmittance Te
+// there) becomes Tt; eased to 1 where the engine has the sample in shadow, so the night is as it was.
+float3 SlonkTermGain(float3 Tt, float3 Te)
+{
+	const float w = smoothstep(0.002, 0.02, max(Te.r, max(Te.g, Te.b)));
+	return lerp(float3(1.0, 1.0, 1.0), min(Tt / max(Te, 1.0e-5), 16.0), w);
+}

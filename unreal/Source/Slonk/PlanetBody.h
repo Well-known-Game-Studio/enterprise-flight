@@ -494,6 +494,9 @@ public:
 	/** The cover's cascade as the shell, the clouds in depth and the CPU's readers take it (slonk.Clouds.Cover and its
 	 *  CVars; its bias set for this world so it keeps the shell's own mean cover). */
 	SlonkWeather::FCoverCascade CoverCascade() const;
+	/** The air and haze over its cloud tops that colour its terminator (Terminator.ush; slonk.Clouds.Terminator): by its
+	 *  kind, its clouds' top and depth, its air's scale height and its deck; off on a giant, an airless or cloudless world. */
+	SlonkWeather::FTerminatorAir GetTerminatorAir() const;
 	/** The wind's speed at the clouds (0..1, the flow map's) where the weather map was carried from (Was), as the shell
 	 *  reads it: the cover's cascade's detail narrows in a strong wind. */
 	float WindSpeedAt(const FVector& WasDir) const;

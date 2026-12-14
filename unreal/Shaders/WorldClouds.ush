@@ -16,6 +16,8 @@
 
 #pragma once
 
+#include "/Slonk/Terminator.ush"
+
 // The shell's clouds at the cloud-frame direction n as its storm node draws them (cloud_storms.py's CODE: change the two
 // together): the field its opacity is a smoothstep of (0.43 to 0.64), the cirrus (its share of the sky, before
 // CirrusOn), the map's type and its storm (by WeatherStrength). gx, gy are the map UV's derivatives (their jump at the
@@ -381,7 +383,8 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	float RingOut, float RingOp, float3 CX, float3 CY,
 	float3 CZ, float3 DAdv, float3 DSeed0, float3 DSeed1, float3 Cloud, float3 N0, float3 E1, float3 E2, float3 NearPos,
 	float3 NearLight, float3 Tune, float3 Shape, float3 CamP, float3 STint, float3 SGlow, float3 LColor, float3 SunW,
-	float3 AtmoR, float3 AtmoM, float3 AtmoH, float3 BodyUp, float3 Org, float3 OrgShape, float3 DeckL, out float3 Ext, out float3 Emis)
+	float3 AtmoR, float3 AtmoM, float3 AtmoH, float3 BodyUp, float3 Org, float3 OrgShape, float3 DeckL, float3 DFace, float3 DWave,
+	float3 DMode, float3 TermTau, float3 TermH, float3 TermR, float3 TermO3, float TermOn, float3 LtHere, float3 LtOut, out float3 Ext, out float3 Emis)
 {
 	Ext = float3(0.0, 0.0, 0.0);
 	Emis = float3(0.0, 0.0, 0.0);
@@ -763,28 +766,56 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	float3 col = Cloud;
 	float3 alb = (dLow * col + dSt * col * 0.9 + dAnv * col + dCi * lerp(col, float3(0.92, 0.95, 1.0), 0.4) + dVeil * col) / max(dLow + dSt + dAnv + dCi + dVeil, 1.0e-4);
 	alb *= lerp(float3(1.0, 1.0, 1.0), STint, saturate(storm * 6.0));
-	alb *= 0.8 + 0.25 * dm.x + 0.15 * cm.y;
+	// A deck world's face from orbit (DeckFace.ush, the shell's own: where its deck is darker or brighter, as Venus's is in
+	// the ultraviolet), near the deck's top where its absorber is, so from in it or under it the deck is even, as Venus's
+	// is; the streaks flattened under its polar hood. (The long streaks' noise about its mean with the cover's cascade on,
+	// some 0.535, measured.)
+	float faceKeep = 1.0;
+	float3 faceTint = float3(1.0, 1.0, 1.0);
+	[branch] if (DFace.x > 0.0)
+	{
+		float4 face = SlonkDeckFace(d, dm.x, dm.y - 0.535, DFace, DWave, DMode, float3(dot(SunW, CX), dot(SunW, CY), dot(SunW, CZ)));
+		float faceTop = DeckL.x > 0.0 ? smoothstep(0.8, 0.95, s / max(uTop * sc, 1.0e-3)) : 1.0;
+		faceKeep = lerp(1.0, face.a, faceTop);
+		faceTint = lerp(float3(1.0, 1.0, 1.0), face.rgb, faceTop);
+	}
+	alb *= (lerp(0.925, 0.8 + 0.25 * dm.x, faceKeep) + 0.15 * cm.y) * faceTint;
 	alb = lerp(dot(alb, float3(0.3, 0.59, 0.11)).xxx, alb, Tune.x);
 	// Lit as the shell is, at its own height: the haze's colour under it taken back off (SlonkSunGain), easing off where
 	// the sun is below the place's horizon (the albedo scales the sky's light too, which the gain is not for).
 	float hKm = (rr * 1.0e-5) - Rkm;
 	float mu = dot(dw, SunW);
-	float3 gain = lerp(float3(1.0, 1.0, 1.0), SlonkSunGain(hKm, RefKm, mu, AtmoR, AtmoM, AtmoH), smoothstep(-0.1, 0.0, mu));
+	// Deep in the cloud its light has been scattered over and over and has taken in the blue sky's over its top, as the
+	// cloud renderer's sky light, which a deck shuts out, does not give it: its colour there the sun's at the tops'
+	// (warmer the lower the sun) brought to its own brightness, from 200 m under the column's top to 2 km. (A deck's base
+	// from under it was the sun's colour alone, tan under a sun 30 degrees up; the tops seen from above are lit within
+	// their first few hundred metres, and keep it.)
+	float deepKm = max(topS - s, 0.0) * (Zt - Zb) * 1.0e-5;
+	float3 gain;
+	[branch] if (TermOn > 0.5)
+	{
+		// Lit as the shell is (Terminator.ush): by the sun through the air and haze over the tops at its slant, at the
+		// tops' height (a sample over them at its own), the engine's own transmittance to the sample (LtHere over LtOut,
+		// the sun outside the air) divided out.
+		float3 Tt = SlonkTerminatorT(max(rr * 1.0e-5, TermR.x), mu, TermTau, TermH, TermR, TermO3);
+		Tt = lerp(Tt, dot(Tt, float3(0.2126, 0.7152, 0.0722)).xxx, deepKm > 0.2 ? smoothstep(0.2, 2.0, deepKm) : 0.0);
+		gain = SlonkTermGain(Tt, LtHere / max(LtOut, 1.0e-4));
+	}
+	else
+	{
+		// Lit as the shell was, at its own height: the haze's colour under it taken back off (SlonkSunGain), easing off
+		// where the sun is below the place's horizon (the albedo scales the sky's light too, which the gain is not for).
+		gain = lerp(float3(1.0, 1.0, 1.0), SlonkSunGain(hKm, RefKm, mu, AtmoR, AtmoM, AtmoH), smoothstep(-0.1, 0.0, mu));
+		[branch] if (deepKm > 0.2)
+		{
+			float3 lc = 1.0 / SlonkSunGain(RefKm, RefKm + 100.0, mu, AtmoR, AtmoM, AtmoH);
+			float3 grey = dot(lc, float3(0.2126, 0.7152, 0.0722)) / max(lc, 1.0e-3);
+			gain *= lerp(float3(1.0, 1.0, 1.0), grey, smoothstep(0.2, 2.0, deepKm));
+		}
+	}
 	// And in the rings' shadow where they cast one (in the world's axes, the planet's radii), as the shell and a giant's
 	// face are.
 	gain *= SlonkGiantRingShadow(dw, SunW, normalize(BodyUp), RingIn, RingOut, RingOp, RingP, RingPSampler);
-	// Deep in the cloud its light has been scattered over and over and has taken in the blue sky's over its top, as the
-	// cloud renderer's sky light, which a deck shuts out, does not give it: its colour there the sun's at the shell's
-	// height (warmer the lower the sun) brought to its own brightness, from 200 m under the column's top to 2 km. (A
-	// deck's base from under it was the sun's colour alone, tan under a sun 30 degrees up; the tops seen from above are
-	// lit within their first few hundred metres, and keep it.)
-	float deepKm = max(topS - s, 0.0) * (Zt - Zb) * 1.0e-5;
-	[branch] if (deepKm > 0.2)
-	{
-		float3 lc = 1.0 / SlonkSunGain(RefKm, RefKm + 100.0, mu, AtmoR, AtmoM, AtmoH);
-		float3 grey = dot(lc, float3(0.2126, 0.7152, 0.0722)) / max(lc, 1.0e-3);
-		gain *= lerp(float3(1.0, 1.0, 1.0), grey, smoothstep(0.2, 2.0, deepKm));
-	}
 	alb *= gain * Albedo;
 	// (Brought under 1 by its brightest colour, not each on its own: clamped one by one, the bluest the gain lifts most
 	// was cut first, and the clouds came out warmer than the shell.)

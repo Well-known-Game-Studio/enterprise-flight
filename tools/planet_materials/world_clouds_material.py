@@ -37,7 +37,7 @@ import json, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ue_mcp"))
 from uemat import *
 
-INCLUDES = ["/Slonk/Giant.ush", "/Slonk/GiantDecks.ush", "/Slonk/CloudOrg.ush", "/Slonk/CloudCover.ush", "/Slonk/WorldClouds.ush"]
+INCLUDES = ["/Slonk/Giant.ush", "/Slonk/GiantDecks.ush", "/Slonk/CloudOrg.ush", "/Slonk/CloudCover.ush", "/Slonk/DeckFace.ush", "/Slonk/WorldClouds.ush"]
 VOLUME = "/Engine/EngineSky/VolumetricClouds/VT_PerlinWorley_Balanced.VT_PerlinWorley_Balanced"
 
 MAP_CODE = r"""
@@ -53,7 +53,7 @@ return SlonkWorldOrgMapTexel(UV, CTex, CTexSampler, DTex, DTexSampler, Flow, Flo
 """
 
 CLOUDS_CODE = r"""
-return SlonkWorldCloudsAt(P, Sh, CMap, CMapSampler, DMap, DMapSampler, FMap, FMapSampler, RingP, RingPSampler, OMap, OMapSampler, Map, MapSampler, MapPrev, MapPrevSampler, Flow, FlowSampler, Drift, DriftSampler, Vol, VolSampler, Adv, AdvPrev, Blend, WS, Carry, DCarry, Rkm, W, Zb, Zt, Zc, Density, Albedo, Fade, NoiseCm, NearKm, TraceKm, SCover, LBright, LGain, RefKm, RingIn, RingOut, RingOp, CX, CY, CZ, DAdv, DSeed0, DSeed1, Cloud, N0, E1, E2, NearPos, NearLight, Tune, Shape, CamP, STint, SGlow, LColor, SunW, AtmoR, AtmoM, AtmoH, BodyUp, Org, OrgShape, DeckL, Ext, Emis);
+return SlonkWorldCloudsAt(P, Sh, CMap, CMapSampler, DMap, DMapSampler, FMap, FMapSampler, RingP, RingPSampler, OMap, OMapSampler, Map, MapSampler, MapPrev, MapPrevSampler, Flow, FlowSampler, Drift, DriftSampler, Vol, VolSampler, Adv, AdvPrev, Blend, WS, Carry, DCarry, Rkm, W, Zb, Zt, Zc, Density, Albedo, Fade, NoiseCm, NearKm, TraceKm, SCover, LBright, LGain, RefKm, RingIn, RingOut, RingOp, CX, CY, CZ, DAdv, DSeed0, DSeed1, Cloud, N0, E1, E2, NearPos, NearLight, Tune, Shape, CamP, STint, SGlow, LColor, SunW, AtmoR, AtmoM, AtmoH, BodyUp, Org, OrgShape, DeckL, DFace, DWave, DMode, TermTau, TermH, TermR, TermO3, TermOn, LtHere, LtOut, Ext, Emis);
 """
 
 MAYBE_CODE = r"""
@@ -87,7 +87,7 @@ CLOUDS_SCALARS = (("WeatherAdvect", 0.0, "Adv"), ("WeatherAdvectPrev", 0.0, "Adv
                   ("CloudsDensity", 1.0, "Density"), ("CloudsAlbedo", 0.9, "Albedo"), ("CloudsFade", 0.0, "Fade"),
                   ("CloudsNoiseCm", 2.0e6, "NoiseCm"), ("NearFlashKm", 4.0, "NearKm"), ("CloudsTraceKm", 300.0, "TraceKm"),
                   ("StormCover", 0.0, "SCover"), ("LightningBrightness", 0.0, "LBright"), ("CloudsLightGain", 1.0, "LGain"),
-                  ("CloudsRefKm", 8.0, "RefKm"), ("RingInner", 0.0, "RingIn"), ("RingOuter", 0.0, "RingOut"),
+                  ("CloudsRefKm", 8.0, "RefKm"), ("TermOn", 0.0, "TermOn"), ("RingInner", 0.0, "RingIn"), ("RingOuter", 0.0, "RingOut"),
                   ("RingOpacity", 0.0, "RingOp"))
 CLOUDS_VECTORS = (("CloudX", (1.0, 0.0, 0.0), "CX"), ("CloudY", (0.0, 1.0, 0.0), "CY"), ("CloudZ", (0.0, 0.0, 1.0), "CZ")) + DETAIL_VECTORS + \
                  (("CloudColor", (1.0, 1.0, 1.0), "Cloud"),) + FRAME_VECTORS + \
@@ -97,7 +97,10 @@ CLOUDS_VECTORS = (("CloudX", (1.0, 0.0, 0.0), "CX"), ("CloudY", (0.0, 1.0, 0.0),
                   ("CloudsSunDir", (0.0, 0.0, 1.0), "SunW"), ("AtmoRayleigh", (0.0, 0.0, 0.0), "AtmoR"), ("AtmoMie", (0.0, 0.0, 0.0), "AtmoM"),
                   ("AtmoHeights", (8.0, 2.0, 3.0), "AtmoH"), ("BodyUp", (0.0, 0.0, 1.0), "BodyUp"),
                   ("CloudsOrg", (0.0, 0.0, 0.6), "Org"), ("CloudsOrgShape", (0.9, 0.25, 0.0), "OrgShape"),
-                  ("CloudsDeck", (0.0, 0.0, 0.0), "DeckL"))
+                  ("CloudsDeck", (0.0, 0.0, 0.0), "DeckL"), ("DeckFace", (0.0, 1.0, 0.0), "DFace"),
+                  ("DeckWave", (0.0, 0.0, 1.0), "DWave"), ("DeckMode", (1.0, 1.0, 0.0), "DMode"),
+                  ("TermTau", (0.0, 0.0, 0.0), "TermTau"), ("TermH", (8.5, 5.0, 0.0047), "TermH"), ("TermR", (6380.0, 6371.0, 0.0), "TermR"),
+                  ("TermO3", (0.0, 0.0, 0.0), "TermO3"))
 
 ORG_TEXTURES = (("WeatherFlow", "Flow"), ("WeatherFlowPrev", "FlowPrev"), ("WeatherDrift", "Drift"), ("WeatherGround", "Ground"))
 ORG_SCALARS = (("WeatherAdvect", 0.0, "Adv"), ("WeatherAdvectPrev", 0.0, "AdvPrev"), ("WeatherBlend", 1.0, "Blend"),
@@ -118,7 +121,7 @@ INPUTS_MAP_CODE = ["UV", "DTex"] + [x[1] for x in MAP_TEXTURES] + ["Vol"] + [x[2
 INPUTS_FLASH_CODE = ["UV", "T"] + [x[1] for x in FLASH_TEXTURES] + [x[2] for x in FLASH_SCALARS] + [x[2] for x in FLASH_VECTORS]
 INPUTS_MAYBE_CODE = ["P", "CMap", "DMap"] + [x[1] for x in MAYBE_TEXTURES] + [x[2] for x in MAYBE_SCALARS] + [x[2] for x in MAYBE_VECTORS]
 INPUTS_ORG_CODE = ["UV", "CTex", "DTex"] + [x[1] for x in ORG_TEXTURES] + ["Vol"] + [x[2] for x in ORG_SCALARS] + [x[2] for x in ORG_VECTORS]
-INPUTS_CLOUDS_CODE = ["P", "Sh", "CMap", "DMap", "FMap", "RingP", "OMap"] + [x[1] for x in CLOUDS_TEXTURES] + ["Vol"] + [x[2] for x in CLOUDS_SCALARS] + [x[2] for x in CLOUDS_VECTORS]
+INPUTS_CLOUDS_CODE = ["P", "Sh", "CMap", "DMap", "FMap", "RingP", "OMap"] + [x[1] for x in CLOUDS_TEXTURES] + ["Vol"] + [x[2] for x in CLOUDS_SCALARS] + [x[2] for x in CLOUDS_VECTORS] + ["LtHere", "LtOut"]
 # (What the offline compile checks of the nodes' code type their inputs by: the scratchpad's harness.)
 TEXTURES = MAP_TEXTURES + FLASH_TEXTURES + CLOUDS_TEXTURES + MAYBE_TEXTURES + (("CloudMap", "CMap"), ("CloudDetailMap", "DMap"), ("CloudFlashMap", "FMap"),
                                                                   ("CloudDetailMap", "DTex"), ("RingProfile", "RingP"),
@@ -209,6 +212,14 @@ def build_clouds(tex, sampler):
     g.c(g.node("TextureObjectParameter", {"ParameterName": "RingProfile", "Texture": tex, "SamplerType": sampler}), e, "RingP")
     g.c(g.node("TextureObject", {"Texture": {"refPath": VOLUME}}), e, "Vol")
     wire(g, e, CLOUDS_SCALARS, CLOUDS_VECTORS, CLOUDS_TEXTURES, tex, sampler)
+    # The sun's light through the engine's own air at the sample (LtHere) and outside it (LtOut: over the sub-solar point at four
+    # radii), so the terminator's colour (Terminator.ush) can take the engine's transmittance back out.
+    g.c(g.node("SkyAtmosphereLightIlluminance"), e, "LtHere")
+    e1 = g.node("SkyAtmosphereLightIlluminance")
+    far = g.add_(mask(g, g.vec("PlanetCenter", (0.0, 0.0, 0.0)), r=True, gg=True, b=True),
+                g.mul(mask(g, g.vec("CloudsSunDir", (0.0, 0.0, 1.0)), r=True, gg=True, b=True), g.mul(g.scalar("PlanetRadiusKm", 6371.0), g.const(4.0e5))))
+    g.c(far, e1, "World Position")
+    g.c(e1, e, "LtOut")
     g.out(e, "MP_BaseColor")
     g.out(e, "MP_SubsurfaceColor", "Ext")
     g.out(e, "MP_EmissiveColor", "Emis")
