@@ -77,11 +77,13 @@ public:
 	float SkyLightIntensityNearPlanet = 0.5f;
 
 	/** Sky light intensity under a world's unbroken cloud deck (Venus, a hazy moon). The deck stops the sun's direct
-	 *  light, so the ground is lit by the deck alone, and at the clear-sky intensity it came out near black under a
-	 *  bright sky (2% of the deck's brightness on Meozaleth I). At 2 it is 18%, as overcast ground of that colour is
-	 *  in life. Only a deck style at full coverage reaches it; broken skies keep SkyLightIntensityNearPlanet. */
+	 *  light, so the ground is lit by the deck alone: its capture, taken where the camera is, sees the deck's base over
+	 *  it, and at 1 gives the ground the deck's own light (E = pi L); a little more for the dark air under the horizon
+	 *  in its lower half. (2 was set against a capture left over the deck, which lit the ground near black: 2% of the
+	 *  deck's brightness on Meozaleth I.) Only a deck style at full coverage reaches it; broken skies keep
+	 *  SkyLightIntensityNearPlanet. Deep under the deck, dimmed and reddened by its deep air (SlonkFog::DeckAirLight). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slonk|Atmosphere")
-	float SkyLightIntensityOvercast = 2.f;
+	float SkyLightIntensityOvercast = 1.2f;
 
 	/** Volumetric clouds on the atmosphere planet, replacing its cloud shell while the view is within VolumetricCloudRangeKm of the surface. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slonk|Atmosphere")
@@ -96,7 +98,8 @@ public:
 	/** Whether the sun's shadow maps shade the cloud layer (the terrain's and the ship's shadows on the clouds). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slonk|Atmosphere")
 	bool bShadowsOnClouds = true;
-	/** Deep in a deck world's deck the light casts no shadows on the clouds (APlanetBody::DeckOpticalDepthAbove). */
+	/** In a deck world's deck, from 0.6 optical depths of it over the camera, the light casts no shadows on the clouds
+	 *  (APlanetBody::DeckOpticalDepthAbove). */
 	bool bSunHiddenInDeck = false;
 
 	/** Width of the hand-over band above VolumetricCloudRangeKm, km. */
@@ -198,6 +201,8 @@ private:
 	void UpdateStarLighting();
 	void SetSkyCaptureActive(bool bActive);
 	void ApplySkyLightIntensity(float Intensity);
+	/** The sky light's colour (white, but deep under a deck world's deck, its deep air's: SlonkFog::DeckAirLight). */
+	void ApplySkyLightColor(const FLinearColor& Color);
 	bool bSkyCaptureActive = false;
 	bool bSkyCaptureInitialised = false;
 	void UpdateSkyAtmosphere();

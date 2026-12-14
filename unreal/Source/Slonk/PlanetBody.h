@@ -24,6 +24,7 @@ class UPlanetPrecipComponent;
 class UPlanetFogComponent;
 class UPlanetLightningComponent;
 namespace SlonkPrecip { struct FSkyOver; }
+namespace SlonkFog { struct FDeckAir; }
 
 class UStaticMeshComponent;
 class USphereComponent;
@@ -32,6 +33,11 @@ class UPlanetInstancesComponent;
 class UMaterialInstanceDynamic;
 class UTexture2D;
 class UHierarchicalInstancedStaticMeshComponent;
+class UDynamicMesh;
+
+/** Every normal of a unit sphere built from a box (AppendSphereBox: the shell's, the far ground's, the aurora's and the
+ *  near ground's spheres) set to its vertex's own direction, so no seam shows along the box's twelve edges. */
+void SlonkSetSphereNormals(UDynamicMesh* Mesh);
 
 UENUM(BlueprintType)
 enum class EPlanetArchetype : uint8
@@ -475,6 +481,10 @@ public:
 	 *  SlonkDeckLayers): how far they are on (its style's deck from 0.8 to 1), its top's fall toward the poles (of its
 	 *  depth) and its polar collar (both a Venus's, where one cell reaches its poles). */
 	FLinearColor CloudDeckLayers() const;
+	/** A deck world's deep air under its deck (SlonkFog::FDeckAir: its optical depth, rgb, a Venus's some 15 at 550 nm and
+	 *  a hazy moon's 2, times slonk.Deck.AirTau; its scale height, its deck's base): none on any other world. Lit by the
+	 *  deck's diffuse light alone, it glows under the deck, and the ground comes out of it only some kilometres up. */
+	void GetDeckAir(SlonkFog::FDeckAir& Out) const;
 	/** The optical depth of a deck world's clouds in depth over WorldPos, up through its layers and its haze as they are
 	 *  drawn (at their churn's mean); 0 where its deck is not in layers. Deep in it the sun's own light is gone. */
 	float DeckOpticalDepthAbove(const FVector& WorldPos) const;

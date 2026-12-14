@@ -14,6 +14,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "PlanetBody.h"
+#include "Fog.h"
 #include "Nebula.h"
 #include "SpaceTraffic.h"
 #include "StarBody.h"
@@ -31,6 +32,8 @@ static TAutoConsoleVariable<float> CVarGiantDeckFadeKm(TEXT("slonk.Giant.DeckFad
 // high up.
 static TAutoConsoleVariable<float> CVarCloudsRangeKm(TEXT("slonk.Clouds.RangeKm"), 2500.f,
 	TEXT("How high over a world its clouds in depth (slonk.Clouds.Ours) are drawn at full density, km (the engine's layer starts at VolumetricCloudRangeKm)"));
+static TAutoConsoleVariable<int32> CVarSkyCaptureFollows(TEXT("slonk.Sky.CaptureFollows"), 1,
+	TEXT("Keep the sky light (its real-time capture is taken where it stands) on the view, within a km: 0 leaves it where the world was last shifted onto the ship, as before, which under a deck lit the ground near black"));
 static TAutoConsoleVariable<float> CVarCloudsLightScale(TEXT("slonk.Clouds.LightScale"), 1.93f,
 	TEXT("How much brighter the sun lights a world's clouds in depth than the engine's scattering has it (the light's cloud scattered luminance scale while they are drawn: its multiple scattering is an approximation, and the shell they hand over to is lit brighter)"));
 static TAutoConsoleVariable<float> CVarCloudsShadowKmPerKm(TEXT("slonk.Clouds.ShadowKmPerKm"), 5.f,
@@ -391,6 +394,18 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 	// The real-time sky capture only has a sky to capture while an atmosphere is active; without one the
 	// renderer warns on screen and the capture is black anyway.
 	SetSkyCaptureActive(AtmospherePlanet != nullptr);
+	// The sky light's real-time capture is taken where the light stands (its component's place), not at the camera: left
+	// behind by the floating origin (which skips it), it saw the sky from wherever the world was last shifted onto the
+	// ship, and from over a deck it lit the ground and the ship under the deck near black (a ship gliding down from 120 km
+	// to 41 km under a Venus's deck), as a capture under a clear sky taken high up lights the ground too dimly. Kept on
+	// the view, within a kilometre.
+	if (CVarSkyCaptureFollows.GetValueOnGameThread() != 0)
+	{
+		for (TActorIterator<ASkyLight> It(World); It; ++It)
+		{
+			if (FVector::DistSquared(It->GetActorLocation(), ViewLoc) > FMath::Square(1.0e5)) { It->SetActorLocation(ViewLoc); }
+		}
+	}
 	// Worlds seen through this sky composite like the sky itself (see APlanetBody::SetSkyBehind): any other world
 	// further off than the atmosphere's planet, so a moon in front of it keeps its own light.
 	{
@@ -413,12 +428,14 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 		}
 		return;
 	}
-	// Deep in a deck world's deck (the sun's shadows off the clouds, in the lights below, this frame): from 1.5 optical
-	// depths of it over the camera, where some four fifths of the light is scattered, and back out under 1, so it does not
-	// flicker as the ship climbs through it.
+	// In a deck world's deck (the sun's shadows off the clouds, in the lights below, this frame): from 0.6 optical depths
+	// of it over the camera, and back out under 0.4, so it does not flicker as the ship climbs through it. (The engine
+	// darkens every order of the clouds' scattered light by the ship's sharp shadow, so in the deck's upper cloud, under
+	// about one optical depth, the ship still threw a dark plume kilometres long; over the deck, in its haze, its shadow
+	// still falls on the deck's top.)
 	{
 		const float DeckOver = AtmospherePlanet->DeckOpticalDepthAbove(ViewLoc);
-		bSunHiddenInDeck = bSunHiddenInDeck ? DeckOver > 1.f : DeckOver > 1.5f;
+		bSunHiddenInDeck = bSunHiddenInDeck ? DeckOver > 0.4f : DeckOver > 0.6f;
 	}
 
 	if (!AtmosphereHolder)
@@ -640,7 +657,18 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 	// as the world's sky is a deck (Venus, a hazy moon); broken and scattered skies, the ocean worlds' marine layer
 	// among them, keep the clear sky's, the sun coming through their gaps.
 	const float Overcast = S.bClouds ? FMath::SmoothStep(0.6f, 1.f, S.CloudDeck) * FMath::SmoothStep(0.6f, 0.9f, S.CloudCoverage) : 0.f;
-	ApplySkyLightIntensity(FMath::Lerp(SkyLightIntensityNearPlanet, SkyLightIntensityOvercast, Overcast) * FMath::Lerp(1.f, 0.04f, Blend));
+	// Deep under a deck world's deck its air keeps the light from the ground as it falls through it, the red most
+	// (SlonkFog::DeckAirLight, the deep air's own: a Venus's ground lit some 0.16, 0.09 and 0.04 as brightly as the air
+	// just under its base, in red, green and blue): the sky light dimmed and reddened as the camera goes down.
+	FLinearColor Deep = FLinearColor::White;
+	{
+		SlonkFog::FDeckAir Air;
+		AtmospherePlanet->GetDeckAir(Air);
+		if (Air.IsOn()) { Deep = SlonkFog::DeckAirLight(Air, AltitudeKm * 1000.0); }
+	}
+	const float DeepMax = FMath::Max3(Deep.R, Deep.G, Deep.B);
+	ApplySkyLightIntensity(FMath::Lerp(SkyLightIntensityNearPlanet, SkyLightIntensityOvercast, Overcast) * FMath::Lerp(1.f, 0.04f, Blend) * DeepMax);
+	ApplySkyLightColor(DeepMax > 1.0e-4f ? FLinearColor(Deep.R / DeepMax, Deep.G / DeepMax, Deep.B / DeepMax, 1.f) : FLinearColor::White);
 	// Daylight: inside the atmosphere with the sun up, the sky outshines the star field, so hide it (the
 	// sprites are sized for space and would burn through the blue).
 	if (APawn* ViewPawn = UGameplayStatics::GetPlayerPawn(this, 0))
@@ -904,6 +932,18 @@ void ASlonkGameMode::ApplySkyLightIntensity(float Intensity)
 			{
 				Sky->SetIntensity(Intensity);
 			}
+		}
+	}
+}
+
+void ASlonkGameMode::ApplySkyLightColor(const FLinearColor& Color)
+{
+	const FColor Want = Color.ToFColor(true);
+	for (TActorIterator<ASkyLight> It(GetWorld()); It; ++It)
+	{
+		if (USkyLightComponent* Sky = It->GetLightComponent())
+		{
+			if (Sky->LightColor != Want) { Sky->SetLightColor(Color); }
 		}
 	}
 }

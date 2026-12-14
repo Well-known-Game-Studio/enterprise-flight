@@ -53,6 +53,10 @@ float4 SlonkCoverAt(float m, float g, float ty, float st, float dRaw, float sp, 
 	float sD = 3.15 * kD * CoverDetail.z * (1.0 - 0.34 * saturate(sp));
 	// (Under 1% clear, over 99% whole: a true gap is clear, a deck solid.)
 	float c = saturate((SlonkPhi(S / sig) - 0.01) / 0.98);
+	// A deck world's deck (its style's deck from 0.8 to 1: a Venus's, a hazy moon's) whole: its cover held at its old mean,
+	// its bias set by the mean of the detail, left the detail's dips some 1% of the sky as sharp-edged holes to the ground,
+	// which a Venus's deck does not have; its weaker streaks stay as thinner cloud (WorldClouds.ush's churn).
+	c = lerp(c, 1.0, smoothstep(0.8, 1.0, Deck));
 	return float4(c, S, sig, sqrt(sig * sig + sD * sD));
 }
 

@@ -629,6 +629,38 @@ degrees and a little faster about 45 (Venus's mid-latitude jet, 102 against 94 m
 The air under it keeps the cells' own wind, and a one-cell world under heaps keeps half its wind (some 21 m/s). Test: the
 Venus case in `Slonk.Weather.Moves`.
 
+**A deck seen from orbit.** A deck world's cover (its style's deck from 0.8 to 1: a Venus's, a hazy moon's) is whole as
+the cover's cascade draws it (`CloudCover.ush`'s `SlonkCoverAt` and its CPU twins): its bias, set by its mean, had left
+the detail's dips some 1% of the sky as sharp-edged brown holes to the ground, which a Venus's deck does not have. Its
+weaker streaks stay as thinner cloud. The shell over a whole deck is opaque from orbit (an Earth's lets some 15% of the
+ground through). Test: `Slonk.Clouds.Cover.Deck`. The shell's sphere (and the far ground's, the aurora's and the near
+ground's) has each normal along its vertex (`SlonkSetSphereNormals`): recomputed from the triangles, those along the
+box's twelve edges leaned into their own face, and the shell's terminator drew a line round the world at every edge,
+turning with the ground. Test: `Slonk.Planet.Mesh.SphereNormals`. The shell's lightning is drawn as the clouds in depth's
+is (`Flash.ush`, shared): each flash lights the cloud 60 km about it (`slonk.Clouds.FlashKm`; they were a 200 km cell and
+blinked for a frame), glows some half a second, never under a pixel and a half across from afar (its light spread over
+that), and only on the night side (`StormSun`, the sun in the shell's frame). A Venus's thunder flashes a hundredth as
+often and some 15% as brightly (seen through its deck), so its night side shows a faint flash now and then, not some
+thirty bright discs at once. Check: `spawnplanet venus 6052 day 48`, `zoom 4`, `jump 2.6 30 dusk`,
+`clock 1200`: no holes, no line on the disc, and at most a flash or two on the night side.
+
+**Under a deck.** The sky light's real-time capture is taken where the light stands, and the floating origin left it
+wherever the world was last shifted onto the ship: after a glide down from 120 km it saw the sky from over the deck, and
+the ground and the ship under the deck were near black under a bright base. It is kept on the view, within a km
+(`slonk.Sky.CaptureFollows`, 0 for the old way). Under a deck world's deck its deep air glows, lit by the deck's diffuse
+light (`Fog.ush`'s `SlonkDeckHaze` in the fog's pass, `SlonkFog::DeckAirLight` and `DeckSunShare`; `APlanetBody::GetDeckAir`):
+its optical depth a share (`slonk.Deck.AirTau`, 0.1) of a Venus's (some 8, 15 and 33 in red, green and blue from its ground
+up, as its 92 bars scatter), its light just under the base `slonk.Deck.HazeLight` (0.36) of an overhead sun's over the deck,
+by the sun's height as the deck's diffuse transmission is (0.35 of it at 60 degrees from the zenith, none at night but a
+trace of twilight), falling and reddening the deeper (on a Venus's ground some 0.16, 0.09 and 0.04 of it, at its own air).
+At 0.1 the ground is a darker limb under the bright base from just under the deck and comes out of the haze some 10 km
+up; at 1, Venus's own, it is hidden till the last km or so. The sky light dims and reddens with it as the camera goes
+down; under a whole deck its intensity is 1.2 (the capture sees the base now; 2 had been set against the stale one).
+Test: `Slonk.Weather.Fog.DeckAir`. Check: on that Venus, `terrain goto dir:<a place> 120000 across`, `terrain glide dir:<the same>
+41000 across 40`, then `terrain goto` lower (the haze, the base glowing over it, the ground coming out lower down). Inside
+the deck the ship's shadow on the clouds goes from 0.6 optical depths of deck over the camera (it had thrown a dark plume
+through the upper cloud), and back under 0.4.
+
 **Holes in the ground.** `tools/perf/ground_holes.py` checks a capture's frames for holes in the land: frames where the sky
 shows through the ground for a frame or a few. Run it in Blender:
 `blender -b --python-exit-code 1 -P tools/perf/ground_holes.py -- <frames dir> <first> <last> <out.csv>`. The frames are

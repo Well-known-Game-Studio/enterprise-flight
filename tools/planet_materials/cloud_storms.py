@@ -4,9 +4,10 @@ of its kind; PlanetWeather.cpp) and draws them over the shell's own clouds, over
   - the clouds tinted where the storm is (StormTint: dust the land's colour, ash near black) and the ground hidden
     under it as far as StormCover says (dust and ash: most of it);
   - an ion storm's own glow (StormGlow, bright against the night side), shimmering slowly;
-  - lightning: storm cells LightningScale to a radius (about 200 km across), each flashing at its own times
-    (LightningRate a second, a double stroke), lit LightningColor x LightningBrightness, where the storm is, more cells
-    the stronger it is.
+  - lightning: storm cells LightningScale to a radius (about 200 km apart), each flashing at its own times
+    (LightningRate a second, a glow of half a second and a second stroke: Flash.ush, as the clouds in depth draw them),
+    lighting the cloud LightningSize about it (60 km, in the planet's radii), lit LightningColor x LightningBrightness,
+    where the storm is, more cells the stronger it is; on the night side alone (StormSun, the sun in the shell's frame).
 
 The weather moves (PlanetWeather.h): the map is made again every so often for the game's time then, and between its
 makings it is carried on round each latitude by the drift (WeatherDrift, a column of the drift by latitude, sixteen
@@ -42,9 +43,11 @@ PINS = [("Base", "float3"), ("Op", "float"), ("A", "float"), ("WS", "float"), ("
         ("Prev", "Texture2D"), ("FlowPrev", "Texture2D"), ("DriftT", "Texture2D"), ("AdvPrev", "float"), ("Blend", "float"),
         ("DAdv", "float3"), ("DSeed0", "float3"), ("DSeed1", "float3"),
         ("Ground", "Texture2D"), ("GroundPrev", "Texture2D"), ("Adv", "float"), ("GroundOn", "float"), ("OpScale", "float"),
-        ("CoverA", "float3"), ("CoverBias", "float3"), ("CoverShareH", "float3"), ("CoverShareS", "float3"), ("CoverDetail", "float3")]
-# The node includes the cover's cascade (unreal/Shaders/CloudCover.ush: SlonkCoverAt), shared with the clouds in depth.
-INCLUDES = ["/Slonk/CloudCover.ush"]
+        ("CoverA", "float3"), ("CoverBias", "float3"), ("CoverShareH", "float3"), ("CoverShareS", "float3"), ("CoverDetail", "float3"),
+        ("LSize", "float"), ("SunL", "float3")]
+# The node includes the cover's cascade (unreal/Shaders/CloudCover.ush: SlonkCoverAt) and the flashes (Flash.ush:
+# SlonkVolumeFlash), shared with the clouds in depth.
+INCLUDES = ["/Slonk/CloudCover.ush", "/Slonk/Flash.ush"]
 
 # The WeatherUV node's code (its inputs D, Drift, Adv): the map's UV at a direction, carried back along its latitude
 # by the drift there for Adv radians of the wind's travel (what is here now was there when the map was made).
@@ -191,28 +194,24 @@ float fade = max(saturate(ShellFade), saturate(OpBase / 0.85));
 // ground hidden under it as far as the storm covers.
 float3 col = lerp(Base, Base * Tint, saturate(s * 6.0));
 float op = max(Op, s * Cover * fade);
-// Lightning: storm cells on a lattice LScale to the radius, each at a jittered point, flashing at its own rate and
-// phase (a stroke and a second one just after); a cell flashes only where the storm is stronger than its own draw.
+// Lightning: storm cells on a lattice LScale to the radius, each flashing at its jittered point on its own clock as the
+// clouds in depth's do (Flash.ush: a glow of some half a second and a second stroke after it), lighting the cloud within
+// LSize of it (60 km on any world, slonk.Clouds.FlashKm, the clouds in depth's own: they were a cell, 200 km, across,
+// and blinked for a frame), where the storm beats the cell's own draw; never under a pixel and a half across, a far one's
+// light spread over that (a spark from afar, not a bright disc); on the night side alone (by day the sunlit cloud
+// outshines it, and it had drawn bright flecks along the terminator).
 float3 p = normalize(Dir) * LScale;
-float3 c0 = floor(p) - 1.0;
+float pxR = 0.0;
+#if PIXELSHADER
+pxR = length(fwidth(n));
+#endif
+float fsz = max(LSize, 1.5 * pxR);
+float night = 1.0 - smoothstep(-0.1, 0.1, dot(n, normalize(SunL)));
 float flash = 0.0;
-// The 27 cells about this one: every jittered point within a cell's width of here is among them, and each flash's
-// light falls to nothing within a cell's width, so no seam shows between cells.
-[loop] for (int i = 0; i < 27; i++)
+[branch] if (night > 0.0 && LRate > 0.0 && s > 0.0)
 {
-    float3 c = c0 + float3(i % 3, (i / 3) % 3, i / 9);
-    uint h = ((uint)(int)c.x * 73856093u) ^ ((uint)(int)c.y * 19349663u) ^ ((uint)(int)c.z * 83492791u);
-    h = (h ^ (h >> 13)) * 0x5bd1e995u; h ^= h >> 15;
-    float3 r = float3(h & 1023u, (h >> 10) & 1023u, (h >> 20) & 1023u) / 1023.0;
-    uint h2 = h * 2654435761u + 0x9E3779B9u; h2 ^= h2 >> 16; h2 *= 0x85EBCA6Bu; h2 ^= h2 >> 13;
-    float u1 = (float)(h2 & 0xffffu) / 65535.0;
-    float u2 = (float)(h2 >> 16) / 65535.0;
-    float d = length(p - (c + r));
-    float ft = frac(T * LRate * (0.4 + u2) + u2 * 7.31);
-    float on = (ft < 0.05 ? (0.55 + 0.45 * sin(ft * 900.0)) : 0.0) + (abs(ft - 0.08) < 0.015 ? 0.6 : 0.0);
-    // The stroke lit through the cloud, and a soft halo of the cloud about it, both gone by a cell's width.
-    float core = saturate(1.0 - d * d * 4.0); float halo = saturate(1.0 - d * d);
-    flash = max(flash, on * (core * core + 0.8 * halo * halo * halo) * step(u1, s));
+    float spread = LSize / max(fsz, 1.0e-6);
+    flash = SlonkVolumeFlash(n, T, LRate, LScale, fsz, s) * spread * spread * night;
 }
 // An ion storm's glow of its own, drawn into wavering streaks that drift and shimmer across it.
 float wav = sin(dot(p, float3(0.81, 0.12, 0.57)) * 0.9 + T * 0.13) * 2.0;
@@ -239,7 +238,8 @@ PARAMS = [  # (name, kind, default)
     ("DetailAdvect", "vec", (0.0, 0.0, 0.0)), ("DetailSeed0", "vec", (0.0, 0.0, 0.0)), ("DetailSeed1", "vec", (0.0, 0.0, 0.0)),
     ("WeatherGroundOn", "scalar", 0.0), ("ShellOpacityScale", "scalar", 1.0),
     ("CoverA", "vec", (0.0, 1.0, 1.0)), ("CoverBias", "vec", (0.535, 0.5, 1.0)), ("CoverShareH", "vec", (0.12, 1.0, 0.0)),
-    ("CoverShareS", "vec", (0.05, 1.0, 0.0)), ("CoverDetail", "vec", (0.535, 0.451, 0.088))]
+    ("CoverShareS", "vec", (0.05, 1.0, 0.0)), ("CoverDetail", "vec", (0.535, 0.451, 0.088)),
+    ("LightningSize", "scalar", 0.01), ("StormSun", "vec", (1.0, 0.0, 0.0))]
 # Texture objects of the maps, each with the WeatherMap sampler's default texture and sampler type.
 TEXOBJ = ["WeatherMapPrev", "WeatherFlowPrev", "WeatherDrift", "WeatherGround", "WeatherGroundPrev"]
 # The detail's volume: the engine's own cloud noise (Perlin-Worley, tiling).
@@ -429,7 +429,8 @@ def run():
              "Ground": (pnodes["WeatherGround"], ""), "GroundPrev": (pnodes["WeatherGroundPrev"], ""), "Adv": (pnodes["WeatherAdvect"], ""),
              "GroundOn": (pnodes["WeatherGroundOn"], ""), "OpScale": (pnodes["ShellOpacityScale"], ""),
              "CoverA": (pnodes["CoverA"], ""), "CoverBias": (pnodes["CoverBias"], ""), "CoverShareH": (pnodes["CoverShareH"], ""),
-             "CoverShareS": (pnodes["CoverShareS"], ""), "CoverDetail": (pnodes["CoverDetail"], "")}
+             "CoverShareS": (pnodes["CoverShareS"], ""), "CoverDetail": (pnodes["CoverDetail"], ""),
+             "LSize": (pnodes["LightningSize"], ""), "SunL": (pnodes["StormSun"], "")}
     for pin, src in wires.items():
         conn(src[0], src[1], cu, pin)
     T(MT + "connect_to_output", {"expression": cu, "output_name": "", "material_property": "MP_EmissiveColor"})

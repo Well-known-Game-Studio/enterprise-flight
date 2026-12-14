@@ -163,6 +163,29 @@ namespace SlonkFog
 	 *  over a day or two, smooth in place and time; Salt keeps the night's fog and the sea's apart. */
 	SLONK_API float ChanceAt(const FVector& Dir, double RadiusCm, double TimeSec, double DaySec, uint32 Seed, uint32 Salt);
 
+	/** A deck world's deep air under its deck (APlanetBody::DeckAir): its optical depth from its sea up, rgb (a Venus's
+	 *  some 8, 15 and 33 in red, green and blue, as its 92 bars' Rayleigh scattering is: an Earth's is 0.1), its scale
+	 *  height and its deck's base, m over the sea. None (Tau black) on any other world. */
+	struct FDeckAir
+	{
+		FLinearColor Tau = FLinearColor::Black;
+		float ScaleHeightM = 16000.f;
+		float BaseM = 48000.f;
+		bool IsOn() const { return Tau.G > 0.f; }
+	};
+
+	/** The deck's diffuse light in its deep air at a height (m over the sea) as a share of the light just under its base,
+	 *  rgb, and 1 at the base and over it: two-stream through the air, which scatters and does not absorb, over ground
+	 *  of albedo 0.1, (1 / 0.9 + 3/4 tau under the height) / (the same at the base). On a Venus's ground some 0.16, 0.09
+	 *  and 0.04 of it, the orange dim of Venera's pictures. (Fog.ush's SlonkDeckAirLight: change the two together.) */
+	SLONK_API FLinearColor DeckAirLight(const FDeckAir& Air, double HeightM);
+
+	/** How brightly a deck's base is lit under the sun at Mu0 (the cosine of its angle from the zenith), as a share of an
+	 *  overhead sun's: its diffuse transmission's shape over the sun's height, Mu0 (2/3 + Mu0) over 5/3 (0.80 at 30 degrees
+	 *  from the zenith, 0.35 at 60, 0.14 at 75); a little more after sunset, the deck's top some 20 km up still lit till
+	 *  the sun is some 9 degrees down. */
+	SLONK_API float DeckSunShare(double Mu0);
+
 	/** One line for the readout: what lies in the air and how far one sees. */
 	SLONK_API FString Describe(const FFog& F);
 	SLONK_API const TCHAR* KindName(EFogKind K);

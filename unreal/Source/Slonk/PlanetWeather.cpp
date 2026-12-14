@@ -1425,7 +1425,8 @@ float SlonkWeather::CloudCoverOf(float Masses, float Cells, float Type, float St
 	// (The detail, a spread of its own, averaged out: Phi((S + sD zD) / sigma) over zD is Phi(S / sqrt(sigma^2 + sD^2)).)
 	float S = 0.f, DOP = 1.f, OP = 1.f;
 	CoverLevels(Masses, Cells, Type, Storm, Deck, Wind, C, S, DOP, OP);
-	return FMath::Clamp((Phi(S / DOP) - 0.01f) / 0.98f, 0.f, 1.f);
+	// (A deck world's whole, as SlonkCoverAt holds it.)
+	return FMath::Lerp(FMath::Clamp((Phi(S / DOP) - 0.01f) / 0.98f, 0.f, 1.f), 1.f, FMath::SmoothStep(0.8f, 1.f, Deck));
 }
 
 float SlonkWeather::CloudCoverFieldOf(float Masses, float Cells, float Type, float Storm, float Deck, const FCoverCascade& C, float Wind)
@@ -1439,11 +1440,12 @@ float SlonkWeather::CloudCoverFieldOf(float Masses, float Cells, float Type, flo
 	static const float X[7] = { 0.f, 1.15441f, -1.15441f, 2.36676f, -2.36676f, 3.75044f, -3.75044f };
 	static const float Wt[7] = { 0.457143f, 0.240123f, 0.240123f, 0.0307571f, 0.0307571f, 0.000548269f, 0.000548269f };
 	const float SD = FMath::Sqrt(FMath::Max(DOP * DOP - OP * OP, 0.f));
+	const float Wd = FMath::SmoothStep(0.8f, 1.f, Deck);
 	float E = 0.f;
 	for (int32 I = 0; I < 7; ++I)
 	{
 		const float Si = S + SD * X[I];
-		const float Ci = FMath::Clamp((Phi(Si / OP) - 0.01f) / 0.98f, 0.f, 1.f);
+		const float Ci = FMath::Lerp(FMath::Clamp((Phi(Si / OP) - 0.01f) / 0.98f, 0.f, 1.f), 1.f, Wd);
 		E += Wt[I] * (0.5f - FMath::Sin(FMath::Asin(FMath::Clamp(1.f - 2.f * Ci, -1.f, 1.f)) / 3.f) + C.Kappa * FMath::Max(Si - 2.326f * OP, 0.f) / 0.21f);
 	}
 	return 0.43f + 0.21f * E;
