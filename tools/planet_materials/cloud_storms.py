@@ -44,7 +44,7 @@ PINS = [("Base", "float3"), ("Op", "float"), ("A", "float"), ("WS", "float"), ("
         ("DAdv", "float3"), ("DSeed0", "float3"), ("DSeed1", "float3"),
         ("Ground", "Texture2D"), ("GroundPrev", "Texture2D"), ("Adv", "float"), ("GroundOn", "float"), ("OpScale", "float"),
         ("CoverA", "float3"), ("CoverBias", "float3"), ("CoverShareH", "float3"), ("CoverShareS", "float3"), ("CoverDetail", "float3"),
-        ("LSize", "float"), ("SunL", "float3"), ("DFace", "float3"), ("DWave", "float3"), ("DMode", "float3")]
+        ("LSize", "float"), ("SunL", "float3"), ("DFace", "float3"), ("DWave", "float3"), ("DMode", "float3"), ("FullOp", "float")]
 # The node includes the cover's cascade (unreal/Shaders/CloudCover.ush: SlonkCoverAt), the flashes (Flash.ush:
 # SlonkVolumeFlash) and a deck world's face (DeckFace.ush: SlonkDeckFace), shared with the clouds in depth.
 INCLUDES = ["/Slonk/CloudCover.ush", "/Slonk/Flash.ush", "/Slonk/DeckFace.ush"]
@@ -191,7 +191,7 @@ else
 }
 float cir = saturate(Flow.a * smoothstep(0.42, 0.62, ci) * 0.55) * CirrusOn;
 float fsIn = saturate(FS);
-// (OpScale: up to 1 / 0.85 as a world's own clouds in depth take over, which are opaque where the shell is at its
+// (OpScale: up to 1 / its full opacity as a world's own clouds in depth take over, which are opaque where the shell is at its
 // fullest: so the shell beyond them is too, and nothing brightens across the hand-over.)
 Op = lerp(Op, saturate(saturate(max(cloudF, cir)) * OpBase * OpScale), fsIn);
 // A deck world's face from orbit (DeckFace.ush: where its deck is darker or brighter, as Venus's is in the ultraviolet),
@@ -202,7 +202,7 @@ Base *= lerp(1.0, (lerp(0.925, 0.8 + 0.25 * detail, face.a) + 0.15 * cir) * face
 // layer close in (1 at full: CloudOpacity is that times the shell's own opacity, which is less on a giant), or beyond the
 // layer's reach, where the shell's clouds are drawn whatever the height (OpBase, at most 0.85): the storms with them.
 float s = saturate(A) * WS;
-float fade = max(saturate(ShellFade), saturate(OpBase / 0.85));
+float fade = max(saturate(ShellFade), saturate(OpBase / max(FullOp, 0.01)));
 // The clouds tinted wherever the storm is (fully from a sixth of it, so its thin edges are not a paler rim), and the
 // ground hidden under it as far as the storm covers.
 float3 col = lerp(Base, Base * Tint, saturate(s * 6.0));
@@ -254,6 +254,7 @@ PARAMS = [  # (name, kind, default)
     ("CoverShareS", "vec", (0.05, 1.0, 0.0)), ("CoverDetail", "vec", (0.535, 0.451, 0.088)),
     ("LightningSize", "scalar", 0.01), ("StormSun", "vec", (1.0, 0.0, 0.0)),
     ("DeckFace", "vec", (0.0, 1.0, 0.0)), ("DeckWave", "vec", (0.0, 0.0, 1.0)), ("DeckMode", "vec", (1.0, 1.0, 0.0)),
+    ("ShellFullOpacity", "scalar", 0.85),
     ("TermTau", "vec", (0.0, 0.0, 0.0)), ("TermH", "vec", (8.5, 5.0, 0.0047)), ("TermR", "vec", (6380.0, 6371.0, 0.0)),
     ("TermO3", "vec", (0.0, 0.0, 0.0)), ("TermOn", "scalar", 0.0)]
 # Texture objects of the maps, each with the WeatherMap sampler's default texture and sampler type.
@@ -481,7 +482,8 @@ def run():
              "CoverA": (pnodes["CoverA"], ""), "CoverBias": (pnodes["CoverBias"], ""), "CoverShareH": (pnodes["CoverShareH"], ""),
              "CoverShareS": (pnodes["CoverShareS"], ""), "CoverDetail": (pnodes["CoverDetail"], ""),
              "LSize": (pnodes["LightningSize"], ""), "SunL": (pnodes["StormSun"], ""),
-             "DFace": (pnodes["DeckFace"], ""), "DWave": (pnodes["DeckWave"], ""), "DMode": (pnodes["DeckMode"], "")}
+             "DFace": (pnodes["DeckFace"], ""), "DWave": (pnodes["DeckWave"], ""), "DMode": (pnodes["DeckMode"], ""),
+             "FullOp": (pnodes["ShellFullOpacity"], "")}
     for pin, src in wires.items():
         conn(src[0], src[1], cu, pin)
     tn = add("MaterialExpressionCustom", -1200, 3400)

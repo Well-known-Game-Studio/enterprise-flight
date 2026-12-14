@@ -60,7 +60,7 @@ return SlonkWorldCloudsAt(P, Sh, CMap, CMapSampler, DMap, DMapSampler, FMap, FMa
 # SlonkWorldFlashPP), a post-process before depth of field, before the fog's (priority -1): the flashes smooth at every
 # pixel, where the layer's own showed its tracing pattern as a grid.
 PP_CODE = r"""
-return SlonkWorldFlashPP(SC, SD, -CamVec, View.ViewForward, CamP, CMap, CMapSampler, FMap, FMapSampler, Rkm, Zb, Zc, Density, Fade, LBright, LGain, LColor, CX, CY, CZ, N0, E1, E2, W, NearPos, NearLight, NearKm, Tune);
+return SlonkWorldFlashPP(SC, SD, -CamVec, View.ViewForward, CamP, CMap, CMapSampler, FMap, FMapSampler, Rkm, Zb, Zc, Density, Fade, LBright, LGain, LColor, CX, CY, CZ, N0, E1, E2, W, NearPos, NearLight, NearKm, Tune, SunW);
 """
 PP_SCALARS = (("PlanetRadiusKm", 6371.0, "Rkm"), ("LayerBottomCm", 2.0e5, "Zb"), ("CloudsTopCm", 6.0e5, "Zc"), ("CloudsDensity", 1.0, "Density"),
               ("CloudsFade", 0.0, "Fade"), ("LightningBrightness", 0.0, "LBright"), ("CloudsLightGain", 1.0, "LGain"), ("DeckW", 0.05, "W"),
@@ -68,7 +68,7 @@ PP_SCALARS = (("PlanetRadiusKm", 6371.0, "Rkm"), ("LayerBottomCm", 2.0e5, "Zb"),
 PP_VECTORS = (("DeckCamera", (0.0, 0.0, 0.0), "CamP"), ("LightningColor", (0.75, 0.82, 1.0), "LColor"), ("CloudX", (1.0, 0.0, 0.0), "CX"),
               ("CloudY", (0.0, 1.0, 0.0), "CY"), ("CloudZ", (0.0, 0.0, 1.0), "CZ"), ("DeckN0", (0.0, 0.0, 1.0), "N0"), ("DeckE1", (1.0, 0.0, 0.0), "E1"),
               ("DeckE2", (0.0, 1.0, 0.0), "E2"), ("NearFlashPos", (0.0, 0.0, 0.0), "NearPos"), ("NearFlashLight", (0.0, 0.0, 0.0), "NearLight"),
-              ("CloudsTune", (1.0, 1.0, 0.0), "Tune"))
+              ("CloudsTune", (1.0, 1.0, 0.0), "Tune"), ("CloudsSunDir", (0.0, 0.0, 1.0), "SunW"))
 INPUTS_PP_CODE = ["SC", "SD", "CamVec", "CMap", "FMap"] + [x[2] for x in PP_SCALARS] + [x[2] for x in PP_VECTORS]
 
 MAYBE_CODE = r"""

@@ -296,9 +296,10 @@ FLinearColor SlonkWeather::DeckFaceAt(const FVector& N, float Detail, float CiDe
 	float U = 0.f, Keep = 1.f;
 	if (FMath::Abs(Mode.X) > 1.5)
 	{
-		const float Summer = Mode.X > 0.0 ? 1.f : -1.f;
+		const float Summer = SunC.Z < 0.0 ? -1.f : 1.f;
+		const float Season = FMath::SmoothStep(0.f, 0.1f, (float)(FMath::Abs(SunC.Z) / FMath::Max(SunC.Size(), 1.0e-6)));
 		const float T = FMath::Clamp(FMath::Asin(Z) * Summer / 0.4f, -8.f, 8.f);
-		U = -0.25f * FMath::Tanh(T) + 0.6f * FMath::SmoothStep(50.f, 68.f, Deg) * (Z * Summer < 0.f ? 1.f : 0.f);
+		U = Season * (-0.25f * FMath::Tanh(T) + 0.6f * FMath::SmoothStep(50.f, 68.f, Deg) * (Z * Summer < 0.f ? 1.f : 0.f));
 	}
 	else if (Face.Y > 1.5)
 	{

@@ -178,9 +178,9 @@ float3 SlonkFogPP(float3 SceneColor, float DepthCm, float3 Dir, float3 Forward, 
 	// The scene's own distance along the ray (the sky's, far off, held to 300 km).
 	float Ray = DepthCm * 0.01 / max(dot(D, Forward), 1.0e-3);
 	Ray = Ray < 3.0e5 ? Ray : 3.0e5;
-	// Under a deck world's deck, its deep air first (lit by the deck's light: DeckHazeLight of the sun's light over it).
-	SceneColor = SlonkDeckHaze(SceneColor, Mu, Alt, Radius, Ray, CloudBase, DeckAirH, DeckAirTau,
-		dot(SunE, float3(0.2126, 0.7152, 0.0722)) * DeckHazeLight);
+	// Under a deck world's deck, its deep air first (lit by the deck's light just under its base, DeckHazeLight: of the
+	// sun's own light over the deck, not the engine's at the camera, dimmed by its air and gone at the camera's sunset).
+	SceneColor = SlonkDeckHaze(SceneColor, Mu, Alt, Radius, Ray, CloudBase, DeckAirH, DeckAirTau, DeckHazeLight);
 	const float3 Unfogged = SceneColor + SlonkFogFlash(D, Mu, Alt, Ray, 1.0, CloudBase, GlowPos, GlowLum, GlowReach);
 	if (Fade <= 0.0 || (FogExt <= 0.0 && VeilExt <= 0.0) || Radius <= 0.0)
 	{

@@ -1314,7 +1314,7 @@ bool FSlonkWeatherDeckFaceTest::RunTest(const FString& Parameters)
 	const FVector Sun(1.f, 0.f, 0.f);
 	const auto Lum = [](const FLinearColor& C) { return 0.2126f * C.R + 0.7152f * C.G + 0.0722f * C.B; };
 	// The mean over a band of latitudes, every longitude, each weighed by its circle.
-	const auto Band = [&](const FVector& Face, const FVector& Wave, const FVector& Mode, float From, float To)
+	const auto Band = [&](const FVector& Face, const FVector& Wave, const FVector& Mode, float From, float To, const FVector& SunAt = FVector(1.f, 0.f, 0.f))
 	{
 		double Sum = 0.0, W = 0.0;
 		for (float Lat = From; Lat <= To; Lat += 1.f)
@@ -1324,7 +1324,7 @@ bool FSlonkWeatherDeckFaceTest::RunTest(const FString& Parameters)
 			{
 				const float Lon = K * UE_TWO_PI / 72.f;
 				const FVector N(FMath::Cos(L) * FMath::Cos(Lon), FMath::Cos(L) * FMath::Sin(Lon), FMath::Sin(L));
-				Sum += Cw * Lum(SlonkWeather::DeckFaceAt(N, 0.5f, 0.f, Face, Wave, Mode, Sun)); W += Cw;
+				Sum += Cw * Lum(SlonkWeather::DeckFaceAt(N, 0.5f, 0.f, Face, Wave, Mode, SunAt)); W += Cw;
 			}
 		}
 		return (float)(Sum / FMath::Max(W, 1.0e-9));
@@ -1354,10 +1354,24 @@ bool FSlonkWeatherDeckFaceTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("a Venus in %d cells: %.3f at its equator's rising air, %.3f at %.0f degrees"), (int32)CFace.Y, Rising, Sinking, Step));
 	TestTrue(TEXT("a Venus in cells banded, its rising branches darker"), CFace.Y >= 3.0 && Rising < 0.95f * Sinking);
 	FVector MFace, MWave, MMode;
-	SlonkWeather::DeckFaceParams(false, One, 1.f, 1000.0, FVector(0.9f, 0.f, 0.4f), MFace, MWave, MMode);
-	const float Summer = Band(MFace, MWave, MMode, 10.f, 40.f), Winter = Band(MFace, MWave, MMode, -40.f, -10.f), Hood = Band(MFace, MWave, MMode, -88.f, -70.f);
+	const FVector MSun(0.9f, 0.f, 0.4f);
+	SlonkWeather::DeckFaceParams(false, One, 1.f, 1000.0, MSun, MFace, MWave, MMode);
+	const float Summer = Band(MFace, MWave, MMode, 10.f, 40.f, MSun), Winter = Band(MFace, MWave, MMode, -40.f, -10.f, MSun), Hood = Band(MFace, MWave, MMode, -88.f, -70.f, MSun);
 	AddInfo(FString::Printf(TEXT("a hazy moon: %.3f in its summer hemisphere, %.3f in its winter's, %.3f under its winter hood"), Summer, Winter, Hood));
 	TestTrue(TEXT("a hazy moon's summer brighter, its winter hood the darkest"), MMode.X > 1.5 && Summer > Winter && Hood < Winter);
+	// (At its equinox, the sun over its equator, its hemispheres alike: by the sun's side alone they had swapped in a frame.)
+	FVector EFace, EWave, EMode;
+	SlonkWeather::DeckFaceParams(false, One, 1.f, 1000.0, FVector(1.f, 0.f, 0.f), EFace, EWave, EMode);
+	const float ENorth = Band(EFace, EWave, EMode, 10.f, 40.f, FVector(1.f, 0.f, 0.f)), ESouth = Band(EFace, EWave, EMode, -40.f, -10.f, FVector(1.f, 0.f, 0.f));
+	// (And just off it, a sun a degree north, the seasons only begun: the hemispheres nearly alike still.)
+	FVector NFace, NWave, NMode;
+	const FVector NSun(1.f, 0.f, 0.0175f);
+	SlonkWeather::DeckFaceParams(false, One, 1.f, 1000.0, NSun, NFace, NWave, NMode);
+	const float NNorth = Band(NFace, NWave, NMode, 10.f, 40.f, NSun), NSouth = Band(NFace, NWave, NMode, -40.f, -10.f, NSun);
+	AddInfo(FString::Printf(TEXT("a hazy moon a degree past its equinox: %.3f north, %.3f south"), NNorth, NSouth));
+	TestTrue(TEXT("a hazy moon's seasons begun gently"), NNorth >= NSouth && NNorth - NSouth < 0.25f * (Summer - Winter));
+	AddInfo(FString::Printf(TEXT("a hazy moon at its equinox: %.3f north, %.3f south"), ENorth, ESouth));
+	TestTrue(TEXT("a hazy moon's hemispheres alike at its equinox"), FMath::IsNearlyEqual(ENorth, ESouth, 0.01f));
 	SlonkWeather::DeckFaceParams(true, One, 0.f, 1000.0, Sun, Face, Wave, Mode);
 	TestTrue(TEXT("nothing at strength 0"), SlonkWeather::DeckFaceAt(FVector(0.6f, 0.3f, 0.2f), 0.9f, 0.1f, Face, Wave, Mode, Sun).Equals(FLinearColor(1.f, 1.f, 1.f, 1.f)));
 	return true;

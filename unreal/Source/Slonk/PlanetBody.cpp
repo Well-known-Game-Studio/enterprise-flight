@@ -1352,6 +1352,7 @@ void APlanetBody::ApplyMaterials()
 		// its own face, which draws its clouds and storms, the shell shows only its lightning (a flash brings its own
 		// opacity).
 		CloudMID->SetScalarParameterValue(TEXT("CloudOpacity"), ShellOpacityOf(bGiantFaceShown, IsGiant(), Style.CloudDeck) * CloudShellFade);
+		CloudMID->SetScalarParameterValue(TEXT("ShellFullOpacity"), ShellOpacityOf(bGiantFaceShown, IsGiant(), Style.CloudDeck));
 		CloudMID->SetScalarParameterValue(TEXT("ShellFade"), CloudShellFade);
 		// Unlit clouds: match the radiance a white lit surface would have under the scene's sunlight (E / pi).
 		CloudMID->SetScalarParameterValue(TEXT("RingInner"), RingInner);
@@ -1384,7 +1385,10 @@ void APlanetBody::ApplyMaterials()
 		CloudMID->SetVectorParameterValue(TEXT("StormGlow"), Look.Glow * Sunlit);
 		CloudMID->SetVectorParameterValue(TEXT("LightningColor"), Look.LightningColor);
 		CloudMID->SetScalarParameterValue(TEXT("LightningRate"), Look.LightningRate);
-		CloudMID->SetScalarParameterValue(TEXT("LightningBrightness"), bGiantFaceShown ? 0.f : Look.LightningBrightness * Sunlit);
+		// (A Venus's flashes light its deck from some 20 km under its top, a few tens of optical depths, so some 15% of
+		// their light comes out through it to be seen from over it, the shell's and the clouds in depth's flashes alike.)
+		const float ShellLightningShare = StormKind == EStormKind::Thunder && ResolvedArchetype == EPlanetArchetype::Venus ? 0.15f : 1.f;
+		CloudMID->SetScalarParameterValue(TEXT("LightningBrightness"), bGiantFaceShown ? 0.f : Look.LightningBrightness * Sunlit * ShellLightningShare);
 		CloudMID->SetScalarParameterValue(TEXT("LightningScale"), FMath::Clamp(RadiusKm / 200.f, 20.f, 60.f));
 		CloudMID->SetScalarParameterValue(TEXT("LightningSize"), FMath::Max(CVarCloudsFlashKm.GetValueOnGameThread(), 1.f) / FMath::Max(RadiusKm, 1.f));
 		// (A giant's face draws the same flashes, on its night side, while it is worn: the shell's then dark.)
@@ -1530,14 +1534,9 @@ void APlanetBody::RollStorms(EPlanetArchetype Type, uint32 Hash)
 FStormLook APlanetBody::GetStormLook() const
 {
 	FStormLook L = SlonkWeather::StormLook(StormKind, Style.LandColor2, IonColor);
-	// A Venus's thunder, if it has any, seldom and faint from over its deck: Venus Express and Akatsuki saw few flashes or
-	// none, and what there is lights the deck from some 20 km under its top, a few tens of optical depths, so some 15% of
-	// its light comes out through it.
-	if (StormKind == EStormKind::Thunder && ResolvedArchetype == EPlanetArchetype::Venus)
-	{
-		L.LightningRate *= 0.01f;
-		L.LightningBrightness *= 0.15f;
-	}
+	// A Venus's thunder, if it has any, seldom: Venus Express and Akatsuki saw few flashes or none. (Faint only from over
+	// its deck, ShellLightningShare: from under or in it, a flash close by is as bright as anywhere.)
+	if (StormKind == EStormKind::Thunder && ResolvedArchetype == EPlanetArchetype::Venus) { L.LightningRate *= 0.01f; }
 	return L;
 }
 
@@ -2912,7 +2911,7 @@ void APlanetBody::UpdateWorldClouds()
 			Pp->SetScalarParameterValue(N, V);
 		}
 		for (const TCHAR* N : { TEXT("DeckCamera"), TEXT("LightningColor"), TEXT("CloudX"), TEXT("CloudY"), TEXT("CloudZ"), TEXT("DeckN0"),
-			TEXT("DeckE1"), TEXT("DeckE2"), TEXT("NearFlashPos"), TEXT("NearFlashLight"), TEXT("CloudsTune") })
+			TEXT("DeckE1"), TEXT("DeckE2"), TEXT("NearFlashPos"), TEXT("NearFlashLight"), TEXT("CloudsTune"), TEXT("CloudsSunDir") })
 		{
 			FLinearColor V = FLinearColor::Black;
 			L->GetVectorParameterValue(FHashedMaterialParameterInfo(N), V);
@@ -4867,6 +4866,7 @@ void APlanetBody::SetCloudShellFade(float Fade)
 		CloudMID->SetScalarParameterValue(TEXT("ShellOpacityScale"), OpScale);
 		// (A giant's shell is thinner, its zones letting the painted belts show through, as ApplyMaterials sets it.)
 		CloudMID->SetScalarParameterValue(TEXT("CloudOpacity"), ShellOpacityOf(bGiantFaceShown, IsGiant(), Style.CloudDeck) * CloudShellFade);
+		CloudMID->SetScalarParameterValue(TEXT("ShellFullOpacity"), ShellOpacityOf(bGiantFaceShown, IsGiant(), Style.CloudDeck));
 		CloudMID->SetScalarParameterValue(TEXT("ShellFade"), CloudShellFade);
 	}
 	if (bWasShown != (Fade > 0.001f)) { UpdateShellVisibility(); }

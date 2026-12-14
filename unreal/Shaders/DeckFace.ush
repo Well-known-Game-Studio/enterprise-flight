@@ -33,11 +33,13 @@ float4 SlonkDeckFace(float3 n, float detail, float ciDev, float3 Face, float3 Wa
 	float keep = 1.0;
 	if (abs(Mode.x) > 1.5)
 	{
-		// A hazy moon: its summer hemisphere brighter, a darker hood over its winter pole.
-		const float summer = Mode.x > 0.0 ? 1.0 : -1.0;
+		// A hazy moon: its summer hemisphere brighter, a darker hood over its winter pole; its seasons fading to nothing as
+		// the sun comes to its equator (at its equinox the hemispheres alike: by the sign alone they swapped in a frame).
+		const float summer = SunC.z < 0.0 ? -1.0 : 1.0;
+		const float season = smoothstep(0.0, 0.1, abs(SunC.z) / max(length(SunC), 1.0e-6));
 		const float lat = asin(z);
 		const float t = clamp(lat * summer / 0.4, -8.0, 8.0);
-		U = -0.25 * (exp(t) - exp(-t)) / (exp(t) + exp(-t)) + 0.6 * smoothstep(50.0, 68.0, deg) * (z * summer < 0.0 ? 1.0 : 0.0);
+		U = season * (-0.25 * (exp(t) - exp(-t)) / (exp(t) + exp(-t)) + 0.6 * smoothstep(50.0, 68.0, deg) * (z * summer < 0.0 ? 1.0 : 0.0));
 	}
 	else if (Face.y > 1.5)
 	{

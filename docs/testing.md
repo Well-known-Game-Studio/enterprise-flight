@@ -639,9 +639,11 @@ box's twelve edges leaned into their own face, and the shell's terminator drew a
 turning with the ground. Test: `Slonk.Planet.Mesh.SphereNormals`. The shell's lightning is drawn as the clouds in depth's
 is (`Flash.ush`, shared): each flash lights the cloud 60 km about it (`slonk.Clouds.FlashKm`; they were a 200 km cell and
 blinked for a frame), glows some half a second, never under a pixel and a half across from afar (its light spread over
-that), and only on the night side (`StormSun`, the sun in the shell's frame). A Venus's thunder flashes a hundredth as
-often and some 15% as brightly (seen through its deck), so its night side shows a faint flash now and then, not some
-thirty bright discs at once. Check: `spawnplanet venus 6052 day 48`, `zoom 4`, `jump 2.6 30 dusk`,
+that), and only on the night side (`StormSun`, the sun in the shell's frame), as the clouds in depth's are too. A Venus's
+thunder flashes a hundredth as often, and from over its deck some 15% as brightly (its light out through the deck; a
+flash close by seen from under or in the deck is as bright as anywhere), so its night side shows a faint flash now and
+then, not some thirty bright discs at once. The shell's storms fade with the hand-over by the world's own full opacity
+(a deck's 1, an Earth's 0.85). Check: `spawnplanet venus 6052 day 48`, `zoom 4`, `jump 2.6 30 dusk`,
 `clock 1200`: no holes, no line on the disc, and at most a flash or two on the night side.
 
 **A deck's face.** A deck world's deck shows a face from orbit (`DeckFace.ush`'s `SlonkDeckFace`, shared by the shell
@@ -654,8 +656,9 @@ sideways Y, an equatorial Kelvin wave lapping 1.15 times as fast as the deck (Ve
 35 degrees 0.88 times (its 5-day mode), taking turns over some three weeks, their arms bent back as the mid-latitudes lap
 faster; bright lace over the convection under the sun and after noon; streaks spiralling poleward through the
 mid-latitudes. A Venus in cells (a faster day) banded, its rising branches darker; a hazy moon's summer hemisphere
-brighter and a darker hood over its winter pole. Test: `Slonk.Weather.DeckFace` (the bands' contrast, the waves' speeds,
-the hood, a Venus in cells, a hazy moon). From in or under the deck it is even, as Venus's is.
+brighter and a darker hood over its winter pole, its seasons fading to nothing at its equinox. Test:
+`Slonk.Weather.DeckFace` (the bands' contrast, the waves' speeds, the hood, a Venus in cells, a hazy moon and its
+equinox). From in or under the deck it is even, as Venus's is.
 
 **The terminator's colour.** A world's clouds toward its terminator are lit by the sunlight that has crossed the air
 and haze over their tops at the sun's slant (`Terminator.ush`'s `SlonkTerminatorT`, shared by the shell, through a node
@@ -680,7 +683,8 @@ flash are now drawn after the clouds are rebuilt (`M_PP_CloudFlash`, a post-proc
 fog's; `WorldClouds.ush`'s `SlonkWorldFlashPP`; `slonk.Clouds.FlashPP`, 1, 0 the layer's own as before): along each
 pixel's ray through the layer from its base to the style's clouds' top, six stretches, each the cloud the cloud map has
 there giving out the flash map's light (read with a B-spline: its texels are several km from high up) and the near
-flash's, and hiding what lies past it, thinning toward the maps' edge as the layer does; the layer's own flashes dark,
+flash's, and hiding what lies past it, thinning toward the maps' edge as the layer does, the storms' flashes on the
+night side alone as the shell's; the layer's own flashes dark,
 the flash map drawn every frame. An opaque cloud glows at the shell's radiance (the engine had added the layer's
 emission once per multiple-scattering octave, some 4 to 10 times the shell's). Check: a night-side thunderstorm
 (`weather storms thunder`, `weather goto storm 300000 across night`, the camera turned down) frame by frame through a

@@ -756,8 +756,10 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	// The storms' lightning, as the shell's flashes (the flash map), in the cloud they are in; and their own glow.
 	[branch] if (storm > 0.0)
 	{
-		// (Where the flash map has them as it is drawn, fixed in the cloud frame as the shell's: not carried on.)
+		// (Where the flash map has them as it is drawn, fixed in the cloud frame as the shell's: not carried on; on the
+		// night side alone, as the shell's.)
 		float F = LBright > 0.0 ? FMap.SampleLevel(FMapSampler, SlonkDeckUV(d, N0, E1, E2, W), 0).r : 0.0;
+		F *= 1.0 - smoothstep(-0.1, 0.1, dot(d, float3(dot(SunW, CX), dot(SunW, CY), dot(SunW, CZ))));
 		Emis += LColor * (LBright * LGain * F * eLow) + SGlow * (storm * Ext.x);
 	}
 	// The style's cloud colour (the shell's), greyer in a storm's tower; the cirrus a touch bluer; tinted where a storm is
@@ -840,7 +842,7 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 float3 SlonkWorldFlashPP(float3 Scene, float DepthCm, float3 Dir, float3 Forward, float3 CamRel, Texture2D CMap, SamplerState CMapSampler,
 	Texture2D FMap, SamplerState FMapSampler, float Rkm, float Zb, float Zc, float Density, float Fade, float LBright, float LGain,
 	float3 LColor, float3 CX, float3 CY, float3 CZ, float3 N0, float3 E1, float3 E2, float W, float3 NearPos, float3 NearLight, float NearKm,
-	float3 Tune)
+	float3 Tune, float3 SunW)
 {
 	const bool bNear = any(NearLight > 0.0);
 	[branch] if ((LBright <= 0.0 && !bNear) || Fade <= 0.0)
@@ -880,6 +882,8 @@ float3 SlonkWorldFlashPP(float3 Scene, float DepthCm, float3 Dir, float3 Forward
 	float3 Tr = float3(1.0, 1.0, 1.0);
 	float3 Glow = float3(0.0, 0.0, 0.0);
 	float tp = t0;
+	// (The sun in the cloud frame: the storms' flashes on the night side alone, as the shell's.)
+	const float3 SunC = float3(dot(SunW, CX), dot(SunW, CY), dot(SunW, CZ));
 	[unroll] for (int I = 1; I <= 6; ++I)
 	{
 		const float S = (float)I / 6.0;
@@ -900,7 +904,7 @@ float3 SlonkWorldFlashPP(float3 Scene, float DepthCm, float3 Dir, float3 Forward
 		{
 			float2 fsz;
 			FMap.GetDimensions(fsz.x, fsz.y);
-			Src = LColor * (LBright * LGain * SlonkGiantBSpline(FMap, FMapSampler, uv, fsz).r);
+			Src = LColor * (LBright * LGain * SlonkGiantBSpline(FMap, FMapSampler, uv, fsz).r * (1.0 - smoothstep(-0.1, 0.1, dot(d, SunC))));
 		}
 		[branch] if (bNear)
 		{

@@ -285,13 +285,14 @@ void UPlanetFogComponent::UpdateView(const APlayerController* PC, const FVector&
 		const float Lum = 0.2126f * SunColor.R + 0.7152f * SunColor.G + 0.0722f * SunColor.B;
 		const FLinearColor Star = Lum > 1.0e-3f ? FLinearColor(SunColor.R / Lum, SunColor.G / Lum, SunColor.B / Lum, 1.f) : FLinearColor::White;
 		MID->SetVectorParameterValue(TEXT("DeckTint"), FLinearColor(Tint.R * Star.R, Tint.G * Star.G, Tint.B * Star.B, 1.f));
-		// A deck world's deep air under its deck, lit by the deck's light just under its base: the sun's over the deck
-		// (the material's SunE, its brightness) times the share a deck lets through for the sun's height here
+		// A deck world's deep air under its deck, lit by the deck's light just under its base: the sun's own over the deck
+		// (the star's light, SunLux: not the engine's at the camera, dimmed by its air and gone at the camera's sunset, which
+		// left the deck's after-sunset glow dark) times the share a deck lets through for the sun's height here
 		// (SlonkFog::DeckSunShare: a Venus's some 0.36 of an overhead sun's, slonk.Deck.HazeLight), as a white surface
 		// would send it back (over pi), on the clouds' own scale of brightness (slonk.Clouds.LightScale) and in their tint.
 		static const IConsoleVariable* LightScale = IConsoleManager::Get().FindConsoleVariable(TEXT("slonk.Clouds.LightScale"));
 		const float Share = SlonkFog::DeckSunShare(FVector::DotProduct(Up, Planet->GetStarDirection())) * FMath::Max(CVarDeckHazeLight.GetValueOnGameThread(), 0.f)
-			* (LightScale ? LightScale->GetFloat() : 1.f) / UE_PI;
+			* (LightScale ? LightScale->GetFloat() : 1.f) * (float)SunLux / UE_PI;
 		MID->SetVectorParameterValue(TEXT("DeckAirTau"), bHaze ? Air.Tau : FLinearColor::Black);
 		MID->SetScalarParameterValue(TEXT("DeckAirH"), Air.ScaleHeightM);
 		MID->SetVectorParameterValue(TEXT("DeckHazeLight"), FLinearColor(Tint.R * Star.R * Share, Tint.G * Star.G * Share, Tint.B * Star.B * Share, 1.f));
