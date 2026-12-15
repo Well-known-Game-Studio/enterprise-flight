@@ -728,14 +728,20 @@ close by lighting the whole view from among the decks, less as a flash lights le
 `slonk.Clouds.FlashPP` 0 and 1; `exec slomo 0.0001` holds a flash while the pass is switched; from over the decks,
 `weather goto storm 4000 -25 down` and `1500`; the face, `jump 1.3 20 night`.
 
-**Found on the giants, not fixed.** Over a zone's tops with the sun some 10 degrees up, seen grazing from a little over
-them (`weather goto zone 60 10 along` on a Jupiter), a band of bright specks a few pixels across, the same in every
-frame. It needs the convection cells' domes (`slonk.Giant.DeckCells 0` takes it away); taking the domes out of only the
-view rays, or only the shadow rays, does not; none of the cloud renderer's reconstruction settings
-(`r.VolumetricRenderTarget.Mode`, `.UpsamplingMode`, `.ReprojectionBoxConstraint`, the reprojection and disocclusion
-distances) changes it, and traced at full resolution (`r.VolumetricRenderTarget 0`) it is smooth. The same specks show
-along an ice giant's lit limb from 4000 km. (The engine's noise volume, `VT_PerlinWorley_Balanced`, has no mips, so a
-level of detail read from it does nothing; the giant's face leaves its finer octaves out itself.)
+**A low sun over a giant's domes.** Over a zone's tops with the sun some 10 degrees up, seen from a little over them
+(`weather goto zone 60 10 along` on a Jupiter), a band of bright specks a few pixels across stood over the convection
+cells' domes, the same in every frame. Under a dome's lit top the light falls off within a km or two toward a low sun,
+and the renderer's steps among the decks are some 7 km (its 57 samples over the 400 km it traces), so where a step first
+landed in a dome decided its pixel; the renderer traces a pixel every fourth frame with its jitter cycling every eighth,
+so a pixel kept nearly the same landing and the noise stood still. More view samples take it away; more shadow samples
+do nothing (its five shadow samples a ray are not jittered at all, but they were not the cause), nor do any of its
+reconstruction settings. Among a giant's decks the layer now takes `slonk.Giant.DeckSamples` (0.6) of its 96 samples a
+ray with the sun 30 degrees up or more over the camera, as 1/sin of the sun's height under that, at most 2.5 times
+(1.5) from 10 degrees down to the end of twilight (`ASlonkGameMode::UpdateSkyAtmosphere`; still 0.3 from 300 km up, as
+for any world). At 60 km with the sun 10 degrees up the decks cost some 1.25 ms against 0.55; with the sun high,
+unchanged. A faint grain is left at 1.5 (at 3, five times the samples, it is smooth). Still open: the same specks along an ice giant's lit
+terminator seen from 4000 km, where the layer takes 0.3. (The engine's noise volume, `VT_PerlinWorley_Balanced`, has no
+mips, so a level of detail read from it does nothing; the giant's face leaves its finer octaves out itself.)
 
 **Under a deck.** The sky light's real-time capture is taken where the light stands, and the floating origin left it
 wherever the world was last shifted onto the ship: after a glide down from 120 km it saw the sky from over the deck, and

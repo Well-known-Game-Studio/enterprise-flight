@@ -39,6 +39,10 @@ static TAutoConsoleVariable<int32> CVarSkyCaptureFollows(TEXT("slonk.Sky.Capture
 // share of its own).
 static TAutoConsoleVariable<float> CVarCloudsDeckSamples(TEXT("slonk.Clouds.DeckSamples"), 0.3f,
 	TEXT("Inside a deck world's deck, the cloud layer's ViewSampleCountScale (of the renderer's 96 samples a ray, every ray taking them all there)"));
+// A giant's decks: the layer's share of the renderer's 96 view samples a ray among them with the sun high (the same 0.3
+// from 300 km up as any world's), more as the sun is lower (ASlonkGameMode::UpdateSkyAtmosphere: up to 2.5 times).
+static TAutoConsoleVariable<float> CVarGiantDeckSamples(TEXT("slonk.Giant.DeckSamples"), 0.6f,
+	TEXT("Among a giant's decks with the sun 30 degrees up or more, the cloud layer's ViewSampleCountScale (of the renderer's 96 samples a ray; as 1/sin of the sun's height under that, up to 2.5 times; 0.3 from 300 km up as for any world)"));
 static TAutoConsoleVariable<float> CVarCloudsLightScale(TEXT("slonk.Clouds.LightScale"), 1.93f,
 	TEXT("How much brighter the sun lights a world's clouds in depth than the engine's scattering has it (the light's cloud scattered luminance scale while they are drawn: its multiple scattering is an approximation, and the shell they hand over to is lit brighter)"));
 static TAutoConsoleVariable<float> CVarCloudsShadowKmPerKm(TEXT("slonk.Clouds.ShadowKmPerKm"), 5.f,
@@ -890,7 +894,21 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			// over its 6.5 km do: some 40 over the upper cloud's 40 km from 64.5 km up; that no more than the 0.6. The
 			// variable's own value as set, more or less.)
 			const float DeckSamples = FMath::Max(FMath::Max(CVarCloudsDeckSamples.GetValueOnGameThread(), 0.05f), FMath::Min(DeckSteps / 96.f, 0.6f));
-			const float Samples = FMath::Lerp(FMath::Lerp(0.6f, 0.3f, High), DeckSamples, DeckInside);
+			// (Among a giant's decks, more the lower the sun over the camera: under a dome's lit top the light falls off
+			// within a km or two toward a low sun, and a step of some 7 km a sample landed anywhere in it. The renderer keeps
+			// each pixel's landing for frames on end (it traces a pixel every fourth frame, its jitter cycling every eighth),
+			// so the noise stood still: a band of bright specks over the zones' domes with the sun 10 degrees up. As 1/sin of
+			// the sun's height from 30 degrees, at most 2.5 times, from 10 degrees down to the end of twilight: at 0.6 some
+			// 0.55 ms at 60 km, at 1.5 some 1.25.)
+			float Near = 0.6f;
+			if (Decks)
+			{
+				const FVector Up = (ViewLoc - AtmospherePlanet->GetActorLocation()).GetSafeNormal();
+				const float SunUp = (float)FVector::DotProduct(Up, AtmospherePlanet->GetStarDirection());
+				const float LowSun = SunUp > -0.1f ? FMath::Clamp(0.5f / FMath::Max(SunUp, 0.01f), 1.f, 2.5f) : 1.f;
+				Near = FMath::Max(CVarGiantDeckSamples.GetValueOnGameThread(), 0.05f) * LowSun;
+			}
+			const float Samples = FMath::Lerp(FMath::Lerp(Near, 0.3f, High), DeckSamples, DeckInside);
 			if (!FMath::IsNearlyEqual(Samples, CloudViewSamples, 0.02f))
 			{
 				CloudViewSamples = Samples;
