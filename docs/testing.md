@@ -683,9 +683,9 @@ flash are now drawn after the clouds are rebuilt (`M_PP_CloudFlash`, a post-proc
 fog's; `WorldClouds.ush`'s `SlonkWorldFlashPP`; `slonk.Clouds.FlashPP`, 1, 0 the layer's own as before): along each
 pixel's ray through the layer from its base to the style's clouds' top, six stretches, each giving out the flash map's
 light (read with a B-spline: its texels are several km from high up) and the near flash's, and hiding what lies past it,
-thinning toward the maps' edge as the layer does, the storms' flashes on the night side alone as the shell's; a stretch a
+thinning toward the maps' edge as the layer does, the storms' flashes on the night side alone as the shell's, up to the storms' anvils' tops where towers are drawn; a stretch a
 flash lights reads the clouds' own density there (`SlonkWorldCloudsAt`'s shadow path, as the renderer's own shadow rays
-do: the pass takes the layer's whole parameters, `SLONK_WORLD_CLOUDS_PARAMS`, copied from it each frame), so the glow
+do: the pass takes the layer's whole parameters, `SLONK_WORLD_CLOUDS_PARAMS`, copied from it at the end of each frame's update while the pass is on), so the glow
 has the clouds' puffs and the gaps between them, and one no flash lights only the cloud map's cover, which is cheap;
 the layer's own flashes dark, the flash map drawn every frame. An opaque cloud glows at the shell's radiance (the engine had added the layer's
 emission once per multiple-scattering octave, some 4 to 10 times the shell's). Check: a night-side thunderstorm
@@ -726,11 +726,14 @@ from orbit a field of cumulus cast no shadows and read as white paint on the gro
 directional lights by `ASlonkGameMode::ApplyCloudShadowLF`) gives each lit point the sun's share past the clouds in depth:
 their optical depth along its ray toward the sun through the layer, `slonk.Clouds.GroundShadowSamples` (4) samples of
 their density as the renderer's own shadow rays read it, jittered per pixel and frame, times the light's cloud shadow
-strength. It comes in as the map fades out (its strength one less the map's), and leaves no less than
+strength. It comes in as the map fades out (its strength one less the map's; on from 3% of it and off under 1%, so a
+ship hovering at 50 km does not set it on and off), on a directional light with no function of its own, and leaves no
+less than
 `slonk.Clouds.GroundShadowFloor` (0.3) of the sun: the clear sky's share of a place's light and the sunlit clouds'
 about it, which the sky light, faded out from orbit where its capture sees space, no longer gives, so shadows from orbit
 are dark but not black. The layer's
-parameters are copied to it once a frame (`CopyParameterOverrides`). Some 0.1 ms at 1336x752 from 380 km.
+parameters are copied to it at the end of the planet's update of its clouds each frame (`CopyParameterOverrides`), so
+a redrawn cloud map or a shifted origin does not leave the shadows a frame behind. Some 0.1 ms at 1336x752 from 380 km.
 `slonk.Clouds.GroundShadow 0` for none. Check: `jump 1.06 20 low 25` on an Earth-like world (the sun 25 degrees up),
 with it 1 and 0.
 
@@ -755,10 +758,11 @@ ray from below comes into it there, climbing, and the same sight holds from wher
 had been brightened the same way); so crossing the base changes nothing in a frame. Where the column over the camera is
 thinner than 8, in the upper cloud, it reaches further: as far as a ray that climbs out of it steeply needs to cross its
 thinning and the haze's first scale depth over it (8 over its thinnest, times one and 0.44 of its depth over the
-camera's height under where it thins: some 24 km from 61 km up, 39 from 64.5), so the haze over it is traced too; it
-eases out from 45 to 60 km of sight, toward the deck's top. The samples are no fewer than keep each step to 0.8 optical
-depths of the thinnest of the deck (some 40 over the 40 km from 64.5 km up), nor more than the 0.6. And it comes in as the cover closes from 0.95 to whole, so a cover wavering about
-whole does not switch it in a frame. The renderer's count is put back as play ends too (it is the process's, and outlives a play
+camera's height under where it thins: some 24 km from 61 km up, 39 from 64.5), so the haze over it is traced too
+(each bound holds by itself, so the nearer serves, and the two meet without a step as the camera climbs); it eases out
+from 45 to 60 km of sight, toward the deck's top. The samples are no fewer than keep each step to 0.8 optical depths of
+the thinnest of the deck (some 40 over the 40 km from 64.5 km up; that no more than the 0.6). And it comes in as the
+cover closes from 0.95 to whole, so a cover wavering about whole does not switch it in a frame. The renderer's count is put back as play ends too (it is the process's, and outlives a play
 session in the editor), and is changed at the priority it has. `slonk.Clouds.DeckSight 0` for the old way; `weather column` prints the
 sight. Test: `Slonk.Weather.DeckSight` (the sights, and rays at every degree round a Venus's curve from 49 km up, each
 falling out through the base or having gathered 8 optical depths within it, and from the ground under it, each from

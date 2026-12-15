@@ -240,6 +240,7 @@ private:
 	 *  the light function makes up. */
 	void ApplyCloudShadowLF(UMaterialInterface* LightFunction);
 	float CloudShadowFadeNow = 1.f;
+	bool bCloudShadowLFOn = false;
 	/** The light's scale for what it scatters in clouds, as last set (our own clouds on an Earth: brighter). */
 	float CloudLumScaleSet = 1.f;
 	/** Among a giant's decks, how much of the sun's cloud shadow the camera takes, eased (negative: none yet), and over

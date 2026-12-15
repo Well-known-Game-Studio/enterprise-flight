@@ -876,7 +876,9 @@ float3 SlonkWorldFlashPP(float3 Scene, float DepthCm, float3 Dir, float3 Forward
 	const float Ray = min(DepthCm / max(dot(D, Forward), 1.0e-3), 4.0e8);
 	// The ray's span in the layer: inside the clouds' top's sphere and over the base's (the stable forms of the roots).
 	const float Rb = Rkm * 1.0e5 + Zb;
-	const float Rt = Rb + Zc;
+	// (Up to the style's clouds' top, or where storms' towers are drawn, to their anvils' top, 0.9 of the layer: a flash
+	// lights the towers and the anvils over it too.)
+	const float Rt = Rb + (Shape.x > 0.0 ? max(Zc, 0.9 * (Zt - Zb)) : Zc);
 	const float r0 = length(CamRel);
 	const float B = dot(CamRel, D);
 	const float Ct = (r0 - Rt) * (r0 + Rt);
@@ -907,7 +909,8 @@ float3 SlonkWorldFlashPP(float3 Scene, float DepthCm, float3 Dir, float3 Forward
 	float tp = t0;
 	// (The sun in the cloud frame: the storms' flashes on the night side alone, as the shell's.)
 	const float3 SunC = float3(dot(SunW, CX), dot(SunW, CY), dot(SunW, CZ));
-	[unroll] for (int I = 1; I <= 6; ++I)
+	// (A loop, not unrolled: each step may read the clouds' whole density.)
+	[loop] for (int I = 1; I <= 6; ++I)
 	{
 		const float S = (float)I / 6.0;
 		const float t = t0 + (t1 - t0) * S * S;

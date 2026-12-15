@@ -51,6 +51,7 @@ static TAutoConsoleVariable<float> CVarCloudsFadeKm(TEXT("slonk.Clouds.FadeKm"),
 static TAutoConsoleVariable<float> CVarGiantDeckShadowKm(TEXT("slonk.Giant.DeckShadowKm"), 0.f,
 	TEXT("How far round the camera the sun's cloud shadow map reaches over a giant's decks, km (0: 150, as elsewhere: the decks shadow themselves by marching, the map only shades the ship and the face)"));
 #include "Engine/Texture2D.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "GameFramework/WorldSettings.h"
@@ -842,7 +843,11 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			// From high over the clouds in depth, where the cloud shadow map fades out (between 50 and 250 km up: its 400 km
 			// round the camera and some 0.8 km a texel no longer cover what is seen, a cumulus's shadow a few pixels across),
 			// their shadows on the ground by the sun's light function, which reads their density at every lit point.
-			ApplyCloudShadowLF(WorldClouds ? AtmospherePlanet->GetCloudShadowLF(1.f - CloudShadowFadeNow, CloudShadowStrength) : nullptr);
+			// (On from 3% of it, off again under 1%: a ship hovering at 50 km does not set the light's function on and off,
+			// each time re-making the light, nor pay a pass for nothing.)
+			const float LFWant = WorldClouds ? 1.f - CloudShadowFadeNow : 0.f;
+			bCloudShadowLFOn = bCloudShadowLFOn ? LFWant > 0.01f : LFWant > 0.03f;
+			ApplyCloudShadowLF(bCloudShadowLFOn ? AtmospherePlanet->GetCloudShadowLF(LFWant, CloudShadowStrength) : nullptr);
 			if (CloudTraceSet < 0.f || FMath::Abs(WantTrace - CloudTraceSet) > 0.05f * CloudTraceSet)
 			{
 				CloudTraceSet = WantTrace;
@@ -882,8 +887,9 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			// either way; the sky light's capture of the clouds, at the engine's 80 a ray, by the same share, or it cost
 			// 1.6 ms a capture there over 0.25.)
 			// (Fewer, but as many as keep each step to 0.8 optical depths of the thinnest of the deck, as the lower cloud's 28
-			// over its 6.5 km do: some 40 over the upper cloud's 40 km from 64.5 km up; and no more than the 0.6.)
-			const float DeckSamples = FMath::Min(FMath::Max(FMath::Max(CVarCloudsDeckSamples.GetValueOnGameThread(), 0.05f), DeckSteps / 96.f), 0.6f);
+			// over its 6.5 km do: some 40 over the upper cloud's 40 km from 64.5 km up; that no more than the 0.6. The
+			// variable's own value as set, more or less.)
+			const float DeckSamples = FMath::Max(FMath::Max(CVarCloudsDeckSamples.GetValueOnGameThread(), 0.05f), FMath::Min(DeckSteps / 96.f, 0.6f));
 			const float Samples = FMath::Lerp(FMath::Lerp(0.6f, 0.3f, High), DeckSamples, DeckInside);
 			if (!FMath::IsNearlyEqual(Samples, CloudViewSamples, 0.02f))
 			{
@@ -1012,6 +1018,10 @@ void ASlonkGameMode::ApplyCloudShadowLF(UMaterialInterface* LightFunction)
 	{
 		ULightComponent* LightComp = It->GetLightComponent();
 		if (!LightComp || LightComp->LightFunctionMaterial == LightFunction) { continue; }
+		// (Only a light with none, or with ours: one a level gave a function of its own keeps it.)
+		const UMaterialInterface* Had = LightComp->LightFunctionMaterial;
+		const UMaterial* HadBase = Had ? Had->GetMaterial() : nullptr;
+		if (Had && !(HadBase && HadBase->GetFName() == FName(TEXT("M_LF_CloudShadow")))) { continue; }
 		// (Whole wherever it is not drawn, and not faded with the distance from the camera: from orbit the ground is
 		// hundreds of km off.)
 		if (LightFunction)

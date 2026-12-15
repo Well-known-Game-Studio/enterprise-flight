@@ -1096,10 +1096,13 @@ private:
 	bool bWorldFlashPPMissing = false;
 	uint64 WorldFlashPPFrame = 0;
 	/** The sun's light function over the clouds in depth (GetCloudShadowLF): its instance, whether its material is
-	 *  missing, and the frame the layer's parameters were last copied to it. */
+	 *  missing, the frame it was last asked for (the layer's parameters copied to it at the end of UpdateWorldClouds while
+	 *  it is), and its own parameters (strength, samples, optical depth's scale; its floor), set again after each copy. */
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> CloudShadowLFMID;
 	bool bCloudShadowLFMissing = false;
 	uint64 CloudShadowLFFrame = 0;
+	FLinearColor CloudShadowLFParams = FLinearColor::Black;
+	float CloudShadowLFFloor = 0.3f;
 	bool EnsureWorldFlashPP();
 	/** The clouds' organisation's instance and map (none where its material is missing), and whether the map has been drawn
 	 *  since it was made. */

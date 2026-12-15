@@ -2968,19 +2968,9 @@ void APlanetBody::UpdateWorldClouds()
 	L->SetScalarParameterValue(TEXT("NearFlashKm"), FMath::Max(GlowReachM / 1000.f, 1.f) * 3.f);
 	// The flashes drawn after the clouds are rebuilt (SlonkWorldFlashPP), fed the layer's own frame, maps and lightning; the
 	// layer's own then dark. On only while there is lightning to draw.
-	if (bFlashPP)
-	{
-		UMaterialInstanceDynamic* Pp = WorldFlashPPMID.Get();
-		// (The layer's parameters whole, as they are this frame and before its own flashes are put out: where a flash
-		// lights a step the pass reads the clouds' density itself, as the layer's shadow rays do.)
-		Pp->CopyParameterOverrides(L);
-		const bool bGlow = Glow.R > 0.f || Glow.G > 0.f || Glow.B > 0.f;
-		WorldFlashPP->bEnabled = bLit || bGlow;
-		WorldFlashPPFrame = GFrameCounter;
-		L->SetScalarParameterValue(TEXT("LightningBrightness"), 0.f);
-		L->SetVectorParameterValue(TEXT("NearFlashLight"), FLinearColor::Black);
-	}
-	else if (WorldFlashPP) { WorldFlashPP->bEnabled = false; }
+	// (Fed at the end, once the layer's parameters are all set for this frame.)
+	const bool bFlashPPOn = bFlashPP && (bLit || Glow.R > 0.f || Glow.G > 0.f || Glow.B > 0.f);
+	if (!bFlashPP && WorldFlashPP) { WorldFlashPP->bEnabled = false; }
 	if (bDrawFlash) { WorldFlashMapMID->SetScalarParameterValue(TEXT("FlashSize"), FMath::Max(CVarCloudsFlashKm.GetValueOnGameThread(), 1.f) / FMath::Max(RadiusKm, 1.f)); }
 	// Drawn now, for this frame's march: the detail before the cloud map, which reads it.
 	if (bDrawDetail)
@@ -3056,6 +3046,24 @@ void APlanetBody::UpdateWorldClouds()
 		bWorldFlashLit = bLit;
 		UKismetRenderingLibrary::DrawMaterialToRenderTarget(this, WorldFlashMap, WorldFlashMapMID);
 	}
+	// The layer's parameters as they now are for this frame, whole, to the passes that read the clouds' density themselves
+	// (each copy clears its instance's and re-makes its resources, so only while each is in use): the flash pass, before
+	// the layer's own flashes are put out, and the sun's light function, asked for by the game mode earlier this frame
+	// (GetCloudShadowLF), its own two parameters set again after.
+	if (bFlashPP)
+	{
+		if (bFlashPPOn) { WorldFlashPPMID->CopyParameterOverrides(L); }
+		WorldFlashPP->bEnabled = bFlashPPOn;
+		WorldFlashPPFrame = GFrameCounter;
+		L->SetScalarParameterValue(TEXT("LightningBrightness"), 0.f);
+		L->SetVectorParameterValue(TEXT("NearFlashLight"), FLinearColor::Black);
+	}
+	if (CloudShadowLFMID && CloudShadowLFFrame + 1 >= GFrameCounter)
+	{
+		CloudShadowLFMID->CopyParameterOverrides(L);
+		CloudShadowLFMID->SetVectorParameterValue(TEXT("CloudShadowLF"), CloudShadowLFParams);
+		CloudShadowLFMID->SetScalarParameterValue(TEXT("CloudShadowLFFloor"), CloudShadowLFFloor);
+	}
 }
 
 UMaterialInterface* APlanetBody::GetCloudShadowLF(float Strength, float OpticalDepthScale)
@@ -3075,16 +3083,15 @@ UMaterialInterface* APlanetBody::GetCloudShadowLF(float Strength, float OpticalD
 		}
 		CloudShadowLFMID = UMaterialInstanceDynamic::Create(Mat, this);
 	}
-	// (The layer's parameters as they are this frame, once a frame: its maps, frame, weather and style. The light function
-	// reads the clouds' density as the layer's shadow rays do, so the two shadow alike.)
-	if (CloudShadowLFFrame != GFrameCounter)
-	{
-		CloudShadowLFMID->CopyParameterOverrides(L);
-		CloudShadowLFFrame = GFrameCounter;
-	}
-	CloudShadowLFMID->SetVectorParameterValue(TEXT("CloudShadowLF"), FLinearColor(FMath::Clamp(Strength, 0.f, 1.f),
-		(float)FMath::Clamp(CVarCloudsGroundShadowSamples.GetValueOnGameThread(), 1, 8), FMath::Max(OpticalDepthScale, 0.f), 0.f));
-	CloudShadowLFMID->SetScalarParameterValue(TEXT("CloudShadowLFFloor"), FMath::Clamp(CVarCloudsGroundShadowFloor.GetValueOnGameThread(), 0.f, 1.f));
+	// (The layer's parameters are copied to it at the end of UpdateWorldClouds, later this frame, once they are all set:
+	// the light function reads the clouds' density as the layer's shadow rays do, so the two shadow alike. Its own two set
+	// here and again after each copy, which clears them.)
+	CloudShadowLFFrame = GFrameCounter;
+	CloudShadowLFParams = FLinearColor(FMath::Clamp(Strength, 0.f, 1.f), (float)FMath::Clamp(CVarCloudsGroundShadowSamples.GetValueOnGameThread(), 1, 8),
+		FMath::Max(OpticalDepthScale, 0.f), 0.f);
+	CloudShadowLFFloor = FMath::Clamp(CVarCloudsGroundShadowFloor.GetValueOnGameThread(), 0.f, 1.f);
+	CloudShadowLFMID->SetVectorParameterValue(TEXT("CloudShadowLF"), CloudShadowLFParams);
+	CloudShadowLFMID->SetScalarParameterValue(TEXT("CloudShadowLFFloor"), CloudShadowLFFloor);
 	return CloudShadowLFMID;
 }
 
