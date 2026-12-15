@@ -26,7 +26,7 @@ namespace SlonkCloudCoverTestHelpers
 	}
 	/** The GPU's cover at a place for the detail's unit draw zD at a middling wind (CloudCover.ush's SlonkCoverAt, written
 	 *  out again), and the cloud map's field for it (SlonkCoverField). */
-	float GpuCover(float Masses, float Cells, float Type, float Storm, float Deck, float ZD, const SlonkWeather::FCoverCascade& C, float* OutField = nullptr)
+	float GpuCover(float Masses, float Cells, float Type, float Storm, float Deck, float ZD, const SlonkWeather::FCoverCascade& C, float* OutField = nullptr, float* OutRaw = nullptr)
 	{
 		const float Psi = FMath::Max(FMath::Max(FMath::SmoothStep(0.35f, 0.75f, Type), FMath::Clamp(Deck, 0.f, 1.f)), C.StormSheet * FMath::SmoothStep(0.1f, 0.6f, Storm));
 		const float Sig = FMath::Max(FMath::Lerp(C.HeapSpread, C.SheetSpread, Psi), 0.005f), KD = FMath::Lerp(C.HeapDetail, C.SheetDetail, Psi);
@@ -35,7 +35,10 @@ namespace SlonkCloudCoverTestHelpers
 		const float Dm = 0.6f * C.M1 + 0.4f * C.M2;
 		const float DRaw = Dm + C.DetailSpread * (1.f - 0.34f * 0.5f) * ZD;
 		const float S = Field0 + 3.15f * (Dm - 0.45f) + 3.15f * KD * (DRaw - Dm) - C.Bias;
-		const float Cv = FMath::Clamp((SlonkWeather::Phi(S / Sig) - 0.01f) / 0.98f, 0.f, 1.f);
+		const float Raw = FMath::Clamp((SlonkWeather::Phi(S / Sig) - 0.01f) / 0.98f, 0.f, 1.f);
+		// (A deck world's whole.)
+		const float Cv = FMath::Lerp(Raw, 1.f, FMath::SmoothStep(0.8f, 1.f, Deck));
+		if (OutRaw) { *OutRaw = Raw; }
 		if (OutField)
 		{
 			const float E = 0.5f - FMath::Sin(FMath::Asin(FMath::Clamp(1.f - 2.f * Cv, -1.f, 1.f)) / 3.f) + C.Kappa * FMath::Max(S - 2.326f * Sig, 0.f) / 0.21f;
@@ -201,6 +204,59 @@ bool FSlonkCloudCoverMeanTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestTrue(TEXT("the world keeps its mean cover, spread between clear and whole, its large gaps left clear"), bAll);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCloudCoverDeckTest, "Slonk.Clouds.Cover.Deck", SLONK_TEST_FLAGS)
+bool FSlonkCloudCoverDeckTest::RunTest(const FString& Parameters)
+{
+	// A deck world's deck (its style's deck 1: a Venus's, a hazy moon's) is whole wherever its map and its detail stand: at
+	// its coverages of 0.9 to 1, its bias set as a world's is, every texel and every draw of the detail from -4 to 4 of
+	// its spread whole as the GPU draws it, the CPU's mean whole and the cloud map's field past the shell's edge (0.64), over
+	// the map's masses, cells and types swept from 0 to 1 too. (Logged: the share its detail's dips cleared before, the
+	// holes to the ground from orbit.) A world without a deck (0.5) is as it was.
+	using namespace SlonkCloudCoverTestHelpers;
+	const int32 W = 256, H = 128;
+	TArray<FColor> Map;
+	CoverMapForTest(Map, W, H, FVector(5.3, 2.9, 8.1));
+	bool bWhole = true, bCpu = true, bField = true, bSweep = true, bOthers = true;
+	for (const float Cov : { 0.9f, 0.95f, 1.f })
+	{
+		SlonkWeather::FCoverCascade C;
+		C.bOn = true;
+		C.Coverage = Cov;
+		C.Bias = SlonkWeather::CoverBiasFor(Map, W, H, Cov, 1.f, C);
+		int32 N = 0, Cleared = 0;
+		for (int32 I = 0; I < Map.Num(); I += 7)
+		{
+			const FColor& P = Map[I];
+			const float M = P.R / 255.f, G = P.G / 255.f, Ty = P.B / 255.f, St = P.A / 255.f;
+			for (int32 Z = -4; Z <= 4; ++Z)
+			{
+				float Raw = 1.f;
+				bWhole &= GpuCover(M, G, Ty, St, 1.f, (float)Z, C, nullptr, &Raw) == 1.f;
+				++N; Cleared += Raw < 0.5f ? 1 : 0;
+			}
+			for (const float Wind : { 0.f, 0.5f, 1.f })
+			{
+				bCpu &= SlonkWeather::CloudCoverOf(M, G, Ty, St, 1.f, C, Wind) == 1.f;
+				bField &= SlonkWeather::CloudCoverFieldOf(M, G, Ty, St, 1.f, C, Wind) >= 0.64f;
+			}
+		}
+		for (int32 A = 0; A <= 10; ++A) { for (int32 B = 0; B <= 10; ++B) { for (const float Ty : { 0.f, 0.5f, 1.f })
+		{
+			bSweep &= GpuCover(A * 0.1f, B * 0.1f, Ty, 0.f, 1.f, -3.f, C) == 1.f && SlonkWeather::CloudCoverOf(A * 0.1f, B * 0.1f, Ty, 0.f, 1.f, C) == 1.f;
+			float Raw = 0.f;
+			const float Half = GpuCover(A * 0.1f, B * 0.1f, Ty, 0.f, 0.5f, -1.f, C, nullptr, &Raw);
+			bOthers &= Half == Raw;
+		} } }
+		AddInfo(FString::Printf(TEXT("coverage %.2f, the bias %.3f: %.2f%% of the deck's draws would have been under half cloud, holes to the ground"), Cov, C.Bias, 100.0 * Cleared / FMath::Max(N, 1)));
+	}
+	TestTrue(TEXT("a deck world's deck whole as the GPU draws it, every texel and every draw of its detail"), bWhole);
+	TestTrue(TEXT("its CPU mean whole"), bCpu);
+	TestTrue(TEXT("its cloud map's field past the shell's edge"), bField);
+	TestTrue(TEXT("whole over the map's masses, cells and types swept"), bSweep);
+	TestTrue(TEXT("a world without a deck as it was"), bOthers);
 	return true;
 }
 

@@ -1,0 +1,85 @@
+// Slonk - a deck world's face from orbit (slonk.Clouds.DeckFace): where its deck is darker or brighter, as Venus's is in
+// the ultraviolet, where an unknown absorber some 70 km up gives it its markings (up to some 30% at 365 nm; in visible
+// light it is near featureless, so the game shows its ultraviolet face in the deck's own colours): the low latitudes
+// darker, where convection mixes the absorber up; the mid-latitudes brighter, the brightest ring over the cold collar
+// about 75 degrees, the polar hood flat and bright; the dark sideways Y, an equatorial Kelvin wave lapping some 15% faster
+// than the deck (its 4-day mode) and a Rossby wave about 35 degrees some 12% slower (its 5-day mode), taking turns, their
+// arms bent back as the mid-latitudes lap faster; bright lace over the convection under the sun and after noon; streaks
+// spiralling poleward through the mid-latitudes. A Venus in cells (a faster day) is banded, its rising branches darker and
+// its sinking ones brighter; a hazy moon's one hemisphere brighter, a darker hood over its winter pole. Shared by the
+// cloud shell (tools/planet_materials/cloud_storms.py) and the clouds in depth (WorldClouds.ush), so a marking is the same
+// from either side of the hand-over; its CPU twin SlonkWeather::DeckFaceAt (change the two together).
+
+#pragma once
+
+// The deck's face at the cloud-frame direction n: (an albedo factor, rgb; how much of the shell's streaks to keep, a).
+// detail: the shell's streaks (0..1); ciDev: its long streaks' noise less its mean; Face (strength, cells a hemisphere,
+// the polar collar 0..1); Wave (the Kelvin wave's phase, the Rossby wave's, the Kelvin wave's share, radians and 0..1);
+// Mode (kind: 1 a Venus, +-2 a hazy moon, its sign its summer pole; the deck's sense round the pole, +-1); SunC the sun in
+// the cloud frame.
+float4 SlonkDeckFace(float3 n, float detail, float ciDev, float3 Face, float3 Wave, float3 Mode, float3 SunC)
+{
+	const float S = Face.x;
+	if (S <= 0.0)
+	{
+		return float4(1.0, 1.0, 1.0, 1.0);
+	}
+	const float z = clamp(n.z, -1.0, 1.0);
+	const float deg = degrees(asin(abs(z)));
+	const float lon = atan2(n.y, n.x);
+	const float sense = Mode.y < 0.0 ? -1.0 : 1.0;
+	// U: how much more of the absorber is here than the mean, -1..1 (positive darker).
+	float U = 0.0;
+	float keep = 1.0;
+	if (abs(Mode.x) > 1.5)
+	{
+		// A hazy moon: its summer hemisphere brighter, a darker hood over its winter pole; its seasons fading to nothing as
+		// the sun comes to its equator (at its equinox the hemispheres alike: by the sign alone they swapped in a frame).
+		const float summer = SunC.z < 0.0 ? -1.0 : 1.0;
+		const float season = smoothstep(0.0, 0.1, abs(SunC.z) / max(length(SunC), 1.0e-6));
+		const float lat = asin(z);
+		const float t = clamp(lat * summer / 0.4, -8.0, 8.0);
+		U = season * (-0.25 * (exp(t) - exp(-t)) / (exp(t) + exp(-t)) + 0.6 * smoothstep(50.0, 68.0, deg) * (z * summer < 0.0 ? 1.0 : 0.0));
+	}
+	else if (Face.y > 1.5)
+	{
+		// A Venus in cells: each rising branch darker, each sinking one brighter, from the equator's rising air to the pole's
+		// sinking (Face.y cells a hemisphere).
+		U = 0.4 * cos(deg / 90.0 * Face.y * 3.14159265);
+	}
+	else
+	{
+		// One cell, its deck superrotating: by latitude (the collar's ring SlonkDeckFrame's own Gaussian), the hood's
+		// streaks flattened.
+		U = 0.2 * (1.0 - smoothstep(30.0, 50.0, deg)) - 0.45 * smoothstep(42.0, 58.0, deg) * (1.0 - smoothstep(80.0, 86.0, deg))
+			- 0.5 * Face.z * exp(-pow((deg - 75.0) / 7.0, 2.0));
+		keep = 1.0 - 0.75 * smoothstep(58.0, 66.0, deg);
+		// The Y: the Kelvin wave's dark stem along the equator and its arms about 30 degrees, bent back the further from the
+		// equator (lead) as the mid-latitude deck laps faster, a lobe some 90 degrees of longitude wide, one phase speed at
+		// every latitude, so the deck streams through it; the Rossby wave's own lobes about 35 degrees as it takes its turn.
+		const float lead = sense * 1.3 * pow(clamp(deg / 45.0, 0.0, 1.4), 2.0);
+		const float stem = exp(-pow(deg / 20.0, 2.0)) * (pow(0.5 + 0.5 * cos(lon - Wave.x), 4.0) - 0.1875);
+		const float arms = exp(-pow((deg - 30.0) / 11.0, 2.0)) * (pow(0.5 + 0.5 * cos(lon - Wave.x - lead), 4.0) - 0.1875);
+		const float ross = exp(-pow((deg - 35.0) / 13.0, 2.0)) * (pow(0.5 + 0.5 * cos(lon - Wave.y - lead), 3.0) - 0.375);
+		U += 1.2 * stem + arms * (0.35 + 0.65 * Wave.z) + 0.6 * ross * (1.0 - Wave.z);
+		// Streaks spiralling poleward through the mid-latitudes (the shell's long streaks, which the one cell's flow
+		// already tilts poleward).
+		U += 2.5 * ciDev * smoothstep(32.0, 42.0, deg) * (1.0 - smoothstep(58.0, 64.0, deg));
+	}
+	if (abs(Mode.x) < 1.5)
+	{
+		// Bright lace over the convection under the sun, and after noon (the sun turned some 25 degrees downstream).
+		const float a = 0.44 * sense;
+		const float3 sd = float3(SunC.x * cos(a) - SunC.y * sin(a), SunC.x * sin(a) + SunC.y * cos(a), SunC.z);
+		const float mot = smoothstep(0.42, 0.9, dot(n, normalize(sd + 1.0e-6)));
+		U -= 0.4 * mot * (detail - 0.5);
+	}
+	U = clamp(U, -1.0, 1.0);
+	// The absorber takes the blue most (its own slope into the violet, made more of): dark markings tan on a cream deck,
+	// bright ones whiter; S the strength (0, the truthful visible-light deck, flat). Mostly by darkening, never past black:
+	// a deck drawn near white sits high on the tone curve's shoulder, where an 18% darkening moved it some 2% on the screen,
+	// so its equatorial band takes some 40% of its light and the Y's troughs some 60% (some 8% and 15% on the screen).
+	const float3 w = float3(0.75, 0.88, 1.0);
+	const float3 f = (1.0 + S * w * 0.12 * max(-U, 0.0)) / (1.0 + S * w * 2.0 * max(U, 0.0));
+	return float4(f, keep);
+}

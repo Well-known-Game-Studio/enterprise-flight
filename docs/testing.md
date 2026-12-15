@@ -629,6 +629,122 @@ degrees and a little faster about 45 (Venus's mid-latitude jet, 102 against 94 m
 The air under it keeps the cells' own wind, and a one-cell world under heaps keeps half its wind (some 21 m/s). Test: the
 Venus case in `Slonk.Weather.Moves`.
 
+**A deck seen from orbit.** A deck world's cover (its style's deck from 0.8 to 1: a Venus's, a hazy moon's) is whole as
+the cover's cascade draws it (`CloudCover.ush`'s `SlonkCoverAt` and its CPU twins): its bias, set by its mean, had left
+the detail's dips some 1% of the sky as sharp-edged brown holes to the ground, which a Venus's deck does not have. Its
+weaker streaks stay as thinner cloud. The shell over a whole deck is opaque from orbit (an Earth's lets some 15% of the
+ground through). Test: `Slonk.Clouds.Cover.Deck`. The shell's sphere (and the far ground's, the aurora's and the near
+ground's) has each normal along its vertex (`SlonkSetSphereNormals`): recomputed from the triangles, those along the
+box's twelve edges leaned into their own face, and the shell's terminator drew a line round the world at every edge,
+turning with the ground. Test: `Slonk.Planet.Mesh.SphereNormals`. The shell's lightning is drawn as the clouds in depth's
+is (`Flash.ush`, shared): each flash lights the cloud 60 km about it (`slonk.Clouds.FlashKm`; they were a 200 km cell and
+blinked for a frame), glows some half a second, never under a pixel and a half across from afar (its light spread over
+that), and only on the night side (`StormSun`, the sun in the shell's frame), as the clouds in depth's are too. A Venus's
+thunder flashes a hundredth as often, and from over its deck some 15% as brightly (its light out through the deck; a
+flash close by seen from under or in the deck is as bright as anywhere), so its night side shows a faint flash now and
+then, not some thirty bright discs at once. The shell's storms fade with the hand-over by the world's own full opacity
+(a deck's 1, an Earth's 0.85). Check: `spawnplanet venus 6052 day 48`, `zoom 4`, `jump 2.6 30 dusk`,
+`clock 1200`: no holes, no line on the disc, and at most a flash or two on the night side.
+
+**A deck's face.** A deck world's deck shows a face from orbit (`DeckFace.ush`'s `SlonkDeckFace`, shared by the shell
+and the clouds in depth, near the deck's top; its CPU twin `SlonkWeather::DeckFaceAt`, its parameters
+`SlonkWeather::DeckFaceParams`; `slonk.Clouds.DeckFace`, 1): Venus's ultraviolet face (an unknown absorber some 70 km up
+marks it by up to some 30% at 365 nm; in visible light it is near featureless, 0 here) in the deck's own colours, dark
+markings tan and bright ones whiter. A one-cell Venus: its low latitudes darker, where convection mixes the absorber up;
+its mid-latitudes brighter and the brightest ring over its cold collar about 75 degrees, the polar hood flat; the dark
+sideways Y, an equatorial Kelvin wave lapping 1.15 times as fast as the deck (Venus's 4-day mode) and a Rossby wave about
+35 degrees 0.88 times (its 5-day mode), taking turns over some three weeks, their arms bent back as the mid-latitudes lap
+faster; bright lace over the convection under the sun and after noon; streaks spiralling poleward through the
+mid-latitudes. A Venus in cells (a faster day) banded, its rising branches darker; a hazy moon's summer hemisphere
+brighter and a darker hood over its winter pole, its seasons fading to nothing at its equinox. Test:
+`Slonk.Weather.DeckFace` (the bands' contrast, the waves' speeds, the hood, a Venus in cells, a hazy moon and its
+equinox). From in or under the deck it is even, as Venus's is.
+
+**The terminator's colour.** A world's clouds toward its terminator are lit by the sunlight that has crossed the air
+and haze over their tops at the sun's slant (`Terminator.ush`'s `SlonkTerminatorT`, shared by the shell, through a node
+put where its lit term took the sky's light, and the clouds in depth, the engine's own transmittance to each sample taken
+back out; its CPU twin `SlonkWeather::TerminatorT`, its air `SlonkWeather::TerminatorAir`, `APlanetBody::GetTerminatorAir`;
+`slonk.Clouds.Terminator`, 1, and `slonk.Clouds.TermHaze`): the gas reddening as the fourth power of the wavelength, the
+haze's small droplets more gently, an Earth's ozone; relative to an overhead sun, so a world's cloud colour is its noon
+colour; the tops lit past the ground's terminator till the ground, or a deck's body under its top, shades them. An Earth's
+tops orange-red at the horizon (0.26, 0.20, 0.06 of noon's) and lit a little into the night; a Venus's a softer
+tan-orange (0.39, 0.29, 0.14: some 40 mbar of carbon dioxide and its upper haze over its tops at 70 km); a Mars's near
+grey, its dust taking the colours nearly alike, its twilight long; a hazy moon's red-brown; a lava world's deep red. The
+shell's fixed sunset tint is set to its own cloud colour while it is on (it had made the warm-sky worlds' terminators
+blue). Tests: `Slonk.Clouds.Terminator.Chapman` (the air mass along the ray), `.Shape` (noon kept, never brighter,
+dark past the floor's shadow, falling without a step), `.Colours`. Check: a world from 2.6 radii at dusk, with
+`slonk.Clouds.Terminator 0` and 1.
+
+**Lightning after the clouds are rebuilt.** The cloud renderer traces a quarter of the clouds' pixels and rebuilds the
+rest from the frames before, so a flash in the clouds in depth, which rises and fades within a few frames, showed the
+tracing pattern as a grid of dots and dashes (from orbit at night; with
+`r.VolumetricRenderTarget.MinimumDistanceKmToEnableReprojection 100000` it was smooth). The storms' flashes and the near
+flash are now drawn after the clouds are rebuilt (`M_PP_CloudFlash`, a post-process before depth of field ahead of the
+fog's; `WorldClouds.ush`'s `SlonkWorldFlashPP`; `slonk.Clouds.FlashPP`, 1, 0 the layer's own as before): along each
+pixel's ray through the layer from its base to the style's clouds' top, six stretches, each the cloud the cloud map has
+there giving out the flash map's light (read with a B-spline: its texels are several km from high up) and the near
+flash's, and hiding what lies past it, thinning toward the maps' edge as the layer does, the storms' flashes on the
+night side alone as the shell's; the layer's own flashes dark,
+the flash map drawn every frame. An opaque cloud glows at the shell's radiance (the engine had added the layer's
+emission once per multiple-scattering octave, some 4 to 10 times the shell's). Check: a night-side thunderstorm
+(`weather storms thunder`, `weather goto storm 300000 across night`, the camera turned down) frame by frame through a
+flash, with `slonk.Clouds.FlashPP` 0 and 1; from under the base, `weather flash 3 30 cloud`.
+
+**Under a deck.** The sky light's real-time capture is taken where the light stands, and the floating origin left it
+wherever the world was last shifted onto the ship: after a glide down from 120 km it saw the sky from over the deck, and
+the ground and the ship under the deck were near black under a bright base. It is kept on the view, within a km
+(`slonk.Sky.CaptureFollows`, 0 for the old way). Under a deck world's deck its deep air glows, lit by the deck's diffuse
+light (`Fog.ush`'s `SlonkDeckHaze` in the fog's pass, `SlonkFog::DeckAirLight` and `DeckSunShare`; `APlanetBody::GetDeckAir`):
+its optical depth a share (`slonk.Deck.AirTau`, 0.1) of a Venus's (some 8, 15 and 33 in red, green and blue from its ground
+up, as its 92 bars scatter), its light just under the base `slonk.Deck.HazeLight` (0.36) of an overhead sun's over the deck,
+by the sun's height as the deck's diffuse transmission is (0.35 of it at 60 degrees from the zenith, none at night but a
+trace of twilight), falling and reddening the deeper (on a Venus's ground some 0.16, 0.09 and 0.04 of it, at its own air).
+At 0.1 the ground is a darker limb under the bright base from just under the deck and comes out of the haze some 10 km
+up; at 1, Venus's own, it is hidden till the last km or so. From inside the deck's cloud the air is seen through its base as well, behind what
+of the deck lies under the camera (`APlanetBody::DeckOpticalDepthBelow`, the fog's `DeckBelowTau`: the haze laid over
+the share of the scene that cloud lets through, all of it at the base, as just under it, none some 6 optical depths up,
+a km or so into a Venus's lower cloud); it had gone the moment the camera crossed the base, and the ground under it came
+out crisp through the thin cloud there. (The fog's pass has the cloud's light and the ground's through it together, so it
+lays the haze over that share of both: for the first few hundred metres the ground's detail shows some twice as strongly
+as it should, though faint.) Not over a gap in the deck, nor over its top. The sky light dims and reddens with it as the camera goes
+down; under a whole deck its intensity is 1.2 (the capture sees the base now; 2 had been set against the stale one).
+Test: `Slonk.Weather.Fog.DeckAir`. Check: on that Venus, `terrain goto dir:<a place> 120000 across`, `terrain glide dir:<the same>
+41000 across 40`, then `terrain goto` lower (the haze, the base glowing over it, the ground coming out lower down). Inside
+the deck the ship's shadow on the clouds goes from 0.6 optical depths of deck over the camera (it had thrown a dark plume
+through the upper cloud), and back under 0.4. The far stars and worlds drawn as glow sprites (`M_StarGlow`, from
+`UDistantStarsComponent`, millions of km off) are fogged by the air and the clouds as the sky behind them is (the material's
+three translucency fog flags, as the aurora curtains'): they had shone through a Venus's deck by night as bright points
+with rays. Check: under that Venus's deck at night (a `terrain goto` where the sun is 8 or 20 degrees down) no point
+shows, and with `r.VolumetricCloud 0` the same place shows the far world again.
+
+**Inside a deck: the trace.** The cloud renderer marches each view ray in at most 96 samples times the layer's
+`ViewSampleCountScale` (the game's 0.6: 57), spread over the ray as far as it is traced; a ray shorter than
+`r.VolumetricCloud.DistanceToSampleMaxCount` (15 km) takes a whole number of them in proportion to its length. Inside a
+Venus's deck that drew two faults: going up through its 300 km of trace the samples were some 5 km apart, each many
+optical depths deep, so a band of sky some ten times too bright lay along where the view turned upward, its edge sharp;
+and down to the base, 1 to 6 km off, each ray took 6 to 20 of them, one more every 260 m of its length, which drew rings
+of about 1% about the nadir (a GPU dump, `DumpGPU`, showed both in the renderer's own trace, before anything of ours).
+Inside a deck world's whole deck the clouds are now traced only as far as can be seen through it
+(`APlanetBody::DeckSightKm`, `SlonkWeather::DeckSightKm`: `slonk.Clouds.DeckSightDepth` optical depths, 8, over the
+thinnest of the deck between its base and where the column over the camera has gathered that many: some 6.5 km from the
+lower cloud, 10 from the middle, 17 from the upper), and every ray takes the whole count (the game mode brings
+`DistanceToSampleMaxCount` to 0.05 km there, and back as it was outside), at `slonk.Clouds.DeckSamples` (0.3) of the 96,
+the sky light's capture of the clouds at the same share of its 80. At
+1336x752 from 49 km up the clouds cost 0.6 ms there against the old 0.2 (1.2 at 0.6 for no better look). The deck seen
+from inside is some 12% darker for it (the coarse steps had brightened it), and the ship, 500 m off in the lower cloud's
+3.5 optical depths a km, is veiled as it should be (the coarse trace had put the cloud's front behind it).
+Under the deck too: the clouds' layer starts at the deck's base, which is already some 1.2 optical depths a km, so every
+ray from below comes into it there, climbing, and the same sight holds from where it comes in (the base seen from below
+had been brightened the same way); so crossing the base changes nothing in a frame. It eases off where the sight is 20
+to 40 km, up in the thin upper cloud, where a cap no longer shortens the rays, and is off where the column over the
+camera is thinner than 8; and it comes in as the cover closes from 0.95 to whole, so a cover wavering about whole does
+not switch it in a frame. The renderer's count is put back as play ends too (it is the process's, and outlives a play
+session in the editor), and is changed at the priority it has. `slonk.Clouds.DeckSight 0` for the old way; `weather column` prints the
+sight. Test: `Slonk.Weather.DeckSight` (the sights, and rays at every degree round a Venus's curve from 49 km up, each
+falling out through the base or having gathered 8 optical depths within it, and from the ground under it, each from
+where it comes in). Check: on that Venus, `weather goto noon 49 0`,
+`camera orbit 0 -70 0.1`, with `slonk.Clouds.DeckSight` 1 and 0.
+
 **Holes in the ground.** `tools/perf/ground_holes.py` checks a capture's frames for holes in the land: frames where the sky
 shows through the ground for a frame or a few. Run it in Blender:
 `blender -b --python-exit-code 1 -P tools/perf/ground_holes.py -- <frames dir> <first> <last> <out.csv>`. The frames are

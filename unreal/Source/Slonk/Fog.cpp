@@ -82,6 +82,22 @@ SlonkFog::FDayAt SlonkFog::DayAt(const FVector& Up, const FVector& Sun, const FV
 	return D;
 }
 
+FLinearColor SlonkFog::DeckAirLight(const FDeckAir& Air, double HeightM)
+{
+	const double Sh = FMath::Max((double)Air.ScaleHeightM, 1.0);
+	const double Hb = FMath::Max((double)Air.BaseM, 0.0);
+	const double Under = 1.0 - FMath::Exp(-FMath::Clamp(HeightM, 0.0, Hb) / Sh), AtBase = 1.0 - FMath::Exp(-Hb / Sh);
+	const double Ag = 1.0 / 0.9;
+	const auto F = [&](float Tau) { const double B = 0.75 * FMath::Max((double)Tau, 0.0); return (float)((Ag + B * Under) / (Ag + B * AtBase)); };
+	return FLinearColor(F(Air.Tau.R), F(Air.Tau.G), F(Air.Tau.B), 1.f);
+}
+
+float SlonkFog::DeckSunShare(double Mu0)
+{
+	const double M = FMath::Max(Mu0, 0.0);
+	return (float)FMath::Max(M * (2.0 / 3.0 + M) / (5.0 / 3.0), 0.02 * FMath::SmoothStep(-0.15, 0.05, Mu0));
+}
+
 float SlonkFog::NightFog(const FDayAt& D)
 {
 	using namespace SlonkFogDetail;

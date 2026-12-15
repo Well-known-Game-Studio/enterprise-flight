@@ -309,4 +309,31 @@ bool FSlonkFogChanceTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkFogDeckAirTest, "Slonk.Weather.Fog.DeckAir", SLONK_TEST_FLAGS)
+bool FSlonkFogDeckAirTest::RunTest(const FString& Parameters)
+{
+	// A Venus's deep air under its deck (some 8, 15 and 33 optical depths in red, green and blue from its ground up, a
+	// scale height of 16 km, its deck's base at 48 km): the deck's light just under the base whole, falling the deeper and
+	// the bluer the more, on its ground some 0.16, 0.09 and 0.04 of it (Venera's dim orange). The deck's base lit by the
+	// sun's height as its diffuse transmission is: whole under an overhead sun, some 0.35 of it at 60 degrees from the
+	// zenith and 0.14 at 75, a trace of twilight just after sunset, none at night.
+	SlonkFog::FDeckAir Air;
+	Air.Tau = FLinearColor(8.f, 15.f, 33.f, 1.f);
+	Air.ScaleHeightM = 16000.f;
+	Air.BaseM = 48000.f;
+	const FLinearColor Base = SlonkFog::DeckAirLight(Air, 48000.0), Over = SlonkFog::DeckAirLight(Air, 60000.0);
+	const FLinearColor Mid = SlonkFog::DeckAirLight(Air, 20000.0), Ground = SlonkFog::DeckAirLight(Air, 0.0);
+	AddInfo(FString::Printf(TEXT("a Venus's deep air: the deck's light at 20 km (%.3f, %.3f, %.3f) of the base's, on the ground (%.3f, %.3f, %.3f)"),
+		Mid.R, Mid.G, Mid.B, Ground.R, Ground.G, Ground.B));
+	TestTrue(TEXT("whole at the base and over it"), FMath::IsNearlyEqual(Base.G, 1.f, 1.0e-4f) && FMath::IsNearlyEqual(Over.R, 1.f, 1.0e-4f));
+	TestTrue(TEXT("on the ground some 0.16, 0.09 and 0.04 of it"), FMath::IsNearlyEqual(Ground.R, 0.16f, 0.02f) && FMath::IsNearlyEqual(Ground.G, 0.09f, 0.015f) && FMath::IsNearlyEqual(Ground.B, 0.045f, 0.01f));
+	TestTrue(TEXT("falling the deeper, the bluer the more"), Mid.G < 1.f && Ground.G < Mid.G && Ground.B < Ground.G && Ground.G < Ground.R);
+	const float Noon = SlonkFog::DeckSunShare(1.0), At60 = SlonkFog::DeckSunShare(0.5), At75 = SlonkFog::DeckSunShare(FMath::Cos(FMath::DegreesToRadians(75.0)));
+	const float Dusk = SlonkFog::DeckSunShare(-0.05), Night = SlonkFog::DeckSunShare(-0.3);
+	AddInfo(FString::Printf(TEXT("the deck's base lit %.2f under an overhead sun, %.2f at 60 degrees from the zenith, %.2f at 75, %.3f just after sunset, %.3f at night"), Noon, At60, At75, Dusk, Night));
+	TestTrue(TEXT("the sun's height as its diffuse transmission is"), FMath::IsNearlyEqual(Noon, 1.f, 1.0e-4f) && FMath::IsNearlyEqual(At60, 0.35f, 0.01f) && FMath::IsNearlyEqual(At75, 0.14f, 0.01f));
+	TestTrue(TEXT("a trace of twilight, none at night"), Dusk > 0.f && Dusk < 0.02f && Night == 0.f);
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

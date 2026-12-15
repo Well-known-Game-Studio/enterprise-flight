@@ -14,6 +14,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "PlanetBody.h"
+#include "Fog.h"
 #include "Nebula.h"
 #include "SpaceTraffic.h"
 #include "StarBody.h"
@@ -31,6 +32,13 @@ static TAutoConsoleVariable<float> CVarGiantDeckFadeKm(TEXT("slonk.Giant.DeckFad
 // high up.
 static TAutoConsoleVariable<float> CVarCloudsRangeKm(TEXT("slonk.Clouds.RangeKm"), 2500.f,
 	TEXT("How high over a world its clouds in depth (slonk.Clouds.Ours) are drawn at full density, km (the engine's layer starts at VolumetricCloudRangeKm)"));
+static TAutoConsoleVariable<int32> CVarSkyCaptureFollows(TEXT("slonk.Sky.CaptureFollows"), 1,
+	TEXT("Keep the sky light (its real-time capture is taken where it stands) on the view, within a km: 0 leaves it where the world was last shifted onto the ship, as before, which under a deck lit the ground near black"));
+// Inside a deck world's deck every ray takes the renderer's whole count of samples (APlanetBody::DeckSightKm): the
+// layer's share of its 96 there, against 0.6 elsewhere in the air (and the sky light's capture of the clouds the same
+// share of its own).
+static TAutoConsoleVariable<float> CVarCloudsDeckSamples(TEXT("slonk.Clouds.DeckSamples"), 0.3f,
+	TEXT("Inside a deck world's deck, the cloud layer's ViewSampleCountScale (of the renderer's 96 samples a ray, every ray taking them all there)"));
 static TAutoConsoleVariable<float> CVarCloudsLightScale(TEXT("slonk.Clouds.LightScale"), 1.93f,
 	TEXT("How much brighter the sun lights a world's clouds in depth than the engine's scattering has it (the light's cloud scattered luminance scale while they are drawn: its multiple scattering is an approximation, and the shell they hand over to is lit brighter)"));
 static TAutoConsoleVariable<float> CVarCloudsShadowKmPerKm(TEXT("slonk.Clouds.ShadowKmPerKm"), 5.f,
@@ -391,6 +399,18 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 	// The real-time sky capture only has a sky to capture while an atmosphere is active; without one the
 	// renderer warns on screen and the capture is black anyway.
 	SetSkyCaptureActive(AtmospherePlanet != nullptr);
+	// The sky light's real-time capture is taken where the light stands (its component's place), not at the camera: left
+	// behind by the floating origin (which skips it), it saw the sky from wherever the world was last shifted onto the
+	// ship, and from over a deck it lit the ground and the ship under the deck near black (a ship gliding down from 120 km
+	// to 41 km under a Venus's deck), as a capture under a clear sky taken high up lights the ground too dimly. Kept on
+	// the view, within a kilometre.
+	if (CVarSkyCaptureFollows.GetValueOnGameThread() != 0)
+	{
+		for (TActorIterator<ASkyLight> It(World); It; ++It)
+		{
+			if (FVector::DistSquared(It->GetActorLocation(), ViewLoc) > FMath::Square(1.0e5)) { It->SetActorLocation(ViewLoc); }
+		}
+	}
 	// Worlds seen through this sky composite like the sky itself (see APlanetBody::SetSkyBehind): any other world
 	// further off than the atmosphere's planet, so a moon in front of it keeps its own light.
 	{
@@ -403,6 +423,7 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 	}
 	if (!AtmospherePlanet)
 	{
+		ApplyDeckSightCount(0.f);
 		if (SkyAtmosphere && SkyAtmosphere->IsVisible())
 		{
 			SkyAtmosphere->SetVisibility(false);
@@ -413,12 +434,14 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 		}
 		return;
 	}
-	// Deep in a deck world's deck (the sun's shadows off the clouds, in the lights below, this frame): from 1.5 optical
-	// depths of it over the camera, where some four fifths of the light is scattered, and back out under 1, so it does not
-	// flicker as the ship climbs through it.
+	// In a deck world's deck (the sun's shadows off the clouds, in the lights below, this frame): from 0.6 optical depths
+	// of it over the camera, and back out under 0.4, so it does not flicker as the ship climbs through it. (The engine
+	// darkens every order of the clouds' scattered light by the ship's sharp shadow, so in the deck's upper cloud, under
+	// about one optical depth, the ship still threw a dark plume kilometres long; over the deck, in its haze, its shadow
+	// still falls on the deck's top.)
 	{
 		const float DeckOver = AtmospherePlanet->DeckOpticalDepthAbove(ViewLoc);
-		bSunHiddenInDeck = bSunHiddenInDeck ? DeckOver > 1.f : DeckOver > 1.5f;
+		bSunHiddenInDeck = bSunHiddenInDeck ? DeckOver > 0.4f : DeckOver > 0.6f;
 	}
 
 	if (!AtmosphereHolder)
@@ -640,7 +663,18 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 	// as the world's sky is a deck (Venus, a hazy moon); broken and scattered skies, the ocean worlds' marine layer
 	// among them, keep the clear sky's, the sun coming through their gaps.
 	const float Overcast = S.bClouds ? FMath::SmoothStep(0.6f, 1.f, S.CloudDeck) * FMath::SmoothStep(0.6f, 0.9f, S.CloudCoverage) : 0.f;
-	ApplySkyLightIntensity(FMath::Lerp(SkyLightIntensityNearPlanet, SkyLightIntensityOvercast, Overcast) * FMath::Lerp(1.f, 0.04f, Blend));
+	// Deep under a deck world's deck its air keeps the light from the ground as it falls through it, the red most
+	// (SlonkFog::DeckAirLight, the deep air's own: a Venus's ground lit some 0.16, 0.09 and 0.04 as brightly as the air
+	// just under its base, in red, green and blue): the sky light dimmed and reddened as the camera goes down.
+	FLinearColor Deep = FLinearColor::White;
+	{
+		SlonkFog::FDeckAir Air;
+		AtmospherePlanet->GetDeckAir(Air);
+		if (Air.IsOn()) { Deep = SlonkFog::DeckAirLight(Air, AltitudeKm * 1000.0); }
+	}
+	const float DeepMax = FMath::Max3(Deep.R, Deep.G, Deep.B);
+	ApplySkyLightIntensity(FMath::Lerp(SkyLightIntensityNearPlanet, SkyLightIntensityOvercast, Overcast) * FMath::Lerp(1.f, 0.04f, Blend) * DeepMax);
+	ApplySkyLightColor(DeepMax > 1.0e-4f ? FLinearColor(Deep.R / DeepMax, Deep.G / DeepMax, Deep.B / DeepMax, 1.f) : FLinearColor::White);
 	// Daylight: inside the atmosphere with the sun up, the sky outshines the star field, so hide it (the
 	// sprites are sized for space and would burn through the blue).
 	if (APawn* ViewPawn = UGameplayStatics::GetPlayerPawn(this, 0))
@@ -698,7 +732,7 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 		{
 			VolumetricCloud->SetVisibility(bVolumetric);
 		}
-		if (!bVolumetric) { AtmospherePlanet->SetLayerReachKm(1.0e9f); }
+		if (!bVolumetric) { AtmospherePlanet->SetLayerReachKm(1.0e9f); ApplyDeckSightCount(0.f); }
 		AtmospherePlanet->SetCloudShellFade(Shell);
 		// A giant wearing its face draws its decks inside with a material of its own (M_GiantDecks, its parameters set
 		// by the planet each frame), laid out as the face is, in place of the engine's.
@@ -792,8 +826,17 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			// How far a view ray is marched inside the layer: a giant's deck is seen at grazing angles for hundreds of km
 			// before the horizon, and its decks of our own out to where they thin out to the face from over them
 			// (APlanetBody::GiantDeckTraceKm; their density fades short of it).
-			const float WantTrace = Decks ? AtmospherePlanet->GiantDeckTraceKm(AltitudeKm) : WorldClouds ? AtmospherePlanet->WorldCloudTraceKm(AltitudeKm)
+			float WantTrace = Decks ? AtmospherePlanet->GiantDeckTraceKm(AltitudeKm) : WorldClouds ? AtmospherePlanet->WorldCloudTraceKm(AltitudeKm)
 				: AtmospherePlanet->IsGiant() ? 400.f : 150.f;
+			// Inside a deck world's deck, only as far as can be seen through it (APlanetBody::DeckSightKm: from its lower
+			// cloud some 6 km), and every ray given the whole count of samples: the renderer spreads its 57 over each ray as
+			// traced, so going up through 300 km of it they were km apart, each many optical depths deep, and the sky some
+			// ten times too bright where the view turned upward; and below 15 km of ray it takes a whole number of them in
+			// proportion, one more every 260 m of the ray's length, which drew rings of 1% about the nadir.
+			float DeckInside = 0.f;
+			const float SightKm = WorldClouds ? AtmospherePlanet->DeckSightKm(ViewLoc, &DeckInside) : 0.f;
+			if (SightKm > 0.f) { WantTrace = FMath::Lerp(WantTrace, FMath::Min(WantTrace, FMath::Max(SightKm, 1.f)), DeckInside); }
+			ApplyDeckSightCount(DeckInside);
 			if (CloudTraceSet < 0.f || FMath::Abs(WantTrace - CloudTraceSet) > 0.05f * CloudTraceSet)
 			{
 				CloudTraceSet = WantTrace;
@@ -828,11 +871,22 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			// 0.6 inside the atmosphere, 0.3 from 300 km up: measured at 300 km the layer went from 10 ms to under 1 at
 			// 720p with no visible change, and from 900 km it is 3 ms either way.
 			const float High = FMath::Clamp((float)((BestRadii - 1.0) * RadiusKm / 300.0), 0.f, 1.f);
-			const float Samples = FMath::Lerp(0.6f, 0.3f, High);
+			// (Inside a deck world's deck, where every ray takes them all, slonk.Clouds.DeckSamples: at 0.3 its 28 samples
+			// a ray cost 0.4 ms over the old 0.2 at 1336x752 from 49 km up in a Venus's, and at 0.6 1 ms, for no ring or band
+			// either way; the sky light's capture of the clouds, at the engine's 80 a ray, by the same share, or it cost
+			// 1.6 ms a capture there over 0.25.)
+			const float DeckSamples = FMath::Max(CVarCloudsDeckSamples.GetValueOnGameThread(), 0.05f);
+			const float Samples = FMath::Lerp(FMath::Lerp(0.6f, 0.3f, High), DeckSamples, DeckInside);
 			if (!FMath::IsNearlyEqual(Samples, CloudViewSamples, 0.02f))
 			{
 				CloudViewSamples = Samples;
 				VolumetricCloud->SetViewSampleCountScale(Samples);
+			}
+			const float CaptureSamples = FMath::Lerp(1.f, FMath::Min(DeckSamples / 0.6f, 1.f), DeckInside);
+			if (!FMath::IsNearlyEqual(CaptureSamples, CloudCaptureSamples, 0.02f))
+			{
+				CloudCaptureSamples = CaptureSamples;
+				VolumetricCloud->SetReflectionViewSampleCountScale(CaptureSamples);
 			}
 		}
 		if (bVolumetric && (CloudStyledPlanet.Get() != AtmospherePlanet || CloudStyledOurs.Get() != Ours))
@@ -906,6 +960,48 @@ void ASlonkGameMode::ApplySkyLightIntensity(float Intensity)
 			}
 		}
 	}
+}
+
+void ASlonkGameMode::ApplySkyLightColor(const FLinearColor& Color)
+{
+	const FColor Want = Color.ToFColor(true);
+	for (TActorIterator<ASkyLight> It(GetWorld()); It; ++It)
+	{
+		if (USkyLightComponent* Sky = It->GetLightComponent())
+		{
+			if (Sky->LightColor != Want) { Sky->SetLightColor(Color); }
+		}
+	}
+}
+
+// The count's own value while a deck holds it (negative while none does): the process's, as the variable is, so a play
+// session ended in a deck and the next begun in one do not take the held value for its own.
+static float GDeckSightSavedKm = -1.f;
+
+void ASlonkGameMode::ApplyDeckSightCount(float Inside)
+{
+	static IConsoleVariable* Count = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.DistanceToSampleMaxCount"));
+	if (!Count) { return; }
+	// (Set from the console, or anything else that outranks the game's code, it is left as set.)
+	if ((uint32)(Count->GetFlags() & ECVF_SetByMask) > (uint32)ECVF_SetByCode) { GDeckSightSavedKm = -1.f; return; }
+	// (At the priority it has, so it is not raised over what the scalability settings or a device profile may set later.)
+	if (Inside <= 0.001f)
+	{
+		// Out of the deck: as it was.
+		if (GDeckSightSavedKm >= 0.f) { Count->SetWithCurrentPriority(GDeckSightSavedKm); GDeckSightSavedKm = -1.f; }
+		return;
+	}
+	if (GDeckSightSavedKm < 0.f) { GDeckSightSavedKm = Count->GetFloat(); }
+	// (The renderer takes it in km and holds it to a centimetre at least: 0.05 km gives every ray from 50 m long its whole
+	// count, and nothing in a deck is seen along a shorter one.)
+	const float Want = FMath::Lerp(GDeckSightSavedKm, 0.05f, FMath::Clamp(Inside, 0.f, 1.f));
+	if (!FMath::IsNearlyEqual(Count->GetFloat(), Want, 0.01f * FMath::Max(Want, 0.05f))) { Count->SetWithCurrentPriority(Want); }
+}
+
+void ASlonkGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	ApplyDeckSightCount(0.f);
+	Super::EndPlay(EndPlayReason);
 }
 
 void ASlonkGameMode::SetSkyCaptureActive(bool bActive)

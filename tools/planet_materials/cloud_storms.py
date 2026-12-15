@@ -4,9 +4,10 @@ of its kind; PlanetWeather.cpp) and draws them over the shell's own clouds, over
   - the clouds tinted where the storm is (StormTint: dust the land's colour, ash near black) and the ground hidden
     under it as far as StormCover says (dust and ash: most of it);
   - an ion storm's own glow (StormGlow, bright against the night side), shimmering slowly;
-  - lightning: storm cells LightningScale to a radius (about 200 km across), each flashing at its own times
-    (LightningRate a second, a double stroke), lit LightningColor x LightningBrightness, where the storm is, more cells
-    the stronger it is.
+  - lightning: storm cells LightningScale to a radius (about 200 km apart), each flashing at its own times
+    (LightningRate a second, a glow of half a second and a second stroke: Flash.ush, as the clouds in depth draw them),
+    lighting the cloud LightningSize about it (60 km, in the planet's radii), lit LightningColor x LightningBrightness,
+    where the storm is, more cells the stronger it is; on the night side alone (StormSun, the sun in the shell's frame).
 
 The weather moves (PlanetWeather.h): the map is made again every so often for the game's time then, and between its
 makings it is carried on round each latitude by the drift (WeatherDrift, a column of the drift by latitude, sixteen
@@ -42,9 +43,21 @@ PINS = [("Base", "float3"), ("Op", "float"), ("A", "float"), ("WS", "float"), ("
         ("Prev", "Texture2D"), ("FlowPrev", "Texture2D"), ("DriftT", "Texture2D"), ("AdvPrev", "float"), ("Blend", "float"),
         ("DAdv", "float3"), ("DSeed0", "float3"), ("DSeed1", "float3"),
         ("Ground", "Texture2D"), ("GroundPrev", "Texture2D"), ("Adv", "float"), ("GroundOn", "float"), ("OpScale", "float"),
-        ("CoverA", "float3"), ("CoverBias", "float3"), ("CoverShareH", "float3"), ("CoverShareS", "float3"), ("CoverDetail", "float3")]
-# The node includes the cover's cascade (unreal/Shaders/CloudCover.ush: SlonkCoverAt), shared with the clouds in depth.
-INCLUDES = ["/Slonk/CloudCover.ush"]
+        ("CoverA", "float3"), ("CoverBias", "float3"), ("CoverShareH", "float3"), ("CoverShareS", "float3"), ("CoverDetail", "float3"),
+        ("LSize", "float"), ("SunL", "float3"), ("DFace", "float3"), ("DWave", "float3"), ("DMode", "float3"), ("FullOp", "float")]
+# The node includes the cover's cascade (unreal/Shaders/CloudCover.ush: SlonkCoverAt), the flashes (Flash.ush:
+# SlonkVolumeFlash) and a deck world's face (DeckFace.ush: SlonkDeckFace), shared with the clouds in depth.
+INCLUDES = ["/Slonk/CloudCover.ush", "/Slonk/Flash.ush", "/Slonk/DeckFace.ush"]
+
+# The terminator's colour (unreal/Shaders/Terminator.ush, shared with the clouds in depth): a node of its own put where the
+# hand-built graph scales the shell's lit term by the sky's light (the Lerp on SkyLit, read by the lit term's multiply),
+# taking that ratio (Ratio) and the hand-built terminator's sun cosine (Mu, the SmoothStep on TerminatorStart's value):
+# the sunlight reaching the tops through the air and haze over them at the sun's slant where TermOn, the ratio as it was
+# where not. (The fixed sunset tint, CloudSunsetColor, is set to the cloud's own colour from C++ while it is on.)
+TERM_DESC = "SlonkTerminator"
+TERM_PINS = [("Ratio", "float3"), ("Mu", "float"), ("TermTau", "float3"), ("TermH", "float3"), ("TermR", "float3"), ("TermO3", "float3"), ("TermOn", "float")]
+TERM_CODE = "return lerp(Ratio, SlonkTerminatorT(TermR.x, Mu, TermTau, TermH, TermR, TermO3), saturate(TermOn));"
+TERM_INCLUDES = ["/Slonk/Terminator.ush"]
 
 # The WeatherUV node's code (its inputs D, Drift, Adv): the map's UV at a direction, carried back along its latitude
 # by the drift there for Adv radians of the wind's travel (what is here now was there when the map was made).
@@ -178,41 +191,40 @@ else
 }
 float cir = saturate(Flow.a * smoothstep(0.42, 0.62, ci) * 0.55) * CirrusOn;
 float fsIn = saturate(FS);
-// (OpScale: up to 1 / 0.85 as a world's own clouds in depth take over, which are opaque where the shell is at its
+// (OpScale: up to 1 / its full opacity as a world's own clouds in depth take over, which are opaque where the shell is at its
 // fullest: so the shell beyond them is too, and nothing brightens across the hand-over.)
 Op = lerp(Op, saturate(saturate(max(cloudF, cir)) * OpBase * OpScale), fsIn);
-Base *= lerp(1.0, 0.8 + 0.25 * detail + 0.15 * cir, fsIn);
+// A deck world's face from orbit (DeckFace.ush: where its deck is darker or brighter, as Venus's is in the ultraviolet),
+// the streaks flattened under its polar hood; 1 on any other world.
+float4 face = SlonkDeckFace(n, detail, ci - mc, DFace, DWave, DMode, SunL);
+Base *= lerp(1.0, (lerp(0.925, 0.8 + 0.25 * detail, face.a) + 0.15 * cir) * face.rgb, fsIn);
 // The storm here (the map's alpha), faded in with the map; how much of the shell shows: its fade with the volumetric
 // layer close in (1 at full: CloudOpacity is that times the shell's own opacity, which is less on a giant), or beyond the
 // layer's reach, where the shell's clouds are drawn whatever the height (OpBase, at most 0.85): the storms with them.
 float s = saturate(A) * WS;
-float fade = max(saturate(ShellFade), saturate(OpBase / 0.85));
+float fade = max(saturate(ShellFade), saturate(OpBase / max(FullOp, 0.01)));
 // The clouds tinted wherever the storm is (fully from a sixth of it, so its thin edges are not a paler rim), and the
 // ground hidden under it as far as the storm covers.
 float3 col = lerp(Base, Base * Tint, saturate(s * 6.0));
 float op = max(Op, s * Cover * fade);
-// Lightning: storm cells on a lattice LScale to the radius, each at a jittered point, flashing at its own rate and
-// phase (a stroke and a second one just after); a cell flashes only where the storm is stronger than its own draw.
+// Lightning: storm cells on a lattice LScale to the radius, each flashing at its jittered point on its own clock as the
+// clouds in depth's do (Flash.ush: a glow of some half a second and a second stroke after it), lighting the cloud within
+// LSize of it (60 km on any world, slonk.Clouds.FlashKm, the clouds in depth's own: they were a cell, 200 km, across,
+// and blinked for a frame), where the storm beats the cell's own draw; never under a pixel and a half across, a far one's
+// light spread over that (a spark from afar, not a bright disc); on the night side alone (by day the sunlit cloud
+// outshines it, and it had drawn bright flecks along the terminator).
 float3 p = normalize(Dir) * LScale;
-float3 c0 = floor(p) - 1.0;
+float pxR = 0.0;
+#if PIXELSHADER
+pxR = length(fwidth(n));
+#endif
+float fsz = max(LSize, 1.5 * pxR);
+float night = 1.0 - smoothstep(-0.1, 0.1, dot(n, normalize(SunL)));
 float flash = 0.0;
-// The 27 cells about this one: every jittered point within a cell's width of here is among them, and each flash's
-// light falls to nothing within a cell's width, so no seam shows between cells.
-[loop] for (int i = 0; i < 27; i++)
+[branch] if (night > 0.0 && LRate > 0.0 && s > 0.0)
 {
-    float3 c = c0 + float3(i % 3, (i / 3) % 3, i / 9);
-    uint h = ((uint)(int)c.x * 73856093u) ^ ((uint)(int)c.y * 19349663u) ^ ((uint)(int)c.z * 83492791u);
-    h = (h ^ (h >> 13)) * 0x5bd1e995u; h ^= h >> 15;
-    float3 r = float3(h & 1023u, (h >> 10) & 1023u, (h >> 20) & 1023u) / 1023.0;
-    uint h2 = h * 2654435761u + 0x9E3779B9u; h2 ^= h2 >> 16; h2 *= 0x85EBCA6Bu; h2 ^= h2 >> 13;
-    float u1 = (float)(h2 & 0xffffu) / 65535.0;
-    float u2 = (float)(h2 >> 16) / 65535.0;
-    float d = length(p - (c + r));
-    float ft = frac(T * LRate * (0.4 + u2) + u2 * 7.31);
-    float on = (ft < 0.05 ? (0.55 + 0.45 * sin(ft * 900.0)) : 0.0) + (abs(ft - 0.08) < 0.015 ? 0.6 : 0.0);
-    // The stroke lit through the cloud, and a soft halo of the cloud about it, both gone by a cell's width.
-    float core = saturate(1.0 - d * d * 4.0); float halo = saturate(1.0 - d * d);
-    flash = max(flash, on * (core * core + 0.8 * halo * halo * halo) * step(u1, s));
+    float spread = LSize / max(fsz, 1.0e-6);
+    flash = SlonkVolumeFlash(n, T, LRate, LScale, fsz, s) * spread * spread * night;
 }
 // An ion storm's glow of its own, drawn into wavering streaks that drift and shimmer across it.
 float wav = sin(dot(p, float3(0.81, 0.12, 0.57)) * 0.9 + T * 0.13) * 2.0;
@@ -239,7 +251,12 @@ PARAMS = [  # (name, kind, default)
     ("DetailAdvect", "vec", (0.0, 0.0, 0.0)), ("DetailSeed0", "vec", (0.0, 0.0, 0.0)), ("DetailSeed1", "vec", (0.0, 0.0, 0.0)),
     ("WeatherGroundOn", "scalar", 0.0), ("ShellOpacityScale", "scalar", 1.0),
     ("CoverA", "vec", (0.0, 1.0, 1.0)), ("CoverBias", "vec", (0.535, 0.5, 1.0)), ("CoverShareH", "vec", (0.12, 1.0, 0.0)),
-    ("CoverShareS", "vec", (0.05, 1.0, 0.0)), ("CoverDetail", "vec", (0.535, 0.451, 0.088))]
+    ("CoverShareS", "vec", (0.05, 1.0, 0.0)), ("CoverDetail", "vec", (0.535, 0.451, 0.088)),
+    ("LightningSize", "scalar", 0.01), ("StormSun", "vec", (1.0, 0.0, 0.0)),
+    ("DeckFace", "vec", (0.0, 1.0, 0.0)), ("DeckWave", "vec", (0.0, 0.0, 1.0)), ("DeckMode", "vec", (1.0, 1.0, 0.0)),
+    ("ShellFullOpacity", "scalar", 0.85),
+    ("TermTau", "vec", (0.0, 0.0, 0.0)), ("TermH", "vec", (8.5, 5.0, 0.0047)), ("TermR", "vec", (6380.0, 6371.0, 0.0)),
+    ("TermO3", "vec", (0.0, 0.0, 0.0)), ("TermOn", "scalar", 0.0)]
 # Texture objects of the maps, each with the WeatherMap sampler's default texture and sampler type.
 TEXOBJ = ["WeatherMapPrev", "WeatherFlowPrev", "WeatherDrift", "WeatherGround", "WeatherGroundPrev"]
 # The detail's volume: the engine's own cloud noise (Perlin-Worley, tiling).
@@ -256,6 +273,10 @@ PINS = %(pins)r
 CODE = %(code)r
 PARAMS = %(params)r
 INCLUDES = %(includes)r
+TERM_DESC = %(term_desc)r
+TERM_PINS = %(term_pins)r
+TERM_CODE = %(term_code)r
+TERM_INCLUDES = %(term_includes)r
 VOLUME = %(volume)r
 TEXOBJ = %(texobj)r
 UV_CODE = %(uvcode)r
@@ -317,11 +338,41 @@ def run():
         base, baseo = ins["Base"]
         opac, opaco = ins["Op"]
         log.append("storm node found: rebuilding it")
+    # The terminator node's place (TERM_DESC): its sky-light ratio, its sun cosine and what reads it, from the node itself
+    # where this script put one before, else from the hand-built graph (the Lerp on SkyLit, read once; the SmoothStep on
+    # TerminatorStart's value).
+    def param_named(src, name):
+        if src is None: return False
+        e3 = info.get(src[0]["refPath"])
+        return e3 is not None and e3[1] == "MaterialExpressionScalarParameter" and g(e3[2], "ParameterName") == name
+    def readers_of(ref):
+        out = []
+        for e2 in T(MT + "get_expressions", {"material_or_function": MAT}):
+            for pin, src in inputs(e2).items():
+                if src[0]["refPath"] == ref: out.append((e2, pin))
+        return out
+    term_ratio = term_mu = term_reader = None
+    for ref, (e, cls, p) in info.items():
+        if cls == "MaterialExpressionCustom" and g(p, "Description") == TERM_DESC:
+            ins = inputs(e)
+            term_ratio, term_mu = ins.get("Ratio"), ins.get("Mu")
+            rd = readers_of(ref)
+            term_reader = rd[0] if len(rd) == 1 else None
+    if term_ratio is None:
+        for ref, (e, cls, p) in info.items():
+            if cls == "MaterialExpressionLinearInterpolate" and param_named(inputs(e).get("Alpha"), "SkyLit"):
+                term_ratio = (e, "")
+                rd = readers_of(ref)
+                term_reader = rd[0] if len(rd) == 1 else None
+            if cls == "MaterialExpressionSmoothStep" and param_named(inputs(e).get("Min"), "TerminatorStart"):
+                term_mu = inputs(e).get("Value")
+    if term_ratio is None or term_mu is None or term_reader is None:
+        return {"error": "could not find the terminator's place (the Lerp on SkyLit read once, the SmoothStep on TerminatorStart)", "log": log}
     # Take out what this script added before: the storm node, its parameters, its texture sample and time.
     removed = 0
     for ref, (e, cls, p) in info.items():
         tex = g(p, "Texture")
-        mine = (cls == "MaterialExpressionCustom" and g(p, "Description") == DESC) or \
+        mine = (cls == "MaterialExpressionCustom" and g(p, "Description") in (DESC, TERM_DESC)) or \
                (cls in ("MaterialExpressionScalarParameter", "MaterialExpressionVectorParameter") and g(p, "ParameterName") in OURS) or \
                (cls == "MaterialExpressionTextureSampleParameter2D" and g(p, "ParameterName") in ("WeatherFlow", "WeatherDebug")) or \
                (cls == "MaterialExpressionTextureObjectParameter" and g(p, "ParameterName") in TEXOBJ) or \
@@ -429,9 +480,22 @@ def run():
              "Ground": (pnodes["WeatherGround"], ""), "GroundPrev": (pnodes["WeatherGroundPrev"], ""), "Adv": (pnodes["WeatherAdvect"], ""),
              "GroundOn": (pnodes["WeatherGroundOn"], ""), "OpScale": (pnodes["ShellOpacityScale"], ""),
              "CoverA": (pnodes["CoverA"], ""), "CoverBias": (pnodes["CoverBias"], ""), "CoverShareH": (pnodes["CoverShareH"], ""),
-             "CoverShareS": (pnodes["CoverShareS"], ""), "CoverDetail": (pnodes["CoverDetail"], "")}
+             "CoverShareS": (pnodes["CoverShareS"], ""), "CoverDetail": (pnodes["CoverDetail"], ""),
+             "LSize": (pnodes["LightningSize"], ""), "SunL": (pnodes["StormSun"], ""),
+             "DFace": (pnodes["DeckFace"], ""), "DWave": (pnodes["DeckWave"], ""), "DMode": (pnodes["DeckMode"], ""),
+             "FullOp": (pnodes["ShellFullOpacity"], "")}
     for pin, src in wires.items():
         conn(src[0], src[1], cu, pin)
+    tn = add("MaterialExpressionCustom", -1200, 3400)
+    setp(tn, {"Inputs": [el("None") for _ in TERM_PINS]})
+    setp(tn, {"Inputs": [el(n) for n, t in TERM_PINS], "Code": TERM_CODE, "OutputType": "CMOT_Float3", "Description": TERM_DESC,
+              "IncludeFilePaths": TERM_INCLUDES})
+    conn(term_ratio[0], term_ratio[1], tn, "Ratio")
+    conn(term_mu[0], term_mu[1], tn, "Mu")
+    for pin in ("TermTau", "TermH", "TermR", "TermO3", "TermOn"):
+        conn(pnodes[pin], "", tn, pin)
+    conn(tn, "", term_reader[0], term_reader[1])
+    log.append("the terminator node in the lit term's %%s" %% term_reader[1])
     T(MT + "connect_to_output", {"expression": cu, "output_name": "", "material_property": "MP_EmissiveColor"})
     T(MT + "connect_to_output", {"expression": cu, "output_name": "OutOpacity", "material_property": "MP_Opacity"})
     T(MT + "recompile", {"material_or_function": MAT})
@@ -456,7 +520,8 @@ def hlsl(path):
 
 def build():
     import mcp
-    script = SCRIPT % {"name": NAME, "desc": DESC, "pins": PINS, "code": CODE, "params": PARAMS, "volume": DETAIL_VOLUME, "texobj": TEXOBJ, "uvcode": UV_CODE, "includes": INCLUDES}
+    script = SCRIPT % {"name": NAME, "desc": DESC, "pins": PINS, "code": CODE, "params": PARAMS, "volume": DETAIL_VOLUME, "texobj": TEXOBJ, "uvcode": UV_CODE, "includes": INCLUDES,
+              "term_desc": TERM_DESC, "term_pins": TERM_PINS, "term_code": TERM_CODE, "term_includes": TERM_INCLUDES}
     r = mcp.tool("editor_toolset.toolsets.programmatic.ProgrammaticToolset", "execute_tool_script", {"script": script})
     print(json.dumps(r, default=str)[:3000])
 

@@ -22,6 +22,7 @@ public:
 
 	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaTime) override;
 
 	/**
@@ -77,11 +78,13 @@ public:
 	float SkyLightIntensityNearPlanet = 0.5f;
 
 	/** Sky light intensity under a world's unbroken cloud deck (Venus, a hazy moon). The deck stops the sun's direct
-	 *  light, so the ground is lit by the deck alone, and at the clear-sky intensity it came out near black under a
-	 *  bright sky (2% of the deck's brightness on Meozaleth I). At 2 it is 18%, as overcast ground of that colour is
-	 *  in life. Only a deck style at full coverage reaches it; broken skies keep SkyLightIntensityNearPlanet. */
+	 *  light, so the ground is lit by the deck alone: its capture, taken where the camera is, sees the deck's base over
+	 *  it, and at 1 gives the ground the deck's own light (E = pi L); a little more for the dark air under the horizon
+	 *  in its lower half. (2 was set against a capture left over the deck, which lit the ground near black: 2% of the
+	 *  deck's brightness on Meozaleth I.) Only a deck style at full coverage reaches it; broken skies keep
+	 *  SkyLightIntensityNearPlanet. Deep under the deck, dimmed and reddened by its deep air (SlonkFog::DeckAirLight). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slonk|Atmosphere")
-	float SkyLightIntensityOvercast = 2.f;
+	float SkyLightIntensityOvercast = 1.2f;
 
 	/** Volumetric clouds on the atmosphere planet, replacing its cloud shell while the view is within VolumetricCloudRangeKm of the surface. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slonk|Atmosphere")
@@ -96,7 +99,8 @@ public:
 	/** Whether the sun's shadow maps shade the cloud layer (the terrain's and the ship's shadows on the clouds). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slonk|Atmosphere")
 	bool bShadowsOnClouds = true;
-	/** Deep in a deck world's deck the light casts no shadows on the clouds (APlanetBody::DeckOpticalDepthAbove). */
+	/** In a deck world's deck, from 0.6 optical depths of it over the camera, the light casts no shadows on the clouds
+	 *  (APlanetBody::DeckOpticalDepthAbove). */
 	bool bSunHiddenInDeck = false;
 
 	/** Width of the hand-over band above VolumetricCloudRangeKm, km. */
@@ -198,6 +202,8 @@ private:
 	void UpdateStarLighting();
 	void SetSkyCaptureActive(bool bActive);
 	void ApplySkyLightIntensity(float Intensity);
+	/** The sky light's colour (white, but deep under a deck world's deck, its deep air's: SlonkFog::DeckAirLight). */
+	void ApplySkyLightColor(const FLinearColor& Color);
 	bool bSkyCaptureActive = false;
 	bool bSkyCaptureInitialised = false;
 	void UpdateSkyAtmosphere();
@@ -216,12 +222,19 @@ private:
 	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> CloudMID;
 	TWeakObjectPtr<class APlanetBody> CloudStyledPlanet;
 	float CloudViewSamples = 0.6f;
+	/** The layer's ReflectionViewSampleCountScale as last set (the sky light's capture of the clouds: the engine's 1 but in a deck). */
+	float CloudCaptureSamples = 1.f;
 	/** Which of our own materials the layer was last laid out for (a giant's decks, a world's clouds: their own spans;
 	 *  none the engine's), and the sun's cloud shadow map's reach it was last given, km. */
 	TWeakObjectPtr<class UMaterialInterface> CloudStyledOurs;
 	float CloudShadowExtentSet = 150.f;
 	/** How far the layer marches a view ray inside it, as it was last set, km (a giant's decks: further the higher). */
 	float CloudTraceSet = -1.f;
+	/** Inside a deck world's deck (APlanetBody::DeckSightKm), the renderer's r.VolumetricCloud.DistanceToSampleMaxCount
+	 *  brought in to nothing by Inside, so every ray takes the whole count of samples and none a whole number that changes
+	 *  with its length; put back to what it was with Inside 0, and as play ends (the variable is the process's, and
+	 *  outlives the play session in the editor). */
+	void ApplyDeckSightCount(float Inside);
 	/** The light's scale for what it scatters in clouds, as last set (our own clouds on an Earth: brighter). */
 	float CloudLumScaleSet = 1.f;
 	/** Among a giant's decks, how much of the sun's cloud shadow the camera takes, eased (negative: none yet), and over

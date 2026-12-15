@@ -21,6 +21,8 @@
 
 // For filming and checking one kind of fog at a place: the night's fog at its thickest in the low ground about the camera
 // (1) or a sea fog (2), whatever the place's weather and time; the world's liquid kept. 0 as they are.
+static TAutoConsoleVariable<float> CVarDeckHazeLight(TEXT("slonk.Deck.HazeLight"), 0.36f,
+	TEXT("How brightly a deck world's deep air is lit just under its deck's base, as a share of an overhead sun's light over the deck (a Venus's deck lets some 0.36 of it through as diffuse light, Venera's measures: its base some 0.6 of the sun's light, 0.66 at 607 nm); the sun's height scales it (SlonkFog::DeckSunShare)"));
 static TAutoConsoleVariable<int32> CVarWeatherFogForce(TEXT("slonk.Weather.FogForce"), 0,
 	TEXT("Fog about the camera taken as: 0 the place's weather has it (the default), 1 the night's fog at its thickest in the low ground about, 2 a sea fog; the world's liquid kept"));
 
@@ -166,8 +168,15 @@ void UPlanetFogComponent::UpdateView(const APlayerController* PC, const FVector&
 	bHaveView = true;
 
 	Fade = 1.0 - FMath::SmoothStep(1.5e6, 4.0e6, AltitudeCm);
+	// Under a deck world's deck its deep air is drawn from any height (SlonkDeckHaze), the fog and the veil faded as ever.
+	SlonkFog::FDeckAir Air;
+	Planet->GetDeckAir(Air);
+	// (Under the deck, or in its cloud while the ground still shows through what of it lies under the camera: some 6
+	// optical depths straight down, a km or so over a Venus's base.)
+	const float DeckBelow = Air.IsOn() ? Planet->DeckOpticalDepthBelow(ViewLocationWorld) : -1.f;
+	const bool bHaze = Air.IsOn() && (AltitudeCm / 100.0 < (double)Air.BaseM || (DeckBelow >= 0.f && DeckBelow < 6.f));
 	Why = !Enabled() ? TEXT("slonk.Weather.Fog 0")
-		: Fade <= 0.0 ? TEXT("far over the ground")
+		: Fade <= 0.0 && !bHaze ? TEXT("far over the ground")
 		: AltitudeCm < -100.0 ? TEXT("under the sea")
 		: nullptr;
 	if (Why || !EnsureMaterial())
@@ -237,7 +246,7 @@ void UPlanetFogComponent::UpdateView(const APlayerController* PC, const FVector&
 	FLinearColor GlowLum = FLinearColor::Black;
 	float GlowReachM = 2000.f;
 	const bool bGlow = Planet->Lightning && Planet->Lightning->GetGlow(GlowWorld, GlowLum, GlowReachM);
-	if (Shown.FogExt < 1.0e-6f && Shown.VeilExt < 1.0e-6f && !bGlow)
+	if (Shown.FogExt < 1.0e-6f && Shown.VeilExt < 1.0e-6f && !bGlow && !bHaze)
 	{
 		Why = TEXT("nothing hangs here");
 		Show(false);
@@ -279,6 +288,20 @@ void UPlanetFogComponent::UpdateView(const APlayerController* PC, const FVector&
 		const float Lum = 0.2126f * SunColor.R + 0.7152f * SunColor.G + 0.0722f * SunColor.B;
 		const FLinearColor Star = Lum > 1.0e-3f ? FLinearColor(SunColor.R / Lum, SunColor.G / Lum, SunColor.B / Lum, 1.f) : FLinearColor::White;
 		MID->SetVectorParameterValue(TEXT("DeckTint"), FLinearColor(Tint.R * Star.R, Tint.G * Star.G, Tint.B * Star.B, 1.f));
+		// A deck world's deep air under its deck, lit by the deck's light just under its base: the sun's own over the deck
+		// (the star's light, SunLux: not the engine's at the camera, dimmed by its air and gone at the camera's sunset, which
+		// left the deck's after-sunset glow dark) times the share a deck lets through for the sun's height here
+		// (SlonkFog::DeckSunShare: a Venus's some 0.36 of an overhead sun's, slonk.Deck.HazeLight), as a white surface
+		// would send it back (over pi), on the clouds' own scale of brightness (slonk.Clouds.LightScale) and in their tint.
+		static const IConsoleVariable* LightScale = IConsoleManager::Get().FindConsoleVariable(TEXT("slonk.Clouds.LightScale"));
+		const float Share = SlonkFog::DeckSunShare(FVector::DotProduct(Up, Planet->GetStarDirection())) * FMath::Max(CVarDeckHazeLight.GetValueOnGameThread(), 0.f)
+			* (LightScale ? LightScale->GetFloat() : 1.f) * (float)SunLux / UE_PI;
+		MID->SetVectorParameterValue(TEXT("DeckAirTau"), bHaze ? Air.Tau : FLinearColor::Black);
+		MID->SetScalarParameterValue(TEXT("DeckAirH"), Air.ScaleHeightM);
+		// (And from inside the deck, how much of its cloud lies under the camera: the share of the ground and the deep air
+		// a view down through its base still sees.)
+		MID->SetScalarParameterValue(TEXT("DeckBelowTau"), FMath::Max(DeckBelow, 0.f));
+		MID->SetVectorParameterValue(TEXT("DeckHazeLight"), FLinearColor(Tint.R * Star.R * Share, Tint.G * Star.G * Share, Tint.B * Star.B * Share, 1.f));
 	}
 	MID->SetScalarParameterValue(TEXT("Glint"), (float)(0.5 * (1.0 - Shade)));
 	MID->SetScalarParameterValue(TEXT("Shade"), (float)Shade);
