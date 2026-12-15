@@ -88,9 +88,9 @@ float4 SlonkGiantMapAtLevel(float3 d, float2 Jit, float Level, Texture2D Map, Sa
 	return m;
 }
 
-// A texel of the flash map (M_GiantFlashMap) at UV: the storms' lightning at the place under it, the face's flashes (its
-// cells and clocks, SlonkGiantFlash's) as the clouds in depth draw them (SlonkVolumeFlash: Size across, never under a
-// texel and a half here, glowing over some 0.45 s: SlonkVolumeFlashOn).
+// A texel of the flash map (M_GiantFlashMap) at UV: the storms' lightning at the place under it, the face's own flashes
+// (SlonkGiantFlash: its cells and clocks, a cell's storm read at its own point; Size across, never under a texel and a
+// half here, glowing over some 0.45 s).
 float3 SlonkFlashMapTexel(float2 UV, float T, Texture2D Map, SamplerState MapSampler, Texture2D MapPrev, SamplerState MapPrevSampler,
 	Texture2D Drift, SamplerState DriftSampler, float Adv, float AdvPrev, float Blend, float WS, float LRate, float LScale, float W,
 	float Size, float3 N0, float3 E1, float3 E2)
@@ -98,10 +98,11 @@ float3 SlonkFlashMapTexel(float2 UV, float T, Texture2D Map, SamplerState MapSam
 	float m = length(UV - 0.5) * 2.0;
 	[branch] if (m > 1.01 || LRate <= 0.0) { return float3(0.0, 0.0, 0.0); }
 	float3 d = SlonkDeckDir(UV, N0, E1, E2, W);
-	// (The face's cells flash where its storms are, a cell's storm at its own point: here, the storm about this place.)
-	float sc = WS * smoothstep(0.05, 0.95, SlonkGiantMapAtLevel(d, float2(0.0, 0.0), 0.0, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Adv, AdvPrev, Blend).a);
-	[branch] if (sc <= 0.0) { return float3(0.0, 0.0, 0.0); }
-	return SlonkVolumeFlash(d, T, LRate, LScale, max(Size, 1.5 * SlonkDeckTexel(m, W, 256.0)), sc * 0.3).xxx;
+	// (As the face's: a cell's storm read at its own point, so a flash is whole and lit where the face lights it. Read
+	// about each texel, the storm here had cut a flash along the weather map's texels, some 180 km on a large giant, and
+	// lit cells the face did not.)
+	return SlonkGiantFlash(d, T, LRate, LScale, max(Size, 1.5 * SlonkDeckTexel(m, W, 256.0)), Map, MapSampler, MapPrev, MapPrevSampler,
+		Drift, DriftSampler, Adv, AdvPrev, Blend, WS).xxx;
 }
 
 // How far a view ray from the camera C has run inside a cloud layer between the radii Rb and Rt by the time it reaches P
@@ -358,9 +359,18 @@ float3 SlonkGiantDecksAt(float3 P, float Sh, Texture2D Deck, SamplerState DeckSa
 
 // The end of the K-th step of the flash pass's march (SlonkGiantFlashPP), km along the ray: NA steps from t0 out to ta, closer
 // together near the camera; NB even ones from ta to tb, through the glow of the flash close by; NC from tb out to t1,
-// closer together near tb.
-float SlonkFlashStepT(int K, int NA, int NB, int NC, float t0, float ta, float tb, float t1)
+// closer together near tb. Or, Down, a ray from over the decks down through them to their bottom: NA steps by height, from
+// the top's sphere (rt, km from the centre) down to the bottom's (rb), as the cube of the height left, so the storms' water
+// deck, where they glow, spans several (B the ray's start along it to its nearest approach to the centre, h that
+// approach), no farther than t1.
+float SlonkFlashStepT(int K, int NA, int NB, int NC, float t0, float ta, float tb, float t1, bool Down, float B, float h, float rb, float rt)
 {
+	[branch] if (Down)
+	{
+		const float S = 1.0 - (float)K / (float)NA;
+		const float r = rb + (rt - rb) * S * S * S;
+		return min(max(-B - sqrt(max((r - h) * (r + h), 0.0)), t0), t1);
+	}
 	[flatten] if (K <= NA)
 	{
 		const float S = (float)K / (float)NA;
@@ -436,8 +446,12 @@ float3 SlonkGiantFlashPP(float3 Scene, float DepthCm, float3 Dir, float3 Forward
 			tb = clamp(tc + 2.0 * NearR, t0, t1);
 		}
 	}
-	const bool bSeg = tb > ta;
-	const int NA = bSeg ? 5 : 8;
+	// (From over the decks, a ray down through them: its steps by height, for the light is in their lowest, thin water
+	// deck, and steps by distance, closer near the camera, put that deck in one long step that its jitter hit or missed:
+	// a flash's glow came out in the jitter's hatching from some thousands of km up.)
+	const bool Down = r0 > rt && h < rb;
+	const bool bSeg = tb > ta && !Down;
+	const int NA = Down ? 16 : (bSeg ? 5 : 8);
 	const int NB = bSeg ? 4 : 0;
 	const int NC = bSeg ? 3 : 0;
 	// (The sun in the cloud frame: the storms' flashes on the night side alone, as the face's.)
@@ -448,14 +462,17 @@ float3 SlonkGiantFlashPP(float3 Scene, float DepthCm, float3 Dir, float3 Forward
 	// (Each step read at a place of its own along it for each pixel and frame, which the temporal upscaling after the pass
 	// averages: read at their middles, the few steps' ends drew arcs over the decks, where a step's place passed from one
 	// deck into the gap over it.)
-	const float u = saturate(Jit);
+	// (Down through the decks from over them, each step read at its middle, the same heights for every pixel: read anywhere
+	// in it, or even within its middle half, the glow came out grainy, in the jitter's hatching, a flash too brief for the
+	// upscaling to average.)
+	const float u = Down ? 0.5 : saturate(Jit);
 	// First whether a flash lights any step, from the flash map and the flash close by alone (most pixels at most
 	// moments: none, and they are left as they are).
 	float lit = 0.0;
 	float tp = t0;
 	[loop] for (int I = 1; I <= NA + NB + NC; ++I)
 	{
-		const float t = SlonkFlashStepT(I, NA, NB, NC, t0, ta, tb, t1);
+		const float t = SlonkFlashStepT(I, NA, NB, NC, t0, ta, tb, t1, Down, B, h, rb, rt);
 		const float3 P = CamP + D * (lerp(tp, t, u) * 1.0e5);
 		[branch] if (LBright0 > 0.0)
 		{
@@ -480,7 +497,7 @@ float3 SlonkGiantFlashPP(float3 Scene, float DepthCm, float3 Dir, float3 Forward
 	// (A loop, not unrolled: each step reads the decks' whole density.)
 	[loop] for (int J = 1; J <= NA + NB + NC; ++J)
 	{
-		const float t = SlonkFlashStepT(J, NA, NB, NC, t0, ta, tb, t1);
+		const float t = SlonkFlashStepT(J, NA, NB, NC, t0, ta, tb, t1, Down, B, h, rb, rt);
 		const float3 P = CamP + D * (lerp(tp, t, u) * 1.0e5);
 		const float Dm = (t - tp) * 1000.0;
 		// (The flash map read smooth, a B-spline over its texels: read straight, a flash's round edge came out in steps.)

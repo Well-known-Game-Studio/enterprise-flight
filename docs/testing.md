@@ -699,7 +699,11 @@ flash close by are now drawn after the decks are rebuilt as well (`M_PP_GiantFla
 pixel's ray among the decks, as far as the layer traces it, eight steps closer together near the camera, or where the ray
 passes the flash close by, five out to its glow, four through it (within two of its reach either side) and three beyond.
 Each step is read at a place of its own for each pixel and frame (the temporal upscaling after the pass averages them:
-read at their middles, the steps' ends drew arcs over the decks). A step a flash lights reads the decks' own density
+read at their middles, the steps' ends drew arcs over the decks). A ray from over the decks down through them takes
+sixteen steps by height instead, as the cube of the height left, so the storms' thin water deck, where the light is,
+spans several, each read at its middle (by distance, that deck fell in one long step its jitter hit or missed, and from
+1500 to 4000 km a flash came out in the jitter's hatching; jittered within their middle halves, grainy; at their middles
+and only twelve, in bright lines where a deck's edge crossed one). A step a flash lights reads the decks' own density
 there and the lightning's shares of it (`SlonkGiantDecksAt` with Sh under 0: the layer's whole parameters,
 `SLONK_GIANT_DECKS_PARAMS`, copied from it at the end of each frame's update while there is lightning), and one no flash
 lights only their density as the shadow rays read it; a pixel no flash lights along its ray is left as it is, after a
@@ -707,11 +711,28 @@ cheap first look along it. The storms' flashes on the night side alone, as the f
 flash map drawn every frame. The light is gathered as the renderer gathers a sample's, once for each order of its multiple
 scattering (three with the decks' two octaves): frozen at the same moment, a frame with the pass comes out some 0.75 to
 0.95 as bright as with the decks' own flashes (whose coarse steps had added the higher orders over again), and from
-2500 km a flash the decks and the face both draw peaks a little under the face's (0.46 and 0.55 in linear light; counted
-once, it was a quarter of it). (The face's own flash is still a blink up to a whole cell wide, its decks' 150 km and half a second
-long.) Some 0.2 to 0.3 ms while a flash is lit, 0.03 by day. Check: `spawnplanet gasgiant seed 3` or `icegiant`,
+2500 km a flash the decks and the face both draw peaked a little under the face's (0.46 and 0.55 in linear light, before
+the face took the decks' flashes; counted once, it was a quarter of it). The face's flashes are now the decks' own
+(`Giant.ush`'s `SlonkGiantFlash`, which the decks' flash map draws too): `Flash.ush`'s stroke and second stroke over some
+half a second, `slonk.Giant.DeckFlashKm` (150) across (`LightningSize`, in the planet's radii), never under a pixel and a
+half, a far one's light spread over that as the cloud shell's, a cell lit where the storm at its own point beats its draw.
+They had been a blink a twentieth of the cycle long and a whole cell across, some 1200 km on a large giant, where the
+decks' were 150 km and half a second: a flash changed as the decks came in over the face. From 1.3 radii they are small
+round sparks; from 3 radii and more they are too faint to see, as the shell's are. (The decks' flash map had read the
+storm about each texel, so a flash was cut along the weather map's texels and lit where the face did not.) Some 0.2 to
+0.3 ms while a flash is lit, 0.03 by day. Check: `spawnplanet gasgiant seed 3` or `icegiant`,
 `weather goto storm 60 -25 across`, `weather flash 30 0 cloud` and the storms' own, frame by frame with
-`slonk.Clouds.FlashPP` 0 and 1; `exec slomo 0.0001` holds a flash while the pass is switched.
+`slonk.Clouds.FlashPP` 0 and 1; `exec slomo 0.0001` holds a flash while the pass is switched; from over the decks,
+`weather goto storm 4000 -25 down` and `1500`; the face, `jump 1.3 20 night`.
+
+**Found on the giants, not fixed.** Over a zone's tops with the sun some 10 degrees up, seen grazing from a little over
+them (`weather goto zone 60 10 along` on a Jupiter), a band of bright specks a few pixels across, the same in every
+frame. It needs the convection cells' domes (`slonk.Giant.DeckCells 0` takes it away); taking the domes out of only the
+view rays, or only the shadow rays, does not; none of the cloud renderer's reconstruction settings
+(`r.VolumetricRenderTarget.Mode`, `.UpsamplingMode`, `.ReprojectionBoxConstraint`, the reprojection and disocclusion
+distances) changes it, and traced at full resolution (`r.VolumetricRenderTarget 0`) it is smooth. The same specks show
+along an ice giant's lit limb from 4000 km. (The engine's noise volume, `VT_PerlinWorley_Balanced`, has no mips, so a
+level of detail read from it does nothing; the giant's face leaves its finer octaves out itself.)
 
 **Under a deck.** The sky light's real-time capture is taken where the light stands, and the floating origin left it
 wherever the world was last shifted onto the ship: after a glide down from 120 km it saw the sky from over the deck, and

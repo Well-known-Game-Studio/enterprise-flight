@@ -8,7 +8,8 @@
 // over it: the bands drawn across their own coordinate at the map's band scale (SlonkGiantColor), the ovals and the
 // storms from the map. Over it, detail of its own at
 // every scale the map is too coarse for (a texel is about 180 km on a large giant), drawn from the engine's tiling cloud
-// volume (Perlin-Worley; its mips fade what is finer than a pixel) and carried round each latitude by the same two
+// volume (Perlin-Worley; its octaves finer than a pixel left out for their mean, SlonkGiantFbm2: the engine's volume
+// has no mips) and carried round each latitude by the same two
 // crossfaded phases the shell's detail is (DAdv, DSeed0, DSeed1):
 //   - the band edges scalloped and pulled into hooks, the bands of varied widths;
 //   - turbulence stretched along the parallels by the jets' shear (Tune.x), warped into eddies (Tune.y);
@@ -19,6 +20,8 @@
 // light here (the old deck shaded them as they were, which left a giant pale). Tune.z is the belts' contrast.
 
 #pragma once
+
+#include "/Slonk/Flash.ush"
 
 uint SlonkGiantPcg(uint v)
 {
@@ -46,8 +49,8 @@ float SlonkGiantVol(Texture3D Vol, SamplerState VolS, float3 q, float3 gx, float
 	return c == 0 ? v.r : (c == 1 ? v.g : (c == 2 ? v.b : v.a));
 }
 
-// fbm of channel c, n octaves at most, centred on 0 (about +-0.5); octaves finer than the footprint skipped (their mips
-// would give their mean anyway). Each octave turned 37 degrees about the polar axis from the one before and set off, so
+// fbm of channel c, n octaves at most, centred on 0 (about +-0.5); octaves finer than the footprint skipped (taken as
+// their mean: the engine's volume has no mips, VT_PerlinWorley_Balanced's TMGS_NoMipmaps, to give it). Each octave turned 37 degrees about the polar axis from the one before and set off, so
 // the volume's cells never line up into a lattice (about the polar axis only: the stretch along the parallels stays).
 // Returns the sum (x) and, gathered in the same reads, the sum of the octaves the volume is magnified in (y: smooth over
 // a few pixels, what the decks' slope is taken from; none from far off, where the slope is the bands' and the storms').
@@ -393,19 +396,22 @@ float SlonkGiantShadow(float3 n, float h, float Hr, float3 sun, float2 Jit, floa
 }
 
 // Lightning in the storms: cells on a lattice LScale to the radius (the cloud shell's, cloud_storms.py), each at a
-// jittered point, flashing at its own rate and phase (a stroke and a second just after); a cell flashes where the
-// storm at its own point (the map's alpha there, carried as the face reads it, a third of it) is stronger than the
-// cell's own draw
-// (strictly: a cell whose draw is 0 lit up with no storm at all), so a flash is whole, not cut along the storm mask's
-// texels (the map read only for the cells flashing now, as the face reads it: the one before faded to this, and its
-// storms faded in with the map, WS). Its light
-// on the cloud a core some 300 km across on a large giant and a faint halo, gone within a cell's width. Returns the
-// flash's strength here, 0..about 1.2.
-float SlonkGiantFlash(float3 d, float T, float LRate, float LScale, Texture2D Map, SamplerState MapS, Texture2D MapPrev,
+// jittered point, flashing on its own clock as every flash does (Flash.ush's SlonkVolumeFlashOn: a stroke glowing over a
+// quarter of a second and a second after it) and lighting the cloud within Size of it (in the planet's radii, its core
+// a third of that, as SlonkVolumeFlash's), where the storm at the cell's own point (the map's alpha there, carried as the
+// face reads it, a third of it) is stronger than the cell's own draw (strictly: a cell whose draw is 0 lit up with no
+// storm at all), so a flash is whole, not cut along the storm mask's texels (the map read only for the cells flashing
+// now, as the face reads it: the one before faded to this, and its storms faded in with the map, WS). The face's flashes
+// and the decks' flash map (GiantDecks.ush's SlonkFlashMapTexel) both: the same flashes, as big and as long, from far
+// off and from among the decks. (The face's had been a cell across, some 1200 km on a large giant, and a twentieth of
+// its cycle long, a blink, where the decks' were 150 km and half a second.) Returns the flash's strength here, 0..about 1.3.
+float SlonkGiantFlash(float3 d, float T, float LRate, float LScale, float Size, Texture2D Map, SamplerState MapS, Texture2D MapPrev,
 	SamplerState MapPrevS, Texture2D Drift, SamplerState DriftS, float Adv, float AdvPrev, float Blend, float WS)
 {
 	float3 p = d * LScale;
 	float3 c0 = floor(p) - 1.0;
+	// (No wider than a cell: the 27 cells about this one hold every flash point within a cell's width.)
+	float k = 1.0 / clamp(Size * LScale, 1.0e-6, 0.999);
 	float flash = 0.0;
 	[loop] for (int i = 0; i < 27; i++)
 	{
@@ -416,16 +422,19 @@ float SlonkGiantFlash(float3 d, float T, float LRate, float LScale, Texture2D Ma
 		uint h2 = h * 2654435761u + 0x9E3779B9u; h2 ^= h2 >> 16; h2 *= 0x85EBCA6Bu; h2 ^= h2 >> 13;
 		float u1 = (float)(h2 & 0xffffu) / 65535.0;
 		float u2 = (float)(h2 >> 16) / 65535.0;
-		float ft = frac(T * LRate * (0.4 + u2) + u2 * 7.31);
-		float on = (ft < 0.05 ? (0.55 + 0.45 * sin(ft * 900.0)) : 0.0) + (abs(ft - 0.08) < 0.015 ? 0.6 : 0.0);
-		float dd = length(p - (c + r));
-		[branch] if (on > 0.0 && dd < 1.0)
+		float dd = length(p - (c + r)) * k;
+		[branch] if (dd < 1.0)
 		{
-			float sc = WS * smoothstep(0.05, 0.95, SlonkGiantMapAt(normalize(c + r), float2(0.0, 0.0), float2(0.0, 0.0), float2(0.0, 0.0),
-				Map, MapS, MapPrev, MapPrevS, Drift, DriftS, Adv, AdvPrev, Blend).a);
-			float core = saturate(1.0 - dd * dd * 12.0);
-			float halo = saturate(1.0 - dd * dd);
-			flash = max(flash, on * (core * core + 0.25 * halo * halo * halo) * (u1 < sc * 0.3 ? 1.0 : 0.0));
+			float rate = max(LRate * (0.4 + u2), 1.0e-4);
+			float on = SlonkVolumeFlashOn(frac(T * rate + u2 * 7.31) / rate, 1.0 / rate);
+			[branch] if (on > 0.0)
+			{
+				float sc = WS * smoothstep(0.05, 0.95, SlonkGiantMapAt(normalize(c + r), float2(0.0, 0.0), float2(0.0, 0.0), float2(0.0, 0.0),
+					Map, MapS, MapPrev, MapPrevS, Drift, DriftS, Adv, AdvPrev, Blend).a);
+				float core = saturate(1.0 - dd * dd * 9.0);
+				float halo = saturate(1.0 - dd * dd);
+				flash = max(flash, on * (core * core + 0.8 * halo * halo * halo) * (u1 < sc * 0.3 ? 1.0 : 0.0));
+			}
 		}
 	}
 	return flash;
@@ -453,7 +462,7 @@ float3 SlonkGiantFaceAt(float3 P, Texture3D Vol, SamplerState VolSampler, float 
 	SamplerState MapSampler, Texture2D MapPrev, SamplerState MapPrevSampler, Texture2D Drift, SamplerState DriftSampler,
 	Texture2D Profile, SamplerState ProfileSampler, float Adv, float AdvPrev, float Blend, float Rkm, float Bands,
 	float Seed, float RInner, float ROuter, float ROpacity, float TuneF, float Albedo, float LRate, float LBright,
-	float LScale, float Relief, float Dbg, float DbgBright, float WS, float3 CX, float3 CY, float3 CZ, float3 Up,
+	float LScale, float LSize, float Relief, float Dbg, float DbgBright, float WS, float3 CX, float3 CY, float3 CZ, float3 Up,
 	float3 Sun, float3 DAdv, float3 DSeed0, float3 DSeed1, float3 DAdvS, float3 DSeedS0, float3 DSeedS1, float3 Belt,
 	float3 Edge, float3 Dark, float3 Dark2, float3 Zone, float3 Cloud, float3 TuneV, float3 LColor, out float3 Emis,
 	out float3 Nrm, out float Spec)
@@ -527,8 +536,12 @@ float3 SlonkGiantFaceAt(float3 P, Texture3D Vol, SamplerState VolSampler, float 
 	[branch] if (dark > 0.0 && LBright > 0.0)
 	{
 	    float3 lit = lerp(float3(1.0, 1.0, 1.0), alb / max(Albedo * 0.7, 1.0e-3), 0.6);
-	    Emis = LColor * lit * (0.5 * LBright * dark * saturate(0.4 + 1.2 * (0.5 + Dt.Turb))
-	        * SlonkGiantFlash(d, T, LRate, LScale, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Adv, AdvPrev, Blend, WS));
+	    // (Never under a pixel and a half across, a far one's light spread over that, as the cloud shell's: a spark from
+	    // afar, not a bright disc, nor one that falls between the pixels.)
+	    float fsz = max(LSize, 1.5 * length(abs(gdx) + abs(gdy)));
+	    float spread = LSize / max(fsz, 1.0e-6);
+	    Emis = LColor * lit * (0.5 * LBright * dark * saturate(0.4 + 1.2 * (0.5 + Dt.Turb)) * spread * spread
+	        * SlonkGiantFlash(d, T, LRate, LScale, fsz, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Adv, AdvPrev, Blend, WS));
 	}
 	// A debug view (slonk.Giant.Debug): 1 the decks' height (black the datum, white the highest tops), 2 the shadow's
 	// factor (red) over the height, 3 the normal's tilt off the sphere's (exaggerated, as RGB).

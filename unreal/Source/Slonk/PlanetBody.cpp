@@ -3202,6 +3202,8 @@ void APlanetBody::UpdateGiantFace()
 		Face->SetVectorParameterValue(TEXT("SunDirection"), FLinearColor(CachedStarDirection.X, CachedStarDirection.Y, CachedStarDirection.Z, 0.f));
 		Face->SetScalarParameterValue(TEXT("GiantBands"), Bands);
 		Face->SetVectorParameterValue(TEXT("GiantTune"), Tune);
+		// (Its flashes as big as the decks' own, slonk.Giant.DeckFlashKm, in the planet's radii.)
+		Face->SetScalarParameterValue(TEXT("LightningSize"), FMath::Max(CVarGiantDeckFlashKm.GetValueOnGameThread(), 1.f) / FMath::Max(RadiusKm, 1.f));
 		Face->SetScalarParameterValue(TEXT("GiantFilaments"), CVarGiantFilaments.GetValueOnGameThread());
 		Face->SetScalarParameterValue(TEXT("GiantAlbedo"), CVarGiantAlbedo.GetValueOnGameThread());
 		Face->SetScalarParameterValue(TEXT("GiantRelief"), FMath::Max(CVarGiantRelief.GetValueOnGameThread(), 0.f));

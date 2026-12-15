@@ -11,8 +11,8 @@ map, a texel of none. Its detail drifts in the shell's two phases (DetailAdvect,
 in two of its own ten times as long-lived (WarpAdvect, WarpSeed0, WarpSeed1), drawn from the engine's Perlin-Worley cloud
 volume. The rings' shadow (RingInner, RingOuter in the planet's radii, RingOpacity, RingProfile's R, over the plane
 square to BodyUp). The storms' lightning on the night side, emissive, on the shell's lattice of cells but each cell
-flashing whole where its own point lies in a storm (LightningColor, LightningRate, LightningBrightness, LightningScale;
-the shell is hidden while the face is worn). The decks by depth (GiantRelief km from the deck's datum to the highest
+flashing whole where its own point lies in a storm, as big and as long as the decks' (LightningColor, LightningRate,
+LightningBrightness, LightningScale, LightningSize in the planet's radii; the shell is hidden while the face is worn). The decks by depth (GiantRelief km from the deck's datum to the highest
 tops): the normal tilted by the height's slope (world-space normal out), the storms' towers casting shadows where the
 sun is low, over the sun's sheen too (the specular's share out). SkyBehind as every surface has it (seen through another
 world's sky).
@@ -34,14 +34,14 @@ INCLUDES = ["/Slonk/Giant.ush"]
 VOLUME = "/Engine/EngineSky/VolumetricClouds/VT_PerlinWorley_Balanced.VT_PerlinWorley_Balanced"
 
 CODE = r"""
-return SlonkGiantFaceAt(P, Vol, VolSampler, T, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Profile, ProfileSampler, Adv, AdvPrev, Blend, Rkm, Bands, Seed, RInner, ROuter, ROpacity, TuneF, Albedo, LRate, LBright, LScale, Relief, Dbg, DbgBright, WS, CX, CY, CZ, Up, Sun, DAdv, DSeed0, DSeed1, DAdvS, DSeedS0, DSeedS1, Belt, Edge, Dark, Dark2, Zone, Cloud, TuneV, LColor, Emis, Nrm, Spec);
+return SlonkGiantFaceAt(P, Vol, VolSampler, T, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Profile, ProfileSampler, Adv, AdvPrev, Blend, Rkm, Bands, Seed, RInner, ROuter, ROpacity, TuneF, Albedo, LRate, LBright, LScale, LSize, Relief, Dbg, DbgBright, WS, CX, CY, CZ, Up, Sun, DAdv, DSeed0, DSeed1, DAdvS, DSeedS0, DSeedS1, Belt, Edge, Dark, Dark2, Zone, Cloud, TuneV, LColor, Emis, Nrm, Spec);
 """
 
 SCALARS = (("WeatherAdvect", 0.0, "Adv"), ("WeatherAdvectPrev", 0.0, "AdvPrev"), ("WeatherBlend", 1.0, "Blend"),
            ("GiantRadiusKm", 60000.0, "Rkm"), ("GiantBands", 30.0, "Bands"), ("GiantSeed", 1.3, "Seed"),
            ("RingInner", 0.0, "RInner"), ("RingOuter", 0.0, "ROuter"), ("RingOpacity", 0.0, "ROpacity"), ("GiantFilaments", 1.0, "TuneF"),
            ("GiantAlbedo", 0.3, "Albedo"), ("LightningRate", 0.0, "LRate"), ("LightningBrightness", 0.0, "LBright"),
-           ("LightningScale", 53.0, "LScale"), ("GiantRelief", 40.0, "Relief"), ("GiantDebug", 0.0, "Dbg"), ("GiantDebugBright", 10.0, "DbgBright"),
+           ("LightningScale", 53.0, "LScale"), ("LightningSize", 0.002, "LSize"), ("GiantRelief", 40.0, "Relief"), ("GiantDebug", 0.0, "Dbg"), ("GiantDebugBright", 10.0, "DbgBright"),
            ("WeatherStrength", 0.0, "WS"))
 VECTORS = (("CloudX", (1.0, 0.0, 0.0), "CX"), ("CloudY", (0.0, 1.0, 0.0), "CY"), ("CloudZ", (0.0, 0.0, 1.0), "CZ"),
            ("BodyUp", (0.0, 0.0, 1.0), "Up"), ("SunDirection", (1.0, 0.0, 0.0), "Sun"),
