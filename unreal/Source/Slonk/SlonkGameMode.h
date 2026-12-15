@@ -22,6 +22,7 @@ public:
 
 	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaTime) override;
 
 	/**
@@ -231,9 +232,9 @@ private:
 	float CloudTraceSet = -1.f;
 	/** Inside a deck world's deck (APlanetBody::DeckSightKm), the renderer's r.VolumetricCloud.DistanceToSampleMaxCount
 	 *  brought in to nothing by Inside, so every ray takes the whole count of samples and none a whole number that changes
-	 *  with its length; put back to what it was (DeckSightSavedKm, negative while not held) with Inside 0. */
+	 *  with its length; put back to what it was with Inside 0, and as play ends (the variable is the process's, and
+	 *  outlives the play session in the editor). */
 	void ApplyDeckSightCount(float Inside);
-	float DeckSightSavedKm = -1.f;
 	/** The light's scale for what it scatters in clouds, as last set (our own clouds on an Earth: brighter). */
 	float CloudLumScaleSet = 1.f;
 	/** Among a giant's decks, how much of the sun's cloud shadow the camera takes, eased (negative: none yet), and over

@@ -1393,10 +1393,9 @@ void APlanetBody::ApplyMaterials()
 		CloudMID->SetVectorParameterValue(TEXT("StormGlow"), Look.Glow * Sunlit);
 		CloudMID->SetVectorParameterValue(TEXT("LightningColor"), Look.LightningColor);
 		CloudMID->SetScalarParameterValue(TEXT("LightningRate"), Look.LightningRate);
-		// (A Venus's flashes light its deck from some 20 km under its top, a few tens of optical depths, so some 15% of
-		// their light comes out through it to be seen from over it, the shell's and the clouds in depth's flashes alike.)
-		const float ShellLightningShare = StormKind == EStormKind::Thunder && ResolvedArchetype == EPlanetArchetype::Venus ? 0.15f : 1.f;
-		CloudMID->SetScalarParameterValue(TEXT("LightningBrightness"), bGiantFaceShown ? 0.f : Look.LightningBrightness * Sunlit * ShellLightningShare);
+		// (The share a Venus's flashes send out through its deck to be seen from over it: the shell's alone; the clouds
+		// in depth take it back out, UpdateWorldClouds.)
+		CloudMID->SetScalarParameterValue(TEXT("LightningBrightness"), bGiantFaceShown ? 0.f : Look.LightningBrightness * Sunlit * ShellLightningShare());
 		CloudMID->SetScalarParameterValue(TEXT("LightningScale"), FMath::Clamp(RadiusKm / 200.f, 20.f, 60.f));
 		CloudMID->SetScalarParameterValue(TEXT("LightningSize"), FMath::Max(CVarCloudsFlashKm.GetValueOnGameThread(), 1.f) / FMath::Max(RadiusKm, 1.f));
 		// (A giant's face draws the same flashes, on its night side, while it is worn: the shell's then dark.)
@@ -1537,6 +1536,11 @@ void APlanetBody::RollStorms(EPlanetArchetype Type, uint32 Hash)
 	}
 	StormKind = K;
 	StormAmount = Amount;
+}
+
+float APlanetBody::ShellLightningShare() const
+{
+	return StormKind == EStormKind::Thunder && ResolvedArchetype == EPlanetArchetype::Venus ? 0.15f : 1.f;
 }
 
 FStormLook APlanetBody::GetStormLook() const
@@ -2503,8 +2507,11 @@ float APlanetBody::DeckOpticalDepthBelow(const FVector& WorldPos) const
 	float Top = 1.f, K = 1.f;
 	SlonkWeather::DeckLayerFrame((float)FVector::DotProduct(Rel.GetSafeNormal(), GetCloudFrame().GetUnitAxis(EAxis::Z)), L.G, L.B, Top, K);
 	const float DepthKm = FMath::Max(Style.CloudThicknessKm, 0.5f) * Top;
-	const float To = FMath::Min(((float)AltKm - Style.CloudBaseKm) / DepthKm, 2.f);
-	if (To <= 0.f || Cover <= 0.f) { return 0.f; }
+	const float To = ((float)AltKm - Style.CloudBaseKm) / DepthKm;
+	// (Over its top, or where it has a gap, none to see the deep air through: over a gap the ground would have taken the
+	// haze from any height.)
+	if (Cover <= 0.f || To >= 1.f) { return -1.f; }
+	if (To <= 0.f) { return 0.f; }
 	const int32 N = 48;
 	const float Dv = To / N;
 	float Sum = 0.f;
@@ -2518,8 +2525,10 @@ float APlanetBody::DeckSightKm(const FVector& WorldPos, float* OutInside) const
 	if (OutInside) { *OutInside = 0.f; }
 	const FLinearColor L = CloudDeckLayers();
 	if (L.R <= 0.f || !UsesWorldClouds() || CVarCloudsDeckSight.GetValueOnGameThread() == 0) { return 0.f; }
-	// Only under a whole deck: through a gap a ray would see on past it.
-	if (SkyOver(WorldPos).Cover < 0.999f) { return 0.f; }
+	// Only under a whole deck (through a gap a ray would see on past it): eased in as the cover closes, from 0.95 to whole,
+	// so a cover wavering about whole does not switch the trace's limits in a frame.
+	const float Cover = SkyOver(WorldPos).Cover;
+	if (Cover < 0.95f) { return 0.f; }
 	const FVector Rel = WorldPos - GetActorLocation();
 	const double AltKm = Rel.Size() / 1.0e5 - (double)RadiusKm;
 	float Top = 1.f, K = 1.f;
@@ -2530,7 +2539,7 @@ float APlanetBody::DeckSightKm(const FVector& WorldPos, float* OutInside) const
 	const float Km = SlonkWeather::DeckSightKm(V, DepthKm, Sigma, FMath::Max(CVarCloudsDeckSightDepth.GetValueOnGameThread(), 0.5f));
 	// (Eased off where the sight is long, up in its thin upper cloud: a cap there no longer shortens the rays, and fewer
 	// samples would only space them further.)
-	if (OutInside && Km > 0.f) { *OutInside = 1.f - FMath::SmoothStep(20.f, 40.f, Km); }
+	if (OutInside && Km > 0.f) { *OutInside = (1.f - FMath::SmoothStep(20.f, 40.f, Km)) * FMath::SmoothStep(0.95f, 0.999f, Cover); }
 	return Km;
 }
 
@@ -2876,6 +2885,9 @@ void APlanetBody::UpdateWorldClouds()
 		if (!CloudMID->GetScalarParameterValue(FHashedMaterialParameterInfo(N), V)) { continue; }
 		for (UMaterialInstanceDynamic* M : Copy) { M->SetScalarParameterValue(N, V); }
 	}
+	// (The flashes whole in the clouds in depth, and so in their flash pass, which takes the layer's: the shell's share of a
+	// Venus's, seen from over its deck, taken back out.)
+	if (const float Share = ShellLightningShare(); Share < 1.f && LBright > 0.f) { L->SetScalarParameterValue(TEXT("LightningBrightness"), LBright / Share); }
 	for (const FName& N : Vectors)
 	{
 		FLinearColor V;

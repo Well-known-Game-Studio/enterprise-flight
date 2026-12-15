@@ -974,23 +974,34 @@ void ASlonkGameMode::ApplySkyLightColor(const FLinearColor& Color)
 	}
 }
 
+// The count's own value while a deck holds it (negative while none does): the process's, as the variable is, so a play
+// session ended in a deck and the next begun in one do not take the held value for its own.
+static float GDeckSightSavedKm = -1.f;
+
 void ASlonkGameMode::ApplyDeckSightCount(float Inside)
 {
 	static IConsoleVariable* Count = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.DistanceToSampleMaxCount"));
 	if (!Count) { return; }
 	// (Set from the console, or anything else that outranks the game's code, it is left as set.)
-	if ((uint32)(Count->GetFlags() & ECVF_SetByMask) > (uint32)ECVF_SetByCode) { DeckSightSavedKm = -1.f; return; }
+	if ((uint32)(Count->GetFlags() & ECVF_SetByMask) > (uint32)ECVF_SetByCode) { GDeckSightSavedKm = -1.f; return; }
+	// (At the priority it has, so it is not raised over what the scalability settings or a device profile may set later.)
 	if (Inside <= 0.001f)
 	{
 		// Out of the deck: as it was.
-		if (DeckSightSavedKm >= 0.f) { Count->Set(DeckSightSavedKm, ECVF_SetByCode); DeckSightSavedKm = -1.f; }
+		if (GDeckSightSavedKm >= 0.f) { Count->SetWithCurrentPriority(GDeckSightSavedKm); GDeckSightSavedKm = -1.f; }
 		return;
 	}
-	if (DeckSightSavedKm < 0.f) { DeckSightSavedKm = Count->GetFloat(); }
+	if (GDeckSightSavedKm < 0.f) { GDeckSightSavedKm = Count->GetFloat(); }
 	// (The renderer takes it in km and holds it to a centimetre at least: 0.05 km gives every ray from 50 m long its whole
 	// count, and nothing in a deck is seen along a shorter one.)
-	const float Want = FMath::Lerp(DeckSightSavedKm, 0.05f, FMath::Clamp(Inside, 0.f, 1.f));
-	if (!FMath::IsNearlyEqual(Count->GetFloat(), Want, 0.01f * FMath::Max(Want, 0.05f))) { Count->Set(Want, ECVF_SetByCode); }
+	const float Want = FMath::Lerp(GDeckSightSavedKm, 0.05f, FMath::Clamp(Inside, 0.f, 1.f));
+	if (!FMath::IsNearlyEqual(Count->GetFloat(), Want, 0.01f * FMath::Max(Want, 0.05f))) { Count->SetWithCurrentPriority(Want); }
+}
+
+void ASlonkGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	ApplyDeckSightCount(0.f);
+	Super::EndPlay(EndPlayReason);
 }
 
 void ASlonkGameMode::SetSkyCaptureActive(bool bActive)

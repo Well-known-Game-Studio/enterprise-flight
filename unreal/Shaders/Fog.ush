@@ -127,7 +127,10 @@ float3 SlonkDeckAirLight(float H, float Hb, float Sh, float3 TauC)
 // that falls through its base meets the air from there on, behind the deck's cloud under the camera (BelowTau, its
 // optical depth straight down to the base, over the ray's slant): the haze is laid over the share of the scene that
 // cloud lets through (all of it at the base, as just under it; none deep in the cloud, where the scene is the cloud's
-// own). The scene as it was where there is none (TauC black, or the camera over the deck).
+// own). (This pass has the cloud's light and the ground's through it together, not apart: the haze is laid over that
+// share of both, as if the cloud under the camera were as bright as what lies past it, so for the first few hundred
+// metres over the base the ground's detail shows some twice as strongly as it should, still faint, and the cloud's own
+// light is dimmed with it.) The scene as it was where there is none (TauC black, or the camera over the deck).
 float3 SlonkDeckHaze(float3 Scene, float Mu, float Alt, float Radius, float Ray, float Base, float Sh, float3 TauC, float3 J0, float BelowTau)
 {
 	if (TauC.g <= 0.0 || Radius <= 0.0 || Sh <= 0.0)

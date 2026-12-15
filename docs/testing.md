@@ -704,7 +704,9 @@ up; at 1, Venus's own, it is hidden till the last km or so. From inside the deck
 of the deck lies under the camera (`APlanetBody::DeckOpticalDepthBelow`, the fog's `DeckBelowTau`: the haze laid over
 the share of the scene that cloud lets through, all of it at the base, as just under it, none some 6 optical depths up,
 a km or so into a Venus's lower cloud); it had gone the moment the camera crossed the base, and the ground under it came
-out crisp through the thin cloud there. The sky light dims and reddens with it as the camera goes
+out crisp through the thin cloud there. (The fog's pass has the cloud's light and the ground's through it together, so it
+lays the haze over that share of both: for the first few hundred metres the ground's detail shows some twice as strongly
+as it should, though faint.) Not over a gap in the deck, nor over its top. The sky light dims and reddens with it as the camera goes
 down; under a whole deck its intensity is 1.2 (the capture sees the base now; 2 had been set against the stale one).
 Test: `Slonk.Weather.Fog.DeckAir`. Check: on that Venus, `terrain goto dir:<a place> 120000 across`, `terrain glide dir:<the same>
 41000 across 40`, then `terrain goto` lower (the haze, the base glowing over it, the ground coming out lower down). Inside
@@ -735,7 +737,9 @@ Under the deck too: the clouds' layer starts at the deck's base, which is alread
 ray from below comes into it there, climbing, and the same sight holds from where it comes in (the base seen from below
 had been brightened the same way); so crossing the base changes nothing in a frame. It eases off where the sight is 20
 to 40 km, up in the thin upper cloud, where a cap no longer shortens the rays, and is off where the column over the
-camera is thinner than 8. `slonk.Clouds.DeckSight 0` for the old way; `weather column` prints the
+camera is thinner than 8; and it comes in as the cover closes from 0.95 to whole, so a cover wavering about whole does
+not switch it in a frame. The renderer's count is put back as play ends too (it is the process's, and outlives a play
+session in the editor), and is changed at the priority it has. `slonk.Clouds.DeckSight 0` for the old way; `weather column` prints the
 sight. Test: `Slonk.Weather.DeckSight` (the sights, and rays at every degree round a Venus's curve from 49 km up, each
 falling out through the base or having gathered 8 optical depths within it, and from the ground under it, each from
 where it comes in). Check: on that Venus, `weather goto noon 49 0`,

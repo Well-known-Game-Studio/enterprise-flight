@@ -350,6 +350,10 @@ public:
 	float GetStormAmount() const { return StormAmount; }
 	/** How its storms look (SlonkWeather::StormLook), for the materials. */
 	FStormLook GetStormLook() const;
+	/** The share of its storms' flashes the shell shows, seen from over the world's clouds: a Venus's thunder lights its
+	 *  deck from some 20 km under its top, a few tens of optical depths, so 0.15 of it comes out; 1 elsewhere. The clouds
+	 *  in depth, which a camera under or in the deck sees from close by, take the flashes whole. */
+	float ShellLightningShare() const;
 	/** The activity of the star the world's auroras answer to (Aurora.h): its system's star's (AStarSystem::StarActivityOf,
 	 *  the companion's where that is the nearer), found as its auroras are resolved; the Sun's with no system near. */
 	FStarActivity StarActivity;
@@ -489,7 +493,8 @@ public:
 	 *  drawn (at their churn's mean); 0 where its deck is not in layers. Deep in it the sun's own light is gone. */
 	float DeckOpticalDepthAbove(const FVector& WorldPos) const;
 	/** The optical depth of a deck world's clouds in depth between its base and WorldPos, straight down, as they are
-	 *  drawn: 0 under the base, and negative where its deck is not in layers. How much of the ground and the deep air
+	 *  drawn: 0 under the base; negative where its deck is not in layers, has a gap, or lies under the camera whole (over
+	 *  its top), where none of the deep air is seen through it this way. How much of the ground and the deep air
 	 *  under the deck a view from inside it still sees (UPlanetFogComponent, Fog.ush's SlonkDeckHaze). */
 	float DeckOpticalDepthBelow(const FVector& WorldPos) const;
 	/** Inside a deck world's whole deck, how far any view ray from WorldPos runs in it before nothing past shows
