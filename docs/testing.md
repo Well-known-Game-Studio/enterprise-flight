@@ -681,11 +681,13 @@ tracing pattern as a grid of dots and dashes (from orbit at night; with
 `r.VolumetricRenderTarget.MinimumDistanceKmToEnableReprojection 100000` it was smooth). The storms' flashes and the near
 flash are now drawn after the clouds are rebuilt (`M_PP_CloudFlash`, a post-process before depth of field ahead of the
 fog's; `WorldClouds.ush`'s `SlonkWorldFlashPP`; `slonk.Clouds.FlashPP`, 1, 0 the layer's own as before): along each
-pixel's ray through the layer from its base to the style's clouds' top, six stretches, each the cloud the cloud map has
-there giving out the flash map's light (read with a B-spline: its texels are several km from high up) and the near
-flash's, and hiding what lies past it, thinning toward the maps' edge as the layer does, the storms' flashes on the
-night side alone as the shell's; the layer's own flashes dark,
-the flash map drawn every frame. An opaque cloud glows at the shell's radiance (the engine had added the layer's
+pixel's ray through the layer from its base to the style's clouds' top, six stretches, each giving out the flash map's
+light (read with a B-spline: its texels are several km from high up) and the near flash's, and hiding what lies past it,
+thinning toward the maps' edge as the layer does, the storms' flashes on the night side alone as the shell's; a stretch a
+flash lights reads the clouds' own density there (`SlonkWorldCloudsAt`'s shadow path, as the renderer's own shadow rays
+do: the pass takes the layer's whole parameters, `SLONK_WORLD_CLOUDS_PARAMS`, copied from it each frame), so the glow
+has the clouds' puffs and the gaps between them, and one no flash lights only the cloud map's cover, which is cheap;
+the layer's own flashes dark, the flash map drawn every frame. An opaque cloud glows at the shell's radiance (the engine had added the layer's
 emission once per multiple-scattering octave, some 4 to 10 times the shell's). Check: a night-side thunderstorm
 (`weather storms thunder`, `weather goto storm 300000 across night`, the camera turned down) frame by frame through a
 flash, with `slonk.Clouds.FlashPP` 0 and 1; from under the base, `weather flash 3 30 cloud`.

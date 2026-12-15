@@ -2971,26 +2971,9 @@ void APlanetBody::UpdateWorldClouds()
 	if (bFlashPP)
 	{
 		UMaterialInstanceDynamic* Pp = WorldFlashPPMID.Get();
-		for (const TCHAR* N : { TEXT("CloudMap"), TEXT("CloudFlashMap") })
-		{
-			UTexture* T = nullptr;
-			L->GetTextureParameterValue(FHashedMaterialParameterInfo(N), T);
-			Pp->SetTextureParameterValue(N, T);
-		}
-		for (const TCHAR* N : { TEXT("PlanetRadiusKm"), TEXT("LayerBottomCm"), TEXT("CloudsTopCm"), TEXT("CloudsDensity"), TEXT("CloudsFade"),
-			TEXT("LightningBrightness"), TEXT("CloudsLightGain"), TEXT("DeckW"), TEXT("NearFlashKm") })
-		{
-			float V = 0.f;
-			L->GetScalarParameterValue(FHashedMaterialParameterInfo(N), V);
-			Pp->SetScalarParameterValue(N, V);
-		}
-		for (const TCHAR* N : { TEXT("DeckCamera"), TEXT("LightningColor"), TEXT("CloudX"), TEXT("CloudY"), TEXT("CloudZ"), TEXT("DeckN0"),
-			TEXT("DeckE1"), TEXT("DeckE2"), TEXT("NearFlashPos"), TEXT("NearFlashLight"), TEXT("CloudsTune"), TEXT("CloudsSunDir") })
-		{
-			FLinearColor V = FLinearColor::Black;
-			L->GetVectorParameterValue(FHashedMaterialParameterInfo(N), V);
-			Pp->SetVectorParameterValue(N, V);
-		}
+		// (The layer's parameters whole, as they are this frame and before its own flashes are put out: where a flash
+		// lights a step the pass reads the clouds' density itself, as the layer's shadow rays do.)
+		Pp->CopyParameterOverrides(L);
 		const bool bGlow = Glow.R > 0.f || Glow.G > 0.f || Glow.B > 0.f;
 		WorldFlashPP->bEnabled = bLit || bGlow;
 		WorldFlashPPFrame = GFrameCounter;
