@@ -737,8 +737,8 @@ so a pixel kept nearly the same landing and the noise stood still. More view sam
 do nothing (its five shadow samples a ray are not jittered at all, but they were not the cause), nor do any of its
 reconstruction settings. Among a giant's decks the layer now takes `slonk.Giant.DeckSamples` (0.6) of its 96 samples a
 ray with the sun 30 degrees up or more over the camera, as 1/sin of the sun's height under that, at most 2.5 times
-(1.5) from 10 degrees down to the end of twilight (`ASlonkGameMode::UpdateSkyAtmosphere`; still 0.3 from 300 km up, as
-for any world). At 60 km with the sun 10 degrees up the decks cost some 1.25 ms against 0.55; with the sun high,
+(1.5) from some 11.5 degrees down, eased back out between 3 and 9 degrees under the horizon, and eased out over the decks
+as they are (`ASlonkGameMode::UpdateSkyAtmosphere`; still 0.3 from 300 km up, as for any world). At 60 km with the sun 10 degrees up the decks cost some 1.25 ms against 0.55; with the sun high,
 unchanged. A faint grain is left at 1.5 (at 3, five times the samples, it is smooth). The bright mottling and the orange
 specks along an ice giant's lit limb by its terminator from 4000 km are not this: they stay just as they are at eight
 times the samples there (0.3 to 2.4, the clouds 0.4 to 3.1 ms), and the face alone is dark at that limb; they are the

@@ -45,7 +45,7 @@ static TAutoConsoleVariable<float> CVarCloudsDeckSamples(TEXT("slonk.Clouds.Deck
 // A giant's decks: the layer's share of the renderer's 96 view samples a ray among them with the sun high (the same 0.3
 // from 300 km up as any world's), more as the sun is lower (ASlonkGameMode::UpdateSkyAtmosphere: up to 2.5 times).
 static TAutoConsoleVariable<float> CVarGiantDeckSamples(TEXT("slonk.Giant.DeckSamples"), 0.6f,
-	TEXT("Among a giant's decks with the sun 30 degrees up or more, the cloud layer's ViewSampleCountScale (of the renderer's 96 samples a ray; as 1/sin of the sun's height under that, up to 2.5 times; 0.3 from 300 km up as for any world)"));
+	TEXT("Among a giant's decks with the sun 30 degrees up or more, the cloud layer's ViewSampleCountScale (of the renderer's 96 samples a ray; as 1/sin of the sun's height under that, up to 2.5 times from some 11.5 degrees down, eased back out between 3 and 9 degrees under the horizon; 0.3 from 300 km up as for any world)"));
 static TAutoConsoleVariable<float> CVarCloudsLightScale(TEXT("slonk.Clouds.LightScale"), 1.93f,
 	TEXT("How much brighter the sun lights a world's clouds in depth than the engine's scattering has it (the light's cloud scattered luminance scale while they are drawn: its multiple scattering is an approximation, and the shell they hand over to is lit brighter)"));
 static TAutoConsoleVariable<float> CVarCloudsShadowKmPerKm(TEXT("slonk.Clouds.ShadowKmPerKm"), 5.f,
@@ -905,14 +905,17 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			// within a km or two toward a low sun, and a step of some 7 km a sample landed anywhere in it. The renderer keeps
 			// each pixel's landing for frames on end (it traces a pixel every fourth frame, its jitter cycling every eighth),
 			// so the noise stood still: a band of bright specks over the zones' domes with the sun 10 degrees up. As 1/sin of
-			// the sun's height from 30 degrees, at most 2.5 times, from 10 degrees down to the end of twilight: at 0.6 some
-			// 0.55 ms at 60 km, at 1.5 some 1.25.)
+			// the sun's height from 30 degrees, at most 2.5 times from some 11.5 degrees down, eased back out between 3 and 9
+			// degrees under the horizon (switched there in a frame, a ship hovering at it set the layer's count to and fro);
+			// and only among the decks, eased out over them as they are (from higher up it was not seen, nor measured): at 0.6
+			// some 0.55 ms at 60 km, at 1.5 some 1.25.)
 			float Near = 0.6f;
 			if (Decks)
 			{
 				const FVector Up = (ViewLoc - AtmospherePlanet->GetActorLocation()).GetSafeNormal();
 				const float SunUp = (float)FVector::DotProduct(Up, AtmospherePlanet->GetStarDirection());
-				const float LowSun = SunUp > -0.1f ? FMath::Clamp(0.5f / FMath::Max(SunUp, 0.01f), 1.f, 2.5f) : 1.f;
+				const float Twilight = FMath::SmoothStep(-0.15f, -0.05f, SunUp);
+				const float LowSun = FMath::Lerp(1.f, FMath::Clamp(0.5f / FMath::Max(SunUp, 0.01f), 1.f, 2.5f), Twilight * AtmospherePlanet->GiantDeckInside(AltitudeKm));
 				Near = FMath::Max(CVarGiantDeckSamples.GetValueOnGameThread(), 0.05f) * LowSun;
 			}
 			const float Samples = FMath::Lerp(FMath::Lerp(Near, 0.3f, High), DeckSamples, DeckInside);
@@ -1037,6 +1040,8 @@ void ASlonkGameMode::ApplyDeckSightCount(float Inside)
 	if (!FMath::IsNearlyEqual(Count->GetFloat(), Want, 0.01f * FMath::Max(Want, 0.05f))) { Count->SetWithCurrentPriority(Want); }
 }
 
+// The depth's own value while a giant's decks hold it (negative while none does): the process's, as the variable is, as
+// GDeckSightSavedKm's.
 static float GHazeDepthSavedKm = -1.f;
 
 void ASlonkGameMode::ApplyGiantHazeDepth(float Inside, double HorizonKm)
@@ -1061,7 +1066,9 @@ void ASlonkGameMode::ApplyGiantHazeDepth(float Inside, double HorizonKm)
 	// about the camera taken between the first two.)
 	const float Reach = FMath::Max(GHazeDepthSavedKm, (float)(HorizonKm * GAerialDistanceScale * 1.1));
 	const float Want = FMath::Lerp(GHazeDepthSavedKm, Reach, FMath::Clamp(Inside, 0.f, 1.f));
-	if (!FMath::IsNearlyEqual(Depth->GetFloat(), Want, 0.01f * FMath::Max(Want, 1.f))) { Depth->SetWithCurrentPriority(Want); }
+	// (Set again only once it is a twentieth off, the tenth over covering the horizon's growth between: set at every 1%, a
+	// glide down among the decks set it every km or so.)
+	if (!FMath::IsNearlyEqual(Depth->GetFloat(), Want, 0.05f * FMath::Max(Want, 1.f))) { Depth->SetWithCurrentPriority(Want); }
 }
 
 void ASlonkGameMode::ApplyCloudShadowLF(UMaterialInterface* LightFunction)
