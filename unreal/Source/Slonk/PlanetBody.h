@@ -503,6 +503,12 @@ public:
 	 *  other world, or with slonk.Clouds.DeckSight 0. OutInside: how much to bring the trace's limits in by (1 to 20 km
 	 *  of sight, none from 40: up there, in its thin upper cloud, a cap no longer shortens the rays). */
 	float DeckSightKm(const FVector& WorldPos, float* OutInside = nullptr) const;
+	/** The sun's light function over this world's clouds in depth (M_LF_CloudShadow): the sun's share past them at each
+	 *  lit point, their optical depth toward the sun marched in slonk.Clouds.GroundShadowSamples samples, times
+	 *  OpticalDepthScale, Strength (0..1) of it; its parameters the layer's as they are this frame. For where the
+	 *  renderer's cloud shadow map does not reach, from high up. Null where there is none (no clouds in depth, Strength 0,
+	 *  the material missing). */
+	UMaterialInterface* GetCloudShadowLF(float Strength, float OpticalDepthScale);
 	/** How far a world's own clouds in depth have come in over its sky as the weather map fades in (0 where it has none):
 	 *  the cover over a place then the shell's, which they follow (CloudShadeAt, SkyOver). */
 	float WorldCloudsIn() const;
@@ -1088,6 +1094,11 @@ private:
 	UPROPERTY(Transient) TObjectPtr<class UPostProcessComponent> WorldFlashPP;
 	bool bWorldFlashPPMissing = false;
 	uint64 WorldFlashPPFrame = 0;
+	/** The sun's light function over the clouds in depth (GetCloudShadowLF): its instance, whether its material is
+	 *  missing, and the frame the layer's parameters were last copied to it. */
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> CloudShadowLFMID;
+	bool bCloudShadowLFMissing = false;
+	uint64 CloudShadowLFFrame = 0;
 	bool EnsureWorldFlashPP();
 	/** The clouds' organisation's instance and map (none where its material is missing), and whether the map has been drawn
 	 *  since it was made. */

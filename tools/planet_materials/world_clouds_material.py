@@ -62,6 +62,42 @@ return SlonkWorldCloudsAt(P, Sh, CMap, CMapSampler, DMap, DMapSampler, FMap, FMa
 PP_CODE = r"""
 return SlonkWorldFlashPP(SC, SD, -CamVec, View.ViewForward, CamP, CMap, CMapSampler, FMap, FMapSampler, Rkm, Zb, Zc, Density, Fade, LBright, LGain, LColor, CX, CY, CZ, N0, E1, E2, W, NearPos, NearLight, NearKm, Tune, SunW);
 """
+# The sun's share past the clouds in depth at a lit point (M_LF_CloudShadow, the sun's light function): their optical depth
+# along the ray toward the sun through the layer, in GS.y samples jittered per pixel and frame, read by the shadow path
+# of SlonkWorldCloudsAt (the cloud renderer's own shadow rays' density), times GS.z, faded in by GS.x; no less than GF,
+# the share of the light a shadowed place still has from the clear sky round it (the sky light, faded out from high up
+# where its capture sees space, leaves a shadow from orbit otherwise black). (In the light
+# function atlas, which lays a directional light's function out by its own UVs for the volumetric fog and translucency,
+# there is no lit point: all of the sun.)
+LF_CODE = r"""
+#if LIGHT_FUNCTION_ATLAS
+return 1.0;
+#else
+float Rb = Rkm * 1.0e5 + Zb, Rt = Rkm * 1.0e5 + Zt;
+float r0 = length(P);
+[branch] if (GS.x <= 0.0 || r0 >= Rt || Fade <= 0.0) { return 1.0; }
+float3 L = normalize(SunW);
+float b = dot(P, L);
+// Along P + L t, out to the layer's top, in from its bottom if under it (the stable forms of the spheres' roots).
+float tTop = -b + sqrt(max((Rt - r0) * (Rt + r0) + b * b, 0.0));
+float tIn = r0 < Rb ? -b + sqrt(max((Rb - r0) * (Rb + r0) + b * b, 0.0)) : 0.0;
+float len = tTop - tIn;
+[branch] if (len <= 0.0) { return 1.0; }
+float N = clamp(GS.y, 1.0, 8.0);
+float2 px = (Parameters.ScreenPosition.xy / max(Parameters.ScreenPosition.w, 1.0e-6) * float2(0.5, -0.5) + 0.5) * View.ViewSizeAndInvSize.xy;
+float j = frac(52.9829189 * frac(dot(px + 5.588238 * float(View.StateFrameIndexMod8), float2(0.06711056, 0.00583715))));
+float od = 0.0;
+[loop] for (int I = 0; I < 8; ++I)
+{
+    if ((float)I >= N) { break; }
+    float3 ext, emis;
+    SlonkWorldCloudsAt(P + L * (tIn + ((float)I + j) / N * len), 1.0, CMap, CMapSampler, DMap, DMapSampler, FMap, FMapSampler, RingP, RingPSampler, OMap, OMapSampler, Map, MapSampler, MapPrev, MapPrevSampler, Flow, FlowSampler, Drift, DriftSampler, Vol, VolSampler, Adv, AdvPrev, Blend, WS, Carry, DCarry, Rkm, W, Zb, Zt, Zc, Density, Albedo, Fade, NoiseCm, NearKm, TraceKm, SCover, LBright, LGain, RefKm, RingIn, RingOut, RingOp, CX, CY, CZ, DAdv, DSeed0, DSeed1, Cloud, N0, E1, E2, NearPos, NearLight, Tune, Shape, CamP, STint, SGlow, LColor, SunW, AtmoR, AtmoM, AtmoH, BodyUp, Org, OrgShape, DeckL, DFace, DWave, DMode, TermTau, TermH, TermR, TermO3, TermOn, float3(1.0, 1.0, 1.0), float3(1.0, 1.0, 1.0), ext, emis);
+    od += ext.x;
+}
+return lerp(1.0, max(exp(-od * len / N * 0.01 * GS.z), saturate(GF)), saturate(GS.x));
+#endif
+"""
+
 PP_SCALARS = (("PlanetRadiusKm", 6371.0, "Rkm"), ("LayerBottomCm", 2.0e5, "Zb"), ("CloudsTopCm", 6.0e5, "Zc"), ("CloudsDensity", 1.0, "Density"),
               ("CloudsFade", 0.0, "Fade"), ("LightningBrightness", 0.0, "LBright"), ("CloudsLightGain", 1.0, "LGain"), ("DeckW", 0.05, "W"),
               ("NearFlashKm", 4.0, "NearKm"))
@@ -137,6 +173,7 @@ INPUTS_FLASH_CODE = ["UV", "T"] + [x[1] for x in FLASH_TEXTURES] + [x[2] for x i
 INPUTS_MAYBE_CODE = ["P", "CMap", "DMap"] + [x[1] for x in MAYBE_TEXTURES] + [x[2] for x in MAYBE_SCALARS] + [x[2] for x in MAYBE_VECTORS]
 INPUTS_ORG_CODE = ["UV", "CTex", "DTex"] + [x[1] for x in ORG_TEXTURES] + ["Vol"] + [x[2] for x in ORG_SCALARS] + [x[2] for x in ORG_VECTORS]
 INPUTS_CLOUDS_CODE = ["P", "Sh", "CMap", "DMap", "FMap", "RingP", "OMap"] + [x[1] for x in CLOUDS_TEXTURES] + ["Vol"] + [x[2] for x in CLOUDS_SCALARS] + [x[2] for x in CLOUDS_VECTORS] + ["LtHere", "LtOut"]
+INPUTS_LF_CODE = ["P", "GS", "GF", "CMap", "DMap", "FMap", "RingP", "OMap"] + [x[1] for x in CLOUDS_TEXTURES] + ["Vol"] + [x[2] for x in CLOUDS_SCALARS] + [x[2] for x in CLOUDS_VECTORS]
 # (What the offline compile checks of the nodes' code type their inputs by: the scratchpad's harness.)
 TEXTURES = MAP_TEXTURES + FLASH_TEXTURES + CLOUDS_TEXTURES + MAYBE_TEXTURES + (("CloudMap", "CMap"), ("CloudDetailMap", "DMap"), ("CloudFlashMap", "FMap"),
                                                                   ("CloudDetailMap", "DTex"), ("RingProfile", "RingP"),
@@ -281,14 +318,35 @@ def build_flash_pp(tex, sampler):
     g.finish()
 
 
+def build_shadow_lf(tex, sampler):
+    """M_LF_CloudShadow: the sun's light function, its share past the clouds in depth at each lit point (from high up, where
+    the cloud shadow map does not reach: APlanetBody::GetCloudShadowLF)."""
+    wipe("M_LF_CloudShadow")
+    g = G("M_LF_CloudShadow", {"MaterialDomain": "MD_LightFunction"})
+    e = g.custom(LF_CODE, INPUTS_LF_CODE, "CMOT_Float1", "the sun's share past the clouds", includes=INCLUDES)
+    g.c(g.sub(g.node("WorldPosition"), mask(g, g.vec("PlanetCenter", (0.0, 0.0, 0.0)), r=True, gg=True, b=True)), e, "P")
+    g.c(mask(g, g.vec("CloudShadowLF", (0.0, 4.0, 1.0)), r=True, gg=True, b=True), e, "GS")
+    g.c(g.scalar("CloudShadowLFFloor", 0.2), e, "GF")
+    g.c(rt_param(g, "CloudMap"), e, "CMap")
+    g.c(rt_param(g, "CloudDetailMap"), e, "DMap")
+    g.c(rt_param(g, "CloudFlashMap"), e, "FMap")
+    g.c(rt_param(g, "CloudOrgMap"), e, "OMap")
+    g.c(g.node("TextureObjectParameter", {"ParameterName": "RingProfile", "Texture": tex, "SamplerType": sampler}), e, "RingP")
+    g.c(g.node("TextureObject", {"Texture": {"refPath": VOLUME}}), e, "Vol")
+    wire(g, e, CLOUDS_SCALARS, CLOUDS_VECTORS, CLOUDS_TEXTURES, tex, sampler)
+    g.out(e, "MP_EmissiveColor")
+    g.finish()
+
+
 def build(only=None):
     tex, sampler = map_texture()
     print("  map texture", tex, sampler)
-    for name, fn in (("map", build_map), ("flash", build_flash), ("org", build_org), ("clouds", build_clouds), ("flashpp", build_flash_pp)):
+    for name, fn in (("map", build_map), ("flash", build_flash), ("org", build_org), ("clouds", build_clouds), ("flashpp", build_flash_pp),
+                     ("lfshadow", build_shadow_lf)):
         if only is None or name in only:
             fn(tex, sampler)
 
 
 if __name__ == "__main__":
-    # (python world_clouds_material.py [map] [flash] [org] [clouds] [flashpp]: those only; all five with none named.)
+    # (python world_clouds_material.py [map] [flash] [org] [clouds] [flashpp] [lfshadow]: those only; all six with none named.)
     build(sys.argv[1:] or None)

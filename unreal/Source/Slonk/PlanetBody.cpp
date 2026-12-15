@@ -133,6 +133,14 @@ static TAutoConsoleVariable<float> CVarCloudsDensity(TEXT("slonk.Clouds.Density"
 // going up, steps of km each many optical depths deep, and down to the base in a whole number that changed every 260 m
 // of the ray's length: a band of sky some ten times too bright where the view turned upward, and rings of 1% about the
 // nadir (APlanetBody::DeckSightKm, ASlonkGameMode's use of it).
+// The clouds' shadows on the ground from high up (APlanetBody::GetCloudShadowLF, ASlonkGameMode): the renderer's cloud
+// shadow map fades out between 50 and 250 km up, where its 400 km and some 0.8 km a texel no longer cover what is seen.
+static TAutoConsoleVariable<int32> CVarCloudsGroundShadow(TEXT("slonk.Clouds.GroundShadow"), 1,
+	TEXT("From high over a world's clouds in depth, their shadows on the ground by the sun's light function, as the cloud shadow map fades out (1), or none there (0)"));
+static TAutoConsoleVariable<float> CVarCloudsGroundShadowFloor(TEXT("slonk.Clouds.GroundShadowFloor"), 0.3f,
+	TEXT("The least of the sun's light the clouds' shadows from high up leave on the ground: the clear sky's share of a place's light and the sunlit clouds' about it, which the sky light, faded out from orbit, no longer gives"));
+static TAutoConsoleVariable<int32> CVarCloudsGroundShadowSamples(TEXT("slonk.Clouds.GroundShadowSamples"), 4,
+	TEXT("How many samples of the clouds in depth the sun's light function takes along each lit point's ray toward the sun (1 to 8)"));
 static TAutoConsoleVariable<int32> CVarCloudsDeckSight(TEXT("slonk.Clouds.DeckSight"), 1,
 	TEXT("Inside a deck world's deck, trace the clouds only as far as can be seen through it and give every ray the renderer's whole count of samples (1), or as everywhere else (0)"));
 static TAutoConsoleVariable<float> CVarCloudsDeckSightDepth(TEXT("slonk.Clouds.DeckSightDepth"), 8.f,
@@ -3062,6 +3070,36 @@ void APlanetBody::UpdateWorldClouds()
 		bWorldFlashLit = bLit;
 		UKismetRenderingLibrary::DrawMaterialToRenderTarget(this, WorldFlashMap, WorldFlashMapMID);
 	}
+}
+
+UMaterialInterface* APlanetBody::GetCloudShadowLF(float Strength, float OpticalDepthScale)
+{
+	UMaterialInstanceDynamic* L = WorldCloudsMID.Get();
+	if (!L || Strength <= 0.f || !UsesWorldClouds() || CVarCloudsGroundShadow.GetValueOnGameThread() == 0) { return nullptr; }
+	if (!CloudShadowLFMID)
+	{
+		if (bCloudShadowLFMissing) { return nullptr; }
+		static const TCHAR* Package = TEXT("/Game/Slonk/Materials/M_LF_CloudShadow");
+		UMaterialInterface* Mat = FPackageName::DoesPackageExist(Package) ? LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Slonk/Materials/M_LF_CloudShadow.M_LF_CloudShadow")) : nullptr;
+		if (!Mat)
+		{
+			bCloudShadowLFMissing = true;
+			UE_LOG(LogTemp, Log, TEXT("%s: M_LF_CloudShadow not usable: no cloud shadows on the ground from high up"), *GetDisplayName());
+			return nullptr;
+		}
+		CloudShadowLFMID = UMaterialInstanceDynamic::Create(Mat, this);
+	}
+	// (The layer's parameters as they are this frame, once a frame: its maps, frame, weather and style. The light function
+	// reads the clouds' density as the layer's shadow rays do, so the two shadow alike.)
+	if (CloudShadowLFFrame != GFrameCounter)
+	{
+		CloudShadowLFMID->CopyParameterOverrides(L);
+		CloudShadowLFFrame = GFrameCounter;
+	}
+	CloudShadowLFMID->SetVectorParameterValue(TEXT("CloudShadowLF"), FLinearColor(FMath::Clamp(Strength, 0.f, 1.f),
+		(float)FMath::Clamp(CVarCloudsGroundShadowSamples.GetValueOnGameThread(), 1, 8), FMath::Max(OpticalDepthScale, 0.f), 0.f));
+	CloudShadowLFMID->SetScalarParameterValue(TEXT("CloudShadowLFFloor"), FMath::Clamp(CVarCloudsGroundShadowFloor.GetValueOnGameThread(), 0.f, 1.f));
+	return CloudShadowLFMID;
 }
 
 bool APlanetBody::EnsureWorldFlashPP()

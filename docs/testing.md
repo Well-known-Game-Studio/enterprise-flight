@@ -717,6 +717,21 @@ three translucency fog flags, as the aurora curtains'): they had shone through a
 with rays. Check: under that Venus's deck at night (a `terrain goto` where the sun is 8 or 20 degrees down) no point
 shows, and with `r.VolumetricCloud 0` the same place shows the far world again.
 
+**The clouds' shadows from high up.** The renderer's cloud shadow map reaches 400 km round the camera at some 0.8 km
+a texel, and fades out between 50 and 250 km up (from orbit its edge texels smeared into dark arcs along a low sun), so
+from orbit a field of cumulus cast no shadows and read as white paint on the ground. From there the sun's light function
+(`M_LF_CloudShadow`, built by `world_clouds_material.py lfshadow`; `APlanetBody::GetCloudShadowLF`, set on the
+directional lights by `ASlonkGameMode::ApplyCloudShadowLF`) gives each lit point the sun's share past the clouds in depth:
+their optical depth along its ray toward the sun through the layer, `slonk.Clouds.GroundShadowSamples` (4) samples of
+their density as the renderer's own shadow rays read it, jittered per pixel and frame, times the light's cloud shadow
+strength. It comes in as the map fades out (its strength one less the map's), and leaves no less than
+`slonk.Clouds.GroundShadowFloor` (0.3) of the sun: the clear sky's share of a place's light and the sunlit clouds'
+about it, which the sky light, faded out from orbit where its capture sees space, no longer gives, so shadows from orbit
+are dark but not black. The layer's
+parameters are copied to it once a frame (`CopyParameterOverrides`). Some 0.1 ms at 1336x752 from 380 km.
+`slonk.Clouds.GroundShadow 0` for none. Check: `jump 1.06 20 low 25` on an Earth-like world (the sun 25 degrees up),
+with it 1 and 0.
+
 **Inside a deck: the trace.** The cloud renderer marches each view ray in at most 96 samples times the layer's
 `ViewSampleCountScale` (the game's 0.6: 57), spread over the ray as far as it is traced; a ray shorter than
 `r.VolumetricCloud.DistanceToSampleMaxCount` (15 km) takes a whole number of them in proportion to its length. Inside a

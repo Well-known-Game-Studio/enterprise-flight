@@ -424,6 +424,7 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 	if (!AtmospherePlanet)
 	{
 		ApplyDeckSightCount(0.f);
+		ApplyCloudShadowLF(nullptr);
 		if (SkyAtmosphere && SkyAtmosphere->IsVisible())
 		{
 			SkyAtmosphere->SetVisibility(false);
@@ -627,6 +628,7 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			ShadowFade = GiantShadowEased;
 		}
 		else { GiantShadowEased = -1.f; }
+		CloudShadowFadeNow = ShadowFade;
 		// (The fade is the shadow's strength on surfaces, the ground's and the ship's, and on the air: the light's cloud
 		// shadow strength scales the optical depth the map keeps, so under a thick deck it hardly faded, and at 0 the map is
 		// not drawn at all (a switch at 250 km). It stays whole while the shadow is shown. Set in steps, each re-registering
@@ -732,7 +734,7 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 		{
 			VolumetricCloud->SetVisibility(bVolumetric);
 		}
-		if (!bVolumetric) { AtmospherePlanet->SetLayerReachKm(1.0e9f); ApplyDeckSightCount(0.f); }
+		if (!bVolumetric) { AtmospherePlanet->SetLayerReachKm(1.0e9f); ApplyDeckSightCount(0.f); ApplyCloudShadowLF(nullptr); }
 		AtmospherePlanet->SetCloudShellFade(Shell);
 		// A giant wearing its face draws its decks inside with a material of its own (M_GiantDecks, its parameters set
 		// by the planet each frame), laid out as the face is, in place of the engine's.
@@ -837,6 +839,10 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			const float SightKm = WorldClouds ? AtmospherePlanet->DeckSightKm(ViewLoc, &DeckInside) : 0.f;
 			if (SightKm > 0.f) { WantTrace = FMath::Lerp(WantTrace, FMath::Min(WantTrace, FMath::Max(SightKm, 1.f)), DeckInside); }
 			ApplyDeckSightCount(DeckInside);
+			// From high over the clouds in depth, where the cloud shadow map fades out (between 50 and 250 km up: its 400 km
+			// round the camera and some 0.8 km a texel no longer cover what is seen, a cumulus's shadow a few pixels across),
+			// their shadows on the ground by the sun's light function, which reads their density at every lit point.
+			ApplyCloudShadowLF(WorldClouds ? AtmospherePlanet->GetCloudShadowLF(1.f - CloudShadowFadeNow, CloudShadowStrength) : nullptr);
 			if (CloudTraceSet < 0.f || FMath::Abs(WantTrace - CloudTraceSet) > 0.05f * CloudTraceSet)
 			{
 				CloudTraceSet = WantTrace;
@@ -996,6 +1002,23 @@ void ASlonkGameMode::ApplyDeckSightCount(float Inside)
 	// count, and nothing in a deck is seen along a shorter one.)
 	const float Want = FMath::Lerp(GDeckSightSavedKm, 0.05f, FMath::Clamp(Inside, 0.f, 1.f));
 	if (!FMath::IsNearlyEqual(Count->GetFloat(), Want, 0.01f * FMath::Max(Want, 0.05f))) { Count->SetWithCurrentPriority(Want); }
+}
+
+void ASlonkGameMode::ApplyCloudShadowLF(UMaterialInterface* LightFunction)
+{
+	for (TActorIterator<ADirectionalLight> It(GetWorld()); It; ++It)
+	{
+		ULightComponent* LightComp = It->GetLightComponent();
+		if (!LightComp || LightComp->LightFunctionMaterial == LightFunction) { continue; }
+		// (Whole wherever it is not drawn, and not faded with the distance from the camera: from orbit the ground is
+		// hundreds of km off.)
+		if (LightFunction)
+		{
+			LightComp->SetLightFunctionFadeDistance(1.0e12f);
+			LightComp->SetLightFunctionDisabledBrightness(1.f);
+		}
+		LightComp->SetLightFunctionMaterial(LightFunction);
+	}
 }
 
 void ASlonkGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)

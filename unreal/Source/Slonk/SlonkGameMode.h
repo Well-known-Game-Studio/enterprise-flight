@@ -235,6 +235,11 @@ private:
 	 *  with its length; put back to what it was with Inside 0, and as play ends (the variable is the process's, and
 	 *  outlives the play session in the editor). */
 	void ApplyDeckSightCount(float Inside);
+	/** The sun's light function (APlanetBody::GetCloudShadowLF, or none), on every directional light, set only when it
+	 *  changes; and how much of the cloud shadow map's shadow is shown this frame (1 low down, 0 from 250 km up), which
+	 *  the light function makes up. */
+	void ApplyCloudShadowLF(UMaterialInterface* LightFunction);
+	float CloudShadowFadeNow = 1.f;
 	/** The light's scale for what it scatters in clouds, as last set (our own clouds on an Earth: brighter). */
 	float CloudLumScaleSet = 1.f;
 	/** Among a giant's decks, how much of the sun's cloud shadow the camera takes, eased (negative: none yet), and over
