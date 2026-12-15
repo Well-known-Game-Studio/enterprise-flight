@@ -235,6 +235,9 @@ private:
 	 *  with its length; put back to what it was with Inside 0, and as play ends (the variable is the process's, and
 	 *  outlives the play session in the editor). */
 	void ApplyDeckSightCount(float Inside);
+	/** Among a giant's decks (Inside, 0..1), r.SkyAtmosphere.AerialPerspectiveLUT.Depth out to the face's horizon (HorizonKm
+	 *  from the camera), so the face past the decks is hazed as the sky over it; as it was elsewhere. */
+	void ApplyGiantHazeDepth(float Inside, double HorizonKm);
 	/** The sun's light function (APlanetBody::GetCloudShadowLF, or none), on every directional light, set only when it
 	 *  changes; and how much of the cloud shadow map's shadow is shown this frame (1 low down, 0 from 250 km up), which
 	 *  the light function makes up. */
