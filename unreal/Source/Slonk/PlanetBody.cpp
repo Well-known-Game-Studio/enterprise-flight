@@ -129,6 +129,14 @@ static TAutoConsoleVariable<int32> CVarCloudsOurs(TEXT("slonk.Clouds.Ours"), 1,
 	TEXT("Draw a world's clouds in depth with our own density on the volumetric cloud layer, laid out as its cloud shell lays them out (1, the default: heaps, decks, storms' towers and cirrus by the weather map's type, taking over from the shell high up) or the engine's cloud material (0)"));
 static TAutoConsoleVariable<float> CVarCloudsDensity(TEXT("slonk.Clouds.Density"), 1.f,
 	TEXT("How thick a world's clouds are in depth, times their extinction (1: some four optical depths a kilometre through a heap or a deck)"));
+// Inside a deck world's deck the cloud renderer's 57 samples a ray (96 times the game's 0.6) were spread over 300 km
+// going up, steps of km each many optical depths deep, and down to the base in a whole number that changed every 260 m
+// of the ray's length: a band of sky some ten times too bright where the view turned upward, and rings of 1% about the
+// nadir (APlanetBody::DeckSightKm, ASlonkGameMode's use of it).
+static TAutoConsoleVariable<int32> CVarCloudsDeckSight(TEXT("slonk.Clouds.DeckSight"), 1,
+	TEXT("Inside a deck world's deck, trace the clouds only as far as can be seen through it and give every ray the renderer's whole count of samples (1), or as everywhere else (0)"));
+static TAutoConsoleVariable<float> CVarCloudsDeckSightDepth(TEXT("slonk.Clouds.DeckSightDepth"), 8.f,
+	TEXT("How many optical depths of deck a ray is traced through inside it before nothing beyond shows (8: a third of a thousandth of what lies past)"));
 static TAutoConsoleVariable<float> CVarCloudsAlbedo(TEXT("slonk.Clouds.Albedo"), 0.7f,
 	TEXT("How much of the light a world's clouds scatter in depth, times the style's cloud colour (the shell's)"));
 static TAutoConsoleVariable<float> CVarCloudsColour(TEXT("slonk.Clouds.Colour"), 1.f,
@@ -2484,6 +2492,48 @@ float APlanetBody::DeckOpticalDepthAbove(const FVector& WorldPos) const
 	return Sum * Dv * DepthKm * 4.f * FMath::Max(CVarCloudsDensity.GetValueOnGameThread(), 0.f) * FMath::Max(Style.CloudDensity, 0.f) * K * L.R * FMath::Min(Cover, 1.f);
 }
 
+float APlanetBody::DeckOpticalDepthBelow(const FVector& WorldPos) const
+{
+	// (As DeckOpticalDepthAbove, from the base up to WorldPos.)
+	const FLinearColor L = CloudDeckLayers();
+	if (L.R <= 0.f || !UsesWorldClouds()) { return -1.f; }
+	const float Cover = SkyOver(WorldPos).Cover;
+	const FVector Rel = WorldPos - GetActorLocation();
+	const double AltKm = Rel.Size() / 1.0e5 - (double)RadiusKm;
+	float Top = 1.f, K = 1.f;
+	SlonkWeather::DeckLayerFrame((float)FVector::DotProduct(Rel.GetSafeNormal(), GetCloudFrame().GetUnitAxis(EAxis::Z)), L.G, L.B, Top, K);
+	const float DepthKm = FMath::Max(Style.CloudThicknessKm, 0.5f) * Top;
+	const float To = FMath::Min(((float)AltKm - Style.CloudBaseKm) / DepthKm, 2.f);
+	if (To <= 0.f || Cover <= 0.f) { return 0.f; }
+	const int32 N = 48;
+	const float Dv = To / N;
+	float Sum = 0.f;
+	for (int32 I = 0; I < N; ++I) { Sum += SlonkWeather::DeckLayerShare((I + 0.5f) * Dv); }
+	return Sum * Dv * DepthKm * 4.f * FMath::Max(CVarCloudsDensity.GetValueOnGameThread(), 0.f) * FMath::Max(Style.CloudDensity, 0.f) * K * L.R * FMath::Min(Cover, 1.f);
+}
+
+float APlanetBody::DeckSightKm(const FVector& WorldPos, float* OutInside) const
+{
+	// (As DeckOpticalDepthAbove reads the deck: its layers, its top and density at this latitude, the style's density.)
+	if (OutInside) { *OutInside = 0.f; }
+	const FLinearColor L = CloudDeckLayers();
+	if (L.R <= 0.f || !UsesWorldClouds() || CVarCloudsDeckSight.GetValueOnGameThread() == 0) { return 0.f; }
+	// Only under a whole deck: through a gap a ray would see on past it.
+	if (SkyOver(WorldPos).Cover < 0.999f) { return 0.f; }
+	const FVector Rel = WorldPos - GetActorLocation();
+	const double AltKm = Rel.Size() / 1.0e5 - (double)RadiusKm;
+	float Top = 1.f, K = 1.f;
+	SlonkWeather::DeckLayerFrame((float)FVector::DotProduct(Rel.GetSafeNormal(), GetCloudFrame().GetUnitAxis(EAxis::Z)), L.G, L.B, Top, K);
+	const float DepthKm = FMath::Max(Style.CloudThicknessKm, 0.5f) * Top;
+	const float V = ((float)AltKm - Style.CloudBaseKm) / DepthKm;
+	const float Sigma = 4.f * FMath::Max(CVarCloudsDensity.GetValueOnGameThread(), 0.f) * FMath::Max(Style.CloudDensity, 0.f) * K * L.R;
+	const float Km = SlonkWeather::DeckSightKm(V, DepthKm, Sigma, FMath::Max(CVarCloudsDeckSightDepth.GetValueOnGameThread(), 0.5f));
+	// (Eased off where the sight is long, up in its thin upper cloud: a cap there no longer shortens the rays, and fewer
+	// samples would only space them further.)
+	if (OutInside && Km > 0.f) { *OutInside = 1.f - FMath::SmoothStep(20.f, 40.f, Km); }
+	return Km;
+}
+
 FString APlanetBody::DescribeCloudColumn()
 {
 	// The clouds in depth over the middle of their maps (where the camera was when they were drawn) as the layer's
@@ -2554,8 +2604,9 @@ FString APlanetBody::DescribeCloudColumn()
 	// (A deck world's layers: how far they are on, their top and their haze's at the camera's latitude, the collar's factor.)
 	const FString LayersText = DeckL.R > 0.f ? FString::Printf(TEXT("; the deck in layers %.2f (its top's fall %.2f, its collar %.2f): its top %.1f km, its haze's %.1f km, its column's density x%.2f"),
 		DeckL.R, DeckL.G, DeckL.B, (Zb + LayTop * ScF * Span) / 1.0e5, (Zb + FMath::Min(2.f * LayTop * ScF, 1.f) * Span) / 1.0e5, LayK) : FString();
-	return FString::Printf(TEXT("the layer %.1f to %.1f km, the style's clouds %.1f km of it, radius %.1f km; the camera %.2f km up (%.3f of the layer); density %.2f, fade %.2f, trace %.0f km; org (%.2f, %.2f, %.2f), tune (%.2f, %.2f, %.2f), shape (%.2f, %.2f, %.2f); the cloud map (%.3f, %.3f, %.3f): field %.2f, cover %.2f, type %.2f; the detail map (%.3f, %.3f, %.3f); an Earth's heaps' top %.3f (the middle column's, %.2f of it cloud), its deck's %.3f of the layer%s; extinction up the column:%s"),
+	return FString::Printf(TEXT("the layer %.1f to %.1f km, the style's clouds %.1f km of it, radius %.1f km; the camera %.2f km up (%.3f of the layer); density %.2f, fade %.2f, trace %.0f km (the deck's sight %.1f km, as far as the renderer traces it in the deck); org (%.2f, %.2f, %.2f), tune (%.2f, %.2f, %.2f), shape (%.2f, %.2f, %.2f); the cloud map (%.3f, %.3f, %.3f): field %.2f, cover %.2f, type %.2f; the detail map (%.3f, %.3f, %.3f); an Earth's heaps' top %.3f (the middle column's, %.2f of it cloud), its deck's %.3f of the layer%s; extinction up the column:%s"),
 		Zb / 1.0e5, Zt / 1.0e5, Zc / 1.0e5, Rkm, CamKm, SCam, Sc(TEXT("CloudsDensity")), Sc(TEXT("CloudsFade")), Sc(TEXT("CloudsTraceKm")),
+		DeckSightKm(GetActorLocation() + FVector(Cam.R, Cam.G, Cam.B)),
 		Org.R, Org.G, Org.B, Tune.R, Tune.G, Tune.B, Shape.R, Shape.G, Shape.B, Cm.R, Cm.G, Cm.B, E, C, Ty, Dm.R, Dm.G, Dm.B, HCu, Kd, HSh, *LayersText, *Prof);
 }
 

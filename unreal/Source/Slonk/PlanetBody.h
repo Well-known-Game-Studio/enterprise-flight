@@ -488,6 +488,16 @@ public:
 	/** The optical depth of a deck world's clouds in depth over WorldPos, up through its layers and its haze as they are
 	 *  drawn (at their churn's mean); 0 where its deck is not in layers. Deep in it the sun's own light is gone. */
 	float DeckOpticalDepthAbove(const FVector& WorldPos) const;
+	/** The optical depth of a deck world's clouds in depth between its base and WorldPos, straight down, as they are
+	 *  drawn: 0 under the base, and negative where its deck is not in layers. How much of the ground and the deep air
+	 *  under the deck a view from inside it still sees (UPlanetFogComponent, Fog.ush's SlonkDeckHaze). */
+	float DeckOpticalDepthBelow(const FVector& WorldPos) const;
+	/** Inside a deck world's whole deck, how far any view ray from WorldPos runs in it before nothing past shows
+	 *  (SlonkWeather::DeckSightKm, slonk.Clouds.DeckSightDepth optical depths): the clouds need be traced no further.
+	 *  Under its base too, where every ray comes into it at the base. 0 over where its column thins out, in a gap, on any
+	 *  other world, or with slonk.Clouds.DeckSight 0. OutInside: how much to bring the trace's limits in by (1 to 20 km
+	 *  of sight, none from 40: up there, in its thin upper cloud, a cap no longer shortens the rays). */
+	float DeckSightKm(const FVector& WorldPos, float* OutInside = nullptr) const;
 	/** How far a world's own clouds in depth have come in over its sky as the weather map fades in (0 where it has none):
 	 *  the cover over a place then the shell's, which they follow (CloudShadeAt, SkyOver). */
 	float WorldCloudsIn() const;

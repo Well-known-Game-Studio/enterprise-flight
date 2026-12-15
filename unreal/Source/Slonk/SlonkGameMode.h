@@ -221,12 +221,19 @@ private:
 	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> CloudMID;
 	TWeakObjectPtr<class APlanetBody> CloudStyledPlanet;
 	float CloudViewSamples = 0.6f;
+	/** The layer's ReflectionViewSampleCountScale as last set (the sky light's capture of the clouds: the engine's 1 but in a deck). */
+	float CloudCaptureSamples = 1.f;
 	/** Which of our own materials the layer was last laid out for (a giant's decks, a world's clouds: their own spans;
 	 *  none the engine's), and the sun's cloud shadow map's reach it was last given, km. */
 	TWeakObjectPtr<class UMaterialInterface> CloudStyledOurs;
 	float CloudShadowExtentSet = 150.f;
 	/** How far the layer marches a view ray inside it, as it was last set, km (a giant's decks: further the higher). */
 	float CloudTraceSet = -1.f;
+	/** Inside a deck world's deck (APlanetBody::DeckSightKm), the renderer's r.VolumetricCloud.DistanceToSampleMaxCount
+	 *  brought in to nothing by Inside, so every ray takes the whole count of samples and none a whole number that changes
+	 *  with its length; put back to what it was (DeckSightSavedKm, negative while not held) with Inside 0. */
+	void ApplyDeckSightCount(float Inside);
+	float DeckSightSavedKm = -1.f;
 	/** The light's scale for what it scatters in clouds, as last set (our own clouds on an Earth: brighter). */
 	float CloudLumScaleSet = 1.f;
 	/** Among a giant's decks, how much of the sun's cloud shadow the camera takes, eased (negative: none yet), and over

@@ -1302,6 +1302,64 @@ bool FSlonkWeatherDeckLayersTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWeatherDeckSightTest, "Slonk.Weather.DeckSight", SLONK_TEST_FLAGS)
+bool FSlonkWeatherDeckSightTest::RunTest(const FString& Parameters)
+{
+	// Inside a Venus's deck (48 km up, 22 km deep, 8 optical depths a km at full) the clouds need be traced only as far
+	// as 8 optical depths of it (SlonkWeather::DeckSightKm): some 6 km from its lower cloud. Every view ray from there, at
+	// any slant round the curve of a Venus, either falls out through the base within it or has gathered 8 by then.
+	const float DepthKm = 22.f, Sigma = 8.f, BaseKm = 48.f, Rkm = 6052.f;
+	const float Low = SlonkWeather::DeckSightKm(1.11f / DepthKm, DepthKm, Sigma, 8.f);
+	const float Mid = SlonkWeather::DeckSightKm(0.3f, DepthKm, Sigma, 8.f);
+	const float Up = SlonkWeather::DeckSightKm(0.5f, DepthKm, Sigma, 8.f);
+	AddInfo(FString::Printf(TEXT("a Venus's deck's sight: %.2f km from 49.1 km up, %.2f from its middle cloud, %.2f from its upper"), Low, Mid, Up));
+	TestTrue(TEXT("some 6.5 km from the lower cloud (its thinnest, at the base, 1.2 a km, sets it), 10 from the middle (the upper cloud's 0.8 a km, which a ray from it must cross), further from the upper (its column gathers 8 only where it thins into the haze)"),
+		Low > 5.5f && Low < 7.5f && Mid > 9.f && Mid < 11.f && Up > Mid && Up < 25.f);
+	TestTrue(TEXT("under the base as at it (a ray from below comes into the deck there); none where the column over the camera is thinner than 8"),
+		SlonkWeather::DeckSightKm(-0.5f, DepthKm, Sigma, 8.f) == SlonkWeather::DeckSightKm(0.f, DepthKm, Sigma, 8.f) && SlonkWeather::DeckSightKm(0.f, DepthKm, Sigma, 8.f) > 5.5f
+		&& SlonkWeather::DeckSightKm(0.8f, DepthKm, Sigma, 8.f) == 0.f && SlonkWeather::DeckSightKm(0.3f, DepthKm, 0.f, 8.f) == 0.f);
+	// (Each ray marched 10 m at a time round the sphere from 49.1 km up, at every whole degree from straight down to up.)
+	const double R0 = Rkm + BaseKm + 1.11;
+	float Worst = 1.0e9f;
+	int32 Out = 0;
+	for (int32 Deg = -90; Deg <= 90; ++Deg)
+	{
+		const double E = FMath::DegreesToRadians((double)Deg), Cx = FMath::Cos(E), Sy = FMath::Sin(E);
+		double Od = 0.0;
+		bool bLeft = false;
+		for (double T = 0.005; T < Low; T += 0.01)
+		{
+			const double Alt = FMath::Sqrt(FMath::Square(T * Cx) + FMath::Square(R0 + T * Sy)) - Rkm;
+			if (Alt < BaseKm) { bLeft = true; break; }
+			Od += SlonkWeather::DeckLayerShare((float)((Alt - BaseKm) / DepthKm)) * Sigma * 0.01;
+		}
+		if (bLeft) { ++Out; } else { Worst = FMath::Min(Worst, (float)Od); }
+	}
+	AddInfo(FString::Printf(TEXT("of the rays at each degree, %d fall out through the base within it; the least any other gathers, %.2f optical depths"), Out, Worst));
+	TestTrue(TEXT("every ray that stays in the deck has gathered 8 optical depths within its sight"), Out > 0 && Worst >= 7.95f);
+	// (And from the ground 2 km up under it, each ray from where it comes into the deck at its base: the grazing ones
+	// thousands of km off.)
+	const float Under = SlonkWeather::DeckSightKm(-46.f / DepthKm, DepthKm, Sigma, 8.f);
+	float WorstUp = 1.0e9f;
+	const double Rg = Rkm + 2.0, Rb = Rkm + BaseKm;
+	for (int32 Deg = 0; Deg <= 90; ++Deg)
+	{
+		const double E = FMath::DegreesToRadians((double)Deg), Cx = FMath::Cos(E), Sy = FMath::Sin(E);
+		// Where the ray from Rg meets the base's sphere going out.
+		const double B = Rg * Sy, Tin = -B + FMath::Sqrt(B * B - (Rg * Rg - Rb * Rb));
+		double Od = 0.0;
+		for (double T = Tin + 0.005; T < Tin + Under; T += 0.01)
+		{
+			const double Alt = FMath::Sqrt(FMath::Square(T * Cx) + FMath::Square(Rg + T * Sy)) - Rkm;
+			Od += SlonkWeather::DeckLayerShare((float)((Alt - BaseKm) / DepthKm)) * Sigma * 0.01;
+		}
+		WorstUp = FMath::Min(WorstUp, (float)Od);
+	}
+	AddInfo(FString::Printf(TEXT("from the ground under it: sight %.2f km from the base; the least any ray gathers within it, %.2f optical depths"), Under, WorstUp));
+	TestTrue(TEXT("every ray from under the deck has gathered 8 optical depths within its sight of where it comes in"), WorstUp >= 7.95f);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWeatherDeckFaceTest, "Slonk.Weather.DeckFace", SLONK_TEST_FLAGS)
 bool FSlonkWeatherDeckFaceTest::RunTest(const FString& Parameters)
 {

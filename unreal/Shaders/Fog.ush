@@ -123,30 +123,56 @@ float3 SlonkDeckAirLight(float H, float Hb, float Sh, float3 TauC)
 // falling off by its scale height Sh, lit by the deck's diffuse light alone, J0 just under the base and less the deeper
 // (SlonkDeckAirLight). Along the ray to the scene (Ray m) or out through the base, sixteen stretches shortest near the
 // camera: so from under a Venus's deck its horizon is a bright haze, the ground under it dim orange and coming out of
-// the air only some kilometres up, as Venera's pictures and its 92 bars of air have it. The scene as it was where there
-// is none (TauC black, or the camera in or over the deck).
-float3 SlonkDeckHaze(float3 Scene, float Mu, float Alt, float Radius, float Ray, float Base, float Sh, float3 TauC, float3 J0)
+// the air only some kilometres up, as Venera's pictures and its 92 bars of air have it. From inside the deck, a ray
+// that falls through its base meets the air from there on, behind the deck's cloud under the camera (BelowTau, its
+// optical depth straight down to the base, over the ray's slant): the haze is laid over the share of the scene that
+// cloud lets through (all of it at the base, as just under it; none deep in the cloud, where the scene is the cloud's
+// own). The scene as it was where there is none (TauC black, or the camera over the deck).
+float3 SlonkDeckHaze(float3 Scene, float Mu, float Alt, float Radius, float Ray, float Base, float Sh, float3 TauC, float3 J0, float BelowTau)
 {
-	if (TauC.g <= 0.0 || Alt >= Base || Radius <= 0.0 || Sh <= 0.0)
+	if (TauC.g <= 0.0 || Radius <= 0.0 || Sh <= 0.0)
 	{
 		return Scene;
 	}
 	const float R0 = Radius + Alt;
-	// Where the ray rises out through the base (the roots of |c + t D| = Radius + Base from inside, the stable form).
+	// The roots of |c + t D| = Radius + Base: B and C as in the stable form.
 	const float B = R0 * Mu;
 	const float C = (Alt - Base) * (2.0 * Radius + Alt + Base);
-	const float Sq = sqrt(max(B * B - C, 0.0));
-	const float TOut = max(min(Ray, B > 0.0 ? -C / (B + Sq) : Sq - B), 0.0);
+	float TIn = 0.0, TOut = 0.0, W = 1.0;
+	if (Alt >= Base)
+	{
+		// Over the base: only a falling ray that meets it, from where it does (the near root) to the scene, or to where
+		// a grazing one rises out again.
+		const float Disc = B * B - C;
+		if (B >= 0.0 || Disc <= 0.0)
+		{
+			return Scene;
+		}
+		const float Sq = sqrt(Disc);
+		TIn = C / (Sq - B);
+		TOut = min(Ray, Sq - B);
+		W = exp(-max(BelowTau, 0.0) / max(-Mu, 1.0e-3));
+		if (TOut <= TIn || W < 1.0e-3)
+		{
+			return Scene;
+		}
+	}
+	else
+	{
+		// Under it: where the ray rises out through the base (from inside, the stable form).
+		const float Sq = sqrt(max(B * B - C, 0.0));
+		TOut = max(min(Ray, B > 0.0 ? -C / (B + Sq) : Sq - B), 0.0);
+	}
 	const float3 K = max(TauC, 0.0) / Sh;
 	float3 Tau = float3(0.0, 0.0, 0.0);
 	float3 L = float3(0.0, 0.0, 0.0);
-	float Tp = 0.0;
-	float Hp = Alt;
+	float Tp = TIn;
+	float Hp = SlonkFogHeight(TIn, Alt, R0, Mu);
 	[unroll]
 	for (int I = 1; I <= 16; ++I)
 	{
 		const float S = (float)I / 16.0;
-		const float T = TOut * S * S;
+		const float T = TIn + (TOut - TIn) * S * S;
 		const float H = SlonkFogHeight(T, Alt, R0, Mu);
 		const float Hm = 0.5 * (H + Hp);
 		const float3 DTau = K * exp(-max(Hm, 0.0) / Sh) * (T - Tp);
@@ -155,7 +181,7 @@ float3 SlonkDeckHaze(float3 Scene, float Mu, float Alt, float Radius, float Ray,
 		Tp = T;
 		Hp = H;
 	}
-	return Scene * exp(-Tau) + L;
+	return lerp(Scene, Scene * exp(-Tau) + L, W);
 }
 
 // The scene's colour with the fog and the veil over it. Depth is the scene's depth (cm, along the view's axis Forward),
@@ -170,7 +196,7 @@ float3 SlonkFogPP(float3 SceneColor, float DepthCm, float3 Dir, float3 Forward, 
 	float Start, float Fade, float FogExt, float FogTop, float FogSoft, float VeilExt, float VeilTop, float VeilSoft,
 	float VeilReach, float3 FogColor, float3 VeilColor, float3 SunE, float3 SunDir, float3 Sky, float Shade, float3 DeckTint,
 	float Glint, float3 Glow, float3 CamLocal, float3 LocalX, float3 LocalY, float3 LocalZ, float CloudBase, float3 GlowPos, float3 GlowLum,
-	float GlowReach, float3 DeckAirTau, float DeckAirH, float3 DeckHazeLight)
+	float GlowReach, float3 DeckAirTau, float DeckAirH, float3 DeckHazeLight, float DeckBelowTau)
 {
 	const float3 D = normalize(Dir);
 	const float3 U = normalize(Up);
@@ -180,7 +206,7 @@ float3 SlonkFogPP(float3 SceneColor, float DepthCm, float3 Dir, float3 Forward, 
 	Ray = Ray < 3.0e5 ? Ray : 3.0e5;
 	// Under a deck world's deck, its deep air first (lit by the deck's light just under its base, DeckHazeLight: of the
 	// sun's own light over the deck, not the engine's at the camera, dimmed by its air and gone at the camera's sunset).
-	SceneColor = SlonkDeckHaze(SceneColor, Mu, Alt, Radius, Ray, CloudBase, DeckAirH, DeckAirTau, DeckHazeLight);
+	SceneColor = SlonkDeckHaze(SceneColor, Mu, Alt, Radius, Ray, CloudBase, DeckAirH, DeckAirTau, DeckHazeLight, DeckBelowTau);
 	const float3 Unfogged = SceneColor + SlonkFogFlash(D, Mu, Alt, Ray, 1.0, CloudBase, GlowPos, GlowLum, GlowReach);
 	if (Fade <= 0.0 || (FogExt <= 0.0 && VeilExt <= 0.0) || Radius <= 0.0)
 	{

@@ -171,7 +171,10 @@ void UPlanetFogComponent::UpdateView(const APlayerController* PC, const FVector&
 	// Under a deck world's deck its deep air is drawn from any height (SlonkDeckHaze), the fog and the veil faded as ever.
 	SlonkFog::FDeckAir Air;
 	Planet->GetDeckAir(Air);
-	const bool bHaze = Air.IsOn() && AltitudeCm / 100.0 < (double)Air.BaseM;
+	// (Under the deck, or in its cloud while the ground still shows through what of it lies under the camera: some 6
+	// optical depths straight down, a km or so over a Venus's base.)
+	const float DeckBelow = Air.IsOn() ? Planet->DeckOpticalDepthBelow(ViewLocationWorld) : -1.f;
+	const bool bHaze = Air.IsOn() && (AltitudeCm / 100.0 < (double)Air.BaseM || (DeckBelow >= 0.f && DeckBelow < 6.f));
 	Why = !Enabled() ? TEXT("slonk.Weather.Fog 0")
 		: Fade <= 0.0 && !bHaze ? TEXT("far over the ground")
 		: AltitudeCm < -100.0 ? TEXT("under the sea")
@@ -295,6 +298,9 @@ void UPlanetFogComponent::UpdateView(const APlayerController* PC, const FVector&
 			* (LightScale ? LightScale->GetFloat() : 1.f) * (float)SunLux / UE_PI;
 		MID->SetVectorParameterValue(TEXT("DeckAirTau"), bHaze ? Air.Tau : FLinearColor::Black);
 		MID->SetScalarParameterValue(TEXT("DeckAirH"), Air.ScaleHeightM);
+		// (And from inside the deck, how much of its cloud lies under the camera: the share of the ground and the deep air
+		// a view down through its base still sees.)
+		MID->SetScalarParameterValue(TEXT("DeckBelowTau"), FMath::Max(DeckBelow, 0.f));
 		MID->SetVectorParameterValue(TEXT("DeckHazeLight"), FLinearColor(Tint.R * Star.R * Share, Tint.G * Star.G * Share, Tint.B * Star.B * Share, 1.f));
 	}
 	MID->SetScalarParameterValue(TEXT("Glint"), (float)(0.5 * (1.0 - Shade)));

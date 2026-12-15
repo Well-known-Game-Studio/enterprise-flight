@@ -700,7 +700,11 @@ up, as its 92 bars scatter), its light just under the base `slonk.Deck.HazeLight
 by the sun's height as the deck's diffuse transmission is (0.35 of it at 60 degrees from the zenith, none at night but a
 trace of twilight), falling and reddening the deeper (on a Venus's ground some 0.16, 0.09 and 0.04 of it, at its own air).
 At 0.1 the ground is a darker limb under the bright base from just under the deck and comes out of the haze some 10 km
-up; at 1, Venus's own, it is hidden till the last km or so. The sky light dims and reddens with it as the camera goes
+up; at 1, Venus's own, it is hidden till the last km or so. From inside the deck's cloud the air is seen through its base as well, behind what
+of the deck lies under the camera (`APlanetBody::DeckOpticalDepthBelow`, the fog's `DeckBelowTau`: the haze laid over
+the share of the scene that cloud lets through, all of it at the base, as just under it, none some 6 optical depths up,
+a km or so into a Venus's lower cloud); it had gone the moment the camera crossed the base, and the ground under it came
+out crisp through the thin cloud there. The sky light dims and reddens with it as the camera goes
 down; under a whole deck its intensity is 1.2 (the capture sees the base now; 2 had been set against the stale one).
 Test: `Slonk.Weather.Fog.DeckAir`. Check: on that Venus, `terrain goto dir:<a place> 120000 across`, `terrain glide dir:<the same>
 41000 across 40`, then `terrain goto` lower (the haze, the base glowing over it, the ground coming out lower down). Inside
@@ -710,6 +714,32 @@ through the upper cloud), and back under 0.4. The far stars and worlds drawn as 
 three translucency fog flags, as the aurora curtains'): they had shone through a Venus's deck by night as bright points
 with rays. Check: under that Venus's deck at night (a `terrain goto` where the sun is 8 or 20 degrees down) no point
 shows, and with `r.VolumetricCloud 0` the same place shows the far world again.
+
+**Inside a deck: the trace.** The cloud renderer marches each view ray in at most 96 samples times the layer's
+`ViewSampleCountScale` (the game's 0.6: 57), spread over the ray as far as it is traced; a ray shorter than
+`r.VolumetricCloud.DistanceToSampleMaxCount` (15 km) takes a whole number of them in proportion to its length. Inside a
+Venus's deck that drew two faults: going up through its 300 km of trace the samples were some 5 km apart, each many
+optical depths deep, so a band of sky some ten times too bright lay along where the view turned upward, its edge sharp;
+and down to the base, 1 to 6 km off, each ray took 6 to 20 of them, one more every 260 m of its length, which drew rings
+of about 1% about the nadir (a GPU dump, `DumpGPU`, showed both in the renderer's own trace, before anything of ours).
+Inside a deck world's whole deck the clouds are now traced only as far as can be seen through it
+(`APlanetBody::DeckSightKm`, `SlonkWeather::DeckSightKm`: `slonk.Clouds.DeckSightDepth` optical depths, 8, over the
+thinnest of the deck between its base and where the column over the camera has gathered that many: some 6.5 km from the
+lower cloud, 10 from the middle, 17 from the upper), and every ray takes the whole count (the game mode brings
+`DistanceToSampleMaxCount` to 0.05 km there, and back as it was outside), at `slonk.Clouds.DeckSamples` (0.3) of the 96,
+the sky light's capture of the clouds at the same share of its 80. At
+1336x752 from 49 km up the clouds cost 0.6 ms there against the old 0.2 (1.2 at 0.6 for no better look). The deck seen
+from inside is some 12% darker for it (the coarse steps had brightened it), and the ship, 500 m off in the lower cloud's
+3.5 optical depths a km, is veiled as it should be (the coarse trace had put the cloud's front behind it).
+Under the deck too: the clouds' layer starts at the deck's base, which is already some 1.2 optical depths a km, so every
+ray from below comes into it there, climbing, and the same sight holds from where it comes in (the base seen from below
+had been brightened the same way); so crossing the base changes nothing in a frame. It eases off where the sight is 20
+to 40 km, up in the thin upper cloud, where a cap no longer shortens the rays, and is off where the column over the
+camera is thinner than 8. `slonk.Clouds.DeckSight 0` for the old way; `weather column` prints the
+sight. Test: `Slonk.Weather.DeckSight` (the sights, and rays at every degree round a Venus's curve from 49 km up, each
+falling out through the base or having gathered 8 optical depths within it, and from the ground under it, each from
+where it comes in). Check: on that Venus, `weather goto noon 49 0`,
+`camera orbit 0 -70 0.1`, with `slonk.Clouds.DeckSight` 1 and 0.
 
 **Holes in the ground.** `tools/perf/ground_holes.py` checks a capture's frames for holes in the land: frames where the sky
 shows through the ground for a frame or a few. Run it in Blender:

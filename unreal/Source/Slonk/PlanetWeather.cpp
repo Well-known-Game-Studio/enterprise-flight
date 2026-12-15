@@ -262,6 +262,28 @@ float SlonkWeather::DeckLayerShare(float V)
 	return 0.44f * Lower + 0.25f * Middle + 0.1f * Upper + 0.004f * Haze;
 }
 
+float SlonkWeather::DeckSightKm(float V, float DepthKm, float SigmaPerShare, float Depth)
+{
+	if (DepthKm <= 0.f || SigmaPerShare <= 0.f || Depth <= 0.f || V >= 2.f) { return 0.f; }
+	V = FMath::Max(V, 0.f);
+	// The thinnest of it under V, down to the base (where a ray falling through it leaves the clouds)...
+	float SigmaMin = TNumericLimits<float>::Max();
+	const int32 NB = 16;
+	for (int32 I = 0; I <= NB; ++I) { SigmaMin = FMath::Min(SigmaMin, DeckLayerShare(V * I / NB) * SigmaPerShare); }
+	// ...and over it, up to where the column has gathered Depth.
+	const int32 N = 128;
+	const float Dv = (2.f - V) / N;
+	float Od = 0.f;
+	for (int32 I = 0; I < N; ++I)
+	{
+		const float S = DeckLayerShare(V + (I + 0.5f) * Dv) * SigmaPerShare;
+		SigmaMin = FMath::Min(SigmaMin, S);
+		Od += S * Dv * DepthKm;
+		if (Od >= Depth) { return Depth / FMath::Max(SigmaMin, 1.0e-6f); }
+	}
+	return 0.f;
+}
+
 void SlonkWeather::DeckLayerFrame(float Z, float Drop, float Collar, float& OutTop, float& OutK)
 {
 	// (WorldClouds.ush's SlonkDeckFrame: change the two together.) The collar's factor at its middle, 3.1, makes a Venus's
