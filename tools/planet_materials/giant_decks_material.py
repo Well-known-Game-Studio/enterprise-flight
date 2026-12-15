@@ -23,7 +23,11 @@ DeckNoiseCm, DeckLight, DeckLightGain, NearFlashPos (from the planet's centre), 
 DeckShape, DeckCamera (from the planet's centre), DeckTraceKm (how far the layer's rays are marched inside it); and as the
 face has them, RingInner, RingOuter, RingOpacity, RingProfile, SunDirection and BodyUp (the rings' shadow).
 
-Run with the editor open and no play session:  python tools/planet_materials/giant_decks_material.py [map] [flash] [decks]
+M_PP_GiantFlash: the storms' lightning in the decks drawn after the cloud renderer has rebuilt them (a post-process before
+  depth of field: SlonkGiantFlashPP), with the decks' whole parameter set, which the planet copies to it from the layer's
+  instance each frame a flash may be lit (the layer's own flashes then dark).
+
+Run with the editor open and no play session:  python tools/planet_materials/giant_decks_material.py [map] [flash] [decks] [flashpp]
 """
 import json, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ue_mcp"))
@@ -42,6 +46,16 @@ return SlonkFlashMapTexel(UV, T, Map, MapSampler, MapPrev, MapPrevSampler, Drift
 
 DECKS_CODE = r"""
 return SlonkGiantDecksAt(P, Sh, Deck, DeckSampler, Flash, FlashSampler, RingP, RingPSampler, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Vol, VolSampler, Adv, AdvPrev, Blend, Rkm, Bands, Seed, TuneF, W, Zb, Zt, DeckDensity, DeckAlbedo, Fade, NoiseCm, LBright0, DeckLight, LGain, NearKm, TraceKm, RingIn, RingOut, RingOp, CX, CY, CZ, DAdv, DSeed0, DSeed1, Belt, Edge, Dark, Dark2, Zone, Cloud, TuneV, LColor, N0, E1, E2, NearPos, NearLight, DTune, DShape, CamP, SunW, BodyUp, Ext, Emis);
+"""
+
+# The storms' lightning drawn after the cloud renderer has rebuilt the decks (M_PP_GiantFlash: GiantDecks.ush's
+# SlonkGiantFlashPP), a post-process before depth of field (priority -1, as M_PP_CloudFlash): the flashes smooth at every
+# pixel, where the layer's own showed its tracing pattern in blocks.
+# (Each step read at a place of its own for each pixel and frame, interleaved gradient noise, which the temporal upscaling
+# after the pass averages.)
+PP_CODE = r"""
+float Jit = frac(52.9829189 * frac(dot(Parameters.SvPosition.xy + 5.588238 * (float)View.StateFrameIndexMod8, float2(0.06711056, 0.00583715))));
+return SlonkGiantFlashPP(SC, SD, -CamVec, View.ViewForward, Jit, SLONK_GIANT_DECKS_ARGS);
 """
 
 COMMON_SCALARS = (("WeatherAdvect", 0.0, "Adv"), ("WeatherAdvectPrev", 0.0, "AdvPrev"), ("WeatherBlend", 1.0, "Blend"),
@@ -76,6 +90,7 @@ DECKS_VECTORS = COMMON_VECTORS + (("NearFlashPos", (0.0, 0.0, 0.0), "NearPos"), 
 INPUTS_MAP_CODE = ["UV", "Vol", "Drift"] + [x[2] for x in MAP_SCALARS] + [x[2] for x in MAP_VECTORS]
 INPUTS_FLASH_CODE = ["UV", "T", "Map", "MapPrev", "Drift"] + [x[2] for x in FLASH_SCALARS] + [x[2] for x in FLASH_VECTORS]
 INPUTS_DECKS_CODE = ["P", "Sh", "Deck", "Flash", "RingP", "Map", "MapPrev", "Drift", "Vol"] + [x[2] for x in DECKS_SCALARS] + [x[2] for x in DECKS_VECTORS]
+INPUTS_PP_CODE = ["SC", "SD", "CamVec", "Deck", "Flash", "RingP", "Map", "MapPrev", "Drift", "Vol"] + [x[2] for x in DECKS_SCALARS] + [x[2] for x in DECKS_VECTORS]
 TEXTURES = (("WeatherMap", "Map"), ("WeatherMapPrev", "MapPrev"), ("WeatherDrift", "Drift"), ("RingProfile", "RingP"))
 # (Every vector the materials take: what the offline compile checks of the nodes' code type their inputs by.)
 VECTORS = COMMON_VECTORS + MAP_VECTORS + FLASH_VECTORS
@@ -153,14 +168,34 @@ def build_decks(tex, sampler):
     g.finish()
 
 
+def build_flash_pp(tex, sampler):
+    """M_PP_GiantFlash: the storms' lightning in a giant's decks, drawn after the cloud renderer has rebuilt them."""
+    wipe("M_PP_GiantFlash")
+    g = G("M_PP_GiantFlash", {"MaterialDomain": "MD_PostProcess", "BlendableLocation": "BL_SceneColorBeforeDOF", "BlendablePriority": -1})
+    e = g.custom(PP_CODE, INPUTS_PP_CODE, "CMOT_Float3", "giant deck flashes", includes=INCLUDES)
+    sc = g.node("SceneTexture", {"SceneTextureId": "PPI_PostProcessInput0"})
+    sd = g.node("SceneTexture", {"SceneTextureId": "PPI_SceneDepth"})
+    g.c(mask(g, sc, r=True, gg=True, b=True), e, "SC")
+    g.c(mask(g, sd, r=True), e, "SD")
+    g.c(g.node("CameraVectorWS"), e, "CamVec")
+    # (The decks' whole parameters, as the layer has them (the planet copies the layer's to it): where a flash lights a
+    # step it reads their own density.)
+    g.c(rt_param(g, "DeckMap"), e, "Deck")
+    g.c(rt_param(g, "FlashMap"), e, "Flash")
+    g.c(g.node("TextureObject", {"Texture": {"refPath": VOLUME}}), e, "Vol")
+    wire(g, e, DECKS_SCALARS, DECKS_VECTORS, TEXTURES, tex, sampler)
+    g.out(e, "MP_EmissiveColor")
+    g.finish()
+
+
 def build(only=None):
     tex, sampler = map_texture()
     print("  map texture", tex, sampler)
-    for name, fn in (("map", build_map), ("flash", build_flash), ("decks", build_decks)):
+    for name, fn in (("map", build_map), ("flash", build_flash), ("decks", build_decks), ("flashpp", build_flash_pp)):
         if only is None or name in only:
             fn(tex, sampler)
 
 
 if __name__ == "__main__":
-    # (python giant_decks_material.py [map] [flash] [decks]: those only; all three with none named.)
+    # (python giant_decks_material.py [map] [flash] [decks] [flashpp]: those only; all four with none named.)
     build(sys.argv[1:] or None)

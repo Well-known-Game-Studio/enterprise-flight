@@ -88,9 +88,9 @@ float4 SlonkGiantMapAtLevel(float3 d, float2 Jit, float Level, Texture2D Map, Sa
 	return m;
 }
 
-// A texel of the flash map (M_GiantFlashMap) at UV: the storms' lightning at the place under it, the face's flashes (its
-// cells and clocks, SlonkGiantFlash's) as the clouds in depth draw them (SlonkVolumeFlash: Size across, never under a
-// texel and a half here, glowing over some 0.45 s: SlonkVolumeFlashOn).
+// A texel of the flash map (M_GiantFlashMap) at UV: the storms' lightning at the place under it, the face's own flashes
+// (SlonkGiantFlash: its cells and clocks, a cell's storm read at its own point; Size across, never under a texel and a
+// half here, glowing over some 0.45 s).
 float3 SlonkFlashMapTexel(float2 UV, float T, Texture2D Map, SamplerState MapSampler, Texture2D MapPrev, SamplerState MapPrevSampler,
 	Texture2D Drift, SamplerState DriftSampler, float Adv, float AdvPrev, float Blend, float WS, float LRate, float LScale, float W,
 	float Size, float3 N0, float3 E1, float3 E2)
@@ -98,10 +98,11 @@ float3 SlonkFlashMapTexel(float2 UV, float T, Texture2D Map, SamplerState MapSam
 	float m = length(UV - 0.5) * 2.0;
 	[branch] if (m > 1.01 || LRate <= 0.0) { return float3(0.0, 0.0, 0.0); }
 	float3 d = SlonkDeckDir(UV, N0, E1, E2, W);
-	// (The face's cells flash where its storms are, a cell's storm at its own point: here, the storm about this place.)
-	float sc = WS * smoothstep(0.05, 0.95, SlonkGiantMapAtLevel(d, float2(0.0, 0.0), 0.0, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Adv, AdvPrev, Blend).a);
-	[branch] if (sc <= 0.0) { return float3(0.0, 0.0, 0.0); }
-	return SlonkVolumeFlash(d, T, LRate, LScale, max(Size, 1.5 * SlonkDeckTexel(m, W, 256.0)), sc * 0.3).xxx;
+	// (As the face's: a cell's storm read at its own point, so a flash is whole and lit where the face lights it. Read
+	// about each texel, the storm here had cut a flash along the weather map's texels, some 180 km on a large giant, and
+	// lit cells the face did not.)
+	return SlonkGiantFlash(d, T, LRate, LScale, max(Size, 1.5 * SlonkDeckTexel(m, W, 256.0)), Map, MapSampler, MapPrev, MapPrevSampler,
+		Drift, DriftSampler, Adv, AdvPrev, Blend, WS).xxx;
 }
 
 // How far a view ray from the camera C has run inside a cloud layer between the radii Rb and Rt by the time it reaches P
@@ -150,8 +151,10 @@ float2 SlonkDeckNoise(Texture3D Vol, SamplerState VolS, float3 q, float ang, flo
 }
 
 // The decks at a sample of the volumetric cloud layer (M_GiantDecks): P the sample from the planet's centre (cm), Sh how
-// far along a shadow ray it is (0 a view sample); the face's own parameters and the deck map's. Returns the albedo, with
-// the extinction per metre (Ext) and the lightning's light within (Emis).
+// far along a shadow ray it is (0 a view sample; -1 a sample of the flash pass, SlonkGiantFlashPP, which takes the
+// density and the lightning's shares alone; -2 one of its samples no flash lights, the density as a shadow ray reads it
+// but thinned out short of the layer's trace as a view sample's); the face's own parameters and the deck map's. Returns the albedo, with
+// the extinction per metre (Ext) and the lightning's light within (Emis; the flash pass's sample, its shares in x, y).
 float3 SlonkGiantDecksAt(float3 P, float Sh, Texture2D Deck, SamplerState DeckSampler, Texture2D Flash,
 	SamplerState FlashSampler, Texture2D RingP, SamplerState RingPSampler, Texture2D Map, SamplerState MapSampler, Texture2D MapPrev, SamplerState MapPrevSampler,
 	Texture2D Drift, SamplerState DriftSampler, Texture3D Vol, SamplerState VolSampler, float Adv, float AdvPrev,
@@ -190,7 +193,7 @@ float3 SlonkGiantDecksAt(float3 P, float Sh, Texture2D Deck, SamplerState DeckSa
 	float4 mc = SlonkGiantMapAt(d, jit, float2(0.0, 0.0), float2(0.0, 0.0), Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Adv, AdvPrev, Blend);
 	// A sample of a shadow ray (the march toward the sun from a view sample, Sh along it): only how dense the decks are
 	// (their heights, without the colours, the puffs or the light), so the shadows cost little.
-	bool bShadow = Sh > 0.0;
+	bool bShadow = Sh > 0.0 || Sh < -1.5;
 	// (Its colour, SlonkGiantColor, worked out further on only for a view sample with cloud in it: its height, which the
 	// colour's call gives the same, here.)
 	float H = SlonkGiantDeckHeight(d, mc, D, Bands, Seed);
@@ -296,6 +299,17 @@ float3 SlonkGiantDecksAt(float3 P, float Sh, Texture2D Deck, SamplerState DeckSa
 	float dens = max(max(max(dTop, dMid), max(dSt, dWat)), max(dAnv, dHaze));
 	Ext = (DeckDensity * 0.35e-3 * edge * Fade * (dTop + 0.7 * dMid + 0.8 * dWat + 1.4 * dSt + 1.1 * dAnv + 0.04 * dHaze)).xxx;
 	[branch] if (dens <= 0.0 || bShadow) { return float3(0.0, 0.0, 0.0); }
+	// The lightning's share of the cloud here: (x) the storms' flashes', deep in the water deck and up through their
+	// towers, lighting the cloud they are in; (y) a flash close by's, lighting the cloud about it.
+	float2 gw = float2((exp(-(s - 0.08) * (s - 0.08) / 0.008) + 0.6 * dSt) * (dWat + dSt + 0.3 * dMid) * edge,
+		dTop + dMid + dWat + dSt) * Fade;
+	// (A sample of the flash pass, Sh under 0 (SlonkGiantFlashPP): the cloud's density and those shares alone, the pass
+	// lighting it itself.)
+	[branch] if (Sh < 0.0)
+	{
+		Emis = float3(gw, 0.0);
+		return float3(0.0, 0.0, 0.0);
+	}
 	float Hc = 0.0;
 	float3 col = SlonkGiantColor(d, mc, mc, D, Bands, Seed, Belt, Edge, Dark, Dark2, Zone, Cloud, Tune, 1.0, Hc);
 	// (Each deck under a column takes its colour, the face's, greyer the deeper: seen from above, the decks are the face.)
@@ -312,14 +326,13 @@ float3 SlonkGiantDecksAt(float3 P, float Sh, Texture2D Deck, SamplerState DeckSa
 		float3 dn = (P - NearPos) / max(NearKm * 1.0e5, 1.0);
 		// (NearLight is a radiance, a sunlit cloud's share as the face's flashes are: given out over the some 10 km of
 		// cloud a view crosses in the glow, a 10,000th a metre.)
-		Emis += NearLight * (1.0e-4 * exp(-dot(dn, dn)) * (dTop + dMid + dWat + dSt) * Fade);
+		Emis += NearLight * (1.0e-4 * exp(-dot(dn, dn)) * gw.y);
 	}
-	// The storms' lightning, deep in the water deck and up through their towers, lighting the cloud it is in.
+	// The storms' lightning, from the flash map, by its share of the cloud here.
 	float F = LBright0 > 0.0 ? Flash.SampleLevel(FlashSampler, duv, 0).r : 0.0;
 	[branch] if (F > 0.0)
 	{
-	    float g = exp(-(s - 0.08) * (s - 0.08) / 0.008) + 0.6 * dSt;
-	    Emis += LColor * (LBright0 * DeckLight * LGain * F * g * (dWat + dSt + 0.3 * dMid) * edge * Fade);
+	    Emis += LColor * (LBright0 * DeckLight * LGain * F * gw.x);
 	}
 	// (Paler than the face's colours: scattered over and over through a deck, a tint deepens, and the decks seen from
 	// above came out more orange than the face.)
@@ -327,4 +340,209 @@ float3 SlonkGiantDecksAt(float3 P, float Sh, Texture2D Deck, SamplerState DeckSa
 	// In the rings' shadow where they cast one (in the world's axes, the planet's radii), as the face is.
 	alb *= SlonkGiantRingShadow(dw, normalize(SunW), normalize(BodyUp), RingIn, RingOut, RingOp, RingP, RingPSampler);
 	return saturate(alb * DeckAlbedo);
+}
+
+// SlonkGiantDecksAt's parameters after P and Sh, up to BodyUp, for a pass that reads the decks' density itself and has them
+// all as pins of these names (giant_decks_material.py's DECKS lists) and passes them on whole.
+#define SLONK_GIANT_DECKS_PARAMS Texture2D Deck, SamplerState DeckSampler, Texture2D Flash, SamplerState FlashSampler, \
+	Texture2D RingP, SamplerState RingPSampler, Texture2D Map, SamplerState MapSampler, Texture2D MapPrev, SamplerState MapPrevSampler, \
+	Texture2D Drift, SamplerState DriftSampler, Texture3D Vol, SamplerState VolSampler, float Adv, float AdvPrev, \
+	float Blend, float Rkm, float Bands, float Seed, float TuneF, float W, float Zb, float Zt, float DeckDensity, \
+	float DeckAlbedo, float Fade, float NoiseCm, float LBright0, float DeckLight, float LGain, float NearKm, \
+	float TraceKm, float RingIn, float RingOut, float RingOp, float3 CX, float3 CY, float3 CZ, float3 DAdv, float3 DSeed0, float3 DSeed1, float3 Belt, float3 Edge, \
+	float3 Dark, float3 Dark2, float3 Zone, float3 Cloud, float3 TuneV, float3 LColor, float3 N0, float3 E1, float3 E2, \
+	float3 NearPos, float3 NearLight, float3 DTune, float3 DShape, float3 CamP, float3 SunW, float3 BodyUp
+#define SLONK_GIANT_DECKS_ARGS Deck, DeckSampler, Flash, FlashSampler, RingP, RingPSampler, Map, MapSampler, MapPrev, MapPrevSampler, \
+	Drift, DriftSampler, Vol, VolSampler, Adv, AdvPrev, Blend, Rkm, Bands, Seed, TuneF, W, Zb, Zt, DeckDensity, \
+	DeckAlbedo, Fade, NoiseCm, LBright0, DeckLight, LGain, NearKm, TraceKm, RingIn, RingOut, RingOp, CX, CY, CZ, \
+	DAdv, DSeed0, DSeed1, Belt, Edge, Dark, Dark2, Zone, Cloud, TuneV, LColor, N0, E1, E2, NearPos, NearLight, \
+	DTune, DShape, CamP, SunW, BodyUp
+
+// The end of the K-th step of the flash pass's march (SlonkGiantFlashPP), km along the ray: NA steps from t0 out to ta, closer
+// together near the camera; NB even ones from ta to tb, through the glow of the flash close by; NC from tb out to t1,
+// closer together near tb. Or, Down, a ray down through the decks to their bottom: NA steps by height, from the sphere rt
+// (km from the centre: their top's, or the camera's among them) down to the bottom's (rb), as the cube of the height left, so the storms' water
+// deck, where they glow, spans several (B the ray's start along it to its nearest approach to the centre, h that
+// approach), no farther than t1.
+float SlonkFlashStepT(int K, int NA, int NB, int NC, float t0, float ta, float tb, float t1, bool Down, float B, float h, float rb, float rt)
+{
+	[branch] if (Down)
+	{
+		const float S = 1.0 - (float)K / (float)NA;
+		const float r = rb + (rt - rb) * S * S * S;
+		return min(max(-B - sqrt(max((r - h) * (r + h), 0.0)), t0), t1);
+	}
+	[flatten] if (K <= NA)
+	{
+		const float S = (float)K / (float)NA;
+		return t0 + (ta - t0) * S * S;
+	}
+	[flatten] if (K <= NA + NB)
+	{
+		return ta + (tb - ta) * (float)(K - NA) / (float)max(NB, 1);
+	}
+	const float S = (float)(K - NA - NB) / (float)max(NC, 1);
+	return tb + (t1 - tb) * S * S;
+}
+
+// The storms' lightning in a giant's decks, drawn after the cloud renderer has rebuilt them (M_PP_GiantFlash, a
+// post-process before depth of field): the renderer traces a quarter of its pixels a frame and keeps the rest from the
+// frames before, so a flash among the decks showed its tracing pattern, blocks of two pixels, over all it lit. Scene is
+// the picture so far, DepthCm its depth along the view's forward, Dir the pixel's ray, Jit where in each step it is read
+// (0 to 1, changing from pixel to pixel and frame to frame); the decks' parameters as the layer has them (the planet
+// copies them to the pass, the layer's own flashes dark). Along the ray among the decks (as far as
+// the layer traces it), eight steps closer together near the camera, or where the ray passes the flash close by, five
+// out to its glow, four through it and three beyond: where a flash lights a step (the flash map's, on the night side,
+// as the face's own, or the flash close by), the decks' own density there and the lightning's shares of it, as the
+// layer's own samples read them, so the glow takes their shape; elsewhere their density as their shadow rays read it
+// (without the puffs), only hiding what lies past. A pixel no flash lights along its ray is left as it is.
+float3 SlonkGiantFlashPP(float3 Scene, float DepthCm, float3 Dir, float3 Forward, float Jit, SLONK_GIANT_DECKS_PARAMS)
+{
+	const bool bNear = any(NearLight > 0.0);
+	[branch] if ((LBright0 <= 0.0 && !bNear) || Fade <= 0.0)
+	{
+		return Scene;
+	}
+	const float3 D = normalize(Dir);
+	// The ray's span among the decks, in km from the planet's centre: inside the top's sphere, over the bottom's.
+	// (From the ray's nearest approach to the centre, h: the difference of two squares as large as a giant's radius lost
+	// tens of km in floats where a ray grazes a sphere.)
+	const float3 c = CamP * 1.0e-5;
+	const float r0 = length(c);
+	const float rb = Rkm + Zb * 1.0e-5;
+	const float rt = Rkm + Zt * 1.0e-5;
+	const float B = dot(c, D);
+	const float h = length(c - B * D);
+	[branch] if (h >= rt)
+	{
+		return Scene;
+	}
+	const float St = sqrt((rt - h) * (rt + h));
+	float t0 = max(-B - St, 0.0);
+	float t1 = -B + St;
+	[branch] if (h < rb)
+	{
+		const float Sb = sqrt((rb - h) * (rb + h));
+		[branch] if (r0 < rb) { t0 = max(t0, -B + Sb); }
+		else if (-B - Sb > t0) { t1 = min(t1, -B - Sb); }
+	}
+	// (No farther than the layer traces a ray from where it comes in, the decks thinning out short of it, nor than what
+	// is drawn there.)
+	t1 = min(min(t1, t0 + TraceKm), DepthCm * 1.0e-5 / max(dot(D, Forward), 1.0e-3));
+	[branch] if (t1 <= t0)
+	{
+		return Scene;
+	}
+	// Where the ray passes the flash close by within two of its reach, steps of their own through its glow (spread over
+	// the whole ray, they fell either side of a glow a few tens of km off and lit it a fifth as brightly as the layer).
+	float ta = t1, tb = t1;
+	const float NearR = max(NearKm, 0.1);
+	[branch] if (bNear)
+	{
+		const float3 v = (NearPos - CamP) * 1.0e-5;
+		const float tc = dot(v, D);
+		[branch] if (length(v - D * tc) < 2.0 * NearR)
+		{
+			ta = clamp(tc - 2.0 * NearR, t0, t1);
+			tb = clamp(tc + 2.0 * NearR, t0, t1);
+		}
+	}
+	// (A ray down through the decks to their bottom, from over them or steeply from among them, and not past the flash
+	// close by, which has steps of its own: its steps by height, for the light is in their lowest, thin water deck, and steps
+	// by distance, closer near the camera, put that deck in one long step that its jitter hit or missed: a flash's glow came
+	// out in the jitter's hatching from some thousands of km up. A shallow ray among them keeps its steps by distance, the
+	// decks about the camera being what it lights.)
+	const bool bSeg = tb > ta;
+	const bool Down = !bSeg && h < rb && B < 0.0 && (r0 > rt || -B > 0.5 * r0);
+	// (By height from the decks' top, or from the camera among them.)
+	const float rDown = min(r0, rt);
+	const int NA = Down ? 16 : (bSeg ? 5 : 8);
+	const int NB = bSeg ? 4 : 0;
+	const int NC = bSeg ? 3 : 0;
+	// (The sun in the cloud frame: the storms' flashes on the night side alone, as the face's.)
+	const float3 SunC = float3(dot(SunW, CX), dot(SunW, CY), dot(SunW, CZ));
+	float2 fsz;
+	Flash.GetDimensions(fsz.x, fsz.y);
+	const float NearCm = NearR * 1.0e5;
+	// (Each step read at a place of its own along it for each pixel and frame, which the temporal upscaling after the pass
+	// averages: read at their middles, the few steps' ends drew arcs over the decks, where a step's place passed from one
+	// deck into the gap over it.)
+	// (Down through the decks from over them, each step read at its middle, the same heights for every pixel: read anywhere
+	// in it, or even within its middle half, the glow came out grainy, in the jitter's hatching, a flash too brief for the
+	// upscaling to average.)
+	const float u = Down ? 0.5 : saturate(Jit);
+	// First whether a flash lights any step, from the flash map and the flash close by alone (most pixels at most
+	// moments: none, and they are left as they are).
+	float lit = 0.0;
+	float tp = t0;
+	[loop] for (int I = 1; I <= NA + NB + NC; ++I)
+	{
+		const float t = SlonkFlashStepT(I, NA, NB, NC, t0, ta, tb, t1, Down, B, h, rb, rDown);
+		const float3 P = CamP + D * (lerp(tp, t, u) * 1.0e5);
+		// (Read as the glow reads it, a B-spline reaching a texel further than a bilinear read: read straight here, a pixel
+		// whose steps all fell a texel or two past a flash's last lit texel was left as it was while its neighbours glowed,
+		// a rim round each glow. And on the night side only, where the glow is.)
+		const float3 d = normalize(float3(dot(P, CX), dot(P, CY), dot(P, CZ)));
+		const float night = 1.0 - smoothstep(-0.1, 0.1, dot(d, SunC));
+		[branch] if (LBright0 > 0.0 && night > 0.0)
+		{
+			lit = max(lit, SlonkGiantBSpline(Flash, FlashSampler, SlonkDeckUV(d, N0, E1, E2, W), fsz).r * night);
+		}
+		[branch] if (bNear)
+		{
+			const float3 dn = (P - NearPos) / NearCm;
+			lit = max(lit, exp(-dot(dn, dn)));
+		}
+		tp = t;
+	}
+	[branch] if (lit <= 1.0e-4)
+	{
+		return Scene;
+	}
+	const float FScale = LBright0 * DeckLight * LGain;
+	float3 Tr = float3(1.0, 1.0, 1.0);
+	float3 Glow = float3(0.0, 0.0, 0.0);
+	tp = t0;
+	// (A loop, not unrolled: each step reads the decks' whole density.)
+	[loop] for (int J = 1; J <= NA + NB + NC; ++J)
+	{
+		const float t = SlonkFlashStepT(J, NA, NB, NC, t0, ta, tb, t1, Down, B, h, rb, rDown);
+		const float3 P = CamP + D * (lerp(tp, t, u) * 1.0e5);
+		const float Dm = (t - tp) * 1000.0;
+		// (The flash map read smooth, a B-spline over its texels: read straight, a flash's round edge came out in steps.)
+		float f = 0.0;
+		[branch] if (LBright0 > 0.0)
+		{
+			const float3 d = normalize(float3(dot(P, CX), dot(P, CY), dot(P, CZ)));
+			f = SlonkGiantBSpline(Flash, FlashSampler, SlonkDeckUV(d, N0, E1, E2, W), fsz).r * (1.0 - smoothstep(-0.1, 0.1, dot(d, SunC)));
+		}
+		float nw = 0.0;
+		[branch] if (bNear)
+		{
+			const float3 dn = (P - NearPos) / NearCm;
+			nw = exp(-dot(dn, dn));
+		}
+		float3 ext, emis;
+		[branch] if (f > 0.0 || nw > 1.0e-4)
+		{
+			SlonkGiantDecksAt(P, -1.0, SLONK_GIANT_DECKS_ARGS, ext, emis);
+			// (The light given out a metre, as the layer's samples give it, gathered over the step as the renderer
+			// gathers it: what the step gives out, less what it hides of itself. The renderer adds a sample's light
+			// once for each order of its multiple scattering, each through the view's transmittance (VolumetricCloud.usf):
+			// three with the decks' two octaves (giant_decks_material.py), so as its fine steps gather it, three times
+			// this. Its own steps, often far longer than a mean free path among the decks, gathered the higher orders,
+			// whose extinction is a third and a twentieth of the first's, over their whole length: several times more.)
+			const float3 Src = LColor * (FScale * f * emis.x) + NearLight * (1.0e-4 * nw * emis.y);
+			Glow += Tr * (3.0 * Src) * (ext.x > 1.0e-9 ? (1.0 - exp(-ext.x * Dm)) / ext.x : Dm);
+		}
+		else
+		{
+			// (Thinned out short of the layer's trace as the layer draws them: read as a shadow ray's, at full density there,
+			// they hid a flash past them that the layer showed.)
+			SlonkGiantDecksAt(P, -2.0, SLONK_GIANT_DECKS_ARGS, ext, emis);
+		}
+		Tr *= exp(-ext.x * Dm);
+		tp = t;
+	}
+	return Scene + Glow;
 }

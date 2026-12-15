@@ -6,10 +6,10 @@
 
 // How a flash comes and goes, t seconds into its cell's cycle of Cycle seconds: a stroke glowing over a quarter of a
 // second, rising over the first half, and a second one after it, as lightning lights the cloud about it seen from over it
-// (several strokes and the current between them); squeezed into a cycle shorter than 0.6 s. (The face's flickers frame by
-// frame and lasts a twentieth of its cycle, a frame or two, as the shell's did: the cloud renderer, rebuilding three
+// (several strokes and the current between them); squeezed into a cycle shorter than 0.6 s. (A giant's face flickered
+// frame by frame for a twentieth of its cycle, a frame or two, as the shell's had: the cloud renderer, rebuilding three
 // quarters of its pixels from the frames before, showed its tracing pattern over such a flash at night, and from orbit
-// the shell's were a blinking of discs.)
+// the shell's were a blinking of discs. The face's flashes take this too now, Giant.ush's SlonkGiantFlash.)
 float SlonkVolumeFlashOn(float t, float Cycle)
 {
 	float u = t / min(1.0, Cycle / 0.6);
