@@ -262,8 +262,9 @@ float SlonkWeather::DeckLayerShare(float V)
 	return 0.44f * Lower + 0.25f * Middle + 0.1f * Upper + 0.004f * Haze;
 }
 
-float SlonkWeather::DeckSightKm(float V, float DepthKm, float SigmaPerShare, float Depth)
+float SlonkWeather::DeckSightKm(float V, float DepthKm, float SigmaPerShare, float Depth, float* OutSigmaMin)
 {
+	if (OutSigmaMin) { *OutSigmaMin = 0.f; }
 	if (DepthKm <= 0.f || SigmaPerShare <= 0.f || Depth <= 0.f || V >= 2.f) { return 0.f; }
 	V = FMath::Max(V, 0.f);
 	// The thinnest of it under V, down to the base (where a ray falling through it leaves the clouds)...
@@ -279,9 +280,23 @@ float SlonkWeather::DeckSightKm(float V, float DepthKm, float SigmaPerShare, flo
 		const float S = DeckLayerShare(V + (I + 0.5f) * Dv) * SigmaPerShare;
 		SigmaMin = FMath::Min(SigmaMin, S);
 		Od += S * Dv * DepthKm;
-		if (Od >= Depth) { return Depth / FMath::Max(SigmaMin, 1.0e-6f); }
+		if (Od >= Depth)
+		{
+			if (OutSigmaMin) { *OutSigmaMin = SigmaMin; }
+			return Depth / FMath::Max(SigmaMin, 1.0e-6f);
+		}
 	}
-	return 0.f;
+	// In its upper cloud, where the column over V is thinner: a ray either stays in the deck and gathers Depth within
+	// Depth over the thinnest of it up to where its upper cloud thins (0.9 of its depth), or climbs out there, steeply if
+	// that is within that, and needs as much more again for every km it then rises through the upper cloud's thinning
+	// and the haze's first scale depth (0.44 of the deck's depth: of a Venus's haze's some 0.2 optical depths straight up,
+	// all but 0.08) over every km it climbed to get out.
+	const float VOut = 0.9f;
+	if (V >= VOut) { return 0.f; }
+	float SigmaDeck = TNumericLimits<float>::Max();
+	for (int32 I = 0; I <= NB; ++I) { SigmaDeck = FMath::Min(SigmaDeck, DeckLayerShare(VOut * I / NB) * SigmaPerShare); }
+	if (OutSigmaMin) { *OutSigmaMin = SigmaDeck; }
+	return Depth / FMath::Max(SigmaDeck, 1.0e-6f) * (1.f + 0.44f / (VOut - V));
 }
 
 void SlonkWeather::DeckLayerFrame(float Z, float Drop, float Collar, float& OutTop, float& OutK)

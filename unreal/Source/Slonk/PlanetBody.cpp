@@ -2527,8 +2527,9 @@ float APlanetBody::DeckOpticalDepthBelow(const FVector& WorldPos) const
 	return Sum * Dv * DepthKm * 4.f * FMath::Max(CVarCloudsDensity.GetValueOnGameThread(), 0.f) * FMath::Max(Style.CloudDensity, 0.f) * K * L.R * FMath::Min(Cover, 1.f);
 }
 
-float APlanetBody::DeckSightKm(const FVector& WorldPos, float* OutInside) const
+float APlanetBody::DeckSightKm(const FVector& WorldPos, float* OutInside, float* OutSamples) const
 {
+	if (OutSamples) { *OutSamples = 0.f; }
 	// (As DeckOpticalDepthAbove reads the deck: its layers, its top and density at this latitude, the style's density.)
 	if (OutInside) { *OutInside = 0.f; }
 	const FLinearColor L = CloudDeckLayers();
@@ -2544,10 +2545,12 @@ float APlanetBody::DeckSightKm(const FVector& WorldPos, float* OutInside) const
 	const float DepthKm = FMath::Max(Style.CloudThicknessKm, 0.5f) * Top;
 	const float V = ((float)AltKm - Style.CloudBaseKm) / DepthKm;
 	const float Sigma = 4.f * FMath::Max(CVarCloudsDensity.GetValueOnGameThread(), 0.f) * FMath::Max(Style.CloudDensity, 0.f) * K * L.R;
-	const float Km = SlonkWeather::DeckSightKm(V, DepthKm, Sigma, FMath::Max(CVarCloudsDeckSightDepth.GetValueOnGameThread(), 0.5f));
-	// (Eased off where the sight is long, up in its thin upper cloud: a cap there no longer shortens the rays, and fewer
-	// samples would only space them further.)
-	if (OutInside && Km > 0.f) { *OutInside = (1.f - FMath::SmoothStep(20.f, 40.f, Km)) * FMath::SmoothStep(0.95f, 0.999f, Cover); }
+	float SigmaMin = 0.f;
+	const float Km = SlonkWeather::DeckSightKm(V, DepthKm, Sigma, FMath::Max(CVarCloudsDeckSightDepth.GetValueOnGameThread(), 0.5f), &SigmaMin);
+	if (OutSamples) { *OutSamples = Km * SigmaMin / 0.8f; }
+	// (Eased out from 45 to 60 km of sight, toward the deck's top, where the rays climb out of it soon and its haze
+	// reaches far: a cap there would cut the haze short.)
+	if (OutInside && Km > 0.f) { *OutInside = (1.f - FMath::SmoothStep(45.f, 60.f, Km)) * FMath::SmoothStep(0.95f, 0.999f, Cover); }
 	return Km;
 }
 

@@ -835,8 +835,8 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			// traced, so going up through 300 km of it they were km apart, each many optical depths deep, and the sky some
 			// ten times too bright where the view turned upward; and below 15 km of ray it takes a whole number of them in
 			// proportion, one more every 260 m of the ray's length, which drew rings of 1% about the nadir.
-			float DeckInside = 0.f;
-			const float SightKm = WorldClouds ? AtmospherePlanet->DeckSightKm(ViewLoc, &DeckInside) : 0.f;
+			float DeckInside = 0.f, DeckSteps = 0.f;
+			const float SightKm = WorldClouds ? AtmospherePlanet->DeckSightKm(ViewLoc, &DeckInside, &DeckSteps) : 0.f;
 			if (SightKm > 0.f) { WantTrace = FMath::Lerp(WantTrace, FMath::Min(WantTrace, FMath::Max(SightKm, 1.f)), DeckInside); }
 			ApplyDeckSightCount(DeckInside);
 			// From high over the clouds in depth, where the cloud shadow map fades out (between 50 and 250 km up: its 400 km
@@ -881,7 +881,9 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			// a ray cost 0.4 ms over the old 0.2 at 1336x752 from 49 km up in a Venus's, and at 0.6 1 ms, for no ring or band
 			// either way; the sky light's capture of the clouds, at the engine's 80 a ray, by the same share, or it cost
 			// 1.6 ms a capture there over 0.25.)
-			const float DeckSamples = FMath::Max(CVarCloudsDeckSamples.GetValueOnGameThread(), 0.05f);
+			// (Fewer, but as many as keep each step to 0.8 optical depths of the thinnest of the deck, as the lower cloud's 28
+			// over its 6.5 km do: some 40 over the upper cloud's 40 km from 64.5 km up; and no more than the 0.6.)
+			const float DeckSamples = FMath::Min(FMath::Max(FMath::Max(CVarCloudsDeckSamples.GetValueOnGameThread(), 0.05f), DeckSteps / 96.f), 0.6f);
 			const float Samples = FMath::Lerp(FMath::Lerp(0.6f, 0.3f, High), DeckSamples, DeckInside);
 			if (!FMath::IsNearlyEqual(Samples, CloudViewSamples, 0.02f))
 			{
