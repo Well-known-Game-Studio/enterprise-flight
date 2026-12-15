@@ -1315,9 +1315,31 @@ bool FSlonkWeatherDeckSightTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("a Venus's deck's sight: %.2f km from 49.1 km up, %.2f from its middle cloud, %.2f from its upper"), Low, Mid, Up));
 	TestTrue(TEXT("some 6.5 km from the lower cloud (its thinnest, at the base, 1.2 a km, sets it), 10 from the middle (the upper cloud's 0.8 a km, which a ray from it must cross), further from the upper (its column gathers 8 only where it thins into the haze)"),
 		Low > 5.5f && Low < 7.5f && Mid > 9.f && Mid < 11.f && Up > Mid && Up < 25.f);
-	TestTrue(TEXT("under the base as at it (a ray from below comes into the deck there); none where the column over the camera is thinner than 8"),
+	const float Upper61 = SlonkWeather::DeckSightKm(13.f / DepthKm, DepthKm, Sigma, 8.f), Upper645 = SlonkWeather::DeckSightKm(16.5f / DepthKm, DepthKm, Sigma, 8.f);
+	AddInfo(FString::Printf(TEXT("in its upper cloud, where the column over the camera is thinner than 8: %.1f km from 61 km up, %.1f from 64.5"), Upper61, Upper645));
+	TestTrue(TEXT("under the base as at it (a ray from below comes into the deck there); in the upper cloud further, the further up, none from where it thins"),
 		SlonkWeather::DeckSightKm(-0.5f, DepthKm, Sigma, 8.f) == SlonkWeather::DeckSightKm(0.f, DepthKm, Sigma, 8.f) && SlonkWeather::DeckSightKm(0.f, DepthKm, Sigma, 8.f) > 5.5f
-		&& SlonkWeather::DeckSightKm(0.8f, DepthKm, Sigma, 8.f) == 0.f && SlonkWeather::DeckSightKm(0.3f, DepthKm, 0.f, 8.f) == 0.f);
+		&& Upper61 > 15.f && Upper645 > Upper61 && SlonkWeather::DeckSightKm(0.92f, DepthKm, Sigma, 8.f) == 0.f && SlonkWeather::DeckSightKm(0.3f, DepthKm, 0.f, 8.f) == 0.f);
+	// (And each ray from 61 km up, in the upper cloud, within that sight: 8 optical depths gathered, or out of the upper
+	// cloud and through the haze's first scale depth over it.)
+	{
+		const double R61 = Rkm + BaseKm + 13.0;
+		float WorstIn = 1.0e9f;
+		int32 Through = 0;
+		for (int32 Deg = -90; Deg <= 90; ++Deg)
+		{
+			const double E = FMath::DegreesToRadians((double)Deg), Cx = FMath::Cos(E), Sy = FMath::Sin(E);
+			double Od = 0.0, Alt = 0.0;
+			for (double T = 0.005; T < Upper61; T += 0.01)
+			{
+				Alt = FMath::Sqrt(FMath::Square(T * Cx) + FMath::Square(R61 + T * Sy)) - Rkm;
+				Od += SlonkWeather::DeckLayerShare((float)((Alt - BaseKm) / DepthKm)) * Sigma * 0.01;
+			}
+			if (Alt >= BaseKm + 1.34 * DepthKm) { ++Through; } else { WorstIn = FMath::Min(WorstIn, (float)Od); }
+		}
+		AddInfo(FString::Printf(TEXT("from 61 km: %d rays through the haze within the sight; the least any other gathers, %.2f optical depths"), Through, WorstIn));
+		TestTrue(TEXT("every ray from the upper cloud has gathered 8 optical depths within its sight, or climbed through the haze"), Through > 0 && WorstIn >= 7.95f);
+	}
 	// (Each ray marched 10 m at a time round the sphere from 49.1 km up, at every whole degree from straight down to up.)
 	const double R0 = Rkm + BaseKm + 1.11;
 	float Worst = 1.0e9f;

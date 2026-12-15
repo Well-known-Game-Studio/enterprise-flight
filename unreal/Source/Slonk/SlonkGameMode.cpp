@@ -51,6 +51,7 @@ static TAutoConsoleVariable<float> CVarCloudsFadeKm(TEXT("slonk.Clouds.FadeKm"),
 static TAutoConsoleVariable<float> CVarGiantDeckShadowKm(TEXT("slonk.Giant.DeckShadowKm"), 0.f,
 	TEXT("How far round the camera the sun's cloud shadow map reaches over a giant's decks, km (0: 150, as elsewhere: the decks shadow themselves by marching, the map only shades the ship and the face)"));
 #include "Engine/Texture2D.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "GameFramework/WorldSettings.h"
@@ -424,6 +425,7 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 	if (!AtmospherePlanet)
 	{
 		ApplyDeckSightCount(0.f);
+		ApplyCloudShadowLF(nullptr);
 		if (SkyAtmosphere && SkyAtmosphere->IsVisible())
 		{
 			SkyAtmosphere->SetVisibility(false);
@@ -627,6 +629,7 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			ShadowFade = GiantShadowEased;
 		}
 		else { GiantShadowEased = -1.f; }
+		CloudShadowFadeNow = ShadowFade;
 		// (The fade is the shadow's strength on surfaces, the ground's and the ship's, and on the air: the light's cloud
 		// shadow strength scales the optical depth the map keeps, so under a thick deck it hardly faded, and at 0 the map is
 		// not drawn at all (a switch at 250 km). It stays whole while the shadow is shown. Set in steps, each re-registering
@@ -732,7 +735,7 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 		{
 			VolumetricCloud->SetVisibility(bVolumetric);
 		}
-		if (!bVolumetric) { AtmospherePlanet->SetLayerReachKm(1.0e9f); ApplyDeckSightCount(0.f); }
+		if (!bVolumetric) { AtmospherePlanet->SetLayerReachKm(1.0e9f); ApplyDeckSightCount(0.f); ApplyCloudShadowLF(nullptr); }
 		AtmospherePlanet->SetCloudShellFade(Shell);
 		// A giant wearing its face draws its decks inside with a material of its own (M_GiantDecks, its parameters set
 		// by the planet each frame), laid out as the face is, in place of the engine's.
@@ -833,10 +836,18 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			// traced, so going up through 300 km of it they were km apart, each many optical depths deep, and the sky some
 			// ten times too bright where the view turned upward; and below 15 km of ray it takes a whole number of them in
 			// proportion, one more every 260 m of the ray's length, which drew rings of 1% about the nadir.
-			float DeckInside = 0.f;
-			const float SightKm = WorldClouds ? AtmospherePlanet->DeckSightKm(ViewLoc, &DeckInside) : 0.f;
+			float DeckInside = 0.f, DeckSteps = 0.f;
+			const float SightKm = WorldClouds ? AtmospherePlanet->DeckSightKm(ViewLoc, &DeckInside, &DeckSteps) : 0.f;
 			if (SightKm > 0.f) { WantTrace = FMath::Lerp(WantTrace, FMath::Min(WantTrace, FMath::Max(SightKm, 1.f)), DeckInside); }
 			ApplyDeckSightCount(DeckInside);
+			// From high over the clouds in depth, where the cloud shadow map fades out (between 50 and 250 km up: its 400 km
+			// round the camera and some 0.8 km a texel no longer cover what is seen, a cumulus's shadow a few pixels across),
+			// their shadows on the ground by the sun's light function, which reads their density at every lit point.
+			// (On from 3% of it, off again under 1%: a ship hovering at 50 km does not set the light's function on and off,
+			// each time re-making the light, nor pay a pass for nothing.)
+			const float LFWant = WorldClouds ? 1.f - CloudShadowFadeNow : 0.f;
+			bCloudShadowLFOn = bCloudShadowLFOn ? LFWant > 0.01f : LFWant > 0.03f;
+			ApplyCloudShadowLF(bCloudShadowLFOn ? AtmospherePlanet->GetCloudShadowLF(LFWant, CloudShadowStrength) : nullptr);
 			if (CloudTraceSet < 0.f || FMath::Abs(WantTrace - CloudTraceSet) > 0.05f * CloudTraceSet)
 			{
 				CloudTraceSet = WantTrace;
@@ -875,7 +886,10 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			// a ray cost 0.4 ms over the old 0.2 at 1336x752 from 49 km up in a Venus's, and at 0.6 1 ms, for no ring or band
 			// either way; the sky light's capture of the clouds, at the engine's 80 a ray, by the same share, or it cost
 			// 1.6 ms a capture there over 0.25.)
-			const float DeckSamples = FMath::Max(CVarCloudsDeckSamples.GetValueOnGameThread(), 0.05f);
+			// (Fewer, but as many as keep each step to 0.8 optical depths of the thinnest of the deck, as the lower cloud's 28
+			// over its 6.5 km do: some 40 over the upper cloud's 40 km from 64.5 km up; that no more than the 0.6. The
+			// variable's own value as set, more or less.)
+			const float DeckSamples = FMath::Max(FMath::Max(CVarCloudsDeckSamples.GetValueOnGameThread(), 0.05f), FMath::Min(DeckSteps / 96.f, 0.6f));
 			const float Samples = FMath::Lerp(FMath::Lerp(0.6f, 0.3f, High), DeckSamples, DeckInside);
 			if (!FMath::IsNearlyEqual(Samples, CloudViewSamples, 0.02f))
 			{
@@ -996,6 +1010,27 @@ void ASlonkGameMode::ApplyDeckSightCount(float Inside)
 	// count, and nothing in a deck is seen along a shorter one.)
 	const float Want = FMath::Lerp(GDeckSightSavedKm, 0.05f, FMath::Clamp(Inside, 0.f, 1.f));
 	if (!FMath::IsNearlyEqual(Count->GetFloat(), Want, 0.01f * FMath::Max(Want, 0.05f))) { Count->SetWithCurrentPriority(Want); }
+}
+
+void ASlonkGameMode::ApplyCloudShadowLF(UMaterialInterface* LightFunction)
+{
+	for (TActorIterator<ADirectionalLight> It(GetWorld()); It; ++It)
+	{
+		ULightComponent* LightComp = It->GetLightComponent();
+		if (!LightComp || LightComp->LightFunctionMaterial == LightFunction) { continue; }
+		// (Only a light with none, or with ours: one a level gave a function of its own keeps it.)
+		const UMaterialInterface* Had = LightComp->LightFunctionMaterial;
+		const UMaterial* HadBase = Had ? Had->GetMaterial() : nullptr;
+		if (Had && !(HadBase && HadBase->GetFName() == FName(TEXT("M_LF_CloudShadow")))) { continue; }
+		// (Whole wherever it is not drawn, and not faded with the distance from the camera: from orbit the ground is
+		// hundreds of km off.)
+		if (LightFunction)
+		{
+			LightComp->SetLightFunctionFadeDistance(1.0e12f);
+			LightComp->SetLightFunctionDisabledBrightness(1.f);
+		}
+		LightComp->SetLightFunctionMaterial(LightFunction);
+	}
 }
 
 void ASlonkGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)

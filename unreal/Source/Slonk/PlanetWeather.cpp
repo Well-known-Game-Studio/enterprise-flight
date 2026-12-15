@@ -262,26 +262,49 @@ float SlonkWeather::DeckLayerShare(float V)
 	return 0.44f * Lower + 0.25f * Middle + 0.1f * Upper + 0.004f * Haze;
 }
 
-float SlonkWeather::DeckSightKm(float V, float DepthKm, float SigmaPerShare, float Depth)
+float SlonkWeather::DeckSightKm(float V, float DepthKm, float SigmaPerShare, float Depth, float* OutSigmaMin)
 {
+	if (OutSigmaMin) { *OutSigmaMin = 0.f; }
 	if (DepthKm <= 0.f || SigmaPerShare <= 0.f || Depth <= 0.f || V >= 2.f) { return 0.f; }
 	V = FMath::Max(V, 0.f);
 	// The thinnest of it under V, down to the base (where a ray falling through it leaves the clouds)...
 	float SigmaMin = TNumericLimits<float>::Max();
 	const int32 NB = 16;
 	for (int32 I = 0; I <= NB; ++I) { SigmaMin = FMath::Min(SigmaMin, DeckLayerShare(V * I / NB) * SigmaPerShare); }
-	// ...and over it, up to where the column has gathered Depth.
+	// ...and over it, up to where the column has gathered Depth: a ray that stays in the band so far gathers Depth within
+	// Depth over the thinnest of it.
 	const int32 N = 128;
 	const float Dv = (2.f - V) / N;
-	float Od = 0.f;
+	float Od = 0.f, Gather = 0.f, GatherSigma = 0.f;
 	for (int32 I = 0; I < N; ++I)
 	{
 		const float S = DeckLayerShare(V + (I + 0.5f) * Dv) * SigmaPerShare;
 		SigmaMin = FMath::Min(SigmaMin, S);
 		Od += S * Dv * DepthKm;
-		if (Od >= Depth) { return Depth / FMath::Max(SigmaMin, 1.0e-6f); }
+		if (Od >= Depth)
+		{
+			GatherSigma = SigmaMin;
+			Gather = Depth / FMath::Max(SigmaMin, 1.0e-6f);
+			break;
+		}
 	}
-	return 0.f;
+	// Or, under where its upper cloud thins (0.9 of its depth), a ray either stays in the deck and gathers Depth within
+	// Depth over the thinnest of it to there, or climbs out there, steeply if that is within that, and needs as much more
+	// again for every km it then rises through the upper cloud's thinning and the haze's first scale depth (0.44 of the
+	// deck's depth: of a Venus's haze's some 0.2 optical depths straight up, all but 0.08) over every km it climbed to get
+	// out. Each bound holds by itself, so the nearer serves: in the upper cloud, where the column's own reaches into the
+	// haze's thin share and runs out to thousands of km, this one; and the two meet without a step as the camera climbs.
+	const float VOut = 0.9f;
+	float Climb = 0.f, ClimbSigma = 0.f;
+	if (V < VOut)
+	{
+		ClimbSigma = TNumericLimits<float>::Max();
+		for (int32 I = 0; I <= NB; ++I) { ClimbSigma = FMath::Min(ClimbSigma, DeckLayerShare(VOut * I / NB) * SigmaPerShare); }
+		Climb = Depth / FMath::Max(ClimbSigma, 1.0e-6f) * (1.f + 0.44f / (VOut - V));
+	}
+	const bool bClimb = Climb > 0.f && (Gather <= 0.f || Climb < Gather);
+	if (OutSigmaMin) { *OutSigmaMin = bClimb ? ClimbSigma : GatherSigma; }
+	return bClimb ? Climb : Gather;
 }
 
 void SlonkWeather::DeckLayerFrame(float Z, float Drop, float Collar, float& OutTop, float& OutK)

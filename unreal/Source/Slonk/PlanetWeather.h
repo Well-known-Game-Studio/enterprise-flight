@@ -308,8 +308,11 @@ namespace SlonkWeather
 	 *  thinnest of the deck between its base and where the column over V has gathered Depth. A ray that climbs out of that
 	 *  band has crossed as much deck as straight up, one that stays in it no thinner deck, and one that falls out through
 	 *  the base leaves the clouds. Under the base as at it (the clouds' layer starts at the deck's base, so a ray from
-	 *  below comes into the deck there, climbing); 0 where the column over V is thinner than Depth. */
-	float DeckSightKm(float V, float DepthKm, float SigmaPerShare, float Depth);
+	 *  below comes into the deck there, climbing). In its upper cloud, where the column over V is thinner than Depth,
+	 *  further: as far as a ray that climbs out of it steeply needs to cross the upper cloud's thinning and the haze's
+	 *  first scale depth, so the haze over it is traced too (growing without end toward 0.9 of its depth; 0 from there
+	 *  up). */
+	float DeckSightKm(float V, float DepthKm, float SigmaPerShare, float Depth, float* OutSigmaMin = nullptr);
 	/** Where a deck world's deck tops out and how dense its column is at Z, the sine of the latitude (SlonkDeckFrame):
 	 *  its top falling by Drop (of its depth) from 50 degrees to 80 (Venus's sinks from 72 km to 64 toward its poles),
 	 *  and its density raised about 75 degrees by Collar (Venus's cold collar: its column twice as deep as at low

@@ -133,6 +133,14 @@ static TAutoConsoleVariable<float> CVarCloudsDensity(TEXT("slonk.Clouds.Density"
 // going up, steps of km each many optical depths deep, and down to the base in a whole number that changed every 260 m
 // of the ray's length: a band of sky some ten times too bright where the view turned upward, and rings of 1% about the
 // nadir (APlanetBody::DeckSightKm, ASlonkGameMode's use of it).
+// The clouds' shadows on the ground from high up (APlanetBody::GetCloudShadowLF, ASlonkGameMode): the renderer's cloud
+// shadow map fades out between 50 and 250 km up, where its 400 km and some 0.8 km a texel no longer cover what is seen.
+static TAutoConsoleVariable<int32> CVarCloudsGroundShadow(TEXT("slonk.Clouds.GroundShadow"), 1,
+	TEXT("From high over a world's clouds in depth, their shadows on the ground by the sun's light function, as the cloud shadow map fades out (1), or none there (0)"));
+static TAutoConsoleVariable<float> CVarCloudsGroundShadowFloor(TEXT("slonk.Clouds.GroundShadowFloor"), 0.3f,
+	TEXT("The least of the sun's light the clouds' shadows from high up leave on the ground: the clear sky's share of a place's light and the sunlit clouds' about it, which the sky light, faded out from orbit, no longer gives"));
+static TAutoConsoleVariable<int32> CVarCloudsGroundShadowSamples(TEXT("slonk.Clouds.GroundShadowSamples"), 4,
+	TEXT("How many samples of the clouds in depth the sun's light function takes along each lit point's ray toward the sun (1 to 8)"));
 static TAutoConsoleVariable<int32> CVarCloudsDeckSight(TEXT("slonk.Clouds.DeckSight"), 1,
 	TEXT("Inside a deck world's deck, trace the clouds only as far as can be seen through it and give every ray the renderer's whole count of samples (1), or as everywhere else (0)"));
 static TAutoConsoleVariable<float> CVarCloudsDeckSightDepth(TEXT("slonk.Clouds.DeckSightDepth"), 8.f,
@@ -2519,8 +2527,9 @@ float APlanetBody::DeckOpticalDepthBelow(const FVector& WorldPos) const
 	return Sum * Dv * DepthKm * 4.f * FMath::Max(CVarCloudsDensity.GetValueOnGameThread(), 0.f) * FMath::Max(Style.CloudDensity, 0.f) * K * L.R * FMath::Min(Cover, 1.f);
 }
 
-float APlanetBody::DeckSightKm(const FVector& WorldPos, float* OutInside) const
+float APlanetBody::DeckSightKm(const FVector& WorldPos, float* OutInside, float* OutSamples) const
 {
+	if (OutSamples) { *OutSamples = 0.f; }
 	// (As DeckOpticalDepthAbove reads the deck: its layers, its top and density at this latitude, the style's density.)
 	if (OutInside) { *OutInside = 0.f; }
 	const FLinearColor L = CloudDeckLayers();
@@ -2536,10 +2545,12 @@ float APlanetBody::DeckSightKm(const FVector& WorldPos, float* OutInside) const
 	const float DepthKm = FMath::Max(Style.CloudThicknessKm, 0.5f) * Top;
 	const float V = ((float)AltKm - Style.CloudBaseKm) / DepthKm;
 	const float Sigma = 4.f * FMath::Max(CVarCloudsDensity.GetValueOnGameThread(), 0.f) * FMath::Max(Style.CloudDensity, 0.f) * K * L.R;
-	const float Km = SlonkWeather::DeckSightKm(V, DepthKm, Sigma, FMath::Max(CVarCloudsDeckSightDepth.GetValueOnGameThread(), 0.5f));
-	// (Eased off where the sight is long, up in its thin upper cloud: a cap there no longer shortens the rays, and fewer
-	// samples would only space them further.)
-	if (OutInside && Km > 0.f) { *OutInside = (1.f - FMath::SmoothStep(20.f, 40.f, Km)) * FMath::SmoothStep(0.95f, 0.999f, Cover); }
+	float SigmaMin = 0.f;
+	const float Km = SlonkWeather::DeckSightKm(V, DepthKm, Sigma, FMath::Max(CVarCloudsDeckSightDepth.GetValueOnGameThread(), 0.5f), &SigmaMin);
+	if (OutSamples) { *OutSamples = Km * SigmaMin / 0.8f; }
+	// (Eased out from 45 to 60 km of sight, toward the deck's top, where the rays climb out of it soon and its haze
+	// reaches far: a cap there would cut the haze short.)
+	if (OutInside && Km > 0.f) { *OutInside = (1.f - FMath::SmoothStep(45.f, 60.f, Km)) * FMath::SmoothStep(0.95f, 0.999f, Cover); }
 	return Km;
 }
 
@@ -2957,36 +2968,9 @@ void APlanetBody::UpdateWorldClouds()
 	L->SetScalarParameterValue(TEXT("NearFlashKm"), FMath::Max(GlowReachM / 1000.f, 1.f) * 3.f);
 	// The flashes drawn after the clouds are rebuilt (SlonkWorldFlashPP), fed the layer's own frame, maps and lightning; the
 	// layer's own then dark. On only while there is lightning to draw.
-	if (bFlashPP)
-	{
-		UMaterialInstanceDynamic* Pp = WorldFlashPPMID.Get();
-		for (const TCHAR* N : { TEXT("CloudMap"), TEXT("CloudFlashMap") })
-		{
-			UTexture* T = nullptr;
-			L->GetTextureParameterValue(FHashedMaterialParameterInfo(N), T);
-			Pp->SetTextureParameterValue(N, T);
-		}
-		for (const TCHAR* N : { TEXT("PlanetRadiusKm"), TEXT("LayerBottomCm"), TEXT("CloudsTopCm"), TEXT("CloudsDensity"), TEXT("CloudsFade"),
-			TEXT("LightningBrightness"), TEXT("CloudsLightGain"), TEXT("DeckW"), TEXT("NearFlashKm") })
-		{
-			float V = 0.f;
-			L->GetScalarParameterValue(FHashedMaterialParameterInfo(N), V);
-			Pp->SetScalarParameterValue(N, V);
-		}
-		for (const TCHAR* N : { TEXT("DeckCamera"), TEXT("LightningColor"), TEXT("CloudX"), TEXT("CloudY"), TEXT("CloudZ"), TEXT("DeckN0"),
-			TEXT("DeckE1"), TEXT("DeckE2"), TEXT("NearFlashPos"), TEXT("NearFlashLight"), TEXT("CloudsTune"), TEXT("CloudsSunDir") })
-		{
-			FLinearColor V = FLinearColor::Black;
-			L->GetVectorParameterValue(FHashedMaterialParameterInfo(N), V);
-			Pp->SetVectorParameterValue(N, V);
-		}
-		const bool bGlow = Glow.R > 0.f || Glow.G > 0.f || Glow.B > 0.f;
-		WorldFlashPP->bEnabled = bLit || bGlow;
-		WorldFlashPPFrame = GFrameCounter;
-		L->SetScalarParameterValue(TEXT("LightningBrightness"), 0.f);
-		L->SetVectorParameterValue(TEXT("NearFlashLight"), FLinearColor::Black);
-	}
-	else if (WorldFlashPP) { WorldFlashPP->bEnabled = false; }
+	// (Fed at the end, once the layer's parameters are all set for this frame.)
+	const bool bFlashPPOn = bFlashPP && (bLit || Glow.R > 0.f || Glow.G > 0.f || Glow.B > 0.f);
+	if (!bFlashPP && WorldFlashPP) { WorldFlashPP->bEnabled = false; }
 	if (bDrawFlash) { WorldFlashMapMID->SetScalarParameterValue(TEXT("FlashSize"), FMath::Max(CVarCloudsFlashKm.GetValueOnGameThread(), 1.f) / FMath::Max(RadiusKm, 1.f)); }
 	// Drawn now, for this frame's march: the detail before the cloud map, which reads it.
 	if (bDrawDetail)
@@ -3062,6 +3046,53 @@ void APlanetBody::UpdateWorldClouds()
 		bWorldFlashLit = bLit;
 		UKismetRenderingLibrary::DrawMaterialToRenderTarget(this, WorldFlashMap, WorldFlashMapMID);
 	}
+	// The layer's parameters as they now are for this frame, whole, to the passes that read the clouds' density themselves
+	// (each copy clears its instance's and re-makes its resources, so only while each is in use): the flash pass, before
+	// the layer's own flashes are put out, and the sun's light function, asked for by the game mode earlier this frame
+	// (GetCloudShadowLF), its own two parameters set again after.
+	if (bFlashPP)
+	{
+		if (bFlashPPOn) { WorldFlashPPMID->CopyParameterOverrides(L); }
+		WorldFlashPP->bEnabled = bFlashPPOn;
+		WorldFlashPPFrame = GFrameCounter;
+		L->SetScalarParameterValue(TEXT("LightningBrightness"), 0.f);
+		L->SetVectorParameterValue(TEXT("NearFlashLight"), FLinearColor::Black);
+	}
+	if (CloudShadowLFMID && CloudShadowLFFrame + 1 >= GFrameCounter)
+	{
+		CloudShadowLFMID->CopyParameterOverrides(L);
+		CloudShadowLFMID->SetVectorParameterValue(TEXT("CloudShadowLF"), CloudShadowLFParams);
+		CloudShadowLFMID->SetScalarParameterValue(TEXT("CloudShadowLFFloor"), CloudShadowLFFloor);
+	}
+}
+
+UMaterialInterface* APlanetBody::GetCloudShadowLF(float Strength, float OpticalDepthScale)
+{
+	UMaterialInstanceDynamic* L = WorldCloudsMID.Get();
+	if (!L || Strength <= 0.f || !UsesWorldClouds() || CVarCloudsGroundShadow.GetValueOnGameThread() == 0) { return nullptr; }
+	if (!CloudShadowLFMID)
+	{
+		if (bCloudShadowLFMissing) { return nullptr; }
+		static const TCHAR* Package = TEXT("/Game/Slonk/Materials/M_LF_CloudShadow");
+		UMaterialInterface* Mat = FPackageName::DoesPackageExist(Package) ? LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Slonk/Materials/M_LF_CloudShadow.M_LF_CloudShadow")) : nullptr;
+		if (!Mat)
+		{
+			bCloudShadowLFMissing = true;
+			UE_LOG(LogTemp, Log, TEXT("%s: M_LF_CloudShadow not usable: no cloud shadows on the ground from high up"), *GetDisplayName());
+			return nullptr;
+		}
+		CloudShadowLFMID = UMaterialInstanceDynamic::Create(Mat, this);
+	}
+	// (The layer's parameters are copied to it at the end of UpdateWorldClouds, later this frame, once they are all set:
+	// the light function reads the clouds' density as the layer's shadow rays do, so the two shadow alike. Its own two set
+	// here and again after each copy, which clears them.)
+	CloudShadowLFFrame = GFrameCounter;
+	CloudShadowLFParams = FLinearColor(FMath::Clamp(Strength, 0.f, 1.f), (float)FMath::Clamp(CVarCloudsGroundShadowSamples.GetValueOnGameThread(), 1, 8),
+		FMath::Max(OpticalDepthScale, 0.f), 0.f);
+	CloudShadowLFFloor = FMath::Clamp(CVarCloudsGroundShadowFloor.GetValueOnGameThread(), 0.f, 1.f);
+	CloudShadowLFMID->SetVectorParameterValue(TEXT("CloudShadowLF"), CloudShadowLFParams);
+	CloudShadowLFMID->SetScalarParameterValue(TEXT("CloudShadowLFFloor"), CloudShadowLFFloor);
+	return CloudShadowLFMID;
 }
 
 bool APlanetBody::EnsureWorldFlashPP()
