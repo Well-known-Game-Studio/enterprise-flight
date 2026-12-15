@@ -158,7 +158,7 @@ static TAutoConsoleVariable<float> CVarCloudsCirrus(TEXT("slonk.Clouds.Cirrus"),
 static TAutoConsoleVariable<float> CVarCloudsNear(TEXT("slonk.Clouds.Near"), 1.f,
 	TEXT("How strongly a finer erosion sharpens a world's clouds close to the camera (0 none)"));
 static TAutoConsoleVariable<int32> CVarCloudsFlashPP(TEXT("slonk.Clouds.FlashPP"), 1,
-	TEXT("Draw the storms' lightning in a world's clouds in depth after the cloud renderer has rebuilt them (M_PP_CloudFlash: WorldClouds.ush's SlonkWorldFlashPP), smooth at every pixel and every frame, at the shell's radiance, the layer's own flashes dark: the renderer traces a quarter of the pixels and rebuilds the rest from the frames before, and a flash showed its tracing pattern as a grid. 0 the layer's own, as before"));
+	TEXT("Draw the storms' lightning in a world's clouds in depth and a giant's decks after the cloud renderer has rebuilt them (M_PP_CloudFlash: WorldClouds.ush's SlonkWorldFlashPP; M_PP_GiantFlash: GiantDecks.ush's SlonkGiantFlashPP), smooth at every pixel and every frame, at the shell's radiance (a giant's as its decks gather their own light), the layer's own flashes dark: the renderer traces a quarter of the pixels and rebuilds the rest from the frames before, and a flash showed its tracing pattern as a grid. 0 the layer's own, as before"));
 static TAutoConsoleVariable<float> CVarCloudsLight(TEXT("slonk.Clouds.Light"), 1.f,
 	TEXT("How bright the storms' lightning glows in a world's clouds in depth, times the shell's flashes"));
 static TAutoConsoleVariable<float> CVarCloudsPhaseG(TEXT("slonk.Clouds.PhaseG"), 0.7f,
@@ -2181,7 +2181,11 @@ void APlanetBody::EaseNearGlow(float DeltaSeconds, FVector& OutRel, FLinearColor
 void APlanetBody::UpdateGiantDecks()
 {
 	// Only while the layer is drawn over this world (the game mode's hand-over: the shell's fade under 1).
-	if (!UsesGiantDecks() || CloudShellFade >= 0.999f) { return; }
+	if (!UsesGiantDecks() || CloudShellFade >= 0.999f)
+	{
+		if (GiantFlashPP) { GiantFlashPP->bEnabled = false; }
+		return;
+	}
 	UWorld* World = GetWorld();
 	APlayerController* PC = World && World->IsGameWorld() ? World->GetFirstPlayerController() : nullptr;
 	if (!PC) { return; }
@@ -2265,12 +2269,39 @@ void APlanetBody::UpdateGiantDecks()
 	// (Over some 10 km: a flash lights the cloud about the camera from within the storm.)
 	GiantDecksMID->SetScalarParameterValue(TEXT("NearFlashKm"), FMath::Max(GlowReachM / 1000.f, 2.5f) * 4.f);
 	if (bDraw) { GiantFlashMapMID->SetScalarParameterValue(TEXT("FlashSize"), FMath::Max(CVarGiantDeckFlashKm.GetValueOnGameThread(), 1.f) / FMath::Max(RadiusKm, 1.f)); }
-	// Drawn now, for this frame's march.
+	// The storms' lightning as the face has it (ApplyMaterials sets it on the decks with the face: put back each frame,
+	// as the flash pass darkens the decks' own).
+	float LRate = 0.f, LBright = 0.f;
+	if (GiantFaceMID)
+	{
+		GiantFaceMID->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("LightningRate")), LRate);
+		GiantFaceMID->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("LightningBrightness")), LBright);
+	}
+	GiantDecksMID->SetScalarParameterValue(TEXT("LightningBrightness"), LBright);
+	const bool bLit = LRate > 0.f && LBright > 0.f;
+	const bool bFlashPP = CVarCloudsFlashPP.GetValueOnGameThread() != 0 && EnsureGiantFlashPP();
+	// Drawn now, for this frame's march: the flash map every frame while there is lightning for the flash pass to draw
+	// (a flash rises within a few: every second frame stepped it), else with the deck map.
 	if (bDraw)
 	{
 		GiantDeckMapFrame = GFrameCounter;
 		UKismetRenderingLibrary::DrawMaterialToRenderTarget(this, GiantDeckMap, GiantDeckMapMID);
+	}
+	if (bDraw || (bFlashPP && bLit))
+	{
 		UKismetRenderingLibrary::DrawMaterialToRenderTarget(this, GiantFlashMap, GiantFlashMapMID);
+	}
+	// The flashes drawn after the decks are rebuilt (SlonkGiantFlashPP), fed the layer's own parameters now they are all
+	// set for the frame, while a flash may be lit; the layer's own flashes dark while the pass is there.
+	if (!bFlashPP && GiantFlashPP) { GiantFlashPP->bEnabled = false; }
+	if (bFlashPP)
+	{
+		const bool bFlashPPOn = bLit || Glow.R > 0.f || Glow.G > 0.f || Glow.B > 0.f;
+		if (bFlashPPOn) { GiantFlashPPMID->CopyParameterOverrides(GiantDecksMID); }
+		GiantFlashPP->bEnabled = bFlashPPOn;
+		GiantFlashPPFrame = GFrameCounter;
+		GiantDecksMID->SetScalarParameterValue(TEXT("LightningBrightness"), 0.f);
+		GiantDecksMID->SetVectorParameterValue(TEXT("NearFlashLight"), FLinearColor::Black);
 	}
 }
 
@@ -3095,28 +3126,41 @@ UMaterialInterface* APlanetBody::GetCloudShadowLF(float Strength, float OpticalD
 	return CloudShadowLFMID;
 }
 
-bool APlanetBody::EnsureWorldFlashPP()
+// A flash pass's instance of the material Name (in /Game/Slonk/Materials) and its own post-process, unbound: over the whole
+// view while this world's clouds are drawn, off until it is fed. False (and Missing set, so it is not looked for again)
+// if the material is not there: the clouds then draw their own flashes.
+static bool MakeFlashPP(APlanetBody* Owner, const TCHAR* Name, const TCHAR* Whose, TObjectPtr<UMaterialInstanceDynamic>& MID,
+	TObjectPtr<UPostProcessComponent>& PP, bool& bMissing)
 {
-	if (WorldFlashPPMID && WorldFlashPP) { return true; }
-	if (bWorldFlashPPMissing) { return false; }
-	static const TCHAR* Package = TEXT("/Game/Slonk/Materials/M_PP_CloudFlash");
-	UMaterialInterface* Mat = FPackageName::DoesPackageExist(Package) ? LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Slonk/Materials/M_PP_CloudFlash.M_PP_CloudFlash")) : nullptr;
+	if (MID && PP) { return true; }
+	if (bMissing) { return false; }
+	const FString Package = FString::Printf(TEXT("/Game/Slonk/Materials/%s"), Name);
+	UMaterialInterface* Mat = FPackageName::DoesPackageExist(Package) ? LoadObject<UMaterialInterface>(nullptr, *FString::Printf(TEXT("%s.%s"), *Package, Name)) : nullptr;
 	if (!Mat)
 	{
-		bWorldFlashPPMissing = true;
-		UE_LOG(LogTemp, Log, TEXT("%s: M_PP_CloudFlash not usable: the clouds in depth draw their own flashes"), *GetDisplayName());
+		bMissing = true;
+		UE_LOG(LogTemp, Log, TEXT("%s: %s not usable: %s draw their own flashes"), *Owner->GetDisplayName(), Name, Whose);
 		return false;
 	}
-	WorldFlashPPMID = UMaterialInstanceDynamic::Create(Mat, this);
-	// Its own post-process, unbound: over the whole view while this world's clouds in depth are drawn.
-	WorldFlashPP = NewObject<UPostProcessComponent>(this, NAME_None, RF_Transient);
-	WorldFlashPP->bUnbound = true;
-	WorldFlashPP->BlendWeight = 1.f;
-	WorldFlashPP->Priority = 0.f;
-	WorldFlashPP->bEnabled = false;
-	WorldFlashPP->Settings.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, WorldFlashPPMID));
-	WorldFlashPP->RegisterComponent();
+	MID = UMaterialInstanceDynamic::Create(Mat, Owner);
+	PP = NewObject<UPostProcessComponent>(Owner, NAME_None, RF_Transient);
+	PP->bUnbound = true;
+	PP->BlendWeight = 1.f;
+	PP->Priority = 0.f;
+	PP->bEnabled = false;
+	PP->Settings.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, MID));
+	PP->RegisterComponent();
 	return true;
+}
+
+bool APlanetBody::EnsureWorldFlashPP()
+{
+	return MakeFlashPP(this, TEXT("M_PP_CloudFlash"), TEXT("the clouds in depth"), WorldFlashPPMID, WorldFlashPP, bWorldFlashPPMissing);
+}
+
+bool APlanetBody::EnsureGiantFlashPP()
+{
+	return MakeFlashPP(this, TEXT("M_PP_GiantFlash"), TEXT("the giant's decks"), GiantFlashPPMID, GiantFlashPP, bGiantFlashPPMissing);
 }
 
 bool APlanetBody::UsesGiantFace() const
@@ -4807,8 +4851,9 @@ void APlanetBody::Tick(float DeltaTime)
 {
 	FSlonkScopeTimer SlonkTimer_(TEXT("Tick PlanetBody"));
 	Super::Tick(DeltaTime);
-	// (The flashes' post-process off as soon as the layer is not updated: far off, a giant, beyond the horizon.)
+	// (The flashes' post-processes off as soon as their layer is not updated: far off, beyond the horizon, the other kind.)
 	if (WorldFlashPP && WorldFlashPP->bEnabled && WorldFlashPPFrame + 2 < GFrameCounter) { WorldFlashPP->bEnabled = false; }
+	if (GiantFlashPP && GiantFlashPP->bEnabled && GiantFlashPPFrame + 2 < GFrameCounter) { GiantFlashPP->bEnabled = false; }
 	if (SettleTicks > 0)
 	{
 		--SettleTicks;

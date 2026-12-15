@@ -692,6 +692,27 @@ emission once per multiple-scattering octave, some 4 to 10 times the shell's). C
 (`weather storms thunder`, `weather goto storm 300000 across night`, the camera turned down) frame by frame through a
 flash, with `slonk.Clouds.FlashPP` 0 and 1; from under the base, `weather flash 3 30 cloud`.
 
+**A giant's lightning after its decks are rebuilt.** Among a gas or ice giant's decks a flash lit the whole view in the
+cloud renderer's blocks of two pixels, and from orbit its edge was speckled the same way. Its storms' flashes and the
+flash close by are now drawn after the decks are rebuilt as well (`M_PP_GiantFlash`, built by
+`giant_decks_material.py flashpp`; `GiantDecks.ush`'s `SlonkGiantFlashPP`; the same `slonk.Clouds.FlashPP`): along each
+pixel's ray among the decks, as far as the layer traces it, eight steps closer together near the camera, or where the ray
+passes the flash close by, five out to its glow, four through it (within two of its reach either side) and three beyond.
+Each step is read at a place of its own for each pixel and frame (the temporal upscaling after the pass averages them:
+read at their middles, the steps' ends drew arcs over the decks). A step a flash lights reads the decks' own density
+there and the lightning's shares of it (`SlonkGiantDecksAt` with Sh under 0: the layer's whole parameters,
+`SLONK_GIANT_DECKS_PARAMS`, copied from it at the end of each frame's update while there is lightning), and one no flash
+lights only their density as the shadow rays read it; a pixel no flash lights along its ray is left as it is, after a
+cheap first look along it. The storms' flashes on the night side alone, as the face's; the decks' own flashes dark, the
+flash map drawn every frame. The light is gathered as the renderer gathers a sample's, once for each order of its multiple
+scattering (three with the decks' two octaves): frozen at the same moment, a frame with the pass comes out some 0.75 to
+0.95 as bright as with the decks' own flashes (whose coarse steps had added the higher orders over again), and from
+2500 km a flash the decks and the face both draw peaks a little under the face's (0.46 and 0.55 in linear light; counted
+once, it was a quarter of it). (The face's own flash is still a blink up to a whole cell wide, its decks' 150 km and half a second
+long.) Some 0.2 to 0.3 ms while a flash is lit, 0.03 by day. Check: `spawnplanet gasgiant seed 3` or `icegiant`,
+`weather goto storm 60 -25 across`, `weather flash 30 0 cloud` and the storms' own, frame by frame with
+`slonk.Clouds.FlashPP` 0 and 1; `exec slomo 0.0001` holds a flash while the pass is switched.
+
 **Under a deck.** The sky light's real-time capture is taken where the light stands, and the floating origin left it
 wherever the world was last shifted onto the ship: after a glide down from 120 km it saw the sky from over the deck, and
 the ground and the ship under the deck were near black under a bright base. It is kept on the view, within a km

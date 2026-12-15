@@ -1074,6 +1074,15 @@ private:
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> GiantFlashMapMID;
 	UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> GiantDeckMap;
 	UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> GiantFlashMap;
+	/** The storms' lightning in a giant's decks drawn after the cloud renderer has rebuilt them (M_PP_GiantFlash,
+	 *  slonk.Clouds.FlashPP, as the clouds in depth's): its instance, its unbound post-process, whether its material is
+	 *  missing (the decks' own flashes kept then), and the frame it was last fed in (switched off when the decks are not
+	 *  updated). */
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> GiantFlashPPMID;
+	UPROPERTY(Transient) TObjectPtr<class UPostProcessComponent> GiantFlashPP;
+	bool bGiantFlashPPMissing = false;
+	uint64 GiantFlashPPFrame = 0;
+	bool EnsureGiantFlashPP();
 	/** The frame the deck map was last drawn on (it is drawn every slonk.Giant.DeckMapEvery frames). */
 	uint64 GiantDeckMapFrame = 0;
 	/** Where the deck map was last drawn about (the place under the camera, cloud frame): drawn again at once if the camera has moved far since. */
