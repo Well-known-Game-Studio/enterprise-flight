@@ -538,9 +538,11 @@ float3 SlonkGiantFaceAt(float3 P, Texture3D Vol, SamplerState VolSampler, float 
 	    float3 lit = lerp(float3(1.0, 1.0, 1.0), alb / max(Albedo * 0.7, 1.0e-3), 0.6);
 	    // (Never under a pixel and a half across, a far one's light spread over that, as the cloud shell's: a spark from
 	    // afar, not a bright disc, nor one that falls between the pixels. Nor over a cell, as wide as SlonkGiantFlash draws
-	    // a flash: dimmed for a spread wider than that, a far storm's flashes went out sooner than their light.)
-	    float fsz = min(max(LSize, 1.5 * length(abs(gdx) + abs(gdy))), 0.999 / max(LScale, 1.0));
-	    float spread = LSize / max(fsz, 1.0e-6);
+	    // a flash: dimmed for a spread wider than that, a far storm's flashes went out sooner than their light. Its light
+	    // spread from its own size or a cell's, the less, so a flash wider than a cell is not brightened.)
+	    float fcell = 0.999 / max(LScale, 1.0);
+	    float fsz = min(max(LSize, 1.5 * length(abs(gdx) + abs(gdy))), fcell);
+	    float spread = min(LSize, fcell) / max(fsz, 1.0e-6);
 	    Emis = LColor * lit * (0.5 * LBright * dark * saturate(0.4 + 1.2 * (0.5 + Dt.Turb)) * spread * spread
 	        * SlonkGiantFlash(d, T, LRate, LScale, fsz, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Adv, AdvPrev, Blend, WS));
 	}
