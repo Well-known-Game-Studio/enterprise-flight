@@ -1974,7 +1974,7 @@ uint32 UPlanetTerrainComponent::ChunkBuildCrcForTest(const FPlanetTerrainParams&
 		for (int32 L = 0; L < A->NumUVLayers(); ++L)
 		{
 			const FDynamicMeshUVOverlay* UV = A->GetUVLayer(L);
-			// (The land model's layers (UV4, UV5: its rivers and salt; UV6: its coasts; UV7: its reeds) only where they carry one: a chunk with none builds as it did before
+			// (The land model's layers (UV4, UV5: its rivers and salt; UV6: its coasts; UV7: its reeds and the still water's edge) only where they carry one: a chunk with none builds as it did before
 			// they were added.)
 			if (L >= 4)
 			{
@@ -3179,6 +3179,25 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 			OneRiver[j * GW + i] = bOne ? 1 : 0;
 		}
 	}
+	// (The sea's and a lake's water's edge, to the pixel: on a chunk with any of their water, each vertex's depth under it,
+	// signed, in km to a kilometre either way: under its water, as deep as it is; on land beside it (a vertex of the eight
+	// about it in that water), as high as it stands over that water's level, below zero; further off, a kilometre. The
+	// material draws the edge where that crosses zero between the vertices, straight across a triangle however coarse,
+	// where the water's own flag (the colour's green) blended between them gave out in steps along the mesh's rows. None
+	// (all 0) on a chunk with none of that water: the material reads the flag there, and the chunk builds as it did.)
+	auto IsStill = [&](int32 k) { return Smp[k].bWater && !Smp[k].bModelRiver; };
+	bool bStillWater = false;
+	for (int32 j = 0; j <= Steps && !bStillWater; ++j) { for (int32 i = 0; i <= Steps && !bStillWater; ++i) { bStillWater = IsStill((j + Margin) * W + (i + Margin)); } }
+	auto EdgeDepthKm = [&](int32 k)
+	{
+		if (!bStillWater) { return 0.f; }
+		const FPlanetTerrainSample& S = Smp[k];
+		if (IsStill(k)) { return (float)FMath::Clamp((S.WaterCm - S.HeightCm) / 1.0e5, 1.0e-3, 1.0); }
+		double Level = -1.0e30;
+		for (int32 dj = -1; dj <= 1; ++dj) { for (int32 di = -1; di <= 1; ++di) { const int32 Kn = k + di + dj * W; if (Kn != k && IsStill(Kn)) { Level = FMath::Max(Level, Smp[Kn].WaterCm); } } }
+		if (Level < -1.0e29) { return -1.f; }
+		return (float)FMath::Clamp((Level - S.HeightCm) / 1.0e5, -1.0, -1.0e-3);
+	};
 	for (int32 j = 0; j <= Steps; ++j)
 	{
 		for (int32 i = 0; i <= Steps; ++i)
@@ -3212,7 +3231,7 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 				FVector2f(S.RiverS, OneRiver[j * GW + i] ? 1.f : 0.f), FVector2f(S.Salt, bInRiver ? 1.f : 0.f), FVector2f(S.Sheltered, S.Brackish),
 				// (The reeds in a layer of their own (UV7), not netted against the salt crust in UV5: where the two meet, a crust's
 				// edge giving way to a bed, both are kept, and the crust is drawn where the reeds are not, whatever grows.)
-				FVector2f(Reeds.IsValidIndex(j * GW + i) ? Reeds[j * GW + i] : 0.f, 0.f),
+				FVector2f(Reeds.IsValidIndex(j * GW + i) ? Reeds[j * GW + i] : 0.f, EdgeDepthKm(k)),
 				FVector4f(S.Crater, S.bWater && !S.bModelRiver ? 1.f : 0.f, S.Wall, S.Stratum));
 			Bounds += Pos[k];
 		}
