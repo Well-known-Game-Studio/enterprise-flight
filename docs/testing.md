@@ -640,8 +640,9 @@ turning with the ground. Test: `Slonk.Planet.Mesh.SphereNormals`. The shell's li
 is (`Flash.ush`, shared): each flash lights the cloud 60 km about it (`slonk.Clouds.FlashKm`; they were a 200 km cell and
 blinked for a frame), glows some half a second, never under a pixel and a half across from afar (its light spread over
 that, but never over more than a cell, as wide as a flash is drawn: dimmed for the whole of a wider spread, as they had
-been once the world was under some 100 pixels across, a far world's flashes had come out a third as bright as their light,
-or less), and only on the night side (`StormSun`, the sun in the shell's frame), as the clouds in depth's are too. A Venus's
+been once a pixel and a half spanned more than a cell, some 100 pixels across an Earth, 60 to 180 by the world's size, a
+far world's flashes had come out a third as bright as their light, or less; and spread from its own size or a cell's,
+the less, so a small world's flashes, wider than a cell, are not brightened), and only on the night side (`StormSun`, the sun in the shell's frame), as the clouds in depth's are too. A Venus's
 thunder flashes a hundredth as often, and from over its deck some 15% as brightly (its light out through the deck; a
 flash close by seen from under or in the deck is as bright as anywhere), so its night side shows a faint flash now and
 then, not some thirty bright discs at once. The shell's storms fade with the hand-over by the world's own full opacity
@@ -776,7 +777,10 @@ the share of the scene that cloud lets through, all of it at the base, as just u
 a km or so into a Venus's lower cloud); it had gone the moment the camera crossed the base, and the ground under it came
 out crisp through the thin cloud there. (The fog's pass has the cloud's light and the ground's through it together, so it
 lays the haze over that share of both: for the first few hundred metres the ground's detail shows some twice as strongly
-as it should, though faint.) Not over a gap in the deck, nor over its top. The sky light dims and reddens with it as the camera goes
+as it should, though faint. Looked at again from 1 km, 600, 300 and 100 m over a Venus's base looking down, with
+`slonk.Deck.AirTau` 0.1 and 0: the ground is hardly seen through the cloud there either way, and the two alike, so it is
+left so; seen right it would need the ground's own materials hazed before the clouds are laid over them, as the engine
+composites the clouds before any post-process.) Not over a gap in the deck, nor over its top. The sky light dims and reddens with it as the camera goes
 down; under a whole deck its intensity is 1.2 (the capture sees the base now; 2 had been set against the stale one).
 Test: `Slonk.Weather.Fog.DeckAir`. Check: on that Venus, `terrain goto dir:<a place> 120000 across`, `terrain glide dir:<the same>
 41000 across 40`, then `terrain goto` lower (the haze, the base glowing over it, the ground coming out lower down). Inside
