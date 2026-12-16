@@ -1468,6 +1468,16 @@ namespace SlonkTerrain
 		// a range's lee and far inland. As the model wore its land with: after a climate's own heat has dried it, before the
 		// rivers' banks are wetted.)
 		auto Rained = [&]() { if (P.Land.IsValid() && P.Land->HasRain()) { Wet = FMath::Clamp(Wet * P.Land->RainAt(Dir), 0.0, 1.0); } };
+		// (How much snow the air brings: where it is dry, cold leaves frost and patches, not a cover, the snowline standing
+		// far higher over a dry land than a wet one. By the land's moisture about it before its height dries it (a range's
+		// tops stay white where the air about them is wet) and the rain its winds bring; a fifth or so of the cover at the
+		// driest, the polar caps aside.)
+		double SnowFall = 1.0;
+		{
+			double Region = P.Moisture * 1.4 * (0.5 + WetField);
+			if (P.Land.IsValid() && P.Land->HasRain()) { Region *= P.Land->RainAt(Dir); }
+			SnowFall = 0.15 + 0.85 * SmoothStep(0.03, 0.25, Region);
+		}
 		double Polar, Snow;
 		// ---- where the snow lies: deeper in the gullies and couloirs, blown off the ribs between them, longer on the faces
 		// turned from the sun, and giving out raggedly; as the height it is measured at moved by a share of its band (a
@@ -1507,7 +1517,7 @@ namespace SlonkTerrain
 			// Snow above the snowline for the latitude, a few hundred metres of patchy cover below it to deep snow above.
 			const double Line = SnowlineCm(P, Dir);
 			const double Band = SnowBandCm(Line);
-			Snow = P.bAirless || P.bLava || P.SnowlineCm <= 0.0 ? 0.0 : SmoothStep(Line - Band, Line + 2.0 * Band, HeightCm + SnowLieCm(Band));
+			Snow = P.bAirless || P.bLava || P.SnowlineCm <= 0.0 ? 0.0 : SmoothStep(Line - Band, Line + 2.0 * Band, HeightCm + SnowLieCm(Band)) * SnowFall;
 		}
 		else
 		{
@@ -1525,7 +1535,7 @@ namespace SlonkTerrain
 			// A locked world has no poles to its cold: its cap is the far side's, from the snowline alone.
 			Polar = P.Climate == EClimateModel::Spin ? SmoothStep(P.IceCapStart - 0.06, P.IceCapStart + 0.04, FMath::Abs(Dir.Z)) : 0.0;
 			const double Band = SnowBandCm(Line);
-			Snow = P.bAirless || P.bLava || P.SnowlineCm <= 0.0 ? 0.0 : SmoothStep(Line - Band, Line + 2.0 * Band, Hs + SnowLieCm(Band));
+			Snow = P.bAirless || P.bLava || P.SnowlineCm <= 0.0 ? 0.0 : SmoothStep(Line - Band, Line + 2.0 * Band, Hs + SnowLieCm(Band)) * SnowFall;
 		}
 		Out.Ice = (float)FMath::Clamp(FMath::Max(Polar, Snow) * (P.bLava ? 0.0 : 1.0), 0.0, 1.0);
 		Out.Rock = (float)(FMath::Clamp(FMath::Max(MtnMask * Mtn * 2.5 + Wall + CraterShade * 0.5, CapTop * 0.6), 0.0, 1.0) * (1.0 - Laid));
