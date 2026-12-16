@@ -331,6 +331,9 @@ namespace SlonkTerrain
 
 	/** The structure stage alone: nothing finer than RefineStartCm. */
 	SLONK_API FPlanetTerrainSample SampleStructure(const FPlanetTerrainParams& P, const FVector& Dir, double MinWavelengthCm = 0.0);
+	/** SampleStructure's HeightCm alone, the same to the bit, the work on what lies over the ground (its water's level, what
+	 *  grows, the snow, the rock) left out: for the many that read the height alone. */
+	SLONK_API double SampleStructureHeightCm(const FPlanetTerrainParams& P, const FVector& Dir, double MinWavelengthCm = 0.0);
 	/** Whether a structure sample stands in anything sharper than the structure's own detail (RefineStartCm): the water, a
 	 *  model river's channel and banks (within six of its half-widths), where held ground gives way to a valley's side (the
 	 *  floodplain's edge), the field's river, a salt crust, a delta's sediment, a

@@ -699,7 +699,9 @@ namespace SlonkTerrain
 		return Out;
 	}
 
-	FPlanetTerrainSample SampleStructure(const FPlanetTerrainParams& P, const FVector& Dir, double MinWavelengthCm)
+	/** SampleStructure's work, or with bHeightOnly only as far as the ground's height (HeightCm, GroundCm): what lies on it
+	 *  (its water's level, what grows, the snow, the rock) left out, for the many callers that read the height alone. */
+	static FPlanetTerrainSample SampleStructureImpl(const FPlanetTerrainParams& P, const FVector& Dir, double MinWavelengthCm, bool bHeightOnly)
 	{
 		FPlanetTerrainSample Out;
 		// The structure stops at the refinement's first wavelength whatever the caller asks for.
@@ -1391,6 +1393,7 @@ namespace SlonkTerrain
 		Out.GroundCm = HeightCm;
 		Out.bWater = !P.bAirless && HeightCm < 0.0;
 		Out.HeightCm = HeightCm;
+		if (bHeightOnly) { return Out; }
 		Out.WaterCm = 0.0;
 		Out.River = (float)River;
 		if (River > 1.0 / 3.0 && HeightCm > 0.0)
@@ -1776,6 +1779,16 @@ namespace SlonkTerrain
 		if (GeoRock > 0.0) { S.Rock = (float)FMath::Clamp(FMath::Max((double)S.Rock, GeoRock * (1.0 - S.Laid)), 0.0, 1.0); }
 	}
 
+	FPlanetTerrainSample SampleStructure(const FPlanetTerrainParams& P, const FVector& Dir, double MinWavelengthCm)
+	{
+		return SampleStructureImpl(P, Dir, MinWavelengthCm, false);
+	}
+
+	double SampleStructureHeightCm(const FPlanetTerrainParams& P, const FVector& Dir, double MinWavelengthCm)
+	{
+		return SampleStructureImpl(P, Dir, MinWavelengthCm, true).HeightCm;
+	}
+
 	FPlanetTerrainSample Sample(const FPlanetTerrainParams& P, const FVector& Dir, double MinWavelengthCm)
 	{
 		FPlanetTerrainSample S = SampleStructure(P, Dir, MinWavelengthCm);
@@ -1784,10 +1797,10 @@ namespace SlonkTerrain
 		const double EpsCm = FMath::Max(MinWavelengthCm * 0.5, SlopeStepCm * 0.5);
 		const FVector E = FVector::CrossProduct(FMath::Abs(Dir.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector, Dir).GetSafeNormal();
 		const FVector N = FVector::CrossProduct(Dir, E).GetSafeNormal();
-		const double He0 = SampleStructure(P, (Dir - E * (EpsCm / P.RadiusCm)).GetSafeNormal(), MinWavelengthCm).HeightCm;
-		const double He1 = SampleStructure(P, (Dir + E * (EpsCm / P.RadiusCm)).GetSafeNormal(), MinWavelengthCm).HeightCm;
-		const double Hn0 = SampleStructure(P, (Dir - N * (EpsCm / P.RadiusCm)).GetSafeNormal(), MinWavelengthCm).HeightCm;
-		const double Hn1 = SampleStructure(P, (Dir + N * (EpsCm / P.RadiusCm)).GetSafeNormal(), MinWavelengthCm).HeightCm;
+		const double He0 = SampleStructureHeightCm(P, (Dir - E * (EpsCm / P.RadiusCm)).GetSafeNormal(), MinWavelengthCm);
+		const double He1 = SampleStructureHeightCm(P, (Dir + E * (EpsCm / P.RadiusCm)).GetSafeNormal(), MinWavelengthCm);
+		const double Hn0 = SampleStructureHeightCm(P, (Dir - N * (EpsCm / P.RadiusCm)).GetSafeNormal(), MinWavelengthCm);
+		const double Hn1 = SampleStructureHeightCm(P, (Dir + N * (EpsCm / P.RadiusCm)).GetSafeNormal(), MinWavelengthCm);
 		const double Gx = (He1 - He0) / (2.0 * EpsCm), Gy = (Hn1 - Hn0) / (2.0 * EpsCm);
 		Refine(P, Dir, FMath::Sqrt(Gx * Gx + Gy * Gy), MinWavelengthCm, S);
 		return S;
