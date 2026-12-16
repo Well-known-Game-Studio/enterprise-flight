@@ -22,6 +22,9 @@
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/VolumetricCloudComponent.h"
 
+// The sky's aerial perspective distances scaled down, so distant terrain stays readable from orbit (the haze volume's
+// depth is taken in the scaled distance: ApplyGiantHazeDepth).
+static constexpr float GAerialDistanceScale = 0.35f;
 // How high over a giant its decks are drawn in depth, and the band over that where they thin out to the face.
 static TAutoConsoleVariable<float> CVarGiantDeckRangeKm(TEXT("slonk.Giant.DeckRangeKm"), 3000.f,
 	TEXT("How high over a giant's deck its decks are drawn in depth at full density, km (the engine's layer elsewhere starts at VolumetricCloudRangeKm)"));
@@ -39,6 +42,10 @@ static TAutoConsoleVariable<int32> CVarSkyCaptureFollows(TEXT("slonk.Sky.Capture
 // share of its own).
 static TAutoConsoleVariable<float> CVarCloudsDeckSamples(TEXT("slonk.Clouds.DeckSamples"), 0.3f,
 	TEXT("Inside a deck world's deck, the cloud layer's ViewSampleCountScale (of the renderer's 96 samples a ray, every ray taking them all there)"));
+// A giant's decks: the layer's share of the renderer's 96 view samples a ray among them with the sun high (the same 0.3
+// from 300 km up as any world's), more as the sun is lower (ASlonkGameMode::UpdateSkyAtmosphere: up to 2.5 times).
+static TAutoConsoleVariable<float> CVarGiantDeckSamples(TEXT("slonk.Giant.DeckSamples"), 0.6f,
+	TEXT("Among a giant's decks with the sun 30 degrees up or more, the cloud layer's ViewSampleCountScale (of the renderer's 96 samples a ray; as 1/sin of the sun's height under that, up to 2.5 times from some 11.5 degrees down, eased back out between 3 and 9 degrees under the horizon; 0.3 from 300 km up as for any world)"));
 static TAutoConsoleVariable<float> CVarCloudsLightScale(TEXT("slonk.Clouds.LightScale"), 1.93f,
 	TEXT("How much brighter the sun lights a world's clouds in depth than the engine's scattering has it (the light's cloud scattered luminance scale while they are drawn: its multiple scattering is an approximation, and the shell they hand over to is lit brighter)"));
 static TAutoConsoleVariable<float> CVarCloudsShadowKmPerKm(TEXT("slonk.Clouds.ShadowKmPerKm"), 5.f,
@@ -425,6 +432,7 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 	if (!AtmospherePlanet)
 	{
 		ApplyDeckSightCount(0.f);
+		ApplyGiantHazeDepth(0.f, 0.f);
 		ApplyCloudShadowLF(nullptr);
 		if (SkyAtmosphere && SkyAtmosphere->IsVisible())
 		{
@@ -602,7 +610,7 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 		SkyAtmosphere->SetMieAbsorptionScale(MieAbsorptionScaleDefault);
 	}
 	// Keep distant terrain readable from orbit.
-	SkyAtmosphere->SetAerialPespectiveViewDistanceScale(0.35f);
+	SkyAtmosphere->SetAerialPespectiveViewDistanceScale(GAerialDistanceScale);
 	SkyAtmosphere->SetGroundAlbedo(S.OceanColor.ToFColor(true));
 	// Full boost inside the atmosphere (the sky needs it to read), easing off with altitude so the limb seen
 	// from orbit stays a thin blue line instead of a white ring.
@@ -735,7 +743,7 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 		{
 			VolumetricCloud->SetVisibility(bVolumetric);
 		}
-		if (!bVolumetric) { AtmospherePlanet->SetLayerReachKm(1.0e9f); ApplyDeckSightCount(0.f); ApplyCloudShadowLF(nullptr); }
+		if (!bVolumetric) { AtmospherePlanet->SetLayerReachKm(1.0e9f); ApplyDeckSightCount(0.f); ApplyGiantHazeDepth(0.f, 0.f); ApplyCloudShadowLF(nullptr); }
 		AtmospherePlanet->SetCloudShellFade(Shell);
 		// A giant wearing its face draws its decks inside with a material of its own (M_GiantDecks, its parameters set
 		// by the planet each frame), laid out as the face is, in place of the engine's.
@@ -840,6 +848,9 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			const float SightKm = WorldClouds ? AtmospherePlanet->DeckSightKm(ViewLoc, &DeckInside, &DeckSteps) : 0.f;
 			if (SightKm > 0.f) { WantTrace = FMath::Lerp(WantTrace, FMath::Min(WantTrace, FMath::Max(SightKm, 1.f)), DeckInside); }
 			ApplyDeckSightCount(DeckInside);
+			// Among a giant's decks, the air's haze out to the face's horizon (ApplyGiantHazeDepth).
+			ApplyGiantHazeDepth(Decks ? AtmospherePlanet->GiantDeckInside(AltitudeKm) : 0.f,
+				FMath::Sqrt(FMath::Max(AltitudeKm, 0.0) * (2.0 * AtmospherePlanet->GetRadiusCm() / 100000.0 + FMath::Max(AltitudeKm, 0.0))));
 			// From high over the clouds in depth, where the cloud shadow map fades out (between 50 and 250 km up: its 400 km
 			// round the camera and some 0.8 km a texel no longer cover what is seen, a cumulus's shadow a few pixels across),
 			// their shadows on the ground by the sun's light function, which reads their density at every lit point.
@@ -890,7 +901,24 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			// over its 6.5 km do: some 40 over the upper cloud's 40 km from 64.5 km up; that no more than the 0.6. The
 			// variable's own value as set, more or less.)
 			const float DeckSamples = FMath::Max(FMath::Max(CVarCloudsDeckSamples.GetValueOnGameThread(), 0.05f), FMath::Min(DeckSteps / 96.f, 0.6f));
-			const float Samples = FMath::Lerp(FMath::Lerp(0.6f, 0.3f, High), DeckSamples, DeckInside);
+			// (Among a giant's decks, more the lower the sun over the camera: under a dome's lit top the light falls off
+			// within a km or two toward a low sun, and a step of some 7 km a sample landed anywhere in it. The renderer keeps
+			// each pixel's landing for frames on end (it traces a pixel every fourth frame, its jitter cycling every eighth),
+			// so the noise stood still: a band of bright specks over the zones' domes with the sun 10 degrees up. As 1/sin of
+			// the sun's height from 30 degrees, at most 2.5 times from some 11.5 degrees down, eased back out between 3 and 9
+			// degrees under the horizon (switched there in a frame, a ship hovering at it set the layer's count to and fro);
+			// and only among the decks, eased out over them as they are (from higher up it was not seen, nor measured): at 0.6
+			// some 0.55 ms at 60 km, at 1.5 some 1.25.)
+			float Near = 0.6f;
+			if (Decks)
+			{
+				const FVector Up = (ViewLoc - AtmospherePlanet->GetActorLocation()).GetSafeNormal();
+				const float SunUp = (float)FVector::DotProduct(Up, AtmospherePlanet->GetStarDirection());
+				const float Twilight = FMath::SmoothStep(-0.15f, -0.05f, SunUp);
+				const float LowSun = FMath::Lerp(1.f, FMath::Clamp(0.5f / FMath::Max(SunUp, 0.01f), 1.f, 2.5f), Twilight * AtmospherePlanet->GiantDeckInside(AltitudeKm));
+				Near = FMath::Max(CVarGiantDeckSamples.GetValueOnGameThread(), 0.05f) * LowSun;
+			}
+			const float Samples = FMath::Lerp(FMath::Lerp(Near, 0.3f, High), DeckSamples, DeckInside);
 			if (!FMath::IsNearlyEqual(Samples, CloudViewSamples, 0.02f))
 			{
 				CloudViewSamples = Samples;
@@ -1012,6 +1040,37 @@ void ASlonkGameMode::ApplyDeckSightCount(float Inside)
 	if (!FMath::IsNearlyEqual(Count->GetFloat(), Want, 0.01f * FMath::Max(Want, 0.05f))) { Count->SetWithCurrentPriority(Want); }
 }
 
+// The depth's own value while a giant's decks hold it (negative while none does): the process's, as the variable is, as
+// GDeckSightSavedKm's.
+static float GHazeDepthSavedKm = -1.f;
+
+void ASlonkGameMode::ApplyGiantHazeDepth(float Inside, double HorizonKm)
+{
+	// Among a giant's decks the face shows past where the decks are drawn (400 km), out to its horizon some thousands of
+	// km off; the air's haze over it is taken from the renderer's aerial perspective volume, only 96 km deep (of the
+	// distance scaled by the sky's 0.35), past which everything is hazed as at its far end: the face came out as a dark
+	// band under the bright sky over the horizon, the decks bright beside it. So the volume reaches the horizon, its
+	// distance scaled as the volume takes it; as it was elsewhere.
+	static IConsoleVariable* Depth = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkyAtmosphere.AerialPerspectiveLUT.Depth"));
+	if (!Depth) { return; }
+	// (Set from the console, or anything else that outranks the game's code, it is left as set.)
+	if ((uint32)(Depth->GetFlags() & ECVF_SetByMask) > (uint32)ECVF_SetByCode) { GHazeDepthSavedKm = -1.f; return; }
+	if (Inside <= 0.001f || HorizonKm <= 0.0)
+	{
+		if (GHazeDepthSavedKm >= 0.f) { Depth->SetWithCurrentPriority(GHazeDepthSavedKm); GHazeDepthSavedKm = -1.f; }
+		return;
+	}
+	if (GHazeDepthSavedKm < 0.f) { GHazeDepthSavedKm = Depth->GetFloat(); }
+	// (A tenth over the horizon's distance as the volume takes it, never under the engine's own: from 60 km up on a large
+	// giant its 16 slices are then some 70 km apart in the scaled distance, 200 of the real, the slight haze over the decks
+	// about the camera taken between the first two.)
+	const float Reach = FMath::Max(GHazeDepthSavedKm, (float)(HorizonKm * GAerialDistanceScale * 1.1));
+	const float Want = FMath::Lerp(GHazeDepthSavedKm, Reach, FMath::Clamp(Inside, 0.f, 1.f));
+	// (Set again only once it is a twentieth off, the tenth over covering the horizon's growth between: set at every 1%, a
+	// glide down among the decks set it every km or so.)
+	if (!FMath::IsNearlyEqual(Depth->GetFloat(), Want, 0.05f * FMath::Max(Want, 1.f))) { Depth->SetWithCurrentPriority(Want); }
+}
+
 void ASlonkGameMode::ApplyCloudShadowLF(UMaterialInterface* LightFunction)
 {
 	for (TActorIterator<ADirectionalLight> It(GetWorld()); It; ++It)
@@ -1036,6 +1095,7 @@ void ASlonkGameMode::ApplyCloudShadowLF(UMaterialInterface* LightFunction)
 void ASlonkGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	ApplyDeckSightCount(0.f);
+	ApplyGiantHazeDepth(0.f, 0.f);
 	Super::EndPlay(EndPlayReason);
 }
 

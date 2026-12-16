@@ -728,14 +728,35 @@ close by lighting the whole view from among the decks, less as a flash lights le
 `slonk.Clouds.FlashPP` 0 and 1; `exec slomo 0.0001` holds a flash while the pass is switched; from over the decks,
 `weather goto storm 4000 -25 down` and `1500`; the face, `jump 1.3 20 night`.
 
-**Found on the giants, not fixed.** Over a zone's tops with the sun some 10 degrees up, seen grazing from a little over
-them (`weather goto zone 60 10 along` on a Jupiter), a band of bright specks a few pixels across, the same in every
-frame. It needs the convection cells' domes (`slonk.Giant.DeckCells 0` takes it away); taking the domes out of only the
-view rays, or only the shadow rays, does not; none of the cloud renderer's reconstruction settings
-(`r.VolumetricRenderTarget.Mode`, `.UpsamplingMode`, `.ReprojectionBoxConstraint`, the reprojection and disocclusion
-distances) changes it, and traced at full resolution (`r.VolumetricRenderTarget 0`) it is smooth. The same specks show
-along an ice giant's lit limb from 4000 km. (The engine's noise volume, `VT_PerlinWorley_Balanced`, has no mips, so a
-level of detail read from it does nothing; the giant's face leaves its finer octaves out itself.)
+**A low sun over a giant's domes.** Over a zone's tops with the sun some 10 degrees up, seen from a little over them
+(`weather goto zone 60 10 along` on a Jupiter), a band of bright specks a few pixels across stood over the convection
+cells' domes, the same in every frame. Under a dome's lit top the light falls off within a km or two toward a low sun,
+and the renderer's steps among the decks are some 7 km (its 57 samples over the 400 km it traces), so where a step first
+landed in a dome decided its pixel; the renderer traces a pixel every fourth frame with its jitter cycling every eighth,
+so a pixel kept nearly the same landing and the noise stood still. More view samples take it away; more shadow samples
+do nothing (its five shadow samples a ray are not jittered at all, but they were not the cause), nor do any of its
+reconstruction settings. Among a giant's decks the layer now takes `slonk.Giant.DeckSamples` (0.6) of its 96 samples a
+ray with the sun 30 degrees up or more over the camera, as 1/sin of the sun's height under that, at most 2.5 times
+(1.5) from some 11.5 degrees down, eased back out between 3 and 9 degrees under the horizon, and eased out over the decks
+as they are (`ASlonkGameMode::UpdateSkyAtmosphere`; still 0.3 from 300 km up, as for any world). At 60 km with the sun 10 degrees up the decks cost some 1.25 ms against 0.55; with the sun high,
+unchanged. A faint grain is left at 1.5 (at 3, five times the samples, it is smooth). The bright mottling and the orange
+specks along an ice giant's lit limb by its terminator from 4000 km are not this: they stay just as they are at eight
+times the samples there (0.3 to 2.4, the clouds 0.4 to 3.1 ms), and the face alone is dark at that limb; they are the
+decks' highest tops still in the sun past the terminator, the puffs seen edgewise, and single tops catching its last,
+reddened light (`spawnplanet icegiant seed 1`, `weather goto storm 4000 -25 down`). Over a terminator from above (`weather
+goto zone 4000 6 down`, and `1500`) there are none. (The engine's noise volume, `VT_PerlinWorley_Balanced`, has no
+mips, so a level of detail read from it does nothing; the giant's face leaves its finer octaves out itself.)
+
+**A giant's face past its decks, hazed as the sky.** Among a giant's decks they are drawn out to the 400 km the layer
+traces, and past that the face shows to its horizon, some 2900 km off from 60 km up on a Jupiter. The air's haze over it
+comes from the renderer's aerial perspective volume, only 96 km deep in the distance the sky scales by 0.35, past which
+everything is hazed as at its far end; and with a low sun ahead the face's own lighting is dark (a surface, it cannot
+scatter forward as the decks do). So from 60 km over a belt with the sun 6 degrees up the face was a dark navy band
+between the bright orange decks and the bright sky over the horizon. Among a giant's decks the volume now reaches the
+face's horizon (`ASlonkGameMode::ApplyGiantHazeDepth`: `r.SkyAtmosphere.AerialPerspectiveLUT.Depth`, a tenth over the
+horizon's distance as the volume takes it, eased out with `GiantDeckInside`; as it was elsewhere, and left as set from
+the console), and the band is the haze over the horizon. Check: `spawnplanet gasgiant seed 3`, `weather goto belt 60 8
+along`, with `r.VolumetricCloud 0` to see the face alone.
 
 **Under a deck.** The sky light's real-time capture is taken where the light stands, and the floating origin left it
 wherever the world was last shifted onto the ship: after a glide down from 120 km it saw the sky from over the deck, and
