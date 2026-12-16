@@ -978,6 +978,23 @@ bool FSlonkTerrainClimateLockedTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("everything below freezing at the sea's surface is ice, land and sea"), FrozenOpen, 0);
 	TestTrue(TEXT("the ring has lowlands and seas"), RingLow > 100);
 	TestEqual(TEXT("the ring's lowlands and seas are open"), RingIcy, 0);
+	// (And held to its star with dry air: its land below freezing frosted rather than snowed over, as little falls there,
+	// but its sea's ice the cold's alone, whole however dry the air.)
+	{
+		FPlanetTerrainParams DryP = P; DryP.Moisture = 0.05f;
+		int32 DrySea = 0, DrySeaOpen = 0;
+		for (int32 i = 0; i < N; ++i)
+		{
+			const FVector Dir = Fibonacci(i, N);
+			if (SlonkTerrain::SeaTempN(DryP, Dir) >= -0.02) { continue; }
+			const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(DryP, Dir, 2.0e4);
+			if (!S.bWater) { continue; }
+			++DrySea;
+			DrySeaOpen += S.Ice > 0.95f ? 0 : 1;
+		}
+		AddInfo(FString::Printf(TEXT("with dry air: %d sea samples below freezing, %d not ice"), DrySea, DrySeaOpen));
+		TestTrue(TEXT("with dry air, its frozen sea is still ice"), DrySea > 100 && DrySeaOpen == 0);
+	}
 
 	// The forest: on the ring, and across the day side up to where the heat stops it.
 	const int32 D = DepthFor(P, 31000.0);

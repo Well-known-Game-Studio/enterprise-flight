@@ -60,17 +60,17 @@ namespace SlonkLandLab
 		P.Mountains = 0.6f; P.Moisture = 0.55f; P.SnowlineCm = 5.0e5;
 		P.Crust = (uint8)ECrust::Continental;
 		P.Solvent = (uint8)ESolvent::Water;
-		FString World;
-		if (FFileHelper::LoadFileToString(World, *(FPaths::ProjectSavedDir() / TEXT("LandLab") / TEXT("world.txt"))) && World.Contains(TEXT("desert")))
+		// (Its words as the card's heading reads them, whole: "desert", "winds".)
+		const TArray<FString> Words = LabWorldWords();
+		if (Words.Contains(TEXT("desert")))
 		{
 			P.ReliefCm = SlonkTerrain::ReliefForRadius(0.002, P.RadiusCm);
 			P.SeaLevel = 0.05f; P.ContinentScale = 2.2f; P.Craters = 0.45f; P.CraterScale = 1.3f; P.Maria = 0.2f; P.IceCapStart = 0.92f;
 			P.Mountains = 0.5f; P.Canyons = 0.9f; P.Strata = 0.9f; P.Moisture = 0.05f; P.SnowlineCm = 6.5e5;
 			P.CanyonDepthCm = SlonkTerrain::ScaleWithWorld(2.0e5, P.RadiusCm); P.CanyonWidthCm = SlonkTerrain::ScaleWithWorld(1.8e6, P.RadiusCm);
 		}
-		if (World.Contains(TEXT("winds"))) { P.WindCells = 3; P.WindSense = 1.f; P.bRainWinds = true; }
+		if (Words.Contains(TEXT("winds"))) { P.WindCells = 3; P.WindSense = 1.f; P.bRainWinds = true; }
 		// (Any of its params as asked: "canyons=0", "mountains=0.3", "moisture=0.2", "seed=4".)
-		const TArray<FString> Words = LabWorldWords();
 		FString V;
 		if (LabWorldSetting(Words, TEXT("canyons"), V)) { P.Canyons = FCString::Atof(*V); }
 		if (LabWorldSetting(Words, TEXT("mountains"), V)) { P.Mountains = FCString::Atof(*V); }
@@ -545,11 +545,15 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 	FPlanetTerrainParams Dry = P; Dry.Land = Bare;
 
 	// The run before's pictures kept as the before.
-	// ("quick": no places drawn, the card alone, to Saved/LandLab/quick, latest and prev left as they are.)
+	// ("quick": no places drawn, the card alone, to Saved/LandLab/quick, latest and prev left as they are. "only=<word>":
+	// only the places whose names have it drawn, over latest's own, which stays the run before's for the others, and prev
+	// left as it is, so a full run's before stays whole.)
 	const bool bQuick = WorldWords.Contains(TEXT("quick"));
+	FString OnlyWord;
+	LabWorldSetting(WorldWords, TEXT("only"), OnlyWord);
 	const FString Root = FPaths::ProjectSavedDir() / TEXT("LandLab"), Out = Root / (bQuick ? TEXT("quick") : TEXT("latest")), Prev = Root / TEXT("prev");
 	IFileManager& Fm = IFileManager::Get();
-	if (Fm.DirectoryExists(*Out) && !bQuick)
+	if (Fm.DirectoryExists(*Out) && !bQuick && OnlyWord.IsEmpty())
 	{
 		Fm.DeleteDirectory(*Prev, false, true);
 		Fm.Move(*Prev, *Out, true, true);
@@ -1435,9 +1439,6 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 
 	// ---- each place drawn: its map, and its view from a little above (over a square twice as wide) ----
 	FString Index = FString::Printf(TEXT("Land lab: %s, %d x %d x 6 cells, worn in %.1f s\n"), *LabWorldName(), N, N, T1 - T0);
-	// (world.txt's "only=<word>": only the places whose names have it drawn.)
-	FString OnlyWord;
-	LabWorldSetting(WorldWords, TEXT("only"), OnlyWord);
 	for (int32 k = 0; k < Places.Num() && !bQuick; ++k)
 	{
 		const FPlace& Pl = Places[k];

@@ -3193,9 +3193,11 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 		if (!bStillWater) { return 0.f; }
 		const FPlanetTerrainSample& S = Smp[k];
 		if (IsStill(k)) { return (float)FMath::Clamp((S.WaterCm - S.HeightCm) / 1.0e5, 1.0e-3, 1.0); }
-		double Level = -1.0e30;
-		for (int32 dj = -1; dj <= 1; ++dj) { for (int32 di = -1; di <= 1; ++di) { const int32 Kn = k + di + dj * W; if (Kn != k && IsStill(Kn)) { Level = FMath::Max(Level, Smp[Kn].WaterCm); } } }
-		if (Level < -1.0e29) { return -1.f; }
+		// (Beside two waters at different levels, a lagoon's by the sea, the lower's: the land stands over it by the most, so
+		// neither edge is drawn onto the land.)
+		double Level = 1.0e30;
+		for (int32 dj = -1; dj <= 1; ++dj) { for (int32 di = -1; di <= 1; ++di) { const int32 Kn = k + di + dj * W; if (Kn != k && IsStill(Kn)) { Level = FMath::Min(Level, Smp[Kn].WaterCm); } } }
+		if (Level > 1.0e29) { return -1.f; }
 		return (float)FMath::Clamp((Level - S.HeightCm) / 1.0e5, -1.0, -1.0e-3);
 	};
 	for (int32 j = 0; j <= Steps; ++j)

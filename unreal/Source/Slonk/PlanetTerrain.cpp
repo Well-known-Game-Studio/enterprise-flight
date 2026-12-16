@@ -1474,8 +1474,10 @@ namespace SlonkTerrain
 		// (How much snow the air brings: where it is dry, cold leaves frost and patches, not a cover, the snowline standing
 		// far higher over a dry land than a wet one. By the land's moisture about it before its height dries it (a range's
 		// tops stay white where the air about them is wet) and the rain its winds bring; a fifth or so of the cover at the
-		// driest, the polar caps aside.)
+		// driest, the polar caps aside. Not on the water: the sea's ice and a lake's are the cold's alone, as a locked world's
+		// frozen far side is, however dry its air.)
 		double SnowFall = 1.0;
+		if (!Out.bWater)
 		{
 			double Region = P.Moisture * 1.4 * (0.5 + WetField);
 			if (P.Land.IsValid() && P.Land->HasRain()) { Region *= P.Land->RainAt(Dir); }
