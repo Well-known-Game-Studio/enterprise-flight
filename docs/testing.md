@@ -639,7 +639,9 @@ box's twelve edges leaned into their own face, and the shell's terminator drew a
 turning with the ground. Test: `Slonk.Planet.Mesh.SphereNormals`. The shell's lightning is drawn as the clouds in depth's
 is (`Flash.ush`, shared): each flash lights the cloud 60 km about it (`slonk.Clouds.FlashKm`; they were a 200 km cell and
 blinked for a frame), glows some half a second, never under a pixel and a half across from afar (its light spread over
-that), and only on the night side (`StormSun`, the sun in the shell's frame), as the clouds in depth's are too. A Venus's
+that, but never over more than a cell, as wide as a flash is drawn: dimmed for the whole of a wider spread, as they had
+been once the world was under some 100 pixels across, a far world's flashes had come out a third as bright as their light,
+or less), and only on the night side (`StormSun`, the sun in the shell's frame), as the clouds in depth's are too. A Venus's
 thunder flashes a hundredth as often, and from over its deck some 15% as brightly (its light out through the deck; a
 flash close by seen from under or in the deck is as bright as anywhere), so its night side shows a faint flash now and
 then, not some thirty bright discs at once. The shell's storms fade with the hand-over by the world's own full opacity

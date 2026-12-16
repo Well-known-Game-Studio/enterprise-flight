@@ -211,14 +211,16 @@ float op = max(Op, s * Cover * fade);
 // clouds in depth's do (Flash.ush: a glow of some half a second and a second stroke after it), lighting the cloud within
 // LSize of it (60 km on any world, slonk.Clouds.FlashKm, the clouds in depth's own: they were a cell, 200 km, across,
 // and blinked for a frame), where the storm beats the cell's own draw; never under a pixel and a half across, a far one's
-// light spread over that (a spark from afar, not a bright disc); on the night side alone (by day the sunlit cloud
-// outshines it, and it had drawn bright flecks along the terminator).
+// light spread over that (a spark from afar, not a bright disc), nor over a cell, as wide as SlonkVolumeFlash draws a
+// flash (dimmed for a spread wider than that, as they were where the world is under some 100 pixels across, a far
+// world's flashes went out sooner than their light); on the night side alone (by day the sunlit cloud outshines it,
+// and it had drawn bright flecks along the terminator).
 float3 p = normalize(Dir) * LScale;
 float pxR = 0.0;
 #if PIXELSHADER
 pxR = length(fwidth(n));
 #endif
-float fsz = max(LSize, 1.5 * pxR);
+float fsz = min(max(LSize, 1.5 * pxR), 0.999 / max(LScale, 1.0));
 float night = 1.0 - smoothstep(-0.1, 0.1, dot(n, normalize(SunL)));
 float flash = 0.0;
 [branch] if (night > 0.0 && LRate > 0.0 && s > 0.0)
