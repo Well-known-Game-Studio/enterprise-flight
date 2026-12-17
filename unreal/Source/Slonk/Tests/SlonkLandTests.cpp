@@ -34,6 +34,13 @@ namespace SlonkLandTestHelpers
 		P.Crust = (uint8)Crust;
 		return P;
 	}
+	/** The wear with lakes' ways out worn faster and the beds they leave, which worlds are not made with by default. */
+	FErosionSettings LandTestDraining()
+	{
+		FErosionSettings S;
+		S.OutletWear = 6.f; S.OutletCells = 1; S.bLakeBeds = true;
+		return S;
+	}
 	/** The other kinds of world's terrain much as APlanetBody::MakeTerrainParams gives them (and as the terrain's golden
 	 *  tests hold them): an ice world, a lava world, a Mars, a rocky moon and a desert, each with its kind's crust. */
 	FPlanetTerrainParams LandTestKind(EPlanetArchetype Kind)
@@ -495,7 +502,12 @@ bool FSlonkLandErosionTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a world with no solvent left as it was, with no rivers or lakes"), !Md->bAnyDelta && Md->Flow.Num() == 0 && Md->Lake.Num() == 0 && !SlonkLand::Wears(Dry));
 	TestTrue(TEXT("an icy world's ice cut by its methane"), Mt->bAnyDelta && TitanDeepest > 5.0e3 && TitanHi > 5 && TitanIncise > 0.0);
 	// The field reads the worn land: at cells' middles, the structure is lowered by the cell's change (the land alone: its
-	// rivers and lakes are Slonk.Land.Water's).
+	// rivers and lakes are Slonk.Land.Water's). Worn with its lakes draining, so some leave beds; as worlds are made, none.
+	bool bNoBeds = true;
+	for (const uint64 Wd : M->BedBits) { bNoBeds &= Wd == 0; }
+	TestTrue(TEXT("no lakes' beds unless asked for"), bNoBeds);
+	M = SlonkLand::Build(P, N);
+	SlonkLand::Erode(*M, P, LandTestDraining());
 	TSharedRef<FLandModel, ESPMode::ThreadSafe> LandOnly = MakeShared<FLandModel, ESPMode::ThreadSafe>(*M);
 	LandOnly->WaterNear.Reset();
 	FPlanetTerrainParams Worn = P; Worn.Land = LandOnly;
@@ -541,7 +553,7 @@ bool FSlonkLandErosionTest::RunTest(const FString& Parameters)
 	}
 	AddInfo(FString::Printf(TEXT("the field over the worn land: at %d cells' middles and %d of the lakes' beds' (of %d) within %.1f m of the cell's change; of %d places of low land, %d worn under the sea"),
 		Checked, BedChecked, BedCells, Off / 100.0, Shore, Flooded));
-	TestTrue(TEXT("the field reads the worn land"), Checked > 100 && BedChecked >= FMath::Min(BedCells, 50) && Off < 5.0e3);
+	TestTrue(TEXT("the field reads the worn land"), Checked > 100 && BedChecked >= 50 && Off < 5.0e3);
 	TestTrue(TEXT("and no land worn under the sea between the cells"), Shore > 100 && Flooded == 0);
 	return true;
 }
@@ -1110,11 +1122,13 @@ bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 	// (With an Earth's winds, so its rain is kept too.)
 	P.WindCells = 3; P.WindSense = 1.f; P.bRainWinds = true;
 	const int32 N = 512;
+	// (And with its lakes draining, so the beds they leave are kept too.)
+	const FErosionSettings Draining = LandTestDraining();
 	const double T0 = FPlatformTime::Seconds();
 	TSharedRef<FLandModel, ESPMode::ThreadSafe> M = SlonkLand::Build(P, N);
-	SlonkLand::Erode(*M, P);
+	SlonkLand::Erode(*M, P, Draining);
 	const double T1 = FPlatformTime::Seconds();
-	const uint64 Fp = SlonkLand::Fingerprint(P, N);
+	const uint64 Fp = SlonkLand::Fingerprint(P, N, Draining);
 	TArray<uint8> Bytes;
 	SlonkLand::Pack(*M, Fp, Bytes);
 	const double T2 = FPlatformTime::Seconds();
@@ -1130,7 +1144,7 @@ bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 		&& M->RiverKnots.Num() > 0 && R.RiverKnots == M->RiverKnots && R.NumRiverCells == M->NumRiverCells && Falls > 0 && R.RiverFalls == M->RiverFalls && M->RiverBends.Num() > 0 && R.RiverBends == M->RiverBends && M->MouthCells.Num() > 0 && R.MouthCells == M->MouthCells && R.MouthRecords == M->MouthRecords && R.MouthOutlets == M->MouthOutlets && R.MouthShapes == M->MouthShapes && R.DeltaShapes == M->DeltaShapes && M->DeltaShapes.Num() > 0 && R.DeltaFields == M->DeltaFields && R.MouthNearCell == M->MouthNearCell && R.MouthNearIndex == M->MouthNearIndex && R.MouthFrames == M->MouthFrames
 		&& M->ShoreMasks.Num() > 0 && R.ShoreBits == M->ShoreBits && R.ShoreMasks == M->ShoreMasks && R.ShoreLevels == M->ShoreLevels
 		&& M->ShoreMasks2.Num() > 0 && R.ShoreBits2 == M->ShoreBits2 && R.ShoreMasks2 == M->ShoreMasks2 && R.ShoreLevels2 == M->ShoreLevels2
-		&& R.ShoreKinds == M->ShoreKinds && R.ShoreKinds2 == M->ShoreKinds2 && M->HasRain() && R.Rain == M->Rain;
+		&& R.ShoreKinds == M->ShoreKinds && R.ShoreKinds2 == M->ShoreKinds2 && M->BedLevels.Num() > 0 && R.BedBits == M->BedBits && R.BedLevels == M->BedLevels && R.BedRank == M->BedRank && M->HasRain() && R.Rain == M->Rain;
 	const double Held = (double)M->Delta.Num() * (4 + 1 + 4 + 4 + 1 + 4) + 16.0 * M->RiverKnots.Num() + 16.0 * M->MouthCells.Num() + M->DeltaShapes.Num() + 8.0 * M->ShoreBits.Num() + 12.0 * M->ShoreMasks.Num() + 8.0 * M->ShoreBits2.Num() + 12.0 * M->ShoreMasks2.Num() + M->Rain.Num();
 	AddInfo(FString::Printf(TEXT("a world's model (6 x %d x %d) worn in %.1f s; packed in %.2f s to %.2f MB, %.1f%% of the %.1f MB it holds; read back in %.2f s, %s"),
 		N, N, T1 - T0, T2 - T1, Bytes.Num() / 1048576.0, 100.0 * Bytes.Num() / Held, Held / 1048576.0, T3 - T2, bSame ? TEXT("the same bit for bit") : TEXT("NOT the same")));
@@ -1140,8 +1154,9 @@ bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 	FPlanetTerrainParams Meth = P; Meth.Solvent = (uint8)ESolvent::Methane;
 	FPlanetTerrainParams Still = P; Still.WindCells = 0;
 	FPlanetTerrainParams Worn = P; Worn.Land = M;
-	TestTrue(TEXT("the same world, the same fingerprint, its model attached or not"), SlonkLand::Fingerprint(P, N) == Fp && SlonkLand::Fingerprint(Worn, N) == Fp);
-	TestTrue(TEXT("another world, solvent, winds or grid, another"), SlonkLand::Fingerprint(Other, N) != Fp && SlonkLand::Fingerprint(Meth, N) != Fp && SlonkLand::Fingerprint(Still, N) != Fp && SlonkLand::Fingerprint(P, 256) != Fp);
+	TestTrue(TEXT("the same world, the same fingerprint, its model attached or not"), SlonkLand::Fingerprint(P, N, Draining) == Fp && SlonkLand::Fingerprint(Worn, N, Draining) == Fp);
+	TestTrue(TEXT("another world, solvent, winds, grid or wear, another"), SlonkLand::Fingerprint(Other, N, Draining) != Fp && SlonkLand::Fingerprint(Meth, N, Draining) != Fp && SlonkLand::Fingerprint(Still, N, Draining) != Fp
+		&& SlonkLand::Fingerprint(P, 256, Draining) != Fp && SlonkLand::Fingerprint(P, N) != Fp);
 	// Bytes not read: of another fingerprint, cut short, broken in the cells (the decompressor may say so itself before
 	// the cells' hash does: its message is let pass), with the cells' hash broken (the cells read whole, their hash
 	// wrong), or with how the cells are to be read changed in the header (the step: the hash is seeded with the header),

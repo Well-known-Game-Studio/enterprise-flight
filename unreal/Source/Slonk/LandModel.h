@@ -516,13 +516,15 @@ struct FErosionSettings
 	/** How much faster a lake's way out wears than a river elsewhere would (the OutletCells cells from its lip on down: its
 	 *  lip alone, as the river checks hold best), as long as the lake runs out at all: its whole river runs over its lip,
 	 *  in floods as well, and its rim gives way. A bowl among a range's ridges, whose way out runs down the range's flank,
-	 *  drains; a basin whose river leaves over a plain keeps its lake. 1: no faster. */
-	float OutletWear = 6.f;
+	 *  drains; a basin whose river leaves over a plain keeps its lake. 1: no faster, as worlds are made: 6 with bLakeBeds
+	 *  drains a quarter of an Earth's lakes, but on some worlds sends a river where it stands over its land or cuts a
+	 *  wall in it. */
+	float OutletWear = 1.f;
 	int32 OutletCells = 1;
 	/** Whether the lakes the wear let out leave their beds: a plain at the level each stood at as it drained, falling
 	 *  BedFall (m) a cell to where its water ran out (FLandModel::BedBits), over which what draws the land buries its finer
 	 *  hills, rather than the field's bowl under it, whose hills a river crossing it would cut its floodplain through. */
-	bool bLakeBeds = true;
+	bool bLakeBeds = false;
 	float BedFall = 2.f;
 };
 

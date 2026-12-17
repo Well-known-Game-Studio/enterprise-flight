@@ -526,7 +526,7 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 	const int32 N = 512, NC = 6 * N * N;
 	const double CellCm = P.RadiusCm * UE_DOUBLE_PI / (2.0 * N);
 	TSharedRef<FLandModel, ESPMode::ThreadSafe> M = SlonkLand::Build(P, N);
-	// (The wear's settings as world.txt asks: "passes=40", "rate=0.012", "creep=0.004", "outlet=20", "outcells=3", "beds=1".)
+	// (The wear's settings as world.txt asks: "passes=40", "rate=0.012", "creep=0.004", "outlet=6", "outcells=1", "beds=1".)
 	const TArray<FString> WorldWords = LabWorldWords();
 	FErosionSettings Wear;
 	{
