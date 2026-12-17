@@ -229,6 +229,10 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 	TArray<uint8> RecDiag;
 	Q.SetNumUninitialized(NC); Rec.SetNumUninitialized(NC); Next.SetNumUninitialized(NC); RecDiag.SetNumZeroed(NC);
 	const float Diag = FMath::Sqrt(2.f);
+	// (The settings in cells, for cells of this model's size: land goes as their area, and so does how far a slope creeps in
+	// a pass, which is a diffusion's.)
+	const float Finer = FMath::Square((float)N / FErosionSettings::CellsFor);
+	const float ChannelStart = Set.ChannelStart * Finer, Creep = FMath::Min(Set.Creep * Finer, 0.05f);
 	// (What a lake's surface gives the air at a cell, in the rain's units: a share of the rain's unit everywhere, and up to
 	// two units more by how warm it is (its temperature over three tenths of the solvent's liquid range) and how dry (the
 	// rain its cell gathers). Read as the land stood when first asked.)
@@ -254,7 +258,9 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 	if (bOutlets) { Wear.Init(1.f, NC); }
 	for (int32 Pass = 0; Pass < FMath::Max(Set.Passes, 1); ++Pass)
 	{
-		// The water's way: over the land with its hollows filled, each cell to its steepest lower neighbour.
+		// The water's way: over the land with its hollows filled, each cell to its steepest lower neighbour. (Found again
+		// every pass: found every fourth, the lakes' ways out wore back a step in four passes rather than in one, and twice as
+		// much of the land was left under lakes.)
 		EroFlood(M, H, Sea, Seeds, Filled, Order);
 		EroDrain(M, Sea, Filled, Order, Rain, Rec, RecDiag, Q);
 		auto IsLake = [&](int32 C) { return !Sea[C] && Filled[C] > H[C] + 1.f; };
@@ -313,7 +319,7 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 			const float Dist = RecDiag[C] >= 4 && RecDiag[C] < 8 ? Diag : 1.f;
 			// (A channel starts only where enough water gathers, a few cells' rain: a ridge's own cell drains little and
 			// keeps its height, so the valleys are cut and the ranges stand, rather than all of it lowered alike.)
-			const float Fc = K[C] * (bOutlets ? Wear[C] : 1.f) * FMath::Sqrt(Q[C]) / Dist * FMath::SmoothStep(Set.ChannelStart * 0.5f, Set.ChannelStart * 2.f, Q[C]);
+			const float Fc = K[C] * (bOutlets ? Wear[C] : 1.f) * FMath::Sqrt(Q[C]) / Dist * FMath::SmoothStep(ChannelStart * 0.5f, ChannelStart * 2.f, Q[C]);
 			const float Hn = (H[C] + Fc * BaseOf(R)) / (1.f + Fc);
 			H[C] = FMath::Max(FMath::Min(H[C], Hn), Low[C]);
 		}
@@ -327,7 +333,7 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 			EroNeighbours(M, C, Nb);
 			float Mean = 0.f;
 			for (int32 Kk = 0; Kk < 4; ++Kk) { Mean += BaseOf(Nb[Kk]) * 0.25f; }
-			const float Cr = Set.Creep * (Glacier[C] ? 3.f : 1.f);
+			const float Cr = Creep * (Glacier[C] ? 3.f : 1.f);
 			Next[C] = FMath::Max(H[C] + Cr * (Mean - H[C]), Low[C]);
 		}, EParallelForFlags::BackgroundPriority);
 		Swap(H, Next);

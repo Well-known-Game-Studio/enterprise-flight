@@ -489,6 +489,9 @@ struct SLONK_API FLandModel
 /** How a world's land is worn (SlonkLand::Erode). */
 struct FErosionSettings
 {
+	/** The cells on a face's edge the settings in cells are for: a model of finer cells wears as this one would, its channels
+	 *  starting on as much land and its slopes creeping as far. */
+	static constexpr int32 CellsFor = 512;
 	/** Passes of the wear, and how much each cuts: a channel's fall toward the cell it drains to, per pass, as a share
 	 *  of the drop, is Rate x its rock's softness x its solvent's strength x sqrt(its flow in cells). */
 	int32 Passes = 40;
@@ -526,6 +529,17 @@ struct FErosionSettings
 	 *  hills, rather than the field's bowl under it, whose hills a river crossing it would cut its floodplain through. */
 	bool bLakeBeds = false;
 	float BedFall = 2.f;
+
+	/** How a model of N cells on a face's edge is worn. From twice CellsFor on, twice as long and four times as hard in all,
+	 *  and deeper: rivers whose valleys the cells see drain their lakes by it and keep to them (over eight worlds, 12.6% of
+	 *  their reaches cut 200 m and more through land on their way, against 21% in CellsFor, and 4.5% of the land is under
+	 *  lakes, against 7.7%). In CellsFor the same wear cuts more of them through land the cells do not see (28%). */
+	static FErosionSettings For(int32 N)
+	{
+		FErosionSettings S;
+		if (N >= 2 * CellsFor) { S.Passes = 80; S.Rate = 0.024f; S.MaxCut = 0.6f; }
+		return S;
+	}
 };
 
 namespace SlonkLand
@@ -577,7 +591,8 @@ namespace SlonkLand
 	 *  below it; the sea floor stays as it was. Leaves the change in Delta (and its Mips), and the rivers' flow and the
 	 *  lakes in Flow and Lake: both empty on a world nothing wears, which is left as it was. Off the game thread;
 	 *  deterministic. */
-	SLONK_API void Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosionSettings& S = FErosionSettings());
+	SLONK_API void Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosionSettings& S);
+	inline void Erode(FLandModel& M, const FPlanetTerrainParams& P) { Erode(M, P, FErosionSettings::For(M.N)); }
 	/**
 	 * Brings a worn model's rivers down onto the land they cross (Erode does this last, unless its settings say not):
 	 * the land without its water is read along each river's course about every 500 m, and across its floodplain, and each
@@ -612,7 +627,8 @@ namespace SlonkLand
 	/** What a world's model is made from, as one number: its land as the field makes it at a spread of places, what the
 	 *  wear reads beside it, the grid, the wear's settings and the model's version. A model kept under it is the one the
 	 *  world would make. */
-	SLONK_API uint64 Fingerprint(const FPlanetTerrainParams& P, int32 N, const FErosionSettings& S = FErosionSettings());
+	SLONK_API uint64 Fingerprint(const FPlanetTerrainParams& P, int32 N, const FErosionSettings& S);
+	inline uint64 Fingerprint(const FPlanetTerrainParams& P, int32 N) { return Fingerprint(P, N, FErosionSettings::For(N)); }
 	/** A worn model packed for the disk (LandCache.cpp), and read back: false where the bytes are not a model of that
 	 *  fingerprint and this version. */
 	SLONK_API void Pack(const FLandModel& M, uint64 Fingerprint, TArray<uint8>& Out);

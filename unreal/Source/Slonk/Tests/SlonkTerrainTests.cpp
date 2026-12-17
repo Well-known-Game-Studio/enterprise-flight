@@ -601,15 +601,17 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 	// before the climate axis was added (taken again when the ranges were worn into gullies, 2026-12-03, and when the gullies
 	// were eased in over the ranges' fringe and the snow lay by them as they show, 2026-12-05; the desert's again when its snow
 	// came to need the air's moisture, 2026-12-16, a cold dry world frosted and not white: it was 0x1da027ac, 0x432da15f,
-	// 0x0af11a45, and its chunks 6 and 7 0x1b0323ad, 0x0dc62e22).
+	// 0x0af11a45, and its chunks 6 and 7 0x1b0323ad, 0x0dc62e22; and the two finer levels of all six, with chunks 4 to 7, when
+	// the ranges came to be the same land for the rivers as for the eye, 2026-12-17, with none of their ridges finer than their
+	// floor anywhere).
 	struct FWorld { const TCHAR* Name; FPlanetTerrainParams P; uint32 Golden[3]; };
 	const FWorld Worlds[] = {
-		{ TEXT("Earth-like"), EarthLike(6371.0), { 0x0ff8141du, 0x223ea3e4u, 0x1f4aec28u } },
-		{ TEXT("desert"), DesertLike(6371.0), { 0xe0ae85beu, 0xbe23034du, 0x0eb3fb7au } },
-		{ TEXT("ocean"), OceanLike(), { 0x2e6b6efbu, 0x542e6669u, 0x92913edeu } },
-		{ TEXT("ice"), IceLike(), { 0xb12ac044u, 0x5162bdb7u, 0x25a9999eu } },
-		{ TEXT("lava"), LavaLike(), { 0x42fcdcb1u, 0xa78f2e97u, 0xb756a9d0u } },
-		{ TEXT("Mars"), MarsLike(), { 0x1384103du, 0x8d938559u, 0x79007037u } },
+		{ TEXT("Earth-like"), EarthLike(6371.0), { 0x6cc2ed78u, 0xb00d8da8u, 0x1f4aec28u } },
+		{ TEXT("desert"), DesertLike(6371.0), { 0x1ac79cedu, 0x215a9841u, 0x0eb3fb7au } },
+		{ TEXT("ocean"), OceanLike(), { 0x8f7fec9au, 0x923c5713u, 0x92913edeu } },
+		{ TEXT("ice"), IceLike(), { 0x0341efc4u, 0xffe88fcdu, 0x25a9999eu } },
+		{ TEXT("lava"), LavaLike(), { 0xf2a32928u, 0x7ee8c949u, 0xb756a9d0u } },
+		{ TEXT("Mars"), MarsLike(), { 0x0cc39585u, 0xa35469f3u, 0x79007037u } },
 	};
 	const double Levels[3] = { 0.0, 2.0e4, 2.0e6 };
 	for (const FWorld& W : Worlds)
@@ -630,7 +632,7 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 	// longest edge of a chunk that carries it (SlonkScatter::CarriedEdge), for its fade in: with that float left out of the
 	// hash they built as before, at both spacings; at 0 the deep ones are now 0x3f4ff1df, 0x50a97840, 0xf9e7a5cc, 0x484fe704
 	// and 0x8ca78ccc.)
-	const uint32 GoldenChunks_[] = { 0xc695d4b5u, 0x6cc22305u, 0xd577c1dau, 0x9c142997u, 0x41be2aaau, 0x0d69d604u, 0x2feffb28u, 0x654f7977u };
+	const uint32 GoldenChunks_[] = { 0xc695d4b5u, 0x6cc22305u, 0xd577c1dau, 0x9c142997u, 0x81a0b27eu, 0x3db9006bu, 0xe18201c0u, 0x28f0876cu };
 	const TArray<FGoldenChunk> Chunks = GoldenChunks();
 	TestEqual(TEXT("the golden chunks"), Chunks.Num(), (int32)UE_ARRAY_COUNT(GoldenChunks_));
 	for (int32 i = 0; i < Chunks.Num() && i < (int32)UE_ARRAY_COUNT(GoldenChunks_); ++i)
@@ -1264,9 +1266,8 @@ bool FSlonkTerrainMountainGulliesTest::RunTest(const FString& Parameters)
 	// it climbs 1 in 20 or more); they are there (at
 	// half the places and more, 20 m and more off the land without them); the ranges' ground stands as a high range's
 	// (its median slope over 60 m between 15 and 35 degrees, under 2% of it over 60); and along eight lines across each
-	// place at 10 m, the land turns between steps (its second difference) no sharper with them than without, but for a margin
-	// (at the 99.9th centile within half again, at the most within three times and 5 m): they had stood up in knife-edges
-	// and cliffs hundreds of metres high where their way down turned at once.
+	// place at 10 m, the land turns between steps (its second difference) by 6 m and less at the 99.9th centile and 25 m at
+	// the most: they had stood up in knife-edges and cliffs hundreds of metres high where their way down turned at once.
 	const FPlanetTerrainParams P = EarthLike(6371.0);
 	const FMountainTune Was = SlonkTerrain::GMountainTune;
 	TArray<FVector> Places;
@@ -1356,7 +1357,9 @@ bool FSlonkTerrainMountainGulliesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the gullies steered down the range"), Ang.Num() >= 20 && Ct(Ang, 0.5) < 5.0 && Ct(Ang, 0.9) < 15.0);
 	TestTrue(TEXT("the gullies there"), Moved >= Places.Num() / 2);
 	TestTrue(TEXT("a high range's slopes"), Ct(Deg, 0.5) > 15.0 && Ct(Deg, 0.5) < 35.0 && Share60 < 0.02);
-	TestTrue(TEXT("no knife-edge or cliff the land without them has not"), Turn.Num() > 1000 && Ct(Turn, 0.999) <= 1.5 * Ct(TurnOff, 0.999) + 1.0 && (Turn.Num() ? Turn.Last() : 0.0) <= 3.0 * (TurnOff.Num() ? TurnOff.Last() : 0.0) + 5.0);
+	// (Held to metres, not to the ranges without their gullies: those are their first ridges alone, smooth, where they were
+	// every ridge down to metres. 4.07 and 18.32 m, the same land either way.)
+	TestTrue(TEXT("no knife-edge or cliff on them"), Turn.Num() > 1000 && Ct(Turn, 0.999) <= 6.0 && Turn.Last() <= 25.0);
 	return true;
 }
 
@@ -1364,7 +1367,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainSnowLiesTest, "Slonk.Terrain.SnowL
 bool FSlonkTerrainSnowLiesTest::RunTest(const FString& Parameters)
 {
 	// Where the snow lies on the ranges about their snowline: deeper in the gullies than on the ribs between them (where the
-	// gullies take the land down 20 m and more against where they raise it as much, a tenth more snow on the mean), longer
+	// gullies take the land down 20 m and more against where they raise it as much, where by height alone they would have less), longer
 	// on the faces turned from the sun than on those turned to it where the range leans 1 in 5 and more (a tenth more), as
 	// much snow on the whole as by height alone (within 0.05 of cover: it moves the snow, it does not add it), no seam where
 	// the sun's side changes at the equator, and the land as the land model reads it (without the small valleys and the
@@ -1373,7 +1376,7 @@ bool FSlonkTerrainSnowLiesTest::RunTest(const FString& Parameters)
 	FPlanetTerrainParams Bare = P; Bare.bSmallValleys = false;
 	const FMountainTune Was = SlonkTerrain::GMountainTune;
 	FMountainTune Off = Was; Off.bFilter = false;
-	double GullySnow = 0.0, RibSnow = 0.0, ShadeSnow = 0.0, SunSnow = 0.0, SnowOn = 0.0, SnowPlain = 0.0;
+	double GullySnow = 0.0, RibSnow = 0.0, GullyPlain = 0.0, RibPlain = 0.0, ShadeSnow = 0.0, SunSnow = 0.0, SnowOn = 0.0, SnowPlain = 0.0;
 	int32 SnowSeen = 0;
 	FMountainTune Plain = Was; Plain.SnowLie = 0.0;
 	int32 Gullies = 0, Ribs = 0, Shaded = 0, Sunny = 0, Places = 0, BareOff = 0, BareSeen = 0;
@@ -1400,10 +1403,11 @@ bool FSlonkTerrainSnowLiesTest::RunTest(const FString& Parameters)
 			const double Dh = A.HeightCm - B.HeightCm;
 			// (The same with the snow by height alone: what the way it lies adds or takes away on the whole.)
 			SlonkTerrain::GMountainTune = Plain;
-			SnowPlain += SlonkTerrain::SampleStructure(P, D, 2.0e4).Ice;
+			const double ByHeight = SlonkTerrain::SampleStructure(P, D, 2.0e4).Ice;
+			SnowPlain += ByHeight;
 			SlonkTerrain::GMountainTune = Was;
 			SnowOn += A.Ice; ++SnowSeen;
-			if (Dh < -2000.0) { GullySnow += A.Ice; ++Gullies; } else if (Dh > 2000.0) { RibSnow += A.Ice; ++Ribs; }
+			if (Dh < -2000.0) { GullySnow += A.Ice; GullyPlain += ByHeight; ++Gullies; } else if (Dh > 2000.0) { RibSnow += A.Ice; RibPlain += ByHeight; ++Ribs; }
 			const FVector G = (FVector)A.MountainSlope;
 			if (G.Size() > 0.2)
 			{
@@ -1421,11 +1425,11 @@ bool FSlonkTerrainSnowLiesTest::RunTest(const FString& Parameters)
 		}
 	}
 	SlonkTerrain::GMountainTune = Was;
-	const double Gm = GullySnow / FMath::Max(Gullies, 1), Rm = RibSnow / FMath::Max(Ribs, 1), Sm = ShadeSnow / FMath::Max(Shaded, 1), Um = SunSnow / FMath::Max(Sunny, 1);
-	AddInfo(FString::Printf(TEXT("%d places about the snowline on the ranges: snow %.2f in the gullies (%d), %.2f on the ribs (%d); %.2f on the faces turned from the sun (%d), %.2f on those turned to it (%d); %d of %d samples of the land as the model reads it off its height's snow; %.3f of snow on the mean where it lies so, %.3f by height alone"),
-		Places, Gm, Gullies, Rm, Ribs, Sm, Shaded, Um, Sunny, BareOff, BareSeen, SnowOn / FMath::Max(SnowSeen, 1), SnowPlain / FMath::Max(SnowSeen, 1)));
+	const double Gm = GullySnow / FMath::Max(Gullies, 1), Rm = RibSnow / FMath::Max(Ribs, 1), Gp = GullyPlain / FMath::Max(Gullies, 1), Rp = RibPlain / FMath::Max(Ribs, 1), Sm = ShadeSnow / FMath::Max(Shaded, 1), Um = SunSnow / FMath::Max(Sunny, 1);
+	AddInfo(FString::Printf(TEXT("%d places about the snowline on the ranges: snow %.2f in the gullies (%d), %.2f on the ribs (%d), by height alone %.2f and %.2f; %.2f on the faces turned from the sun (%d), %.2f on those turned to it (%d); %d of %d samples of the land as the model reads it off its height's snow; %.3f of snow on the mean where it lies so, %.3f by height alone"),
+		Places, Gm, Gullies, Rm, Ribs, Gp, Rp, Sm, Shaded, Um, Sunny, BareOff, BareSeen, SnowOn / FMath::Max(SnowSeen, 1), SnowPlain / FMath::Max(SnowSeen, 1)));
 	TestTrue(TEXT("places about the snowline on the ranges"), Places >= 30 && Gullies > 500 && Ribs > 500 && Shaded > 200 && Sunny > 200);
-	TestTrue(TEXT("more snow in the gullies than on the ribs"), Gm >= Rm + 0.1);
+	TestTrue(TEXT("more snow in the gullies than on the ribs, which by height alone would have more"), Gm >= Rm + 0.05 && Gm - Rm >= Gp - Rp + 0.1);
 	TestTrue(TEXT("more snow on the faces turned from the sun"), Sm >= Um + 0.1);
 	TestTrue(TEXT("as much snow on the whole as by height alone"), FMath::Abs(SnowOn - SnowPlain) < 0.05 * FMath::Max(SnowSeen, 1));
 	// (Across the equator, where the side the noon sun stands on changes: on the same Earth with its snowline at 1.5 km, so

@@ -2936,6 +2936,12 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 				{
 					const bool bJoins = IsFree(R) && M.UpOf(R) != C;
 					if (FallK != 7) { Fo[7] = FMath::Min(Fo[7], bJoins ? Fo[8] : Fo[8] + (Fo[0] - Fo[8]) / 8.0); }
+					// (Over as many eighths as the river's floodplain is wide, where that is more than one, to half its reach.)
+					if (bJoins && FallK != 7)
+					{
+						const int32 Np = FMath::Clamp(FMath::CeilToInt32(LandFloodplainCm(LandRiverWidthCm(M.DischargeM3s(R))) / (L / 8.0)), 1, 4);
+						for (int32 k = 6; k >= 8 - Np && k > HoldKk && k != FallK; --k) { Fo[k] = FMath::Min(Fo[k], Fo[8]); }
+					}
 					for (int32 k = 6; k > HoldKk; --k) { if (k != FallK) { Fo[k] = FMath::Min(Fo[k], Fo[k + 1] + Smax * L / 8.0); } }
 					if (!(bLakeC || SpillOf(C) >= 0.0) && FallK != 0) { Fo[0] = FMath::Min(Fo[0], Fo[1] + Smax * L / 8.0); }
 				}
