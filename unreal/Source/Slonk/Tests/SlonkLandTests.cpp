@@ -506,7 +506,11 @@ bool FSlonkLandErosionTest::RunTest(const FString& Parameters)
 		if (M->Ground0[C] < 0.f) { continue; }
 		const FVector D = M->CellDir(C / (N * N), C % N, (C % (N * N)) / N);
 		const double A = SlonkTerrain::SampleStructure(P, D, 2.0e4).HeightCm, B = SlonkTerrain::SampleStructure(Worn, D, 2.0e4).HeightCm;
-		Off = FMath::Max(Off, FMath::Abs((B - A) - M->Delta[C]));
+		// (On the bed of a lake the wear let out, the field's finer hills buried under its plain, as far as the bed lies.)
+		double BedCm = 0.0;
+		const double BedW = LandOnly->BedAt(D, BedCm);
+		const double Want = BedW > 0.0 && A + M->Delta[C] > 0.0 ? FMath::Lerp(A + M->Delta[C], FMath::Max(BedCm, 0.0), BedW) : A + M->Delta[C];
+		Off = FMath::Max(Off, FMath::Abs(B - Want));
 		++Checked;
 	}
 	// And between the cells, on the coasts: no land the field puts above the sea worn under it.
@@ -607,7 +611,9 @@ bool FSlonkLandBasinsTest::RunTest(const FString& Parameters)
 					++PanSeen;
 					if ((S.bWater || FMath::Abs(S.HeightCm - M->Surface[X]) > 100.0) && PanOff < 8) { UE_LOG(LogTemp, Display, TEXT("PAN-OFF cell %d: water %d (model river %d, river %.2f, level %.1f m), height %.1f m against its level %.1f m (lake %.1f m), salt %.2f, held %.2f"), X, S.bWater ? 1 : 0, S.bModelRiver ? 1 : 0, S.River, S.WaterCm / 100.0, S.HeightCm / 100.0, M->Surface[X] / 100.f, M->Lake[X] / 100.f, S.Salt, S.Held); }
 					PanOff += S.bWater || FMath::Abs(S.HeightCm - M->Surface[X]) > 100.0 ? 1 : 0;
-					PanWet += S.Wet > 0.f ? 1 : 0;
+					// (Its wetness taken to nothing there, but for a trace where the crust stands a few centimetres over its
+					// level and is not quite all salt: under a thousandth, which nothing that grows reads.)
+					PanWet += S.Wet > 1.0e-3f ? 1 : 0;
 				}
 				// (The ground just past its crust: out from each of its cells along eight bearings, every 800 m, the first three
 				// places on land off its crust, under 4 m over its level: salt, where its salt scrub grows.)
@@ -3247,8 +3253,13 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 		AddInfo(FString::Printf(TEXT("the lakes over the land: %d outflows leave their lake's water on land under its level by 10 / 100 / 300 m and more at %d / %d / %d (the most %.0f m), against %d / %d / %d of %d as the model's cells see them (of those not running into a lake below, %d / %d / %d of %d); at %d points of their shores beside land their water does not reach under their level, 10 / 100 / 300 m and more under it at %d / %d / %d (the most %.0f m), against %d / %d / %d of %d"),
 			Sills.Num(), Count(Sills, 10.0), Count(Sills, 100.0), Count(Sills, 300.0), Pct(Sills, 1.0), Count(Sills0, 10.0), Count(Sills0, 100.0), Count(Sills0, 300.0), Sills0.Num(),
 			Count(FreeSills, 10.0), Count(FreeSills, 100.0), Count(FreeSills, 300.0), FreeSills.Num(), Rims.Num(), Count(Rims, 10.0), Count(Rims, 100.0), Count(Rims, 300.0), Pct(Rims, 1.0), Count(Rims0, 10.0), Count(Rims0, 100.0), Count(Rims0, 300.0), Rims0.Num()));
+		// (Few against those over their lips as the model's cells see them, or against all the outflows, a five hundredth,
+		// whichever allows more: the wear lets lakes down to their lips itself (FErosionSettings::OutletWear), so there may be
+		// few over them left for the letting down to bring down.)
+		const int32 Few = FMath::Max(Sills.Num() / 500, 1);
 		TestTrue(TEXT("the lakes let down to the land's own lips: few outflows leaving their lake's water over land well under it"),
-			Count(Sills0, 100.0) > 100 && Count(FreeSills, 100.0) <= Count(Sills0, 100.0) / 20 && Count(FreeSills, 300.0) <= FMath::Max(1, Count(Sills0, 300.0) / 20) && Count(Sills, 100.0) <= Count(Sills0, 100.0) / 4 && Water1 < Water0 && LakeCells1 > LakeCells0 * 4 / 5);
+			Sills0.Num() > 1000 && Count(Sills0, 100.0) > Count(Sills, 100.0) && Count(FreeSills, 100.0) <= FMath::Max(Count(Sills0, 100.0) / 20, Few) && Count(FreeSills, 300.0) <= FMath::Max(1, Count(Sills0, 300.0) / 20)
+			&& Count(Sills, 100.0) <= FMath::Max(Count(Sills0, 100.0) / 4, Few) && Water1 < Water0 && LakeCells1 > LakeCells0 * 4 / 5);
 		TestTrue(TEXT("few lakes' waters giving out over land far under them"), Count(Rims, 100.0) <= FMath::Min(200, Count(Rims0, 100.0) / 4));
 	}
 	// ---- the lakes' shores on the land finer than their cells (reported): the cells their water reaches, their own and those

@@ -163,6 +163,7 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 	M.MouthNearCell.Reset();
 	M.MouthNearIndex.Reset();
 	M.RiverBits.Reset();
+	M.BedBits.Reset(); M.BedLevels.Reset(); M.BedRank.Reset();
 	M.RiverRank.Reset();
 	M.NumRiverCells = 0;
 	if (!Wears(P))
@@ -228,11 +229,79 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 	TArray<uint8> RecDiag;
 	Q.SetNumUninitialized(NC); Rec.SetNumUninitialized(NC); Next.SetNumUninitialized(NC); RecDiag.SetNumZeroed(NC);
 	const float Diag = FMath::Sqrt(2.f);
+	// (What a lake's surface gives the air at a cell, in the rain's units: a share of the rain's unit everywhere, and up to
+	// two units more by how warm it is (its temperature over three tenths of the solvent's liquid range) and how dry (the
+	// rain its cell gathers). Read as the land stood when first asked.)
+	TArray<float> Evap;
+	Evap.Init(-1.f, NC);
+	auto EvapOf = [&](int32 C)
+	{
+		if (Evap[C] < 0.f)
+		{
+			const int32 Fc = C / NN, Rr = C - Fc * NN;
+			const double Warm = FMath::Clamp(SlonkTerrain::TemperatureN(P, M.CellDir(Fc, Rr % N, Rr / N), FMath::Max((double)H[C] * 100.0, 0.0)) / 0.3, 0.0, 1.0);
+			Evap[C] = 0.15f + 2.f * (float)Warm * (1.f - FMath::Clamp(Rain[C] - 0.15f, 0.f, 1.f));
+		}
+		return Evap[C];
+	};
+	// (A lake's way out, worn faster: each cell's factor and which are raised this pass; and the lakes as the land first
+	// held them, whose beds are laid when the wear is done.)
+	TArray<float> Wear;
+	TArray<int32> Worn, LakeOf, Stack;
+	TArray<uint8> WasLake;
+	const bool bOutlets = Set.OutletWear > 1.f && Set.OutletCells > 0;
+	if (bOutlets) { Wear.Init(1.f, NC); }
 	for (int32 Pass = 0; Pass < FMath::Max(Set.Passes, 1); ++Pass)
 	{
 		// The water's way: over the land with its hollows filled, each cell to its steepest lower neighbour.
 		EroFlood(M, H, Sea, Seeds, Filled, Order);
 		EroDrain(M, Sea, Filled, Order, Rain, Rec, RecDiag, Q);
+		auto IsLake = [&](int32 C) { return !Sea[C] && Filled[C] > H[C] + 1.f; };
+		if (Pass == 0 && Set.bLakeBeds) { WasLake.SetNumUninitialized(NC); for (int32 C = 0; C < NC; ++C) { WasLake[C] = IsLake(C) ? 1 : 0; } }
+		// Each lake that runs out at all wears its way out faster than a river elsewhere would (OutletWear), the OutletCells
+		// cells from its lip on down: its whole river runs over its lip, in floods as well (a lake's outburst can
+		// cut in days what its river would in ages), and a rim of the land's bowls gives way. Graded as any river's channel
+		// is, from the sea up: its lip comes down as far as the land falls past it, a bowl among a range's ridges, whose way
+		// out runs down the range's flank, draining, and a basin whose river leaves over a plain keeping its lake. A lake the
+		// air takes more from than what runs into it (a closed basin's) never spills over its lip: nothing wears it.
+		if (bOutlets)
+		{
+			for (const int32 C : Worn) { Wear[C] = 1.f; }
+			Worn.Reset();
+			LakeOf.Init(-1, NC);
+			int32 Lakes = 0;
+			for (const int32 C0 : Order)
+			{
+				if (!IsLake(C0) || LakeOf[C0] >= 0) { continue; }
+				const int32 Id = Lakes++;
+				LakeOf[C0] = Id;
+				Stack.Reset(); Stack.Add(C0);
+				float Efull = 0.f, Qout = -1.f;
+				int32 Out = -1;
+				for (int32 k = 0; k < Stack.Num(); ++k)
+				{
+					const int32 X = Stack[k];
+					Efull += EvapOf(X);
+					int32 Nb[8];
+					EroNeighbours(M, X, Nb);
+					for (int32 Kk = 0; Kk < 8; ++Kk)
+					{
+						const int32 Y = Nb[Kk];
+						if (Sea[Y] || LakeOf[Y] >= 0 || Filled[Y] - H[Y] <= 0.05f || FMath::Abs(Filled[Y] - Filled[X]) > 0.5f) { continue; }
+						LakeOf[Y] = Id; Stack.Add(Y);
+					}
+				}
+				// (Its way out: the cell of it that most of its water leaves by, and where that runs.)
+				for (const int32 X : Stack) { const int32 R = Rec[X]; if (R != X && LakeOf[R] != Id && Q[X] > Qout) { Qout = Q[X]; Out = R; } }
+				if (Out < 0 || (Set.bCloseBasins && Qout < Efull)) { continue; }
+				for (int32 Y = Out, n = 0; n < Set.OutletCells && !Sea[Y] && !IsLake(Y); ++n)
+				{
+					Wear[Y] = Set.OutletWear; Worn.Add(Y);
+					if (Rec[Y] == Y) { break; }
+					Y = Rec[Y];
+				}
+			}
+		}
 		// Channels cut from the sea up: each toward the cell it drains to, by its flow (implicit, so it never cuts below it).
 		for (int32 X = 0; X < Order.Num(); ++X)
 		{
@@ -243,7 +312,7 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 			const float Dist = RecDiag[C] >= 4 && RecDiag[C] < 8 ? Diag : 1.f;
 			// (A channel starts only where enough water gathers, a few cells' rain: a ridge's own cell drains little and
 			// keeps its height, so the valleys are cut and the ranges stand, rather than all of it lowered alike.)
-			const float Fc = K[C] * FMath::Sqrt(Q[C]) / Dist * FMath::SmoothStep(Set.ChannelStart * 0.5f, Set.ChannelStart * 2.f, Q[C]);
+			const float Fc = K[C] * (bOutlets ? Wear[C] : 1.f) * FMath::Sqrt(Q[C]) / Dist * FMath::SmoothStep(Set.ChannelStart * 0.5f, Set.ChannelStart * 2.f, Q[C]);
 			const float Hn = (H[C] + Fc * BaseOf(R)) / (1.f + Fc);
 			H[C] = FMath::Max(FMath::Min(H[C], Hn), Low[C]);
 		}
@@ -266,6 +335,80 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 	// would read every cut as a lake): its hollows' lakes and its rivers' flow.
 	EroFlood(M, H, Sea, Seeds, Filled, Order);
 	EroDrain(M, Sea, Filled, Order, Rain, Rec, RecDiag, Q);
+	// ---- the beds of the lakes the wear let out: what their rivers brought them while they stood is left, a plain at the
+	// level they stood at as they drained, falling gently (BedFall a cell) to where their water ran out, rather than the
+	// bowl of the field's land under it. Over the cells that stood a metre and more under a lake when the wear began and
+	// stand under none now, raised from where each runs out (its lower land beside it) up across it, never lowered; then the
+	// water's way again over them. Kept with the model (Beds), so what draws the land buries its finer hills under them. ----
+	M.BedBits.Reset(); M.BedLevels.Reset(); M.BedRank.Reset();
+	if (Set.bLakeBeds && WasLake.Num() == NC)
+	{
+		TArray<uint8> Bed;
+		Bed.SetNumZeroed(NC);
+		int32 NumBed = 0;
+		for (int32 C = 0; C < NC; ++C) { if (WasLake[C] && !Sea[C] && Filled[C] - H[C] <= 1.f) { Bed[C] = 1; ++NumBed; } }
+		// (Not where a lake still standing runs out across it: its way out through its old bed kept as the wear left it,
+		// the land it crosses no bed, or the plain built up there would stand across its way out and hold it higher.)
+		for (int32 C = 0; C < NC; ++C)
+		{
+			if (Sea[C] || Filled[C] - H[C] <= 1.f) { continue; }
+			for (int32 X = Rec[C], Guard = 0; Guard < NC && X != C && !Sea[X]; ++Guard)
+			{
+				if (Bed[X]) { Bed[X] = 0; --NumBed; }
+				else if (Filled[X] - H[X] <= 1.f) { break; }
+				if (Rec[X] == X) { break; }
+				X = Rec[X];
+			}
+		}
+		if (NumBed > 0)
+		{
+			TArray<FEroItem> Heap;
+			TArray<float> Plain;
+			Plain.Init(TNumericLimits<float>::Max(), NC);
+			for (int32 C = 0; C < NC; ++C)
+			{
+				if (!Bed[C]) { continue; }
+				int32 Nb[8];
+				EroNeighbours(M, C, Nb);
+				for (int32 Kk = 0; Kk < 8; ++Kk)
+				{
+					const int32 Y = Nb[Kk];
+					if (Bed[Y]) { continue; }
+					// (A neighbour as low as it too: the wear grades a let-out floor dead level to its worn lip, and the plain
+					// rises from there.)
+					const float From = Sea[Y] ? 0.f : Filled[Y];
+					if (From <= H[C] + 0.01f && From + Set.BedFall < Plain[C]) { Plain[C] = FMath::Max(From + Set.BedFall, H[C]); }
+				}
+				if (Plain[C] < TNumericLimits<float>::Max()) { Heap.HeapPush(FEroItem{ Plain[C], C }); }
+			}
+			while (Heap.Num() > 0)
+			{
+				FEroItem It;
+				Heap.HeapPop(It, EAllowShrinking::No);
+				if (It.H > Plain[It.C]) { continue; }
+				int32 Nb[8];
+				EroNeighbours(M, It.C, Nb);
+				for (int32 Kk = 0; Kk < 8; ++Kk)
+				{
+					const int32 Y = Nb[Kk];
+					if (!Bed[Y]) { continue; }
+					const float V = FMath::Max(It.H + Set.BedFall * (Kk < 4 ? 1.f : Diag), H[Y]);
+					if (V < Plain[Y]) { Plain[Y] = V; Heap.HeapPush(FEroItem{ V, Y }); }
+				}
+			}
+			M.BedBits.SetNumZeroed((NC + 63) / 64);
+			for (int32 C = 0; C < NC; ++C)
+			{
+				if (!Bed[C] || Plain[C] == TNumericLimits<float>::Max()) { continue; }
+				H[C] = FMath::Max(H[C], Plain[C]);
+				M.BedBits[C >> 6] |= 1ull << (C & 63);
+				M.BedLevels.Add(H[C] * 100.f);
+			}
+			M.UpdateBeds();
+			EroFlood(M, H, Sea, Seeds, Filled, Order);
+			EroDrain(M, Sea, Filled, Order, Rain, Rec, RecDiag, Q);
+		}
+	}
 	M.Flow.SetNumUninitialized(NC);
 	M.Lake.SetNumUninitialized(NC);
 	M.Down.SetNumUninitialized(NC);
@@ -327,18 +470,8 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 	M.LakeKind.Reset();
 	if (Set.bCloseBasins)
 	{
-		TArray<float> Evap;
+		// (What the air takes, read again on the land as worn.)
 		Evap.Init(-1.f, NC);
-		auto EvapOf = [&](int32 C)
-		{
-			if (Evap[C] < 0.f)
-			{
-				const int32 Fc = C / NN, Rr = C - Fc * NN;
-				const double Warm = FMath::Clamp(SlonkTerrain::TemperatureN(P, M.CellDir(Fc, Rr % N, Rr / N), FMath::Max((double)H[C] * 100.0, 0.0)) / 0.3, 0.0, 1.0);
-				Evap[C] = 0.15f + 2.f * (float)Warm * (1.f - FMath::Clamp(Rain[C] - 0.15f, 0.f, 1.f));
-			}
-			return Evap[C];
-		};
 		/** A closed lake: its deepest cell, the level and kind its water keeps, what flowed in when it was last balanced, and
 		 *  its basin as it was when it closed (its cells from the deepest, and its lip), which it is balanced over again as
 		 *  what flows in falls: its water since stands lower, and over the cells it covers now, under a lip at its own

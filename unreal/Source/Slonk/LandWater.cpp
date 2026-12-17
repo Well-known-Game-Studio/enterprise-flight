@@ -1460,6 +1460,44 @@ double FLandModel::LakeMaskAt(const FVector& DirIn, double* OutLevelCm, double* 
 	return Mask;
 }
 
+void FLandModel::UpdateBeds()
+{
+	BedRank.Reset();
+	if (BedBits.Num() != (Delta.Num() + 63) / 64 || BedBits.Num() == 0) { BedBits.Reset(); BedLevels.Reset(); return; }
+	BedRank.SetNumUninitialized(BedBits.Num());
+	int32 Count = 0;
+	for (int32 Wd = 0; Wd < BedBits.Num(); ++Wd) { BedRank[Wd] = Count; Count += FMath::CountBits64(BedBits[Wd]); }
+	if (Count != BedLevels.Num() || Count == 0) { BedBits.Reset(); BedLevels.Reset(); BedRank.Reset(); }
+}
+
+double FLandModel::BedAt(const FVector& DirIn, double& OutLevelCm) const
+{
+	OutLevelCm = 0.0;
+	if (BedRank.Num() == 0 || !IsValid()) { return 0.0; }
+	int32 F = 0; double U = 0.0, V = 0.0;
+	SlonkTerrain::FaceUV(DirIn.GetSafeNormal(), F, U, V);
+	const double X = (U + 1.0) * 0.5 * N - 0.5, Y = (V + 1.0) * 0.5 * N - 0.5;
+	const int32 X0 = FMath::FloorToInt32(X), Y0 = FMath::FloorToInt32(Y);
+	const double Tx = X - X0, Ty = Y - Y0;
+	double W = 0.0, Level = 0.0;
+	for (int32 b = 0; b < 2; ++b)
+	{
+		for (int32 a = 0; a < 2; ++a)
+		{
+			const int32 C = CellOff(F, X0 + a, Y0 + b);
+			if (C < 0) { continue; }
+			const uint64 Word = BedBits[C >> 6], Bit = 1ull << (C & 63);
+			if (!(Word & Bit)) { continue; }
+			const double Wt = (a ? Tx : 1.0 - Tx) * (b ? Ty : 1.0 - Ty);
+			W += Wt;
+			Level += Wt * BedLevels[BedRank[C >> 6] + FMath::CountBits64(Word & (Bit - 1))];
+		}
+	}
+	if (W <= 0.0) { return 0.0; }
+	OutLevelCm = Level / W;
+	return W;
+}
+
 double FLandModel::ClosedBasinNearAt(const FVector& DirIn, double GroundCm, double& OutLevelCm) const
 {
 	OutLevelCm = 0.0;
@@ -2337,7 +2375,7 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 	// The land as the wear left it, without its water (the field and the model's change alone: a model without WaterNear
 	// is not read for water), as WaterAt's ground is at the full detail; the sea counts as its level.
 	TSharedRef<FLandModel, ESPMode::ThreadSafe> Worn = MakeShared<FLandModel, ESPMode::ThreadSafe>();
-	Worn->N = M.N; Worn->Delta = M.Delta; Worn->Rock = M.Rock; Worn->Mips = M.Mips;
+	Worn->N = M.N; Worn->Delta = M.Delta; Worn->Rock = M.Rock; Worn->Mips = M.Mips; Worn->BedBits = M.BedBits; Worn->BedLevels = M.BedLevels; Worn->BedRank = M.BedRank;
 	Worn->DeltaStep = M.DeltaStep; Worn->RadiusCm = M.RadiusCm; Worn->bAnyDelta = M.bAnyDelta;
 	FPlanetTerrainParams Pd = P;
 	Pd.Land = Worn;
@@ -3518,7 +3556,7 @@ namespace
 		LandLakes(M, Comp, Own, Level);
 		if (Points.Slot.Num() != NC) { Points.Slot.Init(-1, NC); Points.Height.Reset(); }
 		TSharedRef<FLandModel, ESPMode::ThreadSafe> Worn = MakeShared<FLandModel, ESPMode::ThreadSafe>();
-		Worn->N = M.N; Worn->Delta = M.Delta; Worn->Rock = M.Rock; Worn->Mips = M.Mips;
+		Worn->N = M.N; Worn->Delta = M.Delta; Worn->Rock = M.Rock; Worn->Mips = M.Mips; Worn->BedBits = M.BedBits; Worn->BedLevels = M.BedLevels; Worn->BedRank = M.BedRank;
 		Worn->DeltaStep = M.DeltaStep; Worn->RadiusCm = M.RadiusCm; Worn->bAnyDelta = M.bAnyDelta;
 		FPlanetTerrainParams Pd = P;
 		Pd.Land = Worn;

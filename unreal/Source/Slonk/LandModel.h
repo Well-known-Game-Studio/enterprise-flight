@@ -307,6 +307,17 @@ struct SLONK_API FLandModel
 	 *  cell. Made by the wear and passed to its shores (ShoreKinds), which are what is kept on the disk and read; empty on
 	 *  a model read back. */
 	TArray<uint8> LakeKind;
+	/** After the wear: the beds of the lakes it let out, a plain at the level each stood at as it drained (Erode's lake
+	 *  beds): which cells (a bit a cell, 64 a word), each one's plain's level, cm, in cell order, and the records before
+	 *  each word (made by UpdateBeds). Empty: none. */
+	TArray<uint64> BedBits;
+	TArray<float> BedLevels;
+	TArray<int32> BedRank;
+	/** BedRank from BedBits, or all three let go of where they disagree. */
+	void UpdateBeds();
+	/** How much of a lake's bed lies at a direction (bilinear over the four cells about it, 0..1), and its plain's level
+	 *  there (the beds' cells' among the four, weighed alike). What draws the land buries its finer hills under it. */
+	double BedAt(const FVector& Dir, double& OutLevelCm) const;
 	/** Made by UpdateWater: the records before each word of ShoreBits (and ShoreBits2). */
 	TArray<int32> ShoreRank;
 	TArray<int32> ShoreRank2;
@@ -502,6 +513,17 @@ struct FErosionSettings
 	 *  balance, a salt lake; or where that leaves little water, a salt pan, a flat crust at the level twice that inflow
 	 *  would reach. Its basin then drains into it, and none of its water runs on. (FLandModel::LakeKind.) */
 	bool bCloseBasins = true;
+	/** How much faster a lake's way out wears than a river elsewhere would (the OutletCells cells from its lip on down: its
+	 *  lip alone, as the river checks hold best), as long as the lake runs out at all: its whole river runs over its lip,
+	 *  in floods as well, and its rim gives way. A bowl among a range's ridges, whose way out runs down the range's flank,
+	 *  drains; a basin whose river leaves over a plain keeps its lake. 1: no faster. */
+	float OutletWear = 6.f;
+	int32 OutletCells = 1;
+	/** Whether the lakes the wear let out leave their beds: a plain at the level each stood at as it drained, falling
+	 *  BedFall (m) a cell to where its water ran out (FLandModel::BedBits), over which what draws the land buries its finer
+	 *  hills, rather than the field's bowl under it, whose hills a river crossing it would cut its floodplain through. */
+	bool bLakeBeds = true;
+	float BedFall = 2.f;
 };
 
 namespace SlonkLand
