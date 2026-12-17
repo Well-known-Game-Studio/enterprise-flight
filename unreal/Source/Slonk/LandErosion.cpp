@@ -249,6 +249,7 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 	TArray<float> Wear;
 	TArray<int32> Worn, LakeOf, Stack;
 	TArray<uint8> WasLake;
+	TArray<float> WasLevel;
 	const bool bOutlets = Set.OutletWear > 1.f && Set.OutletCells > 0;
 	if (bOutlets) { Wear.Init(1.f, NC); }
 	for (int32 Pass = 0; Pass < FMath::Max(Set.Passes, 1); ++Pass)
@@ -257,7 +258,7 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 		EroFlood(M, H, Sea, Seeds, Filled, Order);
 		EroDrain(M, Sea, Filled, Order, Rain, Rec, RecDiag, Q);
 		auto IsLake = [&](int32 C) { return !Sea[C] && Filled[C] > H[C] + 1.f; };
-		if (Pass == 0 && Set.bLakeBeds) { WasLake.SetNumUninitialized(NC); for (int32 C = 0; C < NC; ++C) { WasLake[C] = IsLake(C) ? 1 : 0; } }
+		if (Pass == 0 && Set.bLakeBeds) { WasLake.SetNumUninitialized(NC); for (int32 C = 0; C < NC; ++C) { WasLake[C] = IsLake(C) ? 1 : 0; } WasLevel = Filled; }
 		// Each lake that runs out at all wears its way out faster than a river elsewhere would (OutletWear), the OutletCells
 		// cells from its lip on down: its whole river runs over its lip, in floods as well (a lake's outburst can
 		// cut in days what its river would in ages), and a rim of the land's bowls gives way. Graded as any river's channel
@@ -338,33 +339,38 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 	// ---- the beds of the lakes the wear let out: what their rivers brought them while they stood is left, a plain at the
 	// level they stood at as they drained, falling gently (BedFall a cell) to where their water ran out, rather than the
 	// bowl of the field's land under it. Over the cells that stood a metre and more under a lake when the wear began and
-	// stand under none now, raised from where each runs out (its lower land beside it) up across it, never lowered; then the
-	// water's way again over them. Kept with the model (Beds), so what draws the land buries its finer hills under them. ----
+	// stand under none now, raised from where each runs out (its lower land beside it) up across it, never lowered and never
+	// over the level its lake stood at then; then the water's way again over them. Kept with the model (Beds), so what
+	// draws the land buries its finer hills under them. ----
 	M.BedBits.Reset(); M.BedLevels.Reset(); M.BedRank.Reset();
-	if (Set.bLakeBeds && WasLake.Num() == NC)
+	if (Set.bLakeBeds && WasLake.Num() == NC && WasLevel.Num() == NC)
 	{
-		TArray<uint8> Bed;
+		TArray<uint8> Bed, Way;
 		Bed.SetNumZeroed(NC);
+		Way.SetNumZeroed(NC);
 		int32 NumBed = 0;
 		for (int32 C = 0; C < NC; ++C) { if (WasLake[C] && !Sea[C] && Filled[C] - H[C] <= 1.f) { Bed[C] = 1; ++NumBed; } }
-		// (Not where a lake still standing runs out across it: its way out through its old bed kept as the wear left it,
-		// the land it crosses no bed, or the plain built up there would stand across its way out and hold it higher.)
+		// (Not where a lake still standing runs out across it, all the way down: its way out kept as the wear left it, the
+		// land it crosses no bed, or the plain built up there would stand across its way out and hold it higher.)
 		for (int32 C = 0; C < NC; ++C)
 		{
 			if (Sea[C] || Filled[C] - H[C] <= 1.f) { continue; }
-			for (int32 X = Rec[C], Guard = 0; Guard < NC && X != C && !Sea[X]; ++Guard)
+			for (int32 X = Rec[C]; X != C && !Sea[X] && !Way[X]; X = Rec[X])
 			{
+				Way[X] = 1;
 				if (Bed[X]) { Bed[X] = 0; --NumBed; }
-				else if (Filled[X] - H[X] <= 1.f) { break; }
 				if (Rec[X] == X) { break; }
-				X = Rec[X];
 			}
 		}
 		if (NumBed > 0)
 		{
+			// (Each bed cell's ceiling: the level its lake stood at when the wear began.)
+			auto Ceil = [&](int32 C) { return FMath::Max(WasLevel[C], H[C]); };
 			TArray<FEroItem> Heap;
-			TArray<float> Plain;
+			TArray<float> Plain, Depth0;
 			Plain.Init(TNumericLimits<float>::Max(), NC);
+			Depth0.SetNumUninitialized(NC);
+			for (int32 C = 0; C < NC; ++C) { Depth0[C] = Filled[C] - H[C]; }
 			for (int32 C = 0; C < NC; ++C)
 			{
 				if (!Bed[C]) { continue; }
@@ -377,7 +383,7 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 					// (A neighbour as low as it too: the wear grades a let-out floor dead level to its worn lip, and the plain
 					// rises from there.)
 					const float From = Sea[Y] ? 0.f : Filled[Y];
-					if (From <= H[C] + 0.01f && From + Set.BedFall < Plain[C]) { Plain[C] = FMath::Max(From + Set.BedFall, H[C]); }
+					if (From <= H[C] + 0.01f && From + Set.BedFall < Plain[C]) { Plain[C] = FMath::Min(FMath::Max(From + Set.BedFall, H[C]), Ceil(C)); }
 				}
 				if (Plain[C] < TNumericLimits<float>::Max()) { Heap.HeapPush(FEroItem{ Plain[C], C }); }
 			}
@@ -392,15 +398,30 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 				{
 					const int32 Y = Nb[Kk];
 					if (!Bed[Y]) { continue; }
-					const float V = FMath::Max(It.H + Set.BedFall * (Kk < 4 ? 1.f : Diag), H[Y]);
+					const float V = FMath::Min(FMath::Max(It.H + Set.BedFall * (Kk < 4 ? 1.f : Diag), H[Y]), Ceil(Y));
 					if (V < Plain[Y]) { Plain[Y] = V; Heap.HeapPush(FEroItem{ V, Y }); }
 				}
+			}
+			for (int32 C = 0; C < NC; ++C)
+			{
+				if (!Bed[C]) { continue; }
+				if (Plain[C] == TNumericLimits<float>::Max()) { Bed[C] = 0; continue; }
+				H[C] = FMath::Max(H[C], Plain[C]);
+			}
+			EroFlood(M, H, Sea, Seeds, Filled, Order);
+			// (And what the plain would hold water in, a river coming into it lower than it or a hollow between beds, filled
+			// to its brim as the bed is: the river comes down onto the plain over what it laid, rather than standing in a
+			// pond behind it. Not on a lake's way out.)
+			for (int32 C = 0; C < NC; ++C)
+			{
+				if (Sea[C] || Way[C] || Filled[C] - H[C] <= FMath::Max(Depth0[C], 0.f) + 0.05f) { continue; }
+				H[C] = Filled[C];
+				Bed[C] = 1;
 			}
 			M.BedBits.SetNumZeroed((NC + 63) / 64);
 			for (int32 C = 0; C < NC; ++C)
 			{
-				if (!Bed[C] || Plain[C] == TNumericLimits<float>::Max()) { continue; }
-				H[C] = FMath::Max(H[C], Plain[C]);
+				if (!Bed[C]) { continue; }
 				M.BedBits[C >> 6] |= 1ull << (C & 63);
 				M.BedLevels.Add(H[C] * 100.f);
 			}

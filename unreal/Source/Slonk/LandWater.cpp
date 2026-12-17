@@ -2158,8 +2158,10 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 			}
 		}
 		const double G0 = G;
-		double Pull = 0.0, PullWt = 0.0, TribCut = TNumericLimits<double>::Max(), TribRise = 0.0, RiverBest = TNumericLimits<double>::Max(), WallRise = 0.0, EdgeBest = (double)W.EdgeCm;
-		FVector2D WallAway = FVector2D::ZeroVector, TribAway = FVector2D::ZeroVector;
+		double Pull = 0.0, PullWt = 0.0, RiverBest = TNumericLimits<double>::Max(), WallRise = 0.0, EdgeBest = (double)W.EdgeCm;
+		FVector2D WallAway = FVector2D::ZeroVector;
+		// (The streams joining greater rivers here: each one's valley cut, its walls' rise and their way up.)
+		double TribCuts[MaxReaches], TribRises[MaxReaches]; FVector2D TribAways[MaxReaches]; int32 NumTrib = 0;
 		const double FloorWander = 1.0 + 0.12 * SlonkTerrain::Noise3(Dir * (RadiusCm / 2.5e5) + FVector(5.3, 8.1, 2.7)) + 0.06 * SlonkTerrain::Noise3(Dir * (RadiusCm / 7.0e4) + FVector(1.7, 3.9, 6.2));
 		for (int32 r = 0; r < NumReaches; ++r)
 		{
@@ -2210,7 +2212,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 			const double Wt = (1.0 - FMath::SmoothStep(2.0 * Reach, 4.0 * Reach, Asked)) * Rc.Fade;
 			const double Change = (Held - G0) * Wt;
 			// (A stream's valley where it joins a greater river: as deep as its own, where the greater one's side stands over it.)
-			if (Rc.bTrib && Change < 0.0 && G0 + Change < TribCut) { TribCut = G0 + Change; TribRise = Rise; TribAway = Rc.Away; }
+			if (Rc.bTrib && Change < 0.0) { TribCuts[NumTrib] = G0 + Change; TribRises[NumTrib] = Rise; TribAways[NumTrib] = Rc.Away; ++NumTrib; }
 			// (How near, in its own floodplain's widths: inside its floodplain a river's valley is all but its alone.)
 			const double Near = Rc.Off / Plain;
 			// (Beside a fall, land its valley leaves as it is still has its say, as much as the river's own floor would have
@@ -2295,17 +2297,32 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 			// as a cliff. Lowered toward it by how far under the blend it lies, eased in over 10 m so the ground's slope there
 			// is always a share of the two walls' (never steeper than either, nor under the stream's own valley; where the
 			// greater valley stands well over it, its own walls 5 m over its cut); and its walls' height and way up with it,
-			// eased in over 100 m, so what wears them turns no faster than the ground does. Not where the valleys fill, nor
-			// by a lake.)
-			if (Pull <= 0.0 && LakeMask <= 0.0 && TribCut < G)
+			// eased in over 100 m, so what wears them turns no faster than the ground does: the streams' within 10 m of the
+			// deepest, by how near, so where two streams' valleys meet their ways up cancel as at any divide. Fading out over
+			// the band where a lake's points begin, and over the first 10 m where the valleys fill.)
+			if (NumTrib > 0 && PullWt > 0.0)
 			{
 				constexpr double Ease = 1000.0, EaseWay = 1.0e4;
-				const double Xe = (G - TribCut) / Ease;
-				const double Lower = Xe >= 1.0 ? (G - TribCut) - 0.5 * Ease : Ease * Xe * Xe * Xe * (1.0 - 0.5 * Xe);
-				const double Own = FMath::SmoothStep(0.0, EaseWay, G - TribCut);
-				G -= Lower;
-				Rise = FMath::Lerp(Rise, TribRise, Own);
-				A = FMath::Lerp(A, TribAway * LandValleySlope, Own);
+				double TribCut = TNumericLimits<double>::Max();
+				for (int32 t = 0; t < NumTrib; ++t) { TribCut = FMath::Min(TribCut, TribCuts[t]); }
+				const double Gate = (1.0 - FMath::SmoothStep(0.0, LakeEdge, LakeMask)) * (1.0 - FMath::SmoothStep(0.0, Ease, Pull / PullWt));
+				if (TribCut < G && Gate > 0.0)
+				{
+					double Wsum = 0.0, TribRise = 0.0;
+					FVector2D TribAway = FVector2D::ZeroVector;
+					for (int32 t = 0; t < NumTrib; ++t)
+					{
+						const double Wt = FMath::Square(FMath::Max(1.0 - (TribCuts[t] - TribCut) / Ease, 0.0));
+						Wsum += Wt; TribRise += Wt * TribRises[t]; TribAway += TribAways[t] * Wt;
+					}
+					TribRise /= Wsum; TribAway /= Wsum;
+					const double Xe = (G - TribCut) / Ease;
+					const double Lower = Xe >= 1.0 ? (G - TribCut) - 0.5 * Ease : Ease * Xe * Xe * Xe * (1.0 - 0.5 * Xe);
+					const double Own = FMath::SmoothStep(0.0, EaseWay, G - TribCut) * Gate;
+					G -= Lower * Gate;
+					Rise = FMath::Lerp(Rise, TribRise, Own);
+					A = FMath::Lerp(A, TribAway * LandValleySlope, Own);
+				}
 			}
 			// (Its walls, where it cut the land, by the reaches' say as their heights: the less of how high over its floor
 			// and how far under the land, eased, for what wears them (SlonkTerrain's gullies); the way up them out from the

@@ -513,6 +513,22 @@ bool FSlonkLandErosionTest::RunTest(const FString& Parameters)
 		Off = FMath::Max(Off, FMath::Abs(B - Want));
 		++Checked;
 	}
+	// (And at the middles of the lakes' beds themselves, up to 200 of them over the world: a share of the land too small for
+	// the cells above to meet often.)
+	int32 BedChecked = 0, BedCells = 0;
+	for (const uint64 Wd : LandOnly->BedBits) { BedCells += FMath::CountBits64(Wd); }
+	for (int64 K = 0; K < NC && BedChecked < 200; ++K)
+	{
+		const int32 C = (int32)((K * 7919) % NC);
+		if (!(LandOnly->BedBits.IsValidIndex(C >> 6) && (LandOnly->BedBits[C >> 6] & (1ull << (C & 63)))) || M->Ground0[C] < 0.f) { continue; }
+		const FVector D = M->CellDir(C / (N * N), C % N, (C % (N * N)) / N);
+		const double A = SlonkTerrain::SampleStructure(P, D, 2.0e4).HeightCm, B = SlonkTerrain::SampleStructure(Worn, D, 2.0e4).HeightCm;
+		double BedCm = 0.0;
+		const double BedW = LandOnly->BedAt(D, BedCm);
+		const double Want = A + M->Delta[C] > 0.0 ? FMath::Lerp(A + M->Delta[C], FMath::Max(BedCm, 0.0), BedW) : A + M->Delta[C];
+		Off = FMath::Max(Off, FMath::Abs(B - Want));
+		++BedChecked;
+	}
 	// And between the cells, on the coasts: no land the field puts above the sea worn under it.
 	int32 Shore = 0, Flooded = 0;
 	for (int32 i = 0; i < 20000; ++i)
@@ -523,9 +539,9 @@ bool FSlonkLandErosionTest::RunTest(const FString& Parameters)
 		Shore += A.HeightCm < 2.0e4 ? 1 : 0;
 		Flooded += SlonkTerrain::SampleStructure(Worn, D, 2.0e4).bWater ? 1 : 0;
 	}
-	AddInfo(FString::Printf(TEXT("the field over the worn land: at %d cells' middles within %.1f m of the cell's change; of %d places of low land, %d worn under the sea"),
-		Checked, Off / 100.0, Shore, Flooded));
-	TestTrue(TEXT("the field reads the worn land"), Checked > 100 && Off < 5.0e3);
+	AddInfo(FString::Printf(TEXT("the field over the worn land: at %d cells' middles and %d of the lakes' beds' (of %d) within %.1f m of the cell's change; of %d places of low land, %d worn under the sea"),
+		Checked, BedChecked, BedCells, Off / 100.0, Shore, Flooded));
+	TestTrue(TEXT("the field reads the worn land"), Checked > 100 && BedChecked >= FMath::Min(BedCells, 50) && Off < 5.0e3);
 	TestTrue(TEXT("and no land worn under the sea between the cells"), Shore > 100 && Flooded == 0);
 	return true;
 }
@@ -3255,10 +3271,10 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 			Count(FreeSills, 10.0), Count(FreeSills, 100.0), Count(FreeSills, 300.0), FreeSills.Num(), Rims.Num(), Count(Rims, 10.0), Count(Rims, 100.0), Count(Rims, 300.0), Pct(Rims, 1.0), Count(Rims0, 10.0), Count(Rims0, 100.0), Count(Rims0, 300.0), Rims0.Num()));
 		// (Few against those over their lips as the model's cells see them, or against all the outflows, a five hundredth,
 		// whichever allows more: the wear lets lakes down to their lips itself (FErosionSettings::OutletWear), so there may be
-		// few over them left for the letting down to bring down.)
+		// few over them left for the letting down to bring down; but those at least halved.)
 		const int32 Few = FMath::Max(Sills.Num() / 500, 1);
 		TestTrue(TEXT("the lakes let down to the land's own lips: few outflows leaving their lake's water over land well under it"),
-			Sills0.Num() > 1000 && Count(Sills0, 100.0) > Count(Sills, 100.0) && Count(FreeSills, 100.0) <= FMath::Max(Count(Sills0, 100.0) / 20, Few) && Count(FreeSills, 300.0) <= FMath::Max(1, Count(Sills0, 300.0) / 20)
+			Sills0.Num() > 1000 && Count(Sills0, 100.0) >= 2 * FMath::Max(Count(Sills, 100.0), 1) && Count(FreeSills, 100.0) <= FMath::Max(Count(Sills0, 100.0) / 20, Few) && Count(FreeSills, 300.0) <= FMath::Max(1, Count(Sills0, 300.0) / 20)
 			&& Count(Sills, 100.0) <= FMath::Max(Count(Sills0, 100.0) / 4, Few) && Water1 < Water0 && LakeCells1 > LakeCells0 * 4 / 5);
 		TestTrue(TEXT("few lakes' waters giving out over land far under them"), Count(Rims, 100.0) <= FMath::Min(200, Count(Rims0, 100.0) / 4));
 	}
