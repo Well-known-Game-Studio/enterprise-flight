@@ -1589,8 +1589,8 @@ namespace
 	/** Each lake's water near a direction, as FLandModel::LakeNearAt reads it: for each of its shore's wet points within three
 	 *  steps, its nearness (whole within one, none past three) and its lake's level; without shores, each lake cell within a
 	 *  cell and a half (whole within half a cell: the nine about it are all that are read). */
-	template <typename FVisit>
-	void LandLakesNear(const FLandModel& M, const FVector& DirIn, FVisit&& Visit)
+	template <typename FSkip, typename FVisit>
+	void LandLakesNear(const FLandModel& M, const FVector& DirIn, FSkip&& Skip, FVisit&& Visit)
 	{
 		if (M.WaterNear.Num() != M.Delta.Num() || M.Surface.Num() != M.Delta.Num() || !M.IsValid()) { return; }
 		const int32 N = M.N;
@@ -1605,7 +1605,7 @@ namespace
 				const int32 C = M.CellOff(F, Xc + di, Yc + dj);
 				if (C < 0 || !(M.WaterNear[C] & LandLakeBit)) { continue; }
 				const double W = 1.0 - FMath::SmoothStep(0.5, 1.5, FMath::Sqrt(FMath::Square(Xc + di - X) + FMath::Square(Yc + dj - Y)));
-				if (W > 0.0) { Visit(W, (double)M.Surface[C]); }
+				if (W > 0.0 && !Skip(W)) { Visit(W, (double)M.Surface[C]); }
 			}
 			return;
 		}
@@ -1623,7 +1623,7 @@ namespace
 		for (int32 b = -3; b <= 3; ++b) for (int32 a = -3; a <= 3; ++a)
 		{
 			const double W = 1.0 - FMath::SmoothStep(1.0, 3.0, FMath::Sqrt(FMath::Square(Xi + a - Xs) + FMath::Square(Yi + b - Ys)));
-			if (W <= 0.0) { continue; }
+			if (W <= 0.0 || Skip(W)) { continue; }
 			int32 C = -1, Si = 0, Sj = 0;
 			M.ShorePoint(F, Xi + a, Yi + b, C, Si, Sj);
 			float Lv = 0.f;
@@ -1637,7 +1637,7 @@ double FLandModel::LakeNearAt(const FVector& DirIn, double& OutLevelCm) const
 {
 	OutLevelCm = 0.0;
 	double Best = 0.0;
-	LandLakesNear(*this, DirIn, [&](double W, double Lv) { if (W > Best) { Best = W; OutLevelCm = Lv; } });
+	LandLakesNear(*this, DirIn, [&](double W) { return W <= Best; }, [&](double W, double Lv) { Best = W; OutLevelCm = Lv; });
 	return Best;
 }
 
@@ -1645,9 +1645,10 @@ double FLandModel::LakeHeldCut(const FVector& DirIn, double GroundCm, double Cut
 {
 	if (CutCm >= 0.0) { return CutCm; }
 	// (Each lake near pulls the cut up to its own limit by how near it is, and the strongest pull holds: by one lake's level
-	// alone, the nearest's, the limit flipped where two lakes at different levels came equally near, a step of tens of metres.)
+	// alone, the nearest's, the limit flipped where two lakes at different levels came equally near, a step of tens of metres.
+	// A point whose pull could not pass the strongest yet, the whole cut by its nearness, is not looked up.)
 	double Pull = 0.0;
-	LandLakesNear(*this, DirIn, [&](double W, double Lv) { Pull = FMath::Max(Pull, W * (FMath::Max(CutCm, -0.5 * FMath::Abs(GroundCm - Lv)) - CutCm)); });
+	LandLakesNear(*this, DirIn, [&](double W) { return -W * CutCm <= Pull; }, [&](double W, double Lv) { Pull = FMath::Max(Pull, W * (FMath::Max(CutCm, -0.5 * FMath::Abs(GroundCm - Lv)) - CutCm)); });
 	return CutCm + Pull;
 }
 
@@ -1896,8 +1897,8 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 		// floodplain is wide enough to hold the channel's winding.)
 		struct FReach { double Across, Off, Level, Wd, Dp, Fade, Coast, FillS, Beyond, LevelHi, LevelLo, ChanFade = 1.0; bool bSoftCut = false; double PlainCm = 0.0, CoastW = 1.0, Signed = 1.0e12; uint16 Stem = 0; FVector2D Away = FVector2D::ZeroVector; double Gentle = 1.0, Est = 0.0; bool bTrib = false; double Drawn = 1.0; };
 		// (The rivers' cells about it, one ring, or two on a grid finer than the wear's (25 cells), and the channels of deltas
-		// and estuaries near it after them: room for as many of those as a ring leaves on the wear's own grid.)
-		constexpr int32 MaxReaches = 40;
+		// and estuaries near it after them: room for as many of those as a ring leaves on the wear's own grid, 23.)
+		constexpr int32 MaxReaches = 48;
 		FReach Reaches[MaxReaches]; int32 NumReaches = 0;
 		int32 Seen[25]; int32 NumSeen = 0;
 		const int32 Rings = N > FErosionSettings::CellsFor ? 2 : 1;

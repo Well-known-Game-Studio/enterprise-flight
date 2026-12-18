@@ -1282,12 +1282,14 @@ bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+/** The fewest crossings of a lake's level by land the gullies cut a metre and more, within a step of its shore's points, the
+ *  check of cliffs where a range comes down to a lake must look at on Slonk.Land.Water's world (there 140, of some 5500
+ *  crossings in all: where they are held, or their ridges stand, they do not cut). */
+constexpr int32 LakeCliffCrossingsLeast = 70;
+
 /** The checks of a world's rivers and lakes on its land (Slonk.Land.Water), on any world worn any way: asked of a test, they
  *  pass or fail it; asked of none (Lab.Land.Worlds, several worlds at once), they are kept, with how many of the places
  *  each looks at are at fault, how badly, and where the worst is. */
-/** The fewest crossings of a lake's level by the land the gullies cut, within a step of its shore's points, the check of
- *  cliffs where a range comes down to a lake must look at (Slonk.Land.Water's world: some 5500). */
-constexpr int32 LakeCliffCrossingsLeast = 1000;
 
 struct FLandWaterCheck
 {
@@ -3524,10 +3526,14 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 		AddInfo(FString::Printf(TEXT("the lakes over the land: %d outflows leave their lake's water on land under its level by 10 / 100 / 300 m and more at %d / %d / %d (the most %.0f m), against %d / %d / %d of %d as the model's cells see them (of those not running into a lake below, %d / %d / %d of %d); at %d points of their shores beside land their water does not reach under their level, 10 / 100 / 300 m and more under it at %d / %d / %d (the most %.0f m), against %d / %d / %d of %d"),
 			Sills.Num(), Count(Sills, 10.0), Count(Sills, 100.0), Count(Sills, 300.0), Pct(Sills, 1.0), Count(Sills0, 10.0), Count(Sills0, 100.0), Count(Sills0, 300.0), Sills0.Num(),
 			Count(FreeSills, 10.0), Count(FreeSills, 100.0), Count(FreeSills, 300.0), FreeSills.Num(), Rims.Num(), Count(Rims, 10.0), Count(Rims, 100.0), Count(Rims, 300.0), Pct(Rims, 1.0), Count(Rims0, 10.0), Count(Rims0, 100.0), Count(Rims0, 300.0), Rims0.Num()));
-		// (Worn as worlds are made, with no outlets worn faster: many over their lips as the model's cells see them, few left.)
+		// (Worn as worlds are made, with no outlets worn faster: many over their lips as the model's cells see them, few left.
+		// Worn faster (a lab's), the wear lets lakes down to their lips itself and leaves few for the letting down: then
+		// against all the outflows, a five hundredth, but those at least halved.)
+		const bool bOutlets = Worn.OutletWear > 1.f;
+		const int32 Few = bOutlets ? FMath::Max(Sills.Num() / 500, 1) : 0;
 		TestTrue(TEXT("the lakes let down to the land's own lips: few outflows leaving their lake's water over land well under it"),
-			Sills0.Num() > 1000 && Count(Sills0, 100.0) > 100 && Count(FreeSills, 100.0) <= Count(Sills0, 100.0) / 20 && Count(FreeSills, 300.0) <= FMath::Max(1, Count(Sills0, 300.0) / 20)
-			&& Count(Sills, 100.0) <= Count(Sills0, 100.0) / 4 && Water1 < Water0 && LakeCells1 > LakeCells0 * 4 / 5);
+			Sills0.Num() > 1000 && Count(Sills0, 100.0) > (bOutlets ? 2 * FMath::Max(Count(Sills, 100.0), 1) - 1 : 100) && Count(FreeSills, 100.0) <= FMath::Max(Count(Sills0, 100.0) / 20, Few)
+			&& Count(FreeSills, 300.0) <= FMath::Max(1, Count(Sills0, 300.0) / 20) && Count(Sills, 100.0) <= FMath::Max(Count(Sills0, 100.0) / 4, Few) && Water1 < Water0 && LakeCells1 > LakeCells0 * 4 / 5);
 		TestTrue(TEXT("few lakes' waters giving out over land far under them"), Count(Rims, 100.0) <= FMath::Min(200, Count(Rims0, 100.0) / 4));
 	});
 	// ---- the lakes' shores in the ranges: two lines of 3 km, 20 m a step, over the cells their water reaches there: no cliff
@@ -3564,7 +3570,7 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 					{
 						const double Over = FMath::Abs(H - Was) - FMath::Abs(Hp - WasPlain);
 						const bool bCut = H <= Hp + 100.0 && Was <= WasPlain + 100.0;
-						Crossed[i] += Near >= 1.0 && bCut ? 1 : 0;
+						Crossed[i] += Near >= 1.0 && bCut && (Hp - H > 100.0 || WasPlain - Was > 100.0) ? 1 : 0;
 						if (Near < 1.0) { Off[i] += Over > 2.0e3 ? 1 : 0; }
 						else if (!bCut) { Raised[i] += Over > 2.0e3 ? 1 : 0; }
 						else { Worst[i] = FMath::Max(Worst[i], Over); Cliffs[i] += Over > 2.0e3 ? 1 : 0; }
@@ -3575,10 +3581,12 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 		});
 		int32 Found = 0, PitPts = 0, Further = 0, Ridges = 0, Crossings = 0; double Most = 0.0;
 		for (int32 i = 0; i < Shore.Num(); ++i) { Found += Cliffs[i]; PitPts += Pits[i]; Further += Off[i]; Ridges += Raised[i]; Crossings += Crossed[i]; Most = FMath::Max(Most, Worst[i]); Place(TEXT("a cliff where a range comes down to a lake"), Shore[i], DirOf(Shore[i]), Cliffs[i], Worst[i]); }
-		AddInfo(FString::Printf(TEXT("%d cells of lakes' shores in the ranges, %d crossings of a lake's level within a step of its shore's points where the gullies cut: %d cliffs of 20 m and more in 20 m at a lake's level the gullies cut that the land without them has not within a step of its shore's points (the worst %.1f m), %d more out to two steps, %d where their ridges stand up through it; %d points of dry land beside a lake (of %d) the gullies bring 5 m and more under its level from over it"),
+		AddInfo(FString::Printf(TEXT("%d cells of lakes' shores in the ranges, %d crossings of a lake's level within a step of its shore's points where the gullies cut a metre and more: %d cliffs of 20 m and more in 20 m at a lake's level the gullies cut that the land without them has not within a step of its shore's points (the worst %.1f m), %d more out to two steps, %d where their ridges stand up through it; %d points of dry land beside a lake (of %d) the gullies bring 5 m and more under its level from over it"),
 			Shore.Num(), Crossings, Found, Most / 100.0, Further, Ridges, PitPts, Shore.Num() * 302));
-		// (Of crossings looked at, not cells: most of a lake's cells are under its water, their lines far from its shore.)
-		TestTrue(TEXT("no cliff where a range comes down to a lake"), Crossings >= LakeCliffCrossingsLeast && Found == 0);
+		// (Of crossings looked at where the gullies cut, not cells: most of a lake's cells are under its water, their lines far
+		// from its shore. On the test's own world only: another may have few lakes in its ranges.)
+		TestTrue(TEXT("no cliff where a range comes down to a lake"), Found == 0);
+		if (Test) { TestTrue(TEXT("the check of cliffs where a range comes down to a lake looks at enough places the gullies cut"), Crossings >= LakeCliffCrossingsLeast); }
 	});
 	// ---- the lakes' shores on the land finer than their cells (reported): the cells their water reaches, their own and those
 	// beside them, and the lakes the land holds no water in at all ----

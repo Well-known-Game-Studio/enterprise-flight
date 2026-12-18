@@ -528,7 +528,7 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 	int32 FaceN = 512;
 	{
 		FString V;
-		if (LabWorldSetting(WorldWords, TEXT("n"), V)) { FaceN = FMath::Clamp(FCString::Atoi(*V), 64, 2048); }
+		if (LabWorldSetting(WorldWords, TEXT("n"), V)) { FaceN = FMath::Clamp(FCString::Atoi(*V), 64, 1024); }
 	}
 	const int32 N = FaceN, NC = 6 * N * N;
 	const double CellCm = P.RadiusCm * UE_DOUBLE_PI / (2.0 * N);
