@@ -548,7 +548,8 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 	// ("quick": no places drawn, the card alone, to Saved/LandLab/quick, latest and prev left as they are. "only=<word>":
 	// only the places whose names have it drawn, over latest's own, which stays the run before's for the others; each one
 	// drawn moves latest's pictures of it to prev first, so it is set beside the run just before it and the others beside
-	// theirs, and its index is written to index_only.txt, leaving the full run's whole.)
+	// theirs, and its index and pages are written as index_only.txt, index_only.html and compare_only.html, of the places
+	// drawn alone, leaving the full run's whole.)
 	const bool bQuick = WorldWords.Contains(TEXT("quick"));
 	FString OnlyWord;
 	LabWorldSetting(WorldWords, TEXT("only"), OnlyWord);
@@ -1447,11 +1448,9 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 		const FString Stem = FString::Printf(TEXT("%02d_%s"), k, *Pl.Name);
 		if (!OnlyWord.IsEmpty())
 		{
-			for (const TCHAR* Kind : { TEXT("_map.png"), TEXT("_view.png") })
-			{
-				const FString Was = Out / (Stem + Kind);
-				if (Fm.FileExists(*Was)) { Fm.MakeDirectory(*Prev, true); Fm.Move(*(Prev / (Stem + Kind)), *Was, true, true); }
-			}
+			TArray<FString> Kept;
+			Fm.FindFiles(Kept, *(Out / (Stem + TEXT("_*.png"))), true, false);
+			for (const FString& Was : Kept) { Fm.MakeDirectory(*Prev, true); Fm.Move(*(Prev / Was), *(Out / Was), true, true); }
 		}
 		const FPlanetTerrainParams& Pg = Pl.bGameTile ? WetT : Pl.bTile ? Plain : (Pl.bNoShapes ? Bare2 : Pl.bDry ? Dry : Pl.bStraight ? Straight : Wet);
 		if (Pl.bGameTile)
@@ -1961,7 +1960,8 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 	Card += RainCard;
 	Index += Card;
 	Index += FString::Printf(TEXT("drawn in %.1f s, the card in %.1f s\n"), T2 - T1, T3 - T2);
-	FFileHelper::SaveStringToFile(Index, *(Out / (OnlyWord.IsEmpty() ? FString(TEXT("index.txt")) : FString(TEXT("index_only.txt")))));
+	const FString Only = OnlyWord.IsEmpty() ? FString() : FString(TEXT("_only"));
+	FFileHelper::SaveStringToFile(Index, *(Out / (TEXT("index") + Only + TEXT(".txt"))));
 	// Pages to look at it all: this run's places, each map beside its view; and each beside the run before's.
 	{
 		FString Html = TEXT("<!doctype html><meta charset=utf-8><title>Land lab</title><style>body{font:14px sans-serif;background:#111;color:#ddd;margin:16px}img{width:49%;vertical-align:top}h3{margin:18px 0 6px}pre{color:#9c9}</style>");
@@ -1969,12 +1969,13 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 		Html += TEXT("<h2>Land lab</h2><pre>") + Card + TEXT("</pre>");
 		for (int32 k = 0; k < Places.Num(); ++k)
 		{
+			if (!OnlyWord.IsEmpty() && !Places[k].Name.Contains(OnlyWord)) { continue; }
 			const FString Stem = FString::Printf(TEXT("%02d_%s"), k, *Places[k].Name);
 			Html += FString::Printf(TEXT("<h3>%s: %s</h3><img src=\"%s_map.png\"> <img src=\"%s_view.png\">"), *Stem, *Places[k].Caption, *Stem, *Stem);
 			Cmp += FString::Printf(TEXT("<h3>%s: %s</h3><img src=\"../prev/%s_view.png\"> <img src=\"%s_view.png\"><br><img src=\"../prev/%s_map.png\"> <img src=\"%s_map.png\">"), *Stem, *Places[k].Caption, *Stem, *Stem, *Stem, *Stem);
 		}
-		FFileHelper::SaveStringToFile(Html, *(Out / TEXT("index.html")));
-		FFileHelper::SaveStringToFile(Cmp, *(Out / TEXT("compare.html")));
+		FFileHelper::SaveStringToFile(Html, *(Out / (TEXT("index") + Only + TEXT(".html"))));
+		FFileHelper::SaveStringToFile(Cmp, *(Out / (TEXT("compare") + Only + TEXT(".html"))));
 	}
 	AddInfo(FString::Printf(TEXT("land lab: %d places drawn to %s in %.1f s (the world worn in %.1f s)"), Places.Num(), *Out, T2 - T1, T1 - T0));
 	TArray<FString> Lines;
