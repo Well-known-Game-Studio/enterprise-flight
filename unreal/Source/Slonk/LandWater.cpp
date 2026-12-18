@@ -2317,7 +2317,7 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 	Pd.Land = Worn;
 	// (Without the small valleys and the ranges' gullies, which are let out about the rivers.)
 	Pd.bSmallValleys = false;
-	auto DryAt = [&Pd](const FVector& D) { return FMath::Max(SlonkTerrain::SampleStructure(Pd, D, 0.0).HeightCm, 0.0); };
+	auto DryAt = [&Pd](const FVector& D) { return FMath::Max(SlonkTerrain::SampleStructureHeightCm(Pd, D, 0.0), 0.0); };
 	auto DirOf = [&M, N](int32 X) { const int32 NN = N * N, Fc = X / NN, Rr = X - Fc * NN; return M.CellDir(Fc, Rr % N, Rr / N); };
 	auto IsRiverCell = [&M](int32 X) { return X >= 0 && (M.RiverBits[X >> 6] & (1ull << (X & 63))) != 0; };
 	auto IsLakeCell = [&M](int32 X) { return X >= 0 && M.Lake[X] >= 100.f; };
@@ -2329,7 +2329,7 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 	// way lowest (a metre of it as 20 m further) and the sea beyond it most open (out to 30 km, a kilometre of it as 250 m
 	// nearer); its outlet just past the coast there, 600 m out. A cell whose own middle is over the sea keeps the grid's.
 	{
-		auto SeaAt = [&Pd](const FVector& D) { return SlonkTerrain::SampleStructure(Pd, D, 0.0).HeightCm; };
+		auto SeaAt = [&Pd](const FVector& D) { return SlonkTerrain::SampleStructureHeightCm(Pd, D, 0.0); };
 		TArray<int32> Ms;
 		for (int32 C = 0; C < NC; ++C)
 		{
@@ -3127,7 +3127,7 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 		// apex, where its plain begins: a third of that reach up its course from the coast, but where its water stands no
 		// higher than that over the sea.
 		const double Rmax = LandDeltaMaxCm(M.RadiusCm, N), HalfMax = LandDeltaHalfMaxCm(M.RadiusCm, N);
-		auto SeaAt = [&](const FVector& D) { return SlonkTerrain::SampleStructure(Pd, D, 0.0).HeightCm; };
+		auto SeaAt = [&](const FVector& D) { return SlonkTerrain::SampleStructureHeightCm(Pd, D, 0.0); };
 		TArray<uint32> Recs;
 		Recs.SetNumZeroed(NMo);
 		TArray<TArray<uint8>> Shapes;
@@ -3388,7 +3388,7 @@ namespace
 					for (int32 i = 0; i < LandSub; ++i)
 					{
 						const double U = -1.0 + (I + (i + 0.5) / LandSub) * 2.0 / N, V = -1.0 + (J + (j + 0.5) / LandSub) * 2.0 / N;
-						Hs[j * LandSub + i] = (float)FMath::Max(SlonkTerrain::SampleStructure(Pd, SlonkTerrain::CubeDir(F, U, V), 0.0).HeightCm, 0.0);
+						Hs[j * LandSub + i] = (float)FMath::Max(SlonkTerrain::SampleStructureHeightCm(Pd, SlonkTerrain::CubeDir(F, U, V), 0.0), 0.0);
 					}
 				}
 				Out.Read.Add(C);

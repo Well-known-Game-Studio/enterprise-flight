@@ -4,7 +4,8 @@ The mesh carries the height field: positions, smooth normals and per-vertex biom
 slope, UV1 = moisture and rock, UV2 = ice and canyon, UV3 = lineae and forest cover, UV4 and UV5 = the land model's
 nearest river (how far across it, signed, in its half-widths; whether it has that river all about it; whether it is
 in its water) and, in UV5.x, a salt crust, UV6 = how sheltered from the sea's waves the shore is and how salt the
-water beside it (the land model's coasts), UV7.x = a bed of reeds (how likely a clump stands there), colour = crater, water (the sea's and a
+water beside it (the land model's coasts), UV7.x = a bed of reeds (how likely a clump stands there), UV7.y = the sea's and a lake's depth under their water in km,
+signed (their edge to the pixel; 0 on a chunk with none of it), colour = crater, water (the sea's and a
 lake's; a river's is drawn from UV4 and UV5), canyon wall, alpha
 the stratum). On a strange world with a geology of its own (GeoKind over 0: EGeology, PlanetTerrain.h) the
 lineae's place in the vertex carries that geology's mark instead, and the material draws it in the world's two geology
@@ -342,6 +343,12 @@ CODE = r"""
 float3 p = LP + float3(OX, OY, OZ);
 float hN = UV0.x; float slope = UV0.y; float wet = UV1.x; float rock = UV1.y; float ice = UV2.x; float canyon = UV2.y;
 float crater = Col.r; float water = Col.g; float wall = Col.b; float strat = ColA * 8.0;
+// The sea's and a lake's edge to the pixel (UV7.y: on a chunk with any of their water, each vertex's depth under it in km,
+// below zero on the land beside it): where that crosses zero between the vertices, straight across a triangle however
+// coarse, rather than the colour's green blended between them, which gave out in steps along the mesh's rows. (All 0 on a
+// chunk with none of that water: the green.)
+float wD = UV7.y;
+if (wD != 0.0) { water = saturate(0.5 + wD / max(fwidth(wD), 1e-6)); }
 // The land model's rivers. Linear between the points, the distance across a river (UV4.x, in its half-widths, signed by
 // the side) is exact along a straight stretch however coarse the mesh, so the river is drawn to the pixel from it, as far
 // off as it is seen and with no steps at its banks: at least a pixel and a half wide, as faint as it is narrower than

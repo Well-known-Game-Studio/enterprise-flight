@@ -25,6 +25,28 @@
 
 namespace SlonkLandLab
 {
+	/** Saved/LandLab/world.txt's words (none without it): "desert", "winds", "quick", "only=<word>", and the params' and
+	 *  the wear's settings as "<name>=<value>". */
+	TArray<FString> LabWorldWords()
+	{
+		FString World;
+		FFileHelper::LoadFileToString(World, *(FPaths::ProjectSavedDir() / TEXT("LandLab") / TEXT("world.txt")));
+		TArray<FString> Words;
+		World.ParseIntoArrayWS(Words);
+		return Words;
+	}
+
+	/** A world.txt setting's value ("<name>=<value>"), or none. */
+	bool LabWorldSetting(const TArray<FString>& Words, const TCHAR* Name, FString& OutValue)
+	{
+		for (const FString& Wd : Words)
+		{
+			FString K, V;
+			if (Wd.Split(TEXT("="), &K, &V) && K == Name) { OutValue = V; return true; }
+		}
+		return false;
+	}
+
 	/** The land tests' Earth (SlonkLandTests.cpp's LandTestEarth), with water; or, with "desert" in Saved/LandLab/world.txt,
 	 *  their desert (LandTestKind's), with water, for its closed basins. With "winds" there too, an Earth's winds (three
 	 *  cells, turning the positive way) bring its rain (SlonkLand::MakeRain). */
@@ -38,16 +60,31 @@ namespace SlonkLandLab
 		P.Mountains = 0.6f; P.Moisture = 0.55f; P.SnowlineCm = 5.0e5;
 		P.Crust = (uint8)ECrust::Continental;
 		P.Solvent = (uint8)ESolvent::Water;
-		FString World;
-		if (FFileHelper::LoadFileToString(World, *(FPaths::ProjectSavedDir() / TEXT("LandLab") / TEXT("world.txt"))) && World.Contains(TEXT("desert")))
+		// (Its words as the card's heading reads them, whole: "desert", "winds".)
+		const TArray<FString> Words = LabWorldWords();
+		if (Words.Contains(TEXT("desert")))
 		{
 			P.ReliefCm = SlonkTerrain::ReliefForRadius(0.002, P.RadiusCm);
 			P.SeaLevel = 0.05f; P.ContinentScale = 2.2f; P.Craters = 0.45f; P.CraterScale = 1.3f; P.Maria = 0.2f; P.IceCapStart = 0.92f;
 			P.Mountains = 0.5f; P.Canyons = 0.9f; P.Strata = 0.9f; P.Moisture = 0.05f; P.SnowlineCm = 6.5e5;
 			P.CanyonDepthCm = SlonkTerrain::ScaleWithWorld(2.0e5, P.RadiusCm); P.CanyonWidthCm = SlonkTerrain::ScaleWithWorld(1.8e6, P.RadiusCm);
 		}
-		if (World.Contains(TEXT("winds"))) { P.WindCells = 3; P.WindSense = 1.f; P.bRainWinds = true; }
+		if (Words.Contains(TEXT("winds"))) { P.WindCells = 3; P.WindSense = 1.f; P.bRainWinds = true; }
+		// (Any of its params as asked: "canyons=0", "mountains=0.3", "moisture=0.2", "seed=4".)
+		FString V;
+		if (LabWorldSetting(Words, TEXT("canyons"), V)) { P.Canyons = FCString::Atof(*V); }
+		if (LabWorldSetting(Words, TEXT("mountains"), V)) { P.Mountains = FCString::Atof(*V); }
+		if (LabWorldSetting(Words, TEXT("moisture"), V)) { P.Moisture = FCString::Atof(*V); }
+		if (LabWorldSetting(Words, TEXT("seed"), V)) { const double F = FCString::Atod(*V); P.Seed = FVector(3.1 + F, 7.7 - 0.37 * F, 1.3 + 0.61 * F); }
 		return P;
+	}
+
+	/** Which world LabEarth makes, for the card's heading: the Earth or the desert, and whether winds bring its rain. */
+	FString LabWorldName()
+	{
+		const TArray<FString> Words = LabWorldWords();
+		return FString(Words.Contains(TEXT("desert")) ? TEXT("the land tests' desert") : TEXT("the land tests' Earth"))
+			+ (Words.Contains(TEXT("winds")) ? TEXT(", its rain from its winds") : TEXT(""));
 	}
 
 	/** A place to look at: about a direction, a square so wide, looked at from a little above along a way across it. */
@@ -489,7 +526,17 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 	const int32 N = 512, NC = 6 * N * N;
 	const double CellCm = P.RadiusCm * UE_DOUBLE_PI / (2.0 * N);
 	TSharedRef<FLandModel, ESPMode::ThreadSafe> M = SlonkLand::Build(P, N);
-	SlonkLand::Erode(*M, P);
+	// (The wear's settings as world.txt asks: "passes=40", "rate=0.012", "creep=0.004".)
+	const TArray<FString> WorldWords = LabWorldWords();
+	FErosionSettings Wear;
+	{
+		FString V;
+		if (LabWorldSetting(WorldWords, TEXT("passes"), V)) { Wear.Passes = FCString::Atoi(*V); }
+		if (LabWorldSetting(WorldWords, TEXT("rate"), V)) { Wear.Rate = FCString::Atof(*V); }
+		if (LabWorldSetting(WorldWords, TEXT("creep"), V)) { Wear.Creep = FCString::Atof(*V); }
+		UE_LOG(LogTemp, Display, TEXT("LAB wear: passes %d, rate %.4f, creep %.4f"), Wear.Passes, Wear.Rate, Wear.Creep);
+	}
+	SlonkLand::Erode(*M, P, Wear);
 	const double T1 = FPlatformTime::Seconds();
 	FPlanetTerrainParams Wet = P; Wet.Land = M;
 	// (The same land without its water, for what the water built.)
@@ -498,9 +545,17 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 	FPlanetTerrainParams Dry = P; Dry.Land = Bare;
 
 	// The run before's pictures kept as the before.
-	const FString Root = FPaths::ProjectSavedDir() / TEXT("LandLab"), Out = Root / TEXT("latest"), Prev = Root / TEXT("prev");
+	// ("quick": no places drawn, the card alone, to Saved/LandLab/quick, latest and prev left as they are. "only=<word>":
+	// only the places whose names have it drawn, over latest's own, which stays the run before's for the others; each one
+	// drawn moves latest's pictures of it to prev first, so it is set beside the run just before it and the others beside
+	// theirs, and its index and pages are written as index_only.txt, index_only.html and compare_only.html, of the places
+	// drawn alone, leaving the full run's whole.)
+	const bool bQuick = WorldWords.Contains(TEXT("quick"));
+	FString OnlyWord;
+	LabWorldSetting(WorldWords, TEXT("only"), OnlyWord);
+	const FString Root = FPaths::ProjectSavedDir() / TEXT("LandLab"), Out = Root / (bQuick ? TEXT("quick") : TEXT("latest")), Prev = Root / TEXT("prev");
 	IFileManager& Fm = IFileManager::Get();
-	if (Fm.DirectoryExists(*Out))
+	if (Fm.DirectoryExists(*Out) && !bQuick && OnlyWord.IsEmpty())
 	{
 		Fm.DeleteDirectory(*Prev, false, true);
 		Fm.Move(*Prev, *Out, true, true);
@@ -900,6 +955,30 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 			Pl.ExtentCm = FMath::Clamp(2.5 * FMath::Sqrt((double)Lakes[i].Num()) * CellCm, 2.0e6, 1.2e7);
 			Pl.ElevDeg = 35.0;
 			Places.Add(Pl);
+			// (Its shore up close: between a cell of it beside dry land, the middle one of those in cell order, and that land.)
+			{
+				TArray<TPair<int32, int32>> Edge;
+				for (const int32 X : Lakes[i])
+				{
+					for (int32 K = 0; K < 4; ++K)
+					{
+						const int32 Y = M->Neighbour(X, K);
+						if (M->Lake[Y] < 5.f && M->Surface[Y] > 0.f && !M->IsRiver(Y)) { Edge.Add({ X, Y }); break; }
+					}
+				}
+				if (Edge.Num() > 0)
+				{
+					const TPair<int32, int32> E = Edge[Edge.Num() / 2];
+					const FVector Dx = M->CellDir(E.Key / (N * N), E.Key % N, (E.Key % (N * N)) / N), Dy = M->CellDir(E.Value / (N * N), E.Value % N, (E.Value % (N * N)) / N);
+					FPlace Sp;
+					Sp.Name = FString::Printf(TEXT("shore_%d"), E.Key);
+					Sp.Caption = FString::Printf(TEXT("a lake's shore up close, %d cells, its level %.0f m"), Lakes[i].Num(), M->Surface[E.Key] / 100.0);
+					Sp.Dir = (Dx + Dy).GetSafeNormal();
+					Sp.ExtentCm = 1.2e6;
+					Sp.ElevDeg = 30.0;
+					Places.Add(Sp);
+				}
+			}
 			if (Lip >= 0)
 			{
 				const FVector At = M->RiverPoint(Lip, 0.3);
@@ -1361,11 +1440,18 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 	};
 
 	// ---- each place drawn: its map, and its view from a little above (over a square twice as wide) ----
-	FString Index = FString::Printf(TEXT("Land lab: the land tests' Earth, %d x %d x 6 cells, worn in %.1f s\n"), N, N, T1 - T0);
-	for (int32 k = 0; k < Places.Num(); ++k)
+	FString Index = FString::Printf(TEXT("Land lab: %s, %d x %d x 6 cells, worn in %.1f s\n"), *LabWorldName(), N, N, T1 - T0);
+	for (int32 k = 0; k < Places.Num() && !bQuick; ++k)
 	{
 		const FPlace& Pl = Places[k];
+		if (!OnlyWord.IsEmpty() && !Pl.Name.Contains(OnlyWord)) { continue; }
 		const FString Stem = FString::Printf(TEXT("%02d_%s"), k, *Pl.Name);
+		if (!OnlyWord.IsEmpty())
+		{
+			TArray<FString> Kept;
+			Fm.FindFiles(Kept, *(Out / (Stem + TEXT("_*.png"))), true, false);
+			for (const FString& Was : Kept) { Fm.MakeDirectory(*Prev, true); Fm.Move(*(Prev / Was), *(Out / Was), true, true); }
+		}
 		const FPlanetTerrainParams& Pg = Pl.bGameTile ? WetT : Pl.bTile ? Plain : (Pl.bNoShapes ? Bare2 : Pl.bDry ? Dry : Pl.bStraight ? Straight : Wet);
 		if (Pl.bGameTile)
 		{
@@ -1589,10 +1675,13 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 			const int32 R = M->DownOf(C);
 			if (M->IsRiver(C) && Strahler[C] == 0) { Strahler[C] = 1; }
 			if (R < 0) { continue; }
+			// (Through a lake: its cells on the way from where a river comes in to its outlet carry the river's order on, as
+			// the Earth's are counted, a lake no end to a stream; counted as ends, each lake set its outlet's order back to 1.)
+			const auto Net = [&M](int32 X) { return M->IsRiver(X) || (M->Lake[X] >= 100.f && M->DischargeM3s(X) >= M->RiverStartM3s); };
 			Area[R] += Area[C];
 			const double Step = FMath::Acos(FMath::Clamp(FVector::DotProduct(M->CellDir(C / (N * N), C % N, (C % (N * N)) / N), M->CellDir(R / (N * N), R % N, (R % (N * N)) / N)), -1.0, 1.0)) * P.RadiusCm;
 			Length[R] = FMath::Max(Length[R], Length[C] + Step);
-			if (M->IsRiver(C) && M->IsRiver(R))
+			if (Net(C) && Net(R))
 			{
 				if (Strahler[C] > Tops[R]) { Tops[R] = Strahler[C]; Strahler[R] = Strahler[C]; }
 				else if (Strahler[C] == Tops[R] && Strahler[C] > 0) { Strahler[R] = Strahler[C] + 1; }
@@ -1603,14 +1692,15 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 		for (int32 C = 0; C < NC; ++C) { if (M->IsRiver(C) && Area[C] >= 30.0 && Length[C] > 0.0) { LogA.Add(FMath::Loge(Area[C] * CellCm * CellCm / 1.0e10)); LogL.Add(FMath::Loge(Length[C] / 1.0e5)); } }
 		const double Hack = Slope(LogA, LogL);
 		// Horton's ratio: how many streams of each order to the next (the Earth's 3 to 5), counting each stream where it
-		// ends (runs into a greater one, a lake or the sea).
+		// ends (runs into a greater one, or the sea; a lake it runs on through).
 		TArray<int32> Streams;
 		Streams.Init(0, 16);
+		const auto NetC = [&M](int32 X) { return M->IsRiver(X) || (M->Lake[X] >= 100.f && M->DischargeM3s(X) >= M->RiverStartM3s); };
 		for (int32 C = 0; C < NC; ++C)
 		{
-			if (!M->IsRiver(C)) { continue; }
+			if (!NetC(C)) { continue; }
 			const int32 R = M->DownOf(C);
-			const bool bEnds = R < 0 || !M->IsRiver(R) || Strahler[R] != Strahler[C];
+			const bool bEnds = R < 0 || !NetC(R) || Strahler[R] != Strahler[C];
 			if (bEnds) { ++Streams[FMath::Clamp(Strahler[C], 0, 15)]; }
 		}
 		double RbSum = 0.0; int32 RbN = 0; FString RbS;
@@ -1621,6 +1711,7 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 		}
 		// The lakes' sizes: how many as large as so many cells and more, N(>A) ~ A^-b (the Earth's b about 1).
 		TArray<int32> Sizes;
+		TArray<double> OneCellDepthM;
 		{
 			TArray<uint8> Seen;
 			Seen.SetNumZeroed(NC);
@@ -1637,9 +1728,22 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 					for (int32 K = 0; K < 8; ++K) { const int32 Nb = M->Neighbour(X, K); if (!Seen[Nb] && M->Lake[Nb] >= 100.f) { Seen[Nb] = 1; Stack.Add(Nb); } }
 				}
 				Sizes.Add(Count);
+				if (Count == 1) { OneCellDepthM.Add(M->Lake[C] * 0.01); }
 			}
 		}
 		Sizes.Sort([](int32 A, int32 B) { return A > B; });
+		// How much of the land the lakes cover, by kind (the Earth's lakes some 2 to 4% of its land), and how many there are
+		// of ten cells and more and of a hundred.
+		int32 LandCells = 0, LakeCells[3] = { 0, 0, 0 };
+		for (int32 C = 0; C < NC; ++C)
+		{
+			if (M->DownOf(C) < 0 && M->Surface.IsValidIndex(C) && M->Surface[C] <= 0.f) { continue; }
+			++LandCells;
+			if (M->Lake[C] >= 100.f) { ++LakeCells[M->LakeKind.IsValidIndex(C) ? FMath::Min((int32)M->LakeKind[C], 2) : 0]; }
+		}
+		int32 Of10 = 0, Of100 = 0;
+		OneCellDepthM.Sort();
+		for (const int32 Sz : Sizes) { Of10 += Sz >= 10 ? 1 : 0; Of100 += Sz >= 100 ? 1 : 0; }
 		TArray<double> LogS, LogN;
 		for (int32 i = 0; i < Sizes.Num(); ++i) { if (Sizes[i] >= 2) { LogS.Add(FMath::Loge((double)Sizes[i])); LogN.Add(FMath::Loge((double)(i + 1))); } }
 		const double LakeB = -Slope(LogS, LogN);
@@ -1793,7 +1897,10 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 		EstL.Sort();
 		Card += FString::Printf(TEXT("rivers: %d cells; Hack's law L ~ A^%.2f (the Earth's 0.5 to 0.6)\n"), M->NumRiverCells, Hack);
 		Card += FString::Printf(TEXT("streams by order:%s; Horton's ratio %.2f (the Earth's 3 to 5)\n"), *RbS, RbN ? RbSum / RbN : 0.0);
-		Card += FString::Printf(TEXT("lakes: %d; their sizes N(>A) ~ A^-%.2f (the Earth's about 1)\n"), Sizes.Num(), LakeB);
+		Card += FString::Printf(TEXT("lakes: %d; their sizes N(>A) ~ A^-%.2f (the Earth's about 1); %d of 10 cells and more, %d of 100 (a cell %.0f km2); %d of one cell, %.0f / %.0f m deep (median / 90th centile)\n"), Sizes.Num(), LakeB, Of10, Of100, CellCm * CellCm / 1.0e10,
+			OneCellDepthM.Num(), OneCellDepthM.Num() ? OneCellDepthM[OneCellDepthM.Num() / 2] : 0.0, OneCellDepthM.Num() ? OneCellDepthM[OneCellDepthM.Num() * 9 / 10] : 0.0);
+		Card += FString::Printf(TEXT("lakes over the land: %.1f%% open, %.1f%% salt lakes, %.1f%% salt pans (the Earth's lakes some 2 to 4%%)\n"),
+			100.0 * LakeCells[0] / FMath::Max(LandCells, 1), 100.0 * LakeCells[1] / FMath::Max(LandCells, 1), 100.0 * LakeCells[2] / FMath::Max(LandCells, 1));
 		Card += FString::Printf(TEXT("rivers' winding over three reaches: %.3f / %.3f (median / 90th centile), %d of %d under 1.03 (dead straight); unbent, %.3f / %.3f and %d (the Earth's 1.1 to 1.5)\n"),
 			Med(Sin), Sin.Num() ? Sin[FMath::FloorToInt32(0.9 * (Sin.Num() - 1))] : 0.0, Under(Sin, 1.03), Sin.Num(), Med(SinUnbent), SinUnbent.Num() ? SinUnbent[FMath::FloorToInt32(0.9 * (SinUnbent.Num() - 1))] : 0.0, Under(SinUnbent, 1.03));
 		Card += FString::Printf(TEXT("river mouths: %d of %d running out to an outlet of their own; of %d looked at, each meeting its coast %.0f degrees off square to it (the median), %d past 60 (running along it); through the cells' middles, %.0f degrees and %d\n"),
@@ -1853,7 +1960,8 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 	Card += RainCard;
 	Index += Card;
 	Index += FString::Printf(TEXT("drawn in %.1f s, the card in %.1f s\n"), T2 - T1, T3 - T2);
-	FFileHelper::SaveStringToFile(Index, *(Out / TEXT("index.txt")));
+	const FString Only = OnlyWord.IsEmpty() ? FString() : FString(TEXT("_only"));
+	FFileHelper::SaveStringToFile(Index, *(Out / (TEXT("index") + Only + TEXT(".txt"))));
 	// Pages to look at it all: this run's places, each map beside its view; and each beside the run before's.
 	{
 		FString Html = TEXT("<!doctype html><meta charset=utf-8><title>Land lab</title><style>body{font:14px sans-serif;background:#111;color:#ddd;margin:16px}img{width:49%;vertical-align:top}h3{margin:18px 0 6px}pre{color:#9c9}</style>");
@@ -1861,12 +1969,13 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 		Html += TEXT("<h2>Land lab</h2><pre>") + Card + TEXT("</pre>");
 		for (int32 k = 0; k < Places.Num(); ++k)
 		{
+			if (!OnlyWord.IsEmpty() && !Places[k].Name.Contains(OnlyWord)) { continue; }
 			const FString Stem = FString::Printf(TEXT("%02d_%s"), k, *Places[k].Name);
 			Html += FString::Printf(TEXT("<h3>%s: %s</h3><img src=\"%s_map.png\"> <img src=\"%s_view.png\">"), *Stem, *Places[k].Caption, *Stem, *Stem);
 			Cmp += FString::Printf(TEXT("<h3>%s: %s</h3><img src=\"../prev/%s_view.png\"> <img src=\"%s_view.png\"><br><img src=\"../prev/%s_map.png\"> <img src=\"%s_map.png\">"), *Stem, *Places[k].Caption, *Stem, *Stem, *Stem, *Stem);
 		}
-		FFileHelper::SaveStringToFile(Html, *(Out / TEXT("index.html")));
-		FFileHelper::SaveStringToFile(Cmp, *(Out / TEXT("compare.html")));
+		FFileHelper::SaveStringToFile(Html, *(Out / (TEXT("index") + Only + TEXT(".html"))));
+		FFileHelper::SaveStringToFile(Cmp, *(Out / (TEXT("compare") + Only + TEXT(".html"))));
 	}
 	AddInfo(FString::Printf(TEXT("land lab: %d places drawn to %s in %.1f s (the world worn in %.1f s)"), Places.Num(), *Out, T2 - T1, T1 - T0));
 	TArray<FString> Lines;

@@ -599,11 +599,13 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 	// was, bit for bit: every field of the samples of six kinds of world at three levels of detail, and everything a
 	// chunk build makes (the drawn ground, its attributes, the forest's cover, the rocks and plants), against hashes taken
 	// before the climate axis was added (taken again when the ranges were worn into gullies, 2026-12-03, and when the gullies
-	// were eased in over the ranges' fringe and the snow lay by them as they show, 2026-12-05).
+	// were eased in over the ranges' fringe and the snow lay by them as they show, 2026-12-05; the desert's again when its snow
+	// came to need the air's moisture, 2026-12-16, a cold dry world frosted and not white: it was 0x1da027ac, 0x432da15f,
+	// 0x0af11a45, and its chunks 6 and 7 0x1b0323ad, 0x0dc62e22).
 	struct FWorld { const TCHAR* Name; FPlanetTerrainParams P; uint32 Golden[3]; };
 	const FWorld Worlds[] = {
 		{ TEXT("Earth-like"), EarthLike(6371.0), { 0x0ff8141du, 0x223ea3e4u, 0x1f4aec28u } },
-		{ TEXT("desert"), DesertLike(6371.0), { 0x1da027acu, 0x432da15fu, 0x0af11a45u } },
+		{ TEXT("desert"), DesertLike(6371.0), { 0xe0ae85beu, 0xbe23034du, 0x0eb3fb7au } },
 		{ TEXT("ocean"), OceanLike(), { 0x2e6b6efbu, 0x542e6669u, 0x92913edeu } },
 		{ TEXT("ice"), IceLike(), { 0xb12ac044u, 0x5162bdb7u, 0x25a9999eu } },
 		{ TEXT("lava"), LavaLike(), { 0x42fcdcb1u, 0xa78f2e97u, 0xb756a9d0u } },
@@ -628,7 +630,7 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 	// longest edge of a chunk that carries it (SlonkScatter::CarriedEdge), for its fade in: with that float left out of the
 	// hash they built as before, at both spacings; at 0 the deep ones are now 0x3f4ff1df, 0x50a97840, 0xf9e7a5cc, 0x484fe704
 	// and 0x8ca78ccc.)
-	const uint32 GoldenChunks_[] = { 0xc695d4b5u, 0x6cc22305u, 0xd577c1dau, 0x9c142997u, 0x41be2aaau, 0x0d69d604u, 0x1b0323adu, 0x0dc62e22u };
+	const uint32 GoldenChunks_[] = { 0xc695d4b5u, 0x6cc22305u, 0xd577c1dau, 0x9c142997u, 0x41be2aaau, 0x0d69d604u, 0x2feffb28u, 0x654f7977u };
 	const TArray<FGoldenChunk> Chunks = GoldenChunks();
 	TestEqual(TEXT("the golden chunks"), Chunks.Num(), (int32)UE_ARRAY_COUNT(GoldenChunks_));
 	for (int32 i = 0; i < Chunks.Num() && i < (int32)UE_ARRAY_COUNT(GoldenChunks_); ++i)
@@ -976,6 +978,39 @@ bool FSlonkTerrainClimateLockedTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("everything below freezing at the sea's surface is ice, land and sea"), FrozenOpen, 0);
 	TestTrue(TEXT("the ring has lowlands and seas"), RingLow > 100);
 	TestEqual(TEXT("the ring's lowlands and seas are open"), RingIcy, 0);
+	// (And held to its star with dry air: its land below freezing frosted rather than snowed over, as little falls there,
+	// but its sea's ice the cold's alone, whole however dry the air.)
+	{
+		FPlanetTerrainParams DryP = P; DryP.Moisture = 0.05f;
+		int32 DrySea = 0, DrySeaOpen = 0;
+		for (int32 i = 0; i < N; ++i)
+		{
+			const FVector Dir = Fibonacci(i, N);
+			if (SlonkTerrain::SeaTempN(DryP, Dir) >= -0.02) { continue; }
+			const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(DryP, Dir, 2.0e4);
+			if (!S.bWater) { continue; }
+			++DrySea;
+			DrySeaOpen += S.Ice > 0.95f ? 0 : 1;
+		}
+		AddInfo(FString::Printf(TEXT("with dry air: %d sea samples below freezing, %d not ice"), DrySea, DrySeaOpen));
+		TestTrue(TEXT("with dry air, its frozen sea is still ice"), DrySea > 100 && DrySeaOpen == 0);
+		// (Spinning, its water's ice is painted nowhere on the water, only where it runs out over the land of the triangles
+		// about it: so it is the land's, its frost, or each cold dry shore has a white rim and each river through frosted
+		// land a string of white beads. Cold, so its high latitudes freeze; no polar caps (IceCapStart 2): all its ice is snow.)
+		FPlanetTerrainParams SpinP = DryP; SpinP.Climate = EClimateModel::Spin; SpinP.WarmthN = -0.3f;
+		int32 SpinCold = 0, SpinWhite = 0;
+		for (int32 i = 0; i < N; ++i)
+		{
+			const FVector Dir = Fibonacci(i, N);
+			if (SlonkTerrain::SeaTempN(SpinP, Dir) >= -0.02) { continue; }
+			const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(SpinP, Dir, 2.0e4);
+			if (!S.bWater) { continue; }
+			++SpinCold;
+			SpinWhite += S.Ice > 0.5f ? 1 : 0;
+		}
+		AddInfo(FString::Printf(TEXT("spinning with dry air: %d water samples below freezing, %d white"), SpinCold, SpinWhite));
+		TestTrue(TEXT("spinning with dry air, its cold water frosted as its shores are, not white"), SpinCold > 100 && SpinWhite == 0);
+	}
 
 	// The forest: on the ring, and across the day side up to where the heat stops it.
 	const int32 D = DepthFor(P, 31000.0);
