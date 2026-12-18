@@ -679,8 +679,7 @@ bool FSlonkLandBasinsTest::RunTest(const FString& Parameters)
 					++PanSeen;
 					if ((S.bWater || FMath::Abs(S.HeightCm - M->Surface[X]) > 100.0) && PanOff < 8) { UE_LOG(LogTemp, Display, TEXT("PAN-OFF cell %d: water %d (model river %d, river %.2f, level %.1f m), height %.1f m against its level %.1f m (lake %.1f m), salt %.2f, held %.2f"), X, S.bWater ? 1 : 0, S.bModelRiver ? 1 : 0, S.River, S.WaterCm / 100.0, S.HeightCm / 100.0, M->Surface[X] / 100.f, M->Lake[X] / 100.f, S.Salt, S.Held); }
 					PanOff += S.bWater || FMath::Abs(S.HeightCm - M->Surface[X]) > 100.0 ? 1 : 0;
-					// (Its wetness taken to nothing there, but for a trace where the crust stands a few centimetres over its
-					// level and is not quite all salt: under a thousandth, which nothing that grows reads.)
+					// (Its wetness taken to nothing there.)
 					PanWet += S.Wet > 0.f ? 1 : 0;
 				}
 				// (The ground just past its crust: out from each of its cells along eight bearings, every 800 m, the first three
@@ -1198,10 +1197,12 @@ bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 		FLandModel Rd;
 		bool bNoBeds = true;
 		for (const uint64 Wd : Md->BedBits) { bNoBeds &= Wd == 0; }
-		const bool bSameMade = SlonkLand::Unpack(Bd, Fd, Rd) && Rd.N == Md->N && Rd.Delta == Md->Delta && Rd.Flow == Md->Flow && Rd.Lake == Md->Lake && Rd.Down == Md->Down
-			&& Rd.Surface == Md->Surface && Rd.WaterNear == Md->WaterNear && Rd.RiverKnots == Md->RiverKnots && Rd.RiverFalls == Md->RiverFalls && Rd.MouthCells == Md->MouthCells
-			&& Rd.ShoreBits == Md->ShoreBits && Rd.ShoreMasks == Md->ShoreMasks && Rd.ShoreLevels == Md->ShoreLevels && Rd.ShoreKinds == Md->ShoreKinds && Rd.Rain == Md->Rain
-			&& bNoBeds && Rd.BedBits == Md->BedBits && Rd.BedLevels == Md->BedLevels && Rd.BedRank == Md->BedRank;
+		const bool bSameMade = SlonkLand::Unpack(Bd, Fd, Rd) && Rd.N == Md->N && Rd.Delta == Md->Delta && Rd.Flow == Md->Flow && Rd.Lake == Md->Lake && Rd.Rock == Md->Rock
+			&& Rd.Mips.Num() == Md->Mips.Num() && Rd.bAnyDelta == Md->bAnyDelta && Rd.DeltaStep == Md->DeltaStep && Rd.Down == Md->Down && Rd.Surface == Md->Surface && Rd.WaterNear == Md->WaterNear && Rd.HasWater()
+			&& Md->RiverKnots.Num() > 0 && Rd.RiverKnots == Md->RiverKnots && Rd.NumRiverCells == Md->NumRiverCells && Rd.RiverFalls == Md->RiverFalls && Rd.RiverBends == Md->RiverBends && Md->MouthCells.Num() > 0 && Rd.MouthCells == Md->MouthCells
+			&& Md->ShoreMasks.Num() > 0 && Rd.ShoreBits == Md->ShoreBits && Rd.ShoreMasks == Md->ShoreMasks && Rd.ShoreLevels == Md->ShoreLevels && Rd.ShoreKinds == Md->ShoreKinds
+			&& Rd.ShoreBits2 == Md->ShoreBits2 && Rd.ShoreMasks2 == Md->ShoreMasks2 && Rd.ShoreLevels2 == Md->ShoreLevels2 && Rd.ShoreKinds2 == Md->ShoreKinds2 && Md->HasRain() && Rd.Rain == Md->Rain
+			&& bNoBeds && Rd.BedLevels.Num() == 0 && Rd.BedRank.Num() == 0;
 		AddInfo(FString::Printf(TEXT("as the game makes it: packed to %.2f MB, read back %s"), Bd.Num() / 1048576.0, bSameMade ? TEXT("the same") : TEXT("NOT the same")));
 		TestTrue(TEXT("a model made as the game makes it, with no beds, packed and read back the same"), bSameMade && Fd != Fp);
 	}
