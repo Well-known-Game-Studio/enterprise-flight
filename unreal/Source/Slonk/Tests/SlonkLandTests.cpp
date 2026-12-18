@@ -3530,7 +3530,7 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 		// (Worn as worlds are made, with no outlets worn faster: many over their lips as the model's cells see them, few left.
 		// Worn faster (a lab's), the wear lets lakes down to their lips itself and leaves few for the letting down: then
 		// against all the outflows, a five hundredth, but those at least halved.)
-		const bool bOutlets = Worn.OutletWear > 1.f;
+		const bool bOutlets = Worn.OutletWear > 1.f && Worn.OutletCells > 0;
 		const int32 Few = bOutlets ? FMath::Max(Sills.Num() / 500, 1) : 0;
 		TestTrue(TEXT("the lakes let down to the land's own lips: few outflows leaving their lake's water over land well under it"),
 			Sills0.Num() > 1000 && Count(Sills0, 100.0) > (bOutlets ? 2 * FMath::Max(Count(Sills, 100.0), 1) - 1 : 100) && Count(FreeSills, 100.0) <= FMath::Max(Count(Sills0, 100.0) / 20, Few)
