@@ -1207,15 +1207,19 @@ namespace SlonkTerrain
 				Hollow = FMath::Clamp(-Sum / Depth0, -1.0, 1.0) * SmoothStep(1.0, 2000.0, Depth0) * EaseIn;
 				double Change = Sum * EaseIn;
 				// (By a lake of the land model's, no more than half the land's height over its water: cut under it, the lake
-				// stood in the gullies by its shore, its arms hundreds of metres deep where the model has it dry.)
+				// stood in the gullies by its shore, its arms hundreds of metres deep where the model has it dry. And under its
+				// level no more than half its depth there: let go at once, the gullies cut their whole depth where the land came
+				// down past the level, a cliff of a hundred metres and more along the lake's edge. Let go over three of its
+				// shore's points out from its water (FLandModel::LakeNearAt), not at the edge of its mask, some tens of metres
+				// past its last point: there the gullies came in at their whole depth, a hundred metres and more under the lake's
+				// level, beyond a smooth shelf where the land lay just over it. Their ridges as they are: standing up through its
+				// level they make its shore, its headlands and islands and the bays between; held to half their height from the
+				// level, every lake was a smooth blob.)
 				if (Change < 0.0 && P.Land.IsValid() && P.Land->HasWater())
 				{
 					double LakeLevel = 0.0;
-					const double LakeMask = P.Land->LakeMaskAt(Dir, &LakeLevel);
-					if (LakeMask > 0.0 && HeightCm > LakeLevel)
-					{
-						Change = FMath::Lerp(Change, FMath::Max(Change, -0.5 * (HeightCm - LakeLevel)), SmoothStep(0.0, FLandModel::LakeEdge, LakeMask));
-					}
+					const double Near = P.Land->LakeNearAt(Dir, LakeLevel);
+					if (Near > 0.0) { Change = FMath::Lerp(Change, FMath::Max(Change, -0.5 * FMath::Abs(HeightCm - LakeLevel)), Near); }
 				}
 				HeightCm = FMath::Max(HeightCm + Change, FMath::Min(HeightCm, 50.0));
 			}

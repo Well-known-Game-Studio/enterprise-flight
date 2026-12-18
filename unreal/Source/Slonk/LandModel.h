@@ -471,6 +471,9 @@ struct SLONK_API FLandModel
 	 *  cell it drains to. */
 	FVector NextPoint(int32 C) const;
 	static double RecordFillSlope(uint64 Record);
+	/** The cell a river cell's valley has its reach by, cm: its own, or on cells finer than FErosionSettings::CellsFor's, for a
+	 *  great river or one held high over its land, wider, up to those. */
+	double ValleyCellCm(int32 C) const;
 	/** A lake's share of the four points of its shore about a direction (bilinear: where it passes LakeEdge, its water
 	 *  stands over land under its level; without shores, of the four lake cells), the level of the lake weighing most there,
 	 *  and the sea's cells' share of the four cells; and of the lake's share, a salt pan's and a salt lake's (ShoreKinds). */
@@ -481,6 +484,9 @@ struct SLONK_API FLandModel
 	 *  levels, the one whose salt reaches furthest up the ground there (GroundCm: its height, as near as the model reads
 	 *  it): the nearer may be the lower, its salt given out at this height, where the higher's still lies. */
 	double ClosedBasinNearAt(const FVector& Dir, double GroundCm, double& OutLevelCm) const;
+	/** How near any lake's water a direction lies, 0..1, as ClosedBasinNearAt (whole within a step of its shore's points,
+	 *  none past three; without shores, whole within a cell of its cells' middles, none past two), and the nearest's level. */
+	double LakeNearAt(const FVector& Dir, double& OutLevelCm) const;
 	/** How salt a closed basin leaves the ground over its level (by its nearness, BasinNear): all of it to 4 m over, none
 	 *  past 12 m. */
 	static double BasinSaltOver(double OverCm) { return 1.0 - FMath::SmoothStep(400.0, 1200.0, OverCm); }
@@ -516,7 +522,7 @@ struct FErosionSettings
 	 *  balance, a salt lake; or where that leaves little water, a salt pan, a flat crust at the level twice that inflow
 	 *  would reach. Its basin then drains into it, and none of its water runs on. (FLandModel::LakeKind.) */
 	bool bCloseBasins = true;
-	/** How much faster a lake's way out wears than a river elsewhere would (the OutletCells cells from its lip on down: its
+	/** How much faster a lake's way out wears than a river elsewhere would (the OutletCells cells, of CellsFor's, from its lip on down: its
 	 *  lip alone, as the river checks hold best), as long as the lake runs out at all: its whole river runs over its lip,
 	 *  in floods as well, and its rim gives way. A bowl among a range's ridges, whose way out runs down the range's flank,
 	 *  drains; a basin whose river leaves over a plain keeps its lake. 1: no faster, as worlds are made: 6 with bLakeBeds
@@ -525,7 +531,7 @@ struct FErosionSettings
 	float OutletWear = 1.f;
 	int32 OutletCells = 1;
 	/** Whether the lakes the wear let out leave their beds: a plain at the level each stood at as it drained, falling
-	 *  BedFall (m) a cell to where its water ran out (FLandModel::BedBits), over which what draws the land buries its finer
+	 *  BedFall (m) a cell of CellsFor's to where its water ran out (FLandModel::BedBits), over which what draws the land buries its finer
 	 *  hills, rather than the field's bowl under it, whose hills a river crossing it would cut its floodplain through. */
 	bool bLakeBeds = false;
 	float BedFall = 2.f;
@@ -612,10 +618,11 @@ namespace SlonkLand
 	 * its water reaches, until it first runs out into the sea or a cell whose water stands lower: its lip, the highest land
 	 * on the lowest way out. Where the lake stands a quarter metre and more over its lip, the cells that way out crosses are
 	 * notched down to it in InOutNotchM (m, per cell: the ground the water's flood reads, lowered there). Returns how many
-	 * lakes stand over their lips. (Erode floods the land again with the notches, and again, until none does.) The points
-	 * read are kept in Points.
+	 * lakes stand over their lips, and in OutClosed the cells of the closed ones that do (LakeKind). A cell a higher lake
+	 * spills to is notched only where bThroughSpills, as that lake then runs out lower too. (Erode floods the land
+	 * again with the notches, and again, until none does.) The points read are kept in Points.
 	 */
-	SLONK_API int32 LakeSills(const FLandModel& M, const FPlanetTerrainParams& P, TArray<float>& InOutNotchM, FLandShorePoints& Points);
+	SLONK_API int32 LakeSills(const FLandModel& M, const FPlanetTerrainParams& P, TArray<float>& InOutNotchM, FLandShorePoints& Points, TArray<int32>* OutClosed = nullptr, bool bThroughSpills = false);
 	/** Each lake's shore on the land finer than its cells (FLandModel::ShoreMasks): its water flooded at its level over its
 	 *  shore's points from its own cells, as far as the land under it is joined, and no further than its lip. Erode does this
 	 *  after letting its lakes down; the points already read are taken from Points. */
