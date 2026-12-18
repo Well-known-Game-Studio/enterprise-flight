@@ -2407,7 +2407,9 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 			// greater valley stands well over it, its own walls 5 m over its cut); and its walls' height and way up with it,
 			// eased in over 100 m, so what wears them turns no faster than the ground does: the streams' within 10 m of the
 			// deepest, by how near, so where two streams' valleys meet their ways up cancel as at any divide. Fading out over
-			// the band where a lake's points begin, and over the first 10 m where the valleys fill.)
+			// the band where a lake's points begin, over the first 10 m where the valleys fill, and over the first 10 m of the
+			// stream's own cut: at its valley's rim, or where its say fades, its cut comes to nothing, and the blend's fill
+			// over it was lowered by a few decimetres up to there and not past it.)
 			if (NumTrib > 0 && PullWt > 0.0)
 			{
 				constexpr double Ease = 1000.0, EaseWay = 1.0e4;
@@ -2426,8 +2428,9 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 					TribRise /= Wsum; TribAway /= Wsum;
 					const double Xe = (G - TribCut) / Ease;
 					const double Lower = Xe >= 1.0 ? (G - TribCut) - 0.5 * Ease : Ease * Xe * Xe * Xe * (1.0 - 0.5 * Xe);
-					const double Own = FMath::SmoothStep(0.0, EaseWay, G - TribCut) * Gate;
-					G -= Lower * Gate;
+					const double Deep = FMath::SmoothStep(0.0, Ease, G0 - TribCut);
+					const double Own = FMath::SmoothStep(0.0, EaseWay, G - TribCut) * Gate * Deep;
+					G -= Lower * Gate * Deep;
 					Rise = FMath::Lerp(Rise, TribRise, Own);
 					A = FMath::Lerp(A, TribAway * LandValleySlope, Own);
 				}

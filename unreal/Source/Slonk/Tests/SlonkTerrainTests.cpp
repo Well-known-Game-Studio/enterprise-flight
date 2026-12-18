@@ -996,6 +996,22 @@ bool FSlonkTerrainClimateLockedTest::RunTest(const FString& Parameters)
 		}
 		AddInfo(FString::Printf(TEXT("with dry air: %d sea samples below freezing, %d not ice"), DrySea, DrySeaOpen));
 		TestTrue(TEXT("with dry air, its frozen sea is still ice"), DrySea > 100 && DrySeaOpen == 0);
+		// (Spinning, its water's ice is painted nowhere on the water, only where it runs out over the land of the triangles
+		// about it: so it is the land's, its frost, or each cold dry shore has a white rim and each river through frosted
+		// land a string of white beads. Cold, so its high latitudes freeze; no polar caps (IceCapStart 2): all its ice is snow.)
+		FPlanetTerrainParams SpinP = DryP; SpinP.Climate = EClimateModel::Spin; SpinP.WarmthN = -0.3f;
+		int32 SpinCold = 0, SpinWhite = 0;
+		for (int32 i = 0; i < N; ++i)
+		{
+			const FVector Dir = Fibonacci(i, N);
+			if (SlonkTerrain::SeaTempN(SpinP, Dir) >= -0.02) { continue; }
+			const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(SpinP, Dir, 2.0e4);
+			if (!S.bWater) { continue; }
+			++SpinCold;
+			SpinWhite += S.Ice > 0.5f ? 1 : 0;
+		}
+		AddInfo(FString::Printf(TEXT("spinning with dry air: %d water samples below freezing, %d white"), SpinCold, SpinWhite));
+		TestTrue(TEXT("spinning with dry air, its cold water frosted as its shores are, not white"), SpinCold > 100 && SpinWhite == 0);
 	}
 
 	// The forest: on the ring, and across the day side up to where the heat stops it.
