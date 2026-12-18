@@ -1484,10 +1484,12 @@ namespace SlonkTerrain
 		// (How much snow the air brings: where it is dry, cold leaves frost and patches, not a cover, the snowline standing
 		// far higher over a dry land than a wet one. By the land's moisture about it before its height dries it (a range's
 		// tops stay white where the air about them is wet) and the rain its winds bring; a fifth or so of the cover at the
-		// driest, the polar caps aside. Not on the water: the sea's ice and a lake's are the cold's alone, as a locked world's
-		// frozen far side is, however dry its air.)
+		// driest, the polar caps aside. Not on a locked world's still water: its seas' and lakes' ice is painted over the water
+		// (the terrain material's SeaIce), the cold's alone as its frozen far side is, however dry its air. Elsewhere the
+		// water's ice is drawn only where it runs out over the land of the triangles about it, so it is the land's: by the
+		// cold alone, each cold dry shore had a white rim and each river through frosted land a string of white beads.)
 		double SnowFall = 1.0;
-		if (!Out.bWater)
+		if (!Out.bWater || P.Climate != EClimateModel::Locked || Out.bModelRiver || Out.River > 1.0 / 3.0)
 		{
 			double Region = P.Moisture * 1.4 * (0.5 + WetField);
 			if (P.Land.IsValid() && P.Land->HasRain()) { Region *= P.Land->RainAt(Dir); }

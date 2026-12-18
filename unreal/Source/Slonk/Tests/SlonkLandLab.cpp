@@ -549,8 +549,9 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 
 	// The run before's pictures kept as the before.
 	// ("quick": no places drawn, the card alone, to Saved/LandLab/quick, latest and prev left as they are. "only=<word>":
-	// only the places whose names have it drawn, over latest's own, which stays the run before's for the others, and prev
-	// left as it is, so a full run's before stays whole.)
+	// only the places whose names have it drawn, over latest's own, which stays the run before's for the others; each one
+	// drawn moves latest's pictures of it to prev first, so it is set beside the run just before it and the others beside
+	// theirs, and its index is written to index_only.txt, leaving the full run's whole.)
 	const bool bQuick = WorldWords.Contains(TEXT("quick"));
 	FString OnlyWord;
 	LabWorldSetting(WorldWords, TEXT("only"), OnlyWord);
@@ -1466,6 +1467,14 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 		const FPlace& Pl = Places[k];
 		if (!OnlyWord.IsEmpty() && !Pl.Name.Contains(OnlyWord)) { continue; }
 		const FString Stem = FString::Printf(TEXT("%02d_%s"), k, *Pl.Name);
+		if (!OnlyWord.IsEmpty())
+		{
+			for (const TCHAR* Kind : { TEXT("_map.png"), TEXT("_view.png") })
+			{
+				const FString Was = Out / (Stem + Kind);
+				if (Fm.FileExists(*Was)) { Fm.MakeDirectory(*Prev, true); Fm.Move(*(Prev / (Stem + Kind)), *Was, true, true); }
+			}
+		}
 		const FPlanetTerrainParams& Pg = Pl.bGameTile ? WetT : Pl.bTile ? Plain : (Pl.bNoShapes ? Bare2 : Pl.bDry ? Dry : Pl.bStraight ? Straight : Wet);
 		if (Pl.bGameTile)
 		{
@@ -1974,7 +1983,7 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 	Card += RainCard;
 	Index += Card;
 	Index += FString::Printf(TEXT("drawn in %.1f s, the card in %.1f s\n"), T2 - T1, T3 - T2);
-	FFileHelper::SaveStringToFile(Index, *(Out / TEXT("index.txt")));
+	FFileHelper::SaveStringToFile(Index, *(Out / (OnlyWord.IsEmpty() ? FString(TEXT("index.txt")) : FString(TEXT("index_only.txt")))));
 	// Pages to look at it all: this run's places, each map beside its view; and each beside the run before's.
 	{
 		FString Html = TEXT("<!doctype html><meta charset=utf-8><title>Land lab</title><style>body{font:14px sans-serif;background:#111;color:#ddd;margin:16px}img{width:49%;vertical-align:top}h3{margin:18px 0 6px}pre{color:#9c9}</style>");
