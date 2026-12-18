@@ -485,8 +485,12 @@ struct SLONK_API FLandModel
 	 *  it): the nearer may be the lower, its salt given out at this height, where the higher's still lies. */
 	double ClosedBasinNearAt(const FVector& Dir, double GroundCm, double& OutLevelCm) const;
 	/** How near any lake's water a direction lies, 0..1, as ClosedBasinNearAt (whole within a step of its shore's points,
-	 *  none past three; without shores, whole within a cell of its cells' middles, none past two), and the nearest's level. */
+	 *  none past three; without shores, whole within half a cell of its cells' middles, none past a cell and a half), and
+	 *  the nearest's level. */
 	double LakeNearAt(const FVector& Dir, double& OutLevelCm) const;
+	/** A cut into the land there (CutCm, under 0), held by the lakes near (LakeNearAt's): toward taking the land (GroundCm) no
+	 *  further than half its height from a lake's level, over it or under, by how near that lake is; the strongest hold. */
+	double LakeHeldCut(const FVector& Dir, double GroundCm, double CutCm) const;
 	/** How salt a closed basin leaves the ground over its level (by its nearness, BasinNear): all of it to 4 m over, none
 	 *  past 12 m. */
 	static double BasinSaltOver(double OverCm) { return 1.0 - FMath::SmoothStep(400.0, 1200.0, OverCm); }
@@ -619,7 +623,7 @@ namespace SlonkLand
 	 * on the lowest way out. Where the lake stands a quarter metre and more over its lip, the cells that way out crosses are
 	 * notched down to it in InOutNotchM (m, per cell: the ground the water's flood reads, lowered there). Returns how many
 	 * lakes stand over their lips, and in OutClosed the cells of the closed ones that do (LakeKind). A cell a higher lake
-	 * spills to is notched only where bThroughSpills, as that lake then runs out lower too. (Erode floods the land
+	 * spills to is notched only where bThroughSpills, as that lake then runs out lower too, or drains. (Erode floods the land
 	 * again with the notches, and again, until none does.) The points read are kept in Points.
 	 */
 	SLONK_API int32 LakeSills(const FLandModel& M, const FPlanetTerrainParams& P, TArray<float>& InOutNotchM, FLandShorePoints& Points, TArray<int32>* OutClosed = nullptr, bool bThroughSpills = false);

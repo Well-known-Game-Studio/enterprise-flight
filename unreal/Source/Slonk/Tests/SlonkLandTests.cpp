@@ -1241,6 +1241,10 @@ bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 /** The checks of a world's rivers and lakes on its land (Slonk.Land.Water), on any world worn any way: asked of a test, they
  *  pass or fail it; asked of none (Lab.Land.Worlds, several worlds at once), they are kept, with how many of the places
  *  each looks at are at fault, how badly, and where the worst is. */
+/** The fewest crossings of a lake's level by the land the gullies cut, within a step of its shore's points, the check of
+ *  cliffs where a range comes down to a lake must look at (Slonk.Land.Water's world: some 5500). */
+constexpr int32 LakeCliffCrossingsLeast = 1000;
+
 struct FLandWaterCheck
 {
 	/** One kind of fault: the places looked at, those at fault, the steps (or whatever it counts) at them, the worst and where. */
@@ -3500,8 +3504,8 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 		TArray<int32> Shore;
 		for (int64 K = 0; K < NC && Shore.Num() < 3000; ++K) { const int32 X = Scatter(K); if (M->ShoreIndex(X) >= 0 && SlonkTerrain::SampleStructure(Dry, DirOf(X), 0.0).Mountain > 0.05f) { Shore.Add(X); } }
 		TArray<double> Worst;
-		TArray<int32> Cliffs, Pits, Off, Raised;
-		Worst.SetNumZeroed(Shore.Num()); Cliffs.SetNumZeroed(Shore.Num()); Pits.SetNumZeroed(Shore.Num()); Off.SetNumZeroed(Shore.Num()); Raised.SetNumZeroed(Shore.Num());
+		TArray<int32> Cliffs, Pits, Off, Raised, Crossed;
+		Worst.SetNumZeroed(Shore.Num()); Cliffs.SetNumZeroed(Shore.Num()); Pits.SetNumZeroed(Shore.Num()); Off.SetNumZeroed(Shore.Num()); Raised.SetNumZeroed(Shore.Num()); Crossed.SetNumZeroed(Shore.Num());
 		ParallelFor(Shore.Num(), [&](int32 i)
 		{
 			const FVector Mid = DirOf(Shore[i]), E1 = FVector::CrossProduct(FMath::Abs(Mid.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector, Mid).GetSafeNormal(), E2 = FVector::CrossProduct(Mid, E1);
@@ -3519,6 +3523,7 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 					{
 						const double Over = FMath::Abs(H - Was) - FMath::Abs(Hp - WasPlain);
 						const bool bCut = H <= Hp + 100.0 && Was <= WasPlain + 100.0;
+						Crossed[i] += Near >= 1.0 && bCut ? 1 : 0;
 						if (Near < 1.0) { Off[i] += Over > 2.0e3 ? 1 : 0; }
 						else if (!bCut) { Raised[i] += Over > 2.0e3 ? 1 : 0; }
 						else { Worst[i] = FMath::Max(Worst[i], Over); Cliffs[i] += Over > 2.0e3 ? 1 : 0; }
@@ -3527,11 +3532,12 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 				}
 			}
 		});
-		int32 Found = 0, PitPts = 0, Further = 0, Ridges = 0; double Most = 0.0;
-		for (int32 i = 0; i < Shore.Num(); ++i) { Found += Cliffs[i]; PitPts += Pits[i]; Further += Off[i]; Ridges += Raised[i]; Most = FMath::Max(Most, Worst[i]); Place(TEXT("a cliff where a range comes down to a lake"), Shore[i], DirOf(Shore[i]), Cliffs[i], Worst[i]); }
-		AddInfo(FString::Printf(TEXT("%d cells of lakes' shores in the ranges: %d cliffs of 20 m and more in 20 m at a lake's level the gullies cut that the land without them has not within a step of its shore's points (the worst %.1f m), %d more out to two steps, %d where their ridges stand up through it; %d points of dry land beside a lake (of %d) the gullies bring 5 m and more under its level from over it"),
-			Shore.Num(), Found, Most / 100.0, Further, Ridges, PitPts, Shore.Num() * 302));
-		TestTrue(TEXT("no cliff where a range comes down to a lake"), Shore.Num() > 100 && Found == 0);
+		int32 Found = 0, PitPts = 0, Further = 0, Ridges = 0, Crossings = 0; double Most = 0.0;
+		for (int32 i = 0; i < Shore.Num(); ++i) { Found += Cliffs[i]; PitPts += Pits[i]; Further += Off[i]; Ridges += Raised[i]; Crossings += Crossed[i]; Most = FMath::Max(Most, Worst[i]); Place(TEXT("a cliff where a range comes down to a lake"), Shore[i], DirOf(Shore[i]), Cliffs[i], Worst[i]); }
+		AddInfo(FString::Printf(TEXT("%d cells of lakes' shores in the ranges, %d crossings of a lake's level within a step of its shore's points where the gullies cut: %d cliffs of 20 m and more in 20 m at a lake's level the gullies cut that the land without them has not within a step of its shore's points (the worst %.1f m), %d more out to two steps, %d where their ridges stand up through it; %d points of dry land beside a lake (of %d) the gullies bring 5 m and more under its level from over it"),
+			Shore.Num(), Crossings, Found, Most / 100.0, Further, Ridges, PitPts, Shore.Num() * 302));
+		// (Of crossings looked at, not cells: most of a lake's cells are under its water, their lines far from its shore.)
+		TestTrue(TEXT("no cliff where a range comes down to a lake"), Crossings >= LakeCliffCrossingsLeast && Found == 0);
 	});
 	// ---- the lakes' shores on the land finer than their cells (reported): the cells their water reaches, their own and those
 	// beside them, and the lakes the land holds no water in at all ----
@@ -3611,7 +3617,7 @@ bool FSlonkLandWorldsLab::RunTest(const FString& Parameters)
 		TArray<FString> Worlds = { TEXT("0"), TEXT("1"), TEXT("2"), TEXT("3"), TEXT("4"), TEXT("5"), TEXT("0w"), TEXT("1w") };
 		int32 More = 10, FaceN = 512;
 		// (The cells first: they say how the rest are worn but where the line does.)
-		for (const FString& Word : Words) { if (Word.StartsWith(TEXT("n="))) { FaceN = FMath::Clamp(FCString::Atoi(*Word.Mid(2)), 64, 2048); } }
+		for (const FString& Word : Words) { if (Word.StartsWith(TEXT("n="))) { FaceN = FMath::Clamp(FCString::Atoi(*Word.Mid(2)), 64, 1024); } }
 		FErosionSettings Wear = FErosionSettings::For(FaceN);
 		bool bRoutes = false;
 		double Canyons = -1.0, Mountains = -1.0;

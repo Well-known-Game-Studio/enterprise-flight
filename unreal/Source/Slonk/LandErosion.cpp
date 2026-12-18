@@ -474,7 +474,8 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 	TArray<float> Notched = H;
 	/** Notches each lake's way out that stands over its lip, and whether any notch is deeper; the cells of the closed ones
 	 *  over theirs. (Where none can come down further but through where a higher lake spills, through there: that lake runs
-	 *  out lower than its own lip, which nobody sees; one left over its lip stands behind a rim the land has not.) */
+	 *  out lower than its own lip, or drains away if the notch is under its floor, neither of which shows as a fault; one
+	 *  left over its lip stands behind a rim the land has not.) */
 	auto Lower = [&](TArray<int32>* OutClosed)
 	{
 		bool bDeeper = false;
@@ -676,7 +677,16 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 			{
 				TArray<int32> Over;
 				if (!Lower(&Over) && Over.Num() == 0) { break; }
-				const TSet<int32> Opened(Over);
+				// (The sink each such lake's water runs to is opened: a neck under a metre deep parts a closed lake into two lakes
+				// for the let-down, the sink in one of them only. Not every sink whose basin holds such water: a basin may hold
+				// another closed lake's hollow, and that one was opened with it.)
+				TSet<int32> Opened;
+				for (const int32 X : Over)
+				{
+					int32 Y = X;
+					for (int32 St = 0; St < NC && M.DownOf(Y) >= 0; ++St) { Y = M.DownOf(Y); }
+					Opened.Add(Y);
+				}
 				Sinks.RemoveAll([&Opened](const FSink& Sk) { return Opened.Contains(Sk.C); });
 				FloodSunk();
 				KeepClosed();
