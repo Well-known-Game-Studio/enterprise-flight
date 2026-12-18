@@ -1893,11 +1893,11 @@ bool FSlonkFaunaMotesOnLandTest::RunTest(const FString& Parameters)
 	const FPlanetTerrainParams P = FaunaEarthParams(6371.0);
 	const SlonkScatter::FMoteSettings M = MotesOn();
 	const int32 D = MoteDepth(P);
-	// Coasts: land with the sea 300 m off.
+	// Coasts: land with the sea 300 m off. (Two dozen: of six, one held clouds, or none.)
 	TArray<FVector> Coasts;
-	for (int32 i = 0; i < 6000 && Coasts.Num() < 6; ++i)
+	for (int32 i = 0; i < 24000 && Coasts.Num() < 24; ++i)
 	{
-		const FVector Dir = Spread(i, 6000);
+		const FVector Dir = Spread(i, 24000);
 		if (SlonkScatter::MoteDensityAt(P, Dir) < 0.1) { continue; }
 		const FVector Off = AlongGround(Dir, 3.0e4, P.RadiusCm, 0.0);
 		if (SlonkTerrain::Sample(P, Off, 1000.0).bWater) { Coasts.Add(Dir); }
@@ -7902,22 +7902,23 @@ bool FSlonkFaunaEarthGoldenTest::RunTest(const FString& Parameters)
 	// (The jellies are a strange world's, at 0.6: their share of the cells is one of the kinds' draws, which come from a
 	// stream of their own since they stopped following the genome's. This test, run on that code, gave 1546 of them and
 	// the CRC below; everything of the Earth's is as it was.)
-	TestTrue(TEXT("groups of every kind to hold"), Flocks.Num() == 443 && Herds.Num() == 393 && Leapers.Num() == 30 && Jellies.Num() == 1546);
+	TestTrue(TEXT("groups of every kind to hold"), Flocks.Num() == 445 && Herds.Num() == 395 && Leapers.Num() == 30 && Jellies.Num() == 1546);
 	// As they were before the species and the alien plans came (this test, run on that code, gave these; the flocks', herds',
 	// jellies' and a herd's steps taken again when the ranges were worn into gullies, 2026-12-03, which moved the ground
 	// they are placed on and stand on; a herd's steps again the same day when the way it steers for on the move came to be
 	// the way its frame went over the step, when its frame came to be carried onto its plane rather than laid on it, and
 	// when its ground's nodes came to be laid along that frame; the flocks', herds' and jellies' again when the ranges' gullies
-	// were eased in over the ranges' fringe, 2026-12-05, which moved the ground at their edge).
+	// were eased in over the ranges' fringe, 2026-12-05, which moved the ground at their edge, and when the ranges came to be
+	// the same land for the rivers as for the eye, 2026-12-17, which made it 445 flocks and 395 herds, of 443 and 393).
 	TestEqual(TEXT("the Earth bird's mesh as it was"), MeshCrc[0], 0x2b5c9454u);
 	TestEqual(TEXT("the Earth grazer's mesh as it was"), MeshCrc[1], 0x794bc941u);
 	TestEqual(TEXT("the Earth fish's mesh as it was"), MeshCrc[2], 0xc1e84ec9u);
 	TestEqual(TEXT("a jelly's mesh as it was"), MeshCrc[3], 0x0c84f68du);
 	TestEqual(TEXT("every world's profile at strangeness 0 as it was"), ProfileCrc, 0xae201e53u);
-	TestEqual(TEXT("the Earth-like world's flocks as they were"), FlockCrc, 0x5b12e42eu);
-	TestEqual(TEXT("its herds as they were"), HerdCrc, 0x1492ef27u);
+	TestEqual(TEXT("the Earth-like world's flocks as they were"), FlockCrc, 0xb52cc9e5u);
+	TestEqual(TEXT("its herds as they were"), HerdCrc, 0x0b1fd638u);
 	TestEqual(TEXT("its leapers as they were"), LeaperCrc, 0xcd898b04u);
-	TestEqual(TEXT("a strange world's jellies as they were"), JellyCrc, 0x9a28a509u);
+	TestEqual(TEXT("a strange world's jellies as they were"), JellyCrc, 0x5d622d8au);
 	TestEqual(TEXT("no member with the scatter's slot set"), MembersWithScatterEdge, 0);
 	TestEqual(TEXT("a herd stepped as it was"), StepCrc, 0x6190990cu);
 	TestEqual(TEXT("the walker branch's copy as it was, for the Earth grazer's rig"), MotionCrc, 0x433b0e77u);

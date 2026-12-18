@@ -523,12 +523,18 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 	using namespace SlonkLandLab;
 	const double T0 = FPlatformTime::Seconds();
 	const FPlanetTerrainParams P = LabEarth();
-	const int32 N = 512, NC = 6 * N * N;
+	// (The model's cells along a face, as world.txt asks: "n=512".)
+	const TArray<FString> WorldWords = LabWorldWords();
+	int32 FaceN = 512;
+	{
+		FString V;
+		if (LabWorldSetting(WorldWords, TEXT("n"), V)) { FaceN = FMath::Clamp(FCString::Atoi(*V), 64, 1024); }
+	}
+	const int32 N = FaceN, NC = 6 * N * N;
 	const double CellCm = P.RadiusCm * UE_DOUBLE_PI / (2.0 * N);
 	TSharedRef<FLandModel, ESPMode::ThreadSafe> M = SlonkLand::Build(P, N);
 	// (The wear's settings as world.txt asks: "passes=40", "rate=0.012", "creep=0.004", "outlet=6", "outcells=1", "beds=1".)
-	const TArray<FString> WorldWords = LabWorldWords();
-	FErosionSettings Wear;
+	FErosionSettings Wear = FErosionSettings::For(N);
 	{
 		FString V;
 		if (LabWorldSetting(WorldWords, TEXT("passes"), V)) { Wear.Passes = FCString::Atoi(*V); }
@@ -537,6 +543,8 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 		if (LabWorldSetting(WorldWords, TEXT("outlet"), V)) { Wear.OutletWear = FCString::Atof(*V); }
 		if (LabWorldSetting(WorldWords, TEXT("outcells"), V)) { Wear.OutletCells = FCString::Atoi(*V); }
 		if (LabWorldSetting(WorldWords, TEXT("beds"), V)) { Wear.bLakeBeds = FCString::Atoi(*V) != 0; }
+		if (LabWorldSetting(WorldWords, TEXT("start"), V)) { Wear.ChannelStart = FCString::Atof(*V); }
+		if (LabWorldSetting(WorldWords, TEXT("cut"), V)) { Wear.MaxCut = FCString::Atof(*V); }
 		UE_LOG(LogTemp, Display, TEXT("LAB wear: passes %d, rate %.4f, creep %.4f"), Wear.Passes, Wear.Rate, Wear.Creep);
 	}
 	SlonkLand::Erode(*M, P, Wear);

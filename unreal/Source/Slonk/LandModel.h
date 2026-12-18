@@ -471,6 +471,9 @@ struct SLONK_API FLandModel
 	 *  cell it drains to. */
 	FVector NextPoint(int32 C) const;
 	static double RecordFillSlope(uint64 Record);
+	/** The cell a river cell's valley has its reach by, cm: its own, or on cells finer than FErosionSettings::CellsFor's, for a
+	 *  great river or one held high over its land, wider, up to those. */
+	double ValleyCellCm(int32 C) const;
 	/** A lake's share of the four points of its shore about a direction (bilinear: where it passes LakeEdge, its water
 	 *  stands over land under its level; without shores, of the four lake cells), the level of the lake weighing most there,
 	 *  and the sea's cells' share of the four cells; and of the lake's share, a salt pan's and a salt lake's (ShoreKinds). */
@@ -481,6 +484,13 @@ struct SLONK_API FLandModel
 	 *  levels, the one whose salt reaches furthest up the ground there (GroundCm: its height, as near as the model reads
 	 *  it): the nearer may be the lower, its salt given out at this height, where the higher's still lies. */
 	double ClosedBasinNearAt(const FVector& Dir, double GroundCm, double& OutLevelCm) const;
+	/** How near any lake's water a direction lies, 0..1, as ClosedBasinNearAt (whole within a step of its shore's points,
+	 *  none past three; without shores, whole within half a cell of its cells' middles, none past a cell and a half), and
+	 *  the nearest's level. */
+	double LakeNearAt(const FVector& Dir, double& OutLevelCm) const;
+	/** A cut into the land there (CutCm, under 0), held by the lakes near (LakeNearAt's): toward taking the land (GroundCm) no
+	 *  further than half its height from a lake's level, over it or under, by how near that lake is; the strongest hold. */
+	double LakeHeldCut(const FVector& Dir, double GroundCm, double CutCm) const;
 	/** How salt a closed basin leaves the ground over its level (by its nearness, BasinNear): all of it to 4 m over, none
 	 *  past 12 m. */
 	static double BasinSaltOver(double OverCm) { return 1.0 - FMath::SmoothStep(400.0, 1200.0, OverCm); }
@@ -489,6 +499,9 @@ struct SLONK_API FLandModel
 /** How a world's land is worn (SlonkLand::Erode). */
 struct FErosionSettings
 {
+	/** The cells on a face's edge the settings in cells are for: a model of finer cells wears as this one would, its channels
+	 *  starting on as much land and its slopes creeping as far. */
+	static constexpr int32 CellsFor = 512;
 	/** Passes of the wear, and how much each cuts: a channel's fall toward the cell it drains to, per pass, as a share
 	 *  of the drop, is Rate x its rock's softness x its solvent's strength x sqrt(its flow in cells). */
 	int32 Passes = 40;
@@ -513,7 +526,7 @@ struct FErosionSettings
 	 *  balance, a salt lake; or where that leaves little water, a salt pan, a flat crust at the level twice that inflow
 	 *  would reach. Its basin then drains into it, and none of its water runs on. (FLandModel::LakeKind.) */
 	bool bCloseBasins = true;
-	/** How much faster a lake's way out wears than a river elsewhere would (the OutletCells cells from its lip on down: its
+	/** How much faster a lake's way out wears than a river elsewhere would (the OutletCells cells, of CellsFor's, from its lip on down: its
 	 *  lip alone, as the river checks hold best), as long as the lake runs out at all: its whole river runs over its lip,
 	 *  in floods as well, and its rim gives way. A bowl among a range's ridges, whose way out runs down the range's flank,
 	 *  drains; a basin whose river leaves over a plain keeps its lake. 1: no faster, as worlds are made: 6 with bLakeBeds
@@ -522,10 +535,21 @@ struct FErosionSettings
 	float OutletWear = 1.f;
 	int32 OutletCells = 1;
 	/** Whether the lakes the wear let out leave their beds: a plain at the level each stood at as it drained, falling
-	 *  BedFall (m) a cell to where its water ran out (FLandModel::BedBits), over which what draws the land buries its finer
+	 *  BedFall (m) a cell of CellsFor's to where its water ran out (FLandModel::BedBits), over which what draws the land buries its finer
 	 *  hills, rather than the field's bowl under it, whose hills a river crossing it would cut its floodplain through. */
 	bool bLakeBeds = false;
 	float BedFall = 2.f;
+
+	/** How a model of N cells on a face's edge is worn. From twice CellsFor on, twice as long and four times as hard in all,
+	 *  and deeper: rivers whose valleys the cells see drain their lakes by it and keep to them (over eight worlds, 12.6% of
+	 *  their reaches cut 200 m and more through land on their way, against 21% in CellsFor, and 4.5% of the land is under
+	 *  lakes, against 7.7%). In CellsFor the same wear cuts more of them through land the cells do not see (28%). */
+	static FErosionSettings For(int32 N)
+	{
+		FErosionSettings S;
+		if (N >= 2 * CellsFor) { S.Passes = 80; S.Rate = 0.024f; S.MaxCut = 0.6f; }
+		return S;
+	}
 };
 
 namespace SlonkLand
@@ -577,7 +601,8 @@ namespace SlonkLand
 	 *  below it; the sea floor stays as it was. Leaves the change in Delta (and its Mips), and the rivers' flow and the
 	 *  lakes in Flow and Lake: both empty on a world nothing wears, which is left as it was. Off the game thread;
 	 *  deterministic. */
-	SLONK_API void Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosionSettings& S = FErosionSettings());
+	SLONK_API void Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosionSettings& S);
+	inline void Erode(FLandModel& M, const FPlanetTerrainParams& P) { Erode(M, P, FErosionSettings::For(M.N)); }
 	/**
 	 * Brings a worn model's rivers down onto the land they cross (Erode does this last, unless its settings say not):
 	 * the land without its water is read along each river's course about every 500 m, and across its floodplain, and each
@@ -597,10 +622,11 @@ namespace SlonkLand
 	 * its water reaches, until it first runs out into the sea or a cell whose water stands lower: its lip, the highest land
 	 * on the lowest way out. Where the lake stands a quarter metre and more over its lip, the cells that way out crosses are
 	 * notched down to it in InOutNotchM (m, per cell: the ground the water's flood reads, lowered there). Returns how many
-	 * lakes stand over their lips. (Erode floods the land again with the notches, and again, until none does.) The points
-	 * read are kept in Points.
+	 * lakes stand over their lips, and in OutClosed the cells of the closed ones that do (LakeKind). A cell a higher lake
+	 * spills to is notched only where bThroughSpills, as that lake then runs out lower too, or drains. (Erode floods the land
+	 * again with the notches, and again, until none does.) The points read are kept in Points.
 	 */
-	SLONK_API int32 LakeSills(const FLandModel& M, const FPlanetTerrainParams& P, TArray<float>& InOutNotchM, FLandShorePoints& Points);
+	SLONK_API int32 LakeSills(const FLandModel& M, const FPlanetTerrainParams& P, TArray<float>& InOutNotchM, FLandShorePoints& Points, TArray<int32>* OutClosed = nullptr, bool bThroughSpills = false);
 	/** Each lake's shore on the land finer than its cells (FLandModel::ShoreMasks): its water flooded at its level over its
 	 *  shore's points from its own cells, as far as the land under it is joined, and no further than its lip. Erode does this
 	 *  after letting its lakes down; the points already read are taken from Points. */
@@ -612,7 +638,8 @@ namespace SlonkLand
 	/** What a world's model is made from, as one number: its land as the field makes it at a spread of places, what the
 	 *  wear reads beside it, the grid, the wear's settings and the model's version. A model kept under it is the one the
 	 *  world would make. */
-	SLONK_API uint64 Fingerprint(const FPlanetTerrainParams& P, int32 N, const FErosionSettings& S = FErosionSettings());
+	SLONK_API uint64 Fingerprint(const FPlanetTerrainParams& P, int32 N, const FErosionSettings& S);
+	inline uint64 Fingerprint(const FPlanetTerrainParams& P, int32 N) { return Fingerprint(P, N, FErosionSettings::For(N)); }
 	/** A worn model packed for the disk (LandCache.cpp), and read back: false where the bytes are not a model of that
 	 *  fingerprint and this version. */
 	SLONK_API void Pack(const FLandModel& M, uint64 Fingerprint, TArray<uint8>& Out);

@@ -211,10 +211,8 @@ namespace
 	 * a slope that goes on growing at the rate the evaluated octaves built it), so a coarse level stands where the
 	 * fine ones average. Counting only the evaluated octaves' amplitudes, it stood higher: the fine octaves, damped
 	 * on the flanks, add less than their share. 0..1, ridges at 1; Erode 0 is Ridged() over the whole stack.
-	 * With OutCoarse, what it gives evaluating only CoarseOctaves of them, on the way (the same sums, so the same value).
 	 */
-	double ErodedRidged(const FVector& P, const FVector& Up, int32 Octaves, int32 MaxOctaves, double Lacunarity, double Gain, double Sharp, double SlopeScale, double Erode,
-		int32 CoarseOctaves = -1, double* OutCoarse = nullptr)
+	double ErodedRidged(const FVector& P, const FVector& Up, int32 Octaves, int32 MaxOctaves, double Lacunarity, double Gain, double Sharp, double SlopeScale, double Erode)
 	{
 		// The amplitudes' sum over the whole stack: the output's scale whatever this level of detail evaluates. (Kept from
 		// the last call on this thread with the same stack: worked out afresh, its fourteen powers were a good share of a
@@ -246,10 +244,8 @@ namespace
 		double Sum = 0.0, Amp = 0.5, Weight = 1.0, Freq = 1.0, SlopeSq = 0.0;
 		FVector Q = P;
 		const int32 Evaluated = FMath::Clamp(Octaves, 0, MaxOctaves);
-		const int32 Coarse = OutCoarse ? FMath::Clamp(CoarseOctaves, 0, MaxOctaves) : -1;
 		for (int32 i = 0; i < Evaluated; ++i)
 		{
-			if (i == Coarse) { *OutCoarse = Finish(Sum, Weight, SlopeSq, Amp, i); }
 			FVector G;
 			const double N = RidgeBaseD(Q, G);
 			const double S0 = FMath::Max(1.0 - FMath::Abs(N), 0.0);
@@ -267,9 +263,7 @@ namespace
 			Q *= Lacunarity;
 			Q += FVector(5.13, 31.7, 11.9);
 		}
-		const double Full = Finish(Sum, Weight, SlopeSq, Amp, Evaluated);
-		if (Coarse >= Evaluated) { *OutCoarse = Full; }
-		return Full;
+		return Finish(Sum, Weight, SlopeSq, Amp, Evaluated);
 	}
 
 	FORCEINLINE double SmoothStep(double Lo, double Hi, double V)
@@ -541,7 +535,7 @@ namespace SlonkTerrain
 	 *  made already keep theirs). */
 	static int32 GMountainGullies = 1;
 	static FAutoConsoleVariableRef CVarMountainGullies(TEXT("slonk.Terrain.Gullies"), GMountainGullies,
-		TEXT("1: the mountain ranges worn into gullies running down their slopes (the default); 0: their finer ridges drawn as before."), ECVF_Default);
+		TEXT("1: the mountain ranges worn into gullies running down their slopes (the default); 0: their ridges alone, with nothing finer on them."), ECVF_Default);
 
 	double SnowlineCm(const FPlanetTerrainParams& P, const FVector& Dir)
 	{
@@ -734,14 +728,15 @@ namespace SlonkTerrain
 		const double MtnField = FbmN(Q * 1.7 + FVector(31.0, 0.0, 0.0), 3, 2.0, 0.5) * 0.5 + 0.5;
 		const double MtnLo = 0.62 - 0.25 * FMath::Clamp((double)P.Mountains, 0.0, 1.0);
 		const double MtnMask = SmoothStep(MtnLo, MtnLo + 0.2, MtnField) * Land * SmoothStep(0.0, 0.2, (double)P.Mountains) * FMath::Clamp((double)P.MountainHeight, 0.0, 1.0);
-		double Mtn = 0.0, MtnCoarse = 0.0;
-		// (How the ranges are worn (FMountainTune): their ridges drawn as finely as asked, as the land model and its rivers
-		// know them; and no finer than its floor, with that land's slope across the ground, for the gullies that take the
-		// finer ridges' place once the rivers' valleys are cut (below).)
+		double Mtn = 0.0;
+		// (How the ranges are worn (FMountainTune): their ridges no finer than its floor, the same for what is drawn and for
+		// what the land model and its rivers are fitted to, with that land's slope across the ground, for the gullies that take
+		// the finer ridges' place once the rivers' valleys are cut (below). Read with every ridge, as the model's copies
+		// were, the rivers were cut through ridges nobody sees, and lakes stood behind them.)
 		const FMountainTune& MTn = GMountainTune;
 		const double RangeRidgeCm = Lambda0 / 40.0;
 		const bool bGullies = MTn.bFilter && MTn.Octaves > 0 && GMountainGullies != 0;
-		const double MtnFloorCm = FMath::Max(MinWavelengthCm, bGullies ? MTn.Floor * RangeRidgeCm : 0.0);
+		const double MtnFloorCm = FMath::Max(MinWavelengthCm, MTn.Floor * RangeRidgeCm);
 		FVector RangeGrad = FVector::ZeroVector;
 		// (Where the land is in a gully, -1 on the ribs between them to 1 at a gully's bottom, from the ranges' and their valleys'
 		// walls' gullies, for the snow to lie by.)
@@ -758,15 +753,9 @@ namespace SlonkTerrain
 			// The range's height per unit of the ridge noise over the length of its first octave's unit: its slope.
 			const double SlopeScale = 0.65 * MtnMask * P.ReliefCm / RangeRidgeCm;
 			// (Only where the gullies are laid: not on the copies the land model, its carve and its floods read, which leave
-			// them out; the range's slope only where the first of them is fine enough for the sample to have. The ridges no
-			// finer than the floor, for the gullies to take the finer ones' place, are the first octaves of the whole: read
-			// on the way.)
+			// them out; the range's slope only where the first of them is fine enough for the sample to have.)
 			const bool bLaid = bGullies && P.bSmallValleys;
-			double CoarseRidges = 0.0;
-			const bool bCoarse = bLaid && MtnFloorCm > MinWavelengthCm;
-			Mtn = FMath::Pow(ErodedRidged(QW * 40.0 + FVector(3.0, 71.0, 0.0), Dir, OctavesFor(RangeRidgeCm, MinWavelengthCm, 14, 2.1), 14, 2.1, 0.5, 0.9, SlopeScale, MountainErode,
-				bCoarse ? OctavesFor(RangeRidgeCm, MtnFloorCm, 14, 2.1) : -1, bCoarse ? &CoarseRidges : nullptr), 1.3);
-			MtnCoarse = bCoarse ? FMath::Pow(CoarseRidges, 1.3) : Mtn;
+			Mtn = FMath::Pow(ErodedRidged(QW * 40.0 + FVector(3.0, 71.0, 0.0), Dir, OctavesFor(RangeRidgeCm, MtnFloorCm, 14, 2.1), 14, 2.1, 0.5, 0.9, SlopeScale, MountainErode), 1.3);
 			if (bLaid && MinWavelengthCm < MTn.First * RangeRidgeCm)
 			{
 				// (The range's slope, cm over cm across the ground, as the gullies are steered by: its height, MtnMask Mtn 0.65 of
@@ -800,9 +789,7 @@ namespace SlonkTerrain
 		// Height in units of the relief (1 would be the relief itself; the tallest peaks stand at about 0.7).
 		double H = Base * 0.35 + MtnMask * Mtn * 0.65;
 		H *= (1.0 - 0.88 * Maria);
-		Out.Mountain = (float)(MtnMask * MtnCoarse);
-		// (What the ranges' finer ridges add, in the relief's units: the gullies take its place below.)
-		double MtnFine = MtnMask * (Mtn - MtnCoarse) * 0.65 * (1.0 - 0.88 * Maria);
+		Out.Mountain = (float)(MtnMask * Mtn);
 		Out.MountainSlope = (FVector3f)RangeGrad;
 
 		// ---- canyons: valley lines where a noise field crosses zero, cut into uplifted tablelands ----
@@ -1151,11 +1138,11 @@ namespace SlonkTerrain
 			// The gorge floor around the river stays level so the water does not climb the hills.
 			const double HillAmp = (0.01 + 0.02 * Rocky) * (0.3 + 0.7 * Land) * (1.0 - Banks);
 			H += D * HillAmp;
-			// (On the ranges, these finer than the ridges' floor too: the gullies take their place.)
-			if (bGullies && P.bSmallValleys && MtnFloorCm > MinWavelengthCm && MtnMask * Mtn > 0.05)
+			// (On the ranges, none finer than the ridges' floor either: the gullies take their place.)
+			if (MtnFloorCm > MinWavelengthCm && MtnMask * Mtn > 0.05)
 			{
 				const double Dc = FbmN(QW * 60.0 + FVector(0.0, 0.0, 41.0), OctavesFor(DetailLambda, MtnFloorCm, 8, 2.0), 2.0, 0.5 + 0.12 * Rocky);
-				MtnFine += (D - Dc) * HillAmp * SmoothStep(0.05, 0.3, MtnMask * Mtn);
+				H -= (D - Dc) * HillAmp * SmoothStep(0.05, 0.3, MtnMask * Mtn);
 			}
 		}
 
@@ -1218,18 +1205,17 @@ namespace SlonkTerrain
 				// (Where the snow lies by them: as deep in them as they are, a share of their depth, and as they show: out to
 				// nothing as they fade, at the ranges' edge and on the plains, so the snow has no seam where they end.)
 				Hollow = FMath::Clamp(-Sum / Depth0, -1.0, 1.0) * SmoothStep(1.0, 2000.0, Depth0) * EaseIn;
-				double Change = (Sum - Fade * MtnFine * P.ReliefCm) * EaseIn;
+				double Change = Sum * EaseIn;
 				// (By a lake of the land model's, no more than half the land's height over its water: cut under it, the lake
-				// stood in the gullies by its shore, its arms hundreds of metres deep where the model has it dry.)
-				if (Change < 0.0 && P.Land.IsValid() && P.Land->HasWater())
-				{
-					double LakeLevel = 0.0;
-					const double LakeMask = P.Land->LakeMaskAt(Dir, &LakeLevel);
-					if (LakeMask > 0.0 && HeightCm > LakeLevel)
-					{
-						Change = FMath::Lerp(Change, FMath::Max(Change, -0.5 * (HeightCm - LakeLevel)), SmoothStep(0.0, FLandModel::LakeEdge, LakeMask));
-					}
-				}
+				// stood in the gullies by its shore, its arms hundreds of metres deep where the model has it dry. And under its
+				// level no more than half its depth there: let go at once, the gullies cut their whole depth where the land came
+				// down past the level, a cliff of a hundred metres and more along the lake's edge. Let go over three of its
+				// shore's points out from its water (FLandModel::LakeHeldCut), not at the edge of its mask, some tens of metres
+				// past its last point: there the gullies came in at their whole depth, a hundred metres and more under the lake's
+				// level, beyond a smooth shelf where the land lay just over it. Their ridges as they are: standing up through its
+				// level they make its shore, its headlands and islands and the bays between; held to half their height from the
+				// level, every lake was a smooth blob.)
+				if (Change < 0.0 && P.Land.IsValid() && P.Land->HasWater()) { Change = P.Land->LakeHeldCut(Dir, HeightCm, Change); }
 				HeightCm = FMath::Max(HeightCm + Change, FMath::Min(HeightCm, 50.0));
 			}
 		}

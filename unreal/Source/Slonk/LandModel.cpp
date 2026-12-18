@@ -324,8 +324,7 @@ TSharedRef<FLandModel, ESPMode::ThreadSafe> SlonkLand::Build(const FPlanetTerrai
 	L.Wet.SetNumZeroed(6 * L.N * L.N);
 	// Each cell's structure read at the cell's own size, so the noise finer than it does not alias into its rock (the
 	// canyons' walls and the plateaus' tops still do: their masks are worked out whole at every scale). Read without the
-	// small valleys and the ranges' gullies, as the carve reads it: with them, a model whose cells are finer than the
-	// ranges' ridges' floor (an Earth's at 1,024 a face) lost a ridge octave the carve's land keeps.
+	// small valleys and the ranges' gullies, as the carve reads it: the rivers cut those, not the other way about.
 	const double CellCm = P.RadiusCm * UE_DOUBLE_PI / (2.0 * L.N);
 	FPlanetTerrainParams Pf = P;
 	Pf.bSmallValleys = false;

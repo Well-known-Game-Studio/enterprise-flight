@@ -239,7 +239,7 @@ struct FPlanetTerrainSample
  *  land model's rivers cut into them. Lengths are over the ranges' first ridges' wavelength (about 50 km on an Earth). */
 struct FMountainTune
 {
-	/** Whether the ranges are worn so (else their ridges are drawn as finely as asked, and no gullies). */
+	/** Whether the ranges are worn so (else no gullies over them: their ridges no finer than Floor either way). */
 	bool bFilter = true;
 	double Floor = 0.24;
 	/** The first gullies' wavelength, and their depth (over the world's relief, by how much of the land is a range there),
@@ -362,7 +362,7 @@ namespace SlonkTerrain
 	SLONK_API double GeologyReliefCm(const FPlanetTerrainParams& P, float Geo);
 	/** The field's own version: raised with any change to SampleStructure, Refine, TemperatureN or the snowline that moves a
 	 *  world's land, so the worn land models kept on the disk (LandCache.cpp) for the field as it was are made again. */
-	constexpr uint32 FieldVersion = 1;
+	constexpr uint32 FieldVersion = 2;
 	/** How much of a world's maria lies at a direction, 0..P.Maria: the dark lowland plains its structure sinks. */
 	SLONK_API double MariaAt(const FPlanetTerrainParams& P, const FVector& Dir);
 	/** How hard the bed a canyon's wall shows at a stratum is (FPlanetTerrainSample::Stratum), 0.35..1: a hard bed stands
