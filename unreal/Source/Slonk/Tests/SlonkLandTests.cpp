@@ -34,6 +34,13 @@ namespace SlonkLandTestHelpers
 		P.Crust = (uint8)Crust;
 		return P;
 	}
+	/** The wear with lakes' ways out worn faster and the beds they leave, which worlds are not made with by default. */
+	FErosionSettings LandTestDraining()
+	{
+		FErosionSettings S;
+		S.OutletWear = 6.f; S.OutletCells = 1; S.bLakeBeds = true;
+		return S;
+	}
 	/** The other kinds of world's terrain much as APlanetBody::MakeTerrainParams gives them (and as the terrain's golden
 	 *  tests hold them): an ice world, a lava world, a Mars, a rocky moon and a desert, each with its kind's crust. */
 	FPlanetTerrainParams LandTestKind(EPlanetArchetype Kind)
@@ -495,7 +502,40 @@ bool FSlonkLandErosionTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a world with no solvent left as it was, with no rivers or lakes"), !Md->bAnyDelta && Md->Flow.Num() == 0 && Md->Lake.Num() == 0 && !SlonkLand::Wears(Dry));
 	TestTrue(TEXT("an icy world's ice cut by its methane"), Mt->bAnyDelta && TitanDeepest > 5.0e3 && TitanHi > 5 && TitanIncise > 0.0);
 	// The field reads the worn land: at cells' middles, the structure is lowered by the cell's change (the land alone: its
-	// rivers and lakes are Slonk.Land.Water's).
+	// rivers and lakes are Slonk.Land.Water's). Worn with its lakes draining, so some leave beds; as worlds are made, none.
+	bool bNoBeds = true;
+	for (const uint64 Wd : M->BedBits) { bNoBeds &= Wd == 0; }
+	TestTrue(TEXT("no lakes' beds unless asked for"), bNoBeds);
+	// (As worlds are made: no beds, the field lowered by the cell's change at the cells' middles, and no land between the
+	// cells worn under the sea.)
+	{
+		TSharedRef<FLandModel, ESPMode::ThreadSafe> Bare = MakeShared<FLandModel, ESPMode::ThreadSafe>(*M);
+		Bare->WaterNear.Reset();
+		FPlanetTerrainParams Made = P; Made.Land = Bare;
+		double OffMade = 0.0; int32 CheckedMade = 0, ShoreMade = 0, FloodedMade = 0;
+		for (int32 i = 0; i < 400; ++i)
+		{
+			const int32 C = (i * 7919) % NC;
+			if (M->Ground0[C] < 0.f) { continue; }
+			const FVector D = M->CellDir(C / (N * N), C % N, (C % (N * N)) / N);
+			OffMade = FMath::Max(OffMade, FMath::Abs(SlonkTerrain::SampleStructure(Made, D, 2.0e4).HeightCm - (SlonkTerrain::SampleStructure(P, D, 2.0e4).HeightCm + M->Delta[C])));
+			++CheckedMade;
+		}
+		for (int32 i = 0; i < 20000; ++i)
+		{
+			const FVector D = LandTestDir(i, 20000);
+			const double A = SlonkTerrain::SampleStructure(P, D, 2.0e4).HeightCm;
+			if (A < 0.0) { continue; }
+			ShoreMade += A < 2.0e4 ? 1 : 0;
+			FloodedMade += SlonkTerrain::SampleStructure(Made, D, 2.0e4).bWater ? 1 : 0;
+		}
+		AddInfo(FString::Printf(TEXT("the field over the land worn as worlds are made: at %d cells' middles within %.1f m of the cell's change; of %d places of low land, %d worn under the sea"),
+			CheckedMade, OffMade / 100.0, ShoreMade, FloodedMade));
+		TestTrue(TEXT("the field reads the land worn as worlds are made"), CheckedMade > 100 && OffMade < 5.0e3);
+		TestTrue(TEXT("and no land worn as worlds are made under the sea between the cells"), ShoreMade > 100 && FloodedMade == 0);
+	}
+	M = SlonkLand::Build(P, N);
+	SlonkLand::Erode(*M, P, LandTestDraining());
 	TSharedRef<FLandModel, ESPMode::ThreadSafe> LandOnly = MakeShared<FLandModel, ESPMode::ThreadSafe>(*M);
 	LandOnly->WaterNear.Reset();
 	FPlanetTerrainParams Worn = P; Worn.Land = LandOnly;
@@ -506,8 +546,28 @@ bool FSlonkLandErosionTest::RunTest(const FString& Parameters)
 		if (M->Ground0[C] < 0.f) { continue; }
 		const FVector D = M->CellDir(C / (N * N), C % N, (C % (N * N)) / N);
 		const double A = SlonkTerrain::SampleStructure(P, D, 2.0e4).HeightCm, B = SlonkTerrain::SampleStructure(Worn, D, 2.0e4).HeightCm;
-		Off = FMath::Max(Off, FMath::Abs((B - A) - M->Delta[C]));
+		// (On the bed of a lake the wear let out, the field's finer hills buried under its plain, as far as the bed lies.)
+		double BedCm = 0.0;
+		const double BedW = LandOnly->BedAt(D, BedCm);
+		const double Want = BedW > 0.0 && A + M->Delta[C] > 0.0 ? FMath::Lerp(A + M->Delta[C], FMath::Max(BedCm, 0.0), BedW) : A + M->Delta[C];
+		Off = FMath::Max(Off, FMath::Abs(B - Want));
 		++Checked;
+	}
+	// (And at the middles of the lakes' beds themselves, up to 200 of them over the world: a share of the land too small for
+	// the cells above to meet often.)
+	int32 BedChecked = 0, BedCells = 0;
+	for (const uint64 Wd : LandOnly->BedBits) { BedCells += FMath::CountBits64(Wd); }
+	for (int64 K = 0; K < NC && BedChecked < 200; ++K)
+	{
+		const int32 C = (int32)((K * 7919) % NC);
+		if (!(LandOnly->BedBits.IsValidIndex(C >> 6) && (LandOnly->BedBits[C >> 6] & (1ull << (C & 63)))) || M->Ground0[C] < 0.f) { continue; }
+		const FVector D = M->CellDir(C / (N * N), C % N, (C % (N * N)) / N);
+		const double A = SlonkTerrain::SampleStructure(P, D, 2.0e4).HeightCm, B = SlonkTerrain::SampleStructure(Worn, D, 2.0e4).HeightCm;
+		double BedCm = 0.0;
+		const double BedW = LandOnly->BedAt(D, BedCm);
+		const double Want = A + M->Delta[C] > 0.0 ? FMath::Lerp(A + M->Delta[C], FMath::Max(BedCm, 0.0), BedW) : A + M->Delta[C];
+		Off = FMath::Max(Off, FMath::Abs(B - Want));
+		++BedChecked;
 	}
 	// And between the cells, on the coasts: no land the field puts above the sea worn under it.
 	int32 Shore = 0, Flooded = 0;
@@ -519,9 +579,9 @@ bool FSlonkLandErosionTest::RunTest(const FString& Parameters)
 		Shore += A.HeightCm < 2.0e4 ? 1 : 0;
 		Flooded += SlonkTerrain::SampleStructure(Worn, D, 2.0e4).bWater ? 1 : 0;
 	}
-	AddInfo(FString::Printf(TEXT("the field over the worn land: at %d cells' middles within %.1f m of the cell's change; of %d places of low land, %d worn under the sea"),
-		Checked, Off / 100.0, Shore, Flooded));
-	TestTrue(TEXT("the field reads the worn land"), Checked > 100 && Off < 5.0e3);
+	AddInfo(FString::Printf(TEXT("the field over the worn land: at %d cells' middles and %d of the lakes' beds' (of %d) within %.1f m of the cell's change; of %d places of low land, %d worn under the sea"),
+		Checked, BedChecked, BedCells, Off / 100.0, Shore, Flooded));
+	TestTrue(TEXT("the field reads the worn land"), Checked > 100 && BedChecked >= 50 && Off < 5.0e3);
 	TestTrue(TEXT("and no land worn under the sea between the cells"), Shore > 100 && Flooded == 0);
 	return true;
 }
@@ -607,6 +667,7 @@ bool FSlonkLandBasinsTest::RunTest(const FString& Parameters)
 					++PanSeen;
 					if ((S.bWater || FMath::Abs(S.HeightCm - M->Surface[X]) > 100.0) && PanOff < 8) { UE_LOG(LogTemp, Display, TEXT("PAN-OFF cell %d: water %d (model river %d, river %.2f, level %.1f m), height %.1f m against its level %.1f m (lake %.1f m), salt %.2f, held %.2f"), X, S.bWater ? 1 : 0, S.bModelRiver ? 1 : 0, S.River, S.WaterCm / 100.0, S.HeightCm / 100.0, M->Surface[X] / 100.f, M->Lake[X] / 100.f, S.Salt, S.Held); }
 					PanOff += S.bWater || FMath::Abs(S.HeightCm - M->Surface[X]) > 100.0 ? 1 : 0;
+					// (Its wetness taken to nothing there.)
 					PanWet += S.Wet > 0.f ? 1 : 0;
 				}
 				// (The ground just past its crust: out from each of its cells along eight bearings, every 800 m, the first three
@@ -1078,8 +1139,8 @@ bool FSlonkLandRainShadowsTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkLandCacheTest, "Slonk.Land.Cache", SLONK_TEST_FLAGS)
 bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 {
-	// A world's worn model as the game makes it (6 x 512 x 512 on an Earth), packed for the disk and read back: the same
-	// model bit for bit, in a few MB. Its fingerprint the same for the same world (with its model attached or not) and
+	// A world's worn model (6 x 512 x 512 on an Earth, its lakes draining so the beds they leave are kept too, and as the
+	// game makes it, without), packed for the disk and read back: the same model bit for bit, in a few MB. Its fingerprint the same for the same world (with its model attached or not) and
 	// another for another world, solvent, winds or grid; bytes of another fingerprint, cut short or broken not read. And the
 	// disk: a model kept and read back, the longest unvisited let go of past the size kept.
 	using namespace SlonkLandTestHelpers;
@@ -1088,11 +1149,13 @@ bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 	// (With an Earth's winds, so its rain is kept too.)
 	P.WindCells = 3; P.WindSense = 1.f; P.bRainWinds = true;
 	const int32 N = 512;
+	// (And with its lakes draining, so the beds they leave are kept too.)
+	const FErosionSettings Draining = LandTestDraining();
 	const double T0 = FPlatformTime::Seconds();
 	TSharedRef<FLandModel, ESPMode::ThreadSafe> M = SlonkLand::Build(P, N);
-	SlonkLand::Erode(*M, P);
+	SlonkLand::Erode(*M, P, Draining);
 	const double T1 = FPlatformTime::Seconds();
-	const uint64 Fp = SlonkLand::Fingerprint(P, N);
+	const uint64 Fp = SlonkLand::Fingerprint(P, N, Draining);
 	TArray<uint8> Bytes;
 	SlonkLand::Pack(*M, Fp, Bytes);
 	const double T2 = FPlatformTime::Seconds();
@@ -1108,18 +1171,37 @@ bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 		&& M->RiverKnots.Num() > 0 && R.RiverKnots == M->RiverKnots && R.NumRiverCells == M->NumRiverCells && Falls > 0 && R.RiverFalls == M->RiverFalls && M->RiverBends.Num() > 0 && R.RiverBends == M->RiverBends && M->MouthCells.Num() > 0 && R.MouthCells == M->MouthCells && R.MouthRecords == M->MouthRecords && R.MouthOutlets == M->MouthOutlets && R.MouthShapes == M->MouthShapes && R.DeltaShapes == M->DeltaShapes && M->DeltaShapes.Num() > 0 && R.DeltaFields == M->DeltaFields && R.MouthNearCell == M->MouthNearCell && R.MouthNearIndex == M->MouthNearIndex && R.MouthFrames == M->MouthFrames
 		&& M->ShoreMasks.Num() > 0 && R.ShoreBits == M->ShoreBits && R.ShoreMasks == M->ShoreMasks && R.ShoreLevels == M->ShoreLevels
 		&& M->ShoreMasks2.Num() > 0 && R.ShoreBits2 == M->ShoreBits2 && R.ShoreMasks2 == M->ShoreMasks2 && R.ShoreLevels2 == M->ShoreLevels2
-		&& R.ShoreKinds == M->ShoreKinds && R.ShoreKinds2 == M->ShoreKinds2 && M->HasRain() && R.Rain == M->Rain;
+		&& R.ShoreKinds == M->ShoreKinds && R.ShoreKinds2 == M->ShoreKinds2 && M->BedLevels.Num() > 0 && R.BedBits == M->BedBits && R.BedLevels == M->BedLevels && R.BedRank == M->BedRank && M->HasRain() && R.Rain == M->Rain;
 	const double Held = (double)M->Delta.Num() * (4 + 1 + 4 + 4 + 1 + 4) + 16.0 * M->RiverKnots.Num() + 16.0 * M->MouthCells.Num() + M->DeltaShapes.Num() + 8.0 * M->ShoreBits.Num() + 12.0 * M->ShoreMasks.Num() + 8.0 * M->ShoreBits2.Num() + 12.0 * M->ShoreMasks2.Num() + M->Rain.Num();
 	AddInfo(FString::Printf(TEXT("a world's model (6 x %d x %d) worn in %.1f s; packed in %.2f s to %.2f MB, %.1f%% of the %.1f MB it holds; read back in %.2f s, %s"),
 		N, N, T1 - T0, T2 - T1, Bytes.Num() / 1048576.0, 100.0 * Bytes.Num() / Held, Held / 1048576.0, T3 - T2, bSame ? TEXT("the same bit for bit") : TEXT("NOT the same")));
 	TestTrue(TEXT("a model packed and read back the same, in a few MB"), bSame && Bytes.Num() < 8 * 1048576);
+	{
+		TSharedRef<FLandModel, ESPMode::ThreadSafe> Md = SlonkLand::Build(P, N);
+		SlonkLand::Erode(*Md, P);
+		const uint64 Fd = SlonkLand::Fingerprint(P, N);
+		TArray<uint8> Bd;
+		SlonkLand::Pack(*Md, Fd, Bd);
+		FLandModel Rd;
+		bool bNoBeds = true;
+		for (const uint64 Wd : Md->BedBits) { bNoBeds &= Wd == 0; }
+		const bool bSameMade = SlonkLand::Unpack(Bd, Fd, Rd) && Rd.N == Md->N && Rd.Delta == Md->Delta && Rd.Flow == Md->Flow && Rd.Lake == Md->Lake && Rd.Rock == Md->Rock
+			&& Rd.Mips.Num() == Md->Mips.Num() && Rd.bAnyDelta == Md->bAnyDelta && Rd.DeltaStep == Md->DeltaStep && Rd.Down == Md->Down && Rd.Surface == Md->Surface && Rd.WaterNear == Md->WaterNear && Rd.HasWater()
+			&& Md->RiverKnots.Num() > 0 && Rd.RiverKnots == Md->RiverKnots && Rd.NumRiverCells == Md->NumRiverCells && Rd.RiverFalls == Md->RiverFalls && Rd.RiverBends == Md->RiverBends && Md->MouthCells.Num() > 0 && Rd.MouthCells == Md->MouthCells
+			&& Md->ShoreMasks.Num() > 0 && Rd.ShoreBits == Md->ShoreBits && Rd.ShoreMasks == Md->ShoreMasks && Rd.ShoreLevels == Md->ShoreLevels && Rd.ShoreKinds == Md->ShoreKinds
+			&& Rd.ShoreBits2 == Md->ShoreBits2 && Rd.ShoreMasks2 == Md->ShoreMasks2 && Rd.ShoreLevels2 == Md->ShoreLevels2 && Rd.ShoreKinds2 == Md->ShoreKinds2 && Md->HasRain() && Rd.Rain == Md->Rain
+			&& bNoBeds && Rd.BedLevels.Num() == 0 && Rd.BedRank.Num() == 0;
+		AddInfo(FString::Printf(TEXT("as the game makes it: packed to %.2f MB, read back %s"), Bd.Num() / 1048576.0, bSameMade ? TEXT("the same") : TEXT("NOT the same")));
+		TestTrue(TEXT("a model made as the game makes it, with no beds, packed and read back the same"), bSameMade && Fd != Fp);
+	}
 	// The fingerprint: of what makes the model.
 	FPlanetTerrainParams Other = P; Other.Seed += FVector(1.0, 0.0, 0.0);
 	FPlanetTerrainParams Meth = P; Meth.Solvent = (uint8)ESolvent::Methane;
 	FPlanetTerrainParams Still = P; Still.WindCells = 0;
 	FPlanetTerrainParams Worn = P; Worn.Land = M;
-	TestTrue(TEXT("the same world, the same fingerprint, its model attached or not"), SlonkLand::Fingerprint(P, N) == Fp && SlonkLand::Fingerprint(Worn, N) == Fp);
-	TestTrue(TEXT("another world, solvent, winds or grid, another"), SlonkLand::Fingerprint(Other, N) != Fp && SlonkLand::Fingerprint(Meth, N) != Fp && SlonkLand::Fingerprint(Still, N) != Fp && SlonkLand::Fingerprint(P, 256) != Fp);
+	TestTrue(TEXT("the same world, the same fingerprint, its model attached or not"), SlonkLand::Fingerprint(P, N, Draining) == Fp && SlonkLand::Fingerprint(Worn, N, Draining) == Fp);
+	TestTrue(TEXT("another world, solvent, winds, grid or wear, another"), SlonkLand::Fingerprint(Other, N, Draining) != Fp && SlonkLand::Fingerprint(Meth, N, Draining) != Fp && SlonkLand::Fingerprint(Still, N, Draining) != Fp
+		&& SlonkLand::Fingerprint(P, 256, Draining) != Fp && SlonkLand::Fingerprint(P, N) != Fp);
 	// Bytes not read: of another fingerprint, cut short, broken in the cells (the decompressor may say so itself before
 	// the cells' hash does: its message is let pass), with the cells' hash broken (the cells read whole, their hash
 	// wrong), or with how the cells are to be read changed in the header (the step: the hash is seeded with the header),
@@ -3247,8 +3329,10 @@ bool FSlonkLandWaterTest::RunTest(const FString& Parameters)
 		AddInfo(FString::Printf(TEXT("the lakes over the land: %d outflows leave their lake's water on land under its level by 10 / 100 / 300 m and more at %d / %d / %d (the most %.0f m), against %d / %d / %d of %d as the model's cells see them (of those not running into a lake below, %d / %d / %d of %d); at %d points of their shores beside land their water does not reach under their level, 10 / 100 / 300 m and more under it at %d / %d / %d (the most %.0f m), against %d / %d / %d of %d"),
 			Sills.Num(), Count(Sills, 10.0), Count(Sills, 100.0), Count(Sills, 300.0), Pct(Sills, 1.0), Count(Sills0, 10.0), Count(Sills0, 100.0), Count(Sills0, 300.0), Sills0.Num(),
 			Count(FreeSills, 10.0), Count(FreeSills, 100.0), Count(FreeSills, 300.0), FreeSills.Num(), Rims.Num(), Count(Rims, 10.0), Count(Rims, 100.0), Count(Rims, 300.0), Pct(Rims, 1.0), Count(Rims0, 10.0), Count(Rims0, 100.0), Count(Rims0, 300.0), Rims0.Num()));
+		// (Worn as worlds are made, with no outlets worn faster: many over their lips as the model's cells see them, few left.)
 		TestTrue(TEXT("the lakes let down to the land's own lips: few outflows leaving their lake's water over land well under it"),
-			Count(Sills0, 100.0) > 100 && Count(FreeSills, 100.0) <= Count(Sills0, 100.0) / 20 && Count(FreeSills, 300.0) <= FMath::Max(1, Count(Sills0, 300.0) / 20) && Count(Sills, 100.0) <= Count(Sills0, 100.0) / 4 && Water1 < Water0 && LakeCells1 > LakeCells0 * 4 / 5);
+			Sills0.Num() > 1000 && Count(Sills0, 100.0) > 100 && Count(FreeSills, 100.0) <= Count(Sills0, 100.0) / 20 && Count(FreeSills, 300.0) <= FMath::Max(1, Count(Sills0, 300.0) / 20)
+			&& Count(Sills, 100.0) <= Count(Sills0, 100.0) / 4 && Water1 < Water0 && LakeCells1 > LakeCells0 * 4 / 5);
 		TestTrue(TEXT("few lakes' waters giving out over land far under them"), Count(Rims, 100.0) <= FMath::Min(200, Count(Rims0, 100.0) / 4));
 	}
 	// ---- the lakes' shores on the land finer than their cells (reported): the cells their water reaches, their own and those

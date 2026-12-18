@@ -1184,6 +1184,16 @@ namespace SlonkTerrain
 			const double Worn = HeightCm + P.Land->DeltaAt(Dir, MinWavelengthCm);
 			HeightCm = HeightCm >= 0.0 && !P.bAirless ? FMath::Max(Worn, FMath::Min(HeightCm, 50.0)) : Worn;
 		}
+		// The bed of a lake the wear let out (FLandModel::BedAt): what its rivers brought it while it stood buries the field's
+		// finer hills under a plain at its level, as far as the bed lies (fading over a cell about its edge), and no gullies
+		// or small valleys are cut in it; its river crosses that plain, not the hills of the bowl under it.
+		double BedW = 0.0;
+		if (P.Land.IsValid() && P.Land->BedRank.Num() > 0 && HeightCm > 0.0 && !P.bAirless)
+		{
+			double BedCm = 0.0;
+			BedW = P.Land->BedAt(Dir, BedCm);
+			if (BedW > 0.0) { HeightCm = FMath::Lerp(HeightCm, FMath::Max(BedCm, 0.0), BedW); }
+		}
 		// ---- the ranges' gullies: an erosion filter (after Rune Skovbo Johansen's, written from its description), each octave of
 		// gullies running down the slope the range and the coarser octaves leave, fading where those crest or bottom out and
 		// where the ground is level, in place of the ranges' finer ridges. Their depth a share of the relief by how much of
@@ -1195,7 +1205,7 @@ namespace SlonkTerrain
 		// bSmallValleys): the carve fits the rivers to the land as the model has it, its copy without them. ----
 		if (bGullies && P.bSmallValleys && MtnMask > 0.001 && HeightCm > 0.0)
 		{
-			const double Fade = (1.0 - FMath::Clamp(Banks, 0.0, 1.0)) * SmoothStep(0.0, 1.0e4, FieldCm);
+			const double Fade = (1.0 - FMath::Clamp(Banks, 0.0, 1.0)) * SmoothStep(0.0, 1.0e4, FieldCm) * (1.0 - BedW);
 			const double Depth0 = MTn.Amp * MtnMask * 0.65 * P.ReliefCm * (1.0 - 0.88 * Maria) * Fade;
 			if (Depth0 > 1.0)
 			{
@@ -1288,7 +1298,7 @@ namespace SlonkTerrain
 		{
 			const double Hilly = SmoothStep(-0.3, 0.5, Noise3(Dir * (R / 4.0e6) + P.Seed * 1.7 + FVector(4.1, 7.7, 2.3)));
 			double Depth = (4000.0 + 8000.0 * Hilly) * SmoothStep(0.0, 2.0e4, HeightCm) * (1.0 - SmoothStep(0.05, 0.3, MtnMask * Mtn))
-				* (1.0 - FMath::Clamp(Banks, 0.0, 1.0)) * (1.0 - SmoothStep(0.0, 0.05, (double)LandWater.Lake));
+				* (1.0 - FMath::Clamp(Banks, 0.0, 1.0)) * (1.0 - SmoothStep(0.0, 0.05, (double)LandWater.Lake)) * (1.0 - BedW);
 			// (By the water, no more than half the land's height over it: blended out by how much the water is beside it, so the
 			// valleys do not deepen at a line where it stops being so. Blended, not divided by it: the cap over that share grew
 			// tenfold over the last tenth of it, about a floodplain's outer edge, and the hills stood up there as a scarp.)

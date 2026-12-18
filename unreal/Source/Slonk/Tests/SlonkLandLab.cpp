@@ -526,7 +526,7 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 	const int32 N = 512, NC = 6 * N * N;
 	const double CellCm = P.RadiusCm * UE_DOUBLE_PI / (2.0 * N);
 	TSharedRef<FLandModel, ESPMode::ThreadSafe> M = SlonkLand::Build(P, N);
-	// (The wear's settings as world.txt asks: "passes=40", "rate=0.012", "creep=0.004".)
+	// (The wear's settings as world.txt asks: "passes=40", "rate=0.012", "creep=0.004", "outlet=6", "outcells=1", "beds=1".)
 	const TArray<FString> WorldWords = LabWorldWords();
 	FErosionSettings Wear;
 	{
@@ -534,6 +534,9 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 		if (LabWorldSetting(WorldWords, TEXT("passes"), V)) { Wear.Passes = FCString::Atoi(*V); }
 		if (LabWorldSetting(WorldWords, TEXT("rate"), V)) { Wear.Rate = FCString::Atof(*V); }
 		if (LabWorldSetting(WorldWords, TEXT("creep"), V)) { Wear.Creep = FCString::Atof(*V); }
+		if (LabWorldSetting(WorldWords, TEXT("outlet"), V)) { Wear.OutletWear = FCString::Atof(*V); }
+		if (LabWorldSetting(WorldWords, TEXT("outcells"), V)) { Wear.OutletCells = FCString::Atoi(*V); }
+		if (LabWorldSetting(WorldWords, TEXT("beds"), V)) { Wear.bLakeBeds = FCString::Atoi(*V) != 0; }
 		UE_LOG(LogTemp, Display, TEXT("LAB wear: passes %d, rate %.4f, creep %.4f"), Wear.Passes, Wear.Rate, Wear.Creep);
 	}
 	SlonkLand::Erode(*M, P, Wear);
@@ -1125,14 +1128,33 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 						}
 						UE_LOG(LogTemp, Display, TEXT("LAB-PROBE %s:%s"), *W[w], *Row);
 					}
+					// (And the place's own cell's water on down, and up its main stem: each cell's level, land, lake and bed.)
+					{
+						auto Chain = [&](const TCHAR* Way, int32 From, bool bDown)
+						{
+							FString Row;
+							for (int32 X = From, k = 0; X >= 0 && k < 24; ++k, X = bDown ? M->DownOf(X) : M->UpOf(X))
+							{
+								double Bc = 0.0;
+								const double Bw = M->BedAt(M->CellDir(X / (N * N), X % N, (X % (N * N)) / N), Bc);
+								Row += FString::Printf(TEXT(" [%d: level %.0f, land %.0f, lake %.0f, bed %.1f, %.0f m3/s]"), X, M->Surface[X] / 100.f, (M->Ground0[X] + M->Delta[X]) / 100.f, M->Lake[X] / 100.f, Bw, M->DischargeM3s(X));
+							}
+							UE_LOG(LogTemp, Display, TEXT("LAB-PROBE %s:%s"), Way, *Row);
+						};
+						const int32 C0 = M->CellAt(Pl.Dir);
+						Chain(TEXT("down"), C0, true);
+						Chain(TEXT("up"), C0, false);
+					}
 					for (int32 C = 0; C < NC; ++C)
 					{
 						const FVector Dc = M->CellDir(C / (N * N), C % N, (C % (N * N)) / N);
 						if (FVector::DotProduct(Dc, Pl.Dir) < FMath::Cos(2.2 * CellCm / P.RadiusCm) || !M->IsRiver(C)) { continue; }
 						const int32 R = M->DownOf(C);
-						UE_LOG(LogTemp, Display, TEXT("LAB-PROBE %d at %s -> %d at %s: %.0f m3/s, lake %.0f cm, level %.0f -> %.0f cm, bend %08x, mouth %d, up %d, mid %s"),
+						double BedCm = 0.0;
+						const double BedW = M->BedAt(Dc, BedCm);
+						UE_LOG(LogTemp, Display, TEXT("LAB-PROBE %d at %s -> %d at %s: %.0f m3/s, lake %.0f cm, level %.0f -> %.0f cm, land %.0f cm, bed %.2f at %.0f cm, bend %08x, mouth %d, up %d, mid %s"),
 							C, *Km(Dc), R, R >= 0 ? *Km(M->CellDir(R / (N * N), R % N, (R % (N * N)) / N)) : TEXT("-"), M->DischargeM3s(C), M->Lake[C], M->Surface[C], R >= 0 ? M->Surface[R] : 0.f,
-							M->RiverBend(C), M->MouthIndex(C), M->UpOf(C), *Km(M->RiverPoint(C, 0.5)));
+							M->Ground0[C] + M->Delta[C], BedW, BedCm, M->RiverBend(C), M->MouthIndex(C), M->UpOf(C), *Km(M->RiverPoint(C, 0.5)));
 					}
 				}
 				Pl.Caption = FString::Printf(TEXT("asked for: %s"), *Ln);
@@ -1899,8 +1921,8 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 		Card += FString::Printf(TEXT("streams by order:%s; Horton's ratio %.2f (the Earth's 3 to 5)\n"), *RbS, RbN ? RbSum / RbN : 0.0);
 		Card += FString::Printf(TEXT("lakes: %d; their sizes N(>A) ~ A^-%.2f (the Earth's about 1); %d of 10 cells and more, %d of 100 (a cell %.0f km2); %d of one cell, %.0f / %.0f m deep (median / 90th centile)\n"), Sizes.Num(), LakeB, Of10, Of100, CellCm * CellCm / 1.0e10,
 			OneCellDepthM.Num(), OneCellDepthM.Num() ? OneCellDepthM[OneCellDepthM.Num() / 2] : 0.0, OneCellDepthM.Num() ? OneCellDepthM[OneCellDepthM.Num() * 9 / 10] : 0.0);
-		Card += FString::Printf(TEXT("lakes over the land: %.1f%% open, %.1f%% salt lakes, %.1f%% salt pans (the Earth's lakes some 2 to 4%%)\n"),
-			100.0 * LakeCells[0] / FMath::Max(LandCells, 1), 100.0 * LakeCells[1] / FMath::Max(LandCells, 1), 100.0 * LakeCells[2] / FMath::Max(LandCells, 1));
+		Card += FString::Printf(TEXT("lakes over the land: %.1f%% open, %.1f%% salt lakes, %.1f%% salt pans (the Earth's lakes some 2 to 4%%); the beds of lakes the wear let out %.1f%%\n"),
+			100.0 * LakeCells[0] / FMath::Max(LandCells, 1), 100.0 * LakeCells[1] / FMath::Max(LandCells, 1), 100.0 * LakeCells[2] / FMath::Max(LandCells, 1), 100.0 * M->BedLevels.Num() / FMath::Max(LandCells, 1));
 		Card += FString::Printf(TEXT("rivers' winding over three reaches: %.3f / %.3f (median / 90th centile), %d of %d under 1.03 (dead straight); unbent, %.3f / %.3f and %d (the Earth's 1.1 to 1.5)\n"),
 			Med(Sin), Sin.Num() ? Sin[FMath::FloorToInt32(0.9 * (Sin.Num() - 1))] : 0.0, Under(Sin, 1.03), Sin.Num(), Med(SinUnbent), SinUnbent.Num() ? SinUnbent[FMath::FloorToInt32(0.9 * (SinUnbent.Num() - 1))] : 0.0, Under(SinUnbent, 1.03));
 		Card += FString::Printf(TEXT("river mouths: %d of %d running out to an outlet of their own; of %d looked at, each meeting its coast %.0f degrees off square to it (the median), %d past 60 (running along it); through the cells' middles, %.0f degrees and %d\n"),
