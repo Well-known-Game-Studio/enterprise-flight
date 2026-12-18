@@ -10,6 +10,7 @@
 // tools/run_tests.sh Lab.Land).
 
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -529,6 +530,17 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 	{
 		FString V;
 		if (LabWorldSetting(WorldWords, TEXT("n"), V)) { FaceN = FMath::Clamp(FCString::Atoi(*V), 64, 1024); }
+	}
+	// (The ranges as world.txt asks, for the model and what is drawn alike (FMountainTune): "floor=0.24" (the finest ridges
+	// over the first ridges' wavelength), "first=0.12" (the gullies' first), "widen=1.6 wideocts=3" (the coarsest ridges).)
+	const FMountainTune AtlasTuneWas = SlonkTerrain::GMountainTune;
+	ON_SCOPE_EXIT { SlonkTerrain::GMountainTune = AtlasTuneWas; };
+	{
+		FString V;
+		if (LabWorldSetting(WorldWords, TEXT("floor"), V)) { SlonkTerrain::GMountainTune.Floor = FCString::Atof(*V); }
+		if (LabWorldSetting(WorldWords, TEXT("first"), V)) { SlonkTerrain::GMountainTune.First = FCString::Atof(*V); }
+		if (LabWorldSetting(WorldWords, TEXT("widen"), V)) { SlonkTerrain::GMountainTune.Widen = FCString::Atof(*V); }
+		if (LabWorldSetting(WorldWords, TEXT("wideocts"), V)) { SlonkTerrain::GMountainTune.WideOctaves = FCString::Atoi(*V); }
 	}
 	const int32 N = FaceN, NC = 6 * N * N;
 	const double CellCm = P.RadiusCm * UE_DOUBLE_PI / (2.0 * N);
@@ -1050,6 +1062,39 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 		}
 	}
 
+	// ---- gorges: where a river must cut deepest through the land as drawn on its way (the worlds lab's "a river's way through
+	// land over it"), two cut 300 to 800 m, two over 1500 m, scattered ----
+	{
+		FPlanetTerrainParams DryNs = Dry; DryNs.bSmallValleys = false;
+		int32 Found[2] = { 0, 0 };
+		for (int64 Kc = 0; Kc < NC && (Found[0] < 2 || Found[1] < 2); ++Kc)
+		{
+			const int32 C = Scatter(Kc + 29);
+			if (!M->IsRiver(C) || M->Lake[C] >= 100.f) { continue; }
+			const int32 R = M->DownOf(C);
+			double Over = 0.0, AtT = 0.5;
+			for (int32 k = 0; k <= 16; ++k)
+			{
+				const double O = SlonkTerrain::SampleStructureHeightCm(DryNs, M->RiverPoint(C, k / 16.0), 0.0) - M->RiverLevelAt(C, R, k / 16.0);
+				if (O > Over) { Over = O; AtT = k / 16.0; }
+			}
+			const int32 Band = Over >= 3.0e4 && Over <= 8.0e4 ? 0 : (Over >= 1.5e5 ? 1 : -1);
+			if (Band < 0 || Found[Band] >= 2) { continue; }
+			++Found[Band];
+			const FVector At = M->RiverPoint(C, AtT);
+			FPlace Pl;
+			Pl.Name = FString::Printf(TEXT("gorge_%d"), C);
+			Pl.Caption = FString::Printf(TEXT("a river through land %.0f m over it, %.0f m3/s"), Over / 100.0, M->DischargeM3s(C));
+			Pl.Dir = At; Pl.ExtentCm = 1.5e6;
+			{
+				const FVector Way = Tangent(At, M->RiverPoint(C, FMath::Min(AtT + 0.05, 1.0)) - M->RiverPoint(C, FMath::Max(AtT - 0.05, 0.0)));
+				Pl.Look = Tangent(At, Way + FVector::CrossProduct(At, Way) * 0.6);	// (along the river at an angle, into the cut)
+			}
+			Pl.ElevDeg = 35.0;
+			Places.Add(Pl);
+		}
+	}
+
 	// ---- places asked for (Saved/LandLab/focus.txt, a line each: a name, then cell:<index> or dir:x,y,z, then how many km
 	// across), drawn first ----
 	{
@@ -1167,7 +1212,9 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 				}
 				Pl.Caption = FString::Printf(TEXT("asked for: %s"), *Ln);
 				Pl.ElevDeg = 30.0;
-				// (With mfloor=, mfilter= and the like, the mountains drawn as FMountainTune asks, in every copy of the place.)
+				// (With mfloor=, mfilter= and the like, the mountains drawn as FMountainTune asks, in every copy of the place: from
+				// the world's own, as world.txt has it.)
+				Pl.Mtn = SlonkTerrain::GMountainTune;
 				for (const FString& Wd : W)
 				{
 					FString Kk, Vv;

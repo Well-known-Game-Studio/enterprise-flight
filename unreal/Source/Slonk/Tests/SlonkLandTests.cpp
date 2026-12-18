@@ -3690,6 +3690,9 @@ bool FSlonkLandWorldsLab::RunTest(const FString& Parameters)
 			else if (K == TEXT("n")) {}
 			else if (K == TEXT("routes")) { bRoutes = FCString::Atoi(*V) != 0; }
 			else if (K == TEXT("mfloor")) { SlonkTerrain::GMountainTune.Floor = FCString::Atof(*V); }
+			else if (K == TEXT("mfirst")) { SlonkTerrain::GMountainTune.First = FCString::Atof(*V); }
+			else if (K == TEXT("widen")) { SlonkTerrain::GMountainTune.Widen = FCString::Atof(*V); }
+			else if (K == TEXT("wideocts")) { SlonkTerrain::GMountainTune.WideOctaves = FCString::Atoi(*V); }
 			else { AddError(FString::Printf(TEXT("%s: \"%s\" is no setting"), *Name, *Words[i])); return false; }
 		}
 		const double T0 = FPlatformTime::Seconds();

@@ -241,6 +241,15 @@ struct FMountainTune
 {
 	/** Whether the ranges are worn so (else no gullies over them: their ridges no finer than Floor either way). */
 	bool bFilter = true;
+	/** The coarsest WideOctaves of the ranges' ridges spaced Widen times wider than the rest of the stack has them (the
+	 *  finer left as they are, and the floor and the gullies, which go by the first ridges' wavelength, with them). Wider,
+	 *  the basins those ridges ring span more of the land model's cells, so its rivers find their way between them rather
+	 *  than cut through them. Found in the lab (Lab.Land.Worlds, eight worlds at 512 cells): 1.6 over three octaves took
+	 *  the river cells whose way runs through land 200 m over them from 21% to 14% (through 1 km, 4.0% to 1.5%), lakes
+	 *  10 m over their outflow's land and steps out of lakes to under half, and the land over 30 degrees from 4.2% to
+	 *  2.7%; over the first octave alone, 21% to 19%; the whole stack so, 14% with that land at 1.3%. */
+	double Widen = 1.0;
+	int32 WideOctaves = 0;
 	double Floor = 0.24;
 	/** The first gullies' wavelength, and their depth (over the world's relief, by how much of the land is a range there),
 	 *  and how many octaves, each half the last's wavelength. Found in the lab (Lab.Land.Atlas) against the ranges'
