@@ -502,7 +502,13 @@ namespace
 		const double T = FMath::Fmod(Seconds, SlonkFauna::ClockPeriodSec);
 		return T < 0.0 ? T + SlonkFauna::ClockPeriodSec : T;
 	}
-	/** The theta along a herd's loop at a way along it from theta 0, cm (wrapped to the loop), from its table. */
+	/**
+	 * The theta along a herd's loop at a way along it from theta 0, cm (wrapped to the loop), from its table: a cubic through
+	 * its knots, its slope at each the theta its neighbours span over the way between them (round the wrap at the ends), so
+	 * a herd's pace along its loop never jumps at a knot. Read straight between them, its pace jumped a little at each, and
+	 * fled along its loop (with its flight's own way added) its way bent there: a milliradian, which its steering took for
+	 * a bend a step long and turned its walkers' hooves round for.
+	 */
 	double ThetaAlong(const FFaunaGroup& G, double Cm)
 	{
 		const int32 N = G.ArcCm.Num() - 1;
@@ -518,8 +524,18 @@ namespace
 			if ((double)G.ArcCm[Mid] <= S) { Lo = Mid; } else { Hi = Mid; }
 		}
 		const double A = G.ArcCm[Lo], B = G.ArcCm[Hi];
-		const double F = B > A ? (S - A) / (B - A) : 0.0;
-		return UE_DOUBLE_TWO_PI * ((double)Lo + F) / N;
+		if (!(B > A)) { return UE_DOUBLE_TWO_PI * (double)Lo / N; }
+		const double F = (S - A) / (B - A);
+		// The steps either side of the segment (round the wrap), and its ends' slopes as shares of its own: each between
+		// 0 and 2, so theta only ever runs on (Fritsch and Carlson's bound is 3).
+		const double H = B - A;
+		const double Before = Lo > 0 ? A - (double)G.ArcCm[Lo - 1] : Total - (double)G.ArcCm[N - 1];
+		const double After = Hi < N ? (double)G.ArcCm[Hi + 1] - B : (double)G.ArcCm[1];
+		const double M0 = Before + H > 0.0 ? 2.0 * H / (Before + H) : 1.0;
+		const double M1 = H + After > 0.0 ? 2.0 * H / (H + After) : 1.0;
+		const double F2 = F * F, F3 = F2 * F;
+		const double U = (3.0 * F2 - 2.0 * F3) + M0 * (F3 - 2.0 * F2 + F) + M1 * (F3 - F2);
+		return UE_DOUBLE_TWO_PI * ((double)Lo + U) / N;
 	}
 	/** Where along its loop a herd is at a time, cm from theta 0 (the loop's own way), as its schedule walks it. */
 	double HerdAlongCm(const FFaunaGroup& G, double Seconds)
@@ -2710,11 +2726,14 @@ void SlonkFauna::StepHerd(FHerdState& S, const FFaunaGroup& G, double RadiusCm, 
 		// it keeps walking.
 		const double AheadM = Ahead / 100.0;
 		S.Heading += S.WalkKap * AheadM;
-		if (Travel1 >= 1.0)
+		// Steered only faster than a creep (Walker::SteerCreepMS): slowing to a stop or coming up to its pace, the way it
+		// steers for changes (the way its frame goes, then below 10 cm/s the way it is about to), and how sharply it turns,
+		// changed for that, would carry every planted hoof round while it hardly goes anywhere.
+		if (Travel1 >= 1.0 && AheadM > Walker::SteerCreepMS * Dt)
 		{
 			const double V = FMath::Max(AheadM / Dt, 0.1);
 			const double Left = bTarget ? FMath::UnwindRadians(Target - S.Heading) : 0.0;
-			const double Along = bTarget && S.bTargetWas && AheadM > 0.005 ? FMath::Clamp(FMath::UnwindRadians(Target - S.TargetWas) / AheadM, -Walker::MaxWalkKap, Walker::MaxWalkKap) : 0.0;
+			const double Along = bTarget && S.bTargetWas ? FMath::Clamp(FMath::UnwindRadians(Target - S.TargetWas) / AheadM, -Walker::MaxWalkKap, Walker::MaxWalkKap) : 0.0;
 			const double Cap = FMath::Min(Walker::MaxWalkKap, (bShaken ? 2.5 : 1.5) / V);
 			const double KapRate = HerdKapRate(G);
 			const double Close = FMath::Min(FMath::Abs(Left) / Walker::SteerM, FMath::Sqrt(2.0 * KapRate * FMath::Abs(Left) / V));

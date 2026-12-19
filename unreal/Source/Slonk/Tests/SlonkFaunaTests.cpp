@@ -7915,7 +7915,8 @@ bool FSlonkFaunaEarthGoldenTest::RunTest(const FString& Parameters)
 	// were eased in over the ranges' fringe, 2026-12-05, which moved the ground at their edge, and when the ranges came to be
 	// the same land for the rivers as for the eye, 2026-12-17, which made it 445 flocks and 395 herds, of 443 and 393; and the
 	// flocks', herds', leapers', jellies' and a herd's steps when the ranges' coarsest ridges came to be spaced wider,
-	// 2026-12-18, which made it 430 flocks and 438 herds).
+	// 2026-12-18, which made it 430 flocks and 438 herds; a herd's steps again when its loop came to be read as a smooth
+	// cubic through its table and it came to steer only faster than a creep, 2026-12-19).
 	TestEqual(TEXT("the Earth bird's mesh as it was"), MeshCrc[0], 0x2b5c9454u);
 	TestEqual(TEXT("the Earth grazer's mesh as it was"), MeshCrc[1], 0x794bc941u);
 	TestEqual(TEXT("the Earth fish's mesh as it was"), MeshCrc[2], 0xc1e84ec9u);
@@ -7926,7 +7927,7 @@ bool FSlonkFaunaEarthGoldenTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("its leapers as they were"), LeaperCrc, 0x996a6329u);
 	TestEqual(TEXT("a strange world's jellies as they were"), JellyCrc, 0x7b9dba6au);
 	TestEqual(TEXT("no member with the scatter's slot set"), MembersWithScatterEdge, 0);
-	TestEqual(TEXT("a herd stepped as it was"), StepCrc, 0xe0ecfd33u);
+	TestEqual(TEXT("a herd stepped as it was"), StepCrc, 0xef264f31u);
 	TestEqual(TEXT("the walker branch's copy as it was, for the Earth grazer's rig"), MotionCrc, 0x433b0e77u);
 	// The alien wings and fish came into the fliers' part and the leaper branch: their copies for a bird and an Earth fish
 	// (WingForm and FishForm 0) as they were before (this test, run on that code, gave these), so the CRC lines of those
