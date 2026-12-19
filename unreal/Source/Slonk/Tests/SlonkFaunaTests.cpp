@@ -823,9 +823,12 @@ bool FSlonkFaunaHabitatFliersTest::RunTest(const FString& Parameters)
 	// Each flock's habitat read afresh round its middle, not by the reading that placed it: the scatter's habitat at 49
 	// points out to 450 m, and whether there is water out to a kilometre. Wooded ground by a woodland flock, steep ground
 	// by a cliff's, water within a kilometre of a shore's, level land with little water about a meadow's; land by every
-	// flock, most of it free of ice.
+	// flock, most of it free of ice. A cliff's steep ground can be a gully's wall 40 m across, narrower than the gaps
+	// between those points (up to 235 m on the outer ring): where they read none by a cliff's flock, it is looked for
+	// again at points 25 m apart over the same 450 m.
 	const double R = W.P.RadiusCm;
 	double LeastWood = 1.0, LeastSteep = 1.0, LeastLevel = 1.0;
+	int32 CliffsReadFine = 0, CliffsFoundFine = 0;
 	for (const SlonkFauna::FFaunaGroup& G : Groups)
 	{
 		++ByHabitat[(int32)G.Habitat];
@@ -848,6 +851,21 @@ bool FSlonkFaunaHabitatFliersTest::RunTest(const FString& Parameters)
 				Icy += H.Ice > 0.35 ? 1 : 0;
 			}
 		}
+		if (G.Habitat == EFlierHabitat::Cliff && MaxSteep <= 0.1)
+		{
+			for (double Out = 2500.0; Out <= 45000.0 && MaxSteep <= 0.1; Out += 2500.0)
+			{
+				const int32 Around = FMath::CeilToInt32(UE_DOUBLE_TWO_PI * Out / 2500.0);
+				for (int32 k = 0; k < Around; ++k)
+				{
+					const SlonkScatter::FHabitat H = SlonkScatter::HabitatAt(W.P, AlongGround(G.Centre, Out, R, UE_DOUBLE_TWO_PI * k / Around));
+					if (H.bWater) { continue; }
+					MaxSteep = FMath::Max(MaxSteep, FMath::Max(H.Cliff, 0.6 * H.WallFoot));
+				}
+			}
+			++CliffsReadFine;
+			CliffsFoundFine += MaxSteep > 0.1 ? 1 : 0;
+		}
 		bool bWaterWithinKm = Wet > 0;
 		for (const double Out : { 6.0e4, 8.0e4, 1.0e5 })
 		{
@@ -867,8 +885,8 @@ bool FSlonkFaunaHabitatFliersTest::RunTest(const FString& Parameters)
 		bOk &= G.Members >= D.GroupMin && G.Members <= D.GroupMax && G.SpanM > 0.3f && G.SpanM < 1.5f;
 		Wrong += bOk ? 0 : 1;
 	}
-	AddInfo(FString::Printf(TEXT("%d cells of an Earth-like world: %d flocks (%d woodland, %d meadow, %d coast, %d cliff; %d birds), %d off their habitat read afresh (the least wooded wood %.2f, the least steep cliff %.2f, the least level meadow %.2f)"),
-		Cells, Groups.Num(), ByHabitat[0], ByHabitat[1], ByHabitat[2], ByHabitat[3], Members, Wrong, LeastWood, LeastSteep, LeastLevel));
+	AddInfo(FString::Printf(TEXT("%d cells of an Earth-like world: %d flocks (%d woodland, %d meadow, %d coast, %d cliff; %d birds), %d off their habitat read afresh (the least wooded wood %.2f, the least steep cliff %.2f, the least level meadow %.2f); %d cliffs' steep ground missed by the 49 points, %d of them found at points 25 m apart"),
+		Cells, Groups.Num(), ByHabitat[0], ByHabitat[1], ByHabitat[2], ByHabitat[3], Members, Wrong, LeastWood, LeastSteep, LeastLevel, CliffsReadFine, CliffsFoundFine));
 	TestTrue(TEXT("flocks on an Earth-like world"), Groups.Num() > 50);
 	TestTrue(TEXT("by the woods, the cliffs and the shores"), ByHabitat[(int32)EFlierHabitat::Woodland] > 0 && ByHabitat[(int32)EFlierHabitat::Cliff] > 0 && ByHabitat[(int32)EFlierHabitat::Coast] > 0);
 	TestEqual(TEXT("every flock where its habitat is"), Wrong, 0);
