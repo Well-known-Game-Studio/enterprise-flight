@@ -3322,13 +3322,16 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 		auto FittedAt = [&](int32 X, double T)
 		{
 			const int32 Ix = Slot[X];
+			const double Aq = M.Surface[X], Bq = M.Surface[M.DownOf(X)];
 			if (const FKeptFall* Kf = KeptFalls.Find(Ix))
 			{
-				return FLandModel::RecordLevel(Kf->Rec, M.Surface[X], M.Surface[M.DownOf(X)], T, Kf->Fall, Kf->HalfT, Kf->ReachCm);
+				return FLandModel::RecordLevel(Kf->Rec, Aq, Bq, T, Kf->Fall, Kf->HalfT, Kf->ReachCm);
 			}
+			// (Between its cells' levels, as its record holds it: straight from one to the other where it does not fall.)
+			if (!(Aq > Bq)) { return FMath::Lerp(Aq, Bq, FMath::Clamp(T, 0.0, 1.0)); }
 			const double U = FMath::Clamp(T, 0.0, 1.0) * 8.0;
 			const int32 K = FMath::Min((int32)U, 7);
-			return FMath::Lerp(Fit[Ix * 9 + K], Fit[Ix * 9 + K + 1], U - K);
+			return FMath::Clamp(FMath::Lerp(Fit[Ix * 9 + K], Fit[Ix * 9 + K + 1], U - K), Bq, Aq);
 		};
 		auto FallFitted = [&](int32 X)
 		{
