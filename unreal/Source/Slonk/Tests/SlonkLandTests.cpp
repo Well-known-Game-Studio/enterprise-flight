@@ -2542,7 +2542,7 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 		// steeper than 33 degrees with the tiles where it is under 17 degrees without small valleys. Over the cap's last
 		// tenth there it grew tenfold once, and the hills stood up as a scarp. Where the cap is a fiftieth of itself and
 		// more: past that it moves the ground no more than a fiftieth of the valleys' depth, two metres, and the hills there
-		// are the tiles' own, as steep as the hills anywhere (the most of them told, against the rule for those above).)
+		// are the tiles' own, held to the tiles' rule for their hills anywhere, no steeper than 1 in 1.)
 		int32 EdgePoints = 0, EdgeSteep = 0;
 		double EdgeMost = 0.0, PastMost = 0.0;
 		for (const FVector& D : Edges)
@@ -2604,8 +2604,8 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 			Places, Away, Moved, Steep, OnPlain, PlainCut, ByWater, UnderWater, Edges.Num(), EdgePoints, EdgeSteep, EdgeMost, PastMost, bNoneMade ? TEXT("none") : TEXT("some")));
 		TestTrue(TEXT("the land's fine tiles made the same each time, in under a second and a half each"), bSameTile && Tl.MadeSeconds() / FMath::Max(Tl.NumMade(), 1) < 1.5);
 		TestTrue(TEXT("no step in the land's fine tiles where two tiles meet or two faces do, more than across a tile's middle"), Tiles.Num() == 4 && FaceLines >= 6 && SeamStep <= 2.0 * MidStep + 0.002 && FaceStep <= 2.0 * MidStep + 0.002);
-		TestTrue(TEXT("the small valleys of the land's fine tiles cut between the rivers, gently, none on a floodplain or under the water beside it"), Places > 800 && Away > 200 && Moved >= Away / 2 && Steep == 0 && PlainCut == 0 && UnderWater == 0);
-		TestTrue(TEXT("no scarp in the land's fine tiles about a floodplain's outer edge"), Edges.Num() >= 3 && EdgePoints > 1500 && EdgeSteep == 0);
+		TestTrue(TEXT("the small valleys of the land's fine tiles cut between the rivers, gently, none on a floodplain or under the water beside it"), Places > 800 && Away > 200 && Moved >= Away / 2 && Steep == 0 && OnPlain > 20 && PlainCut == 0 && UnderWater == 0);
+		TestTrue(TEXT("no scarp in the land's fine tiles about a floodplain's outer edge"), Edges.Num() >= 3 && EdgePoints > 1500 && EdgeSteep == 0 && PastMost < 1.0);
 		TestTrue(TEXT("a search that may read none of the land's fine tiles makes none and reads none, made or not"), bNoneMade);
 	}
 

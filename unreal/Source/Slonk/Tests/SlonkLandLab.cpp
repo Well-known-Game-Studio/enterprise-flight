@@ -1063,14 +1063,16 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 	}
 
 	// ---- gorges: where a river must cut deepest through the land as drawn on its way (the worlds lab's "a river's way through
-	// land over it"), two cut 300 to 800 m, two over 1500 m, scattered ----
+	// land over it"), two cut 300 to 800 m, two over 1500 m, scattered; from 40,000 river cells at the most, as a world with
+	// its ranges spaced wide may have none so deep ----
 	{
 		FPlanetTerrainParams DryNs = Dry; DryNs.bSmallValleys = false;
-		int32 Found[2] = { 0, 0 };
-		for (int64 Kc = 0; Kc < NC && (Found[0] < 2 || Found[1] < 2); ++Kc)
+		int32 Found[2] = { 0, 0 }, Looked = 0;
+		for (int64 Kc = 0; Kc < NC && (Found[0] < 2 || Found[1] < 2) && Looked < 40000; ++Kc)
 		{
 			const int32 C = Scatter(Kc + 29);
 			if (!M->IsRiver(C) || M->Lake[C] >= 100.f) { continue; }
+			++Looked;
 			const int32 R = M->DownOf(C);
 			double Over = 0.0, AtT = 0.5;
 			for (int32 k = 0; k <= 16; ++k)
