@@ -371,11 +371,14 @@ namespace SlonkFauna
 		constexpr double PivotM = 4.0;
 		constexpr double MaxWalkKap = 0.5;
 		constexpr double MaxKapRate = 0.3;
-		/** A herd on the move closes the gap between the way it faces and the way it goes over about this many metres; it
-		 *  steers only while it walks faster than SteerCreepMS (m/s): at a creep its way hardly turns for how far it goes,
-		 *  and how sharply it turns, changed then, would only carry its planted hooves round. */
+		/** A herd on the move closes the gap between the way it faces and the way it goes over about this many metres. It
+		 *  steers fully once its frame goes SteerFullMS (m/s); slower than SteerCreepMS (where the way it steers for turns
+		 *  from the way its frame goes to the way it is about to go) how sharply it turns comes round to what it steers for
+		 *  only by how far it walks ahead (the gap over SteerM), and smoothly from the one to the other between: its way
+		 *  hardly turns then for how far it goes, and how sharply it turns, changed at once, would only carry its planted
+		 *  hooves round. */
 		constexpr double SteerM = 0.5;
-		constexpr double SteerCreepMS = 0.15;
+		constexpr double SteerCreepMS = 0.1, SteerFullMS = 0.2;
 
 		/**
 		 * The forms a walker's body plan builds (ShapeOf): the Earth's grazer on four legs (two pairs); a six-legged grazer, a

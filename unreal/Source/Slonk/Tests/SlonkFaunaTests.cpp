@@ -825,7 +825,8 @@ bool FSlonkFaunaHabitatFliersTest::RunTest(const FString& Parameters)
 	// by a cliff's, water within a kilometre of a shore's, level land with little water about a meadow's; land by every
 	// flock, most of it free of ice. A cliff's steep ground can be a gully's wall 40 m across, narrower than the gaps
 	// between those points (up to 235 m on the outer ring): where they read none by a cliff's flock, it is looked for
-	// again at points 25 m apart over the same 450 m.
+	// again at points 25 m apart over the same 450 m, and found there only if three of them are steep (a wall, not a
+	// sliver one point happens on); and most cliffs' steep ground is found by the 49 points, three in four at the least.
 	const double R = W.P.RadiusCm;
 	double LeastWood = 1.0, LeastSteep = 1.0, LeastLevel = 1.0;
 	int32 CliffsReadFine = 0, CliffsFoundFine = 0;
@@ -853,18 +854,22 @@ bool FSlonkFaunaHabitatFliersTest::RunTest(const FString& Parameters)
 		}
 		if (G.Habitat == EFlierHabitat::Cliff && MaxSteep <= 0.1)
 		{
-			for (double Out = 2500.0; Out <= 45000.0 && MaxSteep <= 0.1; Out += 2500.0)
+			int32 SteepPoints = 0;
+			double FineSteep = 0.0;
+			for (double Out = 2500.0; Out <= 45000.0 && SteepPoints < 3; Out += 2500.0)
 			{
 				const int32 Around = FMath::CeilToInt32(UE_DOUBLE_TWO_PI * Out / 2500.0);
-				for (int32 k = 0; k < Around; ++k)
+				for (int32 k = 0; k < Around && SteepPoints < 3; ++k)
 				{
 					const SlonkScatter::FHabitat H = SlonkScatter::HabitatAt(W.P, AlongGround(G.Centre, Out, R, UE_DOUBLE_TWO_PI * k / Around));
 					if (H.bWater) { continue; }
-					MaxSteep = FMath::Max(MaxSteep, FMath::Max(H.Cliff, 0.6 * H.WallFoot));
+					const double Steep = FMath::Max(H.Cliff, 0.6 * H.WallFoot);
+					SteepPoints += Steep > 0.1 ? 1 : 0;
+					FineSteep = FMath::Max(FineSteep, Steep);
 				}
 			}
 			++CliffsReadFine;
-			CliffsFoundFine += MaxSteep > 0.1 ? 1 : 0;
+			if (SteepPoints >= 3) { MaxSteep = FineSteep; ++CliffsFoundFine; }
 		}
 		bool bWaterWithinKm = Wet > 0;
 		for (const double Out : { 6.0e4, 8.0e4, 1.0e5 })
@@ -890,6 +895,7 @@ bool FSlonkFaunaHabitatFliersTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("flocks on an Earth-like world"), Groups.Num() > 50);
 	TestTrue(TEXT("by the woods, the cliffs and the shores"), ByHabitat[(int32)EFlierHabitat::Woodland] > 0 && ByHabitat[(int32)EFlierHabitat::Cliff] > 0 && ByHabitat[(int32)EFlierHabitat::Coast] > 0);
 	TestEqual(TEXT("every flock where its habitat is"), Wrong, 0);
+	TestTrue(TEXT("most cliffs' steep ground found by the 49 points"), CliffsReadFine * 4 <= ByHabitat[(int32)EFlierHabitat::Cliff]);
 	// None without life, without air, at density 0, or with the fliers not allowed.
 	TArray<SlonkFauna::FFaunaGroup> None;
 	int32 Leaked = 0;
@@ -7934,7 +7940,7 @@ bool FSlonkFaunaEarthGoldenTest::RunTest(const FString& Parameters)
 	// the same land for the rivers as for the eye, 2026-12-17, which made it 445 flocks and 395 herds, of 443 and 393; and the
 	// flocks', herds', leapers', jellies' and a herd's steps when the ranges' coarsest ridges came to be spaced wider,
 	// 2026-12-18, which made it 430 flocks and 438 herds; a herd's steps again when its loop came to be read as a smooth
-	// cubic through its table and it came to steer only faster than a creep, 2026-12-19).
+	// cubic through its table and it came to steer fully only faster than a creep, 2026-12-19).
 	TestEqual(TEXT("the Earth bird's mesh as it was"), MeshCrc[0], 0x2b5c9454u);
 	TestEqual(TEXT("the Earth grazer's mesh as it was"), MeshCrc[1], 0x794bc941u);
 	TestEqual(TEXT("the Earth fish's mesh as it was"), MeshCrc[2], 0xc1e84ec9u);
@@ -7945,7 +7951,7 @@ bool FSlonkFaunaEarthGoldenTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("its leapers as they were"), LeaperCrc, 0x996a6329u);
 	TestEqual(TEXT("a strange world's jellies as they were"), JellyCrc, 0x7b9dba6au);
 	TestEqual(TEXT("no member with the scatter's slot set"), MembersWithScatterEdge, 0);
-	TestEqual(TEXT("a herd stepped as it was"), StepCrc, 0xef264f31u);
+	TestEqual(TEXT("a herd stepped as it was"), StepCrc, 0x9c3f9780u);
 	TestEqual(TEXT("the walker branch's copy as it was, for the Earth grazer's rig"), MotionCrc, 0x433b0e77u);
 	// The alien wings and fish came into the fliers' part and the leaper branch: their copies for a bird and an Earth fish
 	// (WingForm and FishForm 0) as they were before (this test, run on that code, gave these), so the CRC lines of those

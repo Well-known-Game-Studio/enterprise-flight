@@ -530,7 +530,7 @@ namespace
 		// 0 and 2, so theta only ever runs on (Fritsch and Carlson's bound is 3).
 		const double H = B - A;
 		const double Before = Lo > 0 ? A - (double)G.ArcCm[Lo - 1] : Total - (double)G.ArcCm[N - 1];
-		const double After = Hi < N ? (double)G.ArcCm[Hi + 1] - B : (double)G.ArcCm[1];
+		const double After = Hi < N ? (double)G.ArcCm[Hi + 1] - B : (double)G.ArcCm[1] - (double)G.ArcCm[0];
 		const double M0 = Before + H > 0.0 ? 2.0 * H / (Before + H) : 1.0;
 		const double M1 = H + After > 0.0 ? 2.0 * H / (H + After) : 1.0;
 		const double F2 = F * F, F3 = F2 * F;
@@ -2726,20 +2726,26 @@ void SlonkFauna::StepHerd(FHerdState& S, const FFaunaGroup& G, double RadiusCm, 
 		// it keeps walking.
 		const double AheadM = Ahead / 100.0;
 		S.Heading += S.WalkKap * AheadM;
-		// Steered only faster than a creep (Walker::SteerCreepMS): slowing to a stop or coming up to its pace, the way it
-		// steers for changes (the way its frame goes, then below 10 cm/s the way it is about to), and how sharply it turns,
-		// changed for that, would carry every planted hoof round while it hardly goes anywhere.
-		if (Travel1 >= 1.0 && AheadM > Walker::SteerCreepMS * Dt)
+		if (Travel1 >= 1.0)
 		{
 			const double V = FMath::Max(AheadM / Dt, 0.1);
 			const double Left = bTarget ? FMath::UnwindRadians(Target - S.Heading) : 0.0;
-			const double Along = bTarget && S.bTargetWas ? FMath::Clamp(FMath::UnwindRadians(Target - S.TargetWas) / AheadM, -Walker::MaxWalkKap, Walker::MaxWalkKap) : 0.0;
+			// How fully it steers (Walker::SteerCreepMS to SteerFullMS): slowing to a stop or coming up to its pace, the way
+			// it steers for changes (the way its frame goes, below 10 cm/s the way it is about to go), and how sharply it
+			// turns, changed for that at once, would carry every planted hoof round while it hardly goes anywhere.
+			const double Full = SlonkScatter::SmoothStep(Walker::SteerCreepMS * 100.0, Walker::SteerFullMS * 100.0, Moved / Dt);
+			// How sharply the way it steers for turns, over the step's walk ahead but never less than 5 mm of it (a wobble
+			// in that way over a hair of a step is no bend), as fully as it steers: at a creep a change in that way is no bend.
+			const double Along = bTarget && S.bTargetWas ? Full * FMath::Clamp(FMath::UnwindRadians(Target - S.TargetWas) / FMath::Max(AheadM, 0.005), -Walker::MaxWalkKap, Walker::MaxWalkKap) : 0.0;
 			const double Cap = FMath::Min(Walker::MaxWalkKap, (bShaken ? 2.5 : 1.5) / V);
 			const double KapRate = HerdKapRate(G);
 			const double Close = FMath::Min(FMath::Abs(Left) / Walker::SteerM, FMath::Sqrt(2.0 * KapRate * FMath::Abs(Left) / V));
 			const double Steer = FMath::Clamp(Along + FMath::Sign(Left) * Close, -Cap, Cap);
 			const double Most = KapRate * Dt;
-			S.WalkKap = FMath::Clamp(S.WalkKap + FMath::Clamp(Steer - S.WalkKap, -Most, Most), -Walker::MaxWalkKap, Walker::MaxWalkKap);
+			// Toward that at once steering fully; at a creep by no more of the gap than its walk ahead is of SteerM.
+			const double Gap = Steer - S.WalkKap;
+			const double Step = Gap * (Full + (1.0 - Full) * FMath::Min(AheadM / Walker::SteerM, 1.0));
+			S.WalkKap = FMath::Clamp(S.WalkKap + FMath::Clamp(Step, -Most, Most), -Walker::MaxWalkKap, Walker::MaxWalkKap);
 		}
 	}
 	S.TargetWas = Target;
