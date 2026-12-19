@@ -3252,6 +3252,38 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 		if (IsFree(C)) { M.Surface[C] = (float)FMath::Min((double)M.Surface[C], 25.0 * FMath::FloorToDouble(Node[C] / 25.0 + 1.0e-6)); }
 	}
 
+	// ---- each river's record as it is kept (its knots on the disk's 255ths of its fall) and its fall, if it keeps one, with
+	// how far it falls: from the levels as fitted ----
+	auto RecordOf = [&](int32 i, uint32& FallOut) -> uint64
+	{
+		const int32 C = Cells[i], R = M.DownOf(C);
+		const double Aq = M.Surface[C], Bq = M.Surface[R];
+		uint64 Rec = 0;
+		if (Aq > Bq)
+		{
+			int32 Prev = 255;
+			for (int32 k = 1; k <= 7; ++k)
+			{
+				const int32 Q = FMath::Clamp(FMath::FloorToInt32(255.0 * (Fit[i * 9 + k] - Bq) / (Aq - Bq)), 0, Prev);
+				Rec |= (uint64)Q << (8 * (k - 1));
+				Prev = Q;
+			}
+		}
+		FallOut = 0;
+		// (A fall's height as a share of its piece's drop on the disk's steps, rounded up: its ramp past it begins no higher
+		// than the fit's, so no higher over the land past it. Kept wherever its piece falls at all, as rapids where the steps
+		// leave it under 10 m: its piece's knots are the fall's, and without it the piece would stand over the land past it.)
+		if (Falls[i] != 0 && Aq > Bq)
+		{
+			const int32 Fk = (Falls[i] >> 8) & 7;
+			const double Top = Fk == 0 ? 255.0 : (double)((Rec >> (8 * (Fk - 1))) & 0xFF), Bot = Fk == 7 ? 0.0 : (double)((Rec >> (8 * Fk)) & 0xFF);
+			const double Drop = (Aq - Bq) * (Top - Bot) / 255.0, TopCm = Bq + (Aq - Bq) * Top / 255.0;
+			const int32 Hs = Drop > 1.0 ? FMath::Clamp(FMath::CeilToInt32(255.0 * (TopCm - FallTop[i]) / Drop - 1.0e-9), 0, 255) : 0;
+			if (Drop >= 1.0) { FallOut = Falls[i] | ((uint32)Hs << 16); }
+		}
+		return Rec;
+	};
+
 	// ---- a stream into a greater river fitted again under that river's floor as fitted: the pass before the fit reads the
 	// river's level, and how wide its floor is (by its fall), from the levels the fit began from, and a stream's last reach
 	// crossing the floor at a slant, over more of its eighths than the floor is wide (on 1024 cells, a reach half as long),
@@ -3262,10 +3294,9 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 	// past the knots a lake holds brought down under that, then those above no steeper than the most again, and none steeper
 	// than that below the knots it keeps (its own cell's, a lake's), which stand as they are: so where the floor lies
 	// further under them than the most lets it come down, over it by what it must (never over its fit). A river's level by
-	// its knots, and in the piece it falls in as drawn (FLandModel::FallPieceLevel, its height rounded up as the records
-	// will), to within the records' steps (a 255th of its fall, the levels' 25 cm). A reach with a fall of its own as
-	// fitted. Again for the streams whose river was itself so brought down, from its new levels, until none is (eight times
-	// at the most). ----
+	// its knots as fitted, to within the records' steps (a 255th of its fall, the levels' 25 cm); one with a fall, which
+	// none of this moves, by its record as it will be kept, as drawn. A reach with a fall of its own as fitted. Again for
+	// the streams whose river was itself so brought down, from its new levels, until none is (eight times at the most). ----
 	TArray<uint8> Moved;
 	Moved.Init(1, NR);
 	for (int32 Pass = 0; Pass < 8; ++Pass)
@@ -3275,15 +3306,16 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 		auto FittedAt = [&](int32 X, double T)
 		{
 			const int32 Ix = Slot[X];
+			if (Falls[Ix] != 0)
+			{
+				// (A reach with a fall is not fitted again, so its record as it will be kept is its last: read as drawn.)
+				uint32 Fall = 0;
+				const uint64 Rec = RecordOf(Ix, Fall);
+				const double Aq = M.Surface[X], Bq = M.Surface[M.DownOf(X)];
+				return Aq > Bq ? FLandModel::RecordLevel(Rec, Aq, Bq, T, Fall, M.RiverFallHalfT(X), M.RiverReachCm(X)) : FMath::Lerp(Aq, Bq, FMath::Clamp(T, 0.0, 1.0));
+			}
 			const double U = FMath::Clamp(T, 0.0, 1.0) * 8.0;
 			const int32 K = FMath::Min((int32)U, 7);
-			if (Falls[Ix] != 0 && (int32)((Falls[Ix] >> 8) & 7) == K)
-			{
-				// (Its height as the records will round it, up by a 255th of its piece's drop at the most, as the fit takes
-				// it when it spreads one under 10 m: so read spread as it is drawn either side of 10 m.)
-				const double Top = Fit[Ix * 9 + K], Bot = Fit[Ix * 9 + K + 1];
-				return FLandModel::FallPieceLevel(Top, FallTop[Ix], Bot, U - K, (Falls[Ix] & 0xFF) / 256.0, M.RiverFallHalfT(X), Top - FallTop[Ix] + (Top - Bot) / 255.0, M.RiverReachCm(X));
-			}
 			return FMath::Lerp(Fit[Ix * 9 + K], Fit[Ix * 9 + K + 1], U - K);
 		};
 		auto FallFitted = [&](int32 X)
@@ -3368,32 +3400,9 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 	Records.SetNumZeroed(NR);
 	for (int32 i = 0; i < NR; ++i)
 	{
-		const int32 C = Cells[i], R = M.DownOf(C);
-		const double Aq = M.Surface[C], Bq = M.Surface[R];
-		uint64 Rec = 0;
-		if (Aq > Bq)
-		{
-			int32 Prev = 255;
-			for (int32 k = 1; k <= 7; ++k)
-			{
-				const int32 Q = FMath::Clamp(FMath::FloorToInt32(255.0 * (Fit[i * 9 + k] - Bq) / (Aq - Bq)), 0, Prev);
-				Rec |= (uint64)Q << (8 * (k - 1));
-				Prev = Q;
-			}
-		}
-		Records[i] = Rec;
-		// (A fall's height as a share of its piece's drop on the disk's steps, rounded up: its ramp past it begins no higher
-		// than the fit's, so no higher over the land past it. Kept wherever its piece falls at all, as rapids where the steps
-		// leave it under 10 m: its piece's knots are the fall's, and without it the piece would stand over the land past it.)
-		if (Falls[i] != 0)
-		{
-			const int32 Fk = (Falls[i] >> 8) & 7;
-			const double Top = Fk == 0 ? 255.0 : (double)((Rec >> (8 * (Fk - 1))) & 0xFF), Bot = Fk == 7 ? 0.0 : (double)((Rec >> (8 * Fk)) & 0xFF);
-			const double Drop = (Aq - Bq) * (Top - Bot) / 255.0, TopCm = Bq + (Aq - Bq) * Top / 255.0;
-			const int32 Hs = Drop > 1.0 ? FMath::Clamp(FMath::CeilToInt32(255.0 * (TopCm - FallTop[i]) / Drop - 1.0e-9), 0, 255) : 0;
-			Falls[i] |= (uint32)Hs << 16;
-			if (!(Aq > Bq) || Drop < 1.0) { Falls[i] = 0; }
-		}
+		uint32 Fall = 0;
+		Records[i] = RecordOf(i, Fall);
+		Falls[i] = Fall;
 	}
 
 	// ---- where a reach's water still stands over the land it crosses (held at a lake's level), the side of the fill

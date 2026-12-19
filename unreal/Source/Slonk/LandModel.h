@@ -458,8 +458,8 @@ struct SLONK_API FLandModel
 	static double RecordLevel(uint64 Record, double A, double B, double T, uint32 Fall = 0, double FallHalfT = 0.0, double ReachCm = 0.0);
 	/** In the piece a river falls in, at U of it (0..1), from its upper knot Top down to its lower knot Bot, falling at Uf
 	 *  to Under (Top less its fall's height, HfCm): at Top to just above Uf, falling over about its water's width there
-	 *  (FallHalfT of its reach, ReachCm), one under 10 m spread out to 1 in 3, and on down from Under to Bot. In whatever
-	 *  units Top, Under and Bot are given (RecordLevel's shares; the carve's levels). */
+	 *  (FallHalfT of its reach, ReachCm), one under 10 m spread out to 1 in 3, and on down from Under to Bot: RecordLevel's,
+	 *  in its shares of the reach's fall. */
 	static double FallPieceLevel(double Top, double Under, double Bot, double U, double Uf, double FallHalfT, double HfCm, double ReachCm);
 	/** How long a river cell's reach is, cm: from its middle to the cell it drains to's. */
 	double RiverReachCm(int32 C) const;
