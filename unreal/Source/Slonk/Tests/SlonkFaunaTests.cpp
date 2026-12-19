@@ -812,11 +812,12 @@ bool FSlonkFaunaHabitatFliersTest::RunTest(const FString& Parameters)
 {
 	// On an Earth-like world the fliers live by the woods, the cliffs, the shores and over the wet meadows, each flock
 	// where the ground round its loop's middle offers its habitat; none over open water or ice; none at all on a world
-	// with no life or no air, or at density 0.
+	// with no life or no air, or at density 0. (Over 3000 cells: a shore's flocks are about one in a hundred, and 1500 found
+	// two, then none when the ranges' coarsest ridges came to be spaced wider.)
 	const SlonkFauna::FFaunaWorld W = EarthFauna();
 	TArray<SlonkFauna::FFaunaGroup> Groups;
 	int32 Cells = 0;
-	GroupsOverGlobe(W, 1500, Groups, &Cells);
+	GroupsOverGlobe(W, 3000, Groups, &Cells);
 	int32 ByHabitat[(int32)EFlierHabitat::Count] = {};
 	int32 Wrong = 0, Members = 0;
 	// Each flock's habitat read afresh round its middle, not by the reading that placed it: the scatter's habitat at 49
@@ -5279,7 +5280,10 @@ bool FSlonkFaunaLeaperArcsTest::RunTest(const FString& Parameters)
 		const double Fade = k % 4 == 3 ? 0.4 : 1.0;
 		double Residual = 0.0, Lift = 0.0;
 		const double Want = DrawnSeaCm(P, R, (float)T, (float)Swell, (float)Fade, &Residual, &Lift);
-		Unconverged += Residual < 0.01 ? 0 : 1;
+		// (Converged to the float copy's own grain: from tens of centimetres off the radial it comes within about a tenth of a
+		// millimetre in three steps and stays there, at a few points a little over it; so half a millimetre, forty times
+		// under what the surfaces are held to.)
+		Unconverged += Residual < 0.05 ? 0 : 1;
 		const double Got = SlonkFauna::SeaSurfaceCm(P, R, T, Swell, Fade);
 		WorstSurface = FMath::Max(WorstSurface, FMath::Abs(Got - Want));
 		SurfaceSq += FMath::Square(Got - Want);
@@ -7902,25 +7906,27 @@ bool FSlonkFaunaEarthGoldenTest::RunTest(const FString& Parameters)
 	// (The jellies are a strange world's, at 0.6: their share of the cells is one of the kinds' draws, which come from a
 	// stream of their own since they stopped following the genome's. This test, run on that code, gave 1546 of them and
 	// the CRC below; everything of the Earth's is as it was.)
-	TestTrue(TEXT("groups of every kind to hold"), Flocks.Num() == 445 && Herds.Num() == 395 && Leapers.Num() == 30 && Jellies.Num() == 1546);
+	TestTrue(TEXT("groups of every kind to hold"), Flocks.Num() == 430 && Herds.Num() == 438 && Leapers.Num() == 30 && Jellies.Num() == 1546);
 	// As they were before the species and the alien plans came (this test, run on that code, gave these; the flocks', herds',
 	// jellies' and a herd's steps taken again when the ranges were worn into gullies, 2026-12-03, which moved the ground
 	// they are placed on and stand on; a herd's steps again the same day when the way it steers for on the move came to be
 	// the way its frame went over the step, when its frame came to be carried onto its plane rather than laid on it, and
 	// when its ground's nodes came to be laid along that frame; the flocks', herds' and jellies' again when the ranges' gullies
 	// were eased in over the ranges' fringe, 2026-12-05, which moved the ground at their edge, and when the ranges came to be
-	// the same land for the rivers as for the eye, 2026-12-17, which made it 445 flocks and 395 herds, of 443 and 393).
+	// the same land for the rivers as for the eye, 2026-12-17, which made it 445 flocks and 395 herds, of 443 and 393; and the
+	// flocks', herds', leapers', jellies' and a herd's steps when the ranges' coarsest ridges came to be spaced wider,
+	// 2026-12-18, which made it 430 flocks and 438 herds).
 	TestEqual(TEXT("the Earth bird's mesh as it was"), MeshCrc[0], 0x2b5c9454u);
 	TestEqual(TEXT("the Earth grazer's mesh as it was"), MeshCrc[1], 0x794bc941u);
 	TestEqual(TEXT("the Earth fish's mesh as it was"), MeshCrc[2], 0xc1e84ec9u);
 	TestEqual(TEXT("a jelly's mesh as it was"), MeshCrc[3], 0x0c84f68du);
 	TestEqual(TEXT("every world's profile at strangeness 0 as it was"), ProfileCrc, 0xae201e53u);
-	TestEqual(TEXT("the Earth-like world's flocks as they were"), FlockCrc, 0xb52cc9e5u);
-	TestEqual(TEXT("its herds as they were"), HerdCrc, 0x0b1fd638u);
-	TestEqual(TEXT("its leapers as they were"), LeaperCrc, 0xcd898b04u);
-	TestEqual(TEXT("a strange world's jellies as they were"), JellyCrc, 0x5d622d8au);
+	TestEqual(TEXT("the Earth-like world's flocks as they were"), FlockCrc, 0xe2078fd4u);
+	TestEqual(TEXT("its herds as they were"), HerdCrc, 0x671c5f80u);
+	TestEqual(TEXT("its leapers as they were"), LeaperCrc, 0x996a6329u);
+	TestEqual(TEXT("a strange world's jellies as they were"), JellyCrc, 0x7b9dba6au);
 	TestEqual(TEXT("no member with the scatter's slot set"), MembersWithScatterEdge, 0);
-	TestEqual(TEXT("a herd stepped as it was"), StepCrc, 0x6190990cu);
+	TestEqual(TEXT("a herd stepped as it was"), StepCrc, 0xe0ecfd33u);
 	TestEqual(TEXT("the walker branch's copy as it was, for the Earth grazer's rig"), MotionCrc, 0x433b0e77u);
 	// The alien wings and fish came into the fliers' part and the leaper branch: their copies for a bird and an Earth fish
 	// (WingForm and FishForm 0) as they were before (this test, run on that code, gave these), so the CRC lines of those

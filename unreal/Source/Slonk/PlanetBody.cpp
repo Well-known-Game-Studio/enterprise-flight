@@ -75,12 +75,12 @@ static TAutoConsoleVariable<int32> CVarLandDetail(TEXT("slonk.Land.Detail"), 1,
 	TEXT("Cut the land between a worn world's rivers by the water finer than its model's cells, in tiles of 24 km made as the ground near the view needs them (1, the default), or with the field's own small valleys (0)"));
 static TAutoConsoleVariable<int32> CVarLandRain(TEXT("slonk.Land.Rain"), 1,
 	TEXT("Bring each world's land its rain by its winds (1, the default: windward coasts and slopes and the rising air's bands wetter, the lee of ranges, the subtropics and the far inland drier), or leave its rain the field's own (0). Read when a world's model is made"));
-static TAutoConsoleVariable<int32> CVarLandCells(TEXT("slonk.Land.Cells"), 512,
-	TEXT("Cells on each edge of a face of a world's land model, 64 to 1024 (512: about 20 km on an Earth, about 33 MB in memory, 5 MB on the disk). Read when a world's model is made"));
+static TAutoConsoleVariable<int32> CVarLandCells(TEXT("slonk.Land.Cells"), SlonkLand::GameCells,
+	TEXT("Cells on each edge of a face of a world's land model, 64 to 1024 (1024, the default: about 10 km on an Earth, about 120 MB in memory and 20 MB on the disk, worn in about 50 s; 512: about 20 km, 35 MB and 7 MB, worn about three times as fast). Read when a world's model is made"));
 static TAutoConsoleVariable<int32> CVarLandSync(TEXT("slonk.Land.Sync"), 0,
 	TEXT("Make a world's land model on the game thread, the frame it is asked for (1: for captures, whose fixed clock outruns a pool thread), or off it (0, the default)"));
 static TAutoConsoleVariable<int32> CVarLandCacheMB(TEXT("slonk.Land.CacheMB"), 512,
-	TEXT("How much of the worlds' worn land to keep on the disk, MB (Saved/LandCache, about 5 MB a world at 512 cells, so about 100 worlds; the longest unvisited let go of past it), or none (0: every model made again on each visit)"));
+	TEXT("How much of the worlds' worn land to keep on the disk, MB (Saved/LandCache, about 20 MB a world at 1024 cells, so about 25 worlds, 7 MB at 512; the longest unvisited let go of past it), or none (0: every model made again on each visit)"));
 static TAutoConsoleVariable<float> CVarAuroraGain(TEXT("slonk.Aurora.Gain"), 0.12f,
 	TEXT("How bright the auroras glow, as a share of a sunlit cloud top's radiance (a look straight down through an Earth's quiet arc gives about a fifth of it, the limb more)"));
 // A giant's own face (M_GiantFace, Giant.ush) in place of the painted deck, and its look's settings for comparing.

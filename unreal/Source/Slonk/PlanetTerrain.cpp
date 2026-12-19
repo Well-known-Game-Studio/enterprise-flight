@@ -212,7 +212,8 @@ namespace
 	 * fine ones average. Counting only the evaluated octaves' amplitudes, it stood higher: the fine octaves, damped
 	 * on the flanks, add less than their share. 0..1, ridges at 1; Erode 0 is Ridged() over the whole stack.
 	 */
-	double ErodedRidged(const FVector& P, const FVector& Up, int32 Octaves, int32 MaxOctaves, double Lacunarity, double Gain, double Sharp, double SlopeScale, double Erode)
+	double ErodedRidged(const FVector& P, const FVector& Up, int32 Octaves, int32 MaxOctaves, double Lacunarity, double Gain, double Sharp, double SlopeScale, double Erode,
+		double Widen = 1.0, int32 WideOctaves = 0)
 	{
 		// The amplitudes' sum over the whole stack: the output's scale whatever this level of detail evaluates. (Kept from
 		// the last call on this thread with the same stack: worked out afresh, its fourteen powers were a good share of a
@@ -247,7 +248,10 @@ namespace
 		for (int32 i = 0; i < Evaluated; ++i)
 		{
 			FVector G;
-			const double N = RidgeBaseD(Q, G);
+			// (The coarsest so many Widen times wider: FMountainTune::Widen.)
+			const bool bWide = i < WideOctaves && Widen != 1.0;
+			const double N = RidgeBaseD(bWide ? Q / Widen : Q, G);
+			if (bWide) { G /= Widen; }
 			const double S0 = FMath::Max(1.0 - FMath::Abs(N), 0.0);
 			const double SP = FMath::Pow(S0, Sharp);
 			const double S = S0 * SP * Weight;
@@ -755,7 +759,7 @@ namespace SlonkTerrain
 			// (Only where the gullies are laid: not on the copies the land model, its carve and its floods read, which leave
 			// them out; the range's slope only where the first of them is fine enough for the sample to have.)
 			const bool bLaid = bGullies && P.bSmallValleys;
-			Mtn = FMath::Pow(ErodedRidged(QW * 40.0 + FVector(3.0, 71.0, 0.0), Dir, OctavesFor(RangeRidgeCm, MtnFloorCm, 14, 2.1), 14, 2.1, 0.5, 0.9, SlopeScale, MountainErode), 1.3);
+			Mtn = FMath::Pow(ErodedRidged(QW * 40.0 + FVector(3.0, 71.0, 0.0), Dir, OctavesFor(RangeRidgeCm, MtnFloorCm, 14, 2.1), 14, 2.1, 0.5, 0.9, SlopeScale, MountainErode, MTn.Widen, MTn.WideOctaves), 1.3);
 			if (bLaid && MinWavelengthCm < MTn.First * RangeRidgeCm)
 			{
 				// (The range's slope, cm over cm across the ground, as the gullies are steered by: its height, MtnMask Mtn 0.65 of
@@ -773,7 +777,7 @@ namespace SlonkTerrain
 					const FVector Qwd = Qd + FVector(FbmN(Qd * 0.45 + FVector(7.1, 0.0, 0.0), 3, 2.0, 0.5), FbmN(Qd * 0.45 + FVector(0.0, 3.3, 0.0), 3, 2.0, 0.5), FbmN(Qd * 0.45 + FVector(0.0, 0.0, 11.7), 3, 2.0, 0.5)) * 0.55;
 					const double Ld = bCoast ? SmoothStep(Sea - 0.015, Sea + 0.015, FbmN(Qwd, OctavesFor(Lambda0, MinWavelengthCm, 7, 2.2), 2.2, 0.5) * 0.5 + 0.5) : Land;
 					const double Md = SmoothStep(MtnLo, MtnLo + 0.2, FbmN(Qd * 1.7 + FVector(31.0, 0.0, 0.0), 3, 2.0, 0.5) * 0.5 + 0.5) * Ld * MaskBy;
-					return Md * FMath::Pow(ErodedRidged(Qwd * 40.0 + FVector(3.0, 71.0, 0.0), Dir, RangeOct, 14, 2.1, 0.5, 0.9, 0.65 * Md * P.ReliefCm / RangeRidgeCm, MountainErode), 1.3);
+					return Md * FMath::Pow(ErodedRidged(Qwd * 40.0 + FVector(3.0, 71.0, 0.0), Dir, RangeOct, 14, 2.1, 0.5, 0.9, 0.65 * Md * P.ReliefCm / RangeRidgeCm, MountainErode, MTn.Widen, MTn.WideOctaves), 1.3);
 				};
 				const FVector T1 = FVector::CrossProduct(Dir, FMath::Abs(Dir.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector).GetSafeNormal(), T2 = FVector::CrossProduct(Dir, T1);
 				const double StepCm = 0.25 * MtnFloorCm, StepQ = StepCm * CS / R;

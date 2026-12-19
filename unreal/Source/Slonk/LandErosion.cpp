@@ -147,6 +147,7 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 	M.Surface.Reset();
 	M.WaterNear.Reset();
 	M.Lake.Reset();
+	M.RefitPasses = 0; M.RefitUnsettled = 0;
 	M.RiverKnots.Reset();
 	M.RiverFalls.Reset();
 	M.RiverBends.Reset();
