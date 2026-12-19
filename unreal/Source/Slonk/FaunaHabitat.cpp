@@ -2621,14 +2621,11 @@ bool SlonkFauna::KeepFromCrew(FHerdState& S, const FFaunaGroup& G, const FFaunaK
 void SlonkFauna::StepHerd(FHerdState& S, const FFaunaGroup& G, double RadiusCm, double Now, double StepDt, const FVector& OffsetCm, bool bShaken, bool bMoving, bool bRefreshGround,
 	TFunctionRef<double(const FVector&)> HeightAt, double ClockOffsetSec, float* OutData, const FVector* OffsetAheadCm)
 {
-	// The time this step spans: since its last step (the caller holds a long frame's step short, but its path has run on
-	// the whole of it, so its speeds are read over that), else the step asked (its last step not known, or a second or
-	// more ago: the clock jumped).
+	// The time this step spans: since its last step (the caller holds a long frame's step short, or the game hitched,
+	// but its path has run on the whole of it, so its speeds, its turns and its clocks are read over that), else the step
+	// asked (its last step not known, or more than HerdHitchSec ago: the clock jumped).
 	const double Since = Now - S.LastStepSec;
-	const double Dt = StepDt > 0.0 && Since > StepDt * 1.001 && Since <= 1.0 ? Since : StepDt;
-	// The time its frame went over since its last step, its speeds read over that: all of it, however long (a hitch of
-	// more than a second, or the clock run on: its path ran on all of it).
-	const double MoveSec = StepDt > 0.0 && Since > StepDt * 1.001 ? Since : Dt;
+	const double Dt = StepDt > 0.0 && Since > StepDt * 1.001 && Since <= Walker::HerdHitchSec ? Since : StepDt;
 	const FFaunaPose Pose = PathAt(G, RadiusCm, Now);
 	// Its place on its path, off it by its fright and the crew: the drawn ground under it read again as asked (and the
 	// first time), and its frame set where the radial there meets the plane fitted to that ground, which rises and falls
@@ -2668,9 +2665,10 @@ void SlonkFauna::StepHerd(FHerdState& S, const FFaunaGroup& G, double RadiusCm, 
 	{
 		Way = LiftOnPlane(Pos - S.FramePos);
 		Moved = Way.Size();
-		// A jump (the paths' clock moved: its frame 50 m off, or its last step not before this one): no walk, and no turn
-		// about begun for the way it is about to go (its frame going nowhere over the step, it reads as standing).
-		bJump = Moved > 5000.0 || Since <= 0.0;
+		// A jump (the paths' clock moved: its frame 50 m off, its last step not before this one, or more than HerdHitchSec
+		// before it and the step asked): no walk, and no turn about begun for the way it is about to go (its frame going
+		// nowhere over the step, it reads as standing).
+		bJump = Moved > 5000.0 || Since <= 0.0 || (Since > Walker::HerdHitchSec && Since > StepDt * 1.001);
 		if (bJump) { Moved = 0.0; Way = FVector::ZeroVector; }
 		Ahead = FMath::Max(FVector::DotProduct(Way, Ax * FMath::Cos(S.Heading) + Ay * FMath::Sin(S.Heading)), 0.0);
 	}
@@ -2681,7 +2679,7 @@ void SlonkFauna::StepHerd(FHerdState& S, const FFaunaGroup& G, double RadiusCm, 
 	// on); else the way it is about to go (its path and that offset a second on); else, its walk near, the way along its
 	// loop; else none (it holds the way it has). Standing grazing, only the way it is about to go: it turns to that before
 	// its frame moves.
-	const FVector Moving = bStep ? Way / MoveSec : FVector::ZeroVector;
+	const FVector Moving = bStep ? Way / Dt : FVector::ZeroVector;
 	const FVector Going = LiftOnPlane(PathAt(G, RadiusCm, Now + 1.0).PosCm - Pose.PosCm + ((OffsetAheadCm ? *OffsetAheadCm : OffsetCm) - OffsetCm));
 	double Target = S.Heading;
 	bool bTarget = true;
@@ -2734,7 +2732,7 @@ void SlonkFauna::StepHerd(FHerdState& S, const FFaunaGroup& G, double RadiusCm, 
 		S.Heading += S.WalkKap * AheadM;
 		if (Travel1 >= 1.0)
 		{
-			const double V = FMath::Max(AheadM / MoveSec, 0.1);
+			const double V = FMath::Max(AheadM / Dt, 0.1);
 			const double Left = bTarget ? FMath::UnwindRadians(Target - S.Heading) : 0.0;
 			// How fully it steers (Walker::SteerCreepMS to SteerFullMS), by the lesser of how fast it walks ahead now and how
 			// fast its frame went over the last step: slowing to a stop or coming up to its pace, the way it steers for
@@ -2744,7 +2742,7 @@ void SlonkFauna::StepHerd(FHerdState& S, const FFaunaGroup& G, double RadiusCm, 
 			// goes by its walk ahead (its way turns by how sharply it turns for that), so steered by its walk ahead too: its
 			// frame pushed across its facing or back, it walks nothing ahead, and how sharply it turns is held (changed then,
 			// it would carry its planted hooves round, and its way turns by it only as it walks ahead again).
-			const double Full = SlonkScatter::SmoothStep(Walker::SteerCreepMS * 100.0, Walker::SteerFullMS * 100.0, FMath::Min(Ahead / MoveSec, S.VelCmS.Size()));
+			const double Full = SlonkScatter::SmoothStep(Walker::SteerCreepMS * 100.0, Walker::SteerFullMS * 100.0, FMath::Min(Ahead / Dt, S.VelCmS.Size()));
 			// How sharply the way it steers for turns over the step's walk ahead, as fully as it steers, with no floor on that
 			// walk (a floor of a length would read a bend more weakly the shorter the step, so the faster the frame rate):
 			// a step's jump in that way, read over a short step, moves how sharply it turns by no more than KapRate over it.
@@ -2805,10 +2803,10 @@ void SlonkFauna::StepHerd(FHerdState& S, const FFaunaGroup& G, double RadiusCm, 
 	}
 	// How fast its frame goes over the ground, and how fast its legs walk on until the next step: ahead, and its
 	// walkers' steps while they are still turning.
-	S.SpeedMS = bStep ? Moved / MoveSec / 100.0 : HerdSpeedCmS(G, Now) / 100.0;
-	S.VelCmS = bStep ? Way / MoveSec : FVector::ZeroVector;
+	S.SpeedMS = bStep ? Moved / Dt / 100.0 : HerdSpeedCmS(G, Now) / 100.0;
+	S.VelCmS = bStep ? Way / Dt : FVector::ZeroVector;
 	const bool bTurning = Travel1 > 0.0 && Travel1 < 1.0;
-	S.GaitMS = bStep ? (bNewTurn ? 0.0 : WalkedM / MoveSec) + (bTurning ? Pivot / Dt : 0.0) : (Travel1 >= 1.0 ? S.SpeedMS : 0.0);
+	S.GaitMS = bStep ? (bNewTurn ? 0.0 : WalkedM / Dt) + (bTurning ? Pivot / Dt : 0.0) : (Travel1 >= 1.0 ? S.SpeedMS : 0.0);
 	// Its latest turn: begun where its legs' walk less a whole turn's share of how far it has gone (so the share it is on
 	// the move runs on from it in step with its legs), the way it went, and the grazing clock it stood at (grazing stops
 	// while it turns); each kept within reach of now.
