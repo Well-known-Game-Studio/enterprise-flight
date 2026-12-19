@@ -825,8 +825,9 @@ bool FSlonkFaunaHabitatFliersTest::RunTest(const FString& Parameters)
 	// by a cliff's, water within a kilometre of a shore's, level land with little water about a meadow's; land by every
 	// flock, most of it free of ice. A cliff's steep ground can be a gully's wall 40 m across, narrower than the gaps
 	// between those points (up to 235 m on the outer ring): where they read none by a cliff's flock, it is looked for
-	// again at points 25 m apart over the same 450 m, and found there only if three of them are steep (a wall, not a
-	// sliver one point happens on); and most cliffs' steep ground is found by the 49 points, three in four at the least.
+	// again at points 25 m apart over the same 450 m, and found there only where a steep point has two more within 50 m of
+	// it (a wall, not slivers single points happen on); and most cliffs' steep ground is found by the 49 points, three in
+	// four at the least.
 	const double R = W.P.RadiusCm;
 	double LeastWood = 1.0, LeastSteep = 1.0, LeastLevel = 1.0;
 	int32 CliffsReadFine = 0, CliffsFoundFine = 0;
@@ -854,22 +855,32 @@ bool FSlonkFaunaHabitatFliersTest::RunTest(const FString& Parameters)
 		}
 		if (G.Habitat == EFlierHabitat::Cliff && MaxSteep <= 0.1)
 		{
-			int32 SteepPoints = 0;
+			TArray<FVector> SteepAt;
+			TArray<int32> Near;
+			bool bWall = false;
 			double FineSteep = 0.0;
-			for (double Out = 2500.0; Out <= 45000.0 && SteepPoints < 3; Out += 2500.0)
+			for (double Out = 2500.0; Out <= 45000.0 && !bWall; Out += 2500.0)
 			{
 				const int32 Around = FMath::CeilToInt32(UE_DOUBLE_TWO_PI * Out / 2500.0);
-				for (int32 k = 0; k < Around && SteepPoints < 3; ++k)
+				for (int32 k = 0; k < Around && !bWall; ++k)
 				{
-					const SlonkScatter::FHabitat H = SlonkScatter::HabitatAt(W.P, AlongGround(G.Centre, Out, R, UE_DOUBLE_TWO_PI * k / Around));
-					if (H.bWater) { continue; }
-					const double Steep = FMath::Max(H.Cliff, 0.6 * H.WallFoot);
-					SteepPoints += Steep > 0.1 ? 1 : 0;
+					const FVector Dir = AlongGround(G.Centre, Out, R, UE_DOUBLE_TWO_PI * k / Around);
+					const SlonkScatter::FHabitat H = SlonkScatter::HabitatAt(W.P, Dir);
+					const double Steep = H.bWater ? 0.0 : FMath::Max(H.Cliff, 0.6 * H.WallFoot);
+					if (Steep <= 0.1) { continue; }
+					int32 Mine = 0;
+					for (int32 j = 0; j < SteepAt.Num(); ++j)
+					{
+						if ((SteepAt[j] - Dir).Size() * R <= 5000.0) { ++Mine; bWall |= ++Near[j] >= 2; }
+					}
+					bWall |= Mine >= 2;
+					SteepAt.Add(Dir);
+					Near.Add(Mine);
 					FineSteep = FMath::Max(FineSteep, Steep);
 				}
 			}
 			++CliffsReadFine;
-			if (SteepPoints >= 3) { MaxSteep = FineSteep; ++CliffsFoundFine; }
+			if (bWall) { MaxSteep = FineSteep; ++CliffsFoundFine; }
 		}
 		bool bWaterWithinKm = Wet > 0;
 		for (const double Out : { 6.0e4, 8.0e4, 1.0e5 })
@@ -7951,7 +7962,7 @@ bool FSlonkFaunaEarthGoldenTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("its leapers as they were"), LeaperCrc, 0x996a6329u);
 	TestEqual(TEXT("a strange world's jellies as they were"), JellyCrc, 0x7b9dba6au);
 	TestEqual(TEXT("no member with the scatter's slot set"), MembersWithScatterEdge, 0);
-	TestEqual(TEXT("a herd stepped as it was"), StepCrc, 0x9c3f9780u);
+	TestEqual(TEXT("a herd stepped as it was"), StepCrc, 0x248ea47au);
 	TestEqual(TEXT("the walker branch's copy as it was, for the Earth grazer's rig"), MotionCrc, 0x433b0e77u);
 	// The alien wings and fish came into the fliers' part and the leaper branch: their copies for a bird and an Earth fish
 	// (WingForm and FishForm 0) as they were before (this test, run on that code, gave these), so the CRC lines of those

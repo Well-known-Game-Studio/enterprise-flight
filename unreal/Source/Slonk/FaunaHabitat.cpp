@@ -2679,7 +2679,7 @@ void SlonkFauna::StepHerd(FHerdState& S, const FFaunaGroup& G, double RadiusCm, 
 	const FVector Going = LiftOnPlane(PathAt(G, RadiusCm, Now + 1.0).PosCm - Pose.PosCm + ((OffsetAheadCm ? *OffsetAheadCm : OffsetCm) - OffsetCm));
 	double Target = S.Heading;
 	bool bTarget = true;
-	if (S.Travel > 0.0 && Moving.Size() > 10.0) { Target = AngleOf(Moving); }
+	if (S.Travel > 0.0 && Moving.Size() > Walker::SteerCreepMS * 100.0) { Target = AngleOf(Moving); }
 	else if (Going.Size() > 2.0) { Target = AngleOf(Going); }
 	else if (Pose.Intent > 0.0 || !S.bStarted) { Target = AngleOf(Pose.Ahead); }
 	else { bTarget = false; }
@@ -2688,7 +2688,7 @@ void SlonkFauna::StepHerd(FHerdState& S, const FFaunaGroup& G, double RadiusCm, 
 	// its walkers turn back to their grazing where they stand, the way is set while it stands grazing, and it sets off
 	// again (its walkers turning to it).
 	const double Travel0 = S.Travel;
-	const bool bStanding = Moving.Size() <= 10.0;
+	const bool bStanding = Moving.Size() <= Walker::SteerCreepMS * 100.0;
 	if (bStep && bTarget && Travel0 > 0.0 && FMath::Abs(Off) > (bStanding ? TurnStandingRad : TurnAroundRad)) { S.bTurnAround = true; }
 	if (Travel0 <= 0.0) { S.bTurnAround = false; }
 	// Turned to walk as its schedule, its fright or the crew ask (quickly when frightened), or back to graze; a turn under
@@ -2730,13 +2730,16 @@ void SlonkFauna::StepHerd(FHerdState& S, const FFaunaGroup& G, double RadiusCm, 
 		{
 			const double V = FMath::Max(AheadM / Dt, 0.1);
 			const double Left = bTarget ? FMath::UnwindRadians(Target - S.Heading) : 0.0;
-			// How fully it steers (Walker::SteerCreepMS to SteerFullMS): slowing to a stop or coming up to its pace, the way
-			// it steers for changes (the way its frame goes, below 10 cm/s the way it is about to go), and how sharply it
-			// turns, changed for that at once, would carry every planted hoof round while it hardly goes anywhere.
-			const double Full = SlonkScatter::SmoothStep(Walker::SteerCreepMS * 100.0, Walker::SteerFullMS * 100.0, Moved / Dt);
-			// How sharply the way it steers for turns, over the step's walk ahead but never less than 5 mm of it (a wobble
-			// in that way over a hair of a step is no bend), as fully as it steers: at a creep a change in that way is no bend.
-			const double Along = bTarget && S.bTargetWas ? Full * FMath::Clamp(FMath::UnwindRadians(Target - S.TargetWas) / FMath::Max(AheadM, 0.005), -Walker::MaxWalkKap, Walker::MaxWalkKap) : 0.0;
+			// How fully it steers (Walker::SteerCreepMS to SteerFullMS), by the lesser of how fast it walks ahead now and how
+			// fast its frame went over the last step: slowing to a stop or coming up to its pace, the way it steers for
+			// changes (the way its frame goes, below SteerCreepMS the way it is about to go), and how sharply it turns,
+			// changed for that at once, would carry every planted hoof round while it hardly goes anywhere; read by both
+			// steps, it steers not at all over a step where that way changes, however suddenly its pace does. Its turning
+			// goes by its walk ahead (its way turns by how sharply it turns for that), so steered by its walk ahead too.
+			const double Full = SlonkScatter::SmoothStep(Walker::SteerCreepMS * 100.0, Walker::SteerFullMS * 100.0, FMath::Min(Ahead / Dt, S.VelCmS.Size()));
+			// How sharply the way it steers for turns over the step's walk ahead, as fully as it steers (steering at all, it
+			// walks ahead faster than a creep, so that walk is never a hair of a step at any frame rate).
+			const double Along = Full > 0.0 && bTarget && S.bTargetWas ? Full * FMath::Clamp(FMath::UnwindRadians(Target - S.TargetWas) / AheadM, -Walker::MaxWalkKap, Walker::MaxWalkKap) : 0.0;
 			const double Cap = FMath::Min(Walker::MaxWalkKap, (bShaken ? 2.5 : 1.5) / V);
 			const double KapRate = HerdKapRate(G);
 			const double Close = FMath::Min(FMath::Abs(Left) / Walker::SteerM, FMath::Sqrt(2.0 * KapRate * FMath::Abs(Left) / V));
