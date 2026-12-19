@@ -3278,8 +3278,11 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 			const int32 Fk = (Falls[i] >> 8) & 7;
 			const double Top = Fk == 0 ? 255.0 : (double)((Rec >> (8 * (Fk - 1))) & 0xFF), Bot = Fk == 7 ? 0.0 : (double)((Rec >> (8 * Fk)) & 0xFF);
 			const double Drop = (Aq - Bq) * (Top - Bot) / 255.0, TopCm = Bq + (Aq - Bq) * Top / 255.0;
-			const int32 Hs = Drop > 1.0 ? FMath::Clamp(FMath::CeilToInt32(255.0 * (TopCm - FallTop[i]) / Drop - 1.0e-9), 0, 255) : 0;
-			if (Drop >= 1.0) { FallOut = Falls[i] | ((uint32)Hs << 16); }
+			if (Drop >= 1.0)
+			{
+				const int32 Hs = FMath::Clamp(FMath::CeilToInt32(255.0 * (TopCm - FallTop[i]) / Drop - 1.0e-9), 0, 255);
+				FallOut = Falls[i] | ((uint32)Hs << 16);
+			}
 		}
 		return Rec;
 	};
@@ -3297,6 +3300,19 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 	// its knots as fitted, to within the records' steps (a 255th of its fall, the levels' 25 cm); one with a fall, which
 	// none of this moves, by its record as it will be kept, as drawn. A reach with a fall of its own as fitted. Again for
 	// the streams whose river was itself so brought down, from its new levels, until none is (eight times at the most). ----
+	// (A fall the records will not keep, its reach not falling or its piece's drop on the disk's steps under a centimetre,
+	// let go now: that reach is drawn as any other, so fitted again as any other. A reach whose fall is kept is not fitted
+	// again, so its record now is the one kept: read from it, as drawn.)
+	struct FKeptFall { uint64 Rec; uint32 Fall; double HalfT, ReachCm; };
+	TMap<int32, FKeptFall> KeptFalls;
+	for (int32 i = 0; i < NR; ++i)
+	{
+		if (Falls[i] == 0) { continue; }
+		uint32 Fall = 0;
+		const uint64 Rec = RecordOf(i, Fall);
+		if (Fall == 0) { Falls[i] = 0; continue; }
+		KeptFalls.Add(i, { Rec, Fall, M.RiverFallHalfT(Cells[i]), M.RiverReachCm(Cells[i]) });
+	}
 	TArray<uint8> Moved;
 	Moved.Init(1, NR);
 	for (int32 Pass = 0; Pass < 8; ++Pass)
@@ -3306,13 +3322,9 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 		auto FittedAt = [&](int32 X, double T)
 		{
 			const int32 Ix = Slot[X];
-			if (Falls[Ix] != 0)
+			if (const FKeptFall* Kf = KeptFalls.Find(Ix))
 			{
-				// (A reach with a fall is not fitted again, so its record as it will be kept is its last: read as drawn.)
-				uint32 Fall = 0;
-				const uint64 Rec = RecordOf(Ix, Fall);
-				const double Aq = M.Surface[X], Bq = M.Surface[M.DownOf(X)];
-				return Aq > Bq ? FLandModel::RecordLevel(Rec, Aq, Bq, T, Fall, M.RiverFallHalfT(X), M.RiverReachCm(X)) : FMath::Lerp(Aq, Bq, FMath::Clamp(T, 0.0, 1.0));
+				return FLandModel::RecordLevel(Kf->Rec, M.Surface[X], M.Surface[M.DownOf(X)], T, Kf->Fall, Kf->HalfT, Kf->ReachCm);
 			}
 			const double U = FMath::Clamp(T, 0.0, 1.0) * 8.0;
 			const int32 K = FMath::Min((int32)U, 7);
