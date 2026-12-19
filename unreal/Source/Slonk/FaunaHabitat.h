@@ -636,10 +636,11 @@ namespace SlonkFauna
 	 * turn; a herd on the move asked to go more than TurnAroundRad off its way stops, turns and sets off again. Its legs
 	 * walk by its frame's way along its plane from where it stood, laid level first, so the drawn ground rising or falling
 	 * under it (its chunks splitting) walks no legs on. The step spans Dt, or the time since its last step where the
-	 * caller holds a long frame's Dt shorter (up to a second: its path has run on the whole of it, so its speeds are read
-	 * over that). Come about on the move along its path alone it faces its path's way; taken off it by its fright or the
-	 * crew as it comes, the way it goes. ClockOffsetSec is the paths' clock's offset from the material's
-	 * (UPlanetFaunaComponent::SetTimeOffset).
+	 * caller holds a long frame's Dt shorter (up to a second); its speeds are read over all the time since its last step,
+	 * however long, its path having run on the whole of it. A step not after its last, or over which its frame went 50 m
+	 * or more, is a jump: no legs walk on, no turn about is begun, and the next step is not steered. Come about on the
+	 * move along its path alone it faces its path's way; taken off it by its fright or the crew as it comes, the way it
+	 * goes. ClockOffsetSec is the paths' clock's offset from the material's (UPlanetFaunaComponent::SetTimeOffset).
 	 */
 	SLONK_API void StepHerd(FHerdState& S, const FFaunaGroup& G, double RadiusCm, double Now, double Dt, const FVector& OffsetCm, bool bShaken, bool bMoving, bool bRefreshGround,
 		TFunctionRef<double(const FVector&)> HeightAt, double ClockOffsetSec, float* OutData, const FVector* OffsetAheadCm = nullptr);

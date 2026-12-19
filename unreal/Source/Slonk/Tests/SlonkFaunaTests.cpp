@@ -826,9 +826,9 @@ bool FSlonkFaunaHabitatFliersTest::RunTest(const FString& Parameters)
 	// flock, most of it free of ice. A cliff's steep ground can be a gully's wall 40 m across, narrower than the gaps
 	// between those points (up to 235 m on the outer ring): where they read none by a cliff's flock, it is looked for
 	// again at points 25 m apart over the same 450 m, and found there only where a steep point has two more within 50 m of
-	// it, one of them on another ring (a wall across the ground, not slivers single points happen on or a ledge along one
-	// ring), its steepness the most of those; and most cliffs' steep ground is found by the 49 points, three in four at
-	// the least.
+	// it, whichever way (a cliff's face is narrow across, seen from above: its length tells it from a sliver one point
+	// happens on), its steepness the most of those; and most cliffs' steep ground is found by the 49 points, three in four
+	// at the least.
 	const double R = W.P.RadiusCm;
 	double LeastWood = 1.0, LeastSteep = 1.0, LeastLevel = 1.0;
 	int32 CliffsReadFine = 0, CliffsFoundFine = 0;
@@ -856,35 +856,41 @@ bool FSlonkFaunaHabitatFliersTest::RunTest(const FString& Parameters)
 		}
 		if (G.Habitat == EFlierHabitat::Cliff && MaxSteep <= 0.1)
 		{
-			struct FSteepPoint { FVector Dir; int32 Ring; double Steep; };
-			TArray<FSteepPoint> SteepAt;
-			int32 FineRing = 0;
-			for (double Out = 2500.0; Out <= 45000.0; Out += 2500.0, ++FineRing)
+			TArray<FVector> SteepAt;
+			TArray<double> SteepOf;
+			TArray<int32> Near;
+			bool bWall = false;
+			double FineSteep = 0.0;
+			// The steepness of the wall a point closes: it and the points within 50 m of it.
+			auto WallAt = [&](const FVector& Mid, double MidSteep)
+			{
+				double Most = MidSteep;
+				for (int32 j = 0; j < SteepAt.Num(); ++j) { if ((SteepAt[j] - Mid).Size() * R <= 5000.0) { Most = FMath::Max(Most, SteepOf[j]); } }
+				return Most;
+			};
+			for (double Out = 2500.0; Out <= 45000.0 && !bWall; Out += 2500.0)
 			{
 				const int32 Around = FMath::CeilToInt32(UE_DOUBLE_TWO_PI * Out / 2500.0);
-				for (int32 k = 0; k < Around; ++k)
+				for (int32 k = 0; k < Around && !bWall; ++k)
 				{
 					const FVector Dir = AlongGround(G.Centre, Out, R, UE_DOUBLE_TWO_PI * k / Around);
 					const SlonkScatter::FHabitat H = SlonkScatter::HabitatAt(W.P, Dir);
 					const double Steep = H.bWater ? 0.0 : FMath::Max(H.Cliff, 0.6 * H.WallFoot);
-					if (Steep > 0.1) { SteepAt.Add({ Dir, FineRing, Steep }); }
+					if (Steep <= 0.1) { continue; }
+					// Closed by this point: it with two more within 50 m, or one of those come to have two with it.
+					int32 Mine = 0, Closed = INDEX_NONE;
+					for (int32 j = 0; j < SteepAt.Num(); ++j)
+					{
+						if ((SteepAt[j] - Dir).Size() * R > 5000.0) { continue; }
+						++Mine;
+						if (++Near[j] >= 2 && Closed == INDEX_NONE) { Closed = j; }
+					}
+					SteepAt.Add(Dir);
+					SteepOf.Add(Steep);
+					Near.Add(Mine);
+					if (Mine >= 2) { Closed = SteepAt.Num() - 1; }
+					if (Closed != INDEX_NONE) { bWall = true; FineSteep = WallAt(SteepAt[Closed], SteepOf[Closed]); }
 				}
-			}
-			bool bWall = false;
-			double FineSteep = 0.0;
-			for (const FSteepPoint& A : SteepAt)
-			{
-				int32 Near = 0;
-				bool bAcross = false;
-				double Most = A.Steep;
-				for (const FSteepPoint& B : SteepAt)
-				{
-					if (&A == &B || (A.Dir - B.Dir).Size() * R > 5000.0) { continue; }
-					++Near;
-					bAcross |= B.Ring != A.Ring;
-					Most = FMath::Max(Most, B.Steep);
-				}
-				if (Near >= 2 && bAcross) { bWall = true; FineSteep = FMath::Max(FineSteep, Most); }
 			}
 			++CliffsReadFine;
 			if (bWall) { MaxSteep = FineSteep; ++CliffsFoundFine; }
@@ -4638,6 +4644,19 @@ bool FSlonkFaunaHerdDustTest::RunTest(const FString& Parameters)
 			SlonkFauna::StepHerd(S, G, R, Now + 0.4, 0.25, FVector::ZeroVector, false, false, true, Height, 0.0, nullptr);
 			AddInfo(FString::Printf(TEXT("walking at %.2f m/s (its walk %.2f), a frame of 0.4 s stepped as 0.25 s reads %.2f m/s"), Steady, G.WalkCmS / 100.0, S.SpeedMS));
 			TestTrue(TEXT("a long frame reads the speed it walks"), FMath::Abs(S.SpeedMS - Steady) < 0.03 * Steady && FMath::Abs(Steady * 100.0 - G.WalkCmS) < 0.05 * G.WalkCmS);
+			// A hitch of 1.5 s, stepped as the quarter second: its legs walk on as far as they would have stepped through it
+			// frame by frame, its speed is read over the 1.5 s (as their mean over it: over its plane, so a little more than
+			// its walk on a slope), and it walks on (no turn about begun, as for a jump of its clock).
+			SlonkFauna::FHerdState Fine = S;
+			const double DistWas = S.DistM;
+			SlonkFauna::StepHerd(S, G, R, Now + 1.9, 0.25, FVector::ZeroVector, false, false, true, Height, 0.0, nullptr);
+			for (int32 f = 1; f <= 90; ++f) { SlonkFauna::StepHerd(Fine, G, R, Now + 0.4 + f / 60.0, 1.0 / 60.0, FVector::ZeroVector, false, false, f % 6 == 0, Height, 0.0, nullptr); }
+			const double HitchM = S.DistM - DistWas, FineM = Fine.DistM - DistWas;
+			AddInfo(FString::Printf(TEXT("a hitch of 1.5 s stepped as 0.25 s: its legs walked %.2f m (%.2f m stepped frame by frame), it reads %.2f m/s (%.2f m/s on the mean frame by frame), %s"),
+				HitchM, FineM, S.SpeedMS, FineM / 1.5, S.bTurnAround ? TEXT("turning about") : TEXT("walking on")));
+			TestTrue(TEXT("a hitch over a second walks its legs as far as frame by frame"), FineM > 1.0 && FMath::Abs(HitchM - FineM) < 0.02 * FineM);
+			TestTrue(TEXT("a hitch over a second reads the speed it walks"), FMath::Abs(S.SpeedMS - FineM / 1.5) < 0.02 * FineM / 1.5);
+			TestTrue(TEXT("a hitch over a second walks on"), !S.bTurnAround && S.Travel >= 1.0);
 		}
 	}
 
