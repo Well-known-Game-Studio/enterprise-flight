@@ -241,6 +241,9 @@ struct SLONK_API FLandModel
 	/** WaterAt passes over a reach whose whole course lies further off than its valley reaches before it finds the nearest
 	 *  point of it (true), as it does after (false): the same water either way, for a test to compare on a model of its own. */
 	bool bSkipFarReaches = true;
+	/** The carve's last pass over the streams into greater rivers, fitted again under the floors as fitted (not kept on the
+	 *  disk: a model read back has 0s): how many passes it took, and how many streams the last still moved (0: settled). */
+	int32 RefitPasses = 0, RefitUnsettled = 0;
 	/** After the wear (SlonkLand::CarveRivers): the river cells whose reach runs out into the sea, in cell order; each one's
 	 *  record, where it has a shape grown there (a delta its sediment built, or its channel run on across the land to the
 	 *  sea where its course ends short of it): where along its course its plain's apex is, and where its course meets the
@@ -453,6 +456,11 @@ struct SLONK_API FLandModel
 	bool RiverHeld(int32 C) const;
 	/** A record's level at T from A (T 0) to B (T 1), and its fill's side slope. */
 	static double RecordLevel(uint64 Record, double A, double B, double T, uint32 Fall = 0, double FallHalfT = 0.0, double ReachCm = 0.0);
+	/** In the piece a river falls in, at U of it (0..1), from its upper knot Top down to its lower knot Bot, falling at Uf
+	 *  to Under (Top less its fall's height, HfCm): at Top to just above Uf, falling over about its water's width there
+	 *  (FallHalfT of its reach, ReachCm), one under 10 m spread out to 1 in 3, and on down from Under to Bot: RecordLevel's,
+	 *  in its shares of the reach's fall. */
+	static double FallPieceLevel(double Top, double Under, double Bot, double U, double Uf, double FallHalfT, double HfCm, double ReachCm);
 	/** How long a river cell's reach is, cm: from its middle to the cell it drains to's. */
 	double RiverReachCm(int32 C) const;
 	/** A river cell's fall (RiverFalls; 0: none), and half the way its water falls over, as a share of its
@@ -603,6 +611,10 @@ namespace SlonkLand
 	 *  deterministic. */
 	SLONK_API void Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosionSettings& S);
 	inline void Erode(FLandModel& M, const FPlanetTerrainParams& P) { Erode(M, P, FErosionSettings::For(M.N)); }
+	/** The cells on a face's edge of a world's model in the game (slonk.Land.Cells' default), and so in the tests and the
+	 *  lab: about 10 km on an Earth, the rivers' valleys through its ranges seen (over eight worlds, 6% of their reaches cut
+	 *  200 m and more through land on their way, against 14% at 512). */
+	constexpr int32 GameCells = 1024;
 	/**
 	 * Brings a worn model's rivers down onto the land they cross (Erode does this last, unless its settings say not):
 	 * the land without its water is read along each river's course about every 500 m, and across its floodplain, and each

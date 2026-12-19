@@ -502,7 +502,13 @@ namespace
 		const double T = FMath::Fmod(Seconds, SlonkFauna::ClockPeriodSec);
 		return T < 0.0 ? T + SlonkFauna::ClockPeriodSec : T;
 	}
-	/** The theta along a herd's loop at a way along it from theta 0, cm (wrapped to the loop), from its table. */
+	/**
+	 * The theta along a herd's loop at a way along it from theta 0, cm (wrapped to the loop), from its table: a cubic through
+	 * its knots, its slope at each the theta its neighbours span over the way between them (round the wrap at the ends), so
+	 * a herd's pace along its loop never jumps at a knot. Read straight between them, its pace jumped a little at each, and
+	 * fled along its loop (with its flight's own way added) its way bent there: a milliradian, which its steering took for
+	 * a bend a step long and turned its walkers' hooves round for.
+	 */
 	double ThetaAlong(const FFaunaGroup& G, double Cm)
 	{
 		const int32 N = G.ArcCm.Num() - 1;
@@ -518,8 +524,18 @@ namespace
 			if ((double)G.ArcCm[Mid] <= S) { Lo = Mid; } else { Hi = Mid; }
 		}
 		const double A = G.ArcCm[Lo], B = G.ArcCm[Hi];
-		const double F = B > A ? (S - A) / (B - A) : 0.0;
-		return UE_DOUBLE_TWO_PI * ((double)Lo + F) / N;
+		if (!(B > A)) { return UE_DOUBLE_TWO_PI * (double)Lo / N; }
+		const double F = (S - A) / (B - A);
+		// The steps either side of the segment (round the wrap), and its ends' slopes as shares of its own: each between
+		// 0 and 2, so theta only ever runs on (Fritsch and Carlson's bound is 3).
+		const double H = B - A;
+		const double Before = Lo > 0 ? A - (double)G.ArcCm[Lo - 1] : Total - (double)G.ArcCm[N - 1];
+		const double After = Hi < N ? (double)G.ArcCm[Hi + 1] - B : (double)G.ArcCm[1] - (double)G.ArcCm[0];
+		const double M0 = Before + H > 0.0 ? 2.0 * H / (Before + H) : 1.0;
+		const double M1 = H + After > 0.0 ? 2.0 * H / (H + After) : 1.0;
+		const double F2 = F * F, F3 = F2 * F;
+		const double U = (3.0 * F2 - 2.0 * F3) + M0 * (F3 - 2.0 * F2 + F) + M1 * (F3 - F2);
+		return UE_DOUBLE_TWO_PI * ((double)Lo + U) / N;
 	}
 	/** Where along its loop a herd is at a time, cm from theta 0 (the loop's own way), as its schedule walks it. */
 	double HerdAlongCm(const FFaunaGroup& G, double Seconds)
@@ -2605,11 +2621,11 @@ bool SlonkFauna::KeepFromCrew(FHerdState& S, const FFaunaGroup& G, const FFaunaK
 void SlonkFauna::StepHerd(FHerdState& S, const FFaunaGroup& G, double RadiusCm, double Now, double StepDt, const FVector& OffsetCm, bool bShaken, bool bMoving, bool bRefreshGround,
 	TFunctionRef<double(const FVector&)> HeightAt, double ClockOffsetSec, float* OutData, const FVector* OffsetAheadCm)
 {
-	// The time this step spans: since its last step (the caller holds a long frame's step short, but its path has run on
-	// the whole of it, so its speeds are read over that), else the step asked (its last step not known, or a second or
-	// more ago: the clock jumped).
+	// The time this step spans: since its last step (the caller holds a long frame's step short, or the game hitched,
+	// but its path has run on the whole of it, so its speeds, its turns and its clocks are read over that), else the step
+	// asked (its last step not known, or more than HerdHitchSec ago: the clock jumped).
 	const double Since = Now - S.LastStepSec;
-	const double Dt = StepDt > 0.0 && Since > StepDt * 1.001 && Since <= 1.0 ? Since : StepDt;
+	const double Dt = StepDt > 0.0 && Since > StepDt * 1.001 && Since <= Walker::HerdHitchSec ? Since : StepDt;
 	const FFaunaPose Pose = PathAt(G, RadiusCm, Now);
 	// Its place on its path, off it by its fright and the crew: the drawn ground under it read again as asked (and the
 	// first time), and its frame set where the radial there meets the plane fitted to that ground, which rises and falls
@@ -2644,12 +2660,16 @@ void SlonkFauna::StepHerd(FHerdState& S, const FFaunaGroup& G, double RadiusCm, 
 	// walkers faced: only that walks their legs on.
 	double Moved = 0.0, Ahead = 0.0;
 	FVector Way = FVector::ZeroVector;
+	bool bJump = false;
 	if (bStep)
 	{
 		Way = LiftOnPlane(Pos - S.FramePos);
 		Moved = Way.Size();
-		// A jump (the paths' clock moved): no walk.
-		if (Moved > 5000.0) { Moved = 0.0; Way = FVector::ZeroVector; }
+		// A jump (the paths' clock moved: its frame 50 m off, its last step not before this one, or more than HerdHitchSec
+		// before it and the step asked): no walk, and no turn about begun for the way it is about to go (its frame going
+		// nowhere over the step, it reads as standing).
+		bJump = Moved > 5000.0 || Since <= 0.0 || (Since > Walker::HerdHitchSec && Since > StepDt * 1.001);
+		if (bJump) { Moved = 0.0; Way = FVector::ZeroVector; }
 		Ahead = FMath::Max(FVector::DotProduct(Way, Ax * FMath::Cos(S.Heading) + Ay * FMath::Sin(S.Heading)), 0.0);
 	}
 	// The way it is going, on the move (the way its frame went over the ground since the last step, its path's walk, its
@@ -2663,7 +2683,7 @@ void SlonkFauna::StepHerd(FHerdState& S, const FFaunaGroup& G, double RadiusCm, 
 	const FVector Going = LiftOnPlane(PathAt(G, RadiusCm, Now + 1.0).PosCm - Pose.PosCm + ((OffsetAheadCm ? *OffsetAheadCm : OffsetCm) - OffsetCm));
 	double Target = S.Heading;
 	bool bTarget = true;
-	if (S.Travel > 0.0 && Moving.Size() > 10.0) { Target = AngleOf(Moving); }
+	if (S.Travel > 0.0 && Moving.Size() > Walker::SteerCreepMS * 100.0) { Target = AngleOf(Moving); }
 	else if (Going.Size() > 2.0) { Target = AngleOf(Going); }
 	else if (Pose.Intent > 0.0 || !S.bStarted) { Target = AngleOf(Pose.Ahead); }
 	else { bTarget = false; }
@@ -2672,13 +2692,17 @@ void SlonkFauna::StepHerd(FHerdState& S, const FFaunaGroup& G, double RadiusCm, 
 	// its walkers turn back to their grazing where they stand, the way is set while it stands grazing, and it sets off
 	// again (its walkers turning to it).
 	const double Travel0 = S.Travel;
-	const bool bStanding = Moving.Size() <= 10.0;
-	if (bStep && bTarget && Travel0 > 0.0 && FMath::Abs(Off) > (bStanding ? TurnStandingRad : TurnAroundRad)) { S.bTurnAround = true; }
+	const bool bStanding = Moving.Size() <= Walker::SteerCreepMS * 100.0;
+	if (bStep && !bJump && bTarget && Travel0 > 0.0 && FMath::Abs(Off) > (bStanding ? TurnStandingRad : TurnAroundRad)) { S.bTurnAround = true; }
 	if (Travel0 <= 0.0) { S.bTurnAround = false; }
 	// Turned to walk as its schedule, its fright or the crew ask (quickly when frightened), or back to graze; a turn under
 	// way runs on to its end the way it began, never turned back half way (its walkers' steps through it are one turn).
 	double Want = S.bTurnAround ? 0.0 : FMath::Max3(Pose.Intent, bShaken ? 1.0 : 0.0, bMoving ? 1.0 : 0.0);
 	if (Travel0 > 0.0 && Travel0 < 1.0) { Want = S.PivotSign > 0.0 ? 1.0 : 0.0; }
+	// Over a hitch its turn runs on by all the time that passed, in time with its path and the schedules timed by its rate
+	// (the walk's lead, a fright's stand), and its legs walk on over it (none, if its frame went more than 50 m, a jump: a
+	// gallop of over 16.67 m/s through a hitch of 3 s; its turn runs on regardless): its walkers may come through part of
+	// their turn, or all of it, in the one frame after the game stood still.
 	const double Rate = HerdTurnRateOf(G, bShaken);
 	const double Travel1 = bStep ? FMath::Clamp(Travel0 + FMath::Clamp(Want - Travel0, -Rate * Dt, Rate * Dt), 0.0, 1.0) : Travel0;
 	// Its way: set at once while it grazes (no walker faces it then), turned as it walks, and held while its walkers turn
@@ -2714,13 +2738,28 @@ void SlonkFauna::StepHerd(FHerdState& S, const FFaunaGroup& G, double RadiusCm, 
 		{
 			const double V = FMath::Max(AheadM / Dt, 0.1);
 			const double Left = bTarget ? FMath::UnwindRadians(Target - S.Heading) : 0.0;
-			const double Along = bTarget && S.bTargetWas && AheadM > 0.005 ? FMath::Clamp(FMath::UnwindRadians(Target - S.TargetWas) / AheadM, -Walker::MaxWalkKap, Walker::MaxWalkKap) : 0.0;
+			// How fully it steers (Walker::SteerCreepMS to SteerFullMS), by the lesser of how fast it walks ahead now and how
+			// fast its frame went over the last step: slowing to a stop or coming up to its pace, the way it steers for
+			// changes (the way its frame goes, below SteerCreepMS the way it is about to go), and how sharply it turns,
+			// changed for that at once, would carry every planted hoof round while it hardly goes anywhere; read by both
+			// steps, it steers not at all over a step where that way changes, however suddenly its pace does. Its turning
+			// goes by its walk ahead (its way turns by how sharply it turns for that), so steered by its walk ahead too: its
+			// frame pushed across its facing or back, it walks nothing ahead, and how sharply it turns is held (changed then,
+			// it would carry its planted hooves round, and its way turns by it only as it walks ahead again).
+			const double Full = SlonkScatter::SmoothStep(Walker::SteerCreepMS * 100.0, Walker::SteerFullMS * 100.0, FMath::Min(Ahead / Dt, S.VelCmS.Size()));
+			// How sharply the way it steers for turns over the step's walk ahead, as fully as it steers, with no floor on that
+			// walk (a floor of a length would read a bend more weakly the shorter the step, so the faster the frame rate):
+			// a step's jump in that way, read over a short step, moves how sharply it turns by no more than KapRate over it.
+			const double Along = Full > 0.0 && bTarget && S.bTargetWas ? Full * FMath::Clamp(FMath::UnwindRadians(Target - S.TargetWas) / AheadM, -Walker::MaxWalkKap, Walker::MaxWalkKap) : 0.0;
 			const double Cap = FMath::Min(Walker::MaxWalkKap, (bShaken ? 2.5 : 1.5) / V);
 			const double KapRate = HerdKapRate(G);
 			const double Close = FMath::Min(FMath::Abs(Left) / Walker::SteerM, FMath::Sqrt(2.0 * KapRate * FMath::Abs(Left) / V));
 			const double Steer = FMath::Clamp(Along + FMath::Sign(Left) * Close, -Cap, Cap);
 			const double Most = KapRate * Dt;
-			S.WalkKap = FMath::Clamp(S.WalkKap + FMath::Clamp(Steer - S.WalkKap, -Most, Most), -Walker::MaxWalkKap, Walker::MaxWalkKap);
+			// Toward that at once steering fully; at a creep by no more of the gap than its walk ahead is of SteerM.
+			const double Gap = Steer - S.WalkKap;
+			const double Step = Gap * (Full + (1.0 - Full) * FMath::Min(AheadM / Walker::SteerM, 1.0));
+			S.WalkKap = FMath::Clamp(S.WalkKap + FMath::Clamp(Step, -Most, Most), -Walker::MaxWalkKap, Walker::MaxWalkKap);
 		}
 	}
 	S.TargetWas = Target;

@@ -371,8 +371,20 @@ namespace SlonkFauna
 		constexpr double PivotM = 4.0;
 		constexpr double MaxWalkKap = 0.5;
 		constexpr double MaxKapRate = 0.3;
-		/** A herd on the move closes the gap between the way it faces and the way it goes over about this many metres. */
+		/** A herd on the move closes the gap between the way it faces and the way it goes over about this many metres. How
+		 *  fully it steers is read from the lesser of how fast it walks ahead over the step and how fast its frame went over
+		 *  the last step: fully from SteerFullMS (m/s), and below SteerCreepMS (the speed of its frame at which the way it
+		 *  steers for turns from the way its frame goes to the way it is about to go, and below which it is all but
+		 *  standing) how sharply it turns comes round to what it steers for only by how far it walks ahead (the gap over
+		 *  SteerM), smoothly from the one to the other between: its way hardly turns then for how far it goes, and how
+		 *  sharply it turns, changed at once, would only carry its planted hooves round. So it steers not at all on its
+		 *  first step, or the step after its frame stood or jumped. */
 		constexpr double SteerM = 0.5;
+		constexpr double SteerCreepMS = 0.1, SteerFullMS = 0.2;
+		/** The longest time between a herd's steps read as a hitch (its legs walk on, its speeds, turns and clocks read over
+		 *  all of it); longer, the clock jumped. At its fastest gallop (about 12 m/s) its frame goes less than the 50 m a
+		 *  jump is taken from over this. */
+		constexpr double HerdHitchSec = 3.0;
 
 		/**
 		 * The forms a walker's body plan builds (ShapeOf): the Earth's grazer on four legs (two pairs); a six-legged grazer, a
