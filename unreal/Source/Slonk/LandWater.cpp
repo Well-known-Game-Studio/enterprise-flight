@@ -2490,6 +2490,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 
 void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 {
+	M.RefitPasses = 0; M.RefitUnsettled = 0;
 	M.RiverKnots.Reset();
 	M.RiverFalls.Reset();
 	M.RiverBends.Reset();
@@ -3266,7 +3267,6 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 	// itself so brought down, from its new levels, until none is (eight times at the most). ----
 	TArray<uint8> Moved;
 	Moved.Init(1, NR);
-	M.RefitPasses = 0; M.RefitUnsettled = 0;
 	for (int32 Pass = 0; Pass < 8; ++Pass)
 	{
 		M.RefitPasses = Pass + 1;
@@ -3278,6 +3278,9 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 			const int32 K = FMath::Min((int32)U, 7);
 			if (Falls[Ix] != 0 && (int32)((Falls[Ix] >> 8) & 7) == K)
 			{
+				// (Its height as fitted, not as the records will round it: one about 10 m high may be read spread otherwise
+				// than it is drawn, over the few tens of metres above it, where the river's points, a 32nd of its reach
+				// apart, seldom lie.)
 				const double Top = Fit[Ix * 9 + K];
 				return FLandModel::FallPieceLevel(Top, FallTop[Ix], Fit[Ix * 9 + K + 1], U - K, (Falls[Ix] & 0xFF) / 256.0, M.RiverFallHalfT(X), Top - FallTop[Ix], M.RiverReachCm(X));
 			}
