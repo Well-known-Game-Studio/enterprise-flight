@@ -2701,7 +2701,7 @@ void SlonkFauna::StepHerd(FHerdState& S, const FFaunaGroup& G, double RadiusCm, 
 	if (Travel0 > 0.0 && Travel0 < 1.0) { Want = S.PivotSign > 0.0 ? 1.0 : 0.0; }
 	// Over a hitch its turn runs on by all the time that passed, in time with its path and the schedules timed by its rate
 	// (the walk's lead, a fright's stand), and its legs walk on over it (none, if its frame went more than 50 m, a jump: a
-	// gallop of over 16.7 m/s through a hitch of 3 s; its turn runs on regardless): its walkers may come through part of
+	// gallop of over 16.67 m/s through a hitch of 3 s; its turn runs on regardless): its walkers may come through part of
 	// their turn, or all of it, in the one frame after the game stood still.
 	const double Rate = HerdTurnRateOf(G, bShaken);
 	const double Travel1 = bStep ? FMath::Clamp(Travel0 + FMath::Clamp(Want - Travel0, -Rate * Dt, Rate * Dt), 0.0, 1.0) : Travel0;
