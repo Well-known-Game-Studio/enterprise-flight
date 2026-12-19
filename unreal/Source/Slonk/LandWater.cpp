@@ -3297,9 +3297,10 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 	// past the knots a lake holds brought down under that, then those above no steeper than the most again, and none steeper
 	// than that below the knots it keeps (its own cell's, a lake's), which stand as they are: so where the floor lies
 	// further under them than the most lets it come down, over it by what it must (never over its fit). A river's level as
-	// it is drawn: by the record its knots as fitted make, and one with a fall, which none of this moves, by its record as
-	// it will be kept. A reach with a fall of its own as fitted. Again for the streams whose river was itself so brought
-	// down, from its new levels, until none is (eight times at the most). ----
+	// its record draws it (before WaterAt brings a mouth down to the land about it): by the record its knots as fitted at
+	// the pass's start make, and one with a fall, which none of this moves, by its record as it will be kept. A reach with a
+	// fall of its own as fitted. Again for the streams whose river was itself so brought down, from its new levels, until
+	// none is (eight times at the most). ----
 	// (A fall the records will not keep, its reach not falling or its piece's drop on the disk's steps under a centimetre,
 	// let go now: that reach is drawn as any other, so fitted again as any other. A reach whose fall is kept is not fitted
 	// again, so its record now is the one kept: read from it, as drawn.)
@@ -3328,7 +3329,8 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 				return FLandModel::RecordLevel(Kf->Rec, Aq, Bq, T, Kf->Fall, Kf->HalfT, Kf->ReachCm);
 			}
 			// (As the record its knots as fitted now make holds it, on the disk's 255ths of its fall between its cells' levels,
-			// and straight from the one to the other where it does not fall: as WaterAt draws it.)
+			// and straight from the one to the other where it does not fall: the level WaterAt begins from, before it brings a
+			// mouth down to the land about it.)
 			if (!(Aq > Bq)) { return FMath::Lerp(Aq, Bq, FMath::Clamp(T, 0.0, 1.0)); }
 			uint32 NoFall = 0;
 			return FLandModel::RecordLevel(RecordOf(Ix, NoFall), Aq, Bq, T);
