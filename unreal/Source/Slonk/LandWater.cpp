@@ -3296,10 +3296,10 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 	// the stream's own bank, and the valley's side out past it, never under the cell's own level where it joins; each piece
 	// past the knots a lake holds brought down under that, then those above no steeper than the most again, and none steeper
 	// than that below the knots it keeps (its own cell's, a lake's), which stand as they are: so where the floor lies
-	// further under them than the most lets it come down, over it by what it must (never over its fit). A river's level by
-	// its knots as fitted, to within the records' steps (a 255th of its fall, the levels' 25 cm); one with a fall, which
-	// none of this moves, by its record as it will be kept, as drawn. A reach with a fall of its own as fitted. Again for
-	// the streams whose river was itself so brought down, from its new levels, until none is (eight times at the most). ----
+	// further under them than the most lets it come down, over it by what it must (never over its fit). A river's level as
+	// it is drawn: by the record its knots as fitted make, and one with a fall, which none of this moves, by its record as
+	// it will be kept. A reach with a fall of its own as fitted. Again for the streams whose river was itself so brought
+	// down, from its new levels, until none is (eight times at the most). ----
 	// (A fall the records will not keep, its reach not falling or its piece's drop on the disk's steps under a centimetre,
 	// let go now: that reach is drawn as any other, so fitted again as any other. A reach whose fall is kept is not fitted
 	// again, so its record now is the one kept: read from it, as drawn.)
@@ -3327,11 +3327,11 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 			{
 				return FLandModel::RecordLevel(Kf->Rec, Aq, Bq, T, Kf->Fall, Kf->HalfT, Kf->ReachCm);
 			}
-			// (Between its cells' levels, as its record holds it: straight from one to the other where it does not fall.)
+			// (As the record its knots as fitted now make holds it, on the disk's 255ths of its fall between its cells' levels,
+			// and straight from the one to the other where it does not fall: as WaterAt draws it.)
 			if (!(Aq > Bq)) { return FMath::Lerp(Aq, Bq, FMath::Clamp(T, 0.0, 1.0)); }
-			const double U = FMath::Clamp(T, 0.0, 1.0) * 8.0;
-			const int32 K = FMath::Min((int32)U, 7);
-			return FMath::Clamp(FMath::Lerp(Fit[Ix * 9 + K], Fit[Ix * 9 + K + 1], U - K), Bq, Aq);
+			uint32 NoFall = 0;
+			return FLandModel::RecordLevel(RecordOf(Ix, NoFall), Aq, Bq, T);
 		};
 		auto FallFitted = [&](int32 X)
 		{
