@@ -524,9 +524,9 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 	using namespace SlonkLandLab;
 	const double T0 = FPlatformTime::Seconds();
 	const FPlanetTerrainParams P = LabEarth();
-	// (The model's cells along a face, as world.txt asks: "n=512".)
+	// (The model's cells along a face, as world.txt asks: "n=512"; else the game's.)
 	const TArray<FString> WorldWords = LabWorldWords();
-	int32 FaceN = 512;
+	int32 FaceN = SlonkLand::GameCells;
 	{
 		FString V;
 		if (LabWorldSetting(WorldWords, TEXT("n"), V)) { FaceN = FMath::Clamp(FCString::Atoi(*V), 64, 1024); }

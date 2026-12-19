@@ -247,9 +247,10 @@ struct FMountainTune
 	 *  than cut through them. Found in the lab (Lab.Land.Worlds, eight worlds at 512 cells): 1.6 over three octaves took
 	 *  the river cells whose way runs through land 200 m over them from 21% to 14% (through 1 km, 4.0% to 1.5%), lakes
 	 *  10 m over their outflow's land and steps out of lakes to under half, and the land over 30 degrees from 4.2% to
-	 *  2.7%; over the first octave alone, 21% to 19%; the whole stack so, 14% with that land at 1.3%. */
-	double Widen = 1.0;
-	int32 WideOctaves = 0;
+	 *  2.7%; over the first octave alone, 21% to 19%; the whole stack so, 14% with that land at 1.3%. With 1024 cells,
+	 *  12.6% to 6.3% (through 1 km, 0.43% to 0.06%). The game's (1.0 or 0 octaves: the ridges as the stack spaces them). */
+	double Widen = 1.6;
+	int32 WideOctaves = 3;
 	double Floor = 0.24;
 	/** The first gullies' wavelength, and their depth (over the world's relief, by how much of the land is a range there),
 	 *  and how many octaves, each half the last's wavelength. Found in the lab (Lab.Land.Atlas) against the ranges'

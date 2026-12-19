@@ -603,15 +603,16 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 	// came to need the air's moisture, 2026-12-16, a cold dry world frosted and not white: it was 0x1da027ac, 0x432da15f,
 	// 0x0af11a45, and its chunks 6 and 7 0x1b0323ad, 0x0dc62e22; and the two finer levels of all six, with chunks 4 to 7, when
 	// the ranges came to be the same land for the rivers as for the eye, 2026-12-17, with none of their ridges finer than their
-	// floor anywhere).
+	// floor anywhere; and all of them, with chunks 4 to 7, when the ranges' coarsest ridges came to be spaced wider,
+	// 2026-12-18, FMountainTune::Widen, so the rivers find their way between them).
 	struct FWorld { const TCHAR* Name; FPlanetTerrainParams P; uint32 Golden[3]; };
 	const FWorld Worlds[] = {
-		{ TEXT("Earth-like"), EarthLike(6371.0), { 0x6cc2ed78u, 0xb00d8da8u, 0x1f4aec28u } },
-		{ TEXT("desert"), DesertLike(6371.0), { 0x1ac79cedu, 0x215a9841u, 0x0eb3fb7au } },
-		{ TEXT("ocean"), OceanLike(), { 0x8f7fec9au, 0x923c5713u, 0x92913edeu } },
-		{ TEXT("ice"), IceLike(), { 0x0341efc4u, 0xffe88fcdu, 0x25a9999eu } },
-		{ TEXT("lava"), LavaLike(), { 0xf2a32928u, 0x7ee8c949u, 0xb756a9d0u } },
-		{ TEXT("Mars"), MarsLike(), { 0x0cc39585u, 0xa35469f3u, 0x79007037u } },
+		{ TEXT("Earth-like"), EarthLike(6371.0), { 0xeed410a0u, 0x272c94b2u, 0x38c0f14du } },
+		{ TEXT("desert"), DesertLike(6371.0), { 0x9ebdbbe4u, 0x2c090e5eu, 0xd99900aeu } },
+		{ TEXT("ocean"), OceanLike(), { 0x3243cf96u, 0x50335ed5u, 0x0c790c61u } },
+		{ TEXT("ice"), IceLike(), { 0x08d4e80eu, 0xc860ca1fu, 0xa42a1086u } },
+		{ TEXT("lava"), LavaLike(), { 0xf858558cu, 0xe5e67cbbu, 0xeca29ff8u } },
+		{ TEXT("Mars"), MarsLike(), { 0xda3dfdf9u, 0xf0178c00u, 0x8e5d3d06u } },
 	};
 	const double Levels[3] = { 0.0, 2.0e4, 2.0e6 };
 	for (const FWorld& W : Worlds)
@@ -632,7 +633,7 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 	// longest edge of a chunk that carries it (SlonkScatter::CarriedEdge), for its fade in: with that float left out of the
 	// hash they built as before, at both spacings; at 0 the deep ones are now 0x3f4ff1df, 0x50a97840, 0xf9e7a5cc, 0x484fe704
 	// and 0x8ca78ccc.)
-	const uint32 GoldenChunks_[] = { 0xc695d4b5u, 0x6cc22305u, 0xd577c1dau, 0x9c142997u, 0x81a0b27eu, 0x3db9006bu, 0xe18201c0u, 0x28f0876cu };
+	const uint32 GoldenChunks_[] = { 0xc695d4b5u, 0x6cc22305u, 0xd577c1dau, 0x9c142997u, 0x6edf3334u, 0x7716d697u, 0x110f8c25u, 0xecd235b3u };
 	const TArray<FGoldenChunk> Chunks = GoldenChunks();
 	TestEqual(TEXT("the golden chunks"), Chunks.Num(), (int32)UE_ARRAY_COUNT(GoldenChunks_));
 	for (int32 i = 0; i < Chunks.Num() && i < (int32)UE_ARRAY_COUNT(GoldenChunks_); ++i)
@@ -1471,13 +1472,14 @@ bool FSlonkTerrainSnowLiesTest::RunTest(const FString& Parameters)
 	// (Where the gullies give out at the ranges' edge: out from places on the ranges' fringe on four bearings, 250 m at a
 	// time, to where the land with the gullies first stands as without them, halved down to under a millimetre; there,
 	// with the snowline put at the land's height, the snow either side within 0.01 of cover. Read as a share of their
-	// depth, the snow lay by gullies a centimetre deep as by gullies 200 m deep, and stopped at once where they ended.)
+	// depth, the snow lay by gullies a centimetre deep as by gullies 200 m deep, and stopped at once where they ended. From
+	// 240,000 places over the world: 60,000 found 23, then 16 when the ranges' coarsest ridges came to be spaced wider.)
 	{
 		double Seam = 0.0, SeamPlain = 0.0, LandStep = 0.0;
 		int32 Edges = 0;
-		for (int32 i = 0; i < 60000 && Edges < 40; ++i)
+		for (int32 i = 0; i < 240000 && Edges < 40; ++i)
 		{
-			const FVector C = Fibonacci(i * 7919 % 60000, 60000);
+			const FVector C = Fibonacci(i * 7919 % 240000, 240000);
 			const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(P, C, 2.0e4);
 			if (S.bWater || S.Mountain < 0.02f || S.Mountain > 0.3f || FMath::Abs(C.Z) > 0.6) { continue; }
 			const FVector E1 = FVector::CrossProduct(FMath::Abs(C.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector, C).GetSafeNormal(), E2 = FVector::CrossProduct(C, E1);

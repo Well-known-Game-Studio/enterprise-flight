@@ -603,6 +603,10 @@ namespace SlonkLand
 	 *  deterministic. */
 	SLONK_API void Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosionSettings& S);
 	inline void Erode(FLandModel& M, const FPlanetTerrainParams& P) { Erode(M, P, FErosionSettings::For(M.N)); }
+	/** The cells on a face's edge of a world's model in the game (slonk.Land.Cells' default), and so in the tests and the
+	 *  lab: about 10 km on an Earth, the rivers' valleys through its ranges seen (over eight worlds, 6% of their reaches cut
+	 *  200 m and more through land on their way, against 14% at 512). */
+	constexpr int32 GameCells = 1024;
 	/**
 	 * Brings a worn model's rivers down onto the land they cross (Erode does this last, unless its settings say not):
 	 * the land without its water is read along each river's course about every 500 m, and across its floodplain, and each
