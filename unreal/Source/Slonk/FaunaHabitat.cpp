@@ -2700,10 +2700,7 @@ void SlonkFauna::StepHerd(FHerdState& S, const FFaunaGroup& G, double RadiusCm, 
 	double Want = S.bTurnAround ? 0.0 : FMath::Max3(Pose.Intent, bShaken ? 1.0 : 0.0, bMoving ? 1.0 : 0.0);
 	if (Travel0 > 0.0 && Travel0 < 1.0) { Want = S.PivotSign > 0.0 ? 1.0 : 0.0; }
 	const double Rate = HerdTurnRateOf(G, bShaken);
-	// (A step's turn runs on by no more than a second of it, however long the game hitched: its walkers' steps through it
-	// are drawn from it, and would snap through it whole.)
-	const double TurnBy = Rate * FMath::Min(Dt, 1.0);
-	const double Travel1 = bStep ? FMath::Clamp(Travel0 + FMath::Clamp(Want - Travel0, -TurnBy, TurnBy), 0.0, 1.0) : Travel0;
+	const double Travel1 = bStep ? FMath::Clamp(Travel0 + FMath::Clamp(Want - Travel0, -Rate * Dt, Rate * Dt), 0.0, 1.0) : Travel0;
 	// Its way: set at once while it grazes (no walker faces it then), turned as it walks, and held while its walkers turn
 	// to walk or back to graze (so each of them turns the same way all through its turn). As it walks it turns by how
 	// sharply its way turned over the step (WalkKap, as the material ran it on) for how far it went ahead; how sharply it

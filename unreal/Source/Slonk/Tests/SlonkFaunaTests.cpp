@@ -826,9 +826,11 @@ bool FSlonkFaunaHabitatFliersTest::RunTest(const FString& Parameters)
 	// flock, most of it free of ice. A cliff's steep ground can be a gully's wall 40 m across, narrower than the gaps
 	// between those points (up to 235 m on the outer ring): where they read none by a cliff's flock, it is looked for
 	// again at points 25 m apart over the same 450 m, and found there only where a steep point has two steep neighbours
-	// on that grid (within 36 m) 40 m or more apart, a run of steep ground 40 m and more whichever way it runs (a cliff's
-	// face is narrow across, seen from above: its length tells it from a sliver a point or two happen on), its steepness
-	// the most of the walls found; and most cliffs' steep ground is found by the 49 points, three in four at the least.
+	// on that grid (within 37.5 m) 40 m or more apart, a run of steep ground 40 m and more through it, straight or bent,
+	// whichever way it runs (a cliff's face is narrow across, seen from above: its length tells it from a sliver a point
+	// or two happen on), its steepness the most of the walls found; and most cliffs' steep ground is found by the 49
+	// points, three in four at the least. Steep ground much under 25 m across may hold too few of those points to be
+	// found: the check then fails, never passes, for it.
 	const double R = W.P.RadiusCm;
 	double LeastWood = 1.0, LeastSteep = 1.0, LeastLevel = 1.0;
 	int32 CliffsReadFine = 0, CliffsFoundFine = 0;
@@ -869,15 +871,15 @@ bool FSlonkFaunaHabitatFliersTest::RunTest(const FString& Parameters)
 					if (Steep > 0.1) { SteepAt.Add(Dir); SteepOf.Add(Steep); }
 				}
 			}
-			// Each steep point's steep neighbours on the grid (within 36 m: 25 m out or round, or both); a wall where two of
-			// them lie 40 m or more apart, so on either side of it.
+			// Each steep point's steep neighbours on the grid (within 37.5 m: 25 m out or round, or both, 35.4 m, but not
+			// two along, 50 m); a wall where two of them lie 40 m or more apart, a run through it straight or bent.
 			bool bWall = false;
 			double FineSteep = 0.0;
 			TArray<int32> Near;
 			for (int32 a = 0; a < SteepAt.Num(); ++a)
 			{
 				Near.Reset();
-				for (int32 b = 0; b < SteepAt.Num(); ++b) { if (b != a && (SteepAt[b] - SteepAt[a]).Size() * R <= 3600.0) { Near.Add(b); } }
+				for (int32 b = 0; b < SteepAt.Num(); ++b) { if (b != a && (SteepAt[b] - SteepAt[a]).Size() * R <= 3750.0) { Near.Add(b); } }
 				bool bLong = false;
 				double Most = SteepOf[a];
 				for (int32 i = 0; i < Near.Num(); ++i)
