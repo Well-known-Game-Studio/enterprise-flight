@@ -826,8 +826,9 @@ bool FSlonkFaunaHabitatFliersTest::RunTest(const FString& Parameters)
 	// flock, most of it free of ice. A cliff's steep ground can be a gully's wall 40 m across, narrower than the gaps
 	// between those points (up to 235 m on the outer ring): where they read none by a cliff's flock, it is looked for
 	// again at points 25 m apart over the same 450 m, and found there only where a steep point has two more within 50 m of
-	// it (a wall, not slivers single points happen on); and most cliffs' steep ground is found by the 49 points, three in
-	// four at the least.
+	// it, one of them on another ring (a wall across the ground, not slivers single points happen on or a ledge along one
+	// ring), its steepness the most of those; and most cliffs' steep ground is found by the 49 points, three in four at
+	// the least.
 	const double R = W.P.RadiusCm;
 	double LeastWood = 1.0, LeastSteep = 1.0, LeastLevel = 1.0;
 	int32 CliffsReadFine = 0, CliffsFoundFine = 0;
@@ -855,29 +856,35 @@ bool FSlonkFaunaHabitatFliersTest::RunTest(const FString& Parameters)
 		}
 		if (G.Habitat == EFlierHabitat::Cliff && MaxSteep <= 0.1)
 		{
-			TArray<FVector> SteepAt;
-			TArray<int32> Near;
-			bool bWall = false;
-			double FineSteep = 0.0;
-			for (double Out = 2500.0; Out <= 45000.0 && !bWall; Out += 2500.0)
+			struct FSteepPoint { FVector Dir; int32 Ring; double Steep; };
+			TArray<FSteepPoint> SteepAt;
+			int32 FineRing = 0;
+			for (double Out = 2500.0; Out <= 45000.0; Out += 2500.0, ++FineRing)
 			{
 				const int32 Around = FMath::CeilToInt32(UE_DOUBLE_TWO_PI * Out / 2500.0);
-				for (int32 k = 0; k < Around && !bWall; ++k)
+				for (int32 k = 0; k < Around; ++k)
 				{
 					const FVector Dir = AlongGround(G.Centre, Out, R, UE_DOUBLE_TWO_PI * k / Around);
 					const SlonkScatter::FHabitat H = SlonkScatter::HabitatAt(W.P, Dir);
 					const double Steep = H.bWater ? 0.0 : FMath::Max(H.Cliff, 0.6 * H.WallFoot);
-					if (Steep <= 0.1) { continue; }
-					int32 Mine = 0;
-					for (int32 j = 0; j < SteepAt.Num(); ++j)
-					{
-						if ((SteepAt[j] - Dir).Size() * R <= 5000.0) { ++Mine; bWall |= ++Near[j] >= 2; }
-					}
-					bWall |= Mine >= 2;
-					SteepAt.Add(Dir);
-					Near.Add(Mine);
-					FineSteep = FMath::Max(FineSteep, Steep);
+					if (Steep > 0.1) { SteepAt.Add({ Dir, FineRing, Steep }); }
 				}
+			}
+			bool bWall = false;
+			double FineSteep = 0.0;
+			for (const FSteepPoint& A : SteepAt)
+			{
+				int32 Near = 0;
+				bool bAcross = false;
+				double Most = A.Steep;
+				for (const FSteepPoint& B : SteepAt)
+				{
+					if (&A == &B || (A.Dir - B.Dir).Size() * R > 5000.0) { continue; }
+					++Near;
+					bAcross |= B.Ring != A.Ring;
+					Most = FMath::Max(Most, B.Steep);
+				}
+				if (Near >= 2 && bAcross) { bWall = true; FineSteep = FMath::Max(FineSteep, Most); }
 			}
 			++CliffsReadFine;
 			if (bWall) { MaxSteep = FineSteep; ++CliffsFoundFine; }

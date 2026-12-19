@@ -2664,8 +2664,9 @@ void SlonkFauna::StepHerd(FHerdState& S, const FFaunaGroup& G, double RadiusCm, 
 	{
 		Way = LiftOnPlane(Pos - S.FramePos);
 		Moved = Way.Size();
-		// A jump (the paths' clock moved): no walk.
-		if (Moved > 5000.0) { Moved = 0.0; Way = FVector::ZeroVector; }
+		// A jump (the paths' clock moved: its frame far off, its last step not before this one, or longer ago than a second
+		// and the step asked, so not the span its speeds are read over): no walk.
+		if (Moved > 5000.0 || Since <= 0.0 || (Since > 1.0 && Since > StepDt * 1.001)) { Moved = 0.0; Way = FVector::ZeroVector; }
 		Ahead = FMath::Max(FVector::DotProduct(Way, Ax * FMath::Cos(S.Heading) + Ay * FMath::Sin(S.Heading)), 0.0);
 	}
 	// The way it is going, on the move (the way its frame went over the ground since the last step, its path's walk, its
@@ -2735,10 +2736,13 @@ void SlonkFauna::StepHerd(FHerdState& S, const FFaunaGroup& G, double RadiusCm, 
 			// changes (the way its frame goes, below SteerCreepMS the way it is about to go), and how sharply it turns,
 			// changed for that at once, would carry every planted hoof round while it hardly goes anywhere; read by both
 			// steps, it steers not at all over a step where that way changes, however suddenly its pace does. Its turning
-			// goes by its walk ahead (its way turns by how sharply it turns for that), so steered by its walk ahead too.
+			// goes by its walk ahead (its way turns by how sharply it turns for that), so steered by its walk ahead too: its
+			// frame pushed across its facing or back, it walks nothing ahead, and how sharply it turns is held (changed then,
+			// it would carry its planted hooves round, and its way turns by it only as it walks ahead again).
 			const double Full = SlonkScatter::SmoothStep(Walker::SteerCreepMS * 100.0, Walker::SteerFullMS * 100.0, FMath::Min(Ahead / Dt, S.VelCmS.Size()));
-			// How sharply the way it steers for turns over the step's walk ahead, as fully as it steers (steering at all, it
-			// walks ahead faster than a creep, so that walk is never a hair of a step at any frame rate).
+			// How sharply the way it steers for turns over the step's walk ahead, as fully as it steers, with no floor on that
+			// walk (a floor of a length would read a bend more weakly the shorter the step, so the faster the frame rate):
+			// a step's jump in that way, read over a short step, moves how sharply it turns by no more than KapRate over it.
 			const double Along = Full > 0.0 && bTarget && S.bTargetWas ? Full * FMath::Clamp(FMath::UnwindRadians(Target - S.TargetWas) / AheadM, -Walker::MaxWalkKap, Walker::MaxWalkKap) : 0.0;
 			const double Cap = FMath::Min(Walker::MaxWalkKap, (bShaken ? 2.5 : 1.5) / V);
 			const double KapRate = HerdKapRate(G);
