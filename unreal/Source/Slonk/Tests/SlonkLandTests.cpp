@@ -2542,7 +2542,8 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 		// steeper than 33 degrees with the tiles where it is under 17 degrees without small valleys. Over the cap's last
 		// tenth there it grew tenfold once, and the hills stood up as a scarp. Where the cap is a fiftieth of itself and
 		// more: past that it moves the ground no more than a fiftieth of the valleys' depth, two metres, and the hills there
-		// are the tiles' own, held to the tiles' rule for their hills anywhere, no steeper than 1 in 1.)
+		// are the tiles' own: held, where the land without them is under 17 degrees, to no ground steeper than 1 in 1 over
+		// 40 m.)
 		int32 EdgePoints = 0, EdgeSteep = 0;
 		double EdgeMost = 0.0, PastMost = 0.0;
 		for (const FVector& D : Edges)

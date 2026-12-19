@@ -3253,13 +3253,15 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 	// every 50 m or so along the stream (its stations, up to 500 m apart, let a piece run straight over the floor's edge,
 	// where the valley's side rises from it 1 in 3): each place in the river's valley no higher than the floor there less
 	// the stream's own bank, and the valley's side out past it, never under the cell's own level where it joins; each piece
-	// past the knots a lake holds brought down under that, then those above no steeper than the most again, and none
-	// steeper than that below the knots it keeps (its own cell's, a lake's), which stand as they are: so where the floor
-	// lies further under them than the most lets it come down, over it by what it must (never over its fit). A river's
-	// level by its knots, but in the piece it falls in, its upper knot's (it holds that to its fall). A reach with a fall
-	// of its own as fitted. Twice over, so a stream into a stream that is itself brought down under a greater river's floor
-	// reads its new levels. ----
-	for (int32 Pass = 0; Pass < 2; ++Pass)
+	// past the knots a lake holds brought down under that, then those above no steeper than the most again, and none steeper
+	// than that below the knots it keeps (its own cell's, a lake's), which stand as they are: so where the floor lies
+	// further under them than the most lets it come down, over it by what it must (never over its fit). A river's level by
+	// its knots, and in the piece it falls in as drawn: its upper knot's to its fall, then down from under the fall to its
+	// lower knot. A reach with a fall of its own as fitted. Again for the streams whose river was itself so brought down,
+	// from its new levels, until none is (eight times at the most). ----
+	TArray<uint8> Moved;
+	Moved.Init(1, NR);
+	for (int32 Pass = 0; Pass < 8; ++Pass)
 	{
 		TArray<double> Refit = Fit;
 		auto FittedAt = [&](int32 X, double T)
@@ -3267,7 +3269,11 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 			const int32 Ix = Slot[X];
 			const double U = FMath::Clamp(T, 0.0, 1.0) * 8.0;
 			const int32 K = FMath::Min((int32)U, 7);
-			if (Falls[Ix] != 0 && (int32)((Falls[Ix] >> 8) & 7) == K) { return Fit[Ix * 9 + K]; }
+			if (Falls[Ix] != 0 && (int32)((Falls[Ix] >> 8) & 7) == K)
+			{
+				const double Uf = (Falls[Ix] & 0xFF) / 256.0, Uk = U - K;
+				return Uk < Uf ? Fit[Ix * 9 + K] : FMath::Lerp(FallTop[Ix], Fit[Ix * 9 + K + 1], (Uk - Uf) / FMath::Max(1.0 - Uf, 1.0e-6));
+			}
 			return FMath::Lerp(Fit[Ix * 9 + K], Fit[Ix * 9 + K + 1], U - K);
 		};
 		auto FallFitted = [&](int32 X)
@@ -3280,6 +3286,7 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 			const int32 C = Cells[i], R = M.DownOf(C);
 			if (IsLakeCell(C) || Falls[i] != 0 || R < 0 || !IsFree(R) || M.UpOf(R) == C) { return; }
 			const int32 Up = M.UpOf(R), RR = M.DownOf(R);
+			if (!Moved[Slot[R]] && !(Up >= 0 && IsRiverCell(Up) && Moved[Slot[Up]]) && Pass > 0) { return; }
 			struct FMainPt { FVector P; double Level, Plain, Bank; };
 			TArray<FMainPt, TInlineAllocator<66>> Main;
 			auto Add = [&](int32 X, double T)
@@ -3336,7 +3343,14 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 			for (int32 k = 6; k > HoldKk && k >= 1; --k) { Fo[k] = FMath::Min(Fo[k], Fo[k + 1] + Smax * L / 8.0); }
 			for (int32 k = FMath::Max(HoldKk + 1, 1); k <= 7; ++k) { Fo[k] = FMath::Min(FMath::Max(Fo[k], Fo[k - 1] - Smax * L / 8.0), Fit[i * 9 + k]); }
 		}, EParallelForFlags::BackgroundPriority);
+		bool bAny = false;
+		for (int32 i = 0; i < NR; ++i)
+		{
+			Moved[i] = 0;
+			for (int32 k = 0; k <= 8; ++k) { if (Refit[i * 9 + k] != Fit[i * 9 + k]) { Moved[i] = 1; bAny = true; break; } }
+		}
 		Fit = MoveTemp(Refit);
+		if (!bAny) { break; }
 	}
 	TArray<uint64> Records;
 	Records.SetNumZeroed(NR);
