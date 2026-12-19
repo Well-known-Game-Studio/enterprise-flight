@@ -2749,7 +2749,7 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 		}
 		AddInfo(FString::Printf(TEXT("streams into great rivers across their floodplains: %d joins, %d of them with water standing 2 m and more over the great river's floodplain (%d of %d places every 100 m; the most %.1f m); of %d joins with falls and lakes about them too, %d with water a metre and more under the water it joins (%d of %d places; the most %.1f m); the carve's fitting them again under the floors as fitted %s in %d passes (%d streams still moved in the last)"),
 			Joins, JoinsPerched, JoinOver, JoinSteps, WorstJoin / 100.0, UnderJoins, UnderJoinsHit, Under, UnderSteps, WorstUnder / 100.0,
-			M->RefitUnsettled == 0 ? TEXT("settled") : TEXT("NOT settled"), M->RefitPasses, M->RefitUnsettled));
+			M->RefitPasses == 0 ? TEXT("not run") : (M->RefitUnsettled == 0 ? TEXT("settled") : TEXT("NOT settled")), M->RefitPasses, M->RefitUnsettled));
 		TestTrue(TEXT("a stream into a great river comes down to its valley's floor, not on a ridge over it, nor under the river's water"),
 			Joins > 50 && JoinSteps > 200 && JoinsPerched <= Joins / 50 && UnderJoinsHit == 0);
 		TestTrue(TEXT("the carve's fitting the streams into greater rivers again under their floors settled"), M->RefitPasses > 0 && M->RefitUnsettled == 0);

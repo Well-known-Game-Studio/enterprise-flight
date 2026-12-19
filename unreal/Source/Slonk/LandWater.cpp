@@ -3262,9 +3262,10 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 	// past the knots a lake holds brought down under that, then those above no steeper than the most again, and none steeper
 	// than that below the knots it keeps (its own cell's, a lake's), which stand as they are: so where the floor lies
 	// further under them than the most lets it come down, over it by what it must (never over its fit). A river's level by
-	// its knots, and in the piece it falls in as drawn (FLandModel::FallPieceLevel), to within the records' steps (a 255th
-	// of its fall, the levels' 25 cm). A reach with a fall of its own as fitted. Again for the streams whose river was
-	// itself so brought down, from its new levels, until none is (eight times at the most). ----
+	// its knots, and in the piece it falls in as drawn (FLandModel::FallPieceLevel, its height rounded up as the records
+	// will), to within the records' steps (a 255th of its fall, the levels' 25 cm). A reach with a fall of its own as
+	// fitted. Again for the streams whose river was itself so brought down, from its new levels, until none is (eight times
+	// at the most). ----
 	TArray<uint8> Moved;
 	Moved.Init(1, NR);
 	for (int32 Pass = 0; Pass < 8; ++Pass)
@@ -3278,11 +3279,10 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 			const int32 K = FMath::Min((int32)U, 7);
 			if (Falls[Ix] != 0 && (int32)((Falls[Ix] >> 8) & 7) == K)
 			{
-				// (Its height as fitted, not as the records will round it: one about 10 m high may be read spread otherwise
-				// than it is drawn, over the few tens of metres above it, where the river's points, a 32nd of its reach
-				// apart, seldom lie.)
-				const double Top = Fit[Ix * 9 + K];
-				return FLandModel::FallPieceLevel(Top, FallTop[Ix], Fit[Ix * 9 + K + 1], U - K, (Falls[Ix] & 0xFF) / 256.0, M.RiverFallHalfT(X), Top - FallTop[Ix], M.RiverReachCm(X));
+				// (Its height as the records will round it, up by a 255th of its piece's drop at the most, as the fit takes
+				// it when it spreads one under 10 m: so read spread as it is drawn either side of 10 m.)
+				const double Top = Fit[Ix * 9 + K], Bot = Fit[Ix * 9 + K + 1];
+				return FLandModel::FallPieceLevel(Top, FallTop[Ix], Bot, U - K, (Falls[Ix] & 0xFF) / 256.0, M.RiverFallHalfT(X), Top - FallTop[Ix] + (Top - Bot) / 255.0, M.RiverReachCm(X));
 			}
 			return FMath::Lerp(Fit[Ix * 9 + K], Fit[Ix * 9 + K + 1], U - K);
 		};
