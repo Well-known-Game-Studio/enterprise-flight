@@ -1065,12 +1065,17 @@ double FLandModel::RecordLevel(uint64 Record, double A, double B, double T, uint
 	if (Fall != 0 && (int32)((Fall >> 8) & 7) == I)
 	{
 		const double Uf = (Fall & 0xFF) / 256.0, Hf = ((Fall >> 16) & 0xFF) / 255.0 * (Hi - Lo), HfCm = Hf * (A - B);
-		double W = FMath::Max(FallHalfT * 8.0, 1.0e-4);
-		if (ReachCm > 0.0 && HfCm < 1000.0) { W = FMath::Max(W, HfCm / 0.3 * 0.5 * 8.0 / ReachCm); }
-		const double Ramp = FMath::Lerp(Hi - Hf, Lo, FMath::Clamp((U - Uf) / FMath::Max(1.0 - Uf, 1.0e-6), 0.0, 1.0));
-		return B + (A - B) * FMath::Lerp(Hi, Ramp, FMath::SmoothStep(FMath::Max(Uf - 2.0 * W, 0.0), Uf, U));
+		return B + (A - B) * FallPieceLevel(Hi, Hi - Hf, Lo, U, Uf, FallHalfT, HfCm, ReachCm);
 	}
 	return B + (A - B) * FMath::Lerp(Hi, Lo, U);
+}
+
+double FLandModel::FallPieceLevel(double Top, double Under, double Bot, double U, double Uf, double FallHalfT, double HfCm, double ReachCm)
+{
+	double W = FMath::Max(FallHalfT * 8.0, 1.0e-4);
+	if (ReachCm > 0.0 && HfCm < 1000.0) { W = FMath::Max(W, HfCm / 0.3 * 0.5 * 8.0 / ReachCm); }
+	const double Ramp = FMath::Lerp(Under, Bot, FMath::Clamp((U - Uf) / FMath::Max(1.0 - Uf, 1.0e-6), 0.0, 1.0));
+	return FMath::Lerp(Top, Ramp, FMath::SmoothStep(FMath::Max(Uf - 2.0 * W, 0.0), Uf, U));
 }
 
 uint32 FLandModel::RiverBend(int32 C) const
@@ -3256,13 +3261,15 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 	// past the knots a lake holds brought down under that, then those above no steeper than the most again, and none steeper
 	// than that below the knots it keeps (its own cell's, a lake's), which stand as they are: so where the floor lies
 	// further under them than the most lets it come down, over it by what it must (never over its fit). A river's level by
-	// its knots, and in the piece it falls in as drawn: its upper knot's to its fall, then down from under the fall to its
-	// lower knot. A reach with a fall of its own as fitted. Again for the streams whose river was itself so brought down,
-	// from its new levels, until none is (eight times at the most). ----
+	// its knots, and in the piece it falls in as drawn (FLandModel::FallPieceLevel), to within the records' steps (a 255th
+	// of its fall, the levels' 25 cm). A reach with a fall of its own as fitted. Again for the streams whose river was
+	// itself so brought down, from its new levels, until none is (eight times at the most). ----
 	TArray<uint8> Moved;
 	Moved.Init(1, NR);
+	M.RefitPasses = 0; M.RefitUnsettled = 0;
 	for (int32 Pass = 0; Pass < 8; ++Pass)
 	{
+		M.RefitPasses = Pass + 1;
 		TArray<double> Refit = Fit;
 		auto FittedAt = [&](int32 X, double T)
 		{
@@ -3271,8 +3278,8 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 			const int32 K = FMath::Min((int32)U, 7);
 			if (Falls[Ix] != 0 && (int32)((Falls[Ix] >> 8) & 7) == K)
 			{
-				const double Uf = (Falls[Ix] & 0xFF) / 256.0, Uk = U - K;
-				return Uk < Uf ? Fit[Ix * 9 + K] : FMath::Lerp(FallTop[Ix], Fit[Ix * 9 + K + 1], (Uk - Uf) / FMath::Max(1.0 - Uf, 1.0e-6));
+				const double Top = Fit[Ix * 9 + K];
+				return FLandModel::FallPieceLevel(Top, FallTop[Ix], Fit[Ix * 9 + K + 1], U - K, (Falls[Ix] & 0xFF) / 256.0, M.RiverFallHalfT(X), Top - FallTop[Ix], M.RiverReachCm(X));
 			}
 			return FMath::Lerp(Fit[Ix * 9 + K], Fit[Ix * 9 + K + 1], U - K);
 		};
@@ -3343,15 +3350,17 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 			for (int32 k = 6; k > HoldKk && k >= 1; --k) { Fo[k] = FMath::Min(Fo[k], Fo[k + 1] + Smax * L / 8.0); }
 			for (int32 k = FMath::Max(HoldKk + 1, 1); k <= 7; ++k) { Fo[k] = FMath::Min(FMath::Max(Fo[k], Fo[k - 1] - Smax * L / 8.0), Fit[i * 9 + k]); }
 		}, EParallelForFlags::BackgroundPriority);
-		bool bAny = false;
+		int32 NumMoved = 0;
 		for (int32 i = 0; i < NR; ++i)
 		{
 			Moved[i] = 0;
-			for (int32 k = 0; k <= 8; ++k) { if (Refit[i * 9 + k] != Fit[i * 9 + k]) { Moved[i] = 1; bAny = true; break; } }
+			for (int32 k = 0; k <= 8; ++k) { if (Refit[i * 9 + k] != Fit[i * 9 + k]) { Moved[i] = 1; ++NumMoved; break; } }
 		}
 		Fit = MoveTemp(Refit);
-		if (!bAny) { break; }
+		M.RefitUnsettled = NumMoved;
+		if (NumMoved == 0) { break; }
 	}
+	if (M.RefitUnsettled > 0) { UE_LOG(LogTemp, Warning, TEXT("Land: the streams into greater rivers not settled under their floors after %d passes (%d still moved)"), M.RefitPasses, M.RefitUnsettled); }
 	TArray<uint64> Records;
 	Records.SetNumZeroed(NR);
 	for (int32 i = 0; i < NR; ++i)

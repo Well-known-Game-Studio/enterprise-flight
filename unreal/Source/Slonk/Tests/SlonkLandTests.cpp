@@ -2747,10 +2747,10 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 			JoinsPerched += bAny ? 1 : 0;
 			UnderJoinsHit += bUnder ? 1 : 0;
 		}
-		AddInfo(FString::Printf(TEXT("streams into great rivers across their floodplains: %d joins, %d of them with water standing 2 m and more over the great river's floodplain (%d of %d places every 100 m; the most %.1f m); of %d joins with falls and lakes about them too, %d with water a metre and more under the water it joins (%d of %d places; the most %.1f m)"),
-			Joins, JoinsPerched, JoinOver, JoinSteps, WorstJoin / 100.0, UnderJoins, UnderJoinsHit, Under, UnderSteps, WorstUnder / 100.0));
+		AddInfo(FString::Printf(TEXT("streams into great rivers across their floodplains: %d joins, %d of them with water standing 2 m and more over the great river's floodplain (%d of %d places every 100 m; the most %.1f m); of %d joins with falls and lakes about them too, %d with water a metre and more under the water it joins (%d of %d places; the most %.1f m); the carve's fitting them again under the floors as fitted settled in %d passes (%d streams still moved)"),
+			Joins, JoinsPerched, JoinOver, JoinSteps, WorstJoin / 100.0, UnderJoins, UnderJoinsHit, Under, UnderSteps, WorstUnder / 100.0, M->RefitPasses, M->RefitUnsettled));
 		TestTrue(TEXT("a stream into a great river comes down to its valley's floor, not on a ridge over it, nor under the river's water"),
-			Joins > 50 && JoinSteps > 200 && JoinsPerched <= Joins / 50 && UnderJoinsHit == 0);
+			Joins > 50 && JoinSteps > 200 && JoinsPerched <= Joins / 50 && UnderJoinsHit == 0 && M->RefitPasses > 0 && M->RefitUnsettled == 0);
 	});
 
 	// ---- beside a fall, no wall across its valley the land without its water has not: lines along its valley, half its
