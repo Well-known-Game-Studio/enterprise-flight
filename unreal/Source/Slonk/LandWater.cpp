@@ -2066,7 +2066,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 					Nr.Beyond = FMath::Max3(0.0, BeyondStart * (1.0 - FMath::SmoothStep(0.0, TauE, Pts[0].Size() - Nr.Dist)), BeyondEnd * (1.0 - FMath::SmoothStep(0.0, TauE, Pts[NSeg].Size() - Nr.Dist)));
 					return Nr;
 				};
-				const FNear Near = NearestOn(RiverCoursePieces(C));
+				const FNear Near = NearestOn(CoursePieces(Bend, bOwnShape));
 				const double Dist = Near.Dist, Beyond = Near.Beyond, T = Near.T;
 				const FVector2D BestP = Near.P, BestTan = Near.Tan;
 				const double Tl = FMath::Min(T, 1.0);
@@ -4096,7 +4096,7 @@ int32 FLandModel::RiverCoursePieces(int32 C) const
 {
 	const int32 OwnI = MouthIndex(C);
 	const bool bOwnShape = OwnI >= 0 && MouthShapes.IsValidIndex(OwnI) && MouthShapes[OwnI] >= 0 && MouthTrunkT.IsValidIndex(OwnI);
-	return RiverBend(C) != 0 || bOwnShape ? 32 : 8;
+	return CoursePieces(RiverBend(C), bOwnShape);
 }
 
 double SlonkLand::FloorWander(const FVector& Dir, double RadiusCm)
