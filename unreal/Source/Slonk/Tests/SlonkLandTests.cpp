@@ -1502,7 +1502,9 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 			Fr.Chan.Add((Run[k] + Left * (Meander / P.RadiusCm)).GetSafeNormal()); Fr.Left.Add(Left);
 			Fr.Follow.Add(Follow); Fr.Hold.Add((1.0 - Follow) * FMath::Abs(Meander)); Fr.Meander.Add(Meander);
 			Fr.OverL.Add(M->RiverGorgeOverCm(X, T, true)); Fr.OverR.Add(M->RiverGorgeOverCm(X, T, false)); Fr.Hard.Add(M->RiverHardness(X, T));
-			Fr.Out.Add(k % 65 == 0 ? (Run[k] - Run[k + 2]).GetSafeNormal(1.0e-30) : k % 65 == 64 ? (Run[k] - Run[k - 2]).GetSafeNormal(1.0e-30) : FVector::ZeroVector);
+			// (Past its ends, its way on from its first or last piece, as WaterAt reads its course: 64 points' worth over its pieces.)
+			const int32 Pc = 64 / M->RiverCoursePieces(X);
+			Fr.Out.Add(k % 65 == 0 ? (Run[k] - Run[k + Pc]).GetSafeNormal(1.0e-30) : k % 65 == 64 ? (Run[k] - Run[k - Pc]).GetSafeNormal(1.0e-30) : FVector::ZeroVector);
 		}
 		return Fr;
 	};

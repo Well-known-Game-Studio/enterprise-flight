@@ -493,6 +493,9 @@ struct SLONK_API FLandModel
 	/** A river cell's bend (RiverBends; 0: none), and how far a bend takes its course to its left at T, as a share of its
 	 *  reach (none within 15% of either end, fading in to 35%). */
 	uint32 RiverBend(int32 C) const;
+	/** How many straight pieces WaterAt reads a river cell's course in (32 where it bends or ends in its own mouth's shape, else
+	 *  8): past either end of it, its way on is its first or last piece's. */
+	int32 RiverCoursePieces(int32 C) const;
 	static double BendOffset(uint32 Bend, double T);
 	/** A river cell's stem (RiverStems; 0 where it has none). */
 	uint16 RiverStem(int32 C) const;
