@@ -1756,30 +1756,32 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 				Heights.Add(Drop / 100.0);
 				((Fl & (1u << 11)) ? Lips : Scarps) += 1;
 				// (Past it, its floodplain's edges too: the looser reading, as the carve holds each fall to its course's alone. And
-				// where it stands at the valley of a greater river it joins (that valley as WaterAt draws it coming under the land
-				// before it within the rest of its piece, over which the carve's refit brings its foot down under that valley), that
-				// valley, its floor and its sides, read on down its course to the join: a hanging valley's fall is no higher than the valley it hangs over is
-				// deep, which is the greater river's carve, not its own, and its foot may lie in the plunge gorge it leaves cut
-				// below it as it wears back, its piece's straight ramp from there coming down under that valley's side to its floor.
-				// A fall away from such a valley is read against its own land alone.)
+				// a scarp's fall out of no lake, which the carve's refit fits, where it stands at the valley of a greater river it
+				// joins (that valley as WaterAt draws it coming under the land before it within the rest of its piece, over which the
+				// refit brings its foot down under that valley, or a 32nd past it if further), that valley, its floor and its sides,
+				// read on down its course to the join: a hanging valley's fall is no higher than the valley it hangs over is deep,
+				// which is the greater river's carve, not its own, and its foot may lie in the plunge gorge it leaves cut below it
+				// as it wears back, its piece's straight ramp from there coming down under that valley's side to its floor. A fall
+				// away from such a valley, and a lake's over its lip, is read against its own land alone.)
 				double Before = -1.0e30, After = 1.0e30;
 				const double Plain = 8.0 * WidthOf(M->DischargeM3s(C)) + 2.0e4;
-				const bool bInto = R >= 0 && M->IsRiver(R) && M->Lake[R] < 100.f && M->UpOf(R) != C && M->UpOf(R) >= 0 && M->DownOf(R) >= 0;
+				const bool bInto = (Fl & (1u << 11)) == 0 && M->Lake[C] < 100.f && R >= 0 && M->IsRiver(R) && M->Lake[R] < 100.f && M->UpOf(R) != C
+					&& M->UpOf(R) >= 0 && M->DownOf(R) >= 0;
 				FMainRun Mr;
 				FFloorRun MrFloor;
 				double AtFall = TNumericLimits<double>::Max(), ToJoin = TNumericLimits<double>::Max();
 				if (bInto)
 				{
 					Mr = MainRunAt(R); MrFloor = MakeFloorRun(Mr.P, Mr.Cell, Mr.Q);
-					const double PieceEnd = (Fk + 1) / 8.0;
-					for (int32 k = 0; Tf + k / 256.0 < 1.0; k += Tf + k / 256.0 < PieceEnd ? 1 : 4)
+					const double Near = FMath::Max((Fk + 1) / 8.0, Tf + 1.0 / 32.0);
+					for (int32 k = 0; Tf + k / 256.0 < 1.0; k += Tf + k / 256.0 < Near ? 1 : 4)
 					{
 						const double T = Tf + k / 256.0;
 						ToJoin = FMath::Min(ToJoin, ValleyGroundAt(Mr, MrFloor, M->RiverPoint(C, T)));
-						if (T <= PieceEnd) { AtFall = ToJoin; }
+						if (T <= Near) { AtFall = ToJoin; }
 					}
 					ToJoin = FMath::Min(ToJoin, ValleyGroundAt(Mr, MrFloor, M->RiverPoint(C, 1.0)));
-					if (PieceEnd >= 1.0) { AtFall = ToJoin; }
+					if (Near >= 1.0) { AtFall = ToJoin; }
 				}
 				for (int32 k = 0; k <= 16; ++k)
 				{
