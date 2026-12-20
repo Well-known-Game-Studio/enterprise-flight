@@ -1547,8 +1547,9 @@ namespace SlonkTerrain
 		}
 		Out.Ice = (float)FMath::Clamp(FMath::Max(Polar, Snow) * (P.bLava ? 0.0 : 1.0), 0.0, 1.0);
 		Out.Rock = (float)(FMath::Clamp(FMath::Max(MtnMask * Mtn * 2.5 + Wall + CraterShade * 0.5, CapTop * 0.6), 0.0, 1.0) * (1.0 - Laid));
-		// (Nothing grows on a salt crust.)
-		Out.Wet = (float)(Wet * (1.0 - FMath::Clamp((double)Out.Salt, 0.0, 1.0)));
+		// (Nothing grows on a salt crust: less as it thickens, and none where it is whole (99 parts in 100 and more), as its
+		// edge fades in.)
+		Out.Wet = (float)(Wet * (1.0 - FMath::Clamp((double)Out.Salt / 0.99, 0.0, 1.0)));
 		Out.Canyon = (float)(FMath::Clamp(Carve, 0.0, 1.0) * (1.0 - Laid));
 		Out.Laid = (float)Laid;
 		Out.Wall = (float)(FMath::Clamp(Wall, 0.0, 1.0) * (1.0 - Laid));
