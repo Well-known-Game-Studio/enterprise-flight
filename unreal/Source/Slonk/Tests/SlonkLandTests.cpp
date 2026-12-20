@@ -1508,7 +1508,10 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 		}
 		return Fr;
 	};
-	auto PastFloor = [&](const TArray<FVector>& Run, const FFloorRun& Fr, const TArray<double>& Qs, const TArray<double>& Pls, const FVector& At)
+	// (Each of a run's points' floor about a point At, as WaterAt draws it: how far At lies off it, the floor's half-width, and
+	// the slope its side rises from it at (LandWater's valley 0.35, a gorge's steeper); Each's false stops it.)
+	auto RunFloors = [&](const TArray<FVector>& Run, const FFloorRun& Fr, const TArray<double>& Qs, const TArray<double>& Pls, const FVector& At,
+		TFunctionRef<bool(int32 K, double Off, double PlainG, double Slope)> Each)
 	{
 		TArray<double, TInlineAllocator<4>> Dn;
 		Dn.Init(TNumericLimits<double>::Max(), (Run.Num() + 64) / 65);
@@ -1517,7 +1520,7 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 		for (int32 k = 0; k < Run.Num(); ++k)
 		{
 			const double D = FMath::Acos(FMath::Clamp(FVector::DotProduct(At, Run[k]), -1.0, 1.0)) * P.RadiusCm;
-			double PlainG = Pls[k] * Fw, Sl = 0.0, Off = D;
+			double PlainG = Pls[k] * Fw, Sl = 0.35, Off = D;
 			if (M->bGorges)
 			{
 				const double Beyond = Fr.Out[k].IsZero() ? 0.0 : FMath::Max(FVector::DotProduct(At - Run[k], Fr.Out[k]), 0.0) * P.RadiusCm * (1.0 - FMath::SmoothStep(0.0, 0.15 * Dn[k / 65] + 2000.0, D - Dn[k / 65]));
@@ -1526,9 +1529,44 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 				const double Gz = SlonkLand::GorgeShape(Pls[k] * Fw, 300.0 * FMath::Sqrt(Qs[k]), FMath::Lerp(Fr.OverR[k], Fr.OverL[k], Lean), Fr.Hard[k], PlainG, Sl, Fr.Hold[k]);
 				Off = FMath::Lerp(D, FMath::Acos(FMath::Clamp(FVector::DotProduct(At, Fr.Chan[k]), -1.0, 1.0)) * P.RadiusCm, Fr.Follow[k] * Gz);
 			}
-			if (Off <= PlainG) { return false; }
+			if (!Each(k, Off, PlainG, Sl)) { return; }
 		}
-		return true;
+	};
+	auto PastFloor = [&](const TArray<FVector>& Run, const FFloorRun& Fr, const TArray<double>& Qs, const TArray<double>& Pls, const FVector& At)
+	{
+		bool bPast = true;
+		RunFloors(Run, Fr, Qs, Pls, At, [&](int32, double Off, double PlainG, double) { if (Off <= PlainG) { bPast = false; } return bPast; });
+		return bPast;
+	};
+	// (A greater river's course about where a stream joins it at R, into it and on from it (UpOf(R)'s reach and R's), 65
+	// points a reach, with its level, floodplain, bank and flow, and the cell each lies on: its flow and fall along a reach as
+	// WaterAt has them, toward the next reach's where it is that reach's main stem, so its floor widens as the drawn one does.)
+	struct FMainRun { TArray<FVector> P; TArray<double> Level, Plain, Bank, Q; TArray<int32> Cell; };
+	auto MainRunAt = [&](int32 R)
+	{
+		FMainRun Mr;
+		for (const TPair<int32, int32>& Xy : { TPair<int32, int32>(M->UpOf(R), R), TPair<int32, int32>(R, M->DownOf(R)) })
+		{
+			const int32 X = Xy.Key, Y = Xy.Value;
+			const bool bStemX = M->DownOf(Y) >= 0 && M->UpOf(Y) == X && M->IsRiver(Y);
+			for (int32 s = 0; s <= 64; ++s)
+			{
+				const double Tq = s / 64.0;
+				const double Qx = FMath::Lerp(M->DischargeM3s(X), bStemX ? M->DischargeM3s(Y) : M->DischargeM3s(X), Tq);
+				const double Fx = FMath::Lerp(FallAt(X), bStemX ? FallAt(Y) : FallAt(X), Tq);
+				Mr.P.Add(M->RiverPoint(X, Tq)); Mr.Level.Add(M->RiverLevelAt(X, Y, Tq));
+				Mr.Plain.Add(FloorOf(Qx, Fx, X, Tq)); Mr.Bank.Add(0.3 * DepthOf(Qx) + 30.0); Mr.Q.Add(Qx); Mr.Cell.Add(X);
+			}
+		}
+		return Mr;
+	};
+	// (The ground of a greater river's valley about its run, as WaterAt draws it, at At: its floor at its level and bank, its
+	// sides rising from the floor's edge at their slope; the least over the run.)
+	auto ValleyGroundAt = [&](const FMainRun& Mr, const FFloorRun& Fr, const FVector& At)
+	{
+		double Ground = TNumericLimits<double>::Max();
+		RunFloors(Mr.P, Fr, Mr.Q, Mr.Plain, At, [&](int32 K, double Off, double PlainG, double Slope) { Ground = FMath::Min(Ground, Mr.Level[K] + Mr.Bank[K] + Slope * FMath::Max(Off - PlainG, 0.0)); return true; });
+		return Ground;
 	};
 	// (The checks that look at the first so many cells take them scattered over the whole world, not one strip of a face:
 	// 1000003 is coprime to the cells' count.)
@@ -1717,9 +1755,22 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 				if (Drop < 1.0e3) { continue; }
 				Heights.Add(Drop / 100.0);
 				((Fl & (1u << 11)) ? Lips : Scarps) += 1;
-				// (Past it, its floodplain's edges too: the looser reading, as the carve holds each fall to its course's alone.)
+				// (Past it, its floodplain's edges too: the looser reading, as the carve holds each fall to its course's alone. And
+				// where it falls into the valley of a greater river it joins, that valley as WaterAt draws it, its floor and its
+				// sides, which the carve fits a stream's fall's foot under, read on down its course to the join: a hanging valley's
+				// fall is no higher than the valley it hangs over is deep, which is the greater river's carve, not its own, and its
+				// foot may lie in the plunge gorge it leaves cut below it as it wears back, its piece's straight ramp from there
+				// coming down under that valley's side to its floor.)
 				double Before = -1.0e30, After = 1.0e30;
 				const double Plain = 8.0 * WidthOf(M->DischargeM3s(C)) + 2.0e4;
+				const bool bInto = R >= 0 && M->IsRiver(R) && M->Lake[R] < 100.f && M->UpOf(R) != C && M->UpOf(R) >= 0 && M->DownOf(R) >= 0;
+				FMainRun Mr;
+				FFloorRun MrFloor;
+				if (bInto)
+				{
+					Mr = MainRunAt(R); MrFloor = MakeFloorRun(Mr.P, Mr.Cell, Mr.Q);
+					for (int32 k = 1; Tf + k / 64.0 <= 1.0; ++k) { After = FMath::Min(After, ValleyGroundAt(Mr, MrFloor, M->RiverPoint(C, Tf + k / 64.0))); }
+				}
 				for (int32 k = 0; k <= 16; ++k)
 				{
 					const double T = FMath::Clamp(Tf - 1.0 / 32.0 + k / 256.0, 0.0, 1.0);
@@ -1727,11 +1778,13 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 					const double H = FMath::Max(SlonkTerrain::SampleStructure(Dry, Mid, 0.0).HeightCm, 0.0);
 					if (T < Tf) { Before = FMath::Max(Before, H); continue; }
 					After = FMath::Min(After, H);
+					if (bInto) { After = FMath::Min(After, ValleyGroundAt(Mr, MrFloor, Mid)); }
 					const FVector Wy = Across(Mid, M->RiverPoint(C, FMath::Min(T + 0.01, 1.0)));
 					for (const double Fr : { -1.0, 1.0 }) { After = FMath::Min(After, FMath::Max(SlonkTerrain::SampleStructure(Dry, (Mid + Wy * (Fr * Plain / P.RadiusCm)).GetSafeNormal(), 0.0).HeightCm, 0.0)); }
 				}
 				const double Over = Drop - (Before - After);
 				Unearned += Over > 1.0e3 ? 1 : 0;
+				Place(TEXT("a fall further than its land falls"), C, M->RiverPoint(C, Tf), Over > 1.0e3 ? 1 : 0, FMath::Max(Over, 0.0));
 				WorstUnearned = FMath::Max(WorstUnearned, Over);
 			}
 			AddInfo(FString::Printf(TEXT("%d falls 10 m and more high, %d over lakes' lips and %d over scarps, %.0f / %.0f / %.0f m at the median / 90th centile / most; %d falling 10 m and more further than the land does across them, along the course or at its floodplain's edges past it (the most %.0f m)"),
@@ -2820,13 +2873,21 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 	Aside([&]()
 	{
 		int32 Joins = 0, JoinSteps = 0, JoinOver = 0, JoinsPerched = 0, UnderJoins = 0, UnderSteps = 0, Under = 0;
+		// (And streams with a fall of their own into a great river clear of lakes and of its falls, apart: a fall stands at its
+		// floor's edge, not out on it, and comes down onto it, so its water is no higher over its floor than a stream's without
+		// one.)
+		int32 FallJoins = 0, FallSteps = 0, FallOver = 0, FallsPerched = 0;
+		double WorstFall = 0.0;
 		double WorstUnder = 0.0;
 		double WorstJoin = 0.0;
 		int32 UnderJoinsHit = 0;
-		for (int64 Kc = 0; Kc < NC && Joins < 400 * More; ++Kc)
+		// (The joins with falls, rarer, looked for on over the whole world after the rest have their 400.)
+		for (int64 Kc = 0; Kc < NC && (Joins < 400 * More || FallJoins < 100 * More); ++Kc)
 		{
+			const bool bMain = Joins < 400 * More;
 			const int32 C = Scatter(Kc);
 			if (!M->IsRiver(C) || M->Lake[C] >= 100.f) { continue; }
+			if (!bMain && M->RiverFall(C) == 0) { continue; }
 			const int32 R = M->DownOf(C);
 			if (R < 0 || !M->IsRiver(R) || M->Lake[R] >= 100.f || M->UpOf(R) == C || M->DischargeM3s(R) < 500.0) { continue; }
 			const int32 Up = M->UpOf(R), RR = M->DownOf(R);
@@ -2835,28 +2896,16 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 			for (int32 K = 0; K < 8; ++K) { bLakeBy |= M->Lake[M->Neighbour(R, K)] >= 100.f || M->Lake[M->Neighbour(C, K)] >= 100.f; }
 			// (Over it: only joins clear of lakes and falls. Under it: any, the great river falling or out of a lake upstream.)
 			const bool bClear = !bLakeBy && M->Lake[Up] < 100.f && M->RiverFall(C) == 0 && M->RiverFall(Up) == 0 && M->RiverFall(R) == 0;
-			if (!bClear && Joins >= 400 * More) { continue; }
+			const bool bFallJoin = !bLakeBy && M->Lake[Up] < 100.f && M->RiverFall(C) != 0 && M->RiverFall(Up) == 0 && M->RiverFall(R) == 0 && FallJoins < 100 * More;
+			if (!bMain && !bFallJoin) { continue; }
 			// (The great river's course about the join, into it and on from it, with its level, floodplain and bank.)
-			TArray<FVector> Mp;
-			TArray<double> Ml, Mpl, Mb, Mq;
-			TArray<int32> Mc;
-			for (const TPair<int32, int32>& Xy : { TPair<int32, int32>(Up, R), TPair<int32, int32>(R, RR) })
-			{
-				// (Its flow and fall along the reach as WaterAt has them: toward the next reach's where it is its main stem, so
-				// the floor widens as the drawn one does.)
-				const int32 X = Xy.Key, Y = Xy.Value;
-				const bool bStemX = M->DownOf(Y) >= 0 && M->UpOf(Y) == X && M->IsRiver(Y);
-				for (int32 s = 0; s <= 64; ++s)
-				{
-					const double Tq = s / 64.0;
-					const double Qx = FMath::Lerp(M->DischargeM3s(X), bStemX ? M->DischargeM3s(Y) : M->DischargeM3s(X), Tq);
-					const double Fx = FMath::Lerp(FallAt(X), bStemX ? FallAt(Y) : FallAt(X), Tq);
-					Mp.Add(M->RiverPoint(X, Tq)); Ml.Add(M->RiverLevelAt(X, Y, Tq));
-					Mpl.Add(FloorOf(Qx, Fx, X, Tq)); Mb.Add(0.3 * DepthOf(Qx) + 30.0); Mq.Add(Qx); Mc.Add(X);
-				}
-			}
+			const FMainRun Mr = MainRunAt(R);
+			const TArray<FVector>& Mp = Mr.P;
+			const TArray<double>& Ml = Mr.Level, & Mpl = Mr.Plain, & Mb = Mr.Bank, & Mq = Mr.Q;
+			const TArray<int32>& Mc = Mr.Cell;
 			Joins += bClear ? 1 : 0;
-			UnderJoins += 1;
+			FallJoins += bFallJoin ? 1 : 0;
+			UnderJoins += bMain ? 1 : 0;
 			const double JoinLevel = M->RiverLevelAt(R, RR, 0.0);
 			bool bAny = false, bUnder = false; double HereOver = 0.0, HereUnder = 0.0;
 			const FFloorRun Fr = MakeFloorRun(Mp, Mc, Mq);
@@ -2873,23 +2922,32 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 				if (!Sj.bWater || Sj.River < 0.02f) { continue; }
 				// (Under the water it runs into, at the join. Not against the great river beside it: a stream may come down to
 				// the join's level while still beside the river, which stands higher there on its own way down.)
-				++UnderSteps;
 				const double Down = JoinLevel - Sj.WaterCm;
-				if (Down > 100.0) { ++Under; bUnder = true; HereUnder = FMath::Max(HereUnder, Down); }
-				if (!bClear) { continue; }
-				++JoinSteps;
+				if (bMain)
+				{
+					++UnderSteps;
+					if (Down > 100.0) { ++Under; bUnder = true; HereUnder = FMath::Max(HereUnder, Down); }
+				}
+				if (!bClear && !bFallJoin) { continue; }
+				++(bClear ? JoinSteps : FallSteps);
 				const double Over = Sj.WaterCm - (Ml[Kb] + Mb[Kb]);
-				if (Over > 200.0) { ++JoinOver; bAny = true; HereOver = FMath::Max(HereOver, Over); }
+				if (Over > 200.0) { ++(bClear ? JoinOver : FallOver); bAny = true; HereOver = FMath::Max(HereOver, Over); }
 			}
-			WorstJoin = FMath::Max(WorstJoin, HereOver); WorstUnder = FMath::Max(WorstUnder, HereUnder);
+			if (bClear) { WorstJoin = FMath::Max(WorstJoin, HereOver); }
+			if (bFallJoin) { WorstFall = FMath::Max(WorstFall, HereOver); }
+			WorstUnder = FMath::Max(WorstUnder, HereUnder);
 			if (bClear) { Place(TEXT("a stream standing over a great river's floodplain"), C, M->RiverPoint(C, 1.0), bAny ? 1 : 0, HereOver); }
-			Place(TEXT("a stream under the river it joins"), C, M->RiverPoint(C, 1.0), bUnder ? 1 : 0, HereUnder);
-			JoinsPerched += bAny ? 1 : 0;
+			if (bFallJoin) { Place(TEXT("a stream with a fall standing over a great river's floodplain"), C, M->RiverPoint(C, 1.0), bAny ? 1 : 0, HereOver); FallsPerched += bAny ? 1 : 0; }
+			if (bMain) { Place(TEXT("a stream under the river it joins"), C, M->RiverPoint(C, 1.0), bUnder ? 1 : 0, HereUnder); }
+			JoinsPerched += bClear && bAny ? 1 : 0;
 			UnderJoinsHit += bUnder ? 1 : 0;
 		}
 		AddInfo(FString::Printf(TEXT("streams into great rivers across their floodplains: %d joins, %d of them with water standing 2 m and more over the great river's floodplain (%d of %d places every 100 m; the most %.1f m); of %d joins with falls and lakes about them too, %d with water a metre and more under the water it joins (%d of %d places; the most %.1f m); the carve's fitting them again under the floors as fitted %s in %d passes (%d streams still moved in the last)"),
 			Joins, JoinsPerched, JoinOver, JoinSteps, WorstJoin / 100.0, UnderJoins, UnderJoinsHit, Under, UnderSteps, WorstUnder / 100.0,
 			M->RefitPasses == 0 ? TEXT("not run") : (M->RefitUnsettled == 0 ? TEXT("settled") : TEXT("NOT settled")), M->RefitPasses, M->RefitUnsettled));
+		AddInfo(FString::Printf(TEXT("streams with a fall of their own into great rivers: %d joins, %d of them with water standing 2 m and more over the great river's floodplain (%d of %d places every 100 m; the most %.1f m)"),
+			FallJoins, FallsPerched, FallOver, FallSteps, WorstFall / 100.0));
+		TestTrue(TEXT("a stream with a fall into a great river falls to its valley's floor, not standing over it below"), FallJoins > 5 && FallSteps > 50 && FallsPerched <= FallJoins / 50);
 		TestTrue(TEXT("a stream into a great river comes down to its valley's floor, not on a ridge over it, nor under the river's water"),
 			Joins > 50 && JoinSteps > 200 && JoinsPerched <= Joins / 50 && UnderJoinsHit == 0);
 		TestTrue(TEXT("the carve's fitting the streams into greater rivers again under their floors settled"), M->RefitPasses > 0 && M->RefitUnsettled == 0);

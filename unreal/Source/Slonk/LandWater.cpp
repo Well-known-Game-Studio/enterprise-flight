@@ -3407,12 +3407,14 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 	// than that below the knots it keeps (its own cell's, a lake's), which stand as they are: so where the floor lies
 	// further under them than the most lets it come down, over it by what it must (never over its fit). A river's level as
 	// its record draws it (not as WaterAt brings it down about a mouth: in an estuary's funnel, on a delta's plain, to the
-	// land there): by the record its knots as fitted at the pass's start make, and one with a fall, which none of this
-	// moves, by its record as it will be kept. A reach with a fall of its own as fitted. Again for the streams whose river
-	// was itself so brought down, from its new levels, until none is (eight times at the most). ----
+	// land there): by the record its knots as fitted at the pass's start make, and one with a fall by its record as kept.
+	// A reach with a fall of its own keeps its fall where it is and its top, and all above it: the rest of its piece, from
+	// the fall's foot, and the pieces past it brought down as any other's, its fall the taller (a fall at the floor's edge
+	// stood its foot over the floor, ramping down across it, where the pass before read a narrower floor). Again for the
+	// streams whose river was itself so brought down, from its new levels, until none is (eight times at the most). ----
 	// (A fall the records will not keep, its reach not falling or its piece's drop on the disk's steps under a centimetre,
-	// let go now: that reach is drawn as any other, so fitted again as any other. A reach whose fall is kept is not fitted
-	// again, so its record now is the one kept: read from it, as drawn.)
+	// let go now: that reach is drawn as any other, so fitted again as any other. A reach whose fall is kept: its record
+	// read as drawn, again as it is fitted again.)
 	struct FKeptFall { uint64 Rec; uint32 Fall; double HalfT, ReachCm; };
 	TMap<int32, FKeptFall> KeptFalls;
 	for (int32 i = 0; i < NR; ++i)
@@ -3460,7 +3462,8 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 	{
 		M.RefitPasses = Pass + 1;
 		if (Pass > 0) { FitGorges(false); }
-		TArray<double> Refit = Fit;
+		TArray<double> Refit = Fit, RefitFoot = FallTop;
+		TArray<uint32> RefitFalls = Falls;
 		auto FallFitted = [&](int32 X)
 		{
 			const int32 Y = M.DownOf(X);
@@ -3469,7 +3472,7 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 		ParallelFor(NR, [&](int32 i)
 		{
 			const int32 C = Cells[i], R = M.DownOf(C);
-			if (IsLakeCell(C) || Falls[i] != 0 || R < 0 || !IsFree(R) || M.UpOf(R) == C) { return; }
+			if (IsLakeCell(C) || R < 0 || !IsFree(R) || M.UpOf(R) == C) { return; }
 			const int32 Up = M.UpOf(R), RR = M.DownOf(R);
 			// (Again where the river it joins, the reach above it or the one below moved: R's gorge is read toward RR's.)
 			if (!Moved[Slot[R]] && !(Up >= 0 && IsRiverCell(Up) && Moved[Slot[Up]]) && !(RR >= 0 && IsRiverCell(RR) && Slot[RR] >= 0 && Moved[Slot[RR]]) && Pass > 0) { return; }
@@ -3556,8 +3559,11 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 			}
 			if (!bIn || Seg < 1) { return; }
 			const int32 HoldKk = HoldLast[i] >= 0 ? FMath::Min((HoldLast[i] + Seg - 1) / Seg, 7) : -1;
+			// (Its fall's piece's knots, and all above them, as they are.)
+			const int32 FallK = Falls[i] != 0 ? (int32)((Falls[i] >> 8) & 7) : -1;
+			const int32 Keep = FMath::Max(HoldKk, FallK);
 			bool bLowered = false;
-			for (int32 k = 7; k > HoldKk && k >= 1; --k)
+			for (int32 k = 7; k > Keep && k >= 1; --k)
 			{
 				double Hi = Fo[k];
 				for (int32 m = k * Per; m < (k + 1) * Per; ++m)
@@ -3569,19 +3575,62 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 				Fo[k] = FMath::Max(FMath::Min(Fo[k], Hi), Fo[k + 1]);
 				bLowered |= Fo[k] < Was;
 			}
-			if (!bLowered) { return; }
 			const double NodeBR = IsFree(R) ? NodeB[Slot[R]] : (double)M.Surface[R];
 			const double Smax = FMath::Clamp(2.0 * (NodeB[i] - NodeBR) / L, 0.04, LandWaterSteepest);
-			for (int32 k = 6; k > HoldKk && k >= 1; --k) { Fo[k] = FMath::Min(Fo[k], Fo[k + 1] + Smax * L / 8.0); }
-			for (int32 k = FMath::Max(HoldKk + 1, 1); k <= 7; ++k) { Fo[k] = FMath::Min(FMath::Max(Fo[k], Fo[k - 1] - Smax * L / 8.0), Fit[i * 9 + k]); }
+			for (int32 k = 6; k > Keep && k >= 1; --k) { Fo[k] = FMath::Min(Fo[k], Fo[k + 1] + Smax * L / 8.0); }
+			// (None steeper than the most below the knots it keeps, past its fall's own piece, which falls.)
+			for (int32 k = FMath::Max3(HoldKk + 1, FallK >= 0 ? FallK + 2 : 0, 1); k <= 7; ++k) { Fo[k] = FMath::Min(FMath::Max(Fo[k], Fo[k - 1] - Smax * L / 8.0), Fit[i * 9 + k]); }
+			// (Its fall's foot: the rest of its piece, ramping from there to the piece's lower knot, under the floor too, and no
+			// steeper than water runs: the fall the taller. Not over its top, nor under its piece's lower knot. And a fall the
+			// narrower floor read before set out on the floor, its top standing a metre and more over it before it there, back
+			// up its piece to where it first would, as high as it was.)
+			if (FallK > HoldKk)
+			{
+				const double Top = Fo[FallK], Bot = Fo[FallK + 1];
+				double Uf = (RefitFalls[i] & 0xFF) / 256.0;
+				for (int32 m = FallK * Per; m < (FallK + 1) * Per; ++m)
+				{
+					const double U = (double)(m - FallK * Per) / Per;
+					if (U >= Uf) { break; }
+					if (Top > Cap[m] + 100.0)
+					{
+						const uint32 Byte = (uint32)FMath::Clamp(FMath::FloorToInt32(U * 256.0), 1, 255);
+						if (Byte / 256.0 < Uf) { RefitFalls[i] = (RefitFalls[i] & ~0xFFu) | Byte; Uf = Byte / 256.0; bLowered = true; }
+						break;
+					}
+				}
+				double Hi = FMath::Min(RefitFoot[i], Bot + LandWaterSteepest * (1.0 - Uf) * L / 8.0);
+				for (int32 m = FallK * Per; m < (FallK + 1) * Per; ++m)
+				{
+					const double U = (double)(m - FallK * Per) / Per;
+					if (U <= Uf) { continue; }
+					const double Wr = (U - Uf) / FMath::Max(1.0 - Uf, 1.0e-6);
+					Hi = FMath::Min(Hi, (Cap[m] - Bot * Wr) / (1.0 - Wr));
+				}
+				const double Foot = FMath::Clamp(Hi, Bot, Top);
+				bLowered |= Foot < RefitFoot[i];
+				RefitFoot[i] = FMath::Min(RefitFoot[i], Foot);
+			}
+			if (!bLowered) { for (int32 k = 0; k <= 8; ++k) { Fo[k] = Fit[i * 9 + k]; } return; }
 		}, EParallelForFlags::BackgroundPriority);
 		int32 NumMoved = 0;
 		for (int32 i = 0; i < NR; ++i)
 		{
-			Moved[i] = 0;
-			for (int32 k = 0; k <= 8; ++k) { if (Refit[i * 9 + k] != Fit[i * 9 + k]) { Moved[i] = 1; ++NumMoved; break; } }
+			Moved[i] = RefitFoot[i] != FallTop[i] || RefitFalls[i] != Falls[i] ? 1 : 0;
+			for (int32 k = 0; k <= 8 && !Moved[i]; ++k) { if (Refit[i * 9 + k] != Fit[i * 9 + k]) { Moved[i] = 1; } }
+			NumMoved += Moved[i];
 		}
 		Fit = MoveTemp(Refit);
+		FallTop = MoveTemp(RefitFoot);
+		Falls = MoveTemp(RefitFalls);
+		// (The falls moved, their records as they will now be kept.)
+		for (TPair<int32, FKeptFall>& Kf : KeptFalls)
+		{
+			if (!Moved[Kf.Key]) { continue; }
+			uint32 Fall = 0;
+			const uint64 Rec = RecordOf(Kf.Key, Fall);
+			if (Fall != 0) { Kf.Value.Rec = Rec; Kf.Value.Fall = Fall; }
+		}
 		M.RefitUnsettled = NumMoved;
 		if (NumMoved == 0) { break; }
 	}
