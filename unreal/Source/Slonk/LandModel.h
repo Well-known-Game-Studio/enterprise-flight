@@ -649,6 +649,9 @@ namespace SlonkLand
 	 *  that end and BeyondCm past it along its way, the two by how far to either side of its line run on it lies, so that
 	 *  line is no edge between them. */
 	SLONK_API double GorgeLean(double SignedCm, double OffCm, double BeyondCm);
+	/** How much wider or narrower a valley's floor is than its rule here (FLandModel::WaterAt reads its floors by it): 1, give or
+	 *  take about a sixth, wandering over a few kilometres. Dir a direction from the world's middle. */
+	SLONK_API double FloorWander(const FVector& Dir, double RadiusCm);
 	/** How far a river's flat floor reaches to a side of its middle, cm: its whole floodplain (eight widths and 200 m) where
 	 *  it runs gently (1 in 2000 and less) over soft rock near its base level, less of it as it steepens (none from 1 in 200:
 	 *  a V-shaped valley, its walls rising from its banks, 30 m or its width past them), as its rock is harder

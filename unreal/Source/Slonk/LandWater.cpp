@@ -2320,7 +2320,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 		FVector2D WallAway = FVector2D::ZeroVector;
 		// (The streams joining greater rivers here: each one's valley cut, its walls' rise and their way up.)
 		double TribCuts[MaxReaches], TribRises[MaxReaches]; FVector2D TribAways[MaxReaches]; int32 NumTrib = 0;
-		const double FloorWander = 1.0 + 0.12 * SlonkTerrain::Noise3(Dir * (RadiusCm / 2.5e5) + FVector(5.3, 8.1, 2.7)) + 0.06 * SlonkTerrain::Noise3(Dir * (RadiusCm / 7.0e4) + FVector(1.7, 3.9, 6.2));
+		const double FloorWander = SlonkLand::FloorWander(Dir, RadiusCm);
 		for (int32 r = 0; r < NumReaches; ++r)
 		{
 			const FReach& Rc = Reaches[r];
@@ -3470,7 +3470,7 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 			const int32 Up = M.UpOf(R), RR = M.DownOf(R);
 			// (Again where the river it joins, the reach above it or the one below moved: R's gorge is read toward RR's.)
 			if (!Moved[Slot[R]] && !(Up >= 0 && IsRiverCell(Up) && Moved[Slot[Up]]) && !(RR >= 0 && IsRiverCell(RR) && Slot[RR] >= 0 && Moved[Slot[RR]]) && Pass > 0) { return; }
-			struct FMainPt { FVector P, Chan; double Level, Plain, Bank, Wd; FVector2D Over; FVector Left; float Hard; double Hold, Follow, End; };
+			struct FMainPt { FVector P, Chan; double Level, Plain, Bank, Wd; FVector2D Over; FVector Left; float Hard; double Hold, Follow, Meander; FVector Out; };
 			TArray<FMainPt, TInlineAllocator<66>> Main;
 			auto Add = [&](int32 X, double T)
 			{
@@ -3490,8 +3490,10 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 				double Follow = 0.0;
 				const double Meander = M.RiverMeanderCm(X, T, Wx, Fx, Kfx ? Kfx->Fall : 0u, &Follow);
 				const FVector Left = LeftOf(X, T, Px);
+				// (At either end of its reach, its way on past it, as WaterAt runs its course on: from its first or last thirty-second.)
+				const FVector Out = T <= 0.0 ? (Px - M.RiverPoint(X, 1.0 / 32.0)).GetSafeNormal(1.0e-30) : T >= 1.0 ? (Px - M.RiverPoint(X, 31.0 / 32.0)).GetSafeNormal(1.0e-30) : FVector::ZeroVector;
 				Main.Add({ Px, (Px + Left * (Meander / M.RadiusCm)).GetSafeNormal(), FittedAt(X, T), LandValleyFloorCm(Wx, Fx, Hx, M.RiverRiseCm(X, T)), 0.3 * LandRiverDepthCm(Qx) + 30.0, Wx, Ov, Left, Hx,
-					(1.0 - Follow) * FMath::Abs(Meander), Follow, T <= 0.0 ? -1.0 : T >= 1.0 ? 1.0 : 0.0 });
+					(1.0 - Follow) * FMath::Abs(Meander), Follow, Meander, Out });
 			};
 			if (Up >= 0 && IsRiverCell(Up)) { for (int32 s = 0; s <= 32; ++s) { Add(Up, s / 32.0); } }
 			if (RR >= 0) { for (int32 s = 0; s <= 32; ++s) { Add(R, s / 32.0); } }
@@ -3507,22 +3509,37 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 			{
 				const FVector P = M.RiverPoint(C, (double)m / Np);
 				double Floor = TNumericLimits<double>::Max(), Nearest = TNumericLimits<double>::Max();
-				for (const FMainPt& Mp : Main) { Nearest = FMath::Min(Nearest, (P - Mp.P).Size() * M.RadiusCm - Mp.Plain); }
-				if (Nearest > 3.0e5) { break; }
-				// (Its floor and walls as WaterAt draws them there: in a gorge, where the land beside the river stands well over
-				// it, narrower and steeper, so a stream coming down its wall is not held at its level across the floor it would
-				// have.)
-				for (const FMainPt& Mp : Main)
+				// (How near each reach comes, its 33 points apart: past one's end only where that end is its nearest point.)
+				double Dn[2] = { TNumericLimits<double>::Max(), TNumericLimits<double>::Max() };
+				for (int32 q = 0; q < Main.Num(); ++q)
 				{
+					const double Dq = (P - Main[q].P).Size() * M.RadiusCm;
+					Dn[q / 33] = FMath::Min(Dn[q / 33], Dq);
+					Nearest = FMath::Min(Nearest, Dq - Main[q].Plain);
+				}
+				if (Nearest > 3.0e5) { break; }
+				// (Its floor and walls as WaterAt draws them there: wandering about the rule as WaterAt's do, and in a gorge, where
+				// the land beside the river stands well over it, narrower and steeper, so a stream coming down its wall is not held
+				// at its level across the floor it would have.)
+				const double Fw = SlonkLand::FloorWander(P, M.RadiusCm);
+				for (int32 q = 0; q < Main.Num(); ++q)
+				{
+					const FMainPt& Mp = Main[q];
 					// (The chord for the arc: the two differ by a part in a billion over a few kilometres.)
 					double D = (P - Mp.P).Size() * M.RadiusCm;
-					double Plain = Mp.Plain, Slope = LandValleySlope;
+					double Plain = Mp.Plain * Fw, Slope = LandValleySlope;
 					if (M.bGorges)
 					{
-						// (Past either end of its reach, the two sides' as WaterAt has them there: its way at an end, Left x P.)
-						const double Beyond = Mp.End != 0.0 ? FMath::Max(FVector::DotProduct(P - Mp.P, FVector::CrossProduct(Mp.Left, Mp.P)) * Mp.End, 0.0) * M.RadiusCm : 0.0;
-						const double Lean = SlonkLand::GorgeLean(FVector::DotProduct(P - Mp.Chan, Mp.Left), D, Beyond);
-						const double Gz = SlonkLand::GorgeShape(Mp.Plain, Mp.Wd, FMath::Lerp(Mp.Over.Y, Mp.Over.X, Lean), Mp.Hard, Plain, Slope, Mp.Hold);
+						// (Its side as WaterAt signs it, by its course with its channel's winding off it taken away; past either end of
+						// its reach the two sides' blended, as far as that end is its nearest point.)
+						double Beyond = 0.0;
+						if (!Mp.Out.IsZero())
+						{
+							Beyond = FMath::Max(FVector::DotProduct(P - Mp.P, Mp.Out), 0.0) * M.RadiusCm * (1.0 - FMath::SmoothStep(0.0, 0.15 * Dn[q / 33] + 2000.0, D - Dn[q / 33]));
+						}
+						const double Signed = (FVector::DotProduct(P - Mp.P, Mp.Left) >= 0.0 ? D : -D) - Mp.Meander;
+						const double Lean = SlonkLand::GorgeLean(Signed, D, Beyond);
+						const double Gz = SlonkLand::GorgeShape(Plain, Mp.Wd, FMath::Lerp(Mp.Over.Y, Mp.Over.X, Lean), Mp.Hard, Plain, Slope, Mp.Hold);
 						D = FMath::Lerp(D, (P - Mp.Chan).Size() * M.RadiusCm, Mp.Follow * Gz);
 					}
 					Floor = FMath::Min(Floor, Mp.Level + Mp.Bank - BankS + Slope * FMath::Max(D - Plain, 0.0));
@@ -4066,6 +4083,11 @@ double SlonkLand::PlainShare(float Hardness, double RiseCm)
 	const double Hard = FMath::Clamp((Hardness - 0.25) / 0.65, 0.0, 1.0);
 	const double Young = FMath::SmoothStep(4.0e4, 2.5e5, RiseCm);
 	return (1.0 - 0.7 * Hard) * (1.0 - 0.6 * Young);
+}
+
+double SlonkLand::FloorWander(const FVector& Dir, double RadiusCm)
+{
+	return 1.0 + 0.12 * SlonkTerrain::Noise3(Dir * (RadiusCm / 2.5e5) + FVector(5.3, 8.1, 2.7)) + 0.06 * SlonkTerrain::Noise3(Dir * (RadiusCm / 7.0e4) + FVector(1.7, 3.9, 6.2));
 }
 
 double SlonkLand::GorgeLean(double SignedCm, double OffCm, double BeyondCm)

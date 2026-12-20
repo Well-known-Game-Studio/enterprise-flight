@@ -1482,9 +1482,10 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 	auto FallAt = [&](int32 C) { const int32 R = M->DownOf(C); return R < 0 ? 0.0 : FMath::Max((double)M->Surface[C] - (double)M->Surface[R], 0.0) / FMath::Max(FMath::Acos(FMath::Clamp(FVector::DotProduct(M->RiverPoint(C, 0.0), M->RiverPoint(C, 1.0)), -1.0, 1.0)) * P.RadiusCm, 1.0); };
 	// (A great river's floor as WaterAt draws it about a run of its points (65 a reach; their cells, flows and floors Cs, Qs,
 	// Pls): in a gorge, about its channel where its walls follow its winding and wide enough to hold its channel about its
-	// cells' middles (FLandModel::RiverMeanderCm), its sides blended past its reaches' ends (SlonkLand::GorgeLean). Whether a
-	// point lies past it: past every point's floor, as the carve's refit reads it.)
-	struct FFloorRun { TArray<FVector> Chan, Left; TArray<double> Follow, Hold, OverL, OverR, End; TArray<float> Hard; };
+	// cells' middles (FLandModel::RiverMeanderCm), its sides blended past its reaches' ends as far as an end is a reach's
+	// nearest point (SlonkLand::GorgeLean), its floor wandering about its rule (SlonkLand::FloorWander). Whether a point lies
+	// past it: past every point's floor, as the carve's refit reads it.)
+	struct FFloorRun { TArray<FVector> Chan, Left, Out; TArray<double> Follow, Hold, OverL, OverR, Meander; TArray<float> Hard; };
 	auto MakeFloorRun = [&](const TArray<FVector>& Run, const TArray<int32>& Cs, const TArray<double>& Qs)
 	{
 		FFloorRun Fr;
@@ -1499,23 +1500,28 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 			const FVector Way = k % 65 == 64 ? Run[k] - Run[k - 1] : Run[k + 1] - Run[k];
 			const FVector Left = FVector::CrossProduct(Run[k], Way).GetSafeNormal(1.0e-30);
 			Fr.Chan.Add((Run[k] + Left * (Meander / P.RadiusCm)).GetSafeNormal()); Fr.Left.Add(Left);
-			Fr.Follow.Add(Follow); Fr.Hold.Add((1.0 - Follow) * FMath::Abs(Meander));
+			Fr.Follow.Add(Follow); Fr.Hold.Add((1.0 - Follow) * FMath::Abs(Meander)); Fr.Meander.Add(Meander);
 			Fr.OverL.Add(M->RiverGorgeOverCm(X, T, true)); Fr.OverR.Add(M->RiverGorgeOverCm(X, T, false)); Fr.Hard.Add(M->RiverHardness(X, T));
-			Fr.End.Add(k % 65 == 0 ? -1.0 : k % 65 == 64 ? 1.0 : 0.0);
+			Fr.Out.Add(k % 65 == 0 ? (Run[k] - Run[k + 2]).GetSafeNormal(1.0e-30) : k % 65 == 64 ? (Run[k] - Run[k - 2]).GetSafeNormal(1.0e-30) : FVector::ZeroVector);
 		}
 		return Fr;
 	};
 	auto PastFloor = [&](const TArray<FVector>& Run, const FFloorRun& Fr, const TArray<double>& Qs, const TArray<double>& Pls, const FVector& At)
 	{
+		TArray<double, TInlineAllocator<4>> Dn;
+		Dn.Init(TNumericLimits<double>::Max(), (Run.Num() + 64) / 65);
+		for (int32 k = 0; k < Run.Num(); ++k) { Dn[k / 65] = FMath::Min(Dn[k / 65], FMath::Acos(FMath::Clamp(FVector::DotProduct(At, Run[k]), -1.0, 1.0)) * P.RadiusCm); }
+		const double Fw = SlonkLand::FloorWander(At, P.RadiusCm);
 		for (int32 k = 0; k < Run.Num(); ++k)
 		{
 			const double D = FMath::Acos(FMath::Clamp(FVector::DotProduct(At, Run[k]), -1.0, 1.0)) * P.RadiusCm;
-			double PlainG = Pls[k], Sl = 0.0, Off = D;
+			double PlainG = Pls[k] * Fw, Sl = 0.0, Off = D;
 			if (M->bGorges)
 			{
-				const double Beyond = Fr.End[k] != 0.0 ? FMath::Max(FVector::DotProduct(At - Run[k], FVector::CrossProduct(Fr.Left[k], Run[k])) * Fr.End[k], 0.0) * P.RadiusCm : 0.0;
-				const double Lean = SlonkLand::GorgeLean(FVector::DotProduct(At - Fr.Chan[k], Fr.Left[k]), D, Beyond);
-				const double Gz = SlonkLand::GorgeShape(Pls[k], 300.0 * FMath::Sqrt(Qs[k]), FMath::Lerp(Fr.OverR[k], Fr.OverL[k], Lean), Fr.Hard[k], PlainG, Sl, Fr.Hold[k]);
+				const double Beyond = Fr.Out[k].IsZero() ? 0.0 : FMath::Max(FVector::DotProduct(At - Run[k], Fr.Out[k]), 0.0) * P.RadiusCm * (1.0 - FMath::SmoothStep(0.0, 0.15 * Dn[k / 65] + 2000.0, D - Dn[k / 65]));
+				const double Signed = (FVector::DotProduct(At - Run[k], Fr.Left[k]) >= 0.0 ? D : -D) - Fr.Meander[k];
+				const double Lean = SlonkLand::GorgeLean(Signed, D, Beyond);
+				const double Gz = SlonkLand::GorgeShape(Pls[k] * Fw, 300.0 * FMath::Sqrt(Qs[k]), FMath::Lerp(Fr.OverR[k], Fr.OverL[k], Lean), Fr.Hard[k], PlainG, Sl, Fr.Hold[k]);
 				Off = FMath::Lerp(D, FMath::Acos(FMath::Clamp(FVector::DotProduct(At, Fr.Chan[k]), -1.0, 1.0)) * P.RadiusCm, Fr.Follow[k] * Gz);
 			}
 			if (Off <= PlainG) { return false; }
