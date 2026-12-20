@@ -535,6 +535,16 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 	// over the first ridges' wavelength), "first=0.12" (the gullies' first), "widen=1.6 wideocts=3" (the coarsest ridges).)
 	const FMountainTune AtlasTuneWas = SlonkTerrain::GMountainTune;
 	ON_SCOPE_EXIT { SlonkTerrain::GMountainTune = AtlasTuneWas; };
+	// (Falls sheer or as ramps, floors by rock or by steepness alone, the land below a fall sheer or as steep as its rock
+	// stands, as world.txt asks: "sheer=0", "plains=0", "cliffs=0".)
+	const bool SheerWas = SlonkLand::GSheerFalls, PlainsWas = SlonkLand::GPlainsByRock, CliffsWas = SlonkLand::GFallCliffs;
+	ON_SCOPE_EXIT { SlonkLand::GSheerFalls = SheerWas; SlonkLand::GPlainsByRock = PlainsWas; SlonkLand::GFallCliffs = CliffsWas; };
+	{
+		FString V;
+		if (LabWorldSetting(WorldWords, TEXT("sheer"), V)) { SlonkLand::GSheerFalls = FCString::Atoi(*V) != 0; }
+		if (LabWorldSetting(WorldWords, TEXT("plains"), V)) { SlonkLand::GPlainsByRock = FCString::Atoi(*V) != 0; }
+		if (LabWorldSetting(WorldWords, TEXT("cliffs"), V)) { SlonkLand::GFallCliffs = FCString::Atoi(*V) != 0; }
+	}
 	{
 		FString V;
 		if (LabWorldSetting(WorldWords, TEXT("floor"), V)) { SlonkTerrain::GMountainTune.Floor = FCString::Atof(*V); }
@@ -557,6 +567,8 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 		if (LabWorldSetting(WorldWords, TEXT("beds"), V)) { Wear.bLakeBeds = FCString::Atoi(*V) != 0; }
 		if (LabWorldSetting(WorldWords, TEXT("start"), V)) { Wear.ChannelStart = FCString::Atof(*V); }
 		if (LabWorldSetting(WorldWords, TEXT("cut"), V)) { Wear.MaxCut = FCString::Atof(*V); }
+		if (LabWorldSetting(WorldWords, TEXT("gorges"), V)) { Wear.bGorges = FCString::Atoi(*V) != 0; }
+		if (LabWorldSetting(WorldWords, TEXT("pools"), V)) { Wear.bFallPools = FCString::Atoi(*V) != 0; }
 		UE_LOG(LogTemp, Display, TEXT("LAB wear: passes %d, rate %.4f, creep %.4f"), Wear.Passes, Wear.Rate, Wear.Creep);
 	}
 	SlonkLand::Erode(*M, P, Wear);
@@ -1179,7 +1191,7 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 							const double G0 = SlonkTerrain::SampleStructure(Dry, D, 0.0).HeightCm;
 							const FLandWater Lw = M->WaterAt(D, 2000.0, G0);
 							const double Drawn = SlonkTerrain::SampleStructure(Wet, D, 2000.0).HeightCm;
-							Row += FString::Printf(TEXT(" [%.2f,%.2f: %.0f>%.0f>%.0f b%.2f%s]"), Xk, Yk, G0, Lw.GroundCm, Drawn, Lw.Banks, Lw.bWater ? TEXT(" w") : TEXT(""));
+							Row += FString::Printf(TEXT(" [%.2f,%.2f: %.0f>%.0f>%.0f b%.2f%s s%.1f]"), Xk, Yk, G0, Lw.GroundCm, Drawn, Lw.Banks, Lw.bWater ? *FString::Printf(TEXT(" w%.0f"), Lw.LevelCm) : TEXT(""), FMath::Clamp(Lw.RiverS, -99.f, 99.f));
 						}
 						UE_LOG(LogTemp, Display, TEXT("LAB-PROBE %s:%s"), *W[w], *Row);
 					}
@@ -1207,9 +1219,78 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 						const int32 R = M->DownOf(C);
 						double BedCm = 0.0;
 						const double BedW = M->BedAt(Dc, BedCm);
-						UE_LOG(LogTemp, Display, TEXT("LAB-PROBE %d at %s -> %d at %s: %.0f m3/s, lake %.0f cm, level %.0f -> %.0f cm, land %.0f cm, bed %.2f at %.0f cm, bend %08x, mouth %d, up %d, mid %s"),
+						UE_LOG(LogTemp, Display, TEXT("LAB-PROBE %d at %s -> %d at %s: %.0f m3/s, lake %.0f cm, level %.0f -> %.0f cm, land %.0f cm, bed %.2f at %.0f cm, bend %08x, mouth %d, up %d, mid %s, gorge %.0f / %.0f m, rock %d"),
 							C, *Km(Dc), R, R >= 0 ? *Km(M->CellDir(R / (N * N), R % N, (R % (N * N)) / N)) : TEXT("-"), M->DischargeM3s(C), M->Lake[C], M->Surface[C], R >= 0 ? M->Surface[R] : 0.f,
-							M->Ground0[C] + M->Delta[C], BedW, BedCm, M->RiverBend(C), M->MouthIndex(C), M->UpOf(C), *Km(M->RiverPoint(C, 0.5)));
+							M->Ground0[C] + M->Delta[C], BedW, BedCm, M->RiverBend(C), M->MouthIndex(C), M->UpOf(C), *Km(M->RiverPoint(C, 0.5)),
+							M->RiverGorgeOverCm(C, 0.0, true) / 100.0, M->RiverGorgeOverCm(C, 0.0, false) / 100.0, M->Rock.IsValidIndex(C) ? (int32)M->Rock[C] : -1);
+						// (And across its reach halfway along, every 200 m out to 3 km, its right first (Wy is its left): the land without its
+						// water, and as drawn.)
+						{
+							const FVector Mid = M->RiverPoint(C, 0.5);
+							const FVector Wy = FVector::CrossProduct(Mid, M->RiverPoint(C, 0.51) - Mid).GetSafeNormal(1.0e-30);
+							const double Lv = M->RiverLevelAt(C, R, 0.5);
+							FString Row;
+							for (int32 k = -30; k <= 30; k += 2)
+							{
+								const FVector D = (Mid + Wy * (k * 1.0e4 / P.RadiusCm)).GetSafeNormal();
+								Row += FString::Printf(TEXT(" %.0f:%.0f/%.0f"), k * 0.1, (SlonkTerrain::SampleStructure(Dry, D, 0.0).HeightCm - Lv) / 100.0, (SlonkTerrain::SampleStructure(Wet, D, 0.0).HeightCm - Lv) / 100.0);
+							}
+							UE_LOG(LogTemp, Display, TEXT("LAB-PROBE   across %d halfway (km: dry/drawn m over its level %.0f m, right first):%s"), C, Lv / 100.0, *Row);
+						}
+					}
+				}
+				// (With "edge" after it: the land's fine tiles about it as the water test's check of floodplains' outer edges reads
+				// them, 31 x 31 points every 20 m: each one steeper than 0.65 with the tiles where the land without them is under
+				// 0.3 and the water's cap a fiftieth of itself and more, and the row and column through the steepest.)
+				if (W.Num() > 3 && W[3] == TEXT("edge"))
+				{
+					SlonkLand::FWaitForDetailTiles WaitTiles;
+					FPlanetTerrainParams WetB = Wet; WetB.bSmallValleys = false;
+					FPlanetTerrainParams WetT = WetB; WetT.bSmallValleys = true;
+					WetT.Detail = MakeShared<FLandDetailTiles, ESPMode::ThreadSafe>(WetT);
+					const FVector E1 = FVector::CrossProduct(FMath::Abs(Pl.Dir.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, Pl.Dir).GetSafeNormal(), E2 = FVector::CrossProduct(Pl.Dir, E1);
+					constexpr int32 Ng = 31;
+					TArray<double> Ht, Hb, Hd; TArray<FLandWater> Lw;
+					Ht.SetNum(Ng * Ng); Hb.SetNum(Ng * Ng); Hd.SetNum(Ng * Ng); Lw.SetNum(Ng * Ng);
+					for (int32 k = 0; k < Ng * Ng; ++k)
+					{
+						const FVector Dg = (Pl.Dir + (E1 * ((k % Ng - 15) * 2.0e3) + E2 * ((k / Ng - 15) * 2.0e3)) / P.RadiusCm).GetSafeNormal();
+						Ht[k] = SlonkTerrain::SampleStructure(WetT, Dg, 4.0e3).HeightCm;
+						Hb[k] = SlonkTerrain::SampleStructure(WetB, Dg, 4.0e3).HeightCm;
+						Hd[k] = SlonkTerrain::SampleStructure(Dry, Dg, 0.0).HeightCm;
+						Lw[k] = M->WaterAt(Dg, 0.0, Hd[k]);
+					}
+					int32 Kmax = -1, InCap = 0; double Smax = 0.0, CapMost = 0.0;
+					for (int32 j = 1; j < Ng - 1; ++j)
+					{
+						for (int32 i = 1; i < Ng - 1; ++i)
+						{
+							const int32 k = j * Ng + i;
+							const double St = FMath::Sqrt(FMath::Square(Ht[k + 1] - Ht[k - 1]) + FMath::Square(Ht[k + Ng] - Ht[k - Ng])) / 4.0e3;
+							const double Sb = FMath::Sqrt(FMath::Square(Hb[k + 1] - Hb[k - 1]) + FMath::Square(Hb[k + Ng] - Hb[k - Ng])) / 4.0e3;
+							if (Sb > 0.3 || Lw[k].ShoreW < 0.02f) { continue; }
+							++InCap; CapMost = FMath::Max(CapMost, St);
+							if (St <= 0.65) { continue; }
+							if (St > Smax) { Smax = St; Kmax = k; }
+							UE_LOG(LogTemp, Display, TEXT("LAB-EDGE %s steep at (%d, %d): tiles %.2f, without %.2f; cap %.2f, banks %.2f, s%.1f; tiles %.1f, without %.1f, dry %.1f, shore %.1f m"),
+								*W[0], i - 15, j - 15, St, Sb, Lw[k].ShoreW, Lw[k].Banks, FMath::Clamp(Lw[k].RiverS, -99.f, 99.f), Ht[k] / 100.0, Hb[k] / 100.0, Hd[k] / 100.0, Lw[k].ShoreCm / 100.0);
+						}
+					}
+					UE_LOG(LogTemp, Display, TEXT("LAB-EDGE %s: %d points under the cap on gentle land, the steepest %.2f; at the middle tiles %.1f, without %.1f, dry %.1f m, cap %.2f, banks %.2f"),
+						*W[0], InCap, CapMost, Ht[Ng * 15 + 15] / 100.0, Hb[Ng * 15 + 15] / 100.0, Hd[Ng * 15 + 15] / 100.0, Lw[Ng * 15 + 15].ShoreW, Lw[Ng * 15 + 15].Banks);
+					if (Kmax < 0 && InCap > 0) { Kmax = Ng * 15 + 15; }
+					if (Kmax >= 0)
+					{
+						for (const bool bRow : { true, false })
+						{
+							FString Row;
+							for (int32 q = 0; q < Ng; ++q)
+							{
+								const int32 k = bRow ? (Kmax / Ng) * Ng + q : q * Ng + Kmax % Ng;
+								Row += FString::Printf(TEXT(" [%d: %.1f/%.1f/%.1f c%.2f b%.2f s%.1f]"), q - 15, Ht[k] / 100.0, Hb[k] / 100.0, Hd[k] / 100.0, Lw[k].ShoreW, Lw[k].Banks, FMath::Clamp(Lw[k].RiverS, -99.f, 99.f));
+							}
+							UE_LOG(LogTemp, Display, TEXT("LAB-EDGE %s %s through the steepest (tiles/without/dry m, cap, banks, s):%s"), *W[0], bRow ? TEXT("row") : TEXT("column"), *Row);
+						}
 					}
 				}
 				Pl.Caption = FString::Printf(TEXT("asked for: %s"), *Ln);

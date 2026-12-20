@@ -317,6 +317,19 @@ namespace SlonkTerrain
 	SLONK_API extern FGullyTune GGullyTune;
 	/** The mountains' settings in force (FMountainTune). */
 	SLONK_API extern FMountainTune GMountainTune;
+	/** While one stands, the samples on this thread read these mountains' settings in place of GMountainTune's: a check
+	 *  comparing the land with them and without them, which must not change the land other threads draw meanwhile (the
+	 *  labs' worlds, and their checks aside, run together). */
+	struct SLONK_API FMountainTuneHere
+	{
+		explicit FMountainTuneHere(const FMountainTune& Tune);
+		~FMountainTuneHere();
+		FMountainTuneHere(const FMountainTuneHere&) = delete;
+		FMountainTuneHere& operator=(const FMountainTuneHere&) = delete;
+	private:
+		const FMountainTune* Was;
+		FMountainTune Mine;
+	};
 
 	/**
 	 * The field has two stages, the way Outerra layers fractal detail over its elevation model. The structure is

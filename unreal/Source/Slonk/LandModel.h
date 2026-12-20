@@ -103,8 +103,9 @@ struct FLandWater
 	float Salt = 0.f;
 	/** Where a river's valley cuts the land, on its walls: how high a wall there is to wear, cm (the less of its height
 	 *  over the valley's floor and how far under the land it cut, easing out at both: 0 on the floor, off the walls and in
-	 *  a lake), and the way up it, out from the rivers, as long as its slope (cm over cm; shorter where the ways out from
-	 *  two reaches, or from both sides of a bend's inside, meet). */
+	 *  a lake), and the way up it, out from the rivers, as long as a valley's slope (0.35 cm over cm, a gorge's steeper walls
+	 *  too: the gullies read its length as how far the ways up agree, shorter where the ways out from two reaches, or from
+	 *  both sides of a bend's inside, meet). */
 	float WallCm = 0.f;
 	FVector3f WallAway = FVector3f::ZeroVector;
 	/** For what grows by the water: how far it lies from the edge of the nearest river channel there is about it, cm (0 in
@@ -238,12 +239,29 @@ struct SLONK_API FLandModel
 	 *  course the cubic through the cells' middles. */
 	TArray<uint32> RiverBends;
 	static constexpr double BendMax[4] = { 0.15, 0.11, 0.09, 0.07 };
+	/** Beside each river record, in the same order (the carve makes them after the records): how far the land beside its
+	 *  reach stands over its water on each side, in 10 m steps (0..255; its left, looking down it, in bits 0-7, its right in
+	 *  8-15): out where its floodplain would end, at five places along it, the second least, or the land its course runs
+	 *  through, the middle of five, where that is more (none under the water). Read
+	 *  along a reach toward the next one's (RiverGorgeOverCm), so a river runs in a gorge (SlonkLand::GorgeShape) by its
+	 *  reach's side as a whole, not by each knoll beside it, nor where the land stands high only over part of it (a fall's
+	 *  scarp). Empty: none. */
+	TArray<uint16> RiverGorges;
 	/** WaterAt passes over a reach whose whole course lies further off than its valley reaches before it finds the nearest
 	 *  point of it (true), as it does after (false): the same water either way, for a test to compare on a model of its own. */
 	bool bSkipFarReaches = true;
+	/** Whether WaterAt draws a river's valley as a gorge where the land beside stands well over it, and the carve fits
+	 *  streams joining it so (SlonkLand::GorgeShape; not kept on the disk: Erode sets it from FErosionSettings::bGorges). */
+	bool bGorges = true;
+	/** Whether WaterAt digs a plunge pool at each fall's foot (not kept on the disk: Erode sets it from
+	 *  FErosionSettings::bFallPools). */
+	bool bFallPools = true;
 	/** The carve's last pass over the streams into greater rivers, fitted again under the floors as fitted (not kept on the
 	 *  disk: a model read back has 0s): how many passes it took, and how many streams the last still moved (0: settled). */
 	int32 RefitPasses = 0, RefitUnsettled = 0;
+	/** The wear's letting its lakes down (not kept on the disk): higher lakes a lower one's way out let out under their lips
+	 *  (over all its rounds), lower lakes held over that, and closed lakes over their lips opened and balanced again under them. */
+	int32 LakesLetOut = 0, LakesHeld = 0, ClosedOpened = 0, ClosedKept = 0;
 	/** After the wear (SlonkLand::CarveRivers): the river cells whose reach runs out into the sea, in cell order; each one's
 	 *  record, where it has a shape grown there (a delta its sediment built, or its channel run on across the land to the
 	 *  sea where its course ends short of it): where along its course its plain's apex is, and where its course meets the
@@ -286,6 +304,9 @@ struct SLONK_API FLandModel
 	 *  greater one, a lake or the sea), one a river cell in cell order: the same all down one river, so what draws it can
 	 *  tell one river from another where two meet. */
 	TArray<uint16> RiverStems;
+	/** Each river cell's height over its base level (the level of the water it at last runs out into: the sea's, or a
+	 *  closed lake's or lowest hollow's), in 50 m steps, in RiverRank order (UpdateWater; not kept). */
+	TArray<uint8> RiverRises;
 	/** After the wear (SlonkLand::LakeShores): where each lake's water stands on the land finer than its cells. The lake is
 	 *  flooded at its level over the land at ShoreSub x ShoreSub points a cell, from its own cells on into each cell its water
 	 *  reaches, as far as the land under its level is joined to its own water: so it fills the hollows and the arms of valleys
@@ -430,6 +451,9 @@ struct SLONK_API FLandModel
 	 *  back (bLevelLakes false), sets each lake at one level, a closed lake apart from an open one beside it (by LakeKind,
 	 *  which the disk does not keep: its levels are kept as they were set). */
 	void UpdateWater(bool bLevelLakes = true);
+	/** Remakes RiverRises from the river cells' levels as they stand (UpdateWater does; the carve, once it has lowered them,
+	 *  so the floors it fits streams to are those WaterAt draws). */
+	void UpdateRises();
 	/** Keeps the mouths' records and shapes only where each is a river cell's and each shape whole (letting all go where
 	 *  one is not), and marks the cells each shape lies over in WaterNear and MouthNearCell: UpdateWater does, and the carve
 	 *  once it has made them. */
@@ -469,9 +493,33 @@ struct SLONK_API FLandModel
 	/** A river cell's bend (RiverBends; 0: none), and how far a bend takes its course to its left at T, as a share of its
 	 *  reach (none within 15% of either end, fading in to 35%). */
 	uint32 RiverBend(int32 C) const;
+	/** How many straight pieces WaterAt reads a river cell's course in (CoursePieces): past either end of it, its way on is its
+	 *  first or last piece's. Final once the mouths are marked: the carve, before them, reads a mouth that will end in a shape
+	 *  of its own as one that will not (8 pieces unless it bends), though only past its upper end, as its lower is the sea's. */
+	int32 RiverCoursePieces(int32 C) const;
+	/** 32 pieces where a course bends or ends in its own mouth's shape, else 8. */
+	static int32 CoursePieces(uint32 Bend, bool bOwnShape) { return Bend != 0 || bOwnShape ? 32 : 8; }
 	static double BendOffset(uint32 Bend, double T);
 	/** A river cell's stem (RiverStems; 0 where it has none). */
 	uint16 RiverStem(int32 C) const;
+	/** How far the land beside a river cell's reach stands over its water at T along it, on its left or right, cm
+	 *  (RiverGorges): its own reach's, toward the one it runs into (where that is a river's), 0 where it has none. */
+	double RiverGorgeOverCm(int32 C, double T, bool bLeft) const;
+	/** How hard the rock is under a river cell's reach at T along it (FRockTraits::Hardness): its own cell's, toward the
+	 *  next river cell's; 0.5 without rock. */
+	float RiverHardness(int32 C, double T) const;
+	/** How high a river cell's reach runs over its base level at T along it, cm (RiverRises): its own cell's, toward the next
+	 *  river cell's; 0 off the rivers. */
+	double RiverRiseCm(int32 C, double T) const;
+	/**
+	 * How far a river's channel winds off its course at T along reach C, cm to its left (WaterAt's meanders: SlonkLand::
+	 * RiverMeanderCm, by how much of them it has there: its flatness, MeanderFlatness; none within ten widths of a reach's end
+	 * into a river it is not the main stem of, nor within a twentieth of its reach of a fall, fading in to three twentieths).
+	 * But for its mouth's shape and its estuary's funnel, which straighten it further: the carve reads it before it makes
+	 * them. WidthCm its width there, Fall its fall, FallWord its reach's fall (RiverFalls'; 0 none). And how far a gorge's
+	 * walls follow its channel there (OutFollow: 1 along its reach, 0 at its cells' middles, over ten widths).
+	 */
+	double RiverMeanderCm(int32 C, double T, double WidthCm, double Fall, uint32 FallWord, double* OutFollow = nullptr) const;
 	double RiverFallHalfT(int32 C) const;
 	/** A river cell's mouth record (MouthRecords; 0: none). */
 	uint32 MouthOf(int32 C) const;
@@ -547,6 +595,16 @@ struct FErosionSettings
 	 *  hills, rather than the field's bowl under it, whose hills a river crossing it would cut its floodplain through. */
 	bool bLakeBeds = false;
 	float BedFall = 2.f;
+	/** Whether a lake's way out notched down to its lip leaves a higher lake beside it standing (FLakeSillsWays::bHoldHigher). */
+	bool bHoldHigherLakes = false;
+	/** Whether a closed lake over its lip on the land finer than its cells is balanced again under that lip (its water where
+	 *  what flows in and what the air takes balance under it, a pan's crust no higher), and opened only where what flows in
+	 *  would still brim over it. */
+	bool bClosedUnderFineLips = true;
+	/** Whether rivers run in gorges where the land beside stands well over them (FLandModel::bGorges; the lab's switch). */
+	bool bGorges = true;
+	/** Whether falls have plunge pools at their feet (FLandModel::bFallPools; the lab's switch). */
+	bool bFallPools = true;
 
 	/** How a model of N cells on a face's edge is worn. From twice CellsFor on, twice as long and four times as hard in all,
 	 *  and deeper: rivers whose valleys the cells see drain their lakes by it and keep to them (over eight worlds, 12.6% of
@@ -560,9 +618,77 @@ struct FErosionSettings
 	}
 };
 
+/** How SlonkLand::LakeSills notches the lakes' ways out. */
+struct FLakeSillsWays
+{
+	/** A cell beside a higher lake, or under a higher lake's shallow water, notched no lower than that lake may stand: its
+	 *  level, or where it stands over its own lip, just under that. A lower lake whose way out must cross there comes down
+	 *  only so far, rather than letting the higher one out under its lip (or, through its spill, all of its water). */
+	bool bHoldHigher = false;
+};
+
+/** What SlonkLand::LakeSills did (the lab's): the higher lakes a lower one's way out was notched beside, under what they may
+ *  stand (let out under their own lips); and the lower lakes a notch was held over that for. And for each closed lake over
+ *  its lip, in OutClosed's order: its lip (cm). */
+struct FLakeSillsReport
+{
+	int32 LetOut = 0, Held = 0;
+	TArray<float> ClosedLipCm;
+};
+
 namespace SlonkLand
 {
 	SLONK_API const FRockTraits& Traits(ERock R);
+	/**
+	 * A river's valley where the land beside it stands well over its water: a gorge, where it has cut down through high land
+	 * and had no room to lay a floodplain. As the land stands over its level (OverCm) from a tenth of its floodplain's width
+	 * (eight widths and 200 m, WidthCm its width) to two fifths of it, its flat floor narrows from PlainCm (its half-width
+	 * where the land beside is low) to its banks and half its width again (15 m at the least, more as its walls are steeper,
+	 * so they rise from its banks), and its walls steepen from a valley's
+	 * (1 in 0.35) to as steep as its rock stands in a gorge (Hardness, FRockTraits: 1 in 0.45 for shale to 0.85 for granite).
+	 * Returns how much of a gorge it is (0..1), its floor's half-width there and its walls' slope. HoldCm: how much further its
+	 * floor must reach in a gorge (where its channel winds off its course and its walls do not follow it).
+	 */
+	SLONK_API double GorgeShape(double PlainCm, double WidthCm, double OverCm, float Hardness, double& OutPlainCm, double& OutSlope, double HoldCm = 0.0);
+	/** How much of a reach's left side's gorge a place has against its right's (RiverGorges: 1 all the left's): beside its
+	 *  course, the side it lies on, by SignedCm (from its channel, 0 and more its left); past either end of it, OffCm from
+	 *  that end and BeyondCm past it along its way, the two by how far to either side of its line run on it lies, so that
+	 *  line is no edge between them. */
+	SLONK_API double GorgeLean(double SignedCm, double OffCm, double BeyondCm);
+	/** How much wider or narrower a valley's floor is than its rule here (FLandModel::WaterAt reads its floors by it): 1, give or
+	 *  take about a sixth, wandering over a few kilometres. Dir a direction from the world's middle. */
+	SLONK_API double FloorWander(const FVector& Dir, double RadiusCm);
+	/** How far a river's flat floor reaches to a side of its middle, cm: its whole floodplain (eight widths and 200 m) where
+	 *  it runs gently (1 in 2000 and less) over soft rock near its base level, less of it as it steepens (none from 1 in 200:
+	 *  a V-shaped valley, its walls rising from its banks, 30 m or its width past them), as its rock is harder
+	 *  (granite's leaving three tenths of it) and as it runs higher over its base level (RiseCm, FLandModel::RiverRiseCm: a
+	 *  young river still cutting down, from 400 m, keeping two fifths of it from 2.5 km): a floodplain is what a river has
+	 *  had the time and the soft ground to widen, not what every river has. (Where the land beside stands well over it,
+	 *  still narrower: GorgeShape.) */
+	SLONK_API double ValleyFloorCm(double WidthCm, double Fall, float Hardness, double RiseCm);
+	/** How much of a gently running river's floodplain its rock and its age leave it (ValleyFloorCm), and so how widely it
+	 *  winds (WaterAt's meanders): 1 on soft rock near its base level, three tenths on granite, two fifths 2.5 km and more
+	 *  over its base; 1 with GPlainsByRock off. */
+	SLONK_API double PlainShare(float Hardness, double RiseCm);
+	/** How much of its full meanders a river has where it falls Fall (1 in 5000 and less: all; none from 1 in 500), its rock
+	 *  is as hard as Hardness and it runs RiseCm over its base level (PlainShare). */
+	SLONK_API double MeanderFlatness(double Fall, float Hardness, double RiseCm);
+	/** WaterAt's meanders at a point OnCourse of a river's course (a direction from the world's middle), cm to its left: a
+	 *  wander about its curve of up to two widths and two fifths, eleven widths long, on a longer swing of up to three widths,
+	 *  forty widths long, WidthCm its width, each times Share (MeanderFlatness and its fades). */
+	SLONK_API double RiverMeanderCm(const FVector& OnCourse, double RadiusCm, double WidthCm, double Share);
+	/** Whether a fall 10 m and more high drops over a face a quarter as long as it is high (8 m at the least, and never
+	 *  longer than its river's width), rather than over its river's width: a sheer fall, not a ramp. The labs' switch
+	 *  ("sheer=0"); on by default. */
+	SLONK_API extern bool GSheerFalls;
+	/** Whether a river's floor narrows on hard rock and high over its base level (ValleyFloorCm), as well as as it steepens;
+	 *  the labs' switch ("plains=0": by its steepness alone, as it was). On by default. */
+	SLONK_API extern bool GPlainsByRock;
+	/** Whether the land left standing beside a river below a fall comes down to its water no steeper than its rock stands,
+	 *  rather than sheer; the labs' switch ("cliffs=1"). Off by default: the notch it cuts back into a scarp has a head
+	 *  standing across the valley as a wall the land has not (walls beside falls 0.10% -> 1.35% of places over four worlds,
+	 *  the worst 9 -> 216 m), where the slot as wide as the river below a fall is a gorge's own shape. */
+	SLONK_API extern bool GFallCliffs;
 	SLONK_API const TCHAR* CrustName(ECrust C);
 	/** A world's crust by its kind (and a moon's by its moon's kind), as APlanetBody::MakeTerrainParams gives it. */
 	SLONK_API ECrust CrustFor(EPlanetArchetype Archetype, EMoonKind MoonKind);
@@ -636,9 +762,11 @@ namespace SlonkLand
 	 * notched down to it in InOutNotchM (m, per cell: the ground the water's flood reads, lowered there). Returns how many
 	 * lakes stand over their lips, and in OutClosed the cells of the closed ones that do (LakeKind). A cell a higher lake
 	 * spills to is notched only where bThroughSpills, as that lake then runs out lower too, or drains. (Erode floods the land
-	 * again with the notches, and again, until none does.) The points read are kept in Points.
+	 * again with the notches, and again, until none does.) The points read are kept in Points. Ways: how (FLakeSillsWays; none:
+	 * as it always has); Report: what it did (the lab's).
 	 */
-	SLONK_API int32 LakeSills(const FLandModel& M, const FPlanetTerrainParams& P, TArray<float>& InOutNotchM, FLandShorePoints& Points, TArray<int32>* OutClosed = nullptr, bool bThroughSpills = false);
+	SLONK_API int32 LakeSills(const FLandModel& M, const FPlanetTerrainParams& P, TArray<float>& InOutNotchM, FLandShorePoints& Points, TArray<int32>* OutClosed = nullptr, bool bThroughSpills = false,
+		const FLakeSillsWays* Ways = nullptr, FLakeSillsReport* Report = nullptr);
 	/** Each lake's shore on the land finer than its cells (FLandModel::ShoreMasks): its water flooded at its level over its
 	 *  shore's points from its own cells, as far as the land under it is joined, and no further than its lip. Erode does this
 	 *  after letting its lakes down; the points already read are taken from Points. */

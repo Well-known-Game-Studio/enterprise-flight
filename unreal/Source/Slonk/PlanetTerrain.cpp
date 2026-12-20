@@ -534,6 +534,10 @@ namespace SlonkTerrain
 {
 	FGullyTune GGullyTune;
 	FMountainTune GMountainTune;
+	/** The mountains' settings this thread's samples read in place of GMountainTune's (FMountainTuneHere): none. */
+	static thread_local const FMountainTune* GMountainTuneHere = nullptr;
+	FMountainTuneHere::FMountainTuneHere(const FMountainTune& Tune) : Was(GMountainTuneHere), Mine(Tune) { GMountainTuneHere = &Mine; }
+	FMountainTuneHere::~FMountainTuneHere() { GMountainTuneHere = Was; }
 
 	/** Whether the ranges are worn into gullies (FMountainTune), for comparing: set before a world is drawn (the chunks
 	 *  made already keep theirs). */
@@ -737,7 +741,7 @@ namespace SlonkTerrain
 		// what the land model and its rivers are fitted to, with that land's slope across the ground, for the gullies that take
 		// the finer ridges' place once the rivers' valleys are cut (below). Read with every ridge, as the model's copies
 		// were, the rivers were cut through ridges nobody sees, and lakes stood behind them.)
-		const FMountainTune& MTn = GMountainTune;
+		const FMountainTune& MTn = GMountainTuneHere ? *GMountainTuneHere : GMountainTune;
 		const double RangeRidgeCm = Lambda0 / 40.0;
 		const bool bGullies = MTn.bFilter && MTn.Octaves > 0 && GMountainGullies != 0;
 		const double MtnFloorCm = FMath::Max(MinWavelengthCm, MTn.Floor * RangeRidgeCm);
@@ -1241,8 +1245,12 @@ namespace SlonkTerrain
 			Out.Held = (float)FMath::Max(FMath::Max((double)LandWater.Banks, (double)LandWater.ShoreW), SmoothStep(0.0, 0.05, (double)LandWater.Lake));
 			Out.Salt = LandWater.Salt;
 			// (In a valley of the model's rivers, or a lake's, the field's own canyon river gives way: its water stands a fixed
-			// height over a bed the model has reshaped, and would float over the fill.)
-			if (LandWater.Banks > 0.01f || LandWater.Lake > (float)FLandModel::LakeEdge || FMath::Abs(HeightCm - Before) > 50.0) { River = 0.0; }
+			// height over a bed the model has reshaped, and would float over the fill. Over the model's first say there (a river's
+			// banks' weight to three tenths, a lake's outer half to its edge, the land moved half a metre to two), so its water
+			// comes down onto its bed as it narrows, not ending in a wall as high as it is deep.)
+			const double Give = FMath::Max3(SmoothStep(0.0, 0.3, (double)LandWater.Banks), SmoothStep(0.5 * FLandModel::LakeEdge, (double)FLandModel::LakeEdge, (double)LandWater.Lake),
+				SmoothStep(50.0, 200.0, FMath::Abs(HeightCm - Before)));
+			River *= 1.0 - Give;
 			// ---- the valleys' walls: where a river's valley cuts into a range, its walls (the valley's planes, which leave
 			// little of the gullies laid before it) worn by gullies of their own running down to the rivers, by the same
 			// filter: steered by the way up the walls out from the rivers (WaterAt's, easing round a bend's inside and fading
@@ -1547,8 +1555,9 @@ namespace SlonkTerrain
 		}
 		Out.Ice = (float)FMath::Clamp(FMath::Max(Polar, Snow) * (P.bLava ? 0.0 : 1.0), 0.0, 1.0);
 		Out.Rock = (float)(FMath::Clamp(FMath::Max(MtnMask * Mtn * 2.5 + Wall + CraterShade * 0.5, CapTop * 0.6), 0.0, 1.0) * (1.0 - Laid));
-		// (Nothing grows on a salt crust.)
-		Out.Wet = (float)(Wet * (1.0 - FMath::Clamp((double)Out.Salt, 0.0, 1.0)));
+		// (Nothing grows on a salt crust: less as it thickens, and none where it is whole (99 parts in 100 and more), as its
+		// edge fades in.)
+		Out.Wet = (float)(Wet * (1.0 - FMath::Clamp((double)Out.Salt / 0.99, 0.0, 1.0)));
 		Out.Canyon = (float)(FMath::Clamp(Carve, 0.0, 1.0) * (1.0 - Laid));
 		Out.Laid = (float)Laid;
 		Out.Wall = (float)(FMath::Clamp(Wall, 0.0, 1.0) * (1.0 - Laid));
