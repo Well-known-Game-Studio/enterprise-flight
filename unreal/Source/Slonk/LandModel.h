@@ -639,6 +639,9 @@ struct FLakeSillsReport
 namespace SlonkLand
 {
 	SLONK_API const FRockTraits& Traits(ERock R);
+	/** The steepest a valley's side is eased to where the hills stand over its river (rise over run): a gorge's are steeper
+	 *  (GorgeShape). */
+	constexpr double ValleySlope = 0.35;
 	/**
 	 * A river's valley where the land beside it stands well over its water: a gorge, where it has cut down through high land
 	 * and had no room to lay a floodplain. As the land stands over its level (OverCm) from a tenth of its floodplain's width
@@ -649,9 +652,6 @@ namespace SlonkLand
 	 * Returns how much of a gorge it is (0..1), its floor's half-width there and its walls' slope. HoldCm: how much further its
 	 * floor must reach in a gorge (where its channel winds off its course and its walls do not follow it).
 	 */
-	/** The steepest a valley's side is eased to where the hills stand over its river (rise over run): a gorge's are steeper
-	 *  (GorgeShape). */
-	constexpr double ValleySlope = 0.35;
 	SLONK_API double GorgeShape(double PlainCm, double WidthCm, double OverCm, float Hardness, double& OutPlainCm, double& OutSlope, double HoldCm = 0.0);
 	/** How much of a reach's left side's gorge a place has against its right's (RiverGorges: 1 all the left's): beside its
 	 *  course, the side it lies on, by SignedCm (from its channel, 0 and more its left); past either end of it, OffCm from

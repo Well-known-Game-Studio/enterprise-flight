@@ -54,6 +54,9 @@ namespace
 	/** A river's fall over a scarp: where the land along its course drops 10 m and more, and 1 in 7 and more, between two
 	 *  stations of the carve. */
 	constexpr double LandFallMinCm = 1000.0, LandFallSlope = 0.15;
+	/** The steepest a fall's ramp on down the rest of its piece runs (with the disk's steps allowed for, under the water's
+	 *  LandWaterSteepest), where it runs over more than LandFallRampShortT of its reach: a shorter one, under the water's. */
+	constexpr double LandFallRampSteepest = 0.45, LandFallRampShortT = 1.0 / 64.0;
 	/** A fall's bit for one over a lake's lip (RiverFalls). */
 	constexpr uint32 LandFallLipBit = 1u << 11;
 
@@ -3288,7 +3291,7 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 				const double Uf = UfOf(At, Fk), RampT = (1.0 - Uf) / 8.0 - 2.0 * HalfT;
 				const double Gentle = G[Fk] - G[Fk + 1] - Smax * (1.0 - Uf) * L / 8.0;
 				const double Deep = FMath::Clamp(Gentle, HMin, G[Fk] - G[Fk + 1]);
-				auto RampOk = [&](double H) { return RampT <= 1.0 / 64.0 || G[Fk] - H - G[Fk + 1] <= 0.45 * (1.0 - Uf) * L / 8.0; };
+				auto RampOk = [&](double H) { return RampT <= LandFallRampShortT || G[Fk] - H - G[Fk + 1] <= LandFallRampSteepest * (1.0 - Uf) * L / 8.0; };
 				if (Deep > HMin + 100.0 && RampOk(Deep) && FallFits(G, Fk, At, Deep, bLip)) { return Deep; }
 				return RampOk(HMin) && FallFits(G, Fk, At, HMin, bLip) ? HMin : -1.0;
 			};
@@ -3458,6 +3461,9 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 		}, EParallelForFlags::BackgroundPriority);
 	};
 	FitGorges(true);
+	// (How the refit's falls fared, every pass: deepened, moved back to the floor's edge, not moved for want of room, and their
+	// reaches left as they were for want of room.)
+	FThreadSafeCounter FallsDeepened, FallsMoved, FallsUnmoved, FallsAsTheyWere;
 	for (int32 Pass = 0; Pass < 8; ++Pass)
 	{
 		M.RefitPasses = Pass + 1;
@@ -3615,7 +3621,7 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 					if (FVector::DotProduct(M.RiverPoint(C, 1.0) - FallD, Way) * M.RadiusCm < Room) { return false; }
 					return bLip || FVector::DotProduct(FallD - M.RiverPoint(C, 0.0), Way) * M.RadiusCm >= Room;
 				};
-				auto AsItWas = [&]() { for (int32 k = 0; k <= 8; ++k) { Fo[k] = Fit[i * 9 + k]; } RefitFalls[i] = Falls[i]; RefitFoot[i] = FallTop[i]; };
+				auto AsItWas = [&]() { for (int32 k = 0; k <= 8; ++k) { Fo[k] = Fit[i * 9 + k]; } RefitFalls[i] = Falls[i]; RefitFoot[i] = FallTop[i]; FallsAsTheyWere.Increment(); };
 				double Uf = (RefitFalls[i] & 0xFF) / 256.0;
 				for (int32 m = FallK * Per; m < (FallK + 1) * Per; ++m)
 				{
@@ -3624,12 +3630,14 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 					if (Top > Cap[m] + 100.0)
 					{
 						const uint32 Byte = (uint32)FMath::Clamp(FMath::FloorToInt32(U * 256.0), 1, 255);
-						if (Byte / 256.0 < Uf && RoomFor(Byte / 256.0, RefitFoot[i])) { RefitFalls[i] = (RefitFalls[i] & ~0xFFu) | Byte; Uf = Byte / 256.0; bLowered = true; }
+						if (Byte / 256.0 >= Uf) { break; }
+						if (RoomFor(Byte / 256.0, RefitFoot[i])) { RefitFalls[i] = (RefitFalls[i] & ~0xFFu) | Byte; Uf = Byte / 256.0; bLowered = true; FallsMoved.Increment(); }
+						else { FallsUnmoved.Increment(); }
 						break;
 					}
 				}
 				const double RampT = (1.0 - Uf) / 8.0 - 2.0 * HalfT;
-				const double RampHi = RampT <= 1.0 / 64.0 ? Top : Bot + 0.45 * (1.0 - Uf) * L / 8.0;
+				const double RampHi = Bot + (RampT <= LandFallRampShortT ? LandWaterSteepest : LandFallRampSteepest) * (1.0 - Uf) * L / 8.0;
 				double Hi = FMath::Min(RefitFoot[i], RampHi);
 				for (int32 m = FallK * Per; m < (FallK + 1) * Per; ++m)
 				{
@@ -3644,9 +3652,11 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 					if (!RoomFor(Uf, Top)) { AsItWas(); return; }
 					double FootLo = Foot, FootHi = Top;
 					for (int32 b = 0; b < 16; ++b) { const double Half = 0.5 * (FootLo + FootHi); (RoomFor(Uf, Half) ? FootHi : FootLo) = Half; }
-					if (FootHi > RampHi + 1.0) { AsItWas(); return; }
-					Foot = FootHi;
+					// (Never higher than the fit left it: its ramp would stand over the land the fit kept it under.)
+					if (FootHi > RampHi + 1.0 || FootHi > RefitFoot[i] + 1.0) { AsItWas(); return; }
+					Foot = FMath::Min(FootHi, RefitFoot[i]);
 				}
+				if (Foot < RefitFoot[i]) { FallsDeepened.Increment(); }
 				bLowered |= Foot != RefitFoot[i];
 				RefitFoot[i] = Foot;
 			}
@@ -3674,6 +3684,8 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 		if (NumMoved == 0) { break; }
 	}
 	if (M.RefitUnsettled > 0) { UE_LOG(LogTemp, Warning, TEXT("Land: the streams into greater rivers not settled under their floors after %d passes (%d still moved)"), M.RefitPasses, M.RefitUnsettled); }
+	UE_LOG(LogTemp, Display, TEXT("Land: the refit's falls: %d times deepened, %d moved back to a floor's edge, %d not moved and %d reaches left as they were for want of room"),
+		FallsDeepened.GetValue(), FallsMoved.GetValue(), FallsUnmoved.GetValue(), FallsAsTheyWere.GetValue());
 	TArray<uint64> Records;
 	Records.SetNumZeroed(NR);
 	for (int32 i = 0; i < NR; ++i)

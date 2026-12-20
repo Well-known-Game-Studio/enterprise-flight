@@ -1757,8 +1757,8 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 				((Fl & (1u << 11)) ? Lips : Scarps) += 1;
 				// (Past it, its floodplain's edges too: the looser reading, as the carve holds each fall to its course's alone. And
 				// where it stands at the valley of a greater river it joins (that valley as WaterAt draws it coming under the land
-				// before it within the same 32nd past it), that valley, its floor and its sides, which the carve fits a stream's
-				// fall's foot under, read on down its course to the join: a hanging valley's fall is no higher than the valley it hangs over is
+				// before it within the rest of its piece, over which the carve's refit brings its foot down under that valley), that
+				// valley, its floor and its sides, read on down its course to the join: a hanging valley's fall is no higher than the valley it hangs over is
 				// deep, which is the greater river's carve, not its own, and its foot may lie in the plunge gorge it leaves cut
 				// below it as it wears back, its piece's straight ramp from there coming down under that valley's side to its floor.
 				// A fall away from such a valley is read against its own land alone.)
@@ -1771,13 +1771,15 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 				if (bInto)
 				{
 					Mr = MainRunAt(R); MrFloor = MakeFloorRun(Mr.P, Mr.Cell, Mr.Q);
-					for (int32 k = 0; Tf + k / 256.0 <= 1.0; k += k < 8 ? 1 : 4)
+					const double PieceEnd = (Fk + 1) / 8.0;
+					for (int32 k = 0; Tf + k / 256.0 < 1.0; k += Tf + k / 256.0 < PieceEnd ? 1 : 4)
 					{
-						ToJoin = FMath::Min(ToJoin, ValleyGroundAt(Mr, MrFloor, M->RiverPoint(C, Tf + k / 256.0)));
-						if (k == 8) { AtFall = ToJoin; }
+						const double T = Tf + k / 256.0;
+						ToJoin = FMath::Min(ToJoin, ValleyGroundAt(Mr, MrFloor, M->RiverPoint(C, T)));
+						if (T <= PieceEnd) { AtFall = ToJoin; }
 					}
-					// (Its reach ending within that 32nd: all of it.)
-					if (AtFall == TNumericLimits<double>::Max()) { AtFall = ToJoin; }
+					ToJoin = FMath::Min(ToJoin, ValleyGroundAt(Mr, MrFloor, M->RiverPoint(C, 1.0)));
+					if (PieceEnd >= 1.0) { AtFall = ToJoin; }
 				}
 				for (int32 k = 0; k <= 16; ++k)
 				{
