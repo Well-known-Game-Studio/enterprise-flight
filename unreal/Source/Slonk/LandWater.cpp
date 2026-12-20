@@ -37,7 +37,7 @@ namespace
 	/** The steepest a river's water runs (rise over run): steeper, it falls (RiverFalls). */
 	constexpr double LandWaterSteepest = 0.49;
 	/** The steepest a valley's side is eased to where the hills stand over its river (rise over run). */
-	constexpr double LandValleySlope = 0.35;
+	constexpr double LandValleySlope = SlonkLand::ValleySlope;
 	/** How far from its course a river's valley reaches, in cells (FLandModel::ValleyCellCm's): whole to the first, faded out
 	 *  by the second. */
 	constexpr double LandValleyFull = 0.3, LandValleyEnd = 0.45;
@@ -3068,8 +3068,8 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 		{
 			const FVector P = M.RiverPoint(C, (double)j / n);
 			double Floor = TNumericLimits<double>::Max(), Nearest = TNumericLimits<double>::Max();
-			// (Its floor wandering about its rule as WaterAt's does: the falls are found from this land, and the refit leaves a
-			// reach with one as it is.)
+			// (Its floor wandering about its rule as WaterAt's does: the falls are found from this land, and the refit keeps
+			// each where it is unless it stands out on the floor, only bringing its foot and what is past it down.)
 			const double Fw = SlonkLand::FloorWander(P, M.RadiusCm);
 			for (const FMainPt& Mp : Main)
 			{
@@ -3581,12 +3581,41 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 			// (None steeper than the most below the knots it keeps, past its fall's own piece, which falls.)
 			for (int32 k = FMath::Max3(HoldKk + 1, FallK >= 0 ? FallK + 2 : 0, 1); k <= 7; ++k) { Fo[k] = FMath::Min(FMath::Max(Fo[k], Fo[k - 1] - Smax * L / 8.0), Fit[i * 9 + k]); }
 			// (Its fall's foot: the rest of its piece, ramping from there to the piece's lower knot, under the floor too, and no
-			// steeper than water runs: the fall the taller. Not over its top, nor under its piece's lower knot. And a fall the
-			// narrower floor read before set out on the floor, its top standing a metre and more over it before it there, back
-			// up its piece to where it first would, as high as it was.)
+			// steeper than the fit lets a fall's ramp run (FallHeight's): the fall the taller. Not over its top, nor under its
+			// piece's lower knot. And a fall the narrower floor read before set out on the floor, its top standing a metre and
+			// more over it before it there, back up its piece to where it first would, as high as it was. Each with the room
+			// the fit leaves a fall (FallFits): the valley beside it back to the river's floor within its reach, over twice its
+			// floodplain or five times its drop, a tenth to spare, past it and, over a scarp, before it; the fall only as tall
+			// as that lets, and where its ramp then would run too steep, this reach as it was.)
 			if (FallK > HoldKk)
 			{
 				const double Top = Fo[FallK], Bot = Fo[FallK + 1];
+				const bool bLip = (RefitFalls[i] & LandFallLipBit) != 0;
+				const double HalfT = M.RiverFallHalfT(C);
+				const double Plain2 = 2.0 * LandFloodplainCm(LandRiverWidthCm(M.DischargeM3s(C)));
+				const double Slack = 2.0 * (Fo[0] - Fo[8]) / 255.0 + 100.0;
+				auto RoomFor = [&](double UfX, double FootX)
+				{
+					const double H = Top - FootX;
+					double W = FMath::Max(HalfT * 8.0, 1.0e-4);
+					if (H + (Top - Bot) / 255.0 < LandFallMinCm) { W = FMath::Max(W, H / 0.3 * 0.5 * 8.0 / L); }
+					auto LevelAt = [&](double T)
+					{
+						const double X = FMath::Clamp(T, 0.0, 1.0) * 8.0;
+						const int32 I = FMath::Min(FMath::FloorToInt32(X), 7);
+						const double U = X - I;
+						if (I != FallK) { return FMath::Lerp(Fo[I], Fo[I + 1], U); }
+						const double Ramp = FMath::Lerp(FootX, Bot, FMath::Clamp((U - UfX) / FMath::Max(1.0 - UfX, 1.0e-6), 0.0, 1.0));
+						return FMath::Lerp(Top, Ramp, FMath::SmoothStep(FMath::Max(UfX - 2.0 * W, 0.0), UfX, U));
+					};
+					const double Tf = (FallK + UfX) / 8.0, Hw = 2.0 * HalfT;
+					const double Room = 1.1 * FMath::Max(Plain2, 5.0 * (LevelAt(Tf - Hw) - LevelAt(Tf + Hw) + Slack));
+					const FVector FallD = M.RiverPoint(C, Tf);
+					const FVector Way = (M.RiverPoint(C, FMath::Min(Tf + 1.0e-3, 1.0)) - M.RiverPoint(C, FMath::Max(Tf - 1.0e-3, 0.0))).GetSafeNormal(1.0e-30);
+					if (FVector::DotProduct(M.RiverPoint(C, 1.0) - FallD, Way) * M.RadiusCm < Room) { return false; }
+					return bLip || FVector::DotProduct(FallD - M.RiverPoint(C, 0.0), Way) * M.RadiusCm >= Room;
+				};
+				auto AsItWas = [&]() { for (int32 k = 0; k <= 8; ++k) { Fo[k] = Fit[i * 9 + k]; } RefitFalls[i] = Falls[i]; RefitFoot[i] = FallTop[i]; };
 				double Uf = (RefitFalls[i] & 0xFF) / 256.0;
 				for (int32 m = FallK * Per; m < (FallK + 1) * Per; ++m)
 				{
@@ -3595,11 +3624,13 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 					if (Top > Cap[m] + 100.0)
 					{
 						const uint32 Byte = (uint32)FMath::Clamp(FMath::FloorToInt32(U * 256.0), 1, 255);
-						if (Byte / 256.0 < Uf) { RefitFalls[i] = (RefitFalls[i] & ~0xFFu) | Byte; Uf = Byte / 256.0; bLowered = true; }
+						if (Byte / 256.0 < Uf && RoomFor(Byte / 256.0, RefitFoot[i])) { RefitFalls[i] = (RefitFalls[i] & ~0xFFu) | Byte; Uf = Byte / 256.0; bLowered = true; }
 						break;
 					}
 				}
-				double Hi = FMath::Min(RefitFoot[i], Bot + LandWaterSteepest * (1.0 - Uf) * L / 8.0);
+				const double RampT = (1.0 - Uf) / 8.0 - 2.0 * HalfT;
+				const double RampHi = RampT <= 1.0 / 64.0 ? Top : Bot + 0.45 * (1.0 - Uf) * L / 8.0;
+				double Hi = FMath::Min(RefitFoot[i], RampHi);
 				for (int32 m = FallK * Per; m < (FallK + 1) * Per; ++m)
 				{
 					const double U = (double)(m - FallK * Per) / Per;
@@ -3607,9 +3638,17 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 					const double Wr = (U - Uf) / FMath::Max(1.0 - Uf, 1.0e-6);
 					Hi = FMath::Min(Hi, (Cap[m] - Bot * Wr) / (1.0 - Wr));
 				}
-				const double Foot = FMath::Clamp(Hi, Bot, Top);
-				bLowered |= Foot < RefitFoot[i];
-				RefitFoot[i] = FMath::Min(RefitFoot[i], Foot);
+				double Foot = FMath::Clamp(Hi, Bot, Top);
+				if ((bLowered || Foot != RefitFoot[i]) && !RoomFor(Uf, Foot))
+				{
+					if (!RoomFor(Uf, Top)) { AsItWas(); return; }
+					double FootLo = Foot, FootHi = Top;
+					for (int32 b = 0; b < 16; ++b) { const double Half = 0.5 * (FootLo + FootHi); (RoomFor(Uf, Half) ? FootHi : FootLo) = Half; }
+					if (FootHi > RampHi + 1.0) { AsItWas(); return; }
+					Foot = FootHi;
+				}
+				bLowered |= Foot != RefitFoot[i];
+				RefitFoot[i] = Foot;
 			}
 			if (!bLowered) { for (int32 k = 0; k <= 8; ++k) { Fo[k] = Fit[i * 9 + k]; } return; }
 		}, EParallelForFlags::BackgroundPriority);

@@ -1509,7 +1509,7 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 		return Fr;
 	};
 	// (Each of a run's points' floor about a point At, as WaterAt draws it: how far At lies off it, the floor's half-width, and
-	// the slope its side rises from it at (LandWater's valley 0.35, a gorge's steeper); Each's false stops it.)
+	// the slope its side rises from it at (SlonkLand::ValleySlope, a gorge's steeper); Each's false stops it.)
 	auto RunFloors = [&](const TArray<FVector>& Run, const FFloorRun& Fr, const TArray<double>& Qs, const TArray<double>& Pls, const FVector& At,
 		TFunctionRef<bool(int32 K, double Off, double PlainG, double Slope)> Each)
 	{
@@ -1520,7 +1520,7 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 		for (int32 k = 0; k < Run.Num(); ++k)
 		{
 			const double D = FMath::Acos(FMath::Clamp(FVector::DotProduct(At, Run[k]), -1.0, 1.0)) * P.RadiusCm;
-			double PlainG = Pls[k] * Fw, Sl = 0.35, Off = D;
+			double PlainG = Pls[k] * Fw, Sl = SlonkLand::ValleySlope, Off = D;
 			if (M->bGorges)
 			{
 				const double Beyond = Fr.Out[k].IsZero() ? 0.0 : FMath::Max(FVector::DotProduct(At - Run[k], Fr.Out[k]), 0.0) * P.RadiusCm * (1.0 - FMath::SmoothStep(0.0, 0.15 * Dn[k / 65] + 2000.0, D - Dn[k / 65]));
@@ -1739,8 +1739,8 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 		// The rivers' falls, 10 m and more high: how many, over lakes' lips and over scarps, how high; and each against the
 		// land without its water along its course to either side of it, out a 32nd of its reach (the highest before it, the
 		// lowest past it): a fall the land has, not one the carve made. (The carve holds each fall to this measure along its
-		// course before the disk's rounding; this reads it again as the model keeps it, so it guards that rounding and the
-		// carve's own reading, not the measure itself.)
+		// course before the disk's rounding, and its refit then brings a fall's foot down under a greater river's valley it
+		// stands at; this reads it again as the model keeps it, so it guards that rounding and the carve's own readings.)
 		{
 			int32 Lips = 0, Scarps = 0, Unearned = 0;
 			TArray<double> Heights;
@@ -1756,20 +1756,28 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 				Heights.Add(Drop / 100.0);
 				((Fl & (1u << 11)) ? Lips : Scarps) += 1;
 				// (Past it, its floodplain's edges too: the looser reading, as the carve holds each fall to its course's alone. And
-				// where it falls into the valley of a greater river it joins, that valley as WaterAt draws it, its floor and its
-				// sides, which the carve fits a stream's fall's foot under, read on down its course to the join: a hanging valley's
-				// fall is no higher than the valley it hangs over is deep, which is the greater river's carve, not its own, and its
-				// foot may lie in the plunge gorge it leaves cut below it as it wears back, its piece's straight ramp from there
-				// coming down under that valley's side to its floor.)
+				// where it stands at the valley of a greater river it joins (that valley as WaterAt draws it coming under the land
+				// before it within the same 32nd past it), that valley, its floor and its sides, which the carve fits a stream's
+				// fall's foot under, read on down its course to the join: a hanging valley's fall is no higher than the valley it hangs over is
+				// deep, which is the greater river's carve, not its own, and its foot may lie in the plunge gorge it leaves cut
+				// below it as it wears back, its piece's straight ramp from there coming down under that valley's side to its floor.
+				// A fall away from such a valley is read against its own land alone.)
 				double Before = -1.0e30, After = 1.0e30;
 				const double Plain = 8.0 * WidthOf(M->DischargeM3s(C)) + 2.0e4;
 				const bool bInto = R >= 0 && M->IsRiver(R) && M->Lake[R] < 100.f && M->UpOf(R) != C && M->UpOf(R) >= 0 && M->DownOf(R) >= 0;
 				FMainRun Mr;
 				FFloorRun MrFloor;
+				double AtFall = TNumericLimits<double>::Max(), ToJoin = TNumericLimits<double>::Max();
 				if (bInto)
 				{
 					Mr = MainRunAt(R); MrFloor = MakeFloorRun(Mr.P, Mr.Cell, Mr.Q);
-					for (int32 k = 1; Tf + k / 64.0 <= 1.0; ++k) { After = FMath::Min(After, ValleyGroundAt(Mr, MrFloor, M->RiverPoint(C, Tf + k / 64.0))); }
+					for (int32 k = 0; Tf + k / 256.0 <= 1.0; k += k < 8 ? 1 : 4)
+					{
+						ToJoin = FMath::Min(ToJoin, ValleyGroundAt(Mr, MrFloor, M->RiverPoint(C, Tf + k / 256.0)));
+						if (k == 8) { AtFall = ToJoin; }
+					}
+					// (Its reach ending within that 32nd: all of it.)
+					if (AtFall == TNumericLimits<double>::Max()) { AtFall = ToJoin; }
 				}
 				for (int32 k = 0; k <= 16; ++k)
 				{
@@ -1778,10 +1786,10 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 					const double H = FMath::Max(SlonkTerrain::SampleStructure(Dry, Mid, 0.0).HeightCm, 0.0);
 					if (T < Tf) { Before = FMath::Max(Before, H); continue; }
 					After = FMath::Min(After, H);
-					if (bInto) { After = FMath::Min(After, ValleyGroundAt(Mr, MrFloor, Mid)); }
 					const FVector Wy = Across(Mid, M->RiverPoint(C, FMath::Min(T + 0.01, 1.0)));
 					for (const double Fr : { -1.0, 1.0 }) { After = FMath::Min(After, FMath::Max(SlonkTerrain::SampleStructure(Dry, (Mid + Wy * (Fr * Plain / P.RadiusCm)).GetSafeNormal(), 0.0).HeightCm, 0.0)); }
 				}
+				if (AtFall < Before) { After = FMath::Min(After, ToJoin); }
 				const double Over = Drop - (Before - After);
 				Unearned += Over > 1.0e3 ? 1 : 0;
 				Place(TEXT("a fall further than its land falls"), C, M->RiverPoint(C, Tf), Over > 1.0e3 ? 1 : 0, FMath::Max(Over, 0.0));
