@@ -1462,14 +1462,14 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 	// the land is low. Its
 	// floodplain is checked only out of one: in one its floor narrows and its walls steepen, which have their own checks.)
 	// (Side: 1 its left, -1 its right, 0 whichever is the more a gorge's.)
-	auto GorgeAt = [&](int32 C, double T, double Q, double PlainCm, double* OutPlain, int32 Side = 0, double HoldCm = 0.0)
+	auto GorgeAt = [&](int32 C, double T, double Q, double PlainCm, double* OutPlain, int32 Side = 0)
 	{
 		double Pl = PlainCm, Sl = 0.0;
 		if (!M->bGorges) { if (OutPlain) { *OutPlain = PlainCm; } return 0.0; }
 		// (Its reach's, as WaterAt reads it: how far the land beside stands over it and how hard its rock is, toward the next
 		// river reach's.)
 		const double Over = Side > 0 ? M->RiverGorgeOverCm(C, T, true) : Side < 0 ? M->RiverGorgeOverCm(C, T, false) : FMath::Max(M->RiverGorgeOverCm(C, T, true), M->RiverGorgeOverCm(C, T, false));
-		const double Gz = SlonkLand::GorgeShape(PlainCm, 300.0 * FMath::Sqrt(Q), Over, M->RiverHardness(C, T), Pl, Sl, HoldCm);
+		const double Gz = SlonkLand::GorgeShape(PlainCm, 300.0 * FMath::Sqrt(Q), Over, M->RiverHardness(C, T), Pl, Sl);
 		if (OutPlain) { *OutPlain = Pl; }
 		return Gz;
 	};
@@ -1480,24 +1480,47 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 	auto Across = [](const FVector& Mid, const FVector& Ahead) { return FVector::CrossProduct(Mid, (Ahead - Mid).GetSafeNormal(1.0e-30)).GetSafeNormal(); };
 	auto ReachOf = [&](int32 C) { return M->RiverReachCm(C); };
 	auto FallAt = [&](int32 C) { const int32 R = M->DownOf(C); return R < 0 ? 0.0 : FMath::Max((double)M->Surface[C] - (double)M->Surface[R], 0.0) / FMath::Max(FMath::Acos(FMath::Clamp(FVector::DotProduct(M->RiverPoint(C, 0.0), M->RiverPoint(C, 1.0)), -1.0, 1.0)) * P.RadiusCm, 1.0); };
-	// (Whether a point At lies past a great river's floor as WaterAt draws it, Best from the nearest Kb of a run of its points
-	// (65 a reach; their cells, flows and floors Cs, Qs, Pls): in a gorge, its floor about its channel where its walls follow
-	// its winding, and wide enough to hold its channel about its cells' middles (FLandModel::RiverMeanderCm).)
-	auto PastFloor = [&](const TArray<FVector>& Run, const TArray<int32>& Cs, const TArray<double>& Qs, const TArray<double>& Pls, int32 Kb, const FVector& At, double Best)
+	// (A great river's floor as WaterAt draws it about a run of its points (65 a reach; their cells, flows and floors Cs, Qs,
+	// Pls): in a gorge, about its channel where its walls follow its winding and wide enough to hold its channel about its
+	// cells' middles (FLandModel::RiverMeanderCm), its sides blended past its reaches' ends (SlonkLand::GorgeLean). Whether a
+	// point lies past it: past every point's floor, as the carve's refit reads it.)
+	struct FFloorRun { TArray<FVector> Chan, Left; TArray<double> Follow, Hold, OverL, OverR, End; TArray<float> Hard; };
+	auto MakeFloorRun = [&](const TArray<FVector>& Run, const TArray<int32>& Cs, const TArray<double>& Qs)
 	{
-		const int32 X = Cs[Kb], Y = M->DownOf(X);
-		const double T = (Kb % 65) / 64.0;
-		const bool bStemX = Y >= 0 && M->DownOf(Y) >= 0 && M->UpOf(Y) == X && M->IsRiver(Y);
-		const double Fx = FMath::Lerp(FallAt(X), bStemX ? FallAt(Y) : FallAt(X), T);
-		double Follow = 0.0;
-		const double Meander = M->RiverMeanderCm(X, T, 300.0 * FMath::Sqrt(Qs[Kb]), Fx, M->RiverFall(X), &Follow);
-		const FVector Way = Kb % 65 == 64 ? Run[Kb] - Run[Kb - 1] : Run[Kb + 1] - Run[Kb];
-		const FVector Left = FVector::CrossProduct(Run[Kb], Way).GetSafeNormal(1.0e-30);
-		const FVector Chan = (Run[Kb] + Left * (Meander / P.RadiusCm)).GetSafeNormal();
-		double PlainG = Pls[Kb];
-		const double Gz = GorgeAt(X, T, Qs[Kb], Pls[Kb], &PlainG, FVector::DotProduct(At - Chan, Left) >= 0.0 ? 1 : -1, (1.0 - Follow) * FMath::Abs(Meander));
-		const double Off = FMath::Lerp(Best, FMath::Acos(FMath::Clamp(FVector::DotProduct(At, Chan), -1.0, 1.0)) * P.RadiusCm, Follow * Gz);
-		return Off > PlainG;
+		FFloorRun Fr;
+		for (int32 k = 0; k < Run.Num(); ++k)
+		{
+			const int32 X = Cs[k], Y = M->DownOf(X);
+			const double T = (k % 65) / 64.0;
+			const bool bStemX = Y >= 0 && M->DownOf(Y) >= 0 && M->UpOf(Y) == X && M->IsRiver(Y);
+			const double Fx = FMath::Lerp(FallAt(X), bStemX ? FallAt(Y) : FallAt(X), T);
+			double Follow = 0.0;
+			const double Meander = M->RiverMeanderCm(X, T, 300.0 * FMath::Sqrt(Qs[k]), Fx, M->RiverFall(X), &Follow);
+			const FVector Way = k % 65 == 64 ? Run[k] - Run[k - 1] : Run[k + 1] - Run[k];
+			const FVector Left = FVector::CrossProduct(Run[k], Way).GetSafeNormal(1.0e-30);
+			Fr.Chan.Add((Run[k] + Left * (Meander / P.RadiusCm)).GetSafeNormal()); Fr.Left.Add(Left);
+			Fr.Follow.Add(Follow); Fr.Hold.Add((1.0 - Follow) * FMath::Abs(Meander));
+			Fr.OverL.Add(M->RiverGorgeOverCm(X, T, true)); Fr.OverR.Add(M->RiverGorgeOverCm(X, T, false)); Fr.Hard.Add(M->RiverHardness(X, T));
+			Fr.End.Add(k % 65 == 0 ? -1.0 : k % 65 == 64 ? 1.0 : 0.0);
+		}
+		return Fr;
+	};
+	auto PastFloor = [&](const TArray<FVector>& Run, const FFloorRun& Fr, const TArray<double>& Qs, const TArray<double>& Pls, const FVector& At)
+	{
+		for (int32 k = 0; k < Run.Num(); ++k)
+		{
+			const double D = FMath::Acos(FMath::Clamp(FVector::DotProduct(At, Run[k]), -1.0, 1.0)) * P.RadiusCm;
+			double PlainG = Pls[k], Sl = 0.0, Off = D;
+			if (M->bGorges)
+			{
+				const double Beyond = Fr.End[k] != 0.0 ? FMath::Max(FVector::DotProduct(At - Run[k], FVector::CrossProduct(Fr.Left[k], Run[k])) * Fr.End[k], 0.0) * P.RadiusCm : 0.0;
+				const double Lean = SlonkLand::GorgeLean(FVector::DotProduct(At - Fr.Chan[k], Fr.Left[k]), D, Beyond);
+				const double Gz = SlonkLand::GorgeShape(Pls[k], 300.0 * FMath::Sqrt(Qs[k]), FMath::Lerp(Fr.OverR[k], Fr.OverL[k], Lean), Fr.Hard[k], PlainG, Sl, Fr.Hold[k]);
+				Off = FMath::Lerp(D, FMath::Acos(FMath::Clamp(FVector::DotProduct(At, Fr.Chan[k]), -1.0, 1.0)) * P.RadiusCm, Fr.Follow[k] * Gz);
+			}
+			if (Off <= PlainG) { return false; }
+		}
+		return true;
 	};
 	// (The checks that look at the first so many cells take them scattered over the whole world, not one strip of a face:
 	// 1000003 is coprime to the cells' count.)
@@ -2828,6 +2851,7 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 			UnderJoins += 1;
 			const double JoinLevel = M->RiverLevelAt(R, RR, 0.0);
 			bool bAny = false, bUnder = false; double HereOver = 0.0, HereUnder = 0.0;
+			const FFloorRun Fr = MakeFloorRun(Mp, Mc, Mq);
 			const double Lr = FMath::Max(ReachOf(C), 1.0);
 			for (double T = 1.0; T >= 0.0; T -= 1.0e4 / Lr)
 			{
@@ -2836,7 +2860,7 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 				int32 Kb = 0;
 				for (int32 k = 0; k < Mp.Num(); ++k) { const double D = FMath::Acos(FMath::Clamp(FVector::DotProduct(P0, Mp[k]), -1.0, 1.0)) * P.RadiusCm; if (D < Best) { Best = D; Kb = k; } }
 				// (Its floor where the land stands well over the great river: a gorge's, narrower.)
-				if (PastFloor(Mp, Mc, Mq, Mpl, Kb, P0, Best)) { break; }
+				if (PastFloor(Mp, Fr, Mq, Mpl, P0)) { break; }
 				const FPlanetTerrainSample Sj = SlonkTerrain::SampleStructure(Wet, P0, 0.0);
 				if (!Sj.bWater || Sj.River < 0.02f) { continue; }
 				// (Under the water it runs into, at the join. Not against the great river beside it: a stream may come down to
@@ -2910,13 +2934,14 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 				return L;
 			};
 			bool bAny = false; double HereOver = 0.0;
+			const FFloorRun Fr = MakeFloorRun(Mp, Mc, Mq);
 			const double Lr = FMath::Max(ReachOf(C), 1.0);
 			for (double T = 1.0; T >= 0.0; T -= 5.0e3 / Lr)
 			{
 				const FVector P0 = M->RiverPoint(C, T);
 				double Best = 1.0e30; int32 Kb = 0;
 				for (int32 k = 0; k < Mp.Num(); ++k) { const double D = FMath::Acos(FMath::Clamp(FVector::DotProduct(P0, Mp[k]), -1.0, 1.0)) * P.RadiusCm; if (D < Best) { Best = D; Kb = k; } }
-				if (PastFloor(Mp, Mc, Mq, Mpl, Kb, P0, Best)) { break; }
+				if (PastFloor(Mp, Fr, Mq, Mpl, P0)) { break; }
 				const FLandWater Sw = M->WaterAt(P0, 0.0, SlonkTerrain::SampleStructure(Dry, P0, 0.0).HeightCm);
 				if (!Sw.bWater || Sw.River < 0.02f) { continue; }
 				const double Main = DrawnAt(Kb);
