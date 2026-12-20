@@ -1462,23 +1462,16 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 	// the land is low. Its
 	// floodplain is checked only out of one: in one its floor narrows and its walls steepen, which have their own checks.)
 	// (Side: 1 its left, -1 its right, 0 whichever is the more a gorge's.)
-	auto GorgeAt = [&](int32 C, double T, double Q, double PlainCm, double* OutPlain, int32 Side = 0)
+	auto GorgeAt = [&](int32 C, double T, double Q, double PlainCm, double* OutPlain, int32 Side = 0, double HoldCm = 0.0)
 	{
 		double Pl = PlainCm, Sl = 0.0;
 		if (!M->bGorges) { if (OutPlain) { *OutPlain = PlainCm; } return 0.0; }
 		// (Its reach's, as WaterAt reads it: how far the land beside stands over it and how hard its rock is, toward the next
 		// river reach's.)
 		const double Over = Side > 0 ? M->RiverGorgeOverCm(C, T, true) : Side < 0 ? M->RiverGorgeOverCm(C, T, false) : FMath::Max(M->RiverGorgeOverCm(C, T, true), M->RiverGorgeOverCm(C, T, false));
-		const double Gz = SlonkLand::GorgeShape(PlainCm, 300.0 * FMath::Sqrt(Q), Over, M->RiverHardness(C, T), Pl, Sl);
+		const double Gz = SlonkLand::GorgeShape(PlainCm, 300.0 * FMath::Sqrt(Q), Over, M->RiverHardness(C, T), Pl, Sl, HoldCm);
 		if (OutPlain) { *OutPlain = Pl; }
 		return Gz;
-	};
-	// (Which side of a run of a reach's points, 65 a reach, a point lies: 1 its left, -1 its right.)
-	auto SideOfRun = [](const TArray<FVector>& Run, int32 K, const FVector& At)
-	{
-		const bool bLast = K % 65 == 64;
-		const FVector Way = bLast ? Run[K] - Run[K - 1] : Run[K + 1] - Run[K];
-		return FVector::DotProduct(At - Run[K], FVector::CrossProduct(Run[K], Way)) >= 0.0 ? 1 : -1;
 	};
 
 	auto Pct = [](TArray<double> V, double Q) { if (V.Num() == 0) { return 0.0; } V.Sort(); return V[FMath::Clamp(FMath::FloorToInt32(Q * (V.Num() - 1)), 0, V.Num() - 1)]; };
@@ -1487,6 +1480,25 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 	auto Across = [](const FVector& Mid, const FVector& Ahead) { return FVector::CrossProduct(Mid, (Ahead - Mid).GetSafeNormal(1.0e-30)).GetSafeNormal(); };
 	auto ReachOf = [&](int32 C) { return M->RiverReachCm(C); };
 	auto FallAt = [&](int32 C) { const int32 R = M->DownOf(C); return R < 0 ? 0.0 : FMath::Max((double)M->Surface[C] - (double)M->Surface[R], 0.0) / FMath::Max(FMath::Acos(FMath::Clamp(FVector::DotProduct(M->RiverPoint(C, 0.0), M->RiverPoint(C, 1.0)), -1.0, 1.0)) * P.RadiusCm, 1.0); };
+	// (Whether a point At lies past a great river's floor as WaterAt draws it, Best from the nearest Kb of a run of its points
+	// (65 a reach; their cells, flows and floors Cs, Qs, Pls): in a gorge, its floor about its channel where its walls follow
+	// its winding, and wide enough to hold its channel about its cells' middles (FLandModel::RiverMeanderCm).)
+	auto PastFloor = [&](const TArray<FVector>& Run, const TArray<int32>& Cs, const TArray<double>& Qs, const TArray<double>& Pls, int32 Kb, const FVector& At, double Best)
+	{
+		const int32 X = Cs[Kb], Y = M->DownOf(X);
+		const double T = (Kb % 65) / 64.0;
+		const bool bStemX = Y >= 0 && M->DownOf(Y) >= 0 && M->UpOf(Y) == X && M->IsRiver(Y);
+		const double Fx = FMath::Lerp(FallAt(X), bStemX ? FallAt(Y) : FallAt(X), T);
+		double Follow = 0.0;
+		const double Meander = M->RiverMeanderCm(X, T, 300.0 * FMath::Sqrt(Qs[Kb]), Fx, M->RiverFall(X), &Follow);
+		const FVector Way = Kb % 65 == 64 ? Run[Kb] - Run[Kb - 1] : Run[Kb + 1] - Run[Kb];
+		const FVector Left = FVector::CrossProduct(Run[Kb], Way).GetSafeNormal(1.0e-30);
+		const FVector Chan = (Run[Kb] + Left * (Meander / P.RadiusCm)).GetSafeNormal();
+		double PlainG = Pls[Kb];
+		const double Gz = GorgeAt(X, T, Qs[Kb], Pls[Kb], &PlainG, FVector::DotProduct(At - Chan, Left) >= 0.0 ? 1 : -1, (1.0 - Follow) * FMath::Abs(Meander));
+		const double Off = FMath::Lerp(Best, FMath::Acos(FMath::Clamp(FVector::DotProduct(At, Chan), -1.0, 1.0)) * P.RadiusCm, Follow * Gz);
+		return Off > PlainG;
+	};
 	// (The checks that look at the first so many cells take them scattered over the whole world, not one strip of a face:
 	// 1000003 is coprime to the cells' count.)
 	auto Scatter = [NC](int64 K) { return (int32)((K * 1000003LL) % NC); };
@@ -1968,7 +1980,8 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 		Free, Perched50, Perched100, WorstPerch / 100.0, PlainFill, PlainFree, HeldN, HeldPerched50, WorstHeld / 100.0));
 	AddInfo(FString::Printf(TEXT("great rivers in gorges halfway down their reach: %d, %d with ground a tenth of a width past their water 5 m and more over their level and bank (the most %.1f m)"), GorgeMids, GorgeSlots, WorstGorgeSlot / 100.0));
 	// (Over eight worlds: 547 to 843 in gorges a world, none with its channel cut into a wall, the most 3.6 m.)
-	TestTrue(TEXT("great rivers in gorges, their channels inside their floors, not cut into their walls"), GorgeMids > 100 && GorgeSlots <= GorgeMids / 200);
+	// (Not with the gorges off: the lab's arms "gorges=0".)
+	if (M->bGorges) { TestTrue(TEXT("great rivers in gorges, their channels inside their floors, not cut into their walls"), GorgeMids > 100 && GorgeSlots <= GorgeMids / 200); }
 	TestTrue(TEXT("no great river standing over the land, but where a lake holds it"), Free > 1000 && Perched50 == 0 && WorstPerch <= 2.5e3 && HeldPerched50 <= FMath::Max(10, HeldN / 5));
 	TestTrue(TEXT("no floodplain filled up under its river, but where a lake holds it"), PlainFree > 1000 && PlainFill <= PlainFree / 200);
 	TestTrue(TEXT("each great river wet across its course"), Rivers > 50 && Crossed >= Rivers * 0.95);
@@ -2188,8 +2201,9 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 	// under the water beside it (the ranges' gullies left out, checked apart below) ----
 	{
 		FPlanetTerrainParams WetV = Wet; WetV.bSmallValleys = true;
-		const FMountainTune MtnWas = SlonkTerrain::GMountainTune;
-		SlonkTerrain::GMountainTune.bFilter = false;
+		// (On this thread alone: the lab's worlds and the checks aside are drawn meanwhile with them.)
+		FMountainTune NoGullies = SlonkTerrain::GMountainTune; NoGullies.bFilter = false;
+		const SlonkTerrain::FMountainTuneHere GulliesOff(NoGullies);
 		int32 Places = 0, Away = 0, Cut5 = 0, Steep = 0, OnPlain = 0, PlainCut = 0, ByWater = 0, UnderWater = 0;
 		for (int64 Kc = 0; Kc < NC && Places < 3000; ++Kc)
 		{
@@ -2223,7 +2237,6 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 		AddInfo(FString::Printf(TEXT("the small valleys, at %d places on land: of %d away from water and mountains, %d changed 5 m and more; %d slopes over 10 m steeper than 1 in 1 past the land's own; of %d on a river's floodplain, %d changed; of %d beside water, %d cut under it"),
 			Places, Away, Cut5, Steep, OnPlain, PlainCut, ByWater, UnderWater));
 		TestTrue(TEXT("the small valleys cut between the rivers, gently, none on a floodplain or under the water beside it"), Places > 2000 && Away > 300 && Cut5 >= Away / 2 && Steep == 0 && OnPlain > 20 && PlainCut == 0 && UnderWater == 0);
-		SlonkTerrain::GMountainTune = MtnWas;
 	}
 
 	// ---- the small valleys' drainage frames (FLandModel::DrainageAbout) across the cube's edges by its corners: on either side
@@ -2281,8 +2294,7 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 	// valleys, cut after them, shape them into their floors ----
 	{
 		FPlanetTerrainParams WetV = Wet; WetV.bSmallValleys = true;
-		const FMountainTune MtnWas = SlonkTerrain::GMountainTune;
-		FMountainTune NoGullies = MtnWas; NoGullies.bFilter = false;
+		FMountainTune NoGullies = SlonkTerrain::GMountainTune; NoGullies.bFilter = false;
 		int32 Places = 0, OnPlain = 0, PlainMoved = 0, ByWater = 0, UnderWater = 0;
 		double PlainMost = 0.0, UnderMost = 0.0;
 		for (int64 Kc = 0; Kc < NC * 4 && (Places < 6000 || (OnPlain < 40 && Places < 18000)); ++Kc)
@@ -2290,10 +2302,13 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 			const int32 C = Scatter(Kc * 13 + 7);
 			const FVector D = M->CellDir(C / (N * N), C % N, (C % (N * N)) / N);
 			if (FMath::Abs(D.Z) > 0.75) { continue; }
-			// (Dry land picked by the land without them, so a bank they cut under the water is counted, not passed over.)
-			SlonkTerrain::GMountainTune = NoGullies;
-			const FPlanetTerrainSample B = SlonkTerrain::SampleStructure(WetV, D, 0.0);
-			SlonkTerrain::GMountainTune = MtnWas;
+			// (Dry land picked by the land without them, so a bank they cut under the water is counted, not passed over. On this
+			// thread alone: the lab's worlds and the checks aside are drawn meanwhile with them.)
+			FPlanetTerrainSample B;
+			{
+				const SlonkTerrain::FMountainTuneHere GulliesOff(NoGullies);
+				B = SlonkTerrain::SampleStructure(WetV, D, 0.0);
+			}
 			if (B.bWater || B.HeightCm <= 0.0 || B.Mountain < 0.05f) { continue; }
 			const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(WetV, D, 0.0);
 			++Places;
@@ -2307,7 +2322,6 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 					D.X, D.Y, D.Z, Du / 100.0, Lw.ShoreCm / 100.0, Lw.Lake, Lw.ShoreW, Lw.Banks, A.bWater ? TEXT("water") : TEXT("dry"), A.HeightCm / 100.0, A.WaterCm / 100.0, B.HeightCm / 100.0); }
 			}
 		}
-		SlonkTerrain::GMountainTune = MtnWas;
 		AddInfo(FString::Printf(TEXT("the ranges' gullies, at %d places on the ranges: of %d on a river's floodplain, %d moved 1 m and more (the most %.2f m); of %d beside water, %d cut 1 m and more under it (the most %.1f m)"),
 			Places, OnPlain, PlainMoved, PlainMost / 100.0, ByWater, UnderWater, UnderMost / 100.0));
 		TestTrue(TEXT("the ranges' gullies leave the rivers' floodplains as they were and cut under no water beside them"), Places > 2000 && OnPlain > 20 && ByWater > 50 && PlainMoved == 0 && UnderWater == 0);
@@ -2821,11 +2835,8 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 				double Best = 1.0e30;
 				int32 Kb = 0;
 				for (int32 k = 0; k < Mp.Num(); ++k) { const double D = FMath::Acos(FMath::Clamp(FVector::DotProduct(P0, Mp[k]), -1.0, 1.0)) * P.RadiusCm; if (D < Best) { Best = D; Kb = k; } }
-				if (Best > Mpl[Kb]) { break; }
 				// (Its floor where the land stands well over the great river: a gorge's, narrower.)
-				double PlainG = Mpl[Kb];
-				GorgeAt(Mc[Kb], (Kb % 65) / 64.0, Mq[Kb], Mpl[Kb], &PlainG, SideOfRun(Mp, Kb, P0));
-				if (Best > PlainG) { break; }
+				if (PastFloor(Mp, Mc, Mq, Mpl, Kb, P0, Best)) { break; }
 				const FPlanetTerrainSample Sj = SlonkTerrain::SampleStructure(Wet, P0, 0.0);
 				if (!Sj.bWater || Sj.River < 0.02f) { continue; }
 				// (Under the water it runs into, at the join. Not against the great river beside it: a stream may come down to
@@ -2905,9 +2916,7 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 				const FVector P0 = M->RiverPoint(C, T);
 				double Best = 1.0e30; int32 Kb = 0;
 				for (int32 k = 0; k < Mp.Num(); ++k) { const double D = FMath::Acos(FMath::Clamp(FVector::DotProduct(P0, Mp[k]), -1.0, 1.0)) * P.RadiusCm; if (D < Best) { Best = D; Kb = k; } }
-				double PlainG = Mpl[Kb];
-				GorgeAt(Mc[Kb], (Kb % 65) / 64.0, Mq[Kb], Mpl[Kb], &PlainG, SideOfRun(Mp, Kb, P0));
-				if (Best > PlainG) { break; }
+				if (PastFloor(Mp, Mc, Mq, Mpl, Kb, P0, Best)) { break; }
 				const FLandWater Sw = M->WaterAt(P0, 0.0, SlonkTerrain::SampleStructure(Dry, P0, 0.0).HeightCm);
 				if (!Sw.bWater || Sw.River < 0.02f) { continue; }
 				const double Main = DrawnAt(Kb);

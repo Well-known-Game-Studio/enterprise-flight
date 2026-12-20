@@ -493,10 +493,12 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 			if (OutClosed) { OutClosed->Reset(); }
 			FLakeSillsReport Report;
 			const int32 Over = SlonkLand::LakeSills(M, P, Notch, ShorePoints, OutClosed, bThrough, &Ways, &Report);
-			M.LakesLetOut += Report.LetOut; M.LakesHeld += Report.Held;
 			if (OutClosedLipCm) { *OutClosedLipCm = MoveTemp(Report.ClosedLipCm); }
 			if (Over == 0) { break; }
 			for (int32 C = 0; C < NC; ++C) { if (Notch[C] < Notched[C]) { Notched[C] = Notch[C]; bDeeper = true; } }
+			// (Counted for the pass whose notches are kept: one that deepens none lets no lake out, and the pass through the
+			// spills after it would count its lakes again.)
+			if (bDeeper) { M.LakesLetOut += Report.LetOut; M.LakesHeld += Report.Held; }
 			if (bDeeper || (OutClosed && OutClosed->Num() > 0)) { break; }
 		}
 		return bDeeper;

@@ -103,8 +103,9 @@ struct FLandWater
 	float Salt = 0.f;
 	/** Where a river's valley cuts the land, on its walls: how high a wall there is to wear, cm (the less of its height
 	 *  over the valley's floor and how far under the land it cut, easing out at both: 0 on the floor, off the walls and in
-	 *  a lake), and the way up it, out from the rivers, as long as its slope (cm over cm; shorter where the ways out from
-	 *  two reaches, or from both sides of a bend's inside, meet). */
+	 *  a lake), and the way up it, out from the rivers, as long as a valley's slope (0.35 cm over cm, a gorge's steeper walls
+	 *  too: the gullies read its length as how far the ways up agree, shorter where the ways out from two reaches, or from
+	 *  both sides of a bend's inside, meet). */
 	float WallCm = 0.f;
 	FVector3f WallAway = FVector3f::ZeroVector;
 	/** For what grows by the water: how far it lies from the edge of the nearest river channel there is about it, cm (0 in
@@ -450,6 +451,9 @@ struct SLONK_API FLandModel
 	 *  back (bLevelLakes false), sets each lake at one level, a closed lake apart from an open one beside it (by LakeKind,
 	 *  which the disk does not keep: its levels are kept as they were set). */
 	void UpdateWater(bool bLevelLakes = true);
+	/** Remakes RiverRises from the river cells' levels as they stand (UpdateWater does; the carve, once it has lowered them,
+	 *  so the floors it fits streams to are those WaterAt draws). */
+	void UpdateRises();
 	/** Keeps the mouths' records and shapes only where each is a river cell's and each shape whole (letting all go where
 	 *  one is not), and marks the cells each shape lies over in WaterNear and MouthNearCell: UpdateWater does, and the carve
 	 *  once it has made them. */
@@ -501,6 +505,15 @@ struct SLONK_API FLandModel
 	/** How high a river cell's reach runs over its base level at T along it, cm (RiverRises): its own cell's, toward the next
 	 *  river cell's; 0 off the rivers. */
 	double RiverRiseCm(int32 C, double T) const;
+	/**
+	 * How far a river's channel winds off its course at T along reach C, cm to its left (WaterAt's meanders: SlonkLand::
+	 * RiverMeanderCm, by how much of them it has there: its flatness, MeanderFlatness; none within ten widths of a reach's end
+	 * into a river it is not the main stem of, nor within a twentieth of its reach of a fall, fading in to three twentieths).
+	 * But for its mouth's shape and its estuary's funnel, which straighten it further: the carve reads it before it makes
+	 * them. WidthCm its width there, Fall its fall, FallWord its reach's fall (RiverFalls'; 0 none). And how far a gorge's
+	 * walls follow its channel there (OutFollow: 1 along its reach, 0 at its cells' middles, over ten widths).
+	 */
+	double RiverMeanderCm(int32 C, double T, double WidthCm, double Fall, uint32 FallWord, double* OutFollow = nullptr) const;
 	double RiverFallHalfT(int32 C) const;
 	/** A river cell's mouth record (MouthRecords; 0: none). */
 	uint32 MouthOf(int32 C) const;
@@ -643,6 +656,13 @@ namespace SlonkLand
 	 *  winds (WaterAt's meanders): 1 on soft rock near its base level, three tenths on granite, two fifths 2.5 km and more
 	 *  over its base; 1 with GPlainsByRock off. */
 	SLONK_API double PlainShare(float Hardness, double RiseCm);
+	/** How much of its full meanders a river has where it falls Fall (1 in 5000 and less: all; none from 1 in 500), its rock
+	 *  is as hard as Hardness and it runs RiseCm over its base level (PlainShare). */
+	SLONK_API double MeanderFlatness(double Fall, float Hardness, double RiseCm);
+	/** WaterAt's meanders at a point OnCourse of a river's course (a direction from the world's middle), cm to its left: a
+	 *  wander about its curve of up to two widths and two fifths, eleven widths long, on a longer swing of up to three widths,
+	 *  forty widths long, WidthCm its width, each times Share (MeanderFlatness and its fades). */
+	SLONK_API double RiverMeanderCm(const FVector& OnCourse, double RadiusCm, double WidthCm, double Share);
 	/** Whether a fall 10 m and more high drops over a face a quarter as long as it is high (8 m at the least, and never
 	 *  longer than its river's width), rather than over its river's width: a sheer fall, not a ramp. The labs' switch
 	 *  ("sheer=0"); on by default. */
