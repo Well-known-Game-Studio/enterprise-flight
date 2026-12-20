@@ -1756,9 +1756,9 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 				Heights.Add(Drop / 100.0);
 				((Fl & (1u << 11)) ? Lips : Scarps) += 1;
 				// (Past it, its floodplain's edges too: the looser reading, as the carve holds each fall to its course's alone. And
-				// a scarp's fall out of no lake, which the carve's refit fits, where it stands at the valley of a greater river it
-				// joins (that valley as WaterAt draws it coming under the land before it within the rest of its piece, over which the
-				// refit brings its foot down under that valley, or a 32nd past it if further), that valley, its floor and its sides,
+				// a scarp's fall out of no lake, which the carve's refit fits, where it hangs over the valley of a greater river it
+				// joins (that valley as WaterAt draws it coming under its water's top within the rest of its piece and the next,
+				// whose knot the refit brings its foot down with, or a 32nd past it if further), that valley, its floor and its sides,
 				// read on down its course to the join: a hanging valley's fall is no higher than the valley it hangs over is deep,
 				// which is the greater river's carve, not its own, and its foot may lie in the plunge gorge it leaves cut below it
 				// as it wears back, its piece's straight ramp from there coming down under that valley's side to its floor. A fall
@@ -1773,7 +1773,7 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 				if (bInto)
 				{
 					Mr = MainRunAt(R); MrFloor = MakeFloorRun(Mr.P, Mr.Cell, Mr.Q);
-					const double Near = FMath::Max((Fk + 1) / 8.0, Tf + 1.0 / 32.0);
+					const double Near = FMath::Min(FMath::Max((Fk + 2) / 8.0, Tf + 1.0 / 32.0), 1.0);
 					for (int32 k = 0; Tf + k / 256.0 < 1.0; k += Tf + k / 256.0 < Near ? 1 : 4)
 					{
 						const double T = Tf + k / 256.0;
@@ -1793,7 +1793,7 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 					const FVector Wy = Across(Mid, M->RiverPoint(C, FMath::Min(T + 0.01, 1.0)));
 					for (const double Fr : { -1.0, 1.0 }) { After = FMath::Min(After, FMath::Max(SlonkTerrain::SampleStructure(Dry, (Mid + Wy * (Fr * Plain / P.RadiusCm)).GetSafeNormal(), 0.0).HeightCm, 0.0)); }
 				}
-				if (AtFall < Before) { After = FMath::Min(After, ToJoin); }
+				if (AtFall < M->RiverLevelAt(C, R, FMath::Max(Tf - Hw, 0.0))) { After = FMath::Min(After, ToJoin); }
 				const double Over = Drop - (Before - After);
 				Unearned += Over > 1.0e3 ? 1 : 0;
 				Place(TEXT("a fall further than its land falls"), C, M->RiverPoint(C, Tf), Over > 1.0e3 ? 1 : 0, FMath::Max(Over, 0.0));
@@ -2963,6 +2963,9 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 		TestTrue(TEXT("a stream into a great river comes down to its valley's floor, not on a ridge over it, nor under the river's water"),
 			Joins > 50 && JoinSteps > 200 && JoinsPerched <= Joins / 50 && UnderJoinsHit == 0);
 		TestTrue(TEXT("the carve's fitting the streams into greater rivers again under their floors settled"), M->RefitPasses > 0 && M->RefitUnsettled == 0);
+		AddInfo(FString::Printf(TEXT("the refit's falls over its passes: %d times deepened, %d moved back off a floor to its edge, %d left out on a floor for want of room, %d reaches left as they were for want of room or ramp"),
+			M->RefitFallsDeepened, M->RefitFallsMoved, M->RefitFallsUnmoved, M->RefitFallsAsTheyWere));
+		TestTrue(TEXT("the carve's refit leaves no fall out on a greater river's floor, nor a reach with one as it was"), M->RefitFallsUnmoved == 0 && M->RefitFallsAsTheyWere == 0);
 	});
 
 	// ---- streams into a river about its mouth, where WaterAt brings the river's water down under the level its record
