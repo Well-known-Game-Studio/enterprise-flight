@@ -3465,7 +3465,8 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 	// (How the refit's falls fared, summed over its passes, each reach once a pass: deepened and moved back to the floor's edge;
 	// and as the last look at each reach left it: 1 its fall left out on the floor (no room at its edge, the floor at its
 	// piece's top knot, or moved and put back with its reach), 2 the reach left as it was, the fall wanting room or ramp, 4 the
-	// ramp past its fall left standing a metre and more over the floor, its foot held up for the room.)
+	// ramp past its fall left standing a metre and more over the floor, its foot held up for the room or the floor in its
+	// piece dipping under its lower knot.)
 	FThreadSafeCounter FallsDeepened, FallsMoved;
 	TArray<uint8> FallFared; FallFared.SetNumZeroed(NR);
 	for (int32 Pass = 0; Pass < 8; ++Pass)
@@ -3599,8 +3600,8 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 			// refit keeps, it goes to its piece's first place; either way it is left out on the floor, and counted so. Each with
 			// the room the fit leaves a fall (FallFits): the valley beside it back to the river's floor within its reach, over
 			// twice its floodplain or five times its drop, a tenth to spare, past it and, over a scarp, before it; the fall only
-			// as tall as that lets (its ramp then standing over the floor counted too), and where its ramp then would run too
-			// steep, this reach as it was.)
+			// as tall as that lets (its ramp then standing a metre and more over the floor counted too), and where its ramp
+			// would run too steep, this reach as it was.)
 			if (FallK > HoldKk)
 			{
 				const double Top = Fo[FallK], Bot = Fo[FallK + 1];
@@ -3663,7 +3664,6 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 					Hi = FMath::Min(Hi, (Cap[m] - Bot * Wr) / (1.0 - Wr));
 				}
 				double Foot = FMath::Clamp(Hi, Bot, Top);
-				const double FloorHi = Hi;
 				if ((bLowered || Foot != RefitFoot[i]) && !RoomFor(Uf, Foot))
 				{
 					if (!RoomFor(Uf, Top)) { AsItWas(); return; }
@@ -3673,7 +3673,12 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 					if (FootHi > RampHi + 1.0 || FootHi > RefitFoot[i] + 1.0) { AsItWas(); return; }
 					Foot = FMath::Min(FootHi, RefitFoot[i]);
 				}
-				if (Foot > FloorHi + 100.0) { FallFared[i] |= 4; }
+				for (int32 m = FallK * Per; m < (FallK + 1) * Per; ++m)
+				{
+					const double U = (double)(m - FallK * Per) / Per;
+					if (U <= Uf) { continue; }
+					if (FMath::Lerp(Foot, Bot, (U - Uf) / FMath::Max(1.0 - Uf, 1.0e-6)) > Cap[m] + 100.0) { FallFared[i] |= 4; break; }
+				}
 				if (Foot < RefitFoot[i]) { FallsDeepened.Increment(); }
 				if (bMovedHere) { FallsMoved.Increment(); }
 				if (bUnmovedHere) { FallFared[i] |= 1; }
