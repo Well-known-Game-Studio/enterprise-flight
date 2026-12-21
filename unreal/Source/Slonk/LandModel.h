@@ -259,6 +259,13 @@ struct SLONK_API FLandModel
 	/** The carve's last pass over the streams into greater rivers, fitted again under the floors as fitted (not kept on the
 	 *  disk: a model read back has 0s): how many passes it took, and how many streams the last still moved (0: settled). */
 	int32 RefitPasses = 0, RefitUnsettled = 0;
+	/** How its falls fared (not kept on the disk): summed over its passes, each reach once a pass, their feet brought down and
+	 *  falls moved back off the floor to its edge; and as its last look at each reach left it, falls left out on the floor (no
+	 *  room at its edge, the floor reaching their piece's top knot, or moved and put back with their reach), reaches left as
+	 *  they were for want of room or ramp for their falls, and falls whose ramp from their own place on still stands a metre
+	 *  and more over the floor, held up for their room or by the floor in their piece dipping under its lower knot. A fall
+	 *  moved to its piece's first place for the floor at its top knot is counted as left out, not as moved. */
+	int32 RefitFallsDeepened = 0, RefitFallsMoved = 0, RefitFallsUnmoved = 0, RefitFallsAsTheyWere = 0, RefitFallsRampOver = 0;
 	/** The wear's letting its lakes down (not kept on the disk): higher lakes a lower one's way out let out under their lips
 	 *  (over all its rounds), lower lakes held over that, and closed lakes over their lips opened and balanced again under them. */
 	int32 LakesLetOut = 0, LakesHeld = 0, ClosedOpened = 0, ClosedKept = 0;
@@ -639,6 +646,9 @@ struct FLakeSillsReport
 namespace SlonkLand
 {
 	SLONK_API const FRockTraits& Traits(ERock R);
+	/** The steepest a valley's side is eased to where the hills stand over its river (rise over run): a gorge's are steeper
+	 *  (GorgeShape). */
+	constexpr double ValleySlope = 0.35;
 	/**
 	 * A river's valley where the land beside it stands well over its water: a gorge, where it has cut down through high land
 	 * and had no room to lay a floodplain. As the land stands over its level (OverCm) from a tenth of its floodplain's width
