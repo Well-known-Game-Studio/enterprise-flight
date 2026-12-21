@@ -262,8 +262,10 @@ struct SLONK_API FLandModel
 	/** How its falls fared (not kept on the disk): summed over its passes, each reach once a pass, their feet brought down and
 	 *  falls moved back off the floor to its edge; and as its last look at each reach left it, falls left out on the floor (no
 	 *  room at its edge, the floor reaching their piece's top knot, or moved and put back with their reach), and reaches left
-	 *  as they were for want of room or ramp for their falls. */
-	int32 RefitFallsDeepened = 0, RefitFallsMoved = 0, RefitFallsUnmoved = 0, RefitFallsAsTheyWere = 0;
+	 *  as they were for want of room or ramp for their falls, and falls whose ramp past them still stands a metre and more over
+	 *  the floor, their foot held up for the room (a fall moved to its piece's first place for the floor at its top knot is
+	 *  counted as left out, not as moved). */
+	int32 RefitFallsDeepened = 0, RefitFallsMoved = 0, RefitFallsUnmoved = 0, RefitFallsAsTheyWere = 0, RefitFallsRampOver = 0;
 	/** The wear's letting its lakes down (not kept on the disk): higher lakes a lower one's way out let out under their lips
 	 *  (over all its rounds), lower lakes held over that, and closed lakes over their lips opened and balanced again under them. */
 	int32 LakesLetOut = 0, LakesHeld = 0, ClosedOpened = 0, ClosedKept = 0;
