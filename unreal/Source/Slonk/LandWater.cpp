@@ -3464,9 +3464,9 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 	FitGorges(true);
 	// (How the refit's falls fared, summed over its passes, each reach once a pass: deepened and moved back to the floor's edge;
 	// and as the last look at each reach left it: 1 its fall left out on the floor (no room at its edge, the floor at its
-	// piece's top knot, or moved and put back with its reach), 2 the reach left as it was, the fall wanting room or ramp, 4 the
-	// ramp past its fall left standing a metre and more over the floor, its foot held up for the room or the floor in its
-	// piece dipping under its lower knot.)
+	// piece's top knot, or moved and put back with its reach), 2 the reach left as it was, the fall wanting room or ramp, 4 its
+	// water from the fall's own place on left standing a metre and more over the floor, its foot held up for the room or the
+	// floor in its piece dipping under its lower knot.)
 	FThreadSafeCounter FallsDeepened, FallsMoved;
 	TArray<uint8> FallFared; FallFared.SetNumZeroed(NR);
 	for (int32 Pass = 0; Pass < 8; ++Pass)
@@ -3715,7 +3715,7 @@ void SlonkLand::CarveRivers(FLandModel& M, const FPlanetTerrainParams& P)
 	{
 		M.RefitFallsUnmoved += (F & 1) ? 1 : 0; M.RefitFallsAsTheyWere += (F & 2) ? 1 : 0; M.RefitFallsRampOver += (F & 4) ? 1 : 0;
 	}
-	UE_LOG(LogTemp, Display, TEXT("Land: the refit's falls over its passes: %d times deepened, %d moved back to a floor's edge; at the last, %d left out on a floor (no room at its edge, the floor at its top knot, or put back), %d reaches left as they were (no room or ramp for the fall), %d ramps over a floor"),
+	UE_LOG(LogTemp, Display, TEXT("Land: the refit's falls over its passes: %d times deepened, %d moved back to a floor's edge; at the last, %d left out on a floor (no room at its edge, the floor at its top knot, or put back), %d reaches left as they were (no room or ramp for the fall), %d with the water from the fall on over a floor"),
 		M.RefitFallsDeepened, M.RefitFallsMoved, M.RefitFallsUnmoved, M.RefitFallsAsTheyWere, M.RefitFallsRampOver);
 	TArray<uint64> Records;
 	Records.SetNumZeroed(NR);
