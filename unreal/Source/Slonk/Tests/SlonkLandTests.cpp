@@ -2963,7 +2963,7 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 		TestTrue(TEXT("a stream into a great river comes down to its valley's floor, not on a ridge over it, nor under the river's water"),
 			Joins > 50 && JoinSteps > 200 && JoinsPerched <= Joins / 50 && UnderJoinsHit == 0);
 		TestTrue(TEXT("the carve's fitting the streams into greater rivers again under their floors settled"), M->RefitPasses > 0 && M->RefitUnsettled == 0);
-		AddInfo(FString::Printf(TEXT("the refit's falls over its passes: %d times deepened, %d moved back off a floor to its edge, %d left out on a floor for want of room, %d reaches left as they were for want of room or ramp"),
+		AddInfo(FString::Printf(TEXT("the refit's falls over its passes: %d times deepened, %d moved back off a floor to its edge; at the last, %d left out on a floor for want of room, %d reaches left as they were for want of room or ramp"),
 			M->RefitFallsDeepened, M->RefitFallsMoved, M->RefitFallsUnmoved, M->RefitFallsAsTheyWere));
 		TestTrue(TEXT("the carve's refit leaves no fall out on a greater river's floor, nor a reach with one as it was"), M->RefitFallsUnmoved == 0 && M->RefitFallsAsTheyWere == 0);
 	});

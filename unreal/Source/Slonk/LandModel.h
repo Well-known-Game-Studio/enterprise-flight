@@ -259,9 +259,9 @@ struct SLONK_API FLandModel
 	/** The carve's last pass over the streams into greater rivers, fitted again under the floors as fitted (not kept on the
 	 *  disk: a model read back has 0s): how many passes it took, and how many streams the last still moved (0: settled). */
 	int32 RefitPasses = 0, RefitUnsettled = 0;
-	/** How its falls fared, summed over its passes, each reach once a pass (not kept on the disk): their feet brought down,
-	 *  falls moved back off the floor to its edge, falls left out on the floor for want of room, and reaches left as they were
-	 *  for want of room or ramp for their falls. */
+	/** How its falls fared (not kept on the disk): summed over its passes, each reach once a pass, their feet brought down and
+	 *  falls moved back off the floor to its edge; and as its last look at each reach left it, falls left out on the floor for
+	 *  want of room at its edge, and reaches left as they were for want of room or ramp for their falls. */
 	int32 RefitFallsDeepened = 0, RefitFallsMoved = 0, RefitFallsUnmoved = 0, RefitFallsAsTheyWere = 0;
 	/** The wear's letting its lakes down (not kept on the disk): higher lakes a lower one's way out let out under their lips
 	 *  (over all its rounds), lower lakes held over that, and closed lakes over their lips opened and balanced again under them. */
