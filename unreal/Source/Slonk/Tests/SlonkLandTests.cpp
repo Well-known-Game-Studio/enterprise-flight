@@ -2969,6 +2969,169 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 			M->RefitFallsUnmoved == 0 && M->RefitFallsAsTheyWere == 0 && M->RefitFallsRampOver == 0);
 	});
 
+	// ---- a river's channel where its reaches meet and where a stream joins it, as drawn (rivers clear of lakes, falls,
+	// estuaries and mouths' shapes): at a cell's middle on a main stem that winds there two widths and more off its course,
+	// no channel's water out on its floor a width and more from where the channel runs (as a channel drawn on round the end
+	// of each reach's course, as far out as it winds there, would be); and a stream joining a river (of 100 m3/s and
+	// more), along its channel's middle over the last half of its reach and on to the river's channel's middle: its water
+	// (its channel's or a lake's) not stopping short of the river's channel (as where it ended at the cell's middle, short of
+	// a river winding off it), nor running on past it once in it (as where the river winds toward it) ----
+	Aside([&]()
+	{
+		auto FallOfReach = [&](int32 X) { const int32 Y = M->DownOf(X); return Y < 0 ? 0.0 : FMath::Max((double)M->Surface[X] - (double)M->Surface[Y], 0.0) / FMath::Max(ReachOf(X), 1.0); };
+		// (WaterNear's estuary bit, LandWater.cpp's LandEstuaryBit.)
+		constexpr uint8 EstuaryBit = 16;
+		auto Clear = [&](int32 X)
+		{
+			if (X < 0 || !M->IsRiver(X) || M->Lake[X] >= 100.f || M->RiverFall(X) != 0 || (M->WaterNear[X] & EstuaryBit)) { return false; }
+			const int32 I = M->MouthIndex(X);
+			return !(I >= 0 && M->MouthShapes.IsValidIndex(I) && M->MouthShapes[I] >= 0);
+		};
+		// (The middle of a reach's channel at T, as WaterAt winds it off the reach's course: its flow, width and fall on
+		// toward the next reach's where it is that reach's main stem.)
+		auto ChannelAt = [&](int32 X, double T)
+		{
+			const int32 Y = M->DownOf(X), YY = Y >= 0 ? M->DownOf(Y) : -1;
+			const bool bStemX = YY >= 0 && M->UpOf(Y) == X && M->IsRiver(Y);
+			const double Q = FMath::Lerp(M->DischargeM3s(X), bStemX ? M->DischargeM3s(Y) : M->DischargeM3s(X), T);
+			const double Fall = FMath::Lerp(FallOfReach(X), bStemX ? FallOfReach(Y) : FallOfReach(X), T);
+			const FVector Pt = M->RiverPoint(X, T);
+			const FVector Left = Across(M->RiverPoint(X, FMath::Max(T - 0.002, 0.0)), M->RiverPoint(X, FMath::Min(T + 0.002, 1.0)));
+			return (Pt + Left * (M->RiverMeanderCm(X, T, WidthOf(Q), Fall, M->RiverFall(X)) / P.RadiusCm)).GetSafeNormal();
+		};
+		// (A stream's channel's middle at T, as WaterAt draws it: wound off the straight pieces its course is drawn as (its
+		// meanders' noise read there, which a curved course's own points stand tens of metres off), by its flatness, and
+		// straightened over its last ten widths, as a stream joining a river is.)
+		auto StreamAt = [&](int32 X, double T)
+		{
+			const int32 Np = M->RiverCoursePieces(X);
+			const int32 Sg = FMath::Min(FMath::FloorToInt32(T * Np), Np - 1);
+			const FVector A = M->RiverPoint(X, (double)Sg / Np), B = M->RiverPoint(X, (Sg + 1.0) / Np);
+			const FVector Q = FMath::Lerp(A, B, T * Np - Sg).GetSafeNormal();
+			const double Wd = WidthOf(M->DischargeM3s(X)), L = FMath::Max(ReachOf(X), 1.0);
+			const double Tn = FMath::Clamp(10.0 * Wd / L, 0.05, 0.4);
+			const double Share = SlonkLand::MeanderFlatness(FallOfReach(X), M->RiverHardness(X, T), M->RiverRiseCm(X, T)) * (1.0 - FMath::SmoothStep(1.0 - Tn, 1.0, T));
+			return (Q + Across(A, B) * (SlonkLand::RiverMeanderCm(Q, P.RadiusCm, Wd, Share) / P.RadiusCm)).GetSafeNormal();
+		};
+		auto InChannel = [&](const FVector& D) { const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(Wet, D, 0.0); return S.bWater && S.River >= 0.02f; };
+		// (In water: a river's channel, or a lake's or the sea's water it runs into on its way.)
+		auto InWater = [&](const FVector& D) { const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(Wet, D, 0.0); return S.bWater && (S.River >= 0.02f || !S.bModelRiver); };
+		auto Cm = [&](const FVector& A, const FVector& B) { return FMath::Acos(FMath::Clamp(FVector::DotProduct(A, B), -1.0, 1.0)) * P.RadiusCm; };
+		// (The river's channel's middle about a cell's middle: the last quarter of the reach into it, the first of the reach
+		// on from it, 6 m apart or so.)
+		auto MainLine = [&](int32 R, TArray<FVector>& Line)
+		{
+			Line.Reset();
+			const int32 Up = M->UpOf(R);
+			for (int32 k = 0; k <= 400; ++k) { Line.Add(ChannelAt(Up, 0.75 + 0.25 * k / 400.0)); }
+			for (int32 k = 1; k <= 400; ++k) { Line.Add(ChannelAt(R, 0.25 * k / 400.0)); }
+		};
+		auto Nearest = [&](const TArray<FVector>& Line, const FVector& D, FVector* OutAt = nullptr)
+		{
+			double Best = TNumericLimits<double>::Max();
+			for (const FVector& Q : Line) { const double Dq = Cm(D, Q); if (Dq < Best) { Best = Dq; if (OutAt) { *OutAt = Q; } } }
+			return Best;
+		};
+		int32 Nodes = 0, Rings = 0, Joins = 0, Broken = 0, Past = 0, BrokenOn = 0;
+		double WorstRing = 0.0, WorstGap = 0.0, WorstPast = 0.0;
+		TArray<FVector> Line;
+		for (int64 Kc = 0; Kc < NC && (Nodes < 300 * More || Joins < 300 * More); ++Kc)
+		{
+			const int32 C = Scatter(Kc);
+			if (!Clear(C)) { continue; }
+			const int32 R = M->DownOf(C);
+			if (!Clear(R) || M->DownOf(R) < 0) { continue; }
+			const int32 Up = M->UpOf(R);
+			if (!Clear(Up) || M->DownOf(Up) != R) { continue; }
+			const double WdR = WidthOf(M->DischargeM3s(R));
+			if (Up == C && Nodes < 300 * More)
+			{
+				// (Where the main stem runs on: the half of the circle about the cell's middle, as far out as its channel winds
+				// there, that faces where its channel is; a channel drawn round a reach's end runs round it.)
+				const FVector Mid = M->RiverPoint(R, 0.0), Chan = ChannelAt(R, 0.0);
+				const double Wind = Cm(Mid, Chan);
+				if (Wind < 2.0 * WdR) { continue; }
+				++Nodes;
+				MainLine(R, Line);
+				// (Differences of points a few hundred metres apart: under GetSafeNormal's own tolerance.)
+				const FVector Out = (Chan - Mid).GetSafeNormal(1.0e-30);
+				const FVector Way = (M->RiverPoint(R, 0.01) - M->RiverPoint(C, 0.99)).GetSafeNormal(1.0e-30);
+				// (Not where another river coming into the cell runs by: its own channel, over its last half.)
+				TArray<FVector> Others;
+				double WdOthers = 0.0;
+				for (int32 K = 0; K < 8; ++K)
+				{
+					const int32 Nb = M->Neighbour(R, K);
+					if (Nb == C || M->DownOf(Nb) != R || !M->IsRiver(Nb)) { continue; }
+					WdOthers = FMath::Max(WdOthers, WidthOf(M->DischargeM3s(Nb)));
+					for (int32 k = 0; k <= 400; ++k) { Others.Add(StreamAt(Nb, 0.5 + 0.5 * k / 400.0)); }
+				}
+				// (Round the half circle every 5 degrees: water there a width and more off the river's own line, and off any
+				// other stream's as it is drawn, over 15 degrees and more of it.)
+				int32 Hits = 0; double Here = 0.0;
+				for (int32 Deg = -85; Deg <= 85; Deg += 5)
+				{
+					const double A = FMath::DegreesToRadians((double)Deg);
+					const FVector D = (Mid + (Out * FMath::Cos(A) + Way * FMath::Sin(A)) * (Wind / P.RadiusCm)).GetSafeNormal();
+					const double Off = Nearest(Line, D);
+					if (Off > WdR && InChannel(D) && (Others.Num() == 0 || Nearest(Others, D) > 0.5 * WdOthers + 3000.0)) { ++Hits; Here = FMath::Max(Here, Off); }
+				}
+				const bool bRing = Hits >= 3;
+				if (!bRing) { Here = 0.0; }
+				Rings += bRing ? 1 : 0;
+				WorstRing = FMath::Max(WorstRing, Here);
+				Place(TEXT("a river's channel drawn on round the end of a reach"), R, Mid, bRing ? 1 : 0, Here);
+			}
+			else if (Up != C && Joins < 300 * More && M->DischargeM3s(R) >= 100.0)
+			{
+				// (A stream joining: along its channel's middle from halfway along its reach (as far back as it comes over to the
+				// river's channel from, JoinSpan) to its end, then on to the nearest of the river's, every 10 m or so; the longest
+				// run out of water.)
+				++Joins;
+				MainLine(R, Line);
+				TArray<FVector> Walk;
+				const double Lc = FMath::Max(ReachOf(C), 1.0);
+				const int32 Ns = FMath::Clamp(FMath::CeilToInt32(Lc / 2.0 / 1000.0), 8, 1600);
+				for (int32 k = 0; k <= Ns; ++k) { Walk.Add(StreamAt(C, 0.5 + 0.5 * k / Ns)); }
+				FVector Into = Walk.Last();
+				const double Gap = Nearest(Line, Walk.Last(), &Into);
+				const int32 Ng = FMath::CeilToInt32(Gap / 1000.0);
+				for (int32 k = 1; k <= Ng; ++k) { Walk.Add(FMath::Lerp(Walk.Last(), Into, 1.0 / (Ng - k + 1)).GetSafeNormal()); }
+				// (Out of water over more than its own width, or 30 m: not a sample's edge.)
+				const double WdC = WidthOf(M->DischargeM3s(C)), Allow = FMath::Max(WdC, 3000.0);
+				// (The run out of water that ends where the walk does, at the river's channel: its water stopping short of
+				// it; any other: its water broken on its way. And how far it runs on past the river's channel, once in it.)
+				double Run = 0.0, Broken0 = 0.0, PastIt = 0.0;
+				bool bInIt = false;
+				for (int32 k = 0; k < Walk.Num(); ++k)
+				{
+					if (k <= Ns)
+					{
+						const double ToIt = Nearest(Line, Walk[k]);
+						bInIt |= ToIt < 0.5 * WdR;
+						if (bInIt) { PastIt = FMath::Max(PastIt, ToIt - 0.5 * WdR - 0.5 * WdC); }
+					}
+					if (InWater(Walk[k])) { Broken0 = FMath::Max(Broken0, Run); Run = 0.0; continue; }
+					Run += k > 0 ? Cm(Walk[k - 1], Walk[k]) : 0.0;
+				}
+				const double Short = Run;
+				const bool bShort = Short > Allow, bPast = PastIt > Allow, bBrokenOn = Broken0 > Allow;
+				Broken += bShort ? 1 : 0;
+				Past += bPast ? 1 : 0;
+				BrokenOn += bBrokenOn ? 1 : 0;
+				WorstGap = FMath::Max(WorstGap, Short);
+				WorstPast = FMath::Max(WorstPast, PastIt);
+				Place(TEXT("a stream's water stopping short of the river it joins"), C, M->RiverPoint(C, 1.0), bShort ? 1 : 0, Short);
+				Place(TEXT("a stream running on past the channel of the river it joins"), C, M->RiverPoint(C, 1.0), bPast ? 1 : 0, PastIt);
+				Place(TEXT("a stream's water broken on its last half"), C, M->RiverPoint(C, 1.0), bBrokenOn ? 1 : 0, Broken0);
+			}
+		}
+		AddInfo(FString::Printf(TEXT("channels where rivers' reaches meet: %d cells' middles where a main stem winds two widths and more off its course, %d with its channel's water drawn on round the end of a reach a width and more from where it runs (the most %.0f m off); %d streams joining rivers of 100 m3/s and more, %d of them with their water stopping short of the river's channel (the longest gap %.0f m), %d running on past it (the most %.0f m), and %d with their water broken further up their last half (by lakes' and rivers' own rules, not the join's)"),
+			Nodes, Rings, WorstRing / 100.0, Joins, Broken, WorstGap / 100.0, Past, WorstPast / 100.0, BrokenOn));
+		TestTrue(TEXT("a river's channel ends with each reach's, not drawn on round its end; a stream runs on in water into the channel of the river it joins, and no further"),
+			Nodes > 20 && Joins > 50 && Rings == 0 && Broken <= Joins / 100 && Past <= Joins / 100);
+	});
+
 	// ---- streams into a river about its mouth, where WaterAt brings the river's water down under the level its record
 	// holds (in an estuary's funnel, on a delta's plain, to the land at its mouth): up each one's course from where it joins,
 	// every 50 m while it lies on the river's floor (its floodplain, out past an estuary's funnel as wide as it may be, and
@@ -3284,6 +3447,9 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 			{
 				const int32 U = Ins[a];
 				const double Lu = ReachOf(U), Lx = ReachOf(X);
+				// (A stream ending over at the river's channel, off its course (FLandModel::JoinShift): its line and the river's
+				// are two, its own on into the river's water; between their ends lies the river's floor, not a step.)
+				const bool bOff = FMath::Acos(FMath::Clamp(FVector::DotProduct(M->RiverPoint(U, 1.0), M->NextPoint(U)), -1.0, 1.0)) * P.RadiusCm > 100.0;
 				for (const double Off : { 0.0, -0.5, 0.5 })
 				{
 					// (Down each reach's own part; across the cell's middle only down the middle, where the two reaches' sides
@@ -3294,7 +3460,7 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 						const int32 Rc = Part == 0 ? U : X;
 						const double Lr = Part == 0 ? Lu : Lx;
 						const int32 Count = FMath::CeilToInt32(0.1 * Lr / 1.0e3);
-						if (Off != 0.0 && Part == 1) { Found += Ln.Count(1.0e3, Here); Ln.Reset(); }
+						if ((Off != 0.0 || bOff) && Part == 1) { Found += Ln.Count(1.0e3, Here); Ln.Reset(); }
 						for (int32 k = 0; k <= Count; ++k)
 						{
 							const double T = Part == 0 ? 0.9 + 0.1 * k / Count : 0.1 * k / Count;

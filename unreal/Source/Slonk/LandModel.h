@@ -449,8 +449,22 @@ struct SLONK_API FLandModel
 	 *  Returns how many (0 where the model has none). For the small valleys the field cuts between the rivers. */
 	int32 DrainageAbout(const FVector& Dir, FVector OutMid[4], FVector OutWay[4], double OutWeight[4]) const;
 	/** The middle of a river's course from a river cell (T 0) to the cell it drains to (T 1), before its meanders: the cubic
-	 *  WaterAt runs it along, through the cell it comes from (its largest inflow) and the one it goes on to. */
+	 *  WaterAt runs it along, through the cell it comes from (its largest inflow) and the one it goes on to. A stream joining
+	 *  a greater river comes over along the last of it to where that river's channel runs at the cell's middle (JoinShift,
+	 *  JoinSpan). */
 	FVector RiverPoint(int32 C, double T) const;
+	/** Where a stream running into a greater river ends, from the next cell's middle (on the unit sphere; zero for any other
+	 *  reach): the greater river's channel there, wound off its course as WaterAt winds it (RiverMeanderCm, its reach's at
+	 *  its start). Not into a lake, nor out of one (the carve reads a lake's outflow's course for its lip), nor where that
+	 *  reach's channel is straightened by its mouth's shape or its estuary. */
+	FVector JoinShift(int32 C) const;
+	/** How much of its reach a stream comes over to JoinShift along, Shift its JoinShift: whole eighths, so WaterAt's straight
+	 *  pieces of its course run on the way over, as many as turn it no more than a quarter of its way across (14 degrees),
+	 *  one to four; 0 without one. */
+	double JoinSpan(int32 C, const FVector& Shift) const;
+	/** How much of JoinShift a stream's course has come over at T along its reach, over the last Span of it (JoinSpan):
+	 *  none before, all at its end, evenly between. */
+	static double JoinRamp(double T, double Span) { return Span > 0.0 ? FMath::Clamp((T - (1.0 - Span)) / Span, 0.0, 1.0) : 0.0; }
 	/** The cell a cell's largest inflow comes from, or -1 (a source). */
 	int32 UpOf(int32 C) const;
 	/** Remakes WaterNear, UpK and the river cells' bits from the rest, after erosion or a model read back (keeping the
