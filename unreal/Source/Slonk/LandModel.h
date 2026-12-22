@@ -314,6 +314,12 @@ struct SLONK_API FLandModel
 	/** Each river cell's height over its base level (the level of the water it at last runs out into: the sea's, or a
 	 *  closed lake's or lowest hollow's), in 50 m steps, in RiverRank order (UpdateWater; not kept). */
 	TArray<uint8> RiverRises;
+	/** How far each river cell's channel winds off its course at its cell's middle (cm, to its left; 0 where it runs straight
+	 *  there, and where no stream joins it there), in RiverRank order: where the streams joining it there end (JoinShift).
+	 *  Kept, not read off the levels each time, so a stream's course changes only where UpdateWinds is called, not as the carve
+	 *  lowers the levels: it reads the land along the courses as they were before it, and fits the streams again along those
+	 *  its levels make (not kept on the disk: UpdateWater). */
+	TArray<float> RiverWinds;
 	/** After the wear (SlonkLand::LakeShores): where each lake's water stands on the land finer than its cells. The lake is
 	 *  flooded at its level over the land at ShoreSub x ShoreSub points a cell, from its own cells on into each cell its water
 	 *  reaches, as far as the land under its level is joined to its own water: so it fills the hollows and the arms of valleys
@@ -449,8 +455,23 @@ struct SLONK_API FLandModel
 	 *  Returns how many (0 where the model has none). For the small valleys the field cuts between the rivers. */
 	int32 DrainageAbout(const FVector& Dir, FVector OutMid[4], FVector OutWay[4], double OutWeight[4]) const;
 	/** The middle of a river's course from a river cell (T 0) to the cell it drains to (T 1), before its meanders: the cubic
-	 *  WaterAt runs it along, through the cell it comes from (its largest inflow) and the one it goes on to. */
+	 *  WaterAt runs it along, through the cell it comes from (its largest inflow) and the one it goes on to. A stream joining
+	 *  a greater river comes over along the last of it to where that river's channel runs at the cell's middle (JoinShift,
+	 *  JoinSpan). */
 	FVector RiverPoint(int32 C, double T) const;
+	/** Where a stream running into a greater river ends, from the next cell's middle (on the unit sphere; zero for any other
+	 *  reach): the greater river's channel there, wound off its course as WaterAt winds it (JoinWindCm). */
+	FVector JoinShift(int32 C) const;
+	/** How far that river's channel winds off its course there (RiverWinds; 0 for any other reach). Not into a lake, nor out
+	 *  of one (the carve reads a lake's outflow's course for its lip). */
+	double JoinWindCm(int32 C) const;
+	/** How much of its reach a stream comes over to JoinShift along, Shift its JoinShift: whole eighths, so WaterAt's straight
+	 *  pieces of its course run on the way over, as many as turn it no more than a quarter of its way across (14 degrees),
+	 *  one to four; 0 without one. */
+	double JoinSpan(int32 C, const FVector& Shift) const;
+	/** How much of JoinShift a stream's course has come over at T along its reach, over the last Span of it (JoinSpan):
+	 *  none before, all at its end, evenly between. */
+	static double JoinRamp(double T, double Span) { return Span > 0.0 ? FMath::Clamp((T - (1.0 - Span)) / Span, 0.0, 1.0) : 0.0; }
 	/** The cell a cell's largest inflow comes from, or -1 (a source). */
 	int32 UpOf(int32 C) const;
 	/** Remakes WaterNear, UpK and the river cells' bits from the rest, after erosion or a model read back (keeping the
@@ -461,6 +482,16 @@ struct SLONK_API FLandModel
 	/** Remakes RiverRises from the river cells' levels as they stand (UpdateWater does; the carve, once it has lowered them,
 	 *  so the floors it fits streams to are those WaterAt draws). */
 	void UpdateRises();
+	/** How much of its estuary a river cell's reach has at T along it (1 at its mouth, falling off up its funnel; 0 without
+	 *  one), and the mouth's record it is by (0: none). ReachCm and NextReachCm: how long its reach and the next one's are. */
+	double EstuaryAt(int32 C, double T, double ReachCm, double NextReachCm, uint32& OutRecord) const;
+	/** Remakes RiverWinds from the river cells' levels, heights over their bases and falls as they stand (UpdateWater does;
+	 *  the carve, once it has lowered them, with the falls it keeps, FallWordOf, before its record of them is made), less where
+	 *  a reach's channel is straightened at its start for its mouth's shape or its estuary; and marks the cells a stream's
+	 *  valley reaches past its own ring for its end lying off the cell's middle (LandWideBit: marks only added, so
+	 *  UpdateWater last, for them as a model read back has them). */
+	void UpdateWinds(TFunctionRef<uint32(int32)> FallWordOf);
+	void UpdateWinds() { UpdateWinds([this](int32 X) { return RiverFall(X); }); }
 	/** Keeps the mouths' records and shapes only where each is a river cell's and each shape whole (letting all go where
 	 *  one is not), and marks the cells each shape lies over in WaterNear and MouthNearCell: UpdateWater does, and the carve
 	 *  once it has made them. */
@@ -687,6 +718,19 @@ namespace SlonkLand
 	 *  wander about its curve of up to two widths and two fifths, eleven widths long, on a longer swing of up to three widths,
 	 *  forty widths long, WidthCm its width, each times Share (MeanderFlatness and its fades). */
 	SLONK_API double RiverMeanderCm(const FVector& OnCourse, double RadiusCm, double WidthCm, double Share);
+	/** How much of its meanders a river has at T along the reach its mouth's shape takes over at TrunkT (coming straight to
+	 *  there over its last ten widths), and in an estuary's funnel, by its share of it (FLandModel::EstuaryAt). */
+	SLONK_API double MouthEndFade(double TrunkT, double WidthCm, double ReachCm, double T);
+	SLONK_API double InFunnelFade(double Estuary);
+	/**
+	 * How far a place is from the middle of a reach's channel, which winds WindCm off its course (to its left): beside the
+	 * course (BeyondCm 0), LatCm to its left; past either end of it, BeyondCm on along its last straight piece, from where
+	 * the channel ends there. Not from the course's end less the winding, which would draw the channel on round the end in a
+	 * ring; but round the outside of a turn, as far as the way through the cell's middle that it shares with the reach it
+	 * meets there, Turn the angle to that from its last piece's (to the left at its start, to the right at its end): the two
+	 * reaches' channels come round to the same place, so the river runs on unbroken between them.
+	 */
+	SLONK_API double ChannelAcrossCm(double BeyondCm, double LatCm, double WindCm, double Turn);
 	/** Whether a fall 10 m and more high drops over a face a quarter as long as it is high (8 m at the least, and never
 	 *  longer than its river's width), rather than over its river's width: a sheer fall, not a ramp. The labs' switch
 	 *  ("sheer=0"); on by default. */
