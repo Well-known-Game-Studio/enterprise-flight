@@ -3394,6 +3394,13 @@ void AStarshipPawn::ProcessDebugCommand()
 		}
 		if (bFound)
 		{
+			// (The land shaped by its water (LandShape.h) stands hundreds of metres from what the searches read, in the ranges: the
+			// height it comes to is read off that, made there if it is not yet.)
+			if (Planet->Terrain->GetParams().Detail.IsValid() && Planet->Terrain->GetParams().Detail->IsShaped())
+			{
+				SlonkLand::FWaitForDetailTiles Wait;
+				H = FMath::Max(SlonkTerrain::SurfaceHeightCm(Planet->Terrain->GetParams(), Dir), 0.0);
+			}
 			const FTransform& TT = Planet->Terrain->GetComponentTransform();
 			const FVector Up = TT.TransformVectorNoScale(Dir).GetSafeNormal();
 			const FVector Pos = TT.TransformPositionNoScale(Dir * (Planet->GetRadiusCm() + H)) + Up * (Arg(3, 1000.f) * 100.f);
@@ -3809,6 +3816,7 @@ void AStarshipPawn::ProcessDebugCommand()
 				if (!bFound) { UE_LOG(LogTemp, Log, TEXT("Fauna goto mote: no mote country found on %s"), *Planet->GetDisplayName()); }
 				else
 				{
+					SlonkLand::FWaitForDetailTiles Wait;
 					const double Ground = FMath::Max(SlonkTerrain::SurfaceHeightCm(TP, Dir), 0.0);
 					const FVector Pos = TT.TransformPositionNoScale(Dir * (TP.RadiusCm + Ground + AltCm));
 					const FVector Up = TT.TransformVectorNoScale(Dir);
@@ -3987,6 +3995,7 @@ void AStarshipPawn::ProcessDebugCommand()
 					const SlonkFauna::FFaunaPose Here = SlonkFauna::PathAt(G, R, Now);
 					const SlonkFauna::FFaunaPose Ahead = SlonkFauna::PathAt(G, R, Now + AheadCm / FMath::Max(G.SpeedCmS, 100.0));
 					const FVector UpL = Ahead.PosCm.GetSafeNormal();
+					SlonkLand::FWaitForDetailTiles Wait;
 					const double Ground = FMath::Max(SlonkTerrain::SurfaceHeightCm(W.P, UpL), 0.0);
 					const FVector PosL = UpL * (R + Ground + AltCm);
 					const FVector Pos = TT.TransformPositionNoScale(PosL);

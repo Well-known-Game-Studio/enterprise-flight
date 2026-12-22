@@ -447,9 +447,12 @@ struct SLONK_API FLandModel
 	 *  - Where the sample is coarser than a river, its channel is not cut (it would alias into the chunk's vertices);
 	 *    coarser than its valley (its floodplain and its sides out to the land there), the valley is left too.
 	 *  - On land by a lake or on a floodplain, the water's level beside it (ShoreCm), for the refinement's fine detail.
+	 * Settled, 0..1: how much of the ground given is this water's already (land shaped to it, LandShape.h, whose floodplains lie
+	 * at their rivers' levels). A river's say goes by how far it moves the ground, so on a floodplain laid already it had next
+	 * to none, and a river beside it at another level took the plain its way; settled, it keeps its say there. 0: as ever.
 	 * Off the game thread, on every chunk worker; a direction far from any water is passed over at once.
 	 */
-	FLandWater WaterAt(const FVector& Dir, double MinWavelengthCm, double GroundCm) const;
+	FLandWater WaterAt(const FVector& Dir, double MinWavelengthCm, double GroundCm, double Settled = 0.0) const;
 	/** The four cells about a direction (planet-local, unit), bilinearly: each one's middle, the way its water runs from
 	 *  there (toward the cell it drains to, in the plane at its middle, unit; zero where it drains nowhere) and its weight.
 	 *  Returns how many (0 where the model has none). For the small valleys the field cuts between the rivers. */

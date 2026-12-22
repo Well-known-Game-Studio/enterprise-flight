@@ -1,0 +1,112 @@
+# Why our land doesn't look real, and what would fix it
+
+A review of the land as the game draws it, 2026-12-22, on `main` at 2b5171f (after #176). No game code was changed for it.
+
+## The short answer
+
+The land is noise with rivers laid on it. Water never shaped the ground between the rivers, so its valleys don't lead anywhere, and the eye notices at once. The river work of the last few weeks made the rivers right, but it could not fix this.
+
+The fix is to let water shape all the land, not only the great rivers' beds. A prototype on squares of our own worlds shows it works. It is a rebuild of the ranges and hills on every watery world, in stages.
+
+![the game today: smooth domes of mountains, a plain of even dimples, lakes with comb-tooth shores](terrain-realism/game_today.jpg)
+
+## What is wrong, worst first
+
+**1. Valleys that don't drain.** Seven squares of 64 km from the lab's world 0, sampled every 100 m, were filled with water and drained. This is how much of the valleys' length (streams draining 1 km² and more) lies in closed hollows, 3 m and more under the lip the water would have to climb to:
+
+| Square | Valleys' length in hollows | Land in hollows |
+|---|---|---|
+| mountains A | 37% | 13% |
+| mountains B | 64% | 24% |
+| mountains C | 55% | 20% |
+| hills A | 37% | 13% |
+| hills B | 33% | 11% |
+| plain | 11% | 4% |
+| plateau | 62% | 10% |
+
+A river's bed also gets gentler as the river grows: its fall goes as the area it drains to a power of roughly -0.35 to -0.6. Ours goes as -0.03 to -0.25.
+
+**2. Almost no rivers between the great ones.** Three of the four mountain and hill squares checked (mountains A, hills A and hills B) hold a river or floodplain over 0.08% of their land or less. The model draws only its larger rivers.
+
+**3. Mountains with no crests.** The ranges are ridged noise with grooves raked down their sides (`ErodedRidged`, then `GullyFilter`). They come out as rounded domes with parallel or star-shaped grooves. In a published study of how real terrain looks to people (Rajasekaran and others, 2022), ridged noise scored lowest of everything tested, 0.02 on a scale to 1. Real terrain scored 0.61 to 0.78.
+
+**4. Plains like an egg-box.** The small valleys are one size and one depth everywhere, so a plain is the same dimple to the horizon.
+
+**5. Colour that ignores the land.** Ground colour comes from wetness, steepness and kilometre-wide random patches (`terrain_material.py`, "Patches of darker, wetter ground"). Nothing ties it to valley floors, crests, height or which way a slope faces. From the air it reads as camouflage.
+
+**6. Lakes with comb-tooth shores.** The grooves of fault 3 stand up through the lakes' levels as rows of teeth.
+
+**7. No rock up close.** Steep ground is smooth. There are no cliffs, ledges or scree outside the canyons.
+
+## The prototype
+
+`tools/land_bench` works a square out as the water would leave it: every place drains downhill to a river, the sea or the edge; slopes ease as streams grow; no hillside stands steeper than about 35 to 39 degrees; and the height matches the land we have now over a few kilometres. It has its own simple renderer, so its pictures have no textures, plants or weather.
+
+![from above: today, the prototype, and the prototype on a shared skeleton](terrain-realism/maps.jpg)
+
+![from low over the land: today on the left, the prototype on the right](terrain-realism/views.jpg)
+
+Valleys in hollows fall to between 0.1% and 4.5% of their length. That comparison flatters the prototype, because it is built with the same draining routine that measures it. Today's figures above stand on their own.
+
+## The main risk: tiles that disagree
+
+The game makes land in tiles, each worked out alone. Two overlapping windows were compared 12 km inside each one's edge (mountains and hills; relief there 700 m to 4.8 km):
+
+| How the tiles are made | Apart, middle place | Apart, 90th of 100 |
+|---|---|---|
+| each finds its own valleys | 25 to 173 m | 88 to 430 m |
+| main valleys laid first, heights matched over 1.5 km | 0.3 to 10 m | 8 to 48 m |
+| main valleys laid first, heights wanted over 5 km | 15 to 34 m | 87 to 268 m |
+
+(The first row has no figure for mountains A.)
+
+(Superseded: see the next section.) The middle row blends well but looks worse: matching that closely brings the old noise's round bowls back. The last row looks right but does not agree well enough yet. Having both at once is the first thing to solve. The likely way is to take the wanted heights from the world's model, not from the noise.
+
+## How the seams were solved (same day)
+
+Tiles solved whole never agreed, whatever their margin: what differed at a tile's edge spread through it and grew with every pass. So the game does not solve tiles. It solves each main valley's ground on its own, from the valley's floor to its divides and 1.4 km past them, reading nothing of its neighbours. The land is the lowest of those surfaces, so two valleys' sides meet in a ridge where they cross. A valley then comes out the same whichever tile asks for it. Two windows of the same land agree to 0.00 cm (`Slonk.Land.Shape`).
+
+- `LandValleys.h`: a valley through every cell of the land model, graded as rivers grade their beds.
+- `LandShape.h`: each valley's ground.
+- `LandDetail.h`: the tiles, on cells of 100 m, 400 m and 1.6 km, the coarser ones for land seen from far off.
+- `slonk.Land.Shaped 0` puts the old land back, for comparing.
+
+Tried and dropped: one shared height along each divide (it left valleys standing on dams), and letting neighbours settle together (it left sunken plates).
+
+Found on the way, each now checked by `Slonk.Land.Shape`:
+
+- **Craters.** The new land was switched off inside craters, so on a cratered ice world the old land showed through in rings, up to 760 m off. Craters are now struck into the new land.
+- **Swinging valleys.** Led through a low point in every cell, each valley swung from side to side once a cell. They now follow the smoothed way their water runs.
+- **Lake shores.** Hillsides came down to lakes in a step (20 of 105 edges were steeper than 45 degrees and than before; now none).
+- **Near and far.** On coarse cells a valley's floor was a whole cell wide, so far land lay up to 200 m low and would have risen on the way down. The three grids now agree to within 18 m on the mean over 96 km. Single hills still differ, by some 70 to 200 m at the middle place in ranges.
+
+Still so:
+
+- There is one main valley for each cell of the model, so valleys in a wide range are rather evenly spaced.
+- Worlds without a land model's water (deserts such as seed 3, airless moons) keep the old land.
+
+## Proposed stages
+
+1. **Main valleys everywhere** (built). The model lays a valley through every one of its cells (some 10 km), so all tiles share them.
+2. **Ranges and hills shaped by water** (built), in place of the ridged noise and its grooves. Near ground first.
+3. **The same from far off** (built, out to the 156 km chunks), with coarser tiles, so a range doesn't change shape as you come down to it.
+4. **Plains and lake shores** by the same method, in place of the egg-box and the comb teeth.
+5. **Colour from the land:** green valley floors, bare crests, belts by height, scree under steep ground.
+6. **Rock up close:** cliffs, ledges and scree on steep ground.
+
+Each stage is its own pull request, judged by the hollows measure, by pictures, and by the existing river tests.
+
+**What it costs**
+- Every watery world's mountains and hills change shape. Towns, landing places and herds move with the ground.
+- Saved land is made again once.
+- The prototype would take about 0.9 s for a tile of today's size, before any tuning. Today's tiles take 0.4 s.
+- Dry and airless worlds need their own answer. Water should not shape a moon.
+
+**What this review did not do**
+- It did not compare with real elevation data. That would need a download, and it is the yardstick I would like next.
+- It looked at one Earth-like world in the lab and one in the game, not at deserts, ice worlds or moons. (An ice world has been looked at since.)
+- A count of landforms (ridges, valleys, slopes) was tried as a measure and dropped: our land and the prototype score almost alike, though they look nothing alike.
+
+## Source
+
+Rajasekaran, S. D., and others, "PTRM: Perceived Terrain Realism Metric", ACM Transactions on Applied Perception 19(2), 2022. Scores from its Table 6 and section 6.1. [Preprint](https://arxiv.org/abs/1909.04610).

@@ -1760,7 +1760,7 @@ void UPlanetTerrainComponent::UpdateView(const FVector& ViewLocationWorld, const
 	// The land's fine tiles about the ground under the view, asked for ahead of the chunks that will need them, nearest
 	// first and a few at a time, while the view is within 100 km of the ground: those within 60 km, as far as the chunks
 	// fine enough to carry them reach.
-	if (Params.Detail.IsValid() && CamDist - Params.RadiusCm < 1.0e7) { Params.Detail->Prefetch(CamDir, 6.0e6, 4); }
+	if (Params.Detail.IsValid()) { Params.Detail->PrefetchAbout(CamDir, CamDist - Params.RadiusCm); }
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Slonk_TerrainSelect);
 		for (int32 F = 0; F < 6; ++F)

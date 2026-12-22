@@ -17,6 +17,9 @@
 #include "PlanetTerrain.h"
 #include <atomic>
 
+class FLandGrounds;
+class FLandValleys;
+
 /** What a tile is eroded from. */
 struct FLandDetailIn
 {
@@ -133,9 +136,28 @@ public:
 	 *  where they stand in for it, so the land does not step where one gives way to the other. */
 	static constexpr double MeanDetail = 0.45;
 
+	/** What its tiles hold: the small valleys' detail over the land as it is, or the land itself, shaped by its water between
+	 *  the world's main valleys (LandShape.h), which takes the place of the ranges' ridges and gullies and the small valleys. */
+	enum class EKind : uint8 { Detail, Shaped };
+
 	/** For a world as these params draw it (its Detail and small valleys aside), whose terrain's chunks are ChunkSteps cells
 	 *  across (UPlanetTerrainComponent::GridSteps): where its levels fall, for which read the tiles. */
-	explicit FLandDetailTiles(const FPlanetTerrainParams& World, int32 ChunkSteps = 64);
+	explicit FLandDetailTiles(const FPlanetTerrainParams& World, int32 ChunkSteps = 64, EKind Kind = EKind::Detail) : FLandDetailTiles(World, ChunkSteps, Kind, 0, nullptr) {}
+	bool IsShaped() const { return Kind == EKind::Shaped; }
+	/** Whether a world's land can be shaped: it has a land model that holds its water, of cells fine enough (32 km at the most)
+	 *  that a valley to each is a landscape, and its grounds can be had in the room there is. Where not, tiles asked to be
+	 *  shaped are the small valleys'. */
+	static bool CanShape(const FPlanetTerrainParams& World);
+	/** Shaped, the land is had on Grids grids, each of cells four times as wide as the one before (100 m, 400 m, 1.6 km), the
+	 *  first for the terrain's 20 km chunks and finer, the next for the 39 and 78 km ones, the last for the 156 km ones: as far
+	 *  off as its valleys show (the 312 km chunks' points lie 5 km apart, and are drawn from 500 km off), so a range keeps its
+	 *  shape as it is come down to. All from the one set of main valleys. */
+	static constexpr int32 Grids = 3;
+	/** The next coarser grid's tiles (none: this is the last, or these are the small valleys'). */
+	const FLandDetailTiles* GetCoarser() const { return Coarser.Get(); }
+	/** Asks for the tiles about the view (at a unit direction, AltitudeCm over the sea's level), each grid's as far out as the
+	 *  chunks that read it are drawn, for a view near enough to have them. */
+	void PrefetchAbout(const FVector& Dir, double AltitudeCm) const;
 	~FLandDetailTiles();
 
 	/** Whether it was made for the world these params draw. */
@@ -145,7 +167,12 @@ public:
 	 *  is had there; OutCover that weight, 0..1: the share of the detail the tiles made give (the rest the caller's to
 	 *  fill: none where the sample is too coarse for it, under a FNoDetailTiles, or where its tiles are not yet made on the
 	 *  game thread, which does not wait for them). */
-	double At(const FVector& Dir, double MinWavelengthCm, double& OutCover) const;
+	double At(const FVector& Dir, double MinWavelengthCm, double& OutCover) const { double Ground = 0.0; return At(Dir, MinWavelengthCm, OutCover, Ground); }
+	/** Shaped: the land's height at a unit direction, cm, as fine as MinWavelengthCm asks, from the finest grid that is read
+	 *  at that and is made (the next coarser's standing in for one that is not); OutCover how much of it is had there, 0..1 (as At's; 0: none, and the height is nothing), and OutGround how much of that is ground, 0..1 (0 in
+	 *  the land model's water, whose bed stays as the model has it; easing between over a cell). With
+	 *  AboutCm, the mean over squares so wide of the same grid's land. */
+	double HeightAt(const FVector& Dir, double MinWavelengthCm, double& OutCover, double& OutGround, double AboutCm = 0.0) const;
 
 	/** Asks for the tiles within RadiusCm of a unit direction (planet-local) to be made, the nearest first, on pool threads,
 	 *  no more than MaxInFlight at once (it returns at once): the ground about the view, ahead of the chunks that need it. */
@@ -156,8 +183,8 @@ public:
 	int32 NumMade() const;
 	double MadeSeconds() const;
 
-	/** One tile as made (for the checks and the lab): its detail at each of its cells, S x S from (X0, Y0) on the face's
-	 *  grid, Lo and Hi its least and most. */
+	/** One tile as made (for the checks and the lab): its detail (or, shaped, its height, cm) at each of its cells, S x S
+	 *  from (X0, Y0) on the face's grid, Lo and Hi its least and most. */
 	struct FTileView { int32 S = 0, X0 = 0, Y0 = 0; float Lo = 0.f, Hi = 0.f; double Seconds = 0.0; TArray<float> Detail; };
 	FTileView MakeTileForCheck(int32 Face, int32 TX, int32 TY) const;
 
@@ -169,11 +196,23 @@ public:
 private:
 	TSharedPtr<FTile, ESPMode::ThreadSafe> Find(int32 Face, int32 TX, int32 TY, bool bMay) const;
 	TSharedPtr<FTile, ESPMode::ThreadSafe> Make(int32 Face, int32 TX, int32 TY) const;
+	TSharedPtr<FTile, ESPMode::ThreadSafe> MakeShaped(int32 Face, int32 TX, int32 TY) const;
 	/** Makes a slot's tile and puts it out for the samples waiting on it, letting the least lately used go past MaxTiles. */
 	void Fill(const TSharedPtr<FSlot, ESPMode::ThreadSafe>& Slot, int32 Face, int32 TX, int32 TY) const;
-	double FaceAt(int32 Face, double U, double V, double Level, bool bMay, double& OutCover) const;
+	double At(const FVector& Dir, double MinWavelengthCm, double& OutCover, double& OutGround, double AboutCm = 0.0) const;
+	double FaceAt(int32 Face, double U, double V, double Level, bool bMay, double& OutCover, double& OutGround) const;
 
+	FLandDetailTiles(const FPlanetTerrainParams& World, int32 ChunkSteps, EKind Kind, int32 Grid, const TSharedPtr<const FLandValleys, ESPMode::ThreadSafe>& Shared);
 	FPlanetTerrainParams World;
+	EKind Kind = EKind::Detail;
+	/** Which grid it is (0: the finest) and its cells' side, cm. */
+	int32 Grid = 0;
+	/** How many times wider the widest chunks that read it are than the finest grid's. */
+	double Out() const { return Grid == 0 ? 1.0 : Grid == 1 ? 4.0 : 8.0; }
+	double Cell = CellCm;
+	TSharedPtr<FLandDetailTiles, ESPMode::ThreadSafe> Coarser;
+	/** Shaped: the world's valleys' grounds, which its tiles are set together from. */
+	TUniquePtr<FLandGrounds> Grounds;
 	/** One cell's side in a face's U (and V). */
 	double NodeU = 0.0;
 	/** The bounds by the terrain's levels (FullUnderCm()), cm. */

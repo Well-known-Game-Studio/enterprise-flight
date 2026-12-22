@@ -17,6 +17,7 @@
 #include "Async/ParallelFor.h"
 #include "ImageUtils.h"
 #include "../LandDetail.h"
+#include "../LandValleys.h"
 #include "../LandModel.h"
 #include "../PlanetTerrain.h"
 #include "../TerrainScatter.h"
@@ -1293,6 +1294,77 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 						}
 					}
 				}
+				// (With "dump" after it: the place's square written out for a bench outside the engine, every 100 m, or "cell:<m>":
+				// Saved/LandLab/dumps/<name>.bin, four int32 (1, the cells a side, how many layers, 0) and a double (a cell, cm), then
+				// the layers, floats row by row from the south-west: the land without its small valleys and gullies, as the game draws it
+				// (tiles and all), how far it is held (water, a floodplain, a lake, the sea), how much of it is a range, its water; where
+				// the main valleys run (FLandValleys: 1 a valley's, 2 a river's) and their floors' levels, the level the land comes to, and the
+				// cell each valley is of and the one it drains to.)
+				if (W.Contains(TEXT("dump")))
+				{
+					SlonkLand::FWaitForDetailTiles WaitTiles;
+					FPlanetTerrainParams WetB = Wet; WetB.bSmallValleys = false; WetB.Detail.Reset();
+					FPlanetTerrainParams WetT = Wet; WetT.bSmallValleys = true;
+					// (Shaped by its water as the game's is; "shaped:0" the land as before.)
+					WetT.Detail = MakeShared<FLandDetailTiles, ESPMode::ThreadSafe>(WetT, 64, W.Contains(TEXT("shaped:0")) ? FLandDetailTiles::EKind::Detail : FLandDetailTiles::EKind::Shaped);
+					double Cm = 1.0e4;
+					for (const FString& Wd : W) { if (Wd.StartsWith(TEXT("cell:")) && Wd != W[1]) { Cm = FMath::Max(FCString::Atod(*Wd.Mid(5)), 5.0) * 100.0; } }
+					const int32 Sd = FMath::Clamp(FMath::RoundToInt32(Pl.ExtentCm / Cm), 16, 4096);
+					const FVector E1 = FVector::CrossProduct(FMath::Abs(Pl.Dir.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, Pl.Dir).GetSafeNormal(), E2 = FVector::CrossProduct(Pl.Dir, E1);
+					TArray<float> Layers[10];
+					const FLandValleys Valleys(Wet);
+					for (TArray<float>& La : Layers) { La.SetNumUninitialized(Sd * Sd); }
+					ParallelFor(Sd, [&](int32 j)
+					{
+						for (int32 i = 0; i < Sd; ++i)
+						{
+							const int32 k = j * Sd + i;
+							const FVector D = (Pl.Dir + (E1 * ((i + 0.5 - 0.5 * Sd) * Cm) + E2 * ((j + 0.5 - 0.5 * Sd) * Cm)) / P.RadiusCm).GetSafeNormal();
+							const FPlanetTerrainSample Sb = SlonkTerrain::SampleStructure(WetB, D, 2.0 * Cm);
+							const FPlanetTerrainSample St = SlonkTerrain::SampleStructure(WetT, D, Cm);
+							Layers[0][k] = (float)Sb.HeightCm; Layers[1][k] = (float)St.HeightCm;
+							Layers[5][k] = 0.f; Layers[6][k] = 0.f; Layers[8][k] = -1.f; Layers[9][k] = -1.f; Layers[7][k] = (float)Valleys.WantedCm(D);
+							Layers[2][k] = Sb.bWater || Sb.HeightCm <= 0.0 ? 1.f : Sb.Held; Layers[3][k] = Sb.Mountain; Layers[4][k] = St.bWater ? 1.f : 0.f;
+						}
+					});
+					{
+						// (Each cell's within the square and two cells of it.)
+						const double Reach = 0.5 * UE_DOUBLE_SQRT_2 * Sd * Cm + 2.0 * Valleys.CellCm();
+						auto Mark = [&](const FVector& At, float Kind, double Level, int32 C)
+						{
+							const FVector T = At / FMath::Max(FVector::DotProduct(At, Pl.Dir), 0.1) - Pl.Dir;
+							const int32 i = FMath::FloorToInt32(FVector::DotProduct(T, E1) * P.RadiusCm / Cm + 0.5 * Sd), j = FMath::FloorToInt32(FVector::DotProduct(T, E2) * P.RadiusCm / Cm + 0.5 * Sd);
+							if (i < 0 || j < 0 || i >= Sd || j >= Sd) { return; }
+							const int32 k = j * Sd + i;
+							if (Layers[5][k] == 0.f || Level < Layers[6][k]) { Layers[5][k] = Kind; Layers[6][k] = (float)Level; Layers[8][k] = (float)C; Layers[9][k] = (float)M->DownOf(C); }
+						};
+						int32 Nv = 0, Nr = 0;
+						for (int32 C = 0; C < NC; ++C)
+						{
+							const FVector Dc = M->CellDir(C / (N * N), C % N, (C % (N * N)) / N);
+							if (FVector::DotProduct(Dc, Pl.Dir) < FMath::Cos(Reach / P.RadiusCm)) { continue; }
+							if (Valleys.NodeOf(C).Kind == FLandValleys::EKind::River)
+							{
+								const int32 Ns = FMath::CeilToInt32(2.5 * M->RiverReachCm(C) / Cm), R = M->DownOf(C);
+								for (int32 s = 0; s <= Ns; ++s) { Mark(M->RiverPoint(C, (double)s / Ns), 2.f, FMath::Max(M->RiverLevelAt(C, R, (double)s / Ns), 0.0), C); }
+								++Nr;
+								continue;
+							}
+							const FLandValleys::FCourse Cr = Valleys.CourseOf(C);
+							if (!Cr.bHas) { continue; }
+							const int32 Ns = FMath::CeilToInt32(2.5 * Cr.ReachCm / Cm);
+							for (int32 s = 0; s <= Ns; ++s) { Mark(Cr.At((double)s / Ns), 1.f, Cr.LevelCm((double)s / Ns), C); }
+							++Nv;
+						}
+						UE_LOG(LogTemp, Display, TEXT("LAB-DUMP %s: %d valleys' reaches and %d rivers'"), *W[0], Nv, Nr);
+					}
+					TArray64<uint8> Bytes;
+					const int32 Head[4] = { 1, Sd, 10, 0 };
+					Bytes.Append((const uint8*)Head, sizeof(Head)); Bytes.Append((const uint8*)&Cm, sizeof(Cm));
+					for (const TArray<float>& La : Layers) { Bytes.Append((const uint8*)La.GetData(), (int64)La.Num() * sizeof(float)); }
+					FFileHelper::SaveArrayToFile(Bytes, *(Root / TEXT("dumps") / (W[0] + TEXT(".bin"))));
+					UE_LOG(LogTemp, Display, TEXT("LAB-DUMP %s: %d x %d cells of %.0f m"), *W[0], Sd, Sd, Cm / 100.0);
+				}
 				Pl.Caption = FString::Printf(TEXT("asked for: %s"), *Ln);
 				Pl.ElevDeg = 30.0;
 				// (With mfloor=, mfilter= and the like, the mountains drawn as FMountainTune asks, in every copy of the place: from
@@ -1443,7 +1515,10 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 	// (The world with the game's tiles of its land eroded finer than the model's cells, made as the places need them,
 	// the lab waiting for them on the game thread.)
 	FPlanetTerrainParams WetT = Wet;
-	WetT.Detail = MakeShared<FLandDetailTiles, ESPMode::ThreadSafe>(Wet);
+	// (The land shaped by its water, as the game's; world.txt's "shaped=0", as before.)
+	FString ShapedWord;
+	const bool bLabShaped = !LabWorldSetting(WorldWords, TEXT("shaped"), ShapedWord) || ShapedWord != TEXT("0");
+	WetT.Detail = MakeShared<FLandDetailTiles, ESPMode::ThreadSafe>(Wet, 64, bLabShaped ? FLandDetailTiles::EKind::Shaped : FLandDetailTiles::EKind::Detail);
 	SlonkLand::FWaitForDetailTiles WaitTiles;
 	// A tile of the land eroded finer than the model's cells (LandDetail.h) over a square (Extent across, in the frame
 	// SampleGrid draws it in), at 100 m, grown by a quarter to each side for the water coming in from outside: its base
