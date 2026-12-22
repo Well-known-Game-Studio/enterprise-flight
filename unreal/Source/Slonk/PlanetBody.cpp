@@ -4222,9 +4222,9 @@ void APlanetBody::UpdateLandModel()
 			UE_LOG(LogTemp, Log, TEXT("%s: its worn land held until the view rises from the ground"), *GetDisplayName());
 		}
 	}
-	// Turned on or off (slonk.Land.Erosion): the terrain made again with it or without.
+	// Turned on or off (slonk.Land.Erosion): the terrain made again with it or without, and the towns on it.
 	const bool bOn = CVarLandErosion.GetValueOnGameThread() != 0;
-	if (bTerrainActive && (bOn && LandModel.IsValid()) != TerrainParams.Land.IsValid()) { EnsureTerrain(); }
+	if (bTerrainActive && (bOn && LandModel.IsValid()) != TerrainParams.Land.IsValid()) { EnsureTerrain(); ClearCities(); }
 	// And its fine tiles (slonk.Land.Detail), where its model is had: the terrain made again with them or without (and its towns,
 	// which stand on it), and those made let go when they are turned off.
 	const bool bDetailOn = CVarLandDetail.GetValueOnGameThread() != 0;

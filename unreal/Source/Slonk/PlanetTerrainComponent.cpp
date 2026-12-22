@@ -1516,6 +1516,7 @@ void UPlanetTerrainComponent::Prefetch(FNode& N, const FVector& AtLocal, int32 B
 	const double Ang = FMath::Acos(FMath::Clamp(FVector::DotProduct(AtLocal / FMath::Max(AtDist, 1.0), N.Centre), -1.0, 1.0));
 	if (Ang - N.EdgeCm * 0.75 / Params.RadiusCm > HorizonAng) { return; }
 	N.LastWanted = Stamp;
+	HaveHeight(N);
 	const FVector NodeAt = N.Origin + N.Centre * N.CentreHeightCm;
 	const double Reach = N.EdgeCm * 0.75;
 	const double Dist = FMath::Max(FVector::Dist(AtLocal, NodeAt) - Reach, 0.0);
@@ -2653,16 +2654,17 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 			Ranked.StableSort([](const TPair<double, const FTownSite*>& A, const TPair<double, const FTownSite*>& B) { return A.Key > B.Key; });
 			// (The search read the land without its fine tiles: the best of them that stands on the land as it is drawn too.)
 			SlonkLand::FDrawnDetailTiles Drawn;
-			const FTownSite* Best = Ranked[0].Value;
+			FTownSite Found = *Ranked[0].Value;
 			for (int32 k = 0; k < FMath::Min(Ranked.Num(), 12); ++k)
 			{
 				const FTownSite& T = *Ranked[k].Value;
 				TArray<FTownSite> There;
 				SlonkCities::EnumerateTowns(Params, Who, T.LocalCm.GetSafeNormal() * Params.RadiusCm, 1.0e6, There, 300);
-				if (There.ContainsByPredicate([&T](const FTownSite& A) { return A.Seed == T.Seed && A.bCity == T.bCity; })) { Best = &T; break; }
+				// (Where it stands on that land: a people that likes cliffs may have built the one into a cliff and the other not.)
+				if (const FTownSite* Stands = There.FindByPredicate([&T](const FTownSite& A) { return A.Seed == T.Seed && A.bCity == T.bCity; })) { Found = *Stands; break; }
 			}
-			OutDir = Best->Dir;
-			OutHeightCm = SlonkTerrain::SampleStructure(Params, Best->Dir).HeightCm;
+			OutDir = Found.Dir;
+			OutHeightCm = SlonkTerrain::SampleStructure(Params, Found.Dir).HeightCm;
 			return true;
 		}
 		return false;
@@ -3316,6 +3318,10 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 	// another depth. Two per cent of the edge covers the height a coarser neighbour can miss by (the octaves
 	// between the two levels' cutoffs); a cell and a half was a metre on fine chunks, nothing like it.
 	double SkirtCm = FMath::Max(FMath::Max(CellCm * 1.5, N_EdgeCm * 0.02), 100.0);
+	// (The land shaped by its water comes from a coarser grid on the chunks of some 40 km, and again of some 160 km: the two
+	// have hills of their own, some 300 and 500 m apart at one place in ten in a range. A kilometre and more down there, so what
+	// stands between them is the land's side and not a hole.)
+	if (P.Detail.IsValid() && P.Detail->IsShaped() && CellCm > 1.5e4) { SkirtCm = FMath::Max(SkirtCm, 1.2e5); }
 	TArray<int32> Loop;
 	for (int32 i = 0; i <= Steps; ++i) { Loop.Add(i); }
 	for (int32 j = 1; j <= Steps; ++j) { Loop.Add(j * GW + Steps); }

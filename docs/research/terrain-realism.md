@@ -88,6 +88,7 @@ How it measures in the game's own test (`Slonk.Land.Shape`, six places on a smal
 
 Still so:
 
+- Where chunks of two sizes meet and read different grids (from some 60 km off, and again from some 250 km), the land steps between them, by 70 to 200 m at the middle place in ranges. The step is filled, so it shows as a wall and not a hole.
 - There is one main valley for each cell of the model, so valleys in a wide range are rather evenly spaced.
 - Worlds without a land model's water (deserts such as seed 3, airless moons) keep the old land.
 

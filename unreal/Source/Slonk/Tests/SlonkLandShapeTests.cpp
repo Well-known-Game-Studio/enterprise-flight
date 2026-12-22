@@ -176,7 +176,7 @@ bool FSlonkLandShapeTest::RunTest(const FString& Parameters)
 			if (NumMet % 23 == 0 && Mouths.Num() < 60) { Mouths.Add(Mo.At); }
 		}
 		AddInfo(FString::Printf(TEXT("%d valleys looked at meet water: %d of them over 30 m above it there (the most %.0f m), %d over 30 m under it"), NumMet, High, Most / 100.0, Low));
-		TestTrue(TEXT("valleys come down to the water they meet: 1 in 200 over 30 m above it at the most"), NumMet >= 1000 && High * 200 <= NumMet);
+		TestTrue(TEXT("valleys come down to the water they meet: 1 in 200 over 30 m above it at the most, or under it"), NumMet >= 1000 && High * 200 <= NumMet && Low * 200 <= NumMet);
 	}
 
 	// ---- places: the most mountainous land looked at, and some hills, away from a face's edge and out of the polar snow ----
@@ -232,6 +232,34 @@ bool FSlonkLandShapeTest::RunTest(const FString& Parameters)
 	FPlanetTerrainParams Old = W, New = W;
 	Old.Detail = MakeShared<FLandDetailTiles, ESPMode::ThreadSafe>(W, 64, FLandDetailTiles::EKind::Detail);
 	New.Detail = MakeShared<FLandDetailTiles, ESPMode::ThreadSafe>(W, 64, FLandDetailTiles::EKind::Shaped);
+	// ---- towns are founded on the land they are built on: each on open ground lies on ground as level as their people ask. (Before
+	// anything here waits for tiles: it is for the towns to.) ----
+	{
+		FCivilization Civ = SlonkCivs::Colonists();
+		Civ.CliffAffinity = 0.f; Civ.Density = 1.f; Civ.WetMin = 0.f;
+		int32 Sites = 0, Steep = 0, SteepWide = 0, SitesWide = 0;
+		auto SlopeAt = [&](const FVector& D)
+		{
+			SlonkLand::FWaitForDetailTiles WaitHere;
+			const FVector East = FVector::CrossProduct(FVector::ZAxisVector, D).GetSafeNormal(), North = FVector::CrossProduct(D, East);
+			auto H = [&](const FVector& Q) { return SlonkTerrain::SampleStructure(New, Q.GetSafeNormal()).HeightCm; };
+			const double H0 = H(D);
+			return FMath::Sqrt(FMath::Square(H(D * P.RadiusCm + East * 20000.0) - H0) + FMath::Square(H(D * P.RadiusCm + North * 20000.0) - H0)) / 20000.0;
+		};
+		for (int32 K = 0; K < 400 && (Sites < 30 || SitesWide < 30); ++K)
+		{
+			const FVector D = DirOf((int32)(((int64)K * 15485863LL + 7) % NC));
+			const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(W, D, 2.0e5);
+			if (A.bWater || A.HeightCm < 5.0e3 || A.HeightCm > 1.5e5 || A.Mountain < 0.05f) { continue; }
+			TArray<FTownSite> Near, Wide;
+			SlonkCities::EnumerateTowns(New, Civ, D * P.RadiusCm, 6.0e5, Near, 40);
+			{ SlonkLand::FNoDetailTiles None; SlonkCities::EnumerateTowns(New, Civ, D * P.RadiusCm, 6.0e5, Wide, 40); }
+			for (const FTownSite& T : Near) { ++Sites; Steep += SlopeAt(T.Dir) > 0.2501 ? 1 : 0; }
+			for (const FTownSite& T : Wide) { ++SitesWide; SteepWide += SlopeAt(T.Dir) > 0.2501 ? 1 : 0; }
+		}
+		AddInfo(FString::Printf(TEXT("towns in the hills: %d of %d on ground steeper than they take; judged without the fine tiles, as they were, %d of %d"), Steep, Sites, SteepWide, SitesWide));
+		TestTrue(TEXT("towns founded on the land as it is drawn"), Sites >= 10 && Steep == 0);
+	}
 	SlonkLand::FWaitForDetailTiles Wait;
 	const double T0 = FPlatformTime::Seconds();
 	// ---- the same over a face's edge and by its corner, where the grid runs on past the face; and on land modelled in cells half
@@ -454,7 +482,8 @@ bool FSlonkLandShapeTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("no cliffs made where valleys come out: at 1 in 20 at the most"), Mouths.Num() >= 30 && Cliffs * 20 <= Mouths.Num());
 	}
 	// ---- no step in the land where two tiles meet, or two faces of the cube do, on any grid: lines across them, by how sharply
-	// the slope turns from one tenth of a cell to the next, against lines across the middles of the same tiles ----
+	// the slope turns from one hundredth of a cell to the next, against lines across the middles of the same tiles (a step of half
+	// a hundredth of a cell's side, 50 cm on the finest grid, turns it by a half there) ----
 	for (int32 Gr = 0; Gr < FLandDetailTiles::Grids; ++Gr)
 	{
 		const FLandDetailTiles* T = Gr == 0 ? New.Detail.Get() : Gr == 1 ? New.Detail->GetCoarser() : New.Detail->GetCoarser()->GetCoarser();
@@ -462,11 +491,14 @@ bool FSlonkLandShapeTest::RunTest(const FString& Parameters)
 		auto LineTurn = [&](int32 Fc, double X, double Y, double Dx, double Dy)
 		{
 			double V[2] = { 0.0, 0.0 }, Most = 0.0;
-			for (int32 q = 0; q <= 600; ++q)
+			int32 Ground = 0;
+			for (int32 q = 0; q <= 5000; ++q)
 			{
 				double Cv = 0.0, Gd = 0.0;
-				const double H = T->HeightAt(SlonkTerrain::CubeDir(Fc, -1.0 + (X + 0.5 + Dx * 0.1 * q) * Nu, -1.0 + (Y + 0.5 + Dy * 0.1 * q) * Nu), 0.0, Cv, Gd);
-				if (q > 1) { Most = FMath::Max(Most, FMath::Abs(H - 2.0 * V[1] + V[0]) / (0.1 * CellCm * Wider)); }
+				const double H = T->HeightAt(SlonkTerrain::CubeDir(Fc, -1.0 + (X + 0.5 + Dx * (5.0 + 0.01 * q)) * Nu, -1.0 + (Y + 0.5 + Dy * (5.0 + 0.01 * q)) * Nu), 0.0, Cv, Gd);
+				// (Ground alone: at the edge of water, whose level the tile has there and nothing draws, the slope breaks as it should.)
+				Ground = Gd > 0.01 ? Ground + 1 : 0;
+				if (Ground > 2) { Most = FMath::Max(Most, FMath::Abs(H - 2.0 * V[1] + V[0]) / (0.01 * CellCm * Wider)); }
 				V[0] = V[1]; V[1] = H;
 			}
 			return Most;
@@ -494,7 +526,7 @@ bool FSlonkLandShapeTest::RunTest(const FString& Parameters)
 				++FaceLines;
 			}
 		}
-		AddInfo(FString::Printf(TEXT("cells of %.0f m: the slope turns by %.3f at the most in a tenth of a cell where tiles meet, %.3f in their middles, %.3f across %d places on the faces' edges"), CellCm * Wider / 100.0, Tiles, Middles, Faces, FaceLines));
+		AddInfo(FString::Printf(TEXT("cells of %.0f m: the slope turns by %.3f at the most in a hundredth of a cell where tiles meet, %.3f in their middles, %.3f across %d places on the faces' edges"), CellCm * Wider / 100.0, Tiles, Middles, Faces, FaceLines));
 		TestTrue(TEXT("no step where tiles meet, nor where faces do"), FaceLines >= 6 && Tiles <= 1.5 * Middles + 0.02 && Faces <= 1.5 * Middles + 0.02);
 	}
 	// ---- chunks built on it: two side by side have the same heights along the edge they share, at the levels each grid serves ----
@@ -525,32 +557,6 @@ bool FSlonkLandShapeTest::RunTest(const FString& Parameters)
 		// FLandModel::WaterAt, as it did on the land before, which stood up to 11 m apart along these edges.)
 		TestTrue(TEXT("chunks side by side meet: over 1 cm apart at 1 corner in 100 at the most, and nowhere by half a metre"), Edges >= 1000 && Differ * 100 <= Edges && Most < 50.0);
 	}
-	// ---- towns are founded on the land they are built on: each on open ground lies on ground as level as their people ask ----
-	{
-		FCivilization Civ = SlonkCivs::Colonists();
-		Civ.CliffAffinity = 0.f; Civ.Density = 1.f; Civ.WetMin = 0.f;
-		int32 Sites = 0, Steep = 0, SteepWide = 0, SitesWide = 0;
-		auto SlopeAt = [&](const FVector& D)
-		{
-			const FVector East = FVector::CrossProduct(FVector::ZAxisVector, D).GetSafeNormal(), North = FVector::CrossProduct(D, East);
-			auto H = [&](const FVector& Q) { return SlonkTerrain::SampleStructure(New, Q.GetSafeNormal()).HeightCm; };
-			const double H0 = H(D);
-			return FMath::Sqrt(FMath::Square(H(D * P.RadiusCm + East * 20000.0) - H0) + FMath::Square(H(D * P.RadiusCm + North * 20000.0) - H0)) / 20000.0;
-		};
-		for (int32 K = 0; K < 400 && (Sites < 30 || SitesWide < 30); ++K)
-		{
-			const FVector D = DirOf((int32)(((int64)K * 15485863LL + 7) % NC));
-			const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(W, D, 2.0e5);
-			if (A.bWater || A.HeightCm < 5.0e3 || A.HeightCm > 1.5e5 || A.Mountain < 0.05f) { continue; }
-			TArray<FTownSite> Near, Wide;
-			SlonkCities::EnumerateTowns(New, Civ, D * P.RadiusCm, 6.0e5, Near, 40);
-			{ SlonkLand::FNoDetailTiles None; SlonkCities::EnumerateTowns(New, Civ, D * P.RadiusCm, 6.0e5, Wide, 40); }
-			for (const FTownSite& T : Near) { ++Sites; Steep += SlopeAt(T.Dir) > 0.2501 ? 1 : 0; }
-			for (const FTownSite& T : Wide) { ++SitesWide; SteepWide += SlopeAt(T.Dir) > 0.2501 ? 1 : 0; }
-		}
-		AddInfo(FString::Printf(TEXT("towns in the hills: %d of %d on ground steeper than they take; judged without the fine tiles, as they were, %d of %d"), Steep, Sites, SteepWide, SitesWide));
-		TestTrue(TEXT("towns founded on the land as it is drawn"), Sites >= 10 && Steep == 0);
-	}
 	AddInfo(TEXT("across the steepest of those edges, every 10 m, m (now/before; w water, h held):") + WorstRow);
 	TestEqual(TEXT("every place has a height"), NotFinite, 0);
 	TestTrue(TEXT("the same land to a centimetre whichever square it is worked out in"), Compared > 100000 && WorstApart <= 1.0 && WorstFar <= 1.0 && WorstEdge <= 1.0 && WorstSmall <= 1.0);
@@ -566,9 +572,20 @@ bool FSlonkLandShapeTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("only what is made is read where asked so"), Cv == 0.0 && Gd == 0.0);
 		{ SlonkLand::FNoDetailTiles None; Fresh->HeightAt(Places[0].D, 2.0e4, Cv, Gd); }
 		TestTrue(TEXT("none is made for a search over a wide country"), Cv == 0.0 && Fresh->NumMade() == 0);
+		TestTrue(TEXT("what is not made is known not to be"), Fresh->MadeShare(Places[0].D, 2.0e4) == 0.0 && Fresh->MadeShare(Places[0].D, 1.5 * Fresh->NoneOverCm()) == 0.0 && Fresh->NumMade() == 0);
 		const double Coarse = Fresh->HeightAt(Places[0].D, 1.5 * Fresh->NoneOverCm(), Cv, Gd);
 		TestTrue(TEXT("a sample too coarse for the finest grid reads the next"), Cv > 0.999 && Fresh->NumMade() == 0 && Fresh->GetCoarser() && Fresh->GetCoarser()->NumMade() > 0);
-		const double Close = Fresh->HeightAt(Places[0].D, 2.0e4, Cv, Gd);
+		TestTrue(TEXT("the coarser grid had, the finest not"), Fresh->MadeShare(Places[0].D, 2.0e4) == 0.0 && Fresh->MadeShare(Places[0].D, 1.5 * Fresh->NoneOverCm()) > 0.99);
+		double Close = 0.0;
+		{
+			// (What a wide search has found, looked at again before it is given.)
+			SlonkLand::FNoDetailTiles None;
+			{ SlonkLand::FDrawnDetailTiles Drawn; Close = Fresh->HeightAt(Places[0].D, 2.0e4, Cv, Gd); }
+			double Cn = 0.0, Gn = 0.0;
+			Fresh->HeightAt(Places[0].D, 2.0e4, Cn, Gn);
+			TestTrue(TEXT("the land as drawn read within a search that reads none, and none again after"), Cv > 0.999 && Cn == 0.0);
+		}
+		TestTrue(TEXT("what is made is known to be"), Fresh->MadeShare(Places[0].D, 2.0e4) > 0.99);
 		AddInfo(FString::Printf(TEXT("the most mountainous place: %.0f m on the finest grid, %.0f m on the next"), Close / 100.0, Coarse / 100.0));
 		TestTrue(TEXT("the two of one country (within 800 m in its mountains)"), FMath::Abs(Close - Coarse) < 8.0e4);
 		FPlanetTerrainParams Dry = W;

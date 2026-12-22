@@ -2758,7 +2758,8 @@ void AStarshipPawn::ProcessDebugCommand()
 				Sunward = Sunward.IsNearlyZero() ? FVector::CrossProduct(UpP, FVector::ZAxisVector).GetSafeNormal() : Sunward.GetSafeNormal();
 				const double BackCm = FMath::Max(TallCm * (SlonkFlora::ClassOf(Slot) == EFloraClass::Giant ? 2.2 : 3.0), 3000.0);
 				const FVector PosDir = (Foot + Sunward * BackCm).GetSafeNormal();
-				const double Ground = FMath::Max(Planet->Terrain->SurfaceHeightAtWorld(TT.TransformPositionNoScale(PosDir * R)), 0.0);
+				SlonkLand::FWaitForDetailTiles Wait;
+				const double Ground = FMath::Max(SlonkTerrain::SurfaceHeightCm(Planet->Terrain->GetParams(), PosDir), 0.0);
 				const FVector PosL = PosDir * (R + Ground + AltCm);
 				const FVector Pos = TT.TransformPositionNoScale(PosL);
 				const FVector Up = TT.TransformVectorNoScale(PosDir);
@@ -3817,6 +3818,13 @@ void AStarshipPawn::ProcessDebugCommand()
 					bFound = Best > 0.0 && SlonkScatter::FindMoteSpot(TP, BestDir, 1.0e6, Dir, Density);
 					// A patch too small for the finer search's points to land in: the scan's own point.
 					if (!bFound && Best > 0.0) { Dir = BestDir; Density = SlonkScatter::MoteDensityAt(TP, BestDir); bFound = true; }
+				}
+				if (bFound && TP.Detail.IsValid())
+				{
+					// (Then again on the land as it is drawn, within 3 km: where the motes are; or where they were found, if none are.)
+					SlonkLand::FWaitForDetailTiles Wait;
+					FVector There; double Share = 0.0;
+					if (SlonkScatter::MoteDensityAt(TP, Dir) < 0.5 * Density && SlonkScatter::FindMoteSpot(TP, Dir, 3.0e5, There, Share)) { Dir = There; Density = Share; }
 				}
 				const SlonkScatter::FMoteSettings& Mo = Planet->Terrain->GetMoteSettings();
 				if (!bFound) { UE_LOG(LogTemp, Log, TEXT("Fauna goto mote: no mote country found on %s"), *Planet->GetDisplayName()); }
