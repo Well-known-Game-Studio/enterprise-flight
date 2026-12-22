@@ -245,6 +245,51 @@ bool FSlonkLandSeamTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkLandTurnsTest, "Slonk.Land.Turns", SLONK_TEST_FLAGS)
+bool FSlonkLandTurnsTest::RunTest(const FString& Parameters)
+{
+	// Two reaches of a river meeting at a cell's middle at any turn, its channel winding up to four widths off either side of
+	// its course there (SlonkLand::ChannelAcrossCm): the one's last straight piece comes in along In, the other's first goes
+	// out along Out, and the way through the middle they share lies a third of the way round from the one to the other. Round
+	// the outside of the turn the channel's middle runs unbroken from where the one ends to where the other begins, through
+	// where a stream joining it there ends; and it is not drawn on round the rest of the circle.
+	constexpr double Wd = 1.0e4;
+	double WorstOff = 0.0, NearestRest = TNumericLimits<double>::Max(), WorstCaps = 0.0;
+	int32 Outside = 0, Places = 0;
+	for (int32 TurnDeg = -120; TurnDeg <= 120; TurnDeg += 10)
+	{
+		for (const double Widths : { -4.0, -2.0, -0.5, 0.5, 2.0, 4.0 })
+		{
+			const double Turn = FMath::DegreesToRadians((double)TurnDeg), Wind = Widths * Wd;
+			auto WayAt = [](double A) { return FVector2D(FMath::Cos(A), FMath::Sin(A)); };
+			auto LeftOf = [](const FVector2D& V) { return FVector2D(-V.Y, V.X); };
+			auto Cross = [](const FVector2D& A, const FVector2D& B) { return A.X * B.Y - A.Y * B.X; };
+			const FVector2D In = WayAt(0.0), Out = WayAt(Turn);
+			auto Across = [&](const FVector2D& X, bool bRound)
+			{
+				const double Bi = FMath::Max(FVector2D::DotProduct(X, In), 0.0), Bo = FMath::Max(-FVector2D::DotProduct(X, Out), 0.0);
+				return FMath::Min(SlonkLand::ChannelAcrossCm(Bi, Cross(In, X), Wind, bRound ? -Turn / 3.0 : 0.0), SlonkLand::ChannelAcrossCm(Bo, Cross(Out, X), Wind, bRound ? -2.0 * Turn / 3.0 : 0.0));
+			};
+			// (The far side of the circle from the channel, which a ring would run through.)
+			NearestRest = FMath::Min(NearestRest, Across(LeftOf(WayAt(Turn / 3.0)) * -Wind, true) / FMath::Abs(Wind));
+			if (Turn * Wind >= 0.0) { continue; }
+			++Outside;
+			for (int32 k = 0; k <= 60; ++k)
+			{
+				const FVector2D X = LeftOf(WayAt(Turn * k / 60.0)) * Wind;
+				++Places;
+				WorstOff = FMath::Max(WorstOff, Across(X, true));
+				WorstCaps = FMath::Max(WorstCaps, Across(X, false));
+			}
+		}
+	}
+	AddInfo(FString::Printf(TEXT("%d turns to the outside of which a river winds, %d places round them: the most %.3f m off its channel's middle (its reaches' channels ending where their own pieces do, %.0f m, its width 100 m); the far side of the circle %.2f of the winding and more from it"),
+		Outside, Places, WorstOff / 100.0, WorstCaps / 100.0, NearestRest));
+	TestTrue(TEXT("a river's channel unbroken round the outside of any turn where its reaches meet"), Outside == 72 && WorstOff < 1.0 && WorstCaps > 0.5 * Wd);
+	TestTrue(TEXT("and not drawn on round the rest of it"), NearestRest > 0.9);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkLandFieldTest, "Slonk.Land.Field", SLONK_TEST_FLAGS)
 bool FSlonkLandFieldTest::RunTest(const FString& Parameters)
 {
@@ -1191,7 +1236,7 @@ bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 	for (const uint32 Fl : M->RiverFalls) { Falls += Fl != 0 ? 1 : 0; }
 	const bool bSame = bRead && R.N == M->N && R.Delta == M->Delta && R.Flow == M->Flow && R.Lake == M->Lake && R.Rock == M->Rock
 		&& R.Mips.Num() == M->Mips.Num() && R.bAnyDelta == M->bAnyDelta && R.RadiusCm == M->RadiusCm && R.DeltaStep == M->DeltaStep
-		&& R.Down == M->Down && R.Surface == M->Surface && R.WaterNear == M->WaterNear && R.HasWater()
+		&& R.Down == M->Down && R.Surface == M->Surface && R.WaterNear == M->WaterNear && M->RiverWinds.Num() > 0 && R.RiverWinds == M->RiverWinds && R.HasWater()
 		&& M->RiverKnots.Num() > 0 && R.RiverKnots == M->RiverKnots && R.NumRiverCells == M->NumRiverCells && Falls > 0 && R.RiverFalls == M->RiverFalls && M->RiverBends.Num() > 0 && R.RiverBends == M->RiverBends && M->RiverGorges.Num() > 0 && R.RiverGorges == M->RiverGorges && M->MouthCells.Num() > 0 && R.MouthCells == M->MouthCells && R.MouthRecords == M->MouthRecords && R.MouthOutlets == M->MouthOutlets && R.MouthShapes == M->MouthShapes && R.DeltaShapes == M->DeltaShapes && M->DeltaShapes.Num() > 0 && R.DeltaFields == M->DeltaFields && R.MouthNearCell == M->MouthNearCell && R.MouthNearIndex == M->MouthNearIndex && R.MouthFrames == M->MouthFrames
 		&& M->ShoreMasks.Num() > 0 && R.ShoreBits == M->ShoreBits && R.ShoreMasks == M->ShoreMasks && R.ShoreLevels == M->ShoreLevels
 		&& M->ShoreMasks2.Num() > 0 && R.ShoreBits2 == M->ShoreBits2 && R.ShoreMasks2 == M->ShoreMasks2 && R.ShoreLevels2 == M->ShoreLevels2
@@ -1211,7 +1256,7 @@ bool FSlonkLandCacheTest::RunTest(const FString& Parameters)
 		bool bNoBeds = true;
 		for (const uint64 Wd : Md->BedBits) { bNoBeds &= Wd == 0; }
 		const bool bSameMade = SlonkLand::Unpack(Bd, Fd, Rd) && Rd.N == Md->N && Rd.Delta == Md->Delta && Rd.Flow == Md->Flow && Rd.Lake == Md->Lake && Rd.Rock == Md->Rock
-			&& Rd.Mips.Num() == Md->Mips.Num() && Rd.bAnyDelta == Md->bAnyDelta && Rd.DeltaStep == Md->DeltaStep && Rd.Down == Md->Down && Rd.Surface == Md->Surface && Rd.WaterNear == Md->WaterNear && Rd.HasWater()
+			&& Rd.Mips.Num() == Md->Mips.Num() && Rd.bAnyDelta == Md->bAnyDelta && Rd.DeltaStep == Md->DeltaStep && Rd.Down == Md->Down && Rd.Surface == Md->Surface && Rd.WaterNear == Md->WaterNear && Md->RiverWinds.Num() > 0 && Rd.RiverWinds == Md->RiverWinds && Rd.HasWater()
 			&& Md->RiverKnots.Num() > 0 && Rd.RiverKnots == Md->RiverKnots && Rd.NumRiverCells == Md->NumRiverCells && Rd.RiverFalls == Md->RiverFalls && Rd.RiverBends == Md->RiverBends && Md->MouthCells.Num() > 0 && Rd.MouthCells == Md->MouthCells
 			&& Md->ShoreMasks.Num() > 0 && Rd.ShoreBits == Md->ShoreBits && Rd.ShoreMasks == Md->ShoreMasks && Rd.ShoreLevels == Md->ShoreLevels && Rd.ShoreKinds == Md->ShoreKinds
 			&& Rd.ShoreBits2 == Md->ShoreBits2 && Rd.ShoreMasks2 == Md->ShoreMasks2 && Rd.ShoreLevels2 == Md->ShoreLevels2 && Rd.ShoreKinds2 == Md->ShoreKinds2 && Md->HasRain() && Rd.Rain == Md->Rain
@@ -3032,8 +3077,55 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 			for (const FVector& Q : Line) { const double Dq = Cm(D, Q); if (Dq < Best) { Best = Dq; if (OutAt) { *OutAt = Q; } } }
 			return Best;
 		};
-		int32 Nodes = 0, Rings = 0, Joins = 0, Broken = 0, Past = 0, BrokenOn = 0;
-		double WorstRing = 0.0, WorstGap = 0.0, WorstPast = 0.0;
+		// (Where a main stem's reach C runs on into R's: from where the one ends to where the next begins, each wound off square
+		// to its own last or first straight piece; and how far round from the one to the other there is no channel's water, on
+		// each way out from the cell's middle between them: as far out as it winds, or, where it cuts the turn's inside, nearer
+		// or further; or, bOuter, just inside its outer bank, 0.42 of its width out from its middle.)
+		struct FTurnEnds { FVector Mid, E0, E1; double Wm, Wind, WdR, ApartCm; TFunction<double(bool)> Dry; };
+		auto TurnAt = [&](int32 C, int32 R)
+		{
+			FTurnEnds E;
+			E.Mid = M->RiverPoint(R, 0.0); E.WdR = WidthOf(M->DischargeM3s(R));
+			E.Wm = M->RiverMeanderCm(R, 0.0, E.WdR, FallOfReach(R), 0u) / P.RadiusCm; E.Wind = FMath::Abs(E.Wm) * P.RadiusCm;
+			E.E0 = Across(M->RiverPoint(C, 1.0 - 1.0 / M->RiverCoursePieces(C)), E.Mid) * E.Wm; E.E1 = Across(E.Mid, M->RiverPoint(R, 1.0 / M->RiverCoursePieces(R))) * E.Wm;
+			E.ApartCm = (E.E1 - E.E0).Size() * P.RadiusCm;
+			E.Dry = [E, &InChannel](bool bOuter)
+			{
+				const int32 Na = FMath::Clamp(FMath::CeilToInt32(E.ApartCm / 500.0), 4, 1000);
+				const double Step = 0.125 * E.WdR / FMath::Max(E.Wind, 1.0);
+				double Run = 0.0, Most = 0.0;
+				for (int32 k = 0; k <= Na; ++k)
+				{
+					const FVector Ray = FMath::Lerp(E.E0, E.E1, (double)k / Na).GetSafeNormal(1.0e-30) * FMath::Abs(E.Wm);
+					bool bWet = InChannel((E.Mid + Ray * (bOuter ? 1.0 + 0.42 * E.WdR / FMath::Max(E.Wind, 1.0) : 1.0)).GetSafeNormal());
+					for (double Fr = 0.5; Fr <= 2.5 && !bWet && !bOuter; Fr += Step) { bWet = InChannel((E.Mid + Ray * Fr).GetSafeNormal()); }
+					Run = bWet ? 0.0 : Run + E.ApartCm / Na;
+					Most = FMath::Max(Most, Run);
+				}
+				return Most;
+			};
+			return E;
+		};
+		int32 Nodes = 0, Rings = 0, Parted = 0, Joins = 0, Broken = 0, Past = 0, BrokenOn = 0;
+		double WorstRing = 0.0, WorstParted = 0.0, WorstGap = 0.0, WorstPast = 0.0;
+		// (Of all the world's, those winding out to the outside of a turn so sharp that the two ends stand 0.55 of the river's
+		// width and more apart, clear of lakes' shores: few, and the ones where the river would be drawn in at its outer bank,
+		// or parted, were its channel not carried round from the one end to the other.)
+		int32 Turns = 0, TurnsParted = 0; double WorstTurn = 0.0;
+		for (int32 C = 0; C < NC && Turns < 200 * More; ++C)
+		{
+			if (!Clear(C)) { continue; }
+			const int32 R = M->DownOf(C);
+			if (!Clear(R) || M->DownOf(R) < 0 || M->UpOf(R) != C) { continue; }
+			const FTurnEnds E = TurnAt(C, R);
+			if (E.ApartCm < 0.55 * E.WdR || FVector::DotProduct(FVector::CrossProduct(E.E0, E.E1), E.Mid) * E.Wm > 0.0 || M->LakeMaskAt(E.Mid) > 0.0) { continue; }
+			++Turns;
+			const double Dry0 = E.Dry(true);
+			const bool bApart = Dry0 > 1000.0;
+			TurnsParted += bApart ? 1 : 0;
+			WorstTurn = FMath::Max(WorstTurn, Dry0);
+			Place(TEXT("a river drawn in round the outside of a sharp turn"), R, E.Mid, bApart ? 1 : 0, Dry0);
+		}
 		TArray<FVector> Line;
 		for (int64 Kc = 0; Kc < NC && (Nodes < 300 * More || Joins < 300 * More); ++Kc)
 		{
@@ -3081,6 +3173,12 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 				Rings += bRing ? 1 : 0;
 				WorstRing = FMath::Max(WorstRing, Here);
 				Place(TEXT("a river's channel drawn on round the end of a reach"), R, Mid, bRing ? 1 : 0, Here);
+				// (And its water unbroken across the turn there.)
+				const double DryMost = TurnAt(C, R).Dry(false);
+				const bool bParted = DryMost > 1000.0;
+				Parted += bParted ? 1 : 0;
+				WorstParted = FMath::Max(WorstParted, DryMost);
+				Place(TEXT("a river's water broken where its reaches meet"), R, Mid, bParted ? 1 : 0, DryMost);
 			}
 			else if (Up != C && Joins < 300 * More && M->DischargeM3s(R) >= 100.0)
 			{
@@ -3126,10 +3224,41 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 				Place(TEXT("a stream's water broken on its last half"), C, M->RiverPoint(C, 1.0), bBrokenOn ? 1 : 0, Broken0);
 			}
 		}
-		AddInfo(FString::Printf(TEXT("channels where rivers' reaches meet: %d cells' middles where a main stem winds two widths and more off its course, %d with its channel's water drawn on round the end of a reach a width and more from where it runs (the most %.0f m off); %d streams joining rivers of 100 m3/s and more, %d of them with their water stopping short of the river's channel (the longest gap %.0f m), %d running on past it (the most %.0f m), and %d with their water broken further up their last half (by lakes' and rivers' own rules, not the join's)"),
-			Nodes, Rings, WorstRing / 100.0, Joins, Broken, WorstGap / 100.0, Past, WorstPast / 100.0, BrokenOn));
-		TestTrue(TEXT("a river's channel ends with each reach's, not drawn on round its end; a stream runs on in water into the channel of the river it joins, and no further"),
-			Nodes > 20 && Joins > 50 && Rings == 0 && Broken <= Joins / 100 && Past <= Joins / 100);
+		// (And a stream joining a river that runs into an estuary or a delta's channel, by its mouth, no fall on it: where the
+		// stream's course ends, in the river's own channel, as it is drawn across the river's course 30 m on from there.)
+		int32 ByMouths = 0, OffMouths = 0, MouthWinds = 0; double WorstMouth = 0.0;
+		for (int32 C = 0; C < NC; ++C)
+		{
+			if (!M->IsRiver(C) || M->Lake[C] >= 100.f) { continue; }
+			const int32 R = M->DownOf(C);
+			if (R < 0 || M->DownOf(R) < 0 || M->UpOf(R) == C || !M->IsRiver(R) || M->Lake[R] >= 100.f || M->RiverFall(R) != 0 || M->DischargeM3s(R) < 100.0) { continue; }
+			const int32 I = M->MouthIndex(R);
+			if (!(M->WaterNear[R] & EstuaryBit) && !(I >= 0 && M->MouthShapes.IsValidIndex(I) && M->MouthShapes[I] >= 0)) { continue; }
+			const double WdR = WidthOf(M->DischargeM3s(R)), Tn = 3.0e3 / FMath::Max(ReachOf(R), 1.0);
+			const FVector Mid = M->RiverPoint(R, 0.0), On = M->RiverPoint(R, Tn), Left = Across(Mid, On);
+			double Lo = 1.0e30, Hi = -1.0e30;
+			for (int32 k = -64; k <= 64; ++k)
+			{
+				const double Off = k * 0.1 * WdR;
+				const FVector D = (On + Left * (Off / P.RadiusCm)).GetSafeNormal();
+				const FLandWater Lw = M->WaterAt(D, 0.0, SlonkTerrain::SampleStructure(Dry, D, 0.0).HeightCm);
+				if (Lw.RiverStem == M->RiverStem(R) && FMath::Abs(Lw.RiverS) < 1.0f) { Lo = FMath::Min(Lo, Off); Hi = FMath::Max(Hi, Off); }
+			}
+			if (Lo > Hi) { continue; }
+			++ByMouths;
+			MouthWinds += FMath::Abs(Lo + Hi) > WdR ? 1 : 0;
+			const double End = FVector::DotProduct(M->RiverPoint(C, 1.0) - Mid, Left) * P.RadiusCm, Out = FMath::Max3(Lo - 0.1 * WdR - End, End - Hi - 0.1 * WdR, 0.0);
+			OffMouths += Out > 0.0 ? 1 : 0;
+			WorstMouth = FMath::Max(WorstMouth, Out);
+			Place(TEXT("a stream ending off the channel of a river by its mouth"), C, M->RiverPoint(C, 1.0), Out > 0.0 ? 1 : 0, Out);
+		}
+		AddInfo(FString::Printf(TEXT("streams joining rivers of 100 m3/s and more by their mouths, into an estuary or a delta's channel: %d, %d where the river winds half its width and more off its course, %d ending off its channel (the most %.0f m)"),
+			ByMouths, MouthWinds, OffMouths, WorstMouth / 100.0));
+		TestTrue(TEXT("a stream joining a river by its mouth ends in the river's channel"), ByMouths > 20 && MouthWinds > 5 && OffMouths <= ByMouths / 50);
+		AddInfo(FString::Printf(TEXT("channels where rivers' reaches meet: %d cells' middles where a main stem winds two widths and more off its course, %d with its channel's water drawn on round the end of a reach a width and more from where it runs (the most %.0f m off), %d with it broken across the turn there (the longest gap %.0f m); of %d turns so sharp that its reaches' channels end 0.55 of its width and more apart round the outside, %d with it drawn in at its outer bank there (the longest %.0f m); %d streams joining rivers of 100 m3/s and more, %d of them with their water stopping short of the river's channel (the longest gap %.0f m), %d running on past it (the most %.0f m), and %d with their water broken further up their last half (by lakes' and rivers' own rules, not the join's)"),
+			Nodes, Rings, WorstRing / 100.0, Parted, WorstParted / 100.0, Turns, TurnsParted, WorstTurn / 100.0, Joins, Broken, WorstGap / 100.0, Past, WorstPast / 100.0, BrokenOn));
+		TestTrue(TEXT("a river's channel ends with each reach's, not drawn on round its end, nor broken where the next begins; a stream runs on in water into the channel of the river it joins, and no further"),
+			Nodes > 20 && Joins > 50 && Rings == 0 && Parted == 0 && Turns >= 3 && TurnsParted == 0 && Broken <= Joins / 100 && Past <= Joins / 100 && BrokenOn <= Joins / 20);
 	});
 
 	// ---- streams into a river about its mouth, where WaterAt brings the river's water down under the level its record
@@ -3447,8 +3576,8 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 			{
 				const int32 U = Ins[a];
 				const double Lu = ReachOf(U), Lx = ReachOf(X);
-				// (A stream ending over at the river's channel, off its course (FLandModel::JoinShift): its line and the river's
-				// are two, its own on into the river's water; between their ends lies the river's floor, not a step.)
+				// (A stream ending over at the river's channel, off its course (FLandModel::JoinShift): its line on down that
+				// channel, as it winds off the river's course.)
 				const bool bOff = FMath::Acos(FMath::Clamp(FVector::DotProduct(M->RiverPoint(U, 1.0), M->NextPoint(U)), -1.0, 1.0)) * P.RadiusCm > 100.0;
 				for (const double Off : { 0.0, -0.5, 0.5 })
 				{
@@ -3460,13 +3589,19 @@ bool FLandWaterCheck::Run(const FPlanetTerrainParams& P, const FErosionSettings&
 						const int32 Rc = Part == 0 ? U : X;
 						const double Lr = Part == 0 ? Lu : Lx;
 						const int32 Count = FMath::CeilToInt32(0.1 * Lr / 1.0e3);
-						if ((Off != 0.0 || bOff) && Part == 1) { Found += Ln.Count(1.0e3, Here); Ln.Reset(); }
+						if (Off != 0.0 && Part == 1) { Found += Ln.Count(1.0e3, Here); Ln.Reset(); }
 						for (int32 k = 0; k <= Count; ++k)
 						{
 							const double T = Part == 0 ? 0.9 + 0.1 * k / Count : 0.1 * k / Count;
 							const FVector Pt = M->RiverPoint(Rc, T);
 							const FVector Wy = T < 0.99 ? Across(Pt, M->RiverPoint(Rc, T + 0.01)) : Across(M->RiverPoint(Rc, T - 0.01), Pt);
-							const FVector D = (Pt + Wy * (Off * WdX / P.RadiusCm)).GetSafeNormal();
+							double Wind = 0.0;
+							if (bOff && Off == 0.0 && Part == 1)
+							{
+								const bool bStemX = M->DownOf(Rx) >= 0 && M->UpOf(Rx) == X && M->IsRiver(Rx);
+								Wind = M->RiverMeanderCm(X, T, WidthOf(FMath::Lerp(M->DischargeM3s(X), M->DischargeM3s(bStemX ? Rx : X), T)), FMath::Lerp(FallAt(X), FallAt(bStemX ? Rx : X), T), M->RiverFall(X));
+							}
+							const FVector D = (Pt + Wy * ((Off * WdX + Wind) / P.RadiusCm)).GetSafeNormal();
 							Ln.Add(TopAt(Wet, D), TopAt(Dry, D));
 						}
 					}
