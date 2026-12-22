@@ -80,6 +80,11 @@ Found on the way, each now checked by `Slonk.Land.Shape`:
 - **Lake shores.** Hillsides came down to lakes in a step (20 of 105 edges were steeper than 45 degrees and than before; now none).
 - **Near and far.** On coarse cells a valley's floor was a whole cell wide, so far land lay up to 200 m low and would have risen on the way down. The three grids now agree to within 18 m on the mean over 96 km. Single hills still differ, by some 70 to 200 m at the middle place in ranges.
 
+- **Towns.** Their sites were judged on the old land and built on the new: 8 of 36 in hills stood on ground too steep for them. They are now judged on the land they are built on.
+- **Chunks side by side.** Each read the land smoothed by its own cell size, which differs across a cube face, so neighbours stood up to 26 m apart on the widest chunks (11 m on the old land). They now read it by their level's.
+
+How it measures in the game's own test (`Slonk.Land.Shape`, six places on a small Earth): in hills and ranges 4 to 12% of the streams' length runs through hollows, against 21 to 50% before. The flat place is worse, 7% against 2%.
+
 Still so:
 
 - There is one main valley for each cell of the model, so valleys in a wide range are rather evenly spaced.
@@ -97,8 +102,8 @@ Still so:
 Each stage is its own pull request, judged by the hollows measure, by pictures, and by the existing river tests.
 
 **What it costs**
-- Every watery world's mountains and hills change shape. Towns, landing places and herds move with the ground.
-- Saved land is made again once.
+- Every watery world's mountains and hills change shape. Towns, landing places and herds are placed on the new ground, so some stand elsewhere or are gone.
+- Saved land is not made again: the land model is as it was, and the ground is shaped from it as it is needed.
 - The prototype would take about 0.9 s for a tile of today's size, before any tuning. Today's tiles take 0.4 s.
 - Dry and airless worlds need their own answer. Water should not shape a moon.
 

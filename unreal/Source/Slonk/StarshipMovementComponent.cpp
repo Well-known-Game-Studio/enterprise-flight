@@ -523,8 +523,9 @@ void UStarshipMovementComponent::StartGlide(APlanetBody* Body, const FTransform&
 	// the ship is near (the chunks drawn there now are drawn from far off: a coarse one's triangles across a cliff stand
 	// hundreds of metres over the ground at its foot, and would have the glide climb, or end, that much higher), at the keel
 	// and to either side, sampled on the workers. (The land's fine tiles as far as they are made: where one is not, its mean
-	// lift stands in, which the clearance covers. The check as the glide flies holds the hull over the ground as it is
-	// drawn meanwhile.)
+	// lift stands in, which the clearance covers; or, where the land is shaped by its water, the next grid's land, which nine
+	// places in ten in a range lies within 300 m of, so it is taken for so much higher there. The check as the glide flies
+	// holds the hull over the ground as it is drawn meanwhile.)
 	TArray<FVector> Dirs, TerrainDirs;
 	Dirs.SetNum(N + 1); TerrainDirs.SetNum(3 * (N + 1));
 	const FTransform TerrainT = Body->Terrain ? Body->Terrain->GetComponentTransform() : PlanetT;
@@ -544,7 +545,12 @@ void UStarshipMovementComponent::StartGlide(APlanetBody* Body, const FTransform&
 	{
 		const FPlanetTerrainParams& TP = Body->Terrain->GetParams();
 		// (The land's fine tiles as far as they are made, none made or waited for: the game thread waits for these samples.)
-		ParallelFor(TerrainDirs.Num(), [&](int32 k) { SlonkLand::FReadyDetailTiles Ready; Field[k] = SlonkTerrain::SurfaceHeightCm(TP, TerrainDirs[k]); });
+		ParallelFor(TerrainDirs.Num(), [&](int32 k)
+		{
+			SlonkLand::FReadyDetailTiles Ready;
+			Field[k] = SlonkTerrain::SurfaceHeightCm(TP, TerrainDirs[k]);
+			if (TP.Detail.IsValid() && Field[k] > 0.0) { Field[k] += 3.0e4 * (1.0 - TP.Detail->MadeShare(TerrainDirs[k], 0.0)); }
+		});
 	}
 	TArray<double> Keel, Wide;
 	Keel.SetNum(N + 1); Wide.SetNum(N + 1);

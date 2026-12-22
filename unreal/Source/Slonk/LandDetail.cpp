@@ -382,6 +382,8 @@ SlonkLand::FNoDetailTiles::FNoDetailTiles() { ++GNoDetailTiles; }
 SlonkLand::FNoDetailTiles::~FNoDetailTiles() { --GNoDetailTiles; }
 SlonkLand::FWaitForDetailTiles::FWaitForDetailTiles() { ++GWaitForDetailTiles; }
 SlonkLand::FWaitForDetailTiles::~FWaitForDetailTiles() { --GWaitForDetailTiles; }
+SlonkLand::FDrawnDetailTiles::FDrawnDetailTiles() : Held(GNoDetailTiles) { GNoDetailTiles = 0; ++GWaitForDetailTiles; }
+SlonkLand::FDrawnDetailTiles::~FDrawnDetailTiles() { GNoDetailTiles = Held; --GWaitForDetailTiles; }
 SlonkLand::FReadyDetailTiles::FReadyDetailTiles() { ++GReadyDetailTiles; }
 SlonkLand::FReadyDetailTiles::~FReadyDetailTiles() { --GReadyDetailTiles; }
 
@@ -395,6 +397,7 @@ FLandDetailTiles::FLandDetailTiles(const FPlanetTerrainParams& InWorld, int32 Ch
 	// 2 of them and the next level's for 1 or less; the gap taken is the one whose middle (1.19 of them) is nearest an Earth's.
 	{
 		const double Widest0 = FMath::Max(World.RadiusCm, 1.0) * UE_DOUBLE_PI * 0.5 / FMath::Max(ChunkSteps, 1);
+		WidestAskCm = 2.0 * Widest0;
 		const double Depth = FMath::RoundToDouble(FMath::Log2(Widest0 * 1.19 / GapNearCm));
 		const double Widest = Widest0 / FMath::Pow(2.0, Depth);
 		FullUnder = Widest * FullUnderGap * Out();
@@ -718,7 +721,12 @@ double FLandDetailTiles::At(const FVector& Dir, double MinWavelengthCm, double& 
 	// (Under a FReadyDetailTiles, only those already made.)
 	const bool bMay = GReadyDetailTiles == 0;
 	// (As fine as the sample asks: the cells themselves at 200 m and under, then their averages over 2, 4, 8 and 16.)
-	const double Asks = FMath::Max(MinWavelengthCm / (2.0 * Cell), AboutCm / Cell);
+	// (Shaped: as fine as the widest of the chunks of the level that asks. A level's chunks are from seven tenths to the whole of
+	// its widest across, and each asks by its own: two side by side read the land smoothed a little differently, up to 26 m
+	// apart along the edge they share. Between one level's narrowest and the next's widest none asks, and there it changes.)
+	double Asked = MinWavelengthCm;
+	if (Kind == EKind::Shaped && MinWavelengthCm > 0.0) { Asked = WidestAskCm / FMath::Pow(2.0, FMath::FloorToDouble(FMath::Log2(WidestAskCm / MinWavelengthCm) + 0.25)); }
+	const double Asks = FMath::Max(Asked / (2.0 * Cell), AboutCm / Cell);
 	const double Level = Asks <= 1.0 ? 0.0 : FMath::Clamp(FMath::Log2(Asks), 0.0, (double)(Levels - 1));
 	int32 F0 = 0;
 	double U0 = 0.0, V0 = 0.0;
@@ -767,6 +775,21 @@ double FLandDetailTiles::HeightAt(const FVector& Dir, double MinWavelengthCm, do
 	if (OutCover <= 1.0e-6) { OutCover = OutGround = 0.0; return 0.0; }
 	OutGround /= OutCover;
 	return Sum / OutCover;
+}
+
+double FLandDetailTiles::MadeShare(const FVector& Dir, double MinWavelengthCm) const
+{
+	if (Kind != EKind::Shaped) { return 1.0; }
+	for (const FLandDetailTiles* T = this; T; T = T->Coarser.Get())
+	{
+		const double Keep = 1.0 - FMath::SmoothStep(T->FullUnder, T->NoneOver, MinWavelengthCm);
+		if (Keep <= 1.0e-3) { continue; }
+		SlonkLand::FReadyDetailTiles Ready;
+		double Cover = 0.0;
+		T->At(Dir, MinWavelengthCm, Cover);
+		return FMath::Min(Cover / Keep, 1.0);
+	}
+	return 1.0;
 }
 
 void FLandDetailTiles::PrefetchAbout(const FVector& Dir, double AltitudeCm) const

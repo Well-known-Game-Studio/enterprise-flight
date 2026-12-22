@@ -174,6 +174,11 @@ public:
 	 *  AboutCm, the mean over squares so wide of the same grid's land. */
 	double HeightAt(const FVector& Dir, double MinWavelengthCm, double& OutCover, double& OutGround, double AboutCm = 0.0) const;
 
+	/** Shaped: whether the tiles of the grid that gives the land at a unit direction, as fine as MinWavelengthCm asks, are made
+	 *  there, 0..1 (1 where no grid is read at that, and for the other kind): under 1, HeightAt on the game thread stands in
+	 *  with a coarser grid's land, or none. Makes none and asks for none. */
+	double MadeShare(const FVector& Dir, double MinWavelengthCm) const;
+
 	/** Asks for the tiles within RadiusCm of a unit direction (planet-local) to be made, the nearest first, on pool threads,
 	 *  no more than MaxInFlight at once (it returns at once): the ground about the view, ahead of the chunks that need it. */
 	void Prefetch(const FVector& Dir, double RadiusCm, int32 MaxInFlight) const;
@@ -210,6 +215,8 @@ private:
 	/** How many times wider the widest chunks that read it are than the finest grid's. */
 	double Out() const { return Grid == 0 ? 1.0 : Grid == 1 ? 4.0 : 8.0; }
 	double Cell = CellCm;
+	/** What the widest chunk there is asks for: two of its cells, cm. */
+	double WidestAskCm = 1.0;
 	TSharedPtr<FLandDetailTiles, ESPMode::ThreadSafe> Coarser;
 	/** Shaped: the world's valleys' grounds, which its tiles are set together from. */
 	TUniquePtr<FLandGrounds> Grounds;
@@ -243,6 +250,15 @@ namespace SlonkLand
 	{
 		FWaitForDetailTiles();
 		~FWaitForDetailTiles();
+	};
+	/** While one of these stands on a thread, its samples read the land as it is drawn, its tiles made or waited for, whatever
+	 *  FNoDetailTiles stands about it: what a wide search has found, looked at again before it is given. */
+	struct SLONK_API FDrawnDetailTiles
+	{
+		FDrawnDetailTiles();
+		~FDrawnDetailTiles();
+	private:
+		int32 Held = 0;
 	};
 	/** While one of these stands on a thread, its samples read the tiles already made and neither make nor wait for any:
 	 *  where one is not made, the mean lift stands in (a glide's plan, which the game thread waits for). */

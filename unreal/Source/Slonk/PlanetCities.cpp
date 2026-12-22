@@ -158,6 +158,7 @@ namespace
 	 *  the slope penalty factor, or -1 to reject. */
 	float LandFactor(const FPlanetTerrainParams& P, const FCivilization& Civ, const FVector& Dir, int32& NWater, int32& NDry, int32& NHigh, int32& NSteep)
 	{
+		SlonkLand::FWaitForDetailTiles Wait;
 		const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(P, Dir);
 		if (S.bWater) { ++NWater; return -1.f; }
 		if (S.Wet < Civ.WetMin) { ++NDry; return -1.f; }
@@ -348,9 +349,10 @@ double SlonkCities::TownRadiusCm(float Strength) { return LevelCm[2] * (0.2 + 0.
 
 void SlonkCities::EnumerateTowns(const FPlanetTerrainParams& P, const FCivilization& Civ, const FVector& CentreLocalCm, double ReachCm, TArray<FTownSite>& Out, int32 MaxTowns)
 {
-	// (Its sites are sought over a wide country: it reads none of the land's fine tiles, made or not, so they come out the
-	// same whichever happen to be made, for the towns and for the scatter keeping out of them alike.)
-	SlonkLand::FNoDetailTiles NoTiles;
+	// (Its sites are judged on the land as it is drawn and built on, its fine tiles made or waited for, so they come out the
+	// same for the towns and for the scatter keeping out of them alike: judged on the land without them, towns were founded on
+	// what the land shaped by its water (LandShape.h) has as hillsides. A search over a wide country, which would make tiles by
+	// the hundred, asks under a FNoDetailTiles, and again about what it finds without one.)
 	const double R = P.RadiusCm;
 	int32 NWater = 0, NDry = 0, NHigh = 0, NSteep = 0, NCliff = 0;
 	// A point the people do not live at (their density thins the field, as the terrain material's SettleDensity does),
@@ -366,6 +368,8 @@ void SlonkCities::EnumerateTowns(const FPlanetTerrainParams& P, const FCivilizat
 		const bool bLikesCliff = Hash01(Mix(Seed, 0xC1u)) < Civ.CliffAffinity;
 		auto Cliff = [&]() -> bool
 		{
+			// (The tablelands' walls are the field's, whose land no tile shapes.)
+			SlonkLand::FNoDetailTiles NoTiles;
 			FVector CDir, Face;
 			if (!FindCliff(P, Dir, FMath::Max(RadiusCm, 80000.0), Level, Seed, CDir, Face)) { return false; }
 			// Along the wall, not round a centre: a few hundred metres of ledges either side.

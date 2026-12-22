@@ -3789,9 +3789,15 @@ void AStarshipPawn::ProcessDebugCommand()
 					From = (SunLocal * FMath::Cos(A) + Across.GetSafeNormal() * FMath::Sin(A)).GetSafeNormal();
 				}
 				FVector Dir; double Density = 0.0;
-				bool bFound = SlonkScatter::FindMoteSpot(TP, From, 2.0e6, Dir, Density) || SlonkScatter::FindMoteSpot(TP, From, 4.0e7, Dir, Density);
+				// (The searches read none of the land's fine tiles nor ask for any: they asked for them by the thousand.)
+				bool bFound = false;
+				{
+					SlonkLand::FNoDetailTiles NoTiles;
+					bFound = SlonkScatter::FindMoteSpot(TP, From, 2.0e6, Dir, Density) || SlonkScatter::FindMoteSpot(TP, From, 4.0e7, Dir, Density);
+				}
 				if (!bFound)
 				{
+					SlonkLand::FNoDetailTiles NoTiles;
 					// The start in open sea or ice: the whole world, where the sun stands as asked (the night side, the band just past
 					// the terminator, or the morning and afternoon), the densest point, nearer ones a little ahead; then the ground
 					// round it, finer.
@@ -3864,7 +3870,19 @@ void AStarshipPawn::ProcessDebugCommand()
 						*Planet->GetDisplayName(), NumSpecies);
 					Species = -1;
 				}
-				const bool bFound = SlonkFauna::FindGroupNear(W, Kind, From, 4.0e7, MaxCells, G, &Search, Species);
+				// (Over a wide country none of the land's fine tiles is read or asked for; then the nearest to what is found on the land
+				// as it is drawn, where the group stands, or what was found where there is none within 10 km.)
+				bool bFound = false;
+				{
+					SlonkLand::FNoDetailTiles NoTiles;
+					bFound = SlonkFauna::FindGroupNear(W, Kind, From, 4.0e7, MaxCells, G, &Search, Species);
+				}
+				if (bFound && W.P.Detail.IsValid())
+				{
+					SlonkLand::FWaitForDetailTiles Wait;
+					SlonkFauna::FFaunaGroup There;
+					if (SlonkFauna::FindGroupNear(W, Kind, G.Centre, 1.0e6, 200, There, nullptr, Species)) { G = There; }
+				}
 				if (bFound) { FaunaGotoId = G.Id; }
 				UE_LOG(LogTemp, Log, TEXT("Fauna goto %s%s: looked at %d cells, every one within %.1f km of the search's start, on %s%s"), SlonkFauna::KindName(Kind),
 					Species >= 0 ? *FString::Printf(TEXT(" (species #%d)"), Species) : TEXT(""), Search.Cells, Search.ReachCm / 1e5, *Planet->GetDisplayName(),
@@ -3900,8 +3918,9 @@ void AStarshipPawn::ProcessDebugCommand()
 					if (Out.IsNearlyZero()) { Out = (G.East - UpH * FVector::DotProduct(G.East, UpH)).GetSafeNormal(); }
 					const double SideCm = 1.6 * FD.ScareRadiusCm + 100.0 * G.SpanM;
 					const FVector UpL = (HerePos + Out * SideCm).GetSafeNormal();
-					const double Ground = FMath::Max(Planet->Terrain->SurfaceHeightAtWorld(TT.TransformPositionNoScale(UpL * R)), 0.0);
-					const double GroundUnder = FMath::Max(Planet->Terrain->SurfaceHeightAtWorld(TT.TransformPositionNoScale(UpH * R)), 0.0);
+					SlonkLand::FWaitForDetailTiles Wait;
+					const double Ground = FMath::Max(SlonkTerrain::SurfaceHeightCm(W.P, UpL), 0.0);
+					const double GroundUnder = FMath::Max(SlonkTerrain::SurfaceHeightCm(W.P, UpH), 0.0);
 					const double JellyUpCm = HerePos.Size() - R - GroundUnder;
 					const double ParkCm = Args.IsValidIndex(3) ? AltCm : FMath::Max(JellyUpCm + GroundUnder - Ground, 2000.0);
 					const FVector PosL = UpL * (R + Ground + ParkCm);
@@ -3964,7 +3983,8 @@ void AStarshipPawn::ProcessDebugCommand()
 					if (Out.IsNearlyZero()) { Out = (G.East - UpH * FVector::DotProduct(G.East, UpH)).GetSafeNormal(); }
 					const double SideCm = AltCm < HD.ScareAltitudeCm * 1.2 ? 1.6 * HD.ScareRadiusCm : FMath::Max(0.5 * AltCm, 8000.0);
 					const FVector UpL = (HerePos + Out * SideCm).GetSafeNormal();
-					const double Ground = FMath::Max(Planet->Terrain->SurfaceHeightAtWorld(TT.TransformPositionNoScale(UpL * R)), 0.0);
+					SlonkLand::FWaitForDetailTiles Wait;
+					const double Ground = FMath::Max(SlonkTerrain::SurfaceHeightCm(W.P, UpL), 0.0);
 					const FVector PosL = UpL * (R + Ground + AltCm);
 					const FVector Pos = TT.TransformPositionNoScale(PosL);
 					const FVector Up = TT.TransformVectorNoScale(UpL);
