@@ -145,7 +145,8 @@ public:
 	explicit FLandDetailTiles(const FPlanetTerrainParams& World, int32 ChunkSteps = 64, EKind Kind = EKind::Detail) : FLandDetailTiles(World, ChunkSteps, Kind, 0, nullptr) {}
 	bool IsShaped() const { return Kind == EKind::Shaped; }
 	/** Whether a world's land can be shaped: it has a land model that holds its water, of cells fine enough (32 km at the most)
-	 *  that a valley to each is a landscape, and its grounds can be had in the room there is. Where not, tiles asked to be
+	 *  that a valley to each is a landscape, and wide enough (1.8 km at the least) that they are not all valley floor and its
+	 *  grounds can be had in the room there is. Where not, tiles asked to be
 	 *  shaped are the small valleys'. */
 	static bool CanShape(const FPlanetTerrainParams& World);
 	/** Shaped, the land is had on Grids grids, each of cells four times as wide as the one before (100 m, 400 m, 1.6 km), the

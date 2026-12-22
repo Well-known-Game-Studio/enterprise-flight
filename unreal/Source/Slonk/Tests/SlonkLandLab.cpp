@@ -1353,7 +1353,7 @@ bool FSlonkLandLabAtlas::RunTest(const FString& Parameters)
 							const FLandValleys::FCourse Cr = Valleys.CourseOf(C);
 							if (!Cr.bHas) { continue; }
 							const int32 Ns = FMath::CeilToInt32(2.5 * Cr.ReachCm / Cm);
-							for (int32 s = 0; s <= Ns; ++s) { Mark(Cr.At((double)s / Ns), 1.f, Cr.LevelCm((double)s / Ns), C); }
+							for (int32 s = 0; s <= Ns; ++s) { Mark(Cr.At(Cr.EndT * s / Ns), 1.f, Cr.LevelCm(Cr.EndT * s / Ns), C); }
 							++Nv;
 						}
 						UE_LOG(LogTemp, Display, TEXT("LAB-DUMP %s: %d valleys' reaches and %d rivers'"), *W[0], Nv, Nr);

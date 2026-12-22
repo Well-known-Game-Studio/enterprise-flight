@@ -96,16 +96,12 @@ namespace
 		}
 	}
 
-	/** The level a place held by the model's water stands at: its ground, or its water's over it, or beside it. */
 	/** Whether it is water whose bed stays the model's: a lake, the sea, a river of the field's own. Not a river of the model's:
 	 *  its valley and its channel are cut into the shaped land (FLandModel::WaterAt), which lies at its level under it; left out,
 	 *  the land as it was came back over a wide river's cells, and stood in its gorge. */
 	FORCEINLINE bool IsBed(const FPlanetTerrainSample& S) { return (S.bWater && !S.bModelRiver) || S.HeightCm <= 0.0; }
-	FORCEINLINE double HeldLevelCm(const FPlanetTerrainSample& S) { return FMath::Max3(S.HeightCm, S.bWater ? S.WaterCm : S.ShoreCm, 0.0); }
-	/** Whether the model's water holds a place: water, or ground beside it as low as its floodplain or its shore. (Held alone
-	 *  marks a lake's whole shore, the hillsides over it too: they stood smooth, as the model has them, with a scarp round each
-	 *  where the land about was shaped.) */
-	FORCEINLINE bool IsHeld(const FPlanetTerrainSample& S) { return S.bWater || S.HeightCm <= 0.0 || (S.Held > 0.5f && S.HeightCm - S.ShoreCm < 1000.0); }
+	using SlonkLand::HeldLevelCm;
+	FORCEINLINE bool IsHeld(const FPlanetTerrainSample& S) { return SlonkLand::IsHeldGround(S); }
 }
 
 /** A block of the lattice's points: the land's height there without its small valleys, and whether it is water or held. */
@@ -318,7 +314,7 @@ TSharedPtr<const FLandGrounds::FFineBlock, ESPMode::ThreadSafe> FLandGrounds::Ma
 		const int32 R = M.DownOf(C), Ns = FMath::Max(FMath::CeilToInt32(2.5 * (bRiver ? M.RiverReachCm(C) : Cr.ReachCm) / CellCm), 2);
 		for (int32 s = 0; s <= Ns; ++s)
 		{
-			const double T = (double)s / Ns;
+			const double T = Cr.EndT * s / Ns;
 			double X = 0.0, Y = 0.0;
 			if (!GridOf(Face, bRiver ? M.RiverPoint(C, T) : Cr.At(T), X, Y)) { continue; }
 			const int32 I = FMath::RoundToInt32(X) - X0, J = FMath::RoundToInt32(Y) - Y0;
@@ -404,7 +400,7 @@ void FLandGrounds::MakeLattice(int32 Face, int32 X0, int32 Y0, int32 X1, int32 Y
 		const int32 R = M.DownOf(C), Ns = FMath::Max(FMath::CeilToInt32(2.5 * (bRiver ? M.RiverReachCm(C) : Cr.ReachCm) / StepCm), 2);
 		for (int32 s = 0; s <= Ns; ++s)
 		{
-			const double T = (double)s / Ns;
+			const double T = Cr.EndT * s / Ns;
 			double X = 0.0, Y = 0.0;
 			if (!GridOf(Face, bRiver ? M.RiverPoint(C, T) : Cr.At(T), X, Y)) { continue; }
 			const int32 I = FMath::RoundToInt32(X / Step) - L.X0, J = FMath::RoundToInt32(Y / Step) - L.Y0;

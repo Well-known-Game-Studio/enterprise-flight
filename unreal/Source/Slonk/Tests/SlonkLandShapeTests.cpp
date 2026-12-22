@@ -143,6 +143,42 @@ bool FSlonkLandShapeTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("every lake's outlet is its river's"), OutletsLost, 0);
 	AddInfo(FString::Printf(TEXT("%d lakes' outlets among them"), Outlets));
 
+	// ---- each comes down to the water it runs into, wherever along it that is: its floor where it first meets a lake, a
+	// floodplain or the sea at that water's level, not over it (it would come out on the shore as a cliff or a dam) ----
+	TArray<FVector> Mouths;
+	{
+		struct FMouth { double Over = 0.0; bool bMeets = false; FVector At; };
+		TArray<FMouth> Met;
+		Met.SetNum(20000);
+		FPlanetTerrainParams Bare = W;
+		Bare.bSmallValleys = false;
+		ParallelFor(Met.Num(), [&](int32 K)
+		{
+			const int32 C = (int32)(((int64)K * 1000003LL + 17) % NC);
+			const FLandValleys::FCourse Cr = Valleys.CourseOf(C);
+			if (!Cr.bHas) { return; }
+			for (int32 q = 1; q <= 48; ++q)
+			{
+				const double T = Cr.EndT * q / 48.0;
+				const FPlanetTerrainSample Sm = SlonkTerrain::SampleStructure(Bare, Cr.At(T), 2.0e4);
+				if (!SlonkLand::IsHeldGround(Sm)) { continue; }
+				Met[K] = { Cr.LevelCm(T) - SlonkLand::HeldLevelCm(Sm), true, Cr.At(T) };
+				return;
+			}
+		});
+		int32 NumMet = 0, High = 0, Low = 0;
+		double Most = 0.0;
+		for (const FMouth& Mo : Met)
+		{
+			if (!Mo.bMeets) { continue; }
+			++NumMet; High += Mo.Over > 3000.0 ? 1 : 0; Low += Mo.Over < -3000.0 ? 1 : 0;
+			Most = FMath::Max(Most, Mo.Over);
+			if (NumMet % 23 == 0 && Mouths.Num() < 60) { Mouths.Add(Mo.At); }
+		}
+		AddInfo(FString::Printf(TEXT("%d valleys looked at meet water: %d of them over 30 m above it there (the most %.0f m), %d over 30 m under it"), NumMet, High, Most / 100.0, Low));
+		TestTrue(TEXT("valleys come down to the water they meet: 1 in 200 over 30 m above it at the most"), NumMet >= 1000 && High * 200 <= NumMet);
+	}
+
 	// ---- places: the most mountainous land looked at, and some hills, away from a face's edge and out of the polar snow ----
 	struct FPlace { FVector D; double Range; };
 	TArray<FPlace> Found;
@@ -391,6 +427,31 @@ bool FSlonkLandShapeTest::RunTest(const FString& Parameters)
 		const double Deep = 0.35 * 0.35 * P.ReliefCm * (0.5 + 0.25 + 0.12 + 0.06 + 0.03 + 0.015);
 		AddInfo(FString::Printf(TEXT("a cratered world: %d places over 30 km, %d in craters, 5 m and more higher or lower for them at %d, the land %.0f m off its tiles' at the most (its craters together at most %.0f m deep)"), Looked, InCraters, Struck, Most / 100.0, Deep / 100.0));
 		TestTrue(TEXT("craters are struck into the land"), InCraters >= 100 && Struck >= 100 && Most <= 0.5 * Deep);
+	}
+	// ---- and so the land as drawn, where they do: a kilometre across the shore each way, every 50 m ----
+	{
+		int32 Cliffs = 0, CliffsWas = 0;
+		double Most = 0.0;
+		for (const FVector& D : Mouths)
+		{
+			const FVector E1 = FVector::CrossProduct(FMath::Abs(D.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, D).GetSafeNormal(), E2 = FVector::CrossProduct(D, E1);
+			double Now = 0.0, Was = 0.0;
+			for (int32 a = 0; a < 4; ++a)
+			{
+				const FVector Way = E1 * FMath::Cos(a * UE_DOUBLE_PI / 4.0) + E2 * FMath::Sin(a * UE_DOUBLE_PI / 4.0);
+				double Hw[2] = { 0.0, 0.0 };
+				for (int32 q = -10; q <= 10; ++q)
+				{
+					const FVector At = (D + Way * (q * 1.0e4 / P.RadiusCm)).GetSafeNormal();
+					const double H0 = FMath::Max((double)SlonkTerrain::SampleStructure(New, At, 1.0e4).HeightCm, 0.0), H1 = FMath::Max((double)SlonkTerrain::SampleStructure(Old, At, 1.0e4).HeightCm, 0.0);
+					if (q > -10) { Now = FMath::Max(Now, FMath::Abs(H0 - Hw[0]) / 1.0e4); Was = FMath::Max(Was, FMath::Abs(H1 - Hw[1]) / 1.0e4); }
+					Hw[0] = H0; Hw[1] = H1;
+				}
+			}
+			Cliffs += Now > 1.0 && Now > Was ? 1 : 0; CliffsWas += Was > 1.0 ? 1 : 0; Most = FMath::Max(Most, Now);
+		}
+		AddInfo(FString::Printf(TEXT("about %d valleys' mouths: steeper than 45 degrees over 100 m, and than it was, at %d (%d before), the steepest %.2f"), Mouths.Num(), Cliffs, CliffsWas, Most));
+		TestTrue(TEXT("no cliffs made where valleys come out: at 1 in 20 at the most"), Mouths.Num() >= 30 && Cliffs * 20 <= Mouths.Num());
 	}
 	// ---- no step in the land where two tiles meet, or two faces of the cube do, on any grid: lines across them, by how sharply
 	// the slope turns from one tenth of a cell to the next, against lines across the middles of the same tiles ----

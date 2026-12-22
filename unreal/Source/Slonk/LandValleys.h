@@ -11,6 +11,16 @@
 #include "Misc/ScopeRWLock.h"
 #include "PlanetTerrain.h"
 
+namespace SlonkLand
+{
+	/** Whether the model's water holds a place: water, or ground beside it as low as its floodplain or its shore. (Held alone
+	 *  marks a lake's whole shore, the hillsides over it too: they stood smooth, as the model has them, with a scarp round each
+	 *  where the land about was shaped.) */
+	inline bool IsHeldGround(const FPlanetTerrainSample& S) { return S.bWater || S.HeightCm <= 0.0 || (S.Held > 0.5f && S.HeightCm - S.ShoreCm < 1000.0); }
+	/** The level such a place stands at: its ground, or its water's over it, or beside it, cm. */
+	inline double HeldLevelCm(const FPlanetTerrainSample& S) { return FMath::Max3((double)S.HeightCm, (double)(S.bWater ? S.WaterCm : S.ShoreCm), 0.0); }
+}
+
 /** The main valleys of the world these params draw. Made from the model as it stands, a cell at a time as asked, and kept;
  *  any thread may ask. */
 class SLONK_API FLandValleys
@@ -26,7 +36,8 @@ public:
 		Valley,
 		/** One of the model's rivers'. */
 		River,
-		/** The cell lies under a lake, or the sea: there is no valley, only the level its neighbours' run down to. */
+		/** The cell lies under a lake, or the sea, or its valley would lie in one or on a river's floodplain: there is no valley,
+		 *  only the level its neighbours' run down to. */
 		Lake,
 		Sea
 	};
@@ -37,6 +48,8 @@ public:
 		/** Its floor's level there, and the level the cell's land comes to on the mean, cm. */
 		double LevelCm = 0.0, MeanCm = 0.0;
 		EKind Kind = EKind::Valley;
+		/** Whether there is water in the cell, or a river or a lake in one beside it: its valley may meet it on the way. */
+		bool bByWater = false;
 	};
 	FNode NodeOf(int32 C) const;
 
@@ -48,6 +61,8 @@ public:
 		FVector P[4];
 		double Bend[3] = { 0.0, 0.0, 0.0 };
 		double Level0 = 0.0, Level1 = 0.0, MeetT = 1.0, ReachCm = 0.0;
+		/** Where it ends: at the next one's valley, or at the water it meets on the way there. */
+		double EndT = 1.0;
 		bool bHas = false;
 		FVector At(double T) const;
 		double LevelCm(double T) const;

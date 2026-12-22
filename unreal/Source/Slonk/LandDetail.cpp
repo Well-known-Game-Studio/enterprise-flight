@@ -422,7 +422,11 @@ FLandDetailTiles::~FLandDetailTiles() = default;
 
 bool FLandDetailTiles::CanShape(const FPlanetTerrainParams& InWorld)
 {
-	return InWorld.Land.IsValid() && InWorld.Land->HasWater() && InWorld.RadiusCm * UE_DOUBLE_PI / (2.0 * FMath::Max(InWorld.Land->N, 1)) <= 3.2e6;
+	if (!InWorld.Land.IsValid() || !InWorld.Land->HasWater()) { return false; }
+	// (On cells under 1.8 km, a world of less than some 1,200 km's radius, the main valleys lie as close as the coarsest grid's own
+	// cells: it is all valley floor, and one tile of it asks for more valleys than are kept.)
+	const double ModelCm = InWorld.RadiusCm * UE_DOUBLE_PI / (2.0 * FMath::Max(InWorld.Land->N, 1));
+	return ModelCm >= 1.8e5 && ModelCm <= 3.2e6;
 }
 
 bool FLandDetailTiles::IsFor(const FPlanetTerrainParams& InWorld) const

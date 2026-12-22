@@ -48,7 +48,15 @@ FLandValleys::FNode FLandValleys::Make(int32 C, bool& bOutDown) const
 	}
 	Nd.MeanCm = Sum / (Np * Np);
 	const int32 Rc = M.DownOf(C);
-	if (Rc < 0 || Wet == Np * Np) { Nd.Kind = EKind::Sea; Nd.LevelCm = 0.0; return Nd; }
+	if (Wet == Np * Np) { Nd.Kind = EKind::Sea; Nd.LevelCm = 0.0; return Nd; }
+	Nd.bByWater = Wet > 0 || M.WaterNear[C] != 0;
+	// (Where its water runs nowhere: into the sea there; or, on a world without one, it dries up on its lowest ground.)
+	if (Rc < 0)
+	{
+		Nd.Kind = Wet > 0 ? EKind::Sea : EKind::Lake;
+		if (Wet == 0) { Nd.LevelCm = H[0]; for (const double V : H) { Nd.LevelCm = FMath::Min(Nd.LevelCm, V); } }
+		return Nd;
+	}
 	if (M.IsRiver(C)) { Nd.Kind = EKind::River; Nd.LevelCm = FMath::Max((double)M.Surface[C], 0.0); return Nd; }
 	// (Its valley on the way its water comes and goes, smoothed over the two cells up it and the two down, and over from there
 	// toward the third lowest of them over the sea. The cells' water runs on in eighths of a turn; led through a low place in
@@ -67,6 +75,18 @@ FLandValleys::FNode FLandValleys::Make(int32 C, bool& bOutDown) const
 	const FVector On = (Uq2 + Uq * 4.0 + Mid * 6.0 + Dn * 4.0 + Dn2) / 16.0;
 	Nd.Dir = (On + (D[K] - Mid) * 0.3).GetSafeNormal();
 	Nd.LevelCm = H[K];
+	// (Where that lies in a lake, on a floodplain or in the sea, its valley is that water's, at its level. As a valley of its own
+	// at the level of the ground about, the ones running into it came out on the shore hundreds of metres over the water.)
+	if (Nd.bByWater)
+	{
+		const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(World, Nd.Dir, 2.0e4);
+		if (SlonkLand::IsHeldGround(S))
+		{
+			Nd.Kind = S.HeightCm <= 0.0 ? EKind::Sea : EKind::Lake;
+			Nd.LevelCm = SlonkLand::HeldLevelCm(S);
+			return Nd;
+		}
+	}
 	bOutDown = true;
 	return Nd;
 }
@@ -184,13 +204,26 @@ FLandValleys::FCourse FLandValleys::CourseOf(int32 C) const
 	Cr.ReachCm = FVector::Dist(A.Dir, B.Dir) * World.RadiusCm;
 	Cr.Level0 = A.LevelCm; Cr.Level1 = FMath::Min(B.LevelCm, A.LevelCm);
 	Cr.bHas = true;
-	// (Where it comes to the water it runs into, or its floodplain: at that water's level there.)
-	if (B.Kind != EKind::Valley)
+	// (Where it comes to water, or its floodplain, the next one's or any it meets on the way there: at that water's level, and it
+	// ends there. Looked for sixteen times along it, then between the last dry place and the first that is not.)
+	if (B.Kind != EKind::Valley || A.bByWater || B.bByWater)
 	{
+		auto MeetsAt = [&](double T, double& OutLevel)
+		{
+			const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(World, Cr.At(T), 2.0e4);
+			if (!SlonkLand::IsHeldGround(S)) { return false; }
+			OutLevel = SlonkLand::HeldLevelCm(S);
+			return true;
+		};
 		for (int32 k = 1; k < 16; ++k)
 		{
-			const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(World, Cr.At(k / 16.0), 2.0e4);
-			if (S.bWater || S.HeightCm <= 0.0 || (S.Held > 0.5f && S.HeightCm - S.ShoreCm < 1000.0)) { Cr.MeetT = k / 16.0; break; }
+			double Level = 0.0;
+			if (!MeetsAt(k / 16.0, Level)) { continue; }
+			double Dry = (k - 1) / 16.0, Wet = k / 16.0;
+			for (int32 h = 0; h < 3; ++h) { const double T = 0.5 * (Dry + Wet); (MeetsAt(T, Level) ? Wet : Dry) = T; }
+			Cr.MeetT = Cr.EndT = Wet;
+			Cr.Level1 = FMath::Min(Level, Cr.Level0);
+			break;
 		}
 	}
 	return Cr;
