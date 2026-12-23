@@ -7983,7 +7983,10 @@ bool FSlonkFaunaEarthGoldenTest::RunTest(const FString& Parameters)
 	// (The jellies are a strange world's, at 0.6: their share of the cells is one of the kinds' draws, which come from a
 	// stream of their own since they stopped following the genome's. This test, run on that code, gave 1546 of them and
 	// the CRC below; everything of the Earth's is as it was.)
-	TestTrue(TEXT("groups of every kind to hold"), Flocks.Num() == 430 && Herds.Num() == 438 && Leapers.Num() == 30 && Jellies.Num() == 1546);
+	TestTrue(TEXT("groups of every kind to hold"), Flocks.Num() == 433 && Herds.Num() == 396 && Leapers.Num() == 30 && Jellies.Num() == 1546);
+	// (The flocks', the herds' and a herd's steps taken again when the woods came to follow the valleys and the rain,
+	// 2026-12-22, which moved the open ground, with a herd to every four or five cells of it, and a herd setting off again to
+	// begin its turn where its last one ended: they were 430 and 438 of them, 0xe2078fd4, 0x671c5f80 and 0x248ea47a.)
 	// As they were before the species and the alien plans came (this test, run on that code, gave these; the flocks', herds',
 	// jellies' and a herd's steps taken again when the ranges were worn into gullies, 2026-12-03, which moved the ground
 	// they are placed on and stand on; a herd's steps again the same day when the way it steers for on the move came to be
@@ -7999,12 +8002,12 @@ bool FSlonkFaunaEarthGoldenTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("the Earth fish's mesh as it was"), MeshCrc[2], 0xc1e84ec9u);
 	TestEqual(TEXT("a jelly's mesh as it was"), MeshCrc[3], 0x0c84f68du);
 	TestEqual(TEXT("every world's profile at strangeness 0 as it was"), ProfileCrc, 0xae201e53u);
-	TestEqual(TEXT("the Earth-like world's flocks as they were"), FlockCrc, 0xe2078fd4u);
-	TestEqual(TEXT("its herds as they were"), HerdCrc, 0x671c5f80u);
+	TestEqual(TEXT("the Earth-like world's flocks as they were"), FlockCrc, 0xcba52cccu);
+	TestEqual(TEXT("its herds as they were"), HerdCrc, 0x2393ba63u);
 	TestEqual(TEXT("its leapers as they were"), LeaperCrc, 0x996a6329u);
 	TestEqual(TEXT("a strange world's jellies as they were"), JellyCrc, 0x7b9dba6au);
 	TestEqual(TEXT("no member with the scatter's slot set"), MembersWithScatterEdge, 0);
-	TestEqual(TEXT("a herd stepped as it was"), StepCrc, 0x248ea47au);
+	TestEqual(TEXT("a herd stepped as it was"), StepCrc, 0xe68e3cb1u);
 	TestEqual(TEXT("the walker branch's copy as it was, for the Earth grazer's rig"), MotionCrc, 0x433b0e77u);
 	// The alien wings and fish came into the fliers' part and the leaper branch: their copies for a bird and an Earth fish
 	// (WingForm and FishForm 0) as they were before (this test, run on that code, gave these), so the CRC lines of those

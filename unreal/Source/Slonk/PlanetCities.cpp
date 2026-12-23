@@ -550,9 +550,9 @@ namespace
 		}
 	};
 	/** One settlement's clearing at a point (Rel: the point less the settlement's point; Up: the settlement's up), as the
-	 *  material's SlonkClearingOf: its own ground out to its radius, then a soft edge wandering between 1.05 and 1.9
-	 *  times that by five harmonics round it, their phases from its seed; never past CapCm (a cell of its level). Its
-	 *  parks and unbuilt ground keep their forest. */
+	 *  material's SlonkClearingOf: its own ground out to its radius, then its fields, out to a forest's edge wandering
+	 *  between 1.08 and 1.88 times that by a noise of its seed; never past CapCm (a cell of its level). Its parks and
+	 *  unbuilt ground keep their forest about its heart, less toward its rim and none past it. */
 	double ClearingOf(const FVector& Rel, const FVector& Up, double RadiusCm, uint32 H, double CapCm)
 	{
 		const FVector Rt = Rel - Up * FVector::DotProduct(Rel, Up);
@@ -562,15 +562,14 @@ namespace
 		FVector E = FVector::CrossProduct(FVector::ZAxisVector, Up);
 		E = E.SizeSquared() > 1e-12 ? E.GetUnsafeNormal() : FVector::XAxisVector;
 		const FVector N = FVector::CrossProduct(Up, E);
-		const double Th = FMath::Atan2(FVector::DotProduct(Rt, N), FVector::DotProduct(Rt, E));
-		auto Ph = [H](uint32 Salt) { return UE_DOUBLE_TWO_PI * Hash01(Mix(H, Salt)); };
-		const double W = (0.5 * FMath::Sin(2.0 * Th + Ph(51u)) + 0.3 * FMath::Sin(3.0 * Th + Ph(52u)) + 0.25 * FMath::Sin(5.0 * Th + Ph(53u))
-			+ 0.15 * FMath::Sin(8.0 * Th + Ph(54u)) + 0.1 * FMath::Sin(13.0 * Th + Ph(55u))) / 1.3;
-		// Its parks keep their forest: the grid's axes as the builder lays them (FTownFrame).
+		// (The grid's axes, as the builder lays them: FTownFrame.)
 		const float Angle = Hash01(Mix(H, 11u)) * PI;
 		const FVector GX = E * FMath::Cos(Angle) + N * FMath::Sin(Angle), GY = FVector::CrossProduct(Up, GX);
-		const double Park = ParkOf(FVector::DotProduct(Rt, GX), FVector::DotProduct(Rt, GY), RadiusCm, H);
-		return (1.0 - FMath::SmoothStep(Rb, FMath::Min(Rb * (1.475 + 0.425 * W), CapCm), D)) * (1.0 - Park);
+		const double Lx = FVector::DotProduct(Rt, GX), Ly = FVector::DotProduct(Rt, GY);
+		const double W = 0.7 * Value2(Lx / (1.3 * Rb), Ly / (1.3 * Rb), Mix(H, 51u)) + 0.3 * Value2(Lx / (0.4 * Rb), Ly / (0.4 * Rb), Mix(H, 52u));
+		const double Edge = FMath::Min(Rb * (1.08 + 0.8 * FMath::Clamp((W - 0.2) / 0.6, 0.0, 1.0)), CapCm);
+		const double Park = ParkOf(Lx, Ly, RadiusCm, H) * (1.0 - FMath::SmoothStep(0.55, 0.9, D / Rb));
+		return (1.0 - FMath::SmoothStep(0.5 * (Rb + Edge), Edge, D)) * (1.0 - Park);
 	}
 	float RegionAt(const FVector& LocalCm) { return 1.f - SmoothStep(0.05f, 0.7f, (float)NearestSq(LocalCm, 0)); }
 	float ClusterAt(const FVector& LocalCm) { return 1.f - SmoothStep(0.02f, 0.5f, (float)NearestSq(LocalCm, 1)); }

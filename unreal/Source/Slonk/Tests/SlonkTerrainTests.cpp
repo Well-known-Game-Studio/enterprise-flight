@@ -632,8 +632,9 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 	// was 0xf370e94b). And all eight the same day again, when each rock and plant came to carry an eleventh float, the
 	// longest edge of a chunk that carries it (SlonkScatter::CarriedEdge), for its fade in: with that float left out of the
 	// hash they built as before, at both spacings; at 0 the deep ones are now 0x3f4ff1df, 0x50a97840, 0xf9e7a5cc, 0x484fe704
-	// and 0x8ca78ccc.)
-	const uint32 GoldenChunks_[] = { 0xc695d4b5u, 0x6cc22305u, 0xd577c1dau, 0x9c142997u, 0x6edf3334u, 0x7716d697u, 0x110f8c25u, 0xecd235b3u };
+	// and 0x8ca78ccc. And the six with plants, 0 to 5, when the woods came to stand in patches of every size, by the rain and
+	// how the ground lies, 2026-12-22: they were 0xc695d4b5, 0x6cc22305, 0xd577c1da, 0x9c142997, 0x6edf3334 and 0x7716d697.)
+	const uint32 GoldenChunks_[] = { 0x23f50b0cu, 0xadc9d66au, 0xe4be5dd2u, 0x4d5f94e9u, 0xf0d6bf79u, 0x38620f02u, 0x110f8c25u, 0xecd235b3u };
 	const TArray<FGoldenChunk> Chunks = GoldenChunks();
 	TestEqual(TEXT("the golden chunks"), Chunks.Num(), (int32)UE_ARRAY_COUNT(GoldenChunks_));
 	for (int32 i = 0; i < Chunks.Num() && i < (int32)UE_ARRAY_COUNT(GoldenChunks_); ++i)

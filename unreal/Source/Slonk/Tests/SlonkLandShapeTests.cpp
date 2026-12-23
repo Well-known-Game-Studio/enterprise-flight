@@ -9,6 +9,7 @@
 #include "../PlanetTerrainComponent.h"
 #include "../LandValleys.h"
 #include "../PlanetTerrain.h"
+#include "../TerrainScatter.h"
 #include "../WorldGenome.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -632,6 +633,39 @@ bool FSlonkLandShapeTest::RunTest(const FString& Parameters)
 		// (Beside a river on the wide chunks some decimetres off here and there: its valley fades with each chunk's own cells,
 		// FLandModel::WaterAt, as it did on the land before, which stood up to 11 m apart along these edges.)
 		TestTrue(TEXT("chunks side by side meet: over 1 cm apart at 1 corner in 100 at the most, and nowhere by half a metre"), Edges >= 1000 && Differ * 100 <= Edges && Most < 50.0);
+	}
+	// ---- the woods on it: thicker in its hollows than on its ribs, and neither everywhere nor nowhere ----
+	{
+		double Hollow = 0.0, Rib = 0.0, Woods = 0.0;
+		int32 NumHollow = 0, NumRib = 0, Num = 0;
+		for (int32 q = 0; q < 6; ++q)
+		{
+			const FVector Up = Places[q].D.GetSafeNormal();
+			const FVector E = FVector::CrossProduct(FMath::Abs(Up.Z) < 0.9 ? FVector(0, 0, 1) : FVector(1, 0, 0), Up).GetSafeNormal(), Nn = FVector::CrossProduct(Up, E);
+			TArray<FVector3d> Got;
+			Got.SetNumZeroed(48 * 48);
+			ParallelFor(48 * 48, [&](int32 k)
+			{
+				const FVector D = (Up + (E * (k % 48 - 23.5) + Nn * (k / 48 - 23.5)) * (4.0e4 / New.RadiusCm)).GetSafeNormal();
+				const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(New, D, 2.0e4);
+				// (Below the trees' line, so the height is not what decides it.)
+				if (A.bWater || A.River > 0.08f || A.HeightCm > 0.35 * New.SnowlineCm) { return; }
+				double Trees = 0.0, Reeds = 0.0;
+				SlonkScatter::PlantsOfSample(New, D, A, Trees, Reeds);
+				Got[k] = FVector3d(1.0, A.Lie, Trees);
+			});
+			for (const FVector3d& G : Got)
+			{
+				if (G.X <= 0.0) { continue; }
+				++Num; Woods += G.Z;
+				if (G.Y > 0.35) { ++NumHollow; Hollow += G.Z; }
+				else if (G.Y < -0.35) { ++NumRib; Rib += G.Z; }
+			}
+		}
+		Hollow /= FMath::Max(NumHollow, 1); Rib /= FMath::Max(NumRib, 1); Woods /= FMath::Max(Num, 1);
+		AddInfo(FString::Printf(TEXT("the woods in its hills: %.2f of the most trees a place can have over %d places, %.2f in its hollows (%d) and %.2f on its ribs (%d)"), Woods, Num, Hollow, NumHollow, Rib, NumRib));
+		TestTrue(TEXT("the woods thicker in the hollows than on the ribs, by half as much again at the least"), NumHollow >= 200 && NumRib >= 200 && Hollow > 1.5 * Rib);
+		TestTrue(TEXT("and neither everywhere nor nowhere"), Woods > 0.03 && Woods < 0.7);
 	}
 	AddInfo(TEXT("across the steepest of those edges, every 10 m, m (now/before; w water, h held):") + WorstRow);
 	TestEqual(TEXT("every place has a height"), NotFinite, 0);

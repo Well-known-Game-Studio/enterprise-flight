@@ -1610,13 +1610,15 @@ namespace SlonkTerrain
 		}
 		Out.Ice = (float)FMath::Clamp(FMath::Max(Polar, Snow) * (P.bLava ? 0.0 : 1.0), 0.0, 1.0);
 		// (Where the land is shaped by its water, a range is not all rock: soil holds on its slopes and in its valleys as far as it
-		// rains there and up to where the woods give out, and leaves its ribs and crests bare. How steep the ground is as drawn, the
+		// rains there and up to where the woods give out, and leaves its ribs and crests bare: all of them in drier country, the
+		// sharpest alone where it rains the most (hills there are green over their tops). How steep the ground is as drawn, the
 		// material sees for itself.)
 		double Soil = 0.0;
 		if (Settled > 0.0 && P.Moisture > 0.f && !P.bLava)
 		{
 			const double Line = FMath::Max(SnowlineCm(P, Dir, P.SnowlineCm > 0.0 ? P.SnowlineCm : FMath::Max(P.ReliefCm, 1.0)), 1.0);
-			Soil = Settled * SmoothStep(0.25, 0.6, Wet) * (1.0 - SmoothStep(0.45, 0.8, HeightCm / Line)) * SmoothStep(-0.75, 0.05, (double)Out.Lie);
+			const double Rainy = SmoothStep(0.5, 0.85, Wet);
+			Soil = Settled * SmoothStep(0.25, 0.6, Wet) * (1.0 - SmoothStep(0.45, 0.8, HeightCm / Line)) * SmoothStep(-0.75 - Rainy, 0.05 - 0.7 * Rainy, (double)Out.Lie);
 		}
 		Out.Rock = (float)(FMath::Clamp(FMath::Max(MtnMask * Mtn * 2.5 * (1.0 - 0.9 * Soil) + Wall + CraterShade * 0.5, CapTop * 0.6), 0.0, 1.0) * (1.0 - Laid));
 		// (Nothing grows on a salt crust: less as it thickens, and none where it is whole (99 parts in 100 and more), as its

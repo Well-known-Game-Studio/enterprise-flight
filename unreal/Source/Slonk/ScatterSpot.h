@@ -84,6 +84,15 @@ namespace SlonkScatter
 			* (1.0 - FMath::Clamp(Sheltered, 0.0, 1.0));
 	}
 
+	/** How much of a settlement's clearing (SlonkCities::ClearingAt) a place is cut for, 0..1, as the terrain material cuts it:
+	 *  all of it where it lies level (its drawn slope, one less the cosine, under 0.012), none on a steep slope (past 0.045, 1
+	 *  in 3) nor over 2.3 km up. No town is founded on such ground (SlonkCities' LandFactor), which a clearing's point does
+	 *  not tell, and people clear the level ground and leave the steep to its woods. */
+	inline double ClearedFor(double VertexSlope, double HeightCm)
+	{
+		return (1.0 - SmoothStep(0.012, 0.045, VertexSlope)) * (1.0 - SmoothStep(1.7e5, 2.3e5, HeightCm));
+	}
+
 	struct FChunkFrame
 	{
 		const SlonkScatter::FChunkGrid& G;
@@ -200,11 +209,14 @@ namespace SlonkScatter
 			return (1.0 - Steep) * FMath::Max(FMath::Clamp(Wet * 1.6 + 0.15, 0.0, 1.0), Salty) * (1.0 - FMath::Clamp(Hn * P.ReliefCm / 350000.0, 0.0, 1.0)) * (1.0 - BeachAt(S));
 		}
 
+		/** The slope the material reads at a spot: the vertices' (VertexSlope), across the drawn triangle. */
+		double DrawnSlopeAt(const FSpot& S) const { return S.Vw[0] * VertexSlope(S.Vk[0]) + S.Vw[1] * VertexSlope(S.Vk[1]) + S.Vw[2] * VertexSlope(S.Vk[2]); }
+
 		/** The beach's share at a spot (BeachShare), from the vertex attributes the material reads (height, slope, rock and
 		 *  how sheltered the shore is), interpolated across the drawn triangle as the pixel sees them. */
 		double BeachAt(const FSpot& S) const
 		{
-			double H = 0.0, Slope = 0.0, Rock = 0.0, Sheltered = 0.0;
+			double H = 0.0, Rock = 0.0, Sheltered = 0.0;
 			for (int32 c = 0; c < 3; ++c)
 			{
 				const FPlanetTerrainSample& V = G.Samples[S.Vk[c]];
@@ -213,8 +225,7 @@ namespace SlonkScatter
 				Sheltered += S.Vw[c] * V.Sheltered;
 			}
 			if (H <= 0.0 || H >= 80.0) { return 0.0; }
-			for (int32 c = 0; c < 3; ++c) { Slope += S.Vw[c] * VertexSlope(S.Vk[c]); }
-			return BeachShare(H, Slope, Rock, Sheltered);
+			return BeachShare(H, DrawnSlopeAt(S), Rock, Sheltered);
 		}
 	};
 
@@ -285,7 +296,7 @@ namespace SlonkScatter
 		const int32 Octaves = Sp.CellCm <= 0.0 ? Most : FMath::Clamp(FMath::FloorToInt32(FMath::Loge(WidestCm / (2.0 * Sp.CellCm)) / FMath::Loge(Finer)) + 1, 1, Most);
 		const double Patches = SlonkTerrain::Fbm(Sp.Up * (P.RadiusCm / WidestCm) + P.Seed * 3.7, Octaves, Finer, 0.62);
 		const double Soft = 0.09 + 0.03 * (Most - Octaves);
-		return SmoothStep(-Soft, Soft, 0.8 * Patches + 0.35 * Sp.Lie + 0.35 * (FMath::Clamp(Sp.Wet, 0.0, 1.0) - 0.62));
+		return SmoothStep(-Soft, Soft, 0.8 * Patches + 0.35 * Sp.Lie + 0.22 * (FMath::Clamp(Sp.Wet, 0.0, 1.0) - 0.66));
 	}
 
 	/** How warm a spot is for what grows by the sea in the tropics, 0..1: whole where the snowline stands within a tenth of

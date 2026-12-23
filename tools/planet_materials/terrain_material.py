@@ -214,10 +214,11 @@ float SlonkParkOf(float2 l, float radiusCm, uint h)
     return size * smoothstep(t, t + 0.12, n);
 }
 // A settlement's clearing at a point (rel: the point less the settlement's point; up: the settlement's up): its own
-// ground out to its radius (as SlonkCities builds on it and the scatter keeps its trees off it), then the forest's
-// edge, soft, wandering between 1.05 and 1.9 times that by five harmonics round the settlement whose phases come from
-// its seed, so a clearing has a shape of its own; never past capCm, a cell of its level. Its parks and unbuilt ground
-// (SlonkParkOf) keep their forest. SlonkCities' ClearingOf mirrors this, number for number.
+// ground out to its radius (as SlonkCities builds on it and the scatter keeps its trees off it), then its fields, out to
+// a forest's edge wandering between 1.08 and 1.88 times that by a noise of its own seed (so each has a shape of its own,
+// with a spinney left standing or a glade beyond here and there); never past capCm, a cell of its level. Its parks and
+// unbuilt ground (SlonkParkOf) keep their forest about its heart, less toward its rim and none past it (there they drew
+// a disc of specks from the air). SlonkCities' ClearingOf mirrors this, number for number.
 float SlonkClearingOf(float3 rel, float3 up, float radiusCm, uint h, float capCm)
 {
     float3 r = rel - up * dot(rel, up);
@@ -227,17 +228,14 @@ float SlonkClearingOf(float3 rel, float3 up, float radiusCm, uint h, float capCm
     float3 e = cross(float3(0.0, 0.0, 1.0), up);
     e = dot(e, e) > 1e-12 ? normalize(e) : float3(1.0, 0.0, 0.0);
     float3 n = cross(up, e);
-    float th = atan2(dot(r, n), dot(r, e));
-    float w = (0.5 * sin(2.0 * th + 6.2831853 * SlonkU(SlonkMix(h, 51u)))
-             + 0.3 * sin(3.0 * th + 6.2831853 * SlonkU(SlonkMix(h, 52u)))
-             + 0.25 * sin(5.0 * th + 6.2831853 * SlonkU(SlonkMix(h, 53u)))
-             + 0.15 * sin(8.0 * th + 6.2831853 * SlonkU(SlonkMix(h, 54u)))
-             + 0.1 * sin(13.0 * th + 6.2831853 * SlonkU(SlonkMix(h, 55u)))) / 1.3;
-    // Its parks keep their forest: the grid's axes as the builder lays them (FTownFrame).
+    // (The grid's axes, as the builder lays them: FTownFrame.)
     float ang = SlonkU(SlonkMix(h, 11u)) * 3.14159265;
     float3 gx = e * cos(ang) + n * sin(ang); float3 gy = cross(up, gx);
-    float park = SlonkParkOf(float2(dot(r, gx), dot(r, gy)), radiusCm, h);
-    return (1.0 - smoothstep(rb, min(rb * (1.475 + 0.425 * w), capCm), d)) * (1.0 - park);
+    float2 l = float2(dot(r, gx), dot(r, gy));
+    float w = 0.7 * SlonkValue2(l / (1.3 * rb), SlonkMix(h, 51u)) + 0.3 * SlonkValue2(l / (0.4 * rb), SlonkMix(h, 52u));
+    float edge = min(rb * (1.08 + 0.8 * saturate((w - 0.2) / 0.6)), capCm);
+    float park = SlonkParkOf(l, radiusCm, h) * (1.0 - smoothstep(0.55, 0.9, d / rb));
+    return (1.0 - smoothstep(0.5 * (rb + edge), edge, d)) * (1.0 - park);
 }
 // A town's own ways, number for number as PlanetCities.cpp's FWays::TownClearance lays them for its builders: how far
 // a point at (x, y) in the town's frame is from the edge of the nearest, cm (below 0 on one). style 3: a grown town's
@@ -647,6 +645,10 @@ if (lit > 0.0 && Clearings > 0.5 && treeD > 0.0)
         }
     }
 }
+// The level ground alone is cleared, and the low: steep slopes keep their woods, and there is no town to clear for on them
+// (SlonkCities founds none on a slope over 1 in 4 nor over 2 km up), which a point's clearing cannot know of its middle.
+// SlonkScatter::ClearedFor mirrors this.
+clearing *= (1.0 - smoothstep(0.012, 0.045, slope)) * (1.0 - smoothstep(170000.0, 230000.0, hCm));
 // Forest: the share of the ground the trees' crowns cover there (from treeD, the density that places the trees:
 // a crown covers about 1.7 of its lattice cell, the crowns overlapping at random), painted the canopy's colour: the trees' own tint (the wet ground's colour browned toward
 // the dry's) darkened by the shade inside and between the crowns (CanopyShade, matched to drawn forest against this

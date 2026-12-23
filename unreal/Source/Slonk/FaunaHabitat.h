@@ -276,10 +276,11 @@ namespace SlonkFauna
 		bool bTown = false, bRoad = false;
 	};
 	/** The share of a herd's cells that may hold one, on a world full of life at density 1 (the rest hold none whatever
-	 *  their ground). A loop laid on grass suits about two times in five, on broken country and on the widest, wettest
-	 *  lowland alike (the woods, the banks and the strips of scrub its loop meets keep the rest off it), so this sets how
-	 *  many herds the grass carries: on an Earth-like world about one for every five cells whose middle is its grass. */
-	constexpr double HerdCellShare = 0.5;
+	 *  their ground). A loop laid on grass suits about seven times in ten, on broken country and on the widest, wettest
+	 *  lowland alike (the woods, the banks and the strips of scrub its loop meets keep the rest off it; two in five while the
+	 *  woods stood in scraps all over the grass), so this sets how many herds the grass carries: on an Earth-like world about
+	 *  one for every four or five cells whose middle is its grass. */
+	constexpr double HerdCellShare = 0.32;
 	/** How many points round its loop a herd's habitat is read at (about 4 m apart round a 2 km loop, as fine as the
 	 *  field's own ground: no steep bank nor strip of dense wood between them), and how many across its walkers'
 	 *  footprint either side of each (its radius over that apart, out to its radius). */
