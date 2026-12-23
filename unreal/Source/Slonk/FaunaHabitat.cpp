@@ -647,7 +647,16 @@ namespace
 					const double Reach = (T.bCliff ? FMath::Sqrt(FMath::Square(T.RadiusCm) + FMath::Square(30000.0)) : T.RadiusCm) + G.HerdRadiusCm + HerdTownMarginCm;
 					R.bTown |= FVector::DistSquared(T.LocalCm, Dir * Rad) < Reach * Reach;
 				}
-				R.bRoad = !R.bTown && SlonkCities::PaintedWayCm(W.P, Civ, Dir) < G.HerdRadiusCm + HerdRoadMarginCm;
+				if (R.bTown) { continue; }
+				// (How far a way is changes by no more than the way there: where it is nearer than that to a place between this one and
+				// the next read, those between are read too. Every fifth alone, a road could cross the loop between two.)
+				const double Way = SlonkCities::PaintedWayCm(W.P, Civ, Dir), Keep = G.HerdRadiusCm + HerdRoadMarginCm;
+				const double Between = 0.5 * FVector::Dist(Dir, HerdLoopReadDir(G, Rad, k + 5)) * Rad;
+				R.bRoad = Way < Keep;
+				for (int32 j = -2; j <= 2 && !R.bRoad && Way < Keep + 1.5 * Between; ++j)
+				{
+					R.bRoad = j != 0 && SlonkCities::PaintedWayCm(W.P, Civ, HerdLoopReadDir(G, Rad, k + j)) < Keep;
+				}
 			}
 			if (R.bTown || R.bRoad) { return R; }
 		}
@@ -2236,7 +2245,9 @@ namespace
 	double TurnStartM(double LegsM)
 	{
 		constexpr double Grid = 1.0 / 1024.0;
-		return FMath::CeilToDouble(LegsM / Grid) * Grid;
+		// (On the grid already but for what adding up a turn's steps rounds off, it stays: taken a step on for that, a turn began a
+		// millimetre past the last one's end, and a foot put down between the two swung to the other side of its walker.)
+		return FMath::CeilToDouble(LegsM / Grid - 1.0e-6) * Grid;
 	}
 }
 
@@ -2769,8 +2780,9 @@ void SlonkFauna::StepHerd(FHerdState& S, const FFaunaGroup& G, double RadiusCm, 
 	// carried through the last, that and this one: to walk, the grazing clock the last stop left it at (it has grazed
 	// since by its own steps); back to graze, how far its legs have walked since it last set off. Its way through each.
 	const bool bNewTurn = Travel1 != Travel0 && (Travel0 <= 0.0 || Travel0 >= 1.0);
-	// It begins where its legs have walked to after this step's walk ahead, on the grid its turns are kept on.
-	const double NewStartM = bNewTurn ? TurnStartM(S.DistM + Ahead / 100.0) : 0.0;
+	// It begins where its legs have walked to after this step's walk ahead, on the grid its turns are kept on; from grazing,
+	// where they stand, which is where its last turn ended (TurnStartM).
+	const double NewStartM = bNewTurn ? TurnStartM(S.DistM + (Travel0 > 0.0 ? Ahead / 100.0 : 0.0)) : 0.0;
 	if (bNewTurn)
 	{
 		// A walk sets off straight (no foot is carried by how sharply it turns until its walkers have turned to it).
