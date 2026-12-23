@@ -276,10 +276,11 @@ namespace SlonkFauna
 		bool bTown = false, bRoad = false;
 	};
 	/** The share of a herd's cells that may hold one, on a world full of life at density 1 (the rest hold none whatever
-	 *  their ground). A loop laid on grass suits about two times in five, on broken country and on the widest, wettest
-	 *  lowland alike (the woods, the banks and the strips of scrub its loop meets keep the rest off it), so this sets how
-	 *  many herds the grass carries: on an Earth-like world about one for every five cells whose middle is its grass. */
-	constexpr double HerdCellShare = 0.5;
+	 *  their ground). A loop laid on grass suits about seven times in ten, on broken country and on the widest, wettest
+	 *  lowland alike (the woods, the banks and the strips of scrub its loop meets keep the rest off it; two in five while the
+	 *  woods stood in scraps all over the grass), so this sets how many herds the grass carries: on an Earth-like world about
+	 *  one for every four or five cells whose middle is its grass. */
+	constexpr double HerdCellShare = 0.32;
 	/** How many points round its loop a herd's habitat is read at (about 4 m apart round a 2 km loop, as fine as the
 	 *  field's own ground: no steep bank nor strip of dense wood between them), and how many across its walkers'
 	 *  footprint either side of each (its radius over that apart, out to its radius). */
@@ -739,6 +740,12 @@ namespace SlonkFauna
 	/** Startles a group at its place now if the threat scares it (unless it was startled in the last RestartleSec, or is
 	 *  already half again its flight off its path): true if it did, as StartleNow. */
 	SLONK_API bool StartleGroup(FPanic& P, const FFaunaKindDesc& D, const FVector& GroupPosCm, const FFaunaThreat& T, double Now, double GroupRadiusCm = 0.0);
+	/** How much later than Home (the paths' clock, s) a frightened herd is to be back on its path, s, so its way there does
+	 *  not end as its schedule sets it walking or stops it: over its last HerdHomeSec back it eases in at a walk and then a
+	 *  creep, too slow to come round to a new way on the move, and its path beginning or ending under it then carried it off
+	 *  sideways, its feet sliding. 0 if it is home in time to stop and turn to its walk, or well after either. */
+	constexpr double HerdHomeSec = 36.0;
+	SLONK_API double HerdHomeLaterSec(const FFaunaGroup& G, double Home);
 	/**
 	 * Startles a herd where its frame stands (S, as last stepped) if the threat scares it, as StartleGroup does a flock
 	 * (bForce: however lately it was startled, as StartleNow), its flight running on from where its fright (its hold of its
@@ -747,7 +754,8 @@ namespace SlonkFauna
 	 * and its gallop coming on only once they have turned (FPanic::FleeT0), so its frame never moves while its walkers
 	 * turn. One galloping turns away on the run, carrying its speed; asked to flee more than TurnAroundRad off the way it
 	 * faces (the fright ahead of it), it flees on the way it is going. Its fright lasts the longer the further it has to
-	 * come back (what an earlier one left it carrying besides its own flight), so it comes back no faster than after one.
+	 * come back (what an earlier one left it carrying besides its own flight), so it comes back no faster than after one,
+	 * and longer yet by HerdHomeLaterSec.
 	 * Water given, its flight keeps dry: of that way and the ways turned from it by a twelfth, a sixth and a quarter of a
 	 * turn either side (the nearer first), the first whose whole flight and walk back (its frame read every
 	 * HerdFlightReadCm along them, its radius and HerdFlightDryCm either side, and as far on as its gallop would coast

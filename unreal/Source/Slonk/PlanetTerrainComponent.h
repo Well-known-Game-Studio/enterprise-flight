@@ -155,10 +155,10 @@ public:
 	 *  the drawn height (cm above sea level) at each one's direction, from the chunk's own triangles; and the chunk's
 	 *  origin, planet-local; and, if asked, the forest's cover at each grid vertex as the material reads it (UV3.y,
 	 *  SlonkScatter::TreeCover), each piece's custom floats by mesh (SlonkScatter::NumCustomFloats each) and the edge the
-	 *  build measured (which says what it carries). For tests. */
+	 *  build measured (which says what it carries); and how steep the material reads each grid vertex (UV0.y). For tests. */
 	static void BuildChunkScatterForTest(const FPlanetTerrainParams& P, const FScatterSettings& S, int32 Face, int32 Depth, int64 X, int64 Y, int32 Steps,
 		TArray<FTransform> (&OutPlanetLocal)[SlonkScatter::NumMeshes], TArray<double> (&OutDrawnHeightCm)[SlonkScatter::NumMeshes], FVector* OutOrigin = nullptr, TArray<float>* OutTreeCover = nullptr,
-		TArray<float>* OutMark = nullptr, double* OutSkirtCm = nullptr, TArray<float> (*OutCustom)[SlonkScatter::NumMeshes] = nullptr, double* OutBuiltEdgeCm = nullptr);
+		TArray<float>* OutMark = nullptr, double* OutSkirtCm = nullptr, TArray<float> (*OutCustom)[SlonkScatter::NumMeshes] = nullptr, double* OutBuiltEdgeCm = nullptr, TArray<float>* OutSlope = nullptr);
 	/** Everything a chunk build makes, as one CRC: the drawn vertices, their normals and every attribute the material
 	 *  reads (the forest's cover among them), the grid's heights, the triangles, and the rocks' and plants' transforms
 	 *  and custom data. Two builds agree bit for bit when their CRCs do. For the tests that hold a world's look fixed. */
@@ -288,8 +288,10 @@ private:
 		double EdgeCm = 0.0;
 		/** Planet-local position of the chunk origin (centre, sea level). */
 		FVector Origin = FVector::ZeroVector;
-		/** Ground height at the centre, cm, sampled coarsely when the node is made: LOD distance is measured to it. */
+		/** Ground height at the centre, cm, sampled coarsely when the node is made: LOD distance is measured to it. And whether
+		 *  the land's fine tiles it is read off were made by then: if not, it is read again once they are (HaveHeight). */
 		double CentreHeightCm = 0.0;
+		bool bHeightHad = true;
 		TUniquePtr<FNode> Children[4];
 		UDynamicMeshComponent* Mesh = nullptr;
 		bool bReady = false;
@@ -337,6 +339,8 @@ private:
 	void ReleaseMesh(FNode& N);
 	bool AllChildrenReady(const FNode& N) const;
 	void MakeChildren(FNode& N);
+	/** Reads a node's ground height again where it was read before the land's fine tiles were made, once they are. */
+	void HaveHeight(FNode& N) const;
 	void Select(FNode& N, const FVector& CamLocal, double CamDist, const FVector& CamDir, double HorizonCos);
 	void RequestBuild(FNode& N, double Priority);
 	void LaunchBuilds();
@@ -373,7 +377,7 @@ private:
 	void ClearSolidRocks();
 	/** Builds again the chunks fine enough to carry scatter, at the far levels used before the change (FarLevelsBefore)
 	 *  or after it, whichever reach further, so a chunk losing its scatter lets it go too. */
-	void RebuildScatterChunks(int32 FarLevelsBefore);
+	void RebuildScatterChunks(int32 FarLevelsBefore, double AtLeastCm = 0.0);
 	/** Builds again every chunk whose build measured an edge no longer than MaxEdgeCm, the builds in flight landed first. */
 	void RebuildChunksUpTo(double MaxEdgeCm);
 	/** The scatter settings the ground's material paints by: the forest's colour (TreeLife) and the settlements'

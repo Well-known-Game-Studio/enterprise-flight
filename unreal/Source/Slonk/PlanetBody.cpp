@@ -71,6 +71,10 @@ static TAutoConsoleVariable<int32> CVarAuroras(TEXT("slonk.Aurora.On"), 1,
 // are built again over it when it is done and the view is off the ground, and it is let go of past 120 radii.
 static TAutoConsoleVariable<int32> CVarLandErosion(TEXT("slonk.Land.Erosion"), 1,
 	TEXT("Wear each world's land with its water and ice when the player comes near it (1, the default), or leave the land as the field alone makes it (0)"));
+// Whether the land between the main valleys is shaped by its water (LandShape.h), or as it was: the ranges' ridges and
+// gullies and the plains' small valleys (for comparing; a world's terrain is made again where it changes).
+static TAutoConsoleVariable<int32> CVarLandShaped(TEXT("slonk.Land.Shaped"), 1,
+	TEXT("The land between a world's main valleys shaped by its water (1, the default), or its ranges' ridges and gullies and its small valleys as before (0)"));
 static TAutoConsoleVariable<int32> CVarLandDetail(TEXT("slonk.Land.Detail"), 1,
 	TEXT("Cut the land between a worn world's rivers by the water finer than its model's cells, in tiles of 24 km made as the ground near the view needs them (1, the default), or with the field's own small valleys (0)"));
 static TAutoConsoleVariable<int32> CVarLandRain(TEXT("slonk.Land.Rain"), 1,
@@ -4154,7 +4158,11 @@ FPlanetTerrainParams APlanetBody::MakeTerrainParams() const
 	// while its model is had: one set for the land it is made over.
 	if (P.Land.IsValid() && CVarLandDetail.GetValueOnGameThread() != 0)
 	{
-		if (!LandDetail.IsValid() || !LandDetail->IsFor(P)) { LandDetail = MakeShared<FLandDetailTiles, ESPMode::ThreadSafe>(P, Terrain ? FMath::Clamp(Terrain->GridSteps, 8, 128) : 64); }
+		const bool bShaped = CVarLandShaped.GetValueOnGameThread() != 0 && FLandDetailTiles::CanShape(P);
+		if (!LandDetail.IsValid() || !LandDetail->IsFor(P) || LandDetail->IsShaped() != bShaped)
+		{
+			LandDetail = MakeShared<FLandDetailTiles, ESPMode::ThreadSafe>(P, Terrain ? FMath::Clamp(Terrain->GridSteps, 8, 128) : 64, bShaped ? FLandDetailTiles::EKind::Shaped : FLandDetailTiles::EKind::Detail);
+		}
 		P.Detail = LandDetail;
 	}
 	return P;
@@ -4214,14 +4222,14 @@ void APlanetBody::UpdateLandModel()
 			UE_LOG(LogTemp, Log, TEXT("%s: its worn land held until the view rises from the ground"), *GetDisplayName());
 		}
 	}
-	// Turned on or off (slonk.Land.Erosion): the terrain made again with it or without.
+	// Turned on or off (slonk.Land.Erosion): the terrain made again with it or without, and the towns on it.
 	const bool bOn = CVarLandErosion.GetValueOnGameThread() != 0;
-	if (bTerrainActive && (bOn && LandModel.IsValid()) != TerrainParams.Land.IsValid()) { EnsureTerrain(); }
-	// And its fine tiles (slonk.Land.Detail), where its model is had: the terrain made again with them or without, and
-	// those made let go when they are turned off.
+	if (bTerrainActive && (bOn && LandModel.IsValid()) != TerrainParams.Land.IsValid()) { EnsureTerrain(); ClearCities(); }
+	// And its fine tiles (slonk.Land.Detail), where its model is had: the terrain made again with them or without (and its towns,
+	// which stand on it), and those made let go when they are turned off.
 	const bool bDetailOn = CVarLandDetail.GetValueOnGameThread() != 0;
 	if (!bDetailOn) { LandDetail.Reset(); }
-	if (bTerrainActive && TerrainParams.Land.IsValid() && bDetailOn != TerrainParams.Detail.IsValid()) { EnsureTerrain(); }
+	if (bTerrainActive && TerrainParams.Land.IsValid() && (bDetailOn != TerrainParams.Detail.IsValid() || (bDetailOn && TerrainParams.Detail->IsShaped() != (CVarLandShaped.GetValueOnGameThread() != 0 && FLandDetailTiles::CanShape(TerrainParams))))) { EnsureTerrain(); ClearCities(); }
 	// Let go of far off, as the weather maps are (a model is tens of MB): made again on the next approach.
 	if (Radii > 120.0 && LandModel.IsValid() && !LandFuture.IsValid())
 	{

@@ -670,9 +670,9 @@ namespace SlonkTerrain
 		for (int32 n = 1; n < Num; ++n) { if (Weights[n] > Weights[Heaviest]) { Heaviest = n; } }
 		Out = *Samples[Heaviest];
 		double H = 0.0, G = 0.0, Wc = 0.0, Sh = 0.0, Rs = 0.0;
-		double F[22] = {};
-		float Lo[22], Hi[22];
-		for (int32 f = 0; f < 22; ++f) { Lo[f] = TNumericLimits<float>::Max(); Hi[f] = TNumericLimits<float>::Lowest(); }
+		double F[23] = {};
+		float Lo[23], Hi[23];
+		for (int32 f = 0; f < 23; ++f) { Lo[f] = TNumericLimits<float>::Max(); Hi[f] = TNumericLimits<float>::Lowest(); }
 		float RsLo = TNumericLimits<float>::Max(), RsHi = TNumericLimits<float>::Lowest();
 		FVector Ms = FVector::ZeroVector;
 		for (int32 n = 0; n < Num; ++n)
@@ -680,9 +680,9 @@ namespace SlonkTerrain
 			const FPlanetTerrainSample& S = *Samples[n];
 			const double Wt = Weights[n];
 			H += Wt * S.HeightCm; G += Wt * S.GroundCm; Wc += Wt * S.WaterCm; Sh += Wt * S.ShoreCm;
-			const float V[22] = { S.River, S.Rock, S.Wet, S.Canyon, S.Wall, S.Laid, S.CutCm, S.Table, S.Ice, S.Crater, S.Linea, S.Slope, S.Stratum, S.Badland,
-				S.Geo, S.Held, S.Salt, S.Bank, S.Marsh, S.Sheltered, S.Brackish, S.Mountain };
-			for (int32 f = 0; f < 22; ++f) { F[f] += Wt * V[f]; Lo[f] = FMath::Min(Lo[f], V[f]); Hi[f] = FMath::Max(Hi[f], V[f]); }
+			const float V[23] = { S.River, S.Rock, S.Wet, S.Canyon, S.Wall, S.Laid, S.CutCm, S.Table, S.Ice, S.Crater, S.Linea, S.Slope, S.Stratum, S.Badland,
+				S.Geo, S.Held, S.Salt, S.Bank, S.Marsh, S.Sheltered, S.Brackish, S.Mountain, S.Lie };
+			for (int32 f = 0; f < 23; ++f) { F[f] += Wt * V[f]; Lo[f] = FMath::Min(Lo[f], V[f]); Hi[f] = FMath::Max(Hi[f], V[f]); }
 			Rs += Wt * S.RiverS; RsLo = FMath::Min(RsLo, S.RiverS); RsHi = FMath::Max(RsHi, S.RiverS);
 			Ms += Wt * FVector(S.MountainSlope);
 		}
@@ -690,9 +690,9 @@ namespace SlonkTerrain
 		// (The fields, unlike the heights, kept within what the points about them have: the curve's outer weights are below
 		// nought, and a mask laid between one point that has it and three that have none would fall under 0, or past 1 the
 		// other way.)
-		float* const Dst[22] = { &Out.River, &Out.Rock, &Out.Wet, &Out.Canyon, &Out.Wall, &Out.Laid, &Out.CutCm, &Out.Table, &Out.Ice, &Out.Crater, &Out.Linea,
-			&Out.Slope, &Out.Stratum, &Out.Badland, &Out.Geo, &Out.Held, &Out.Salt, &Out.Bank, &Out.Marsh, &Out.Sheltered, &Out.Brackish, &Out.Mountain };
-		for (int32 f = 0; f < 22; ++f) { *Dst[f] = FMath::Clamp((float)F[f], Lo[f], Hi[f]); }
+		float* const Dst[23] = { &Out.River, &Out.Rock, &Out.Wet, &Out.Canyon, &Out.Wall, &Out.Laid, &Out.CutCm, &Out.Table, &Out.Ice, &Out.Crater, &Out.Linea,
+			&Out.Slope, &Out.Stratum, &Out.Badland, &Out.Geo, &Out.Held, &Out.Salt, &Out.Bank, &Out.Marsh, &Out.Sheltered, &Out.Brackish, &Out.Mountain, &Out.Lie };
+		for (int32 f = 0; f < 23; ++f) { *Dst[f] = FMath::Clamp((float)F[f], Lo[f], Hi[f]); }
 		// (How far across the nearest river laid between too, which the material reads between the vertices: where every point
 		// has one near (the same one: the caller lays only points whose stems agree), all on the same side of it, and kept
 		// within theirs. Else the heaviest point's: laid across its channel, the river would be drawn where none is.)
@@ -703,7 +703,7 @@ namespace SlonkTerrain
 
 	/** SampleStructure's work, or with bHeightOnly only as far as the ground's height (HeightCm, GroundCm): what lies on it
 	 *  (its water's level, what grows, the snow, the rock) left out, for the many callers that read the height alone. */
-	static FPlanetTerrainSample SampleStructureImpl(const FPlanetTerrainParams& P, const FVector& Dir, double MinWavelengthCm, bool bHeightOnly)
+	static FPlanetTerrainSample SampleStructureImpl(const FPlanetTerrainParams& P, const FVector& Dir, double MinWavelengthCm, bool bHeightOnly, bool bGroundOnly = false)
 	{
 		FPlanetTerrainSample Out;
 		// The structure stops at the refinement's first wavelength whatever the caller asks for.
@@ -1079,7 +1079,8 @@ namespace SlonkTerrain
 		}
 
 		// ---- craters ----
-		double CraterShade = 0.0;
+		// (StampH: of them, those too small for the land model's cells to have, for the land shaped by its water, below.)
+		double CraterShade = 0.0, StampH = 0.0;
 		if (P.Craters > 0.f)
 		{
 			const FVector QC = Dir * P.CraterScale + P.Seed * 0.31;
@@ -1095,6 +1096,7 @@ namespace SlonkTerrain
 				const FCraterHit Hit = NearestCrater(QC * Scales[i] + FVector(i * 7.3, i * 2.1, i * 5.7), Gates[i]);
 				const double Prof = CraterProfile(Hit);
 				CraterH += Prof * Amps[i] * (1.0 - 0.7 * Maria);
+				if (P.Land.IsValid() && P.Land->N > 0) { StampH += Prof * Amps[i] * (1.0 - 0.7 * Maria) * (1.0 - SmoothStep(1.0, 4.0, CellCm / (0.5 * UE_DOUBLE_PI * R / P.Land->N))); }
 				CraterShade = FMath::Max(CraterShade, FMath::Abs(Prof) * 2.0);
 			}
 			H += CraterH * 0.35 * P.Craters;
@@ -1198,9 +1200,28 @@ namespace SlonkTerrain
 		// as they do any land (laid after them, the gullies stood up hundreds of metres at a narrow floodplain's edge, where
 		// they faded in over a few tens of metres). Not where the small valleys are left out (FPlanetTerrainParams::
 		// bSmallValleys): the carve fits the rivers to the land as the model has it, its copy without them. ----
-		if (bGullies && P.bSmallValleys && MtnMask > 0.001 && HeightCm > 0.0)
+		// (Nor where the land is shaped by its water (LandShape.h), which lays the ranges' own valleys. How much of it is had, how
+		// much of that is ground rather than the model's water, and its height: none on the tablelands, whose canyons and
+		// scarps the field cuts. Where a world is much cratered, those of its craters too small for the land model to have are struck
+		// into it as into any land (a watery world's few, worn, its shaping wears away): left as the field has it, the land in each
+		// stood hundreds of metres off the land about it, in a ring.)
+		// (SoilOn: how far soil can lie on it, below: the same where a sample is too coarse to read that land, or it is not made, or
+		// the far ranges stood bare and turned green at a line some 500 km off; and up to the water, not by how much of it is
+		// ground there, or a rim of bare rock a cell wide stood round every lake in a rainy range.)
+		double Shaped = 0.0, ShapedGround = 0.0, ShapedCm = 0.0, SoilOn = 0.0;
+		if (P.bSmallValleys && P.Detail.IsValid() && P.Detail->IsShaped() && HeightCm > 0.0 && !P.bAirless)
 		{
-			const double Fade = (1.0 - FMath::Clamp(Banks, 0.0, 1.0)) * SmoothStep(0.0, 1.0e4, FieldCm) * (1.0 - BedW);
+			const double Free = 1.0 - SmoothStep(0.0, 0.3, Tableland);
+			if (Free > 0.0)
+			{
+				ShapedCm = P.Detail->HeightAt(Dir, AskedWavelengthCm, Shaped, ShapedGround);
+				SoilOn = Free * SmoothStep(0.0, 1000.0, HeightCm);
+				Shaped *= Free;
+			}
+		}
+		if (bGullies && P.bSmallValleys && MtnMask > 0.001 && HeightCm > 0.0 && Shaped < 0.9999)
+		{
+			const double Fade = (1.0 - FMath::Clamp(Banks, 0.0, 1.0)) * SmoothStep(0.0, 1.0e4, FieldCm) * (1.0 - BedW) * (1.0 - Shaped);
 			const double Depth0 = MTn.Amp * MtnMask * 0.65 * P.ReliefCm * (1.0 - 0.88 * Maria) * Fade;
 			if (Depth0 > 1.0)
 			{
@@ -1227,6 +1248,46 @@ namespace SlonkTerrain
 				HeightCm = FMath::Max(HeightCm + Change, FMath::Min(HeightCm, 50.0));
 			}
 		}
+		// ---- the land shaped by its water, in place of what the field has there, but where the model's own water holds the land
+		// (a lake's bed is the field's). Before that water is laid: its rivers' valleys are cut into it and its lakes stand
+		// against it as they would any land, so it meets their floodplains and shores without a step (laid over them after, its
+		// cells' heights a hundred metres apart met a floodplain's edge up to 30 m off). ----
+		const double UnshapedCm = HeightCm;
+		double Settled = 0.0;
+		if (Shaped > 0.0 && ShapedGround > 0.0)
+		{
+			// (Eased in over the first ten metres above the sea: its cells beside the shore stand partway to the land's height where
+			// the coast runs between them, and it came in there at once, a step along every steep coast.)
+			const double Take = Shaped * ShapedGround * SmoothStep(0.0, 1000.0, HeightCm);
+			// (By a lake never under its level, as the ranges' gullies are not: the land here dips where the model's did not, and where
+			// a valley ran under a lake's level within its reach, the lake raised a rim along it to hold its water, a wall.)
+			const double StampCm = StampH * 0.35 * P.Craters * P.ReliefCm * SmoothStep(0.15, 0.4, (double)P.Craters);
+			double Change = (FMath::Max(ShapedCm + StampCm, FMath::Min(HeightCm, 50.0)) - HeightCm) * Take;
+			Settled = Take;
+			if (Change < 0.0 && P.Land.IsValid() && P.Land->HasWater()) { Change = P.Land->LakeHeldCut(Dir, HeightCm, Change); }
+			HeightCm += Change;
+			if (!bHeightOnly)
+			{
+				// (Where it lies in a hollow or on a rib: by how far it stands under or over the land 800 m about it, for the snow.)
+				double Cv = 0.0, Gd = 0.0;
+				const double About = P.Detail->HeightAt(Dir, AskedWavelengthCm, Cv, Gd, 8.0e4);
+				if (Cv > 0.0) { Hollow = FMath::Lerp(Hollow, FMath::Clamp((About - ShapedCm) / 6000.0, -1.0, 1.0), Take); }
+				// (And how it lies in its hillside and in its valley, for the woods: against the land 1.6 km about it and, off the next
+				// grid, 6.4 km, 100 m and 300 m under or over them the most that counts.)
+				if (!bGroundOnly)
+				{
+					double Lies = 0.0;
+					const double Side = P.Detail->HeightAt(Dir, AskedWavelengthCm, Cv, Gd, 1.6e5);
+					if (Cv > 0.0) { Lies += 0.5 * FMath::Clamp((Side - ShapedCm) / 1.0e4, -1.0, 1.0); }
+					if (const FLandDetailTiles* Wider = P.Detail->GetCoarser())
+					{
+						const double Valley = Wider->HeightAt(Dir, AskedWavelengthCm, Cv, Gd, 6.4e5);
+						if (Cv > 0.0) { Lies += 0.7 * FMath::Clamp((Valley - ShapedCm) / 3.0e4, -1.0, 1.0); }
+					}
+					Out.Lie = (float)(FMath::Clamp(Lies, -1.0, 1.0) * Take);
+				}
+			}
+		}
 		// Its lakes and rivers, where the model holds them (FLandModel::WaterAt), as fine as the sample asked: the valleys
 		// eased to their floodplains, the channels cut, and the water's level where it stands.
 		FLandWater LandWater;
@@ -1234,11 +1295,11 @@ namespace SlonkTerrain
 		if (P.Land.IsValid() && P.Land->HasWater() && !P.bAirless)
 		{
 			const double Before = HeightCm;
-			LandWater = P.Land->WaterAt(Dir, AskedWavelengthCm, HeightCm);
+			LandWater = P.Land->WaterAt(Dir, AskedWavelengthCm, HeightCm, Settled);
 			HeightCm = LandWater.GroundCm;
 			// (A delta's plain is its river's sediment, as deep as it raised the ground: over the sea, or a low coast, the
-			// field's rock and walls there are buried under it.)
-			Laid = (double)LandWater.Fan * SmoothStep(0.0, 200.0, HeightCm - Before);
+			// field's rock and walls there are buried under it. The land shaped to it lies at its plain already: over the field's.)
+			Laid = (double)LandWater.Fan * SmoothStep(0.0, 200.0, HeightCm - UnshapedCm);
 			Banks = FMath::Max(Banks, (double)LandWater.Banks);
 			// (The gullies' hollows gone where the valleys' floodplains lie over them, for the snow as for the land.)
 			Hollow *= 1.0 - FMath::Clamp((double)LandWater.Banks, 0.0, 1.0);
@@ -1260,13 +1321,13 @@ namespace SlonkTerrain
 			// (They come in with the wall's height from nothing, so with no step where it starts; none on a floodplain, which
 			// another reach beside it may give a wall's rise, by its share as the small valleys go; and beside the water no
 			// more than half the land's height over it, so a wall the water's level was read dry by is not cut under it.)
-			if (bGullies && P.bSmallValleys && MTn.WallOctaves > 0 && LandWater.WallCm > 0.f && MtnMask > 0.001)
+			if (bGullies && P.bSmallValleys && MTn.WallOctaves > 0 && LandWater.WallCm > 0.f && MtnMask > 0.001 && Shaped < 0.9999)
 			{
 				// (And none where the ways up from two reaches disagree, over a divide or round a bend's inside: the way the gullies
 				// run swings round there within tens of metres, and the pattern swung with it stood up in knife-edges 15 to 20 m
 				// high. The way up is a single reach's slope, 0.35, where they agree, and shorter as they part.)
 				const double WallAgree = SmoothStep(0.15, 0.3, (double)LandWater.WallAway.Size());
-				const double WallDepth = MTn.WallAmp * (double)LandWater.WallCm * WallAgree * SmoothStep(0.0, 0.3, MtnMask) * (1.0 - FMath::Clamp((double)LandWater.Banks, 0.0, 1.0));
+				const double WallDepth = MTn.WallAmp * (double)LandWater.WallCm * WallAgree * SmoothStep(0.0, 0.3, MtnMask) * (1.0 - FMath::Clamp((double)LandWater.Banks, 0.0, 1.0)) * (1.0 - Shaped);
 				double WallHollow = 0.0;
 				if (WallDepth > 1.0e-3)
 				{
@@ -1296,7 +1357,7 @@ namespace SlonkTerrain
 		{
 			const double Hilly = SmoothStep(-0.3, 0.5, Noise3(Dir * (R / 4.0e6) + P.Seed * 1.7 + FVector(4.1, 7.7, 2.3)));
 			double Depth = (4000.0 + 8000.0 * Hilly) * SmoothStep(0.0, 2.0e4, HeightCm) * (1.0 - SmoothStep(0.05, 0.3, MtnMask * Mtn))
-				* (1.0 - FMath::Clamp(Banks, 0.0, 1.0)) * (1.0 - SmoothStep(0.0, 0.05, (double)LandWater.Lake)) * (1.0 - BedW);
+				* (1.0 - FMath::Clamp(Banks, 0.0, 1.0)) * (1.0 - SmoothStep(0.0, 0.05, (double)LandWater.Lake)) * (1.0 - BedW) * (1.0 - Shaped);
 			// (By the water, no more than half the land's height over it: blended out by how much the water is beside it, so the
 			// valleys do not deepen at a line where it stops being so. Blended, not divided by it: the cap over that share grew
 			// tenfold over the last tenth of it, about a floodplain's outer edge, and the hills stood up there as a scarp.)
@@ -1315,7 +1376,7 @@ namespace SlonkTerrain
 				// (Where the world has its land eroded finer than the model's cells (LandDetail.h), as much of them as its tiles
 				// give, the rest these.)
 				double TileSum = 0.0, Cover = 0.0;
-				if (P.Detail.IsValid()) { TileSum = P.Detail->At(Dir, AskedWavelengthCm, Cover); }
+				if (P.Detail.IsValid() && !P.Detail->IsShaped()) { TileSum = P.Detail->At(Dir, AskedWavelengthCm, Cover); }
 				FVector Mids[4], Ways[4];
 				double Wts[4];
 				const int32 NumC = Cover < 0.9999 ? P.Land->DrainageAbout(Dir, Mids, Ways, Wts) : 0;
@@ -1418,6 +1479,8 @@ namespace SlonkTerrain
 			Out.River = FMath::Max(Out.River, LandWater.River);
 		}
 		else if (!Out.bWater) { Out.ShoreCm = LandWater.ShoreCm; }
+		Out.Table = (float)FMath::Clamp(Tableland, 0.0, 1.0);
+		if (bGroundOnly) { return Out; }
 		Out.RiverS = LandWater.RiverS;
 		Out.RiverStem = LandWater.RiverStem;
 		// ---- by the water: what grows there takes its kind from the water beside it (SlonkScatter). Woods in a band along a
@@ -1554,7 +1617,18 @@ namespace SlonkTerrain
 			Snow = P.bAirless || P.bLava || P.SnowlineCm <= 0.0 ? 0.0 : SmoothStep(Line - Band, Line + 2.0 * Band, Hs + SnowLieCm(Band)) * SnowFall;
 		}
 		Out.Ice = (float)FMath::Clamp(FMath::Max(Polar, Snow) * (P.bLava ? 0.0 : 1.0), 0.0, 1.0);
-		Out.Rock = (float)(FMath::Clamp(FMath::Max(MtnMask * Mtn * 2.5 + Wall + CraterShade * 0.5, CapTop * 0.6), 0.0, 1.0) * (1.0 - Laid));
+		// (Where the land is shaped by its water, a range is not all rock: soil holds on its slopes and in its valleys as far as it
+		// rains there and up to where the woods give out, and leaves its ribs and crests bare: all of them in drier country, the
+		// sharpest alone where it rains the most (hills there are green over their tops). How steep the ground is as drawn, the
+		// material sees for itself.)
+		double Soil = 0.0;
+		if (SoilOn > 0.0 && P.Moisture > 0.f && !P.bLava)
+		{
+			const double Line = FMath::Max(SnowlineCm(P, Dir, P.SnowlineCm > 0.0 ? P.SnowlineCm : FMath::Max(P.ReliefCm, 1.0)), 1.0);
+			const double Rainy = SmoothStep(0.5, 0.85, Wet);
+			Soil = SoilOn * SmoothStep(0.25, 0.6, Wet) * (1.0 - SmoothStep(0.45, 0.8, HeightCm / Line)) * SmoothStep(-0.75 - Rainy, 0.05 - 0.7 * Rainy, (double)Out.Lie);
+		}
+		Out.Rock = (float)(FMath::Clamp(FMath::Max(MtnMask * Mtn * 2.5 * (1.0 - 0.9 * Soil) + Wall + CraterShade * 0.5, CapTop * 0.6), 0.0, 1.0) * (1.0 - Laid));
 		// (Nothing grows on a salt crust: less as it thickens, and none where it is whole (99 parts in 100 and more), as its
 		// edge fades in.)
 		Out.Wet = (float)(Wet * (1.0 - FMath::Clamp((double)Out.Salt / 0.99, 0.0, 1.0)));
@@ -1562,7 +1636,6 @@ namespace SlonkTerrain
 		Out.Laid = (float)Laid;
 		Out.Wall = (float)(FMath::Clamp(Wall, 0.0, 1.0) * (1.0 - Laid));
 		Out.CutCm = (float)(Cut * P.ReliefCm);
-		Out.Table = (float)FMath::Clamp(Tableland, 0.0, 1.0);
 		Out.Crater = (float)FMath::Clamp(CraterShade, 0.0, 1.0);
 		Out.Linea = (float)FMath::Clamp(Linea * P.Lineae, 0.0, 1.0);
 		// Badlands where the soft beds are bared and too dry for anything to hold them, in patches; the refinement
@@ -1798,6 +1871,7 @@ namespace SlonkTerrain
 		return SampleStructureImpl(P, Dir, MinWavelengthCm, false);
 	}
 
+	FPlanetTerrainSample SampleStructureGround(const FPlanetTerrainParams& P, const FVector& Dir, double MinWavelengthCm) { return SampleStructureImpl(P, Dir, MinWavelengthCm, false, true); }
 	double SampleStructureHeightCm(const FPlanetTerrainParams& P, const FVector& Dir, double MinWavelengthCm)
 	{
 		return SampleStructureImpl(P, Dir, MinWavelengthCm, true).HeightCm;

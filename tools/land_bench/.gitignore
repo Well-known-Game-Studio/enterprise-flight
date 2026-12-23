@@ -1,0 +1,7 @@
+*.bin
+*.f32
+*.png
+*.exe
+__pycache__/
+out/
+old/

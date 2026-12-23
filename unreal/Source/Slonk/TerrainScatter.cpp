@@ -327,7 +327,7 @@ namespace
 		Sp.Slope = T.Slope; Sp.Rock = T.Rock; Sp.Wet = T.Wet; Sp.Ice = T.Ice; Sp.Canyon = T.Canyon; Sp.Wall = T.Wall;
 		Sp.Crater = T.Crater; Sp.Table = T.Table; Sp.River = T.River; Sp.HeightCm = T.HeightCm; Sp.Stratum = T.Stratum;
 		Sp.Geo = T.Geo;
-		Sp.Salt = T.Salt; Sp.Bank = T.Bank; Sp.Marsh = T.Marsh; Sp.Held = T.Held; Sp.Sheltered = T.Sheltered; Sp.Brackish = T.Brackish;
+		Sp.Salt = T.Salt; Sp.Bank = T.Bank; Sp.Marsh = T.Marsh; Sp.Held = T.Held; Sp.Lie = T.Lie; Sp.Sheltered = T.Sheltered; Sp.Brackish = T.Brackish;
 		// (The beach from the structure's slope, as the drawn ground's would be: one less the cosine of its angle.)
 		Sp.Beach = SlonkScatter::BeachShare(T.HeightCm, 1.0 - 1.0 / FMath::Sqrt(1.0 + (double)T.Slope * (double)T.Slope), T.Rock, T.Sheltered);
 		Sp.Up = Up; Sp.Nt = Up; Sp.Pt = Up * (P.RadiusCm + T.HeightCm);
@@ -711,7 +711,7 @@ void SlonkScatter::LandmarksNear(const FPlanetTerrainParams& P, const FScatterSe
 	Out.Sort([&From](const FLandmarkStand& A, const FLandmarkStand& B) { return FVector::DotProduct(A.Up, From) > FVector::DotProduct(B.Up, From); });
 }
 
-void SlonkScatter::TreeCover(const FPlanetTerrainParams& P, const FChunkGrid& G, TArray<float>& Out, TArray<float>* OutReeds)
+void SlonkScatter::TreeCover(const FPlanetTerrainParams& P, const FChunkGrid& G, TArray<float>& Out, TArray<float>* OutReeds, const FScatterSettings* S, FChunkKeepOut* Shared)
 {
 	const int32 GW = G.Steps + 1;
 	Out.Init(0.f, GW * GW);
@@ -719,9 +719,43 @@ void SlonkScatter::TreeCover(const FPlanetTerrainParams& P, const FChunkGrid& G,
 	if (P.bAirless || !G.Samples || !G.Dirs || !G.Pos || G.Steps <= 0) { return; }
 	const FChunkFrame F(G);
 	// The forest's alone: the settlements' clearings are the material's, cut per pixel from the same settlement points
-	// at any height (SlonkCities::ClearingAt, which thins the trees, mirrors them). Cut here, a town could be looked for
+	// at any height, but for how steep the chunk draws them (SlonkCities::ClearingAt and ClearedFor, which thin the trees,
+	// mirror them). Cut here, a town could be looked for
 	// only on the chunks a few of its size across (a coarse chunk's search would span a continent), and its clearing
 	// came and went with height.
+	// (But for what the material leaves of a town's own ground, too steep for it to clear or too high: no tree stands
+	// there, and it was painted as woods, a town's houses among them. By the towns the trees keep off, looked for only where
+	// there is such ground with woods on it; but out to chunks of some 20 km, and not as far as the trees are drawn (2.5 km as the
+	// settings come), or a town's hillsides turned from woods to bare some 10 km from the view, on the way down to it. By
+	// the level's edge, so none of its chunks does what the one beside it does not.)
+	const double FaceArcCm = FaceEdgeCm(P.RadiusCm);
+	const bool bTowns = S && S->bCities && FaceArcCm / (double)((int64)1 << G.Depth) <= TownGroundMaxEdgeCm;
+	FKeepOut Own;
+	const FKeepOut* Towns = nullptr;
+	auto OnTownGround = [&](const FVector& Up)
+	{
+		// (Where the trees are on it too, the build has them already. A chunk toward a face's corner reaches up to 0.92 of its edge
+		// from its middle.)
+		if (!Towns && Shared && S->bEnabled && S->Density > 0.f && G.EdgeCm <= MaxChunkEdgeCm(*S, FaceArcCm)) { Towns = &Shared->Get(P, S->People, G); }
+		if (!Towns) { Own.BuildAround(P, S->People, G.Origin, G.EdgeCm * 0.95); Towns = &Own; }
+		return Towns->Contains(Up, P.RadiusCm, true);
+	};
+	// (Which vertices the material leaves any woods at; and one beside such a one too: from a gentle one, which it clears,
+	// to a steep one with none, some of the woods between them showed.)
+	TArray<uint8> Uncleared;
+	auto LeavesWoods = [&](int32 i, int32 j)
+	{
+		if (Uncleared.Num() == 0)
+		{
+			Uncleared.Init(0, (GW + 2) * (GW + 2));
+			for (int32 b = -1; b <= GW; ++b)
+			{
+				for (int32 a = -1; a <= GW; ++a) { const int32 k = F.Index(a, b); Uncleared[(b + 1) * (GW + 2) + a + 1] = ClearedFor(F.VertexSlope(k), G.Samples[k].HeightCm) < 1.0 ? 1 : 0; }
+			}
+		}
+		for (int32 b = j; b <= j + 2; ++b) { for (int32 a = i; a <= i + 2; ++a) { if (Uncleared[b * (GW + 2) + a]) { return true; } } }
+		return false;
+	};
 	for (int32 j = 0; j <= G.Steps; ++j)
 	{
 		for (int32 i = 0; i <= G.Steps; ++i)
@@ -731,7 +765,9 @@ void SlonkScatter::TreeCover(const FPlanetTerrainParams& P, const FChunkGrid& G,
 			if (!F.SpotAt(U, V, Sp) || Sp.River > 0.08 || Sp.Cliff > 0.3) { continue; }
 			Sp.Beach = F.BeachAt(Sp);
 			const FClimate Clim = ClimateAt(P, Sp);
-			Out[j * GW + i] = (float)TreeDensity(Sp, Clim, ForestAt(P, Sp));
+			float& Cover = Out[j * GW + i];
+			Cover = (float)TreeDensity(Sp, Clim, ForestAt(P, Sp));
+			if (bTowns && Cover > 0.f && LeavesWoods(i, j) && OnTownGround(Sp.Up)) { Cover = 0.f; }
 			if (OutReeds) { (*OutReeds)[j * GW + i] = (float)ReedDensity(Sp, Clim); }
 		}
 	}
@@ -893,7 +929,11 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 			if (Draw >= Density) { continue; }
 			// In a settlement's clearing a tree thins out as the material clears the canopy's colour there, so the two part
 			// at the same edge (the same draw, so a tree outside every clearing stands where it did).
-			if (Cl.Kind == EClass::Tree && S.bCities && Draw >= Density * (1.0 - SlonkCities::ClearingAt(P, ClearCiv, Sp.Up))) { continue; }
+			if (Cl.Kind == EClass::Tree && S.bCities)
+			{
+				const double Suits = ClearedFor(F.DrawnSlopeAt(Sp), Sp.HeightCm);
+				if (Suits > 0.0 && Draw >= Density * (1.0 - Suits * SlonkCities::ClearingAt(P, ClearCiv, Sp.Up))) { continue; }
+			}
 			if (KeepOut.Keeps(F, Sp, R, !bRock, 200.0)) { continue; }
 			// Nothing grows or lies in a giant's foot.
 			if (Feet.Num() > 0 && InGiantFoot(Sp.Up)) { continue; }

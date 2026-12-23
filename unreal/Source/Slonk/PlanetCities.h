@@ -40,7 +40,8 @@ namespace SlonkCities
 	/** Cities at the cluster points and towns at the town points outside them, within ReachCm of a planet-local point,
 	 *  for a people: the share of points they settle (their density), and at each either a town built into a cliff
 	 *  near it (as often as they like cliffs, where there is one) or one on land the shader would light: level, low,
-	 *  dry-shod and wet enough for them. */
+	 *  dry-shod and wet enough for them. On the land as drawn: it waits for its fine tiles, but under a FNoDetailTiles (a wide
+	 *  search's, whose finds are to be asked for again without). */
 	SLONK_API void EnumerateTowns(const FPlanetTerrainParams& P, const FCivilization& Civ, const FVector& CentreLocalCm, double ReachCm, TArray<FTownSite>& Out, int32 MaxTowns = 300);
 	/** Building transforms for a town by kind (planet-local, for a 1 m unit mesh: scale is the building's size in
 	 *  metres; OutByKind has EBuildingKind::Count arrays), laid out as its people build. Safe off the game thread. */

@@ -576,7 +576,7 @@ namespace
 
 	/** A herd's habitat read along its loop: its middle and HerdLoopReads points round the loop, each as a chunk reads it
 	 *  there, and across its walkers' footprint at each of them (HerdFootReads either side, out to its radius); the towns
-	 *  near it and the roads between them (at every fifth point); and the water across its loop at every fifth point, half
+	 *  near it and the roads between them (the towns at every fifth point); and the water across its loop at every fifth point, half
 	 *  its margin apart out to HerdDryReadCm either side (the field's structure alone, which is where the water is), each
 	 *  side read out no further than the nearest water found yet. Every fifth point is read first, so ground it will not do
 	 *  shows soonest. */
@@ -639,15 +639,18 @@ namespace
 			const FCivilization Civ = W.People.bInhabited ? W.People : SlonkCivs::Colonists();
 			TArray<FTownSite> Sites;
 			SlonkCities::EnumerateTowns(W.P, Civ, G.Centre * Rad, G.ExtentCm() + 4.0e5, Sites, 64);
-			for (int32 k = 0; k < HerdLoopReads && !R.bTown && !R.bRoad; k += 5)
+			for (int32 k = 0; k < HerdLoopReads && !R.bTown && !R.bRoad; ++k)
 			{
+				// (The roads at every point: how far the nearest is jumps where the towns it runs between change, so none can be ruled
+				// out between two reads; at every fifth, one in fifty of the loops near a road was crossed by it.)
 				const FVector Dir = HerdLoopReadDir(G, Rad, k);
+				R.bRoad = SlonkCities::PaintedWayCm(W.P, Civ, Dir) < G.HerdRadiusCm + HerdRoadMarginCm;
+				if (k % 5 != 0) { continue; }
 				for (const FTownSite& T : Sites)
 				{
 					const double Reach = (T.bCliff ? FMath::Sqrt(FMath::Square(T.RadiusCm) + FMath::Square(30000.0)) : T.RadiusCm) + G.HerdRadiusCm + HerdTownMarginCm;
 					R.bTown |= FVector::DistSquared(T.LocalCm, Dir * Rad) < Reach * Reach;
 				}
-				R.bRoad = !R.bTown && SlonkCities::PaintedWayCm(W.P, Civ, Dir) < G.HerdRadiusCm + HerdRoadMarginCm;
 			}
 			if (R.bTown || R.bRoad) { return R; }
 		}
@@ -1926,6 +1929,19 @@ bool SlonkFauna::StartleByCommand(FPanic& P, const FFaunaKindDesc& D, const FVec
 	return true;
 }
 
+double SlonkFauna::HerdHomeLaterSec(const FFaunaGroup& G, double Home)
+{
+	if (G.CycleSec <= 0.0) { return 0.0; }
+	const double U = FMath::Fmod(WrapHour(Home), G.CycleSec);
+	// In time to stop, turn back to its grazing and turn to its walk again before it sets off, or not till it has walked a while.
+	const double InTime = HerdLeadSec + 1.0 / HerdTurnRateOf(G, false) + 1.0;
+	const double SinceOff = U >= G.WalkA - InTime ? U - G.WalkA : U + G.CycleSec - G.WalkA;
+	if (SinceOff < HerdHomeSec) { return HerdHomeSec - SinceOff; }
+	// Nor just after it has stopped.
+	const double SinceStop = U >= G.WalkB ? U - G.WalkB : U + G.CycleSec - G.WalkB;
+	return SinceStop < HerdHomeSec ? HerdHomeSec - SinceStop : 0.0;
+}
+
 bool SlonkFauna::StartleHerd(FPanic& P, FHerdState& S, const FFaunaGroup& G, const FFaunaKindDesc& D, double RadiusCm, const FFaunaThreat& T, double Now, bool bForce, FHerdWater* Water)
 {
 	if (!S.bStarted) { return false; }
@@ -1959,6 +1975,14 @@ bool SlonkFauna::StartleHerd(FPanic& P, FHerdState& S, const FFaunaGroup& G, con
 	if (Away.IsNearlyZero()) { Away = Facing; }
 	P.Carry = Was;
 	P.LoopWay = 0;
+	// Its fright as long as its way back asks: what an earlier one left it carrying (and the gallop it coasts on: CarryCm
+	// more) comes back with its own flight, at the same steady pace, over a walk back as much longer as the way is; and
+	// longer yet if it would be home just as its schedule sets it walking or stops it.
+	auto FrightFor = [&](double CarryCm)
+	{
+		const double Live = D.FleeBackSec + (D.FrightSec - D.FleeBackSec) * FMath::Max(1.0, (Was.Size() + CarryCm + D.FleeCm) / FMath::Max(D.FleeCm, 1.0));
+		return Live + HerdHomeLaterSec(G, Now + Live);
+	};
 	if (bGalloping)
 	{
 		// It cannot stop dead: it turns away on the run, carrying its speed, or (the fright ahead of it, more than it can
@@ -1976,7 +2000,8 @@ bool SlonkFauna::StartleHerd(FPanic& P, FHerdState& S, const FFaunaGroup& G, con
 		// stood.
 		const FFaunaPose Path = PathAt(G, RadiusCm, Now);
 		bool bPathWalks = false;
-		for (double At = 0.0; At <= D.FrightSec && !bPathWalks; At += 5.0) { bPathWalks = HerdSpeedCmS(G, Now + At) > 1.0; }
+		const double Live = FrightFor(0.0);
+		for (double At = 0.0; At <= Live && !bPathWalks; At += 5.0) { bPathWalks = HerdSpeedCmS(G, Now + At) > 1.0; }
 		const FVector PathWay = Level(Path.Ahead).GetSafeNormal();
 		if (bPathWalks && !PathWay.IsNearlyZero())
 		{
@@ -2004,10 +2029,7 @@ bool SlonkFauna::StartleHerd(FPanic& P, FHerdState& S, const FFaunaGroup& G, con
 		S.AvoidGoing = FVector::ZeroVector;
 		P.FleeT0 = Now + Stand + FMath::Max(D.FleeTurnSec, 1.0 / Rate);
 	}
-	// Its fright as long as its way back asks: what an earlier one left it carrying (and the gallop it coasts on) comes back
-	// with its own flight, at the same steady pace, over a walk back as much longer as the way is.
-	const double BackCm = P.Carry.Size() + HerdCoastSec * P.CarryVel.Size() + D.FleeCm;
-	P.LiveSec = D.FleeBackSec + (D.FrightSec - D.FleeBackSec) * FMath::Max(1.0, BackCm / FMath::Max(D.FleeCm, 1.0));
+	P.LiveSec = FrightFor(HerdCoastSec * P.CarryVel.Size());
 	// Its flight's way, and the side it loops round to come back (away from the way the threat goes).
 	auto FleeOn = [&](const FVector& Way)
 	{
@@ -2236,7 +2258,9 @@ namespace
 	double TurnStartM(double LegsM)
 	{
 		constexpr double Grid = 1.0 / 1024.0;
-		return FMath::CeilToDouble(LegsM / Grid) * Grid;
+		// (On the grid already but for what adding up a turn's steps rounds off, it stays: taken a step on for that, a turn began a
+		// millimetre past the last one's end, and a foot put down between the two swung to the other side of its walker.)
+		return FMath::CeilToDouble(LegsM / Grid - 1.0e-6) * Grid;
 	}
 }
 
@@ -2769,8 +2793,9 @@ void SlonkFauna::StepHerd(FHerdState& S, const FFaunaGroup& G, double RadiusCm, 
 	// carried through the last, that and this one: to walk, the grazing clock the last stop left it at (it has grazed
 	// since by its own steps); back to graze, how far its legs have walked since it last set off. Its way through each.
 	const bool bNewTurn = Travel1 != Travel0 && (Travel0 <= 0.0 || Travel0 >= 1.0);
-	// It begins where its legs have walked to after this step's walk ahead, on the grid its turns are kept on.
-	const double NewStartM = bNewTurn ? TurnStartM(S.DistM + Ahead / 100.0) : 0.0;
+	// It begins where its legs have walked to after this step's walk ahead, on the grid its turns are kept on; from grazing,
+	// where they stand, which is where its last turn ended (TurnStartM).
+	const double NewStartM = bNewTurn ? TurnStartM(S.DistM + (Travel0 > 0.0 ? Ahead / 100.0 : 0.0)) : 0.0;
 	if (bNewTurn)
 	{
 		// A walk sets off straight (no foot is carried by how sharply it turns until its walkers have turned to it).
@@ -2791,9 +2816,11 @@ void SlonkFauna::StepHerd(FHerdState& S, const FFaunaGroup& G, double RadiusCm, 
 	S.DistM = bNewTurn ? NewStartM + Pivot : S.DistM + WalkedM + Pivot;
 	if (S.DistM >= LoopM)
 	{
-		const double Laps = FMath::FloorToDouble(S.DistM / LoopM);
-		S.DistM -= Laps * LoopM;
-		S.PivotStartM -= Laps * LoopM;
+		// (By a whole number of TurnStartM's steps, a millimetre short of the loop's length at the most, so a turn that began on
+		// that grid still ends on it.)
+		const double Back = FMath::FloorToDouble(FMath::FloorToDouble(S.DistM / LoopM) * LoopM * 1024.0) / 1024.0;
+		S.DistM -= Back;
+		S.PivotStartM -= Back;
 	}
 	if (bStep && Travel0 <= 0.0 && Travel1 <= 0.0)
 	{

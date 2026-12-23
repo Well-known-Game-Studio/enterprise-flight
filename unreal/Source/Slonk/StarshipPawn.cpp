@@ -2758,7 +2758,8 @@ void AStarshipPawn::ProcessDebugCommand()
 				Sunward = Sunward.IsNearlyZero() ? FVector::CrossProduct(UpP, FVector::ZAxisVector).GetSafeNormal() : Sunward.GetSafeNormal();
 				const double BackCm = FMath::Max(TallCm * (SlonkFlora::ClassOf(Slot) == EFloraClass::Giant ? 2.2 : 3.0), 3000.0);
 				const FVector PosDir = (Foot + Sunward * BackCm).GetSafeNormal();
-				const double Ground = FMath::Max(Planet->Terrain->SurfaceHeightAtWorld(TT.TransformPositionNoScale(PosDir * R)), 0.0);
+				SlonkLand::FWaitForDetailTiles Wait;
+				const double Ground = FMath::Max(SlonkTerrain::SurfaceHeightCm(Planet->Terrain->GetParams(), PosDir), 0.0);
 				const FVector PosL = PosDir * (R + Ground + AltCm);
 				const FVector Pos = TT.TransformPositionNoScale(PosL);
 				const FVector Up = TT.TransformVectorNoScale(PosDir);
@@ -3394,6 +3395,13 @@ void AStarshipPawn::ProcessDebugCommand()
 		}
 		if (bFound)
 		{
+			// (The land shaped by its water (LandShape.h) stands hundreds of metres from what the searches read, in the ranges: the
+			// height it comes to is read off that, made there if it is not yet.)
+			if (Planet->Terrain->GetParams().Detail.IsValid() && Planet->Terrain->GetParams().Detail->IsShaped())
+			{
+				SlonkLand::FWaitForDetailTiles Wait;
+				H = FMath::Max(SlonkTerrain::SurfaceHeightCm(Planet->Terrain->GetParams(), Dir), 0.0);
+			}
 			const FTransform& TT = Planet->Terrain->GetComponentTransform();
 			const FVector Up = TT.TransformVectorNoScale(Dir).GetSafeNormal();
 			const FVector Pos = TT.TransformPositionNoScale(Dir * (Planet->GetRadiusCm() + H)) + Up * (Arg(3, 1000.f) * 100.f);
@@ -3782,9 +3790,15 @@ void AStarshipPawn::ProcessDebugCommand()
 					From = (SunLocal * FMath::Cos(A) + Across.GetSafeNormal() * FMath::Sin(A)).GetSafeNormal();
 				}
 				FVector Dir; double Density = 0.0;
-				bool bFound = SlonkScatter::FindMoteSpot(TP, From, 2.0e6, Dir, Density) || SlonkScatter::FindMoteSpot(TP, From, 4.0e7, Dir, Density);
+				// (The searches read none of the land's fine tiles nor ask for any: they asked for them by the thousand.)
+				bool bFound = false;
+				{
+					SlonkLand::FNoDetailTiles NoTiles;
+					bFound = SlonkScatter::FindMoteSpot(TP, From, 2.0e6, Dir, Density) || SlonkScatter::FindMoteSpot(TP, From, 4.0e7, Dir, Density);
+				}
 				if (!bFound)
 				{
+					SlonkLand::FNoDetailTiles NoTiles;
 					// The start in open sea or ice: the whole world, where the sun stands as asked (the night side, the band just past
 					// the terminator, or the morning and afternoon), the densest point, nearer ones a little ahead; then the ground
 					// round it, finer.
@@ -3805,10 +3819,18 @@ void AStarshipPawn::ProcessDebugCommand()
 					// A patch too small for the finer search's points to land in: the scan's own point.
 					if (!bFound && Best > 0.0) { Dir = BestDir; Density = SlonkScatter::MoteDensityAt(TP, BestDir); bFound = true; }
 				}
+				if (bFound && TP.Detail.IsValid())
+				{
+					// (Then again on the land as it is drawn, within 3 km: where the motes are; or where they were found, if none are.)
+					SlonkLand::FWaitForDetailTiles Wait;
+					FVector There; double Share = 0.0;
+					if (SlonkScatter::MoteDensityAt(TP, Dir) < 0.5 * Density && SlonkScatter::FindMoteSpot(TP, Dir, 3.0e5, There, Share)) { Dir = There; Density = Share; }
+				}
 				const SlonkScatter::FMoteSettings& Mo = Planet->Terrain->GetMoteSettings();
 				if (!bFound) { UE_LOG(LogTemp, Log, TEXT("Fauna goto mote: no mote country found on %s"), *Planet->GetDisplayName()); }
 				else
 				{
+					SlonkLand::FWaitForDetailTiles Wait;
 					const double Ground = FMath::Max(SlonkTerrain::SurfaceHeightCm(TP, Dir), 0.0);
 					const FVector Pos = TT.TransformPositionNoScale(Dir * (TP.RadiusCm + Ground + AltCm));
 					const FVector Up = TT.TransformVectorNoScale(Dir);
@@ -3856,7 +3878,19 @@ void AStarshipPawn::ProcessDebugCommand()
 						*Planet->GetDisplayName(), NumSpecies);
 					Species = -1;
 				}
-				const bool bFound = SlonkFauna::FindGroupNear(W, Kind, From, 4.0e7, MaxCells, G, &Search, Species);
+				// (Over a wide country none of the land's fine tiles is read or asked for; then the nearest to what is found on the land
+				// as it is drawn, where the group stands, or what was found where there is none within 10 km.)
+				bool bFound = false;
+				{
+					SlonkLand::FNoDetailTiles NoTiles;
+					bFound = SlonkFauna::FindGroupNear(W, Kind, From, 4.0e7, MaxCells, G, &Search, Species);
+				}
+				if (bFound && W.P.Detail.IsValid())
+				{
+					SlonkLand::FWaitForDetailTiles Wait;
+					SlonkFauna::FFaunaGroup There;
+					if (SlonkFauna::FindGroupNear(W, Kind, G.Centre, 1.0e6, 200, There, nullptr, Species)) { G = There; }
+				}
 				if (bFound) { FaunaGotoId = G.Id; }
 				UE_LOG(LogTemp, Log, TEXT("Fauna goto %s%s: looked at %d cells, every one within %.1f km of the search's start, on %s%s"), SlonkFauna::KindName(Kind),
 					Species >= 0 ? *FString::Printf(TEXT(" (species #%d)"), Species) : TEXT(""), Search.Cells, Search.ReachCm / 1e5, *Planet->GetDisplayName(),
@@ -3892,8 +3926,9 @@ void AStarshipPawn::ProcessDebugCommand()
 					if (Out.IsNearlyZero()) { Out = (G.East - UpH * FVector::DotProduct(G.East, UpH)).GetSafeNormal(); }
 					const double SideCm = 1.6 * FD.ScareRadiusCm + 100.0 * G.SpanM;
 					const FVector UpL = (HerePos + Out * SideCm).GetSafeNormal();
-					const double Ground = FMath::Max(Planet->Terrain->SurfaceHeightAtWorld(TT.TransformPositionNoScale(UpL * R)), 0.0);
-					const double GroundUnder = FMath::Max(Planet->Terrain->SurfaceHeightAtWorld(TT.TransformPositionNoScale(UpH * R)), 0.0);
+					SlonkLand::FWaitForDetailTiles Wait;
+					const double Ground = FMath::Max(SlonkTerrain::SurfaceHeightCm(W.P, UpL), 0.0);
+					const double GroundUnder = FMath::Max(SlonkTerrain::SurfaceHeightCm(W.P, UpH), 0.0);
 					const double JellyUpCm = HerePos.Size() - R - GroundUnder;
 					const double ParkCm = Args.IsValidIndex(3) ? AltCm : FMath::Max(JellyUpCm + GroundUnder - Ground, 2000.0);
 					const FVector PosL = UpL * (R + Ground + ParkCm);
@@ -3956,7 +3991,8 @@ void AStarshipPawn::ProcessDebugCommand()
 					if (Out.IsNearlyZero()) { Out = (G.East - UpH * FVector::DotProduct(G.East, UpH)).GetSafeNormal(); }
 					const double SideCm = AltCm < HD.ScareAltitudeCm * 1.2 ? 1.6 * HD.ScareRadiusCm : FMath::Max(0.5 * AltCm, 8000.0);
 					const FVector UpL = (HerePos + Out * SideCm).GetSafeNormal();
-					const double Ground = FMath::Max(Planet->Terrain->SurfaceHeightAtWorld(TT.TransformPositionNoScale(UpL * R)), 0.0);
+					SlonkLand::FWaitForDetailTiles Wait;
+					const double Ground = FMath::Max(SlonkTerrain::SurfaceHeightCm(W.P, UpL), 0.0);
 					const FVector PosL = UpL * (R + Ground + AltCm);
 					const FVector Pos = TT.TransformPositionNoScale(PosL);
 					const FVector Up = TT.TransformVectorNoScale(UpL);
@@ -3987,6 +4023,7 @@ void AStarshipPawn::ProcessDebugCommand()
 					const SlonkFauna::FFaunaPose Here = SlonkFauna::PathAt(G, R, Now);
 					const SlonkFauna::FFaunaPose Ahead = SlonkFauna::PathAt(G, R, Now + AheadCm / FMath::Max(G.SpeedCmS, 100.0));
 					const FVector UpL = Ahead.PosCm.GetSafeNormal();
+					SlonkLand::FWaitForDetailTiles Wait;
 					const double Ground = FMath::Max(SlonkTerrain::SurfaceHeightCm(W.P, UpL), 0.0);
 					const FVector PosL = UpL * (R + Ground + AltCm);
 					const FVector Pos = TT.TransformPositionNoScale(PosL);

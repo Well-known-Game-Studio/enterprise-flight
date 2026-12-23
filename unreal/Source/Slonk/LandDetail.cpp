@@ -15,6 +15,7 @@
 
 #include "LandDetail.h"
 #include "LandModel.h"
+#include "LandShape.h"
 #include "Async/ParallelFor.h"
 #include "Tasks/Task.h"
 #include "HAL/IConsoleManager.h"
@@ -259,10 +260,15 @@ struct FLandDetailTiles::FTile
 	 *  or so (Q: 0 to 4, never under 0), half the room of floats, so the tiles a wide view reads are kept at once. */
 	static constexpr double Q = 1.0 / 16384.0;
 	TArray<uint16> L[Levels];
+	/** Shaped: how much of each is ground, not water, 0..255, at each level. */
+	TArray<uint8> G[Levels];
 	int32 SL[Levels] = { 0 };
 
 	static uint16 Quantize(double V) { return (uint16)FMath::Clamp(FMath::RoundToInt32(V / Q), 0, 65535); }
-	double At0(int32 I, int32 J) const { return L[0][FMath::Clamp(J - Y0, 0, S - 1) * S + FMath::Clamp(I - X0, 0, S - 1)] * Q; }
+	/** What a kept value stands for: Low and so many Units (a detail: 0 and Q; a height, cm: its least, and a share of its
+	 *  range). */
+	double Low = 0.0, Unit = Q;
+	double At0(int32 I, int32 J) const { return Low + Unit * L[0][FMath::Clamp(J - Y0, 0, S - 1) * S + FMath::Clamp(I - X0, 0, S - 1)]; }
 
 	/** At (X, Y) on the face's grid (cell (i, j)'s middle at (i, j)), level Lv. */
 	double SampleLevel(double X, double Y, int32 Lv) const
@@ -290,7 +296,7 @@ struct FLandDetailTiles::FTile
 			}
 			// (Never under the land as drawn without it, as a cubic would dip where the land turns sharply up from a valley's
 			// floor.)
-			return FMath::Max(Sum, 0.0);
+			return FMath::Max(Sum, Low);
 		}
 		// (A coarser level: its blocks' averages, each at its block's middle, eased between.)
 		const int32 Bk = 1 << Lv, Sk = SL[Lv];
@@ -298,7 +304,46 @@ struct FLandDetailTiles::FTile
 		const int32 I0 = FMath::Clamp(FMath::FloorToInt32(Fx), 0, Sk - 2), J0 = FMath::Clamp(FMath::FloorToInt32(Fy), 0, Sk - 2);
 		const double Ax = FMath::Clamp(Fx - I0, 0.0, 1.0), Ay = FMath::Clamp(Fy - J0, 0.0, 1.0);
 		const TArray<uint16>& A = L[Lv];
-		return Q * FMath::Lerp(FMath::Lerp((double)A[J0 * Sk + I0], (double)A[J0 * Sk + I0 + 1], Ax), FMath::Lerp((double)A[(J0 + 1) * Sk + I0], (double)A[(J0 + 1) * Sk + I0 + 1], Ax), Ay);
+		return Low + Unit * FMath::Lerp(FMath::Lerp((double)A[J0 * Sk + I0], (double)A[J0 * Sk + I0 + 1], Ax), FMath::Lerp((double)A[(J0 + 1) * Sk + I0], (double)A[(J0 + 1) * Sk + I0 + 1], Ax), Ay);
+	}
+
+	/** Each coarser level from the one before, two by two. */
+	void MakeLevels()
+	{
+		for (int32 Lv = 1; Lv < Levels; ++Lv)
+		{
+			const int32 Sp = SL[Lv - 1], Sk = (Sp + 1) / 2;
+			SL[Lv] = Sk;
+			L[Lv].SetNumUninitialized(Sk * Sk);
+			for (int32 j = 0; j < Sk; ++j)
+			{
+				for (int32 i = 0; i < Sk; ++i)
+				{
+					double Sum = 0.0; int32 Nn = 0;
+					for (int32 b = 0; b < 2; ++b) { for (int32 a = 0; a < 2; ++a) { const int32 Ii = 2 * i + a, Jj = 2 * j + b; if (Ii < Sp && Jj < Sp) { Sum += L[Lv - 1][Jj * Sp + Ii]; ++Nn; } } }
+					L[Lv][j * Sk + i] = (uint16)FMath::RoundToInt32(Sum / FMath::Max(Nn, 1));
+				}
+			}
+			if (G[0].Num() == 0) { continue; }
+			G[Lv].SetNumUninitialized(Sk * Sk);
+			for (int32 k = 0; k < Sk * Sk; ++k)
+			{
+				const int32 I0 = 2 * (k % Sk), J0 = 2 * (k / Sk), I1 = FMath::Min(I0 + 1, Sp - 1), J1 = FMath::Min(J0 + 1, Sp - 1);
+				G[Lv][k] = (uint8)((G[Lv - 1][J0 * Sp + I0] + G[Lv - 1][J0 * Sp + I1] + G[Lv - 1][J1 * Sp + I0] + G[Lv - 1][J1 * Sp + I1] + 2) / 4);
+			}
+		}
+	}
+	/** How much of the land at (X, Y) is ground, not water, 0..1, between the cells of the level nearest Level. */
+	double Ground(double X, double Y, double Level) const
+	{
+		const int32 Lv = FMath::Clamp(FMath::RoundToInt32(Level), 0, Levels - 1);
+		if (G[Lv].Num() == 0) { return 1.0; }
+		const int32 Bk = 1 << Lv, Sk = SL[Lv];
+		const double Fx = (X - X0 - (Bk - 1) * 0.5) / Bk, Fy = (Y - Y0 - (Bk - 1) * 0.5) / Bk;
+		const int32 I0 = FMath::Clamp(FMath::FloorToInt32(Fx), 0, Sk - 2), J0 = FMath::Clamp(FMath::FloorToInt32(Fy), 0, Sk - 2);
+		const double Ax = FMath::Clamp(Fx - I0, 0.0, 1.0), Ay = FMath::Clamp(Fy - J0, 0.0, 1.0);
+		const uint8* A = &G[Lv][J0 * Sk + I0];
+		return FMath::Lerp(FMath::Lerp((double)A[0], (double)A[1], Ax), FMath::Lerp((double)A[Sk], (double)A[Sk + 1], Ax), Ay) / 255.0;
 	}
 
 	double Sample(double X, double Y, double Level) const
@@ -337,23 +382,26 @@ SlonkLand::FNoDetailTiles::FNoDetailTiles() { ++GNoDetailTiles; }
 SlonkLand::FNoDetailTiles::~FNoDetailTiles() { --GNoDetailTiles; }
 SlonkLand::FWaitForDetailTiles::FWaitForDetailTiles() { ++GWaitForDetailTiles; }
 SlonkLand::FWaitForDetailTiles::~FWaitForDetailTiles() { --GWaitForDetailTiles; }
+SlonkLand::FDrawnDetailTiles::FDrawnDetailTiles() : Held(GNoDetailTiles) { GNoDetailTiles = 0; ++GWaitForDetailTiles; }
+SlonkLand::FDrawnDetailTiles::~FDrawnDetailTiles() { GNoDetailTiles = Held; --GWaitForDetailTiles; }
 SlonkLand::FReadyDetailTiles::FReadyDetailTiles() { ++GReadyDetailTiles; }
 SlonkLand::FReadyDetailTiles::~FReadyDetailTiles() { --GReadyDetailTiles; }
 
-FLandDetailTiles::FLandDetailTiles(const FPlanetTerrainParams& InWorld, int32 ChunkSteps)
-	: World(InWorld)
+FLandDetailTiles::FLandDetailTiles(const FPlanetTerrainParams& InWorld, int32 ChunkSteps, EKind InKind, int32 InGrid, const TSharedPtr<const FLandValleys, ESPMode::ThreadSafe>& Shared)
+	: World(InWorld), Kind(InKind == EKind::Shaped && CanShape(InWorld) ? EKind::Shaped : EKind::Detail), Grid(InGrid), Cell(CellCm * (double)(1 << (2 * InGrid)))
 {
 	World.Detail.Reset();
 	World.bSmallValleys = false;
-	NodeU = (CellCm / FMath::Max(World.RadiusCm, 1.0)) / (UE_DOUBLE_PI * 0.25);
+	NodeU = (Cell / FMath::Max(World.RadiusCm, 1.0)) / (UE_DOUBLE_PI * 0.25);
 	// The bounds between two of its terrain's levels: the widest cells of depth d are Widest0 / 2^d, its samples ask for 1.41 to
 	// 2 of them and the next level's for 1 or less; the gap taken is the one whose middle (1.19 of them) is nearest an Earth's.
 	{
 		const double Widest0 = FMath::Max(World.RadiusCm, 1.0) * UE_DOUBLE_PI * 0.5 / FMath::Max(ChunkSteps, 1);
+		WidestAskCm = 2.0 * Widest0;
 		const double Depth = FMath::RoundToDouble(FMath::Log2(Widest0 * 1.19 / GapNearCm));
 		const double Widest = Widest0 / FMath::Pow(2.0, Depth);
-		FullUnder = Widest * FullUnderGap;
-		NoneOver = Widest * NoneOverGap;
+		FullUnder = Widest * FullUnderGap * Out();
+		NoneOver = Widest * NoneOverGap * Out();
 	}
 	for (int32 F = 0; F < 6; ++F)
 	{
@@ -363,9 +411,23 @@ FLandDetailTiles::FLandDetailTiles(const FPlanetTerrainParams& InWorld, int32 Ch
 		FaceV[F] = SlonkTerrain::CubeDir(F, 0.0, 1.0) * UE_DOUBLE_SQRT_2 - FaceC[F];
 	}
 	Serial = GDetailSerial.fetch_add(1);
+	if (Kind == EKind::Shaped)
+	{
+		Grounds = MakeUnique<FLandGrounds>(World, Cell, Shared);
+		if (Grid + 1 < Grids) { Coarser = MakeShareable(new FLandDetailTiles(InWorld, ChunkSteps, Kind, Grid + 1, Grounds->GetValleys())); }
+	}
 }
 
 FLandDetailTiles::~FLandDetailTiles() = default;
+
+bool FLandDetailTiles::CanShape(const FPlanetTerrainParams& InWorld)
+{
+	if (!InWorld.Land.IsValid() || !InWorld.Land->HasWater()) { return false; }
+	// (On cells under 1.8 km, a world of less than some 1,200 km's radius, the main valleys lie as close as the coarsest grid's own
+	// cells: it is all valley floor, and one tile of it asks for more valleys than are kept.)
+	const double ModelCm = InWorld.RadiusCm * UE_DOUBLE_PI / (2.0 * FMath::Max(InWorld.Land->N, 1));
+	return ModelCm >= 1.8e5 && ModelCm <= 3.2e6;
+}
 
 bool FLandDetailTiles::IsFor(const FPlanetTerrainParams& InWorld) const
 {
@@ -388,8 +450,37 @@ void FLandDetailTiles::TileOf(const FVector& Dir, int32& OutFace, int32& OutTX, 
 	OutTY = FMath::FloorToInt32(((V + 1.0) / NodeU - 0.5) / Core);
 }
 
+TSharedPtr<FLandDetailTiles::FTile, ESPMode::ThreadSafe> FLandDetailTiles::MakeShaped(int32 Face, int32 TX, int32 TY) const
+{
+	const double T0 = FPlatformTime::Seconds();
+	// (Its core, and the band its neighbours blend over, a node to spare: they meet there alike, but by a face's edge.)
+	const int32 Sc = Core + 2 * Band + 4;
+	TSharedPtr<FTile, ESPMode::ThreadSafe> T = MakeShared<FTile, ESPMode::ThreadSafe>();
+	T->Face = Face; T->S = Sc; T->X0 = TX * Core - Band - 2; T->Y0 = TY * Core - Band - 2; T->Salt = (uint32)Face + 1;
+	TArray<float> H;
+	TArray<uint8> Shaped;
+	const int32 Num = Grounds->Shape(Face, T->X0, T->Y0, Sc, H, Shaped);
+	float Lo = H[0], Hi = H[0];
+	for (const float V : H) { Lo = FMath::Min(Lo, V); Hi = FMath::Max(Hi, V); }
+	T->Low = Lo; T->Unit = FMath::Max(((double)Hi - (double)Lo) / 65535.0, 1.0e-6);
+	T->L[0].SetNumUninitialized(Sc * Sc); T->SL[0] = Sc;
+	for (int32 k = 0; k < Sc * Sc; ++k) { T->L[0][k] = (uint16)FMath::Clamp(FMath::RoundToInt32(((double)H[k] - T->Low) / T->Unit), 0, 65535); }
+	T->G[0].SetNumUninitialized(Sc * Sc);
+	for (int32 k = 0; k < Sc * Sc; ++k) { T->G[0][k] = Shaped[k] ? 255 : 0; }
+	T->MakeLevels();
+	const int32 Count = Made.fetch_add(1) + 1;
+	MadeMicros.fetch_add((int64)((FPlatformTime::Seconds() - T0) * 1.0e6));
+	if (Count % 8 == 1)
+	{
+		UE_LOG(LogTemp, Log, TEXT("Land shaped, cells of %.0f m: tile %d (%d, %d) of %d valleys' grounds in %.2f s; %d tiles so far, in %.1f s all told, of %d grounds, in %.1f s"),
+			Cell / 100.0, Face, TX, TY, Num, FPlatformTime::Seconds() - T0, Count, MadeSeconds(), Grounds->NumMade(), Grounds->MadeSeconds());
+	}
+	return T;
+}
+
 TSharedPtr<FLandDetailTiles::FTile, ESPMode::ThreadSafe> FLandDetailTiles::Make(int32 Face, int32 TX, int32 TY) const
 {
+	if (Kind == EKind::Shaped) { return MakeShaped(Face, TX, TY); }
 	const double T0 = FPlatformTime::Seconds();
 	const int32 S = Core + 2 * Margin;
 	const int32 X0 = TX * Core - Margin, Y0 = TY * Core - Margin;
@@ -455,21 +546,7 @@ TSharedPtr<FLandDetailTiles::FTile, ESPMode::ThreadSafe> FLandDetailTiles::Make(
 			T->L[0][j * Sc + i] = FTile::Quantize((Hout[k] - In.Base[k]) / DetailScaleCm);
 		}
 	}
-	for (int32 Lv = 1; Lv < Levels; ++Lv)
-	{
-		const int32 Sp = T->SL[Lv - 1], Sk = (Sp + 1) / 2;
-		T->SL[Lv] = Sk;
-		T->L[Lv].SetNumUninitialized(Sk * Sk);
-		for (int32 j = 0; j < Sk; ++j)
-		{
-			for (int32 i = 0; i < Sk; ++i)
-			{
-				double Sum = 0.0; int32 Nn = 0;
-				for (int32 b = 0; b < 2; ++b) { for (int32 a = 0; a < 2; ++a) { const int32 Ii = 2 * i + a, Jj = 2 * j + b; if (Ii < Sp && Jj < Sp) { Sum += T->L[Lv - 1][Jj * Sp + Ii]; ++Nn; } } }
-				T->L[Lv][j * Sk + i] = (uint16)FMath::RoundToInt32(Sum / FMath::Max(Nn, 1));
-			}
-		}
-	}
+	T->MakeLevels();
 	const int32 Count = Made.fetch_add(1) + 1;
 	MadeMicros.fetch_add((int64)((FPlatformTime::Seconds() - T0) * 1.0e6));
 	if (Count % 8 == 1) { UE_LOG(LogTemp, Log, TEXT("Land detail: tile %d (%d, %d) made in %.2f s (its land read in %.2f s); %d made so far, in %.1f s all told"), Face, TX, TY, FPlatformTime::Seconds() - T0, T1 - T0, Count, MadeSeconds()); }
@@ -547,7 +624,7 @@ void FLandDetailTiles::Fill(const TSharedPtr<FSlot, ESPMode::ThreadSafe>& Slot, 
 	Slot->Done->Trigger();
 	// (Past MaxTiles, the least lately used made ones let go.)
 	FWriteScopeLock Wr(Lock);
-	const int32 Keep = FMath::Max(CVarLandMaxDetailTiles.GetValueOnAnyThread(), 16);
+	const int32 Keep = Grid == 0 ? FMath::Max(CVarLandMaxDetailTiles.GetValueOnAnyThread(), 16) : 128;
 	while (Slots.Num() > Keep)
 	{
 		uint64 Oldest = TNumericLimits<uint64>::Max(), OldKey = 0;
@@ -566,7 +643,7 @@ void FLandDetailTiles::Prefetch(const FVector& Dir, double RadiusCm, int32 MaxIn
 	// (The tiles a grid half a tile apart over the disc about it falls in, nearest first.)
 	const FVector Up = Dir.GetSafeNormal();
 	const FVector E1 = FVector::CrossProduct(FMath::Abs(Up.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, Up).GetSafeNormal(), E2 = FVector::CrossProduct(Up, E1);
-	const double Step = 0.5 * Core * CellCm, R = FMath::Max(World.RadiusCm, 1.0);
+	const double Step = 0.5 * Core * Cell, R = FMath::Max(World.RadiusCm, 1.0);
 	const int32 Nr = FMath::CeilToInt32(RadiusCm / Step);
 	struct FWant { uint64 Key; int32 Face, TX, TY; double D; };
 	TArray<FWant, TInlineAllocator<128>> Want;
@@ -597,13 +674,13 @@ void FLandDetailTiles::Prefetch(const FVector& Dir, double RadiusCm, int32 MaxIn
 			if (Slots.Contains(W.Key)) { continue; }
 			Slot = MakeShared<FSlot, ESPMode::ThreadSafe>();
 			Prefetching.fetch_add(1);
-			Slot->Task = UE::Tasks::Launch(TEXT("SlonkLandDetailPrefetch"), [Self, Slot, W]() { Self->Fill(Slot, W.Face, W.TX, W.TY); Self->Prefetching.fetch_sub(1); });
+			Slot->Task = UE::Tasks::Launch(TEXT("SlonkLandDetailPrefetch"), [Self, Slot, W]() { Self->Fill(Slot, W.Face, W.TX, W.TY); Self->Prefetching.fetch_sub(1); }, UE::Tasks::ETaskPriority::BackgroundNormal);
 			Slots.Add(W.Key, Slot);
 		}
 	}
 }
 
-double FLandDetailTiles::FaceAt(int32 Face, double U, double V, double Level, bool bMay, double& OutCover) const
+double FLandDetailTiles::FaceAt(int32 Face, double U, double V, double Level, bool bMay, double& OutCover, double& OutGround) const
 {
 	// (On the face's grid of cells; each tile in full over its core, shading into its neighbour's over the band about
 	// their edge.)
@@ -620,7 +697,7 @@ double FLandDetailTiles::FaceAt(int32 Face, double U, double V, double Level, bo
 	FW Wx[2], Wy[2];
 	Spread(X, Wx); Spread(Y, Wy);
 	double Sum = 0.0;
-	OutCover = 0.0;
+	OutCover = OutGround = 0.0;
 	for (const FW& A : Wx)
 	{
 		for (const FW& B : Wy)
@@ -631,36 +708,44 @@ double FLandDetailTiles::FaceAt(int32 Face, double U, double V, double Level, bo
 			if (!T.IsValid()) { continue; }
 			Sum += W * T->Sample(X, Y, Level);
 			OutCover += W;
+			if (Kind == EKind::Shaped) { OutGround += W * T->Ground(X, Y, Level); }
 		}
 	}
 	return Sum;
 }
 
-double FLandDetailTiles::At(const FVector& Dir, double MinWavelengthCm, double& OutCover) const
+double FLandDetailTiles::At(const FVector& Dir, double MinWavelengthCm, double& OutCover, double& OutGround, double AboutCm) const
 {
-	OutCover = 0.0;
+	OutCover = OutGround = 0.0;
 	const bool bByLevel = CVarLandTileLevels.GetValueOnAnyThread() != 0;
-	const double Keep = 1.0 - FMath::SmoothStep(bByLevel ? FullUnder : OldFullUnderCm, bByLevel ? NoneOver : OldNoneOverCm, MinWavelengthCm);
+	const double Keep = 1.0 - FMath::SmoothStep(bByLevel || Kind == EKind::Shaped ? FullUnder : OldFullUnderCm, bByLevel || Kind == EKind::Shaped ? NoneOver : OldNoneOverCm, MinWavelengthCm);
 	if (Keep <= 0.0) { return 0.0; }
 	// (A search over a wide country reads none, made or not, so what it finds does not hang on which happen to be made.)
 	if (GNoDetailTiles > 0) { return 0.0; }
 	// (Under a FReadyDetailTiles, only those already made.)
 	const bool bMay = GReadyDetailTiles == 0;
 	// (As fine as the sample asks: the cells themselves at 200 m and under, then their averages over 2, 4, 8 and 16.)
-	const double Level = MinWavelengthCm <= 2.0 * CellCm ? 0.0 : FMath::Clamp(FMath::Log2(MinWavelengthCm / (2.0 * CellCm)), 0.0, (double)(Levels - 1));
+	// (Shaped: as fine as the widest of the chunks of the level that asks. A level's chunks are from seven tenths to the whole of
+	// its widest across, and each asks by its own: two side by side read the land smoothed a little differently, up to 26 m
+	// apart along the edge they share. Between one level's narrowest and the next's widest none asks, and there it changes.)
+	double Asked = MinWavelengthCm;
+	if (Kind == EKind::Shaped && MinWavelengthCm > 0.0) { Asked = WidestAskCm / FMath::Pow(2.0, FMath::FloorToDouble(FMath::Log2(WidestAskCm / MinWavelengthCm) + 0.25)); }
+	const double Asks = FMath::Max(Asked / (2.0 * Cell), AboutCm / Cell);
+	const double Level = Asks <= 1.0 ? 0.0 : FMath::Clamp(FMath::Log2(Asks), 0.0, (double)(Levels - 1));
 	int32 F0 = 0;
 	double U0 = 0.0, V0 = 0.0;
 	if (!SlonkTerrain::FaceUV(Dir, F0, U0, V0)) { return 0.0; }
 	const double BandU = Band * NodeU;
 	if (1.0 - FMath::Max(FMath::Abs(U0), FMath::Abs(V0)) >= BandU)
 	{
-		double Cv = 0.0;
-		const double V = FaceAt(F0, U0, V0, Level, bMay, Cv);
+		double Cv = 0.0, Gd = 0.0;
+		const double V = FaceAt(F0, U0, V0, Level, bMay, Cv, Gd);
 		OutCover = Keep * Cv;
+		OutGround = Keep * Gd;
 		return Keep * V;
 	}
 	// (By a face's edge: each face it lies on or near read on its own grid, shading from one to the other over the band.)
-	double Sum = 0.0, Cv = 0.0, Wt = 0.0;
+	double Sum = 0.0, Cv = 0.0, Gd = 0.0, Wt = 0.0;
 	for (int32 F = 0; F < 6; ++F)
 	{
 		const double Xc = FVector::DotProduct(Dir, FaceC[F]);
@@ -669,14 +754,54 @@ double FLandDetailTiles::At(const FVector& Dir, double MinWavelengthCm, double& 
 		const double V = FMath::Atan(FVector::DotProduct(Dir, FaceV[F]) / Xc) * 4.0 / UE_DOUBLE_PI;
 		const double W = FMath::SmoothStep(-BandU, BandU, 1.0 - FMath::Max(FMath::Abs(U), FMath::Abs(V)));
 		if (W <= 0.0) { continue; }
-		double C = 0.0;
-		Sum += W * FaceAt(F, U, V, Level, bMay, C);
+		double C = 0.0, G = 0.0;
+		Sum += W * FaceAt(F, U, V, Level, bMay, C, G);
 		Cv += W * C;
+		Gd += W * G;
 		Wt += W;
 	}
 	if (Wt <= 0.0) { return 0.0; }
 	OutCover = Keep * Cv / Wt;
+	OutGround = Keep * Gd / Wt;
 	return Keep * Sum / Wt;
+}
+
+double FLandDetailTiles::HeightAt(const FVector& Dir, double MinWavelengthCm, double& OutCover, double& OutGround, double AboutCm) const
+{
+	double Sum = At(Dir, MinWavelengthCm, OutCover, OutGround, AboutCm);
+	// (What this grid does not give, too coarsely asked or not made yet, the next coarser's.)
+	if (OutCover < 0.9999 && Coarser.IsValid())
+	{
+		double Cv = 0.0, Gd = 0.0;
+		const double H = Coarser->HeightAt(Dir, MinWavelengthCm, Cv, Gd, AboutCm), Rest = (1.0 - OutCover) * Cv;
+		Sum += Rest * H; OutGround += Rest * Gd; OutCover += Rest;
+	}
+	if (OutCover <= 1.0e-6) { OutCover = OutGround = 0.0; return 0.0; }
+	OutGround /= OutCover;
+	return Sum / OutCover;
+}
+
+double FLandDetailTiles::MadeShare(const FVector& Dir, double MinWavelengthCm) const
+{
+	if (Kind != EKind::Shaped) { return 1.0; }
+	for (const FLandDetailTiles* T = this; T; T = T->Coarser.Get())
+	{
+		const double Keep = 1.0 - FMath::SmoothStep(T->FullUnder, T->NoneOver, MinWavelengthCm);
+		if (Keep <= 1.0e-3) { continue; }
+		SlonkLand::FReadyDetailTiles Ready;
+		double Cover = 0.0;
+		T->At(Dir, MinWavelengthCm, Cover);
+		return FMath::Min(Cover / Keep, 1.0);
+	}
+	return 1.0;
+}
+
+void FLandDetailTiles::PrefetchAbout(const FVector& Dir, double AltitudeCm) const
+{
+	// (The finest grid's out to 60 km from under 100 km up; each other's as many times further as its chunks are drawn.)
+	if (AltitudeCm < 1.0e7 * Out()) { Prefetch(Dir, 6.0e6 * Out(), 4); }
+	if (Grounds.IsValid()) { Grounds->Rest(); }
+	if (Coarser.IsValid()) { Coarser->PrefetchAbout(Dir, AltitudeCm); }
 }
 
 FLandDetailTiles::FTileView FLandDetailTiles::MakeTileForCheck(int32 Face, int32 TX, int32 TY) const
@@ -686,7 +811,7 @@ FLandDetailTiles::FTileView FLandDetailTiles::MakeTileForCheck(int32 Face, int32
 	FTileView V;
 	V.S = T->S; V.X0 = T->X0; V.Y0 = T->Y0;
 	V.Detail.SetNumUninitialized(T->L[0].Num());
-	for (int32 k = 0; k < T->L[0].Num(); ++k) { V.Detail[k] = (float)(T->L[0][k] * FTile::Q); }
+	for (int32 k = 0; k < T->L[0].Num(); ++k) { V.Detail[k] = (float)(T->Low + T->Unit * T->L[0][k]); }
 	V.Lo = 1.0e30f; V.Hi = -1.0e30f;
 	for (const float D : V.Detail) { V.Lo = FMath::Min(V.Lo, D); V.Hi = FMath::Max(V.Hi, D); }
 	V.Seconds = FPlatformTime::Seconds() - T0;
