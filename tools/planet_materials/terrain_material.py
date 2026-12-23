@@ -1024,19 +1024,21 @@ Rough = lerp(Rough, 0.07, geoGloss);
 Rough = lerp(Rough, 0.35, seaIce);
 AO = lerp(1.0, texOrm.r, nearFade * (1.0 - water) * (1.0 - geoGloss));
 // The ground wet after rain (Wetness: UPlanetPrecipComponent's, 0 dry to 1 soaked, about the camera out to some WetReach
-// cm, fading past it): soil darkened as water fills it, rock less so, both glossier; and standing water on the flat in
-// the hollows of the 16 m noise once it is soaked, dark and mirror-smooth, the bump gone under it. None on the sea, on
-// snow or on glass; at 0 the ground is exactly as it was.
+// cm, fading past it): soil darkened as water fills it, rock and what grows on it less so, all glossier; and standing water
+// on the flat once it is soaked, mirror-smooth, the bump gone under it: puddles from a stride to some six metres across, by
+// the 4 m and 2 m noise, gathered where the 16 m noise lies high, and gone as they come down to a pixel. (Drawn by the 16 m
+// noise itself, near black and out to fifteen kilometres, they were pools thirty metres wide: camouflage, from the air.) None
+// on the sea, on snow or on glass; at 0 the ground is exactly as it was.
 // Standing water mirrors the sky over it (water's Fresnel, Schlick from 0.02; the clear sky's own light in the mirrored
 // direction from the sky view, greyed and dimmed under cloud as WetSky, the sun's share the clouds let through, falls).
 float3 wetSky = float3(0.0, 0.0, 0.0);
 if (Wetness > 0.0)
 {
     float rainWet = Wetness * (1.0 - smoothstep(WetReach * 0.7, WetReach * 1.3, dist)) * (1.0 - water) * (1.0 - snowy) * (1.0 - geoGloss);
-    base *= lerp(1.0, lerp(0.45, 0.7, rocky), rainWet);
+    base *= lerp(1.0, lerp(lerp(0.45, 0.78, saturate(wet * 1.5)), 0.7, rocky), rainWet);
     Rough = lerp(Rough, lerp(0.35, 0.25, rocky), rainWet);
-    float puddle = smoothstep(0.62, 0.72, val[0]) * wgt[0] * (1.0 - smoothstep(0.015, 0.05, slope)) * rainWet * smoothstep(0.6, 1.0, Wetness);
-    base = lerp(base, base * 0.3, puddle);
+    float puddle = smoothstep(0.6, 0.67, 0.6 * val[2] + 0.4 * val[3]) * smoothstep(0.42, 0.62, val[0]) * saturate(wgt[2] * 1.5) * (1.0 - smoothstep(0.015, 0.05, slope)) * rainWet * smoothstep(0.6, 1.0, Wetness);
+    base = lerp(base, base * 0.5, puddle);
     Rough = lerp(Rough, 0.03 + 0.17 * saturate(RainRate / 6.0), puddle);
     Nrm = normalize(lerp(Nrm, Nn, puddle));
     // Rain still falling on it (RainRate): rings where the drops land, within some 30 m, on the axes the sea's are drawn on.
