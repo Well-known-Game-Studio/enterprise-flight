@@ -377,7 +377,7 @@ private:
 	void ClearSolidRocks();
 	/** Builds again the chunks fine enough to carry scatter, at the far levels used before the change (FarLevelsBefore)
 	 *  or after it, whichever reach further, so a chunk losing its scatter lets it go too. */
-	void RebuildScatterChunks(int32 FarLevelsBefore);
+	void RebuildScatterChunks(int32 FarLevelsBefore, double AtLeastCm = 0.0);
 	/** Builds again every chunk whose build measured an edge no longer than MaxEdgeCm, the builds in flight landed first. */
 	void RebuildChunksUpTo(double MaxEdgeCm);
 	/** The scatter settings the ground's material paints by: the forest's colour (TreeLife) and the settlements'

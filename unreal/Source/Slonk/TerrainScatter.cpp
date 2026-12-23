@@ -724,10 +724,37 @@ void SlonkScatter::TreeCover(const FPlanetTerrainParams& P, const FChunkGrid& G,
 	// only on the chunks a few of its size across (a coarse chunk's search would span a continent), and its clearing
 	// came and went with height.
 	// (But for what the material leaves of a town's own ground, too steep for it to clear or too high: no tree stands
-	// there, and it was painted as woods, a town's houses among them. Out on the chunks the trees are on, by the towns the
-	// trees keep off; looked for only where there is such ground with woods on it.)
-	const bool bTowns = S && S->bEnabled && S->bCities && S->Density > 0.f && G.EdgeCm <= MaxChunkEdgeCm(*S, FaceEdgeCm(P.RadiusCm));
-	FChunkKeepOut Own;
+	// there, and it was painted as woods, a town's houses among them. By the towns the trees keep off, looked for only where
+	// there is such ground with woods on it; but out to chunks of some 20 km, and not as far as the trees are drawn (2.5 km at the
+	// least of the settings), or a town's hillsides turned from woods to bare some 10 km from the view, on the way down to it. By
+	// the level's edge, so none of its chunks does what the one beside it does not.)
+	const double FaceArcCm = FaceEdgeCm(P.RadiusCm);
+	const bool bTowns = S && S->bCities && FaceArcCm / (double)((int64)1 << G.Depth) <= TownGroundMaxEdgeCm;
+	FKeepOut Own;
+	const FKeepOut* Towns = nullptr;
+	auto OnTownGround = [&](const FVector& Up)
+	{
+		// (Where the trees are on it too, the build has them already.)
+		if (!Towns && Shared && S->bEnabled && S->Density > 0.f && G.EdgeCm <= MaxChunkEdgeCm(*S, FaceArcCm)) { Towns = &Shared->Get(P, S->People, G); }
+		if (!Towns) { Own.BuildAround(P, S->People, G.Origin, G.EdgeCm * 0.75); Towns = &Own; }
+		return Towns->Contains(Up, P.RadiusCm, true);
+	};
+	// (Which vertices the material leaves any woods at; and one beside such a one too: from a gentle one, which it clears,
+	// to a steep one with none, some of the woods between them showed.)
+	TArray<uint8> Uncleared;
+	auto LeavesWoods = [&](int32 i, int32 j)
+	{
+		if (Uncleared.Num() == 0)
+		{
+			Uncleared.Init(0, (GW + 2) * (GW + 2));
+			for (int32 b = -1; b <= GW; ++b)
+			{
+				for (int32 a = -1; a <= GW; ++a) { const int32 k = F.Index(a, b); Uncleared[(b + 1) * (GW + 2) + a + 1] = ClearedFor(F.VertexSlope(k), G.Samples[k].HeightCm) < 1.0 ? 1 : 0; }
+			}
+		}
+		for (int32 b = j; b <= j + 2; ++b) { for (int32 a = i; a <= i + 2; ++a) { if (Uncleared[b * (GW + 2) + a]) { return true; } } }
+		return false;
+	};
 	for (int32 j = 0; j <= G.Steps; ++j)
 	{
 		for (int32 i = 0; i <= G.Steps; ++i)
@@ -739,7 +766,7 @@ void SlonkScatter::TreeCover(const FPlanetTerrainParams& P, const FChunkGrid& G,
 			const FClimate Clim = ClimateAt(P, Sp);
 			float& Cover = Out[j * GW + i];
 			Cover = (float)TreeDensity(Sp, Clim, ForestAt(P, Sp));
-			if (bTowns && Cover > 0.f && ClearedFor(F.DrawnSlopeAt(Sp), Sp.HeightCm) < 1.0 && (Shared ? Shared : &Own)->Get(P, S->People, G).Contains(Sp.Up, P.RadiusCm, true)) { Cover = 0.f; }
+			if (bTowns && Cover > 0.f && LeavesWoods(i, j) && OnTownGround(Sp.Up)) { Cover = 0.f; }
 			if (OutReeds) { (*OutReeds)[j * GW + i] = (float)ReedDensity(Sp, Clim); }
 		}
 	}

@@ -264,58 +264,77 @@ bool FSlonkLandShapeTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("towns founded on the land as it is drawn"), Sites >= 10 && Steep == 0);
 	}
 	SlonkLand::FWaitForDetailTiles Wait;
-	// ---- and no canopy is painted on a town's own ground where no tree stands, however steep it is there: over what the material's
-	// own clearing leaves of it (all, on steep ground), but in its parks. As if there were no towns, for what was there before ----
+	// ---- and no canopy is painted on a town's own ground where no tree stands, however steep it is there: none of what the
+	// material's own clearing would leave of it (all, on steep ground), at the vertices or between them, but in its parks; on the
+	// chunks the trees are on, as the game has them, and on ones too coarse for any. Against the same with no towns ----
 	{
 		const double FaceEdge = SlonkScatter::FaceEdgeCm(New.RadiusCm);
-		const int32 Depth = FMath::RoundToInt32(FMath::Log2(FaceEdge / 1.5e5));
 		FScatterSettings Sc;
-		Sc.Life = 1.f; Sc.bCities = true;
+		Sc.Life = 1.f; Sc.bCities = true; Sc.MaxFarLevels = 3;
 		Sc.People = SlonkCivs::Colonists();
 		Sc.People.CliffAffinity = 0.f; Sc.People.Density = 1.f; Sc.People.WetMin = 0.f;
-		int32 SteepOwn = 0, WoodsWere = 0, Painted = 0, Elsewhere = 0, TreesOn = 0, Looked = 0;
-		for (int32 t = 0; t < HillTowns.Num() && Looked < 24; ++t)
+		for (const double Edge : { 1.5e5, 9.0e5 })
 		{
-			const FTownSite& T = HillTowns[t];
-			int32 F = 0;
-			int64 X = 0, Y = 0;
-			if (T.bCliff || !UPlanetTerrainComponent::ChunkAt(T.Dir, Depth, F, X, Y)) { continue; }
-			++Looked;
-			TArray<FTransform> Xf[2][SlonkScatter::NumMeshes];
-			TArray<double> Drawn[2][SlonkScatter::NumMeshes];
-			TArray<float> Cover[2], Slope;
-			FScatterSettings None = Sc;
-			None.bCities = false;
-			UPlanetTerrainComponent::BuildChunkScatterForTest(New, Sc, F, Depth, X, Y, 64, Xf[0], Drawn[0], nullptr, &Cover[0], nullptr, nullptr, nullptr, nullptr, &Slope);
-			UPlanetTerrainComponent::BuildChunkScatterForTest(New, None, F, Depth, X, Y, 64, Xf[1], Drawn[1], nullptr, &Cover[1]);
-			if (Cover[0].Num() != 65 * 65 || Cover[1].Num() != 65 * 65 || Slope.Num() != 65 * 65) { continue; }
-			TArray<FTownSite> About;
-			SlonkCities::EnumerateTowns(New, Sc.People, T.LocalCm, 1.0e6, About, 64);
-			auto Owned = [&](const FVector& D, double Past)
+			const int32 Depth = FMath::RoundToInt32(FMath::Log2(FaceEdge / Edge));
+			const double CellCmHere = FaceEdge / (double)((int64)1 << Depth) / 64.0;
+			int32 SteepOwn = 0, WoodsWere = 0, Elsewhere = 0, TreesOn = 0, Looked = 0;
+			double Painted = 0.0, PaintedWere = 0.0;
+			for (int32 t = 0; t < HillTowns.Num() && Looked < 24; ++t)
 			{
-				return About.ContainsByPredicate([&](const FTownSite& O) { return FVector::Dist(D * New.RadiusCm, O.LocalCm) < O.RadiusCm + 2500.0 + Past && SlonkCities::ParkAt(New, O, D) < 0.7f; });
-			};
-			const double Wd = 2.0 / (double)((int64)1 << Depth);
-			for (int32 k = 0; k < 65 * 65; ++k)
-			{
-				const FVector D = SlonkTerrain::CubeDir(F, -1.0 + Wd * (X + (k % 65) / 64.0), -1.0 + Wd * (Y + (k / 65) / 64.0));
-				Elsewhere += Cover[0][k] != Cover[1][k] && !Owned(D, 100.0) ? 1 : 0;
-				if (Slope[k] < 0.05f || !Owned(D, -100.0)) { continue; }
-				++SteepOwn;
-				WoodsWere += Cover[1][k] * (1.0 - SlonkScatter::ClearedFor(Slope[k], 0.0)) > 0.1 ? 1 : 0;
-				Painted += Cover[0][k] > 0.f ? 1 : 0;
+				const FTownSite& T = HillTowns[t];
+				int32 F = 0;
+				int64 X = 0, Y = 0;
+				if (T.bCliff || !UPlanetTerrainComponent::ChunkAt(T.Dir, Depth, F, X, Y)) { continue; }
+				++Looked;
+				TArray<FTransform> Xf[2][SlonkScatter::NumMeshes];
+				TArray<double> Drawn[2][SlonkScatter::NumMeshes];
+				TArray<float> Cover[2], Slope;
+				FScatterSettings None = Sc;
+				None.bCities = false;
+				UPlanetTerrainComponent::BuildChunkScatterForTest(New, Sc, F, Depth, X, Y, 64, Xf[0], Drawn[0], nullptr, &Cover[0], nullptr, nullptr, nullptr, nullptr, &Slope);
+				UPlanetTerrainComponent::BuildChunkScatterForTest(New, None, F, Depth, X, Y, 64, Xf[1], Drawn[1], nullptr, &Cover[1]);
+				if (Cover[0].Num() != 65 * 65 || Cover[1].Num() != 65 * 65 || Slope.Num() != 65 * 65) { continue; }
+				TArray<FTownSite> About;
+				SlonkCities::EnumerateTowns(New, Sc.People, T.LocalCm, 2.0e5 + 2.0 * Edge, About, 256);
+				auto Owned = [&](const FVector& D, double Past)
+				{
+					return About.ContainsByPredicate([&](const FTownSite& O) { return FVector::Dist(D * New.RadiusCm, O.LocalCm) < O.RadiusCm + 2500.0 + Past && SlonkCities::ParkAt(New, O, D) < 0.7f; });
+				};
+				const double Wd = 2.0 / (double)((int64)1 << Depth);
+				for (int32 k = 0; k < 65 * 65; ++k)
+				{
+					const FVector D = SlonkTerrain::CubeDir(F, -1.0 + Wd * (X + (k % 65) / 64.0), -1.0 + Wd * (Y + (k / 65) / 64.0));
+					Elsewhere += Cover[0][k] != Cover[1][k] && !Owned(D, 100.0) ? 1 : 0;
+					if (!Owned(D, -100.0)) { continue; }
+					SteepOwn += Slope[k] > 0.05f ? 1 : 0;
+					WoodsWere += Cover[1][k] * (1.0 - SlonkScatter::ClearedFor(Slope[k], 0.0)) > 0.1 ? 1 : 0;
+					// (What is left of the woods from here to the next vertex over and the next up, where that is the town's as well.)
+					for (int32 n = 0; n < 2; ++n)
+					{
+						if (n == 0 ? k % 65 == 64 : k / 65 == 64) { continue; }
+						const int32 q = k + (n == 0 ? 1 : 65);
+						if (!Owned(SlonkTerrain::CubeDir(F, -1.0 + Wd * (X + (q % 65) / 64.0), -1.0 + Wd * (Y + (q / 65) / 64.0)), -100.0)) { continue; }
+						for (int32 s = 0; s < 8; ++s)
+						{
+							const double Left = 1.0 - SlonkScatter::ClearedFor(FMath::Lerp((double)Slope[k], (double)Slope[q], s / 8.0), 0.0);
+							Painted = FMath::Max(Painted, FMath::Lerp((double)Cover[0][k], (double)Cover[0][q], s / 8.0) * Left);
+							PaintedWere = FMath::Max(PaintedWere, FMath::Lerp((double)Cover[1][k], (double)Cover[1][q], s / 8.0) * Left);
+						}
+					}
+				}
+				for (int32 K = 0; K < SlonkScatter::NumMeshes; ++K)
+				{
+					if (!SlonkScatter::IsPlant(K)) { continue; }
+					for (const FTransform& Tr : Xf[0][K]) { TreesOn += Owned(Tr.GetLocation().GetSafeNormal(), -100.0) ? 1 : 0; }
+				}
 			}
-			for (int32 K = 0; K < SlonkScatter::NumMeshes; ++K)
-			{
-				if (!SlonkScatter::IsPlant(K)) { continue; }
-				for (const FTransform& Tr : Xf[0][K]) { TreesOn += Owned(Tr.GetLocation().GetSafeNormal(), -100.0) ? 1 : 0; }
-			}
+			AddInfo(FString::Printf(TEXT("%d towns' own ground, on points %.0f m apart: %d of them steep, %d with woods but for the towns; the densest woods painted on it %.3f (%.3f with no towns); %d plants on it; %d points changed off it"),
+				Looked, CellCmHere / 100.0, SteepOwn, WoodsWere, Painted, PaintedWere, TreesOn, Elsewhere));
+			TestTrue(TEXT("towns' own steep ground to look at, that woods would stand on"), WoodsWere >= 50 && PaintedWere > 0.3);
+			TestEqual(TEXT("no canopy painted on it, where no tree stands"), Painted, 0.0);
+			TestEqual(TEXT("nor a plant on it"), TreesOn, 0);
+			TestEqual(TEXT("and the woods off it as they are with no towns"), Elsewhere, 0);
 		}
-		AddInfo(FString::Printf(TEXT("%d towns' own steep ground: %d points, %d of them woods but for the towns, %d painted so; %d plants on their ground; %d points changed off it"), Looked, SteepOwn, WoodsWere, Painted, TreesOn, Elsewhere));
-		TestTrue(TEXT("towns' own steep ground to look at, that woods would stand on"), WoodsWere >= 100);
-		TestEqual(TEXT("no canopy painted on it, where no tree stands"), Painted, 0);
-		TestEqual(TEXT("nor a plant on it"), TreesOn, 0);
-		TestEqual(TEXT("and the woods off it as they are with no towns"), Elsewhere, 0);
 	}
 	const double T0 = FPlatformTime::Seconds();
 	const TSharedPtr<const FLandValleys, ESPMode::ThreadSafe> Shared = MakeShared<FLandValleys, ESPMode::ThreadSafe>(W);

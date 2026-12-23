@@ -479,13 +479,15 @@ void UPlanetTerrainComponent::SetScatterOptions(bool bEnabled, float Density, bo
 	const bool bSamePeople = Was.bInhabited == People.bInhabited && Was.Age == People.Age && Was.Organic == People.Organic && Was.CliffAffinity == People.CliffAffinity
 		&& Was.Density == People.Density && Was.WetMin == People.WetMin;
 	if (Scatter.bEnabled == bEnabled && FMath::IsNearlyEqual(Scatter.Density, Density) && Scatter.bCities == bCities && FMath::IsNearlyEqual(Scatter.Life, Life) && bSamePeople) { return; }
+	const bool bTownsMoved = Scatter.bCities != bCities || !bSamePeople;
 	Scatter.bEnabled = bEnabled;
 	Scatter.Density = Density;
 	Scatter.bCities = bCities;
 	Scatter.Life = Life;
 	Scatter.People = People;
 	ApplyScatterToMaterial();
-	if (bConfigured) { RebuildScatterChunks(Scatter.MaxFarLevels); }
+	// (The towns' own ground is kept clear of the forest's colour on chunks coarser than any that carries a tree.)
+	if (bConfigured) { RebuildScatterChunks(Scatter.MaxFarLevels, bTownsMoved ? SlonkScatter::TownGroundMaxEdgeCm : 0.0); }
 }
 
 void UPlanetTerrainComponent::ApplyScatterToMaterial()
@@ -524,14 +526,14 @@ void UPlanetTerrainComponent::SetScatterFarLevels(int32 Levels)
 	if (bConfigured) { RebuildScatterChunks(Was); }
 }
 
-void UPlanetTerrainComponent::RebuildScatterChunks(int32 FarLevelsBefore)
+void UPlanetTerrainComponent::RebuildScatterChunks(int32 FarLevelsBefore, double AtLeastCm)
 {
 	// Only the chunks that carried scatter or will: at no more than the far levels in use before or after (the largest
 	// edge carrying any only grows with them), the coarser ones carry none; the motes' too, whose far level follows the
-	// same setting.
+	// same setting; and up to AtLeastCm, whatever they carry.
 	FScatterSettings Wider = BuildScatterSettings();
 	Wider.MaxFarLevels = FMath::Max(FarLevelsBefore, Scatter.MaxFarLevels);
-	RebuildChunksUpTo(FMath::Max(SlonkScatter::MaxChunkEdgeCm(Wider, SlonkScatter::FaceEdgeCm(Params.RadiusCm)), SlonkScatter::MoteMaxChunkEdgeCm(Wider, MoteBuildSettings())));
+	RebuildChunksUpTo(FMath::Max3(SlonkScatter::MaxChunkEdgeCm(Wider, SlonkScatter::FaceEdgeCm(Params.RadiusCm)), SlonkScatter::MoteMaxChunkEdgeCm(Wider, MoteBuildSettings()), AtLeastCm));
 }
 
 void UPlanetTerrainComponent::RebuildChunksUpTo(double MaxEdge)
