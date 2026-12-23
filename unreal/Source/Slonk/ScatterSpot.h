@@ -52,6 +52,9 @@ namespace SlonkScatter
 		/** By the land model's water (FPlanetTerrainSample): the band of woods along a river's banks, where reeds stand, and
 		 *  how much the land model holds the ground as its water left it (a floodplain, a lake's shore). */
 		double Bank = 0, Marsh = 0, Held = 0;
+		/** How it lies in the land about it (FPlanetTerrainSample::Lie), and how far apart the points it is read between are, cm
+		 *  (0: a place read by itself). */
+		double Lie = 0, CellCm = 0;
 		/** By the land model's coasts: how sheltered from the sea's waves, and how salt the water beside it is
 		 *  (FPlanetTerrainSample::Sheltered, Brackish); and how much of it is a beach's sand (BeachShare: set by the callers
 		 *  that know the drawn ground's slope, 0 else). */
@@ -79,6 +82,16 @@ namespace SlonkScatter
 		if (HeightCm <= 0.0 || HeightCm >= 80.0) { return 0.0; }
 		return (1.0 - SmoothStep(30.0, 80.0, HeightCm)) * (1.0 - SmoothStep(0.012, 0.04, VertexSlope)) * (1.0 - SmoothStep(0.35, 0.8, Rock))
 			* (1.0 - FMath::Clamp(Sheltered, 0.0, 1.0));
+	}
+
+	/** How much of a settlement's clearing (SlonkCities::ClearingAt) a place is cut for, 0..1, as the terrain material cuts it:
+	 *  all of it on any ground a town may be founded on (SlonkCities' LandFactor: a slope of 1 in 4 at the most, 0.03 as drawn,
+	 *  one less the cosine, and 2 km up), none on a steep slope (past 0.07, about 2 in 5) nor over 2.4 km up, where the point
+	 *  a clearing goes by has no town: people clear the gentle ground and leave the steep to its woods. (Where there is a town,
+	 *  its own steep ground is bare as its gentle is: TreeCover leaves the canopy off it, as no tree stands there.) */
+	inline double ClearedFor(double VertexSlope, double HeightCm)
+	{
+		return (1.0 - SmoothStep(0.03, 0.07, VertexSlope)) * (1.0 - SmoothStep(2.0e5, 2.4e5, HeightCm));
 	}
 
 	struct FChunkFrame
@@ -120,6 +133,10 @@ namespace SlonkScatter
 			S.Bank = Bi(SA.Bank, SB.Bank, SC.Bank, SD.Bank);
 			S.Marsh = Bi(SA.Marsh, SB.Marsh, SC.Marsh, SD.Marsh);
 			S.Held = Bi(SA.Held, SB.Held, SC.Held, SD.Held);
+			S.Lie = Bi(SA.Lie, SB.Lie, SC.Lie, SD.Lie);
+			// (The level's, not the chunk's own, which is up to 1.4 times narrower by a face's edges: by its own, two chunks of a level
+			// side by side read patches of the woods down to different sizes, and parted along their edge.)
+			S.CellCm = 0.5 * UE_DOUBLE_PI * G.Origin.Size() / ((double)((int64)1 << G.Depth) * G.Steps);
 			S.Sheltered = Bi(SA.Sheltered, SB.Sheltered, SC.Sheltered, SD.Sheltered);
 			S.Brackish = Bi(SA.Brackish, SB.Brackish, SC.Brackish, SD.Brackish);
 			S.Stratum = FMath::Max(FMath::Max(SA.Stratum, SB.Stratum), FMath::Max(SC.Stratum, SD.Stratum));
@@ -195,11 +212,14 @@ namespace SlonkScatter
 			return (1.0 - Steep) * FMath::Max(FMath::Clamp(Wet * 1.6 + 0.15, 0.0, 1.0), Salty) * (1.0 - FMath::Clamp(Hn * P.ReliefCm / 350000.0, 0.0, 1.0)) * (1.0 - BeachAt(S));
 		}
 
+		/** The slope the material reads at a spot: the vertices' (VertexSlope), across the drawn triangle. */
+		double DrawnSlopeAt(const FSpot& S) const { return S.Vw[0] * VertexSlope(S.Vk[0]) + S.Vw[1] * VertexSlope(S.Vk[1]) + S.Vw[2] * VertexSlope(S.Vk[2]); }
+
 		/** The beach's share at a spot (BeachShare), from the vertex attributes the material reads (height, slope, rock and
 		 *  how sheltered the shore is), interpolated across the drawn triangle as the pixel sees them. */
 		double BeachAt(const FSpot& S) const
 		{
-			double H = 0.0, Slope = 0.0, Rock = 0.0, Sheltered = 0.0;
+			double H = 0.0, Rock = 0.0, Sheltered = 0.0;
 			for (int32 c = 0; c < 3; ++c)
 			{
 				const FPlanetTerrainSample& V = G.Samples[S.Vk[c]];
@@ -208,8 +228,7 @@ namespace SlonkScatter
 				Sheltered += S.Vw[c] * V.Sheltered;
 			}
 			if (H <= 0.0 || H >= 80.0) { return 0.0; }
-			for (int32 c = 0; c < 3; ++c) { Slope += S.Vw[c] * VertexSlope(S.Vk[c]); }
-			return BeachShare(H, Slope, Rock, Sheltered);
+			return BeachShare(H, DrawnSlopeAt(S), Rock, Sheltered);
 		}
 	};
 
@@ -267,10 +286,41 @@ namespace SlonkScatter
 		return C;
 	}
 
-	/** Stands of forest with clearings between them, at the kilometre scale. */
+	/** How much of the ground woods stand on, 0..1, before what the ground itself allows (TreeDensity): in patches of every size
+	 *  from some nine kilometres down to two hundred metres, wider and closer the wetter the country, so that wet land is wood
+	 *  with clearings and dry land open with woods in it; and by how it lies: down in the hollows and the valleys, where the
+	 *  water gathers, and off the ribs and the ridges. (By one noise of 1.2 km alone it was the same blots, of one size, over
+	 *  hill and valley and from one end of the world to the other.) A patch comes in as the points it is read
+	 *  between come to lie closer than half its width, whole at an eighth of it, evenly by the doubling (so half of it at a level of chunks, on a world of any size) (none at all, on the widest chunks): read finer, a
+	 *  far country was speckled with them, and come in at once they began along a line, where one level of chunks meets the
+	 *  next. What is left out blurs the edges by as much as it moved them, so woods seen from far off are the same woods, out
+	 *  of focus. */
 	inline double ForestAt(const FPlanetTerrainParams& P, const FSpot& Sp)
 	{
-		return SmoothStep(-0.15, 0.25, SlonkTerrain::Fbm(Sp.Up * (P.RadiusCm / 120000.0) + P.Seed * 3.7, 3));
+		constexpr double WidestCm = 9.0e5, Finer = 2.1, Gain = 0.62;
+		constexpr int32 Most = 6;
+		const FVector At = Sp.Up * (P.RadiusCm / WidestCm) + P.Seed * 3.7;
+		double Patches = 0.0, Soft = 0.09;
+		if (Sp.CellCm * 8.0 * FMath::Pow(Finer, Most - 1.0) <= WidestCm) { Patches = SlonkTerrain::Fbm(At, Most, Finer, Gain); }
+		else
+		{
+			// (As Fbm sums them, an octave at a time, each with the share it has of all of them. The edge's blur goes by the spread
+			// of what is left out: 0.31 an octave of the noise, times the 0.8 it counts for below, over the 0.45 of its half-width
+			// that a smooth step's own spread is.)
+			double All = 0.0, Left = 0.0, Amp = 1.0, Wide = WidestCm;
+			FVector Q = At;
+			for (int32 i = 0; i < Most; ++i)
+			{
+				const double In = FMath::Clamp(0.5 * FMath::Log2(Wide / (2.0 * Sp.CellCm)), 0.0, 1.0);
+				if (In > 0.0) { Patches += In * Amp * SlonkTerrain::Fbm(Q, 1, Finer, Gain); }
+				All += Amp; Left += Amp * Amp * (1.0 - In * In);
+				Q = Q * Finer + FVector(17.31, 9.17, 23.71);
+				Amp *= Gain; Wide /= Finer;
+			}
+			Patches /= All;
+			Soft = FMath::Sqrt(Soft * Soft + 0.31 * Left / (All * All));
+		}
+		return SmoothStep(-Soft, Soft, 0.8 * Patches + 0.35 * Sp.Lie + 0.22 * (FMath::Clamp(Sp.Wet, 0.0, 1.0) - 0.66));
 	}
 
 	/** How warm a spot is for what grows by the sea in the tropics, 0..1: whole where the snowline stands within a tenth of
@@ -303,7 +353,8 @@ namespace SlonkScatter
 	inline double TreeDensity(const FSpot& Sp, const FClimate& Clim, double Forest)
 	{
 		const double SnowLying = SmoothStep(0.2, 0.6, Sp.Ice);
-		double Stands = Forest * SmoothStep(0.3, 0.65, Sp.Wet) * (1.0 - SmoothStep(0.35, 0.75, Sp.Slope)) * (1.0 - 0.7 * Sp.Rocky) * 0.8;
+		// (Up a hillside to some 30 degrees thickly and none past 43, as woods climb where there is soil: the rock leaves them out.)
+		double Stands = Forest * SmoothStep(0.3, 0.65, Sp.Wet) * (1.0 - SmoothStep(0.5, 0.95, Sp.Slope)) * (1.0 - 0.7 * Sp.Rocky) * 0.8;
 		if (Sp.Held > 0.0 || Sp.Bank > 0.0)
 		{
 			const double Bank = FMath::Clamp(Sp.Bank, 0.0, 1.0);

@@ -3,6 +3,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "../PlanetTerrain.h"
+#include "../ScatterSpot.h"
 #include "../PlanetTerrainComponent.h"
 #include "../PlanetCities.h"
 #include "../TerrainScatter.h"
@@ -632,8 +633,9 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 	// was 0xf370e94b). And all eight the same day again, when each rock and plant came to carry an eleventh float, the
 	// longest edge of a chunk that carries it (SlonkScatter::CarriedEdge), for its fade in: with that float left out of the
 	// hash they built as before, at both spacings; at 0 the deep ones are now 0x3f4ff1df, 0x50a97840, 0xf9e7a5cc, 0x484fe704
-	// and 0x8ca78ccc.)
-	const uint32 GoldenChunks_[] = { 0xc695d4b5u, 0x6cc22305u, 0xd577c1dau, 0x9c142997u, 0x6edf3334u, 0x7716d697u, 0x110f8c25u, 0xecd235b3u };
+	// and 0x8ca78ccc. And the six with plants, 0 to 5, when the woods came to stand in patches of every size, by the rain and
+	// how the ground lies, 2026-12-22: they were 0xc695d4b5, 0x6cc22305, 0xd577c1da, 0x9c142997, 0x6edf3334 and 0x7716d697.)
+	const uint32 GoldenChunks_[] = { 0x23f50b0cu, 0xadc9d66au, 0xe4be5dd2u, 0x4d5f94e9u, 0xf0d6bf79u, 0x38620f02u, 0x110f8c25u, 0xecd235b3u };
 	const TArray<FGoldenChunk> Chunks = GoldenChunks();
 	TestEqual(TEXT("the golden chunks"), Chunks.Num(), (int32)UE_ARRAY_COUNT(GoldenChunks_));
 	for (int32 i = 0; i < Chunks.Num() && i < (int32)UE_ARRAY_COUNT(GoldenChunks_); ++i)
@@ -659,6 +661,54 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("the snowline is the old formula's, bit for bit"), Off, 0);
 	TestEqual(TEXT("the searches' coldness is the old latitude, bit for bit"), ColdOff, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainWoodsFarAndNearTest, "Slonk.Terrain.WoodsFarAndNear", SLONK_TEST_FLAGS)
+bool FSlonkTerrainWoodsFarAndNearTest::RunTest(const FString& Parameters)
+{
+	// Where the woods stand, as each level of chunks reads it (SlonkScatter::ForestAt, by how far apart its points are), over
+	// dry country and wet: the same share of the ground from any distance, no level far off the one finer (so none shows
+	// where it meets the next), and the finest levels the same to the bit as a spot read alone.
+	// (On worlds of three sizes: where its levels fall against the patches' widths goes by a world's size.)
+	constexpr int32 Num = 20000;
+	int32 Fine = 0;
+	for (const double Km : { 6371.0, 4700.0, 2900.0 })
+	for (const double Wet : { 0.3, 0.66, 0.95 })
+	{
+		const FPlanetTerrainParams P = EarthLike(Km);
+		TArray<double> Last;
+		double Near = 0.0, WorstShare = 0.0, WorstStep = 0.0;
+		FString Row;
+		for (int32 Depth = 20; Depth >= 3; --Depth)
+		{
+			FRandomStream R(77);
+			TArray<double> Now;
+			double Sum = 0.0, Step = 0.0;
+			for (int32 i = 0; i < Num; ++i)
+			{
+				SlonkScatter::FSpot Sp;
+				Sp.Up = R.GetUnitVector();
+				Sp.Wet = Wet;
+				const double Alone = Depth == 20 ? SlonkScatter::ForestAt(P, Sp) : 0.0;
+				Sp.CellCm = 0.5 * UE_DOUBLE_PI * P.RadiusCm / ((double)((int64)1 << Depth) * 64.0);
+				Now.Add(SlonkScatter::ForestAt(P, Sp));
+				Fine += Depth == 20 && Now.Last() != Alone ? 1 : 0;
+				Sum += Now.Last();
+				if (Last.Num() > 0) { Step += FMath::Square(Now.Last() - Last[i]); }
+			}
+			Sum /= Num; Step = FMath::Sqrt(Step / Num);
+			if (Depth == 20) { Near = Sum; }
+			WorstShare = FMath::Max(WorstShare, FMath::Abs(Sum - Near));
+			WorstStep = FMath::Max(WorstStep, Step);
+			if (Depth <= 13) { Row += FString::Printf(TEXT(" %d: %.3f (%.3f)"), Depth, Sum, Step); }
+			Last = MoveTemp(Now);
+		}
+		AddInfo(FString::Printf(TEXT("%.0f km, where it is wet by %.2f: woods on %.3f of the ground; by level (and how far off the finer one, rms):%s"), Km, Wet, Near, *Row));
+		TestTrue(TEXT("as much of the ground wooded from any distance, to 3 parts in 100"), WorstShare < 0.03);
+		TestTrue(TEXT("no level far off the one finer: 0.2 of a wood's whole cover at the most, rms"), WorstStep < 0.2);
+	}
+	TestEqual(TEXT("the finest chunks read what a spot alone does"), Fine, 0);
 	return true;
 }
 

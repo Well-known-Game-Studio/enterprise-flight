@@ -98,7 +98,7 @@ Still so:
 2. **Ranges and hills shaped by water** (built), in place of the ridged noise and its grooves. Near ground first.
 3. **The same from far off** (built, out to the 156 km chunks), with coarser tiles, so a range doesn't change shape as you come down to it.
 4. **Plains and lake shores** by the same method, in place of the egg-box and the comb teeth.
-5. **Colour from the land:** green valley floors, bare crests, belts by height, scree under steep ground.
+5. **Colour from the land:** green valley floors, bare crests, belts by height, scree under steep ground. (Built so far: woods in the valleys and hollows and thin on the ribs, and soil over a range's slopes as far as it rains. Belts and scree are to come.)
 6. **Rock up close:** cliffs, ledges and scree on steep ground.
 
 Each stage is its own pull request, judged by the hollows measure, by pictures, and by the existing river tests.

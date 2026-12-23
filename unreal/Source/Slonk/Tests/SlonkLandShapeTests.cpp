@@ -9,6 +9,8 @@
 #include "../PlanetTerrainComponent.h"
 #include "../LandValleys.h"
 #include "../PlanetTerrain.h"
+#include "../ScatterSpot.h"
+#include "../TerrainScatter.h"
 #include "../WorldGenome.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -234,6 +236,7 @@ bool FSlonkLandShapeTest::RunTest(const FString& Parameters)
 	New.Detail = MakeShared<FLandDetailTiles, ESPMode::ThreadSafe>(W, 64, FLandDetailTiles::EKind::Shaped);
 	// ---- towns are founded on the land they are built on: each on open ground lies on ground as level as their people ask. (Before
 	// anything here waits for tiles: it is for the towns to.) ----
+	TArray<FTownSite> HillTowns;
 	{
 		FCivilization Civ = SlonkCivs::Colonists();
 		Civ.CliffAffinity = 0.f; Civ.Density = 1.f; Civ.WetMin = 0.f;
@@ -254,13 +257,85 @@ bool FSlonkLandShapeTest::RunTest(const FString& Parameters)
 			TArray<FTownSite> Near, Wide;
 			SlonkCities::EnumerateTowns(New, Civ, D * P.RadiusCm, 6.0e5, Near, 40);
 			{ SlonkLand::FNoDetailTiles None; SlonkCities::EnumerateTowns(New, Civ, D * P.RadiusCm, 6.0e5, Wide, 40); }
-			for (const FTownSite& T : Near) { ++Sites; Steep += SlopeAt(T.Dir) > 0.2501 ? 1 : 0; }
+			for (const FTownSite& T : Near) { ++Sites; Steep += SlopeAt(T.Dir) > 0.2501 ? 1 : 0; if (!HillTowns.ContainsByPredicate([&](const FTownSite& O) { return O.Seed == T.Seed; })) { HillTowns.Add(T); } }
 			for (const FTownSite& T : Wide) { ++SitesWide; SteepWide += SlopeAt(T.Dir) > 0.2501 ? 1 : 0; }
 		}
 		AddInfo(FString::Printf(TEXT("towns in the hills: %d of %d on ground steeper than they take; judged without the fine tiles, as they were, %d of %d"), Steep, Sites, SteepWide, SitesWide));
 		TestTrue(TEXT("towns founded on the land as it is drawn"), Sites >= 10 && Steep == 0);
 	}
 	SlonkLand::FWaitForDetailTiles Wait;
+	// ---- and no canopy is painted on a town's own ground where no tree stands, however steep it is there: none of what the
+	// material's own clearing would leave of it (all, on steep ground), at the vertices or between them, but in its parks; on the
+	// chunks the trees are on, as the game has them, and on ones too coarse for any. Against the same with no towns ----
+	{
+		const double FaceEdge = SlonkScatter::FaceEdgeCm(New.RadiusCm);
+		FScatterSettings Sc;
+		Sc.Life = 1.f; Sc.bCities = true; Sc.MaxFarLevels = 3;
+		Sc.People = SlonkCivs::Colonists();
+		Sc.People.CliffAffinity = 0.f; Sc.People.Density = 1.f; Sc.People.WetMin = 0.f;
+		for (const double Edge : { 1.5e5, 9.0e5 })
+		{
+			const int32 Depth = FMath::RoundToInt32(FMath::Log2(FaceEdge / Edge));
+			const double CellCmHere = FaceEdge / (double)((int64)1 << Depth) / 64.0;
+			int32 SteepOwn = 0, WoodsWere = 0, Elsewhere = 0, TreesOn = 0, Looked = 0;
+			double Painted = 0.0, PaintedWere = 0.0;
+			for (int32 t = 0; t < HillTowns.Num() && Looked < 24; ++t)
+			{
+				const FTownSite& T = HillTowns[t];
+				int32 F = 0;
+				int64 X = 0, Y = 0;
+				if (T.bCliff || !UPlanetTerrainComponent::ChunkAt(T.Dir, Depth, F, X, Y)) { continue; }
+				++Looked;
+				TArray<FTransform> Xf[2][SlonkScatter::NumMeshes];
+				TArray<double> Drawn[2][SlonkScatter::NumMeshes];
+				TArray<float> Cover[2], Slope;
+				FScatterSettings None = Sc;
+				None.bCities = false;
+				UPlanetTerrainComponent::BuildChunkScatterForTest(New, Sc, F, Depth, X, Y, 64, Xf[0], Drawn[0], nullptr, &Cover[0], nullptr, nullptr, nullptr, nullptr, &Slope);
+				UPlanetTerrainComponent::BuildChunkScatterForTest(New, None, F, Depth, X, Y, 64, Xf[1], Drawn[1], nullptr, &Cover[1]);
+				if (Cover[0].Num() != 65 * 65 || Cover[1].Num() != 65 * 65 || Slope.Num() != 65 * 65) { continue; }
+				TArray<FTownSite> About;
+				SlonkCities::EnumerateTowns(New, Sc.People, T.LocalCm, 2.0e5 + 2.0 * Edge, About, 256);
+				auto Owned = [&](const FVector& D, double Past)
+				{
+					return About.ContainsByPredicate([&](const FTownSite& O) { return FVector::Dist(D * New.RadiusCm, O.LocalCm) < O.RadiusCm + 2500.0 + Past && SlonkCities::ParkAt(New, O, D) < 0.7f; });
+				};
+				const double Wd = 2.0 / (double)((int64)1 << Depth);
+				for (int32 k = 0; k < 65 * 65; ++k)
+				{
+					const FVector D = SlonkTerrain::CubeDir(F, -1.0 + Wd * (X + (k % 65) / 64.0), -1.0 + Wd * (Y + (k / 65) / 64.0));
+					Elsewhere += Cover[0][k] != Cover[1][k] && !Owned(D, 100.0) ? 1 : 0;
+					if (!Owned(D, -100.0)) { continue; }
+					SteepOwn += Slope[k] > 0.05f ? 1 : 0;
+					WoodsWere += Cover[1][k] * (1.0 - SlonkScatter::ClearedFor(Slope[k], 0.0)) > 0.1 ? 1 : 0;
+					// (What is left of the woods from here to the next vertex over and the next up, where that is the town's as well.)
+					for (int32 n = 0; n < 2; ++n)
+					{
+						if (n == 0 ? k % 65 == 64 : k / 65 == 64) { continue; }
+						const int32 q = k + (n == 0 ? 1 : 65);
+						if (!Owned(SlonkTerrain::CubeDir(F, -1.0 + Wd * (X + (q % 65) / 64.0), -1.0 + Wd * (Y + (q / 65) / 64.0)), -100.0)) { continue; }
+						for (int32 s = 0; s < 8; ++s)
+						{
+							const double Left = 1.0 - SlonkScatter::ClearedFor(FMath::Lerp((double)Slope[k], (double)Slope[q], s / 8.0), 0.0);
+							Painted = FMath::Max(Painted, FMath::Lerp((double)Cover[0][k], (double)Cover[0][q], s / 8.0) * Left);
+							PaintedWere = FMath::Max(PaintedWere, FMath::Lerp((double)Cover[1][k], (double)Cover[1][q], s / 8.0) * Left);
+						}
+					}
+				}
+				for (int32 K = 0; K < SlonkScatter::NumMeshes; ++K)
+				{
+					if (!SlonkScatter::IsPlant(K)) { continue; }
+					for (const FTransform& Tr : Xf[0][K]) { TreesOn += Owned(Tr.GetLocation().GetSafeNormal(), -100.0) ? 1 : 0; }
+				}
+			}
+			AddInfo(FString::Printf(TEXT("%d towns' own ground, on points %.0f m apart: %d of them steep, %d with woods but for the towns; the densest woods painted on it %.3f (%.3f with no towns); %d plants on it; %d points changed off it"),
+				Looked, CellCmHere / 100.0, SteepOwn, WoodsWere, Painted, PaintedWere, TreesOn, Elsewhere));
+			TestTrue(TEXT("towns' own steep ground to look at, that woods would stand on"), WoodsWere >= 50 && PaintedWere > 0.3);
+			TestEqual(TEXT("no canopy painted on it, where no tree stands"), Painted, 0.0);
+			TestEqual(TEXT("nor a plant on it"), TreesOn, 0);
+			TestEqual(TEXT("and the woods off it as they are with no towns"), Elsewhere, 0);
+		}
+	}
 	const double T0 = FPlatformTime::Seconds();
 	const TSharedPtr<const FLandValleys, ESPMode::ThreadSafe> Shared = MakeShared<FLandValleys, ESPMode::ThreadSafe>(W);
 	// ---- the same over a face's edge and by its corner, where the grid runs on past the face; and on land modelled in cells half
@@ -632,6 +707,74 @@ bool FSlonkLandShapeTest::RunTest(const FString& Parameters)
 		// (Beside a river on the wide chunks some decimetres off here and there: its valley fades with each chunk's own cells,
 		// FLandModel::WaterAt, as it did on the land before, which stood up to 11 m apart along these edges.)
 		TestTrue(TEXT("chunks side by side meet: over 1 cm apart at 1 corner in 100 at the most, and nowhere by half a metre"), Edges >= 1000 && Differ * 100 <= Edges && Most < 50.0);
+	}
+	// ---- the woods on it: thicker in its hollows than on its ribs, and neither everywhere nor nowhere ----
+	{
+		double Hollow = 0.0, Rib = 0.0, Woods = 0.0, HollowEven = 0.0, RibEven = 0.0, RockNear = 0.0, RockFar = 0.0;
+		// (Too coarse for the last of the grids, as the 312 km chunks read it.)
+		const FLandDetailTiles* Last = New.Detail.Get();
+		while (Last && Last->GetCoarser()) { Last = Last->GetCoarser(); }
+		const double FarCm = Last ? 1.2 * Last->NoneOverCm() : 1.0e6;
+		int32 NumHollow = 0, NumRib = 0, Num = 0;
+		for (int32 q = 0; q < 6; ++q)
+		{
+			const FVector Up = Places[q].D.GetSafeNormal();
+			const FVector E = FVector::CrossProduct(FMath::Abs(Up.Z) < 0.9 ? FVector(0, 0, 1) : FVector(1, 0, 0), Up).GetSafeNormal(), Nn = FVector::CrossProduct(Up, E);
+			struct FGot { bool bHad = false; double Lie = 0.0, Trees = 0.0, Even = 0.0, Near = 0.0, Far = 0.0; };
+			TArray<FGot> Got;
+			Got.SetNum(48 * 48);
+			ParallelFor(48 * 48, [&](int32 k)
+			{
+				const FVector D = (Up + (E * (k % 48 - 23.5) + Nn * (k / 48 - 23.5)) * (4.0e4 / New.RadiusCm)).GetSafeNormal();
+				const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(New, D, 2.0e4);
+				// (Below the trees' line, so the height is not what decides it.)
+				if (A.bWater || A.River > 0.08f || A.HeightCm > 0.35 * New.SnowlineCm) { return; }
+				double Reeds = 0.0;
+				FGot& G = Got[k];
+				G.bHad = true; G.Lie = A.Lie; G.Near = A.Rock; G.Far = SlonkTerrain::SampleStructure(New, D, FarCm).Rock;
+				SlonkScatter::PlantsOfSample(New, D, A, G.Trees, Reeds);
+				// (The same ground, were it to lie even: what its lie alone does.)
+				FPlanetTerrainSample Even = A;
+				Even.Lie = 0.f;
+				SlonkScatter::PlantsOfSample(New, D, Even, G.Even, Reeds);
+			});
+			for (const FGot& G : Got)
+			{
+				if (!G.bHad) { continue; }
+				++Num; Woods += G.Trees; RockNear += G.Near; RockFar += G.Far;
+				if (G.Lie > 0.35) { ++NumHollow; Hollow += G.Trees; HollowEven += G.Even; }
+				else if (G.Lie < -0.35) { ++NumRib; Rib += G.Trees; RibEven += G.Even; }
+			}
+		}
+		Hollow /= FMath::Max(NumHollow, 1); Rib /= FMath::Max(NumRib, 1); Woods /= FMath::Max(Num, 1);
+		HollowEven /= FMath::Max(NumHollow, 1); RibEven /= FMath::Max(NumRib, 1); RockNear /= FMath::Max(Num, 1); RockFar /= FMath::Max(Num, 1);
+		AddInfo(FString::Printf(TEXT("the woods in its hills: %.2f of the most trees a place can have over %d places, %.2f in its hollows (%d; %.2f were they to lie even) and %.2f on its ribs (%d; %.2f); its rock %.2f, and %.2f from too far off to read its shape"), Woods, Num, Hollow, NumHollow, HollowEven, Rib, NumRib, RibEven, RockNear, RockFar));
+		TestTrue(TEXT("the woods thicker in the hollows than on the ribs, by half as much again at the least"), NumHollow >= 200 && NumRib >= 200 && Hollow > 1.5 * Rib);
+		TestTrue(TEXT("by how it lies, not its rock alone: more in the hollows than on the same ground lying even, fewer on the ribs"), Hollow > 1.1 * HollowEven && Rib < 0.8 * RibEven);
+		TestTrue(TEXT("its soil the same from far off: its rock within a tenth of what it is near"), FMath::Abs(RockFar - RockNear) < 0.1);
+		TestTrue(TEXT("and neither everywhere nor nowhere"), Woods > 0.03 && Woods < 0.7);
+		// (And up to the water: on the land within a cell of a lake, where the grid's cells are part water, no barer than it is read
+		// from too far off to read them.)
+		double ShoreNear = 0.0, ShoreFar = 0.0;
+		int32 NumShore = 0;
+		for (int32 C = 0; C < NC && NumShore < 400; ++C)
+		{
+			if (New.Land->Lake[C] < 100.f) { continue; }
+			for (int32 k = 0; k < 24 * 24 && NumShore < 400; ++k)
+			{
+				const FVector Mid = DirOf(C), E = FVector::CrossProduct(FMath::Abs(Mid.Z) < 0.9 ? FVector(0, 0, 1) : FVector(1, 0, 0), Mid).GetSafeNormal(), Nn = FVector::CrossProduct(Mid, E);
+				const FVector D = (Mid + (E * (k % 24 - 11.5) + Nn * (k / 24 - 11.5)) * (6.0e4 / New.RadiusCm)).GetSafeNormal();
+				double Had = 0.0, Ground = 0.0;
+				New.Detail->HeightAt(D, 2.0e4, Had, Ground);
+				if (Had < 0.99 || Ground < 0.05 || Ground > 0.7) { continue; }
+				const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(New, D, 2.0e4);
+				if (A.bWater || A.Mountain < 0.15f || A.Wet < 0.5f || A.HeightCm < 2.0e3 || A.HeightCm > 0.35 * New.SnowlineCm) { continue; }
+				++NumShore; ShoreNear += A.Rock; ShoreFar += SlonkTerrain::SampleStructure(New, D, FarCm).Rock;
+			}
+		}
+		ShoreNear /= FMath::Max(NumShore, 1); ShoreFar /= FMath::Max(NumShore, 1);
+		AddInfo(FString::Printf(TEXT("by its lakes: %d places a cell from the water, their rock %.2f, and %.2f from far off"), NumShore, ShoreNear, ShoreFar));
+		TestTrue(TEXT("its soil down to its lakes: no rim of rock round them"), NumShore >= 40 && ShoreNear < ShoreFar + 0.1);
 	}
 	AddInfo(TEXT("across the steepest of those edges, every 10 m, m (now/before; w water, h held):") + WorstRow);
 	TestEqual(TEXT("every place has a height"), NotFinite, 0);

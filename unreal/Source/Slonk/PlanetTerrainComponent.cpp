@@ -479,13 +479,15 @@ void UPlanetTerrainComponent::SetScatterOptions(bool bEnabled, float Density, bo
 	const bool bSamePeople = Was.bInhabited == People.bInhabited && Was.Age == People.Age && Was.Organic == People.Organic && Was.CliffAffinity == People.CliffAffinity
 		&& Was.Density == People.Density && Was.WetMin == People.WetMin;
 	if (Scatter.bEnabled == bEnabled && FMath::IsNearlyEqual(Scatter.Density, Density) && Scatter.bCities == bCities && FMath::IsNearlyEqual(Scatter.Life, Life) && bSamePeople) { return; }
+	const bool bTownsMoved = Scatter.bCities != bCities || !bSamePeople;
 	Scatter.bEnabled = bEnabled;
 	Scatter.Density = Density;
 	Scatter.bCities = bCities;
 	Scatter.Life = Life;
 	Scatter.People = People;
 	ApplyScatterToMaterial();
-	if (bConfigured) { RebuildScatterChunks(Scatter.MaxFarLevels); }
+	// (The towns' own ground is kept clear of the forest's colour on chunks coarser than any that carries a tree.)
+	if (bConfigured) { RebuildScatterChunks(Scatter.MaxFarLevels, bTownsMoved ? SlonkScatter::TownGroundMaxEdgeCm : 0.0); }
 }
 
 void UPlanetTerrainComponent::ApplyScatterToMaterial()
@@ -524,14 +526,14 @@ void UPlanetTerrainComponent::SetScatterFarLevels(int32 Levels)
 	if (bConfigured) { RebuildScatterChunks(Was); }
 }
 
-void UPlanetTerrainComponent::RebuildScatterChunks(int32 FarLevelsBefore)
+void UPlanetTerrainComponent::RebuildScatterChunks(int32 FarLevelsBefore, double AtLeastCm)
 {
 	// Only the chunks that carried scatter or will: at no more than the far levels in use before or after (the largest
 	// edge carrying any only grows with them), the coarser ones carry none; the motes' too, whose far level follows the
-	// same setting.
+	// same setting; and up to AtLeastCm, whatever they carry.
 	FScatterSettings Wider = BuildScatterSettings();
 	Wider.MaxFarLevels = FMath::Max(FarLevelsBefore, Scatter.MaxFarLevels);
-	RebuildChunksUpTo(FMath::Max(SlonkScatter::MaxChunkEdgeCm(Wider, SlonkScatter::FaceEdgeCm(Params.RadiusCm)), SlonkScatter::MoteMaxChunkEdgeCm(Wider, MoteBuildSettings())));
+	RebuildChunksUpTo(FMath::Max3(SlonkScatter::MaxChunkEdgeCm(Wider, SlonkScatter::FaceEdgeCm(Params.RadiusCm)), SlonkScatter::MoteMaxChunkEdgeCm(Wider, MoteBuildSettings()), AtLeastCm));
 }
 
 void UPlanetTerrainComponent::RebuildChunksUpTo(double MaxEdge)
@@ -1911,7 +1913,7 @@ bool UPlanetTerrainComponent::ChunkAt(const FVector& Dir, int32 Depth, int32& Ou
 
 void UPlanetTerrainComponent::BuildChunkScatterForTest(const FPlanetTerrainParams& P, const FScatterSettings& S, int32 Face, int32 Depth, int64 X, int64 Y, int32 Steps,
 	TArray<FTransform> (&OutPlanetLocal)[SlonkScatter::NumMeshes], TArray<double> (&OutDrawnHeightCm)[SlonkScatter::NumMeshes], FVector* OutOrigin, TArray<float>* OutTreeCover,
-	TArray<float>* OutMark, double* OutSkirtCm, TArray<float> (*OutCustom)[SlonkScatter::NumMeshes], double* OutBuiltEdgeCm)
+	TArray<float>* OutMark, double* OutSkirtCm, TArray<float> (*OutCustom)[SlonkScatter::NumMeshes], double* OutBuiltEdgeCm, TArray<float>* OutSlope)
 {
 	FBuildResult R;
 	BuildChunk(P, S, SlonkScatter::FMoteSettings(), Face, Depth, X, Y, Steps, R);
@@ -1929,6 +1931,12 @@ void UPlanetTerrainComponent::BuildChunkScatterForTest(const FPlanetTerrainParam
 		// How far the skirt hangs: the first of its vertices (they follow the grid's) under the grid's first.
 		const int32 GridVerts = (R.Steps + 1) * (R.Steps + 1);
 		*OutSkirtCm = R.Mesh->IsVertex(GridVerts) ? FVector::Dist(R.Mesh->GetVertex(0), R.Mesh->GetVertex(GridVerts)) : 0.0;
+	}
+	if (OutSlope && R.Mesh)
+	{
+		const FDynamicMeshUVOverlay* UV0 = R.Mesh->Attributes()->GetUVLayer(0);
+		const int32 GridVerts = (R.Steps + 1) * (R.Steps + 1);
+		for (int32 i = 0; i < GridVerts && UV0->IsElement(i); ++i) { OutSlope->Add(UV0->GetElement(i).Y); }
 	}
 	if (OutTreeCover && R.Mesh)
 	{
@@ -2721,6 +2729,12 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 		if (K == TEXT("badlands")) { return S.bWater ? -1e9 : S.Badland * 10.0 + Temperate + Near * 0.5; }
 		// Green: the wettest level lowland, where a living world grows its meadows and forests (TerrainScatter.h).
 		if (K == TEXT("green")) { return S.bWater ? -1e9 : S.Wet * 6.0 - S.Slope * 4.0 - S.Rock * 2.0 - S.Ice * 6.0 - S.HeightCm / FMath::Max(Params.ReliefCm, 1.0) * 6.0 - SlonkTerrain::ClimateColdness(Params, D) * 2.0 + Near * 2.0; }
+		// Hills: a range with rain enough for woods, under its treeline, where they follow its valleys.
+		if (K == TEXT("hills"))
+		{
+			const double Line = FMath::Max(SlonkTerrain::SnowlineCm(Params, D, Params.SnowlineCm > 0.0 ? Params.SnowlineCm : FMath::Max(Params.ReliefCm, 1.0)), 1.0);
+			return S.bWater ? -1e9 : 8.0 * FMath::Min((double)S.Mountain, 0.35) + 5.0 * FMath::Min((double)S.Wet, 0.75) - 6.0 * S.Ice - 8.0 * FMath::Max(S.HeightCm / Line - 0.45, 0.0) - 8.0 * FMath::Max(1.0 - S.HeightCm / 8.0e4, 0.0) + Near * 1.0;
+		}
 		// Forest: where the trees stand thickest, on level ground; and a strange world's giants' groves.
 		if (K == TEXT("forest")) { return S.bWater ? -1e9 : SlonkScatter::HabitatAt(Params, D).Forest * 10.0 - S.Slope * 2.0 + Near * 2.0; }
 		if (K == TEXT("giants")) { return S.bWater ? -1e9 : SlonkScatter::GiantDensityAt(Params, D) * 20.0 + Near * 2.0; }
@@ -3075,7 +3089,7 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 			if (bOnGrid) { return Smp[(jj + Margin) * W + (ii + Margin)].HeightCm; }
 			const uint64 Key = ((uint64)(uint32)FMath::RoundToInt32(i * 16.0) << 32) | (uint64)(uint32)FMath::RoundToInt32(j * 16.0);
 			if (const double* Known = OffGrid.Find(Key)) { return *Known; }
-			return OffGrid.Add(Key, SlonkTerrain::SampleStructure(P, Dir(i, j), MinWavelength).HeightCm);
+			return OffGrid.Add(Key, SlonkTerrain::SampleStructureHeightCm(P, Dir(i, j), MinWavelength));
 		};
 		auto LatticeSlope = [&](int32 a, int32 b, double& Gx, double& Gy)
 		{
@@ -3153,7 +3167,7 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 	TArray<float> Cover, Reeds;
 	{
 		SLONK_CHUNK_STAGE(Cover);
-		SlonkScatter::TreeCover(P, Grid, Cover, &Reeds);
+		SlonkScatter::TreeCover(P, Grid, Cover, &Reeds, P.bBareSphere ? nullptr : &Sc, &KeepOut);
 	}
 	// The grid's heights go back with the mesh: ground queries read the drawn surface from them.
 	Out.Steps = Steps;
