@@ -3281,6 +3281,7 @@ bool FSlonkFaunaHerdNoSlideTest::RunTest(const FString& Parameters)
 	Fine.P = W.P;
 	Fine.Depth = 16;
 	auto FineAt = [&Fine](const FVector& Dir) { return Fine.At(Dir); };
+	int32 GrazedThrough = 0;
 	for (int32 HerdIndex = 0; HerdIndex < Herds.Num(); ++HerdIndex)
 	{
 		const SlonkFauna::FFaunaGroup& G = Herds[HerdIndex];
@@ -3409,6 +3410,24 @@ bool FSlonkFaunaHerdNoSlideTest::RunTest(const FString& Parameters)
 		// flees across the way its path will go, not along it, or its walk back would cancel its path's walk as that comes on.
 		const FHerdRun HomeInTime = Frightened(C0 + FMath::Fmod(G.WalkA - 3.0 - D.FrightSec + 4.0 * G.CycleSec, G.CycleSec), WholeFright, { { 0.0, UE_DOUBLE_PI } }, HomeStartles);
 		TestTrue(TEXT("startled in time to be home about its walk"), HomeStartles == 3);
+		// (Which way it flees then, where it grazes all of its kind's fright and its walk sets off within its own: a sixth of a
+		// turn off its path's way at the least, either way along it.)
+		{
+			const double T0 = C0 + FMath::Fmod(G.WalkA - 3.0 - D.FrightSec + 4.0 * G.CycleSec, G.CycleSec);
+			bool bGrazes = true;
+			for (double At = 0.0; At <= D.FrightSec; At += 1.0) { bGrazes &= SlonkFauna::HerdSpeedCmS(G, T0 + At) <= 0.0; }
+			if (bGrazes)
+			{
+				SlonkFauna::FHerdState S;
+				SlonkFauna::FPanic P;
+				SlonkFauna::StartHerd(S, G, T0);
+				SlonkFauna::StepHerd(S, G, R, T0, 0.0, FVector::ZeroVector, false, false, true, FineAt, 0.0, nullptr);
+				const bool bStartled = SlonkFauna::StartleHerd(P, S, G, D, R, CraftBy(S, UE_DOUBLE_PI), T0);
+				const double Along = FMath::Abs(FVector::DotProduct(P.Dir.GetSafeNormal(), SlonkFauna::PathAt(G, R, T0).Ahead.GetSafeNormal()));
+				++GrazedThrough;
+				TestTrue(TEXT("a walk to set off before it is home, it flees across its path"), bStartled && P.LiveSec > D.FrightSec + 20.0 && Along < 0.52);
+			}
+		}
 		// Whenever a fright would have it home, it is home clear of its walk's beginning and its end.
 		int32 HomeNear = 0;
 		double MostLater = 0.0;
@@ -3602,6 +3621,7 @@ bool FSlonkFaunaHerdNoSlideTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("no walker's yaw jumps between two frames"), Run->WorstYawStep < 0.3);
 		}
 	}
+	TestTrue(TEXT("a herd whose walk sets off just after its kind's fright, and none before"), GrazedThrough >= 1);
 	TestTrue(TEXT("five herds or more to follow"), Herds.Num() >= 5);
 	return true;
 }

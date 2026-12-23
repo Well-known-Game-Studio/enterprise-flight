@@ -597,8 +597,8 @@ settled *= max(keptT, keptC * step(0.35, region));
 // The points of the 27 cells round the pixel's nearest corner, as the search above takes them: all within a cell are
 // among them. SlonkCities::ClearingAt mirrors this: the scatter thins its trees by it, so the ground and the trees part
 // at the same edge, and it is the pixel's own, the same from any height (but on slopes, below, which are the chunk's)
-// out to 50 km from the view, far past any tree that is drawn: from there to 200 km each gives way to the share of the
-// ground its people's country has cleared, or from orbit a continent was all pale spots. Only where the scatter clears its trees for
+// out to 50 km from the view, about as far as any tree is drawn: from there to 200 km each gives way to the share of the
+// ground its people have cleared, or from orbit a continent was all pale spots. Only where the scatter clears its trees for
 // settlements (Clearings, its own flag), and only over any forest: the clearing scales the forest alone.
 // The forest's density at the vertex (UV3.y, the chance of a tree in its lattice cell) by the world's life and the
 // density setting (TreeLife, as the scatter takes them), capped as the scatter caps it.
@@ -651,7 +651,9 @@ if (lit > 0.0 && Clearings > 0.5 && treeD > 0.0 && farOff < 1.0)
 // Only ground a town could be founded on is cleared (SlonkCities founds none on a slope over 1 in 4, 0.03 as drawn, nor
 // over 2 km up): a point's clearing cannot tell what its middle is like, so steep slopes and high ground keep their woods.
 // SlonkScatter::ClearedFor mirrors this.
-clearing = lerp(clearing, 0.35 * region * SettleDensity * lit * step(0.5, Clearings), farOff);
+// (The share cleared over a whole world on the mean: 0.45 where every point is lived at. Not by how settled each region
+// is: those are cells with straight edges, and drew paving stones from orbit.)
+clearing = lerp(clearing, (1.0 - exp(-0.6 * SettleDensity)) * lit * step(0.5, Clearings), farOff);
 clearing *= (1.0 - smoothstep(0.03, 0.07, slope)) * (1.0 - smoothstep(200000.0, 240000.0, hCm));
 // Forest: the share of the ground the trees' crowns cover there (from treeD, the density that places the trees:
 // a crown covers about 1.7 of its lattice cell, the crowns overlapping at random), painted the canopy's colour: the trees' own tint (the wet ground's colour browned toward

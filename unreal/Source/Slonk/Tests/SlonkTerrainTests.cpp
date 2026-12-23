@@ -670,11 +670,13 @@ bool FSlonkTerrainWoodsFarAndNearTest::RunTest(const FString& Parameters)
 	// Where the woods stand, as each level of chunks reads it (SlonkScatter::ForestAt, by how far apart its points are), over
 	// dry country and wet: the same share of the ground from any distance, no level far off the one finer (so none shows
 	// where it meets the next), and the finest levels the same to the bit as a spot read alone.
-	const FPlanetTerrainParams P = EarthLike(6371.0);
+	// (On worlds of three sizes: where its levels fall against the patches' widths goes by a world's size.)
 	constexpr int32 Num = 20000;
 	int32 Fine = 0;
+	for (const double Km : { 6371.0, 4700.0, 2900.0 })
 	for (const double Wet : { 0.3, 0.66, 0.95 })
 	{
+		const FPlanetTerrainParams P = EarthLike(Km);
 		TArray<double> Last;
 		double Near = 0.0, WorstShare = 0.0, WorstStep = 0.0;
 		FString Row;
@@ -702,7 +704,7 @@ bool FSlonkTerrainWoodsFarAndNearTest::RunTest(const FString& Parameters)
 			if (Depth <= 13) { Row += FString::Printf(TEXT(" %d: %.3f (%.3f)"), Depth, Sum, Step); }
 			Last = MoveTemp(Now);
 		}
-		AddInfo(FString::Printf(TEXT("where it is wet by %.2f, woods on %.3f of the ground; by level (and how far off the finer one, rms):%s"), Wet, Near, *Row));
+		AddInfo(FString::Printf(TEXT("%.0f km, where it is wet by %.2f: woods on %.3f of the ground; by level (and how far off the finer one, rms):%s"), Km, Wet, Near, *Row));
 		TestTrue(TEXT("as much of the ground wooded from any distance, to 3 parts in 100"), WorstShare < 0.03);
 		TestTrue(TEXT("no level far off the one finer: 0.2 of a wood's whole cover at the most, rms"), WorstStep < 0.2);
 	}

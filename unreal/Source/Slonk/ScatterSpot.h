@@ -290,7 +290,7 @@ namespace SlonkScatter
 	 *  with clearings and dry land open with woods in it; and by how it lies: down in the hollows and the valleys, where the
 	 *  water gathers, and off the ribs and the ridges. (By one noise of 1.2 km alone it was the same blots, of one size, over
 	 *  hill and valley and from one end of the world to the other.) A patch comes in as the points it is read
-	 *  between come to lie closer than half its width, whole at a fifth of it (none at all, on the widest chunks): read finer, a
+	 *  between come to lie closer than half its width, whole at an eighth of it, evenly by the doubling (so half of it at a level of chunks, on a world of any size) (none at all, on the widest chunks): read finer, a
 	 *  far country was speckled with them, and come in at once they began along a line, where one level of chunks meets the
 	 *  next. What is left out blurs the edges by as much as it moved them, so woods seen from far off are the same woods, out
 	 *  of focus. */
@@ -300,7 +300,7 @@ namespace SlonkScatter
 		constexpr int32 Most = 6;
 		const FVector At = Sp.Up * (P.RadiusCm / WidestCm) + P.Seed * 3.7;
 		double Patches = 0.0, Soft = 0.09;
-		if (Sp.CellCm * 5.0 * FMath::Pow(Finer, Most - 1.0) <= WidestCm) { Patches = SlonkTerrain::Fbm(At, Most, Finer, Gain); }
+		if (Sp.CellCm * 8.0 * FMath::Pow(Finer, Most - 1.0) <= WidestCm) { Patches = SlonkTerrain::Fbm(At, Most, Finer, Gain); }
 		else
 		{
 			// (As Fbm sums them, an octave at a time, each with the share it has of all of them. The edge's blur goes by the spread
@@ -310,7 +310,7 @@ namespace SlonkScatter
 			FVector Q = At;
 			for (int32 i = 0; i < Most; ++i)
 			{
-				const double In = SmoothStep(2.0, 5.0, Wide / Sp.CellCm);
+				const double In = FMath::Clamp(0.5 * FMath::Log2(Wide / (2.0 * Sp.CellCm)), 0.0, 1.0);
 				if (In > 0.0) { Patches += In * Amp * SlonkTerrain::Fbm(Q, 1, Finer, Gain); }
 				All += Amp; Left += Amp * Amp * (1.0 - In * In);
 				Q = Q * Finer + FVector(17.31, 9.17, 23.71);
