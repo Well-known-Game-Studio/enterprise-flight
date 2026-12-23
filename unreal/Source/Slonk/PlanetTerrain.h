@@ -229,6 +229,9 @@ struct FPlanetTerrainSample
 	/** 0..about 0.7: how much of the land here is a mountain range's (the range's mask by its ridges, as the structure drew
 	 *  them; 0 off the ranges). */
 	float Mountain = 0.f;
+	/** How it lies in the land about it, where that is shaped by its water (LandShape.h): -1 high on a rib or a ridge, 1 low in a
+	 *  hollow or a valley, 0 on a plain or an even hillside, and everywhere else. The woods go by it (SlonkScatter::ForestAt). */
+	float Lie = 0.f;
 	/** The range's slope across the ground there (cm over cm, uphill; planet-local), as its gullies are steered by: worked
 	 *  out with it, where the ranges are worn (FMountainTune); zero elsewhere. */
 	FVector3f MountainSlope = FVector3f::ZeroVector;

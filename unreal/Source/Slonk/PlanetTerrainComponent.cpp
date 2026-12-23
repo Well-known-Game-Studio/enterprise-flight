@@ -2721,6 +2721,12 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 		if (K == TEXT("badlands")) { return S.bWater ? -1e9 : S.Badland * 10.0 + Temperate + Near * 0.5; }
 		// Green: the wettest level lowland, where a living world grows its meadows and forests (TerrainScatter.h).
 		if (K == TEXT("green")) { return S.bWater ? -1e9 : S.Wet * 6.0 - S.Slope * 4.0 - S.Rock * 2.0 - S.Ice * 6.0 - S.HeightCm / FMath::Max(Params.ReliefCm, 1.0) * 6.0 - SlonkTerrain::ClimateColdness(Params, D) * 2.0 + Near * 2.0; }
+		// Hills: a range with rain enough for woods, under its treeline, where they follow its valleys.
+		if (K == TEXT("hills"))
+		{
+			const double Line = FMath::Max(SlonkTerrain::SnowlineCm(Params, D, Params.SnowlineCm > 0.0 ? Params.SnowlineCm : FMath::Max(Params.ReliefCm, 1.0)), 1.0);
+			return S.bWater ? -1e9 : 8.0 * FMath::Min((double)S.Mountain, 0.35) + 5.0 * FMath::Min((double)S.Wet, 0.75) - 6.0 * S.Ice - 8.0 * FMath::Max(S.HeightCm / Line - 0.45, 0.0) - 8.0 * FMath::Max(1.0 - S.HeightCm / 8.0e4, 0.0) + Near * 1.0;
+		}
 		// Forest: where the trees stand thickest, on level ground; and a strange world's giants' groves.
 		if (K == TEXT("forest")) { return S.bWater ? -1e9 : SlonkScatter::HabitatAt(Params, D).Forest * 10.0 - S.Slope * 2.0 + Near * 2.0; }
 		if (K == TEXT("giants")) { return S.bWater ? -1e9 : SlonkScatter::GiantDensityAt(Params, D) * 20.0 + Near * 2.0; }

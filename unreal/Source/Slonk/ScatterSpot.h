@@ -52,6 +52,9 @@ namespace SlonkScatter
 		/** By the land model's water (FPlanetTerrainSample): the band of woods along a river's banks, where reeds stand, and
 		 *  how much the land model holds the ground as its water left it (a floodplain, a lake's shore). */
 		double Bank = 0, Marsh = 0, Held = 0;
+		/** How it lies in the land about it (FPlanetTerrainSample::Lie), and how far apart the points it is read between are, cm
+		 *  (0: a place read by itself). */
+		double Lie = 0, CellCm = 0;
 		/** By the land model's coasts: how sheltered from the sea's waves, and how salt the water beside it is
 		 *  (FPlanetTerrainSample::Sheltered, Brackish); and how much of it is a beach's sand (BeachShare: set by the callers
 		 *  that know the drawn ground's slope, 0 else). */
@@ -120,6 +123,8 @@ namespace SlonkScatter
 			S.Bank = Bi(SA.Bank, SB.Bank, SC.Bank, SD.Bank);
 			S.Marsh = Bi(SA.Marsh, SB.Marsh, SC.Marsh, SD.Marsh);
 			S.Held = Bi(SA.Held, SB.Held, SC.Held, SD.Held);
+			S.Lie = Bi(SA.Lie, SB.Lie, SC.Lie, SD.Lie);
+			S.CellCm = G.EdgeCm / G.Steps;
 			S.Sheltered = Bi(SA.Sheltered, SB.Sheltered, SC.Sheltered, SD.Sheltered);
 			S.Brackish = Bi(SA.Brackish, SB.Brackish, SC.Brackish, SD.Brackish);
 			S.Stratum = FMath::Max(FMath::Max(SA.Stratum, SB.Stratum), FMath::Max(SC.Stratum, SD.Stratum));
@@ -267,10 +272,20 @@ namespace SlonkScatter
 		return C;
 	}
 
-	/** Stands of forest with clearings between them, at the kilometre scale. */
+	/** How much of the ground woods stand on, 0..1, before what the ground itself allows (TreeDensity): in patches of every size
+	 *  from some nine kilometres down to two hundred metres, wider and closer the wetter the country, so that wet land is wood
+	 *  with clearings and dry land open with woods in it; and by how it lies: down in the hollows and the valleys, where the
+	 *  water gathers, and off the ribs and the ridges. (By one noise of 1.2 km alone it was the same blots, of one size, over
+	 *  hill and valley and from one end of the world to the other.) No patch finer than twice as wide as the points it is read
+	 *  between, whose edges soften by as much as is left out: read finer, a far country was speckled with them. */
 	inline double ForestAt(const FPlanetTerrainParams& P, const FSpot& Sp)
 	{
-		return SmoothStep(-0.15, 0.25, SlonkTerrain::Fbm(Sp.Up * (P.RadiusCm / 120000.0) + P.Seed * 3.7, 3));
+		constexpr double WidestCm = 9.0e5, Finer = 2.1;
+		constexpr int32 Most = 6;
+		const int32 Octaves = Sp.CellCm <= 0.0 ? Most : FMath::Clamp(FMath::FloorToInt32(FMath::Loge(WidestCm / (2.0 * Sp.CellCm)) / FMath::Loge(Finer)) + 1, 1, Most);
+		const double Patches = SlonkTerrain::Fbm(Sp.Up * (P.RadiusCm / WidestCm) + P.Seed * 3.7, Octaves, Finer, 0.62);
+		const double Soft = 0.09 + 0.03 * (Most - Octaves);
+		return SmoothStep(-Soft, Soft, 0.8 * Patches + 0.35 * Sp.Lie + 0.35 * (FMath::Clamp(Sp.Wet, 0.0, 1.0) - 0.62));
 	}
 
 	/** How warm a spot is for what grows by the sea in the tropics, 0..1: whole where the snowline stands within a tenth of
@@ -303,7 +318,8 @@ namespace SlonkScatter
 	inline double TreeDensity(const FSpot& Sp, const FClimate& Clim, double Forest)
 	{
 		const double SnowLying = SmoothStep(0.2, 0.6, Sp.Ice);
-		double Stands = Forest * SmoothStep(0.3, 0.65, Sp.Wet) * (1.0 - SmoothStep(0.35, 0.75, Sp.Slope)) * (1.0 - 0.7 * Sp.Rocky) * 0.8;
+		// (Up a hillside to some 30 degrees thickly and none past 43, as woods climb where there is soil: the rock leaves them out.)
+		double Stands = Forest * SmoothStep(0.3, 0.65, Sp.Wet) * (1.0 - SmoothStep(0.5, 0.95, Sp.Slope)) * (1.0 - 0.7 * Sp.Rocky) * 0.8;
 		if (Sp.Held > 0.0 || Sp.Bank > 0.0)
 		{
 			const double Bank = FMath::Clamp(Sp.Bank, 0.0, 1.0);

@@ -327,7 +327,7 @@ namespace
 		Sp.Slope = T.Slope; Sp.Rock = T.Rock; Sp.Wet = T.Wet; Sp.Ice = T.Ice; Sp.Canyon = T.Canyon; Sp.Wall = T.Wall;
 		Sp.Crater = T.Crater; Sp.Table = T.Table; Sp.River = T.River; Sp.HeightCm = T.HeightCm; Sp.Stratum = T.Stratum;
 		Sp.Geo = T.Geo;
-		Sp.Salt = T.Salt; Sp.Bank = T.Bank; Sp.Marsh = T.Marsh; Sp.Held = T.Held; Sp.Sheltered = T.Sheltered; Sp.Brackish = T.Brackish;
+		Sp.Salt = T.Salt; Sp.Bank = T.Bank; Sp.Marsh = T.Marsh; Sp.Held = T.Held; Sp.Lie = T.Lie; Sp.Sheltered = T.Sheltered; Sp.Brackish = T.Brackish;
 		// (The beach from the structure's slope, as the drawn ground's would be: one less the cosine of its angle.)
 		Sp.Beach = SlonkScatter::BeachShare(T.HeightCm, 1.0 - 1.0 / FMath::Sqrt(1.0 + (double)T.Slope * (double)T.Slope), T.Rock, T.Sheltered);
 		Sp.Up = Up; Sp.Nt = Up; Sp.Pt = Up * (P.RadiusCm + T.HeightCm);
