@@ -79,7 +79,7 @@ FLandValleys::FNode FLandValleys::Make(int32 C, bool& bOutDown) const
 	// at the level of the ground about, the ones running into it came out on the shore hundreds of metres over the water.)
 	if (Nd.bByWater)
 	{
-		const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(World, Nd.Dir, 2.0e4);
+		const FPlanetTerrainSample S = SlonkTerrain::SampleStructureGround(World, Nd.Dir, 2.0e4);
 		if (SlonkLand::IsHeldGround(S))
 		{
 			Nd.Kind = S.HeightCm <= 0.0 ? EKind::Sea : EKind::Lake;
@@ -189,6 +189,20 @@ double FLandValleys::FCourse::LevelCm(double T) const
 
 FLandValleys::FCourse FLandValleys::CourseOf(int32 C) const
 {
+	{
+		FReadScopeLock Rd(CourseLock);
+		if (const FCourse* Cr = Courses.Find(C)) { return *Cr; }
+	}
+	const FCourse Cr = MakeCourse(C);
+	FWriteScopeLock Wr(CourseLock);
+	// (Some 200 B each, the same made again: all let go together where a long flight has gone past so many.)
+	if (Courses.Num() >= 100000) { Courses.Reset(); }
+	Courses.Add(C, Cr);
+	return Cr;
+}
+
+FLandValleys::FCourse FLandValleys::MakeCourse(int32 C) const
+{
 	FCourse Cr;
 	const FNode A = NodeOf(C);
 	if (A.Kind != EKind::Valley) { return Cr; }
@@ -210,7 +224,7 @@ FLandValleys::FCourse FLandValleys::CourseOf(int32 C) const
 	{
 		auto MeetsAt = [&](double T, double& OutLevel)
 		{
-			const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(World, Cr.At(T), 2.0e4);
+			const FPlanetTerrainSample S = SlonkTerrain::SampleStructureGround(World, Cr.At(T), 2.0e4);
 			if (!SlonkLand::IsHeldGround(S)) { return false; }
 			OutLevel = SlonkLand::HeldLevelCm(S);
 			return true;

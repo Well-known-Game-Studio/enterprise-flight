@@ -1457,6 +1457,7 @@ namespace SlonkTerrain
 			Out.River = FMath::Max(Out.River, LandWater.River);
 		}
 		else if (!Out.bWater) { Out.ShoreCm = LandWater.ShoreCm; }
+		Out.Table = (float)FMath::Clamp(Tableland, 0.0, 1.0);
 		if (bGroundOnly) { return Out; }
 		Out.RiverS = LandWater.RiverS;
 		Out.RiverStem = LandWater.RiverStem;
@@ -1602,7 +1603,6 @@ namespace SlonkTerrain
 		Out.Laid = (float)Laid;
 		Out.Wall = (float)(FMath::Clamp(Wall, 0.0, 1.0) * (1.0 - Laid));
 		Out.CutCm = (float)(Cut * P.ReliefCm);
-		Out.Table = (float)FMath::Clamp(Tableland, 0.0, 1.0);
 		Out.Crater = (float)FMath::Clamp(CraterShade, 0.0, 1.0);
 		Out.Linea = (float)FMath::Clamp(Linea * P.Lineae, 0.0, 1.0);
 		// Badlands where the soft beds are bared and too dry for anything to hold them, in patches; the refinement

@@ -37,6 +37,53 @@ namespace
 	struct FShapeQ { double V; int32 K; };
 	struct FShapeLess { FORCEINLINE bool operator()(const FShapeQ& A, const FShapeQ& B) const { return A.V < B.V || (A.V == B.V && A.K < B.K); } };
 	struct FShapeMore { FORCEINLINE bool operator()(const FShapeQ& A, const FShapeQ& B) const { return A.V > B.V || (A.V == B.V && A.K < B.K); } };
+	/** The first of what is in it by TLess, each time: four to a branch, half as deep as a heap of two and quicker by as much.
+	 *  No two entries are alike to TLess, so they come out in one order whatever the heap's shape. */
+	template <typename TLess>
+	struct TShapeHeap
+	{
+		TArray<FShapeQ> A;
+		FORCEINLINE int32 Num() const { return A.Num(); }
+		void Reset() { A.Reset(); }
+		void Reserve(int32 N) { A.Reserve(N); }
+		void Add(const FShapeQ& Q) { A.Add(Q); }
+		void Heapify() { if (A.Num() > 1) { for (int32 i = (A.Num() - 2) / 4; i >= 0; --i) { Down(i, A[i]); } } }
+		void Push(const FShapeQ& Q)
+		{
+			int32 i = A.AddUninitialized();
+			FShapeQ* D = A.GetData();
+			while (i > 0)
+			{
+				const int32 Up = (i - 1) >> 2;
+				if (!TLess()(Q, D[Up])) { break; }
+				D[i] = D[Up]; i = Up;
+			}
+			D[i] = Q;
+		}
+		FShapeQ Pop()
+		{
+			const FShapeQ First = A[0], Last = A.Last();
+			A.SetNumUninitialized(A.Num() - 1, EAllowShrinking::No);
+			if (A.Num() > 0) { Down(0, Last); }
+			return First;
+		}
+	private:
+		void Down(int32 i, const FShapeQ Q)
+		{
+			FShapeQ* D = A.GetData();
+			const int32 N = A.Num();
+			for (;;)
+			{
+				const int32 C = 4 * i + 1;
+				if (C >= N) { break; }
+				int32 B = C;
+				for (int32 c = C + 1; c < FMath::Min(C + 4, N); ++c) { if (TLess()(D[c], D[B])) { B = c; } }
+				if (!TLess()(D[B], Q)) { break; }
+				D[i] = D[B]; i = B;
+			}
+			D[i] = Q;
+		}
+	};
 
 	/** A rectangle's values smoothed as by a bell of so many cells: three box passes each way, its edges held on past it. In
 	 *  whole sixteenths of a centimetre, so each comes to the same whatever rectangle about it it is worked out in (as far in
@@ -44,24 +91,41 @@ namespace
 	void ShapeBlur(TArray<double>& A, int32 W, int32 H, double Sigma)
 	{
 		const int32 R = FMath::Max(1, FMath::RoundToInt32(Sigma)), D = 2 * R + 1;
+		// (Divided as doubles and cut to whole: exact, where the sums stay under 2^53, and they are under 2^40.)
+		const double Square = (double)D * D;
 		TArray<int64> V, T;
 		V.SetNumUninitialized(A.Num()); T.SetNumUninitialized(A.Num());
+		constexpr int32 Strip = 64;
+		auto Strips = [](int32 Num, TFunctionRef<void(int32, int32)> Do)
+		{
+			ParallelFor(TEXT("LandBlur"), FMath::DivideAndRoundUp(Num, Strip), 1, [&](int32 b) { Do(b * Strip, FMath::Min((b + 1) * Strip, Num)); }, EParallelForFlags::BackgroundPriority);
+		};
 		for (int32 k = 0; k < A.Num(); ++k) { V[k] = FMath::RoundToInt64(A[k] * 16.0); }
 		for (int32 p = 0; p < 3; ++p)
 		{
-			for (int32 j = 0; j < H; ++j)
+			Strips(H, [&](int32 J0, int32 J1)
 			{
-				const int64* S = &V[j * W];
-				int64 Sum = 0;
-				for (int32 i = -R; i <= R; ++i) { Sum += S[FMath::Clamp(i, 0, W - 1)]; }
-				for (int32 i = 0; i < W; ++i) { T[j * W + i] = Sum; Sum += S[FMath::Min(i + R + 1, W - 1)] - S[FMath::Max(i - R, 0)]; }
-			}
-			for (int32 i = 0; i < W; ++i)
+				for (int32 j = J0; j < J1; ++j)
+				{
+					const int64* S = &V[j * W];
+					int64 Sum = 0;
+					for (int32 i = -R; i <= R; ++i) { Sum += S[FMath::Clamp(i, 0, W - 1)]; }
+					for (int32 i = 0; i < W; ++i) { T[j * W + i] = Sum; Sum += S[FMath::Min(i + R + 1, W - 1)] - S[FMath::Max(i - R, 0)]; }
+				}
+			});
+			// (Down the columns a strip of them at a time, along the rows as they lie in memory.)
+			Strips(W, [&](int32 I0, int32 I1)
 			{
-				int64 Sum = 0;
-				for (int32 j = -R; j <= R; ++j) { Sum += T[FMath::Clamp(j, 0, H - 1) * W + i]; }
-				for (int32 j = 0; j < H; ++j) { V[j * W + i] = Sum / ((int64)D * D); Sum += T[FMath::Min(j + R + 1, H - 1) * W + i] - T[FMath::Max(j - R, 0) * W + i]; }
-			}
+				int64 Sum[Strip] = { 0 };
+				for (int32 j = -R; j <= R; ++j) { const int64* Row = &T[FMath::Clamp(j, 0, H - 1) * W]; for (int32 i = I0; i < I1; ++i) { Sum[i - I0] += Row[i]; } }
+				for (int32 j = 0; j < H; ++j)
+				{
+					const int64* In = &T[FMath::Min(j + R + 1, H - 1) * W];
+					const int64* Gone = &T[FMath::Max(j - R, 0) * W];
+					int64* To = &V[j * W];
+					for (int32 i = I0; i < I1; ++i) { To[i] = (int64)((double)Sum[i - I0] / Square); Sum[i - I0] += In[i] - Gone[i]; }
+				}
+			});
 		}
 		for (int32 k = 0; k < A.Num(); ++k) { A[k] = V[k] / 16.0; }
 	}
@@ -82,16 +146,16 @@ namespace
 					T[j * W + i] = Sum;
 				}
 			}
-			for (int32 i = 0; i < W; ++i)
+			// (All the columns together, along the rows as they lie in memory: each adds up in the order it would alone.)
+			TArray<double, TInlineAllocator<512>> Sums;
+			Sums.SetNumZeroed(W);
+			double* Sum = Sums.GetData();
+			for (int32 j = 0; j < FMath::Min(R, H); ++j) { const double* Row = &T[j * W]; for (int32 i = 0; i < W; ++i) { Sum[i] += Row[i]; } }
+			for (int32 j = 0; j < H; ++j)
 			{
-				double Sum = 0.0;
-				for (int32 j = 0; j < FMath::Min(R, H); ++j) { Sum += T[j * W + i]; }
-				for (int32 j = 0; j < H; ++j)
-				{
-					if (j + R < H) { Sum += T[(j + R) * W + i]; }
-					if (j - R - 1 >= 0) { Sum -= T[(j - R - 1) * W + i]; }
-					A[j * W + i] = Sum;
-				}
+				if (j + R < H) { const double* Row = &T[(j + R) * W]; for (int32 i = 0; i < W; ++i) { Sum[i] += Row[i]; } }
+				if (j - R - 1 >= 0) { const double* Row = &T[(j - R - 1) * W]; for (int32 i = 0; i < W; ++i) { Sum[i] -= Row[i]; } }
+				FMemory::Memcpy(&A[j * W], Sum, W * sizeof(double));
 			}
 		}
 	}
@@ -127,7 +191,8 @@ struct FLandGrounds::FFineBlock
 struct FLandGrounds::FLattice
 {
 	int32 X0 = 0, Y0 = 0, W = 0, H = 0;	// (in lattice steps)
-	TArray<double> Wanted, Relief;
+	/** The height the land comes to, and its relief about, cm: whole sixteenths of one, which a float holds up to 10 km. */
+	TArray<float> Wanted, Relief;
 	/** Whose ground each point is: a cell of the model's (its valley's or its river's), or -2 less a cell's where it is that
 	 *  of the water lying in the cell. */
 	TArray<int32> Owner;
@@ -138,11 +203,11 @@ struct FLandGrounds::FLattice
 	{
 		return FMath::Clamp(ShapeDiv(Y + Step / 2, Step) - Y0, 0, H - 1) * W + FMath::Clamp(ShapeDiv(X + Step / 2, Step) - X0, 0, W - 1);
 	}
-	double Read(const TArray<double>& A, double X, double Y, int32 Step) const
+	double Read(const TArray<float>& A, double X, double Y, int32 Step) const
 	{
 		const double Fx = FMath::Clamp(X / Step - X0, 0.0, W - 1.0), Fy = FMath::Clamp(Y / Step - Y0, 0.0, H - 1.0);
 		const int32 I = FMath::Min((int32)Fx, W - 2), J = FMath::Min((int32)Fy, H - 2), K = J * W + I;
-		return FMath::Lerp(FMath::Lerp(A[K], A[K + 1], Fx - I), FMath::Lerp(A[K + W], A[K + W + 1], Fx - I), Fy - J);
+		return FMath::Lerp(FMath::Lerp((double)A[K], (double)A[K + 1], Fx - I), FMath::Lerp((double)A[K + W], (double)A[K + W + 1], Fx - I), Fy - J);
 	}
 };
 
@@ -193,24 +258,33 @@ struct FLandGrounds::TBlocks
 		S->Block = Make();
 		S->bReady.store(true);
 		S->Done->Trigger();
+		if ([&]() { FReadScopeLock Rd(Lock); return Slots.Num(); }() > Most + Most / 4) { Keep(Most); }
+		return S->Block;
+	}
+
+	/** Lets go the least lately used of those made, past so many. */
+	void Keep(int32 Most)
+	{
 		FWriteScopeLock Wr(Lock);
-		if (Slots.Num() > Most + Most / 4)
+		if (Slots.Num() > Most)
 		{
 			TArray<TPair<uint64, uint64>> Ages;
 			for (const TPair<uint64, TSharedPtr<FSlot, ESPMode::ThreadSafe>>& It : Slots) { if (It.Value->bReady.load()) { Ages.Emplace(It.Value->LastUse.load(), It.Key); } }
 			Ages.Sort([](const TPair<uint64, uint64>& A, const TPair<uint64, uint64>& B) { return A.Key < B.Key; });
 			for (int32 i = 0; i < Ages.Num() - Most; ++i) { Slots.Remove(Ages[i].Value); }
 		}
-		return S->Block;
 	}
 };
 
 FLandGrounds::FLandGrounds(const FPlanetTerrainParams& InWorld, double InCellCm, const TSharedPtr<const FLandValleys, ESPMode::ThreadSafe>& Shared)
 	: ValleysPtr(Shared.IsValid() ? Shared : MakeShared<FLandValleys, ESPMode::ThreadSafe>(InWorld)), Valleys(*ValleysPtr), World(Valleys.GetWorld()), CellCm(InCellCm)
 {
-	// (On coarse cells the creep, over a cell's side squared, would round whole hills away.)
-	if (CellCm > 2.0e4) { Tune.CreepTimes = 1; Tune.Creep = 0.06; }
-	if (CellCm > 1.0e5) { Tune.Over = 1.12; }
+	// (On coarse cells the creep, over a cell's side squared, would round whole hills away. And their land, read from some 60 km
+	// off and more, is let settle in fewer passes, raised by as much as it would have risen in the rest.)
+	if (CellCm > 2.0e4) { Tune.CreepTimes = 1; Tune.Creep = 0.06; Tune.Passes = 9; Tune.Over = 1.03; }
+	if (CellCm > 1.0e5) { Tune.Over = 1.18; }
+	SetTune(Tune);
+	Lattices = MakeUnique<TBlocks<FLattice>>();
 	Coarse = MakeUnique<TBlocks<FCoarseBlock>>();
 	Fine = MakeUnique<TBlocks<FFineBlock>>();
 	Grounds = MakeUnique<TBlocks<FGround>>();
@@ -258,16 +332,7 @@ void FLandGrounds::CellsAbout(int32 Face, int32 X0, int32 Y0, int32 X1, int32 Y1
 
 FLandValleys::FCourse FLandGrounds::Course(int32 C) const
 {
-	{
-		FReadScopeLock Rd(CourseLock);
-		if (const FLandValleys::FCourse* Cr = Courses.Find(C)) { return *Cr; }
-	}
-	const FLandValleys::FCourse Cr = Valleys.CourseOf(C);
-	FWriteScopeLock Wr(CourseLock);
-	// (Some 200 B each, the same made again: all let go together where a long flight has gone past so many.)
-	if (Courses.Num() >= 100000) { Courses.Reset(); }
-	Courses.Add(C, Cr);
-	return Cr;
+	return Valleys.CourseOf(C);
 }
 
 TSharedPtr<const FLandGrounds::FCoarseBlock, ESPMode::ThreadSafe> FLandGrounds::CoarseBlock(int32 Face, int32 Bx, int32 By) const
@@ -285,9 +350,84 @@ TSharedPtr<const FLandGrounds::FFineBlock, ESPMode::ThreadSafe> FLandGrounds::Fi
 TSharedPtr<const FLandGrounds::FCoarseBlock, ESPMode::ThreadSafe> FLandGrounds::MakeCoarseBlock(int32 Face, int32 Bx, int32 By) const
 {
 	TSharedPtr<FCoarseBlock, ESPMode::ThreadSafe> B = MakeShared<FCoarseBlock, ESPMode::ThreadSafe>();
+	const FLandModel& M = *World.Land;
+	// (Its heights are smoothed over kilometres before anything is made of them, but by the water, where each point's own is
+	// kept. So every fourth is read each way, and the rest laid between where all four about them are dry land a hundred metres
+	// up and more, or open sea two hundred deep or a lake's water, and none of the model's water can hold any: out of a band about each river's
+	// course as wide as its floodplain and its windings may lie, of a lake's cells and those beside them, and of the
+	// tablelands' canyons, whose rivers are the field's own. On the coarsest grid the sea alone: its points lie nearly as far
+	// apart as the valleys, and each is read, no finer than they lie.)
+	constexpr int32 Every = 4, Nq = CoarseB / Every;
+	const double PointCm = Step * CellCm, Finest = CellCm > 1.0e5 && !Tune.bReadAll ? PointCm : 2.0e4;
+	const bool bLand = Every * PointCm <= 0.25 * Valleys.CellCm(), bSea = Every * PointCm <= 0.8 * Valleys.CellCm();
+	auto PointAt = [&](int32 I, int32 J) { return DirAt(Face, (Bx * CoarseB + I) * Step, (By * CoarseB + J) * Step); };
+	FPlanetTerrainSample Q[(Nq + 1) * (Nq + 1)];
+	/** At each of the points read first: 1 dry land, 2 open sea, 3 a lake's water, 0 none of them for certain. */
+	uint8 Open[(Nq + 1) * (Nq + 1)] = { 0 };
+	bool bByRiver[Nq * Nq] = { false };
+	if (bSea && !Tune.bReadAll)
+	{
+		for (int32 q = 0; q < (Nq + 1) * (Nq + 1); ++q)
+		{
+			const FVector D = PointAt((q % (Nq + 1)) * Every, (q / (Nq + 1)) * Every);
+			const int32 C = M.CellAt(D);
+			bool bLake = M.Lake[C] > 0.f;
+			for (int32 K = 0; K < 8 && !bLake; ++K) { bLake = M.Lake[M.Neighbour(C, K)] > 0.f; }
+			Q[q] = SlonkTerrain::SampleStructureGround(World, D, Finest);
+			if (bLake) { Open[q] = Q[q].bWater && !Q[q].bModelRiver && Q[q].HeightCm > 0.0 ? 3 : 0; }
+			else if (Q[q].HeightCm < -2.0e4 && M.WaterNear[C] == 0) { Open[q] = 2; }
+			else if (bLand && Q[q].HeightCm > 1.0e4 && !Q[q].bWater && Q[q].Held <= 0.f && Q[q].Table <= 0.f && Q[q].River <= 0.f) { Open[q] = 1; }
+		}
+	}
+	if (bLand && !Tune.bReadAll)
+	{
+		TArray<int32> Cells;
+		CellsAbout(Face, Bx * CoarseB * Step, By * CoarseB * Step, (Bx + 1) * CoarseB * Step, (By + 1) * CoarseB * Step, 1.6 * Valleys.CellCm(), Cells);
+		for (const int32 C : Cells)
+		{
+			if (!M.IsRiver(C)) { continue; }
+			// (Its floodplain eight widths and 200 m to a side, as wide again to where it lets go of the land and a third more where
+			// it wanders; its windings; and half a square of these from corner to corner.)
+			const int32 R = M.DownOf(C);
+			const double Wd = 300.0 * FMath::Sqrt(FMath::Max(M.DischargeM3s(C), R >= 0 ? M.DischargeM3s(R) : 0.0));
+			const double ReachPt = (2.7 * (8.0 * Wd + 2.0e4) + 5.0 * Wd + 5.0e4) / PointCm + 0.75 * Every;
+			const int32 Ns = FMath::Max(FMath::CeilToInt32(M.RiverReachCm(C) / (0.5 * Every * PointCm)), 4);
+			for (int32 s = 0; s <= Ns; ++s)
+			{
+				double X = 0.0, Y = 0.0;
+				if (!GridOf(Face, M.RiverPoint(C, (double)s / Ns), X, Y)) { continue; }
+				X = X / Step - Bx * CoarseB; Y = Y / Step - By * CoarseB;
+				for (int32 b = FMath::Max(FMath::FloorToInt32((Y - ReachPt) / Every), 0); b <= FMath::Min(FMath::FloorToInt32((Y + ReachPt) / Every), Nq - 1); ++b)
+				{
+					for (int32 a = FMath::Max(FMath::FloorToInt32((X - ReachPt) / Every), 0); a <= FMath::Min(FMath::FloorToInt32((X + ReachPt) / Every), Nq - 1); ++a)
+					{
+						if (FMath::Square((a + 0.5) * Every - X) + FMath::Square((b + 0.5) * Every - Y) <= ReachPt * ReachPt) { bByRiver[b * Nq + a] = true; }
+					}
+				}
+			}
+		}
+	}
 	for (int32 k = 0; k < CoarseB * CoarseB; ++k)
 	{
-		const FPlanetTerrainSample S = SlonkTerrain::SampleStructureGround(World, DirAt(Face, (Bx * CoarseB + k % CoarseB) * Step, (By * CoarseB + k / CoarseB) * Step), 2.0e4);
+		const int32 I = k % CoarseB, J = k / CoarseB, q = (J / Every) * (Nq + 1) + I / Every;
+		const uint8 All = Open[q] == Open[q + 1] && Open[q] == Open[q + Nq + 1] && Open[q] == Open[q + Nq + 2] ? Open[q] : 0;
+		if (All == 2) { B->Held[k] = 3; B->H[k] = 0.f; B->Range[k] = 0; continue; }
+		// (Out on a lake, its one level at all four.)
+		if (All == 3 && HeldLevelCm(Q[q]) == HeldLevelCm(Q[q + 1]) && HeldLevelCm(Q[q]) == HeldLevelCm(Q[q + Nq + 1]) && HeldLevelCm(Q[q]) == HeldLevelCm(Q[q + Nq + 2]))
+		{
+			B->Held[k] = 3; B->H[k] = (float)HeldLevelCm(Q[q]); B->Range[k] = (uint8)FMath::Clamp(FMath::RoundToInt32(255.f * Q[q].Mountain), 0, 255);
+			continue;
+		}
+		if (All == 1 && !bByRiver[(J / Every) * Nq + I / Every])
+		{
+			const double Fx = (double)(I % Every) / Every, Fy = (double)(J % Every) / Every;
+			auto Between = [&](auto FPlanetTerrainSample::* Of) { return FMath::Lerp(FMath::Lerp((double)(Q[q].*Of), (double)(Q[q + 1].*Of), Fx), FMath::Lerp((double)(Q[q + Nq + 1].*Of), (double)(Q[q + Nq + 2].*Of), Fx), Fy); };
+			B->Held[k] = 0;
+			B->H[k] = (float)Between(&FPlanetTerrainSample::HeightCm);
+			B->Range[k] = (uint8)FMath::Clamp(FMath::RoundToInt32(255.0 * Between(&FPlanetTerrainSample::Mountain)), 0, 255);
+			continue;
+		}
+		const FPlanetTerrainSample S = SlonkTerrain::SampleStructureGround(World, PointAt(I, J), Finest);
 		B->Held[k] = !IsHeld(S) ? 0 : IsBed(S) ? 3 : 2;
 		B->H[k] = (float)(IsHeld(S) ? HeldLevelCm(S) : S.HeightCm);
 		B->Range[k] = (uint8)FMath::Clamp(FMath::RoundToInt32(255.f * S.Mountain), 0, 255);
@@ -317,6 +457,11 @@ TSharedPtr<const FLandGrounds::FFineBlock, ESPMode::ThreadSafe> FLandGrounds::Ma
 			const double T = Cr.EndT * s / Ns;
 			double X = 0.0, Y = 0.0;
 			if (!GridOf(Face, bRiver ? M.RiverPoint(C, T) : Cr.At(T), X, Y)) { continue; }
+			// (Each step is two fifths of a cell long on the mean, a cell and a half at the most, and up to seven on a river where it
+			// comes over to the one it joins: from so far off the block, and what is marked about it, none of the next so many comes
+			// to it.)
+			const double Off = FMath::Max3(X0 - X, X - (X0 + FineB), FMath::Max(Y0 - Y, Y - (Y0 + FineB))) - (bRiver ? NearC : 0) - 2.0;
+			if (const double Longest = bRiver ? 7.0 : 1.5; Off > 2.0 * Longest) { s += (int32)(Off / Longest) - 1; continue; }
 			const int32 I = FMath::RoundToInt32(X) - X0, J = FMath::RoundToInt32(Y) - Y0;
 			if (bRiver && I >= -NearC && J >= -NearC && I < FineB + NearC && J < FineB + NearC)
 			{
@@ -391,24 +536,33 @@ void FLandGrounds::MakeLattice(int32 Face, int32 X0, int32 Y0, int32 X1, int32 Y
 			}
 		}
 	}
-	// (The main valleys' floors on it, and the rivers'.)
-	for (const int32 C : Cells)
+	// (The main valleys' floors on it, and the rivers': where each runs worked out together, then laid one after another.)
 	{
-		const bool bRiver = Valleys.NodeOf(C).Kind == FLandValleys::EKind::River;
-		const FLandValleys::FCourse Cr = bRiver ? FLandValleys::FCourse() : Course(C);
-		if (!bRiver && !Cr.bHas) { continue; }
-		const int32 R = M.DownOf(C), Ns = FMath::Max(FMath::CeilToInt32(2.5 * (bRiver ? M.RiverReachCm(C) : Cr.ReachCm) / StepCm), 2);
-		for (int32 s = 0; s <= Ns; ++s)
+		struct FAt { int32 K; double Level; };
+		TArray<TArray<FAt>> Runs;
+		Runs.SetNum(Cells.Num());
+		ParallelFor(TEXT("LandCourses"), Cells.Num(), 32, [&](int32 c)
 		{
-			const double T = Cr.EndT * s / Ns;
-			double X = 0.0, Y = 0.0;
-			if (!GridOf(Face, bRiver ? M.RiverPoint(C, T) : Cr.At(T), X, Y)) { continue; }
-			const int32 I = FMath::RoundToInt32(X / Step) - L.X0, J = FMath::RoundToInt32(Y / Step) - L.Y0;
-			if (I < 0 || J < 0 || I >= W || J >= H) { continue; }
-			const int32 k = J * W + I;
-			if (Held[k] && !bRiver) { continue; }
-			const double Lv = FMath::Max(bRiver ? M.RiverLevelAt(C, R, T) : Cr.LevelCm(T), 0.0);
-			if (L.Owner[k] == NoOwner || Lv < Floor[k]) { L.Owner[k] = C; if (!Held[k]) { Floor[k] = Lv; } }
+			const int32 C = Cells[c];
+			const bool bRiver = Valleys.NodeOf(C).Kind == FLandValleys::EKind::River;
+			const FLandValleys::FCourse Cr = bRiver ? FLandValleys::FCourse() : Course(C);
+			if (!bRiver && !Cr.bHas) { return; }
+			const int32 R = M.DownOf(C), Ns = FMath::Max(FMath::CeilToInt32(2.5 * (bRiver ? M.RiverReachCm(C) : Cr.ReachCm) / StepCm), 2);
+			for (int32 s = 0; s <= Ns; ++s)
+			{
+				const double T = Cr.EndT * s / Ns;
+				double X = 0.0, Y = 0.0;
+				if (!GridOf(Face, bRiver ? M.RiverPoint(C, T) : Cr.At(T), X, Y)) { continue; }
+				const int32 I = FMath::RoundToInt32(X / Step) - L.X0, J = FMath::RoundToInt32(Y / Step) - L.Y0;
+				if (I < 0 || J < 0 || I >= W || J >= H) { continue; }
+				const int32 k = J * W + I;
+				if (Held[k] && !bRiver) { continue; }
+				Runs[c].Add({ k, FMath::Max(bRiver ? M.RiverLevelAt(C, R, T) : Cr.LevelCm(T), 0.0) });
+			}
+		}, EParallelForFlags::BackgroundPriority);
+		for (int32 c = 0; c < Cells.Num(); ++c)
+		{
+			for (const FAt& At : Runs[c]) { if (L.Owner[At.K] == NoOwner || At.Level < Floor[At.K]) { L.Owner[At.K] = Cells[c]; if (!Held[At.K]) { Floor[At.K] = At.Level; } } }
 		}
 	}
 	// (A floodplain's is the river's whose course lies nearest on it, out to 6 km; other water's goes by the model's cells.)
@@ -438,16 +592,15 @@ void FLandGrounds::MakeLattice(int32 Face, int32 X0, int32 Y0, int32 X1, int32 Y
 		}
 	}
 	// (Out from where E is had: each point from the one that reaches it lowest.)
-	auto Spread = [&](TArray<double>& E, TFunctionRef<double(int32, int32, double)> Rise, TFunctionRef<void(int32, int32)> Took)
+	auto Spread = [&](TArray<double>& E, auto&& Rise, auto&& Took)
 	{
-		TArray<FShapeQ> Heap;
+		TShapeHeap<FShapeLess> Heap;
 		Heap.Reserve(NN);
 		for (int32 k = 0; k < NN; ++k) { if (E[k] < ShapeFar) { Heap.Add({ E[k], k }); } }
-		Heap.Heapify(FShapeLess());
+		Heap.Heapify();
 		while (Heap.Num() > 0)
 		{
-			FShapeQ It;
-			Heap.HeapPop(It, FShapeLess(), EAllowShrinking::No);
+			const FShapeQ It = Heap.Pop();
 			if (It.V > E[It.K]) { continue; }
 			const int32 I = It.K % W, J = It.K / W;
 			for (int32 n = 0; n < 8; ++n)
@@ -456,51 +609,60 @@ void FLandGrounds::MakeLattice(int32 Face, int32 X0, int32 Y0, int32 X1, int32 Y
 				if (a < 0 || b < 0 || a >= W || b >= H) { continue; }
 				const int32 k = b * W + a;
 				const double V = It.V + Rise(k, It.K, StepCm * (n < 4 ? 1.0 : UE_DOUBLE_SQRT_2));
-				if (V < E[k]) { E[k] = V; Took(k, It.K); Heap.HeapPush({ V, k }, FShapeLess()); }
+				if (V < E[k]) { E[k] = V; Took(k, It.K); Heap.Push({ V, k }); }
 			}
 		}
 	};
 	// ---- the height the land comes to: as it is, smoothed; in a range no less over the floors about than its peaks need to
 	// stand over its valleys (where lakes high in it hold those near its top, it would else be a plateau scored with small
 	// ridges); by the water climbing gently toward it ----
-	TArray<double> Near = Floor;
-	{
-		TArray<double> D;
-		D.SetNumUninitialized(NN);
-		for (int32 k = 0; k < NN; ++k) { D[k] = Floor[k] < ShapeFar ? 0.0 : ShapeFar; }
-		Spread(D, [](int32, int32, double Dc) { return Dc; }, [&Near](int32 To, int32 From) { Near[To] = Near[From]; });
-		for (double& V : Near) { V = V < ShapeFar ? V : 0.0; }
-	}
-	L.Wanted = Base;
-	ShapeBlur(L.Wanted, W, H, Tune.WantedSigma / StepCm);
-	{
-		TArray<double> E, Close = Base, Low = Near;
-		ShapeBlur(Low, W, H, 2.0e5 / StepCm);
-		for (double& V : Range) { V *= 1.0e4; }
-		ShapeBlur(Range, W, H, 2.0e5 / StepCm);
-		E.SetNumUninitialized(NN);
-		for (int32 k = 0; k < NN; ++k)
+	// (Three pieces of work that need nothing of one another, side by side.)
+	TArray<double> Near = Floor, Low, Climb, Close = Base, Wanted = Base, Relief;
+	const TFunction<void()> Pieces[3] = {
+		[&]()
 		{
-			L.Wanted[k] = FMath::Max(L.Wanted[k], Low[k] + Tune.RangeRelief * World.ReliefCm * FMath::Max(Range[k] * 1.0e-4 - 0.05, 0.0));
-			E[k] = Held[k] ? Base[k] : ShapeFar;
-		}
-		Spread(E, [&](int32, int32, double D) { return Tune.Climb * D; }, [](int32, int32) {});
-		ShapeBlur(Close, W, H, 6.0e4 / StepCm);
-		for (int32 k = 0; k < NN; ++k) { L.Wanted[k] = FMath::Min(L.Wanted[k], FMath::Max(E[k], Close[k])); }
+			TArray<double> D;
+			D.SetNumUninitialized(NN);
+			for (int32 k = 0; k < NN; ++k) { D[k] = Floor[k] < ShapeFar ? 0.0 : ShapeFar; }
+			Spread(D, [](int32, int32, double Dc) { return Dc; }, [&Near](int32 To, int32 From) { Near[To] = Near[From]; });
+			for (double& V : Near) { V = V < ShapeFar ? V : 0.0; }
+			Low = Near;
+			ShapeBlur(Low, W, H, 2.0e5 / StepCm);
+		},
+		[&]()
+		{
+			Climb.SetNumUninitialized(NN);
+			double Top = 0.0;
+			for (int32 k = 0; k < NN; ++k) { Climb[k] = Held[k] ? Base[k] : ShapeFar; Top = FMath::Max(Top, Base[k]); }
+			// (No further than up to the highest land there is: over that it holds nothing down.)
+			Top += Tune.RangeRelief * World.ReliefCm + 1.0;
+			Spread(Climb, [&](int32, int32 From, double D) { const double Up = Tune.Climb * D; return Climb[From] + Up > Top ? ShapeFar : Up; }, [](int32, int32) {});
+		},
+		[&]()
+		{
+			ShapeBlur(Wanted, W, H, Tune.WantedSigma / StepCm);
+			for (double& V : Range) { V *= 1.0e4; }
+			ShapeBlur(Range, W, H, 2.0e5 / StepCm);
+			ShapeBlur(Close, W, H, 6.0e4 / StepCm);
+		} };
+	ParallelFor(TEXT("LandLattice"), 3, 1, [&](int32 i) { Pieces[i](); }, EParallelForFlags::BackgroundPriority);
+	for (int32 k = 0; k < NN; ++k)
+	{
+		Wanted[k] = FMath::Max(Wanted[k], Low[k] + Tune.RangeRelief * World.ReliefCm * FMath::Max(Range[k] * 1.0e-4 - 0.05, 0.0));
+		Wanted[k] = FMath::Min(Wanted[k], FMath::Max(Climb[k], Close[k]));
 	}
 	// ---- the land's relief about: how far that stands over the nearest floor, smoothed ----
-	L.Relief.SetNumUninitialized(NN);
-	for (int32 k = 0; k < NN; ++k) { L.Relief[k] = FMath::Max(L.Wanted[k] - Near[k], Tune.Least); }
-	ShapeBlur(L.Relief, W, H, 2.0e5 / StepCm);
+	Relief.SetNumUninitialized(NN);
+	for (int32 k = 0; k < NN; ++k) { Relief[k] = FMath::Max(Wanted[k] - Near[k], Tune.Least); }
+	ShapeBlur(Relief, W, H, 2.0e5 / StepCm);
 	// (Whole sixteenths of a centimetre again, so they are the same from any lattice.)
-	for (int32 k = 0; k < NN; ++k) { L.Wanted[k] = FMath::RoundToDouble(L.Wanted[k] * 16.0) / 16.0; }
+	for (int32 k = 0; k < NN; ++k) { Wanted[k] = FMath::RoundToDouble(Wanted[k] * 16.0) / 16.0; }
 	// ---- whose ground is whose: the floor from which the land climbs to a place lowest, at the slope it has about, and by no
 	// less than the land itself rises on the way (or the sea's ground, climbing gently, ran up over highlands with valleys of
 	// their own) ----
-	{
-		TArray<double> E = Floor;
-		Spread(E, [&](int32 To, int32 From, double D) { return FMath::Max(FMath::Clamp(L.Relief[To] / 1.5e5, 0.01, 0.8 * Tune.SlopeMax) * D, L.Wanted[To] - L.Wanted[From]); }, [&L](int32 To, int32 From) { L.Owner[To] = L.Owner[From]; });
-	}
+	Spread(Floor, [&](int32 To, int32 From, double D) { return FMath::Max(FMath::Clamp(Relief[To] / 1.5e5, 0.01, 0.8 * Tune.SlopeMax) * D, Wanted[To] - Wanted[From]); }, [&L](int32 To, int32 From) { L.Owner[To] = L.Owner[From]; });
+	L.Wanted.SetNumUninitialized(NN); L.Relief.SetNumUninitialized(NN);
+	for (int32 k = 0; k < NN; ++k) { L.Wanted[k] = (float)Wanted[k]; L.Relief[k] = (float)Relief[k]; }
 	for (int32 k = 0; k < NN; ++k)
 	{
 		if (L.Owner[k] == NoOwner) { continue; }
@@ -569,21 +731,43 @@ TSharedPtr<const FLandGrounds::FGround, ESPMode::ThreadSafe> FLandGrounds::MakeG
 		}
 		From = To;
 	}
-	// ---- its graph: each cell's node moved about its middle, the squares between split by their shorter diagonals ----
+	// (In the order they lie in on the grid, so those beside one another there lie by one another in memory: every pass goes over
+	// them all several times, a cell and its neighbours at a time, and waited on memory more than it worked.)
 	const int32 N = Cells.Num();
+	TArray<uint8> OwnAt;
+	{
+		TArray<uint16> Was = MoveTemp(Beyond);
+		Beyond.SetNumUninitialized(N); OwnAt.SetNumUninitialized(N);
+		int32 c = 0;
+		for (int32 k = 0; k < Num; ++k)
+		{
+			if (Local[k] < 0) { continue; }
+			Beyond[c] = Was[Local[k]]; OwnAt[c] = Local[k] < Own ? 1 : 0;
+			Cells[c] = k; Local[k] = c++;
+		}
+	}
+	// ---- its graph: each cell's node moved about its middle, the squares between split by their shorter diagonals ----
 	const uint32 Salt = (uint32)Face + 1;
-	TArray<int32> Nb;
-	TArray<float> Far;
-	Nb.Init(-1, N * 8); Far.Init(1.f, N * 8);
-	TArray<double> Hh, Lv, Fill, Area, Ks, Tmp, Exit, ExitFar, WantOf, Got, Asked;
-	for (TArray<double>* A : { &Hh, &Lv, &Fill, &Area, &Ks, &Tmp, &Exit, &ExitFar, &WantOf, &Got, &Asked }) { A->SetNumUninitialized(N); }
+	/** A cell's neighbours (-1: none there it is joined to), and how far each lies: a line of memory. */
+	struct alignas(64) FLinks { int32 Nb[8]; float Far[8]; };
+	/** A cell's height, and that of the land filled to its ways out: under Dry, not come to yet. */
+	struct FHigh { double H, Fill; };
+	constexpr double Dry = -1.0e29;
+	TArray<FLinks, TAlignedHeapAllocator<64>> Links;
+	TArray<FHigh> High;
+	TArray<double> Lv, Ks, Tmp, Exit, ExitFar, WantOf, Got, Asked;
+	Links.SetNumUninitialized(N); High.SetNumUninitialized(N);
+	for (TArray<double>* A : { &Lv, &Ks, &Tmp, &Exit, &ExitFar, &WantOf, &Got, &Asked }) { A->SetNumUninitialized(N); }
+	TArray<int32> Outs;
 	for (int32 c = 0; c < N; ++c)
 	{
 		const int32 k = Cells[c], I = k % W, J = k / W, X = G->X0 + I, Y = G->Y0 + J;
 		const FVector2D P = SlonkLand::DetailNode(X, Y, ShapeGraph, Salt);
+		FLinks& Li = Links[c];
 		Exit[c] = ShapeFar; ExitFar[c] = 1.0;
 		for (int32 n = 0; n < 8; ++n)
 		{
+			Li.Nb[n] = -1; Li.Far[n] = 1.f;
 			const int32 a = I + ShapeDI[n], b = J + ShapeDJ[n];
 			if (a < 0 || b < 0 || a >= W || b >= H) { continue; }
 			const int32 q = b * W + a;
@@ -591,12 +775,13 @@ TSharedPtr<const FLandGrounds::FGround, ESPMode::ThreadSafe> FLandGrounds::MakeG
 			// (A corner is joined only where the square between is split along it.)
 			if (n >= 4 && SlonkLand::DetailDiagonalUp(FMath::Min(X, X + ShapeDI[n]), FMath::Min(Y, Y + ShapeDJ[n]), ShapeGraph, Salt) != (ShapeDI[n] == ShapeDJ[n])) { continue; }
 			const double D = FVector2D::Distance(P, SlonkLand::DetailNode(X + ShapeDI[n], Y + ShapeDJ[n], ShapeGraph, Salt));
-			Far[c * 8 + n] = (float)D;
+			Li.Far[n] = (float)D;
 			if (Floor[q] == 3) { if ((double)Level[q] < Exit[c]) { Exit[c] = Level[q]; ExitFar[c] = D; } }
-			else { Nb[c * 8 + n] = Local[q]; }
+			else { Li.Nb[n] = Local[q]; }
 		}
+		if (Exit[c] < ShapeFar) { Outs.Add(c); }
 		WantOf[c] = L.Read(L.Wanted, X, Y, Step);
-		Hh[c] = WantOf[c] + 2000.0 * ((ShapeHash(X, Y, 77 + Salt) & 0xFFFF) / 65535.0);
+		High[c].H = WantOf[c] + 2000.0 * ((ShapeHash(X, Y, 77 + Salt) & 0xFFFF) / 65535.0);
 		// (How steeply its water falls at a square kilometre, to begin with: by the relief about.)
 		Ks[c] = FMath::Clamp(L.Read(L.Relief, X, Y, Step) / 6.0e5, 1.0e-3, 2.0);
 	}
@@ -605,102 +790,123 @@ TSharedPtr<const FLandGrounds::FGround, ESPMode::ThreadSafe> FLandGrounds::MakeG
 	TArray<double> Bv, Bw, Bt;
 	Bt.SetNumUninitialized(Num);
 	Bw.Init(0.0, Num);
-	for (int32 c = 0; c < Own; ++c) { Bw[Cells[c]] = 1.0; }
+	for (int32 c = 0; c < N; ++c) { if (OwnAt[c]) { Bw[Cells[c]] = 1.0; } }
 	ShapeBox(Bw, Bt, W, H, R);
 	auto Ease = [&](TArray<double>& V)
 	{
 		double Mean = 0.0;
 		Bv.Init(0.0, Num);
-		for (int32 c = 0; c < Own; ++c) { Bv[Cells[c]] = V[c]; Mean += V[c]; }
+		for (int32 c = 0; c < N; ++c) { if (OwnAt[c]) { Bv[Cells[c]] = V[c]; Mean += V[c]; } }
 		Mean /= Own;
 		ShapeBox(Bv, Bt, W, H, R);
 		for (int32 c = 0; c < N; ++c) { const int32 k = Cells[c]; V[c] = Bw[k] > 0.5 ? Bv[k] / Bw[k] : Mean; }
 	};
 	// ---- its passes ----
-	TArray<int32> Rec, Stack;
-	TArray<uint8> Seen;
-	TArray<FShapeQ> Heap;
-	Rec.SetNumUninitialized(N); Seen.SetNumUninitialized(N); Stack.Reserve(N); Heap.Reserve(N);
-	const double Km2 = FMath::Square(CellCm / 1.0e5), S2 = FMath::Square(Tune.SlopeMax);
+	/** Which way each runs down: to one of its eight neighbours, or out to a floor (-1). */
+	TArray<int8> Way;
+	TArray<int32> Order, Slope, Area, Into;
+	TShapeHeap<FShapeLess> Heap;
+	Way.SetNumUninitialized(N); Area.SetNumUninitialized(N); Into.SetNumUninitialized(N); Order.Reserve(N); Slope.Reserve(N); Heap.Reserve(N);
+	const double S2 = FMath::Square(Tune.SlopeMax);
 	for (int32 Pass = 0; Pass < Tune.Passes; ++Pass)
 	{
-		// (Its ways out: the flood from its floor, a hollow filled to its lip and a hair more each step.)
-		FMemory::Memzero(Seen.GetData(), N);
-		Stack.Reset(); Heap.Reset();
-		for (int32 c = 0; c < N; ++c)
-		{
-			Rec[c] = -1;
-			if (Exit[c] < ShapeFar) { Fill[c] = FMath::Max(Hh[c], Exit[c] + 1.0e-3); Seen[c] = 1; Rec[c] = -2; Heap.Add({ Fill[c], c }); }
-		}
-		Heap.Heapify(FShapeLess());
+		// (Its ways out: the flood from its floor, a hollow filled to its lip and a hair more each step. In the order of their
+		// heights only where that may matter: a place with none lower beside it yet to be reached fills no hollow, and is gone on
+		// from at once, up the slope over it; most are, and the flood comes to the same as with every one put in order.)
+		Slope.Reset(); Heap.Reset();
+		for (int32 c = 0; c < N; ++c) { High[c].Fill = 2.0 * Dry; }
+		for (const int32 c : Outs) { High[c].Fill = FMath::Max(High[c].H, Exit[c] + 1.0e-3); Heap.Add({ High[c].Fill, c }); }
+		Heap.Heapify();
 		while (Heap.Num() > 0)
 		{
-			FShapeQ It;
-			Heap.HeapPop(It, FShapeLess(), EAllowShrinking::No);
-			Stack.Add(It.K);
-			for (int32 n = 0; n < 8; ++n)
+			Slope.Add(Heap.Pop().K);
+			while (Slope.Num() > 0)
 			{
-				const int32 q = Nb[It.K * 8 + n];
-				if (q < 0 || Seen[q]) { continue; }
-				Seen[q] = 1; Rec[q] = It.K; Fill[q] = FMath::Max(Hh[q], Fill[It.K] + 1.0e-3);
-				Heap.HeapPush({ Fill[q], q }, FShapeLess());
+				const int32 x = Slope.Pop(EAllowShrinking::No);
+				const double Lip = High[x].Fill + 1.0e-3;
+				for (const int32 q : Links[x].Nb)
+				{
+					if (q < 0 || High[q].Fill > Dry) { continue; }
+					const double Hq = High[q].H;
+					bool bWaits = Hq <= Lip;
+					High[q].Fill = FMath::Max(Hq, Lip);
+					if (!bWaits) { for (const int32 m : Links[q].Nb) { if (m >= 0 && High[m].H <= Hq + 1.0e-3 && High[m].Fill <= Dry) { bWaits = true; break; } } }
+					if (bWaits) { Heap.Push({ High[q].Fill, q }); }
+					else { Slope.Add(q); }
+				}
 			}
 		}
-		// (Each place's way down, the steepest of its neighbours down the filled land; and what each drains.)
-		for (const int32 c : Stack)
+		// (Each place's way down, the steepest of its neighbours down the filled land; and what each drains: from the places
+		// nothing runs to, down, each once all that runs to it has.)
+		FMemory::Memzero(Into.GetData(), N * sizeof(int32));
+		for (int32 c = 0; c < N; ++c)
 		{
-			double Best = Exit[c] < ShapeFar ? (Fill[c] - Exit[c]) / ExitFar[c] : 0.0;
-			int32 Br = Exit[c] < ShapeFar ? -2 : Rec[c];
+			Way[c] = -1; Area[c] = 1;
+			const double Fc = High[c].Fill;
+			if (Fc <= Dry) { continue; }
+			const FLinks& Li = Links[c];
+			double Best = Exit[c] < ShapeFar ? (Fc - Exit[c]) / ExitFar[c] : 0.0;
 			for (int32 n = 0; n < 8; ++n)
 			{
-				const int32 q = Nb[c * 8 + n];
-				if (q < 0) { continue; }
-				const double D = (Fill[c] - Fill[q]) / Far[c * 8 + n];
-				if (D > Best) { Best = D; Br = q; }
+				const int32 q = Li.Nb[n];
+				if (q < 0 || High[q].Fill >= Fc || High[q].Fill <= Dry) { continue; }
+				const double D = (Fc - High[q].Fill) / Li.Far[n];
+				if (D > Best) { Best = D; Way[c] = (int8)n; }
 			}
-			Rec[c] = Br;
-			Area[c] = 1.0;
+			if (Way[c] >= 0) { ++Into[Li.Nb[Way[c]]]; }
 		}
-		for (int32 s = Stack.Num() - 1; s >= 0; --s) { const int32 c = Stack[s]; if (Rec[c] >= 0) { Area[Rec[c]] += Area[c]; } }
+		Order.Reset();
+		for (int32 c = 0; c < N; ++c)
+		{
+			// (Down from each as far as it is the last to come.)
+			for (int32 x = c; Into[x] == 0 && High[x].Fill > Dry; )
+			{
+				Order.Add(x);
+				Into[x] = -1;
+				if (Way[x] < 0) { break; }
+				const int32 q = Links[x].Nb[Way[x]];
+				Area[q] += Area[x];
+				--Into[q];
+				x = q;
+			}
+		}
 		// (From its floor up, each over the one it drains to by its fall there, easing to the steepest a hillside stands: well
 		// before it, so what gathers water down a steep flank still lies gentler than the ribs beside it, and cuts into it.)
-		for (const int32 c : Stack)
+		for (int32 k = Order.Num() - 1; k >= 0; --k)
 		{
-			const int32 q = Rec[c];
+			const int32 c = Order[k], n = Way[c];
 			double D = ExitFar[c], Hr = Exit[c];
 			Lv[c] = Exit[c];
-			if (q >= 0)
-			{
-				Hr = Hh[q]; Lv[c] = Lv[q];
-				for (int32 n = 0; n < 8; ++n) { if (Nb[c * 8 + n] == q) { D = Far[c * 8 + n]; break; } }
-			}
-			double Fall = Ks[c] * FMath::Pow(Area[c] * Km2 + Tune.HeadKm2, -Tune.AreaPower);
+			if (n >= 0) { const int32 q = Links[c].Nb[n]; Hr = High[q].H; Lv[c] = Lv[q]; D = Links[c].Far[n]; }
+			double Fall = Ks[c] * (Area[c] < Falls.Num() ? Falls[Area[c]] : FallOf(Area[c]));
 			Fall = Tune.SlopeMax * Fall / FMath::Sqrt(S2 + FMath::Square(Fall));
-			Hh[c] = Hr + Fall * D * CellCm;
+			High[c].H = Hr + Fall * D * CellCm;
 		}
 		for (int32 t = 0; t < Tune.CreepTimes; ++t)
 		{
 			for (int32 c = 0; c < N; ++c)
 			{
+				const FLinks& Li = Links[c];
+				const double Hc = High[c].H;
 				double Sum = 0.0;
-				for (int32 n = 0; n < 4; ++n) { const int32 q = Nb[c * 8 + n]; if (q >= 0) { Sum += Hh[q] - Hh[c]; } }
-				Tmp[c] = Hh[c] + Tune.Creep * Sum;
+				for (int32 n = 0; n < 4; ++n) { if (Li.Nb[n] >= 0) { Sum += High[Li.Nb[n]].H - Hc; } }
+				Tmp[c] = Hc + Tune.Creep * Sum;
 			}
-			Swap(Hh, Tmp);
+			for (int32 c = 0; c < N; ++c) { High[c].H = Tmp[c]; }
 		}
 		// (Its uplift put right where it stands higher or lower than the land is to, over the floor it drains to now.)
 		if (Pass < Tune.Passes - 3)
 		{
 			for (int32 c = 0; c < N; ++c)
 			{
-				if (!Seen[c]) { Lv[c] = WantOf[c]; }
-				Got[c] = FMath::Max(Hh[c] - Lv[c], 0.0); Asked[c] = Tune.Over * FMath::Max(WantOf[c] - Lv[c], Tune.Least);
+				if (High[c].Fill <= Dry) { Lv[c] = WantOf[c]; }
+				Got[c] = FMath::Max(High[c].H - Lv[c], 0.0); Asked[c] = Tune.Over * FMath::Max(WantOf[c] - Lv[c], Tune.Least);
 			}
 			Ease(Got); Ease(Asked);
 			for (int32 c = 0; c < N; ++c) { Ks[c] = FMath::Clamp(Ks[c] * FMath::Pow(FMath::Clamp(Asked[c] / FMath::Max(Got[c], 100.0), 0.2, 5.0), 0.7), 5.0e-4, 3.0); }
 		}
 	}
-	for (int32 c = 0; c < N; ++c) { if (Seen[c]) { G->Top[Cells[c]] = (float)(Hh[c] + Tune.PastRise * Beyond[c] * CellCm); } }
+	for (int32 c = 0; c < N; ++c) { if (High[c].Fill > Dry) { G->Top[Cells[c]] = (float)(High[c].H + Tune.PastRise * Beyond[c] * CellCm); } }
 	Made.fetch_add(1);
 	MadeMicros.fetch_add((int64)((FPlatformTime::Seconds() - T0) * 1.0e6));
 	return G;
@@ -710,6 +916,22 @@ TSharedPtr<const FLandGrounds::FGround, ESPMode::ThreadSafe> FLandGrounds::Groun
 {
 	// (Some 100 KB each on cells of 100 m, by their area on coarser: as many as a view's tiles share.)
 	return Grounds->Get(((uint64)Face << 40) | (uint64)(uint32)Owner, CellCm > 1.0e5 ? 8192 : CellCm > 2.0e4 ? 2048 : 512, [&]() { return MakeGround(Face, Owner, L); });
+}
+
+void FLandGrounds::SetTune(const FLandShapeTune& In)
+{
+	Tune = In;
+	Falls.SetNumUninitialized(32768);
+	for (int32 n = 0; n < Falls.Num(); ++n) { Falls[n] = FallOf(n); }
+}
+
+void FLandGrounds::Rest() const
+{
+	const double Last = LastShaped.load();
+	if (Last <= 0.0 || Shaping.load() > 0 || FPlatformTime::Seconds() - Last < 5.0) { return; }
+	LastShaped.store(0.0);
+	Lattices->Keep(1); Coarse->Keep(1000); Fine->Keep(500);
+	Grounds->Keep(CellCm > 1.0e5 ? 1000 : CellCm > 2.0e4 ? 300 : 64);
 }
 
 int32 FLandGrounds::Shape(int32 Face, int32 X0, int32 Y0, int32 S, TArray<float>& OutH, TArray<uint8>& OutShaped) const
@@ -723,9 +945,33 @@ int32 FLandGrounds::Shape(int32 Face, int32 X0, int32 Y0, int32 S, TArray<float>
 	// (The lattice out so far that each ground that reaches the square, and all it is worked out from, lies well within it, and
 	// comes out the same from this one as from any other square's: a ground's own reach goes by the model's cells, but what
 	// is read about it by its smoothings' reach, in km, however small the world's cells are.)
-	FLattice L;
+	// (And most of it is that margin: one is made for so many tiles together, 4 by 4 of the finest grid's or 2 by 2 of the next (the coarsest's are wide against their margin, and have each its own),
+	// for whichever of them comes first, and read by the others. A square that is not a tile of theirs has its own.)
+	Shaping.fetch_add(1);
+	TSharedPtr<const FLattice, ESPMode::ThreadSafe> Shared;
 	{
-		MakeLattice(Face, Xa - Wide, Ya - Wide, Xa + W + Wide, Ya + W + Wide, L);
+		constexpr int32 Core = FLandDetailTiles::Core;
+		const int32 Q = (CellCm > 1.0e5 ? 1 : CellCm > 2.0e4 ? 2 : 4) * Core, Pad = FLandDetailTiles::Band + 2 + Rim;
+		const int32 Sx = ShapeDiv(X0 + S / 2, Q), Sy = ShapeDiv(Y0 + S / 2, Q);
+		if (Xa >= Sx * Q - Pad && Ya >= Sy * Q - Pad && Xa + W <= (Sx + 1) * Q + Pad && Ya + W <= (Sy + 1) * Q + Pad)
+		{
+			// (Some 5 to 13 MB each.)
+			Shared = Lattices->Get(ShapeKey(Face, Sx, Sy), 8, [&]()
+			{
+				TSharedPtr<FLattice, ESPMode::ThreadSafe> Made1 = MakeShared<FLattice, ESPMode::ThreadSafe>();
+				MakeLattice(Face, Sx * Q - Pad - Wide, Sy * Q - Pad - Wide, (Sx + 1) * Q + Pad + Wide, (Sy + 1) * Q + Pad + Wide, *Made1);
+				return TSharedPtr<const FLattice, ESPMode::ThreadSafe>(Made1);
+			});
+		}
+		else
+		{
+			TSharedPtr<FLattice, ESPMode::ThreadSafe> Own = MakeShared<FLattice, ESPMode::ThreadSafe>();
+			MakeLattice(Face, Xa - Wide, Ya - Wide, Xa + W + Wide, Ya + W + Wide, *Own);
+			Shared = Own;
+		}
+	}
+	const FLattice& L = *Shared;
+	{
 		TSet<int32> Had;
 		for (int32 k = 0; k < L.W * L.H; ++k)
 		{
@@ -763,7 +1009,7 @@ int32 FLandGrounds::Shape(int32 Face, int32 X0, int32 Y0, int32 S, TArray<float>
 			}
 		}
 	}
-	TArray<FShapeQ> Heap;
+	TShapeHeap<FShapeMore> Heap;
 	Heap.Reserve(Num);
 	for (int32 By = ShapeDiv(Ya, FineB); By <= ShapeDiv(Ya + W - 1, FineB); ++By)
 	{
@@ -793,7 +1039,7 @@ int32 FLandGrounds::Shape(int32 Face, int32 X0, int32 Y0, int32 S, TArray<float>
 	const double SideCm = FMath::Max(3.0e4, 1.5 * CellCm);
 	{
 		const int32 Rc = FMath::CeilToInt32(SideCm / CellCm);
-		for (const FShapeQ& Fl : Heap)
+		for (const FShapeQ& Fl : Heap.A)
 		{
 			const int32 I = Fl.K % W, J = Fl.K / W;
 			for (int32 b = FMath::Max(J - Rc, 0); b <= FMath::Min(J + Rc, W - 1); ++b)
@@ -820,11 +1066,10 @@ int32 FLandGrounds::Shape(int32 Face, int32 X0, int32 Y0, int32 S, TArray<float>
 		Heap.Reset();
 		for (int32 k = 0; k < Num; ++k) { if (Side[k] > Hh[k] && Floor[k] == 0) { Heap.Add({ Side[k], k }); } }
 	}
-	Heap.Heapify(FShapeMore());
+	Heap.Heapify();
 	while (Heap.Num() > 0)
 	{
-		FShapeQ It;
-		Heap.HeapPop(It, FShapeMore(), EAllowShrinking::No);
+		const FShapeQ It = Heap.Pop();
 		if (It.V < Side[It.K]) { continue; }
 		const int32 I = It.K % W, J = It.K / W;
 		for (int32 n = 0; n < 8; ++n)
@@ -835,20 +1080,20 @@ int32 FLandGrounds::Shape(int32 Face, int32 X0, int32 Y0, int32 S, TArray<float>
 			if (Floor[k] != 0) { continue; }
 			// (In whole sixteenths of a centimetre: two ways round of the same steps come to the same.)
 			const double V = FMath::FloorToDouble((It.V - 0.7 * Tune.SlopeMax * CellCm * (n < 4 ? 1.0 : UE_DOUBLE_SQRT_2)) * 16.0) / 16.0;
-			if (V > Side[k] && V > Hh[k]) { Side[k] = V; Heap.HeapPush({ V, k }, FShapeMore()); }
+			if (V > Side[k] && V > Hh[k]) { Side[k] = V; Heap.Push({ V, k }); }
 		}
 	}
 	for (int32 k = 0; k < Num; ++k) { if (Floor[k] == 0) { Hh[k] = FMath::Max(Hh[k], Side[k]); } }
 	// ---- no side of a divide steeper than a hillside stands, and the crests eased. Half as steep at its foot by standing water:
 	// over that cell it passes into the model's own shore, which lies lower (FLandDetailTiles' ground), and at a hillside's
 	// slope the two together made a wall round every lake with hills by it ----
-	Heap.Reset();
-	for (int32 k = 0; k < Num; ++k) { Heap.Add({ Hh[k], k }); }
-	Heap.Heapify(FShapeLess());
-	while (Heap.Num() > 0)
+	TShapeHeap<FShapeLess> Lowest;
+	Lowest.Reserve(Num);
+	for (int32 k = 0; k < Num; ++k) { Lowest.Add({ Hh[k], k }); }
+	Lowest.Heapify();
+	while (Lowest.Num() > 0)
 	{
-		FShapeQ It;
-		Heap.HeapPop(It, FShapeLess(), EAllowShrinking::No);
+		const FShapeQ It = Lowest.Pop();
 		if (It.V > Hh[It.K]) { continue; }
 		const int32 I = It.K % W, J = It.K / W;
 		for (int32 n = 0; n < 8; ++n)
@@ -857,7 +1102,7 @@ int32 FLandGrounds::Shape(int32 Face, int32 X0, int32 Y0, int32 S, TArray<float>
 			if (a < 0 || b < 0 || a >= W || b >= W) { continue; }
 			const int32 k = b * W + a;
 			const double Most = It.V + (Floor[It.K] == 3 ? 0.5 : 1.0) * Tune.SlopeMax * CellCm * (n < 4 ? 1.0 : UE_DOUBLE_SQRT_2);
-			if (Floor[k] == 0 && Hh[k] > Most) { Hh[k] = Most; Heap.HeapPush({ Most, k }, FShapeLess()); }
+			if (Floor[k] == 0 && Hh[k] > Most) { Hh[k] = Most; Lowest.Push({ Most, k }); }
 		}
 	}
 	for (int32 t = 0; t < 2; ++t)
@@ -900,5 +1145,7 @@ int32 FLandGrounds::Shape(int32 Face, int32 X0, int32 Y0, int32 S, TArray<float>
 			OutH[j * S + i] = (float)Hh[k]; OutShaped[j * S + i] = Floor[k] == 3 ? 0 : 1;
 		}
 	}
+	LastShaped.store(FPlatformTime::Seconds());
+	Shaping.fetch_sub(1);
 	return Owners.Num();
 }

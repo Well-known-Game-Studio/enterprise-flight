@@ -81,6 +81,9 @@ private:
 	double Cell = 1.0;
 	mutable FRWLock Lock;
 	mutable TMap<int32, FNode> Nodes;
+	mutable FRWLock CourseLock;
+	mutable TMap<int32, FCourse> Courses;
+	FCourse MakeCourse(int32 C) const;
 	FNode Make(int32 C, bool& bOutDown) const;
 	/** The least level a valley at a place in a cell may have by the rivers and lakes of the cells about: no further under
 	 *  their water than land between falls at one in four, cm. It holds back only the deepest, some hundreds of metres under that
