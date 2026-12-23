@@ -1291,7 +1291,7 @@ namespace SlonkTerrain
 		// Its lakes and rivers, where the model holds them (FLandModel::WaterAt), as fine as the sample asked: the valleys
 		// eased to their floodplains, the channels cut, and the water's level where it stands.
 		FLandWater LandWater;
-		double Laid = 0.0;
+		double Laid = 0.0, Soaked = Banks;
 		if (P.Land.IsValid() && P.Land->HasWater() && !P.bAirless)
 		{
 			const double Before = HeightCm;
@@ -1300,10 +1300,13 @@ namespace SlonkTerrain
 			// (A delta's plain is its river's sediment, as deep as it raised the ground: over the sea, or a low coast, the
 			// field's rock and walls there are buried under it. The land shaped to it lies at its plain already: over the field's.)
 			Laid = (double)LandWater.Fan * SmoothStep(0.0, 200.0, HeightCm - UnshapedCm);
+			// (What is drawn on it, from far off, by its floodplains as they show from there.)
+			const bool bFromFar = !bGroundOnly && LandWater.BanksSeen != LandWater.Banks;
+			Soaked = FMath::Max(Banks, (double)(bFromFar ? LandWater.BanksSeen : LandWater.Banks));
 			Banks = FMath::Max(Banks, (double)LandWater.Banks);
 			// (The gullies' hollows gone where the valleys' floodplains lie over them, for the snow as for the land.)
 			Hollow *= 1.0 - FMath::Clamp((double)LandWater.Banks, 0.0, 1.0);
-			Out.Held = (float)FMath::Max(FMath::Max((double)LandWater.Banks, (double)LandWater.ShoreW), SmoothStep(0.0, 0.05, (double)LandWater.Lake));
+			Out.Held = (float)FMath::Max(bFromFar ? (double)LandWater.BanksSeen : FMath::Max((double)LandWater.Banks, (double)LandWater.ShoreW), SmoothStep(0.0, 0.05, (double)LandWater.Lake));
 			Out.Salt = LandWater.Salt;
 			// (In a valley of the model's rivers, or a lake's, the field's own canyon river gives way: its water stands a fixed
 			// height over a bed the model has reshaped, and would float over the fill. Over the model's first say there (a river's
@@ -1501,7 +1504,10 @@ namespace SlonkTerrain
 			const double Wander = Noise3(Dir * (R / 3.0e4) + P.Seed * 2.9 + FVector(6.1, 1.3, 8.7)), Patches = Noise3(Dir * (R / 1.2e4) + P.Seed * 4.3 + FVector(3.7, 9.1, 0.5));
 			const double Band = FMath::Clamp(1.2 * Wd + 1000.0, 1500.0, 8000.0) * (1.0 + 0.5 * Wander);
 			const double Fringe = FMath::Clamp(250.0 + Wd / 6.0, 250.0, 2000.0) * (1.0 + 0.5 * Patches);
-			double Marsh = (1.0 - SmoothStep(Fringe, 2.0 * Fringe, Edge)) * (double)LandWater.EdgeGentle * SmoothStep(-0.45, -0.15, Patches);
+			// (From far off, on points kilometres apart, as much fainter as they are narrower than the ground between: whole at each
+			// point that fell on a river's edge, its reeds were a row of pale spots from orbit.)
+			auto Shown = [&](double WideCm) { return AskedWavelengthCm > FLandModel::SeenFromCm ? FMath::Min(WideCm / (0.5 * AskedWavelengthCm), 1.0) : 1.0; };
+			double Marsh = (1.0 - SmoothStep(Fringe, 2.0 * Fringe, Edge)) * (double)LandWater.EdgeGentle * SmoothStep(-0.45, -0.15, Patches) * Shown(3.0 * Fringe);
 			if (LandWater.FreshShore > 0.f) { Marsh = FMath::Max(Marsh, (double)LandWater.FreshShore * (1.0 - SmoothStep(60.0, 200.0, HeightCm - LandWater.ShoreCm))); }
 			double Brackish = (double)LandWater.EstSalt, Sheltered = FMath::Max(SmoothStep(0.0, 0.3, (double)LandWater.Fan), (double)LandWater.EstShelter);
 			// (The heights the coasts' marsh and its salt reach to wander by up to a metre over a few hundred metres, so on the
@@ -1523,7 +1529,7 @@ namespace SlonkTerrain
 				Brackish = FMath::Max(Brackish, Near * FLandModel::BasinSaltOver(HeightCm - BasinLevel));
 			}
 			const double Bare = 1.0 - SmoothStep(0.2, 0.6, (double)Out.Salt);
-			Out.Bank = (float)((1.0 - SmoothStep(Band, 2.0 * Band, Edge)) * Bare);
+			Out.Bank = (float)((1.0 - SmoothStep(Band, 2.0 * Band, Edge)) * Bare * Shown(3.0 * Band));
 			Out.Marsh = (float)(Marsh * Bare);
 			Out.Sheltered = (float)FMath::Clamp(Sheltered, 0.0, 1.0);
 			Out.Brackish = (float)FMath::Clamp(Brackish, 0.0, 1.0);
@@ -1589,7 +1595,7 @@ namespace SlonkTerrain
 		if (P.Climate == EClimateModel::Classic)
 		{
 			Rained();
-			Wet = FMath::Max(Wet, Banks * 0.8);
+			Wet = FMath::Max(Wet, Soaked * 0.8);
 			if (P.bAirless) { Wet = 0.0; }
 			const double Lat = FMath::Abs(Dir.Z);
 			Polar = SmoothStep(P.IceCapStart - 0.06, P.IceCapStart + 0.04, Lat);
@@ -1609,7 +1615,7 @@ namespace SlonkTerrain
 			const double TN = LapseNPerCm * (Line - Hs);
 			Wet *= 1.0 - SmoothStep(0.5, 0.85, TN);
 			Rained();
-			Wet = FMath::Max(Wet, Banks * 0.8);
+			Wet = FMath::Max(Wet, Soaked * 0.8);
 			if (P.bAirless) { Wet = 0.0; }
 			// A locked world has no poles to its cold: its cap is the far side's, from the snowline alone.
 			Polar = P.Climate == EClimateModel::Spin ? SmoothStep(P.IceCapStart - 0.06, P.IceCapStart + 0.04, FMath::Abs(Dir.Z)) : 0.0;

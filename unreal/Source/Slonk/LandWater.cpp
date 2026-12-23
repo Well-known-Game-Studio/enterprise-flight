@@ -1889,6 +1889,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 		return RR >= 0 && Pr == Flat(R) ? FlatNext(R) : Pr * 2.0 - Pc;
 	};
 	const double Asked = FMath::Max(MinWavelengthCm, 0.0);
+	double PlainSeen = 0.0;
 
 	// ---- deltas: the land a river's sediment built out into the sea where it meets it, as the carve grew it (each mouth's
 	// shape, DeltaShapes) ----
@@ -2491,6 +2492,11 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 			WallRise += Rise * Say; WallAway += Rc.Away * Say;
 			const double OnPlain = (1.0 - FMath::SmoothStep(Plain, 2.0 * Plain, Off)) * Wt * (1.0 - InLake);
 			Valley = FMath::Max(Valley, OnPlain);
+			if (Asked > SeenFromCm)
+			{
+				const double Over = FMath::Max(Plain, 0.6 * Asked);
+				PlainSeen = FMath::Max(PlainSeen, Plain / Over * (1.0 - FMath::SmoothStep(Over, 2.0 * Over, Off)) * Rc.Fade * (1.0 - InLake));
+			}
 			ShoreLevel += Rc.Level * OnPlain; ShoreWt += OnPlain;
 			// Its channel, cut into the floor: a parabola to its depth across its width, its water at its level. Not cut
 			// where the sample is coarser than the river.
@@ -2625,6 +2631,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 	// more over the pan; a river's channel cut down through ground over it is the river's.)
 	W.Salt = (float)FMath::Max(PanOutline * (1.0 - FMath::SmoothStep(0.0, 300.0, FMath::Max(PanOver, G - LakeLevel - 100.0))), SaltRim);
 	W.Banks = (float)Valley;
+	W.BanksSeen = Asked > SeenFromCm ? (float)PlainSeen : W.Banks;
 	if (bChannel && G < RiverLevel) { W.bWater = true; W.LevelCm = RiverLevel; W.bRiverOnly = true; }
 	// The lake over it all where the ground lies under its level.
 	W.Lake = (float)LakeMask;

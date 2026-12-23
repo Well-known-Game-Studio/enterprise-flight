@@ -3290,7 +3290,9 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 			// river all about it (above), so the material can tell where a triangle is the one river's and draw it there to the
 			// pixel; and whether the point is in a river's water, for where it is not. A river's water is drawn from them
 			// alone, the sea's and a lake's from the colour's green.)
-			const bool bInRiver = S.bModelRiver || FMath::Abs(S.RiverS) < 1.f;
+			// (Not a river far narrower than the cells, which a point may yet fall in: a whole cell was painted as water, and small
+			// rivers were rows of blue dots from orbit. It is drawn from how far across it the points lie, where that is had.)
+			const bool bInRiver = S.bModelRiver || (FMath::Abs(S.RiverS) < 1.f && MinWavelength < 5.0e4);
 			Vid[j * GW + i] = AddVert(Pos[k], Nf, FVector2f(HeightN, Slope), FVector2f(S.Wet, S.Rock), FVector2f(S.Ice, S.Canyon), FVector2f(P.Geology != EGeology::None ? S.Geo : S.Linea, Cover.IsValidIndex(j * GW + i) ? Cover[j * GW + i] : 0.f),
 				FVector2f(S.RiverS, OneRiver[j * GW + i] ? 1.f : 0.f), FVector2f(S.Salt, bInRiver ? 1.f : 0.f), FVector2f(S.Sheltered, S.Brackish),
 				// (The reeds in a layer of their own (UV7), not netted against the salt crust in UV5: where the two meet, a crust's
