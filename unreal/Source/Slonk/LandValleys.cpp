@@ -205,17 +205,19 @@ FLandValleys::FCourse FLandValleys::MakeCourse(int32 C) const
 {
 	FCourse Cr;
 	const FNode A = NodeOf(C);
-	if (A.Kind != EKind::Valley) { return Cr; }
+	if (A.Kind != EKind::Valley && A.Kind != EKind::Lake) { return Cr; }
 	const FLandModel& M = *World.Land;
 	const int32 R = M.DownOf(C), Up = M.UpOf(C), RR = R >= 0 ? M.DownOf(R) : -1;
 	if (R < 0) { return Cr; }
 	const FNode B = NodeOf(R);
 	Cr.P[1] = A.Dir; Cr.P[2] = B.Dir;
 	const FNode U = Up >= 0 ? NodeOf(Up) : FNode();
-	Cr.P[0] = Up >= 0 && U.Kind == EKind::Valley ? U.Dir : A.Dir * 2.0 - B.Dir;
+	Cr.P[0] = Up >= 0 && (U.Kind == EKind::Valley || A.Kind == EKind::Lake) ? U.Dir : A.Dir * 2.0 - B.Dir;
 	Cr.P[3] = RR >= 0 ? NodeOf(RR).Dir : B.Dir * 2.0 - A.Dir;
 	Cr.Bend[0] = 0.06 * ValleyRand(C, 71); Cr.Bend[1] = 0.06 * ValleyRand(C, 72); Cr.Bend[2] = 0.04 * ValleyRand(C, 73);
 	Cr.ReachCm = FVector::Dist(A.Dir, B.Dir) * World.RadiusCm;
+	// (Under a lake, or on a river's floodplain, where no valley of its own shows: only how it would run on under a lake.)
+	if (A.Kind == EKind::Lake) { Cr.DrownFrom = 0.0; Cr.DrownT = 1.0; Cr.bUnder = true; return Cr; }
 	Cr.Level0 = A.LevelCm; Cr.Level1 = FMath::Min(B.LevelCm, A.LevelCm);
 	Cr.bHas = true;
 	// (Where it comes to water, or its floodplain, the next one's or any it meets on the way there: at that water's level, and it
@@ -232,7 +234,7 @@ FLandValleys::FCourse FLandValleys::MakeCourse(int32 C) const
 		auto InLakeAt = [&](double T)
 		{
 			const FPlanetTerrainSample S = SlonkTerrain::SampleStructureGround(World, Cr.At(T), 2.0e4);
-			return S.bWater && !S.bModelRiver && S.HeightCm > 0.0;
+			return S.bLakeWater;
 		};
 		for (int32 k = 1; k < 16; ++k)
 		{
@@ -243,6 +245,8 @@ FLandValleys::FCourse FLandValleys::MakeCourse(int32 C) const
 			Cr.MeetT = Cr.EndT = Cr.DrownT = Wet;
 			Cr.Level1 = FMath::Min(Level, Cr.Level0);
 			for (int32 q = k; q <= 16 && InLakeAt(q / 16.0); ++q) { Cr.DrownT = q / 16.0; }
+			Cr.DrownFrom = Wet;
+			Cr.bUnder = Cr.DrownT > Wet;
 			break;
 		}
 	}

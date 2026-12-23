@@ -24,7 +24,7 @@ namespace
 	 *  over 6 km more, and the climb from the water about it. */
 	constexpr double LatticePastCm = 3.0e6;
 	/** How far into a lake its points' ways to its shore are followed, cm: what is further in is all its middle. */
-	constexpr double LakeFarCm = 4.0e5;
+	constexpr double LakeFarCm = 6.0e5;
 	/** How far under its level a lake stands in the valleys that run on under it, at their mouths, cm. */
 	constexpr double LakeMouthCm = 500.0;
 
@@ -180,6 +180,8 @@ struct FLandGrounds::FCoarseBlock
 	uint8 Range[CoarseB * CoarseB];
 	/** 0, or as a block of the grid's cells has it (FFineBlock::Floor): 2 held ground, 3 water. */
 	uint8 Held[CoarseB * CoarseB];
+	/** Whether that is a lake's own water. */
+	uint8 Lake[CoarseB * CoarseB];
 };
 
 /** A block of the grid's cells: which are floors (water, floodplains, the main valleys'), their levels, and whose valley
@@ -191,6 +193,8 @@ struct FLandGrounds::FFineBlock
 	int32 Line[FineB * FineB];
 	/** 0: ground; 1: a main valley's floor, the ground to come down to it; 2: ground the model's water holds, 3: its water. */
 	uint8 Floor[FineB * FineB];
+	/** Whether that is a lake's own water. */
+	uint8 Lake[FineB * FineB];
 };
 
 struct FLandGrounds::FLattice
@@ -219,7 +223,7 @@ struct FLandGrounds::FLattice
 		return FMath::Lerp(FMath::Lerp((double)A[K], (double)A[K + 1], Fx - I), FMath::Lerp((double)A[K + W], (double)A[K + W + 1], Fx - I), Fy - J);
 	}
 	/** How deep a lake's bed lies so far in from its shore, where it is shaped as far as Far in and the land about has such relief. */
-	static double LakeDepth(const FLandShapeTune& Tune, double Relief, double In, double Far) { return Tune.LakeDeep * Relief * FMath::Min(In / FMath::Max(Far, 1.0), 1.0) * FMath::Min(Far / Tune.LakeBand, 1.0); }
+	static double LakeDepth(const FLandShapeTune& Tune, double Relief, double In, double Far) { return Tune.LakeDeep * Relief * FMath::Min(In / FMath::Max(Far, 1.0), 1.0); }
 	/** What a cell of a lake is to the land about it (bLine: a valley runs on there under it), and how deep under the lake's level. */
 	enum class EBed : uint8 { /** Its bed near its shore, shaped as land is. */ Shaped, /** A valley's floor, drowned. */ Valley, /** Further in: the model's own, the land's way out. */ Deep };
 	EBed BedAt(int32 X, int32 Y, int32 Step, const FLandShapeTune& Tune, bool bLine, double& OutDepth) const
@@ -435,11 +439,12 @@ TSharedPtr<const FLandGrounds::FCoarseBlock, ESPMode::ThreadSafe> FLandGrounds::
 	{
 		const int32 I = k % CoarseB, J = k / CoarseB, q = (J / Every) * (Nq + 1) + I / Every;
 		const uint8 All = Open[q] == Open[q + 1] && Open[q] == Open[q + Nq + 1] && Open[q] == Open[q + Nq + 2] ? Open[q] : 0;
+		B->Lake[k] = 0;
 		if (All == 2) { B->Held[k] = 3; B->H[k] = 0.f; B->Range[k] = 0; continue; }
 		// (Out on a lake, its one level at all four.)
 		if (All == 3 && HeldLevelCm(Q[q]) == HeldLevelCm(Q[q + 1]) && HeldLevelCm(Q[q]) == HeldLevelCm(Q[q + Nq + 1]) && HeldLevelCm(Q[q]) == HeldLevelCm(Q[q + Nq + 2]))
 		{
-			B->Held[k] = 3; B->H[k] = (float)HeldLevelCm(Q[q]); B->Range[k] = (uint8)FMath::Clamp(FMath::RoundToInt32(255.f * Q[q].Mountain), 0, 255);
+			B->Held[k] = 3; B->Lake[k] = Q[q].bLakeWater ? 1 : 0; B->H[k] = (float)HeldLevelCm(Q[q]); B->Range[k] = (uint8)FMath::Clamp(FMath::RoundToInt32(255.f * Q[q].Mountain), 0, 255);
 			continue;
 		}
 		if (All == 1 && !bByRiver[(J / Every) * Nq + I / Every])
@@ -453,6 +458,7 @@ TSharedPtr<const FLandGrounds::FCoarseBlock, ESPMode::ThreadSafe> FLandGrounds::
 		}
 		const FPlanetTerrainSample S = SlonkTerrain::SampleStructureGround(World, PointAt(I, J), Finest);
 		B->Held[k] = !IsHeld(S) ? 0 : IsBed(S) ? 3 : 2;
+		B->Lake[k] = B->Held[k] == 3 && S.bLakeWater ? 1 : 0;
 		B->H[k] = (float)(IsHeld(S) ? HeldLevelCm(S) : S.HeightCm);
 		B->Range[k] = (uint8)FMath::Clamp(FMath::RoundToInt32(255.f * S.Mountain), 0, 255);
 	}
@@ -464,7 +470,7 @@ TSharedPtr<const FLandGrounds::FFineBlock, ESPMode::ThreadSafe> FLandGrounds::Ma
 	TSharedPtr<FFineBlock, ESPMode::ThreadSafe> B = MakeShared<FFineBlock, ESPMode::ThreadSafe>();
 	const FLandModel& M = *World.Land;
 	const int32 X0 = Bx * FineB, Y0 = By * FineB;
-	for (int32 k = 0; k < FineB * FineB; ++k) { B->Level[k] = 0.f; B->Line[k] = -1; B->Floor[k] = 0; }
+	for (int32 k = 0; k < FineB * FineB; ++k) { B->Level[k] = 0.f; B->Line[k] = -1; B->Floor[k] = 0; B->Lake[k] = 0; }
 	// (Each main valley that runs through it, and each river, the lowest where two do.)
 	TArray<int32> Cells;
 	CellsAbout(Face, X0, Y0, X0 + FineB, Y0 + FineB, 1.6 * Valleys.CellCm(), Cells);
@@ -473,22 +479,31 @@ TSharedPtr<const FLandGrounds::FFineBlock, ESPMode::ThreadSafe> FLandGrounds::Ma
 	int32 Under[FineB * FineB];
 	bool bUnder = false;
 	for (int32& U : Under) { U = -1; }
-	auto Drown = [&]() { for (int32 k = 0; k < FineB * FineB && bUnder; ++k) { if (B->Floor[k] == 3 && B->Line[k] < 0) { B->Line[k] = Under[k]; } } };
+	// (300 m wide on the finest grid, so its cells join side by side and not at their corners alone, where the ribs beside close it.)
+	const int32 WideU = FMath::RoundToInt32(1.2e4 / CellCm);
+	auto MarkUnder = [&](int32 I, int32 J, int32 C)
+	{
+		for (int32 b = FMath::Max(J - WideU, 0); b <= FMath::Min(J + WideU, FineB - 1); ++b)
+		{
+			for (int32 a = FMath::Max(I - WideU, 0); a <= FMath::Min(I + WideU, FineB - 1); ++a) { int32& U = Under[b * FineB + a]; U = U < 0 ? C : FMath::Min(U, C); bUnder = true; }
+		}
+	};
+	auto Drown = [&]() { for (int32 k = 0; k < FineB * FineB && bUnder; ++k) { if (B->Lake[k] && B->Line[k] < 0) { B->Line[k] = Under[k]; } } };
 	const int32 NearC = FMath::Max(FMath::CeilToInt32(6.0e4 / CellCm), 1);
 	for (const int32 C : Cells)
 	{
 		const bool bRiver = Valleys.NodeOf(C).Kind == FLandValleys::EKind::River;
 		const FLandValleys::FCourse Cr = bRiver ? FLandValleys::FCourse() : Course(C);
-		if (!bRiver && !Cr.bHas) { continue; }
+		if (!bRiver && !Cr.bHas && !Cr.bUnder) { continue; }
 		const int32 R = M.DownOf(C), Ns = FMath::Max(FMath::CeilToInt32(2.5 * (bRiver ? M.RiverReachCm(C) : Cr.ReachCm) / CellCm), 2);
-		const int32 Nd = Cr.DrownT > Cr.EndT ? FMath::CeilToInt32(2.5 * Cr.ReachCm * (Cr.DrownT - Cr.EndT) / CellCm) : 0;
-		for (int32 s = 1; s <= Nd; ++s)
+		const int32 Nd = Cr.bUnder ? FMath::CeilToInt32(2.5 * Cr.ReachCm * (Cr.DrownT - Cr.DrownFrom) / CellCm) : 0;
+		for (int32 s = 0; s <= Nd && Nd > 0; ++s)
 		{
 			double X = 0.0, Y = 0.0;
-			if (!GridOf(Face, Cr.At(FMath::Lerp(Cr.EndT, Cr.DrownT, (double)s / Nd)), X, Y)) { continue; }
-			const int32 I = FMath::RoundToInt32(X) - X0, J = FMath::RoundToInt32(Y) - Y0;
-			if (I >= 0 && J >= 0 && I < FineB && J < FineB) { int32& U = Under[J * FineB + I]; U = U < 0 ? C : FMath::Min(U, C); bUnder = true; }
+			if (!GridOf(Face, Cr.At(FMath::Lerp(Cr.DrownFrom, Cr.DrownT, (double)s / Nd)), X, Y)) { continue; }
+			MarkUnder(FMath::RoundToInt32(X) - X0, FMath::RoundToInt32(Y) - Y0, C);
 		}
+		if (!bRiver && !Cr.bHas) { continue; }
 		for (int32 s = 0; s <= Ns; ++s)
 		{
 			const double T = Cr.EndT * s / Ns;
@@ -507,6 +522,7 @@ TSharedPtr<const FLandGrounds::FFineBlock, ESPMode::ThreadSafe> FLandGrounds::Ma
 					for (int32 a = FMath::Max(I - NearC, 0); a <= FMath::Min(I + NearC, FineB - 1); ++a) { Near[b * FineB + a] = 1; }
 				}
 			}
+			if (bRiver) { MarkUnder(I, J, C); }
 			if (I < 0 || J < 0 || I >= FineB || J >= FineB) { continue; }
 			const float Lv = (float)FMath::Max(bRiver ? M.RiverLevelAt(C, R, T) : Cr.LevelCm(T), 0.0);
 			const int32 k = J * FineB + I;
@@ -518,7 +534,7 @@ TSharedPtr<const FLandGrounds::FFineBlock, ESPMode::ThreadSafe> FLandGrounds::Ma
 	{
 		static_assert(CoarseB == FineB, "the lattice's blocks are the grid's where a step is a cell");
 		const TSharedPtr<const FCoarseBlock, ESPMode::ThreadSafe> L = CoarseBlock(Face, Bx, By);
-		for (int32 k = 0; k < FineB * FineB; ++k) { if (L->Held[k]) { B->Floor[k] = L->Held[k]; B->Level[k] = L->H[k]; } }
+		for (int32 k = 0; k < FineB * FineB; ++k) { if (L->Held[k]) { B->Floor[k] = L->Held[k]; B->Level[k] = L->H[k]; B->Lake[k] = L->Lake[k]; } }
 		Drown();
 		return B;
 	}
@@ -535,7 +551,7 @@ TSharedPtr<const FLandGrounds::FFineBlock, ESPMode::ThreadSafe> FLandGrounds::Ma
 		}
 		if (!bLook) { continue; }
 		const FPlanetTerrainSample S = SlonkTerrain::SampleStructureGround(World, DirAt(Face, X, Y), 2.0e4);
-		if (IsHeld(S)) { B->Floor[k] = IsBed(S) ? 3 : 2; B->Level[k] = (float)HeldLevelCm(S); }
+		if (IsHeld(S)) { B->Floor[k] = IsBed(S) ? 3 : 2; B->Level[k] = (float)HeldLevelCm(S); B->Lake[k] = B->Floor[k] == 3 && S.bLakeWater ? 1 : 0; }
 	}
 	Drown();
 	return B;
@@ -549,8 +565,8 @@ void FLandGrounds::MakeLattice(int32 Face, int32 X0, int32 Y0, int32 X1, int32 Y
 	L.W = ShapeDiv(X1, Step) + 2 - L.X0; L.H = ShapeDiv(Y1, Step) + 2 - L.Y0;
 	const int32 W = L.W, H = L.H, NN = W * H;
 	TArray<double> Base, Floor, Range;
-	TArray<uint8> Held;
-	Base.SetNumUninitialized(NN); Range.SetNumUninitialized(NN); Floor.SetNumUninitialized(NN); Held.SetNumUninitialized(NN);
+	TArray<uint8> Held, Lake;
+	Base.SetNumUninitialized(NN); Range.SetNumUninitialized(NN); Floor.SetNumUninitialized(NN); Held.SetNumUninitialized(NN); Lake.SetNumUninitialized(NN);
 	L.Owner.Init(NoOwner, NN);
 	/** Whose valley would run on under a lake there: none's (-1), or a cell's. */
 	TArray<int32> Under;
@@ -561,7 +577,7 @@ void FLandGrounds::MakeLattice(int32 Face, int32 X0, int32 Y0, int32 X1, int32 Y
 	{
 		const int32 Bx0 = ShapeDiv(L.X0, CoarseB), By0 = ShapeDiv(L.Y0, CoarseB), Nx = ShapeDiv(L.X0 + W - 1, CoarseB) - Bx0 + 1, Ny = ShapeDiv(L.Y0 + H - 1, CoarseB) - By0 + 1;
 		ParallelFor(TEXT("LandBlocks"), Nx * Ny, 1, [&](int32 b) { CoarseBlock(Face, Bx0 + b % Nx, By0 + b / Nx); }, EParallelForFlags::BackgroundPriority);
-		ParallelFor(TEXT("LandCourses"), Cells.Num(), 8, [&](int32 c) { if (Valleys.NodeOf(Cells[c]).Kind == FLandValleys::EKind::Valley) { Course(Cells[c]); } }, EParallelForFlags::BackgroundPriority);
+		ParallelFor(TEXT("LandCourses"), Cells.Num(), 8, [&](int32 c) { if (Valleys.NodeOf(Cells[c]).Kind != FLandValleys::EKind::River) { Course(Cells[c]); } }, EParallelForFlags::BackgroundPriority);
 	}
 	for (int32 By = ShapeDiv(L.Y0, CoarseB); By <= ShapeDiv(L.Y0 + H - 1, CoarseB); ++By)
 	{
@@ -574,6 +590,7 @@ void FLandGrounds::MakeLattice(int32 Face, int32 X0, int32 Y0, int32 X1, int32 Y
 				{
 					const int32 k = (j - L.Y0) * W + i - L.X0, q = (j - By * CoarseB) * CoarseB + i - Bx * CoarseB;
 					Base[k] = FMath::Max((double)B->H[q], 0.0); Range[k] = B->Range[q] / 255.0; Held[k] = B->Held[q]; Floor[k] = Held[k] ? Base[k] : ShapeFar;
+					Lake[k] = B->Lake[q] && Base[k] > 0.0 ? 1 : 0;
 				}
 			}
 		}
@@ -589,9 +606,9 @@ void FLandGrounds::MakeLattice(int32 Face, int32 X0, int32 Y0, int32 X1, int32 Y
 			const int32 C = Cells[c];
 			const bool bRiver = Valleys.NodeOf(C).Kind == FLandValleys::EKind::River;
 			const FLandValleys::FCourse Cr = bRiver ? FLandValleys::FCourse() : Course(C);
-			if (!bRiver && !Cr.bHas) { return; }
+			if (!bRiver && !Cr.bHas && !Cr.bUnder) { return; }
 			const int32 R = M.DownOf(C), Ns = FMath::Max(FMath::CeilToInt32(2.5 * (bRiver ? M.RiverReachCm(C) : Cr.ReachCm) / StepCm), 2);
-			for (int32 s = 0; s <= Ns; ++s)
+			for (int32 s = 0; s <= Ns && (bRiver || Cr.bHas); ++s)
 			{
 				const double T = Cr.EndT * s / Ns;
 				double X = 0.0, Y = 0.0;
@@ -603,13 +620,13 @@ void FLandGrounds::MakeLattice(int32 Face, int32 X0, int32 Y0, int32 X1, int32 Y
 				Runs[c].Add({ k, FMath::Max(bRiver ? M.RiverLevelAt(C, R, T) : Cr.LevelCm(T), 0.0) });
 			}
 			// (And on under a lake.)
-			const int32 Nd = Cr.DrownT > Cr.EndT ? FMath::CeilToInt32(2.5 * Cr.ReachCm * (Cr.DrownT - Cr.EndT) / StepCm) : 0;
-			for (int32 s = 1; s <= Nd; ++s)
+			const int32 Nd = Cr.bUnder ? FMath::CeilToInt32(2.5 * Cr.ReachCm * (Cr.DrownT - Cr.DrownFrom) / StepCm) : 0;
+			for (int32 s = 0; s <= Nd && Nd > 0; ++s)
 			{
 				double X = 0.0, Y = 0.0;
-				if (!GridOf(Face, Cr.At(FMath::Lerp(Cr.EndT, Cr.DrownT, (double)s / Nd)), X, Y)) { continue; }
+				if (!GridOf(Face, Cr.At(FMath::Lerp(Cr.DrownFrom, Cr.DrownT, (double)s / Nd)), X, Y)) { continue; }
 				const int32 I = FMath::RoundToInt32(X / Step) - L.X0, J = FMath::RoundToInt32(Y / Step) - L.Y0;
-				if (I >= 0 && J >= 0 && I < W && J < H && Held[J * W + I] == 3) { Drowned[c].Add(J * W + I); }
+				if (I >= 0 && J >= 0 && I < W && J < H && Lake[J * W + I]) { Drowned[c].Add(J * W + I); }
 			}
 		}, EParallelForFlags::BackgroundPriority);
 		for (int32 c = 0; c < Cells.Num(); ++c)
@@ -617,7 +634,7 @@ void FLandGrounds::MakeLattice(int32 Face, int32 X0, int32 Y0, int32 X1, int32 Y
 			for (const FAt& At : Runs[c])
 			{
 				if (L.Owner[At.K] == NoOwner || At.Level < Floor[At.K]) { L.Owner[At.K] = Cells[c]; if (!Held[At.K]) { Floor[At.K] = At.Level; } }
-				if (Held[At.K] == 3) { Drowned[c].Add(At.K); }
+				if (Lake[At.K]) { Drowned[c].Add(At.K); }
 			}
 			for (const int32 K : Drowned[c]) { Under[K] = Under[K] < 0 ? Cells[c] : FMath::Min(Under[K], Cells[c]); }
 		}
@@ -677,36 +694,69 @@ void FLandGrounds::MakeLattice(int32 Face, int32 X0, int32 Y0, int32 X1, int32 Y
 	L.bLakes = false;
 	if (Tune.LakeBand > 0.0)
 	{
-		TArray<double> In;
-		In.SetNumUninitialized(NN);
-		for (int32 k = 0; k < NN; ++k) { const bool bLake = Held[k] == 3 && Base[k] > 0.0; In[k] = bLake ? ShapeFar : 0.0; L.bLakes |= bLake; }
+		for (int32 k = 0; k < NN && !L.bLakes; ++k) { L.bLakes = Lake[k] != 0; }
 		if (L.bLakes)
 		{
-			// (The shore lies about halfway from the last dry point to the first that is not.)
-			Spread(In, [&In](int32, int32 From, double D) { const double On = In[From] > 0.0 ? D : 0.5 * D; return In[From] + On > LakeFarCm ? ShapeFar : On; }, [](int32, int32) {});
-			for (int32 k = 0; k < NN; ++k) { L.InLake[k] = (float)FMath::Min(In[k], LakeFarCm); }
+			// (The shore lies about halfway from the last dry point to the first that is not. Out from there over the lakes' points
+			// alone: most of the land about has none.)
+			TArray<double> In;
+			In.Init(ShapeFar, NN);
+			TShapeHeap<FShapeLess> Heap;
+			auto Beside = [&](int32 k, auto&& Do)
+			{
+				const int32 I = k % W, J = k / W;
+				for (int32 n = 0; n < 8; ++n)
+				{
+					const int32 a = I + ShapeDI[n], b = J + ShapeDJ[n];
+					if (a >= 0 && b >= 0 && a < W && b < H) { Do(b * W + a, StepCm * (n < 4 ? 1.0 : UE_DOUBLE_SQRT_2)); }
+				}
+			};
+			for (int32 k = 0; k < NN; ++k)
+			{
+				if (!Lake[k]) { continue; }
+				Beside(k, [&](int32 q, double D) { if (!Lake[q]) { In[k] = FMath::Min(In[k], 0.5 * D); } });
+				if (In[k] < ShapeFar) { Heap.Add({ In[k], k }); }
+			}
+			Heap.Heapify();
+			while (Heap.Num() > 0)
+			{
+				const FShapeQ It = Heap.Pop();
+				if (It.V > In[It.K]) { continue; }
+				Beside(It.K, [&](int32 q, double D) { const double V = It.V + D; if (Lake[q] && V < In[q] && V <= LakeFarCm) { In[q] = V; Heap.Push({ V, q }); } });
+			}
+			// (How far in from its shore the lake goes about each point: the most of what the points within that reach have.)
 			const int32 R = FMath::CeilToInt32(LakeFarCm / StepCm);
 			TArray<float> Row;
-			Row.SetNumUninitialized(NN);
-			for (int32 j = 0; j < H; ++j)
+			Row.Init(0.f, NN);
+			TArray<uint8> bRow;
+			bRow.Init(0, H);
+			for (int32 k = 0; k < NN; ++k)
 			{
-				for (int32 i = 0; i < W; ++i) { float V = 0.f; for (int32 a = FMath::Max(i - R, 0); a <= FMath::Min(i + R, W - 1); ++a) { V = FMath::Max(V, L.InLake[j * W + a]); } Row[j * W + i] = V; }
+				if (!Lake[k]) { continue; }
+				const int32 I = k % W, J = k / W;
+				const float V = (float)FMath::Min(In[k], LakeFarCm);
+				L.InLake[k] = V;
+				bRow[J] = 1;
+				for (int32 a = FMath::Max(I - R, 0); a <= FMath::Min(I + R, W - 1); ++a) { Row[J * W + a] = FMath::Max(Row[J * W + a], V); }
 			}
 			for (int32 j = 0; j < H; ++j)
 			{
-				for (int32 i = 0; i < W; ++i)
-				{
-					float V = 0.f;
-					for (int32 b = FMath::Max(j - R, 0); b <= FMath::Min(j + R, H - 1); ++b) { V = FMath::Max(V, Row[b * W + i]); }
-					// (Further here and less there, by a slow noise: the same all round, every lake had headlands of one length.)
-					const FVector D = DirAt(Face, (L.X0 + i) * Step, (L.Y0 + j) * Step);
-					const double Wide = V <= 0.f ? 0.0 : FMath::Pow(2.0, Tune.LakeWander * FMath::PerlinNoise3D(D * (World.RadiusCm / Tune.LakeWanderCm) + World.Seed * 2.7));
-					L.Band[j * W + i] = (float)FMath::Min(Tune.LakeShare * V, Tune.LakeBand * Wide);
-				}
+				if (!bRow[j]) { continue; }
+				const float* From = &Row[j * W];
+				for (int32 b = FMath::Max(j - R, 0); b <= FMath::Min(j + R, H - 1); ++b) { float* To = &L.Band[b * W]; for (int32 i = 0; i < W; ++i) { To[i] = FMath::Max(To[i], From[i]); } }
+			}
+			// (And how far in its bed is shaped: further here and less there, by a slow noise: the same all round, every lake had
+			// headlands of one length.)
+			for (int32 k = 0; k < NN; ++k)
+			{
+				if (L.Band[k] <= 0.f) { continue; }
+				const FVector D = DirAt(Face, (L.X0 + k % W) * Step, (L.Y0 + k / W) * Step);
+				const double Wide = FMath::Pow(2.0, Tune.LakeWander * FMath::PerlinNoise3D(D * (World.RadiusCm / Tune.LakeWanderCm) + World.Seed * 2.7));
+				L.Band[k] = (float)FMath::Min(Tune.LakeShare * L.Band[k], Tune.LakeBand * Wide);
 			}
 			for (int32 k = 0; k < NN; ++k)
 			{
-				if (Held[k] != 3 || Base[k] <= 0.0 || L.InLake[k] >= L.Band[k]) { continue; }
+				if (!Lake[k] || L.InLake[k] >= L.Band[k]) { continue; }
 				L.Owner[k] = Under[k] >= 0 ? Under[k] : NoOwner;
 				if (Under[k] < 0) { Floor[k] = ShapeFar; }
 			}
@@ -762,7 +812,7 @@ void FLandGrounds::MakeLattice(int32 Face, int32 X0, int32 Y0, int32 X1, int32 Y
 	{
 		for (int32 k = 0; k < NN; ++k)
 		{
-			if (Held[k] != 3 || Base[k] <= 0.0) { continue; }
+			if (!Lake[k]) { continue; }
 			const double Depth = FLattice::LakeDepth(Tune, Relief[k], L.InLake[k], L.Band[k]);
 			if (L.InLake[k] >= L.Band[k]) { Floor[k] = Base[k] - Depth; }
 			else if (Under[k] >= 0) { Floor[k] = Base[k] - Depth - LakeMouthCm; }
@@ -819,7 +869,7 @@ TSharedPtr<const FLandGrounds::FGround, ESPMode::ThreadSafe> FLandGrounds::MakeG
 					Level[k] = B->Level[q];
 					const int32 Whose = B->Line[q] >= 0 ? B->Line[q] : L.Owner[L.At(i, j, Step)];
 					Floor[k] = B->Floor[q] == 0 ? 1 : Whose == Owner ? 3 : 2;
-					if (L.bLakes && B->Floor[q] == 3 && Level[k] > 0.f)
+					if (L.bLakes && B->Lake[q] && Level[k] > 0.f)
 					{
 						double Depth = 0.0;
 						const FLattice::EBed Bed = L.BedAt(i, j, Step, Tune, B->Line[q] >= 0, Depth);
@@ -1175,7 +1225,7 @@ int32 FLandGrounds::Shape(int32 Face, int32 X0, int32 Y0, int32 S, TArray<float>
 					const int32 k = (j - Ya) * W + i - Xa, q = (j - By * FineB) * FineB + i - Bx * FineB;
 					Floor[k] = B->Floor[q];
 					double Level = B->Level[q], Else = Wanted[k];
-					if (L.bLakes && Floor[k] == 3 && Level > 0.0)
+					if (L.bLakes && B->Lake[q] && Level > 0.0)
 					{
 						double Depth = 0.0;
 						const FLattice::EBed Bed = L.BedAt(i, j, Step, Tune, B->Line[q] >= 0, Depth);

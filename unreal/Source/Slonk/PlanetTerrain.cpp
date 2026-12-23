@@ -1306,8 +1306,13 @@ namespace SlonkTerrain
 			Banks = FMath::Max(Banks, (double)LandWater.Banks);
 			// (The gullies' hollows gone where the valleys' floodplains lie over them, for the snow as for the land.)
 			Hollow *= 1.0 - FMath::Clamp((double)LandWater.Banks, 0.0, 1.0);
-			Out.Held = (float)FMath::Max(bFromFar ? (double)LandWater.BanksSeen : FMath::Max((double)LandWater.Banks, (double)LandWater.ShoreW), SmoothStep(0.0, 0.05, (double)LandWater.Lake));
-			Out.bLakeShore = LandWater.Lake > 0.f && LandWater.Banks <= 0.5f;
+			// (A lake's shore: the low ground by it. Over all the land model has under it, on the headlands that stand in it now (the
+			// land shaped on under it, LandShape.h), its old smooth outline came back as a line in the woods.)
+			const double OverLake = bGroundOnly || LandWater.bWater ? 0.0 : Settled * SmoothStep(500.0, 1500.0, HeightCm - LandWater.ShoreCm);
+			Out.Held = (float)FMath::Max(FMath::Max((double)(bFromFar ? LandWater.BanksSeen : LandWater.Banks), bFromFar ? 0.0 : (double)LandWater.ShoreW * (LandWater.Lake > 0.f ? 1.0 - OverLake : 1.0)),
+				SmoothStep(0.0, 0.05, (double)LandWater.Lake) * (1.0 - OverLake));
+			Out.bLakeWater = LandWater.bWater && LandWater.bLake;
+			Out.bLakeShore = LandWater.Lake > 0.f && LandWater.Banks <= 0.5f && !LandWater.bPan;
 			Out.Salt = LandWater.Salt;
 			// (In a valley of the model's rivers, or a lake's, the field's own canyon river gives way: its water stands a fixed
 			// height over a bed the model has reshaped, and would float over the fill. Over the model's first say there (a river's
@@ -1507,7 +1512,8 @@ namespace SlonkTerrain
 			const double Fringe = FMath::Clamp(250.0 + Wd / 6.0, 250.0, 2000.0) * (1.0 + 0.5 * Patches);
 			// (From far off, on points kilometres apart, as much fainter as they are narrower than the ground between: whole at each
 			// point that fell on a river's edge, its reeds were a row of pale spots from orbit.)
-			auto Shown = [&](double WideCm) { return AskedWavelengthCm > FLandModel::SeenFromCm ? FMath::Min(WideCm / (0.5 * AskedWavelengthCm), 1.0) : 1.0; };
+			const double LevelAsk = P.Land->LevelAskCm(AskedWavelengthCm);
+			auto Shown = [&](double WideCm) { return LevelAsk > FLandModel::SeenFromCm ? FMath::Min(WideCm / (0.5 * LevelAsk), 1.0) : 1.0; };
 			double Marsh = (1.0 - SmoothStep(Fringe, 2.0 * Fringe, Edge)) * (double)LandWater.EdgeGentle * SmoothStep(-0.45, -0.15, Patches) * Shown(3.0 * Fringe);
 			if (LandWater.FreshShore > 0.f) { Marsh = FMath::Max(Marsh, (double)LandWater.FreshShore * (1.0 - SmoothStep(60.0, 200.0, HeightCm - LandWater.ShoreCm))); }
 			double Brackish = (double)LandWater.EstSalt, Sheltered = FMath::Max(SmoothStep(0.0, 0.3, (double)LandWater.Fan), (double)LandWater.EstShelter);

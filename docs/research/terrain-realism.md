@@ -104,6 +104,14 @@ What it took, each found by drawing the lakes as maps:
 - **A trough along every shore.** Low ground beside a lake counted as held by its water, as a floodplain is, so the hills came down to it on both sides. Only a river's floodplain counts now.
 - **Combs.** With the bed the same all round, every headland ran out as far as the next. How far in the bed is shaped wanders by a slow noise, from half to twice as far.
 
+Our review then built the land outside the engine and found what the check on big lakes could not see, all fixed and now in `Slonk.Land.Lakes`:
+
+- **Salt pans** were shaped into hills, for a pan has a lake's outline and no water. They keep their crust again (554 of 557 km² on 12 pans).
+- **Rivers cut off.** A headland could close round a river's mouth, or a lake's outlet: 17 of 75 on a full-size Earth. A drowned valley now runs on from each cell under a lake to the next, down to the lake's way out (0 of 48 newly cut off).
+- **Small lakes** lost up to two thirds of their water. The bed falls faster now, and the shaping goes in by a lake's width: lakes of every size keep 81 to 87% of theirs on the mean, and none under three quarters.
+
+The lakes cost little on arrival: seven jumps take 27.5 s, against 27.0 before.
+
 Plains needed nothing more: shaped by their own valleys since stage 2, they no longer read as an egg-box.
 
 From orbit, small rivers were rows of dots, and lakes and coasts had pale rims. The mesh's points lie kilometres apart there, and what is narrower than that (a river, its floodplain, its reeds) showed only at the points that fell on it. Each is now drawn by its share of the ground.

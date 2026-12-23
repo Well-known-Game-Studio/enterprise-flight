@@ -62,9 +62,13 @@ public:
 		FVector P[4];
 		double Bend[3] = { 0.0, 0.0, 0.0 };
 		double Level0 = 0.0, Level1 = 0.0, MeetT = 1.0, ReachCm = 0.0;
-		/** Where it ends: at the next one's valley, or at the water it meets on the way there; and where that is a lake, how far it
-		 *  would run on under its water (EndT: nowhere): the lake stands in it there. */
-		double EndT = 1.0, DrownT = 1.0;
+		/** Where it ends: at the next one's valley, or at the water it meets on the way there. */
+		double EndT = 1.0;
+		/** Where it would run on under a lake's water, which stands in it there, from and to (bUnder: whether at all): on from its end;
+		 *  and for a cell that lies under one, all the way to the next cell's, down to the lake's way out, so that what comes into a
+		 *  lake and what leaves it stay joined to it, whatever land stands out into it between. */
+		double DrownFrom = 1.0, DrownT = 1.0;
+		bool bUnder = false;
 		bool bHas = false;
 		FVector At(double T) const;
 		double LevelCm(double T) const;
