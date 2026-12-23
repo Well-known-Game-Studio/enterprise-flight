@@ -1911,7 +1911,7 @@ bool UPlanetTerrainComponent::ChunkAt(const FVector& Dir, int32 Depth, int32& Ou
 
 void UPlanetTerrainComponent::BuildChunkScatterForTest(const FPlanetTerrainParams& P, const FScatterSettings& S, int32 Face, int32 Depth, int64 X, int64 Y, int32 Steps,
 	TArray<FTransform> (&OutPlanetLocal)[SlonkScatter::NumMeshes], TArray<double> (&OutDrawnHeightCm)[SlonkScatter::NumMeshes], FVector* OutOrigin, TArray<float>* OutTreeCover,
-	TArray<float>* OutMark, double* OutSkirtCm, TArray<float> (*OutCustom)[SlonkScatter::NumMeshes], double* OutBuiltEdgeCm)
+	TArray<float>* OutMark, double* OutSkirtCm, TArray<float> (*OutCustom)[SlonkScatter::NumMeshes], double* OutBuiltEdgeCm, TArray<float>* OutSlope)
 {
 	FBuildResult R;
 	BuildChunk(P, S, SlonkScatter::FMoteSettings(), Face, Depth, X, Y, Steps, R);
@@ -1929,6 +1929,12 @@ void UPlanetTerrainComponent::BuildChunkScatterForTest(const FPlanetTerrainParam
 		// How far the skirt hangs: the first of its vertices (they follow the grid's) under the grid's first.
 		const int32 GridVerts = (R.Steps + 1) * (R.Steps + 1);
 		*OutSkirtCm = R.Mesh->IsVertex(GridVerts) ? FVector::Dist(R.Mesh->GetVertex(0), R.Mesh->GetVertex(GridVerts)) : 0.0;
+	}
+	if (OutSlope && R.Mesh)
+	{
+		const FDynamicMeshUVOverlay* UV0 = R.Mesh->Attributes()->GetUVLayer(0);
+		const int32 GridVerts = (R.Steps + 1) * (R.Steps + 1);
+		for (int32 i = 0; i < GridVerts && UV0->IsElement(i); ++i) { OutSlope->Add(UV0->GetElement(i).Y); }
 	}
 	if (OutTreeCover && R.Mesh)
 	{
@@ -3159,7 +3165,7 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 	TArray<float> Cover, Reeds;
 	{
 		SLONK_CHUNK_STAGE(Cover);
-		SlonkScatter::TreeCover(P, Grid, Cover, &Reeds);
+		SlonkScatter::TreeCover(P, Grid, Cover, &Reeds, P.bBareSphere ? nullptr : &Sc, &KeepOut);
 	}
 	// The grid's heights go back with the mesh: ground queries read the drawn surface from them.
 	Out.Steps = Steps;

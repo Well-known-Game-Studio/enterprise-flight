@@ -711,7 +711,7 @@ void SlonkScatter::LandmarksNear(const FPlanetTerrainParams& P, const FScatterSe
 	Out.Sort([&From](const FLandmarkStand& A, const FLandmarkStand& B) { return FVector::DotProduct(A.Up, From) > FVector::DotProduct(B.Up, From); });
 }
 
-void SlonkScatter::TreeCover(const FPlanetTerrainParams& P, const FChunkGrid& G, TArray<float>& Out, TArray<float>* OutReeds)
+void SlonkScatter::TreeCover(const FPlanetTerrainParams& P, const FChunkGrid& G, TArray<float>& Out, TArray<float>* OutReeds, const FScatterSettings* S, FChunkKeepOut* Shared)
 {
 	const int32 GW = G.Steps + 1;
 	Out.Init(0.f, GW * GW);
@@ -723,6 +723,11 @@ void SlonkScatter::TreeCover(const FPlanetTerrainParams& P, const FChunkGrid& G,
 	// mirror them). Cut here, a town could be looked for
 	// only on the chunks a few of its size across (a coarse chunk's search would span a continent), and its clearing
 	// came and went with height.
+	// (But for what the material leaves of a town's own ground, too steep for it to clear or too high: no tree stands
+	// there, and it was painted as woods, a town's houses among them. Out on the chunks the trees are on, by the towns the
+	// trees keep off; looked for only where there is such ground with woods on it.)
+	const bool bTowns = S && S->bEnabled && S->bCities && S->Density > 0.f && G.EdgeCm <= MaxChunkEdgeCm(*S, FaceEdgeCm(P.RadiusCm));
+	FChunkKeepOut Own;
 	for (int32 j = 0; j <= G.Steps; ++j)
 	{
 		for (int32 i = 0; i <= G.Steps; ++i)
@@ -732,7 +737,9 @@ void SlonkScatter::TreeCover(const FPlanetTerrainParams& P, const FChunkGrid& G,
 			if (!F.SpotAt(U, V, Sp) || Sp.River > 0.08 || Sp.Cliff > 0.3) { continue; }
 			Sp.Beach = F.BeachAt(Sp);
 			const FClimate Clim = ClimateAt(P, Sp);
-			Out[j * GW + i] = (float)TreeDensity(Sp, Clim, ForestAt(P, Sp));
+			float& Cover = Out[j * GW + i];
+			Cover = (float)TreeDensity(Sp, Clim, ForestAt(P, Sp));
+			if (bTowns && Cover > 0.f && ClearedFor(F.DrawnSlopeAt(Sp), Sp.HeightCm) < 1.0 && (Shared ? Shared : &Own)->Get(P, S->People, G).Contains(Sp.Up, P.RadiusCm, true)) { Cover = 0.f; }
 			if (OutReeds) { (*OutReeds)[j * GW + i] = (float)ReedDensity(Sp, Clim); }
 		}
 	}

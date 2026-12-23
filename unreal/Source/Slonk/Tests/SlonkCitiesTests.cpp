@@ -543,8 +543,8 @@ bool FSlonkCitiesClearingsTest::RunTest(const FString& Parameters)
 		for (const FTownSite& T : Towns) { if (!T.bCliff && Sites.Num() < 6 && !Sites.ContainsByPredicate([&](const FTownSite& O) { return O.Seed == T.Seed; })) { Sites.Add(T); } }
 	}
 	TestTrue(TEXT("open-ground settlements found to clear round"), Sites.Num() >= 3);
-	// Cut in full on any ground a town may be founded on (a slope of 1 in 4 at the most, 2 km up), or its own ground would be
-	// painted as woods with no tree on it; none on a steep hillside, nor high up, where the point it goes by has no town.
+	// Cut in full on any ground a town may be founded on (a slope of 1 in 4 at the most, 2 km up); none on a steep hillside, nor
+	// high up, where the point it goes by has no town. (A town's own steeper ground: Slonk.Land.Shape, on hills.)
 	auto Drawn = [](double Tan) { return 1.0 - 1.0 / FMath::Sqrt(1.0 + Tan * Tan); };
 	TestTrue(TEXT("cleared in full wherever a town may be founded"), SlonkScatter::ClearedFor(Drawn(0.24), 1.99e5) > 0.999);
 	TestTrue(TEXT("not at all on a steep hillside, nor where it is too high for one"), SlonkScatter::ClearedFor(Drawn(0.45), 1.0e4) == 0.0 && SlonkScatter::ClearedFor(0.0, 2.5e5) == 0.0);

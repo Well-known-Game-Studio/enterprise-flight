@@ -212,9 +212,12 @@ namespace SlonkScatter
 	 * for its trees to be drawn is there in colour and its trees fade in over their own colour rather than over bare
 	 * soil. Every chunk carries it, however coarse; the settings reach it through the material, with no rebuild. With
 	 * OutReeds, the reeds' density at each vertex beside, the chance of a clump in its lattice cell (ReedDensity), which
-	 * the material paints a bed of reeds by (UV5.x, under 0) as it does the forest.
+	 * the material paints a bed of reeds by (UV5.x, under 0) as it does the forest. With the settings, and on the chunks they
+	 * put trees on, none on a town's own ground where it is too steep or too high for the material to clear (ClearedFor), as
+	 * the trees keep off it all: the material cannot tell a point with a town from one with none. Shared: as ScatterChunk's.
 	 */
-	SLONK_API void TreeCover(const FPlanetTerrainParams& P, const FChunkGrid& G, TArray<float>& Out, TArray<float>* OutReeds = nullptr);
+	SLONK_API void TreeCover(const FPlanetTerrainParams& P, const FChunkGrid& G, TArray<float>& Out, TArray<float>* OutReeds = nullptr, const FScatterSettings* S = nullptr,
+		FChunkKeepOut* Shared = nullptr);
 
 	/** The slot of the species that stands at a spot, of a role's two (First, one of SlonkFlora::Slot's first of a role):
 	 *  the first where the role has one species; else by stands a few hundred metres across, each species its share of

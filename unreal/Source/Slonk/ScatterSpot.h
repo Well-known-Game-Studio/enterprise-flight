@@ -87,7 +87,8 @@ namespace SlonkScatter
 	/** How much of a settlement's clearing (SlonkCities::ClearingAt) a place is cut for, 0..1, as the terrain material cuts it:
 	 *  all of it on any ground a town may be founded on (SlonkCities' LandFactor: a slope of 1 in 4 at the most, 0.03 as drawn,
 	 *  one less the cosine, and 2 km up), none on a steep slope (past 0.07, about 2 in 5) nor over 2.4 km up, where the point
-	 *  a clearing goes by has no town: people clear the gentle ground and leave the steep to its woods. */
+	 *  a clearing goes by has no town: people clear the gentle ground and leave the steep to its woods. (Where there is a town,
+	 *  its own steep ground is bare as its gentle is: TreeCover leaves the canopy off it, as no tree stands there.) */
 	inline double ClearedFor(double VertexSlope, double HeightCm)
 	{
 		return (1.0 - SmoothStep(0.03, 0.07, VertexSlope)) * (1.0 - SmoothStep(2.0e5, 2.4e5, HeightCm));
