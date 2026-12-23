@@ -1975,6 +1975,14 @@ bool SlonkFauna::StartleHerd(FPanic& P, FHerdState& S, const FFaunaGroup& G, con
 	if (Away.IsNearlyZero()) { Away = Facing; }
 	P.Carry = Was;
 	P.LoopWay = 0;
+	// Its fright as long as its way back asks: what an earlier one left it carrying (and the gallop it coasts on: CarryCm
+	// more) comes back with its own flight, at the same steady pace, over a walk back as much longer as the way is; and
+	// longer yet if it would be home just as its schedule sets it walking or stops it.
+	auto FrightFor = [&](double CarryCm)
+	{
+		const double Live = D.FleeBackSec + (D.FrightSec - D.FleeBackSec) * FMath::Max(1.0, (Was.Size() + CarryCm + D.FleeCm) / FMath::Max(D.FleeCm, 1.0));
+		return Live + HerdHomeLaterSec(G, Now + Live);
+	};
 	if (bGalloping)
 	{
 		// It cannot stop dead: it turns away on the run, carrying its speed, or (the fright ahead of it, more than it can
@@ -1992,7 +2000,8 @@ bool SlonkFauna::StartleHerd(FPanic& P, FHerdState& S, const FFaunaGroup& G, con
 		// stood.
 		const FFaunaPose Path = PathAt(G, RadiusCm, Now);
 		bool bPathWalks = false;
-		for (double At = 0.0; At <= D.FrightSec && !bPathWalks; At += 5.0) { bPathWalks = HerdSpeedCmS(G, Now + At) > 1.0; }
+		const double Live = FrightFor(0.0);
+		for (double At = 0.0; At <= Live && !bPathWalks; At += 5.0) { bPathWalks = HerdSpeedCmS(G, Now + At) > 1.0; }
 		const FVector PathWay = Level(Path.Ahead).GetSafeNormal();
 		if (bPathWalks && !PathWay.IsNearlyZero())
 		{
@@ -2020,11 +2029,7 @@ bool SlonkFauna::StartleHerd(FPanic& P, FHerdState& S, const FFaunaGroup& G, con
 		S.AvoidGoing = FVector::ZeroVector;
 		P.FleeT0 = Now + Stand + FMath::Max(D.FleeTurnSec, 1.0 / Rate);
 	}
-	// Its fright as long as its way back asks: what an earlier one left it carrying (and the gallop it coasts on) comes back
-	// with its own flight, at the same steady pace, over a walk back as much longer as the way is.
-	const double BackCm = P.Carry.Size() + HerdCoastSec * P.CarryVel.Size() + D.FleeCm;
-	P.LiveSec = D.FleeBackSec + (D.FrightSec - D.FleeBackSec) * FMath::Max(1.0, BackCm / FMath::Max(D.FleeCm, 1.0));
-	P.LiveSec += HerdHomeLaterSec(G, Now + P.LiveSec);
+	P.LiveSec = FrightFor(HerdCoastSec * P.CarryVel.Size());
 	// Its flight's way, and the side it loops round to come back (away from the way the threat goes).
 	auto FleeOn = [&](const FVector& Way)
 	{

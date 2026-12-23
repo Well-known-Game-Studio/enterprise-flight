@@ -3397,7 +3397,7 @@ bool FSlonkFaunaHerdNoSlideTest::RunTest(const FString& Parameters)
 		// A craft passing low ahead of it as it grazes, coming at it: it turns, gallops off (across the way its path goes,
 		// its path setting off again during its fright), loops round and walks back to its path, its whole fright.
 		int32 Startles = 0, SideStartles = 0, AheadStartles = 0, TwiceStartles = 0, HomeStartles = 0;
-		const double WholeFright = D.FrightSec + 45.0;
+		const double WholeFright = D.FrightSec + 50.0;
 		const FHerdRun Fright = Frightened(GrazeStart + 10.0, WholeFright, { { 0.0, 0.0 } }, Startles);
 		// The same, startled so that its kind's fright would have it home 7 s after its schedule sets it walking, and 7 s after
 		// that stops: its fright is the longer (HerdHomeLaterSec), or it would ease in over its last paces as its path went off
@@ -3405,7 +3405,21 @@ bool FSlonkFaunaHerdNoSlideTest::RunTest(const FString& Parameters)
 		auto HomeAt = [&](double Of) { return C0 + FMath::Fmod(Of + 7.0 - D.FrightSec + 4.0 * G.CycleSec, G.CycleSec); };
 		const FHerdRun HomeSetOff = Frightened(HomeAt(G.WalkA), WholeFright, { { 0.0, 0.0 } }, HomeStartles);
 		const FHerdRun HomeStop = Frightened(HomeAt(G.WalkB), WholeFright, { { 0.0, 0.0 } }, HomeStartles);
-		TestTrue(TEXT("startled in time to be home about its walk"), HomeStartles == 2);
+		// And so that its walk sets off just after its kind's fright and within its own, startled from behind as it grazes: it
+		// flees across the way its path will go, not along it, or its walk back would cancel its path's walk as that comes on.
+		const FHerdRun HomeInTime = Frightened(C0 + FMath::Fmod(G.WalkA - 3.0 - D.FrightSec + 4.0 * G.CycleSec, G.CycleSec), WholeFright, { { 0.0, UE_DOUBLE_PI } }, HomeStartles);
+		TestTrue(TEXT("startled in time to be home about its walk"), HomeStartles == 3);
+		// Whenever a fright would have it home, it is home clear of its walk's beginning and its end.
+		int32 HomeNear = 0;
+		double MostLater = 0.0;
+		for (double Of = 0.0; Of < G.CycleSec; Of += 0.5)
+		{
+			const double Later = SlonkFauna::HerdHomeLaterSec(G, C0 + Of), Home = FMath::Fmod(Of + Later, G.CycleSec);
+			auto Since = [&](double Event) { return FMath::Fmod(Home - Event + G.CycleSec, G.CycleSec); };
+			HomeNear += Later < 0.0 || Since(G.WalkA) < SlonkFauna::HerdHomeSec - 1e-6 || G.CycleSec - Since(G.WalkA) < SlonkFauna::HerdLeadSec + 1.0 || Since(G.WalkB) < SlonkFauna::HerdHomeSec - 1e-6 ? 1 : 0;
+			MostLater = FMath::Max(MostLater, Later);
+		}
+		TestTrue(TEXT("never home just as its walk sets off or stops, nor kept from it over 45 s"), HomeNear == 0 && MostLater > SlonkFauna::HerdHomeSec && MostLater < 45.0);
 		// Walking its loop (or trotting it), a craft from its side and one from ahead: it stops, its walkers turn back and
 		// round to the way it flees where they stand, and only then it gallops off. Galloping, a second craft from ahead: it
 		// flees on the way it is going rather than turning about on the run.
@@ -3549,7 +3563,7 @@ bool FSlonkFaunaHerdNoSlideTest::RunTest(const FString& Parameters)
 		{
 			double WorstMean = 0.0, WorstAt = 0.0, Fastest = 0.0;
 			int32 Slides = 0, Slips = 0;
-			for (const FHerdRun* Run : { &SetOff, &Stop, &CrewRun, &Fright, &HomeSetOff, &HomeStop, &WalkSide, &WalkAhead, &GallopAhead, &CrewGone, &CrewAhead, &Bent, &Capped, &MidFright })
+			for (const FHerdRun* Run : { &SetOff, &Stop, &CrewRun, &Fright, &HomeSetOff, &HomeStop, &HomeInTime, &WalkSide, &WalkAhead, &GallopAhead, &CrewGone, &CrewAhead, &Bent, &Capped, &MidFright })
 			{
 				WorstMean = FMath::Max(WorstMean, Run->MeanSlip());
 				WorstAt = FMath::Max(WorstAt, Run->WorstSlip);
@@ -3571,12 +3585,12 @@ bool FSlonkFaunaHerdNoSlideTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("the crew went and came back unstartling"), GoneStartles == 0 && BackStartles == 0 && CrewGone.MinTravel < 0.01 && CrewAhead.MinTravel < 0.01);
 		TestTrue(TEXT("round the bends, it turned as sharply as the bend, or as it can"), Bent.MaxKap > 0.35 && Capped.MaxKap > 0.45 && Bent.MaxTravel > 0.99 && Capped.MaxTravel > 0.99);
 		TestTrue(TEXT("how sharply it turns changing smoothly, never at a jump"), FMath::Max(Bent.MaxKapStep, Capped.MaxKapStep) <= SlonkFauna::Walker::MaxKapRate / 30.0 + 1e-9);
-		for (const FHerdRun* Run : { &SetOff, &Stop, &CrewRun, &Fright, &HomeSetOff, &HomeStop, &WalkSide, &WalkAhead, &GallopAhead, &CrewGone, &CrewAhead, &Bent, &Capped, &MidFright })
+		for (const FHerdRun* Run : { &SetOff, &Stop, &CrewRun, &Fright, &HomeSetOff, &HomeStop, &HomeInTime, &WalkSide, &WalkAhead, &GallopAhead, &CrewGone, &CrewAhead, &Bent, &Capped, &MidFright })
 		{
 			TestTrue(TEXT("through its turns, a planted hoof slides less than a centimetre a second on average"), Run->MeanSlip() < 1.0 && Run->Slips > 1000);
 			TestTrue(TEXT("none more than 25 cm/s"), Run->WorstSlip < 25.0);
 		}
-		for (const FHerdRun* Run : { &SetOff, &Stop, &CrewRun, &Fright, &HomeSetOff, &HomeStop, &WalkSide, &WalkAhead, &GallopAhead, &CrewGone, &CrewAhead })
+		for (const FHerdRun* Run : { &SetOff, &Stop, &CrewRun, &Fright, &HomeSetOff, &HomeStop, &HomeInTime, &WalkSide, &WalkAhead, &GallopAhead, &CrewGone, &CrewAhead })
 		{
 			TestTrue(TEXT("hardly one in ten thousand more than 10 cm/s"), Run->Slides * 10000 <= Run->Slips);
 		}
@@ -9078,7 +9092,7 @@ namespace
 				return Dr;
 			}, 2);
 		};
-		const double WholeFright = D.FrightSec + 45.0;
+		const double WholeFright = D.FrightSec + 50.0;
 		Out.Fright = Frightened(GrazeStart + 10.0, WholeFright, { { 0.0, 0.0 } }, Out.Startles);
 		const double OnTheMove = C0 + G.WalkA + 12.0;
 		Out.WalkSide = Frightened(OnTheMove, 40.0, { { 3.0, 0.5 * UE_DOUBLE_PI } }, Out.SideStartles);

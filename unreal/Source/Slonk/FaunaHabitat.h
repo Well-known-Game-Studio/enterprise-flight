@@ -744,7 +744,7 @@ namespace SlonkFauna
 	 *  not end as its schedule sets it walking or stops it: over its last HerdHomeSec back it eases in at a walk and then a
 	 *  creep, too slow to come round to a new way on the move, and its path beginning or ending under it then carried it off
 	 *  sideways, its feet sliding. 0 if it is home in time to stop and turn to its walk, or well after either. */
-	constexpr double HerdHomeSec = 30.0;
+	constexpr double HerdHomeSec = 36.0;
 	SLONK_API double HerdHomeLaterSec(const FFaunaGroup& G, double Home);
 	/**
 	 * Startles a herd where its frame stands (S, as last stepped) if the threat scares it, as StartleGroup does a flock
