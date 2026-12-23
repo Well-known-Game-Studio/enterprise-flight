@@ -48,7 +48,7 @@ struct FLandShapeTune
 	 *  neighbours over the cell or two they share takes the more off the ridge between them (measured against the next grid's
 	 *  land, Slonk.Land.Shape: some 70 m in a range, by its relief). */
 	double Over = 1.0;
-	/** Every point of the land about read, none laid between (the checks', against which the quicker way is held). */
+	/** Every point of the land about read, as finely as any is, none laid between (the checks', against which the quicker way is held). */
 	bool bReadAll = false;
 	/** How far past its divides a ground is worked out, and how much higher it counts there, a cm for each cm past. */
 	double Past = 1.4e5;
@@ -74,7 +74,7 @@ public:
 
 	const FLandShapeTune& GetTune() const { return Tune; }
 	/** Before anything is made of it: the bench's and the checks'. */
-	void SetTune(const FLandShapeTune& In) { Tune = In; }
+	void SetTune(const FLandShapeTune& In);
 	const TSharedPtr<const FLandValleys, ESPMode::ThreadSafe>& GetValleys() const { return ValleysPtr; }
 	int32 NumMade() const { return Made.load(); }
 	double MadeSeconds() const { return MadeMicros.load() * 1.0e-6; }

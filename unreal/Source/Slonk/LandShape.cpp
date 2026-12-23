@@ -283,8 +283,7 @@ FLandGrounds::FLandGrounds(const FPlanetTerrainParams& InWorld, double InCellCm,
 	// off and more, is let settle in fewer passes, raised by as much as it would have risen in the rest.)
 	if (CellCm > 2.0e4) { Tune.CreepTimes = 1; Tune.Creep = 0.06; Tune.Passes = 9; Tune.Over = 1.03; }
 	if (CellCm > 1.0e5) { Tune.Over = 1.18; }
-	Falls.SetNumUninitialized(32768);
-	for (int32 n = 0; n < Falls.Num(); ++n) { Falls[n] = FallOf(n); }
+	SetTune(Tune);
 	Lattices = MakeUnique<TBlocks<FLattice>>();
 	Coarse = MakeUnique<TBlocks<FCoarseBlock>>();
 	Fine = MakeUnique<TBlocks<FFineBlock>>();
@@ -359,7 +358,7 @@ TSharedPtr<const FLandGrounds::FCoarseBlock, ESPMode::ThreadSafe> FLandGrounds::
 	// tablelands' canyons, whose rivers are the field's own. On the coarsest grid the sea alone: its points lie nearly as far
 	// apart as the valleys, and each is read, no finer than they lie.)
 	constexpr int32 Every = 4, Nq = CoarseB / Every;
-	const double PointCm = Step * CellCm, Finest = FMath::Max(2.0e4, PointCm);
+	const double PointCm = Step * CellCm, Finest = CellCm > 1.0e5 && !Tune.bReadAll ? PointCm : 2.0e4;
 	const bool bLand = Every * PointCm <= 0.25 * Valleys.CellCm(), bSea = Every * PointCm <= 0.8 * Valleys.CellCm();
 	auto PointAt = [&](int32 I, int32 J) { return DirAt(Face, (Bx * CoarseB + I) * Step, (By * CoarseB + J) * Step); };
 	FPlanetTerrainSample Q[(Nq + 1) * (Nq + 1)];
@@ -458,10 +457,11 @@ TSharedPtr<const FLandGrounds::FFineBlock, ESPMode::ThreadSafe> FLandGrounds::Ma
 			const double T = Cr.EndT * s / Ns;
 			double X = 0.0, Y = 0.0;
 			if (!GridOf(Face, bRiver ? M.RiverPoint(C, T) : Cr.At(T), X, Y)) { continue; }
-			// (Each step is two fifths of a cell long on the mean and a cell and a half at the most: from so far off the block, and
-			// what is marked about it, none of the next so many comes to it.)
+			// (Each step is two fifths of a cell long on the mean, a cell and a half at the most, and up to seven on a river where it
+			// comes over to the one it joins: from so far off the block, and what is marked about it, none of the next so many comes
+			// to it.)
 			const double Off = FMath::Max3(X0 - X, X - (X0 + FineB), FMath::Max(Y0 - Y, Y - (Y0 + FineB))) - (bRiver ? NearC : 0) - 2.0;
-			if (Off > 3.0) { s += (int32)(Off / 1.5) - 1; continue; }
+			if (const double Longest = bRiver ? 7.0 : 1.5; Off > 2.0 * Longest) { s += (int32)(Off / Longest) - 1; continue; }
 			const int32 I = FMath::RoundToInt32(X) - X0, J = FMath::RoundToInt32(Y) - Y0;
 			if (bRiver && I >= -NearC && J >= -NearC && I < FineB + NearC && J < FineB + NearC)
 			{
@@ -916,6 +916,13 @@ TSharedPtr<const FLandGrounds::FGround, ESPMode::ThreadSafe> FLandGrounds::Groun
 {
 	// (Some 100 KB each on cells of 100 m, by their area on coarser: as many as a view's tiles share.)
 	return Grounds->Get(((uint64)Face << 40) | (uint64)(uint32)Owner, CellCm > 1.0e5 ? 8192 : CellCm > 2.0e4 ? 2048 : 512, [&]() { return MakeGround(Face, Owner, L); });
+}
+
+void FLandGrounds::SetTune(const FLandShapeTune& In)
+{
+	Tune = In;
+	Falls.SetNumUninitialized(32768);
+	for (int32 n = 0; n < Falls.Num(); ++n) { Falls[n] = FallOf(n); }
 }
 
 void FLandGrounds::Rest() const
