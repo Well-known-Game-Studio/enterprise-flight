@@ -289,25 +289,34 @@ namespace SlonkScatter
 	 *  from some nine kilometres down to two hundred metres, wider and closer the wetter the country, so that wet land is wood
 	 *  with clearings and dry land open with woods in it; and by how it lies: down in the hollows and the valleys, where the
 	 *  water gathers, and off the ribs and the ridges. (By one noise of 1.2 km alone it was the same blots, of one size, over
-	 *  hill and valley and from one end of the world to the other.) No patch finer than twice as wide as the points it is read
-	 *  between (none at all, on the widest chunks): read finer, a far country was speckled with them. What is left out blurs the
-	 *  edges by as much as it moved them, and the patches that are read stand as they do near, so woods seen from far off are
-	 *  the same woods, out of focus. */
+	 *  hill and valley and from one end of the world to the other.) A patch comes in as the points it is read
+	 *  between come to lie closer than half its width, whole at a fifth of it (none at all, on the widest chunks): read finer, a
+	 *  far country was speckled with them, and come in at once they began along a line, where one level of chunks meets the
+	 *  next. What is left out blurs the edges by as much as it moved them, so woods seen from far off are the same woods, out
+	 *  of focus. */
 	inline double ForestAt(const FPlanetTerrainParams& P, const FSpot& Sp)
 	{
 		constexpr double WidestCm = 9.0e5, Finer = 2.1, Gain = 0.62;
 		constexpr int32 Most = 6;
-		const int32 Octaves = Sp.CellCm <= 0.0 ? Most : FMath::Clamp(FMath::FloorToInt32(FMath::Loge(WidestCm / (2.0 * Sp.CellCm)) / FMath::Loge(Finer)) + 1, 0, Most);
-		double Patches = Octaves > 0 ? SlonkTerrain::Fbm(Sp.Up * (P.RadiusCm / WidestCm) + P.Seed * 3.7, Octaves, Finer, Gain) : 0.0;
-		double Soft = 0.09;
-		if (Octaves < Most)
+		const FVector At = Sp.Up * (P.RadiusCm / WidestCm) + P.Seed * 3.7;
+		double Patches = 0.0, Soft = 0.09;
+		if (Sp.CellCm * 5.0 * FMath::Pow(Finer, Most - 1.0) <= WidestCm) { Patches = SlonkTerrain::Fbm(At, Most, Finer, Gain); }
+		else
 		{
-			// (Fbm shares its sum out among the octaves it reads: here each keeps the share it has of all of them. The edge's blur
-			// goes by the spread of those left out: 0.31 an octave of the noise, times the 0.8 it counts for below, over the 0.45
-			// of its half-width that a smooth step's own spread is.)
-			double Read = 0.0, All = 0.0, Left = 0.0, Amp = 1.0;
-			for (int32 i = 0; i < Most; ++i) { All += Amp; if (i < Octaves) { Read += Amp; } else { Left += Amp * Amp; } Amp *= Gain; }
-			Patches *= Read / All;
+			// (As Fbm sums them, an octave at a time, each with the share it has of all of them. The edge's blur goes by the spread
+			// of what is left out: 0.31 an octave of the noise, times the 0.8 it counts for below, over the 0.45 of its half-width
+			// that a smooth step's own spread is.)
+			double All = 0.0, Left = 0.0, Amp = 1.0, Wide = WidestCm;
+			FVector Q = At;
+			for (int32 i = 0; i < Most; ++i)
+			{
+				const double In = SmoothStep(2.0, 5.0, Wide / Sp.CellCm);
+				if (In > 0.0) { Patches += In * Amp * SlonkTerrain::Fbm(Q, 1, Finer, Gain); }
+				All += Amp; Left += Amp * Amp * (1.0 - In * In);
+				Q = Q * Finer + FVector(17.31, 9.17, 23.71);
+				Amp *= Gain; Wide /= Finer;
+			}
+			Patches /= All;
 			Soft = FMath::Sqrt(Soft * Soft + 0.31 * Left / (All * All));
 		}
 		return SmoothStep(-Soft, Soft, 0.8 * Patches + 0.35 * Sp.Lie + 0.22 * (FMath::Clamp(Sp.Wet, 0.0, 1.0) - 0.66));
