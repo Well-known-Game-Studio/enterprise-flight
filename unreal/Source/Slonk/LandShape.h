@@ -48,6 +48,8 @@ struct FLandShapeTune
 	 *  neighbours over the cell or two they share takes the more off the ridge between them (measured against the next grid's
 	 *  land, Slonk.Land.Shape: some 70 m in a range, by its relief). */
 	double Over = 1.0;
+	/** Every point of the land about read, none laid between (the checks', against which the quicker way is held). */
+	bool bReadAll = false;
 	/** How far past its divides a ground is worked out, and how much higher it counts there, a cm for each cm past. */
 	double Past = 1.4e5;
 	double PastRise = 0.25;
@@ -66,7 +68,13 @@ public:
 	 *  whose bed stays as the land model has it; its height is its water's level). Returns how many grounds it is of. */
 	int32 Shape(int32 Face, int32 X0, int32 Y0, int32 S, TArray<float>& OutH, TArray<uint8>& OutShaped) const;
 
+	/** Asked every so often: lets go of most of what squares are made from, some 200 MB a world after an arrival, once none has
+	 *  been asked for in five seconds. (Let go between one and the next, it was made again for each.) */
+	void Rest() const;
+
 	const FLandShapeTune& GetTune() const { return Tune; }
+	/** Before anything is made of it: the bench's and the checks'. */
+	void SetTune(const FLandShapeTune& In) { Tune = In; }
 	const TSharedPtr<const FLandValleys, ESPMode::ThreadSafe>& GetValleys() const { return ValleysPtr; }
 	int32 NumMade() const { return Made.load(); }
 	double MadeSeconds() const { return MadeMicros.load() * 1.0e-6; }
@@ -104,12 +112,19 @@ private:
 	/** Cells to a lattice step. */
 	int32 Step = 4;
 	FVector FaceC[6], FaceU[6], FaceV[6];
+	/** How steeply a stream's bed falls, for one that falls as its uplift at a square kilometre, by how many cells it drains; and
+	 *  for as many as most ever do, worked out once. */
+	double FallOf(int32 Drains) const { return FMath::Pow(Drains * FMath::Square(CellCm / 1.0e5) + Tune.HeadKm2, -Tune.AreaPower); }
+	TArray<double> Falls;
 
+	/** Lattices, each for several tiles together; and how many squares are being shaped. */
+	TUniquePtr<TBlocks<FLattice>> Lattices;
+	mutable std::atomic<int32> Shaping{ 0 };
+	/** When the last was done (s), or 0 where nothing is held for the next that Rest would let go. */
+	mutable std::atomic<double> LastShaped{ 0.0 };
 	TUniquePtr<TBlocks<FCoarseBlock>> Coarse;
 	TUniquePtr<TBlocks<FFineBlock>> Fine;
 	TUniquePtr<TBlocks<FGround>> Grounds;
-	mutable FRWLock CourseLock;
-	mutable TMap<int32, FLandValleys::FCourse> Courses;
 	mutable std::atomic<int32> Made{ 0 };
 	mutable std::atomic<int64> MadeMicros{ 0 };
 };

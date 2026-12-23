@@ -674,7 +674,7 @@ void FLandDetailTiles::Prefetch(const FVector& Dir, double RadiusCm, int32 MaxIn
 			if (Slots.Contains(W.Key)) { continue; }
 			Slot = MakeShared<FSlot, ESPMode::ThreadSafe>();
 			Prefetching.fetch_add(1);
-			Slot->Task = UE::Tasks::Launch(TEXT("SlonkLandDetailPrefetch"), [Self, Slot, W]() { Self->Fill(Slot, W.Face, W.TX, W.TY); Self->Prefetching.fetch_sub(1); });
+			Slot->Task = UE::Tasks::Launch(TEXT("SlonkLandDetailPrefetch"), [Self, Slot, W]() { Self->Fill(Slot, W.Face, W.TX, W.TY); Self->Prefetching.fetch_sub(1); }, UE::Tasks::ETaskPriority::BackgroundNormal);
 			Slots.Add(W.Key, Slot);
 		}
 	}
@@ -800,6 +800,7 @@ void FLandDetailTiles::PrefetchAbout(const FVector& Dir, double AltitudeCm) cons
 {
 	// (The finest grid's out to 60 km from under 100 km up; each other's as many times further as its chunks are drawn.)
 	if (AltitudeCm < 1.0e7 * Out()) { Prefetch(Dir, 6.0e6 * Out(), 4); }
+	if (Grounds.IsValid()) { Grounds->Rest(); }
 	if (Coarser.IsValid()) { Coarser->PrefetchAbout(Dir, AltitudeCm); }
 }
 

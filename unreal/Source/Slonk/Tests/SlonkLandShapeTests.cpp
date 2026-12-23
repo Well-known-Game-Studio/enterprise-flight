@@ -262,6 +262,7 @@ bool FSlonkLandShapeTest::RunTest(const FString& Parameters)
 	}
 	SlonkLand::FWaitForDetailTiles Wait;
 	const double T0 = FPlatformTime::Seconds();
+	const TSharedPtr<const FLandValleys, ESPMode::ThreadSafe> Shared = MakeShared<FLandValleys, ESPMode::ThreadSafe>(W);
 	// ---- the same over a face's edge and by its corner, where the grid runs on past the face; and on land modelled in cells half
 	// as wide, whose valleys lie nearer than what is read about them reaches ----
 	{
@@ -282,6 +283,81 @@ bool FSlonkLandShapeTest::RunTest(const FString& Parameters)
 			SlonkTerrain::FaceUV(Places[q].D, F, U, V);
 			WorstSmall = FMath::Max(WorstSmall, Apart(Ws, CellCm, F, FMath::FloorToInt32((U + 1.0) / NodeU - 0.5) - 60, FMath::FloorToInt32((V + 1.0) / NodeU - 0.5) - 60, 120, 45, -30));
 		}
+	}
+	// ---- the tiles' surroundings are worked out for several of them together: a tile by the edge of such a group against a square
+	// across it, which has surroundings of its own; and the land's own mark, to hold one build's against another's ----
+	{
+		double WorstShared = 0.0;
+		uint32 Crc = 0;
+		for (int32 q = 0; q < 6; ++q)
+		{
+			for (int32 Gr = 0; Gr < FLandDetailTiles::Grids; ++Gr)
+			{
+				const double Wider = (double)(1 << (2 * Gr));
+				constexpr int32 Core = FLandDetailTiles::Core, Sc = Core + 2 * FLandDetailTiles::Band + 4;
+				const int32 Group = Gr == 0 ? 4 : 2;
+				int32 F = 0;
+				double U = 0.0, V = 0.0;
+				SlonkTerrain::FaceUV(Places[q].D, F, U, V);
+				const int32 Gx = FMath::FloorToInt32(((U + 1.0) / (NodeU * Wider) - 0.5) / (Group * Core)), Ty = FMath::FloorToInt32(((V + 1.0) / (NodeU * Wider) - 0.5) / Core);
+				const int32 Edge = (Gx + 1) * Group * Core;
+				const FLandGrounds A(W, CellCm * Wider), B(W, CellCm * Wider);
+				TArray<float> Ha, Hb;
+				TArray<uint8> Sa, Sb;
+				const int32 Ax = Edge - Core - FLandDetailTiles::Band - 2, Ay = Ty * Core - FLandDetailTiles::Band - 2, Bx = Edge - 60;
+				A.Shape(F, Ax, Ay, Sc, Ha, Sa);
+				B.Shape(F, Bx, Ay + 40, 120, Hb, Sb);
+				Crc = FCrc::MemCrc32(Ha.GetData(), Ha.Num() * sizeof(float), Crc);
+				for (int32 j = 0; j < 120; ++j)
+				{
+					for (int32 i = 0; i < 120; ++i)
+					{
+						const int32 Ia = Bx + i - Ax;
+						if (Ia >= 0 && Ia < Sc) { WorstShared = FMath::Max(WorstShared, (double)FMath::Abs(Ha[(j + 40) * Sc + Ia] - Hb[j * 120 + i])); }
+					}
+				}
+			}
+		}
+		AddInfo(FString::Printf(TEXT("tiles by the edge of a group, against squares across it: %.2f cm apart at the most; the land's mark %08x"), WorstShared, Crc));
+		TestTrue(TEXT("a tile whose surroundings are shared is the same as one worked out alone"), WorstShared <= 0.0);
+	}
+	// ---- most of the land about a tile is read sparsely: against tiles for which every point is, the same water and floodplains,
+	// and the same land but for a little ----
+	for (int32 Gr = 0; Gr < FLandDetailTiles::Grids; ++Gr)
+	{
+		const double Wider = (double)(1 << (2 * Gr));
+		int64 Cells = 0, Water = 0, WaterOff = 0;
+		TArray<double> Off;
+		double Quick = 0.0, Full = 0.0;
+		for (int32 q = 0; q < 12; ++q)
+		{
+			// (The six places, and six more by the coasts and the rivers.)
+			const FVector D = q < 6 ? Places[q].D : Mouths[(q - 6) * 9 % Mouths.Num()];
+			int32 F = 0;
+			double U = 0.0, V = 0.0;
+			SlonkTerrain::FaceUV(D, F, U, V);
+			const int32 X = FMath::FloorToInt32((U + 1.0) / (NodeU * Wider) - 0.5) - 80, Y = FMath::FloorToInt32((V + 1.0) / (NodeU * Wider) - 0.5) - 80;
+			FLandGrounds A(W, CellCm * Wider, Shared), B(W, CellCm * Wider, Shared);
+			FLandShapeTune All = B.GetTune();
+			All.bReadAll = true;
+			B.SetTune(All);
+			TArray<float> Ha, Hb;
+			TArray<uint8> Sa, Sb;
+			const double T1 = FPlatformTime::Seconds();
+			A.Shape(F, X, Y, 160, Ha, Sa);
+			const double T2 = FPlatformTime::Seconds();
+			B.Shape(F, X, Y, 160, Hb, Sb);
+			Quick += T2 - T1; Full += FPlatformTime::Seconds() - T2;
+			for (int32 k = 0; k < Ha.Num(); ++k)
+			{
+				++Cells; Water += Sb[k] ? 0 : 1; WaterOff += Sa[k] != Sb[k] ? 1 : 0;
+				if (k % 7 == 0) { Off.Add(FMath::Abs(Ha[k] - Hb[k])); }
+			}
+		}
+		Off.Sort();
+		AddInfo(FString::Printf(TEXT("cells of %.0f m, the land about read sparsely against all of it: %lld of %lld cells water in one and not the other (%lld water), the land %.1f m apart at the middle place and %.1f m at the 95th of 100; %.1f s against %.1f s"),
+			CellCm * Wider / 100.0, WaterOff, Cells, Water, Off[Off.Num() / 2] / 100.0, Off[Off.Num() * 95 / 100] / 100.0, Quick, Full));
+		TestTrue(TEXT("the same water wherever it is read from: but at 1 cell in 2000"), WaterOff * 2000 <= Cells);
 	}
 	for (const FPlace& Pl : Places)
 	{
