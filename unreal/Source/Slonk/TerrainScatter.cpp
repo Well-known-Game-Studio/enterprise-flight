@@ -725,8 +725,8 @@ void SlonkScatter::TreeCover(const FPlanetTerrainParams& P, const FChunkGrid& G,
 	// came and went with height.
 	// (But for what the material leaves of a town's own ground, too steep for it to clear or too high: no tree stands
 	// there, and it was painted as woods, a town's houses among them. By the towns the trees keep off, looked for only where
-	// there is such ground with woods on it; but out to chunks of some 20 km, and not as far as the trees are drawn (2.5 km at the
-	// least of the settings), or a town's hillsides turned from woods to bare some 10 km from the view, on the way down to it. By
+	// there is such ground with woods on it; but out to chunks of some 20 km, and not as far as the trees are drawn (2.5 km as the
+	// settings come), or a town's hillsides turned from woods to bare some 10 km from the view, on the way down to it. By
 	// the level's edge, so none of its chunks does what the one beside it does not.)
 	const double FaceArcCm = FaceEdgeCm(P.RadiusCm);
 	const bool bTowns = S && S->bCities && FaceArcCm / (double)((int64)1 << G.Depth) <= TownGroundMaxEdgeCm;
@@ -734,9 +734,10 @@ void SlonkScatter::TreeCover(const FPlanetTerrainParams& P, const FChunkGrid& G,
 	const FKeepOut* Towns = nullptr;
 	auto OnTownGround = [&](const FVector& Up)
 	{
-		// (Where the trees are on it too, the build has them already.)
+		// (Where the trees are on it too, the build has them already. A chunk toward a face's corner reaches up to 0.92 of its edge
+		// from its middle.)
 		if (!Towns && Shared && S->bEnabled && S->Density > 0.f && G.EdgeCm <= MaxChunkEdgeCm(*S, FaceArcCm)) { Towns = &Shared->Get(P, S->People, G); }
-		if (!Towns) { Own.BuildAround(P, S->People, G.Origin, G.EdgeCm * 0.75); Towns = &Own; }
+		if (!Towns) { Own.BuildAround(P, S->People, G.Origin, G.EdgeCm * 0.95); Towns = &Own; }
 		return Towns->Contains(Up, P.RadiusCm, true);
 	};
 	// (Which vertices the material leaves any woods at; and one beside such a one too: from a gentle one, which it clears,
