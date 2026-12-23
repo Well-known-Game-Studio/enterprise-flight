@@ -226,6 +226,8 @@ struct FPlanetTerrainSample
 	/** Whether the water here is a land model's river's alone (no sea, lake or the field's own canyon river under it): the
 	 *  material draws it from RiverS rather than from the points' own water. */
 	bool bModelRiver = false;
+	/** Whether it is a lake alone that holds the ground there (Held), and no river's floodplain. */
+	bool bLakeShore = false;
 	/** 0..about 0.7: how much of the land here is a mountain range's (the range's mask by its ridges, as the structure drew
 	 *  them; 0 off the ranges). */
 	float Mountain = 0.f;

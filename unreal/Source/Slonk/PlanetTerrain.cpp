@@ -1307,6 +1307,7 @@ namespace SlonkTerrain
 			// (The gullies' hollows gone where the valleys' floodplains lie over them, for the snow as for the land.)
 			Hollow *= 1.0 - FMath::Clamp((double)LandWater.Banks, 0.0, 1.0);
 			Out.Held = (float)FMath::Max(bFromFar ? (double)LandWater.BanksSeen : FMath::Max((double)LandWater.Banks, (double)LandWater.ShoreW), SmoothStep(0.0, 0.05, (double)LandWater.Lake));
+			Out.bLakeShore = LandWater.Lake > 0.f && LandWater.Banks <= 0.5f;
 			Out.Salt = LandWater.Salt;
 			// (In a valley of the model's rivers, or a lake's, the field's own canyon river gives way: its water stands a fixed
 			// height over a bed the model has reshaped, and would float over the fill. Over the model's first say there (a river's

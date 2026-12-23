@@ -92,12 +92,28 @@ Still so:
 - There is one main valley for each cell of the model, so valleys in a wide range are rather evenly spaced.
 - Worlds without a land model's water (deserts such as seed 3, airless moons) keep the old land.
 
+## Lakes with drowned valleys (stage 4, 2026-12-23)
+
+The land model knows a lake as a level and a smooth outline, so every lake was an oval with hills ending round it. A real lake drowns the lower ends of its valleys, and the ribs between them stand out as headlands. So the land is now shaped on under a lake, some 2 km in from its shore (`LandShape.h`, `LakeBand`), and the water stands wherever that lies under its level. It never stands past the old outline, so no lake can run out into the next valley: headlands grow into the lake, and coves reach back to where its edge was.
+
+![lakes before and after, and rivers from orbit](../media/lakes_before_after.jpg)
+
+What it took, each found by drawing the lakes as maps:
+
+- **Shores that lengthened but looked wrong.** The first try passed its check (shores twice as long, nothing leaking) and was a shelf of land all round each lake with a frilled edge. Streams climbed over the bed as fast as they do on land, so all of it rose out of the water. The greater streams now lie on the bed.
+- **A trough along every shore.** Low ground beside a lake counted as held by its water, as a floodplain is, so the hills came down to it on both sides. Only a river's floodplain counts now.
+- **Combs.** With the bed the same all round, every headland ran out as far as the next. How far in the bed is shaped wanders by a slow noise, from half to twice as far.
+
+Plains needed nothing more: shaped by their own valleys since stage 2, they no longer read as an egg-box.
+
+From orbit, small rivers were rows of dots, and lakes and coasts had pale rims. The mesh's points lie kilometres apart there, and what is narrower than that (a river, its floodplain, its reeds) showed only at the points that fell on it. Each is now drawn by its share of the ground.
+
 ## Proposed stages
 
 1. **Main valleys everywhere** (built). The model lays a valley through every one of its cells (some 10 km), so all tiles share them.
 2. **Ranges and hills shaped by water** (built), in place of the ridged noise and its grooves. Near ground first.
 3. **The same from far off** (built, out to the 156 km chunks), with coarser tiles, so a range doesn't change shape as you come down to it.
-4. **Plains and lake shores** by the same method, in place of the egg-box and the comb teeth.
+4. **Plains and lake shores** by the same method, in place of the egg-box and the comb teeth (built: see below).
 5. **Colour from the land:** green valley floors, bare crests, belts by height, scree under steep ground. (Built so far: woods in the valleys and hollows and thin on the ribs, and soil over a range's slopes as far as it rains. Belts and scree are to come.)
 6. **Rock up close:** cliffs, ledges and scree on steep ground.
 

@@ -229,14 +229,20 @@ FLandValleys::FCourse FLandValleys::MakeCourse(int32 C) const
 			OutLevel = SlonkLand::HeldLevelCm(S);
 			return true;
 		};
+		auto InLakeAt = [&](double T)
+		{
+			const FPlanetTerrainSample S = SlonkTerrain::SampleStructureGround(World, Cr.At(T), 2.0e4);
+			return S.bWater && !S.bModelRiver && S.HeightCm > 0.0;
+		};
 		for (int32 k = 1; k < 16; ++k)
 		{
 			double Level = 0.0;
 			if (!MeetsAt(k / 16.0, Level)) { continue; }
 			double Dry = (k - 1) / 16.0, Wet = k / 16.0;
 			for (int32 h = 0; h < 3; ++h) { const double T = 0.5 * (Dry + Wet); (MeetsAt(T, Level) ? Wet : Dry) = T; }
-			Cr.MeetT = Cr.EndT = Wet;
+			Cr.MeetT = Cr.EndT = Cr.DrownT = Wet;
 			Cr.Level1 = FMath::Min(Level, Cr.Level0);
+			for (int32 q = k; q <= 16 && InLakeAt(q / 16.0); ++q) { Cr.DrownT = q / 16.0; }
 			break;
 		}
 	}
