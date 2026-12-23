@@ -719,7 +719,8 @@ void SlonkScatter::TreeCover(const FPlanetTerrainParams& P, const FChunkGrid& G,
 	if (P.bAirless || !G.Samples || !G.Dirs || !G.Pos || G.Steps <= 0) { return; }
 	const FChunkFrame F(G);
 	// The forest's alone: the settlements' clearings are the material's, cut per pixel from the same settlement points
-	// at any height (SlonkCities::ClearingAt, which thins the trees, mirrors them). Cut here, a town could be looked for
+	// at any height, but for how steep the chunk draws them (SlonkCities::ClearingAt and ClearedFor, which thin the trees,
+	// mirror them). Cut here, a town could be looked for
 	// only on the chunks a few of its size across (a coarse chunk's search would span a continent), and its clearing
 	// came and went with height.
 	for (int32 j = 0; j <= G.Steps; ++j)

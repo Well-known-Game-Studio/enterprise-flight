@@ -1205,11 +1205,18 @@ namespace SlonkTerrain
 		// scarps the field cuts. Where a world is much cratered, those of its craters too small for the land model to have are struck
 		// into it as into any land (a watery world's few, worn, its shaping wears away): left as the field has it, the land in each
 		// stood hundreds of metres off the land about it, in a ring.)
-		double Shaped = 0.0, ShapedGround = 0.0, ShapedCm = 0.0;
+		// (SoilOn: how far soil can lie on it, below: where a sample is too coarse to read that land, or it is not made, as far as
+		// it would be were it read, or the far ranges stood bare and turned green at a line some 500 km off.)
+		double Shaped = 0.0, ShapedGround = 0.0, ShapedCm = 0.0, SoilOn = 0.0;
 		if (P.bSmallValleys && P.Detail.IsValid() && P.Detail->IsShaped() && HeightCm > 0.0 && !P.bAirless)
 		{
 			const double Free = 1.0 - SmoothStep(0.0, 0.3, Tableland);
-			if (Free > 0.0) { ShapedCm = P.Detail->HeightAt(Dir, AskedWavelengthCm, Shaped, ShapedGround); Shaped *= Free; }
+			if (Free > 0.0)
+			{
+				ShapedCm = P.Detail->HeightAt(Dir, AskedWavelengthCm, Shaped, ShapedGround);
+				SoilOn = Free * (1.0 - Shaped) * SmoothStep(0.0, 1000.0, HeightCm);
+				Shaped *= Free;
+			}
 		}
 		if (bGullies && P.bSmallValleys && MtnMask > 0.001 && HeightCm > 0.0 && Shaped < 0.9999)
 		{
@@ -1256,6 +1263,7 @@ namespace SlonkTerrain
 			const double StampCm = StampH * 0.35 * P.Craters * P.ReliefCm * SmoothStep(0.15, 0.4, (double)P.Craters);
 			double Change = (FMath::Max(ShapedCm + StampCm, FMath::Min(HeightCm, 50.0)) - HeightCm) * Take;
 			Settled = Take;
+			SoilOn += Take;
 			if (Change < 0.0 && P.Land.IsValid() && P.Land->HasWater()) { Change = P.Land->LakeHeldCut(Dir, HeightCm, Change); }
 			HeightCm += Change;
 			if (!bHeightOnly)
@@ -1614,11 +1622,11 @@ namespace SlonkTerrain
 		// sharpest alone where it rains the most (hills there are green over their tops). How steep the ground is as drawn, the
 		// material sees for itself.)
 		double Soil = 0.0;
-		if (Settled > 0.0 && P.Moisture > 0.f && !P.bLava)
+		if (SoilOn > 0.0 && P.Moisture > 0.f && !P.bLava)
 		{
 			const double Line = FMath::Max(SnowlineCm(P, Dir, P.SnowlineCm > 0.0 ? P.SnowlineCm : FMath::Max(P.ReliefCm, 1.0)), 1.0);
 			const double Rainy = SmoothStep(0.5, 0.85, Wet);
-			Soil = Settled * SmoothStep(0.25, 0.6, Wet) * (1.0 - SmoothStep(0.45, 0.8, HeightCm / Line)) * SmoothStep(-0.75 - Rainy, 0.05 - 0.7 * Rainy, (double)Out.Lie);
+			Soil = FMath::Min(SoilOn, 1.0) * SmoothStep(0.25, 0.6, Wet) * (1.0 - SmoothStep(0.45, 0.8, HeightCm / Line)) * SmoothStep(-0.75 - Rainy, 0.05 - 0.7 * Rainy, (double)Out.Lie);
 		}
 		Out.Rock = (float)(FMath::Clamp(FMath::Max(MtnMask * Mtn * 2.5 * (1.0 - 0.9 * Soil) + Wall + CraterShade * 0.5, CapTop * 0.6), 0.0, 1.0) * (1.0 - Laid));
 		// (Nothing grows on a salt crust: less as it thickens, and none where it is whole (99 parts in 100 and more), as its

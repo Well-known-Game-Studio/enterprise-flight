@@ -636,35 +636,48 @@ bool FSlonkLandShapeTest::RunTest(const FString& Parameters)
 	}
 	// ---- the woods on it: thicker in its hollows than on its ribs, and neither everywhere nor nowhere ----
 	{
-		double Hollow = 0.0, Rib = 0.0, Woods = 0.0;
+		double Hollow = 0.0, Rib = 0.0, Woods = 0.0, HollowEven = 0.0, RibEven = 0.0, RockNear = 0.0, RockFar = 0.0;
+		// (Too coarse for the last of the grids, as the 312 km chunks read it.)
+		const FLandDetailTiles* Last = New.Detail.Get();
+		while (Last && Last->GetCoarser()) { Last = Last->GetCoarser(); }
+		const double FarCm = Last ? 1.2 * Last->NoneOverCm() : 1.0e6;
 		int32 NumHollow = 0, NumRib = 0, Num = 0;
 		for (int32 q = 0; q < 6; ++q)
 		{
 			const FVector Up = Places[q].D.GetSafeNormal();
 			const FVector E = FVector::CrossProduct(FMath::Abs(Up.Z) < 0.9 ? FVector(0, 0, 1) : FVector(1, 0, 0), Up).GetSafeNormal(), Nn = FVector::CrossProduct(Up, E);
-			TArray<FVector3d> Got;
-			Got.SetNumZeroed(48 * 48);
+			struct FGot { bool bHad = false; double Lie = 0.0, Trees = 0.0, Even = 0.0, Near = 0.0, Far = 0.0; };
+			TArray<FGot> Got;
+			Got.SetNum(48 * 48);
 			ParallelFor(48 * 48, [&](int32 k)
 			{
 				const FVector D = (Up + (E * (k % 48 - 23.5) + Nn * (k / 48 - 23.5)) * (4.0e4 / New.RadiusCm)).GetSafeNormal();
 				const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(New, D, 2.0e4);
 				// (Below the trees' line, so the height is not what decides it.)
 				if (A.bWater || A.River > 0.08f || A.HeightCm > 0.35 * New.SnowlineCm) { return; }
-				double Trees = 0.0, Reeds = 0.0;
-				SlonkScatter::PlantsOfSample(New, D, A, Trees, Reeds);
-				Got[k] = FVector3d(1.0, A.Lie, Trees);
+				double Reeds = 0.0;
+				FGot& G = Got[k];
+				G.bHad = true; G.Lie = A.Lie; G.Near = A.Rock; G.Far = SlonkTerrain::SampleStructure(New, D, FarCm).Rock;
+				SlonkScatter::PlantsOfSample(New, D, A, G.Trees, Reeds);
+				// (The same ground, were it to lie even: what its lie alone does.)
+				FPlanetTerrainSample Even = A;
+				Even.Lie = 0.f;
+				SlonkScatter::PlantsOfSample(New, D, Even, G.Even, Reeds);
 			});
-			for (const FVector3d& G : Got)
+			for (const FGot& G : Got)
 			{
-				if (G.X <= 0.0) { continue; }
-				++Num; Woods += G.Z;
-				if (G.Y > 0.35) { ++NumHollow; Hollow += G.Z; }
-				else if (G.Y < -0.35) { ++NumRib; Rib += G.Z; }
+				if (!G.bHad) { continue; }
+				++Num; Woods += G.Trees; RockNear += G.Near; RockFar += G.Far;
+				if (G.Lie > 0.35) { ++NumHollow; Hollow += G.Trees; HollowEven += G.Even; }
+				else if (G.Lie < -0.35) { ++NumRib; Rib += G.Trees; RibEven += G.Even; }
 			}
 		}
 		Hollow /= FMath::Max(NumHollow, 1); Rib /= FMath::Max(NumRib, 1); Woods /= FMath::Max(Num, 1);
-		AddInfo(FString::Printf(TEXT("the woods in its hills: %.2f of the most trees a place can have over %d places, %.2f in its hollows (%d) and %.2f on its ribs (%d)"), Woods, Num, Hollow, NumHollow, Rib, NumRib));
+		HollowEven /= FMath::Max(NumHollow, 1); RibEven /= FMath::Max(NumRib, 1); RockNear /= FMath::Max(Num, 1); RockFar /= FMath::Max(Num, 1);
+		AddInfo(FString::Printf(TEXT("the woods in its hills: %.2f of the most trees a place can have over %d places, %.2f in its hollows (%d; %.2f were they to lie even) and %.2f on its ribs (%d; %.2f); its rock %.2f, and %.2f from too far off to read its shape"), Woods, Num, Hollow, NumHollow, HollowEven, Rib, NumRib, RibEven, RockNear, RockFar));
 		TestTrue(TEXT("the woods thicker in the hollows than on the ribs, by half as much again at the least"), NumHollow >= 200 && NumRib >= 200 && Hollow > 1.5 * Rib);
+		TestTrue(TEXT("by how it lies, not its rock alone: more in the hollows than on the same ground lying even, fewer on the ribs"), Hollow > 1.1 * HollowEven && Rib < 0.8 * RibEven);
+		TestTrue(TEXT("its soil the same from far off: its rock within a tenth of what it is near"), FMath::Abs(RockFar - RockNear) < 0.1);
 		TestTrue(TEXT("and neither everywhere nor nowhere"), Woods > 0.03 && Woods < 0.7);
 	}
 	AddInfo(TEXT("across the steepest of those edges, every 10 m, m (now/before; w water, h held):") + WorstRow);

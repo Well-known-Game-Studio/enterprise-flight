@@ -3081,7 +3081,7 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 			if (bOnGrid) { return Smp[(jj + Margin) * W + (ii + Margin)].HeightCm; }
 			const uint64 Key = ((uint64)(uint32)FMath::RoundToInt32(i * 16.0) << 32) | (uint64)(uint32)FMath::RoundToInt32(j * 16.0);
 			if (const double* Known = OffGrid.Find(Key)) { return *Known; }
-			return OffGrid.Add(Key, SlonkTerrain::SampleStructure(P, Dir(i, j), MinWavelength).HeightCm);
+			return OffGrid.Add(Key, SlonkTerrain::SampleStructureHeightCm(P, Dir(i, j), MinWavelength));
 		};
 		auto LatticeSlope = [&](int32 a, int32 b, double& Gx, double& Gy)
 		{

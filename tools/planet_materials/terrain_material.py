@@ -596,7 +596,7 @@ settled *= max(keptT, keptC * step(0.35, region));
 // (as EnumerateTowns skips one inside a city's ground; the city points listed for that, lived at or not, at most four).
 // The points of the 27 cells round the pixel's nearest corner, as the search above takes them: all within a cell are
 // among them. SlonkCities::ClearingAt mirrors this: the scatter thins its trees by it, so the ground and the trees part
-// at the same edge, and it is the pixel's own, the same from any height. Only where the scatter clears its trees for
+// at the same edge, and it is the pixel's own, the same from any height (but on slopes, below, which are the chunk's). Only where the scatter clears its trees for
 // settlements (Clearings, its own flag), and only over any forest: the clearing scales the forest alone.
 // The forest's density at the vertex (UV3.y, the chance of a tree in its lattice cell) by the world's life and the
 // density setting (TreeLife, as the scatter takes them), capped as the scatter caps it.
@@ -645,10 +645,10 @@ if (lit > 0.0 && Clearings > 0.5 && treeD > 0.0)
         }
     }
 }
-// The level ground alone is cleared, and the low: steep slopes keep their woods, and there is no town to clear for on them
-// (SlonkCities founds none on a slope over 1 in 4 nor over 2 km up), which a point's clearing cannot know of its middle.
+// Only ground a town could be founded on is cleared (SlonkCities founds none on a slope over 1 in 4, 0.03 as drawn, nor
+// over 2 km up): a point's clearing cannot tell what its middle is like, so steep slopes and high ground keep their woods.
 // SlonkScatter::ClearedFor mirrors this.
-clearing *= (1.0 - smoothstep(0.012, 0.045, slope)) * (1.0 - smoothstep(170000.0, 230000.0, hCm));
+clearing *= (1.0 - smoothstep(0.03, 0.07, slope)) * (1.0 - smoothstep(200000.0, 240000.0, hCm));
 // Forest: the share of the ground the trees' crowns cover there (from treeD, the density that places the trees:
 // a crown covers about 1.7 of its lattice cell, the crowns overlapping at random), painted the canopy's colour: the trees' own tint (the wet ground's colour browned toward
 // the dry's) darkened by the shade inside and between the crowns (CanopyShade, matched to drawn forest against this

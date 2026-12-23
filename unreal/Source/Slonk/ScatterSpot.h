@@ -85,12 +85,12 @@ namespace SlonkScatter
 	}
 
 	/** How much of a settlement's clearing (SlonkCities::ClearingAt) a place is cut for, 0..1, as the terrain material cuts it:
-	 *  all of it where it lies level (its drawn slope, one less the cosine, under 0.012), none on a steep slope (past 0.045, 1
-	 *  in 3) nor over 2.3 km up. No town is founded on such ground (SlonkCities' LandFactor), which a clearing's point does
-	 *  not tell, and people clear the level ground and leave the steep to its woods. */
+	 *  all of it on any ground a town may be founded on (SlonkCities' LandFactor: a slope of 1 in 4 at the most, 0.03 as drawn,
+	 *  one less the cosine, and 2 km up), none on a steep slope (past 0.07, about 2 in 5) nor over 2.4 km up, where the point
+	 *  a clearing goes by has no town: people clear the gentle ground and leave the steep to its woods. */
 	inline double ClearedFor(double VertexSlope, double HeightCm)
 	{
-		return (1.0 - SmoothStep(0.012, 0.045, VertexSlope)) * (1.0 - SmoothStep(1.7e5, 2.3e5, HeightCm));
+		return (1.0 - SmoothStep(0.03, 0.07, VertexSlope)) * (1.0 - SmoothStep(2.0e5, 2.4e5, HeightCm));
 	}
 
 	struct FChunkFrame
@@ -133,7 +133,9 @@ namespace SlonkScatter
 			S.Marsh = Bi(SA.Marsh, SB.Marsh, SC.Marsh, SD.Marsh);
 			S.Held = Bi(SA.Held, SB.Held, SC.Held, SD.Held);
 			S.Lie = Bi(SA.Lie, SB.Lie, SC.Lie, SD.Lie);
-			S.CellCm = G.EdgeCm / G.Steps;
+			// (The level's, not the chunk's own, which is up to 1.4 times narrower by a face's edges: by its own, two chunks of a level
+			// side by side read patches of the woods down to different sizes, and parted along their edge.)
+			S.CellCm = 0.5 * UE_DOUBLE_PI * G.Origin.Size() / ((double)((int64)1 << G.Depth) * G.Steps);
 			S.Sheltered = Bi(SA.Sheltered, SB.Sheltered, SC.Sheltered, SD.Sheltered);
 			S.Brackish = Bi(SA.Brackish, SB.Brackish, SC.Brackish, SD.Brackish);
 			S.Stratum = FMath::Max(FMath::Max(SA.Stratum, SB.Stratum), FMath::Max(SC.Stratum, SD.Stratum));
@@ -288,14 +290,26 @@ namespace SlonkScatter
 	 *  with clearings and dry land open with woods in it; and by how it lies: down in the hollows and the valleys, where the
 	 *  water gathers, and off the ribs and the ridges. (By one noise of 1.2 km alone it was the same blots, of one size, over
 	 *  hill and valley and from one end of the world to the other.) No patch finer than twice as wide as the points it is read
-	 *  between, whose edges soften by as much as is left out: read finer, a far country was speckled with them. */
+	 *  between (none at all, on the widest chunks): read finer, a far country was speckled with them. What is left out blurs the
+	 *  edges by as much as it moved them, and the patches that are read stand as they do near, so woods seen from far off are
+	 *  the same woods, out of focus. */
 	inline double ForestAt(const FPlanetTerrainParams& P, const FSpot& Sp)
 	{
-		constexpr double WidestCm = 9.0e5, Finer = 2.1;
+		constexpr double WidestCm = 9.0e5, Finer = 2.1, Gain = 0.62;
 		constexpr int32 Most = 6;
-		const int32 Octaves = Sp.CellCm <= 0.0 ? Most : FMath::Clamp(FMath::FloorToInt32(FMath::Loge(WidestCm / (2.0 * Sp.CellCm)) / FMath::Loge(Finer)) + 1, 1, Most);
-		const double Patches = SlonkTerrain::Fbm(Sp.Up * (P.RadiusCm / WidestCm) + P.Seed * 3.7, Octaves, Finer, 0.62);
-		const double Soft = 0.09 + 0.03 * (Most - Octaves);
+		const int32 Octaves = Sp.CellCm <= 0.0 ? Most : FMath::Clamp(FMath::FloorToInt32(FMath::Loge(WidestCm / (2.0 * Sp.CellCm)) / FMath::Loge(Finer)) + 1, 0, Most);
+		double Patches = Octaves > 0 ? SlonkTerrain::Fbm(Sp.Up * (P.RadiusCm / WidestCm) + P.Seed * 3.7, Octaves, Finer, Gain) : 0.0;
+		double Soft = 0.09;
+		if (Octaves < Most)
+		{
+			// (Fbm shares its sum out among the octaves it reads: here each keeps the share it has of all of them. The edge's blur
+			// goes by the spread of those left out: 0.31 an octave of the noise, times the 0.8 it counts for below, over the 0.45
+			// of its half-width that a smooth step's own spread is.)
+			double Read = 0.0, All = 0.0, Left = 0.0, Amp = 1.0;
+			for (int32 i = 0; i < Most; ++i) { All += Amp; if (i < Octaves) { Read += Amp; } else { Left += Amp * Amp; } Amp *= Gain; }
+			Patches *= Read / All;
+			Soft = FMath::Sqrt(Soft * Soft + 0.31 * Left / (All * All));
+		}
 		return SmoothStep(-Soft, Soft, 0.8 * Patches + 0.35 * Sp.Lie + 0.22 * (FMath::Clamp(Sp.Wet, 0.0, 1.0) - 0.66));
 	}
 
