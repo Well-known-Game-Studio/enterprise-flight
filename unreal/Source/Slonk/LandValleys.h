@@ -15,8 +15,9 @@ namespace SlonkLand
 {
 	/** Whether the model's water holds a place: water, or ground beside it as low as its floodplain or its shore. (Held alone
 	 *  marks a lake's whole shore, the hillsides over it too: they stood smooth, as the model has them, with a scarp round each
-	 *  where the land about was shaped.) */
-	inline bool IsHeldGround(const FPlanetTerrainSample& S) { return S.bWater || S.HeightCm <= 0.0 || (S.Held > 0.5f && S.HeightCm - S.ShoreCm < 1000.0); }
+	 *  where the land about was shaped. And not a lake's shore at all, but its water: its bed near its shore is shaped with the
+	 *  land about it, and low ground round it, held, was a trough all along it.) */
+	inline bool IsHeldGround(const FPlanetTerrainSample& S) { return S.bWater || S.HeightCm <= 0.0 || (S.Held > 0.5f && !S.bLakeShore && S.HeightCm - S.ShoreCm < 1000.0); }
 	/** The level such a place stands at: its ground, or its water's over it, or beside it, cm. */
 	inline double HeldLevelCm(const FPlanetTerrainSample& S) { return FMath::Max3((double)S.HeightCm, (double)(S.bWater ? S.WaterCm : S.ShoreCm), 0.0); }
 }
@@ -63,6 +64,11 @@ public:
 		double Level0 = 0.0, Level1 = 0.0, MeetT = 1.0, ReachCm = 0.0;
 		/** Where it ends: at the next one's valley, or at the water it meets on the way there. */
 		double EndT = 1.0;
+		/** Where it would run on under a lake's water, which stands in it there, from and to (bUnder: whether at all): on from its end;
+		 *  and for a cell that lies under one, all the way to the next cell's, down to the lake's way out, so that what comes into a
+		 *  lake and what leaves it stay joined to it, whatever land stands out into it between. */
+		double DrownFrom = 1.0, DrownT = 1.0;
+		bool bUnder = false;
 		bool bHas = false;
 		FVector At(double T) const;
 		double LevelCm(double T) const;

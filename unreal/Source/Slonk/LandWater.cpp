@@ -1889,6 +1889,9 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 		return RR >= 0 && Pr == Flat(R) ? FlatNext(R) : Pr * 2.0 - Pc;
 	};
 	const double Asked = FMath::Max(MinWavelengthCm, 0.0);
+	double PlainSeen = 0.0;
+	const double LevelAsk = LevelAskCm(Asked);
+	const bool bSeenFar = LevelAsk > SeenFromCm;
 
 	// ---- deltas: the land a river's sediment built out into the sea where it meets it, as the carve grew it (each mouth's
 	// shape, DeltaShapes) ----
@@ -2491,6 +2494,11 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 			WallRise += Rise * Say; WallAway += Rc.Away * Say;
 			const double OnPlain = (1.0 - FMath::SmoothStep(Plain, 2.0 * Plain, Off)) * Wt * (1.0 - InLake);
 			Valley = FMath::Max(Valley, OnPlain);
+			if (bSeenFar)
+			{
+				const double Over = FMath::Max(Plain, 0.6 * LevelAsk);
+				PlainSeen = FMath::Max(PlainSeen, Plain / Over * (1.0 - FMath::SmoothStep(Over, 2.0 * Over, Off)) * Rc.Fade * (1.0 - InLake));
+			}
 			ShoreLevel += Rc.Level * OnPlain; ShoreWt += OnPlain;
 			// Its channel, cut into the floor: a parabola to its depth across its width, its water at its level. Not cut
 			// where the sample is coarser than the river.
@@ -2625,14 +2633,16 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 	// more over the pan; a river's channel cut down through ground over it is the river's.)
 	W.Salt = (float)FMath::Max(PanOutline * (1.0 - FMath::SmoothStep(0.0, 300.0, FMath::Max(PanOver, G - LakeLevel - 100.0))), SaltRim);
 	W.Banks = (float)Valley;
+	W.BanksSeen = bSeenFar ? (float)PlainSeen : W.Banks;
 	if (bChannel && G < RiverLevel) { W.bWater = true; W.LevelCm = RiverLevel; W.bRiverOnly = true; }
 	// The lake over it all where the ground lies under its level.
 	W.Lake = (float)LakeMask;
+	W.bPan = LakeMask > 0.0 && PanW >= 0.5;
 	// (Where a river comes into it, its water stands at the river's level, which comes down to the lake's as it nears it. But
 	// none in its shallows (the land under it within 10 m of its level: pits by its shore) over a river's floodplain lower
 	// than the lake: its water would run out into that river, past its lip, and stands only beyond the valley's wall.)
 	const bool bUnderPlain = Valley > 0.5 && ShoreWt > 0.0 && ShoreLevel / ShoreWt < LakeLevel - 100.0 && GLake > LakeLevel - 1000.0;
-	if (LakeMask > LakeEdge && G < LakeLevel && GLake < LakeLevel && PanW < 0.5 && !bUnderPlain) { W.LevelCm = W.bWater ? FMath::Max(W.LevelCm, LakeLevel) : LakeLevel; W.bWater = true; W.bRiverOnly = false; }
+	if (LakeMask > LakeEdge && G < LakeLevel && GLake < LakeLevel && PanW < 0.5 && !bUnderPlain) { W.LevelCm = W.bWater ? FMath::Max(W.LevelCm, LakeLevel) : LakeLevel; W.bWater = true; W.bRiverOnly = false; W.bLake = true; }
 	// The level of the water beside it, where it is land on a lake's shore or a river's floodplain: the refinement's fine
 	// detail thins out toward it, as it does toward the sea's.
 	// (The lake's level comes in over the band where its cells give out, so the detail does not change at a line there;

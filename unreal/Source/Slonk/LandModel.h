@@ -78,7 +78,13 @@ struct FLandWater
 	/** 0..1: a river's channel (1 mid-stream), its valley's floor (the wet ground along its banks), and a lake. */
 	float River = 0.f;
 	float Banks = 0.f;
+	/** The same as it shows from far off, where the samples lie further apart than a floodplain is wide (SeenFromCm on): spread over the
+	 *  ground between them, as much fainter as it is narrower. Read at each point alone, only the points that fell on one had it,
+	 *  and small rivers were rows of dots from orbit. */
+	float BanksSeen = 0.f;
 	float Lake = 0.f;
+	/** Whether the water there is a lake's own (not a river's, nor the sea's), and whether the lake there is a salt pan, which is dry. */
+	bool bLake = false, bPan = false;
 	/** 0..1: a delta's plain (the share of it the delta built there; 0 off any). */
 	float Fan = 0.f;
 	/** On land by a lake or on a river's floodplain: the level of the water beside it, cm, which the refinement's fine detail
@@ -423,6 +429,16 @@ struct SLONK_API FLandModel
 	 *  hold its water there, and out over the band past it, where its points give out. The carve reads the same
 	 *  edge. */
 	static constexpr double LakeEdge = 0.05;
+	/** What lies by its rivers is drawn by its share of the ground, not at the points that fall on it, by samples as coarse as this, cm. */
+	static constexpr double SeenFromCm = 1.0e5;
+	/** The widest wavelength asked by the chunks of the level a sample is for (their own run from 0.7 to 1 of it over a cube face):
+	 *  what changes with how far off the land is seen goes by this, or chunks of a level side by side would differ. */
+	double LevelAskCm(double AskedCm) const
+	{
+		if (AskedCm <= 0.0) { return 0.0; }
+		const double Widest = RadiusCm * UE_DOUBLE_HALF_PI / 32.0;
+		return Widest / FMath::Pow(2.0, FMath::FloorToDouble(FMath::Log2(Widest / AskedCm) + 0.25));
+	}
 	/**
 	 * The lakes and rivers at a direction (planet-local, unit), over ground GroundCm (the field's, as worn), as a sample
 	 * whose shortest wavelength is MinWavelengthCm reads them (0: the full detail). Continuous in the direction wherever

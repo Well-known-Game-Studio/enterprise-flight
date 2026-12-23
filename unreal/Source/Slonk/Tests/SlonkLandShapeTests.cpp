@@ -12,6 +12,7 @@
 #include "../ScatterSpot.h"
 #include "../TerrainScatter.h"
 #include "../WorldGenome.h"
+#include <atomic>
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -401,7 +402,7 @@ bool FSlonkLandShapeTest::RunTest(const FString& Parameters)
 	for (int32 Gr = 0; Gr < FLandDetailTiles::Grids; ++Gr)
 	{
 		const double Wider = (double)(1 << (2 * Gr));
-		int64 Cells = 0, Water = 0, WaterOff = 0;
+		int64 Cells = 0, Water = 0, WaterOff = 0, BedOff = 0;
 		TArray<double> Off;
 		double Quick = 0.0, Full = 0.0;
 		for (int32 q = 0; q < 12; ++q)
@@ -425,14 +426,26 @@ bool FSlonkLandShapeTest::RunTest(const FString& Parameters)
 			Quick += T2 - T1; Full += FPlatformTime::Seconds() - T2;
 			for (int32 k = 0; k < Ha.Num(); ++k)
 			{
-				++Cells; Water += Sb[k] ? 0 : 1; WaterOff += Sa[k] != Sb[k] ? 1 : 0;
+				BedOff += Sa[k] != Sb[k] ? 1 : 0;
 				if (k % 7 == 0) { Off.Add(FMath::Abs(Ha[k] - Hb[k])); }
 			}
+			// (The water itself with no lake's bed shaped: then what is no ground is water, and with it, what lies further in than
+			// that is shaped, all of it under water.)
+			FLandGrounds Aw(W, CellCm * Wider, Shared), Bw(W, CellCm * Wider, Shared);
+			FLandShapeTune Tw = Aw.GetTune();
+			Tw.LakeBand = 0.0;
+			Aw.SetTune(Tw);
+			Tw.bReadAll = true;
+			Bw.SetTune(Tw);
+			Aw.Shape(F, X, Y, 160, Ha, Sa);
+			Bw.Shape(F, X, Y, 160, Hb, Sb);
+			for (int32 k = 0; k < Ha.Num(); ++k) { ++Cells; Water += Sb[k] ? 0 : 1; WaterOff += Sa[k] != Sb[k] ? 1 : 0; }
 		}
 		Off.Sort();
-		AddInfo(FString::Printf(TEXT("cells of %.0f m, the land about read sparsely against all of it: %lld of %lld cells water in one and not the other (%lld water), the land %.1f m apart at the middle place and %.1f m at the 95th of 100; %.1f s against %.1f s"),
-			CellCm * Wider / 100.0, WaterOff, Cells, Water, Off[Off.Num() / 2] / 100.0, Off[Off.Num() * 95 / 100] / 100.0, Quick, Full));
+		AddInfo(FString::Printf(TEXT("cells of %.0f m, the land about read sparsely against all of it: %lld of %lld cells water in one and not the other (%lld water), %lld a lake's deep in one alone, the land %.1f m apart at the middle place and %.1f m at the 95th of 100; %.1f s against %.1f s"),
+			CellCm * Wider / 100.0, WaterOff, Cells, Water, BedOff, Off[Off.Num() / 2] / 100.0, Off[Off.Num() * 95 / 100] / 100.0, Quick, Full));
 		TestTrue(TEXT("the same water wherever it is read from: but at 1 cell in 2000"), WaterOff * 2000 <= Cells);
+		TestTrue(TEXT("and what lakes these squares have, their beds shaped as far in: but at 1 cell in 1000"), BedOff * 1000 <= Cells);
 	}
 	for (const FPlace& Pl : Places)
 	{
@@ -753,27 +766,33 @@ bool FSlonkLandShapeTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("by how it lies, not its rock alone: more in the hollows than on the same ground lying even, fewer on the ribs"), Hollow > 1.1 * HollowEven && Rib < 0.8 * RibEven);
 		TestTrue(TEXT("its soil the same from far off: its rock within a tenth of what it is near"), FMath::Abs(RockFar - RockNear) < 0.1);
 		TestTrue(TEXT("and neither everywhere nor nowhere"), Woods > 0.03 && Woods < 0.7);
-		// (And up to the water: on the land within a cell of a lake, where the grid's cells are part water, no barer than it is read
-		// from too far off to read them.)
+		// (And up to the water: on the land within 150 m of a lake's, no barer than it is read from too far off to read its shape.)
 		double ShoreNear = 0.0, ShoreFar = 0.0;
-		int32 NumShore = 0;
-		for (int32 C = 0; C < NC && NumShore < 400; ++C)
+		int32 NumShore = 0, Looked = 0;
+		for (int32 K = 0; K < NC && NumShore < 400 && Looked < 40; ++K)
 		{
-			if (New.Land->Lake[C] < 100.f) { continue; }
-			for (int32 k = 0; k < 24 * 24 && NumShore < 400; ++k)
+			const int32 C = (int32)(((int64)K * 7919LL + 13) % NC);
+			if (New.Land->Lake[C] < 100.f || SlonkTerrain::SampleStructure(W, DirOf(C), 2.0e5).Mountain < 0.1f) { continue; }
+			++Looked;
+			const FVector Mid = DirOf(C), E = FVector::CrossProduct(FMath::Abs(Mid.Z) < 0.9 ? FVector(0, 0, 1) : FVector(1, 0, 0), Mid).GetSafeNormal(), Nn = FVector::CrossProduct(Mid, E);
+			auto At = [&](double X, double Y) { return (Mid + (E * X + Nn * Y) * (1.0 / New.RadiusCm)).GetSafeNormal(); };
+			for (int32 k = 0; k < 48 * 48 && NumShore < 400; ++k)
 			{
-				const FVector Mid = DirOf(C), E = FVector::CrossProduct(FMath::Abs(Mid.Z) < 0.9 ? FVector(0, 0, 1) : FVector(1, 0, 0), Mid).GetSafeNormal(), Nn = FVector::CrossProduct(Mid, E);
-				const FVector D = (Mid + (E * (k % 24 - 11.5) + Nn * (k / 24 - 11.5)) * (6.0e4 / New.RadiusCm)).GetSafeNormal();
-				double Had = 0.0, Ground = 0.0;
-				New.Detail->HeightAt(D, 2.0e4, Had, Ground);
-				if (Had < 0.99 || Ground < 0.05 || Ground > 0.7) { continue; }
-				const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(New, D, 2.0e4);
+				const double X = (k % 48 - 23.5) * 3.0e4, Y = (k / 48 - 23.5) * 3.0e4;
+				const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(New, At(X, Y), 2.0e4);
 				if (A.bWater || A.Mountain < 0.15f || A.Wet < 0.5f || A.HeightCm < 2.0e3 || A.HeightCm > 0.35 * New.SnowlineCm) { continue; }
-				++NumShore; ShoreNear += A.Rock; ShoreFar += SlonkTerrain::SampleStructure(New, D, FarCm).Rock;
+				bool bBy = false;
+				for (int32 n = 0; n < 4 && !bBy; ++n)
+				{
+					const FPlanetTerrainSample B = SlonkTerrain::SampleStructure(New, At(X + (n == 0 ? 1.5e4 : n == 1 ? -1.5e4 : 0.0), Y + (n == 2 ? 1.5e4 : n == 3 ? -1.5e4 : 0.0)), 2.0e4);
+					bBy = B.bWater && !B.bModelRiver;
+				}
+				if (!bBy) { continue; }
+				++NumShore; ShoreNear += A.Rock; ShoreFar += SlonkTerrain::SampleStructure(New, At(X, Y), FarCm).Rock;
 			}
 		}
 		ShoreNear /= FMath::Max(NumShore, 1); ShoreFar /= FMath::Max(NumShore, 1);
-		AddInfo(FString::Printf(TEXT("by its lakes: %d places a cell from the water, their rock %.2f, and %.2f from far off"), NumShore, ShoreNear, ShoreFar));
+		AddInfo(FString::Printf(TEXT("by its lakes: %d places by the water, their rock %.2f, and %.2f from far off"), NumShore, ShoreNear, ShoreFar));
 		TestTrue(TEXT("its soil down to its lakes: no rim of rock round them"), NumShore >= 40 && ShoreNear < ShoreFar + 0.1);
 	}
 	AddInfo(TEXT("across the steepest of those edges, every 10 m, m (now/before; w water, h held):") + WorstRow);
@@ -814,6 +833,250 @@ bool FSlonkLandShapeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("land seen from far off neither rises nor sinks as it is come down to (60 m on the mean over 96 km at the most)"), PairsHad == Pairs && WorstLift <= 6000.0);
 	TestTrue(TEXT("a coarser grid's ridges and valleys lie where the finer one's do: nearer its land there than its land 5 km off"), WorstPlace > 0.0 && WorstPlace < 0.6);
 	TestTrue(TEXT("no river or lake left standing over the land beside it (at 1 place in 50 at the most)"), Beside >= 100 && Under * 50 <= Beside);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkLandLakesTest, "Slonk.Land.Lakes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FSlonkLandLakesTest::RunTest(const FString& Parameters)
+{
+	// Lakes on the land shaped by its water: their shores in and out by its valleys and ribs, where the land model has each a
+	// smooth outline; none of their water past that outline, nor any ground by it lying under it; most of each lake left, of
+	// whatever size; what runs into them and out of them joined to them still; and the salt pans flat and white.
+	using namespace SlonkLandShapeTestHelpers;
+	constexpr int32 N = 256, NC = 6 * N * N;
+	SlonkLand::FWaitForDetailTiles Wait;
+	auto Make = [](const FPlanetTerrainParams& P)
+	{
+		const TSharedRef<FLandModel, ESPMode::ThreadSafe> M = SlonkLand::Build(P, N);
+		SlonkLand::Erode(*M, P, FErosionSettings::For(1024));
+		FPlanetTerrainParams W = P;
+		W.Land = M;
+		return W;
+	};
+	auto DirOf = [](const FLandModel& M, int32 C) { return M.CellDir(C / (N * N), C % N, (C % (N * N)) / N); };
+	/** A square of points about a direction, S a side and so far apart, cm, as the land model has its lakes and as the land shaped has them. */
+	struct FAt { uint8 Was = 0, Now = 0; float H = 0.f, Level = 0.f; double Range = 0.0; };
+	struct FSquare
+	{
+		FVector Up, E, Nn;
+		int32 S = 0;
+		double Cm = 0.0, R = 0.0;
+		TArray<FAt> At;
+		FVector DirAt(double I, double J) const { return (Up + (E * (I - 0.5 * S) + Nn * (J - 0.5 * S)) * (Cm / R)).GetSafeNormal(); }
+		/** The largest body of water (Now or Was) in it: 1 at each of its points. */
+		TArray<uint8> Main(bool bNow) const
+		{
+			TArray<int32> Of;
+			Of.Init(-1, S * S);
+			TArray<int32> Best, Q;
+			for (int32 k = 0; k < S * S; ++k)
+			{
+				if (Of[k] >= 0 || !(bNow ? At[k].Now : At[k].Was)) { continue; }
+				Q.Reset(); Q.Add(k); Of[k] = k;
+				for (int32 h = 0; h < Q.Num(); ++h)
+				{
+					for (int32 n = 0; n < 4; ++n)
+					{
+						const int32 a = Q[h] % S + (n == 0) - (n == 1), b = Q[h] / S + (n == 2) - (n == 3), o = b * S + a;
+						if (a >= 0 && b >= 0 && a < S && b < S && Of[o] < 0 && (bNow ? At[o].Now : At[o].Was)) { Of[o] = k; Q.Add(o); }
+					}
+				}
+				if (Q.Num() > Best.Num()) { Best = Q; }
+			}
+			TArray<uint8> Out;
+			Out.Init(0, S * S);
+			for (const int32 k : Best) { Out[k] = 1; }
+			return Out;
+		}
+	};
+	auto Look = [](const FPlanetTerrainParams& Bare, const FPlanetTerrainParams& New, const FVector& Up, int32 S, double Cm, float Level)
+	{
+		FSquare Q;
+		Q.Up = Up; Q.S = S; Q.Cm = Cm; Q.R = New.RadiusCm;
+		Q.E = FVector::CrossProduct(FMath::Abs(Up.Z) < 0.9 ? FVector(0, 0, 1) : FVector(1, 0, 0), Up).GetSafeNormal();
+		Q.Nn = FVector::CrossProduct(Up, Q.E);
+		Q.At.SetNum(S * S);
+		ParallelFor(S * S, [&](int32 k)
+		{
+			const FVector D = Q.DirAt(k % S, k / S);
+			const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(Bare, D, 1.0e4), B = SlonkTerrain::SampleStructure(New, D, 1.0e4);
+			// (One lake's: at its level.)
+			auto Of = [Level](const FPlanetTerrainSample& X) { return X.bLakeWater && (Level <= 0.f || FMath::Abs(X.WaterCm - Level) < 100.0) ? 1 : 0; };
+			Q.At[k] = { (uint8)Of(A), (uint8)Of(B), (float)B.HeightCm, (float)B.WaterCm, B.Mountain };
+		});
+		return Q;
+	};
+
+	const FPlanetTerrainParams W = Make(SmallEarth());
+	const FLandModel& M = *W.Land;
+	if (!TestTrue(TEXT("a land model with water"), M.HasWater())) { return false; }
+	FPlanetTerrainParams New = W, Bare = W;
+	New.Detail = MakeShared<FLandDetailTiles, ESPMode::ThreadSafe>(W, 64, FLandDetailTiles::EKind::Shaped);
+	Bare.bSmallValleys = false;
+	// ---- lakes of every size, whole: their cells found from one to the next ----
+	{
+		struct FLake { TArray<int32> Cells; };
+		TArray<FLake> All;
+		TBitArray<> Had(false, NC);
+		for (int32 C = 0; C < NC; ++C)
+		{
+			if (Had[C] || M.Lake[C] < 100.f || M.Surface[C] <= 0.f || (M.LakeKind.IsValidIndex(C) && M.LakeKind[C] == 2)) { continue; }
+			FLake L;
+			L.Cells.Add(C); Had[C] = true;
+			for (int32 h = 0; h < L.Cells.Num(); ++h)
+			{
+				for (int32 K = 0; K < 8; ++K)
+				{
+					const int32 O = M.Neighbour(L.Cells[h], K);
+					if (O >= 0 && !Had[O] && M.Lake[O] >= 100.f && FMath::Abs(M.Surface[O] - M.Surface[C]) < 50.f) { Had[O] = true; L.Cells.Add(O); }
+				}
+			}
+			All.Add(MoveTemp(L));
+		}
+		constexpr int32 Sizes[5] = { 1, 2, 4, 10, 40 };
+		int32 Past = 0, Under = 0, Beside = 0, Longer = 0, Hilly = 0, Num = 0, Poor = 0, Wet = 0, WetWas = 0;
+		for (int32 z = 0; z < 4; ++z)
+		{
+			double Kept = 0.0, Least = 1.0, LongerBy = 0.0;
+			int32 Seen = 0;
+			for (int32 q = 0; q < All.Num() && Seen < 7; ++q)
+			{
+				const FLake& L = All[(int32)(((int64)q * 7919LL + 13) % All.Num())];
+				if (L.Cells.Num() < Sizes[z] || L.Cells.Num() >= Sizes[z + 1]) { continue; }
+				FVector Mid = FVector::ZeroVector;
+				for (const int32 C : L.Cells) { Mid += DirOf(M, C); }
+				Mid = Mid.GetSafeNormal();
+				double Far = 0.0;
+				for (const int32 C : L.Cells) { Far = FMath::Max(Far, FVector::Dist(Mid, DirOf(M, C)) * W.RadiusCm); }
+				const double Half = Far + 1.0e6;
+				const int32 S = 240;
+				const FSquare Q = Look(Bare, New, Mid, S, FMath::Max(2.0 * Half / S, 1.0e4), M.Surface[L.Cells[0]]);
+				int32 Was = 0, Now = 0, EdgeWas = 0, EdgeNow = 0;
+				double Range = 0.0;
+				for (int32 k = 0; k < S * S; ++k)
+				{
+					const FAt& A = Q.At[k];
+					Was += A.Was; Now += A.Now; Past += A.Now && !A.Was ? 1 : 0;
+					Range += A.Was ? A.Range : 0.0;
+					for (int32 n = 0; n < 2; ++n)
+					{
+						if (n == 0 ? k % S == S - 1 : k / S == S - 1) { continue; }
+						const FAt& O = Q.At[k + (n == 0 ? 1 : S)];
+						EdgeWas += A.Was != O.Was ? 1 : 0;
+						if (A.Now == O.Now) { continue; }
+						++EdgeNow; ++Beside;
+						const FAt& Wt = A.Now ? A : O;
+						const FAt& Dry = A.Now ? O : A;
+						Under += Dry.H < Wt.Level - 100.f ? 1 : 0;
+					}
+				}
+				// (One too small to be seen on such a square says nothing.)
+				if (Was < 100) { continue; }
+				const double Left = (double)Now / Was, By = (double)EdgeNow / FMath::Max(EdgeWas, 1);
+				++Seen; ++Num; Kept += Left; Least = FMath::Min(Least, Left); LongerBy += By;
+				Poor += Left < 0.6 ? 1 : 0; Wet += Now; WetWas += Was;
+				if (Range / Was > 0.1) { ++Hilly; Longer += By > 1.25 ? 1 : 0; }
+			}
+			AddInfo(FString::Printf(TEXT("lakes of %d to %d cells: %d looked at, %.2f of their water left on the mean, %.2f of the one that lost the most; shores %.2f times as long"), Sizes[z], Sizes[z + 1] - 1, Seen, Kept / FMath::Max(Seen, 1), Least, LongerBy / FMath::Max(Seen, 1)));
+			TestTrue(FString::Printf(TEXT("lakes of %d cells and more: four fifths of their water left on the mean"), Sizes[z]), Seen == 0 || Kept >= 0.8 * Seen);
+		}
+		AddInfo(FString::Printf(TEXT("%d lakes in all: %d with under three fifths of their water left; %d places of water past the model's of %d; %d of %d by it under it; %d of %d among hills with shores a quarter longer"), Num, Poor, Past, Wet, Under, Beside, Longer, Hilly));
+		TestTrue(TEXT("lakes to look at, some of them among hills"), Num >= 16 && Hilly >= 5);
+		TestTrue(TEXT("few that lost two fifths of it and more"), Poor * 10 <= Num);
+		TestTrue(TEXT("the shores of lakes among hills in and out by the land, a quarter longer and more at three in four of them"), Longer * 4 >= Hilly * 3);
+		TestTrue(TEXT("none of their water past where the model has it"), Past * 1000 <= Wet);
+		TestTrue(TEXT("nor ground beside it a metre and more under it"), Under * 300 <= Beside);
+	}
+	// ---- the land beside them: each valley's ground has a way out to the water, or it stands at whatever height its neighbours' run on to ----
+	{
+		const TSharedPtr<const FLandValleys, ESPMode::ThreadSafe> Shared = MakeShared<FLandValleys, ESPMode::ThreadSafe>(W);
+		for (int32 Gr = 0; Gr < 2; ++Gr)
+		{
+			const double Cm = FLandDetailTiles::CellCm * (double)(1 << (2 * Gr)), NodeU = (Cm / W.RadiusCm) / (UE_DOUBLE_PI * 0.25);
+			const FLandGrounds G(W, Cm, Shared);
+			int32 Num = 0;
+			for (int32 K = 0; K < NC && Num < 24; ++K)
+			{
+				const int32 C = (int32)(((int64)K * 7919LL + 13) % NC);
+				if (M.Lake[C] < 100.f || M.Surface[C] <= 0.f) { continue; }
+				int32 F = 0;
+				double U = 0.0, V = 0.0;
+				SlonkTerrain::FaceUV(DirOf(M, C), F, U, V);
+				TArray<float> H;
+				TArray<uint8> Sh;
+				G.Shape(F, FMath::FloorToInt32((U + 1.0) / NodeU - 0.5) - 80, FMath::FloorToInt32((V + 1.0) / NodeU - 0.5) - 80, 160, H, Sh);
+				++Num;
+			}
+			AddInfo(FString::Printf(TEXT("the land by %d lakes, cells of %.0f m: %lld of %lld with no way out to the water"), Num, Cm / 100.0, G.NumShutIn(), G.NumCells()));
+			TestTrue(TEXT("the land by lakes drains: but 1 cell in 2000"), G.NumCells() > 100000 && G.NumShutIn() * 2000 <= G.NumCells());
+		}
+	}
+	// ---- the rivers into them and out of them: from where each came to the lake, or left it, the lake's main water is as near as it was ----
+	{
+		int32 Num = 0, Parted = 0, PartedWas = 0, Newly = 0;
+		double Most = 0.0;
+		for (int32 K = 0; K < NC && Num < 48; ++K)
+		{
+			const int32 C = (int32)(((int64)K * 7919LL + 13) % NC), R = M.DownOf(C);
+			if (R < 0 || !M.IsRiver(C) || (M.Lake[C] >= 100.f) == (M.Lake[R] >= 100.f)) { continue; }
+			const int32 L = M.Lake[C] >= 100.f ? C : R;
+			if (M.LakeKind.IsValidIndex(L) && M.LakeKind[L] == 2) { continue; }
+			// (Where along its course the lake's water, as the model has it, begins or ends.)
+			double T = -1.0;
+			for (int32 s = 1; s <= 64 && T < 0.0; ++s)
+			{
+				const double A = L == C ? 1.0 - (double)s / 64.0 : (double)s / 64.0;
+				if (SlonkTerrain::SampleStructure(Bare, M.RiverPoint(C, A), 1.0e4).bLakeWater) { T = A; }
+			}
+			if (T < 0.0) { continue; }
+			const FSquare Q = Look(Bare, New, M.RiverPoint(C, T), 160, 1.0e4, M.Surface[L]);
+			auto Off = [&](bool bNow)
+			{
+				const TArray<uint8> Main = Q.Main(bNow);
+				double Near = 1.0e9;
+				for (int32 k = 0; k < Q.S * Q.S; ++k) { if (Main[k]) { Near = FMath::Min(Near, FMath::Sqrt(FMath::Square(k % Q.S - 0.5 * Q.S) + FMath::Square(k / Q.S - 0.5 * Q.S)) * Q.Cm); } }
+				return Near;
+			};
+			const double Was = Off(false), Now = Off(true);
+			if (Was > 1.0e8) { continue; }
+			++Num;
+			PartedWas += Was > 3.0e4 ? 1 : 0; Parted += Now > 3.0e4 ? 1 : 0;
+			if (Now > 3.0e4 && Was <= 3.0e4) { ++Newly; Most = FMath::Max(Most, Now); }
+		}
+		AddInfo(FString::Printf(TEXT("%d rivers into lakes and out of them: %d over 300 m from its main water (%d as the model has it), %d of them newly, by %.0f m at the most"), Num, Parted, PartedWas, Newly, Most / 100.0));
+		TestTrue(TEXT("rivers into lakes and out of them stay joined to them: but 1 in 20"), Num >= 20 && Newly * 20 <= Num);
+	}
+	// ---- a dry world's salt pans: as flat and as white as they are with no land shaped about them ----
+	{
+		FPlanetTerrainParams P = SmallEarth();
+		P.ReliefCm = SlonkTerrain::ReliefForRadius(0.002, P.RadiusCm);
+		P.SeaLevel = 0.05f; P.ContinentScale = 2.2f; P.Mountains = 0.5f; P.Canyons = 0.3f; P.Moisture = 0.12f; P.Craters = 0.f;
+		const FPlanetTerrainParams Dry = Make(P);
+		const FLandModel& Md = *Dry.Land;
+		FPlanetTerrainParams DryNew = Dry, DryBare = Dry;
+		DryNew.Detail = MakeShared<FLandDetailTiles, ESPMode::ThreadSafe>(Dry, 64, FLandDetailTiles::EKind::Shaped);
+		DryBare.bSmallValleys = false;
+		int32 Pans = 0;
+		int64 Was = 0, Now = 0;
+		for (int32 K = 0; K < NC && Pans < 12; ++K)
+		{
+			const int32 C = (int32)(((int64)K * 7919LL + 13) % NC);
+			if (!Md.LakeKind.IsValidIndex(C) || Md.LakeKind[C] != 2 || Md.Surface[C] <= 0.f) { continue; }
+			++Pans;
+			const FVector Up = DirOf(Md, C), E = FVector::CrossProduct(FMath::Abs(Up.Z) < 0.9 ? FVector(0, 0, 1) : FVector(1, 0, 0), Up).GetSafeNormal(), Nn = FVector::CrossProduct(Up, E);
+			std::atomic<int32> A{ 0 }, B{ 0 };
+			ParallelFor(96 * 96, [&](int32 k)
+			{
+				const FVector D = (Up + (E * (k % 96 - 48) + Nn * (k / 96 - 48)) * (1.5e4 / Dry.RadiusCm)).GetSafeNormal();
+				A += SlonkTerrain::SampleStructure(DryBare, D, 1.0e4).Salt > 0.5f ? 1 : 0;
+				B += SlonkTerrain::SampleStructure(DryNew, D, 1.0e4).Salt > 0.5f ? 1 : 0;
+			});
+			Was += A; Now += B;
+		}
+		AddInfo(FString::Printf(TEXT("%d salt pans on a dry world: %.0f km2 of crust, %.0f with no land shaped about them"), Pans, Now * 0.0225, Was * 0.0225));
+		TestTrue(TEXT("salt pans to look at"), Pans >= 4 && Was > 1000);
+		TestTrue(TEXT("nine tenths of their crust and more on the land shaped"), Now * 10 >= Was * 9);
+	}
 	return true;
 }
 

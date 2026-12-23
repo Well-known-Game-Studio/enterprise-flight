@@ -718,6 +718,7 @@ void SlonkScatter::TreeCover(const FPlanetTerrainParams& P, const FChunkGrid& G,
 	if (OutReeds) { OutReeds->Init(0.f, GW * GW); }
 	if (P.bAirless || !G.Samples || !G.Dirs || !G.Pos || G.Steps <= 0) { return; }
 	const FChunkFrame F(G);
+	const double CellCm = 0.5 * UE_DOUBLE_PI * G.Origin.Size() / ((double)((int64)1 << G.Depth) * G.Steps);
 	// The forest's alone: the settlements' clearings are the material's, cut per pixel from the same settlement points
 	// at any height, but for how steep the chunk draws them (SlonkCities::ClearingAt and ClearedFor, which thin the trees,
 	// mirror them). Cut here, a town could be looked for
@@ -762,7 +763,19 @@ void SlonkScatter::TreeCover(const FPlanetTerrainParams& P, const FChunkGrid& G,
 		{
 			const double U = F.U0 + F.Wd * (double)i / G.Steps, V = F.V0 + F.Wd * (double)j / G.Steps;
 			FSpot Sp;
-			if (!F.SpotAt(U, V, Sp) || Sp.River > 0.08 || Sp.Cliff > 0.3) { continue; }
+			if (!F.SpotAt(U, V, Sp))
+			{
+				// (Beside water no tree stands on a cell with a corner in it. But a far chunk's cells are kilometres wide, and every
+				// lake and coast had a pale rim as wide, seen from orbit: there by the point's own ground, where that is dry.)
+				const int32 k = F.Index(i, j);
+				const FPlanetTerrainSample& T = G.Samples[k];
+				if (T.bWater || CellCm < 2.0e4) { continue; }
+				Sp = SpotOfSample(P, G.Dirs[k], T);
+				Sp.CellCm = CellCm;
+				Sp.Vk[0] = Sp.Vk[1] = Sp.Vk[2] = k;
+				Sp.Vw[0] = 1.0; Sp.Vw[1] = Sp.Vw[2] = 0.0;
+			}
+			if (Sp.River > 0.08 || Sp.Cliff > 0.3) { continue; }
 			Sp.Beach = F.BeachAt(Sp);
 			const FClimate Clim = ClimateAt(P, Sp);
 			float& Cover = Out[j * GW + i];

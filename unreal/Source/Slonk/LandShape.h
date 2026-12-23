@@ -50,6 +50,22 @@ struct FLandShapeTune
 	double Over = 1.0;
 	/** Every point of the land about read, as finely as any is, none laid between (the checks', against which the quicker way is held). */
 	bool bReadAll = false;
+	/** How far in from its shore a lake's bed is shaped as the land about it is, its valleys' lower ends drowned and its ribs
+	 *  running out into the water as headlands (0: not at all, the lake ending at the land model's smooth outline); no further
+	 *  than this share of the way to the lake's middle; and by how much that wanders along a shore, in doublings, over what way,
+	 *  cm: the same all round, every lake had headlands of one length, like a comb's teeth. */
+	double LakeBand = 2.4e5;
+	double LakeShare = 0.45;
+	double LakeWander = 3.5;
+	double LakeWanderCm = 4.0e5;
+	/** How deep the bed lies where that ends, over the land's relief about; and how high the ribs stand over it, over how high
+	 *  the land comes to over the lake there: well under how far the bed falls, or the whole of it stands out of the water as a
+	 *  shelf, and a small lake is lost to it. */
+	double LakeDeep = 2.6;
+	double LakeRibs = 0.9;
+	/** What drains so much of the land (km2) and more is a valley there, whose floor lies on the bed: a lake's long arms; less
+	 *  climbs out of the water as it does on land, and leaves a cove. */
+	double LakeStreamKm2 = 3.0;
 	/** How far past its divides a ground is worked out, and how much higher it counts there, a cm for each cm past. */
 	double Past = 1.4e5;
 	double PastRise = 0.25;
@@ -78,6 +94,10 @@ public:
 	const TSharedPtr<const FLandValleys, ESPMode::ThreadSafe>& GetValleys() const { return ValleysPtr; }
 	int32 NumMade() const { return Made.load(); }
 	double MadeSeconds() const { return MadeMicros.load() * 1.0e-6; }
+	/** The cells of the grounds made, and how many of them no way out reached: what stands there is a neighbour's ground run on past its
+	 *  divides, or none, at whatever height that has. The checks' (next to none). */
+	int64 NumCells() const { return CellsMade.load(); }
+	int64 NumShutIn() const { return CellsShutIn.load(); }
 
 	/** What the land is about a place, on a lattice of every so many cells of a face's grid. */
 	struct FLattice;
@@ -126,5 +146,5 @@ private:
 	TUniquePtr<TBlocks<FFineBlock>> Fine;
 	TUniquePtr<TBlocks<FGround>> Grounds;
 	mutable std::atomic<int32> Made{ 0 };
-	mutable std::atomic<int64> MadeMicros{ 0 };
+	mutable std::atomic<int64> MadeMicros{ 0 }, CellsMade{ 0 }, CellsShutIn{ 0 };
 };
