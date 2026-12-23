@@ -576,7 +576,7 @@ namespace
 
 	/** A herd's habitat read along its loop: its middle and HerdLoopReads points round the loop, each as a chunk reads it
 	 *  there, and across its walkers' footprint at each of them (HerdFootReads either side, out to its radius); the towns
-	 *  near it and the roads between them (at every fifth point); and the water across its loop at every fifth point, half
+	 *  near it and the roads between them (the towns at every fifth point); and the water across its loop at every fifth point, half
 	 *  its margin apart out to HerdDryReadCm either side (the field's structure alone, which is where the water is), each
 	 *  side read out no further than the nearest water found yet. Every fifth point is read first, so ground it will not do
 	 *  shows soonest. */
@@ -639,23 +639,17 @@ namespace
 			const FCivilization Civ = W.People.bInhabited ? W.People : SlonkCivs::Colonists();
 			TArray<FTownSite> Sites;
 			SlonkCities::EnumerateTowns(W.P, Civ, G.Centre * Rad, G.ExtentCm() + 4.0e5, Sites, 64);
-			for (int32 k = 0; k < HerdLoopReads && !R.bTown && !R.bRoad; k += 5)
+			for (int32 k = 0; k < HerdLoopReads && !R.bTown && !R.bRoad; ++k)
 			{
+				// (The roads at every point: how far the nearest is jumps where the towns it runs between change, so none can be ruled
+				// out between two reads; at every fifth, one in fifty of the loops near a road was crossed by it.)
 				const FVector Dir = HerdLoopReadDir(G, Rad, k);
+				R.bRoad = SlonkCities::PaintedWayCm(W.P, Civ, Dir) < G.HerdRadiusCm + HerdRoadMarginCm;
+				if (k % 5 != 0) { continue; }
 				for (const FTownSite& T : Sites)
 				{
 					const double Reach = (T.bCliff ? FMath::Sqrt(FMath::Square(T.RadiusCm) + FMath::Square(30000.0)) : T.RadiusCm) + G.HerdRadiusCm + HerdTownMarginCm;
 					R.bTown |= FVector::DistSquared(T.LocalCm, Dir * Rad) < Reach * Reach;
-				}
-				if (R.bTown) { continue; }
-				// (How far a way is changes by no more than the way there: where it is nearer than that to a place between this one and
-				// the next read, those between are read too. Every fifth alone, a road could cross the loop between two.)
-				const double Way = SlonkCities::PaintedWayCm(W.P, Civ, Dir), Keep = G.HerdRadiusCm + HerdRoadMarginCm;
-				const double Between = 0.5 * FVector::Dist(Dir, HerdLoopReadDir(G, Rad, k + 5)) * Rad;
-				R.bRoad = Way < Keep;
-				for (int32 j = -2; j <= 2 && !R.bRoad && Way < Keep + 1.5 * Between; ++j)
-				{
-					R.bRoad = j != 0 && SlonkCities::PaintedWayCm(W.P, Civ, HerdLoopReadDir(G, Rad, k + j)) < Keep;
 				}
 			}
 			if (R.bTown || R.bRoad) { return R; }
@@ -1935,6 +1929,19 @@ bool SlonkFauna::StartleByCommand(FPanic& P, const FFaunaKindDesc& D, const FVec
 	return true;
 }
 
+double SlonkFauna::HerdHomeLaterSec(const FFaunaGroup& G, double Home)
+{
+	if (G.CycleSec <= 0.0) { return 0.0; }
+	const double U = FMath::Fmod(WrapHour(Home), G.CycleSec);
+	// In time to stop, turn back to its grazing and turn to its walk again before it sets off, or not till it has walked a while.
+	const double InTime = HerdLeadSec + 1.0 / HerdTurnRateOf(G, false) + 1.0;
+	const double SinceOff = U >= G.WalkA - InTime ? U - G.WalkA : U + G.CycleSec - G.WalkA;
+	if (SinceOff < HerdHomeSec) { return HerdHomeSec - SinceOff; }
+	// Nor just after it has stopped.
+	const double SinceStop = U >= G.WalkB ? U - G.WalkB : U + G.CycleSec - G.WalkB;
+	return SinceStop < HerdHomeSec ? HerdHomeSec - SinceStop : 0.0;
+}
+
 bool SlonkFauna::StartleHerd(FPanic& P, FHerdState& S, const FFaunaGroup& G, const FFaunaKindDesc& D, double RadiusCm, const FFaunaThreat& T, double Now, bool bForce, FHerdWater* Water)
 {
 	if (!S.bStarted) { return false; }
@@ -2017,6 +2024,7 @@ bool SlonkFauna::StartleHerd(FPanic& P, FHerdState& S, const FFaunaGroup& G, con
 	// with its own flight, at the same steady pace, over a walk back as much longer as the way is.
 	const double BackCm = P.Carry.Size() + HerdCoastSec * P.CarryVel.Size() + D.FleeCm;
 	P.LiveSec = D.FleeBackSec + (D.FrightSec - D.FleeBackSec) * FMath::Max(1.0, BackCm / FMath::Max(D.FleeCm, 1.0));
+	P.LiveSec += HerdHomeLaterSec(G, Now + P.LiveSec);
 	// Its flight's way, and the side it loops round to come back (away from the way the threat goes).
 	auto FleeOn = [&](const FVector& Way)
 	{
@@ -2803,9 +2811,11 @@ void SlonkFauna::StepHerd(FHerdState& S, const FFaunaGroup& G, double RadiusCm, 
 	S.DistM = bNewTurn ? NewStartM + Pivot : S.DistM + WalkedM + Pivot;
 	if (S.DistM >= LoopM)
 	{
-		const double Laps = FMath::FloorToDouble(S.DistM / LoopM);
-		S.DistM -= Laps * LoopM;
-		S.PivotStartM -= Laps * LoopM;
+		// (By a whole number of TurnStartM's steps, a millimetre short of the loop's length at the most, so a turn that began on
+		// that grid still ends on it.)
+		const double Back = FMath::FloorToDouble(FMath::FloorToDouble(S.DistM / LoopM) * LoopM * 1024.0) / 1024.0;
+		S.DistM -= Back;
+		S.PivotStartM -= Back;
 	}
 	if (bStep && Travel0 <= 0.0 && Travel1 <= 0.0)
 	{
