@@ -288,8 +288,10 @@ private:
 		double EdgeCm = 0.0;
 		/** Planet-local position of the chunk origin (centre, sea level). */
 		FVector Origin = FVector::ZeroVector;
-		/** Ground height at the centre, cm, sampled coarsely when the node is made: LOD distance is measured to it. */
+		/** Ground height at the centre, cm, sampled coarsely when the node is made: LOD distance is measured to it. And whether
+		 *  the land's fine tiles it is read off were made by then: if not, it is read again once they are (HaveHeight). */
 		double CentreHeightCm = 0.0;
+		bool bHeightHad = true;
 		TUniquePtr<FNode> Children[4];
 		UDynamicMeshComponent* Mesh = nullptr;
 		bool bReady = false;
@@ -337,6 +339,8 @@ private:
 	void ReleaseMesh(FNode& N);
 	bool AllChildrenReady(const FNode& N) const;
 	void MakeChildren(FNode& N);
+	/** Reads a node's ground height again where it was read before the land's fine tiles were made, once they are. */
+	void HaveHeight(FNode& N) const;
 	void Select(FNode& N, const FVector& CamLocal, double CamDist, const FVector& CamDir, double HorizonCos);
 	void RequestBuild(FNode& N, double Priority);
 	void LaunchBuilds();

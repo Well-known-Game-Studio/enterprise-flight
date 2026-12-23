@@ -309,21 +309,43 @@ bool UPlanetTerrainComponent::FindLandmark(ELandmark Kind, const FVector& FromDi
 	// Nearer rings first: most are found within a few sites' spacing, and the widest ring reads the field at a
 	// hundred thousand cells' sites.
 	TArray<SlonkScatter::FLandmarkStand> Found;
+	bool bAny = false;
 	for (const double ReachCm : { 2.0e6, 6.0e6, 1.6e7, 4.0e7 })
 	{
-		SlonkScatter::LandmarksNear(Params, Sc, Kind, FromDir, ReachCm, Found);
+		{
+			// (Wide of the view: none of the land's fine tiles read or asked for, or it asked for them by the thousand.)
+			SlonkLand::FNoDetailTiles NoTiles;
+			SlonkScatter::LandmarksNear(Params, Sc, Kind, FromDir, ReachCm, Found);
+		}
 		if (Found.Num() > 0)
 		{
 			// The first of its site (the tallest stone of a row, the middle of a cluster), if the nearest is another of it.
-			Out = Found[0];
+			auto FirstOf = [](const TArray<SlonkScatter::FLandmarkStand>& In, const SlonkScatter::FLandmarkStand& Site)
+			{
+				for (const SlonkScatter::FLandmarkStand& St : In) { if (St.Member == 0 && St.Kind == Site.Kind && St.Face == Site.Face && St.GX == Site.GX && St.GY == Site.GY) { return St; } }
+				return Site;
+			};
+			if (!bAny) { Out = FirstOf(Found, Found[0]); bAny = true; }
+			if (!Params.Detail.IsValid()) { return true; }
+			// (The nearest of them that stands on the land as it is drawn, eight sites asked at the most; else the nearest.)
+			SlonkLand::FDrawnDetailTiles Drawn;
+			TArray<SlonkScatter::FLandmarkStand> There;
+			TArray<FIntVector4> Asked;
 			for (const SlonkScatter::FLandmarkStand& St : Found)
 			{
-				if (St.Member == 0 && St.Kind == Out.Kind && St.Face == Out.Face && St.GX == Out.GX && St.GY == Out.GY) { Out = St; break; }
+				const FIntVector4 Site((int32)St.Kind, St.Face, (int32)St.GX, (int32)St.GY);
+				if (Asked.Contains(Site)) { continue; }
+				if (Asked.Num() >= 8) { return true; }
+				Asked.Add(Site);
+				SlonkScatter::LandmarksNear(Params, Sc, St.Kind, St.Up, 1.0e5, There);
+				for (const SlonkScatter::FLandmarkStand& T : There)
+				{
+					if (T.Kind == St.Kind && T.Face == St.Face && T.GX == St.GX && T.GY == St.GY) { Out = FirstOf(There, T); return true; }
+				}
 			}
-			return true;
 		}
 	}
-	return false;
+	return bAny;
 }
 
 void UPlanetTerrainComponent::DescribeFlora(TArray<FString>& OutLines) const
@@ -780,9 +802,21 @@ void UPlanetTerrainComponent::MakeChildren(FNode& N)
 		C->Y = N.Y * 2 + (i >> 1);
 		ChunkFrame(C->Face, C->Depth, C->X, C->Y, C->Centre, C->EdgeCm);
 		C->Origin = C->Centre * Params.RadiusCm;
+		// (Whether the land it is read off is had first: it is asked for by the sample, and may be made between.)
+		C->bHeightHad = Params.bBareSphere || !Params.Detail.IsValid() || Params.Detail->MadeShare(C->Centre, C->EdgeCm * 0.25) > 0.99;
 		C->CentreHeightCm = Params.bBareSphere ? 0.0 : FMath::Max(SlonkTerrain::Sample(Params, C->Centre, C->EdgeCm * 0.25).HeightCm, 0.0);
 		N.Children[i] = MoveTemp(C);
 	}
+}
+
+void UPlanetTerrainComponent::HaveHeight(FNode& N) const
+{
+	// (Made ahead of the land's fine tiles, it was read off a coarser grid's, hundreds of metres out in a range: read again once
+	// they are there, or the ground underfoot stayed coarse for being taken for further off than it is.)
+	if (N.bHeightHad) { return; }
+	if (Params.Detail.IsValid() && Params.Detail->MadeShare(N.Centre, N.EdgeCm * 0.25) <= 0.99) { return; }
+	N.CentreHeightCm = FMath::Max(SlonkTerrain::Sample(Params, N.Centre, N.EdgeCm * 0.25).HeightCm, 0.0);
+	N.bHeightHad = true;
 }
 
 FVector UPlanetTerrainComponent::CubeDir(int32 Face, double U, double V)
@@ -1376,6 +1410,7 @@ void UPlanetTerrainComponent::Select(FNode& N, const FVector& CamLocal, double C
 		FreeSubtree(N);
 		return;
 	}
+	HaveHeight(N);
 	const FVector NodeAt = N.Origin + N.Centre * N.CentreHeightCm;
 	const double Dist = FMath::Max(FMath::Min(FVector::Dist(CamLocal, NodeAt), FVector::Dist(PawnLocal, NodeAt)) - N.EdgeCm * 0.75, 0.0);
 	const double CellCm = N.EdgeCm / FMath::Max(GridSteps, 1);
@@ -1481,6 +1516,7 @@ void UPlanetTerrainComponent::Prefetch(FNode& N, const FVector& AtLocal, int32 B
 	const double Ang = FMath::Acos(FMath::Clamp(FVector::DotProduct(AtLocal / FMath::Max(AtDist, 1.0), N.Centre), -1.0, 1.0));
 	if (Ang - N.EdgeCm * 0.75 / Params.RadiusCm > HorizonAng) { return; }
 	N.LastWanted = Stamp;
+	HaveHeight(N);
 	const FVector NodeAt = N.Origin + N.Centre * N.CentreHeightCm;
 	const double Reach = N.EdgeCm * 0.75;
 	const double Dist = FMath::Max(FVector::Dist(AtLocal, NodeAt) - Reach, 0.0);
@@ -1760,7 +1796,7 @@ void UPlanetTerrainComponent::UpdateView(const FVector& ViewLocationWorld, const
 	// The land's fine tiles about the ground under the view, asked for ahead of the chunks that will need them, nearest
 	// first and a few at a time, while the view is within 100 km of the ground: those within 60 km, as far as the chunks
 	// fine enough to carry them reach.
-	if (Params.Detail.IsValid() && CamDist - Params.RadiusCm < 1.0e7) { Params.Detail->Prefetch(CamDir, 6.0e6, 4); }
+	if (Params.Detail.IsValid()) { Params.Detail->PrefetchAbout(CamDir, CamDist - Params.RadiusCm); }
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Slonk_TerrainSelect);
 		for (int32 F = 0; F < 6; ++F)
@@ -2605,18 +2641,30 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 			// The biggest town, weighted toward the near ones: in the first ring with a city, or the last.
 			const bool bLast = Reach == Rings[UE_ARRAY_COUNT(Rings) - 1];
 			if (!bLast && !Towns.ContainsByPredicate([](const FTownSite& T) { return T.bCity; })) { continue; }
-			const FTownSite* Best = nullptr; double BestScore = -1.0e9;
+			TArray<TPair<double, const FTownSite*>> Ranked;
 			for (const FTownSite& T : Towns)
 			{
 				// Daylight preferred, not required.
 				const double Lit = SunDirLocal.IsNearlyZero() ? 0.0 : (FVector::DotProduct(T.Dir, SunDirLocal.GetSafeNormal()) < 0.26 ? -20.0 : 0.0);
 				// Cities first, then the big ones, near ones, lit ones, and the temperate latitudes over the snow.
 				const double Score = (T.bCity ? 6.0 : 0.0) + T.Strength * 10.0 - FVector::Dist(T.LocalCm, Centre) / 6.0e7 * 3.0 + Lit - FMath::Max(0.0, SlonkTerrain::ClimateColdness(Params, T.Dir) - 0.5) * 12.0;
-				if (Score > BestScore) { BestScore = Score; Best = &T; }
+				Ranked.Emplace(Score, &T);
 			}
-			if (!Best) { return false; }
-			OutDir = Best->Dir;
-			OutHeightCm = SlonkTerrain::SampleStructure(Params, Best->Dir).HeightCm;
+			if (Ranked.Num() == 0) { return false; }
+			Ranked.StableSort([](const TPair<double, const FTownSite*>& A, const TPair<double, const FTownSite*>& B) { return A.Key > B.Key; });
+			// (The search read the land without its fine tiles: the best of them that stands on the land as it is drawn too.)
+			SlonkLand::FDrawnDetailTiles Drawn;
+			FTownSite Found = *Ranked[0].Value;
+			for (int32 k = 0; k < FMath::Min(Ranked.Num(), 12); ++k)
+			{
+				const FTownSite& T = *Ranked[k].Value;
+				TArray<FTownSite> There;
+				SlonkCities::EnumerateTowns(Params, Who, T.LocalCm.GetSafeNormal() * Params.RadiusCm, 1.0e6, There, 300);
+				// (Where it stands on that land: a people that likes cliffs may have built the one into a cliff and the other not.)
+				if (const FTownSite* Stands = There.FindByPredicate([&T](const FTownSite& A) { return A.Seed == T.Seed && A.bCity == T.bCity; })) { Found = *Stands; break; }
+			}
+			OutDir = Found.Dir;
+			OutHeightCm = SlonkTerrain::SampleStructure(Params, Found.Dir).HeightCm;
 			return true;
 		}
 		return false;
@@ -3270,6 +3318,10 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 	// another depth. Two per cent of the edge covers the height a coarser neighbour can miss by (the octaves
 	// between the two levels' cutoffs); a cell and a half was a metre on fine chunks, nothing like it.
 	double SkirtCm = FMath::Max(FMath::Max(CellCm * 1.5, N_EdgeCm * 0.02), 100.0);
+	// (The land shaped by its water comes from a coarser grid on the chunks of some 40 km, and again of some 160 km: the two
+	// have hills of their own, some 300 and 500 m apart at one place in ten in a range. A kilometre and more down there, so what
+	// stands between them is the land's side and not a hole.)
+	if (P.Detail.IsValid() && P.Detail->IsShaped() && CellCm > 1.5e4) { SkirtCm = FMath::Max(SkirtCm, 1.2e5); }
 	TArray<int32> Loop;
 	for (int32 i = 0; i <= Steps; ++i) { Loop.Add(i); }
 	for (int32 j = 1; j <= Steps; ++j) { Loop.Add(j * GW + Steps); }

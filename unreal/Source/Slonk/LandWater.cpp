@@ -1796,7 +1796,7 @@ int32 FLandModel::DrainageAbout(const FVector& DirIn, FVector OutMid[4], FVector
 	return Count;
 }
 
-FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, double GroundCm) const
+FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, double GroundCm, double Settled) const
 {
 	FLandWater W;
 	W.GroundCm = GroundCm;
@@ -2484,6 +2484,8 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 				const double FilledP = -LandSoftMin(-CutP, -(Floor - RiseF), KF);
 				Keep = FMath::Abs(FMath::Lerp(CutP + (FilledP - CutP) * Coast, CutP, InLake) - G0) * Wt;
 			}
+			// (On ground laid to it already, as much as if it moved it 100 m, out to where its floodplain's say ends.)
+			if (Settled > 0.0) { Keep = FMath::Max(Keep, 1.0e4 * Settled * (1.0 - FMath::SmoothStep(1.0, 2.0, Near)) * Wt); }
 			const double Say = FMath::Max(FMath::Abs(Change), Keep) / (0.01 + Near * Near * Near * Near);
 			Pull += Change * Say; PullWt += Say;
 			WallRise += Rise * Say; WallAway += Rc.Away * Say;

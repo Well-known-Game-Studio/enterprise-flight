@@ -1,0 +1,601 @@
+// Slonk - checks of the land shaped by its water between the main valleys (LandValleys.h, LandShape.h).
+
+#include "Misc/AutomationTest.h"
+#include "Async/ParallelFor.h"
+#include "../LandDetail.h"
+#include "../LandModel.h"
+#include "../LandShape.h"
+#include "../PlanetCities.h"
+#include "../PlanetTerrainComponent.h"
+#include "../LandValleys.h"
+#include "../PlanetTerrain.h"
+#include "../WorldGenome.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace SlonkLandShapeTestHelpers
+{
+	/** An Earth a quarter of its size: with 256 cells a face they are the size the game's are on an Earth, a world of the same
+	 *  country worn in a sixteenth of the time. With a few old craters, as the game's Earth-like worlds have. */
+	FPlanetTerrainParams SmallEarth()
+	{
+		FPlanetTerrainParams P;
+		P.Seed = FVector(3.1, 7.7, 1.3);
+		P.RadiusCm = 6.371e8 / 4.0;
+		P.ReliefCm = SlonkTerrain::ReliefForRadius(0.0016, P.RadiusCm) * 1.6;
+		P.OceanDepthCm = SlonkTerrain::ReliefForRadius(0.0008, P.RadiusCm);
+		P.ContinentScale = 1.5f;
+		P.Mountains = 0.6f; P.Canyons = 0.5f; P.Moisture = 0.55f; P.SnowlineCm = 5.0e5; P.Craters = 0.1f;
+		P.Crust = (uint8)ECrust::Continental;
+		P.Solvent = (uint8)ESolvent::Water;
+		return P;
+	}
+
+	struct FFlood
+	{
+		/** Of the streams draining 1 km2 and more: how much of their length lies in hollows 3 m and more under the lip their
+		 *  water must climb to; and how much of the land. */
+		double Streams = 0.0, Land = 0.0;
+		int32 NumStreams = 0;
+	};
+	/** How a square of land drains (S x S cells of CellCm, cm; Out: where water may leave, beside the square's edge). */
+	FFlood Drain(const TArray<double>& H, const TArray<uint8>& Out, int32 S, double CellCm)
+	{
+		struct FQ { double V; int32 K; bool operator<(const FQ& O) const { return V < O.V || (V == O.V && K < O.K); } };
+		TArray<FQ> Heap;
+		TArray<double> Fill;
+		TArray<int32> Rec, Order;
+		TArray<uint8> Seen;
+		Fill.SetNumUninitialized(S * S); Rec.Init(-1, S * S); Seen.Init(0, S * S);
+		for (int32 k = 0; k < S * S; ++k)
+		{
+			const int32 I = k % S, J = k / S;
+			if (Out[k] || I == 0 || J == 0 || I == S - 1 || J == S - 1) { Fill[k] = H[k]; Seen[k] = 1; Heap.HeapPush({ H[k], k }); }
+		}
+		while (Heap.Num() > 0)
+		{
+			FQ It;
+			Heap.HeapPop(It, EAllowShrinking::No);
+			Order.Add(It.K);
+			const int32 I = It.K % S, J = It.K / S;
+			for (int32 b = FMath::Max(J - 1, 0); b <= FMath::Min(J + 1, S - 1); ++b)
+			{
+				for (int32 a = FMath::Max(I - 1, 0); a <= FMath::Min(I + 1, S - 1); ++a)
+				{
+					const int32 k = b * S + a;
+					if (Seen[k]) { continue; }
+					Seen[k] = 1; Rec[k] = It.K; Fill[k] = FMath::Max(H[k], It.V + 1.0e-3);
+					Heap.HeapPush({ Fill[k], k });
+				}
+			}
+		}
+		// (Each place's way down the steepest of its neighbours down the filled land.)
+		for (int32 k = 0; k < S * S; ++k)
+		{
+			if (Rec[k] < 0) { continue; }
+			const int32 I = k % S, J = k / S;
+			double Best = 0.0;
+			for (int32 b = J - 1; b <= J + 1; ++b)
+			{
+				for (int32 a = I - 1; a <= I + 1; ++a)
+				{
+					const int32 q = b * S + a;
+					if (q == k) { continue; }
+					const double D = (Fill[k] - Fill[q]) / (a != I && b != J ? UE_DOUBLE_SQRT_2 : 1.0);
+					if (D > Best) { Best = D; Rec[k] = q; }
+				}
+			}
+		}
+		TArray<double> Area;
+		Area.Init(1.0, S * S);
+		for (int32 s = Order.Num() - 1; s >= 0; --s) { const int32 k = Order[s]; if (Rec[k] >= 0) { Area[Rec[k]] += Area[k]; } }
+		FFlood F;
+		int32 Land = 0, In = 0, StrIn = 0;
+		for (int32 k = 0; k < S * S; ++k)
+		{
+			if (Rec[k] < 0) { continue; }
+			const bool bIn = Fill[k] - H[k] > 300.0;
+			++Land; In += bIn ? 1 : 0;
+			if (Area[k] * FMath::Square(CellCm / 1.0e5) >= 1.0) { ++F.NumStreams; StrIn += bIn ? 1 : 0; }
+		}
+		F.Land = Land > 0 ? (double)In / Land : 0.0;
+		F.Streams = F.NumStreams > 0 ? (double)StrIn / F.NumStreams : 0.0;
+		return F;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkLandShapeTest, "Slonk.Land.Shape", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FSlonkLandShapeTest::RunTest(const FString& Parameters)
+{
+	using namespace SlonkLandShapeTestHelpers;
+	const FPlanetTerrainParams P = SmallEarth();
+	constexpr int32 N = 256;
+	const TSharedRef<FLandModel, ESPMode::ThreadSafe> M = SlonkLand::Build(P, N);
+	// (Worn as an Earth is with 1024 cells a face: its cells are as large.)
+	SlonkLand::Erode(*M, P, FErosionSettings::For(1024));
+	FPlanetTerrainParams W = P;
+	W.Land = M;
+	if (!TestTrue(TEXT("a land model with water"), M->HasWater())) { return false; }
+	const int32 NC = 6 * N * N;
+	auto DirOf = [&](int32 C) { return M->CellDir(C / (N * N), C % N, (C % (N * N)) / N); };
+
+	// ---- the main valleys: every cell of land has one; each runs down to the next, never up, until it meets water ----
+	const FLandValleys Valleys(W);
+	int32 NumValleys = 0, Climbs = 0, Loose = 0, Outlets = 0, OutletsLost = 0;
+	double Deepest = 0.0;
+	for (int32 K = 0; K < 4000; ++K)
+	{
+		const int32 C = (int32)(((int64)K * 1000003LL) % NC);
+		const FLandValleys::FNode A = Valleys.NodeOf(C);
+		if (M->Lake[C] >= 100.f && M->IsRiver(C)) { ++Outlets; OutletsLost += A.Kind != FLandValleys::EKind::River ? 1 : 0; }
+		if (A.Kind != FLandValleys::EKind::Valley) { continue; }
+		++NumValleys;
+		// (Its floor against the next one's, as each is had, not as the course between them is drawn.)
+		Climbs += Valleys.NodeOf(M->DownOf(C)).LevelCm > A.LevelCm + 0.1 ? 1 : 0;
+		const FLandValleys::FCourse Cr = Valleys.CourseOf(C);
+		if (!Cr.bHas) { ++Loose; continue; }
+		Deepest = FMath::Max(Deepest, A.MeanCm - A.LevelCm);
+	}
+	AddInfo(FString::Printf(TEXT("%d of 4000 cells have a main valley of their own; the deepest %.0f m under the mean of its cell"), NumValleys, Deepest / 100.0));
+	TestTrue(TEXT("enough land looked at (300 valleys and more)"), NumValleys >= 300);
+	TestEqual(TEXT("every valley runs on to the next"), Loose, 0);
+	TestEqual(TEXT("no valley's floor lies under the one it runs into"), Climbs, 0);
+	TestEqual(TEXT("every lake's outlet is its river's"), OutletsLost, 0);
+	AddInfo(FString::Printf(TEXT("%d lakes' outlets among them"), Outlets));
+
+	// ---- each comes down to the water it runs into, wherever along it that is: its floor where it first meets a lake, a
+	// floodplain or the sea at that water's level, not over it (it would come out on the shore as a cliff or a dam) ----
+	TArray<FVector> Mouths;
+	{
+		struct FMouth { double Over = 0.0; bool bMeets = false; FVector At; };
+		TArray<FMouth> Met;
+		Met.SetNum(20000);
+		FPlanetTerrainParams Bare = W;
+		Bare.bSmallValleys = false;
+		ParallelFor(Met.Num(), [&](int32 K)
+		{
+			const int32 C = (int32)(((int64)K * 1000003LL + 17) % NC);
+			const FLandValleys::FCourse Cr = Valleys.CourseOf(C);
+			if (!Cr.bHas) { return; }
+			for (int32 q = 1; q <= 48; ++q)
+			{
+				const double T = Cr.EndT * q / 48.0;
+				const FPlanetTerrainSample Sm = SlonkTerrain::SampleStructure(Bare, Cr.At(T), 2.0e4);
+				if (!SlonkLand::IsHeldGround(Sm)) { continue; }
+				Met[K] = { Cr.LevelCm(T) - SlonkLand::HeldLevelCm(Sm), true, Cr.At(T) };
+				return;
+			}
+		});
+		int32 NumMet = 0, High = 0, Low = 0;
+		double Most = 0.0;
+		for (const FMouth& Mo : Met)
+		{
+			if (!Mo.bMeets) { continue; }
+			++NumMet; High += Mo.Over > 3000.0 ? 1 : 0; Low += Mo.Over < -3000.0 ? 1 : 0;
+			Most = FMath::Max(Most, Mo.Over);
+			if (NumMet % 23 == 0 && Mouths.Num() < 60) { Mouths.Add(Mo.At); }
+		}
+		AddInfo(FString::Printf(TEXT("%d valleys looked at meet water: %d of them over 30 m above it there (the most %.0f m), %d over 30 m under it"), NumMet, High, Most / 100.0, Low));
+		TestTrue(TEXT("valleys come down to the water they meet: 1 in 200 over 30 m above it at the most, or under it"), NumMet >= 1000 && High * 200 <= NumMet && Low * 200 <= NumMet);
+	}
+
+	// ---- places: the most mountainous land looked at, and some hills, away from a face's edge and out of the polar snow ----
+	struct FPlace { FVector D; double Range; };
+	TArray<FPlace> Found;
+	for (int32 K = 0; K < 6000; ++K)
+	{
+		const int32 C = (int32)(((int64)K * 7919LL + 13) % NC);
+		const int32 I = C % N, J = (C % (N * N)) / N;
+		if (I < 12 || J < 12 || I >= N - 12 || J >= N - 12) { continue; }
+		const FVector D = DirOf(C);
+		if (FMath::Abs(D.Z) > 0.75) { continue; }
+		const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(W, D, 2.0e5);
+		if (S.bWater || S.HeightCm < 2.0e4 || S.Table > 0.02f) { continue; }
+		Found.Add({ D, S.Mountain });
+	}
+	Found.Sort([](const FPlace& A, const FPlace& B) { return A.Range > B.Range; });
+	if (!TestTrue(TEXT("places to look at"), Found.Num() >= 40)) { return false; }
+	const FPlace Places[6] = { Found[0], Found[Found.Num() / 40], Found[Found.Num() / 12], Found[Found.Num() / 5], Found[Found.Num() / 2], Found[Found.Num() - 1] };
+
+	constexpr double CellCm = FLandDetailTiles::CellCm;
+	const double NodeU = (CellCm / P.RadiusCm) / (UE_DOUBLE_PI * 0.25);
+	constexpr int32 S = 240, Shift = 90;
+	// (Whether two squares over one another, worked out by sets of their own that have made nothing else, come to the same: S a
+	// side, the second moved by (Dx, Dy), on cells of Cm.)
+	int32 Compared = 0, NotFinite = 0;
+	auto Apart = [&](const FPlanetTerrainParams& World, double Cm, int32 F, int32 X0, int32 Y0, int32 Sz, int32 Dx, int32 Dy)
+	{
+		TArray<float> Ha, Hb;
+		TArray<uint8> Sa, Sb;
+		const FLandGrounds A(World, Cm), B(World, Cm);
+		A.Shape(F, X0, Y0, Sz, Ha, Sa);
+		B.Shape(F, X0 + Dx, Y0 + Dy, Sz, Hb, Sb);
+		double Most = 0.0;
+		for (int32 j = FMath::Max(Dy, 0); j < FMath::Min(Sz, Sz + Dy); ++j)
+		{
+			for (int32 i = FMath::Max(Dx, 0); i < FMath::Min(Sz, Sz + Dx); ++i)
+			{
+				const float Va = Ha[j * Sz + i], Vb = Hb[(j - Dy) * Sz + i - Dx];
+				++Compared;
+				if (!FMath::IsFinite(Va) || !FMath::IsFinite(Vb) || FMath::Abs(Va) > 1.0e7f || FMath::Abs(Vb) > 1.0e7f) { ++NotFinite; continue; }
+				Most = FMath::Max(Most, (double)FMath::Abs(Va - Vb));
+			}
+		}
+		return Most;
+	};
+	double WorstApart = 0.0, WorstFar = 0.0, WorstEdge = 0.0, WorstSmall = 0.0, SteepHeld = 0.0, SteepLand = 0.0, SteepWas = 0.0;
+	FString WorstRow;
+	double TurnHeld = 0.0, TurnLand = 0.0, WorstPlace = 0.0;
+	int32 Pairs = 0, PairsHad = 0;
+	int32 HeldEdges = 0, NewSteep = 0, Beside = 0, Under = 0, UnderWas = 0;
+	double SumWas = 0.0, SumNow = 0.0, WorstNow = 0.0, WorstLift = 0.0;
+	FPlanetTerrainParams Old = W, New = W;
+	Old.Detail = MakeShared<FLandDetailTiles, ESPMode::ThreadSafe>(W, 64, FLandDetailTiles::EKind::Detail);
+	New.Detail = MakeShared<FLandDetailTiles, ESPMode::ThreadSafe>(W, 64, FLandDetailTiles::EKind::Shaped);
+	// ---- towns are founded on the land they are built on: each on open ground lies on ground as level as their people ask. (Before
+	// anything here waits for tiles: it is for the towns to.) ----
+	{
+		FCivilization Civ = SlonkCivs::Colonists();
+		Civ.CliffAffinity = 0.f; Civ.Density = 1.f; Civ.WetMin = 0.f;
+		int32 Sites = 0, Steep = 0, SteepWide = 0, SitesWide = 0;
+		auto SlopeAt = [&](const FVector& D)
+		{
+			SlonkLand::FWaitForDetailTiles WaitHere;
+			const FVector East = FVector::CrossProduct(FVector::ZAxisVector, D).GetSafeNormal(), North = FVector::CrossProduct(D, East);
+			auto H = [&](const FVector& Q) { return SlonkTerrain::SampleStructure(New, Q.GetSafeNormal()).HeightCm; };
+			const double H0 = H(D);
+			return FMath::Sqrt(FMath::Square(H(D * P.RadiusCm + East * 20000.0) - H0) + FMath::Square(H(D * P.RadiusCm + North * 20000.0) - H0)) / 20000.0;
+		};
+		for (int32 K = 0; K < 400 && (Sites < 30 || SitesWide < 30); ++K)
+		{
+			const FVector D = DirOf((int32)(((int64)K * 15485863LL + 7) % NC));
+			const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(W, D, 2.0e5);
+			if (A.bWater || A.HeightCm < 5.0e3 || A.HeightCm > 1.5e5 || A.Mountain < 0.05f) { continue; }
+			TArray<FTownSite> Near, Wide;
+			SlonkCities::EnumerateTowns(New, Civ, D * P.RadiusCm, 6.0e5, Near, 40);
+			{ SlonkLand::FNoDetailTiles None; SlonkCities::EnumerateTowns(New, Civ, D * P.RadiusCm, 6.0e5, Wide, 40); }
+			for (const FTownSite& T : Near) { ++Sites; Steep += SlopeAt(T.Dir) > 0.2501 ? 1 : 0; }
+			for (const FTownSite& T : Wide) { ++SitesWide; SteepWide += SlopeAt(T.Dir) > 0.2501 ? 1 : 0; }
+		}
+		AddInfo(FString::Printf(TEXT("towns in the hills: %d of %d on ground steeper than they take; judged without the fine tiles, as they were, %d of %d"), Steep, Sites, SteepWide, SitesWide));
+		TestTrue(TEXT("towns founded on the land as it is drawn"), Sites >= 10 && Steep == 0);
+	}
+	SlonkLand::FWaitForDetailTiles Wait;
+	const double T0 = FPlatformTime::Seconds();
+	// ---- the same over a face's edge and by its corner, where the grid runs on past the face; and on land modelled in cells half
+	// as wide, whose valleys lie nearer than what is read about them reaches ----
+	{
+		const int32 Face0 = FMath::RoundToInt32(2.0 / NodeU);
+		for (int32 F = 0; F < 6; ++F)
+		{
+			WorstEdge = FMath::Max(WorstEdge, Apart(W, CellCm, F, -60, Face0 / 3 + 100 * F, 120, 30, 20));
+			WorstEdge = FMath::Max(WorstEdge, Apart(W, CellCm, F, Face0 - 70, Face0 - 60, 120, -30, 25));
+		}
+		const TSharedRef<FLandModel, ESPMode::ThreadSafe> Ms = SlonkLand::Build(P, 2 * N);
+		SlonkLand::Erode(*Ms, P, FErosionSettings::For(1024));
+		FPlanetTerrainParams Ws = P;
+		Ws.Land = Ms;
+		for (int32 q = 0; q < 4; ++q)
+		{
+			int32 F = 0;
+			double U = 0.0, V = 0.0;
+			SlonkTerrain::FaceUV(Places[q].D, F, U, V);
+			WorstSmall = FMath::Max(WorstSmall, Apart(Ws, CellCm, F, FMath::FloorToInt32((U + 1.0) / NodeU - 0.5) - 60, FMath::FloorToInt32((V + 1.0) / NodeU - 0.5) - 60, 120, 45, -30));
+		}
+	}
+	for (const FPlace& Pl : Places)
+	{
+		int32 F = 0;
+		double U = 0.0, V = 0.0;
+		SlonkTerrain::FaceUV(Pl.D, F, U, V);
+		const int32 X0 = FMath::FloorToInt32((U + 1.0) / NodeU - 0.5) - S / 2, Y0 = FMath::FloorToInt32((V + 1.0) / NodeU - 0.5) - S / 2;
+		// ---- the same land whichever square it is asked for in: two squares over one another, each worked out by a set of its
+		// own that has made nothing else ----
+		WorstApart = FMath::Max(WorstApart, Apart(W, CellCm, F, X0, Y0, S, Shift, -Shift / 2));
+		// (And on the coarser grids, for land seen from far off.)
+		for (int32 Gr = 1; Gr < FLandDetailTiles::Grids; ++Gr)
+		{
+			const double Wider = (double)(1 << (2 * Gr));
+			WorstFar = FMath::Max(WorstFar, Apart(W, CellCm * Wider, F, FMath::FloorToInt32((U + 1.0) / (NodeU * Wider) - 0.5) - 40, FMath::FloorToInt32((V + 1.0) / (NodeU * Wider) - 0.5) - 40, 80, 30, -15));
+		}
+		// ---- it drains, as the land before it did not; and it meets the water's floodplains and shores without a step ----
+		TArray<double> Hn, Ho;
+		TArray<uint8> Out;
+		TArray<float> Held;
+		Hn.SetNumUninitialized(S * S); Ho.SetNumUninitialized(S * S); Out.SetNumUninitialized(S * S); Held.SetNumUninitialized(S * S);
+		auto DirAt = [&](double X, double Y) { return SlonkTerrain::CubeDir(F, -1.0 + (X0 + X + 0.5) * NodeU, -1.0 + (Y0 + Y + 0.5) * NodeU); };
+		ParallelFor(S, [&](int32 j)
+		{
+			SlonkLand::FWaitForDetailTiles WaitHere;
+			for (int32 i = 0; i < S; ++i)
+			{
+				const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(New, DirAt(i, j), CellCm), B = SlonkTerrain::SampleStructure(Old, DirAt(i, j), CellCm);
+				Hn[j * S + i] = A.HeightCm; Ho[j * S + i] = B.HeightCm; Held[j * S + i] = A.bWater ? 1.f : A.HeightCm - A.ShoreCm < 1000.0 ? A.Held : 0.f;
+				Out[j * S + i] = A.HeightCm <= 0.0 || Held[j * S + i] > 0.5f ? 1 : 0;
+			}
+		});
+		// (Each grid's land against the next one's, as a chunk that splits takes the one for the other: how they differ on the
+		// mean, and at the 90th of 100 places. Over 96 km about it: the two have hills of their own, some 200 m apart at a place,
+		// and over this square's 24 km there are so few that their mean went 30 m either way by chance.)
+		for (int32 Gr = 0; Gr + 1 < FLandDetailTiles::Grids; ++Gr)
+		{
+			const FLandDetailTiles* A = Gr == 0 ? New.Detail.Get() : New.Detail->GetCoarser();
+			const FLandDetailTiles* B = A->GetCoarser();
+			const double Wider = 4.0, Cm = CellCm * (double)(1 << (2 * Gr));
+			TArray<double> Off;
+			double Mean = 0.0, Beside8 = 0.0;
+			int32 NumBeside8 = 0;
+			for (int32 k = 0; k < 900; ++k)
+			{
+				const double X = 0.5 * S + Wider * ((k % 30) + 0.5 - 15.0) * 8.0, Y = 0.5 * S + Wider * ((k / 30) + 0.5 - 15.0) * 8.0;
+				double C0 = 0.0, C1 = 0.0, G0 = 0.0, G1 = 0.0;
+				const double Ha = A->HeightAt(DirAt(X, Y), 2.0 * Cm, C0, G0, 8.0 * Cm), Hb = B->HeightAt(DirAt(X, Y), (Gr == 0 ? 16.0 : 8.0) * Cm, C1, G1);
+				if (C0 < 0.99 || C1 < 0.99 || G0 < 0.99 || G1 < 0.99) { continue; }
+				Mean += Ha - Hb; Off.Add(FMath::Abs(Ha - Hb));
+				// (And against its land 5 km off, less than half a valley's width on: what a grid with its valleys elsewhere reads.)
+				const double Hc = B->HeightAt(DirAt(X + 50.0, Y), (Gr == 0 ? 16.0 : 8.0) * Cm, C1, G1);
+				if (C1 > 0.99 && G1 > 0.99) { Beside8 += FMath::Abs(Ha - Hc); ++NumBeside8; }
+			}
+			++Pairs; PairsHad += Off.Num() > 200 ? 1 : 0;
+			if (Off.Num() > 200)
+			{
+				Off.Sort();
+				Mean /= Off.Num();
+				WorstLift = FMath::Max(WorstLift, FMath::Abs(Mean));
+				double MeanOff = 0.0;
+				for (const double Apart1 : Off) { MeanOff += Apart1; }
+				MeanOff /= Off.Num(); Beside8 /= FMath::Max(NumBeside8, 1);
+				if (Pl.Range > 0.1) { WorstPlace = FMath::Max(WorstPlace, MeanOff / FMath::Max(Beside8, 1.0)); }
+				AddInfo(FString::Printf(TEXT("a range's share %.2f: the land on cells of %.0f m over the next grid's by %.0f m on the mean, apart by %.0f m at the middle place and %.0f m at the 90th of 100; on the mean apart by %.2f of what it is from that land 5 km off"), Pl.Range, Cm / 100.0, Mean / 100.0, Off[Off.Num() / 2] / 100.0, Off[Off.Num() * 9 / 10] / 100.0, MeanOff / FMath::Max(Beside8, 1.0)));
+			}
+		}
+		const FFlood Fn = Drain(Hn, Out, S, CellCm), Fo = Drain(Ho, Out, S, CellCm);
+		SumNow += Fn.Streams; SumWas += Fo.Streams; WorstNow = FMath::Max(WorstNow, Fn.Streams);
+		AddInfo(FString::Printf(TEXT("a range's share %.2f: streams of 1 km2 and more through hollows over %.1f%% of their length (%.1f%% before), %.1f%% of the land (%.1f%%)"),
+			Pl.Range, 100.0 * Fn.Streams, 100.0 * Fo.Streams, 100.0 * Fn.Land, 100.0 * Fo.Land));
+		// (By the held land, sea aside, the land about it no lower than it: 200 m out from it.)
+		for (int32 k = 0; k < S * S; ++k)
+		{
+			const int32 I = k % S, J = k / S;
+			if (Held[k] <= 0.5f || Hn[k] <= 0.0 || I < 2 || J < 2 || I >= S - 2 || J >= S - 2) { continue; }
+			for (const int32 q : { k - 2, k + 2, k - 2 * S, k + 2 * S })
+			{
+				if (Held[q] > 0.5f) { continue; }
+				++Beside; Under += Hn[q] < Hn[k] - 1000.0 ? 1 : 0; UnderWas += Ho[q] < Ho[k] - 1000.0 ? 1 : 0;
+			}
+		}
+		// (Across each edge of the held land, 10 m at a time, beside the land's own steepest.)
+		for (int32 j = 2; j < S - 2; j += 3)
+		{
+			for (int32 i = 2; i < S - 2; ++i)
+			{
+				const int32 k = j * S + i;
+				const bool bEdge = (Held[k] > 0.5f) != (Held[k + 1] > 0.5f);
+				if (!bEdge && (i * 7 + j) % 97 != 0) { continue; }
+				double Was[2] = { 0.0, 0.0 }, Fell = 0.0, Most = 0.0, MostWas = 0.0, Turn = 0.0;
+				HeldEdges += bEdge ? 1 : 0;
+				FString Row;
+				for (int32 q = 0; q <= 30; ++q)
+				{
+					const FVector D = DirAt(i - 1.0 + 0.1 * q, j);
+					const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(New, D, 2000.0);
+					const double B = bEdge ? SlonkTerrain::SampleStructure(Old, D, 2000.0).GroundCm : 0.0;
+					// (How its slope turns from each 10 m to the next: a step in it is a spike in that, an even mountainside is none.)
+					if (q > 1) { Turn = FMath::Max(Turn, FMath::Abs(A.GroundCm - Was[0] - Fell) / 1000.0); }
+					Fell = A.GroundCm - Was[0];
+					if (q > 0) { Most = FMath::Max(Most, FMath::Abs(A.GroundCm - Was[0]) / 1000.0); MostWas = FMath::Max(MostWas, FMath::Abs(B - Was[1]) / 1000.0); }
+					if (bEdge) { Row += FString::Printf(TEXT(" %.0f/%.0f%s"), A.GroundCm / 100.0, B / 100.0, A.bWater ? TEXT("w") : A.Held > 0.5f ? TEXT("h") : TEXT("")); }
+					Was[0] = A.GroundCm; Was[1] = B;
+				}
+				SteepWas = FMath::Max(SteepWas, MostWas);
+				NewSteep += bEdge && Most > FMath::Max(1.0, MostWas) ? 1 : 0;
+				(bEdge ? TurnHeld : TurnLand) = FMath::Max(bEdge ? TurnHeld : TurnLand, Turn);
+				if (!bEdge) { SteepLand = FMath::Max(SteepLand, Most); }
+				else if (Most > SteepHeld) { SteepHeld = Most; WorstRow = Row; }
+			}
+		}
+	}
+	AddInfo(FString::Printf(TEXT("two squares of the same land, each worked out alone: %d places, the most %.2f cm apart, %.2f cm on the coarser grids, %.2f cm over a face's edges and corners, %.2f cm on a model of cells half as wide"), Compared, WorstApart, WorstFar, WorstEdge, WorstSmall));
+	AddInfo(FString::Printf(TEXT("the steepest over 10 m: %.2f on the land, %.2f across %d edges of the held land (%.2f there before), %d of them over 1 and steeper than they were; the sharpest turn of the slope from one 10 m to the next %.2f on the land, %.2f across those edges; %.1f s in all"), SteepLand, SteepHeld, HeldEdges, SteepWas, NewSteep, TurnLand, TurnHeld, FPlatformTime::Seconds() - T0));
+	AddInfo(FString::Printf(TEXT("land 200 m from a floodplain or a lake, 10 m and more under it: %d of %d places (%d before)"), Under, Beside, UnderWas));
+	// ---- the water laid over land that lies at its level already leaves it there: beside every stream that comes into a greater
+	// river from well over it, whose plain the other's say had taken ----
+	{
+		int32 Plains = 0, OffOnce = 0, OffNow = 0, Joins = 0;
+		double MostOnce = 0.0, MostNow = 0.0;
+		for (int32 C = 0; C < NC && Joins < 400; ++C)
+		{
+			const int32 Rr = M->DownOf(C);
+			if (!M->IsRiver(C) || Rr < 0 || !M->IsRiver(Rr) || M->UpOf(Rr) == C || M->RiverLevelAt(C, Rr, 0.7) - M->RiverLevelAt(C, Rr, 1.0) < 2000.0) { continue; }
+			++Joins;
+			for (int32 t = 0; t < 7; ++t)
+			{
+				const FVector At = M->RiverPoint(C, 0.7 + 0.05 * t).GetSafeNormal(), On = M->RiverPoint(C, 0.72 + 0.05 * t).GetSafeNormal();
+				const FVector Left = FVector::CrossProduct(At, On - At).GetSafeNormal();
+				for (int32 q = -4; q <= 4; ++q)
+				{
+					const FVector D = (At + Left * (q * 5000.0 / P.RadiusCm)).GetSafeNormal();
+					FPlanetTerrainParams Bare = W;
+					Bare.bSmallValleys = false;
+					const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(Bare, D, 2000.0);
+					if (A.bWater || A.Held < 0.95f || A.HeightCm - A.ShoreCm > 1000.0) { continue; }
+					const double Once = FMath::Abs(M->WaterAt(D, 2000.0, A.HeightCm).GroundCm - A.HeightCm), Now = FMath::Abs(M->WaterAt(D, 2000.0, A.HeightCm, 1.0).GroundCm - A.HeightCm);
+					++Plains; OffOnce += Once > 300.0 ? 1 : 0; OffNow += Now > 300.0 ? 1 : 0;
+					MostOnce = FMath::Max(MostOnce, Once); MostNow = FMath::Max(MostNow, Now);
+				}
+			}
+		}
+		AddInfo(FString::Printf(TEXT("floodplains by %d streams coming down into a greater river, the water laid on them again: %d places, over 3 m off at %d and %.1f m at the most; as settled ground %d and %.1f m"), Joins, Plains, OffOnce, MostOnce / 100.0, OffNow, MostNow / 100.0));
+		TestTrue(TEXT("water laid again on its own floodplain leaves it (3 m, but at 1 place in 100)"), Plains >= 100 && OffNow * 100 <= Plains);
+	}
+	// ---- a cratered world's craters are struck into the shaped land, not holes in it: it stands nowhere further off the tiles'
+	// than the craters are deep ----
+	{
+		FPlanetTerrainParams Wc = W;
+		Wc.Craters = 0.35f;
+		Wc.Detail = MakeShared<FLandDetailTiles, ESPMode::ThreadSafe>(Wc, 64, FLandDetailTiles::EKind::Shaped);
+		const FVector E1 = FVector::CrossProduct(FVector::ZAxisVector, Places[2].D).GetSafeNormal(), E2 = FVector::CrossProduct(Places[2].D, E1);
+		// (The same land by the same tiles, its craters too few to be struck in: what they do is the difference.)
+		FPlanetTerrainParams Wn = Wc;
+		Wn.Craters = 0.15f;
+		int32 Looked = 0, InCraters = 0, Struck = 0;
+		double Most = 0.0;
+		for (int32 k = 0; k < 120 * 120; ++k)
+		{
+			const FVector D = (Places[2].D + (E1 * (k % 120 - 60) + E2 * (k / 120 - 60)) * (2.5e4 / P.RadiusCm)).GetSafeNormal();
+			const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(Wc, D, 5000.0);
+			double Cv = 0.0, Gd = 0.0;
+			const double T = Wc.Detail->HeightAt(D, 5000.0, Cv, Gd);
+			if (A.bWater || A.Held > 0.f || A.Table > 0.f || Cv < 0.999 || Gd < 0.999 || A.HeightCm < 2000.0) { continue; }
+			++Looked; InCraters += A.Crater > 0.05f ? 1 : 0;
+			Most = FMath::Max(Most, FMath::Abs(A.GroundCm - T));
+			Struck += FMath::Abs(A.GroundCm - SlonkTerrain::SampleStructure(Wn, D, 5000.0).GroundCm) > 500.0 ? 1 : 0;
+		}
+		// (Every scale's whole depth together, CraterProfile's 1 at the most.)
+		const double Deep = 0.35 * 0.35 * P.ReliefCm * (0.5 + 0.25 + 0.12 + 0.06 + 0.03 + 0.015);
+		AddInfo(FString::Printf(TEXT("a cratered world: %d places over 30 km, %d in craters, 5 m and more higher or lower for them at %d, the land %.0f m off its tiles' at the most (its craters together at most %.0f m deep)"), Looked, InCraters, Struck, Most / 100.0, Deep / 100.0));
+		TestTrue(TEXT("craters are struck into the land"), InCraters >= 100 && Struck >= 100 && Most <= 0.5 * Deep);
+	}
+	// ---- and so the land as drawn, where they do: a kilometre across the shore each way, every 50 m ----
+	{
+		int32 Cliffs = 0, CliffsWas = 0;
+		double Most = 0.0;
+		for (const FVector& D : Mouths)
+		{
+			const FVector E1 = FVector::CrossProduct(FMath::Abs(D.Z) < 0.99 ? FVector::ZAxisVector : FVector::XAxisVector, D).GetSafeNormal(), E2 = FVector::CrossProduct(D, E1);
+			double Now = 0.0, Was = 0.0;
+			for (int32 a = 0; a < 4; ++a)
+			{
+				const FVector Way = E1 * FMath::Cos(a * UE_DOUBLE_PI / 4.0) + E2 * FMath::Sin(a * UE_DOUBLE_PI / 4.0);
+				double Hw[2] = { 0.0, 0.0 };
+				for (int32 q = -10; q <= 10; ++q)
+				{
+					const FVector At = (D + Way * (q * 1.0e4 / P.RadiusCm)).GetSafeNormal();
+					const double H0 = FMath::Max((double)SlonkTerrain::SampleStructure(New, At, 1.0e4).HeightCm, 0.0), H1 = FMath::Max((double)SlonkTerrain::SampleStructure(Old, At, 1.0e4).HeightCm, 0.0);
+					if (q > -10) { Now = FMath::Max(Now, FMath::Abs(H0 - Hw[0]) / 1.0e4); Was = FMath::Max(Was, FMath::Abs(H1 - Hw[1]) / 1.0e4); }
+					Hw[0] = H0; Hw[1] = H1;
+				}
+			}
+			Cliffs += Now > 1.0 && Now > Was ? 1 : 0; CliffsWas += Was > 1.0 ? 1 : 0; Most = FMath::Max(Most, Now);
+		}
+		AddInfo(FString::Printf(TEXT("about %d valleys' mouths: steeper than 45 degrees over 100 m, and than it was, at %d (%d before), the steepest %.2f"), Mouths.Num(), Cliffs, CliffsWas, Most));
+		TestTrue(TEXT("no cliffs made where valleys come out: at 1 in 20 at the most"), Mouths.Num() >= 30 && Cliffs * 20 <= Mouths.Num());
+	}
+	// ---- no step in the land where two tiles meet, or two faces of the cube do, on any grid: lines across them, by how sharply
+	// the slope turns from one hundredth of a cell to the next, against lines across the middles of the same tiles (a step of half
+	// a hundredth of a cell's side, 50 cm on the finest grid, turns it by a half there) ----
+	for (int32 Gr = 0; Gr < FLandDetailTiles::Grids; ++Gr)
+	{
+		const FLandDetailTiles* T = Gr == 0 ? New.Detail.Get() : Gr == 1 ? New.Detail->GetCoarser() : New.Detail->GetCoarser()->GetCoarser();
+		const double Wider = (double)(1 << (2 * Gr)), Nu = NodeU * Wider, Core = FLandDetailTiles::Core;
+		auto LineTurn = [&](int32 Fc, double X, double Y, double Dx, double Dy)
+		{
+			double V[2] = { 0.0, 0.0 }, Most = 0.0;
+			int32 Ground = 0;
+			for (int32 q = 0; q <= 5000; ++q)
+			{
+				double Cv = 0.0, Gd = 0.0;
+				const double H = T->HeightAt(SlonkTerrain::CubeDir(Fc, -1.0 + (X + 0.5 + Dx * (5.0 + 0.01 * q)) * Nu, -1.0 + (Y + 0.5 + Dy * (5.0 + 0.01 * q)) * Nu), 0.0, Cv, Gd);
+				// (Ground alone: at the edge of water, whose level the tile has there and nothing draws, the slope breaks as it should.)
+				Ground = Gd > 0.01 ? Ground + 1 : 0;
+				if (Ground > 2) { Most = FMath::Max(Most, FMath::Abs(H - 2.0 * V[1] + V[0]) / (0.01 * CellCm * Wider)); }
+				V[0] = V[1]; V[1] = H;
+			}
+			return Most;
+		};
+		double Tiles = 0.0, Middles = 0.0, Faces = 0.0;
+		int32 FaceLines = 0;
+		for (int32 q = 0; q < 3; ++q)
+		{
+			int32 Fc = 0, Tx = 0, Ty = 0;
+			T->TileOf(Places[q].D, Fc, Tx, Ty);
+			for (int32 k = 0; k < 8; ++k)
+			{
+				const double Along = Core * (0.1 + 0.8 * k / 7.0), Xe = (Tx + 1) * Core, Ye = (Ty + 1) * Core;
+				Tiles = FMath::Max3(Tiles, LineTurn(Fc, Xe - 30.0, Ty * Core + Along, 1.0, 0.0), LineTurn(Fc, Tx * Core + Along, Ye - 30.0, 0.0, 1.0));
+				Middles = FMath::Max3(Middles, LineTurn(Fc, Xe - 0.5 * Core - 30.0, Ty * Core + Along, 1.0, 0.0), LineTurn(Fc, Tx * Core + Along, Ye - 0.5 * Core - 30.0, 0.0, 1.0));
+			}
+		}
+		for (int32 Fc = 0; Fc < 6; ++Fc)
+		{
+			for (int32 j = 6; j < N - 6 && FaceLines < 6 * (Fc + 1); j += 9)
+			{
+				const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(W, M->CellDir(Fc, N - 1, j), 2.0e5);
+				if (A.bWater || A.HeightCm < 2.0e4) { continue; }
+				Faces = FMath::Max(Faces, LineTurn(Fc, 2.0 / Nu - 0.5 - 30.0, (j + 0.5) * 2.0 / N / Nu - 0.5, 1.0, 0.0));
+				++FaceLines;
+			}
+		}
+		AddInfo(FString::Printf(TEXT("cells of %.0f m: the slope turns by %.3f at the most in a hundredth of a cell where tiles meet, %.3f in their middles, %.3f across %d places on the faces' edges"), CellCm * Wider / 100.0, Tiles, Middles, Faces, FaceLines));
+		TestTrue(TEXT("no step where tiles meet, nor where faces do"), FaceLines >= 6 && Tiles <= 1.5 * Middles + 0.02 && Faces <= 1.5 * Middles + 0.02);
+	}
+	// ---- chunks built on it: two side by side have the same heights along the edge they share, at the levels each grid serves ----
+	{
+		int32 Edges = 0, Differ = 0;
+		double Most = 0.0;
+		constexpr int32 Steps = 64;
+		for (int32 q = 0; q < 6; ++q)
+		{
+			for (const int32 Dp : { 10, 7, 5, 4 })
+			{
+				int32 Fc = 0;
+				int64 X = 0, Y = 0;
+				if (!UPlanetTerrainComponent::ChunkAt(Places[q].D, Dp, Fc, X, Y) || X + 1 >= ((int64)1 << Dp)) { continue; }
+				TArray<float> A, B;
+				UPlanetTerrainComponent::BuildChunkHeightsForTest(New, Fc, Dp, X, Y, Steps, A);
+				UPlanetTerrainComponent::BuildChunkHeightsForTest(New, Fc, Dp, X + 1, Y, Steps, B);
+				if (!TestTrue(TEXT("chunks with their heights"), A.Num() == (Steps + 1) * (Steps + 1) && B.Num() == A.Num())) { continue; }
+				for (int32 j = 0; j <= Steps; ++j)
+				{
+					const double D = FMath::Abs((double)A[j * (Steps + 1) + Steps] - (double)B[j * (Steps + 1)]);
+					++Edges; Differ += D > 1.0 ? 1 : 0; Most = FMath::Max(Most, D);
+				}
+			}
+		}
+		AddInfo(FString::Printf(TEXT("chunks side by side: %d corners along the edges they share, %d over 1 cm apart, the most %.2f cm"), Edges, Differ, Most));
+		// (Beside a river on the wide chunks some decimetres off here and there: its valley fades with each chunk's own cells,
+		// FLandModel::WaterAt, as it did on the land before, which stood up to 11 m apart along these edges.)
+		TestTrue(TEXT("chunks side by side meet: over 1 cm apart at 1 corner in 100 at the most, and nowhere by half a metre"), Edges >= 1000 && Differ * 100 <= Edges && Most < 50.0);
+	}
+	AddInfo(TEXT("across the steepest of those edges, every 10 m, m (now/before; w water, h held):") + WorstRow);
+	TestEqual(TEXT("every place has a height"), NotFinite, 0);
+	TestTrue(TEXT("the same land to a centimetre whichever square it is worked out in"), Compared > 100000 && WorstApart <= 1.0 && WorstFar <= 1.0 && WorstEdge <= 1.0 && WorstSmall <= 1.0);
+	TestTrue(TEXT("its valleys drain: under 1 in 6 of its streams' length through hollows anywhere, and under half what it was on the whole"), WorstNow < 1.0 / 6.0 && SumNow < 0.5 * SumWas);
+	TestTrue(TEXT("no step where it meets the water's floodplains and shores: nowhere steeper than 1.5 over 10 m, nor its slope turning by more than 0.8 from one 10 m to the next"), HeldEdges >= 20 && SteepHeld < 1.5 && TurnHeld < 0.8);
+	TestTrue(TEXT("nor more than 1 edge in 25 steeper than 1 over 10 m and than it was itself"), NewSteep * 25 <= HeldEdges);
+	// ---- what is read of it: the coarser grid's where a sample is too coarse for the finest; none under a search that may make
+	// none; and none, on a set that has made nothing, where only what is made is read ----
+	{
+		const TSharedRef<FLandDetailTiles, ESPMode::ThreadSafe> Fresh = MakeShared<FLandDetailTiles, ESPMode::ThreadSafe>(W, 64, FLandDetailTiles::EKind::Shaped);
+		double Cv = 0.0, Gd = 0.0;
+		{ SlonkLand::FReadyDetailTiles Ready; Fresh->HeightAt(Places[0].D, 2.0e4, Cv, Gd); }
+		TestTrue(TEXT("only what is made is read where asked so"), Cv == 0.0 && Gd == 0.0);
+		{ SlonkLand::FNoDetailTiles None; Fresh->HeightAt(Places[0].D, 2.0e4, Cv, Gd); }
+		TestTrue(TEXT("none is made for a search over a wide country"), Cv == 0.0 && Fresh->NumMade() == 0);
+		TestTrue(TEXT("what is not made is known not to be"), Fresh->MadeShare(Places[0].D, 2.0e4) == 0.0 && Fresh->MadeShare(Places[0].D, 1.5 * Fresh->NoneOverCm()) == 0.0 && Fresh->NumMade() == 0);
+		const double Coarse = Fresh->HeightAt(Places[0].D, 1.5 * Fresh->NoneOverCm(), Cv, Gd);
+		TestTrue(TEXT("a sample too coarse for the finest grid reads the next"), Cv > 0.999 && Fresh->NumMade() == 0 && Fresh->GetCoarser() && Fresh->GetCoarser()->NumMade() > 0);
+		TestTrue(TEXT("the coarser grid had, the finest not"), Fresh->MadeShare(Places[0].D, 2.0e4) == 0.0 && Fresh->MadeShare(Places[0].D, 1.5 * Fresh->NoneOverCm()) > 0.99);
+		double Close = 0.0;
+		{
+			// (What a wide search has found, looked at again before it is given.)
+			SlonkLand::FNoDetailTiles None;
+			{ SlonkLand::FDrawnDetailTiles Drawn; Close = Fresh->HeightAt(Places[0].D, 2.0e4, Cv, Gd); }
+			double Cn = 0.0, Gn = 0.0;
+			Fresh->HeightAt(Places[0].D, 2.0e4, Cn, Gn);
+			TestTrue(TEXT("the land as drawn read within a search that reads none, and none again after"), Cv > 0.999 && Cn == 0.0);
+		}
+		TestTrue(TEXT("what is made is known to be"), Fresh->MadeShare(Places[0].D, 2.0e4) > 0.99);
+		AddInfo(FString::Printf(TEXT("the most mountainous place: %.0f m on the finest grid, %.0f m on the next"), Close / 100.0, Coarse / 100.0));
+		TestTrue(TEXT("the two of one country (within 800 m in its mountains)"), FMath::Abs(Close - Coarse) < 8.0e4);
+		FPlanetTerrainParams Dry = W;
+		Dry.Land.Reset();
+		TestTrue(TEXT("a world without a land model's water is not shaped"), !FLandDetailTiles(Dry, 64, FLandDetailTiles::EKind::Shaped).IsShaped());
+	}
+	TestTrue(TEXT("land seen from far off neither rises nor sinks as it is come down to (60 m on the mean over 96 km at the most)"), PairsHad == Pairs && WorstLift <= 6000.0);
+	TestTrue(TEXT("a coarser grid's ridges and valleys lie where the finer one's do: nearer its land there than its land 5 km off"), WorstPlace > 0.0 && WorstPlace < 0.6);
+	TestTrue(TEXT("no river or lake left standing over the land beside it (at 1 place in 50 at the most)"), Beside >= 100 && Under * 50 <= Beside);
+	return true;
+}
+
+#endif

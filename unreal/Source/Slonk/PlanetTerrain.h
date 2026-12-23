@@ -358,6 +358,9 @@ namespace SlonkTerrain
 	/** SampleStructure's HeightCm alone, the same to the bit, the work on what lies over the ground (its water's level, what
 	 *  grows, the snow, the rock) left out: for the many that read the height alone. */
 	SLONK_API double SampleStructureHeightCm(const FPlanetTerrainParams& P, const FVector& Dir, double MinWavelengthCm = 0.0);
+	/** SampleStructure's ground and its water alone, the same to the bit (its height, its bed and its water's level, how far it is
+	 *  held and the level beside it, how much of it is a range's): what grows there, its snow and its rock left out. */
+	SLONK_API FPlanetTerrainSample SampleStructureGround(const FPlanetTerrainParams& P, const FVector& Dir, double MinWavelengthCm = 0.0);
 	/** Whether a structure sample stands in anything sharper than the structure's own detail (RefineStartCm): the water, a
 	 *  model river's channel and banks (within six of its half-widths), where held ground gives way to a valley's side (the
 	 *  floodplain's edge), the field's river, a salt crust, a delta's sediment, a
