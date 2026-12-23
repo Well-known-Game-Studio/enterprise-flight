@@ -987,6 +987,30 @@ bool FSlonkLandLakesTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("none of their water past where the model has it"), Past * 1000 <= Wet);
 		TestTrue(TEXT("nor ground beside it a metre and more under it"), Under * 300 <= Beside);
 	}
+	// ---- the land beside them: each valley's ground has a way out to the water, or it stands at whatever height its neighbours' run on to ----
+	{
+		const TSharedPtr<const FLandValleys, ESPMode::ThreadSafe> Shared = MakeShared<FLandValleys, ESPMode::ThreadSafe>(W);
+		for (int32 Gr = 0; Gr < 2; ++Gr)
+		{
+			const double Cm = FLandDetailTiles::CellCm * (double)(1 << (2 * Gr)), NodeU = (Cm / W.RadiusCm) / (UE_DOUBLE_PI * 0.25);
+			const FLandGrounds G(W, Cm, Shared);
+			int32 Num = 0;
+			for (int32 K = 0; K < NC && Num < 24; ++K)
+			{
+				const int32 C = (int32)(((int64)K * 7919LL + 13) % NC);
+				if (M.Lake[C] < 100.f || M.Surface[C] <= 0.f) { continue; }
+				int32 F = 0;
+				double U = 0.0, V = 0.0;
+				SlonkTerrain::FaceUV(DirOf(M, C), F, U, V);
+				TArray<float> H;
+				TArray<uint8> Sh;
+				G.Shape(F, FMath::FloorToInt32((U + 1.0) / NodeU - 0.5) - 80, FMath::FloorToInt32((V + 1.0) / NodeU - 0.5) - 80, 160, H, Sh);
+				++Num;
+			}
+			AddInfo(FString::Printf(TEXT("the land by %d lakes, cells of %.0f m: %lld of %lld with no way out to the water"), Num, Cm / 100.0, G.NumShutIn(), G.NumCells()));
+			TestTrue(TEXT("the land by lakes drains: but 1 cell in 2000"), G.NumCells() > 100000 && G.NumShutIn() * 2000 <= G.NumCells());
+		}
+	}
 	// ---- the rivers into them and out of them: from where each came to the lake, or left it, the lake's main water is as near as it was ----
 	{
 		int32 Num = 0, Parted = 0, PartedWas = 0, Newly = 0;

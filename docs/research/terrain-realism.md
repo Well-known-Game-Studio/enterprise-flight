@@ -109,6 +109,7 @@ Our review then built the land outside the engine and found what the check on bi
 - **Salt pans** were shaped into hills, for a pan has a lake's outline and no water. They keep their crust again (554 of 557 km² on 12 pans).
 - **Rivers cut off.** A headland could close round a river's mouth, or a lake's outlet: 17 of 75 on a full-size Earth. A drowned valley now runs on from each cell under a lake to the next, down to the lake's way out (0 of 48 newly cut off).
 - **Small lakes** lost up to two thirds of their water. The bed falls faster now, and the shaping goes in by a lake's width: lakes of every size keep 81 to 87% of theirs on the mean, and none under three quarters.
+- **Land shut in.** With the drowned valleys wider and the beds deeper, some ground by the lakes had no way out to the water left to it, and stood as ridges and slabs up to 725 m too high. Any of a lake's floors is a way out now, for whichever ground comes to it (9 cells of 3 million, from 15,000).
 
 The lakes cost little on arrival: seven jumps take 27.5 s, against 27.0 before.
 

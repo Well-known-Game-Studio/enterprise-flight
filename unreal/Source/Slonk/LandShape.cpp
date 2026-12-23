@@ -820,8 +820,13 @@ void FLandGrounds::MakeLattice(int32 Face, int32 X0, int32 Y0, int32 X1, int32 Y
 	}
 	// ---- whose ground is whose: the floor from which the land climbs to a place lowest, at the slope it has about, and by no
 	// less than the land itself rises on the way (or the sea's ground, climbing gently, ran up over highlands with valleys of
-	// their own) ----
-	Spread(Floor, [&](int32 To, int32 From, double D) { return FMath::Max(FMath::Clamp(Relief[To] / 1.5e5, 0.01, 0.8 * Tune.SlopeMax) * D, Wanted[To] - Wanted[From]); }, [&L](int32 To, int32 From) { L.Owner[To] = L.Owner[From]; });
+	// their own; and ashore from a lake by no less than up to its level, however deep its bed: from far under it, a lake's ground
+	// ran up past the valleys that come to it) ----
+	Spread(Floor, [&](int32 To, int32 From, double D)
+	{
+		const double Rise = FMath::Max(FMath::Clamp(Relief[To] / 1.5e5, 0.01, 0.8 * Tune.SlopeMax) * D, Wanted[To] - Wanted[From]);
+		return L.bLakes && Lake[From] && !Lake[To] ? FMath::Max(Rise, Base[From] - Floor[From]) : Rise;
+	}, [&L](int32 To, int32 From) { L.Owner[To] = L.Owner[From]; });
 	L.Wanted.SetNumUninitialized(NN); L.Relief.SetNumUninitialized(NN);
 	for (int32 k = 0; k < NN; ++k) { L.Wanted[k] = (float)Wanted[k]; L.Relief[k] = (float)Relief[k]; }
 	for (int32 k = 0; k < NN; ++k)
@@ -879,6 +884,9 @@ TSharedPtr<const FLandGrounds::FGround, ESPMode::ThreadSafe> FLandGrounds::MakeG
 							Stand[k] = Level[k];
 							Level[k] = (float)(Level[k] - Depth);
 							if (Bed == FLattice::EBed::Shaped) { Floor[k] = 1; BedOf[k] = 1; }
+							// (Its floors a way out for whichever ground comes down to them. As walls to all but their own's, a drowned
+							// valley shut the ground past it in, and its neighbours' stood there, hundreds of metres too high.)
+							else { Floor[k] = 3; }
 							bLake = true;
 						}
 					}
@@ -1106,6 +1114,9 @@ TSharedPtr<const FLandGrounds::FGround, ESPMode::ThreadSafe> FLandGrounds::MakeG
 		}
 	}
 	for (int32 c = 0; c < N; ++c) { if (High[c].Fill > Dry) { G->Top[Cells[c]] = (float)(High[c].H + Tune.PastRise * Beyond[c] * CellCm); } }
+	int32 ShutIn = 0;
+	for (int32 c = 0; c < N; ++c) { ShutIn += OwnAt[c] && High[c].Fill <= Dry ? 1 : 0; }
+	CellsMade.fetch_add(Own); CellsShutIn.fetch_add(ShutIn);
 	Made.fetch_add(1);
 	MadeMicros.fetch_add((int64)((FPlatformTime::Seconds() - T0) * 1.0e6));
 	return G;

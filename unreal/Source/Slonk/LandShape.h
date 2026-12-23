@@ -94,6 +94,10 @@ public:
 	const TSharedPtr<const FLandValleys, ESPMode::ThreadSafe>& GetValleys() const { return ValleysPtr; }
 	int32 NumMade() const { return Made.load(); }
 	double MadeSeconds() const { return MadeMicros.load() * 1.0e-6; }
+	/** The cells of the grounds made, and how many of them no way out reached: what stands there is a neighbour's ground run on past its
+	 *  divides, or none, at whatever height that has. The checks' (next to none). */
+	int64 NumCells() const { return CellsMade.load(); }
+	int64 NumShutIn() const { return CellsShutIn.load(); }
 
 	/** What the land is about a place, on a lattice of every so many cells of a face's grid. */
 	struct FLattice;
@@ -142,5 +146,5 @@ private:
 	TUniquePtr<TBlocks<FFineBlock>> Fine;
 	TUniquePtr<TBlocks<FGround>> Grounds;
 	mutable std::atomic<int32> Made{ 0 };
-	mutable std::atomic<int64> MadeMicros{ 0 };
+	mutable std::atomic<int64> MadeMicros{ 0 }, CellsMade{ 0 }, CellsShutIn{ 0 };
 };
