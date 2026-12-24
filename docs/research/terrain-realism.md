@@ -136,7 +136,7 @@ Steep rock now stands in beds of three sizes (`FLedgeTune`): crags some 45 m thi
 
 ![steep ground before and after, from 160 m to 900 m](../media/rock_close_before_after.jpg)
 
-Measured on the ground itself, by heights a metre apart, 10% of the steep hillsides on an Earth-like world now stand over 45 degrees (3% without), and 5% over 60 (none without). The ground keeps its height to 4 cm on the mean on the test's world; on eight others it rises by 0.9 to 1.6 m, by which of their beds are hard. Arriving somewhere new takes about as long as it did (seven jumps in 27.8 s, against 27.5).
+Measured on the ground itself, by heights a metre apart, 10% of the steep hillsides on an Earth-like world now stand over 45 degrees (3% without), and 5% over 60 (none without). The ground keeps its height to 4 cm on the mean on the test's world. On eight others it rises by 0.9 to 1.6 m: the one number that sets it (`FLedgeTune::Stands`) was fitted to the test's world alone, and is left so, for nobody can see it. Arriving somewhere new takes about as long as it did (seven jumps in 27.8 s, against 27.5).
 
 What it took:
 
@@ -146,17 +146,17 @@ What it took:
 
 Our review then found what the first tests could not see, all fixed:
 
-- **Dry ground under a lake's level.** The ledges reach tens of metres down, and beside a lake with steep shores they left dry hollows up to 32 m under its water (626 of 120,000 places by the shores). They now go down by no more than half the ground's height over the water beside it (none).
-- **Holes between pieces of the mesh.** A coarse piece cuts across a cliff that the fine one beside it follows, and the skirt that hides the gap was too short at 38 edges of 360. It hangs further now where there are cliffs: 30 m (none of 960 edges).
+- **Dry ground under a lake's level.** The ledges reach tens of metres down, and beside a lake with steep shores they left dry hollows up to 32 m under its water (626 of 120,000 places by the shores). They now go down by no more than half the ground's height over the water beside it (none, within 400 m of the shore).
+- **Holes between pieces of the mesh.** A coarse piece cuts across a cliff that the fine one beside it follows, and the skirt that hides the gap was too short at 38 edges of 360. It hangs further now where there are cliffs: 30 m (none of 1,120 edges).
 - **Walls inside walls.** The small beds lay on the crags' own cliffs, and their cliffs there were eight times as steep again. They follow the hillside now.
 - **A test that could not fail.** The first check of the cliffs read a number the ledges write themselves. It now measures the ground, and was seen to fail with the fixes taken out.
 
 Two more reviewers, working apart, found more before it was merged. Fixed too:
 
-- **Straight walls where two of the cube's faces meet.** A chunk's rows and columns are evenly spaced on the cube, not on the ground: by a face's edges its cells are up to 1.41 times longer one way than the other, and up to 30 degrees off square. The slope was read as if they were square. That was an old fault worth a metre or two between two chunks on either side of such an edge. With ledges, which the slope turns on and off, it was a dead straight wall of up to 28 m. The slope now goes by the ground's own distances: 1 m at the most, at 240 such edges. And two chunks of one level now show detail equally fine, so within a face they meet exactly.
+- **Straight walls where two of the cube's faces meet.** A chunk's rows and columns are evenly spaced on the cube, not on the ground: by a face's edges its cells are up to 1.41 times longer one way than the other, and up to 30 degrees off square. The slope was read as if they were square. That was an old fault worth a metre or two between two chunks on either side of such an edge. With ledges, which the slope turns on and off, it was a dead straight wall of up to 28 m. The slope now goes by the ground's own distances: 1.2 m at the most at 280 such edges, and some centimetres at most of them. And two chunks of one level now show detail equally fine, so within a face they meet exactly.
 - **The ground other code reads was not the ground drawn**, from the same cause: at the finest cells up to 6 m apart on steep rock, now 37 cm at the most of 17,000 points. Buildings, animals and the ship's clearance go by it.
-- **Dry ground under a river in a gorge.** The ledges were held off a river only as far out as twice its floodplain, which in a gorge is tens of metres. Past that the foot of the wall lay up to 18 m under the river, in 5 of 120 squares by steep rock. Each river now has its say some hundreds of metres further (none).
-- **Buildings with a corner in the air.** They were placed by the slope at their middle. On rock they now read the ground under their corners and sides, go down to the lowest of it, and are not built across a cliff (217 of 40,000 on steep rock hung by a metre or more; now none).
+- **Dry ground under a river in a gorge.** The ledges were held off a river only as far out as twice its floodplain, which in a gorge is tens of metres. Past that the foot of the wall lay up to 18 m under the river, in 5 of 120 squares by steep rock. Each river now has its say some hundreds of metres further (none, within the 240 m looked at).
+- **Buildings with a corner in the air.** They were placed by the slope at their middle. On rock they now read the ground under their corners and sides, go down to the lowest of it, and are not built across a cliff or half buried by one (217 of 40,000 on steep rock hung by a metre or more; now none).
 
 `Slonk.Terrain.Ledges`, `Slonk.Land.Lakes`, `Slonk.Land.LedgesByWater` and `Slonk.Cities.OnLedges` hold all of this, and each was seen to fail with its fix taken out.
 

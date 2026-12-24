@@ -341,8 +341,8 @@ bool FSlonkCitiesOnLedgesTest::RunTest(const FString& Parameters)
 			for (const FTownSite& T : Near) { if (!T.bCliff && !Seen.Contains(T.Seed)) { Seen.Add(T.Seed); Sites.Add(T); } }
 		}
 		FCriticalSection Lock;
-		int32 Num = 0, Ledged = 0, Hang = 0, Across = 0;
-		double Most = 0.0;
+		int32 Num = 0, Ledged = 0, Hang = 0, Across = 0, HangIn = 0;
+		double Most = 0.0, MostInAll = 0.0;
 		FVector Where = FVector::ZeroVector;
 		ParallelFor(Sites.Num(), [&](int32 q)
 		{
@@ -350,14 +350,14 @@ bool FSlonkCitiesOnLedgesTest::RunTest(const FString& Parameters)
 			SlonkCities::BuildTown(P, C.Value, Sites[q], One, 1500);
 			FBuilt Built(P.RadiusCm);
 			Built.Add(One, 0);
-			int32 Mine = 0, Hangs = 0, Lies = 0;
-			double Worst = 0.0;
+			int32 Mine = 0, Hangs = 0, Lies = 0, Between = 0;
+			double Worst = 0.0, MostIn = 0.0;
 			FVector At = FVector::ZeroVector;
 			for (int32 i = 0; i < Built.All.Num(); ++i)
 			{
 				// (What stands on a footing by the footing, which goes down into the ground for it.)
 				if (Built.OnAnother(i)) { continue; }
-				double Low = TNumericLimits<double>::Max(), High = TNumericLimits<double>::Lowest();
+				double Low = TNumericLimits<double>::Max(), LowIn = TNumericLimits<double>::Max(), High = TNumericLimits<double>::Lowest();
 				bool bLedged = false;
 				FVector Corner[4];
 				for (int32 k = 0; k < 4; ++k)
@@ -368,18 +368,26 @@ bool FSlonkCitiesOnLedgesTest::RunTest(const FString& Parameters)
 					bLedged |= SlonkTerrain::LedgeReliefCm(P, S) > 300.0;
 				}
 				if (!bLedged) { continue; }
+				// (And between the points the builder reads, which are at quarters of its sides at the closest.)
+				for (int32 k = 0; k < 36; ++k)
+				{
+					const double H = SlonkTerrain::Sample(P, Built.Corner(i, (k % 6 - 2.5) / 3.0, (k / 6 - 2.5) / 3.0), 50.0).HeightCm;
+					LowIn = FMath::Min(LowIn, H); High = FMath::Max(High, H);
+				}
 				++Mine;
-				const double Up = Built.All[i].Foot - Low;
+				const double Up = Built.All[i].Foot - Low, Mid = SlonkTerrain::Sample(P, Built.All[i].Up, 400.0).HeightCm, Half = 0.5 * FVector::Dist(Corner[0], Corner[3]) * P.RadiusCm;
 				Hangs += Up > 100.0 ? 1 : 0;
-				Lies += High - Low > 0.75 * FVector::Dist(Corner[0], Corner[3]) * P.RadiusCm ? 1 : 0;
+				Between += Built.All[i].Foot - LowIn > 100.0 ? 1 : 0;
+				MostIn = FMath::Max(MostIn, Built.All[i].Foot - LowIn);
+				Lies += FMath::Max(High - Mid, Mid - FMath::Min(Low, LowIn)) > 0.8 * Half ? 1 : 0;
 				if (Up > Worst) { Worst = Up; At = Corner[0]; }
 			}
 			FScopeLock Hold(&Lock);
-			Num += Built.All.Num(); Ledged += Mine; Hang += Hangs; Across += Lies;
+			Num += Built.All.Num(); Ledged += Mine; Hang += Hangs; Across += Lies; HangIn += Between; MostInAll = FMath::Max(MostInAll, MostIn);
 			if (Worst > Most) { Most = Worst; Where = At; }
 		});
-		AddInfo(FString::Printf(TEXT("%s: %d towns by the ranges, %d buildings, %d on steep rock: %d with a corner over 1 m in the air, %.1f m at the most (dir:%.7f,%.7f,%.7f); %d across a cliff"),
-			C.Key, Sites.Num(), Num, Ledged, Hang, Most / 100.0, Where.X, Where.Y, Where.Z, Across));
+		AddInfo(FString::Printf(TEXT("%s: %d towns by the ranges, %d buildings, %d on steep rock: %d with a corner over 1 m in the air, %.1f m at the most (dir:%.7f,%.7f,%.7f), %d with one between its corners (%.1f m); %d across a cliff or under one"),
+			C.Key, Sites.Num(), Num, Ledged, Hang, Most / 100.0, Where.X, Where.Y, Where.Z, HangIn, MostInAll / 100.0, Across));
 		TestEqual(FString::Printf(TEXT("no corner of the %s people's buildings in the air on ledges"), C.Key), Hang, 0);
 		TestEqual(FString::Printf(TEXT("none of them across a cliff (%s)"), C.Key), Across, 0);
 		All += Ledged;

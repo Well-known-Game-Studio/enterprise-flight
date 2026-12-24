@@ -345,24 +345,34 @@ namespace
 	 * Whether the ground under the whole of a building will take it, W along Facing and D across, and the lowest of that ground
 	 * (OutLowCm). Read only on rock, which may stand in ledges and crags (SlonkTerrain::FLedgeTune): there the slope at its middle
 	 * says nothing of its corners, which hung up to 7 m over the foot of a ledge, by a lot whose middle lay level as by any other.
-	 * Its corners and the middles of its sides are read, and it does not stand where they are further apart in height than on the
-	 * steepest hillside it is built on: across a cliff. Anywhere else the slope is the ground's, and says how far down its corners
-	 * are (PlaceOnGround).
+	 * Its corners and the middles of its sides are read, and points between them under a lot of 15 m and more, and it does not
+	 * stand where any lies further under its middle, or over it, than on the steepest hillside it is built on: across a cliff, or
+	 * buried under one. Anywhere else the slope is the ground's, and says how far down its corners are (PlaceOnGround).
 	 */
 	bool StandsOn(const FPlanetTerrainParams& P, const FVector& Dir, const FVector& Facing, const FPlanetTerrainSample& S, double W, double D, double& OutLowCm)
 	{
 		OutLowCm = S.HeightCm;
 		if (S.Rock < 0.25f) { return true; }
 		const FVector X = (Facing - Dir * FVector::DotProduct(Facing, Dir)).GetSafeNormal(), Y = FVector::CrossProduct(Dir, X);
-		double High = S.HeightCm;
-		for (int32 k = 0; k < 9; ++k)
+		const double Most = 0.6 * HalfDiag(W, D);
+		const int32 Half = FMath::Max(W, D) < 1500.0 ? 1 : 2;
+		// (The corners first: most lots across a cliff show there.)
+		for (int32 Pass = 0; Pass < 2; ++Pass)
 		{
-			if (k == 4) { continue; }
-			const FVector At = (Dir + (X * ((k % 3 - 1) * 0.5 * W) + Y * ((k / 3 - 1) * 0.5 * D)) / P.RadiusCm).GetSafeNormal();
-			const double H = SlonkTerrain::Sample(P, At, 100.0).HeightCm;
-			OutLowCm = FMath::Min(OutLowCm, H); High = FMath::Max(High, H);
+			for (int32 j = -Half; j <= Half; ++j)
+			{
+				for (int32 i = -Half; i <= Half; ++i)
+				{
+					const bool bCorner = FMath::Abs(i) == Half && FMath::Abs(j) == Half;
+					if (bCorner != (Pass == 0) || (i == 0 && j == 0)) { continue; }
+					const FVector At = (Dir + (X * (0.5 * W * i / Half) + Y * (0.5 * D * j / Half)) / P.RadiusCm).GetSafeNormal();
+					const double H = SlonkTerrain::Sample(P, At, 100.0).HeightCm;
+					if (FMath::Abs(H - S.HeightCm) > Most) { return false; }
+					OutLowCm = FMath::Min(OutLowCm, H);
+				}
+			}
 		}
-		return High - OutLowCm <= 0.6 * 2.0 * HalfDiag(W, D);
+		return true;
 	}
 }
 

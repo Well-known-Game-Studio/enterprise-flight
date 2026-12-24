@@ -2217,6 +2217,8 @@ void UPlanetTerrainComponent::LogSeams(const FVector& DirIn, double RadiusCm) co
 					const double Past = 1.0e-4 * Wd / St;
 					int32 Fq = 0;
 					FaceUV(CubeDir(N->Face, U + (Side == 0 ? -Past : Side == 1 ? Past : 0.0), V + (Side == 2 ? -Past : Side == 3 ? Past : 0.0)), Fq, Uq, Vq);
+					// (At one of the cube's corners the end of the edge may be read on the third face there.)
+					if (Fq != Fo) { continue; }
 				}
 				const double D = N->Heights[b * (St + 1) + a] - GridHeightAt(Other->Heights, Other->HeightSteps, Other->Depth, Other->X, Other->Y, Uq, Vq);
 				S.Mean += D / (St + 1);

@@ -1103,6 +1103,7 @@ bool FSlonkLandLakesTest::RunTest(const FString& Parameters)
 		constexpr int32 Sizes[5] = { 1, 2, 4, 10, 40 };
 		int32 Past = 0, Under = 0, Beside = 0, Longer = 0, Hilly = 0, Num = 0, Poor = 0, Wet = 0, WetWas = 0;
 		TArray<FVector> Shores;
+		TArray<double> ShoreLevels;
 		for (int32 z = 0; z < 4; ++z)
 		{
 			double Kept = 0.0, Least = 1.0, LongerBy = 0.0;
@@ -1136,7 +1137,7 @@ bool FSlonkLandLakesTest::RunTest(const FString& Parameters)
 						const FAt& Wt = A.Now ? A : O;
 						const FAt& Dry = A.Now ? O : A;
 						Under += Dry.H < Wt.Level - 100.f ? 1 : 0;
-						if (Beside % 3 == 0) { Shores.Add(Q.DirAt(k % S, k / S)); }
+						if (Beside % 3 == 0) { Shores.Add(Q.DirAt(k % S, k / S)); ShoreLevels.Add(Wt.Level); }
 					}
 				}
 				// (One too small to be seen on such a square says nothing.)
@@ -1161,13 +1162,14 @@ bool FSlonkLandLakesTest::RunTest(const FString& Parameters)
 		{
 			SlonkTerrain::FLedgeTune With, None;
 			None.Amount = 0.0;
-			struct FTally { int32 Dry = 0, Ledged = 0, Low = 0, Jumps = 0; double Deepest = 0.0, Jump = 0.0; };
+			struct FTally { int32 Dry = 0, Ledged = 0, Low = 0, LowOwn = 0, Jumps = 0; double Deepest = 0.0, Jump = 0.0; };
 			TArray<FTally> Of;
 			Of.SetNum(FMath::Min(Shores.Num(), 6000));
 			ParallelFor(Of.Num(), [&](int32 i)
 			{
 				FTally& T = Of[i];
-				const FVector D0 = Shores[(int32)(((int64)i * 7919LL) % Shores.Num())];
+				const int32 Shore = (int32)(((int64)i * 7919LL) % Shores.Num());
+				const FVector D0 = Shores[Shore];
 				const FVector E = FVector::CrossProduct(D0, FMath::Abs(D0.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector).GetSafeNormal(), Nn = FVector::CrossProduct(D0, E);
 				const double A = UE_DOUBLE_TWO_PI * ((i * 0.6180339887) - FMath::FloorToDouble(i * 0.6180339887));
 				const auto Read = [&](double Cm, bool bWith)
@@ -1186,6 +1188,9 @@ bool FSlonkLandLakesTest::RunTest(const FString& Parameters)
 					const double Moved = B.HeightCm - Bn.HeightCm;
 					++T.Dry; T.Ledged += FMath::Abs(Moved) > 100.0 ? 1 : 0;
 					if (B.ShoreCm > 0.0 && B.ShoreW > 0.5f && Bn.HeightCm >= B.ShoreCm && B.HeightCm < B.ShoreCm - 20.0) { ++T.Low; T.Deepest = FMath::Max(T.Deepest, B.ShoreCm - B.HeightCm); }
+					// (And within 200 m of the shore by the lake's own level, whatever the sample says of the water beside it.)
+					const double Own = ShoreLevels[Shore];
+					if (Cm <= 2.0e4 && Bn.HeightCm >= Own && B.HeightCm < Own - 30.0) { ++T.LowOwn; T.Deepest = FMath::Max(T.Deepest, Own - B.HeightCm); }
 					// (Halved down between two places that moved unlike each other: a cliff's difference comes down with it.)
 					if (bBefore && FMath::Abs(Moved - Before) > 400.0)
 					{
@@ -1205,10 +1210,11 @@ bool FSlonkLandLakesTest::RunTest(const FString& Parameters)
 				}
 			});
 			FTally Sum;
-			for (const FTally& T : Of) { Sum.Dry += T.Dry; Sum.Ledged += T.Ledged; Sum.Low += T.Low; Sum.Jumps += T.Jumps; Sum.Deepest = FMath::Max(Sum.Deepest, T.Deepest); Sum.Jump = FMath::Max(Sum.Jump, T.Jump); }
-			AddInfo(FString::Printf(TEXT("%d places on dry ground within 400 m of a shore, %d of them moved over a metre by the ledges: %d put under the water beside them (%.1f m at the most), %d jumps (%.1f m at the most)"), Sum.Dry, Sum.Ledged, Sum.Low, Sum.Deepest / 100.0, Sum.Jumps, Sum.Jump / 100.0));
+			for (const FTally& T : Of) { Sum.Dry += T.Dry; Sum.Ledged += T.Ledged; Sum.Low += T.Low; Sum.LowOwn += T.LowOwn; Sum.Jumps += T.Jumps; Sum.Deepest = FMath::Max(Sum.Deepest, T.Deepest); Sum.Jump = FMath::Max(Sum.Jump, T.Jump); }
+			AddInfo(FString::Printf(TEXT("%d places on dry ground within 400 m of a shore, %d of them moved over a metre by the ledges: %d put under the water beside them and %d under the lake's own level (%.1f m at the most), %d jumps (%.1f m at the most)"), Sum.Dry, Sum.Ledged, Sum.Low, Sum.LowOwn, Sum.Deepest / 100.0, Sum.Jumps, Sum.Jump / 100.0));
 			TestTrue(TEXT("ledges by the shores to look at"), Sum.Ledged >= 200);
 			TestEqual(TEXT("no dry ground put under the water beside it by them"), Sum.Low, 0);
+			TestEqual(TEXT("nor under the lake's own level within 200 m of its shore"), Sum.LowOwn, 0);
 			TestEqual(TEXT("nor any jump where they are held off it"), Sum.Jumps, 0);
 		}
 	}

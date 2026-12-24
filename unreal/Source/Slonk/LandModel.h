@@ -439,7 +439,7 @@ struct SLONK_API FLandModel
 	static constexpr double LakeEdge = 0.05;
 	/** What lies by its rivers is drawn by its share of the ground, not at the points that fall on it, by samples as coarse as this, cm. */
 	static constexpr double SeenFromCm = 1.0e5;
-	/** The widest wavelength asked by the chunks of the level a sample is for (their own run from 0.7 to 1 of it over a cube face):
+	/** The widest wavelength asked by the chunks of the level a sample is for (anything from 0.7 to 1 of it counts as that level's):
 	 *  what changes with how far off the land is seen goes by this, or chunks of a level side by side would differ. */
 	double LevelAskCm(double AskedCm) const
 	{

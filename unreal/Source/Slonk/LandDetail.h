@@ -109,10 +109,9 @@ public:
 	static constexpr int32 Band = 20;
 	static constexpr int32 Levels = 5;
 	/** Past its bounds the samples are coarse enough to leave it out: in full under the first, none past the second. Set
-	 *  between two of the terrain's levels (slonk.Land.TileLevels 1). A chunk's samples ask for twice its cells, and the cells
-	 *  of a level span 1.41 times over a cube face (widest along its middle lines, R pi/2 over the level's vertices across, and
-	 *  narrowest by its edges' middles), so a level's samples ask for 1.41 to 2 of its widest cells and the next finer level's
-	 *  for 1 of them or less: the bounds lie in that gap, at FullUnderGap and NoneOverGap of the widest cells of the level
+	 *  between two of the terrain's levels (slonk.Land.TileLevels 1). A chunk's samples ask for twice its level's widest cells
+	 *  (along a cube face's middle lines, R pi/2 over the level's vertices across), and the next finer level's for 1 of them;
+	 *  each chunk asked by its own cells once, for 1.41 to 2 of the widest: the bounds lie in the gap that left, at FullUnderGap and NoneOverGap of the widest cells of the level
 	 *  whose gap is nearest an Earth's (GapNearCm). On an Earth (64 steps a chunk) every sample of the 20 km chunks (depth 9)
 	 *  asks for 611 m or less and reads them in full (under 620 m), and every one of the 39 km chunks' (depth 8) for 864 m or
 	 *  more and reads none (past 849 m); on a world of another size, its own levels' gap about there. Before (OldFullUnderCm

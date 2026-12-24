@@ -201,8 +201,8 @@ public:
 	/**
 	 * Ground height (cm above the sea-level sphere; the sea is 0) under a world position: the drawn mesh where a
 	 * chunk is on screen there (the deepest one showing, its triangles interpolated), else the field at full detail.
-	 * The two differ by metres on rough ground (a chunk refines from the slope of its own cells, the field from a
-	 * metre's), and feet, skids and hover heights have to agree with what is drawn.
+	 * The two differ by some decimetres on steep rock at the finest cells, and by metres where coarser ones are showing,
+	 * and feet, skids and hover heights have to agree with what is drawn.
 	 */
 	double SurfaceHeightAtWorld(const FVector& WorldPos) const;
 	/** The drawn mesh's height above sea level in a planet-local direction; false where no chunk is showing. */
