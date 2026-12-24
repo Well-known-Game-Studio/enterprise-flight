@@ -397,6 +397,11 @@ namespace SlonkTerrain
 	 * when sampling a grid.
 	 */
 	SLONK_API FPlanetTerrainSample Sample(const FPlanetTerrainParams& P, const FVector& Dir, double MinWavelengthCm = 0.0);
+	/** The hillside a sample stands on, before the refinement: its height, cm, and its slope, cm over cm, the way it rises across the
+	 *  ground (none under water, or where the sample is too coarse for the refinement). */
+	struct FHillside { double HeightCm = 0.0; FVector Slope = FVector::ZeroVector; };
+	/** The same sample, and the hillside it read on the way. */
+	SLONK_API FPlanetTerrainSample Sample(const FPlanetTerrainParams& P, const FVector& Dir, double MinWavelengthCm, FHillside& OutHill);
 
 	/** The structure stage alone: nothing finer than RefineStartCm. */
 	SLONK_API FPlanetTerrainSample SampleStructure(const FPlanetTerrainParams& P, const FVector& Dir, double MinWavelengthCm = 0.0);

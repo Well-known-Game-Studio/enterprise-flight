@@ -389,6 +389,7 @@ bool FSlonkCitiesOnLedgesTest::RunTest(const FString& Parameters)
 		AddInfo(FString::Printf(TEXT("%s: %d towns by the ranges, %d buildings, %d on steep rock: %d with a corner over 1 m in the air, %.1f m at the most (dir:%.7f,%.7f,%.7f), %d with one between its corners (%.1f m); %d across a cliff or under one"),
 			C.Key, Sites.Num(), Num, Ledged, Hang, Most / 100.0, Where.X, Where.Y, Where.Z, HangIn, MostInAll / 100.0, Across));
 		TestEqual(FString::Printf(TEXT("no corner of the %s people's buildings in the air on ledges"), C.Key), Hang, 0);
+		TestEqual(FString::Printf(TEXT("nor any place between their corners (%s)"), C.Key), HangIn, 0);
 		TestEqual(FString::Printf(TEXT("none of them across a cliff (%s)"), C.Key), Across, 0);
 		All += Ledged;
 	}

@@ -19,6 +19,7 @@
 #include "PlanetCities.h"
 #include "BuildingMeshes.h"
 #include "Async/Async.h"
+#include "Async/ParallelFor.h"
 #include "SlonkTiming.h"
 
 #include "Components/DirectionalLightComponent.h"
@@ -3805,13 +3806,25 @@ void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
 		TArray<FTownSite> Towns;
 		SlonkCities::EnumerateTowns(P, Who, Centre, Reach, Towns);
 		Res->TownCount = Towns.Num();
-		for (const FTownSite& T : Towns)
+		// (Laid out side by side, some at a time, and taken in their order up to the most there may be: one after another a
+		// country of cities was some seconds coming.)
+		constexpr int32 AtOnce = 16;
+		int32 Built = 0;
+		for (int32 i0 = 0; i0 < Towns.Num() && Built <= 100000; i0 += AtOnce)
 		{
-			Res->Towns.Add(T.Seed);
-			int32 Built = 0;
-			for (const TArray<FTransform>& K : Res->Instances) { Built += K.Num(); }
-			if (Built > 100000) { break; }
-			SlonkCities::BuildTown(P, Who, T, Res->Instances, 7000);
+			const int32 Num = FMath::Min(AtOnce, Towns.Num() - i0);
+			TArray<TArray<FTransform>> Laid[AtOnce];
+			ParallelFor(TEXT("Towns"), Num, 1, [&](int32 i)
+			{
+				Laid[i].SetNum((int32)EBuildingKind::Count);
+				SlonkCities::BuildTown(P, Who, Towns[i0 + i], Laid[i].GetData(), 7000);
+			}, EParallelForFlags::BackgroundPriority | EParallelForFlags::Unbalanced);
+			for (int32 i = 0; i < Num; ++i)
+			{
+				Res->Towns.Add(Towns[i0 + i].Seed);
+				if (Built > 100000) { break; }
+				for (int32 K = 0; K < Laid[i].Num(); ++K) { Built += Laid[i][K].Num(); Res->Instances[K].Append(MoveTemp(Laid[i][K])); }
+			}
 		}
 	});
 }

@@ -866,6 +866,38 @@ bool FSlonkLandLedgesByWaterTest::RunTest(const FString& Parameters)
 		return (D + (E * Ecm + Nn * Ncm) / P.RadiusCm).GetSafeNormal();
 	};
 	const auto Read = [&P](const FVector& D, double Wl, const SlonkTerrain::FLedgeTune& Tune) { const SlonkTerrain::FLedgeTuneHere Here(Tune); return SlonkTerrain::Sample(P, D, Wl); };
+	{
+		// What a river lets the ledges do on ground lying under its level already (LowerCm), about every mountain river, a stream's
+		// high over a gorge above all: a little under it nothing, or an old hollow by it is taken deeper; far under it what they
+		// would, or the stream takes the ledges off the gorge's walls. (Few of either have ledges, and none on the squares below.)
+		TArray<int32> Rivers;
+		for (int32 C = 0; C < NC; ++C) { if (M->IsRiver(C) && M->Lake[C] < 100.f) { Rivers.Add(C); } }
+		std::atomic<int32> Hollow{ 0 }, Taken{ 0 }, Far{ 0 }, Freed{ 0 };
+		ParallelFor(Rivers.Num(), [&](int32 r)
+		{
+			// (On the land model's own ground: its fine tiles would be made all over the world.)
+			SlonkLand::FNoDetailTiles NoTiles;
+			for (int32 q = 0; q < 8; ++q)
+			{
+				const FVector D = M->RiverPoint(Rivers[r], (q + 0.5) / 8.0).GetSafeNormal();
+				const FPlanetTerrainSample Mid = SlonkTerrain::SampleStructure(P, D, 200.0);
+				if (!Mid.bWater || Mid.Mountain < 0.1f) { continue; }
+				for (int32 k = 0; k < 24; ++k)
+				{
+					const double A = UE_DOUBLE_TWO_PI * k / 12.0, Cm = k < 12 ? 1.0e4 : 2.0e4;
+					const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(P, Off(D, Cm * FMath::Cos(A), Cm * FMath::Sin(A)), 200.0);
+					const double Under = Mid.WaterCm - S.HeightCm;
+					if (S.bWater) { continue; }
+					if (Under > 500.0 && Under < 0.8 * FLandWater::BelowCm) { ++Hollow; Taken += S.LowerCm > 50.f ? 1 : 0; }
+					if (Under > 1.5 * FLandWater::BelowCm) { ++Far; Freed += S.LowerCm > 500.f ? 1 : 0; }
+				}
+			}
+		});
+		AddInfo(FString::Printf(TEXT("within 200 m of %d rivers: %d places 5 to 24 m under their level, %d of them the ledges may lower; %d over 45 m under, %d of them they may"), Rivers.Num(), Hollow.load(), Taken.load(), Far.load(), Freed.load()));
+		// (Another river's level, or a fall's, counts at the rest: some 12 in 100 of the first and 8 of the second.)
+		TestTrue(TEXT("ground a little under a river's level is taken no deeper by the ledges"), Hollow >= 2000 && 5 * Taken < Hollow);
+		TestTrue(TEXT("a stream high over a gorge leaves its walls their ledges"), Far >= 100 && 5 * Freed > 4 * Far);
+	}
 	for (int32 Kind = 0; Kind < 2; ++Kind)
 	{
 		const TCHAR* const By = Kind == 0 ? TEXT("rivers") : TEXT("lakes");

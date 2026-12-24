@@ -2015,7 +2015,14 @@ namespace SlonkTerrain
 
 	FPlanetTerrainSample Sample(const FPlanetTerrainParams& P, const FVector& Dir, double MinWavelengthCm)
 	{
+		FHillside Hill;
+		return Sample(P, Dir, MinWavelengthCm, Hill);
+	}
+
+	FPlanetTerrainSample Sample(const FPlanetTerrainParams& P, const FVector& Dir, double MinWavelengthCm, FHillside& OutHill)
+	{
 		FPlanetTerrainSample S = SampleStructure(P, Dir, MinWavelengthCm);
+		OutHill = FHillside{ S.HeightCm, FVector::ZeroVector };
 		if (S.bWater || (MinWavelengthCm > 0.0 && MinWavelengthCm >= RefineStartCm)) { return S; }
 		// Slope from structure samples SlopeStepCm apart along the tangent plane, the distance the chunks use.
 		const double EpsCm = FMath::Max(MinWavelengthCm * 0.5, SlopeStepCm * 0.5);
@@ -2026,6 +2033,7 @@ namespace SlonkTerrain
 		const double Hn0 = SampleStructureHeightCm(P, (Dir - N * (EpsCm / P.RadiusCm)).GetSafeNormal(), MinWavelengthCm);
 		const double Hn1 = SampleStructureHeightCm(P, (Dir + N * (EpsCm / P.RadiusCm)).GetSafeNormal(), MinWavelengthCm);
 		const double Gx = (He1 - He0) / (2.0 * EpsCm), Gy = (Hn1 - Hn0) / (2.0 * EpsCm);
+		OutHill.Slope = E * Gx + N * Gy;
 		Refine(P, Dir, FMath::Sqrt(Gx * Gx + Gy * Gy), MinWavelengthCm, S);
 		return S;
 	}
