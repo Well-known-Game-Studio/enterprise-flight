@@ -188,7 +188,8 @@ struct FPlanetTerrainSample
 	float Crater = 0.f;
 	/** 0..1 inside a linea (the stained band between its ridges). */
 	float Linea = 0.f;
-	/** Rise over run of the coarse structure (0 flat, 1 is 45 degrees), set by the refinement stage. */
+	/** Rise over run of the coarse structure (0 flat, 1 is 45 degrees), set by the refinement stage: on the cliffs of a range's
+	 *  crags and ledges theirs (Refine), as steep as they stand on the finest mesh whatever mesh asks. */
 	float Slope = 0.f;
 	/** Position in the stack of strata on a wall: layer index plus the fraction through it, over 8, by the canyon's
 	 *  staircase on its walls and by height on a scarp's and its islands' flanks. 0 off the walls. */
@@ -200,6 +201,8 @@ struct FPlanetTerrainSample
 	/** On land by a lake or a river of the land model's: the level of the water beside it, cm, which the refinement's fine
 	 *  detail thins out toward; 0 elsewhere (the sea's). */
 	double ShoreCm = 0.0;
+	/** 0..1: how much that water is beside it (FLandWater::ShoreW), easing to 0 out where ShoreCm is no longer had. */
+	float ShoreW = 0.f;
 	/** 0..1: how far the land model holds the land here as its water left it: a river's floodplain (out as far as its
 	 *  water is beside it, so a narrow one is not missed between the points that read it), a lake. */
 	float Held = 0.f;
@@ -338,9 +341,24 @@ namespace SlonkTerrain
 		double Riser = 0.15;
 		double Ledge = 0.2;
 		/** How much of a bed's own shape stands out on the mean, over hard ones and soft (Refine): what puts the ground back. */
-		double Stands = 0.64;
+		double Stands = 0.57;
 	};
 	SLONK_API extern FLedgeTune GLedgeTune;
+	/** While one stands, the samples on this thread read these ledges in place of GLedgeTune's (as FMountainTuneHere, for the
+	 *  checks that compare the ground with them and without). */
+	struct SLONK_API FLedgeTuneHere
+	{
+		explicit FLedgeTuneHere(const FLedgeTune& Tune);
+		~FLedgeTuneHere();
+		FLedgeTuneHere(const FLedgeTuneHere&) = delete;
+		FLedgeTuneHere& operator=(const FLedgeTuneHere&) = delete;
+	private:
+		const FLedgeTune* Was;
+		FLedgeTune Mine;
+	};
+	/** How far a chunk's skirt must hang where its border crosses such ground, cm, by a refined sample there: a mesh of one
+	 *  level cuts across a cliff that the next one's follows, and the two stand metres apart there. */
+	SLONK_API double LedgeReliefCm(const FPlanetTerrainParams& P, const FPlanetTerrainSample& S);
 	/** While one stands, the samples on this thread read these mountains' settings in place of GMountainTune's: a check
 	 *  comparing the land with them and without them, which must not change the land other threads draw meanwhile (the
 	 *  labs' worlds, and their checks aside, run together). */

@@ -935,6 +935,7 @@ bool FSlonkLandLakesTest::RunTest(const FString& Parameters)
 		}
 		constexpr int32 Sizes[5] = { 1, 2, 4, 10, 40 };
 		int32 Past = 0, Under = 0, Beside = 0, Longer = 0, Hilly = 0, Num = 0, Poor = 0, Wet = 0, WetWas = 0;
+		TArray<FVector> Shores;
 		for (int32 z = 0; z < 4; ++z)
 		{
 			double Kept = 0.0, Least = 1.0, LongerBy = 0.0;
@@ -968,6 +969,7 @@ bool FSlonkLandLakesTest::RunTest(const FString& Parameters)
 						const FAt& Wt = A.Now ? A : O;
 						const FAt& Dry = A.Now ? O : A;
 						Under += Dry.H < Wt.Level - 100.f ? 1 : 0;
+						if (Beside % 3 == 0) { Shores.Add(Q.DirAt(k % S, k / S)); }
 					}
 				}
 				// (One too small to be seen on such a square says nothing.)
@@ -986,6 +988,62 @@ bool FSlonkLandLakesTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("the shores of lakes among hills in and out by the land, a quarter longer and more at three in four of them"), Longer * 4 >= Hilly * 3);
 		TestTrue(TEXT("none of their water past where the model has it"), Past * 1000 <= Wet);
 		TestTrue(TEXT("nor ground beside it a metre and more under it"), Under * 300 <= Beside);
+		// ---- and as it is drawn close to, with the crags and ledges of its steep rock (SlonkTerrain::FLedgeTune), which stand and lie
+		// tens of metres off the hillside: no dry ground by a lake or a river under its water, and no jump in it where the water
+		// stops being beside it ----
+		{
+			SlonkTerrain::FLedgeTune With, None;
+			None.Amount = 0.0;
+			struct FTally { int32 Dry = 0, Ledged = 0, Low = 0, Jumps = 0; double Deepest = 0.0, Jump = 0.0; };
+			TArray<FTally> Of;
+			Of.SetNum(FMath::Min(Shores.Num(), 6000));
+			ParallelFor(Of.Num(), [&](int32 i)
+			{
+				FTally& T = Of[i];
+				const FVector D0 = Shores[(int32)(((int64)i * 7919LL) % Shores.Num())];
+				const FVector E = FVector::CrossProduct(D0, FMath::Abs(D0.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector).GetSafeNormal(), Nn = FVector::CrossProduct(D0, E);
+				const double A = UE_DOUBLE_TWO_PI * ((i * 0.6180339887) - FMath::FloorToDouble(i * 0.6180339887));
+				const auto Read = [&](double Cm, bool bWith)
+				{
+					const SlonkTerrain::FLedgeTuneHere Here(bWith ? With : None);
+					return SlonkTerrain::Sample(New, (D0 + (E * FMath::Cos(A) + Nn * FMath::Sin(A)) * (Cm / New.RadiusCm)).GetSafeNormal(), 100.0);
+				};
+				double Before = 0.0;
+				bool bBefore = false;
+				for (int32 j = 0; j < 40; ++j)
+				{
+					// (Out to 400 m from the shore.)
+					const double Cm = j * 1000.0;
+					const FPlanetTerrainSample B = Read(Cm, true), Bn = Read(Cm, false);
+					if (B.bWater || Bn.bWater) { bBefore = false; continue; }
+					const double Moved = B.HeightCm - Bn.HeightCm;
+					++T.Dry; T.Ledged += FMath::Abs(Moved) > 100.0 ? 1 : 0;
+					if (B.ShoreCm > 0.0 && B.ShoreW > 0.5f && Bn.HeightCm >= B.ShoreCm && B.HeightCm < B.ShoreCm - 20.0) { ++T.Low; T.Deepest = FMath::Max(T.Deepest, B.ShoreCm - B.HeightCm); }
+					// (Halved down between two places that moved unlike each other: a cliff's difference comes down with it.)
+					if (bBefore && FMath::Abs(Moved - Before) > 400.0)
+					{
+						double Lo = Cm - 1000.0, Hi = Cm, MLo = Before, MHi = Moved;
+						bool bDry = true;
+						while (Hi - Lo > 0.01 && bDry)
+						{
+							const double Mid = 0.5 * (Lo + Hi);
+							const FPlanetTerrainSample C = Read(Mid, true), Cn = Read(Mid, false);
+							bDry = !C.bWater && !Cn.bWater;
+							const double M0 = C.HeightCm - Cn.HeightCm;
+							if (FMath::Abs(M0 - MLo) > FMath::Abs(MHi - M0)) { Hi = Mid; MHi = M0; } else { Lo = Mid; MLo = M0; }
+						}
+						if (bDry) { T.Jump = FMath::Max(T.Jump, FMath::Abs(MHi - MLo)); T.Jumps += FMath::Abs(MHi - MLo) > 30.0 ? 1 : 0; }
+					}
+					Before = Moved; bBefore = true;
+				}
+			});
+			FTally Sum;
+			for (const FTally& T : Of) { Sum.Dry += T.Dry; Sum.Ledged += T.Ledged; Sum.Low += T.Low; Sum.Jumps += T.Jumps; Sum.Deepest = FMath::Max(Sum.Deepest, T.Deepest); Sum.Jump = FMath::Max(Sum.Jump, T.Jump); }
+			AddInfo(FString::Printf(TEXT("%d places on dry ground within 400 m of a shore, %d of them moved over a metre by the ledges: %d put under the water beside them (%.1f m at the most), %d jumps (%.1f m at the most)"), Sum.Dry, Sum.Ledged, Sum.Low, Sum.Deepest / 100.0, Sum.Jumps, Sum.Jump / 100.0));
+			TestTrue(TEXT("ledges by the shores to look at"), Sum.Ledged >= 200);
+			TestEqual(TEXT("no dry ground put under the water beside it by them"), Sum.Low, 0);
+			TestEqual(TEXT("nor any jump where they are held off it"), Sum.Jumps, 0);
+		}
 	}
 	// ---- the land beside them: each valley's ground has a way out to the water, or it stands at whatever height its neighbours' run on to ----
 	{

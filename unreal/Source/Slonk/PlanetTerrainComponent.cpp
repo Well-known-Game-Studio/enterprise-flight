@@ -1979,13 +1979,18 @@ void UPlanetTerrainComponent::BuildChunkMotesForTest(const FPlanetTerrainParams&
 	}
 }
 
-void UPlanetTerrainComponent::BuildChunkHeightsForTest(const FPlanetTerrainParams& P, int32 Face, int32 Depth, int64 X, int64 Y, int32 Steps, TArray<float>& OutHeights, int32 CoarseSlope, double StructureSpacingCm)
+void UPlanetTerrainComponent::BuildChunkHeightsForTest(const FPlanetTerrainParams& P, int32 Face, int32 Depth, int64 X, int64 Y, int32 Steps, TArray<float>& OutHeights, int32 CoarseSlope, double StructureSpacingCm, double* OutSkirtCm)
 {
 	// The ground alone: nothing placed on it.
 	FScatterSettings Bare;
 	Bare.bEnabled = false;
 	FBuildResult R;
 	BuildChunk(P, Bare, SlonkScatter::FMoteSettings(), Face, Depth, X, Y, Steps, R, CoarseSlope, StructureSpacingCm);
+	if (OutSkirtCm)
+	{
+		const int32 GridVerts = (Steps + 1) * (Steps + 1);
+		*OutSkirtCm = R.Mesh && R.Mesh->IsVertex(GridVerts) ? FVector::Dist(R.Mesh->GetVertex(0), R.Mesh->GetVertex(GridVerts)) : 0.0;
+	}
 	OutHeights = MoveTemp(R.Heights);
 }
 
@@ -3418,6 +3423,11 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 		float Marked = 0.f;
 		for (int32 G : Loop) { Marked = FMath::Max(Marked, Smp[(G / GW + Margin) * W + (G % GW + Margin)].Geo); }
 		SkirtCm = FMath::Max(SkirtCm, SlonkTerrain::GeologyReliefCm(P, Marked));
+	}
+	// And where it crosses a range's crags and ledges, as far as a coarser mesh cuts across them.
+	if (MinWavelength < SlonkTerrain::RefineStartCm)
+	{
+		for (int32 G : Loop) { SkirtCm = FMath::Max(SkirtCm, SlonkTerrain::LedgeReliefCm(P, Smp[(G / GW + Margin) * W + (G % GW + Margin)])); }
 	}
 	TArray<int32> Lower;
 	for (int32 G : Loop)

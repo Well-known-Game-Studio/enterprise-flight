@@ -207,6 +207,11 @@ bool FSlonkGeologyShapesTest::RunTest(const FString& Parameters)
 	using namespace SlonkGeologyTestHelpers;
 	const int32 Side = 40;
 	const double StepCm = 500.0;
+	// (The geology's shapes against the ground they stand on, without the crags and ledges that ground has where it has no
+	// geology, tens of metres high themselves.)
+	SlonkTerrain::FLedgeTune NoLedges;
+	NoLedges.Amount = 0.0;
+	const SlonkTerrain::FLedgeTuneHere Here(NoLedges);
 	for (const EGeology Kind : GeoKinds)
 	{
 		const FPlanetTerrainParams P = GeoWorld(Kind);

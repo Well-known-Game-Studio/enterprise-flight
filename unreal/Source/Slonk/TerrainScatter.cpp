@@ -342,7 +342,9 @@ namespace
 	}
 	SlonkScatter::FSpot FieldSpot(const FPlanetTerrainParams& P, const FVector& Up, FPlanetTerrainSample& OutT)
 	{
-		OutT = SlonkTerrain::Sample(P, Up, 1000.0);
+		// (At one metre, where a range's crags and ledges stand as they are drawn close to, within a metre of the ground at its
+		// finest. At ten, a mesh's whose cells cut across them, a flock's cliff stood metres off the one it flies by.)
+		OutT = SlonkTerrain::Sample(P, Up, 100.0);
 		return SpotOfSample(P, Up, OutT);
 	}
 

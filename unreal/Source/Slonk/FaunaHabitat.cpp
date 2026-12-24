@@ -410,7 +410,19 @@ SlonkFauna::FFlierHabitatRead SlonkFauna::FlierHabitatAt(const FPlanetTerrainPar
 		if (H.bWater) { ++R.WaterPoints; return; }
 		++R.LandPoints;
 		R.MaxForest = FMath::Max(R.MaxForest, H.Forest);
-		R.MaxCliff = FMath::Max(R.MaxCliff, FMath::Max(H.Cliff, 0.6 * H.WallFoot));
+		// (A cliff to nest on, not a step in the hillside: a range's ledges are steep over a few metres. Steep at two places more
+		// of the eight 25 m about it.)
+		const auto Steep = [](const SlonkScatter::FHabitat& At) { return At.bWater ? 0.0 : FMath::Max(At.Cliff, 0.6 * At.WallFoot); };
+		if (Steep(H) > R.MaxCliff)
+		{
+			int32 Near = 0;
+			for (int32 k = 0; k < 8 && Near < 2; ++k)
+			{
+				const double A = UE_DOUBLE_TWO_PI * k / 8.0;
+				Near += Steep(SlonkScatter::HabitatAt(P, (D + (E * FMath::Cos(A) + N * FMath::Sin(A)) * (2500.0 / P.RadiusCm)).GetSafeNormal())) > 0.1 ? 1 : 0;
+			}
+			if (Near >= 2) { R.MaxCliff = Steep(H); }
+		}
 		WetSum += H.Wet;
 		FlatSum += H.Flat;
 		IceSum += H.Ice;
