@@ -842,7 +842,7 @@ bool FSlonkLandLedgesByWaterTest::RunTest(const FString& Parameters)
 	// The ledges of a range's steep rock (SlonkTerrain::FLedgeTune) where that stands right by a river or a lake, a gorge's walls
 	// above all: they put no ground under the water nearest to it, as that is drawn, whatever the field says of the water beside it;
 	// and the ground does not jump out to where they are free of it. (A river's own hold on them ended twice its floodplain's width
-	// away, tens of metres in a gorge, and the foot of the wall past it lay up to 21 m under the river.)
+	// away, tens of metres in a gorge, and the foot of the wall past it lay up to 18 m under the river.)
 	constexpr int32 N = 256, NC = 6 * N * N;
 	SlonkLand::FWaitForDetailTiles Wait;
 	FPlanetTerrainParams P;

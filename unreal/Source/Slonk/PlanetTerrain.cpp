@@ -1984,7 +1984,7 @@ namespace SlonkTerrain
 		// lower it by no more than half its height over the water, as the gullies and small valleys do, or a lake with steep
 		// shores had dry hollows beside it far under its level. Eased out with how much the water is beside it (ShoreW), and by a
 		// river further out than that, by its own level (LowerCm): its floodplain gives out within tens of metres in a gorge, and
-		// the foot of the wall past it was taken up to 21 m under the river.)
+		// the foot of the wall past it was taken up to 18 m under the river.)
 		if (LedgeAdd < 0.0 && !P.bAirless)
 		{
 			LedgeAdd = FMath::Max(LedgeAdd, -FMath::Min(0.5 * FMath::Max(S.HeightCm, 0.0), (double)S.LowerCm));

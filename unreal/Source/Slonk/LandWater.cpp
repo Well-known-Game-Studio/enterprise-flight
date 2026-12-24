@@ -2628,7 +2628,11 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 			}
 		}
 		if (LevelWt > 0.0) { RiverLevel = LevelSum / LevelWt; }
-		for (int32 n = 0; n < NumNear; ++n) { W.LowerCm = FMath::Min(W.LowerCm, 0.5 * FMath::Abs(FMath::Min(G, Bed) - NearLevel[n]) + (1.0 - NearBy[n]) * FLandWater::FreeCm); }
+		for (int32 n = 0; n < NumNear; ++n)
+		{
+			const double Over = FMath::Min(G, Bed) - NearLevel[n];
+			W.LowerCm = FMath::Min(W.LowerCm, 0.5 * FMath::Max3(Over, -Over - FLandWater::BelowCm, 0.0) + (1.0 - NearBy[n]) * FLandWater::FreeCm);
+		}
 	}
 	if (Bed < TNumericLimits<double>::Max()) { G = FMath::Min(G, Bed); }
 	W.GroundCm = G;
