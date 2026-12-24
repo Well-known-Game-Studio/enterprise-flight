@@ -119,16 +119,16 @@ From orbit, small rivers were rows of dots, and lakes and coasts had pale rims. 
 
 ## The ranges' colours (stage 5, 2026-12-23)
 
-Every range was one pale beige from foot to crest, like dunes, with a paler stripe every 220 m that drew each smooth hill's contour lines on it. All in the ground's material (`terrain_material.py`):
+Every range was one pale beige from foot to crest, like dunes, with a paler stripe every 220 m that drew each smooth hill's contour lines on it. In the ground's material (`terrain_material.py`), with the boulders and the tufts on slopes coloured to match:
 
-- **Faces and debris.** From about 18 degrees of slope the rock shows its face, wholly by 30. Under that the ground is what has come down off it, paler and browner. Both are as dark as rock is, a fifth to a third of the light sent back.
+- **Faces and debris.** From about 18 degrees of slope the rock shows its face, wholly by 30. Under that the ground is what has come down off it, paler and browner. Both are as dark as rock is, a quarter to a third of the light sent back; a world whose rock is that dark already, or is ice, keeps its own.
 - **Beds** of 150 to 500 m, each of its own tone, dipping and waving over kilometres, on the faces alone.
-- **Turf** on the gentler of that ground where it rains enough, short and brown. The grass is duller on any slope.
-- **Thin snow** lies in patches, as much of the ground on the mean. Laid as an even film, it left the high ranges the colour of sand.
+- **Turf** on the gentler of that ground where it rains enough and anything grows, short and brown; none on the ribs and crests, which are bare: the mesh says how the ground lies (UV3.x). The grass is duller on any slope.
+- **Thin snow** lies in patches of a kilometre and more with broken edges, as much of the ground on the mean. Laid as an even film, it left the high ranges the colour of sand.
 
 ![the ranges before and after, from 300 m to 60 km](../media/range_colours_before_after.jpg)
 
-Rock at the foot of a slope goes by steepness alone. Fans of scree under cliffs need the mesh to say where the hollows are, and wait for stage 6.
+Fans of scree under cliffs wait for the cliffs, in stage 6.
 
 ## Proposed stages
 

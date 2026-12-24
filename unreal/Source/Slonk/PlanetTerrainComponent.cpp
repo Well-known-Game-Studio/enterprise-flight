@@ -3217,6 +3217,9 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 		return V;
 	};
 	FBox Bounds(ForceInit);
+	// (On a world with no lineae and no geology of its own, and its land shaped by its water, their place in the vertex says how the
+	// ground lies there, for its colour: M_PlanetTerrain's UV3.x, under nought.)
+	const bool bLies = P.Geology == EGeology::None && P.Lineae <= 0.f && P.Detail.IsValid() && P.Detail->IsShaped();
 	// (Which drawn points have one river all about them: their own stem, and every point beside them in the grid the same,
 	// exactly. A triangle has its corners among any one corner's neighbours, so where one corner is so, all three are the
 	// one river's: the material draws the river there from how far across it each lies. Blended stems told apart by their
@@ -3293,7 +3296,7 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 			// (Not a river far narrower than the cells, which a point may yet fall in: a whole cell was painted as water, and small
 			// rivers were rows of blue dots from orbit. It is drawn from how far across it the points lie, where that is had.)
 			const bool bInRiver = S.bModelRiver || (FMath::Abs(S.RiverS) < 1.f && LevelCellCm < 2.5e4);
-			Vid[j * GW + i] = AddVert(Pos[k], Nf, FVector2f(HeightN, Slope), FVector2f(S.Wet, S.Rock), FVector2f(S.Ice, S.Canyon), FVector2f(P.Geology != EGeology::None ? S.Geo : S.Linea, Cover.IsValidIndex(j * GW + i) ? Cover[j * GW + i] : 0.f),
+			Vid[j * GW + i] = AddVert(Pos[k], Nf, FVector2f(HeightN, Slope), FVector2f(S.Wet, S.Rock), FVector2f(S.Ice, S.Canyon), FVector2f(bLies ? -0.5f * (3.f + FMath::Clamp(S.Lie, -1.f, 1.f)) : P.Geology != EGeology::None ? S.Geo : S.Linea, Cover.IsValidIndex(j * GW + i) ? Cover[j * GW + i] : 0.f),
 				FVector2f(S.RiverS, OneRiver[j * GW + i] ? 1.f : 0.f), FVector2f(S.Salt, bInRiver ? 1.f : 0.f), FVector2f(S.Sheltered, S.Brackish),
 				// (The reeds in a layer of their own (UV7), not netted against the salt crust in UV5: where the two meet, a crust's
 				// edge giving way to a bed, both are kept, and the crust is drawn where the reeds are not, whatever grows.)

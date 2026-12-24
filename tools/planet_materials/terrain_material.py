@@ -1,7 +1,8 @@
 """Builds M_PlanetTerrain, the surface material of the quadtree planet terrain (UPlanetTerrainComponent).
 
 The mesh carries the height field: positions, smooth normals and per-vertex biome data (UV0 = height/relief and
-slope, UV1 = moisture and rock, UV2 = ice and canyon, UV3 = lineae and forest cover, UV4 and UV5 = the land model's
+slope, UV1 = moisture and rock, UV2 = ice and canyon, UV3 = lineae (or, under nought, how the ground lies where the
+land is shaped by its water: -(3 + lie) / 2, -1 a rib to 1 a hollow) and forest cover, UV4 and UV5 = the land model's
 nearest river (how far across it, signed, in its half-widths; whether it has that river all about it; whether it is
 in its water) and, in UV5.x, a salt crust, UV6 = how sheltered from the sea's waves the shore is and how salt the
 water beside it (the land model's coasts), UV7.x = a bed of reeds (how likely a clump stands there), UV7.y = the sea's and a lake's depth under their water in km,
@@ -465,18 +466,28 @@ float cliff = smoothstep(0.3, 0.55, slope);
 // Bare rock where it is steep or mountainous; canyon floors are sediment, not rock.
 float rocky = saturate(rock * 0.7 + steep * 1.2 + crater * 0.5);
 float sediment = canyon * (1.0 - smoothstep(0.03, 0.3, slope + 0.08 * fb0));
-// Where the rock shows its face: from about 20 degrees, wholly by 34, ragged by the land's own noise. Under that a range's
+// Where the rock shows its face: from about 18 degrees, wholly by 30, ragged by the land's own noise. Under that a range's
 // ground is what has come down off it: broken rock and dust. All one colour from foot to crest, the ranges were dunes.
-float ragged = 0.035 * fb0 + 0.02 * (val[0] - 0.5) * wgt[0];
+float ragged = 0.09 * fb0 + 0.04 * (val[0] - 0.5) * wgt[0];
+// (How it lies in the land about it, where the land is shaped by its water: UV3.x under nought, -1 high on a rib to 1 low in a
+// hollow. A rib shows its rock on gentler slopes, a hollow keeps what has come down into it on steeper.)
+float lieOn = (GeoKind < 0.5 && UV3.x < -0.5) ? 1.0 : 0.0;
+float lie = lieOn * clamp(-2.0 * UV3.x - 3.0, -1.0, 1.0);
+ragged -= 0.02 * lie;
 float face = smoothstep(0.05, 0.13, slope + ragged) * (1.0 - sediment);
-// Turf, where it rains enough, over the gentler of that ground, giving out up the slopes and where it is drier.
-float turf = saturate(wet * 1.8 - 0.35) * (1.0 - smoothstep(0.03, 0.1, slope + ragged)) * smoothstep(0.3, 0.55, cn + 0.4 * fb0);
+// Turf, where it rains enough and anything grows, over the gentler of that ground, giving out up the slopes and where it is
+// drier; and none on the ribs and crests, level though a crest is: a green line ran along every ridge.
+float living = saturate(TreeLife * 3.0);
+float turf = living * saturate(wet * 1.8 - 0.35) * (1.0 - smoothstep(0.03, 0.1, slope + ragged)) * smoothstep(0.3, 0.55, cn + 0.4 * fb0) * (1.0 - smoothstep(0.6, 0.9, rock));
+turf *= lerp(1.0, smoothstep(-0.45, 0.0, lie), lieOn);
 rocky *= 1.0 - 0.75 * turf * saturate(rock * 2.0) * (1.0 - wall);
+// (And the crests of a range are bare, whatever soil lies below them.)
+rocky = max(rocky, 0.85 * smoothstep(0.35, 0.8, -lie) * saturate(rock * 3.0) * (1.0 - sediment));
 float3 soil = lerp(LandColor2, LandColor, saturate(wet * 1.2 - rocky * 0.3));
-// (Short and brown up on a range, where it is turf and not meadow.)
+// (Short and brown up on a range, where it is turf and not meadow. And duller on any slope: as bright as a meadow, the grass
+// between the woods and the rock drew lime lines. SlonkScatter::GrassOnSlope mirrors the second for the tufts.)
 soil *= lerp(float3(1.0, 1.0, 1.0), float3(0.66, 0.58, 0.55), turf * saturate(rock * 2.0));
-// (And duller on any slope: as bright as a meadow, the grass between the woods and the rock drew lime lines along the ridges.)
-soil *= lerp(float3(1.0, 1.0, 1.0), float3(0.74, 0.7, 0.72), smoothstep(0.006, 0.05, slope) * saturate(wet * 1.5) * (1.0 - turf * saturate(rock * 2.0)));
+soil *= lerp(float3(1.0, 1.0, 1.0), float3(0.74, 0.7, 0.72), living * smoothstep(0.006, 0.05, slope) * saturate(wet * 1.5) * (1.0 - turf * saturate(rock * 2.0)));
 // Its beds: each some 150 to 500 m thick, dipping and waving over kilometres with the patches, of a tone of its own, dark or
 // pale, warm or cold; on its faces alone. (One paler stripe every 220 m, from 12 degrees up, drew every smooth hill's
 // contour lines on it, like a map's.)
@@ -488,9 +499,16 @@ float bedTone = lerp(bedA, bedB, smoothstep(0.7, 1.0, bedIn));
 // (Fading to their mean as one comes down to a few pixels.)
 float bedSeen = saturate(26000.0 / (dist * 0.0045) / 3.0 - 0.3);
 bedTone = lerp(0.5, bedTone, bedSeen);
-// (As dark as rock is: a fifth to a third of the light sent back, where the ground's other colours are a world's own, and paler.)
-float3 facec = MountainColor * (0.3 + 0.34 * bedTone) * lerp(float3(0.92, 1.0, 1.08), float3(1.14, 0.98, 0.84), bedTone);
-float3 debris = lerp(MountainColor, LandColor2, 0.45) * (0.58 + 0.16 * (fb0 + 0.5) + 0.22 * (cn - 0.5));
+// (As dark as rock is, a quarter of the light sent back by its faces on the mean and a third by its debris, where a world's own
+// rock is paler; one as dark already stays as it was, or a moon's craters sank into its plains. And a crust of ice, paler than
+// any rock, is no rock: as it was, with no beds. SlonkScatter::RockShade mirrors this for the boulders.)
+float rockLum = max(dot(MountainColor, float3(0.3, 0.59, 0.11)), 0.02);
+float iceRock = smoothstep(0.6, 0.7, rockLum);
+float3 facec = MountainColor * min(0.245 / rockLum, 0.9) * (0.64 + 0.72 * bedTone) * lerp(float3(0.92, 1.0, 1.08), float3(1.14, 0.98, 0.84), bedTone);
+float3 debris = lerp(MountainColor, LandColor2, 0.45);
+debris *= min(0.33 / max(dot(debris, float3(0.3, 0.59, 0.11)), 0.02), 1.0) * (0.9 + 0.24 * (fb0 + 0.5) + 0.33 * (cn - 0.5));
+facec = lerp(facec, MountainColor * 0.9, iceRock);
+debris = lerp(debris, MountainColor * 0.85, iceRock);
 float3 rockc = lerp(debris, facec, face);
 rockc = lerp(rockc, rockc * float3(1.25, 0.9, 0.72), saturate(canyon * 1.5) * 0.7);
 // Canyon walls: each stratum of the mesh's staircase gets its own bed colour (limestone creams, red shales and
@@ -713,11 +731,12 @@ float reedD = min(saturate(UV7.x) * TreeLife, 0.9) * (1.0 - water);
 land *= 0.8 * (0.94 + 0.12 * (fb0 + 0.5));
 land *= 1.0 - saturate(rocky - sediment) * 0.45 * smoothstep(0.72, 1.0, crack);
 float snowy = ice * (1.0 - saturate(slope * 3.0));
-// (Thin snow lies in patches, not as an even film, which left a high range the colour of sand: by the land's slow noise, and
-// near by its 16 m and 8 m; as much of the ground on the mean, and the film again as the patches come down to a pixel.)
+// (Thin snow lies in patches, not as an even film, which left a high range the colour of sand: patches of a kilometre and
+// more by the land's slowest noise, their edges broken by the finer; laid by the 16 m noise they were camouflage. As much of
+// the ground on the mean, and the film again as the edges come down to a pixel.)
 {
-    float snowAt = 0.5 + 0.9 * fb0 + 0.7 * (cn - 0.5) + 0.35 * (val[0] - 0.5) * wgt[0] + 0.2 * (val[1] - 0.5) * wgt[1];
-    float patchy = smoothstep(-0.12, 0.12, snowy * 1.3 - 0.15 - snowAt * (1.0 - snowy));
+    float snowAt = cn + 0.22 * fb0 + 0.1 * (val[0] - 0.5) * wgt[0];
+    float patchy = smoothstep(-0.06, 0.06, snowy * 1.12 - 0.06 - smoothstep(0.244, 0.756, snowAt));
     snowy = lerp(snowy, patchy, wgt[0] * smoothstep(0.0, 0.08, snowy) * (1.0 - smoothstep(0.9, 1.0, snowy)));
 }
 land = lerp(land, IceColor, snowy);
@@ -947,7 +966,7 @@ if (nearFade > 0.001 && water < 0.5)
 }
 // Lineae on an icy crust: the band between the ridges is stained brown (hydrated salts and sulphur) and a
 // little rougher than the ice around it.
-float linea = GeoKind > 0.5 ? 0.0 : UV3.x;
+float linea = GeoKind > 0.5 ? 0.0 : max(UV3.x, 0.0);
 land = lerp(land, land * float3(0.78, 0.5, 0.34), linea * 0.85);
 land *= texMod;
 // A strange world's own geology, where the vertex carries its mark in the lineae's place (GeoKind says which kind):
