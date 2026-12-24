@@ -128,7 +128,25 @@ Every range was one pale beige from foot to crest, like dunes, with a paler stri
 
 ![the ranges before and after, from 300 m to 60 km](../media/range_colours_before_after.jpg)
 
-Fans of scree under cliffs wait for the cliffs, in stage 6.
+## Rock up close (stage 6, 2026-12-24)
+
+The land shaped by its water stands nowhere steeper than 40 degrees, and bare rock used to begin just above that. So the new mountains had no rock faces at all, and from a few hundred metres they were smooth domes.
+
+Steep rock now stands in beds of three sizes (`FLedgeTune`): crags some 45 m thick on the steepest ribs, ledges of 15 m, and steps of 2.6 m on what stands out of those. The beds tilt and wave, some are hard and some soft, and each comes and goes along its length. What has fallen lies at a cliff's foot, as rougher ground and boulders. Canyons, badlands and ground that is sheer already keep what they had. `slonk.Terrain.Ledges 0` leaves them all out.
+
+![steep ground before and after, from 160 m to 900 m](../media/rock_close_before_after.jpg)
+
+Of the steep rock on an Earth-like world, 18% now stands steeper than 45 degrees, against 10% before. The ground keeps its height to 5 cm on the mean, and arriving somewhere new takes as long as it did (seven jumps in 27.1 to 27.5 s).
+
+What it took:
+
+- **A toothed wall along the hillside.** Each bed was moved by a mean of its own, so where two met the ground jumped, by up to 17 m. It looked like a gap between two pieces of the mesh, and the first fix was for that and did nothing. A new command, `terrain seams`, measures how far apart neighbouring pieces stand, and showed it was no gap. Part of what had looked like good sharp crags was this fault.
+- **Ground that moved as a piece split.** A coarse mesh needs a wider cliff. Widened from its top down, the cliff slid by metres from one level to the next; it now widens about its middle. The finest levels agree to a few centimetres, and each coarser one moves by less than half a cell at 95 places in 100.
+- **Boulders cut in half**, an older fault: the edge of a boulder field went straight through some of them.
+
+`Slonk.Terrain.Ledges` holds all of this: more cliffs, the mean height kept, no jumps, and the levels close to each other.
+
+Not done: fans of scree that spread out below a gully. The heaps follow the cliffs, and nothing gathers them into cones.
 
 ## Proposed stages
 
@@ -137,7 +155,7 @@ Fans of scree under cliffs wait for the cliffs, in stage 6.
 3. **The same from far off** (built, out to the 156 km chunks), with coarser tiles, so a range doesn't change shape as you come down to it.
 4. **Plains and lake shores** by the same method, in place of the egg-box and the comb teeth (built: see below).
 5. **Colour from the land:** green valley floors, bare crests, belts by height, scree under steep ground. (Built: woods in the valleys and hollows and thin on the ribs, soil over a range's slopes as far as it rains, and the ranges' own colours, below.)
-6. **Rock up close:** cliffs, ledges and scree on steep ground.
+6. **Rock up close** (built, but for fans of scree: see above): cliffs and ledges on steep ground.
 
 Each stage is its own pull request, judged by the hollows measure, by pictures, and by the existing river tests.
 
