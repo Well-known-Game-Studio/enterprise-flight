@@ -1159,13 +1159,14 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 		const double Size = St.SizeCm / SlonkLandmarks::UnitCm;
 		const double A = D.Next(), B = D.Next();
 		double Wx = 1.0, Wy = 1.0, Wz = 1.0, Sink = 0.0;
+		// (An arch and a floating rock are of the world's own rock, a little paler than its boulders.)
 		FLinearColor Tint = S.Landmarks.Kinds[(int32)St.Kind].Color;
 		switch (St.Kind)
 		{
 		case ELandmark::Arch:
 			Wy = FMath::Lerp(0.8, 1.35, A); Wz = FMath::Lerp(0.75, 1.15, B);
 			Sink = (0.03 + FMath::Min(SlopeTan * 0.4, 0.08)) * St.SizeCm;
-			Tint = S.Palette.Mountain;
+			Tint = S.Palette.Mountain * (RockShade(S.Palette.Mountain) / 0.85f);
 			break;
 		case ELandmark::Monolith:
 			Wx = Wy = FMath::Lerp(0.85, 1.25, A);
@@ -1192,7 +1193,7 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 		default:
 			// A floating rock: broader one way than the other, deeper or shallower, of the world's own rock.
 			Wx = FMath::Lerp(0.85, 1.2, A); Wy = FMath::Lerp(0.85, 1.2, B); Wz = FMath::Lerp(0.8, 1.2, D.Next());
-			Tint = S.Palette.Mountain;
+			Tint = S.Palette.Mountain * (RockShade(S.Palette.Mountain) / 0.85f);
 			break;
 		}
 		const FTransform Xf(Rot, Pt - Rot.GetAxisZ() * Sink, FVector(Size * Wx, Size * Wy, Size * Wz));

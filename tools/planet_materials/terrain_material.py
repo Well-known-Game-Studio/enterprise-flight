@@ -483,6 +483,8 @@ turf *= lerp(1.0, smoothstep(-0.45, 0.0, lie), lieOn);
 rocky *= 1.0 - 0.75 * turf * saturate(rock * 2.0) * (1.0 - wall);
 // (And the crests of a range are bare, whatever soil lies below them.)
 rocky = max(rocky, 0.85 * smoothstep(0.35, 0.8, -lie) * saturate(rock * 3.0) * (1.0 - sediment));
+// (And show their rock's face, level as they are, or each is a pale line of debris between its darker flanks.)
+face = max(face, smoothstep(0.35, 0.8, -lie) * saturate(rock * 3.0) * (1.0 - sediment));
 float3 soil = lerp(LandColor2, LandColor, saturate(wet * 1.2 - rocky * 0.3));
 // (Short and brown up on a range, where it is turf and not meadow. And duller on any slope: as bright as a meadow, the grass
 // between the woods and the rock drew lime lines. SlonkScatter::GrassOnSlope mirrors the second for the tufts.)
@@ -506,7 +508,8 @@ float rockLum = max(dot(MountainColor, float3(0.3, 0.59, 0.11)), 0.02);
 float iceRock = smoothstep(0.6, 0.7, rockLum);
 float3 facec = MountainColor * min(0.245 / rockLum, 0.9) * (0.64 + 0.72 * bedTone) * lerp(float3(0.92, 1.0, 1.08), float3(1.14, 0.98, 0.84), bedTone);
 float3 debris = lerp(MountainColor, LandColor2, 0.45);
-debris *= min(0.33 / max(dot(debris, float3(0.3, 0.59, 0.11)), 0.02), 1.0) * (0.9 + 0.24 * (fb0 + 0.5) + 0.33 * (cn - 0.5));
+// (Nor paler than most of its own rock: a dry world's dust is far paler than that, and its craters sank into its plains too.)
+debris *= min(min(0.33, 0.85 * rockLum) / max(dot(debris, float3(0.3, 0.59, 0.11)), 0.02), 1.0) * (0.9 + 0.24 * (fb0 + 0.5) + 0.33 * (cn - 0.5));
 facec = lerp(facec, MountainColor * 0.9, iceRock);
 debris = lerp(debris, MountainColor * 0.85, iceRock);
 float3 rockc = lerp(debris, facec, face);
@@ -733,11 +736,11 @@ land *= 1.0 - saturate(rocky - sediment) * 0.45 * smoothstep(0.72, 1.0, crack);
 float snowy = ice * (1.0 - saturate(slope * 3.0));
 // (Thin snow lies in patches, not as an even film, which left a high range the colour of sand: patches of a kilometre and
 // more by the land's slowest noise, their edges broken by the finer; laid by the 16 m noise they were camouflage. As much of
-// the ground on the mean, and the film again as the edges come down to a pixel.)
+// the ground on the mean, and the film again from 10 km off to 35, before the noise's own repeat could show in them.)
 {
     float snowAt = cn + 0.22 * fb0 + 0.1 * (val[0] - 0.5) * wgt[0];
     float patchy = smoothstep(-0.06, 0.06, snowy * 1.12 - 0.06 - smoothstep(0.244, 0.756, snowAt));
-    snowy = lerp(snowy, patchy, wgt[0] * smoothstep(0.0, 0.08, snowy) * (1.0 - smoothstep(0.9, 1.0, snowy)));
+    snowy = lerp(snowy, patchy, (1.0 - smoothstep(1.0e6, 3.5e6, dist)) * smoothstep(0.0, 0.08, snowy) * (1.0 - smoothstep(0.9, 1.0, snowy)));
 }
 land = lerp(land, IceColor, snowy);
 float3 dpx = ddx(p), dpy = ddy(p);

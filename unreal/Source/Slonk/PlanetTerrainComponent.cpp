@@ -1921,7 +1921,7 @@ void UPlanetTerrainComponent::BuildChunkScatterForTest(const FPlanetTerrainParam
 	if (OutMark && R.Mesh)
 	{
 		// The mark the material reads at each of the grid's vertices: the lineae's, or on a world with a geology of its
-		// own that geology's.
+		// own that geology's; or, on one with neither whose land is shaped by its water, how the ground lies (under nought).
 		const FDynamicMeshUVOverlay* UV3 = R.Mesh->Attributes()->GetUVLayer(3);
 		const int32 GridVerts = (R.Steps + 1) * (R.Steps + 1);
 		for (int32 i = 0; i < GridVerts && UV3->IsElement(i); ++i) { OutMark->Add(UV3->GetElement(i).X); }
