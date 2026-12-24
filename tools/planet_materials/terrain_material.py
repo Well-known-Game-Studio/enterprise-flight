@@ -465,13 +465,33 @@ float cliff = smoothstep(0.3, 0.55, slope);
 // Bare rock where it is steep or mountainous; canyon floors are sediment, not rock.
 float rocky = saturate(rock * 0.7 + steep * 1.2 + crater * 0.5);
 float sediment = canyon * (1.0 - smoothstep(0.03, 0.3, slope + 0.08 * fb0));
+// Where the rock shows its face: from about 20 degrees, wholly by 34, ragged by the land's own noise. Under that a range's
+// ground is what has come down off it: broken rock and dust. All one colour from foot to crest, the ranges were dunes.
+float ragged = 0.035 * fb0 + 0.02 * (val[0] - 0.5) * wgt[0];
+float face = smoothstep(0.05, 0.13, slope + ragged) * (1.0 - sediment);
+// Turf, where it rains enough, over the gentler of that ground, giving out up the slopes and where it is drier.
+float turf = saturate(wet * 1.8 - 0.35) * (1.0 - smoothstep(0.03, 0.1, slope + ragged)) * smoothstep(0.3, 0.55, cn + 0.4 * fb0);
+rocky *= 1.0 - 0.75 * turf * saturate(rock * 2.0) * (1.0 - wall);
 float3 soil = lerp(LandColor2, LandColor, saturate(wet * 1.2 - rocky * 0.3));
-// Its beds, a paler one every 220 m of height: waving and dipping over kilometres with the patches (a range's gullied
-// slopes all read as level stripes, painted on rather than laid down), in some stretches of rock and not others, and
-// half as strong as the canyons' own.
-float band = frac(hN * ReliefCm / 22000.0 + fb0 * 0.4 + (cn - 0.5) * 3.0);
-float strata = smoothstep(0.25, 0.45, band) * (1.0 - smoothstep(0.7, 0.9, band)) * steep * smoothstep(0.42, 0.62, cn);
-float3 rockc = MountainColor * (0.8 + 0.3 * strata);
+// (Short and brown up on a range, where it is turf and not meadow.)
+soil *= lerp(float3(1.0, 1.0, 1.0), float3(0.66, 0.58, 0.55), turf * saturate(rock * 2.0));
+// (And duller on any slope: as bright as a meadow, the grass between the woods and the rock drew lime lines along the ridges.)
+soil *= lerp(float3(1.0, 1.0, 1.0), float3(0.74, 0.7, 0.72), smoothstep(0.006, 0.05, slope) * saturate(wet * 1.5) * (1.0 - turf * saturate(rock * 2.0)));
+// Its beds: each some 150 to 500 m thick, dipping and waving over kilometres with the patches, of a tone of its own, dark or
+// pale, warm or cold; on its faces alone. (One paler stripe every 220 m, from 12 degrees up, drew every smooth hill's
+// contour lines on it, like a map's.)
+float bedAt = hN * ReliefCm / 26000.0 + fb0 * 0.5 + (cn - 0.5) * 4.0;
+bedAt += 0.8 * sin(bedAt * 0.83 + 1.3);
+float bedIn = frac(bedAt); float bedNo = floor(bedAt);
+float bedA = frac(sin(bedNo * 12.9898 + 4.1) * 43758.5453), bedB = frac(sin((bedNo + 1.0) * 12.9898 + 4.1) * 43758.5453);
+float bedTone = lerp(bedA, bedB, smoothstep(0.7, 1.0, bedIn));
+// (Fading to their mean as one comes down to a few pixels.)
+float bedSeen = saturate(26000.0 / (dist * 0.0045) / 3.0 - 0.3);
+bedTone = lerp(0.5, bedTone, bedSeen);
+// (As dark as rock is: a fifth to a third of the light sent back, where the ground's other colours are a world's own, and paler.)
+float3 facec = MountainColor * (0.3 + 0.34 * bedTone) * lerp(float3(0.92, 1.0, 1.08), float3(1.14, 0.98, 0.84), bedTone);
+float3 debris = lerp(MountainColor, LandColor2, 0.45) * (0.58 + 0.16 * (fb0 + 0.5) + 0.22 * (cn - 0.5));
+float3 rockc = lerp(debris, facec, face);
 rockc = lerp(rockc, rockc * float3(1.25, 0.9, 0.72), saturate(canyon * 1.5) * 0.7);
 // Canyon walls: each stratum of the mesh's staircase gets its own bed colour (limestone creams, red shales and
 // sandstones, grey-greens, dark basement) on its cliff, and the bench below it wears the scree of that bed.
@@ -692,7 +712,14 @@ float reedD = min(saturate(UV7.x) * TreeLife, 0.9) * (1.0 - water);
 }
 land *= 0.8 * (0.94 + 0.12 * (fb0 + 0.5));
 land *= 1.0 - saturate(rocky - sediment) * 0.45 * smoothstep(0.72, 1.0, crack);
-float snowy = ice * (1.0 - saturate(slope * 3.0)) ;
+float snowy = ice * (1.0 - saturate(slope * 3.0));
+// (Thin snow lies in patches, not as an even film, which left a high range the colour of sand: by the land's slow noise, and
+// near by its 16 m and 8 m; as much of the ground on the mean, and the film again as the patches come down to a pixel.)
+{
+    float snowAt = 0.5 + 0.9 * fb0 + 0.7 * (cn - 0.5) + 0.35 * (val[0] - 0.5) * wgt[0] + 0.2 * (val[1] - 0.5) * wgt[1];
+    float patchy = smoothstep(-0.12, 0.12, snowy * 1.3 - 0.15 - snowAt * (1.0 - snowy));
+    snowy = lerp(snowy, patchy, wgt[0] * smoothstep(0.0, 0.08, snowy) * (1.0 - smoothstep(0.9, 1.0, snowy)));
+}
 land = lerp(land, IceColor, snowy);
 float3 dpx = ddx(p), dpy = ddy(p);
 // A salt crust (UV5.x: a closed basin's salt pan, flat at its level, or the dry rim just over a salt lake's water):

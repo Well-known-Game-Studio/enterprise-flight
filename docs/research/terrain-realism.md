@@ -117,13 +117,26 @@ Plains needed nothing more: shaped by their own valleys since stage 2, they no l
 
 From orbit, small rivers were rows of dots, and lakes and coasts had pale rims. The mesh's points lie kilometres apart there, and what is narrower than that (a river, its floodplain, its reeds) showed only at the points that fell on it. Each is now drawn by its share of the ground.
 
+## The ranges' colours (stage 5, 2026-12-23)
+
+Every range was one pale beige from foot to crest, like dunes, with a paler stripe every 220 m that drew each smooth hill's contour lines on it. All in the ground's material (`terrain_material.py`):
+
+- **Faces and debris.** From about 18 degrees of slope the rock shows its face, wholly by 30. Under that the ground is what has come down off it, paler and browner. Both are as dark as rock is, a fifth to a third of the light sent back.
+- **Beds** of 150 to 500 m, each of its own tone, dipping and waving over kilometres, on the faces alone.
+- **Turf** on the gentler of that ground where it rains enough, short and brown. The grass is duller on any slope.
+- **Thin snow** lies in patches, as much of the ground on the mean. Laid as an even film, it left the high ranges the colour of sand.
+
+![the ranges before and after, from 300 m to 60 km](../media/range_colours_before_after.jpg)
+
+Rock at the foot of a slope goes by steepness alone. Fans of scree under cliffs need the mesh to say where the hollows are, and wait for stage 6.
+
 ## Proposed stages
 
 1. **Main valleys everywhere** (built). The model lays a valley through every one of its cells (some 10 km), so all tiles share them.
 2. **Ranges and hills shaped by water** (built), in place of the ridged noise and its grooves. Near ground first.
 3. **The same from far off** (built, out to the 156 km chunks), with coarser tiles, so a range doesn't change shape as you come down to it.
 4. **Plains and lake shores** by the same method, in place of the egg-box and the comb teeth (built: see below).
-5. **Colour from the land:** green valley floors, bare crests, belts by height, scree under steep ground. (Built so far: woods in the valleys and hollows and thin on the ribs, and soil over a range's slopes as far as it rains. Belts and scree are to come.)
+5. **Colour from the land:** green valley floors, bare crests, belts by height, scree under steep ground. (Built: woods in the valleys and hollows and thin on the ribs, soil over a range's slopes as far as it rains, and the ranges' own colours, below.)
 6. **Rock up close:** cliffs, ledges and scree on steep ground.
 
 Each stage is its own pull request, judged by the hollows measure, by pictures, and by the existing river tests.
