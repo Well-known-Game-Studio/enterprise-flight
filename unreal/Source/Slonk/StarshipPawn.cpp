@@ -3262,6 +3262,23 @@ void AStarshipPawn::ProcessDebugCommand()
 			Planet->Terrain->LogSteepest(Local.GetSafeNormal(), FMath::Max(Arg(2, 2.f), 0.1f) * 1.0e5);
 		}
 	}
+	else if (Op == TEXT("terrain") && ArgStr(1) == TEXT("seams"))
+	{
+		// terrain seams [m]: how far apart the ground's chunks of different levels stand along the edges they share, within that
+		// many metres (300) of the point under the ship, logged (UPlanetTerrainComponent::LogSeams).
+		APlanetBody* Planet = nullptr;
+		double BestD = TNumericLimits<double>::Max();
+		for (TActorIterator<APlanetBody> It(GetWorld()); It; ++It)
+		{
+			const double D = FVector::Dist(It->GetActorLocation(), GetActorLocation());
+			if (It->HasTerrain() && D < BestD) { BestD = D; Planet = *It; }
+		}
+		if (Planet && Planet->Terrain)
+		{
+			const FVector Local = Planet->Terrain->GetComponentTransform().InverseTransformPosition(GetActorLocation());
+			Planet->Terrain->LogSeams(Local.GetSafeNormal(), FMath::Max(Arg(2, 300.f), 1.f) * 100.0);
+		}
+	}
 	else if (Op == TEXT("terrain") && ArgStr(1) == TEXT("hull") && Movement)
 	{
 		// terrain hull: the ground under each point of the hull's underside, drawn and at full detail (UStarshipMovementComponent::

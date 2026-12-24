@@ -223,6 +223,10 @@ public:
 	 *  land's fine tiles waited for), against the land without its fine tiles and without its small valleys, with what the
 	 *  land model's water does there: the dev command "terrain steep". */
 	void LogSteepest(const FVector& Dir, double RadiusCm) const;
+	/** The edges shared by the chunks drawn within RadiusCm of a planet-local direction: how far apart the two stand along
+	 *  each, the furthest first, logged, and what makes the difference at the worst place on it (for a wall seen along a
+	 *  straight line on the ground): the dev command "terrain seams". */
+	void LogSeams(const FVector& Dir, double RadiusCm) const;
 	/** Logs what a structure sample costs on one thread over the grid of the chunk at Depth under a unit direction (planet-
 	 *  local), whole and with the land's fine tiles, its small valleys and gullies, or its land model taken away: the dev
 	 *  command "terrain cost". */

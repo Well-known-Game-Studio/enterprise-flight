@@ -2163,6 +2163,69 @@ void UPlanetTerrainComponent::LogSteepest(const FVector& DirIn, double RadiusCm)
 	}
 }
 
+void UPlanetTerrainComponent::LogSeams(const FVector& DirIn, double RadiusCm) const
+{
+	if (!bConfigured) { return; }
+	const FVector Dir = DirIn.GetSafeNormal();
+	const double R = Params.RadiusCm;
+	// Every chunk on screen near there (the deepest under each place is the one drawn).
+	TArray<const FNode*> Drawn, Stack;
+	for (const TUniquePtr<FNode>& Root : Roots) { if (Root) { Stack.Add(Root.Get()); } }
+	while (Stack.Num() > 0)
+	{
+		const FNode* N = Stack.Pop();
+		if (FVector::Dist(N->Centre * R, Dir * R) > RadiusCm + N->EdgeCm) { continue; }
+		if (N->Mesh && N->bReady && N->Mesh->IsVisible() && N->HeightSteps > 0 && N->Heights.Num() == (N->HeightSteps + 1) * (N->HeightSteps + 1)) { Drawn.Add(N); continue; }
+		for (const TUniquePtr<FNode>& C : N->Children) { if (C) { Stack.Add(C.Get()); } }
+	}
+	struct FSeam { const FNode* Fine; const FNode* Coarse; int32 Side; double Mean, Most, Over; FVector At; };
+	TArray<FSeam> Seams;
+	for (const FNode* N : Drawn)
+	{
+		const double Cells = (double)((int64)1 << N->Depth), Wd = 2.0 / Cells;
+		const int32 St = N->HeightSteps;
+		for (int32 Side = 0; Side < 4; ++Side)
+		{
+			const double Um = -1.0 + Wd * (N->X + (Side == 0 ? -0.01 : Side == 1 ? 1.01 : 0.5)), Vm = -1.0 + Wd * (N->Y + (Side == 2 ? -0.01 : Side == 3 ? 1.01 : 0.5));
+			if (FMath::Abs(Um) >= 1.0 || FMath::Abs(Vm) >= 1.0) { continue; }
+			const FNode* Other = nullptr;
+			for (const FNode* O : Drawn)
+			{
+				const double Wo = 2.0 / (double)((int64)1 << O->Depth);
+				if (O != N && O->Face == N->Face && (O->Depth < N->Depth || (O->Depth == N->Depth && (Side == 1 || Side == 3))) && Um >= -1.0 + Wo * O->X && Um < -1.0 + Wo * (O->X + 1) && Vm >= -1.0 + Wo * O->Y && Vm < -1.0 + Wo * (O->Y + 1)) { Other = O; }
+			}
+			if (!Other) { continue; }
+			FSeam S{ N, Other, Side, 0.0, 0.0, 0.0, FVector::ZeroVector };
+			for (int32 i = 0; i <= St; ++i)
+			{
+				const int32 a = Side == 0 ? 0 : Side == 1 ? St : i, b = Side == 2 ? 0 : Side == 3 ? St : i;
+				const double U = -1.0 + Wd * (N->X + (double)a / St), V = -1.0 + Wd * (N->Y + (double)b / St);
+				const double D = N->Heights[b * (St + 1) + a] - GridHeightAt(Other->Heights, Other->HeightSteps, Other->Depth, Other->X, Other->Y, U, V);
+				S.Mean += D / (St + 1);
+				if (FMath::Abs(D) > FMath::Abs(S.Most) || i == 0) { S.Most = D; S.At = CubeDir(N->Face, U, V); }
+				S.Over += FMath::Abs(D) > 30.0 ? 1.0 / (St + 1) : 0.0;
+			}
+			Seams.Add(S);
+		}
+	}
+	Seams.Sort([](const FSeam& A, const FSeam& B) { return A.Over != B.Over ? A.Over > B.Over : FMath::Abs(A.Most) > FMath::Abs(B.Most); });
+	UE_LOG(LogTemp, Log, TEXT("Terrain seams: %d chunks drawn within %.0f m, %d edges they share"), Drawn.Num(), RadiusCm / 100.0, Seams.Num());
+	for (int32 q = 0; q < FMath::Min(Seams.Num(), 12); ++q)
+	{
+		const FSeam& S = Seams[q];
+		FString Why;
+		SlonkLand::FWaitForDetailTiles Wait;
+		for (const FNode* N : { S.Fine, S.Coarse })
+		{
+			const double Wl = 2.0 * N->BuiltEdgeCm / N->HeightSteps;
+			const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(Params, S.At, Wl), B = SlonkTerrain::Sample(Params, S.At, Wl);
+			Why += FString::Printf(TEXT(" [level %d, cells %.2f m: structure %.2f m, refined %.2f m, slope %.2f, rock %.2f, laid %.2f, shore %.2f m%s]"), N->Depth, Wl / 200.0, A.HeightCm / 100.0, B.HeightCm / 100.0, B.Slope, B.Rock, B.Laid, B.ShoreCm / 100.0, B.bWater ? TEXT(", water") : TEXT(""));
+		}
+		UE_LOG(LogTemp, Log, TEXT("Terrain seam %d: %.0f m off, level %d against %d, side %d, the finer higher by %.0f cm on the mean and %.0f cm at the most, over 30 cm along %.0f%% of it; there:%s"),
+			q, FVector::Dist(S.At * R, Dir * R) / 100.0, S.Fine->Depth, S.Coarse->Depth, S.Side, S.Mean, S.Most, 100.0 * S.Over, *Why);
+	}
+}
+
 void UPlanetTerrainComponent::LogSampleCost(const FVector& DirIn, int32 Depth) const
 {
 	if (!bConfigured) { return; }

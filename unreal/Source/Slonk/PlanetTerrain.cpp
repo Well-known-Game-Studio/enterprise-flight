@@ -428,6 +428,30 @@ namespace
 		}
 		return Best;
 	}
+	/** How high the boulders of a field stand at P, 0..1: round-topped, on NearestCrater()'s feature points, the tallest there
+	 *  where some overlap. Gate, how many of them there are, changes along the ground: each grows out of it as the gate
+	 *  passes its own, and is not there whole or not at all, or one that lay across the line was cut through, with a sheer
+	 *  side as tall as itself. */
+	double Boulders(const FVector& P, double Gate)
+	{
+		double Best = 0.0;
+		const int64 IX = (int64)FMath::Floor(P.X), IY = (int64)FMath::Floor(P.Y), IZ = (int64)FMath::Floor(P.Z);
+		for (int64 dz = -1; dz <= 1; ++dz)
+		for (int64 dy = -1; dy <= 1; ++dy)
+		for (int64 dx = -1; dx <= 1; ++dx)
+		{
+			const int64 CX = IX + dx, CY = IY + dy, CZ = IZ + dz;
+			const uint32 H = Hash3(CX * 3 + 1, CY * 7 + 2, CZ * 11 + 3);
+			const double Own = ((H >> 24) & 255) / 255.0;
+			if (Own >= Gate) { continue; }
+			const FVector Centre((double)CX + ((H & 255) / 255.0), (double)CY + (((H >> 8) & 255) / 255.0), (double)CZ + (((H >> 16) & 255) / 255.0));
+			const double R = 0.18 + 0.27 * (Hash3(CX, CY + 5, CZ) & 255) / 255.0, R2 = (P - Centre).SizeSquared() / (R * R);
+			if (R2 >= 1.0) { continue; }
+			const double Depth = 0.6 + 0.4 * ((Hash3(CX + 9, CY, CZ) & 255) / 255.0);
+			Best = FMath::Max(Best, FMath::Pow(1.0 - R2, 0.6) * Depth * SmoothStep(0.0, 0.02, Gate - Own));
+		}
+		return Best;
+	}
 	/** The cell of a jittered lattice P lies in, by its nearest feature point (one a cell): the cell's hash, how
 	 *  much nearer P is to that point than to the next nearest (0 on the wall between two cells), and, if asked for,
 	 *  P's place from that point in cells. */
@@ -534,6 +558,7 @@ namespace SlonkTerrain
 {
 	FGullyTune GGullyTune;
 	FMountainTune GMountainTune;
+	FLedgeTune GLedgeTune;
 	/** The mountains' settings this thread's samples read in place of GMountainTune's (FMountainTuneHere): none. */
 	static thread_local const FMountainTune* GMountainTuneHere = nullptr;
 	FMountainTuneHere::FMountainTuneHere(const FMountainTune& Tune) : Was(GMountainTuneHere), Mine(Tune) { GMountainTuneHere = &Mine; }
@@ -1695,9 +1720,93 @@ namespace SlonkTerrain
 		const double R = P.RadiusCm;
 		// Lattice coordinate with 200 m cells; the seed keeps it off the structure's lattices.
 		const FVector Q = Dir * (R / RefineStartCm) + P.Seed * 7.3;
+		// ---- ledges: a range's steep ground in beds (FLedgeTune). Each rises over its ledge, gently and the steeper the nearer it is to
+		// the foot of the next, where what has fallen lies, then up that one's cliff; on the mean where the slope was, so the ground
+		// does not move as a chunk splits into ones fine enough to show them. On rock alone, sooner on the ribs than in the hollows,
+		// in some stretches and not in others; not on a canyon's walls, which have their own beds, nor in badlands, nor where the
+		// ground is a cliff already (Mars's walls, at seventy degrees). ----
+		double LedgeAdd = 0.0, LedgeFace = 0.0, LedgeHeap = 0.0;
+		{
+			const FLedgeTune& Tn = GLedgeTune;
+			const double Outcrop = Tn.Amount <= 0.0 ? 0.0 : SmoothStep(0.24, 0.5, Slope - 0.1 * (double)S.Lie) * (1.0 - SmoothStep(1.2, 2.4, Slope)) * SmoothStep(0.25, 0.6, (double)S.Rock) * SmoothStep(0.1, 0.45, (double)P.Strata)
+				* (1.0 - SmoothStep(0.0, 0.1, (double)S.Wall)) * (1.0 - SmoothStep(0.0, 0.1, (double)S.Badland)) * (1.0 - SmoothStep(0.0, 0.1, (double)S.Geo)) * (1.0 - (double)S.Laid);
+			if (Outcrop > 1.0e-4)
+			{
+				// (How much of a set a mesh of this fineness shows: all of it where its shortest wavelength is an eighth of a bed's
+				// thickness, so the finest levels agree where they meet, and from there less by as much as the cells grow, to none: what
+				// the ground moves by as a chunk splits, and stands apart by from a coarser one beside it, goes with the cells, a few
+				// pixels at every level. The crags sooner gone than the rest, so chunks of five kilometres, whose slope is their own
+				// cells', have none to change by.)
+				const auto Shows = [MinWavelengthCm](double Cm, double Gone) { return 1.0 - FMath::Clamp((MinWavelengthCm - 0.125 * Cm) / ((Gone - 0.125) * Cm), 0.0, 1.0); };
+				const double CragShows = Shows(Tn.CragCm, 1.4), BigShows = Shows(Tn.BedCm, 1.8), FineShows = Shows(Tn.FineCm, 1.8);
+				if (CragShows > 0.0)
+				{
+					// (The beds dip across the hillside, by a tenth to a third, and wave over kilometres; and their edges run in and out over
+					// tens of metres, as they break along joints. Level, they drew the hill's contours round it, like rice terraces.)
+					const double Dip = FbmN(Q * 0.13 + FVector(8.8, 3.1, 0.7), 2, 2.0, 0.5) * 16000.0 + FbmN(Q * 0.45 + FVector(5.7, 7.2, 1.6), 2, 2.0, 0.5) * 6000.0;
+					const double Joints = FbmN(Q * 1.7 + FVector(2.4, 6.6, 9.9), 3, 2.0, 0.55) * 900.0 + FbmN(Q * 9.0 + FVector(4.1, 0.3, 5.2), 3, 2.0, 0.6) * 220.0;
+					const double Where = SmoothStep(-0.25, 0.2, FbmN(Q * 0.8 + FVector(1.9, 9.3, 3.5), 3, 2.0, 0.5));
+					const double At = S.HeightCm + Dip + Joints;
+					double SlopeBy = 1.0, Whole = 0.0, WholeFace = 0.0;
+					// (Lasts: how far a bed runs on before it gives out, in the lattice's cells. Show: how much of the set this mesh shows.
+					// Whole and WholeFace are the ledges as they stand on the finest mesh: where the next set's beds lie and how much of
+					// them there is go by those, whatever this mesh shows, or they slid along the hillside from one level to the next.)
+					auto Bed = [&](double Cm, double Salt, double Share, double Show, double Lasts)
+					{
+						const double Z0 = (At + Whole) / Cm, Z = Z0 + 0.25 * FMath::Sin(2.1 * Z0 + Salt), Thick = Cm / (1.0 + 0.525 * FMath::Cos(2.1 * Z0 + Salt));
+						const double No = FMath::FloorToDouble(Z), Fr = Z - No;
+						// (Hard ones and soft; and each hard here and soft there along its own length, so it stands out for some tens of
+						// metres and is buried again.)
+						const double Hs = FMath::Sin(No * 12.9898 + Salt) * 43758.5453, Hard = 0.2 + 0.8 * SmoothStep(0.15, 0.55, Hs - FMath::FloorToDouble(Hs));
+						const double Runs = SmoothStep(-0.12, 0.08, FbmN(Q * Lasts + FVector(No * 7.13 + Salt, No * 3.71, 2.2), 2, 2.0, 0.5));
+						const double Stands = Share * Hard * Runs;
+						// Over its ledge, which steepens to the cliff's foot where what has fallen lies, and up its cliff, three quarters of
+						// the way along it: how high above the plain hillside, for a cliff that takes Riser of the way, and how far up the
+						// cliff (U). The cliff's middle is the same however wide it is: widened from its top down, for a coarser mesh, it
+						// slid by metres from one level to the next. And the shape is nothing at the bed's foot and at its top, so it meets
+						// the beds under and over it however much less they stand out. What puts the ground back on the mean where it was is
+						// therefore the hillside's, by how much a bed stands out on the whole (FLedgeTune::Stands), and not the bed's own:
+						// that changed from one to the next, and where two met the ground jumped, by metres, in a wall one cell wide with a
+						// saw's teeth.
+						constexpr double Middle = 0.75, Heap = 0.8, From = 0.1;
+						const double Fo = FMath::Sin(UE_DOUBLE_TWO_PI * From);
+						const double Mean = 0.5 - Tn.Ledge * (0.5 - Heap * Fo / UE_DOUBLE_TWO_PI) - (1.0 - Tn.Ledge) * (1.0 - Middle);
+						const double Along = Fr - Heap * (FMath::Sin(UE_DOUBLE_TWO_PI * (Fr - From)) + Fo) / UE_DOUBLE_TWO_PI;
+						const auto Shape = [&](double Riser, double& U)
+						{
+							U = FMath::Clamp((Fr - Middle) / Riser + 0.5, 0.0, 1.0);
+							return (Tn.Ledge * Along + (1.0 - Tn.Ledge) * SmoothStep(0.0, 1.0, U) - Fr) * Thick * Stands + Mean * Cm * Share * Tn.Stands;
+						};
+						const auto Face = [](double U) { return SmoothStep(0.05, 0.3, U) * (1.0 - SmoothStep(0.85, 1.0, U)); };
+						double U;
+						if (Show > 0.0)
+						{
+							// (Its cliff no narrower than some three of the mesh's cells, or its lip came out as a saw's teeth.)
+							const double Riser = FMath::Clamp(1.5 * MinWavelengthCm * FMath::Max(Slope, 0.2) / Thick, Tn.Riser, 0.5), L = Stands * Show;
+							LedgeAdd += Shape(Riser, U) * Show;
+							// (How much steeper than the hillside its cliff is; the ledge under it, gentler, counts as the hillside: what
+							// reads the slope changes the height too, and a cliff's foot is where it would have changed at once.)
+							SlopeBy *= 1.0 + L * FMath::Max((1.0 - Tn.Ledge) * 6.0 * U * (1.0 - U) / Riser - 1.0, 0.0);
+							LedgeFace = FMath::Max(LedgeFace, L * Face(U));
+							LedgeHeap = FMath::Max(LedgeHeap, L * SmoothStep(0.2, Middle - 0.5 * Riser, Fr) * (1.0 - SmoothStep(0.0, 0.1, U)));
+						}
+						Whole += Shape(Tn.Riser, U);
+						WholeFace = FMath::Max(WholeFace, Stands * Face(U));
+					};
+					// (The crags, where the ground is steepest and on the ribs: cliffs of thirty metres and more, seen from kilometres off.)
+					const double Crags = Tn.Amount * SmoothStep(0.34, 0.6, Slope - 0.16 * (double)S.Lie) * Outcrop;
+					if (Crags > 0.0) { Bed(Tn.CragCm, P.Seed.Z + 0.6, Crags, CragShows, 0.4); }
+					if (BigShows > 0.0) { Bed(Tn.BedCm, P.Seed.X, Tn.Amount * Outcrop * FMath::Max(Where, WholeFace), BigShows, 1.6); }
+					// (The finer ones on what stands out of the greater, and hardly between.)
+					if (FineShows > 0.0) { Bed(Tn.FineCm, P.Seed.Y + 1.7, 0.75 * Tn.Amount * Outcrop * FMath::Max(WholeFace, 0.15 * Where), FineShows, 6.0); }
+					// (As steep as it stands there for what reads the slope, and never gentler than the hillside is.)
+					S.Slope = (float)FMath::Clamp(Slope * SlopeBy, 0.0, 4.0);
+				}
+			}
+		}
 		// Three regimes of the coarse slope: cliff (over about 40 degrees), the slopes under it, the flats.
-		const double Cliff = SmoothStep(0.7, 1.3, Slope);
-		const double Talus = SmoothStep(0.18, 0.5, Slope) * (1.0 - Cliff);
+		const double Cliff = FMath::Max(SmoothStep(0.7, 1.3, Slope), LedgeFace * SmoothStep(0.7, 1.3, (double)S.Slope));
+		const double Talus = FMath::Max(SmoothStep(0.18, 0.5, Slope), LedgeHeap) * (1.0 - Cliff);
 		const double Flat = 1.0 - SmoothStep(0.12, 0.4, Slope);
 		// Mountain and crater rock is rock on gentler ground too.
 		const double Rocky = FMath::Max(Cliff, SmoothStep(0.45, 0.9, (double)S.Rock) * SmoothStep(0.3, 0.7, Slope));
@@ -1709,7 +1818,8 @@ namespace SlonkTerrain
 		{
 			const int32 Oct = OctavesFor(RefineStartCm / 4.0, MinWavelengthCm, 12, 2.0);
 			const double Rk = Ridged(Q * 4.0 + FVector(3.7, 1.1, 9.2), Oct, 2.0, 0.62, 0.8) - 0.45;
-			Add += Rk * 450.0 * Rocky;
+			// (On a ledge's cliff less: its own height is no more than that.)
+			Add += Rk * 450.0 * Rocky * (1.0 - 0.65 * LedgeFace);
 		}
 		// Talus and colluvium: smooth lumps from 60 m down, with boulders where the cell can show them.
 		if (Talus > 0.002)
@@ -1718,18 +1828,13 @@ namespace SlonkTerrain
 			Add += FbmN(Q * 3.3 + FVector(0.0, 5.5, 2.2), Oct, 2.0, 0.5) * 320.0 * Talus * Air;
 			if (MinWavelengthCm > 0.0 && MinWavelengthCm < 800.0)
 			{
-				// Boulders: the crater field's feature points with an upturned profile, in two sizes, and only in
+				// Boulders (Boulders()): the crater field's feature points with an upturned profile, in two sizes, and only in
 				// the patches a slow noise picks out so they lie in fans and trains rather than evenly.
 				const double Field = SmoothStep(-0.05, 0.35, FbmN(Q * 2.0 + FVector(1.0, 9.0, 4.0), 2, 2.0, 0.5)) * Talus;
 				if (Field > 0.01)
 				{
-					const FCraterHit Big = NearestCrater(Dir * (R / 2200.0) + P.Seed * 3.1, 0.12 * Field);
-					if (Big.Dist < Big.Radius) { const double r = Big.Dist / Big.Radius; Add += FMath::Pow(FMath::Max(1.0 - r * r, 0.0), 0.6) * Big.Depth * 450.0 * Field; }
-					if (MinWavelengthCm < 300.0)
-					{
-						const FCraterHit Small = NearestCrater(Dir * (R / 600.0) + P.Seed * 5.7, 0.3 * Field);
-						if (Small.Dist < Small.Radius) { const double r = Small.Dist / Small.Radius; Add += FMath::Pow(FMath::Max(1.0 - r * r, 0.0), 0.6) * Small.Depth * 140.0 * Field; }
-					}
+					Add += Boulders(Dir * (R / 2200.0) + P.Seed * 3.1, 0.12 * Field) * 450.0 * Field;
+					if (MinWavelengthCm < 300.0) { Add += Boulders(Dir * (R / 600.0) + P.Seed * 5.7, 0.3 * Field) * 140.0 * Field; }
 				}
 			}
 		}
@@ -1868,6 +1973,7 @@ namespace SlonkTerrain
 			default: break;
 			}
 		}
+		Add += LedgeAdd;
 		// Keep the coast where it is: the refinement fades out over the first few metres above the sea, or above a lake or a
 		// river beside it (ShoreCm), so no dry hollow sinks under the water's level at its edge.
 		if (!P.bAirless) { Add *= SmoothStep(0.0, 600.0, S.HeightCm - S.ShoreCm); }

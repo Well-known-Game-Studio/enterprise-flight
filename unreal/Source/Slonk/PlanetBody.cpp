@@ -73,6 +73,8 @@ static TAutoConsoleVariable<int32> CVarLandErosion(TEXT("slonk.Land.Erosion"), 1
 	TEXT("Wear each world's land with its water and ice when the player comes near it (1, the default), or leave the land as the field alone makes it (0)"));
 // Whether the land between the main valleys is shaped by its water (LandShape.h), or as it was: the ranges' ridges and
 // gullies and the plains' small valleys (for comparing; a world's terrain is made again where it changes).
+static TAutoConsoleVariable<float> CVarTerrainLedges(TEXT("slonk.Terrain.Ledges"), 1.f,
+	TEXT("How much a range's steep ground stands in ledges and small cliffs close to (SlonkTerrain::FLedgeTune), 0 none. For chunks built from then on"));
 static TAutoConsoleVariable<int32> CVarLandShaped(TEXT("slonk.Land.Shaped"), 1,
 	TEXT("The land between a world's main valleys shaped by its water (1, the default), or its ranges' ridges and gullies and its small valleys as before (0)"));
 static TAutoConsoleVariable<int32> CVarLandDetail(TEXT("slonk.Land.Detail"), 1,
@@ -4099,6 +4101,7 @@ FPlanetTerrainParams APlanetBody::MakeTerrainParams() const
 	// relief, not half). A moon keeps its style's fraction, tuned for its craters.
 	P.ReliefCm = ResolvedArchetype == EPlanetArchetype::Moon ? FMath::Max(ReliefFraction * R, 1.0) : SlonkTerrain::ReliefForRadius(ReliefFraction, R);
 	P.OceanDepthCm = SlonkTerrain::ReliefForRadius(0.0008, R);
+	SlonkTerrain::GLedgeTune.Amount = FMath::Clamp((double)CVarTerrainLedges.GetValueOnGameThread(), 0.0, 1.0);
 	P.SeaLevel = S.SeaLevel;
 	P.ContinentScale = S.NoiseScale;
 	P.Craters = S.CraterStrength;

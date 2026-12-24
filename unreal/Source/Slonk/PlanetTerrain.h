@@ -323,6 +323,24 @@ namespace SlonkTerrain
 	SLONK_API extern FGullyTune GGullyTune;
 	/** The mountains' settings in force (FMountainTune). */
 	SLONK_API extern FMountainTune GMountainTune;
+	/** The ledges of a range's steep ground (Refine): its rock in beds, the hard ones standing as small cliffs, what falls off
+	 *  them heaped on the ledge at their feet. The land shaped by its water stands nowhere steeper than 40 degrees
+	 *  (FLandShapeTune::SlopeMax), under where bare rock began, and without them a mountain close to was a smooth dune. */
+	struct FLedgeTune
+	{
+		/** How much of them there is, 0 none. */
+		double Amount = 1.0;
+		/** How thick a bed is on the mean, cm: of the crags, on the steepest ribs alone; of the ledges; and of the finer set on both. */
+		double CragCm = 4500.0;
+		double BedCm = 1500.0;
+		double FineCm = 260.0;
+		/** How much of the way up a bed its cliff takes, and how much of its height the ledge under it does. */
+		double Riser = 0.15;
+		double Ledge = 0.2;
+		/** How much of a bed's own shape stands out on the mean, over hard ones and soft (Refine): what puts the ground back. */
+		double Stands = 0.64;
+	};
+	SLONK_API extern FLedgeTune GLedgeTune;
 	/** While one stands, the samples on this thread read these mountains' settings in place of GMountainTune's: a check
 	 *  comparing the land with them and without them, which must not change the land other threads draw meanwhile (the
 	 *  labs' worlds, and their checks aside, run together). */
