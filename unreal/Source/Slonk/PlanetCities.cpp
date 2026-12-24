@@ -352,9 +352,10 @@ namespace
 	 * Its corners and the middles of its sides are read, and points between them under a lot of 15 m and more, and it does not
 	 * stand where any lies further under its middle, or over it, than on the steepest hillside it is built on: across a cliff, or
 	 * buried under one. Anywhere else the slope is the ground's, and says how far down its corners are (PlaceOnGround).
-	 * (Hill: the hillside at its middle. Nine lots in ten on rock lie where that is too gentle for ledges, which its corners alone
-	 * show; and the slope the rest are read by is had from the points themselves. Each point sampled whole, five times the work, for
-	 * every lot on rock, a city by the ranges took twelve times as long to lay out, and stood there up to 50 s after one came.)
+	 * (Hill: the hillside at its middle. Where that is too gentle for ledges under the whole of the lot, which its corners alone show,
+	 * no more is read: a third of the lots on rock on land shaped by its water, four in five on land that is not. And the slope the
+	 * rest are read by is had from the points themselves. Each point sampled whole, four times the work, for every lot on rock, a city
+	 * by the ranges took twelve times as long to lay out, and stood there up to 50 s after one came.)
 	 */
 	bool StandsOn(const FPlanetTerrainParams& P, const FVector& Dir, const FVector& Facing, const FPlanetTerrainSample& S, const SlonkTerrain::FHillside& Hill, double W, double D, double& OutLowCm)
 	{
@@ -388,8 +389,10 @@ namespace
 				OutLowCm = FMath::Min(OutLowCm, S.HeightCm + Rise);
 			}
 		}
-		// (Ledges begin at 0.24, and on a rib at 0.14, hardly any there. Of 330,000 lots on rock, every one that would not do, 692,
-		// was steeper than 0.24 by this. A badland's gullies, and a strange world's columns, stand on level ground too.)
+		// (Ledges begin at 0.24, and on a rib at 0.14, hardly any there. Of 330,000 lots on rock on two worlds without rivers every one
+		// that would not do, 692, was steeper than 0.24 by this; and of 31,000 passed over here on two shaped by theirs, all would do,
+		// their lowest ground 33 cm at the most under where the building's foot is put, before its sink (60 cm for a hut, a metre and more for a house). A
+		// badland's gullies, and a strange world's columns, stand on level ground too.)
 		if (Hill.Slope.Size() + 4.0 * Bend < 0.18 && S.Badland <= 0.f && S.Geo <= 0.f) { return true; }
 		for (int32 j = 0; j < Num; ++j)
 		{

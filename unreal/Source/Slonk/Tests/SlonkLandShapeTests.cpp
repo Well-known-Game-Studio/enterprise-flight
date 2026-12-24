@@ -896,7 +896,7 @@ bool FSlonkLandLedgesByWaterTest::RunTest(const FString& Parameters)
 		AddInfo(FString::Printf(TEXT("within 200 m of %d rivers: %d places 5 to 24 m under their level, %d of them the ledges may lower; %d over 45 m under, %d of them they may"), Rivers.Num(), Hollow.load(), Taken.load(), Far.load(), Freed.load()));
 		// (Another river's level, or a fall's, counts at the rest: some 12 in 100 of the first and 8 of the second.)
 		TestTrue(TEXT("ground a little under a river's level is taken no deeper by the ledges"), Hollow >= 2000 && 5 * Taken < Hollow);
-		TestTrue(TEXT("a stream high over a gorge leaves its walls their ledges"), Far >= 100 && 5 * Freed > 4 * Far);
+		TestTrue(TEXT("a stream high over a gorge does not hold the ledges off its walls"), Far >= 100 && 5 * Freed > 4 * Far);
 	}
 	for (int32 Kind = 0; Kind < 2; ++Kind)
 	{

@@ -3807,13 +3807,15 @@ void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
 		SlonkCities::EnumerateTowns(P, Who, Centre, Reach, Towns);
 		Res->TownCount = Towns.Num();
 		// (Laid out side by side, some at a time, and taken in their order up to the most there may be: one after another a
-		// country of cities was some seconds coming.)
-		constexpr int32 AtOnce = 16;
+		// country of cities was some seconds coming. A quarter of the task workers: the terrain's builds have half of them
+		// (UPlanetTerrainComponent::BuildSlots), and the rest are the frame's.)
+		const int32 AtOnce = FMath::Clamp(FTaskGraphInterface::Get().GetNumWorkerThreads() / 4, 1, 8);
 		int32 Built = 0;
 		for (int32 i0 = 0; i0 < Towns.Num() && Built <= 100000; i0 += AtOnce)
 		{
 			const int32 Num = FMath::Min(AtOnce, Towns.Num() - i0);
-			TArray<TArray<FTransform>> Laid[AtOnce];
+			TArray<TArray<TArray<FTransform>>> Laid;
+			Laid.SetNum(Num);
 			ParallelFor(TEXT("Towns"), Num, 1, [&](int32 i)
 			{
 				Laid[i].SetNum((int32)EBuildingKind::Count);
