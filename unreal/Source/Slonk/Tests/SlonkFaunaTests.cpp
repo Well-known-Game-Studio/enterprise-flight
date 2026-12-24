@@ -828,7 +828,8 @@ bool FSlonkFaunaHabitatFliersTest::RunTest(const FString& Parameters)
 	// between those points (up to 235 m on the outer ring): where they read none by a cliff's flock, it is looked for
 	// again at points 25 m apart over the same 450 m, and found there only where it lies at three or more of those points
 	// joined as neighbours, its steepness the most of such patches'. A patch can be as small as about 25 m across; that
-	// asks more than the placement, which takes a flock as by a cliff on one steep point of its 13 (FlierHabitatAt), and
+	// asks more than the placement, which takes a flock as by a cliff on one steep point of its 13 with two of the eight 25 m
+	// about it steep as well (FlierHabitatAt), and
 	// no rule on this grid tells a wall 40 m long from steep ground 25 m across (a closer look asking a run of 40 m
 	// through a point found such a wall at under one placement in a hundred). Steep ground too small to hold three of
 	// those points is not found: the check then fails, never passes, for it. Most cliffs' steep ground is found by the 49
@@ -983,10 +984,17 @@ bool FSlonkFaunaPeriodsDivideTest::RunTest(const FString& Parameters)
 		Slow += G.SpeedCmS > 600.0 && G.SpeedCmS < 2400.0 ? 0 : 1;
 		MaxExtent = FMath::Max(MaxExtent, G.ExtentCm());
 		Wide += G.ExtentCm() + D.FadeCm < D.ReachCm ? 0 : 1;
-		for (int32 k = 0; k < 24; ++k)
+		// (Every ten metres or so of its way: a crag's lip on steep rock stands over the ground its path was laid by, and is
+		// not much wider.)
+		TArray<double> Clears;
+		Clears.SetNum(400);
+		ParallelFor(Clears.Num(), [&](int32 k)
 		{
-			const FVector P = SlonkFauna::PathAt(G, R, G.PeriodSec * k / 24.0).PosCm;
-			const double Clear = P.Size() - R - FMath::Max(SlonkTerrain::SurfaceHeightCm(W.P, P.GetSafeNormal()), 0.0);
+			const FVector P = SlonkFauna::PathAt(G, R, G.PeriodSec * k / Clears.Num()).PosCm;
+			Clears[k] = P.Size() - R - FMath::Max(SlonkTerrain::SurfaceHeightCm(W.P, P.GetSafeNormal()), 0.0);
+		});
+		for (const double Clear : Clears)
+		{
 			MinClearance = FMath::Min(MinClearance, Clear);
 			Under += Clear > 0.0 ? 0 : 1;
 		}

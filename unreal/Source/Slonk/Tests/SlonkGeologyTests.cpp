@@ -345,7 +345,10 @@ bool FSlonkGeologyFarLevelsTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("%s: the ground a flier reads clears every one of them"), Name), Checked > 10000 && Through == 0);
 		// A chunk on that ground hangs its skirt as far as the geology can stand over a neighbour at another level
 		// (a spire or a prism its border cuts through has a back to it), where the same chunk without it hangs a few
-		// metres.
+		// metres. (Without the crags and ledges the plain ground has here, whose own skirts hang 30 m.)
+		SlonkTerrain::FLedgeTune NoLedges;
+		NoLedges.Amount = 0.0;
+		const SlonkTerrain::FLedgeTuneHere Here(NoLedges);
 		int32 Face; int64 X, Y;
 		const int32 Depth = FMath::CeilToInt32(FMath::Log2(P.RadiusCm * UE_DOUBLE_HALF_PI / 31000.0));
 		if (TestTrue(FString::Printf(TEXT("%s: a chunk on the marked ground"), Name), UPlanetTerrainComponent::ChunkAt(Places[0], Depth, Face, X, Y)))

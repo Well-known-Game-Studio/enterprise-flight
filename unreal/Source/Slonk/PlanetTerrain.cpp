@@ -699,9 +699,9 @@ namespace SlonkTerrain
 		for (int32 n = 1; n < Num; ++n) { if (Weights[n] > Weights[Heaviest]) { Heaviest = n; } }
 		Out = *Samples[Heaviest];
 		double H = 0.0, G = 0.0, Wc = 0.0, Sh = 0.0, Rs = 0.0;
-		double F[24] = {};
-		float Lo[24], Hi[24];
-		for (int32 f = 0; f < 24; ++f) { Lo[f] = TNumericLimits<float>::Max(); Hi[f] = TNumericLimits<float>::Lowest(); }
+		double F[25] = {};
+		float Lo[25], Hi[25];
+		for (int32 f = 0; f < 25; ++f) { Lo[f] = TNumericLimits<float>::Max(); Hi[f] = TNumericLimits<float>::Lowest(); }
 		float RsLo = TNumericLimits<float>::Max(), RsHi = TNumericLimits<float>::Lowest();
 		FVector Ms = FVector::ZeroVector;
 		for (int32 n = 0; n < Num; ++n)
@@ -709,9 +709,9 @@ namespace SlonkTerrain
 			const FPlanetTerrainSample& S = *Samples[n];
 			const double Wt = Weights[n];
 			H += Wt * S.HeightCm; G += Wt * S.GroundCm; Wc += Wt * S.WaterCm; Sh += Wt * S.ShoreCm;
-			const float V[24] = { S.River, S.Rock, S.Wet, S.Canyon, S.Wall, S.Laid, S.CutCm, S.Table, S.Ice, S.Crater, S.Linea, S.Slope, S.Stratum, S.Badland,
-				S.Geo, S.Held, S.Salt, S.Bank, S.Marsh, S.Sheltered, S.Brackish, S.Mountain, S.Lie, S.ShoreW };
-			for (int32 f = 0; f < 24; ++f) { F[f] += Wt * V[f]; Lo[f] = FMath::Min(Lo[f], V[f]); Hi[f] = FMath::Max(Hi[f], V[f]); }
+			const float V[25] = { S.River, S.Rock, S.Wet, S.Canyon, S.Wall, S.Laid, S.CutCm, S.Table, S.Ice, S.Crater, S.Linea, S.Slope, S.Stratum, S.Badland,
+				S.Geo, S.Held, S.Salt, S.Bank, S.Marsh, S.Sheltered, S.Brackish, S.Mountain, S.Lie, S.ShoreW, S.LowerCm };
+			for (int32 f = 0; f < 25; ++f) { F[f] += Wt * V[f]; Lo[f] = FMath::Min(Lo[f], V[f]); Hi[f] = FMath::Max(Hi[f], V[f]); }
 			Rs += Wt * S.RiverS; RsLo = FMath::Min(RsLo, S.RiverS); RsHi = FMath::Max(RsHi, S.RiverS);
 			Ms += Wt * FVector(S.MountainSlope);
 		}
@@ -719,9 +719,9 @@ namespace SlonkTerrain
 		// (The fields, unlike the heights, kept within what the points about them have: the curve's outer weights are below
 		// nought, and a mask laid between one point that has it and three that have none would fall under 0, or past 1 the
 		// other way.)
-		float* const Dst[24] = { &Out.River, &Out.Rock, &Out.Wet, &Out.Canyon, &Out.Wall, &Out.Laid, &Out.CutCm, &Out.Table, &Out.Ice, &Out.Crater, &Out.Linea,
-			&Out.Slope, &Out.Stratum, &Out.Badland, &Out.Geo, &Out.Held, &Out.Salt, &Out.Bank, &Out.Marsh, &Out.Sheltered, &Out.Brackish, &Out.Mountain, &Out.Lie, &Out.ShoreW };
-		for (int32 f = 0; f < 24; ++f) { *Dst[f] = FMath::Clamp((float)F[f], Lo[f], Hi[f]); }
+		float* const Dst[25] = { &Out.River, &Out.Rock, &Out.Wet, &Out.Canyon, &Out.Wall, &Out.Laid, &Out.CutCm, &Out.Table, &Out.Ice, &Out.Crater, &Out.Linea,
+			&Out.Slope, &Out.Stratum, &Out.Badland, &Out.Geo, &Out.Held, &Out.Salt, &Out.Bank, &Out.Marsh, &Out.Sheltered, &Out.Brackish, &Out.Mountain, &Out.Lie, &Out.ShoreW, &Out.LowerCm };
+		for (int32 f = 0; f < 25; ++f) { *Dst[f] = FMath::Clamp((float)F[f], Lo[f], Hi[f]); }
 		// (How far across the nearest river laid between too, which the material reads between the vertices: where every point
 		// has one near (the same one: the caller lays only points whose stems agree), all on the same side of it, and kept
 		// within theirs. Else the heaviest point's: laid across its channel, the river would be drawn where none is.)
@@ -1516,7 +1516,11 @@ namespace SlonkTerrain
 			Out.WaterCm = LandWater.LevelCm;
 			Out.River = FMath::Max(Out.River, LandWater.River);
 		}
-		else if (!Out.bWater) { Out.ShoreCm = LandWater.ShoreCm; Out.ShoreW = FMath::Clamp(LandWater.ShoreW, 0.f, 1.f); }
+		else if (!Out.bWater)
+		{
+			Out.ShoreCm = LandWater.ShoreCm; Out.ShoreW = FMath::Clamp(LandWater.ShoreW, 0.f, 1.f);
+			Out.LowerCm = (float)LandWater.LowerCm;
+		}
 		Out.Table = (float)FMath::Clamp(Tableland, 0.0, 1.0);
 		if (bGroundOnly) { return Out; }
 		Out.RiverS = LandWater.RiverS;
@@ -1978,10 +1982,12 @@ namespace SlonkTerrain
 		}
 		// (The ledges stand and lie tens of metres off the hillside, where the rest is some metres: by the water, and by the sea, they
 		// lower it by no more than half its height over the water, as the gullies and small valleys do, or a lake with steep
-		// shores had dry hollows beside it far under its level. Eased out with how much the water is beside it (ShoreW).)
+		// shores had dry hollows beside it far under its level. Eased out with how much the water is beside it (ShoreW), and by a
+		// river further out than that, by its own level (LowerCm): its floodplain gives out within tens of metres in a gorge, and
+		// the foot of the wall past it was taken up to 21 m under the river.)
 		if (LedgeAdd < 0.0 && !P.bAirless)
 		{
-			LedgeAdd = FMath::Max(LedgeAdd, -0.5 * FMath::Max(S.HeightCm, 0.0));
+			LedgeAdd = FMath::Max(LedgeAdd, -FMath::Min(0.5 * FMath::Max(S.HeightCm, 0.0), (double)S.LowerCm));
 			if (S.ShoreCm > 0.0) { LedgeAdd = FMath::Lerp(LedgeAdd, FMath::Max(LedgeAdd, -0.5 * FMath::Max(S.HeightCm - S.ShoreCm, 0.0)), SmoothStep(0.0, 0.3, (double)S.ShoreW)); }
 		}
 		Add += LedgeAdd;
@@ -2049,10 +2055,10 @@ namespace SlonkTerrain
 	double LedgeReliefCm(const FPlanetTerrainParams& P, const FPlanetTerrainSample& S)
 	{
 		// (By the slope as Refine leaves it, never gentler than the hillside's: every place that has any, and some that have none.
-		// 999 edges in 1,000 stand 18.6 m apart or less at the level where they stand furthest, cells of 4.8 m.)
+		// Of 960 edges on steep rock between chunks a level apart, 2 stood over 20 m apart, 20.6 m at the most.)
 		const FLedgeTune& Tn = GLedgeTuneHere ? *GLedgeTuneHere : GLedgeTune;
 		if (Tn.Amount <= 0.0 || S.bWater) { return 0.0; }
-		return 2000.0 * Tn.Amount * SmoothStep(0.1, 0.3, (double)S.Slope) * SmoothStep(0.25, 0.4, (double)S.Rock) * SmoothStep(0.2, 0.3, (double)P.Strata);
+		return 3000.0 * Tn.Amount * SmoothStep(0.1, 0.3, (double)S.Slope) * SmoothStep(0.25, 0.4, (double)S.Rock) * SmoothStep(0.2, 0.3, (double)P.Strata);
 	}
 
 	double MariaAt(const FPlanetTerrainParams& P, const FVector& Dir)

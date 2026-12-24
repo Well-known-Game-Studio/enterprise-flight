@@ -4452,7 +4452,7 @@ bool FSlonkLandWaterSkipTest::RunTest(const FString& Parameters)
 	{
 		const FLandWater& A = Pairs[i].A; const FLandWater& B = Pairs[i].B;
 		const bool bSame = A.GroundCm == B.GroundCm && A.bWater == B.bWater && A.LevelCm == B.LevelCm && A.River == B.River && A.Banks == B.Banks && A.Lake == B.Lake
-			&& A.Fan == B.Fan && A.ShoreCm == B.ShoreCm && A.ShoreW == B.ShoreW && A.RimCm == B.RimCm && A.RiverS == B.RiverS && A.RiverStem == B.RiverStem
+			&& A.Fan == B.Fan && A.ShoreCm == B.ShoreCm && A.ShoreW == B.ShoreW && A.LowerCm == B.LowerCm && A.RimCm == B.RimCm && A.RiverS == B.RiverS && A.RiverStem == B.RiverStem
 			&& A.bRiverOnly == B.bRiverOnly && A.Salt == B.Salt && A.WallCm == B.WallCm && A.WallAway == B.WallAway && A.EdgeCm == B.EdgeCm && A.EdgeWdCm == B.EdgeWdCm
 			&& A.EdgeGentle == B.EdgeGentle && A.EstSalt == B.EstSalt && A.EstShelter == B.EstShelter && A.BasinNear == B.BasinNear && A.BasinLevelCm == B.BasinLevelCm
 			&& A.FreshShore == B.FreshShore;

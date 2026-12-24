@@ -93,6 +93,13 @@ struct FLandWater
 	/** 0..1: how much that water is beside it: 1 on its floodplain or its lake's shore, easing to 0 out where ShoreCm is no
 	 *  longer had (what is laid by it eases out with it, so it ends at no line). */
 	float ShoreW = 0.f;
+	/** How far down what lies tens of metres off the hillside (the ledges: SlonkTerrain::Refine) may take the ground there, cm, by
+	 *  the rivers about it: half the ground's height over each one's level, or under it (a stream's high over a gorge, whose walls
+	 *  it says nothing of), out to 250 m past its floodplain, and from there more and more, FreeCm by 600 m: further than the ledges
+	 *  ever do, and everywhere no river is so near. (In a gorge a river's floodplain, and ShoreCm with it, ends within tens of
+	 *  metres, and the ground past it is still low.) */
+	static constexpr double FreeCm = 1.0e4;
+	double LowerCm = FreeCm;
 	/** How far a lake's rim raised the ground there, cm: the rules' own, where its water would otherwise stand over a drop
 	 *  (0 where the land holds it). */
 	double RimCm = 0.0;

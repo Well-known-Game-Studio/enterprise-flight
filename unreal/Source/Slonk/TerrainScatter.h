@@ -227,7 +227,7 @@ namespace SlonkScatter
 	 *  quadtree). A pure function of the planet, the flora and the place. */
 	SLONK_API int32 SpeciesAt(const FPlanetTerrainParams& P, const FFloraProfile& Flora, int32 First, const FVector& Up, double Mix);
 	/** The chance of a giant in its lattice cell at a unit direction, as ScatterChunk reckons it, read from the field
-	 *  (finer than ten metres left out) rather than a chunk's drawn mesh, before the world's life and the density
+	 *  (finer than a metre left out) rather than a chunk's drawn mesh, before the world's life and the density
 	 *  setting: 0 over water. For the searches and the tests. */
 	SLONK_API double GiantDensityAt(const FPlanetTerrainParams& P, const FVector& Dir);
 	/** How likely a tree and a clump of reeds are to stand in their lattice cells at a unit direction, as ScatterChunk
@@ -328,7 +328,7 @@ namespace SlonkScatter
 	SLONK_API void PlaceMotes(const FPlanetTerrainParams& P, const FScatterSettings& S, const FMoteSettings& M, const FChunkGrid& G, FChunkFauna& Out,
 		FChunkKeepOut* Shared = nullptr);
 	/** The chance of a mote cloud over a cell where a planet-local unit direction is, as PlaceMotes reckons it, from the
-	 *  field (finer than ten metres left out) rather than a chunk's drawn mesh, before the world's life and the density
+	 *  field (finer than a metre left out) rather than a chunk's drawn mesh, before the world's life and the density
 	 *  setting: 0 over water. For the searches. */
 	SLONK_API double MoteDensityAt(const FPlanetTerrainParams& P, const FVector& Dir);
 	/** The densest mote country near a planet-local direction, searched over the field within MaxCm of it (a few thousand
@@ -336,7 +336,7 @@ namespace SlonkScatter
 	SLONK_API bool FindMoteSpot(const FPlanetTerrainParams& P, const FVector& From, double MaxCm, FVector& OutDir, double& OutDensity);
 
 	/** What a spot offers whatever lives there, read from the field rather than from a chunk's drawn mesh (finer than
-	 *  ten metres left out, near enough for a habitat): how wet it is, the regimes a chunk reads from the slope (level
+	 *  a metre left out, near enough for a habitat): how wet it is, the regimes a chunk reads from the slope (level
 	 *  ground, a cliff, the foot of a wall), how likely a tree is to stand there (TreeDensity, before the world's life),
 	 *  the height over the snowline (0 at the sea, 1 at the snowline) and the ice; and over water, how deep it is. */
 	struct FHabitat

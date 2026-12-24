@@ -203,6 +203,9 @@ struct FPlanetTerrainSample
 	double ShoreCm = 0.0;
 	/** 0..1: how much that water is beside it (FLandWater::ShoreW), easing to 0 out where ShoreCm is no longer had. */
 	float ShoreW = 0.f;
+	/** How far down the refinement's ledges may take the ground here, cm, by the rivers about it (FLandWater::LowerCm): 100 m,
+	 *  further than they ever do, where none is near. */
+	float LowerCm = 1.0e4f;
 	/** 0..1: how far the land model holds the land here as its water left it: a river's floodplain (out as far as its
 	 *  water is beside it, so a narrow one is not missed between the points that read it), a lake. */
 	float Held = 0.f;

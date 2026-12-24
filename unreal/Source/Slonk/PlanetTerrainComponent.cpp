@@ -18,6 +18,7 @@
 #include "Materials/MaterialInterface.h"
 #include "UDynamicMesh.h"
 #include "HAL/IConsoleManager.h"
+#include "Algo/Count.h"
 #include "Async/ParallelFor.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/CountersTrace.h"
@@ -2192,12 +2193,16 @@ void UPlanetTerrainComponent::LogSeams(const FVector& DirIn, double RadiusCm) co
 		for (int32 Side = 0; Side < 4; ++Side)
 		{
 			const double Um = -1.0 + Wd * (N->X + (Side == 0 ? -0.01 : Side == 1 ? 1.01 : 0.5)), Vm = -1.0 + Wd * (N->Y + (Side == 2 ? -0.01 : Side == 3 ? 1.01 : 0.5));
-			if (FMath::Abs(Um) >= 1.0 || FMath::Abs(Vm) >= 1.0) { continue; }
+			// (Over the edge of the cube's face, the chunk beside it is another face's, with rows and columns of its own.)
+			const bool bOver = FMath::Abs(Um) >= 1.0 || FMath::Abs(Vm) >= 1.0;
+			int32 Fo = N->Face;
+			double Uo = Um, Vo = Vm;
+			if (bOver && !FaceUV(CubeDir(N->Face, Um, Vm), Fo, Uo, Vo)) { continue; }
 			const FNode* Other = nullptr;
 			for (const FNode* O : Drawn)
 			{
 				const double Wo = 2.0 / (double)((int64)1 << O->Depth);
-				if (O != N && O->Face == N->Face && (O->Depth < N->Depth || (O->Depth == N->Depth && (Side == 1 || Side == 3))) && Um >= -1.0 + Wo * O->X && Um < -1.0 + Wo * (O->X + 1) && Vm >= -1.0 + Wo * O->Y && Vm < -1.0 + Wo * (O->Y + 1)) { Other = O; }
+				if (O != N && O->Face == Fo && (O->Depth < N->Depth || (O->Depth == N->Depth && (bOver ? Fo > N->Face : Side == 1 || Side == 3))) && Uo >= -1.0 + Wo * O->X && Uo < -1.0 + Wo * (O->X + 1) && Vo >= -1.0 + Wo * O->Y && Vo < -1.0 + Wo * (O->Y + 1)) { Other = O; }
 			}
 			if (!Other) { continue; }
 			FSeam S{ N, Other, Side, 0.0, 0.0, 0.0, FVector::ZeroVector };
@@ -2205,7 +2210,15 @@ void UPlanetTerrainComponent::LogSeams(const FVector& DirIn, double RadiusCm) co
 			{
 				const int32 a = Side == 0 ? 0 : Side == 1 ? St : i, b = Side == 2 ? 0 : Side == 3 ? St : i;
 				const double U = -1.0 + Wd * (N->X + (double)a / St), V = -1.0 + Wd * (N->Y + (double)b / St);
-				const double D = N->Heights[b * (St + 1) + a] - GridHeightAt(Other->Heights, Other->HeightSteps, Other->Depth, Other->X, Other->Y, U, V);
+				double Uq = U, Vq = V;
+				if (bOver)
+				{
+					// (A ten-thousandth of a cell past the edge, so it is read on the other's face.)
+					const double Past = 1.0e-4 * Wd / St;
+					int32 Fq = 0;
+					FaceUV(CubeDir(N->Face, U + (Side == 0 ? -Past : Side == 1 ? Past : 0.0), V + (Side == 2 ? -Past : Side == 3 ? Past : 0.0)), Fq, Uq, Vq);
+				}
+				const double D = N->Heights[b * (St + 1) + a] - GridHeightAt(Other->Heights, Other->HeightSteps, Other->Depth, Other->X, Other->Y, Uq, Vq);
 				S.Mean += D / (St + 1);
 				if (FMath::Abs(D) > FMath::Abs(S.Most) || i == 0) { S.Most = D; S.At = CubeDir(N->Face, U, V); }
 				S.Over += FMath::Abs(D) > 30.0 ? 1.0 / (St + 1) : 0.0;
@@ -2214,7 +2227,8 @@ void UPlanetTerrainComponent::LogSeams(const FVector& DirIn, double RadiusCm) co
 		}
 	}
 	Seams.Sort([](const FSeam& A, const FSeam& B) { return A.Over != B.Over ? A.Over > B.Over : FMath::Abs(A.Most) > FMath::Abs(B.Most); });
-	UE_LOG(LogTemp, Log, TEXT("Terrain seams: %d chunks drawn within %.0f m, %d edges they share"), Drawn.Num(), RadiusCm / 100.0, Seams.Num());
+	UE_LOG(LogTemp, Log, TEXT("Terrain seams: %d chunks drawn within %.0f m, %d edges they share, %d of them over an edge between two of the cube's faces"), Drawn.Num(), RadiusCm / 100.0, Seams.Num(),
+		(int32)Algo::CountIf(Seams, [](const FSeam& S) { return S.Fine->Face != S.Coarse->Face; }));
 	for (int32 q = 0; q < FMath::Min(Seams.Num(), 12); ++q)
 	{
 		const FSeam& S = Seams[q];
@@ -2222,7 +2236,7 @@ void UPlanetTerrainComponent::LogSeams(const FVector& DirIn, double RadiusCm) co
 		SlonkLand::FWaitForDetailTiles Wait;
 		for (const FNode* N : { S.Fine, S.Coarse })
 		{
-			const double Wl = 2.0 * N->BuiltEdgeCm / N->HeightSteps;
+			const double Wl = R * UE_DOUBLE_PI / ((double)((int64)1 << N->Depth) * N->HeightSteps);	// (BuildChunk's)
 			const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(Params, S.At, Wl), B = SlonkTerrain::Sample(Params, S.At, Wl);
 			Why += FString::Printf(TEXT(" [level %d, cells %.2f m: structure %.2f m, refined %.2f m, slope %.2f, rock %.2f, laid %.2f, shore %.2f m%s]"), N->Depth, Wl / 200.0, A.HeightCm / 100.0, B.HeightCm / 100.0, B.Slope, B.Rock, B.Laid, B.ShoreCm / 100.0, B.bWater ? TEXT(", water") : TEXT(""));
 		}
@@ -2251,7 +2265,7 @@ void UPlanetTerrainComponent::LogSampleCost(const FVector& DirIn, int32 Depth) c
 	// (atan2 of the cross and dot products, as BuildChunk's: at the fine levels the dot rounds to 1 and acos to 0.)
 	const FVector Ca = Dirs[W / 2 * W + W / 2], Cb = Dirs[W / 2 * W + W / 2 + 1];
 	const double CellCm = FMath::Atan2(FVector::CrossProduct(Ca, Cb).Size(), FVector::DotProduct(Ca, Cb)) * Params.RadiusCm;
-	const double MinW = 2.0 * CellCm;
+	const double MinW = Params.RadiusCm * UE_DOUBLE_PI / (Cells * Steps);	// (BuildChunk's: two of the level's widest cells)
 	// The land's fine tiles made first (a build waits for them), so every run reads the same land.
 	SlonkLand::FWaitForDetailTiles Wait;
 	{
@@ -2988,16 +3002,20 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 	};
 	const FVector CentreDir = Dir(Steps / 2, Steps / 2);
 	const FVector Origin = CentreDir * R;
-	// Cell size from the chunk's middle row; everything finer than two cells would only alias.
+	// Cell size from the chunk's middle row.
 	const FVector D0 = Dir(0, Steps / 2), D1 = Dir(1, Steps / 2);
 	const double CellCm = FMath::Max(FMath::Atan2(FVector::CrossProduct(D0, D1).Size(), FVector::DotProduct(D0, D1)) * R, 1.0e-3);
-	const double MinWavelength = CellCm * 2.0;
 	const double N_EdgeCm = CellCm * Steps;
 	// And the widest cells any chunk of this depth has (along a face's middle lines, where CubeDir's equal angles are widest: a
 	// quarter turn over the face's cells across): a chunk's own are up to 1.41 times narrower by a face's edges. What two
-	// neighbours must take alike, in their grids' cells (the structure's lattice, the slope's step), is taken by these, the
-	// level's, not by each chunk's own: else on some line over every face the two would take it differently either side.
+	// neighbours must take alike, in their grids' cells (the structure's lattice, the slope's step, the finest there is to show),
+	// is taken by these, the level's, not by each chunk's own: else on some line over every face the two would take it
+	// differently either side.
 	const double LevelCellCm = R * UE_DOUBLE_PI * 0.5 / (Cells * Steps);
+	// Everything finer than two cells would only alias: two of the level's widest, which the longer side of any cell on a face
+	// comes within a twelfth of. (By the chunk's own, along one side of the grid alone, two chunks either side of an edge between
+	// two faces showed detail as fine as 1.41 times apart where one's rows ran along it and the other's across.)
+	const double MinWavelength = LevelCellCm * 2.0;
 
 	// Sample the structure on a grid with a two-cell margin: the refinement wants the structure's slope at every
 	// vertex, and the border normals want refined neighbours, so the slope needs one more ring beyond that.
@@ -3124,21 +3142,19 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 		// way from a face's middle to its edge) read their slopes over 5 m and 10 m, and their shared edge stood up to 14 cm
 		// apart. So the step is in (SlopeStepCm / 4, SlopeStepCm / 2] of the level's widest cells, 1.41 times less by a face's
 		// edges.)
-		double Scale = 1.0;
+		double SubStep = 1.0;                            // in grid cells; under 1 only on the coarse levels
 		{
 			double LevelStep = LevelCellCm;
-			while (LevelStep > SlonkTerrain::SlopeStepCm * 0.5) { LevelStep *= 0.5; Scale *= 0.5; }
-			while (LevelStep * 2.0 <= SlonkTerrain::SlopeStepCm * 0.5) { LevelStep *= 2.0; Scale *= 2.0; }
+			while (LevelStep > SlonkTerrain::SlopeStepCm * 0.5) { LevelStep *= 0.5; SubStep *= 0.5; }
+			while (LevelStep * 2.0 <= SlonkTerrain::SlopeStepCm * 0.5) { LevelStep *= 2.0; SubStep *= 2.0; }
 		}
-		double StepCm = CellCm * Scale;
 		// The coarsest levels that refine (cells at least slonk.Terrain.CoarseSlope steps wide: 76 m on an Earth, chunks of 5 km
 		// seen from 5 to 15 km) take their slope over their own cell instead: four more samples of the structure at every
 		// vertex made such a build four times as long, for the refinement's first octaves, a few metres high, under a pixel
 		// at that range (the levels finer than them, nearer the eye, keep the one step).
 		const int32 CoarseSteps = CoarseSlope >= 0 ? CoarseSlope : CVarTerrainCoarseSlope.GetValueOnAnyThread();
-		if (CoarseSteps > 0 && 1.0 >= Scale * CoarseSteps * 0.999) { StepCm = CellCm; }
-		const int32 Lm = FMath::Max(FMath::RoundToInt32(StepCm / CellCm), 1);
-		const double SubStep = StepCm / CellCm;          // in grid cells; under 1 only on the coarse levels
+		if (CoarseSteps > 0 && 1.0 >= SubStep * CoarseSteps * 0.999) { SubStep = 1.0; }
+		const int32 Lm = FMath::Max(FMath::RoundToInt32(SubStep), 1);
 		const int32 LA = Steps / Lm;                     // lattice cells across the chunk
 		// The lattice the refinement reads: the vertex ring one past the chunk (i from -1 to Steps + 1) lies between lattice
 		// points -1 and LA + 2, whatever Lm is. Each point's slope is taken when a vertex first reads it, so the points only
@@ -3146,6 +3162,20 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 		const int32 LLo = -1, LHi = LA + 2, LW = LHi - LLo + 1;
 		TArray<double> GxL, GyL; GxL.SetNumUninitialized(LW * LW); GyL.SetNumUninitialized(LW * LW);
 		TArray<uint8> LTaken; LTaken.SetNumZeroed(LW * LW);
+		// How the grid lies on the ground at each lattice point. Its rows and columns are evenly spaced in angle on the cube's face
+		// (Dir: the tangents Su and Tv below) and not on the ground, where a cell is up to 1.41 times shorter one way than the
+		// other by a face's edges, and its sides up to 30 degrees off square by its corners. So the two differences are rise over
+		// their own distances there, and what is left of the second once the first is taken out of it, square to it: as if the grid
+		// were square, a slope read by a face's edge was up to 1.41 times off, by the way it faced, and off by another amount on
+		// the next face's grid. A metre or two between two chunks beside each other over such an edge, and a straight wall of up
+		// to 28 m where the slope says whether the rock stands in ledges.
+		TArray<double> Su, Tv; Su.SetNumUninitialized(LW); Tv.SetNumUninitialized(LW);
+		for (int32 q = 0; q < LW; ++q)
+		{
+			const double At = (double)((q + LLo) * Lm) / Steps;
+			Su[q] = FMath::Tan((U0 + (U1 - U0) * At) * UE_DOUBLE_PI * 0.25);
+			Tv[q] = FMath::Tan((V0 + (V1 - V0) * At) * UE_DOUBLE_PI * 0.25);
+		}
 		// The structure off the grid, each place taken once: on the coarse levels the stencils of neighbouring lattice points
 		// meet half a cell between them, and on the finer ones the lattice's outer points share the places past the grid.
 		// (Keyed in sixteenths of a cell: every SubStep is a power of two of a cell, a sixteenth or more.)
@@ -3165,8 +3195,13 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 			if (!LTaken[k])
 			{
 				const double i = (double)a * Lm, j = (double)b * Lm;
-				GxL[k] = (StructureAt(i + SubStep, j) - StructureAt(i - SubStep, j)) / (2.0 * StepCm);
-				GyL[k] = (StructureAt(i, j + SubStep) - StructureAt(i, j - SubStep)) / (2.0 * StepCm);
+				const double Hu = (StructureAt(i + SubStep, j) - StructureAt(i - SubStep, j)) / (2.0 * SubStep * LevelCellCm);
+				const double Hv = (StructureAt(i, j + SubStep) - StructureAt(i, j - SubStep)) / (2.0 * SubStep * LevelCellCm);
+				// (With D = (1, S, T) / L: a cell is LevelCellCm long times (1 + S^2) B / L^2 along the rows and (1 + T^2) A / L^2
+				// along the columns, A^2 = 1 + S^2, B^2 = 1 + T^2, and the cosine between them -S T / (A B).)
+				const double S = Su[a - LLo], T = Tv[b - LLo], A2 = 1.0 + S * S, B = FMath::Sqrt(1.0 + T * T), L2 = A2 + T * T;
+				GxL[k] = Hu * L2 / (A2 * B);
+				GyL[k] = (Hv + Hu * S * T / A2) * FMath::Sqrt(L2) / B;
 				LTaken[k] = 1;
 			}
 			Gx = GxL[k]; Gy = GyL[k];

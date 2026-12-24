@@ -550,8 +550,10 @@ namespace
 	/** Every field of a sample, in turn, into a CRC (not the struct's bytes: its padding is not the field's). */
 	uint32 CrcSample(const FPlanetTerrainSample& S, uint32 Crc)
 	{
-		const double D[3] = { S.HeightCm, S.GroundCm, S.WaterCm };
-		const float F[14] = { S.River, S.Rock, S.Wet, S.Canyon, S.Wall, S.CutCm, S.Table, S.Ice, S.Crater, S.Linea, S.Slope, S.Stratum, S.Badland, S.bWater ? 1.f : 0.f };
+		const double D[4] = { S.HeightCm, S.GroundCm, S.WaterCm, S.ShoreCm };
+		const float F[34] = { S.River, S.Rock, S.Wet, S.Canyon, S.Wall, S.Laid, S.CutCm, S.Table, S.Ice, S.Crater, S.Linea, S.Slope, S.Stratum, S.Badland, S.Geo, S.ShoreW, S.LowerCm, S.Held,
+			S.Salt, S.Bank, S.Marsh, S.Sheltered, S.Brackish, S.RiverS, (float)S.RiverStem, S.bWater ? 1.f : 0.f, S.bModelRiver ? 1.f : 0.f, S.bLakeWater ? 1.f : 0.f, S.bLakeShore ? 1.f : 0.f,
+			S.Mountain, S.Lie, S.MountainSlope.X, S.MountainSlope.Y, S.MountainSlope.Z };
 		Crc = FCrc::MemCrc32(D, sizeof(D), Crc);
 		return FCrc::MemCrc32(F, sizeof(F), Crc);
 	}
@@ -607,16 +609,22 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 	// floor anywhere; and all of them, with chunks 4 to 7, when the ranges' coarsest ridges came to be spaced wider,
 	// 2026-12-18, FMountainTune::Widen, so the rivers find their way between them; and the finest level of all six, with chunks
 	// 4, 6 and 7, when the ranges' steep rock came to stand in ledges and crags, 2026-12-24, SlonkTerrain::FLedgeTune: with none
-	// (Amount 0) they are what they were, 0xeed410a0, 0x9ebdbbe4, 0x3243cf96, 0x08d4e80e, 0xf858558c, 0xda3dfdf9,
-	// and the chunks 0xe7435ea7, 0xa4f278e2, 0x30ec93c6).
+	// (Amount 0) the fields are what they were, 0xeed410a0, 0x9ebdbbe4, 0x3243cf96, 0x08d4e80e, 0xf858558c, 0xda3dfdf9; the
+	// chunks were 0xe7435ea7, 0xa4f278e2 and 0x30ec93c6, and have the new boulders with ledges or without. And chunks 4 to 7
+	// the same day, when a chunk came to measure its slope by the ground's own distances, not as if its grid were square, and to
+	// show detail as fine as its level's cells and not its own: they were 0x1dd67f95, 0x46d6409e, 0xf7c75118 and 0x3bbe3268. And
+	// all the fields' then too, with nothing in them changed, when the hash came to take in every field of a sample, where it
+	// had left out nineteen: by those it had they are still 0x7a8943bf, 0x272c94b2, 0x38c0f14d, 0xf895fae4, 0x2c090e5e,
+	// 0xd99900ae, 0xe63d76ba, 0x50335ed5, 0x0c790c61, 0xf1a3141b, 0xc860ca1f, 0xa42a1086, 0x4d6d974d, 0xe5e67cbb, 0xeca29ff8,
+	// 0x5a0cb4c2, 0xf0178c00 and 0x8e5d3d06).
 	struct FWorld { const TCHAR* Name; FPlanetTerrainParams P; uint32 Golden[3]; };
 	const FWorld Worlds[] = {
-		{ TEXT("Earth-like"), EarthLike(6371.0), { 0x7a8943bfu, 0x272c94b2u, 0x38c0f14du } },
-		{ TEXT("desert"), DesertLike(6371.0), { 0xf895fae4u, 0x2c090e5eu, 0xd99900aeu } },
-		{ TEXT("ocean"), OceanLike(), { 0xe63d76bau, 0x50335ed5u, 0x0c790c61u } },
-		{ TEXT("ice"), IceLike(), { 0xf1a3141bu, 0xc860ca1fu, 0xa42a1086u } },
-		{ TEXT("lava"), LavaLike(), { 0x4d6d974du, 0xe5e67cbbu, 0xeca29ff8u } },
-		{ TEXT("Mars"), MarsLike(), { 0x5a0cb4c2u, 0xf0178c00u, 0x8e5d3d06u } },
+		{ TEXT("Earth-like"), EarthLike(6371.0), { 0x643ba3e7u, 0xeffecf50u, 0xc3d75364u } },
+		{ TEXT("desert"), DesertLike(6371.0), { 0x7f2f330au, 0x54c1b04bu, 0x12d8b5e3u } },
+		{ TEXT("ocean"), OceanLike(), { 0xcf633a6au, 0x148b500eu, 0xe0349d07u } },
+		{ TEXT("ice"), IceLike(), { 0xb7923e2eu, 0xf9a6c72eu, 0x1440d8e5u } },
+		{ TEXT("lava"), LavaLike(), { 0xf7310906u, 0x932085ffu, 0x3c5c07a5u } },
+		{ TEXT("Mars"), MarsLike(), { 0x30671102u, 0xb687326du, 0x37931af2u } },
 	};
 	const double Levels[3] = { 0.0, 2.0e4, 2.0e6 };
 	for (const FWorld& W : Worlds)
@@ -641,7 +649,7 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 	// all but 1 when the loose rocks and the grass on slopes took the ground's new colours, 2026-12-23 (SlonkScatter::RockShade,
 	// GrassOnSlope; with those two left out they build as they did: 0x23f50b0c, 0xe4be5dd2, 0x4d5f94e9, 0xf0d6bf79, 0x38620f02,
 	// 0x110f8c25, 0xecd235b3).)
-	const uint32 GoldenChunks_[] = { 0x74916790u, 0xadc9d66au, 0xbf3e59fau, 0xe3d47ee5u, 0x1dd67f95u, 0x46d6409eu, 0xf7c75118u, 0x3bbe3268u };
+	const uint32 GoldenChunks_[] = { 0x74916790u, 0xadc9d66au, 0xbf3e59fau, 0xe3d47ee5u, 0xc511438du, 0x53728c55u, 0xd09596bdu, 0xa7269e05u };
 	const TArray<FGoldenChunk> Chunks = GoldenChunks();
 	TestEqual(TEXT("the golden chunks"), Chunks.Num(), (int32)UE_ARRAY_COUNT(GoldenChunks_));
 	for (int32 i = 0; i < Chunks.Num() && i < (int32)UE_ARRAY_COUNT(GoldenChunks_); ++i)
@@ -829,6 +837,7 @@ bool FSlonkTerrainLedgesTest::RunTest(const FString& Parameters)
 		AddInfo(FString::Printf(TEXT("%d places on steep rock: by heights a metre apart %.1f%% steeper than 45 degrees (%.1f%% without), %.1f%% than 60 (%.1f%%); the ground moved by %.0f cm on the mean; the slope read of it changed with the level at %d"),
 			Seen.Num(), Over45[1], Over45[0], Over60[1], Over60[0], Mean, Turned));
 		TestTrue(TEXT("more of the steep rock in cliffs than without"), Over45[1] >= Over45[0] + 3.0 && Over60[1] >= Over60[0] + 2.0);
+		// (On this world. On another its hard beds and its soft ones lie at other heights, and it rises by up to 1.6 m.)
 		TestTrue(TEXT("the ground on the mean where it was, to 40 cm"), FMath::Abs(Mean) <= 40.0);
 		// (But at a place in a thousand, where the structure itself is not quite the same height at two levels, by a cliff's edge.)
 		TestTrue(TEXT("its slope as trees and boulders read it the same at every level"), Turned * 1000 <= 6 * Seen.Num());
@@ -845,46 +854,148 @@ bool FSlonkTerrainLedgesTest::RunTest(const FString& Parameters)
 		}
 		AddInfo(FString::Printf(TEXT("from cells to ones twice as wide, moved at the 95th place of 100:%s"), *Row));
 	}
-	// ---- no holes: a chunk against the one a level coarser beside it, along the edge they share: wherever one stands over the
-	// other it is by no more than its skirt hangs ----
+	// ---- what is drawn: a chunk against the one beside it, along the edge they share, on any of its four sides. Wherever one
+	// stands over the other it is by no more than its skirt hangs: no hole. And two of the same level stand as high as each other
+	// there, over an edge between two of the cube's faces too, where their rows and columns run different ways (each read the
+	// slope as if its grid were square and evenly spaced, by a different amount off on each, and where the slope says whether the
+	// rock stands in ledges a straight wall of up to 28 m stood along the edge). ----
+	constexpr int32 Steps = 64;
 	{
-		constexpr int32 Steps = 64;
-		int32 Edges = 0, Holes[2] = { 0, 0 };
-		double Worst[2] = { 0.0, 0.0 };
+		// Steep rock right by the faces' edges, on them all.
+		TArray<FVector> ByFaces;
+		{
+			FRandomStream R(91);
+			for (int32 Round = 0; Round < 40 && ByFaces.Num() < 150; ++Round)
+			{
+				TArray<FVector> D;
+				for (int32 i = 0; i < 20000; ++i)
+				{
+					const int32 F = R.RandRange(0, 5), Side = R.RandRange(0, 3);
+					const double T = R.FRandRange(-1.f, 1.f), In = 1.0 - 1.0e-7;
+					D.Add(SlonkTerrain::CubeDir(F, Side == 0 ? -In : Side == 1 ? In : T, Side == 2 ? -In : Side == 3 ? In : T));
+				}
+				TArray<uint8> Ok;
+				Ok.SetNumZeroed(D.Num());
+				ParallelFor(D.Num(), [&](int32 i)
+				{
+					const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(P, D[i], 2.0e5);
+					if (A.bWater || A.Mountain < 0.2f || A.HeightCm < 2.0e4) { return; }
+					const FPlanetTerrainSample B = Read(P, D[i], 100.0, false);
+					Ok[i] = B.Slope > 0.35f && B.Slope < 0.9f && B.Rock > 0.5f && B.Wall <= 0.f;
+				});
+				for (int32 i = 0; i < D.Num() && ByFaces.Num() < 150; ++i) { if (Ok[i]) { ByFaces.Add(D[i]); } }
+			}
+		}
+		TestTrue(TEXT("steep rock by the cube's faces' edges to look at"), ByFaces.Num() >= 100);
+		struct FTally { int32 Edges = 0, Holes = 0, OverMetre = 0; double Past = 0.0, Tallest = 0.0; };
+		// [with ledges][the same level or a level coarser beside it][within a face or over its edge]
+		FTally Seen[2][2][2];
 		FCriticalSection Lock;
 		for (const double CellCm : { 30.0, 60.0, 120.0, 240.0, 480.0, 950.0 })
 		{
 			const int32 Dp = DepthFor(P, CellCm * Steps);
-			ParallelFor(60, [&](int32 q)
+			ParallelFor(80, [&](int32 q)
 			{
 				int32 Fc = 0;
 				int64 X = 0, Y = 0;
-				if (!UPlanetTerrainComponent::ChunkAt(At[q * 7], Dp, Fc, X, Y)) { return; }
-				// (The finer chunk on the side of its parent that has another parent's beside it.)
-				const int64 Xn = X % 2 ? X + 1 : X - 1;
-				if (Xn < 0 || Xn >= ((int64)1 << Dp)) { return; }
+				if (!UPlanetTerrainComponent::ChunkAt(q < 40 ? At[q * 7] : ByFaces[(q - 40) % ByFaces.Num()], Dp, Fc, X, Y)) { return; }
+				const double Wd = 2.0 / (double)((int64)1 << Dp), U0 = -1.0 + Wd * X, V0 = -1.0 + Wd * Y;
 				for (int32 On = 0; On < 2; ++On)
 				{
 					const SlonkTerrain::FLedgeTuneHere Here(On ? With : None);
-					TArray<float> A, B;
-					double SkirtA = 0.0, SkirtB = 0.0;
+					TArray<float> A;
+					double SkirtA = 0.0;
 					UPlanetTerrainComponent::BuildChunkHeightsForTest(P, Fc, Dp, X, Y, Steps, A, -1, -1.0, &SkirtA);
-					UPlanetTerrainComponent::BuildChunkHeightsForTest(P, Fc, Dp - 1, Xn / 2, Y / 2, Steps, B, -1, -1.0, &SkirtB);
-					double Past = 0.0;
-					const double Wd = 2.0 / (double)((int64)1 << Dp), U = -1.0 + Wd * (X % 2 ? X + 1 : X);
-					for (int32 j = 0; j <= Steps && A.Num() > 0 && B.Num() > 0; ++j)
+					for (int32 Side = 0; Side < 4; ++Side)
 					{
-						const FVector D = SlonkTerrain::CubeDir(Fc, U, -1.0 + Wd * (Y + (double)j / Steps));
-						const double Ha = A[j * (Steps + 1) + (X % 2 ? Steps : 0)], Hb = UPlanetTerrainComponent::ChunkHeightAtForTest(B, Steps, Dp - 1, Xn / 2, Y / 2, D);
-						Past = FMath::Max(Past, Ha > Hb ? Ha - Hb - SkirtA : Hb - Ha - SkirtB);
+						for (int32 Up = 0; Up < 2; ++Up)
+						{
+							// (The chunk across this side: read a hundredth of a chunk past it, on whichever face that is.)
+							int32 Fb = 0;
+							int64 Xb = 0, Yb = 0;
+							const FVector Across = SlonkTerrain::CubeDir(Fc, U0 + Wd * (Side == 0 ? -0.01 : Side == 1 ? 1.01 : 0.4), V0 + Wd * (Side == 2 ? -0.01 : Side == 3 ? 1.01 : 0.4));
+							if (!UPlanetTerrainComponent::ChunkAt(Across, Dp - Up, Fb, Xb, Yb) || (Fb == Fc && Xb == X >> Up && Yb == Y >> Up)) { continue; }
+							TArray<float> B;
+							double SkirtB = 0.0;
+							UPlanetTerrainComponent::BuildChunkHeightsForTest(P, Fb, Dp - Up, Xb, Yb, Steps, B, -1, -1.0, &SkirtB);
+							if (A.Num() == 0 || B.Num() == 0) { continue; }
+							double Past = -1.0e9, Tallest = 0.0;
+							for (int32 k = 0; k <= Steps; ++k)
+							{
+								const int32 I = Side == 0 ? 0 : Side == 1 ? Steps : k, J = Side == 2 ? 0 : Side == 3 ? Steps : k;
+								// (A ten-thousandth of a cell over the edge, and in from its ends, so it is read on the other chunk.)
+								const double E = 1.0e-4 * Wd / Steps, Ends = k == 0 ? E : k == Steps ? -E : 0.0;
+								const FVector D = SlonkTerrain::CubeDir(Fc, U0 + Wd * I / Steps + (Side == 0 ? -E : Side == 1 ? E : Ends), V0 + Wd * J / Steps + (Side == 2 ? -E : Side == 3 ? E : Ends));
+								const double Ha = A[J * (Steps + 1) + I], Hb = UPlanetTerrainComponent::ChunkHeightAtForTest(B, Steps, Dp - Up, Xb, Yb, D);
+								Past = FMath::Max(Past, Ha > Hb ? Ha - Hb - SkirtA : Hb - Ha - SkirtB);
+								Tallest = FMath::Max(Tallest, FMath::Abs(Ha - Hb));
+							}
+							FScopeLock Hold(&Lock);
+							FTally& T = Seen[On][Up][Fb != Fc ? 1 : 0];
+							++T.Edges; T.Holes += Past > 0.0 ? 1 : 0; T.OverMetre += Tallest > 100.0 ? 1 : 0;
+							T.Past = FMath::Max(T.Past, Past); T.Tallest = FMath::Max(T.Tallest, Tallest);
+						}
 					}
-					FScopeLock Hold(&Lock);
-					Edges += On; Holes[On] += Past > 0.0 ? 1 : 0; Worst[On] = FMath::Max(Worst[On], Past);
 				}
 			});
 		}
-		AddInfo(FString::Printf(TEXT("%d edges between chunks a level apart on steep rock: a hole past the skirts at %d (%d without ledges), %.0f cm at the most (%.0f)"), Edges, Holes[1], Holes[0], Worst[1], Worst[0]));
-		TestTrue(TEXT("no hole between them"), Edges >= 200 && Holes[1] == 0);
+		for (int32 Up = 0; Up < 2; ++Up)
+		{
+			for (int32 Over = 0; Over < 2; ++Over)
+			{
+				const FTally& T = Seen[1][Up][Over];
+				const FTally& N = Seen[0][Up][Over];
+				const FString What = FString::Printf(TEXT("chunks %s, %s"), Up ? TEXT("a level apart") : TEXT("of the same level"), Over ? TEXT("over an edge between two faces") : TEXT("within a face"));
+				AddInfo(FString::Printf(TEXT("%s, on steep rock: %d edges, a hole past the skirts at %d (%d without ledges), %.0f cm at the most (%.0f); the tallest step between them %.0f cm (%.0f), over a metre at %d (%d)"),
+					*What, T.Edges, T.Holes, N.Holes, T.Past, N.Past, T.Tallest, N.Tallest, T.OverMetre, N.OverMetre));
+				TestTrue(FString::Printf(TEXT("%s: enough of them"), *What), T.Edges >= 100);
+				TestEqual(FString::Printf(TEXT("%s: no hole between them"), *What), T.Holes + N.Holes, 0);
+				// (Over a face's edge the slope is read from points a step to either side of it, on two grids: the same to the first
+				// order alone.)
+				if (Up == 0) { TestTrue(FString::Printf(TEXT("%s: as high as each other"), *What), T.OverMetre + N.OverMetre == 0); }
+			}
+		}
+	}
+	// ---- and the drawn ground is the field's own, which buildings, fauna and the ship's clearance are read from: at the drawn
+	// points themselves, on steep rock all over the faces ----
+	for (const double CellCm : { 30.0, 480.0 })
+	{
+		const int32 Dp = DepthFor(P, CellCm * Steps);
+		const double Wl = P.RadiusCm * UE_DOUBLE_PI / ((double)((int64)1 << Dp) * Steps);
+		TArray<double> Off[2];
+		FCriticalSection Lock;
+		ParallelFor(60, [&](int32 q)
+		{
+			int32 Fc = 0;
+			int64 X = 0, Y = 0;
+			if (!UPlanetTerrainComponent::ChunkAt(At[q * 11 + 5], Dp, Fc, X, Y)) { return; }
+			const double Wd = 2.0 / (double)((int64)1 << Dp);
+			for (int32 On = 0; On < 2; ++On)
+			{
+				TArray<float> A;
+				{
+					const SlonkTerrain::FLedgeTuneHere Here(On ? With : None);
+					UPlanetTerrainComponent::BuildChunkHeightsForTest(P, Fc, Dp, X, Y, Steps, A);
+				}
+				TArray<double> Mine;
+				for (int32 J = 0; J <= Steps && A.Num() > 0; J += 4)
+				{
+					for (int32 I = 0; I <= Steps; I += 4)
+					{
+						const FPlanetTerrainSample S = Read(P, SlonkTerrain::CubeDir(Fc, -1.0 + Wd * (X + (double)I / Steps), -1.0 + Wd * (Y + (double)J / Steps)), Wl, On != 0);
+						if (!S.bWater) { Mine.Add(FMath::Abs(S.HeightCm - A[J * (Steps + 1) + I])); }
+					}
+				}
+				FScopeLock Hold(&Lock);
+				Off[On].Append(Mine);
+			}
+		});
+		for (TArray<double>& O : Off) { O.Sort(); }
+		if (!TestTrue(TEXT("drawn points to read"), Off[1].Num() > 10000)) { continue; }
+		const auto Part = [](const TArray<double>& O, double Of) { return O[FMath::Min((int32)(Of * O.Num()), O.Num() - 1)]; };
+		AddInfo(FString::Printf(TEXT("cells of %.1f m: %d drawn points against the field there: %.0f cm off at the 95th place of 100, %.0f at the 99th, %.0f at the most (without ledges %.0f, %.0f, %.0f)"),
+			Wl / 200.0, Off[1].Num(), Part(Off[1], 0.95), Part(Off[1], 0.99), Off[1].Last(), Part(Off[0], 0.95), Part(Off[0], 0.99), Off[0].Last()));
+		TestTrue(TEXT("the drawn ground is the field's, to half a metre at 99 places in 100"), Part(Off[1], 0.99) <= 50.0);
 	}
 	// ---- none where the rock was never laid in beds: a moon's ----
 	{

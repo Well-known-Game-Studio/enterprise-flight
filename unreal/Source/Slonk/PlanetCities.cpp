@@ -278,11 +278,12 @@ namespace
 	 * One building on open ground at a sample, its foot below the ground at its low side as well as at its centre: by
 	 * the slope there its far corner lies half its diagonal times the slope lower. Under a metre that goes into its
 	 * sink; more, and a built people raise it on a footing of masonry (bFooting), an early or a grown one sinks it the
-	 * deeper (a hut dug into the slope, a pod grown from it).
+	 * deeper (a hut dug into the slope, a pod grown from it). LowCm: the lowest ground under it where that was read (StandsOn),
+	 * and it goes down to that too.
 	 */
-	void PlaceOnGround(TArray<FTransform>* OutByKind, EBuildingKind Kind, const FVector& Dir, const FVector& Facing, double R, const FPlanetTerrainSample& S, double W, double D, double Hgt, double Sink, bool bFooting)
+	void PlaceOnGround(TArray<FTransform>* OutByKind, EBuildingKind Kind, const FVector& Dir, const FVector& Facing, double R, const FPlanetTerrainSample& S, double LowCm, double W, double D, double Hgt, double Sink, bool bFooting)
 	{
-		const double Drop = 0.5 * FMath::Sqrt(W * W + D * D) * S.Slope * 1.2;
+		const double Drop = FMath::Max(0.5 * FMath::Sqrt(W * W + D * D) * S.Slope * 1.2, S.HeightCm - LowCm);
 		if (bFooting && Drop > 100.0)
 		{
 			Place(OutByKind, EBuildingKind::Footing, Dir, Facing, R, S.HeightCm, W, D, 20.0, Drop + Sink);
@@ -340,6 +341,29 @@ namespace
 	bool Buildable(const FPlanetTerrainSample& S) { return !S.bWater && S.Wall <= 0.3f && S.Slope <= 0.5f && S.Geo <= 0.1f; }
 	/** From a building's centre to its farthest corner. */
 	double HalfDiag(double W, double D) { return 0.5 * FMath::Sqrt(W * W + D * D); }
+	/**
+	 * Whether the ground under the whole of a building will take it, W along Facing and D across, and the lowest of that ground
+	 * (OutLowCm). Read only on rock, which may stand in ledges and crags (SlonkTerrain::FLedgeTune): there the slope at its middle
+	 * says nothing of its corners, which hung up to 7 m over the foot of a ledge, by a lot whose middle lay level as by any other.
+	 * Its corners and the middles of its sides are read, and it does not stand where they are further apart in height than on the
+	 * steepest hillside it is built on: across a cliff. Anywhere else the slope is the ground's, and says how far down its corners
+	 * are (PlaceOnGround).
+	 */
+	bool StandsOn(const FPlanetTerrainParams& P, const FVector& Dir, const FVector& Facing, const FPlanetTerrainSample& S, double W, double D, double& OutLowCm)
+	{
+		OutLowCm = S.HeightCm;
+		if (S.Rock < 0.25f) { return true; }
+		const FVector X = (Facing - Dir * FVector::DotProduct(Facing, Dir)).GetSafeNormal(), Y = FVector::CrossProduct(Dir, X);
+		double High = S.HeightCm;
+		for (int32 k = 0; k < 9; ++k)
+		{
+			if (k == 4) { continue; }
+			const FVector At = (Dir + (X * ((k % 3 - 1) * 0.5 * W) + Y * ((k / 3 - 1) * 0.5 * D)) / P.RadiusCm).GetSafeNormal();
+			const double H = SlonkTerrain::Sample(P, At, 100.0).HeightCm;
+			OutLowCm = FMath::Min(OutLowCm, H); High = FMath::Max(High, H);
+		}
+		return High - OutLowCm <= 0.6 * 2.0 * HalfDiag(W, D);
+	}
 }
 
 // Radii: a city at a cluster point grows with the region weight there; a town at a town point with region x cluster.
@@ -885,10 +909,11 @@ namespace
 		if (bPad)
 		{
 			const FPlanetTerrainSample S0 = SlonkTerrain::Sample(P, F.Up, 400.0);
+			double Low = 0.0;
 			if (!S0.bWater && Own.Owns(F.Up, HalfDiag(9000.0, 9000.0)) && Ways.Clear(FVector2D::ZeroVector, FVector2D(1.0, 0.0), 9000.0, 9000.0)
-				&& Parks.Clear(FVector2D::ZeroVector, FVector2D(1.0, 0.0), 9000.0, 9000.0))
+				&& Parks.Clear(FVector2D::ZeroVector, FVector2D(1.0, 0.0), 9000.0, 9000.0) && StandsOn(P, F.Up, F.GX, S0, 9000.0, 9000.0, Low))
 			{
-				PlaceOnGround(OutByKind, EBuildingKind::Block, F.Up, F.GX, R, S0, 9000.0, 9000.0, 50.0, 150.0, true);
+				PlaceOnGround(OutByKind, EBuildingKind::Block, F.Up, F.GX, R, S0, Low, 9000.0, 9000.0, 50.0, 150.0, true);
 				Lots.Take(FVector2D::ZeroVector, FVector2D(1.0, 0.0), 9000.0, 9000.0);
 				++Count;
 			}
@@ -940,8 +965,9 @@ namespace
 			if (!Ways.Clear(C2, FVector2D(1.0, 0.0), W, Dp) || !Parks.Clear(C2, FVector2D(1.0, 0.0), W, Dp)) { continue; }
 			const FVector Dir = Ways.DirOf(C2);
 			const FPlanetTerrainSample S = SlonkTerrain::Sample(P, Dir, 400.0);
-			if (!Buildable(S) || !Own.Owns(Dir, HalfDiag(W, Dp)) || !Lots.Take(C2, FVector2D(1.0, 0.0), W, Dp)) { continue; }
-			PlaceOnGround(OutByKind, Kind, Dir, F.GX, R, S, W, Dp, Hgt, 150.0, true);
+			double Low = 0.0;
+			if (!Buildable(S) || !Own.Owns(Dir, HalfDiag(W, Dp)) || !StandsOn(P, Dir, F.GX, S, W, Dp, Low) || !Lots.Take(C2, FVector2D(1.0, 0.0), W, Dp)) { continue; }
+			PlaceOnGround(OutByKind, Kind, Dir, F.GX, R, S, Low, W, Dp, Hgt, 150.0, true);
 			++Count;
 		}
 	}
@@ -970,11 +996,12 @@ namespace
 			const FPlanetTerrainSample S0 = SlonkTerrain::Sample(P, F.Up, 400.0);
 			const bool bKeep = !bStone && Town.bCity;
 			const double W0 = bKeep ? 1400.0 : 250.0;
-			if (Buildable(S0) && Own.Owns(F.Up, HalfDiag(W0, W0)))
+			double Low = 0.0;
+			if (Buildable(S0) && Own.Owns(F.Up, HalfDiag(W0, W0)) && StandsOn(P, F.Up, F.GX, S0, W0, W0, Low))
 			{
 				Lots.Take(FVector2D::ZeroVector, FVector2D(1.0, 0.0), W0, W0, 300.0);
-				if (bKeep) { PlaceOnGround(OutByKind, EBuildingKind::RoundTower, F.Up, F.GX, R, S0, W0, W0, 2200.0, 150.0, true); }
-				else { PlaceOnGround(OutByKind, EBuildingKind::Fire, F.Up, F.GX, R, S0, W0, W0, 180.0, 20.0, false); }
+				if (bKeep) { PlaceOnGround(OutByKind, EBuildingKind::RoundTower, F.Up, F.GX, R, S0, Low, W0, W0, 2200.0, 150.0, true); }
+				else { PlaceOnGround(OutByKind, EBuildingKind::Fire, F.Up, F.GX, R, S0, Low, W0, W0, 180.0, 20.0, false); }
 				++Count;
 			}
 		}
@@ -1027,8 +1054,9 @@ namespace
 			const FPlanetTerrainSample S = SlonkTerrain::Sample(P, Dir, 400.0);
 			if (!Buildable(S)) { continue; }
 			const FVector Facing = F.GX * X2.X + F.GY * X2.Y;
-			if (!Own.Owns(Dir, HalfDiag(W, D)) || !Lots.Take(C2, X2, W, D)) { continue; }
-			PlaceOnGround(OutByKind, Kind, Dir, Facing, R, S, W, D, Hgt, Sink, bFooting);
+			double Low = 0.0;
+			if (!Own.Owns(Dir, HalfDiag(W, D)) || !StandsOn(P, Dir, Facing, S, W, D, Low) || !Lots.Take(C2, X2, W, D)) { continue; }
+			PlaceOnGround(OutByKind, Kind, Dir, Facing, R, S, Low, W, D, Hgt, Sink, bFooting);
 			++Count;
 		}
 	}
@@ -1063,10 +1091,11 @@ namespace
 			const double Rd = h == 0 ? 0.0 : FMath::Min(Ring * 0.6 * (0.5 + Hash01(Mix(H, 2u))), FMath::Max(0.0, Plaza - HalfDiag(W, W) - 300.0));
 			const FVector Dir = (Town.LocalCm + (F.GX * FMath::Cos(A) + F.GY * FMath::Sin(A)) * Rd).GetSafeNormal();
 			const FPlanetTerrainSample S = SlonkTerrain::Sample(P, Dir, 400.0);
+			double Low = 0.0;
 			if (!Buildable(S)) { continue; }
-			if (!Own.Owns(Dir, HalfDiag(W, W)) || !Ways.Clear(FVector2D(FMath::Cos(A), FMath::Sin(A)) * Rd, FVector2D(1.0, 0.0), W, W)
+			if (!Own.Owns(Dir, HalfDiag(W, W)) || !StandsOn(P, Dir, F.GX, S, W, W, Low) || !Ways.Clear(FVector2D(FMath::Cos(A), FMath::Sin(A)) * Rd, FVector2D(1.0, 0.0), W, W)
 				|| !Parks.Clear(FVector2D(FMath::Cos(A), FMath::Sin(A)) * Rd, FVector2D(1.0, 0.0), W, W) || !Lots.Take(FVector2D(FMath::Cos(A), FMath::Sin(A)) * Rd, FVector2D(1.0, 0.0), W, W, 400.0)) { continue; }
-			PlaceOnGround(OutByKind, EBuildingKind::BulbTower, Dir, F.GX, R, S, W, W, Hgt, 200.0, false);
+			PlaceOnGround(OutByKind, EBuildingKind::BulbTower, Dir, F.GX, R, S, Low, W, W, Hgt, 200.0, false);
 			++Count;
 		}
 		// The rings wander in and out together (one lobed shape, scaled ring by ring), so the ways between them curve
@@ -1094,8 +1123,9 @@ namespace
 				if (!Ways.Clear(C2, FVector2D(FMath::Cos(A), FMath::Sin(A)), Wd, Dd) || !Parks.Clear(C2, FVector2D(FMath::Cos(A), FMath::Sin(A)), Wd, Dd)) { continue; }
 				const FVector Dir = (Town.LocalCm + Out * Rr).GetSafeNormal();
 				const FPlanetTerrainSample S = SlonkTerrain::Sample(P, Dir, 400.0);
-				if (!Buildable(S) || !Own.Owns(Dir, HalfDiag(Wd, Dd)) || !Lots.Take(C2, FVector2D(FMath::Cos(A), FMath::Sin(A)), Wd, Dd)) { continue; }
-				PlaceOnGround(OutByKind, bDome ? EBuildingKind::Dome : EBuildingKind::Pod, Dir, Out, R, S, Wd, Dd, Hgt, 150.0, false);
+				double Low = 0.0;
+				if (!Buildable(S) || !Own.Owns(Dir, HalfDiag(Wd, Dd)) || !StandsOn(P, Dir, Out, S, Wd, Dd, Low) || !Lots.Take(C2, FVector2D(FMath::Cos(A), FMath::Sin(A)), Wd, Dd)) { continue; }
+				PlaceOnGround(OutByKind, bDome ? EBuildingKind::Dome : EBuildingKind::Pod, Dir, Out, R, S, Low, Wd, Dd, Hgt, 150.0, false);
 				++Count;
 			}
 		}
