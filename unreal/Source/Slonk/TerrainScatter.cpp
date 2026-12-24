@@ -1000,7 +1000,7 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 				const FTransform Xf(Rot, Sp.Pt + Z * (Sz * 0.5 - Bury), FVector(Sx, Sy, Sz) / SlonkGroundRocks::UnitCm);
 				// Its colour: the shader's rock colour, warmed in a canyon; a rock at a wall's foot is a piece of a bed
 				// above it, and the rock material colours the bed by its index as the terrain material does.
-				FLinearColor Tint = S.Palette.Mountain * 0.85f;
+				FLinearColor Tint = S.Palette.Mountain * RockShade(S.Palette.Mountain);
 				const float Warm = (float)(FMath::Clamp(Sp.Canyon * 1.5, 0.0, 1.0) * 0.7);
 				Tint = FMath::Lerp(Tint, Tint * FLinearColor(1.25f, 0.9f, 0.72f), Warm);
 				Tint *= (float)((0.82 + 0.3 * D.Next()) * (1.0 - 0.3 * Sp.Wet * Sp.Gorge) * 0.8);
@@ -1051,7 +1051,7 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 				FLinearColor Tint = FoliageAt(S.Palette, Dryness, Vary);
 				// The grass is the ground's own colour so the two meet; a species' own shade over that (needles darker and
 				// bluer than leaves), and for a strange one a share of a colour of its own.
-				if (Cl.Kind == EClass::Grass) { Tint = FMath::Lerp(S.Palette.Land2, S.Palette.Land, (float)FMath::Clamp(Sp.Wet * 1.2 - Sp.Rocky * 0.3, 0.0, 1.0)) * (float)(0.8 * Vary); }
+				if (Cl.Kind == EClass::Grass) { Tint = FMath::Lerp(S.Palette.Land2, S.Palette.Land, (float)FMath::Clamp(Sp.Wet * 1.2 - Sp.Rocky * 0.3, 0.0, 1.0)) * (float)(0.8 * Vary) * GrassOnSlope(F.DrawnSlopeAt(Sp), Sp.Wet, S.Life * S.Density); }
 				// Reeds the living ground's green browned toward its dry colour as they dry, as the material paints their bed (lit,
 				// not shaded as the bed is).
 				if (bReed) { Tint = FMath::Lerp(S.Palette.Land, S.Palette.Land2, (float)(0.2 + 0.5 * Dryness)) * (float)(0.95 * Vary); }
@@ -1159,13 +1159,14 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 		const double Size = St.SizeCm / SlonkLandmarks::UnitCm;
 		const double A = D.Next(), B = D.Next();
 		double Wx = 1.0, Wy = 1.0, Wz = 1.0, Sink = 0.0;
+		// (An arch and a floating rock are of the world's own rock, a little paler than its boulders.)
 		FLinearColor Tint = S.Landmarks.Kinds[(int32)St.Kind].Color;
 		switch (St.Kind)
 		{
 		case ELandmark::Arch:
 			Wy = FMath::Lerp(0.8, 1.35, A); Wz = FMath::Lerp(0.75, 1.15, B);
 			Sink = (0.03 + FMath::Min(SlopeTan * 0.4, 0.08)) * St.SizeCm;
-			Tint = S.Palette.Mountain;
+			Tint = S.Palette.Mountain * (RockShade(S.Palette.Mountain) / 0.85f);
 			break;
 		case ELandmark::Monolith:
 			Wx = Wy = FMath::Lerp(0.85, 1.25, A);
@@ -1192,7 +1193,7 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 		default:
 			// A floating rock: broader one way than the other, deeper or shallower, of the world's own rock.
 			Wx = FMath::Lerp(0.85, 1.2, A); Wy = FMath::Lerp(0.85, 1.2, B); Wz = FMath::Lerp(0.8, 1.2, D.Next());
-			Tint = S.Palette.Mountain;
+			Tint = S.Palette.Mountain * (RockShade(S.Palette.Mountain) / 0.85f);
 			break;
 		}
 		const FTransform Xf(Rot, Pt - Rot.GetAxisZ() * Sink, FVector(Size * Wx, Size * Wy, Size * Wz));

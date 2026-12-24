@@ -94,6 +94,21 @@ namespace SlonkScatter
 		return (1.0 - SmoothStep(0.03, 0.07, VertexSlope)) * (1.0 - SmoothStep(2.0e5, 2.4e5, HeightCm));
 	}
 
+	/** How much of a world's rock colour its loose rocks have: the terrain material's own shade of it, between that of the faces they
+	 *  come off and of the debris they lie in (terrain_material.py's rockLum), which darkens a pale rock to what rock is and leaves a dark
+	 *  one, or a crust of ice, as it is. */
+	inline float RockShade(const FLinearColor& Mountain)
+	{
+		const float Lum = FMath::Max(0.3f * Mountain.R + 0.59f * Mountain.G + 0.11f * Mountain.B, 0.02f);
+		return FMath::Lerp(FMath::Min(0.29f / Lum, 0.85f), 0.85f, (float)SmoothStep(0.6, 0.7, Lum));
+	}
+
+	/** The grass's colour on a slope, over a meadow's: duller, as the material has the ground under it (terrain_material.py's soil). */
+	inline FLinearColor GrassOnSlope(double VertexSlope, double Wet, double Life)
+	{
+		return FMath::Lerp(FLinearColor::White, FLinearColor(0.74f, 0.7f, 0.72f), (float)(FMath::Clamp(Life * 3.0, 0.0, 1.0) * SmoothStep(0.006, 0.05, VertexSlope) * FMath::Clamp(Wet * 1.5, 0.0, 1.0)));
+	}
+
 	struct FChunkFrame
 	{
 		const SlonkScatter::FChunkGrid& G;
