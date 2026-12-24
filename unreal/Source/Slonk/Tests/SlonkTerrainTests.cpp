@@ -641,7 +641,7 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 	// all but 1 when the loose rocks and the grass on slopes took the ground's new colours, 2026-12-23 (SlonkScatter::RockShade,
 	// GrassOnSlope; with those two left out they build as they did: 0x23f50b0c, 0xe4be5dd2, 0x4d5f94e9, 0xf0d6bf79, 0x38620f02,
 	// 0x110f8c25, 0xecd235b3).)
-	const uint32 GoldenChunks_[] = { 0x74916790u, 0xadc9d66au, 0xbf3e59fau, 0xe3d47ee5u, 0x1c0d6be4u, 0x46d6409eu, 0xb600f52cu, 0x95d5bfd2u };
+	const uint32 GoldenChunks_[] = { 0x74916790u, 0xadc9d66au, 0xbf3e59fau, 0xe3d47ee5u, 0x1dd67f95u, 0x46d6409eu, 0xf7c75118u, 0x3bbe3268u };
 	const TArray<FGoldenChunk> Chunks = GoldenChunks();
 	TestEqual(TEXT("the golden chunks"), Chunks.Num(), (int32)UE_ARRAY_COUNT(GoldenChunks_));
 	for (int32 i = 0; i < Chunks.Num() && i < (int32)UE_ARRAY_COUNT(GoldenChunks_); ++i)

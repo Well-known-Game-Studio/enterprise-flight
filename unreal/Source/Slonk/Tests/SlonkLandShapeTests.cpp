@@ -989,7 +989,7 @@ bool FSlonkLandLakesTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("none of their water past where the model has it"), Past * 1000 <= Wet);
 		TestTrue(TEXT("nor ground beside it a metre and more under it"), Under * 300 <= Beside);
 		// ---- and as it is drawn close to, with the crags and ledges of its steep rock (SlonkTerrain::FLedgeTune), which stand and lie
-		// tens of metres off the hillside: no dry ground by a lake or a river under its water, and no jump in it where the water
+		// tens of metres off the hillside: no dry ground by a lake, or by a river near one, under its water, and no jump where the water
 		// stops being beside it ----
 		{
 			SlonkTerrain::FLedgeTune With, None;

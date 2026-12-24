@@ -132,7 +132,7 @@ Every range was one pale beige from foot to crest, like dunes, with a paler stri
 
 The land shaped by its water stands nowhere steeper than 40 degrees, and bare rock used to begin just above that. So the new mountains had no rock faces at all, and from a few hundred metres they were smooth domes.
 
-Steep rock now stands in beds of three sizes (`FLedgeTune`): crags some 45 m thick on the steepest ribs, ledges of 15 m, and steps of 2.6 m on what stands out of those. The beds tilt and wave, some are hard and some soft, and each comes and goes along its length. Boulders lie along the foot of the cliffs. Canyons, badlands and ground that is sheer already keep what they had, and a moon has none, for its rock was never laid in beds. `slonk.Terrain.Ledges 0`, set before arriving, leaves them all out.
+Steep rock now stands in beds of three sizes (`FLedgeTune`): crags some 45 m thick on the steepest ribs, ledges of 15 m, and steps of 2.6 m on what stands out of those. The beds tilt and wave, some are hard and some soft, and each comes and goes along its length. Boulders lie along the foot of the cliffs. Canyons, badlands and ground that is sheer already keep what they had. Ocean, ice, lava and Venus-like worlds have about a third as much of them as an Earth, and a moon has none, for its rock was never laid in beds. `slonk.Terrain.Ledges 0`, set before arriving, leaves them all out.
 
 ![steep ground before and after, from 160 m to 900 m](../media/rock_close_before_after.jpg)
 
@@ -142,12 +142,12 @@ What it took:
 
 - **A toothed wall along the hillside.** Each bed was moved by a mean of its own, so where two met the ground jumped, by up to 17 m. It looked like a gap between two pieces of the mesh, and the first fix was for that and did nothing. A new command, `terrain seams`, measures how far apart neighbouring pieces stand, and showed it was no gap. Part of what had looked like good sharp crags was this fault.
 - **Ground that moved as a piece split.** A coarse mesh needs a wider cliff. Widened from its top down, the cliff slid by metres from one level to the next; it now widens about its middle. The finest levels agree to a few centimetres, and each coarser one moves by less than half a cell at 95 places in 100.
-- **Boulders cut in half**, an older fault: the edge of a boulder field went straight through some of them.
+- **Boulders cut in half**, an older fault: the edge of a boulder field went straight through some of them. They grow out of the ground there now. A few at a cliff's foot still have a sheer side (6 in 155 km of lines over steep rock).
 
 Our review then found what the first tests could not see, all fixed:
 
 - **Dry ground under a lake's level.** The ledges reach tens of metres down, and beside a lake with steep shores they left dry hollows up to 32 m under its water (626 of 120,000 places by the shores). They now go down by no more than half the ground's height over the water beside it (none).
-- **Holes between pieces of the mesh.** A coarse piece cuts across a cliff that the fine one beside it follows, and the skirt that hides the gap was too short at 38 edges of 360. It hangs further now where there are cliffs (none).
+- **Holes between pieces of the mesh.** A coarse piece cuts across a cliff that the fine one beside it follows, and the skirt that hides the gap was too short at 38 edges of 360. It hangs further now where there are cliffs (none of the 360).
 - **Walls inside walls.** The small beds lay on the crags' own cliffs, and their cliffs there were eight times as steep again. They follow the hillside now.
 - **A test that could not fail.** The first check of the cliffs read a number the ledges write themselves. It now measures the ground, and was seen to fail with the fixes taken out.
 

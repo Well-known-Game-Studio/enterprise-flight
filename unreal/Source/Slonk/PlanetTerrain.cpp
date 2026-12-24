@@ -2049,10 +2049,10 @@ namespace SlonkTerrain
 	double LedgeReliefCm(const FPlanetTerrainParams& P, const FPlanetTerrainSample& S)
 	{
 		// (By the slope as Refine leaves it, never gentler than the hillside's: every place that has any, and some that have none.
-		// What the worst edges stood past their own skirts by, and as much again as a third of it.)
+		// 999 edges in 1,000 stand 18.6 m apart or less at the level where they stand furthest, cells of 4.8 m.)
 		const FLedgeTune& Tn = GLedgeTuneHere ? *GLedgeTuneHere : GLedgeTune;
 		if (Tn.Amount <= 0.0 || S.bWater) { return 0.0; }
-		return 1500.0 * Tn.Amount * SmoothStep(0.1, 0.3, (double)S.Slope) * SmoothStep(0.25, 0.4, (double)S.Rock) * SmoothStep(0.2, 0.3, (double)P.Strata);
+		return 2000.0 * Tn.Amount * SmoothStep(0.1, 0.3, (double)S.Slope) * SmoothStep(0.25, 0.4, (double)S.Rock) * SmoothStep(0.2, 0.3, (double)P.Strata);
 	}
 
 	double MariaAt(const FPlanetTerrainParams& P, const FVector& Dir)
