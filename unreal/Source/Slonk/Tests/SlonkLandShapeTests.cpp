@@ -1059,7 +1059,7 @@ bool FSlonkLandFaceEdgesTest::RunTest(const FString& Parameters)
 		SlonkLand::Erode(*M, P, FErosionSettings::For(1024));
 		P.Land = M;
 		P.Detail = MakeShared<FLandDetailTiles, ESPMode::ThreadSafe>(P, 64, FLandDetailTiles::EKind::Shaped);
-		struct FAt { double Step = 0.0, Held = 0.0, Salt = 0.0, Short = 0.0; bool bDry = false, bShore = false, bBasin = false; FVector Dir = FVector::ZeroVector, Other = FVector::ZeroVector; };
+		struct FAt { double Step = 0.0, Held = 0.0, Salt = 0.0, Short = 0.0; bool bDry = false, bShore = false, bPart = false, bBasin = false; FVector Dir = FVector::ZeroVector, Other = FVector::ZeroVector; };
 		TArray<FAt> At;
 		At.SetNum(12 * Per);
 		ParallelFor(At.Num(), [&](int32 i)
@@ -1088,7 +1088,7 @@ bool FSlonkLandFaceEdgesTest::RunTest(const FString& Parameters)
 			X.bBasin = Basin > 0.0 && Basin < 1.0;
 			// (How near its water is, against the share of a cut at its level it holds, which is the same by another way.)
 			const double Near = M->LakeNearAt(A, La);
-			X.bShore = Near > 0.0 && Near < 1.0;
+			X.bShore = Near > 0.0 && Near < 1.0; X.bPart = Near > 0.3 && Near < 0.7;
 			X.Short = X.bShore ? 1.0 + M->LakeHeldCut(A, La, -1.0e4) / 1.0e4 - Near : 0.0;
 		});
 		int32 Dry = 0, Steps = 0, By = 0, Held = 0, Salt = 0, Basins = 0;
@@ -1101,10 +1101,10 @@ bool FSlonkLandFaceEdgesTest::RunTest(const FString& Parameters)
 			MostHeld = FMath::Max(MostHeld, X.Held); MostSalt = FMath::Max(MostSalt, X.Salt); MostShort = FMath::Max(MostShort, X.Short); Basins += X.bBasin ? 1 : 0;
 		}
 		Shores += By; AllBasins += Basins;
-		// And the land as it is drawn, its fine tiles made, at some of those beside a lake.
+		// And the land with its fine tiles made, at some of those beside a lake: where its hold on them changes the fastest.
 		TArray<int32> Beside;
-		for (int32 i = 0; i < At.Num(); ++i) { if (At[i].bShore && At[i].bDry) { Beside.Add(i); } }
-		const int32 Few = FMath::Min(Beside.Num(), 16);
+		for (int32 i = 0; i < At.Num(); ++i) { if (At[i].bPart && At[i].bDry) { Beside.Add(i); } }
+		const int32 Few = FMath::Min(Beside.Num(), 48);
 		TArray<double> Drawn;
 		Drawn.SetNumZeroed(Few);
 		ParallelFor(Few, [&](int32 k)
@@ -1117,7 +1117,7 @@ bool FSlonkLandFaceEdgesTest::RunTest(const FString& Parameters)
 		for (const double Z : Drawn) { MostDrawn = FMath::Max(MostDrawn, Z); }
 		AddInfo(FString::Printf(TEXT("world %d: %d places along the cube's edges, %d on land, %d beside a lake: a step over 10 cm at %d, %.2f m at the most (dir:%.8f,%.8f,%.8f); a cut of 100 m held unlike at %d (%.2f m); a closed basin's nearness, of %d beside one, unlike at %d (%.3f); with its fine tiles a step of %.2f m at the most at %d of them; a lake's nearness short by %.4f at the most"),
 			World, At.Num(), Dry, By, Steps, Most / 100.0, Where.X, Where.Y, Where.Z, Held, MostHeld / 100.0, Basins, Salt, MostSalt, MostDrawn / 100.0, Few, MostShort));
-		TestTrue(FString::Printf(TEXT("nor any in the land as it is drawn (world %d)"), World), Few >= 8 && MostDrawn <= 10.0);
+		TestTrue(FString::Printf(TEXT("nor any with its fine tiles made (world %d)"), World), Few >= 30 && MostDrawn <= 10.0);
 		TestTrue(FString::Printf(TEXT("a lake's water is as near as what it holds says (world %d)"), World), MostShort < 1.0e-6);
 		TestEqual(FString::Printf(TEXT("no step in the land where two of the cube's faces meet (world %d)"), World), Steps, 0);
 		TestEqual(FString::Printf(TEXT("a lake holds as much of a cut either side of there (world %d)"), World), Held, 0);
