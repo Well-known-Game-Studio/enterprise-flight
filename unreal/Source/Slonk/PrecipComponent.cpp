@@ -228,7 +228,7 @@ void UPlanetPrecipComponent::UpdateView(const APlayerController* PC, const FVect
 		: bSheltered ? TEXT("sheltered")
 		: !bClouds ? TEXT("no clouds")
 		: AltitudeCm > TopCm ? TEXT("over the clouds' tops")
-		: AltitudeCm < -100.0 ? TEXT("under the sea")
+		: AltitudeCm < -100.0 && !(Planet->Terrain && Planet->Terrain->GetParams().bAirless) ? TEXT("under the sea")
 		: nullptr;
 	if (Why || !EnsureSystem())
 	{

@@ -807,7 +807,7 @@ namespace
 		G.Ground.SetNum(NumGround);
 		for (int32 k = 0; k < NumGround; ++k)
 		{
-			G.Ground[k] = (float)FMath::Max(SlonkTerrain::SurfaceHeightCm(W.P, (Centre * W.P.RadiusCm + LoopPoint(G, UE_DOUBLE_TWO_PI * k / NumGround)).GetSafeNormal()), 0.0);
+			G.Ground[k] = (float)SlonkTerrain::SurfaceHeightCm(W.P, (Centre * W.P.RadiusCm + LoopPoint(G, UE_DOUBLE_TWO_PI * k / NumGround)).GetSafeNormal());
 		}
 		// A coat, or an insectoid's carapace, from the world's look.
 		const double Dry = FMath::Clamp(1.0 - H.MeanWet * 1.3, 0.0, 1.0);

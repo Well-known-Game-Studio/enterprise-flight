@@ -427,6 +427,7 @@ void UPlanetTerrainComponent::Configure(const FPlanetTerrainParams& InParams, UM
 		MID->SetScalarParameterValue(TEXT("ReliefCm"), (float)Params.ReliefCm);
 		MID->SetScalarParameterValue(TEXT("OceanDepthCm"), (float)Params.OceanDepthCm);
 		MID->SetScalarParameterValue(TEXT("NoisePeriodCm"), (float)NoisePeriodCm);
+		MID->SetScalarParameterValue(TEXT("Beds"), (float)SlonkTerrain::BedsOf(Params));
 		// The material reads no temperature: the climate reaches the ground through each vertex's ice, wet and forest
 		// cover, which the field sets from it. The material only paints the ice over a locked world's frozen seas (its
 		// far side's, and the ring's cold edge); a spinning world's seas stay open as its strangeness-0 twin's do, so a
@@ -793,6 +794,11 @@ bool UPlanetTerrainComponent::AllChildrenReady(const FNode& N) const
 	return true;
 }
 
+double UPlanetTerrainComponent::CentreHeightOf(const FPlanetTerrainParams& P, const FVector& Centre, double EdgeCm)
+{
+	return P.bBareSphere ? 0.0 : SlonkTerrain::OverSeaCm(P, SlonkTerrain::Sample(P, Centre, EdgeCm * 0.25).HeightCm);
+}
+
 void UPlanetTerrainComponent::MakeChildren(FNode& N)
 {
 	for (int32 i = 0; i < 4; ++i)
@@ -807,7 +813,7 @@ void UPlanetTerrainComponent::MakeChildren(FNode& N)
 		C->Origin = C->Centre * Params.RadiusCm;
 		// (Whether the land it is read off is had first: it is asked for by the sample, and may be made between.)
 		C->bHeightHad = Params.bBareSphere || !Params.Detail.IsValid() || Params.Detail->MadeShare(C->Centre, C->EdgeCm * 0.25) > 0.99;
-		C->CentreHeightCm = Params.bBareSphere ? 0.0 : FMath::Max(SlonkTerrain::Sample(Params, C->Centre, C->EdgeCm * 0.25).HeightCm, 0.0);
+		C->CentreHeightCm = CentreHeightOf(Params, C->Centre, C->EdgeCm);
 		N.Children[i] = MoveTemp(C);
 	}
 }
@@ -818,7 +824,7 @@ void UPlanetTerrainComponent::HaveHeight(FNode& N) const
 	// they are there, or the ground underfoot stayed coarse for being taken for further off than it is.)
 	if (N.bHeightHad) { return; }
 	if (Params.Detail.IsValid() && Params.Detail->MadeShare(N.Centre, N.EdgeCm * 0.25) <= 0.99) { return; }
-	N.CentreHeightCm = FMath::Max(SlonkTerrain::Sample(Params, N.Centre, N.EdgeCm * 0.25).HeightCm, 0.0);
+	N.CentreHeightCm = CentreHeightOf(Params, N.Centre, N.EdgeCm);
 	N.bHeightHad = true;
 }
 
@@ -1514,7 +1520,7 @@ void UPlanetTerrainComponent::Prefetch(FNode& N, const FVector& AtLocal, int32 B
 {
 	// (Not over the place's horizon, lowered by the relief, as Select's for the camera.)
 	const double AtDist = AtLocal.Size();
-	const double Rh = FMath::Max(Params.RadiusCm - Params.ReliefCm * 1.5, Params.RadiusCm * 0.9);
+	const double Rh = Params.RadiusCm - SlonkTerrain::LowestCm(Params);
 	const double HorizonAng = AtDist > Rh ? FMath::Acos(Rh / AtDist) : 0.0;
 	const double Ang = FMath::Acos(FMath::Clamp(FVector::DotProduct(AtLocal / FMath::Max(AtDist, 1.0), N.Centre), -1.0, 1.0));
 	if (Ang - N.EdgeCm * 0.75 / Params.RadiusCm > HorizonAng) { return; }
@@ -1793,7 +1799,7 @@ void UPlanetTerrainComponent::UpdateView(const FVector& ViewLocationWorld, const
 	const double CamDist = CamLocal.Size();
 	const FVector CamDir = CamDist > 1.0 ? CamLocal / CamDist : FVector::ZAxisVector;
 	// Horizon from the camera, lowered by the relief so peaks past the geometric horizon still draw.
-	const double Rh = FMath::Max(Params.RadiusCm - Params.ReliefCm * 1.5, Params.RadiusCm * 0.9);
+	const double Rh = Params.RadiusCm - SlonkTerrain::LowestCm(Params);
 	const double HorizonCos = CamDist > Rh ? Rh / CamDist : 1.0;
 	const int32 Uploaded = CollectFinished();
 	// The land's fine tiles about the ground under the view, asked for ahead of the chunks that will need them, nearest

@@ -169,6 +169,8 @@ public:
 	 *  origin. For tests. */
 	static void BuildChunkMotesForTest(const FPlanetTerrainParams& P, const FScatterSettings& S, const SlonkScatter::FMoteSettings& M, int32 Face, int32 Depth, int64 X, int64 Y,
 		int32 Steps, TArray<FTransform>& OutPlanetLocal, TArray<float>& OutCustom, TArray<double>& OutDrawnHeightCm, FVector* OutOrigin = nullptr);
+	/** How high the ground at a chunk's middle is taken to be, cm, for how near the chunk is: the sea's level over a sea. */
+	static double CentreHeightOf(const FPlanetTerrainParams& P, const FVector& Centre, double EdgeCm);
 	/** A chunk's height grid as a chunk build makes it (the heights of its drawn triangles' corners, cm above sea level,
 	 *  (Steps + 1)^2), and the drawn height in such a grid at a planet-local direction, from its triangles, as
 	 *  DrawnHeightAtLocalDir reads a chunk on screen. For tests. */

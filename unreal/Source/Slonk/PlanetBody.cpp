@@ -914,7 +914,11 @@ void APlanetBody::ResolveStyleFromArchetype()
 
 	if (Rng.FRand() < 0.25f)
 	{
-		S.IceCapStart = FMath::Min(S.IceCapStart, Rng.FRandRange(0.7f, 0.9f));
+		// (Of water's ice, on a world that has it to lay there: not on a rocky or a lava moon, nor a hazy one, nor under a Venus's
+		// air or by a lava world's heat. Drawn for them all the same, so what is drawn next stays as it was.)
+		const float Caps = Rng.FRandRange(0.7f, 0.9f);
+		const bool bNone = Type == EPlanetArchetype::Venus || Type == EPlanetArchetype::Lava || (Type == EPlanetArchetype::Moon && (ResolvedMoonKind != EMoonKind::Icy || bHazyMoon));
+		if (!bNone) { S.IceCapStart = FMath::Min(S.IceCapStart, Caps); }
 	}
 	Style = S;
 	// The alien layer is rolled here, from a stream of its own so no draw below moves, for the terrain's parameters
@@ -4066,7 +4070,8 @@ void APlanetBody::ApplyAppearance()
 	// Body is the root: set its world scale so the planet is exactly RadiusKm whatever the spawner did to the actor scale.
 	const double RadiusCm = GetRadiusCm();
 	Body->SetWorldScale3D(FVector(RadiusCm / MeshUnitRadius));
-	if (CollisionSphere) { CollisionSphere->SetSphereRadius((float)RadiusCm, false); }
+	// (Solid from under its deepest ground: at its radius, it was a floor nothing flown could pass over every crater that goes below that.)
+	if (CollisionSphere) { CollisionSphere->SetSphereRadius((float)SolidRadiusCm(MakeTerrainParams()), false); }
 
 	// Keep the cloud deck well inside the scattering layer (the volumetric atmosphere is ~AtmosphereDepth/4 deep).
 	const float MaxCloudHeight = Style.bAtmosphere ? Style.AtmosphereDepth * 0.25f * 0.45f : Style.CloudHeightFraction;
@@ -4148,6 +4153,28 @@ FPlanetTerrainParams APlanetBody::MakeTerrainParams() const
 	case EPlanetArchetype::Moon:    P.Mountains = 0.3f; P.MountainHeight = 0.3f; P.Canyons = 0.f; P.Strata = 0.2f; P.Moisture = 0.f; P.bAirless = true; break;
 	default:                        P.Mountains = 0.6f; P.Canyons = 0.5f; P.Strata = 0.6f; P.Moisture = 0.55f; P.CanyonDepthCm = AtSize(1.6e5); P.CanyonWidthCm = AtSize(1.6e6); break;
 	}
+	// What has worn it, where no rain does. Nothing ever ran on a moon: what strikes it is all that shapes it, and its highlands are
+	// blunt; an icy one's craters have sunk back, as ice creeps, and a lava one's are buried as fast as they come. A Mars had rain once,
+	// some three and a half billion years ago, and all it has to show for it is its great dry channels (they are its canyons'); its
+	// thin air burns up what would leave a crater under some 30 m. A Venus's thick air lets nothing through that would leave one under 3 km, and there and on a lava world the ground
+	// is young, shields and flows, with few on it, and no river has cut a canyon in it. (A moon with air, a Titan, keeps the ranges of a world with rain: it has rain,
+	// of methane.)
+	switch (ResolvedArchetype)
+	{
+	case EPlanetArchetype::Moon:
+		if (bHazyMoon) { break; }
+		P.bRained = false;
+		if (ResolvedMoonKind == EMoonKind::Icy) { P.CraterDepth = 0.45f; }
+		if (ResolvedMoonKind == EMoonKind::Lava) { P.Craters = 0.f; P.Volcanic = 1.f; }
+		break;
+	case EPlanetArchetype::Mars:  P.bRained = false; P.MountainHeight = 0.55f; P.CraterMinCm = 3.0e3; P.CraterDepth = 0.7f; P.Volcanic = 0.25f; break;
+	case EPlanetArchetype::Venus: P.bRained = false; P.Canyons = 0.f; P.Craters = 0.03f; P.CraterMinCm = 3.0e5; P.Volcanic = 0.8f; break;
+	case EPlanetArchetype::Lava:  P.bRained = false; P.Canyons = 0.f; P.Craters = 0.05f; P.CraterMinCm = 5.0e4; P.Volcanic = 1.f; break;
+	default: break;
+	}
+	// (A world without air has no sea: its ground under 0 is ground, and its heights are measured by one scale. The material and the
+	// scatter read the ground under 0 by the sea's depth, and drew a deep crater's beds eight times too thin.)
+	if (P.bAirless) { P.OceanDepthCm = P.ReliefCm; }
 	// The equator's snowline, which falls with latitude to the sea at the poles; the treeline follows it. An Earth's is
 	// about 5 km; a maritime world's a little lower, a desert's higher, an ice world's low; none where nothing falls.
 	switch (ResolvedArchetype)
@@ -4190,6 +4217,19 @@ FPlanetTerrainParams APlanetBody::MakeTerrainParams() const
 		P.Detail = LandDetail;
 	}
 	return P;
+}
+
+double APlanetBody::SolidRadiusCm(const FPlanetTerrainParams& P) { return P.RadiusCm - SlonkTerrain::DeepestCm(P); }
+
+FPlanetTerrainParams APlanetBody::ParamsForCheck(EPlanetArchetype Kind, double InRadiusKm, int32 Seed, int32 MoonKind, bool bHazy)
+{
+	APlanetBody* P = NewObject<APlanetBody>(GetTransientPackage());
+	P->Archetype = Kind; P->RadiusKm = (float)InRadiusKm;
+	if (MoonKind != INDEX_NONE) { P->bForceMoonKind = true; P->ForcedMoonKind = (EMoonKind)MoonKind; }
+	P->bForceHazy = bHazy;
+	P->SeedLocation = FVector(Seed * 1.0e9 + 3.1e8, 5.7e8, 1.9e8); P->bSeedLocationSet = true;
+	P->ResolveStyleFromArchetype();
+	return P->MakeTerrainParams();
 }
 
 void APlanetBody::UpdateLandModel()

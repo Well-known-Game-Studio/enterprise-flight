@@ -141,6 +141,14 @@ uint64 SlonkLand::Fingerprint(const FPlanetTerrainParams& P, int32 N, const FEro
 	W << Seed << Axis << Radius << Relief << Ocean << CanyonDepth << CanyonWidth << Snow << WindCells << WindSense << RainWinds;
 	for (float& F : Floats) { W << F; }
 	for (uint8& B : Bytes) { W << B; }
+	// (How a world without rain is worn, on such a world alone, so the models kept for the others stand.)
+	if (!Bare.bRained)
+	{
+		float Wear[] = { Bare.CraterDepth, Bare.Volcanic };
+		double CraterMin = Bare.CraterMinCm;
+		for (float& F : Wear) { W << F; }
+		W << CraterMin;
+	}
 	const double CellCm = Bare.RadiusCm * UE_DOUBLE_PI / (2.0 * FMath::Max(N, 4));
 	for (int32 i = 0; i < 96; ++i)
 	{

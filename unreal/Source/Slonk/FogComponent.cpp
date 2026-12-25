@@ -177,7 +177,7 @@ void UPlanetFogComponent::UpdateView(const APlayerController* PC, const FVector&
 	const bool bHaze = Air.IsOn() && (AltitudeCm / 100.0 < (double)Air.BaseM || (DeckBelow >= 0.f && DeckBelow < 6.f));
 	Why = !Enabled() ? TEXT("slonk.Weather.Fog 0")
 		: Fade <= 0.0 && !bHaze ? TEXT("far over the ground")
-		: AltitudeCm < -100.0 ? TEXT("under the sea")
+		: AltitudeCm < -100.0 && !(Planet->Terrain && Planet->Terrain->GetParams().bAirless) ? TEXT("under the sea")
 		: nullptr;
 	if (Why || !EnsureMaterial())
 	{

@@ -501,7 +501,9 @@ void UScienceScannerComponent::FactsForWorld(const APlanetBody* P, FScanRecord& 
 		const bool bLocked = TP.Climate == EClimateModel::Locked;
 		ClimateSurfaceFacts(TP, Surface);
 		if (S.LavaEmissive > 0.01f) { Surface.Add(TEXT("active volcanism")); }
-		if (S.CraterStrength > 0.3f) { Surface.Add(TEXT("heavily cratered")); }
+		if (TP.Volcanic > 0.2f) { Surface.Add(TEXT("shield volcanoes and lava plains")); }
+		// (As its terrain has them, not as its look was rolled: a lava moon buries its craters as fast as they come.)
+		if (TP.Craters > 0.3f) { Surface.Add(TEXT("heavily cratered")); }
 		if (S.MariaStrength > 0.3f) { Surface.Add(TEXT("basaltic maria")); }
 		if (S.Lineae > 0.05f) { Surface.Add(TEXT("surface lineae")); }
 		// A strange world's own geology, as its terrain has it (EGeology): crystal fields, spire forests and the rest.
@@ -601,7 +603,9 @@ void UScienceScannerComponent::FactsForSurface(const APlanetBody* P, FScanRecord
 	const double DX = (P->GetSurfaceRadiusCm(Centre + (Up * SurfR + T1 * Step)) - P->GetSurfaceRadiusCm(Centre + (Up * SurfR - T1 * Step))) / (2.0 * Step);
 	const double DY = (P->GetSurfaceRadiusCm(Centre + (Up * SurfR + T2 * Step)) - P->GetSurfaceRadiusCm(Centre + (Up * SurfR - T2 * Step))) / (2.0 * Step);
 	const double SlopeDeg = FMath::RadiansToDegrees(FMath::Atan(FMath::Sqrt(DX * DX + DY * DY)));
-	R.Facts.Add(FString::Printf(TEXT("Landing site %.0f m %s sea level, slope %.1f deg"), FMath::Abs(Elev), Elev >= 0 ? TEXT("above") : TEXT("below"), SlopeDeg));
+	// (By its datum, the height its radius is given to, where it has no sea.)
+	const bool bSea = !P->MakeTerrainParams().bAirless;
+	R.Facts.Add(FString::Printf(TEXT("Landing site %.0f m %s %s, slope %.1f deg"), FMath::Abs(Elev), Elev >= 0 ? TEXT("above") : TEXT("below"), bSea ? TEXT("sea level") : TEXT("the datum"), SlopeDeg));
 	R.Facts.Add(FString::Printf(TEXT("Local gravity %.2f g"), GravityG(P)));
 	const FPlanetStyle& S = P->Style;
 	const TCHAR* Ground;

@@ -70,7 +70,13 @@ void SlonkLand::ErodeDetail(const FLandDetailIn& In, TArray<float>& OutHeight)
 	TArray<float> Dist;
 	Links.SetNumUninitialized(NN);
 	Dist.SetNumUninitialized(NN * 8);
-	const SlonkTerrain::FFaceStep Ground(In.TanU, In.TanV);
+	TArray<double> Su, Tv;
+	Su.SetNumUninitialized(S); Tv.SetNumUninitialized(S);
+	for (int32 i = 0; i < S; ++i)
+	{
+		Su[i] = In.NodeU > 0.0 ? FMath::Tan((-1.0 + (In.X0 + i + 0.5) * In.NodeU) * UE_DOUBLE_PI * 0.25) : 0.0;
+		Tv[i] = In.NodeU > 0.0 ? FMath::Tan((-1.0 + (In.Y0 + i + 0.5) * In.NodeU) * UE_DOUBLE_PI * 0.25) : 0.0;
+	}
 	{
 		TArray<uint8> Up;
 		Up.SetNumUninitialized(NN);
@@ -79,6 +85,7 @@ void SlonkLand::ErodeDetail(const FLandDetailIn& In, TArray<float>& OutHeight)
 		{
 			const int32 I = k % S, J = k / S;
 			const FVector2D Pk = SlonkLand::DetailNode(In.X0 + I, In.Y0 + J, In.Graph, In.Salt);
+			const SlonkTerrain::FFaceStep Ground(Su[I], Tv[J]);
 			uint8 L = 0;
 			for (int32 n = 0; n < 8; ++n)
 			{
@@ -513,26 +520,37 @@ TSharedPtr<FLandDetailTiles::FTile, ESPMode::ThreadSafe> FLandDetailTiles::Make(
 	// to the base.)
 	In.Cut = 0.8; In.Creep = 0.1; In.ChannelArea = 1.0; In.AreaPower = 0.5;
 	In.Graph = 0.8; In.X0 = X0; In.Y0 = Y0; In.Salt = (uint32)Face + 1;
-	In.TanU = FMath::Tan((-1.0 + (X0 + 0.5 * S) * NodeU) * UE_DOUBLE_PI * 0.25); In.TanV = FMath::Tan((-1.0 + (Y0 + 0.5 * S) * NodeU) * UE_DOUBLE_PI * 0.25);
+	In.NodeU = NodeU;
 	In.HoldArea = 1.0e6 / FMath::Square(CellCm / 100.0);
 	In.Steady = 10; In.SteadyCreep = 0; In.bOverBase = true;
 	TArray<float> Hout;
 	SlonkLand::ErodeDetail(In, Hout);
 	// (Eased down to nothing over the 600 m nearest the held land (a floodplain, a lake, the sea), so the hills between
 	// the small valleys come down to the water gently rather than standing over its edge, where the land the model wore
-	// already rises: each cell's distance to the nearest held one, by two sweeps of steps of 1 and the root of 2.)
+	// already rises: each cell's distance to the nearest held one, by two sweeps from cell to cell, each step as long as
+	// the ground has it.)
 	{
 		TArray<float> Far;
 		Far.SetNumUninitialized(S * S);
 		for (int32 k = 0; k < S * S; ++k) { Far[k] = In.Held[k] ? 0.f : 1.0e6f; }
-		auto Relax = [&](int32 k, int32 i, int32 j, int32 Di, int32 Dj, float Step)
+		TArray<double> Su, Tv;
+		Su.SetNumUninitialized(S); Tv.SetNumUninitialized(S);
+		for (int32 i = 0; i < S; ++i) { Su[i] = FMath::Tan((-1.0 + (X0 + i + 0.5) * NodeU) * UE_DOUBLE_PI * 0.25); Tv[i] = FMath::Tan((-1.0 + (Y0 + i + 0.5) * NodeU) * UE_DOUBLE_PI * 0.25); }
+		auto Sweep = [&](int32 i, int32 j, int32 Way)
 		{
-			const int32 Ii = i + Di, Jj = j + Dj;
-			if (Ii < 0 || Jj < 0 || Ii >= S || Jj >= S) { return; }
-			Far[k] = FMath::Min(Far[k], Far[Jj * S + Ii] + Step);
+			// (Way 1: from those before it along both; -1: from those after it.)
+			const SlonkTerrain::FFaceStep Ground(Su[i], Tv[j]);
+			const auto Relax = [&](int32 Di, int32 Dj)
+			{
+				const int32 Ii = i + Di, Jj = j + Dj;
+				if (Ii < 0 || Jj < 0 || Ii >= S || Jj >= S) { return; }
+				float& Mine = Far[j * S + i];
+				Mine = FMath::Min(Mine, Far[Jj * S + Ii] + (float)Ground.Length(Di, Dj));
+			};
+			Relax(-Way, 0); Relax(0, -Way); Relax(-Way, -Way); Relax(Way, -Way);
 		};
-		for (int32 j = 0; j < S; ++j) { for (int32 i = 0; i < S; ++i) { const int32 k = j * S + i; Relax(k, i, j, -1, 0, 1.f); Relax(k, i, j, 0, -1, 1.f); Relax(k, i, j, -1, -1, 1.4142f); Relax(k, i, j, 1, -1, 1.4142f); } }
-		for (int32 j = S - 1; j >= 0; --j) { for (int32 i = S - 1; i >= 0; --i) { const int32 k = j * S + i; Relax(k, i, j, 1, 0, 1.f); Relax(k, i, j, 0, 1, 1.f); Relax(k, i, j, 1, 1, 1.4142f); Relax(k, i, j, -1, 1, 1.4142f); } }
+		for (int32 j = 0; j < S; ++j) { for (int32 i = 0; i < S; ++i) { Sweep(i, j, 1); } }
+		for (int32 j = S - 1; j >= 0; --j) { for (int32 i = S - 1; i >= 0; --i) { Sweep(i, j, -1); } }
 		const float Taper = (float)(6.0e4 / CellCm);
 		for (int32 k = 0; k < S * S; ++k) { Hout[k] = In.Base[k] + (Hout[k] - In.Base[k]) * FMath::SmoothStep(0.f, Taper, Far[k]); }
 	}

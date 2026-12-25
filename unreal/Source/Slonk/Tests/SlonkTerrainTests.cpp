@@ -502,8 +502,8 @@ namespace
 		return P;
 	}
 
-	/** The other kinds of world, as APlanetBody::MakeTerrainParams gives them: an ocean, an ice world, a lava world and
-	 *  a Mars, so every branch of the field (the polar caps, the lava seas, no air) is held by the golden hashes. */
+	/** The other kinds of world, as APlanetBody::MakeTerrainParams gives them: an ocean, an ice world, a lava world, a Mars
+	 *  and a moon, so every branch of the field (the polar caps, the lava seas, no air, no rain) is held by the golden hashes. */
 	FPlanetTerrainParams OceanLike()
 	{
 		FPlanetTerrainParams P = EarthLike(6800.0);
@@ -528,7 +528,7 @@ namespace
 		FPlanetTerrainParams P = EarthLike(7000.0);
 		P.Seed = FVector(12.7, 88.2, 5.5);
 		P.SeaLevel = 0.25f; P.Mountains = 0.5f; P.Canyons = 0.3f; P.Strata = 0.3f; P.Moisture = 0.f; P.bLava = true; P.IceCapStart = 2.f;
-		P.Craters = 0.4f; P.CraterScale = 1.2f;
+		P.Craters = 0.05f; P.CraterScale = 1.2f; P.CraterMinCm = 5.0e4; P.bRained = false; P.Canyons = 0.f; P.Volcanic = 1.f;
 		P.CanyonDepthCm = SlonkTerrain::ScaleWithWorld(1.5e5, P.RadiusCm);
 		P.CanyonWidthCm = SlonkTerrain::ScaleWithWorld(1.4e6, P.RadiusCm);
 		P.SnowlineCm = 0.0;
@@ -540,10 +540,21 @@ namespace
 		P.Seed = FVector(70.1, 33.3, 19.9);
 		P.ReliefCm = SlonkTerrain::ReliefForRadius(0.006, P.RadiusCm);
 		P.SeaLevel = 0.3f; P.Mountains = 0.7f; P.Canyons = 1.f; P.Strata = 0.8f; P.Moisture = 0.f; P.bAirless = true; P.IceCapStart = 0.86f;
-		P.Craters = 0.5f; P.Maria = 0.3f;
+		P.Craters = 0.5f; P.Maria = 0.3f; P.OceanDepthCm = P.ReliefCm;
+		P.bRained = false; P.MountainHeight = 0.55f; P.CraterMinCm = 3.0e3; P.CraterDepth = 0.7f; P.Volcanic = 0.25f;
 		P.CanyonDepthCm = SlonkTerrain::ScaleWithWorld(8.3e5, P.RadiusCm);
 		P.CanyonWidthCm = SlonkTerrain::ScaleWithWorld(2.7e7, P.RadiusCm);
 		P.SnowlineCm = 0.0;
+		return P;
+	}
+
+	FPlanetTerrainParams MoonLike()
+	{
+		FPlanetTerrainParams P = EarthLike(1737.0);
+		P.Seed = FVector(23.4, 51.9, 77.2);
+		P.ReliefCm = 0.01 * P.RadiusCm; P.OceanDepthCm = P.ReliefCm;
+		P.SeaLevel = -0.3f; P.ContinentScale = 3.2f; P.Mountains = 0.3f; P.MountainHeight = 0.3f; P.Canyons = 0.f; P.Strata = 0.2f; P.Moisture = 0.f; P.bAirless = true; P.IceCapStart = 2.f;
+		P.Craters = 1.f; P.Maria = 0.8f; P.SnowlineCm = 0.0; P.bRained = false;
 		return P;
 	}
 
@@ -599,7 +610,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainClimateNeutralTest, "Slonk.Terrain
 bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 {
 	// A world with no climate of its own (strangeness 0: the home system, the charted neighbours) is the world it always
-	// was, bit for bit: every field of the samples of six kinds of world at three levels of detail, and everything a
+	// was, bit for bit: every field of the samples of seven kinds of world at three levels of detail, and everything a
 	// chunk build makes (the drawn ground, its attributes, the forest's cover, the rocks and plants), against hashes taken
 	// before the climate axis was added (taken again when the ranges were worn into gullies, 2026-12-03, and when the gullies
 	// were eased in over the ranges' fringe and the snow lay by them as they show, 2026-12-05; the desert's again when its snow
@@ -616,15 +627,18 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 	// all the fields' then too, with nothing in them changed, when the hash came to take in every field of a sample, where it
 	// had left out nineteen: by those it had they are still 0x7a8943bf, 0x272c94b2, 0x38c0f14d, 0xf895fae4, 0x2c090e5e,
 	// 0xd99900ae, 0xe63d76ba, 0x50335ed5, 0x0c790c61, 0xf1a3141b, 0xc860ca1f, 0xa42a1086, 0x4d6d974d, 0xe5e67cbb, 0xeca29ff8,
-	// 0x5a0cb4c2, 0xf0178c00 and 0x8e5d3d06).
+	// 0x5a0cb4c2, 0xf0178c00 and 0x8e5d3d06). The lava world's and the Mars's were taken again, and a moon's first, when worlds no
+	// rain has worn came to have craters and lava for an Earth's ranges, 2026-12-25 (FPlanetTerrainParams::bRained): they were
+	// 0xf7310906, 0x932085ff, 0x3c5c07a5, 0x30671102, 0xb687326d and 0x37931af2. The other four worlds' stayed as they were.
 	struct FWorld { const TCHAR* Name; FPlanetTerrainParams P; uint32 Golden[3]; };
 	const FWorld Worlds[] = {
 		{ TEXT("Earth-like"), EarthLike(6371.0), { 0x643ba3e7u, 0xeffecf50u, 0xc3d75364u } },
 		{ TEXT("desert"), DesertLike(6371.0), { 0x7f2f330au, 0x54c1b04bu, 0x12d8b5e3u } },
 		{ TEXT("ocean"), OceanLike(), { 0xcf633a6au, 0x148b500eu, 0xe0349d07u } },
 		{ TEXT("ice"), IceLike(), { 0xb7923e2eu, 0xf9a6c72eu, 0x1440d8e5u } },
-		{ TEXT("lava"), LavaLike(), { 0xf7310906u, 0x932085ffu, 0x3c5c07a5u } },
-		{ TEXT("Mars"), MarsLike(), { 0x30671102u, 0xb687326du, 0x37931af2u } },
+		{ TEXT("lava"), LavaLike(), { 0x1af2e5f1u, 0x85f970edu, 0x6e304d5eu } },
+		{ TEXT("Mars"), MarsLike(), { 0x81f18fbeu, 0x7d445800u, 0x09b884c7u } },
+		{ TEXT("moon"), MoonLike(), { 0x7b81b441u, 0x12531cc1u, 0x2d845d08u } },
 	};
 	const double Levels[3] = { 0.0, 2.0e4, 2.0e6 };
 	for (const FWorld& W : Worlds)

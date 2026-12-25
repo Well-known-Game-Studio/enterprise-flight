@@ -428,6 +428,248 @@ namespace
 		}
 		return Best;
 	}
+	/** The highlands no water has cut: blunt massifs and swells, their crests rounded off (a ridge's crease eased over
+	 *  Round of the noise) and hardly any roughness on them, as what strikes the ground and its slow creep leave them.
+	 *  0..1, on the lattice ErodedRidged() is read on, so a world's ranges stand where they stood. */
+	double BluntRange(const FVector& P, int32 Octaves)
+	{
+		constexpr double Round = 0.22, Gain = 0.42;
+		double Sum = 0.0, Amp = 1.0, Norm = 0.0;
+		FVector Q = P;
+		for (int32 i = 0; i < 5; ++i)
+		{
+			Norm += Amp;
+			// (An octave the sample is too coarse for counts at what it adds on the mean.)
+			if (i < Octaves)
+			{
+				const double N = RidgeBase(Q);
+				Sum += Amp * FMath::Max(1.0 - (FMath::Sqrt(N * N + Round * Round) - Round) * 1.25, 0.0);
+			}
+			else { Sum += Amp * 0.72; }
+			Amp *= Gain; Q *= 2.1; Q += FVector(5.13, 31.7, 11.9);
+		}
+		const double T = Sum / Norm;
+		return T * T;
+	}
+
+	/** One crater's shape at R of its radius out from its middle, cm about the ground it struck: Dcm across, Fresh 0..1
+	 *  how little it has been worn since (by what struck after it, and by creep: a worn one is shallow and its rim is
+	 *  round), SimpleCm the width past which a world's gravity brings a crater's walls down. A small one is a bowl, a
+	 *  fifth as deep as it is wide; a greater one shallower for its width, its floor flat and its walls slumped in
+	 *  terraces, with a peak in the middle, and from about eight times SimpleCm a ring of them (Pike 1977's shapes, for
+	 *  the Moon). Its rim falls away outside into what it threw out, to nothing at CraterReach. */
+	constexpr double CraterReach = 1.9;
+	/** The width past which a world's gravity brings a crater's walls down, cm. (Gravity goes about with a world's radius: the Moon's
+	 *  craters slump from some 15 km across, a Mars's from 8.) */
+	double SimpleCraterCm(double RadiusCm) { return 1.5e6 * 1.737e8 / FMath::Max(RadiusCm, 1.0e7); }
+	double CraterShape(double R, double Dcm, double Fresh, double SimpleCm, double DepthBy, double Uneven)
+	{
+		if (R >= CraterReach) { return 0.0; }
+		const double X = Dcm / SimpleCm, Cx = SmoothStep(0.8, 2.0, X);
+		// How deep under its rim, how high its rim over the ground, how much of it is floor.
+		const double Deep = 0.2 * Dcm * (X <= 1.0 ? 1.0 : FMath::Pow(X, -0.7)) * DepthBy * (0.12 + 0.88 * Fresh);
+		const double Rim = 0.04 * Dcm * (X <= 1.0 ? 1.0 : FMath::Pow(X, -0.6)) * DepthBy * (0.25 + 0.75 * Fresh);
+		const double Floor = FMath::Lerp(0.08 + 0.25 * (1.0 - Fresh), FMath::Min(0.36 * FMath::Pow(FMath::Max(X, 1.0), 0.25), 0.8), Cx);
+		const double T = FMath::Max((R - Floor) / (1.0 - Floor), 0.0);
+		// The wall: as a bowl's; slumped, steep under the rim and in steps below it.
+		double Wall = FMath::Pow(T, 1.8);
+		if (Cx > 0.0 && T < 1.0) { Wall += Cx * (0.3 + 0.7 * Fresh) * 0.05 * FMath::Sin(T * 9.0 + 7.0 * Uneven) * SmoothStep(-0.35, 0.25, Uneven) * SmoothStep(0.05, 0.4, T) * (1.0 - SmoothStep(0.7, 1.0, T)); }
+		const double In = Rim - Deep + Deep * Wall;
+		// What it threw out: a third power's fall, brought to nothing at its reach.
+		const double Rr = FMath::Max(R, 0.7);
+		const double Out = Rim * (1.0 / (Rr * Rr * Rr)) * (1.0 - SmoothStep(1.3, CraterReach, R));
+		// Where they meet, the rim's crest, rounded the more it is worn.
+		const double K = (0.5 + 1.8 * (1.0 - Fresh)) * Rim + 1.0e-6;
+		const double Dl = FMath::Max(K - FMath::Abs(In - Out), 0.0) / K;
+		double H = FMath::Min(In, Out) - Dl * Dl * K * 0.25;
+		if (Cx > 0.0)
+		{
+			const double Ring = SmoothStep(6.0, 12.0, X), At = 0.5 * Floor * Ring;
+			const double Off = (R - At) / FMath::Lerp(0.16, 0.10, Ring);
+			H += Cx * (0.12 + 0.88 * Fresh) * Deep * FMath::Lerp(0.42, 0.22, Ring) * FMath::Exp(-Off * Off) * FMath::Max(1.0 + 1.6 * Uneven, 0.0);
+		}
+		return H;
+	}
+
+	/** What StrewnNear() found about the last place it was asked of for each size, on this thread: the points of the cells about the
+	 *  cell the place lay in. Samples come in rows, a fifth of a cell apart at the most, so nearly all of them find it as it was;
+	 *  what it holds goes by the cell alone, so an answer is the same whichever place was asked of before. */
+	struct FStrewn
+	{
+		struct FPoint { FVector At; uint32 Hash; };
+		int64 Cell[3] = { 0, 0, 0 }, Salt = 0;
+		FVector Off = FVector::ZeroVector;
+		double Rq = 0.0;
+		int32 Span = 0;
+		TArray<FPoint, TInlineAllocator<27>> Points;
+	};
+	constexpr int32 StrewnSlots = 32;
+	thread_local FStrewn GStrewn[StrewnSlots];
+
+	/** The features of one size strewn over a ball's surface: each cell of a lattice about it may hold one (Many of them do, by a
+	 *  hash of the cell and Salt), at a hashed point of the cell, brought straight out onto the surface, so each is whole and not a
+	 *  slice of a ball. Rq the ball's radius in cells, Off the lattice's shift, Slot which of GStrewn's is this size's. Visit is
+	 *  given, for every one whose middle lies within Reach (cells) of Dir, the way from there to Dir, how far, its hash, and that as
+	 *  a share of 1 (under Many). */
+	template <typename FVisit>
+	void StrewnNear(const FVector& Dir, double Rq, const FVector& Off, double Reach, double Many, int64 Salt, int32 Slot, FVisit&& Visit)
+	{
+		const FVector Q = Dir * Rq + Off;
+		const int64 I[3] = { (int64)FMath::Floor(Q.X), (int64)FMath::Floor(Q.Y), (int64)FMath::Floor(Q.Z) };
+		// (How far off, across the ground, the lattice's own point may lie: up to half a cell over the surface or under it, and spread
+		// as much wider as it lies further out. Past a cell, on a ball a few cells across, the cells two off are looked at too.)
+		const double Side2 = FMath::Square(Reach * (1.0 + 0.5 / FMath::Max(Rq, 0.5)));
+		const int32 Span = Side2 + 0.25 > 1.0 ? 2 : 1;
+		FStrewn& S = GStrewn[Slot];
+		if (S.Cell[0] != I[0] || S.Cell[1] != I[1] || S.Cell[2] != I[2] || S.Salt != Salt || S.Rq != Rq || S.Off != Off || S.Span != Span)
+		{
+			S.Cell[0] = I[0]; S.Cell[1] = I[1]; S.Cell[2] = I[2]; S.Salt = Salt; S.Rq = Rq; S.Off = Off; S.Span = Span;
+			S.Points.Reset();
+			const double Lo2 = FMath::Square(FMath::Max(Rq - 0.5, 0.0)), Hi2 = FMath::Square(Rq + 0.5);
+			for (int32 dz = -Span; dz <= Span; ++dz)
+			for (int32 dy = -Span; dy <= Span; ++dy)
+			for (int32 dx = -Span; dx <= Span; ++dx)
+			{
+				const uint32 H = Hash3((I[0] + dx) * 3 + 1, (I[1] + dy) * 7 + 2, (I[2] + dz) * 11 + Salt);
+				const FVector In(((H >> 8) & 255) / 255.0, ((H >> 16) & 255) / 255.0, ((H >> 24) & 255) / 255.0);
+				// (Those within half a cell of the surface.)
+				const double C2 = FVector((double)(I[0] + dx) - Off.X + In.X, (double)(I[1] + dy) - Off.Y + In.Y, (double)(I[2] + dz) - Off.Z + In.Z).SizeSquared();
+				if (C2 >= Lo2 && C2 < Hi2) { S.Points.Add(FStrewn::FPoint{ FVector(dx + In.X, dy + In.Y, dz + In.Z), H }); }
+			}
+		}
+		const FVector In(Q.X - (double)I[0], Q.Y - (double)I[1], Q.Z - (double)I[2]);
+		for (const FStrewn::FPoint& P : S.Points)
+		{
+			const FVector To = P.At - In;
+			const double To2 = To.SizeSquared(), Rise = FVector::DotProduct(To, Dir);
+			const double Own = (P.Hash & 255) / 256.0;
+			if (To2 - Rise * Rise > Side2 || Own >= Many) { continue; }
+			// (Brought out onto the surface: More is how much further from the ball's middle it is than the place, squared.)
+			const double More = 2.0 * Rq * Rise + To2, Out = FMath::Sqrt(Rq * Rq + More), By = Rq / Out;
+			const FVector At = Dir * (By * More / (Out + Rq)) - To * By;
+			const double D2 = At.SizeSquared();
+			if (D2 < Reach * Reach) { Visit(At, FMath::Sqrt(D2), P.Hash, Own); }
+		}
+	}
+
+	/** What has struck a world no rain wears (not FPlanetTerrainParams::bRained), at Dir: craters of every size from half
+	 *  the world's radius down, those half as wide four times as many (as they are counted on old ground), each whole and
+	 *  where it fell whatever sample asks. As far as a sample of MinWavelengthCm has them, less what one of LessWavelengthCm
+	 *  has (0: nothing): the structure's, whose finest is RefineStartCm, and the refinement's, the rest. Young, 0..1: how much of
+	 *  the ground there is a plain poured after the most of it fell (the maria), which has few but the small, whose number
+	 *  comes back in no time. */
+	struct FImpacts { double Cm = 0.0; /** 0..1: the bright rock of a young one and what it threw about it. */ double Bright = 0.0; };
+	FImpacts ImpactsAt(const FPlanetTerrainParams& P, const FVector& Dir, double MinWavelengthCm, double LessWavelengthCm, double Young)
+	{
+		FImpacts Hit;
+		const double R = P.RadiusCm;
+		const double SimpleCm = SimpleCraterCm(R);
+		constexpr double Largest = 0.39, Step = 2.5, Smallest = Largest / Step;
+		const auto Shown = [](double Dcm, double Wl) { return Wl <= 0.0 ? 1.0 : 1.0 - SmoothStep(0.22 * Dcm, 0.5 * Dcm, Wl); };
+		double CellCm = 0.5 * R / (2.0 * Largest) / FMath::Max((double)P.CraterScale, 0.1);
+		static_assert(StrewnSlots >= 28);
+		for (int32 s = 0; s < 20; ++s, CellCm /= Step)
+		{
+			const double BigCm = 2.0 * Largest * CellCm;
+			if (BigCm < 200.0 || BigCm <= P.CraterMinCm || 0.5 * BigCm <= MinWavelengthCm) { break; }
+			if (LessWavelengthCm > 0.0 && 0.22 * BigCm / Step >= LessWavelengthCm) { continue; }
+			const double Many = 0.92 * FMath::Lerp((double)P.Craters, (double)P.Craters * (1.0 - 0.94 * SmoothStep(2.0e4, 4.0e5, BigCm)), Young) * SmoothStep(P.CraterMinCm, Step * P.CraterMinCm + 1.0, BigCm);
+			if (Many <= 0.0) { continue; }
+			const FVector Off = P.Seed * 0.31 + FVector(s * 7.3 + 0.17, s * 2.1 + 0.41, s * 5.7 + 0.29);
+			StrewnNear(Dir, R / CellCm, Off, CraterReach * Largest, Many, 3 + s * 1009, s, [&](const FVector& At, double Dist, uint32 H, double Own)
+			{
+				const uint32 H2 = H * 2654435761u + 0x9E3779B9u, H3 = (H2 ^ (H2 >> 15)) * 2246822519u;
+				const double Rad = Smallest / FMath::Sqrt(1.0 - ((H2 >> 8) & 1023) / 1023.0 * (1.0 - 1.0 / (Step * Step)));
+				if (Dist >= CraterReach * Rad) { return; }
+				const double Dcm = 2.0 * Rad * CellCm;
+				const double Show = (Shown(Dcm, MinWavelengthCm) - (LessWavelengthCm > 0.0 ? Shown(Dcm, LessWavelengthCm) : 0.0)) * SmoothStep(0.0, 0.08, Many - Own);
+				if (Show <= 0.0) { return; }
+				// (Its rim no circle: pushed in and out by a twentieth or so, more the greater it is; what it threw out ends at its reach
+				// all round, or it was cut off there.)
+				const double Uneven = Perlin(At * (1.6 / Rad) + FVector((H3 & 255) * 0.37, ((H3 >> 8) & 255) * 0.41, s * 3.3));
+				const double Rn = Dist / (Rad * (1.0 + (Dcm > SimpleCm ? 0.09 : 0.05) * Uneven * (1.0 - SmoothStep(1.2, CraterReach, Dist / Rad))));
+				const double Fr = ((H3 >> 16) & 1023) / 1023.0, Fresh = Fr * Fr;
+				Hit.Cm += CraterShape(Rn, Dcm, Fresh, SimpleCm, (double)P.CraterDepth, Uneven) * Show;
+				if (Fresh > 0.7) { Hit.Bright = FMath::Max(Hit.Bright, (Fresh - 0.7) / 0.3 * Show * (Rn < 1.0 ? 1.0 : 1.0 - SmoothStep(1.0, CraterReach, Rn))); }
+			});
+		}
+		return Hit;
+	}
+	/** What lava has built on a world no rain wears (FPlanetTerrainParams::Volcanic), at Dir, cm: shields a hundred
+	 *  kilometres and more across and a few degrees steep, with a sunk crater at the top; smaller and steeper cones, down to a few
+	 *  hundred metres; and the plains between them of flows, each with a front some tens of metres high, lapped one over
+	 *  another. As far as a sample of MinWavelengthCm has them, less what one of LessWavelengthCm has (0: nothing). OutBare: 0..1,
+	 *  the sunk craters' walls. */
+	double LavaAt(const FPlanetTerrainParams& P, const FVector& Dir, double MinWavelengthCm, double LessWavelengthCm, double& OutBare)
+	{
+		const double R = P.RadiusCm;
+		double Sum = 0.0;
+		constexpr double Largest = 0.66, Step = 2.5, Smallest = Largest / Step, LobesReach = 1.3;
+		const auto Shown = [](double Dcm, double Wl) { return Wl <= 0.0 ? 1.0 : 1.0 - SmoothStep(0.05 * Dcm, 0.25 * Dcm, Wl); };
+		double CellCm = 0.16 * FMath::Min(R, 4.0e8) / Largest;
+		const double Fields = SmoothStep(0.12, 0.5, FbmN(Dir * 9.0 + P.Seed * 0.7, 3, 2.0, 0.5));
+		for (int32 s = 0; s < 8; ++s, CellCm /= Step)
+		{
+			const double BigCm = 2.0 * Largest * CellCm;
+			if (BigCm < 3.0e4 || 0.25 * BigCm <= MinWavelengthCm) { break; }
+			if (LessWavelengthCm > 0.0 && 0.05 * BigCm / Step >= LessWavelengthCm) { continue; }
+			// (The great ones about the world by themselves; the small in fields, some hundreds of kilometres across.)
+			const double Many = P.Volcanic * (s < 2 ? 0.34 : s == 2 ? 0.16 : 0.03 + 0.24 * Fields);
+			if (Many <= 0.0) { continue; }
+			const FVector Off = P.Seed * 0.43 + FVector(s * 5.9 + 0.37, s * 3.7 + 0.71, s * 8.3 + 0.13);
+			StrewnNear(Dir, R / CellCm, Off, LobesReach * Largest, Many, 1 + s * 2003, 20 + s, [&](const FVector& At, double Dist, uint32 H, double Own)
+			{
+				const uint32 H2 = H * 2654435761u + 0x9E3779B9u, H3 = (H2 ^ (H2 >> 15)) * 2246822519u;
+				const double Rad = Smallest / FMath::Sqrt(1.0 - ((H2 >> 8) & 1023) / 1023.0 * (1.0 - 1.0 / (Step * Step)));
+				const double Dcm = 2.0 * Rad * CellCm;
+				// (Each lower the nearer its field is to having too few for it: there and not there by the field alone, one that lay
+				// across its edge was cut through.)
+				const double Show = (Shown(Dcm, MinWavelengthCm) - (LessWavelengthCm > 0.0 ? Shown(Dcm, LessWavelengthCm) : 0.0)) * SmoothStep(0.0, 0.05, Many - Own);
+				if (Show <= 0.0) { return; }
+				// (Its foot runs out in lobes, as its flows did; and its flank is of their tongues, which wander and part as they come
+				// down.)
+				const FVector Way = Dist > 1.0e-9 ? At / Dist : FVector::ZAxisVector, Out = At / Rad;
+				const double Lobes = FMath::Clamp(Perlin(Out * 1.7 + Off) * 0.65 + Perlin(Way * 3.1 + Out * 2.3 + Off * 1.7) * 0.35, -1.0, 1.0);
+				const double r = Dist / (Rad * (1.0 + (LobesReach - 1.0) * Lobes * FMath::Min(Dist / Rad, 1.0)));
+				if (r >= 1.0) { return; }
+				// (A great one's a shield, 2 to 5 degrees steep; a cone of a few hundred metres 20 or so.)
+				const double Steep = FMath::Lerp(0.36, 0.05, SmoothStep(4.8, 6.6, FMath::Loge(FMath::Max(Dcm, 1.0)) / 2.302585)) * (0.7 + 0.6 * ((H3 & 255) / 255.0));
+				// (And no taller than its world holds up: 22 km on a Mars, as its tallest is, and the less the greater the world.)
+				const double Most = 2.2e6 * 3.39e8 / FMath::Max(R, 1.0e7);
+				const double Tall = Steep * 0.5 * Dcm / FMath::Sqrt(1.0 + FMath::Square(Steep * 0.5 * Dcm / Most));
+				const double Pit = 0.07 + 0.13 * ((H3 >> 8) & 255) / 255.0;
+				// (Its flank concave, running out onto the plain at the foot, its summit sunk in with a flat floor.)
+				const auto Flank = [Tall](double Up) { return Tall * 1.12 * Up * Up / (Up + 0.12) * (0.45 + 0.55 * Up); };
+				const double Fl = 1.0 - r, Tongues = 1.16 - 2.0 * FMath::Sqrt(FMath::Square(Perlin(Way * 9.0 + Out * 4.0 + Off * 0.9)) + 0.006);
+				double Z = Flank(Fl);
+				Z += Tall * 0.012 * Tongues * SmoothStep(0.1, 0.4, r) * SmoothStep(0.0, 0.35, Fl);
+				const double In = 1.0 - SmoothStep(Pit * 0.75, Pit, r + 0.02 * Lobes);
+				const double Floor = Flank(1.0 - Pit) - Tall * (0.06 + 0.12 * ((H3 >> 16) & 255) / 255.0);
+				Z = FMath::Lerp(Z, FMath::Min(Z, Floor), In);
+				Sum += Z * Show;
+				OutBare = FMath::Max(OutBare, 4.0 * In * (1.0 - In) * Show);
+			});
+		}
+		// The flows: each set the level ground between contours of a noise, with a front down to the one under it.
+		const double Lam[3] = { 6.0e6, 1.1e6, 2.0e5 }, Thick[3] = { 6000.0, 2500.0, 900.0 };
+		for (int32 i = 0; i < 3; ++i)
+		{
+			const double Sh = (MinWavelengthCm <= 0.0 ? 1.0 : 1.0 - SmoothStep(0.04 * Lam[i], 0.2 * Lam[i], MinWavelengthCm)) - (LessWavelengthCm > 0.0 ? 1.0 - SmoothStep(0.04 * Lam[i], 0.2 * Lam[i], LessWavelengthCm) : 0.0);
+			if (Sh <= 0.0) { continue; }
+			FVector G;
+			// (The place itself carried to and fro a little first: a noise's own contours run along its lattice, and the flows had square corners. Three times as far, it folds over, and they are drawn out in combs.)
+			const FVector At = Dir * (R / Lam[i]) + P.Seed * 1.9 + FVector(i * 11.0, 3.0, 7.0);
+			const FVector Carried(Perlin(At * 1.27 + FVector(5.3, 0.0, 0.0)), Perlin(At * 1.27 + FVector(0.0, 8.1, 0.0)), Perlin(At * 1.27 + FVector(0.0, 0.0, 2.9)));
+			const double N = FbmND(At + Carried * 0.18, OctavesFor(Lam[i], MinWavelengthCm, 6), 2.0, 0.55, G) * 3.5;
+			const double Fr = N - FMath::FloorToDouble(N);
+			// (Its front as steep all along it, some 15 degrees, however far apart two of them are: by the noise's own steps, it was a
+			// bank here and nothing there, and the plains were strewn with worms.)
+			const double Wide = FMath::Clamp(6.0 * Thick[i] / Lam[i] * 3.5 * (G - Dir * FVector::DotProduct(G, Dir)).Size(), 0.02, 0.5);
+			// (Level, and then its front: the same at both ends of a step, and 0 on the mean.)
+			Sum += (SmoothStep(1.0 - Wide, 1.0, Fr) - Fr + 0.5 - 0.5 * Wide) * Thick[i] * P.Volcanic * Sh;
+		}
+		return Sum;
+	}
 	/** How high the boulders of a field stand at P, 0..1: round-topped, on NearestCrater()'s feature points, the tallest there
 	 *  where some overlap. Gate, how many of them there are, changes along the ground: each grows out of it as the gate
 	 *  passes its own, and is not there whole or not at all, or one that lay across the line was cut through, with a sheer
@@ -778,7 +1020,10 @@ namespace SlonkTerrain
 		// (Where the land is in a gully, -1 on the ribs between them to 1 at a gully's bottom, from the ranges' and their valleys'
 		// walls' gullies, for the snow to lie by.)
 		double Hollow = 0.0;
-		if (MtnMask > 0.001)
+		// (The ranges, and the tablelands below, are not worked out where they are under a thousandth, for time. Where no rain has
+		// roughened the ground, that thousandth stood as a step of some metres all round them: from nothing there.)
+		const double Least = P.bRained ? 0.001 : 0.0;
+		if (MtnMask > Least)
 		{
 			// Ridges every ~50 km on an Earth (base wavelength Lambda0/40), fourteen octaves at gain 0.5 (at 0.6 the
 			// fine octaves drowned the ranges' own shape in an even roughness; at 0.5 the crest lines join into a
@@ -791,7 +1036,9 @@ namespace SlonkTerrain
 			const double SlopeScale = 0.65 * MtnMask * P.ReliefCm / RangeRidgeCm;
 			// (Only where the gullies are laid: not on the copies the land model, its carve and its floods read, which leave
 			// them out; the range's slope only where the first of them is fine enough for the sample to have.)
-			const bool bLaid = bGullies && P.bSmallValleys;
+			const bool bLaid = bGullies && P.bSmallValleys && P.bRained;
+			if (!P.bRained) { Mtn = BluntRange(QW * 40.0 / 1.6 + FVector(3.0, 71.0, 0.0), OctavesFor(RangeRidgeCm * 1.6, MtnFloorCm, 5, 2.1)); }
+			else
 			Mtn = FMath::Pow(ErodedRidged(QW * 40.0 + FVector(3.0, 71.0, 0.0), Dir, OctavesFor(RangeRidgeCm, MtnFloorCm, 14, 2.1), 14, 2.1, 0.5, 0.9, SlopeScale, MountainErode, MTn.Widen, MTn.WideOctaves), 1.3);
 			if (bLaid && MinWavelengthCm < MTn.First * RangeRidgeCm)
 			{
@@ -810,6 +1057,7 @@ namespace SlonkTerrain
 					const FVector Qwd = Qd + FVector(FbmN(Qd * 0.45 + FVector(7.1, 0.0, 0.0), 3, 2.0, 0.5), FbmN(Qd * 0.45 + FVector(0.0, 3.3, 0.0), 3, 2.0, 0.5), FbmN(Qd * 0.45 + FVector(0.0, 0.0, 11.7), 3, 2.0, 0.5)) * 0.55;
 					const double Ld = bCoast ? SmoothStep(Sea - 0.015, Sea + 0.015, FbmN(Qwd, OctavesFor(Lambda0, MinWavelengthCm, 7, 2.2), 2.2, 0.5) * 0.5 + 0.5) : Land;
 					const double Md = SmoothStep(MtnLo, MtnLo + 0.2, FbmN(Qd * 1.7 + FVector(31.0, 0.0, 0.0), 3, 2.0, 0.5) * 0.5 + 0.5) * Ld * MaskBy;
+					if (!P.bRained) { return Md * BluntRange(Qwd * 40.0 / 1.6 + FVector(3.0, 71.0, 0.0), OctavesFor(RangeRidgeCm * 1.6, MtnFloorCm, 5, 2.1)); }
 					return Md * FMath::Pow(ErodedRidged(Qwd * 40.0 + FVector(3.0, 71.0, 0.0), Dir, RangeOct, 14, 2.1, 0.5, 0.9, 0.65 * Md * P.ReliefCm / RangeRidgeCm, MountainErode, MTn.Widen, MTn.WideOctaves), 1.3);
 				};
 				const FVector T1 = FVector::CrossProduct(Dir, FMath::Abs(Dir.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector).GetSafeNormal(), T2 = FVector::CrossProduct(Dir, T1);
@@ -849,7 +1097,7 @@ namespace SlonkTerrain
 		// farther out: the Colorado Plateau's cliffs with Monument Valley before them. The distance to the edge comes
 		// from the field's own gradient, so the scarp is as sharp wherever the field climbs slowly or fast.
 		double Cap = 1.0, CapSide = 0.0, CapTop = 0.0;
-		if (P.Canyons > 0.f && Tableland > 0.001)
+		if (P.Canyons > 0.f && Tableland > Least)
 		{
 			const double TablePerCm = 0.5 * 1.1 * CS * (GTable - Dir * FVector::DotProduct(GTable, Dir)).Size() / R;
 			const double ScarpCm = 0.12 * WidthCm, RetreatCm = 2.0 * WidthCm;
@@ -910,7 +1158,7 @@ namespace SlonkTerrain
 		// The plateau rises a quarter of the relief (2.3 km on an Earth) so a canyon has something to cut into; the
 		// cap is its top three fifths, the soft beds' two fifths stay under the scarp and its islands.
 		H += Tableland * 0.25 * FMath::Max(P.Canyons, 0.3f) * (0.4 + 0.6 * Cap);
-		if (CanyonZone > 0.001)
+		if (CanyonZone > Least)
 		{
 			const double F = 5.0; // one valley line per ~400 km on an Earth-size world
 			const double CellCm = Lambda0 / F;
@@ -1093,7 +1341,8 @@ namespace SlonkTerrain
 		H -= River * RiverBedCm / FMath::Max(P.ReliefCm, 1.0);
 
 		// ---- strata: terraces on the canyon walls and steep rock ----
-		if (P.Strata > 0.f && Wall > 0.01)
+		// (From nothing where no rain has roughened the ground, as the ranges and the tablelands: a hundredth of a Mars's strata is some metres.)
+		if (P.Strata > 0.f && Wall > (P.bRained ? 0.01 : 0.0))
 		{
 			const double Step = CanyonUnits / 6.0;
 			if (Step > 1e-9)
@@ -1110,7 +1359,18 @@ namespace SlonkTerrain
 		// ---- craters ----
 		// (StampH: of them, those too small for the land model's cells to have, for the land shaped by its water, below.)
 		double CraterShade = 0.0, StampH = 0.0;
-		if (P.Craters > 0.f)
+		if (P.Volcanic > 0.f && !P.bRained)
+		{
+			double Bare = 0.0;
+			H += LavaAt(P, Dir, MinWavelengthCm, 0.0, Bare) / FMath::Max(P.ReliefCm, 1.0);
+		}
+		if (P.Craters > 0.f && !P.bRained)
+		{
+			const FImpacts Hit = ImpactsAt(P, Dir, MinWavelengthCm, 0.0, FMath::Min(Maria * 1.25, 1.0));
+			H += Hit.Cm / FMath::Max(P.ReliefCm, 1.0);
+			CraterShade = Hit.Bright;
+		}
+		else if (P.Craters > 0.f)
 		{
 			const FVector QC = Dir * P.CraterScale + P.Seed * 0.31;
 			// Six scales: on a moon the first is 400 km basins, the last 1 km bowls that only the near chunks carry.
@@ -1173,12 +1433,12 @@ namespace SlonkTerrain
 			const int32 Oct = OctavesFor(DetailLambda, MinWavelengthCm, 8, 2.0);
 			const double Rocky = FMath::Clamp(MtnMask * Mtn * 2.0 + Wall * 0.8 + Carve * 0.5 + (P.bAirless ? 0.3 : 0.0), 0.0, 1.0);
 			// Rock keeps its roughness down the octaves, plains smooth out.
-			const double D = FbmN(QW * 60.0 + FVector(0.0, 0.0, 41.0), Oct, 2.0, 0.5 + 0.12 * Rocky);
+			const double D = FbmN(QW * 60.0 + FVector(0.0, 0.0, 41.0), Oct, 2.0, !P.bRained ? 0.42 : 0.5 + 0.12 * Rocky);
 			// The gorge floor around the river stays level so the water does not climb the hills.
-			const double HillAmp = (0.01 + 0.02 * Rocky) * (0.3 + 0.7 * Land) * (1.0 - Banks);
+			const double HillAmp = (!P.bRained ? 0.012 * (1.0 - 0.7 * Maria) : 0.01 + 0.02 * Rocky) * (0.3 + 0.7 * Land) * (1.0 - Banks);
 			H += D * HillAmp;
 			// (On the ranges, none finer than the ridges' floor either: the gullies take their place.)
-			if (MtnFloorCm > MinWavelengthCm && MtnMask * Mtn > 0.05)
+			if (P.bRained && MtnFloorCm > MinWavelengthCm && MtnMask * Mtn > 0.05)
 			{
 				const double Dc = FbmN(QW * 60.0 + FVector(0.0, 0.0, 41.0), OctavesFor(DetailLambda, MtnFloorCm, 8, 2.0), 2.0, 0.5 + 0.12 * Rocky);
 				H -= (D - Dc) * HillAmp * SmoothStep(0.05, 0.3, MtnMask * Mtn);
@@ -1248,7 +1508,7 @@ namespace SlonkTerrain
 				Shaped *= Free;
 			}
 		}
-		if (bGullies && P.bSmallValleys && MtnMask > 0.001 && HeightCm > 0.0 && Shaped < 0.9999)
+		if (bGullies && P.bSmallValleys && P.bRained && MtnMask > 0.001 && HeightCm > 0.0 && Shaped < 0.9999)
 		{
 			const double Fade = (1.0 - FMath::Clamp(Banks, 0.0, 1.0)) * SmoothStep(0.0, 1.0e4, FieldCm) * (1.0 - BedW) * (1.0 - Shaped);
 			const double Depth0 = MTn.Amp * MtnMask * 0.65 * P.ReliefCm * (1.0 - 0.88 * Maria) * Fade;
@@ -1504,6 +1764,8 @@ namespace SlonkTerrain
 		}
 		Out.GroundCm = HeightCm;
 		Out.bWater = !P.bAirless && HeightCm < 0.0;
+		// (No beach where there is no sea: as if the shore were sheltered from it, or a line of sand lay where the ground passes 0.)
+		if (P.bAirless) { Out.Sheltered = 1.f; }
 		Out.HeightCm = HeightCm;
 		if (bHeightOnly) { return Out; }
 		Out.WaterCm = 0.0;
@@ -1679,7 +1941,9 @@ namespace SlonkTerrain
 			const double Rainy = SmoothStep(0.5, 0.85, Wet);
 			Soil = SoilOn * SmoothStep(0.25, 0.6, Wet) * (1.0 - SmoothStep(0.45, 0.8, HeightCm / Line)) * SmoothStep(-0.75 - Rainy, 0.05 - 0.7 * Rainy, (double)Out.Lie);
 		}
-		Out.Rock = (float)(FMath::Clamp(FMath::Max(MtnMask * Mtn * 2.5 * (1.0 - 0.9 * Soil) + Wall + CraterShade * 0.5, CapTop * 0.6), 0.0, 1.0) * (1.0 - Laid));
+		// (Where no rain ever carried it off, a range lies under what has been broken from it: bare on its steep walls alone, which
+		// the material sees for itself.)
+		Out.Rock = (float)(FMath::Clamp(FMath::Max(MtnMask * Mtn * (P.bRained ? 2.5 : 0.6) * (1.0 - 0.9 * Soil) + Wall + CraterShade * 0.5, CapTop * 0.6), 0.0, 1.0) * (1.0 - Laid));
 		// (Nothing grows on a salt crust: less as it thickens, and none where it is whole (99 parts in 100 and more), as its
 		// edge fades in.)
 		Out.Wet = (float)(Wet * (1.0 - FMath::Clamp((double)Out.Salt / 0.99, 0.0, 1.0)));
@@ -1694,7 +1958,7 @@ namespace SlonkTerrain
 		Out.Linea = (float)FMath::Clamp(Linea * P.Lineae, 0.0, 1.0);
 		// Badlands where the soft beds are bared and too dry for anything to hold them, in patches; the refinement
 		// cuts them into gullies. Rain makes them, so a world without air has none.
-		if (BadZone > 0.001 && !P.bAirless)
+		if (BadZone > 0.001 && !P.bAirless && P.bRained)
 		{
 			const double Patch = SmoothStep(0.35, 0.55, FbmN(Dir * (R / (1.5 * WidthCm)) + P.Seed * 0.7, 3, 2.0, 0.5) * 0.5 + 0.5);
 			Out.Badland = (float)FMath::Clamp(BadZone * (1.0 - SmoothStep(0.3, 0.6, Wet)) * Patch, 0.0, 1.0);
@@ -1999,6 +2263,18 @@ namespace SlonkTerrain
 			if (S.ShoreCm > 0.0) { LedgeAdd = FMath::Lerp(LedgeAdd, FMath::Max(LedgeAdd, -0.5 * FMath::Max(S.HeightCm - S.ShoreCm, 0.0)), SmoothStep(0.0, 0.3, (double)S.ShoreW)); }
 		}
 		Add += LedgeAdd;
+		if (P.Volcanic > 0.f && !P.bRained)
+		{
+			double Bare = 0.0;
+			Add += LavaAt(P, Dir, MinWavelengthCm, RefineStartCm, Bare);
+		}
+		// Craters under the structure's (ImpactsAt()), down to the finest a mesh can show.
+		if (P.Craters > 0.f && !P.bRained)
+		{
+			const FImpacts Hit = ImpactsAt(P, Dir, MinWavelengthCm, RefineStartCm, FMath::Min(MariaAt(P, Dir) * 1.25, 1.0));
+			Add += Hit.Cm;
+			S.Crater = (float)FMath::Max((double)S.Crater, Hit.Bright);
+		}
 		// Keep the coast where it is: the refinement fades out over the first few metres above the sea, or above a lake or a
 		// river beside it (ShoreCm), so no dry hollow sinks under the water's level at its edge.
 		if (!P.bAirless) { Add *= SmoothStep(0.0, 600.0, S.HeightCm - S.ShoreCm); }
@@ -2050,8 +2326,25 @@ namespace SlonkTerrain
 	{
 		const FPlanetTerrainSample S = Sample(P, Dir, 0.0);
 		// (Over water, the water's: a lake's or a river's level, the sea's 0.)
-		return S.bWater ? FMath::Max(S.WaterCm, 0.0) : FMath::Max(S.HeightCm, 0.0);
+		return S.bWater ? FMath::Max(S.WaterCm, 0.0) : OverSeaCm(P, S.HeightCm);
 	}
+
+	double DeepestCm(const FPlanetTerrainParams& P)
+	{
+		if (!P.bAirless || P.bBareSphere) { return 0.0; }
+		// (Its hills and the small craters of a moon with air go a little under it.)
+		double Deep = 0.35 * P.ReliefCm;
+		// (Its greatest crater's floor, which is the deepest, and four fifths as much again for those one within another: on a small moon
+		// far more than its relief.)
+		if (!P.bRained && P.Craters > 0.f)
+		{
+			const double Dcm = 0.5 * P.RadiusCm / FMath::Max((double)P.CraterScale, 0.1), X = Dcm / SimpleCraterCm(P.RadiusCm);
+			Deep = FMath::Max(Deep, 1.8 * 0.2 * Dcm * (X <= 1.0 ? 1.0 : FMath::Pow(X, -0.7)) * P.CraterDepth);
+		}
+		return FMath::Min(Deep, 0.2 * P.RadiusCm);
+	}
+	double LowestCm(const FPlanetTerrainParams& P) { return FMath::Min(FMath::Max(1.5 * P.ReliefCm, DeepestCm(P)), 0.2 * P.RadiusCm); }
+	double BedsOf(const FPlanetTerrainParams& P) { return P.bRained ? 1.0 : SmoothStep(0.2, 0.6, (double)P.Strata); }
 
 	double GeologyReliefCm(const FPlanetTerrainParams& P, float Geo)
 	{

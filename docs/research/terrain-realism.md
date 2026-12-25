@@ -164,11 +164,47 @@ The review also found an older fault, fixed since: a straight wall of 30 to 60 m
 
 ![the wall beside a lake, before and now](../media/lake_wall_before_after.jpg)
 
-That fault had cousins, and they are gone too. The ground shaped by its water is worked out from cell to cell as if every step were as long as at a face's middle; by its edges a step is 0.67 to 1.15 of that. So the ranges stood too steep there: 3 to 4% of their hillsides over 45 degrees by a corner, for 0.1% at a face's middle, and now 0.2 to 0.3%. The ridges and the lakes' headlands there take other shapes than they had. Where three faces meet, a lake's shore or a drained lake's bed read otherwise from each. And a ledge could lie 20 m under a lake some way in from its shore, for the ledges were held off it only some tens of metres out; they are held as far as the gullies now. One piece of code says how long a step is anywhere on a face (`SlonkTerrain::FFaceStep`), and `Slonk.Land.FaceStep` holds it. Three things stay as they are. The model's own cells are smaller by the edges, so its valleys lie closer there and its hillsides are a tenth to a fifth steeper on the mean. The land's smoothings and its creep still go by cells, and so does how much land each is taken to drain, which makes no edge one could see. And the wear that finds the rivers' ways counts in steps: to change that would make every saved world's rivers again, for nothing one could see.
+That fault had cousins, and they are gone too. The ground shaped by its water is worked out from cell to cell as if every step were as long as at a face's middle; by its edges a step is 0.67 to 1.15 of that. So the ranges stood too steep there: 3 to 4% of their hillsides over 45 degrees by a corner, for 0.1% at a face's middle, and now 0.2 to 0.3%. Every range changed a little by it, not those by the edges alone, for a ridge lies where its valleys leave it: on one world the ground in the ranges moved by 12 m on the median in the middle of a face and by 69 m near its edges, and near the edges about one town in fourteen went and as many came, for people settle by how the ground slopes. Where three faces meet, a lake's shore or a drained lake's bed read otherwise from each. And a ledge could lie 20 m under a lake some way in from its shore, for the ledges were held off it only some tens of metres out; they are held as far as the gullies now. One piece of code says how long a step is anywhere on a face (`SlonkTerrain::FFaceStep`), and `Slonk.Land.FaceStep` holds it. (On a small world, under some 1,170 km in radius, each square tile of valleys took one length for all its steps at first, so by the cube's corners two tiles disagreed on some 6% of the ground they share, blended over 2 km. Each place goes by its own now, and they disagree on 0.06%.) Three things stay as they are. The model's own cells are smaller by the edges, so its valleys lie closer there and its hillsides are a tenth to a fifth steeper on the mean. The land's smoothings and its creep still go by cells, and so does how much land each is taken to drain, which makes no edge one could see. And the wear that finds the rivers' ways counts in steps: to change that would make every saved world's rivers again, for nothing one could see.
 
 ![mountains by a corner of the cube, before and now](../media/face_corner_before_after.jpg)
 
 Not done: fans of scree that spread out below a gully (the heaps follow the cliffs, and nothing gathers them into cones); and from half a kilometre to two, a cliff's lip has a tooth for each of the mesh's cells, plainest where snow meets rock.
+
+## Ground no rain has worn (stage 7, 2026-12-25)
+
+Moons, Mars, Venus and lava worlds had an Earth's mountains: the same ridges, spurs and gullies, only without rivers in them. Those are shapes that running water cuts, and nothing ran there. One number shows it. Take a hillside, and compare how rough it is across the way it falls with how rough it is down it. Rain cuts furrows down a slope, so ground it has worn is rougher across. The highlands of both kinds of moon, of a Mars and of a Venus were 2.6 to 4.7 times rougher across, at the sizes gullies come in. Now they are 0.76 to 1.01 times, at every size from 5 m to 1.3 km.
+
+![four worlds, before and now](../media/wear_before_after.jpg)
+
+What each has instead (`FPlanetTerrainParams::bRained` and the numbers under it, set in `APlanetBody::MakeTerrainParams`):
+
+| World | Its highlands | What has struck it | What lava has made |
+|---|---|---|---|
+| Rocky moon | blunt massifs, crests rounded off | craters of every size, from half the moon's radius down to 2 m | nothing but its dark plains, which are younger and have few great craters |
+| Icy moon | the same, lower | fewer, and less than half as deep: ice creeps back | nothing |
+| Lava moon | the same | none left: buried as fast as they come | shields, cones and flows all over |
+| Mars | the same; its dry canyons and mesas as they were | many, none under 30 m, which its thin air burns up | some |
+| Venus | the same, and no canyons: no river cut any | very few, none under 3 km: its air stops the rest | much |
+| Lava world | the same as on Venus | few | all over |
+
+- **Craters** come as they are counted on old ground: half as wide, four times as many. A small one is a bowl a fifth as deep as it is wide. Past a width set by the world's gravity (15 km on our Moon) the walls slump into terraces, the floor is flat and a peak stands in the middle; the greatest have a ring of peaks. Old ones are shallow with round rims, and a few young ones are bright.
+- **Volcanoes:** shields a hundred kilometres and more across and a few degrees steep, with a sunk crater at the top, 22 km tall at the most on a Mars and less on a greater world (some 12 to 19 km on a Venus and a lava world), and smaller, steeper cones in fields. The plains between are flows, lapped one over another, each with a front of 9 to 60 m.
+- **No water's ice at the poles** of a rocky, lava or hazy moon, a Venus or a lava world. A quarter of all worlds rolled polar caps whatever they were.
+- **Rubble** covers the highlands, which are bare rock on their steep walls alone. Loose stones are broken, not rounded; a fifth as many are cobbles.
+
+A moon with air and haze, a Titan, keeps an Earth's ranges for now: its ground is as it was, and only its polar caps are gone. It has rain, of methane, and gets its own land next.
+
+**What went wrong on the way**
+- **Cliffs nothing had made.** Several shapes began at a thousandth of their height rather than at nothing, to save time. An Earth's rough ground hides that; on a smooth moon it was a cliff of up to 10 m all round the highlands, and on Mars 5 m round the canyon country. Cones at the edge of their field were cut through, up to 580 m sheer. A sweep along 18,000 km of each world finds none now but the canyons' own cliffs.
+- **A Mars with faint old valleys.** A fifth of an Earth's gullies was tried, for the rain it had long ago. They ran side by side in combs over whole ranges, and looked like nothing on Mars. It keeps its great dry channels, which were there already.
+- **Flows that looked like worms.** Their fronts were a bank in one place and nothing in the next. They are as steep all along now, and their square corners, which came of the noise's own grid, are rounded.
+- **Slower landings.** With craters of thirteen sizes to look through at every point, five landings on a moon took 15.2 s, against 12.4 before. Each thread now keeps the craters about the last point it looked at, for the next is nearly always beside it. They take 9.1 s there now, and on a Mars 20.2, for 20.4 before.
+- **Ground under zero.** The great craters' floors lie as much as 13 km under the height a sea would have, a tenth of a moon's ground or so. Much of the game took ground to end there. In such a crater the ground stayed coarse and bare of stones, the autopilot stopped kilometres up, the walls had bold stripes, and on a very small moon the land went missing. And every world had something solid at zero, unseen, which no ship flown by hand could pass: the shuttle, launched in such a crater, was thrown out of it. A world without air has no sea, so its ground is now as low as it is, and it is solid from under its deepest crater. (The independent review found this, in two rounds.)
+- **Volcanoes twice as tall as any.** The highest ground on a lava world stood 41 km up; it is 22 now.
+- **Rock in beds on a moon.** The ground's rock showed the pale and dark layers that water and wind lay down. A moon's shows none now, and a lava world's hardly any. (Its boulders wear the one rock face all boulders do, which has some.)
+- **A test that measured the wrong thing.** The first one asked that a fifth of a moon's ground lie in hollows with no way out. That was a guess. The craters were as many as they should be, and gullied ground scored higher at one size.
+
+Worlds with rain are as they were, to the last bit, but for the small worlds' tiles above, and no saved land is made again: the review compared over 60 of them, and `Slonk.Terrain.ClimateNeutral` holds an Earth, a desert, an ocean and an ice world to it. `Slonk.Terrain.Wear` holds the rest on worlds made as the game makes them: no furrows, craters by size and depth, volcanoes' height and flanks, no stray cliffs, ground under zero and what is solid under it, and who has rain, canyons, ice and beds. It does not look at colours or stones, nor fly a ship. `ship spawnplanet moon kind <rocky|icy|lava>` makes a moon of each kind to look at.
 
 ## Proposed stages
 
@@ -178,6 +214,7 @@ Not done: fans of scree that spread out below a gully (the heaps follow the clif
 4. **Plains and lake shores** by the same method, in place of the egg-box and the comb teeth (built: see below).
 5. **Colour from the land:** green valley floors, bare crests, belts by height, scree under steep ground. (Built: woods in the valleys and hollows and thin on the ribs, soil over a range's slopes as far as it rains, and the ranges' own colours, below.)
 6. **Rock up close** (built, but for fans of scree: see above): cliffs and ledges on steep ground.
+7. **Each world worn by what it has** (built, but for a Titan: see above): craters and lava, and no water's shapes, where no rain falls.
 
 Each stage is its own pull request, judged by the hollows measure, by pictures, and by the existing river tests.
 
@@ -185,7 +222,7 @@ Each stage is its own pull request, judged by the hollows measure, by pictures, 
 - Every watery world's mountains and hills change shape. Towns, landing places and herds are placed on the new ground, so some stand elsewhere or are gone.
 - Saved land is not made again: the land model is as it was, and the ground is shaped from it as it is needed.
 - The prototype would take about 0.9 s for a tile of today's size, before any tuning. Today's tiles take 0.4 s.
-- Dry and airless worlds need their own answer. Water should not shape a moon.
+- Dry and airless worlds need their own answer. Water should not shape a moon. (They have it now, above.)
 
 **What this review did not do**
 - It did not compare with real elevation data. That would need a download, and it is the yardstick I would like next.

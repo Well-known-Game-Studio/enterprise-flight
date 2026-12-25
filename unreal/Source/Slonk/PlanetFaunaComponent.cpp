@@ -476,7 +476,7 @@ double UPlanetFaunaComponent::GroundHeightAt(const FVector& Dir) const
 	double H = 0.0;
 	if (Terrain && Terrain->DrawnHeightAtLocalDir(Dir, H)) { return H; }
 	// Where nothing is drawn, the field's, finer than ten metres left out (there is nothing to stand on that would show).
-	return FMath::Max(SlonkTerrain::Sample(Params, Dir, 1000.0).HeightCm, 0.0);
+	return SlonkTerrain::OverSeaCm(Params, SlonkTerrain::Sample(Params, Dir, 1000.0).HeightCm);
 }
 
 UPlanetInstancesComponent* UPlanetFaunaComponent::AcquireSet()
@@ -711,7 +711,7 @@ void UPlanetFaunaComponent::UpdateView(const APlayerController* PC, const FVecto
 		Suspend();
 		return;
 	}
-	const double CamAltitude = OverSea - FMath::Max(Terrain->SurfaceHeightAtWorld(ViewLocationWorld), 0.0);
+	const double CamAltitude = OverSea - SlonkTerrain::OverSeaCm(Params, Terrain->SurfaceHeightAtWorld(ViewLocationWorld));
 	if (CamAltitude > Ceiling)
 	{
 		Suspend();
