@@ -2514,6 +2514,15 @@ bool FSlonkTerrainStructureLatticeTest::RunTest(const FString& Parameters)
 				UPlanetTerrainComponent::BuildChunkHeightsForTest(C.P, Face, D, X, Y, Steps, Lattice, -1, 500.0);
 				double T2 = FPlatformTime::Seconds();
 				ExactSec += T1 - T0; LatticeSec += T2 - T1;
+				// (A dune's sand is no sharp thing: hardly a point of its chunks sampled for itself. Were it, the ground would not move at
+				// all, and nothing here but the time would say so.)
+				if (FCString::Strstr(C.Name, TEXT("dunes")))
+				{
+					int32 Own = 0;
+					TArray<float> Again;
+					UPlanetTerrainComponent::BuildChunkHeightsForTest(C.P, Face, D, X, Y, Steps, Again, -1, 500.0, nullptr, &Own);
+					TestTrue(FString::Printf(TEXT("%s, depth %d: laid between the lattice's points (%d of %d sampled for themselves)"), C.Name, D, Own, GW * GW), Own < GW * GW / 20);
+				}
 				if (Exact.Num() != GW * GW || Lattice.Num() != GW * GW) { AddError(TEXT("a chunk without its heights")); continue; }
 				++Chunks;
 				for (int32 k = 0; k < GW * GW; ++k)

@@ -306,7 +306,8 @@ void UPlanetFogComponent::UpdateView(const APlayerController* PC, const FVector&
 	MID->SetScalarParameterValue(TEXT("Glint"), (float)(0.5 * (1.0 - Shade)));
 	MID->SetScalarParameterValue(TEXT("Shade"), (float)Shade);
 	MID->SetVectorParameterValue(TEXT("Glow"), Glow);
-	MID->SetScalarParameterValue(TEXT("CloudBase"), (float)(Planet->RainBaseKm() * 1000.0));
+	// (The haze's own base: the deep air under it is drawn up to there. The showers' (RainBaseKm) tops the veil alone, above.)
+	MID->SetScalarParameterValue(TEXT("CloudBase"), Planet->Style.CloudBaseKm * 1000.f);
 	{
 		const FVector Rel = (GlowWorld - ViewLocationWorld) / 100.0;
 		MID->SetVectorParameterValue(TEXT("GlowPos"), FLinearColor((float)Rel.X, (float)Rel.Y, (float)Rel.Z, 0.f));

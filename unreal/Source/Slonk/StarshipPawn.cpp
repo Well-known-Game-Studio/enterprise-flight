@@ -2440,8 +2440,9 @@ void AStarshipPawn::ProcessDebugCommand()
 					const SlonkPrecip::FSkyOver Sky = Planet->SkyOver(World);
 					const float Deck = FMath::SmoothStep(0.9f, 0.99f, Sky.Cover) * Sky.Sheet * (0.15f + 3.85f * FMath::SmoothStep(0.7f, 0.95f, Sky.Masses));
 					const float Thunder = Sky.Kind == EStormKind::Thunder ? Sky.Storm : 0.f;
-					// (A Titan's rain is out of showers, which its haze does not show: what falls there now.)
-					const double Score = Kind == TEXT("storm") ? Thunder : Planet->bHazyMoon ? SlonkPrecip::PrecipFor(UPlanetPrecipComponent::InputAt(*Planet, World)).MmPerHour : Deck;
+					// (A Titan's rain is out of showers, which its haze does not show: what falls there now, and rather where it rains often: about
+					// the equator only the narrow heart of a shower does, and has drifted off in seconds.)
+					const double Score = Kind == TEXT("storm") ? Thunder : Planet->bHazyMoon ? SlonkPrecip::PrecipFor(UPlanetPrecipComponent::InputAt(*Planet, World)).MmPerHour * SlonkTerrain::RainShareAt(*TP, Dir) : Deck;
 					if (Score <= BestScore) { continue; }
 					const double H = SlonkTerrain::Sample(*TP, Dir, 2.0e5).HeightCm;
 					if (H <= 0.0 || H > UnderBaseCm) { continue; }

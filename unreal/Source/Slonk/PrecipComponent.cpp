@@ -56,7 +56,7 @@ SlonkPrecip::FPrecipInput UPlanetPrecipComponent::InputAt(const APlanetBody& Pla
 	const FPlanetTerrainParams& TP = Planet.Terrain->GetParams();
 	// The terrain's climate in its own frame (the planet's), at the place's height over the sea.
 	const FVector UpLocal = Planet.Terrain->GetComponentTransform().InverseTransformVectorNoScale(Up).GetSafeNormal();
-	In.TempN = SlonkTerrain::TemperatureN(TP, UpLocal, FromMiddle.Size() - Planet.GetRadiusCm());
+	In.TempN = SlonkTerrain::TemperatureN(TP, UpLocal, FromMiddle.Size() - Planet.GetRadiusCm()) + Planet.RainWarmerN();
 	In.Solvent = (ESolvent)TP.Solvent;
 	In.bClimate = SlonkGenome::HasClimate(Planet.ResolvedArchetype) || Planet.bHazyMoon;
 	if (Planet.bHazyMoon)
@@ -65,8 +65,6 @@ SlonkPrecip::FPrecipInput UPlanetPrecipComponent::InputAt(const APlanetBody& Pla
 		// its poles.)
 		In.Sky.Sheet = 0.f;
 		In.Often = (float)FMath::Square(SlonkTerrain::RainShareAt(TP, UpLocal));
-		// (With the nitrogen it takes up, its methane stays liquid some 10 K under where it freezes alone, to some 11 km up.)
-		In.TempN += 0.42;
 	}
 	In.GravityCmS2 = Planet.GetSurfaceGravityCmS2();
 	In.Dir = Planet.GetWeatherFrame().InverseTransformVectorNoScale(Up);
@@ -194,7 +192,7 @@ void UPlanetPrecipComponent::UpdateView(const APlayerController* PC, const FVect
 		// And as it reaches the ground under the camera, in the air there.
 		FPrecipInput OnGround = In;
 		const FVector UpLocal = Planet->Terrain->GetComponentTransform().InverseTransformVectorNoScale(Up).GetSafeNormal();
-		OnGround.TempN = SlonkTerrain::TemperatureN(Planet->Terrain->GetParams(), UpLocal, FMath::Max(Planet->Terrain->SurfaceHeightAtWorld(ViewLocationWorld), 0.0));
+		OnGround.TempN = SlonkTerrain::TemperatureN(Planet->Terrain->GetParams(), UpLocal, FMath::Max(Planet->Terrain->SurfaceHeightAtWorld(ViewLocationWorld), 0.0)) + Planet->RainWarmerN();
 		GroundTempN = OnGround.TempN;
 		GroundPrecip = PrecipFor(OnGround);
 		WindWorldCmS = Planet->GetWeatherFrame().TransformVectorNoScale(Precip.WindCmS);

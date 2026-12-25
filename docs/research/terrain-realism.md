@@ -210,6 +210,8 @@ Worlds with rain are as they were, to the last bit, but for the small worlds' ti
 
 A moon with air had an Earth's land in brown, with no sea and no weather of its own. It is now the one world here whose water is not water. Everything below comes from settings, so other worlds can have a share of it. (None has yet, and only a Titan's own strengths have been looked at.)
 
+![coming down on a Titan, its dunes, a lake and a shower](../media/titan.jpg)
+
 | Setting | What it does | On a Titan |
 |---|---|---|
 | `PolarSeas` | low ground at the poles, high and dry about the equator; rain by latitude; pits the rain has eaten in the polar plains | 1 |
@@ -224,7 +226,7 @@ A moon with air had an Earth's land in brown, with no sea and no weather of its 
 - **Lakes** stand in pits near the poles, 5 to 60 km across and 50 to 200 m deep. About one pit in ten holds one. None stands within 30 degrees of the equator: the air there takes all that runs in, and leaves a pale crust.
 - **Dunes** cover some 18%. They run east to west, 2.7 km apart and about 110 m high.
 - **Rain** falls in showers, most of them near the poles. About the equator it is seldom, and as hard when it comes. Its drops are large and slow. It comes from clouds 6 to 25 km up, far under the haze.
-- **Ground:** water ice, as hard as rock in that cold, with hardly any beds in it. The highest is under 4 km. Methane freezes at about that height, so there is next to no snow: under 0.05% of the ground, on the highest tops.
+- **Ground:** water ice, as hard as rock in that cold, with hardly any beds in it. The highest stands about 4 km. Methane freezes at about that height, so there is next to no snow: under 0.05% of the ground, on the highest tops.
 
 **Held against the real one.** The Huygens probe came down on Titan in 2005, and NASA has [a movie made from what it saw](https://science.nasa.gov/resource/a-view-from-huygens/), with the height on every frame. We flew the same descent at the same heights. The movie's contrast looks raised, so what was compared is shapes, and which parts are dark and which light. (Its frames are the University of Arizona's, and are not kept here.)
 

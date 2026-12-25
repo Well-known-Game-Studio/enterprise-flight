@@ -136,6 +136,31 @@ bool FSlonkTerrainTitanTest::RunTest(const FString& Parameters)
 		AddInfo(FString::Printf(TEXT("steps over 1 m along 192 lines from pole to pole: %d (the greatest %.1f m; seed %.3f, latitude %.6f, longitude %.6f)"), Steps.load(), Worst / 100.0, WorstAt.X, WorstAt.Y, WorstAt.Z));
 		TestEqual(TEXT("no step in the ground of eight Titans from pole to pole"), Steps.load(), 0);
 	}
+	// ---- and where its settings begin and end by latitude, both sides of the parallel all round it, on 200 of them: a cut along one, which
+	// one world in thirty had by the dunes' belt, is seen at once so, and a line from pole to pole seldom meets it ----
+	{
+		std::atomic<int32> Cuts = 0;
+		std::atomic<int32> Belts = 0;
+		ParallelFor(200, [&](int32 Seed)
+		{
+			FPlanetTerrainParams A = P;
+			A.Seed = FVector(SlonkTitanTest::Fib(Seed, 200) * 61.0) + FVector(3.7 * Seed, 1.3 * Seed, 0.0);
+			for (const double Z : { -0.86, -0.84, -0.76, -0.72, -0.71, -0.7, -0.56, -0.4, 0.4, 0.56, 0.7, 0.71, 0.72, 0.76, 0.84, 0.86 })
+			{
+				const double Rxy = FMath::Sqrt(1.0 - Z * Z), Off = 1.0e-9;
+				for (int32 i = 0; i < 1500; ++i)
+				{
+					const double Lon = UE_DOUBLE_TWO_PI * i / 1500.0;
+					const auto At = [&](double Zz) { return SlonkTerrain::SampleStructure(A, FVector(Rxy * FMath::Cos(Lon), Rxy * FMath::Sin(Lon), Zz).GetSafeNormal(), 2.0e4); };
+					const FPlanetTerrainSample Below = At(Z - Off), Over = At(Z + Off);
+					Belts += FMath::Abs(Z) > 0.55 && Below.Linea > 0.f ? 1 : 0;
+					Cuts += FMath::Abs(Over.HeightCm - Below.HeightCm) > 20.0 || FMath::Abs(Over.Linea - Below.Linea) > 0.01f ? 1 : 0;
+				}
+			}
+		});
+		AddInfo(FString::Printf(TEXT("both sides of 16 parallels on 200 Titans: %d cuts; sand past 33 degrees at %d places"), Cuts.load(), Belts.load()));
+		TestTrue(TEXT("no cut along a parallel, and sand by some of them to be cut"), Cuts == 0 && Belts > 100);
+	}
 	// ---- the ground no higher or lower on the whole on a coarser level, dunes and all ----
 	double Worst = 0.0;
 	for (double Cm = 500.0; Cm < 1.0e6; Cm *= 4.0)
@@ -289,7 +314,7 @@ bool FSlonkTerrainTitanTest::RunTest(const FString& Parameters)
 				}
 				for (int32 l = 0; l < 3; ++l) { Moves[w][l] = FMath::Sqrt(Moves[w][l]) / 100.0; }
 			}
-			AddInfo(FString::Printf(TEXT("its gullies: %d of %d places by its seas cut under them; its hills move by %.0f, %.0f and %.0f m as they come from 2.5 km cells to 700, 550 and 50 m (smooth ones, %.0f m high for its %.0f: %.0f, %.0f and %.0f)"),
+			AddInfo(FString::Printf(TEXT("its gullies: %d of %d places by its seas cut under them; its hills move by %.0f, %.0f and %.0f m as they are asked for finer, from 2.5 km waves to 700, 550 and 50 m (smooth ones, %.0f m high for its %.0f: %.0f, %.0f and %.0f)"),
 				Drowned.load(), Shore.load(), Moves[1][2], Moves[1][1], Moves[1][0], HighM[0], HighM[1], Moves[0][2], Moves[0][1], Moves[0][0]));
 			TestTrue(TEXT("its gullies cut no dry ground under its seas"), Shore > 5000 && Drowned == 0);
 			for (int32 l = 0; l < 3; ++l) { TestTrue(FString::Printf(TEXT("its hills move no more for their height than smooth ones, level %d"), l), Moves[1][l] / HighM[1] < 1.3 * Moves[0][l] / HighM[0]); }

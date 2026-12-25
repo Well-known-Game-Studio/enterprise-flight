@@ -441,6 +441,9 @@ public:
 	/** Moon with a thick haze layer (Titan-like). */
 	bool bHazyMoon = false;
 	/** Between what heights its rain comes from, km: its clouds, but on a hazy moon the showers' own heaped clouds, far under its haze. */
+	/** And how much warmer that rain is, against where it freezes, than the ground's own liquid: with the nitrogen it takes up, a hazy moon's
+	 *  methane stays liquid some 10 K under where it freezes alone, to some 11 km up. */
+	double RainWarmerN() const { return bHazyMoon ? 0.42 : 0.0; }
 	double RainBaseKm() const { return bHazyMoon ? 6.0 : (double)Style.CloudBaseKm; }
 	double RainTopKm() const { return bHazyMoon ? 25.0 : (double)Style.CloudBaseKm + (double)Style.CloudThicknessKm; }
 

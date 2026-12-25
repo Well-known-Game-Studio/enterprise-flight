@@ -901,6 +901,9 @@ namespace SlonkTerrain
 		return SnowlineCm(P, Dir, P.SnowlineCm);
 	}
 
+	/** Where the snow lies by the world's own climate alone. */
+	static double ClimateSnowlineCm(const FPlanetTerrainParams& P, const FVector& Dir, double EquatorCm);
+
 	double SnowlineCm(const FPlanetTerrainParams& P, const FVector& Dir, double EquatorCm)
 	{
 		// (Under an air as thick as a Titan's the poles are hardly colder than the equator: their seas are liquid.)
@@ -908,11 +911,13 @@ namespace SlonkTerrain
 		{
 			// (A world with a share of it lies as far between that and its own climate's.)
 			const double Even = EquatorCm * (1.0 - 0.4 * Dir.Z * Dir.Z / FMath::Max(Dir.SizeSquared(), 1e-12));
-			if (P.PolarSeas >= 1.f) { return Even; }
-			FPlanetTerrainParams Own = P;
-			Own.PolarSeas = 0.f;
-			return FMath::Lerp(SnowlineCm(Own, Dir, EquatorCm), Even, (double)P.PolarSeas);
+			return P.PolarSeas >= 1.f ? Even : FMath::Lerp(ClimateSnowlineCm(P, Dir, EquatorCm), Even, (double)P.PolarSeas);
 		}
+		return ClimateSnowlineCm(P, Dir, EquatorCm);
+	}
+
+	static double ClimateSnowlineCm(const FPlanetTerrainParams& P, const FVector& Dir, double EquatorCm)
+	{
 		if (P.Climate == EClimateModel::Classic)
 		{
 			const double Cos2 = FMath::Max(1.0 - Dir.Z * Dir.Z / FMath::Max(Dir.SizeSquared(), 1e-12), 0.0);
@@ -1660,7 +1665,7 @@ namespace SlonkTerrain
 				const double He = P.Detail->HeightAt((Dir + East * (Off / R)).GetSafeNormal(), AskedWavelengthCm, CvE, Gd, RuggedOverCm), Hn = P.Detail->HeightAt((Dir + North * (Off / R)).GetSafeNormal(), AskedWavelengthCm, CvN, Gd, RuggedOverCm);
 				const FVector Lean = (East * (He - H0) + North * (Hn - H0)) / Off;
 				const double Steep = Lean.Size(), Deep = 0.1 * RuggedFirstCm * FMath::Min((double)P.Rugged, 1.0) * Steep * Steep / (Steep * Steep + 0.04) * Take * (Cv0 > 0.99 && CvE > 0.99 && CvN > 0.99 ? 1.0 : 0.0);
-				if (Deep > 10.0)
+				if (Deep > 0.01)
 				{
 					// (Down to some 75 m apart, finer than the rest of the structure goes, each set a little gentler than the last. And, as the
 					// ranges' gullies, none under the sea's level: they stood in it.)

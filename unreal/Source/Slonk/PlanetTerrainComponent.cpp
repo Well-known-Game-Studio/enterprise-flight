@@ -1986,7 +1986,7 @@ void UPlanetTerrainComponent::BuildChunkMotesForTest(const FPlanetTerrainParams&
 	}
 }
 
-void UPlanetTerrainComponent::BuildChunkHeightsForTest(const FPlanetTerrainParams& P, int32 Face, int32 Depth, int64 X, int64 Y, int32 Steps, TArray<float>& OutHeights, int32 CoarseSlope, double StructureSpacingCm, double* OutSkirtCm)
+void UPlanetTerrainComponent::BuildChunkHeightsForTest(const FPlanetTerrainParams& P, int32 Face, int32 Depth, int64 X, int64 Y, int32 Steps, TArray<float>& OutHeights, int32 CoarseSlope, double StructureSpacingCm, double* OutSkirtCm, int32* OutExact)
 {
 	// The ground alone: nothing placed on it.
 	FScatterSettings Bare;
@@ -1998,6 +1998,7 @@ void UPlanetTerrainComponent::BuildChunkHeightsForTest(const FPlanetTerrainParam
 		const int32 GridVerts = (Steps + 1) * (Steps + 1);
 		*OutSkirtCm = R.Mesh && R.Mesh->IsVertex(GridVerts) ? FVector::Dist(R.Mesh->GetVertex(0), R.Mesh->GetVertex(GridVerts)) : 0.0;
 	}
+	if (OutExact) { *OutExact = R.StructureExact; }
 	OutHeights = MoveTemp(R.Heights);
 }
 
