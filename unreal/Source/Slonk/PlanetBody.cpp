@@ -19,6 +19,7 @@
 #include "PlanetCities.h"
 #include "BuildingMeshes.h"
 #include "Async/Async.h"
+#include "Async/ParallelFor.h"
 #include "SlonkTiming.h"
 
 #include "Components/DirectionalLightComponent.h"
@@ -71,6 +72,10 @@ static TAutoConsoleVariable<int32> CVarAuroras(TEXT("slonk.Aurora.On"), 1,
 // are built again over it when it is done and the view is off the ground, and it is let go of past 120 radii.
 static TAutoConsoleVariable<int32> CVarLandErosion(TEXT("slonk.Land.Erosion"), 1,
 	TEXT("Wear each world's land with its water and ice when the player comes near it (1, the default), or leave the land as the field alone makes it (0)"));
+// The crags and ledges of a range's steep ground (for comparing: read as a world's terrain is set up, so set it before the world
+// is there; set over one that is, its next chunks have them and the ones beside them not).
+static TAutoConsoleVariable<float> CVarTerrainLedges(TEXT("slonk.Terrain.Ledges"), 1.f,
+	TEXT("How much a range's steep ground stands in ledges and small cliffs close to (SlonkTerrain::FLedgeTune), 0 none. Set it before arriving"));
 // Whether the land between the main valleys is shaped by its water (LandShape.h), or as it was: the ranges' ridges and
 // gullies and the plains' small valleys (for comparing; a world's terrain is made again where it changes).
 static TAutoConsoleVariable<int32> CVarLandShaped(TEXT("slonk.Land.Shaped"), 1,
@@ -3801,13 +3806,27 @@ void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
 		TArray<FTownSite> Towns;
 		SlonkCities::EnumerateTowns(P, Who, Centre, Reach, Towns);
 		Res->TownCount = Towns.Num();
-		for (const FTownSite& T : Towns)
+		// (Laid out side by side, some at a time, and taken in their order up to the most there may be: one after another a
+		// country of cities was some seconds coming. A quarter of the task workers: the terrain's builds have half of them
+		// (UPlanetTerrainComponent::BuildSlots), and the rest are the frame's.)
+		const int32 AtOnce = FMath::Clamp(FTaskGraphInterface::Get().GetNumWorkerThreads() / 4, 1, 8);
+		int32 Built = 0;
+		for (int32 i0 = 0; i0 < Towns.Num() && Built <= 100000; i0 += AtOnce)
 		{
-			Res->Towns.Add(T.Seed);
-			int32 Built = 0;
-			for (const TArray<FTransform>& K : Res->Instances) { Built += K.Num(); }
-			if (Built > 100000) { break; }
-			SlonkCities::BuildTown(P, Who, T, Res->Instances, 7000);
+			const int32 Num = FMath::Min(AtOnce, Towns.Num() - i0);
+			TArray<TArray<TArray<FTransform>>> Laid;
+			Laid.SetNum(Num);
+			ParallelFor(TEXT("Towns"), Num, 1, [&](int32 i)
+			{
+				Laid[i].SetNum((int32)EBuildingKind::Count);
+				SlonkCities::BuildTown(P, Who, Towns[i0 + i], Laid[i].GetData(), 7000);
+			}, EParallelForFlags::BackgroundPriority | EParallelForFlags::Unbalanced);
+			for (int32 i = 0; i < Num; ++i)
+			{
+				Res->Towns.Add(Towns[i0 + i].Seed);
+				if (Built > 100000) { break; }
+				for (int32 K = 0; K < Laid[i].Num(); ++K) { Built += Laid[i][K].Num(); Res->Instances[K].Append(MoveTemp(Laid[i][K])); }
+			}
 		}
 	});
 }
@@ -4099,6 +4118,11 @@ FPlanetTerrainParams APlanetBody::MakeTerrainParams() const
 	// relief, not half). A moon keeps its style's fraction, tuned for its craters.
 	P.ReliefCm = ResolvedArchetype == EPlanetArchetype::Moon ? FMath::Max(ReliefFraction * R, 1.0) : SlonkTerrain::ReliefForRadius(ReliefFraction, R);
 	P.OceanDepthCm = SlonkTerrain::ReliefForRadius(0.0008, R);
+	{
+		// (Written only as it changes: chunks are built on other threads meanwhile.)
+		const double Ledges = FMath::Clamp((double)CVarTerrainLedges.GetValueOnGameThread(), 0.0, 1.0);
+		if (SlonkTerrain::GLedgeTune.Amount != Ledges) { SlonkTerrain::GLedgeTune.Amount = Ledges; }
+	}
 	P.SeaLevel = S.SeaLevel;
 	P.ContinentScale = S.NoiseScale;
 	P.Craters = S.CraterStrength;

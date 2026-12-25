@@ -2414,6 +2414,8 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 		FVector2D WallAway = FVector2D::ZeroVector;
 		// (The streams joining greater rivers here: each one's valley cut, its walls' rise and their way up.)
 		double TribCuts[MaxReaches], TribRises[MaxReaches]; FVector2D TribAways[MaxReaches]; int32 NumTrib = 0;
+		// (The rivers within some hundreds of metres past their floodplains: their levels, and how near.)
+		double NearLevel[MaxReaches], NearBy[MaxReaches]; int32 NumNear = 0;
 		const double FloorWander = SlonkLand::FloorWander(Dir, RadiusCm);
 		for (int32 r = 0; r < NumReaches; ++r)
 		{
@@ -2500,6 +2502,7 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 				PlainSeen = FMath::Max(PlainSeen, Plain / Over * (1.0 - FMath::SmoothStep(Over, 2.0 * Over, Off)) * Rc.Fade * (1.0 - InLake));
 			}
 			ShoreLevel += Rc.Level * OnPlain; ShoreWt += OnPlain;
+			if (const double By = (1.0 - FMath::SmoothStep(Plain + 2.5e4, Plain + 6.0e4, Off)) * Wt * (1.0 - InLake); By > 0.0) { NearLevel[NumNear] = Rc.Level; NearBy[NumNear++] = By; }
 			// Its channel, cut into the floor: a parabola to its depth across its width, its water at its level. Not cut
 			// where the sample is coarser than the river.
 			const double LodChannel = (1.0 - FMath::SmoothStep(Rc.Wd, 2.0 * Rc.Wd, Asked)) * Rc.Fade * Rc.ChanFade;
@@ -2625,6 +2628,11 @@ FLandWater FLandModel::WaterAt(const FVector& DirIn, double MinWavelengthCm, dou
 			}
 		}
 		if (LevelWt > 0.0) { RiverLevel = LevelSum / LevelWt; }
+		for (int32 n = 0; n < NumNear; ++n)
+		{
+			const double Over = FMath::Min(G, Bed) - NearLevel[n];
+			W.LowerCm = FMath::Min(W.LowerCm, 0.5 * FMath::Max3(Over, -Over - FLandWater::BelowCm, 0.0) + (1.0 - NearBy[n]) * FLandWater::FreeCm);
+		}
 	}
 	if (Bed < TNumericLimits<double>::Max()) { G = FMath::Min(G, Bed); }
 	W.GroundCm = G;

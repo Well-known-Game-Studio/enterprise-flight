@@ -188,7 +188,8 @@ struct FPlanetTerrainSample
 	float Crater = 0.f;
 	/** 0..1 inside a linea (the stained band between its ridges). */
 	float Linea = 0.f;
-	/** Rise over run of the coarse structure (0 flat, 1 is 45 degrees), set by the refinement stage. */
+	/** Rise over run of the coarse structure (0 flat, 1 is 45 degrees), set by the refinement stage: on the cliffs of a range's
+	 *  crags and ledges theirs (Refine), as steep as they stand on the finest mesh whatever mesh asks. */
 	float Slope = 0.f;
 	/** Position in the stack of strata on a wall: layer index plus the fraction through it, over 8, by the canyon's
 	 *  staircase on its walls and by height on a scarp's and its islands' flanks. 0 off the walls. */
@@ -200,6 +201,11 @@ struct FPlanetTerrainSample
 	/** On land by a lake or a river of the land model's: the level of the water beside it, cm, which the refinement's fine
 	 *  detail thins out toward; 0 elsewhere (the sea's). */
 	double ShoreCm = 0.0;
+	/** 0..1: how much that water is beside it (FLandWater::ShoreW), easing to 0 out where ShoreCm is no longer had. */
+	float ShoreW = 0.f;
+	/** How far down the refinement's ledges may take the ground here, cm, by the rivers about it (FLandWater::LowerCm): 100 m,
+	 *  further than they ever do, where none is near. */
+	float LowerCm = 1.0e4f;
 	/** 0..1: how far the land model holds the land here as its water left it: a river's floodplain (out as far as its
 	 *  water is beside it, so a narrow one is not missed between the points that read it), a lake. */
 	float Held = 0.f;
@@ -323,6 +329,39 @@ namespace SlonkTerrain
 	SLONK_API extern FGullyTune GGullyTune;
 	/** The mountains' settings in force (FMountainTune). */
 	SLONK_API extern FMountainTune GMountainTune;
+	/** The ledges of a range's steep ground (Refine): its rock in beds, the hard ones standing as small cliffs, what falls off
+	 *  them heaped on the ledge at their feet. The land shaped by its water stands nowhere steeper than 40 degrees
+	 *  (FLandShapeTune::SlopeMax), under where bare rock began, and without them a mountain close to was a smooth dune. */
+	struct FLedgeTune
+	{
+		/** How much of them there is, 0 none. */
+		double Amount = 1.0;
+		/** How thick a bed is on the mean, cm: of the crags, on the steepest ribs alone; of the ledges; and of the finer set on both. */
+		double CragCm = 4500.0;
+		double BedCm = 1500.0;
+		double FineCm = 260.0;
+		/** How much of the way up a bed its cliff takes, and how much of its height the ledge under it does. */
+		double Riser = 0.15;
+		double Ledge = 0.2;
+		/** How much of a bed's own shape stands out on the mean, over hard ones and soft (Refine): what puts the ground back. */
+		double Stands = 0.57;
+	};
+	SLONK_API extern FLedgeTune GLedgeTune;
+	/** While one stands, the samples on this thread read these ledges in place of GLedgeTune's (as FMountainTuneHere, for the
+	 *  checks that compare the ground with them and without). */
+	struct SLONK_API FLedgeTuneHere
+	{
+		explicit FLedgeTuneHere(const FLedgeTune& Tune);
+		~FLedgeTuneHere();
+		FLedgeTuneHere(const FLedgeTuneHere&) = delete;
+		FLedgeTuneHere& operator=(const FLedgeTuneHere&) = delete;
+	private:
+		const FLedgeTune* Was;
+		FLedgeTune Mine;
+	};
+	/** How far a chunk's skirt must hang where its border crosses such ground, cm, by a refined sample there: a mesh of one
+	 *  level cuts across a cliff that the next one's follows, and the two stand metres apart there. */
+	SLONK_API double LedgeReliefCm(const FPlanetTerrainParams& P, const FPlanetTerrainSample& S);
 	/** While one stands, the samples on this thread read these mountains' settings in place of GMountainTune's: a check
 	 *  comparing the land with them and without them, which must not change the land other threads draw meanwhile (the
 	 *  labs' worlds, and their checks aside, run together). */
@@ -358,6 +397,11 @@ namespace SlonkTerrain
 	 * when sampling a grid.
 	 */
 	SLONK_API FPlanetTerrainSample Sample(const FPlanetTerrainParams& P, const FVector& Dir, double MinWavelengthCm = 0.0);
+	/** The hillside a sample stands on, before the refinement: its height, cm, and its slope, cm over cm, the way it rises across the
+	 *  ground (none under water, or where the sample is too coarse for the refinement). */
+	struct FHillside { double HeightCm = 0.0; FVector Slope = FVector::ZeroVector; };
+	/** The same sample, and the hillside it read on the way. */
+	SLONK_API FPlanetTerrainSample Sample(const FPlanetTerrainParams& P, const FVector& Dir, double MinWavelengthCm, FHillside& OutHill);
 
 	/** The structure stage alone: nothing finer than RefineStartCm. */
 	SLONK_API FPlanetTerrainSample SampleStructure(const FPlanetTerrainParams& P, const FVector& Dir, double MinWavelengthCm = 0.0);

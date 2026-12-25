@@ -128,7 +128,39 @@ Every range was one pale beige from foot to crest, like dunes, with a paler stri
 
 ![the ranges before and after, from 300 m to 60 km](../media/range_colours_before_after.jpg)
 
-Fans of scree under cliffs wait for the cliffs, in stage 6.
+## Rock up close (stage 6, 2026-12-24)
+
+The land shaped by its water stands nowhere steeper than 40 degrees, and bare rock used to begin just above that. So the new mountains had no rock faces at all, and from a few hundred metres they were smooth domes.
+
+Steep rock now stands in beds of three sizes (`FLedgeTune`): crags some 45 m thick on the steepest ribs, ledges of 15 m, and steps of 2.6 m on what stands out of those. The beds tilt and wave, some are hard and some soft, and each comes and goes along its length. Boulders lie along the foot of the cliffs. Canyons, badlands and ground that is sheer already keep what they had. Ocean, ice, lava and Venus-like worlds have about a third as much of them as an Earth, and a moon has none, for its rock was never laid in beds. `slonk.Terrain.Ledges 0`, set before arriving, leaves them all out (the boulders stay as they are now).
+
+![steep ground before and after, from 160 m to 900 m](../media/rock_close_before_after.jpg)
+
+Measured on the ground itself, by heights a metre apart, 10% of the steep hillsides on an Earth-like world now stand over 45 degrees (3% without), and 5% over 60 (none without). The ground keeps its height to 4 cm on the mean on the test's world. On eight others it rises by 0.9 to 1.6 m: the one number that sets it (`FLedgeTune::Stands`) was fitted to the test's world alone, and is left so, for nobody can see it. The ground at a new place takes about as long to come as it did (seven jumps in 27.8 s, against 27.5), and so do its cities (2.5 to 8.5 s at five places, against 2.6 to 7.5).
+
+What it took:
+
+- **A toothed wall along the hillside.** Each bed was moved by a mean of its own, so where two met the ground jumped, by up to 17 m. It looked like a gap between two pieces of the mesh, and the first fix was for that and did nothing. A new command, `terrain seams`, measures how far apart neighbouring pieces stand, and showed it was no gap. Part of what had looked like good sharp crags was this fault.
+- **Ground that moved as a piece split.** A coarse mesh needs a wider cliff. Widened from its top down, the cliff slid by metres from one level to the next; it now widens about its middle. The finest levels agree to a few centimetres, and each coarser one moves by less than half a cell at 95 places in 100.
+- **Boulders cut in half**, an older fault: the edge of a boulder field went straight through some of them. They grow out of the ground there now. A few at a cliff's foot still have a sheer side (6 in 155 km of lines over steep rock).
+
+Our review then found what the first tests could not see, all fixed:
+
+- **Dry ground under a lake's level.** The ledges reach tens of metres down, and beside a lake with steep shores they left dry hollows up to 32 m under its water (626 of 120,000 places by the shores). They now go down by no more than half the ground's height over the water beside it (none, within 400 m of the shore).
+- **Holes between pieces of the mesh.** A coarse piece cuts across a cliff that the fine one beside it follows, and the skirt that hides the gap was too short at 38 edges of 360. It hangs further now where there are cliffs: 30 m (none of 1,120 edges).
+- **Walls inside walls.** The small beds lay on the crags' own cliffs, and their cliffs there were eight times as steep again. They follow the hillside now.
+- **A test that could not fail.** The first check of the cliffs read a number the ledges write themselves. It now measures the ground, and was seen to fail with the fixes taken out.
+
+Two more reviewers, working apart, found more before it was merged. Fixed too:
+
+- **Straight walls where two of the cube's faces meet.** A chunk's rows and columns are evenly spaced on the cube, not on the ground: by a face's edges its cells are up to 1.41 times longer one way than the other, and up to 30 degrees off square. The slope was read as if they were square. That was an old fault worth a metre or two between two chunks on either side of such an edge. With ledges, which the slope turns on and off, it was a dead straight wall of up to 28 m. The slope now goes by the ground's own distances. On land shaped by its water the step is 9 cm at the most at 170 such edges. On land that is not, such as a dry world's, it is some centimetres at most of them, over 3 m at 2 of 400, and 5.3 m at the most. And two chunks of one level now show detail equally fine, so within a face they meet exactly.
+- **The ground other code reads was not the ground drawn**, from the same cause: at the finest cells up to 6 m apart on steep rock, now 37 cm at the most of 17,000 points. (Of a larger sample on more worlds 99 in 100 are within 50 cm, and a rare one is up to 4 m off.) Buildings, animals and the ship's clearance go by it.
+- **Dry ground under a river in a gorge.** The ledges were held off a river only as far out as twice its floodplain, which in a gorge is tens of metres. Past that the foot of the wall lay up to 18 m under the river, in 5 of 120 squares by steep rock. Each river now has its say some hundreds of metres further (none, within the 240 m looked at).
+- **Buildings with a corner in the air.** They were placed by the slope at their middle. On rock they now read the ground under their corners and sides, go down to the lowest of it, and are not built across a cliff or half buried by one (217 of 40,000 on steep rock hung by a metre or more; now none). Read in full under every building on rock, that made a city by the ranges take twelve times as long to lay out, and at one place it stood there only 50 s after the ship came. Four quick heights at the corners now show where the ground is too gentle for ledges, and only the rest is read, at a quarter of the work; and a country's towns are laid out side by side.
+
+`Slonk.Terrain.Ledges`, `Slonk.Land.Lakes`, `Slonk.Land.LedgesByWater` and `Slonk.Cities.OnLedges` hold all of this but the time the cities take, and each was seen to fail with its fix taken out.
+
+Not done: an older fault, a straight wall of 30 to 60 m with a hole in it where two of the cube's faces meet right beside a lake (one place along all twelve edges of the game's world: how near a lake is, is measured in one face's own grid steps, and the two faces' differ there); fans of scree that spread out below a gully (the heaps follow the cliffs, and nothing gathers them into cones); and from half a kilometre to two, a cliff's lip has a tooth for each of the mesh's cells, plainest where snow meets rock.
 
 ## Proposed stages
 
@@ -137,7 +169,7 @@ Fans of scree under cliffs wait for the cliffs, in stage 6.
 3. **The same from far off** (built, out to the 156 km chunks), with coarser tiles, so a range doesn't change shape as you come down to it.
 4. **Plains and lake shores** by the same method, in place of the egg-box and the comb teeth (built: see below).
 5. **Colour from the land:** green valley floors, bare crests, belts by height, scree under steep ground. (Built: woods in the valleys and hollows and thin on the ribs, soil over a range's slopes as far as it rains, and the ranges' own colours, below.)
-6. **Rock up close:** cliffs, ledges and scree on steep ground.
+6. **Rock up close** (built, but for fans of scree: see above): cliffs and ledges on steep ground.
 
 Each stage is its own pull request, judged by the hollows measure, by pictures, and by the existing river tests.
 

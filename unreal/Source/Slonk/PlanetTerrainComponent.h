@@ -172,7 +172,8 @@ public:
 	/** A chunk's height grid as a chunk build makes it (the heights of its drawn triangles' corners, cm above sea level,
 	 *  (Steps + 1)^2), and the drawn height in such a grid at a planet-local direction, from its triangles, as
 	 *  DrawnHeightAtLocalDir reads a chunk on screen. For tests. */
-	static void BuildChunkHeightsForTest(const FPlanetTerrainParams& P, int32 Face, int32 Depth, int64 X, int64 Y, int32 Steps, TArray<float>& OutHeights, int32 CoarseSlope = -1, double StructureSpacingCm = -1.0);
+	static void BuildChunkHeightsForTest(const FPlanetTerrainParams& P, int32 Face, int32 Depth, int64 X, int64 Y, int32 Steps, TArray<float>& OutHeights, int32 CoarseSlope = -1, double StructureSpacingCm = -1.0,
+		double* OutSkirtCm = nullptr);
 	static double ChunkHeightAtForTest(const TArray<float>& Heights, int32 Steps, int32 Depth, int64 X, int64 Y, const FVector& Dir);
 
 	/** Pick LOD for this view (world space), launch builds, swap finished meshes in. Call a few times a second. */
@@ -200,8 +201,8 @@ public:
 	/**
 	 * Ground height (cm above the sea-level sphere; the sea is 0) under a world position: the drawn mesh where a
 	 * chunk is on screen there (the deepest one showing, its triangles interpolated), else the field at full detail.
-	 * The two differ by metres on rough ground (a chunk refines from the slope of its own cells, the field from a
-	 * metre's), and feet, skids and hover heights have to agree with what is drawn.
+	 * The two differ by some decimetres on steep rock at the finest cells, and by metres where coarser ones are showing,
+	 * and feet, skids and hover heights have to agree with what is drawn.
 	 */
 	double SurfaceHeightAtWorld(const FVector& WorldPos) const;
 	/** The drawn mesh's height above sea level in a planet-local direction; false where no chunk is showing. */
@@ -223,6 +224,10 @@ public:
 	 *  land's fine tiles waited for), against the land without its fine tiles and without its small valleys, with what the
 	 *  land model's water does there: the dev command "terrain steep". */
 	void LogSteepest(const FVector& Dir, double RadiusCm) const;
+	/** The edges shared by the chunks drawn within RadiusCm of a planet-local direction: how far apart the two stand along
+	 *  each, the furthest first, logged, and what makes the difference at the worst place on it (for a wall seen along a
+	 *  straight line on the ground): the dev command "terrain seams". */
+	void LogSeams(const FVector& Dir, double RadiusCm) const;
 	/** Logs what a structure sample costs on one thread over the grid of the chunk at Depth under a unit direction (planet-
 	 *  local), whole and with the land's fine tiles, its small valleys and gullies, or its land model taken away: the dev
 	 *  command "terrain cost". */

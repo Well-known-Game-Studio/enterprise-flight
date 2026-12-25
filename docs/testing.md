@@ -64,8 +64,9 @@ five, mostly cliff dwellers, the dead worlds nobody; only the modern and later g
 under a grown or an early people's towns, an early people's ground lit only dimly by their fires; the colonists
 never in the cliffs); every building shape in its unit box, a closed solid wound outward with collision of its own
 shape (a fire none); each age's own kinds of building, no corner of any hanging over the ground (sampled at the
-corners from the transforms, not where the builder looked) unless it stands on its footing, and no two buildings
-in each other in a town or across neighbouring towns; and the towns built into cliffs, their houses on the ledges at
+corners from the transforms, which the builder reads only on rock) unless it stands on its footing, nor on a range's
+steep rock over the foot of a ledge, with none across a cliff there or half buried by one, and no two buildings in each other in a town or across
+neighbouring towns; and the towns built into cliffs, their houses on the ledges at
 the foot of the risers with both rear corners in the rock and nothing hanging over the drop, and the towns along a
 stretch of cliffs never building on each other; and each people's ways as the terrain paints them (a hamlet's paths,
 a village's lanes, a grown town's ring ways and spokes, the roads between towns, through SlonkCities::PaintedWayCm,

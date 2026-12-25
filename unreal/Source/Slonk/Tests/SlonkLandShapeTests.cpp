@@ -836,6 +836,205 @@ bool FSlonkLandShapeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkLandLedgesByWaterTest, "Slonk.Land.LedgesByWater", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FSlonkLandLedgesByWaterTest::RunTest(const FString& Parameters)
+{
+	// The ledges of a range's steep rock (SlonkTerrain::FLedgeTune) where that stands right by a river or a lake, a gorge's walls
+	// above all: they put no ground under the water nearest to it, as that is drawn, whatever the field says of the water beside it;
+	// and the ground does not jump out to where they are free of it. (A river's own hold on them ended twice its floodplain's width
+	// away, tens of metres in a gorge, and the foot of the wall past it lay up to 18 m under the river.)
+	constexpr int32 N = 256, NC = 6 * N * N;
+	SlonkLand::FWaitForDetailTiles Wait;
+	FPlanetTerrainParams P;
+	P.Seed = FVector(14.1, 3.63, 8.01);
+	P.RadiusCm = 6.371e8 / 4.0;
+	P.ReliefCm = SlonkTerrain::ReliefForRadius(0.0016, P.RadiusCm);
+	P.OceanDepthCm = SlonkTerrain::ReliefForRadius(0.0008, P.RadiusCm);
+	P.CanyonDepthCm = SlonkTerrain::ScaleWithWorld(1.6e5, P.RadiusCm); P.CanyonWidthCm = SlonkTerrain::ScaleWithWorld(1.6e6, P.RadiusCm);
+	P.Mountains = 0.6f; P.Canyons = 0.5f; P.Strata = 0.6f; P.Moisture = 0.55f; P.SnowlineCm = 5.0e5; P.Craters = 0.05f;
+	P.Crust = (uint8)ECrust::Continental; P.Solvent = (uint8)ESolvent::Water;
+	P.WindCells = 3; P.WindSense = 1.f; P.bRainWinds = true;
+	const TSharedRef<FLandModel, ESPMode::ThreadSafe> M = SlonkLand::Build(P, N);
+	SlonkLand::Erode(*M, P, FErosionSettings::For(1024));
+	P.Land = M;
+	P.Detail = MakeShared<FLandDetailTiles, ESPMode::ThreadSafe>(P, 64, FLandDetailTiles::EKind::Shaped);
+	SlonkTerrain::FLedgeTune With, None;
+	None.Amount = 0.0;
+	const auto Off = [&P](const FVector& D, double Ecm, double Ncm)
+	{
+		const FVector E = FVector::CrossProduct(FMath::Abs(D.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector, D).GetSafeNormal(), Nn = FVector::CrossProduct(D, E);
+		return (D + (E * Ecm + Nn * Ncm) / P.RadiusCm).GetSafeNormal();
+	};
+	const auto Read = [&P](const FVector& D, double Wl, const SlonkTerrain::FLedgeTune& Tune) { const SlonkTerrain::FLedgeTuneHere Here(Tune); return SlonkTerrain::Sample(P, D, Wl); };
+	{
+		// What a river lets the ledges do on ground lying under its level already (LowerCm), about every mountain river, a stream's
+		// high over a gorge above all: a little under it nothing, or an old hollow by it is taken deeper; far under it what they
+		// would, or the stream takes the ledges off the gorge's walls. (Few of either have ledges, and none on the squares below.)
+		TArray<int32> Rivers;
+		for (int32 C = 0; C < NC; ++C) { if (M->IsRiver(C) && M->Lake[C] < 100.f) { Rivers.Add(C); } }
+		std::atomic<int32> Hollow{ 0 }, Taken{ 0 }, Far{ 0 }, Freed{ 0 };
+		ParallelFor(Rivers.Num(), [&](int32 r)
+		{
+			// (On the land model's own ground: its fine tiles would be made all over the world.)
+			SlonkLand::FNoDetailTiles NoTiles;
+			for (int32 q = 0; q < 8; ++q)
+			{
+				const FVector D = M->RiverPoint(Rivers[r], (q + 0.5) / 8.0).GetSafeNormal();
+				const FPlanetTerrainSample Mid = SlonkTerrain::SampleStructure(P, D, 200.0);
+				if (!Mid.bWater || Mid.Mountain < 0.1f) { continue; }
+				for (int32 k = 0; k < 24; ++k)
+				{
+					const double A = UE_DOUBLE_TWO_PI * k / 12.0, Cm = k < 12 ? 1.0e4 : 2.0e4;
+					const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(P, Off(D, Cm * FMath::Cos(A), Cm * FMath::Sin(A)), 200.0);
+					const double Under = Mid.WaterCm - S.HeightCm;
+					if (S.bWater) { continue; }
+					if (Under > 500.0 && Under < 0.8 * FLandWater::BelowCm) { ++Hollow; Taken += S.LowerCm > 50.f ? 1 : 0; }
+					if (Under > 1.5 * FLandWater::BelowCm) { ++Far; Freed += S.LowerCm > 500.f ? 1 : 0; }
+				}
+			}
+		});
+		AddInfo(FString::Printf(TEXT("within 200 m of %d rivers: %d places 5 to 24 m under their level, %d of them the ledges may lower; %d over 45 m under, %d of them they may"), Rivers.Num(), Hollow.load(), Taken.load(), Far.load(), Freed.load()));
+		// (Another river's level, or a fall's, counts at the rest: some 12 in 100 of the first and 8 of the second.)
+		TestTrue(TEXT("ground a little under a river's level is taken no deeper by the ledges"), Hollow >= 2000 && 5 * Taken < Hollow);
+		TestTrue(TEXT("a stream high over a gorge does not hold the ledges off its walls"), Far >= 100 && 5 * Freed > 4 * Far);
+	}
+	for (int32 Kind = 0; Kind < 2; ++Kind)
+	{
+		const TCHAR* const By = Kind == 0 ? TEXT("rivers") : TEXT("lakes");
+		// Places along some mountain rivers, and along the shores of mountain lakes, with steep rock within 160 m and not far over the water.
+		TArray<FVector> Try;
+		constexpr int32 Sh = FLandModel::ShoreSub;
+		int32 Cells = 0;
+		for (int32 K = 0; K < NC && Cells < 60; ++K)
+		{
+			const int32 C = (int32)(((int64)K * 7919LL + 13) % NC), F = C / (N * N), I = (C % (N * N)) % N, J = (C % (N * N)) / N;
+			const auto CellAt = [&](double A, double B) { return SlonkTerrain::CubeDir(F, -1.0 + 2.0 * (I + A) / N, -1.0 + 2.0 * (J + B) / N); };
+			if (Kind == 0 ? !M->IsRiver(C) || M->Lake[C] >= 100.f : !(M->ShoreWet(C, 0) != M->ShoreWet(C, Sh * Sh - 1) || M->ShoreWet(C, Sh - 1) != M->ShoreWet(C, Sh * Sh - Sh))) { continue; }
+			{
+				SlonkLand::FNoDetailTiles NoTiles;
+				if (SlonkTerrain::SampleStructure(P, CellAt(0.5, 0.5), 1.0e5).Mountain < 0.2f) { continue; }
+			}
+			++Cells;
+			for (int32 q = 0; q < 40 && Kind == 0; ++q) { Try.Add(M->RiverPoint(C, (q + 0.5) / 40.0).GetSafeNormal()); }
+			for (int32 Pt = 0; Pt < Sh * Sh && Kind == 1; ++Pt)
+			{
+				const int32 X = Pt % Sh, Y = Pt / Sh;
+				if (M->ShoreWet(C, Pt) && ((X > 0 && !M->ShoreWet(C, Pt - 1)) || (X < Sh - 1 && !M->ShoreWet(C, Pt + 1)) || (Y > 0 && !M->ShoreWet(C, Pt - Sh)) || (Y < Sh - 1 && !M->ShoreWet(C, Pt + Sh)))) { Try.Add(CellAt((X + 0.5) / Sh, (Y + 0.5) / Sh)); }
+			}
+		}
+		// (And the one that was the deepest under.)
+		if (Kind == 0) { Try.Add(FVector(0.00855853, 0.92029715, -0.39112647).GetSafeNormal()); }
+		TArray<uint8> Ok;
+		Ok.SetNumZeroed(Try.Num());
+		ParallelFor(Try.Num(), [&](int32 i)
+		{
+			const FPlanetTerrainSample Mid = Read(Try[i], 400.0, None);
+			const double Level = Mid.bWater ? Mid.WaterCm : Mid.HeightCm;
+			int32 Num = 0;
+			for (int32 k = 0; k < 12; ++k)
+			{
+				for (int32 q = 1; q <= 4; ++q)
+				{
+					const double A = UE_DOUBLE_TWO_PI * k / 12.0;
+					const FPlanetTerrainSample S = Read(Off(Try[i], q * 4.0e3 * FMath::Cos(A), q * 4.0e3 * FMath::Sin(A)), 400.0, None);
+					Num += !S.bWater && S.Slope > 0.45f && S.Rock > 0.4f && S.Wall <= 0.f && S.HeightCm - Level < 5.0e3 ? 1 : 0;
+				}
+			}
+			Ok[i] = Num >= 3 || i == Try.Num() - 1 ? 1 : 0;
+		});
+		TArray<FVector> At;
+		for (int32 i = Try.Num() - 1; i >= 0 && At.Num() < 120; --i) { if (Ok[i]) { At.Add(Try[i]); } }
+		int32 Dry = 0, Ledged = 0, Under = 0, Squares = 0, Jumps = 0;
+		double Deepest = 0.0, Jump = 0.0;
+		FVector Where = FVector::ZeroVector;
+		for (const FVector& D : At)
+		{
+			// A square of 480 m, every 6 m: each dry place by the water nearest to it, as that is drawn.
+			constexpr int32 S = 80;
+			constexpr double Cm = 600.0;
+			TArray<FPlanetTerrainSample> Now, Was;
+			Now.SetNum(S * S); Was.SetNum(S * S);
+			ParallelFor(S * S, [&](int32 k)
+			{
+				const FVector X = Off(D, (k % S - S / 2) * Cm, (k / S - S / 2) * Cm);
+				Now[k] = Read(X, 200.0, With); Was[k] = Read(X, 200.0, None);
+			});
+			TArray<int32> Water;
+			for (int32 k = 0; k < S * S; ++k) { if (Now[k].bWater) { Water.Add(k); } }
+			if (Water.Num() == 0) { continue; }
+			TArray<int32> Nearest;
+			Nearest.SetNumUninitialized(S * S);
+			ParallelFor(S * S, [&](int32 k)
+			{
+				int32 Best = Water[0], BestSq = MAX_int32;
+				for (const int32 w : Water)
+				{
+					const int32 Sq = FMath::Square(w % S - k % S) + FMath::Square(w / S - k / S);
+					if (Sq < BestSq) { BestSq = Sq; Best = w; }
+				}
+				Nearest[k] = Best;
+			});
+			int32 Here = 0;
+			for (int32 k = 0; k < S * S; ++k)
+			{
+				if (Now[k].bWater) { continue; }
+				++Dry; Ledged += FMath::Abs(Now[k].HeightCm - Was[k].HeightCm) > 100.0 ? 1 : 0;
+				// (A river falls along its way: by a metre and a fiftieth of how far off it is, on these points six metres apart.)
+				const double Level = Now[Nearest[k]].WaterCm, Far = Cm * FMath::Sqrt(FMath::Square((double)(Nearest[k] % S - k % S)) + FMath::Square((double)(Nearest[k] / S - k / S)));
+				const double Low = Level - (Kind == 0 ? 100.0 + 0.02 * Far : 30.0);
+				if (Was[k].bWater || Was[k].HeightCm < Low || Now[k].HeightCm >= Low) { continue; }
+				++Under; ++Here;
+				if (Level - Now[k].HeightCm > Deepest) { Deepest = Level - Now[k].HeightCm; Where = Off(D, (k % S - S / 2) * Cm, (k / S - S / 2) * Cm); }
+			}
+			Squares += Here > 0 ? 1 : 0;
+		}
+		// And along a line out from each to where the ledges are free: where what they moved the ground by differs between two places ten
+		// metres apart, what lies between is halved down: a cliff's difference comes down with it, a jump's does not.
+		TArray<double> Most;
+		Most.SetNumZeroed(At.Num() * 4);
+		ParallelFor(Most.Num(), [&](int32 i)
+		{
+			const FVector& D = At[i / 4];
+			const double A = UE_DOUBLE_TWO_PI * (i % 4 + 0.37) / 4.0;
+			bool bDry = false;
+			const auto Moved = [&](double Cm)
+			{
+				const FVector X = Off(D, Cm * FMath::Cos(A), Cm * FMath::Sin(A));
+				const FPlanetTerrainSample B = Read(X, 100.0, With), Bn = Read(X, 100.0, None);
+				bDry = !B.bWater && !Bn.bWater;
+				return B.HeightCm - Bn.HeightCm;
+			};
+			double Before = Moved(0.0);
+			bool bBefore = bDry;
+			for (int32 j = 1; j <= 75; ++j)
+			{
+				const double Now = Moved(j * 1000.0);
+				const bool bNow = bDry;
+				if (bBefore && bNow && FMath::Abs(Now - Before) > 400.0)
+				{
+					double Lo = (j - 1) * 1000.0, Hi = j * 1000.0, MLo = Before, MHi = Now;
+					bool bAll = true;
+					while (Hi - Lo > 0.01 && bAll)
+					{
+						const double Mid = 0.5 * (Lo + Hi), Mm = Moved(Mid);
+						bAll = bDry;
+						if (FMath::Abs(Mm - MLo) > FMath::Abs(MHi - Mm)) { Hi = Mid; MHi = Mm; } else { Lo = Mid; MLo = Mm; }
+					}
+					if (bAll) { Most[i] = FMath::Max(Most[i], FMath::Abs(MHi - MLo)); }
+				}
+				Before = Now; bBefore = bNow;
+			}
+		});
+		for (const double J : Most) { Jump = FMath::Max(Jump, J); Jumps += J > 30.0 ? 1 : 0; }
+		AddInfo(FString::Printf(TEXT("steep rock by %s: %d squares of 480 m, %d dry places in them, %d moved over a metre by the ledges: %d put under the water nearest, in %d squares, %.1f m at the most (dir:%.8f,%.8f,%.8f); %d lines out from them, a jump on %d (%.1f cm at the most)"),
+			By, At.Num(), Dry, Ledged, Under, Squares, Deepest / 100.0, Where.X, Where.Y, Where.Z, Most.Num(), Jumps, Jump));
+		TestTrue(FString::Printf(TEXT("steep rock by %s to look at, with ledges"), By), At.Num() >= 40 && Ledged >= 20000);
+		TestEqual(FString::Printf(TEXT("no ground by %s put under them by the ledges"), By), Under, 0);
+		TestEqual(FString::Printf(TEXT("nor any jump by %s"), By), Jumps, 0);
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkLandLakesTest, "Slonk.Land.Lakes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FSlonkLandLakesTest::RunTest(const FString& Parameters)
 {
@@ -935,6 +1134,8 @@ bool FSlonkLandLakesTest::RunTest(const FString& Parameters)
 		}
 		constexpr int32 Sizes[5] = { 1, 2, 4, 10, 40 };
 		int32 Past = 0, Under = 0, Beside = 0, Longer = 0, Hilly = 0, Num = 0, Poor = 0, Wet = 0, WetWas = 0;
+		TArray<FVector> Shores;
+		TArray<double> ShoreLevels;
 		for (int32 z = 0; z < 4; ++z)
 		{
 			double Kept = 0.0, Least = 1.0, LongerBy = 0.0;
@@ -968,6 +1169,7 @@ bool FSlonkLandLakesTest::RunTest(const FString& Parameters)
 						const FAt& Wt = A.Now ? A : O;
 						const FAt& Dry = A.Now ? O : A;
 						Under += Dry.H < Wt.Level - 100.f ? 1 : 0;
+						if (Beside % 3 == 0) { Shores.Add(Q.DirAt(k % S, k / S)); ShoreLevels.Add(Wt.Level); }
 					}
 				}
 				// (One too small to be seen on such a square says nothing.)
@@ -986,6 +1188,67 @@ bool FSlonkLandLakesTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("the shores of lakes among hills in and out by the land, a quarter longer and more at three in four of them"), Longer * 4 >= Hilly * 3);
 		TestTrue(TEXT("none of their water past where the model has it"), Past * 1000 <= Wet);
 		TestTrue(TEXT("nor ground beside it a metre and more under it"), Under * 300 <= Beside);
+		// ---- and as it is drawn close to, with the crags and ledges of its steep rock (SlonkTerrain::FLedgeTune), which stand and lie
+		// tens of metres off the hillside: no dry ground by a lake, or by a river near one, under its water, and no jump where the water
+		// stops being beside it ----
+		{
+			SlonkTerrain::FLedgeTune With, None;
+			None.Amount = 0.0;
+			struct FTally { int32 Dry = 0, Ledged = 0, Low = 0, LowOwn = 0, Jumps = 0; double Deepest = 0.0, Jump = 0.0; };
+			TArray<FTally> Of;
+			Of.SetNum(FMath::Min(Shores.Num(), 6000));
+			ParallelFor(Of.Num(), [&](int32 i)
+			{
+				FTally& T = Of[i];
+				const int32 Shore = (int32)(((int64)i * 7919LL) % Shores.Num());
+				const FVector D0 = Shores[Shore];
+				const FVector E = FVector::CrossProduct(D0, FMath::Abs(D0.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector).GetSafeNormal(), Nn = FVector::CrossProduct(D0, E);
+				const double A = UE_DOUBLE_TWO_PI * ((i * 0.6180339887) - FMath::FloorToDouble(i * 0.6180339887));
+				const auto Read = [&](double Cm, bool bWith)
+				{
+					const SlonkTerrain::FLedgeTuneHere Here(bWith ? With : None);
+					return SlonkTerrain::Sample(New, (D0 + (E * FMath::Cos(A) + Nn * FMath::Sin(A)) * (Cm / New.RadiusCm)).GetSafeNormal(), 100.0);
+				};
+				double Before = 0.0;
+				bool bBefore = false;
+				for (int32 j = 0; j < 40; ++j)
+				{
+					// (Out to 400 m from the shore.)
+					const double Cm = j * 1000.0;
+					const FPlanetTerrainSample B = Read(Cm, true), Bn = Read(Cm, false);
+					if (B.bWater || Bn.bWater) { bBefore = false; continue; }
+					const double Moved = B.HeightCm - Bn.HeightCm;
+					++T.Dry; T.Ledged += FMath::Abs(Moved) > 100.0 ? 1 : 0;
+					if (B.ShoreCm > 0.0 && B.ShoreW > 0.5f && Bn.HeightCm >= B.ShoreCm && B.HeightCm < B.ShoreCm - 20.0) { ++T.Low; T.Deepest = FMath::Max(T.Deepest, B.ShoreCm - B.HeightCm); }
+					// (And within 200 m of the shore by the lake's own level, whatever the sample says of the water beside it.)
+					const double Own = ShoreLevels[Shore];
+					if (Cm <= 2.0e4 && Bn.HeightCm >= Own && B.HeightCm < Own - 30.0) { ++T.LowOwn; T.Deepest = FMath::Max(T.Deepest, Own - B.HeightCm); }
+					// (Halved down between two places that moved unlike each other: a cliff's difference comes down with it.)
+					if (bBefore && FMath::Abs(Moved - Before) > 400.0)
+					{
+						double Lo = Cm - 1000.0, Hi = Cm, MLo = Before, MHi = Moved;
+						bool bDry = true;
+						while (Hi - Lo > 0.01 && bDry)
+						{
+							const double Mid = 0.5 * (Lo + Hi);
+							const FPlanetTerrainSample C = Read(Mid, true), Cn = Read(Mid, false);
+							bDry = !C.bWater && !Cn.bWater;
+							const double M0 = C.HeightCm - Cn.HeightCm;
+							if (FMath::Abs(M0 - MLo) > FMath::Abs(MHi - M0)) { Hi = Mid; MHi = M0; } else { Lo = Mid; MLo = M0; }
+						}
+						if (bDry) { T.Jump = FMath::Max(T.Jump, FMath::Abs(MHi - MLo)); T.Jumps += FMath::Abs(MHi - MLo) > 30.0 ? 1 : 0; }
+					}
+					Before = Moved; bBefore = true;
+				}
+			});
+			FTally Sum;
+			for (const FTally& T : Of) { Sum.Dry += T.Dry; Sum.Ledged += T.Ledged; Sum.Low += T.Low; Sum.LowOwn += T.LowOwn; Sum.Jumps += T.Jumps; Sum.Deepest = FMath::Max(Sum.Deepest, T.Deepest); Sum.Jump = FMath::Max(Sum.Jump, T.Jump); }
+			AddInfo(FString::Printf(TEXT("%d places on dry ground within 400 m of a shore, %d of them moved over a metre by the ledges: %d put under the water beside them and %d under the lake's own level (%.1f m at the most), %d jumps (%.1f m at the most)"), Sum.Dry, Sum.Ledged, Sum.Low, Sum.LowOwn, Sum.Deepest / 100.0, Sum.Jumps, Sum.Jump / 100.0));
+			TestTrue(TEXT("ledges by the shores to look at"), Sum.Ledged >= 200);
+			TestEqual(TEXT("no dry ground put under the water beside it by them"), Sum.Low, 0);
+			TestEqual(TEXT("nor under the lake's own level within 200 m of its shore"), Sum.LowOwn, 0);
+			TestEqual(TEXT("nor any jump where they are held off it"), Sum.Jumps, 0);
+		}
 	}
 	// ---- the land beside them: each valley's ground has a way out to the water, or it stands at whatever height its neighbours' run on to ----
 	{

@@ -2,6 +2,7 @@
 // (PlanetCities.h, BuildingMeshes.h), without a world. Under "Slonk.Cities."; tools/run_tests.sh runs them headless.
 
 #include "Misc/AutomationTest.h"
+#include "Async/ParallelFor.h"
 #include "Engine/StaticMesh.h"
 #include "../Civilization.h"
 #include "../PlanetBody.h"
@@ -312,6 +313,87 @@ bool FSlonkCitiesTownsByAgeTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("every %s building stands on its ground (no more than one corner in a hundred hangs 1.5 m over it)"), C.Name), Hang * 100 <= Corners);
 		TestEqual(FString::Printf(TEXT("no two %s buildings stand in each other"), C.Name), Overlaps, 0);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCitiesOnLedgesTest, "Slonk.Cities.OnLedges", SLONK_TEST_FLAGS)
+bool FSlonkCitiesOnLedgesTest::RunTest(const FString& Parameters)
+{
+	// Where a town runs up onto a range's steep rock, which stands in ledges and crags (SlonkTerrain::FLedgeTune): no building
+	// there with a corner in the air over the foot of a ledge, nor one across a cliff. (Placed by the slope at its middle alone, 217
+	// of the 40,000 on such ground here hung by a metre and more, and 56 stood across a cliff.)
+	const FPlanetTerrainParams P = Earthish();
+	const TPair<const TCHAR*, FCivilization> Peoples[] = {
+		{ TEXT("iron"), SlonkCivs::Make(ETechAge::Iron, 0.f, 0.f, false) }, { TEXT("modern"), SlonkCivs::Make(ETechAge::Modern, 0.f, 0.f, false) }, { TEXT("grown"), SlonkCivs::Make(ETechAge::Starfaring, 1.f, 0.f, false) } };
+	int32 All = 0;
+	for (const TPair<const TCHAR*, FCivilization>& C : Peoples)
+	{
+		// The towns of the ranges' edges.
+		TArray<FTownSite> Sites;
+		TSet<uint32> Seen;
+		for (int32 i = 0; i < 40000 && Sites.Num() < 60; ++i)
+		{
+			const FVector Dir = Fib((int32)(((int64)i * 7919LL + 3) % 40000), 40000);
+			const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(P, Dir, 2.0e5);
+			if (A.bWater || A.Mountain < 0.12f) { continue; }
+			TArray<FTownSite> Near;
+			SlonkCities::EnumerateTowns(P, C.Value, Dir * P.RadiusCm, 1.0e6, Near, 6);
+			for (const FTownSite& T : Near) { if (!T.bCliff && !Seen.Contains(T.Seed)) { Seen.Add(T.Seed); Sites.Add(T); } }
+		}
+		FCriticalSection Lock;
+		int32 Num = 0, Ledged = 0, Hang = 0, Across = 0, HangIn = 0;
+		double Most = 0.0, MostInAll = 0.0;
+		FVector Where = FVector::ZeroVector;
+		ParallelFor(Sites.Num(), [&](int32 q)
+		{
+			TArray<FTransform> One[(int32)EBuildingKind::Count];
+			SlonkCities::BuildTown(P, C.Value, Sites[q], One, 1500);
+			FBuilt Built(P.RadiusCm);
+			Built.Add(One, 0);
+			int32 Mine = 0, Hangs = 0, Lies = 0, Between = 0;
+			double Worst = 0.0, MostIn = 0.0;
+			FVector At = FVector::ZeroVector;
+			for (int32 i = 0; i < Built.All.Num(); ++i)
+			{
+				// (What stands on a footing by the footing, which goes down into the ground for it.)
+				if (Built.OnAnother(i)) { continue; }
+				double Low = TNumericLimits<double>::Max(), LowIn = TNumericLimits<double>::Max(), High = TNumericLimits<double>::Lowest();
+				bool bLedged = false;
+				FVector Corner[4];
+				for (int32 k = 0; k < 4; ++k)
+				{
+					Corner[k] = Built.Corner(i, k & 1 ? 1.0 : -1.0, k & 2 ? 1.0 : -1.0);
+					const FPlanetTerrainSample S = SlonkTerrain::Sample(P, Corner[k], 50.0);
+					Low = FMath::Min(Low, S.HeightCm); High = FMath::Max(High, S.HeightCm);
+					bLedged |= SlonkTerrain::LedgeReliefCm(P, S) > 300.0;
+				}
+				if (!bLedged) { continue; }
+				// (And between the points the builder reads, which are at quarters of its sides at the closest.)
+				for (int32 k = 0; k < 36; ++k)
+				{
+					const double H = SlonkTerrain::Sample(P, Built.Corner(i, (k % 6 - 2.5) / 3.0, (k / 6 - 2.5) / 3.0), 50.0).HeightCm;
+					LowIn = FMath::Min(LowIn, H); High = FMath::Max(High, H);
+				}
+				++Mine;
+				const double Up = Built.All[i].Foot - Low, Mid = SlonkTerrain::Sample(P, Built.All[i].Up, 400.0).HeightCm, Half = 0.5 * FVector::Dist(Corner[0], Corner[3]) * P.RadiusCm;
+				Hangs += Up > 100.0 ? 1 : 0;
+				Between += Built.All[i].Foot - LowIn > 100.0 ? 1 : 0;
+				MostIn = FMath::Max(MostIn, Built.All[i].Foot - LowIn);
+				Lies += FMath::Max(High - Mid, Mid - FMath::Min(Low, LowIn)) > 0.8 * Half ? 1 : 0;
+				if (Up > Worst) { Worst = Up; At = Corner[0]; }
+			}
+			FScopeLock Hold(&Lock);
+			Num += Built.All.Num(); Ledged += Mine; Hang += Hangs; Across += Lies; HangIn += Between; MostInAll = FMath::Max(MostInAll, MostIn);
+			if (Worst > Most) { Most = Worst; Where = At; }
+		});
+		AddInfo(FString::Printf(TEXT("%s: %d towns by the ranges, %d buildings, %d on steep rock: %d with a corner over 1 m in the air, %.1f m at the most (dir:%.7f,%.7f,%.7f), %d with one between its corners (%.1f m); %d across a cliff or under one"),
+			C.Key, Sites.Num(), Num, Ledged, Hang, Most / 100.0, Where.X, Where.Y, Where.Z, HangIn, MostInAll / 100.0, Across));
+		TestEqual(FString::Printf(TEXT("no corner of the %s people's buildings in the air on ledges"), C.Key), Hang, 0);
+		TestEqual(FString::Printf(TEXT("nor any place between their corners (%s)"), C.Key), HangIn, 0);
+		TestEqual(FString::Printf(TEXT("none of them across a cliff (%s)"), C.Key), Across, 0);
+		All += Ledged;
+	}
+	TestTrue(TEXT("buildings on steep rock to look at"), All >= 300);
 	return true;
 }
 

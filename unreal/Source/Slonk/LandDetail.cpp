@@ -393,8 +393,8 @@ FLandDetailTiles::FLandDetailTiles(const FPlanetTerrainParams& InWorld, int32 Ch
 	World.Detail.Reset();
 	World.bSmallValleys = false;
 	NodeU = (Cell / FMath::Max(World.RadiusCm, 1.0)) / (UE_DOUBLE_PI * 0.25);
-	// The bounds between two of its terrain's levels: the widest cells of depth d are Widest0 / 2^d, its samples ask for 1.41 to
-	// 2 of them and the next level's for 1 or less; the gap taken is the one whose middle (1.19 of them) is nearest an Earth's.
+	// The bounds between two of its terrain's levels: the widest cells of depth d are Widest0 / 2^d, its samples ask for 2 of
+	// them (1.41 and up, when each chunk asked by its own) and the next level's for 1; the gap taken is the one whose middle (1.19 of them) is nearest an Earth's.
 	{
 		const double Widest0 = FMath::Max(World.RadiusCm, 1.0) * UE_DOUBLE_PI * 0.5 / FMath::Max(ChunkSteps, 1);
 		WidestAskCm = 2.0 * Widest0;
@@ -725,9 +725,9 @@ double FLandDetailTiles::At(const FVector& Dir, double MinWavelengthCm, double& 
 	// (Under a FReadyDetailTiles, only those already made.)
 	const bool bMay = GReadyDetailTiles == 0;
 	// (As fine as the sample asks: the cells themselves at 200 m and under, then their averages over 2, 4, 8 and 16.)
-	// (Shaped: as fine as the widest of the chunks of the level that asks. A level's chunks are from seven tenths to the whole of
-	// its widest across, and each asks by its own: two side by side read the land smoothed a little differently, up to 26 m
-	// apart along the edge they share. Between one level's narrowest and the next's widest none asks, and there it changes.)
+	// (Shaped: as fine as the level that asks, whose chunks all ask for two of its widest cells. What asks by some cells of its own,
+	// from seven tenths to the whole of those, reads the same: two chunks side by side, when each asked by its own, read the land
+	// smoothed a little differently, up to 26 m apart along the edge they share.)
 	double Asked = MinWavelengthCm;
 	if (Kind == EKind::Shaped && MinWavelengthCm > 0.0) { Asked = WidestAskCm / FMath::Pow(2.0, FMath::FloorToDouble(FMath::Log2(WidestAskCm / MinWavelengthCm) + 0.25)); }
 	const double Asks = FMath::Max(Asked / (2.0 * Cell), AboutCm / Cell);
