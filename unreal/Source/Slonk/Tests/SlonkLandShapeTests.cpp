@@ -1035,6 +1035,77 @@ bool FSlonkLandLedgesByWaterTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkLandFaceEdgesTest, "Slonk.Land.FaceEdges", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FSlonkLandFaceEdgesTest::RunTest(const FString& Parameters)
+{
+	// The land is the same from either side of where two of the cube's faces meet: every few hundred metres along all twelve edges,
+	// the ground a fifth of a millimetre to one side of it and to the other. (Beside a lake each face counted how near its shore was
+	// in steps of its own grid, so the lake held another share of the gullies' cut on either side: a dead straight wall, of 30 to
+	// 60 m in the game and up to 210 m on the land seen from afar.)
+	constexpr int32 N = 256, Per = 8000;
+	int32 Shores = 0;
+	for (int32 World = 0; World < 2; ++World)
+	{
+		FPlanetTerrainParams P;
+		P.Seed = World == 0 ? FVector(14.1, 3.63, 8.01) : FVector(3.1, 7.7, 1.3);
+		P.RadiusCm = 6.371e8 / 4.0;
+		P.ReliefCm = SlonkTerrain::ReliefForRadius(0.0016, P.RadiusCm);
+		P.OceanDepthCm = SlonkTerrain::ReliefForRadius(0.0008, P.RadiusCm);
+		P.CanyonDepthCm = SlonkTerrain::ScaleWithWorld(1.6e5, P.RadiusCm); P.CanyonWidthCm = SlonkTerrain::ScaleWithWorld(1.6e6, P.RadiusCm);
+		P.Mountains = 0.6f; P.Canyons = 0.5f; P.Strata = 0.6f; P.Moisture = World == 0 ? 0.55f : 0.35f; P.SnowlineCm = 5.0e5; P.Craters = 0.05f;
+		P.Crust = (uint8)ECrust::Continental; P.Solvent = (uint8)ESolvent::Water;
+		P.WindCells = 3; P.WindSense = 1.f; P.bRainWinds = true;
+		const TSharedRef<FLandModel, ESPMode::ThreadSafe> M = SlonkLand::Build(P, N);
+		SlonkLand::Erode(*M, P, FErosionSettings::For(1024));
+		P.Land = M;
+		struct FAt { double Step = 0.0, Held = 0.0, Salt = 0.0; bool bDry = false, bShore = false; FVector Dir = FVector::ZeroVector; };
+		TArray<FAt> At;
+		At.SetNum(12 * Per);
+		ParallelFor(At.Num(), [&](int32 i)
+		{
+			SlonkLand::FNoDetailTiles NoTiles;
+			// (Along axis a, from corner to corner, where the other two are as great, a hair more of the one or of the other.)
+			const int32 Edge = i / Per, a = Edge % 3, b = (a + 1) % 3, c = (a + 2) % 3;
+			const auto Side = [&](double Eb, double Ec)
+			{
+				FVector D;
+				D[a] = FMath::Tan((-1.0 + 2.0 * (i % Per + 0.5) / Per) * UE_DOUBLE_PI * 0.25);
+				D[b] = ((Edge / 3) & 1 ? 1.0 : -1.0) * (1.0 + Eb); D[c] = ((Edge / 3) & 2 ? 1.0 : -1.0) * (1.0 + Ec);
+				return D.GetSafeNormal();
+			};
+			const double Hair = 0.02 / P.RadiusCm;
+			const FVector A = Side(Hair, 0.0), B = Side(0.0, Hair);
+			const FPlanetTerrainSample Sa = SlonkTerrain::SampleStructure(P, A, 200.0), Sb = SlonkTerrain::SampleStructure(P, B, 200.0);
+			FAt& X = At[i];
+			X.Dir = A;
+			X.bDry = !Sa.bWater || !Sb.bWater;
+			X.Step = FMath::Abs(Sa.HeightCm - Sb.HeightCm);
+			X.Held = FMath::Abs(M->LakeHeldCut(A, Sa.HeightCm, -1.0e4) - M->LakeHeldCut(B, Sa.HeightCm, -1.0e4));
+			double La = 0.0, Lb = 0.0;
+			X.Salt = FMath::Abs(M->ClosedBasinNearAt(A, Sa.HeightCm, La) - M->ClosedBasinNearAt(B, Sa.HeightCm, Lb));
+			const double Near = M->LakeNearAt(A, La);
+			X.bShore = Near > 0.0 && Near < 1.0;
+		});
+		int32 Dry = 0, Steps = 0, By = 0, Held = 0, Salt = 0;
+		double Most = 0.0, MostHeld = 0.0, MostSalt = 0.0;
+		FVector Where = FVector::ZeroVector;
+		for (const FAt& X : At)
+		{
+			Dry += X.bDry ? 1 : 0; By += X.bShore ? 1 : 0; Steps += X.Step > 10.0 ? 1 : 0; Held += X.Held > 10.0 ? 1 : 0; Salt += X.Salt > 0.01 ? 1 : 0;
+			if (X.Step > Most) { Most = X.Step; Where = X.Dir; }
+			MostHeld = FMath::Max(MostHeld, X.Held); MostSalt = FMath::Max(MostSalt, X.Salt);
+		}
+		Shores += By;
+		AddInfo(FString::Printf(TEXT("world %d: %d places along the cube's edges, %d on land, %d beside a lake: a step over 10 cm at %d, %.2f m at the most (dir:%.8f,%.8f,%.8f); a cut of 100 m held unlike at %d (%.2f m); a closed basin's nearness unlike at %d (%.3f)"),
+			World, At.Num(), Dry, By, Steps, Most / 100.0, Where.X, Where.Y, Where.Z, Held, MostHeld / 100.0, Salt, MostSalt));
+		TestEqual(FString::Printf(TEXT("no step in the land where two of the cube's faces meet (world %d)"), World), Steps, 0);
+		TestEqual(FString::Printf(TEXT("a lake holds as much of a cut either side of there (world %d)"), World), Held, 0);
+		TestEqual(FString::Printf(TEXT("and a closed basin is as near (world %d)"), World), Salt, 0);
+	}
+	TestTrue(TEXT("lakes' shores there to look at"), Shores >= 200);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkLandLakesTest, "Slonk.Land.Lakes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FSlonkLandLakesTest::RunTest(const FString& Parameters)
 {

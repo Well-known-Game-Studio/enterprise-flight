@@ -1636,6 +1636,82 @@ double FLandModel::BedAt(const FVector& DirIn, double& OutLevelCm) const
 	return W;
 }
 
+namespace
+{
+	/**
+	 * Every shore point (FLandModel::ShoreSub to a cell's edge) within so many steps of a direction, a step being a point's width at
+	 * the middle of a face: its cell, its place in it, and how far off it lies, in steps, across the ground. Of whichever of the
+	 * cube's faces it is on: each is asked for its own points, by where the direction lies on it or past its edge. (Counted in the
+	 * steps of the face the direction is on, and those past its edge found by the nearest to where its own would be, a point three
+	 * steps off from one face was four from the next: their grids meet at up to 60 degrees. What a lake holds of a cut near it was
+	 * then another share either side of the edge, and the ground there a dead straight wall of 30 to 60 m.)
+	 * bWanted(Steps): whether one so far off is of any use yet; asked before it is looked up.
+	 */
+	template <typename FWanted, typename FVisit>
+	void LandShoreWithin(const FLandModel& M, const FVector& Dir, double Steps, FWanted&& bWanted, FVisit&& Visit)
+	{
+		constexpr int32 S = FLandModel::ShoreSub;
+		const int32 NS = M.N * S;
+		const double Step = UE_DOUBLE_HALF_PI / NS;
+		for (int32 F = 0; F < 6; ++F)
+		{
+			// Where it lies on this face, or past its edge, by the face's axes (SlonkTerrain::CubeDir's).
+			double Z = 0.0, A = 0.0, B = 0.0;
+			switch (F)
+			{
+			case 0: Z = Dir.X; A = Dir.Y; B = Dir.Z; break;
+			case 1: Z = -Dir.X; A = -Dir.Y; B = Dir.Z; break;
+			case 2: Z = Dir.Y; A = -Dir.X; B = Dir.Z; break;
+			case 3: Z = -Dir.Y; A = Dir.X; B = Dir.Z; break;
+			case 4: Z = Dir.Z; A = Dir.Y; B = -Dir.X; break;
+			default: Z = -Dir.Z; A = Dir.Y; B = Dir.X; break;
+			}
+			// (Within reach of the face at all: past 45 degrees by no more than that, its width there and half again.)
+			const double Past = 1.0 + 4.0 * Steps * Step;
+			if (Z <= 0.0 || FMath::Abs(A) > Past * Z || FMath::Abs(B) > Past * Z) { continue; }
+			const double Ta = A / Z, Tb = B / Z;
+			const double X = (FMath::Atan(Ta) / UE_DOUBLE_HALF_PI + 0.5) * NS - 0.5, Y = (FMath::Atan(Tb) / UE_DOUBLE_HALF_PI + 0.5) * NS - 0.5;
+			// The ground across a step each way there: how long, and how far off square (as the chunks' slopes are read).
+			const double A2 = 1.0 + Ta * Ta, B2 = 1.0 + Tb * Tb, L2 = A2 + Tb * Tb;
+			const double Gaa = A2 * A2 * B2 / (L2 * L2), Gbb = B2 * B2 * A2 / (L2 * L2), Gab = -Ta * Tb * A2 * B2 / (L2 * L2);
+			const double Det = Gaa * Gbb - Gab * Gab;
+			// (A little further by that than asked, for it is taken where the direction is; then each by where it lies.)
+			const double Reach = Steps + 0.1, Ra = Reach * FMath::Sqrt(Gbb / Det), Rb = Reach * FMath::Sqrt(Gaa / Det);
+			const int32 I0 = FMath::Max(FMath::CeilToInt32(X - Ra), 0), I1 = FMath::Min(FMath::FloorToInt32(X + Ra), NS - 1);
+			const int32 J0 = FMath::Max(FMath::CeilToInt32(Y - Rb), 0), J1 = FMath::Min(FMath::FloorToInt32(Y + Rb), NS - 1);
+			for (int32 J = J0; J <= J1; ++J)
+			{
+				for (int32 I = I0; I <= I1; ++I)
+				{
+					const double Da = I - X, Db = J - Y;
+					const double Near = FMath::Sqrt(FMath::Max(Gaa * Da * Da + 2.0 * Gab * Da * Db + Gbb * Db * Db, 0.0));
+					if (Near > Reach || !bWanted(FMath::Max(Near - 0.1, 0.0))) { continue; }
+					const int32 C = M.Index(F, I / S, J / S), Pt = (J % S) * S + I % S;
+					if (!M.ShoreWet(C, Pt)) { continue; }
+					const FVector At = SlonkTerrain::CubeDir(F, -1.0 + (I + 0.5) * 2.0 / NS, -1.0 + (J + 0.5) * 2.0 / NS);
+					const double Off = FVector::Dist(At, Dir) / Step;
+					if (Off < Steps) { Visit(C, Pt, Off); }
+				}
+			}
+		}
+	}
+	/** Whether a shore runs through any of the nine cells about a place in a face's grid, by a test of a cell's records: asked first,
+	 *  for most of the land has none near. */
+	template <typename FTest>
+	bool LandShoreAbout(const FLandModel& M, int32 F, int32 Xc, int32 Yc, FTest&& Test)
+	{
+		for (int32 dj = -1; dj <= 1; ++dj)
+		{
+			for (int32 di = -1; di <= 1; ++di)
+			{
+				const int32 C = M.CellOff(F, Xc + di, Yc + dj);
+				if (C >= 0 && Test(M.ShoreIndex(C), M.ShoreIndex2(C))) { return true; }
+			}
+		}
+		return false;
+	}
+}
+
 double FLandModel::ClosedBasinNearAt(const FVector& DirIn, double GroundCm, double& OutLevelCm) const
 {
 	OutLevelCm = 0.0;
@@ -1666,29 +1742,15 @@ double FLandModel::ClosedBasinNearAt(const FVector& DirIn, double GroundCm, doub
 		return Best;
 	}
 	// (Quick: whether a closed lake's shore runs through any of the nine cells about it.)
-	bool bAny = false;
-	for (int32 dj = -1; dj <= 1 && !bAny; ++dj) for (int32 di = -1; di <= 1 && !bAny; ++di)
-	{
-		const int32 C = CellOff(F, Xc + di, Yc + dj);
-		if (C < 0) { continue; }
-		const int32 R = ShoreIndex(C), R2 = ShoreIndex2(C);
-		bAny |= (R >= 0 && ShoreKinds.IsValidIndex(R) && ShoreKinds[R] > 0) || (R2 >= 0 && ShoreKinds2.IsValidIndex(R2) && ShoreKinds2[R2] > 0);
-	}
-	if (!bAny) { return 0.0; }
+	const auto Closed = [this](int32 R, int32 R2) { return (R >= 0 && ShoreKinds.IsValidIndex(R) && ShoreKinds[R] > 0) || (R2 >= 0 && ShoreKinds2.IsValidIndex(R2) && ShoreKinds2[R2] > 0); };
+	if (!LandShoreAbout(*this, F, Xc, Yc, Closed)) { return 0.0; }
 	// (Its shore's points under a closed lake's water within three steps.)
-	constexpr int32 S = ShoreSub;
-	const double Xs = (X + 0.5) * S - 0.5, Ys = (Y + 0.5) * S - 0.5;
-	const int32 Xi = FMath::RoundToInt32(Xs), Yi = FMath::RoundToInt32(Ys);
-	for (int32 b = -3; b <= 3; ++b) for (int32 a = -3; a <= 3; ++a)
+	LandShoreWithin(*this, DirIn.GetSafeNormal(), 3.0, [](double) { return true; }, [&](int32 C, int32 Pt, double Off)
 	{
-		int32 C = -1, Si = 0, Sj = 0;
-		ShorePoint(F, Xi + a, Yi + b, C, Si, Sj);
 		float Lv = 0.f;
 		uint8 Kind = 0;
-		if (C < 0 || !ShoreWet(C, Sj * S + Si, &Lv, &Kind) || Kind == 0) { continue; }
-		const double W = 1.0 - FMath::SmoothStep(1.0, 3.0, FMath::Sqrt(FMath::Square(Xi + a - Xs) + FMath::Square(Yi + b - Ys)));
-		Consider(W, Lv, Best);
-	}
+		if (ShoreWet(C, Pt, &Lv, &Kind) && Kind != 0) { Consider(1.0 - FMath::SmoothStep(1.0, 3.0, Off), Lv, Best); }
+	});
 	return Best;
 }
 
@@ -1718,26 +1780,13 @@ namespace
 			return;
 		}
 		// (Quick: whether a lake's shore runs through any of the nine cells about it.)
-		bool bAny = false;
-		for (int32 dj = -1; dj <= 1 && !bAny; ++dj) for (int32 di = -1; di <= 1 && !bAny; ++di)
+		if (!LandShoreAbout(M, F, Xc, Yc, [](int32 R, int32 R2) { return R >= 0 || R2 >= 0; })) { return; }
+		const auto Nearness = [](double Off) { return 1.0 - FMath::SmoothStep(1.0, 3.0, Off); };
+		LandShoreWithin(M, DirIn.GetSafeNormal(), 3.0, [&](double Off) { return !Skip(Nearness(Off)); }, [&](int32 C, int32 Pt, double Off)
 		{
-			const int32 C = M.CellOff(F, Xc + di, Yc + dj);
-			bAny |= C >= 0 && (M.ShoreIndex(C) >= 0 || M.ShoreIndex2(C) >= 0);
-		}
-		if (!bAny) { return; }
-		constexpr int32 S = FLandModel::ShoreSub;
-		const double Xs = (X + 0.5) * S - 0.5, Ys = (Y + 0.5) * S - 0.5;
-		const int32 Xi = FMath::RoundToInt32(Xs), Yi = FMath::RoundToInt32(Ys);
-		for (int32 b = -3; b <= 3; ++b) for (int32 a = -3; a <= 3; ++a)
-		{
-			const double W = 1.0 - FMath::SmoothStep(1.0, 3.0, FMath::Sqrt(FMath::Square(Xi + a - Xs) + FMath::Square(Yi + b - Ys)));
-			if (W <= 0.0 || Skip(W)) { continue; }
-			int32 C = -1, Si = 0, Sj = 0;
-			M.ShorePoint(F, Xi + a, Yi + b, C, Si, Sj);
 			float Lv = 0.f;
-			if (C < 0 || !M.ShoreWet(C, Sj * S + Si, &Lv)) { continue; }
-			Visit(W, (double)Lv);
-		}
+			if (M.ShoreWet(C, Pt, &Lv)) { Visit(Nearness(Off), (double)Lv); }
+		});
 	}
 }
 
