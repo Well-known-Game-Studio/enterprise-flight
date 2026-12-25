@@ -122,8 +122,8 @@ private:
 	double TanAt(double X) const { return FMath::Tan(((X + 0.5) * NodeU - 1.0) * UE_DOUBLE_PI * 0.25); }
 	/** How far each point of a rectangle of a face's grid lies from the next, cm by the ground, the four ways ShapeWay counts: one
 	 *  set for each sixteen points a side, laid from the face's own corner so it is the same from any rectangle, and few enough
-	 *  to stay at hand (each point's own, on the wide lattices, took a seventh of a tile's time to fetch). They differ from one to
-	 *  the next by some thousandths, a hundredth on a small world's coarsest grid. */
+	 *  to stay at hand (each point's own, on the 400 m grid's wide lattices, made a tile take a ninth longer). They differ from one
+	 *  to the next by some thousandths, by two hundredths at the most on a small world's coarsest grid. */
 	struct FFar
 	{
 		int32 X0 = 0, Y0 = 0, Nx = 0;
