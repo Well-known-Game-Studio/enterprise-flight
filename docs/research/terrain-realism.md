@@ -136,7 +136,7 @@ Steep rock now stands in beds of three sizes (`FLedgeTune`): crags some 45 m thi
 
 ![steep ground before and after, from 160 m to 900 m](../media/rock_close_before_after.jpg)
 
-Measured on the ground itself, by heights a metre apart, 10% of the steep hillsides on an Earth-like world now stand over 45 degrees (3% without), and 5% over 60 (none without). The ground keeps its height to 4 cm on the mean on the test's world. On eight others it rises by 0.9 to 1.6 m: the one number that sets it (`FLedgeTune::Stands`) was fitted to the test's world alone, and is left so, for nobody can see it. The ground at a new place takes about as long to come as it did (seven jumps in 27.8 s, against 27.5), and so do its cities (2 to 7 s at five places, before and after).
+Measured on the ground itself, by heights a metre apart, 10% of the steep hillsides on an Earth-like world now stand over 45 degrees (3% without), and 5% over 60 (none without). The ground keeps its height to 4 cm on the mean on the test's world. On eight others it rises by 0.9 to 1.6 m: the one number that sets it (`FLedgeTune::Stands`) was fitted to the test's world alone, and is left so, for nobody can see it. The ground at a new place takes about as long to come as it did (seven jumps in 27.8 s, against 27.5), and so do its cities (2.5 to 8.5 s at five places, against 2.6 to 7.5).
 
 What it took:
 

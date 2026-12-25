@@ -353,7 +353,7 @@ namespace
 	 * stand where any lies further under its middle, or over it, than on the steepest hillside it is built on: across a cliff, or
 	 * buried under one. Anywhere else the slope is the ground's, and says how far down its corners are (PlaceOnGround).
 	 * (Hill: the hillside at its middle. Where that is too gentle for ledges under the whole of the lot, which its corners alone show,
-	 * no more is read: a third of the lots on rock on land shaped by its water, four in five on land that is not. And the slope the
+	 * no more is read: on land shaped by its water one lot in five on rock on an Earth-like world and three on a desert, on land that is not four in five. And the slope the
 	 * rest are read by is had from the points themselves. Each point sampled whole, four times the work, for every lot on rock, a city
 	 * by the ranges took twelve times as long to lay out, and stood there up to 50 s after one came.)
 	 */
@@ -389,8 +389,8 @@ namespace
 				OutLowCm = FMath::Min(OutLowCm, S.HeightCm + Rise);
 			}
 		}
-		// (Ledges begin at 0.24, and on a rib at 0.14, hardly any there. Of 330,000 lots on rock on two worlds without rivers every one
-		// that would not do, 692, was steeper than 0.24 by this; and of 31,000 passed over here on two shaped by theirs, all would do,
+		// (Ledges begin at 0.24, and on a rib at 0.14, hardly any there. Of 237,000 lots on rock on two worlds without rivers every one
+		// that would not do, 462, was steeper than 0.24 by this; and of 28,000 passed over here on two shaped by theirs, all would do,
 		// their lowest ground 33 cm at the most under where the building's foot is put, before its sink (60 cm for a hut, a metre and more for a house). A
 		// badland's gullies, and a strange world's columns, stand on level ground too.)
 		if (Hill.Slope.Size() + 4.0 * Bend < 0.18 && S.Badland <= 0.f && S.Geo <= 0.f) { return true; }
