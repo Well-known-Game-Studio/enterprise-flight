@@ -843,18 +843,32 @@ void APlanetBody::ResolveStyleFromArchetype()
 		{
 			bHazyMoon = true;
 			S.bAtmosphere = true;
-			S.AtmosphereColor = Jitter(FLinearColor(1.0f, 0.62f, 0.25f), 0.1f);
+			S.AtmosphereColor = Jitter(FLinearColor(1.0f, 0.46f, 0.12f), 0.1f);
+			S.HazeColor = FLinearColor(1.0f, 0.56f, 0.20f);
 			S.SunsetColor = FLinearColor(1.0f, 0.45f, 0.15f);
 			S.AtmosphereDepth = 0.1f;
 			S.Haze = 0.6f;
 			S.Intensity = 2.2f;
 			S.bClouds = true;
 			S.CloudCoverage = 1.0f;
-			S.CloudColor = Jitter(FLinearColor(0.95f, 0.72f, 0.38f), 0.08f);
-			S.LandColor = FLinearColor(0.35f, 0.24f, 0.14f);
-			S.LandColor2 = FLinearColor(0.28f, 0.20f, 0.12f);
-			S.MountainColor = FLinearColor(0.42f, 0.30f, 0.20f);
-			S.CraterStrength = 0.2f;
+			S.CloudColor = Jitter(FLinearColor(0.88f, 0.56f, 0.24f), 0.08f);
+			// (Pale ice where it stands bare, and dark what falls out of its haze, which the rain washes off the heights: as Huygens saw it,
+			// coming down in 2005, bright hills cut by dark channels over a dark plain.)
+			S.LandColor = FLinearColor(0.36f, 0.27f, 0.18f);
+			S.LandColor2 = FLinearColor(0.60f, 0.45f, 0.30f);
+			S.MountainColor = FLinearColor(0.84f, 0.68f, 0.50f);
+			S.DarkWash = 0.9f;
+			// (Its rain and its seas are of methane, near black and hardly a wave on them; it is all but flat; and its air and its rain
+			// have left few craters.)
+			S.SeaLevel = 0.32f;
+			SlonkGenome::SeasOf(ESolvent::Methane, S);
+			S.ReliefFraction = 0.0027f;
+			// (Its dunes' sand is dark, grains of what falls from its haze; what its lakes leave as they dry is pale.)
+			S.StainColor = FLinearColor(0.30f, 0.23f, 0.17f);
+			S.CrustColor = FLinearColor(0.62f, 0.50f, 0.36f);
+			S.CraterStrength = 0.05f;
+			S.MariaStrength = 0.f;
+			S.Lineae = 0.f;
 		}
 		break;
 	}
@@ -903,8 +917,9 @@ void APlanetBody::ResolveStyleFromArchetype()
 		case EPlanetArchetype::GasGiant: S.CloudBaseKm = 8.f; S.CloudThicknessKm = 50.f; S.CloudDensity = 1.2f; S.CloudDeck = 0.f; break;
 		case EPlanetArchetype::IceGiant: S.CloudBaseKm = 5.f; S.CloudThicknessKm = 25.f; S.CloudDensity = 0.6f; S.CloudDeck = 0.f; break;
 		default:
-			// A hazy moon (Titan): a photochemical haze from 30 km up to 90, thin and continuous.
-			if (S.bClouds) { S.CloudBaseKm = 30.f; S.CloudThicknessKm = 60.f; S.CloudDensity = 0.15f; S.CloudDeck = 1.f; }
+			// A hazy moon (Titan): a photochemical haze from 60 km up, thin and continuous. (Huygens, coming down, began to see the ground at
+			// some 60 km; under a deck from 30 ours was hidden to there.)
+			if (S.bClouds) { S.CloudBaseKm = 60.f; S.CloudThicknessKm = 60.f; S.CloudDensity = 0.15f; S.CloudDeck = 1.f; }
 			else { S.CloudThicknessKm = 0.f; }
 			break;
 		}
@@ -926,6 +941,8 @@ void APlanetBody::ResolveStyleFromArchetype()
 	// strangeness 0 (home, the charted neighbours) it is the archetype's own and changes nothing.
 	Genome = SlonkGenome::Roll(Type, SlonkGenome::AppliesTo(Type, Style.bAtmosphere) ? Strangeness : 0.f, Hash, TidalPull);
 	SlonkGenome::SettleLock(Genome, Type, StarBearing, bForceTidalLock);
+	// (A moon with air has rain, of what is liquid in its cold.)
+	if (bHazyMoon) { Genome.Solvent = ESolvent::Methane; }
 	// A geology asked for by name (ForcedGeology) in place of the one rolled, at no less than four fifths of its strength.
 	if (ForcedGeology != 0 && Genome.Strangeness > 0.f)
 	{
@@ -1431,7 +1448,7 @@ void APlanetBody::ApplyMaterials()
 		// The shell's clouds laid along the wind (once the flow map is in): their detail about 125 km across on an Earth,
 		// finer in proportion on a smaller world, and the cirrus over them (none on a giant, whose bands are its own).
 		CloudMID->SetScalarParameterValue(TEXT("DetailScale"), FMath::Clamp(RadiusKm / 250.f, 8.f, 80.f));
-		CloudMID->SetScalarParameterValue(TEXT("CirrusOn"), IsGiant() ? 0.f : 1.f);
+		CloudMID->SetScalarParameterValue(TEXT("CirrusOn"), IsGiant() || bHazyMoon ? 0.f : 1.f);
 	}
 	if (AtmosphereMID)
 	{
@@ -3000,7 +3017,7 @@ void APlanetBody::UpdateWorldClouds()
 	// (Towers only where the storms are thunderheads, or charged air: dust and ash are the shell's to draw.)
 	const bool bTowers = StormKind == EStormKind::Thunder || StormKind == EStormKind::Ion;
 	L->SetVectorParameterValue(TEXT("CloudsShape"), FLinearColor(bTowers ? FMath::Max(CVarCloudsStorms.GetValueOnGameThread(), 0.f) : 0.f,
-		FMath::Max(CVarCloudsCirrus.GetValueOnGameThread(), 0.f), FMath::Max(CVarCloudsNear.GetValueOnGameThread(), 0.f), 0.f));
+		bHazyMoon ? 0.f : FMath::Max(CVarCloudsCirrus.GetValueOnGameThread(), 0.f), FMath::Max(CVarCloudsNear.GetValueOnGameThread(), 0.f), 0.f));
 	const FVector CamRel = ViewLoc - Centre;
 	L->SetVectorParameterValue(TEXT("DeckCamera"), FLinearColor((float)CamRel.X, (float)CamRel.Y, (float)CamRel.Z, 0.f));
 	// A flash close by lights the cloud about it (UPlanetLightningComponent's glow, from the planet's centre), eased over
@@ -4157,12 +4174,21 @@ FPlanetTerrainParams APlanetBody::MakeTerrainParams() const
 	// blunt; an icy one's craters have sunk back, as ice creeps, and a lava one's are buried as fast as they come. A Mars had rain once,
 	// some three and a half billion years ago, and all it has to show for it is its great dry channels (they are its canyons'); its
 	// thin air burns up what would leave a crater under some 30 m. A Venus's thick air lets nothing through that would leave one under 3 km, and there and on a lava world the ground
-	// is young, shields and flows, with few on it, and no river has cut a canyon in it. (A moon with air, a Titan, keeps the ranges of a world with rain: it has rain,
+	// is young, shields and flows, with few on it, and no river has cut a canyon in it. (A moon with air, a Titan, has rain,
 	// of methane.)
 	switch (ResolvedArchetype)
 	{
 	case EPlanetArchetype::Moon:
-		if (bHazyMoon) { break; }
+		if (bHazyMoon)
+		{
+			// A Titan: seas of methane at its poles, most of them in the north, rivers that cut its ice, plains, and about its high, dry
+			// equator seas of dunes. Its ranges stand some 3 km, its seas are a few hundred metres deep, and plateaus near them are cut
+			// up by canyons half a kilometre deep.
+			P.bAirless = false; P.Moisture = 0.55f; P.PolarSeas = 1.f; P.Dunes = 1.f; P.Cobbles = 0.8f; P.Rugged = 0.6f;
+			P.MountainHeight = 0.6f; P.Canyons = 0.35f; P.Strata = 0.3f;
+			P.CanyonDepthCm = 5.0e4; P.CanyonWidthCm = 6.0e5; P.OceanDepthCm = 3.0e4;
+			break;
+		}
 		P.bRained = false;
 		if (ResolvedMoonKind == EMoonKind::Icy) { P.CraterDepth = 0.45f; }
 		if (ResolvedMoonKind == EMoonKind::Lava) { P.Craters = 0.f; P.Volcanic = 1.f; }
@@ -4182,11 +4208,13 @@ FPlanetTerrainParams APlanetBody::MakeTerrainParams() const
 	case EPlanetArchetype::Ocean:  P.SnowlineCm = 4.6e5; break;
 	case EPlanetArchetype::Desert: P.SnowlineCm = 6.5e5; break;
 	case EPlanetArchetype::Ice:    P.SnowlineCm = 1.0e5; break;
-	case EPlanetArchetype::Lava: case EPlanetArchetype::Mars: case EPlanetArchetype::Venus: case EPlanetArchetype::Moon: P.SnowlineCm = 0.0; break;
+	case EPlanetArchetype::Lava: case EPlanetArchetype::Mars: case EPlanetArchetype::Venus: P.SnowlineCm = 0.0; break;
+	// (Under a Titan's air methane freezes some 4 km up at its equator, over its highest ground, and hardly lower at its poles.)
+	case EPlanetArchetype::Moon:   P.SnowlineCm = bHazyMoon ? 4.0e5 : 0.0; break;
 	default:                       P.SnowlineCm = 5.0e5; break;
 	}
 	// What its crust is made of in the main (LandModel.h): where its rocks lie.
-	P.Crust = (uint8)SlonkLand::CrustFor(ResolvedArchetype, ResolvedMoonKind);
+	P.Crust = (uint8)SlonkLand::CrustFor(ResolvedArchetype, bHazyMoon ? EMoonKind::Icy : ResolvedMoonKind);
 	// And what its rain and rivers are of.
 	P.Solvent = (uint8)Genome.Solvent;
 	// Its land as its water and ice have worn it, once that is worked out (UpdateLandModel).
@@ -4479,6 +4507,10 @@ void APlanetBody::ApplyTerrainMaterialParams()
 	Terrain->SetScalarParameter(TEXT("SkyBehind"), SkyBehind);
 	Terrain->SetVectorParameter(TEXT("OceanColor"), S.OceanColor);
 	Terrain->SetVectorParameter(TEXT("ShallowColor"), S.ShallowColor);
+	Terrain->SetVectorParameter(TEXT("FreshColor"), S.FreshColor);
+	Terrain->SetVectorParameter(TEXT("StainColor"), S.StainColor);
+	Terrain->SetVectorParameter(TEXT("CrustColor"), S.CrustColor);
+	Terrain->SetScalarParameter(TEXT("DarkWash"), S.DarkWash);
 	Terrain->SetVectorParameter(TEXT("LandColor"), S.LandColor);
 	Terrain->SetVectorParameter(TEXT("LandColor2"), S.LandColor2);
 	Terrain->SetVectorParameter(TEXT("MountainColor"), S.MountainColor);

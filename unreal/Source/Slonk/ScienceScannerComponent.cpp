@@ -494,10 +494,12 @@ void UScienceScannerComponent::FactsForWorld(const APlanetBody* P, FScanRecord& 
 	if (!bGiant)
 	{
 		TArray<FString> Surface;
-		if (S.SeaLevel > 0.95f) { Surface.Add(TEXT("global ocean")); }
-		else if (S.SeaLevel > 0.05f) { Surface.Add(FString::Printf(TEXT("oceans over ~%d%%"), FMath::RoundToInt(S.SeaLevel * 100.f))); }
-		if (S.IceCapStart < 1.5f) { Surface.Add(TEXT("polar ice caps")); }
 		const FPlanetTerrainParams TP = P->MakeTerrainParams();
+		if (TP.PolarSeas > 0.f) { Surface.Add(TEXT("methane seas at its poles")); }
+		else if (S.SeaLevel > 0.95f) { Surface.Add(TEXT("global ocean")); }
+		else if (S.SeaLevel > 0.05f) { Surface.Add(FString::Printf(TEXT("oceans over ~%d%%"), FMath::RoundToInt(S.SeaLevel * 100.f))); }
+		if (TP.Dunes > 0.f) { Surface.Add(TEXT("dune seas about its equator")); }
+		if (S.IceCapStart < 1.5f) { Surface.Add(TEXT("polar ice caps")); }
 		const bool bLocked = TP.Climate == EClimateModel::Locked;
 		ClimateSurfaceFacts(TP, Surface);
 		if (S.LavaEmissive > 0.01f) { Surface.Add(TEXT("active volcanism")); }

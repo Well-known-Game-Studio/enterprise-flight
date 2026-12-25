@@ -911,6 +911,12 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 				{
 					Density = (0.5 * Sp.Flat * Dry * Dry + 0.45 * Sp.Talus + 0.3 * Sp.Rocky + 0.6 * Sp.Gorge + 0.45 * Air + 0.25 * Sp.WallFoot) * (1.0 - Sp.Ice);
 				}
+				// (And where floods have rolled them out over the level ground, thick in some places and none in the next.)
+				if (P.Cobbles > 0.f && Cl.Kind != EClass::Boulder)
+				{
+					const double Strewn = SmoothStep(-0.25, 0.3, SlonkTerrain::Fbm(Sp.Up * (R / 6.0e3) + P.Seed * 5.1, 3));
+					Density = FMath::Max(Density, P.Cobbles * Strewn * Sp.Flat * (1.0 - Sp.Ice));
+				}
 				// None on a salt pan's crust, of any size.
 				Density *= 1.0 - Sp.Salt;
 			}
@@ -987,6 +993,8 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 				}
 				// (No stream has rolled the stones of a world where none ever ran: broken by what struck it, their edges sharp.)
 				if (!P.bRained) { W[(int32)EGroundRock::Rounded] *= 0.2; }
+				// (And ice is soft to roll: a Titan's pebbles are as round as a river's nearly anywhere.)
+				if (P.Cobbles > 0.f) { W[(int32)EGroundRock::Rounded] += 6.0 * P.Cobbles; }
 				const int32 Kind = PickKind(W, D.Next());
 				const FProportion& Pr = Proportions[Kind];
 				// Small ones are many: the size leans to the low end of the class. Mountains break off bigger blocks.

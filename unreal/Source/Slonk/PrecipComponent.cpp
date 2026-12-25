@@ -58,7 +58,14 @@ SlonkPrecip::FPrecipInput UPlanetPrecipComponent::InputAt(const APlanetBody& Pla
 	const FVector UpLocal = Planet.Terrain->GetComponentTransform().InverseTransformVectorNoScale(Up).GetSafeNormal();
 	In.TempN = SlonkTerrain::TemperatureN(TP, UpLocal, FromMiddle.Size() - Planet.GetRadiusCm());
 	In.Solvent = (ESolvent)TP.Solvent;
-	In.bClimate = SlonkGenome::HasClimate(Planet.ResolvedArchetype);
+	In.bClimate = SlonkGenome::HasClimate(Planet.ResolvedArchetype) || Planet.bHazyMoon;
+	if (Planet.bHazyMoon)
+	{
+		// (Nothing falls from a Titan's haze itself: its rain comes in showers, out of heaped clouds under it, few of them away from
+		// its poles.)
+		In.Sky.Sheet = 0.f;
+		In.Often = (float)FMath::Square(SlonkTerrain::RainShareAt(TP, UpLocal));
+	}
 	In.GravityCmS2 = Planet.GetSurfaceGravityCmS2();
 	In.Dir = Planet.GetWeatherFrame().InverseTransformVectorNoScale(Up);
 	In.RadiusCm = Planet.GetRadiusCm();

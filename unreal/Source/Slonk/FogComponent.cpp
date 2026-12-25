@@ -84,7 +84,7 @@ SlonkFog::FFogInput UPlanetFogComponent::InputAt(const APlanetBody& Planet, cons
 	In.Sky = Sky;
 	In.Precip = Precip;
 	In.Solvent = (ESolvent)TP.Solvent;
-	In.bClimate = SlonkGenome::HasClimate(Planet.ResolvedArchetype);
+	In.bClimate = SlonkGenome::HasClimate(Planet.ResolvedArchetype) || Planet.bHazyMoon;
 	In.Moisture = Wet;
 	// The air's temperature on the ground there (not at the camera's height: the fog lies on the ground).
 	In.TempN = SlonkTerrain::TemperatureN(TP, UpLocal, FMath::Max(GroundM, 0.0) * 100.0);

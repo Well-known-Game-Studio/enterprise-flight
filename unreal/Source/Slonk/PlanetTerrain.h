@@ -95,6 +95,16 @@ struct FPlanetTerrainParams
 	/** Not rained on: how much of its ground lava has made, 0..1: shields and cones, and plains of flows one lapped over
 	 *  another. */
 	float Volcanic = 0.f;
+	/** 0..1: how far its low ground, and its rain with it, lie at its poles, as a Titan's do: seas there, more in the north than in the
+	 *  south, and an equator high and dry. */
+	float PolarSeas = 0.f;
+	/** 0..1: how much of its dry low ground about its equator lies under dunes, long ridges of dark sand along the winds. */
+	float Dunes = 0.f;
+	/** 0..1: how rugged its hills are where its water has shaped them: 0 as on any world, their slopes long and smooth; up to 1 the more
+	 *  cut up, by closer and steeper gullies between sharper ribs, down to some tens of metres. */
+	float Rugged = 0.f;
+	/** 0..1: how thick rounded stones lie on its level ground, as a river's floods leave them (0: as on any world). */
+	float Cobbles = 0.f;
 	/** 0..1 lineae: long double-ridged cracks across an icy crust (Europa). */
 	float Lineae = 0.f;
 	/** |z| of the unit normal where the polar ice begins; 2 disables caps. */
@@ -159,7 +169,7 @@ struct FPlanetTerrainParams
 		return Seed == O.Seed && RadiusCm == O.RadiusCm && ReliefCm == O.ReliefCm && OceanDepthCm == O.OceanDepthCm && SeaLevel == O.SeaLevel
 			&& ContinentScale == O.ContinentScale && Mountains == O.Mountains && MountainHeight == O.MountainHeight && Canyons == O.Canyons && CanyonDepthCm == O.CanyonDepthCm
 			&& CanyonWidthCm == O.CanyonWidthCm && Strata == O.Strata && Craters == O.Craters && CraterScale == O.CraterScale && Maria == O.Maria && Lineae == O.Lineae
-			&& bRained == O.bRained && CraterMinCm == O.CraterMinCm && CraterDepth == O.CraterDepth && Volcanic == O.Volcanic
+			&& bRained == O.bRained && PolarSeas == O.PolarSeas && Dunes == O.Dunes && Rugged == O.Rugged && Cobbles == O.Cobbles && CraterMinCm == O.CraterMinCm && CraterDepth == O.CraterDepth && Volcanic == O.Volcanic
 			&& IceCapStart == O.IceCapStart && Moisture == O.Moisture && SnowlineCm == O.SnowlineCm && bLava == O.bLava && bAirless == O.bAirless
 			&& Climate == O.Climate && ClimateAxis == O.ClimateAxis && WarmthN == O.WarmthN && DayN == O.DayN && TermN == O.TermN && NightN == O.NightN && NightWidth == O.NightWidth
 			&& Geology == O.Geology && GeoStrength == O.GeoStrength && bBareSphere == O.bBareSphere && Crust == O.Crust && Solvent == O.Solvent && WindCells == O.WindCells && WindSense == O.WindSense && bRainWinds == O.bRainWinds && Land == O.Land
@@ -448,6 +458,9 @@ namespace SlonkTerrain
 	SLONK_API double DeepestCm(const FPlanetTerrainParams& P);
 	/** What its horizon is lowered by, cm, so nothing that shows over it is left out: that, or its relief and half as much again. */
 	SLONK_API double LowestCm(const FPlanetTerrainParams& P);
+	/** How much of its rain falls at a place, 0..1 of where the most does: 1 everywhere, but on a world whose liquid gathers at its
+	 *  poles, where little falls about the equator. */
+	SLONK_API double RainShareAt(const FPlanetTerrainParams& P, const FVector& Dir);
 	/** How far its bare rock shows the beds it was laid in, 0..1: water and wind lay them. None on a moon, faint ones on a world of
 	 *  lava, and as ever where it rains. */
 	SLONK_API double BedsOf(const FPlanetTerrainParams& P);

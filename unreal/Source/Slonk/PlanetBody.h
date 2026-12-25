@@ -86,6 +86,14 @@ struct FPlanetStyle
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Surface") float OceanRoughness = 0.22f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Surface") float LandRoughness = 0.9f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Surface") FLinearColor ShallowColor = FLinearColor(0.1f, 0.35f, 0.5f);
+	/** Its rivers and lakes; what a crack in an icy crust, or a dune's dark sand, turns the ground's own colour by; and the crust a basin's
+	 *  water leaves as it dries. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Surface") FLinearColor FreshColor = FLinearColor(0.06f, 0.16f, 0.17f);
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Surface") FLinearColor StainColor = FLinearColor(0.78f, 0.5f, 0.34f);
+	/** 0..1: how much of its dark dust the rain washes off its high ground into its valleys' floors and over its plains, which are then its
+	 *  StainColor's, and its ridges pale. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Surface") float DarkWash = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Surface") FLinearColor CrustColor = FLinearColor(0.86f, 0.85f, 0.81f);
 	/** Height of the sea's swell near the camera, cm (the terrain material's own default; a methane sea lies nearly still). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Surface") float SwellCm = 120.f;
 	/** Strength of the procedural normal detail. */

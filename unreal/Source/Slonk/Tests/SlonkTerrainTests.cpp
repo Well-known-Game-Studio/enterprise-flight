@@ -629,15 +629,17 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 	// 0xd99900ae, 0xe63d76ba, 0x50335ed5, 0x0c790c61, 0xf1a3141b, 0xc860ca1f, 0xa42a1086, 0x4d6d974d, 0xe5e67cbb, 0xeca29ff8,
 	// 0x5a0cb4c2, 0xf0178c00 and 0x8e5d3d06). The lava world's and the Mars's were taken again, and a moon's first, when worlds no
 	// rain has worn came to have craters and lava for an Earth's ranges, 2026-12-25 (FPlanetTerrainParams::bRained): they were
-	// 0xf7310906, 0x932085ff, 0x3c5c07a5, 0x30671102, 0xb687326d and 0x37931af2. The other four worlds' stayed as they were.
+	// 0xf7310906, 0x932085ff, 0x3c5c07a5, 0x30671102, 0xb687326d and 0x37931af2. The other four worlds' stayed as they were. And those
+	// two again the same day, when each volcano came to have an outline of its own, where all of a size had one: with the one they are
+	// still 0x1af2e5f1, 0x85f970ed, 0x6e304d5e, 0x81f18fbe, 0x7d445800 and 0x09b884c7.
 	struct FWorld { const TCHAR* Name; FPlanetTerrainParams P; uint32 Golden[3]; };
 	const FWorld Worlds[] = {
 		{ TEXT("Earth-like"), EarthLike(6371.0), { 0x643ba3e7u, 0xeffecf50u, 0xc3d75364u } },
 		{ TEXT("desert"), DesertLike(6371.0), { 0x7f2f330au, 0x54c1b04bu, 0x12d8b5e3u } },
 		{ TEXT("ocean"), OceanLike(), { 0xcf633a6au, 0x148b500eu, 0xe0349d07u } },
 		{ TEXT("ice"), IceLike(), { 0xb7923e2eu, 0xf9a6c72eu, 0x1440d8e5u } },
-		{ TEXT("lava"), LavaLike(), { 0x1af2e5f1u, 0x85f970edu, 0x6e304d5eu } },
-		{ TEXT("Mars"), MarsLike(), { 0x81f18fbeu, 0x7d445800u, 0x09b884c7u } },
+		{ TEXT("lava"), LavaLike(), { 0xfe417923u, 0x207c81b2u, 0x5b734588u } },
+		{ TEXT("Mars"), MarsLike(), { 0x97cde6ffu, 0xda87f78bu, 0xb5b33353u } },
 		{ TEXT("moon"), MoonLike(), { 0x7b81b441u, 0x12531cc1u, 0x2d845d08u } },
 	};
 	const double Levels[3] = { 0.0, 2.0e4, 2.0e6 };

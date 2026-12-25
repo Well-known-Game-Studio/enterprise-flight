@@ -116,7 +116,7 @@ The clouds are two things that hand over to each other. Near a world the sky ove
 
 ## Moons
 
-Every ringed giant has an icy moon the size of Europa just outside its rings and a hazy moon the size of Titan further out. The icy moons carry lineae, long double-ridged cracks in the crust stained brown along their floors; the hazy moons keep an orange photochemical haze from 30 to 90 km that turns the sky from below. `ship terrain goto linea 300 giant` lands on a crack facing the giant.
+Every ringed giant has an icy moon the size of Europa just outside its rings and a hazy moon the size of Titan further out. The icy moons carry lineae, long double-ridged cracks in the crust stained brown along their floors; the hazy moons keep an orange photochemical haze from 60 km up that turns the sky from below, over hills of pale ice cut by dark valleys, methane seas at the poles and dunes about the equator. `ship terrain goto linea 300 giant` lands on a crack facing the giant.
 
 https://github.com/user-attachments/assets/ca04ed83-7e29-4f07-84c4-5a8dba818034
 

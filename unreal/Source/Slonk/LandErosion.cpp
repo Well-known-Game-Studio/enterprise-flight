@@ -250,7 +250,10 @@ void SlonkLand::Erode(FLandModel& M, const FPlanetTerrainParams& P, const FErosi
 		{
 			const int32 Fc = C / NN, Rr = C - Fc * NN;
 			const double Warm = FMath::Clamp(SlonkTerrain::TemperatureN(P, M.CellDir(Fc, Rr % N, Rr / N), FMath::Max((double)H[C] * 100.0, 0.0)) / 0.3, 0.0, 1.0);
-			Evap[C] = 0.15f + 2.f * (float)Warm * (1.f - FMath::Clamp(Rain[C] - 0.15f, 0.f, 1.f));
+			// (Where the liquid gathers at the poles, the equator's air takes all that runs together there: no lake stands within some 40
+			// degrees of it, whatever its rivers bring, and its basins are dry pans.)
+			const double Lat = M.CellDir(Fc, Rr % N, Rr / N).Z, Dry = P.PolarSeas > 0.f ? 1.0 + 1000.0 * P.PolarSeas * (1.0 - FMath::SmoothStep(0.55, 0.75, FMath::Abs(Lat))) : 1.0;
+			Evap[C] = 0.15f + 2.f * (float)(Warm * Dry) * (1.f - FMath::Clamp(Rain[C] - 0.15f, 0.f, 1.f));
 		}
 		return Evap[C];
 	};

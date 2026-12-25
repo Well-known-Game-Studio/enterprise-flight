@@ -521,10 +521,12 @@ rockc = lerp(rockc, rockc * float3(1.25, 0.9, 0.72), saturate(canyon * 1.5) * 0.
     float layer = floor(strat); float lf = frac(strat);
     float lh = frac(sin(layer * 12.9898 + 1.7) * 43758.5453);
     float3 bed = lh < 0.3 ? float3(0.74, 0.66, 0.54) : (lh < 0.6 ? float3(0.60, 0.33, 0.22) : (lh < 0.82 ? float3(0.58, 0.44, 0.36) : float3(0.40, 0.38, 0.33)));
+    // (Of the world's own rock where none was laid in beds, a tone of it to each.)
+    bed = lerp(MountainColor * (0.6 + 0.4 * lh), bed, Beds);
     bed *= 0.9 + 0.2 * frac(sin(layer * 7.31 + 3.1) * 23758.5453);
     float seam = 1.0 - smoothstep(0.0, 0.08, lf) * (1.0 - smoothstep(0.92, 1.0, lf));
     bed *= 1.0 - 0.15 * seam;
-    float3 scree = lerp(bed, float3(0.55, 0.42, 0.32), 0.5) * 0.85;
+    float3 scree = lerp(bed, lerp(MountainColor * 0.7, float3(0.55, 0.42, 0.32), Beds), 0.5) * 0.85;
     float3 wallc = lerp(scree, bed, cliff) * (0.85 + 0.3 * (fb0 + 0.5));
     float onwall = saturate(wall * 1.5) * (1.0 - sediment);
     rockc = lerp(rockc, wallc, onwall);
@@ -550,7 +552,8 @@ float beach = (hCm > 0.0 && hCm < 80.0) ? (1.0 - smoothstep(30.0, 80.0, hCm)) * 
 // where the ground or the water beside is salt (UV6.y a tenth to a half: round a closed basin, by an estuary), off a
 // salt crust, on a world with life (TreeLife, three times, to 1) (SlonkScatter's ScrubZoneAt mirrors this).
 float saltScrub = 0.9 * smoothstep(0.1, 0.5, UV6.y) * (1.0 - smoothstep(0.2, 0.6, saturate(UV5.x))) * saturate(TreeLife * 3.0);
-float scrubzone = (1.0 - steep) * max(saturate(wet * 1.6 + 0.15), saltScrub) * (1.0 - saturate(hN * ReliefCm / 350000.0)) * (1.0 - beach);
+// (And none at all where nothing lives, however damp the ground: a Titan's.)
+float scrubzone = (1.0 - steep) * max(saturate(wet * 1.6 + 0.15), saltScrub) * (1.0 - saturate(hN * ReliefCm / 350000.0)) * (1.0 - beach) * saturate(TreeLife * 40.0);
 // (The salt scrub's grey-green only where it grows: none on a lifeless world.)
 float3 scrubC = lerp(land * float3(0.45, 0.5, 0.35), float3(0.34, 0.37, 0.32), smoothstep(0.1, 0.5, UV6.y) * saturate(TreeLife * 3.0));
 land = lerp(land, scrubC, scrubzone * saturate(dotsA + 0.1 * (1.0 - saturate(450.0 / (dist * 0.0045) - 0.35))));
@@ -644,7 +647,7 @@ settled *= max(keptT, keptC * step(0.35, region));
 // settlements (Clearings, its own flag), and only over any forest: the clearing scales the forest alone.
 // The forest's density at the vertex (UV3.y, the chance of a tree in its lattice cell) by the world's life and the
 // density setting (TreeLife, as the scatter takes them), capped as the scatter caps it.
-float treeD = min(UV3.y * TreeLife, 0.9);
+float treeD = min(max(UV3.y, 0.0) * TreeLife, 0.9);
 float clearing = 0.0;
 float farOff = smoothstep(5.0e6, 2.0e7, dist);
 if (lit > 0.0 && Clearings > 0.5 && treeD > 0.0 && farOff < 1.0)
@@ -771,7 +774,7 @@ float salt = saturate(UV5.x) * (1.0 - water) * exp(-reedD * 3.0);
     float sedge = sqrt(sd2) - sqrt(sd1);
     float spix = dist * 0.0012 / (NoisePeriodCm / (float)sn);
     float scrack = (1.0 - smoothstep(0.03 + spix, 0.08 + spix * 2.0, sedge)) * saturate(0.06 / max(spix, 0.06));
-    float3 crust = float3(0.86, 0.85, 0.81) * (0.9 + 0.14 * saturate(fb0 + 0.5));
+    float3 crust = CrustColor * (0.9 + 0.14 * saturate(fb0 + 0.5));
     land = lerp(land, lerp(crust, crust * 0.72, scrack * 0.7), salt);
 }
 // Turquoise over the first forty metres of water, the deep colour beyond; the depth is in cm, not a fraction
@@ -780,7 +783,7 @@ float depth = smoothstep(0.0, 4000.0, max(-hN * OceanDepthCm, 0.0));
 float3 sea = lerp(ShallowColor, OceanColor, depth);
 // Rivers (water above sea level): darker, greener, silt in the shallows along the banks.
 float river = water * saturate(hN * ReliefCm / 500.0);
-sea = lerp(sea, float3(0.06, 0.16, 0.17) * (0.9 + 0.3 * (fb0 + 0.5)), river);
+sea = lerp(sea, FreshColor * (0.9 + 0.3 * (fb0 + 0.5)), river);
 // Night on the ground: the side turned from the sun, with a little of the twilight.
 float night = saturate(-dot(Nn, normalize(SunDirection)) * 6.0 + 0.1);
 // ---- The sea surface. Wind waves from a baked normal (T_Water_NR: normal xy, foam in A) at two scales that
@@ -809,7 +812,10 @@ if (water > 0.001)
     float4 w2 = Texture2DSampleGrad(WaterNR, WaterNRSampler, uv2, dux2 / tile2, duy2 / tile2);
     float2 n2 = mul(float2x2(0.7986, 0.6018, -0.6018, 0.7986), w2.rg * 2.0 - 1.0);
     float2 nxy = (w1.rg * 2.0 - 1.0) * 0.55 + n2 * 0.45;
-    waterN = (Tw * nxy.x + Bw * (SLONK_TEX_FLIPY * nxy.y)) * (0.3 * waveFade);
+    // (How far a sea is stirred at all, by its swell: whole from some 45 cm. One that hardly swells, as liquid methane lies, has next to no
+    // ripples, and no surf.)
+    float stirred = smoothstep(10.0, 45.0, SwellCm);
+    waterN = (Tw * nxy.x + Bw * (SLONK_TEX_FLIPY * nxy.y)) * (0.3 * waveFade * lerp(0.08, 1.0, stirred));
     // The swell's own normal, from the same Gerstner sum that moves the vertices, within its fade.
     float3 gd, gn;
     SlonkGerstner(pu, Time, NoisePeriodCm, SwellCm, gd, gn);
@@ -824,7 +830,7 @@ if (water > 0.001)
     foam = 0.0;
     float depthCm = max(-hN * OceanDepthCm, 0.0);
     // Surf: foam over the first four metres of depth, broken up by the crest mask so it is a ragged line.
-    float shore = (1.0 - smoothstep(0.0, 400.0, depthCm)) * (1.0 - river);
+    float shore = (1.0 - smoothstep(0.0, 400.0, depthCm)) * (1.0 - river) * stirred;
     foam = saturate(shore * (0.55 + 0.6 * w1.a + 0.3 * w2.a) + 0.35 * w1.a * w2.a * waveFade
         + 0.6 * smoothstep(0.55, 0.85, gd.z / max(SwellCm * 1.2, 1.0)) * w1.a * swellFade);
     // A ship's wake (ShipStir, APlanetBody::ShipStirOf: by its height over the sea's level, 1 at the water and 0 from
@@ -847,7 +853,8 @@ if (water > 0.001)
         wake = (wake + 1.0 - smoothstep(300.0, 1500.0, shipR)) * ShipStir * (1.0 - river);
         foam = saturate(foam + wake * (0.35 + 0.65 * w1.a));
     }
-    float3 sand = LandColor2 * 0.85;
+    // (Dark where the rain washes its dust down into it.)
+    float3 sand = LandColor2 * 0.85 * lerp(float3(1.0, 1.0, 1.0), StainColor, DarkWash);
     sea = lerp(lerp(sand, sea, smoothstep(0.0, 600.0, depthCm)), sea, river);
     // Shoals (ShoalDensity, the share of cells holding one): fish swimming 3 to 40 m down, dark shapes on the sea that
     // fade the deeper they swim, the sun glinting off a flank here and there by day, gone by three kilometres. One in a
@@ -969,9 +976,21 @@ if (nearFade > 0.001 && water < 0.5)
     texMod = lerp(texMod, 1.0, snowy); texN *= 1.0 - snowy;
 }
 // Lineae on an icy crust: the band between the ridges is stained brown (hydrated salts and sulphur) and a
-// little rougher than the ice around it.
-float linea = GeoKind > 0.5 ? 0.0 : max(UV3.x, 0.0);
-land = lerp(land, land * float3(0.78, 0.5, 0.34), linea * 0.85);
+// little rougher than the ice around it. And a dune's sand, which is laid in the same place (SlonkTerrain's Dunes).
+// (Which goes under nought in UV3.y where UV3.x says how the ground lies.)
+float linea = GeoKind > 0.5 ? 0.0 : max(max(UV3.x, 0.0), saturate(-UV3.y));
+// And what the rain has washed down off the heights (DarkWash): over the valleys' floors, and in patches over the plains between; none on
+// the slopes and the ribs, which it has washed bare.
+float washed = 0.0;
+if (DarkWash > 0.0)
+{
+    // (A valley's by how the ground lies alone: its slope and its rock change from point to point where a stream cuts it, narrower than
+    // the cells, and drew a comb of dark teeth along the stream.)
+    float inValley = smoothstep(0.0, 0.45, lie + 0.2 * fb0);
+    float onPlain = saturate(1.0 - rock * 2.0) * smoothstep(0.3, 0.6, cn + 0.35 * fb0) * (1.0 - smoothstep(0.03, 0.12, slope + 0.5 * ragged)) * (1.0 - smoothstep(0.0, 0.3, -lie));
+    washed = DarkWash * max(inValley, onPlain) * (1.0 - water) * (1.0 - saturate(UV5.x));
+}
+land = lerp(land, land * StainColor, max(linea * 0.85, washed));
 land *= texMod;
 // A strange world's own geology, where the vertex carries its mark in the lineae's place (GeoKind says which kind):
 // drawn over the land in the world's two geology colours, clear of the water and, but for a frozen pan's troughs, of
@@ -1244,9 +1263,9 @@ TEX_INPUTS = [f"{s}{k}" for s in TEX_SETS for k in TEX_KINDS]
 
 WPO_INPUTS = ["Fn", "LP", "Col", "OX", "OY", "OZ", "ORX", "ORY", "ORZ", "Cam", "WP", "PlanetRadiusCm", "NoisePeriodCm", "Time", "SwellCm", "UV2", "SeaIce"]
 INPUTS = ["Fn", "N", "LP", "UV0", "UV1", "UV2", "UV3", "UV4", "UV5", "UV6", "UV7", "Col", "ColA", "OX", "OY", "OZ", "Cell", "ORX", "ORY", "ORZ", "Cam", "WP", "PlanetRadiusCm", "WaterNR", "Time", "SwellCm"] + TEX_INPUTS + [
-          "OceanColor", "ShallowColor", "LandColor", "LandColor2", "MountainColor", "IceColor", "NightLightColor",
+          "OceanColor", "ShallowColor", "FreshColor", "StainColor", "CrustColor", "LandColor", "LandColor2", "MountainColor", "IceColor", "NightLightColor",
           "OceanRoughness", "LandRoughness", "NightLightIntensity", "LavaEmissive", "SunDirection",
-          "NoisePeriodCm", "ReliefCm", "OceanDepthCm", "TX", "TY", "TZ", "StreetGrid", "SettleWet", "SettleDensity", "WayStyle", "CliffAffinity", "CanopyShade", "CoverGain", "TreeLife", "Clearings", "Beds", "SeaIce",
+          "NoisePeriodCm", "ReliefCm", "OceanDepthCm", "TX", "TY", "TZ", "StreetGrid", "SettleWet", "SettleDensity", "WayStyle", "CliffAffinity", "CanopyShade", "CoverGain", "TreeLife", "Clearings", "Beds", "DarkWash", "SeaIce",
           "PlanktonGlow", "PlanktonColor", "ShoalDensity", "ShipGroundPos", "ShipStir", "GeoKind", "GeoColor", "GeoColor2", "Wetness", "WetReach", "WetSky", "RainRate", "CamVecWS", "VNWS"]
 
 
@@ -1276,7 +1295,7 @@ def build():
     cam = to_local_pos(g.node("CameraPositionWS"))
     wp = to_local_pos(g.node("WorldPosition"))
     vecs = {
-        "OceanColor": (0.05, 0.17, 0.35), "ShallowColor": (0.1, 0.35, 0.5), "LandColor": (0.30, 0.36, 0.18), "LandColor2": (0.55, 0.45, 0.28),
+        "OceanColor": (0.05, 0.17, 0.35), "ShallowColor": (0.1, 0.35, 0.5), "FreshColor": (0.06, 0.16, 0.17), "StainColor": (0.78, 0.5, 0.34), "CrustColor": (0.86, 0.85, 0.81), "LandColor": (0.30, 0.36, 0.18), "LandColor2": (0.55, 0.45, 0.28),
         "MountainColor": (0.55, 0.52, 0.50), "IceColor": (0.90, 0.93, 0.97), "NightLightColor": (1.0, 0.8, 0.5), "SunDirection": (1.0, 0.0, 0.0),
         # The sea's life (SlonkFauna::SeaLifeOf): the plankton's glow, blue-green as on an Earth; the point under a ship
         # stirring the sea, world space (APlanetBody::UpdateShipWake).
@@ -1284,7 +1303,7 @@ def build():
         # A strange world's own geology (SlonkGenome::GeologyColors): its two colours.
         "GeoColor": (0.5, 0.5, 0.5), "GeoColor2": (0.2, 0.2, 0.2),
     }
-    scal = {"Beds": 1.0, "OceanRoughness": 0.22, "LandRoughness": 0.9, "NightLightIntensity": 0.0, "LavaEmissive": 0.0, "NoisePeriodCm": 1048576.0, "ReliefCm": 3.8e6, "OceanDepthCm": 5.0e5, "PlanetRadiusCm": 6.371e8, "SwellCm": 120.0, "StreetGrid": 1.0, "SettleWet": 0.3, "SettleDensity": 1.0, "WayStyle": 0.0, "CliffAffinity": 0.0, "CanopyShade": 0.4, "CoverGain": 2.0, "TreeLife": 1.0, "Clearings": 1.0, "SeaIce": 0.0,
+    scal = {"Beds": 1.0, "DarkWash": 0.0, "OceanRoughness": 0.22, "LandRoughness": 0.9, "NightLightIntensity": 0.0, "LavaEmissive": 0.0, "NoisePeriodCm": 1048576.0, "ReliefCm": 3.8e6, "OceanDepthCm": 5.0e5, "PlanetRadiusCm": 6.371e8, "SwellCm": 120.0, "StreetGrid": 1.0, "SettleWet": 0.3, "SettleDensity": 1.0, "WayStyle": 0.0, "CliffAffinity": 0.0, "CanopyShade": 0.4, "CoverGain": 2.0, "TreeLife": 1.0, "Clearings": 1.0, "SeaIce": 0.0,
             # 0: a sea with no plankton, no shoals and no ship stirring it, left exactly as it was.
             "PlanktonGlow": 0.0, "ShoalDensity": 0.0, "ShipStir": 0.0,
             # 0: no geology of its own, and the vertex's mark is the lineae's, as on every world near home.

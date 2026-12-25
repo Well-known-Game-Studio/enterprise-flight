@@ -244,6 +244,7 @@ namespace
 			for (const float X : { P.WarmthN, P.DayN, P.TermN, P.NightN, P.NightWidth }) { H = HashCombineFast(H, GetTypeHash(X)); }
 		}
 		// (And how a world without rain is worn, the others' hash as it was.)
+		if (P.PolarSeas > 0.f || P.Dunes > 0.f || P.Rugged > 0.f) { for (const float X : { P.PolarSeas, P.Dunes, P.Rugged }) { H = HashCombineFast(H, GetTypeHash(X)); } }
 		if (!P.bRained) { H = HashCombineFast(H, 1u); for (const float X : { (float)P.CraterMinCm, P.CraterDepth, P.Volcanic }) { H = HashCombineFast(H, GetTypeHash(X)); } }
 		return HashCombineFast(H, (P.bLava ? 2u : 0u) + (P.bAirless ? 1u : 0u));
 	}

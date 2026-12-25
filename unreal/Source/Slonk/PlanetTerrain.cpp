@@ -393,6 +393,9 @@ namespace
 		return Sum;
 	}
 
+	/** How far apart a rugged world's own gullies begin (FPlanetTerrainParams::Rugged), cm. */
+	constexpr double RuggedFirstCm = 6.0e4;
+
 	FORCEINLINE int32 OctavesFor(double FirstWavelengthCm, double MinWavelengthCm, int32 MaxOctaves, double Lacunarity = 2.0)
 	{
 		if (MinWavelengthCm <= 0.0 || FirstWavelengthCm <= MinWavelengthCm)
@@ -505,6 +508,47 @@ namespace
 	};
 	constexpr int32 StrewnSlots = 32;
 	thread_local FStrewn GStrewn[StrewnSlots];
+
+	/** How a world whose liquid gathers at its poles (FPlanetTerrainParams::PolarSeas) stands by latitude, in the base field's units: low
+	 *  at the poles, the south's half as low as the north's, and a little high about the equator. */
+	double PolarLie(double Z) { return 0.11 * (1.0 - SmoothStep(0.4, 0.82, FMath::Abs(Z))) - (Z >= 0.0 ? 0.15 : 0.08) * SmoothStep(0.76, 0.95, FMath::Abs(Z)); }
+	/** And how much of its rain falls there, 0..1: a tenth at the equator, whole past 60 degrees. */
+	double PolarRain(double Z) { return 0.1 + 0.9 * SmoothStep(0.4, 0.86, FMath::Abs(Z)); }
+
+	/** Dunes (FPlanetTerrainParams::Dunes) at Dir, cm: long ridges of sand along the parallels, as the winds about an equator lay them,
+	 *  some 2.5 km apart, a kilometre and a half wide and a hundred metres high, bending round what stands in their way and here and
+	 *  there running together. Bare 0..1, how much of the ground there sand may lie on; OutSand 0..1, how much does. As far as a sample
+	 *  of MinWavelengthCm has them; past that their mean, so the ground keeps its height. */
+	double DunesAt(const FPlanetTerrainParams& P, const FVector& Dir, double MinWavelengthCm, double Bare, double& OutSand)
+	{
+		OutSand = 0.0;
+		if (P.Dunes * Bare <= 0.0 || FMath::Abs(Dir.Z) > 0.72) { return 0.0; }
+		const double R = P.RadiusCm;
+		// (To some 30 degrees either side, here less and there more.)
+		const double Belt = (double)P.Dunes * Bare * (1.0 - SmoothStep(0.36, 0.56, FMath::Abs(Dir.Z) + 0.3 * FbmN(Dir * 4.0 + P.Seed * 0.6, 3, 2.0, 0.5)));
+		if (Belt <= 0.0) { return 0.0; }
+		// (The sand seas: some hundreds of kilometres across, their edges drawn out along the wind.)
+		const FVector Along(Dir.X * R / 6.0e7, Dir.Y * R / 6.0e7, Dir.Z * R / 2.2e7);
+		const double Sea = SmoothStep(-0.12, 0.1, FbmN(Along + P.Seed * 0.9, OctavesFor(2.2e7, MinWavelengthCm, 5), 2.0, 0.5)) * Belt;
+		if (Sea <= 0.0) { return 0.0; }
+		constexpr double Apart = 2.6e5;
+		// (Along the wind they change over tens of kilometres, across it over one or two of themselves: where one falls behind another
+		// they join, in a fork.)
+		const FVector Fork(Dir.X * R / 2.6e6, Dir.Y * R / 2.6e6, Dir.Z * R / 6.5e5);
+		const double Bend = 2.4 * FbmN(Dir * (R / 9.0e6) + P.Seed * 1.3, 2, 2.0, 0.5) + 0.95 * Perlin(Fork + P.Seed * 2.1);
+		const double Phase = Dir.Z * R / Apart + Bend, Off = Phase - FMath::FloorToDouble(Phase) - 0.5;
+		const double Tall = (7.0e3 + 5.0e3 * Perlin(Fork * 0.45 + P.Seed * 3.3)) * SmoothStep(0.0, 0.6, Sea);
+		const double Wide = 0.24 + 0.1 * SmoothStep(0.2, 1.0, Sea);
+		// (Steeper on the lee side, which is now one and now the other, by the seasons' winds.)
+		const double X = FMath::Min(FMath::Abs(Off + 0.03) / Wide, 1.0);
+		const double Ridge = FMath::Square(1.0 - X * X) * (1.0 + 0.25 * (1.0 - X));
+		const double Show = 1.0 - SmoothStep(0.12 * Apart, 0.42 * Apart, MinWavelengthCm);
+		// (On their backs, waves of the same sand a tenth their size.)
+		const double Small = MinWavelengthCm < 1.5e4 && X < 1.0 ? 5.0e2 * Ridge * (1.0 - FMath::Abs(Perlin(FVector(Dir.X * R / 6.0e4, Dir.Y * R / 6.0e4, Dir.Z * R / 1.6e4) + P.Seed * 4.7)) * 2.0) * (1.0 - SmoothStep(5.0e3, 1.5e4, MinWavelengthCm)) : 0.0;
+		const double Mean = 1.17 * Wide;
+		OutSand = SmoothStep(0.05, 0.5, Sea) * FMath::Lerp(0.35 + 1.3 * Wide, 0.25 + 0.75 * SmoothStep(0.0, 0.25, Ridge), Show);
+		return Tall * FMath::Lerp(Mean, Ridge, Show) + Small;
+	}
 
 	/** The features of one size strewn over a ball's surface: each cell of a lattice about it may hold one (Many of them do, by a
 	 *  hash of the cell and Salt), at a hashed point of the cell, brought straight out onto the surface, so each is whole and not a
@@ -628,7 +672,8 @@ namespace
 				if (Show <= 0.0) { return; }
 				// (Its foot runs out in lobes, as its flows did; and its flank is of their tongues, which wander and part as they come
 				// down.)
-				const FVector Way = Dist > 1.0e-9 ? At / Dist : FVector::ZAxisVector, Out = At / Rad;
+				// (By a noise of its own place, or all of a size had one outline.)
+				const FVector Way = Dist > 1.0e-9 ? At / Dist : FVector::ZAxisVector, Out = At / Rad + FVector((H2 & 255) * 0.73, ((H >> 8) & 255) * 0.61, ((H >> 16) & 255) * 0.67);
 				const double Lobes = FMath::Clamp(Perlin(Out * 1.7 + Off) * 0.65 + Perlin(Way * 3.1 + Out * 2.3 + Off * 1.7) * 0.35, -1.0, 1.0);
 				const double r = Dist / (Rad * (1.0 + (LobesReach - 1.0) * Lobes * FMath::Min(Dist / Rad, 1.0)));
 				if (r >= 1.0) { return; }
@@ -669,6 +714,37 @@ namespace
 			Sum += (SmoothStep(1.0 - Wide, 1.0, Fr) - Fr + 0.5 - 0.5 * Wide) * Thick[i] * P.Volcanic * Sh;
 		}
 		return Sum;
+	}
+	/** Hollows at Dir, cm under the ground about them, where a world's rain gathers at its poles (FPlanetTerrainParams::PolarSeas): what
+	 *  falls there dissolves the ground, and leaves pits with steep sides and level floors, their edges in lobes where several have grown
+	 *  together, some 5 to 60 km across and 50 to 200 m deep. Its lakes stand in them. */
+	double PitsAt(const FPlanetTerrainParams& P, const FVector& Dir, double MinWavelengthCm)
+	{
+		const double Wet = P.PolarSeas * SmoothStep(0.7, 0.84, FMath::Abs(Dir.Z));
+		if (Wet <= 0.0) { return 0.0; }
+		constexpr double Largest = 0.36, Lobed = 1.35;
+		constexpr double Cells[3] = { 8.5e6, 3.6e6, 1.6e6 }, Share[3] = { 0.34, 0.36, 0.3 };
+		static_assert(StrewnSlots >= 31);
+		double Low = 0.0;
+		for (int32 s = 0; s < 3; ++s)
+		{
+			if (0.7 * Largest * Cells[s] <= MinWavelengthCm) { break; }
+			const double Many = Share[s] * Wet;
+			const FVector Off = P.Seed * 0.57 + FVector(s * 6.1 + 0.23, s * 4.3 + 0.61, s * 7.7 + 0.47);
+			StrewnNear(Dir, P.RadiusCm / Cells[s], Off, Lobed * Largest, Many, 7 + s * 3001, 28 + s, [&](const FVector& At, double Dist, uint32 H, double Own)
+			{
+				const uint32 H2 = H * 2654435761u + 0x9E3779B9u;
+				const double Size = ((H2 >> 8) & 1023) / 1023.0, Rad = Largest * (0.45 + 0.55 * Size * Size);
+				// (Each by a noise of its own place, or all of a size had one outline.)
+				const FVector Out = At / Rad + FVector((H2 & 255) * 0.73, ((H >> 8) & 255) * 0.61, ((H >> 16) & 255) * 0.67);
+				const double Lobes = FMath::Clamp(Perlin(Out * 1.5 + Off) * 0.8 + Perlin(Out * 3.7 + Off * 1.9) * 0.35, -1.0, 1.0);
+				const double Rn = Dist / (Rad * (1.0 + (Lobed - 1.0) * Lobes * FMath::Min(Dist / Rad, 1.0)));
+				if (Rn >= 1.0) { return; }
+				const double Show = SmoothStep(0.0, 0.06, Many - Own) * (1.0 - SmoothStep(0.2 * Rad * Cells[s], 0.8 * Rad * Cells[s], MinWavelengthCm));
+				Low = FMath::Max(Low, (5.0e3 + 1.5e4 * ((H2 >> 20) & 255) / 255.0) * (1.0 - SmoothStep(0.74, 1.0, Rn)) * Show);
+			});
+		}
+		return Low;
 	}
 	/** How high the boulders of a field stand at P, 0..1: round-topped, on NearestCrater()'s feature points, the tallest there
 	 *  where some overlap. Gate, how many of them there are, changes along the ground: each grows out of it as the gate
@@ -823,6 +899,8 @@ namespace SlonkTerrain
 
 	double SnowlineCm(const FPlanetTerrainParams& P, const FVector& Dir, double EquatorCm)
 	{
+		// (Under an air as thick as a Titan's the poles are hardly colder than the equator: their seas are liquid.)
+		if (P.PolarSeas > 0.f) { return EquatorCm * (1.0 - 0.4 * P.PolarSeas * Dir.Z * Dir.Z / FMath::Max(Dir.SizeSquared(), 1e-12)); }
 		if (P.Climate == EClimateModel::Classic)
 		{
 			const double Cos2 = FMath::Max(1.0 - Dir.Z * Dir.Z / FMath::Max(Dir.SizeSquared(), 1e-12), 0.0);
@@ -993,7 +1071,8 @@ namespace SlonkTerrain
 			FbmN(Q * 0.45 + FVector(0.0, 0.0, 11.7), 3, 2.0, 0.5)) * 0.55;
 
 		// ---- continents ----
-		const double C = FbmN(QW, OctavesFor(Lambda0, MinWavelengthCm, 7, 2.2), 2.2, 0.5) * 0.5 + 0.5;
+		const double Lie = P.PolarSeas > 0.f ? P.PolarSeas * PolarLie(Dir.Z) : 0.0;
+		const double C = FbmN(QW, OctavesFor(Lambda0, MinWavelengthCm, 7, 2.2), 2.2, 0.5) * 0.5 + 0.5 + Lie;
 		const double Sea = P.bAirless ? -10.0 : (double)P.SeaLevel;
 		const double Land = P.bAirless ? 1.0 : SmoothStep(Sea - 0.015, Sea + 0.015, C);
 		// Base elevation of the land 0..1: plains at the coast, highlands inland.
@@ -1022,7 +1101,7 @@ namespace SlonkTerrain
 		double Hollow = 0.0;
 		// (The ranges, and the tablelands below, are not worked out where they are under a thousandth, for time. Where no rain has
 		// roughened the ground, that thousandth stood as a step of some metres all round them: from nothing there.)
-		const double Least = P.bRained ? 0.001 : 0.0;
+		const double Least = P.bRained && P.PolarSeas <= 0.f ? 0.001 : 0.0;
 		if (MtnMask > Least)
 		{
 			// Ridges every ~50 km on an Earth (base wavelength Lambda0/40), fourteen octaves at gain 0.5 (at 0.6 the
@@ -1055,7 +1134,7 @@ namespace SlonkTerrain
 				auto RangeAt = [&](const FVector& Qd)
 				{
 					const FVector Qwd = Qd + FVector(FbmN(Qd * 0.45 + FVector(7.1, 0.0, 0.0), 3, 2.0, 0.5), FbmN(Qd * 0.45 + FVector(0.0, 3.3, 0.0), 3, 2.0, 0.5), FbmN(Qd * 0.45 + FVector(0.0, 0.0, 11.7), 3, 2.0, 0.5)) * 0.55;
-					const double Ld = bCoast ? SmoothStep(Sea - 0.015, Sea + 0.015, FbmN(Qwd, OctavesFor(Lambda0, MinWavelengthCm, 7, 2.2), 2.2, 0.5) * 0.5 + 0.5) : Land;
+					const double Ld = bCoast ? SmoothStep(Sea - 0.015, Sea + 0.015, FbmN(Qwd, OctavesFor(Lambda0, MinWavelengthCm, 7, 2.2), 2.2, 0.5) * 0.5 + 0.5 + Lie) : Land;
 					const double Md = SmoothStep(MtnLo, MtnLo + 0.2, FbmN(Qd * 1.7 + FVector(31.0, 0.0, 0.0), 3, 2.0, 0.5) * 0.5 + 0.5) * Ld * MaskBy;
 					if (!P.bRained) { return Md * BluntRange(Qwd * 40.0 / 1.6 + FVector(3.0, 71.0, 0.0), OctavesFor(RangeRidgeCm * 1.6, MtnFloorCm, 5, 2.1)); }
 					return Md * FMath::Pow(ErodedRidged(Qwd * 40.0 + FVector(3.0, 71.0, 0.0), Dir, RangeOct, 14, 2.1, 0.5, 0.9, 0.65 * Md * P.ReliefCm / RangeRidgeCm, MountainErode, MTn.Widen, MTn.WideOctaves), 1.3);
@@ -1342,7 +1421,7 @@ namespace SlonkTerrain
 
 		// ---- strata: terraces on the canyon walls and steep rock ----
 		// (From nothing where no rain has roughened the ground, as the ranges and the tablelands: a hundredth of a Mars's strata is some metres.)
-		if (P.Strata > 0.f && Wall > (P.bRained ? 0.01 : 0.0))
+		if (P.Strata > 0.f && Wall > 10.0 * Least)
 		{
 			const double Step = CanyonUnits / 6.0;
 			if (Step > 1e-9)
@@ -1359,6 +1438,8 @@ namespace SlonkTerrain
 		// ---- craters ----
 		// (StampH: of them, those too small for the land model's cells to have, for the land shaped by its water, below.)
 		double CraterShade = 0.0, StampH = 0.0;
+		// (Before them, the hollows its rain has eaten in the low ground about its poles.)
+		if (P.PolarSeas > 0.f) { H -= PitsAt(P, Dir, MinWavelengthCm) * (1.0 - SmoothStep(0.04, 0.2, MtnMask * Mtn)) * (1.0 - SmoothStep(0.05, 0.3, Tableland)) / FMath::Max(P.ReliefCm, 1.0); }
 		if (P.Volcanic > 0.f && !P.bRained)
 		{
 			double Bare = 0.0;
@@ -1553,6 +1634,18 @@ namespace SlonkTerrain
 			const double StampCm = StampH * 0.35 * P.Craters * P.ReliefCm * SmoothStep(0.15, 0.4, (double)P.Craters);
 			double Change = (FMath::Max(ShapedCm + StampCm, FMath::Min(HeightCm, 50.0)) - HeightCm) * Take;
 			Settled = Take;
+			// (On a rugged world, gullies finer than the tiles' cells down its hillsides, by the ranges' own filter: from some 600 m apart,
+			// the steeper the hillside the deeper, and none on the valleys' floors, which are level.)
+			if (P.Rugged > 0.f && AskedWavelengthCm < RuggedFirstCm)
+			{
+				constexpr double Off = 1.0e4;
+				const FVector East = FVector::CrossProduct(Dir, FMath::Abs(Dir.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector).GetSafeNormal(), North = FVector::CrossProduct(Dir, East);
+				double CvE = 0.0, CvN = 0.0, Gd = 0.0;
+				const double He = P.Detail->HeightAt((Dir + East * (Off / R)).GetSafeNormal(), AskedWavelengthCm, CvE, Gd), Hn = P.Detail->HeightAt((Dir + North * (Off / R)).GetSafeNormal(), AskedWavelengthCm, CvN, Gd);
+				const FVector Lean = (East * (He - ShapedCm) + North * (Hn - ShapedCm)) / Off;
+				const double Steep = Lean.Size(), Deep = 0.06 * RuggedFirstCm * FMath::Min((double)P.Rugged, 1.0) * SmoothStep(0.02, 0.22, Steep) * Take * (CvE > 0.99 && CvN > 0.99 ? 1.0 : 0.0);
+				if (Deep > 10.0) { Change += GullyFilter(Dir, R, Lean, Deep, RuggedFirstCm, 6, MinWavelengthCm, MTn, P.Seed * 3.7 + FVector(2.9, 8.3, 4.1), 9973); }
+			}
 			if (Change < 0.0 && P.Land.IsValid() && P.Land->HasWater()) { Change = P.Land->LakeHeldCut(Dir, HeightCm, Change); }
 			HeightCm += Change;
 			if (!bHeightOnly)
@@ -1762,6 +1855,15 @@ namespace SlonkTerrain
 				HeightCm = FMath::Max(HeightCm + Dissect, FMath::Min(HeightCm, 50.0));
 			}
 		}
+		// ---- dunes: over whatever dry, low, level ground there is about the equator, and none by its water. (Not on the copies the land
+		// model reads, as the ranges' gullies are not: no river goes by a dune.) ----
+		double Sand = 0.0;
+		if (P.Dunes > 0.f && P.bSmallValleys && !P.bAirless && HeightCm > 0.0)
+		{
+			const double Bare = (1.0 - SmoothStep(0.03, 0.22, MtnMask * Mtn)) * (1.0 - SmoothStep(0.05, 0.35, Tableland)) * (1.0 - FMath::Clamp(Banks, 0.0, 1.0)) * (1.0 - SmoothStep(0.0, 0.05, (double)LandWater.Lake)) * (1.0 - BedW)
+				* (1.0 - SmoothStep(0.0, 0.6, (double)LandWater.ShoreW)) * SmoothStep(0.0, 5.0e3, HeightCm);
+			HeightCm += DunesAt(P, Dir, MinWavelengthCm, Bare, Sand);
+		}
 		Out.GroundCm = HeightCm;
 		Out.bWater = !P.bAirless && HeightCm < 0.0;
 		// (No beach where there is no sea: as if the shore were sheltered from it, or a line of sand lay where the ground passes 0.)
@@ -1851,6 +1953,7 @@ namespace SlonkTerrain
 		const double Hr = FMath::Clamp(HeightCm / FMath::Max(P.ReliefCm, 1.0), 0.0, 1.0);
 		const double WetField = FbmN(Q * 2.5 + FVector(43.0, 0.0, 0.0), 3, 2.0, 0.5) * 0.5 + 0.5;
 		double Wet = FMath::Clamp(P.Moisture * 1.4 * (0.5 + WetField) - Hr * 0.6, 0.0, 1.0);
+		Wet *= RainShareAt(P, Dir);
 		// (Moved about by the world's winds where its land model has them: wetter on windward coasts and slopes, drier in
 		// a range's lee and far inland. As the model wore its land with: after a climate's own heat has dried it, before the
 		// rivers' banks are wetted.)
@@ -1955,7 +2058,7 @@ namespace SlonkTerrain
 		// (Where its rock may stand in ledges, they are held by the lakes near too: the level beside a lake's water (ShoreCm) gives out
 		// some tens of metres past it, and past that a ledge lay 20 m under the lake.)
 		if (Out.Rock > 0.2f && P.Strata > 0.2f && !Out.bWater && P.Land.IsValid() && P.Land->HasWater() && !P.bAirless) { Out.LowerCm = (float)P.Land->LakeLowerCm(Dir, HeightCm, Out.LowerCm); }
-		Out.Linea = (float)FMath::Clamp(Linea * P.Lineae, 0.0, 1.0);
+		Out.Linea = (float)FMath::Clamp(FMath::Max(Linea * P.Lineae, Sand), 0.0, 1.0);
 		// Badlands where the soft beds are bared and too dry for anything to hold them, in patches; the refinement
 		// cuts them into gullies. Rain makes them, so a world without air has none.
 		if (BadZone > 0.001 && !P.bAirless && P.bRained)
@@ -2344,7 +2447,8 @@ namespace SlonkTerrain
 		return FMath::Min(Deep, 0.2 * P.RadiusCm);
 	}
 	double LowestCm(const FPlanetTerrainParams& P) { return FMath::Min(FMath::Max(1.5 * P.ReliefCm, DeepestCm(P)), 0.2 * P.RadiusCm); }
-	double BedsOf(const FPlanetTerrainParams& P) { return P.bRained ? 1.0 : SmoothStep(0.2, 0.6, (double)P.Strata); }
+	double RainShareAt(const FPlanetTerrainParams& P, const FVector& Dir) { return P.PolarSeas > 0.f ? FMath::Lerp(1.0, PolarRain(Dir.Z / FMath::Max(Dir.Size(), 1e-9)), (double)P.PolarSeas) : 1.0; }
+	double BedsOf(const FPlanetTerrainParams& P) { return P.bRained && P.PolarSeas <= 0.f ? 1.0 : SmoothStep(0.2, 0.6, (double)P.Strata); }
 
 	double GeologyReliefCm(const FPlanetTerrainParams& P, float Geo)
 	{
