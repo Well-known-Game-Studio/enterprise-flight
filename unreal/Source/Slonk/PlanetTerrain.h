@@ -84,6 +84,17 @@ struct FPlanetTerrainParams
 	float CraterScale = 1.f;
 	/** 0..1 smooth dark basins between cratered highlands. */
 	float Maria = 0.f;
+	/** Whether running water (or what runs there in its place) has cut its relief: where it rains, whose ranges stand in ridges,
+	 *  spurs and gullies. Where none ever has, or not for ages, the highlands are blunt massifs under what has struck them, and
+	 *  the craters are of every size, as deep for their width as they are found (ImpactsAt() in PlanetTerrain.cpp). */
+	bool bRained = true;
+	/** Not rained on: the smallest crater its air lets through, cm across (0 without air: down to the finest drawn); and
+	 *  how deep its craters stand for their width beside rock's, 0..1 (ice creeps back). */
+	double CraterMinCm = 0.0;
+	float CraterDepth = 1.f;
+	/** Not rained on: how much of its ground lava has made, 0..1: shields and cones, and plains of flows one lapped over
+	 *  another. */
+	float Volcanic = 0.f;
 	/** 0..1 lineae: long double-ridged cracks across an icy crust (Europa). */
 	float Lineae = 0.f;
 	/** |z| of the unit normal where the polar ice begins; 2 disables caps. */
@@ -148,6 +159,7 @@ struct FPlanetTerrainParams
 		return Seed == O.Seed && RadiusCm == O.RadiusCm && ReliefCm == O.ReliefCm && OceanDepthCm == O.OceanDepthCm && SeaLevel == O.SeaLevel
 			&& ContinentScale == O.ContinentScale && Mountains == O.Mountains && MountainHeight == O.MountainHeight && Canyons == O.Canyons && CanyonDepthCm == O.CanyonDepthCm
 			&& CanyonWidthCm == O.CanyonWidthCm && Strata == O.Strata && Craters == O.Craters && CraterScale == O.CraterScale && Maria == O.Maria && Lineae == O.Lineae
+			&& bRained == O.bRained && CraterMinCm == O.CraterMinCm && CraterDepth == O.CraterDepth && Volcanic == O.Volcanic
 			&& IceCapStart == O.IceCapStart && Moisture == O.Moisture && SnowlineCm == O.SnowlineCm && bLava == O.bLava && bAirless == O.bAirless
 			&& Climate == O.Climate && ClimateAxis == O.ClimateAxis && WarmthN == O.WarmthN && DayN == O.DayN && TermN == O.TermN && NightN == O.NightN && NightWidth == O.NightWidth
 			&& Geology == O.Geology && GeoStrength == O.GeoStrength && bBareSphere == O.bBareSphere && Crust == O.Crust && Solvent == O.Solvent && WindCells == O.WindCells && WindSense == O.WindSense && bRainWinds == O.bRainWinds && Land == O.Land

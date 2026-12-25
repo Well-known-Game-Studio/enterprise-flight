@@ -914,7 +914,11 @@ void APlanetBody::ResolveStyleFromArchetype()
 
 	if (Rng.FRand() < 0.25f)
 	{
-		S.IceCapStart = FMath::Min(S.IceCapStart, Rng.FRandRange(0.7f, 0.9f));
+		// (Of water's ice, on a world that has it to lay there: not on a rocky or a lava moon, nor a hazy one, nor under a Venus's
+		// air or by a lava world's heat. Drawn for them all the same, so what is drawn next stays as it was.)
+		const float Caps = Rng.FRandRange(0.7f, 0.9f);
+		const bool bNone = Type == EPlanetArchetype::Venus || Type == EPlanetArchetype::Lava || (Type == EPlanetArchetype::Moon && (ResolvedMoonKind != EMoonKind::Icy || bHazyMoon));
+		if (!bNone) { S.IceCapStart = FMath::Min(S.IceCapStart, Caps); }
 	}
 	Style = S;
 	// The alien layer is rolled here, from a stream of its own so no draw below moves, for the terrain's parameters
@@ -4147,6 +4151,25 @@ FPlanetTerrainParams APlanetBody::MakeTerrainParams() const
 	// was tuned for its craters.
 	case EPlanetArchetype::Moon:    P.Mountains = 0.3f; P.MountainHeight = 0.3f; P.Canyons = 0.f; P.Strata = 0.2f; P.Moisture = 0.f; P.bAirless = true; break;
 	default:                        P.Mountains = 0.6f; P.Canyons = 0.5f; P.Strata = 0.6f; P.Moisture = 0.55f; P.CanyonDepthCm = AtSize(1.6e5); P.CanyonWidthCm = AtSize(1.6e6); break;
+	}
+	// What has worn it, where no rain does. Nothing ever ran on a moon: what strikes it is all that shapes it, and its highlands are
+	// blunt; an icy one's craters have sunk back, as ice creeps, and a lava one's are buried as fast as they come. A Mars had rain once,
+	// some three and a half billion years ago, and all it has to show for it is its great dry channels (they are its canyons'); its
+	// thin air burns up what would leave a crater under some 30 m. A Venus's thick air lets nothing through that would leave one under 3 km, and there and on a lava world the ground
+	// is young, shields and flows, with few on it. (A moon with air, a Titan, keeps the ranges of a world with rain: it has rain,
+	// of methane.)
+	switch (ResolvedArchetype)
+	{
+	case EPlanetArchetype::Moon:
+		if (bHazyMoon) { break; }
+		P.bRained = false;
+		if (ResolvedMoonKind == EMoonKind::Icy) { P.CraterDepth = 0.45f; }
+		if (ResolvedMoonKind == EMoonKind::Lava) { P.Craters = 0.f; P.Volcanic = 1.f; }
+		break;
+	case EPlanetArchetype::Mars:  P.bRained = false; P.MountainHeight = 0.55f; P.CraterMinCm = 3.0e3; P.CraterDepth = 0.7f; P.Volcanic = 0.25f; break;
+	case EPlanetArchetype::Venus: P.bRained = false; P.Craters = 0.03f; P.CraterMinCm = 3.0e5; P.Volcanic = 0.8f; break;
+	case EPlanetArchetype::Lava:  P.bRained = false; P.Craters = 0.05f; P.CraterMinCm = 5.0e4; P.Volcanic = 1.f; break;
+	default: break;
 	}
 	// The equator's snowline, which falls with latitude to the sea at the poles; the treeline follows it. An Earth's is
 	// about 5 km; a maritime world's a little lower, a desert's higher, an ice world's low; none where nothing falls.

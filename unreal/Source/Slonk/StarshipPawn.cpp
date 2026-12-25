@@ -2788,14 +2788,15 @@ void AStarshipPawn::ProcessDebugCommand()
 	else if (Op == TEXT("spawnplanet"))
 	{
 		// spawnplanet <archetype> [radius km] [hazy] [strange <0..1>] [seed <n>] [locked] [day <hours>] [star <m|k|g|f|a>]
-		// [geology <crystals|polygons|terraces|spires|glass>] [landmarks <arch|monolith|greatring|reef|mound|shell|skyrock|all>]: a planet of that archetype four
+		// [geology <crystals|polygons|terraces|spires|glass>] [landmarks <arch|monolith|greatring|reef|mound|shell|skyrock|all>] [kind <rocky|icy|lava>]: a planet of that archetype four
 		// radii ahead, for looking at worlds the system did not roll. "hazy" re-rolls a moon's seed until it comes out with
 		// the orange haze; "strange" gives it a genome that far from Earth's (FWorldGenome), "seed" another roll of it;
 		// "locked" holds it to the nearest star by the tides (at least half strange, so it has a genome to lock), its
 		// climate laid about that star's bearing; "geology" gives it that geology of its own whatever it rolled (at least
 		// half strange likewise); "landmarks" stands that kind of landmark on it (or every kind) whatever it rolled, and
-		// may be given more than once.
+		// may be given more than once; "kind" makes a moon a rocky, an icy or a lava one.
 		const FString Kind = ArgStr(1);
+		int32 MoonKind = INDEX_NONE;
 		float Strange = 0.f; int32 SeedPick = 0;
 		// "day <hours>": the length of its day whatever it rolls (negative turns it the other way), which sets how its
 		// air goes round: one cell on a slow spinner, three on an Earth's day, a giant's jets.
@@ -2816,6 +2817,11 @@ void AStarshipPawn::ProcessDebugCommand()
 			if (ArgStr(i) == TEXT("seed")) { SeedPick = (int32)Arg(i + 1, 0.f); }
 			if (ArgStr(i) == TEXT("locked")) { bLocked = true; }
 			if (ArgStr(i) == TEXT("day")) { DayHours = Arg(i + 1, 0.f); }
+			if (ArgStr(i) == TEXT("kind"))
+			{
+				MoonKind = ArgStr(i + 1) == TEXT("rocky") ? (int32)EMoonKind::Rocky : ArgStr(i + 1) == TEXT("icy") ? (int32)EMoonKind::Icy : ArgStr(i + 1) == TEXT("lava") ? (int32)EMoonKind::Lava : INDEX_NONE;
+				if (MoonKind == INDEX_NONE) { UE_LOG(LogTemp, Warning, TEXT("spawnplanet: no kind of moon called %s (rocky, icy, lava)"), *ArgStr(i + 1)); }
+			}
 			if (ArgStr(i) == TEXT("storms"))
 			{
 				EStormKind K = EStormKind::None;
@@ -2895,6 +2901,7 @@ void AStarshipPawn::ProcessDebugCommand()
 				P->ForcedLandmarks = Marks;
 				P->ForcedDayHours = DayHours;
 				P->ForcedStorms = StormPick;
+				if (MoonKind != INDEX_NONE) { P->bForceMoonKind = true; P->ForcedMoonKind = (EMoonKind)MoonKind; }
 				if (!bLightGiven)
 				{
 					double NearestD = TNumericLimits<double>::Max();
@@ -4677,7 +4684,7 @@ void AStarshipPawn::ProcessDebugCommand()
 			TEXT("ship warpvis [classic|real] | cscale <0..1> | systems | shipwarp [km] [far]"),
 			TEXT("ship hover <m> [canyon] | hover off | terrain goto <canyon|mesa|badlands|cliffs|city|mountain|coast|river|stream|lake|fall|delta|estuary|linea|green|forest|giants|geology|land|substellar|ring|nightcap|arch|monolith|greatring|reef|mound|shell|skyrock|landmark> <alt m> [across|sun|away|along|uphill|giant] [night] [off <m>|near|at] | terrain rocks [on|off|density <x>|check]"),
 			TEXT("ship fauna [status|on|off|density <x>|only <flier|herd|mote|leaper|floater|all>|startle|time <s>|strange <0..1>|cells|plans|habitat [km]] | fauna goto <flier|herd|leaper|floater> <alt m> [night] [species <n>] | fauna goto mote <alt m> [night|dusk|day] | fauna watch [kind|any] [m] [low|off]  (the animals of the world below: flocks, herds, motes, leaping fish, the strange worlds' sky-jellies; slonk.Fauna.Splash 0 throws no splashes)"),
-			TEXT("ship target [nearest|clear] | phasers [off] | torpedo | tractor | spawnplanet <archetype> [radius km] [hazy] [strange <0..1>] [seed <n>] [locked] [day <hours>] [storms <kind>] [star <m|k|g|f|a>] [geology <kind>] [landmarks <kind|all>] | people [none|stone|iron|industrial|modern|starfaring] [organic] [cliff]"),
+			TEXT("ship target [nearest|clear] | phasers [off] | torpedo | tractor | spawnplanet <archetype> [radius km] [hazy] [strange <0..1>] [seed <n>] [locked] [day <hours>] [storms <kind>] [star <m|k|g|f|a>] [geology <kind>] [landmarks <kind|all>] [kind <rocky|icy|lava>] | people [none|stone|iron|industrial|modern|starfaring] [organic] [cliff]"),
 			TEXT("ship shuttle  (launch the shuttlecraft; aboard it, dock when the bay is within 500 m) | ship takeoff"),
 			TEXT("ship scan [stop]  (sensors on the locked / nav target; landed: survey the ground) | ship science [reset]"),
 			TEXT("ship ui menu | chart | science | engineering | tactical | medical | crew | msd | controls | settings | close | click <button>   (the LCARS panels)"),

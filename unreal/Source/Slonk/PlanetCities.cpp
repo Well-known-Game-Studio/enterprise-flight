@@ -243,6 +243,8 @@ namespace
 			H = HashCombineFast(H, GetTypeHash(P.ClimateAxis));
 			for (const float X : { P.WarmthN, P.DayN, P.TermN, P.NightN, P.NightWidth }) { H = HashCombineFast(H, GetTypeHash(X)); }
 		}
+		// (And how a world without rain is worn, the others' hash as it was.)
+		if (!P.bRained) { H = HashCombineFast(H, 1u); for (const float X : { (float)P.CraterMinCm, P.CraterDepth, P.Volcanic }) { H = HashCombineFast(H, GetTypeHash(X)); } }
 		return HashCombineFast(H, (P.bLava ? 2u : 0u) + (P.bAirless ? 1u : 0u));
 	}
 	bool FindCliff(const FPlanetTerrainParams& P, const FVector& Dir, double SearchCm, int32 Level, uint32 Seed, FVector& OutDir, FVector& OutFace)

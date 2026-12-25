@@ -985,6 +985,8 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 					W[2] = 0.1;
 					W[3] = 0.55 + Sp.Gorge * Sp.Wet + 0.3 * Sp.Wet;
 				}
+				// (No stream has rolled the stones of a world where none ever ran: broken by what struck it, their edges sharp.)
+				if (!P.bRained) { W[(int32)EGroundRock::Rounded] *= 0.2; }
 				const int32 Kind = PickKind(W, D.Next());
 				const FProportion& Pr = Proportions[Kind];
 				// Small ones are many: the size leans to the low end of the class. Mountains break off bigger blocks.
