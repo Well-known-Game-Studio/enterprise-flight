@@ -58,9 +58,9 @@ struct FLandDetailIn
 	 *  overlap share their nodes. */
 	int32 X0 = 0, Y0 = 0;
 	uint32 Salt = 0;
-	/** Where it lies on its face, for how far its nodes are from one another across the ground (SlonkTerrain::FFaceStep's S and T,
-	 *  at its middle). 0, 0: the face's middle, whose grid is square. */
-	double TanU = 0.0, TanV = 0.0;
+	/** A cell's side on its face, of the face's -1..1, for how far its nodes are from one another across the ground: each by where it
+	 *  lies itself (SlonkTerrain::FFaceStep), so tiles that overlap have it alike. 0: a square grid, as at a face's middle. */
+	double NodeU = 0.0;
 	/** The area (cells) past which a stream keeps to the base rather than rising with the land about it, as the land's own
 	 *  streams (0: none, the tile's edge and its held land the only base it has). */
 	double HoldArea = 0.0;

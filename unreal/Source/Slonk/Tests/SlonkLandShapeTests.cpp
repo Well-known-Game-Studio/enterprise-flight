@@ -1275,6 +1275,42 @@ bool FSlonkLandFaceStepTest::RunTest(const FString& Parameters)
 	}
 	AddInfo(FString::Printf(TEXT("hillsides in the ranges, at a face's middle, by an edge's and by a corner: one in a hundred steeper than %.3f, %.3f and %.3f; over 45 degrees %.2f%%, %.2f%% and %.2f%%"), High[0], High[1], High[2], Steep[0], Steep[1], Steep[2]));
 	TestTrue(TEXT("hillsides stand as steep by an edge and a corner as at a face's middle"), FMath::Max(High[1], High[2]) < 1.12 * High[0] && FMath::Max(Steep[1], Steep[2]) < 0.8);
+	// ---- a small world's tiles, each worked out whole: two side by side by a corner the same where they overlap (each by its own
+	// middle's steps, one cell in seventeen had its valleys off by a tenth of their depth and more) ----
+	{
+		FPlanetTerrainParams Q = P;
+		Q.Land.Reset(); Q.Detail.Reset();
+		// (Cells of 1.2 km, as such a world has in the game: of ones much wider, its hollows run past a tile's margin.)
+		Q.RadiusCm = 4.0e7;
+		Q.ReliefCm = SlonkTerrain::ReliefForRadius(0.0016, Q.RadiusCm); Q.OceanDepthCm = SlonkTerrain::ReliefForRadius(0.0008, Q.RadiusCm);
+		Q.CanyonDepthCm = SlonkTerrain::ScaleWithWorld(1.6e5, Q.RadiusCm); Q.CanyonWidthCm = SlonkTerrain::ScaleWithWorld(1.6e6, Q.RadiusCm);
+		const TSharedRef<FLandModel, ESPMode::ThreadSafe> Mq = SlonkLand::Build(Q, 512);
+		SlonkLand::Erode(*Mq, Q, FErosionSettings::For(1024));
+		Q.Land = Mq;
+		const TSharedRef<FLandDetailTiles, ESPMode::ThreadSafe> Tiles = MakeShared<FLandDetailTiles, ESPMode::ThreadSafe>(Q, 64, FLandDetailTiles::EKind::Detail);
+		int32 Pairs = 0, Shared = 0, Unlike = 0;
+		for (int32 t = 0; t < 4000 && Pairs < 6; ++t)
+		{
+			const FVector D = SlonkTerrain::CubeDir(t % 6, (R.FRand() < 0.5f ? -1.0 : 1.0) * R.FRandRange(0.85f, 0.95f), (R.FRand() < 0.5f ? -1.0 : 1.0) * R.FRandRange(0.85f, 0.95f));
+			{
+				SlonkLand::FNoDetailTiles NoTiles;
+				const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(Q, D, 2.0e4);
+				if (S.bWater || S.HeightCm < 5.0e3) { continue; }
+			}
+			int32 F = 0, Tx = 0, Ty = 0;
+			Tiles->TileOf(D, F, Tx, Ty);
+			const auto A = Tiles->MakeTileForCheck(F, Tx, Ty), B = Tiles->MakeTileForCheck(F, Tx + (Tx > 0 ? -1 : 1), Ty);
+			++Pairs;
+			for (int32 k = 0; k < A.S * A.S; ++k)
+			{
+				const int32 X = A.X0 + k % A.S - B.X0, Y = A.Y0 + k / A.S - B.Y0;
+				if (X < 0 || Y < 0 || X >= B.S || Y >= B.S) { continue; }
+				++Shared; Unlike += FMath::Abs(A.Detail[k] - B.Detail[Y * B.S + X]) > 0.1f ? 1 : 0;
+			}
+		}
+		AddInfo(FString::Printf(TEXT("a world of 400 km, by its cube's corners: %d pairs of tiles side by side, %d cells in both, %d of them unlike by over a tenth"), Pairs, Shared, Unlike));
+		TestTrue(TEXT("a small world's tiles agree where they overlap (at 199 places in 200)"), Pairs == 6 && Shared >= 50000 && Unlike * 200 <= Shared);
+	}
 	return true;
 }
 
@@ -1437,7 +1473,7 @@ bool FSlonkLandLakesTest::RunTest(const FString& Parameters)
 		{
 			SlonkTerrain::FLedgeTune With, None;
 			None.Amount = 0.0;
-			struct FTally { int32 Dry = 0, Ledged = 0, Low = 0, LowOwn = 0, Jumps = 0; double Deepest = 0.0, Jump = 0.0; };
+			struct FTally { int32 Dry = 0, Ledged = 0, Low = 0, LowOwn = 0, Jumps = 0, Rocky = 0, Free = 0; double Deepest = 0.0, Jump = 0.0; };
 			TArray<FTally> Of;
 			Of.SetNum(FMath::Min(Shores.Num(), 6000));
 			ParallelFor(Of.Num(), [&](int32 i)
@@ -1466,6 +1502,13 @@ bool FSlonkLandLakesTest::RunTest(const FString& Parameters)
 					// (And all the way out by the lake's own level, whatever the sample says of the water beside it.)
 					const double Own = ShoreLevels[Shore];
 					if (Bn.HeightCm >= Own && B.HeightCm < Own - 30.0) { ++T.LowOwn; T.Deepest = FMath::Max(T.Deepest, Own - B.HeightCm); }
+					// (And what they may do on any rock over a lake so near as to hold it in full, whether a ledge comes there or not:
+					// few do just where the shore's own say has given out.)
+					// (The rock and the height the ledges go by: the land's own, before they and its fine relief are on it.)
+					const FVector Here = (D0 + (E * FMath::Cos(A) + Nn * FMath::Sin(A)) * (Cm / New.RadiusCm)).GetSafeNormal();
+					const FPlanetTerrainSample Own0 = SlonkTerrain::SampleStructure(New, Here, 100.0);
+					double Lv = 0.0;
+					if (!Own0.bWater && Own0.Rock > 0.25f && New.Land->LakeNearAt(Here, Lv) > 0.999 && Own0.HeightCm >= Lv) { ++T.Rocky; T.Free += Own0.LowerCm > Own0.HeightCm - Lv + 100.0 ? 1 : 0; }
 					// (Halved down between two places that moved unlike each other: a cliff's difference comes down with it.)
 					if (bBefore && FMath::Abs(Moved - Before) > 400.0)
 					{
@@ -1485,9 +1528,11 @@ bool FSlonkLandLakesTest::RunTest(const FString& Parameters)
 				}
 			});
 			FTally Sum;
-			for (const FTally& T : Of) { Sum.Dry += T.Dry; Sum.Ledged += T.Ledged; Sum.Low += T.Low; Sum.LowOwn += T.LowOwn; Sum.Jumps += T.Jumps; Sum.Deepest = FMath::Max(Sum.Deepest, T.Deepest); Sum.Jump = FMath::Max(Sum.Jump, T.Jump); }
+			for (const FTally& T : Of) { Sum.Dry += T.Dry; Sum.Ledged += T.Ledged; Sum.Low += T.Low; Sum.LowOwn += T.LowOwn; Sum.Jumps += T.Jumps; Sum.Rocky += T.Rocky; Sum.Free += T.Free; Sum.Deepest = FMath::Max(Sum.Deepest, T.Deepest); Sum.Jump = FMath::Max(Sum.Jump, T.Jump); }
 			AddInfo(FString::Printf(TEXT("%d places on dry ground within 400 m of a shore, %d of them moved over a metre by the ledges: %d put under the water beside them and %d under the lake's own level (%.1f m at the most), %d jumps (%.1f m at the most)"), Sum.Dry, Sum.Ledged, Sum.Low, Sum.LowOwn, Sum.Deepest / 100.0, Sum.Jumps, Sum.Jump / 100.0));
+			AddInfo(FString::Printf(TEXT("rock over a lake whose shore is near: %d places, at %d of them the ledges may go down past its level"), Sum.Rocky, Sum.Free));
 			TestTrue(TEXT("ledges by the shores to look at"), Sum.Ledged >= 200);
+			TestTrue(TEXT("rock by a lake may be taken no lower than its level by them"), Sum.Rocky >= 2000 && Sum.Free == 0);
 			TestEqual(TEXT("no dry ground put under the water beside it by them"), Sum.Low, 0);
 			TestEqual(TEXT("nor under the lake's own level within 400 m of its shore"), Sum.LowOwn, 0);
 			TestEqual(TEXT("nor any jump where they are held off it"), Sum.Jumps, 0);
