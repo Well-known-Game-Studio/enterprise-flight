@@ -2759,7 +2759,7 @@ void AStarshipPawn::ProcessDebugCommand()
 				const double BackCm = FMath::Max(TallCm * (SlonkFlora::ClassOf(Slot) == EFloraClass::Giant ? 2.2 : 3.0), 3000.0);
 				const FVector PosDir = (Foot + Sunward * BackCm).GetSafeNormal();
 				SlonkLand::FWaitForDetailTiles Wait;
-				const double Ground = FMath::Max(SlonkTerrain::SurfaceHeightCm(Planet->Terrain->GetParams(), PosDir), 0.0);
+				const double Ground = SlonkTerrain::SurfaceHeightCm(Planet->Terrain->GetParams(), PosDir);
 				const FVector PosL = PosDir * (R + Ground + AltCm);
 				const FVector Pos = TT.TransformPositionNoScale(PosL);
 				const FVector Up = TT.TransformVectorNoScale(PosDir);
@@ -3384,7 +3384,7 @@ void AStarshipPawn::ProcessDebugCommand()
 				if (Parts.Num() == 3)
 				{
 					Dir = FVector(FCString::Atod(*Parts[0]), FCString::Atod(*Parts[1]), FCString::Atod(*Parts[2])).GetSafeNormal();
-					H = FMath::Max(SlonkTerrain::Sample(Planet->Terrain->GetParams(), Dir, 2000.0).HeightCm, 0.0);
+					H = SlonkTerrain::OverSeaCm(Planet->Terrain->GetParams(), SlonkTerrain::Sample(Planet->Terrain->GetParams(), Dir, 2000.0).HeightCm);
 					bFound = !Dir.IsNearlyZero();
 				}
 			}
@@ -3410,7 +3410,7 @@ void AStarshipPawn::ProcessDebugCommand()
 				}
 				Dir = (Stand.Up * Planet->GetRadiusCm() - Look * OffCm).GetSafeNormal();
 				// Over the ground where the ship stands off, or over the sea.
-				H = FMath::Max(SlonkTerrain::Sample(Planet->Terrain->GetParams(), Dir, 2000.0).HeightCm, 0.0);
+				H = SlonkTerrain::OverSeaCm(Planet->Terrain->GetParams(), SlonkTerrain::Sample(Planet->Terrain->GetParams(), Dir, 2000.0).HeightCm);
 				MarkLook = Look;
 				bFound = true;
 				UE_LOG(LogTemp, Log, TEXT("Terrain goto: %s, this one %.0f m, %.0f m off, standing on %.1f m%s"), SlonkLandmarks::KindName(Stand.Kind), Stand.SizeCm / 100.0, OffCm / 100.0, Stand.BaseCm / 100.0,
@@ -3424,7 +3424,7 @@ void AStarshipPawn::ProcessDebugCommand()
 			if (Planet->Terrain->GetParams().Detail.IsValid() && Planet->Terrain->GetParams().Detail->IsShaped())
 			{
 				SlonkLand::FWaitForDetailTiles Wait;
-				H = FMath::Max(SlonkTerrain::SurfaceHeightCm(Planet->Terrain->GetParams(), Dir), 0.0);
+				H = SlonkTerrain::SurfaceHeightCm(Planet->Terrain->GetParams(), Dir);
 			}
 			const FTransform& TT = Planet->Terrain->GetComponentTransform();
 			const FVector Up = TT.TransformVectorNoScale(Dir).GetSafeNormal();
@@ -3855,7 +3855,7 @@ void AStarshipPawn::ProcessDebugCommand()
 				else
 				{
 					SlonkLand::FWaitForDetailTiles Wait;
-					const double Ground = FMath::Max(SlonkTerrain::SurfaceHeightCm(TP, Dir), 0.0);
+					const double Ground = SlonkTerrain::SurfaceHeightCm(TP, Dir);
 					const FVector Pos = TT.TransformPositionNoScale(Dir * (TP.RadiusCm + Ground + AltCm));
 					const FVector Up = TT.TransformVectorNoScale(Dir);
 					FVector Fwd = FVector::CrossProduct(Up, Planet->GetStarDirection());
@@ -3951,8 +3951,8 @@ void AStarshipPawn::ProcessDebugCommand()
 					const double SideCm = 1.6 * FD.ScareRadiusCm + 100.0 * G.SpanM;
 					const FVector UpL = (HerePos + Out * SideCm).GetSafeNormal();
 					SlonkLand::FWaitForDetailTiles Wait;
-					const double Ground = FMath::Max(SlonkTerrain::SurfaceHeightCm(W.P, UpL), 0.0);
-					const double GroundUnder = FMath::Max(SlonkTerrain::SurfaceHeightCm(W.P, UpH), 0.0);
+					const double Ground = SlonkTerrain::SurfaceHeightCm(W.P, UpL);
+					const double GroundUnder = SlonkTerrain::SurfaceHeightCm(W.P, UpH);
 					const double JellyUpCm = HerePos.Size() - R - GroundUnder;
 					const double ParkCm = Args.IsValidIndex(3) ? AltCm : FMath::Max(JellyUpCm + GroundUnder - Ground, 2000.0);
 					const FVector PosL = UpL * (R + Ground + ParkCm);
@@ -4016,7 +4016,7 @@ void AStarshipPawn::ProcessDebugCommand()
 					const double SideCm = AltCm < HD.ScareAltitudeCm * 1.2 ? 1.6 * HD.ScareRadiusCm : FMath::Max(0.5 * AltCm, 8000.0);
 					const FVector UpL = (HerePos + Out * SideCm).GetSafeNormal();
 					SlonkLand::FWaitForDetailTiles Wait;
-					const double Ground = FMath::Max(SlonkTerrain::SurfaceHeightCm(W.P, UpL), 0.0);
+					const double Ground = SlonkTerrain::SurfaceHeightCm(W.P, UpL);
 					const FVector PosL = UpL * (R + Ground + AltCm);
 					const FVector Pos = TT.TransformPositionNoScale(PosL);
 					const FVector Up = TT.TransformVectorNoScale(UpL);
@@ -4048,7 +4048,7 @@ void AStarshipPawn::ProcessDebugCommand()
 					const SlonkFauna::FFaunaPose Ahead = SlonkFauna::PathAt(G, R, Now + AheadCm / FMath::Max(G.SpeedCmS, 100.0));
 					const FVector UpL = Ahead.PosCm.GetSafeNormal();
 					SlonkLand::FWaitForDetailTiles Wait;
-					const double Ground = FMath::Max(SlonkTerrain::SurfaceHeightCm(W.P, UpL), 0.0);
+					const double Ground = SlonkTerrain::SurfaceHeightCm(W.P, UpL);
 					const FVector PosL = UpL * (R + Ground + AltCm);
 					const FVector Pos = TT.TransformPositionNoScale(PosL);
 					const FVector Up = TT.TransformVectorNoScale(UpL);
@@ -4063,7 +4063,7 @@ void AStarshipPawn::ProcessDebugCommand()
 					static const IConsoleVariable* HoldSpin = IConsoleManager::Get().FindConsoleVariable(TEXT("slonk.Planet.HoldSpin"));
 					if (HoldSpin && HoldSpin->GetInt() == 0) { UE_LOG(LogTemp, Log, TEXT("Fauna goto: the world turns under the ship (slonk.Planet.HoldSpin 0), so the flock drifts off a little at first; set it to 1 for an exact parking")); }
 					// The flock's height over the ground under it (the sea's surface over water), not under the ship.
-					const double GroundUnder = FMath::Max(SlonkTerrain::SurfaceHeightCm(W.P, Here.PosCm.GetSafeNormal()), 0.0);
+					const double GroundUnder = SlonkTerrain::SurfaceHeightCm(W.P, Here.PosCm.GetSafeNormal());
 					UE_LOG(LogTemp, Log, TEXT("Fauna goto %s on %s: a %s group of %d (%016llx, %.2f m span) %.1f km from the search's start, %.0f m over the ground; parked %.0f m ahead of it along its path (%.0f m from it, its scare radius %.0f m), %.0f m up, facing it (nose.sun %.2f)"),
 						SlonkFauna::KindName(Kind), *Planet->GetDisplayName(), SlonkFauna::HabitatName(G.Habitat), G.Members, G.Id, G.SpanM, FVector::Dist(G.Centre, From) * R / 1e5,
 						(Here.PosCm.Size() - R - GroundUnder) / 100.0, AheadCm / 100.0, FVector::Dist(Here.PosCm, PosL) / 100.0, SlonkFauna::KindDesc(Kind).ScareRadiusCm / 100.0,
@@ -6108,7 +6108,7 @@ void AStarshipPawn::TickFaunaWatch()
 		const FVector Centre = Planet->GetActorLocation();
 		const FVector Flat = Pos - Fwd * FaunaWatchDistCm + Side * (FaunaWatchDistCm * 0.6);
 		const double Ground = Planet->Terrain->SurfaceHeightAtWorld(Flat);
-		Cam = Centre + (Flat - Centre).GetSafeNormal() * (Planet->GetRadiusCm() + FMath::Max(Ground, 0.0) + (bFaunaWatchLow ? 170.0 : FaunaWatchDistCm * 0.33));
+		Cam = Centre + (Flat - Centre).GetSafeNormal() * (Planet->GetRadiusCm() + SlonkTerrain::OverSeaCm(Planet->Terrain->GetParams(), Ground) + (bFaunaWatchLow ? 170.0 : FaunaWatchDistCm * 0.33));
 	}
 	FaunaWatchCamera->SetActorLocationAndRotation(Cam, FRotationMatrix::MakeFromXZ(Pos - Cam, Up).ToQuat());
 }

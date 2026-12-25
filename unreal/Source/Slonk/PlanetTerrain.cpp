@@ -459,6 +459,9 @@ namespace
 	 *  terraces, with a peak in the middle, and from about eight times SimpleCm a ring of them (Pike 1977's shapes, for
 	 *  the Moon). Its rim falls away outside into what it threw out, to nothing at CraterReach. */
 	constexpr double CraterReach = 1.9;
+	/** The width past which a world's gravity brings a crater's walls down, cm. (Gravity goes about with a world's radius: the Moon's
+	 *  craters slump from some 15 km across, a Mars's from 8.) */
+	double SimpleCraterCm(double RadiusCm) { return 1.5e6 * 1.737e8 / FMath::Max(RadiusCm, 1.0e7); }
 	double CraterShape(double R, double Dcm, double Fresh, double SimpleCm, double DepthBy, double Uneven)
 	{
 		if (R >= CraterReach) { return 0.0; }
@@ -560,8 +563,7 @@ namespace
 	{
 		FImpacts Hit;
 		const double R = P.RadiusCm;
-		// (Gravity goes about with a world's radius: the Moon's craters slump from some 15 km across, a Mars's from 8.)
-		const double SimpleCm = 1.5e6 * 1.737e8 / FMath::Max(R, 1.0e7);
+		const double SimpleCm = SimpleCraterCm(R);
 		constexpr double Largest = 0.39, Step = 2.5, Smallest = Largest / Step;
 		const auto Shown = [](double Dcm, double Wl) { return Wl <= 0.0 ? 1.0 : 1.0 - SmoothStep(0.22 * Dcm, 0.5 * Dcm, Wl); };
 		double CellCm = 0.5 * R / (2.0 * Largest) / FMath::Max((double)P.CraterScale, 0.1);
@@ -632,13 +634,15 @@ namespace
 				if (r >= 1.0) { return; }
 				// (A great one's a shield, 2 to 5 degrees steep; a cone of a few hundred metres 20 or so.)
 				const double Steep = FMath::Lerp(0.36, 0.05, SmoothStep(4.8, 6.6, FMath::Loge(FMath::Max(Dcm, 1.0)) / 2.302585)) * (0.7 + 0.6 * ((H3 & 255) / 255.0));
-				const double Tall = Steep * 0.5 * Dcm;
+				// (And no taller than its world holds up: 22 km on a Mars, as its tallest is, and the less the greater the world.)
+				const double Most = 2.2e6 * 3.39e8 / FMath::Max(R, 1.0e7);
+				const double Tall = Steep * 0.5 * Dcm / FMath::Sqrt(1.0 + FMath::Square(Steep * 0.5 * Dcm / Most));
 				const double Pit = 0.07 + 0.13 * ((H3 >> 8) & 255) / 255.0;
 				// (Its flank concave, running out onto the plain at the foot, its summit sunk in with a flat floor.)
 				const auto Flank = [Tall](double Up) { return Tall * 1.12 * Up * Up / (Up + 0.12) * (0.45 + 0.55 * Up); };
 				const double Fl = 1.0 - r, Tongues = 1.16 - 2.0 * FMath::Sqrt(FMath::Square(Perlin(Way * 9.0 + Out * 4.0 + Off * 0.9)) + 0.006);
 				double Z = Flank(Fl);
-				Z += Tall * 0.02 * Tongues * SmoothStep(0.1, 0.4, r) * SmoothStep(0.0, 0.35, Fl);
+				Z += Tall * 0.012 * Tongues * SmoothStep(0.1, 0.4, r) * SmoothStep(0.0, 0.35, Fl);
 				const double In = 1.0 - SmoothStep(Pit * 0.75, Pit, r + 0.02 * Lobes);
 				const double Floor = Flank(1.0 - Pit) - Tall * (0.06 + 0.12 * ((H3 >> 16) & 255) / 255.0);
 				Z = FMath::Lerp(Z, FMath::Min(Z, Floor), In);
@@ -1760,6 +1764,8 @@ namespace SlonkTerrain
 		}
 		Out.GroundCm = HeightCm;
 		Out.bWater = !P.bAirless && HeightCm < 0.0;
+		// (No beach where there is no sea: as if the shore were sheltered from it, or a line of sand lay where the ground passes 0.)
+		if (P.bAirless) { Out.Sheltered = 1.f; }
 		Out.HeightCm = HeightCm;
 		if (bHeightOnly) { return Out; }
 		Out.WaterCm = 0.0;
@@ -1952,7 +1958,7 @@ namespace SlonkTerrain
 		Out.Linea = (float)FMath::Clamp(Linea * P.Lineae, 0.0, 1.0);
 		// Badlands where the soft beds are bared and too dry for anything to hold them, in patches; the refinement
 		// cuts them into gullies. Rain makes them, so a world without air has none.
-		if (BadZone > 0.001 && !P.bAirless)
+		if (BadZone > 0.001 && !P.bAirless && P.bRained)
 		{
 			const double Patch = SmoothStep(0.35, 0.55, FbmN(Dir * (R / (1.5 * WidthCm)) + P.Seed * 0.7, 3, 2.0, 0.5) * 0.5 + 0.5);
 			Out.Badland = (float)FMath::Clamp(BadZone * (1.0 - SmoothStep(0.3, 0.6, Wet)) * Patch, 0.0, 1.0);
@@ -2320,7 +2326,20 @@ namespace SlonkTerrain
 	{
 		const FPlanetTerrainSample S = Sample(P, Dir, 0.0);
 		// (Over water, the water's: a lake's or a river's level, the sea's 0.)
-		return S.bWater ? FMath::Max(S.WaterCm, 0.0) : FMath::Max(S.HeightCm, 0.0);
+		return S.bWater ? FMath::Max(S.WaterCm, 0.0) : OverSeaCm(P, S.HeightCm);
+	}
+
+	double LowestCm(const FPlanetTerrainParams& P)
+	{
+		double Low = 1.5 * P.ReliefCm;
+		// (Its greatest crater's floor, which is the deepest, and half as much again for those one within another: on a small moon far
+		// more than its relief.)
+		if (!P.bRained && P.Craters > 0.f)
+		{
+			const double Dcm = 0.5 * P.RadiusCm / FMath::Max((double)P.CraterScale, 0.1), X = Dcm / SimpleCraterCm(P.RadiusCm);
+			Low = FMath::Max(Low, 1.5 * 0.2 * Dcm * (X <= 1.0 ? 1.0 : FMath::Pow(X, -0.7)) * P.CraterDepth);
+		}
+		return FMath::Min(Low, 0.2 * P.RadiusCm);
 	}
 
 	double GeologyReliefCm(const FPlanetTerrainParams& P, float Geo)

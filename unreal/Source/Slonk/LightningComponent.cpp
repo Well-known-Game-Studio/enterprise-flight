@@ -125,7 +125,7 @@ FVector UPlanetLightningComponent::FlashGround(const APlanetBody& Planet, const 
 	}
 	const FVector DirLocal = Planet.Terrain->GetComponentTransform().InverseTransformVectorNoScale(Dir).GetSafeNormal();
 	const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(Planet.Terrain->GetParams(), DirLocal, 5.0e4);
-	OutGroundM = FMath::Max((S.bWater ? S.WaterCm : S.HeightCm) / 100.0, 0.0);
+	OutGroundM = SlonkTerrain::OverSeaCm(Planet.Terrain->GetParams(), S.bWater ? S.WaterCm : S.HeightCm) / 100.0;
 	return Centre + Dir * (Planet.GetRadiusCm() + OutGroundM * 100.0);
 }
 

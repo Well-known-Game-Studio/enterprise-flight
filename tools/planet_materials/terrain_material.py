@@ -498,8 +498,9 @@ bedAt += 0.8 * sin(bedAt * 0.83 + 1.3);
 float bedIn = frac(bedAt); float bedNo = floor(bedAt);
 float bedA = frac(sin(bedNo * 12.9898 + 4.1) * 43758.5453), bedB = frac(sin((bedNo + 1.0) * 12.9898 + 4.1) * 43758.5453);
 float bedTone = lerp(bedA, bedB, smoothstep(0.7, 1.0, bedIn));
-// (Fading to their mean as one comes down to a few pixels.)
-float bedSeen = saturate(26000.0 / (dist * 0.0045) / 3.0 - 0.3);
+// (Fading to their mean as one comes down to a few pixels. And as far as a world's rock was laid in beds at all (Beds): a moon's
+// never was.)
+float bedSeen = saturate(26000.0 / (dist * 0.0045) / 3.0 - 0.3) * Beds;
 bedTone = lerp(0.5, bedTone, bedSeen);
 // (As dark as rock is, a quarter of the light sent back by its faces on the mean and a third by its debris, where a world's own
 // rock is paler; one as dark already stays as it was, or a moon's craters sank into its plains. And a crust of ice, paler than
@@ -1245,7 +1246,7 @@ WPO_INPUTS = ["Fn", "LP", "Col", "OX", "OY", "OZ", "ORX", "ORY", "ORZ", "Cam", "
 INPUTS = ["Fn", "N", "LP", "UV0", "UV1", "UV2", "UV3", "UV4", "UV5", "UV6", "UV7", "Col", "ColA", "OX", "OY", "OZ", "Cell", "ORX", "ORY", "ORZ", "Cam", "WP", "PlanetRadiusCm", "WaterNR", "Time", "SwellCm"] + TEX_INPUTS + [
           "OceanColor", "ShallowColor", "LandColor", "LandColor2", "MountainColor", "IceColor", "NightLightColor",
           "OceanRoughness", "LandRoughness", "NightLightIntensity", "LavaEmissive", "SunDirection",
-          "NoisePeriodCm", "ReliefCm", "OceanDepthCm", "TX", "TY", "TZ", "StreetGrid", "SettleWet", "SettleDensity", "WayStyle", "CliffAffinity", "CanopyShade", "CoverGain", "TreeLife", "Clearings", "SeaIce",
+          "NoisePeriodCm", "ReliefCm", "OceanDepthCm", "TX", "TY", "TZ", "StreetGrid", "SettleWet", "SettleDensity", "WayStyle", "CliffAffinity", "CanopyShade", "CoverGain", "TreeLife", "Clearings", "Beds", "SeaIce",
           "PlanktonGlow", "PlanktonColor", "ShoalDensity", "ShipGroundPos", "ShipStir", "GeoKind", "GeoColor", "GeoColor2", "Wetness", "WetReach", "WetSky", "RainRate", "CamVecWS", "VNWS"]
 
 
@@ -1283,7 +1284,7 @@ def build():
         # A strange world's own geology (SlonkGenome::GeologyColors): its two colours.
         "GeoColor": (0.5, 0.5, 0.5), "GeoColor2": (0.2, 0.2, 0.2),
     }
-    scal = {"OceanRoughness": 0.22, "LandRoughness": 0.9, "NightLightIntensity": 0.0, "LavaEmissive": 0.0, "NoisePeriodCm": 1048576.0, "ReliefCm": 3.8e6, "OceanDepthCm": 5.0e5, "PlanetRadiusCm": 6.371e8, "SwellCm": 120.0, "StreetGrid": 1.0, "SettleWet": 0.3, "SettleDensity": 1.0, "WayStyle": 0.0, "CliffAffinity": 0.0, "CanopyShade": 0.4, "CoverGain": 2.0, "TreeLife": 1.0, "Clearings": 1.0, "SeaIce": 0.0,
+    scal = {"Beds": 1.0, "OceanRoughness": 0.22, "LandRoughness": 0.9, "NightLightIntensity": 0.0, "LavaEmissive": 0.0, "NoisePeriodCm": 1048576.0, "ReliefCm": 3.8e6, "OceanDepthCm": 5.0e5, "PlanetRadiusCm": 6.371e8, "SwellCm": 120.0, "StreetGrid": 1.0, "SettleWet": 0.3, "SettleDensity": 1.0, "WayStyle": 0.0, "CliffAffinity": 0.0, "CanopyShade": 0.4, "CoverGain": 2.0, "TreeLife": 1.0, "Clearings": 1.0, "SeaIce": 0.0,
             # 0: a sea with no plankton, no shoals and no ship stirring it, left exactly as it was.
             "PlanktonGlow": 0.0, "ShoalDensity": 0.0, "ShipStir": 0.0,
             # 0: no geology of its own, and the vertex's mark is the lineae's, as on every world near home.

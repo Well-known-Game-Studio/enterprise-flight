@@ -2,40 +2,25 @@
 #include "Misc/AutomationTest.h"
 #include "Async/ParallelFor.h"
 #include <atomic>
+#include "../PlanetBody.h"
 #include "../PlanetTerrain.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
 namespace SlonkWearTest
 {
-	/** The worlds without rain, as APlanetBody::MakeTerrainParams sets them, at a size of each's own. */
-	FPlanetTerrainParams World(const TCHAR* Kind)
+	/** The worlds without rain, as the game makes them (APlanetBody's own look and terrain), at a size of each's own. */
+	const TCHAR* const Dry[] = { TEXT("rocky moon"), TEXT("icy moon"), TEXT("lava moon"), TEXT("mars"), TEXT("venus"), TEXT("lava world") };
+	FPlanetTerrainParams World(const TCHAR* Kind, int32 Seed = 1)
 	{
-		FPlanetTerrainParams P;
 		const FString K(Kind);
-		P.Seed = FVector(37.1, 61.7, 12.9);
-		P.SnowlineCm = 0.0; P.Moisture = 0.f; P.IceCapStart = 2.f; P.bRained = false;
-		if (K.EndsWith(TEXT("moon")))
-		{
-			P.RadiusCm = 1.737e8; P.bAirless = true; P.Mountains = 0.3f; P.MountainHeight = 0.3f; P.Canyons = 0.f; P.Strata = 0.2f; P.ContinentScale = 3.2f; P.OceanDepthCm = 1.0;
-			P.Craters = 1.f; P.Maria = 0.8f; P.ReliefCm = 0.010 * P.RadiusCm;
-			if (K == TEXT("icy moon")) { P.Craters = 0.4f; P.CraterScale = 0.85f; P.Maria = 0.6f; P.ReliefCm = 0.005 * P.RadiusCm; P.CraterDepth = 0.45f; }
-			if (K == TEXT("lava moon")) { P.Craters = 0.f; P.Maria = 0.f; P.ReliefCm = 0.012 * P.RadiusCm; P.Volcanic = 1.f; }
-		}
-		else if (K == TEXT("mars"))
-		{
-			P.RadiusCm = 3.39e8; P.bAirless = true; P.Mountains = 0.7f; P.MountainHeight = 0.55f; P.Canyons = 1.f; P.Strata = 0.8f; P.ContinentScale = 2.6f;
-			P.CanyonDepthCm = SlonkTerrain::ScaleWithWorld(8.3e5, P.RadiusCm); P.CanyonWidthCm = SlonkTerrain::ScaleWithWorld(2.7e7, P.RadiusCm);
-			P.Craters = 0.55f; P.CraterScale = 1.4f; P.Maria = 0.25f; P.ReliefCm = SlonkTerrain::ReliefForRadius(0.006, P.RadiusCm);
-			P.CraterMinCm = 3.0e3; P.CraterDepth = 0.7f; P.Volcanic = 0.25f;
-		}
-		else if (K == TEXT("venus"))
-		{
-			P.RadiusCm = 6.052e8; P.bAirless = true; P.Mountains = 0.5f; P.Canyons = 0.3f; P.Strata = 0.3f; P.ContinentScale = 3.f;
-			P.CanyonDepthCm = SlonkTerrain::ScaleWithWorld(1.5e5, P.RadiusCm); P.CanyonWidthCm = SlonkTerrain::ScaleWithWorld(1.6e6, P.RadiusCm);
-			P.Craters = 0.03f; P.CraterMinCm = 3.0e5; P.Volcanic = 0.8f; P.ReliefCm = SlonkTerrain::ReliefForRadius(0.002, P.RadiusCm);
-		}
-		return P;
+		if (K == TEXT("rocky moon")) { return APlanetBody::ParamsForCheck(EPlanetArchetype::Moon, 1737.0, Seed, (int32)EMoonKind::Rocky); }
+		if (K == TEXT("icy moon")) { return APlanetBody::ParamsForCheck(EPlanetArchetype::Moon, 1560.0, Seed, (int32)EMoonKind::Icy); }
+		if (K == TEXT("lava moon")) { return APlanetBody::ParamsForCheck(EPlanetArchetype::Moon, 1820.0, Seed, (int32)EMoonKind::Lava); }
+		if (K == TEXT("hazy moon")) { return APlanetBody::ParamsForCheck(EPlanetArchetype::Moon, 2575.0, Seed, (int32)EMoonKind::Rocky, true); }
+		if (K == TEXT("mars")) { return APlanetBody::ParamsForCheck(EPlanetArchetype::Mars, 3390.0, Seed); }
+		if (K == TEXT("venus")) { return APlanetBody::ParamsForCheck(EPlanetArchetype::Venus, 6052.0, Seed); }
+		return APlanetBody::ParamsForCheck(EPlanetArchetype::Lava, 7000.0, Seed);
 	}
 	FVector Fib(int32 i, int32 N)
 	{
@@ -85,12 +70,38 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainWearTest, "Slonk.Terrain.Wear", EA
 bool FSlonkTerrainWearTest::RunTest(const FString& Parameters)
 {
 	using namespace SlonkWearTest;
+	// ---- what the game makes of each kind of world: no rain on any of these, whatever is rolled for them, no river's canyons on a Venus
+	// or a lava world, and no water's ice at the poles but on a Mars and an icy moon; an Earth's kind, and a moon with air, rained on ----
+	{
+		int32 Capped = 0;
+		for (int32 Seed = 0; Seed < 24; ++Seed)
+		{
+			for (const TCHAR* Kind : Dry)
+			{
+				const FPlanetTerrainParams P = World(Kind, Seed);
+				const FString K(Kind);
+				const bool bMay = K == TEXT("mars") || K == TEXT("icy moon");
+				if (P.bRained) { AddError(FString::Printf(TEXT("%s, seed %d: worn by rain"), Kind, Seed)); }
+				if (!bMay && P.IceCapStart < 1.5f) { AddError(FString::Printf(TEXT("%s, seed %d: ice at its poles"), Kind, Seed)); }
+				if ((K == TEXT("venus") || K == TEXT("lava world") || K.EndsWith(TEXT("moon"))) && P.Canyons > 0.f) { AddError(FString::Printf(TEXT("%s, seed %d: a river's canyons"), Kind, Seed)); }
+				if (P.bAirless && P.OceanDepthCm != P.ReliefCm) { AddError(FString::Printf(TEXT("%s, seed %d: its ground under 0 by another scale"), Kind, Seed)); }
+				Capped += bMay && P.IceCapStart < 1.5f ? 1 : 0;
+			}
+			const FPlanetTerrainParams Hazy = World(TEXT("hazy moon"), Seed);
+			if (!Hazy.bRained || Hazy.IceCapStart < 1.5f) { AddError(FString::Printf(TEXT("hazy moon, seed %d: rained on %d, ice from %.2f"), Seed, Hazy.bRained ? 1 : 0, Hazy.IceCapStart)); }
+			for (const EPlanetArchetype Kind : { EPlanetArchetype::Terrestrial, EPlanetArchetype::Ocean, EPlanetArchetype::Desert, EPlanetArchetype::Ice })
+			{
+				if (!APlanetBody::ParamsForCheck(Kind, 6000.0, Seed).bRained) { AddError(FString::Printf(TEXT("a world of kind %d with rain, seed %d: worn as if none fell"), (int32)Kind, Seed)); }
+			}
+		}
+		TestTrue(TEXT("Mars and some icy moons have ice at their poles"), Capped > 24);
+	}
 	// ---- a moon's highlands: no water has ever run there, so nothing on them runs down their slopes: they are as rough down them as
 	// across. With an Earth's ranges and gullies, as they had, they were furrowed ----
 	const FPlanetTerrainParams Moon = World(TEXT("rocky moon"));
 	{
 		constexpr int32 S = 160, Num = 24;
-		for (const TCHAR* Kind : { TEXT("rocky moon"), TEXT("icy moon"), TEXT("mars"), TEXT("venus") })
+		for (const TCHAR* Kind : { TEXT("rocky moon"), TEXT("icy moon"), TEXT("mars"), TEXT("venus"), TEXT("lava world") })
 		{
 			const FPlanetTerrainParams P = World(Kind);
 			FPlanetTerrainParams Rained = P;
@@ -120,7 +131,7 @@ bool FSlonkTerrainWearTest::RunTest(const FString& Parameters)
 	}
 	// ---- its craters: of every size, each a bowl as deep for its width as one is; a Mars's thin air lets nothing through that leaves
 	// one under 30 m, a Venus's under 3 km ----
-	const auto Bowls = [this](const TCHAR* Kind, double Dcm, double& OutDeepest)
+	const auto Bowls = [this](const TCHAR* Kind, double Dcm, double& OutDeep)
 	{
 		// (What they add alone: the same world with and without; a point every tenth of the width looked for.)
 		const FPlanetTerrainParams P = World(Kind);
@@ -128,8 +139,7 @@ bool FSlonkTerrainWearTest::RunTest(const FString& Parameters)
 		None.Craters = 0.f;
 		constexpr int32 S = 200;
 		const double Cm = Dcm / 10.0;
-		int32 Num = 0;
-		OutDeepest = 0.0;
+		TArray<double> Deep;
 		for (int32 q = 0; q < 4; ++q)
 		{
 			FVector D = Fib(q * 37 + 5, 200);
@@ -154,27 +164,91 @@ bool FSlonkTerrainWearTest::RunTest(const FString& Parameters)
 						Rim = FMath::Min(Rim, Top);
 					}
 					const double Depth = (Rim - C) / Dcm;
-					Num += Depth > 0.03 ? 1 : 0;
-					OutDeepest = FMath::Max(OutDeepest, Depth);
+					if (Depth > 0.03) { Deep.Add(Depth); }
 				}
 			}
 		}
-		AddInfo(FString::Printf(TEXT("%s: craters some %.0f m across, in four squares of %.1f km: %d with a rim all round over 3 in 100 of that high, the deepest %.2f of it"), Kind, Dcm / 100.0, S * Cm / 1.0e5, Num, OutDeepest));
-		return Num;
+		Deep.Sort();
+		// (One in ten deeper: the deepest of all are where one lies in another.)
+		OutDeep = Deep.Num() > 0 ? Deep[(int32)(0.9 * Deep.Num())] : 0.0;
+		AddInfo(FString::Printf(TEXT("%s: craters some %.0f m across, in four squares of %.1f km: %d with a rim all round over 3 in 100 of that high, one in ten deeper than %.2f of it"), Kind, Dcm / 100.0, S * Cm / 1.0e5, Deep.Num(), OutDeep));
+		return Deep.Num();
 	};
-	double Deepest = 0.0;
+	double Deep = 0.0;
 	for (const double Dcm : { 3.0e3, 3.0e4, 3.0e5, 3.0e6 })
 	{
-		const int32 Num = Bowls(TEXT("rocky moon"), Dcm, Deepest);
-		TestTrue(FString::Printf(TEXT("a moon has craters some %.0f m across, and none a pit"), Dcm / 100.0), Num >= 8 && Deepest > 0.08 && Deepest < 0.5);
+		const int32 Num = Bowls(TEXT("rocky moon"), Dcm, Deep);
+		// (A fresh one a fifth as deep as it is wide, a great one less, and most are worn.)
+		TestTrue(FString::Printf(TEXT("a moon has craters some %.0f m across, as deep as they are found"), Dcm / 100.0), Num >= 8 && Deep > (Dcm > 1.0e6 ? 0.05 : 0.1) && Deep < (Dcm > 1.0e6 ? 0.12 : 0.26));
 	}
-	TestTrue(TEXT("a Mars has craters some 300 m across"), Bowls(TEXT("mars"), 3.0e4, Deepest) >= 8);
-	TestEqual(TEXT("and none some 5 m across"), Bowls(TEXT("mars"), 5.0e2, Deepest), 0);
-	TestEqual(TEXT("a Venus none some 500 m across"), Bowls(TEXT("venus"), 5.0e4, Deepest), 0);
+	TestTrue(TEXT("a Mars has craters some 300 m across"), Bowls(TEXT("mars"), 3.0e4, Deep) >= 8);
+	TestEqual(TEXT("and none some 5 m across"), Bowls(TEXT("mars"), 5.0e2, Deep), 0);
+	TestEqual(TEXT("a Venus none some 500 m across"), Bowls(TEXT("venus"), 5.0e4, Deep), 0);
+	// ---- a place's ground is what it is whatever was asked of before it (each thread keeps the craters about the last place): a world and
+	// two near twins of it, asked of turn about at the same places, as each is by itself, the other way round ----
+	{
+		FPlanetTerrainParams Of[3] = { Moon, Moon, Moon };
+		// (Near enough that a place lies in the same cells of their craters' lattices, and far enough that other ones lie at their surface.)
+		Of[1].Seed += FVector(0.6, 0.4, 0.0);
+		Of[2].CraterScale *= 1.05f;
+		constexpr int32 Num = 600;
+		double H[3][Num];
+		const auto At = [](int32 i) { return (Fib(i / 20, Num / 20) + FVector(0.0, 0.0, 1.0e-7) * (i % 20)).GetSafeNormal(); };
+		for (int32 i = 0; i < Num; ++i) { for (int32 w = 0; w < 3; ++w) { H[w][i] = SlonkTerrain::Sample(Of[w], At(i), 200.0).HeightCm; } }
+		int32 Unlike = 0, Same = 0;
+		for (int32 w = 0; w < 3; ++w) { for (int32 i = Num - 1; i >= 0; --i) { Unlike += SlonkTerrain::Sample(Of[w], At(i), 200.0).HeightCm != H[w][i] ? 1 : 0; Same += w > 0 && H[w][i] == H[0][i] ? 1 : 0; } }
+		TestEqual(TEXT("a place's ground does not go by what was asked of before it"), Unlike, 0);
+		TestTrue(FString::Printf(TEXT("the twins not the same world (%d places alike)"), Same), Same < Num);
+	}
+	// ---- its deepest craters lie under 0, where a sea's level would be: the ground is as low as it is, for whoever stands or flies there,
+	// and nothing lies lower than the horizon is lowered by ----
+	for (const double Km : { 1737.0, 1200.0, 400.0 })
+	{
+		const FPlanetTerrainParams P = APlanetBody::ParamsForCheck(EPlanetArchetype::Moon, Km, 2, (int32)EMoonKind::Rocky);
+		constexpr int32 Num = 60000;
+		TArray<double> H;
+		H.SetNumUninitialized(Num);
+		ParallelFor(Num, [&](int32 i) { H[i] = SlonkTerrain::SampleStructureHeightCm(P, Fib(i, Num), 1.0e5); });
+		int32 Low = 0, Under = 0;
+		for (int32 i = 0; i < Num; ++i) { Low = H[i] < H[Low] ? i : Low; Under += H[i] < 0.0 ? 1 : 0; }
+		const double Stands = SlonkTerrain::SurfaceHeightCm(P, Fib(Low, Num));
+		AddInfo(FString::Printf(TEXT("a rocky moon of %.0f km: %.1f%% of its ground under 0, the lowest %.1f km (one stands at %.1f km there), its horizon lowered by %.1f km"), Km, 100.0 * Under / Num, H[Low] / 1.0e5, Stands / 1.0e5, SlonkTerrain::LowestCm(P) / 1.0e5));
+		TestTrue(FString::Printf(TEXT("a moon of %.0f km: its craters' floors under 0, and stood on there"), Km), H[Low] < -1.0e5 && FMath::Abs(Stands - H[Low]) < 5.0e4);
+		TestTrue(FString::Printf(TEXT("a moon of %.0f km: none of its ground under its horizon's"), Km), -H[Low] < 0.9 * SlonkTerrain::LowestCm(P));
+	}
+	// ---- its volcanoes, on a world lava makes: no taller than its rock holds up, and their flanks of tongues, not of combs ----
+	for (const TCHAR* Kind : { TEXT("lava moon"), TEXT("venus"), TEXT("lava world") })
+	{
+		const FPlanetTerrainParams P = World(Kind);
+		FPlanetTerrainParams None = P;
+		None.Volcanic = 0.f;
+		constexpr int32 Num = 20000, S = 120, Want = 24;
+		TArray<double> Up;
+		Up.SetNumUninitialized(Num);
+		ParallelFor(Num, [&](int32 i) { const FVector D = Fib(i, Num); Up[i] = SlonkTerrain::SampleStructureHeightCm(P, D, 1.0e5) - SlonkTerrain::SampleStructureHeightCm(None, D, 1.0e5); });
+		double Tallest = 0.0;
+		for (const double X : Up) { Tallest = FMath::Max(Tallest, X); }
+		TArray<FVector> Flank;
+		for (int32 i = 0; i < Num && Flank.Num() < Want; ++i) { const int32 k = (int32)(((int64)i * 7919LL + 3) % Num); if (Up[k] > 0.15 * Tallest && Up[k] < 0.6 * Tallest) { Flank.Add(Fib(k, Num)); } }
+		FString Row;
+		double Most = 0.0;
+		for (const double Cm : { 3.2e4, 1.28e5, 5.12e5 })
+		{
+			TArray<double> By;
+			for (const FVector& D : Flank) { By.Add(Furrowed(Square(P, D, S, Cm, 2.0 * Cm), S)); }
+			By.Sort();
+			if (By.Num() == 0) { break; }
+			Row += FString::Printf(TEXT(" %.0f m %.2f, one in ten over %.2f;"), Cm / 100.0, By[By.Num() / 2], By[(int32)(0.9 * By.Num())]);
+			Most = FMath::Max(Most, By[By.Num() / 2]);
+		}
+		AddInfo(FString::Printf(TEXT("%s's volcanoes: %.1f km at the tallest; %d places on their flanks, how much rougher across than down, by the points' distance:%s"), Kind, Tallest / 1.0e5, Flank.Num(), *Row));
+		TestTrue(FString::Printf(TEXT("%s: volcanoes some kilometres tall, and none its world would not hold up"), Kind), Tallest > 3.0e5 && Tallest < 1.3 * 2.2e6 * 3.39e8 / P.RadiusCm);
+		TestTrue(FString::Printf(TEXT("%s: their flanks not combed (%.2f)"), Kind, Most), Flank.Num() == Want && Most < 1.5);
+	}
 	// ---- and no cliff that nothing made: where a range, a tableland, a crater's skirts or a volcano's foot begin, they begin from
 	// nothing (they came in at a thousandth of their height, or were cut off at the edge of what is looked at: up to 580 m sheer at a
 	// volcano's foot, 10 m all round a moon's highlands) ----
-	for (const TCHAR* Kind : { TEXT("rocky moon"), TEXT("icy moon"), TEXT("lava moon"), TEXT("mars"), TEXT("venus") })
+	for (const TCHAR* Kind : Dry)
 	{
 		const FPlanetTerrainParams P = World(Kind);
 		constexpr int32 Lines = 240, Num = 1500;
@@ -216,7 +290,7 @@ bool FSlonkTerrainWearTest::RunTest(const FString& Parameters)
 	}
 	// ---- what a coarser mesh shows of all this, on every such world: the ground no higher or lower on the whole than the finer one's, so it
 	// does not rise or sink as one comes nearer; and nothing on it not a number ----
-	for (const TCHAR* Kind : { TEXT("rocky moon"), TEXT("icy moon"), TEXT("lava moon"), TEXT("mars"), TEXT("venus") })
+	for (const TCHAR* Kind : Dry)
 	{
 		const FPlanetTerrainParams P = World(Kind);
 		double Worst = 0.0, WorstAt = 0.0;

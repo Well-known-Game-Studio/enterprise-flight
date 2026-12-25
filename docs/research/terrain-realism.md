@@ -183,25 +183,27 @@ What each has instead (`FPlanetTerrainParams::bRained` and the numbers under it,
 | Rocky moon | blunt massifs, crests rounded off | craters of every size, from half the moon's radius down to 2 m | nothing but its dark plains, which are younger and have few great craters |
 | Icy moon | the same, lower | fewer, and less than half as deep: ice creeps back | nothing |
 | Lava moon | the same | none left: buried as fast as they come | shields, cones and flows all over |
-| Mars | the same; its canyons and mesas as they were | many, none under 30 m, which its thin air burns up | some |
-| Venus | the same | very few, none under 3 km: its air stops the rest | much |
-| Lava world | the same | few | all over |
+| Mars | the same; its dry canyons and mesas as they were | many, none under 30 m, which its thin air burns up | some |
+| Venus | the same, and no canyons: no river cut any | very few, none under 3 km: its air stops the rest | much |
+| Lava world | the same as on Venus | few | all over |
 
 - **Craters** come as they are counted on old ground: half as wide, four times as many. A small one is a bowl a fifth as deep as it is wide. Past a width set by the world's gravity (15 km on our Moon) the walls slump into terraces, the floor is flat and a peak stands in the middle; the greatest have a ring of peaks. Old ones are shallow with round rims, and a few young ones are bright.
-- **Volcanoes:** shields a hundred kilometres and more across and a few degrees steep, with a sunk crater at the top, and smaller, steeper cones in fields. The plains between are flows, lapped one over another, each with a front of 9 to 60 m.
+- **Volcanoes:** shields a hundred kilometres and more across and a few degrees steep, with a sunk crater at the top, 22 km tall at the most on a Mars and less on a greater world (some 13 to 15 km on a Venus and a lava world), and smaller, steeper cones in fields. The plains between are flows, lapped one over another, each with a front of 9 to 60 m.
 - **No water's ice at the poles** of a rocky, lava or hazy moon, a Venus or a lava world. A quarter of all worlds rolled polar caps whatever they were.
 - **Rubble** covers the highlands, which are bare rock on their steep walls alone. Loose stones are broken, not rounded; a fifth as many are cobbles.
 
-A moon with air and haze, a Titan, keeps an Earth's ranges for now. It has rain, of methane, and gets its own land next.
+A moon with air and haze, a Titan, keeps an Earth's ranges for now: its ground is as it was, and only its polar caps are gone. It has rain, of methane, and gets its own land next.
 
 **What went wrong on the way**
 - **Cliffs nothing had made.** Several shapes began at a thousandth of their height rather than at nothing, to save time. An Earth's rough ground hides that; on a smooth moon it was a cliff of up to 10 m all round the highlands, and on Mars 5 m round the canyon country. Cones at the edge of their field were cut through, up to 580 m sheer. A sweep along 18,000 km of each world finds none now but the canyons' own cliffs.
 - **A Mars with faint old valleys.** A fifth of an Earth's gullies was tried, for the rain it had long ago. They ran side by side in combs over whole ranges, and looked like nothing on Mars. It keeps its great dry channels, which were there already.
 - **Flows that looked like worms.** Their fronts were a bank in one place and nothing in the next. They are as steep all along now, and their square corners, which came of the noise's own grid, are rounded.
 - **Slower landings.** With craters of thirteen sizes to look through at every point, five landings on a moon took 15.2 s, against 12.4 before. Each thread now keeps the craters about the last point it looked at, for the next is nearly always beside it. They take 9.1 s there now, and on a Mars 20.2, for 20.4 before.
+- **Ground under zero.** The great craters' floors lie as much as 13 km under the height a sea would have, a tenth of a moon's ground or so. Much of the game took ground to end there. In such a crater the ground stayed coarse and bare of stones, the autopilot stopped kilometres up, the walls had bold stripes, and on a very small moon the land went missing. A world without air has no sea, so its ground is now as low as it is, everywhere it is asked for. (The independent review found this.)
+- **Volcanoes twice as tall as any.** The greatest stood 41 km.
 - **A test that measured the wrong thing.** The first one asked that a fifth of a moon's ground lie in hollows with no way out. That was a guess. The craters were as many as they should be, and gullied ground scored higher at one size.
 
-Worlds with rain are as they were, to the last bit, and no saved land is made again. `Slonk.Terrain.Wear` holds all of this. `ship spawnplanet moon kind <rocky|icy|lava>` makes a moon of each kind to look at.
+Worlds with rain are as they were, to the last bit, but for the small worlds' tiles above, and no saved land is made again: the review compared over 60 of them, and `Slonk.Terrain.ClimateNeutral` holds an Earth, a desert, an ocean and an ice world to it. `Slonk.Terrain.Wear` holds the rest on worlds made as the game makes them: no furrows, craters by size and depth, volcanoes' height and flanks, no stray cliffs, ground under zero, and who has rain, canyons and ice. It does not look at colours or stones. `ship spawnplanet moon kind <rocky|icy|lava>` makes a moon of each kind to look at.
 
 ## Proposed stages
 

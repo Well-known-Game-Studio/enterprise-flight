@@ -440,6 +440,12 @@ namespace SlonkTerrain
 	 *  structure's slope there as rise over run. Does nothing under water or when MinWavelengthCm is coarser. */
 	SLONK_API void Refine(const FPlanetTerrainParams& P, const FVector& Dir, double SlopeRiseOverRun, double MinWavelengthCm, FPlanetTerrainSample& S);
 
+	/** What a height comes to for what stands or flies there, cm: the sea's level where the ground lies under it. A world without
+	 *  air has no sea, and its ground may lie as far under 0 as its craters and canyons go. */
+	inline double OverSeaCm(const FPlanetTerrainParams& P, double HeightCm) { return P.bAirless ? HeightCm : FMath::Max(HeightCm, 0.0); }
+	/** How far under its radius a world's ground may lie, cm, and a good part more: what its horizon is lowered by, so nothing that
+	 *  shows over it is left out. */
+	SLONK_API double LowestCm(const FPlanetTerrainParams& P);
 	/** Just the surface height (cm above the sea-level sphere; the sea itself is 0, a lake or a river its water's level) at
 	 *  full detail. */
 	SLONK_API double SurfaceHeightCm(const FPlanetTerrainParams& P, const FVector& Dir);
