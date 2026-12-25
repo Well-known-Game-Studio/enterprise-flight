@@ -142,6 +142,8 @@ uint64 SlonkLand::Fingerprint(const FPlanetTerrainParams& P, int32 N, const FEro
 	for (float& F : Floats) { W << F; }
 	for (uint8& B : Bytes) { W << B; }
 	// (How a world without rain is worn, on such a world alone, so the models kept for the others stand.)
+	// (And how a Titan's land is made, by a number of its own, raised with any change to that alone: PolarLie, PitsAt, what its air takes.)
+	if (Bare.PolarSeas > 0.f) { float Polar = Bare.PolarSeas; uint32 Titan = 2; W << Polar << Titan; }
 	if (!Bare.bRained)
 	{
 		float Wear[] = { Bare.CraterDepth, Bare.Volcanic };

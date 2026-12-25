@@ -69,6 +69,9 @@ namespace SlonkPrecip
 		 *  HasClimate: a Venus's, a Mars's and a lava world's have none, and no rain reaches their ground). */
 		ESolvent Solvent = ESolvent::Water;
 		bool bClimate = true;
+		/** How often what the sky would give falls there, 0..1: under 1 only the hearts of its showers rain (SlonkTerrain::RainShareAt),
+		 *  and its thunderstorms. */
+		float Often = 1.f;
 		/** The air's temperature at the place, as a share of the solvent's liquid range (SlonkTerrain::TemperatureN: 0
 		 *  freezing, 1 boiling). */
 		double TempN = 0.3;

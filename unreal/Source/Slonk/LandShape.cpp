@@ -314,6 +314,15 @@ FLandGrounds::FLandGrounds(const FPlanetTerrainParams& InWorld, double InCellCm,
 	// off and more, is let settle in fewer passes, raised by as much as it would have risen in the rest.)
 	if (CellCm > 2.0e4) { Tune.CreepTimes = 1; Tune.Creep = 0.06; Tune.Passes = 9; Tune.Over = 1.03; }
 	if (CellCm > 1.0e5) { Tune.Over = 1.18; }
+	// (On a rugged world the gullies begin on less land, the ribs between them are hardly worn round, and the hills stand steeper.)
+	if (World.Rugged > 0.f)
+	{
+		const double Rg = FMath::Min((double)World.Rugged, 1.0);
+		Tune.HeadKm2 = FMath::Lerp(Tune.HeadKm2, 0.01, Rg);
+		Tune.Creep *= 1.0 - 0.9 * Rg;
+		Tune.Climb *= 1.0 + Rg;
+		Tune.RangeRelief *= 1.0 + 1.4 * Rg;
+	}
 	SetTune(Tune);
 	Lattices = MakeUnique<TBlocks<FLattice>>();
 	Coarse = MakeUnique<TBlocks<FCoarseBlock>>();

@@ -327,7 +327,7 @@ namespace
 		Sp.Slope = T.Slope; Sp.Rock = T.Rock; Sp.Wet = T.Wet; Sp.Ice = T.Ice; Sp.Canyon = T.Canyon; Sp.Wall = T.Wall;
 		Sp.Crater = T.Crater; Sp.Table = T.Table; Sp.River = T.River; Sp.HeightCm = T.HeightCm; Sp.Stratum = T.Stratum;
 		Sp.Geo = T.Geo;
-		Sp.Salt = T.Salt; Sp.Bank = T.Bank; Sp.Marsh = T.Marsh; Sp.Held = T.Held; Sp.Lie = T.Lie; Sp.Sheltered = T.Sheltered; Sp.Brackish = T.Brackish;
+		Sp.Salt = T.Salt; Sp.Bank = T.Bank; Sp.Marsh = T.Marsh; Sp.Held = T.Held; Sp.Lie = T.Lie; Sp.Sheltered = T.Sheltered; Sp.Brackish = T.Brackish; Sp.Linea = T.Linea;
 		// (The beach from the structure's slope, as the drawn ground's would be: one less the cosine of its angle.)
 		Sp.Beach = SlonkScatter::BeachShare(T.HeightCm, 1.0 - 1.0 / FMath::Sqrt(1.0 + (double)T.Slope * (double)T.Slope), T.Rock, T.Sheltered);
 		Sp.Up = Up; Sp.Nt = Up; Sp.Pt = Up * (P.RadiusCm + T.HeightCm);
@@ -911,6 +911,14 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 				{
 					Density = (0.5 * Sp.Flat * Dry * Dry + 0.45 * Sp.Talus + 0.3 * Sp.Rocky + 0.6 * Sp.Gorge + 0.45 * Air + 0.25 * Sp.WallFoot) * (1.0 - Sp.Ice);
 				}
+				// (And where floods have rolled them out over the level ground, thick in some places and none in the next.)
+				if (P.Cobbles > 0.f && Cl.Kind != EClass::Boulder)
+				{
+					const double Strewn = SmoothStep(-0.25, 0.3, SlonkTerrain::Fbm(Sp.Up * (R / 6.0e3) + P.Seed * 5.1, 3));
+					Density = FMath::Max(Density, P.Cobbles * Strewn * Sp.Flat * (1.0 - Sp.Ice));
+				}
+				// (Few stones of any kind on a dune: its sand has buried them.)
+				if (P.Dunes > 0.f) { Density *= 1.0 - 0.95 * FMath::Clamp(Sp.Linea, 0.0, 1.0); }
 				// None on a salt pan's crust, of any size.
 				Density *= 1.0 - Sp.Salt;
 			}
@@ -987,6 +995,8 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 				}
 				// (No stream has rolled the stones of a world where none ever ran: broken by what struck it, their edges sharp.)
 				if (!P.bRained) { W[(int32)EGroundRock::Rounded] *= 0.2; }
+				// (And ice is soft to roll: a Titan's pebbles are as round as a river's nearly anywhere.)
+				if (P.Cobbles > 0.f) { W[(int32)EGroundRock::Rounded] += 6.0 * P.Cobbles; }
 				const int32 Kind = PickKind(W, D.Next());
 				const FProportion& Pr = Proportions[Kind];
 				// Small ones are many: the size leans to the low end of the class. Mountains break off bigger blocks.
@@ -1008,7 +1018,8 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 				const float Warm = (float)(FMath::Clamp(Sp.Canyon * 1.5, 0.0, 1.0) * 0.7);
 				Tint = FMath::Lerp(Tint, Tint * FLinearColor(1.25f, 0.9f, 0.72f), Warm);
 				Tint *= (float)((0.82 + 0.3 * D.Next()) * (1.0 - 0.3 * Sp.Wet * Sp.Gorge) * 0.8);
-				const bool bBed = P.Strata > 0.f && Sp.Wall > 0.02 && Sp.Stratum > 0.0;
+				// (Not where the world's rock was not laid in beds: its walls are of the one rock, as its stones are.)
+				const bool bBed = P.Strata > 0.f && Sp.Wall > 0.02 && Sp.Stratum > 0.0 && SlonkTerrain::BedsOf(P) > 0.5;
 				const double Layer = bBed ? (double)FMath::Min(FMath::FloorToInt32(Sp.Stratum * 8.0) + FMath::FloorToInt32(D.Next() * 2.99), 7) : -1.0;
 				const double OnWall = bBed ? FMath::Clamp(Sp.Wall * 1.5, 0.0, 1.0) : 0.0;
 				const float C[NumCustomFloats] = { Tint.R, Tint.G, Tint.B, (float)Snow, (float)Seed, (float)(Sx / 100.0), (float)(Sy / 100.0), (float)(Sz / 100.0), (float)Layer, (float)OnWall, (float)CarriedEdgeCm(Cl.MaxEdgeCm, FarLevels, Cl.Keep, KeepDraw) };

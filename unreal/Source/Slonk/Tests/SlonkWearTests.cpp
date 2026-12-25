@@ -229,7 +229,9 @@ bool FSlonkTerrainWearTest::RunTest(const FString& Parameters)
 		{
 			const int32 Kind = q % 5;
 			const double Km = 300.0 * FMath::Pow(9.0, (q / 5) / 11.0);
-			const FPlanetTerrainParams P = Kind == 4 ? APlanetBody::ParamsForCheck(EPlanetArchetype::Mars, 1.4 * Km, q) : APlanetBody::ParamsForCheck(EPlanetArchetype::Moon, Km, q, (int32)(Kind == 1 ? EMoonKind::Icy : EMoonKind::Rocky), Kind == 3);
+			const FPlanetTerrainParams P = Kind == 4 ? APlanetBody::ParamsForCheck(EPlanetArchetype::Mars, 1.4 * Km, q) : APlanetBody::ParamsForCheck(EPlanetArchetype::Moon, Km, q, (int32)(Kind == 1 ? EMoonKind::Icy : Kind == 3 ? EMoonKind::Lava : EMoonKind::Rocky));
+			// (A great moon may have been given air, and with it a sea: no ground of its sinks under that.)
+			if (!P.bAirless) { continue; }
 			constexpr int32 Num = 12000;
 			TArray<double> H;
 			H.SetNumUninitialized(Num);

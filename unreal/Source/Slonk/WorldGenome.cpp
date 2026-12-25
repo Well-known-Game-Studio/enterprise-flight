@@ -290,18 +290,24 @@ void SlonkGenome::Apply(const FWorldGenome& G, EPlanetArchetype Type, FPlanetSty
 		const float CloudLevel = FMath::Max3(S.CloudColor.R, S.CloudColor.G, S.CloudColor.B);
 		S.CloudColor = FMath::Lerp(S.CloudColor, FLinearColor(S.HazeColor.R * CloudLevel, S.HazeColor.G * CloudLevel, S.HazeColor.B * CloudLevel, S.CloudColor.A), 0.3f);
 	}
-	// The seas.
-	switch (G.Solvent)
+	SeasOf(G.Solvent, S);
+}
+
+void SlonkGenome::SeasOf(ESolvent Solvent, FPlanetStyle& S)
+{
+	switch (Solvent)
 	{
 	case ESolvent::Ammonia:
 		S.OceanColor = FLinearColor(0.03f, 0.02f, 0.12f);
 		S.ShallowColor = FLinearColor(0.22f, 0.17f, 0.40f);
+		S.FreshColor = FLinearColor(0.09f, 0.07f, 0.22f);
 		S.SwellCm *= 0.8f;
 		S.IceColor = FMath::Lerp(S.IceColor, FLinearColor(0.95f, 0.93f, 0.86f), 0.5f);
 		break;
 	case ESolvent::Methane:
 		S.OceanColor = FLinearColor(0.018f, 0.016f, 0.014f);
 		S.ShallowColor = FLinearColor(0.07f, 0.06f, 0.04f);
+		S.FreshColor = FLinearColor(0.035f, 0.03f, 0.022f);
 		S.OceanRoughness = 0.05f;
 		S.SwellCm = 12.f;
 		S.IceColor = FMath::Lerp(S.IceColor, FLinearColor(0.86f, 0.85f, 0.80f), 0.5f);
@@ -309,6 +315,7 @@ void SlonkGenome::Apply(const FWorldGenome& G, EPlanetArchetype Type, FPlanetSty
 	case ESolvent::Acid:
 		S.OceanColor = FLinearColor(0.07f, 0.14f, 0.02f);
 		S.ShallowColor = FLinearColor(0.36f, 0.48f, 0.08f);
+		S.FreshColor = FLinearColor(0.16f, 0.24f, 0.04f);
 		S.OceanRoughness = 0.14f;
 		S.SwellCm *= 0.45f;
 		break;

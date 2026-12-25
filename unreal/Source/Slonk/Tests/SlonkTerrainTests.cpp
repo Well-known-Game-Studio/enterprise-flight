@@ -629,15 +629,17 @@ bool FSlonkTerrainClimateNeutralTest::RunTest(const FString& Parameters)
 	// 0xd99900ae, 0xe63d76ba, 0x50335ed5, 0x0c790c61, 0xf1a3141b, 0xc860ca1f, 0xa42a1086, 0x4d6d974d, 0xe5e67cbb, 0xeca29ff8,
 	// 0x5a0cb4c2, 0xf0178c00 and 0x8e5d3d06). The lava world's and the Mars's were taken again, and a moon's first, when worlds no
 	// rain has worn came to have craters and lava for an Earth's ranges, 2026-12-25 (FPlanetTerrainParams::bRained): they were
-	// 0xf7310906, 0x932085ff, 0x3c5c07a5, 0x30671102, 0xb687326d and 0x37931af2. The other four worlds' stayed as they were.
+	// 0xf7310906, 0x932085ff, 0x3c5c07a5, 0x30671102, 0xb687326d and 0x37931af2. The other four worlds' stayed as they were. And those
+	// two again the same day, when each volcano came to have an outline of its own, where all of a size had one: with the one they are
+	// still 0x1af2e5f1, 0x85f970ed, 0x6e304d5e, 0x81f18fbe, 0x7d445800 and 0x09b884c7.
 	struct FWorld { const TCHAR* Name; FPlanetTerrainParams P; uint32 Golden[3]; };
 	const FWorld Worlds[] = {
 		{ TEXT("Earth-like"), EarthLike(6371.0), { 0x643ba3e7u, 0xeffecf50u, 0xc3d75364u } },
 		{ TEXT("desert"), DesertLike(6371.0), { 0x7f2f330au, 0x54c1b04bu, 0x12d8b5e3u } },
 		{ TEXT("ocean"), OceanLike(), { 0xcf633a6au, 0x148b500eu, 0xe0349d07u } },
 		{ TEXT("ice"), IceLike(), { 0xb7923e2eu, 0xf9a6c72eu, 0x1440d8e5u } },
-		{ TEXT("lava"), LavaLike(), { 0x1af2e5f1u, 0x85f970edu, 0x6e304d5eu } },
-		{ TEXT("Mars"), MarsLike(), { 0x81f18fbeu, 0x7d445800u, 0x09b884c7u } },
+		{ TEXT("lava"), LavaLike(), { 0xfe417923u, 0x207c81b2u, 0x5b734588u } },
+		{ TEXT("Mars"), MarsLike(), { 0x97cde6ffu, 0xda87f78bu, 0xb5b33353u } },
 		{ TEXT("moon"), MoonLike(), { 0x7b81b441u, 0x12531cc1u, 0x2d845d08u } },
 	};
 	const double Levels[3] = { 0.0, 2.0e4, 2.0e6 };
@@ -2462,6 +2464,27 @@ bool FSlonkTerrainStructureLatticeTest::RunTest(const FString& Parameters)
 		Cases.Add({ TEXT("by a land model's rivers"), Wet, ByRivers });
 		Cases.Add({ TEXT("over its valleys' held ground"), Wet, Held });
 	}
+	// And a Titan's: its dunes, whose sand is no sharp thing, and its rugged hills, cut by gullies down to some 75 m apart.
+	{
+		FPlanetTerrainParams Titan = APlanetBody::ParamsForCheck(EPlanetArchetype::Moon, 2575.0, 1, INDEX_NONE, true);
+		TSharedRef<FLandModel, ESPMode::ThreadSafe> M = SlonkLand::Build(Titan, 256);
+		SlonkLand::Erode(*M, Titan);
+		Titan.Land = M;
+		Titan.Detail = MakeShared<FLandDetailTiles, ESPMode::ThreadSafe>(Titan, 64, FLandDetailTiles::EKind::Shaped);
+		TArray<FVector> Sand, Hills;
+		SlonkLand::FNoDetailTiles NoTiles;
+		for (int32 i = 0; i < 20000 && (Sand.Num() < 2 || Hills.Num() < 2); ++i)
+		{
+			const FVector Dir = Fibonacci((int32)(((int64)i * 7919LL) % 20000), 20000);
+			const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(Titan, Dir, 30.0);
+			if (S.bWater || S.Held > 0.f || FMath::Abs(Dir.Z) > 0.6) { continue; }
+			if (S.Linea > 0.6f && Sand.Num() < 2) { Sand.Add(Dir); }
+			else if (S.Mountain > 0.25f * Titan.MountainHeight && S.Table < 0.02f && Hills.Num() < 2) { Hills.Add(Dir); }
+		}
+		TestTrue(TEXT("a Titan's dunes and hills to look at"), Sand.Num() == 2 && Hills.Num() == 2);
+		Cases.Add({ TEXT("a Titan's dunes"), Titan, Sand });
+		Cases.Add({ TEXT("a Titan's rugged hills"), Titan, Hills });
+	}
 	const int32 Steps = 64, GW = Steps + 1;
 	const double CellsCm[3] = { 240.0, 60.0, 15.0 };
 	double WorstMax = 0.0, WorstRms = 0.0, ExactSec = 0.0, LatticeSec = 0.0;
@@ -2491,6 +2514,15 @@ bool FSlonkTerrainStructureLatticeTest::RunTest(const FString& Parameters)
 				UPlanetTerrainComponent::BuildChunkHeightsForTest(C.P, Face, D, X, Y, Steps, Lattice, -1, 500.0);
 				double T2 = FPlatformTime::Seconds();
 				ExactSec += T1 - T0; LatticeSec += T2 - T1;
+				// (A dune's sand is no sharp thing: hardly a point of its chunks sampled for itself. Were it, the ground would not move at
+				// all, and nothing here but the time would say so.)
+				if (FCString::Strstr(C.Name, TEXT("dunes")))
+				{
+					int32 Own = 0;
+					TArray<float> Again;
+					UPlanetTerrainComponent::BuildChunkHeightsForTest(C.P, Face, D, X, Y, Steps, Again, -1, 500.0, nullptr, &Own);
+					TestTrue(FString::Printf(TEXT("%s, depth %d: laid between the lattice's points (%d of %d sampled for themselves)"), C.Name, D, Own, GW * GW), Own < GW * GW / 20);
+				}
 				if (Exact.Num() != GW * GW || Lattice.Num() != GW * GW) { AddError(TEXT("a chunk without its heights")); continue; }
 				++Chunks;
 				for (int32 k = 0; k < GW * GW; ++k)

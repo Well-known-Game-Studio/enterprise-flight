@@ -56,9 +56,16 @@ SlonkPrecip::FPrecipInput UPlanetPrecipComponent::InputAt(const APlanetBody& Pla
 	const FPlanetTerrainParams& TP = Planet.Terrain->GetParams();
 	// The terrain's climate in its own frame (the planet's), at the place's height over the sea.
 	const FVector UpLocal = Planet.Terrain->GetComponentTransform().InverseTransformVectorNoScale(Up).GetSafeNormal();
-	In.TempN = SlonkTerrain::TemperatureN(TP, UpLocal, FromMiddle.Size() - Planet.GetRadiusCm());
+	In.TempN = SlonkTerrain::TemperatureN(TP, UpLocal, FromMiddle.Size() - Planet.GetRadiusCm()) + Planet.RainWarmerN();
 	In.Solvent = (ESolvent)TP.Solvent;
-	In.bClimate = SlonkGenome::HasClimate(Planet.ResolvedArchetype);
+	In.bClimate = SlonkGenome::HasClimate(Planet.ResolvedArchetype) || Planet.bHazyMoon;
+	if (Planet.bHazyMoon)
+	{
+		// (Nothing falls from a Titan's haze itself: its rain comes in showers, out of heaped clouds under it, few of them away from
+		// its poles.)
+		In.Sky.Sheet = 0.f;
+		In.Often = (float)FMath::Square(SlonkTerrain::RainShareAt(TP, UpLocal));
+	}
 	In.GravityCmS2 = Planet.GetSurfaceGravityCmS2();
 	In.Dir = Planet.GetWeatherFrame().InverseTransformVectorNoScale(Up);
 	In.RadiusCm = Planet.GetRadiusCm();
@@ -127,7 +134,7 @@ void UPlanetPrecipComponent::UpdateView(const APlayerController* PC, const FVect
 	const FPlanetStyle& St = Planet->Style;
 	const FVector FromMiddle = ViewLocationWorld - Planet->GetActorLocation();
 	const double AltitudeCm = FromMiddle.Size() - Planet->GetRadiusCm();
-	double TopCm = ((double)St.CloudBaseKm + (double)St.CloudThicknessKm) * 1.0e5;
+	double TopCm = Planet->RainTopKm() * 1.0e5;
 	const bool bClouds = St.bClouds && St.CloudThicknessKm > 0.f;
 	// A giant's decks (APlanetBody::GiantDeckSpanKm): what falls is read from how deep in them the camera is.
 	float DeckBottomKm = 0.f, DeckTopKm = 0.f;
@@ -185,7 +192,7 @@ void UPlanetPrecipComponent::UpdateView(const APlayerController* PC, const FVect
 		// And as it reaches the ground under the camera, in the air there.
 		FPrecipInput OnGround = In;
 		const FVector UpLocal = Planet->Terrain->GetComponentTransform().InverseTransformVectorNoScale(Up).GetSafeNormal();
-		OnGround.TempN = SlonkTerrain::TemperatureN(Planet->Terrain->GetParams(), UpLocal, FMath::Max(Planet->Terrain->SurfaceHeightAtWorld(ViewLocationWorld), 0.0));
+		OnGround.TempN = SlonkTerrain::TemperatureN(Planet->Terrain->GetParams(), UpLocal, FMath::Max(Planet->Terrain->SurfaceHeightAtWorld(ViewLocationWorld), 0.0)) + Planet->RainWarmerN();
 		GroundTempN = OnGround.TempN;
 		GroundPrecip = PrecipFor(OnGround);
 		WindWorldCmS = Planet->GetWeatherFrame().TransformVectorNoScale(Precip.WindCmS);

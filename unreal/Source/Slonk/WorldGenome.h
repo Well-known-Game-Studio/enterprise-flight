@@ -97,6 +97,8 @@ namespace SlonkGenome
 	/** Applies the genome to a style the archetype resolved: the sky's colour, the haze, the seas. Strangeness 0, a giant
 	 *  or a world without air changes nothing. Leaves alone everything the terrain is built from. */
 	SLONK_API void Apply(const FWorldGenome& G, EPlanetArchetype Type, FPlanetStyle& S);
+	/** The look of a world's seas by what they are of: water's as its archetype has them. */
+	SLONK_API void SeasOf(ESolvent Solvent, FPlanetStyle& S);
 	/** Applies the genome's climate to the terrain's parameters: a locked world's laid about StarBearing (planet-local,
 	 *  unit), a spinning one's warmth. Strangeness 0, or a world without a climate, changes nothing. */
 	SLONK_API void ApplyClimate(const FWorldGenome& G, EPlanetArchetype Type, const FVector& StarBearing, FPlanetTerrainParams& P);

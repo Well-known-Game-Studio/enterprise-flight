@@ -24,7 +24,7 @@ namespace SlonkTerminatorTestHelpers
 		{ TEXT("a lava world"), ETerminatorKind::Lava, 7000.0, 8.5, 6.0, 11.0, 0.f, false },
 		{ TEXT("a Venus"), ETerminatorKind::Venus, 6052.0, 70.0, 22.0, 16.0, 1.f, false },
 		{ TEXT("a Mars"), ETerminatorKind::Mars, 3390.0, 23.0, 10.0, 11.0, 0.f, false },
-		{ TEXT("a hazy moon"), ETerminatorKind::HazyMoon, 2575.0, 90.0, 60.0, 40.0, 1.f, false },
+		{ TEXT("a hazy moon"), ETerminatorKind::HazyMoon, 2575.0, 120.0, 60.0, 40.0, 1.f, false },
 	};
 	SlonkWeather::FTerminatorAir AirOf(const FTermWorld& W) { return SlonkWeather::TerminatorAir(W.Kind, W.R, W.Top, W.Thick, W.Hs, W.Deck, 1.f, W.bO3); }
 	SlonkWeather::FTerminatorAir AirOfKind(ETerminatorKind K)

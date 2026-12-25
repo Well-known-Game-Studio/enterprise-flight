@@ -494,10 +494,12 @@ void UScienceScannerComponent::FactsForWorld(const APlanetBody* P, FScanRecord& 
 	if (!bGiant)
 	{
 		TArray<FString> Surface;
-		if (S.SeaLevel > 0.95f) { Surface.Add(TEXT("global ocean")); }
-		else if (S.SeaLevel > 0.05f) { Surface.Add(FString::Printf(TEXT("oceans over ~%d%%"), FMath::RoundToInt(S.SeaLevel * 100.f))); }
-		if (S.IceCapStart < 1.5f) { Surface.Add(TEXT("polar ice caps")); }
 		const FPlanetTerrainParams TP = P->MakeTerrainParams();
+		if (TP.PolarSeas > 0.f) { Surface.Add(TEXT("methane seas at its poles")); }
+		else if (S.SeaLevel > 0.95f) { Surface.Add(TEXT("global ocean")); }
+		else if (S.SeaLevel > 0.05f) { Surface.Add(FString::Printf(TEXT("oceans over ~%d%%"), FMath::RoundToInt(S.SeaLevel * 100.f))); }
+		if (TP.Dunes > 0.f) { Surface.Add(TEXT("dune seas about its equator")); }
+		if (S.IceCapStart < 1.5f) { Surface.Add(TEXT("polar ice caps")); }
 		const bool bLocked = TP.Climate == EClimateModel::Locked;
 		ClimateSurfaceFacts(TP, Surface);
 		if (S.LavaEmissive > 0.01f) { Surface.Add(TEXT("active volcanism")); }
@@ -617,13 +619,13 @@ void UScienceScannerComponent::FactsForSurface(const APlanetBody* P, FScanRecord
 	case EPlanetArchetype::Mars: Ground = TEXT("iron-oxide regolith"); break;
 	case EPlanetArchetype::Venus: Ground = TEXT("basalt plains under a crushing atmosphere"); break;
 	case EPlanetArchetype::Moon:
-		Ground = P->ResolvedMoonKind == EMoonKind::Icy ? TEXT("fractured water ice") : P->ResolvedMoonKind == EMoonKind::Lava ? TEXT("sulphur-crusted basalt") : TEXT("anorthosite regolith"); break;
+		Ground = P->bHazyMoon ? TEXT("water ice, hard as rock, under dark hydrocarbon dust") : P->ResolvedMoonKind == EMoonKind::Icy ? TEXT("fractured water ice") : P->ResolvedMoonKind == EMoonKind::Lava ? TEXT("sulphur-crusted basalt") : TEXT("anorthosite regolith"); break;
 	default: Ground = S.SeaLevel > 0.5f ? TEXT("sedimentary rock and soil") : TEXT("granite and weathered soil"); break;
 	}
 	R.Facts.Add(FString::Printf(TEXT("Core sample: %s"), Ground));
 	if (S.bAtmosphere && P->ResolvedArchetype != EPlanetArchetype::Venus && P->ResolvedArchetype != EPlanetArchetype::Lava)
 	{
-		R.Facts.Add(S.SeaLevel > 0.1f && S.CloudDensity < 1.5f ? TEXT("Air sample: oxygen-nitrogen, breathable") : TEXT("Air sample: not breathable, suits required"));
+		R.Facts.Add(P->bHazyMoon ? TEXT("Air sample: nitrogen and methane at -180 C, suits required") : S.SeaLevel > 0.1f && S.CloudDensity < 1.5f ? TEXT("Air sample: oxygen-nitrogen, breathable") : TEXT("Air sample: not breathable, suits required"));
 	}
 	struct FFind { const TCHAR* Text; int32 Points; };
 	static const FFind Finds[] = {

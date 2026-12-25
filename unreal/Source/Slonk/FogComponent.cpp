@@ -84,13 +84,13 @@ SlonkFog::FFogInput UPlanetFogComponent::InputAt(const APlanetBody& Planet, cons
 	In.Sky = Sky;
 	In.Precip = Precip;
 	In.Solvent = (ESolvent)TP.Solvent;
-	In.bClimate = SlonkGenome::HasClimate(Planet.ResolvedArchetype);
+	In.bClimate = SlonkGenome::HasClimate(Planet.ResolvedArchetype) || Planet.bHazyMoon;
 	In.Moisture = Wet;
 	// The air's temperature on the ground there (not at the camera's height: the fog lies on the ground).
 	In.TempN = SlonkTerrain::TemperatureN(TP, UpLocal, FMath::Max(GroundM, 0.0) * 100.0);
 	In.LowM = LowM;
 	In.LandShare = LandShare;
-	In.CloudBaseM = (double)Planet.Style.CloudBaseKm * 1000.0;
+	In.CloudBaseM = Planet.RainBaseKm() * 1000.0;
 	In.Day = DayAt(Up, Planet.GetStarDirection(), Planet.GetActorUpVector(), FMath::DegreesToRadians((double)Planet.SpinDegPerSec), Planet.IsTidallyLocked());
 	In.WindMS = Precip.WindCmS.Size() / 100.0;
 	In.Dir = Planet.GetWeatherFrame().InverseTransformVectorNoScale(Up);
@@ -306,6 +306,7 @@ void UPlanetFogComponent::UpdateView(const APlayerController* PC, const FVector&
 	MID->SetScalarParameterValue(TEXT("Glint"), (float)(0.5 * (1.0 - Shade)));
 	MID->SetScalarParameterValue(TEXT("Shade"), (float)Shade);
 	MID->SetVectorParameterValue(TEXT("Glow"), Glow);
+	// (The haze's own base: the deep air under it is drawn up to there. The showers' (RainBaseKm) tops the veil alone, above.)
 	MID->SetScalarParameterValue(TEXT("CloudBase"), Planet->Style.CloudBaseKm * 1000.f);
 	{
 		const FVector Rel = (GlowWorld - ViewLocationWorld) / 100.0;

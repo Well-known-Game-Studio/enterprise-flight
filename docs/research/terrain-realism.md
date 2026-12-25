@@ -192,7 +192,7 @@ What each has instead (`FPlanetTerrainParams::bRained` and the numbers under it,
 - **No water's ice at the poles** of a rocky, lava or hazy moon, a Venus or a lava world. A quarter of all worlds rolled polar caps whatever they were.
 - **Rubble** covers the highlands, which are bare rock on their steep walls alone. Loose stones are broken, not rounded; a fifth as many are cobbles.
 
-A moon with air and haze, a Titan, keeps an Earth's ranges for now: its ground is as it was, and only its polar caps are gone. It has rain, of methane, and gets its own land next.
+A moon with air and haze, a Titan, has rain, of methane, and so it has valleys and rivers. Its land is its own: see the next section.
 
 **What went wrong on the way**
 - **Cliffs nothing had made.** Several shapes began at a thousandth of their height rather than at nothing, to save time. An Earth's rough ground hides that; on a smooth moon it was a cliff of up to 10 m all round the highlands, and on Mars 5 m round the canyon country. Cones at the edge of their field were cut through, up to 580 m sheer. A sweep along 18,000 km of each world finds none now but the canyons' own cliffs.
@@ -206,6 +206,49 @@ A moon with air and haze, a Titan, keeps an Earth's ranges for now: its ground i
 
 Worlds with rain are as they were, to the last bit, but for the small worlds' tiles above, and no saved land is made again: the review compared over 60 of them, and `Slonk.Terrain.ClimateNeutral` holds an Earth, a desert, an ocean and an ice world to it. `Slonk.Terrain.Wear` holds the rest on worlds made as the game makes them: no furrows, craters by size and depth, volcanoes' height and flanks, no stray cliffs, ground under zero and what is solid under it, and who has rain, canyons, ice and beds. It does not look at colours or stones, nor fly a ship. `ship spawnplanet moon kind <rocky|icy|lava>` makes a moon of each kind to look at.
 
+## A Titan (stage 8, 2026-12-25)
+
+A moon with air had an Earth's land in brown, with no sea and no weather of its own. It is now the one world here whose water is not water. Everything below comes from settings, so other worlds can have a share of it. (None has yet, and only a Titan's own strengths have been looked at.)
+
+![coming down on a Titan, its dunes, a lake and a shower](../media/titan.jpg)
+
+| Setting | What it does | On a Titan |
+|---|---|---|
+| `PolarSeas` | low ground at the poles, high and dry about the equator; rain by latitude; pits the rain has eaten in the polar plains | 1 |
+| `Dunes` | long ridges of dark sand along the winds, on level ground about the equator | 1 |
+| `Rugged` | valleys closer together, sharper ribs, steeper hills, and gullies down their sides to some 75 m apart | 0.6 |
+| `Cobbles` | rounded stones lying thick on level ground | 0.8 |
+| `DarkWash`, `StainColor` | dark dust washed off the heights onto valley floors and plains | 0.9, near black |
+| `FreshColor`, `CrustColor` | what rivers and lakes look like, and what a dried lake leaves | black methane, pale crust |
+| `SlonkGenome::SeasOf` | the look of a sea by what it is made of | methane |
+
+- **Seas** cover some 4% of it, nearly all of them past 50 degrees, and twice as much in the north as in the south.
+- **Lakes** stand in pits near the poles, 5 to 60 km across and 50 to 200 m deep. About one pit in ten holds one. None stands within 30 degrees of the equator: the air there takes all that runs in, and leaves a pale crust.
+- **Dunes** cover some 18%. They run east to west, 2.7 km apart and about 110 m high.
+- **Rain** falls in showers, most of them near the poles. About the equator it is seldom, and as hard when it comes. Its drops are large and slow. It comes from clouds 6 to 25 km up, far under the haze.
+- **Ground:** water ice, as hard as rock in that cold, with hardly any beds in it. The highest stands about 4 km. Methane freezes at about that height, so there is next to no snow: under 0.05% of the ground, on the highest tops.
+
+**Held against the real one.** The Huygens probe came down on Titan in 2005, and NASA has [a movie made from what it saw](https://science.nasa.gov/resource/a-view-from-huygens/), with the height on every frame. We flew the same descent at the same heights. The movie's contrast looks raised, so what was compared is shapes, and which parts are dark and which light. (Its frames are the University of Arizona's, and are not kept here.)
+
+- The hills were cut by close, branching valleys, as they should be, but were far too smooth: 0.9% of their ground was steeper than 30 degrees, where [the maps made from the probe's pictures](https://pubs.usgs.gov/publication/70031552) have such slopes often. It is 12% now, and the land rises some 280 m within a kilometre, where it rose 180. (Every world rounds its hillsides by one rule. `Rugged` turns that down and cuts finer gullies.)
+- The ground was hidden down to 30 km, where the probe began to see it at some 60. The haze now starts at 60.
+- The tones were the wrong way round, with pale valleys between dark slopes. The hills are now pale ice and the valley floors dark.
+- The stones on the ground were few, dark and broken. They are now pale, round and many.
+- From space its rim is still orange, where the real one's is a thin blue. That is left for the pass on how worlds look from space.
+
+**What went wrong on the way**
+- **Dunes with no colour.** Where rivers have shaped the land, the vertex says how the ground lies in its valley in the place where a dune's sand was, and the sand was dropped. It has a place of its own now.
+- **Flights over old land.** The land kept on disk is told apart by a world's settings, and not by the code that reads them. Three flights in a row showed land from before a change. A Titan's land now has a number of its own to raise.
+- **A drizzle that hid everything.** With an Earth's rain it rained nearly everywhere, all the time. A share under 1 now means fewer showers, not weaker ones.
+- **Surf on methane.** Foam lay along every shore, as on an ocean, and on a flat lake bed that was a bright band hundreds of metres wide. A sea that hardly swells has none now.
+- **Dark teeth along the streams.** The dark dust went by the mesh's slope, which flips from point to point along a narrow stream. In the valleys it goes by how the ground lies alone.
+- **Bushes on dead worlds.** The ground's colour has dark dots for scrub, and they were drawn on worlds where nothing lives, on ice worlds most of all. They are gone from every lifeless world, so an ice world's gentle ground is some 5% brighter.
+- **Found by the review:** the scanner called a Titan's air breathable, snow fell from the top of its haze 120 km up, its dunes made the ground close to several times slower to build, their belt ended in a straight step on one Titan in thirty, and red boulders lay under its pale canyon walls.
+- **Knife-edges.** The first rugged hills ran their gullies down the slope from one cell to the next. On a sharp rib that slope turns right round within a few metres, and the gullies stood up there in blades metres high; a third of the steepness we had measured was those. They follow the hillside over 800 m now, and the hills themselves are steeper.
+- **One outline for all.** Pits of one size all had the same edge, and so had volcanoes, on Mars and the lava worlds too. Each has its own now.
+
+`Slonk.Terrain.Titan` holds where its seas, lakes, sand and rain lie, how far apart and how high its dunes are, that no step stands in them, and how steep its hills are. `ship spawnplanet moon 2575 hazy` makes one, and `ship terrain goto dune` finds its dunes.
+
 ## Proposed stages
 
 1. **Main valleys everywhere** (built). The model lays a valley through every one of its cells (some 10 km), so all tiles share them.
@@ -214,7 +257,8 @@ Worlds with rain are as they were, to the last bit, but for the small worlds' ti
 4. **Plains and lake shores** by the same method, in place of the egg-box and the comb teeth (built: see below).
 5. **Colour from the land:** green valley floors, bare crests, belts by height, scree under steep ground. (Built: woods in the valleys and hollows and thin on the ribs, soil over a range's slopes as far as it rains, and the ranges' own colours, below.)
 6. **Rock up close** (built, but for fans of scree: see above): cliffs and ledges on steep ground.
-7. **Each world worn by what it has** (built, but for a Titan: see above): craters and lava, and no water's shapes, where no rain falls.
+7. **Each world worn by what it has** (built: see above): craters and lava, and no water's shapes, where no rain falls.
+8. **A Titan** (built: see above): methane for water, seas and lakes at the poles, dunes about the equator.
 
 Each stage is its own pull request, judged by the hollows measure, by pictures, and by the existing river tests.
 

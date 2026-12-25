@@ -172,15 +172,18 @@ SlonkPrecip::FPrecip SlonkPrecip::PrecipFor(const FPrecipInput& In)
 		// the cover's cascade a heaped sky is often partly cloudy where it was whole or clear.)
 		const float Towering = FMath::Max(FMath::SmoothStep(0.75f, 0.95f, Cover), FMath::SmoothStep(0.5f, 0.9f, Cover) * FMath::SmoothStep(0.65f, 0.9f, Masses))
 			* (1.f - Sheet);
-		const float Shower = Towering > 0.f
-			? Towering * ShowerAt(In.Dir, In.RadiusCm, In.CloudWindCmS, In.TimeSec, In.Seed, FMath::SmoothStep(0.4f, 0.9f, Sky.Cells) * FMath::SmoothStep(0.45f, 0.95f, Cover)) * 8.f * (0.5f + Masses)
-			: 0.f;
+		const float Cell = Towering > 0.f ? ShowerAt(In.Dir, In.RadiusCm, In.CloudWindCmS, In.TimeSec, In.Seed, FMath::SmoothStep(0.4f, 0.9f, Sky.Cells) * FMath::SmoothStep(0.45f, 0.95f, Cover)) : 0.f;
+		const float Shower = Towering * Cell * 8.f * (0.5f + Masses);
 		// A thunderstorm: downpours in its cells (a field of their own), a steadier rain under its anvil between them.
 		const float Thunder = Sky.Kind == EStormKind::Thunder ? Storm : 0.f;
 		const float Down = Thunder > 0.f
 			? Thunder * (2.f + 30.f * ShowerAt(In.Dir, In.RadiusCm, In.CloudWindCmS, In.TimeSec, Mix(In.Seed ^ 0x7f4a7c15u), 0.5f + 0.5f * Thunder))
 			: 0.f;
-		const float Aloft = Steady + Shower + Down;
+		// (Where it seldom rains, out of the hearts of its showers alone: fewer of them, each as hard as anywhere, rather than all
+		// of them a drizzle; and what a sheet of cloud gives by so much less. A thunderstorm rains wherever it comes.)
+		const float Often = FMath::Clamp(In.Often, 0.f, 1.f), Seldom = 0.9f * (1.f - Often);
+		const float Hearts = Seldom > 0.f ? FMath::Lerp(1.f, FMath::SmoothStep(Seldom, Seldom + 0.1f, Cell), FMath::SmoothStep(0.f, 0.2f, Seldom)) : 1.f;
+		const float Aloft = Steady * Often + Shower * Hearts + Down;
 		// What falls through air near its boiling point dries before it reaches the ground.
 		const float Dry = (float)FMath::SmoothStep(0.7, 0.9, In.TempN);
 		const float R = Aloft * (1.f - Dry);
