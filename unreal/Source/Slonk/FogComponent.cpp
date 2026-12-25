@@ -90,7 +90,7 @@ SlonkFog::FFogInput UPlanetFogComponent::InputAt(const APlanetBody& Planet, cons
 	In.TempN = SlonkTerrain::TemperatureN(TP, UpLocal, FMath::Max(GroundM, 0.0) * 100.0);
 	In.LowM = LowM;
 	In.LandShare = LandShare;
-	In.CloudBaseM = (double)Planet.Style.CloudBaseKm * 1000.0;
+	In.CloudBaseM = Planet.RainBaseKm() * 1000.0;
 	In.Day = DayAt(Up, Planet.GetStarDirection(), Planet.GetActorUpVector(), FMath::DegreesToRadians((double)Planet.SpinDegPerSec), Planet.IsTidallyLocked());
 	In.WindMS = Precip.WindCmS.Size() / 100.0;
 	In.Dir = Planet.GetWeatherFrame().InverseTransformVectorNoScale(Up);
@@ -306,7 +306,7 @@ void UPlanetFogComponent::UpdateView(const APlayerController* PC, const FVector&
 	MID->SetScalarParameterValue(TEXT("Glint"), (float)(0.5 * (1.0 - Shade)));
 	MID->SetScalarParameterValue(TEXT("Shade"), (float)Shade);
 	MID->SetVectorParameterValue(TEXT("Glow"), Glow);
-	MID->SetScalarParameterValue(TEXT("CloudBase"), Planet->Style.CloudBaseKm * 1000.f);
+	MID->SetScalarParameterValue(TEXT("CloudBase"), (float)(Planet->RainBaseKm() * 1000.0));
 	{
 		const FVector Rel = (GlowWorld - ViewLocationWorld) / 100.0;
 		MID->SetVectorParameterValue(TEXT("GlowPos"), FLinearColor((float)Rel.X, (float)Rel.Y, (float)Rel.Z, 0.f));

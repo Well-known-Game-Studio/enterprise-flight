@@ -185,7 +185,8 @@ void UDistantStarsComponent::DescribeSky(const FVector& Here, bool bSole, bool b
 		const FVector ToSun = (SunHere - Pl->GetActorLocation()).GetSafeNormal();
 		const double Lit = 0.5 + 0.5 * FVector::DotProduct(ToSun, -Dir);
 		const FPlanetStyle& St = Pl->Style;
-		FLinearColor C = FMath::Lerp(St.LandColor, St.OceanColor, FMath::Clamp(St.SeaLevel, 0.f, 1.f));
+		// (A hazy moon's seas are a few hundredths of it, whatever its sea's level, and under its haze.)
+		FLinearColor C = FMath::Lerp(St.LandColor, St.OceanColor, Pl->bHazyMoon ? 0.04f : FMath::Clamp(St.SeaLevel, 0.f, 1.f));
 		if (St.bClouds) { C = FMath::Lerp(C, St.CloudColor, St.CloudCoverage * 0.5f); }
 		if (St.bAtmosphere) { C = FMath::Lerp(C, St.AtmosphereColor, 0.15f); }
 		FDistantLook& L = Out.AddDefaulted_GetRef();

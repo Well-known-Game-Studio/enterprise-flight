@@ -180,9 +180,10 @@ SlonkPrecip::FPrecip SlonkPrecip::PrecipFor(const FPrecipInput& In)
 			? Thunder * (2.f + 30.f * ShowerAt(In.Dir, In.RadiusCm, In.CloudWindCmS, In.TimeSec, Mix(In.Seed ^ 0x7f4a7c15u), 0.5f + 0.5f * Thunder))
 			: 0.f;
 		// (Where it seldom rains, out of the hearts of its showers alone: fewer of them, each as hard as anywhere, rather than all
-		// of them a drizzle. A thunderstorm rains wherever it comes.)
-		const float Seldom = 0.9f * (1.f - FMath::Clamp(In.Often, 0.f, 1.f));
-		const float Aloft = (Steady + Shower) * (Seldom > 0.f ? FMath::SmoothStep(Seldom, Seldom + 0.1f, Cell) : 1.f) + Down;
+		// of them a drizzle; and what a sheet of cloud gives by so much less. A thunderstorm rains wherever it comes.)
+		const float Often = FMath::Clamp(In.Often, 0.f, 1.f), Seldom = 0.9f * (1.f - Often);
+		const float Hearts = Seldom > 0.f ? FMath::Lerp(1.f, FMath::SmoothStep(Seldom, Seldom + 0.1f, Cell), FMath::SmoothStep(0.f, 0.2f, Seldom)) : 1.f;
+		const float Aloft = Steady * Often + Shower * Hearts + Down;
 		// What falls through air near its boiling point dries before it reaches the ground.
 		const float Dry = (float)FMath::SmoothStep(0.7, 0.9, In.TempN);
 		const float R = Aloft * (1.f - Dry);

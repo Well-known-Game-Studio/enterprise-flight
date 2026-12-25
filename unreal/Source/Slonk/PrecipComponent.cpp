@@ -65,6 +65,8 @@ SlonkPrecip::FPrecipInput UPlanetPrecipComponent::InputAt(const APlanetBody& Pla
 		// its poles.)
 		In.Sky.Sheet = 0.f;
 		In.Often = (float)FMath::Square(SlonkTerrain::RainShareAt(TP, UpLocal));
+		// (With the nitrogen it takes up, its methane stays liquid some 10 K under where it freezes alone, to some 11 km up.)
+		In.TempN += 0.42;
 	}
 	In.GravityCmS2 = Planet.GetSurfaceGravityCmS2();
 	In.Dir = Planet.GetWeatherFrame().InverseTransformVectorNoScale(Up);
@@ -134,7 +136,7 @@ void UPlanetPrecipComponent::UpdateView(const APlayerController* PC, const FVect
 	const FPlanetStyle& St = Planet->Style;
 	const FVector FromMiddle = ViewLocationWorld - Planet->GetActorLocation();
 	const double AltitudeCm = FromMiddle.Size() - Planet->GetRadiusCm();
-	double TopCm = ((double)St.CloudBaseKm + (double)St.CloudThicknessKm) * 1.0e5;
+	double TopCm = Planet->RainTopKm() * 1.0e5;
 	const bool bClouds = St.bClouds && St.CloudThicknessKm > 0.f;
 	// A giant's decks (APlanetBody::GiantDeckSpanKm): what falls is read from how deep in them the camera is.
 	float DeckBottomKm = 0.f, DeckTopKm = 0.f;

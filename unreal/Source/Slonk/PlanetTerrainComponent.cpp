@@ -2286,7 +2286,7 @@ void UPlanetTerrainComponent::LogSampleCost(const FVector& DirIn, int32 Depth) c
 			const bool Fl[17] = { S.bWater, S.bModelRiver, S.River > 0.f, S.Bank > 0.f, S.Held > 0.f, S.Laid > 0.f, S.Salt > 0.f, S.Marsh > 0.f, S.Sheltered > 0.f, S.ShoreCm != 0.0,
 				S.Canyon > 0.f, S.Wall > 0.f, S.CutCm != 0.f, S.Badland > 0.f, S.Linea > 0.f, S.Geo > 0.f, S.RiverS < 1.0e4f };
 			for (int32 f = 0; f < 17; ++f) { Marks[f] += Fl[f] ? 1 : 0; }
-			Sharp += SlonkTerrain::IsSharpSample(S) ? 1 : 0;
+			Sharp += SlonkTerrain::IsSharpSample(S, Params.Lineae <= 0.f) ? 1 : 0;
 		}
 		const TCHAR* Names[17] = { TEXT("water"), TEXT("model river"), TEXT("river"), TEXT("bank"), TEXT("held"), TEXT("laid"), TEXT("salt"), TEXT("marsh"), TEXT("sheltered"), TEXT("shore"),
 			TEXT("canyon"), TEXT("wall"), TEXT("cut"), TEXT("badland"), TEXT("linea"), TEXT("geo"), TEXT("river s") };
@@ -3079,7 +3079,7 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 				{
 					const int32 n = (d - C0) * CW + (c - C0);
 					Nodes[n] = SlonkTerrain::SampleStructure(P, Dir((double)(c * Sc), (double)(d * Sc)), MinWavelength);
-					Sharp[n] = SlonkTerrain::IsSharpSample(Nodes[n]) ? 1 : 0;
+					Sharp[n] = SlonkTerrain::IsSharpSample(Nodes[n], P.Lineae <= 0.f) ? 1 : 0;
 				}
 			}
 			auto Weights = [](double T, double Out[4])

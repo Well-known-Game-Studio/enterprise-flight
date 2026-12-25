@@ -319,9 +319,9 @@ FLandGrounds::FLandGrounds(const FPlanetTerrainParams& InWorld, double InCellCm,
 	{
 		const double Rg = FMath::Min((double)World.Rugged, 1.0);
 		Tune.HeadKm2 = FMath::Lerp(Tune.HeadKm2, 0.01, Rg);
-		Tune.Creep *= 1.0 - 0.75 * Rg;
+		Tune.Creep *= 1.0 - 0.9 * Rg;
 		Tune.Climb *= 1.0 + Rg;
-		Tune.RangeRelief *= 1.0 + Rg;
+		Tune.RangeRelief *= 1.0 + 1.4 * Rg;
 	}
 	SetTune(Tune);
 	Lattices = MakeUnique<TBlocks<FLattice>>();

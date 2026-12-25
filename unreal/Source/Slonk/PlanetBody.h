@@ -440,6 +440,9 @@ public:
 	EMoonKind ResolvedMoonKind = EMoonKind::Rocky;
 	/** Moon with a thick haze layer (Titan-like). */
 	bool bHazyMoon = false;
+	/** Between what heights its rain comes from, km: its clouds, but on a hazy moon the showers' own heaped clouds, far under its haze. */
+	double RainBaseKm() const { return bHazyMoon ? 6.0 : (double)Style.CloudBaseKm; }
+	double RainTopKm() const { return bHazyMoon ? 25.0 : (double)Style.CloudBaseKm + (double)Style.CloudThicknessKm; }
 
 	UFUNCTION(BlueprintPure, Category = "Planet")
 	bool IsMoon() const { return ResolvedArchetype == EPlanetArchetype::Moon; }

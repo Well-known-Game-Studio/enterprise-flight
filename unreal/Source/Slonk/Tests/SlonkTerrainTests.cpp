@@ -2464,6 +2464,27 @@ bool FSlonkTerrainStructureLatticeTest::RunTest(const FString& Parameters)
 		Cases.Add({ TEXT("by a land model's rivers"), Wet, ByRivers });
 		Cases.Add({ TEXT("over its valleys' held ground"), Wet, Held });
 	}
+	// And a Titan's: its dunes, whose sand is no sharp thing, and its rugged hills, cut by gullies down to some 75 m apart.
+	{
+		FPlanetTerrainParams Titan = APlanetBody::ParamsForCheck(EPlanetArchetype::Moon, 2575.0, 1, INDEX_NONE, true);
+		TSharedRef<FLandModel, ESPMode::ThreadSafe> M = SlonkLand::Build(Titan, 256);
+		SlonkLand::Erode(*M, Titan);
+		Titan.Land = M;
+		Titan.Detail = MakeShared<FLandDetailTiles, ESPMode::ThreadSafe>(Titan, 64, FLandDetailTiles::EKind::Shaped);
+		TArray<FVector> Sand, Hills;
+		SlonkLand::FNoDetailTiles NoTiles;
+		for (int32 i = 0; i < 20000 && (Sand.Num() < 2 || Hills.Num() < 2); ++i)
+		{
+			const FVector Dir = Fibonacci((int32)(((int64)i * 7919LL) % 20000), 20000);
+			const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(Titan, Dir, 30.0);
+			if (S.bWater || S.Held > 0.f || FMath::Abs(Dir.Z) > 0.6) { continue; }
+			if (S.Linea > 0.6f && Sand.Num() < 2) { Sand.Add(Dir); }
+			else if (S.Mountain > 0.25f * Titan.MountainHeight && S.Table < 0.02f && Hills.Num() < 2) { Hills.Add(Dir); }
+		}
+		TestTrue(TEXT("a Titan's dunes and hills to look at"), Sand.Num() == 2 && Hills.Num() == 2);
+		Cases.Add({ TEXT("a Titan's dunes"), Titan, Sand });
+		Cases.Add({ TEXT("a Titan's rugged hills"), Titan, Hills });
+	}
 	const int32 Steps = 64, GW = Steps + 1;
 	const double CellsCm[3] = { 240.0, 60.0, 15.0 };
 	double WorstMax = 0.0, WorstRms = 0.0, ExactSec = 0.0, LatticeSec = 0.0;

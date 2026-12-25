@@ -101,7 +101,7 @@ struct FPlanetTerrainParams
 	/** 0..1: how much of its dry low ground about its equator lies under dunes, long ridges of dark sand along the winds. */
 	float Dunes = 0.f;
 	/** 0..1: how rugged its hills are where its water has shaped them: 0 as on any world, their slopes long and smooth; up to 1 the more
-	 *  cut up, by closer and steeper gullies between sharper ribs, down to some tens of metres. */
+	 *  cut up, by closer and steeper valleys between sharper ribs, and gullies down their sides from 600 m to some 75 m apart. */
 	float Rugged = 0.f;
 	/** 0..1: how thick rounded stones lie on its level ground, as a river's floods leave them (0: as on any world). */
 	float Cobbles = 0.f;
@@ -440,7 +440,7 @@ namespace SlonkTerrain
 	 *  water's reach over a valley (the ground it holds, its shore's level, the woods' and reeds' bands) nor a canyon's floor
 	 *  or a crater's bowl: regions, smooth where their edges are not. Between samples where none is (and whose shores' levels
 	 *  and rivers agree), the structure is smooth enough to be laid between them (BuildChunk's lattice on the deep levels). */
-	SLONK_API bool IsSharpSample(const FPlanetTerrainSample& S);
+	SLONK_API bool IsSharpSample(const FPlanetTerrainSample& S, bool bSand = false);
 	/** A weighted sum of samples, field by field (the weights summing to 1): the heights as summed, the other fields kept within the
 	 *  samples' own; how far across the nearest river summed where all have the same one on one side of it. Its flags and
 	 *  indices the heaviest's. */

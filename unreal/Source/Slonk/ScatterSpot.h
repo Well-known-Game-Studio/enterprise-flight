@@ -59,6 +59,8 @@ namespace SlonkScatter
 		 *  (FPlanetTerrainSample::Sheltered, Brackish); and how much of it is a beach's sand (BeachShare: set by the callers
 		 *  that know the drawn ground's slope, 0 else). */
 		double Sheltered = 0, Brackish = 0, Beach = 0;
+		/** The sample's Linea: a crack's stain on an icy crust, a dune's sand on a world with dunes. */
+		double Linea = 0;
 		/** The share of what would grow there that does: all of it off the geology (exactly 1 where there is none), none
 		 *  where the ground is the geology's, as the material draws it (terrain_material.py's geo). */
 		double Grows() const { const double T = FMath::Clamp((Geo - 0.1) / 0.4, 0.0, 1.0); return 1.0 - T * T * (3.0 - 2.0 * T); }
@@ -154,6 +156,7 @@ namespace SlonkScatter
 			S.CellCm = 0.5 * UE_DOUBLE_PI * G.Origin.Size() / ((double)((int64)1 << G.Depth) * G.Steps);
 			S.Sheltered = Bi(SA.Sheltered, SB.Sheltered, SC.Sheltered, SD.Sheltered);
 			S.Brackish = Bi(SA.Brackish, SB.Brackish, SC.Brackish, SD.Brackish);
+			S.Linea = Bi(SA.Linea, SB.Linea, SC.Linea, SD.Linea);
 			S.Stratum = FMath::Max(FMath::Max(SA.Stratum, SB.Stratum), FMath::Max(SC.Stratum, SD.Stratum));
 			// On the drawn triangle: the cell's two triangles split along the (i+1, j)-(i, j+1) diagonal, as built.
 			FVector Pa, Pb, Pc;

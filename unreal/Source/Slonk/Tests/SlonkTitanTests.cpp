@@ -96,6 +96,46 @@ bool FSlonkTerrainTitanTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("ridges 1 to 4 km apart, 50 to 200 m high, lying along the parallels"), Apart[K] > 1.0 && Apart[K] < 4.0 && High[K] > 50.0 && High[K] < 200.0 && Along[K] > 4.0);
 		TestEqual(TEXT("no step in them"), Jumps, 0);
 	}
+	// ---- and no step anywhere in what is a Titan's own (its dunes and their belt's edge, its pits, how its land lies by latitude): along
+	// lines north and south across the whole of eight of them, the ground with those settings less the ground without them ----
+	{
+		std::atomic<int32> Steps = 0;
+		double Worst = 0.0;
+		FVector WorstAt = FVector::ZeroVector;
+		FCriticalSection Mutex;
+		for (int32 Seed = 0; Seed < 8; ++Seed)
+		{
+			// (Without the tablelands, whose cliffs and beds stand in steps of their own on any world, nor its few craters, whose edges may.)
+			FPlanetTerrainParams A = APlanetBody::ParamsForCheck(EPlanetArchetype::Moon, 2575.0, 40 + Seed, INDEX_NONE, true);
+			A.Canyons = 0.f; A.Strata = 0.f; A.Mountains = 0.f; A.Craters = 0.f;
+			constexpr int32 Lines = 24, Places = 20000;
+			ParallelFor(Lines, [&](int32 l)
+			{
+				const double Lon = UE_DOUBLE_TWO_PI * (l + 0.37 * Seed) / Lines;
+				const auto H = [&](double Lat) { return SlonkTerrain::SampleStructureHeightCm(A, FVector(FMath::Cos(Lat) * FMath::Cos(Lon), FMath::Cos(Lat) * FMath::Sin(Lon), FMath::Sin(Lat)), 4.0e4); };
+				double H0 = H(-1.57), H1 = H(-1.57 + 3.14 / Places);
+				for (int32 k = 2; k <= Places; ++k)
+				{
+					const double H2 = H(-1.57 + 3.14 * k / Places);
+					// (Where the ground turns sharply over 400 m, the step in it, if there is one, is found by halving.)
+					if (FMath::Abs(H2 - 2.0 * H1 + H0) > 1.5e3)
+					{
+						double Lo = -1.57 + 3.14 * (k - 2) / Places, Hi = -1.57 + 3.14 * k / Places, Hl = H0, Hh = H2;
+						for (int32 b = 0; b < 30; ++b) { const double Mid = 0.5 * (Lo + Hi), Hm = H(Mid); if (FMath::Abs(Hm - Hl) > FMath::Abs(Hh - Hm)) { Hi = Mid; Hh = Hm; } else { Lo = Mid; Hl = Hm; } }
+						if (FMath::Abs(Hh - Hl) > 100.0)
+						{
+							++Steps;
+							FScopeLock Lock(&Mutex);
+							if (FMath::Abs(Hh - Hl) > Worst) { Worst = FMath::Abs(Hh - Hl); WorstAt = FVector(A.Seed.X, Lo, Lon); }
+						}
+					}
+					H0 = H1; H1 = H2;
+				}
+			});
+		}
+		AddInfo(FString::Printf(TEXT("steps over 1 m along 192 lines from pole to pole: %d (the greatest %.1f m; seed %.3f, latitude %.6f, longitude %.6f)"), Steps.load(), Worst / 100.0, WorstAt.X, WorstAt.Y, WorstAt.Z));
+		TestEqual(TEXT("no step in the ground of eight Titans from pole to pole"), Steps.load(), 0);
+	}
 	// ---- the ground no higher or lower on the whole on a coarser level, dunes and all ----
 	double Worst = 0.0;
 	for (double Cm = 500.0; Cm < 1.0e6; Cm *= 4.0)
@@ -112,7 +152,7 @@ bool FSlonkTerrainTitanTest::RunTest(const FString& Parameters)
 	// ---- its rain: showers under the same sky all over it, seldom about its equator and often toward its poles, and as hard where they fall ----
 	{
 		SlonkPrecip::FPrecipInput In;
-		In.Solvent = ESolvent::Methane; In.GravityCmS2 = 135.0; In.TempN = 0.19; In.RadiusCm = P.RadiusCm; In.Seed = 7;
+		In.Solvent = ESolvent::Methane; In.GravityCmS2 = 237.0; In.TempN = 0.61; In.RadiusCm = P.RadiusCm; In.Seed = 7;
 		In.Sky.Cover = 1.f; In.Sky.Sheet = 0.f; In.Sky.Masses = 0.56f; In.Sky.Cells = 0.56f;
 		constexpr int32 NumR = 200000;
 		int32 Places[2] = { 0 }, Wet[2] = { 0 };
@@ -202,6 +242,58 @@ bool FSlonkTerrainTitanTest::RunTest(const FString& Parameters)
 		AddInfo(FString::Printf(TEXT("its hills: %.1f%% of their ground steeper than 30 degrees (%.1f%% if not rugged), %.0f m from the lowest to the highest within a kilometre (%.0f), %.2f%% steeper than 60 from one place to the next, 12 m on (%.2f%%)"), Steep[1], Steep[0], HighM[1], HighM[0], Sheer[1], Sheer[0]));
 		TestTrue(TEXT("its hills rugged: a good share of them steeper than 30 degrees, and 150 to 450 m high within a kilometre"), Steep[1] > 6.0 && Steep[1] > 4.0 * Steep[0] && HighM[1] > 150.0 && HighM[1] < 450.0);
 		TestTrue(TEXT("and no walls for it"), Sheer[1] < 0.5);
+		// (Nor any of it cut under the sea, nor standing otherwise from further off: by the sea's shore, and level against level.)
+		{
+			FPlanetTerrainParams Qs = Q;
+			Qs.Detail = MakeShared<FLandDetailTiles, ESPMode::ThreadSafe>(Qs, 64, FLandDetailTiles::EKind::Shaped);
+			FPlanetTerrainParams Smooth = Q;
+			Smooth.Rugged = 0.f;
+			Smooth.Detail = MakeShared<FLandDetailTiles, ESPMode::ThreadSafe>(Smooth, 64, FLandDetailTiles::EKind::Shaped);
+			std::atomic<int32> Drowned = 0, Shore = 0;
+			TArray<FVector> Coast;
+			for (int32 i = 0; i < 60000 && Coast.Num() < 60; ++i)
+			{
+				SlonkLand::FNoDetailTiles NoTiles;
+				const FVector D = Fib((int32)(((int64)i * 7919LL) % 60000), 60000);
+				const double Hc = SlonkTerrain::SampleStructure(Q, D, 5.0e5).HeightCm;
+				if (Hc > 100.0 && Hc < 8.0e3 && FMath::Abs(D.Z) > 0.7) { Coast.Add(D); }
+			}
+			ParallelFor(Coast.Num(), [&](int32 c)
+			{
+				SlonkLand::FWaitForDetailTiles Wait;
+				const FVector D = Coast[c], E = FVector::CrossProduct(FVector::XAxisVector, D).GetSafeNormal(), Nn = FVector::CrossProduct(D, E);
+				for (int32 i = 0; i < 900; ++i)
+				{
+					const FVector At = (D + (E * ((i % 30 - 15) * 1.0e4) + Nn * ((i / 30 - 15) * 1.0e4)) / Q.RadiusCm).GetSafeNormal();
+					if (SlonkTerrain::SampleStructureHeightCm(Smooth, At, 2.0e4) <= 1.0) { continue; }
+					const double Hq = SlonkTerrain::SampleStructureHeightCm(Qs, At, 2.0e4);
+					++Shore; Drowned += Hq <= 0.0 ? 1 : 0;
+				}
+			});
+			// (What the ground moves by as its chunks split, over how high its hills are: no more, for that, than smooth ones move.)
+			double Moves[2][3] = {};
+			const double Wl[4] = { 5.0e3, 5.5e4, 7.0e4, 2.5e5 };
+			for (int32 w = 0; w < 2; ++w)
+			{
+				const FPlanetTerrainParams& Pw = w == 0 ? Smooth : Qs;
+				for (const FVector& D : Hills)
+				{
+					SlonkLand::FWaitForDetailTiles Wait;
+					const FVector E = FVector::CrossProduct(FVector::ZAxisVector, D).GetSafeNormal(), Nn = FVector::CrossProduct(D, E);
+					for (int32 i = 0; i < 1600; ++i)
+					{
+						const FVector At = (D + (E * ((i % 40 - 20) * 1.0e4) + Nn * ((i / 40 - 20) * 1.0e4)) / Q.RadiusCm).GetSafeNormal();
+						double Was = SlonkTerrain::SampleStructureHeightCm(Pw, At, Wl[0]);
+						for (int32 l = 0; l < 3; ++l) { const double Now = SlonkTerrain::SampleStructureHeightCm(Pw, At, Wl[l + 1]); Moves[w][l] += FMath::Square(Now - Was) / (1600.0 * Hills.Num()); Was = Now; }
+					}
+				}
+				for (int32 l = 0; l < 3; ++l) { Moves[w][l] = FMath::Sqrt(Moves[w][l]) / 100.0; }
+			}
+			AddInfo(FString::Printf(TEXT("its gullies: %d of %d places by its seas cut under them; its hills move by %.0f, %.0f and %.0f m as they come from 2.5 km cells to 700, 550 and 50 m (smooth ones, %.0f m high for its %.0f: %.0f, %.0f and %.0f)"),
+				Drowned.load(), Shore.load(), Moves[1][2], Moves[1][1], Moves[1][0], HighM[0], HighM[1], Moves[0][2], Moves[0][1], Moves[0][0]));
+			TestTrue(TEXT("its gullies cut no dry ground under its seas"), Shore > 5000 && Drowned == 0);
+			for (int32 l = 0; l < 3; ++l) { TestTrue(FString::Printf(TEXT("its hills move no more for their height than smooth ones, level %d"), l), Moves[1][l] / HighM[1] < 1.3 * Moves[0][l] / HighM[0]); }
+		}
 		TestTrue(TEXT("its lakes toward its poles"), M->bAnyDelta && Pole > 0.4 && Mid < 0.05 * Pole);
 	}
 	return true;
