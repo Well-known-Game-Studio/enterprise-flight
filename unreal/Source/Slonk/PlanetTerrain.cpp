@@ -1375,6 +1375,9 @@ namespace SlonkTerrain
 					{
 						WallSum = FMath::Lerp(WallSum, FMath::Max(WallSum, -0.5 * FMath::Max(HeightCm - LandWater.ShoreCm, 0.0)), FMath::Clamp((double)LandWater.ShoreW, 0.0, 1.0));
 					}
+					// (And by a lake as far out as it holds the ranges' own gullies: the level beside it (ShoreCm) ends some tens of
+					// metres past its water, and past that a river's wall was cut under the lake's level.)
+					if (WallSum < 0.0) { WallSum = P.Land->LakeHeldCut(Dir, HeightCm, WallSum); }
 					HeightCm += WallSum;
 					WallHollow = FMath::Clamp(-WallSum / WallDepth, -1.0, 1.0) * SmoothStep(0.0, 2000.0, WallDepth);
 				}
@@ -1400,6 +1403,8 @@ namespace SlonkTerrain
 			// valleys do not deepen at a line where it stops being so. Blended, not divided by it: the cap over that share grew
 			// tenfold over the last tenth of it, about a floodplain's outer edge, and the hills stood up there as a scarp.)
 			if (LandWater.ShoreCm > 0.0) { Depth = FMath::Lerp(Depth, FMath::Min(Depth, 0.5 * FMath::Max(HeightCm - LandWater.ShoreCm, 0.0)), FMath::Clamp((double)LandWater.ShoreW, 0.0, 1.0)); }
+			// (And as far out from a lake as it holds the ranges' gullies.)
+			if (Depth > 1.0) { Depth = -P.Land->LakeHeldCut(Dir, HeightCm, -Depth); }
 			if (Depth > 1.0)
 			{
 				// (Read in the frames of the four cells about it, each lying along the way its water runs, the noise three

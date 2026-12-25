@@ -160,7 +160,11 @@ Two more reviewers, working apart, found more before it was merged. Fixed too:
 
 `Slonk.Terrain.Ledges`, `Slonk.Land.Lakes`, `Slonk.Land.LedgesByWater` and `Slonk.Cities.OnLedges` hold all of this but the time the cities take, and each was seen to fail with its fix taken out.
 
-Not done: an older fault, a straight wall of 30 to 60 m with a hole in it where two of the cube's faces meet right beside a lake (one place along all twelve edges of the game's world: how near a lake is, is measured in one face's own grid steps, and the two faces' differ there); fans of scree that spread out below a gully (the heaps follow the cliffs, and nothing gathers them into cones); and from half a kilometre to two, a cliff's lip has a tooth for each of the mesh's cells, plainest where snow meets rock.
+The review also found an older fault, fixed since: a straight wall of 30 to 60 m with a hole in it, where two of the cube's faces meet beside a lake. A lake holds back what is cut into the land near it, by how near its shore is, and each face counted that in steps of its own grid. The two grids meet at up to 60 degrees, so each side held another share. It goes by the ground's own distances now. On two Earth-like worlds 489 of 205,000 places along the edges stepped by over a metre on the land seen from afar, by up to 159 m; none does now. `Slonk.Land.FaceEdges` holds it, on two smaller worlds. A lake's hold also reaches a little further than it did, by about a twelfth on the mean, for a grid's step is shorter than its widest nearly everywhere. And two smaller kinds of gully, in a river valley's walls and in the hills, are held by it now as the ranges' are. The gullies cut dry ground to more than 5 m under a lake's level at 481 of 1.8 million places looked at by the shores, and at none now. That is the land seen from afar, or where it has no fine tiles, or on a small world, whose fine tiles are of another kind.
+
+![the wall beside a lake, before and now](../media/lake_wall_before_after.jpg)
+
+Not done: fans of scree that spread out below a gully (the heaps follow the cliffs, and nothing gathers them into cones); and from half a kilometre to two, a cliff's lip has a tooth for each of the mesh's cells, plainest where snow meets rock.
 
 ## Proposed stages
 
