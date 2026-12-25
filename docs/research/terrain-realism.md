@@ -160,7 +160,7 @@ Two more reviewers, working apart, found more before it was merged. Fixed too:
 
 `Slonk.Terrain.Ledges`, `Slonk.Land.Lakes`, `Slonk.Land.LedgesByWater` and `Slonk.Cities.OnLedges` hold all of this but the time the cities take, and each was seen to fail with its fix taken out.
 
-The review also found an older fault, fixed since: a straight wall of 30 to 60 m with a hole in it, where two of the cube's faces meet beside a lake. A lake holds back what is cut into the land near it, by how near its shore is, and each face counted that in steps of its own grid. The two grids meet at up to 60 degrees, so each side held another share. It goes by the ground's own distances now. On two Earth-like worlds 489 of 205,000 places along the edges stepped by over a metre on the land seen from afar, by up to 159 m; none does now (`Slonk.Land.FaceEdges`).
+The review also found an older fault, fixed since: a straight wall of 30 to 60 m with a hole in it, where two of the cube's faces meet beside a lake. A lake holds back what is cut into the land near it, by how near its shore is, and each face counted that in steps of its own grid. The two grids meet at up to 60 degrees, so each side held another share. It goes by the ground's own distances now. On two Earth-like worlds 489 of 205,000 places along the edges stepped by over a metre on the land seen from afar, by up to 159 m; none does now. `Slonk.Land.FaceEdges` holds it, on two smaller worlds. A lake's hold also reaches a little further than it did, by a fifth more ground on the mean, for a grid's step is shorter than its widest nearly everywhere: the land within some kilometres of a lake lies a little gentler by the water.
 
 ![the wall beside a lake, before and now](../media/lake_wall_before_after.jpg)
 

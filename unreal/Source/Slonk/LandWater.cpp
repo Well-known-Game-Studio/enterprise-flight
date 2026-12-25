@@ -1645,7 +1645,8 @@ namespace
 	 * steps of the face the direction is on, and those past its edge found by the nearest to where its own would be, a point three
 	 * steps off from one face was four from the next: their grids meet at up to 60 degrees. What a lake holds of a cut near it was
 	 * then another share either side of the edge, and the ground there a dead straight wall of 30 to 60 m.)
-	 * bWanted(Steps): whether one so far off is of any use yet; asked before it is looked up.
+	 * bWanted(Steps): whether one so far off is of any use yet; asked before it is looked up, for a tenth of a step nearer than it
+	 * may turn out to be, so what is visited is still to be compared.
 	 */
 	template <typename FWanted, typename FVisit>
 	void LandShoreWithin(const FLandModel& M, const FVector& Dir, double Steps, FWanted&& bWanted, FVisit&& Visit)
@@ -1794,7 +1795,7 @@ double FLandModel::LakeNearAt(const FVector& DirIn, double& OutLevelCm) const
 {
 	OutLevelCm = 0.0;
 	double Best = 0.0;
-	LandLakesNear(*this, DirIn, [&](double W) { return W <= Best; }, [&](double W, double Lv) { Best = W; OutLevelCm = Lv; });
+	LandLakesNear(*this, DirIn, [&](double W) { return W <= Best; }, [&](double W, double Lv) { if (W > Best) { Best = W; OutLevelCm = Lv; } });
 	return Best;
 }
 

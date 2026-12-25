@@ -1043,7 +1043,7 @@ bool FSlonkLandFaceEdgesTest::RunTest(const FString& Parameters)
 	// in steps of its own grid, so the lake held another share of the gullies' cut on either side: a dead straight wall, of 30 to
 	// 60 m in the game and up to 210 m on the land seen from afar.)
 	constexpr int32 N = 256, Per = 8000;
-	int32 Shores = 0;
+	int32 Shores = 0, AllBasins = 0;
 	for (int32 World = 0; World < 2; ++World)
 	{
 		FPlanetTerrainParams P;
@@ -1058,7 +1058,8 @@ bool FSlonkLandFaceEdgesTest::RunTest(const FString& Parameters)
 		const TSharedRef<FLandModel, ESPMode::ThreadSafe> M = SlonkLand::Build(P, N);
 		SlonkLand::Erode(*M, P, FErosionSettings::For(1024));
 		P.Land = M;
-		struct FAt { double Step = 0.0, Held = 0.0, Salt = 0.0; bool bDry = false, bShore = false; FVector Dir = FVector::ZeroVector; };
+		P.Detail = MakeShared<FLandDetailTiles, ESPMode::ThreadSafe>(P, 64, FLandDetailTiles::EKind::Shaped);
+		struct FAt { double Step = 0.0, Held = 0.0, Salt = 0.0, Short = 0.0; bool bDry = false, bShore = false, bBasin = false; FVector Dir = FVector::ZeroVector, Other = FVector::ZeroVector; };
 		TArray<FAt> At;
 		At.SetNum(12 * Per);
 		ParallelFor(At.Num(), [&](int32 i)
@@ -1077,32 +1078,52 @@ bool FSlonkLandFaceEdgesTest::RunTest(const FString& Parameters)
 			const FVector A = Side(Hair, 0.0), B = Side(0.0, Hair);
 			const FPlanetTerrainSample Sa = SlonkTerrain::SampleStructure(P, A, 200.0), Sb = SlonkTerrain::SampleStructure(P, B, 200.0);
 			FAt& X = At[i];
-			X.Dir = A;
+			X.Dir = A; X.Other = B;
 			X.bDry = !Sa.bWater || !Sb.bWater;
 			X.Step = FMath::Abs(Sa.HeightCm - Sb.HeightCm);
 			X.Held = FMath::Abs(M->LakeHeldCut(A, Sa.HeightCm, -1.0e4) - M->LakeHeldCut(B, Sa.HeightCm, -1.0e4));
 			double La = 0.0, Lb = 0.0;
-			X.Salt = FMath::Abs(M->ClosedBasinNearAt(A, Sa.HeightCm, La) - M->ClosedBasinNearAt(B, Sa.HeightCm, Lb));
+			const double Basin = M->ClosedBasinNearAt(A, Sa.HeightCm, La);
+			X.Salt = FMath::Abs(Basin - M->ClosedBasinNearAt(B, Sa.HeightCm, Lb));
+			X.bBasin = Basin > 0.0 && Basin < 1.0;
+			// (How near its water is, against the share of a cut at its level it holds, which is the same by another way.)
 			const double Near = M->LakeNearAt(A, La);
 			X.bShore = Near > 0.0 && Near < 1.0;
+			X.Short = X.bShore ? 1.0 + M->LakeHeldCut(A, La, -1.0e4) / 1.0e4 - Near : 0.0;
 		});
-		int32 Dry = 0, Steps = 0, By = 0, Held = 0, Salt = 0;
-		double Most = 0.0, MostHeld = 0.0, MostSalt = 0.0;
+		int32 Dry = 0, Steps = 0, By = 0, Held = 0, Salt = 0, Basins = 0;
+		double Most = 0.0, MostHeld = 0.0, MostSalt = 0.0, MostShort = 0.0;
 		FVector Where = FVector::ZeroVector;
 		for (const FAt& X : At)
 		{
 			Dry += X.bDry ? 1 : 0; By += X.bShore ? 1 : 0; Steps += X.Step > 10.0 ? 1 : 0; Held += X.Held > 10.0 ? 1 : 0; Salt += X.Salt > 0.01 ? 1 : 0;
 			if (X.Step > Most) { Most = X.Step; Where = X.Dir; }
-			MostHeld = FMath::Max(MostHeld, X.Held); MostSalt = FMath::Max(MostSalt, X.Salt);
+			MostHeld = FMath::Max(MostHeld, X.Held); MostSalt = FMath::Max(MostSalt, X.Salt); MostShort = FMath::Max(MostShort, X.Short); Basins += X.bBasin ? 1 : 0;
 		}
-		Shores += By;
-		AddInfo(FString::Printf(TEXT("world %d: %d places along the cube's edges, %d on land, %d beside a lake: a step over 10 cm at %d, %.2f m at the most (dir:%.8f,%.8f,%.8f); a cut of 100 m held unlike at %d (%.2f m); a closed basin's nearness unlike at %d (%.3f)"),
-			World, At.Num(), Dry, By, Steps, Most / 100.0, Where.X, Where.Y, Where.Z, Held, MostHeld / 100.0, Salt, MostSalt));
+		Shores += By; AllBasins += Basins;
+		// And the land as it is drawn, its fine tiles made, at some of those beside a lake.
+		TArray<int32> Beside;
+		for (int32 i = 0; i < At.Num(); ++i) { if (At[i].bShore && At[i].bDry) { Beside.Add(i); } }
+		const int32 Few = FMath::Min(Beside.Num(), 16);
+		TArray<double> Drawn;
+		Drawn.SetNumZeroed(Few);
+		ParallelFor(Few, [&](int32 k)
+		{
+			SlonkLand::FWaitForDetailTiles Wait;
+			const FAt& X = At[Beside[(int32)((int64)k * Beside.Num() / Few)]];
+			Drawn[k] = FMath::Abs(SlonkTerrain::SampleStructure(P, X.Dir, 200.0).HeightCm - SlonkTerrain::SampleStructure(P, X.Other, 200.0).HeightCm);
+		});
+		double MostDrawn = 0.0;
+		for (const double Z : Drawn) { MostDrawn = FMath::Max(MostDrawn, Z); }
+		AddInfo(FString::Printf(TEXT("world %d: %d places along the cube's edges, %d on land, %d beside a lake: a step over 10 cm at %d, %.2f m at the most (dir:%.8f,%.8f,%.8f); a cut of 100 m held unlike at %d (%.2f m); a closed basin's nearness, of %d beside one, unlike at %d (%.3f); with its fine tiles a step of %.2f m at the most at %d of them; a lake's nearness short by %.4f at the most"),
+			World, At.Num(), Dry, By, Steps, Most / 100.0, Where.X, Where.Y, Where.Z, Held, MostHeld / 100.0, Basins, Salt, MostSalt, MostDrawn / 100.0, Few, MostShort));
+		TestTrue(FString::Printf(TEXT("nor any in the land as it is drawn (world %d)"), World), Few >= 8 && MostDrawn <= 10.0);
+		TestTrue(FString::Printf(TEXT("a lake's water is as near as what it holds says (world %d)"), World), MostShort < 1.0e-6);
 		TestEqual(FString::Printf(TEXT("no step in the land where two of the cube's faces meet (world %d)"), World), Steps, 0);
 		TestEqual(FString::Printf(TEXT("a lake holds as much of a cut either side of there (world %d)"), World), Held, 0);
 		TestEqual(FString::Printf(TEXT("and a closed basin is as near (world %d)"), World), Salt, 0);
 	}
-	TestTrue(TEXT("lakes' shores there to look at"), Shores >= 200);
+	TestTrue(TEXT("lakes' shores there to look at, and closed basins'"), Shores >= 200 && AllBasins >= 50);
 	return true;
 }
 
