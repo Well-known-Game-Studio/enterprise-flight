@@ -612,6 +612,10 @@ struct SLONK_API FLandModel
 	/** A cut into the land there (CutCm, under 0), held by the lakes near (LakeNearAt's): toward taking the land (GroundCm) no
 	 *  further than half its height from a lake's level, over it or under, by how near that lake is; the strongest hold. */
 	double LakeHeldCut(const FVector& Dir, double GroundCm, double CutCm) const;
+	/** How far down what lies tens of metres off the hillside may take the ground there (FLandWater::LowerCm, as the rivers about it
+	 *  leave it: LowerCm), by the lakes near as well: half its height over each one's level, as near as LakeNearAt has it, and
+	 *  FLandWater::FreeCm past that; free again on ground well under the level, down the far side of what holds the lake. */
+	double LakeLowerCm(const FVector& Dir, double GroundCm, double LowerCm) const;
 	/** How salt a closed basin leaves the ground over its level (by its nearness, BasinNear): all of it to 4 m over, none
 	 *  past 12 m. */
 	static double BasinSaltOver(double OverCm) { return 1.0 - FMath::SmoothStep(400.0, 1200.0, OverCm); }

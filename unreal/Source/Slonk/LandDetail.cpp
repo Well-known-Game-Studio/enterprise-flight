@@ -70,6 +70,7 @@ void SlonkLand::ErodeDetail(const FLandDetailIn& In, TArray<float>& OutHeight)
 	TArray<float> Dist;
 	Links.SetNumUninitialized(NN);
 	Dist.SetNumUninitialized(NN * 8);
+	const SlonkTerrain::FFaceStep Ground(In.TanU, In.TanV);
 	{
 		TArray<uint8> Up;
 		Up.SetNumUninitialized(NN);
@@ -91,7 +92,8 @@ void SlonkLand::ErodeDetail(const FLandDetailIn& In, TArray<float>& OutHeight)
 					if (Up[Qj * S + Qi] != (bRising ? 1 : 0)) { continue; }
 				}
 				L |= (uint8)(1u << n);
-				Dist[k * 8 + n] = (float)FVector2D::Distance(Pk, SlonkLand::DetailNode(In.X0 + Ii, In.Y0 + Jj, In.Graph, In.Salt));
+				const FVector2D To = SlonkLand::DetailNode(In.X0 + Ii, In.Y0 + Jj, In.Graph, In.Salt) - Pk;
+				Dist[k * 8 + n] = (float)Ground.Length(To.X, To.Y);
 			}
 			Links[k] = L;
 		}
@@ -511,6 +513,7 @@ TSharedPtr<FLandDetailTiles::FTile, ESPMode::ThreadSafe> FLandDetailTiles::Make(
 	// to the base.)
 	In.Cut = 0.8; In.Creep = 0.1; In.ChannelArea = 1.0; In.AreaPower = 0.5;
 	In.Graph = 0.8; In.X0 = X0; In.Y0 = Y0; In.Salt = (uint32)Face + 1;
+	In.TanU = FMath::Tan((-1.0 + (X0 + 0.5 * S) * NodeU) * UE_DOUBLE_PI * 0.25); In.TanV = FMath::Tan((-1.0 + (Y0 + 0.5 * S) * NodeU) * UE_DOUBLE_PI * 0.25);
 	In.HoldArea = 1.0e6 / FMath::Square(CellCm / 100.0);
 	In.Steady = 10; In.SteadyCreep = 0; In.bOverBase = true;
 	TArray<float> Hout;

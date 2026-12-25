@@ -164,6 +164,10 @@ The review also found an older fault, fixed since: a straight wall of 30 to 60 m
 
 ![the wall beside a lake, before and now](../media/lake_wall_before_after.jpg)
 
+That fault had cousins, and they are gone too. The ground shaped by its water is worked out from cell to cell as if every step were as long as at a face's middle; by its edges a step is 0.67 to 1.15 of that. So the ranges stood too steep there: 3 to 4% of their hillsides over 45 degrees by a corner, for 0.1% at a face's middle, and now 0.2 to 0.3%. The ridges and the lakes' headlands there take other shapes than they had. Where three faces meet, a lake's shore or a drained lake's bed read otherwise from each. And a ledge could lie 20 m under a lake some way in from its shore, for the ledges were held off it only some tens of metres out; they are held as far as the gullies now. One piece of code says how long a step is anywhere on a face (`SlonkTerrain::FFaceStep`), and `Slonk.Land.FaceStep` holds it. Three things stay as they are. The model's own cells are smaller by the edges, so its valleys lie closer there and its hillsides are a tenth to a fifth steeper on the mean. The land's smoothings and its creep still go by cells, and so does how much land each is taken to drain, which makes no edge one could see. And the wear that finds the rivers' ways counts in steps: to change that would make every saved world's rivers again, for nothing one could see.
+
+![mountains by a corner of the cube, before and now](../media/face_corner_before_after.jpg)
+
 Not done: fans of scree that spread out below a gully (the heaps follow the cliffs, and nothing gathers them into cones); and from half a kilometre to two, a cliff's lip has a tooth for each of the mesh's cells, plainest where snow meets rock.
 
 ## Proposed stages

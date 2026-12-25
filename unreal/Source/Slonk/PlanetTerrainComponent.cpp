@@ -3199,11 +3199,8 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 				const double i = (double)a * Lm, j = (double)b * Lm;
 				const double Hu = (StructureAt(i + SubStep, j) - StructureAt(i - SubStep, j)) / (2.0 * SubStep * LevelCellCm);
 				const double Hv = (StructureAt(i, j + SubStep) - StructureAt(i, j - SubStep)) / (2.0 * SubStep * LevelCellCm);
-				// (With D = (1, S, T) / L: a cell is LevelCellCm long times (1 + S^2) B / L^2 along the rows and (1 + T^2) A / L^2
-				// along the columns, A^2 = 1 + S^2, B^2 = 1 + T^2, and the cosine between them -S T / (A B).)
-				const double S = Su[a - LLo], T = Tv[b - LLo], A2 = 1.0 + S * S, B = FMath::Sqrt(1.0 + T * T), L2 = A2 + T * T;
-				GxL[k] = Hu * L2 / (A2 * B);
-				GyL[k] = (Hv + Hu * S * T / A2) * FMath::Sqrt(L2) / B;
+				// (By the ground, not by the face's grid.)
+				SlonkTerrain::FFaceStep(Su[a - LLo], Tv[b - LLo]).Slope(Hu, Hv, GxL[k], GyL[k]);
 				LTaken[k] = 1;
 			}
 			Gx = GxL[k]; Gy = GyL[k];

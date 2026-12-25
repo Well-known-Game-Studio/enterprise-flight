@@ -1127,6 +1127,157 @@ bool FSlonkLandFaceEdgesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkLandFaceStepTest, "Slonk.Land.FaceStep", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FSlonkLandFaceStepTest::RunTest(const FString& Parameters)
+{
+	// A step on a face's grid as the ground has it (SlonkTerrain::FFaceStep), against the ground itself; the hillsides of the land
+	// shaped by its water as steep by a face's edges and its corners as at its middle (counted in steps, which are shorter there, a
+	// ninth of them stood over 40 degrees by a corner for a hundredth at the middle); and a lake's bed at a cube's corner, where
+	// three faces meet, the same from each.
+	double Off = 0.0, OffSlope = 0.0, OffReach = 0.0;
+	FRandomStream R(11);
+	for (int32 i = 0; i < 20000; ++i)
+	{
+		const double U = R.FRandRange(-1.f, 1.f), V = R.FRandRange(-1.f, 1.f), Du = R.FRandRange(-1.f, 1.f), Dv = R.FRandRange(-1.f, 1.f), Hair = 1.0e-5;
+		const int32 F = i % 6;
+		const SlonkTerrain::FFaceStep At(FMath::Tan(U * UE_DOUBLE_PI * 0.25), FMath::Tan(V * UE_DOUBLE_PI * 0.25));
+		const auto Dir = [&](double A, double B) { return SlonkTerrain::CubeDir(F, U + A * Hair, V + B * Hair); };
+		const double Unit = Hair * UE_DOUBLE_PI * 0.25;
+		Off = FMath::Max(Off, FMath::Abs(FVector::Dist(Dir(-0.5 * Du, -0.5 * Dv), Dir(0.5 * Du, 0.5 * Dv)) / Unit - At.Length(Du, Dv)));
+		// (A plane rising a third a step of the ground's, some way.)
+		const FVector Way = FVector(R.GetUnitVector());
+		const FVector D = Dir(0.0, 0.0), Up = (Way - D * FVector::DotProduct(Way, D)).GetSafeNormal();
+		double X = 0.0, Y = 0.0;
+		At.Slope(FVector::DotProduct(Dir(0.5, 0.0) - Dir(-0.5, 0.0), Up) / Unit / 3.0, FVector::DotProduct(Dir(0.0, 0.5) - Dir(0.0, -0.5), Up) / Unit / 3.0, X, Y);
+		OffSlope = FMath::Max(OffSlope, FMath::Abs(FMath::Sqrt(X * X + Y * Y) - 1.0 / 3.0));
+		// (Nothing within a distance lies further along U than its reach.)
+		OffReach = FMath::Max(OffReach, FMath::Abs(Du) - At.ReachU(At.Length(Du, Dv)));
+		OffReach = FMath::Max(OffReach, FMath::Abs(Dv) - At.ReachV(At.Length(Du, Dv)));
+	}
+	TestTrue(FString::Printf(TEXT("a step's length is the ground's (off by %.2e at the most)"), Off), Off < 1.0e-6);
+	TestTrue(FString::Printf(TEXT("a slope by steps is the ground's (off by %.2e at the most)"), OffSlope), OffSlope < 1.0e-6);
+	TestTrue(FString::Printf(TEXT("nothing lies past its reach (%.2e at the most)"), OffReach), OffReach < 1.0e-9);
+
+	FPlanetTerrainParams P;
+	P.Seed = FVector(14.1, 3.63, 8.01);
+	P.RadiusCm = 6.371e8 / 4.0;
+	P.ReliefCm = SlonkTerrain::ReliefForRadius(0.0016, P.RadiusCm);
+	P.OceanDepthCm = SlonkTerrain::ReliefForRadius(0.0008, P.RadiusCm);
+	P.CanyonDepthCm = SlonkTerrain::ScaleWithWorld(1.6e5, P.RadiusCm); P.CanyonWidthCm = SlonkTerrain::ScaleWithWorld(1.6e6, P.RadiusCm);
+	P.Mountains = 0.6f; P.Canyons = 0.5f; P.Strata = 0.6f; P.Moisture = 0.55f; P.SnowlineCm = 5.0e5; P.Craters = 0.05f;
+	P.Crust = (uint8)ECrust::Continental; P.Solvent = (uint8)ESolvent::Water;
+	P.WindCells = 3; P.WindSense = 1.f; P.bRainWinds = true;
+	constexpr int32 N = 256;
+	const TSharedRef<FLandModel, ESPMode::ThreadSafe> M = SlonkLand::Build(P, N);
+	SlonkLand::Erode(*M, P, FErosionSettings::For(1024));
+	// ---- a bed's cell by each of the cube's corners, on one of the three faces, read a hair to either side of each edge that runs out from it ----
+	{
+		FLandModel Beds = *M;
+		Beds.BedBits.SetNumZeroed((Beds.Delta.Num() + 63) / 64);
+		TArray<int32> Cells;
+		for (int32 q = 0; q < 8; ++q) { Cells.AddUnique(Beds.CellAt(FVector((q & 1 ? 1.0 : -1.0) * 1.0001, q & 2 ? 1.0 : -1.0, q & 4 ? 1.0 : -1.0).GetSafeNormal())); }
+		Cells.Sort();
+		Beds.BedLevels.Reset();
+		for (const int32 C : Cells) { Beds.BedBits[C >> 6] |= 1ull << (C & 63); Beds.BedLevels.Add(1.0e5f); }
+		Beds.UpdateBeds();
+		double Most = 0.0;
+		int32 In = 0;
+		for (int32 q = 0; q < 8; ++q)
+		{
+			for (int32 a = 0; a < 3; ++a)
+			{
+				const int32 b = (a + 1) % 3, c = (a + 2) % 3;
+				for (int32 i = 1; i <= 40; ++i)
+				{
+					// (Along axis a, down from the corner by up to a cell and a half.)
+					FVector X, Y;
+					X[a] = Y[a] = (q & (1 << a) ? 1.0 : -1.0) * FMath::Tan((1.0 - 3.0 * i / 40.0 / N) * UE_DOUBLE_PI * 0.25);
+					X[b] = Y[b] = q & (1 << b) ? 1.0 : -1.0; X[c] = Y[c] = q & (1 << c) ? 1.0 : -1.0;
+					X[b] *= 1.0 + 1.0e-10; Y[c] *= 1.0 + 1.0e-10;
+					double Lx = 0.0, Ly = 0.0;
+					const double Wx = Beds.BedAt(X.GetSafeNormal(), Lx), Wy = Beds.BedAt(Y.GetSafeNormal(), Ly);
+					Most = FMath::Max(Most, FMath::Abs(Wx - Wy)); In += Wx > 0.0 && Wx < 1.0 ? 1 : 0;
+				}
+			}
+		}
+		AddInfo(FString::Printf(TEXT("beds by the cube's corners (%d cells): %d places partly on one, unlike either side of an edge by %.4f at the most"), Cells.Num(), In, Most));
+		TestTrue(TEXT("a lake's bed at a cube's corner is the same from every face"), Cells.Num() == 8 && In >= 100 && Most < 1.0e-6);
+		// (And a lake's shore, whose points lie ShoreSub to a cell's edge: those cells' all under water.)
+		FLandModel Shores = *M;
+		Shores.ShoreBits = Beds.BedBits;
+		Shores.ShoreBits2.Reset(); Shores.ShoreMasks2.Reset(); Shores.ShoreLevels2.Reset(); Shores.ShoreKinds2.Reset(); Shores.ShoreRank2.Reset();
+		Shores.ShoreMasks.Init(~0ull, Cells.Num()); Shores.ShoreLevels.Init(1.0e5f, Cells.Num()); Shores.ShoreKinds.Init(0, Cells.Num());
+		Shores.ShoreRank.SetNumUninitialized(Shores.ShoreBits.Num());
+		int32 Count = 0;
+		for (int32 Wd = 0; Wd < Shores.ShoreBits.Num(); ++Wd) { Shores.ShoreRank[Wd] = Count; Count += FMath::CountBits64(Shores.ShoreBits[Wd]); }
+		Most = 0.0; In = 0;
+		for (int32 q = 0; q < 8; ++q)
+		{
+			for (int32 a = 0; a < 3; ++a)
+			{
+				const int32 b = (a + 1) % 3, c = (a + 2) % 3;
+				for (int32 i = 1; i <= 40; ++i)
+				{
+					FVector X, Y;
+					X[a] = Y[a] = (q & (1 << a) ? 1.0 : -1.0) * FMath::Tan((1.0 - 3.0 * i / 40.0 / (N * FLandModel::ShoreSub)) * UE_DOUBLE_PI * 0.25);
+					X[b] = Y[b] = q & (1 << b) ? 1.0 : -1.0; X[c] = Y[c] = q & (1 << c) ? 1.0 : -1.0;
+					X[b] *= 1.0 + 1.0e-10; Y[c] *= 1.0 + 1.0e-10;
+					const double Wx = Shores.LakeMaskAt(X.GetSafeNormal()), Wy = Shores.LakeMaskAt(Y.GetSafeNormal());
+					Most = FMath::Max(Most, FMath::Abs(Wx - Wy)); In += Wx > 0.0 && Wx < 1.0 ? 1 : 0;
+				}
+			}
+		}
+		AddInfo(FString::Printf(TEXT("shores by the cube's corners: %d places partly on one, unlike either side of an edge by %.4f at the most"), In, Most));
+		TestTrue(TEXT("and a lake's shore there"), Count == 8 && In >= 100 && Most < 1.0e-6);
+	}
+	// ---- the hillsides ----
+	P.Land = M;
+	P.Detail = MakeShared<FLandDetailTiles, ESPMode::ThreadSafe>(P, 64, FLandDetailTiles::EKind::Shaped);
+	double High[3] = { 0.0 }, Steep[3] = { 0.0 };
+	for (int32 g = 0; g < 3; ++g)
+	{
+		// (0 by the middle of a face, 1 by the middle of an edge, 2 by a corner: places in the ranges, and some about each.)
+		TArray<FVector> At;
+		for (int32 t = 0; t < 400000 && At.Num() < 64; ++t)
+		{
+			double U = g == 0 ? R.FRandRange(0.f, 0.3f) : R.FRandRange(0.8f, 0.98f), V = g == 2 ? R.FRandRange(0.8f, 0.98f) : R.FRandRange(0.f, 0.3f);
+			if (R.FRand() < 0.5f) { Swap(U, V); }
+			const FVector D = SlonkTerrain::CubeDir(R.RandRange(0, 5), R.FRand() < 0.5f ? -U : U, R.FRand() < 0.5f ? -V : V);
+			SlonkLand::FNoDetailTiles NoTiles;
+			const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(P, D, 2.0e4);
+			if (!S.bWater && S.Mountain > 0.3f) { At.Add(D); }
+		}
+		TArray<double> Slopes;
+		FCriticalSection Lock;
+		ParallelFor(At.Num(), [&](int32 i)
+		{
+			SlonkLand::FWaitForDetailTiles Wait;
+			FRandomStream Q(i * 31 + 5);
+			TArray<double> Mine;
+			const FVector E = FVector::CrossProduct(FMath::Abs(At[i].Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector, At[i]).GetSafeNormal(), Nn = FVector::CrossProduct(At[i], E);
+			for (int32 k = 0; k < 250; ++k)
+			{
+				const FVector X = (At[i] + (E * Q.FRandRange(-3.0e5f, 3.0e5f) + Nn * Q.FRandRange(-3.0e5f, 3.0e5f)) / P.RadiusCm).GetSafeNormal();
+				const auto H = [&](const FVector& Way) { return SlonkTerrain::SampleStructureHeightCm(P, (X + Way * (2500.0 / P.RadiusCm)).GetSafeNormal(), 200.0); };
+				const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(P, X, 200.0);
+				if (S.bWater || S.Held > 0.f) { continue; }
+				Mine.Add(FMath::Sqrt(FMath::Square(H(E) - H(-E)) + FMath::Square(H(Nn) - H(-Nn))) / 5000.0);
+			}
+			FScopeLock Hold(&Lock);
+			Slopes.Append(Mine);
+		});
+		Slopes.Sort();
+		if (Slopes.Num() < 5000) { AddError(TEXT("too few hillsides to look at")); return false; }
+		High[g] = Slopes[(int32)(0.99 * Slopes.Num())];
+		int32 Over = 0;
+		for (const double X : Slopes) { Over += X > 1.0 ? 1 : 0; }
+		Steep[g] = 100.0 * Over / Slopes.Num();
+	}
+	AddInfo(FString::Printf(TEXT("hillsides in the ranges, at a face's middle, by an edge's and by a corner: one in a hundred steeper than %.3f, %.3f and %.3f; over 45 degrees %.2f%%, %.2f%% and %.2f%%"), High[0], High[1], High[2], Steep[0], Steep[1], Steep[2]));
+	TestTrue(TEXT("hillsides stand as steep by an edge and a corner as at a face's middle"), FMath::Max(High[1], High[2]) < 1.12 * High[0] && FMath::Max(Steep[1], Steep[2]) < 0.8);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkLandLakesTest, "Slonk.Land.Lakes", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FSlonkLandLakesTest::RunTest(const FString& Parameters)
 {
@@ -1312,9 +1463,9 @@ bool FSlonkLandLakesTest::RunTest(const FString& Parameters)
 					const double Moved = B.HeightCm - Bn.HeightCm;
 					++T.Dry; T.Ledged += FMath::Abs(Moved) > 100.0 ? 1 : 0;
 					if (B.ShoreCm > 0.0 && B.ShoreW > 0.5f && Bn.HeightCm >= B.ShoreCm && B.HeightCm < B.ShoreCm - 20.0) { ++T.Low; T.Deepest = FMath::Max(T.Deepest, B.ShoreCm - B.HeightCm); }
-					// (And within 200 m of the shore by the lake's own level, whatever the sample says of the water beside it.)
+					// (And all the way out by the lake's own level, whatever the sample says of the water beside it.)
 					const double Own = ShoreLevels[Shore];
-					if (Cm <= 2.0e4 && Bn.HeightCm >= Own && B.HeightCm < Own - 30.0) { ++T.LowOwn; T.Deepest = FMath::Max(T.Deepest, Own - B.HeightCm); }
+					if (Bn.HeightCm >= Own && B.HeightCm < Own - 30.0) { ++T.LowOwn; T.Deepest = FMath::Max(T.Deepest, Own - B.HeightCm); }
 					// (Halved down between two places that moved unlike each other: a cliff's difference comes down with it.)
 					if (bBefore && FMath::Abs(Moved - Before) > 400.0)
 					{
@@ -1338,7 +1489,7 @@ bool FSlonkLandLakesTest::RunTest(const FString& Parameters)
 			AddInfo(FString::Printf(TEXT("%d places on dry ground within 400 m of a shore, %d of them moved over a metre by the ledges: %d put under the water beside them and %d under the lake's own level (%.1f m at the most), %d jumps (%.1f m at the most)"), Sum.Dry, Sum.Ledged, Sum.Low, Sum.LowOwn, Sum.Deepest / 100.0, Sum.Jumps, Sum.Jump / 100.0));
 			TestTrue(TEXT("ledges by the shores to look at"), Sum.Ledged >= 200);
 			TestEqual(TEXT("no dry ground put under the water beside it by them"), Sum.Low, 0);
-			TestEqual(TEXT("nor under the lake's own level within 200 m of its shore"), Sum.LowOwn, 0);
+			TestEqual(TEXT("nor under the lake's own level within 400 m of its shore"), Sum.LowOwn, 0);
 			TestEqual(TEXT("nor any jump where they are held off it"), Sum.Jumps, 0);
 		}
 	}

@@ -497,4 +497,29 @@ namespace SlonkTerrain
 	SLONK_API FVector CubeDir(int32 Face, double U, double V);
 	/** The inverse of CubeDir: which face a direction falls on and its (U, V) there; false if the round trip fails. */
 	SLONK_API bool FaceUV(const FVector& Dir, int32& OutFace, double& OutU, double& OutV);
+	/**
+	 * What a small step on a face's grid is across the ground, at a place on it by its tangents S and T there (CubeDir's: tan of an
+	 * eighth of a turn times U, and V), in steps at the face's middle. The grid is even in angle, not on the ground: by the middle of
+	 * an edge a step along it is 0.71 of one across it, at a corner both are 0.94 and lie 60 degrees apart, so of two squares' corners
+	 * as far apart in steps, one is 0.67 as far as at the middle and the other 1.15. A distance or a slope counted in steps is another
+	 * on either side of an edge, and in one part of a face and another: ask it here. (With D = (1, S, T) / L: a step is (1 + S^2) B /
+	 * L^2 along U and (1 + T^2) A / L^2 along V, A^2 = 1 + S^2, B^2 = 1 + T^2, the cosine between them -S T / (A B).)
+	 */
+	struct FFaceStep
+	{
+		double S, T, A2, B2, L2;
+		FFaceStep(double InS, double InT) : S(InS), T(InT), A2(1.0 + InS * InS), B2(1.0 + InT * InT), L2(A2 + InT * InT) {}
+		/** How far so many steps along U and along V are. */
+		double Length(double Du, double Dv) const { return FMath::Sqrt(FMath::Max(A2 * B2 * (A2 * Du * Du + B2 * Dv * Dv - 2.0 * S * T * Du * Dv), 0.0)) / L2; }
+		/** The furthest, in steps along U (or V), that anything within a distance lies. */
+		double ReachU(double Far) const { return Far * FMath::Sqrt(L2 / A2); }
+		double ReachV(double Far) const { return Far * FMath::Sqrt(L2 / B2); }
+		/** The slope of what rises by Hu a step along U and Hv along V: its two parts, square to one another. */
+		void Slope(double Hu, double Hv, double& OutX, double& OutY) const
+		{
+			const double B = FMath::Sqrt(B2);
+			OutX = Hu * L2 / (A2 * B);
+			OutY = (Hv + Hu * S * T / A2) * FMath::Sqrt(L2) / B;
+		}
+	};
 }

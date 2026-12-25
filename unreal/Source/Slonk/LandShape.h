@@ -118,6 +118,21 @@ private:
 	TSharedPtr<const FGround, ESPMode::ThreadSafe> MakeGround(int32 Face, int32 Owner, const FLattice& L) const;
 
 	FVector DirAt(int32 Face, double X, double Y) const { return SlonkTerrain::CubeDir(Face, -1.0 + (X + 0.5) * NodeU, -1.0 + (Y + 0.5) * NodeU); }
+	/** A cell of a face's grid's tangent along either of its ways, for how long a step is there (SlonkTerrain::FFaceStep). */
+	double TanAt(double X) const { return FMath::Tan(((X + 0.5) * NodeU - 1.0) * UE_DOUBLE_PI * 0.25); }
+	/** How far each point of a rectangle of a face's grid lies from the next, cm by the ground, the four ways ShapeWay counts: one
+	 *  set for each sixteen points a side, laid from the face's own corner so it is the same from any rectangle, and few enough
+	 *  to stay at hand (each point's own, on the 400 m grid's wide lattices, made a tile take a ninth longer). They differ from one
+	 *  to the next by some thousandths, by two hundredths at the most on a small world's coarsest grid. */
+	struct FFar
+	{
+		int32 X0 = 0, Y0 = 0, Nx = 0;
+		TArray<float> Cm;
+		/** Point (I, J) of the rectangle's four. */
+		const float* At(int32 I, int32 J) const { return &Cm[4 * ((((Y0 + J) >> 4) - (Y0 >> 4)) * Nx + ((X0 + I) >> 4) - (X0 >> 4))]; }
+	};
+	/** W by H points from (X0, Y0), each so many cells from the next. */
+	FFar FarOver(int32 X0, int32 Y0, int32 W, int32 H, int32 Every) const;
 	/** Where a direction lies on a face's grid (its cells' middles at whole numbers); false behind the face. */
 	bool GridOf(int32 Face, const FVector& Dir, double& OutX, double& OutY) const;
 	/** Each cell of the model's within Margin (cm) of a rectangle of a face's cells. */

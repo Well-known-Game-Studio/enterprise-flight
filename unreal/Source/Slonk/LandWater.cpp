@@ -1540,6 +1540,21 @@ bool FLandModel::RiverHeld(int32 C) const
 	return RiverRecord(C, Record) && ((Record >> 56) & 0xFF) != 0;
 }
 
+namespace
+{
+	/** Whether a grid's point (N to a face's edge) lies past the face's corner on both ways, where three faces meet and there is
+	 *  none: another stands in for it from each face (FLandModel::CellOff), so what is read by it steps there. */
+	FORCEINLINE bool LandPastCorner(int32 I, int32 J, int32 N) { return (I < 0 || I >= N) && (J < 0 || J >= N); }
+	/** One of the four points about a place's weight (A, B: which; X0, Y0: the first; Tx, Ty: how far on from it), with a third of what
+	 *  one past the face's corner would have had: the same from any of the three faces (as DrainageAbout weighs them). */
+	FORCEINLINE double LandCornerWeight(int32 A, int32 B, int32 X0, int32 Y0, double Tx, double Ty, int32 N)
+	{
+		double Wt = (A ? Tx : 1.0 - Tx) * (B ? Ty : 1.0 - Ty);
+		if ((X0 < 0 || X0 + 1 >= N) && (Y0 < 0 || Y0 + 1 >= N)) { Wt += (X0 < 0 ? 1.0 - Tx : Tx) * (Y0 < 0 ? 1.0 - Ty : Ty) / 3.0; }
+		return Wt;
+	}
+}
+
 double FLandModel::LakeMaskAt(const FVector& DirIn, double* OutLevelCm, double* OutSeaShare, double* OutPanShare, double* OutSaltLakeShare) const
 {
 	double Mask = 0.0, Level = 0.0, Best = -1.0, Sea = 0.0, Pan = 0.0, SaltLake = 0.0;
@@ -1555,8 +1570,9 @@ double FLandModel::LakeMaskAt(const FVector& DirIn, double* OutLevelCm, double* 
 		{
 			for (int32 a = 0; a < 2; ++a)
 			{
+				if (LandPastCorner(X0 + a, Y0 + b, N)) { continue; }
 				const int32 C = CellOff(F, X0 + a, Y0 + b);
-				const double Wt = (a ? Tx : 1.0 - Tx) * (b ? Ty : 1.0 - Ty);
+				const double Wt = LandCornerWeight(a, b, X0, Y0, Tx, Ty, N);
 				// (The sea's cells: none drain on, at the sea's level.)
 				Sea += Down[C] == 255 && Surface[C] <= 0.f ? Wt : 0.0;
 				if (bShores || !(WaterNear[C] & LandLakeBit)) { continue; }
@@ -1578,12 +1594,13 @@ double FLandModel::LakeMaskAt(const FVector& DirIn, double* OutLevelCm, double* 
 			{
 				for (int32 a = 0; a < 2; ++a)
 				{
+					if (LandPastCorner(Xs0 + a, Ys0 + b, N * S)) { continue; }
 					int32 C = -1, Si = 0, Sj = 0;
 					ShorePoint(F, Xs0 + a, Ys0 + b, C, Si, Sj);
 					float Lv = 0.f;
 					uint8 Kind = 0;
 					if (!ShoreWet(C, Sj * S + Si, &Lv, &Kind)) { continue; }
-					const double Wt = (a ? Txs : 1.0 - Txs) * (b ? Tys : 1.0 - Tys);
+					const double Wt = LandCornerWeight(a, b, Xs0, Ys0, Txs, Tys, N * S);
 					Mask += Wt;
 					Pan += Kind == 2 ? Wt : 0.0; SaltLake += Kind == 1 ? Wt : 0.0;
 					if (Wt > Best) { Best = Wt; Level = Lv; }
@@ -1622,11 +1639,12 @@ double FLandModel::BedAt(const FVector& DirIn, double& OutLevelCm) const
 	{
 		for (int32 a = 0; a < 2; ++a)
 		{
+			if (LandPastCorner(X0 + a, Y0 + b, N)) { continue; }
 			const int32 C = CellOff(F, X0 + a, Y0 + b);
 			if (C < 0) { continue; }
 			const uint64 Word = BedBits[C >> 6], Bit = 1ull << (C & 63);
 			if (!(Word & Bit)) { continue; }
-			const double Wt = (a ? Tx : 1.0 - Tx) * (b ? Ty : 1.0 - Ty);
+			const double Wt = LandCornerWeight(a, b, X0, Y0, Tx, Ty, N);
 			W += Wt;
 			Level += Wt * BedLevels[BedRank[C >> 6] + FMath::CountBits64(Word & (Bit - 1))];
 		}
@@ -1672,20 +1690,16 @@ namespace
 			if (Z <= 0.0 || FMath::Abs(A) > Past * Z || FMath::Abs(B) > Past * Z) { continue; }
 			const double Ta = A / Z, Tb = B / Z;
 			const double X = (FMath::Atan(Ta) / UE_DOUBLE_HALF_PI + 0.5) * NS - 0.5, Y = (FMath::Atan(Tb) / UE_DOUBLE_HALF_PI + 0.5) * NS - 0.5;
-			// The ground across a step each way there: how long, and how far off square (as the chunks' slopes are read).
-			const double A2 = 1.0 + Ta * Ta, B2 = 1.0 + Tb * Tb, L2 = A2 + Tb * Tb;
-			const double Gaa = A2 * A2 * B2 / (L2 * L2), Gbb = B2 * B2 * A2 / (L2 * L2), Gab = -Ta * Tb * A2 * B2 / (L2 * L2);
-			const double Det = Gaa * Gbb - Gab * Gab;
-			// (A little further by that than asked, for it is taken where the direction is; then each by where it lies.)
-			const double Reach = Steps + 0.1, Ra = Reach * FMath::Sqrt(Gbb / Det), Rb = Reach * FMath::Sqrt(Gaa / Det);
+			// (A little further by a step's length there than asked, for it is taken where the direction is; then each by where it lies.)
+			const SlonkTerrain::FFaceStep At1(Ta, Tb);
+			const double Reach = Steps + 0.1, Ra = At1.ReachU(Reach), Rb = At1.ReachV(Reach);
 			const int32 I0 = FMath::Max(FMath::CeilToInt32(X - Ra), 0), I1 = FMath::Min(FMath::FloorToInt32(X + Ra), NS - 1);
 			const int32 J0 = FMath::Max(FMath::CeilToInt32(Y - Rb), 0), J1 = FMath::Min(FMath::FloorToInt32(Y + Rb), NS - 1);
 			for (int32 J = J0; J <= J1; ++J)
 			{
 				for (int32 I = I0; I <= I1; ++I)
 				{
-					const double Da = I - X, Db = J - Y;
-					const double Near = FMath::Sqrt(FMath::Max(Gaa * Da * Da + 2.0 * Gab * Da * Db + Gbb * Db * Db, 0.0));
+					const double Near = At1.Length(I - X, J - Y);
 					if (Near > Reach || !bWanted(FMath::Max(Near - 0.1, 0.0))) { continue; }
 					const int32 C = M.Index(F, I / S, J / S), Pt = (J % S) * S + I % S;
 					if (!M.ShoreWet(C, Pt)) { continue; }
@@ -1808,6 +1822,16 @@ double FLandModel::LakeHeldCut(const FVector& DirIn, double GroundCm, double Cut
 	double Pull = 0.0;
 	LandLakesNear(*this, DirIn, [&](double W) { return -W * CutCm <= Pull; }, [&](double W, double Lv) { Pull = FMath::Max(Pull, W * (FMath::Max(CutCm, -0.5 * FMath::Abs(GroundCm - Lv)) - CutCm)); });
 	return CutCm + Pull;
+}
+
+double FLandModel::LakeLowerCm(const FVector& DirIn, double GroundCm, double LowerCm) const
+{
+	LandLakesNear(*this, DirIn, [&](double W) { return (1.0 - W) * FLandWater::FreeCm >= LowerCm; }, [&](double W, double Lv)
+	{
+		const double Over = GroundCm - Lv;
+		LowerCm = FMath::Min(LowerCm, 0.5 * FMath::Max3(Over, -Over - FLandWater::BelowCm, 0.0) + (1.0 - W) * FLandWater::FreeCm);
+	});
+	return LowerCm;
 }
 
 int32 FLandModel::DrainageAbout(const FVector& DirIn, FVector OutMid[4], FVector OutWay[4], double OutWeight[4]) const
