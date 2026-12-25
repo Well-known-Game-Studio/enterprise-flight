@@ -1688,6 +1688,9 @@ namespace SlonkTerrain
 		Out.Wall = (float)(FMath::Clamp(Wall, 0.0, 1.0) * (1.0 - Laid));
 		Out.CutCm = (float)(Cut * P.ReliefCm);
 		Out.Crater = (float)FMath::Clamp(CraterShade, 0.0, 1.0);
+		// (Where its rock may stand in ledges, they are held by the lakes near too: the level beside a lake's water (ShoreCm) gives out
+		// some tens of metres past it, and past that a ledge lay 20 m under the lake.)
+		if (Out.Rock > 0.2f && P.Strata > 0.2f && !Out.bWater && P.Land.IsValid() && P.Land->HasWater() && !P.bAirless) { Out.LowerCm = (float)P.Land->LakeLowerCm(Dir, HeightCm, Out.LowerCm); }
 		Out.Linea = (float)FMath::Clamp(Linea * P.Lineae, 0.0, 1.0);
 		// Badlands where the soft beds are bared and too dry for anything to hold them, in patches; the refinement
 		// cuts them into gullies. Rain makes them, so a world without air has none.
