@@ -4,6 +4,7 @@
 #include <atomic>
 #include "../PlanetBody.h"
 #include "../PlanetTerrain.h"
+#include "../PlanetTerrainComponent.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -84,6 +85,9 @@ bool FSlonkTerrainWearTest::RunTest(const FString& Parameters)
 				if (P.bRained) { AddError(FString::Printf(TEXT("%s, seed %d: worn by rain"), Kind, Seed)); }
 				if (!bMay && P.IceCapStart < 1.5f) { AddError(FString::Printf(TEXT("%s, seed %d: ice at its poles"), Kind, Seed)); }
 				if ((K == TEXT("venus") || K == TEXT("lava world") || K.EndsWith(TEXT("moon"))) && P.Canyons > 0.f) { AddError(FString::Printf(TEXT("%s, seed %d: a river's canyons"), Kind, Seed)); }
+				const double Beds = SlonkTerrain::BedsOf(P);
+				if (K.EndsWith(TEXT("moon")) ? Beds > 0.001 : K == TEXT("mars") ? Beds < 1.0 : Beds > 0.3) { AddError(FString::Printf(TEXT("%s, seed %d: its rock in beds by %.2f"), Kind, Seed, Beds)); }
+				if (P.bAirless ? SlonkTerrain::DeepestCm(P) <= 0.0 : APlanetBody::SolidRadiusCm(P) != P.RadiusCm) { AddError(FString::Printf(TEXT("%s, seed %d: solid from %.1f km under its radius"), Kind, Seed, (P.RadiusCm - APlanetBody::SolidRadiusCm(P)) / 1.0e5)); }
 				if (P.bAirless && P.OceanDepthCm != P.ReliefCm) { AddError(FString::Printf(TEXT("%s, seed %d: its ground under 0 by another scale"), Kind, Seed)); }
 				Capped += bMay && P.IceCapStart < 1.5f ? 1 : 0;
 			}
@@ -91,7 +95,8 @@ bool FSlonkTerrainWearTest::RunTest(const FString& Parameters)
 			if (!Hazy.bRained || Hazy.IceCapStart < 1.5f) { AddError(FString::Printf(TEXT("hazy moon, seed %d: rained on %d, ice from %.2f"), Seed, Hazy.bRained ? 1 : 0, Hazy.IceCapStart)); }
 			for (const EPlanetArchetype Kind : { EPlanetArchetype::Terrestrial, EPlanetArchetype::Ocean, EPlanetArchetype::Desert, EPlanetArchetype::Ice })
 			{
-				if (!APlanetBody::ParamsForCheck(Kind, 6000.0, Seed).bRained) { AddError(FString::Printf(TEXT("a world of kind %d with rain, seed %d: worn as if none fell"), (int32)Kind, Seed)); }
+				const FPlanetTerrainParams P = APlanetBody::ParamsForCheck(Kind, 6000.0, Seed);
+				if (!P.bRained || SlonkTerrain::BedsOf(P) != 1.0 || APlanetBody::SolidRadiusCm(P) != P.RadiusCm) { AddError(FString::Printf(TEXT("a world of kind %d with rain, seed %d: worn as if none fell"), (int32)Kind, Seed)); }
 			}
 		}
 		TestTrue(TEXT("Mars and some icy moons have ice at their poles"), Capped > 24);
@@ -214,7 +219,28 @@ bool FSlonkTerrainWearTest::RunTest(const FString& Parameters)
 		const double Stands = SlonkTerrain::SurfaceHeightCm(P, Fib(Low, Num));
 		AddInfo(FString::Printf(TEXT("a rocky moon of %.0f km: %.1f%% of its ground under 0, the lowest %.1f km (one stands at %.1f km there), its horizon lowered by %.1f km"), Km, 100.0 * Under / Num, H[Low] / 1.0e5, Stands / 1.0e5, SlonkTerrain::LowestCm(P) / 1.0e5));
 		TestTrue(FString::Printf(TEXT("a moon of %.0f km: its craters' floors under 0, and stood on there"), Km), H[Low] < -1.0e5 && FMath::Abs(Stands - H[Low]) < 5.0e4);
-		TestTrue(FString::Printf(TEXT("a moon of %.0f km: none of its ground under its horizon's"), Km), -H[Low] < 0.9 * SlonkTerrain::LowestCm(P));
+		TestTrue(FString::Printf(TEXT("a moon of %.0f km: the chunks there as low"), Km), FMath::Abs(UPlanetTerrainComponent::CentreHeightOf(P, Fib(Low, Num), 4.0e5) - H[Low]) < 1.0);
+	}
+	// (And on many of them, of every size and kind without air: what is solid of a world, and its horizon, lie under all its ground.)
+	{
+		double Least = 1.0;
+		FString Where;
+		for (int32 q = 0; q < 60; ++q)
+		{
+			const int32 Kind = q % 5;
+			const double Km = 300.0 * FMath::Pow(9.0, (q / 5) / 11.0);
+			const FPlanetTerrainParams P = Kind == 4 ? APlanetBody::ParamsForCheck(EPlanetArchetype::Mars, 1.4 * Km, q) : APlanetBody::ParamsForCheck(EPlanetArchetype::Moon, Km, q, (int32)(Kind == 1 ? EMoonKind::Icy : EMoonKind::Rocky), Kind == 3);
+			constexpr int32 Num = 12000;
+			TArray<double> H;
+			H.SetNumUninitialized(Num);
+			ParallelFor(Num, [&](int32 i) { H[i] = SlonkTerrain::SampleStructureHeightCm(P, Fib(i, Num), 1.0e5); });
+			double Low = 0.0;
+			for (const double X : H) { Low = FMath::Min(Low, X); }
+			const double Room = 1.0 + Low / FMath::Min(P.RadiusCm - APlanetBody::SolidRadiusCm(P), SlonkTerrain::LowestCm(P));
+			if (Room < Least) { Least = Room; Where = FString::Printf(TEXT("kind %d, %.0f km, seed %d, %.1f km under"), Kind, P.RadiusCm / 1.0e5, q, -Low / 1.0e5); }
+		}
+		AddInfo(FString::Printf(TEXT("60 worlds without air: %.0f%% of the way to where they are solid left under the lowest ground of the one it is least on (%s)"), 100.0 * Least, *Where));
+		TestTrue(TEXT("no ground under where its world is solid, nor near it"), Least > 0.1);
 	}
 	// ---- its volcanoes, on a world lava makes: no taller than its rock holds up, and their flanks of tongues, not of combs ----
 	for (const TCHAR* Kind : { TEXT("lava moon"), TEXT("venus"), TEXT("lava world") })

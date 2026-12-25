@@ -443,9 +443,14 @@ namespace SlonkTerrain
 	/** What a height comes to for what stands or flies there, cm: the sea's level where the ground lies under it. A world without
 	 *  air has no sea, and its ground may lie as far under 0 as its craters and canyons go. */
 	inline double OverSeaCm(const FPlanetTerrainParams& P, double HeightCm) { return P.bAirless ? HeightCm : FMath::Max(HeightCm, 0.0); }
-	/** How far under its radius a world's ground may lie, cm, and a good part more: what its horizon is lowered by, so nothing that
-	 *  shows over it is left out. */
+	/** How far under its radius a world's ground may lie, cm, and a good part more: 0 where a sea stands at it. What is solid of a world
+	 *  whatever ground is drawn on it lies under this. */
+	SLONK_API double DeepestCm(const FPlanetTerrainParams& P);
+	/** What its horizon is lowered by, cm, so nothing that shows over it is left out: that, or its relief and half as much again. */
 	SLONK_API double LowestCm(const FPlanetTerrainParams& P);
+	/** How far its bare rock shows the beds it was laid in, 0..1: water and wind lay them. None on a moon, faint ones on a world of
+	 *  lava, and as ever where it rains. */
+	SLONK_API double BedsOf(const FPlanetTerrainParams& P);
 	/** Just the surface height (cm above the sea-level sphere; the sea itself is 0, a lake or a river its water's level) at
 	 *  full detail. */
 	SLONK_API double SurfaceHeightCm(const FPlanetTerrainParams& P, const FVector& Dir);

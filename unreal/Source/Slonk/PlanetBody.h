@@ -631,6 +631,8 @@ public:
 
 	/** The height field parameters this planet's terrain is built from. */
 	FPlanetTerrainParams MakeTerrainParams() const;
+	/** How far out a world is solid whatever ground is drawn on it (CollisionSphere), cm. */
+	static double SolidRadiusCm(const FPlanetTerrainParams& P);
 	/** The same of a world of a kind in no level, for the checks: its look rolled for a place so many times ten thousand kilometres
 	 *  along x, as spawnplanet's seeds are. MoonKind an EMoonKind, or none to roll it. */
 	static FPlanetTerrainParams ParamsForCheck(EPlanetArchetype Kind, double InRadiusKm, int32 Seed, int32 MoonKind = INDEX_NONE, bool bHazy = false);

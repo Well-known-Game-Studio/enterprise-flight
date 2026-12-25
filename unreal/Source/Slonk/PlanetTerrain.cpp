@@ -2329,18 +2329,22 @@ namespace SlonkTerrain
 		return S.bWater ? FMath::Max(S.WaterCm, 0.0) : OverSeaCm(P, S.HeightCm);
 	}
 
-	double LowestCm(const FPlanetTerrainParams& P)
+	double DeepestCm(const FPlanetTerrainParams& P)
 	{
-		double Low = 1.5 * P.ReliefCm;
-		// (Its greatest crater's floor, which is the deepest, and half as much again for those one within another: on a small moon far
-		// more than its relief.)
+		if (!P.bAirless || P.bBareSphere) { return 0.0; }
+		// (Its hills and the small craters of a moon with air go a little under it.)
+		double Deep = 0.35 * P.ReliefCm;
+		// (Its greatest crater's floor, which is the deepest, and four fifths as much again for those one within another: on a small moon
+		// far more than its relief.)
 		if (!P.bRained && P.Craters > 0.f)
 		{
 			const double Dcm = 0.5 * P.RadiusCm / FMath::Max((double)P.CraterScale, 0.1), X = Dcm / SimpleCraterCm(P.RadiusCm);
-			Low = FMath::Max(Low, 1.5 * 0.2 * Dcm * (X <= 1.0 ? 1.0 : FMath::Pow(X, -0.7)) * P.CraterDepth);
+			Deep = FMath::Max(Deep, 1.8 * 0.2 * Dcm * (X <= 1.0 ? 1.0 : FMath::Pow(X, -0.7)) * P.CraterDepth);
 		}
-		return FMath::Min(Low, 0.2 * P.RadiusCm);
+		return FMath::Min(Deep, 0.2 * P.RadiusCm);
 	}
+	double LowestCm(const FPlanetTerrainParams& P) { return FMath::Min(FMath::Max(1.5 * P.ReliefCm, DeepestCm(P)), 0.2 * P.RadiusCm); }
+	double BedsOf(const FPlanetTerrainParams& P) { return P.bRained ? 1.0 : SmoothStep(0.2, 0.6, (double)P.Strata); }
 
 	double GeologyReliefCm(const FPlanetTerrainParams& P, float Geo)
 	{

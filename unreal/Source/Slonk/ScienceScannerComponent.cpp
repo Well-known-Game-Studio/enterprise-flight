@@ -603,9 +603,9 @@ void UScienceScannerComponent::FactsForSurface(const APlanetBody* P, FScanRecord
 	const double DX = (P->GetSurfaceRadiusCm(Centre + (Up * SurfR + T1 * Step)) - P->GetSurfaceRadiusCm(Centre + (Up * SurfR - T1 * Step))) / (2.0 * Step);
 	const double DY = (P->GetSurfaceRadiusCm(Centre + (Up * SurfR + T2 * Step)) - P->GetSurfaceRadiusCm(Centre + (Up * SurfR - T2 * Step))) / (2.0 * Step);
 	const double SlopeDeg = FMath::RadiansToDegrees(FMath::Atan(FMath::Sqrt(DX * DX + DY * DY)));
-	// (By its mean level where it has no sea.)
+	// (By its datum, the height its radius is given to, where it has no sea.)
 	const bool bSea = !P->MakeTerrainParams().bAirless;
-	R.Facts.Add(FString::Printf(TEXT("Landing site %.0f m %s %s, slope %.1f deg"), FMath::Abs(Elev), Elev >= 0 ? TEXT("above") : TEXT("below"), bSea ? TEXT("sea level") : TEXT("mean level"), SlopeDeg));
+	R.Facts.Add(FString::Printf(TEXT("Landing site %.0f m %s %s, slope %.1f deg"), FMath::Abs(Elev), Elev >= 0 ? TEXT("above") : TEXT("below"), bSea ? TEXT("sea level") : TEXT("the datum"), SlopeDeg));
 	R.Facts.Add(FString::Printf(TEXT("Local gravity %.2f g"), GravityG(P)));
 	const FPlanetStyle& S = P->Style;
 	const TCHAR* Ground;

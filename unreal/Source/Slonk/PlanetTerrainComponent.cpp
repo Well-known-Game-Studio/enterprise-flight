@@ -427,8 +427,7 @@ void UPlanetTerrainComponent::Configure(const FPlanetTerrainParams& InParams, UM
 		MID->SetScalarParameterValue(TEXT("ReliefCm"), (float)Params.ReliefCm);
 		MID->SetScalarParameterValue(TEXT("OceanDepthCm"), (float)Params.OceanDepthCm);
 		MID->SetScalarParameterValue(TEXT("NoisePeriodCm"), (float)NoisePeriodCm);
-		// (The beds its bare rock shows on its faces: water and wind lay them. None on a moon, faint ones on a world of lava.)
-		MID->SetScalarParameterValue(TEXT("Beds"), Params.bRained ? 1.f : FMath::SmoothStep(0.2f, 0.6f, Params.Strata));
+		MID->SetScalarParameterValue(TEXT("Beds"), (float)SlonkTerrain::BedsOf(Params));
 		// The material reads no temperature: the climate reaches the ground through each vertex's ice, wet and forest
 		// cover, which the field sets from it. The material only paints the ice over a locked world's frozen seas (its
 		// far side's, and the ring's cold edge); a spinning world's seas stay open as its strangeness-0 twin's do, so a
@@ -795,6 +794,11 @@ bool UPlanetTerrainComponent::AllChildrenReady(const FNode& N) const
 	return true;
 }
 
+double UPlanetTerrainComponent::CentreHeightOf(const FPlanetTerrainParams& P, const FVector& Centre, double EdgeCm)
+{
+	return P.bBareSphere ? 0.0 : SlonkTerrain::OverSeaCm(P, SlonkTerrain::Sample(P, Centre, EdgeCm * 0.25).HeightCm);
+}
+
 void UPlanetTerrainComponent::MakeChildren(FNode& N)
 {
 	for (int32 i = 0; i < 4; ++i)
@@ -809,7 +813,7 @@ void UPlanetTerrainComponent::MakeChildren(FNode& N)
 		C->Origin = C->Centre * Params.RadiusCm;
 		// (Whether the land it is read off is had first: it is asked for by the sample, and may be made between.)
 		C->bHeightHad = Params.bBareSphere || !Params.Detail.IsValid() || Params.Detail->MadeShare(C->Centre, C->EdgeCm * 0.25) > 0.99;
-		C->CentreHeightCm = Params.bBareSphere ? 0.0 : SlonkTerrain::OverSeaCm(Params, SlonkTerrain::Sample(Params, C->Centre, C->EdgeCm * 0.25).HeightCm);
+		C->CentreHeightCm = CentreHeightOf(Params, C->Centre, C->EdgeCm);
 		N.Children[i] = MoveTemp(C);
 	}
 }
@@ -820,7 +824,7 @@ void UPlanetTerrainComponent::HaveHeight(FNode& N) const
 	// they are there, or the ground underfoot stayed coarse for being taken for further off than it is.)
 	if (N.bHeightHad) { return; }
 	if (Params.Detail.IsValid() && Params.Detail->MadeShare(N.Centre, N.EdgeCm * 0.25) <= 0.99) { return; }
-	N.CentreHeightCm = SlonkTerrain::OverSeaCm(Params, SlonkTerrain::Sample(Params, N.Centre, N.EdgeCm * 0.25).HeightCm);
+	N.CentreHeightCm = CentreHeightOf(Params, N.Centre, N.EdgeCm);
 	N.bHeightHad = true;
 }
 

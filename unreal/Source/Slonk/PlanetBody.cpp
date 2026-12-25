@@ -4070,7 +4070,8 @@ void APlanetBody::ApplyAppearance()
 	// Body is the root: set its world scale so the planet is exactly RadiusKm whatever the spawner did to the actor scale.
 	const double RadiusCm = GetRadiusCm();
 	Body->SetWorldScale3D(FVector(RadiusCm / MeshUnitRadius));
-	if (CollisionSphere) { CollisionSphere->SetSphereRadius((float)RadiusCm, false); }
+	// (Solid from under its deepest ground: at its radius, it was a floor nothing flown could pass over every crater that goes below that.)
+	if (CollisionSphere) { CollisionSphere->SetSphereRadius((float)SolidRadiusCm(MakeTerrainParams()), false); }
 
 	// Keep the cloud deck well inside the scattering layer (the volumetric atmosphere is ~AtmosphereDepth/4 deep).
 	const float MaxCloudHeight = Style.bAtmosphere ? Style.AtmosphereDepth * 0.25f * 0.45f : Style.CloudHeightFraction;
@@ -4217,6 +4218,8 @@ FPlanetTerrainParams APlanetBody::MakeTerrainParams() const
 	}
 	return P;
 }
+
+double APlanetBody::SolidRadiusCm(const FPlanetTerrainParams& P) { return P.RadiusCm - SlonkTerrain::DeepestCm(P); }
 
 FPlanetTerrainParams APlanetBody::ParamsForCheck(EPlanetArchetype Kind, double InRadiusKm, int32 Seed, int32 MoonKind, bool bHazy)
 {
