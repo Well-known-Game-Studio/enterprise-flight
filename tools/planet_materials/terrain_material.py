@@ -348,8 +348,8 @@ float crater = Col.r; float wall = Col.b; float strat = ColA * 8.0;
 // coarse. (All 0 on a chunk with none of that water.) Its edge is softened over the half pixel inside it, and none of
 // it lies on the land: past the shore's own triangles the ground goes to a kilometre under nought in one step, and the half
 // pixel of water along that step was a faint line on the land about every lake and sea.
-float wD = UV7.y;
-float water = wD > 0.0 ? saturate(0.5 + wD / max(fwidth(wD), 1e-6)) : 0.0;
+float wD = UV7.y; float wDpx = max(fwidth(wD), 1e-6);
+float water = wD > 0.0 ? saturate(0.5 + wD / wDpx) : 0.0;
 // The land model's rivers. Linear between the points, the distance across a river (UV4.x, in its half-widths, signed by
 // the side) is exact along a straight stretch however coarse the mesh, so the river is drawn to the pixel from it, as far
 // off as it is seen and with no steps at its banks: at least a pixel and a half wide, as faint as it is narrower than
