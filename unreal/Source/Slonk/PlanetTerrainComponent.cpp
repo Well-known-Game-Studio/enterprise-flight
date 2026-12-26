@@ -59,6 +59,10 @@ static TAutoConsoleVariable<int32> CVarTerrainBuilds(TEXT("slonk.Terrain.Builds"
 	TEXT("Chunk builds in flight at once for every terrain: 0 (the default) each terrain's own MaxConcurrentBuilds, or by the machine's worker threads where that is 0; or that many"));
 static TAutoConsoleVariable<int32> CVarTerrainBuildOrder(TEXT("slonk.Terrain.BuildOrder"), 1,
 	TEXT("Which chunk builds go first: 1 (the default) the ground with nothing drawn yet, then by distance in the chunk's own size, what is behind the camera later; 0 the nearest first"));
+static TAutoConsoleVariable<int32> CVarTerrainAllLevels(TEXT("slonk.Terrain.AllLevels"), 1,
+	TEXT("1: every level of the ground about the view is asked for at once, so what is underfoot comes first (the default); 0: a level only once the one over it has landed."), ECVF_Default);
+static TAutoConsoleVariable<int32> CVarTerrainFours(TEXT("slonk.Terrain.Fours"), 1,
+	TEXT("1: a chunk's four children are built by the most urgent of them, as they are drawn only together (the default); 0: each by its own."), ECVF_Default);
 static TAutoConsoleVariable<int32> CVarTerrainWaitSlots(TEXT("slonk.Terrain.WaitSlots"), 1,
 	TEXT("1: a chunk's build that stands waiting for a tile of the land gives its slot to another (the default); 0: it holds it."), ECVF_Default);
 static TAutoConsoleVariable<int32> CVarTerrainBuildPriority(TEXT("slonk.Terrain.BuildPriority"), 1,
@@ -1433,9 +1437,13 @@ void UPlanetTerrainComponent::Select(FNode& N, const FVector& CamLocal, double C
 	if (bWantSplit)
 	{
 		MakeChildren(N);
+		// (All four by the most urgent of them: none is drawn before the last is ready.)
+		double Together = TNumericLimits<double>::Max();
+		const bool bTogether = CVarTerrainFours.GetValueOnGameThread() != 0;
+		for (int32 i = 0; i < 4 && bByOrder; ++i) { Together = FMath::Min(Together, BuildOrder(*N.Children[i], CamLocal)); }
 		for (int32 i = 0; i < 4; ++i)
 		{
-			RequestBuild(*N.Children[i], bByOrder ? BuildOrder(*N.Children[i], CamLocal) : FMath::Min(FVector::Dist(CamLocal, N.Children[i]->Origin), FVector::Dist(PawnLocal, N.Children[i]->Origin)));
+			RequestBuild(*N.Children[i], bByOrder ? (bTogether ? Together : BuildOrder(*N.Children[i], CamLocal)) : FMath::Min(FVector::Dist(CamLocal, N.Children[i]->Origin), FVector::Dist(PawnLocal, N.Children[i]->Origin)));
 		}
 		if (AllChildrenReady(N))
 		{
@@ -1447,6 +1455,7 @@ void UPlanetTerrainComponent::Select(FNode& N, const FVector& CamLocal, double C
 		// Children still cooking: keep this level on screen (build it too if it never was). Drawn coarser than wanted only
 		// where it has a mesh to draw.
 		if (N.Mesh) { ++DetailDebt; }
+		if (IsUnder(N)) { ++UnderfootDebt; }
 		RequestBuild(N, bByOrder ? (N.bReady ? 0.0 : FirstOfAll) + BuildOrder(N, CamLocal) : Dist);
 		ShowNode(N, true);
 		// (Nothing to show here yet where it never was built.)
@@ -1480,8 +1489,15 @@ void UPlanetTerrainComponent::Select(FNode& N, const FVector& CamLocal, double C
 	};
 	bool bCovered = true;
 	for (int32 i = 0; i < 4; ++i) { bCovered = (N.Children[i] ? Keep(*N.Children[i]) : false) && bCovered; }
-	if (!bCovered) { ++Uncovered; }
+	if (!bCovered) { ++Uncovered; if (IsUnder(N)) { ++UnderfootDebt; } }
 	RequestBuild(N, bByOrder ? (bCovered ? 0.0 : FirstOfAll) + BuildOrder(N, CamLocal) : Dist);
+}
+
+bool UPlanetTerrainComponent::IsUnder(const FNode& N) const
+{
+	int32 F = 0;
+	int64 X = 0, Y = 0;
+	return ChunkAt(PawnLocal.GetSafeNormal(), N.Depth, F, X, Y) && F == N.Face && X == N.X && Y == N.Y;
 }
 
 double UPlanetTerrainComponent::BuildOrder(const FNode& N, const FVector& CamLocal) const
@@ -1539,7 +1555,11 @@ void UPlanetTerrainComponent::Prefetch(FNode& N, const FVector& AtLocal, int32 B
 	// (After what the view wants now: the nearer places along the way before the further ones. By BuildOrder's ranks, after the
 	// view's in sight at the same rank and among what it has out of sight; nearest first (whose ranks are centimetres), in a
 	// tier of its own after all of the view's.)
-	const double Order = CVarTerrainBuildOrder.GetValueOnGameThread() != 0 ? 4.0 + 2.0 * Behind + Dist / FMath::Max(N.EdgeCm, 1.0) : 1.0e15 + 1.0e12 * Behind + Dist;
+	// (Behind under 0: the view's own ground, by the view's own ranks, the coarse first of what ranks alike.)
+	const bool bOwn = Behind < 0;
+	const auto OwnOrder = [&](const FNode& Of) { return BuildOrder(Of, LastCamLocal) + 1.0e-3 * Of.Depth; };
+	const bool bTogether = CVarTerrainFours.GetValueOnGameThread() != 0;
+	const double Order = bOwn ? OwnOrder(N) : CVarTerrainBuildOrder.GetValueOnGameThread() != 0 ? 4.0 + 2.0 * Behind + Dist / FMath::Max(N.EdgeCm, 1.0) : 1.0e15 + 1.0e12 * Behind + Dist;
 	if (!bWantSplit)
 	{
 		RequestBuild(N, Order);
@@ -1550,12 +1570,14 @@ void UPlanetTerrainComponent::Prefetch(FNode& N, const FVector& AtLocal, int32 B
 	// to it to go on finer there (that is for the traversal below them alone).
 	RequestBuild(N, Order);
 	MakeChildren(N);
+	double Together = TNumericLimits<double>::Max();
+	for (int32 i = 0; i < 4 && bOwn; ++i) { Together = FMath::Min(Together, OwnOrder(*N.Children[i])); }
 	for (int32 i = 0; i < 4; ++i)
 	{
 		FNode& C = *N.Children[i];
 		C.LastWanted = Stamp;
 		const double ChildDist = FMath::Max(FVector::Dist(AtLocal, C.Origin + C.Centre * C.CentreHeightCm) - C.EdgeCm * 0.75, 0.0);
-		RequestBuild(C, CVarTerrainBuildOrder.GetValueOnGameThread() != 0 ? 4.0 + 2.0 * Behind + ChildDist / FMath::Max(C.EdgeCm, 1.0) : 1.0e15 + 1.0e12 * Behind + ChildDist);
+		RequestBuild(C, bOwn ? (bTogether ? Together : OwnOrder(C)) : CVarTerrainBuildOrder.GetValueOnGameThread() != 0 ? 4.0 + 2.0 * Behind + ChildDist / FMath::Max(C.EdgeCm, 1.0) : 1.0e15 + 1.0e12 * Behind + ChildDist);
 		Prefetch(C, AtLocal, Behind);
 	}
 }
@@ -1737,6 +1759,7 @@ void UPlanetTerrainComponent::UpdateView(const FVector& ViewLocationWorld, const
 	const double UpdateStart = FPlatformTime::Seconds();
 	FlipsThisUpdate = 0;
 	DetailDebt = 0;
+	UnderfootDebt = 0;
 	Uncovered = 0;
 	// The ground detail setting changed: the chunks fine enough to carry any scatter build again.
 	if (const int32 Far = FMath::Clamp(CVarScatterFarLevels.GetValueOnGameThread(), 0, 8); Far != Scatter.MaxFarLevels) { SetScatterFarLevels(Far); }
@@ -1817,6 +1840,16 @@ void UPlanetTerrainComponent::UpdateView(const FVector& ViewLocationWorld, const
 		{
 			if (Roots[F]) { Select(*Roots[F], CamLocal, CamDist, CamDir, HorizonCos); }
 		}
+	}
+	// Every level of the ground about the view and the pawn asked for at once, while any of it is drawn coarser than wanted: by Select
+	// alone a level is asked for only once the one over it has landed, and the ground underfoot, ten levels and more down, came
+	// among the last.
+	if (CVarTerrainAllLevels.GetValueOnGameThread() != 0 && CVarTerrainBuildOrder.GetValueOnGameThread() != 0 && (DetailDebt > 0 || Uncovered > 0))
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(Slonk_TerrainAllLevels);
+		for (int32 F = 0; F < 6; ++F) { if (Roots[F]) { Prefetch(*Roots[F], PawnLocal, -1); } }
+		// (The camera's own, where it stands far from the pawn, as a watch camera's does.)
+		if (FVector::DistSquared(PawnLocal, CamLocal) > FMath::Square(1.0e5)) { for (int32 F = 0; F < 6; ++F) { if (Roots[F]) { Prefetch(*Roots[F], CamLocal, -1); } } }
 	}
 	// The ground ahead of a ship in flight, asked for after what the view needs now: every fourth update (what it asks for waits
 	// behind the view's anyway), and always on the updates that let parked chunks go, so none it keeps is let go.

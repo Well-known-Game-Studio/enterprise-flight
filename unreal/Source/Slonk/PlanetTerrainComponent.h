@@ -247,6 +247,8 @@ public:
 	/** The last update's chunks drawn coarser than wanted (their children still building), and its places with nothing
 	 *  built to show yet: both 0 once the ground under the view is all drawn as it should be. */
 	int32 GetDetailDebt() const { return DetailDebt; }
+	/** How much of that is the ground right under the pawn: 0 where it is drawn as finely as wanted. */
+	int32 GetUnderfootDebt() const { return UnderfootDebt; }
 	int32 GetUncoveredCount() const { return Uncovered; }
 
 	/** Has every planet instance in the world's scene written into the GPU scene this frame (UPlanetInstancesComponent::
@@ -480,6 +482,8 @@ private:
 	 *  children not all built yet), for the benchmark flights. */
 	int32 FlipsThisUpdate = 0;
 	int32 DetailDebt = 0;
+	/** Of those, and of the places with nothing drawn, the ones the pawn is over. */
+	int32 UnderfootDebt = 0;
 	/** The rocks' and plants' sets fading in (slonk.Scatter.FadeInSec), each till its latest fade ends (FadeClock, unwrapped
 	 *  as the world's seconds): their shadows drawn again each frame meanwhile, as a still world caches them, and once more
 	 *  at the end, when the set is told it is done. And the fade's length the materials were last given. */
@@ -499,6 +503,8 @@ private:
 	TArray<FVector> LookAheadLocal;
 	/** How urgent a build is (lower first): by its distance from the view in its own edges, behind the camera later. */
 	double BuildOrder(const FNode& N, const FVector& CamLocal) const;
+	/** Whether the pawn is over a chunk. */
+	bool IsUnder(const FNode& N) const;
 	/** How many builds may be in flight (slonk.Terrain.Builds, or by the machine's workers). */
 	int32 BuildSlots() const;
 	/** The ground a look-ahead place will want (as Select would choose it for a pawn standing there), asked for after what
