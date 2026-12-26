@@ -249,6 +249,8 @@ public:
 	int32 GetDetailDebt() const { return DetailDebt; }
 	/** How much of that is the ground right under the pawn: 0 where it is drawn as finely as wanted. */
 	int32 GetUnderfootDebt() const { return UnderfootDebt; }
+	/** And how much of it is on the screen. */
+	int32 GetInSightDebt() const { return InSightDebt; }
 	int32 GetUncoveredCount() const { return Uncovered; }
 
 	/** Has every planet instance in the world's scene written into the GPU scene this frame (UPlanetInstancesComponent::
@@ -484,6 +486,8 @@ private:
 	int32 DetailDebt = 0;
 	/** Of those, and of the places with nothing drawn, the ones the pawn is over. */
 	int32 UnderfootDebt = 0;
+	/** And the ones on the screen. */
+	int32 InSightDebt = 0;
 	/** The rocks' and plants' sets fading in (slonk.Scatter.FadeInSec), each till its latest fade ends (FadeClock, unwrapped
 	 *  as the world's seconds): their shadows drawn again each frame meanwhile, as a still world caches them, and once more
 	 *  at the end, when the set is told it is done. And the fade's length the materials were last given. */
@@ -505,6 +509,8 @@ private:
 	double BuildOrder(const FNode& N, const FVector& CamLocal) const;
 	/** Whether the pawn is over a chunk. */
 	bool IsUnder(const FNode& N) const;
+	/** Whether any of a chunk is on the screen, or near enough (hidden behind a hill or not). */
+	bool InSight(const FNode& N, const FVector& CamLocal) const;
 	/** How many builds may be in flight (slonk.Terrain.Builds, or by the machine's workers). */
 	int32 BuildSlots() const;
 	/** The ground a look-ahead place will want (as Select would choose it for a pawn standing there), asked for after what

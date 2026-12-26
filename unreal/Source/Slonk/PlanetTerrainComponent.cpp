@@ -1456,6 +1456,7 @@ void UPlanetTerrainComponent::Select(FNode& N, const FVector& CamLocal, double C
 		// where it has a mesh to draw.
 		if (N.Mesh) { ++DetailDebt; }
 		if (IsUnder(N)) { ++UnderfootDebt; }
+		if (InSight(N, CamLocal)) { ++InSightDebt; }
 		RequestBuild(N, bByOrder ? (N.bReady ? 0.0 : FirstOfAll) + BuildOrder(N, CamLocal) : Dist);
 		ShowNode(N, true);
 		// (Nothing to show here yet where it never was built.)
@@ -1489,7 +1490,7 @@ void UPlanetTerrainComponent::Select(FNode& N, const FVector& CamLocal, double C
 	};
 	bool bCovered = true;
 	for (int32 i = 0; i < 4; ++i) { bCovered = (N.Children[i] ? Keep(*N.Children[i]) : false) && bCovered; }
-	if (!bCovered) { ++Uncovered; if (IsUnder(N)) { ++UnderfootDebt; } }
+	if (!bCovered) { ++Uncovered; if (IsUnder(N)) { ++UnderfootDebt; } if (InSight(N, CamLocal)) { ++InSightDebt; } }
 	RequestBuild(N, bByOrder ? (bCovered ? 0.0 : FirstOfAll) + BuildOrder(N, CamLocal) : Dist);
 }
 
@@ -1498,6 +1499,15 @@ bool UPlanetTerrainComponent::IsUnder(const FNode& N) const
 	int32 F = 0;
 	int64 X = 0, Y = 0;
 	return ChunkAt(PawnLocal.GetSafeNormal(), N.Depth, F, X, Y) && F == N.Face && X == N.X && Y == N.Y;
+}
+
+bool UPlanetTerrainComponent::InSight(const FNode& N, const FVector& CamLocal) const
+{
+	// (Any of it within 50 degrees of where the camera looks: to the corners of a screen 90 degrees wide.)
+	const FVector To = N.Origin + N.Centre * N.CentreHeightCm - CamLocal;
+	const double Far = To.Size(), Reach = N.EdgeCm * 0.75;
+	if (ViewFwdLocal.IsZero() || Far <= Reach) { return true; }
+	return FMath::Acos(FMath::Clamp(FVector::DotProduct(ViewFwdLocal, To / Far), -1.0, 1.0)) - FMath::Asin(Reach / Far) < FMath::DegreesToRadians(50.0);
 }
 
 double UPlanetTerrainComponent::BuildOrder(const FNode& N, const FVector& CamLocal) const
@@ -1760,6 +1770,7 @@ void UPlanetTerrainComponent::UpdateView(const FVector& ViewLocationWorld, const
 	FlipsThisUpdate = 0;
 	DetailDebt = 0;
 	UnderfootDebt = 0;
+	InSightDebt = 0;
 	Uncovered = 0;
 	// The ground detail setting changed: the chunks fine enough to carry any scatter build again.
 	if (const int32 Far = FMath::Clamp(CVarScatterFarLevels.GetValueOnGameThread(), 0, 8); Far != Scatter.MaxFarLevels) { SetScatterFarLevels(Far); }
