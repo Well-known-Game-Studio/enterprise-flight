@@ -59,6 +59,8 @@ static TAutoConsoleVariable<int32> CVarTerrainBuilds(TEXT("slonk.Terrain.Builds"
 	TEXT("Chunk builds in flight at once for every terrain: 0 (the default) each terrain's own MaxConcurrentBuilds, or by the machine's worker threads where that is 0; or that many"));
 static TAutoConsoleVariable<int32> CVarTerrainBuildOrder(TEXT("slonk.Terrain.BuildOrder"), 1,
 	TEXT("Which chunk builds go first: 1 (the default) the ground with nothing drawn yet, then by distance in the chunk's own size, what is behind the camera later; 0 the nearest first"));
+static TAutoConsoleVariable<int32> CVarTerrainWaitSlots(TEXT("slonk.Terrain.WaitSlots"), 1,
+	TEXT("1: a chunk's build that stands waiting for a tile of the land gives its slot to another (the default); 0: it holds it."), ECVF_Default);
 static TAutoConsoleVariable<int32> CVarTerrainBuildPriority(TEXT("slonk.Terrain.BuildPriority"), 1,
 	TEXT("The chunk builds' task priority: 1 (the default) background, behind the frame's own work; 0 normal"));
 static TAutoConsoleVariable<int32> CVarTerrainCoarseSlope(TEXT("slonk.Terrain.CoarseSlope"), 8,
@@ -1574,9 +1576,12 @@ void UPlanetTerrainComponent::LaunchBuilds()
 	if (Slots != SlotsLogged) { SlotsLogged = Slots; UE_LOG(LogTemp, Log, TEXT("PlanetTerrain: %d chunk builds at a time (%d task workers)"), Slots, FTaskGraphInterface::Get().GetNumWorkerThreads()); }
 	// (Behind the frame's own tasks on the workers, so a 300 ms build never holds up the frame's visibility or animation.)
 	const UE::Tasks::ETaskPriority TaskPriority = CVarTerrainBuildPriority.GetValueOnGameThread() != 0 ? UE::Tasks::ETaskPriority::BackgroundNormal : UE::Tasks::ETaskPriority::Normal;
+	// (And one more for each that only stands waiting for a tile of the land that another makes, while there are workers for them: on a
+	// small world, whose far chunks read the coarsest tiles, half its builds stood so, and held up the rest.)
+	const int32 Idle = CVarTerrainWaitSlots.GetValueOnGameThread() != 0 ? FMath::Clamp(SlonkLand::NumWaitingForDetailTiles(), 0, FMath::Max(FTaskGraphInterface::Get().GetNumWorkerThreads() - Slots - 4, 0)) : 0;
 	for (const FRequest& R : Requests)
 	{
-		if (InFlight.Num() >= Slots) { break; }
+		if (InFlight.Num() >= Slots + Idle) { break; }
 		FNode& N = *R.Node;
 		if (N.bReady || N.bBuilding) { continue; }
 		N.bBuilding = true;

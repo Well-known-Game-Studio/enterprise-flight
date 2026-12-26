@@ -416,14 +416,16 @@ TSharedPtr<const FLandGrounds::FCoarseBlock, ESPMode::ThreadSafe> FLandGrounds::
 	// course as wide as its floodplain and its windings may lie, of a lake's cells and those beside them, and of the
 	// tablelands' canyons, whose rivers are the field's own. On the coarsest grid the sea alone: its points lie nearly as far
 	// apart as the valleys, and each is read, no finer than they lie.)
-	constexpr int32 Every = 4, Nq = CoarseB / Every;
+	// (Every second where the valleys lie too near one another for every fourth, as a small world's do.)
+	constexpr int32 MostQ = CoarseB / 2;
 	const double PointCm = Step * CellCm, Finest = CellCm > 1.0e5 && !Tune.bReadAll ? PointCm : 2.0e4;
+	const int32 Every = 4.0 * PointCm > 0.25 * Valleys.CellCm() && 2.0 * PointCm <= 0.25 * Valleys.CellCm() ? 2 : 4, Nq = CoarseB / Every;
 	const bool bLand = Every * PointCm <= 0.25 * Valleys.CellCm(), bSea = Every * PointCm <= 0.8 * Valleys.CellCm();
 	auto PointAt = [&](int32 I, int32 J) { return DirAt(Face, (Bx * CoarseB + I) * Step, (By * CoarseB + J) * Step); };
-	FPlanetTerrainSample Q[(Nq + 1) * (Nq + 1)];
+	FPlanetTerrainSample Q[(MostQ + 1) * (MostQ + 1)];
 	/** At each of the points read first: 1 dry land, 2 open sea, 3 a lake's water, 0 none of them for certain. */
-	uint8 Open[(Nq + 1) * (Nq + 1)] = { 0 };
-	bool bByRiver[Nq * Nq] = { false };
+	uint8 Open[(MostQ + 1) * (MostQ + 1)] = { 0 };
+	bool bByRiver[MostQ * MostQ] = { false };
 	if (bSea && !Tune.bReadAll)
 	{
 		for (int32 q = 0; q < (Nq + 1) * (Nq + 1); ++q)
