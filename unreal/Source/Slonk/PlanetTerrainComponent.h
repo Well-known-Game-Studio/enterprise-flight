@@ -262,6 +262,10 @@ public:
 	/** Every surface material parameter set so far is also applied to new chunk instances. */
 	void SetScalarParameter(FName Name, float Value);
 	void SetVectorParameter(FName Name, const FLinearColor& Value);
+	/** What the world's lakes and rivers carry (LandLiquids.h; null for none) and the texture of it (FLandLiquids::ToTexture) its water
+	 *  is coloured from. */
+	void SetLiquids(const TSharedPtr<const struct FLandLiquids, ESPMode::ThreadSafe>& InLiquids, UTexture2D* Map);
+	const TSharedPtr<const struct FLandLiquids, ESPMode::ThreadSafe>& GetLiquids() const { return Liquids; }
 
 	virtual void BeginDestroy() override;
 
@@ -412,6 +416,7 @@ private:
 	FScatterSettings Scatter;
 	UPROPERTY() TObjectPtr<UMaterialInterface> Material;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> MID;
+	TSharedPtr<const struct FLandLiquids, ESPMode::ThreadSafe> Liquids;
 	UPROPERTY() TArray<TObjectPtr<UDynamicMeshComponent>> Pool;
 	TArray<UDynamicMeshComponent*> FreeMeshes;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> RockMID;

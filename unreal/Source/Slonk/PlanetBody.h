@@ -12,6 +12,7 @@
 #include "WorldGenome.h"
 #include "FaunaProfile.h"
 #include "FloraProfile.h"
+#include "LandLiquids.h"
 #include "Landmarks.h"
 #include "PlanetWeather.h"
 #include "Aurora.h"
@@ -645,6 +646,8 @@ public:
 
 	/** The height field parameters this planet's terrain is built from. */
 	FPlanetTerrainParams MakeTerrainParams() const;
+	/** What its lakes and rivers carry (LandLiquids.h), or null where that is not worked out (far off, or no water on it). */
+	const TSharedPtr<const FLandLiquids, ESPMode::ThreadSafe>& GetLiquids() const { return Liquids; }
 	/** How far out a world is solid whatever ground is drawn on it (CollisionSphere), cm. */
 	static double SolidRadiusCm(const FPlanetTerrainParams& P);
 	/** The same of a world of a kind in no level, for the checks: its look rolled for a place so many times ten thousand kilometres
@@ -1208,6 +1211,16 @@ private:
 	void DropLandModel();
 	/** Reads a world's worn land from the disk where it is kept, if the player is near (before its first chunks). */
 	void ReadLandFromDisk();
+	/** What its lakes and rivers carry (LandLiquids.h), and so their colours: worked out on a pool thread for the land model it has, and
+	 *  drawn by the ground's material from a texture of it. LiquidsOf: the model and the look they were asked for. */
+	TSharedPtr<const FLandLiquids, ESPMode::ThreadSafe> Liquids;
+	TFuture<TSharedPtr<const FLandLiquids, ESPMode::ThreadSafe>> LiquidsFuture;
+	TSharedPtr<FWeatherImage, ESPMode::ThreadSafe> LiquidsImage;
+	TWeakPtr<const FLandModel, ESPMode::ThreadSafe> LiquidsOf;
+	FLiquidWorld LiquidsFor;
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> LiquidsMap;
+	/** Has them worked out for the land model as it is, takes them up when they are done, and lets them go with it. */
+	void UpdateLiquids();
 	/** The spin its look rolled (ResolveStyleFromArchetype), which its field is worked out from whatever the spin is now. */
 	float RolledSpinDegPerSec = 0.f;
 	bool bSpinRolled = false;

@@ -781,9 +781,26 @@ float salt = saturate(UV5.x) * (1.0 - water) * exp(-reedD * 3.0);
 // of the ocean floor, so a shelf sea reads as sea and not as a lagoon.
 float depth = smoothstep(0.0, 4000.0, max(-hN * OceanDepthCm, 0.0));
 float3 sea = lerp(ShallowColor, OceanColor, depth);
-// Rivers (water above sea level): darker, greener, silt in the shallows along the banks.
+// Rivers and lakes (water above sea level): the colour of what each carries, from the world's map of its waters (LiquidMap,
+// FLandLiquids::ToTexture: its cube's faces three across and two down, LiquidN texels to a face's side; each channel the
+// root of the linear one, and in A how murky it is, 3 m over 3 m and how far down one sees). Without a map (LiquidN 0)
+// all are the one FreshColor. Off a river's mouth the sea takes the colour of what it brings, as murky as that is.
 float river = water * saturate(hN * ReliefCm / 500.0);
-sea = lerp(sea, FreshColor * (0.9 + 0.3 * (fb0 + 0.5)), river);
+float3 fresh = FreshColor; float murk = 0.2; float plume = 0.0;
+[branch] if (LiquidN > 0.5 && water > 0.001)
+{
+    float3 aL = abs(U); float2 st; float2 lf;
+    if (aL.x >= aL.y && aL.x >= aL.z) { lf = float2(U.x > 0.0 ? 0.0 : 1.0, 0.0); st = float2(U.y / U.x, U.z / aL.x); }
+    else if (aL.y >= aL.z) { lf = U.y > 0.0 ? float2(2.0, 0.0) : float2(0.0, 1.0); st = float2(-U.x / U.y, U.z / aL.y); }
+    else { lf = float2(U.z > 0.0 ? 1.0 : 2.0, 1.0); st = float2(U.y / aL.z, -U.x / U.z); }
+    float2 lt = clamp((atan(st) * 1.2732395447 + 1.0) * 0.5 * LiquidN, 0.5, LiquidN - 0.5);
+    float4 lq = LiquidMap.SampleLevel(View.MaterialTextureBilinearClampedSampler, (lf * LiquidN + lt) / (LiquidN * float2(3.0, 2.0)), 0.0);
+    fresh = lq.rgb * lq.rgb;
+    murk = max(lq.a, 0.004);
+    plume = smoothstep(0.3, 0.9, lq.a) * (1.0 - river);
+}
+sea = lerp(sea, fresh, plume);
+sea = lerp(sea, fresh * (0.9 + 0.3 * (fb0 + 0.5)), river);
 // Night on the ground: the side turned from the sun, with a little of the twilight.
 float night = saturate(-dot(Nn, normalize(SunDirection)) * 6.0 + 0.1);
 // ---- The sea surface. Wind waves from a baked normal (T_Water_NR: normal xy, foam in A) at two scales that
@@ -855,7 +872,15 @@ if (water > 0.001)
     }
     // (Dark where the rain washes its dust down into it.)
     float3 sand = LandColor2 * 0.85 * lerp(float3(1.0, 1.0, 1.0), StainColor, DarkWash);
-    sea = lerp(lerp(sand, sea, smoothstep(0.0, 600.0, depthCm)), sea, river);
+    sea = lerp(lerp(sand, sea, max(smoothstep(0.0, 600.0, depthCm), plume)), sea, river);
+    // A lake's bed through its water, as far down as one sees in it (UV7.y its depth there), tinted by the water over it.
+    if (LiquidN > 0.5 && wD > 0.0 && river > 0.0)
+    {
+        float down = wD * 1.0e5 / (300.0 * (1.0 / murk - 1.0) + 1.0);
+        float tint = 1.0 - exp(-2.0 * down);
+        float3 bed = sand * 0.8 * lerp(float3(1.0, 1.0, 1.0), fresh / max(max(fresh.r, fresh.g), max(fresh.b, 0.02)), tint);
+        sea = lerp(sea, bed, river * exp(-3.0 * down));
+    }
     // Shoals (ShoalDensity, the share of cells holding one): fish swimming 3 to 40 m down, dark shapes on the sea that
     // fade the deeper they swim, the sun glinting off a flank here and there by day, gone by three kilometres. One in a
     // cell of a lattice on the projection above (52 cells to the noise period, about 200 m), each swimming a loop round
@@ -1262,7 +1287,7 @@ TEX_FOLDER = "/Game/Slonk/Terrain"
 TEX_INPUTS = [f"{s}{k}" for s in TEX_SETS for k in TEX_KINDS]
 
 WPO_INPUTS = ["Fn", "LP", "Col", "OX", "OY", "OZ", "ORX", "ORY", "ORZ", "Cam", "WP", "PlanetRadiusCm", "NoisePeriodCm", "Time", "SwellCm", "UV2", "SeaIce"]
-INPUTS = ["Fn", "N", "LP", "UV0", "UV1", "UV2", "UV3", "UV4", "UV5", "UV6", "UV7", "Col", "ColA", "OX", "OY", "OZ", "Cell", "ORX", "ORY", "ORZ", "Cam", "WP", "PlanetRadiusCm", "WaterNR", "Time", "SwellCm"] + TEX_INPUTS + [
+INPUTS = ["Fn", "N", "LP", "UV0", "UV1", "UV2", "UV3", "UV4", "UV5", "UV6", "UV7", "Col", "ColA", "OX", "OY", "OZ", "Cell", "ORX", "ORY", "ORZ", "Cam", "WP", "PlanetRadiusCm", "WaterNR", "LiquidMap", "LiquidN", "Time", "SwellCm"] + TEX_INPUTS + [
           "OceanColor", "ShallowColor", "FreshColor", "StainColor", "CrustColor", "LandColor", "LandColor2", "MountainColor", "IceColor", "NightLightColor",
           "OceanRoughness", "LandRoughness", "NightLightIntensity", "LavaEmissive", "SunDirection",
           "NoisePeriodCm", "ReliefCm", "OceanDepthCm", "TX", "TY", "TZ", "StreetGrid", "SettleWet", "SettleDensity", "WayStyle", "CliffAffinity", "CanopyShade", "CoverGain", "TreeLife", "Clearings", "Beds", "DarkWash", "SeaIce",
@@ -1304,6 +1329,8 @@ def build():
         "GeoColor": (0.5, 0.5, 0.5), "GeoColor2": (0.2, 0.2, 0.2),
     }
     scal = {"Beds": 1.0, "DarkWash": 0.0, "OceanRoughness": 0.22, "LandRoughness": 0.9, "NightLightIntensity": 0.0, "LavaEmissive": 0.0, "NoisePeriodCm": 1048576.0, "ReliefCm": 3.8e6, "OceanDepthCm": 5.0e5, "PlanetRadiusCm": 6.371e8, "SwellCm": 120.0, "StreetGrid": 1.0, "SettleWet": 0.3, "SettleDensity": 1.0, "WayStyle": 0.0, "CliffAffinity": 0.0, "CanopyShade": 0.4, "CoverGain": 2.0, "TreeLife": 1.0, "Clearings": 1.0, "SeaIce": 0.0,
+            # 0: no map of what its rivers and lakes carry (LiquidMap): all of them FreshColor.
+            "LiquidN": 0.0,
             # 0: a sea with no plankton, no shoals and no ship stirring it, left exactly as it was.
             "PlanktonGlow": 0.0, "ShoalDensity": 0.0, "ShipStir": 0.0,
             # 0: no geology of its own, and the vertex's mark is the lineae's, as on every world near home.
@@ -1315,6 +1342,8 @@ def build():
         g.c(src, e, pin)
     wn = g.node("TextureObjectParameter", {"ParameterName": "WaterNR", "Texture": {"refPath": f"{TEX_FOLDER}/T_Water_NR.T_Water_NR"}})
     g.c(wn, e, "WaterNR")
+    # (Read by its own sampler, clamped and with no mips, whatever texture stands in for it here.)
+    g.c(g.node("TextureObjectParameter", {"ParameterName": "LiquidMap", "Texture": {"refPath": f"{TEX_FOLDER}/T_Water_NR.T_Water_NR"}}), e, "LiquidMap")
     tm = g.node("Time"); g.c(tm, e, "Time")
     swell = g.scalar("SwellCm", 120.0); g.c(swell, e, "SwellCm")
     scalnodes = {}
