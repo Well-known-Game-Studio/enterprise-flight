@@ -324,7 +324,7 @@ bool FSlonkTerrainTitanTest::RunTest(const FString& Parameters)
 		// valleys 7.9 km apart: as the game's 400 m cells stand to its Titan's 4 km): the same land, near enough, as by every point ----
 		{
 			TArray<double> Between;
-			int64 Cells = 0, WaterOff = 0;
+			int64 Cells = 0, WaterOff = 0, Water = 0;
 			for (const FVector& D : Hills)
 			{
 				int32 F = 0;
@@ -340,11 +340,13 @@ bool FSlonkTerrainTitanTest::RunTest(const FString& Parameters)
 				TArray<uint8> Sa, Sb;
 				A.Shape(F, X, Y, 160, Ha, Sa);
 				B.Shape(F, X, Y, 160, Hb, Sb);
-				for (int32 k = 0; k < Ha.Num(); ++k) { ++Cells; WaterOff += Sa[k] != Sb[k] ? 1 : 0; Between.Add(FMath::Abs((double)Ha[k] - (double)Hb[k]) / 100.0); }
+				for (int32 k = 0; k < Ha.Num(); ++k) { ++Cells; Water += Sb[k] ? 0 : 1; WaterOff += Sa[k] != Sb[k] ? 1 : 0; Between.Add(FMath::Abs((double)Ha[k] - (double)Hb[k]) / 100.0); }
 			}
 			Between.Sort();
-			AddInfo(FString::Printf(TEXT("the land about read by every second point against every one: %.1f m apart at the middle place, %.0f m at the 95th of 100; %lld of %lld cells water in one alone"), Between[Between.Num() / 2], Between[Between.Num() * 95 / 100], WaterOff, Cells));
-			TestTrue(TEXT("the land as by every point read, near enough"), Between[Between.Num() / 2] < 5.0 && Between[Between.Num() * 95 / 100] < 0.5 * HighM[1] && WaterOff * 1000 <= Cells);
+			AddInfo(FString::Printf(TEXT("the land about read by every second point against every one: %.1f m apart at the middle place, %.0f m at the 95th of 100; %lld of %lld cells water in one alone (%lld water)"), Between[Between.Num() / 2], Between[Between.Num() * 95 / 100], WaterOff, Cells, Water));
+			TestTrue(TEXT("the land as by every point read, near enough"), Between[Between.Num() / 2] < 5.0 && Between[Between.Num() * 95 / 100] < 60.0 && WaterOff * 1000 <= Cells);
+			// (And some of it otherwise: were every point read both ways, this would hold nothing.)
+			TestTrue(TEXT("and read otherwise"), Between.Last() > 0.1);
 		}
 		TestTrue(TEXT("its lakes toward its poles"), M->bAnyDelta && Pole > 0.4 && Mid < 0.05 * Pole);
 	}

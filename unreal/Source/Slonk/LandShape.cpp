@@ -1045,7 +1045,7 @@ TSharedPtr<const FLandGrounds::FGround, ESPMode::ThreadSafe> FLandGrounds::MakeG
 		}
 		// (A main valley's side climbs from its line, which passes some way from its floor's cells' middles, not from the nearest of
 		// them: by those, a valley that runs slantwise was a staircase, its sides toothed like a saw.)
-		if (bByLine && Off[k] < 2.f) { ExitFar[c] = FMath::Max((double)Off[k], 0.25); }
+		if (bByLine && Off[k] < FFineBlock::FarOff) { ExitFar[c] = FMath::Max((double)Off[k], 0.25); }
 		if (Exit[c] < ShapeFar) { Outs.Add(c); }
 		WantOf[c] = L.Read(L.Wanted, X, Y, Step);
 		// (A lake's bed: its ribs as high over its valleys as the land comes to over the lake's level there, which leaves them standing
