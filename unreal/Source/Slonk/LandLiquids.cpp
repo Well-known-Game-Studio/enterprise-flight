@@ -199,7 +199,8 @@ TSharedRef<FLandLiquids, ESPMode::ThreadSafe> SlonkLand::MakeLiquids(const FLand
 	const double CellCm = P.RadiusCm * UE_DOUBLE_PI / (2.0 * N);
 
 	// ---- the lakes: their cells joined at their one level, and what the shores' records say each is ----
-	constexpr int32 NoWater = -1, Unknown = -2;
+	constexpr int32 NoWater = -1, Unknown = -2, TheSea = -3;
+	auto IsSea = [&M](int32 C) { return M.Down[C] == 255 && M.Surface[C] <= 0.f; };
 	TArray<int32> NodeAt;
 	NodeAt.Init(Unknown, NC);
 	TArray<int32> LakeCells, LakeFirst;
@@ -246,7 +247,7 @@ TSharedRef<FLandLiquids, ESPMode::ThreadSafe> SlonkLand::MakeLiquids(const FLand
 				if (NodeAt[X] != Unknown) { To = NodeAt[X]; break; }
 				Path.Add(X);
 				const int32 D = M.DownOf(X);
-				if (D < 0 || Path.Num() > NC) { break; }
+				if (D < 0 || Path.Num() > NC) { To = IsSea(X) ? TheSea : NoWater; break; }
 				X = D;
 			}
 			for (const int32 Y : Path) { NodeAt[Y] = To; }
@@ -328,8 +329,7 @@ TSharedRef<FLandLiquids, ESPMode::ThreadSafe> SlonkLand::MakeLiquids(const FLand
 	Ways.Reserve(Nodes + NL);
 	TArray<int32> WayFirst;
 	WayFirst.Reserve(Nodes + 1);
-	auto IsSea = [&M](int32 C) { return M.Down[C] == 255 && M.Surface[C] <= 0.f; };
-	// (What part of each one's water ends there: in the sea, or in a lake with no way out.)
+	// (What part of each one's water ends there: in the sea, by whatever small stream it comes there, or in a lake with no way out.)
 	TArray<float> Ends;
 	Ends.SetNumZeroed(Nodes);
 	for (int32 i = 0; i < Nodes; ++i)
@@ -340,7 +340,7 @@ TSharedRef<FLandLiquids, ESPMode::ThreadSafe> SlonkLand::MakeLiquids(const FLand
 		{
 			const int32 D = M.DownOf(RiverCell[i - NL]);
 			if (D >= 0 && NodeAt[D] >= 0 && NodeAt[D] != i) { Ways.Add({ i, NodeAt[D], 1.f }); }
-			else if (D >= 0 && IsSea(D)) { Ends[i] = 1.f; }
+			else if (D >= 0 && NodeAt[D] == TheSea) { Ends[i] = 1.f; }
 			continue;
 		}
 		if (L.Lakes[i].Kind != 0) { Ends[i] = 1.f; continue; }
@@ -351,7 +351,7 @@ TSharedRef<FLandLiquids, ESPMode::ThreadSafe> SlonkLand::MakeLiquids(const FLand
 			if (D < 0 || NodeAt[D] == i) { continue; }
 			Sum += M.Flow[C];
 			if (NodeAt[D] >= 0) { Ways.Add({ i, NodeAt[D], M.Flow[C] }); }
-			else if (IsSea(D)) { ToSea += M.Flow[C]; }
+			else if (NodeAt[D] == TheSea) { ToSea += M.Flow[C]; }
 		}
 		for (int32 k = First; k < Ways.Num(); ++k) { Ways[k].Share = Sum > 0.0 ? (float)(Ways[k].Share / Sum) : 0.f; }
 		Ends[i] = Sum > 0.0 ? (float)(ToSea / Sum) : 0.f;

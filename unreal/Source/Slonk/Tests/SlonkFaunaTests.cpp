@@ -4968,7 +4968,7 @@ namespace
 		return bGerstnerDone && bWpoDone ? Gerstner + Wpo : FString();
 	}
 	/** Its CRC when MaterialSwell and SlonkFauna::SwellAt were last brought in line with it. */
-	constexpr uint32 TerrainSwellBlockCrc = 0xd19fff79u;
+	constexpr uint32 TerrainSwellBlockCrc = 0xaadf8060u;
 
 	/** A group of leapers' fish as its set is given them: their custom floats and their homes in its frame. */
 	struct FFish

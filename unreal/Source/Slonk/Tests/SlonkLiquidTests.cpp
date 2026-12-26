@@ -189,9 +189,9 @@ bool FSlonkLandLiquidsTest::RunTest(const FString& Parameters)
 		Hazy.Fresh = FLinearColor(0.035f, 0.03f, 0.022f); Hazy.Life = 0.f; Hazy.DarkWash = 0.9f;
 		const TSharedRef<FLandLiquids, ESPMode::ThreadSafe> Lt = SlonkLand::MakeLiquids(*Mt, Pt, Hazy);
 		int32 Closed = 0, Wrongly = 0;
-		for (const FLiquidLake& Lk : Lt->Lakes) { Closed += Lk.Kind == 1 ? 1 : 0; Wrongly += Lk.Mix.Salt > 0.f || Lk.Mix.Pink > 0.f || Lk.Mix.Flour > 0.f || Lk.Mix.Sulphur > 0.f || Lk.Mix.Pure > 0.f ? 1 : 0; }
+		for (const FLiquidLake& Lk : Lt->Lakes) { Closed += Lk.Kind == 1 ? 1 : 0; Wrongly += Lk.Mix.Salt > 0.f || Lk.Mix.Pink > 0.f || Lk.Mix.Flour > 0.f || Lk.Mix.Sulphur > 0.f || Lk.Mix.Rust > 0.f || Lk.Mix.Pure > 0.f ? 1 : 0; }
 		AddInfo(FString::Printf(TEXT("a Titan: %d lakes, %d closed"), Lt->Lakes.Num(), Closed));
-		TestTrue(TEXT("a Titan's lakes hold no brine, no flour and no sulphur"), Lt->Lakes.Num() > 100 && Closed > 0 && Wrongly == 0);
+		TestTrue(TEXT("a Titan's lakes hold no brine, no flour, no sulphur and no iron"), Lt->Lakes.Num() > 100 && Closed > 0 && Wrongly == 0);
 	}
 	return true;
 }

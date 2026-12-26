@@ -3468,8 +3468,8 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 	// signed, in km to a kilometre either way: under its water, as deep as it is; on land beside it (a vertex of the eight
 	// about it in that water), as high as it stands over that water's level, below zero; further off, a kilometre. The
 	// material draws the edge where that crosses zero between the vertices, straight across a triangle however coarse,
-	// where the water's own flag (the colour's green) blended between them gave out in steps along the mesh's rows. None
-	// (all 0) on a chunk with none of that water: the material reads the flag there, and the chunk builds as it did.)
+	// where a flag of the water blended between them gave out in steps along the mesh's rows. None (all 0) on a chunk with
+	// none of that water.)
 	auto IsStill = [&](int32 k) { return Smp[k].bWater && !Smp[k].bModelRiver; };
 	bool bStillWater = false;
 	for (int32 j = 0; j <= Steps && !bStillWater; ++j) { for (int32 i = 0; i <= Steps && !bStillWater; ++i) { bStillWater = IsStill((j + Margin) * W + (i + Margin)); } }
@@ -3512,7 +3512,7 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 			// (The land model's rivers: how far across the nearest it lies, signed, in its half-widths, and whether it has one
 			// river all about it (above), so the material can tell where a triangle is the one river's and draw it there to the
 			// pixel; and whether the point is in a river's water, for where it is not. A river's water is drawn from them
-			// alone, the sea's and a lake's from the colour's green.)
+			// alone, the sea's and a lake's from how deep they lie (EdgeDepthKm).)
 			// (Not a river far narrower than the cells, which a point may yet fall in: a whole cell was painted as water, and small
 			// rivers were rows of blue dots from orbit. It is drawn from how far across it the points lie, where that is had.)
 			const bool bInRiver = S.bModelRiver || (FMath::Abs(S.RiverS) < 1.f && LevelCellCm < 2.5e4);
@@ -3520,12 +3520,13 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 				// (Where that place says how the ground lies, a dune's sand goes under nought in the forest's: no wood stands on it.)
 				bLies && S.Linea > 0.f ? -S.Linea : Cover.IsValidIndex(j * GW + i) ? Cover[j * GW + i] : 0.f),
 				FVector2f(S.RiverS, OneRiver[j * GW + i] ? 1.f : 0.f), FVector2f(S.Salt, bInRiver ? 1.f : 0.f),
-				// (A lake's water has no shore to shelter: -1 there says it is a lake's and not the sea's, whose beds may lie as low.)
-				FVector2f(S.bWater && S.bLakeWater ? -1.f : S.Sheltered, S.Brackish),
+				FVector2f(S.Sheltered, S.Brackish),
 				// (The reeds in a layer of their own (UV7), not netted against the salt crust in UV5: where the two meet, a crust's
 				// edge giving way to a bed, both are kept, and the crust is drawn where the reeds are not, whatever grows.)
 				FVector2f(Reeds.IsValidIndex(j * GW + i) ? Reeds[j * GW + i] : 0.f, EdgeDepthKm(k)),
-				FVector4f(S.Crater, S.bWater && !S.bModelRiver ? 1.f : 0.f, S.Wall, S.Stratum));
+				// (The colour's green: the sea's water. A lake's has none, though it is still water too (UV7's depth): so the material
+				// tells the two apart, whose beds may lie as low.)
+				FVector4f(S.Crater, IsStill(k) && !S.bLakeWater ? 1.f : 0.f, S.Wall, S.Stratum));
 			Bounds += Pos[k];
 		}
 	}
