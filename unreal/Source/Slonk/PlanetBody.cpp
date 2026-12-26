@@ -4418,6 +4418,8 @@ void APlanetBody::UpdateLiquids()
 	{
 		Liquids = LiquidsFuture.Get();
 		LiquidsFuture = TFuture<TSharedPtr<const FLandLiquids, ESPMode::ThreadSafe>>();
+		// (For land since let go of or made again: no texture of it.)
+		if (!bWant || !LiquidsOf.HasSameObject(LandModel.Get())) { Liquids.Reset(); }
 		const double T0 = FPlatformTime::Seconds();
 		LiquidsMap = Liquids.IsValid() && LiquidsImage.IsValid() && LiquidsImage->IsValid() ? SlonkWeather::MakeTexture(*LiquidsImage, TEXT("LiquidMap")) : nullptr;
 		LiquidsImage.Reset();

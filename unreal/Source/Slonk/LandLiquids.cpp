@@ -259,6 +259,8 @@ TSharedRef<FLandLiquids, ESPMode::ThreadSafe> SlonkLand::MakeLiquids(const FLand
 	Climate.Make(M, P);
 	const double Life = FMath::Clamp((double)World.Life, 0.0, 1.0);
 	const bool bSnow = P.SnowlineCm > 0.0 && P.Solvent <= (uint8)ESolvent::Methane;
+	// (Liquid methane dissolves neither salt nor lime.)
+	const bool bDissolves = P.Solvent != (uint8)ESolvent::Methane;
 	TArray<FRunoff> Off;
 	Off.SetNumUninitialized(NC);
 	auto Byte = [](double V) { return (uint8)FMath::Clamp(FMath::RoundToInt32(V * 255.0), 0, 255); };
@@ -284,14 +286,16 @@ TSharedRef<FLandLiquids, ESPMode::ThreadSafe> SlonkLand::MakeLiquids(const FLand
 			const double Green = Life * FMath::SmoothStep(0.05, 0.45, Wet) * FMath::SmoothStep(-0.02, 0.08, Warm);
 			const bool bIce = bSnow && Warm < 0.0;
 			O.Water = Byte(0.13 + 0.87 * Wet);
+			// (The rain on a lake itself runs over nothing.)
+			if (NodeAt[C] < NL && M.Lake[C] >= LiquidLakeCm) { continue; }
 			// Mud: off soft rock, steep ground, and bare.
 			O.Silt = Byte(1.1 * FMath::Pow(1.0 - (double)Tr.Hardness, 1.3) * (0.1 + 1.5 * Steep) * (1.0 - 0.9 * Green) * (bIce ? 0.4 : 1.0));
-			// Rock flour: off ice that moves, on a slope.
-			O.Flour = Byte(bIce ? 0.25 + 0.75 * Steep : 0.0);
+			// Rock flour: off ice that moves over rock, on a slope.
+			O.Flour = Byte(bIce && Rock != ERock::Ice ? 0.25 + 0.75 * Steep : 0.0);
 			// Peat: off wet flat ground where something grows, but on limestone, which takes the acid out of it.
 			O.Humus = Byte(Green * FMath::SmoothStep(0.42, 0.8, Wet) * FMath::Square(1.0 - Steep) * (1.0 - 0.85 * FMath::Min(1.0, 1.25 * (double)Tr.Solubility)));
-			O.Lime = Byte(Rock == ERock::Limestone ? 1.0 : 0.0);
-			O.Salt = Byte(Rock == ERock::Salt ? 0.35 : 0.0);
+			O.Lime = Byte(bDissolves && Rock == ERock::Limestone ? 1.0 : 0.0);
+			O.Salt = Byte(bDissolves && Rock == ERock::Salt ? 0.35 : 0.0);
 			// Hot ground: sulphur, and iron out of dark rock.
 			const double Sour = FMath::Max(Heat * Heat, Rock == ERock::Sulphur ? 0.6 : 0.0);
 			O.Sulphur = Byte(Sour);
@@ -373,7 +377,7 @@ TSharedRef<FLandLiquids, ESPMode::ThreadSafe> SlonkLand::MakeLiquids(const FLand
 		const FVector2f Here = Climate.Read(F, U, V);
 		const double Wet = Here.X, Heat = Here.Y, Warm = SlonkTerrain::TemperatureN(P, D, Lk.LevelCm);
 		const double Hot = FMath::SmoothStep(0.1, 0.45, Warm);
-		if (Lk.Kind != 0)
+		if (Lk.Kind != 0 && bDissolves)
 		{
 			// No way out: its salt stays. The drier it lies the stronger, and in some of the strongest and shallowest something pink lives.
 			const double Strong = FMath::Clamp(1.15 - 1.6 * Wet + 0.5 * (LiquidRoll(Lk.Cell, 1) - 0.5), 0.0, 1.0);
@@ -401,19 +405,26 @@ TSharedRef<FLandLiquids, ESPMode::ThreadSafe> SlonkLand::MakeLiquids(const FLand
 		if (i < NL) { Settle(i); }
 		for (int32 k = WayFirst[i]; k < WayFirst[i + 1]; ++k)
 		{
+			if (Done[Ways[k].To]) { L.Lost += W[i].Water * Ways[k].Share; }
 			W[Ways[k].To].Add(W[i], Ways[k].Share);
 			if (--Waits[Ways[k].To] == 0 && !Done[Ways[k].To]) { Ready.Add(Ways[k].To); }
 		}
 	};
-	for (int32 r = 0; r < Ready.Num(); ++r) { Pass(Ready[r]); }
-	// (Lakes that run into one another round a ring, a lake with two ways out: the highest first.)
+	double Ran = 0.0;
+	for (const FWaters& X : W) { Ran += X.Water; }
+	int32 Next0 = 0;
+	auto Run = [&]() { for (; Next0 < Ready.Num(); ++Next0) { if (!Done[Ready[Next0]]) { Pass(Ready[Next0]); } } };
+	Run();
+	// (Lakes that run into one another round a ring, a lake with two ways out: the highest first, and after each all that waited on it
+	// alone, so only what comes round the ring again is not handed on.)
 	{
 		TArray<int32> Left;
 		for (int32 i = 0; i < Nodes; ++i) { if (!Done[i]) { Left.Add(i); } }
 		auto LevelOf = [&](int32 i) { return i < NL ? L.Lakes[i].LevelCm : M.Surface[RiverCell[i - NL]]; };
 		Left.Sort([&](int32 A, int32 B) { const float La = LevelOf(A), Lb = LevelOf(B); return La > Lb || (La == Lb && A < B); });
-		for (const int32 i : Left) { if (!Done[i]) { Pass(i); } }
+		for (const int32 i : Left) { if (!Done[i]) { Pass(i); Run(); } }
 	}
+	L.Lost /= FMath::Max(Ran, 1.0);
 
 	// ---- laid out over the cells ----
 	auto Pack = [&](const FLiquidMix& X)
@@ -424,8 +435,12 @@ TSharedRef<FLandLiquids, ESPMode::ThreadSafe> SlonkLand::MakeLiquids(const FLand
 		return FColor(Root(Cl.R), Root(Cl.G), Root(Cl.B), (uint8)FMath::Clamp(FMath::RoundToInt32(FLandLiquids::MurkOf(SeeM) * 255.0), 1, 255));
 	};
 	L.N = N;
+	L.World = World;
 	const FColor Plain = Pack(FLiquidMix());
-	L.Map.Init(FColor(Plain.R, Plain.G, Plain.B, 0), NC);
+	auto IsSea = [&M](int32 C) { return M.Down[C] == 255 && M.Surface[C] <= 0.f; };
+	// (Clear water's everywhere at first, for what runs where the model has no river, the field's own canyons'; none at sea.)
+	L.Map.SetNumUninitialized(NC);
+	for (int32 C = 0; C < NC; ++C) { L.Map[C] = FColor(Plain.R, Plain.G, Plain.B, IsSea(C) ? 0 : Plain.A); }
 	TArray<uint8> Laid;
 	Laid.SetNumZeroed(NC);
 	TArray<int32> Edge, Next;
@@ -463,7 +478,7 @@ TSharedRef<FLandLiquids, ESPMode::ThreadSafe> SlonkLand::MakeLiquids(const FLand
 		L.Map[C] = Pack(MixOf(W[NL + i])); Laid[C] = 1;
 		Edge.Add(C);
 		const int32 D = M.DownOf(C);
-		if (D >= 0 && M.Down[D] == 255 && M.Surface[D] <= 0.f) { Mouths.Add(i); }
+		if (D >= 0 && IsSea(D)) { Mouths.Add(i); }
 	}
 	// Out to sea: each river's water spreads from its mouth as far as it is great (0.8 km for each root of a m3 a second), thinning.
 	{
@@ -484,7 +499,7 @@ TSharedRef<FLandLiquids, ESPMode::ThreadSafe> SlonkLand::MakeLiquids(const FLand
 			for (int32 k = 0; k < Out.Num(); ++k)
 			{
 				const int32 X = Out[k];
-				const bool bSea = M.Down[X] == 255 && M.Surface[X] <= 0.f;
+				const bool bSea = IsSea(X);
 				const double Far = FVector::Dist(From, M.CellDir(X / NN, (X % NN) % N, (X % NN) / N)) * P.RadiusCm / CellCm;
 				const float Share = (float)(Whole * FMath::Square(FMath::Max(1.0 - Far / (ReachCells + 1.0), 0.0)));
 				if (Share <= 0.f) { continue; }
@@ -503,8 +518,10 @@ TSharedRef<FLandLiquids, ESPMode::ThreadSafe> SlonkLand::MakeLiquids(const FLand
 		}
 		for (const TPair<int32, FSea>& At : Seas)
 		{
+			// (On the coast's land no clearer than clear water: a stream of the field's own may run there.)
 			const FVector3f Mean = At.Value.Sum / At.Value.Weight;
-			L.Map[At.Key] = FColor((uint8)FMath::RoundToInt32(Mean.X), (uint8)FMath::RoundToInt32(Mean.Y), (uint8)FMath::RoundToInt32(Mean.Z), (uint8)FMath::RoundToInt32(At.Value.Most));
+			const uint8 Murk = (uint8)FMath::RoundToInt32(At.Value.Most);
+			L.Map[At.Key] = FColor((uint8)FMath::RoundToInt32(Mean.X), (uint8)FMath::RoundToInt32(Mean.Y), (uint8)FMath::RoundToInt32(Mean.Z), IsSea(At.Key) ? Murk : FMath::Max(Murk, Plain.A));
 			Laid[At.Key] = 1;
 		}
 	}
@@ -518,10 +535,13 @@ TSharedRef<FLandLiquids, ESPMode::ThreadSafe> SlonkLand::MakeLiquids(const FLand
 			{
 				const int32 Nb = M.Neighbour(C, K);
 				if (Laid[Nb]) { continue; }
-				const bool bSea = M.Down[Nb] == 255 && M.Surface[Nb] <= 0.f;
 				Laid[Nb] = 1; L.Map[Nb] = L.Map[C];
-				if (bSea) { L.Map[Nb].A = 0; }
-				else { Next.Add(Nb); }
+				if (IsSea(Nb)) { L.Map[Nb].A = 0; continue; }
+				Next.Add(Nb);
+				// (By the sea, no murkier than clear water: its edge is the sea's, which a muddy lake inland does not stain.)
+				bool bCoast = false;
+				for (int32 K2 = 0; K2 < 8 && !bCoast; ++K2) { bCoast = IsSea(M.Neighbour(Nb, K2)); }
+				if (bCoast) { L.Map[Nb].A = FMath::Min(L.Map[Nb].A, Plain.A); }
 			}
 		}
 		Swap(Edge, Next);

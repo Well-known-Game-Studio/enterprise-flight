@@ -79,13 +79,14 @@ bool FSlonkLandLiquidsTest::RunTest(const FString& Parameters)
 		Mud[0] += X.Silt; Mud[1] += B.Silt;
 		if (X.Flour < 0.03f) { continue; }
 		++Milky;
-		// (Ice somewhere on the land that drains to it.)
+		// (Ice over rock somewhere on the land that drains to it, its own cells aside.)
 		TArray<int32> Look2;
 		for (const TPair<int32, int32>& At : L->LakeOf) { if (At.Value == i) { Look2.Add(At.Key); } }
+		const int32 Own = Look2.Num();
 		bool bIce = false;
 		for (int32 k = 0; k < Look2.Num() && !bIce && Look2.Num() < 20000; ++k)
 		{
-			bIce = SlonkTerrain::TemperatureN(P, DirOf(Look2[k]), M->Surface[Look2[k]]) < 0.0;
+			bIce = (k >= Own || M->Lake[Look2[k]] < 100.f) && (ERock)M->Rock[Look2[k]] != ERock::Ice && SlonkTerrain::TemperatureN(P, DirOf(Look2[k]), M->Surface[Look2[k]]) < 0.0;
 			// (Up to the next lakes' own cells, not their arms over the shallows, whose cells drain past them.)
 			for (const int32 U : Into[Look2[k]]) { if (M->Lake[U] < 100.f || !L->LakeOf.Contains(U)) { Look2.AddUnique(U); } else if (L->LakeOf[U] != i) { bIce |= L->Lakes[L->LakeOf[U]].Mix.Flour > 0.f; } }
 		}
@@ -100,7 +101,16 @@ bool FSlonkLandLiquidsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("and more mud, with nothing to hold the soil"), Mud[1] > 1.5 * Mud[0]);
 
 	// ---- laid out: a lake's cells all its colour; a river's colour running on down it; the open sea untouched ----
-	int32 Odd = 0, Runs = 0, Jumps = 0, Sea = 0, Stained = 0;
+	int32 Odd = 0, Runs = 0, Jumps = 0, Sea = 0, Stained = 0, Glass = 0;
+	// (Where each river runs out, and how far its water may reach: 0.8 km for each root of a m3 a second, and a cell and a half.)
+	TArray<TPair<FVector, double>> Mouths;
+	const double CellCm = P.RadiusCm * UE_DOUBLE_PI / (2.0 * N);
+	for (int32 X = 0; X < 6 * NN; ++X)
+	{
+		const int32 D = M->DownOf(X);
+		if (D >= 0 && M->IsRiver(X) && M->Down[D] == 255 && M->Surface[D] <= 0.f) { Mouths.Emplace(DirOf(D), (8.0e4 * FMath::Sqrt(M->DischargeM3s(X)) + 1.6 * CellCm) / P.RadiusCm); }
+	}
+	int32 Astray = 0;
 	TMap<int32, FColor> Of;
 	for (const TPair<int32, int32>& At : L->LakeOf)
 	{
@@ -109,17 +119,30 @@ bool FSlonkLandLiquidsTest::RunTest(const FString& Parameters)
 	}
 	for (int32 X = 0; X < 6 * NN; ++X)
 	{
-		if (M->Down[X] == 255 && M->Surface[X] <= 0.f) { ++Sea; Stained += L->Map[X].A > 12 ? 1 : 0; continue; }
+		if (M->Down[X] == 255 && M->Surface[X] <= 0.f)
+		{
+			++Sea;
+			if (L->Map[X].A == 0) { continue; }
+			++Stained;
+			const FVector D = DirOf(X);
+			Astray += Mouths.ContainsByPredicate([&](const TPair<FVector, double>& At) { return FVector::Dist(At.Key, D) <= At.Value; }) ? 0 : 1;
+			continue;
+		}
+		// (No land without a colour of water that can be seen: the field's own canyon rivers run where the model has none.)
+		Glass += L->Map[X].A < 20 || (L->Map[X].R == 0 && L->Map[X].G == 0) ? 1 : 0;
 		const int32 D = M->DownOf(X);
-		if (D < 0 || !M->IsRiver(X) || !M->IsRiver(D) || L->LakeOf.Contains(X) || L->LakeOf.Contains(D) || M->Flow[X] < 0.95f * M->Flow[D]) { continue; }
+		if (D < 0 || !M->IsRiver(X) || !M->IsRiver(D) || L->LakeOf.Contains(X) || L->LakeOf.Contains(D) || M->Flow[X] < 0.985f * M->Flow[D]) { continue; }
+		// (Less than one part in 65 joining it: a twentieth, off steep bare ground, is mud enough to cloud it.)
 		const FColor A = L->Map[X], B = L->Map[D];
 		++Runs;
 		Jumps += FMath::Max3(FMath::Abs(A.R - B.R), FMath::Abs(A.G - B.G), FMath::Abs(A.B - B.B)) > 12 ? 1 : 0;
 	}
-	AddInfo(FString::Printf(TEXT("%d reaches with next to nothing joining them, %d of them changing colour; %.2f%% of the sea coloured by rivers"), Runs, Jumps, 100.0 * Stained / FMath::Max(Sea, 1)));
+	AddInfo(FString::Printf(TEXT("%d reaches with next to nothing joining them, %d of them changing colour; %.2f%% of the sea coloured by %d rivers, %d places of it off any; %.4f%% of the water not handed on"), Runs, Jumps, 100.0 * Stained / FMath::Max(Sea, 1), Mouths.Num(), Astray, 100.0 * L->Lost));
 	TestEqual(TEXT("each lake one colour"), Odd, 0);
-	TestTrue(TEXT("a river keeps its colour where nothing joins it"), Runs > 1000 && Jumps * 200 < Runs);
-	TestTrue(TEXT("the sea coloured off the rivers' mouths and nowhere else"), Stained > 0 && Stained * 10 < Sea);
+	TestTrue(TEXT("a river keeps its colour where nothing joins it"), Runs > 1000 && Jumps == 0);
+	TestTrue(TEXT("the sea coloured off the rivers' mouths and nowhere else"), Stained > 0 && Astray == 0);
+	TestEqual(TEXT("clear water, not none, on land off the model's rivers and lakes"), Glass, 0);
+	TestTrue(TEXT("the water that falls handed on to the sea or a closed lake"), L->Lost < 0.005);
 
 	// ---- as the ground's material finds it (terrain_material.py's reading of LiquidMap, step for step) ----
 	TArray<FColor> Tex;
@@ -142,7 +165,23 @@ bool FSlonkLandLiquidsTest::RunTest(const FString& Parameters)
 
 	// ---- and none on a world without water ----
 	const FPlanetTerrainParams Dry = APlanetBody::ParamsForCheck(EPlanetArchetype::Moon, 1737.0, 1);
-	TestFalse(TEXT("an airless moon has no waters"), SlonkLand::MakeLiquids(*SlonkLand::Build(Dry, 64), Dry, Look)->IsValid());
+	const TSharedRef<FLandModel, ESPMode::ThreadSafe> Airless = SlonkLand::Build(Dry, 64);
+	SlonkLand::Erode(*Airless, Dry);
+	TestFalse(TEXT("an airless moon has no waters"), SlonkLand::MakeLiquids(*Airless, Dry, Look)->IsValid());
+
+	// ---- a Titan's: methane, which dissolves no salt, over ice, which grinds to no flour ----
+	{
+		const FPlanetTerrainParams Pt = APlanetBody::ParamsForCheck(EPlanetArchetype::Moon, 2575.0, 1, INDEX_NONE, true);
+		const TSharedRef<FLandModel, ESPMode::ThreadSafe> Mt = SlonkLand::Build(Pt, 128);
+		SlonkLand::Erode(*Mt, Pt);
+		FLiquidWorld Hazy;
+		Hazy.Fresh = FLinearColor(0.035f, 0.03f, 0.022f); Hazy.Life = 0.f; Hazy.DarkWash = 0.9f;
+		const TSharedRef<FLandLiquids, ESPMode::ThreadSafe> Lt = SlonkLand::MakeLiquids(*Mt, Pt, Hazy);
+		int32 Closed = 0, Wrongly = 0;
+		for (const FLiquidLake& Lk : Lt->Lakes) { Closed += Lk.Kind == 1 ? 1 : 0; Wrongly += Lk.Mix.Salt > 0.f || Lk.Mix.Pink > 0.f || Lk.Mix.Flour > 0.f || Lk.Mix.Sulphur > 0.f || Lk.Mix.Pure > 0.f ? 1 : 0; }
+		AddInfo(FString::Printf(TEXT("a Titan: %d lakes, %d closed"), Lt->Lakes.Num(), Closed));
+		TestTrue(TEXT("a Titan's lakes hold no brine, no flour and no sulphur"), Lt->Lakes.Num() > 100 && Closed > 0 && Wrongly == 0);
+	}
 	return true;
 }
 

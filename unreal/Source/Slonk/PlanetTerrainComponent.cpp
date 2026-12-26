@@ -705,7 +705,10 @@ void UPlanetTerrainComponent::SetLiquids(const TSharedPtr<const FLandLiquids, ES
 {
 	Liquids = Map ? InLiquids : nullptr;
 	if (!MID) { return; }
-	if (Liquids.IsValid()) { MID->SetTextureParameterValue(TEXT("LiquidMap"), Map); }
+	// (None: the material's own stand-in, so the last world's texture is not held on to.)
+	UTexture* Shown = Map;
+	if (!Liquids.IsValid() && (!MID->Parent || !MID->Parent->GetTextureParameterValue(FHashedMaterialParameterInfo(TEXT("LiquidMap")), Shown))) { Shown = nullptr; }
+	if (Shown) { MID->SetTextureParameterValue(TEXT("LiquidMap"), Shown); }
 	MID->SetScalarParameterValue(TEXT("LiquidN"), Liquids.IsValid() ? (float)Liquids->N : 0.f);
 }
 
@@ -2430,7 +2433,7 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 			// (Their colours worked out again for this: the game keeps only the texture of them.)
 			FPlanetTerrainParams Bare = Params;
 			Bare.Land.Reset(); Bare.Detail.Reset();
-			const TSharedRef<FLandLiquids, ESPMode::ThreadSafe> Waters = SlonkLand::MakeLiquids(L, Bare, FLiquidWorld());
+			const TSharedRef<FLandLiquids, ESPMode::ThreadSafe> Waters = SlonkLand::MakeLiquids(L, Bare, Liquids->World);
 			for (int32 C = 0; C < 6 * NN; ++C)
 			{
 				const int32 R = L.DownOf(C);

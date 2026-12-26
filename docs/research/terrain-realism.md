@@ -249,6 +249,44 @@ A moon with air had an Earth's land in brown, with no sea and no weather of its 
 
 `Slonk.Terrain.Titan` holds where its seas, lakes, sand and rain lie, how far apart and how high its dunes are, that no step stands in them, and how steep its hills are. `ship spawnplanet moon 2575 hazy` makes one, and `ship terrain goto dune` finds its dunes.
 
+## What the water carries (stage 9, 2026-12-26)
+
+Every lake and river on a world was one colour. Each now has the colour of what is in it, and that comes from the land above it.
+
+**How it works** (`LandLiquids.h`)
+- **The rain picks things up.** Mud off steep bare ground and soft rock; rock flour from under ice that lies on rock; the brown of peat off wet, flat, wooded land; lime off limestone; sulphur and iron off hot ground.
+- **It runs down the land model's own rivers.** Where two meet they mix, by how much water each brings.
+- **Lakes change it.** Mud settles out. Rock flour, which sinks a few metres a year, mostly stays. The sun slowly bleaches the peat. A lake with no way out keeps its salt.
+- **The colour is worked out** from what the water scatters and what it takes, about the world's own water colour. So the same rules serve methane, ammonia and acid.
+- **How clear it is** comes with it. A lake's bed shows through clear shallows, and the sea off a river's mouth is stained as far as the river is great.
+
+| On an Earth of 12,300 lakes | How many |
+|---|---|
+| Clear | 8,030 |
+| Green with algae | 1,030 |
+| Deep, blue and pure | 990 |
+| Milky with rock flour | 870 |
+| Dark with peat | 420 |
+| Over lime | 410 |
+| Sulphur or iron | 390 |
+| Brine, 16 of them pink | 100 |
+| Muddy | 40 |
+
+With nothing alive on the same land there is no peat, no algae and nothing pink, and the rivers run brown, as nothing holds the soil. A Titan's lakes are nearly all black.
+
+**What it costs.** 0.2 to 0.6 s a world, once, off the game thread; 8 ms on it to make the texture; 24 MB on the card and as much beside it. Flights run as they did: the mean frame is within 2% in every phase of the benchmark.
+
+**What went wrong on the way**
+- **Hardly any mud.** The first rivers were all green. Mud colours water at far smaller amounts than was allowed for.
+- **Pink seas.** On a dry world whole inland seas were pink. Only some of the strongest and shallowest lakes are now.
+- **Every river stained the sea.** A small river coloured the whole 10 km cell it ran into. It takes only its own share now.
+- **A stain that stopped short of the beach.** The cells along the coast count as land, and had none of it.
+- **Found by the review:** rivers in the field's own canyons, which the land model does not hold, would have been drawn as dry sand; a river could lose much of its water where lakes on one level run into one another; rain on a lake counted as if it had run through peat, which browned the big lakes; and a Titan's methane dissolved salt.
+
+`Slonk.Land.Liquids` holds that rock flour is only found below ice, that a lake is one colour and a river keeps its colour where nothing joins it, that the sea is stained only off a river's mouth, that the water is handed on (99.6% of it: where lakes run into one another round a ring, what comes round again is not), that a Titan has no brine, and that the material reads the map as it is laid out. `Lab.Liquids` draws whole worlds of it in seconds, to `Saved/LandLab/liquids`. In the game, `ship terrain goto lake:pink 14000 across lit` goes to the nearest lake of a kind (a word of what the scanner calls it), and `meeting` to where two unlike rivers join. `slonk.Land.Liquids 0` has them all alike, as before.
+
+**Not done.** Within one lake the colour is the same all over, so a muddy river does not show where it runs into a clear one. Lakes do not freeze. Hot springs and geysers come next, and would use the same map of hot ground.
+
 ## Proposed stages
 
 1. **Main valleys everywhere** (built). The model lays a valley through every one of its cells (some 10 km), so all tiles share them.
@@ -259,6 +297,7 @@ A moon with air had an Earth's land in brown, with no sea and no weather of its 
 6. **Rock up close** (built, but for fans of scree: see above): cliffs and ledges on steep ground.
 7. **Each world worn by what it has** (built: see above): craters and lava, and no water's shapes, where no rain falls.
 8. **A Titan** (built: see above): methane for water, seas and lakes at the poles, dunes about the equator.
+9. **What the water carries** (built: see above): each lake and river its own colour, from the land above it.
 
 Each stage is its own pull request, judged by the hollows measure, by pictures, and by the existing river tests.
 

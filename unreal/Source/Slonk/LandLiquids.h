@@ -68,12 +68,16 @@ struct SLONK_API FLandLiquids
 {
 	int32 N = 0;
 	/** At each cell (FLandModel::Index): the colour of the water there, each channel the square root of the linear one, and in A
-	 *  its murk (MurkOf); on the land beside the water, that water's; out at sea, what the rivers bring, its murk fading
+	 *  its murk (MurkOf); on the land beside the water, that water's, and further off clear water's; out at sea, what the rivers bring, its murk fading
 	 *  to 0 past their plumes. Laid out for a texture by ToTexture. */
 	TArray<FColor> Map;
 	TArray<FLiquidLake> Lakes;
 	/** Which of Lakes each lake's cell is of. */
 	TMap<int32, int32> LakeOf;
+	/** What they were worked out for. */
+	FLiquidWorld World;
+	/** How much of the water that ran off the land was not handed on, where lakes run into one another round a ring (a share of it all). */
+	double Lost = 0.0;
 	/** How long it took, s. */
 	double Seconds = 0.0;
 

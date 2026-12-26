@@ -638,7 +638,8 @@ settled *= max(keptT, keptC * step(0.35, region));
 // Clearings round the settlements, where the people live: every city point within a cell of the pixel across the ground
 // whose region is strong enough, and every town point within a cell whose region x cluster is and that no city claims
 // (as EnumerateTowns skips one inside a city's ground; the city points listed for that, lived at or not, at most four).
-// The points of the pixel's cell and the 26 about it, as the search above takes them: all within a cell are among them. SlonkCities::ClearingAt mirrors this: the scatter thins its trees by it, so the ground and the trees part
+// The points of the pixel's cell and the 26 about it, as the search above takes them: all within a cell
+// are among them, but for one in a hundred and fifty that lies well over the ground or under it as well. SlonkCities::ClearingAt mirrors this: the scatter thins its trees by it, so the ground and the trees part
 // at the same edge, and it is the pixel's own, the same from any height (but on slopes, below, which are the chunk's)
 // out to 50 km from the view, about as far as any tree is drawn: from there to 200 km each gives way to the share of the
 // ground its people have cleared, or from orbit a continent was all pale spots. Only where the scatter clears its trees for
@@ -782,7 +783,10 @@ float3 sea = lerp(ShallowColor, OceanColor, depth);
 // FLandLiquids::ToTexture: its cube's faces three across and two down, LiquidN texels to a face's side; each channel the
 // root of the linear one, and in A how murky it is, 3 m over 3 m and how far down one sees). Without a map (LiquidN 0)
 // all are the one FreshColor. Off a river's mouth the sea takes the colour of what it brings, as murky as that is.
-float river = water * saturate(hN * ReliefCm / 500.0);
+// (By the ground's height, a river's being its water's; or a lake's surface's, where its bed lies near the sea's level or under it: well over
+// the sea's, as its depth and its bed's height are kept too roughly to tell a few metres.)
+float bedCm = hN >= 0.0 ? hN * ReliefCm : hN * OceanDepthCm;
+float river = water * max(saturate(bedCm / 500.0), saturate((bedCm + max(wD, 0.0) * 1.0e5 - 1500.0) / 1000.0));
 float3 fresh = FreshColor; float murk = 0.2; float plume = 0.0;
 [branch] if (LiquidN > 0.5 && water > 0.001)
 {
@@ -793,7 +797,8 @@ float3 fresh = FreshColor; float murk = 0.2; float plume = 0.0;
     float2 lt = clamp((atan(st) * 1.2732395447 + 1.0) * 0.5 * LiquidN, 0.5, LiquidN - 0.5);
     float4 lq = LiquidMap.SampleLevel(View.MaterialTextureBilinearClampedSampler, (lf * LiquidN + lt) / (LiquidN * float2(3.0, 2.0)), 0.0);
     fresh = lq.rgb * lq.rgb;
-    murk = max(lq.a, 0.004);
+    // (No clearer than the purest lake: past a coast the map falls to 0, for the sea.)
+    murk = max(lq.a, 0.1);
     plume = smoothstep(0.3, 0.9, lq.a) * (1.0 - river);
 }
 sea = lerp(sea, fresh, plume);
