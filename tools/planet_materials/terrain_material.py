@@ -598,12 +598,11 @@ float wayCover = 0.0, wayGlow = 0.0;
         int3 flw = ti + (int3)fq;
         if (kw == 0) { fl0 = flw; fr0 = frw; } else if (kw == 1) { fl1 = flw; fr1 = frw; } else { fl2 = flw; fr2 = frw; }
         // The weights from the eight cells round the pixel (SlonkCities' NearestSq); the nearest settlement points from
-        // the 27 round its nearest cell corner, only those near enough the surface to be settlements (its NearestPoints).
-        int3 rb = int3(frw >= 0.5) - 1;
+        // its cell and the 26 about it, only those near enough the surface to be settlements (its NearestPoints).
         int nw = kw == 0 ? 8 : 27;
         [loop] for (int iw = 0; iw < nw; iw++)
         {
-            int3 off = kw == 0 ? int3(iw & 1, (iw >> 1) & 1, (iw >> 2) & 1) : rb + int3(iw % 3, (iw / 3) % 3, iw / 9);
+            int3 off = kw == 0 ? int3(iw & 1, (iw >> 1) & 1, (iw >> 2) & 1) : int3(iw % 3, (iw / 3) % 3, iw / 9) - 1;
             int3 cwk = (flw + off) & 4095;
             uint hw = ((uint)cwk.x * 73856093u) ^ ((uint)cwk.y * 19349663u) ^ ((uint)cwk.z * 83492791u) ^ (0x9e3779b9u + (uint)kw * 0x85ebca6bu);
             hw = (hw ^ (hw >> 13)) * 0x5bd1e995u; hw ^= hw >> 15;
@@ -639,8 +638,7 @@ settled *= max(keptT, keptC * step(0.35, region));
 // Clearings round the settlements, where the people live: every city point within a cell of the pixel across the ground
 // whose region is strong enough, and every town point within a cell whose region x cluster is and that no city claims
 // (as EnumerateTowns skips one inside a city's ground; the city points listed for that, lived at or not, at most four).
-// The points of the 27 cells round the pixel's nearest corner, as the search above takes them: all within a cell are
-// among them. SlonkCities::ClearingAt mirrors this: the scatter thins its trees by it, so the ground and the trees part
+// The points of the pixel's cell and the 26 about it, as the search above takes them: all within a cell are among them. SlonkCities::ClearingAt mirrors this: the scatter thins its trees by it, so the ground and the trees part
 // at the same edge, and it is the pixel's own, the same from any height (but on slopes, below, which are the chunk's)
 // out to 50 km from the view, about as far as any tree is drawn: from there to 200 km each gives way to the share of the
 // ground its people have cleared, or from orbit a continent was all pale spots. Only where the scatter clears its trees for
@@ -659,10 +657,9 @@ if (lit > 0.0 && Clearings > 0.5 && treeD > 0.0 && farOff < 1.0)
     {
         float wcs = lv == 1 ? 640000.0 : 160000.0;
         int3 flv = lv == 1 ? fl1 : fl2; float3 frv = lv == 1 ? fr1 : fr2;
-        int3 rbv = int3(frv >= 0.5) - 1;
         [loop] for (int iw = 0; iw < 27; iw++)
         {
-            int3 off = rbv + int3(iw % 3, (iw / 3) % 3, iw / 9);
+            int3 off = int3(iw % 3, (iw / 3) % 3, iw / 9) - 1;
             int3 cwk = (flv + off) & 4095;
             uint hw = ((uint)cwk.x * 73856093u) ^ ((uint)cwk.y * 19349663u) ^ ((uint)cwk.z * 83492791u) ^ (0x9e3779b9u + (uint)lv * 0x85ebca6bu);
             hw = (hw ^ (hw >> 13)) * 0x5bd1e995u; hw ^= hw >> 15;

@@ -541,7 +541,7 @@ namespace
 
 	/**
 	 * The two nearest settlement points of a level to a point on the sea-level sphere (Dir), as the terrain material
-	 * finds them: among the 27 cells round the cell corner nearest it, only points within nine tenths of a cell of the
+	 * finds them: among its cell and the 26 about it, only points within nine tenths of a cell of the
 	 * surface (WalkLevel's, measured along the point's up), in the material's order. How many of the two it found.
 	 */
 	int32 NearestPoints(const FVector& Dir, double R, int32 Level, FVector& OutA, uint32& OutHA, FVector& OutB, uint32& OutHB)
@@ -550,8 +550,7 @@ namespace
 		const FVector X = Dir * R;
 		const FVector Q = X / Cell - FVector(0.5, 0.5, 0.5);
 		const FVector Fl(FMath::Floor(Q.X), FMath::Floor(Q.Y), FMath::Floor(Q.Z));
-		const FVector Fr = Q - Fl;
-		const FIntVector Base((int32)Fl.X + (Fr.X >= 0.5 ? 0 : -1), (int32)Fl.Y + (Fr.Y >= 0.5 ? 0 : -1), (int32)Fl.Z + (Fr.Z >= 0.5 ? 0 : -1));
+		const FIntVector Base((int32)Fl.X - 1, (int32)Fl.Y - 1, (int32)Fl.Z - 1);
 		double D1 = 1.0e30, D2 = 1.0e30;
 		int32 N = 0;
 		for (int32 i = 0; i < 27; ++i)
@@ -569,8 +568,9 @@ namespace
 		return FMath::Min(N, 2);
 	}
 	/** The present points of a level near the surface round a point on the sea-level sphere, as the material's search
-	 *  takes them: the 27 cells round the cell corner nearest it, in its order, only points within nine tenths of a
-	 *  cell of the surface along the point's up. Every such point within a cell of it across the ground is among them. */
+	 *  takes them: its cell and the 26 about it, in its order, only points within nine tenths of a cell of the surface
+	 *  along the point's up. Every point within a cell of it is among them. (Taken about the cell corner nearest it, a cell
+	 *  too far on from the upper half of each, one in twelve was missed, and its clearing ended in a straight line.) */
 	template <typename FVisit>
 	void SurfacePointsAround(const FVector& Dir, double R, int32 Level, FVisit&& Visit)
 	{
@@ -578,8 +578,7 @@ namespace
 		const FVector X = Dir * R;
 		const FVector Q = X / Cell - FVector(0.5, 0.5, 0.5);
 		const FVector Fl(FMath::Floor(Q.X), FMath::Floor(Q.Y), FMath::Floor(Q.Z));
-		const FVector Fr = Q - Fl;
-		const FIntVector Base((int32)Fl.X + (Fr.X >= 0.5 ? 0 : -1), (int32)Fl.Y + (Fr.Y >= 0.5 ? 0 : -1), (int32)Fl.Z + (Fr.Z >= 0.5 ? 0 : -1));
+		const FIntVector Base((int32)Fl.X - 1, (int32)Fl.Y - 1, (int32)Fl.Z - 1);
 		for (int32 i = 0; i < 27; ++i)
 		{
 			const FIntVector C = Base + FIntVector(i % 3, (i / 3) % 3, i / 9);
@@ -1441,8 +1440,8 @@ bool SlonkCities::PaintedRoadWithin(const FPlanetTerrainParams& P, const FCivili
 
 bool SlonkCities::RoadMayComeWithin(const FPlanetTerrainParams& P, const FCivilization& Civ, const FVector& CentreLocalCm, double ReachCm)
 {
-	// A road runs between the two nearest town points of a place on it, both among the 27 cells round its nearest cell
-	// corner (NearestPoints): each within two and a half cells of it each way, near the surface, and the two within
+	// A road runs between the two nearest town points of a place on it, both among its cell and the 26 about it
+	// (NearestPoints): each within two and a half cells of it each way, near the surface, and the two within
 	// 3 sqrt(3) cells of each other. Between them it keeps within 0.15 of their distance apart of the straight line (the
 	// grown S-curve's 0.12 is the most it wanders), out to its half-width (4.5 m at the most). So a road near here runs
 	// between two of the town points round the reach that are lived at (and neither one a people who do not pave would
