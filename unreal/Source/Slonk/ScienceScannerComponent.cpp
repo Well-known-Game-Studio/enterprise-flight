@@ -527,6 +527,12 @@ void UScienceScannerComponent::FactsForWorld(const APlanetBody* P, FScanRecord& 
 			for (int32 k = 0; k < FMath::Min(Order.Num(), 4); ++k) { Parts.Add(FString::Printf(TEXT("%s %d%%"), SlonkLand::Traits((ERock)Order[k]).Name, FMath::RoundToInt(Shares[Order[k]] * 100.f))); }
 			if (Parts.Num() > 0) { R.Facts.Add(FString::Printf(TEXT("Crust: %s; %s"), SlonkLand::CrustName((ECrust)TP.Crust), *FString::Join(Parts, TEXT(", ")))); }
 		}
+		// What its lakes hold (LandLiquids.h), once its land is near enough to be worked out.
+		if (P->GetLiquids().IsValid())
+		{
+			const FString Lakes = P->GetLiquids()->Summary();
+			if (!Lakes.IsEmpty()) { R.Facts.Add(TEXT("Lakes: ") + Lakes); }
+		}
 		if (Marks.Has(ELandmark::ReefTower) || Marks.Has(ELandmark::Mound))
 		{
 			R.Facts.Add(FString::Printf(TEXT("Biostructures: %s%s%s"), Marks.Has(ELandmark::ReefTower) ? TEXT("reef towers in the shallows") : TEXT(""),
