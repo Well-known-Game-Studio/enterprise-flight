@@ -352,13 +352,14 @@ float wD = UV7.y; float wDpx = max(fwidth(wD), 1e-6);
 float water = wD > 0.0 ? saturate(0.5 + wD / wDpx) : 0.0;
 // The land model's rivers. Linear between the points, the distance across a river (UV4.x, in its half-widths, signed by
 // the side) is exact along a straight stretch however coarse the mesh, so the river is drawn to the pixel from it, as far
-// off as it is seen and with no steps at its banks: at least a pixel and a half wide, as faint as it is narrower than
-// that. Only where the triangle is the one river's (UV4.y over nothing: a corner of it has that river all about it, so all
-// three have it); where it is not (where rivers meet), from whether each corner is in its water (UV5.y).
+// off as it is seen and with no steps at its banks: at least a pixel and a half wide, and fainter the narrower it is than
+// that (by the root of it, with the bars along it: rBars, below). Only where the triangle is the one river's (UV4.y over
+// nothing: a corner of it has that river all about it, so all three have it); where it is not (where rivers meet), from
+// whether each corner is in its water (UV5.y).
 float rS = UV4.x;
 float rPx = max(fwidth(rS), 1e-4);
 float rHw = max(1.0, 0.75 * rPx);
-float rCov = saturate(0.5 + (rHw - abs(rS)) / rPx) / rHw;
+float rCov = saturate(0.5 + (rHw - abs(rS)) / rPx) / sqrt(rHw);
 float rIn = saturate(0.5 + (UV5.y - 0.5) / max(fwidth(UV5.y), 1e-4));
 water = max(water, UV4.y > 1e-4 ? rCov : rIn);
 float dist = max(distance(Cam, WP), 1.0);
@@ -782,14 +783,16 @@ float salt = saturate(UV5.x) * (1.0 - water) * exp(-reedD * 3.0);
 float depth = smoothstep(0.0, 4000.0, max(-hN * OceanDepthCm, 0.0));
 float3 sea = lerp(ShallowColor, OceanColor, depth);
 // Rivers and lakes (water above sea level): the colour of what each carries, from the world's map of its waters (LiquidMap,
-// FLandLiquids::ToTexture: its cube's faces three across and two down, LiquidN texels to a face's side; each channel the
-// root of the linear one, and in A how murky it is, 3 m over 3 m and how far down one sees). Without a map (LiquidN 0)
-// all are the one FreshColor. Off a river's mouth the sea takes the colour of what it brings, as murky as that is.
+// FLandLiquids::ToTexture: its cube's faces three across and two down, LiquidN texels to a face's side and one more about
+// it of the faces it meets; each channel the root of the linear one, and in A how murky it is, 3 m over 3 m and how far
+// down one sees). Without a map (LiquidN 0) all are the one FreshColor. Off a river's mouth the sea takes the colour of
+// what it brings, as murky as that is.
 // (Told from the sea by its bed's height over the sea's level; and a lake, whose bed may lie as low as the sea's, by its being
 // still water (UV7.y over 0) in a triangle with no corner in the sea's (the colour's green).
-// A great river's last reach, its bed under the sea's level, is drawn as the sea.)
+// A great river's last reach, its bed under the sea's level, is drawn as the sea. Not by how much of the pixel is water,
+// which is seen to at the end: its edge had the sea's sand and surf, a pale line about every lake and down each small river.)
 float inLake = wD > 0.0 ? 1.0 - saturate(Col.g * 1000.0) : 0.0;
-float river = water * max(saturate(hN * ReliefCm / 500.0), inLake);
+float river = max(saturate(hN * ReliefCm / 500.0), inLake);
 float3 fresh = FreshColor; float murk = 0.2; float plume = 0.0;
 [branch] if (LiquidN > 0.5 && water > 0.001)
 {
@@ -797,8 +800,8 @@ float3 fresh = FreshColor; float murk = 0.2; float plume = 0.0;
     if (aL.x >= aL.y && aL.x >= aL.z) { lf = float2(U.x > 0.0 ? 0.0 : 1.0, 0.0); st = float2(U.y / U.x, U.z / aL.x); }
     else if (aL.y >= aL.z) { lf = U.y > 0.0 ? float2(2.0, 0.0) : float2(0.0, 1.0); st = float2(-U.x / U.y, U.z / aL.y); }
     else { lf = float2(U.z > 0.0 ? 1.0 : 2.0, 1.0); st = float2(U.y / aL.z, -U.x / U.z); }
-    float2 lt = clamp((atan(st) * 1.2732395447 + 1.0) * 0.5 * LiquidN, 0.5, LiquidN - 0.5);
-    float4 lq = LiquidMap.SampleLevel(View.MaterialTextureBilinearClampedSampler, (lf * LiquidN + lt) / (LiquidN * float2(3.0, 2.0)), 0.0);
+    float2 lt = 1.0 + clamp((atan(st) * 1.2732395447 + 1.0) * 0.5 * LiquidN, 0.0, LiquidN);
+    float4 lq = LiquidMap.SampleLevel(View.MaterialTextureBilinearClampedSampler, (lf * (LiquidN + 2.0) + lt) / ((LiquidN + 2.0) * float2(3.0, 2.0)), 0.0);
     fresh = lq.rgb * lq.rgb;
     // (No clearer than the purest lake: past a coast the map falls to 0, for the sea.)
     murk = max(lq.a, 0.1);
@@ -815,7 +818,7 @@ float night = saturate(-dot(Nn, normalize(SunDirection)) * 6.0 + 0.1);
 // foam lines the shore and rides the crests, and rivers get smaller ripples. On a living world (PlanktonGlow,
 // ShoalDensity) shoals swim under the surface and the plankton glow where the sea is stirred at night; a ship
 // hovering low over it (ShipStir) stirs it. All three are 0 on every other world, which skips them.
-float3 waterN = 0; float foam = 0; float plankton = 0.0;
+float3 waterN = 0; float foam = 0; float plankton = 0.0; float rBars = 0.0;
 if (water > 0.001)
 {
     float3 aU = abs(U);
@@ -878,6 +881,12 @@ if (water > 0.001)
     // (Dark where the rain washes its dust down into it.)
     float3 sand = LandColor2 * 0.85 * lerp(float3(1.0, 1.0, 1.0), StainColor, DarkWash);
     sea = lerp(lerp(sand, sea, max(smoothstep(0.0, 600.0, depthCm), plume)), sea, river);
+    // A river narrower than a pixel or two, with the bars of dry sand along it in the same pixel: what shows a small river
+    // from orbit, whose water may be as dark as the ground (rPx: a pixel, in its half-widths; where rivers meet, by how far
+    // off it is, for one some 120 m wide). None from nearer, where its water is seen and its banks are the land's, nor on a
+    // lake.
+    rBars = wD > 0.0 ? 0.0 : 0.7 * river * smoothstep(1.0, 3.0, UV4.y > 1e-4 ? rPx : dist * 1.7e-7);
+    sea = lerp(sea, sand * 1.3, rBars);
     // A lake's bed through its water, as far down as one sees in it (UV7.y its depth there), tinted by the water over it.
     if (LiquidN > 0.5 && wD > 0.0 && river > 0.0)
     {
@@ -1119,7 +1128,7 @@ float dh2 = dot(gfb, T2) * bumpCm;
 texN *= 1.0 - geoGloss;
 Nrm = normalize(Nn - T1 * dh1 - T2 * dh2 + texN * (1.0 - water) + waterN * water * (1.0 - seaIce));
 float seaRough = lerp(OceanRoughness, 0.12, river);
-seaRough = lerp(lerp(seaRough, 0.09, 0.5 * (1.0 - smoothstep(300000.0, 2000000.0, dist))), 0.7, foam);
+seaRough = lerp(lerp(seaRough, 0.09, 0.5 * (1.0 - smoothstep(300000.0, 2000000.0, dist))), 0.7, max(foam, rBars));
 // Rain still falling on it dimples it past where its rings are seen, so it mirrors less sharply (as far as the wet ground
 // is drawn about the camera).
 float rainDimple = saturate(RainRate / 6.0) * (1.0 - smoothstep(WetReach * 0.7, WetReach * 1.3, dist));

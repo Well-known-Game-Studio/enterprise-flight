@@ -60,7 +60,11 @@ struct FLiquidLake
 	float LevelCm = 0.f;
 	float DepthCm = 0.f;
 	uint8 Kind = 0;
+	/** Whether the ground draws it: some lakes of the model have no shore of their own in it (FLandModel::ShoreLevels). */
+	bool bDrawn = true;
 	FLiquidMix Mix;
+	/** Whether there is water to be seen: not a dry pan's crust, nor one not drawn. */
+	bool IsWater() const { return Kind != 2 && bDrawn; }
 };
 
 /** A world's waters: a colour and a murk at every cell of its land model, and what each of its lakes holds. */
@@ -75,12 +79,12 @@ struct SLONK_API FLandLiquids
 	/** The most the murk may be and stain no sea (seen 7 m into): the material's plume starts at 0.3. */
 	static constexpr uint8 CoastMurk = 76;
 	TArray<FLiquidLake> Lakes;
-	/** Which of Lakes each lake's cell is of. */
+	/** Which of Lakes each lake's cell is of (the game lets it go too: some 25 MB on a world of many lakes). */
 	TMap<int32, int32> LakeOf;
 	/** What they were worked out for. */
 	FLiquidWorld World;
 	/** How much of the water that ran into the rivers and lakes came neither to the sea nor to a lake with no way out (a share of
-	 *  it all): where lakes run into one another round a ring, what comes round it again. */
+	 *  it all): next to none. */
 	double Lost = 0.0;
 	/** How long it took, s. */
 	double Seconds = 0.0;
@@ -90,8 +94,11 @@ struct SLONK_API FLandLiquids
 	bool HasMap() const { return N > 0 && Map.Num() == 6 * N * N; }
 	/** The lake a cell is of, or null. */
 	const FLiquidLake* LakeAt(int32 Cell) const { const int32* I = LakeOf.Find(Cell); return I ? &Lakes[*I] : nullptr; }
-	/** The faces side by side, three across and two down, 3N by 2N: what the ground's material reads (its LiquidAt). */
-	void ToTexture(TArray<FColor>& Out) const;
+	/** The faces side by side, three across and two down, each with a texel more about it of the faces it meets, so that what is
+	 *  read between two texels runs on over the cube's edges: 3 by 2 Sides, what the ground's material reads (LiquidMap). The
+	 *  model it was made for. */
+	void ToTexture(const FLandModel& M, TArray<FColor>& Out) const;
+	int32 Side() const { return N + 2; }
 
 	/** A mix's colour (deep water's, linear) on a world, and how far down one sees in it, m. */
 	static FLinearColor ColourOf(const FLiquidMix& Mix, const FLiquidWorld& World, double* OutSeeM = nullptr);

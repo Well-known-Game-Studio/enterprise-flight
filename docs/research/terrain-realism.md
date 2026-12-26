@@ -264,32 +264,34 @@ Every lake and river on a world was one colour. Each now has the colour of what 
 
 | On an Earth of 12,300 lakes | How many |
 |---|---|
-| Clear | 8,030 |
+| Clear | 8,020 |
 | Green with algae | 1,030 |
 | Deep, blue and pure | 990 |
 | Milky with rock flour | 870 |
 | Dark with peat | 420 |
-| Over lime | 410 |
+| Over lime | 400 |
 | Sulphur or iron | 390 |
 | Brine, 16 of them pink | 100 |
 | Muddy | 40 |
 
 With nothing alive on the same land there is no peat, no algae and nothing pink, and the rivers run brown, as nothing holds the soil. A Titan's lakes are nearly all black.
 
-**What it costs.** 0.2 to 0.6 s a world, once, off the game thread; 8 ms on it to make the texture; 24 MB on the card and as much beside it. Flights run as they did: the mean frame is within 2% in every phase of the benchmark.
+**What it costs.** 0.2 to 0.7 s a world, once, off the game thread; 8 ms on it to make the texture; 24 MB on the card and as much beside it. Flights run as they did: the mean frame is within 2% in every phase of the benchmark.
 
 **What went wrong on the way**
 - **Hardly any mud.** The first rivers were all green. Mud colours water at far smaller amounts than was allowed for.
 - **Pink seas.** On a dry world whole inland seas were pink. Only some of the strongest and shallowest lakes are now.
 - **Every river stained the sea.** A small river coloured the whole 10 km cell it ran into. It takes only its own share now.
 - **A stain that stopped short of the beach.** The cells along the coast count as land, and had none of it.
-- **Found by the review:** rivers in the field's own canyons, which the land model does not hold, would have been drawn as dry sand; a river could lose much of its water where lakes on one level run into one another; rain on a lake counted as if it had run through peat, which browned the big lakes; and a Titan's methane dissolved salt.
+- **Found by the review:** rivers in the field's own canyons, which the land model does not hold, would have been drawn as dry sand; rain on a lake counted as if it had run through peat, which browned the big lakes; and a Titan's methane dissolved salt.
 - **One of those fixes brought a fault of its own.** A lake near the sea's level was told from the sea by adding its depth to its bed's height, both read between the mesh's points. From high up those points lie far apart, and by the reckoning a strip of sea under a high coast would have counted as a lake. Then each point in a lake was marked, in the channel that says how sheltered a shore is, and blended with that, the mark came in so slowly that a low lake would have kept a ring of sea just inside its shore. (No lake's bed lies under the sea's level in the land model; drawn from far off, with 20 km and more between the points, the beds of some thirty by the coast do, on one Earth of 12,000 lakes.) Now the sea's points are marked instead, in a place of their own: still water with none of them about it is a lake's.
-- **A faint line on the land about lakes and along the coasts,** a pixel wide, and there before this. The water's edge was drawn over half a pixel either side of the shore, and the outer half came up again one triangle inland, on low ground the most. The edge is softened inside the water now.
+- **A faint line on the land about lakes and along the coasts,** a pixel wide, and there before this. The water's edge was drawn over half a pixel either side of the shore, and the outer half came up again one triangle inland, on low ground the most. The edge is softened inside the water now. That was half of it: a pixel only partly water was also drawn as partly the sea's, with its sand and surf, so every lake had a pale rim and small rivers from the air were pale all over. A lake's or a river's water is its own now, however little of the pixel it fills. But that false surf was also what showed small rivers from orbit: water as dark as the ground does not. A river narrower than a pixel or two now has the dry sand of its bars in with its water, and shows as a faint tan line.
+- **Lakes that lost their water.** Where a lake is under a metre deep between two deeper parts, its shallows were taken for a river: the water ran out of the lake and back into it, and what went that way went no further. With the same rain on every cell, an Earth lost 2% of its water so and a dry world a quarter, and that one's lakes further down came out too clear. A lake's shallows are its own now, and no water is lost on any world looked at.
+- **A step in the sea's stain at the cube's edges.** Each face of the map was read alone, so a river that comes out by an edge would have stained the sea up to a straight line. Each face now has a row of its neighbours' water about it.
 
-`Slonk.Land.Liquids` holds that rock flour is only found below ice, that a lake is one colour and a river keeps its colour where nothing joins it, that the sea is stained only off a river's mouth and by no lake beside it, that the water is handed on (99.6% of it on the test's world, 98.3% to 99.8% on three at the game's own 1,024 cells to a face: where lakes run into one another round a ring, what comes round again is not), that a Titan has no brine, and that the material reads the map as it is laid out. `Lab.Liquids` draws whole worlds of it in seconds, to `Saved/LandLab/liquids`. In the game, `ship terrain goto lake:pink 14000 across lit` goes to the nearest lake of a kind (a word of what the scanner calls it), and `meeting` to where two unlike rivers join. `slonk.Land.Liquids 0` has them all alike, as before.
+`Slonk.Land.Liquids` holds that rock flour is only found below ice, that a lake is one colour and a river keeps its colour where nothing joins it, that the sea is stained only off a river's mouth and by no lake beside it, that all the water is handed on, to the sea or a lake with no way out, that a Titan has no brine, that the mesh marks the sea's water and never a lake's, and that the map is read as it is laid out and runs on over the cube's edges. (It reads it by a copy of the material's code, and fails if that code changes and the copy doesn't.) `Lab.Liquids` draws whole worlds of it in seconds, to `Saved/LandLab/liquids`. In the game, `ship terrain goto lake:pink 14000 across lit` goes to the nearest lake of a kind (a word of what the scanner calls it), and `meeting` to where two unlike rivers join. `slonk.Land.Liquids 0` has them all alike, as before.
 
-**Not done.** Within one lake the colour is the same all over, so a muddy river does not show where it runs into a clear one. Lakes do not freeze. Hot springs and geysers come next, and would use the same map of hot ground.
+**Not done.** Within one lake the colour is the same all over, so a muddy river does not show where it runs into a clear one. Lakes do not freeze, but on a world that keeps one side to its sun. Hot springs and geysers come next, and would use the same map of hot ground.
 
 ## Proposed stages
 

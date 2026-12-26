@@ -4453,9 +4453,10 @@ void APlanetBody::UpdateLiquids()
 		const TSharedRef<FLandLiquids, ESPMode::ThreadSafe> L = SlonkLand::MakeLiquids(*Model, P, World);
 		if (!L->IsValid()) { return nullptr; }
 		// (No smaller mips: the faces lie side by side in it, and would run into one another.)
-		Image->W = 3 * L->N; Image->H = 2 * L->N;
-		L->ToTexture(Image->Mips.AddDefaulted_GetRef());
+		Image->W = 3 * L->Side(); Image->H = 2 * L->Side();
+		L->ToTexture(*Model, Image->Mips.AddDefaulted_GetRef());
 		L->Map.Empty();
+		L->LakeOf.Empty();
 		return L;
 	};
 	if (CVarLandSync.GetValueOnGameThread() != 0)

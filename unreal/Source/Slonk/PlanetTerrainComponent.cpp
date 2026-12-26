@@ -2070,6 +2070,22 @@ double UPlanetTerrainComponent::ChunkHeightAtForTest(const TArray<float>& Height
 	return GridHeightAt(Heights, Steps, Depth, X, Y, U, V);
 }
 
+void UPlanetTerrainComponent::BuildChunkWaterForTest(const FPlanetTerrainParams& P, int32 Face, int32 Depth, int64 X, int64 Y, int32 Steps, TArray<FVector>& OutDirs, TArray<FVector3f>& OutWater)
+{
+	FScatterSettings Bare;
+	Bare.bEnabled = false;
+	FBuildResult R;
+	BuildChunk(P, Bare, SlonkScatter::FMoteSettings(), Face, Depth, X, Y, Steps, R);
+	OutDirs.Reset(); OutWater.Reset();
+	if (!R.Mesh) { return; }
+	const FDynamicMeshAttributeSet* A = R.Mesh->Attributes();
+	for (int32 V = 0; V < (Steps + 1) * (Steps + 1); ++V)
+	{
+		OutDirs.Add((R.Origin + R.Mesh->GetVertex(V)).GetSafeNormal());
+		OutWater.Add(FVector3f(A->PrimaryColors()->GetElement(V).Y, A->GetUVLayer(7)->GetElement(V).Y, A->GetUVLayer(5)->GetElement(V).Y));
+	}
+}
+
 uint32 UPlanetTerrainComponent::ChunkBuildCrcForTest(const FPlanetTerrainParams& P, const FScatterSettings& S, int32 Face, int32 Depth, int64 X, int64 Y, int32 Steps,
 	const SlonkScatter::FMoteSettings* Motes)
 {
@@ -2412,9 +2428,6 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 	// (A search over hundreds of kilometres: it reads none of the land's fine tiles, made or not.)
 	SlonkLand::FNoDetailTiles NoTiles;
 	if (!bConfigured) { return false; }
-	// The land model's own water (LandModel.h): the nearest great river (1000 m3/s or more), over the middle of a reach
-	// of it, or the nearest deep lake (50 m or more), over its cell's middle; in sunlight where a sun is given, and out of
-	// the polar snow where there is one there.
 	// A lake by what its water carries ("lake:pink": a word of what FLandLiquids::Describe calls it), the nearest of a few cells and
 	// more; or where two rivers meet whose waters differ most ("meeting"), for how near it is.
 	if ((Kind.ToLower().StartsWith(TEXT("lake:")) || Kind.ToLower() == TEXT("meeting")) && Params.Land.IsValid() && Params.Land->HasWater())
@@ -2450,7 +2463,7 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 			for (int32 i = 0; i < Liquids->Lakes.Num(); ++i)
 			{
 				const FLiquidLake& Lk = Liquids->Lakes[i];
-				if (Lk.Kind == 2 || Lk.Cells < 3 || !FString(FLandLiquids::Describe(Lk.Mix)).Contains(Word)) { continue; }
+				if (!Lk.IsWater() || Lk.Cells < 3 || !FString(FLandLiquids::Describe(Lk.Mix)).Contains(Word)) { continue; }
 				const FVector D = DirOf(Lk.Cell);
 				if (!Sun.IsNearlyZero() && FVector::DotProduct(D, Sun) < 0.4) { continue; }
 				const double Score = FVector::DotProduct(D, From) - (FMath::Abs(D.Z) > 0.85 ? 1.0 : 0.0);
@@ -2463,6 +2476,9 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 		UE_LOG(LogTemp, Log, TEXT("Land water: %s, %.0f km off (%s)"), *Kind, FMath::Acos(FMath::Clamp(FVector::DotProduct(OutDir, From), -1.0, 1.0)) * Params.RadiusCm / 1.0e5, *Found);
 		return true;
 	}
+	// The land model's own water (LandModel.h): the nearest great river (1000 m3/s or more), over the middle of a reach
+	// of it, or the nearest deep lake (50 m or more), over its cell's middle; in sunlight where a sun is given, and out of
+	// the polar snow where there is one there.
 	if ((Kind.ToLower() == TEXT("stream") || Kind.ToLower() == TEXT("lake")) && Params.Land.IsValid() && Params.Land->HasWater())
 	{
 		const FLandModel& L = *Params.Land;

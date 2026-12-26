@@ -170,7 +170,7 @@ FString FLandLiquids::Summary() const
 {
 	TMap<FString, int32> Kinds;
 	int32 Num = 0;
-	for (const FLiquidLake& Lk : Lakes) { if (Lk.Kind != 2) { ++Num; ++Kinds.FindOrAdd(Describe(Lk.Mix)); } }
+	for (const FLiquidLake& Lk : Lakes) { if (Lk.IsWater()) { ++Num; ++Kinds.FindOrAdd(Describe(Lk.Mix)); } }
 	if (Num == 0) { return FString(); }
 	Kinds.Remove(TEXT("clear"));
 	TArray<TPair<FString, int32>> Order = Kinds.Array();
@@ -180,12 +180,19 @@ FString FLandLiquids::Summary() const
 	return FString::Printf(TEXT("%d lakes%s%s"), Num, Parts.Num() > 0 ? TEXT(": ") : TEXT(""), *FString::Join(Parts, TEXT(", ")));
 }
 
-void FLandLiquids::ToTexture(TArray<FColor>& Out) const
+void FLandLiquids::ToTexture(const FLandModel& M, TArray<FColor>& Out) const
 {
-	Out.SetNumUninitialized(6 * N * N);
+	const int32 S = Side();
+	Out.SetNumUninitialized(6 * S * S);
 	for (int32 F = 0; F < 6; ++F)
 	{
-		for (int32 J = 0; J < N; ++J) { FMemory::Memcpy(&Out[((F / 3) * N + J) * 3 * N + (F % 3) * N], &Map[(F * N + J) * N], N * sizeof(FColor)); }
+		FColor* const At = &Out[((F / 3) * S * 3 + F % 3) * S];
+		for (int32 J = -1; J <= N; ++J)
+		{
+			FColor* const Row = At + (J + 1) * 3 * S;
+			if (J >= 0 && J < N) { FMemory::Memcpy(Row + 1, &Map[(F * N + J) * N], N * sizeof(FColor)); Row[0] = Map[M.CellOff(F, -1, J)]; Row[N + 1] = Map[M.CellOff(F, N, J)]; continue; }
+			for (int32 I = -1; I <= N; ++I) { Row[I + 1] = Map[M.CellOff(F, I, J)]; }
+		}
 	}
 }
 
@@ -203,7 +210,7 @@ TSharedRef<FLandLiquids, ESPMode::ThreadSafe> SlonkLand::MakeLiquids(const FLand
 	auto IsSea = [&M](int32 C) { return M.Down[C] == 255 && M.Surface[C] <= 0.f; };
 	TArray<int32> NodeAt;
 	NodeAt.Init(Unknown, NC);
-	TArray<int32> LakeCells, LakeFirst;
+	TArray<int32> LakeCells, LakeFirst, Across;
 	{
 		for (int32 C = 0; C < NC; ++C)
 		{
@@ -211,19 +218,42 @@ TSharedRef<FLandLiquids, ESPMode::ThreadSafe> SlonkLand::MakeLiquids(const FLand
 			const int32 Id = L.Lakes.Num(), First = LakeCells.Num();
 			FLiquidLake& Lk = L.Lakes.AddDefaulted_GetRef();
 			Lk.LevelCm = M.Surface[C];
+			Lk.bDrawn = M.ShoreLevels.IsEmpty();
+			auto Record = [&](int32 Sh, const TArray<float>& Levels, const TArray<uint8>& Kinds)
+			{
+				if (!Levels.IsValidIndex(Sh) || FMath::Abs(Levels[Sh] - Lk.LevelCm) >= 30.f) { return; }
+				Lk.bDrawn = true;
+				if (Kinds.IsValidIndex(Sh)) { Lk.Kind = FMath::Max(Lk.Kind, Kinds[Sh]); }
+			};
 			LakeFirst.Add(First);
 			LakeCells.Add(C);
 			NodeAt[C] = Id;
-			for (int32 k = First; k < LakeCells.Num(); ++k)
+			int32 k = First;
+			for (bool bMore = true; bMore;)
 			{
-				const int32 X = LakeCells[k];
-				if (M.Lake[X] > Lk.DepthCm) { Lk.DepthCm = M.Lake[X]; Lk.Cell = X; }
-				const int32 Sh = M.ShoreIndex(X);
-				if (M.ShoreKinds.IsValidIndex(Sh) && FMath::Abs(M.ShoreLevels[Sh] - Lk.LevelCm) < 30.f) { Lk.Kind = FMath::Max(Lk.Kind, M.ShoreKinds[Sh]); }
-				for (int32 K = 0; K < 8; ++K)
+				for (; k < LakeCells.Num(); ++k)
 				{
-					const int32 Nb = M.Neighbour(X, K);
-					if (NodeAt[Nb] == Unknown && M.Lake[Nb] >= LiquidLakeCm && FMath::Abs(M.Surface[Nb] - Lk.LevelCm) < 30.f) { NodeAt[Nb] = Id; LakeCells.Add(Nb); }
+					const int32 X = LakeCells[k];
+					if (M.Lake[X] > Lk.DepthCm) { Lk.DepthCm = M.Lake[X]; Lk.Cell = X; }
+					Record(M.ShoreIndex(X), M.ShoreLevels, M.ShoreKinds);
+					Record(M.ShoreIndex2(X), M.ShoreLevels2, M.ShoreKinds2);
+					for (int32 K = 0; K < 8; ++K)
+					{
+						const int32 Nb = M.Neighbour(X, K);
+						if (NodeAt[Nb] == Unknown && M.Lake[Nb] >= LiquidLakeCm && FMath::Abs(M.Surface[Nb] - Lk.LevelCm) < 30.f) { NodeAt[Nb] = Id; LakeCells.Add(Nb); }
+					}
+				}
+				// (And its shallows between two deeper parts of it, which its water runs over from the one into the other: taken for a
+				// river's, they led it out of the lake and back into it, and what went that way was handed on to nowhere.)
+				bMore = false;
+				for (int32 q = First; q < k; ++q)
+				{
+					Across.Reset();
+					int32 X = M.DownOf(LakeCells[q]);
+					while (X >= 0 && NodeAt[X] == Unknown && !IsSea(X) && FMath::Abs(M.Surface[X] - Lk.LevelCm) < 30.f && Across.Num() < NC) { Across.Add(X); X = M.DownOf(X); }
+					if (X < 0 || NodeAt[X] != Id || Across.IsEmpty()) { continue; }
+					for (const int32 Y : Across) { NodeAt[Y] = Id; LakeCells.Add(Y); }
+					bMore = true;
 				}
 			}
 			Lk.Cells = LakeCells.Num() - First;
@@ -354,7 +384,8 @@ TSharedRef<FLandLiquids, ESPMode::ThreadSafe> SlonkLand::MakeLiquids(const FLand
 			else if (NodeAt[D] == TheSea) { ToSea += M.Flow[C]; }
 		}
 		for (int32 k = First; k < Ways.Num(); ++k) { Ways[k].Share = Sum > 0.0 ? (float)(Ways[k].Share / Sum) : 0.f; }
-		Ends[i] = Sum > 0.0 ? (float)(ToSea / Sum) : 0.f;
+		// (One the model has no way out of ends what comes to it, whatever its shore's records say.)
+		Ends[i] = Sum > 0.0 ? (float)(ToSea / Sum) : 1.f;
 	}
 	WayFirst.Add(Ways.Num());
 	TArray<int32> Waits, Ready;
@@ -424,8 +455,8 @@ TSharedRef<FLandLiquids, ESPMode::ThreadSafe> SlonkLand::MakeLiquids(const FLand
 	int32 Next0 = 0;
 	auto Run = [&]() { for (; Next0 < Ready.Num(); ++Next0) { if (!Done[Ready[Next0]]) { Pass(Ready[Next0]); } } };
 	Run();
-	// (Lakes that run into one another round a ring, a lake with two ways out: the highest first, and after each all that waited on it
-	// alone, so only what comes round the ring again is not handed on.)
+	// (Lakes that run into one another round a ring, which one with two ways out may: none on the worlds looked at. The highest first,
+	// and after each all that waited on it alone, so only what comes round the ring again is not handed on.)
 	{
 		TArray<int32> Left;
 		for (int32 i = 0; i < Nodes; ++i) { if (!Done[i]) { Left.Add(i); } }
@@ -455,7 +486,7 @@ TSharedRef<FLandLiquids, ESPMode::ThreadSafe> SlonkLand::MakeLiquids(const FLand
 	TArray<int32> Edge, Next;
 	for (int32 Id = 0; Id < NL; ++Id)
 	{
-		// (A dry pan's crust is no water.)
+		// (A dry pan's crust is no water. One that is not drawn is laid all the same, for the river that runs out of it.)
 		if (L.Lakes[Id].Kind == 2) { continue; }
 		const FColor Px = Pack(L.Lakes[Id].Mix);
 		for (int32 k = LakeFirst[Id]; k < LakeFirst[Id + 1]; ++k) { const int32 C = LakeCells[k]; L.Map[C] = Px; Laid[C] = 1; L.LakeOf.Add(C, Id); }

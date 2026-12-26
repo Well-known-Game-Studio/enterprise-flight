@@ -569,9 +569,10 @@ namespace
 	}
 	/** The present points of a level near the surface round a point on the sea-level sphere, as the material's search
 	 *  takes them: its cell and the 26 about it, in its order, only points within nine tenths of a cell of the surface
-	 *  along the point's up. Every point within a cell of it is among them (of those
-	 *  within a cell across the ground, all but one in a hundred and fifty, off the surface as well). (Taken about the cell corner nearest it, a cell
-	 *  too far on from the upper half of each, one in twelve was missed, and its clearing ended in a straight line.) */
+	 *  along the point's up. Every point within a cell of it is among them (of those within a cell across the ground, all
+	 *  but one in a hundred and fifty, off the surface as well). (Taken about the cell corner nearest it, a cell too far on
+	 *  from the upper half of each, one in eight of those across the ground was missed, and its clearing ended in a
+	 *  straight line.) */
 	template <typename FVisit>
 	void SurfacePointsAround(const FVector& Dir, double R, int32 Level, FVisit&& Visit)
 	{

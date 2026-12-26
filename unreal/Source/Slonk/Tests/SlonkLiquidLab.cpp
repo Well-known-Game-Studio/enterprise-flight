@@ -52,12 +52,12 @@ bool FSlonkLiquidLab::RunTest(const FString& Parameters)
 		int32 All = 0;
 		for (const FLiquidLake& Lk : L->Lakes)
 		{
-			if (Lk.Kind == 2) { continue; }
+			if (!Lk.IsWater()) { continue; }
 			FIntPoint& K = Kinds.FindOrAdd(FLandLiquids::Describe(Lk.Mix), FIntPoint::ZeroValue);
 			++K.X; K.Y += Lk.Cells; All += Lk.Cells;
 		}
 		Kinds.ValueSort([](const FIntPoint& A, const FIntPoint& B) { return A.Y > B.Y; });
-		FString Card = FString::Printf(TEXT("%s: %d lakes, %.2f s:"), Wd.Name, L->Lakes.Num(), L->Seconds);
+		FString Card = FString::Printf(TEXT("%s: %d lakes, %.2f s, %.4f%% of the water not handed on:"), Wd.Name, L->Lakes.Num(), L->Seconds, 100.0 * L->Lost);
 		for (const TPair<FString, FIntPoint>& K : Kinds) { Card += FString::Printf(TEXT(" %s %d (%.0f%%);"), *K.Key, K.Value.X, 100.0 * K.Value.Y / FMath::Max(All, 1)); }
 		UE_LOG(LogTemp, Display, TEXT("LAB liquids: %s"), *Card);
 		{

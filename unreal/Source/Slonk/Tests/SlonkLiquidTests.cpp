@@ -1,9 +1,13 @@
 // Slonk - what a world's lakes and rivers carry, and their colours (LandLiquids.h).
 #include "CoreMinimal.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "../LandLiquids.h"
 #include "../PlanetBody.h"
 #include "../PlanetTerrain.h"
+#include "../PlanetTerrainComponent.h"
 #include "../WorldGenome.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -11,6 +15,42 @@
 #ifndef SLONK_TEST_FLAGS
 #define SLONK_TEST_FLAGS (EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 #endif
+
+namespace
+{
+	/** The code LiquidUv copies, as terrain_material.py has it now: from its "[branch] if (LiquidN" line to the one that reads the
+	 *  map, each line trimmed. Empty if the script or the block is not found. */
+	FString MaterialLiquidBlock()
+	{
+		FString Py;
+		if (!FFileHelper::LoadFileToString(Py, *FPaths::Combine(FPaths::ProjectDir(), TEXT("../tools/planet_materials/terrain_material.py")))) { return FString(); }
+		TArray<FString> Lines;
+		Py.ParseIntoArrayLines(Lines, false);
+		FString Block;
+		for (FString& L : Lines)
+		{
+			L.TrimStartAndEndInline();
+			if (Block.IsEmpty() && !L.StartsWith(TEXT("[branch] if (LiquidN > 0.5"))) { continue; }
+			Block += L + TEXT("\n");
+			if (L.StartsWith(TEXT("float4 lq = LiquidMap."))) { return Block; }
+		}
+		return FString();
+	}
+	/** Its CRC (FCrc::StrCrc32) when LiquidUv was last brought in line with it. */
+	constexpr uint32 MaterialLiquidBlockCrc = 0xdf4140d3u;
+
+	/** Where in the map the material reads a direction's water, in texels, step for step. */
+	FVector2D LiquidUv(const FVector& U, int32 N)
+	{
+		const FVector A = U.GetAbs();
+		double Fx, Fy, Sx, Sy;
+		if (A.X >= A.Y && A.X >= A.Z) { Fx = U.X > 0.0 ? 0.0 : 1.0; Fy = 0.0; Sx = U.Y / U.X; Sy = U.Z / A.X; }
+		else if (A.Y >= A.Z) { Fx = U.Y > 0.0 ? 2.0 : 0.0; Fy = U.Y > 0.0 ? 0.0 : 1.0; Sx = -U.X / U.Y; Sy = U.Z / A.Y; }
+		else { Fx = U.Z > 0.0 ? 1.0 : 2.0; Fy = 1.0; Sx = U.Y / A.Z; Sy = -U.X / U.Z; }
+		auto Along = [N](double S) { return 1.0 + FMath::Clamp((FMath::Atan(S) * 1.2732395447 + 1.0) * 0.5 * N, 0.0, (double)N); };
+		return FVector2D(Fx * (N + 2) + Along(Sx), Fy * (N + 2) + Along(Sy));
+	}
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkLandLiquidsTest, "Slonk.Land.Liquids", SLONK_TEST_FLAGS)
 bool FSlonkLandLiquidsTest::RunTest(const FString& Parameters)
@@ -153,26 +193,96 @@ bool FSlonkLandLiquidsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a river keeps its colour where nothing joins it"), Runs > 1000 && Jumps == 0);
 	TestTrue(TEXT("the sea coloured off the rivers' mouths and nowhere else"), Stained > 0 && Astray == 0);
 	TestEqual(TEXT("clear water, not none, on land off the model's rivers and lakes"), Glass, 0);
-	TestTrue(TEXT("the water that falls handed on to the sea or a closed lake"), L->Lost < 0.005);
+	TestTrue(TEXT("the water that falls handed on to the sea or a closed lake"), L->Lost < 1.0e-5);
 
 	// ---- as the ground's material finds it (terrain_material.py's reading of LiquidMap, step for step) ----
+	const FString Block = MaterialLiquidBlock();
+	const uint32 BlockCrc = FCrc::StrCrc32(*Block);
+	AddInfo(FString::Printf(TEXT("terrain_material.py's reading of the map: %d characters, CRC 0x%08x (0x%08x when the copy was made)"), Block.Len(), BlockCrc, MaterialLiquidBlockCrc));
+	TestFalse(TEXT("the material's reading of the map is found in terrain_material.py"), Block.IsEmpty());
+	TestEqual(TEXT("the copy is of the material's reading as it is now"), BlockCrc, MaterialLiquidBlockCrc);
+	if (UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Slonk/Materials/M_PlanetTerrain.M_PlanetTerrain")))
+	{
+		float Had = -1.f;
+		UTexture* Tx = nullptr;
+		TestTrue(TEXT("the material has the map and its size"), Mat->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("LiquidN")), Had) && Had == 0.f && Mat->GetTextureParameterValue(FHashedMaterialParameterInfo(TEXT("LiquidMap")), Tx) && Tx);
+	}
+	else { AddError(TEXT("no ground material")); }
 	TArray<FColor> Tex;
-	L->ToTexture(Tex);
+	L->ToTexture(*M, Tex);
+	const int32 Wide = 3 * L->Side();
+	if (!TestEqual(TEXT("three faces by two, each with a texel more about it"), Tex.Num(), Wide * 2 * L->Side())) { return false; }
 	int32 Wrong = 0;
 	for (int32 i = 0; i < 20000; ++i)
 	{
 		const double Z = 1.0 - 2.0 * (i + 0.5) / 20000.0, R = FMath::Sqrt(1.0 - Z * Z), Ph = i * 2.399963229728653;
-		const FVector U(R * FMath::Cos(Ph), R * FMath::Sin(Ph), Z), A = U.GetAbs();
-		double Fx, Fy, Sx, Sy;
-		if (A.X >= A.Y && A.X >= A.Z) { Fx = U.X > 0.0 ? 0.0 : 1.0; Fy = 0.0; Sx = U.Y / U.X; Sy = U.Z / A.X; }
-		else if (A.Y >= A.Z) { Fx = U.Y > 0.0 ? 2.0 : 0.0; Fy = U.Y > 0.0 ? 0.0 : 1.0; Sx = -U.X / U.Y; Sy = U.Z / A.Y; }
-		else { Fx = U.Z > 0.0 ? 1.0 : 2.0; Fy = 1.0; Sx = U.Y / A.Z; Sy = -U.X / U.Z; }
-		const double Tx = FMath::Clamp((FMath::Atan(Sx) * 1.2732395447 + 1.0) * 0.5 * N, 0.5, N - 0.5), Ty = FMath::Clamp((FMath::Atan(Sy) * 1.2732395447 + 1.0) * 0.5 * N, 0.5, N - 0.5);
-		const int32 At = (int32)(Fy * N + Ty) * 3 * N + (int32)(Fx * N + Tx);
-		Wrong += Tex[At] == L->Map[M->CellAt(U)] ? 0 : 1;
+		const FVector U(R * FMath::Cos(Ph), R * FMath::Sin(Ph), Z);
+		const FVector2D At = LiquidUv(U, N);
+		Wrong += Tex[(int32)At.Y * Wide + (int32)At.X] == L->Map[M->CellAt(U)] ? 0 : 1;
 	}
 	// (A place on the line between two cells may fall either side of it.)
 	TestTrue(FString::Printf(TEXT("the material reads each place its own cell (%d of 20000 not)"), Wrong), Wrong < 10);
+	// (And over the cube's edges it runs on: read just either side of one, between the texels as the card does, the same.)
+	auto Read = [&](const FVector& U)
+	{
+		const FVector2D At = LiquidUv(U, N) - FVector2D(0.5, 0.5);
+		const int32 X0 = FMath::FloorToInt32(At.X), Y0 = FMath::FloorToInt32(At.Y);
+		const float Tx = (float)(At.X - X0), Ty = (float)(At.Y - Y0);
+		auto Px = [&](int32 X, int32 Y) { const FColor& C0 = Tex[Y * Wide + X]; return FVector4f(C0.R, C0.G, C0.B, C0.A); };
+		return FMath::Lerp(FMath::Lerp(Px(X0, Y0), Px(X0 + 1, Y0), Tx), FMath::Lerp(Px(X0, Y0 + 1), Px(X0 + 1, Y0 + 1), Tx), Ty);
+	};
+	int32 Steps = 0, Near = 0, Apart = 0;
+	for (int32 F = 0; F < 6; ++F)
+	{
+		for (int32 i = 0; i < 4 * 4000; ++i)
+		{
+			const double Along = -0.999 + 1.998 * ((i / 4) + 0.5) / 4000.0, Out = i % 2 ? 1.0 : -1.0;
+			auto Edge = [&](double Over) { return i % 4 < 2 ? SlonkTerrain::CubeDir(F, Out * Over, Along) : SlonkTerrain::CubeDir(F, Along, Out * Over); };
+			const FVector In = Edge(1.0 - 1.0e-6), Past = Edge(1.0 + 1.0e-6);
+			const FVector4f Da = Read(In) - Read(Past);
+			++Near;
+			Steps += FMath::Max(FMath::Max3(FMath::Abs(Da.X), FMath::Abs(Da.Y), FMath::Abs(Da.Z)), FMath::Abs(Da.W)) > 12.f ? 1 : 0;
+			const FColor Ca = L->Map[M->CellAt(In)], Cb = L->Map[M->CellAt(Past)];
+			Apart += FMath::Max(FMath::Max3(FMath::Abs(Ca.R - Cb.R), FMath::Abs(Ca.G - Cb.G), FMath::Abs(Ca.B - Cb.B)), FMath::Abs(Ca.A - Cb.A)) > 12 ? 1 : 0;
+		}
+	}
+	AddInfo(FString::Printf(TEXT("%d places on the cube's edges: at %d the cells either side differ, at %d the water steps"), Near, Apart, Steps));
+	TestTrue(TEXT("the water's colour runs on over the cube's edges"), Apart > 500 && Steps < Apart / 20);
+
+	// ---- and tells a lake from the sea by its mesh: the sea's points marked, a lake's not, both as still water ----
+	{
+		FPlanetTerrainParams Pl = P;
+		Pl.Land = M;
+		// (Well in: the cell and all about it in the one lake, or all in the sea. A lake has its islands there, and a tenth of it dry.)
+		auto LakeWellIn = [&](int32 X) { const int32* Id = L->LakeOf.Find(X); bool bIn = Id != nullptr; for (int32 K = 0; K < 8 && bIn; ++K) { const int32* Nb = L->LakeOf.Find(M->Neighbour(X, K)); bIn = Nb && *Nb == *Id; } return bIn; };
+		auto IsSea = [&](int32 X) { return M->Down[X] == 255 && M->Surface[X] <= 0.f; };
+		auto SeaWellIn = [&](int32 X) { bool bIn = IsSea(X); for (int32 K = 0; K < 8 && bIn; ++K) { bIn = IsSea(M->Neighbour(X, K)); } return bIn; };
+		constexpr int32 Depth = 7, Side = 1 << Depth;
+		int32 Chunks[2] = { 0, 0 }, Points[2] = { 0, 0 }, Wet[2] = { 0, 0 }, Mismarked[2] = { 0, 0 };
+		TArray<FVector> Dirs;
+		TArray<FVector3f> Water;
+		for (int32 q = 0; q < 6 * NN && (Chunks[0] < 6 || Chunks[1] < 6); ++q)
+		{
+			const int32 X = (int32)(((int64)q * 100003LL + 77) % (6 * NN)), Of2 = LakeWellIn(X) ? 0 : SeaWellIn(X) ? 1 : -1;
+			if (Of2 < 0 || Chunks[Of2] >= 6) { continue; }
+			++Chunks[Of2];
+			int32 F = 0; double U = 0.0, V = 0.0;
+			SlonkTerrain::FaceUV(DirOf(X), F, U, V);
+			UPlanetTerrainComponent::BuildChunkWaterForTest(Pl, F, Depth, FMath::Clamp((int64)((U + 1.0) * 0.5 * Side), 0, Side - 1), FMath::Clamp((int64)((V + 1.0) * 0.5 * Side), 0, Side - 1), 64, Dirs, Water);
+			for (int32 k = 0; k < Dirs.Num(); ++k)
+			{
+				const int32 At = M->CellAt(Dirs[k]);
+				if (Of2 == 0 ? !LakeWellIn(At) : !SeaWellIn(At)) { continue; }
+				++Points[Of2];
+				Wet[Of2] += Water[k].Y > 0.f ? 1 : 0;
+				Mismarked[Of2] += Water[k].X != (Of2 == 1 && Water[k].Y > 0.f ? 1.f : 0.f) ? 1 : 0;
+			}
+		}
+		AddInfo(FString::Printf(TEXT("the mesh's marks: %d points well inside %d lakes, %d of them under water, %d marked as the sea's; %d well out in %d places of the sea, %d under water, %d not marked so"),
+			Points[0], Chunks[0], Wet[0], Mismarked[0], Points[1], Chunks[1], Wet[1], Mismarked[1]));
+		TestTrue(TEXT("a lake's points are still water and never the sea's"), Points[0] > 1000 && Wet[0] > 0.8 * Points[0] && Mismarked[0] == 0);
+		TestTrue(TEXT("the sea's are marked"), Points[1] > 1000 && Wet[1] > 0.9 * Points[1] && Mismarked[1] == 0);
+	}
 
 	// ---- and none on a world without water ----
 	const FPlanetTerrainParams Dry = APlanetBody::ParamsForCheck(EPlanetArchetype::Moon, 1737.0, 1);

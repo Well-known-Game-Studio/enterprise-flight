@@ -176,6 +176,9 @@ public:
 	 *  DrawnHeightAtLocalDir reads a chunk on screen. For tests. */
 	static void BuildChunkHeightsForTest(const FPlanetTerrainParams& P, int32 Face, int32 Depth, int64 X, int64 Y, int32 Steps, TArray<float>& OutHeights, int32 CoarseSlope = -1, double StructureSpacingCm = -1.0,
 		double* OutSkirtCm = nullptr, int32* OutExact = nullptr);
+	/** What the material tells a chunk's water by, at each point of its grid as a chunk build makes it (OutDirs: which way it lies from
+	 *  the world's middle): X the sea's mark (the colour's green), Y the still water's depth (UV7.y, km), Z a river's (UV5.y). */
+	static void BuildChunkWaterForTest(const FPlanetTerrainParams& P, int32 Face, int32 Depth, int64 X, int64 Y, int32 Steps, TArray<FVector>& OutDirs, TArray<FVector3f>& OutWater);
 	static double ChunkHeightAtForTest(const TArray<float>& Heights, int32 Steps, int32 Depth, int64 X, int64 Y, const FVector& Dir);
 
 	/** Pick LOD for this view (world space), launch builds, swap finished meshes in. Call a few times a second. */
