@@ -1973,13 +1973,13 @@ namespace SlonkTerrain
 			Out.Sheltered = (float)FMath::Clamp(Sheltered, 0.0, 1.0);
 			Out.Brackish = (float)FMath::Clamp(Brackish, 0.0, 1.0);
 		}
-		// (The water as sheltered as its shore, so what draws the land does not blend an open shore's sand in from it; and as salt
-		// where its channel is wide, some 200 to 500 m and more, so it draws an estuary's turning to the sea's. A delta's narrow
-		// arms keep their river's.)
+		// (The water as sheltered as its shore, so what draws the land does not blend an open shore's sand in from it; and as salt,
+		// so it draws an estuary's turning to the sea's. In a delta only where its channel is wide, some 200 to 500 m and more:
+		// its narrow arms keep their river's.)
 		else if (Out.bWater && (LandWater.Fan > 0.f || LandWater.EstShelter > 0.f || LandWater.EstSalt > 0.f))
 		{
 			Out.Sheltered = (float)FMath::Clamp(FMath::Max(SmoothStep(0.0, 0.3, (double)LandWater.Fan), (double)LandWater.EstShelter), 0.0, 1.0);
-			Out.Brackish = (float)(FMath::Clamp((double)FMath::Max(LandWater.Fan, LandWater.EstSalt), 0.0, 1.0) * SmoothStep(2.0e4, 5.0e4, (double)LandWater.EdgeWdCm));
+			Out.Brackish = (float)FMath::Clamp(FMath::Max((double)LandWater.EstSalt, (double)LandWater.Fan * SmoothStep(2.0e4, 5.0e4, (double)LandWater.EdgeWdCm)), 0.0, 1.0);
 		}
 
 		// ---- biome ----

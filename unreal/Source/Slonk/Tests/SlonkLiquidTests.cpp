@@ -24,6 +24,7 @@ namespace
 	{
 		FString Py;
 		if (!FFileHelper::LoadFileToString(Py, *FPaths::Combine(FPaths::ProjectDir(), TEXT("../tools/planet_materials/terrain_material.py")))) { return FString(); }
+		Py.ReplaceInline(TEXT("\r\n"), TEXT("\n"));
 		TArray<FString> Lines;
 		Py.ParseIntoArrayLines(Lines, false);
 		FString Block;

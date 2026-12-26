@@ -3501,19 +3501,19 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 		if (Level > 1.0e29) { return -1.f; }
 		return (float)FMath::Clamp((Level - S.HeightCm) / 1.0e5, -1.0, -1.0e-3);
 	};
-	// (How salt the water beside a point on land is; and in a wide channel's own water one more than how salt that is, so the material
-	// tells it from its banks', which is laid between them and it. The sea's points beside such a channel's, off its mouth, as
-	// salt as it: with none, a line of the river's water lay across the mouth.)
+	// (How salt the water beside a point on land is; and in an estuary's or a wide delta channel's own water one more than how salt
+	// that is, so the material tells it from the salt of a narrow arm's banks, which is laid between them and it. The sea's
+	// points beside such water, off its mouth, as salt as it: with none, a line of the river's water lay across the mouth. And one more
+	// on its own banks where they are half salt or more, past which nothing on land changes with it: or the river's water came
+	// back in a fringe along them.)
 	auto SaltOf = [&](int32 k)
 	{
 		const FPlanetTerrainSample& S = Smp[k];
-		if (!S.bWater) { return S.Brackish; }
-		float Salt = S.Brackish;
-		if (Salt <= 0.f && FMath::Abs(S.RiverS) >= 1.f)
-		{
-			for (int32 dj = -1; dj <= 1; ++dj) { for (int32 di = -1; di <= 1; ++di) { const FPlanetTerrainSample& Nb = Smp[k + di + dj * W]; if (Nb.bWater) { Salt = FMath::Max(Salt, Nb.Brackish); } } }
-		}
-		return Salt > 0.f ? 1.f + Salt : 0.f;
+		if (S.bWater && S.Brackish > 0.f) { return 1.f + S.Brackish; }
+		if (S.bWater ? FMath::Abs(S.RiverS) < 1.f : S.Brackish < 0.5f) { return S.Brackish; }
+		float Salt = 0.f;
+		for (int32 dj = -1; dj <= 1; ++dj) { for (int32 di = -1; di <= 1; ++di) { const FPlanetTerrainSample& Nb = Smp[k + di + dj * W]; if (Nb.bWater) { Salt = FMath::Max(Salt, Nb.Brackish); } } }
+		return Salt > 0.f ? 1.f + (S.bWater ? Salt : S.Brackish) : S.Brackish;
 	};
 	for (int32 j = 0; j <= Steps; ++j)
 	{
@@ -3545,7 +3545,8 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 			// alone, the sea's and a lake's from how deep they lie (EdgeDepthKm).)
 			// (Not a river far narrower than the cells, which a point may yet fall in: a whole cell was painted as water, and small
 			// rivers were rows of blue dots from orbit. It is drawn from how far across it the points lie, where that is had.)
-			const bool bInRiver = S.bModelRiver || (FMath::Abs(S.RiverS) < 1.f && LevelCellCm < 2.5e4);
+			// (But where its bed lies under the sea's level, and its water is the sea's, by that at any size of cell.)
+			const bool bInRiver = S.bModelRiver || (FMath::Abs(S.RiverS) < 1.f && (LevelCellCm < 2.5e4 || S.bWater));
 			Vid[j * GW + i] = AddVert(Pos[k], Nf, FVector2f(HeightN, Slope), FVector2f(S.Wet, S.Rock), FVector2f(S.Ice, S.Canyon), FVector2f(bLies ? -0.5f * (3.f + FMath::Clamp(S.Lie, -1.f, 1.f)) : P.Geology != EGeology::None ? S.Geo : S.Linea,
 				// (Where that place says how the ground lies, a dune's sand goes under nought in the forest's: no wood stands on it.)
 				bLies && S.Linea > 0.f ? -S.Linea : Cover.IsValidIndex(j * GW + i) ? Cover[j * GW + i] : 0.f),
