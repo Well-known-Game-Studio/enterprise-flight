@@ -249,10 +249,12 @@ Landing on a Titan, the ground right underfoot was among the last to be done. A 
 
 | Sum over the landings, s | Underfoot, before | after | On the screen, before | after | All round, before | after |
 |---|---|---|---|---|---|---|
-| Titan, five | 37 | 20 | 52 | 44 | 59 | 56 |
-| Earth, seven | 16 | 12.5 | 21 | 20 | 27 | 28 |
+| Titan, five | 38 | 20.5 | 55 | 44 | 60 | 57 |
+| Earth, seven | 17 | 13 | 22.5 | 21 | 28.5 | 28 |
 
-It costs frames only while the ground comes in: a Titan's landings run at some 109 frames a second where they ran at about 125, for the most part because more ground is drawn sooner. The flights are as they were. Chunks are asked for earlier than before, so "asked to applied" and "builds wanted" in the benchmark no longer compare with older runs.
+Before is the same build with all three settings at 0, after with them as they are; each the mean of two runs, which agree within 2 s.
+
+It costs frames only while the ground comes in: a Titan's landings run at some 108 frames a second where they ran at about 123, for the most part because more ground is drawn sooner, and an Earth's at 101 where they ran at 105. In the benchmark's flights the mean frame is within 2% of what it was in every phase. Chunks are asked for earlier than before, so "asked to applied" and "builds wanted" in the benchmark no longer compare with older runs.
 
 Tried, and no quicker: a narrower margin about each valley's ground, half the land read, fewer tiles at once, the tiles ahead of the view first, what is behind the view put last of all. A small world's landings are slow because its valleys lie close together, and there are more of them to work out.
 
