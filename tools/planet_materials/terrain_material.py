@@ -4,8 +4,8 @@ The mesh carries the height field: positions, smooth normals and per-vertex biom
 slope, UV1 = moisture and rock, UV2 = ice and canyon, UV3 = lineae (or, under nought, how the ground lies where the
 land is shaped by its water: -(3 + lie) / 2, -1 a rib to 1 a hollow) and forest cover, UV4 and UV5 = the land model's
 nearest river (how far across it, signed, in its half-widths; whether it has that river all about it; whether it is
-in its water) and, in UV5.x, a salt crust, UV6 = how sheltered from the sea's waves the shore is and how salt the
-water beside it (the land model's coasts), UV7.x = a bed of reeds (how likely a clump stands there), UV7.y = the sea's and a lake's depth under their water in km,
+in its water) and, in UV5.x, a salt crust, UV6 = how sheltered from the sea's waves the shore is (-1 in a
+lake's water) and how salt the water beside it (the land model's coasts), UV7.x = a bed of reeds (how likely a clump stands there), UV7.y = the sea's and a lake's depth under their water in km,
 signed (their edge to the pixel; 0 on a chunk with none of it), colour = crater, water (the sea's and a
 lake's; a river's is drawn from UV4 and UV5), canyon wall, alpha
 the stratum). On a strange world with a geology of its own (GeoKind over 0: EGeology, PlanetTerrain.h) the
@@ -783,10 +783,9 @@ float3 sea = lerp(ShallowColor, OceanColor, depth);
 // FLandLiquids::ToTexture: its cube's faces three across and two down, LiquidN texels to a face's side; each channel the
 // root of the linear one, and in A how murky it is, 3 m over 3 m and how far down one sees). Without a map (LiquidN 0)
 // all are the one FreshColor. Off a river's mouth the sea takes the colour of what it brings, as murky as that is.
-// (By the ground's height, a river's being its water's; or a lake's surface's, where its bed lies near the sea's level or under it: well over
-// the sea's, as its depth and its bed's height are kept too roughly to tell a few metres.)
-float bedCm = hN >= 0.0 ? hN * ReliefCm : hN * OceanDepthCm;
-float river = water * max(saturate(bedCm / 500.0), saturate((bedCm + max(wD, 0.0) * 1.0e5 - 1500.0) / 1000.0));
+// (Told from the sea by its bed's height over the sea's level; or where its points say they lie in a lake's water (UV6.x under
+// 0), whose bed may lie as low as the sea's. A great river's last reach, its bed under the sea's level, is drawn as the sea.)
+float river = water * max(saturate(hN * ReliefCm / 500.0), saturate(-4.0 * UV6.x));
 float3 fresh = FreshColor; float murk = 0.2; float plume = 0.0;
 [branch] if (LiquidN > 0.5 && water > 0.001)
 {

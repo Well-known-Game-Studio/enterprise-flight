@@ -110,13 +110,24 @@ bool FSlonkLandLiquidsTest::RunTest(const FString& Parameters)
 		const int32 D = M->DownOf(X);
 		if (D >= 0 && M->IsRiver(X) && M->Down[D] == 255 && M->Surface[D] <= 0.f) { Mouths.Emplace(DirOf(D), (8.0e4 * FMath::Sqrt(M->DischargeM3s(X)) + 1.6 * CellCm) / P.RadiusCm); }
 	}
-	int32 Astray = 0;
+	int32 Astray = 0, ByTheSea = 0, Stains = 0;
 	TMap<int32, FColor> Of;
 	for (const TPair<int32, int32>& At : L->LakeOf)
 	{
-		const FColor& Px = L->Map[At.Key];
+		// (One colour, and one murk but beside the sea, which would be stained by it.)
+		FColor Px = L->Map[At.Key];
+		bool bBySea = false;
+		for (int32 K = 0; K < 8; ++K) { const int32 Nb = M->Neighbour(At.Key, K); bBySea |= M->Down[Nb] == 255 && M->Surface[Nb] <= 0.f; }
+		double SeeM = 0.0;
+		FLandLiquids::ColourOf(L->Lakes[At.Value].Mix, Look, &SeeM);
+		const int32 Murk = FMath::RoundToInt32(255.0 * FLandLiquids::MurkOf(SeeM));
+		if (bBySea) { ByTheSea += Murk > FLandLiquids::CoastMurk ? 1 : 0; Stains += Px.A > FLandLiquids::CoastMurk ? 1 : 0; }
+		Odd += FMath::Abs(Px.A - (bBySea ? FMath::Min<int32>(Murk, FLandLiquids::CoastMurk) : Murk)) > 1 ? 1 : 0;
+		Px.A = 0;
 		if (const FColor* Had = Of.Find(At.Value)) { Odd += *Had == Px ? 0 : 1; } else { Of.Add(At.Value, Px); }
 	}
+	AddInfo(FString::Printf(TEXT("%d places of murky lakes by the sea, %d of them staining it"), ByTheSea, Stains));
+	TestTrue(TEXT("no lake by the sea stains it"), ByTheSea > 0 && Stains == 0);
 	for (int32 X = 0; X < 6 * NN; ++X)
 	{
 		if (M->Down[X] == 255 && M->Surface[X] <= 0.f)

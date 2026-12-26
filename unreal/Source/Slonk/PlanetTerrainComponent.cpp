@@ -2437,7 +2437,7 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 			for (int32 C = 0; C < 6 * NN; ++C)
 			{
 				const int32 R = L.DownOf(C);
-				if (R < 0 || !L.IsRiver(C) || L.DischargeM3s(C) < 400.0 || L.Lake[C] >= 100.f || L.Lake[R] >= 100.f || L.UpOf(R) == C || L.UpOf(R) < 0 || !L.IsRiver(L.UpOf(R)) || L.Lake[L.UpOf(R)] >= 100.f) { continue; }
+				if (R < 0 || L.Surface[R] < 1000.f || !L.IsRiver(C) || L.DischargeM3s(C) < 400.0 || L.Lake[C] >= 100.f || L.Lake[R] >= 100.f || L.UpOf(R) == C || L.UpOf(R) < 0 || !L.IsRiver(L.UpOf(R)) || L.Lake[L.UpOf(R)] >= 100.f) { continue; }
 				const FVector D = DirOf(R);
 				if (!Sun.IsNearlyZero() && FVector::DotProduct(D, Sun) < 0.4) { continue; }
 				const FColor A = Waters->Map[C], B = Waters->Map[L.UpOf(R)];
@@ -3519,7 +3519,9 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 			Vid[j * GW + i] = AddVert(Pos[k], Nf, FVector2f(HeightN, Slope), FVector2f(S.Wet, S.Rock), FVector2f(S.Ice, S.Canyon), FVector2f(bLies ? -0.5f * (3.f + FMath::Clamp(S.Lie, -1.f, 1.f)) : P.Geology != EGeology::None ? S.Geo : S.Linea,
 				// (Where that place says how the ground lies, a dune's sand goes under nought in the forest's: no wood stands on it.)
 				bLies && S.Linea > 0.f ? -S.Linea : Cover.IsValidIndex(j * GW + i) ? Cover[j * GW + i] : 0.f),
-				FVector2f(S.RiverS, OneRiver[j * GW + i] ? 1.f : 0.f), FVector2f(S.Salt, bInRiver ? 1.f : 0.f), FVector2f(S.Sheltered, S.Brackish),
+				FVector2f(S.RiverS, OneRiver[j * GW + i] ? 1.f : 0.f), FVector2f(S.Salt, bInRiver ? 1.f : 0.f),
+				// (A lake's water has no shore to shelter: -1 there says it is a lake's and not the sea's, whose beds may lie as low.)
+				FVector2f(S.bWater && S.bLakeWater ? -1.f : S.Sheltered, S.Brackish),
 				// (The reeds in a layer of their own (UV7), not netted against the salt crust in UV5: where the two meet, a crust's
 				// edge giving way to a bed, both are kept, and the crust is drawn where the reeds are not, whatever grows.)
 				FVector2f(Reeds.IsValidIndex(j * GW + i) ? Reeds[j * GW + i] : 0.f, EdgeDepthKm(k)),
