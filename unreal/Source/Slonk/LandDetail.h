@@ -239,6 +239,9 @@ private:
 
 namespace SlonkLand
 {
+	/** How many threads stand waiting just now for a tile that another is making (or, where a worker had not begun it, make it
+	 *  themselves): chunk builds that hold a slot and are not at their own work. */
+	SLONK_API int32 NumWaitingForDetailTiles();
 	/** While one of these stands on a thread, the samples it takes read no tiles, made or not, all the detail left to the
 	 *  caller's (a search over a wide country, which would make hundreds; and which, reading those made, would find one
 	 *  thing or another as they happened to be made). */

@@ -261,6 +261,10 @@ The terrain's own switches, for such an A/B (each change of the speed pass of 20
   `slonk.Terrain.BuildPriority` (1: background tasks);
 - `slonk.Terrain.BuildOrder` (1: the ground with nothing drawn yet first, then by distance in the chunk's own edges, what
   is out of view later; 0: the nearest first);
+- `slonk.Terrain.AllLevels` (1: every level of the ground about the view asked for at once, so what is underfoot is not the last; 0:
+  a level only once the one over it has landed; nothing under `BuildOrder` 0), `slonk.Terrain.Fours` (1: a chunk's four children built
+  by the most urgent of them, as they are drawn only together) and `slonk.Terrain.WaitSlots` (4: so many more builds in flight, one
+  for each that only waits for a tile of the land).
 - `slonk.Terrain.LookAhead` (1: the ground where the ship will be in the next seconds built before it gets there);
 - `slonk.Terrain.CoarseSlope` (8: the coarsest refining chunks take their slope over their own cell);
 - `slonk.Terrain.StaticDraw` (0: the chunks on the engine's dynamic draw path; 1: the static one) and
@@ -860,7 +864,8 @@ refined. `waitterrain [max s]` waits until the ground under the view is drawn as
 drawn coarser than wanted, and no place is bare. The ground is the world's whose terrain follows the player's view (a watch
 camera's or a walker's, wherever the ship is), the nearest such, once it has been updated for the view for a few frames
 since the wait began. It waits at most that many seconds of real time (60 by default; a limit that is not a number is
-warned of and taken as 60) and logs how long it took. With no world's ground in the view for 10 s it says so and goes
+warned of and taken as 60) and logs how long it took, and when the ground right under the pawn and all of it on the screen
+were done. With no world's ground in the view for 10 s it says so and goes
 on. Put it after every move that a recording follows: `terrain goto`, `fauna goto`, `fauna watch`, a beam-down.
 
 Measured on 2026-12-06, real time on the development PC:

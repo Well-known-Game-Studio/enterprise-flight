@@ -240,6 +240,8 @@ namespace
 	/** How deep the samples on this thread may go: above 0, they make no tiles (SlonkLand::FNoDetailTiles). */
 	thread_local int32 GNoDetailTiles = 0;
 	thread_local int32 GWaitForDetailTiles = 0;
+	/** How many threads stand waiting for a tile another makes. */
+	std::atomic<int32> GThreadsWaiting = 0;
 	/** Above 0: the samples on this thread read only the tiles already made (SlonkLand::FReadyDetailTiles). */
 	thread_local int32 GReadyDetailTiles = 0;
 	std::atomic<uint64> GDetailSerial{ 1 };
@@ -389,6 +391,7 @@ namespace
 
 SlonkLand::FNoDetailTiles::FNoDetailTiles() { ++GNoDetailTiles; }
 SlonkLand::FNoDetailTiles::~FNoDetailTiles() { --GNoDetailTiles; }
+int32 SlonkLand::NumWaitingForDetailTiles() { return GThreadsWaiting.load(); }
 SlonkLand::FWaitForDetailTiles::FWaitForDetailTiles() { ++GWaitForDetailTiles; }
 SlonkLand::FWaitForDetailTiles::~FWaitForDetailTiles() { --GWaitForDetailTiles; }
 SlonkLand::FDrawnDetailTiles::FDrawnDetailTiles() : Held(GNoDetailTiles) { GNoDetailTiles = 0; ++GWaitForDetailTiles; }
@@ -632,8 +635,10 @@ TSharedPtr<FLandDetailTiles::FTile, ESPMode::ThreadSafe> FLandDetailTiles::Find(
 	if (bGame) { return nullptr; }
 	// (Another is making it: wait for it. A pool task asked to make it is waited on as a task, so this thread takes it on
 	// itself if it has not started; a thread making it on its own is already at it.)
+	GThreadsWaiting.fetch_add(1);
 	if (Slot->Task.IsValid()) { Slot->Task.Wait(); }
 	Slot->Done->Wait();
+	GThreadsWaiting.fetch_sub(1);
 	return Keep(Slot->Tile);
 }
 

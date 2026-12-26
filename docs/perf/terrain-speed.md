@@ -239,6 +239,25 @@ Also tried: 24 build slots instead of 15. Arrivals were 15-35% faster, but the f
 
 Filmed after a jump to a canyon, with the fade and without: the trees landing on a slope come in over about half a second rather than in one frame, and the settled ground is the same either way. The benchmark's fixed flight, the new materials against main's flown alternately (three runs each, the assets swapped between runs), measured no change in any phase: the frame, the GPU and its passes (the prepass 0.19 ms either way, the base pass 1.65 against 1.66 on the ground).
 
+## What is underfoot first (2026-12-25)
+
+Landing on a Titan, the ground right underfoot was among the last to be done. A trace of one landing showed what it waited for:
+
+- **A ladder.** Each level was asked for only once the one over it had landed: ten and more, one after another. Every level about the view is asked for at once now (`slonk.Terrain.AllLevels`).
+- **The fourth of four.** A chunk's children are drawn only when all four are ready. Three were built early and the fourth stood behind hundreds. Each four go by the most urgent of them now (`slonk.Terrain.Fours`).
+- **Slots held by builds that only wait** for a tile of the land. Up to four more may start in their place (`slonk.Terrain.WaitSlots`).
+
+| Sum over the landings, s | Underfoot, before | after | On the screen, before | after | All round, before | after |
+|---|---|---|---|---|---|---|
+| Titan, five | 38 | 20.5 | 55 | 44 | 60 | 57 |
+| Earth, seven | 17 | 13 | 22.5 | 21 | 28.5 | 28 |
+
+Before is the same build with all three settings at 0, after with them as they are; each the mean of two runs, which agree within 2 s.
+
+It costs frames only while the ground comes in: a Titan's landings run at some 108 frames a second where they ran at about 123, for the most part because more ground is drawn sooner, and an Earth's at 101 where they ran at 105. In the benchmark's flights the mean frame is within 2% of what it was in every phase. Chunks are asked for earlier than before, so "asked to applied" and "builds wanted" in the benchmark no longer compare with older runs.
+
+Tried, and no quicker: a narrower margin about each valley's ground, half the land read, fewer tiles at once, the tiles ahead of the view first, what is behind the view put last of all. A small world's landings are slow because its valleys lie close together, and there are more of them to work out.
+
 ## Next
 
 - **The sample itself, where it is still taken at every vertex:** by the water and in canyons, and on the levels from 38 m to 5 m cells. There the river's nearest points (2.9 µs of a sample in green country, its curve made again for each sample) could be laid out once a chunk in its own plane, and the closed basins' search (twice a sample) done once.
