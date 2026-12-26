@@ -5,7 +5,7 @@ slope, UV1 = moisture and rock, UV2 = ice and canyon, UV3 = lineae (or, under no
 land is shaped by its water: -(3 + lie) / 2, -1 a rib to 1 a hollow) and forest cover, UV4 and UV5 = the land model's
 nearest river (how far across it, signed, in its half-widths; whether it has that river all about it; whether it is
 in its water) and, in UV5.x, a salt crust, UV6 = how sheltered from the sea's waves the shore is
-and how salt the water beside it (the land model's coasts), UV7.x = a bed of reeds (how likely a clump stands there), UV7.y = the sea's and a lake's depth under their water in km,
+and how salt the water beside it (the land model's coasts; one more than that in a wide channel's own water), UV7.x = a bed of reeds (how likely a clump stands there), UV7.y = the sea's and a lake's depth under their water in km,
 signed (their edge to the pixel; 0 on a chunk with none of it), colour = crater, the sea's water (0 in a lake's;
 a river's is drawn from UV4 and UV5), canyon wall, alpha
 the stratum). On a strange world with a geology of its own (GeoKind over 0: EGeology, PlanetTerrain.h) the
@@ -787,12 +787,19 @@ float3 sea = lerp(ShallowColor, OceanColor, depth);
 // it of the faces it meets; each channel the root of the linear one, and in A how murky it is, 3 m over 3 m and how far
 // down one sees). Without a map (LiquidN 0) all are the one FreshColor. Off a river's mouth the sea takes the colour of
 // what it brings, as murky as that is.
-// (Told from the sea by its bed's height over the sea's level; and a lake, whose bed may lie as low as the sea's, by its being
-// still water (UV7.y over 0) in a triangle with no corner in the sea's (the colour's green).
-// A great river's last reach, its bed under the sea's level, is drawn as the sea. Not by how much of the pixel is water,
-// which is seen to at the end: its edge had the sea's sand and surf, a pale line about every lake and down each small river.)
-float inLake = wD > 0.0 ? 1.0 - saturate(Col.g * 1000.0) : 0.0;
-float river = max(saturate(hN * ReliefCm / 500.0), inLake);
+// (Told from the sea so. Still water, UV7.y over 0, is a lake's in a triangle with no corner in the sea's (the colour's
+// green), and the field's own canyon river's where its bed stands over the sea's level. In a river's channel (UV4, UV5.y) the
+// water is the river's down to its mouth, though near the coast its bed lies under the sea's level and some of its points are
+// the sea's; and it gives way to the sea's over a channel's width past its banks. Not by how much of the pixel is water,
+// which is seen to at the end: its edge had the sea's sand and surf, a pale line about every lake and down each small river.
+// On land it is whatever it is: nothing reads it.)
+float still = wD > 0.0 ? max(saturate(hN * ReliefCm / 500.0), 1.0 - saturate(Col.g * 1000.0)) : 0.0;
+float rOut = rHw + 0.5 * rPx;
+float inChan = wD <= 0.0 || (UV4.y <= 1e-4 && rIn > 0.0) ? 1.0 : UV4.y > 1e-4 ? 1.0 - smoothstep(rOut, 3.0 * rOut, abs(rS)) : 0.0;
+float river = max(still, inChan);
+// (Up a wide estuary its water turns to the sea's as it grows salt, so no line lies across its mouth: UV6.y, one and how salt
+// it is at a point in such a channel's water, and never over one on its banks nor in a delta's narrow arms.)
+float own = max(still, inChan * (1.0 - saturate(UV6.y - 1.0)));
 float3 fresh = FreshColor; float murk = 0.2; float plume = 0.0;
 [branch] if (LiquidN > 0.5 && water > 0.001)
 {
@@ -805,10 +812,10 @@ float3 fresh = FreshColor; float murk = 0.2; float plume = 0.0;
     fresh = lq.rgb * lq.rgb;
     // (No clearer than the purest lake: past a coast the map falls to 0, for the sea.)
     murk = max(lq.a, 0.1);
-    plume = smoothstep(0.3, 0.9, lq.a) * (1.0 - river);
+    plume = smoothstep(0.3, 0.9, lq.a) * (1.0 - own);
 }
 sea = lerp(sea, fresh, plume);
-sea = lerp(sea, fresh * (0.9 + 0.3 * (fb0 + 0.5)), river);
+sea = lerp(sea, fresh * (0.9 + 0.3 * (fb0 + 0.5)), own);
 // Night on the ground: the side turned from the sun, with a little of the twilight.
 float night = saturate(-dot(Nn, normalize(SunDirection)) * 6.0 + 0.1);
 // ---- The sea surface. Wind waves from a baked normal (T_Water_NR: normal xy, foam in A) at two scales that
@@ -882,18 +889,18 @@ if (water > 0.001)
     float3 sand = LandColor2 * 0.85 * lerp(float3(1.0, 1.0, 1.0), StainColor, DarkWash);
     sea = lerp(lerp(sand, sea, max(smoothstep(0.0, 600.0, depthCm), plume)), sea, river);
     // A river narrower than a pixel or two, with the bars of dry sand along it in the same pixel: what shows a small river
-    // from orbit, whose water may be as dark as the ground (rPx: a pixel, in its half-widths; where rivers meet, by how far
-    // off it is, for one some 120 m wide). None from nearer, where its water is seen and its banks are the land's, nor on a
-    // lake.
-    rBars = wD > 0.0 ? 0.0 : 0.7 * river * smoothstep(1.0, 3.0, UV4.y > 1e-4 ? rPx : dist * 1.7e-7);
+    // from orbit, whose water may be as dark as the ground (rPx: a pixel, in its half-widths). None from nearer, where its
+    // water is seen and its banks are the land's; nor on a lake, nor where rivers meet, which only great ones are drawn at
+    // from so far.
+    rBars = UV4.y > 1e-4 ? 0.7 * inChan * smoothstep(1.0, 3.0, rPx) : 0.0;
     sea = lerp(sea, sand * 1.3, rBars);
     // A lake's bed through its water, as far down as one sees in it (UV7.y its depth there), tinted by the water over it.
-    if (LiquidN > 0.5 && wD > 0.0 && river > 0.0)
+    if (LiquidN > 0.5 && still > 0.0)
     {
         float down = wD * 1.0e5 / (300.0 * (1.0 / murk - 1.0) + 1.0);
         float tint = 1.0 - exp(-2.0 * down);
         float3 bed = sand * 0.8 * lerp(float3(1.0, 1.0, 1.0), fresh / max(max(fresh.r, fresh.g), max(fresh.b, 0.02)), tint);
-        sea = lerp(sea, bed, river * exp(-3.0 * down));
+        sea = lerp(sea, bed, still * exp(-3.0 * down));
     }
     // Shoals (ShoalDensity, the share of cells holding one): fish swimming 3 to 40 m down, dark shapes on the sea that
     // fade the deeper they swim, the sun glinting off a flank here and there by day, gone by three kilometres. One in a

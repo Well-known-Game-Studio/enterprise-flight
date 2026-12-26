@@ -3501,6 +3501,20 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 		if (Level > 1.0e29) { return -1.f; }
 		return (float)FMath::Clamp((Level - S.HeightCm) / 1.0e5, -1.0, -1.0e-3);
 	};
+	// (How salt the water beside a point on land is; and in a wide channel's own water one more than how salt that is, so the material
+	// tells it from its banks', which is laid between them and it. The sea's points beside such a channel's, off its mouth, as
+	// salt as it: with none, a line of the river's water lay across the mouth.)
+	auto SaltOf = [&](int32 k)
+	{
+		const FPlanetTerrainSample& S = Smp[k];
+		if (!S.bWater) { return S.Brackish; }
+		float Salt = S.Brackish;
+		if (Salt <= 0.f && FMath::Abs(S.RiverS) >= 1.f)
+		{
+			for (int32 dj = -1; dj <= 1; ++dj) { for (int32 di = -1; di <= 1; ++di) { const FPlanetTerrainSample& Nb = Smp[k + di + dj * W]; if (Nb.bWater) { Salt = FMath::Max(Salt, Nb.Brackish); } } }
+		}
+		return Salt > 0.f ? 1.f + Salt : 0.f;
+	};
 	for (int32 j = 0; j <= Steps; ++j)
 	{
 		for (int32 i = 0; i <= Steps; ++i)
@@ -3536,7 +3550,7 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 				// (Where that place says how the ground lies, a dune's sand goes under nought in the forest's: no wood stands on it.)
 				bLies && S.Linea > 0.f ? -S.Linea : Cover.IsValidIndex(j * GW + i) ? Cover[j * GW + i] : 0.f),
 				FVector2f(S.RiverS, OneRiver[j * GW + i] ? 1.f : 0.f), FVector2f(S.Salt, bInRiver ? 1.f : 0.f),
-				FVector2f(S.Sheltered, S.Brackish),
+				FVector2f(S.Sheltered, SaltOf(k)),
 				// (The reeds in a layer of their own (UV7), not netted against the salt crust in UV5: where the two meet, a crust's
 				// edge giving way to a bed, both are kept, and the crust is drawn where the reeds are not, whatever grows.)
 				FVector2f(Reeds.IsValidIndex(j * GW + i) ? Reeds[j * GW + i] : 0.f, EdgeDepthKm(k)),

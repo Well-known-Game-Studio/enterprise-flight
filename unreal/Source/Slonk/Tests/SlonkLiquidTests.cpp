@@ -19,14 +19,18 @@
 namespace
 {
 	/** The code LiquidUv copies, as terrain_material.py has it now: from its "[branch] if (LiquidN" line to the one that reads the
-	 *  map, each line trimmed. Empty if the script or the block is not found. */
-	FString MaterialLiquidBlock()
+	 *  map, each line trimmed. OutCode: all of the material's code there, as it stands. Empty if the script or they are not found. */
+	FString MaterialLiquidBlock(FString& OutCode)
 	{
 		FString Py;
 		if (!FFileHelper::LoadFileToString(Py, *FPaths::Combine(FPaths::ProjectDir(), TEXT("../tools/planet_materials/terrain_material.py")))) { return FString(); }
 		TArray<FString> Lines;
 		Py.ParseIntoArrayLines(Lines, false);
 		FString Block;
+		OutCode.Reset();
+		const FString Opens = TEXT("\nCODE = r\"\"\"\n");
+		const int32 First = Py.Find(Opens, ESearchCase::CaseSensitive), Last = First == INDEX_NONE ? INDEX_NONE : Py.Find(TEXT("\n\"\"\""), ESearchCase::CaseSensitive, ESearchDir::FromStart, First + Opens.Len());
+		if (Last != INDEX_NONE) { OutCode = Py.Mid(First + Opens.Len(), Last - First - Opens.Len()); }
 		for (FString& L : Lines)
 		{
 			L.TrimStartAndEndInline();
@@ -196,11 +200,20 @@ bool FSlonkLandLiquidsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the water that falls handed on to the sea or a closed lake"), L->Lost < 1.0e-5);
 
 	// ---- as the ground's material finds it (terrain_material.py's reading of LiquidMap, step for step) ----
-	const FString Block = MaterialLiquidBlock();
+	FString Code;
+	const FString Block = MaterialLiquidBlock(Code);
 	const uint32 BlockCrc = FCrc::StrCrc32(*Block);
 	AddInfo(FString::Printf(TEXT("terrain_material.py's reading of the map: %d characters, CRC 0x%08x (0x%08x when the copy was made)"), Block.Len(), BlockCrc, MaterialLiquidBlockCrc));
 	TestFalse(TEXT("the material's reading of the map is found in terrain_material.py"), Block.IsEmpty());
 	TestEqual(TEXT("the copy is of the material's reading as it is now"), BlockCrc, MaterialLiquidBlockCrc);
+	// (And the material the game loads is the one made from the script as it is now: it keeps its code as plain text.)
+	{
+		TArray<uint8> Asset;
+		FFileHelper::LoadFileToArray(Asset, *FPaths::Combine(FPaths::ProjectContentDir(), TEXT("Slonk/Materials/M_PlanetTerrain.uasset")));
+		const FTCHARToUTF8 Want(*Code);
+		const FAnsiStringView Bytes(reinterpret_cast<const ANSICHAR*>(Asset.GetData()), Asset.Num());
+		TestTrue(TEXT("the material holds the script's code as it is now (else run tools/planet_materials/terrain_material.py)"), Want.Length() > 50000 && Bytes.Contains(FAnsiStringView(reinterpret_cast<const ANSICHAR*>(Want.Get()), Want.Length()), ESearchCase::CaseSensitive));
+	}
 	if (UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Slonk/Materials/M_PlanetTerrain.M_PlanetTerrain")))
 	{
 		float Had = -1.f;
