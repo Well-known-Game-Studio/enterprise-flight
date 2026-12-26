@@ -82,6 +82,8 @@ static TAutoConsoleVariable<int32> CVarLandShaped(TEXT("slonk.Land.Shaped"), 1,
 	TEXT("The land between a world's main valleys shaped by its water (1, the default), or its ranges' ridges and gullies and its small valleys as before (0)"));
 static TAutoConsoleVariable<int32> CVarLandDetail(TEXT("slonk.Land.Detail"), 1,
 	TEXT("Cut the land between a worn world's rivers by the water finer than its model's cells, in tiles of 24 km made as the ground near the view needs them (1, the default), or with the field's own small valleys (0)"));
+static TAutoConsoleVariable<int32> CVarLandLiquids(TEXT("slonk.Land.Liquids"), 1,
+	TEXT("Colour each lake and river by what its water carries: mud, rock flour, peat, lime, salt, sulphur, algae (1, the default), or all of a world's alike (0)"));
 static TAutoConsoleVariable<int32> CVarLandRain(TEXT("slonk.Land.Rain"), 1,
 	TEXT("Bring each world's land its rain by its winds (1, the default: windward coasts and slopes and the rising air's bands wetter, the lee of ranges, the subtropics and the far inland drier), or leave its rain the field's own (0). Read when a world's model is made"));
 static TAutoConsoleVariable<int32> CVarLandCells(TEXT("slonk.Land.Cells"), SlonkLand::GameCells,
@@ -4409,6 +4411,62 @@ void APlanetBody::ReadLandFromDisk()
 	UE_LOG(LogTemp, Log, TEXT("%s: its worn land (6 x %d x %d cells) read from the disk in %.2f s, before its first chunks"), *GetDisplayName(), N, N, FPlatformTime::Seconds() - T0);
 }
 
+void APlanetBody::UpdateLiquids()
+{
+	const bool bWant = CVarLandLiquids.GetValueOnGameThread() != 0 && LandModel.IsValid() && LandModel->HasWater() && bTerrainActive && Terrain && TerrainParams.Land == LandModel;
+	if (LiquidsFuture.IsValid() && LiquidsFuture.IsReady())
+	{
+		Liquids = LiquidsFuture.Get();
+		LiquidsFuture = TFuture<TSharedPtr<const FLandLiquids, ESPMode::ThreadSafe>>();
+		// (For land since let go of or made again: no texture of it.)
+		if (!bWant || !LiquidsOf.HasSameObject(LandModel.Get())) { Liquids.Reset(); }
+		const double T0 = FPlatformTime::Seconds();
+		LiquidsMap = Liquids.IsValid() && LiquidsImage.IsValid() && LiquidsImage->IsValid() ? SlonkWeather::MakeTexture(*LiquidsImage, TEXT("LiquidMap")) : nullptr;
+		LiquidsImage.Reset();
+		if (Liquids.IsValid()) { UE_LOG(LogTemp, Log, TEXT("%s: what its waters carry worked out in %.2f s (%d lakes), its texture made in %.1f ms"), *GetDisplayName(), Liquids->Seconds, Liquids->Lakes.Num(), 1000.0 * (FPlatformTime::Seconds() - T0)); }
+		if (Terrain) { Terrain->SetLiquids(Liquids, LiquidsMap); }
+	}
+	if (LiquidsFuture.IsValid()) { return; }
+	if (!bWant)
+	{
+		if (Liquids.IsValid() || LiquidsMap)
+		{
+			Liquids.Reset();
+			LiquidsMap = nullptr;
+			if (Terrain) { Terrain->SetLiquids(nullptr, nullptr); }
+		}
+		LiquidsOf.Reset();
+		return;
+	}
+	FLiquidWorld World;
+	World.Fresh = Style.FreshColor; World.Ground = Style.LandColor2; World.Life = GroundLife(); World.DarkWash = Style.DarkWash;
+	if (LiquidsOf.HasSameObject(LandModel.Get()) && LiquidsFor == World) { return; }
+	LiquidsOf = LandModel;
+	LiquidsFor = World;
+	FPlanetTerrainParams P = TerrainParams;
+	P.Land.Reset();
+	P.Detail.Reset();
+	TSharedPtr<FWeatherImage, ESPMode::ThreadSafe> Image = MakeShared<FWeatherImage, ESPMode::ThreadSafe>();
+	LiquidsImage = Image;
+	auto Make = [Model = LandModel, P, World, Image]() -> TSharedPtr<const FLandLiquids, ESPMode::ThreadSafe>
+	{
+		const TSharedRef<FLandLiquids, ESPMode::ThreadSafe> L = SlonkLand::MakeLiquids(*Model, P, World);
+		if (!L->IsValid()) { return nullptr; }
+		// (No smaller mips: the faces lie side by side in it, and would run into one another.)
+		Image->W = 3 * L->N; Image->H = 2 * L->N;
+		L->ToTexture(Image->Mips.AddDefaulted_GetRef());
+		L->Map.Empty();
+		return L;
+	};
+	if (CVarLandSync.GetValueOnGameThread() != 0)
+	{
+		LiquidsFuture = MakeFulfilledPromise<TSharedPtr<const FLandLiquids, ESPMode::ThreadSafe>>(Make()).GetFuture();
+		UpdateLiquids();
+		return;
+	}
+	LiquidsFuture = Async(EAsyncExecution::ThreadPool, MoveTemp(Make));
+}
+
 void APlanetBody::DropLandModel()
 {
 	LandModel.Reset();
@@ -4508,6 +4566,7 @@ void APlanetBody::ApplyTerrainMaterialParams()
 	Terrain->SetVectorParameter(TEXT("OceanColor"), S.OceanColor);
 	Terrain->SetVectorParameter(TEXT("ShallowColor"), S.ShallowColor);
 	Terrain->SetVectorParameter(TEXT("FreshColor"), S.FreshColor);
+	Terrain->SetLiquids(Liquids, LiquidsMap);
 	Terrain->SetVectorParameter(TEXT("StainColor"), S.StainColor);
 	Terrain->SetVectorParameter(TEXT("CrustColor"), S.CrustColor);
 	Terrain->SetScalarParameter(TEXT("DarkWash"), S.DarkWash);
@@ -5039,6 +5098,7 @@ void APlanetBody::Tick(float DeltaTime)
 			}
 		}
 		UpdateLandModel();
+		UpdateLiquids();
 	}
 
 	// The ring rocks' instances written for this frame (their sets turn with the ring frame; the GPU moves them).

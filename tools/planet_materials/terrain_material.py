@@ -4,10 +4,10 @@ The mesh carries the height field: positions, smooth normals and per-vertex biom
 slope, UV1 = moisture and rock, UV2 = ice and canyon, UV3 = lineae (or, under nought, how the ground lies where the
 land is shaped by its water: -(3 + lie) / 2, -1 a rib to 1 a hollow) and forest cover, UV4 and UV5 = the land model's
 nearest river (how far across it, signed, in its half-widths; whether it has that river all about it; whether it is
-in its water) and, in UV5.x, a salt crust, UV6 = how sheltered from the sea's waves the shore is and how salt the
-water beside it (the land model's coasts), UV7.x = a bed of reeds (how likely a clump stands there), UV7.y = the sea's and a lake's depth under their water in km,
-signed (their edge to the pixel; 0 on a chunk with none of it), colour = crater, water (the sea's and a
-lake's; a river's is drawn from UV4 and UV5), canyon wall, alpha
+in its water) and, in UV5.x, a salt crust, UV6 = how sheltered from the sea's waves the shore is
+and how salt the water beside it (the land model's coasts), UV7.x = a bed of reeds (how likely a clump stands there), UV7.y = the sea's and a lake's depth under their water in km,
+signed (their edge to the pixel; 0 on a chunk with none of it), colour = crater, the sea's water (0 in a lake's;
+a river's is drawn from UV4 and UV5), canyon wall, alpha
 the stratum). On a strange world with a geology of its own (GeoKind over 0: EGeology, PlanetTerrain.h) the
 lineae's place in the vertex carries that geology's mark instead, and the material draws it in the world's two geology
 colours: a crystal field clear on its tops and deep on its walls, a pan cracked into polygons, a terrace's stone with a
@@ -323,7 +323,8 @@ float SlonkTexFuncsEnd2(FMaterialVertexParameters Parameters)
 # The vertex shader side: the swell as geometry on the water vertices, within a few kilometres.
 WPO_CODE = r"""
 float3 p = LP + float3(OX, OY, OZ);
-float water = Col.g;
+// (The sea's and a lake's water: UV7.y, its depth there, over 0.)
+float water = UV7.y > 0.0 ? 1.0 : 0.0;
 // Frozen sea (SeaIce, a tidally locked world's far side) lies still: the ice runs over the water at the vertex.
 float fade = (1.0 - smoothstep(80000.0, 250000.0, distance(Cam, WP))) * water * (1.0 - SeaIce * smoothstep(0.4, 0.7, UV2.x));
 if (fade <= 0.001) { return float3(0, 0, 0); }
@@ -341,13 +342,14 @@ return (Tw * d.x + Bw * d.y + U * d.z) * fade;
 CODE = r"""
 float3 p = LP + float3(OX, OY, OZ);
 float hN = UV0.x; float slope = UV0.y; float wet = UV1.x; float rock = UV1.y; float ice = UV2.x; float canyon = UV2.y;
-float crater = Col.r; float water = Col.g; float wall = Col.b; float strat = ColA * 8.0;
+float crater = Col.r; float wall = Col.b; float strat = ColA * 8.0;
 // The sea's and a lake's edge to the pixel (UV7.y: on a chunk with any of their water, each vertex's depth under it in km,
 // below zero on the land beside it): where that crosses zero between the vertices, straight across a triangle however
-// coarse, rather than the colour's green blended between them, which gave out in steps along the mesh's rows. (All 0 on a
-// chunk with none of that water: the green.)
-float wD = UV7.y;
-if (wD != 0.0) { water = saturate(0.5 + wD / max(fwidth(wD), 1e-6)); }
+// coarse. (All 0 on a chunk with none of that water.) Its edge is softened over the half pixel inside it, and none of
+// it lies on the land: past the shore's own triangles the ground goes to a kilometre under nought in one step, and the half
+// pixel of water along that step was a faint line on the land about every lake and sea.
+float wD = UV7.y; float wDpx = max(fwidth(wD), 1e-6);
+float water = wD > 0.0 ? saturate(0.5 + wD / wDpx) : 0.0;
 // The land model's rivers. Linear between the points, the distance across a river (UV4.x, in its half-widths, signed by
 // the side) is exact along a straight stretch however coarse the mesh, so the river is drawn to the pixel from it, as far
 // off as it is seen and with no steps at its banks: at least a pixel and a half wide, as faint as it is narrower than
@@ -598,12 +600,11 @@ float wayCover = 0.0, wayGlow = 0.0;
         int3 flw = ti + (int3)fq;
         if (kw == 0) { fl0 = flw; fr0 = frw; } else if (kw == 1) { fl1 = flw; fr1 = frw; } else { fl2 = flw; fr2 = frw; }
         // The weights from the eight cells round the pixel (SlonkCities' NearestSq); the nearest settlement points from
-        // the 27 round its nearest cell corner, only those near enough the surface to be settlements (its NearestPoints).
-        int3 rb = int3(frw >= 0.5) - 1;
+        // its cell and the 26 about it, only those near enough the surface to be settlements (its NearestPoints).
         int nw = kw == 0 ? 8 : 27;
         [loop] for (int iw = 0; iw < nw; iw++)
         {
-            int3 off = kw == 0 ? int3(iw & 1, (iw >> 1) & 1, (iw >> 2) & 1) : rb + int3(iw % 3, (iw / 3) % 3, iw / 9);
+            int3 off = kw == 0 ? int3(iw & 1, (iw >> 1) & 1, (iw >> 2) & 1) : int3(iw % 3, (iw / 3) % 3, iw / 9) - 1;
             int3 cwk = (flw + off) & 4095;
             uint hw = ((uint)cwk.x * 73856093u) ^ ((uint)cwk.y * 19349663u) ^ ((uint)cwk.z * 83492791u) ^ (0x9e3779b9u + (uint)kw * 0x85ebca6bu);
             hw = (hw ^ (hw >> 13)) * 0x5bd1e995u; hw ^= hw >> 15;
@@ -639,8 +640,8 @@ settled *= max(keptT, keptC * step(0.35, region));
 // Clearings round the settlements, where the people live: every city point within a cell of the pixel across the ground
 // whose region is strong enough, and every town point within a cell whose region x cluster is and that no city claims
 // (as EnumerateTowns skips one inside a city's ground; the city points listed for that, lived at or not, at most four).
-// The points of the 27 cells round the pixel's nearest corner, as the search above takes them: all within a cell are
-// among them. SlonkCities::ClearingAt mirrors this: the scatter thins its trees by it, so the ground and the trees part
+// The points of the pixel's cell and the 26 about it, as the search above takes them: all within a cell
+// are among them, but for one in a hundred and fifty that lies well over the ground or under it as well. SlonkCities::ClearingAt mirrors this: the scatter thins its trees by it, so the ground and the trees part
 // at the same edge, and it is the pixel's own, the same from any height (but on slopes, below, which are the chunk's)
 // out to 50 km from the view, about as far as any tree is drawn: from there to 200 km each gives way to the share of the
 // ground its people have cleared, or from orbit a continent was all pale spots. Only where the scatter clears its trees for
@@ -659,10 +660,9 @@ if (lit > 0.0 && Clearings > 0.5 && treeD > 0.0 && farOff < 1.0)
     {
         float wcs = lv == 1 ? 640000.0 : 160000.0;
         int3 flv = lv == 1 ? fl1 : fl2; float3 frv = lv == 1 ? fr1 : fr2;
-        int3 rbv = int3(frv >= 0.5) - 1;
         [loop] for (int iw = 0; iw < 27; iw++)
         {
-            int3 off = rbv + int3(iw % 3, (iw / 3) % 3, iw / 9);
+            int3 off = int3(iw % 3, (iw / 3) % 3, iw / 9) - 1;
             int3 cwk = (flv + off) & 4095;
             uint hw = ((uint)cwk.x * 73856093u) ^ ((uint)cwk.y * 19349663u) ^ ((uint)cwk.z * 83492791u) ^ (0x9e3779b9u + (uint)lv * 0x85ebca6bu);
             hw = (hw ^ (hw >> 13)) * 0x5bd1e995u; hw ^= hw >> 15;
@@ -781,9 +781,31 @@ float salt = saturate(UV5.x) * (1.0 - water) * exp(-reedD * 3.0);
 // of the ocean floor, so a shelf sea reads as sea and not as a lagoon.
 float depth = smoothstep(0.0, 4000.0, max(-hN * OceanDepthCm, 0.0));
 float3 sea = lerp(ShallowColor, OceanColor, depth);
-// Rivers (water above sea level): darker, greener, silt in the shallows along the banks.
-float river = water * saturate(hN * ReliefCm / 500.0);
-sea = lerp(sea, FreshColor * (0.9 + 0.3 * (fb0 + 0.5)), river);
+// Rivers and lakes (water above sea level): the colour of what each carries, from the world's map of its waters (LiquidMap,
+// FLandLiquids::ToTexture: its cube's faces three across and two down, LiquidN texels to a face's side; each channel the
+// root of the linear one, and in A how murky it is, 3 m over 3 m and how far down one sees). Without a map (LiquidN 0)
+// all are the one FreshColor. Off a river's mouth the sea takes the colour of what it brings, as murky as that is.
+// (Told from the sea by its bed's height over the sea's level; and a lake, whose bed may lie as low as the sea's, by its being
+// still water (UV7.y over 0) in a triangle with no corner in the sea's (the colour's green).
+// A great river's last reach, its bed under the sea's level, is drawn as the sea.)
+float inLake = wD > 0.0 ? 1.0 - saturate(Col.g * 1000.0) : 0.0;
+float river = water * max(saturate(hN * ReliefCm / 500.0), inLake);
+float3 fresh = FreshColor; float murk = 0.2; float plume = 0.0;
+[branch] if (LiquidN > 0.5 && water > 0.001)
+{
+    float3 aL = abs(U); float2 st; float2 lf;
+    if (aL.x >= aL.y && aL.x >= aL.z) { lf = float2(U.x > 0.0 ? 0.0 : 1.0, 0.0); st = float2(U.y / U.x, U.z / aL.x); }
+    else if (aL.y >= aL.z) { lf = U.y > 0.0 ? float2(2.0, 0.0) : float2(0.0, 1.0); st = float2(-U.x / U.y, U.z / aL.y); }
+    else { lf = float2(U.z > 0.0 ? 1.0 : 2.0, 1.0); st = float2(U.y / aL.z, -U.x / U.z); }
+    float2 lt = clamp((atan(st) * 1.2732395447 + 1.0) * 0.5 * LiquidN, 0.5, LiquidN - 0.5);
+    float4 lq = LiquidMap.SampleLevel(View.MaterialTextureBilinearClampedSampler, (lf * LiquidN + lt) / (LiquidN * float2(3.0, 2.0)), 0.0);
+    fresh = lq.rgb * lq.rgb;
+    // (No clearer than the purest lake: past a coast the map falls to 0, for the sea.)
+    murk = max(lq.a, 0.1);
+    plume = smoothstep(0.3, 0.9, lq.a) * (1.0 - river);
+}
+sea = lerp(sea, fresh, plume);
+sea = lerp(sea, fresh * (0.9 + 0.3 * (fb0 + 0.5)), river);
 // Night on the ground: the side turned from the sun, with a little of the twilight.
 float night = saturate(-dot(Nn, normalize(SunDirection)) * 6.0 + 0.1);
 // ---- The sea surface. Wind waves from a baked normal (T_Water_NR: normal xy, foam in A) at two scales that
@@ -855,7 +877,15 @@ if (water > 0.001)
     }
     // (Dark where the rain washes its dust down into it.)
     float3 sand = LandColor2 * 0.85 * lerp(float3(1.0, 1.0, 1.0), StainColor, DarkWash);
-    sea = lerp(lerp(sand, sea, smoothstep(0.0, 600.0, depthCm)), sea, river);
+    sea = lerp(lerp(sand, sea, max(smoothstep(0.0, 600.0, depthCm), plume)), sea, river);
+    // A lake's bed through its water, as far down as one sees in it (UV7.y its depth there), tinted by the water over it.
+    if (LiquidN > 0.5 && wD > 0.0 && river > 0.0)
+    {
+        float down = wD * 1.0e5 / (300.0 * (1.0 / murk - 1.0) + 1.0);
+        float tint = 1.0 - exp(-2.0 * down);
+        float3 bed = sand * 0.8 * lerp(float3(1.0, 1.0, 1.0), fresh / max(max(fresh.r, fresh.g), max(fresh.b, 0.02)), tint);
+        sea = lerp(sea, bed, river * exp(-3.0 * down));
+    }
     // Shoals (ShoalDensity, the share of cells holding one): fish swimming 3 to 40 m down, dark shapes on the sea that
     // fade the deeper they swim, the sun glinting off a flank here and there by day, gone by three kilometres. One in a
     // cell of a lattice on the projection above (52 cells to the noise period, about 200 m), each swimming a loop round
@@ -1261,8 +1291,8 @@ TEX_KINDS = ["BC", "NR"]
 TEX_FOLDER = "/Game/Slonk/Terrain"
 TEX_INPUTS = [f"{s}{k}" for s in TEX_SETS for k in TEX_KINDS]
 
-WPO_INPUTS = ["Fn", "LP", "Col", "OX", "OY", "OZ", "ORX", "ORY", "ORZ", "Cam", "WP", "PlanetRadiusCm", "NoisePeriodCm", "Time", "SwellCm", "UV2", "SeaIce"]
-INPUTS = ["Fn", "N", "LP", "UV0", "UV1", "UV2", "UV3", "UV4", "UV5", "UV6", "UV7", "Col", "ColA", "OX", "OY", "OZ", "Cell", "ORX", "ORY", "ORZ", "Cam", "WP", "PlanetRadiusCm", "WaterNR", "Time", "SwellCm"] + TEX_INPUTS + [
+WPO_INPUTS = ["Fn", "LP", "UV7", "OX", "OY", "OZ", "ORX", "ORY", "ORZ", "Cam", "WP", "PlanetRadiusCm", "NoisePeriodCm", "Time", "SwellCm", "UV2", "SeaIce"]
+INPUTS = ["Fn", "N", "LP", "UV0", "UV1", "UV2", "UV3", "UV4", "UV5", "UV6", "UV7", "Col", "ColA", "OX", "OY", "OZ", "Cell", "ORX", "ORY", "ORZ", "Cam", "WP", "PlanetRadiusCm", "WaterNR", "LiquidMap", "LiquidN", "Time", "SwellCm"] + TEX_INPUTS + [
           "OceanColor", "ShallowColor", "FreshColor", "StainColor", "CrustColor", "LandColor", "LandColor2", "MountainColor", "IceColor", "NightLightColor",
           "OceanRoughness", "LandRoughness", "NightLightIntensity", "LavaEmissive", "SunDirection",
           "NoisePeriodCm", "ReliefCm", "OceanDepthCm", "TX", "TY", "TZ", "StreetGrid", "SettleWet", "SettleDensity", "WayStyle", "CliffAffinity", "CanopyShade", "CoverGain", "TreeLife", "Clearings", "Beds", "DarkWash", "SeaIce",
@@ -1304,6 +1334,8 @@ def build():
         "GeoColor": (0.5, 0.5, 0.5), "GeoColor2": (0.2, 0.2, 0.2),
     }
     scal = {"Beds": 1.0, "DarkWash": 0.0, "OceanRoughness": 0.22, "LandRoughness": 0.9, "NightLightIntensity": 0.0, "LavaEmissive": 0.0, "NoisePeriodCm": 1048576.0, "ReliefCm": 3.8e6, "OceanDepthCm": 5.0e5, "PlanetRadiusCm": 6.371e8, "SwellCm": 120.0, "StreetGrid": 1.0, "SettleWet": 0.3, "SettleDensity": 1.0, "WayStyle": 0.0, "CliffAffinity": 0.0, "CanopyShade": 0.4, "CoverGain": 2.0, "TreeLife": 1.0, "Clearings": 1.0, "SeaIce": 0.0,
+            # 0: no map of what its rivers and lakes carry (LiquidMap): all of them FreshColor.
+            "LiquidN": 0.0,
             # 0: a sea with no plankton, no shoals and no ship stirring it, left exactly as it was.
             "PlanktonGlow": 0.0, "ShoalDensity": 0.0, "ShipStir": 0.0,
             # 0: no geology of its own, and the vertex's mark is the lineae's, as on every world near home.
@@ -1315,6 +1347,8 @@ def build():
         g.c(src, e, pin)
     wn = g.node("TextureObjectParameter", {"ParameterName": "WaterNR", "Texture": {"refPath": f"{TEX_FOLDER}/T_Water_NR.T_Water_NR"}})
     g.c(wn, e, "WaterNR")
+    # (Read by its own sampler, clamped and with no mips, whatever texture stands in for it here.)
+    g.c(g.node("TextureObjectParameter", {"ParameterName": "LiquidMap", "Texture": {"refPath": f"{TEX_FOLDER}/T_Water_NR.T_Water_NR"}}), e, "LiquidMap")
     tm = g.node("Time"); g.c(tm, e, "Time")
     swell = g.scalar("SwellCm", 120.0); g.c(swell, e, "SwellCm")
     scalnodes = {}
@@ -1337,7 +1371,7 @@ def build():
     # The swell as geometry: a second custom node on the world position offset, compiled in the vertex shader.
     # It takes the functions node as an input so the Gerstner function is emitted before it.
     wpo = g.custom(WPO_CODE, WPO_INPUTS, "CMOT_Float3", "swell geometry")
-    for pin, src in [("Fn", fn), ("LP", psp), ("Col", col), ("OX", ox), ("OY", oy), ("OZ", oz), ("ORX", orx), ("ORY", ory), ("ORZ", orz), ("Cam", cam), ("WP", wp),
+    for pin, src in [("Fn", fn), ("LP", psp), ("UV7", uv7), ("OX", ox), ("OY", oy), ("OZ", oz), ("ORX", orx), ("ORY", ory), ("ORZ", orz), ("Cam", cam), ("WP", wp),
                      ("PlanetRadiusCm", scalnodes["PlanetRadiusCm"]), ("NoisePeriodCm", scalnodes["NoisePeriodCm"]), ("Time", tm), ("SwellCm", swell),
                      ("UV2", uv2), ("SeaIce", scalnodes["SeaIce"])]:
         g.c(src, wpo, pin)

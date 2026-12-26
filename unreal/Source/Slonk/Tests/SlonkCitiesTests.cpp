@@ -630,6 +630,55 @@ bool FSlonkCitiesClearingsTest::RunTest(const FString& Parameters)
 	auto Drawn = [](double Tan) { return 1.0 - 1.0 / FMath::Sqrt(1.0 + Tan * Tan); };
 	TestTrue(TEXT("cleared in full wherever a town may be founded"), SlonkScatter::ClearedFor(Drawn(0.24), 1.99e5) > 0.999);
 	TestTrue(TEXT("not at all on a steep hillside, nor where it is too high for one"), SlonkScatter::ClearedFor(Drawn(0.45), 1.0e4) == 0.0 && SlonkScatter::ClearedFor(0.0, 2.5e5) == 0.0);
+	// No clearing cut off along a line: out from each of many settlements, past its forest's edge, no step in the clearing. (Looked for a cell too far on, one town in twelve was missed past a line half a cell off.)
+	{
+		int32 Towns = 0, Cut = 0, Steps = 0;
+		TSet<uint32> Seen;
+		for (int32 i = 0; i < 1200 && Towns < 60; ++i)
+		{
+			const FVector Dir = Fib(i * 7 + 3, 8400);
+			if (SlonkTerrain::SampleStructure(P, Dir, 2.0e5).bWater) { continue; }
+			TArray<FTownSite> Near;
+			SlonkCities::EnumerateTowns(P, Civ, Dir * P.RadiusCm, 2.0e6, Near, 6);
+			for (const FTownSite& T : Near)
+			{
+				if (Seen.Contains(T.Seed) || Towns >= 60) { continue; }
+				Seen.Add(T.Seed); ++Towns;
+				FVector E = FVector::CrossProduct(FVector::ZAxisVector, T.Dir).GetSafeNormal();
+				if (E.IsNearlyZero()) { E = FVector::XAxisVector; }
+				const FVector N = FVector::CrossProduct(T.Dir, E);
+				const double Out = 2.0 * (T.RadiusCm * 1.05 + 2500.0);
+				for (int32 a = 0; a < 16; ++a)
+				{
+					const FVector Way = E * FMath::Cos(UE_DOUBLE_TWO_PI * a / 16.0) + N * FMath::Sin(UE_DOUBLE_TWO_PI * a / 16.0);
+					float Was = -1.f;
+					bool bCut = false;
+					for (double Rcm = 0.4 * Out; Rcm < Out; Rcm += 1000.0)
+					{
+						auto ClearAt = [&](double Cm) { return SlonkCities::ClearingAt(P, Civ, (T.Dir * P.RadiusCm + Way * Cm).GetSafeNormal()); };
+						const float Now = ClearAt(Rcm);
+						if (Was >= 0.f && FMath::Abs(Now - Was) > 0.4f)
+						{
+							// (A village's forest may close in within 20 m; a line is a step however near it is looked at: to 4 cm.)
+							double In = Rcm - 1000.0, Past = Rcm;
+							float A = Was, B = Now;
+							for (int32 k = 0; k < 8; ++k)
+							{
+								const double Mid = 0.5 * (In + Past);
+								const float M = ClearAt(Mid);
+								if (FMath::Abs(M - A) > FMath::Abs(B - M)) { Past = Mid; B = M; } else { In = Mid; A = M; }
+							}
+							bCut |= FMath::Abs(B - A) > 0.3f;
+						}
+						Was = Now; ++Steps;
+					}
+					Cut += bCut ? 1 : 0;
+				}
+			}
+		}
+		AddInfo(FString::Printf(TEXT("%d of %d ways out of %d settlements cut across by a line (%d steps of 10 m)"), Cut, Towns * 16, Towns, Steps));
+		TestTrue(TEXT("no clearing ends in a line"), Towns >= 40 && Cut == 0);
+	}
 	for (const FTownSite& T : Sites)
 	{
 		const double Rb = T.RadiusCm * 1.05 + 2500.0;

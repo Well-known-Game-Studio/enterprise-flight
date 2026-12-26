@@ -1,6 +1,7 @@
 #include "PlanetTerrainComponent.h"
 #include "LandModel.h"
 #include "LandDetail.h"
+#include "LandLiquids.h"
 #include "FloraProfile.h"
 #include "FaunaMeshes.h"
 #include "PlanetCities.h"
@@ -698,6 +699,17 @@ void UPlanetTerrainComponent::SetVectorParameter(FName Name, const FLinearColor&
 		// And the strange plants their night by it, which is when they glow.
 		for (UMaterialInstanceDynamic* M : FloraMIDs) { if (M) { M->SetVectorParameterValue(Name, Value); } }
 	}
+}
+
+void UPlanetTerrainComponent::SetLiquids(const TSharedPtr<const FLandLiquids, ESPMode::ThreadSafe>& InLiquids, UTexture2D* Map)
+{
+	Liquids = Map ? InLiquids : nullptr;
+	if (!MID) { return; }
+	// (None: the material's own stand-in, so the last world's texture is not held on to.)
+	UTexture* Shown = Map;
+	if (!Liquids.IsValid() && (!MID->Parent || !MID->Parent->GetTextureParameterValue(FHashedMaterialParameterInfo(TEXT("LiquidMap")), Shown))) { Shown = nullptr; }
+	if (Shown) { MID->SetTextureParameterValue(TEXT("LiquidMap"), Shown); }
+	MID->SetScalarParameterValue(TEXT("LiquidN"), Liquids.IsValid() ? (float)Liquids->N : 0.f);
 }
 
 void UPlanetTerrainComponent::ResetTree()
@@ -2403,6 +2415,54 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 	// The land model's own water (LandModel.h): the nearest great river (1000 m3/s or more), over the middle of a reach
 	// of it, or the nearest deep lake (50 m or more), over its cell's middle; in sunlight where a sun is given, and out of
 	// the polar snow where there is one there.
+	// A lake by what its water carries ("lake:pink": a word of what FLandLiquids::Describe calls it), the nearest of a few cells and
+	// more; or where two rivers meet whose waters differ most ("meeting"), for how near it is.
+	if ((Kind.ToLower().StartsWith(TEXT("lake:")) || Kind.ToLower() == TEXT("meeting")) && Params.Land.IsValid() && Params.Land->HasWater())
+	{
+		if (!Liquids.IsValid() || Liquids->N != Params.Land->N) { UE_LOG(LogTemp, Log, TEXT("Land water: what this world's waters carry is not worked out")); return false; }
+		const FLandModel& L = *Params.Land;
+		const int32 NN = L.N * L.N;
+		const FString Word = Kind.ToLower().RightChop(5);
+		const FVector From = NearDir.IsNearlyZero() ? FVector::ZAxisVector : NearDir.GetSafeNormal(), Sun = SunDirLocal.GetSafeNormal();
+		auto DirOf = [&](int32 C) { return L.CellDir(C / NN, (C % NN) % L.N, (C % NN) / L.N); };
+		double Best = -1.0e9;
+		int32 BestC = -1;
+		FString Found;
+		if (Kind.ToLower() == TEXT("meeting"))
+		{
+			// (Their colours worked out again for this: the game keeps only the texture of them.)
+			FPlanetTerrainParams Bare = Params;
+			Bare.Land.Reset(); Bare.Detail.Reset();
+			const TSharedRef<FLandLiquids, ESPMode::ThreadSafe> Waters = SlonkLand::MakeLiquids(L, Bare, Liquids->World);
+			for (int32 C = 0; C < 6 * NN; ++C)
+			{
+				const int32 R = L.DownOf(C);
+				if (R < 0 || L.Surface[R] < 1000.f || !L.IsRiver(C) || L.DischargeM3s(C) < 400.0 || L.Lake[C] >= 100.f || L.Lake[R] >= 100.f || L.UpOf(R) == C || L.UpOf(R) < 0 || !L.IsRiver(L.UpOf(R)) || L.Lake[L.UpOf(R)] >= 100.f) { continue; }
+				const FVector D = DirOf(R);
+				if (!Sun.IsNearlyZero() && FVector::DotProduct(D, Sun) < 0.4) { continue; }
+				const FColor A = Waters->Map[C], B = Waters->Map[L.UpOf(R)];
+				const double Score = FMath::Abs(A.R - B.R) + FMath::Abs(A.G - B.G) + FMath::Abs(A.B - B.B) + 40.0 * FVector::DotProduct(D, From);
+				if (Score > Best) { Best = Score; BestC = R; Found = FString::Printf(TEXT("%.0f and %.0f m3/s"), L.DischargeM3s(L.UpOf(R)), L.DischargeM3s(C)); }
+			}
+		}
+		else
+		{
+			for (int32 i = 0; i < Liquids->Lakes.Num(); ++i)
+			{
+				const FLiquidLake& Lk = Liquids->Lakes[i];
+				if (Lk.Kind == 2 || Lk.Cells < 3 || !FString(FLandLiquids::Describe(Lk.Mix)).Contains(Word)) { continue; }
+				const FVector D = DirOf(Lk.Cell);
+				if (!Sun.IsNearlyZero() && FVector::DotProduct(D, Sun) < 0.4) { continue; }
+				const double Score = FVector::DotProduct(D, From) - (FMath::Abs(D.Z) > 0.85 ? 1.0 : 0.0);
+				if (Score > Best) { Best = Score; BestC = Lk.Cell; Found = FString::Printf(TEXT("%s; %d cells, %.0f m deep at most, its level %.0f m"), FLandLiquids::Describe(Lk.Mix), Lk.Cells, Lk.DepthCm / 100.0, Lk.LevelCm / 100.0); }
+			}
+		}
+		if (BestC < 0) { return false; }
+		OutDir = DirOf(BestC);
+		OutHeightCm = SlonkTerrain::SurfaceHeightCm(Params, OutDir);
+		UE_LOG(LogTemp, Log, TEXT("Land water: %s, %.0f km off (%s)"), *Kind, FMath::Acos(FMath::Clamp(FVector::DotProduct(OutDir, From), -1.0, 1.0)) * Params.RadiusCm / 1.0e5, *Found);
+		return true;
+	}
 	if ((Kind.ToLower() == TEXT("stream") || Kind.ToLower() == TEXT("lake")) && Params.Land.IsValid() && Params.Land->HasWater())
 	{
 		const FLandModel& L = *Params.Land;
@@ -3408,8 +3468,8 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 	// signed, in km to a kilometre either way: under its water, as deep as it is; on land beside it (a vertex of the eight
 	// about it in that water), as high as it stands over that water's level, below zero; further off, a kilometre. The
 	// material draws the edge where that crosses zero between the vertices, straight across a triangle however coarse,
-	// where the water's own flag (the colour's green) blended between them gave out in steps along the mesh's rows. None
-	// (all 0) on a chunk with none of that water: the material reads the flag there, and the chunk builds as it did.)
+	// where a flag of the water blended between them gave out in steps along the mesh's rows. None (all 0) on a chunk with
+	// none of that water.)
 	auto IsStill = [&](int32 k) { return Smp[k].bWater && !Smp[k].bModelRiver; };
 	bool bStillWater = false;
 	for (int32 j = 0; j <= Steps && !bStillWater; ++j) { for (int32 i = 0; i <= Steps && !bStillWater; ++i) { bStillWater = IsStill((j + Margin) * W + (i + Margin)); } }
@@ -3452,18 +3512,21 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 			// (The land model's rivers: how far across the nearest it lies, signed, in its half-widths, and whether it has one
 			// river all about it (above), so the material can tell where a triangle is the one river's and draw it there to the
 			// pixel; and whether the point is in a river's water, for where it is not. A river's water is drawn from them
-			// alone, the sea's and a lake's from the colour's green.)
+			// alone, the sea's and a lake's from how deep they lie (EdgeDepthKm).)
 			// (Not a river far narrower than the cells, which a point may yet fall in: a whole cell was painted as water, and small
 			// rivers were rows of blue dots from orbit. It is drawn from how far across it the points lie, where that is had.)
 			const bool bInRiver = S.bModelRiver || (FMath::Abs(S.RiverS) < 1.f && LevelCellCm < 2.5e4);
 			Vid[j * GW + i] = AddVert(Pos[k], Nf, FVector2f(HeightN, Slope), FVector2f(S.Wet, S.Rock), FVector2f(S.Ice, S.Canyon), FVector2f(bLies ? -0.5f * (3.f + FMath::Clamp(S.Lie, -1.f, 1.f)) : P.Geology != EGeology::None ? S.Geo : S.Linea,
 				// (Where that place says how the ground lies, a dune's sand goes under nought in the forest's: no wood stands on it.)
 				bLies && S.Linea > 0.f ? -S.Linea : Cover.IsValidIndex(j * GW + i) ? Cover[j * GW + i] : 0.f),
-				FVector2f(S.RiverS, OneRiver[j * GW + i] ? 1.f : 0.f), FVector2f(S.Salt, bInRiver ? 1.f : 0.f), FVector2f(S.Sheltered, S.Brackish),
+				FVector2f(S.RiverS, OneRiver[j * GW + i] ? 1.f : 0.f), FVector2f(S.Salt, bInRiver ? 1.f : 0.f),
+				FVector2f(S.Sheltered, S.Brackish),
 				// (The reeds in a layer of their own (UV7), not netted against the salt crust in UV5: where the two meet, a crust's
 				// edge giving way to a bed, both are kept, and the crust is drawn where the reeds are not, whatever grows.)
 				FVector2f(Reeds.IsValidIndex(j * GW + i) ? Reeds[j * GW + i] : 0.f, EdgeDepthKm(k)),
-				FVector4f(S.Crater, S.bWater && !S.bModelRiver ? 1.f : 0.f, S.Wall, S.Stratum));
+				// (The colour's green: the sea's water. A lake's has none, though it is still water too (UV7's depth): so the material
+				// tells the two apart, whose beds may lie as low.)
+				FVector4f(S.Crater, IsStill(k) && !S.bLakeWater ? 1.f : 0.f, S.Wall, S.Stratum));
 			Bounds += Pos[k];
 		}
 	}
