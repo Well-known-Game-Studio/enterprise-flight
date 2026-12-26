@@ -345,9 +345,11 @@ float hN = UV0.x; float slope = UV0.y; float wet = UV1.x; float rock = UV1.y; fl
 float crater = Col.r; float wall = Col.b; float strat = ColA * 8.0;
 // The sea's and a lake's edge to the pixel (UV7.y: on a chunk with any of their water, each vertex's depth under it in km,
 // below zero on the land beside it): where that crosses zero between the vertices, straight across a triangle however
-// coarse. (All 0 on a chunk with none of that water.)
-float wD = UV7.y; float wDpx = fwidth(wD);
-float water = (wD != 0.0 || wDpx > 0.0) ? saturate(0.5 + wD / max(wDpx, 1e-6)) : 0.0;
+// coarse. (All 0 on a chunk with none of that water.) Its edge is softened over the half pixel inside it, and none of
+// it lies on the land: past the shore's own triangles the ground goes to a kilometre under nought in one step, and the half
+// pixel of water along that step was a faint line on the land about every lake and sea.
+float wD = UV7.y;
+float water = wD > 0.0 ? saturate(0.5 + wD / max(fwidth(wD), 1e-6)) : 0.0;
 // The land model's rivers. Linear between the points, the distance across a river (UV4.x, in its half-widths, signed by
 // the side) is exact along a straight stretch however coarse the mesh, so the river is drawn to the pixel from it, as far
 // off as it is seen and with no steps at its banks: at least a pixel and a half wide, as faint as it is narrower than
@@ -784,9 +786,9 @@ float3 sea = lerp(ShallowColor, OceanColor, depth);
 // root of the linear one, and in A how murky it is, 3 m over 3 m and how far down one sees). Without a map (LiquidN 0)
 // all are the one FreshColor. Off a river's mouth the sea takes the colour of what it brings, as murky as that is.
 // (Told from the sea by its bed's height over the sea's level; and a lake, whose bed may lie as low as the sea's, by its being
-// still water (UV7.y, to the half pixel its edge is drawn over) in a triangle with no corner in the sea's (the colour's green).
+// still water (UV7.y over 0) in a triangle with no corner in the sea's (the colour's green).
 // A great river's last reach, its bed under the sea's level, is drawn as the sea.)
-float inLake = wD > -wDpx ? 1.0 - saturate(Col.g * 1000.0) : 0.0;
+float inLake = wD > 0.0 ? 1.0 - saturate(Col.g * 1000.0) : 0.0;
 float river = water * max(saturate(hN * ReliefCm / 500.0), inLake);
 float3 fresh = FreshColor; float murk = 0.2; float plume = 0.0;
 [branch] if (LiquidN > 0.5 && water > 0.001)
