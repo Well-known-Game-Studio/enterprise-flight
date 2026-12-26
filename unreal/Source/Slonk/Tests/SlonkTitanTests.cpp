@@ -4,6 +4,7 @@
 #include <atomic>
 #include "../LandDetail.h"
 #include "../LandModel.h"
+#include "../LandShape.h"
 #include "../PlanetBody.h"
 #include "../PlanetTerrain.h"
 #include "../Precipitation.h"
@@ -318,6 +319,32 @@ bool FSlonkTerrainTitanTest::RunTest(const FString& Parameters)
 				Drowned.load(), Shore.load(), Moves[1][2], Moves[1][1], Moves[1][0], HighM[0], HighM[1], Moves[0][2], Moves[0][1], Moves[0][0]));
 			TestTrue(TEXT("its gullies cut no dry ground under its seas"), Shore > 5000 && Drowned == 0);
 			for (int32 l = 0; l < 3; ++l) { TestTrue(FString::Printf(TEXT("its hills move no more for their height than smooth ones, level %d"), l), Moves[1][l] / HighM[1] < 1.3 * Moves[0][l] / HighM[0]); }
+		}
+		// ---- the land about read by every second point, where its valleys lie too near one another for every fourth (cells of 800 m, against
+		// valleys 7.9 km apart: as the game's 400 m cells stand to its Titan's 4 km): the same land, near enough, as by every point ----
+		{
+			TArray<double> Between;
+			int64 Cells = 0, WaterOff = 0;
+			for (const FVector& D : Hills)
+			{
+				int32 F = 0;
+				double U = 0.0, V = 0.0;
+				SlonkTerrain::FaceUV(D, F, U, V);
+				const double NodeU = 8.0e4 / Q.RadiusCm / (UE_DOUBLE_PI * 0.25);
+				const int32 X = FMath::FloorToInt32((U + 1.0) / NodeU - 0.5) - 80, Y = FMath::FloorToInt32((V + 1.0) / NodeU - 0.5) - 80;
+				FLandGrounds A(Q, 8.0e4), B(Q, 8.0e4);
+				FLandShapeTune All = B.GetTune();
+				All.bReadAll = true;
+				B.SetTune(All);
+				TArray<float> Ha, Hb;
+				TArray<uint8> Sa, Sb;
+				A.Shape(F, X, Y, 160, Ha, Sa);
+				B.Shape(F, X, Y, 160, Hb, Sb);
+				for (int32 k = 0; k < Ha.Num(); ++k) { ++Cells; WaterOff += Sa[k] != Sb[k] ? 1 : 0; Between.Add(FMath::Abs((double)Ha[k] - (double)Hb[k]) / 100.0); }
+			}
+			Between.Sort();
+			AddInfo(FString::Printf(TEXT("the land about read by every second point against every one: %.1f m apart at the middle place, %.0f m at the 95th of 100; %lld of %lld cells water in one alone"), Between[Between.Num() / 2], Between[Between.Num() * 95 / 100], WaterOff, Cells));
+			TestTrue(TEXT("the land as by every point read, near enough"), Between[Between.Num() / 2] < 5.0 && Between[Between.Num() * 95 / 100] < 0.5 * HighM[1] && WaterOff * 1000 <= Cells);
 		}
 		TestTrue(TEXT("its lakes toward its poles"), M->bAnyDelta && Pole > 0.4 && Mid < 0.05 * Pole);
 	}

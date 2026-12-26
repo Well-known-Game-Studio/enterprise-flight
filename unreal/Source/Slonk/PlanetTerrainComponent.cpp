@@ -56,15 +56,15 @@ static TAutoConsoleVariable<int32> CVarTerrainSolidDiff(TEXT("slonk.Terrain.Soli
 
 // How the chunks' builds are scheduled (docs/perf: each was measured against the one before by the terrain benchmark).
 static TAutoConsoleVariable<int32> CVarTerrainBuilds(TEXT("slonk.Terrain.Builds"), 0,
-	TEXT("Chunk builds in flight at once for every terrain: 0 (the default) each terrain's own MaxConcurrentBuilds, or by the machine's worker threads where that is 0; or that many"));
+	TEXT("Chunk builds in flight at once for every terrain: 0 (the default) each terrain's own MaxConcurrentBuilds, or by the machine's worker threads where that is 0; or that many; and slonk.Terrain.WaitSlots more"));
 static TAutoConsoleVariable<int32> CVarTerrainBuildOrder(TEXT("slonk.Terrain.BuildOrder"), 1,
 	TEXT("Which chunk builds go first: 1 (the default) the ground with nothing drawn yet, then by distance in the chunk's own size, what is behind the camera later; 0 the nearest first"));
 static TAutoConsoleVariable<int32> CVarTerrainAllLevels(TEXT("slonk.Terrain.AllLevels"), 1,
-	TEXT("1: every level of the ground about the view is asked for at once, so what is underfoot comes first (the default); 0: a level only once the one over it has landed."), ECVF_Default);
+	TEXT("1: every level of the ground about the view is asked for at once, so what is underfoot comes first (the default; under slonk.Terrain.BuildOrder 1); 0: a level only once the one over it has landed."), ECVF_Default);
 static TAutoConsoleVariable<int32> CVarTerrainFours(TEXT("slonk.Terrain.Fours"), 1,
 	TEXT("1: a chunk's four children are built by the most urgent of them, as they are drawn only together (the default); 0: each by its own."), ECVF_Default);
-static TAutoConsoleVariable<int32> CVarTerrainWaitSlots(TEXT("slonk.Terrain.WaitSlots"), 1,
-	TEXT("1: a chunk's build that stands waiting for a tile of the land gives its slot to another (the default); 0: it holds it."), ECVF_Default);
+static TAutoConsoleVariable<int32> CVarTerrainWaitSlots(TEXT("slonk.Terrain.WaitSlots"), 4,
+	TEXT("How many more chunk builds may be in flight, one for each that stands waiting for a tile of the land that another makes (0: none)."), ECVF_Default);
 static TAutoConsoleVariable<int32> CVarTerrainBuildPriority(TEXT("slonk.Terrain.BuildPriority"), 1,
 	TEXT("The chunk builds' task priority: 1 (the default) background, behind the frame's own work; 0 normal"));
 static TAutoConsoleVariable<int32> CVarTerrainCoarseSlope(TEXT("slonk.Terrain.CoarseSlope"), 8,
@@ -1556,7 +1556,9 @@ void UPlanetTerrainComponent::Prefetch(FNode& N, const FVector& AtLocal, int32 B
 	HaveHeight(N);
 	const FVector NodeAt = N.Origin + N.Centre * N.CentreHeightCm;
 	const double Reach = N.EdgeCm * 0.75;
-	const double Dist = FMath::Max(FVector::Dist(AtLocal, NodeAt) - Reach, 0.0);
+	// (The view's own, by the nearer of the camera and the pawn, as Select's.)
+	const auto From = [&](const FVector& At) { return Behind < 0 ? FMath::Min(FVector::Dist(AtLocal, At), FVector::Dist(PawnLocal, At)) : FVector::Dist(AtLocal, At); };
+	const double Dist = FMath::Max(From(NodeAt) - Reach, 0.0);
 	// Only the part of the tree about the place: what Select would choose for a pawn there, no further out than the split
 	// distance (beyond it the view's own choice covers the ground).
 	if (Dist >= SplitFactor * N.EdgeCm * SplitHysteresis) { return; }
@@ -1586,7 +1588,7 @@ void UPlanetTerrainComponent::Prefetch(FNode& N, const FVector& AtLocal, int32 B
 	{
 		FNode& C = *N.Children[i];
 		C.LastWanted = Stamp;
-		const double ChildDist = FMath::Max(FVector::Dist(AtLocal, C.Origin + C.Centre * C.CentreHeightCm) - C.EdgeCm * 0.75, 0.0);
+		const double ChildDist = FMath::Max(From(C.Origin + C.Centre * C.CentreHeightCm) - C.EdgeCm * 0.75, 0.0);
 		RequestBuild(C, bOwn ? (bTogether ? Together : OwnOrder(C)) : CVarTerrainBuildOrder.GetValueOnGameThread() != 0 ? 4.0 + 2.0 * Behind + ChildDist / FMath::Max(C.EdgeCm, 1.0) : 1.0e15 + 1.0e12 * Behind + ChildDist);
 		Prefetch(C, AtLocal, Behind);
 	}
@@ -1610,7 +1612,7 @@ void UPlanetTerrainComponent::LaunchBuilds()
 	const UE::Tasks::ETaskPriority TaskPriority = CVarTerrainBuildPriority.GetValueOnGameThread() != 0 ? UE::Tasks::ETaskPriority::BackgroundNormal : UE::Tasks::ETaskPriority::Normal;
 	// (And one more for each that only stands waiting for a tile of the land that another makes, while there are workers for them: on a
 	// small world, whose far chunks read the coarsest tiles, half its builds stood so, and held up the rest.)
-	const int32 Idle = CVarTerrainWaitSlots.GetValueOnGameThread() != 0 ? FMath::Clamp(SlonkLand::NumWaitingForDetailTiles(), 0, FMath::Max(FTaskGraphInterface::Get().GetNumWorkerThreads() - Slots - 4, 0)) : 0;
+	const int32 Idle = FMath::Clamp(SlonkLand::NumWaitingForDetailTiles(), 0, FMath::Clamp(FTaskGraphInterface::Get().GetNumWorkerThreads() - Slots - 4, 0, FMath::Max(CVarTerrainWaitSlots.GetValueOnGameThread(), 0)));
 	for (const FRequest& R : Requests)
 	{
 		if (InFlight.Num() >= Slots + Idle) { break; }
@@ -1858,9 +1860,7 @@ void UPlanetTerrainComponent::UpdateView(const FVector& ViewLocationWorld, const
 	if (CVarTerrainAllLevels.GetValueOnGameThread() != 0 && CVarTerrainBuildOrder.GetValueOnGameThread() != 0 && (DetailDebt > 0 || Uncovered > 0))
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Slonk_TerrainAllLevels);
-		for (int32 F = 0; F < 6; ++F) { if (Roots[F]) { Prefetch(*Roots[F], PawnLocal, -1); } }
-		// (The camera's own, where it stands far from the pawn, as a watch camera's does.)
-		if (FVector::DistSquared(PawnLocal, CamLocal) > FMath::Square(1.0e5)) { for (int32 F = 0; F < 6; ++F) { if (Roots[F]) { Prefetch(*Roots[F], CamLocal, -1); } } }
+		for (int32 F = 0; F < 6; ++F) { if (Roots[F]) { Prefetch(*Roots[F], CamLocal, -1); } }
 	}
 	// The ground ahead of a ship in flight, asked for after what the view needs now: every fourth update (what it asks for waits
 	// behind the view's anyway), and always on the updates that let parked chunks go, so none it keeps is let go.

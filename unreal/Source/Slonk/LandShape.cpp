@@ -196,8 +196,8 @@ struct FLandGrounds::FFineBlock
 	int32 Line[FineB * FineB];
 	/** 0: ground; 1: a main valley's floor, the ground to come down to it; 2: ground the model's water holds, 3: its water. */
 	uint8 Floor[FineB * FineB];
-	/** How far the nearest main valley's line runs from a cell's middle, in cells, within two or so of it (FarOff: none does; a river's
-	 *  does not count). */
+	/** How far the nearest main valley's line runs from a cell's middle by the ground, in cells' sides, within two cells or so of it
+	 *  (FarOff: none does; a river's does not count). On the finest grid alone. */
 	static constexpr float FarOff = 100.f;
 	float Off[FineB * FineB];
 	/** Whether that is a lake's own water. */
@@ -402,7 +402,7 @@ TSharedPtr<const FLandGrounds::FCoarseBlock, ESPMode::ThreadSafe> FLandGrounds::
 
 TSharedPtr<const FLandGrounds::FFineBlock, ESPMode::ThreadSafe> FLandGrounds::FineBlock(int32 Face, int32 Bx, int32 By) const
 {
-	// (9 KB each.)
+	// (14 KB each.)
 	return Fine->Get(ShapeKey(Face, Bx, By), 5000, [&]() { return MakeFineBlock(Face, Bx, By); });
 }
 
@@ -419,7 +419,7 @@ TSharedPtr<const FLandGrounds::FCoarseBlock, ESPMode::ThreadSafe> FLandGrounds::
 	// (Every second where the valleys lie too near one another for every fourth, as a small world's do.)
 	constexpr int32 MostQ = CoarseB / 2;
 	const double PointCm = Step * CellCm, Finest = CellCm > 1.0e5 && !Tune.bReadAll ? PointCm : 2.0e4;
-	const int32 Every = 4.0 * PointCm > 0.25 * Valleys.CellCm() && 2.0 * PointCm <= 0.25 * Valleys.CellCm() ? 2 : 4, Nq = CoarseB / Every;
+	const int32 Every = CellCm <= 1.0e5 && 4.0 * PointCm > 0.25 * Valleys.CellCm() && 2.0 * PointCm <= 0.25 * Valleys.CellCm() ? 2 : 4, Nq = CoarseB / Every;
 	const bool bLand = Every * PointCm <= 0.25 * Valleys.CellCm(), bSea = Every * PointCm <= 0.8 * Valleys.CellCm();
 	auto PointAt = [&](int32 I, int32 J) { return DirAt(Face, (Bx * CoarseB + I) * Step, (By * CoarseB + J) * Step); };
 	FPlanetTerrainSample Q[(MostQ + 1) * (MostQ + 1)];
@@ -505,6 +505,8 @@ TSharedPtr<const FLandGrounds::FFineBlock, ESPMode::ThreadSafe> FLandGrounds::Ma
 	TSharedPtr<FFineBlock, ESPMode::ThreadSafe> B = MakeShared<FFineBlock, ESPMode::ThreadSafe>();
 	const FLandModel& M = *World.Land;
 	const int32 X0 = Bx * FineB, Y0 = By * FineB;
+	double Su[FineB], Tv[FineB];
+	for (int32 i = 0; i < FineB; ++i) { Su[i] = TanAt(X0 + i); Tv[i] = TanAt(Y0 + i); }
 	for (int32 k = 0; k < FineB * FineB; ++k) { B->Level[k] = 0.f; B->Line[k] = -1; B->Floor[k] = 0; B->Lake[k] = 0; B->Off[k] = FFineBlock::FarOff; }
 	// (Each main valley that runs through it, and each river, the lowest where two do.)
 	TArray<int32> Cells;
@@ -566,15 +568,18 @@ TSharedPtr<const FLandGrounds::FFineBlock, ESPMode::ThreadSafe> FLandGrounds::Ma
 			if (!bRiver && CellCm <= 2.0e4)
 			{
 				const FVector2D To(X - Was.X, Y - Was.Y);
-				const double L2 = To.SizeSquared();
 				for (int32 b = FMath::Max(J - 2, 0); b <= FMath::Min(J + 2, FineB - 1); ++b)
 				{
 					for (int32 a = FMath::Max(I - 2, 0); a <= FMath::Min(I + 2, FineB - 1); ++a)
 					{
+						// (By the ground: near a cube's corner a step along the grid's one diagonal is not three fifths of one along the other.)
+						const SlonkTerrain::FFaceStep Ground(Su[a], Tv[b]);
 						const FVector2D Mid((double)(X0 + a) - Was.X, (double)(Y0 + b) - Was.Y);
-						const double U = L2 > 1.0e-12 ? FMath::Clamp(FVector2D::DotProduct(Mid, To) / L2, 0.0, 1.0) : 1.0;
+						const double L2 = FMath::Square(Ground.Length(To.X, To.Y));
+						const double Dot = 0.5 * (FMath::Square(Ground.Length(Mid.X, Mid.Y)) + L2 - FMath::Square(Ground.Length(Mid.X - To.X, Mid.Y - To.Y)));
+						const double U = L2 > 1.0e-12 ? FMath::Clamp(Dot / L2, 0.0, 1.0) : 1.0;
 						float& Off1 = B->Off[b * FineB + a];
-						Off1 = FMath::Min(Off1, (float)(Mid - To * U).Size());
+						Off1 = FMath::Min(Off1, (float)Ground.Length(Mid.X - To.X * U, Mid.Y - To.Y * U));
 					}
 				}
 			}
@@ -916,10 +921,12 @@ TSharedPtr<const FLandGrounds::FGround, ESPMode::ThreadSafe> FLandGrounds::MakeG
 	// its cells, and far under any land elsewhere.)
 	TArray<uint8> Floor, BedOf;
 	TArray<float> Level, Stand, Off;
+	// (And which are the floor of a valley with no river, whose line is what its sides climb from.)
+	TArray<uint8> Small;
 	bool bLake = false;
 	TArray<int32> Local, Cells;
 	TArray<uint16> Beyond;
-	Floor.SetNumUninitialized(Num); Level.SetNumUninitialized(Num); Local.Init(-1, Num); Off.SetNumUninitialized(Num);
+	Floor.SetNumUninitialized(Num); Level.SetNumUninitialized(Num); Local.Init(-1, Num); Off.SetNumUninitialized(Num); Small.SetNumUninitialized(Num);
 	if (L.bLakes) { BedOf.Init(0, Num); Stand.Init(-(float)ShapeFar, Num); }
 	for (int32 By = ShapeDiv(G->Y0, FineB); By <= ShapeDiv(G->Y0 + H - 1, FineB); ++By)
 	{
@@ -932,6 +939,7 @@ TSharedPtr<const FLandGrounds::FGround, ESPMode::ThreadSafe> FLandGrounds::MakeG
 				{
 					const int32 k = (j - G->Y0) * W + i - G->X0, q = (j - By * FineB) * FineB + i - Bx * FineB;
 					Level[k] = B->Level[q]; Off[k] = B->Off[q];
+					Small[k] = B->Floor[q] == 1 && B->Line[q] >= 0 && Valleys.NodeOf(B->Line[q]).Kind != FLandValleys::EKind::River ? 1 : 0;
 					const int32 Whose = B->Line[q] >= 0 ? B->Line[q] : L.Owner[L.At(i, j, Step)];
 					Floor[k] = B->Floor[q] == 0 ? 1 : Whose == Owner ? 3 : 2;
 					if (L.bLakes && B->Lake[q] && Level[k] > 0.f)
@@ -1019,6 +1027,7 @@ TSharedPtr<const FLandGrounds::FGround, ESPMode::ThreadSafe> FLandGrounds::MakeG
 		const SlonkTerrain::FFaceStep Ground(Su[I], Tv[J]);
 		FLinks& Li = Links[c];
 		Exit[c] = ShapeFar; ExitFar[c] = 1.0;
+		bool bByLine = false;
 		for (int32 n = 0; n < 8; ++n)
 		{
 			Li.Nb[n] = -1; Li.Far[n] = 1.f;
@@ -1031,12 +1040,12 @@ TSharedPtr<const FLandGrounds::FGround, ESPMode::ThreadSafe> FLandGrounds::MakeG
 			const FVector2D To = SlonkLand::DetailNode(X + ShapeDI[n], Y + ShapeDJ[n], ShapeGraph, Salt) - P;
 			const double D = Ground.Length(To.X, To.Y);
 			Li.Far[n] = (float)D;
-			if (Floor[q] == 3) { if ((double)Level[q] < Exit[c]) { Exit[c] = Level[q]; ExitFar[c] = D; if (bLake) { ExitStand[c] = FMath::Max(Stand[q], Level[q]); } } }
+			if (Floor[q] == 3) { if ((double)Level[q] < Exit[c]) { Exit[c] = Level[q]; ExitFar[c] = D; bByLine = Small[q] != 0; if (bLake) { ExitStand[c] = FMath::Max(Stand[q], Level[q]); } } }
 			else { Li.Nb[n] = Local[q]; }
 		}
 		// (A main valley's side climbs from its line, which passes some way from its floor's cells' middles, not from the nearest of
 		// them: by those, a valley that runs slantwise was a staircase, its sides toothed like a saw.)
-		if (Exit[c] < ShapeFar && Off[k] < 2.f) { ExitFar[c] = FMath::Max((double)Off[k], 0.25) * Ground.Length(1.0, 1.0) / UE_DOUBLE_SQRT_2; }
+		if (bByLine && Off[k] < 2.f) { ExitFar[c] = FMath::Max((double)Off[k], 0.25); }
 		if (Exit[c] < ShapeFar) { Outs.Add(c); }
 		WantOf[c] = L.Read(L.Wanted, X, Y, Step);
 		// (A lake's bed: its ribs as high over its valleys as the land comes to over the lake's level there, which leaves them standing

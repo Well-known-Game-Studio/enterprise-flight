@@ -515,6 +515,7 @@ private:
 	int32 BuildSlots() const;
 	/** The ground a look-ahead place will want (as Select would choose it for a pawn standing there), asked for after what
 	 *  the view wants now (Behind: how many places nearer the pawn come before it) and kept from being let go; nothing is
-	 *  shown or hidden. */
+	 *  shown or hidden. Behind under 0: the view's own ground, AtLocal the camera's place, every level of it at once by the view's own
+	 *  ranks, and as fine as the nearer of the camera and the pawn wants it. */
 	void Prefetch(FNode& N, const FVector& AtLocal, int32 Behind);
 };
