@@ -1061,6 +1061,12 @@ void ASlonkGameMode::ApplyCloudUpsampling(double HeightKm)
 		// (3: bilinear, jittered, keeping to the depth closest to the pixel's.)
 		Way->SetWithCurrentPriority(3);
 	}
+	else if (bHigh && Way->GetInt() != 3)
+	{
+		// (Set by the settings meanwhile: that is what to go back to.)
+		GCloudUpsamplingSaved = FMath::Max(Way->GetInt(), 0);
+		Way->SetWithCurrentPriority(3);
+	}
 	else if (!bHigh && bHeld)
 	{
 		Way->SetWithCurrentPriority(GCloudUpsamplingSaved);

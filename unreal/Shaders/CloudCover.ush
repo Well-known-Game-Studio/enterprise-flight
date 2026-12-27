@@ -76,7 +76,9 @@ float SlonkCoverField(float4 cs, float Kappa)
 // it at an optical depth t: a mass's edges and its thin sheets are grey and show the ground through, only its deep middle
 // is white. (Drawn at one brightness wherever there was cloud, a world from orbit was painted in flat white.) Heaps are
 // lumps thicker than a sheet is at its edge; a deck world's deck is whole.
-// The shell and the clouds in depth, seen from high up, both draw this.
+// The shell and the clouds in depth, seen from high up, both draw this: the shell as its opacity, the clouds in depth by
+// the optical depth that hides as much (1 - exp(-t): WorldClouds.ush's SlonkHighThin). (SlonkWeather::CloudHides mirrors
+// it: change the two together.)
 float SlonkCloudHides(float e, float ty, float Deck)
 {
 	float thin = lerp(0.35, 0.18, smoothstep(0.35, 0.75, ty));

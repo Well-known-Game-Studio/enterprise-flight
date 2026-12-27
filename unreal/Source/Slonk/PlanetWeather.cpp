@@ -1617,6 +1617,20 @@ float SlonkWeather::CloudCoverOf(float Masses, float Cells, float Type, float St
 	return FMath::Lerp(FMath::Clamp((Phi(S / DOP) - 0.01f) / 0.98f, 0.f, 1.f), 1.f, FMath::SmoothStep(0.8f, 1.f, Deck));
 }
 
+float SlonkWeather::CloudHides(float E, float Ty, float Deck)
+{
+	const float Thin = FMath::Lerp(0.35f, 0.18f, FMath::SmoothStep(0.35f, 0.75f, Ty));
+	const float H = FMath::Lerp(Thin, 1.f, FMath::SmoothStep(0.1f, 5.f, E));
+	return FMath::Lerp(H, 1.f, FMath::SmoothStep(0.8f, 1.f, Deck));
+}
+
+float SlonkWeather::HighThin(float CamKm, float E, float Ty, float OnDeck, float TauFull)
+{
+	const float HighW = FMath::SmoothStep(20.f, 200.f, CamKm) * (1.f - OnDeck);
+	const float Hides = FMath::Min(CloudHides(E, Ty, OnDeck), 0.995f);
+	return FMath::Pow(FMath::Clamp(-FMath::Loge(1.f - Hides) / FMath::Max(TauFull, 1.0e-3f), 1.0e-3f, 1.f), HighW);
+}
+
 float SlonkWeather::CloudCoverFieldOf(float Masses, float Cells, float Type, float Storm, float Deck, const FCoverCascade& C, float Wind)
 {
 	float S = 0.f, DOP = 1.f, OP = 1.f;
