@@ -664,15 +664,17 @@ then, not some thirty bright discs at once. The shell's storms fade with the han
 only on empty sky, so the dome draws the air itself over its stars (M_Stars: flagged as the sky, with the atmosphere's
 view luminance in what it gives out; `tools/ship_materials/stars_material.py`). Without that a world has no rim of air
 from orbit, by day or round its night side: it had none from the rebuilding of the stars' material until it was put into
-the script. Test: `Slonk.Sky.StarDome`.
+the script. Test: `Slonk.Sky.StarDome`. The engine's atmosphere is on the nearest world with air out to 40 of its radii
+(`ASlonkGameMode::SkyAtmosphereRadii`), where the rim is under half a pixel wide; past that a plain shell stands for it.
+To 14 only, a rim a pixel wide went out at once on the way off. (0.12 ms of GPU at 14 radii, against the shell.)
 Each cloud hides what is under it as far as it is thick (`CloudCover.ush`'s `SlonkCloudHides`): by how far its field
 stands over the edge of cloud, from some 0.2 of it through a sheet's thin edge and 0.35 through a heap's to all of it
 deep in a mass (a mass's inside is some 0.55, its streaks a spread of some 0.25 about that), more on a slant, and a deck
 world's deck whole. It had been one flat white wherever there was cloud. (A deck world's thunderheads stay in its deck,
-their lightning with them: their towers stood out of a Venus's smooth tops as speckled patches.) The shell draws it at any distance; the clouds in
-depth take their columns' optical depth from it as the camera rises from 20 km to 200, so it agrees with the shell where
-that takes over and nothing changes from in the air or under them. The cover itself, what falls from it and the shade it
-gives the ground's life are as they were.
+their lightning with them: their towers stood out of a Venus's smooth tops as speckled patches.) The shell draws it at
+any distance; the clouds in depth take their columns' optical depth from it as the camera rises from 20 km to 200, so it
+agrees with the shell where that takes over and nothing changes from in the air or under them. The cover itself, what
+falls from it and the shade it gives the ground's life are as they were.
 The renderer draws the clouds in depth at a part of the picture's resolution, and its own way of bringing them up to it
 (`r.VolumetricRenderTarget.UpsamplingMode` 4) leaves them out round anything near the camera once they are some 1500 km
 off: a blocky rim of bare sea about the ship. From 600 km up (to under 500 on the way down) the game uses its smooth way,

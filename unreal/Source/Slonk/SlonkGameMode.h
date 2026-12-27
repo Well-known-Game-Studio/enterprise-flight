@@ -65,9 +65,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slonk|Atmosphere")
 	bool bUseSkyAtmosphere = true;
 
-	/** Only planets closer than this many radii get the volumetric atmosphere; further ones keep the shell. */
+	/** Only planets closer than this many radii get the volumetric atmosphere; further ones keep the shell. (Out to where its
+	 *  rim, some 1.5% of a radius, is under half a pixel wide: at 14 it was a pixel, and went out at once on the way off.) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slonk|Atmosphere")
-	float SkyAtmosphereRadii = 14.f;
+	float SkyAtmosphereRadii = 40.f;
 
 	/** Sky / aerial-perspective brightness multiplier. The sun is only tens of lux in this scene (not 100k), so the physically scaled sky needs a boost to read. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slonk|Atmosphere")
