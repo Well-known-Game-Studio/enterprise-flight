@@ -653,7 +653,7 @@ namespace
 	 *  material's settled, by the weights of the nearest point of each level and of the nearest one that is lived at. */
 	double MaterialLight(const FVector& X, float Density)
 	{
-		double Any[3] = { 0.0, SlonkCities::SettleWeightAt(X, 1), 0.0 }, Kept[3] = {};
+		double Any[3] = {}, Kept[3] = {};
 		for (int32 Level = 1; Level <= 2; ++Level)
 		{
 			const FVector Q = X / (Level == 1 ? 640000.0 : 160000.0) - FVector(0.5, 0.5, 0.5);
@@ -795,7 +795,7 @@ bool FSlonkCitiesWeightsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("and keeps the points the material does"), Script.Contains(TEXT("if (kw == 0 && dd < 0.93 && nRegionP < 12) { regionP[nRegionP] = dp; nRegionP++; }"))
 		&& Script.Contains(TEXT("if (kw == 1 && dd < 0.83 && nClusterP < 12) { clusterP[nClusterP] = dp; nClusterP++; }")));
 	// The towns' lights rise and fall smoothly too, however few of the points are lived at: nowhere a step along the ground, as
-	// where a light was cut half way to an empty neighbour's point. (5 m at a time: a town's own light falls by 0.02 in that at the most.)
+	// where a light was cut half way to an empty neighbour's point. (5 m at a time: it can fall by 0.022 in that at the most, and was seen to by 0.014.)
 	for (const float Density : { 0.35f, 0.6f, 1.f })
 	{
 		double Worst = 0.0;
@@ -817,6 +817,20 @@ bool FSlonkCitiesWeightsTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("no light cut off along a line, settled at %.2f"), Density), Lit > 5000 && Worst < 0.025);
 	}
 	TestTrue(TEXT("the lights are the material's"), Script.Contains(TEXT("float settled = lit * region * max(cluster * townK, clusterK * town * smoothstep(0.25, 0.45, region));")));
+	const FString Unix = Script.Replace(TEXT("\r\n"), TEXT("\n"));
+	// (Every cell's points taken, not those of one side alone, and each weight from its own.)
+	for (const TCHAR* Line : {
+		TEXT("\n            dmin[kw] = min(dmin[kw], dd);\n"),
+		TEXT("if (SlonkU(SlonkMix(hw, 0xD5u)) <= SettleDensity) { dkept[kw] = min(dkept[kw], dd); }"),
+		TEXT("region = 1.0 - smoothstep(0.05, 0.7, dmin[0]);"),
+		TEXT("cluster = 1.0 - smoothstep(0.02, 0.5, dmin[1]);"),
+		TEXT("town = 1.0 - smoothstep(0.03, 0.3, dmin[2]);"),
+		TEXT("clusterK = 1.0 - smoothstep(0.02, 0.5, dkept[1]);"),
+		TEXT("townK = 1.0 - smoothstep(0.03, 0.3, dkept[2]);"),
+		TEXT("[loop] for (int iw = 0; iw < 27; iw++)\n        {\n            int3 off = int3(iw % 3, (iw / 3) % 3, iw / 9) - 1;\n            int3 cwk = (flw + off) & 4095;") })
+	{
+		TestTrue(FString::Printf(TEXT("the material still has: %s"), *FString(Line).TrimStartAndEnd().Left(90)), Unix.Contains(Line));
+	}
 	// (And the rules the clearings and the roads by a weak point share with SlonkCities, ClearingAt's and PaintAt's.)
 	TestTrue(TEXT("the material lists the cities ClearingAt does"), Script.Contains(TEXT("if (nCity < 6 && length(relU) < cr + 270000.0)")));
 	TestTrue(TEXT("and cuts the road by a point as PaintAt does"), Script.Contains(TEXT("townS = townS >= 0.3 ? townS : 0.0;")));
