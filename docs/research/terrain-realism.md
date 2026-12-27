@@ -291,7 +291,33 @@ With nothing alive on the same land there is no peat, no algae and nothing pink,
 
 `Slonk.Land.Liquids` holds that rock flour is only found below ice, that a lake is one colour and a river keeps its colour where nothing joins it, that the sea is stained only off a river's mouth and by no lake beside it, that all the water is handed on, to the sea or a lake with no way out, that a Titan has no brine, that the mesh marks the sea's water and never a lake's, and that the map is read as it is laid out and runs on over the cube's edges. (It reads it by a copy of the material's code, and fails if that code changes and the copy doesn't.) `Lab.Liquids` draws whole worlds of it in seconds, to `Saved/LandLab/liquids`. In the game, `ship terrain goto lake:pink 14000 across lit` goes to the nearest lake of a kind (a word of what the scanner calls it), and `meeting` to where two unlike rivers join. `slonk.Land.Liquids 0` has them all alike, as before.
 
-**Not done.** Within one lake the colour is the same all over, so a muddy river does not show where it runs into a clear one. Lakes do not freeze, but on a world that keeps one side to its sun. Hot springs and geysers come next, and would use the same map of hot ground.
+**Not done.** Within one lake the colour is the same all over, so a muddy river does not show where it runs into a clear one. Lakes do not freeze, but on a world that keeps one side to its sun.
+
+## Hot springs, geysers and ice plumes (stage 10, 2026-12-27)
+
+**Where the springs are** (`HotGround.h`). On worlds where it rains water over rock, in the fields of hot ground the lakes already took their sulphur from: about 8% of the land. Springs lie there in basins from a few hundred metres to over a kilometre across, one every 5 to 10 km, each about the lowest dry, level ground of nine places tried near its site, with no river or lake within it. A basin has some dozens of vents. Where the ground is wet and low they are mostly clear pools, with geysers among them; where it is dry or high only the steam gets up, and there are steam vents, mud pots and ground bleached and yellowed by acid. All of it follows from the world and the place, and so does when each geyser plays: small ones every few minutes, the highest (some 50 m) about once an hour.
+
+![A basin in the forest, a geyser playing, a hot pool, and steam vents on a desert world](../media/hot_springs.jpg)
+
+**How they are drawn** (`UPlanetSpringsComponent`). Each pool, pot and vent is a decal on the ground, water and mud lying level (`M_HotSpring`), stained ground as the land lies (`M_HotGround`): a pool is clear and blue where it is hottest, and where something lives it turns green, yellow, orange and rust as it cools toward its rim. The steam, and a geyser's water, are walked through in a box over each vent (`M_Steam`, from `Shaders/Plume.ush`), forty at the most. No tree or rock stands on them, and there are none where a people have built.
+
+**The plumes** (`IcePlumes.h`, `UPlanetPlumesComponent`). Two in five icy moons without air, and the icy moon that every ringed giant has, have a sea that comes up through the ice, as Enceladus has: four great cracks side by side about one pole, cut into young ground with no craters, and some forty jets along them. How high they go follows from the moon's pull, up to eight tenths of its radius. They are lit by the sun, brightest looking toward it, and dark where the moon's shadow falls on them.
+
+![Jets from the ground, from 60 km up, along the cracks, and from orbit](../media/ice_plumes.jpg)
+
+**What it costs.** On the card, in a frame of 4 to 7 ms: 1.0 ms with steam filling the view, 0.3 ms beside a geyser, 0.6 ms at the foot of a jet and 2.0 ms with all of a moon's jets in view from 60 km.
+
+**What went wrong on the way**
+- **A line across a pool.** The noise was hashed in fractions, and the graphics card rounds them differently for the cells either side of a corner: now and then one side had 0 and the other 1. It is hashed in whole numbers now.
+- **Brown tornadoes.** The first steam was thin, smooth and lit by a clear sky under a cloudy one. And a geyser's water did not show at all: the steps through the box were wider than the jet. Steam and water are each walked close about their own column now.
+- **A spring in a city.** Basins knew nothing of who lived there.
+- **A seam down a geyser.** Water and steam were each walked through alone, and whichever stood nearer was laid over the other: seen across the wind, that turned over along a straight line down the column. The water is now laid in the steam at its own depth.
+- **Steam cut off overhead.** Close by, a ray that passed the narrow foot of a column stopped before its wide top. The ray is now walked through the whole of the widening cone.
+- **Sparks in the jets.** Looking up or down along a jet, nearly every sample fell by its vent, and a few pixels each frame were ten times too bright. Samples are now shared between the ray's nearest place to the jet and the jet's whole length.
+
+**Not done.** Animals and people walk over the pools as if they were ground. Nothing falls as snow about the plumes, and they are not seen through a wormhole's mouth. An icy world with air, or a Titan, has no geysers of its own liquid.
+
+`Slonk.Vents` holds which worlds have springs and plumes, that the same basins are found whichever place asks, that none has a river or a lake under what is drawn of it, that no vent lies in another or on a slope, that a geyser rests longer than it plays, that the cracks are cut where the jets stand, and that a moon without plumes is as it was. `Lab.Hot` draws maps of the springs to `Saved/LandLab/hot`. In the game, `ship terrain goto geyser` (or `spring`, `steam`, `mud`, `plume`) goes to one, `ship terrain watch geyser 45` puts a camera on the ground 45 m from it, and `slonk.Springs.Play 1` has every geyser play at once.
 
 ## Proposed stages
 
@@ -304,6 +330,7 @@ With nothing alive on the same land there is no peat, no algae and nothing pink,
 7. **Each world worn by what it has** (built: see above): craters and lava, and no water's shapes, where no rain falls.
 8. **A Titan** (built: see above): methane for water, seas and lakes at the poles, dunes about the equator.
 9. **What the water carries** (built: see above): each lake and river its own colour, from the land above it.
+10. **Hot springs, geysers and ice plumes** (built: see above).
 
 Each stage is its own pull request, judged by the hollows measure, by pictures, and by the existing river tests.
 

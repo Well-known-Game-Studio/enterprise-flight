@@ -15,6 +15,7 @@ URcsThrusterComponent::URcsThrusterComponent()
 	CastShadow = false;
 	bCastDynamicShadow = false;
 	SetReceivesDecals(false);
+	SetTranslucentSortPriority(3);   // (by how near it is, with the steam of the springs)
 	NumCustomDataFloats = 4;
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> ConeFinder(TEXT("/Engine/BasicShapes/Cone.Cone"));
@@ -39,6 +40,7 @@ void URcsThrusterComponent::OnRegister()
 	Flares->CastShadow = false;
 	Flares->bCastDynamicShadow = false;
 	Flares->SetReceivesDecals(false);
+	Flares->SetTranslucentSortPriority(3);
 	Flares->NumCustomDataFloats = 3;
 	if (UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")))
 	{

@@ -1,4 +1,5 @@
 #include "TerrainScatter.h"
+#include "HotGround.h"
 #include "FaunaTypes.h"
 #include "LandmarkMeshes.h"
 #include "PlanetCities.h"
@@ -800,6 +801,9 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 	const FKeepOut NoTowns{};
 	const FKeepOut& KeepOut = S.bCities ? (Shared ? Shared : &Own)->Get(P, S.People, G) : NoTowns;
 	const FCivilization ClearCiv = S.People.bInhabited ? S.People : SlonkCivs::Colonists();
+	// The hot springs' ground, where nothing grows (their own pools' looked for only by the near chunks, whose rocks would lie in them).
+	SlonkHot::FHotSites Hot;
+	SlonkHot::SitesAround(P, S.bCities ? &ClearCiv : nullptr, G.Origin.GetSafeNormal(), G.EdgeCm * 0.95 + 1.1e5, G.EdgeCm < 3.0e5, Hot);
 
 	// A strange world's giants standing on this chunk and just beyond it, as far as anything placed here might stand in
 	// one's foot: on the chunks the trees' own levels ride and finer (a far level's trees are specks, and its cells
@@ -958,6 +962,7 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 				if (Suits > 0.0 && Draw >= Density * (1.0 - Suits * SlonkCities::ClearingAt(P, ClearCiv, Sp.Up))) { continue; }
 			}
 			if (KeepOut.Keeps(F, Sp, R, !bRock, 200.0)) { continue; }
+			if (Hot.Basins.Num() > 0 && Hot.Bare(Sp.Up, R, !bRock)) { continue; }
 			// Nothing grows or lies in a giant's foot.
 			if (Feet.Num() > 0 && InGiantFoot(Sp.Up)) { continue; }
 			// No loose rock lies on a strange world's own geology (a boulder stood out of a spire's side as readily as
@@ -1112,6 +1117,7 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 			FSpot Sp;
 			if (!F.SpotAt(St.U, St.V, Sp)) { continue; }
 			if (KeepOut.Keeps(F, Sp, R, false, 200.0 + St.FootCm)) { continue; }
+			if (Hot.Basins.Num() > 0 && Hot.Bare(Sp.Up, R, true)) { continue; }
 			const FFloraSpecies& Kind = S.Flora.Species[St.Slot];
 			const double Seed = D.Next();
 			const double H = St.HeightCm;
@@ -1270,6 +1276,7 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 			FDraw D(Mix64(KeyHash ^ 0x6a09e667f3bcc909ULL));
 			if (D.Next() >= S.Life * S.Density * SmoothStep(0.25, 0.55, Zone)) { continue; }
 			if (KeepOut.Keeps(F, Sp, R, true, 200.0)) { continue; }
+			if (Hot.Basins.Num() > 0 && Hot.Bare(Sp.Up, R, true)) { continue; }
 			if (Feet.Num() > 0 && InGiantFoot(Sp.Up)) { continue; }
 			// Which of the world's bushes: its one, or by stands where it has two.
 			int32 Slot = SlonkFlora::Slot::Bush;

@@ -4,7 +4,9 @@
 #include "Components/PostProcessComponent.h"
 #include "PlanetTerrainComponent.h"
 #include "PlanetFaunaComponent.h"
+#include "PlumesComponent.h"
 #include "PrecipComponent.h"
+#include "SpringsComponent.h"
 #include "FogComponent.h"
 #include "LightningComponent.h"
 #include "FaunaProfile.h"
@@ -872,6 +874,16 @@ void APlanetBody::ResolveStyleFromArchetype()
 			S.MariaStrength = 0.f;
 			S.Lineae = 0.f;
 		}
+		// A sea under the ice of an icy moon without air may come up through it (IcePlumes.h), on two in five; one asked for, as every ringed giant's is,
+		// has it. (A stream of its own, so nothing else a moon rolls moves.)
+		if (ResolvedMoonKind == EMoonKind::Icy && !bHazyMoon)
+		{
+			FRandomStream Deep(static_cast<int32>(Hash * 2246822519u + 0x1ceu));
+			const float Has = Deep.FRand(), Much = Deep.FRandRange(0.55f, 1.f);
+			S.Plumes = bForceMoonKind ? 1.f : (Has < 0.4f ? Much : 0.f);
+			// (Their snow has buried the other cracks of most such moons, and the ice bared in their own is blue.)
+			if (S.Plumes > 0.f && !bForceMoonKind) { S.Lineae = 0.f; S.StainColor = FLinearColor(0.55f, 0.80f, 0.90f); }
+		}
 		break;
 	}
 	}
@@ -1734,6 +1746,29 @@ void APlanetBody::UpdateAurora(float DeltaTime)
 		MID->SetVectorParameterValue(TEXT("AuroraPhaseB"), FLinearColor((float)AuroraPhase[3], (float)AuroraPhase[4], (float)AuroraPhase[5], 0.f));
 		MID->SetScalarParameterValue(TEXT("AuroraPhaseC"), (float)AuroraPhase[6]);
 	}
+}
+
+FVector APlanetBody::FieldSeedAt(const FVector& L) { return FVector(FMath::Frac(L.X / 7.3e9) * 100.0, FMath::Frac(L.Y / 5.1e9) * 100.0, FMath::Frac(L.Z / 3.7e9) * 100.0); }
+
+void APlanetBody::UpdatePlumes()
+{
+	if (Style.Plumes <= 0.f)
+	{
+		if (Plumes) { Plumes->Suspend(); }
+		return;
+	}
+	const UWorld* World = GetWorld();
+	const APlayerController* PC = World && World->IsGameWorld() ? World->GetFirstPlayerController() : nullptr;
+	if (!PC || bBeyondHorizon || !Body) { return; }
+	if (!Plumes)
+	{
+		Plumes = NewObject<UPlanetPlumesComponent>(this, TEXT("Plumes"));
+		Plumes->RegisterComponent();
+	}
+	if (!Plumes->IsFor(FieldSeedAt(GetSeedLocation()), GetRadiusCm(), Style.Plumes)) { Plumes->SetMoon(MakeTerrainParams(), GetSurfaceGravityCmS2(), GetDisplayName()); }
+	FVector ViewLoc; FRotator ViewRot;
+	PC->GetPlayerViewPoint(ViewLoc, ViewRot);
+	Plumes->UpdateView(ViewLoc, GetStarDirection(), AuroraSunlit, PC->PlayerCameraManager ? PC->PlayerCameraManager->GetFOVAngle() : 90.0);
 }
 
 FPlanetCirculation APlanetBody::GetCirculation() const
@@ -3730,6 +3765,7 @@ void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
 					H->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 					H->SetGenerateOverlapEvents(false);
 					H->CastShadow = true;
+					H->bReceivesDecals = false;
 					H->bAffectDistanceFieldLighting = false;
 					H->SetCullDistances(0, (int32)(CityReachKm * 100000.f));
 					H->NumCustomDataFloats = 4;		// the building's size in metres, for the window grid, and its kind
@@ -4127,7 +4163,7 @@ FPlanetTerrainParams APlanetBody::MakeTerrainParams() const
 	const FPlanetStyle& S = Style;
 	const double R = GetRadiusCm();
 	const FVector L = const_cast<APlanetBody*>(this)->GetSeedLocation();
-	P.Seed = FVector(FMath::Frac(L.X / 7.3e9) * 100.0, FMath::Frac(L.Y / 5.1e9) * 100.0, FMath::Frac(L.Z / 3.7e9) * 100.0);
+	P.Seed = FieldSeedAt(L);
 	P.RadiusCm = R;
 	// Real proportions: Earth's tallest peak is 0.14% of its radius, Mars's 0.6%. The style's ReliefFraction was
 	// tuned for relief visible from orbit on the old displaced sphere, four times too tall for flying through. The caps
@@ -4156,6 +4192,7 @@ FPlanetTerrainParams APlanetBody::MakeTerrainParams() const
 	P.CraterScale = S.CraterScale;
 	P.Maria = S.MariaStrength;
 	P.Lineae = S.Lineae;
+	P.Plumes = S.Plumes;
 	P.IceCapStart = S.IceCapStart;
 	P.bLava = S.LavaEmissive > 0.f;
 	// Canyons scale with the body as its relief does (the figures are an Earth's; SlonkTerrain::ScaleWithWorld), so a
@@ -4522,6 +4559,11 @@ void APlanetBody::EnsureTerrain()
 	{
 		Lightning = NewObject<UPlanetLightningComponent>(this, TEXT("Lightning"));
 		Lightning->RegisterComponent();
+	}
+	if (!Springs)
+	{
+		Springs = NewObject<UPlanetSpringsComponent>(this, TEXT("Springs"));
+		Springs->RegisterComponent();
 	}
 	// A world near the player whose worn land is kept on the disk has it read now, before its first chunks are built, so
 	// they are built worn: nothing to swap a moment later, and nothing held while the view stands on its ground.
@@ -4917,6 +4959,8 @@ void APlanetBody::TickView(float DeltaTime)
 			if (Precip) { Precip->UpdateView(PC, ViewLoc); }
 			// Lightning close by in the storm over it (after the rain, whose sky it reads; before the fog, which draws its glow).
 			if (Lightning) { Lightning->UpdateView(PC, ViewLoc); }
+			// The hot springs about it.
+			if (Springs) { Springs->UpdateView(PC, ViewLoc); }
 			// What hangs in the air about it (after the rain, whose sky it reads).
 			if (Fog) { Fog->UpdateView(PC, ViewLoc); }
 			// The seas' plankton and shoals as slonk.Fauna.Enable has it now.
@@ -4930,6 +4974,7 @@ void APlanetBody::TickView(float DeltaTime)
 			if (Fauna) { Fauna->Suspend(); }
 			if (Precip && !IsGiant()) { Precip->Suspend(); }
 			if (Fog) { Fog->Suspend(); }
+			if (Springs) { Springs->Suspend(); }
 			if (Lightning && !IsGiant()) { Lightning->Suspend(); }
 		}
 	}
@@ -4941,6 +4986,7 @@ void APlanetBody::TickView(float DeltaTime)
 		if (Fauna) { Fauna->Suspend(); }
 		if (Precip && !IsGiant()) { Precip->Suspend(); }
 		if (Fog) { Fog->Suspend(); }
+		if (Springs) { Springs->Suspend(); }
 		if (Lightning && !IsGiant()) { Lightning->Suspend(); }
 	}
 	// A world not being updated keeps no animals: nothing would move them, or write them as it turns. Nor rain.
@@ -4949,6 +4995,7 @@ void APlanetBody::TickView(float DeltaTime)
 		if (Fauna) { Fauna->Suspend(); }
 		if (Precip && !IsGiant()) { Precip->Suspend(); }
 		if (Fog) { Fog->Suspend(); }
+		if (Springs) { Springs->Suspend(); }
 		if (Lightning && !IsGiant()) { Lightning->Suspend(); }
 	}
 	// A giant's decks round the camera, while the layer is drawn over it, and what falls among them (made for a giant
@@ -5048,6 +5095,7 @@ void APlanetBody::Tick(float DeltaTime)
 	PollWeatherMap(DeltaTime);
 	UpdateGiantFace();
 	UpdateAurora(DeltaTime);
+	UpdatePlumes();
 	// The shell drifts round as a whole by the game's clock (its winds, roughly), except while its weather map moves:
 	// then the map's own weather does the moving, each latitude its own way, and the shell holds still under it.
 	// The ground's cloud shadows (the surface's own noise, turned by its CloudYaw, not drawn from the map) keep going round

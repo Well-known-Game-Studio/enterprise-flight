@@ -25,6 +25,7 @@ APhaserBeam::APhaserBeam()
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		C->CastShadow = false;
 		C->bCastDynamicShadow = false;
+		C->SetTranslucentSortPriority(3);   // (by how near it is, with the steam of the springs)
 		if (Mesh)
 		{
 			C->SetStaticMesh(Mesh);
