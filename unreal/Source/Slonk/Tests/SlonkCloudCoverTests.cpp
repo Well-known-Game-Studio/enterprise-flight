@@ -4,6 +4,8 @@
 // whole. Under "Slonk.Clouds.Cover."; tools/run_tests.sh runs them headless.
 
 #include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include <cmath>
 #include "../PlanetWeather.h"
 
@@ -267,7 +269,8 @@ bool FSlonkCloudCoverHidesTest::RunTest(const FString& Parameters)
 	// and the clouds in depth, seen from 200 km up, are thinned until they hide as much (HighThin): a heap's column and a
 	// sheet's, their shapes and heights as WorldClouds.ush has them on an Earth (6 km of cloud, four optical depths a km),
 	// summed through their height. From in the air (under 20 km) they are as they were, and between the two they thin
-	// without a turn; a deck world's deck is whole.
+	// without a turn; a deck world's deck is whole. (That is the CPU's twins and the shapes written out again here; that
+	// the shaders have the same is looked for in their text.)
 	bool bRises = true, bAgree = true, bAir = true, bEven = true, bDeck = true;
 	const float Full = 4.f, DepthKm = 6.f;
 	float Worst = 0.f;
@@ -311,10 +314,19 @@ bool FSlonkCloudCoverHidesTest::RunTest(const FString& Parameters)
 	}
 	AddInfo(FString::Printf(TEXT("the clouds in depth hide within %.3f of what the shell does, from a cloud's edge to deep in a mass"), Worst));
 	TestTrue(TEXT("a cloud hides more the deeper in it, from a thin edge to all"), bRises);
-	TestTrue(TEXT("the clouds in depth hide as much as the shell from 200 km up"), bAgree);
+	TestTrue(TEXT("a heap's and a sheet's column, as thinned from 200 km up, hide as much as the shell's cloud"), bAgree);
 	TestTrue(TEXT("they are as they were from in the air"), bAir);
 	TestTrue(TEXT("they thin evenly on the way up, never thicker"), bEven);
 	TestTrue(TEXT("a deck world's deck is whole"), bDeck);
+	FString Cover, Clouds;
+	FFileHelper::LoadFileToString(Cover, *FPaths::Combine(FPaths::ProjectDir(), TEXT("Shaders/CloudCover.ush")));
+	FFileHelper::LoadFileToString(Clouds, *FPaths::Combine(FPaths::ProjectDir(), TEXT("Shaders/WorldClouds.ush")));
+	TestTrue(TEXT("the shaders' hiding is the CPU's"), Cover.Contains(TEXT("float thin = lerp(0.35, 0.18, smoothstep(0.35, 0.75, ty));"))
+		&& Cover.Contains(TEXT("lerp(thin, 1.0, smoothstep(0.1, 5.0, e))")) && Cover.Contains(TEXT("return lerp(h, 1.0, smoothstep(0.8, 1.0, Deck));")));
+	TestTrue(TEXT("the shaders' thinning is the CPU's"), Clouds.Contains(TEXT("smoothstep(20.0, 200.0, CamKm) * (1.0 - OnDeck)"))
+		&& Clouds.Contains(TEXT("return pow(clamp(-log(1.0 - hides) / max(TauFull, 1.0e-3), 1.0e-3, 1.0), highW);")));
+	TestTrue(TEXT("the shaders' columns are measured as they are drawn: a weak sheet's density, a closed cell's thinner and denser deck"),
+		Clouds.Contains(TEXT("4.0e-3 * Density * 0.75 * lerp(hCu, hSh * weak / scThin, ty) * (Zt - Zb) * 0.01")) && Clouds.Contains(TEXT("full * (Rt - Rb) * 0.01")));
 	return true;
 }
 

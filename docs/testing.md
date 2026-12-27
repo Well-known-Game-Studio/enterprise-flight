@@ -665,9 +665,12 @@ only on empty sky, so the dome draws the air itself over its stars (M_Stars: fla
 view luminance in what it gives out; `tools/ship_materials/stars_material.py`). Without that a world has no rim of air
 from orbit, by day or round its night side: it had none from the rebuilding of the stars' material, which kept the flag
 and lost the luminance, until that was put into the script. (The sky light's capture sees the dome too, so where the dome
-shows, at dusk, by night and high up, it has the air's light in it again.) Test: `Slonk.Sky.StarDome`. The engine's atmosphere is on the nearest world with air out to 40 of its radii
-(`ASlonkGameMode::SkyAtmosphereRadii`), where the rim is under half a pixel wide; past that a plain shell stands for it.
-To 14 only, a rim a pixel wide went out at once on the way off. (0.12 ms of GPU at 14 radii, against the shell.)
+shows, at dusk, by night and high up, it has the air's light in it again.) Test: `Slonk.Sky.StarDome`.
+The engine has one atmosphere: it is the world's whose air looks the deepest from the camera
+(`ASlonkGameMode::AirWidth`), out to 40 of its radii, or as far as its air looks half a pixel deep (an Earth's does to
+some 40, a hazy moon's to hundreds); a plain shell stands for the others'. To 14 radii only, an Earth's rim went out at
+once on the way off, a pixel of it; and by the distance in radii a giant's hazy moon lost its to the giant some 6 to 9 of
+its own radii off, twenty pixels of it. (0.12 ms of GPU at 14 radii, against the shell.) Test: `Slonk.Sky.WhoseAir`.
 Each cloud hides what is under it as far as it is thick (`CloudCover.ush`'s `SlonkCloudHides`): by how far its field
 stands over the edge of cloud, from some 0.2 of it through a sheet's thin edge and 0.35 through a heap's to all of it
 deep in a mass (a mass's inside is some 0.55, its streaks a spread of some 0.25 about that), more on a slant, and a deck
@@ -677,9 +680,10 @@ any distance; the clouds in depth take their columns' optical depth from it as t
 agrees with the shell where that takes over and nothing changes from in the air or under them. The cover itself, what
 falls from it and the shade it gives the ground's life are as they were; the shadows it casts on the ground lighten with
 it as the camera climbs, so a cloud one sees through has no black shadow under it. The storms' towers are not thinned,
-nor the flashes' glow. Test: `Slonk.Clouds.Cover.Hides`; `weather column` gives the thinning and what is hidden over the
-middle of the maps. (With `slonk.Clouds.Cover 0`, the shell's cover from before, the shell is drawn whole as it was, the
-clouds in depth thinned; with `slonk.Clouds.DeckLayers 0` a deck world's are thinned as any other's.)
+nor the flashes' glow. Test: `Slonk.Clouds.Cover.Hides` (the CPU's twins of the thinning, and the shaders' text for the
+same); `weather column` gives the thinning and what a whole column hides over the middle of the maps. (With
+`slonk.Clouds.Cover 0`, the shell's cover from before, the shell is drawn whole as it was, the clouds in depth thinned;
+with `slonk.Clouds.DeckLayers 0` a deck world's are thinned as any other's.)
 The renderer draws the clouds in depth at a part of the picture's resolution, and its own way of bringing them up to it
 (`r.VolumetricRenderTarget.UpsamplingMode` 4) leaves them out round anything near the camera once they are some 1500 km
 off: a blocky rim of bare sea about the ship. From 600 km up (to under 500 on the way down) the game uses its smooth way,

@@ -629,6 +629,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Planet")
 	double GetRadiusCm() const;
+	/** Its scattering air as the engine's atmosphere draws it, km: the Rayleigh scale height and the layer's depth (the
+	 *  style's, or for a planet placed by hand from the depth of its far glow, which is much thicker). */
+	void GetScatteringAirKm(float& OutScaleKm, float& OutDepthKm) const;
 
 	/** Mean density by archetype, g/cc (1.3 for a gas giant, 5.5 for a rocky world). */
 	UFUNCTION(BlueprintPure, Category = "Planet")

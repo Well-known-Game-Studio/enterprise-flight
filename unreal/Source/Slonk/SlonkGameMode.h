@@ -65,10 +65,22 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slonk|Atmosphere")
 	bool bUseSkyAtmosphere = true;
 
-	/** Only planets closer than this many radii get the volumetric atmosphere; further ones keep the shell. (Out to where its
-	 *  rim, some 1.5% of a radius, is under half a pixel wide: at 14 it was a pixel, and went out at once on the way off.) */
+	/** The volumetric atmosphere is the world's whose air looks the deepest from the camera (AirWidth), while it is within
+	 *  this many radii or its air looks at least SkyAtmosphereMinWidth deep; the others, and any further off, keep the
+	 *  shell. (An Earth's rim is under half a pixel wide at 40: at 14, as it was, it was a pixel, and went out at once on
+	 *  the way off.) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slonk|Atmosphere")
 	float SkyAtmosphereRadii = 40.f;
+
+	/** Radians: some half a pixel of a picture 1920 wide. A hazy moon's air is a seventh of its radius deep, and shows from
+	 *  hundreds of its radii. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slonk|Atmosphere")
+	float SkyAtmosphereMinWidth = 0.0004f;
+
+	/** How deep a world's air looks from DistKm off its centre, radians: AirKm over the distance, and over any other
+	 *  world's (1 more) from within it. (By the distance in radii instead, a giant's hazy moon lost its thick rim to the
+	 *  giant some 6 to 9 of its own radii off, twenty pixels of it at once.) */
+	static double AirWidth(double DistKm, double RadiusKm, double AirKm);
 
 	/** Sky / aerial-perspective brightness multiplier. The sun is only tens of lux in this scene (not 100k), so the physically scaled sky needs a boost to read. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slonk|Atmosphere")

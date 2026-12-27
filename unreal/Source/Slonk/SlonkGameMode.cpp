@@ -357,6 +357,12 @@ void ASlonkGameMode::SetCloudWeatherTextures(UTexture* Weather, UTexture* Drift,
 	Bind(TEXT("WeatherGround"), CloudGroundSet, Ground, CloudGroundDefault);
 }
 
+double ASlonkGameMode::AirWidth(double DistKm, double RadiusKm, double AirKm)
+{
+	const double Width = AirKm / FMath::Max(DistKm, 1.0);
+	return DistKm - RadiusKm < AirKm ? 1.0 + Width : Width;
+}
+
 void ASlonkGameMode::UpdateSkyAtmosphere()
 {
 	UWorld* World = GetWorld();
@@ -369,25 +375,27 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 	FRotator ViewRot;
 	PC->GetPlayerViewPoint(ViewLoc, ViewRot);
 
-	// Nearest planet (in radii) that has an atmosphere.
+	// The planet whose atmosphere looks the deepest from here, among those near enough for it to show.
 	APlanetBody* Best = nullptr;
-	double BestRadii = TNumericLimits<double>::Max();
+	double BestWidth = 0.0, BestRadii = TNumericLimits<double>::Max();   // (its distance off its centre in its radii, for the layer below)
 	for (TActorIterator<APlanetBody> It(World); It; ++It)
 	{
 		if (!It->Style.bAtmosphere)
 		{
 			continue;
 		}
-		const double Radii = FVector::Dist(It->GetActorLocation(), ViewLoc) / It->GetRadiusCm();
-		if (Radii < BestRadii)
+		float ScaleKm, AirKm;
+		It->GetScatteringAirKm(ScaleKm, AirKm);
+		const double DistKm = FVector::Dist(It->GetActorLocation(), ViewLoc) / 1.0e5;
+		const double Width = AirWidth(DistKm, It->RadiusKm, AirKm);
+		const double Radii = DistKm * 1.0e5 / It->GetRadiusCm();
+		if (Radii > SkyAtmosphereRadii && Width < SkyAtmosphereMinWidth) { continue; }
+		if (Width > BestWidth)
 		{
+			BestWidth = Width;
 			BestRadii = Radii;
 			Best = *It;
 		}
-	}
-	if (Best && BestRadii > SkyAtmosphereRadii)
-	{
-		Best = nullptr;
 	}
 
 	if (Best != AtmospherePlanet)
@@ -555,8 +563,8 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 	// The style's AtmosphereDepth sizes the far glow shell; the real scattering layer is much thinner
 	// (Earth: 1% of the radius), otherwise the limb from orbit becomes a thick white ring.
 	// Per-world layer from the style; the old formula stays as the fallback for hand-placed planets.
-	const float ScaleKm = S.AtmosphereScaleHeightKm > 0.f ? S.AtmosphereScaleHeightKm : FMath::Clamp(S.AtmosphereDepth * RadiusKm * 0.3f, 8.f, 120.f) * (8.f / 60.f);
-	const float HeightKm = S.AtmosphereHeightKm > 0.f ? S.AtmosphereHeightKm : ScaleKm * 7.5f;
+	float ScaleKm, HeightKm;
+	AtmospherePlanet->GetScatteringAirKm(ScaleKm, HeightKm);
 	// The atmosphere's ground sits a little below the rendered surface: pixels at or under the ground radius get
 	// the full-atmosphere transmittance (black) from the aerial perspective LUT, which blacked out the un-displaced
 	// far sphere and every ocean.

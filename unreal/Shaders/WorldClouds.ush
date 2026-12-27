@@ -377,8 +377,9 @@ float SlonkHighThin(float CamKm, float e, float ty, float OnDeck, float TauFull)
 }
 
 // The clouds at a sample of the volumetric cloud layer (M_WorldClouds): P the sample from the planet's centre (cm), Sh
-// how far along a shadow ray it is (0 a view sample; under 0 for a flash's glow, SlonkWorldFlashPP, read as a shadow ray's); the cloud map, the flash map and the weather's. The layer runs from
-// Zb to Zt over the ground (cm); the style's own clouds reach Zc (their base and thickness: the heaps and the decks under
+// how far along a shadow ray it is (0 a view sample; under 0 for a flash's glow, SlonkWorldFlashPP, read as a shadow
+// ray's); the cloud map, the flash map and the weather's. The layer runs from Zb to Zt over the ground (cm); the style's
+// own clouds reach Zc (their base and thickness: the heaps and the decks under
 // it, the storms and the cirrus over). Returns the albedo, with the extinction per metre (Ext) and the light given out
 // within (Emis: a flash close by, the storms' lightning and glow). Tune: (how the colour is kept, how much the puffs
 // erode, how far among the clouds the camera is); Shape: (the storms' towers and anvils, the cirrus, the near erosion).
@@ -674,10 +675,11 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	// it. (Some four optical depths a km through its height: any cloud a km deep was opaque, its edges with it. The heaps'
 	// and the deck's shapes are some 0.75 full through theirs; a weak deck's extinction and a closed cell's as above.) Not
 	// for the flashes' glow (Sh under 0), which is as the shell's: a flash is in the cloud, whole there.
-	[branch] if (DeckL.x < 1.0 && Sh >= 0.0)
+	float camKm = length(CamP) * 1.0e-5 - Rkm;
+	[branch] if (camKm > 20.0 && DeckL.x < 1.0 && Sh >= 0.0)
 	{
 		float tauFull = 4.0e-3 * Density * 0.75 * lerp(hCu, hSh * weak / scThin, ty) * (Zt - Zb) * 0.01;
-		float thinK = SlonkHighThin(length(CamP) * 1.0e-5 - Rkm, e, ty, DeckL.x, tauFull);
+		float thinK = SlonkHighThin(camKm, e, ty, DeckL.x, tauFull);
 		dLow *= thinK;
 		xLow *= thinK;
 	}
@@ -960,7 +962,7 @@ float3 SlonkWorldFlashPP(float3 Scene, float DepthCm, float3 Dir, float3 Forward
 		// Where a flash lights the step, the clouds' own density there (as their shadow rays read it, the cloud renderer's
 		// own), so the glow takes their puffs and the gaps between them, whole however high the camera (as the shell's
 		// flashes glow); elsewhere, only hiding what is past, the cloud map's cover, its extinction a metre the layer's at a
-		// whole column's mean, thinned as the clouds are from high up.
+		// whole column's mean, thinned as the clouds are from high up (its column here from Rb to Rt).
 		float a;
 		[branch] if (any(Src > 0.0))
 		{
@@ -973,7 +975,7 @@ float3 SlonkWorldFlashPP(float3 Scene, float DepthCm, float3 Dir, float3 Forward
 			const float4 cm = CMap.SampleLevel(CMapSampler, uv, 0);
 			const float e = (cm.r - 0.43) / 0.21;
 			const float full = Density * 4.0e-3;
-			const float thinK = SlonkHighThin(length(CamRel) * 1.0e-5 - Rkm, e, saturate(cm.b), DeckL.x, full * Zc * 0.01);
+			const float thinK = SlonkHighThin(length(CamRel) * 1.0e-5 - Rkm, e, saturate(cm.b), DeckL.x, full * (Rt - Rb) * 0.01);
 			a = 1.0 - exp(-full * smoothstep(0.0, 1.0, e) * inMap * thinK * (t - tp) * 0.01);
 		}
 		Glow += Tr * a * Src;
