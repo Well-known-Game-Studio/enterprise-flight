@@ -387,10 +387,12 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 		float ScaleKm, AirKm;
 		It->GetScatteringAirKm(ScaleKm, AirKm);
 		const double DistKm = FVector::Dist(It->GetActorLocation(), ViewLoc) / 1.0e5;
-		// (The world that has it keeps it until another's looks a twentieth deeper, so it does not go back and forth.)
-		const double Width = AirWidth(DistKm, It->RadiusKm, AirKm) * (*It == AtmospherePlanet ? 1.05 : 1.0);
+		// (The world that has it keeps it until another's looks a twentieth deeper, and a twentieth past the limits, so it does
+		// not go back and forth.)
+		const double Hold = *It == AtmospherePlanet ? 1.05 : 1.0;
+		const double Width = AirWidth(DistKm, It->RadiusKm, AirKm) * Hold;
 		const double Radii = DistKm * 1.0e5 / It->GetRadiusCm();
-		if (Radii > SkyAtmosphereRadii && Width < SkyAtmosphereMinWidth) { continue; }
+		if (Radii > SkyAtmosphereRadii * Hold && Width < SkyAtmosphereMinWidth) { continue; }
 		if (Width > BestWidth)
 		{
 			BestWidth = Width;

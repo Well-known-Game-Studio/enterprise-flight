@@ -671,8 +671,8 @@ The engine has one atmosphere: it is the world's whose air looks the deepest fro
 some 40, a hazy moon's to hundreds); a plain shell stands for the others'. To 14 radii only, an Earth's rim went out at
 once on the way off, a pixel of it; and by the distance in radii a giant's hazy moon lost its to the giant some 6 to 9 of
 its own radii off, twenty pixels of it. The other side of it: straight in from the moon, a giant has its own only from
-some 2 to 3 of its radii off, so its shell's glow is as thin as its air's rim (the style's `Falloff`), not 40 pixels wide.
-The log says whose the atmosphere is ("Sky atmosphere:"). (0.12 ms of GPU at 14 radii, against the shell.) Test:
+some 2 to 4 of its radii off, so its shell's glow is about as thin as its air's rim (the style's `Falloff`), not 40 pixels
+wide. The log says whose the atmosphere is ("Sky atmosphere:"). (0.12 ms of GPU at 14 radii, against the shell.) Test:
 `Slonk.Sky.WhoseAir`.
 Each cloud hides what is under it as far as it is thick (`CloudCover.ush`'s `SlonkCloudHides`): by how far its field
 stands over the edge of cloud, from some 0.2 of it through a sheet's thin edge and 0.35 through a heap's to all of it
