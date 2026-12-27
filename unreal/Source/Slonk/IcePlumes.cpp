@@ -57,7 +57,7 @@ SlonkPlumes::FCut SlonkPlumes::CutAt(const FPlanetTerrainParams& P, const FVecto
 		if (Ends <= 0.0 || T > 2.6) { continue; }
 		Out.Crack = FMath::Max(Out.Crack, (1.0 - Ease(0.7, 1.5, T)) * Ends);
 		// (Coming in as the mesh grows fine enough to have them.)
-		const double Deep = 1.0 - Ease(0.3, 1.0, MinCm / C.WidthCm);
+		const double Deep = 1.0 - Ease(0.2, 1.6, MinCm / C.WidthCm);
 		if (Deep <= 0.0) { continue; }
 		// A trough with steep sides, between two ridges that fall away outside.
 		const double Trough = 1.0 - Ease(0.12, 0.95, T), Ridge = Ease(0.7, 1.15, T) * (1.0 - Ease(1.15, 2.6, T));

@@ -3589,6 +3589,7 @@ void AStarshipPawn::ProcessDebugCommand()
 		APlayerController* PC = Cast<APlayerController>(GetController());
 		APlanetBody* Planet = Cast<APlanetBody>(Movement->GroundBody.Get());
 		GroundWatch.Reset();
+		FaunaWatchId = 0;
 		if (ArgStr(2) != TEXT("off") && Planet && Planet->Terrain)
 		{
 			const FPlanetTerrainParams& TP = Planet->Terrain->GetParams();
@@ -3892,9 +3893,10 @@ void AStarshipPawn::ProcessDebugCommand()
 			// the field keeps about the view, are where it parks, not about the group watched before); the group it finds is
 			// the one a watch after it follows first.
 			FaunaGotoId = 0;
-			if (FaunaWatchId != 0)
+			if (FaunaWatchId != 0 || GroundWatch.IsSet())
 			{
 				FaunaWatchId = 0;
+				GroundWatch.Reset();
 				APlayerController* WPC = Cast<APlayerController>(GetController());
 				if (!WPC) { WPC = GetWorld()->GetFirstPlayerController(); }
 				if (WPC && WPC->GetPawn()) { WPC->SetViewTarget(WPC->GetPawn()); }

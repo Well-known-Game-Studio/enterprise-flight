@@ -256,9 +256,9 @@ bool SlonkHot::Nearest(const FPlanetTerrainParams& P, const FCivilization* Peopl
 		BasinsAround(P, From, ReachCm, Basins);
 		for (const FHotBasin& B : Basins)
 		{
-			// (Those nearer than the last reach have been looked at; and no more than some hundreds in all.)
+			// (Those nearer than the last reach have been looked at; and no more than some dozens in all: the land about each is made for it.)
 			if (FVector::Dist(B.Dir, From) * P.RadiusCm <= Done) { continue; }
-			if (++Looked > 300) { return false; }
+			if (++Looked > 60) { return false; }
 			// (Itself among the few about it that nobody has built on.)
 			FHotSites There;
 			SitesAround(P, People, B.Dir, 100.0, true, There);

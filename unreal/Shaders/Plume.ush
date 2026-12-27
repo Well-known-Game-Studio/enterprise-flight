@@ -178,7 +178,8 @@ float SlonkWaterAt(float3 Q, float R0, float Jet, float Seed, float Time)
 }
 
 // Where along a ray (from O along D) to look for a column about a line up from the vent, leaning Tilt downwind: its nearest, and so
-// far to either side of that as the column is wide there, Wide in its own half widths; x over y where the ray misses it.
+// far to either side of that as the column is wide there, Wide in its own half widths; x over y where the ray passes well wide
+// of it, or over or under it.
 float2 SlonkColumnSpan(float3 O, float3 D, float Tilt, float R0, float Slope, float Top, float Wide)
 {
 	const float3 A = normalize(float3(Tilt, 0.0, 1.0));
@@ -186,8 +187,9 @@ float2 SlonkColumnSpan(float3 O, float3 D, float Tilt, float R0, float Slope, fl
 	const float Tc = max((Da * Oa - dot(D, O)) / Den, 0.0);
 	const float Hc = clamp(O.z + D.z * Tc, 0.0, Top);
 	const float W = Wide * (R0 + Slope * Hc);
+	// (A ray that passes wide of it misses it; but one climbing nearly along it may pass its narrow foot, and come into it higher up.)
 	const float3 Off = O + D * Tc - A * (Oa + Da * Tc);
-	if (dot(Off, Off) > 1.6 * W * W) { return float2(1.0, 0.0); }
+	if (abs(Da) < 0.85 && dot(Off, Off) > 1.8 * W * W) { return float2(1.0, 0.0); }
 	// (The nearer the ray runs along the column, the longer it is in it.)
 	const float Half = W / sqrt(Den) + 0.25 * Top * abs(Da);
 	float2 S = float2(max(Tc - Half, 0.0), Tc + Half);

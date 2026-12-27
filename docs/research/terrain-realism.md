@@ -295,11 +295,15 @@ With nothing alive on the same land there is no peat, no algae and nothing pink,
 
 ## Hot springs, geysers and ice plumes (stage 10, 2026-12-27)
 
-**Where the springs are** (`HotGround.h`). On worlds where it rains water over rock, in the fields of hot ground the lakes already took their sulphur from: about 8% of the land. Springs lie there in basins from a few hundred metres to over a kilometre across, one every 5 to 10 km, each on the lowest dry, level ground about its site. A basin has some dozens of vents. Where the ground is wet and low they are mostly clear pools, with geysers among them; where it is dry or high only the steam gets up, and there are steam vents, mud pots and ground bleached and yellowed by acid. All of it follows from the world and the place, and so does when each geyser plays: small ones every few minutes, the highest (some 50 m) about once an hour.
+**Where the springs are** (`HotGround.h`). On worlds where it rains water over rock, in the fields of hot ground the lakes already took their sulphur from: about 8% of the land. Springs lie there in basins from a few hundred metres to over a kilometre across, one every 5 to 10 km, each about the lowest dry, level ground of nine places tried near its site. A basin has some dozens of vents. Where the ground is wet and low they are mostly clear pools, with geysers among them; where it is dry or high only the steam gets up, and there are steam vents, mud pots and ground bleached and yellowed by acid. All of it follows from the world and the place, and so does when each geyser plays: small ones every few minutes, the highest (some 50 m) about once an hour.
+
+![A basin in the forest, a geyser playing, a hot pool, and steam vents on a desert world](../media/hot_springs.jpg)
 
 **How they are drawn** (`UPlanetSpringsComponent`). Each pool, pot and vent is a decal on the ground (`M_HotSpring`): a pool is clear and blue where it is hottest, and where something lives it turns green, yellow, orange and rust as it cools toward its rim. The steam, and a geyser's water, are walked through in a box over each vent (`M_Steam`, from `Shaders/Plume.ush`), forty at the most. No tree or rock stands on them, and there are none where a people have built.
 
-**The plumes** (`IcePlumes.h`, `UPlanetPlumesComponent`). Two in five icy moons without air, and the home system's, have a sea that comes up through the ice, as Enceladus has: four great cracks side by side about one pole, cut into young ground with no craters, and some forty jets along them. How high they go follows from the moon's pull, up to eight tenths of its radius. They are lit by the sun, brightest looking toward it, and dark where the moon's shadow falls on them.
+**The plumes** (`IcePlumes.h`, `UPlanetPlumesComponent`). Two in five icy moons without air, and the icy moon that every ringed giant has, have a sea that comes up through the ice, as Enceladus has: four great cracks side by side about one pole, cut into young ground with no craters, and some forty jets along them. How high they go follows from the moon's pull, up to eight tenths of its radius. They are lit by the sun, brightest looking toward it, and dark where the moon's shadow falls on them.
+
+![Jets from the ground, from 60 km up, along the cracks, and from orbit](../media/ice_plumes.jpg)
 
 **What it costs.** On the card, in a frame of 5 to 7 ms: 0.9 ms with steam filling the view, 0.3 ms beside a geyser, 0.6 ms at the foot of a jet and 2.2 ms with all of a moon's jets in view from 60 km.
 

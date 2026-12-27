@@ -874,7 +874,7 @@ void APlanetBody::ResolveStyleFromArchetype()
 			S.MariaStrength = 0.f;
 			S.Lineae = 0.f;
 		}
-		// A sea under the ice of an icy moon without air may come up through it (IcePlumes.h), on two in five; the home system's
+		// A sea under the ice of an icy moon without air may come up through it (IcePlumes.h), on two in five; one asked for, as every ringed giant's is,
 		// has it. (A stream of its own, so nothing else a moon rolls moves.)
 		if (ResolvedMoonKind == EMoonKind::Icy && !bHazyMoon)
 		{

@@ -81,7 +81,8 @@ namespace SlonkHot
 	 *  none are.) */
 	SLONK_API void SitesAround(const FPlanetTerrainParams& P, const FCivilization* People, const FVector& Dir, double ReachCm, bool bVents, FHotSites& Out);
 	/** The basin nearest a place (a unit direction) with a vent of a kind, within 2,500 km (half the radius of a small world), and its
-	 *  greatest of that kind (a geyser: its highest). False where there is none. For the debug commands: it may take a second or so. */
+	 *  greatest of that kind (a geyser: its highest). False where none of the nearest sixty has one. For the debug commands: where the
+	 *  kind is rare it may take some seconds, as the land about each is made to be looked at. */
 	SLONK_API bool Nearest(const FPlanetTerrainParams& P, const FCivilization* People, const FVector& From, EVent Kind, FHotBasin& OutBasin, FHotVent& OutVent);
 	/** Lets go of all that is kept, for the tests: it is worked out again as it is asked for. */
 	SLONK_API void Forget();
