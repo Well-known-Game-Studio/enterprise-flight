@@ -171,24 +171,13 @@ float2 SlonkRainRings(float2 q, float time, float rate)
 // The settlements' hash (SlonkCities' Mix and Hash01).
 uint SlonkMix(uint a, uint b) { uint h = a ^ (b + 0x9e3779b9u + (a << 6) + (a >> 2)); h = (h ^ (h >> 13)) * 0x5bd1e995u; return h ^ (h >> 15); }
 float SlonkU(uint h) { return (float)(h & 0xffffu) / 65535.0; }
-// The squared distance (cells) to the nearest present point of a level from a point given as a pixel's cell (fl) plus
-// an offset in cells (fr, any size): SlonkCities' NearestSq at a settlement point, from the pixel's own cell.
-float SlonkNearestSqAt(int3 fl, float3 fr, uint kw)
+// A level's weight at a settlement's point (at: the pixel less the point, in the level's cells), by the nearest of the level's
+// points about the pixel (pts: each less the pixel, in cells): SlonkCities' WeightOf there.
+float SlonkWeightNear(float3 pts[12], int n, float3 at, float from, float to)
 {
-    float3 fq = floor(fr); int3 b = fl + (int3)fq; float3 f = fr - fq;
-    float best = 9.0;
-    [unroll] for (int i = 0; i < 8; i++)
-    {
-        int3 off = int3(i & 1, (i >> 1) & 1, (i >> 2) & 1);
-        int3 ck = (b + off) & 4095;
-        uint h = ((uint)ck.x * 73856093u) ^ ((uint)ck.y * 19349663u) ^ ((uint)ck.z * 83492791u) ^ (0x9e3779b9u + kw * 0x85ebca6bu);
-        h = (h ^ (h >> 13)) * 0x5bd1e995u; h ^= h >> 15;
-        if ((h >> 30) >= 3u) { continue; }
-        float3 jit = float3(h & 0x3ffu, (h >> 10) & 0x3ffu, (h >> 20) & 0x3ffu) / 1023.0;
-        float3 dp = float3(off) + jit - f;
-        best = min(best, dot(dp, dp));
-    }
-    return best;
+    float best = to;
+    [loop] for (int i = 0; i < n; i++) { float3 dp = pts[i] + at; best = min(best, dot(dp, dp)); }
+    return 1.0 - smoothstep(from, to, best);
 }
 // Value noise on a lattice in a settlement's own frame: smooth, 0..1, a hash a corner (SlonkCities' Value2).
 float SlonkValue2(float2 q, uint h)
@@ -581,14 +570,24 @@ float3 U = normalize(float3(ORX, ORY, ORZ) + LP / PlanetRadiusCm);
 // They are taken at sea level under the pixel (SlonkCities places its towns on the sea-level sphere): at a height the
 // nearest point, and so the town, would be another.
 float3 pS = p - U * (hN >= 0.0 ? hN * ReliefCm : hN * OceanDepthCm * (1.0 - water));
-int3 fl0 = 0, fl1 = 0, fl2 = 0; float3 fr0 = 0, fr1 = 0, fr2 = 0;
+int3 fl1 = 0, fl2 = 0; float3 fr1 = 0, fr2 = 0;
 float town = 0.0, cluster = 0.0, region = 0.0;
+float townK = 0.0, clusterK = 0.0;
 float3 townRel = 0; uint townH = 0u; float3 clusterRel = 0; uint clusterH = 0u; float3 town2Rel = 0; uint town2H = 0u; float paving = 0.0;
 float dt1 = 99.0, dt2 = 99.0, dc1 = 99.0;
 float wayCover = 0.0, wayGlow = 0.0;
+// The regions' and the clusters' points about the pixel, less the pixel, in cells: what the weights at the settlements near it
+// are taken by. (All that count where it matters: a point that weighs 0.35 at a cluster point near enough for its city to reach
+// the pixel or claim a town that does, up to nine tenths of a cell off the ground, is within 0.96 cells of the pixel; one that
+// weighs 0.3 at a town point within a cell, within 0.91. Of ten million pixels none had more than ten. The cells gone through
+// again at each settlement's point were 4 ms a frame.)
+float3 regionP[12] = { (float3)0, (float3)0, (float3)0, (float3)0, (float3)0, (float3)0, (float3)0, (float3)0, (float3)0, (float3)0, (float3)0, (float3)0 };
+float3 clusterP[12] = { (float3)0, (float3)0, (float3)0, (float3)0, (float3)0, (float3)0, (float3)0, (float3)0, (float3)0, (float3)0, (float3)0, (float3)0 };
+int nRegionP = 0, nClusterP = 0;
 {
     int3 tile = int3(round(TX), round(TY), round(TZ));
     float dmin[3] = { 9.0, 9.0, 9.0 };
+    float dkept[3] = { 9.0, 9.0, 9.0 };
     [unroll] for (int kw = 0; kw < 3; kw++)
     {
         float wcs = kw == 0 ? 2560000.0 : (kw == 1 ? 640000.0 : 160000.0);
@@ -599,13 +598,13 @@ float wayCover = 0.0, wayGlow = 0.0;
         float3 qw = (float3)(tn - ti * 625) / 625.0 + pS / wcs - 0.5;
         float3 fq = floor(qw); float3 frw = qw - fq;
         int3 flw = ti + (int3)fq;
-        if (kw == 0) { fl0 = flw; fr0 = frw; } else if (kw == 1) { fl1 = flw; fr1 = frw; } else { fl2 = flw; fr2 = frw; }
-        // The weights from the eight cells round the pixel (SlonkCities' NearestSq); the nearest settlement points from
-        // its cell and the 26 about it, only those near enough the surface to be settlements (its NearestPoints).
-        int nw = kw == 0 ? 8 : 27;
-        [loop] for (int iw = 0; iw < nw; iw++)
+        if (kw == 1) { fl1 = flw; fr1 = frw; } else if (kw == 2) { fl2 = flw; fr2 = frw; }
+        // From the pixel's cell and the 26 about it: the weights (SlonkCities' WeightOf), of all the level's points and of
+        // those the people live at; and the nearest settlement points, only those near enough the surface to be settlements
+        // (its NearestPoints).
+        [loop] for (int iw = 0; iw < 27; iw++)
         {
-            int3 off = kw == 0 ? int3(iw & 1, (iw >> 1) & 1, (iw >> 2) & 1) : int3(iw % 3, (iw / 3) % 3, iw / 9) - 1;
+            int3 off = int3(iw % 3, (iw / 3) % 3, iw / 9) - 1;
             int3 cwk = (flw + off) & 4095;
             uint hw = ((uint)cwk.x * 73856093u) ^ ((uint)cwk.y * 19349663u) ^ ((uint)cwk.z * 83492791u) ^ (0x9e3779b9u + (uint)kw * 0x85ebca6bu);
             hw = (hw ^ (hw >> 13)) * 0x5bd1e995u; hw ^= hw >> 15;
@@ -613,8 +612,11 @@ float wayCover = 0.0, wayGlow = 0.0;
             float3 jit = float3(hw & 0x3ffu, (hw >> 10) & 0x3ffu, (hw >> 20) & 0x3ffu) / 1023.0;
             float3 dp = float3(off) + jit - frw;
             float dd = dot(dp, dp);
-            if (all(off >= 0) && all(off <= 1)) { dmin[kw] = min(dmin[kw], dd); }
+            dmin[kw] = min(dmin[kw], dd);
+            if (kw == 0 && dd < 0.93 && nRegionP < 12) { regionP[nRegionP] = dp; nRegionP++; }
+            if (kw == 1 && dd < 0.83 && nClusterP < 12) { clusterP[nClusterP] = dp; nClusterP++; }
             if (kw == 0) continue;
+            if (SlonkU(SlonkMix(hw, 0xD5u)) <= SettleDensity) { dkept[kw] = min(dkept[kw], dd); }
             float3 rel = -dp * wcs;
             if (abs(dot(rel, U)) > 0.9 * wcs) continue;
             if (kw == 2 && dd < dt1) { town2Rel = townRel; town2H = townH; dt2 = dt1; townRel = rel; townH = hw; dt1 = dd; }
@@ -625,11 +627,12 @@ float wayCover = 0.0, wayGlow = 0.0;
     region = 1.0 - smoothstep(0.05, 0.7, dmin[0]);
     cluster = 1.0 - smoothstep(0.02, 0.5, dmin[1]);
     town = 1.0 - smoothstep(0.03, 0.3, dmin[2]);
+    clusterK = 1.0 - smoothstep(0.02, 0.5, dkept[1]);
+    townK = 1.0 - smoothstep(0.03, 0.3, dkept[2]);
 }
 // The ground's glow comes with the people's light (Civilization.h's GroundLights): a city's electric light, or the dim
 // warm firelight of a stone- or iron-age people's hearths; a world with nobody keeps its bare ground.
 float lit = NightLightIntensity > 0.0 ? 1.0 : 0.0;
-float settled = lit;
 // The people live at only SettleDensity of the settlement points (SlonkCities' cut on each point's hash): the ground
 // is paved and lit under the ones they live at.
 uint hdT = townH ^ (0xD5u + 0x9e3779b9u + (townH << 6) + (townH >> 2)); hdT = (hdT ^ (hdT >> 13)) * 0x5bd1e995u; hdT ^= hdT >> 15;
@@ -637,10 +640,13 @@ uint hdC = clusterH ^ (0xD5u + 0x9e3779b9u + (clusterH << 6) + (clusterH >> 2));
 float keptT = (float)(hdT & 0xffffu) / 65535.0 <= SettleDensity ? 1.0 : 0.0;
 float keptC = (float)(hdC & 0xffffu) / 65535.0 <= SettleDensity ? 1.0 : 0.0;
 float keptT2 = SlonkU(SlonkMix(town2H, 0xD5u)) <= SettleDensity ? 1.0 : 0.0;
-settled *= max(keptT, keptC * step(0.35, region));
+// The lights: each town's they live at, by its own point's distance, and in a city they live in every town's there is. (By
+// whether they live at the nearest point, a town's light ended half way to an empty neighbour's in a straight line.)
+float settled = lit * region * max(cluster * townK, clusterK * town * smoothstep(0.25, 0.45, region));
 // Clearings round the settlements, where the people live: every city point within a cell of the pixel across the ground
 // whose region is strong enough, and every town point within a cell whose region x cluster is and that no city claims
-// (as EnumerateTowns skips one inside a city's ground; the city points listed for that, lived at or not, at most four).
+// (as EnumerateTowns skips one inside a city's ground; the city points listed for that, lived at or not, those whose ground
+// reaches a town within a cell of the pixel, at most six).
 // The points of the pixel's cell and the 26 about it, as the search above takes them: all within a cell
 // are among them, but for one in a hundred and fifty that lies well over the ground or under it as well. SlonkCities::ClearingAt mirrors this: the scatter thins its trees by it, so the ground and the trees part
 // at the same edge, and it is the pixel's own, the same from any height (but on slopes, below, which are the chunk's)
@@ -654,8 +660,8 @@ float clearing = 0.0;
 float farOff = smoothstep(5.0e6, 2.0e7, dist);
 if (lit > 0.0 && Clearings > 0.5 && treeD > 0.0 && farOff < 1.0)
 {
-    float3 cityU[4] = { float3(0, 0, 0), float3(0, 0, 0), float3(0, 0, 0), float3(0, 0, 0) };
-    float cityR[4] = { 0.0, 0.0, 0.0, 0.0 };
+    float3 cityU[6] = { (float3)0, (float3)0, (float3)0, (float3)0, (float3)0, (float3)0 };
+    float cityR[6] = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
     int nCity = 0;
     [unroll] for (int lv = 1; lv <= 2; lv++)
     {
@@ -673,22 +679,22 @@ if (lit > 0.0 && Clearings > 0.5 && treeD > 0.0 && farOff < 1.0)
             if (abs(dot(rel, U)) > 0.9 * wcs) { continue; }
             float3 relU = rel - U * dot(rel, U);
             if (dot(relU, relU) >= wcs * wcs) { continue; }
-            float rg = 1.0 - smoothstep(0.05, 0.7, SlonkNearestSqAt(fl0, fr0 - rel / 2560000.0, 0u));
+            float rg = SlonkWeightNear(regionP, nRegionP, rel / 2560000.0, 0.05, 0.7);
             bool kept = SlonkU(SlonkMix(hw, 0xD5u)) <= SettleDensity;
             if (lv == 1)
             {
                 if (rg < 0.35) { continue; }
                 float cr = 640000.0 * (0.25 + 0.2 * rg);
-                if (nCity < 4) { cityU[nCity] = relU; cityR[nCity] = cr; nCity++; }
+                if (nCity < 6 && length(relU) < cr + 270000.0) { cityU[nCity] = relU; cityR[nCity] = cr; nCity++; }
                 if (kept) { clearing = max(clearing, SlonkClearingOf(rel, normalize(U * PlanetRadiusCm - rel), cr, hw, wcs)); }
             }
             else
             {
-                float sT = rg * (1.0 - smoothstep(0.02, 0.5, SlonkNearestSqAt(fl1, fr1 - rel / 640000.0, 1u)));
+                float sT = rg * SlonkWeightNear(clusterP, nClusterP, rel / 640000.0, 0.02, 0.5);
                 if (sT < 0.3 || !kept) { continue; }
                 float rT = 160000.0 * (0.2 + 0.3 * sT);
                 bool claimedT = false;
-                [unroll] for (int cj = 0; cj < 4; cj++) { if (cj < nCity && length(cityU[cj] - relU) < cityR[cj] + rT + 30000.0) { claimedT = true; } }
+                [loop] for (int cj = 0; cj < nCity; cj++) { if (length(cityU[cj] - relU) < cityR[cj] + rT + 30000.0) { claimedT = true; } }
                 if (!claimedT) { clearing = max(clearing, SlonkClearingOf(rel, normalize(U * PlanetRadiusCm - rel), rT, hw, wcs)); }
             }
         }
@@ -697,9 +703,9 @@ if (lit > 0.0 && Clearings > 0.5 && treeD > 0.0 && farOff < 1.0)
 // Only ground a town could be founded on is cleared (SlonkCities founds none on a slope over 1 in 4, 0.03 as drawn, nor
 // over 2 km up): a point's clearing cannot tell what its middle is like, so steep slopes and high ground keep their woods.
 // SlonkScatter::ClearedFor mirrors this.
-// (The share cleared over a whole world on the mean: 0.45 where every point is lived at. Not by how settled each region
-// is: those are cells with straight edges, and drew paving stones from orbit.)
-clearing = lerp(clearing, (1.0 - exp(-0.6 * SettleDensity)) * lit * step(0.5, Clearings), farOff);
+// (The share cleared over a whole world on the mean, as Slonk.Cities.Weights takes it: 0.57 where every point is lived at.
+// Not by how settled each region is: drawn by its cells it was paving stones from orbit.)
+clearing = lerp(clearing, (1.0 - exp(-0.87 * SettleDensity)) * lit * step(0.5, Clearings), farOff);
 clearing *= (1.0 - smoothstep(0.03, 0.07, slope)) * (1.0 - smoothstep(200000.0, 240000.0, hCm));
 // Forest: the share of the ground the trees' crowns cover there (from treeD, the density that places the trees:
 // a crown covers about 1.7 of its lattice cell, the crowns overlapping at random), painted the canopy's colour: the trees' own tint (the wet ground's colour browned toward
@@ -1192,7 +1198,7 @@ float lowland = 1.0 - saturate(hN * ReliefCm / 250000.0);
 // SettleWet is the driest ground the world's people settle (Civilization.h: 0.3, or none at all for a desert people), as
 // SlonkCities gates its towns.
 // No one builds on a strange world's own geology (SlonkCities founds no town and takes no lot there).
-float city = settled * region * cluster * town * (1.0 - water) * saturate((wet - SettleWet + 0.05) * 4.0) * (1.0 - saturate(slope * 12.0)) * lowland * saturate(fb0 * 4.0 + 0.6) * (1.0 - geoBuilt);
+float city = settled * (1.0 - water) * saturate((wet - SettleWet + 0.05) * 4.0) * (1.0 - saturate(slope * 12.0)) * lowland * saturate(fb0 * 4.0 + 0.6) * (1.0 - geoBuilt);
 // Built-up ground by day: paving and roofs grey the land where the lights are at night, where the people pave
 // (StreetGrid: an industrial or later people that builds on a grid; not a village's, nor a grown town's).
 base = lerp(base, float3(0.30, 0.29, 0.28), saturate(city * 1.5) * 0.7 * StreetGrid);
@@ -1208,12 +1214,14 @@ if (water < 0.5 && lit > 0.0)
     // Which settlement's ground this is, as SlonkCities chooses (its PaintAt mirrors this): the weights at the points
     // themselves, as EnumerateTowns measures them, not at the pixel (the cluster point's region, a city's weight; the
     // town point's region and cluster, a town's), the points themselves found among those near the surface.
-    float regionC = 1.0 - smoothstep(0.05, 0.7, SlonkNearestSqAt(fl0, fr0 - clusterRel / 2560000.0, 0u));
-    float regionT = 1.0 - smoothstep(0.05, 0.7, SlonkNearestSqAt(fl0, fr0 - townRel / 2560000.0, 0u));
-    float clusterT = 1.0 - smoothstep(0.02, 0.5, SlonkNearestSqAt(fl1, fr1 - townRel / 640000.0, 1u));
+    float regionC = SlonkWeightNear(regionP, nRegionP, clusterRel / 2560000.0, 0.05, 0.7);
+    float regionT = SlonkWeightNear(regionP, nRegionP, townRel / 2560000.0, 0.05, 0.7);
+    float clusterT = SlonkWeightNear(clusterP, nClusterP, townRel / 640000.0, 0.02, 0.5);
     bool nearC = dc1 < 99.0, nearT = dt1 < 99.0;
     float cityR = 640000.0 * (0.25 + 0.2 * regionC);
+    // (A point too weak for a town as good as none: the road by it is cut as short as by the least.)
     float townS = regionT * clusterT;
+    townS = townS >= 0.3 ? townS : 0.0;
     float townR = 160000.0 * (0.2 + 0.3 * townS);
     // The footprints are round the sites SlonkCities builds on: each Worley point taken down onto the sphere (it lies
     // off the surface by up to half its cell, kilometres), the pixel's offset from it measured across the ground.

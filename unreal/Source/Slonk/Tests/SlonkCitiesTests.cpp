@@ -2,6 +2,8 @@
 // (PlanetCities.h, BuildingMeshes.h), without a world. Under "Slonk.Cities."; tools/run_tests.sh runs them headless.
 
 #include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Async/ParallelFor.h"
 #include "Engine/StaticMesh.h"
 #include "../Civilization.h"
@@ -321,7 +323,8 @@ bool FSlonkCitiesOnLedgesTest::RunTest(const FString& Parameters)
 {
 	// Where a town runs up onto a range's steep rock, which stands in ledges and crags (SlonkTerrain::FLedgeTune): no building
 	// there with a corner in the air over the foot of a ledge, nor one across a cliff. (Placed by the slope at its middle alone, 217
-	// of the 40,000 on such ground here hung by a metre and more, and 56 stood across a cliff.)
+	// of the first 40,000 on such ground here hung by a metre and more, and 56 stood across a cliff; with the corners' height by the
+	// slope the lot's other points give, 2 of 181,000 and 5.)
 	const FPlanetTerrainParams P = Earthish();
 	const TPair<const TCHAR*, FCivilization> Peoples[] = {
 		{ TEXT("iron"), SlonkCivs::Make(ETechAge::Iron, 0.f, 0.f, false) }, { TEXT("modern"), SlonkCivs::Make(ETechAge::Modern, 0.f, 0.f, false) }, { TEXT("grown"), SlonkCivs::Make(ETechAge::Starfaring, 1.f, 0.f, false) } };
@@ -331,7 +334,7 @@ bool FSlonkCitiesOnLedgesTest::RunTest(const FString& Parameters)
 		// The towns of the ranges' edges.
 		TArray<FTownSite> Sites;
 		TSet<uint32> Seen;
-		for (int32 i = 0; i < 40000 && Sites.Num() < 60; ++i)
+		for (int32 i = 0; i < 40000 && Sites.Num() < 260; ++i)
 		{
 			const FVector Dir = Fib((int32)(((int64)i * 7919LL + 3) % 40000), 40000);
 			const FPlanetTerrainSample A = SlonkTerrain::SampleStructure(P, Dir, 2.0e5);
@@ -603,6 +606,248 @@ bool FSlonkCitiesCliffTownsTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("the %s people build several towns into the cliffs there"), Who), CliffTowns >= 2);
 		TestEqual(FString::Printf(TEXT("no %s town builds in another"), Who), Across, 0);
 	}
+	return true;
+}
+
+namespace
+{
+	/** The settlement points' hash, cell by cell: the test's own. */
+	uint32 PointHash(int32 X, int32 Y, int32 Z, int32 Level)
+	{
+		uint32 H = (uint32)(X & 4095) * 73856093u ^ (uint32)(Y & 4095) * 19349663u ^ (uint32)(Z & 4095) * 83492791u ^ (0x9e3779b9u + (uint32)Level * 0x85ebca6bu);
+		H = (H ^ (H >> 13)) * 0x5bd1e995u;
+		return H ^ (H >> 15);
+	}
+	FVector3f PointJitter(uint32 H) { return FVector3f((H & 0x3ffu) / 1023.f, ((H >> 10) & 0x3ffu) / 1023.f, ((H >> 20) & 0x3ffu) / 1023.f); }
+	/** The points of a level the material keeps about a pixel, less the pixel, in cells, and their weight at a settlement's
+	 *  point: its regionP or clusterP and its SlonkWeightNear, in float. A hand copy: Slonk.Cities.Weights ties it to the
+	 *  script by the CRC of the function's text and by the two lines that keep the points. */
+	struct FMaterialPoints
+	{
+		TArray<FVector3f, TInlineAllocator<16>> Pts;
+		int32 Level;
+		FMaterialPoints(const FVector& PixelCm, int32 InLevel) : Level(InLevel)
+		{
+			const FVector Q = PixelCm / (Level == 0 ? 2560000.0 : 640000.0) - FVector(0.5, 0.5, 0.5);
+			const FIntVector Fl(FMath::FloorToInt32(Q.X), FMath::FloorToInt32(Q.Y), FMath::FloorToInt32(Q.Z));
+			const FVector3f Fr(Q - FVector(Fl.X, Fl.Y, Fl.Z));
+			for (int32 i = 0; i < 27; ++i)
+			{
+				const FIntVector Off(i % 3 - 1, (i / 3) % 3 - 1, i / 9 - 1);
+				const uint32 H = PointHash(Fl.X + Off.X, Fl.Y + Off.Y, Fl.Z + Off.Z, Level);
+				if ((H >> 30) >= 3u) { continue; }
+				const FVector3f Dp = FVector3f(Off.X, Off.Y, Off.Z) + PointJitter(H) - Fr;
+				if (Dp.SizeSquared() < (Level == 0 ? 0.93f : 0.83f)) { Pts.Add(Dp); }
+			}
+		}
+		float At(const FVector& RelCm) const
+		{
+			const FVector3f Rel(RelCm / (Level == 0 ? 2560000.0 : 640000.0));
+			const float From = Level == 0 ? 0.05f : 0.02f, To = Level == 0 ? 0.7f : 0.5f;
+			float Best = To;
+			for (int32 i = 0; i < FMath::Min(Pts.Num(), 12); ++i) { Best = FMath::Min(Best, (Pts[i] + Rel).SizeSquared()); }
+			return 1.f - FMath::SmoothStep(From, To, Best);
+		}
+	};
+	/** How the ground is lit at a place on the sea-level sphere by a people of some density, before the land's own gating: the
+	 *  material's settled, by the weights of the nearest point of each level and of the nearest one that is lived at. */
+	double MaterialLight(const FVector& X, float Density)
+	{
+		double Any[3] = {}, Kept[3] = {};
+		for (int32 Level = 1; Level <= 2; ++Level)
+		{
+			const FVector Q = X / (Level == 1 ? 640000.0 : 160000.0) - FVector(0.5, 0.5, 0.5);
+			const FIntVector Fl(FMath::FloorToInt32(Q.X), FMath::FloorToInt32(Q.Y), FMath::FloorToInt32(Q.Z));
+			double Near = 9.0, NearKept = 9.0;
+			for (int32 k = 0; k < 27; ++k)
+			{
+				const FIntVector C = Fl + FIntVector(k % 3 - 1, (k / 3) % 3 - 1, k / 9 - 1);
+				const uint32 H = PointHash(C.X, C.Y, C.Z, Level);
+				if ((H >> 30) >= 3u) { continue; }
+				const double Dd = (FVector(C.X, C.Y, C.Z) + FVector(PointJitter(H)) - Q).SizeSquared();
+				Near = FMath::Min(Near, Dd);
+				uint32 K = H ^ (0xD5u + 0x9e3779b9u + (H << 6) + (H >> 2));
+				K = (K ^ (K >> 13)) * 0x5bd1e995u; K ^= K >> 15;
+				if ((K & 0xffffu) / 65535.f <= Density) { NearKept = FMath::Min(NearKept, Dd); }
+			}
+			const double From = Level == 1 ? 0.02 : 0.03, To = Level == 1 ? 0.5 : 0.3;
+			Any[Level] = 1.0 - FMath::SmoothStep(From, To, Near);
+			Kept[Level] = 1.0 - FMath::SmoothStep(From, To, NearKept);
+		}
+		const double Region = SlonkCities::SettleWeightAt(X, 0);
+		return Region * FMath::Max(Any[1] * Kept[2], Kept[1] * Any[2] * FMath::SmoothStep(0.25, 0.45, Region));
+	}
+	/** The function FMaterialPoints::At copies, as terrain_material.py has it now, each line trimmed; and the script. */
+	FString MaterialSettleBlock(FString& OutScript)
+	{
+		if (!FFileHelper::LoadFileToString(OutScript, *FPaths::Combine(FPaths::ProjectDir(), TEXT("../tools/planet_materials/terrain_material.py")))) { return FString(); }
+		TArray<FString> Lines;
+		OutScript.ParseIntoArrayLines(Lines, false);
+		FString Block;
+		for (const FString& L : Lines)
+		{
+			if (Block.IsEmpty() && !L.StartsWith(TEXT("float SlonkWeightNear("))) { continue; }
+			Block += L.TrimStartAndEnd() + TEXT("\n");
+			if (L.StartsWith(TEXT("}"))) { return Block; }
+		}
+		return FString();
+	}
+	constexpr uint32 MaterialSettleBlockCrc = 0x417a17e6u;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCitiesWeightsTest, "Slonk.Cities.Weights", SLONK_TEST_FLAGS)
+bool FSlonkCitiesWeightsTest::RunTest(const FString& Parameters)
+{
+	// The settlements' weights: by the nearest point of their level wherever its cell lies about the one asked in, so they rise
+	// and fall smoothly and no town's light, road or streets end in a line; and the material's the same as the builders'.
+	const FPlanetTerrainParams P = Earthish();
+	const double CellCm[2] = { 2560000.0, 640000.0 }, From[2] = { 0.05, 0.02 }, To[2] = { 0.7, 0.5 };
+	FRandomStream Rng(4711);
+	for (int32 Level = 0; Level < 2; ++Level)
+	{
+		const double Cell = CellCm[Level];
+		int32 Wrong = 0, Counted = 0;
+		double WorstStep = 0.0;
+		for (int32 i = 0; i < 20000; ++i)
+		{
+			const FVector X = Fib(i, 20000) * (P.RadiusCm + Rng.FRandRange(-0.5f, 0.5f) * Cell);
+			const FVector Q = X / Cell - FVector(0.5, 0.5, 0.5);
+			const FIntVector Fl(FMath::FloorToInt32(Q.X), FMath::FloorToInt32(Q.Y), FMath::FloorToInt32(Q.Z));
+			// Every point of the 125 cells about it.
+			double Best = 9.0;
+			for (int32 z = -2; z <= 2; ++z) { for (int32 y = -2; y <= 2; ++y) { for (int32 x = -2; x <= 2; ++x)
+			{
+				const uint32 H = PointHash(Fl.X + x, Fl.Y + y, Fl.Z + z, Level);
+				if ((H >> 30) >= 3u) { continue; }
+				const FVector Pt = FVector(Fl.X + x, Fl.Y + y, Fl.Z + z) + FVector((H & 0x3ffu) / 1023.0, ((H >> 10) & 0x3ffu) / 1023.0, ((H >> 20) & 0x3ffu) / 1023.0);
+				Best = FMath::Min(Best, FVector::DistSquared(Pt, Q));
+			} } }
+			const float W = SlonkCities::SettleWeightAt(X, Level);
+			Counted += W > 0.f ? 1 : 0;
+			Wrong += FMath::Abs(W - (1.0 - FMath::SmoothStep(From[Level], To[Level], Best))) > 1.0e-4 ? 1 : 0;
+		}
+		// Along the ground, 10 m at a time: no faster than the weight falls away from one point (4.5 a cell at the most).
+		for (int32 w = 0; w < 40; ++w)
+		{
+			const FVector D = Fib(w * 5 + 2, 200);
+			const FVector T = FVector::CrossProduct(D, FMath::Abs(D.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector).GetSafeNormal();
+			float Was = SlonkCities::SettleWeightAt(D * P.RadiusCm, Level);
+			for (int32 s = 1; s <= 6000; ++s)
+			{
+				const float Now = SlonkCities::SettleWeightAt((D * P.RadiusCm + T * (s * 1000.0)).GetSafeNormal() * P.RadiusCm, Level);
+				WorstStep = FMath::Max(WorstStep, (double)FMath::Abs(Now - Was));
+				Was = Now;
+			}
+		}
+		AddInfo(FString::Printf(TEXT("level %d: %d of 20000 points in reach of one of the level's, %d weighed other than by the nearest; at the most %.4f in 10 m of ground"), Level, Counted, Wrong, WorstStep));
+		TestEqual(FString::Printf(TEXT("level %d weighed by the nearest point there is"), Level), Wrong, 0);
+		TestTrue(FString::Printf(TEXT("level %d: no step in the weight along the ground"), Level), WorstStep < 4.5 * 1000.0 / Cell + 1.0e-4);
+	}
+	// The material's, from the few points it keeps about a pixel: at every city's point near enough for its ground to reach the
+	// pixel, or a town within a town's cell of it, and at every town's point within that cell, the same weight; at any
+	// other's too little for one.
+	{
+		int32 Cities = 0, Towns = 0, Unlike = 0, Over = 0, Most = 0;
+		for (int32 i = 0; i < 30000; ++i)
+		{
+			const FVector Up = Fib(i, 30000), X = Up * P.RadiusCm;
+			const FMaterialPoints Regions(X, 0), Clusters(X, 1);
+			Most = FMath::Max3(Most, Regions.Pts.Num(), Clusters.Pts.Num());
+			Over += Regions.Pts.Num() > 12 || Clusters.Pts.Num() > 12 ? 1 : 0;
+			for (int32 Level = 1; Level <= 2; ++Level)
+			{
+				const double Cell = Level == 1 ? 640000.0 : 160000.0;
+				const FVector Q = X / Cell - FVector(0.5, 0.5, 0.5);
+				const FIntVector Fl(FMath::FloorToInt32(Q.X), FMath::FloorToInt32(Q.Y), FMath::FloorToInt32(Q.Z));
+				for (int32 k = 0; k < 27; ++k)
+				{
+					const FIntVector C = Fl + FIntVector(k % 3 - 1, (k / 3) % 3 - 1, k / 9 - 1);
+					const uint32 H = PointHash(C.X, C.Y, C.Z, Level);
+					if ((H >> 30) >= 3u) { continue; }
+					const FVector Pt = (FVector(C.X, C.Y, C.Z) + FVector(PointJitter(H)) + FVector(0.5, 0.5, 0.5)) * Cell, Rel = X - Pt;
+					const double Off = FVector::DotProduct(Rel, Up), Across = (Rel - Up * Off).Size();
+					if (FMath::Abs(Off) > 0.9 * Cell || Across >= Cell) { continue; }
+					const float Region = SlonkCities::SettleWeightAt(Pt, 0);
+					if (Level == 1)
+					{
+						const bool bCity = Region >= 0.35f && Across < 640000.0 * (0.25 + 0.2 * Region) + 270000.0;
+						Cities += bCity ? 1 : 0;
+						const float Its = Regions.At(Rel);
+						Unlike += bCity ? (FMath::Abs(Its - Region) > 1.0e-3f ? 1 : 0) : (Its > Region + 1.0e-3f ? 1 : 0);
+						continue;
+					}
+					const float Strength = Region * SlonkCities::SettleWeightAt(Pt, 1), Its = Regions.At(Rel) * Clusters.At(Rel);
+					Towns += Strength >= 0.3f ? 1 : 0;
+					Unlike += Strength >= 0.3f ? (FMath::Abs(Its - Strength) > 1.0e-3f ? 1 : 0) : (Its > Strength + 1.0e-3f ? 1 : 0);
+				}
+			}
+		}
+		AddInfo(FString::Printf(TEXT("about 30000 pixels: %d times a city's point and %d a town's near enough to matter, %d weighed otherwise by the material; it keeps %d points about one at the most, more than it has room for at %d"), Cities, Towns, Unlike, Most, Over));
+		TestTrue(TEXT("settlements about the pixels to weigh"), Cities > 10000 && Towns > 10000);
+		TestEqual(TEXT("the material weighs every settlement that matters as its builders do"), Unlike, 0);
+		TestEqual(TEXT("it has room for the points about any pixel"), Over, 0);
+	}
+	FString Script;
+	const FString Block = MaterialSettleBlock(Script);
+	const uint32 BlockCrc = FCrc::StrCrc32(*Block);
+	AddInfo(FString::Printf(TEXT("terrain_material.py's SlonkWeightNear: %d characters, CRC 0x%08x (0x%08x when the copy was made)"), Block.Len(), BlockCrc, MaterialSettleBlockCrc));
+	TestTrue(TEXT("the float copy is of the material's SlonkWeightNear as it stands"), !Block.IsEmpty() && BlockCrc == MaterialSettleBlockCrc);
+	TestTrue(TEXT("and keeps the points the material does"), Script.Contains(TEXT("if (kw == 0 && dd < 0.93 && nRegionP < 12) { regionP[nRegionP] = dp; nRegionP++; }"))
+		&& Script.Contains(TEXT("if (kw == 1 && dd < 0.83 && nClusterP < 12) { clusterP[nClusterP] = dp; nClusterP++; }")));
+	// The towns' lights rise and fall smoothly too, however few of the points are lived at: nowhere a step along the ground, as
+	// where a light was cut half way to an empty neighbour's point. (5 m at a time: it can fall by 0.022 in that at the most, and was seen to by 0.014.)
+	for (const float Density : { 0.35f, 0.6f, 1.f })
+	{
+		double Worst = 0.0;
+		int32 Lit = 0;
+		for (int32 w = 0; w < 30; ++w)
+		{
+			const FVector D = Fib(w * 7 + 4, 210);
+			const FVector T = FVector::CrossProduct(D, FMath::Abs(D.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector).GetSafeNormal();
+			double Was = MaterialLight(D * P.RadiusCm, Density);
+			for (int32 s = 1; s <= 8000; ++s)
+			{
+				const double Now = MaterialLight((D * P.RadiusCm + T * (s * 500.0)).GetSafeNormal() * P.RadiusCm, Density);
+				Worst = FMath::Max(Worst, FMath::Abs(Now - Was));
+				Lit += Now > 0.05 ? 1 : 0;
+				Was = Now;
+			}
+		}
+		AddInfo(FString::Printf(TEXT("settled at %.2f of their points: %d of 240000 places lit, at the most %.4f more or less in 5 m of ground"), Density, Lit, Worst));
+		TestTrue(FString::Printf(TEXT("no light cut off along a line, settled at %.2f"), Density), Lit > 5000 && Worst < 0.025);
+	}
+	TestTrue(TEXT("the lights are the material's"), Script.Contains(TEXT("float settled = lit * region * max(cluster * townK, clusterK * town * smoothstep(0.25, 0.45, region));")));
+	const FString Unix = Script.Replace(TEXT("\r\n"), TEXT("\n"));
+	// (Every cell's points taken, not those of one side alone, and each weight from its own.)
+	for (const TCHAR* Line : {
+		TEXT("\n            dmin[kw] = min(dmin[kw], dd);\n"),
+		TEXT("if (SlonkU(SlonkMix(hw, 0xD5u)) <= SettleDensity) { dkept[kw] = min(dkept[kw], dd); }"),
+		TEXT("region = 1.0 - smoothstep(0.05, 0.7, dmin[0]);"),
+		TEXT("cluster = 1.0 - smoothstep(0.02, 0.5, dmin[1]);"),
+		TEXT("town = 1.0 - smoothstep(0.03, 0.3, dmin[2]);"),
+		TEXT("clusterK = 1.0 - smoothstep(0.02, 0.5, dkept[1]);"),
+		TEXT("townK = 1.0 - smoothstep(0.03, 0.3, dkept[2]);"),
+		TEXT("[loop] for (int iw = 0; iw < 27; iw++)\n        {\n            int3 off = int3(iw % 3, (iw / 3) % 3, iw / 9) - 1;\n            int3 cwk = (flw + off) & 4095;") })
+	{
+		TestTrue(FString::Printf(TEXT("the material still has: %s"), *FString(Line).TrimStartAndEnd().Left(90)), Unix.Contains(Line));
+	}
+	// (And the rules the clearings and the roads by a weak point share with SlonkCities, ClearingAt's and PaintAt's.)
+	TestTrue(TEXT("the material lists the cities ClearingAt does"), Script.Contains(TEXT("if (nCity < 6 && length(relU) < cr + 270000.0)")));
+	TestTrue(TEXT("and cuts the road by a point as PaintAt does"), Script.Contains(TEXT("townS = townS >= 0.3 ? townS : 0.0;")));
+	// From far off the forest thins by the share of the ground its people clear, taken over the whole world (the material's
+	// farOff): what the clearings themselves come to there.
+	for (const float Density : { 0.35f, 0.6f, 0.85f, 1.f })
+	{
+		FCivilization Civ = SlonkCivs::Colonists();
+		Civ.Density = Density;
+		double Sum = 0.0;
+		constexpr int32 N = 30000;
+		for (int32 i = 0; i < N; ++i) { Sum += SlonkCities::ClearingAt(P, Civ, Fib(i, N)); }
+		const double Said = 1.0 - FMath::Exp(-0.87 * Density);
+		AddInfo(FString::Printf(TEXT("settled at %.2f of their points, the people clear %.3f of the ground; from far off the material thins its forest by %.3f"), Density, Sum / N, Said));
+		TestTrue(FString::Printf(TEXT("as much forest cleared from far off as near by, settled at %.2f"), Density), FMath::Abs(Sum / N - Said) < 0.03);
+	}
+	TestTrue(TEXT("the material's share cleared from far off is the one tried here"), Script.Contains(TEXT("(1.0 - exp(-0.87 * SettleDensity))")));
 	return true;
 }
 

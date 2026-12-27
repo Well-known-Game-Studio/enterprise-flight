@@ -3829,6 +3829,9 @@ void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
 		TArray<FTownSite> Towns;
 		SlonkCities::EnumerateTowns(P, Who, Centre, Reach, Towns);
 		Res->TownCount = Towns.Num();
+		// (The nearest first: where there are more than may be built, those farthest off go without. They come cities first, and
+		// where the cities alone were that many a town beside the view had no buildings.)
+		Towns.Sort([&Centre](const FTownSite& A, const FTownSite& B) { return FVector::DistSquared(A.LocalCm, Centre) < FVector::DistSquared(B.LocalCm, Centre); });
 		// (Laid out side by side, some at a time, and taken in their order up to the most there may be: one after another a
 		// country of cities was some seconds coming. A quarter of the task workers: the terrain's builds have half of them
 		// (UPlanetTerrainComponent::BuildSlots), and the rest are the frame's.)
@@ -3846,8 +3849,8 @@ void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
 			}, EParallelForFlags::BackgroundPriority | EParallelForFlags::Unbalanced);
 			for (int32 i = 0; i < Num; ++i)
 			{
-				Res->Towns.Add(Towns[i0 + i].Seed);
 				if (Built > 100000) { break; }
+				Res->Towns.Add(Towns[i0 + i].Seed);
 				for (int32 K = 0; K < Laid[i].Num(); ++K) { Built += Laid[i][K].Num(); Res->Instances[K].Append(MoveTemp(Laid[i][K])); }
 			}
 		}

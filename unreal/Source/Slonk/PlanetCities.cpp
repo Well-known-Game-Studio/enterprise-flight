@@ -17,25 +17,51 @@ namespace
 	FVector Jitter(uint32 H) { return FVector((H & 0x3ffu) / 1023.0, ((H >> 10) & 0x3ffu) / 1023.0, ((H >> 20) & 0x3ffu) / 1023.0); }
 	float SmoothStep(float A, float B, float X) { return FMath::SmoothStep(A, B, X); }
 
-	/** Squared distance (cell units) from a point to the nearest present point of a level, as the shader measures it. */
+	// How far from a point of each level the weight it gives begins to fall, and is 0 (WeightOf): cells, squared.
+	constexpr float WeightFrom[3] = { 0.05f, 0.02f, 0.03f }, WeightTo[3] = { 0.7f, 0.5f, 0.3f };
+
+	/**
+	 * Squared distance (cell units) from a point to the nearest present point of a level, or the distance from which none
+	 * counts (WeightTo) where none is nearer, as the shader measures it: among its cell and the 26 about it, which hold every
+	 * point within a cell of it. (Among its cell and those on the upper side of it alone, a point just over the lower side
+	 * was missed: a settlement's light ended in a straight line there, and two in five of the towns' points strong enough
+	 * for a town were thought too weak.) A cell no part of which is nearer than the best so far is passed over, the point's
+	 * own looked in first: about a third of them are looked in.
+	 */
 	double NearestSq(const FVector& LocalCm, int32 Level)
 	{
 		const double Cell = LevelCm[Level];
 		const FVector Q = LocalCm / Cell - FVector(0.5, 0.5, 0.5);
 		const FVector Fl(FMath::Floor(Q.X), FMath::Floor(Q.Y), FMath::Floor(Q.Z));
 		const FVector Fr = Q - Fl;
-		double Best = 9.0;
-		for (int32 i = 0; i < 8; ++i)
+		// How near the cells either side of its own come to it along each axis, squared.
+		const FVector Below = Fr * Fr, Above = (FVector::OneVector - Fr) * (FVector::OneVector - Fr);
+		constexpr int32 Order[3] = { 0, -1, 1 };
+		double Best = WeightTo[Level];
+		for (const int32 Oz : Order)
 		{
-			const FIntVector Off(i & 1, (i >> 1) & 1, (i >> 2) & 1);
-			const FIntVector C((int32)Fl.X + Off.X, (int32)Fl.Y + Off.Y, (int32)Fl.Z + Off.Z);
-			const uint32 H = CellHash(C, LevelSalt(Level));
-			if ((H >> 30) >= LevelKeep[Level]) { continue; }
-			const FVector Dp = FVector(Off) + Jitter(H) - Fr;
-			Best = FMath::Min(Best, Dp.SizeSquared());
+			const double Nz = Oz < 0 ? Below.Z : Oz > 0 ? Above.Z : 0.0;
+			if (Nz >= Best) { continue; }
+			for (const int32 Oy : Order)
+			{
+				const double Ny = Nz + (Oy < 0 ? Below.Y : Oy > 0 ? Above.Y : 0.0);
+				if (Ny >= Best) { continue; }
+				for (const int32 Ox : Order)
+				{
+					if (Ny + (Ox < 0 ? Below.X : Ox > 0 ? Above.X : 0.0) >= Best) { continue; }
+					const uint32 H = CellHash(FIntVector((int32)Fl.X + Ox, (int32)Fl.Y + Oy, (int32)Fl.Z + Oz), LevelSalt(Level));
+					if ((H >> 30) >= LevelKeep[Level]) { continue; }
+					Best = FMath::Min(Best, (FVector(Ox, Oy, Oz) + Jitter(H) - Fr).SizeSquared());
+				}
+			}
 		}
 		return Best;
 	}
+	/** The settlements' weight at a planet-local point: of the regions, the belts their lights gather along (level 0), and of
+	 *  the clusters in them (level 1), 1 at a point of the level and falling to 0 some three quarters of a cell from it. */
+	float WeightOf(const FVector& LocalCm, int32 Level) { return 1.f - SmoothStep(WeightFrom[Level], WeightTo[Level], (float)NearestSq(LocalCm, Level)); }
+	float RegionAt(const FVector& LocalCm) { return WeightOf(LocalCm, 0); }
+	float ClusterAt(const FVector& LocalCm) { return WeightOf(LocalCm, 1); }
 	float Hash01(uint32 H) { return (H & 0xffffu) / 65535.f; }
 	uint32 Mix(uint32 A, uint32 B) { uint32 H = A ^ (B + 0x9e3779b9u + (A << 6) + (A >> 2)); H = (H ^ (H >> 13)) * 0x5bd1e995u; return H ^ (H >> 15); }
 
@@ -423,10 +449,20 @@ namespace
 				OutLowCm = FMath::Min(OutLowCm, G[k].HeightCm);
 			}
 		}
+		// Its corners again as the ground is drawn there, each by its own slope: the lot's points all lie to one side of a corner, and
+		// where a ledge falls away under it the slope they give had its foot up to 5 m over the ground, once in 90,000 lots on such rock.
+		for (const int32 k : { 0, 2 * Half, 2 * Half * Num, Num * Num - 1 })
+		{
+			const double Corner = SlonkTerrain::Sample(P, At[k], 100.0).HeightCm;
+			if (FMath::Abs(Corner - S.HeightCm) > Most) { return false; }
+			OutLowCm = FMath::Min(OutLowCm, Corner);
+		}
 		return true;
 	}
 
 }
+
+float SlonkCities::SettleWeightAt(const FVector& LocalCm, int32 Level) { return WeightOf(LocalCm, Level); }
 
 // Radii: a city at a cluster point grows with the region weight there; a town at a town point with region x cluster.
 // Towns inside a city's radius are the city's own blocks and are not built again (overlapping grids made a carpet).
@@ -472,7 +508,7 @@ void SlonkCities::EnumerateTowns(const FPlanetTerrainParams& P, const FCivilizat
 		return true;
 	};
 	// Cities first: the cluster points, by distance. Each claims its ground whether its people live there or not, on
-	// it or moved to a cliff: the terrain paves and lights a city's grid there or nothing, never a town's.
+	// it or moved to a cliff: the terrain paves a city's grid there or nothing, never a town's (it lights a town's point there all the same).
 	TArray<FPoint> Clusters; WalkLevel(1, R, CentreLocalCm, ReachCm + LevelCm[1], Clusters);
 	Clusters.Sort([](const FPoint& A, const FPoint& B) { return A.DistSq < B.DistSq; });
 	TArray<FTownSite> Cities;
@@ -480,7 +516,7 @@ void SlonkCities::EnumerateTowns(const FPlanetTerrainParams& P, const FCivilizat
 	TArray<FClaim> Claims;
 	for (const FPoint& C : Clusters)
 	{
-		const float Region = 1.f - SmoothStep(0.05f, 0.7f, (float)NearestSq(C.LocalCm, 0));
+		const float Region = RegionAt(C.LocalCm);
 		if (Region < 0.35f) { continue; }
 		// On the surface, as the shader measures a city's reach across the ground (the point itself may lie off it).
 		Claims.Add({ C.LocalCm.GetSafeNormal() * R, CityRadiusCm(Region) });
@@ -495,9 +531,7 @@ void SlonkCities::EnumerateTowns(const FPlanetTerrainParams& P, const FCivilizat
 	for (const FPoint& Tp : Towns)
 	{
 		if (Out.Num() >= MaxTowns) { break; }
-		const float Region = 1.f - SmoothStep(0.05f, 0.7f, (float)NearestSq(Tp.LocalCm, 0));
-		const float Cluster = 1.f - SmoothStep(0.02f, 0.5f, (float)NearestSq(Tp.LocalCm, 1));
-		const float Strength = Region * Cluster;
+		const float Strength = RegionAt(Tp.LocalCm) * ClusterAt(Tp.LocalCm);
 		if (Strength < 0.3f) { continue; }
 		bool bInCity = false;
 		const FVector OnGround = Tp.LocalCm.GetSafeNormal() * R;
@@ -658,8 +692,6 @@ namespace
 		const double Park = ParkOf(Lx, Ly, RadiusCm, H) * (1.0 - FMath::SmoothStep(0.55, 0.9, D / Rb));
 		return (1.0 - FMath::SmoothStep(0.5 * (Rb + Edge), Edge, D)) * (1.0 - Park);
 	}
-	float RegionAt(const FVector& LocalCm) { return 1.f - SmoothStep(0.05f, 0.7f, (float)NearestSq(LocalCm, 0)); }
-	float ClusterAt(const FVector& LocalCm) { return 1.f - SmoothStep(0.02f, 0.5f, (float)NearestSq(LocalCm, 1)); }
 	bool LikesCliffOf(const FCivilization& Civ, uint32 H) { return Hash01(Mix(H, 0xC1u)) < Civ.CliffAffinity; }
 	bool KeptOf(const FCivilization& Civ, uint32 H) { return Hash01(Mix(H, 0xD5u)) <= Civ.Density; }
 
@@ -668,7 +700,7 @@ namespace
 	 * settlement block, mirrored): a city's ground, where the nearest cluster point has a city's weight and the point
 	 * is within its radius (lived at or not: no road crosses it); else a town's, where the nearest town point has a
 	 * town's weight, no city has claimed it and the point is within its radius; and the road between its two nearest
-	 * town points. "Nearest" is the material's (its eight cells round the point); weights, radii and claims are taken
+	 * town points. "Nearest" is the material's (NearestPoints); weights, radii and claims are taken
 	 * at the points, as EnumerateTowns takes them, so the material's settlements are the ones built.
 	 */
 	struct FPaint
@@ -703,7 +735,8 @@ namespace
 		FVector A = FVector::ZeroVector, B = FVector::ZeroVector; uint32 HA = 0, HB = 0;
 		const int32 NT = NearestPoints(Dir, R, 2, A, HA, B, HB);
 		if (NT < 1) { return S; }
-		const float StrengthA = RegionAt(A) * ClusterAt(A);
+		// (A point too weak for a town as good as none: the road by it is cut as short as by the least.)
+		const float WeightA = RegionAt(A) * ClusterAt(A), StrengthA = WeightA >= 0.3f ? WeightA : 0.f;
 		const double TownR = SlonkCities::TownRadiusCm(StrengthA);
 		const FVector AOn = A.GetSafeNormal() * R;
 		const bool bClaimed = bClaim && FVector::Dist(AOn, CpOn) < CityR + TownR + 30000.0;
@@ -1372,11 +1405,12 @@ float SlonkCities::ClearingAt(const FPlanetTerrainParams& P, const FCivilization
 {
 	// terrain_material.py's clearings: every point within a cell across the ground, the offsets taken as the material
 	// takes them (the point less the settlement's point, off the sphere as the point lies), each settlement's up through
-	// its point; the city points (lived at or not, the first four) listed for the towns' claims.
+	// its point; the city points (lived at or not) whose ground reaches a town within a cell listed for the towns' claims, the
+	// first six.
 	const double R = P.RadiusCm;
 	const FVector X = Dir * R;
 	double Clear = 0.0;
-	FVector CityU[4]; double CityR[4]; int32 NCity = 0;
+	FVector CityU[6]; double CityR[6]; int32 NCity = 0;
 	for (int32 Level = 1; Level <= 2; ++Level)
 	{
 		const double Cell = LevelCm[Level];
@@ -1390,7 +1424,7 @@ float SlonkCities::ClearingAt(const FPlanetTerrainParams& P, const FCivilization
 			{
 				if (Region < 0.35f) { return; }
 				const double CityRad = CityRadiusCm(Region);
-				if (NCity < 4) { CityU[NCity] = RelU; CityR[NCity] = CityRad; ++NCity; }
+				if (NCity < 6 && RelU.Size() < CityRad + 270000.0) { CityU[NCity] = RelU; CityR[NCity] = CityRad; ++NCity; }
 				if (bKept) { Clear = FMath::Max(Clear, ClearingOf(Rel, Pt.GetSafeNormal(), CityRad, H, Cell)); }
 				return;
 			}
