@@ -1,0 +1,109 @@
+// Slonk - what stands up out of the ground: an icy moon's jets (M_IcePlume, tools/planet_materials/plume_material.py;
+// unreal/Source/Slonk/IcePlumes.h says where they are). Each is drawn over a box of its own: the ray from the camera is
+// walked through the jet inside it, by the box's far faces, so that it is drawn once from outside and from within, and to
+// the scene's own depth, as the depth test is off.
+//
+// Lengths are in the jet's own height, from its vent, which stands half of it down the box from its middle.
+
+#pragma once
+
+float SlonkPlumeHash(float3 P)
+{
+	P = frac(P * float3(0.1031, 0.1030, 0.0973));
+	P += dot(P, P.yxz + 33.33);
+	return frac((P.x + P.y) * P.z);
+}
+
+// Value noise, 0..1.
+float SlonkPlumeNoise(float3 P)
+{
+	const float3 I = floor(P);
+	float3 F = P - I;
+	F = F * F * (3.0 - 2.0 * F);
+	const float2 O = float2(0.0, 1.0);
+	return lerp(
+		lerp(lerp(SlonkPlumeHash(I + O.xxx), SlonkPlumeHash(I + O.yxx), F.x), lerp(SlonkPlumeHash(I + O.xyx), SlonkPlumeHash(I + O.yyx), F.x), F.y),
+		lerp(lerp(SlonkPlumeHash(I + O.xxy), SlonkPlumeHash(I + O.yxy), F.x), lerp(SlonkPlumeHash(I + O.xyy), SlonkPlumeHash(I + O.yyy), F.x), F.y), F.z);
+}
+
+// How wide a jet is at a height: from its vent it opens straight, and wider as its grains slow near the top.
+float SlonkJetWidth(float H, float W0, float Spread)
+{
+	return W0 + Spread * H * (1.0 + 0.7 * H * H);
+}
+
+// Two angles and a depth: where a ray (from O along D) lies in the box of a jet, x in, y out. x over y: not in it.
+float2 SlonkJetSpan(float3 O, float3 D, float3 Z, float Reach)
+{
+	const float Oz = dot(O, Z), Dz = dot(D, Z);
+	const float3 Op = O - Z * Oz, Dp = D - Z * Dz;
+	const float A = max(dot(Dp, Dp), 1.0e-9), B = dot(Op, Dp), C = dot(Op, Op) - Reach * Reach;
+	const float Disc = B * B - A * C;
+	if (Disc <= 0.0) { return float2(1.0, 0.0); }
+	const float Sq = sqrt(Disc);
+	float In = (-B - Sq) / A, Out = (-B + Sq) / A;
+	if (abs(Dz) > 1.0e-6)
+	{
+		const float T0 = -Oz / Dz, T1 = (1.0 - Oz) / Dz;
+		In = max(In, min(T0, T1)); Out = min(Out, max(T0, T1));
+	}
+	else if (Oz < 0.0 || Oz > 1.0) { return float2(1.0, 0.0); }
+	return float2(max(In, 0.0), Out);
+}
+
+// An icy moon's jet, sunlit grains against black: what it adds (times its radiance). P the pixel on the box and C the camera,
+// both less the box's middle; Ax the jet's way, Side the way it leans from (Lean the sine of how far); Height its height, Rad
+// the moon's radius, W0 its vent's half width, cm; Spread how it opens; Dist how far the scene is along the ray, cm; Sun the way
+// to the star; Pix a pixel's width, rise over run.
+float SlonkIceJet(float3 P, float3 C, float3 Ax, float3 Side, float Lean, float Height, float Rad, float W0, float Spread, float Seed, float Dist,
+	float3 Sun, float Pix, float Time)
+{
+	const float3 Z = normalize(Ax), X = normalize(Side), D = normalize(P - C);
+	const float3 O = C / Height + 0.5 * Z;
+	const float Wv = W0 / Height;
+	float2 Span = SlonkJetSpan(O, D, Z, 2.3 * SlonkJetWidth(1.0, Wv, Spread));
+	Span.y = min(Span.y, Dist / Height);
+	if (Span.y <= Span.x) { return 0.0; }
+	const float Oz = dot(O, Z), Dz = dot(D, Z);
+	const float3 Op = O - Z * Oz, Dp = D - Z * Dz;
+	// Samples by even angles about the ray's nearest to the jet's middle, where most of it is.
+	const float Tc = clamp(-dot(Op, Dp) / max(dot(Dp, Dp), 1.0e-9), Span.x, Span.y);
+	const float Hc = saturate(Oz + Dz * Tc);
+	const float Near = max(length(Op + Dp * Tc), 0.5 * max(SlonkJetWidth(Hc, Wv, Spread), Tc * Pix));
+	const float A0 = atan((Span.x - Tc) / Near), A1 = atan((Span.y - Tc) / Near);
+	const int N = 14;
+	const float Jit = frac(sin(dot(P / Height, float3(127.1, 311.7, 74.7))) * 43758.5453);
+	const float3 Up = normalize(Z * sqrt(saturate(1.0 - Lean * Lean)) + X * Lean);
+	const float Rr = Rad / Height;
+	const float3 Y = cross(Z, X), S = normalize(Sun);
+	float Sum = 0.0;
+	for (int I = 0; I < N; ++I)
+	{
+		const float A = lerp(A0, A1, (I + Jit) / N), Ca = cos(A);
+		const float T = Tc + Near * tan(A), Dt = Near / max(Ca * Ca, 1.0e-4) * (A1 - A0) / N;
+		const float H = Oz + Dz * T;
+		if (H <= 0.0 || H >= 1.0) { continue; }
+		const float3 Q = Op + Dp * T;
+		// (No thinner than a pixel, and so much the fainter: a jet some hundreds of metres across is seen from thousands of km.)
+		const float W = SlonkJetWidth(H, Wv, Spread), We = max(W, 0.8 * T * Pix);
+		const float R2 = dot(Q, Q) / (We * We);
+		if (R2 > 5.0) { continue; }
+		// Threads of it, each straight out of the vent, thick and thin as the vent gutters, moving up.
+		const float2 Qw = float2(dot(Q, X), dot(Q, Y)) / W;
+		const float Rise = sqrt(H);
+		const float T1 = SlonkPlumeNoise(float3(Qw * 3.1 + Seed, Rise * 3.0 - Time * 0.015 + Seed)), T2 = SlonkPlumeNoise(float3(Qw * 9.0 - Seed, Rise * 9.0 - Time * 0.04));
+		const float Thread = pow(0.62 * T1 + 0.38 * T2, 3.0) * 5.5;
+		// As much of it passes every height, spread wider and slower the higher; but the most of its grains are slow, and fall back
+		// from low down, and only the finest go to the top.
+		const float Up1 = (0.72 * exp(-7.0 * H) + 0.28 * (1.0 - H)) * (1.0 - H) * pow((Wv + 0.02 * Spread) / (W + 0.02 * Spread), 0.5);
+		// The moon's own shadow on it.
+		const float3 M = Q + Z * H + Up * Rr;
+		const float Ms = dot(M, S);
+		const float Lit = Ms > 0.0 ? 1.0 : smoothstep(0.995 * Rr, 1.004 * Rr, sqrt(max(dot(M, M) - Ms * Ms, 0.0)));
+		Sum += exp(-R2) * (0.25 + Thread) * Up1 * Lit * (W / (We * We)) * Dt;
+	}
+	// Grains of a micron or so throw most of the light on ahead: a jet between the eye and the star is the brightest by far.
+	const float Mu = dot(S, D), G = 0.72;
+	const float Phase = 0.42 + 0.5 * min((1.0 - G * G) / pow(max(1.0 + G * G - 2.0 * G * Mu, 1.0e-3), 1.5), 5.0);
+	return 0.56 * Sum * Phase;
+}

@@ -4,6 +4,7 @@
 #include "Components/PostProcessComponent.h"
 #include "PlanetTerrainComponent.h"
 #include "PlanetFaunaComponent.h"
+#include "PlumesComponent.h"
 #include "PrecipComponent.h"
 #include "FogComponent.h"
 #include "LightningComponent.h"
@@ -872,6 +873,16 @@ void APlanetBody::ResolveStyleFromArchetype()
 			S.MariaStrength = 0.f;
 			S.Lineae = 0.f;
 		}
+		// A sea under the ice of an icy moon without air may come up through it (IcePlumes.h), on two in five; the home system's
+		// has it. (A stream of its own, so nothing else a moon rolls moves.)
+		if (ResolvedMoonKind == EMoonKind::Icy && !bHazyMoon)
+		{
+			FRandomStream Deep(static_cast<int32>(Hash * 2246822519u + 0x1ceu));
+			const float Has = Deep.FRand(), Much = Deep.FRandRange(0.55f, 1.f);
+			S.Plumes = bForceMoonKind ? 1.f : (Has < 0.4f ? Much : 0.f);
+			// (Their snow has buried the other cracks of most such moons, and the ice bared in their own is blue.)
+			if (S.Plumes > 0.f && !bForceMoonKind) { S.Lineae = 0.f; S.StainColor = FLinearColor(0.55f, 0.80f, 0.90f); }
+		}
 		break;
 	}
 	}
@@ -1734,6 +1745,29 @@ void APlanetBody::UpdateAurora(float DeltaTime)
 		MID->SetVectorParameterValue(TEXT("AuroraPhaseB"), FLinearColor((float)AuroraPhase[3], (float)AuroraPhase[4], (float)AuroraPhase[5], 0.f));
 		MID->SetScalarParameterValue(TEXT("AuroraPhaseC"), (float)AuroraPhase[6]);
 	}
+}
+
+FVector APlanetBody::FieldSeedAt(const FVector& L) { return FVector(FMath::Frac(L.X / 7.3e9) * 100.0, FMath::Frac(L.Y / 5.1e9) * 100.0, FMath::Frac(L.Z / 3.7e9) * 100.0); }
+
+void APlanetBody::UpdatePlumes()
+{
+	if (Style.Plumes <= 0.f)
+	{
+		if (Plumes) { Plumes->Suspend(); }
+		return;
+	}
+	const UWorld* World = GetWorld();
+	const APlayerController* PC = World && World->IsGameWorld() ? World->GetFirstPlayerController() : nullptr;
+	if (!PC || bBeyondHorizon || !Body) { return; }
+	if (!Plumes)
+	{
+		Plumes = NewObject<UPlanetPlumesComponent>(this, TEXT("Plumes"));
+		Plumes->RegisterComponent();
+	}
+	if (!Plumes->IsFor(FieldSeedAt(GetSeedLocation()), GetRadiusCm(), Style.Plumes)) { Plumes->SetMoon(MakeTerrainParams(), GetSurfaceGravityCmS2(), GetDisplayName()); }
+	FVector ViewLoc; FRotator ViewRot;
+	PC->GetPlayerViewPoint(ViewLoc, ViewRot);
+	Plumes->UpdateView(ViewLoc, GetStarDirection(), AuroraSunlit);
 }
 
 FPlanetCirculation APlanetBody::GetCirculation() const
@@ -4127,7 +4161,7 @@ FPlanetTerrainParams APlanetBody::MakeTerrainParams() const
 	const FPlanetStyle& S = Style;
 	const double R = GetRadiusCm();
 	const FVector L = const_cast<APlanetBody*>(this)->GetSeedLocation();
-	P.Seed = FVector(FMath::Frac(L.X / 7.3e9) * 100.0, FMath::Frac(L.Y / 5.1e9) * 100.0, FMath::Frac(L.Z / 3.7e9) * 100.0);
+	P.Seed = FieldSeedAt(L);
 	P.RadiusCm = R;
 	// Real proportions: Earth's tallest peak is 0.14% of its radius, Mars's 0.6%. The style's ReliefFraction was
 	// tuned for relief visible from orbit on the old displaced sphere, four times too tall for flying through. The caps
@@ -4156,6 +4190,7 @@ FPlanetTerrainParams APlanetBody::MakeTerrainParams() const
 	P.CraterScale = S.CraterScale;
 	P.Maria = S.MariaStrength;
 	P.Lineae = S.Lineae;
+	P.Plumes = S.Plumes;
 	P.IceCapStart = S.IceCapStart;
 	P.bLava = S.LavaEmissive > 0.f;
 	// Canyons scale with the body as its relief does (the figures are an Earth's; SlonkTerrain::ScaleWithWorld), so a
@@ -5048,6 +5083,7 @@ void APlanetBody::Tick(float DeltaTime)
 	PollWeatherMap(DeltaTime);
 	UpdateGiantFace();
 	UpdateAurora(DeltaTime);
+	UpdatePlumes();
 	// The shell drifts round as a whole by the game's clock (its winds, roughly), except while its weather map moves:
 	// then the map's own weather does the moving, each latitude its own way, and the shell holds still under it.
 	// The ground's cloud shadows (the surface's own noise, turned by its CloudYaw, not drawn from the map) keep going round

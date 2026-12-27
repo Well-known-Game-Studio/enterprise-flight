@@ -107,6 +107,9 @@ struct FPlanetTerrainParams
 	float Cobbles = 0.f;
 	/** 0..1 lineae: long double-ridged cracks across an icy crust (Europa). */
 	float Lineae = 0.f;
+	/** 0..1: how strong its plumes are (IcePlumes.h), out of four great cracks about one of its poles, on young ground: 0 none, and
+	 *  no cracks. */
+	float Plumes = 0.f;
 	/** |z| of the unit normal where the polar ice begins; 2 disables caps. */
 	float IceCapStart = 0.82f;
 	/** 0..1 moisture bias (deserts are dry, ocean worlds wet). */
@@ -168,7 +171,7 @@ struct FPlanetTerrainParams
 	{
 		return Seed == O.Seed && RadiusCm == O.RadiusCm && ReliefCm == O.ReliefCm && OceanDepthCm == O.OceanDepthCm && SeaLevel == O.SeaLevel
 			&& ContinentScale == O.ContinentScale && Mountains == O.Mountains && MountainHeight == O.MountainHeight && Canyons == O.Canyons && CanyonDepthCm == O.CanyonDepthCm
-			&& CanyonWidthCm == O.CanyonWidthCm && Strata == O.Strata && Craters == O.Craters && CraterScale == O.CraterScale && Maria == O.Maria && Lineae == O.Lineae
+			&& CanyonWidthCm == O.CanyonWidthCm && Strata == O.Strata && Craters == O.Craters && CraterScale == O.CraterScale && Maria == O.Maria && Lineae == O.Lineae && Plumes == O.Plumes
 			&& bRained == O.bRained && PolarSeas == O.PolarSeas && Dunes == O.Dunes && Rugged == O.Rugged && Cobbles == O.Cobbles && CraterMinCm == O.CraterMinCm && CraterDepth == O.CraterDepth && Volcanic == O.Volcanic
 			&& IceCapStart == O.IceCapStart && Moisture == O.Moisture && SnowlineCm == O.SnowlineCm && bLava == O.bLava && bAirless == O.bAirless
 			&& Climate == O.Climate && ClimateAxis == O.ClimateAxis && WarmthN == O.WarmthN && DayN == O.DayN && TermN == O.TermN && NightN == O.NightN && NightWidth == O.NightWidth

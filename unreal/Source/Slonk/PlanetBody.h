@@ -24,6 +24,7 @@ class UPlanetFaunaComponent;
 class UPlanetPrecipComponent;
 class UPlanetFogComponent;
 class UPlanetLightningComponent;
+class UPlanetPlumesComponent;
 namespace SlonkPrecip { struct FSkyOver; }
 namespace SlonkFog { struct FDeckAir; }
 
@@ -133,6 +134,8 @@ struct FPlanetStyle
 	// Clouds
 	/** 0..1 lineae on an icy moon: long double-ridged cracks in the ice, stained brown (Europa). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Surface", meta = (ClampMin = "0", ClampMax = "1")) float Lineae = 0.f;
+	/** 0..1 plumes on an icy moon: jets of vapour and ice out of four great cracks about a pole (IcePlumes.h; Enceladus). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Surface", meta = (ClampMin = "0", ClampMax = "1")) float Plumes = 0.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Clouds") bool bClouds = true;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Clouds", meta = (ClampMin = "0", ClampMax = "1")) float CloudCoverage = 0.45f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Clouds") float CloudScale = 4.f;
@@ -284,6 +287,10 @@ public:
 	/** Lightning close by in a storm over the camera (LightningComponent.h): made with the terrain. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UPlanetLightningComponent> Lightning;
+
+	/** An icy moon's plumes (PlumesComponent.h): made with its look, on a moon that has any. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UPlanetPlumesComponent> Plumes;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> Atmosphere;
@@ -1232,6 +1239,10 @@ private:
 	/** The ovals' shell drawn or hidden, and its material set for this moment: where the ovals lie and how bright, the
 	 *  substorm, the folds' phases, the poles and the sun. */
 	void UpdateAurora(float DeltaTime);
+	/** The land's own seed (FPlanetTerrainParams::Seed) from where the world was made. */
+	static FVector FieldSeedAt(const FVector& SeedLocationCm);
+	/** An icy moon's plumes, each frame it is about (PlumesComponent.h): made the first time. */
+	void UpdatePlumes();
 
 	int32 SettleTicks = 3;
 	float MeshUnitRadius = 50.f;

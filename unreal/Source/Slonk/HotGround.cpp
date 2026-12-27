@@ -135,6 +135,27 @@ void SlonkHot::VentsOf(const FPlanetTerrainParams& P, const FHotBasin& B, TArray
 	}
 }
 
+bool SlonkHot::Nearest(const FPlanetTerrainParams& P, const FVector& From, EVent Kind, FHotBasin& OutBasin, FHotVent& OutVent)
+{
+	TArray<FHotBasin> Basins;
+	TArray<FHotVent> Vents;
+	for (const double ReachCm : { 4.0e6, 2.0e7, 8.0e7, 2.5e8 })
+	{
+		BasinsAround(P, From, FMath::Min(ReachCm, 1.2 * P.RadiusCm), Basins);
+		for (int32 b = 0; b < FMath::Min(Basins.Num(), 40); ++b)
+		{
+			VentsOf(P, Basins[b], Vents);
+			const FHotVent* Best = nullptr;
+			for (const FHotVent& V : Vents)
+			{
+				if (V.Kind == Kind && (!Best || (Kind == EVent::Geyser ? V.HeightCm > Best->HeightCm : V.RadiusCm > Best->RadiusCm))) { Best = &V; }
+			}
+			if (Best) { OutBasin = Basins[b]; OutVent = *Best; return true; }
+		}
+	}
+	return false;
+}
+
 double SlonkHot::PlaysAt(const FHotVent& V, double TimeS)
 {
 	if (V.Kind != EVent::Geyser || V.PeriodS <= 0.0) { return 0.0; }

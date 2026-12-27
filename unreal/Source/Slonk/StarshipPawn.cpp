@@ -12,6 +12,8 @@
 #include "LightningComponent.h"
 #include "Camera/CameraActor.h"
 #include "PlanetTerrainComponent.h"
+#include "HotGround.h"
+#include "IcePlumes.h"
 #include "LandModel.h"
 #include "LandDetail.h"
 #include "PlanetFaunaComponent.h"
@@ -3362,6 +3364,7 @@ void AStarshipPawn::ProcessDebugCommand()
 		// on its sunlit flank, unless a heading is given.
 		const ELandmark MarkKind = SlonkLandmarks::KindNamed(ArgStr(2));
 		const bool bMark = MarkKind != ELandmark::Count || ArgStr(2) == TEXT("landmark");
+		const bool bVent = ArgStr(2) == TEXT("plume") || ArgStr(2) == TEXT("geyser") || ArgStr(2) == TEXT("spring") || ArgStr(2) == TEXT("steam") || ArgStr(2) == TEXT("mud");
 		FVector MarkLook = FVector::ZeroVector;
 		FVector MarkSide = ShipLocal - SunLocal * FVector::DotProduct(ShipLocal, SunLocal);
 		if (MarkSide.IsNearlyZero(1.0e-3)) { MarkSide = FVector::CrossProduct(SunLocal, FMath::Abs(SunLocal.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector); }
@@ -3388,6 +3391,45 @@ void AStarshipPawn::ProcessDebugCommand()
 					Dir = FVector(FCString::Atod(*Parts[0]), FCString::Atod(*Parts[1]), FCString::Atod(*Parts[2])).GetSafeNormal();
 					H = SlonkTerrain::OverSeaCm(Planet->Terrain->GetParams(), SlonkTerrain::Sample(Planet->Terrain->GetParams(), Dir, 2000.0).HeightCm);
 					bFound = !Dir.IsNearlyZero();
+				}
+			}
+			else if (bVent)
+			{
+				// A jet of an icy moon's plumes ("plume"), or the nearest basin's highest geyser or greatest pool, mud pot or vent: so far off
+				// it ("off <m>"), nose to it, the sun on the beam, behind ("away") or ahead ("sun").
+				const FPlanetTerrainParams& TP = Planet->Terrain->GetParams();
+				FVector At = FVector::ZeroVector;
+				FString What;
+				double OffCm = 1.2e4;
+				if (ArgStr(2) == TEXT("plume"))
+				{
+					TArray<FIceJet> Jets;
+					SlonkPlumes::JetsOf(TP, Planet->GetSurfaceGravityCmS2(), Jets);
+					if (Jets.Num() > 0) { At = Jets[0].Dir; OffCm = 1.5e6; What = FString::Printf(TEXT("a jet %.0f km high"), Jets[0].HeightCm / 1.0e5); }
+				}
+				else
+				{
+					const EVent VentKind = ArgStr(2) == TEXT("geyser") ? EVent::Geyser : ArgStr(2) == TEXT("steam") ? EVent::Steam : ArgStr(2) == TEXT("mud") ? EVent::Mud : EVent::Pool;
+					FHotBasin Basin; FHotVent Vent;
+					if (SlonkHot::Nearest(TP, bNight ? -SunLocal : ShipLocal, VentKind, Basin, Vent))
+					{
+						At = Vent.Dir;
+						OffCm = FMath::Max(OffCm, 3.0 * Vent.RadiusCm);
+						What = FString::Printf(TEXT("a %s %.0f m across%s, one of a basin %.0f m across"), SlonkHot::KindName(Vent.Kind), Vent.RadiusCm / 50.0,
+							Vent.Kind == EVent::Geyser ? *FString::Printf(TEXT(", %.0f m high, every %.0f s for %.0f s"), Vent.HeightCm / 100.0, Vent.PeriodS, Vent.EruptS) : TEXT(""), Basin.RadiusCm / 50.0);
+					}
+				}
+				bFound = !At.IsNearlyZero();
+				if (bFound)
+				{
+					for (int32 i = 4; i < Args.Num(); ++i) { if (ArgStr(i) == TEXT("off")) { OffCm = Arg(i + 1, 0.f) * 100.0; } }
+					const FVector SunFlat = (SunLocal - At * FVector::DotProduct(SunLocal, At)).GetSafeNormal();
+					FVector Look = ArgStr(4) == TEXT("sun") ? SunFlat : ArgStr(4) == TEXT("away") ? -SunFlat : FVector::CrossProduct(At, SunFlat);
+					if (Look.IsNearlyZero()) { Look = FVector::CrossProduct(At, FMath::Abs(At.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector).GetSafeNormal(); }
+					Dir = (At * Planet->GetRadiusCm() - Look * OffCm).GetSafeNormal();
+					H = SlonkTerrain::OverSeaCm(TP, SlonkTerrain::Sample(TP, Dir, 2000.0).HeightCm);
+					MarkLook = Look;
+					UE_LOG(LogTemp, Log, TEXT("Terrain goto: %s, %.0f m off, at dir:%.7f,%.7f,%.7f"), *What, OffCm / 100.0, At.X, At.Y, At.Z);
 				}
 			}
 			else if (!bMark) { bFound = Planet->Terrain->FindFeature(ArgStr(2), SearchFrom, Dir, H, bNight ? -SunLocal : SunLocal); }
@@ -3435,7 +3477,7 @@ void AStarshipPawn::ProcessDebugCommand()
 			const FString Heading = ArgStr(4);
 			FVector Fwd = Heading == TEXT("sun") ? Sun : (Heading == TEXT("away") ? -Sun : FVector::CrossProduct(Up, Sun));
 			if (Giant) { Fwd = (Giant->GetActorLocation() - Pos).GetSafeNormal(); }
-			if (bMark) { Fwd = TT.TransformVectorNoScale(MarkLook).GetSafeNormal(); }
+			if (bMark || bVent) { Fwd = TT.TransformVectorNoScale(MarkLook).GetSafeNormal(); }
 			// "wind" or "upwind": along the wind that brings the land its rain (SlonkLand::RainWindAt), downwind or into it.
 			if (Heading == TEXT("wind") || Heading == TEXT("upwind"))
 			{

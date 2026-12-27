@@ -2,6 +2,7 @@
 // models kept on the disk are made for the field as it is.)
 
 #include "PlanetTerrain.h"
+#include "IcePlumes.h"
 #include "LandModel.h"
 #include "LandDetail.h"
 #include "HAL/IConsoleManager.h"
@@ -1456,6 +1457,9 @@ namespace SlonkTerrain
 		// ---- craters ----
 		// (StampH: of them, those too small for the land model's cells to have, for the land shaped by its water, below.)
 		double CraterShade = 0.0, StampH = 0.0;
+		// (And the cracks an icy moon's plumes come out of, whose ground has kept none.)
+		const SlonkPlumes::FCut Tide = SlonkPlumes::CutAt(P, Dir, MinWavelengthCm);
+		H += Tide.Cm / FMath::Max(P.ReliefCm, 1.0);
 		// (Before them, the hollows its rain has eaten in the low ground about its poles.)
 		if (P.PolarSeas > 0.f) { H -= PitsAt(P, Dir, MinWavelengthCm) * (1.0 - SmoothStep(0.04, 0.2, MtnMask * Mtn)) * (1.0 - SmoothStep(0.05, 0.3, Tableland)) / FMath::Max(P.ReliefCm, 1.0); }
 		if (P.Volcanic > 0.f && !P.bRained)
@@ -1466,8 +1470,8 @@ namespace SlonkTerrain
 		if (P.Craters > 0.f && !P.bRained)
 		{
 			const FImpacts Hit = ImpactsAt(P, Dir, MinWavelengthCm, 0.0, FMath::Min(Maria * 1.25, 1.0));
-			H += Hit.Cm / FMath::Max(P.ReliefCm, 1.0);
-			CraterShade = Hit.Bright;
+			H += Hit.Cm * (1.0 - Tide.Young) / FMath::Max(P.ReliefCm, 1.0);
+			CraterShade = Hit.Bright * (1.0 - Tide.Young);
 		}
 		else if (P.Craters > 0.f)
 		{
@@ -1521,7 +1525,7 @@ namespace SlonkTerrain
 				const double T = FMath::Clamp(V / W, 0.0, 1.0);
 				const double Ridge = SmoothStep(0.45, 0.7, T) * (1.0 - SmoothStep(0.8, 1.0, T));
 				const double Trough = 1.0 - SmoothStep(0.0, 0.45, T);
-				if (MinWavelengthCm <= BandCm) { H += (Ridge * RidgeCm[i] - Trough * RidgeCm[i] * 0.35) / FMath::Max(P.ReliefCm, 1.0) * P.Lineae * Gate; }
+				if (MinWavelengthCm <= BandCm) { H += (Ridge * RidgeCm[i] - Trough * RidgeCm[i] * 0.35) / FMath::Max(P.ReliefCm, 1.0) * P.Lineae * Gate * (1.0 - Tide.Young); }
 				Linea = FMath::Max(Linea, (1.0 - SmoothStep(0.75, 1.0, T)) * Gate);
 			}
 		}
@@ -2091,7 +2095,7 @@ namespace SlonkTerrain
 		// (Where its rock may stand in ledges, they are held by the lakes near too: the level beside a lake's water (ShoreCm) gives out
 		// some tens of metres past it, and past that a ledge lay 20 m under the lake.)
 		if (Out.Rock > 0.2f && P.Strata > 0.2f && !Out.bWater && P.Land.IsValid() && P.Land->HasWater() && !P.bAirless) { Out.LowerCm = (float)P.Land->LakeLowerCm(Dir, HeightCm, Out.LowerCm); }
-		Out.Linea = (float)FMath::Clamp(FMath::Max(Linea * P.Lineae, Sand), 0.0, 1.0);
+		Out.Linea = (float)FMath::Clamp(FMath::Max3(Linea * P.Lineae * (1.0 - Tide.Young), Sand, Tide.Crack), 0.0, 1.0);
 		// Badlands where the soft beds are bared and too dry for anything to hold them, in patches; the refinement
 		// cuts them into gullies. Rain makes them, so a world without air has none.
 		if (BadZone > 0.001 && !P.bAirless && P.bRained)
@@ -2408,8 +2412,9 @@ namespace SlonkTerrain
 		if (P.Craters > 0.f && !P.bRained)
 		{
 			const FImpacts Hit = ImpactsAt(P, Dir, MinWavelengthCm, RefineStartCm, FMath::Min(MariaAt(P, Dir) * 1.25, 1.0));
-			Add += Hit.Cm;
-			S.Crater = (float)FMath::Max((double)S.Crater, Hit.Bright);
+			const double Old = 1.0 - SlonkPlumes::CutAt(P, Dir, TNumericLimits<double>::Max()).Young;
+			Add += Hit.Cm * Old;
+			S.Crater = (float)FMath::Max((double)S.Crater, Hit.Bright * Old);
 		}
 		// Keep the coast where it is: the refinement fades out over the first few metres above the sea, or above a lake or a
 		// river beside it (ShoreCm), so no dry hollow sinks under the water's level at its edge.
