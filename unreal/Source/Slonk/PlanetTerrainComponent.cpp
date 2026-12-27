@@ -3485,8 +3485,9 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 	// signed, in km to a kilometre either way: under its water, as deep as it is; on land beside it (a vertex of the eight
 	// about it in that water), as high as it stands over that water's level, below zero; further off, a kilometre. The
 	// material draws the edge where that crosses zero between the vertices, straight across a triangle however coarse,
-	// where a flag of the water blended between them gave out in steps along the mesh's rows. None (all 0) on a chunk with
-	// none of that water.)
+	// where a flag of the water blended between them gave out in steps along the mesh's rows. To a tenth of a millimetre:
+	// taken as a metre at the least, a gentle beach's points were all a metre up or down, which is that flag again. None
+	// (all 0) on a chunk with none of that water.)
 	auto IsStill = [&](int32 k) { return Smp[k].bWater && !Smp[k].bModelRiver; };
 	bool bStillWater = false;
 	for (int32 j = 0; j <= Steps && !bStillWater; ++j) { for (int32 i = 0; i <= Steps && !bStillWater; ++i) { bStillWater = IsStill((j + Margin) * W + (i + Margin)); } }
@@ -3494,13 +3495,14 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 	{
 		if (!bStillWater) { return 0.f; }
 		const FPlanetTerrainSample& S = Smp[k];
-		if (IsStill(k)) { return (float)FMath::Clamp((S.WaterCm - S.HeightCm) / 1.0e5, 1.0e-3, 1.0); }
+		if (IsStill(k)) { return (float)FMath::Clamp((S.WaterCm - S.HeightCm) / 1.0e5, 1.0e-7, 1.0); }
 		// (Beside two waters at different levels, a lagoon's by the sea, the lower's: the land stands over it by the most, so
 		// neither edge is drawn onto the land.)
 		double Level = 1.0e30;
 		for (int32 dj = -1; dj <= 1; ++dj) { for (int32 di = -1; di <= 1; ++di) { const int32 Kn = k + di + dj * W; if (Kn != k && IsStill(Kn)) { Level = FMath::Min(Level, Smp[Kn].WaterCm); } } }
 		if (Level > 1.0e29) { return -1.f; }
-		return (float)FMath::Clamp((Level - S.HeightCm) / 1.0e5, -1.0, -1.0e-3);
+		// (Dry ground under that level, behind a lip: a metre over it, so the edge stays off it.)
+		return S.HeightCm > Level ? (float)FMath::Clamp((Level - S.HeightCm) / 1.0e5, -1.0, -1.0e-7) : -1.0e-3f;
 	};
 	// (How salt the water beside a point on land is; and in an estuary's or a wide delta channel's own water one more than how salt
 	// that is, so the material tells it from the salt of a narrow arm's banks, which is laid between them and it. The sea's

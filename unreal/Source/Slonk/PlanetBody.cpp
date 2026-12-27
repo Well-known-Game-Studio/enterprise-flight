@@ -4692,8 +4692,7 @@ void APlanetBody::ApplyTerrainMaterialParams()
 	// The ship's stir as last given, to a material made anew; none over a sea with nothing in it to stir.
 	if (!bLivingSea) { ShipStirApplied = 0.f; }
 	Terrain->SetScalarParameter(TEXT("ShipStir"), ShipStirApplied);
-	// And the weather on the ground about the camera (its wetness, the sky its puddles mirror, the rain on its water),
-	// given again on the rain's next look.
+	// And the weather on the ground about the camera (its wetness, the rain on its water), given again on the rain's next look.
 	if (Precip) { Precip->TerrainRemade(); }
 }
 

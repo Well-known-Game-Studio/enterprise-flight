@@ -2642,6 +2642,82 @@ bool FSlonkTerrainStructureLatticeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainWaterEdgeTest, "Slonk.Terrain.WaterEdge", SLONK_TEST_FLAGS)
+bool FSlonkTerrainWaterEdgeTest::RunTest(const FString& Parameters)
+{
+	// The sea's edge as it is drawn (where the depth its mesh's points carry, UV7.y, crosses zero between them) lies where the ground
+	// itself goes under, on a gentle beach too, whose points beside the edge stand a few centimetres up or down. Taken as a metre
+	// at the least, they put it half way between every two points, wet and dry: a saw along every beach, by day, and by night in
+	// the plankton's glow. On an Earth's coasts, in chunks with cells of some ten metres. And the sea's bed falls away from the shore:
+	// never more than three times as deep as the field has it unworn, and hardly deeper than that in its first metre (worn all at
+	// once, it lay tens and hundreds of metres down a step from the beach).
+	const TSharedRef<FLandModel, ESPMode::ThreadSafe> Land = SlonkLand::Build(EarthLike(6371.0), 128);
+	SlonkLand::Erode(*Land, EarthLike(6371.0));
+	FPlanetTerrainParams P = EarthLike(6371.0);
+	P.Land = Land;
+	const int32 Steps = 64, GW = Steps + 1;
+	const int32 D = DepthFor(P, 6.4e4);
+	const double Spacing = 1000.0;
+	auto Over = [&](const FVector& U) { return SlonkTerrain::Sample(P, U.GetSafeNormal(), Spacing).HeightCm; };
+	const FPlanetTerrainParams Unworn = EarthLike(6371.0);
+	FRandomStream R(7);
+	int32 Coasts = 0, Gentle = 0, Halves = 0, Tries = 0, Beds = 0, TooDeep = 0, Astray = 0;
+	double Off = 0.0, OffIfHalf = 0.0;
+	TArray<FVector> Dirs;
+	TArray<FVector3f> Water;
+	while (Coasts < 24 && ++Tries < 4000)
+	{
+		// A coast: a point on land and one in the sea some 60 km off, and between them where the ground goes under.
+		FVector A = R.VRand(), B = (A + R.VRand() * 0.01).GetSafeNormal();
+		if ((Over(A) > 0.0) == (Over(B) > 0.0)) { continue; }
+		if (Over(A) < 0.0) { Swap(A, B); }
+		for (int32 k = 0; k < 24; ++k) { const FVector M = (A + B).GetSafeNormal(); if (Over(M) > 0.0) { A = M; } else { B = M; } }
+		int32 Face; int64 X, Y;
+		if (!UPlanetTerrainComponent::ChunkAt(A, D, Face, X, Y)) { continue; }
+		UPlanetTerrainComponent::BuildChunkWaterForTest(P, Face, D, X, Y, Steps, Dirs, Water);
+		if (Dirs.Num() != GW * GW) { AddError(TEXT("a chunk without its points")); continue; }
+		++Coasts;
+		const FVector Out = (B - FVector::DotProduct(A, B) * A).GetSafeNormal();
+		for (const double M : { 1.0, 5.0, 20.0, 100.0, 500.0, 2000.0 })
+		{
+			const FVector U = (B + Out * (M * 100.0 / P.RadiusCm)).GetSafeNormal();
+			const double Bed = Over(U), Field = SlonkTerrain::Sample(Unworn, U, Spacing).HeightCm;
+			if (Bed >= 0.0 || Field >= 0.0) { continue; }
+			++Beds;
+			TooDeep += Bed < 3.0 * Field - 1.0 || (Field > -100.0 && Bed < 1.4 * Field - 1.0) ? 1 : 0;
+		}
+		for (int32 j = 0; j < GW; ++j)
+		{
+			for (int32 i = 0; i < Steps; ++i)
+			{
+				const int32 K = j * GW + i;
+				const float Da = Water[K].Y, Db = Water[K + 1].Y;
+				// The sea's edge between the two, no river's or lake's by it.
+				if ((Da > 0.f) == (Db > 0.f) || Water[K].Z > 0.f || Water[K + 1].Z > 0.f || Water[Da > 0.f ? K : K + 1].X < 0.5f) { continue; }
+				double Dry = Da > 0.f ? 1.0 : 0.0, Wet = 1.0 - Dry;
+				const double Hd = Over(Da > 0.f ? Dirs[K + 1] : Dirs[K]), Hw = Over(Da > 0.f ? Dirs[K] : Dirs[K + 1]);
+				if (Hd < 0.0 || Hw > 0.0) { ++Astray; continue; }
+				if (Hd - Hw > 100.0) { continue; }
+				for (int32 k = 0; k < 12; ++k) { const double M = 0.5 * (Dry + Wet); if (Over(FMath::Lerp(Dirs[K], Dirs[K + 1], M)) > 0.0) { Dry = M; } else { Wet = M; } }
+				const double Drawn = Da / (Da - Db), Is = 0.5 * (Dry + Wet);
+				++Gentle;
+				Halves += FMath::Abs(Drawn - 0.5) < 0.002 ? 1 : 0;
+				Off += FMath::Abs(Drawn - Is);
+				OffIfHalf += FMath::Abs(0.5 - Is);
+			}
+		}
+	}
+	Off /= FMath::Max(Gentle, 1); OffIfHalf /= FMath::Max(Gentle, 1);
+	AddInfo(FString::Printf(TEXT("%d coasts (depth %d), the edge crossed between two points under a metre apart in height at %d places: drawn half way at %d, off the ground's own by %.3f of a cell (%.3f if always half way); %d where the mesh has land for sea; the bed deeper than it may be at %d of %d places off them"),
+		Coasts, D, Gentle, Halves, Off, OffIfHalf, Astray, TooDeep, Beds));
+	TestTrue(TEXT("gentle beaches to look at"), Coasts >= 12 && Gentle > 300);
+	TestTrue(TEXT("the edge is not half way between the points"), Halves < Gentle / 20);
+	TestTrue(TEXT("it lies where the ground goes under"), Off < 0.05 && Off < OffIfHalf / 4.0);
+	TestTrue(TEXT("the mesh has land and sea where the ground has"), Astray < Gentle / 50);
+	TestTrue(TEXT("the sea's bed falls away from the shore"), Beds > 60 && TooDeep == 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTerrainCoarseSlopeTest, "Slonk.Terrain.CoarseSlope", SLONK_TEST_FLAGS)
 bool FSlonkTerrainCoarseSlopeTest::RunTest(const FString& Parameters)
 {

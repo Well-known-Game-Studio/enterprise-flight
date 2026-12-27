@@ -337,7 +337,7 @@ float crater = Col.r; float wall = Col.b; float strat = ColA * 8.0;
 // coarse. (All 0 on a chunk with none of that water.) Its edge is softened over the half pixel inside it, and none of
 // it lies on the land: past the shore's own triangles the ground goes to a kilometre under nought in one step, and the half
 // pixel of water along that step was a faint line on the land about every lake and sea.
-float wD = UV7.y; float wDpx = max(fwidth(wD), 1e-6);
+float wD = UV7.y; float wDpx = max(fwidth(wD), 1e-9);
 float water = wD > 0.0 ? saturate(0.5 + wD / wDpx) : 0.0;
 // The land model's rivers. Linear between the points, the distance across a river (UV4.x, in its half-widths, signed by
 // the side) is exact along a straight stretch however coarse the mesh, so the river is drawn to the pixel from it, as far
@@ -536,8 +536,10 @@ float3 land = lerp(soil, rockc, rocky);
 // to 30 cm, none past 80: the land's coasts rise so gently that this is a strip some 25 to 300 m wide), as gentle as a
 // beach lies (its slope under 0.012, about 9 degrees; none past 0.04, 16), not a mountain's rock, behind an open coast
 // (UV6.x: how sheltered from the waves the land model has the shore, an estuary's funnel or a delta; 0 on a world without
-// one).
+// one). In a triangle the sea reaches into (Col.g), by how high it stands over the water as the edge is drawn: hN is in shares of
+// the relief on land and of the ocean's depth under the sea, so it passes nothing further inland, and the ground between had no sand.
 float hCm = hN * ReliefCm;
+if (Col.g > 0.0) { hCm = max(hCm, wD * -1.0e5); }
 float beach = (hCm > 0.0 && hCm < 80.0) ? (1.0 - smoothstep(30.0, 80.0, hCm)) * (1.0 - smoothstep(0.012, 0.04, slope)) * (1.0 - smoothstep(0.35, 0.8, rock)) * (1.0 - saturate(UV6.x)) : 0.0;
 // Scrub: dark bushes a few metres across on the gentler, moister ground; a mean tint holds the brightness where
 // the dots have faded with distance. None on a beach. And the salt scrub's whatever the rain, a grey, silvery green,
@@ -960,7 +962,8 @@ if (water > 0.001)
     }
     sea = lerp(sea, float3(0.88, 0.9, 0.92), foam);
     // Plankton (PlanktonGlow): where a bloom drifts on the current (value noise of 26 cells to the noise period, about
-    // 400 m, moving through the sea with Time) the sea glows where it is stirred: in the foam (the swell's breaking
+    // 400 m, its lattice bent by slow waves of whole cycles to the period, or its blooms were boxes with their sides along the
+    // lattice; moving through the sea with Time) the sea glows where it is stirred: in the foam (the swell's breaking
     // crests, broken up by the water's own texture, so the glow never lines up with the swell's regular crests), all
     // along the surf, and in a ship's wake. Given off at night only (Emis, at the end), in PlanktonColor, so
     // left out by day; and the bloom is left out where nothing it shapes shows: where nothing stirs the sea (the open
@@ -974,6 +977,7 @@ if (water > 0.001)
     if (bGlowNight && bloomFade > 0.0 && (stir > 0.0 || dist < 6000000.0))
     {
         float3 pq = (p + Time * float3(23.0, -17.0, 11.0)) / (NoisePeriodCm / 26.0);
+        pq += 0.55 * sin(1.2083049 * pq.yzx + float3(0.0, 2.1, 4.2)) + 0.3 * sin(2.6582707 * pq.zxy + float3(1.3, 3.4, 5.5));
         float3 pfl = floor(pq); float3 pfr = pq - pfl; pfr = pfr * pfr * (3.0 - 2.0 * pfr);
         int3 pc0 = (int3)pfl;
         float bh[8];
@@ -1158,8 +1162,10 @@ AO = lerp(1.0, texOrm.r, nearFade * (1.0 - water) * (1.0 - geoGloss));
 // the 4 m and 2 m noise, gathered where the 16 m noise lies high, and gone as they come down to a pixel. (Drawn by the 16 m
 // noise itself, near black and out to ten kilometres, they were pools thirty metres wide: camouflage, from the air.) None
 // on the sea, on snow or on glass; at 0 the ground is exactly as it was.
-// Standing water mirrors the sky over it (water's Fresnel, Schlick from 0.02; the clear sky's own light in the mirrored
-// direction from the sky view, greyed and dimmed under cloud as WetSky, the sun's share the clouds let through, falls).
+// Standing water mirrors the sky over it (water's Fresnel, Schlick from 0.02; the sky as the sky light captures it, clouds and
+// all, in the mirrored direction. The surface's own reflection has as much of it as the sky light is bright, half near a world:
+// this is the rest. None under an unbroken deck, where the sky light is set brighter, ASlonkGameMode's SkyLightIntensityOvercast:
+// a hazy moon's air dims the sky as it is seen from the ground, the capture has none of that, and its own share is right alone).
 float3 wetSky = float3(0.0, 0.0, 0.0);
 if (Wetness > 0.0)
 {
@@ -1187,9 +1193,9 @@ if (Wetness > 0.0)
         float3 nw = normalize(VNWS);
         float cosV = saturate(dot(vw, nw));
         float fres = 0.02 + 0.98 * pow(1.0 - cosV, 5.0);
-        float3 skyR = MaterialExpressionSkyAtmosphereViewLuminance(Parameters, reflect(-vw, nw));
-        float3 skyG = dot(skyR, float3(0.2126, 0.7152, 0.0722)).xxx * 0.4;
-        wetSky = puddle * fres * lerp(skyG, skyR, saturate(WetSky));
+        // (The sky light's color has the exposure its capture was taken at divided out of it: put back, it is how bright it is set.)
+        float skyHad = max(View.SkyLightColor.r, max(View.SkyLightColor.g, View.SkyLightColor.b)) * View.RealTimeReflectionCapturePreExposure;
+        wetSky = puddle * fres * saturate(1.0 / max(skyHad, 1.0e-3) - 1.0) * (1.0 - smoothstep(0.55, 0.75, skyHad)) * MaterialExpressionSkyLightEnvMapSample(reflect(-vw, nw), Rough);
     }
 }
 
@@ -1320,7 +1326,7 @@ INPUTS = ["Fn", "N", "LP", "UV0", "UV1", "UV2", "UV3", "UV4", "UV5", "UV6", "UV7
           "OceanColor", "ShallowColor", "FreshColor", "StainColor", "CrustColor", "LandColor", "LandColor2", "MountainColor", "IceColor", "NightLightColor",
           "OceanRoughness", "LandRoughness", "NightLightIntensity", "LavaEmissive", "SunDirection",
           "NoisePeriodCm", "ReliefCm", "OceanDepthCm", "TX", "TY", "TZ", "StreetGrid", "SettleWet", "SettleDensity", "WayStyle", "CliffAffinity", "CanopyShade", "CoverGain", "TreeLife", "Clearings", "Beds", "DarkWash", "SeaIce",
-          "PlanktonGlow", "PlanktonColor", "ShoalDensity", "ShipGroundPos", "ShipStir", "GeoKind", "GeoColor", "GeoColor2", "Wetness", "WetReach", "WetSky", "RainRate", "CamVecWS", "VNWS"]
+          "PlanktonGlow", "PlanktonColor", "ShoalDensity", "ShipGroundPos", "ShipStir", "GeoKind", "GeoColor", "GeoColor2", "Wetness", "WetReach", "RainRate", "CamVecWS", "VNWS"]
 
 
 def build():
@@ -1365,7 +1371,7 @@ def build():
             # 0: no geology of its own, and the vertex's mark is the lineae's, as on every world near home.
             "GeoKind": 0.0,
             # 0: dry ground, exactly as it was (rain wets it about the camera: UPlanetPrecipComponent).
-            "Wetness": 0.0, "WetReach": 1.5e6, "WetSky": 1.0, "RainRate": 0.0}
+            "Wetness": 0.0, "WetReach": 1.5e6, "RainRate": 0.0}
     e = g.custom(CODE, INPUTS, "CMOT_Float3", "terrain layers, textures, bump, lights", extra_outputs=(("Nrm", "CMOT_Float3"), ("Rough", "CMOT_Float1"), ("Emis", "CMOT_Float3"), ("AO", "CMOT_Float1")))
     for pin, src in [("Fn", fn), ("N", n), ("LP", vi), ("UV0", uv0), ("UV1", uv1), ("UV2", uv2), ("UV3", uv3), ("UV4", uv4), ("UV5", uv5), ("UV6", uv6), ("UV7", uv7), ("Col", col), ("OX", ox), ("OY", oy), ("OZ", oz), ("Cell", cell), ("ORX", orx), ("ORY", ory), ("ORZ", orz), ("Cam", cam), ("WP", wp), ("TX", tx), ("TY", ty), ("TZ", tz), ("CamVecWS", g.node("CameraVectorWS")), ("VNWS", g.node("VertexNormalWS"))]:
         g.c(src, e, pin)
