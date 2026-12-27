@@ -918,6 +918,14 @@ void APlanetBody::ResolveStyleFromArchetype()
 		ScaleKm *= Extra.FRandRange(0.85f, 1.2f);
 		S.AtmosphereScaleHeightKm = ScaleKm;
 		S.AtmosphereHeightKm = FMath::Min(S.AtmosphereScaleHeightKm * 12.f, RadiusKm * 0.15f);
+		// A giant's plain shell is a tenth of its radius deep, many times its air: its glow falls off as much the faster, to
+		// a rim about as wide as the air's, so little shows when the one takes over from the other. (By eye: from 6 to 8 for
+		// the ice giant, whose shell is some 4 times its air, and 14 for the gas giant, at 20 times; faster than that, the
+		// rim is thinner than a pixel.)
+		if (Type == EPlanetArchetype::GasGiant || Type == EPlanetArchetype::IceGiant)
+		{
+			S.Falloff = FMath::Clamp(1.7f * S.AtmosphereDepth * RadiusKm / FMath::Max(S.AtmosphereHeightKm, 1.f), S.Falloff, 14.f);
+		}
 	}
 	// The volumetric cloud layer per world, km above the surface, and the cloud shell's height with it.
 	{

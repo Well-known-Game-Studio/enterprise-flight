@@ -61,7 +61,7 @@ public:
 	/** Convenience: the floating origin of the current world's game mode, if any. */
 	static UFloatingOriginComponent* FindFloatingOrigin(const UWorld* World);
 
-	/** Park the world's single Sky Atmosphere on the nearest planet with an atmosphere (true Rayleigh/Mie, works from inside). */
+	/** Park the world's single Sky Atmosphere on the planet whose air looks the deepest (true Rayleigh/Mie, works from inside). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slonk|Atmosphere")
 	bool bUseSkyAtmosphere = true;
 
@@ -79,7 +79,8 @@ public:
 
 	/** How deep a world's air looks from DistKm off its centre, radians: AirKm over the distance, and over any other
 	 *  world's (1 more) from within it. (By the distance in radii instead, a giant's hazy moon lost its thick rim to the
-	 *  giant some 6 to 9 of its own radii off, twenty pixels of it at once.) */
+	 *  giant some 6 to 9 of its own radii off, twenty pixels of it at once. By the air's share of the view, its length
+	 *  too, it lost it as soon to a small giant. The giant itself looks much the same with either.) */
 	static double AirWidth(double DistKm, double RadiusKm, double AirKm);
 
 	/** Sky / aerial-perspective brightness multiplier. The sun is only tens of lux in this scene (not 100k), so the physically scaled sky needs a boost to read. */

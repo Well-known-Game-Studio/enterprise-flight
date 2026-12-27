@@ -387,7 +387,8 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 		float ScaleKm, AirKm;
 		It->GetScatteringAirKm(ScaleKm, AirKm);
 		const double DistKm = FVector::Dist(It->GetActorLocation(), ViewLoc) / 1.0e5;
-		const double Width = AirWidth(DistKm, It->RadiusKm, AirKm);
+		// (The world that has it keeps it until another's looks a twentieth deeper, so it does not go back and forth.)
+		const double Width = AirWidth(DistKm, It->RadiusKm, AirKm) * (*It == AtmospherePlanet ? 1.05 : 1.0);
 		const double Radii = DistKm * 1.0e5 / It->GetRadiusCm();
 		if (Radii > SkyAtmosphereRadii && Width < SkyAtmosphereMinWidth) { continue; }
 		if (Width > BestWidth)
@@ -406,6 +407,7 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			AtmospherePlanet->SetCloudShellFade(1.f);
 		}
 		AtmospherePlanet = Best;
+		UE_LOG(LogTemp, Log, TEXT("Sky atmosphere: %s"), Best ? *FString::Printf(TEXT("%s's (%.0f km), from %.1f of its radii off its centre"), *Best->GetDisplayName(), Best->RadiusKm, BestRadii) : TEXT("none"));
 		// (Not in the last world's deck any more: the new one's is read below.)
 		bSunHiddenInDeck = false;
 		// (The last world's weather let go of: it drops its maps far off, and this material would hold them.)

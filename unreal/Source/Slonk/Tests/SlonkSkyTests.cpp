@@ -34,7 +34,8 @@ bool FSlonkSkyStarDomeTest::RunTest(const FString& Parameters)
 // The engine has one atmosphere, and it is the world's whose air looks the deepest from the camera. A giant's hazy moon
 // (the showcase's: 2575 km, 386 km of air, six radii out from a giant of 60000 km with 324) keeps its thick rim on the way
 // in to the giant until it is as thin as the giant's own, and on the way off to the side until it is under half a pixel; a
-// world's own air comes first from within it; and a world alone keeps its rim until it is under half a pixel wide.
+// world's own air comes first from within it; and a world alone keeps its rim until it is under half a pixel wide. (This is
+// AirWidth's order and the limits' values; the pick itself is ASlonkGameMode::UpdateSkyAtmosphere's, which logs it.)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkSkyWhoseAirTest, "Slonk.Sky.WhoseAir", SLONK_TEST_FLAGS)
 bool FSlonkSkyWhoseAirTest::RunTest(const FString& Parameters)
 {
@@ -57,7 +58,7 @@ bool FSlonkSkyWhoseAirTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("on the way in to the giant its air takes over where the moon's looks %.5f rad deep (%.1f pixels of 1920 across 80 degrees)"),
 		In, In * 960.0 / FMath::Tan(FMath::DegreesToRadians(40.0))));
 	TestTrue(TEXT("the moon keeps its rim until it is some two pixels wide on the way in to the giant"), In > 0.0 && In < 0.0021);
-	TestTrue(TEXT("and until it hardly shows on the way off to the side"), Aside < Mode->SkyAtmosphereMinWidth);
+	TestTrue(TEXT("the giant's never looks deeper on the way off to the side, or not until the moon's hardly shows"), Aside < Mode->SkyAtmosphereMinWidth);
 	TestTrue(TEXT("handed over once, not back and forth"), bOnce);
 	TestTrue(TEXT("a thin air one is in comes before any other's"), ASlonkGameMode::AirWidth(3400.0, 3390.0, 100.0) > ASlonkGameMode::AirWidth(MoonR + MoonAir + 1.0, MoonR, MoonAir));
 	TestTrue(TEXT("an Earth's rim is under half a pixel where it is given up"), ASlonkGameMode::AirWidth(Mode->SkyAtmosphereRadii * 6371.0, 6371.0, 102.0) <= 1.01 * Mode->SkyAtmosphereMinWidth);
