@@ -41,6 +41,9 @@ private:
 	/** Lets go of everything drawn. */
 	void DropDrawn();
 	static void LetGo(UDecalComponent* Decal);
+	/** A vent's steam no longer drawn: it thins out and is gone (FadeGoing, each frame). */
+	void LetSteamGo(uint32 Vent);
+	void FadeGoing();
 	void Take(FFound& Found);
 	void PlaceGround(const FVector& ViewLocal, int32 Most);
 	void ChooseSteam(const FVector& ViewLocal, double Zoom);
@@ -60,6 +63,10 @@ private:
 	/** The steam drawn: which vent each box is over, when it last played and since when it is drawn, s of the world's own. */
 	struct FDrawn { FHotVent Vent; FSteam Steam; double Played = -1.0e9; double Since = 0.0; float Jet = 0.f; float Much = 0.f; };
 	TMap<uint32, FDrawn> Drawn;
+	/** The steam let go of, and what each was as it went (Since: when). */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> Going;
+	TArray<FDrawn> GoingAs;
 
 	SlonkHot::FHotSites Sites;
 	TFuture<TSharedPtr<FFound, ESPMode::ThreadSafe>> Finding;

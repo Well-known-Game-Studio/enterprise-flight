@@ -73,8 +73,10 @@ namespace
 			Best = S.HeightCm; At = S; Where = Dk;
 		}
 		if (Best == TNumericLimits<double>::Max() || TiltOver(P, Where, 1.5e4) > 0.16) { return B; }
-		// (No water in it or by it: its bleached ground would be drawn over a river as over anything else.)
+		// (No water in it or by it: its bleached ground would be drawn over a river as over anything else. A river is known of as far off
+		// as a sample and a half and 20 m from its bank, so one sample so coarse finds any within its stain, however narrow.)
 		const double Across = 1.8e4 + 5.2e4 * FMath::Square(Unit(Mix(H, 4u))) * (0.4 + 0.6 * Heat);
+		if (FMath::Abs(SlonkTerrain::SampleStructure(P, Where, (1.25 * Across - 2.0e3) / 1.5).RiverS) < 1.0e4f) { return B; }
 		if (WaterOnRing(P, Where, 1.25 * Across, 28) || WaterOnRing(P, Where, 0.85 * Across, 20) || WaterOnRing(P, Where, 0.45 * Across, 12)) { return B; }
 		B.Dir = Where; B.GroundCm = Best; B.Heat = (float)Heat; B.Seed = H; B.RadiusCm = Across;
 		// Water where the ground is wet and low; steam and acid on the dry and the high.

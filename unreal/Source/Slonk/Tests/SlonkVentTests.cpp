@@ -294,6 +294,69 @@ bool FSlonkVentsSpringsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkVentsWaterTest, "Slonk.Vents.Water", SLONK_TEST_FLAGS)
+bool FSlonkVentsWaterTest::RunTest(const FString& Parameters)
+{
+	// On a land with rivers: no basin's stain, and no spring's apron, over a river, however narrow, or a lake. Looked for every 12 m.
+	FPlanetTerrainParams P = APlanetBody::ParamsForCheck(EPlanetArchetype::Terrestrial, 6371.0, 1);
+	{
+		// (The rivers come of the wear.)
+		const TSharedRef<FLandModel, ESPMode::ThreadSafe> M = SlonkLand::Build(P, 256);
+		SlonkLand::Erode(*M, P);
+		P.Land = M;
+	}
+	const double R = P.RadiusCm;
+	SlonkHot::Forget();
+	TArray<FHotBasin> All;
+	for (int32 i = 0, Fields = 0; i < 20000 && Fields < 24; ++i)
+	{
+		const FVector D = VentFib((i * 7919) % 20000, 20000);
+		if (FLandLiquids::HeatAt(P, D) < 0.5) { continue; }
+		const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(P, D, 4.0e5);
+		if (S.bWater || FMath::Abs(S.RiverS) >= 1.0e4f) { continue; }
+		++Fields;
+		TArray<FHotBasin> Here;
+		SlonkHot::BasinsAround(P, D, 4.0e6, Here);
+		for (const FHotBasin& B : Here) { if (!All.ContainsByPredicate([&B](const FHotBasin& O) { return O.Seed == B.Seed; })) { All.Add(B); } }
+	}
+	TArray<int32> Under, By, Vents, VentsUnder;
+	Under.SetNumZeroed(All.Num()); By.SetNumZeroed(All.Num()); Vents.SetNumZeroed(All.Num()); VentsUnder.SetNumZeroed(All.Num());
+	ParallelFor(All.Num(), [&](int32 b)
+	{
+		auto Wet = [&](const FVector& Mid, double Reach, double Step)
+		{
+			const FVector E = FVector::CrossProduct(FMath::Abs(Mid.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector, Mid).GetSafeNormal(), N = FVector::CrossProduct(Mid, E);
+			for (double Y = -Reach; Y <= Reach; Y += Step)
+			{
+				for (double X = -Reach; X <= Reach; X += Step)
+				{
+					if (X * X + Y * Y > Reach * Reach) { continue; }
+					const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(P, (Mid + (E * X + N * Y) / R).GetSafeNormal(), 1.0e3);
+					if (S.bWater || FMath::Abs(S.RiverS) < 1.f) { return true; }
+				}
+			}
+			return false;
+		};
+		Under[b] = Wet(All[b].Dir, 1.25 * All[b].RadiusCm, 1.2e3) ? 1 : 0;
+		By[b] = FMath::Abs(SlonkTerrain::SampleStructure(P, All[b].Dir, 1.5e5).RiverS) < 1.0e4f ? 1 : 0;
+		TArray<FHotVent> V;
+		SlonkHot::VentsOf(P, All[b], V);
+		Vents[b] = V.Num();
+		for (const FHotVent& X : V)
+		{
+			const double Reach = 2.3 * (X.Kind == EVent::Steam ? 2.6 * X.RadiusCm + 100.0 : X.RadiusCm);
+			VentsUnder[b] += Wet(X.Dir, Reach, FMath::Max(0.1 * Reach, 200.0)) ? 1 : 0;
+		}
+	});
+	int32 SumUnder = 0, SumBy = 0, SumVents = 0, SumVentsUnder = 0;
+	for (int32 b = 0; b < All.Num(); ++b) { SumUnder += Under[b]; SumBy += By[b]; SumVents += Vents[b]; SumVentsUnder += VentsUnder[b]; }
+	AddInfo(FString::Printf(TEXT("%d basins with %d springs, %d of the basins within some two km of a river"), All.Num(), SumVents, SumBy));
+	TestTrue(TEXT("basins, and some by rivers"), All.Num() > 100 && SumBy > 20);
+	TestEqual(TEXT("no basin's stain over water"), SumUnder, 0);
+	TestEqual(TEXT("no spring's apron over it"), SumVentsUnder, 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkVentsPlumesTest, "Slonk.Vents.Plumes", SLONK_TEST_FLAGS)
 bool FSlonkVentsPlumesTest::RunTest(const FString& Parameters)
 {

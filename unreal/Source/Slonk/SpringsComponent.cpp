@@ -87,10 +87,44 @@ void UPlanetSpringsComponent::LetGo(UDecalComponent* Decal)
 	if (Decal) { Decal->SetFadeOut(0.f, SlonkSpringsDetail::ComesIn, false); }
 }
 
+void UPlanetSpringsComponent::LetSteamGo(uint32 Vent)
+{
+	TObjectPtr<UStaticMeshComponent> C;
+	FDrawn D;
+	Steams.RemoveAndCopyValue(Vent, C);
+	Drawn.RemoveAndCopyValue(Vent, D);
+	if (!C) { return; }
+	if (D.Much <= 0.f && D.Jet <= 0.f) { C->DestroyComponent(); return; }
+	D.Since = GetWorld()->GetTimeSeconds();
+	Going.Add(C);
+	GoingAs.Add(D);
+}
+
+void UPlanetSpringsComponent::FadeGoing()
+{
+	if (Going.Num() == 0) { return; }
+	const double Now = GetWorld()->GetTimeSeconds();
+	for (int32 i = Going.Num() - 1; i >= 0; --i)
+	{
+		const float Left = 1.f - (float)FMath::SmoothStep(0.0, (double)SlonkSpringsDetail::ComesIn, Now - GoingAs[i].Since);
+		if (Going[i] && Left > 0.f)
+		{
+			Going[i]->SetCustomPrimitiveDataFloat(3, Left * GoingAs[i].Jet);
+			Going[i]->SetCustomPrimitiveDataFloat(4, Left * GoingAs[i].Much);
+			continue;
+		}
+		if (Going[i]) { Going[i]->DestroyComponent(); }
+		Going.RemoveAtSwap(i);
+		GoingAs.RemoveAtSwap(i);
+	}
+}
+
 void UPlanetSpringsComponent::DropDrawn()
 {
 	for (const TPair<uint32, TObjectPtr<UDecalComponent>>& D : Grounds) { LetGo(D.Value); }
-	for (const TPair<uint32, TObjectPtr<UStaticMeshComponent>>& S : Steams) { if (S.Value) { S.Value->DestroyComponent(); } }
+	TArray<uint32> Vents;
+	Steams.GetKeys(Vents);
+	for (const uint32 V : Vents) { LetSteamGo(V); }
 	Grounds.Reset(); Steams.Reset(); Drawn.Reset();
 	bGroundDone = false;
 	ChosenAt = -1.0e9;
@@ -99,6 +133,7 @@ void UPlanetSpringsComponent::DropDrawn()
 void UPlanetSpringsComponent::Suspend()
 {
 	DropDrawn();
+	FadeGoing();
 	Sites = SlonkHot::FHotSites();
 	FoundFor = FVector(1.0e30, 0.0, 0.0);
 }
@@ -200,10 +235,9 @@ void UPlanetSpringsComponent::ChooseSteam(const FVector& ViewLocal, double Zoom)
 	if (Picks.Num() > MostSteam) { Picks.SetNum(MostSteam); }
 	TSet<uint32> Want;
 	for (const FPick& K : Picks) { Want.Add(K.Vent->Seed); }
-	for (auto It = Steams.CreateIterator(); It; ++It)
-	{
-		if (!Want.Contains(It.Key())) { if (It.Value()) { It.Value()->DestroyComponent(); } Drawn.Remove(It.Key()); It.RemoveCurrent(); }
-	}
+	TArray<uint32> Vents;
+	Steams.GetKeys(Vents);
+	for (const uint32 V : Vents) { if (!Want.Contains(V)) { LetSteamGo(V); } }
 	// The way a box is turned: its x downwind, along the ground there. Those drawn turn as the wind does.
 	auto Turned = [this](const FVector& Up)
 	{
@@ -229,7 +263,8 @@ void UPlanetSpringsComponent::ChooseSteam(const FVector& ViewLocal, double Zoom)
 		C->SetCastShadow(false);
 		C->bAffectDistanceFieldLighting = false;
 		C->bReceivesDecals = false;
-		// (After what is in the sky behind it: the stars, a sun's corona and its lens, up to 3, which would shine through it else.)
+		// (After what is in the sky behind it: the stars, a sun's corona and its lens, up to 3, which would shine through it else. What
+		// glows or flies about near by, thrusters, dust and spray, is at 3 as well, and so drawn by how near it is.)
 		C->SetTranslucentSortPriority(3);
 		C->SetMaterial(0, SteamMID);
 		const double Reach = 2.3 * (K.Steam.MouthCm + 0.23 * K.Steam.TallCm) + 0.9 * K.Steam.TallCm;
@@ -282,6 +317,7 @@ void UPlanetSpringsComponent::UpdateView(const APlayerController* PC, const FVec
 	}
 	if (Sites.Basins.Num() == 0) { if (Grounds.Num() + Steams.Num() > 0) { const FVector Was = FoundFor; Suspend(); FoundFor = Was; } return; }
 	const double Now = GetWorld()->GetTimeSeconds();
+	FadeGoing();
 	// The air near the ground goes with the wind at the clouds, slowed by the ground; the steam rises some 3 m a second in it.
 	if (Now - ChosenAt > 0.5)
 	{
@@ -313,6 +349,7 @@ void UPlanetSpringsComponent::UpdateView(const APlayerController* PC, const FVec
 	{
 		UStaticMeshComponent* C = Steams.FindRef(D.Key);
 		if (!C) { continue; }
+		const double In = FMath::SmoothStep(0.0, (double)ComesIn, Now - D.Value.Since);
 		double Much = D.Value.Steam.Much;
 		if (D.Value.Vent.Kind == EVent::Geyser)
 		{
@@ -320,11 +357,11 @@ void UPlanetSpringsComponent::UpdateView(const APlayerController* PC, const FVec
 			if (Plays > 0.0) { D.Value.Played = Now; }
 			// (It gutters: the column pulses as each surge comes up.)
 			const double Surge = 0.86 + 0.14 * FMath::Sin(Now * 2.7 + D.Value.Vent.Seed % 31u) * FMath::Sin(Now * 1.1);
-			const float Jet = (float)(Plays * Surge * D.Value.Vent.HeightCm);
+			const float Jet = (float)(In * Plays * Surge * D.Value.Vent.HeightCm);
 			if (Jet != D.Value.Jet) { C->SetCustomPrimitiveDataFloat(3, Jet); D.Value.Jet = Jet; }
 			Much += 0.8 * FMath::Exp(-FMath::Max(Now - D.Value.Played, 0.0) / Lingers * 2.0);
 		}
-		Much *= FMath::SmoothStep(0.0, (double)ComesIn, Now - D.Value.Since);
+		Much *= In;
 		if (FMath::Abs(Much - D.Value.Much) > 0.004 || (Much == D.Value.Steam.Much && D.Value.Much != (float)Much)) { C->SetCustomPrimitiveDataFloat(4, (float)Much); D.Value.Much = (float)Much; }
 	}
 }

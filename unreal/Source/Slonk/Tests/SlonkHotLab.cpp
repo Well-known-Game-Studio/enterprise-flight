@@ -2,6 +2,7 @@
 // Under "Lab." (it writes pictures, to Saved/LandLab/hot, and holds nothing): tools/run_tests.sh Lab.Hot. The worlds' land is
 // the one Lab.Liquids keeps.
 #include "CoreMinimal.h"
+#include "Async/ParallelFor.h"
 #include "HAL/FileManager.h"
 #include "ImageUtils.h"
 #include "Misc/AutomationTest.h"
