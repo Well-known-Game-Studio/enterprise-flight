@@ -3358,6 +3358,14 @@ void AStarshipPawn::ProcessDebugCommand()
 		// hold, also <substellar|ring|nightcap>: under the star, the temperate ring's sunlit edge, the far side's ice.
 		// terrain glide <the same> <seconds>: fly there over that long instead (UStarshipMovementComponent::StartGlide).
 		const bool bGlide = ArgStr(1) == TEXT("glide");
+		// (The view back to the craft from a camera left standing on the ground, terrain watch's.)
+		if (GroundWatch.IsSet())
+		{
+			GroundWatch.Reset();
+			APlayerController* WPC = Cast<APlayerController>(GetController());
+			if (!WPC) { WPC = GetWorld()->GetFirstPlayerController(); }
+			if (WPC && WPC->GetPawn()) { WPC->SetViewTarget(WPC->GetPawn()); }
+		}
 		APlanetBody* Planet = Cast<APlanetBody>(Movement->GroundBody.Get());
 		if (!Planet)
 		{
@@ -3587,6 +3595,7 @@ void AStarshipPawn::ProcessDebugCommand()
 		// standing on the ground beside it, the ship out of the way, the sun that many degrees round from behind it (0 behind the
 		// camera, 90 on its beam, 180 ahead); terrain watch off: back to the ship.
 		APlayerController* PC = Cast<APlayerController>(GetController());
+		if (!PC) { PC = GetWorld()->GetFirstPlayerController(); }
 		APlanetBody* Planet = Cast<APlanetBody>(Movement->GroundBody.Get());
 		GroundWatch.Reset();
 		FaunaWatchId = 0;

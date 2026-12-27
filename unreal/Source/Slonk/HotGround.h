@@ -57,7 +57,8 @@ struct FHotVent
 
 namespace SlonkHot
 {
-	/** Fewer springs than this, and a basin's ground is as any other. */
+	/** A basin fewer of whose springs than this found level ground, by the land as it is drawn, is none: SitesAround leaves it out where it
+	 *  is asked for the springs (it cannot tell where it is not). */
 	constexpr int32 LeastVents = 4;
 	/** Whether a world has any: it rains water, over rock, under air. */
 	SLONK_API bool HasSprings(const FPlanetTerrainParams& P);

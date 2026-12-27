@@ -1,5 +1,5 @@
 // Slonk - the hot springs about the camera drawn (HotGround.h says where they are and when each geyser plays): on the ground a
-// decal for each pool, pot and vent and one for each basin's bleached ground (M_HotSpring), and over the vents steam, and a
+// decal for each pool, pot and vent and one for each basin's bleached ground (M_HotSpring, M_HotGround), and over the vents steam, and a
 // geyser's water while it plays (M_Steam), each in a box of its own in the planet's frame. APlanetBody makes one with its terrain
 // and updates it each frame the world is looked at from close by.
 #pragma once
@@ -40,11 +40,14 @@ private:
 	bool EnsureMaterials();
 	/** Lets go of everything drawn. */
 	void DropDrawn();
+	static void LetGo(UDecalComponent* Decal);
 	void Take(FFound& Found);
 	void PlaceGround(const FVector& ViewLocal, int32 Most);
-	void ChooseSteam(const FVector& ViewLocal);
+	void ChooseSteam(const FVector& ViewLocal, double Zoom);
 	UDecalComponent* MakeDecal(const FVector& Dir, double GroundCm, double HalfCm, double DeepCm, const FLinearColor& Me, int32 Order);
 
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> WaterMID;
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> GroundMID;
 	UPROPERTY(Transient)
@@ -54,8 +57,8 @@ private:
 	TMap<uint32, TObjectPtr<UDecalComponent>> Grounds;
 	UPROPERTY(Transient)
 	TMap<uint32, TObjectPtr<UStaticMeshComponent>> Steams;
-	/** The steam drawn: which vent each box is over, and when it last played, s of the world's own. */
-	struct FDrawn { FHotVent Vent; FSteam Steam; double Played = -1.0e9; float Jet = 0.f; float Much = -1.f; };
+	/** The steam drawn: which vent each box is over, when it last played and since when it is drawn, s of the world's own. */
+	struct FDrawn { FHotVent Vent; FSteam Steam; double Played = -1.0e9; double Since = 0.0; float Jet = 0.f; float Much = 0.f; };
 	TMap<uint32, FDrawn> Drawn;
 
 	SlonkHot::FHotSites Sites;

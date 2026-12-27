@@ -69,6 +69,38 @@ bool FSlonkHotLab::RunTest(const FString& Parameters)
 		const double T2 = FPlatformTime::Seconds();
 		UE_LOG(LogTemp, Display, TEXT("LAB hot: %s: %.1f%% of the land hot; within 60 km of the hottest: %d basins (%.0f ms), %d vents (%.0f ms): %d pools, %d geysers, %d steam, %d mud; the greatest %.0f m across, the highest geyser %.0f m"),
 			Wd.Name, 100.0 * Hot / FMath::Max(Land, 1), Basins.Num(), (T1 - T0) * 1000.0, Vents, (T2 - T1) * 1000.0, Kinds[0], Kinds[1], Kinds[2], Kinds[3], Greatest / 50.0, Highest / 100.0);
+		// ---- how many of them have water within the reach of what is drawn on the ground: a basin's stain, a pool's apron ----
+		{
+			const int32 Take = FMath::Min(Basins.Num(), 300);
+			TArray<FIntVector4> Wets; Wets.SetNumZeroed(Take);
+			ParallelFor(Take, [&](int32 b)
+			{
+				const FHotBasin& B = Basins[b];
+				auto IsWet = [&](const FVector& Mid, double Reach, double Step)
+				{
+					const FVector E = FVector::CrossProduct(FMath::Abs(Mid.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector, Mid).GetSafeNormal(), N = FVector::CrossProduct(Mid, E);
+					int32 In = 0, Of = 0;
+					for (double Y = -Reach; Y <= Reach; Y += Step)
+					{
+						for (double X = -Reach; X <= Reach; X += Step)
+						{
+							if (X * X + Y * Y > Reach * Reach) { continue; }
+							const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(P, (Mid + (E * X + N * Y) / P.RadiusCm).GetSafeNormal(), 1.0e3);
+							++Of; In += S.bWater || FMath::Abs(S.RiverS) < 1.f ? 1 : 0;
+						}
+					}
+					return (double)In / FMath::Max(Of, 1);
+				};
+				const double Share = IsWet(B.Dir, 1.3 * B.RadiusCm, FMath::Max(0.05 * B.RadiusCm, 1.0e3));
+				TArray<FHotVent> V;
+				SlonkHot::VentsOf(P, B, V);
+				Wets[b].X = Share > 0.0 ? 1 : 0; Wets[b].Y = Share > 0.05 ? 1 : 0; Wets[b].Z = V.Num();
+				for (const FHotVent& X : V) { const double Across = X.Kind == EVent::Steam ? 2.6 * X.RadiusCm + 100.0 : X.RadiusCm; Wets[b].W += IsWet(X.Dir, 2.3 * Across, 0.46 * Across) > 0.0 ? 1 : 0; }
+			});
+			FIntVector4 Sum(0, 0, 0, 0);
+			for (const FIntVector4& W : Wets) { Sum += W; }
+			UE_LOG(LogTemp, Display, TEXT("LAB hot: %s: of %d basins %d have water within their stain, %d over a twentieth of it; of %d vents %d within their apron"), Wd.Name, Take, Sum.X, Sum.Y, Sum.Z, Sum.W);
+		}
 		if (Best < 0) { continue; }
 		// ---- a picture of a square of ground, hills shaded, with what is on it ----
 		auto Picture = [&](const FVector& Mid, double AcrossCm, bool bVents, const TCHAR* Name)

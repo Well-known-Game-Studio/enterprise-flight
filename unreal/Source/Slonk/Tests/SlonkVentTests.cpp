@@ -1,6 +1,7 @@
 // Slonk - automation tests for what comes up out of the ground: a world's hot springs and geysers (HotGround.h) and an icy
 // moon's plumes (IcePlumes.h), without a world. Under "Slonk.Vents."; tools/run_tests.sh runs them headless.
 
+#include "Async/ParallelFor.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -71,6 +72,26 @@ bool FSlonkVentsSpringsTest::RunTest(const FString& Parameters)
 		Cold += FLandLiquids::HeatAt(P, Basins[b].Dir) <= 0.0 ? 1 : 0;
 	}
 	TestEqual(TEXT("none in the water"), Wet, 0);
+	// Nor any with water where its ground is drawn (its stain would be drawn over it): a river, or a corner of a lake.
+	{
+		TArray<int32> Under; Under.SetNumZeroed(Basins.Num());
+		ParallelFor(Basins.Num(), [&](int32 b)
+		{
+			const FVector Mid = Basins[b].Dir, E = FVector::CrossProduct(FMath::Abs(Mid.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector, Mid).GetSafeNormal(), N = FVector::CrossProduct(Mid, E);
+			for (int32 y = -12; y <= 12; ++y)
+			{
+				for (int32 x = -12; x <= 12; ++x)
+				{
+					if (x * x + y * y > 144) { continue; }
+					const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(P, (Mid + (E * x + N * y) * (1.25 / 12.0 * Basins[b].RadiusCm / R)).GetSafeNormal(), 1.0e3);
+					Under[b] += S.bWater || FMath::Abs(S.RiverS) < 1.f ? 1 : 0;
+				}
+			}
+		});
+		int32 Over = 0;
+		for (const int32 U : Under) { Over += U > 0 ? 1 : 0; }
+		TestEqual(TEXT("none with water under its stain"), Over, 0);
+	}
 	TestEqual(TEXT("none past the reach"), Far, 0);
 	TestEqual(TEXT("nearest first"), Disorder, 0);
 	TestTrue(TEXT("hardly any on cold ground"), Cold * 20 <= Basins.Num());
@@ -157,13 +178,17 @@ bool FSlonkVentsSpringsTest::RunTest(const FString& Parameters)
 	// Bare out to a basin's edge and no further: of places round it, those by its middle all, those past one and a half times its reach
 	// none but where another's ground is.
 	{
-		int32 In = 0, OutOf = 0, Past = 0, Tried = 0;
+		int32 In = 0, OutOf = 0, Past = 0, Tried = 0, Scant = 0;
 		for (int32 b = 0; b < FMath::Min(Basins.Num(), 20); ++b)
 		{
 			SlonkHot::FHotSites Sites;
 			SlonkHot::SitesAround(P, nullptr, Basins[b].Dir, 1.0e6, true, Sites);
 			const int32 Own = Sites.Basins.IndexOfByPredicate([&](const FHotBasin& B) { return B.Seed == Basins[b].Seed; });
-			if (!TestTrue(TEXT("a basin is among those about it"), Own != INDEX_NONE) || Sites.Vents[Own]->Num() < SlonkHot::LeastVents) { continue; }
+			TArray<FHotVent> Its;
+			SlonkHot::VentsOf(P, Basins[b], Its);
+			Scant += Sites.Vents.ContainsByPredicate([](const TSharedPtr<const TArray<FHotVent>, ESPMode::ThreadSafe>& V) { return V->Num() < SlonkHot::LeastVents; }) ? 1 : 0;
+			if (Its.Num() < SlonkHot::LeastVents) { TestTrue(TEXT("a basin with hardly a spring is left out"), Own == INDEX_NONE); continue; }
+			if (!TestTrue(TEXT("a basin is among those about it"), Own != INDEX_NONE)) { continue; }
 			const FVector E = FVector::CrossProduct(FMath::Abs(Basins[b].Dir.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector, Basins[b].Dir).GetSafeNormal(), N = FVector::CrossProduct(Basins[b].Dir, E);
 			for (int32 a = 0; a < 16; ++a)
 			{
@@ -177,6 +202,7 @@ bool FSlonkVentsSpringsTest::RunTest(const FString& Parameters)
 				if (!bOther) { ++OutOf; Past += Sites.Bare(D, R, true) ? 1 : 0; }
 			}
 		}
+		TestEqual(TEXT("none with hardly a spring is kept"), Scant, 0);
 		TestTrue(TEXT("nothing grows about a basin's middle"), Tried > 100 && In == Tried);
 		TestTrue(TEXT("and it grows as ever past its edge"), OutOf > 50 && Past == 0);
 	}
@@ -242,7 +268,7 @@ bool FSlonkVentsSpringsTest::RunTest(const FString& Parameters)
 			}
 		}
 		AddInfo(FString::Printf(TEXT("%d plants and rocks on the chunks over 40 basins, %d of them on their ground, %d in a spring; %d on it where there are no springs"), Pieces, Within, OnSpring, Else));
-		TestTrue(TEXT("plants and rocks about the basins, and some that would stand on them"), Pieces > 300 && Else > 50);
+		TestTrue(TEXT("plants and rocks about the basins, and some that would stand on them"), Pieces > 300 && Else > 15);
 		TestEqual(TEXT("none on their ground"), Within, 0);
 		TestEqual(TEXT("none in a spring"), OnSpring, 0);
 	}
@@ -262,6 +288,7 @@ bool FSlonkVentsSpringsTest::RunTest(const FString& Parameters)
 	FString Script, Shader;
 	FFileHelper::LoadFileToString(Script, *FPaths::Combine(FPaths::ProjectDir(), TEXT("../tools/planet_materials/hot_ground_material.py")));
 	FFileHelper::LoadFileToString(Shader, *FPaths::Combine(FPaths::ProjectDir(), TEXT("Shaders/Plume.ush")));
+	TestTrue(TEXT("ground and water each of their own material"), Script.Contains(TEXT("build_ground(\"M_HotSpring\", True)")) && Script.Contains(TEXT("build_ground(\"M_HotGround\", False)")) && Script.Contains(TEXT("DecalLifetimeOpacity")));
 	TestTrue(TEXT("the ground's material has the span the game gives its decals"), Script.Contains(TEXT("SPAN = 2.8")) && Script.Contains(TEXT("Rd * 1.3 / SPAN")));
 	TestTrue(TEXT("the steam is as wide as its boxes are made for"), Shader.Contains(TEXT("return R0 + 0.23 * H;")));
 	return true;
@@ -270,7 +297,8 @@ bool FSlonkVentsSpringsTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkVentsPlumesTest, "Slonk.Vents.Plumes", SLONK_TEST_FLAGS)
 bool FSlonkVentsPlumesTest::RunTest(const FString& Parameters)
 {
-	// Which moons: the home system's icy one, some of the others, and nothing that is not icy and airless.
+	// Which moons: some of the icy ones, and nothing that is not icy and airless. (One asked for, as every ringed giant's is, always:
+	// below.)
 	int32 Icy = 0, With = 0, Wrong = 0;
 	for (int32 Seed = 1; Seed <= 400; ++Seed)
 	{

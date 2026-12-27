@@ -59,7 +59,8 @@ the treeline under it and stopping there. And the canyons: depth and width by th
 that deep and as wide as they say rim to rim; the plateaus ending in cliffs with islands of the caprock before them;
 and badlands gullied metres deep below the scarps of a dry world, none without air.
 `Slonk.Vents.*` (Tests/SlonkVentTests.cpp) covers what comes up out of the ground: which worlds have hot springs, the same
-basins found whichever place asks, no vent in another, in water or on a slope, a geyser resting longer than it plays; and
+basins found whichever place asks, none with a river or a lake under its stain or with hardly a spring in it, no vent in
+another, in water or on a slope, a geyser resting longer than it plays; and
 which moons have plumes, their cracks cut where the jets stand, and a moon without them as it was.
 `Slonk.Cities.*` (Tests/SlonkCitiesTests.cpp) covers the peoples and their settlements: where the settlements' weights
 come from (the nearest point wherever its cell lies, the terrain material weighing every city and town that matters as

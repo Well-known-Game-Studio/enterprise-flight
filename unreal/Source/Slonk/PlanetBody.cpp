@@ -1768,7 +1768,7 @@ void APlanetBody::UpdatePlumes()
 	if (!Plumes->IsFor(FieldSeedAt(GetSeedLocation()), GetRadiusCm(), Style.Plumes)) { Plumes->SetMoon(MakeTerrainParams(), GetSurfaceGravityCmS2(), GetDisplayName()); }
 	FVector ViewLoc; FRotator ViewRot;
 	PC->GetPlayerViewPoint(ViewLoc, ViewRot);
-	Plumes->UpdateView(ViewLoc, GetStarDirection(), AuroraSunlit);
+	Plumes->UpdateView(ViewLoc, GetStarDirection(), AuroraSunlit, PC->PlayerCameraManager ? PC->PlayerCameraManager->GetFOVAngle() : 90.0);
 }
 
 FPlanetCirculation APlanetBody::GetCirculation() const

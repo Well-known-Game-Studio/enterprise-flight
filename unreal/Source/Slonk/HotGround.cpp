@@ -27,6 +27,29 @@ namespace
 		auto H = [&](const FVector& T) { return SlonkTerrain::SampleStructure(P, (Dir + T * (AcrossCm / P.RadiusCm)).GetSafeNormal(), 2.0e3).HeightCm; };
 		return FMath::Sqrt(FMath::Square(H(E) - H(-E)) + FMath::Square(H(N) - H(-N))) / (2.0 * AcrossCm);
 	}
+	/** Whether water lies on a ring of so many places about one, or a river crosses it between two of them (it is on one side of the
+	 *  channel at one, and on the other at the next). */
+	bool WaterOnRing(const FPlanetTerrainParams& P, const FVector& Dir, double RadiusCm, int32 Num)
+	{
+		FVector E, N;
+		Tangents(Dir, E, N);
+		float FirstS = 1.0e4f, LastS = 1.0e4f;
+		for (int32 K = 0; K <= Num; ++K)
+		{
+			float S = FirstS;
+			if (K < Num)
+			{
+				const double A = UE_DOUBLE_TWO_PI * K / Num;
+				const FPlanetTerrainSample At = SlonkTerrain::SampleStructure(P, (Dir + (E * FMath::Cos(A) + N * FMath::Sin(A)) * (RadiusCm / P.RadiusCm)).GetSafeNormal(), 1.0e3);
+				S = At.RiverS;
+				if (At.bWater || FMath::Abs(S) < 1.f) { return true; }
+				if (K == 0) { FirstS = S; }
+			}
+			if (K > 0 && FMath::Abs(S) < 1.0e4f && FMath::Abs(LastS) < 1.0e4f && (S < 0.f) != (LastS < 0.f)) { return true; }
+			LastS = S;
+		}
+		return false;
+	}
 	/** The basin at a site of the lattice, its number H, or none (its radius 0): chosen by the land without its fine tiles, so the same
 	 *  whether they are made or not, and none are made for the asking. */
 	FHotBasin BasinAt(const FPlanetTerrainParams& P, const FVector& D, uint32 H)
@@ -50,8 +73,10 @@ namespace
 			Best = S.HeightCm; At = S; Where = Dk;
 		}
 		if (Best == TNumericLimits<double>::Max() || TiltOver(P, Where, 1.5e4) > 0.16) { return B; }
-		B.Dir = Where; B.GroundCm = Best; B.Heat = (float)Heat; B.Seed = H;
-		B.RadiusCm = 1.8e4 + 5.2e4 * FMath::Square(Unit(Mix(H, 4u))) * (0.4 + 0.6 * Heat);
+		// (No water in it or by it: its bleached ground would be drawn over a river as over anything else.)
+		const double Across = 1.8e4 + 5.2e4 * FMath::Square(Unit(Mix(H, 4u))) * (0.4 + 0.6 * Heat);
+		if (WaterOnRing(P, Where, 1.25 * Across, 28) || WaterOnRing(P, Where, 0.85 * Across, 20) || WaterOnRing(P, Where, 0.45 * Across, 12)) { return B; }
+		B.Dir = Where; B.GroundCm = Best; B.Heat = (float)Heat; B.Seed = H; B.RadiusCm = Across;
 		// Water where the ground is wet and low; steam and acid on the dry and the high.
 		B.Acid = (float)FMath::Clamp(0.75 - 0.9 * At.Wet + 0.35 * FMath::SmoothStep(5.0e4, 2.5e5, Best) + 0.7 * (Unit(Mix(H, 5u)) - 0.5), 0.0, 1.0);
 		return B;
@@ -66,7 +91,9 @@ namespace
 	uint32 LandHash(const FPlanetTerrainParams& P)
 	{
 		uint32 H = HashCombineFast(GetTypeHash(P.Seed), GetTypeHash(P.RadiusCm));
-		for (const float X : { P.SeaLevel, P.Moisture, P.Mountains, P.ContinentScale, P.Craters }) { H = HashCombineFast(H, GetTypeHash(X)); }
+		for (const float X : { P.SeaLevel, P.Moisture, P.Mountains, P.MountainHeight, P.ContinentScale, P.Craters, P.CraterScale, P.Canyons, P.Strata, P.IceCapStart, P.GeoStrength, P.WarmthN, P.DayN, P.NightN }) { H = HashCombineFast(H, GetTypeHash(X)); }
+		H = HashCombineFast(H, (uint32)P.Climate | (uint32)P.Geology << 8 | (uint32)P.Crust << 16 | (uint32)P.Solvent << 24);
+		H = HashCombineFast(H, GetTypeHash(P.ClimateAxis));
 		H = HashCombineFast(H, GetTypeHash(P.ReliefCm));
 		return HashCombineFast(H, HashCombineFast(PointerHash(P.Land.Get()), PointerHash(P.Detail.Get())));
 	}
@@ -164,6 +191,9 @@ void SlonkHot::VentsOf(const FPlanetTerrainParams& P, const FHotBasin& B, TArray
 		// (Water stands level: a pool a metre and a half out of true across is no pool; a vent opens anywhere but on a cliff.)
 		const double Tilt = Hill.Slope.Size();
 		if (Kind == EVent::Steam ? Tilt > 0.6 : (Tilt > 0.12 || 2.0 * R * Tilt > 150.0)) { continue; }
+		// (Nor by a river, a lake or the sea its apron would reach over; a steam vent's stain is wider than its mouth.)
+		const double Apron = 2.3 * (Kind == EVent::Steam ? 2.6 * R + 100.0 : R);
+		if ((FMath::Abs(S.RiverS) < 1.0e4f || S.ShoreW > 0.f || S.HeightCm < 5.0e3) && WaterOnRing(P, D, Apron, 10)) { continue; }
 		FHotVent& V = Out.AddDefaulted_GetRef();
 		V.Kind = Kind; V.Dir = D; V.GroundCm = S.HeightCm; V.RadiusCm = R; V.Acid = Acid; V.Seed = T.H;
 		V.Heat = (float)FMath::Clamp(0.35 + 0.5 * B.Heat + 0.5 * (Unit(Mix(T.H, 6u)) - 0.4), 0.05, 1.0);
@@ -205,19 +235,27 @@ void SlonkHot::SitesAround(const FPlanetTerrainParams& P, const FCivilization* P
 	}
 	Out.Vents.SetNum(Out.Basins.Num());
 	if (!bVents) { return; }
-	for (int32 b = 0; b < Out.Basins.Num(); ++b)
+	auto VentsKept = [&](const FHotBasin& B) -> TSharedPtr<const TArray<FHotVent>, ESPMode::ThreadSafe>
 	{
-		const uint64 Key = ((uint64)Land << 32) | Out.Basins[b].Seed;
+		const uint64 Key = ((uint64)Land << 32) | B.Seed;
 		{
 			FReadScopeLock Lock(GHotLock);
-			if (const TSharedPtr<const TArray<FHotVent>, ESPMode::ThreadSafe>* Kept = GVents.Find(Key)) { Out.Vents[b] = *Kept; continue; }
+			if (const TSharedPtr<const TArray<FHotVent>, ESPMode::ThreadSafe>* Kept = GVents.Find(Key)) { return *Kept; }
 		}
 		TSharedPtr<TArray<FHotVent>, ESPMode::ThreadSafe> Made = MakeShared<TArray<FHotVent>, ESPMode::ThreadSafe>();
-		VentsOf(P, Out.Basins[b], *Made);
-		Out.Vents[b] = Made;
+		VentsOf(P, B, *Made);
 		FWriteScopeLock Lock(GHotLock);
 		if (GVents.Num() > 4000) { GVents.Reset(); }
 		GVents.Add(Key, Made);
+		return Made;
+	};
+	Out.Vents.Reset();
+	for (int32 b = 0; b < Out.Basins.Num(); )
+	{
+		TSharedPtr<const TArray<FHotVent>, ESPMode::ThreadSafe> Its = VentsKept(Out.Basins[b]);
+		if (Its->Num() < LeastVents) { Out.Basins.RemoveAt(b); continue; }
+		Out.Vents.Add(MoveTemp(Its));
+		++b;
 	}
 }
 
@@ -228,9 +266,7 @@ bool SlonkHot::FHotSites::Bare(const FVector& Up, double RadiusCm, bool bPlant) 
 		const FHotBasin& B = Basins[b];
 		const double D = FVector::Dist(B.Dir, Up) * RadiusCm;
 		if (D > 1.5 * B.RadiusCm + 2.0e4) { continue; }
-		// (A basin none of whose springs found level ground, by the land as it is drawn, is none.)
-		const bool bNone = Vents.IsValidIndex(b) && Vents[b].IsValid() && Vents[b]->Num() < LeastVents;
-		if (bPlant && !bNone && D < 1.25 * B.RadiusCm)
+		if (bPlant && D < 1.25 * B.RadiusCm)
 		{
 			const double Edge = 0.85 + 0.5 * SlonkTerrain::Fbm(Up * (RadiusCm / 6.0e3) + FVector((B.Seed & 255u) * 0.37, 0.0, 0.0), 2, 2.3, 0.5);
 			if (D < Edge * B.RadiusCm) { return true; }

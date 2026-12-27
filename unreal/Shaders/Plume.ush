@@ -71,20 +71,30 @@ float SlonkIceJet(float3 P, float3 C, float3 Ax, float3 Side, float Lean, float 
 	if (Span.y <= Span.x) { return 0.0; }
 	const float Oz = dot(O, Z), Dz = dot(D, Z);
 	const float3 Op = O - Z * Oz, Dp = D - Z * Dz;
-	// Samples by even angles about the ray's nearest to the jet's middle, where most of it is.
+	// Samples two ways: by even angles about the ray's nearest to the jet's middle, where most of it is from the side; and evenly in the
+	// logarithm of its width on the way along it, for a ray that runs up or down it, where it is as thick by its narrow foot as
+	// through all its height above. Each sample counts by how close both ways together would put them there, so none of them stands
+	// for more than its share (one way alone, a few pixels at its foot were tens of times too bright, and others each frame).
 	const float Tc = clamp(-dot(Op, Dp) / max(dot(Dp, Dp), 1.0e-9), Span.x, Span.y);
 	const float Hc = saturate(Oz + Dz * Tc);
 	const float Near = max(length(Op + Dp * Tc), 0.5 * max(SlonkJetWidth(Hc, Wv, Spread), Tc * Pix));
 	const float A0 = atan((Span.x - Tc) / Near), A1 = atan((Span.y - Tc) / Near);
-	const int N = 14;
+	const float Wa = Wv + Spread * saturate(Oz + Dz * Span.x), Wb = Wv + Spread * saturate(Oz + Dz * Span.y), Lw = log(Wb / Wa);
+	const bool bFlat = abs(Lw) < 1.0e-3;
+	const int Na = 9, Nw = 5, N = Na + Nw;
 	const float3 Up = normalize(Z * sqrt(saturate(1.0 - Lean * Lean)) + X * Lean);
 	const float Rr = Rad / Height;
 	const float3 Y = cross(Z, X), S = normalize(Sun);
 	float Sum = 0.0;
 	for (int I = 0; I < N; ++I)
 	{
-		const float A = lerp(A0, A1, (I + Jit) / N), Ca = cos(A);
-		const float T = Tc + Near * tan(A), Dt = Near / max(Ca * Ca, 1.0e-4) * (A1 - A0) / N;
+		float T;
+		if (I < Na) { T = Tc + Near * tan(lerp(A0, A1, (I + Jit) / Na)); }
+		else
+		{
+			const float U = (I - Na + frac(Jit + 0.5)) / Nw;
+			T = bFlat ? lerp(Span.x, Span.y, U) : ((Wa * exp(Lw * U) - Wv) / Spread - Oz) / Dz;
+		}
 		const float H = Oz + Dz * T;
 		if (H <= 0.0 || H >= 1.0) { continue; }
 		const float3 Q = Op + Dp * T;
@@ -92,6 +102,9 @@ float SlonkIceJet(float3 P, float3 C, float3 Ax, float3 Side, float Lean, float 
 		const float W = SlonkJetWidth(H, Wv, Spread), We = max(W, 0.8 * T * Pix);
 		const float R2 = dot(Q, Q) / (We * We);
 		if (R2 > 5.0) { continue; }
+		const float Off = T - Tc, ByAngle = Near / ((Off * Off + Near * Near) * max(A1 - A0, 1.0e-9));
+		const float ByWidth = bFlat ? 1.0 / max(Span.y - Span.x, 1.0e-12) : abs(Dz) * Spread / ((Wv + Spread * H) * abs(Lw));
+		const float Dt = 1.0 / (Na * ByAngle + Nw * ByWidth);
 		// Threads of it, each straight out of the vent, thick and thin as the vent gutters, moving up.
 		const float2 Qw = float2(dot(Q, X), dot(Q, Y)) / W;
 		const float Rise = sqrt(H);
@@ -100,10 +113,10 @@ float SlonkIceJet(float3 P, float3 C, float3 Ax, float3 Side, float Lean, float 
 		// As much of it passes every height, spread wider and slower the higher; but the most of its grains are slow, and fall back
 		// from low down, and only the finest go to the top.
 		const float Up1 = (0.72 * exp(-7.0 * H) + 0.28 * (1.0 - H)) * (1.0 - H) * pow((Wv + 0.02 * Spread) / (W + 0.02 * Spread), 0.5);
-		// The moon's own shadow on it.
+		// The moon's own shadow on it (all of it clear of the ground's own edge, so that it comes on evenly past the moon's middle).
 		const float3 M = Q + Z * H + Up * Rr;
 		const float Ms = dot(M, S);
-		const float Lit = Ms > 0.0 ? 1.0 : smoothstep(0.995 * Rr, 1.004 * Rr, sqrt(max(dot(M, M) - Ms * Ms, 0.0)));
+		const float Lit = Ms > 0.0 ? 1.0 : smoothstep(0.991 * Rr, 0.9999 * Rr, sqrt(max(dot(M, M) - Ms * Ms, 0.0)));
 		Sum += exp(-R2) * (0.25 + Thread) * Up1 * Lit * (W / (We * We)) * Dt;
 	}
 	// Grains of a micron or so throw most of the light on ahead: a jet between the eye and the star is the brightest by far.
@@ -177,29 +190,28 @@ float SlonkWaterAt(float3 Q, float R0, float Jet, float Seed, float Time)
 	return In + Out;
 }
 
-// Where along a ray (from O along D) to look for a column about a line up from the vent, leaning Tilt downwind: its nearest, and so
-// far to either side of that as the column is wide there, Wide in its own half widths; x over y where the ray passes well wide
-// of it, or over or under it.
+// Where along a ray (from O along D) to look for a column about a line up from the vent, leaning Tilt downwind: where the ray is
+// inside the widening cone that holds it, Wide of its own half widths out, between its foot and its top. x over y: nowhere.
 float2 SlonkColumnSpan(float3 O, float3 D, float Tilt, float R0, float Slope, float Top, float Wide)
 {
-	const float3 A = normalize(float3(Tilt, 0.0, 1.0));
-	const float Da = dot(D, A), Oa = dot(O, A), Den = max(1.0 - Da * Da, 1.0e-3);
-	const float Tc = max((Da * Oa - dot(D, O)) / Den, 0.0);
-	const float Hc = clamp(O.z + D.z * Tc, 0.0, Top);
-	const float W = Wide * (R0 + Slope * Hc);
-	// (A ray that passes wide of it misses it; but one climbing nearly along it may pass its narrow foot, and come into it higher up.)
-	const float3 Off = O + D * Tc - A * (Oa + Da * Tc);
-	if (abs(Da) < 0.85 && dot(Off, Off) > 1.8 * W * W) { return float2(1.0, 0.0); }
-	// (The nearer the ray runs along the column, the longer it is in it.)
-	const float Half = W / sqrt(Den) + 0.25 * Top * abs(Da);
-	float2 S = float2(max(Tc - Half, 0.0), Tc + Half);
-	if (abs(D.z) > 1.0e-5)
+	const float Dz = abs(D.z) < 1.0e-5 ? 1.0e-5 : D.z, T0 = -O.z / Dz, T1 = (Top - O.z) / Dz;
+	float2 S = float2(max(min(T0, T1), 0.0), max(T0, T1));
+	// (At each height a circle about the line, so: |xy - Tilt z|^2 = (Wide (R0 + Slope z))^2, along the ray.)
+	const float2 Da = float2(D.x - Tilt * D.z, D.y), Oa = float2(O.x - Tilt * O.z, O.y);
+	const float Dw = Wide * Slope * D.z, Ow = Wide * (R0 + Slope * O.z);
+	float A = dot(Da, Da) - Dw * Dw;
+	const float B = dot(Da, Oa) - Dw * Ow, C = dot(Oa, Oa) - Ow * Ow;
+	if (abs(A) < 1.0e-6) { A = 1.0e-6; }
+	const float Disc = B * B - A * C;
+	if (Disc <= 0.0)
 	{
-		const float T0 = -O.z / D.z, T1 = (Top - O.z) / D.z;
-		S.x = max(S.x, min(T0, T1)); S.y = min(S.y, max(T0, T1));
+		// (A ray steeper than the cone's side that never meets it is inside it all the way; any other passes it by.)
+		return A > 0.0 ? float2(1.0, 0.0) : S;
 	}
-	else if (O.z < 0.0 || O.z > Top) { S.y = -1.0; }
-	return S;
+	const float Sq = sqrt(Disc), Ra = (-B - Sq) / A, Rb = (-B + Sq) / A, Lo = min(Ra, Rb), Hi = max(Ra, Rb);
+	// It crosses the cone and comes out; or, steeper than its side, goes in on the way up and stays in, or on the way down comes out.
+	if (A > 0.0) { return float2(max(S.x, Lo), min(S.y, Hi)); }
+	return D.z > 0.0 ? float2(max(S.x, Hi), S.y) : float2(S.x, min(S.y, Lo));
 }
 
 // Steam and a geyser's water over their vent: what they shine with (rgb) and hide (a). P the pixel on the box and C the camera,
@@ -218,29 +230,8 @@ float4 SlonkSteam(float3 P, float3 C, float3 Ax, float3 Side, float Tall, float 
 	// (Toward sunset the country about it, unseen here, comes to stand between it and the sun.)
 	const float3 Lit = SunE * ((1.0 - Shade) * 0.31830989 * smoothstep(-0.03, 0.14, S.z));
 	const float3 Round = Sky + SunE * (0.31830989 * saturate(S.z + 0.05) * (0.10 + 0.30 * Shade));
-	float4 Steam = float4(0.0, 0.0, 0.0, 0.0), Water = float4(0.0, 0.0, 0.0, 0.0);
-	float2 Ts = Much > 0.0 ? SlonkColumnSpan(O, D, 0.72 * Lean, R0, 0.23 + 0.28 * Lean, Tall, 2.3) : float2(1.0, 0.0);
-	Ts.y = min(Ts.y, Dist);
-	if (Ts.y > Ts.x)
-	{
-		const int N = 20;
-		const float Dt = (Ts.y - Ts.x) / N;
-		float Clear = 1.0;
-		for (int I = 0; I < N; ++I)
-		{
-			const float3 Q = O + D * (Ts.x + (I + Jit) * Dt);
-			const float Th = SlonkSteamAt(Q, R0, Tall, Lean, Seed, Time, true);
-			if (Th <= 0.003) { continue; }
-			const float W = SlonkSteamWidth(Q.z, R0);
-			// What stands between it and the sun: its own body, a little way toward it.
-			const float Before = SlonkSteamAt(Q + S * (0.6 * W), R0, Tall, Lean, Seed, Time, false) * Much * 1.7;
-			const float Step = 1.0 - exp(-Th * Much * 3.4 / W * Dt);
-			Steam.rgb += (Lit * (0.24 + 0.66 * exp(-Before)) * Ahead + Round * (0.8 + 0.2 * saturate(Q.z / Tall))) * (Clear * Step);
-			Clear *= 1.0 - Step;
-			if (Clear < 0.01) { break; }
-		}
-		Steam.a = 1.0 - Clear;
-	}
+	float4 Water = float4(0.0, 0.0, 0.0, 0.0);
+	float At = 1.0e30;
 	float2 Tw = Jet > 1.0 ? SlonkColumnSpan(O, D, 0.0, 0.8 * R0 + 0.12 * Jet, 0.05, Jet, 1.6) : float2(1.0, 0.0);
 	Tw.y = min(Tw.y, Dist);
 	if (Tw.y > Tw.x)
@@ -264,9 +255,50 @@ float4 SlonkSteam(float3 P, float3 C, float3 Ax, float3 Side, float Tall, float 
 			if (Clear < 0.01) { break; }
 		}
 		Water.a = 1.0 - Clear;
+		At = Tc;
 	}
-	// Whichever is the nearer over the other.
-	const bool bWater = Tw.x + Tw.y < Ts.x + Ts.y;
-	const float4 Fr = bWater ? Water : Steam, Bk = bWater ? Steam : Water;
-	return Fr + Bk * (1.0 - Fr.a);
+	float2 Ts = Much > 0.0 ? SlonkColumnSpan(O, D, 0.72 * Lean, R0, 0.23 + 0.28 * Lean, Tall, 2.3) : float2(1.0, 0.0);
+	Ts.y = min(Ts.y, Dist);
+	if (Ts.y <= Ts.x) { return Water; }
+	// The water stands in its steam: a sheet at its own middle, with the steam before it over it and what is behind it under. (Either
+	// one whole over the other, whichever was the nearer, turned over along a line down through the column seen across the wind.)
+	const int N = 20;
+	const float Dt = (Ts.y - Ts.x) / N;
+	float3 Light = float3(0.0, 0.0, 0.0);
+	float Clear = 1.0;
+	bool bPast = Water.a <= 0.0;
+	if (!bPast && At <= Ts.x) { Light = Water.rgb; Clear = 1.0 - Water.a; bPast = true; }
+	for (int I = 0; I < N; ++I)
+	{
+		const float From = Ts.x + I * Dt;
+		const bool bHere = !bPast && At < From + Dt;
+		const float3 Q = O + D * (From + Jit * Dt);
+		const float Th = SlonkSteamAt(Q, R0, Tall, Lean, Seed, Time, true);
+		float3 Glow = float3(0.0, 0.0, 0.0);
+		float Thick = 0.0;
+		if (Th > 0.003)
+		{
+			const float W = SlonkSteamWidth(Q.z, R0);
+			// What stands between it and the sun: its own body, a little way toward it.
+			const float Before = SlonkSteamAt(Q + S * (0.6 * W), R0, Tall, Lean, Seed, Time, false) * Much * 1.7;
+			Glow = Lit * (0.24 + 0.66 * exp(-Before)) * Ahead + Round * (0.8 + 0.2 * saturate(Q.z / Tall));
+			Thick = Th * Much * 3.4 / W * Dt;
+		}
+		const float Part = bHere ? saturate((At - From) / Dt) : 1.0;
+		const float Step = 1.0 - exp(-Thick * Part);
+		Light += Glow * (Clear * Step);
+		Clear *= 1.0 - Step;
+		if (bHere)
+		{
+			Light += Water.rgb * Clear;
+			Clear *= 1.0 - Water.a;
+			const float Rest = 1.0 - exp(-Thick * (1.0 - Part));
+			Light += Glow * (Clear * Rest);
+			Clear *= 1.0 - Rest;
+			bPast = true;
+		}
+		if (Clear < 0.01) { break; }
+	}
+	if (!bPast) { Light += Water.rgb * Clear; Clear *= 1.0 - Water.a; }
+	return float4(Light, 1.0 - Clear);
 }

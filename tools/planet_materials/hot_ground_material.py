@@ -1,4 +1,4 @@
-"""Builds the two materials of a world's hot springs (unreal/Source/Slonk/HotGround.h, UPlanetSpringsComponent):
+"""Builds the three materials of a world's hot springs (unreal/Source/Slonk/HotGround.h, UPlanetSpringsComponent):
 
 M_HotSpring, a deferred decal on the ground about each vent: a pool's water, its colours by how hot it is from its middle out
 (clear blue where it is hottest; and where something lives, the mats that grow in it as it cools: green, yellow, orange,
@@ -8,12 +8,15 @@ of mud, rings going out where it bubbles; and the bleached ground of a whole bas
 acid; A its water's (or its mouth's, or its basin's) half width, m. It reaches SPAN of those out. Life 0..1: whether anything
 lives in it. The mats' colours are MatHot, MatMid, MatCool.
 
+M_HotGround, the same for what is ground and no water (the kinds 2 and 4): it keeps the ground's own way of facing the light,
+where M_HotSpring's water lies level. Both come in and go by the decal's own fade.
+
 M_Steam, steam and a geyser's water over a vent, walked through in a box over it (unreal/Shaders/Plume.ush, SlonkSteam): lit
 by the sun through the air, and the sky. Each box's custom primitive data: 0 its height, cm; 1 how far out it reaches; 2 its
 vent's half width; 3 how high its water stands now; 4 how much steam; 5 a number of its own. Lean (how far the wind carries it)
 and Shade (how much of the sun's light the clouds keep off it) are the material's.
 
-Run with the editor open and no play session:  python3 tools/planet_materials/hot_ground_material.py [HotSpring|Steam]
+Run with the editor open and no play session:  python3 tools/planet_materials/hot_ground_material.py [HotSpring|HotGround|Steam]
 """
 import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ue_mcp"))
@@ -122,9 +125,9 @@ return S.a > 0.0 ? S.rgb / S.a : float3(0.0, 0.0, 0.0);
 DATA = (("Tall", 5000.0), ("Reach", 3000.0), ("R0", 100.0), ("Jet", 0.0), ("Much", 1.0), ("Seed", 0.0))
 
 
-def build_ground():
-    wipe("M_HotSpring")
-    g = G("M_HotSpring", {"MaterialDomain": "MD_DeferredDecal", "BlendMode": "BLEND_Translucent"})
+def build_ground(name, water):
+    wipe(name)
+    g = G(name, {"MaterialDomain": "MD_DeferredDecal", "BlendMode": "BLEND_Translucent"})
     vecs = (("MatHot", (0.56, 0.44, 0.05)), ("MatMid", (0.50, 0.19, 0.03)), ("MatCool", (0.17, 0.075, 0.03)))
     e = g.custom(GROUND.replace("SPAN", str(SPAN)), ["Me", "UV", "Life", "Time"] + [n for n, _ in vecs], "CMOT_Float3", "hot ground",
                  extra_outputs=(("Rough", "CMOT_Float1"), ("Opac", "CMOT_Float1")), includes=["/Slonk/Plume.ush"])
@@ -138,14 +141,16 @@ def build_ground():
         g.c(mask(g, g.vec(n, rgb), r=True, gg=True, b=True), e, n)
     g.out(e, "MP_BaseColor")
     g.out(e, "MP_Roughness", "Rough")
-    g.out(e, "MP_Opacity", "Opac")
-    g.out(g.node("Constant3Vector", {"Constant": {"R": 0, "G": 0, "B": 1, "A": 0}}), "MP_Normal")
+    seen = g.node("Multiply"); g.c(e, seen, "A", "Opac"); g.c(g.node("DecalLifetimeOpacity"), seen, "B")
+    g.out(seen, "MP_Opacity")
+    if water: g.out(g.node("Constant3Vector", {"Constant": {"R": 0, "G": 0, "B": 1, "A": 0}}), "MP_Normal")
     g.finish()
 
 
 def build_steam():
     wipe("M_Steam")
-    g = G("M_Steam", {"ShadingModel": "MSM_Unlit", "BlendMode": "BLEND_Translucent", "TwoSided": True, "bDisableDepthTest": True, "bEnableResponsiveAA": True})
+    g = G("M_Steam", {"ShadingModel": "MSM_Unlit", "BlendMode": "BLEND_Translucent", "TwoSided": True, "bDisableDepthTest": True, "bEnableResponsiveAA": True,
+                      "bComputeFogPerPixel": True, "bApplyCloudFogging": True})
     pins = ["P", "C", "Ax", "Side", "SD", "SunDir", "SunE", "Lean", "Shade", "Floor", "Time"] + [n for n, _ in DATA]
     e = g.custom(STEAM, pins, "CMOT_Float3", "steam", extra_outputs=(("Opac", "CMOT_Float1"),), includes=["/Slonk/Plume.ush"])
     obj = g.node("ObjectPositionWS")
@@ -170,5 +175,6 @@ def build_steam():
 
 if __name__ == "__main__":
     want = sys.argv[1:]
-    if not want or "HotSpring" in want: build_ground()
+    if not want or "HotSpring" in want: build_ground("M_HotSpring", True)
+    if not want or "HotGround" in want: build_ground("M_HotGround", False)
     if not want or "Steam" in want: build_steam()

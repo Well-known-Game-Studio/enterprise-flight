@@ -8,9 +8,9 @@
 #include "IcePlumes.h"
 #include "PlumesComponent.generated.h"
 
-class APlayerController;
 class UMaterialInstanceDynamic;
 class UStaticMeshComponent;
+struct FPlanetTerrainParams;
 
 UCLASS()
 class SLONK_API UPlanetPlumesComponent : public UActorComponent
@@ -24,7 +24,7 @@ public:
 	void SetMoon(const FPlanetTerrainParams& P, double GravityCmS2, const FString& Name);
 	bool IsFor(const FVector& Seed, double RadiusCm, float Plumes) const { return MadeSeed == Seed && MadeRadiusCm == RadiusCm && MadePlumes == Plumes; }
 	/** Each frame the moon is about: SunlitRadiance a sunlit cloud's radiance in the scene. */
-	void UpdateView(const FVector& ViewLocationWorld, const FVector& SunDirectionWorld, float SunlitRadiance);
+	void UpdateView(const FVector& ViewLocationWorld, const FVector& SunDirectionWorld, float SunlitRadiance, double FovDeg);
 	/** Nothing drawn. */
 	void Suspend();
 	/** The jets drawn, the strongest first. */
@@ -34,12 +34,17 @@ public:
 
 private:
 	void Drop();
+	/** Makes the boxes, for the moon there is, if they are not made. */
+	void MakeBoxes();
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStaticMeshComponent>> Boxes;
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> MID;
 	TArray<FIceJet> Jets;
+	/** The moon's land, for the ground's height at the vents. */
+	TSharedPtr<FPlanetTerrainParams> Land;
+	bool bMissing = false;
 	/** What the boxes were made for. */
 	FVector MadeSeed = FVector::ZeroVector;
 	double MadeRadiusCm = 0.0;

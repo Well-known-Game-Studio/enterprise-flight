@@ -31,6 +31,7 @@ void UPlanetPlumesComponent::Drop()
 	for (UStaticMeshComponent* C : Boxes) { if (C) { C->DestroyComponent(); } }
 	Boxes.Reset();
 	Jets.Reset();
+	Land.Reset();
 	bShown = false;
 	MadePlumes = 0.f;
 }
@@ -41,16 +42,25 @@ void UPlanetPlumesComponent::SetMoon(const FPlanetTerrainParams& P, double Gravi
 	Drop();
 	MadePlumes = P.Plumes; MadeSeed = P.Seed; MadeRadiusCm = P.RadiusCm;
 	if (P.Plumes <= 0.f) { return; }
+	Land = MakeShared<FPlanetTerrainParams>(P);
+	SlonkPlumes::JetsOf(P, GravityCmS2, Jets);
+	UE_LOG(LogTemp, Log, TEXT("%s: %s"), *Name, *Describe());
+}
+
+void UPlanetPlumesComponent::MakeBoxes()
+{
+	using namespace SlonkPlumesDetail;
+	if (Boxes.Num() > 0 || !Land.IsValid() || bMissing) { return; }
+	const FPlanetTerrainParams& P = *Land;
 	if (!MID)
 	{
 		UMaterialInterface* Mat = FPackageName::DoesPackageExist(MaterialPackage) ? LoadObject<UMaterialInterface>(nullptr, MaterialPath) : nullptr;
-		if (!Mat) { UE_LOG(LogTemp, Log, TEXT("Plumes: %s not usable, none are drawn."), MaterialPath); return; }
+		if (!Mat) { UE_LOG(LogTemp, Log, TEXT("Plumes: %s not usable, none are drawn."), MaterialPath); bMissing = true; return; }
 		MID = UMaterialInstanceDynamic::Create(Mat, this);
 	}
 	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	USceneComponent* Root = GetOwner() ? GetOwner()->GetRootComponent() : nullptr;
 	if (!Cube || !Root) { return; }
-	SlonkPlumes::JetsOf(P, GravityCmS2, Jets);
 	const FVector RootScale = Root->GetComponentScale().ComponentMax(FVector(UE_SMALL_NUMBER));
 	auto Add = [&](const FVector& Dir, const FVector& Axis, double HeightCm, double Spread, double VentCm, float Strength, uint32 Seed)
 	{
@@ -88,7 +98,6 @@ void UPlanetPlumesComponent::SetMoon(const FPlanetTerrainParams& P, double Gravi
 	// What all of them throw up together, and the cracks between them: a thin veil over the whole of the ground they stand on.
 	const FIceCracks K = SlonkPlumes::CracksOf(P);
 	Add(K.Pole, K.Pole, 1.15 * Top, 0.32, 0.3 * K.LengthCm, 0.1f * P.Plumes, 7u);
-	UE_LOG(LogTemp, Log, TEXT("%s: %s"), *Name, *Describe());
 }
 
 void UPlanetPlumesComponent::Suspend()
@@ -98,15 +107,19 @@ void UPlanetPlumesComponent::Suspend()
 	bShown = false;
 }
 
-void UPlanetPlumesComponent::UpdateView(const FVector& ViewLocationWorld, const FVector& SunDirectionWorld, float SunlitRadiance)
+void UPlanetPlumesComponent::UpdateView(const FVector& ViewLocationWorld, const FVector& SunDirectionWorld, float SunlitRadiance, double FovDeg)
 {
 	const float Gain = CVarPlumes.GetValueOnGameThread();
 	const AActor* Moon = GetOwner();
 	if (!Moon || Gain <= 0.f) { Suspend(); return; }
-	if (Boxes.Num() == 0 || !MID) { return; }
 	const double Dist = FVector::Dist(ViewLocationWorld, Moon->GetActorLocation());
-	const bool bShow = Jets.Num() > 0 && Jets[0].HeightCm > SlonkPlumesDetail::LeastSeen * Dist;
+	// (Seen from further off through a longer lens.)
+	const double Lens = FMath::Clamp(FMath::Tan(FMath::DegreesToRadians(0.5 * FovDeg)), 0.02, 1.0);
+	const bool bShow = Jets.Num() > 0 && Jets[0].HeightCm > SlonkPlumesDetail::LeastSeen * Lens * Dist;
 	if (!bShow) { Suspend(); return; }
+	// (Made the first time they are near enough to be seen.)
+	MakeBoxes();
+	if (Boxes.Num() == 0 || !MID) { return; }
 	if (!bShown)
 	{
 		for (UStaticMeshComponent* C : Boxes) { if (C) { C->SetVisibility(true); } }
