@@ -3051,9 +3051,11 @@ void APlanetBody::UpdateWorldClouds()
 		FMath::Clamp(CVarCloudsMSOcclusion.GetValueOnGameThread(), 0.f, 1.f), FMath::Clamp(CVarCloudsMSEccentricity.GetValueOnGameThread(), 0.f, 1.f), 0.f));
 	L->SetVectorParameterValue(TEXT("CloudsTune"), FLinearColor(FMath::Clamp(CVarCloudsColour.GetValueOnGameThread(), 0.f, 1.f),
 		FMath::Max(CVarCloudsPuffs.GetValueOnGameThread(), 0.f), WorldCloudInside(AltKm), 0.f));
-	// (Towers only where the storms are thunderheads, or charged air: dust and ash are the shell's to draw.)
+	// (Towers only where the storms are thunderheads, or charged air: dust and ash are the shell's to draw. None through a
+	// deck world's deck, whose storms are in it: from orbit they stood out of a Venus's smooth tops as speckled patches.)
 	const bool bTowers = StormKind == EStormKind::Thunder || StormKind == EStormKind::Ion;
-	L->SetVectorParameterValue(TEXT("CloudsShape"), FLinearColor(bTowers ? FMath::Max(CVarCloudsStorms.GetValueOnGameThread(), 0.f) : 0.f,
+	const float Towers = bTowers ? FMath::Max(CVarCloudsStorms.GetValueOnGameThread(), 0.f) * (1.f - FMath::SmoothStep(0.8f, 1.f, Style.CloudDeck)) : 0.f;
+	L->SetVectorParameterValue(TEXT("CloudsShape"), FLinearColor(Towers,
 		bHazyMoon ? 0.f : FMath::Max(CVarCloudsCirrus.GetValueOnGameThread(), 0.f), FMath::Max(CVarCloudsNear.GetValueOnGameThread(), 0.f), 0.f));
 	const FVector CamRel = ViewLoc - Centre;
 	L->SetVectorParameterValue(TEXT("DeckCamera"), FLinearColor((float)CamRel.X, (float)CamRel.Y, (float)CamRel.Z, 0.f));

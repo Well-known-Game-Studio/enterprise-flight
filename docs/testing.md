@@ -660,6 +660,24 @@ then, not some thirty bright discs at once. The shell's storms fade with the han
 (a deck's 1, an Earth's 0.85). Check: `spawnplanet venus 6052 day 48`, `zoom 4`, `jump 2.6 30 dusk`,
 `clock 1200`: no holes, no line on the disc, and at most a flash or two on the night side.
 
+**The view from space.** The ship's star dome is opaque and stands behind everything, and the engine draws its atmosphere
+only on empty sky, so the dome draws the air itself over its stars (M_Stars: flagged as the sky, with the atmosphere's
+view luminance in what it gives out; `tools/ship_materials/stars_material.py`). Without that a world has no rim of air
+from orbit, by day or round its night side: it had none from the rebuilding of the stars' material until it was put into
+the script. Test: `Slonk.Sky.StarDome`.
+Each cloud hides what is under it as far as it is thick (`CloudCover.ush`'s `SlonkCloudHides`): by how far its field
+stands over the edge of cloud, from some 0.2 of it through a sheet's thin edge and 0.35 through a heap's to all of it
+deep in a mass (a mass's inside is some 0.55, its streaks a spread of some 0.25 about that), more on a slant, and a deck
+world's deck whole. It had been one flat white wherever there was cloud. (A deck world's thunderheads stay in its deck,
+their lightning with them: their towers stood out of a Venus's smooth tops as speckled patches.) The shell draws it at any distance; the clouds in
+depth take their columns' optical depth from it as the camera rises from 20 km to 200, so it agrees with the shell where
+that takes over and nothing changes from in the air or under them. The cover itself, what falls from it and the shade it
+gives the ground's life are as they were.
+The renderer draws the clouds in depth at a part of the picture's resolution, and its own way of bringing them up to it
+(`r.VolumetricRenderTarget.UpsamplingMode` 4) leaves them out round anything near the camera once they are some 1500 km
+off: a blocky rim of bare sea about the ship. From 600 km up (to under 500 on the way down) the game uses its smooth way,
+3 (`ASlonkGameMode::ApplyCloudUpsampling`), unless it was set by hand.
+
 **A deck's face.** A deck world's deck shows a face from orbit (`DeckFace.ush`'s `SlonkDeckFace`, shared by the shell
 and the clouds in depth, near the deck's top; its CPU twin `SlonkWeather::DeckFaceAt`, its parameters
 `SlonkWeather::DeckFaceParams`; `slonk.Clouds.DeckFace`, 1): Venus's ultraviolet face (an unknown absorber some 70 km up

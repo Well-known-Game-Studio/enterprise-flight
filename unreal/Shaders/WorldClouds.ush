@@ -657,6 +657,19 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	float dLow = lerp(dCu, dSh, ty) * rimK;
 	// (Its extinction's own: a closed cell's deck thinner and as much denser.)
 	float xLow = lerp(dCu, dSh / scThin, ty) * rimK;
+	// Seen from over them, each column as thick as it hides what is under it (CloudCover.ush's SlonkCloudHides, as the
+	// shell draws it): eased in with the camera's own height, 20 to 200 km, by the optical depth's power, so it comes in
+	// evenly on the way up and nothing changes from in the air or from under them. (Some four optical depths a km through
+	// its height: any cloud a km deep was opaque, its edges with it.)
+	float highW = smoothstep(20.0, 200.0, length(CamP) * 1.0e-5 - Rkm) * (1.0 - DeckL.x);
+	[branch] if (highW > 0.0)
+	{
+		float hides = min(SlonkCloudHides(e, ty, DeckL.x), 0.995);
+		float tauFull = max(4.0e-3 * Density * lerp(hCu, hSh, ty) * (Zt - Zb) * 0.01, 1.0e-3);
+		float thinK = pow(clamp(-log(1.0 - hides) / tauFull, 1.0e-3, 1.0), highW);
+		dLow *= thinK;
+		xLow *= thinK;
+	}
 	// A deck world's deck in layers, in place of the heaps and the deck by DeckL.x: its lower cloud the densest, its middle
 	// and upper thinner, a haze over it (SlonkDeckLayers), by the height over its base in its own depth here; its column
 	// denser in a polar collar (layK); churned by the shell's streaks and the puffs in depth (a Venus's extinction at a

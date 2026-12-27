@@ -180,6 +180,12 @@ float cloudF = 0.0;
     float4 cs = SlonkCoverAt(Map.r, Map.g, Map.b, saturate(Map.a) * WS, d1 * 0.6 + d2 * 0.4, sp, Deck, CoverA, CoverBias,
         CoverShareH, CoverShareS, CoverDetail);
     cloudF = CoverA.z < 0.999 ? pow(cs.x, 1.0 / max(CoverA.z, 0.05)) : cs.x;
+    // (And how much each cloud hides, by how thick it is and how slanted the view: grey at its edges, white in its depth.)
+    float muV = 1.0;
+#if PIXELSHADER
+    muV = abs(dot(Parameters.CameraVector, Parameters.TangentToWorld[2]));
+#endif
+    cloudF *= SlonkCloudHidesAt(SlonkCloudHides((SlonkCoverField(cs, CoverBias.z) - 0.43) / 0.21, Map.b, Deck), muV);
 }
 else
 {

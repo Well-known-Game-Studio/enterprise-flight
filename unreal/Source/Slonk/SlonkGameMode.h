@@ -235,6 +235,12 @@ private:
 	 *  with its length; put back to what it was with Inside 0, and as play ends (the variable is the process's, and
 	 *  outlives the play session in the editor). */
 	void ApplyDeckSightCount(float Inside);
+
+	/** How the renderer brings its clouds, drawn at a part of the picture's resolution, up to it
+	 *  (r.VolumetricRenderTarget.UpsamplingMode): over a world from HeightKm up. Its own way leaves out the clouds round
+	 *  anything near the camera once they are a thousand km and more off, a blocky rim of bare sea about the ship; from
+	 *  high up its smooth one is used, below it its own again (HeightKm 0: its own). Left alone where it was set by hand. */
+	void ApplyCloudUpsampling(double HeightKm);
 	/** Among a giant's decks (Inside, 0..1), r.SkyAtmosphere.AerialPerspectiveLUT.Depth out to the face's horizon (HorizonKm
 	 *  from the camera), so the face past the decks is hazed as the sky over it; as it was elsewhere. */
 	void ApplyGiantHazeDepth(float Inside, double HorizonKm);

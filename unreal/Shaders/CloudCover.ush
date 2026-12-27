@@ -69,3 +69,25 @@ float SlonkCoverField(float4 cs, float Kappa)
 	float e = SlonkInvSmooth(cs.x) + Kappa * max(cs.y - 2.326 * cs.z, 0.0) / 0.21;
 	return 0.43 + 0.21 * e;
 }
+
+// How much of what is under it a cloud hides, seen from space straight down (0..1), by how far its field stands over the
+// edge of cloud (e: 0 there, 1 where the columns are filled, over 1 deep in a mass; SlonkCoverField's), by how sheet-like
+// it is (ty, the map's type) and the style's deck. A cloud sends back light as it is thick, some 0.075 t / (1 + 0.075 t) of
+// it at an optical depth t: a mass's edges and its thin sheets are grey and show the ground through, only its deep middle
+// is white. (Drawn at one brightness wherever there was cloud, a world from orbit was painted in flat white.) Heaps are
+// lumps thicker than a sheet is at its edge; a deck world's deck is whole.
+// The shell and the clouds in depth, seen from high up, both draw this.
+float SlonkCloudHides(float e, float ty, float Deck)
+{
+	float thin = lerp(0.35, 0.18, smoothstep(0.35, 0.75, ty));
+	// (A mass's inside stands about 2.3, a spread of some 1.3 its streaks: from thin sheets to white cores.)
+	float h = lerp(thin, 1.0, smoothstep(0.1, 5.0, e));
+	// (A deck world's from 0.8 to 1, as SlonkCoverAt has it.)
+	return lerp(h, 1.0, smoothstep(0.8, 1.0, Deck));
+}
+
+// The same on a slant (mu the cosine to the vertical): the more cloud the ray goes through, the more it hides.
+float SlonkCloudHidesAt(float Hides, float mu)
+{
+	return 1.0 - pow(max(1.0 - Hides, 0.0), 1.0 / max(mu, 0.15));
+}

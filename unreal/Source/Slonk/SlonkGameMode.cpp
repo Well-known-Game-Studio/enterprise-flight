@@ -432,6 +432,7 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 	if (!AtmospherePlanet)
 	{
 		ApplyDeckSightCount(0.f);
+		ApplyCloudUpsampling(0.0);
 		ApplyGiantHazeDepth(0.f, 0.f);
 		ApplyCloudShadowLF(nullptr);
 		if (SkyAtmosphere && SkyAtmosphere->IsVisible())
@@ -743,7 +744,7 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 		{
 			VolumetricCloud->SetVisibility(bVolumetric);
 		}
-		if (!bVolumetric) { AtmospherePlanet->SetLayerReachKm(1.0e9f); ApplyDeckSightCount(0.f); ApplyGiantHazeDepth(0.f, 0.f); ApplyCloudShadowLF(nullptr); }
+		if (!bVolumetric) { AtmospherePlanet->SetLayerReachKm(1.0e9f); ApplyDeckSightCount(0.f); ApplyCloudUpsampling(0.0); ApplyGiantHazeDepth(0.f, 0.f); ApplyCloudShadowLF(nullptr); }
 		AtmospherePlanet->SetCloudShellFade(Shell);
 		// A giant wearing its face draws its decks inside with a material of its own (M_GiantDecks, its parameters set
 		// by the planet each frame), laid out as the face is, in place of the engine's.
@@ -848,6 +849,7 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			const float SightKm = WorldClouds ? AtmospherePlanet->DeckSightKm(ViewLoc, &DeckInside, &DeckSteps) : 0.f;
 			if (SightKm > 0.f) { WantTrace = FMath::Lerp(WantTrace, FMath::Min(WantTrace, FMath::Max(SightKm, 1.f)), DeckInside); }
 			ApplyDeckSightCount(DeckInside);
+			ApplyCloudUpsampling(AltitudeKm);
 			// Among a giant's decks, the air's haze out to the face's horizon (ApplyGiantHazeDepth).
 			ApplyGiantHazeDepth(Decks ? AtmospherePlanet->GiantDeckInside(AltitudeKm) : 0.f,
 				FMath::Sqrt(FMath::Max(AltitudeKm, 0.0) * (2.0 * AtmospherePlanet->GetRadiusCm() / 100000.0 + FMath::Max(AltitudeKm, 0.0))));
@@ -1040,6 +1042,32 @@ void ASlonkGameMode::ApplyDeckSightCount(float Inside)
 	if (!FMath::IsNearlyEqual(Count->GetFloat(), Want, 0.01f * FMath::Max(Want, 0.05f))) { Count->SetWithCurrentPriority(Want); }
 }
 
+// The way's own value while the view from high up holds it (negative while none does): the process's, as
+// GDeckSightSavedKm's.
+static int32 GCloudUpsamplingSaved = -1;
+
+void ASlonkGameMode::ApplyCloudUpsampling(double HeightKm)
+{
+	static IConsoleVariable* Way = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricRenderTarget.UpsamplingMode"));
+	if (!Way) { return; }
+	// (Set from the console, or anything else that outranks the game's code, it is left as set.)
+	if ((uint32)(Way->GetFlags() & ECVF_SetByMask) > (uint32)ECVF_SetByCode) { GCloudUpsamplingSaved = -1; return; }
+	const bool bHeld = GCloudUpsamplingSaved >= 0;
+	// (From 600 km up, and until under 500, so it does not go back and forth about one height.)
+	const bool bHigh = HeightKm > (bHeld ? 500.0 : 600.0);
+	if (bHigh && !bHeld)
+	{
+		GCloudUpsamplingSaved = FMath::Max(Way->GetInt(), 0);
+		// (3: bilinear, jittered, keeping to the depth closest to the pixel's.)
+		Way->SetWithCurrentPriority(3);
+	}
+	else if (!bHigh && bHeld)
+	{
+		Way->SetWithCurrentPriority(GCloudUpsamplingSaved);
+		GCloudUpsamplingSaved = -1;
+	}
+}
+
 // The depth's own value while a giant's decks hold it (negative while none does): the process's, as the variable is, as
 // GDeckSightSavedKm's.
 static float GHazeDepthSavedKm = -1.f;
@@ -1095,6 +1123,7 @@ void ASlonkGameMode::ApplyCloudShadowLF(UMaterialInterface* LightFunction)
 void ASlonkGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	ApplyDeckSightCount(0.f);
+	ApplyCloudUpsampling(0.0);
 	ApplyGiantHazeDepth(0.f, 0.f);
 	Super::EndPlay(EndPlayReason);
 }
