@@ -305,7 +305,7 @@ With nothing alive on the same land there is no peat, no algae and nothing pink,
 
 ![Jets from the ground, from 60 km up, along the cracks, and from orbit](../media/ice_plumes.jpg)
 
-**What it costs.** On the card, in a frame of 5 to 7 ms: 0.9 ms with steam filling the view, 0.3 ms beside a geyser, 0.6 ms at the foot of a jet and 2.2 ms with all of a moon's jets in view from 60 km.
+**What it costs.** On the card, in a frame of 4 to 7 ms: 1.0 ms with steam filling the view, 0.3 ms beside a geyser, 0.6 ms at the foot of a jet and 2.0 ms with all of a moon's jets in view from 60 km.
 
 **What went wrong on the way**
 - **A line across a pool.** The noise was hashed in fractions, and the graphics card rounds them differently for the cells either side of a corner: now and then one side had 0 and the other 1. It is hashed in whole numbers now.
@@ -317,7 +317,7 @@ With nothing alive on the same land there is no peat, no algae and nothing pink,
 
 **Not done.** Animals and people walk over the pools as if they were ground. Nothing falls as snow about the plumes, and they are not seen through a wormhole's mouth. An icy world with air, or a Titan, has no geysers of its own liquid.
 
-`Slonk.Vents` holds which worlds have springs and plumes, that the same basins are found whichever place asks, that no vent lies in another, in water or on a slope, that a geyser rests longer than it plays, that the cracks are cut where the jets stand, and that a moon without plumes is as it was. `Lab.Hot` draws maps of the springs to `Saved/LandLab/hot`. In the game, `ship terrain goto geyser` (or `spring`, `steam`, `mud`, `plume`) goes to one, `ship terrain watch geyser 45` puts a camera on the ground 45 m from it, and `slonk.Springs.Play 1` has every geyser play at once.
+`Slonk.Vents` holds which worlds have springs and plumes, that the same basins are found whichever place asks, that none has a river or a lake under what is drawn of it, that no vent lies in another or on a slope, that a geyser rests longer than it plays, that the cracks are cut where the jets stand, and that a moon without plumes is as it was. `Lab.Hot` draws maps of the springs to `Saved/LandLab/hot`. In the game, `ship terrain goto geyser` (or `spring`, `steam`, `mud`, `plume`) goes to one, `ship terrain watch geyser 45` puts a camera on the ground 45 m from it, and `slonk.Springs.Play 1` has every geyser play at once.
 
 ## Proposed stages
 
