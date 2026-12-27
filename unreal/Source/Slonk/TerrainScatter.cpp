@@ -168,12 +168,12 @@ namespace SlonkScatter
 			// (Near a settlement the ways it paints are read instead: no far road's search.)
 			bRoads = Towns.Num() == 0 && SlonkCities::RoadMayComeWithin(P, Civ, G.Origin, G.EdgeCm * 0.75 + 5000.0);
 		}
-		/** The settlements within a reach of a place (planet-local cm), the nearest 64. */
+		/** The settlements within a reach of a place (planet-local cm): the cities, then the towns, the nearest first, 128 at the most. */
 		void BuildAround(const FPlanetTerrainParams& P, const FCivilization& People, const FVector& CentreLocalCm, double ReachCm)
 		{
 			Params = P;
 			Civ = People.bInhabited ? People : SlonkCivs::Colonists();
-			SlonkCities::EnumerateTowns(P, Civ, CentreLocalCm, ReachCm + SlonkCities::CityRadiusCm(1.f) + 5000.0, Sites, 64);
+			SlonkCities::EnumerateTowns(P, Civ, CentreLocalCm, ReachCm + SlonkCities::CityRadiusCm(1.f) + 5000.0, Sites, 128);
 			// A cliff town runs its radius along the wall and its profile 300 m across it, either way.
 			for (const FTownSite& T : Sites) { Towns.Add({ T.LocalCm, FMath::Square((T.bCliff ? FMath::Sqrt(FMath::Square(T.RadiusCm) + FMath::Square(30000.0)) : T.RadiusCm) + 2500.0) }); }
 		}
@@ -620,7 +620,7 @@ namespace
 		const int32 Count = FMath::Clamp(Spec.MinCount + (int32)(Many * (double)(Spec.MaxCount - Spec.MinCount + 1)), Spec.MinCount, Spec.MaxCount);
 		const int32 First = Out.Num();
 		// None in a town's ground or across a way, on a world with towns: asked of the towns about the site itself, not
-		// of a chunk's list of them (a chunk twenty kilometres across keeps the nearest 64), so every level agrees.
+		// of a chunk's list of them (a chunk twenty kilometres across may have more than it keeps), so every level agrees.
 		FKeepOut Towns;
 		if (S.bCities) { Towns.BuildAround(P, S.People, Up * P.RadiusCm, (Spec.Apart * (double)Spec.MaxCount + Spec.Foot) * SizeCm + 40000.0); }
 		for (int32 m = 0; m < Count; ++m)
