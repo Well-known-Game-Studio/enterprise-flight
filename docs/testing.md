@@ -293,7 +293,8 @@ flakes held, the camera's speed). `ship weather goto rain|snow|storm [m up] [hea
 land where the most of that kind falls on the day side, under the clouds' base. A thunderstorm's downpour (48,000
 drops) cost 0.4 ms of the GPU at 1600x900 and a snowfall (32,000 flakes) 0.34 ms, each at the same place on and off
 twice (`perf begin`/`perf end`). Under rain the ground about the camera is wetted and dries after it (the terrain
-material's Wetness: darker and glossier within some 15 km, puddled on the flat within some 2 km); `slonk.Weather.WetForce`
+material's Wetness: darker and glossier within some 15 km, puddled on the flat within some 2 km, its puddles mirroring the sky as it stands,
+clouds and all, from the sky light's capture); `slonk.Weather.WetForce`
 (-1: as the rain has it) takes it as that wet (0 dry to 1 soaked) for comparing.
 
 **Fog.** What hangs in the air about the camera (M_PP_Fog, a post-process over the scene built by

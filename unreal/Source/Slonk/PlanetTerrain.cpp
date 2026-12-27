@@ -1570,8 +1570,12 @@ namespace SlonkTerrain
 		{
 			// (Land the field puts above the sea is never worn below it, between the model's cells as at them: a cell's cut is
 			// its whole cell's, and where within it the coast falls is the field's.)
+			// (And the sea's bed off it never below three times the depth the field has there, as deep as the field at the shore itself
+			// and three times that from four metres down, so it falls away from the shore as the land came to it: a low coast's cells
+			// are worn down by tens and hundreds of metres, and by all of that at once the bed lay as deep right at the water's edge, a
+			// cliff under the sea along most coasts, with no shallows over it and no surf.)
 			const double Worn = HeightCm + P.Land->DeltaAt(Dir, MinWavelengthCm);
-			HeightCm = HeightCm >= 0.0 && !P.bAirless ? FMath::Max(Worn, FMath::Min(HeightCm, 50.0)) : Worn;
+			HeightCm = P.bAirless ? Worn : FMath::Max(Worn, HeightCm >= 0.0 ? FMath::Min(HeightCm, 50.0) : HeightCm * (1.0 + 2.0 * SmoothStep(0.0, 400.0, -HeightCm)));
 		}
 		// The bed of a lake the wear let out (FLandModel::BedAt): what its rivers brought it while it stood buries the field's
 		// finer hills under a plain at its level, as far as the bed lies (fading over a cell about its edge), and no gullies

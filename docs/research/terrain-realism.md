@@ -319,6 +319,21 @@ With nothing alive on the same land there is no peat, no algae and nothing pink,
 
 `Slonk.Vents` holds which worlds have springs and plumes, that the same basins are found whichever place asks, that none has a river or a lake under what is drawn of it, that no vent lies in another or on a slope, that a geyser rests longer than it plays, that the cracks are cut where the jets stand, and that a moon without plumes is as it was. `Lab.Hot` draws maps of the springs to `Saved/LandLab/hot`. In the game, `ship terrain goto geyser` (or `spring`, `steam`, `mud`, `plume`) goes to one, `ship terrain watch geyser 45` puts a camera on the ground 45 m from it, and `slonk.Springs.Play 1` has every geyser play at once.
 
+## Beaches, and what puddles mirror (2026-12-27)
+
+Two odd things in the pictures turned out to be four faults.
+
+- **A saw along every beach.** Each point of the mesh by the sea carries how deep the water is there, or how high the ground stands over it, and the edge is drawn where that passes nothing. It was taken as a metre at the least, so on a gentle beach, whose points stand a few centimetres up or down, the edge ran half way between every two of them. It is taken to a tenth of a millimetre now.
+- **A cliff under the sea along most coasts.** The wear of the land was laid on the sea's bed all at once at the shore: where a low coast's cells are worn down by tens or hundreds of metres, the bed lay that deep a step from the beach. There were no shallows to see the sand through, and no surf. Now the bed leaves the shore as the land came to it, and is never more than three times as deep as it would be unworn.
+- **Plankton in boxes.** The blooms were noise on a square lattice some 400 m apart, and looked it. The lattice is bent now, and with the surf back the glow runs along the beach.
+- **Blue puddles under a white sky.** Puddles mirrored a clear sky, dimmed by how much of the sun the clouds let through, so under a bright white sky they were blue. They mirror the sky as it stands now, clouds and all.
+
+![A coast from the air, plankton at night, and puddles under a white sky, before and now](../media/beaches_before_after.jpg)
+
+**What else it moves.** Every world's saved land is made again once, as the sea's bed has changed. A river builds a delta more readily into a shallow sea, so the tests' Earth has more deltas than it had (2,580 for 2,439) and fewer estuaries (617 for 671), each about as large as before; on a grid a quarter as fine, which only tests use, the estuaries fall further (302 for 424). From 25 km up the strip of sand is a pixel or two wide, and still a little uneven from one of the mesh's cells to the next.
+
+`Slonk.Terrain.WaterEdge` holds that the edge is drawn where the ground goes under, on gentle beaches along 24 coasts. With the metre back, it is half way between the points at every one of 894 places. And that the bed falls away from the shore: with the wear laid on all at once again, it lies too deep at 114 of 144 places off those coasts.
+
 ## Proposed stages
 
 1. **Main valleys everywhere** (built). The model lays a valley through every one of its cells (some 10 km), so all tiles share them.
