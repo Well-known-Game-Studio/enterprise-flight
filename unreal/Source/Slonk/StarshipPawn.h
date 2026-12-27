@@ -165,6 +165,10 @@ public:
 	bool bFaunaWatchLow = false;
 	UPROPERTY() TObjectPtr<class ACameraActor> FaunaWatchCamera;
 	void TickFaunaWatch();
+	/** A camera standing on a world's ground (terrain watch): where, and what it looks at, planet-local cm. */
+	struct FGroundWatch { TWeakObjectPtr<class APlanetBody> Planet; FVector FromLocal = FVector::ZeroVector, AtLocal = FVector::ZeroVector; };
+	TOptional<FGroundWatch> GroundWatch;
+	void TickGroundWatch();
 	/** The world whose sea this craft last stirred (APlanetBody::UpdateShipWake), cleared when it flies off it. */
 	TWeakObjectPtr<class APlanetBody> WakeBody;
 	/** Stepped into the car: the deck buttons come up once the rider is clear of the doors' sensor. */

@@ -7,6 +7,7 @@
 
 #include "CoreMinimal.h"
 
+struct FCivilization;
 struct FPlanetTerrainParams;
 
 /** What a vent is. */
@@ -63,9 +64,23 @@ namespace SlonkHot
 	SLONK_API void BasinsAround(const FPlanetTerrainParams& P, const FVector& Dir, double ReachCm, TArray<FHotBasin>& Out);
 	/** A basin's springs, the greatest first, none in another, in water or on ground too steep to hold one. */
 	SLONK_API void VentsOf(const FPlanetTerrainParams& P, const FHotBasin& Basin, TArray<FHotVent>& Out);
+	/** The basins about a place and their springs, kept once worked out (for the land they were worked out for): what the springs
+	 *  are drawn from, and what the trees and the rocks keep off. */
+	struct FHotSites
+	{
+		TArray<FHotBasin> Basins;
+		/** Each basin's (none where they were not asked for). */
+		TArray<TSharedPtr<const TArray<FHotVent>, ESPMode::ThreadSafe>> Vents;
+		/** Whether nothing stands at a place on the sphere (a unit direction): no plant (bPlant) on a basin's hot ground, out to an edge
+		 *  that wanders, nor anything on a spring or its apron. */
+		SLONK_API bool Bare(const FVector& Up, double RadiusCm, bool bPlant) const;
+	};
+	/** (People: whoever lives on the world, who have built over any that lay under a town of theirs: those are left out. Null, or nobody:
+	 *  none are.) */
+	SLONK_API void SitesAround(const FPlanetTerrainParams& P, const FCivilization* People, const FVector& Dir, double ReachCm, bool bVents, FHotSites& Out);
 	/** The basin nearest a place (a unit direction) with a vent of a kind, within 2,500 km, and its greatest of that kind (a geyser:
 	 *  its highest). False where there is none. */
-	SLONK_API bool Nearest(const FPlanetTerrainParams& P, const FVector& From, EVent Kind, FHotBasin& OutBasin, FHotVent& OutVent);
+	SLONK_API bool Nearest(const FPlanetTerrainParams& P, const FCivilization* People, const FVector& From, EVent Kind, FHotBasin& OutBasin, FHotVent& OutVent);
 	/** How hard a geyser plays at a time (the world's clock, s), 0 not at all to 1: up in a few seconds, then failing. */
 	SLONK_API double PlaysAt(const FHotVent& Vent, double TimeS);
 	SLONK_API const TCHAR* KindName(EVent Kind);

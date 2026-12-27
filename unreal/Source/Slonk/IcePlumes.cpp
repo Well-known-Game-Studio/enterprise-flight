@@ -46,7 +46,7 @@ SlonkPlumes::FCut SlonkPlumes::CutAt(const FPlanetTerrainParams& P, const FVecto
 	if (Cz <= C.CosReach) { return Out; }
 	const double X = FVector::DotProduct(Dir, C.Along) / Cz * P.RadiusCm, Y = FVector::DotProduct(Dir, C.Across) / Cz * P.RadiusCm;
 	const double Far = FMath::Sqrt(FMath::Square(X / (0.62 * C.LengthCm)) + FMath::Square(Y / (0.58 * C.LengthCm)));
-	Out.Young = 1.0 - Ease(0.75, 1.15, Far + 0.18 * SlonkTerrain::Fbm(Dir * (P.RadiusCm / (0.25 * C.LengthCm)) + P.Seed * 2.9, 3, 2.0, 0.5));
+	Out.Young = 1.0 - Ease(0.9, 1.25, Far + 0.18 * SlonkTerrain::Fbm(Dir * (P.RadiusCm / (0.25 * C.LengthCm)) + P.Seed * 2.9, 3, 2.0, 0.5));
 	if (Out.Young <= 0.0) { return Out; }
 	for (int32 k = 0; k < FIceCracks::Num; ++k)
 	{

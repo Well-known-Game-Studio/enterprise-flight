@@ -6,6 +6,7 @@
 #include "PlanetFaunaComponent.h"
 #include "PlumesComponent.h"
 #include "PrecipComponent.h"
+#include "SpringsComponent.h"
 #include "FogComponent.h"
 #include "LightningComponent.h"
 #include "FaunaProfile.h"
@@ -3764,6 +3765,7 @@ void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
 					H->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 					H->SetGenerateOverlapEvents(false);
 					H->CastShadow = true;
+					H->bReceivesDecals = false;
 					H->bAffectDistanceFieldLighting = false;
 					H->SetCullDistances(0, (int32)(CityReachKm * 100000.f));
 					H->NumCustomDataFloats = 4;		// the building's size in metres, for the window grid, and its kind
@@ -4558,6 +4560,11 @@ void APlanetBody::EnsureTerrain()
 		Lightning = NewObject<UPlanetLightningComponent>(this, TEXT("Lightning"));
 		Lightning->RegisterComponent();
 	}
+	if (!Springs)
+	{
+		Springs = NewObject<UPlanetSpringsComponent>(this, TEXT("Springs"));
+		Springs->RegisterComponent();
+	}
 	// A world near the player whose worn land is kept on the disk has it read now, before its first chunks are built, so
 	// they are built worn: nothing to swap a moment later, and nothing held while the view stands on its ground.
 	if (!bTerrainActive) { ReadLandFromDisk(); }
@@ -4952,6 +4959,8 @@ void APlanetBody::TickView(float DeltaTime)
 			if (Precip) { Precip->UpdateView(PC, ViewLoc); }
 			// Lightning close by in the storm over it (after the rain, whose sky it reads; before the fog, which draws its glow).
 			if (Lightning) { Lightning->UpdateView(PC, ViewLoc); }
+			// The hot springs about it.
+			if (Springs) { Springs->UpdateView(PC, ViewLoc); }
 			// What hangs in the air about it (after the rain, whose sky it reads).
 			if (Fog) { Fog->UpdateView(PC, ViewLoc); }
 			// The seas' plankton and shoals as slonk.Fauna.Enable has it now.
@@ -4965,6 +4974,7 @@ void APlanetBody::TickView(float DeltaTime)
 			if (Fauna) { Fauna->Suspend(); }
 			if (Precip && !IsGiant()) { Precip->Suspend(); }
 			if (Fog) { Fog->Suspend(); }
+			if (Springs) { Springs->Suspend(); }
 			if (Lightning && !IsGiant()) { Lightning->Suspend(); }
 		}
 	}
@@ -4976,6 +4986,7 @@ void APlanetBody::TickView(float DeltaTime)
 		if (Fauna) { Fauna->Suspend(); }
 		if (Precip && !IsGiant()) { Precip->Suspend(); }
 		if (Fog) { Fog->Suspend(); }
+		if (Springs) { Springs->Suspend(); }
 		if (Lightning && !IsGiant()) { Lightning->Suspend(); }
 	}
 	// A world not being updated keeps no animals: nothing would move them, or write them as it turns. Nor rain.
@@ -4984,6 +4995,7 @@ void APlanetBody::TickView(float DeltaTime)
 		if (Fauna) { Fauna->Suspend(); }
 		if (Precip && !IsGiant()) { Precip->Suspend(); }
 		if (Fog) { Fog->Suspend(); }
+		if (Springs) { Springs->Suspend(); }
 		if (Lightning && !IsGiant()) { Lightning->Suspend(); }
 	}
 	// A giant's decks round the camera, while the layer is drawn over it, and what falls among them (made for a giant

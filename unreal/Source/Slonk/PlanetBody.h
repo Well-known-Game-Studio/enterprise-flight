@@ -25,6 +25,7 @@ class UPlanetPrecipComponent;
 class UPlanetFogComponent;
 class UPlanetLightningComponent;
 class UPlanetPlumesComponent;
+class UPlanetSpringsComponent;
 namespace SlonkPrecip { struct FSkyOver; }
 namespace SlonkFog { struct FDeckAir; }
 
@@ -287,6 +288,10 @@ public:
 	/** Lightning close by in a storm over the camera (LightningComponent.h): made with the terrain. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UPlanetLightningComponent> Lightning;
+
+	/** The hot springs about the camera (SpringsComponent.h): made with the terrain. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UPlanetSpringsComponent> Springs;
 
 	/** An icy moon's plumes (PlumesComponent.h): made with its look, on a moon that has any. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
@@ -568,6 +573,9 @@ public:
 	/** How much grows on the ground, 0..1 (TerrainScatter.h): grass, bushes and forest on an Earth-like or ocean
 	 *  world, a little scrub on a desert, nothing on the dead ones. */
 	float GroundLife() const;
+	/** The radiance of a cloud in full sun here, as the scene's light has it: what glows by itself is measured against (the auroras, the
+	 *  plumes, the steam by night). */
+	float GetSunlitRadiance() const { return AuroraSunlit; }
 	/** The same for a world of a kind, with air or without: nothing grows without it. */
 	static float GroundLifeOf(EPlanetArchetype Kind, bool bAtmosphere);
 	/** The night-side lights set from outside (a colony founded, a world struck): the style is kept from here on. A

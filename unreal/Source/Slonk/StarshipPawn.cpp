@@ -10,6 +10,7 @@
 #include "PrecipComponent.h"
 #include "FogComponent.h"
 #include "LightningComponent.h"
+#include "SpringsComponent.h"
 #include "Camera/CameraActor.h"
 #include "PlanetTerrainComponent.h"
 #include "HotGround.h"
@@ -445,6 +446,36 @@ FVector AStarshipPawn::ProbeHull(const FVector& Dir, const FBox& Region, const F
 		}
 	}
 	return BestP + Dir * (GetShipLengthCm() * 0.001f);
+}
+
+namespace SlonkVentCommands
+{
+	/** What terrain goto and watch call a vent: a jet of an icy moon's plumes ("plume"), or the nearest basin's highest geyser or
+	 *  greatest pool ("spring"), steam vent or mud pot. Where it is (a unit direction, planet-local; none found, zero), what it is in
+	 *  words; how far off to stand from it, cm. */
+	double Find(const APlanetBody& Planet, const FString& Name, const FVector& From, FVector& OutAt, FString& OutWhat)
+	{
+		OutAt = FVector::ZeroVector;
+		if (!Planet.Terrain) { return 0.0; }
+		const FPlanetTerrainParams& TP = Planet.Terrain->GetParams();
+		if (Name == TEXT("plume"))
+		{
+			TArray<FIceJet> Jets;
+			SlonkPlumes::JetsOf(TP, Planet.GetSurfaceGravityCmS2(), Jets);
+			if (Jets.Num() == 0) { return 0.0; }
+			OutAt = Jets[0].Dir;
+			OutWhat = FString::Printf(TEXT("a jet %.0f km high"), Jets[0].HeightCm / 1.0e5);
+			return 1.5e6;
+		}
+		const EVent Kind = Name == TEXT("geyser") ? EVent::Geyser : Name == TEXT("steam") ? EVent::Steam : Name == TEXT("mud") ? EVent::Mud : EVent::Pool;
+		FHotBasin Basin; FHotVent Vent;
+		const FCivilization People = Planet.GetPeople();
+		if (!SlonkHot::Nearest(TP, Planet.HasCities() ? &People : nullptr, From, Kind, Basin, Vent)) { return 0.0; }
+		OutAt = Vent.Dir;
+		OutWhat = FString::Printf(TEXT("a %s %.0f m across%s, one of a basin %.0f m across"), SlonkHot::KindName(Vent.Kind), Vent.RadiusCm / 50.0,
+			Vent.Kind == EVent::Geyser ? *FString::Printf(TEXT(", %.0f m high, every %.0f s for %.0f s"), Vent.HeightCm / 100.0, Vent.PeriodS, Vent.EruptS) : TEXT(""), Basin.RadiusCm / 50.0);
+		return FMath::Max(1.2e4, 3.0 * Vent.RadiusCm);
+	}
 }
 
 namespace
@@ -897,6 +928,7 @@ void AStarshipPawn::BeginPlay()
 		UE_LOG(LogTemp, Warning, TEXT("Starship: warp post-process material %s not found; warp visuals limited to streaks."), *WarpPostProcessMaterial.ToString());
 	}
 	SetupBayDoors();
+	SlonkMaterials::KeepDecalsOff(*this);
 }
 
 FVector AStarshipPawn::GetUniversePosition() const
@@ -1551,6 +1583,7 @@ void AStarshipPawn::Tick(float DeltaTime)
 	FSlonkScopeTimer SlonkTimer_(TEXT("Tick StarshipPawn"));
 	Super::Tick(DeltaTime);
 	if (FaunaWatchId) { TickFaunaWatch(); }
+	if (GroundWatch.IsSet()) { TickGroundWatch(); }
 	// The wake under the player's craft, given to the world below once the craft has moved this frame (the worlds tick
 	// before it, so theirs would trail it): the craft flown, or the one the crew stepped out of, still hovering.
 	{
@@ -2137,6 +2170,7 @@ void AStarshipPawn::ProcessDebugCommand()
 			FString S = Planet->Precip ? Planet->Precip->Describe() : FString(TEXT("nothing falls on this world"));
 			if (Planet->Fog) { S += TEXT("\n") + Planet->Fog->Describe(); }
 			if (Planet->Lightning) { S += TEXT("\n") + Planet->Lightning->Describe(); }
+			if (Planet->Springs && Planet->Springs->NumBasins() > 0) { S += TEXT("\n") + Planet->Springs->Describe(); }
 			UE_LOG(LogTemp, Log, TEXT("Weather here on %s: %s"), *Planet->GetDisplayName(), *S.Replace(TEXT("\n"), TEXT("; ")));
 			ScreenMessage(S, FColor::Cyan);
 		}
@@ -3395,30 +3429,12 @@ void AStarshipPawn::ProcessDebugCommand()
 			}
 			else if (bVent)
 			{
-				// A jet of an icy moon's plumes ("plume"), or the nearest basin's highest geyser or greatest pool, mud pot or vent: so far off
-				// it ("off <m>"), nose to it, the sun on the beam, behind ("away") or ahead ("sun").
+				// A jet of an icy moon's plumes, or a hot spring (FindVentNamed): so far off it ("off <m>"), nose to it, the sun on the beam,
+				// behind ("away") or ahead ("sun").
 				const FPlanetTerrainParams& TP = Planet->Terrain->GetParams();
 				FVector At = FVector::ZeroVector;
 				FString What;
-				double OffCm = 1.2e4;
-				if (ArgStr(2) == TEXT("plume"))
-				{
-					TArray<FIceJet> Jets;
-					SlonkPlumes::JetsOf(TP, Planet->GetSurfaceGravityCmS2(), Jets);
-					if (Jets.Num() > 0) { At = Jets[0].Dir; OffCm = 1.5e6; What = FString::Printf(TEXT("a jet %.0f km high"), Jets[0].HeightCm / 1.0e5); }
-				}
-				else
-				{
-					const EVent VentKind = ArgStr(2) == TEXT("geyser") ? EVent::Geyser : ArgStr(2) == TEXT("steam") ? EVent::Steam : ArgStr(2) == TEXT("mud") ? EVent::Mud : EVent::Pool;
-					FHotBasin Basin; FHotVent Vent;
-					if (SlonkHot::Nearest(TP, bNight ? -SunLocal : ShipLocal, VentKind, Basin, Vent))
-					{
-						At = Vent.Dir;
-						OffCm = FMath::Max(OffCm, 3.0 * Vent.RadiusCm);
-						What = FString::Printf(TEXT("a %s %.0f m across%s, one of a basin %.0f m across"), SlonkHot::KindName(Vent.Kind), Vent.RadiusCm / 50.0,
-							Vent.Kind == EVent::Geyser ? *FString::Printf(TEXT(", %.0f m high, every %.0f s for %.0f s"), Vent.HeightCm / 100.0, Vent.PeriodS, Vent.EruptS) : TEXT(""), Basin.RadiusCm / 50.0);
-					}
-				}
+				double OffCm = SlonkVentCommands::Find(*Planet, ArgStr(2), bNight ? -SunLocal : ShipLocal, At, What);
 				bFound = !At.IsNearlyZero();
 				if (bFound)
 				{
@@ -3564,6 +3580,53 @@ void AStarshipPawn::ProcessDebugCommand()
 			UE_LOG(LogTemp, Log, TEXT("Terrain %s %s on %s: ground %.1f m, %.0f m above it (nose.sun %.2f, up.sun %.2f) at dir:%.6f,%.6f,%.6f"), bGlide ? TEXT("glide") : TEXT("goto"), *ArgStr(2), *Planet->GetDisplayName(), H / 100.0, Arg(3, 1000.f), FVector::DotProduct(Fwd, Sun), FVector::DotProduct(Up, Sun), Dir.X, Dir.Y, Dir.Z);
 		}
 		else { UE_LOG(LogTemp, Log, TEXT("Terrain goto: no %s found"), *ArgStr(2)); }
+	}
+	else if (Op == TEXT("terrain") && Movement && ArgStr(1) == TEXT("watch"))
+	{
+		// terrain watch <plume|geyser|spring|steam|mud|dir:x,y,z> [m off] [m up] [degrees round] [m high to look at]: a camera of its own
+		// standing on the ground beside it, the ship out of the way, the sun that many degrees round from behind it (0 behind the
+		// camera, 90 on its beam, 180 ahead); terrain watch off: back to the ship.
+		APlayerController* PC = Cast<APlayerController>(GetController());
+		APlanetBody* Planet = Cast<APlanetBody>(Movement->GroundBody.Get());
+		GroundWatch.Reset();
+		if (ArgStr(2) != TEXT("off") && Planet && Planet->Terrain)
+		{
+			const FPlanetTerrainParams& TP = Planet->Terrain->GetParams();
+			const FTransform& TT = Planet->Terrain->GetComponentTransform();
+			const FVector Sun = TT.InverseTransformVectorNoScale(Planet->GetStarDirection()), Here = TT.InverseTransformPosition(GetActorLocation()).GetSafeNormal();
+			FVector At = FVector::ZeroVector;
+			FString What = ArgStr(2);
+			double OffCm = 2.0e3;
+			if (ArgStr(2).StartsWith(TEXT("dir:")))
+			{
+				TArray<FString> Parts;
+				ArgStr(2).RightChop(4).ParseIntoArray(Parts, TEXT(","));
+				if (Parts.Num() == 3) { At = FVector(FCString::Atod(*Parts[0]), FCString::Atod(*Parts[1]), FCString::Atod(*Parts[2])).GetSafeNormal(); }
+			}
+			else { OffCm = SlonkVentCommands::Find(*Planet, ArgStr(2), Here, At, What); }
+			if (!At.IsNearlyZero())
+			{
+				OffCm = Args.IsValidIndex(3) ? Arg(3, 20.f) * 100.0 : OffCm;
+				FVector Flat = (Sun - At * FVector::DotProduct(Sun, At)).GetSafeNormal();
+				if (Flat.IsNearlyZero()) { Flat = FVector::CrossProduct(At, FMath::Abs(At.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector).GetSafeNormal(); }
+				const FVector Way = Flat.RotateAngleAxis(Arg(5, 60.f), At);
+				const FVector From = (At * TP.RadiusCm + Way * OffCm).GetSafeNormal();
+				SlonkLand::FWaitForDetailTiles Wait;
+				auto Over = [&TP](const FVector& D) { return TP.RadiusCm + SlonkTerrain::OverSeaCm(TP, SlonkTerrain::Sample(TP, D, 50.0).HeightCm); };
+				FGroundWatch W;
+				W.Planet = Planet;
+				W.FromLocal = From * (Over(From) + Arg(4, 1.8f) * 100.0);
+				W.AtLocal = At * (Over(At) + Arg(6, 3.f) * 100.0);
+				GroundWatch = W;
+				if (!FaunaWatchCamera) { FaunaWatchCamera = GetWorld()->SpawnActor<ACameraActor>(); }
+				FaunaWatchId = 0;
+				TickGroundWatch();
+				if (PC && FaunaWatchCamera) { PC->SetViewTarget(FaunaWatchCamera); }
+				UE_LOG(LogTemp, Log, TEXT("Terrain watch: %s, from %.0f m off, at dir:%.7f,%.7f,%.7f"), *What, OffCm / 100.0, At.X, At.Y, At.Z);
+			}
+			else { UE_LOG(LogTemp, Log, TEXT("Terrain watch: no %s found"), *ArgStr(2)); }
+		}
+		if (!GroundWatch.IsSet() && PC && PC->GetPawn()) { PC->SetViewTarget(PC->GetPawn()); }
 	}
 	else if (Op == TEXT("terrain") && Movement && ArgStr(1) == TEXT("find"))
 	{
@@ -6120,6 +6183,15 @@ void AStarshipPawn::StartScript(const FString& Path)
 	bScriptWaitPilot = false;
 	if (!FFileHelper::LoadFileToStringArray(ScriptLines, *Path)) { UE_LOG(LogTemp, Warning, TEXT("Script: cannot read %s"), *Path); return; }
 	UE_LOG(LogTemp, Log, TEXT("Script: %s, %d lines"), *Path, ScriptLines.Num());
+}
+
+void AStarshipPawn::TickGroundWatch()
+{
+	const APlanetBody* Planet = GroundWatch.IsSet() ? GroundWatch->Planet.Get() : nullptr;
+	if (!Planet || !Planet->Terrain || !FaunaWatchCamera) { GroundWatch.Reset(); return; }
+	const FTransform& TT = Planet->Terrain->GetComponentTransform();
+	const FVector From = TT.TransformPositionNoScale(GroundWatch->FromLocal), At = TT.TransformPositionNoScale(GroundWatch->AtLocal);
+	FaunaWatchCamera->SetActorLocationAndRotation(From, FRotationMatrix::MakeFromXZ(At - From, (From - Planet->GetActorLocation()).GetSafeNormal()).ToQuat());
 }
 
 void AStarshipPawn::TickFaunaWatch()

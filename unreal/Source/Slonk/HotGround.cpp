@@ -1,5 +1,8 @@
 #include "HotGround.h"
+#include "Civilization.h"
+#include "LandDetail.h"
 #include "LandLiquids.h"
+#include "PlanetCities.h"
 #include "PlanetTerrain.h"
 #include "WorldGenome.h"
 
@@ -23,17 +26,62 @@ namespace
 		auto H = [&](const FVector& T) { return SlonkTerrain::SampleStructure(P, (Dir + T * (AcrossCm / P.RadiusCm)).GetSafeNormal(), 2.0e3).HeightCm; };
 		return FMath::Sqrt(FMath::Square(H(E) - H(-E)) + FMath::Square(H(N) - H(-N))) / (2.0 * AcrossCm);
 	}
+	/** The basin at a site of the lattice, its number H, or none (its radius 0): chosen by the land without its fine tiles, so the same
+	 *  whether they are made or not, and none are made for the asking. */
+	FHotBasin BasinAt(const FPlanetTerrainParams& P, const FVector& D, uint32 H)
+	{
+		SlonkLand::FNoDetailTiles NoTiles;
+		FHotBasin B;
+		const double Heat = FLandLiquids::HeatAt(P, D);
+		if (Unit(Mix(H, 3u)) >= 0.8 * FMath::SmoothStep(0.05, 0.6, Heat)) { return B; }
+		// The lowest dry, level ground of a few places about the site: where the water gathers.
+		FVector E, N;
+		Tangents(D, E, N);
+		double Best = TNumericLimits<double>::Max();
+		FPlanetTerrainSample At;
+		FVector Where = D;
+		for (int32 K = 0; K < 9; ++K)
+		{
+			const double A = K * 2.399963, R = K == 0 ? 0.0 : 1.4e5 * FMath::Sqrt(K / 8.0);
+			const FVector Dk = (D + (E * FMath::Cos(A) + N * FMath::Sin(A)) * (R / P.RadiusCm)).GetSafeNormal();
+			const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(P, Dk, 2.0e4);
+			if (S.bWater || S.HeightCm < 300.0 || S.Canyon > 0.3f || S.Salt > 0.2f || S.HeightCm >= Best) { continue; }
+			Best = S.HeightCm; At = S; Where = Dk;
+		}
+		if (Best == TNumericLimits<double>::Max() || TiltOver(P, Where, 1.5e4) > 0.16) { return B; }
+		B.Dir = Where; B.GroundCm = Best; B.Heat = (float)Heat; B.Seed = H;
+		B.RadiusCm = 1.8e4 + 5.2e4 * FMath::Square(Unit(Mix(H, 4u))) * (0.4 + 0.6 * Heat);
+		// Water where the ground is wet and low; steam and acid on the dry and the high.
+		B.Acid = (float)FMath::Clamp(0.75 - 0.9 * At.Wet + 0.35 * FMath::SmoothStep(5.0e4, 2.5e5, Best) + 0.7 * (Unit(Mix(H, 5u)) - 0.5), 0.0, 1.0);
+		return B;
+	}
+	/** What is worked out is kept, by the land it was worked out for: the same basins are asked for again and again, by every chunk's
+	 *  trees and rocks. */
+	FRWLock GHotLock;
+	TMap<uint64, FHotBasin> GBasins;
+	TMap<uint64, TSharedPtr<const TArray<FHotVent>, ESPMode::ThreadSafe>> GVents;
+	/** Whether a town or a city of theirs stands on a basin, by the land, the people and the basin. */
+	TMap<uint64, bool> GBuilt;
+	uint32 LandHash(const FPlanetTerrainParams& P)
+	{
+		uint32 H = HashCombineFast(GetTypeHash(P.Seed), GetTypeHash(P.RadiusCm));
+		for (const float X : { P.SeaLevel, P.Moisture, P.Mountains, P.ContinentScale, P.Craters }) { H = HashCombineFast(H, GetTypeHash(X)); }
+		H = HashCombineFast(H, GetTypeHash(P.ReliefCm));
+		return HashCombineFast(H, HashCombineFast(PointerHash(P.Land.Get()), PointerHash(P.Detail.Get())));
+	}
 }
 
 bool SlonkHot::HasSprings(const FPlanetTerrainParams& P)
 {
-	return P.bRained && !P.bAirless && !P.bLava && !P.bBareSphere && P.Solvent == (uint8)ESolvent::Water && P.Crust != (uint8)ECrust::Icy;
+	// (A world with no seas has water in its ground yet, where its rain is water.)
+	return P.bRained && !P.bAirless && !P.bLava && !P.bBareSphere && (P.Solvent == (uint8)ESolvent::Water || P.Solvent == (uint8)ESolvent::None) && P.Crust != (uint8)ECrust::Icy;
 }
 
 void SlonkHot::BasinsAround(const FPlanetTerrainParams& P, const FVector& Dir, double ReachCm, TArray<FHotBasin>& Out)
 {
 	Out.Reset();
 	if (!HasSprings(P)) { return; }
+	const uint32 Land = LandHash(P);
 	const double Quarter = 0.5 * UE_DOUBLE_PI * P.RadiusCm;
 	const int32 G = FMath::Max(1, FMath::RoundToInt32(Quarter / SiteCm));
 	// (A step on a face's grid is as little as 0.7 of one at its middle.)
@@ -54,29 +102,21 @@ void SlonkHot::BasinsAround(const FPlanetTerrainParams& P, const FVector& Dir, d
 				const double Ui = -1.0 + 2.0 * (I + 0.2 + 0.6 * Unit(Mix(H, 1u))) / G, Vj = -1.0 + 2.0 * (J + 0.2 + 0.6 * Unit(Mix(H, 2u))) / G;
 				const FVector D = SlonkTerrain::CubeDir(F, Ui, Vj);
 				if (FVector::Dist(D, Dir) * P.RadiusCm > ReachCm + 1.5e5) { continue; }
-				const double Heat = FLandLiquids::HeatAt(P, D);
-				if (Unit(Mix(H, 3u)) >= 0.8 * FMath::SmoothStep(0.05, 0.6, Heat)) { continue; }
-				// The lowest dry, level ground of a few places about the site: where the water gathers.
-				FVector E, N;
-				Tangents(D, E, N);
-				double Best = TNumericLimits<double>::Max();
-				FPlanetTerrainSample At;
-				FVector Where = D;
-				for (int32 K = 0; K < 9; ++K)
+				const uint64 Key = ((uint64)Land << 32) | H;
+				FHotBasin Site;
+				bool bKept = false;
 				{
-					const double A = K * 2.399963, R = K == 0 ? 0.0 : 1.4e5 * FMath::Sqrt(K / 8.0);
-					const FVector Dk = (D + (E * FMath::Cos(A) + N * FMath::Sin(A)) * (R / P.RadiusCm)).GetSafeNormal();
-					const FPlanetTerrainSample S = SlonkTerrain::SampleStructure(P, Dk, 2.0e4);
-					if (S.bWater || S.HeightCm < 300.0 || S.Canyon > 0.3f || S.Salt > 0.2f || S.HeightCm >= Best) { continue; }
-					Best = S.HeightCm; At = S; Where = Dk;
+					FReadScopeLock Lock(GHotLock);
+					if (const FHotBasin* Kept = GBasins.Find(Key)) { Site = *Kept; bKept = true; }
 				}
-				if (Best == TNumericLimits<double>::Max() || TiltOver(P, Where, 1.5e4) > 0.16) { continue; }
-				if (FVector::Dist(Where, Dir) * P.RadiusCm > ReachCm) { continue; }
-				FHotBasin& B = Out.AddDefaulted_GetRef();
-				B.Dir = Where; B.GroundCm = Best; B.Heat = (float)Heat; B.Seed = H;
-				B.RadiusCm = 1.8e4 + 5.2e4 * FMath::Square(Unit(Mix(H, 4u))) * (0.4 + 0.6 * Heat);
-				// Water where the ground is wet and low; steam and acid on the dry and the high.
-				B.Acid = (float)FMath::Clamp(0.75 - 0.9 * At.Wet + 0.35 * FMath::SmoothStep(5.0e4, 2.5e5, Best) + 0.7 * (Unit(Mix(H, 5u)) - 0.5), 0.0, 1.0);
+				if (!bKept)
+				{
+					Site = BasinAt(P, D, H);
+					FWriteScopeLock Lock(GHotLock);
+					if (GBasins.Num() > 60000) { GBasins.Reset(); }
+					GBasins.Add(Key, Site);
+				}
+				if (Site.RadiusCm > 0.0 && FVector::Dist(Site.Dir, Dir) * P.RadiusCm <= ReachCm) { Out.Add(Site); }
 			}
 		}
 	}
@@ -86,6 +126,8 @@ void SlonkHot::BasinsAround(const FPlanetTerrainParams& P, const FVector& Dir, d
 void SlonkHot::VentsOf(const FPlanetTerrainParams& P, const FHotBasin& B, TArray<FHotVent>& Out)
 {
 	Out.Reset();
+	// (On the land as it is drawn: its fine tiles made or waited for.)
+	SlonkLand::FWaitForDetailTiles Wait;
 	FVector E, N;
 	Tangents(B.Dir, E, N);
 	const int32 Tries = 14 + (int32)(50.0 * (B.RadiusCm / 7.0e4) * (0.5 + 0.5 * B.Heat)) + (int32)(12.0 * Unit(Mix(B.Seed, 6u)));
@@ -135,18 +177,84 @@ void SlonkHot::VentsOf(const FPlanetTerrainParams& P, const FHotBasin& B, TArray
 	}
 }
 
-bool SlonkHot::Nearest(const FPlanetTerrainParams& P, const FVector& From, EVent Kind, FHotBasin& OutBasin, FHotVent& OutVent)
+void SlonkHot::SitesAround(const FPlanetTerrainParams& P, const FCivilization* People, const FVector& Dir, double ReachCm, bool bVents, FHotSites& Out)
+{
+	Out.Vents.Reset();
+	BasinsAround(P, Dir, ReachCm, Out.Basins);
+	const uint32 Land = LandHash(P);
+	if (People && People->bInhabited)
+	{
+		uint32 Who = HashCombineFast(Land, GetTypeHash((uint8)People->Age));
+		for (const float X : { People->Density, People->CliffAffinity, People->StreetGrid, People->WetMin }) { Who = HashCombineFast(Who, GetTypeHash(X)); }
+		Out.Basins.RemoveAll([&](const FHotBasin& B)
+		{
+			const uint64 Key = ((uint64)Who << 32) | B.Seed;
+			{
+				FReadScopeLock Lock(GHotLock);
+				if (const bool* Kept = GBuilt.Find(Key)) { return *Kept; }
+			}
+			TArray<FTownSite> Towns;
+			SlonkCities::EnumerateTowns(P, *People, B.Dir * P.RadiusCm, B.RadiusCm + SlonkCities::CityRadiusCm(1.f) + 2.0e4, Towns, 32);
+			const bool bBuilt = Towns.ContainsByPredicate([&](const FTownSite& T) { return FVector::Dist(T.LocalCm, B.Dir * P.RadiusCm) < T.RadiusCm * 1.05 + B.RadiusCm + 5000.0; });
+			FWriteScopeLock Lock(GHotLock);
+			if (GBuilt.Num() > 100000) { GBuilt.Reset(); }
+			GBuilt.Add(Key, bBuilt);
+			return bBuilt;
+		});
+	}
+	Out.Vents.SetNum(Out.Basins.Num());
+	if (!bVents) { return; }
+	for (int32 b = 0; b < Out.Basins.Num(); ++b)
+	{
+		const uint64 Key = ((uint64)Land << 32) | Out.Basins[b].Seed;
+		{
+			FReadScopeLock Lock(GHotLock);
+			if (const TSharedPtr<const TArray<FHotVent>, ESPMode::ThreadSafe>* Kept = GVents.Find(Key)) { Out.Vents[b] = *Kept; continue; }
+		}
+		TSharedPtr<TArray<FHotVent>, ESPMode::ThreadSafe> Made = MakeShared<TArray<FHotVent>, ESPMode::ThreadSafe>();
+		VentsOf(P, Out.Basins[b], *Made);
+		Out.Vents[b] = Made;
+		FWriteScopeLock Lock(GHotLock);
+		if (GVents.Num() > 4000) { GVents.Reset(); }
+		GVents.Add(Key, Made);
+	}
+}
+
+bool SlonkHot::FHotSites::Bare(const FVector& Up, double RadiusCm, bool bPlant) const
+{
+	for (int32 b = 0; b < Basins.Num(); ++b)
+	{
+		const FHotBasin& B = Basins[b];
+		const double D = FVector::Dist(B.Dir, Up) * RadiusCm;
+		if (D > 1.5 * B.RadiusCm + 2.0e4) { continue; }
+		if (bPlant && D < 1.25 * B.RadiusCm)
+		{
+			const double Edge = 0.85 + 0.5 * SlonkTerrain::Fbm(Up * (RadiusCm / 6.0e3) + FVector((B.Seed & 255u) * 0.37, 0.0, 0.0), 2, 2.3, 0.5);
+			if (D < Edge * B.RadiusCm) { return true; }
+		}
+		if (!Vents.IsValidIndex(b) || !Vents[b].IsValid()) { continue; }
+		for (const FHotVent& V : *Vents[b])
+		{
+			if (FVector::DistSquared(V.Dir, Up) * RadiusCm * RadiusCm < FMath::Square(1.8 * V.RadiusCm + (bPlant ? 350.0 : 120.0))) { return true; }
+		}
+	}
+	return false;
+}
+
+bool SlonkHot::Nearest(const FPlanetTerrainParams& P, const FCivilization* People, const FVector& From, EVent Kind, FHotBasin& OutBasin, FHotVent& OutVent)
 {
 	TArray<FHotBasin> Basins;
-	TArray<FHotVent> Vents;
 	for (const double ReachCm : { 4.0e6, 2.0e7, 8.0e7, 2.5e8 })
 	{
 		BasinsAround(P, From, FMath::Min(ReachCm, 1.2 * P.RadiusCm), Basins);
 		for (int32 b = 0; b < FMath::Min(Basins.Num(), 40); ++b)
 		{
-			VentsOf(P, Basins[b], Vents);
+			// (Itself among the few about it that nobody has built on.)
+			FHotSites There;
+			SitesAround(P, People, Basins[b].Dir, 100.0, true, There);
+			if (There.Basins.Num() == 0) { continue; }
 			const FHotVent* Best = nullptr;
-			for (const FHotVent& V : Vents)
+			for (const FHotVent& V : *There.Vents[0])
 			{
 				if (V.Kind == Kind && (!Best || (Kind == EVent::Geyser ? V.HeightCm > Best->HeightCm : V.RadiusCm > Best->RadiusCm))) { Best = &V; }
 			}

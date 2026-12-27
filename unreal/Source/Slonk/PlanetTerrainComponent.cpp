@@ -1080,6 +1080,7 @@ UStaticMeshComponent* UPlanetTerrainComponent::AcquireSet(int32 Mesh)
 	}
 	R->SetMobility(EComponentMobility::Movable);
 	R->SetStaticMesh(MeshOfSet(Mesh));
+	R->bReceivesDecals = false;		// the hot springs' (UPlanetSpringsComponent) lie on the ground alone
 	R->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	R->SetGenerateOverlapEvents(false);
 	R->SetCanEverAffectNavigation(false);

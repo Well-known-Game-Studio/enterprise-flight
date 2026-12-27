@@ -6,6 +6,7 @@
 
 #include "CoreMinimal.h"
 
+class AActor;
 class UMaterialInterface;
 
 namespace SlonkMaterials
@@ -37,6 +38,9 @@ namespace SlonkMaterials
 	inline const TCHAR* FallbackUnlitPath = TEXT("/Engine/EngineDebugMaterials/VertexColorMaterial.VertexColorMaterial");
 	/** Lit engine material used when a project material is missing. */
 	inline const TCHAR* FallbackLitPath = TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial");
+
+	/** Keeps what is painted on the ground (the hot springs' decals) off everything an actor is made of now. */
+	SLONK_API void KeepDecalsOff(const AActor& Actor);
 
 	SLONK_API UMaterialInterface* LoadOrFallback(const TSoftObjectPtr<UMaterialInterface>& Material, const TCHAR* DebugName, bool bLitFallback = false);
 }

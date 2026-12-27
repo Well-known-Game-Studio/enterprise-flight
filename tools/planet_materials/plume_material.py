@@ -19,7 +19,8 @@ if (Parameters.TwoSidedSign > 0.0) { return float3(0.0, 0.0, 0.0); }
 float3 D = normalize(P - C);
 float Dist = SD / max(dot(D, ResolvedView.ViewForward), 1.0e-3);
 float Pix = max(length(ddx(D)), length(ddy(D)));
-return Tint * (Radiance * Strength * SlonkIceJet(P, C, Ax, Side, Lean, Height, Rad, W0, Spread, Seed, Dist, Sun, Pix, Time));
+float Jit = frac(52.9829189 * frac(dot(Parameters.SvPosition.xy + 5.588238 * (float)View.StateFrameIndexMod8, float2(0.06711056, 0.00583715))));
+return Tint * (Radiance * Strength * SlonkIceJet(P, C, Ax, Side, Lean, Height, Rad, W0, Spread, Seed, Dist, Sun, Pix, Time, Jit));
 """
 DATA = (("Height", 1.0e7), ("Spread", 0.1), ("W0", 1.0e4), ("Strength", 1.0), ("Seed", 0.0), ("Lean", 0.0), ("Rad", 1.561e8))
 
