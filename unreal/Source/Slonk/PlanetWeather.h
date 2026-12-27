@@ -497,6 +497,14 @@ namespace SlonkWeather
 	/** The field the cascade's cover is held as on the clouds in depth's cloud map (CloudCover.ush's SlonkCoverField),
 	 *  averaged over the shell's detail: what the clouds' organisation reads for FOrgPlace::Field. */
 	float CloudCoverFieldOf(float Masses, float Cells, float Type, float Storm, float Deck, const FCoverCascade& C, float Wind = 0.5f);
+	/** How much of what is under it a cloud hides, seen from space straight down (CloudCover.ush's SlonkCloudHides, which
+	 *  this mirrors), 0..1: E how far its field stands over the edge of cloud (0 there, 1 where its columns are filled), Ty
+	 *  the map's type, Deck the style's. */
+	float CloudHides(float E, float Ty, float Deck);
+	/** How much thinner the clouds in depth are drawn seen from CamKm up (WorldClouds.ush's SlonkHighThin, which this
+	 *  mirrors), so that a column of optical depth TauFull hides what CloudHides has it hide: 1 under 20 km, whole from
+	 *  200, never over 1; OnDeck how far a deck world's layers are on. */
+	float HighThin(float CamKm, float E, float Ty, float OnDeck, float TauFull);
 	/** The bias that gives the cascade, over a weather map (BGRA, W x H; a mip will do), the mean cover the shell's own
 	 *  way gives it (ShellCoverMeanOf), each texel weighed by the ground it stands for: so turning the cascade on moves a
 	 *  world's cover between the scales, not up or down. */

@@ -4,6 +4,8 @@
 // whole. Under "Slonk.Clouds.Cover."; tools/run_tests.sh runs them headless.
 
 #include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include <cmath>
 #include "../PlanetWeather.h"
 
@@ -257,6 +259,74 @@ bool FSlonkCloudCoverDeckTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("its cloud map's field past the shell's edge"), bField);
 	TestTrue(TEXT("whole over the map's masses, cells and types swept"), bSweep);
 	TestTrue(TEXT("a world without a deck as it was"), bOthers);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCloudCoverHidesTest, "Slonk.Clouds.Cover.Hides", SLONK_TEST_FLAGS)
+bool FSlonkCloudCoverHidesTest::RunTest(const FString& Parameters)
+{
+	// From space a cloud hides what is under it as far as it is thick (SlonkWeather::CloudHides, as the shell draws it),
+	// and the clouds in depth, seen from 200 km up, are thinned until they hide as much (HighThin): a heap's column and a
+	// sheet's, their shapes and heights as WorldClouds.ush has them on an Earth (6 km of cloud, four optical depths a km),
+	// summed through their height. From in the air (under 20 km) they are as they were, and between the two they thin
+	// without a turn; a deck world's deck is whole. (That is the CPU's twins and the shapes written out again here; that
+	// the shaders have the same is looked for in their text.)
+	bool bRises = true, bAgree = true, bAir = true, bEven = true, bDeck = true;
+	const float Full = 4.f, DepthKm = 6.f;
+	float Worst = 0.f;
+	for (const bool bSheet : { false, true })
+	{
+		const float Ty = bSheet ? 1.f : 0.f;
+		float Last = 0.f;
+		for (int32 I = 0; I <= 50; ++I)
+		{
+			const float E = 0.05f + 0.1f * I;
+			const float Hides = SlonkWeather::CloudHides(E, Ty, 0.f);
+			bRises &= Hides >= Last && Hides >= 0.15f && Hides <= 1.f;
+			Last = Hides;
+			const float TopKm = DepthKm * (bSheet ? 0.3f + 0.5f * FMath::Clamp(E - 0.6f, 0.f, 1.f) : (0.18f + 0.82f * FMath::Clamp(0.25f + 0.6f * E, 0.f, 1.f)) * (0.35f + 0.65f * FMath::Sqrt(0.5f)));
+			const float Weak = bSheet ? FMath::Lerp(0.25f, 1.f, FMath::SmoothStep(0.3f, 1.f, E)) : 1.f;
+			// (The puffs at their middle, 0.5: SlonkDeckShape at 0.725, SlonkHeapShape at a lump of 0.5.)
+			double Tau = 0.0;
+			const int32 N = 400;
+			for (int32 J = 0; J < N; ++J)
+			{
+				const float U = (J + 0.5f) / N;
+				const float Hump = bSheet ? FMath::Clamp(U / 0.3f, 0.f, 1.f) * FMath::Clamp((1.f - U) / 0.4f, 0.f, 1.f)
+					: FMath::Clamp(U / 0.05f, 0.f, 1.f) * (1.f - FMath::Square(FMath::Clamp((U - 0.35f) / 0.65f, 0.f, 1.f)));
+				const float Ku = bSheet ? 0.5f : 0.5f * (0.5f + 0.5f * U);
+				Tau += FMath::Clamp((Hump - Ku * (bSheet ? 0.275f : 0.5f)) / (1.f - Ku), 0.f, 1.f) * Weak * Full * TopKm / N;
+			}
+			const float TauFull = Full * 0.75f * TopKm * Weak;
+			const float Drawn = 1.f - (float)FMath::Exp(-Tau * SlonkWeather::HighThin(200.f, E, Ty, 0.f, TauFull));
+			Worst = FMath::Max(Worst, FMath::Abs(Drawn - Hides));
+			bAgree &= FMath::Abs(Drawn - Hides) < 0.03f;
+			bAir &= SlonkWeather::HighThin(0.f, E, Ty, 0.f, TauFull) == 1.f && SlonkWeather::HighThin(20.f, E, Ty, 0.f, TauFull) == 1.f;
+			float Prev = 1.f;
+			for (int32 K = 0; K <= 50; ++K)
+			{
+				const float T = SlonkWeather::HighThin(10.f * K, E, Ty, 0.f, TauFull);
+				bEven &= T <= Prev + 1.0e-6f && T > 0.f;
+				Prev = T;
+			}
+			bDeck &= SlonkWeather::CloudHides(E, Ty, 1.f) == 1.f && SlonkWeather::HighThin(400.f, E, Ty, 1.f, TauFull) == 1.f;
+		}
+	}
+	AddInfo(FString::Printf(TEXT("the clouds in depth hide within %.3f of what the shell does, from a cloud's edge to deep in a mass"), Worst));
+	TestTrue(TEXT("a cloud hides more the deeper in it, from a thin edge to all"), bRises);
+	TestTrue(TEXT("a heap's and a sheet's column, as thinned from 200 km up, hide as much as the shell's cloud"), bAgree);
+	TestTrue(TEXT("they are as they were from in the air"), bAir);
+	TestTrue(TEXT("they thin evenly on the way up, never thicker"), bEven);
+	TestTrue(TEXT("a deck world's deck is whole"), bDeck);
+	FString Cover, Clouds;
+	FFileHelper::LoadFileToString(Cover, *FPaths::Combine(FPaths::ProjectDir(), TEXT("Shaders/CloudCover.ush")));
+	FFileHelper::LoadFileToString(Clouds, *FPaths::Combine(FPaths::ProjectDir(), TEXT("Shaders/WorldClouds.ush")));
+	TestTrue(TEXT("the shaders' hiding is the CPU's"), Cover.Contains(TEXT("float thin = lerp(0.35, 0.18, smoothstep(0.35, 0.75, ty));"))
+		&& Cover.Contains(TEXT("lerp(thin, 1.0, smoothstep(0.1, 5.0, e))")) && Cover.Contains(TEXT("return lerp(h, 1.0, smoothstep(0.8, 1.0, Deck));")));
+	TestTrue(TEXT("the shaders' thinning is the CPU's"), Clouds.Contains(TEXT("smoothstep(20.0, 200.0, CamKm) * (1.0 - OnDeck)"))
+		&& Clouds.Contains(TEXT("return pow(clamp(-log(1.0 - hides) / max(TauFull, 1.0e-3), 1.0e-3, 1.0), highW);")));
+	TestTrue(TEXT("the shaders' columns are measured as they are drawn: a weak sheet's density, a closed cell's thinner and denser deck"),
+		Clouds.Contains(TEXT("4.0e-3 * Density * 0.75 * lerp(hCu, hSh * weak / scThin, ty) * (Zt - Zb) * 0.01")) && Clouds.Contains(TEXT("full * (Rt - Rb) * 0.01")));
 	return true;
 }
 

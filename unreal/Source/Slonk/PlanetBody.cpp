@@ -530,6 +530,12 @@ double APlanetBody::GetSurfaceGravityCmS2() const
 	return (4.0 / 3.0) * PI * G * Rho * R * 100.0;
 }
 
+void APlanetBody::GetScatteringAirKm(float& OutScaleKm, float& OutDepthKm) const
+{
+	OutScaleKm = Style.AtmosphereScaleHeightKm > 0.f ? Style.AtmosphereScaleHeightKm : FMath::Clamp(Style.AtmosphereDepth * RadiusKm * 0.3f, 8.f, 120.f) * (8.f / 60.f);
+	OutDepthKm = Style.AtmosphereHeightKm > 0.f ? Style.AtmosphereHeightKm : OutScaleKm * 7.5f;
+}
+
 double APlanetBody::GetRadiusCm() const
 {
 	return FMath::Max(RadiusKm, 1.f) * 100000.0;
@@ -912,6 +918,14 @@ void APlanetBody::ResolveStyleFromArchetype()
 		ScaleKm *= Extra.FRandRange(0.85f, 1.2f);
 		S.AtmosphereScaleHeightKm = ScaleKm;
 		S.AtmosphereHeightKm = FMath::Min(S.AtmosphereScaleHeightKm * 12.f, RadiusKm * 0.15f);
+		// A giant's plain shell is a tenth of its radius deep, many times its air: its glow falls off as much the faster, to
+		// a rim about as wide as the air's, so little shows when the one takes over from the other. (By eye: 6 to 8 for the
+		// level's small ice giant, 9000 km, whose shell is some 4 times its air; 14 for a gas giant of 69000 km, at 20 times.
+		// 14 is the most, and what most giants get.)
+		if (Type == EPlanetArchetype::GasGiant || Type == EPlanetArchetype::IceGiant)
+		{
+			S.Falloff = FMath::Clamp(1.7f * S.AtmosphereDepth * RadiusKm / FMath::Max(S.AtmosphereHeightKm, 1.f), S.Falloff, 14.f);
+		}
 	}
 	// The volumetric cloud layer per world, km above the surface, and the cloud shell's height with it.
 	{
@@ -2707,13 +2721,17 @@ FString APlanetBody::DescribeCloudColumn()
 	const FVector CloudUp = FVector(Vc(TEXT("CloudZ")).R, Vc(TEXT("CloudZ")).G, Vc(TEXT("CloudZ")).B);
 	float LayTop = 1.f, LayK = 1.f;
 	SlonkWeather::DeckLayerFrame((float)FVector::DotProduct(FVector(Cam.R, Cam.G, Cam.B).GetSafeNormal(), CloudUp.GetSafeNormal()), DeckL.G, DeckL.B, LayTop, LayK);
+	// (And how much thinner it is drawn from the camera's height: SlonkHighThin.)
+	const float Weak = FMath::Lerp(0.25f, 1.f, FMath::SmoothStep(0.3f, 1.f, E + 0.3f * (Dx - 0.5f)));
+	const float TauFull = 4.0e-5f * Sc(TEXT("CloudsDensity")) * 0.75f * FMath::Lerp(HCu, HSh * Weak, Ty) * Span;
+	const float Thin = SlonkWeather::HighThin((float)CamKm, E, Ty, FMath::Clamp(DeckL.R, 0.f, 1.f), TauFull);
 	FString Prof;
 	for (int32 K = 0; K <= 20; ++K)
 	{
 		const float S = 0.05f * K;
 		// (None where the field leaves the sky clear, nor at the layer's floor and roof; the layers in the column's share
 		// of the cover, their haze at the cover itself; their churn by the streaks as the detail map has them, unclipped.)
-		const float Earth = Kd * FMath::Lerp(Heap(S), Deck(S) * FMath::Lerp(0.25f, 1.f, FMath::SmoothStep(0.3f, 1.f, E + 0.3f * (Dx - 0.5f))), Ty);
+		const float Earth = Thin * Kd * FMath::Lerp(Heap(S), Deck(S) * Weak, Ty);
 		const bool bHaze = DeckL.R >= 1.f && S > 1.04f * LayTop * ScF;
 		const float Lay = (bHaze ? C : Kd) * LayK * SlonkWeather::DeckLayerShare(S / FMath::Max(LayTop * ScF, 1.0e-3f)) * FMath::Lerp(0.6f, 1.4f, Sat(Dm.R - 0.18f));
 		const float DLow = E > 0.f && S > 0.f && S < 1.f ? FMath::Lerp(Earth, Lay, FMath::Clamp(DeckL.R, 0.f, 1.f)) : 0.f;
@@ -2722,10 +2740,11 @@ FString APlanetBody::DescribeCloudColumn()
 	// (A deck world's layers: how far they are on, their top and their haze's at the camera's latitude, the collar's factor.)
 	const FString LayersText = DeckL.R > 0.f ? FString::Printf(TEXT("; the deck in layers %.2f (its top's fall %.2f, its collar %.2f): its top %.1f km, its haze's %.1f km, its column's density x%.2f"),
 		DeckL.R, DeckL.G, DeckL.B, (Zb + LayTop * ScF * Span) / 1.0e5, (Zb + FMath::Min(2.f * LayTop * ScF, 1.f) * Span) / 1.0e5, LayK) : FString();
-	return FString::Printf(TEXT("the layer %.1f to %.1f km, the style's clouds %.1f km of it, radius %.1f km; the camera %.2f km up (%.3f of the layer); density %.2f, fade %.2f, trace %.0f km (the deck's sight %.1f km, as far as the renderer traces it in the deck); org (%.2f, %.2f, %.2f), tune (%.2f, %.2f, %.2f), shape (%.2f, %.2f, %.2f); the cloud map (%.3f, %.3f, %.3f): field %.2f, cover %.2f, type %.2f; the detail map (%.3f, %.3f, %.3f); an Earth's heaps' top %.3f (the middle column's, %.2f of it cloud), its deck's %.3f of the layer%s; extinction up the column:%s"),
+	return FString::Printf(TEXT("the layer %.1f to %.1f km, the style's clouds %.1f km of it, radius %.1f km; the camera %.2f km up (%.3f of the layer); density %.2f, fade %.2f, trace %.0f km (the deck's sight %.1f km, as far as the renderer traces it in the deck); org (%.2f, %.2f, %.2f), tune (%.2f, %.2f, %.2f), shape (%.2f, %.2f, %.2f); the cloud map (%.3f, %.3f, %.3f): field %.2f, cover %.2f, type %.2f; the detail map (%.3f, %.3f, %.3f); an Earth's heaps' top %.3f (the middle column's, %.2f of it cloud), its deck's %.3f of the layer%s; drawn from here %.3f as thick, a whole column hiding %.2f of what is under it; extinction up the column:%s"),
 		Zb / 1.0e5, Zt / 1.0e5, Zc / 1.0e5, Rkm, CamKm, SCam, Sc(TEXT("CloudsDensity")), Sc(TEXT("CloudsFade")), Sc(TEXT("CloudsTraceKm")),
 		DeckSightKm(GetActorLocation() + FVector(Cam.R, Cam.G, Cam.B)),
-		Org.R, Org.G, Org.B, Tune.R, Tune.G, Tune.B, Shape.R, Shape.G, Shape.B, Cm.R, Cm.G, Cm.B, E, C, Ty, Dm.R, Dm.G, Dm.B, HCu, Kd, HSh, *LayersText, *Prof);
+		Org.R, Org.G, Org.B, Tune.R, Tune.G, Tune.B, Shape.R, Shape.G, Shape.B, Cm.R, Cm.G, Cm.B, E, C, Ty, Dm.R, Dm.G, Dm.B, HCu, Kd, HSh, *LayersText,
+		Thin, E > 0.f ? 1.f - FMath::Exp(-TauFull * Thin) : 0.f, *Prof);
 }
 
 static FAutoConsoleCommandWithWorld GCloudsOrgDump(TEXT("slonk.Clouds.OrgDump"),
@@ -3051,9 +3070,11 @@ void APlanetBody::UpdateWorldClouds()
 		FMath::Clamp(CVarCloudsMSOcclusion.GetValueOnGameThread(), 0.f, 1.f), FMath::Clamp(CVarCloudsMSEccentricity.GetValueOnGameThread(), 0.f, 1.f), 0.f));
 	L->SetVectorParameterValue(TEXT("CloudsTune"), FLinearColor(FMath::Clamp(CVarCloudsColour.GetValueOnGameThread(), 0.f, 1.f),
 		FMath::Max(CVarCloudsPuffs.GetValueOnGameThread(), 0.f), WorldCloudInside(AltKm), 0.f));
-	// (Towers only where the storms are thunderheads, or charged air: dust and ash are the shell's to draw.)
+	// (Towers only where the storms are thunderheads, or charged air: dust and ash are the shell's to draw. None through a
+	// deck world's deck, whose storms are in it: from orbit they stood out of a Venus's smooth tops as speckled patches.)
 	const bool bTowers = StormKind == EStormKind::Thunder || StormKind == EStormKind::Ion;
-	L->SetVectorParameterValue(TEXT("CloudsShape"), FLinearColor(bTowers ? FMath::Max(CVarCloudsStorms.GetValueOnGameThread(), 0.f) : 0.f,
+	const float Towers = bTowers ? FMath::Max(CVarCloudsStorms.GetValueOnGameThread(), 0.f) * (1.f - FMath::SmoothStep(0.8f, 1.f, Style.CloudDeck)) : 0.f;
+	L->SetVectorParameterValue(TEXT("CloudsShape"), FLinearColor(Towers,
 		bHazyMoon ? 0.f : FMath::Max(CVarCloudsCirrus.GetValueOnGameThread(), 0.f), FMath::Max(CVarCloudsNear.GetValueOnGameThread(), 0.f), 0.f));
 	const FVector CamRel = ViewLoc - Centre;
 	L->SetVectorParameterValue(TEXT("DeckCamera"), FLinearColor((float)CamRel.X, (float)CamRel.Y, (float)CamRel.Z, 0.f));
