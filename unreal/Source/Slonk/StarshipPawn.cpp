@@ -3353,7 +3353,7 @@ void AStarshipPawn::ProcessDebugCommand()
 	}
 	else if (Op == TEXT("terrain") && Movement && (ArgStr(1) == TEXT("goto") || ArgStr(1) == TEXT("glide")))
 	{
-		// terrain goto <canyon|mesa|badlands|mountain|dune|coast|land|stream|lake|lake:<a word of what the scanner calls it>|meeting|fall|delta|estuary|reeds|saltmarsh|mangroves|beach|saltscrub|rainshadow|rainlee> <altitude m> [heading: across|sun|away|wind|upwind]: park over that feature of
+		// terrain goto <canyon|mesa|badlands|mountain|dune|coast|land|stream|lake|lake:<a word of what the scanner calls it>|meeting|fall|delta|estuary|reeds|saltmarsh|mangroves|beach|saltscrub|rainshadow|rainlee|geyser|spring|steam|mud|plume> <altitude m> [heading: across|sun|away|wind|upwind]: park over that feature of
 		// the nearest planet, level, nose along the horizon. "across" flies with the sun on the beam. On a world the tides
 		// hold, also <substellar|ring|nightcap>: under the star, the temperate ring's sunlit edge, the far side's ice.
 		// terrain glide <the same> <seconds>: fly there over that long instead (UStarshipMovementComponent::StartGlide).
@@ -3429,7 +3429,7 @@ void AStarshipPawn::ProcessDebugCommand()
 			}
 			else if (bVent)
 			{
-				// A jet of an icy moon's plumes, or a hot spring (FindVentNamed): so far off it ("off <m>"), nose to it, the sun on the beam,
+				// A jet of an icy moon's plumes, or a hot spring (SlonkVentCommands::Find): so far off it ("off <m>"), nose to it, the sun on the beam,
 				// behind ("away") or ahead ("sun").
 				const FPlanetTerrainParams& TP = Planet->Terrain->GetParams();
 				FVector At = FVector::ZeroVector;
@@ -3759,6 +3759,7 @@ void AStarshipPawn::ProcessDebugCommand()
 			// spans off, a little above it, or below it with low (its tentacles against the sky).
 			APlayerController* PC = Cast<APlayerController>(GetController());
 			if (!PC) { PC = GetWorld()->GetFirstPlayerController(); }
+			GroundWatch.Reset();		// (terrain watch's camera is the same one)
 			if (ArgStr(2) == TEXT("off"))
 			{
 				// The last goto's group forgotten too: the next watch follows the nearest.
@@ -4789,7 +4790,7 @@ void AStarshipPawn::ProcessDebugCommand()
 			TEXT("ship impact [status|raise [<world>]|deflect|shatter|hit]  (a rock on a course for an inhabited world; the dev ops for testing)"),
 			TEXT("ship camera [chase|bridge|cinematic|front|port|starboard|top|bottom] | zoom <x> | look <yaw> <pitch> [s]"),
 			TEXT("ship warpvis [classic|real] | cscale <0..1> | systems | shipwarp [km] [far]"),
-			TEXT("ship hover <m> [canyon] | hover off | terrain goto <canyon|mesa|badlands|cliffs|city|mountain|dune|coast|river|stream|lake|lake:<pink, peat, algae...>|meeting|fall|delta|estuary|linea|green|forest|giants|geology|land|substellar|ring|nightcap|arch|monolith|greatring|reef|mound|shell|skyrock|landmark> <alt m> [across|sun|away|along|uphill|giant] [night] [off <m>|near|at] | terrain rocks [on|off|density <x>|check]"),
+			TEXT("ship hover <m> [canyon] | hover off | terrain goto <canyon|mesa|badlands|cliffs|city|mountain|dune|coast|river|stream|lake|lake:<pink, peat, algae...>|meeting|fall|delta|estuary|linea|green|forest|giants|geology|land|substellar|ring|nightcap|arch|monolith|greatring|reef|mound|shell|skyrock|landmark|geyser|spring|steam|mud|plume> <alt m> [across|sun|away|along|uphill|giant] [night] [off <m>|near|at] | terrain watch <geyser|spring|steam|mud|plume|dir:x,y,z> [m off] [m up] [degrees round] | terrain watch off | terrain rocks [on|off|density <x>|check]"),
 			TEXT("ship fauna [status|on|off|density <x>|only <flier|herd|mote|leaper|floater|all>|startle|time <s>|strange <0..1>|cells|plans|habitat [km]] | fauna goto <flier|herd|leaper|floater> <alt m> [night] [species <n>] | fauna goto mote <alt m> [night|dusk|day] | fauna watch [kind|any] [m] [low|off]  (the animals of the world below: flocks, herds, motes, leaping fish, the strange worlds' sky-jellies; slonk.Fauna.Splash 0 throws no splashes)"),
 			TEXT("ship target [nearest|clear] | phasers [off] | torpedo | tractor | spawnplanet <archetype> [radius km] [hazy] [strange <0..1>] [seed <n>] [locked] [day <hours>] [storms <kind>] [star <m|k|g|f|a>] [geology <kind>] [landmarks <kind|all>] [kind <rocky|icy|lava>] | people [none|stone|iron|industrial|modern|starfaring] [organic] [cliff]"),
 			TEXT("ship shuttle  (launch the shuttlecraft; aboard it, dock when the bay is within 500 m) | ship takeoff"),
@@ -6188,7 +6189,12 @@ void AStarshipPawn::StartScript(const FString& Path)
 void AStarshipPawn::TickGroundWatch()
 {
 	const APlanetBody* Planet = GroundWatch.IsSet() ? GroundWatch->Planet.Get() : nullptr;
-	if (!Planet || !Planet->Terrain || !FaunaWatchCamera) { GroundWatch.Reset(); return; }
+	if (!Planet || !Planet->Terrain || !FaunaWatchCamera)
+	{
+		GroundWatch.Reset();
+		if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) { if (PC->GetPawn()) { PC->SetViewTarget(PC->GetPawn()); } }
+		return;
+	}
 	const FTransform& TT = Planet->Terrain->GetComponentTransform();
 	const FVector From = TT.TransformPositionNoScale(GroundWatch->FromLocal), At = TT.TransformPositionNoScale(GroundWatch->AtLocal);
 	FaunaWatchCamera->SetActorLocationAndRotation(From, FRotationMatrix::MakeFromXZ(At - From, (From - Planet->GetActorLocation()).GetSafeNormal()).ToQuat());

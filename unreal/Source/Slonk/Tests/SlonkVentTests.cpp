@@ -9,8 +9,11 @@
 #include "../LandLiquids.h"
 #include "../LandModel.h"
 #include "../PlanetBody.h"
+#include "../PlanetCities.h"
 #include "../PlanetTerrain.h"
+#include "../PlanetTerrainComponent.h"
 #include "../SpringsComponent.h"
+#include "../WorldGenome.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -64,27 +67,47 @@ bool FSlonkVentsSpringsTest::RunTest(const FString& Parameters)
 		Wet += SlonkTerrain::SampleStructure(P, Basins[b].Dir, 2.0e4).bWater ? 1 : 0;
 		Far += FVector::Dist(Basins[b].Dir, Hot) * R > 6.0e6 ? 1 : 0;
 		Disorder += b > 0 && FVector::DistSquared(Basins[b].Dir, Hot) < FVector::DistSquared(Basins[b - 1].Dir, Hot) ? 1 : 0;
-		Cold += FLandLiquids::HeatAt(P, Basins[b].Dir) <= 0.0 && Basins[b].Heat <= 0.f ? 1 : 0;
+		// (Up to a kilometre and a half from the site its heat was read at: still in the same field, but for its very edge.)
+		Cold += FLandLiquids::HeatAt(P, Basins[b].Dir) <= 0.0 ? 1 : 0;
 	}
 	TestEqual(TEXT("none in the water"), Wet, 0);
 	TestEqual(TEXT("none past the reach"), Far, 0);
 	TestEqual(TEXT("nearest first"), Disorder, 0);
-	TestEqual(TEXT("none on cold ground"), Cold, 0);
-	// The same whichever place asks, over the cube's edges too.
+	TestTrue(TEXT("hardly any on cold ground"), Cold * 20 <= Basins.Num());
+	// The same whichever place asks, all worked out again: about the hottest ground, and along the edges the cube's faces meet at.
 	{
-		int32 Missing = 0, Asked = 0;
-		for (int32 i = 0; i < 40; ++i)
+		TArray<FVector> Places;
+		for (int32 i = 0; i < 20; ++i) { Places.Add((Hot + VentFib(i, 20) * (2.0e6 / R)).GetSafeNormal()); }
+		int32 Edges = 0;
+		for (int32 F = 0; F < 6; ++F)
 		{
-			const FVector D = (Hot + VentFib(i, 40) * (2.0e6 / R)).GetSafeNormal();
-			TArray<FHotBasin> Near;
-			SlonkHot::BasinsAround(P, D, 2.5e6, Near);
-			for (const FHotBasin& B : Basins)
+			for (int32 i = 0; i < 400; ++i)
 			{
-				if (FVector::Dist(B.Dir, D) * R > 2.4e6) { continue; }
-				++Asked;
-				Missing += Near.ContainsByPredicate([&B](const FHotBasin& N) { return N.Seed == B.Seed && N.Dir == B.Dir && N.RadiusCm == B.RadiusCm; }) ? 0 : 1;
+				const FVector D = SlonkTerrain::CubeDir(F, 1.0, -1.0 + (i + 0.5) / 200.0);
+				if (FLandLiquids::HeatAt(P, D) > 0.6 && Edges < 12) { Places.Add(D); ++Edges; }
 			}
 		}
+		TestTrue(TEXT("hot ground by the cube's edges"), Edges >= 4);
+		int32 Missing = 0, Asked = 0;
+		for (const FVector& D : Places)
+		{
+			SlonkHot::Forget();
+			TArray<FHotBasin> Wide, Near;
+			SlonkHot::BasinsAround(P, D, 3.0e6, Wide);
+			for (int32 k = 0; k < 3; ++k)
+			{
+				const FVector From = (D + VentFib(k * 3 + 1, 11) * (1.0e6 / R)).GetSafeNormal();
+				SlonkHot::Forget();
+				SlonkHot::BasinsAround(P, From, 1.6e6, Near);
+				for (const FHotBasin& B : Wide)
+				{
+					if (FVector::Dist(B.Dir, From) * R > 1.5e6) { continue; }
+					++Asked;
+					Missing += Near.ContainsByPredicate([&B](const FHotBasin& N) { return N.Seed == B.Seed && N.Dir == B.Dir && N.RadiusCm == B.RadiusCm && N.GroundCm == B.GroundCm && N.Acid == B.Acid; }) ? 0 : 1;
+				}
+			}
+		}
+		AddInfo(FString::Printf(TEXT("%d basins asked for again from elsewhere, %d places on the cube's edges"), Asked, Edges));
 		TestTrue(TEXT("basins asked for again from elsewhere"), Asked > 100);
 		TestEqual(TEXT("the same ones"), Missing, 0);
 	}
@@ -96,6 +119,7 @@ bool FSlonkVentsSpringsTest::RunTest(const FString& Parameters)
 		SlonkHot::VentsOf(P, Basins[b], V);
 		SlonkHot::VentsOf(P, Basins[b], Again);
 		Odd += V.Num() != Again.Num() ? 1 : 0;
+		for (int32 i = 0; i < FMath::Min(V.Num(), Again.Num()); ++i) { Odd += V[i].Dir != Again[i].Dir || V[i].Kind != Again[i].Kind || V[i].RadiusCm != Again[i].RadiusCm ? 1 : 0; }
 		SlonkHot::FHotSites Sites;
 		SlonkHot::SitesAround(P, nullptr, Basins[b].Dir, 1.0e5, true, Sites);
 		for (int32 i = 0; i < V.Num(); ++i)
@@ -130,9 +154,98 @@ bool FSlonkVentsSpringsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("nothing grows or lies on one"), NotBare, 0);
 	TestEqual(TEXT("steam over every geyser and steam vent"), Steamless, 0);
 	TestEqual(TEXT("its box as high as a geyser throws its water"), Tall, 0);
-	SlonkHot::FHotSites Sites;
-	SlonkHot::SitesAround(P, nullptr, Basins[0].Dir, 1.0e5, true, Sites);
-	TestFalse(TEXT("the country round a basin is left alone"), Sites.Bare((Basins[0].Dir + FVector::CrossProduct(Basins[0].Dir, FVector::XAxisVector).GetSafeNormal() * (3.0e6 / R)).GetSafeNormal(), R, true));
+	// Bare out to a basin's edge and no further: of places round it, those by its middle all, those past one and a half times its reach
+	// none but where another's ground is.
+	{
+		int32 In = 0, OutOf = 0, Past = 0, Tried = 0;
+		for (int32 b = 0; b < FMath::Min(Basins.Num(), 20); ++b)
+		{
+			SlonkHot::FHotSites Sites;
+			SlonkHot::SitesAround(P, nullptr, Basins[b].Dir, 1.0e6, true, Sites);
+			const int32 Own = Sites.Basins.IndexOfByPredicate([&](const FHotBasin& B) { return B.Seed == Basins[b].Seed; });
+			if (!TestTrue(TEXT("a basin is among those about it"), Own != INDEX_NONE) || Sites.Vents[Own]->Num() < SlonkHot::LeastVents) { continue; }
+			const FVector E = FVector::CrossProduct(FMath::Abs(Basins[b].Dir.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector, Basins[b].Dir).GetSafeNormal(), N = FVector::CrossProduct(Basins[b].Dir, E);
+			for (int32 a = 0; a < 16; ++a)
+			{
+				const FVector Way = E * FMath::Cos(a * PI / 8.0) + N * FMath::Sin(a * PI / 8.0);
+				auto At = [&](double F) { return (Basins[b].Dir + Way * (F * Basins[b].RadiusCm / R)).GetSafeNormal(); };
+				++Tried;
+				In += Sites.Bare(At(0.3), R, true) ? 1 : 0;
+				const FVector D = At(1.6);
+				bool bOther = false;
+				for (const FHotBasin& O : Sites.Basins) { bOther |= O.Seed != Basins[b].Seed && FVector::Dist(O.Dir, D) * R < 1.4 * O.RadiusCm; }
+				if (!bOther) { ++OutOf; Past += Sites.Bare(D, R, true) ? 1 : 0; }
+			}
+		}
+		TestTrue(TEXT("nothing grows about a basin's middle"), Tried > 100 && In == Tried);
+		TestTrue(TEXT("and it grows as ever past its edge"), OutOf > 50 && Past == 0);
+	}
+	// None is kept where a people have built; and theirs is the only difference they make.
+	{
+		const FCivilization People = SlonkCivs::Colonists();
+		SlonkHot::FHotSites All, Left;
+		SlonkHot::SitesAround(P, nullptr, Hot, 4.0e6, false, All);
+		SlonkHot::SitesAround(P, &People, Hot, 4.0e6, false, Left);
+		TArray<FTownSite> Towns;
+		SlonkCities::EnumerateTowns(P, People, Hot * R, 5.0e6, Towns, 4000);
+		int32 On = 0, Lost = 0;
+		for (const FHotBasin& B : All.Basins)
+		{
+			const bool bKept = Left.Basins.ContainsByPredicate([&B](const FHotBasin& O) { return O.Seed == B.Seed; });
+			const bool bTown = Towns.ContainsByPredicate([&](const FTownSite& T) { return FVector::Dist(T.LocalCm, B.Dir * R) < T.RadiusCm + B.RadiusCm; });
+			const bool bNear = Towns.ContainsByPredicate([&](const FTownSite& T) { return FVector::Dist(T.LocalCm, B.Dir * R) < 1.1 * T.RadiusCm + B.RadiusCm + 1.0e4; });
+			On += bKept && bTown ? 1 : 0;
+			Lost += !bKept && !bNear ? 1 : 0;
+		}
+		AddInfo(FString::Printf(TEXT("%d basins, %d of them where nobody has built (%d towns)"), All.Basins.Num(), Left.Basins.Num(), Towns.Num()));
+		TestTrue(TEXT("some built over, some not"), Left.Basins.Num() > 0 && Left.Basins.Num() < All.Basins.Num());
+		TestEqual(TEXT("none left under a town"), On, 0);
+		TestEqual(TEXT("and none lost but to one"), Lost, 0);
+	}
+	// The chunks' own plants and rocks keep off them: with the springs' ground cut out of a living world's woods, near and far.
+	{
+		FScatterSettings Living;
+		Living.Life = 1.f; Living.bCities = false;
+		// (The same land with no springs, its rain not water, to see what they keep off.)
+		FPlanetTerrainParams Dry = P;
+		Dry.Solvent = (uint8)ESolvent::Ammonia;
+		int32 Pieces = 0, Within = 0, OnSpring = 0, Else = 0;
+		for (int32 b = 0; b < FMath::Min(Basins.Num(), 40); ++b)
+		{
+			SlonkHot::FHotSites Sites;
+			SlonkHot::SitesAround(P, nullptr, Basins[b].Dir, 3.0e5, true, Sites);
+			// (At its middle, and across its edge, where what stands about it begins.)
+			const FVector East = FVector::CrossProduct(FMath::Abs(Basins[b].Dir.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector, Basins[b].Dir).GetSafeNormal();
+			for (int32 k = 0; k < 4; ++k)
+			{
+				const double EdgeCm = k == 3 ? 1.24e5 : 3.1e4;
+				const int32 Depth = FMath::RoundToInt32(FMath::Log2(0.5 * UE_DOUBLE_PI * R / EdgeCm));
+				int32 F = 0; int64 X = 0, Y = 0;
+				if (!UPlanetTerrainComponent::ChunkAt((Basins[b].Dir + East * ((k == 1 ? 0.9 : k == 2 ? -0.9 : 0.0) * Basins[b].RadiusCm / R)).GetSafeNormal(), Depth, F, X, Y)) { continue; }
+				TArray<FTransform> Xf[SlonkScatter::NumMeshes];
+				TArray<double> Drawn[SlonkScatter::NumMeshes];
+				UPlanetTerrainComponent::BuildChunkScatterForTest(P, Living, F, Depth, X, Y, 64, Xf, Drawn);
+				TArray<FTransform> XfElse[SlonkScatter::NumMeshes];
+				TArray<double> DrawnElse[SlonkScatter::NumMeshes];
+				UPlanetTerrainComponent::BuildChunkScatterForTest(Dry, Living, F, Depth, X, Y, 64, XfElse, DrawnElse);
+				for (int32 m = 0; m < SlonkScatter::NumMeshes; ++m) { for (const FTransform& T : XfElse[m]) { Else += Sites.Bare(T.GetLocation().GetSafeNormal(), R, SlonkScatter::IsPlant(m)) ? 1 : 0; } }
+				for (int32 m = 0; m < SlonkScatter::NumMeshes; ++m)
+				{
+					for (const FTransform& T : Xf[m])
+					{
+						const FVector D = T.GetLocation().GetSafeNormal();
+						++Pieces;
+						Within += Sites.Bare(D, R, SlonkScatter::IsPlant(m)) ? 1 : 0;
+						for (const TSharedPtr<const TArray<FHotVent>, ESPMode::ThreadSafe>& List : Sites.Vents) { for (const FHotVent& V : *List) { OnSpring += FVector::Dist(V.Dir, D) * R < V.RadiusCm ? 1 : 0; } }
+					}
+				}
+			}
+		}
+		AddInfo(FString::Printf(TEXT("%d plants and rocks on the chunks over 40 basins, %d of them on their ground, %d in a spring; %d on it where there are no springs"), Pieces, Within, OnSpring, Else));
+		TestTrue(TEXT("plants and rocks about the basins, and some that would stand on them"), Pieces > 300 && Else > 50);
+		TestEqual(TEXT("none on their ground"), Within, 0);
+		TestEqual(TEXT("none in a spring"), OnSpring, 0);
+	}
 	// A geyser plays for as much of the time as it should, never harder than its most, and rests.
 	{
 		FHotVent G;

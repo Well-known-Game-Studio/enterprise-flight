@@ -75,17 +75,27 @@ bool UPlanetSpringsComponent::EnsureMaterials()
 	return !bMissing;
 }
 
-void UPlanetSpringsComponent::Suspend()
+void UPlanetSpringsComponent::DropDrawn()
 {
 	for (const TPair<uint32, TObjectPtr<UDecalComponent>>& D : Grounds) { if (D.Value) { D.Value->DestroyComponent(); } }
 	for (const TPair<uint32, TObjectPtr<UStaticMeshComponent>>& S : Steams) { if (S.Value) { S.Value->DestroyComponent(); } }
-	Grounds.Reset(); Steams.Reset(); Drawn.Reset(); Sites = SlonkHot::FHotSites();
-	FoundFor = FVector(1.0e30, 0.0, 0.0);
+	Grounds.Reset(); Steams.Reset(); Drawn.Reset();
 	bGroundDone = false;
+	ChosenAt = -1.0e9;
+}
+
+void UPlanetSpringsComponent::Suspend()
+{
+	DropDrawn();
+	Sites = SlonkHot::FHotSites();
+	FoundFor = FVector(1.0e30, 0.0, 0.0);
 }
 
 void UPlanetSpringsComponent::Take(FFound& Found)
 {
+	// (On another land, or for other people, the same springs lie elsewhere: none of those drawn are kept.)
+	if (Found.On != DrawnOn) { DropDrawn(); }
+	DrawnOn = Found.On;
 	Sites = MoveTemp(Found.Sites);
 	FoundFor = Found.Centre;
 	bGroundDone = false;
@@ -124,6 +134,7 @@ void UPlanetSpringsComponent::PlaceGround(const FVector& ViewLocal, int32 Most)
 	for (int32 b = 0; b < Sites.Basins.Num(); ++b)
 	{
 		const FHotBasin& Basin = Sites.Basins[b];
+		if (Sites.Vents[b]->Num() < SlonkHot::LeastVents) { continue; }
 		const uint32 Key = Basin.Seed ^ 0x80000000u;
 		Want.Add(Key);
 		if (!Grounds.Contains(Key))
@@ -224,15 +235,22 @@ void UPlanetSpringsComponent::UpdateView(const APlayerController* PC, const FVec
 		Finding = {};
 		if (Found.IsValid()) { Take(*Found); }
 	}
-	if (!Finding.IsValid() && (FVector::Dist(Under, FoundFor) > AgainCm || FoundOn != P.Land.Get()))
+	// (Again once the world's worn land is there, whose ground is not what it was, or its people are others.)
+	const FCivilization People = Planet->GetPeople();
+	const bool bPeople = Planet->HasCities();
+	uint32 On = PointerHash(P.Land.Get());
+	if (bPeople) { for (const float X : { (float)People.Age, People.Density, People.CliffAffinity, People.StreetGrid, People.WetMin }) { On = HashCombineFast(On, GetTypeHash(X)); } }
+	if (!Finding.IsValid() && (FVector::Dist(Under, FoundFor) > AgainCm || FoundOn != On))
 	{
-		// (And again once the world's worn land is there, whose ground is not what it was.)
-		FoundOn = P.Land.Get();
-		Finding = Async(EAsyncExecution::ThreadPool, [Pc = P, Under, People = Planet->GetPeople(), bPeople = Planet->HasCities()]()
+		FoundOn = On;
+		Finding = Async(EAsyncExecution::ThreadPool, [Pc = P, Under, People, bPeople, On]()
 		{
 			TSharedPtr<FFound, ESPMode::ThreadSafe> Found = MakeShared<FFound, ESPMode::ThreadSafe>();
-			Found->Centre = Under;
+			Found->Centre = Under; Found->On = On;
 			SlonkHot::SitesAround(Pc, bPeople ? &People : nullptr, Under.GetSafeNormal(), BasinReachCm, true, Found->Sites);
+			// (Each basin's stain laid on the ground as it is drawn, which may stand well off what the basin was chosen by.)
+			SlonkLand::FWaitForDetailTiles Wait;
+			for (FHotBasin& B : Found->Sites.Basins) { B.GroundCm = SlonkTerrain::Sample(Pc, B.Dir, 400.0).HeightCm; }
 			return Found;
 		});
 	}
@@ -249,6 +267,8 @@ void UPlanetSpringsComponent::UpdateView(const APlayerController* PC, const FVec
 		Lean = (float)FMath::Clamp(Flat.Size() / 700.0, 0.08, 0.85);
 		ChosenAt = Now;
 		ChooseSteam(Local);
+		// (And the pools the view has come near enough to since: straight down on them, it has gone nowhere along the ground.)
+		bGroundDone = false;
 	}
 	PlaceGround(Local, 24);
 	GroundMID->SetScalarParameterValue(TEXT("Life"), Planet->GroundLife());

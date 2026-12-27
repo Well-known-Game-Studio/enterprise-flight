@@ -186,6 +186,8 @@ float2 SlonkColumnSpan(float3 O, float3 D, float Tilt, float R0, float Slope, fl
 	const float Tc = max((Da * Oa - dot(D, O)) / Den, 0.0);
 	const float Hc = clamp(O.z + D.z * Tc, 0.0, Top);
 	const float W = Wide * (R0 + Slope * Hc);
+	const float3 Off = O + D * Tc - A * (Oa + Da * Tc);
+	if (dot(Off, Off) > 1.6 * W * W) { return float2(1.0, 0.0); }
 	// (The nearer the ray runs along the column, the longer it is in it.)
 	const float Half = W / sqrt(Den) + 0.25 * Top * abs(Da);
 	float2 S = float2(max(Tc - Half, 0.0), Tc + Half);

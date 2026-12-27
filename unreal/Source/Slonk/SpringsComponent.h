@@ -36,8 +36,10 @@ public:
 	static FSteam SteamOf(const FHotVent& Vent);
 
 private:
-	struct FFound { SlonkHot::FHotSites Sites; FVector Centre = FVector::ZeroVector; };
+	struct FFound { SlonkHot::FHotSites Sites; FVector Centre = FVector::ZeroVector; uint32 On = 0; };
 	bool EnsureMaterials();
+	/** Lets go of everything drawn. */
+	void DropDrawn();
 	void Take(FFound& Found);
 	void PlaceGround(const FVector& ViewLocal, int32 Most);
 	void ChooseSteam(const FVector& ViewLocal);
@@ -59,8 +61,8 @@ private:
 	SlonkHot::FHotSites Sites;
 	TFuture<TSharedPtr<FFound, ESPMode::ThreadSafe>> Finding;
 	FVector FoundFor = FVector(1.0e30, 0.0, 0.0);
-	/** The worn land they were found on (its address alone). */
-	const void* FoundOn = nullptr;
+	/** What they were found for: the worn land (its address alone) and the people there. Asked for now, and drawn. */
+	uint32 FoundOn = 0, DrawnOn = 0;
 	bool bMissing = false;
 	bool bGroundDone = false;
 	double ChosenAt = -1.0e9;

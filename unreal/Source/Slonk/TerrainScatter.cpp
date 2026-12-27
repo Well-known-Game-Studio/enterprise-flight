@@ -803,7 +803,7 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 	const FCivilization ClearCiv = S.People.bInhabited ? S.People : SlonkCivs::Colonists();
 	// The hot springs' ground, where nothing grows (their own pools' looked for only by the near chunks, whose rocks would lie in them).
 	SlonkHot::FHotSites Hot;
-	SlonkHot::SitesAround(P, S.bCities ? &ClearCiv : nullptr, G.Origin.GetSafeNormal(), G.EdgeCm * 0.75 + 1.1e5, G.EdgeCm < 3.0e5, Hot);
+	SlonkHot::SitesAround(P, S.bCities ? &ClearCiv : nullptr, G.Origin.GetSafeNormal(), G.EdgeCm * 0.95 + 1.1e5, G.EdgeCm < 3.0e5, Hot);
 
 	// A strange world's giants standing on this chunk and just beyond it, as far as anything placed here might stand in
 	// one's foot: on the chunks the trees' own levels ride and finer (a far level's trees are specks, and its cells

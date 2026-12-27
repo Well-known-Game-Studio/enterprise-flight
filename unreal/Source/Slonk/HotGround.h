@@ -57,6 +57,8 @@ struct FHotVent
 
 namespace SlonkHot
 {
+	/** Fewer springs than this, and a basin's ground is as any other. */
+	constexpr int32 LeastVents = 4;
 	/** Whether a world has any: it rains water, over rock, under air. */
 	SLONK_API bool HasSprings(const FPlanetTerrainParams& P);
 	/** The basins whose middles lie within a reach of a place (a unit direction), cm, nearest first. Reads the ground's
@@ -78,9 +80,11 @@ namespace SlonkHot
 	/** (People: whoever lives on the world, who have built over any that lay under a town of theirs: those are left out. Null, or nobody:
 	 *  none are.) */
 	SLONK_API void SitesAround(const FPlanetTerrainParams& P, const FCivilization* People, const FVector& Dir, double ReachCm, bool bVents, FHotSites& Out);
-	/** The basin nearest a place (a unit direction) with a vent of a kind, within 2,500 km, and its greatest of that kind (a geyser:
-	 *  its highest). False where there is none. */
+	/** The basin nearest a place (a unit direction) with a vent of a kind, within 2,500 km (half the radius of a small world), and its
+	 *  greatest of that kind (a geyser: its highest). False where there is none. For the debug commands: it may take a second or so. */
 	SLONK_API bool Nearest(const FPlanetTerrainParams& P, const FCivilization* People, const FVector& From, EVent Kind, FHotBasin& OutBasin, FHotVent& OutVent);
+	/** Lets go of all that is kept, for the tests: it is worked out again as it is asked for. */
+	SLONK_API void Forget();
 	/** How hard a geyser plays at a time (the world's clock, s), 0 not at all to 1: up in a few seconds, then failing. */
 	SLONK_API double PlaysAt(const FHotVent& Vent, double TimeS);
 	SLONK_API const TCHAR* KindName(EVent Kind);

@@ -1,4 +1,5 @@
 #include "HotGround.h"
+#include "Hash/CityHash.h"
 #include "Civilization.h"
 #include "LandDetail.h"
 #include "LandLiquids.h"
@@ -102,7 +103,7 @@ void SlonkHot::BasinsAround(const FPlanetTerrainParams& P, const FVector& Dir, d
 				const double Ui = -1.0 + 2.0 * (I + 0.2 + 0.6 * Unit(Mix(H, 1u))) / G, Vj = -1.0 + 2.0 * (J + 0.2 + 0.6 * Unit(Mix(H, 2u))) / G;
 				const FVector D = SlonkTerrain::CubeDir(F, Ui, Vj);
 				if (FVector::Dist(D, Dir) * P.RadiusCm > ReachCm + 1.5e5) { continue; }
-				const uint64 Key = ((uint64)Land << 32) | H;
+				const uint64 Key = CityHash128to64({ ((uint64)Land << 32) | (uint32)F, ((uint64)(uint32)I << 32) | (uint32)J });
 				FHotBasin Site;
 				bool bKept = false;
 				{
@@ -227,7 +228,9 @@ bool SlonkHot::FHotSites::Bare(const FVector& Up, double RadiusCm, bool bPlant) 
 		const FHotBasin& B = Basins[b];
 		const double D = FVector::Dist(B.Dir, Up) * RadiusCm;
 		if (D > 1.5 * B.RadiusCm + 2.0e4) { continue; }
-		if (bPlant && D < 1.25 * B.RadiusCm)
+		// (A basin none of whose springs found level ground, by the land as it is drawn, is none.)
+		const bool bNone = Vents.IsValidIndex(b) && Vents[b].IsValid() && Vents[b]->Num() < LeastVents;
+		if (bPlant && !bNone && D < 1.25 * B.RadiusCm)
 		{
 			const double Edge = 0.85 + 0.5 * SlonkTerrain::Fbm(Up * (RadiusCm / 6.0e3) + FVector((B.Seed & 255u) * 0.37, 0.0, 0.0), 2, 2.3, 0.5);
 			if (D < Edge * B.RadiusCm) { return true; }
@@ -244,24 +247,38 @@ bool SlonkHot::FHotSites::Bare(const FVector& Up, double RadiusCm, bool bPlant) 
 bool SlonkHot::Nearest(const FPlanetTerrainParams& P, const FCivilization* People, const FVector& From, EVent Kind, FHotBasin& OutBasin, FHotVent& OutVent)
 {
 	TArray<FHotBasin> Basins;
-	for (const double ReachCm : { 4.0e6, 2.0e7, 8.0e7, 2.5e8 })
+	double Done = 0.0;
+	int32 Looked = 0;
+	for (const double Reach : { 4.0e6, 1.6e7, 8.0e7, 2.5e8 })
 	{
-		BasinsAround(P, From, FMath::Min(ReachCm, 1.2 * P.RadiusCm), Basins);
-		for (int32 b = 0; b < FMath::Min(Basins.Num(), 40); ++b)
+		const double ReachCm = FMath::Min(Reach, 0.5 * P.RadiusCm);
+		if (ReachCm <= Done) { break; }
+		BasinsAround(P, From, ReachCm, Basins);
+		for (const FHotBasin& B : Basins)
 		{
+			// (Those nearer than the last reach have been looked at; and no more than some hundreds in all.)
+			if (FVector::Dist(B.Dir, From) * P.RadiusCm <= Done) { continue; }
+			if (++Looked > 300) { return false; }
 			// (Itself among the few about it that nobody has built on.)
 			FHotSites There;
-			SitesAround(P, People, Basins[b].Dir, 100.0, true, There);
+			SitesAround(P, People, B.Dir, 100.0, true, There);
 			if (There.Basins.Num() == 0) { continue; }
 			const FHotVent* Best = nullptr;
 			for (const FHotVent& V : *There.Vents[0])
 			{
 				if (V.Kind == Kind && (!Best || (Kind == EVent::Geyser ? V.HeightCm > Best->HeightCm : V.RadiusCm > Best->RadiusCm))) { Best = &V; }
 			}
-			if (Best) { OutBasin = Basins[b]; OutVent = *Best; return true; }
+			if (Best) { OutBasin = There.Basins[0]; OutVent = *Best; return true; }
 		}
+		Done = ReachCm;
 	}
 	return false;
+}
+
+void SlonkHot::Forget()
+{
+	FWriteScopeLock Lock(GHotLock);
+	GBasins.Reset(); GVents.Reset(); GBuilt.Reset();
 }
 
 double SlonkHot::PlaysAt(const FHotVent& V, double TimeS)
