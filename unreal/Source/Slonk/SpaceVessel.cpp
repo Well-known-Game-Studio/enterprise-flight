@@ -1551,8 +1551,9 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 	const EStarshipClass BuiltClass = SlonkDesign::ResolveShip(ShipClass, Rng);
 	if (SlonkDesign::IsKlingon(BuiltClass))
 	{
-		const bool Refit = BuiltClass == EStarshipClass::Ktinga;
-		const bool Brass = Refit && uint32(Seed)%3 == 0;
+		const bool Refit = SlonkDesign::IsKtinga(BuiltClass);
+		const bool Flagship = BuiltClass == EStarshipClass::KtingaFlagship;
+		const bool Brass = Flagship || (Refit && uint32(Seed)%3 == 0);
 		WindowSaucerRadius = 0.f;
 		WindowHullMinX = L;
 		WindowHullMaxX = -L;
@@ -1561,6 +1562,13 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 			Refit ? FLinearColor(.078f,.125f,.107f) : FLinearColor(.174f,.217f,.227f),
 			Brass ? FLinearColor(.53f,.29f,.089f) : FLinearColor(.34f,.047f,.024f),
 			Refit ? FLinearColor(.27f,.31f,.195f) : FLinearColor(.39f,.45f,.44f) };
+		if (Flagship)
+		{
+			HullColor = FLinearColor(.218f,.215f,.174f);
+			HullAccentColors[1] = FLinearColor(.103f,.088f,.072f);
+			HullAccentColors[2] = FLinearColor(.68f,.335f,.103f);
+			HullAccentColors[3] = FLinearColor(.46f,.397f,.28f);
+		}
 		HullMetallic = Refit ? .52f : .29f;
 		HullRoughness = Refit ? .46f : .53f;
 		GlowIntensity = 23.f;
@@ -1634,10 +1642,10 @@ void AProceduralStarship::OnMeshesBuilt()
 	const EStarshipClass Built=GetBuiltClass();
 	if (SlonkDesign::IsKlingon(Built))
 	{
-		CruiserFinish(HullMID,Built==EStarshipClass::Ktinga,SizeCm,Seed,0);
+		CruiserFinish(HullMID,SlonkDesign::IsKtinga(Built),SizeCm,Seed,0);
 		for (int I=0; I<AccentMIDs.Num(); ++I)
 		{
-			CruiserFinish(AccentMIDs[I],Built==EStarshipClass::Ktinga,SizeCm,Seed,I+1);
+			CruiserFinish(AccentMIDs[I],SlonkDesign::IsKtinga(Built),SizeCm,Seed,I+1);
 		}
 	}
 	if (SlonkDesign::IsFleetClass(Built))
@@ -1690,7 +1698,7 @@ void AProceduralStarship::OnMeshesBuilt()
 			ApplyWindowParams(EchoHullMIDs[i]);
 			if (SlonkDesign::IsKlingon(Built))
 			{
-				CruiserFinish(EchoHullMIDs[i],Built==EStarshipClass::Ktinga,SizeCm,Seed,0);
+				CruiserFinish(EchoHullMIDs[i],SlonkDesign::IsKtinga(Built),SizeCm,Seed,0);
 			}
 			if (SlonkDesign::IsFleetClass(Built))
 			{

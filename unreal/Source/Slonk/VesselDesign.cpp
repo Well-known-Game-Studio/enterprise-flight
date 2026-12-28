@@ -14,6 +14,7 @@ namespace SlonkDesign
 		case EStarshipClass::Freighter: return TEXT("Freighter");
 		case EStarshipClass::D7: return TEXT("D7");
 		case EStarshipClass::Ktinga: return TEXT("K't'inga");
+		case EStarshipClass::KtingaFlagship: return TEXT("K't'inga flagship");
 		default: return TEXT("Unidentified");
 		}
 	}

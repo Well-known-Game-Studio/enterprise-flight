@@ -185,6 +185,20 @@ Both classes share normalized stations in KlingonHulls.cpp. The seed controls sp
 
 Selection is explicit. Existing Auto patrols, unidentified encounters and Starfleet records keep their previous behavior. The guns and torpedo aperture are visual geometry. They do not define weapons or faction behavior.
 
+## R60 Wings, engine housings and ceremonial flagship
+
+The [Klingon cruiser gallery](https://www.ex-astris-scientia.org/scans/d7ktinga1.htm) informed the swept wing outline and engine proportions. Nine cross sections carry each wing from a thick root across a narrow outer panel to a flared drive saddle. The nacelles use flat side elevations with a stepped top, a chamfered keel and inset grilles on both faces. The forward emitters have rectangular housings.
+
+To spawn the ceremonial cruiser, select **Ktinga Flagship** on a procedural starship, or set these fields before finishing a deferred spawn.
+
+```cpp
+Ship->ShipClass = EStarshipClass::KtingaFlagship;
+Ship->SizeCm = 21400.f;
+Ship->Seed = 24;
+```
+
+The selected class supplies a warm metallic finish, raised wing chevrons, a taller command deck with bronze bands and decorated drive rails for any seed. Seed 24 matches the review footage. Standard Ktinga ships still have their occasional brass trim. Flagship selection carries no automatic mission, crew or traffic assignment.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.

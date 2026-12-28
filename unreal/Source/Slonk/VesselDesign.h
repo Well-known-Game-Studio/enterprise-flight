@@ -20,9 +20,14 @@ namespace SlonkDesign
 		return Class == EStarshipClass::Constitution || Class == EStarshipClass::Miranda || Class == EStarshipClass::Excelsior;
 	}
 
+	inline bool IsKtinga(EStarshipClass Class)
+	{
+		return Class == EStarshipClass::Ktinga || Class == EStarshipClass::KtingaFlagship;
+	}
+
 	inline bool IsKlingon(EStarshipClass Class)
 	{
-		return Class == EStarshipClass::D7 || Class == EStarshipClass::Ktinga;
+		return Class == EStarshipClass::D7 || IsKtinga(Class);
 	}
 
 	void BuildKlingon(EStarshipClass Class, int32 Seed, float Length, UDynamicMesh* Hull,
