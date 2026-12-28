@@ -10,6 +10,8 @@
 #include "Missions.h"
 #include "Exploration.generated.h"
 
+struct FCivilization;
+
 UENUM(BlueprintType)
 enum class EChartState : uint8 { Unknown = 0, Charted, Surveyed, Count UMETA(Hidden) };
 
@@ -121,8 +123,15 @@ public:
 	/** Where an entry's star is (the catalogue's bearing when there is no world). */
 	FVector StarLocation(const FCatalogueEntry& E) const;
 
-	/** A people nobody has met: a name from the generator, never one in the records. */
+	/** A people nobody has met: a name from the generator, never one in the records, nor that of a people of any world there is. */
 	FString NewSpeciesName(FRandomStream& R) const;
+	/** The people native to that world of the system the ship is in, or null: nobody lives there, or there is no such world in it. */
+	const FCivilization* NativesHere(const FString& World) const;
+	/** A people of a world of the system the ship is in who have ships of their own and are not in the records; or, given a name,
+	 *  those of that name, met or not. Null for none. */
+	const FCivilization* SpacefarersHere(const FString& Species = FString()) const;
+	/** The same out of any peoples: the first by name of those that will do, whatever order they come in. */
+	static const FCivilization* PickSpacefarers(const TArray<const FCivilization*>& Peoples, const TArray<FContactRecord>& Met, const FString& Species = FString());
 	void RecordContact(const FString& Species, const FString& System, int32 Relation, const FString& Note);
 	const FContactRecord* ContactWith(const FString& Species) const;
 	const TArray<FContactRecord>& GetContacts() const { return Contacts; }

@@ -40,7 +40,7 @@ FString FCivilization::BuildsHow() const
 	case EMassing::Stacked: How = TEXT("cities stacked block on block and disc on disc, wider above than below"); break;
 	case EMassing::Hanging: How = TEXT("cities hung from great frames, clear of the ground"); break;
 	case EMassing::Buried: How = TEXT("cities dug into the ground, all turf and wells of storeys"); break;
-	default: How = Figure == ETownFigure::Hex ? TEXT("cities of six-sided blocks") : TEXT("cities of blocks and towers"); break;
+	default: How = Figure == ETownFigure::Hex ? TEXT("cities of six-sided blocks") : Age == ETechAge::Industrial ? TEXT("brick towns, works and chimneys") : TEXT("cities of blocks and towers"); break;
 	}
 	if (Figure != ETownFigure::Square) { How += Figure == ETownFigure::Hex ? TEXT(", their streets a honeycomb") : TEXT(", their streets in rings about the heart"); }
 	return How;

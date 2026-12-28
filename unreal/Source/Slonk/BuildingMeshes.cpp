@@ -302,12 +302,12 @@ namespace
 		{
 			Lathe(Prof, Segments, bSmooth, [Surf](int32) { return Surf; }, Phase, HullBand, Cap);
 		}
-		/** What Fn builds, faces and collision, carried by Off. */
+		/** What Fn builds, faces and collision, carried by Off (and the heights its walls run between, which their windows go by). */
 		void Moved(const FVector3d& Off, TFunctionRef<void()> Fn)
 		{
 			const int32 V0 = M.MaxVertexID(), P0 = Parts.Num();
 			Fn();
-			for (int32 v = V0; v < M.MaxVertexID(); ++v) { M.SetVertex(v, M.GetVertex(v) + Off); }
+			for (int32 v = V0; v < M.MaxVertexID(); ++v) { M.SetVertex(v, M.GetVertex(v) + Off); Corners[v].Uv[2] += FVector2f((float)Off.Z, (float)Off.Z); }
 			for (int32 i = P0; i < Parts.Num(); ++i) { Parts[i].Min += Off; Parts[i].Max += Off; for (FVector3d& V : Parts[i].Points) { V += Off; } }
 		}
 		/** A box's underside, where the box stands out over what is under it: at every level of detail, as Box draws it in the first alone. */
@@ -632,7 +632,8 @@ namespace
 			S.bOwnRounds = true;
 			S.Lathe(Prof, 32, true, [](int32 i) { const int32 j = (i + 3) % 4; return i == 0 || j == 0 ? ESurf::Trim : (j == 1 ? ESurf::Wall : (j == 2 ? ESurf::Turf : ESurf::Glass)); }, UE_DOUBLE_HALF_PI, 0, ESurf::Trim);
 			S.Parts.Reset();
-			S.Drum(0.21, -0.5, 0.13, 0.48);
+			S.Drum(0.21, -0.5, 0.13, -0.38);
+			S.Drum(0.13, -0.38, 0.13, 0.48);
 			for (int32 k = 0; k < 4; ++k) { S.Drum(Rd[k], Zd[k] + 0.035, Rd[k], Zd[k] + 0.155, 16); }
 			break;
 		}
@@ -721,7 +722,7 @@ namespace
 		}
 		case EBuildingKind::Lantern:
 			S.bOwnRounds = true;
-			S.Lathe({ V2(0.5, -0.5), V2(0.45, -0.42), V2(0.38, -0.34), V2(0.33, -0.3), V2(0.33, -0.21), V2(0.27, -0.17), V2(0.15, -0.14), V2(0.0, -0.13) }, 28, true, [](int32 i) { return i == 3 ? ESurf::Wall : ESurf::Turf; });
+			S.Lathe({ V2(0.5, -0.5), V2(0.45, -0.42), V2(0.38, -0.34), V2(0.33, -0.3), V2(0.33, -0.21), V2(0.27, -0.17), V2(0.15, -0.14), V2(0.0, -0.13) }, 28, true, [](int32 i) { return i == 3 ? ESurf::Wall : ESurf::Turf; }, UE_DOUBLE_HALF_PI, 3);
 			S.Loft(FShape::Hex(0.16, 0.16), -0.2, FShape::Hex(0.05, 0.05), 0.46, ESurf::Glass);
 			S.HexCap(FShape::Hex(0.05, 0.05), 0.46, ESurf::Trim);
 			S.Mast(0.0, 0.0, 0.008, 0.46, 0.5);
@@ -819,6 +820,27 @@ UStaticMesh* SlonkBuildings::GetMesh(EBuildingKind Kind)
 	}
 	GMeshes[K] = Mesh;
 	return Mesh;
+}
+
+double SlonkBuildings::WorstWallSpan(EBuildingKind Kind)
+{
+	FDynamicMesh3 Dm;
+	Build(Dm, Kind, 0, nullptr);
+	double Worst = 0.0;
+	const FDynamicMeshUVOverlay* Span = Dm.Attributes()->GetUVLayer(2);
+	const FDynamicMeshUVOverlay* Surf = Dm.Attributes()->GetUVLayer(3);
+	for (int32 T : Dm.TriangleIndicesItr())
+	{
+		const FIndex3i Tv = Dm.GetTriangle(T), Es = Span->GetTriangle(T), Ef = Surf->GetTriangle(T);
+		for (int32 k = 0; k < 3; ++k)
+		{
+			if (FMath::RoundToInt32(Surf->GetElement(Ef[k]).X) != (int32)ESurf::Wall) { continue; }
+			const FVector2f Z = Span->GetElement(Es[k]);
+			const double At = Dm.GetVertex(Tv[k]).Z / 100.0 + 0.5;
+			Worst = FMath::Max3(Worst, (double)Z.X - At, At - (double)Z.Y);
+		}
+	}
+	return Worst;
 }
 
 void SlonkBuildings::ShapeStats(EBuildingKind Kind, double& OutVolume, double& OutWorstFacing, int32& OutCollisionParts)

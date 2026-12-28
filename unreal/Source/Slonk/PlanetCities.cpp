@@ -1138,8 +1138,8 @@ namespace
 				L.Mid = C; L.Front = Facing((int32)(Mix(H, 21u) % 6u)); L.Along = FVector2D(-L.Front.Y, L.Front.X); L.Wide = L.Deep = Side; L.H = H; L.bBlock = true;
 				continue;
 			}
-			// Along a side as far as the next side's leave room for at the back.
-			const double Deep = 0.44 * Side, Wide = 1.1547005 * (Side - Deep) - 100.0;
+			// Along a side as far as the next side's leave room for at the back, and a gap between them (FLots keeps 150 cm).
+			const double Deep = 0.44 * Side, Wide = 1.1547005 * (Side - Deep) - 200.0;
 			for (int32 s = 0; s < 6; ++s)
 			{
 				FCityLot& L = Out.AddDefaulted_GetRef();
@@ -1302,7 +1302,7 @@ namespace
 					Low = FMath::Min(Low, H); S0.HeightCm = FMath::Max((double)S0.HeightCm, H);
 				}
 				PlaceOnGround(OutByKind, K::Pad, F.Up, F.GX, R, S0, Low, PadCm, PadCm, 50.0, 150.0, true);
-				Lots.Take(FVector2D::ZeroVector, FVector2D(1.0, 0.0), 9000.0, 9000.0);
+				Lots.Take(FVector2D::ZeroVector, FVector2D(1.0, 0.0), PadCm / Body, PadCm / Body);
 				++Count;
 			}
 		}
@@ -1337,8 +1337,9 @@ namespace
 			const FPlanetTerrainSample S = SlonkTerrain::Sample(P, Dir, 400.0, Hill);
 			double Low = 0.0;
 			if (!Buildable(S) || !Own.Owns(Dir, HalfDiag(W, D)) || !Lots.Free(PlanC, X2, PlanW * Own1, PlanD * Own1) || !StandsOn(P, Dir, Facing, S, Hill, W, D, Low) || !Lots.Take(PlanC, X2, PlanW * Own1, PlanD * Own1)) { return false; }
-			// (What is round or dug in, or stands on a mast, goes down into a slope: the corners of a footing would stand out round it.)
-			PlaceOnGround(OutByKind, Kind, Dir, Facing, R, S, Low, W, D, Hgt, 150.0, SlonkBuildings::Sides(Kind) != 0 && Kind != K::Stalk);
+			// (What is round, six-sided or dug in, or stands on a mast, goes down into a slope: the corners of a footing would stand out
+			// round it, and those of one under a whole six-sided block across the street.)
+			PlaceOnGround(OutByKind, Kind, Dir, Facing, R, S, Low, W, D, Hgt, 150.0, SlonkBuildings::Sides(Kind) == 4 && Kind != K::Stalk);
 			++Count;
 			return true;
 		};

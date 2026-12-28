@@ -492,12 +492,47 @@ FString UExplorationSubsystem::NewSpeciesName(FRandomStream& R) const
 {
 	TSet<FString> Used;
 	for (const FContactRecord& C : Contacts) { Used.Add(C.Species); }
+	for (const TPair<FString, TWeakObjectPtr<AStarSystem>>& S : Systems)
+	{
+		if (!S.Value.IsValid()) { continue; }
+		for (const APlanetBody* P : S.Value->Planets) { if (P && P->HasNatives()) { Used.Add(P->GetPeople().Species); } }
+	}
 	for (int32 Attempt = 0; Attempt < 32; ++Attempt)
 	{
 		const FString Name = SlonkCivs::SpeciesName(R);
 		if (!Used.Contains(Name)) { return Name; }
 	}
 	return FString::Printf(TEXT("People %d"), Contacts.Num() + 1);
+}
+
+const FCivilization* UExplorationSubsystem::NativesHere(const FString& World) const
+{
+	const FCatalogueEntry* E = Here();
+	const AStarSystem* S = E ? SystemOf(*E) : nullptr;
+	if (!S) { return nullptr; }
+	for (const APlanetBody* P : S->Planets) { if (P && P->GetDisplayName() == World) { return P->HasNatives() ? &P->GetPeople() : nullptr; } }
+	return nullptr;
+}
+
+const FCivilization* UExplorationSubsystem::SpacefarersHere(const FString& Species) const
+{
+	const FCatalogueEntry* E = Here();
+	const AStarSystem* S = E ? SystemOf(*E) : nullptr;
+	TArray<const FCivilization*> Peoples;
+	if (S) { for (const APlanetBody* P : S->Planets) { if (P && P->HasNatives()) { Peoples.Add(&P->GetPeople()); } } }
+	return PickSpacefarers(Peoples, Contacts, Species);
+}
+
+const FCivilization* UExplorationSubsystem::PickSpacefarers(const TArray<const FCivilization*>& Peoples, const TArray<FContactRecord>& Met, const FString& Species)
+{
+	const FCivilization* Of = nullptr;
+	for (const FCivilization* C : Peoples)
+	{
+		if (!C || !C->bInhabited || C->bColonists || C->Age != ETechAge::Starfaring || C->Species.IsEmpty()) { continue; }
+		if (!Species.IsEmpty() ? C->Species != Species : Met.ContainsByPredicate([C](const FContactRecord& M) { return M.Species == C->Species; })) { continue; }
+		if (!Of || C->Species < Of->Species) { Of = C; }
+	}
+	return Of;
 }
 
 void UExplorationSubsystem::RecordContact(const FString& Species, const FString& System, int32 Relation, const FString& Note)

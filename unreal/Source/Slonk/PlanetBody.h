@@ -591,10 +591,6 @@ public:
 	/** Whether the world of that display name has anyone living on it now (IsInhabited), for a chart made before it
 	 *  had a people of its own: nothing of ours goes in their sky. False if there is no such world. */
 	static bool IsNamedWorldInhabited(UWorld* World, const FString& Name);
-	/** The people native to the world of that display name, or null: nobody lives there, or there is no such world here. */
-	static const FCivilization* NativesOfNamedWorld(UWorld* World, const FString& Name);
-	/** A native people of one of the worlds here who have ships of their own, or null: whose vessel it is that meets a newcomer. */
-	static const FCivilization* SpacefarersHere(UWorld* World);
 	/** Who lives here from now on (the `ship people` command): their lights, their colours, their towns rebuilt. */
 	void SetPeople(const FCivilization& People);
 	/** Reach (km) within which towns are built around the view; 0 switches the buildings off. */

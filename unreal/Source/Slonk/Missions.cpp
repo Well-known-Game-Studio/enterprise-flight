@@ -1673,7 +1673,7 @@ bool UMissionSubsystem::PickTarget(FMission& M, FRandomStream& R)
 		if (!X) { return false; }
 		// Whose ship she is: the people of a world here, where one has ships and has not been met; else someone from further off.
 		FString Name = X->NewSpeciesName(R);
-		if (const FCivilization* Who = APlanetBody::SpacefarersHere(GetWorld())) { if (!X->ContactWith(Who->Species)) { Name = Who->Species; } }
+		if (const FCivilization* Who = X->SpacefarersHere()) { Name = Who->Species; }
 		M.TargetKind = EMissionTarget::Vessel; M.TargetName = FString::Printf(TEXT("Unknown vessel %d"), M.Id); M.Group = FName(*Name); return true;
 	}
 	case EMissionKind::PreWarp:
@@ -1683,9 +1683,9 @@ bool UMissionSubsystem::PickTarget(FMission& M, FRandomStream& R)
 		const FCatalogueEntry* E = X ? X->Here() : nullptr;
 		if (!E || E->PreWarpWorld.IsEmpty()) { return false; }
 		M.TargetKind = EMissionTarget::World; M.TargetName = E->PreWarpWorld;
-		// By their own name, where the world is here to ask.
-		const FCivilization* Who = APlanetBody::NativesOfNamedWorld(GetWorld(), E->PreWarpWorld);
-		M.Group = Who && !Who->Species.IsEmpty() ? FName(*Who->Species) : FName(*FString::Printf(TEXT("%s people"), *E->PreWarpWorld)); return true;
+		// By their own name, where the world is here to ask (and no other people went into the records under it).
+		const FCivilization* Who = X->NativesHere(E->PreWarpWorld);
+		M.Group = Who && !Who->Species.IsEmpty() && !X->ContactWith(Who->Species) ? FName(*Who->Species) : FName(*FString::Printf(TEXT("%s people"), *E->PreWarpWorld)); return true;
 	}
 	case EMissionKind::Beacon: M.TargetKind = EMissionTarget::None; return true;   // the signal gives the target when decoded
 	case EMissionKind::TimeLoop: case EMissionKind::Leviathan: case EMissionKind::LostBoat: case EMissionKind::Assize: M.TargetKind = EMissionTarget::None; return true;   // it is where the ship is
@@ -1878,10 +1878,13 @@ FMission UMissionSubsystem::MakeMission(EMissionKind Kind, EMissionSource Source
 	{
 		const FString P = M.Group.ToString();
 		// How tall they are beside us, where it is known whose people they are.
-		const FCivilization* Who = APlanetBody::SpacefarersHere(GetWorld());
-		const float Body = Who && Who->Species == P ? Who->BodyScale : 1.2f;
-		const TCHAR* Tall = Body >= 1.5f ? TEXT("Three of them in the shuttle bay, for they would not have stood upright in the transporter room; the mess hall has never been so quiet, or so warm afterwards.")
-			: Body <= 0.8f ? TEXT("Three of them in the transporter room, none of them up to the captain's chest; the mess hall has never been so quiet, or so warm afterwards.")
+		const UExplorationSubsystem* X = Exploration();
+		const FCivilization* Who = X ? X->SpacefarersHere(P) : nullptr;
+		const float Body = Who ? Who->BodyScale : 1.2f;
+		const TCHAR* Tall = Body >= 1.6f ? TEXT("Three of them in the shuttle bay, for they would not have stood upright in the transporter room; the mess hall has never been so quiet, or so warm afterwards.")
+			: Body <= 0.7f ? TEXT("Three of them in the transporter room, none of them up to the captain's chest; the mess hall has never been so quiet, or so warm afterwards.")
+			: Body < 0.95f ? TEXT("Three of them in the transporter room, a head shorter than the ensign on the console; the mess hall has never been so quiet, or so warm afterwards.")
+			: Body < 1.1f ? TEXT("Three of them in the transporter room, able to look the captain in the eye; the mess hall has never been so quiet, or so warm afterwards.")
 			: TEXT("Three of them in the transporter room, taller than anyone expected; the mess hall has never been so quiet, or so warm afterwards.");
 		M.Title = TEXT("First contact"); M.Standing = 40;
 		M.Brief = TEXT("A vessel of no known design has come out of the dark and holds station off the bow, her lights slow and strange. Nobody has met these people. Whatever is said in the next hour will be the first of it.");
@@ -1907,8 +1910,9 @@ FMission UMissionSubsystem::MakeMission(EMissionKind Kind, EMissionSource Source
 		M.Title = FString::Printf(TEXT("A civilisation on %s"), *T); M.Standing = 12; M.FailLoss = 30;
 		M.Brief = FString::Printf(TEXT("%s has a people of its own: their towns, their roads, a people who have not left their world. The Prime Directive applies. Nothing the ship does here can be undone."), *T);
 		// What is to be seen of them from up here, and their name for themselves, where the world is here to look at.
-		const FCivilization* Who = APlanetBody::NativesOfNamedWorld(GetWorld(), M.TargetName);
-		const FString How = Who ? Who->BuildsHow() : FString(), Named = Who && !Who->Species.IsEmpty() ? FString::Printf(TEXT(" They call themselves the %s."), *Who->Species) : FString();
+		const UExplorationSubsystem* X = Exploration();
+		const FCivilization* Who = X ? X->NativesHere(M.TargetName) : nullptr;
+		const FString How = Who ? Who->BuildsHow() : FString(), Named = Who && M.Group == FName(*Who->Species) ? FString::Printf(TEXT(" They call themselves the %s."), *Who->Species) : FString();
 		FMissionStage S0 = Stage(TEXT("In orbit"), FString::Printf(TEXT("%s turns below, its lights coming on along the terminator.%s Their sky is clear of anything that might see the ship, so far."), *T,
 			How.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" The long lenses show %s."), *How)));
 		S0.Options.Add(Opt(TEXT("Observe from high orbit, sensors passive"), S::Science, 40.f, D::Science, TEXT("Discovery"), TEXT(""), *(FString(TEXT("Days of patient listening: their broadcasts, their cities, their arguments. A people, recorded.")) + Named), TEXT("The sensors catch little through their weather; the record is thin."), -1, -1, false, 0.f, 150));

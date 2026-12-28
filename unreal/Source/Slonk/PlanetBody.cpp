@@ -3640,25 +3640,6 @@ void APlanetBody::SetNightLights(float Intensity)
 	}
 }
 
-const FCivilization* APlanetBody::NativesOfNamedWorld(UWorld* World, const FString& Name)
-{
-	if (!World) { return nullptr; }
-	for (TActorIterator<APlanetBody> B(World); B; ++B) { if (B->GetDisplayName() == Name) { return B->HasNatives() ? &B->GetPeople() : nullptr; } }
-	return nullptr;
-}
-
-const FCivilization* APlanetBody::SpacefarersHere(UWorld* World)
-{
-	if (!World) { return nullptr; }
-	// (The first by name, whatever order the worlds were made in: a cooked game keeps another.)
-	const APlanetBody* Of = nullptr;
-	for (TActorIterator<APlanetBody> B(World); B; ++B)
-	{
-		if (B->HasNatives() && B->GetPeople().Age == ETechAge::Starfaring && !B->GetPeople().Species.IsEmpty() && (!Of || B->GetDisplayName() < Of->GetDisplayName())) { Of = *B; }
-	}
-	return Of ? &Of->GetPeople() : nullptr;
-}
-
 bool APlanetBody::IsNamedWorldInhabited(UWorld* World, const FString& Name)
 {
 	if (!World) { return false; }

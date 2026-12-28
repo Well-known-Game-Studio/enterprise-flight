@@ -303,6 +303,7 @@ bool FSlonkCitiesShapesTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("%s is wound outward (a positive volume, under the box's)"), Name), Volume > 0.01 && Volume <= 1.2);
 		TestTrue(FString::Printf(TEXT("%s shades each face as it faces"), Name), Facing > 0.0);
 		TestTrue(FString::Printf(TEXT("%s has collision of its own shape"), Name), K == EBuildingKind::Fire ? Parts == 0 : Parts > 0);
+		TestTrue(FString::Printf(TEXT("%s has its walls where their windows are laid"), Name), SlonkBuildings::WorstWallSpan(K) < 0.002);
 	}
 	return true;
 }
@@ -452,6 +453,14 @@ bool FSlonkCitiesStreetsTest::RunTest(const FString& Parameters)
 		AddInfo(FString::Printf(TEXT("%s, %.1f times our size: %d buildings in %d towns, %d in a street (%.2f m at the worst), %.0f%% within a garden of one; in the middle of the fullest city %.0f%% of the ground along them built on; print %08x"),
 			Age == ETechAge::Industrial ? TEXT("industrial") : (Age == ETechAge::Modern ? TEXT("modern") : TEXT("starfaring")), Who.Body, All, Towns, In, -Worst / 100.0, 100.0 * Near / FMath::Max(All, 1), 100.0 * Fullest, Print));
 		TestTrue(TEXT("towns to look at"), All > (Who.Body > 1.f ? 150 : 500));
+#if PLATFORM_WINDOWS
+		// Our own cities stand where they stood, building for building. (Of a change meant to move them, these are the new prints.)
+		if (Who.Body <= 1.f)
+		{
+			const uint32 Stood = Age == ETechAge::Industrial ? 0x90f92193u : (Age == ETechAge::Modern ? 0x2d87b3bau : 0x3dd2722du);
+			TestTrue(FString::Printf(TEXT("no building moved (print %08x, it was %08x)"), Print, Stood), Print == Stood);
+		}
+#endif
 		TestEqual(TEXT("no building stands in a street"), In, 0);
 		TestTrue(TEXT("most stand along one"), Near * 10 > All * 6);
 		TestTrue(TEXT("the middle of a city is built up along its streets"), Fullest > 0.5);
@@ -532,10 +541,11 @@ bool FSlonkCitiesStrangeTest::RunTest(const FString& Parameters)
 				for (int32 k = 0; k < (int32)K::Count; ++k)
 				{
 					if (One[k].Num() > 0) { Kinds.Add((K)k); }
-					if (k != (int32)K::Pad && k != (int32)K::Footing)
+					if (k != (int32)K::Pad)
 					{
 						for (const FTownBuilding& B : One[k])
 						{
+							if (k == (int32)K::Footing && FVector::Dist(B.GetLocation().GetSafeNormal() * P.RadiusCm, T.LocalCm) < 100.0) { continue; }		// (the pad's, in its park)
 							double Least = 1.0e30;
 							const FVector S = B.GetScale3D() * 50.0;
 							for (const FVector2D& V : Outline((K)k)) { Least = FMath::Min(Least, SlonkCities::OffStreetCm(P, Civ, T, (B.GetLocation() + B.GetRotation().GetAxisX() * (V.X * S.X) + B.GetRotation().GetAxisY() * (V.Y * S.Y)).GetSafeNormal())); }
@@ -554,13 +564,13 @@ bool FSlonkCitiesStrangeTest::RunTest(const FString& Parameters)
 		for (int32 i = 0; i < Built.All.Num(); ++i)
 		{
 			const FBuilt::FB& A = Built.All[i];
-			if (A.Kind == K::Footing) { continue; }
 			TArray<FVector2D> Oa = Outline(A.Kind);
 			for (FVector2D& V : Oa) { V *= FVector2D(A.Hw, A.Hd); }
 			Built.ForNear(i, [&](int32 j)
 			{
 				const FBuilt::FB& B = Built.All[j];
-				if (j < i || B.Kind == K::Footing) { return; }
+				// (A footing is under its own, and over none else's ground.)
+				if (j < i || ((A.Kind == K::Footing) != (B.Kind == K::Footing) && FVector::Dist(A.C.GetSafeNormal(), B.C.GetSafeNormal()) * P.RadiusCm < 100.0)) { return; }
 				TArray<FVector2D> Ob = Outline(B.Kind);
 				for (FVector2D& V : Ob) { V = FBuilt::InPlane(A, B.C - A.C) + FBuilt::InPlane(A, B.X) * (V.X * B.Hw) + FBuilt::InPlane(A, B.Y) * (V.Y * B.Hd); }
 				auto Apart = [&](const TArray<FVector2D>& Of)

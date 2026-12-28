@@ -83,4 +83,7 @@ namespace SlonkBuildings
 	 *  are wound outward), the worst agreement of a face's winding with the normals at its corners (-1..1; above 0
 	 *  when every face shows its outside and shades as it faces) and how many convex parts its collision has. */
 	SLONK_API void ShapeStats(EBuildingKind Kind, double& OutVolume, double& OutWorstFacing, int32& OutCollisionParts);
+	/** How far any corner of the kind's walls lies outside the heights its wall says it runs between, in shares of its height, for the
+	 *  tests: what lies outside them has no windows. */
+	SLONK_API double WorstWallSpan(EBuildingKind Kind);
 }
