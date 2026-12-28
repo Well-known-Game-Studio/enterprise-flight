@@ -568,7 +568,7 @@ void UMissionSubsystem::AdvanceSeconds(float Seconds, const FMissionShipState& S
 		if (M.Kind != EMissionKind::Assize || M.State != EMissionState::Active) { continue; }
 		M.DeadlineStardate = Stardate() + M.HoursLeft / 24.0;
 		if (GetWorld() && !AAssizeBench::FindByMission(GetWorld(), M.Id)) { SpawnBench(M); }
-		if (bLook && M.Stages.Num() > 0) { const FString Text = AssizeText(M); if (!M.Stages[0].Text.Equals(Text, ESearchCase::CaseSensitive)) { M.Stages[0].Text = Text; Dirty(); } }   // (who would be its judge: the crew change that)
+		if (bLook && M.Stages.Num() > 0) { if (!M.Stages[0].Text.Equals(AssizeText(M), ESearchCase::CaseSensitive)) { RefreshAssize(M); Dirty(); } }   // (who would be its judge: the crew change that; and a deed goes by the name its star has now)
 	}
 	Expire();
 	if (bSaveWanted) { SaveDelaySeconds -= RealSeconds; if (SaveDelaySeconds <= 0.f) { Save(); } }
@@ -1380,13 +1380,27 @@ int32 UMissionSubsystem::AssizeJudge(const FMission& M) const
 	return Best;
 }
 
+FString UMissionSubsystem::AssizeDeedText(const FMission& M, int32 Deed) const
+{
+	const FAssizeState S = SlonkAssize::Taken(M.Gauges);
+	const auto Name = [this, &S](int32 i) { const FMission* Was = S.Deeds.IsValidIndex(i) ? Find(S.Deeds[i].Mission) : nullptr; return Was ? FString::Printf(TEXT("%s, %.1f"), *Was->Title, Was->ClosedStardate) : FString(TEXT("A thing the log has lost the name of")); };
+	const FString T = Name(Deed);
+	int32 Same = 0; for (int32 i = 0; i < Deed; ++i) { if (Name(i) == T) { ++Same; } }
+	static const TCHAR* Nth[] = { TEXT(""), TEXT(", the second"), TEXT(", the third"), TEXT(", the fourth"), TEXT(", the fifth"), TEXT(", the sixth") };
+	return T + Nth[FMath::Clamp(Same, 0, 5)];
+}
+
 void UMissionSubsystem::RefreshAssize(FMission& M)
 {
 	const FAssizeState S = SlonkAssize::Taken(M.Gauges);
 	if (M.Stages.Num() > 0)
 	{
 		M.Stages[0].Text = AssizeText(M);
-		for (FMissionOption& O : M.Stages[0].Options) { if (O.Does == FName(TEXT("Rests"))) { O.Text = S.bRests ? TEXT("Take back: the next is put to be heard only") : TEXT("Rest the case on the next that is put"); } }
+		for (FMissionOption& O : M.Stages[0].Options)
+		{
+			if (O.Does == FName(TEXT("Rests"))) { O.Text = S.bRests ? TEXT("Take back: the next is put to be heard only") : TEXT("Rest the case on the next that is put"); }
+			for (int32 k = 0; k < S.Deeds.Num(); ++k) { if (O.Does == AssizeDeedName(k)) { O.Text = TEXT("Put before it: ") + AssizeDeedText(M, k); } }
+		}
 	}
 	if (M.State == EMissionState::Active) { M.DeadlineStardate = Stardate() + M.HoursLeft / 24.0; }
 }
@@ -1395,14 +1409,13 @@ FString UMissionSubsystem::AssizeText(const FMission& M) const
 {
 	const FAssizeState S = SlonkAssize::Taken(M.Gauges);
 	const int32 Left = FMath::FloorToInt(M.HoursLeft + 0.01);
-	FString T = FString::Printf(TEXT("Three stones stand off the bow, five kilometres high, with a lamp at the head of each, and the drive does not answer. It is a court. The old road had one that rode circuit, and nobody has told it that the road is shut. It has the ship's log, and has called what is below out of it, and sits %s. There are five things that can be said for a deed: that it was well meant, that good came of it, that nobody else paid for it, that it was by her orders, that it was told at home. Each stone hears one of the five and is deaf to the rest; no two hear the same; they do not say which. A deed that is put is heard, each lamp showing white or going out, and is not heard twice."),
+	FString T = FString::Printf(TEXT("Three stones stand off the bow, five kilometres high, with a lamp at the head of each, and the drive does not answer. It is a court. The old road had one that rode circuit, and nobody has told it that the road is shut. It has the ship's log, and has called what is below out of it, and sits %s. There are five things that can be said for a deed: that it was well meant, that good came of it, that nobody else paid for it, that it was by her orders, that it was asked of her. Each stone hears one of the five and is deaf to the rest; no two hear the same; they do not say which. A deed that is put is heard, each lamp showing white or going out, and is not heard twice. Science can try to read what is cut in the stones, but that is a sitting gone too."),
 		Left == 1 ? TEXT("once more") : *FString::Printf(TEXT("%d times more"), Left));
 	TArray<FString> Lines;
-	for (const FAssizeDeed& D : S.Deeds)
+	for (int32 k = 0; k < S.Deeds.Num(); ++k)
 	{
-		const FMission* Was = Find(D.Mission);
-		const FString Name = Was ? FString::Printf(TEXT("%s, %.1f"), *Was->Title, Was->ClosedStardate) : FString(TEXT("A thing the log has lost the name of"));
-		Lines.Add(FString::Printf(TEXT("%s. For it: %s.%s"), *Name, *SlonkAssize::FactsText(D.Facts), D.Lamps < 0 ? TEXT("") : *FString::Printf(TEXT(" Heard: %s."), *SlonkAssize::LampsText(D.Lamps))));
+		const FAssizeDeed& D = S.Deeds[k];
+		Lines.Add(FString::Printf(TEXT("%s. For it: %s.%s"), *AssizeDeedText(M, k), *SlonkAssize::FactsText(D.Facts), D.Lamps < 0 ? TEXT("") : *FString::Printf(TEXT(" Heard: %s."), *SlonkAssize::LampsText(D.Lamps))));
 	}
 	if (S.Read >= 0)
 	{
@@ -1411,13 +1424,13 @@ FString UMissionSubsystem::AssizeText(const FMission& M) const
 		Lines.Add(FString::Printf(TEXT("Science has it off the stone itself: the %s hears %s."), Which[FMath::Clamp(S.Read, 0, 2)], SlonkAssize::MeasureText(Hears[FMath::Clamp(S.Read, 0, 2)])));
 	}
 	Lines.Add(Left == 1 ? TEXT("The next is the last, and she is judged by it.") : S.bRests ? TEXT("She rests her case on the next that is put: what the lamps show for it is the judgment.") : TEXT("The next is put to be heard only. When she rests her case on one, what the lamps show for it is the judgment; and at the last sitting she is judged by whatever is put."));
-	Lines.Add(TEXT("Three white, and she goes with honour, and whatever the road had against her is struck out. Two, and she goes. One, and she lies a day with her core cold. None, and the stones strike her: a hard blow, people hurt, and it goes home to Starfleet."));
-	Lines.Add(TEXT("It can be asked to hear a deed of its own. It shut the road, on those who were on it: well meant, by its own orders, and told; but no good came of it, and others paid. If more lamps go out for that than show white, it has found against itself, and will not sit again on anybody. If not, it will take the asking ill: the same blow."));
+	Lines.Add(TEXT("Three white, and she goes with honour, and whatever the road had against her is struck out. Two, and she goes. One, and she lies a day with her core cold. None, and the stones strike her: a hard blow, people hurt, and Starfleet will not like it; and the next time it sits once fewer for her."));
+	Lines.Add(TEXT("It can be asked to hear a deed of its own. It shut the road, on those who were on it: well meant, by its own orders, and asked of it; but no good came of it, and others paid. If more lamps go out for that than show white, it has found against itself, and will not sit again on anybody. If not, it will take the asking ill: all that none white would bring her, and the worse thought of at home."));
 	{
 		const UCrewRosterSubsystem* R = Roster(); const FCrewMember* Who = R ? R->Find(AssizeJudge(M)) : nullptr;
-		Lines.Add(FString::Printf(TEXT("It is short of a judge, one of the three being tired. It would take one of ours in place of any judgment, and not give them back. %s"), Who ? *FString::Printf(TEXT("That would be %s, unless the captain names another."), *Who->Styled()) : TEXT("There is nobody it would take.")));
+		Lines.Add(FString::Printf(TEXT("It is short of a judge, one of the three being tired%s. It would take one of ours in place of any judgment, and not give them back. %s"), Remembers(TEXT("Court.Seated")) ? TEXT(", and not the one of ours") : TEXT(""), Who ? *FString::Printf(TEXT("That would be %s, unless the captain names another."), *Who->Styled()) : TEXT("There is nobody it would take.")));
 	}
-	Lines.Add(TEXT("Or its sentence can be taken unheard: two days with the core cold, and nothing written down."));
+	Lines.Add(TEXT("Or its sentence can be taken unheard: two days with the core cold, and no more said."));
 	if (M.Marks.Contains(FName(TEXT("Known")))) { Lines.Add(TEXT("It has had this ship before it, and condemned her. It sits once fewer.")); }
 	for (const FString& L : Lines) { T += TEXT("\n- ") + L; }
 	return T;
@@ -1536,7 +1549,7 @@ void UMissionSubsystem::EndAssize(FMission& M, const TCHAR* Exit)
 		Done(AssizeUnheard, 40, TEXT("its sentence taken unheard"), TEXT("It does not ask why. The core goes out by itself, and the stones draw off."));
 		Report(TEXT("The core is cold, Captain. Two days to relight."), Grave, ECrewDepartment::Engineering);
 	}
-	if (Body) { Body->Rise(Is(TEXT("Closed"))); }
+	if (Body) { Body->Rise(Is(TEXT("Closed")), Is(TEXT("Seated"))); }
 	Dirty();
 }
 
@@ -2190,8 +2203,7 @@ FMission UMissionSubsystem::MakeMission(EMissionKind Kind, EMissionSource Source
 		auto Order = [&S0](const FString& Text, FName Does, float Takes, const TCHAR* Went) -> FMissionOption& { FMissionOption O = Opt(*Text, S::Command, 0.f, D::Command, TEXT(""), TEXT(""), Went, TEXT(""), 0, 0, false, 0.f, 0); O.bSure = true; O.Does = Does; O.Hours = Takes; return S0.Options[S0.Options.Add(O)]; };
 		for (int32 k = 0; k < A.Deeds.Num(); ++k)
 		{
-			const FMission* Was = Find(A.Deeds[k].Mission);
-			Order(FString::Printf(TEXT("Put before it: %s"), Was ? *Was->Title : TEXT("the one with no name")), AssizeDeedName(k), 1.f, TEXT("It is read out, to the last line of the log, and there is a silence.")).NotIfMark = FName(*FString::Printf(TEXT("Heard%d"), k));
+			Order(TEXT("Put before it: ") + AssizeDeedText(M, k), AssizeDeedName(k), 1.f, TEXT("It is read out, to the last line of the log, and there is a silence.")).NotIfMark = FName(*FString::Printf(TEXT("Heard%d"), k));
 		}
 		Order(TEXT("Rest the case on the next that is put"), TEXT("Rests"), 0.f, TEXT("So ordered."));
 		FMissionOption Stone = Opt(TEXT("Have Science read what is cut in the stones"), S::Science, 90.f, D::Science, TEXT(""), TEXT(""), TEXT("It is the same hand as the locks, and worn, and one line of it can be made out."), TEXT("It is the same hand as the locks, and worn past reading."), 0, 0, false, 0.f, 60);
@@ -2405,7 +2417,7 @@ void UMissionSubsystem::RollEvent()
 	// closed itself, and only for a ship with enough on her record to be heard on.
 	bool bCourtLately = Remembers(TEXT("Court.Closed"));
 	for (const FMission& Was : Missions) { bCourtLately |= Was.Kind == EMissionKind::Assize && (Was.IsOpen() || Was.ClosedStardate > Stardate() - 20.0); }
-	const bool bCourt = !bCourtLately && Last.bClearSpace && !IsDriveCold() && OddDraw >= 0.25f && OddDraw < 0.3125f;
+	const bool bCourt = !bCourtLately && Last.bClearSpace && !IsDriveCold() && OddDraw >= 0.25f && OddDraw < 0.3125f && SlonkAssize::Call(Missions).Num() > 0;
 	if (OddDraw < 0.0625f && !bLoopLately) { M = MakeMission(EMissionKind::TimeLoop, EMissionSource::Event, R); }
 	else if (bLeviathan) { M = MakeMission(EMissionKind::Leviathan, EMissionSource::Event, R); }
 	else if (bGlass) { M = MakeMission(EMissionKind::GlassWorld, EMissionSource::Event, R); }
@@ -2878,6 +2890,7 @@ bool UMissionSubsystem::Act(int32 Id, int32 Option, FMissionOutcome& Out, FStrin
 	if (bCourt)
 	{
 		// (Whether she rests on the next is a word, given or taken back; and the last sitting is for a deed.)
+		if (O.Does == FName(TEXT("Rests")) && PassHoursLeft(M) < 1.5) { OutReply = TEXT("The next is the last: she is judged by it, whatever she says"); return false; }
 		if (O.Does == FName(TEXT("Rests")))
 		{
 			FAssizeState A = SlonkAssize::Taken(M.Gauges); A.bRests = !A.bRests; SlonkAssize::Keep(A, M.Gauges); RefreshAssize(M);

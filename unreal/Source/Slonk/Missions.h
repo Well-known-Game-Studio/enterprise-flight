@@ -453,6 +453,8 @@ private:
 	void RefreshAssize(FMission& M);
 	FString AssizeText(const FMission& M) const;
 	int32 AssizeJudge(const FMission& M) const;
+	/** One of the deeds it has called, by its title and the day it closed; and which, where two would read the same. */
+	FString AssizeDeedText(const FMission& M, int32 Deed) const;
 	void AssizeAfter(FMission& M, const FMissionOption& O, bool bSuccess);
 	void EndAssize(FMission& M, const TCHAR* Exit);
 	/** Closed from outside the captain's choices (the rock missed): complete, paid, reported. */

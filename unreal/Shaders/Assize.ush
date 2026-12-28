@@ -80,7 +80,7 @@ float3 SlonkAssize(float3 O, float3 Dir, float Pix, float Seed, float Lamp, out 
 	// The lamp; the light of it on the stone; and the signs, lit from the head down as it comes up.
 	const float White = smoothstep(0.25, 0.95, Lamp), Ember = saturate(Lamp * 7.0) * (1.0 - smoothstep(0.2, 0.5, Lamp));
 	const float Down = saturate((P.z - lerp(1.55, -2.1, White)) / 0.35);
-	const float3 Pale = float3(0.80, 0.90, 1.0);
+	const float3 Pale = lerp(float3(0.80, 0.90, 1.0), float3(1.0, 0.86, 0.62), saturate((Lamp - 1.0) / 0.25));   // (past one: somebody of ours at it)
 	const float3 Low = float3(1.0, 0.36, 0.10);   // (before it has said anything)
 	const float Near = exp(-max(R - 0.155, 0.0) / 0.22) * (bFace ? 1.0 : 0.25);
 	float3 C = Disc * (Low * 1.6 * Ember + Pale * 6.0 * White);

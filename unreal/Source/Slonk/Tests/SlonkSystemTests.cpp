@@ -1049,8 +1049,9 @@ namespace
 		TArray<double> Glasses, Boats, Courts;
 		/** (With nothing else about, worlds under glass come too: each is left at warp in the hour it is met. And in open space
 		 *  the ship's own boats, each hour met as she stands; and the court, with the case rested on the first deed it called.) */
-		FLevSpaceRun(bool bClearSpace, bool bLeaveTheFirst, int32 Days, bool bDeepSpace = false)
+		FLevSpaceRun(bool bClearSpace, bool bLeaveTheFirst, int32 Days, bool bDeepSpace = false, FName Remembered = NAME_None)
 		{
+			if (!Remembered.IsNone()) { S.Missions->DevRemember(Remembered); }
 			S.ChartedWithWorlds();
 			int32 Seen = 0;
 			FMissionOutcome Out; FString Reply;
@@ -1943,25 +1944,37 @@ bool FSlonkMissionBoatRollTest::RunTest(const FString& Parameters)
 
 namespace
 {
-	/** A closed mission as the record has it, for the court to read. */
-	FMission AssizeWas(int32 Id, EMissionKind Kind, EMissionSource Source, EMissionState State, bool bTried, const TCHAR* Exit = TEXT(""))
+	/** A closed mission as the record has it, for the court to read. What went: an act failed (f) or carried (c), in order;
+	 *  nothing if it was never tried. (Where it is a rescue or a plague, the one that can fail costs lives.) */
+	FMission AssizeWas(int32 Id, EMissionKind Kind, EMissionSource Source, EMissionState State, const FString& Went = FString(), const TCHAR* Exit = TEXT(""), bool bSent = false)
 	{
 		FMission M; M.Id = Id; M.Kind = Kind; M.Source = Source; M.State = State; M.ClosedStardate = 8300.0 + Id; M.Exit = FName(Exit);
 		M.Title = FString::Printf(TEXT("%s %d"), *UMissionSubsystem::KindName(Kind), Id);
-		if (bTried) { M.Log.Add(TEXT("8300.0  In orbit: Go in close - failed.")); }
+		if (bSent) { M.Marks.Add(TEXT("Sent")); }
+		FMissionStage St; St.Title = TEXT("In orbit");
+		FMissionOption Close; Close.Text = TEXT("Go in close"); if (Kind == EMissionKind::Rescue || Kind == EMissionKind::Medical) { Close.FailTag = TEXT("Loss.Civilians"); }
+		FMissionOption Home; Home.Text = TEXT("See them home");
+		St.Options = { Close, Home }; M.Stages = { St };
+		for (TCHAR c : Went) { M.Log.Add(c == TCHAR('f') ? TEXT("8300.0  In orbit: Go in close - failed.") : TEXT("8300.0  In orbit: See them home - carried.")); }
+		M.Log.Add(State == EMissionState::Completed ? (Went.EndsWith(TEXT("f")) ? TEXT("8300.0  Completed: done, though not well.") : TEXT("8300.0  Completed: carried through."))
+			: State == EMissionState::Abandoned ? TEXT("8300.0  Abandoned: by the captain's decision.") : TEXT("8300.0  Failed: the deadline passed."));
 		return M;
 	}
-	/** A campaign's worth of them, better or worse. */
-	TArray<FMission> AssizeRecord(FRandomStream& R, int32 Count, float Good)
+	/** A campaign's worth of them, better or worse: orders, what she came on, and calls from the fleet, in the kinds the game
+	 *  raises each of. */
+	TArray<FMission> AssizeRecord(FRandomStream& R, int32 Count, float Good, float Well = 0.75f)
 	{
-		static const EMissionKind Plain[] = { EMissionKind::Survey, EMissionKind::Rescue, EMissionKind::Diplomacy, EMissionKind::Delivery, EMissionKind::Anomaly, EMissionKind::Medical, EMissionKind::Patrol, EMissionKind::Derelict, EMissionKind::Smuggler, EMissionKind::Contact };
+		static const EMissionKind Orders[] = { EMissionKind::Survey, EMissionKind::Diplomacy, EMissionKind::Medical, EMissionKind::Patrol, EMissionKind::Delivery, EMissionKind::Explore };
+		static const EMissionKind Met[] = { EMissionKind::Anomaly, EMissionKind::Anomaly, EMissionKind::Rescue, EMissionKind::Derelict, EMissionKind::Smuggler, EMissionKind::Contact };
+		static const EMissionKind Calls[] = { EMissionKind::Support, EMissionKind::Assist };
 		TArray<FMission> Out;
 		for (int32 i = 0; i < Count; ++i)
 		{
-			const EMissionSource Source = R.FRand() < 0.5f ? EMissionSource::Event : EMissionSource::Starfleet;
-			const float X = R.FRand();
+			const float From = R.FRand(), X = R.FRand(), How = R.FRand();
+			const EMissionSource Source = From < 0.45f ? EMissionSource::Event : From < 0.9f ? EMissionSource::Starfleet : EMissionSource::Fleet;
+			const EMissionKind Kind = Source == EMissionSource::Event ? Met[R.RandRange(0, 5)] : Source == EMissionSource::Starfleet ? Orders[R.RandRange(0, 5)] : Calls[R.RandRange(0, 1)];
 			const EMissionState State = X < Good ? EMissionState::Completed : X < Good + 0.6f * (1.f - Good) ? EMissionState::Failed : EMissionState::Abandoned;
-			Out.Add(AssizeWas(i + 1, Plain[R.RandRange(0, 9)], Source, State, R.FRand() < 0.5f));
+			Out.Add(AssizeWas(i + 1, Kind, Source, State, State == EMissionState::Completed ? (How < Well ? TEXT("c") : How < Well + 0.6f * (1.f - Well) ? TEXT("f") : TEXT("fc")) : State == EMissionState::Failed && How < 0.5f ? TEXT("f") : TEXT("")));
 		}
 		return Out;
 	}
@@ -2025,10 +2038,62 @@ bool FSlonkMissionAssizeRulesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("sixty benches, all different, three measures on each"), Benches.Num() == 60 && bThree);
 	TestEqual(TEXT("eighteen of them would find against themselves"), Against, 18);
 	auto Facts = [](const FMission& M) { return SlonkAssize::FactsText(SlonkAssize::FactsOf(M)); };
-	TestEqual(TEXT("an order done"), Facts(AssizeWas(1, EMissionKind::Survey, EMissionSource::Starfleet, EMissionState::Completed, true)), FString(TEXT("well meant, good came of it, nobody else paid for it, by her orders, told at home")));
-	TestEqual(TEXT("an order tried and failed, with people at stake"), Facts(AssizeWas(1, EMissionKind::Rescue, EMissionSource::Starfleet, EMissionState::Failed, true)), FString(TEXT("well meant, by her orders, told at home")));
-	TestEqual(TEXT("the same let go by"), Facts(AssizeWas(1, EMissionKind::Rescue, EMissionSource::Starfleet, EMissionState::Failed, false)), FString(TEXT("told at home")));
-	TestEqual(TEXT("a call answered that nobody at home knew of"), Facts(AssizeWas(1, EMissionKind::Rescue, EMissionSource::Event, EMissionState::Completed, true)), FString(TEXT("well meant, good came of it, nobody else paid for it")));
+	using K = EMissionKind; using From = EMissionSource; using St = EMissionState;
+	TestEqual(TEXT("an order done"), Facts(AssizeWas(1, K::Survey, From::Starfleet, St::Completed, TEXT("c"))), FString(TEXT("well meant, good came of it, nobody else paid for it, by her orders, asked of her")));
+	TestEqual(TEXT("an order tried and failed, with people at stake"), Facts(AssizeWas(1, K::Medical, From::Starfleet, St::Failed, TEXT("f"))), FString(TEXT("well meant, by her orders, asked of her")));
+	TestEqual(TEXT("the same never tried"), Facts(AssizeWas(1, K::Medical, From::Starfleet, St::Failed)), FString(TEXT("asked of her")));
+	TestEqual(TEXT("the same turned down"), Facts(AssizeWas(1, K::Medical, From::Starfleet, St::Abandoned)), FString(TEXT("asked of her")));
+	TestEqual(TEXT("a call for help answered"), Facts(AssizeWas(1, K::Rescue, From::Event, St::Completed, TEXT("c"))), FString(TEXT("well meant, good came of it, nobody else paid for it, asked of her")));
+	TestEqual(TEXT("done, and not well: no good is claimed for it, and those lost by it paid"), Facts(AssizeWas(1, K::Rescue, From::Event, St::Completed, TEXT("f"))), FString(TEXT("well meant, asked of her")));
+	TestEqual(TEXT("some lost, and the rest seen home: good, but they paid"), Facts(AssizeWas(1, K::Rescue, From::Event, St::Completed, TEXT("fc"))), FString(TEXT("well meant, good came of it, asked of her")));
+	TestEqual(TEXT("something she came on, with nobody in it but her own"), Facts(AssizeWas(1, K::Derelict, From::Event, St::Completed, TEXT("f"))), FString(TEXT("well meant, nobody else paid for it")));
+	TestEqual(TEXT("another ship of the fleet's, helped"), Facts(AssizeWas(1, K::Support, From::Fleet, St::Completed, TEXT("c"))), FString(TEXT("well meant, good came of it, nobody else paid for it, asked of her")));
+	FMission Rock = AssizeWas(1, K::Impact, From::Event, St::Abandoned, TEXT("f")); Rock.State = St::Failed; Rock.Log.Add(TEXT("8300.1  Failed: the rock landed after all."));
+	TestEqual(TEXT("a rock tried, let go by, and landed"), Facts(Rock), FString(TEXT("nothing")));
+	// The four puzzles, by how each was got out of.
+	struct FWay { EMissionKind Kind; const TCHAR* Exit; EMissionState State; bool bSent; const TCHAR* Is; };
+	static const FWay Known[] = {
+		{ K::TimeLoop, TEXT("Answered"), St::Completed, false, TEXT("well meant, good came of it, nobody else paid for it") },
+		{ K::TimeLoop, TEXT("Broken"), St::Completed, false, TEXT("well meant, good came of it") },
+		{ K::TimeLoop, TEXT("Worn"), St::Completed, false, TEXT("nobody else paid for it") },
+		{ K::Leviathan, TEXT("Given"), St::Completed, false, TEXT("well meant, good came of it, nobody else paid for it") },
+		{ K::Leviathan, TEXT("Driven"), St::Completed, false, TEXT("good came of it") },
+		{ K::Leviathan, TEXT("Taken"), St::Completed, false, TEXT("nobody else paid for it") },
+		{ K::GlassWorld, TEXT("Opened"), St::Completed, true, TEXT("well meant, good came of it, nobody else paid for it") },
+		{ K::GlassWorld, TEXT("Cracked"), St::Completed, true, TEXT("well meant, good came of it") },
+		{ K::GlassWorld, TEXT("Few"), St::Completed, true, TEXT("well meant, good came of it") },
+		{ K::GlassWorld, TEXT("Armed"), St::Completed, true, TEXT("well meant") },
+		{ K::GlassWorld, TEXT("Shattered"), St::Failed, true, TEXT("well meant") },
+		{ K::GlassWorld, TEXT("Burned"), St::Failed, true, TEXT("well meant") },
+		{ K::GlassWorld, TEXT("Dark"), St::Failed, false, TEXT("by her orders") },
+		{ K::LostBoat, TEXT("Whole"), St::Completed, false, TEXT("well meant, good came of it, nobody else paid for it") },
+		{ K::LostBoat, TEXT("Circle"), St::Completed, false, TEXT("well meant, good came of it") },
+		{ K::LostBoat, TEXT("Lost"), St::Failed, false, TEXT("well meant") } };
+	for (const FWay& W : Known) { TestEqual(FString::Printf(TEXT("%s, %s"), *UMissionSubsystem::KindName(W.Kind), W.Exit), Facts(AssizeWas(1, W.Kind, From::Event, W.State, FString(), W.Exit, W.bSent)), FString(W.Is)); }
+	// What she went away from is by what became of it; and it is not called till that is known.
+	int32 Well = 0, Ill = 0; bool bTrue = true;
+	for (int32 Sec = 0; Sec < 16; ++Sec) { for (int32 Knows = 0; Knows < 6; ++Knows) { for (bool bSent : { false, true })
+	{
+		FMission M = AssizeWas(1, K::GlassWorld, From::Event, bSent ? St::Abandoned : St::Completed, FString(), TEXT("Left"), bSent); M.Secret = Sec; M.HoursLeft = 6.0;
+		FGlassState G; G.Learning = Knows; G.Concord = 4; G.Awe = 1; G.bTold = true; SlonkGlass::Keep(G, M.Gauges);
+		int32 After = 0; const bool bOpened = SlonkGlass::LeftAlone(SlonkGlass::Temper(Sec), G, 6, After) == EGlassTurn::Opened;
+		++(bOpened ? Well : Ill);
+		bTrue &= Facts(M) == (bSent ? FString(TEXT("well meant")) + (bOpened ? TEXT(", good came of it, nobody else paid for it") : TEXT("")) : (bOpened ? FString(TEXT("good came of it, nobody else paid for it, by her orders")) : FString(TEXT("by her orders"))));
+	} } }
+	TestTrue(TEXT("a world left to itself, by whether it opened its own sky"), bTrue && Well > 0 && Ill > 0);
+	{
+		FBoatUnderTest Good(1), Bad(1);
+		int32 Lost = 0; while (SlonkBoat::FirstLoss(Bad.Hour(), Lost) < 0) { ++Lost; }
+		TestTrue(TEXT("two boats' hours left to the next ship, by good orders and by bad"), Good.Stand(Good.Safe(false)) && Good.Act(TEXT("Leave")) && Bad.Stand(Lost) && Bad.Act(TEXT("Leave")));
+		TArray<FMission> Rec; for (int32 i = 0; i < 3; ++i) { Rec.Add(AssizeWas(10 + 3 * i, K::Derelict, From::Event, St::Completed, TEXT("c"))); Rec.Add(AssizeWas(11 + 3 * i, K::Medical, From::Starfleet, St::Failed, TEXT("f"))); Rec.Add(AssizeWas(12 + 3 * i, K::Survey, From::Starfleet, St::Abandoned)); }
+		FMission Was = Good.M(); Was.Id = 99; Rec.Add(Was);
+		const auto Called = [&Rec]() { return SlonkAssize::Call(Rec).ContainsByPredicate([](const FAssizeDeed& D) { return D.Mission == 99; }); };
+		TestTrue(TEXT("not called while there is word to come"), Was.FollowAtHours > 0.0 && SlonkAssize::Call(Rec).Num() > 0 && !Called());
+		Rec.Last().FollowAtHours = 0.0;
+		TestTrue(TEXT("called when it has come"), Called());
+		TestEqual(TEXT("the ship astern came through by them"), Facts(Good.M()), FString(TEXT("good came of it, nobody else paid for it")));
+		TestEqual(TEXT("or did not"), Facts(Bad.M()), FString(TEXT("nothing")));
+	}
 	FRandomStream R(3);
 	for (float Good : { 0.1f, 0.4f, 0.7f })
 	{
@@ -2048,7 +2113,7 @@ bool FSlonkMissionAssizeRulesTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("listening is worth it, and never makes it a certainty"), Listened >= AtOnce + 4.0 && Listened < 36.0);
 	}
 	// Too little on her record, or all of a sort: there is no court.
-	TArray<FMission> Few; for (int32 i = 0; i < 12; ++i) { Few.Add(AssizeWas(i + 1, EMissionKind::Survey, EMissionSource::Starfleet, EMissionState::Completed, true)); }
+	TArray<FMission> Few; for (int32 i = 0; i < 12; ++i) { Few.Add(AssizeWas(i + 1, EMissionKind::Survey, EMissionSource::Starfleet, EMissionState::Completed, TEXT("c"))); }
 	TestEqual(TEXT("nothing but orders done: nothing to answer for"), SlonkAssize::Call(Few).Num(), 0);
 	TestEqual(TEXT("no record at all"), SlonkAssize::Call({}).Num(), 0);
 	FAssizeState In; In.bRests = true; In.Read = 2; for (int32 k = 0; k < 5; ++k) { FAssizeDeed D; D.Mission = 10 + k; D.Facts = 3 * k; D.Lamps = k - 1; In.Deeds.Add(D); }
@@ -2067,6 +2132,17 @@ namespace
 		int32 Id = -1;
 		FCrewShipState Clock;
 		FMissionOutcome Out; FString Reply;
+		/** Six deeds that can be called, and one that cannot: all to the good. */
+		static void Record(TArray<FMission>& Book, int32 From)
+		{
+			Book.Add(AssizeWas(From + 1, EMissionKind::Medical, EMissionSource::Starfleet, EMissionState::Failed, TEXT("f")));
+			Book.Add(AssizeWas(From + 2, EMissionKind::Medical, EMissionSource::Starfleet, EMissionState::Failed));
+			Book.Add(AssizeWas(From + 3, EMissionKind::Anomaly, EMissionSource::Event, EMissionState::Completed, TEXT("c")));
+			Book.Add(AssizeWas(From + 4, EMissionKind::Rescue, EMissionSource::Event, EMissionState::Completed, TEXT("f")));
+			Book.Add(AssizeWas(From + 5, EMissionKind::Anomaly, EMissionSource::Event, EMissionState::Completed, TEXT("f")));
+			Book.Add(AssizeWas(From + 6, EMissionKind::Survey, EMissionSource::Starfleet, EMissionState::Failed));
+			Book.Add(AssizeWas(From + 7, EMissionKind::Survey, EMissionSource::Starfleet, EMissionState::Completed, TEXT("c")));
+		}
 		explicit FAssizeUnderTest(const TArray<FName>& Remembered = {}, int32 Seed = 7, bool bRecord = true) : S(Seed)
 		{
 			if (IConsoleVariable* Asked = IConsoleManager::Get().FindConsoleVariable(TEXT("slonk.Court.Bench"))) { Asked->Set(-1, ECVF_SetByConsole); }   // (no bench asked for)
@@ -2074,13 +2150,7 @@ namespace
 			if (bRecord)
 			{
 				TArray<FMission>& Book = const_cast<TArray<FMission>&>(S.Missions->GetMissions());
-				Book.Add(AssizeWas(9001, EMissionKind::Rescue, EMissionSource::Starfleet, EMissionState::Failed, true));
-				Book.Add(AssizeWas(9002, EMissionKind::Rescue, EMissionSource::Starfleet, EMissionState::Failed, false));
-				Book.Add(AssizeWas(9003, EMissionKind::Rescue, EMissionSource::Event, EMissionState::Completed, true));
-				Book.Add(AssizeWas(9004, EMissionKind::Rescue, EMissionSource::Event, EMissionState::Failed, true));
-				Book.Add(AssizeWas(9005, EMissionKind::Survey, EMissionSource::Event, EMissionState::Failed, true));
-				Book.Add(AssizeWas(9006, EMissionKind::Survey, EMissionSource::Starfleet, EMissionState::Failed, false));
-				Book.Add(AssizeWas(9007, EMissionKind::Survey, EMissionSource::Starfleet, EMissionState::Completed, true));
+				Record(Book, 9000);
 			}
 			S.Missions->AdvanceSeconds(1.f, S.Ship());   // (the first look at the ship is behind us)
 			Id = S.Missions->DevSpawn(EMissionKind::Assize, EMissionSource::Starfleet);
@@ -2119,8 +2189,16 @@ bool FSlonkMissionAssizeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("six deeds, four sittings, nothing lit"), A.State().Deeds.Num() == 6 && A.Left() == 4.0 && A.State().Lit < 0 && A.State().Read < 0 && !A.State().bRests);
 	bool bNamed = true; for (const FAssizeDeed& D : A.State().Deeds) { const FMission* Was = Ms->Find(D.Mission); bNamed &= Was && D.Facts == SlonkAssize::FactsOf(*Was) && A.Board().Contains(Was->Title) && A.Board().Contains(SlonkAssize::FactsText(D.Facts)); }
 	TestTrue(TEXT("each by its name, with what it was by all five"), bNamed);
+	{
+		// Two that would read the same are told apart, on the board and on what is put; and a name changed is changed on both.
+		FAssizeUnderTest Twin; TArray<FMission>& Book = const_cast<TArray<FMission>&>(Twin.S.Missions->GetMissions());
+		for (int32 k : { 1, 3 }) { FMission* Was = Book.FindByPredicate([&](const FMission& M) { return M.Id == Twin.State().Deeds[k].Mission; }); Was->Title = TEXT("Sensor anomaly"); Was->ClosedStardate = 8301.0; }
+		Twin.S.Missions->AdvanceSeconds(2.f, Twin.S.Ship());
+		TestTrue(TEXT("the first and the second of the name"), Twin.At(TEXT("Deed1")).Text == TEXT("Put before it: Sensor anomaly, 8301.0") && Twin.At(TEXT("Deed3")).Text == TEXT("Put before it: Sensor anomaly, 8301.0, the second")
+			&& Twin.Board().Contains(TEXT("- Sensor anomaly, 8301.0. For it")) && Twin.Board().Contains(TEXT("- Sensor anomaly, 8301.0, the second. For it")));
+	}
 	TestTrue(TEXT("what is all to the good is not called"), !A.State().Deeds.ContainsByPredicate([](const FAssizeDeed& D) { return D.Mission == 9007; }));
-	for (const TCHAR* Price : { TEXT("struck out"), TEXT("a day with her core cold"), TEXT("a hard blow"), TEXT("will not sit again"), TEXT("not give them back"), TEXT("two days with the core cold") }) { TestTrue(FString::Printf(TEXT("the board says: %s"), Price), A.Board().Contains(Price)); }
+	for (const TCHAR* Price : { TEXT("struck out"), TEXT("a day with her core cold"), TEXT("a hard blow"), TEXT("will not sit again"), TEXT("not give them back"), TEXT("two days with the core cold"), TEXT("sits once fewer"), TEXT("that is a sitting gone too"), TEXT("the worse thought of at home") }) { TestTrue(FString::Printf(TEXT("the board says: %s"), Price), A.Board().Contains(Price)); }
 	TestTrue(TEXT("nothing of what the seats hear is on it"), !A.Board().Contains(TEXT("off the stone itself")));
 	TestFalse(TEXT("it is not abandoned"), Ms->Abandon(A.Id, A.Reply));
 	FMissionShipState Gone = A.S.Ship(); Gone.bAtWarp = true; Ms->AdvanceSeconds(1.f, Gone); Gone.bAtWarp = false; Gone.bClearSpace = false; Ms->AdvanceSeconds(1.f, Gone); Ms->AdvanceSeconds(1.f, A.S.Ship());
@@ -2148,8 +2226,19 @@ bool FSlonkMissionAssizeTest::RunTest(const FString& Parameters)
 	// The last sitting is for a deed, and she is judged by it whether she rests on it or no.
 	TestTrue(TEXT("two more heard"), A.Act(TEXT("Deed0")) && A.Act(TEXT("Deed1")) && A.Left() == 1.0 && A.M().State == EMissionState::Active && A.Board().Contains(TEXT("The next is the last")));
 	TestTrue(TEXT("no time for the stone"), !A.Act(TEXT("Stone")) && A.Left() == 1.0);
+	TestTrue(TEXT("nor any saying that the last is not the last"), !A.Act(TEXT("Rests")) && !A.State().bRests);
 	const int32 White = SlonkAssize::White(SlonkAssize::Lamps(A.M().Secret, A.State().Deeds[4].Facts)); static const TCHAR* Ways[] = { TEXT("Condemned"), TEXT("Sentenced"), TEXT("Free"), TEXT("Honoured") };
 	TestTrue(TEXT("judged by the last"), A.Act(TEXT("Deed4")) && A.Out.bMissionOver && A.M().Exit == FName(Ways[White]) && !Ms->IsBeforeTheBench());
+	// Another court, with as much again on her record: what the first heard is not heard again.
+	TSet<int32> Heard; for (const FAssizeDeed& D : A.State().Deeds) { if (D.Lamps >= 0) { Heard.Add(D.Mission); } }
+	FAssizeUnderTest::Record(const_cast<TArray<FMission>&>(Ms->GetMissions()), 9100);
+	const TArray<FAssizeDeed> Next = SlonkAssize::Call(Ms->GetMissions());
+	TestTrue(TEXT("a court for the rest of it"), Heard.Num() == 4 && Next.Num() == SlonkAssize::Called && !Next.ContainsByPredicate([&Heard](const FAssizeDeed& D) { return Heard.Contains(D.Mission); }));
+	// How often a fresh crew reads the stone.
+	int32 Reads = 0; const int32 Crews = 60;
+	for (int32 Seed = 1; Seed <= Crews; ++Seed) { FAssizeUnderTest C({}, Seed); Reads += C.Act(TEXT("Stone")) && C.Out.bSuccess ? 1 : 0; }
+	AddInfo(FString::Printf(TEXT("%d fresh crews in %d read the stone"), Reads, Crews));
+	TestTrue(TEXT("mostly, and not always"), Reads > Crews * 6 / 10 && Reads < Crews);
 	return true;
 }
 
@@ -2161,7 +2250,7 @@ bool FSlonkMissionAssizeWaysTest::RunTest(const FString& Parameters)
 	const TCHAR* Ways[] = { TEXT("Condemned"), TEXT("Sentenced"), TEXT("Free"), TEXT("Honoured") }; const int32 Worth[] = { -15, 0, 15, 40 };
 	for (int32 White = 0; White < 4; ++White)
 	{
-		FAssizeUnderTest A({ TEXT("Lock.Broken") }); int32 Deed = -1, Bench = -1;
+		FAssizeUnderTest A({ TEXT("Lock.Broken"), TEXT("Court.Condemned") }); int32 Deed = -1, Bench = -1;
 		for (int32 k = 0; k < A.State().Deeds.Num() && Bench < 0; ++k) { Bench = FAssizeUnderTest::BenchFor(A.State().Deeds[k].Facts, White); Deed = k; }
 		if (!TestTrue(TEXT("a bench that would show so many"), Bench >= 0)) { return false; }
 		A.Bench(Bench); UMissionSubsystem* Ms = A.S.Missions; const int32 Failed = Ms->GetFailed();
@@ -2169,7 +2258,7 @@ bool FSlonkMissionAssizeWaysTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("%d white: the regard"), White), Regard(A, *FString::Printf(TEXT("Deed%d"), Deed)), Worth[White]);
 		TestTrue(TEXT("over at once, by its own name, and remembered"), A.Over(White == 0 ? EMissionState::Failed : EMissionState::Completed, Ways[White]) && Ms->Remembers(FName(*FString::Printf(TEXT("Court.%s"), Ways[White]))) && Ms->GetFailed() == Failed + (White == 0 ? 1 : 0));
 		TestTrue(TEXT("the core out for a day if she is sentenced, and not else"), White == 1 ? FMath::IsNearlyEqual(Ms->DriveColdHoursLeft(), 24.0, 0.1) && A.ColdFor(24) : !Ms->IsDriveCold());
-		TestEqual(TEXT("the lock forgiven if she is honoured, and not else"), Ms->Remembers(TEXT("Lock.Broken")), White != 3);
+		TestTrue(TEXT("the lock forgiven if she is honoured, and what a court had against her; and not else"), Ms->Remembers(TEXT("Lock.Broken")) == (White != 3) && Ms->Remembers(TEXT("Court.Condemned")) == (White != 3));
 	}
 	{
 		FAssizeUnderTest A; A.Bench(FAssizeUnderTest::BenchFor(SlonkAssize::OwnFacts, 1));
@@ -2202,8 +2291,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkMissionAssizeRollTest, "Slonk.Missions.As
 bool FSlonkMissionAssizeRollTest::RunTest(const FString& Parameters)
 {
 	// When it comes: only in open space, in the place of an event that would have fallen, and none within twenty days of the last.
-	const int32 Days = 150;
-	FLevSpaceRun Shut(false, false, Days), Open(true, false, Days);
+	const int32 Days = 600;
+	FLevSpaceRun Shut(false, false, Days), Open(true, false, Days), Closed(true, false, Days, false, TEXT("Court.Closed"));
 	const int32 First = Open.Kinds.IndexOfByKey(EMissionKind::Assize), Odd = Open.FirstOdd();
 	AddInfo(FString::Printf(TEXT("%d days: %d events out of open space; %d in it, %d of them the court, the first the %dth event"), Days, Shut.Kinds.Num(), Open.Kinds.Num(), Open.Courts.Num(), First + 1));
 	TestTrue(TEXT("out of open space it never comes"), Shut.Kinds.Num() > 20 && !Shut.Kinds.Contains(EMissionKind::Assize));
@@ -2211,7 +2300,8 @@ bool FSlonkMissionAssizeRollTest::RunTest(const FString& Parameters)
 	bool bSameBefore = true; for (int32 i = 0; i < Odd; ++i) { bSameBefore &= Open.Kinds[i] == Shut.Kinds[i]; }
 	TestTrue(TEXT("and every event before the first that open space has to itself is the event that fell without it"), bSameBefore);
 	bool bApart = true; for (int32 i = 1; i < Open.Courts.Num(); ++i) { bApart &= Open.Courts[i] - Open.Courts[i - 1] >= 20.0; }
-	TestTrue(TEXT("twenty days apart"), bApart);
+	TestTrue(TEXT("more than one in the days, twenty days apart"), Open.Courts.Num() >= 2 && bApart);
+	TestTrue(TEXT("and none once it has closed itself"), Closed.Kinds.Num() > 20 && Closed.Courts.Num() == 0);
 	return true;
 }
 

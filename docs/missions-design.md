@@ -374,46 +374,57 @@ own log back to her, and calls six deeds out of it. They are the ship's own miss
 names: every campaign is heard on its own record.
 
 **What is to be found out** is what the judges listen for. A deed is good or bad by each of five measures: what was meant,
-what came of it, who paid for it, whether it was by orders, whether it was told at home. The board gives all that can be
-said for each deed, and what it does not give is against it. There are three seats. Each hears one of the five and is deaf to the rest, no two hear the same, and they
-do not say what. Put a deed, and each seat's lamp shows white for good or goes out for bad.
+what came of it, who paid for it, whether it was by orders, whether it was asked of her. The board gives all that can be
+said for each deed, and what it does not give is against it. There are three seats. Each hears one of the five and is
+deaf to the rest, no two hear the same, and they do not say what. Put a deed, and each seat's lamp shows white for good or
+goes out for bad.
 
 - **A deed that is put is spent.** It is heard once. So the deed that would tell the most may be the one to keep for the
   judgment. There are four sittings; she rests her case on whichever deed she says she does, and at the last sitting on
   whatever is put.
 - **It can be worked out.** There are sixty benches it could be. A captain who puts each deed for what it will tell, and
-  stops when there is nothing more worth hearing, comes away with about half as much regard again as one who rests at
-  once on the best looking deed, and sometimes twice. It is never a certainty.
+  stops when there is nothing more worth hearing, comes away with some two thirds as much regard again as one who
+  rests at once on the best looking deed (about 20 against 12). Two deeds that are good and bad by the same measures show the same
+  lamps: one of them can be put to learn what the other would be.
 - **What is called is what can be argued over.** Nothing that was good by four of the measures or five is called, nor by
   none. The six are chosen to tell the measures apart; if they would not tell four of the five apart, there is no court.
-- **Science can read the stone** for a sitting: a hard check (90: a fresh crew carries it about six times in seven), and
+- **Science can read the stone** for a sitting: a hard check (90: a fresh crew carries it nearly nine times in ten), and
   if it is carried, what one of the three hears.
-- **It has a deed of its own.** It shut the road on those who were on it: well meant, by its orders and told, but no good
-  came of it and others paid. That can be put to it. On three benches in ten more lamps go out than show white.
+- **It has a deed of its own.** It shut the road on those who were on it: well meant, by its orders and asked of
+  it, but no good came of it and others paid. That can be put to it. On three benches in ten more lamps go out than show white.
 
 | Way of parting | Regard | What follows |
 | --- | --- | --- |
 | Three white | 40 | Science 150. Honoured, and what the road had against her for breaking a lock is struck out (`Court.Honoured`) |
 | Two | 15 | Science 100. Let go (`Court.Free`) |
 | One | 0 | Science 60. A day with the core cold (`Court.Sentenced`) |
-| None | −15 | Failed. The stones strike her: a hard blow (`Court.Condemned`: a sitting fewer the next time) |
+| None | −15 | Science 40. Failed. The stones strike her: a hard blow (`Court.Condemned`: a sitting fewer the next time) |
 | Its own deed, and it finds against itself | 45 | Science 250. The stones fall, and there are no more of them (`Court.Closed`) |
-| Its own deed, and it does not | −20 | Failed, in contempt: the same blow, and `Court.Condemned` |
+| Its own deed, and it does not | −20 | Science 40. Failed, in contempt: the same blow, and `Court.Condemned` |
 | A judge given it | 10 | Science 100. One of the crew leaves the ship for good, the one the captain names or the best head for command of those who are nobody's head (`Court.Seated`) |
 | Its sentence taken unheard | 5 | Science 40. Two days with the core cold (`Court.Unheard`) |
 
 All of it is on the board from the first line. The warp drive does not answer while it sits, the clock is held at ×1
 (`IsBeforeTheBench`) and spends no sitting, and it cannot be abandoned.
 
-**What a closed mission is by the five** (`SlonkAssize::FactsOf`): well meant if anything was tried on it and it was not
-abandoned; good came of it if it was completed; others paid if there were others in it and it was not; by orders if it
-was Starfleet's or a starbase's and was tried; told if it was Starfleet's or a starbase's at all. The four puzzles before
-this one are read by the way each was got out of.
+**What a closed mission is by the five** (`SlonkAssize::FactsOf`), by what its own log says happened:
+- *well meant* if anything was tried on it and the captain did not let it go by;
+- *good came of it* if it was completed, and not "done, though not well";
+- *nobody else paid* if there was nobody in it but the ship's own; or if it was done well and nobody was lost on the way
+  (a rescue whose tow pulled the stern off, a plague that was ahead of the doctors: `Loss.Civilians`);
+- *by her orders* if it was Starfleet's or a starbase's, and was tried;
+- *asked of her* if it was Starfleet's or a starbase's at all, a call for help, or another ship of the fleet's.
+
+The four puzzles before this one are read by the way each was got out of, and a world or a seam she went away from by what
+became of it: it is not called till that is known. Nor is anything called that a court has heard before, nor an offer that
+lapsed; but one the captain turned down is a deed like any other.
 
 **In space.** Three dark standing stones, five kilometres high, worn and chipped, stand in a row thirty kilometres off the
 bow and go where the ship goes (`Assize.ush`, `M_AssizeStone`). A lamp at the head of each is an ember till the first deed
-is heard; then it is white, and its light runs down the signs cut in the stone, or it is out. When it rises they
-draw off; when it has found against itself they go over, one after another.
+is heard; then it is white, and its light runs down the signs cut in the stone, or it is out. When it rises
+the lamps stand a few seconds as the judgment left them, and the stones draw off; when one of the crew has been given to it
+the middle lamp goes out first and is lit again a warmer white; and when it has found against itself they go over, one
+after another.
 
 ## 11. Later
 

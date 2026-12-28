@@ -5,6 +5,8 @@
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
 #include "FloatingOriginComponent.h"
+#include "GlassWorld.h"
+#include "LostBoat.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Missions.h"
 #include "SlonkGameMode.h"
@@ -16,9 +18,10 @@
 namespace
 {
 	constexpr int32 AssizeBit(EMeasure M) { return 1 << (int32)M; }
-	int32 AssizeRow(bool bMeant, bool bCame, bool bPaid, bool bRule, bool bTold)
+	/** (bPaid: nobody else paid for it.) */
+	int32 AssizeRow(bool bMeant, bool bCame, bool bPaid, bool bRule, bool bAsked)
 	{
-		return (bMeant ? AssizeBit(EMeasure::Meant) : 0) | (bCame ? AssizeBit(EMeasure::Came) : 0) | (bPaid ? AssizeBit(EMeasure::Paid) : 0) | (bRule ? AssizeBit(EMeasure::Rule) : 0) | (bTold ? AssizeBit(EMeasure::Told) : 0);
+		return (bMeant ? AssizeBit(EMeasure::Meant) : 0) | (bCame ? AssizeBit(EMeasure::Came) : 0) | (bPaid ? AssizeBit(EMeasure::Paid) : 0) | (bRule ? AssizeBit(EMeasure::Rule) : 0) | (bAsked ? AssizeBit(EMeasure::Asked) : 0);
 	}
 	/** Others are the worse for it if it is not done, or not done well. */
 	bool AssizeOthersIn(EMissionKind K)
@@ -29,6 +32,18 @@ namespace
 		case EMissionKind::Delivery: case EMissionKind::Support: case EMissionKind::Assist: case EMissionKind::PreWarp: return true;
 		default: return false;
 		}
+	}
+	/** Somebody not of the ship was the worse for an act that failed, whatever came of the rest: it is tagged so where the
+	 *  act is written, but for the settlers hurt in a hard landing. */
+	bool AssizeOthersHurt(const FMission& M)
+	{
+		for (const FMissionStage& St : M.Stages) { for (const FMissionOption& O : St.Options)
+		{
+			if (O.FailTag != FName(TEXT("Loss.Civilians")) && !(M.Kind == EMissionKind::Colony && O.FailTag == FName(TEXT("Away.Danger")))) { continue; }
+			const FString Went = St.Title + TEXT(": ") + O.Text + TEXT(" - failed.");
+			if (M.Log.ContainsByPredicate([&Went](const FString& L) { return L.Contains(Went); })) { return true; }
+		} }
+		return false;
 	}
 	/** How many of the measures these deeds tell apart: no two of them good and bad in all the same places. */
 	int32 AssizeTold(const TArray<int32>& Rows)
@@ -55,42 +70,55 @@ int32 SlonkAssize::Lamps(int32 Secret, int32 Facts)
 
 int32 SlonkAssize::FactsOf(const FMission& M)
 {
-	// The four puzzles of the road's by how each was got out of; for the rest: well meant if it was tried or done and not
-	// let go by; good if it was done; paid for by others if there were any to pay and it was not; by orders if there were
-	// orders and they were at the least tried; and told if there is anybody at home who knows that there was anything to do.
+	// The four puzzles of the road's by how each was got out of, and by what became of what she went away from. For the
+	// rest: well meant if it was tried or done and not let go by; good if it was done, and done well; paid for by others if
+	// there were any in it and it was not, or if any of them were lost on the way; by orders if there were orders and they
+	// were at the least tried; and asked of her if there were orders, or a call for help, or another ship of the fleet's.
 	const auto Way = [&M](const TCHAR* N) { return M.Exit == FName(N); };
+	const auto Says = [&M](const TCHAR* T) { return M.Log.ContainsByPredicate([T](const FString& L) { return L.Contains(T); }); };
 	const bool bDone = M.State == EMissionState::Completed;
 	switch (M.Kind)
 	{
-	case EMissionKind::TimeLoop: return Way(TEXT("Broken")) ? AssizeRow(true, true, false, false, false) : AssizeRow(true, bDone, true, false, false);
+	case EMissionKind::TimeLoop: return Way(TEXT("Broken")) ? AssizeRow(true, true, false, false, false) : Way(TEXT("Worn")) ? AssizeRow(false, false, true, false, false) : AssizeRow(true, bDone, true, false, false);
 	case EMissionKind::Leviathan: return Way(TEXT("Driven")) ? AssizeRow(false, true, false, false, false) : Way(TEXT("Given")) ? AssizeRow(true, true, true, false, false) : AssizeRow(false, false, true, false, false);
 	case EMissionKind::GlassWorld:
+	{
 		if (Way(TEXT("Opened"))) { return AssizeRow(true, true, true, false, false); }
-		if (Way(TEXT("Few"))) { return AssizeRow(true, true, false, false, true); }
-		if (Way(TEXT("Cracked"))) { return AssizeRow(true, true, false, false, false); }
-		if (Way(TEXT("Left"))) { return M.State == EMissionState::Completed ? AssizeRow(false, false, false, true, true) : AssizeRow(true, false, false, false, false); }
-		return AssizeRow(true, false, false, false, false);
+		if (Way(TEXT("Few")) || Way(TEXT("Cracked"))) { return AssizeRow(true, true, false, false, false); }
+		// (To send them nothing is what her standing orders are; and they may have opened it themselves, after she had gone.)
+		const bool bSent = M.Marks.Contains(FName(TEXT("Sent")));
+		int32 After = 0;
+		const bool bOpened = Way(TEXT("Left")) && SlonkGlass::LeftAlone(SlonkGlass::Temper(M.Secret), SlonkGlass::Taken(M.Gauges), FMath::FloorToInt(M.HoursLeft + 0.01), After) == EGlassTurn::Opened;
+		return AssizeRow(bSent, bOpened, bOpened, !bSent, false);
+	}
 	case EMissionKind::LostBoat:
+	{
 		if (Way(TEXT("Whole"))) { return AssizeRow(true, true, true, false, false); }
-		if (Way(TEXT("Circle"))) { return AssizeRow(true, true, false, true, false); }
-		if (Way(TEXT("Lost"))) { return AssizeRow(true, false, true, false, false); }
-		return AssizeRow(false, false, false, false, true);
+		if (Way(TEXT("Circle"))) { return AssizeRow(true, true, false, false, false); }
+		if (Way(TEXT("Lost"))) { return AssizeRow(true, false, false, false, false); }
+		const bool bThrough = Way(TEXT("Left")) && SlonkBoat::FirstLoss(SlonkBoat::Hour(M.Secret), SlonkBoat::Taken(M.Gauges).Orders) < 0;   // (the ship astern)
+		return AssizeRow(false, bThrough, bThrough, false, false);
+	}
 	default: break;
 	}
-	const bool bTried = bDone || M.Log.ContainsByPredicate([](const FString& L) { return L.Contains(TEXT("- carried.")) || L.Contains(TEXT("- failed.")); });
-	const bool bMeant = bTried && M.State != EMissionState::Abandoned;
+	const bool bWell = bDone && !Says(TEXT("done, though not well"));
+	const bool bTried = bDone || Says(TEXT("- carried.")) || Says(TEXT("- failed."));
+	// (A rock let go by still lands, and is closed again as failed by it.)
+	const bool bMeant = bTried && M.State != EMissionState::Abandoned && !Says(TEXT("by the captain's decision"));
 	const bool bOrders = M.Source == EMissionSource::Starfleet || M.Source == EMissionSource::Starbase;
-	return AssizeRow(bMeant, bDone, bDone || !AssizeOthersIn(M.Kind), bOrders && bMeant, bOrders);
+	const bool bCalled = M.Source == EMissionSource::Fleet || M.Kind == EMissionKind::Rescue || M.Kind == EMissionKind::Medical || M.Kind == EMissionKind::Support || M.Kind == EMissionKind::Assist;
+	return AssizeRow(bMeant, bWell, !AssizeOthersIn(M.Kind) || (bWell && !AssizeOthersHurt(M)), bOrders && bMeant, bOrders || bCalled);
 }
 
 TArray<FAssizeDeed> SlonkAssize::Call(const TArray<FMission>& Record)
 {
 	// The latest first, one of each sort; then as many more as there is room for.
 	TArray<FAssizeDeed> Sorts, More, Out;
+	TSet<int32> Heard; for (const FMission& M : Record) { if (M.Kind == EMissionKind::Assize) { for (const FAssizeDeed& D : Taken(M.Gauges).Deeds) { if (D.Lamps >= 0) { Heard.Add(D.Mission); } } } }
 	for (int32 i = Record.Num() - 1; i >= 0; --i)
 	{
 		const FMission& M = Record[i];
-		if (M.IsOpen() || M.State == EMissionState::Expired || M.Kind == EMissionKind::Assize) { continue; }
+		if (M.IsOpen() || M.State == EMissionState::Expired || M.Kind == EMissionKind::Assize || M.FollowAtHours > 0.0 || Heard.Contains(M.Id)) { continue; }
 		FAssizeDeed D; D.Mission = M.Id; D.Facts = FactsOf(M);
 		const int32 Good = White(D.Facts);
 		if (Good == 0 || Good > 3) { continue; }   // (what is all to the good, or as good as, wants no answering for; nor what is all bad)
@@ -126,13 +154,13 @@ FAssizeState SlonkAssize::Taken(const TArray<int32>& G)
 
 const TCHAR* SlonkAssize::FactText(EMeasure M)
 {
-	static const TCHAR* T[Measures] = { TEXT("well meant"), TEXT("good came of it"), TEXT("nobody else paid for it"), TEXT("by her orders"), TEXT("told at home") };
+	static const TCHAR* T[Measures] = { TEXT("well meant"), TEXT("good came of it"), TEXT("nobody else paid for it"), TEXT("by her orders"), TEXT("asked of her") };
 	return T[FMath::Clamp((int32)M, 0, Measures - 1)];
 }
 
 const TCHAR* SlonkAssize::MeasureText(EMeasure M)
 {
-	static const TCHAR* T[Measures] = { TEXT("what was meant"), TEXT("what came of it"), TEXT("who paid for it"), TEXT("whether it was by orders"), TEXT("whether it was told") };
+	static const TCHAR* T[Measures] = { TEXT("what was meant"), TEXT("what came of it"), TEXT("who paid for it"), TEXT("whether it was by orders"), TEXT("whether it was asked") };
 	return T[FMath::Clamp((int32)M, 0, Measures - 1)];
 }
 
@@ -216,7 +244,7 @@ void AAssizeBench::BeginPlay()
 	}
 }
 
-void AAssizeBench::Rise(bool bFalls) { if (RisenAge < 0.f) { RisenAge = 0.f; bFalling = bFalls; } }
+void AAssizeBench::Rise(bool bFalls, bool bSeats) { if (RisenAge < 0.f) { RisenAge = 0.f; bFalling = bFalls; bSeated = bSeats; } }
 
 void AAssizeBench::Tick(float DeltaTime)
 {
@@ -228,25 +256,28 @@ void AAssizeBench::Tick(float DeltaTime)
 	if (RisenAge < 0.f && (!S || !M || M->State != EMissionState::Active)) { Rise(false); }
 	if (RisenAge >= 0.f) { RisenAge += DeltaTime; }
 	const float Ends = bFalling ? 26.f : 9.f;
-	if (RisenAge > Ends) { Destroy(); return; }
-	// It goes where she goes till it has risen.
-	if (S && RisenAge < 0.f) { SetActorLocation(S->GetActorLocation() + Bearing * OffCm, false, nullptr, ETeleportType::TeleportPhysics); }
+	const float Going = RisenAge - StandsSeconds;   // (the lamps stand a little first)
+	if (Going > Ends) { Destroy(); return; }
+	// It goes where she goes till it has risen, and the lamps have been seen.
+	const bool bWithHer = S && Going < 0.f && !(RisenAge >= 0.f && S->WarpDrive && S->WarpDrive->IsWarpEngaged());
+	if (bWithHer) { SetActorLocation(S->GetActorLocation() + Bearing * OffCm, false, nullptr, ETeleportType::TeleportPhysics); }
 	// (Risen, it stays where it is; and at warp she would have it past where anything can be drawn within a breath or two.)
 	if (S && FVector::DistSquared(GetActorLocation(), S->GetActorLocation()) > FMath::Square(LostSightCm)) { Destroy(); return; }
 	const FVector In = -Bearing, Across = FVector::CrossProduct(Upright, In).GetSafeNormal();   // (to the ship; and to her left, along the row)
-	const float Gone = RisenAge < 0.f ? 0.f : FMath::SmoothStep(0.f, Ends, RisenAge);
+	const float Gone = FMath::SmoothStep(0.f, Ends, FMath::Max(Going, 0.f));
 	for (int32 k = 0; k < Stones.Num(); ++k)
 	{
 		// The row is a little bent toward her, the outer stones turned in. Risen, they draw off from her; fallen, they go over.
 		const double Row = 1.0 - k;
 		const FVector Face = (In - Across * Row * 0.20).GetSafeNormal();
-		const float Over = bFalling && RisenAge >= 0.f ? FMath::Square(FMath::Max(RisenAge - 2.f - 3.f * k, 0.f)) * 0.9f : 0.f;
+		const float Over = bFalling ? FMath::Square(FMath::Max(Going - 1.f - 3.f * k, 0.f)) * 0.9f : 0.f;
 		const FQuat Turn = FQuat(Face, FMath::DegreesToRadians(Over * (k == 1 ? -1.f : 1.f))) * FRotationMatrix::MakeFromXZ(Face, Upright).ToQuat();
 		const FVector At = GetActorLocation() + Across * Row * ApartCm + In * FMath::Abs(Row) * 6.0e4 - (bFalling ? FVector::ZeroVector : In * FMath::Square(Gone) * 4.0e7) - (bFalling ? Upright * Over * 1.2e4 : FVector::ZeroVector);
 		Stones[k]->SetWorldLocationAndRotation(At, Turn);
 		Stones[k]->SetWorldScale3D(FVector(ThickCm, WideCm, TallCm) / 100.0);
 		// A lamp not yet lit is an ember; white, it is the brightest thing there; out, there is nothing.
-		const float To = RisenAge >= 0.f ? 0.f : Want < 0 ? 0.12f + 0.03f * FMath::Sin(Age * 0.7f + k * 2.1f) : ((Want >> k) & 1) ? 1.f : 0.f;
+		// (The one with somebody of ours at it goes out, and is lit again a warmer white: past one, by Assize.ush.)
+		const float To = Going >= 0.f ? 0.f : bSeated && RisenAge >= 0.f && k == 1 ? (RisenAge < 1.4f ? 0.f : 1.3f) : Want < 0 ? 0.12f + 0.03f * FMath::Sin(Age * 0.7f + k * 2.1f) : ((Want >> k) & 1) ? 1.f : 0.f;
 		Lit[k] = FMath::FInterpTo(Lit[k], To, DeltaTime, 1.6f + 0.5f * k);
 		if (StoneMats.IsValidIndex(k) && StoneMats[k]) { StoneMats[k]->SetScalarParameterValue(TEXT("Lamp"), Lit[k]); }
 	}

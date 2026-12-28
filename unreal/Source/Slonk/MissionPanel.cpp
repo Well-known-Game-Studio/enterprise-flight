@@ -233,7 +233,7 @@ void UMissionPanel::FillFile()
 				// The department and its skill, said once where they are the one word (Helm helm).
 				const FString Dept = UCrewRosterSubsystem::DepartmentName(O.Party), Skill = UCrewRosterSubsystem::SkillName(O.Skill).ToLower();
 				// The hours it takes, where it takes any; and one the watch has not the hours left for is dimmed.
-				const FString Takes = O.Hours > 0.f ? FString::Printf(TEXT(", %.0f h"), O.Hours) : FString();
+				const FString Takes = O.Hours > 0.f && Ms->Kind == EMissionKind::Assize ? FString(TEXT(", a sitting")) : O.Hours > 0.f ? FString::Printf(TEXT(", %.0f h"), O.Hours) : FString();
 				const bool bCan = bHere && M->HasHoursFor(*Ms, O);
 				// (An order has no odds to show; a guess that could be a blow to the ship is a risk as much as a party's.)
 				const FString Odds = O.bSure ? FString() : FString::Printf(TEXT(" %.0f"), O.Difficulty);
