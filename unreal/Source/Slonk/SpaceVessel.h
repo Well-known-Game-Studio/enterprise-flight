@@ -367,6 +367,10 @@ enum class EStationStyle : uint8
 	Regula,
 	/** A classic wheel: a hub with domed caps, a boxy ring on spokes, docking ports round the rim. */
 	Ring,
+	/** Paired stacks of connected research hulls. */
+	Campus,
+	/** Long-range communications platform with an open truss. */
+	Relay,
 };
 
 /** A space station after one of the film-era installations; spins slowly. */

@@ -1,4 +1,5 @@
 #include "SpaceVessel.h"
+#include "StationKit.h"
 #include "VesselDesign.h"
 #include "ShuttlecraftPawn.h"
 #include "BorgCube.h"
@@ -1455,7 +1456,7 @@ void ASpaceStation::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRandomStrea
 	WindowPitch = 800.f;
 	WindowDeck = 520.f;
 	WindowOnFraction = 0.4f;
-	WindowGlow = 32.f;
+	WindowGlow = S == EStationStyle::Ring ? 2.f : 16.f;
 	WindowPaneW = 0.45f;
 	WindowPaneH = 0.35f;
 	const float Bulb = D * 0.0007f;
@@ -1479,23 +1480,21 @@ void ASpaceStation::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRandomStrea
 	// A lit gallery: a thin ring of glow just proud of the skin.
 	auto Gallery = [&](const FVector& C, float Radius, float Minor, int32 Steps = 64) { TorusZ(GM, C, Radius, Minor, Steps, 6); };
 
+	HullAccentColors = { FLinearColor(.085f,.11f,.14f), FLinearColor(.34f,.265f,.196f) };
+	WindowSaucerThickness = 0;
+	WindowSaucerRadius = 0;
+	WindowRingA = WindowRingB = FVector4(0,0,0,0);
+	SlonkStation::Build(HM, GM, WM ? WM : GM, S, Seed, D);
+	const auto Plan = SlonkStation::Layout(S, Seed);
 	switch (S)
 	{
 	case EStationStyle::Spacedock:
 	{
-		HullAccentColors = { FLinearColor(.09f,.12f,.16f) };
 		SlonkDock::BuildCrown(HM, GM, WM ? WM : GM, D);
-		// Reactor pods under the cap, the shaft with its fins, the flared lower pod and the spire.
-		for (int32 k = 0; k < 12; ++k)
-		{
-			Box(HM, Dir(30.f * k) * D * 0.3f + FVector(0.f, 0.f, D * 0.1f), FVector(D * 0.06f, D * 0.04f, D * 0.05f), FRotator(0.f, 30.f * k, 0.f));
-		}
 		CylinderZ(HM, FVector(0.f, 0.f, -D * 0.55f), D * 0.07f, D * 0.57f, 32);
-		for (int32 k = 0; k < 8; ++k)
-		{
-			Box(HM, Dir(45.f * k) * D * 0.09f + FVector(0.f, 0.f, -D * 0.1f), FVector(D * 0.05f, D * 0.012f, D * 0.12f), FRotator(0.f, 45.f * k, 0.f));
-		}
-		RevolveZ(HM, FVector::ZeroVector, Scaled({ {0.f, -0.62f}, {0.08f, -0.62f}, {0.17f, -0.56f}, {0.19f, -0.48f}, {0.17f, -0.42f}, {0.08f, -0.38f}, {0.f, -0.38f} }, D, D), 40);
+		RevolveZ(HM, FVector::ZeroVector, Scaled({ {0.,-.62},{.045,-.62},{.05,-.572},
+			{.12,-.55},{.178,-.52},{.19,-.503},{.19,-.46},{.184,-.444},
+			{.093,-.406},{.081,-.372},{.081,-.22},{0.,-.22} },D,D),64);
 		CylinderZ(HM, FVector(0.f, 0.f, D * 0.48f), D * 0.012f, D * 0.16f, 12);
 		Ellipsoid(HM, FVector(0.f, 0.f, D * 0.65f), FVector(D * 0.02f), 8);
 		Gallery(FVector(0.f, 0.f, D * 0.23f), D * 0.485f, D * 0.00065f);
@@ -1514,66 +1513,23 @@ void ASpaceStation::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRandomStrea
 		break;
 	}
 	case EStationStyle::K7:
-	{
-		// Hub with a domed top and a mast, a disc under it, three arms to domed pods.
-		RevolveZ(HM, FVector::ZeroVector, Scaled({ {0.f, -0.14f}, {0.09f, -0.14f}, {0.1f, -0.1f}, {0.1f, 0.1f}, {0.09f, 0.14f}, {0.04f, 0.2f}, {0.f, 0.2f} }, D, D), 40);
-		CylinderZ(HM, FVector(0.f, 0.f, -D * 0.17f), D * 0.13f, D * 0.025f, 40);
-		CylinderZ(HM, FVector(0.f, 0.f, D * 0.2f), D * 0.008f, D * 0.12f, 8);
-		Gallery(FVector(0.f, 0.f, D * 0.05f), D * 0.1f, D * 0.0015f, 40);
-		Gallery(FVector(0.f, 0.f, -D * 0.05f), D * 0.1f, D * 0.0015f, 40);
-		for (int32 k = 0; k < 3; ++k)
+		for (int J=0; J<3; ++J)
 		{
-			const float A = 120.f * k + Rng.FRandRange(-5.f, 5.f);
-			const FVector PC = Dir(A) * D * 0.4f;
-			Box(HM, Dir(A) * D * 0.27f, FVector(D * 0.32f, D * 0.05f, D * 0.04f), FRotator(0.f, A, 0.f));
-			RevolveZ(HM, PC, Scaled({ {0.f, -0.07f}, {0.08f, -0.07f}, {0.1f, -0.03f}, {0.1f, 0.03f}, {0.08f, 0.07f}, {0.03f, 0.1f}, {0.f, 0.1f} }, D, D), 36);
-			CylinderZ(HM, PC + FVector(0.f, 0.f, D * 0.1f), D * 0.005f, D * 0.08f, 8);
-			Box(HM, PC + Dir(A) * D * 0.1f, FVector(D * 0.03f, D * 0.03f, D * 0.02f), FRotator(0.f, A, 0.f));
-			Gallery(PC, D * 0.1f, D * 0.0015f, 48);
-			Gallery(PC + FVector(0.f, 0.f, D * 0.05f), D * 0.09f, D * 0.0012f, 48);
-			PendingLights.Add(FRunningLight(PC + FVector(0.f, 0.f, D * 0.18f + Bulb), RL::StrobeWhite(), ERunningLightMode::Strobe, 2.4f, k / 3.f, Bulb));
-			PendingLights.Add(FRunningLight(PC + Dir(A) * D * 0.102f + FVector(0.f, 0.f, D * 0.03f), RL::FormationAmber(), ERunningLightMode::Steady, 1.f, 0.f, Bulb * 0.55f, 0.45f));
+			const FVector Tip = Dir(120.f*J)*Plan.Reach + FVector(0,0,.133*Plan.Spread*.41+.076);
+			Beacon(Tip*D, J/3.f);
 		}
-		WindowSaucerCenter = FVector::ZeroVector;
-		WindowSaucerRadius = D * 0.1f;
-		WindowSaucerThickness = D * 0.1f;
-		// The three pods and the arms out to them.
-		WindowRingA = FVector4(0.0, D * 0.4, D * 0.11, D * 0.09);
-		WindowRingB = FVector4(0.0, D * 0.25, D * 0.06, D * 0.035);
-		Beacon(FVector(0.f, 0.f, D * 0.32f + Bulb), 0.f);
-		Beacon(FVector(0.f, 0.f, -D * 0.17f - Bulb), 0.5f);
+		Beacon(FVector(0,0,.274*D),0.f);
 		break;
-	}
 	case EStationStyle::Regula:
-	{
-		// Dome over a wide platform, a column with the mid module and lab pods, a drum at the foot and an antenna below.
-		RevolveZ(HM, FVector::ZeroVector, Scaled({ {0.f, 0.2f}, {0.22f, 0.2f}, {0.26f, 0.25f}, {0.24f, 0.32f}, {0.15f, 0.38f}, {0.06f, 0.41f}, {0.f, 0.41f} }, D, D), 48);
-		CylinderZ(HM, FVector(0.f, 0.f, D * 0.17f), D * 0.42f, D * 0.03f, 56);
-		CylinderZ(HM, FVector(0.f, 0.f, -D * 0.4f), D * 0.06f, D * 0.57f, 24);
-		CylinderZ(HM, FVector(0.f, 0.f, -D * 0.06f), D * 0.14f, D * 0.12f, 32);
-		for (int32 k = 0; k < 4; ++k)
-		{
-			const float A = 90.f * k + 45.f;
-			Box(HM, Dir(A) * D * 0.1f + FVector(0.f, 0.f, -D * 0.24f), FVector(D * 0.1f, D * 0.06f, D * 0.06f), FRotator(0.f, A, 0.f));
-		}
-		ConeZ(HM, FVector(0.f, 0.f, -D * 0.4f), D * 0.2f, D * 0.06f, D * 0.1f, 40);
-		CylinderZ(HM, FVector(0.f, 0.f, -D * 0.5f), D * 0.2f, D * 0.1f, 40);
-		CylinderZ(HM, FVector(0.f, 0.f, -D * 0.62f), D * 0.01f, D * 0.12f, 8);
-		Gallery(FVector(0.f, 0.f, D * 0.22f), D * 0.228f, D * 0.002f, 48);
-		Gallery(FVector(0.f, 0.f, 0.f), D * 0.14f, D * 0.0015f, 40);
-		Gallery(FVector(0.f, 0.f, -D * 0.45f), D * 0.2f, D * 0.002f, 40);
-		WindowSaucerCenter = FVector(0.f, 0.f, -D * 0.1f);
-		WindowSaucerRadius = D * 0.14f;
-		WindowSaucerThickness = D * 0.1f;
-		// Decks down the column and round the dome above the platform.
-		WindowRingA = FVector4(-D * 0.12, 0.0, D * 0.075, D * 0.27);
-		WindowRingB = FVector4(D * 0.3, 0.0, D * 0.27, D * 0.09);
-		Beacon(FVector(0.f, 0.f, D * 0.41f + Bulb), 0.f);
-		Beacon(FVector(0.f, 0.f, -D * 0.62f - Bulb), 0.5f);
-		StrobeRing(D * 0.425f, D * 0.185f, 8, 0.f);
-		AmberRing(D * 0.205f, -D * 0.45f, 6, 0.f);
+		Beacon(FVector(0,0,-.54*D),.5f);
+		StrobeRing(D*.287f*Plan.Spread, D*.176f, 8, 0.f);
 		break;
-	}
+	case EStationStyle::Campus:
+		for (int Sgn : {-1,1}) { Beacon(FVector(.235*Sgn,0,.345)*D,Sgn>0?.5f:0.f); }
+		break;
+	case EStationStyle::Relay:
+		for (int Sgn : {-1,1}) { Beacon(FVector(.383*Plan.Spread*Sgn,0,.246)*D,Sgn>0?.5f:0.f); }
+		break;
 	default:
 	{
 		// A wheel: hub with domed caps and a mast, a boxy ring on spokes, docking ports round the rim.
@@ -1585,15 +1541,21 @@ void ASpaceStation::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRandomStrea
 		TArray<FVector2D> Section = RoundRect(RW, RH, RW * 0.4f, 3);
 		for (FVector2D& P : Section) { P.X += Major; }
 		RevolveZ(HM, FVector::ZeroVector, Section, 72);
-		const int32 Spokes = Rng.RandRange(4, 6);
+		const int32 Spokes = Plan.Arms;
 		for (int32 s = 0; s < Spokes; ++s)
 		{
 			const float A = 360.f * s / Spokes;
 			Box(HM, Dir(A) * (D * 0.08f + Major) * 0.5f, FVector(Major - D * 0.08f + RW, RW * 0.8f, RH * 0.5f), FRotator(0.f, A, 0.f));
 			Box(HM, Dir(A) * (Major + RW + D * 0.012f), FVector(D * 0.024f, D * 0.03f, D * 0.03f), FRotator(0.f, A, 0.f));
 		}
-		Gallery(FVector(0.f, 0.f, RH * 0.4f), Major + RW, D * 0.0018f, 72);
-		Gallery(FVector(0.f, 0.f, -RH * 0.4f), Major + RW, D * 0.0018f, 72);
+		for (int J=0; J<Spokes*8; ++J)
+		{
+			const float A=360.f*(J+.5f)/(Spokes*8);
+			TGuardValue<int32> Mat(CurrentMaterialID(), J%4==0 ? 2 : 1);
+			Box(HM, Dir(A)*(Major+RW), FVector(.005*D,.009*D,1.63*RH), FRotator(0,A,0));
+		}
+		Gallery(FVector(0.f, 0.f, RH * 0.4f), Major + RW, D * 0.00072f, 72);
+		Gallery(FVector(0.f, 0.f, -RH * 0.4f), Major + RW, D * 0.00072f, 72);
 		for (int32 k = 0; k < 4; ++k)
 		{
 			Gallery(FVector(0.f, 0.f, -D * 0.1f + D * 0.2f * k / 3.f), D * 0.08f, D * 0.0012f, 32);

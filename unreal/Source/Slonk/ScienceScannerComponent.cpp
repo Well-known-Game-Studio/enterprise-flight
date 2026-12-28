@@ -761,6 +761,8 @@ void UScienceScannerComponent::FactsForVessel(const AActor* A, FScanRecord& R) c
 		case EStationStyle::Spacedock: Style = TEXT("Spacedock-type"); break;
 		case EStationStyle::K7: Style = TEXT("K-type deep space"); break;
 		case EStationStyle::Regula: Style = TEXT("Regula-type research"); break;
+		case EStationStyle::Campus: Style = TEXT("Jupiter-type research"); break;
+		case EStationStyle::Relay: Style = TEXT("Epsilon-type relay"); break;
 		case EStationStyle::Ring: Style = TEXT("ring-type"); break;
 		default: break;
 		}

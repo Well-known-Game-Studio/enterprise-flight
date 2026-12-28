@@ -28,6 +28,23 @@ The three entrances face 60, 180 and 300 degrees in station space. In each port 
 
 Approach slowly. The doors take six simulation seconds to open. Station rotation pauses during approach and while any door is moving or open. Each doorway senses ships independently, including unpiloted shuttles. Its wider threshold keeps the panels open for an off-centre ship, with an eight-second hold after departure and an eight-second closing cycle. A ship returning mid-cycle reverses the panels. The sensors test actor origins and assume normal docking speeds. They do not predict warp-speed crossings or arbitrate competing traffic. Proximity resupply is unchanged.
 
+## R47 station families
+
+The [Federation station gallery](https://www.ex-astris-scientia.org/scans/fedstations1.htm) provides side, plan and studio-model views. The [Orbital Office model history](https://www.ex-astris-scientia.org/articles/orbital-office.htm) documents how a single lab design served several roles. The generator borrows those proportions and makes original parts. It does not load reference images or external models at runtime.
+
+| Family | Shape retained across seeds | Variable structures |
+| --- | --- | --- |
+| Spacedock | domed crown, three functioning entrances, flared lower section | shipyard arms, shaft decks, hanging equipment |
+| K-7 | three equally spaced terminal skirts and tiered concourse | transfer decks, lifts, terminal span and roof ribs |
+| Regula | observatory and instrument drum on an open frame | suspended cylinders or outrigger labs, gallery count |
+| Orbital wheel | circular rim and vertical hub | braces, service towers and secondary ring |
+| Research campus | paired command cores with saucers and bridges | two to four levels, hull spread and instrument arrays |
+| Relay | triangular truss and end reflectors | bay spacing, antenna clusters and cross bracing |
+
+StationKit works in fractions of nominal diameter. The layout draws from a separate stream initialized with the existing station seed. Changing part counts leaves the orbit and patrol random draws alone. The two new styles are appended to the enum. Auto keeps the original Spacedock and K-7 ranges and assigns part of the remaining range to the new families. Regenerated systems can therefore have different station geometry. Navigation names stay stable.
+
+The home system uses the research campus at Jupiter. Epsilon IX uses the relay and Starbase 375 uses the laboratory family. Planet-named stations elsewhere draw from all six styles. Only Spacedock has working internal gates. Docking collars on the other families are architectural details.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.

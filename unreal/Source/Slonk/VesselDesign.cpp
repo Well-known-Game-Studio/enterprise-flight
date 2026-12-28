@@ -27,7 +27,8 @@ namespace SlonkDesign
 	{
 		if (Style != EStationStyle::Auto) { return Style; }
 		const float P = Stream.FRand();
-		return P < .35f ? EStationStyle::Spacedock : P < .55f ? EStationStyle::K7 : P < .75f ? EStationStyle::Regula : EStationStyle::Ring;
+		return P < .35f ? EStationStyle::Spacedock : P < .55f ? EStationStyle::K7 : P < .70f ? EStationStyle::Regula :
+			P < .82f ? EStationStyle::Ring : P < .92f ? EStationStyle::Campus : EStationStyle::Relay;
 	}
 
 	FRecipe Patrol(const FString& Registry, const FFleetShip* Record)

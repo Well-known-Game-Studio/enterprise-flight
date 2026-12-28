@@ -41,7 +41,9 @@ namespace
 	EStationStyle StyleForName(const FString& Name)
 	{
 		if (Name.Contains(TEXT("K-7"))) { return EStationStyle::K7; }
-		if (Name.Contains(TEXT("Regula")) || Name.Contains(TEXT("Epsilon"))) { return EStationStyle::Regula; }
+		if (Name.Contains(TEXT("Epsilon"))) { return EStationStyle::Relay; }
+		if (Name.Contains(TEXT("Jupiter"))) { return EStationStyle::Campus; }
+		if (Name.Contains(TEXT("Regula")) || Name == TEXT("Starbase 375")) { return EStationStyle::Regula; }
 		if (Name == TEXT("Starbase 6") || Name == TEXT("Starbase 24")) { return EStationStyle::Ring; }
 		return EStationStyle::Spacedock;
 	}
@@ -170,7 +172,16 @@ ASpaceVessel* ASpaceTraffic::SpawnNamedShip(const FString& Name, const FVector& 
 
 ASpaceStation* ASpaceTraffic::SpawnStationAt(const FString& Name, const FString& StyleName, const FVector& Loc, FRandomStream& Rng)
 {
-	return SpawnStation(Name, StyleForName(StyleName), Loc, ShipsPerStation, Rng.RandRange(1, 1 << 20));
+	const int32 StationSeed = Rng.RandRange(1, 1 << 20);
+	// Preserve the patrol stream and stable navigation names. In remote
+	// systems each world gets its own layout instead of replaying Sol.
+	EStationStyle Family = StyleForName(StyleName);
+	if (Name != StyleName)
+	{
+		FRandomStream Design(StationSeed);
+		Family = SlonkDesign::ResolveStation(EStationStyle::Auto, Design);
+	}
+	return SpawnStation(Name, Family, Loc, ShipsPerStation, StationSeed);
 }
 
 ASpaceStation* ASpaceTraffic::SpawnStation(const FString& Name, EStationStyle Style, const FVector& Loc, int32 Ships, int32 SeedValue)
@@ -218,7 +229,11 @@ void ASpaceTraffic::PopulateWith(const TArray<APlanetBody*>& Planets, FRandomStr
 		// are the home system's, and a nav target by name must be unique across systems.
 		const FString Stock = StationNames[StationIndex++ % UE_ARRAY_COUNT(StationNames)];
 		const FString Name = bNameStationsByPlanet ? Planet->GetDisplayName() + TEXT(" Station") : Stock;
-		SpawnStationAt(Name, Stock, Loc, Rng);
+		if (!bNameStationsByPlanet && Planet->GetDisplayName().Equals(TEXT("Jupiter"), ESearchCase::IgnoreCase))
+		{
+			SpawnStation(Name, EStationStyle::Campus, Loc, ShipsPerStation, Rng.RandRange(1, 1 << 20));
+		}
+		else { SpawnStationAt(Name, Stock, Loc, Rng); }
 		UE_LOG(LogTemp, Log, TEXT("%s stands off a world of %.0f km, %.1f of its radii out at %.0f degrees"), *Name, Planet->RadiusKm, StationOrbitRadii, FMath::RadiansToDegrees(A));
 	}
 }
