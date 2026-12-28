@@ -120,6 +120,20 @@ The pylon outline uses the plane spanned by the ship axis and the root-to-pod di
 
 RefitGeometry checks the first mesh intersected at both nacelle tails, both impulse assemblies and the main deflector where present. For visual inspection, use the R53 gallery setup. From below the saucer, cross the bow to see the depth of the dish. Follow with a stern pass from above the nacelle axis to below it. Compare the generated 305 m refit with the player model at the same focal length and distance. The player mesh and its materials are unchanged.
 
+## R56 Hangar geometry and drive materials
+
+The hangars are closed exterior models. Each leaf follows a curved sill in plan, slopes forward to the lintel and gets shorter near the jambs. The Miranda has twin openings. The refit uses a narrower raised stern, a lower engineering axis and slimmer pods. The Excelsior retains the widest engineering section and a single broad hangar. These changes apply to generated ships only.
+
+The cold glow mesh now uses slot 0 for lamps and exhaust, slot 1 for the inboard grille, and slot 2 for the deflector on ships with a secondary hull. The warm mesh still has one slot. The ship, its warp copies and station visitors use the same slot order. The UE 5.8 revolved path builder skips the primitive material ID, so FinishDriveSurface applies it explicitly to the appended triangles. RefitGeometry checks the first material hit by rays through both grilles and each deflector opening.
+
+M_NacelleGrille uses a normalized UV square scaled to the side of the pod. The shader resolves five or seven rows at close range and blends toward their average intensity beyond the pixel limit. M_Deflector uses local centimetres and the engineering axis and beam to center a radial gradient on the moving bowl. Hull plating, dark trim and metallic panels use separate roughness and metal values.
+
+Both generated assets live in Content/Slonk/Materials/Starfleet. To regenerate them after editing the shader source, run the Python commandlet from the repository root with UE_EDITOR set to UnrealEditor-Cmd.
+
+```sh
+"$UE_EDITOR" "$PWD/unreal/Slonk.uproject" -run=pythonscript -script="$PWD/tools/ship_materials/deflector.py" -nullrhi -unattended -nop4
+```
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.
