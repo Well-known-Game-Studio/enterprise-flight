@@ -32,8 +32,8 @@ float SlonkAuroraK(float lambda, float Ukm)
 // A storm's oval is several times as wide as a quiet one, and its three arcs alone, thousands of km apart, would lie on the
 // night side like lines on a chart. The band between them fills: four more arcs come and go along it, and the glow round them
 // all stands in patches and streaks, longer along the oval than across it. Round midnight it surges toward the pole, one break
-// after another, and leaves the cap about it, whose lines are open to the star's wind, no more than some twenty degrees across
-// either way; and the star's own fast particles fall down those lines and light the cap itself, faintly, with a few thin arcs
+// after another, and leaves the cap about it, whose lines are open to the star's wind, no more than some twenty degrees to
+// either side by night; and the star's own fast particles fall down those lines and light the cap itself, faintly, with two thin arcs
 // across it from the night side to the day.
 
 float SlonkAuroraHash(int2 c)
@@ -58,8 +58,10 @@ float SlonkAuroraNoise(float round01, float across, int Num, int salt)
 // How far a storm bends the band's arcs from their smooth way (radians of colatitude), x across the band (-1 to 1 about its
 // middle): folds from some three thousand km along it down to a few hundred, each stretch of an arc with more or fewer of them, and
 // no arc with its neighbour's.
-float SlonkAuroraSurge(float mlt, float x, float wf, float sgn, float3 PhA, float3 PhB)
+float SlonkAuroraSurge(float mlt, float x, float w, float wf, float sgn, float3 PhA, float3 PhB)
 {
+	// (In a narrow oval its arcs, close together, bend nearly as one: else they would cross themselves.)
+	x *= saturate(0.15 * w / wf);
 	float a = 0.5 + 0.5 * sin(4.0 * mlt + 1.9 * x + PhA.y + sgn), b = 0.5 + 0.5 * sin(7.0 * mlt - 2.6 * x + PhB.x - sgn);
 	return wf * (0.6 * a * sin(11.0 * mlt + 2.5 * sin(5.0 * mlt + 1.3 * x + PhA.x) + 2.1 * x + 2.0 * sgn)
 	           + 0.17 * b * sin(31.0 * mlt + 3.0 * sin(13.0 * mlt - 2.2 * x + PhB.y) - 4.0 * x)
@@ -84,7 +86,16 @@ struct FSlonkAuroraStorm
 	float High;   // and in the top's, which has more of it toward the equator
 };
 
-FSlonkAuroraStorm SlonkAuroraStormAt(float colat, float cen, float w, float wf, float fold, float surge, float mlt, float sgn, float3 PhA, float3 PhB)
+// How much of what a storm draws there is by the magnetic equator, where the hemispheres' ovals, each with arcs of its own, would
+// meet in a line on a world pressed hard enough: none (z the point's height along the axis, 0 to 1).
+float SlonkAuroraApart(float storm, float z) { return lerp(1.0, smoothstep(0.02, 0.3, z), storm); }
+
+// The night side's and the substorm's share of the glow, evened out about the pole itself, where the local time they go by runs
+// through all its hours in a step.
+float SlonkAuroraLit(float lit, float even, float colat, float storm) { return lerp(lit, even, storm * (1.0 - smoothstep(0.05, 0.3, colat))); }
+
+// Broad: how many times as wide its arcs are drawn, for as much less light (the view from under them reads it at few points).
+FSlonkAuroraStorm SlonkAuroraStormAt(float colat, float cen, float w, float wf, float fold, float surge, float mlt, float sgn, float3 PhA, float3 PhB, float Broad)
 {
 	FSlonkAuroraStorm o;
 	o.Arcs = 0.0; o.Main = 0.0; o.High = 0.0;
@@ -94,7 +105,7 @@ FSlonkAuroraStorm SlonkAuroraStormAt(float colat, float cen, float w, float wf, 
 	float at = mlt / 6.2831853;
 	// The four arcs, thicker and thinner along themselves.
 	float4 wave = sin(float4(5.0, 8.0, 6.0, 11.0) * mlt + float4(PhA.x, PhB.y, PhA.z, PhB.x) + float4(0.4, 2.0, 4.0, 1.0) * sgn);
-	float4 s = (colat - cen - surge - w * float4(-0.82, -0.25, 0.28, 0.92) - fold * float4(0.6, 0.85, 0.8, 0.4) - wf * 0.3 * wave) / (wf * float4(0.1, 0.13, 0.13, 0.17));
+	float4 s = (colat - cen - surge - w * float4(-0.82, -0.25, 0.28, 0.92) - fold * float4(0.6, 0.85, 0.8, 0.4) - wf * 0.3 * wave) / (wf * Broad * float4(0.1, 0.13, 0.13, 0.17));
 	float4 p = 0.6 * sin(float4(2.0, 3.0, 2.0, 1.0) * mlt + float4(PhB.y, PhA.y, PhB.x, PhA.x) + float4(1.1, 3.7, 5.2, 0.6) * sgn)
 	         + 0.4 * sin(float4(6.0, 7.0, 5.0, 4.0) * mlt + float4(PhA.y, PhB.x, PhA.x, PhB.y) + float4(2.3, 0.9, 4.1, 5.5) * sgn);
 	o.Arcs = dot((0.8 * exp(-s * s) + 0.2 * exp(-0.12 * s * s)) * smoothstep(-0.35, 0.55, p), float4(0.6, 0.55, 0.45, 0.25));
@@ -126,17 +137,18 @@ FSlonkAuroraStorm SlonkAuroraStormAt(float colat, float cen, float w, float wf, 
 		o.Main += up * (0.03 + 0.27 * smoothstep(0.34, 0.78, cloud));
 		// Its arcs, along the oval, the last of them the cap's edge.
 		float3 at3 = lerp(cen - 0.95 * w, cap + 0.03, float3(0.35, 0.7, 1.0)) + 0.6 * surge + wf * 0.35 * sin(float3(4.0, 3.0, 5.0) * mlt + float3(PhA.y, PhB.x, PhA.x) + sgn);
-		float3 t = (colat - at3) / (wf * float3(0.13, 0.12, 0.14));
+		float3 t = (colat - at3) / (wf * Broad * float3(0.13, 0.12, 0.14));
 		float3 pt = smoothstep(-0.3, 0.6, 0.7 * sin(float3(2.0, 3.0, 2.0) * mlt + float3(PhB.x, PhA.x, PhB.y) + float3(1.4, 2.6, 0.5) * sgn) + late - 0.45);
 		o.Arcs += dot((0.8 * exp(-t * t) + 0.2 * exp(-0.12 * t * t)) * pt, float3(0.5, 0.5, 0.6)) * smoothstep(0.12, 0.25, colat) * smoothstep(0.0, 0.1, cen - 0.95 * w - cap);
 		// The cap.
 		float in1 = 1.0 - smoothstep(cap - 0.04, cap + 0.05, colat);
-		float2 across = float2(q.y - 0.13 * sin(PhA.x + sgn) - 0.05 * sin(5.0 * q.x + PhB.x), q.y + 0.1 + 0.08 * sin(PhB.y - sgn) + 0.04 * sin(7.0 * q.x + PhA.y)) / 0.011;
+		float2 across = float2(q.y - 0.13 * sin(PhA.x + sgn) - 0.05 * sin(5.0 * q.x + PhB.x), q.y + 0.1 + 0.08 * sin(PhB.y - sgn) + 0.04 * sin(7.0 * q.x + PhA.y)) / (0.011 * Broad);
 		float bars = dot(exp(-across * across), float2(0.34, 0.24) * (0.35 + 0.65 * smoothstep(0.3, 0.7, float2(m1, m2))));
 		o.Main += in1 * (0.02 + 0.07 * cloud);
 		o.High += in1 * (0.004 + 0.012 * cloud);
 		o.Arcs += in1 * bars;
 	}
+	o.Arcs /= Broad;
 	return o;
 }
 
@@ -145,8 +157,8 @@ FSlonkAuroraStorm SlonkAuroraStormAt(float colat, float cen, float w, float wf, 
 float3 SlonkAuroraStormSeen(float storm, float colat, float cen, float w, float wf, float fold, float mlt, float sgn, float3 PhA, float3 PhB, float PhC)
 {
 	storm = SlonkAuroraBroken(storm);
-	float surge = storm * SlonkAuroraSurge(mlt, (colat - cen) / w, wf, sgn, PhA, PhB);
-	FSlonkAuroraStorm st = SlonkAuroraStormAt(colat, cen, w, wf, fold, surge, mlt, sgn, PhA, PhB);
+	float surge = storm * SlonkAuroraSurge(mlt, (colat - cen) / w, w, wf, sgn, PhA, PhB);
+	FSlonkAuroraStorm st = SlonkAuroraStormAt(colat, cen, w, wf, fold, surge, mlt, sgn, PhA, PhB, 1.0);
 	float3 left = SlonkAuroraArcsLeft(mlt, sgn, storm, PhA, PhB);
 	float c = colat - surge - cen;
 	float a1 = (c - fold - wf * 0.3 * sin(5.0 * mlt + PhB.x)) / (wf * 0.16);
@@ -159,7 +171,9 @@ float3 SlonkAuroraStormSeen(float storm, float colat, float cen, float w, float 
 	float at = mlt / 6.2831853;
 	float uneven = 0.6 * SlonkAuroraNoise(at + 0.002 * sin(PhC), 6.0 * c / w, 170, 9) + 0.4 * SlonkAuroraNoise(at - 0.001 * sin(PhC), 14.0 * c / w, 420, 10);
 	rays = lerp(rays, 2.2 * smoothstep(0.15, 0.85, uneven) - 1.2, storm);
-	return float3((arcs + storm * st.Arcs) * (0.65 + 0.35 * rays), storm * st.Main, storm * st.High);
+	// (And none about the pole, where they would run together in a star.)
+	rays = lerp(rays, 0.5, storm * (1.0 - smoothstep(0.08, 0.25, colat)));
+	return float3((arcs + storm * st.Arcs) * (0.65 + 0.35 * rays), storm * st.Main, storm * st.High) * SlonkAuroraApart(storm, cos(colat));
 }
 
 struct FSlonkAuroraAt
@@ -203,7 +217,9 @@ FSlonkAuroraAt SlonkAuroraAt(float3 x, float3 off, float3 ax, float3 e1, float3 
 	float3 mf = a * float3(0.6 * sin(q1 + PhB.z) + 0.4 * sin(q2 - PhC + sgn),
 	                       0.6 * sin(q1 + 2.1 - PhB.z) + 0.4 * sin(q2 + 2.0 + PhC),
 	                       0.6 * sin(q1 + 4.2 + PhB.z) + 0.4 * sin(q2 + 4.0 - PhC));
-	float surge = Storm > 0.0 ? Storm * SlonkAuroraSurge(mlt, (colat - cen) / w, wf, sgn, PhA, PhB) : 0.0;
+	float surge = 0.0;
+	[branch]
+	if (Storm > 0.0) { surge = Storm * SlonkAuroraSurge(mlt, (colat - cen) / w, w, wf, sgn, PhA, PhB); }
 	colat -= surge;
 	o.S.x = colat - (cen + fold + wf * 0.3 * sin(5.0 * mlt + PhB.x)) - mf.x;
 	o.S.y = colat - (cen - w * 0.5 + 0.7 * fold + wf * 0.25 * sin(9.0 * mlt + PhB.y + sgn)) - mf.y;
@@ -216,19 +232,22 @@ FSlonkAuroraAt SlonkAuroraAt(float3 x, float3 off, float3 ax, float3 e1, float3 
 	float spread = 0.35 + 2.0 * Age;
 	float bulge = OvB.z * exp(-mlt * mlt / (spread * spread)) * (1.0 - 0.5 * Age);
 	float dark = smoothstep(0.12, -0.12, dot(x / max(r, 1.0e-6), sun));
-	float lit = (0.55 + 0.45 * night) * (1.0 + 2.5 * bulge) * dark;
+	float lit = SlonkAuroraLit((0.55 + 0.45 * night) * (1.0 + 2.5 * bulge), 0.8, colat, Storm) * dark;
 	o.Band = 0.2 * exp(-dc * dc) * (0.07 / max(w, 0.07)) * lit;
 	o.Lum = (0.65 + 0.35 * raysC) * lit;
 	o.Left = float3(1.0, 1.0, 1.0);
 	o.Fill = float2(0.0, 0.0);
+	float apart = SlonkAuroraApart(Storm, abs(cz));
+	[branch]
 	if (Storm > 0.0)
 	{
-		o.Left = SlonkAuroraArcsLeft(mlt, sgn, Storm, PhA, PhB);
+		o.Left = SlonkAuroraArcsLeft(mlt, sgn, Storm, PhA, PhB) * apart;
 	}
+	[branch]
 	if (Storm > 0.0 && bFill)
 	{
-		FSlonkAuroraStorm st = SlonkAuroraStormAt(colat, cen, w, wf, fold, surge, mlt, sgn, PhA, PhB);
-		o.Fill = float2(st.Main + st.Arcs, st.High + st.Arcs) * (SLONK_AURORA_FILL * Storm * lit);
+		FSlonkAuroraStorm st = SlonkAuroraStormAt(colat, cen, w, wf, fold, surge, mlt, sgn, PhA, PhB, 2.5);
+		o.Fill = float2(st.Main + st.Arcs, st.High + st.Arcs) * (SLONK_AURORA_FILL * Storm * lit * apart);
 	}
 	return o;
 }
@@ -342,6 +361,7 @@ float3 SlonkAuroraSky(float3 P, float3 C, float Rad, float Bot, float Top, float
 	float u1 = 0.0, lum1 = 0.0;
 	float3 sig1 = float3(0.0, 0.0, 0.0);
 	float w31 = 0.0;
+	float3 left1 = float3(1.0, 1.0, 1.0);
 	LOOP
 	for (int i = 0; i <= SLONK_AURORA_N; ++i)
 	{
@@ -356,7 +376,7 @@ float3 SlonkAuroraSky(float3 P, float3 C, float Rad, float Bot, float Top, float
 			float du = A.U - u1;
 			du -= 6.2831853 * Ukm * round(du / (6.2831853 * Ukm));
 			float dudt = du / dt;
-			float3 wt = float3(1.0, 0.7, 0.5 * (A.W3 + w31)) * A.Left;
+			float3 wt = float3(1.0, 0.7, 0.5 * (A.W3 + w31));
 			[unroll]
 			for (int j = 0; j < 3; ++j)
 			{
@@ -366,7 +386,7 @@ float3 SlonkAuroraSky(float3 P, float3 C, float Rad, float Bot, float Top, float
 					// Crossed between the last point and this one.
 					float f = sa / (sa - sb);
 					float tc = t - dt + f * dt;
-					sheets += wt[j] * SlonkAuroraCrossing(cam + d * tc, tc, d, (sb - sa) / dt, u1 + du * f, dudt, lerp(sig1[j], A.Sig[j], f),
+					sheets += (wt[j] * lerp(left1[j], A.Left[j], f)) * SlonkAuroraCrossing(cam + d * tc, tc, d, (sb - sa) / dt, u1 + du * f, dudt, lerp(sig1[j], A.Sig[j], f),
 						lerp(lum1, A.Lum, f), rb, rt, off, ax, Rkm, Ukm, PixAng, OvB.z, PhA, PhB, PhC, Low, Main, High);
 				}
 				else if (i >= 2 && s2[j] * sa > 0.0 && sa * sb > 0.0 && abs(sa) < abs(s2[j]) && abs(sa) < abs(sb))
@@ -386,13 +406,13 @@ float3 SlonkAuroraSky(float3 P, float3 C, float Rad, float Bot, float Top, float
 							OvB.z, PhA, PhB, PhC, Low, Main, High);
 						g += SlonkAuroraCrossing(cam + d * tc, tc, d, -sl, u1 + dudt * tv, dudt, sig1[j], lum1, rb, rt, off, ax, Rkm, Ukm, PixAng,
 							OvB.z, PhA, PhB, PhC, Low, Main, High);
-						sheets += wt[j] * g;
+						sheets += (wt[j] * left1[j]) * g;
 					}
 				}
 			}
 		}
 		s2 = s1; s1 = A.S;
-		u1 = A.U; lum1 = A.Lum; sig1 = A.Sig; w31 = A.W3;
+		u1 = A.U; lum1 = A.Lum; sig1 = A.Sig; w31 = A.W3; left1 = A.Left;
 	}
 	// The band's sum along the ray and the sheets' crossings, in the orbit view's units (OvB.y scales a vertical look
 	// through the layer).
