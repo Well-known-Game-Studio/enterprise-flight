@@ -1,12 +1,19 @@
 #include "CrewWalkers.h"
+#include "BridgeInteriorComponent.h"
 #include "CrewFigure.h"
+#include "Animation/MorphTarget.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 #include "CrewRoster.h"
+#include "ReferenceSkeleton.h"
 #include "MeshPrims.h"
 #include "PersonPawn.h"
 #include "ShipInterior.h"
 #include "ShipSystemsComponent.h"
 #include "SlonkMaterials.h"
 #include "StarshipPawn.h"
+#include "ShuttlecraftPawn.h"
 #include "Animation/AnimSingleNodeInstance.h"
 #include "Animation/BlendSpace.h"
 #include "Components/DynamicMeshComponent.h"
@@ -36,9 +43,199 @@ ACrewFigure::ACrewFigure()
 	Hair->CastShadow = false;
 }
 
+namespace
+{
+struct FOfficerFit
+{
+	const TCHAR* Asset;
+	float Scale;
+};
+
+FOfficerFit OfficerFit(const FCrewMember& M)
+{
+	if (M.Rank >= ECrewRank::Count || M.Department >= ECrewDepartment::Count)
+		return {nullptr, 1.f};
+	if (M.Species == TEXT("Bolian")) return {TEXT("Bolo"), 1.014f};
+ if (M.Species == TEXT("Deltan")) return {TEXT("Dela"), .995f};
+ if (M.Species == TEXT("Andorian")) return {TEXT("Thren"), 1.014f};
+	if (M.Species == TEXT("Klingon")) return {TEXT("Korr"), 1.085f};
+	if (M.Species == TEXT("Orion")) return {TEXT("Sela"), .982f};
+	const bool bUseA = M.Pronoun == TEXT("she") || (M.Pronoun != TEXT("he") && (M.Id & 1));
+	if (M.Species == TEXT("Vulcan"))
+		return bUseA ? FOfficerFit{TEXT("Vela"), .993f} : FOfficerFit{TEXT("Teral"), 1.034f};
+	// Use a generated humanoid for species without an authored head. Keep their
+	// roster identity, department and grade when a species-specific fit is absent.
+	// Keep recurring human department heads visually distinct across watches and promotions.
+	const FString Full = M.FullName();
+	if (Full == TEXT("Ilse Varga")) return {TEXT("Mira"), .944f};
+	if (Full == TEXT("Imani Okonkwo")) return {TEXT("Imani"), .988f};
+	if (Full == TEXT("Rhys Dahl")) return {TEXT("Jonas"), 1.046f};
+	if (Full == TEXT("Elena Vasquez")) return {TEXT("Ellis"), .967f};
+	if (Full == TEXT("Pell Haskins")) return {TEXT("Ren"), 1.02f};
+	if (bUseA)
+	{
+		if (M.Age >= 47) return {TEXT("Ellis"), .967f};
+		return (M.Id % 3 == 1) ? FOfficerFit{TEXT("Imani"), .988f} : FOfficerFit{TEXT("Mira"), .944f};
+	}
+	return (M.Age >= 46 || M.Id % 5 == 2) ? FOfficerFit{TEXT("Ren"), 1.02f} : FOfficerFit{TEXT("Jonas"), 1.046f};
+}
+
+FString OfficerPath(const TCHAR* Base, const FCrewMember& M)
+{
+	const FString Name = (M.Rank < ECrewRank::Ensign ? FString(TEXT("E")) : FString()) + Base;
+	const bool Relief=M.Species==TEXT("Bolian") || M.Species==TEXT("Deltan");
+ return FString::Printf(TEXT("/Game/Slonk/Crew/R32/%sSK_%s.SK_%s"), Relief?TEXT("Relief/"):TEXT(""), *Name, *Name);
+}
+
+FLinearColor DivisionColor(ECrewDepartment Dept)
+{
+	switch (Dept)
+	{
+	case ECrewDepartment::Command: return FLinearColor(0.8f, 0.68f, 0.49f);
+	case ECrewDepartment::Helm: return FLinearColor(0.44f, 0.46f, 0.5f);
+	case ECrewDepartment::Operations: return FLinearColor(0.043f, 0.11f, 0.29f);
+	case ECrewDepartment::Engineering: return FLinearColor(0.79f, 0.399f, 0.043f);
+	case ECrewDepartment::Science: return FLinearColor(0.39f, 0.435f, 0.5f);
+	case ECrewDepartment::Medical: return FLinearColor(0.34f, 0.67f, 0.435f);
+	case ECrewDepartment::Tactical: return FLinearColor(0.035f, 0.19f, 0.097f);
+	case ECrewDepartment::Security: return FLinearColor(0.035f, 0.19f, 0.097f);
+	case ECrewDepartment::Services: return FLinearColor(0.235f, 0.55f, 0.77f);
+	default: return FLinearColor::White;
+	}
+}
+}
+
+static void ApplyCrewColors(USkinnedMeshComponent *Figure, USkeletalMesh *Asset, const FCrewMember &M,
+							TArray<TObjectPtr<UMaterialInstanceDynamic>> &Mids)
+{
+	const auto Division = DivisionColor(M.Department);
+	const FLinearColor Stripe = M.Department == ECrewDepartment::Command ? FLinearColor(.47f, .027f, .036f) : Division;
+	FRandomStream Identity(M.Id ^ 0x53710);
+	const float Shade = Identity.FRandRange(.86f, 1.12f);
+	const float Gray = FMath::Clamp((M.Age - 40.f) / 95.f, 0.f, .4f);
+	const auto &Slots = Asset->GetMaterials();
+	for (int32 Slot = 0; Slot < Slots.Num(); ++Slot)
+	{
+		const FString Name = Slots[Slot].MaterialSlotName.ToString();
+		const bool bStripe = Name.EndsWith(TEXT("_Stripe"));
+		const bool bHair = Name.EndsWith(TEXT("_Hair")) || Name.EndsWith(TEXT("_Lock"));
+		const bool bSkin = Name.EndsWith(TEXT("_Skin")) || Name.EndsWith(TEXT("_Lip")) || Name.EndsWith(TEXT("_Shade"));
+		if (!bStripe && !Name.EndsWith(TEXT("_Binding")) && !bSkin && !bHair)
+			continue;
+		if (auto *Mid = Figure->CreateDynamicMaterialInstance(Slot))
+		{
+			FLinearColor Tint = bStripe ? Stripe : Division;
+			if (bHair || bSkin)
+			{
+				if (!Mid->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Tint")), Tint))
+					continue;
+				if (bSkin)
+					Tint *= Shade;
+				else
+					Tint = FMath::Lerp(Tint, FLinearColor(.38f, .36f, .34f), Gray);
+				Tint.A = 1.f;
+			}
+			Mid->SetVectorParameterValue(TEXT("Tint"), Tint);
+			Mids.Add(Mid);
+		}
+	}
+}
+
+bool UCrewFigureComponent::SeatMember(const FCrewMember &M)
+{
+	const auto Fit = OfficerFit(M);
+	if (!Fit.Asset)
+		return false;
+	USkeletalMesh *Asset = LoadObject<USkeletalMesh>(nullptr, *OfficerPath(Fit.Asset, M));
+	const FName Grade(*FString::Printf(TEXT("Grade%d"), int32(M.Rank)));
+	if (!Asset)
+		return false;
+	EmptyOverrideMaterials();
+	Mids.Reset();
+	SetSkinnedAssetAndUpdate(Asset);
+	SetRelativeScale3D(FVector(Fit.Scale));
+	ApplyCrewColors(this, Asset, M, Mids);
+	PoseSeated();
+	// Aim each segment from its reference axis. UEFN faces +Y in component space.
+	const FReferenceSkeleton &Ref = Asset->GetRefSkeleton();
+	for (const FString &Suffix : {FString(TEXT("_l")), FString(TEXT("_r"))})
+	{
+		const FName Thigh(*(FString(TEXT("thigh")) + Suffix));
+		const FVector Hip = GetBoneLocationByName(Thigh, EBoneSpaces::ComponentSpace);
+		const double Side = FMath::Sign(Hip.X);
+		SetBoneLocationByName(Thigh, Hip - FVector(0, 0, 4.65), EBoneSpaces::ComponentSpace);
+		RefreshBoneTransforms();
+		auto Aim = [&](const TCHAR *Part, const TCHAR *End, FVector Goal) {
+			const FName Bone(*(FString(Part) + Suffix));
+			const int32 Child = Ref.FindBoneIndex(FName(*(FString(End) + Suffix)));
+			const int32 Index = Ref.FindBoneIndex(Bone);
+			if (Child == INDEX_NONE || Index == INDEX_NONE)
+				return;
+			const FQuat Rest = Ref.GetRefBonePose()[Index].GetRotation();
+			FQuat Axis = Rest;
+			for (int32 I = Ref.GetParentIndex(Index); I != INDEX_NONE; I = Ref.GetParentIndex(I))
+				Axis = Ref.GetRefBonePose()[I].GetRotation() * Axis;
+			FVector Endpoint = FVector::ZeroVector;
+			for (int32 I = Child; I != Index; I = Ref.GetParentIndex(I))
+			{
+				if (I == INDEX_NONE)
+					return;
+				Endpoint = Ref.GetRefBonePose()[I].TransformPosition(Endpoint);
+			}
+			const FVector Ray = Axis.RotateVector(Endpoint);
+			SetBoneRotationByName(Bone, (FQuat::FindBetweenVectors(Ray, Goal) * Axis).Rotator(), EBoneSpaces::ComponentSpace);
+			RefreshBoneTransforms();
+		};
+		Aim(TEXT("thigh"), TEXT("calf"), FVector(.10 * Side, 1, -.157));
+		Aim(TEXT("calf"), TEXT("foot"), FVector(.036 * Side, -.03, -1));
+		Aim(TEXT("upperarm"), TEXT("lowerarm"), FVector(.16 * Side, .70, -1));
+		Aim(TEXT("lowerarm"), TEXT("hand"), FVector(-.21 * Side, 1, .15));
+		Aim(TEXT("hand"), TEXT("middle_01"), FVector(-.12 * Side, 1, -.18));
+	}
+	ActiveMorphTargets.Reset();
+	MorphTargetWeights.Init(0.f, Asset->GetMorphTargets().Num());
+	for (int32 i = 0; i < Asset->GetMorphTargets().Num(); ++i)
+	{
+		const auto *Target = Asset->GetMorphTargets()[i].Get();
+		if (Target && (Target->GetFName() == Grade || Target->GetFName() == TEXT("SeatFold")))
+		{
+			ActiveMorphTargets.Add(Target, i);
+			MorphTargetWeights[i] = 1.f;
+		}
+	}
+	MarkRenderDynamicDataDirty();
+	return true;
+}
+
+bool ACrewFigure::SetupOfficer(const FCrewMember& M, UBlendSpace* Blend)
+{
+	const FOfficerFit Fit = OfficerFit(M);
+	if (!Fit.Asset || !Blend) return false;
+	const FString Path = OfficerPath(Fit.Asset, M);
+	USkeletalMesh* Asset = LoadObject<USkeletalMesh>(nullptr, *Path);
+	const FName Grade(*FString::Printf(TEXT("Grade%d"), static_cast<int32>(M.Rank)));
+	if (!Asset) return false;
+	Figure->EmptyOverrideMaterials();
+	Figure->SetSkeletalMesh(Asset);
+	Figure->ClearMorphTargets();
+	Figure->SetRelativeScale3D(FVector(Fit.Scale));
+	Hair->SetVisibility(false);
+	Mids.Reset();
+	ApplyCrewColors(Figure, Asset, M, Mids);
+	Figure->PlayAnimation(Blend, true);
+	if (Asset->FindMorphTarget(Grade)) { Figure->SetMorphTarget(Grade, 1.f); }
+	Speed = -1.f;
+	Member = M.Id;
+	return true;
+}
+
 void ACrewFigure::Setup(USkeletalMesh* Mesh, UBlendSpace* Blend, UMaterialInterface* Crew, UTexture* Base, UTexture* Normal, const FLinearColor& Jacket, const FLinearColor& Skin, const FLinearColor& HairColor)
 {
-	if (Mesh) { Figure->SetSkeletalMesh(Mesh); }
+	Figure->EmptyOverrideMaterials();
+	Figure->ClearMorphTargets();
+	Figure->SetRelativeScale3D(FVector::OneVector);
+	Hair->SetVisibility(true);
+	Figure->SetSkeletalMesh(Mesh);
 	if (Crew && Mesh)
 	{
 		SlonkCrew::Dress(Figure, this, Crew, Mids, Base, Normal, nullptr);
@@ -76,7 +273,7 @@ void ACrewFigure::Pose(const FTransform& Feet, float SpeedCm)
 		Speed = SpeedCm;
 		if (UAnimSingleNodeInstance* Node = Figure->GetSingleNodeInstance()) { Node->SetBlendSpacePosition(FVector(0.f, SpeedCm, 0.f)); }
 	}
-	if (Hair && Figure->DoesSocketExist(TEXT("head")))
+	if (Hair && Hair->IsVisible() && Figure->DoesSocketExist(TEXT("head")))
 	{
 		Hair->SetWorldLocationAndRotation(Figure->GetSocketLocation(TEXT("head")) + Feet.GetUnitAxis(EAxis::Z) * 9.0, Feet.GetRotation());
 	}
@@ -105,22 +302,90 @@ UCrewRosterSubsystem* UCrewWalkersComponent::Roster() const
 	return S->GetGameInstance()->GetSubsystem<UCrewRosterSubsystem>();
 }
 
+void UCrewWalkersComponent::PrimeWardrobe(const UCrewRosterSubsystem& People)
+{
+	TArray<FSoftObjectPath> Paths;
+	for (const FCrewMember& M : People.GetRoster())
+	{
+		const auto Fit = OfficerFit(M);
+		if (Fit.Asset) { Paths.AddUnique(FSoftObjectPath(OfficerPath(Fit.Asset, M))); }
+	}
+	if (Paths == WardrobePaths) { return; }
+	WardrobePaths = MoveTemp(Paths);
+	WardrobeLoad = WardrobePaths.IsEmpty() ? nullptr :
+		UAssetManager::GetStreamableManager().RequestAsyncLoad(WardrobePaths);
+}
+
 void UCrewWalkersComponent::EndPlay(const EEndPlayReason::Type Reason)
 {
 	for (ACrewFigure* F : Pool) { if (F) { F->Destroy(); } }
 	Pool.Reset();
+	WardrobeLoad.Reset();
+	WardrobePaths.Reset();
 	Super::EndPlay(Reason);
+}
+
+bool UCrewWalkersComponent::InTransit(int32 Id) const
+{
+	const auto* Index = ByMember.Find(Id);
+	return Index && Walkers[*Index].bMoving && Walkers[*Index].bInLift;
+}
+
+void UCrewWalkersComponent::SynchronizeBridgeRide(const TArray<int32>& Members)
+{
+	// The bridge car has one travel clock. Only change the pending first lift leg
+	// on each rider's private route. Keep all stops, walking paths and later lifts.
+	TArray<FPlanRouteLeg*, TInlineAllocator<4>> Trips;
+	double Duration = 0.;
+	for (int32 Id : Members)
+	{
+		const auto* Index = ByMember.Find(Id);
+		if (!Index)
+			continue;
+		auto& W = Walkers[*Index];
+		if (W.BridgeRoute && W.bMoving && W.bInLift && W.Leg == 0 && W.Route.Legs.IsValidIndex(0) && W.Route.Legs[0].bLift)
+		{
+			auto& Leg = W.Route.Legs[0];
+			Trips.Add(&Leg);
+			Duration = FMath::Max(Duration, Leg.Seconds);
+		}
+	}
+	for (auto* Leg : Trips)
+		Leg->Seconds = Duration;
+}
+
+bool UCrewWalkersComponent::ReachedBridge(int32 Id) const
+{
+	const auto* Index = ByMember.Find(Id);
+	if (!Index || !Interior())
+		return false;
+	const auto& W = Walkers[*Index];
+	return !W.bMoving && W.Place == Interior()->IndexOf(EShipRoom::Bridge);
 }
 
 void UCrewWalkersComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	UShipInteriorComponent* I = Interior();
-	if (!I || !I->IsBuilt() || !Roster()) { return; }
+	const auto* People = Roster();
+	if (!People) { return; }
+	if (bFigures && WardrobePaths.IsEmpty() && People->GetRoster().Num() > 0) { PrimeWardrobe(*People); }
+	if (!I || !I->IsBuilt()) { return; }
 	if (!Router) { Router = MakeUnique<FPlanRouter>(I->GetPlan()); }
 	SyncTimer -= DeltaTime;
 	if (SyncTimer <= 0.f) { SyncTimer = 0.5f; Sync(!bSettled); bSettled = true; }
-	for (FCrewWalker& W : Walkers) { Advance(W, DeltaTime); }
+	auto* Bridge = GetOwner()->FindComponentByClass<UBridgeInteriorComponent>();
+	if (Bridge)
+		Bridge->AdvanceWatch();
+	for (auto& W : Walkers)
+	{
+		if (Bridge && Bridge->OwnsCrew(W.Member))
+		{
+			Release(W);
+			continue;
+		}
+		Advance(W, DeltaTime);
+	}
 	UpdateFigures();
 }
 
@@ -234,6 +499,23 @@ FVector UCrewWalkersComponent::SpotIn(int32 Place, int32 Seed, double& OutYaw) c
 		FVector Fwd = R->Lift.GetRotation().GetForwardVector().GetSafeNormal2D();
 		if (Fwd.IsNearlyZero()) { Fwd = FVector(1, 0, 0); }
 		const FVector Side(-Fwd.Y, Fwd.X, 0.0);
+		// Keep the centre of the doorway open. Use the clear aisles alongside the
+		// table and outside the shuttle's wings, with people facing back into the room.
+		const double Sign = (H & 1u) ? 1.0 : -1.0;
+		double Along = 0.0, Across = 0.0;
+		switch (R->Id)
+		{
+		case EShipRoom::Mess: Along = 135.0 + 125.0 * ((H >> 1) % 5); Across = 206.0; break;
+		case EShipRoom::Engineering: Along = 120.0 + 115.0 * ((H >> 1) % 4); Across = 92.0; break;
+		case EShipRoom::ShuttleBay: Along = 260.0 + 175.0 * ((H >> 1) % 5); Across = 405.0; break;
+		case EShipRoom::Sickbay: Along = 90.0 + 96.0 * ((H >> 1) % 3); Across = 76.0; break;
+		default: break;
+		}
+		if (Across > 0.0)
+		{
+			OutYaw = Fwd.Rotation().Yaw - Sign * Rs.FRandRange(56.0, 105.0);
+			return L + Fwd * Along + Side * (Sign * Across);
+		}
 		FVector P = L + Fwd * (60.0 + 200.0 * Rs.FRand()) + Side * Rs.FRandRange(-100.0, 100.0);
 		P.Z = L.Z;
 		OutYaw = FMath::RadiansToDegrees(FMath::Atan2(Fwd.Y, Fwd.X));
@@ -319,7 +601,12 @@ void UCrewWalkersComponent::SetExit(int32 Place, const FVector& From, TArray<FVe
 		return;
 	}
 	Out.Add(From);
-	Out.Add(LiftSpot(Place));
+	const FVector Lift = LiftSpot(Place);
+	if (R->Id == EShipRoom::Mess || R->Id == EShipRoom::ShuttleBay)
+	{
+		Out.Add(FVector(Lift.X, From.Y, Lift.Z));
+	}
+	Out.Add(Lift);
 }
 
 bool UCrewWalkersComponent::PassageToCorridor(int32 Place, const FVector& From, TArray<FVector>& Out) const
@@ -361,7 +648,16 @@ bool UCrewWalkersComponent::PlanRoute(FCrewWalker& W, int32 ToPlace)
 	const FShipRoom* A = I->Place(W.Place);
 	const FShipRoom* B = I->Place(ToPlace);
 	W.bMoving = false; W.bInLift = false; W.Route.Legs.Reset(); W.Leg = 0; W.Point = 0; W.LegTime = 0.0;
-	if (!B) { W.Place = INDEX_NONE; W.Target = INDEX_NONE; W.bOffstage = true; return false; }
+	W.Pace = 0.f;
+	W.LaneShift = FVector::ZeroVector;
+	W.BridgeRoute = A && B && (A->Id == EShipRoom::Bridge || B->Id == EShipRoom::Bridge);
+	if (!B)
+	{
+		W.Place = INDEX_NONE;
+		W.Target = INDEX_NONE;
+		W.bOffstage = true;
+		return false;
+	}
 	double SpotYaw = 0.0;
 	const FVector Spot = SpotIn(ToPlace, W.Member, SpotYaw);
 	W.bOffstage = false;
@@ -425,7 +721,19 @@ bool UCrewWalkersComponent::PlanRoute(FCrewWalker& W, int32 ToPlace)
 	else { Pre.Pop(EAllowShrinking::No); R.Legs[0].Points.Insert(Pre, 0); }
 	if (R.Legs.Last().bLift) { FPlanRouteLeg L; L.Points = Post; R.Legs.Add(L); }
 	else { Post.RemoveAt(0); R.Legs.Last().Points.Append(Post); }
-	W.Route = MoveTemp(R); W.Target = ToPlace; W.Spot = Spot; W.SpotYaw = SpotYaw; W.Leg = 0; W.Point = 1; W.bMoving = true;
+	// The bridge operator handles the walk between station and car. Keep the actual lift leg.
+	if (A->Id == EShipRoom::Bridge && R.Legs.Num() > 1 && R.Legs[1].bLift)
+		R.Legs.RemoveAt(0);
+	if (B->Id == EShipRoom::Bridge && R.Legs.Num() > 1 && R.Legs[R.Legs.Num() - 2].bLift)
+		R.Legs.Pop();
+	W.bInLift = R.Legs[0].bLift;
+	W.Route = MoveTemp(R);
+	W.Target = ToPlace;
+	W.Spot = Spot;
+	W.SpotYaw = SpotYaw;
+	W.Leg = 0;
+	W.Point = 1;
+	W.bMoving = true;
 	return true;
 }
 
@@ -438,7 +746,15 @@ void UCrewWalkersComponent::Advance(FCrewWalker& W, float Dt)
 		++W.Leg; W.Point = 1; W.LegTime = 0.0;
 		if (!W.Route.Legs.IsValidIndex(W.Leg)) { Arrived(); return; }
 		const FPlanRouteLeg& N = W.Route.Legs[W.Leg];
-		if (!N.bLift && N.Points.Num()) { W.Pos = N.Points[0]; }
+		if (!N.bLift && N.Points.Num())
+		{
+			W.Pos = N.Points[0];
+			if (W.BridgeRoute && N.Points.Num() > 1)
+			{
+				W.Yaw = (N.Points[1] - W.Pos).Rotation().Yaw;
+				W.Pace = 0.f;
+			}
+		}
 	};
 	const FPlanRouteLeg& L = W.Route.Legs[W.Leg];
 	if (L.bLift)
@@ -448,14 +764,26 @@ void UCrewWalkersComponent::Advance(FCrewWalker& W, float Dt)
 		if (W.LegTime >= L.Seconds) { W.bInLift = false; NextLeg(); }
 		return;
 	}
-	double Step = WalkSpeedCm * Dt;
+	// Scale the locomotion blend to the actual pace on watch routes.
+	W.Pace = W.BridgeRoute ? FMath::FInterpConstantTo(W.Pace, FMath::Min(WalkSpeedCm, 138.f), Dt, 340.f) : WalkSpeedCm;
+	double Step = W.Pace * Dt;
 	while (Step > 0.0 && W.Point < L.Points.Num())
 	{
 		const FVector T = L.Points[W.Point];
 		const FVector D = T - W.Pos;
 		const double Dist = D.Size();
 		if (Dist <= Step) { W.Pos = T; Step -= Dist; ++W.Point; }
-		else { W.Pos += D / Dist * Step; if (Dist > 1.0) { W.Yaw = FMath::RadiansToDegrees(FMath::Atan2(D.Y, D.X)); } Step = 0.0; }
+		else
+		{
+			W.Pos += D / Dist * Step;
+			if (Dist > 1.0)
+			{
+				const double Aim = FMath::RadiansToDegrees(FMath::Atan2(D.Y, D.X));
+				W.Yaw =
+					W.BridgeRoute ? W.Yaw + FMath::Clamp(FMath::FindDeltaAngleDegrees(W.Yaw, Aim), -260. * Dt, 260. * Dt) : Aim;
+			}
+			Step = 0.0;
+		}
 	}
 	if (W.Point >= L.Points.Num()) { NextLeg(); }
 }
@@ -465,6 +793,7 @@ void UCrewWalkersComponent::Sync(bool bAll)
 	UCrewRosterSubsystem* R = Roster();
 	if (!R) { return; }
 	const TArray<FCrewMember>& Roster = R->GetRoster();
+	bool bRecheckFits = false;
 	TBitArray<> Seen(false, Walkers.Num());
 	for (const FCrewMember& M : Roster)
 	{
@@ -482,8 +811,13 @@ void UCrewWalkersComponent::Sync(bool bAll)
 		}
 		Seen[*Idx] = true;
 		FCrewWalker& W = Walkers[*Idx];
+		// Refit pooled figures after promotion, reassignment, aging or a fresh complement.
+		const uint32 Key = HashCombineFast(HashCombineFast(GetTypeHash(M.Species), GetTypeHash(M.Pronoun)),
+			HashCombineFast(GetTypeHash(M.Age), (uint32(M.Department) << 8) | uint32(M.Rank)));
+		if (W.Appearance != Key) { Release(W); W.Appearance = Key; bRecheckFits = true; }
 		if (W.Where != M.Where) { W.Where = M.Where; W.bReplan = true; }
 	}
+	if (bFigures && bRecheckFits) { PrimeWardrobe(*R); }
 	// Those gone from the roster (dead, transferred) leave the ship.
 	for (int32 i = 0; i < Walkers.Num(); ++i) { if (!Seen[i] && !Walkers[i].bOffstage) { Release(Walkers[i]); Walkers[i].bOffstage = true; Walkers[i].bMoving = false; Walkers[i].Place = INDEX_NONE; } }
 	// New places: four dozen routes a sync (a watch change moves a third of the ship in seconds), all when settling.
@@ -514,6 +848,8 @@ void UCrewWalkersComponent::Sync(bool bAll)
 bool UCrewWalkersComponent::Rendered(const FCrewWalker& W) const
 {
 	if (W.bOffstage || W.bInLift) { return false; }
+	if (auto* Bridge = GetOwner()->FindComponentByClass<UBridgeInteriorComponent>(); Bridge && Bridge->OwnsCrew(W.Member))
+		return false;
 	// The bridge has its seated officers already: nobody is drawn standing in it.
 	UShipInteriorComponent* I = Interior();
 	if (!W.bMoving && I && W.Place == I->IndexOf(EShipRoom::Bridge)) { return false; }
@@ -533,7 +869,13 @@ ACrewFigure* UCrewWalkersComponent::Acquire(FCrewWalker& W)
 		if (!F) { return nullptr; }
 		Pool.Add(F);
 	}
-	F->Setup(FigureMesh.LoadSynchronous(), LocomotionBlend.LoadSynchronous(), CrewMaterial.LoadSynchronous(), FigureBaseMap.LoadSynchronous(), FigureNormalMap.LoadSynchronous(), Jacket, W.Skin, W.Hair);
+	const auto* People = Roster();
+	const FCrewMember* Person = People ? People->Find(W.Member) : nullptr;
+	UBlendSpace* Blend = LocomotionBlend.LoadSynchronous();
+	if (!Person || !F->SetupOfficer(*Person, Blend))
+	{
+		F->Setup(FigureMesh.LoadSynchronous(), Blend, CrewMaterial.LoadSynchronous(), FigureBaseMap.LoadSynchronous(), FigureNormalMap.LoadSynchronous(), Jacket, W.Skin, W.Hair);
+	}
 	F->Member = W.Member;
 	F->SetActorHiddenInGame(false);
 	W.Figure = F;
@@ -544,6 +886,7 @@ void UCrewWalkersComponent::Release(FCrewWalker& W)
 {
 	if (ACrewFigure* F = W.Figure.Get()) { F->Member = INDEX_NONE; F->SetActorHiddenInGame(true); }
 	W.Figure = nullptr;
+	W.LaneShift = FVector::ZeroVector;
 }
 
 void UCrewWalkersComponent::UpdateFigures()
@@ -551,25 +894,42 @@ void UCrewWalkersComponent::UpdateFigures()
 	AStarshipPawn* S = Ship();
 	APersonPawn* P = S ? S->GetActivePerson() : nullptr;
 	const bool bAboard = bFigures && P && P->IsAboard();
-	if (!bAboard)
+	// The bay camera still sees the deck crew after control passes to the shuttle.
+	UShipInteriorComponent* I = Interior();
+	const AShuttlecraftPawn* Shuttle = S ? S->ActiveShuttle.Get() : nullptr;
+	const FShipRoom* Bay = bFigures && !bAboard && I && Shuttle && Shuttle->IsPlayerControlled()
+		&& Shuttle->GetCameraMode() == EStarshipCameraMode::Bay ? I->Room(EShipRoom::ShuttleBay) : nullptr;
+	if (!bAboard && !Bay)
 	{
 		for (FCrewWalker& W : Walkers) { if (W.Figure.IsValid()) { Release(W); } }
 		return;
 	}
-	const FVector Feet = P->FeetInCraft();
+	const FVector Feet = Bay ? Bay->Use.GetLocation() : P->FeetInCraft();
 	// The walkers that can be seen get the figures, nearest first: those on the move (in the passages), and those
 	// standing in the player's own place or a room off it (seen through its doorway). Someone standing in a
 	// cabin three walls away would spend a figure on nothing, and a watch change has dozens passing by.
-	UShipInteriorComponent* I = Interior();
-	const int32 Here = P->GetPlace();
+	const int32 Here = Bay ? Bay->Index : P->GetPlace();
 	const FShipRoom* HereRoom = I ? I->Place(Here) : nullptr;
 	TArray<TPair<double, int32>> Near;
+	// Reserve a single visible figure per standing position in roster order. The
+	// simulation retains all assignments, including people waiting for a free slot.
+	TArray<FVector> Standing;
 	for (int32 i = 0; i < Walkers.Num(); ++i)
 	{
 		const FCrewWalker& W = Walkers[i];
 		if (!Rendered(W) || FMath::Abs(W.Pos.Z - Feet.Z) > 150.0) { continue; }
-		const bool bSeen = W.bMoving || W.Place == Here || (HereRoom && HereRoom->Neighbours.Contains(W.Place));
+		const bool bSeen = Bay ? (W.bMoving ? I->RoomAt(W.Pos) : W.Place) == Here
+			: W.bMoving || W.Place == Here || (HereRoom && HereRoom->Neighbours.Contains(W.Place));
 		if (!bSeen) { continue; }
+		if (!W.bMoving && I)
+		{
+			const FShipRoom* InSet = I->Place(W.Place);
+			if (InSet && InSet->IsSignature())
+			{
+				if (Standing.ContainsByPredicate([&](const FVector& V) { return FVector::DistSquared(V, W.Pos) < 80.0 * 80.0; })) { continue; }
+				Standing.Add(W.Pos);
+			}
+		}
 		const double D2 = FVector::DistSquared2D(W.Pos, Feet);
 		if (D2 < FMath::Square((double)ShowRadiusCm)) { Near.Add(TPair<double, int32>(W.bMoving ? D2 : D2 + 1e9, i)); }
 	}
@@ -584,7 +944,30 @@ void UCrewWalkersComponent::UpdateFigures()
 		FCrewWalker& W = Walkers[i];
 		if (ACrewFigure* F = Acquire(W))
 		{
-			F->Pose(FTransform(FRotator(0.f, (float)W.Yaw, 0.f), W.Pos) * Craft, W.bMoving ? WalkSpeedCm : 0.f);
+			// The planner describes a corridor by its centreline. Render two passing lanes
+			// on generated stretches and ease back to centre at room thresholds.
+			const FRotator Facing(0., W.Yaw, 0.);
+			FVector Desired = FVector::ZeroVector;
+			if (W.bMoving && I)
+			{
+				const int32 Segment = I->RoomAt(W.Pos);
+				const FShipRoom* Passage = I->Place(Segment);
+				if (Passage && Passage->Id == EShipRoom::Corridor)
+				{
+					// Leave the centre clear for the player in the authored Deck G passage.
+					const FVector Right = Facing.RotateVector(FVector::YAxisVector);
+					if (I->RoomAt(W.Pos + Right * 86.) == Segment)
+						Desired = Right * 54.;
+				}
+				else if (Passage && Passage->Stretch >= 0 && Passage->PlanRoom < 0)
+				{
+					const FVector Right = Facing.RotateVector(FVector::YAxisVector);
+					if (I->RoomAt(W.Pos + Right * 65.) == Segment)
+						Desired = Right * 36.;
+				}
+			}
+			W.LaneShift = FMath::VInterpConstantTo(W.LaneShift, Desired, GetWorld()->GetDeltaSeconds(), 105.f);
+			F->Pose(FTransform(Facing, W.Pos + W.LaneShift) * Craft, W.bMoving ? W.Pace : 0.f);
 		}
 	}
 }

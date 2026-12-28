@@ -49,6 +49,11 @@ public:
 	void Setup(bool bQuinn, const FLinearColor& Jacket, const FLinearColor& Skin);
 	/** The seated pose: thighs forward, shins down, forearms out to a console, a little lean back. Angles in degrees
 	 *  about the figure's lateral axis, applied to each bone's rest heading in component space, parents first. */
+	bool SeatMember(const struct FCrewMember& M);
+	void CacheBridgePose();
+	void WorkStation(int32 Station, int32 Id, double Seconds, double Up, double Step, double Stride, double Withdraw,
+					 const FVector* Contacts = nullptr);
+	TArray<FTransform> SeatedLocal, BindCS;
 	void PoseSeated();
 	void PoseSeated(float Thigh, float Calf, float UpperArm, float Forearm, float Lean);
 	/** The seated angles (degrees): thigh and calf from the rest heading, upper arm and forearm likewise, the lean of the spine. */

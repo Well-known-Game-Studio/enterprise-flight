@@ -99,6 +99,7 @@ APersonPawn::APersonPawn()
 	Body->SetCanEverAffectNavigation(false);
 
 	// The mannequin stands with its feet at the capsule's foot, facing the capsule's +X (the asset faces +Y).
+	PressureSuitMesh = TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(TEXT("/Game/Slonk/Crew/R39/SK_EVA39.SK_EVA39")));
 	Figure = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Figure"));
 	Figure->SetupAttachment(Body);
 	Figure->SetRelativeLocationAndRotation(FVector(0.f, 0.f, -HalfHeightCm), FRotator(0.f, -90.f, 0.f));
@@ -112,7 +113,7 @@ APersonPawn::APersonPawn()
 	// The Game Animation Sample's set on its UEFN mannequin: the loops in a blend space of our own, the one-shots by name.
 	const FString A = TEXT("/Game/Characters/UEFN_Mannequin/Animations/");
 	auto Seq = [&](const FString& Rel) { const FString N = FPaths::GetBaseFilename(Rel); return TSoftObjectPtr<UAnimSequence>(FSoftObjectPath(A + Rel + TEXT(".") + N)); };
-	FigureMesh = TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(SlonkCrew::UEFNPath));
+	FigureMesh = TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(TEXT("/Game/Slonk/Crew/R32/SK_Jonas.SK_Jonas")));
 	FigureBaseMap = TSoftObjectPtr<UTexture>(FSoftObjectPath(SlonkCrew::UEFNBasePath));
 	FigureNormalMap = TSoftObjectPtr<UTexture>(FSoftObjectPath(SlonkCrew::UEFNNormalPath));
 	LocomotionBlend = TSoftObjectPtr<UBlendSpace>(FSoftObjectPath(A + TEXT("BS_Crew_Locomotion2D.BS_Crew_Locomotion2D")));
@@ -128,7 +129,7 @@ APersonPawn::APersonPawn()
 	}
 	WalkStartAnim = Seq(TEXT("Walk/M_Neutral_Walk_Start_F_Lfoot")); RunStartAnim = Seq(TEXT("Run/M_Neutral_Run_Start_F_Lfoot"));
 	WalkStopAnim = Seq(TEXT("Walk/M_Neutral_Walk_Stop_F_Lfoot")); RunStopAnim = Seq(TEXT("Run/M_Neutral_Run_Stop_F_Lfoot"));
-	CrewMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_Crew.M_Crew")));
+	CrewMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/FX/R25/M_Crew_R25.M_Crew_R25")));
 	Helmet = MakePart(this, TEXT("Helmet"), Body, FVector(0.f, 0.f, HeadHeightCm - HalfHeightCm));
 	Hair = MakePart(this, TEXT("Hair"), Body, FVector(0.f, 0.f, HeadHeightCm - HalfHeightCm));
 	for (TObjectPtr<UPointLightComponent>* L : { &BootLightL, &BootLightR })
@@ -208,11 +209,38 @@ void APersonPawn::BeginPlay()
 void APersonPawn::BuildFigure()
 {
 	using namespace SlonkMesh;
-	// The mannequin, one crew material instance per slot carrying that slot's own maps (head and legs, torso).
+	// Retain the generated clothing and head materials, including their transport mask.
 	if (USkeletalMesh* Mesh = FigureMesh.LoadSynchronous())
 	{
 		Figure->SetSkeletalMesh(Mesh);
-		if (UMaterialInterface* Crew = CrewMaterial.LoadSynchronous()) { SlonkCrew::Dress(Figure, this, Crew, CrewMIDs, FigureBaseMap.LoadSynchronous(), FigureNormalMap.LoadSynchronous(), nullptr); }
+		if (Mesh->GetPathName().StartsWith(TEXT("/Game/Slonk/Crew/R32/")))
+		{
+			bIntegratedCrew = true;
+			for (int32 Slot = 0; Slot < Figure->GetNumMaterials(); ++Slot)
+			{
+				CrewMIDs.Add(Figure->CreateDynamicMaterialInstance(Slot));
+			}
+			Figure->SetMorphTarget(TEXT("Grade9"), 1.f);
+			// Both meshes share the crew skeleton. The hidden uniform continues to drive the pose.
+			USkeletalMesh* Suit = PressureSuitMesh.LoadSynchronous();
+			if (Suit && Suit->GetSkeleton() == Mesh->GetSkeleton())
+			{
+				PressureSuit = NewObject<USkeletalMeshComponent>(this, TEXT("PressureSuit"));
+				PressureSuit->SetupAttachment(Figure);
+				PressureSuit->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				PressureSuit->SetGenerateOverlapEvents(false);
+				PressureSuit->SetCanEverAffectNavigation(false);
+				PressureSuit->SetSkeletalMesh(Suit);
+				PressureSuit->SetVisibility(false);
+				PressureSuit->RegisterComponent();
+				PressureSuit->SetLeaderPoseComponent(Figure);
+				for (int32 Slot = 0; Slot < PressureSuit->GetNumMaterials(); ++Slot)
+				{
+					SuitMIDs.Add(PressureSuit->CreateDynamicMaterialInstance(Slot));
+				}
+			}
+		}
+		else if (UMaterialInterface* Crew = CrewMaterial.LoadSynchronous()) { SlonkCrew::Dress(Figure, this, Crew, CrewMIDs, FigureBaseMap.LoadSynchronous(), FigureNormalMap.LoadSynchronous(), nullptr); }
 		// The loops' own pace, so the blend space's speeds can be matched to them (see the log). The blend space was
 		// authored through the editor's property tools, which do not rebuild its blend grid: in the editor, make sure.
 		if (UBlendSpace* BS = LocomotionBlend.LoadSynchronous())
@@ -258,7 +286,7 @@ void APersonPawn::BuildFigure()
 	Ellipsoid(HairM, FVector(-1.f, 0.f, 3.f), FVector(12.5f, 12.f, 8.5f), 14);
 	FinishPart(Hair, HairM);
 
-	if (UMaterialInterface* Hull = SlonkMaterials::LoadOrFallback(TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(SlonkMaterials::HullPath)), TEXT("Hull"), true))
+	if (UMaterialInterface* Hull = SlonkMaterials::LoadOrFallback(TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/FX/R25/M_Hull_R25.M_Hull_R25"))), TEXT("Hull"), true))
 	{
 		TrimMID = UMaterialInstanceDynamic::Create(Hull, this);
 		TrimMID->SetVectorParameterValue(TEXT("HullColor"), SuitTrim);
@@ -271,7 +299,7 @@ void APersonPawn::BuildFigure()
 		HairMID->SetScalarParameterValue(TEXT("Roughness"), 0.9f);
 		HairMID->SetScalarParameterValue(TEXT("Metallic"), 0.f);
 	}
-	if (UMaterialInterface* Glow = SlonkMaterials::LoadOrFallback(TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(SlonkMaterials::GlowPath)), TEXT("Glow"), false))
+	if (UMaterialInterface* Glow = SlonkMaterials::LoadOrFallback(TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/FX/R25/M_Glow_R25.M_Glow_R25"))), TEXT("Glow"), false))
 	{
 		VisorMID = UMaterialInstanceDynamic::Create(Glow, this);
 		VisorMID->SetVectorParameterValue(TEXT("GlowColor"), FLinearColor(1.f, 0.82f, 0.45f));
@@ -290,7 +318,23 @@ void APersonPawn::ApplyUniform()
 	// over black trousers, the head and hands bare.
 	FCrewDress D = bSuit ? FCrewDress::Suit(SuitColor, SuitTrim) : FCrewDress::Uniform(UniformTorso, SkinColor);
 	D.Legs = bSuit ? SuitColor : UniformLegs;
-	SlonkCrew::SetDress(CrewMIDs, D);
+	if (bIntegratedCrew)
+	{
+		const auto& Slots = Figure->GetSkeletalMeshAsset()->GetMaterials();
+		for (int32 Slot = 0; Slot < CrewMIDs.Num() && Slot < Slots.Num(); ++Slot)
+		{
+			if (!CrewMIDs[Slot]) { continue; }
+			const FString Part = Slots[Slot].MaterialSlotName.ToString();
+			FLinearColor Color;
+			if (Part.EndsWith(TEXT("_Binding"))) { Color = bSuit ? SuitTrim : FLinearColor(.8f,.68f,.49f); }
+			else if (Part.EndsWith(TEXT("_Stripe"))) { Color = bSuit ? SuitTrim : FLinearColor(.47f,.027f,.036f); }
+			else if (Part.EndsWith(TEXT("_Tunic"))) { Color = bSuit ? SuitColor : UniformTorso; }
+			else if (Part.EndsWith(TEXT("_Trouser"))) { Color = bSuit ? SuitColor : UniformLegs; }
+			else { continue; }
+			CrewMIDs[Slot]->SetVectorParameterValue(TEXT("Tint"), Color);
+		}
+	}
+	else { SlonkCrew::SetDress(CrewMIDs, D); }
 	// Mid-beam (the suit goes on as the figure lands) the helmet keeps the shimmer's glow; its own materials come
 	// back when the transporter lets go.
 	if (bTransportGlow && TransportMID && Helmet) { Helmet->ConfigureMaterialSet({ TransportMID.Get(), TransportMID.Get() }); }
@@ -303,11 +347,24 @@ void APersonPawn::ApplyUniform()
 
 void APersonPawn::ApplyFigureVisibility()
 {
-	if (Figure) { Figure->SetVisibility(bFigureShown); }
-	// The dissolve takes the figure from the feet up; the helmet goes last.
+	const bool bUsePressureSuit = bSuitWorn && PressureSuit;
+	if (Figure) { Figure->SetVisibility(bFigureShown && !bUsePressureSuit); }
+	if (PressureSuit)
+	{
+		PressureSuit->SetVisibility(bFigureShown && bUsePressureSuit);
+		for (UMaterialInstanceDynamic* Mid : SuitMIDs)
+		{
+			if (Mid) { Mid->SetScalarParameterValue(TEXT("Dissolve"), TransportDissolve); }
+		}
+	}
+	// Separate head pieces use their own local-space grain with the same transport progress.
+	for (UMaterialInstanceDynamic* Part : { TrimMID.Get(), HairMID.Get(), VisorMID.Get() })
+	{
+		if (Part) { Part->SetScalarParameterValue(TEXT("Dissolve"), TransportDissolve); }
+	}
 	for (UMaterialInstanceDynamic* Mid : CrewMIDs) { if (Mid) { Mid->SetScalarParameterValue(TEXT("Dissolve"), TransportDissolve); } }
-	if (Helmet) { Helmet->SetVisibility(bFigureShown && bSuitWorn && TransportDissolve <= 0.8f); }
-	if (Hair) { Hair->SetVisibility(bFigureShown && !bSuitWorn && TransportDissolve <= 0.8f); }
+	if (Helmet) { Helmet->SetVisibility(!bUsePressureSuit && bFigureShown && bSuitWorn && TransportDissolve < 1.f); }
+	if (Hair) { Hair->SetVisibility(!bIntegratedCrew && bFigureShown && !bSuitWorn && TransportDissolve < 1.f); }
 }
 
 void APersonPawn::SetTransportState(float Glow, float Dissolve)

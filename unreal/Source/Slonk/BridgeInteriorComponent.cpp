@@ -1,5 +1,10 @@
 #include "BridgeInteriorComponent.h"
 #include "CrewFigure.h"
+#include "CrewWalkers.h"
+#include "CrewRoster.h"
+#include "StarshipPawn.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
 
 #include "Components/BoxComponent.h"
 #include "Components/DynamicMeshComponent.h"
@@ -169,13 +174,392 @@ UStaticMeshComponent* UBridgeInteriorComponent::WallBox(float AngleDeg, float Ra
 
 // ---- Furniture --------------------------------------------------------------------------------
 
-void UBridgeInteriorComponent::Crew(const FVector& SeatPos, float YawDeg, UMaterialInterface* UniformMat)
+void UBridgeInteriorComponent::RefreshStationCrew()
+{
+	if (CrewSeats.IsEmpty() || !GetWorld() || GetWorld()->GetTimeSeconds() < NextCrewRefresh)
+		return;
+	NextCrewRefresh = GetWorld()->GetTimeSeconds() + .5;
+	auto* Ship = Cast<AStarshipPawn>(GetOwner());
+	const auto* R = Ship && Ship->HasCrewModel() && Ship->GetGameInstance()
+						? Ship->GetGameInstance()->GetSubsystem<UCrewRosterSubsystem>()
+						: nullptr;
+	using D = ECrewDepartment;
+	// Port helm, navigation, two starboard and two port consoles, aft desks.
+	const D Roles[] = {D::Helm, D::Helm, D::Tactical, D::Security, D::Operations, D::Command, D::Science, D::Operations};
+	TArray<const FCrewMember*> Pool;
+	if (R)
+		for (const auto& M : R->GetRoster())
+		{
+			if (M.IsFit() && M.Watch == R->WatchOnDuty() && M.Activity == ECrewActivity::OnWatch &&
+				M.Where == TEXT("Main bridge"))
+				Pool.Add(&M);
+		}
+	TArray<const FCrewMember*> Chosen;
+	Chosen.Init(nullptr, CrewSeats.Num());
+	// Reserve all exact matches before using relief personnel.
+	TArray<int32> Priority = {0, 7, 6, 2, 3, 1, 4, 5};
+	for (int32 I = 8; I < CrewSeats.Num(); ++I)
+		Priority.Add(I);
+	for (int32 Pass = 0; Pass < 2; ++Pass)
+	{
+		for (int32 I : Priority)
+		{
+			if (!Chosen.IsValidIndex(I) || Chosen[I])
+				continue;
+			int32 Pick = INDEX_NONE, Best = -1;
+			for (int32 J = 0; J < Pool.Num(); ++J)
+			{
+				const auto& M = *Pool[J];
+				if (!Pass && M.Department != Roles[I % 8])
+					continue;
+				// Staff the security detail with an enlisted specialist if available.
+				const int32 Detail = (I == 3 && Pass == 0 && M.Rank < ECrewRank::Ensign) ? 200 : 0;
+				const int32 Score = Detail + (M.bHead ? 100 : 0) + (M.bSecond ? 50 : 0) + int32(M.Rank);
+				if (Score > Best || (Score == Best && M.Id < Pool[Pick]->Id))
+				{
+					Pick = J;
+					Best = Score;
+				}
+			}
+			if (Pick != INDEX_NONE)
+			{
+				Chosen[I] = Pool[Pick];
+				Pool.RemoveAtSwap(Pick);
+			}
+		}
+	}
+	const int32 Watch = R ? int32(R->WatchOnDuty()) : INDEX_NONE;
+	const bool Switch = LastWatch != INDEX_NONE && Watch != LastWatch && Style == EBridgeStyle::RefitMesh;
+	LastWatch = Watch;
+	if (Switch)
+		ArrivalEpoch = -1.;
+	for (int32 I = 0; I < CrewSeats.Num(); ++I)
+	{
+		auto& Slot = CrewSeats[I];
+		auto* Body = Slot.Body.Get();
+		if (!Body)
+			continue;
+		const auto* M = Chosen[I];
+		const FString Key = M ? FString::Printf(TEXT("%d/%s/%s/%s/%d/%d/%d"), M->Id, *M->FullName(), *M->Species, *M->Pronoun,
+												M->Age, int32(M->Department), int32(M->Rank))
+							  : FString();
+		if (Slot.Start >= 0. && !Switch)
+		{
+			Slot.Next = M ? M->Id : INDEX_NONE;
+			Slot.NextKey = Key;
+			continue;
+		}
+		Slot.Start = -1.;
+		Slot.Riding = false;
+		if (Slot.Appearance == Key)
+			continue;
+		if (Switch && (Slot.Member == INDEX_NONE || Slot.Fitted) &&
+			(Slot.Member == INDEX_NONE || (R && R->Find(Slot.Member) && R->Find(Slot.Member)->IsFit())))
+		{
+			const double Delay[] = {0., .24, .74, 1.04, 1.2, 1.5, .54, .6};
+			Slot.Delay = Delay[I % 8];
+			Slot.Start = GetWorld()->GetTimeSeconds() + Slot.Delay;
+			Slot.Next = M ? M->Id : INDEX_NONE;
+			Slot.NextKey = Key;
+			Slot.Entering = Slot.Member == INDEX_NONE;
+			continue;
+		}
+		if (M)
+			FitStation(Slot, *M, Key);
+		else
+		{
+			Slot.Appearance.Reset();
+			Slot.Member = INDEX_NONE;
+			Body->SetSkinnedAssetAndUpdate(nullptr);
+			Body->Mids.Reset();
+			Body->EmptyOverrideMaterials();
+		}
+	}
+}
+
+bool UBridgeInteriorComponent::FitStation(FBridgeSeat& Slot, const FCrewMember& M, const FString& Key)
+{
+	auto* Body = Slot.Body.Get();
+	if (!Body)
+		return false;
+	Slot.Appearance = Key;
+	Slot.Member = M.Id;
+	Body->ActiveMorphTargets.Reset();
+	Body->MorphTargetWeights.Reset();
+	Body->EmptyOverrideMaterials();
+	Body->Mids.Reset();
+	Body->SetSkinnedAssetAndUpdate(nullptr);
+	Body->SetRelativeScale3D(FVector::OneVector);
+	Slot.Fitted = Body->SeatMember(M);
+	if (!Slot.Fitted)
+		Body->Setup(M.Pronoun == TEXT("she"), FLinearColor(.38, .04, .06), FLinearColor(.65, .43, .32));
+	if (Body->GetSkinnedAsset())
+	{
+		Body->CacheBridgePose();
+		Slot.Fitted = true;
+	}
+	Body->SetRelativeLocationAndRotation(Slot.Anchor - FVector(0, 0, 83. * Body->GetRelativeScale3D().Z),
+										 FRotator(0, Slot.Yaw - 90, 0));
+	return true;
+}
+
+bool UBridgeInteriorComponent::OwnsCrew(int32 Id) const
+{
+	for (const auto& S : CrewSeats)
+		if (S.Member == Id && !S.Riding)
+			return true;
+	return false;
+}
+
+void UBridgeInteriorComponent::AdvanceWatch()
+{
+	RefreshStationCrew();
+	if (Style == EBridgeStyle::RefitMesh)
+		UpdateBridgeMotion();
+}
+
+void UBridgeInteriorComponent::UpdateBridgeMotion()
+{
+	if (!GetWorld() || CrewSeats.IsEmpty())
+		return;
+	const double Now = GetWorld()->GetTimeSeconds();
+	auto* Ship = Cast<AStarshipPawn>(GetOwner());
+	const auto* R = Ship && Ship->GetGameInstance() ? Ship->GetGameInstance()->GetSubsystem<UCrewRosterSubsystem>() : nullptr;
+	if (!R)
+		return;
+	const double Dt = FMath::Clamp(Now - LastMotion, 0., .1);
+	LastMotion = Now;
+	double DoorGoal[2] = {};
+	// A car only departs after every assigned rider is inside and its leaves meet.
+	bool LaneReady[2] = {true, true};
+	for (const auto& Slot : CrewSeats)
+		if (Slot.Start >= 0 && !Slot.Entering && Slot.Body.IsValid() && Slot.Body->GetRelativeLocation().Size2D() < 652.)
+			LaneReady[Slot.Anchor.Y < 0 ? 0 : 1] = false;
+	if (Leaves.Num() == 4 && Ship && Ship->GetWalkers())
+	{
+		for (int Car = 0; Car < 2; ++Car)
+		{
+			if (!LaneReady[Car] || DoorFraction[Car] > 0.)
+				continue;
+			TArray<int32> Riders;
+			for (auto& Slot : CrewSeats)
+			{
+				if (Slot.Start >= 0 && !Slot.Entering && !Slot.Riding && Slot.Member >= 0 && (Slot.Anchor.Y < 0 ? 0 : 1) == Car)
+				{
+					Slot.Riding = true;
+					Riders.Add(Slot.Member);
+				}
+			}
+			if (!Riders.IsEmpty())
+				Ship->GetWalkers()->SynchronizeBridgeRide(Riders);
+		}
+	}
+	// Hold the incoming group until both lanes clear and their deck routes have finished.
+	if (ArrivalEpoch < 0.)
+	{
+		bool Pending = false, Ready = true;
+		for (const auto& Slot : CrewSeats)
+			if (Slot.Start >= 0.)
+			{
+				Pending = true;
+				if (!Slot.Entering || (Slot.Next >= 0 && Ship->GetWalkers() && !Ship->GetWalkers()->ReachedBridge(Slot.Next)))
+					Ready = false;
+			}
+		if (Pending && Ready)
+			ArrivalEpoch = Now;
+	}
+	for (int32 I = 0; I < CrewSeats.Num(); ++I)
+	{
+		auto& S = CrewSeats[I];
+		auto* Body = S.Body.Get();
+		if (!Body)
+			continue;
+		const double Side = S.Anchor.Y > 0 ? 1. : -1.;
+		const FVector F = FRotator(0, S.Yaw, 0).Vector(), L(-F.Y, F.X, 0);
+		const double Ground = S.Anchor.Z - 55.;
+		FVector Seat = S.Anchor;
+		Seat.Z = Ground;
+		const double ExitSide = I < 2 ? Side : (I >= 6 ? -Side : Side);
+		const FVector Stand = Seat + L * (ExitSide * 49.) + F * 9.;
+		double Elapsed = Now - S.Start;
+		const bool Change = S.Start >= 0.;
+		const bool Out = Change && !S.Entering;
+		FVector FootTargets[2];
+		bool HasTargets = false;
+		double Up = 0, Travel = 0, Remaining = 0, Withdraw = 0;
+		FVector Feet = Seat;
+		double Heading = S.Yaw;
+		const bool MovingSet = Leaves.Num() == 4 && Swivels.IsValidIndex(I);
+		auto Swivel = [&](double Alpha) {
+			const double ChairTurn = Alpha * ExitSide * 77.;
+			if (MovingSet && Swivels[I].IsValid())
+				Swivels[I]->SetRelativeRotation(FRotator(0, S.Yaw + ChairTurn, 0));
+			return ChairTurn;
+		};
+		if (!Change)
+			Swivel(0.);
+		if (Change && S.Entering && S.Member < 0 && ArrivalEpoch < 0.)
+			continue;
+		if (Change && (Elapsed >= 0. || S.Entering))
+		{
+			TArray<FVector, TInlineAllocator<12>> Route;
+			Route.Add(Stand);
+			const FVector Lift = GetLiftSpot(Side < 0 ? 0 : 1).GetLocation();
+			if (I < 2)
+			{
+				Route.Add(FVector(-62, Side * 127, 30));
+				Route.Add(FVector(-105, Side * 127, 60));
+				Route.Add(FVector(-170, Side * 194, 60));
+				Route.Add(FVector(-213, Side * 282, 60));
+			}
+			else
+			{
+				const double A = S.Yaw + ExitSide * 7.;
+				for (int j = 0; j <= 4; ++j)
+				{
+					const double Deg = FMath::Lerp(A, Side * 102., j / 4.);
+					Route.Add(FRotator(0, Deg, 0).Vector() * 357. + FVector(0, 0, 60));
+				}
+			}
+			Route.Add(Lift);
+			Route.Add(FVector(Lift.X * (MovingSet ? 1.72 : 1.235), Lift.Y * (MovingSet ? 1.72 : 1.235), Lift.Z));
+			double Total = 0;
+			for (int j = 1; j < Route.Num(); ++j)
+				Total += (Route[j] - Route[j - 1]).Size();
+			constexpr double Velocity = 124., Rise = 1.85;
+			const double Duration = Rise + Total / Velocity;
+			const bool InTransit = S.Riding && Ship && Ship->GetWalkers() && Ship->GetWalkers()->InTransit(S.Member);
+			if (Out && Elapsed >= Duration && (!MovingSet || !Ship || !Ship->GetWalkers() || (S.Riding && !InTransit)))
+			{
+				Body->SetSkinnedAssetAndUpdate(nullptr);
+				Body->Mids.Reset();
+				Body->EmptyOverrideMaterials();
+				S.Member = INDEX_NONE;
+				S.Appearance.Reset();
+				S.Riding = false;
+				S.Entering = true;
+				S.Start = Now;
+				Swivel(1.);
+				continue;
+			}
+			if (!Out && S.Member == INDEX_NONE)
+			{
+				const double Dispatch = ArrivalEpoch + 10.17 - Duration - S.Delay;
+				// Preload the entire relief behind the closed doors before the first step.
+				S.Start = Dispatch;
+				Elapsed = Now - Dispatch;
+				const auto* Next = R->Find(S.Next);
+				if (!Next || !Next->IsFit() || Next->Watch != R->WatchOnDuty() || Next->Where != TEXT("Main bridge"))
+				{
+					S.Start = -1;
+					continue;
+				}
+				if (!FitStation(S, *Next, S.NextKey))
+				{
+					S.Start = -1;
+					continue;
+				}
+			}
+			const double Local = Out ? Elapsed : FMath::Clamp(Duration - Elapsed, 0., Duration);
+			Withdraw = FMath::SmoothStep(0., .42, Local);
+			const double Turn = Swivel(FMath::SmoothStep(.08, .91, Local));
+			Up = FMath::SmoothStep(.65, 1.65, Local);
+			const double Distance = FMath::Clamp((Local - Rise) * Velocity, 0., Total);
+			Travel = Out ? Distance : Total - Distance;
+			Remaining = Total - Travel;
+			auto Centre = [&](double D) {
+				D = FMath::Clamp(D, 0., Total);
+				for (int j = 1; j < Route.Num(); ++j)
+				{
+					const double Len = (Route[j] - Route[j - 1]).Size();
+					if (D <= Len)
+						return FMath::Lerp(Route[j - 1], Route[j], FMath::Clamp(D / FMath::Max(.01, Len), 0., 1.));
+					D -= Len;
+				}
+				return Route.Last();
+			};
+			// Two ranks in each car. Preserve the shared aisle timing through the threshold.
+			auto Sample = [&](double D) {
+				FVector P = Centre(D);
+				if (MovingSet && D > Total - 194.)
+				{
+					const FVector Forward = Lift.GetSafeNormal2D(), Across(-Forward.Y, Forward.X, 0.);
+					const bool Back = I >= 5 || I == 3;
+					const double Offset = (I >= 6 || I < 2) ? -37. : 37.;
+					const double T = FMath::SmoothStep(0., 1., (D - Total + 130.) / 130.);
+					P += Across * (Offset * FMath::SmoothStep(0., 1., (D - Total + 194.) / 113.));
+					if (!Back)
+						P -= Forward * (76. * T);
+				}
+				return P;
+			};
+			Feet = FMath::Lerp(Seat, Sample(Distance), FMath::SmoothStep(.72, Rise * .94, Local));
+			const FVector Dir = (Sample(Distance + 20) - Sample(Distance - 20)) * (Out ? 1. : -1.);
+			Heading = S.Yaw + Turn +
+					  FMath::FindDeltaAngleDegrees(S.Yaw + Turn, Dir.Rotation().Yaw) * FMath::SmoothStep(1.24, Rise + .16, Local);
+			if (MovingSet)
+			{
+				// Turn to face the doors after parking. The inside row turns toward the aisle.
+				if (Out && Elapsed > Duration)
+				{
+					const double Spin = (I >= 6 || I < 2) ? 158. : -158.;
+					Heading += Spin * FMath::SmoothStep(.06, .85, Elapsed - Duration);
+				}
+				const int32 Lane = Side < 0 ? 0 : 1;
+				const double Gap = FMath::Abs(Centre(Distance).Size2D() - 598.);
+				DoorGoal[Lane] = FMath::Max(DoorGoal[Lane], 1. - FMath::SmoothStep(52., 132., Gap));
+			}
+			// Express each contact in bridge space, then invert the current body transform.
+			// Both ends of a swing are fixed points on the path, including around bends.
+			const double Unit = Body->GetRelativeScale3D().Z;
+			const double StepLength = 54. * Unit;
+			const FRotator ToLocal(0., Heading - 90., 0.);
+			for (int K = 0; K < 2; ++K)
+			{
+				const double H = K ? 1. : -1.;
+				const double Phase = FMath::Frac(Travel / (2. * StepLength) + (K ? 0. : .5));
+				const double Contact = Travel + (0.25 - Phase) * 2. * StepLength;
+				auto Plant = [&](double Along) {
+					const double D = FMath::Clamp(Out ? Along : Total - Along, 0., Total);
+					const FVector Facing = ((Sample(D + 18.) - Sample(D - 18.)) * (Out ? 1. : -1.)).GetSafeNormal2D();
+					return Sample(D) + FVector(Facing.Y, -Facing.X, 0.) * (H * 9.8 * Unit);
+				};
+				const double U = FMath::Clamp((Phase - .5) * 2., 0., 1.);
+				const FVector Target = FMath::Lerp(Plant(Contact), Plant(Contact + 2. * StepLength), U * U * (3. - 2. * U));
+				FootTargets[K] = ToLocal.UnrotateVector(Target - Feet) / Unit;
+			}
+			HasTargets = true;
+			if (!Out && Elapsed >= Duration)
+				S.Start = -1.;
+		}
+		if (S.Member < 0 || !Body->GetSkinnedAsset())
+			continue;
+		const double Scale = Body->GetRelativeScale3D().Z;
+		const double Stride = FMath::SmoothStep(0., 22., FMath::Min(Travel, Remaining)) * Up;
+		Feet.Z += (55. - 83. * Scale) * (1. - Up);
+		Body->SetRelativeLocationAndRotation(Feet, FRotator(0, Heading - 90., 0));
+		if (S.Fitted)
+			Body->WorkStation(I, S.Member, Now, Up, Travel * PI / (54. * Scale), Stride, Withdraw,
+							  HasTargets ? FootTargets : nullptr);
+	}
+	for (int Lane = 0; Lane < 2 && Leaves.Num() == 4; ++Lane)
+	{
+		DoorFraction[Lane] = FMath::FInterpConstantTo(DoorFraction[Lane], DoorGoal[Lane], Dt, 3.1);
+		const FRotator DoorYaw(0, Lane ? 102. : -102., 0);
+		for (int j = 0; j < 2; ++j)
+			if (auto* Leaf = Leaves[2 * Lane + j].Get())
+				Leaf->SetRelativeLocation(
+					DoorYaw.RotateVector(FVector(598, (2 * j - 1) * (27.25 + 54. * DoorFraction[Lane]), 160)));
+	}
+}
+
+void UBridgeInteriorComponent::Crew(const FVector &SeatPos, float YawDeg, UMaterialInterface *UniformMat)
 {
 	const FRotator R(0.f, YawDeg, 0.f);
 	const FVector F = R.Vector();
 	// A seated mannequin in the uniform (Manny and Quinn by turns), its pelvis on the seat, facing the station;
 	// the asset's front is its +Y, hence the quarter turn. A dark cap on the head stands for hair.
-	UCrewFigureComponent* Figure = NewObject<UCrewFigureComponent>(GetOwner() ? static_cast<UObject*>(GetOwner()) : this);
+	UCrewFigureComponent *Figure = NewObject<UCrewFigureComponent>(GetOwner() ? static_cast<UObject *>(GetOwner()) : this);
 	Figure->SetupAttachment(this);
 	Figure->SetRelativeLocationAndRotation(SeatPos - F * 6.f + FVector(0.f, 0.f, -86.f), FRotator(0.f, YawDeg - 90.f, 0.f));
 	Figure->SetMobility(EComponentMobility::Movable);
@@ -183,12 +567,26 @@ void UBridgeInteriorComponent::Crew(const FVector& SeatPos, float YawDeg, UMater
 	Figure->SetVisibility(IsVisible());
 	Figure->SetHiddenInGame(bHiddenInGame);
 	Figure->RegisterComponent();
+	if (const auto *Ship = Cast<AStarshipPawn>(GetOwner()); Ship && Ship->HasCrewModel())
+	{
+		FBridgeSeat Slot;
+		Slot.Body = Figure; Slot.Yaw=YawDeg;
+		Slot.Anchor = SeatPos - F * 3.f;
+		CrewSeats.Add(Slot);
+		Pieces.Add(Figure);
+		return;
+	}
 	Figure->Setup((CrewCount++ & 1) != 0, FLinearColor(0.40f, 0.07f, 0.09f), FLinearColor(0.72f, 0.52f, 0.42f));
 	Pieces.Add(Figure);
 	// The cap rides the head bone, so a re-posed figure keeps its hair on.
-	if (UStaticMeshComponent* Cap = Ball(Figure->GetRelativeTransform().TransformPosition(Figure->HeadCentre()) + FVector(0.f, 0.f, 2.f) - F * 2.f, 11.5f, Hair))
+	if (UStaticMeshComponent *Cap =
+			Ball(Figure->GetRelativeTransform().TransformPosition(Figure->HeadCentre()) + FVector(0.f, 0.f, 2.f) - F * 2.f, 11.5f,
+				 Hair))
 	{
-		if (Figure->DoesSocketExist(TEXT("head"))) { Cap->AttachToComponent(Figure, FAttachmentTransformRules::KeepWorldTransform, TEXT("head")); }
+		if (Figure->DoesSocketExist(TEXT("head")))
+		{
+			Cap->AttachToComponent(Figure, FAttachmentTransformRules::KeepWorldTransform, TEXT("head"));
+		}
 	}
 	Box(SeatPos + F * 22.f + FVector(0, 0, 6) + R.RotateVector(FVector(0, -11, 0)), FVector(44, 16, 14), R, ChairBlack);
 	Box(SeatPos + F * 22.f + FVector(0, 0, 6) + R.RotateVector(FVector(0, 11, 0)), FVector(44, 16, 14), R, ChairBlack);
@@ -235,6 +633,14 @@ void UBridgeInteriorComponent::Build()
 		}
 	}
 	Pieces.Reset();
+	Swivels.Reset();
+	Leaves.Reset();
+	ArrivalEpoch = -1;
+	DoorFraction[0] = DoorFraction[1] = 0;
+	CrewSeats.Reset();
+	LastWatch = INDEX_NONE;
+	CrewCount = 0;
+	NextCrewRefresh = 0;
 	Materials.Reset();
 	TacticalScreens.Reset();
 	HelmScreens.Reset();
@@ -281,7 +687,7 @@ void UBridgeInteriorComponent::DeckNumbers(float& DeckZ, float& WellR, float& Wa
 	{
 		// The Blender set (build_bridge.py): main deck 0.60 m up, the sunken circle 3.20 m across, the wall at 5.60 m
 		// with the stations reaching in from it, the chair at x -2.25 m, the lift alcoves at +-103 degrees.
-		DeckZ = 60.f; WellR = 320.f; WalkR = 470.f; ChairX = -225.f; LiftDeg = 103.f; LiftR = 440.f;
+		DeckZ = 60.f; WellR = 320.f; WalkR = 470.f; ChairX = -196.f; LiftDeg = 102.f; LiftR = 440.f;
 	}
 	else
 	{
@@ -386,6 +792,33 @@ void UBridgeInteriorComponent::BuildRefitMesh()
 		BuildRefit();
 		return;
 	}
+	// R16c chair pivots in bridge space, shared by the seat meshes and the roster.
+	struct FStationPivot
+	{
+		FVector Position;
+		double Yaw;
+	};
+	static const FStationPivot Stations[] = {
+		{{8.08, -69.22, 30.0}, -14},	{{8.08, 69.22, 30.0}, 14},		  {{332.23, 278.78, 60.0}, 40},
+		{{164.27, 401.39, 60.0}, 68},	{{254.92, -350.87, 60.0}, -54},	  {{66.12, -428.63, 60.0}, -82},
+		{{-270.08, 322.32, 60.0}, 126}, {{-270.08, -322.32, 60.0}, -126},
+	};
+	UStaticMesh* Tops[8] = {};
+	bool bMovingSet =
+		Mesh->GetName() == TEXT("SM_BridgeRefit") && RefitMeshRotation.IsNearlyZero() && FMath::IsNearlyEqual(WallRadius, 560.f);
+	if (bMovingSet)
+	{
+		auto* Shell = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Slonk/Bridge/VI/SM_BridgeVI.SM_BridgeVI"));
+		bMovingSet = Shell != nullptr;
+		for (int i = 0; i < 8 && bMovingSet; ++i)
+		{
+			Tops[i] =
+				LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Slonk/Bridge/VI/SM_Swivel%d.SM_Swivel%d"), i, i));
+			bMovingSet = Tops[i] != nullptr;
+		}
+		if (bMovingSet)
+			Mesh = Shell;
+	}
 	UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(GetOwner(), TEXT("BridgeMesh"));
 	PrepPrimitive(C, true);
 	C->SetStaticMesh(Mesh);
@@ -397,8 +830,47 @@ void UBridgeInteriorComponent::BuildRefitMesh()
 	// Bind slots by name: screens to the live Okudagram material, light strips and the clock to emissive instances;
 	// everything else keeps the material the import made from the Blender colours.
 	UMaterialInterface* Strip = MakeLit(TEXT("MeshStrip"), FLinearColor(0.9f, 0.92f, 0.95f), 0.8f, 0.f, FLinearColor(0.95f, 0.97f, 1.0f), LightPanelEmissive * 2.5f);
-	UMaterialInterface* Clock = MakeLit(TEXT("MeshClock"), FLinearColor(0.1f, 0.0f, 0.0f), 0.5f, 0.f, FLinearColor(1.0f, 0.1f, 0.05f), 6.f);
-	UMaterialInterface* Touch = MakeScreen(ButtonsMaterial, TEXT("MeshTouch"), 7.f, DisplayIntensity * 0.6f, 0.6f);
+	UMaterialInterface* Clock =
+		MakeLit(TEXT("MeshClock"), FLinearColor(0.1f, 0.0f, 0.0f), 0.5f, 0.f, FLinearColor(1.0f, 0.1f, 0.05f), 6.f);
+	UMaterialInterface* Touch = MakeScreen(ButtonsMaterial, TEXT("MeshTouch"), 7.f, DisplayIntensity * 1.5f, 0.6f);
+	// The split mesh and tops already carry their authored material instances.
+	if (bMovingSet)
+	{
+		for (int32 i = 0; i < 8; ++i)
+		{
+			auto* Chair = Piece(Tops[i], Stations[i].Position, FVector(100), FRotator(0, Stations[i].Yaw, 0), nullptr, true);
+			Swivels.Add(Chair);
+		}
+		auto* DoorPaint = MakeLit(TEXT("DoorPaint"), FLinearColor(.28, .021, .036), .56f);
+		auto* Liner = MakeLit(TEXT("CarLiner"), FLinearColor(.08, .095, .11), .72f);
+		for (int Lane = 0; Lane < 2; ++Lane)
+		{
+			const FRotator R(0, Lane ? 102. : -102., 0);
+			const FVector F = R.Vector(), L = R.RotateVector(FVector::YAxisVector);
+			auto Panel = [&](double Radius, double Y, double Z, FVector Size, UMaterialInterface* M) {
+				return Box(F * Radius + L * Y + FVector(0, 0, Z + 60), Size, R, M, false);
+			};
+			Light(F * 660. + FVector(0, 0, 247), LightIntensity * .085f, 204.f);
+			Panel(707, 0, -3.65, {198, 178, 6}, Deck);
+			Panel(702, 0, 218, {220, 178, 6}, Liner);
+			Panel(805, 0, 109, {6, 179, 220}, Liner);
+			Panel(794, 0, 173, {5, 146, 6}, Strip);
+			Panel(795, 0, 96, {6, 160, 5}, ChairBlack);
+			Panel(602, 0, 219, {10, 178, 38}, CeilingGrey);
+			for (int h : {-1, 1})
+			{
+				Panel(705, h * 89, 108, {213, 6, 220}, Liner);
+				Panel(705, h * 85, 96, {211, 4, 5}, ChairBlack);
+				Panel(592, h * 74, 101, {4, 36, 202}, CeilingGrey);
+				Panel(587, h * 56, 100, {5, 5, 201}, ChairBlack);
+				auto* Leaf = Panel(598, h * 27.25, 100, {4, 54, 200}, DoorPaint);
+				auto* Band = Panel(595.3, h * 27.25, 95, {1, 53.6, 3}, ConsoleBlack);
+				Band->AttachToComponent(Leaf, FAttachmentTransformRules::KeepWorldTransform);
+				Leaves.Add(Leaf);
+			}
+		}
+	}
+
 	const TArray<FName> Slots = C->GetMaterialSlotNames();
 	for (int32 i = 0; i < Slots.Num(); ++i)
 	{
@@ -406,7 +878,7 @@ void UBridgeInteriorComponent::BuildRefitMesh()
 		if (Name.StartsWith(TEXT("Screen_")))
 		{
 			const FString Tex = Name.RightChop(7);
-			if (UMaterialInstanceDynamic* Screen = MakeOkuda(*Tex, DisplayIntensity * 0.55f))
+			if (UMaterialInstanceDynamic* Screen = MakeOkuda(*Tex, DisplayIntensity * 2.35f))
 			{
 				C->SetMaterial(i, Screen);
 				if (Tex == TEXT("Tactical")) { TacticalScreens.Add(Screen); }
@@ -419,29 +891,34 @@ void UBridgeInteriorComponent::BuildRefitMesh()
 		else if (Name == TEXT("TouchPanel") && Touch) { C->SetMaterial(i, Touch); }
 	}
 
-	// Crew on the Blender set's chairs: the helm chairs on the platform (30 cm up) and a few of the station chairs
-	// on the deck (60 cm up), 1.15 m in from the wall; the two desk stations aft of the lifts have their chair
-	// shifted 30 cm aft of the station's bearing, away from the lift.
-	if (bShowCrew)
-	{
-		UniformMaroon = MakeLit(TEXT("UniformMaroon"), FLinearColor(0.40f, 0.07f, 0.09f), 0.85f);
-		for (int32 s = -1; s <= 1; s += 2)
-		{
-			Crew(FVector(30.f, s * 82.f, 30.f + 55.f), 0.f, UniformMaroon);
-		}
-		const float ChairR = WallRadius - 115.f, DeckZ = 60.f + 55.f;
-		const float Seats[] = { 40.f, 68.f, -54.f, -82.f };
-		int32 k = 0;
-		for (float A : Seats)
-		{
-			Crew(FRotator(0.f, A, 0.f).Vector() * ChairR + FVector(0, 0, DeckZ), A, (k++ % 2) ? UniformMaroon : UniformRed);
-		}
-		for (float A : { 126.f, -126.f })
-		{
-			const float Aft = A > 0.f ? 1.f : -1.f;
-			Crew(FRotator(0.f, A, 0.f).Vector() * ChairR + FRotator(0.f, A + 90.f, 0.f).Vector() * (30.f * Aft) + FVector(0, 0, DeckZ), A, (k++ % 2) ? UniformMaroon : UniformRed);
-		}
-	}
+	if (bShowCrew && bMovingSet)
+ {
+	 UniformMaroon = MakeLit(TEXT("UniformMaroon"), FLinearColor(0.40f, 0.07f, 0.09f), 0.85f);
+	 for (const auto& Station : Stations)
+		 Crew(Station.Position + FVector(0, 0, 55), Station.Yaw, UniformMaroon);
+ }
+ else if (bShowCrew)
+ {
+	 UniformMaroon = MakeLit(TEXT("UniformMaroon"), FLinearColor(0.40f, 0.07f, 0.09f), 0.85f);
+	 for (int32 s = -1; s <= 1; s += 2)
+	 {
+		 Crew(FVector(30.f, s * 82.f, 30.f + 55.f), 0.f, UniformMaroon);
+	 }
+	 const float ChairR = WallRadius - 115.f, DeckZ = 60.f + 55.f;
+	 const float Seats[] = {40.f, 68.f, -54.f, -82.f};
+	 int32 k = 0;
+	 for (float A : Seats)
+	 {
+		 Crew(FRotator(0.f, A, 0.f).Vector() * ChairR + FVector(0, 0, DeckZ), A, (k++ % 2) ? UniformMaroon : UniformRed);
+	 }
+	 for (float A : {126.f, -126.f})
+	 {
+		 const float Aft = A > 0.f ? 1.f : -1.f;
+		 Crew(FRotator(0.f, A, 0.f).Vector() * ChairR + FRotator(0.f, A + 90.f, 0.f).Vector() * (30.f * Aft) +
+				  FVector(0, 0, DeckZ),
+			  A, (k++ % 2) ? UniformMaroon : UniformRed);
+	 }
+ }
 
 	// Lighting as for the primitive refit.
 	const float R = WallRadius, H = CeilingHeight;
@@ -644,6 +1121,7 @@ UMaterialInstanceDynamic* UBridgeInteriorComponent::MakeOkuda(const TCHAR* Textu
 
 void UBridgeInteriorComponent::SetLiveReadouts(float ShieldFraction, float HullFraction, float Throttle, float WarpFraction, bool bAlert)
 {
+
 	for (UMaterialInstanceDynamic* M : TacticalScreens)
 	{
 		if (M)
@@ -749,7 +1227,7 @@ void UBridgeInteriorComponent::RefitStation(float A, float Chord, float& Seed, b
 		static const TCHAR* Order[] = { TEXT("Weapons"), TEXT("Tactical"), TEXT("Communications"), TEXT("Science"), TEXT("Engineering"), TEXT("Environmental"), TEXT("Navigation") };
 		const TCHAR* TexName = Order[RefitStationIndex % UE_ARRAY_COUNT(Order)];
 		++RefitStationIndex;
-		UMaterialInstanceDynamic* Screen = MakeOkuda(TexName, DisplayIntensity * 0.55f);
+		UMaterialInstanceDynamic* Screen = MakeOkuda(TexName, DisplayIntensity * 2.35f);
 		if (Screen && FCString::Strcmp(TexName, TEXT("Tactical")) == 0)
 		{
 			TacticalScreens.Add(Screen);
@@ -762,7 +1240,7 @@ void UBridgeInteriorComponent::RefitStation(float A, float Chord, float& Seed, b
 	{
 		// The master situation display alone over the aft bench.
 		WallBox(A, R - 4.f, HD + 150.f, 8.f, Chord - 10.f, 104.f, ScreenDark, -6.f, false);
-		UMaterialInstanceDynamic* Screen = MakeOkuda(TEXT("MasterSituation"), DisplayIntensity * 0.55f);
+		UMaterialInstanceDynamic* Screen = MakeOkuda(TEXT("MasterSituation"), DisplayIntensity * 2.35f);
 		UMaterialInterface* BankMat = Screen ? static_cast<UMaterialInterface*>(Screen) : RefitScreen(TEXT("RefitAftBank"), Seed + 0.5f, DisplayIntensity * 0.7f, 2.4f, 0.6f);
 		WallBox(A, R - 8.6f, HD + 150.f, 2.f, Chord - 22.f, (Chord - 22.f) * 0.5f, BankMat, -6.f, false);
 	}
@@ -980,10 +1458,10 @@ void UBridgeInteriorComponent::BuildRefit()
 		Box(FVector(X0 - 92.f, 0.f, 70.f), FVector(28.f, 46.f, 140.f), FRotator::ZeroRotator, PanelGrey);
 		Box(FVector(X0 - 106.5f, 0.f, 92.f), FVector(1.5f, 40.f, 84.f), FRotator::ZeroRotator, ScreenDark, false);
 		{
-			UMaterialInstanceDynamic* Sch = MakeOkuda(TEXT("Schematic"), DisplayIntensity * 0.6f);
+			UMaterialInstanceDynamic* Sch = MakeOkuda(TEXT("Schematic"), DisplayIntensity * 1.5f);
 			UMaterialInterface* SchMat = Sch ? static_cast<UMaterialInterface*>(Sch) : RefitScreen(TEXT("RefitSchematic"), 77.f, DisplayIntensity, 1.4f, 0.3f);
 			Box(FVector(X0 - 107.5f, 0.f, 84.f), FVector(1.f, 34.f, 34.f), FRotator::ZeroRotator, SchMat, false);
-			Box(FVector(X0 - 107.5f, 0.f, 118.f), FVector(1.f, 30.f, 10.f), FRotator::ZeroRotator, MakeScreen(ButtonsMaterial, TEXT("RefitPedestal"), 303.f, DisplayIntensity * 0.6f, 0.5f), false);
+			Box(FVector(X0 - 107.5f, 0.f, 118.f), FVector(1.f, 30.f, 10.f), FRotator::ZeroRotator, MakeScreen(ButtonsMaterial, TEXT("RefitPedestal"), 303.f, DisplayIntensity * 1.5f, 0.5f), false);
 		}
 		for (int32 s = -1; s <= 1; s += 2)
 		{

@@ -3177,12 +3177,12 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 		// so every point the slope reads on the grid is a lattice point, as exact as one read off it.
 		const double SpacingCm = FMath::Min(StructureSpacingCm >= 0.0 ? StructureSpacingCm : (double)CVarTerrainStructureSpacing.GetValueOnAnyThread() * 100.0,
 			SlonkTerrain::SlopeStepCm * 0.25);
-		int32 Sc = 1;
+		int32 StructureStride = 1;
 		if (SpacingCm > 0.0 && !P.bBareSphere)
 		{
-			while (Sc < 16 && Sc * 2 * LevelCellCm <= SpacingCm && Steps % (Sc * 2) == 0) { Sc *= 2; }
+			while (StructureStride < 16 && StructureStride * 2 * LevelCellCm <= SpacingCm && Steps % (StructureStride * 2) == 0) { StructureStride *= 2; }
 		}
-		if (Sc == 1)
+		if (StructureStride == 1)
 		{
 			for (int32 j = -Margin; j <= Steps + Margin; ++j)
 			{
@@ -3197,7 +3197,7 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 		else
 		{
 			auto FloorDiv = [](int32 A, int32 B) { return A >= 0 ? A / B : -((-A + B - 1) / B); };
-			const int32 C0 = FloorDiv(-Margin, Sc) - 1, C1 = FloorDiv(Steps + Margin, Sc) + 2, CW = C1 - C0 + 1;
+			const int32 C0 = FloorDiv(-Margin, StructureStride) - 1, C1 = FloorDiv(Steps + Margin, StructureStride) + 2, CW = C1 - C0 + 1;
 			TArray<FPlanetTerrainSample> Nodes; Nodes.SetNumUninitialized(CW * CW);
 			TArray<uint8> Sharp; Sharp.SetNumUninitialized(CW * CW);
 			for (int32 d = C0; d <= C1; ++d)
@@ -3205,7 +3205,7 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 				for (int32 c = C0; c <= C1; ++c)
 				{
 					const int32 n = (d - C0) * CW + (c - C0);
-					Nodes[n] = SlonkTerrain::SampleStructure(P, Dir((double)(c * Sc), (double)(d * Sc)), MinWavelength);
+					Nodes[n] = SlonkTerrain::SampleStructure(P, Dir((double)(c * StructureStride), (double)(d * StructureStride)), MinWavelength);
 					Sharp[n] = SlonkTerrain::IsSharpSample(Nodes[n], P.Lineae <= 0.f) ? 1 : 0;
 				}
 			}
@@ -3217,15 +3217,15 @@ void UPlanetTerrainComponent::BuildChunk(const FPlanetTerrainParams& P, const FS
 			int32 Exact = 0;
 			for (int32 j = -Margin; j <= Steps + Margin; ++j)
 			{
-				const int32 d0 = FloorDiv(j, Sc);
-				double Wj[4]; Weights((double)(j - d0 * Sc) / Sc, Wj);
+				const int32 d0 = FloorDiv(j, StructureStride);
+				double Wj[4]; Weights((double)(j - d0 * StructureStride) / StructureStride, Wj);
 				for (int32 i = -Margin; i <= Steps + Margin; ++i)
 				{
 					const int32 k = (j + Margin) * W + (i + Margin);
 					Dirs[k] = Dir(i, j);
-					const int32 c0 = FloorDiv(i, Sc);
-					if (i == c0 * Sc && j == d0 * Sc) { Smp[k] = Nodes[(d0 - C0) * CW + (c0 - C0)]; continue; }
-					double Wi[4]; Weights((double)(i - c0 * Sc) / Sc, Wi);
+					const int32 c0 = FloorDiv(i, StructureStride);
+					if (i == c0 * StructureStride && j == d0 * StructureStride) { Smp[k] = Nodes[(d0 - C0) * CW + (c0 - C0)]; continue; }
+					double Wi[4]; Weights((double)(i - c0 * StructureStride) / StructureStride, Wi);
 					// (Smooth where every point the weights reach is, and the nearest water's shore and the nearest river are the same
 					// ones at all of them: where they change, what grows by them would be laid between two waters.)
 					bool bSmooth = true;

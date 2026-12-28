@@ -77,6 +77,8 @@ float3 n = normalize(Dir);
 // The map before, which the new one fades in over (Blend), carried on to now as WeatherUV carries the new one: round
 // its latitude by the drift there (DriftT), AdvPrev radians of the wind's travel since it was made.
 float2 uv0 = float2(atan2(n.y, n.x) / 6.28318530718 + 0.5, acos(clamp(n.z, -1.0, 1.0)) / 3.14159265359);
+// These weather maps share default filtering, wrapping longitude and clamping latitude.
+// Reuse PrevSampler for flow and ground to fit Metal SM5.
 float4 drs = DriftT.SampleLevel(DriftTSampler, float2(0.5, uv0.y), 0);
 float drift = ((drs.r * 65280.0 + drs.g * 255.0) / 65535.0 - 0.5) * 8.0;
 float2 uvp = float2(uv0.x - drift * AdvPrev / 6.28318530718, uv0.y);
@@ -86,11 +88,11 @@ float2 uvp = float2(uv0.x - drift * AdvPrev / 6.28318530718, uv0.y);
 float2 gx = ddx(uv0), gy = ddy(uv0);
 gx.x -= round(gx.x); gy.x -= round(gy.x);
 float4 mp = Prev.SampleGrad(PrevSampler, uvp, gx, gy);
-float4 fp = FlowPrev.SampleGrad(FlowPrevSampler, uvp, gx, gy);
+float4 fp = FlowPrev.SampleGrad(PrevSampler, uvp, gx, gy);
 float3 gpx = ddx(n) * DScale, gpy = ddy(n) * DScale;
 #else
 float4 mp = Prev.SampleLevel(PrevSampler, uvp, 0);
-float4 fp = FlowPrev.SampleLevel(FlowPrevSampler, uvp, 0);
+float4 fp = FlowPrev.SampleLevel(PrevSampler, uvp, 0);
 float3 gpx = float3(0, 0, 0), gpy = float3(0, 0, 0);
 #endif
 // What the ground holds in place (a range's caps, a rain shadow, a desert, a cool sea's deck: the ground layer, R the
@@ -102,11 +104,11 @@ float3 gpx = float3(0, 0, 0), gpy = float3(0, 0, 0);
 {
     float2 uvc = float2(uv0.x - drift * Adv / 6.28318530718, uv0.y);
 #if PIXELSHADER
-    float2 gh = Ground.SampleGrad(GroundSampler, uv0, gx, gy).rg, gc = Ground.SampleGrad(GroundSampler, uvc, gx, gy).rg;
-    float2 qh = GroundPrev.SampleGrad(GroundPrevSampler, uv0, gx, gy).rg, qc = GroundPrev.SampleGrad(GroundPrevSampler, uvp, gx, gy).rg;
+    float2 gh = Ground.SampleGrad(PrevSampler, uv0, gx, gy).rg, gc = Ground.SampleGrad(PrevSampler, uvc, gx, gy).rg;
+    float2 qh = GroundPrev.SampleGrad(PrevSampler, uv0, gx, gy).rg, qc = GroundPrev.SampleGrad(PrevSampler, uvp, gx, gy).rg;
 #else
-    float2 gh = Ground.SampleLevel(GroundSampler, uv0, 0).rg, gc = Ground.SampleLevel(GroundSampler, uvc, 0).rg;
-    float2 qh = GroundPrev.SampleLevel(GroundPrevSampler, uv0, 0).rg, qc = GroundPrev.SampleLevel(GroundPrevSampler, uvp, 0).rg;
+    float2 gh = Ground.SampleLevel(PrevSampler, uv0, 0).rg, gc = Ground.SampleLevel(PrevSampler, uvc, 0).rg;
+    float2 qh = GroundPrev.SampleLevel(PrevSampler, uv0, 0).rg, qc = GroundPrev.SampleLevel(PrevSampler, uvp, 0).rg;
 #endif
     float gon = saturate(GroundOn);
     Map.rb = saturate(Map.rb + (gh - gc) * gon);
