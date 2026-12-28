@@ -634,6 +634,140 @@ bool FSlonkCitiesStrangeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCitiesGlassedTest, "Slonk.Cities.Glassed", SLONK_TEST_FLAGS)
+bool FSlonkCitiesGlassedTest::RunTest(const FString& Parameters)
+{
+	using K = EBuildingKind;
+	// Who is gone: nobody at strangeness 0, few further out, and only from worlds their kind could have lived on.
+	double Before = -1.0;
+	for (const float S : { 0.f, 0.3f, 1.f })
+	{
+		int32 Empty = 0, Gone = 0, Modern = 0, Strange = 0, Least = MAX_int32, Most = 0;
+		for (uint32 H = 1; H <= 8000; ++H)
+		{
+			const FCivilization Own = SlonkCivs::Natives(EPlanetArchetype::Terrestrial, H * 7919u, false);
+			FCivilization C = Own;
+			SlonkCivs::Perish(C, EPlanetArchetype::Terrestrial, S, H * 7919u);
+			if (Own.bInhabited) { if (C.bGlassed || !C.bInhabited || C.Species != Own.Species) { AddError(FString::Printf(TEXT("seed %u: a living people burned"), H)); return false; } continue; }
+			++Empty;
+			if (!C.bGlassed) { if (C.HasTowns()) { AddError(TEXT("nobody, and yet towns")); return false; } continue; }
+			SlonkCivs::Alienate(C, S, H * 7919u);
+			++Gone; Modern += C.Age == ETechAge::Modern ? 1 : 0; Strange += C.BuildsHow().IsEmpty() ? 0 : 1;
+			Least = FMath::Min(Least, C.GoneYears); Most = FMath::Max(Most, C.GoneYears);
+			if (C.bInhabited || C.bColonists || C.GroundLights > 0.f || C.WindowGlow > 0.f || !C.Species.IsEmpty() || C.StreetGrid <= 0.f || C.CliffAffinity > 0.f || C.Age < ETechAge::Modern || !C.Describe().Contains(TEXT("burned to glass")))
+			{
+				AddError(FString::Printf(TEXT("seed %u: not a gone people of cities: %s"), H, *C.Describe())); return false;
+			}
+		}
+		const double Share = (double)Gone / FMath::Max(Empty, 1);
+		AddInfo(FString::Printf(TEXT("strangeness %.1f: %d of %d empty worlds were somebody's (%.1f%%); %d modern, %d built strangely, %d to %d years ago"), S, Gone, Empty, 100.0 * Share, Modern, Strange, Gone > 0 ? Least : 0, Most));
+		if (S == 0.f) { TestEqual(TEXT("nobody is gone at strangeness 0"), Gone, 0); }
+		TestTrue(TEXT("more of them further out"), Share > Before);
+		TestTrue(TEXT("and never many"), Share < 0.15);
+		Before = Share;
+		if (S == 1.f) { TestTrue(TEXT("some modern, some later, some of them strange"), Modern * 4 > Gone && Modern * 4 < Gone * 3 && Strange * 4 > Gone); TestTrue(TEXT("from two hundred years ago to ten thousand"), Least >= 200 && Least < 400 && Most > 6000 && Most <= 10000); }
+	}
+	for (const EPlanetArchetype A : { EPlanetArchetype::Moon, EPlanetArchetype::Lava, EPlanetArchetype::GasGiant, EPlanetArchetype::Venus, EPlanetArchetype::Mars })
+	{
+		int32 Gone = 0;
+		for (uint32 H = 1; H <= 2000; ++H) { FCivilization C; SlonkCivs::Perish(C, A, 1.f, H * 7919u); Gone += C.bGlassed ? 1 : 0; }
+		TestEqual(FString::Printf(TEXT("nobody lived on a world of kind %d"), (int32)A), Gone, 0);
+	}
+
+	// What the fire leaves of their towns.
+	const FPlanetTerrainParams P = Earthish();
+	struct FCase { ETechAge Age; EMassing Mass; ETownFigure Figure; float Body; };
+	const FCase Cases[] = { { ETechAge::Modern, EMassing::Plain, ETownFigure::Square, 1.f }, { ETechAge::Starfaring, EMassing::Plain, ETownFigure::Rings, 1.f }, { ETechAge::Modern, EMassing::Stacked, ETownFigure::Hex, 2.f }, { ETechAge::Starfaring, EMassing::Hanging, ETownFigure::Square, 0.6f } };
+	int32 Hit = 0, Spared = 0;
+	for (const FCase& Case : Cases)
+	{
+		FCivilization Living = SlonkCivs::Make(Case.Age, 0.f, 0.f, false);
+		Living.Massing = Case.Mass; Living.Figure = Case.Figure; Living.BodyScale = Case.Body;
+		FCivilization Gone = Living;
+		SlonkCivs::Glass(Gone, 2400);
+		const FString Name = FString::Printf(TEXT("%s, massing %d, figure %d, %.1f times our size"), *Living.AgeName(), (int32)Case.Mass, (int32)Case.Figure, Case.Body);
+		int32 Towns = 0, Stood = 0, Stands = 0, OnGlass = 0, Elsewhere = 0, Taller = 0, Over = 0, Trees = 0, Ruins[4] = {}, Whole = 0;
+		double Leans = 0.0;
+		TSet<uint32> Seen;
+		for (int32 i = 0; i < 120 && Towns < 5; ++i)
+		{
+			const FVector Dir = Fib((i * 397 + 5) % 1320, 1320);
+			if (SlonkTerrain::SampleStructure(P, Dir, 2.0e5).bWater) { continue; }
+			TArray<FTownSite> Sites, Same;
+			SlonkCities::EnumerateTowns(P, Living, Dir * P.RadiusCm, 6.0e5, Sites, 4);
+			SlonkCities::EnumerateTowns(P, Gone, Dir * P.RadiusCm, 6.0e5, Same, 4);
+			if (!TestEqual(Name + TEXT(": ruins where they lived"), Same.Num(), Sites.Num())) { return false; }
+			for (const FTownSite& T : Sites)
+			{
+				if (Seen.Contains(T.Seed) || Towns >= 5) { continue; }
+				Seen.Add(T.Seed); ++Towns;
+				TArray<FTownBuilding> Was[(int32)K::Count], Is[(int32)K::Count];
+				SlonkCities::BuildTown(P, Living, T, Was, 1500);
+				// (Asked for trees, and there are none; and what another town left in the arrays is not touched.)
+				Is[(int32)K::Tree].Emplace(FQuat::Identity, FVector::ZeroVector, FVector::OneVector, 0.f, 0.f);
+				SlonkCities::BuildTown(P, Gone, T, Is, 1500, 300);
+				Trees += Is[(int32)K::Tree].Num() - 1;
+				Is[(int32)K::Tree].Reset();
+				(SlonkCities::GlassAt(P, T, T.Dir) < 1.0e8 ? Hit : Spared) += 1;
+				// Each of what is left is where one of theirs was.
+				TMap<int32, double> Before2;
+				for (int32 k = 0; k < (int32)K::Count; ++k) { if ((K)k == K::Footing) { continue; } for (const FTownBuilding& B : Was[k]) { ++Stood; Before2.Add(FMath::RoundToInt32(B.Seed * 65535.f), B.GetScale3D().Z - B.SinkM); } }
+				for (int32 k = 0; k < (int32)K::Count; ++k)
+				{
+					for (const FTownBuilding& B : Is[k])
+					{
+						const FVector Up = B.GetLocation().GetSafeNormal();
+						// (One that leans has its middle a little off its foot.)
+						OnGlass += SlonkCities::GlassAt(P, T, Up) < 0.79 ? 1 : 0;
+						if ((K)k == K::Footing) { continue; }
+						++Stands;
+						if (k >= (int32)K::Stump) { ++Ruins[k - (int32)K::Stump]; } else { ++Whole; }
+						const double* H = Before2.Find(FMath::RoundToInt32(B.Seed * 65535.f));
+						Elsewhere += H ? 0 : 1;
+						const double Hgt = B.GetScale3D().Z - B.SinkM;
+						Taller += H && Hgt > FMath::Max(*H + 0.01, 14.0) ? 1 : 0;
+						const FVector Axis = B.GetRotation().GetAxisZ();
+						Leans = FMath::Max(Leans, FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Axis, Up), -1.0, 1.0))));
+						// Its foot's four corners in the ground.
+						if (k >= (int32)K::Stump)
+						{
+							double Gap = -1.0e30;
+							for (int32 c = 0; c < 4; ++c)
+							{
+								const FVector Foot = B.TransformPosition(FVector(c & 1 ? 50.0 : -50.0, c & 2 ? 50.0 : -50.0, -50.0));
+								Gap = FMath::Max(Gap, Foot.Size() - P.RadiusCm - SlonkTerrain::Sample(P, Foot.GetSafeNormal(), 400.0).HeightCm);
+							}
+							bool bFooted = false;
+							for (const FTownBuilding& Fo : Is[(int32)K::Footing]) { if (FMath::Abs(Fo.Seed - B.Seed) < 1.0e-6f) { bFooted = true; break; } }
+							Over += Gap > 60.0 && !bFooted ? 1 : 0;
+						}
+					}
+				}
+			}
+		}
+		AddInfo(FString::Printf(TEXT("%s: %d of %d stand in %d towns: %d stumps, %d husks, %d frames, %d heaps, %d of their own shape; the worst leans %.1f degrees; %d over their ground"), *Name, Stands, Stood, Towns, Ruins[0], Ruins[1], Ruins[2], Ruins[3], Whole, Leans, Over));
+		TestTrue(Name + TEXT(": towns to look at"), Towns >= 3 && Stood > 300);
+		TestTrue(Name + TEXT(": some gone altogether, not all"), Stands < Stood && Stands * 3 > Stood);
+		TestEqual(Name + TEXT(": nothing stands on the glass"), OnGlass, 0);
+		TestEqual(Name + TEXT(": nothing stands where nothing stood"), Elsewhere, 0);
+		TestEqual(Name + TEXT(": nothing is taller than it was"), Taller, 0);
+		TestEqual(Name + TEXT(": nobody has planted a tree"), Trees, 0);
+		TestTrue(Name + TEXT(": every kind of ruin"), Ruins[0] > 0 && Ruins[1] > 0 && Ruins[3] > 0 && Whole > 0);
+		TestTrue(Name + TEXT(": none leans over more than seven degrees"), Leans <= 7.1);
+		TestTrue(Name + TEXT(": hardly one over its ground"), Over * 200 <= Stands);
+	}
+	TestTrue(TEXT("towns the fire fell on, and one it did not"), Hit >= 6 && Spared >= 1);
+
+	// And the ground is burned by the same numbers.
+	FString Streets;
+	FFileHelper::LoadFileToString(Streets, *FPaths::Combine(FPaths::ProjectDir(), TEXT("Shaders/Streets.ush")));
+	for (const TCHAR* Line : { TEXT("0.12 * Rr * SlonkBdU(SlonkBdMix(H, 0xE2u))"), TEXT("Rr * (0.2 + 0.14 * SlonkBdU(SlonkBdMix(H, 0xE3u)))"), TEXT("bCity || SlonkBdU(SlonkBdMix(H, 0xE4u)) < 0.5"), TEXT("6.2831853 * SlonkBdU(SlonkBdMix(H, 0xE1u))") })
+	{
+		TestTrue(FString::Printf(TEXT("the ground is burned where the builder burns it: %s"), Line), Streets.Contains(Line, ESearchCase::CaseSensitive));
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCitiesTreesTest, "Slonk.Cities.Trees", SLONK_TEST_FLAGS)
 bool FSlonkCitiesTreesTest::RunTest(const FString& Parameters)
 {

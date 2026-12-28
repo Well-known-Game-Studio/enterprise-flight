@@ -52,6 +52,11 @@ struct FCivilization
 	bool bInhabited = false;
 	/** The Federation's settlers, not a native people. */
 	bool bColonists = false;
+	/** A people who are gone, their cities burned to glass (SlonkCivs::Perish): nobody lives there (bInhabited is false), and what
+	 *  they built stands as it was left, laid out as the rest of this says they laid it out. */
+	bool bGlassed = false;
+	/** How many years ago that was, by the decay of what is in the glass. */
+	int32 GoneYears = 0;
 	ETechAge Age = ETechAge::Modern;
 	/** 0 built (masonry, concrete, glass, straight lines) .. 1 grown (living shells and pods, curves, no grid). */
 	float Organic = 0.f;
@@ -85,6 +90,8 @@ struct FCivilization
 	FString Species;
 
 	bool IsOrganic() const { return Organic > 0.5f; }
+	/** Whether what they built stands on their world: a living people's towns, or a gone one's ruins. */
+	bool HasTowns() const { return bInhabited || bGlassed; }
 	EWayStyle Ways() const { return IsOrganic() ? EWayStyle::Grown : Age == ETechAge::Stone ? EWayStyle::Paths : Age == ETechAge::Iron ? EWayStyle::Lanes : EWayStyle::Grid; }
 	/** "stone-age", "iron-age", "industrial", "modern", "starfaring". */
 	FString AgeName() const;
@@ -110,6 +117,12 @@ namespace SlonkCivs
 	 *  further out the more often they build as nobody of ours does, and the further from our size they may be: from half our
 	 *  height to three times it. The Federation's settlers stay as they are. A stream of its own, so nothing else rolled moves. */
 	SLONK_API void Alienate(FCivilization& Civ, float Strangeness, uint32 SeedHash);
+	/** Who lived on a world where nobody does now, if anyone did: a modern or a starfaring people whose cities were burned to
+	 *  glass. Only on a world their kind could have lived on, never at strangeness 0 (home, the charted neighbours), and seldom
+	 *  anywhere: at the furthest one empty world in eight. A stream of its own, so nothing else rolled moves. */
+	SLONK_API void Perish(FCivilization& Civ, EPlanetArchetype Kind, float Strangeness, uint32 SeedHash);
+	/** Makes a people a gone one, Years ago: their lights out, their cities ruins. */
+	SLONK_API void Glass(FCivilization& Civ, int32 Years);
 	/** A people's name for itself. */
 	SLONK_API FString SpeciesName(FRandomStream& R);
 	/** The words of the debug command for a massing or a figure ("stacked", "hex"); false when it is neither. */

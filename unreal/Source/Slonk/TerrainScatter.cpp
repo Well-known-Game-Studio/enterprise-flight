@@ -173,7 +173,7 @@ namespace SlonkScatter
 		void BuildAround(const FPlanetTerrainParams& P, const FCivilization& People, const FVector& CentreLocalCm, double ReachCm)
 		{
 			Params = P;
-			Civ = People.bInhabited ? People : SlonkCivs::Colonists();
+			Civ = People.HasTowns() ? People : SlonkCivs::Colonists();
 			SlonkCities::EnumerateTowns(P, Civ, CentreLocalCm, ReachCm + SlonkCities::CityRadiusCm(1.f) + 5000.0, Sites, 128);
 			// A cliff town runs its radius along the wall and its profile 300 m across it, either way.
 			for (const FTownSite& T : Sites) { Towns.Add({ T.LocalCm, FMath::Square((T.bCliff ? FMath::Sqrt(FMath::Square(T.RadiusCm) + FMath::Square(30000.0)) : T.RadiusCm) + 2500.0) }); }
@@ -800,7 +800,7 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 	FChunkKeepOut Own;
 	const FKeepOut NoTowns{};
 	const FKeepOut& KeepOut = S.bCities ? (Shared ? Shared : &Own)->Get(P, S.People, G) : NoTowns;
-	const FCivilization ClearCiv = S.People.bInhabited ? S.People : SlonkCivs::Colonists();
+	const FCivilization ClearCiv = S.People.HasTowns() ? S.People : SlonkCivs::Colonists();
 	// The hot springs' ground, where nothing grows (their own pools' looked for only by the near chunks, whose rocks would lie in them).
 	SlonkHot::FHotSites Hot;
 	SlonkHot::SitesAround(P, S.bCities ? &ClearCiv : nullptr, G.Origin.GetSafeNormal(), G.EdgeCm * 0.95 + 1.1e5, G.EdgeCm < 3.0e5, Hot);

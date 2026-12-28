@@ -215,7 +215,7 @@ void SlonkHot::SitesAround(const FPlanetTerrainParams& P, const FCivilization* P
 	Out.Vents.Reset();
 	BasinsAround(P, Dir, ReachCm, Out.Basins);
 	const uint32 Land = LandHash(P);
-	if (People && People->bInhabited)
+	if (People && People->HasTowns())
 	{
 		uint32 Who = HashCombineFast(Land, GetTypeHash((uint8)People->Age));
 		for (const float X : { People->Density, People->CliffAffinity, People->StreetGrid, People->WetMin }) { Who = HashCombineFast(Who, GetTypeHash(X)); }

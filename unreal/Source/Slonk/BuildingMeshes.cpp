@@ -371,6 +371,63 @@ namespace
 			}
 			Parts.Add(MoveTemp(Pt));
 		}
+		/**
+		 * Four walls broken off, each to the heights in Tops (four to a side, from the front left corner on round by the right;
+		 * shares of the shape's height), Thick, with a floor at Floor. Each side is one wall from the foot to the top there was, so
+		 * its storeys run on level behind the break. The bare bulk takes every other height.
+		 */
+		void BrokenWalls(TConstArrayView<double> Tops, double Thick, double Floor)
+		{
+			const int32 N = Tops.Num(), PerSide = N / 4, Step = Lod == 2 ? 2 : 1;
+			const FVector2d Corner[5] = { FVector2d(-0.5, -0.5), FVector2d(0.5, -0.5), FVector2d(0.5, 0.5), FVector2d(-0.5, 0.5), FVector2d(-0.5, -0.5) };
+			for (int32 s = 0; s < 4; ++s)
+			{
+				const FVector2d A = Corner[s], B = Corner[s + 1], Out(s == 1 ? 1.0 : s == 3 ? -1.0 : 0.0, s == 0 ? -1.0 : s == 2 ? 1.0 : 0.0);
+				const double In = (0.5 - Thick) / 0.5;
+				double Least = 1.0;
+				for (int32 k = 0; k < PerSide; k += Step)
+				{
+					const FVector2d O0 = A + (B - A) * ((double)k / PerSide), O1 = A + (B - A) * ((double)(k + Step) / PerSide);
+					const FVector2d I0 = O0 * In, I1 = O1 * In;
+					const double H0 = Tops[s * PerSide + k] - 0.5, H1 = Tops[(s * PerSide + k + Step) % N] - 0.5;
+					Least = FMath::Min3(Least, H0 + 0.5, H1 + 0.5);
+					const FVector3d Wall[4] = { FVector3d(O0.X, O0.Y, -0.5), FVector3d(O1.X, O1.Y, -0.5), FVector3d(O1.X, O1.Y, H1), FVector3d(O0.X, O0.Y, H0) };
+					Face(Wall, FVector3d(Out.X, Out.Y, 0.0), ESurf::Wall, -0.5, 0.5, 0.5, 0.0);
+					const FVector3d Back[4] = { FVector3d(I0.X, I0.Y, -0.5), FVector3d(I1.X, I1.Y, -0.5), FVector3d(I1.X, I1.Y, H1), FVector3d(I0.X, I0.Y, H0) };
+					Face(Back, FVector3d(-Out.X, -Out.Y, 0.0), ESurf::Blank);
+					Quad(FVector3d(O0.X, O0.Y, H0), FVector3d(O1.X, O1.Y, H1), FVector3d(I1.X, I1.Y, H1), FVector3d(I0.X, I0.Y, H0), FVector3d(0, 0, 1), ESurf::Blank);
+				}
+				// (Solid as high as all of the side stands.)
+				const FVector2d Lo(FMath::Min3(A.X, B.X, A.X * In), FMath::Min3(A.Y, B.Y, A.Y * In)), Hi(FMath::Max3(A.X, B.X, A.X * In), FMath::Max3(A.Y, B.Y, A.Y * In));
+				Solid(FVector3d(Lo.X, Lo.Y, -0.5), FVector3d(Hi.X, Hi.Y, Least - 0.5));
+			}
+			const double In = 0.5 - Thick;
+			Top(FVector2d(-In, -In), FVector2d(In, In), Floor - 0.5, ESurf::Blank);
+			Solid(FVector3d(-In, -In, -0.5), FVector3d(In, In, Floor - 0.5));
+			if (Lod == 0) { Quad(FVector3d(-0.5, -0.5, -0.5), FVector3d(-0.5, 0.5, -0.5), FVector3d(0.5, 0.5, -0.5), FVector3d(0.5, -0.5, -0.5), FVector3d(0, 0, -1), ESurf::Blank); }
+		}
+		/** A floor open to the air: a slab with its underside, which is seen from the street. */
+		void Slab(const FVector2d& Min, const FVector2d& Max, double Z, double Thick)
+		{
+			const FVector3d Lo(Min.X, Min.Y, Z - Thick), Hi(Max.X, Max.Y, Z);
+			Box(Lo, Hi, ESurf::Blank, ESurf::Blank);
+			Under(Lo, Hi);
+		}
+		/** A block of what fell, lying as it fell: Half its half-lengths, turned by Yaw and tipped by Pitch. */
+		void Chunk(const FVector3d& Mid, const FVector3d& Half, double Yaw, double Pitch)
+		{
+			const double Cy = FMath::Cos(Yaw), Sy = FMath::Sin(Yaw), Cp = FMath::Cos(Pitch), Sp = FMath::Sin(Pitch);
+			const FVector3d X(Cy * Cp, Sy * Cp, Sp), Y(-Sy, Cy, 0.0), Z(-Cy * Sp, -Sy * Sp, Cp);
+			FPart& Pt = Parts.AddDefaulted_GetRef();
+			auto At = [&](double A, double B, double C) { return Mid + X * (A * Half.X) + Y * (B * Half.Y) + Z * (C * Half.Z); };
+			for (int32 i = 0; i < 8; ++i) { Pt.Points.Add(At(i & 1 ? 1.0 : -1.0, i & 2 ? 1.0 : -1.0, i & 4 ? 1.0 : -1.0)); }
+			for (const double E : { -1.0, 1.0 })
+			{
+				Quad(At(E, -1, -1), At(E, 1, -1), At(E, 1, 1), At(E, -1, 1), X * E, ESurf::Blank);
+				Quad(At(-1, E, -1), At(1, E, -1), At(1, E, 1), At(-1, E, 1), Y * E, ESurf::Blank);
+				Quad(At(-1, -1, E), At(1, -1, E), At(1, 1, E), At(-1, 1, E), Z * E, ESurf::Blank);
+			}
+		}
 		/** A round part of the collision, between a ring at Z0 and one at Z1. */
 		void Drum(double R0, double Z0, double R1, double Z1, int32 Num = 12)
 		{
@@ -738,6 +795,65 @@ namespace
 			S.Plant(0.04, 0.02, 0.2, 0.18, 0.42, 0.465);
 			S.Mast(-0.1, -0.1, 0.008, 0.42, 0.5);
 			break;
+		case EBuildingKind::Stump:
+		{
+			const double Tops[16] = { 0.62, 0.4, 0.66, 0.34, 0.92, 0.7, 0.44, 0.3, 0.26, 0.46, 0.36, 0.6, 1.0, 0.78, 0.5, 0.72 };
+			S.BrokenWalls(Tops, 0.045, 0.14);
+			if (Lod < 2) { S.Chunk(V3(0.2, -0.16, -0.3), V3(0.17, 0.1, 0.03), 0.7, 0.35); S.Chunk(V3(-0.2, 0.2, -0.31), V3(0.14, 0.12, 0.03), 2.2, 0.3); }
+			break;
+		}
+		case EBuildingKind::Husk:
+		{
+			// The corner at its front right is gone nearly to the ground.
+			const double Tops[16] = { 0.94, 0.84, 0.56, 0.32, 0.13, 0.32, 0.52, 0.76, 0.97, 0.92, 1.0, 0.95, 0.99, 0.88, 0.97, 0.9 };
+			S.BrokenWalls(Tops, 0.03, 0.03);
+			// Each floor broken off further back than the one below it.
+			const double Front[5] = { -0.42, -0.3, -0.12, 0.08, 0.24 }, Right[5] = { 0.44, 0.4, 0.46, 0.38, 0.3 };
+			for (int32 k = 0; k < 5; ++k) { S.Slab(V2(-0.465, Front[k]), V2(Right[k], 0.465), -0.5 + 0.155 * (k + 1), 0.018); }
+			break;
+		}
+		case EBuildingKind::Frame:
+		{
+			// Three columns by three, a floor to each of seven levels, the upper ones with less and less of it left, and the lifts' shaft.
+			const double Col[9] = { 0.98, 0.9, 0.55, 1.0, 0.86, 0.7, 0.9, 0.78, 0.42 };
+			for (int32 i = 0; i < 9; ++i)
+			{
+				const double X = -0.46 + 0.46 * (i % 3), Y = 0.46 - 0.46 * (i / 3), W = 0.03;
+				if (Lod == 2 && i % 2 == 1) { continue; }
+				S.Box(V3(X - W, Y - W, -0.5), V3(X + W, Y + W, Col[i] - 0.5), ESurf::Blank, ESurf::Blank, SidesRound | SideTop | SideBottom, i % 2 == 0);
+			}
+			const double Right[7] = { 0.5, 0.5, 0.49, 0.5, 0.3, 0.1, -0.06 }, Front[7] = { -0.5, -0.49, -0.5, -0.38, -0.5, -0.2, 0.08 };
+			for (int32 k = 0; k < 7; ++k) { S.Slab(V2(-0.5, Front[k]), V2(Right[k], 0.5), -0.5 + 0.125 * (k + 1), 0.016); }
+			S.Box(V3(-0.22, 0.02, -0.5), V3(0.02, 0.26, 0.47), ESurf::Gable, ESurf::Blank);
+			break;
+		}
+		case EBuildingKind::Rubble:
+		{
+			// A heap on a grid of its own, its heights from a hash of where they are, and slabs sticking out of it.
+			constexpr int32 Num = 8;
+			const int32 Step = Lod == 2 ? 2 : 1;
+			auto At = [](int32 i, int32 j)
+			{
+				const double X = -0.5 + (double)i / Num, Y = -0.5 + (double)j / Num;
+				const uint32 H = ((uint32)i * 73856093u ^ (uint32)j * 19349663u ^ 0x9e37u) * 0x5bd1e995u;
+				const double Rim = FMath::Max(1.0 - 4.0 * (X * X + Y * Y), 0.0);
+				return V3(X, Y, -0.5 + FMath::Min(Rim * (0.35 + 0.55 * ((H >> 13) & 0xffu) / 255.0), 0.85));
+			};
+			for (int32 i = 0; i < Num; i += Step) for (int32 j = 0; j < Num; j += Step)
+			{
+				const V3 A = At(i, j), B = At(i + Step, j), C = At(i + Step, j + Step), D = At(i, j + Step);
+				S.Flat(A, B, C, V3(0, 0, 1), ESurf::Blank); S.Flat(A, C, D, V3(0, 0, 1), ESurf::Blank);
+			}
+			if (Lod == 0) { S.Quad(V3(-0.5, -0.5, -0.5), V3(-0.5, 0.5, -0.5), V3(0.5, 0.5, -0.5), V3(0.5, -0.5, -0.5), V3(0, 0, -1), ESurf::Blank); }
+			// (Solid as a low cone of it.)
+			S.Drum(0.46, -0.5, 0.18, -0.02);
+			if (Lod < 2)
+			{
+				S.Chunk(V3(0.14, 0.08, 0.2), V3(0.28, 0.13, 0.025), 0.5, 1.1); S.Chunk(V3(-0.2, -0.08, -0.12), V3(0.18, 0.11, 0.025), 2.6, 0.6);
+				S.Chunk(V3(0.02, -0.28, -0.22), V3(0.15, 0.1, 0.03), 4.4, 0.4);
+			}
+			break;
+		}
 		default:
 			S.Box(V3(-0.5, -0.5, -0.5), V3(0.5, 0.5, 0.5));
 			break;
@@ -779,7 +895,8 @@ const TCHAR* SlonkBuildings::KindName(EBuildingKind Kind)
 	static const TCHAR* Names[(int32)EBuildingKind::Count] = { TEXT("Block"), TEXT("Tower"), TEXT("House"), TEXT("Hut"), TEXT("Pueblo"), TEXT("RoundTower"),
 		TEXT("Works"), TEXT("Spire"), TEXT("Dome"), TEXT("Pod"), TEXT("BulbTower"), TEXT("Fire"), TEXT("Footing"),
 		TEXT("Pad"), TEXT("Slab"), TEXT("Podium"), TEXT("Stepped"), TEXT("Court"), TEXT("LBlock"), TEXT("Terrace"), TEXT("Gable"), TEXT("Hip"), TEXT("Round"), TEXT("Twist"), TEXT("Garden"), TEXT("Needle"), TEXT("Tree"),
-		TEXT("Stack"), TEXT("Discs"), TEXT("Flare"), TEXT("Perch"), TEXT("Gantry"), TEXT("Stalk"), TEXT("Mound"), TEXT("Well"), TEXT("Lantern"), TEXT("HexBlock"), TEXT("HexTower") };
+		TEXT("Stack"), TEXT("Discs"), TEXT("Flare"), TEXT("Perch"), TEXT("Gantry"), TEXT("Stalk"), TEXT("Mound"), TEXT("Well"), TEXT("Lantern"), TEXT("HexBlock"), TEXT("HexTower"),
+		TEXT("Stump"), TEXT("Husk"), TEXT("Frame"), TEXT("Rubble") };
 	return (int32)Kind < (int32)EBuildingKind::Count ? Names[(int32)Kind] : TEXT("?");
 }
 

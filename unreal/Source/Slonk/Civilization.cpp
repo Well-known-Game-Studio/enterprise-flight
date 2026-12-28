@@ -33,7 +33,7 @@ FString FCivilization::AgeName() const
 
 FString FCivilization::BuildsHow() const
 {
-	if (!bInhabited || bColonists || StreetGrid <= 0.f || (Massing == EMassing::Plain && Figure == ETownFigure::Square)) { return FString(); }
+	if (!HasTowns() || bColonists || StreetGrid <= 0.f || (Massing == EMassing::Plain && Figure == ETownFigure::Square)) { return FString(); }
 	FString How;
 	switch (Massing)
 	{
@@ -48,6 +48,14 @@ FString FCivilization::BuildsHow() const
 
 FString FCivilization::Describe() const
 {
+	if (bGlassed && !bInhabited)
+	{
+		FString Gone = FString::Printf(TEXT("Nobody now. The ruins of a %s people, their cities burned to glass some %d years ago"), *AgeName(), GoneYears);
+		const FString Built = BuildsHow();
+		if (!Built.IsEmpty()) { Gone += TEXT("; they had built ") + Built; }
+		if (BodyScale >= 1.25f || BodyScale <= 0.8f) { Gone += FString::Printf(TEXT("; the doors still standing were made for a people %.1f times our height"), BodyScale); }
+		return Gone;
+	}
 	if (!bInhabited) { return TEXT("No inhabitants"); }
 	if (bColonists) { return TEXT("Federation colonists: modern towns on a street grid"); }
 	FString Who;
@@ -144,7 +152,7 @@ FString SlonkCivs::SpeciesName(FRandomStream& R)
 
 void SlonkCivs::Alienate(FCivilization& Civ, float Strangeness, uint32 SeedHash)
 {
-	if (!Civ.bInhabited || Civ.bColonists || Strangeness <= 0.f) { return; }
+	if (!Civ.HasTowns() || Civ.bColonists || Strangeness <= 0.f) { return; }
 	const float S = FMath::Min(Strangeness, 1.f);
 	FRandomStream R((int32)(SeedHash * 61u + 23u));
 	// Drawn in a fixed order, all of them, so each comes out the same whatever the others do.
@@ -162,6 +170,40 @@ void SlonkCivs::Alienate(FCivilization& Civ, float Strangeness, uint32 SeedHash)
 	const float Reach = S * FMath::Pow(UFar, 0.7f);
 	const float Size = UBody < 0.5f ? FMath::Pow(0.5f, Reach) : FMath::Pow(3.f, Reach);
 	if (Size < 0.9f || Size > 1.12f) { Civ.BodyScale = Size; }
+}
+
+void SlonkCivs::Glass(FCivilization& Civ, int32 Years)
+{
+	Civ.bInhabited = false;
+	Civ.bColonists = false;
+	Civ.bGlassed = true;
+	Civ.GoneYears = FMath::Max(Years, 1);
+	Civ.GroundLights = 0.f;
+	Civ.WindowLit = 0.f;
+	Civ.WindowGlow = 0.f;
+	// (Nobody is left to say what they were called.)
+	Civ.Species.Empty();
+}
+
+void SlonkCivs::Perish(FCivilization& Civ, EPlanetArchetype Kind, float Strangeness, uint32 SeedHash)
+{
+	if (Civ.HasTowns() || Strangeness <= 0.f) { return; }
+	float Most = 0.f;
+	switch (Kind)
+	{
+	case EPlanetArchetype::Terrestrial: case EPlanetArchetype::Desert: case EPlanetArchetype::Ocean: Most = 0.125f; break;
+	case EPlanetArchetype::Ice: Most = 0.05f; break;
+	default: return;
+	}
+	FRandomStream R((int32)(SeedHash * 83u + 29u));
+	// Drawn in a fixed order so each comes out the same whatever the others do.
+	const float UGone = R.FRand(), UAge = R.FRand(), UYears = R.FRand();
+	if (UGone >= Most * FMath::SmoothStep(0.1f, 0.6f, FMath::Min(Strangeness, 1.f))) { return; }
+	// Far enough along to burn a world, or to be worth it to somebody else. (None into the cliffs: the fire was meant for cities.)
+	Civ = Make(UAge < 0.6f ? ETechAge::Modern : ETechAge::Starfaring, 0.f, 0.f, Kind == EPlanetArchetype::Desert, SeedHash);
+	// From a few lifetimes to ten thousand years, as often in one tenfold as in the next; to two figures, as a dating gives it.
+	const double Years = 200.0 * FMath::Pow(50.0, (double)UYears), Unit = Years < 1000.0 ? 10.0 : 100.0;
+	Glass(Civ, FMath::RoundToInt32(Years / Unit) * (int32)Unit);
 }
 
 bool SlonkCivs::ParseStyle(const FString& Word, FCivilization& InOut)

@@ -1163,6 +1163,7 @@ float lowland = 1.0 - saturate(hN * ReliefCm / 250000.0);
 // SlonkCities gates its towns.
 // No one builds on a strange world's own geology (SlonkCities founds no town and takes no lot there).
 float city = settled * (1.0 - water) * saturate((wet - SettleWet + 0.05) * 4.0) * (1.0 - saturate(slope * 12.0)) * lowland * saturate(fb0 * 4.0 + 0.6) * (1.0 - geoBuilt);
+float3 wildGround = base;
 // Built-up ground by day: paving and roofs grey the land where the lights are at night, where the people pave
 // (StreetGrid: an industrial or later people that builds on a grid; not a village's, nor a grown town's).
 base = lerp(base, float3(0.30, 0.29, 0.28), saturate(city * 1.5) * 0.7 * StreetGrid);
@@ -1235,7 +1236,7 @@ if (water < 0.5 && lit > 0.0)
         {
             float pitch = 3600.0 + 1400.0 * SlonkU(SlonkMix(H, 17u));
             float2 wid = float2(abs(dot(dpx, gX)) + abs(dot(dpy, gX)), abs(dot(dpx, gY)) + abs(dot(dpy, gY)));
-            FSlonkStreets St = SlonkTownStreets(TownFigure, float2(lx, ly) / TownScale, pitch, Rr / TownScale, H, inCity, strong, TownLawns, StreetAge, wid / TownScale, night, NightLightColor, Time, base, lerp(LandColor, LandColor2, 0.1), saturate((wet - 0.2) * 3.0) * (1.0 - ice));
+            FSlonkStreets St = SlonkTownStreets(TownFigure, float2(lx, ly) / TownScale, pitch, Rr / TownScale, H, inCity, strong, TownLawns, StreetAge, wid / TownScale, Glassed > 0.5 ? 0.0 : night, NightLightColor, Glassed > 0.5 ? 0.0 : Time, base, lerp(LandColor, LandColor2, 0.1), saturate((wet - 0.2) * 3.0) * (1.0 - ice));
             base = lerp(base, St.Col, cover);
             Rough = lerp(Rough, St.Rough, cover);
             Nrm = normalize(lerp(Nrm, Nn, 0.9 * St.Hard * cover));
@@ -1243,6 +1244,20 @@ if (water < 0.5 && lit > 0.0)
             // (Lit lamp by lamp as far as a lamp can be told; from further off as the town's glow below, which it gives way to.)
             streetNear = cover * (1.0 - smoothstep(600.0, 3000.0, max(wid.x, wid.y)));
             streetGlow = St.Emis * streetNear;
+        }
+        // A gone people's (Civilization.h's bGlassed): their streets under the dust, their traffic where it stopped, and the glass
+        // the fire left at the heart of it, over parks and all.
+        if (Glassed > 0.5)
+        {
+            float burned = (1.0 - smoothstep(0.97, 1.0, length(rel) / Rr)) * (1.0 - geoBuilt) * lerp(landOk * kept, built.x, byMap);
+            if (burned > 0.0)
+            {
+                float3 burnCol = base; float burnRough = Rough;
+                float glassy = SlonkBurnedGround(float2(lx, ly), SlonkBlast(H, inCity, Rr), H, pixCm, wildGround, burnCol, burnRough);
+                base = lerp(base, burnCol, burned); Rough = lerp(Rough, burnRough, burned);
+                Nrm = normalize(lerp(Nrm, Nn, 0.95 * glassy * burned));
+                geoGloss = max(geoGloss, glassy * burned);
+            }
         }
     }
     else if (WayStyle > 0.5 && inSite && kept > 0.0 && SlonkU(SlonkMix(H, 0xC1u)) >= CliffAffinity)
@@ -1339,7 +1354,7 @@ WPO_INPUTS = ["Fn", "LP", "UV7", "OX", "OY", "OZ", "ORX", "ORY", "ORZ", "Cam", "
 INPUTS = ["Fn", "N", "LP", "UV0", "UV1", "UV2", "UV3", "UV4", "UV5", "UV6", "UV7", "Col", "ColA", "OX", "OY", "OZ", "Cell", "ORX", "ORY", "ORZ", "Cam", "WP", "PlanetRadiusCm", "WaterNR", "LiquidMap", "LiquidN", "TownMap", "TownsNear", "StreetAge", "TownScale", "TownFigure", "TownLawns", "Time", "SwellCm"] + TEX_INPUTS + [
           "OceanColor", "ShallowColor", "FreshColor", "StainColor", "CrustColor", "LandColor", "LandColor2", "MountainColor", "IceColor", "NightLightColor",
           "OceanRoughness", "LandRoughness", "NightLightIntensity", "LavaEmissive", "SunDirection",
-          "NoisePeriodCm", "LampsLit", "ReliefCm", "OceanDepthCm", "TX", "TY", "TZ", "StreetGrid", "SettleWet", "SettleDensity", "WayStyle", "CliffAffinity", "CanopyShade", "CoverGain", "TreeLife", "Clearings", "Beds", "DarkWash", "SeaIce",
+          "NoisePeriodCm", "Glassed", "LampsLit", "ReliefCm", "OceanDepthCm", "TX", "TY", "TZ", "StreetGrid", "SettleWet", "SettleDensity", "WayStyle", "CliffAffinity", "CanopyShade", "CoverGain", "TreeLife", "Clearings", "Beds", "DarkWash", "SeaIce",
           "PlanktonGlow", "PlanktonColor", "ShoalDensity", "ShipGroundPos", "ShipStir", "GeoKind", "GeoColor", "GeoColor2", "Wetness", "WetReach", "RainRate", "CamVecWS", "VNWS"]
 
 
@@ -1378,7 +1393,7 @@ def build():
         "GeoColor": (0.5, 0.5, 0.5), "GeoColor2": (0.2, 0.2, 0.2),
     }
     # (LampsLit: the share of its streets' lamps that burn; NightLightIntensity has that in it already.)
-    scal = {"LampsLit": 1.0, "Beds": 1.0, "DarkWash": 0.0, "OceanRoughness": 0.22, "LandRoughness": 0.9, "NightLightIntensity": 0.0, "LavaEmissive": 0.0, "NoisePeriodCm": 1048576.0, "ReliefCm": 3.8e6, "OceanDepthCm": 5.0e5, "PlanetRadiusCm": 6.371e8, "SwellCm": 120.0, "StreetGrid": 1.0, "SettleWet": 0.3, "SettleDensity": 1.0, "WayStyle": 0.0, "CliffAffinity": 0.0, "CanopyShade": 0.4, "CoverGain": 2.0, "TreeLife": 1.0, "Clearings": 1.0, "SeaIce": 0.0,
+    scal = {"LampsLit": 1.0, "Glassed": 0.0, "Beds": 1.0, "DarkWash": 0.0, "OceanRoughness": 0.22, "LandRoughness": 0.9, "NightLightIntensity": 0.0, "LavaEmissive": 0.0, "NoisePeriodCm": 1048576.0, "ReliefCm": 3.8e6, "OceanDepthCm": 5.0e5, "PlanetRadiusCm": 6.371e8, "SwellCm": 120.0, "StreetGrid": 1.0, "SettleWet": 0.3, "SettleDensity": 1.0, "WayStyle": 0.0, "CliffAffinity": 0.0, "CanopyShade": 0.4, "CoverGain": 2.0, "TreeLife": 1.0, "Clearings": 1.0, "SeaIce": 0.0,
             # 0: no map of what its rivers and lakes carry (LiquidMap): all of them FreshColor.
             "LiquidN": 0.0,
             # 0: no map of the towns that are built (TownMap); else how far from the view it can be gone by, cm. And who paves: ETechAge.
