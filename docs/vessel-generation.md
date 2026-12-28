@@ -112,6 +112,14 @@ Local traffic has no crew record. Its reservation key combines station name, see
 
 Run Slonk.Fleet.RegistryPersistence for the in-memory Unreal save round trip and 240-name allocation check. Slonk.Vessel.RefitGeometry includes seeds 12, 13 and 14 for the three layouts within every family.
 
+## R55 Engineering hulls and engine mounts
+
+The refit and Excelsior share a longitudinal profile builder. Each station gives the radius and axial distance from the stern as fractions of ship length. The shell, service rings, keel plating and window rows use those same stations. The refit has a round section and a shorter fantail. Excelsior stretches the beam by 1.19 and retains its flared stern. Each bow profile ends behind a separate recessed dish. Keep the hull cap behind the glowing bowl when changing the forward lip.
+
+The pylon outline uses the plane spanned by the ship axis and the root-to-pod direction. The two end chords, root fairing and tip saddle set the sweep independently. The light origin follows the centre of the root chord. Miranda uses short drop supports, twin hangars and ventral reinforcement in place of a separate engineering hull. All three families have tapered nacelle collars and divided impulse outlets.
+
+RefitGeometry checks the first mesh intersected at both nacelle tails, both impulse assemblies and the main deflector where present. For visual inspection, use the R53 gallery setup. From below the saucer, cross the bow to see the depth of the dish. Follow with a stern pass from above the nacelle axis to below it. Compare the generated 305 m refit with the player model at the same focal length and distance. The player mesh and its materials are unchanged.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.

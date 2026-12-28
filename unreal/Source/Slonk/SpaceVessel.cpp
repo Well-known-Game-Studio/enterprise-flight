@@ -637,8 +637,46 @@ namespace
 			PF::AppendSweepPolygon(C.HM,Opts(),FTransform(Start),Section,Path);
 			CurrentMaterialID()=1;
 			Box(C.HM,P(.508,-.936,0),FVector(.61*Len,.17*W,1.04*H));
-			Box(C.HM,P(.91,0,0),FVector(.022*Len,1.96*W,1.67*H));
-			Box(C.HM,P(.997,0,0),FVector(.012*Len,1.32*W,1.1*H));
+			// Short faceted collars follow the casing, including its taper.
+			auto Collar=[&](double X,double Width,double Rear,double Front,int Slot)
+			{
+				CurrentMaterialID()=Slot;
+				const TArray<FTransform> Ends={
+					FTransform(FQuat::Identity,FVector((X-Width*.5)*Len,0,0),FVector(1,Rear,Rear)),
+					FTransform(FQuat::Identity,FVector((X+Width*.5)*Len,0,0),FVector(1,Front,Front))};
+				PF::AppendSweepPolygon(C.HM,Opts(),FTransform(Start),Section,Ends);
+			};
+			Collar(.904,.021,1.014,.996,1);
+			Collar(.921,.011,1.008,.987,2);
+			Collar(.969,.048,.953,.786,2);
+			Collar(.997,.011,.765,.691,1);
+			Collar(.006,.017,.727,.786,1);
+			Collar(.028,.025,.816,.878,2);
+			Collar(.205,.009,1.014,1.02,2);
+			Collar(.813,.006,1.015,1.014,2);
+			for (int S : {-1,1})
+			{
+				CurrentMaterialID()=2;
+				Box(C.HM,P(1.002,0,.48*S),FVector(.006*Len,.91*W,.096*H));
+				Box(C.HM,P(.008,0,.45*S),FVector(.023*Len,.91*W,.089*H));
+				CurrentMaterialID()=1;
+				Box(C.HM,P(.48,S*.726,.928),FVector(.41*Len,.064*W,.062*H));
+				CurrentMaterialID()=0;
+				Box(C.GM,P(-.003,0,.215*S),FVector(.003*Len,.86*W,.131*H));
+				if (Refit)
+				{
+					Box(C.GM,P(1.003,0,.233*S),FVector(.003*Len,.96*W,.089*H));
+				}
+				else
+				{
+					Box(C.GM,P(1.003,.219*S,0),FVector(.003*Len,.205*W,.684*H));
+				}
+			}
+			CurrentMaterialID()=2;
+			for (int J=0; J<4+C.Outfit(); ++J)
+			{
+				Box(C.HM,P(.089+.016*J,0,.961),FVector(.007*Len,.69*W,.105*H));
+			}
 			CurrentMaterialID()=2;
 			Box(C.HM,P(.51,0,.975),FVector(.65*Len,.67*W,.18*H));
 			Box(C.HM,P(.57,.992,0),FVector(.45*Len,.046*W,.18*H));
@@ -653,25 +691,136 @@ namespace
 			{
 				Box(C.GM,P(.24+J*.053,-1.032,0),FVector(.045*Len,.04*W,(Refit?.34:.48)*H));
 			}
-			for (int S : {-1,1})
-			{
-				Box(C.GM,P(.0,0,.23*S),FVector(.006*Len,.9*W,.16*H));
-				Box(C.GM,P(1.004,0,.26*S),FVector(.003*Len,.88*W,.1*H));
-			}
 			Box(C.HM,P(.53,0,1.06),FVector((Refit?.54:.42)*Len,.34*W,.12*H));
 		}
 		C.Lay.NacLen=Len; C.Lay.NacH=H; C.Lay.NacW=W;
 	}
 
-	/** A thin swept plate from Root (on the hull) to Tip (on the nacelle); the chords give the fore/aft extents at
-	 *  each end, so the pylon can sweep back and up like the refit's. Both ends are buried a little in their hulls. */
+	// Build in the span plane. Restrict the buried ends on short drop
+	// pylons so they cannot project beyond the opposite side of the pod.
 	void Pylon(FShipCtx& C, int32 Idx, const FVector& Root, const FVector& Tip, float RootAft, float RootFwd, float TipAft, float TipFwd, float Thick)
 	{
-		const FVector D(0.f, Tip.Y - Root.Y, Tip.Z - Root.Z);
-		const float Len = D.Size();
-		const float Bury = Thick * 1.5f;
-		Extrude(C.HM, FVector(0.f, Root.Y, Root.Z), FVector::ForwardVector, D / FMath::Max(Len, 1.f), { {RootAft, -Bury}, {RootFwd, -Bury}, {TipFwd, Len + Bury}, {TipAft, Len + Bury} }, Thick);
-		C.Lay.PylonRoot[Idx] = Root;
+		const FVector D(0.,Tip.Y-Root.Y,Tip.Z-Root.Z);
+		const double Len=D.Size();
+		const FVector V=D.GetSafeNormal(),U=FVector::ForwardVector;
+		const FVector N=FVector::CrossProduct(U,V);
+		const double Bury=FMath::Min(.9*Thick,.19*Len);
+		const double Heel=RootFwd-RootAft,Toe=TipFwd-TipAft;
+		TGuardValue<int32> Paint(CurrentMaterialID(),0);
+		Extrude(C.HM,Root,U,V,{{RootAft,-Bury},{RootFwd,-Bury},{RootFwd,.085*Len},
+			{TipFwd,.89*Len},{TipFwd,Len+Bury},{TipAft,Len+Bury},{TipAft,.875*Len},{RootAft,.16*Len}},Thick);
+		CurrentMaterialID()=2;
+		Extrude(C.HM,Root,U,V,{{RootAft-Heel*.055,-Bury*.85},{RootFwd+Heel*.035,-Bury*.85},
+			{RootFwd,.109*Len},{RootAft+.055*Heel,.195*Len},{RootAft-.04*Heel,.11*Len}},1.46*Thick);
+		Extrude(C.HM,Root,U,V,{{TipAft,.842*Len},{TipFwd,.884*Len},{TipFwd+.09*Toe,Len+Bury*.85},
+			{TipAft-.14*Toe,Len+Bury*.85}},1.31*Thick);
+		for (int Face : {-1,1})
+		{
+			const FVector Base=Root+N*(Face*.505*Thick);
+			for (int Rail=0; Rail<2; ++Rail)
+			{
+				CurrentMaterialID()=Rail?2:1;
+				const double A=Rail?.68:.24,B=A+(Rail?.14:.046);
+				Extrude(C.HM,Base,U,V,{{RootAft+Heel*A,.182*Len},{RootAft+Heel*B,.182*Len},
+					{TipAft+Toe*B,.845*Len},{TipAft+Toe*A,.845*Len}},Thick*.054);
+			}
+		}
+		C.Lay.PylonRoot[Idx]=Root+U*((RootAft+RootFwd)*.5);
+	}
+
+	// The forward lip is the reference plane. Positive X faces the bow.
+	// The three optical surfaces sit inside the housing, clear of the hull cap.
+	void Deflector(FShipCtx& C,const FVector& Lip,double R,double Beam)
+	{
+		TGuardValue<int32> Paint(CurrentMaterialID(),1);
+		auto Layer=[&](UDynamicMesh* Mesh,int Slot,std::initializer_list<FVector2D> Section)
+		{
+			CurrentMaterialID()=Slot;
+			RevolveX(Mesh,Lip,Scaled(Section,R,R),48,1,Beam);
+		};
+		Layer(C.HM,1,{{.90,-.49},{1.33,-.32},{1.24,.026},{1.03,.065},{.93,-.06}});
+		Layer(C.HM,2,{{1.12,.035},{1.27,-.013},{1.29,.041},{1.14,.102},{1.09,.084}});
+		Layer(C.GM,0,{{0,-.39},{.99,-.38},{.99,-.075},{.78,-.152},{.49,-.223},{0,-.26}});
+		Layer(C.HM,2,{{.735,-.20},{.799,-.19},{.799,-.128},{.735,-.143}});
+		Layer(C.HM,1,{{0,-.32},{.35,-.26},{.29,-.085},{.17,-.063},{0,-.09}});
+		Layer(C.GM,0,{{0,-.11},{.15,-.087},{.121,-.034},{0,-.021}});
+		CurrentMaterialID()=1;
+		for (int I=0; I<12; ++I)
+		{
+			const double A=I*UE_DOUBLE_PI/6.;
+			const FVector Radial(0,Beam*FMath::Cos(A),FMath::Sin(A));
+			CylinderBetween(C.HM,Lip+(Radial*.94-FVector(.075,0,0))*R,
+				Lip+(Radial*1.12+FVector(.087,0,0))*R,.024*R,6);
+		}
+	}
+
+	// Service rings follow the same stations as the longitudinal profile.
+	// Window groups alternate with solid pressure bulkheads along each flank.
+	void EngineeringHull(FShipCtx& C,float Beam,const TArray<FVector2D>& Stations,
+		std::initializer_list<FVector2D> Bow)
+	{
+		const FVector O=C.Lay.HullStart;
+		const double L=C.L;
+		TArray<FVector2D> Profile;
+		Profile.Add(FVector2D::ZeroVector);
+		for (const FVector2D& P : Stations) { Profile.Add(P*L); }
+		for (const FVector2D& P : Bow) { Profile.Add(P*L); }
+		RevolveX(C.HM,O,MoveTemp(Profile),36,1,Beam);
+		Deflector(C,O+FVector(C.Lay.HullLen,0,0),.026*L,Beam);
+		TGuardValue<int32> Paint(CurrentMaterialID(),2);
+		for (int I=1; I<Stations.Num(); ++I)
+		{
+			const auto A=Stations[I-1],B=Stations[I];
+			const double R=B.X,X=B.Y;
+			CurrentMaterialID()=2;
+			RevolveX(C.HM,O,Scaled({{R-.002,X-.002},{R+.0009,X-.0016},
+				{R+.0011,X+.0016},{R-.002,X+.002}},L,L),36,1,Beam);
+			// Narrow ventral strake and inspection plates follow the taper.
+			const FVector2D Mid=(A+B)*.5;
+			const FRotator Pitch=FVector(B.Y-A.Y,0,A.X-B.X).Rotation();
+			Box(C.HM,O+FVector(Mid.Y,0,-Mid.X)*L,FVector((B-A).Size()*.88,.011,.0021)*L,Pitch);
+			for (int Side : {-1,1})
+			{
+				const double Y=Mid.X*Beam*.37*Side;
+				Box(C.HM,O+FVector(Mid.Y,Y,-.928*Mid.X)*L,FVector((B-A).Size()*.56,.007,.002)*L,
+					FRotator(Pitch.Pitch,0,-Side*20.));
+			}
+			const int Count=FMath::FloorToInt((B.Y-A.Y)/.012);
+			for (int J=1; J<Count; ++J)
+			{
+				if ((J+C.Outfit())%5==0) { continue; }
+				const FVector2D P=FMath::Lerp(A,B,double(J)/Count);
+				for (int S : {-1,1})
+				{
+					const FVector Center=O+FVector(P.Y,S*Beam*P.X,0)*L;
+					CurrentMaterialID()=1;
+					Box(C.HM,Center,FVector(.007,.0028,.004)*L);
+					CurrentMaterialID()=0;
+					Box((C.WM && J%3)?C.WM:C.GM,Center+FVector(0,.0015*S,0)*L,FVector(.0042,.0006,.0018)*L);
+				}
+			}
+		}
+	}
+
+	// A shallow exhaust recess with a separate light behind each louvre.
+	void ImpulseExhaust(FShipCtx& C,const FVector& At,double Width,double Height)
+	{
+		TGuardValue<int32> Paint(CurrentMaterialID(),1);
+		const double D=Height*.24;
+		Box(C.HM,At,FVector(D,Width,Height));
+		CurrentMaterialID()=2;
+		for (int S : {-1,1})
+		{
+			Box(C.HM,At+FVector(-D*.36,0,S*.47*Height),FVector(D,Width*1.04,Height*.12));
+		}
+		CurrentMaterialID()=0;
+		if (C.WM) for (int I=-1; I<=1; ++I)
+		{
+			for (int S : {-1,1})
+			{
+				Box(C.WM,At+FVector(-D*.55,S*.227*Width,I*Height*.247),FVector(.18*D,.405*Width,.157*Height));
+			}
+		}
 	}
 
 	/** Twin-emitter phaser banks: low oval turrets on the saucer skin at the given bearings and radius fraction. */
@@ -708,28 +857,20 @@ namespace
 		for (int S : {-1,1})
 		{
 			TGuardValue<int32> Dark(CurrentMaterialID(),1);
-			Box(C.HM,SC+FVector(-.94,.066*S,.145)*R,FVector(.01,.1,.077)*R);
+			ImpulseExhaust(C,SC+FVector(-.94,.059*S,.145)*R,.102*R,.071*R);
 			Box(C.HM,SC+FVector(-.755,.117*S,.187)*R,FVector(.157,.009,.006)*R);
 		}
-		if (C.WM)
-		{
-			for (int32 S = -1; S <= 1; S += 2)
-			{
-				Box(C.WM, SC + FVector(-R * 0.95f, S * R * 0.07f, R * 0.15f), FVector(R * 0.012f, R * 0.08f, R * 0.06f));
-			}
-		}
-		// Engineering hull: a revolved cigar, widest a third back, the deflector housing forward with a recessed mouth.
+		// A narrow fantail opens out into the main pressure hull and a stepped bow.
 		const float AxisZ = -L * 0.049f;
 		const FVector Stern(-L * 0.254f, 0.f, AxisZ);
-		RevolveX(C.HM, Stern, Scaled({ {0.f, 0.f}, {0.03f, 0.f}, {0.036f, 0.054f}, {0.046f, 0.134f}, {0.054f, 0.224f}, {0.054f, 0.299f}, {0.05f, 0.339f}, {0.046f, 0.352f},
-			{0.038f, 0.36f}, {0.036f, 0.374f}, {0.03f, 0.377f}, {0.024f, 0.377f}, {0.024f, 0.366f}, {0.f, 0.366f} }, L, L), 28);
-		Lay.bHull = true; Lay.HullStart = Stern; Lay.HullLen = L * 0.377f; Lay.HullR = L * 0.054f;
-		// Deflector dish sitting in the mouth of the housing.
-		CylinderX(C.GM, FVector(L * 0.112f, 0.f, AxisZ), L * 0.023f, L * 0.006f, 24);
-		// Hangar deck squaring off the aft top of the hull.
-		Box(C.HM, FVector(-L * 0.2f, 0.f, AxisZ + L * 0.03f), FVector(L * 0.1f, L * 0.055f, L * 0.026f));
+		const TArray<FVector2D> Stations={{.024,0},{.03,.053},{.041,.13},{.052,.212},{.054,.254},{.054,.298},{.049,.334}};
+		Lay.bHull=true; Lay.HullStart=Stern; Lay.HullLen=L*.377; Lay.HullR=L*.054;
+		EngineeringHull(C,1.f,Stations,{{.046,.346},{.04,.351},{.039,.36},{.033,.374},{.027,.377},{.026,.361},{0,.361}});
+		Extrude(C.HM,Stern,FVector::ForwardVector,FVector::UpVector,
+			Scaled({{-.002,0},{.117,0},{.135,.04},{.069,.045},{.016,.04},{-.002,.035}},L,L),.048*L);
 		// Neck leaning forward, with the torpedo launcher at its top.
-		Extrude(C.HM, FVector::ZeroVector, FVector::ForwardVector, FVector::UpVector, { {-L * 0.045f, -L * 0.03f}, {L * 0.105f, -L * 0.03f}, {L * 0.165f, L * 0.04f}, {L * 0.02f, L * 0.04f} }, L * 0.03f);
+		Extrude(C.HM,FVector::ZeroVector,FVector::ForwardVector,FVector::UpVector,
+			Scaled({{-.014,-.028},{.085,-.028},{.105,.004},{.155,.038},{.066,.038},{.026,.012}},L,L),.025*L);
 		Box(C.HM, FVector(L * 0.095f, 0.f, -L * 0.005f), FVector(L * 0.05f, L * 0.032f, L * 0.022f));
 		if (C.WM)
 		{
@@ -747,7 +888,13 @@ namespace
 			{
 				Box(C.HM,FVector(-.258,0,-.042+J*.0055)*L,FVector(.003,.04,.0045)*L);
 			}
-			CylinderX(C.HM,FVector(.118,0,-.049)*L,.009*L,.003*L,24);
+			for (int S : {-1,1})
+			{
+				Box(C.HM,Stern+FVector(.041,S*.024,.034)*L,FVector(.09,.005,.009)*L,FRotator(4,0,0));
+				CurrentMaterialID()=1;
+				Box(C.HM,FVector(.104,S*.0125,.016)*L,FVector(.008,.002,.039)*L,FRotator(-54,0,0));
+				CurrentMaterialID()=2;
+			}
 			CylinderZ(C.HM,SC+FVector(-.8,0,.181)*R,.082*R,.025*R,24);
 			CurrentMaterialID()=0;
 			Ellipsoid(C.GM,SC+FVector(-.8,0,.207)*R,FVector(.062,.062,.022)*R,5);
@@ -755,7 +902,7 @@ namespace
 			for (int J=0; J<4; ++J)
 			{
 				CurrentMaterialID()=2;
-				Box(C.HM,FVector(.072+.008*J,0,.009+.007*J)*L,FVector(.077,.031,.002)*L);
+				Box(C.HM,FVector(.068+.010*J,0,.009+.007*J)*L,FVector(.059,.026,.0016)*L);
 			}
 		}
 		// Nacelles on pylons swept back and up.
@@ -764,8 +911,8 @@ namespace
 		Nacelles(C, NacY, NacZ, -L * 0.5f, NacLen, NacH, NacW, true);
 		for (int32 S = -1; S <= 1; S += 2)
 		{
-			const FVector Root(0.f, S * L * 0.03f, AxisZ + L * 0.04f), Tip(0.f, S * (NacY - NacW * 0.8f), NacZ - NacH * 0.7f);
-			Pylon(C, (S + 1) / 2, Root, Tip, -L * 0.1f, L * 0.02f, -L * 0.16f, -L * 0.08f, L * 0.012f);
+			const FVector Root(0.f, S * L * 0.03f, AxisZ + L * 0.033f), Tip(0.f, S * (NacY - NacW * 0.8f), NacZ - NacH * 0.7f);
+			Pylon(C, (S + 1) / 2, Root, Tip, -L * .092f, L * .012f, -L * .185f, -L * .118f, L * .009f);
 		}
 	}
 
@@ -803,9 +950,20 @@ namespace
 			{
 				Block({-.195,.106*S,.0074*J},{.003,.082,.006},2);
 			}
-			Block({-.191,.023*S,.002},{.007,.04,.024},1);
+			ImpulseExhaust(C,FVector(-.191,.023*S,.002)*L,.041*L,.024*L);
+			// Keel fairings blend the drop pylons into the broad underside.
 			CurrentMaterialID()=0;
-			if (C.WM) { Box(C.WM,FVector(-.195,.023*S,.002)*L,FVector(.003,.029,.012)*L); }
+			Extrude(C.HM,FVector(-.032,.163*S,-.033)*L,FVector::ForwardVector,FVector::RightVector,
+				Scaled({{-.113,-.022},{.066,-.041},{.117,-.014},{.122,.018},{.038,.04},{-.101,.024}},L,L),.014*L);
+			Block({-.034,.162*S,-.041},{.162,.021,.004},2);
+			for (int J=0; J<6; ++J)
+			{
+				Block({-.117+J*.021,.083*S,-.0315},{.013,.046,.002},2);
+				Block({-.145+J*.026,.086*S,.047},{.017,.012,.003},1);
+			}
+			Block({-.194,.155*S,0},{.011,.006,.053},2);
+			CurrentMaterialID()=0;
+			if (C.WM) { Box(C.WM,FVector(-.2,.155*S,.019)*L,FVector(.002,.004,.004)*L); }
 			Box(C.GM,FVector(-.195,.106*S,.021)*L,FVector(.002,.076,.003)*L);
 			for (int J=0; J<7; ++J)
 			{
@@ -818,7 +976,7 @@ namespace
 		for (int S : {-1,1})
 		{
 			CurrentMaterialID()=0;
-			Pylon(C,(S+1)/2,{0,.176*S*L,-T},{0,S*Y,Z+.021*L},-.105*L,.037*L,-.086*L,.014*L,.023*L);
+			Pylon(C,(S+1)/2,{0,.176*S*L,-T},{0,S*Y,Z+.021*L},-.106*L,.046*L,-.135*L,-.024*L,.016*L);
 			Block({-.029,S*.205,.026},{.131,.045,.032},2);
 		}
 		// Some survey variants omit the weapons bridge.
@@ -875,7 +1033,9 @@ namespace
 			Box(C.HM,P*L,Size*L);
 		};
 		// Broad impulse deck and ribbed dorsal interconnect.
-		Block({.134,0,.058},{.126,.157,.025},2);
+		CurrentMaterialID()=2;
+		Extrude(C.HM,FVector(.134,0,.058)*L,FVector::ForwardVector,FVector::RightVector,
+			Scaled({{-.063,-.076},{-.021,-.085},{.064,-.055},{.064,.055},{-.021,.085},{-.063,.076}},L,L),.025*L);
 		Block({.137,0,.071},{.102,.083,.009},0);
 		for (int J=0; J<8; ++J)
 		{
@@ -883,9 +1043,13 @@ namespace
 		}
 		for (int S : {-1,1})
 		{
-			Block({.071,S*.045,.056},{.007,.056,.019},1);
+			ImpulseExhaust(C,FVector(.071,S*.045,.056)*L,.054*L,.02*L);
+			Block({.119,S*.057,.072},{.075,.011,.006},0);
+			for (int J=0; J<5; ++J)
+			{
+				Block({.091+J*.012,S*.057,.075},{.005,.01,.0018},1);
+			}
 			CurrentMaterialID()=0;
-			if (C.WM) { Box(C.WM,FVector(.067,S*.045,.056)*L,FVector(.003,.046,.009)*L); }
 		}
 		Extrude(C.HM,FVector::ZeroVector,FVector::ForwardVector,FVector::UpVector,
 			Scaled({{.006,-.027},{.191,-.027},{.274,.04},{.104,.04}},L,L),.047*L);
@@ -895,11 +1059,9 @@ namespace
 		}
 		CurrentMaterialID()=0;
 		const FVector Stern=FVector(-.339,0,-.052)*L;
-		RevolveX(C.HM,Stern,Scaled({{0,0},{.021,0},{.034,.038},{.041,.106},
-			{.047,.226},{.052,.39},{.05,.47},{.044,.509},{.035,.532},{.03,.535},
-			{.026,.535},{.025,.525},{0,.525}},L,L),36,1,1.19f);
+		const TArray<FVector2D> Stations={{.018,0},{.03,.041},{.034,.108},{.042,.222},{.048,.336},{.052,.39},{.051,.466},{.044,.503}};
 		Lay.bHull=true; Lay.HullStart=Stern; Lay.HullLen=.535*L; Lay.HullR=.052*L;
-		CylinderX(C.GM,Stern+FVector(.525*L,0,0),.024*L,.006*L,32);
+		EngineeringHull(C,1.19f,Stations,{{.039,.509},{.037,.524},{.031,.535},{.027,.535},{.026,.518},{0,.518}});
 		// Flared boat tail with a recessed hangar and paired support shoulders.
 		Extrude(C.HM,FVector(0,0,-.029)*L,FVector::ForwardVector,FVector::RightVector,
 			Scaled({{-.338,-.032},{-.287,-.078},{-.215,-.079},{-.085,-.048},
@@ -913,8 +1075,12 @@ namespace
 		for (int S : {-1,1})
 		{
 			CurrentMaterialID()=0;
-			Pylon(C,(S+1)/2,{0,.056*L*S,-.024*L},{0,S*Y,.003*L},-.285*L,-.136*L,-.234*L,-.133*L,.014*L);
-			Block({-.188,S*Y/L,-.006},{.093,.023,.016},2);
+			Pylon(C,(S+1)/2,{0,.056*L*S,-.024*L},{0,S*Y,.003*L},-.246*L,-.151*L,-.29*L,-.207*L,.011*L);
+			Block({-.24,S*Y/L,-.006},{.099,.023,.016},2);
+			for (int J=0; J<7; ++J)
+			{
+				Block({-.28+.014*J,.038*S,-.01},{.009,.017,.003},2);
+			}
 			Block({-.245,.056*S,-.008},{.092,.026,.009},2);
 		}
 	}
@@ -1089,6 +1255,44 @@ bool FSlonkRefitGeometry::RunTest(const FString&)
 			TestTrue(Label+TEXT(" hull length"),FMath::Abs(Bounds.GetSize().X/L-1.)<.012);
 			TestTrue(Label+TEXT(" symmetric pods"),Layout.NacCount==2 && Layout.NacStart[0].Y==-Layout.NacStart[1].Y);
 			TestTrue(Label+TEXT(" engine elevation"),(Layout.NacStart[0].Z<0)==(Class==EStarshipClass::Miranda));
+			// Check the first visible surface at physical openings. A valid mesh
+			// can still have a hull cap hiding the emissive part behind it.
+			auto Visible=[&](FVector Start,FVector End,const UDynamicMesh* Expected)
+			{
+				const UDynamicMesh* First=nullptr;
+				double Best=(End-Start).SizeSquared();
+				for (const UDynamicMesh* Part : {C.HM,C.GM,C.WM})
+				{
+					const auto& Mesh=Part->GetMeshRef();
+					for (int T : Mesh.TriangleIndicesItr())
+					{
+						FVector A,B,D,Hit,Normal;
+						Mesh.GetTriVertices(T,A,B,D);
+						if (FMath::SegmentTriangleIntersection(Start,End,A,B,D,Hit,Normal))
+						{
+							const double Dist=(Hit-Start).SizeSquared();
+							if (Dist<Best) { Best=Dist; First=Part; }
+						}
+					}
+				}
+				return First==Expected;
+			};
+			const FVector Step(.02*L,0,0);
+			if (Layout.bHull)
+			{
+				const FVector Dish=Layout.HullStart+FVector(Layout.HullLen,.014*L,.004*L);
+				TestTrue(Label+TEXT(" exposed dish"),Visible(Dish+Step,Dish-Step,C.GM));
+			}
+			for (int Pod=0; Pod<2; ++Pod)
+			{
+				const FVector Tail=Layout.NacStart[Pod]+FVector(0,.06*Layout.NacW,.212*Layout.NacH);
+				TestTrue(Label+TEXT(" tail lighting"),Visible(Tail-Step,Tail+Step,C.GM));
+				const double Side=Pod?1.:-1.;
+				const FVector Exhaust=Class==EStarshipClass::Miranda?FVector(-.191,.032*Side,.0021)*L:
+					Class==EStarshipClass::Excelsior?FVector(.071,.057*Side,.0561)*L:
+					Layout.SaucerC+FVector(-.94,.082*Side,.1455)*Layout.SaucerR;
+				TestTrue(Label+TEXT(" impulse opening"),Visible(Exhaust-Step,Exhaust+Step,C.WM));
+			}
 			const double D=Class==EStarshipClass::Excelsior?625000.:450000.;
 			TestTrue(Label+TEXT(" cradle"),Bounds.GetExtent().Y<.024*D && Bounds.Max.Z<.015*D && Bounds.Min.Z>-.015*D);
 			UE_LOG(LogTemp,Display,TEXT("Refit %s %d triangles, cm %s"),*Label,Total,*Bounds.GetSize().ToString());
