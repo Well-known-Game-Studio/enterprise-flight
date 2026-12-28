@@ -252,8 +252,8 @@ every price on the board; two deeds of one name told apart; no way out by abando
 deed heard, lit and spent; the stone read, and by how many crews in sixty; the last sitting judged by whatever is put;
 nothing heard twice, at that court or the next. `AssizeTruth`: missions of the game's own making gone through act by act,
 carried and failed and let go, and what the court then says of them. `AssizeWays`: each way it rises with its regard, its
-cost (the hours of a cold core lived through, and the longer of two colds) and what is remembered. `AssizeRoll`: six hundred days lived three times, in open space, out of
-it, and after a court has closed itself. Not covered by a test, and seen in the game instead: the stones and their lamps,
+cost (the hours of a cold core lived through, and the longer of two colds) and what is remembered. `AssizeRoll`: six hundred days
+lived three times, in open space, out of it, and after a court has closed itself. Not covered by a test, and seen in the game instead: the stones and their lamps,
 the all stop, the drive let go, the blow, and what the panel and the HUD say. Covered by neither: a game saved and loaded in
 the middle of one, the ship's clock put back, a judge hurt while waiting to go, and that none comes to a ship whose core is
 cold.

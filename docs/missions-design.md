@@ -410,9 +410,10 @@ All of it is on the board from the first line. The warp drive does not answer wh
 **What a closed mission is by the five** (`SlonkAssize::FactsOf`), by what its own log says happened:
 - *well meant* if anything was tried on it and the captain did not let it go by;
 - *good came of it* if it was completed, and not "done, though not well";
-- *nobody else paid* if there was nobody in it but the ship's own; or if it was done well and nobody was lost or hurt on
-  the way (a rescue whose tow pulled the stern off, guests at a first meeting made ill by the air); of a rock, if it did
-  not land;
+- *nobody else paid* if nobody outside the ship was lost or hurt by an act that failed, or lost a day by it (a rescue whose
+  tow pulled the stern off, guests at a first meeting made ill by the air, another ship's survey muddled); and, where people
+  were waiting on it (a rescue, a plague, settlers, a parley, a cargo, a call for support), only if it was done, and done
+  well; of a rock, if it did not land;
 - *by her orders* if it was Starfleet's or a starbase's, and was tried;
 - *asked of her* if it was Starfleet's or a starbase's at all, a call for help, or another ship of the fleet's.
 

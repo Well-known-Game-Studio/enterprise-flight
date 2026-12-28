@@ -36,7 +36,8 @@ namespace
 	}
 	/** Somebody not of the ship is the worse for this act if it fails. Lives lost are tagged so where the act is written; the
 	 *  tag for danger is mostly for her own people's, but is the settlers' in a hard landing, the guests' at a first meeting,
-	 *  and a whole people's where they were not to know of her; and another ship helped badly has lost a day by it. */
+	 *  and a whole people's where they were not to know of her; and a day lost is another ship's where hers was muddled at a
+	 *  survey or a parley, and the construction corps's at whatever goes ill with a starbase. */
 	bool AssizeCostsOthers(EMissionKind K, const FMissionOption& O)
 	{
 		const bool bDanger = O.FailTag == FName(TEXT("Away.Danger"));
@@ -44,7 +45,8 @@ namespace
 		{
 		case EMissionKind::Colony: case EMissionKind::FirstContact: if (bDanger) { return true; } break;
 		case EMissionKind::PreWarp: if (bDanger || O.FailTag == FName(TEXT("Contact.Hostile"))) { return true; } break;
-		case EMissionKind::Assist: if (O.Skill != ECrewSkill::Command) { return true; } break;   // (but for an evening's talk)
+		case EMissionKind::Assist: if (O.Skill == ECrewSkill::Science || O.FailTag == FName(TEXT("Parley.Failed"))) { return true; } break;
+		case EMissionKind::Starbase: return true;
 		default: break;
 		}
 		return O.FailTag == FName(TEXT("Loss.Civilians"));

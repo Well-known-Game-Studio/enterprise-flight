@@ -481,7 +481,7 @@ void UMissionSubsystem::AdvanceSeconds(float Seconds, const FMissionShipState& S
 	LastClockHours = H;
 	// (A clock begun again between sessions does not lengthen the relighting of a cold core.)
 	DriveColdUntilHours = FMath::Min(DriveColdUntilHours, H + (DriveColdForHours > 0.0 ? DriveColdForHours : 12.0));
-	if (H >= DriveColdUntilHours) { DriveColdUntilHours = 0.0; DriveColdForHours = 0.0; }   // (lit: and no clock begun again puts it out)
+	if (DriveColdUntilHours != 0.0 && H >= DriveColdUntilHours) { DriveColdUntilHours = 0.0; DriveColdForHours = 0.0; Dirty(); }   // (lit: and no clock begun again puts it out)
 	// (Nor does it put off word of a world she went away from: that comes within what its lamp had left.)
 	for (FMission& M : Missions) { if (M.FollowAtHours > 0.0) { M.FollowAtHours = FMath::Min(M.FollowAtHours, H + FMath::Max(M.HoursLeft, 1.0)); } }
 	if (NextOrdersHours <= 0.0) { NextOrdersHours = H + Rng.FRandRange(2.0, 5.0); }

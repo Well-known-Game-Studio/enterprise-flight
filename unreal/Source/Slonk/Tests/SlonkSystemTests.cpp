@@ -2273,13 +2273,15 @@ bool FSlonkMissionAssizeTruthTest::RunTest(const FString& Parameters)
 		{ K::PreWarp, From::Event, TEXT("2-"), TEXT("well meant") },
 		{ K::Colony, From::Starfleet, TEXT("0+0+0+"), TEXT("well meant, good came of it, nobody else paid for it, by her orders, asked of her") },
 		{ K::Colony, From::Starfleet, TEXT("0+0-0+"), TEXT("well meant, good came of it, by her orders, asked of her") },
+		{ K::Starbase, From::Starfleet, TEXT("0+0+!"), TEXT("nobody else paid for it, asked of her") },
+		{ K::Starbase, From::Starfleet, TEXT("0+0+0-!"), TEXT("asked of her") },
 		{ K::Derelict, From::Event, TEXT("0-"), TEXT("well meant, nobody else paid for it") } };
 	for (const FDeedDone& D : Deeds)
 	{
 		FSystems S; const FString Sys = S.ChartedWithWorlds(); S.Frontier->Found(ESettlementKind::Outpost, Sys, Sys + TEXT(" II")); S.Missions->AdvanceSeconds(1.f, S.Ship(Sys));
 		const FString Name = FString::Printf(TEXT("%s %s"), *UMissionSubsystem::KindName(D.Kind), D.Way);
 		// (A plague and a people without the stars want a world of the galaxy's own to be on, and there is none here: a named one.)
-		const bool bNamed = D.Kind == K::Medical || D.Kind == K::PreWarp;
+		const bool bNamed = D.Kind == K::Medical || D.Kind == K::PreWarp || D.Kind == K::Starbase;
 		const int32 Id = bNamed ? S.Missions->DevSpawnAt(D.Kind, D.Source, Sys, Sys + TEXT(" II")) : S.Missions->DevSpawn(D.Kind, D.Source); FString Reply;
 		if (!TestTrue(Name + TEXT(": raised"), S.Missions->Find(Id) != nullptr)) { continue; }
 		if (S.Missions->Find(Id)->State == EMissionState::Offered) { S.Missions->Accept(Id, Reply); }
@@ -2295,11 +2297,34 @@ bool FSlonkMissionAssizeTruthTest::RunTest(const FString& Parameters)
 		if (!TestTrue(FString::Printf(TEXT("%s: gone through, and closed (%s)"), *Name, *Reply), bWent && !S.Missions->Find(Id)->IsOpen())) { continue; }
 		TestEqual(Name, SlonkAssize::FactsText(SlonkAssize::FactsOf(*S.Missions->Find(Id))), FString(D.Is));
 	}
-	// A hand lent to another ship, which only her own calls raise: turned down, a day of hers lost by it, and an evening's talk.
-	auto Lent = [](EMissionState State, const TCHAR* Went, ECrewSkill Skill) { FMission M = AssizeWas(1, K::Assist, From::Fleet, State, Went); for (FMissionOption& O : M.Stages[0].Options) { O.Skill = Skill; } return SlonkAssize::FactsText(SlonkAssize::FactsOf(M)); };
-	TestEqual(TEXT("a hand not lent"), Lent(EMissionState::Abandoned, TEXT(""), ECrewSkill::Science), FString(TEXT("nobody else paid for it, asked of her")));
-	TestEqual(TEXT("lent, and her day lost by it"), Lent(EMissionState::Completed, TEXT("f"), ECrewSkill::Science), FString(TEXT("well meant, asked of her")));
-	TestEqual(TEXT("a pleasant evening, and nothing done"), Lent(EMissionState::Completed, TEXT("f"), ECrewSkill::Command), FString(TEXT("well meant, nobody else paid for it, asked of her")));
+	// A hand lent to another ship at her work, which only the fleet raises: whatever work she is found at, one of each kind,
+	// lent badly in the work itself (it costs her at a survey, a parley and a rescue, by what it says of it, and not else),
+	// lent badly over dinner, and not lent.
+	TSet<K> Works; int32 Cost = 0, Free = 0;
+	for (int32 Try = 0; Try < 60; ++Try)
+	{
+		FSystems S(Try + 1); FString Reply; const TCHAR* Hood = TEXT("USS Hood");
+		S.Fleet->RegisterShip(Hood, TEXT("Excelsior"), TEXT("Starbase 11"), TEXT("Sol"));
+		for (int32 k = 0; k <= Try % 7; ++k) { S.Fleet->DevWork(Hood, Reply); }
+		const K Work = S.Fleet->Find(Hood)->Mission.Kind; if (Works.Contains(Work)) { continue; }
+		for (int32 k = 0; k < 2; ++k) { S.Missions->AdvanceSeconds(1.f, S.Ship(TEXT("Sol"), { Hood })); }
+		const FMission* Offer = S.Missions->GetMissions().FindByPredicate([](const FMission& M) { return M.Kind == K::Assist; }); if (!Offer) { continue; }
+		Works.Add(Work); const FString Name = UMissionSubsystem::KindName(Work); const FMission Not = *Offer; const int32 Id = Not.Id;
+		TestTrue(Name + TEXT(": a hand offered"), S.Missions->Accept(Id, Reply));
+		for (int32 Which = 0; Which < 2; ++Which)
+		{
+			FMission& M = const_cast<FMission&>(*S.Missions->Find(Id)); M = Not; M.State = EMissionState::Active; M.Stages[0].bAtTarget = false;
+			FMissionOption& O = M.Stages[0].Options[Which]; O.bWrong = true; O.Risk = 0.f; const FString Said = O.FailText; FMissionOutcome Out;
+			if (!TestTrue(Name + TEXT(": lent, and closed"), S.Missions->Act(Id, Which, Out, Reply) && !S.Missions->Find(Id)->IsOpen())) { continue; }
+			const bool bCost = Said.Contains(TEXT("costs her a day")) || Said.Contains(TEXT("plays them off")) || Said.Contains(TEXT("time she did not have"));
+			++(bCost ? Cost : Free);
+			TestEqual(Name + TEXT(": ") + Said, SlonkAssize::FactsText(SlonkAssize::FactsOf(*S.Missions->Find(Id))), bCost ? FString(TEXT("well meant, asked of her")) : FString(TEXT("well meant, nobody else paid for it, asked of her")));
+		}
+		const_cast<FMission&>(*S.Missions->Find(Id)) = Not;
+		TestTrue(Name + TEXT(": not lent"), S.Missions->Abandon(Id, Reply) && SlonkAssize::FactsText(SlonkAssize::FactsOf(*S.Missions->Find(Id))) == TEXT("nobody else paid for it, asked of her"));
+	}
+	AddInfo(FString::Printf(TEXT("a hand lent at %d kinds of work: %d ways that cost her, %d that did not"), Works.Num(), Cost, Free));
+	TestTrue(TEXT("some that cost her and some that did not"), Works.Num() >= 3 && Cost > 0 && Free > Works.Num());
 	return true;
 }
 
