@@ -4,12 +4,10 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "DynamicMesh/MeshNormals.h"
-#include "DynamicMeshToMeshDescription.h"
 #include "Engine/StaticMesh.h"
 #include "MeshDescription.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "ProcMeshBuild.h"
-#include "StaticMeshAttributes.h"
 #include "StaticMeshResources.h"
 #include "UObject/Package.h"
 
@@ -177,21 +175,13 @@ UStaticMesh* SlonkGroundRocks::GetMesh(EGroundRock Kind)
 	BuildLOD(Lod2, 1, Shape, Box, &HullPoints);
 
 	FMeshDescription MD0, MD1, MD2;
-	FStaticMeshAttributes(MD0).Register();
-	FStaticMeshAttributes(MD1).Register();
-	FStaticMeshAttributes(MD2).Register();
-	FDynamicMeshToMeshDescription Converter;
-	Converter.Convert(&Lod0, MD0, false);
-	Converter.Convert(&Lod1, MD1, false);
-	Converter.Convert(&Lod2, MD2, false);
+	SlonkProcMesh::Describe(Lod0, TEXT("Rock"), MD0);
+	SlonkProcMesh::Describe(Lod1, TEXT("Rock"), MD1);
+	SlonkProcMesh::Describe(Lod2, TEXT("Rock"), MD2);
 
 	UStaticMesh* Mesh = NewObject<UStaticMesh>(GetTransientPackage(), *FString::Printf(TEXT("SlonkGroundRock%d"), K), RF_Transient);
 	Mesh->AddToRoot();
-	FStaticMaterial RockMaterial(nullptr, TEXT("Rock"));
-#if WITH_EDITORONLY_DATA
-	RockMaterial.ImportedMaterialSlotName = TEXT("Rock");
-#endif
-	Mesh->GetStaticMaterials().Add(RockMaterial);
+	Mesh->GetStaticMaterials().Add(SlonkProcMesh::MakeSlot(TEXT("Rock")));
 	UStaticMesh::FBuildMeshDescriptionsParams Params;
 	Params.bFastBuild = true;
 	Params.bMarkPackageDirty = false;

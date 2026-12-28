@@ -9,20 +9,40 @@
 #include "StaticMeshResources.h"
 #include "UObject/Package.h"
 
+void SlonkProcMesh::Describe(const UE::Geometry::FDynamicMesh3& Mesh, FName SlotName, FMeshDescription& Out)
+{
+	FStaticMeshAttributes Attributes(Out);
+	Attributes.Register();
+	FDynamicMeshToMeshDescription Converter;
+	Converter.Convert(&Mesh, Out, false);
+	TPolygonGroupAttributesRef<FName> Slots = Attributes.GetPolygonGroupMaterialSlotNames();
+	for (const FPolygonGroupID Group : Out.PolygonGroups().GetElementIDs()) { Slots[Group] = SlotName; }
+}
+
+FStaticMaterial SlonkProcMesh::MakeSlot(FName SlotName)
+{
+	FStaticMaterial Slot(nullptr, SlotName);
+#if WITH_EDITORONLY_DATA
+	Slot.ImportedMaterialSlotName = SlotName;
+#endif
+	// How much of the mesh, in cm, a texture laid once across its UVs covers: large, so a texture is streamed in too fine
+	// rather than too coarse (few of these meshes' materials have any).
+	Slot.UVChannelData = FMeshUVChannelInfo(1000.f);
+	return Slot;
+}
+
 UStaticMesh* SlonkProcMesh::MakeStaticMesh(FName Name, FName SlotName, TArrayView<const UE::Geometry::FDynamicMesh3> Lods, TArrayView<const float> ScreenSizes, const FVector& BoundsExtension,
 	bool bTangents)
 {
 	TArray<FMeshDescription> MD;
 	MD.SetNum(Lods.Num());
 	TArray<const FMeshDescription*> Descs;
-	FDynamicMeshToMeshDescription Converter;
 	for (int32 L = 0; L < Lods.Num(); ++L)
 	{
-		FStaticMeshAttributes Attributes(MD[L]);
-		Attributes.Register();
-		Converter.Convert(&Lods[L], MD[L], false);
+		Describe(Lods[L], SlotName, MD[L]);
 		if (bTangents)
 		{
+			FStaticMeshAttributes Attributes(MD[L]);
 			// A tangent at right angles to each normal: the mesh's +x laid on the surface (its +y where the normal runs
 			// along x), and the bitangent the normal's cross with it, as the engine builds it.
 			TVertexInstanceAttributesConstRef<FVector3f> Normals = Attributes.GetVertexInstanceNormals();
@@ -40,11 +60,7 @@ UStaticMesh* SlonkProcMesh::MakeStaticMesh(FName Name, FName SlotName, TArrayVie
 	}
 	UStaticMesh* Mesh = NewObject<UStaticMesh>(GetTransientPackage(), Name, RF_Transient);
 	Mesh->AddToRoot();
-	FStaticMaterial Slot(nullptr, SlotName);
-#if WITH_EDITORONLY_DATA
-	Slot.ImportedMaterialSlotName = SlotName;
-#endif
-	Mesh->GetStaticMaterials().Add(Slot);
+	Mesh->GetStaticMaterials().Add(MakeSlot(SlotName));
 	UStaticMesh::FBuildMeshDescriptionsParams Params;
 	Params.bFastBuild = true;
 	Params.bMarkPackageDirty = false;
@@ -73,6 +89,13 @@ void SlonkProcMesh::MakeHulls(UBodySetup& Body)
 		TArray<Chaos::FConvex::FVec3Type> Points;
 		Points.Reserve(Part.VertexData.Num());
 		for (const FVector& V : Part.VertexData) { Points.Add(Chaos::FConvex::FVec3Type(V)); }
-		Part.SetConvexMeshObject(Chaos::FConvexPtr(new Chaos::FConvex(Points, 0.0f)));
+		Chaos::FConvexPtr Hull(new Chaos::FConvex(Points, 0.0f));
+		// (Points all in one plane, or all but on top of each other, make no hull; the engine leaves such a part out as well.)
+		if (!Hull->IsValidGeometry())
+		{
+			UE_LOG(LogTemp, Warning, TEXT("%s: no hull of a part's %d points, so it is not solid"), *Body.GetPathName(), Points.Num());
+			continue;
+		}
+		Part.SetConvexMeshObject(MoveTemp(Hull));
 	}
 }

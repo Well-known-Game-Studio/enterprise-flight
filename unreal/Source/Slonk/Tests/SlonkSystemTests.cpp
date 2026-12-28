@@ -20,6 +20,8 @@
 #include "Components/BoxComponent.h"
 #include "../ShipPlan.h"
 #include "../StarshipPawn.h"
+#include "../PlanetBody.h"
+#include "../StarSystem.h"
 #include "Engine/GameInstance.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -73,6 +75,29 @@ namespace
 			FMissionShipState S; S.SystemName = System; S.Nearby = Nearby; return S;
 		}
 	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkHomeOrderTest, "Slonk.Systems.HomeOrder", SLONK_TEST_FLAGS)
+bool FSlonkHomeOrderTest::RunTest(const FString& Parameters)
+{
+	// The home system lists its worlds in one order however the level hands them out: as the editor always has, the one the
+	// level names itself last (its nebula's colours, and its neighbour's, hang on it).
+	const int32 Numbers[] = { 132, 133, 136, 143, 0 };
+	TArray<TObjectPtr<APlanetBody>> Listed;
+	for (const int32 N : Numbers)
+	{
+		APlanetBody* W = NewObject<APlanetBody>(NewObject<UPackage>(nullptr, MakeUniqueObjectName(nullptr, UPackage::StaticClass()), RF_Transient), *FString::Printf(TEXT("PlanetBody_%d"), N), RF_Transient);
+		if (N == 0) { W->PlanetName = TEXT("Caerulea"); }
+		Listed.Add(W);
+	}
+	for (int32 Turn = 0; Turn < Listed.Num(); ++Turn)
+	{
+		TArray<TObjectPtr<APlanetBody>> Handed;
+		for (int32 i = 0; i < Listed.Num(); ++i) { Handed.Add(Listed[(Turn + i * 2) % Listed.Num()]); }
+		AStarSystem::OrderLevelWorlds(Handed);
+		TestTrue(FString::Printf(TEXT("handed out in order %d, listed as ever"), Turn), Handed == Listed);
+	}
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCrewComplementTest, "Slonk.Crew.Complement", SLONK_TEST_FLAGS)

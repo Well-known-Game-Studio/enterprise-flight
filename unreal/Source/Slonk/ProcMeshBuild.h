@@ -10,6 +10,8 @@
 
 class UBodySetup;
 class UStaticMesh;
+struct FMeshDescription;
+struct FStaticMaterial;
 
 namespace SlonkProcMesh
 {
@@ -99,6 +101,16 @@ namespace SlonkProcMesh
 			Quad(V[0], V[3], V[2], V[1]);
 		}
 	};
+
+	/**
+	 * What a static mesh made in code is built from, all of it on the one material slot SlotName: Mesh's shape, with each
+	 * of its groups of faces named for the slot. The engine finds a face's slot by that name alone; the editor mends one
+	 * it cannot find, and a packaged game draws it in the engine's own grey.
+	 */
+	SLONK_API void Describe(const UE::Geometry::FDynamicMesh3& Mesh, FName SlotName, FMeshDescription& Out);
+	/** The material slot of a static mesh made in code, none in it (each component is given its own), its texture scale
+	 *  filled in, which the editor measures and a packaged game's texture streaming asks for. */
+	SLONK_API FStaticMaterial MakeSlot(FName SlotName);
 
 	/**
 	 * A static mesh from levels of detail built as FBuild meshes, LOD 0 first: one material slot (SlotName), each LOD's

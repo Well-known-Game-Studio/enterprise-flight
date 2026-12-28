@@ -4,6 +4,8 @@
 
 #include "Misc/AutomationTest.h"
 #include "../BuildingMeshes.h"
+#include "../FaunaMeshes.h"
+#include "../FaunaTypes.h"
 #include "../FloraProfile.h"
 #include "../GroundRocks.h"
 #include "../LandmarkMeshes.h"
@@ -12,15 +14,20 @@
 #include "../PlanetCities.h"
 #include "../PlanetTerrain.h"
 #include "../PlanetTerrainComponent.h"
+#include "../PlantMeshes.h"
 #include "../ProcMeshBuild.h"
+#include "../RockMeshes.h"
 #include "../TerrainScatter.h"
 #include "../WorldGenome.h"
 #include "Chaos/Convex.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "Engine/StaticMesh.h"
+#include "MeshDescription.h"
 #include "MeshQueries.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "StaticMeshAttributes.h"
+#include "StaticMeshResources.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -602,6 +609,47 @@ bool FSlonkLandmarkClearingTest::RunTest(const FString& Parameters)
 	if (WouldBeInTowns == 0) { AddInfo(TEXT("no landmark's site fell in a town on the test world; the towns' rule went unchecked")); return true; }
 	TestEqual(TEXT("none stands in a town's ground"), InTowns, 0);
 	TestTrue(TEXT("the towns only take landmarks away, never move or add one"), Dropped >= WouldBeInTowns && Added == 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkMeshSlotsTest, "Slonk.Landmarks.MaterialSlots", SLONK_TEST_FLAGS)
+bool FSlonkMeshSlotsTest::RunTest(const FString& Parameters)
+{
+	// Every mesh made in code is drawn in the material its component is given: each section of each of its levels of detail
+	// points at the mesh's one slot. One that points at none is mended by the editor as it draws it, and drawn in the
+	// engine's own grey by a packaged game (its trees, rocks and animals were). The slot's texture scale is filled in too:
+	// the packaged game's streaming asks for it.
+	int32 Meshes = 0, Sections = 0;
+	auto Check = [&](const TCHAR* What, const UStaticMesh* Mesh)
+	{
+		if (!Mesh || !Mesh->GetRenderData()) { AddError(FString::Printf(TEXT("no mesh for %s"), What)); return; }
+		++Meshes;
+		int32 Astray = 0;
+		for (const FStaticMeshLODResources& Lod : Mesh->GetRenderData()->LODResources)
+		{
+			for (const FStaticMeshSection& Section : Lod.Sections) { ++Sections; Astray += Mesh->GetStaticMaterials().IsValidIndex(Section.MaterialIndex) ? 0 : 1; }
+		}
+		TestEqual(FString::Printf(TEXT("%s (%s): sections that point at no slot"), What, *Mesh->GetName()), Astray, 0);
+		TestTrue(FString::Printf(TEXT("%s (%s): the slot's texture scale is known"), What, *Mesh->GetName()), Mesh->GetStaticMaterials().Num() > 0 && Mesh->GetStaticMaterials()[0].UVChannelData.bInitialized);
+	};
+	for (int32 K = 0; K < (int32)EPlant::Count; ++K) { Check(TEXT("a plant"), SlonkPlants::GetMesh((EPlant)K)); }
+	for (int32 K = 0; K < (int32)EGroundRock::Count; ++K) { Check(TEXT("a ground rock"), SlonkGroundRocks::GetMesh((EGroundRock)K)); }
+	for (int32 K = 0; K < SlonkRocks::NumVariants; ++K) { Check(TEXT("a rock in space"), SlonkRocks::GetRockMesh(K)); }
+	for (const ELandmark Kind : SlonkLandmarkTestHelpers::MarkKinds) { Check(TEXT("a landmark"), SlonkLandmarks::GetMesh(Kind)); }
+	for (int32 K = 0; K < (int32)EBuildingKind::Count; ++K) { Check(SlonkBuildings::KindName((EBuildingKind)K), SlonkBuildings::GetMesh((EBuildingKind)K)); }
+	for (const EFaunaKind Kind : { EFaunaKind::Flier, EFaunaKind::Herd }) { Check(TEXT("an animal"), SlonkFaunaMeshes::GetMesh(SlonkFauna::EarthPlan(Kind), Kind)); }
+	Check(TEXT("the insects"), SlonkFaunaMeshes::GetMoteCloudMesh());
+	AddInfo(FString::Printf(TEXT("%d meshes, %d sections"), Meshes, Sections));
+	// And before the editor has had a chance to mend it: what they are all built from names the slot.
+	UE::Geometry::FDynamicMesh3 Tri;
+	Tri.EnableAttributes();
+	Tri.AppendTriangle(Tri.AppendVertex(FVector3d(0.0, 0.0, 0.0)), Tri.AppendVertex(FVector3d(1.0, 0.0, 0.0)), Tri.AppendVertex(FVector3d(0.0, 1.0, 0.0)));
+	FMeshDescription MD;
+	SlonkProcMesh::Describe(Tri, TEXT("Leaf"), MD);
+	FStaticMeshAttributes Attributes(MD);
+	TPolygonGroupAttributesConstRef<FName> Slots = Attributes.GetPolygonGroupMaterialSlotNames();
+	TestTrue(TEXT("a mesh described has a group of faces"), MD.PolygonGroups().Num() > 0);
+	for (const FPolygonGroupID Group : MD.PolygonGroups().GetElementIDs()) { TestEqual(TEXT("its group is named for the slot"), Slots[Group], FName(TEXT("Leaf"))); }
 	return true;
 }
 

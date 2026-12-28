@@ -23,12 +23,12 @@ for d in "$OUT/$NAME" "$OUT/$NAME.staged"; do [ ! -e "$d" ] || { echo "$d is the
 [ ! -e "$DRIVE/" ] || { echo "drive $DRIVE is in use: give another as DRIVE"; exit 2; }
 
 MSYS_NO_PATHCONV=1 subst "$DRIVE" "$(cygpath -w "$REPO")"
-trap 'MSYS_NO_PATHCONV=1 subst "$DRIVE" /D' EXIT
+trap 'MSYS_NO_PATHCONV=1 subst "$DRIVE" /D || true' EXIT
 CODE=0
 "$UE/Engine/Build/BatchFiles/RunUAT.bat" BuildCookRun -project="$DRIVE/unreal/Slonk.uproject" -noP4 -unattended -utf8output \
   -platform=Win64 -target=Slonk -clientconfig=Development -build -cook -stage -pak -iostore -compressed -prereqs -nodebuginfo \
   -archive -archivedirectory="$OUT/$NAME.staged" > "$LOG" 2>&1 || CODE=$?
-{ grep -E "BUILD (SUCCESSFUL|FAILED)|AutomationTool exiting|Error:" "$LOG" || true; } | sort | uniq -c | sort -rn | head -40
+{ grep -E "BUILD (SUCCESSFUL|FAILED)|AutomationTool exiting|Error:" "$LOG" || true; } | sort | uniq -c | sort -rn | awk 'NR <= 40'
 [ $CODE -eq 0 ] || { echo "not packaged (exit $CODE), see $LOG"; exit $CODE; }
 mv "$OUT/$NAME.staged/Windows" "$OUT/$NAME"
 rmdir "$OUT/$NAME.staged"
@@ -41,10 +41,11 @@ sed "s/@VERSION@/$VERSION/g" "$HERE/README.txt" > "$OUT/$NAME/README.txt"
 
 # What must not: anybody's saves, logs or settings, sources, symbols, the name of whoever packaged it (in one byte a letter
 # or two; the paks are compressed, and are not looked into).
-BAD=$(cd "$OUT/$NAME" && find . \( -name '*.sav' -o -name '*.log' -o -name '*.pdb' -o -name '*.cpp' -o -name '*.h' -o -path '*/Saved/*' \) | head)
+BAD=$(cd "$OUT/$NAME" && find . \( -name '*.sav' -o -name '*.log' -o -name '*.pdb' -o -name '*.cpp' -o -name '*.h' -o -path '*/Saved/*' \) | awk 'NR <= 10')
 [ -z "$BAD" ] || { echo "these should not be in it:"; echo "$BAD"; exit 3; }
 ME=$(whoami); WIDE=$(printf '%s' "$ME" | sed 's/./&\\x00/g')
-NAMED=$(grep -rlaiP "$ME|$WIDE" "$OUT/$NAME" || true)
+CODE=0; NAMED=$(LC_ALL=C grep -rlaiP "$ME|$WIDE" "$OUT/$NAME") || CODE=$?   # (1: in none of them; more: it could not look)
+[ $CODE -le 1 ] || { echo "could not look for the name of this account (grep: $CODE)"; exit 3; }
 [ -z "$NAMED" ] || { echo "the name of this account is in:"; echo "$NAMED"; exit 3; }
 
 (cd "$OUT" && rm -f "$NAME.zip" && /c/Windows/System32/tar.exe -a -cf "$NAME.zip" "$NAME")

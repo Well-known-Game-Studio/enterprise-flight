@@ -767,7 +767,10 @@ private:
 	void GatherHullVerts();
 public:
 	const TArray<FVector>& GetHullVerts() const { return HullVerts; }
-	/** The box round a mesh's own points, in its space; not valid where they cannot be read (cooked without CPU access). */
+	/** Whether a mesh's points can be read here: cooked without CPU access they are freed once the graphics card has them,
+	 *  and the buffer still points at where they were. */
+	static bool PointsReadable(const UStaticMesh& Mesh);
+	/** The box round a mesh's own points, in its space; not valid where they cannot be read (PointsReadable). */
 	static FBox MeshPointsBox(const UStaticMesh& Mesh);
 	/** LOD0 triangle indices into GetHullVerts, when the index buffer is readable; empty otherwise. */
 	const TArray<uint32>& GetHullTris() const { return HullTris; }

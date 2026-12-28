@@ -417,8 +417,14 @@ FPrimitiveSceneProxy* UPlanetInstancesComponent::CreateStaticMeshSceneProxy(Nani
 void UPlanetInstancesComponent::PrecachePSOs()
 {
 	// The one carrying the writes is never drawn, so it needs no pipeline states: precaching none, its primitive is made
-	// at once rather than waiting on them (every set's instances wait on it).
-	if (bCarriesWrites) { return; }
+	// at once rather than waiting on them (every set's instances wait on it). The engine is told that none were asked for:
+	// a packaged game, which prepares them where the editor does not, checks that each primitive has been through here.
+	if (bCarriesWrites)
+	{
+		TArray<FMaterialPSOPrecacheRequestID> None;
+		SetMaterialPSOPrecacheData(None, FGraphEventArray());
+		return;
+	}
 	Super::PrecachePSOs();
 }
 
