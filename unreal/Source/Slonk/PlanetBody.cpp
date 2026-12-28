@@ -3687,6 +3687,7 @@ void APlanetBody::ApplyBuildingParams()
 	BuildingMID->SetScalarParameterValue(TEXT("WindowGlow"), P.WindowGlow);
 	BuildingMID->SetScalarParameterValue(TEXT("Organic"), P.Organic);
 	BuildingMID->SetScalarParameterValue(TEXT("Age"), (float)(uint8)P.Age);
+	BuildingMID->SetScalarParameterValue(TEXT("BodyScale"), P.BodyScale);
 	// Their trees, and the gardens on their roofs, are of the world's own green.
 	BuildingMID->SetVectorParameterValue(TEXT("LeafColor"), FMath::Lerp(Style.LandColor, Style.LandColor2, 0.08f));
 }
@@ -4689,6 +4690,7 @@ void APlanetBody::ApplyTerrainMaterialParams()
 	// reads them.
 	Terrain->SetScalarParameter(TEXT("StreetGrid"), GetPeople().StreetGrid);
 	Terrain->SetScalarParameter(TEXT("StreetAge"), (float)(uint8)GetPeople().Age);
+	Terrain->SetScalarParameter(TEXT("TownScale"), (float)SlonkCities::PlanScale(GetPeople()));
 	Terrain->SetTowns(TownsMap, TownsNearCm());
 	Terrain->SetScalarParameter(TEXT("SettleWet"), FMath::Max(GetPeople().WetMin, -1.f));
 	// And the share of the settlement points they live at, so the ground is paved and lit only under their towns.

@@ -1235,7 +1235,7 @@ if (water < 0.5 && lit > 0.0)
         {
             float pitch = 3600.0 + 1400.0 * SlonkU(SlonkMix(H, 17u));
             float2 wid = float2(abs(dot(dpx, gX)) + abs(dot(dpy, gX)), abs(dot(dpx, gY)) + abs(dot(dpy, gY)));
-            FSlonkStreets St = SlonkGridStreets(float2(lx, ly), pitch, Rr, H, inCity, strong, StreetAge, wid, night, NightLightColor, Time, base, lerp(LandColor, LandColor2, 0.1), saturate((wet - 0.2) * 3.0) * (1.0 - ice));
+            FSlonkStreets St = SlonkGridStreets(float2(lx, ly) / TownScale, pitch, Rr / TownScale, H, inCity, strong, StreetAge, wid / TownScale, night, NightLightColor, Time, base, lerp(LandColor, LandColor2, 0.1), saturate((wet - 0.2) * 3.0) * (1.0 - ice));
             base = lerp(base, St.Col, cover);
             Rough = lerp(Rough, St.Rough, cover);
             Nrm = normalize(lerp(Nrm, Nn, 0.9 * St.Hard * cover));
@@ -1336,7 +1336,7 @@ TEX_FOLDER = "/Game/Slonk/Terrain"
 TEX_INPUTS = [f"{s}{k}" for s in TEX_SETS for k in TEX_KINDS]
 
 WPO_INPUTS = ["Fn", "LP", "UV7", "OX", "OY", "OZ", "ORX", "ORY", "ORZ", "Cam", "WP", "PlanetRadiusCm", "NoisePeriodCm", "Time", "SwellCm", "UV2", "SeaIce"]
-INPUTS = ["Fn", "N", "LP", "UV0", "UV1", "UV2", "UV3", "UV4", "UV5", "UV6", "UV7", "Col", "ColA", "OX", "OY", "OZ", "Cell", "ORX", "ORY", "ORZ", "Cam", "WP", "PlanetRadiusCm", "WaterNR", "LiquidMap", "LiquidN", "TownMap", "TownsNear", "StreetAge", "Time", "SwellCm"] + TEX_INPUTS + [
+INPUTS = ["Fn", "N", "LP", "UV0", "UV1", "UV2", "UV3", "UV4", "UV5", "UV6", "UV7", "Col", "ColA", "OX", "OY", "OZ", "Cell", "ORX", "ORY", "ORZ", "Cam", "WP", "PlanetRadiusCm", "WaterNR", "LiquidMap", "LiquidN", "TownMap", "TownsNear", "StreetAge", "TownScale", "Time", "SwellCm"] + TEX_INPUTS + [
           "OceanColor", "ShallowColor", "FreshColor", "StainColor", "CrustColor", "LandColor", "LandColor2", "MountainColor", "IceColor", "NightLightColor",
           "OceanRoughness", "LandRoughness", "NightLightIntensity", "LavaEmissive", "SunDirection",
           "NoisePeriodCm", "ReliefCm", "OceanDepthCm", "TX", "TY", "TZ", "StreetGrid", "SettleWet", "SettleDensity", "WayStyle", "CliffAffinity", "CanopyShade", "CoverGain", "TreeLife", "Clearings", "Beds", "DarkWash", "SeaIce",
@@ -1381,7 +1381,7 @@ def build():
             # 0: no map of what its rivers and lakes carry (LiquidMap): all of them FreshColor.
             "LiquidN": 0.0,
             # 0: no map of the towns that are built (TownMap); else how far from the view it can be gone by, cm. And who paves: ETechAge.
-            "TownsNear": 0.0, "StreetAge": 3.0,
+            "TownsNear": 0.0, "StreetAge": 3.0, "TownScale": 1.0,
             # 0: a sea with no plankton, no shoals and no ship stirring it, left exactly as it was.
             "PlanktonGlow": 0.0, "ShoalDensity": 0.0, "ShipStir": 0.0,
             # 0: no geology of its own, and the vertex's mark is the lineae's, as on every world near home.

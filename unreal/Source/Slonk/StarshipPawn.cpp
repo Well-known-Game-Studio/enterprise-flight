@@ -3038,11 +3038,13 @@ void AStarshipPawn::ProcessDebugCommand()
 				{ TEXT("modern"), ETechAge::Modern }, { TEXT("starfaring"), ETechAge::Starfaring } };
 			const FString Age = ArgStr(1).ToLower();
 			bool bOrganic = false, bCliff = false;
-			for (int32 i = 2; i <= 3; ++i) { const FString W = ArgStr(i).ToLower(); bOrganic |= W == TEXT("organic"); bCliff |= W == TEXT("cliff"); }
+			for (int32 i = 2; i < Args.Num(); ++i) { const FString W = ArgStr(i).ToLower(); bOrganic |= W == TEXT("organic"); bCliff |= W == TEXT("cliff"); }
 			if (Age == TEXT("none")) { Planet->SetPeople(FCivilization()); }
 			else if (const ETechAge* A = Ages.Find(Age))
 			{
-				Planet->SetPeople(SlonkCivs::Make(*A, bOrganic ? 0.9f : 0.f, bCliff ? 0.9f : 0.1f, Planet->ResolvedArchetype == EPlanetArchetype::Desert, GetTypeHash(Planet->GetDisplayName())));
+				FCivilization Who = SlonkCivs::Make(*A, bOrganic ? 0.9f : 0.f, bCliff ? 0.9f : 0.1f, Planet->ResolvedArchetype == EPlanetArchetype::Desert, GetTypeHash(Planet->GetDisplayName()));
+				for (int32 i = 2; i < Args.Num(); ++i) { SlonkCivs::ParseStyle(ArgStr(i), Who); }
+				Planet->SetPeople(Who);
 			}
 			UE_LOG(LogTemp, Log, TEXT("People on %s: %s"), *Planet->GetDisplayName(), *Planet->GetPeople().Describe());
 		}

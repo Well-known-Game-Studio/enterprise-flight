@@ -90,11 +90,15 @@ namespace SlonkCities
 	SLONK_API float ParkAt(const FPlanetTerrainParams& P, const FTownSite& Town, const FVector& Dir);
 	/** How far a point (a unit direction, planet-local) is off a grid town's streets and avenues, their pavements with them, cm:
 	 *  under 0 on one, as the terrain material paves them (Shaders/Streets.ush) and its buildings stand along them. */
-	SLONK_API double OffStreetCm(const FPlanetTerrainParams& P, const FTownSite& Town, const FVector& Dir);
+	SLONK_API double OffStreetCm(const FPlanetTerrainParams& P, const FTownSite& Town, const FVector& Dir, double Scale = 1.0);
 	/** A grid town's lots, cm from one to the next, by its number. */
 	SLONK_API double LotPitchCm(uint32 Seed);
+	/** How much greater than ours a people's cities are laid out, streets, lots and all: as they themselves are, where they are
+	 *  greater than us (OffStreetsCm's Scale, and the ground's TownScale). A smaller people keep to blocks of our size, with more
+	 *  and lower storeys in each: blocks of theirs would be four times as many as a city can have. */
+	SLONK_API double PlanScale(const FCivilization& Civ);
 	/** The same of the streets and avenues that run each way: X off those across the town's x, Y off those across its y. */
-	SLONK_API FVector2D OffStreetsCm(const FPlanetTerrainParams& P, const FTownSite& Town, const FVector& Dir);
+	SLONK_API FVector2D OffStreetsCm(const FPlanetTerrainParams& P, const FTownSite& Town, const FVector& Dir, double Scale = 1.0);
 	/** What the material paints a point as, in words (whose ground, lived at or not, which road), for logs and tests. */
 	SLONK_API FString DescribePaint(const FPlanetTerrainParams& P, const FCivilization& Civ, const FVector& Dir);
 }
