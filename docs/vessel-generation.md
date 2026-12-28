@@ -134,6 +134,39 @@ Both generated assets live in Content/Slonk/Materials/Starfleet. To regenerate t
 "$UE_EDITOR" "$PWD/unreal/Slonk.uproject" -run=pythonscript -script="$PWD/tools/ship_materials/deflector.py" -nullrhi -unattended -nop4
 ```
 
+## R57 Hull plating and Starfleet hull forms
+
+The refit has a lofted fantail above the engineering hull and a tapered connection to each nacelle. The three families vary their nacelle spacing by equipment layout. Outboard red pennants use hull slot 3. Renderers that previously assumed three solid slots must also bind this fourth paint slot. The drive slots from R56 are unchanged.
+
+The shared pattern source is [aztec.hlsl](../tools/ship_materials/aztec.hlsl). It changes base colour and roughness. The painted Enterprise-A and the masked stern retain their normal, emissive, texture and opacity inputs. Door leaves, thruster grilles, generated pennants and registry ink have zero pattern strength. Standard Enterprise-A skins use 74% strength. Custom skin parents are left in place.
+
+### Reusing the material
+
+In the Unreal Content Browser, create a material instance from `/Game/Slonk/Materials/Plating/M_Hull_Plated` or duplicate one of the two examples in that folder. The generated fleet uses stepped keys by default. `MI_SweptArmour` uses chevrons on a green finish and `MI_OverlappingScales` uses scallops on blue-green panels. These are design studies for future ships. Neither example is assigned to a faction.
+
+| Control | Use |
+| --- | --- |
+| PlateOrigin, PlateRadius | Set the saucer centre and radius in mesh-local units. For a non-disc hull use the main hull's half-width as the reference size. |
+| PlateForward, PlateSide, PlateUp | Supply an orthonormal ship frame expressed in mesh-local axes. Imported Enterprise-A slots use the inverse mesh rotation. |
+| PlateStyle | 0 selects stepped keys, 1 swept chevrons, 2 overlapping scales. |
+| PlateRadial | 1 wraps saucer faces in radial courses, 0 uses planar mapping throughout. Sides and engineering hulls use the dominant face plane. |
+| PlateCourses, PlateSectors | Set rows per reference radius and wedges per turn. Sector counts round to a multiple of four to close the angular seam. Start with 10 and 48. |
+| PlateShear, PlateSeed | Offset the motif across a row and vary panel tones deterministically. Geometry and registry identity are unaffected. |
+| PlateStrength, PlateContrast, PlateGloss | Control total effect, diffuse variation and roughness variation. Use zero strength to compare with the source finish. |
+| HullColor, PlateTint, PlatePearl | Choose the generated hull's paint, the secondary hue and how much that hue varies between panels. |
+
+The shader uses mesh-local positions so the pattern travels with the hull through rotations and origin shifts. It fades narrow seams first, then suppresses the larger tile contrast as the screen footprint grows. Check a grazing view and a moving approach. Avoid judging the finish from one front-lit image.
+
+### Regeneration and verification
+
+The three plated parents and two example instances are checked in. The command below updates the custom expression on existing plated assets and writes the example values. On first creation the script duplicates the original graphs. Changes to the parent topology or the parameter list need a fresh output folder and a review of the resulting asset references. Run with the editor closed and `UE_EDITOR` pointing to UnrealEditor-Cmd.
+
+```sh
+"$UE_EDITOR" "$PWD/unreal/Slonk.uproject" -run=pythonscript -script="$PWD/tools/ship_materials/aztec.py" -nullrhi -unattended -nop4
+```
+
+Run `Slonk.Vessel.HullPlating` for asset loading, preset identity, masked-stern blend mode and per-instance controls. The null-RHI checks do not exercise shader compilation. Use the Metal game view for a visual check.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.

@@ -1218,6 +1218,15 @@ void AStarshipPawn::ApplyHullSkinParams()
 			return;
 		}
 		Mid->SetScalarParameterValue(TEXT("MeshScale"), Scale);
+		// Express the same saucer frame in imported mesh space for both
+		// the painted hull and its masked stern, without moving the UV maps.
+		const float Unit=FMath::Max(Scale,UE_SMALL_NUMBER);
+		Mid->SetVectorParameterValue(TEXT("PlateOrigin"),V(Rot.UnrotateVector(WindowSaucerCenter-RelLoc)/Unit));
+		Mid->SetVectorParameterValue(TEXT("PlateForward"),V(Rot.UnrotateVector(FVector::ForwardVector)));
+		Mid->SetVectorParameterValue(TEXT("PlateSide"),V(Rot.UnrotateVector(FVector::RightVector)));
+		Mid->SetVectorParameterValue(TEXT("PlateUp"),V(Rot.UnrotateVector(FVector::UpVector)));
+		Mid->SetScalarParameterValue(TEXT("PlateRadius"),WindowSaucerRadius/Unit);
+		Mid->SetScalarParameterValue(TEXT("PlateStrength"),i==ThrusterMaterialIndex || Mid==DoorSkin ? 0.f:.74f);
 		Mid->SetVectorParameterValue(TEXT("MeshRelLoc"), V(RelLoc));
 		Mid->SetVectorParameterValue(TEXT("AxisX"), V(Rot.RotateVector(FVector::XAxisVector)));
 		Mid->SetVectorParameterValue(TEXT("AxisY"), V(Rot.RotateVector(FVector::YAxisVector)));
@@ -1299,6 +1308,18 @@ UMaterialInstanceDynamic* AStarshipPawn::MakeHullSkin(int32 Slot, UMaterialInter
 {
 	UMaterialInterface* Orig = HullSlotSources.IsValidIndex(Slot) ? HullSlotSources[Slot].Get() : nullptr;
 	if (!Parent || !Orig || !ShipMesh) { return nullptr; }
+	if (IsEnterpriseAMesh(ShipMesh))
+	{
+		const FString Path=Parent->GetPathName();
+		const bool Masked=Path==TEXT("/Game/Slonk/Materials/M_ConstitutionMasked.M_ConstitutionMasked");
+		if (Masked || Path==TEXT("/Game/Slonk/Materials/M_Constitution.M_Constitution"))
+		{
+			const TCHAR* Asset=Masked?
+				TEXT("/Game/Slonk/Materials/Plating/M_ConstitutionMasked_Plated.M_ConstitutionMasked_Plated"):
+				TEXT("/Game/Slonk/Materials/Plating/M_Constitution_Plated.M_Constitution_Plated");
+			if (auto* Plated=LoadObject<UMaterialInterface>(nullptr,Asset)) { Parent=Plated; }
+		}
+	}
 	UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(Parent, this);
 	static const TPair<FName, FName> TexParams[] = { { TEXT("DiffuseColorMap"), TEXT("Diffuse") }, { TEXT("EmissiveColorMap"), TEXT("Glow") }, { TEXT("NormalMap"), TEXT("Normal") } };
 	for (const auto& Pair : TexParams)

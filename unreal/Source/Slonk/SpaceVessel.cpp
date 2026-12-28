@@ -156,12 +156,27 @@ void ASpaceVessel::BeginPlay()
 	SlonkMaterials::KeepDecalsOff(*this);
 }
 
+namespace
+{
+	UMaterialInterface* PlatedParent(UMaterialInterface* Base)
+	{
+		if (Base && Base->GetPathName()==SlonkMaterials::HullPath)
+		{
+			if (auto* Plated=LoadObject<UMaterialInterface>(nullptr,
+				TEXT("/Game/Slonk/Materials/Plating/M_Hull_Plated.M_Hull_Plated"))) { return Plated; }
+		}
+		return Base;
+	}
+}
+
 void ASpaceVessel::ApplyMaterials()
 {
 	if (!HullMID)
 	{
 		if (UMaterialInterface* Mat = SlonkMaterials::LoadOrFallback(HullMaterial, TEXT("Hull"), true))
 		{
+			const auto* Ship=Cast<AProceduralStarship>(this);
+			if (Ship && SlonkDesign::IsFleetClass(Ship->GetBuiltClass())) { Mat=PlatedParent(Mat); }
 			HullMID = UMaterialInstanceDynamic::Create(Mat, this);
 		}
 	}
@@ -640,8 +655,8 @@ namespace
 			// Flat side walls and chamfered shoulders carry the grille and spine.
 			const auto Section=Scaled({{-.67,-1},{.67,-1},{1,-.65},{1,.65},{.67,1},{-.67,1},{-1,.65},{-1,-.65}},W,H);
 			TArray<FTransform> Path;
-			for (FVector2D K : {FVector2D(0,.64),FVector2D(.055,.86),FVector2D(.22,1),
-				FVector2D(.84,1),FVector2D(.94,.93),FVector2D(.994,.69)})
+			for (FVector2D K : {FVector2D(0,.64),FVector2D(.055,.86),FVector2D(.112,.95),FVector2D(.22,1),
+				FVector2D(.84,1),FVector2D(.893,.98),FVector2D(.94,.93),FVector2D(.994,.69)})
 			{
 				Path.Emplace(FQuat::Identity,FVector(K.X*Len,0,0),FVector(1,K.Y,K.Y));
 			}
@@ -693,7 +708,15 @@ namespace
 			}
 			CurrentMaterialID()=2;
 			Box(C.HM,P(.51,0,.975),FVector(.65*Len,.67*W,.18*H));
-			Box(C.HM,P(.57,.992,0),FVector(.45*Len,.046*W,.18*H));
+			// Outboard pennant on a pale inset. The red is paint, so it
+			// receives the same illumination as the side of the pod.
+			Box(C.HM,P(.514,.997,0),FVector(.534*Len,.032*W,.319*H));
+			CurrentMaterialID()=3;
+			Extrude(C.HM,P(0,1.017,0),FVector::ForwardVector,FVector::UpVector,
+				Scaled({{.258,-.056},{.639,-.056},{.742,-.144},{.78,0},{.742,.144},{.639,.056},{.258,.056}},Len,H),.018*W);
+			CurrentMaterialID()=0;
+			Box(C.HM,P(.448,1.027,0),FVector(.365*Len,.011*W,.031*H));
+			CurrentMaterialID()=2;
 			Box(C.HM,P(.145,0,.86),FVector(.15*Len,.85*W,.28*H));
 			for (int J=0; J<6; ++J)
 			{
@@ -724,20 +747,33 @@ namespace
 		const double Bury=FMath::Min(.9*Thick,.19*Len);
 		const double Heel=RootFwd-RootAft,Toe=TipFwd-TipAft;
 		TGuardValue<int32> Paint(CurrentMaterialID(),0);
-		Extrude(C.HM,Root,U,V,{{RootAft,-Bury},{RootFwd,-Bury},{RootFwd,.085*Len},
-			{TipFwd,.89*Len},{TipFwd,Len+Bury},{TipAft,Len+Bury},{TipAft,.875*Len},{RootAft,.16*Len}},Thick);
-		CurrentMaterialID()=2;
-		Extrude(C.HM,Root,U,V,{{RootAft-Heel*.055,-Bury*.85},{RootFwd+Heel*.035,-Bury*.85},
-			{RootFwd,.109*Len},{RootAft+.055*Heel,.195*Len},{RootAft-.04*Heel,.11*Len}},1.46*Thick);
-		Extrude(C.HM,Root,U,V,{{TipAft,.842*Len},{TipFwd,.884*Len},{TipFwd+.09*Toe,Len+Bury*.85},
-			{TipAft-.14*Toe,Len+Bury*.85}},1.31*Thick);
+		// Spanwise sections form rounded root and tip fillets. The local
+		// sweep frame maps Y to fore/aft and Z to the blade thickness.
+		TArray<FTransform> Sections;
+		auto CrossSection=[&](double T,double Curve,double Scale,double Flare)
+		{
+			const double Chord=FMath::Lerp(Heel,Toe,Curve);
+			const double X=FMath::Lerp(RootAft,TipAft,Curve)+.5*Chord;
+			Sections.Emplace(FQuat::Identity,FVector(T,X,0),FVector(1,Chord*Flare,Thick*Scale));
+		};
+		CrossSection(-Bury,0,1.94,1.15);
+		CrossSection(.021*Len,.01,1.61,1.093);
+		CrossSection(.073*Len,.028,1.24,1.038);
+		CrossSection(.16*Len,.073,1,1.);
+		CrossSection(.84*Len,.925,1,1.);
+		CrossSection(.919*Len,.976,1.16,1.064);
+		CrossSection(.973*Len,1,1.44,1.131);
+		CrossSection(Len+Bury,1,1.78,1.18);
+		const auto Foil=Scaled({{-.50,0},{-.46,-.33},{-.37,-.5},{.35,-.5},{.47,-.31},
+			{.5,0},{.47,.31},{.35,.5},{-.37,.5},{-.46,.33}},1,1);
+		PF::AppendSweepPolygon(C.HM,Opts(),FTransform(FRotationMatrix::MakeFromXY(V,U).Rotator(),Root),Foil,Sections);
 		for (int Face : {-1,1})
 		{
 			const FVector Base=Root+N*(Face*.505*Thick);
 			for (int Rail=0; Rail<2; ++Rail)
 			{
 				CurrentMaterialID()=Rail?2:1;
-				const double A=Rail?.68:.24,B=A+(Rail?.14:.046);
+				const double A=Rail?.63:.31,B=A+(Rail?.12:.046);
 				Extrude(C.HM,Base,U,V,{{RootAft+Heel*A,.182*Len},{RootAft+Heel*B,.182*Len},
 					{TipAft+Toe*B,.845*Len},{TipAft+Toe*A,.845*Len}},Thick*.054);
 			}
@@ -823,17 +859,26 @@ namespace
 
 	// Keep the patrol and dock finishes consistent. The hull can still
 	// receive the fleet tint while dark fittings have their own response.
+	void PlatingFrame(UMaterialInstanceDynamic* Mat,FVector Center,float Radius,int32 Seed)
+	{
+		Mat->SetVectorParameterValue(TEXT("PlateOrigin"),FLinearColor(Center.X,Center.Y,Center.Z));
+		Mat->SetScalarParameterValue(TEXT("PlateRadius"),Radius);
+		Mat->SetScalarParameterValue(TEXT("PlateSeed"),float(uint32(Seed)%1024));
+		Mat->SetScalarParameterValue(TEXT("PlateSectors"),Radius>8500.f?56.f:48.f);
+	}
+
 	void ShipFinish(UMaterialInstanceDynamic* Mat,int Slot)
 	{
-		constexpr float Roughness[]={.37f,.51f,.30f};
-		constexpr float Metal[]={.18f,.42f,.39f};
+		constexpr float Roughness[]={.37f,.51f,.30f,.44f};
+		constexpr float Metal[]={.18f,.42f,.39f,.08f};
 		Mat->SetScalarParameterValue(TEXT("PanelScale"),1.f/355.f);
 		Mat->SetScalarParameterValue(TEXT("Roughness"),Roughness[Slot]);
 		Mat->SetScalarParameterValue(TEXT("Metallic"),Metal[Slot]);
 		Mat->SetScalarParameterValue(TEXT("Specular"),Slot==2?.48f:.34f);
 		if (Slot)
 		{
-			Mat->SetVectorParameterValue(TEXT("HullColor"),Slot==1?
+			Mat->SetScalarParameterValue(TEXT("PlateStrength"),0.f);
+			Mat->SetVectorParameterValue(TEXT("HullColor"),Slot==3?FLinearColor(.38f,.041f,.029f):Slot==1?
 				FLinearColor(.064f,.082f,.10f):FLinearColor(.41f,.466f,.51f));
 			Mat->SetScalarParameterValue(TEXT("WindowGlow"),0.f);
 		}
@@ -974,11 +1019,19 @@ namespace
 		// A narrow fantail opens out into the main pressure hull and a stepped bow.
 		const float AxisZ = L*RefitAxis;
 		const FVector Stern(-L * 0.254f, 0.f, AxisZ);
-		const TArray<FVector2D> Stations={{.027,0},{.031,.053},{.039,.13},{.048,.212},{.052,.254},{.052,.298},{.048,.334}};
+		const TArray<FVector2D> Stations={{.021,0},{.029,.039},{.036,.105},{.045,.185},{.051,.241},{.052,.284},{.048,.334}};
 		Lay.bHull=true; Lay.HullStart=Stern; Lay.HullLen=L*.377; Lay.HullR=L*.052;
 		EngineeringHull(C,1.f,Stations,{{.046,.346},{.04,.351},{.039,.36},{.033,.374},{.027,.377},{.026,.361},{0,.361}});
-		Extrude(C.HM,Stern,FVector::ForwardVector,FVector::UpVector,
-			Scaled({{-.002,0},{.117,0},{.135,.039},{.069,.042},{.016,.037},{-.002,.027}},L,L),.038*L);
+		// Raised fantail lofts into the circular pressure hull at the pylon roots.
+		const auto Crown=Scaled({{-.98,0},{-.96,-.37},{.96,-.37},{.98,0},{.82,.62},
+			{.63,.89},{.35,.98},{0,1},{-.35,.98},{-.63,.89},{-.82,.62}},1,1);
+		TArray<FTransform> Deck;
+		for (FVector Section : {FVector(-.003,.021,.03),FVector(.009,.024,.034),FVector(.033,.026,.038),
+			FVector(.067,.028,.041),FVector(.116,.029,.042),FVector(.154,.031,.039)})
+		{
+			Deck.Emplace(FQuat::Identity,FVector(Section.X*L,0,0),FVector(1,Section.Y*L,Section.Z*L));
+		}
+		PF::AppendSweepPolygon(C.HM,Opts(),FTransform(Stern),Crown,Deck);
 		// Neck leaning forward, with the torpedo launcher at its top.
 		Extrude(C.HM,FVector::ZeroVector,FVector::ForwardVector,FVector::UpVector,
 			Scaled({{-.014,-.028},{.085,-.028},{.105,.004},{.155,.038},{.066,.038},{.026,.012}},L,L),.025*L);
@@ -1012,7 +1065,9 @@ namespace
 			}
 		}
 		// Nacelles on pylons swept back and up.
-		const float NacY = L * 0.155f * Rng.FRandRange(0.95f, 1.08f), NacZ = L * 0.085f * Rng.FRandRange(0.9f, 1.1f);
+		const float Span=C.Outfit()==1?.172f:C.Outfit()==2?.142f:.155f;
+		const float NacY=L*Span*Rng.FRandRange(.98f,1.02f);
+		const float NacZ=L*(C.Outfit()==1?.072f:C.Outfit()==2?.099f:.085f)*Rng.FRandRange(.97f,1.03f);
 		const float NacLen = L * 0.49f * Rng.FRandRange(0.94f, 1.04f), NacH = L * 0.026f, NacW = L * 0.018f;
 		Nacelles(C, NacY, NacZ, -L * 0.5f, NacLen, NacH, NacW, true);
 		for (int32 S = -1; S <= 1; S += 2)
@@ -1071,8 +1126,8 @@ namespace
 				Block({-.142+.018*J,.136*S,.044},{.009,.051,.0028},2);
 			}
 		}
-		const float Y=L*.194f*Rng.FRandRange(.975f,1.025f);
-		const float Z=-.091f*L;
+		const float Y=L*(C.Outfit()==2?.174f:.194f)*Rng.FRandRange(.975f,1.025f);
+		const float Z=-(C.Outfit()==2?.077f:.091f)*L;
 		Nacelles(C,Y,Z,-.5f*L,.637f*L,.031f*L,.021f*L,true);
 		for (int S : {-1,1})
 		{
@@ -1168,7 +1223,7 @@ namespace
 			Scaled({{-.338,-.032},{-.287,-.078},{-.215,-.079},{-.085,-.048},
 				{-.085,.048},{-.215,.079},{-.287,.078},{-.338,.032}},L,L),.036*L);
 		Hangar(C,FVector(-.34,0,-.046)*L,.056*L,.033*L,12);
-		const float Y=L*.131f*C.Rng.FRandRange(.98f,1.02f);
+		const float Y=L*(C.Outfit()==1?.149f:C.Outfit()==2?.119f:.131f)*C.Rng.FRandRange(.98f,1.02f);
 		Nacelles(C,Y,.016*L,-.5*L,.52*L,.019*L,.015*L,false);
 		for (int S : {-1,1})
 		{
@@ -1308,6 +1363,36 @@ namespace
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkPlateTest,"Slonk.Vessel.HullPlating",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FSlonkPlateTest::RunTest(const FString&)
+{
+	const TCHAR* Names[]={TEXT("M_Hull_Plated"),TEXT("M_Constitution_Plated"),
+		TEXT("M_ConstitutionMasked_Plated"),TEXT("MI_SweptArmour"),TEXT("MI_OverlappingScales")};
+	for (int I=0; I<int(UE_ARRAY_COUNT(Names)); ++I)
+	{
+		const FString Asset=FString::Printf(TEXT("/Game/Slonk/Materials/Plating/%s.%s"),Names[I],Names[I]);
+		auto* Parent=LoadObject<UMaterialInterface>(nullptr,*Asset);
+		if (!TestNotNull(Asset,Parent)) { continue; }
+		if (I==2) { TestTrue(TEXT("Stern aperture keeps its mask"),Parent->GetBlendMode()==BLEND_Masked); }
+		float Style=-1;
+		TestTrue(Asset+TEXT(" motif"),Parent->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("PlateStyle")),Style)
+			&& Style==FMath::Max(0,I-2));
+		auto* Mid=UMaterialInstanceDynamic::Create(Parent,GetTransientPackage());
+		PlatingFrame(Mid,FVector(3100,0,270),9200.f,33);
+		float Radius=0,Strength=0;
+		TestTrue(Asset+TEXT(" mesh scale"),Mid->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("PlateRadius")),Radius)
+			&& Radius==9200.f);
+		ShipFinish(Mid,2);
+		TestTrue(Asset+TEXT(" unpatterned trim"),Mid->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("PlateStrength")),Strength)
+			&& Strength==0.f);
+		TestTrue(Asset+TEXT(" parent unchanged"),Parent->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("PlateStrength")),Strength)
+			&& Strength==1.f);
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkRefitGeometry,"Slonk.Vessel.RefitGeometry",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
@@ -1338,7 +1423,7 @@ bool FSlonkRefitGeometry::RunTest(const FString&)
 					if (Mesh.HasAttributes() && Mesh.Attributes()->HasMaterialID())
 					{
 						const int Slot=Mesh.Attributes()->GetMaterialID()->GetValue(T);
-						if (Slot<0 || Slot>(Part==C.HM?2:Part==C.GM?(Layout.bHull?2:1):0)) { ++Bad; }
+						if (Slot<0 || Slot>(Part==C.HM?3:Part==C.GM?(Layout.bHull?2:1):0)) { ++Bad; }
 					}
 				}
 				for (int V : Mesh.VertexIndicesItr()) { Bounds+=Mesh.GetVertex(V); }
@@ -1438,7 +1523,7 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 		SlonkDesign::BuildEncounter(BuiltClass, SlonkDesign::Layout(BuiltClass, Seed), L, HM, GM, WarmMesh, PendingLights);
 		return;
 	}
-	HullAccentColors={FLinearColor(.043f,.061f,.081f),FLinearColor(.30f,.355f,.407f)};
+	HullAccentColors={FLinearColor(.043f,.061f,.081f),FLinearColor(.30f,.355f,.407f),FLinearColor(.38f,.041f,.029f)};
 	C.Name=VesselName;
 	if (!C.Name.IsEmpty() && GetGameInstance())
 	{
@@ -1478,8 +1563,12 @@ void AProceduralStarship::OnMeshesBuilt()
 	const EStarshipClass Built=GetBuiltClass();
 	if (SlonkDesign::IsFleetClass(Built))
 	{
-		if (HullMID) { ShipFinish(HullMID,0); }
-		for (int I=0; I<AccentMIDs.Num() && I<2; ++I)
+		if (HullMID)
+		{
+			ShipFinish(HullMID,0);
+			PlatingFrame(HullMID,WindowSaucerCenter,WindowSaucerRadius,Seed);
+		}
+		for (int I=0; I<AccentMIDs.Num() && I<3; ++I)
 		{
 			if (AccentMIDs[I]) { ShipFinish(AccentMIDs[I],I+1); }
 		}
@@ -1491,6 +1580,7 @@ void AProceduralStarship::OnMeshesBuilt()
 	// Copies of the hull for the relativistic warp view, each with its own material instance so it can be tinted.
 	UMaterialInterface* HullMat = SlonkMaterials::LoadOrFallback(HullMaterial, TEXT("Hull"), true);
 	UMaterialInterface* GlowMat = SlonkMaterials::LoadOrFallback(GlowMaterial, TEXT("Glow"), false);
+	if (SlonkDesign::IsFleetClass(Built)) { HullMat=PlatedParent(HullMat); }
 	EchoHullMIDs.SetNum(EchoHulls.Num());
 	EchoGlowMIDs.SetNum(EchoGlows.Num());
 	for (int32 i = 0; i < EchoHulls.Num(); ++i)
@@ -1519,7 +1609,11 @@ void AProceduralStarship::OnMeshesBuilt()
 			EchoHullMIDs[i]->SetScalarParameterValue(TEXT("Metallic"), HullMetallic);
 			EchoHullMIDs[i]->SetScalarParameterValue(TEXT("Specular"), HullSpecular);
 			ApplyWindowParams(EchoHullMIDs[i]);
-			if (SlonkDesign::IsFleetClass(Built)) { ShipFinish(EchoHullMIDs[i],0); }
+			if (SlonkDesign::IsFleetClass(Built))
+			{
+				ShipFinish(EchoHullMIDs[i],0);
+				PlatingFrame(EchoHullMIDs[i],WindowSaucerCenter,WindowSaucerRadius,Seed);
+			}
 			TArray<UMaterialInterface*> Materials={EchoHullMIDs[i].Get()};
 			for (const auto& Accent : AccentMIDs) { Materials.Add(Accent.Get()); }
 			EchoHulls[i]->ConfigureMaterialSet(Materials);
@@ -2426,9 +2520,10 @@ void ASpaceStation::BuildTraffic()
 		{
 			if (auto* Base=Cast<UMaterialInstanceDynamic>(Skin))
 			{
-				auto* Plate=UMaterialInstanceDynamic::Create(Base->Parent,this);
+				auto* Plate=UMaterialInstanceDynamic::Create(PlatedParent(Base->Parent),this);
 				Plate->CopyInterpParameters(Base);
 				ShipFinish(Plate,0);
+				PlatingFrame(Plate,Layout.SaucerC,Layout.SaucerR,Recipe);
 				Plate->SetScalarParameterValue(TEXT("WindowGlow"),0.f);
 				Plate->SetVectorParameterValue(TEXT("HullColor"),FLinearColor(.68f,.70f,.72f));
 				Skin=Plate;
@@ -2447,7 +2542,8 @@ void ASpaceStation::BuildTraffic()
 		{
 			if (auto* Base=Cast<UMaterialInstanceDynamic>(Skin))
 			{
-				for (int SlotIndex=1; SlotIndex<=2; ++SlotIndex)
+				HullSet.Add(Skin);
+				for (int SlotIndex=1; SlotIndex<=3; ++SlotIndex)
 				{
 					auto* Accent=UMaterialInstanceDynamic::Create(Base->Parent,this);
 					Accent->CopyInterpParameters(Base);
