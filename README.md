@@ -278,7 +278,11 @@ and what is in `docs/testing.md`.
 
 ## Packaging
 
+Packaged builds for Windows are on the [releases page](https://github.com/Well-known-Game-Studio/enterprise-flight/releases): unpack one and run `Slonk.exe`.
+
 `tools/package/package_windows.sh 0.1.0` cooks, builds and zips the game for Windows into `unreal/Saved/Package`, with the licence and the credits beside it, and refuses if a save, a log or a name got into it. It is a Development build, because only those have the console. Everything in `unreal/Content` is cooked: nearly all of it is loaded by its path, from code, where the cooker cannot see it. Engine content loaded that way is listed by folder in `unreal/Config/DefaultGame.ini`.
+
+A packaged game is not quite the editor's: its actors come out of the level in another order, objects are named by counting down, and the engine mends less for itself. So nothing may be rolled from an object's name or from the order actors are met in, and a mesh made in code has to be whole (`ProcMeshBuild.h`). To find such a difference, run the same `-SlonkScript` in both and compare the logs line by line.
 
 ## The bridge and the rooms
 
