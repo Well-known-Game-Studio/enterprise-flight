@@ -62,7 +62,7 @@ AShuttlecraftPawn::AShuttlecraftPawn()
 	ShipWidthMeters = 4.0f;
 	ShipHeightMeters = 2.8f;
 	bAutoScaleMesh = false;
-	ShuttleMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Slonk/Rooms/SM_RoomBayShuttle.SM_RoomBayShuttle")));
+	ShuttleMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Slonk/Rooms/VI/SM_RoomBayShuttle_VI.SM_RoomBayShuttle_VI")));
 	if (ShipMesh)
 	{
 		ShipMesh->SetStaticMesh(nullptr);
@@ -261,12 +261,15 @@ void AShuttlecraftPawn::SetupRunningLights()
 	TArray<FRunningLight> Lights;
 	if (ShuttleMesh.LoadSynchronous())
 	{
-		// On the Type-4 model (the pawn's frame is her centre, 1.5 m up the set: pawn z = set z - 150): the pods'
-		// forward outer corners, the spine's crest, and the roof deck's aft edge over the hatch.
-		Lights.Add(FRunningLight(FVector(40.f, -243.f, -60.f), RL::PortRed(), ERunningLightMode::Blink, 1.3f, 0.f, 4.f));
-		Lights.Add(FRunningLight(FVector(40.f, 243.f, -60.f), RL::StarboardGreen(), ERunningLightMode::Blink, 1.3f, 0.f, 4.f));
-		Lights.Add(FRunningLight(FVector(-100.f, 0.f, 125.f), RL::StrobeWhite(), ERunningLightMode::Blink, 1.9f, 0.5f, 4.f));
-		Lights.Add(FRunningLight(FVector(-345.f, 0.f, 108.f), RL::StrobeWhite(), ERunningLightMode::Blink, 1.9f, 0.f, 4.f));
+		// Type-4 lens centres measured on SM_RoomBayShuttle_VI in mesh centimetres.
+		// Keep the running lights in the same frame as the pods and roof when the hull is offset for flight.
+		const FVector Offset = ModelOffset();
+		RunningLights->MinAngularRadius = .0015f;
+		RunningLights->MaxRadiusCm = 6.f;
+		Lights.Add(FRunningLight(Offset + FVector(231., -246., 25.), RL::PortRed(), ERunningLightMode::Blink, 1.3f, 0.f, 3.5f));
+		Lights.Add(FRunningLight(Offset + FVector(231., 246., 25.), RL::StarboardGreen(), ERunningLightMode::Blink, 1.3f, 0.f, 3.5f));
+		Lights.Add(FRunningLight(Offset + FVector(204., 0., 265.), RL::StrobeWhite(), ERunningLightMode::Blink, 1.9f, 0.5f, 3.f));
+		Lights.Add(FRunningLight(Offset + FVector(-195., 0., 274.5), RL::StrobeWhite(), ERunningLightMode::Blink, 1.9f, 0.f, 3.f));
 	}
 	else
 	{
@@ -343,7 +346,7 @@ void AShuttlecraftPawn::SetCameraMode(EStarshipCameraMode Mode)
 	{
 		if (P) { P->SetVisibility(bShow); }
 	}
-	if (HullMesh) { HullMesh->SetVisibility(bShow); }
+	if (HullMesh) { HullMesh->SetVisibility(bShow, true); }
 	if (Thrusters) { Thrusters->SetVisibility(bShow, true); }
 }
 
@@ -357,6 +360,8 @@ void AShuttlecraftPawn::BeginLaunch(AStarshipPawn* Ship)
 	// The launch is filmed: the bay's camera takes the lift and the slide out, then the fantail's as she clears.
 	BayShot = -1;
 	SetCameraMode(EStarshipCameraMode::Bay);
+	// Possession can query the camera before the first shuttle tick.
+	UpdateBayCamera(0.f);
 }
 
 bool AShuttlecraftPawn::UpdateBayCamera(float DeltaTime)
@@ -375,7 +380,7 @@ bool AShuttlecraftPawn::UpdateBayCamera(float DeltaTime)
 	const double AxisX = Ship->BayDoorPivot.X;
 	const int32 Shot = Local.X > AxisX - 100.0 ? 0 : 1;
 	const FVector Eye = Shot == 0
-		? FVector(BayC.X + BayH.X - 120.0, -(BayH.Y - 180.0), BayC.Z - BayH.Z + 320.0)
+		? FVector(BayC.X + FMath::Min(BayH.X, 1300.0) - 120.0, -(BayH.Y - 300.0), BayC.Z - BayH.Z + 320.0)
 		: FVector(Door.X - 3200.0, -900.0, Door.Z + 350.0);
 	const FVector EyeW = ShipT.TransformPosition(Eye);
 	const FVector Aim = GetActorLocation() + ShipT.GetUnitAxis(EAxis::Z) * 60.0;

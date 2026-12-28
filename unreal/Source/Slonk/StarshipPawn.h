@@ -392,7 +392,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hull|Windows") float WindowHullMaxY = 1750.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hull|Windows") float WindowHullMaxZ = 400.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hull|Windows") float WindowHullMinZ = -1700.f;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hull|Windows") float WindowHullMinX = -7000.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hull|Windows") float WindowHullMinX = -6400.f; // End the procedural window rows before the curved shuttle bay cap and its red approach lights.
 	/** Forward limit of the engineering-hull window zone: stops short of the deflector housing and dish. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hull|Windows") float WindowHullMaxX = 2200.f;
 	/** Keep-out boxes in pawn space: no windows on the deflector housing and dish, nor on the torpedo bay. */

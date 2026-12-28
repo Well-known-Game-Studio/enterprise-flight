@@ -1472,7 +1472,8 @@ void AStarshipPawn::ApplyViewVisibility()
 	if (RunningLights) { RunningLights->SetVisibility(!bBridge && !bInside); }
 	if (BridgeInterior) { BridgeInterior->SetVisibility(bBridge, true); }
 	if (BayDoors) { BayDoors->SetShown(bHullShown); }
-	if (Interior) { Interior->SetBayShownFromOutside(bHullShown && !bInside && BayDoors && !BayDoors->IsClosed()); }
+	// On boarding the launch camera is already inside the bay, one tick before the doors move.
+	if (Interior) { Interior->SetBayShownFromOutside(bHullShown && !bInside && BayDoors && (BayDoors->WantsOpen() || !BayDoors->IsClosed())); }
 }
 
 void AStarshipPawn::SetInteriorRoom(EShipRoom Room)
@@ -5690,6 +5691,7 @@ bool AStarshipPawn::LaunchShuttle()
 	if (DistantStars) { DistantStars->SetVisibility(false, true); }
 	Shuttle->BeginLaunch(this);
 	PC->Possess(Shuttle);
+	if (PC->PlayerCameraManager) { PC->PlayerCameraManager->SetGameCameraCutThisFrame(); }
 	ApplyViewVisibility();   // seen from the shuttle now
 	if (Systems) { Systems->HandOverConn(); }
 	if (AStarshipHUD* H = Cast<AStarshipHUD>(PC->GetHUD()))
