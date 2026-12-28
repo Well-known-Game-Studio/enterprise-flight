@@ -3,15 +3,19 @@
 // agrees, and that nothing else stands in one's foot. Under "Slonk.Landmarks."; tools/run_tests.sh runs them headless.
 
 #include "Misc/AutomationTest.h"
+#include "../BuildingMeshes.h"
 #include "../FloraProfile.h"
+#include "../GroundRocks.h"
 #include "../LandmarkMeshes.h"
 #include "../Landmarks.h"
 #include "../PlanetBody.h"
 #include "../PlanetCities.h"
 #include "../PlanetTerrain.h"
 #include "../PlanetTerrainComponent.h"
+#include "../ProcMeshBuild.h"
 #include "../TerrainScatter.h"
 #include "../WorldGenome.h"
+#include "Chaos/Convex.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "Engine/StaticMesh.h"
@@ -329,6 +333,38 @@ bool FSlonkLandmarkMeshesTest::RunTest(const FString& Parameters)
 				&& Mesh->GetBodySetup() && Mesh->GetBodySetup()->AggGeom.ConvexElems.Num() == Hulls.Num());
 		}
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkLandmarkHullsTest, "Slonk.Landmarks.Hulls", SLONK_TEST_FLAGS)
+bool FSlonkLandmarkHullsTest::RunTest(const FString& Parameters)
+{
+	// Every convex part of what is made in code and stood on the ground is solid; and as solid in a packaged game, where
+	// the engine leaves these parts without their hulls (here a body it believes made already): the same boxes, volumes.
+	TArray<TPair<FString, UStaticMesh*>> Made;
+	for (int32 k = 0; k < SlonkLandmarks::NumKinds; ++k) { Made.Emplace(FString::Printf(TEXT("landmark, %s"), SlonkLandmarks::KindName((ELandmark)k)), SlonkLandmarks::GetMesh((ELandmark)k)); }
+	for (int32 k = 0; k < SlonkGroundRocks::NumKinds; ++k) { Made.Emplace(FString::Printf(TEXT("rock %d"), k), SlonkGroundRocks::GetMesh((EGroundRock)k)); }
+	for (int32 k = 0; k < (int32)EBuildingKind::Count; ++k) { Made.Emplace(FString::Printf(TEXT("building, %s"), SlonkBuildings::KindName((EBuildingKind)k)), SlonkBuildings::GetMesh((EBuildingKind)k)); }
+	int32 Hulls = 0;
+	for (const TPair<FString, UStaticMesh*>& M : Made)
+	{
+		const UBodySetup* Body = M.Value ? M.Value->GetBodySetup() : nullptr;
+		if (!TestNotNull(*FString::Printf(TEXT("%s: a body"), *M.Key), Body)) { continue; }
+		UBodySetup* Bare = NewObject<UBodySetup>(GetTransientPackage(), NAME_None, RF_Transient);
+		for (const FKConvexElem& Part : Body->AggGeom.ConvexElems) { FKConvexElem E; E.VertexData = Part.VertexData; E.UpdateElemBox(); Bare->AggGeom.ConvexElems.Add(E); }
+		Bare->bCreatedPhysicsMeshes = true;
+		SlonkProcMesh::MakeHulls(*Bare);
+		for (int32 i = 0; i < Body->AggGeom.ConvexElems.Num(); ++i, ++Hulls)
+		{
+			const auto& Engines = Body->AggGeom.ConvexElems[i].GetChaosConvexMesh();
+			const auto& Ours = Bare->AggGeom.ConvexElems[i].GetChaosConvexMesh();
+			if (!TestTrue(FString::Printf(TEXT("%s, part %d: solid both ways"), *M.Key, i), Engines.IsValid() && Ours.IsValid())) { continue; }
+			TestTrue(FString::Printf(TEXT("%s, part %d: the same hull (%.0f and %.0f cm3)"), *M.Key, i, (double)Engines->GetVolume(), (double)Ours->GetVolume()),
+				Ours->GetVolume() > 0.0 && FMath::IsNearlyEqual((double)Ours->GetVolume(), (double)Engines->GetVolume(), 0.02 * (double)Engines->GetVolume())
+				&& FVector(Ours->BoundingBox().Min() - Engines->BoundingBox().Min()).GetAbsMax() < 0.5 && FVector(Ours->BoundingBox().Max() - Engines->BoundingBox().Max()).GetAbsMax() < 0.5);
+		}
+	}
+	TestTrue(FString::Printf(TEXT("there are such parts (%d)"), Hulls), Hulls > 30);
 	return true;
 }
 

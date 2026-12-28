@@ -1,8 +1,10 @@
 #include "ProcMeshBuild.h"
 
+#include "Chaos/Convex.h"
 #include "DynamicMeshToMeshDescription.h"
 #include "Engine/StaticMesh.h"
 #include "MeshDescription.h"
+#include "PhysicsEngine/BodySetup.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshResources.h"
 #include "UObject/Package.h"
@@ -60,4 +62,17 @@ UStaticMesh* SlonkProcMesh::MakeStaticMesh(FName Name, FName SlotName, TArrayVie
 		Mesh->CalculateExtendedBounds();
 	}
 	return Mesh;
+}
+
+void SlonkProcMesh::MakeHulls(UBodySetup& Body)
+{
+	Body.CreatePhysicsMeshes();   // (first: it clears what it cannot make)
+	for (FKConvexElem& Part : Body.AggGeom.ConvexElems)
+	{
+		if (Part.GetChaosConvexMesh() || Part.VertexData.Num() < 4) { continue; }
+		TArray<Chaos::FConvex::FVec3Type> Points;
+		Points.Reserve(Part.VertexData.Num());
+		for (const FVector& V : Part.VertexData) { Points.Add(Chaos::FConvex::FVec3Type(V)); }
+		Part.SetConvexMeshObject(Chaos::FConvexPtr(new Chaos::FConvex(Points, 0.0f)));
+	}
 }

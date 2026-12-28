@@ -5,6 +5,7 @@
 #include "Engine/StaticMesh.h"
 #include "MeshDescription.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "ProcMeshBuild.h"
 #include "StaticMeshAttributes.h"
 
 using namespace UE::Geometry;
@@ -316,7 +317,7 @@ UStaticMesh* SlonkBuildings::GetMesh(EBuildingKind Kind)
 			BS->AggGeom.ConvexElems.Add(MoveTemp(C));
 		}
 		BS->CollisionTraceFlag = CTF_UseSimpleAsComplex;
-		BS->CreatePhysicsMeshes();
+		SlonkProcMesh::MakeHulls(*BS);
 	}
 	GMeshes[K] = Mesh;
 	return Mesh;

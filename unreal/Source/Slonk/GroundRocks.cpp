@@ -8,6 +8,7 @@
 #include "Engine/StaticMesh.h"
 #include "MeshDescription.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "ProcMeshBuild.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshResources.h"
 #include "UObject/Package.h"
@@ -214,7 +215,7 @@ UStaticMesh* SlonkGroundRocks::GetMesh(EGroundRock Kind)
 		Hull.UpdateElemBox();
 		BS->AggGeom.ConvexElems.Add(Hull);
 		BS->CollisionTraceFlag = CTF_UseSimpleAsComplex;
-		BS->CreatePhysicsMeshes();
+		SlonkProcMesh::MakeHulls(*BS);
 	}
 	GGroundRocks[K] = Mesh;
 	return Mesh;

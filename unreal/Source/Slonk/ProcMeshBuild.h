@@ -8,6 +8,7 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 
+class UBodySetup;
 class UStaticMesh;
 
 namespace SlonkProcMesh
@@ -110,4 +111,11 @@ namespace SlonkProcMesh
 	 */
 	SLONK_API UStaticMesh* MakeStaticMesh(FName Name, FName SlotName, TArrayView<const UE::Geometry::FDynamicMesh3> Lods, TArrayView<const float> ScreenSizes, const FVector& BoundsExtension,
 		bool bTangents = false);
+
+	/**
+	 * CreatePhysicsMeshes for a body made in code of a mesh that belongs to no world, with convex parts: the editor works
+	 * their hulls out there, a packaged game only for a body in a world, and a part without one is not solid. Here any it
+	 * left are made from the part's points.
+	 */
+	SLONK_API void MakeHulls(UBodySetup& Body);
 }

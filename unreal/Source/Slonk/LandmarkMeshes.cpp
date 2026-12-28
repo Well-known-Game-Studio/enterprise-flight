@@ -636,7 +636,7 @@ UStaticMesh* SlonkLandmarks::GetMesh(ELandmark Kind)
 			BS->AggGeom.ConvexElems.Add(Hull);
 		}
 		BS->CollisionTraceFlag = CTF_UseSimpleAsComplex;
-		BS->CreatePhysicsMeshes();
+		SlonkProcMesh::MakeHulls(*BS);
 	}
 	GLandmarkMeshes[K] = Mesh;
 	return Mesh;

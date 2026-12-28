@@ -1236,6 +1236,18 @@ void UShipInteriorComponent::MakeStopDoor(int32 Stop, int32 Zone, const FVector&
 	StopDoors.Add(Stop, D);
 }
 
+const FPlanBay* UShipInteriorComponent::BayBefore(const FPlanStretch& S, int32 i) const
+{
+	if (i > 0) { return &S.Bays[i - 1]; }
+	if (S.bEnd0 || S.Bays.Num() == 0) { return nullptr; }
+	// A ring's last bay ends where its first begins; else another passage of the deck may, the two being one run.
+	for (const FPlanStretch& O : Plan.Stretches)
+	{
+		if (O.Deck == S.Deck && !O.bEnd1 && O.Bays.Num() && FVector::Dist2D(O.Bays.Last().P1, S.Bays[0].P0) < 50.0 && FVector::DotProduct(O.Bays.Last().Dir(), S.Bays[0].Dir()) > 0.5) { return &O.Bays.Last(); }
+	}
+	return nullptr;
+}
+
 void UShipInteriorComponent::DrawBay(FZone& Z, const FPlanStretch& S, int32 i, double Floor)
 {
 	using namespace SlonkPlan;
@@ -1264,17 +1276,19 @@ void UShipInteriorComponent::DrawBay(FZone& Z, const FPlanStretch& S, int32 i, d
 			Cant(Z, Fb, 0, Rw, Sg, W - 6.0, Z2, C - 6.0, H, PanelGrey, 12.0, false);
 		}
 	};
-	const FVector Prev = i > 0 ? S.Bays[i - 1].Dir() : B.Dir();
-	Frame(B.P0, (Prev + B.Dir()).GetSafeNormal2D(), i > 0 || !S.bEnd0 ? B.TurnIn : 0.0);
+	const FPlanBay* Before = BayBefore(S, i);
+	const FVector Prev = Before ? Before->Dir() : B.Dir();
+	const double Turn = Before ? FMath::Acos(FMath::Clamp(FVector::DotProduct(Prev, B.Dir()), -1.0, 1.0)) : 0.0;
+	Frame(B.P0, (Prev + B.Dir()).GetSafeNormal2D(), Turn);
 	if (i == S.Bays.Num() - 1) { Frame(B.P1, B.Dir(), 0.0); }
 	// Where a side goes from leaning panels to an upright wall (a door's bay), what the lean leaves open above and below,
 	// behind the rib: in slices, each no deeper than the rib hides, and at a turn as wide as it (the upright wall's end and
 	// the ceiling over it stand off by the wedge the turn opens).
-	for (int32 s = 0; s < 2 && i > 0; ++s)
+	for (int32 s = 0; s < 2 && Before; ++s)
 	{
-		if ((B.Side[s] == EPlanWall::Panel) == (S.Bays[i - 1].Side[s] == EPlanWall::Panel)) { continue; }
+		if ((B.Side[s] == EPlanWall::Panel) == (Before->Side[s] == EPlanWall::Panel)) { continue; }
 		const FRunFrameRef Fb(FVector(B.P0.X, B.P0.Y, Floor), (Prev + B.Dir()).GetSafeNormal2D());
-		const double Sg = s == 0 ? 1.0 : -1.0, Along = 14.0 + 2.0 * (W + T) * FMath::Abs(FMath::Tan(B.TurnIn / 2));
+		const double Sg = s == 0 ? 1.0 : -1.0, Along = 14.0 + 2.0 * (W + T) * FMath::Tan(Turn / 2);
 		auto Close = [&](double ULo, double ZLo, double UHi, double ZHi)
 		{
 			const int32 N = 4;
@@ -1307,7 +1321,9 @@ void UShipInteriorComponent::DrawBay(FZone& Z, const FPlanStretch& S, int32 i, d
 			Cant(Z, Fr, 0, La, Sg, W, Z2, C, H, PanelLight, 4.0, false);
 			continue;
 		}
-		// The full-width deck already extends under the wall. Only the ceiling needs infill.
+		// The full-width deck already extends under the wall. Only the ceiling needs infill. (The wall is a room's front wall
+		// too, and goes up into its ceiling.)
+		const double Top = H + WallTop;
 		Inst(Z, Fr.At(0, Sg * (C + W) / 2, H - 2.0), FVector(L, W - C + 2.0, 4.0), Fr.Q, PanelDark, false);
 		if (Kind == EPlanWall::Open)
 		{
@@ -1318,11 +1334,11 @@ void UShipInteriorComponent::DrawBay(FZone& Z, const FPlanStretch& S, int32 i, d
 		if (Kind == EPlanWall::DoorOpen || Kind == EPlanWall::DoorShut || Kind == EPlanWall::Lift)
 		{
 			const double Side = (L - DoorW) / 2;
-			Inst(Z, Fr.At(-(L / 2 - Side / 2), Sg * (W + T / 2), H / 2), FVector(Side, T, H), Fr.Q, PanelLight, true);
-			Inst(Z, Fr.At((L / 2 - Side / 2), Sg * (W + T / 2), H / 2), FVector(Side, T, H), Fr.Q, PanelLight, true);
-			Inst(Z, Fr.At(0, Sg * (W + T / 2), (DoorH + H) / 2), FVector(DoorW, T, H - DoorH), Fr.Q, PanelLight, true);
+			Inst(Z, Fr.At(-(L / 2 - Side / 2), Sg * (W + T / 2), Top / 2), FVector(Side, T, Top), Fr.Q, PanelLight, true);
+			Inst(Z, Fr.At((L / 2 - Side / 2), Sg * (W + T / 2), Top / 2), FVector(Side, T, Top), Fr.Q, PanelLight, true);
+			Inst(Z, Fr.At(0, Sg * (W + T / 2), (DoorH + Top) / 2), FVector(DoorW, T, Top - DoorH), Fr.Q, PanelLight, true);
 		}
-		else { Inst(Z, Fr.At(0, Sg * (W + T / 2), H / 2), FVector(L, T, H), Fr.Q, PanelLight, true); }
+		else { Inst(Z, Fr.At(0, Sg * (W + T / 2), Top / 2), FVector(L, T, Top), Fr.Q, PanelLight, true); }
 		if (Kind == EPlanWall::Flat) { continue; }
 		// The doorway's frame: jambs and head proud of the wall, lamps each side, the sill.
 		for (double A : { -1.0, 1.0 })
@@ -1381,8 +1397,8 @@ void UShipInteriorComponent::DrawRoom(FZone& Z, const FPlanRoom& R, double Floor
 		if (Len < 1.0) { return; }
 		const FVector Mid = (A + B) * 0.5;
 		const FRunFrameRef Fr(FVector(Mid.X, Mid.Y, Floor), B - A);
-		// (From under the floor's face to over the ceiling's: a slit between them would look out into space.)
-		Inst(Z, Fr.At(0, 0, H / 2 - 1.5), FVector(Len + 12.0, 12.0, H + 3.0), Fr.Q, PanelLight, true);
+		// (From under the floor's face to over the ceiling's, WallTop: a slit between them would look out into space.)
+		Inst(Z, Fr.At(0, 0, (H + WallTop - 3.0) / 2), FVector(Len + 12.0, 12.0, H + WallTop + 3.0), Fr.Q, PanelLight, true);
 		Inst(Z, Fr.At(0, 0, 10.0), FVector(Len, 14.0, 20.0), Fr.Q, PanelDark, false);
 	};
 	Wall(R.Corners[0], R.Corners[3]);
@@ -1403,7 +1419,7 @@ void UShipInteriorComponent::DrawRoom(FZone& Z, const FPlanRoom& R, double Floor
 	const FVector SlabC = R.Center - In * (Bow / 2);
 	const FVector SlabSize(R.Half.X * 2 + Bow + 12.0, Wide * 2 + 12.0, 4.0);
 	Inst(Z, FVector(SlabC.X, SlabC.Y, Floor - 3.0 - Nudge), SlabSize, Q, bSoft ? Carpet : DeckPlate, true);
-	Inst(Z, FVector(SlabC.X, SlabC.Y, Floor + H + 1.8 - Nudge), SlabSize, Q, PanelGrey, false);
+	Inst(Z, FVector(SlabC.X, SlabC.Y, Floor + H + 4.0 + Nudge), SlabSize, Q, PanelGrey, false);
 	// Lights.
 	const int32 N = R.Half.Y > 300.0 ? 2 : 1;
 	for (int32 k = 0; k < N; ++k)

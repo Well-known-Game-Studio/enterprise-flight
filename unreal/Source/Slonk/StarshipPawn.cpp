@@ -368,7 +368,8 @@ FBox AStarshipPawn::MeshPointsBox(const UStaticMesh& Mesh)
 	const FStaticMeshRenderData* Data = Mesh.GetRenderData();
 	if (!Data || Data->LODResources.Num() == 0) { return Box; }
 	const FPositionVertexBuffer& PB = Data->LODResources[0].VertexBuffers.PositionVertexBuffer;
-	if (PB.GetVertexData() == nullptr) { return Box; }
+	// (Cooked without CPU access they are freed once the graphics card has them, and the buffer still points at them.)
+	if (PB.GetVertexData() == nullptr || (FPlatformProperties::RequiresCookedData() && !Mesh.bAllowCPUAccess)) { return Box; }
 	for (uint32 i = 0; i < PB.GetNumVertices(); ++i) { Box += FVector(PB.VertexPosition(i)); }
 	return Box;
 }
