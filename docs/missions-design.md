@@ -72,10 +72,11 @@ after any change and loaded with the game instance, like the crew.
 
 ## 5. The panel, the HUD, the console
 
-`-` (or Missions from the main computer, `ship ui missions`) opens the board: left the open missions, the inbox or
-the log (Show cycles); right the selected mission's brief, its present situation with the options as buttons, the
-party note and the log. Sidebar: Accept, Abandon (confirmed), Set Course (nav target on the mission's target),
-Crew, Main Menu. The HUD shows one MISSION line: the active mission with the nearest deadline, whether its target
+`-` (or Missions from the main computer, `ship ui missions`) opens the board: a tab each for the board (what is
+open and what is offered), the inbox, the log and the fleet, with the list and a summary of what is chosen in it. Opened, a mission has the
+panel: its situation and its log set to be read, its choices under them, and at the right what the chosen one takes, who
+is to go (press their cards) and the button that carries it out ([ui-design.md](ui-design.md)). Sidebar: Accept, Abandon
+(confirmed), Set Course (nav target on the mission's target), Crew, Main Menu. The HUD shows one MISSION line: the active mission with the nearest deadline, whether its target
 is in range, how many more are active and what waits on the board. The bridge log carries the operations officer's
 "subspace message from Starfleet" and the sightings that start an event. Console: `ship mission list | log | inbox
 | read <n> | show <id> | accept <id> | act [<id>] <option> | party <id> <names> | abandon <id> | here | dev <kind>

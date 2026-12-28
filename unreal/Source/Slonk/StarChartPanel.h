@@ -48,6 +48,8 @@ public:
 	AActor* GetSelected() const { return Selected.Get(); }
 	FString GetSelectedLabel() const { return SelectedLabel; }
 	void SelectActor(AActor* Actor);
+	/** On to the next of what is shown, or back to the one before, round: the bodies, then the other systems. */
+	void Step(int32 By);
 	void ResetView();
 	/** Pan to the ship and zoom in on its neighbourhood. */
 	void CentreOnShip();
@@ -115,6 +117,9 @@ private:
 	// Scene, rebuilt every tick and laid out every paint.
 	mutable TArray<FBody> Bodies;
 	mutable TArray<FFarStar> FarStars;
+	/** The list of them: the first in sight, how many there is height for, how wide it is (0: none). */
+	mutable int32 FarFirst = 0, FarFits = 0;
+	mutable double FarW = 0.0;
 	mutable FVector ShipRel = FVector::ZeroVector, ShipFwd = FVector::ForwardVector;
 	mutable double MaxR = 1.0, Scale = 1.0, BeltRadiusCm = 0.0;
 	mutable FVector2D Centre = FVector2D::ZeroVector, LaidOutSize = FVector2D::ZeroVector;
@@ -134,8 +139,8 @@ protected:
 	virtual void Refresh() override;
 	virtual FString PanelTitle() const override { return TEXT("Stellar Cartography"); }
 	virtual FLinearColor FrameColor() const override { return Lcars::Periwinkle; }
-	virtual FVector2D PanelSize() const override { return FVector2D(1540.0, 880.0); }
-	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual bool OnKey(const FKey& Key, bool bShift) override;
+	virtual FString HintText() const override { return TEXT("Page Up, Page Down: choose      Enter: set course      1, 2, 3: how far      I: what is marked      Arrows: buttons      Esc: close"); }
 
 private:
 	void SetCourse(AActor* Actor);
@@ -145,12 +150,10 @@ private:
 	UPROPERTY() TObjectPtr<UVerticalBox> FilterMenu;
 	UPROPERTY() TObjectPtr<UBorder> FilterBacking;
 	UPROPERTY() TArray<TObjectPtr<UButton>> FilterItems;
-	int32 StyledFilter = -1;
 	UPROPERTY() TObjectPtr<UButton> TiltButton;
 	UPROPERTY() TObjectPtr<UButton> HeadingButton;
 	UPROPERTY() TObjectPtr<UButton> MinimapButton;
 	UPROPERTY() TObjectPtr<UTextBlock> Footer;
-	UPROPERTY() TArray<TObjectPtr<UButton>> ScopeButtons;
+	UPROPERTY() TObjectPtr<UTextBlock> SelectedLine;
 	UPROPERTY() TObjectPtr<UTextBlock> ScopeTitle;
-	int32 StyledScope = -1;
 };

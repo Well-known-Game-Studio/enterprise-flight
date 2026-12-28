@@ -184,6 +184,22 @@ const TCHAR* SlonkAssize::MeasureText(EMeasure M)
 	return T[FMath::Clamp((int32)M, 0, Measures - 1)];
 }
 
+const TCHAR* SlonkAssize::MeasureHead(EMeasure M)
+{
+	static const TCHAR* T[Measures] = { TEXT("Well meant"), TEXT("Good came of it"), TEXT("Nobody else paid"), TEXT("By her orders"), TEXT("Asked of her") };
+	return T[FMath::Clamp((int32)M, 0, Measures - 1)];
+}
+
+const TCHAR* SlonkAssize::PriceText(int32 White)
+{
+	static const TCHAR* T[SeatCount + 1] = {
+		TEXT("None, and the stones strike her: a hard blow, people hurt, and Starfleet will not like it; and it sits once fewer for her after that, till it has honoured her."),
+		TEXT("One, and she lies a day with her core cold."),
+		TEXT("Two, and she goes."),
+		TEXT("Three white, and she goes with honour, and whatever the road had against her is struck out.") };
+	return T[FMath::Clamp(White, 0, (int32)SeatCount)];
+}
+
 FString SlonkAssize::FactsText(int32 Facts)
 {
 	FString T; for (int32 m = 0; m < Measures; ++m) { if (((Facts >> m) & 1) != 0) { T += (T.IsEmpty() ? TEXT("") : TEXT(", ")) + FString(FactText((EMeasure)m)); } }

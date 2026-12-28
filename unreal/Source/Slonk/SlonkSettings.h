@@ -1,4 +1,5 @@
-// Slonk - player settings that persist between sessions (the LCARS typeface for now), with a save slot behind them.
+// Slonk - player settings that persist between sessions (how the LCARS panels are set and move, the ground's detail),
+// with a save slot behind them.
 
 #pragma once
 
@@ -14,7 +15,11 @@ class SLONK_API USlonkSettingsSaveGame : public USaveGame
 	GENERATED_BODY()
 
 public:
+	/** ELcarsTypeface: 0 is the default, and what a save that chose nothing says. (Until the panels had two faces of type
+	 *  together, 0 was Roboto throughout, their default then: those saves get the new default too.) */
 	UPROPERTY() uint8 Typeface = 0;
+	/** ELcarsMotion. */
+	UPROPERTY() uint8 Motion = 0;
 	/** The ground detail as saves before GroundReach kept it. A save keeps only what differs from these defaults, so this
 	 *  default must stay what those builds had (2, their default and their farthest): a save without it said 2. */
 	UPROPERTY() uint8 GroundDetail = 2;
@@ -35,6 +40,9 @@ public:
 
 	ELcarsTypeface GetTypeface() const { return Typeface; }
 	void SetTypeface(ELcarsTypeface Face);
+	/** How much the panels move. */
+	ELcarsMotion GetMotion() const { return Motion; }
+	void SetMotion(ELcarsMotion InMotion);
 
 	/** How far the ground's rocks and plants reach: 0 near (each class on its own levels), 1 far, 2 farther, 3
 	 *  farthest, 4 to the horizon. Each step about doubles the trees' reach; Horizon takes as many more of their levels
@@ -48,7 +56,8 @@ public:
 
 private:
 	void Save() const;
-	ELcarsTypeface Typeface = ELcarsTypeface::Standard;
+	ELcarsTypeface Typeface = ELcarsTypeface::Lcars;
+	ELcarsMotion Motion = ELcarsMotion::Full;
 	int32 GroundDetail = DefaultGroundDetail;
 	static const TCHAR* SlotName;
 };

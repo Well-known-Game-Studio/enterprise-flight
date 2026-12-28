@@ -146,9 +146,9 @@ some for those who care about them, and the mood of the roster is the captain's 
 ## 6. The crew panel
 
 An LCARS panel (`=`; `ship ui crew`): the roster by department with rank, posting, watch, condition and mood,
-filters (department, watch, in trouble, away), sort; a personnel file for the selected person (identity, skills
-and facets as bars, traits, needs, desires and fears, relationships, the personal log); and the captain's actions
-as the sidebar. The senior officers' files are a click from the existing boards. The HUD shows a morale line when
+a tab each for the senior staff, those in trouble, everyone and every department; a personnel file for the person
+opened (identity, skills and facets as bars, traits, needs, desires and fears, relationships, the personal log), which
+has the panel while the list is a strip beside it; and the captain's actions with it ([ui-design.md](ui-design.md)). The senior officers' files are a click from the existing boards. The HUD shows a morale line when
 it is low and an away-party line while one is out.
 
 ## 7. Persistence

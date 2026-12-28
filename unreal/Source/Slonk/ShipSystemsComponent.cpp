@@ -1,4 +1,5 @@
 #include "ShipSystemsComponent.h"
+#include "SlonkUIRoot.h"
 #include "CrewRoster.h"
 #include "GameClock.h"
 #include "PlanetBody.h"
@@ -104,7 +105,7 @@ void UShipSystemsComponent::Report(EStation From, const FString& Text, const FLi
 	++LogRevision;
 	UE_LOG(LogTemp, Log, TEXT("Bridge log: %s: %s"), *Speaker, *Text);
 	if (Log.Num() > 200) { Log.RemoveAt(0, Log.Num() - 200); }
-	if (AStarshipPawn* S = Ship()) { S->ScreenMessage(FString::Printf(TEXT("%s: %s"), *Speaker, *Text), Color.ToFColor(true), 5.f); }
+	USlonkUIRoot::Message(this, Text, Color.ToFColor(true), 5.f, Speaker);
 }
 
 void UShipSystemsComponent::ReportAs(const FString& Speaker, const FString& Text, const FLinearColor& Color)
@@ -114,7 +115,7 @@ void UShipSystemsComponent::ReportAs(const FString& Speaker, const FString& Text
 	++LogRevision;
 	UE_LOG(LogTemp, Log, TEXT("Bridge log: %s: %s"), *Speaker, *Text);
 	if (Log.Num() > 200) { Log.RemoveAt(0, Log.Num() - 200); }
-	if (AStarshipPawn* S = Ship()) { S->ScreenMessage(FString::Printf(TEXT("%s: %s"), *Speaker, *Text), Color.ToFColor(true), 5.f); }
+	USlonkUIRoot::Message(this, Text, Color.ToFColor(true), 5.f, Speaker);
 }
 
 bool UShipSystemsComponent::IsUnderFire() const

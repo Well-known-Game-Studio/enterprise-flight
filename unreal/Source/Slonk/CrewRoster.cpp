@@ -2170,6 +2170,34 @@ FString UCrewRosterSubsystem::Memorial()
 	return Names.Num() > 0 ? FString::Printf(TEXT("The ship stands for %s"), *FString::Join(Names, TEXT(", "))) : TEXT("The ship stands a moment for those lost elsewhere");
 }
 
+float UCrewRosterSubsystem::Able(const FCrewMember& M, ECrewSkill Skill, FName Group)
+{
+	float E = M.Skill(Skill) + (M.Facet(ECrewFacet::Discipline) - 50.f) / 10.f - M.Stress * 20.f - (1.f - M.Need(ECrewNeed::Rest)) * 12.f;
+	if (M.Condition == ECrewCondition::Injured) { E -= 15.f; }
+	if (M.HasTrait(TEXT("Perfectionist"))) { E += 4.f; }
+	E += M.Trust * 6.f;   // steadier under a captain they believe in
+	// Dealing with a people or a power: a grudge shows, a sympathy helps, most of all in a parley or a search.
+	if (!Group.IsNone()) { const float B = M.Bias(Group); E += (Skill == ECrewSkill::Diplomacy || Skill == ECrewSkill::Security) ? (B < 0.f ? B * 20.f : B * 8.f) : B * 4.f; }
+	return E;
+}
+
+TArray<int32> UCrewRosterSubsystem::WhoCan(const TArray<int32>& Ids) const
+{
+	// Each person once, and only those who can make the attempt.
+	TArray<int32> Party;
+	for (int32 Id : Ids) { const FCrewMember* M = Find(Id); if (M && (M->IsAboard() || M->Condition == ECrewCondition::Away) && M->Condition != ECrewCondition::Critical) { Party.AddUnique(Id); } }
+	return Party;
+}
+
+float UCrewRosterSubsystem::Chance(ECrewSkill Skill, float Difficulty, const TArray<int32>& Ids, float CaptainBonus, FName Group) const
+{
+	float Best = -FLT_MAX, Sum = 0.f; int32 N = 0;
+	for (int32 Id : WhoCan(Ids)) { const float E = Able(*Find(Id), Skill, Group); Best = FMath::Max(Best, E); Sum += E; ++N; }
+	if (N == 0) { return 0.f; }
+	const float Even = Best + (N > 1 ? (Sum - Best) / (N - 1) * 0.25f : 0.f) + CaptainBonus - Difficulty;
+	return FMath::Clamp((Even + CheckRoll) / (2.f * CheckRoll), 0.f, 1.f);
+}
+
 FCrewCheck UCrewRosterSubsystem::Check(ECrewSkill Skill, float Difficulty, const TArray<int32>& InIds, float CaptainBonus, FName Group)
 {
 	FCrewCheck Out;
@@ -2182,28 +2210,20 @@ FCrewCheck UCrewRosterSubsystem::Check(ECrewSkill Skill, float Difficulty, const
 		if (const FCrewMember* H = Head(D)) { Ids.Add(H->Id); }
 		if (const FCrewMember* S = Second(D)) { Ids.Add(S->Id); }
 	}
-	// Each person once, and only those who can make the attempt.
-	TArray<int32> Party;
-	for (int32 Id : Ids) { const FCrewMember* M = Find(Id); if (M && (M->IsAboard() || M->Condition == ECrewCondition::Away) && M->Condition != ECrewCondition::Critical) { Party.AddUnique(Id); } }
-	Ids = Party;
+	Ids = WhoCan(Ids);
 	float Best = -FLT_MAX, Worst = FLT_MAX, Sum = 0.f; int32 N = 0;
 	for (int32 Id : Ids)
 	{
 		const FCrewMember* M = Find(Id);
 		if (!M) { continue; }
-		float E = M->Skill(Skill) + (M->Facet(ECrewFacet::Discipline) - 50.f) / 10.f - M->Stress * 20.f - (1.f - M->Need(ECrewNeed::Rest)) * 12.f;
-		if (M->Condition == ECrewCondition::Injured) { E -= 15.f; }
-		if (M->HasTrait(TEXT("Perfectionist"))) { E += 4.f; }
-		E += M->Trust * 6.f;   // steadier under a captain they believe in
-		// Dealing with a people or a power: a grudge shows, a sympathy helps, most of all in a parley or a search.
-		if (!Group.IsNone()) { const float B = M->Bias(Group); E += (Skill == ECrewSkill::Diplomacy || Skill == ECrewSkill::Security) ? (B < 0.f ? B * 20.f : B * 8.f) : B * 4.f; }
+		const float E = Able(*M, Skill, Group);
 		if (E > Best) { Best = E; Out.BestId = Id; }
 		if (E < Worst) { Worst = E; Out.WorstId = Id; }
 		Sum += E; ++N;
 	}
 	if (N == 0) { Out.Summary = TEXT("Nobody to make the attempt"); return Out; }
 	const float Support = N > 1 ? (Sum - Best) / (N - 1) * 0.25f : 0.f;
-	const float Roll = Rng.FRandRange(-15.f, 15.f);
+	const float Roll = Rng.FRandRange(-CheckRoll, CheckRoll);
 	const float Effective = Best + Support + CaptainBonus + Roll;
 	Out.Margin = Effective - Difficulty;
 	Out.bSuccess = Out.Margin >= 0.f;

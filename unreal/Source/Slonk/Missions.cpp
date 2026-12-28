@@ -385,6 +385,34 @@ UFrontierSubsystem* UMissionSubsystem::Frontier() const
 	return GetGameInstance() ? GetGameInstance()->GetSubsystem<UFrontierSubsystem>() : nullptr;
 }
 
+void UMissionSubsystem::Think(FMission& M, int32 By)
+{
+	Standing += By;
+	M.Regard = (M.Regard == FMission::NoRegard ? 0 : M.Regard) + By;
+}
+
+FString UMissionSubsystem::RememberedText(const FMission& M)
+{
+	struct FKept { EMissionKind Kind; const TCHAR* Exit; const TCHAR* Text; };
+	static const FKept Kept[] = {
+		{ EMissionKind::TimeLoop, TEXT("Answered"), TEXT("The old road's locks are known aboard, and have been answered.") },
+		{ EMissionKind::TimeLoop, TEXT("Broken"), TEXT("A lock on the old road is broken, and word of it seems to go down the road.") },
+		{ EMissionKind::Leviathan, TEXT("Given"), TEXT("It had what it wanted of this ship. The next may know of it.") },
+		{ EMissionKind::Leviathan, TEXT("Driven"), TEXT("It was driven off by her guns. The next may know of it.") },
+		{ EMissionKind::Leviathan, TEXT("Slipped"), TEXT("It was left astern, and still wants what it wanted.") },
+		{ EMissionKind::GlassWorld, TEXT("Opened"), TEXT("What was learned at the opening will serve at the next.") },
+		{ EMissionKind::Assize, TEXT("Honoured"), TEXT("Whatever the road had against her is struck out.") },
+		{ EMissionKind::Assize, TEXT("Condemned"), TEXT("It sits once fewer for her, till it has honoured her.") },
+		{ EMissionKind::Assize, TEXT("Contempt"), TEXT("It sits once fewer for her, till it has honoured her.") },
+		{ EMissionKind::Assize, TEXT("Seated"), TEXT("One of ours sits on it.") },
+		{ EMissionKind::Assize, TEXT("Closed"), TEXT("It found against itself. There will be no more of them.") } };
+	if (M.IsOpen()) { return FString(); }
+	// (Only when the old one was given a berth, however it ended.)
+	if (M.Kind == EMissionKind::LostBoat && M.Marks.Contains(FName(TEXT("Berthed")))) { return TEXT("Somebody aboard has met such an hour before."); }
+	for (const FKept& K : Kept) { if (K.Kind == M.Kind && M.Exit == FName(K.Exit)) { return K.Text; } }
+	return FString();
+}
+
 void UMissionSubsystem::AddStanding(int32 Delta, const FString& Why)
 {
 	Standing += Delta;
@@ -986,7 +1014,7 @@ void UMissionSubsystem::EndGlass(FMission& M, const TCHAR* Exit)
 	auto Lost = [&](int32 Loss, const TCHAR* Why, const FString& Text)
 	{
 		ActSaid += (ActSaid.IsEmpty() ? TEXT("") : TEXT(" ")) + Text;
-		M.Log.Add(TEXT("      ") + Text); Close(M, EMissionState::Failed, Why); Standing -= Loss; ++Failed; PayScience(M, Text);
+		M.Log.Add(TEXT("      ") + Text); Close(M, EMissionState::Failed, Why); Think(M, -Loss); ++Failed; PayScience(M, Text);
 		Report(FString::Printf(TEXT("%s: failed. Starfleet's regard: %d."), *M.Title, -Loss), FLinearColor(1.f, 0.6f, 0.5f));
 	};
 	auto Struck = [&](float Blow) { if (AStarshipPawn* Ship = GetWorld() ? CrewedShip() : nullptr) { if (Ship->Systems) { Ship->Systems->OnHit(Blow, Blow); } } };
@@ -1101,6 +1129,7 @@ void UMissionSubsystem::GlassFollows(FMission& M)
 		Legacy.AddUnique(TEXT("Glass.Opened")); Legacy.Remove(TEXT("Glass.Left"));
 		if (X && !M.Group.IsNone()) { X->RecordContact(M.Group.ToString(), M.TargetName, 1, bStayed ? TEXT("They opened their own sky, some hours after the ship had done with it") : TEXT("They opened their own sky, some hours after the ship had left it")); }
 		Felt(TEXT("World.Opened"), 0.7f, TEXT("The world the ship had left to itself opened its own sky"));
+		M.Regard = (M.Regard == FMission::NoRegard ? 0 : M.Regard) + (30);
 		AddStanding(30, FString::Printf(TEXT("%s: %s"), *M.Title, bStayed ? TEXT("opened, after all") : TEXT("word from astern")));
 	}
 	else if (Turn == EGlassTurn::Armed)
@@ -1318,7 +1347,7 @@ void UMissionSubsystem::EndBoat(FMission& M, const TCHAR* Exit)
 		M.ScienceEarned += 60; Legacy.AddUnique(TEXT("Boat.Lost"));
 		const FString Text = FString::Printf(TEXT("%s That is how the page would have had it. But the old boat %s, and went in ahead of everything, and the light shut on it."), *SlonkBoat::LossLine(H, SlonkBoat::FirstLoss(H, S.Orders)), SlonkBoat::Set(S.Orders, EBoatOrder::Boat) ? TEXT("was out there already") : TEXT("was out of the bay by then, with nobody's leave"));
 		Said(Text); M.Log.Add(TEXT("      ") + Text);
-		Close(M, EMissionState::Failed, TEXT("lost, but for the old one")); Standing -= BoatLostLoss; ++Failed; PayScience(M, Text);
+		Close(M, EMissionState::Failed, TEXT("lost, but for the old one")); Think(M, -BoatLostLoss); ++Failed; PayScience(M, Text);
 		Report(FString::Printf(TEXT("%s: failed. Starfleet's regard: %d."), *M.Title, -BoatLostLoss), FLinearColor(1.f, 0.6f, 0.5f));
 		Pay(false);
 		if (Body && Ship) { Body->Hour(true, BoatBlow); }
@@ -1333,6 +1362,7 @@ void UMissionSubsystem::EndBoat(FMission& M, const TCHAR* Exit)
 		Said(Text); M.Log.Add(TEXT("      ") + Text);
 		M.FollowAtHours = Hours() + FMath::Max(M.HoursLeft, 1.0);
 		Close(M, EMissionState::Abandoned, TEXT("left to the next ship")); PayScience(M, Text);
+		M.Regard = (M.Regard == FMission::NoRegard ? 0 : M.Regard) + (-BoatLeftLoss);
 		AddStanding(-BoatLeftLoss, FString::Printf(TEXT("%s: left where it lay"), *M.Title));
 		if (Body) { Body->LeaveIt(); }
 		Berth();
@@ -1358,6 +1388,7 @@ void UMissionSubsystem::BoatFollows(FMission& M)
 	M.Log.Add(FString::Printf(TEXT("%.1f  From astern: %s"), Stardate(), *Text));
 	Report(FString::Printf(TEXT("Captain, word from astern. %s"), *Text), bThrough ? FLinearColor(0.6f, 1.f, 0.6f) : FLinearColor(1.f, 0.75f, 0.5f), ECrewDepartment::Operations);
 	if (UCrewRosterSubsystem* R = Roster()) { FCrewExperience E; E.Tag = bThrough ? TEXT("Rescue") : TEXT("Loss.Civilians"); E.Intensity = bThrough ? 0.5f : 0.7f; E.Text = bThrough ? TEXT("Another ship brought through by orders we left for her") : TEXT("A ship lost by orders we left for her, in an hour that was ours to meet"); E.bCaptainsChoice = true; R->Experience(E); }
+	M.Regard = (M.Regard == FMission::NoRegard ? 0 : M.Regard) + (bThrough ? BoatAsternRegard : -BoatAsternLoss);
 	AddStanding(bThrough ? BoatAsternRegard : -BoatAsternLoss, FString::Printf(TEXT("%s: the %s"), *M.Title, *M.Astern));
 	Dirty();
 }
@@ -1428,7 +1459,7 @@ FString UMissionSubsystem::AssizeText(const FMission& M) const
 		Lines.Add(FString::Printf(TEXT("Science has it off the stone itself: the %s hears %s."), Which[FMath::Clamp(S.Read, 0, 2)], SlonkAssize::MeasureText(Hears[FMath::Clamp(S.Read, 0, 2)])));
 	}
 	Lines.Add(Left == 1 ? TEXT("The next is the last, and she is judged by it.") : S.bRests ? TEXT("She rests her case on the next that is put: what the lamps show for it is the judgment.") : TEXT("The next is put to be heard only. When she rests her case on one, what the lamps show for it is the judgment; and at the last sitting she is judged by whatever is put."));
-	Lines.Add(TEXT("Three white, and she goes with honour, and whatever the road had against her is struck out. Two, and she goes. One, and she lies a day with her core cold. None, and the stones strike her: a hard blow, people hurt, and Starfleet will not like it; and it sits once fewer for her after that, till it has honoured her."));
+	{ FString Prices; for (int32 White = SlonkAssize::SeatCount; White >= 0; --White) { Prices += (Prices.IsEmpty() ? TEXT("") : TEXT(" ")) + FString(SlonkAssize::PriceText(White)); } Lines.Add(Prices); }
 	Lines.Add(TEXT("It can be asked to hear a deed of its own. It shut the road, on those who were on it: well meant, by its own orders, and asked of it; but no good came of it, and others paid. If more lamps go out for that than show white, it has found against itself, and will not sit again on anybody. If not, it will take the asking ill: all that none white would bring her, and the worse thought of at home."));
 	{
 		const UCrewRosterSubsystem* R = Roster(); const FCrewMember* Who = R ? R->Find(AssizeJudge(M)) : nullptr;
@@ -1498,7 +1529,7 @@ void UMissionSubsystem::EndAssize(FMission& M, const TCHAR* Exit)
 	auto Lost = [&](int32 Regard, const TCHAR* Why, const FString& Text)
 	{
 		Said(Text); M.Log.Add(TEXT("      ") + Text);
-		Close(M, EMissionState::Failed, Why); Standing += Regard; ++Failed; PayScience(M, Text);
+		Close(M, EMissionState::Failed, Why); Think(M, Regard); ++Failed; PayScience(M, Text);
 		Report(FString::Printf(TEXT("%s: failed. Starfleet's regard: %d."), *M.Title, Regard), FLinearColor(1.f, 0.6f, 0.5f));
 	};
 	M.Exit = Way;
@@ -1568,7 +1599,7 @@ void UMissionSubsystem::Expire()
 		{
 			Close(M, EMissionState::Expired, M.Kind == EMissionKind::Assist ? TEXT("their work went on without us") : TEXT("the offer lapsed"));
 			if (M.Kind == EMissionKind::Assist) { if (UFleetSubsystem* F = Fleet()) { F->SetAssistMission(M.TargetName, -1); } }   // her file no longer points at it
-			if (M.Source == EMissionSource::Starfleet) { Standing -= M.Standing / 4; Report(FString::Printf(TEXT("%s: Starfleet's orders went unanswered. Noted at Command."), *M.Title), FLinearColor(1.f, 0.75f, 0.5f), ECrewDepartment::Operations); }
+			if (M.Source == EMissionSource::Starfleet) { Think(M, -(M.Standing / 4)); Report(FString::Printf(TEXT("%s: Starfleet's orders went unanswered. Noted at Command."), *M.Title), FLinearColor(1.f, 0.75f, 0.5f), ECrewDepartment::Operations); }
 		}
 		else if (M.Kind == EMissionKind::Impact)
 		{
@@ -1580,7 +1611,7 @@ void UMissionSubsystem::Expire()
 		else
 		{
 			Close(M, EMissionState::Failed, TEXT("the deadline passed"));
-			Standing -= M.Standing / 2; ++Failed;
+			Think(M, -(M.Standing / 2)); ++Failed;
 			if (M.Kind == EMissionKind::Support) { if (UFleetSubsystem* F = Fleet()) { F->SupportResolved(M.TargetName, false, true); } }
 			Report(FString::Printf(TEXT("%s: the deadline has passed. Starfleet will want to know why."), *M.Title), FLinearColor(1.f, 0.6f, 0.5f));
 			if (UCrewRosterSubsystem* R = Roster()) { FCrewExperience E; E.Tag = M.Kind == EMissionKind::Rescue || M.Kind == EMissionKind::Medical ? TEXT("Loss.Civilians") : TEXT("Order.Refused"); E.Intensity = 0.5f; E.Place = M.TargetName; E.Group = M.Group; E.Text = FString::Printf(TEXT("%s left undone"), *M.Title); E.bCaptainsChoice = true; R->Experience(E); }
@@ -2260,7 +2291,7 @@ void UMissionSubsystem::AfterOption(FMission& M, const FMissionOption& O, bool b
 			else
 			{
 				M.Log.Add(TEXT("      The coordinates point beyond the catalogue; there is nowhere to follow them yet."));
-				Close(M, EMissionState::Completed, TEXT("the signal read, its source beyond reach")); Standing += M.Standing / 2; ++Completed;
+				Close(M, EMissionState::Completed, TEXT("the signal read, its source beyond reach")); Think(M, M.Standing / 2); ++Completed;
 				PayScience(M, TEXT("The signal read; its source beyond the catalogue."));
 				Report(FString::Printf(TEXT("%s: complete. Starfleet's regard: %+d."), *M.Title, M.Standing / 2), FLinearColor(0.6f, 1.f, 0.6f));
 			}
@@ -2519,7 +2550,7 @@ void UMissionSubsystem::CompleteOutside(FMission& M, const FString& Why, const F
 {
 	M.Log.Add(FString::Printf(TEXT("      %s"), *Text));
 	Close(M, EMissionState::Completed, Why);
-	Standing += M.Standing; ++Completed;
+	Think(M, M.Standing); ++Completed;
 	PayScience(M, Text);
 	Report(FString::Printf(TEXT("%s: complete. Starfleet's regard: %+d."), *M.Title, M.Standing), FLinearColor(0.6f, 1.f, 0.6f));
 }
@@ -2556,7 +2587,7 @@ void UMissionSubsystem::ImpactOutcome(const FString& Rock, const FString& World,
 		MP->Log.Add(FString::Printf(TEXT("      %s"), *Text));
 		Close(*MP, EMissionState::Failed, MP->IsOpen() ? TEXT("the rock landed") : TEXT("the rock landed after all"));
 		const int32 Loss = MP->FailLoss >= 0 ? MP->FailLoss : MP->Standing / 2;
-		Standing -= Loss; ++Failed;
+		Think(*MP, -Loss); ++Failed;
 		Report(FString::Printf(TEXT("%s: failed. Starfleet's regard: %d."), *MP->Title, -Loss), FLinearColor(1.f, 0.6f, 0.5f));
 	}
 	Dirty();
@@ -2681,7 +2712,7 @@ void UMissionSubsystem::FleetWorkOver(int32 MissionId, bool bTheirSuccess)
 	{
 		if (M.Id != MissionId || !M.IsOpen()) { continue; }
 		if (M.Kind == EMissionKind::Assist) { Close(M, EMissionState::Expired, bTheirSuccess ? TEXT("they finished without us") : TEXT("their work came to nothing before we lent a hand")); }
-		else { Close(M, EMissionState::Failed, TEXT("the ship could not wait")); Standing -= M.Standing / 2; ++Failed; Report(FString::Printf(TEXT("%s: too late; she has given up waiting for us."), *M.Title), FLinearColor(1.f, 0.6f, 0.5f)); }
+		else { Close(M, EMissionState::Failed, TEXT("the ship could not wait")); Think(M, -(M.Standing / 2)); ++Failed; Report(FString::Printf(TEXT("%s: too late; she has given up waiting for us."), *M.Title), FLinearColor(1.f, 0.6f, 0.5f)); }
 	}
 }
 
@@ -2759,7 +2790,7 @@ bool UMissionSubsystem::Abandon(int32 Id, FString& OutReply)
 		if (M.Kind == EMissionKind::Assize && M.State == EMissionState::Active) { OutReply = TEXT("It has the ship, and does not rise till it has judged her: its sentence can be taken unheard, by the order on the board"); return false; }
 		const bool bWasActive = M.State == EMissionState::Active;
 		Close(M, EMissionState::Abandoned, TEXT("by the captain's decision"));
-		if (bWasActive && M.Source != EMissionSource::Event) { Standing -= M.Standing / 2; ++Failed; }
+		if (bWasActive && M.Source != EMissionSource::Event) { Think(M, -(M.Standing / 2)); ++Failed; }
 		// She is told no help is coming and goes on alone with the day she has left; only its end counts as no help came.
 		if (M.Kind == EMissionKind::Support) { if (UFleetSubsystem* F = Fleet()) { F->SupportDeclined(M.TargetName); } }
 		if (M.Kind == EMissionKind::Assist) { if (UFleetSubsystem* F = Fleet()) { F->SetAssistMission(M.TargetName, -1); } }
@@ -2827,6 +2858,62 @@ TArray<int32> UMissionSubsystem::PartyFor(const FMission& M, const FMissionOptio
 	Best.Sort([](const TPair<float, int32>& A, const TPair<float, int32>& B) { return A.Key > B.Key; });
 	for (int32 i = 0; i < Best.Num() && Out.Num() < 4; ++i) { Out.Add(Best[i].Value); }
 	return Out;
+}
+
+TArray<int32> UMissionSubsystem::WhoGoes(const FMission& M, const FMissionOption& O) const
+{
+	TArray<int32> Party = PartyFor(M, O);
+	// (What is only an order given wants nobody in particular: a named party none of whom can stand does not stop it.)
+	if (Party.Num() == 0 && O.bSure && M.Party.Num() > 0 && O.Does != FName(TEXT("Officer"))) { FMission Anybody; Anybody.Id = M.Id; Party = PartyFor(Anybody, O); }
+	if (O.Does == FName(TEXT("Officer")) && Party.Num() > 1) { Party.SetNum(1); }   // (one goes, and goes alone)
+	return Party;
+}
+
+TArray<int32> UMissionSubsystem::WhoMight(const FMission& M, const FMissionOption& O, int32 Most) const
+{
+	TArray<int32> Out = WhoGoes(M, O);
+	UCrewRosterSubsystem* R = Roster();
+	if (!R) { return Out; }
+	FMission Own; Own.Id = M.Id;
+	for (int32 Id : PartyFor(Own, O)) { if (Out.Num() < Most) { Out.AddUnique(Id); } }   // (whom the department would send, when others are named)
+	TArray<TPair<float, int32>> Best;
+	for (const FCrewMember& C : R->GetRoster()) { if (C.IsFit() && C.IsAboard() && !Out.Contains(C.Id)) { Best.Add({ UCrewRosterSubsystem::Able(C, O.Skill, M.Group), C.Id }); } }
+	Best.Sort([](const TPair<float, int32>& A, const TPair<float, int32>& B) { return A.Key != B.Key ? A.Key > B.Key : A.Value < B.Value; });
+	for (int32 i = 0; i < Best.Num() && Out.Num() < Most; ++i) { Out.Add(Best[i].Value); }
+	return Out;
+}
+
+float UMissionSubsystem::Odds(const FMission& M, const FMissionOption& O) const
+{
+	const UCrewRosterSubsystem* R = Roster();
+	if (!R) { return 0.f; }
+	const TArray<int32> Party = WhoGoes(M, O);
+	if (Party.Num() == 0) { return 0.f; }
+	// (Work already done carries without a check, as an order does: see Act.)
+	return O.bSure || O.bNeedsSurvey || O.bNeedsWorks ? 1.f : R->Chance(O.Skill, O.Difficulty, Party, 0.f, M.Group);
+}
+
+bool UMissionSubsystem::IsGuess(const FMission& M, const FMissionOption& O)
+{
+	// By what all of them have, right or wrong: the one way out, that more than one of the options is said to be.
+	const FMissionStage* St = M.Current();
+	if (!St || O.Exit.IsNone()) { return false; }
+	int32 N = 0; for (const FMissionOption& Each : St->Options) { if (Each.Exit == O.Exit) { ++N; } }
+	return N > 1;
+}
+
+bool UMissionSubsystem::IsStanding(const FMission& M, const FMissionOption& O)
+{
+	if (M.Kind == EMissionKind::Assize) { return O.Does == FName(TEXT("Rests")); }
+	if (M.Kind == EMissionKind::LostBoat) { for (int32 k = 0; k < SlonkBoat::OrderCount; ++k) { if (O.Does == BoatOrderName(k)) { return true; } } }
+	return false;
+}
+
+bool UMissionSubsystem::IsGiven(const FMission& M, const FMissionOption& O)
+{
+	if (M.Kind == EMissionKind::Assize) { return O.Does == FName(TEXT("Rests")) && SlonkAssize::Taken(M.Gauges).bRests; }
+	if (M.Kind == EMissionKind::LostBoat) { const FBoatState S = SlonkBoat::Taken(M.Gauges); for (int32 k = 0; k < SlonkBoat::OrderCount; ++k) { if (O.Does == BoatOrderName(k)) { return SlonkBoat::Set(S.Orders, (EBoatOrder)k); } } }
+	return false;
 }
 
 void UMissionSubsystem::Hurt(const FMission& M, const TArray<int32>& Party, float Risk)
@@ -2904,10 +2991,7 @@ bool UMissionSubsystem::Act(int32 Id, int32 Option, FMissionOutcome& Out, FStrin
 		if (O.Does == FName(TEXT("Judge")) && AssizeJudge(M) < 0) { OutReply = TEXT("There is nobody it would take: no head of a department, and nobody who is not fit"); return false; }
 	}
 	if (O.Does == FName(TEXT("Lamp")) && IsDriveCold()) { OutReply = TEXT("The core is cold, Captain: there is nothing in it to give them"); return false; }
-	TArray<int32> Party = PartyFor(M, O);
-	// (What is only an order given wants nobody in particular: a named party none of whom can stand does not stop it.)
-	if (Party.Num() == 0 && O.bSure && M.Party.Num() > 0 && O.Does != FName(TEXT("Officer"))) { const TArray<int32> Named = MoveTemp(M.Party); M.Party.Reset(); Party = PartyFor(M, O); M.Party = Named; }
-	if (O.Does == FName(TEXT("Officer")) && Party.Num() > 1) { Party.SetNum(1); }   // (one goes, and goes alone)
+	TArray<int32> Party = WhoGoes(M, O);
 	if (Party.Num() == 0) { OutReply = M.Party.Num() > 0 ? TEXT("None of the named party is fit and aboard; name another (ship mission party <id> <names>)") : TEXT("Nobody fit to send"); return false; }
 	if (O.bNeedsWorks)
 	{
@@ -2983,7 +3067,7 @@ bool UMissionSubsystem::Act(int32 Id, int32 Option, FMissionOutcome& Out, FStrin
 			// A leviathan given what it wanted: the less for every misreading on the way to it.
 			if (bLeviathan && M.Exit == FName(TEXT("Given"))) { M.Standing = LevGivenRegard(M); }
 			Close(M, EMissionState::Completed, C.bSuccess ? TEXT("carried through") : TEXT("done, though not well"));
-			Standing += C.bSuccess ? M.Standing : M.Standing / 3; ++Completed;
+			Think(M, C.bSuccess ? M.Standing : M.Standing / 3); ++Completed;
 			PayScience(M, Out.Text);
 			Report(FString::Printf(TEXT("%s: complete. Starfleet's regard: %+d."), *M.Title, C.bSuccess ? M.Standing : M.Standing / 3), FLinearColor(0.6f, 1.f, 0.6f));
 		}
@@ -2991,7 +3075,7 @@ bool UMissionSubsystem::Act(int32 Id, int32 Option, FMissionOutcome& Out, FStrin
 		{
 			const int32 Loss = M.FailLoss >= 0 ? M.FailLoss : M.Standing / 2;
 			Close(M, EMissionState::Failed, Out.Text);
-			Standing -= Loss; ++Failed;
+			Think(M, -Loss); ++Failed;
 			Report(FString::Printf(TEXT("%s: failed. Starfleet's regard: %d."), *M.Title, -Loss), FLinearColor(1.f, 0.6f, 0.5f));
 		}
 		AfterOption(M, O, C.bSuccess, true, bSucceeded);
