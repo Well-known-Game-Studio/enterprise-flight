@@ -326,8 +326,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCitiesStreetsTest, "Slonk.Cities.Streets"
 bool FSlonkCitiesStreetsTest::RunTest(const FString& Parameters)
 {
 	// A grid town's buildings stand along its streets and none in them: no corner of one, nor the middle of a side, over the
-	// pavement, but the landing pad's at its heart; and most of them within a garden's depth of one. In the middle of a
-	// city its lots are full: most of the ground five to ten metres in from a street there is under a building.
+	// pavement, but the landing pad's at its heart; and most of them within a garden's depth of one. In the middle of the
+	// fullest city of a few (another may lie on a hillside) most of the ground five to ten metres in from a street is under one.
 	const FPlanetTerrainParams P = Earthish();
 	for (const ETechAge Age : { ETechAge::Industrial, ETechAge::Modern, ETechAge::Starfaring })
 	{
@@ -411,7 +411,7 @@ bool FSlonkCitiesTreesTest::RunTest(const FString& Parameters)
 	const FPlanetTerrainParams P = Earthish();
 	const FCivilization Civ = SlonkCivs::Make(ETechAge::Modern, 0.f, 0.f, false);
 	constexpr int32 Most = 1500;
-	int32 Towns = 0, Trees = 0, Lawns = 0, InStreet = 0, InHouse = 0;
+	int32 Towns = 0, Trees = 0, Lawns = 0, InStreet = 0, InHouse = 0, Room = 0, Thinned = 0;
 	for (int32 i = 0; i < 120 && Towns < 4; ++i)
 	{
 		const FVector Dir = Fib((i * 397 + 5) % 1320, 1320);
@@ -429,6 +429,24 @@ bool FSlonkCitiesTreesTest::RunTest(const FString& Parameters)
 		TArray<FTownBuilding> Planted = MoveTemp(Green[(int32)EBuildingKind::Tree]);
 		Green[(int32)EBuildingKind::Tree].Reset();
 		TestTrue(TEXT("no more trees than asked for"), Planted.Num() <= Most);
+		// Asked for fewer than there is room for, it has about as many, and as great a share of them in its outer half as with all.
+		TArray<FTownBuilding> Full[(int32)EBuildingKind::Count];
+		SlonkCities::BuildTown(P, Civ, T, Full, 2500, 100000);
+		const auto Outer = [&](const TArray<FTownBuilding>& Of)
+		{
+			int32 N = 0;
+			for (const FTownBuilding& B : Of) { N += FVector::Dist(B.GetLocation().GetSafeNormal() * P.RadiusCm, T.LocalCm) > 0.7 * T.RadiusCm ? 1 : 0; }
+			return (double)N / FMath::Max(Of.Num(), 1);
+		};
+		const TArray<FTownBuilding>& Whole = Full[(int32)EBuildingKind::Tree];
+		Room += Whole.Num();
+		if (Whole.Num() <= Most) { TestEqual(TEXT("every tree there is room for, where that is no more than are asked for"), Planted.Num(), Whole.Num()); }
+		else
+		{
+			++Thinned;
+			TestEqual(FString::Printf(TEXT("all the trees asked for (with room for %d)"), Whole.Num()), Planted.Num(), Most);
+			TestTrue(FString::Printf(TEXT("thinned alike from its heart to its edge (%.2f of them in its outer half, %.2f of all)"), Outer(Planted), Outer(Whole)), FMath::Abs(Outer(Planted) - Outer(Whole)) < 0.06);
+		}
 		bool bSame = true;
 		for (int32 k = 0; k < (int32)EBuildingKind::Count; ++k)
 		{
@@ -445,13 +463,13 @@ bool FSlonkCitiesTreesTest::RunTest(const FString& Parameters)
 		for (int32 b = Houses; b < Built.All.Num(); ++b)
 		{
 			const FBuilt::FB& Tree = Built.All[b];
-			// (An avenue's middle is more than 21 m in from its lots, half a lot of 36 m or more and three metres; its green 4.5 m to a side.
-			// One there is off every street and avenue that crosses it.)
+			// (An avenue's middle is half a lot and three metres in from its lots, and its green 4.5 m to a side. One there is off
+			// every street and avenue that crosses it.)
 			const FVector2D Off = SlonkCities::OffStreetsCm(P, T, Tree.Up);
 			++Trees;
 			const double Least = FMath::Min(Off.X, Off.Y), Across = FMath::Max(Off.X, Off.Y);
 			Lawns += Least > 0.0 ? 1 : 0;
-			InStreet += Least <= 0.0 && (Least > -2100.0 + 450.0 || Across <= 0.0) ? 1 : 0;
+			InStreet += Least <= 0.0 && (Least > 450.0 - 0.5 * SlonkCities::LotPitchCm(T.Seed) - 300.0 || Across <= 0.0) ? 1 : 0;
 			Built.ForNear(b, [&](int32 j)
 			{
 				if (j >= Houses) { return; }
@@ -461,9 +479,10 @@ bool FSlonkCitiesTreesTest::RunTest(const FString& Parameters)
 			});
 		}
 	}
-	AddInfo(FString::Printf(TEXT("%d trees in %d towns, %d of them in gardens; %d in a street, %d in a building"), Trees, Towns, Lawns, InStreet, InHouse));
+	AddInfo(FString::Printf(TEXT("%d trees in %d towns with room for %d (%d of them thinned), %d in gardens; %d in a street, %d in a building"), Trees, Towns, Room, Thinned, Lawns, InStreet, InHouse));
 	TestTrue(TEXT("towns with trees to look at"), Towns >= 3 && Trees > 200);
 	TestTrue(TEXT("trees in the gardens and down the avenues"), Lawns > 20 && Trees - Lawns > 20);
+	TestTrue(TEXT("a town with room for more than are asked for"), Thinned > 0);
 	TestEqual(TEXT("no tree stands in a street"), InStreet, 0);
 	TestEqual(TEXT("no tree stands in a building"), InHouse, 0);
 	return true;
@@ -494,6 +513,8 @@ bool FSlonkCitiesToTheEdgeTest::RunTest(const FString& Parameters)
 		{
 			TArray<FTownBuilding> By[(int32)EBuildingKind::Count];
 			SlonkCities::BuildTown(P, Civ, Cities[c], By, SlonkCities::MostInTown);
+			// (Not counting what they stand on, which the most there may be does not.)
+			By[(int32)EBuildingKind::Footing].Reset();
 			for (const TArray<FTownBuilding>& K : By)
 			{
 				Num[c] += K.Num();

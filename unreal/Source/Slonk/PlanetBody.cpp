@@ -3923,6 +3923,7 @@ void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
 		// (UPlanetTerrainComponent::BuildSlots), and the rest are the frame's.)
 		const int32 AtOnce = FMath::Clamp(FTaskGraphInterface::Get().GetNumWorkerThreads() / 4, 1, 8);
 		// (And of trees, beside them.)
+		constexpr int32 MostPlanted = 40000;
 		int32 Built = 0, Planted = 0;
 		for (int32 i0 = 0; i0 < Towns.Num() && Built <= 100000; i0 += AtOnce)
 		{
@@ -3933,7 +3934,7 @@ void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
 			{
 				Laid[i].SetNum((int32)EBuildingKind::Count);
 				const double Off = FVector::Dist(Towns[i0 + i].LocalCm, Centre) - Towns[i0 + i].RadiusCm;
-				SlonkCities::BuildTown(P, Who, Towns[i0 + i], Laid[i].GetData(), SlonkCities::MostInTown, Off < TreesWithin ? MostTrees : 0);
+				SlonkCities::BuildTown(P, Who, Towns[i0 + i], Laid[i].GetData(), SlonkCities::MostInTown, Off < TreesWithin && Planted <= MostPlanted ? MostTrees : 0);
 			}, EParallelForFlags::BackgroundPriority | EParallelForFlags::Unbalanced);
 			for (int32 i = 0; i < Num; ++i)
 			{
@@ -3944,7 +3945,7 @@ void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
 				{
 					const int32 N = Laid[i][K].Num();
 					if ((EBuildingKind)K != EBuildingKind::Tree) { Built += N; }
-					else if (N == 0 || Planted > 40000) { continue; }
+					else if (N == 0 || Planted > MostPlanted) { continue; }
 					else { Planted += N; Res->Treed.Add(Towns[i0 + i].Seed); }
 					Res->Instances[K].Append(MoveTemp(Laid[i][K]));
 				}

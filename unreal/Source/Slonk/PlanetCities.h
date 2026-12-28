@@ -49,8 +49,8 @@ namespace SlonkCities
 	 *  game thread. MaxTrees over 0: and a grid town's trees, down the middle of its avenues and in its gardens, no more than
 	 *  that (beside MaxBuildings; the buildings are the same with them or without). */
 	SLONK_API void BuildTown(const FPlanetTerrainParams& P, const FCivilization& Civ, const FTownSite& Town, TArray<FTownBuilding>* OutByKind, int32 MaxBuildings = 2500, int32 MaxTrees = 0);
-	/** The most buildings the game lays out in one town: more than the largest city has lots for (some 16,000), as its streets
-	 *  are paved and lit to its edge whether there are houses along them or not. */
+	/** The most buildings the game lays out in one town, what they stand on not counted: more than the largest city has lots for,
+	 *  as its streets are paved and lit to its edge whether there are houses along them or not. */
 	constexpr int32 MostInTown = 20000;
 	/** The towns that are built, by their numbers with how strong each is, as the terrain material looks them up
 	 *  (Shaders/Streets.ush's SlonkTownBuilt): TownMapSide squared texels, a town at the one its number's low half gives or, where
@@ -91,6 +91,8 @@ namespace SlonkCities
 	/** How far a point (a unit direction, planet-local) is off a grid town's streets and avenues, their pavements with them, cm:
 	 *  under 0 on one, as the terrain material paves them (Shaders/Streets.ush) and its buildings stand along them. */
 	SLONK_API double OffStreetCm(const FPlanetTerrainParams& P, const FTownSite& Town, const FVector& Dir);
+	/** A grid town's lots, cm from one to the next, by its number. */
+	SLONK_API double LotPitchCm(uint32 Seed);
 	/** The same of the streets and avenues that run each way: X off those across the town's x, Y off those across its y. */
 	SLONK_API FVector2D OffStreetsCm(const FPlanetTerrainParams& P, const FTownSite& Town, const FVector& Dir);
 	/** What the material paints a point as, in words (whose ground, lived at or not, which road), for logs and tests. */

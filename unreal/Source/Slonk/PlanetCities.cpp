@@ -1243,31 +1243,14 @@ namespace
 		if (MaxTrees <= 0) { return; }
 
 		// Its trees, when all it builds stands: a row down the green of each avenue, but at its crossings, and in what is left of
-		// its lots, most toward its edge. Where there is room for more than are had, they are thinned alike from its heart to its edge.
-		int32 Trees = 0;
+		// its lots, most toward its edge. The places for them are found first, as far as the town's own plan tells, and planted in
+		// an order of chance: where there are more than may be had they are thinned alike from its heart to its edge.
+		TArray<TPair<FVector2D, uint32>> Spots;
+		const FVector2D X2(1.0, 0.0);
+		auto Spot = [&](const FVector2D& C2, uint32 H) { if (Ways.Clear(C2, X2, 200.0, 200.0) && Parks.Clear(C2, X2, 200.0, 200.0)) { Spots.Add({ C2, H }); } };
 		const int32 AvenueTrees = FMath::Max(1, FMath::RoundToInt32(Pitch / 1500.0));
-		double Room = 0.0;
 		for (const FIntPoint& G : Order)
 		{
-			const double D2 = FVector2D(G.X, G.Y).SizeSquared() * Pitch * Pitch / FMath::Max(Town.RadiusCm * Town.RadiusCm, 1.0);
-			const bool bX = ((G.X % 5) + 5) % 5 == 0, bY = ((G.Y % 7) + 7) % 7 == 0;
-			Room += bX != bY ? AvenueTrees * (1.0 - 0.6 * D2) : (bX ? 0.0 : 3.0 * (0.15 + 0.5 * D2));
-		}
-		const double Kept = FMath::Min(1.0, 0.95 * MaxTrees / FMath::Max(Room, 1.0));
-		auto Plant = [&](const FVector2D& C2, uint32 H)
-		{
-			const FVector2D X2(1.0, 0.0);
-			if (Trees >= MaxTrees || Hash01(Mix(H, 9u)) > Kept || !Ways.Clear(C2, X2, 200.0, 200.0) || !Parks.Clear(C2, X2, 200.0, 200.0)) { return; }
-			const FVector Dir = Ways.DirOf(C2);
-			const FPlanetTerrainSample S = SlonkTerrain::Sample(P, Dir, 400.0);
-			if (!Buildable(S) || S.Slope > 0.35f || S.Ice > 0.3f || S.Wet < 0.22f || !Own.Owns(Dir, 300.0)) { return; }
-			const double Yaw = 2.0 * PI * Hash01(Mix(H, 1u)), W = 480.0 + 380.0 * Hash01(Mix(H, 2u));
-			Place(OutByKind, K::Tree, Dir, F.GX * FMath::Cos(Yaw) + F.GY * FMath::Sin(Yaw), R, S.HeightCm, W, W * (0.85 + 0.3 * Hash01(Mix(H, 3u))), W * (1.15 + 0.4 * Hash01(Mix(H, 4u))), 30.0);
-			++Trees;
-		};
-		for (const FIntPoint& G : Order)
-		{
-			if (Trees >= MaxTrees) { break; }
 			const uint32 H = Mix(Town.Seed ^ 0x7e335u, (uint32)(G.X + 4096) * 65537u + (uint32)(G.Y + 4096));
 			const FVector2D At = FVector2D(G.X, G.Y) * Pitch;
 			const double D2 = At.SizeSquared() / FMath::Max(Town.RadiusCm * Town.RadiusCm, 1.0);
@@ -1279,7 +1262,7 @@ namespace
 					const uint32 Hk = Mix(H, 0x10u + k);
 					if (Hash01(Mix(Hk, 5u)) > 0.15 + 0.5 * D2) { continue; }
 					const FVector2D C2(FMath::Lerp(Lot.Min.X + 150.0, Lot.Max.X - 150.0, (double)Hash01(Mix(Hk, 6u))), FMath::Lerp(Lot.Min.Y + 150.0, Lot.Max.Y - 150.0, (double)Hash01(Mix(Hk, 7u))));
-					if (Lots.Free(C2, FVector2D(1.0, 0.0), 260.0, 260.0)) { Plant(C2, Hk); }
+					if (Lots.Free(C2, X2, 260.0, 260.0)) { Spot(C2, Hk); }
 				}
 				continue;
 			}
@@ -1289,8 +1272,25 @@ namespace
 			for (int32 k = 0; k < AvenueTrees; ++k)
 			{
 				const FVector2D C2 = At + (bX ? FVector2D(0.0, 1.0) : FVector2D(1.0, 0.0)) * (((k + 0.5) / AvenueTrees - 0.5) * Pitch);
-				if (Plan.StreetAcrossCm(bX ? C2.Y : C2.X, bX ? 7.0 : 5.0) > 1150.0) { Plant(C2, Mix(H, 0x20u + (uint32)k)); }
+				if (Plan.StreetAcrossCm(bX ? C2.Y : C2.X, bX ? 7.0 : 5.0) > 1150.0) { Spot(C2, Mix(H, 0x20u + (uint32)k)); }
 			}
+		}
+		Spots.Sort([](const TPair<FVector2D, uint32>& A, const TPair<FVector2D, uint32>& B)
+		{
+			const uint32 Ha = Mix(A.Value, 9u), Hb = Mix(B.Value, 9u);
+			return Ha != Hb ? Ha < Hb : (A.Key.Y != B.Key.Y ? A.Key.Y < B.Key.Y : A.Key.X < B.Key.X);
+		});
+		int32 Trees = 0;
+		for (const TPair<FVector2D, uint32>& At : Spots)
+		{
+			const uint32 H = At.Value;
+			if (Trees >= MaxTrees) { break; }
+			const FVector Dir = Ways.DirOf(At.Key);
+			const FPlanetTerrainSample S = SlonkTerrain::Sample(P, Dir, 400.0);
+			if (!Buildable(S) || S.Slope > 0.35f || S.Ice > 0.3f || S.Wet < 0.22f || !Own.Owns(Dir, 300.0)) { continue; }
+			const double Yaw = 2.0 * PI * Hash01(Mix(H, 1u)), W = 480.0 + 380.0 * Hash01(Mix(H, 2u));
+			Place(OutByKind, K::Tree, Dir, F.GX * FMath::Cos(Yaw) + F.GY * FMath::Sin(Yaw), R, S.HeightCm, W, W * (0.85 + 0.3 * Hash01(Mix(H, 3u))), W * (1.15 + 0.4 * Hash01(Mix(H, 4u))), 30.0);
+			++Trees;
 		}
 	}
 
@@ -1656,6 +1656,8 @@ bool SlonkCities::FindTown(TConstArrayView<FColor> Texels, uint32 Seed, float& O
 	}
 	return false;
 }
+
+double SlonkCities::LotPitchCm(uint32 Seed) { return FGridPlan(Seed).Pitch; }
 
 FVector2D SlonkCities::OffStreetsCm(const FPlanetTerrainParams& P, const FTownSite& Town, const FVector& Dir)
 {
