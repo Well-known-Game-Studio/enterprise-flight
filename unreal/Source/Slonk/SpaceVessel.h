@@ -398,4 +398,6 @@ protected:
 private:
 	SlonkDock::FGate Gates[SlonkDock::Ports];
 	UPROPERTY(Transient) TArray<TObjectPtr<UDynamicMeshComponent>> Leaves;
+	UPROPERTY(Transient) TArray<TObjectPtr<UDynamicMeshComponent>> Workbees;
+	double ServiceTime = 0.;
 };

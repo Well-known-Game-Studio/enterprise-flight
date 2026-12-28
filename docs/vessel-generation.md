@@ -24,7 +24,7 @@ These are initial designs. The cargo is fixed geometry. It does not yet detach o
 
 ## Spacedock entrances
 
-The three entrances face 60, 180 and 300 degrees in station space. In each port frame X points out, Y follows the paired sliding doors and Z points up the shaft. Multiply coordinates by the diameter and apply the station transform. At a 5.5 km base, the opening between the posts is about 655 m wide and the sill clearance is 319 m high. The approach centreline runs from (0.84, 0, 0.29) to (0.36, 0, 0.29). Follow the paired floor and ceiling lights and stop before the service gantries.
+The three entrances face 60, 180 and 300 degrees in station space. In each port frame X points out, Y follows the paired sliding doors and Z points up the shaft. Multiply coordinates by the diameter and apply the station transform. At a 5.5 km base, the clear lane tested across the sloped mouth is 319 m wide by 165 m high. The approach centreline runs from (0.84, 0, 0.45) to (0.31, 0, 0.45). Follow the paired floor and ceiling lights and stop before the service gantries.
 
 Approach slowly. The doors take six simulation seconds to open. Station rotation pauses during approach and while any door is moving or open. Each doorway senses ships independently, including unpiloted shuttles. Its wider threshold keeps the panels open for an off-centre ship, with an eight-second hold after departure and an eight-second closing cycle. A ship returning mid-cycle reverses the panels. The sensors test actor origins and assume normal docking speeds. They do not predict warp-speed crossings or arbitrate competing traffic. Proximity resupply is unchanged.
 
@@ -34,7 +34,7 @@ The [Federation station gallery](https://www.ex-astris-scientia.org/scans/fedsta
 
 | Family | Shape retained across seeds | Variable structures |
 | --- | --- | --- |
-| Spacedock | domed crown, three functioning entrances, flared lower section | shipyard arms, shaft decks, hanging equipment |
+| Spacedock | shallow crown, three sloping entrances, stepped shaft and lower globe | mast arrays, berth occupancy and gallery details |
 | K-7 | three equally spaced terminal skirts and tiered concourse | transfer decks, lifts, terminal span and roof ribs |
 | Regula | observatory and instrument drum on an open frame | suspended cylinders or outrigger labs, gallery count |
 | Orbital wheel | circular rim and vertical hub | braces, service towers and secondary ring |
@@ -49,11 +49,19 @@ The home system uses the research campus at Jupiter. Epsilon IX uses the relay a
 
 The [Spacedock interior miniature](https://www.ex-astris-scientia.org/scans/shipcollection/spacedock-model1.jpg) informed the vaulted roof, suspended frames and central galleries. The [film exterior](https://www.ex-astris-scientia.org/observations/11001001/02a-startrekiii.jpg) informed the stepped crown and stacked light bands. These are procedural interpretations scaled for gameplay.
 
-The three original thresholds lead to a common annular hall. The overhead shell rises from 0.32 to 0.402 diameters, while the lower shell drops from 0.26 to 0.178. The central tower is solid. A berth sits to either side of each entrance at X 0.322 and Y ±0.092 in port coordinates. Their different heights help distinguish them on approach. Drydocks are open to space at both ends. Keep to the longitudinal axis through each frame. Small hangars have a solid back wall.
+Dry docks are open to space at both ends. Keep to the longitudinal axis through each frame. Small hangars have a solid back wall.
 
 DockModules uses station-local coordinates. An FModule supplies three mesh targets, diameter, origin, yaw and scale. Cradle repeats 0.018-unit sections along X. Hangar extends from its back wall toward +X. The frames, galleries, lit fixtures and recessed bays are part of the station meshes. No additional actors tick per berth. Current docking is manual. There is no collision-triggered repair, occupant allocation, automatic mooring or new resupply rule.
 
-The Berths test traces across different headings, frame counts and scales and checks the back walls. Clearance checks the gate mechanics, the lane and the open space above and below each berth approach. The Unreal preview used an additional stationary Miranda for scale. It is not a permanent occupant.
+The Berths test traces across different headings, frame counts and scales and checks the back walls. Clearance checks the gate mechanics, the lane and the open space above and below each berth approach.
+
+## R49 Spacedock
+
+The [side elevation](https://www.ex-astris-scientia.org/scans/shipcollection/spacedock-side.jpg) guided the proportions of the crown, shoulder, shaft and globe. StationKit builds the lower body. SlonkDock builds the hollow crown with radial plating, overhead lighting and stacked galleries around a solid core. The repair frames moved inside. Keep the three working doors for gameplay. The raised entrance invalidates the old R48 approach height.
+
+Each entrance serves two berths at (0.251, ±0.084, 0.45). A seed selects which side receives a 243 m Miranda and its umbilical. These three ships share the station mesh and cannot depart or activate a gate. The other three berths remain open. Six nonblocking workbees follow local elliptical routes beside the lanes. BeePose controls position and heading independently of station rotation. These are visual service craft with no traffic assignments.
+
+For an in-game clearance check, trace from X 0.64 to 0.18 at Z 0.435, 0.45 and 0.465 across the lane at Y ±0.029 and just off centre. All nine rays should strike a closed gate and clear an open one. Repeat on neighbouring ports to check independent operation.
 
 ## Next experiments
 

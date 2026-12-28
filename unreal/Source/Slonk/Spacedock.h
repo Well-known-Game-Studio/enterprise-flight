@@ -8,9 +8,18 @@ class UDynamicMesh;
 namespace SlonkDock
 {
 	constexpr int32 Ports = 3;
-	constexpr double Deck = .26, Roof = .32, Mid = (Deck + Roof) / 2;
-	constexpr double LeafX = .472, HalfWidth = .061, Travel = .063;
-	constexpr double BerthX = .36;
+	constexpr double Deck = .429, Roof = .471, Mid = (Deck + Roof) / 2;
+	constexpr double LeafX = .393, HalfWidth = .041, Travel = .045;
+	constexpr double BerthX = .251;
+	constexpr double BerthY = .084;
+	constexpr double Slope = 2.5;
+	inline FVector Berth(int Side) { return {BerthX, Side*BerthY, Mid}; }
+	inline bool OccupiedBerth(int Seed,int Port,int Side)
+	{
+		return Side==((Port+int(uint32(Seed)%2))%2 ? 1 : -1);
+	}
+	FTransform BeePose(int Index,double Seconds,double Diameter);
+	void BuildBee(UDynamicMesh* Mesh);
 	inline FRotator Bearing(int32 Index) { return FRotator(0., 60.+120.*Index, 0.); }
 	inline FVector LocalPoint(int32 Index, double Diameter, const FVector& At)
 	{
@@ -35,7 +44,7 @@ namespace SlonkDock
 	};
 	inline bool InApproach(const FVector& P)
 	{
-		return P.X >= .25 && P.X <= .84 && FMath::Abs(P.Y) < .112 && FMath::Abs(P.Z-Mid) < .065;
+		return P.X >= .155 && P.X <= .84 && FMath::Abs(P.Y) < .112 && FMath::Abs(P.Z-Mid) < .065;
 	}
 	inline bool InThreshold(const FVector& P)
 	{

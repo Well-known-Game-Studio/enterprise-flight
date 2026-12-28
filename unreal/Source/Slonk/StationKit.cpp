@@ -304,108 +304,119 @@ namespace SlonkStation
 
 			void Shipyard() const
 			{
-				// Separate pressure-hull belts, panel risers and window wells
-				// follow the crown profile. No geometry crosses the gate slots.
-				for (int I=0; I<48; ++I)
+				// Diameters and heights read from the side elevation. The heavy
+				// shoulder, long machinery shaft and lower globe share one skin.
+				RevolveZ(H,FVector::ZeroVector,Scaled({
+					{0,-.58},{.065,-.58},{.079,-.574},{.10,-.555},{.118,-.531},
+					{.129,-.503},{.133,-.478},{.133,-.470},{.127,-.469},{.127,-.458},
+					{.133,-.457},{.132,-.442},{.124,-.412},{.107,-.385},{.09,-.367},
+					{.075,-.356},{.075,-.35},{.083,-.349},{.083,-.263},{.079,-.262},
+					{.079,-.255},{.09,-.254},{.105,-.238},{.104,-.232},{.102,-.229},
+					{.105,-.226},{.105,-.031},{.102,-.027},{.112,-.025},{.124,-.009},
+					{.222,-.006},{.237,-.003},{.247,.027},{.245,.047},{.239,.071},
+					{.227,.098},{.208,.131},{.183,.158},{.157,.181},{.135,.193},
+					{.119,.193},{.119,.199},{.124,.20},{.124,.283},{.118,.284},
+					{.118,.302},{0,.302}},D,D),96);
+				auto Stripe=[&](double Radius,double Z,double Ht,int Slot)
 				{
-					const double A=7.5*I;
-					const SlonkDock::FModule Skin{H,C,W,D,FVector::ZeroVector,A};
-					const bool Gate=(I%16 >= 7 && I%16 <=9);
-					const double Height=(I%4==0?.013:.007);
-					Skin.Part({.450,0,.378},{.026,.036,Height},I%3==0 ? 2:0,FRotator(-22,0,0));
-					Skin.Part({.451,0,.381+Height*.45},{.014,.032,.004},1,FRotator(-22,0,0));
-					Skin.Light({.454,0,.382+Height*.45},{.002,.018,.001});
-					if (!Gate)
-					{
-						for (int S : {-1,1})
-						{
-							Skin.Part({.498,0,.29+S*.027},{.007,.051,.006},1);
-							for (int J=-1; J<=1; ++J)
-							{
-								Skin.Light({.5017,.015*J,.29+S*.027},{.0006,.011,.0008},I%3==0);
-							}
-						}
-						if (I%4==0)
-						{
-							Skin.Part({.503,0,.29},{.012,.043,.028},0);
-							SlonkDock::FModule{H,C,W,D,Rad(A,.509,.29),A,.55}.Hangar(I);
-						}
-					}
-					if (I%2==0)
-					{
-						Skin.Brace({.30,0,.12},{.47,0,.20},.004,1);
-						Skin.Part({.408,0,.169},{.048,.034,.012},2,FRotator(25,0,0));
-						Skin.Light({.407,0,.161},{.003,.019,.001});
-					}
-				}
-				for (int I=0; I<3; ++I)
-				{
-					const double A=I*120.+60.;
-					const SlonkDock::FModule Gate{H,C,W,D,FVector::ZeroVector,A};
-					for (int S : {-1,1})
-					{
-						Gate.Part({.5,S*.083,.29},{.023,.019,.064},1);
-						Gate.Part({.51,S*.083,.29},{.009,.015,.044});
-						for (int J=-3; J<=3; ++J)
-						{
-							Gate.Part({.51,S*.084,.29+J*.008},{.012,.017,.002},2);
-							Gate.Light({.5146,S*.083,.294+J*.008},{.0005,.009,.001},true);
-						}
-						Gate.Brace({.498,S*.092,.318},{.47,S*.091,.364},.008,0);
-						Gate.Brace({.498,S*.092,.262},{.47,S*.091,.21},.008,0);
-					}
-				}
-				// Equipment belts start below the entire entrance assembly.
-				const double R=.155*L.Spread;
+					Drum({0,0,Z},Radius,Ht,Slot,96);
+				};
+				Stripe(.107,-.235,.005,1);
+				Stripe(.084,-.31,.003,1);
+				Stripe(.13,-.468,.009,1);
+				Stripe(.246,.023,.005,1);
+				Stripe(.122,.194,.004,1);
+				Stripe(.125,.282,.004,1);
+				Belt({0,0,-.354},.077,.0012);
+				Ports({0,0,-.257},.079,64);
+				Ports({0,0,.195},.122,72);
+				// Raised window recesses, in clusters instead of a uniformly lit belt.
 				for (int I=0; I<24; ++I)
 				{
 					const double A=I*15.;
-					Beam(Rad(A,.08,.48),Rad(A,.20,.46),.0025,1);
-					Beam(Rad(A,.20,.46),Rad(A,.35,.42),.0025,1);
-					Plate(Rad(A,.355,.418),{.022,.012,.008},A,2);
-					Drum(Rad(A,.052,.478),.004,I%3==0?.057:.031,0,8);
-				}
-				Belt({0,0,.46},.2,.002);
-				Belt({0,0,.42},.35,.003);
-				Ports({0,0,-.482},.19,72,true);
-				for (int I=0; I<L.Levels; ++I)
-				{
-					const double Z=-.192-I*.048;
-					Drum({0,0,Z},R,.032,0,48);
-					Belt({0,0,Z+.006},R,.004);
-					Ports({0,0,Z+.021},R,48,I%2==0);
-				}
-				for (int I=0; I<2*L.Bays; ++I)
-				{
-					const double A=I*180./L.Bays;
-					Plate(Rad(A,.105,-.099),{.039,.019,.136},A,1);
-					Beam(Rad(A,.091,-.143),Rad(A,.241,.104),.014);
-					Plate(Rad(A,.217,.069),{.045,.026,.087},A);
-					Drum(Rad(A,.217,.012),.012,.03,2,10);
-					if ((I%2==0) == L.bService)
+					const SlonkDock::FModule Bay{H,C,W,D,FVector::ZeroVector,A};
+					if (I%4!=0)
 					{
-						Aerial(Rad(A,.153,.455),.056);
+						Bay.Part({.234,0,.079},{.008,.032,.012},1,FRotator(-24,0,0));
+						Bay.Light({.239,0,.076},{.001,.024,.0015});
+						Bay.Part({.24,0,.072},{.004,.034,.003});
+					}
+					if (I%2==0)
+					{
+						Bay.Part({.124,0,.233},{.005,.023,.018},1);
+						Bay.Light({.1267,0,.238},{.0006,.017,.001});
+						Bay.Part({.106,0,-.183},{.004,.013,.014},1);
+						Bay.Light({.108,0,-.18},{.001,.009,.001});
+						Plate(Rad(A,.207,-.006),{.031,.021,.009},A,1);
+						Bay.Light({.207,0,-.0106},{.018,.009,.0006},true);
+					}
+					if (I%6==0)
+					{
+						Bay.Part({.106,0,-.045},{.008,.019,.022},1);
+						Bay.Light({.11,0,-.041},{.001,.013,.0015});
 					}
 				}
-				for (int I=0; I<L.Arms; ++I)
+
+				// Deck breaks and discontinuous banks of cabin lights
+				// track the changing radius of the shoulder and the lower globe.
+				for (const FVector2D Row : {FVector2D(.124,.27),FVector2D(.124,.217),
+					FVector2D(.183,.158),FVector2D(.208,.131),FVector2D(.227,.098),
+					FVector2D(.245,.047),FVector2D(.105,-.069),FVector2D(.105,-.137),
+					FVector2D(.105,-.216),FVector2D(.083,-.282),FVector2D(.083,-.338),
+					FVector2D(.107,-.385),FVector2D(.128,-.427),FVector2D(.129,-.503)})
 				{
-					const double A=360.*I/L.Arms;
-					const double Length=L.bService ? .27 : .17;
-					Plate(Rad(A,.10+.5*Length,-.178),{Length+.058,.026,.022},A,1);
-					Beam(Rad(A,.091,-.262),Rad(A,.127+Length,-.18),.013,2);
-					Plate(Rad(A,.128+Length,-.178),{.03,.054,.049},A);
-					Plate(Rad(A,.144+Length,-.178),{.003,.047,.039},A,1);
-					const double DockR=.152+Length;
-					Beam(Rad(A,.134+Length,-.178),Rad(A,DockR,-.185),.017,0);
-					SlonkDock::FModule{H,C,W,D,Rad(A,DockR,-.225),A+90.,1.32}.Cradle(5+(I+L.Levels)%4);
-					SlonkDock::FModule{H,C,W,D,Rad(A,.145+Length,-.168),A,.63}.Hangar(I);
+					const double R=Row.X,Z=Row.Y;
+					Belt({0,0,Z},R,.00062);
+					for (int J=0; J<48; ++J)
+					{
+						const int Pattern=(J*17+int(1000*(1.+Z))+L.Bays)%11;
+						if (Pattern<5) { continue; }
+						SlonkDock::FModule{H,C,W,D,FVector::ZeroVector,J*7.5}.Light(
+							{R+.00068,0,Z},{.0004,Pattern%3?.004:.009,.00055});
+					}
 				}
-				for (int I=0; I<4; ++I)
+				for (int J=0; J<32; ++J)
 				{
-					const double Z=.108+.033*I;
-					const double Radius=Z<.12 ? Z*2.5 : .3+(Z-.12)*2.125;
-					Belt({0,0,Z},Radius,.002,1);
+					const SlonkDock::FModule Panel{H,C,W,D,FVector::ZeroVector,J*11.25};
+					Panel.Part({.105,0,-.124},{.0006,.0006,.182},1);
+					Panel.Part({.083,0,-.306},{.0006,.00065,.085},1);
+					Panel.Brace({.183,0,.158},{.208,0,.131},.00085);
+					Panel.Brace({.208,0,.131},{.227,0,.098},.00085);
+					Panel.Brace({.227,0,.098},{.239,0,.071},.00085);
+					Panel.Brace({.239,0,.071},{.245,0,.047},.00085);
+					if (J%2==0) { Panel.Light({.078,0,.572},{.008,.006,.002},true); }
 				}
+				// Crown turret and antenna farms, with several distinct heights.
+				Stripe(.124,.536,.006,1);
+				Stripe(.116,.541,.011,0);
+				Stripe(.102,.551,.005,2);
+				Ellipsoid(H,FVector(0,0,.557)*D,FVector(.056,.056,.024)*D,12);
+				for (int I=0; I<6; ++I)
+				{
+					const double A=I*60.;
+					const FVector Base=Rad(A,.078,.568);
+					Drum(Rad(A,.078,.553),.019,.015,1,16);
+					Ellipsoid(H,Base*D,FVector(.027,.027,.011)*D,8);
+					for (int J=0; J<5; ++J)
+					{
+						const double R=.048+.013*J;
+						const double Ht=.055+.011*((I*3+J*5+L.Bays)%8);
+						Aerial(Rad(A+19+J*2,R,.554),Ht);
+						if (J==2) { Drum(Rad(A+23,R,.557),.009,.036,2,10); }
+					}
+				}
+				Aerial({0,0,.572},.158);
+				for (int I=0; I<12; ++I)
+				{
+					const double A=I*30.;
+					const double Ht=.067+.014*((I*3+L.Levels)%7);
+					const FVector P=Rad(A,.042,-.617);
+					Drum(P,.007,.04,1,10);
+					Drum(P-FVector(0,0,Ht-.038),.0017,Ht,0,8);
+					Drum(P-FVector(0,0,.024),.0035,.027,2,8);
+				}
+				Drum({0,0,-.73},.002,.152,1,10);
+				Drum({0,0,-.618},.018,.04,0,16);
 			}
 
 			void Relay() const

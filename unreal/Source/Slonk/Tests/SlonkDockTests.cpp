@@ -14,7 +14,9 @@ bool FSlonkDockClearance::RunTest(const FString&)
 	FGate Gate;
 	TestTrue(TEXT("Approach from space"), InApproach({.8,0,Mid}));
 	TestTrue(TEXT("Depart from berth"), InApproach({BerthX,0,Mid}));
-	TestFalse(TEXT("Pass above"), InApproach({.53,0,.4}));
+	TestFalse(TEXT("Pass above"), InApproach({.53,0,Mid+.07}));
+	TestFalse(TEXT("Pass below"), InApproach({.53,0,Mid-.07}));
+	TestTrue(TEXT("Inside approach margin"), InApproach({.53,0,Mid-.05}));
 	TestTrue(TEXT("Off-axis wing in pocket"), InThreshold({LeafX,.14,Mid}));
 	TestEqual(TEXT("Closed seam"), Gate.Offset(), .5*HalfWidth);
 	Gate.Step(6.,true,false);
@@ -50,17 +52,17 @@ bool FSlonkDockClearance::RunTest(const FString&)
 			}
 			return false;
 		};
-		for (double Y : {-.045,0.,.045})
+		for (double Y : {-.029,0.,.029})
 		{
-			for (double Z : {Mid-.02,Mid,Mid+.02})
+			for (double Z : {Mid-.015,Mid,Mid+.015})
 			{
-				TestFalse(TEXT("Clear flight corridor"),Blocked(Y,Z,.30));
+				TestFalse(TEXT("Clear flight corridor"),Blocked(Y,Z,.18));
 			}
 		}
-		TestFalse(TEXT("Vault above berth"),Blocked(.001,Mid+.048,.27,.352));
-		TestFalse(TEXT("Open well below berth"),Blocked(.001,Mid-.048,.27,.352));
-		TestTrue(TEXT("Inner bulkhead"),Blocked(.003,Mid+.002,.18));
-		TestTrue(TEXT("Barrel beyond opening"),Blocked(.139,Mid+.002,.39));
+		TestFalse(TEXT("Vault above berth"),Blocked(.001,Mid+.035,.17,.234));
+		TestFalse(TEXT("Open well below berth"),Blocked(.001,Mid-.048,.17,.234));
+		TestTrue(TEXT("Inner bulkhead"),Blocked(.003,Mid+.002,.08));
+		TestTrue(TEXT("Barrel beyond opening"),Blocked(.139,Mid+.002,.27));
 	}
 	return true;
 }
@@ -105,6 +107,39 @@ bool FSlonkBerthTest::RunTest(const FString&)
 		{
 			TestFalse(TEXT("Clear entry"),Obstructed({.05,Y,.002},{.006,Y,.002}));
 			TestTrue(TEXT("Closed back wall"),Obstructed({.05,Y,.002},{-.01,Y,.002}));
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkServiceRoute, "Slonk.Vessel.Spacedock.Service",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FSlonkServiceRoute::RunTest(const FString&)
+{
+	using namespace SlonkDock;
+	for (int P=0; P<Ports; ++P)
+	{
+		for (int Seed : {0,1,42,637,-12})
+		{
+			TestTrue(TEXT("One open berth per port"),OccupiedBerth(Seed,P,1)!=OccupiedBerth(Seed,P,-1));
+		}
+		for (int Side=0; Side<2; ++Side)
+		{
+			const int Index=2*P+Side;
+			for (double D : {450000.,650000.})
+			{
+				for (int K=0; K<160; ++K)
+				{
+					const double Time=.25*K;
+					const FTransform Pose=BeePose(Index,Time,D);
+					const FVector Local=Bearing(P).UnrotateVector(Pose.GetLocation()/D);
+					const FVector Ahead=(BeePose(Index,Time+.01,D).GetLocation()-Pose.GetLocation()).GetSafeNormal();
+					TestTrue(TEXT("Tangent heading"),FVector::DotProduct(Ahead,Pose.GetRotation().GetForwardVector())>.999);
+					const double Offset=Local.Y*(2*Side-1);
+					TestTrue(TEXT("Clear of flight lane and dock ribs"),Offset>.041 && Offset<.049 &&
+						Local.X>.209 && Local.X<.293 && FMath::Abs(Local.Z-Mid)<.013);
+				}
+			}
 		}
 	}
 	return true;
