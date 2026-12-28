@@ -1784,10 +1784,13 @@ void APlanetBody::UpdateAurora(float DeltaTime)
 		// some 50 km wide, would burn out to white bands, and are held back.)
 		MID->SetVectorParameterValue(TEXT("AuroraOvalB"), FLinearColor(N.WidthNight, Bright * (MID == AuroraSkyMID ? CVarAuroraSkyGain.GetValueOnGameThread() : 1.f - 0.55f * N.Storm), N.Substorm, 0.f));
 		MID->SetScalarParameterValue(TEXT("AuroraSubstormAge"), N.SubstormAge);
+		MID->SetScalarParameterValue(TEXT("AuroraStorm"), N.Storm);
 		// (A storm's particles are many and most of them slow, and stop high in the air: the top's colour, on an Earth the red
 		// over the green, seldom seen else, outshines the main line, and nitrogen's blue up there turns it to rose.)
-		const FLinearColor Rose(Aurora.High.R, 0.7f * Aurora.High.G, FMath::Max(Aurora.High.B, 0.35f * Aurora.High.R));
-		MID->SetVectorParameterValue(TEXT("AuroraHigh"), FMath::Lerp(Aurora.High, Rose, N.Storm) * (1.f + 2.6f * N.Storm));
+		// (From orbit, looking down through both, less of it: there it is the band toward the equator that is red.)
+		const bool bUnder = MID == AuroraSkyMID;
+		const FLinearColor Rose(Aurora.High.R, 0.7f * Aurora.High.G, FMath::Max(Aurora.High.B, (bUnder ? 0.35f : 0.18f) * Aurora.High.R));
+		MID->SetVectorParameterValue(TEXT("AuroraHigh"), FMath::Lerp(Aurora.High, Rose, N.Storm) * (1.f + (bUnder ? 2.6f : 1.2f) * N.Storm));
 		MID->SetVectorParameterValue(TEXT("AuroraPhaseA"), FLinearColor((float)AuroraPhase[0], (float)AuroraPhase[1], (float)AuroraPhase[2], 0.f));
 		MID->SetVectorParameterValue(TEXT("AuroraPhaseB"), FLinearColor((float)AuroraPhase[3], (float)AuroraPhase[4], (float)AuroraPhase[5], 0.f));
 		MID->SetScalarParameterValue(TEXT("AuroraPhaseC"), (float)AuroraPhase[6]);
