@@ -2098,6 +2098,10 @@ namespace
 		double Left() const { return S.Missions->PassHoursLeft(M()); }
 		bool Act(const FString& Does) { return S.Missions->Act(Id, Option(Does), Out, Reply); }
 		bool Over(EMissionState State, const TCHAR* Exit) const { return M().State == State && M().Exit == FName(Exit); }
+		/** So many hours on, with the ship looked at every hour of them. */
+		void Wait(int32 Hours) { for (int32 k = 0; k < Hours; ++k) { S.Roster->DevAdvanceHours(1, Clock); S.Missions->AdvanceSeconds(1.f, S.Ship()); } }
+		/** The core stays out for so long and is lit after it. */
+		bool ColdFor(int32 Hours) { Wait(Hours - 1); if (!S.Missions->IsDriveCold()) { return false; } Wait(2); return !S.Missions->IsDriveCold(); }
 	};
 }
 
@@ -2164,7 +2168,7 @@ bool FSlonkMissionAssizeWaysTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("she rests on it"), A.Act(TEXT("Rests")));
 		TestEqual(FString::Printf(TEXT("%d white: the regard"), White), Regard(A, *FString::Printf(TEXT("Deed%d"), Deed)), Worth[White]);
 		TestTrue(TEXT("over at once, by its own name, and remembered"), A.Over(White == 0 ? EMissionState::Failed : EMissionState::Completed, Ways[White]) && Ms->Remembers(FName(*FString::Printf(TEXT("Court.%s"), Ways[White]))) && Ms->GetFailed() == Failed + (White == 0 ? 1 : 0));
-		TestTrue(TEXT("the core out for a day if she is sentenced, and not else"), White == 1 ? FMath::IsNearlyEqual(Ms->DriveColdHoursLeft(), 24.0, 0.1) : !Ms->IsDriveCold());
+		TestTrue(TEXT("the core out for a day if she is sentenced, and not else"), White == 1 ? FMath::IsNearlyEqual(Ms->DriveColdHoursLeft(), 24.0, 0.1) && A.ColdFor(24) : !Ms->IsDriveCold());
 		TestEqual(TEXT("the lock forgiven if she is honoured, and not else"), Ms->Remembers(TEXT("Lock.Broken")), White != 3);
 	}
 	{
@@ -2187,7 +2191,7 @@ bool FSlonkMissionAssizeWaysTest::RunTest(const FString& Parameters)
 	{
 		FAssizeUnderTest A;
 		TestEqual(TEXT("unheard: five"), Regard(A, TEXT("Unheard")), 5);
-		TestTrue(TEXT("and two days cold"), A.Over(EMissionState::Completed, TEXT("Unheard")) && FMath::IsNearlyEqual(A.S.Missions->DriveColdHoursLeft(), 48.0, 0.1));
+		TestTrue(TEXT("and two days cold"), A.Over(EMissionState::Completed, TEXT("Unheard")) && FMath::IsNearlyEqual(A.S.Missions->DriveColdHoursLeft(), 48.0, 0.1) && A.ColdFor(48));
 	}
 	FAssizeUnderTest Known({ TEXT("Court.Condemned") });
 	TestTrue(TEXT("a ship it has condemned gets a sitting fewer, and is told so"), Known.Left() == 3.0 && Known.Board().Contains(TEXT("condemned her")));

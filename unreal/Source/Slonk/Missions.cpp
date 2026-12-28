@@ -304,7 +304,7 @@ void UMissionSubsystem::Load()
 	{
 		if (const USlonkMissionSaveGame* S = Cast<USlonkMissionSaveGame>(UGameplayStatics::LoadGameFromSlot(SlotName, 0)))
 		{
-			Missions = S->Missions; Inbox = S->Inbox; Legacy = S->Legacy; DriveColdUntilHours = S->DriveColdUntilHours; Standing = S->Standing; NextId = S->NextId; NextOrdersHours = S->NextOrdersHours; NextEventHours = S->NextEventHours; Completed = S->Completed; Failed = S->Failed; BoardDays = S->BoardDays;
+			Missions = S->Missions; Inbox = S->Inbox; Legacy = S->Legacy; DriveColdUntilHours = S->DriveColdUntilHours; DriveColdForHours = S->DriveColdForHours; Standing = S->Standing; NextId = S->NextId; NextOrdersHours = S->NextOrdersHours; NextEventHours = S->NextEventHours; Completed = S->Completed; Failed = S->Failed; BoardDays = S->BoardDays;
 			for (FMission& M : Missions)
 			{
 				bool bNeedsHull = false; for (int32 i = M.Stage; i < M.Stages.Num(); ++i) { bNeedsHull |= M.Stages[i].bAtTarget; }
@@ -321,7 +321,7 @@ void UMissionSubsystem::Save()
 	if (bNoDisk) { bSaveWanted = false; return; }
 	USlonkMissionSaveGame* S = Cast<USlonkMissionSaveGame>(UGameplayStatics::CreateSaveGameObject(USlonkMissionSaveGame::StaticClass()));
 	if (!S) { return; }
-	S->Missions = Missions; S->Inbox = Inbox; S->Legacy = Legacy; S->DriveColdUntilHours = DriveColdUntilHours; S->Standing = Standing; S->NextId = NextId; S->NextOrdersHours = NextOrdersHours; S->NextEventHours = NextEventHours; S->Completed = Completed; S->Failed = Failed; S->BoardDays = BoardDays;
+	S->Missions = Missions; S->Inbox = Inbox; S->Legacy = Legacy; S->DriveColdUntilHours = DriveColdUntilHours; S->DriveColdForHours = DriveColdForHours; S->Standing = Standing; S->NextId = NextId; S->NextOrdersHours = NextOrdersHours; S->NextEventHours = NextEventHours; S->Completed = Completed; S->Failed = Failed; S->BoardDays = BoardDays;
 	UGameplayStatics::SaveGameToSlot(S, SlotName, 0);
 	bSaveWanted = false;
 }
@@ -330,7 +330,7 @@ void UMissionSubsystem::Reset()
 {
 	if (!bNoDisk) { UGameplayStatics::DeleteGameInSlot(SlotName, 0); }
 	// NextId runs on: the science log keeps mission/<id> keys.
-	Missions.Reset(); Inbox.Reset(); Legacy.Reset(); DriveColdUntilHours = 0.0; Standing = 0; Completed = 0; Failed = 0; NextOrdersHours = 0.0; NextEventHours = 0.0; BoardPostedAt.Empty(); BoardDays.Empty();
+	Missions.Reset(); Inbox.Reset(); Legacy.Reset(); DriveColdUntilHours = 0.0; DriveColdForHours = 0.0; Standing = 0; Completed = 0; Failed = 0; NextOrdersHours = 0.0; NextEventHours = 0.0; BoardPostedAt.Empty(); BoardDays.Empty();
 	if (UFleetSubsystem* F = Fleet()) { F->BoardCleared(); }   // no ship's record points at a mission that is gone
 	for (const TPair<int32, TWeakObjectPtr<ASpaceVessel>>& H : EventHulls) { if (H.Value.IsValid() && !H.Value->IsDying()) { H.Value->Destroy(); } }
 	for (const TWeakObjectPtr<ASpaceVessel>& H : RetiredHulls) { if (H.IsValid() && !H->IsDying()) { H->Destroy(); } }
@@ -445,6 +445,12 @@ const FMission* UMissionSubsystem::Objective() const
 	return Best;
 }
 
+void UMissionSubsystem::PutCoreOut(double ForHours)
+{
+	const double Until = Hours() + ForHours;
+	if (Until >= DriveColdUntilHours) { DriveColdUntilHours = Until; DriveColdForHours = ForHours; }
+}
+
 // ---- the ship's tick ----
 
 void UMissionSubsystem::AdvanceSeconds(float Seconds, const FMissionShipState& Ship, float RealSeconds)
@@ -474,7 +480,7 @@ void UMissionSubsystem::AdvanceSeconds(float Seconds, const FMissionShipState& S
 	}
 	LastClockHours = H;
 	// (A clock begun again between sessions does not lengthen the relighting of a cold core.)
-	DriveColdUntilHours = FMath::Min(DriveColdUntilHours, H + 12.0);
+	DriveColdUntilHours = FMath::Min(DriveColdUntilHours, H + (DriveColdForHours > 0.0 ? DriveColdForHours : 12.0));
 	// (Nor does it put off word of a world she went away from: that comes within what its lamp had left.)
 	for (FMission& M : Missions) { if (M.FollowAtHours > 0.0) { M.FollowAtHours = FMath::Min(M.FollowAtHours, H + FMath::Max(M.HoursLeft, 1.0)); } }
 	if (NextOrdersHours <= 0.0) { NextOrdersHours = H + Rng.FRandRange(2.0, 5.0); }
@@ -627,7 +633,7 @@ void UMissionSubsystem::ComeRound(FMission& M, const FString& How)
 	if (M.Pass >= 12)
 	{
 		M.Exit = TEXT("Worn"); M.Standing = 0;
-		DriveColdUntilHours = Hours() + 12.0;
+		PutCoreOut(12.0);
 		CompleteOutside(M, TEXT("let go, worn out"), TEXT("After twelve passes of the one watch nobody aboard is keeping it. The core gutters untended, and the fold closes on a ship too still to hold: drift, to the lock, and drift goes free."));
 		if (UCrewRosterSubsystem* R = Roster()) { FCrewExperience E; E.Tag = TEXT("Time.Freed"); E.Intensity = 0.3f; E.Text = TEXT("Out of the fold in time, with nothing done to get out"); R->Experience(E); }
 		return;
@@ -660,7 +666,7 @@ void UMissionSubsystem::LeaveFold(FMission& M, const FMissionOption& O)
 	else if (M.Exit == FName(TEXT("Cold")))
 	{
 		// Dead metal goes free, and is twelve hours in the relighting: no warp until then.
-		DriveColdUntilHours = Hours() + 12.0;
+		PutCoreOut(12.0);
 		Report(FString::Printf(TEXT("We are through, Captain, and dark: %d passes of the one watch behind us. A cold core is twelve hours in the lighting; she has impulse, and nothing more, until then."), Passes), Grave, ECrewDepartment::Engineering);
 		Felt(TEXT("Time.Freed"), 0.5f, TEXT("Out of the fold in time: the watch ended at last"));
 	}
@@ -742,7 +748,7 @@ void UMissionSubsystem::LeviathanAfter(FMission& M, const FMissionOption& O, boo
 		if (bSuccess || O.bWrong)
 		{
 			if (Gift == 0) { if (AStarshipPawn* Ship = CrewedShip()) { if (Ship->Systems) { Ship->Systems->Stores.SpareParts = 0.f; } Ship->HullIntegrity = FMath::Max(Ship->HullIntegrity - 35.f, 1.f); } }
-			if (Gift == 1) { DriveColdUntilHours = Hours() + 12.0; }
+			if (Gift == 1) { PutCoreOut(12.0); }
 		}
 		if (O.bWrong && Body) { Body->Ripple(ALeviathan::Amber()); }
 	}
@@ -779,7 +785,7 @@ void UMissionSubsystem::LeaveLeviathan(FMission& M)
 		// people are hurt); and plate it takes from her skin, quiet by leaning on her until the core is out.
 		if (Ship && Ship->Systems) { Ship->Systems->OnHit(60.f, 60.f); }
 		if (Ship && Want == 0) { Ship->HullIntegrity = FMath::Max(Ship->HullIntegrity - 35.f, 1.f); }
-		if (Want == 1) { DriveColdUntilHours = Hours() + 12.0; }
+		if (Want == 1) { PutCoreOut(12.0); }
 		Felt(TEXT("Beast.Struck"), 0.7f, TEXT("A leviathan took what it came for from the ship, and nobody stopped it"), false);
 		Report(Want == 1 ? TEXT("It has taken what it came for and gone, Captain, and the core has gone with it: twelve hours to relight. Damage and casualties to follow.")
 			: TEXT("It has taken what it came for and gone, Captain. Damage and casualties to follow."), Grave, ECrewDepartment::Engineering);
@@ -927,7 +933,7 @@ void UMissionSubsystem::GlassAfter(FMission& M, const FMissionOption& O, bool bS
 	// An hour of the ship's work is a century of theirs, whatever it was spent on.
 	const EGlassSend Send = GlassSendOf(O.Does) == EGlassSend::None ? EGlassSend::Quiet : GlassSendOf(O.Does);
 	if (Send != EGlassSend::Quiet) { M.Marks.AddUnique(TEXT("Sent")); }
-	if (Send == EGlassSend::Lamp && bSuccess) { M.HoursLeft += SlonkGlass::FedHours; DriveColdUntilHours = Hours() + 12.0; }
+	if (Send == EGlassSend::Lamp && bSuccess) { M.HoursLeft += SlonkGlass::FedHours; PutCoreOut(12.0); }
 	FString Account;
 	const EGlassTurn Turn = SlonkGlass::Century(Temper, S, Send, bSuccess, &Account);
 	SlonkGlass::Keep(S, M.Gauges);
@@ -1254,7 +1260,7 @@ void UMissionSubsystem::EndBoat(FMission& M, const TCHAR* Exit)
 	{
 		// What the orders cost, come well or ill.
 		if (SlonkBoat::Set(S.Orders, EBoatOrder::Station) && Ship) { Ship->HullIntegrity = FMath::Max(Ship->HullIntegrity - BoatScorch, 1.f); }
-		if (SlonkBoat::Set(S.Orders, EBoatOrder::Core)) { DriveColdUntilHours = Hours() + 12.0; Report(TEXT("The core is out, Captain, as ordered: twelve hours to relight."), Grave, ECrewDepartment::Engineering); }
+		if (SlonkBoat::Set(S.Orders, EBoatOrder::Core)) { PutCoreOut(12.0); Report(TEXT("The core is out, Captain, as ordered: twelve hours to relight."), Grave, ECrewDepartment::Engineering); }
 		if (bHurt && SlonkBoat::Set(S.Orders, EBoatOrder::Shields) && R && Ship && Ship->Systems)
 		{
 			TArray<int32> Fit; for (const FCrewMember& C : R->GetRoster()) { if (C.IsFit() && C.IsAboard()) { Fit.Add(C.Id); } }
@@ -1493,7 +1499,7 @@ void UMissionSubsystem::EndAssize(FMission& M, const TCHAR* Exit)
 	}
 	else if (Is(TEXT("Sentenced")))
 	{
-		Legacy.AddUnique(TEXT("Court.Sentenced")); DriveColdUntilHours = FMath::Max(DriveColdUntilHours, Hours() + 24.0);
+		Legacy.AddUnique(TEXT("Court.Sentenced")); PutCoreOut(24.0);
 		Done(AssizeRegard[1], 60, TEXT("heard, and sentenced"), TEXT("One to two. The core goes out by itself, quite gently, and the stones draw off. A day, it seems, is what it comes to."));
 		Report(TEXT("The core is cold, Captain. Twenty-four hours to relight, and nothing I do will make it less."), Grave, ECrewDepartment::Engineering);
 		Felt(TEXT("Time.Lost"), 0.4f, TEXT("Sentenced to a day adrift, for something in the ship's own log"));
@@ -1526,7 +1532,7 @@ void UMissionSubsystem::EndAssize(FMission& M, const TCHAR* Exit)
 	}
 	else   // Unheard
 	{
-		Legacy.AddUnique(TEXT("Court.Unheard")); DriveColdUntilHours = FMath::Max(DriveColdUntilHours, Hours() + 48.0);
+		Legacy.AddUnique(TEXT("Court.Unheard")); PutCoreOut(48.0);
 		Done(AssizeUnheard, 40, TEXT("its sentence taken unheard"), TEXT("It does not ask why. The core goes out by itself, and the stones draw off."));
 		Report(TEXT("The core is cold, Captain. Two days to relight."), Grave, ECrewDepartment::Engineering);
 	}

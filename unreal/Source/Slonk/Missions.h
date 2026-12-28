@@ -255,6 +255,8 @@ public:
 	/** What earlier missions left behind them for later ones, and the hour a cold core is lit again. */
 	UPROPERTY() TArray<FName> Legacy;
 	UPROPERTY() double DriveColdUntilHours = 0.0;
+	/** How long that relighting was to take when the core went out (0 in a save from before it was kept: twelve). */
+	UPROPERTY() double DriveColdForHours = 0.0;
 };
 
 /**
@@ -495,7 +497,9 @@ private:
 	double LastClockHours = -1.0;
 	/** What earlier missions left behind them (saved), and the ship's hour a cold core is lit again (saved). */
 	TArray<FName> Legacy;
-	double DriveColdUntilHours = 0.0;
+	double DriveColdUntilHours = 0.0, DriveColdForHours = 0.0;
+	/** The core goes out, and takes so long to light; one that is out for longer already stays so. */
+	void PutCoreOut(double ForHours);
 	EHelmStop HelmStop = EHelmStop::None;
 	/** Who led the act in hand, and what is to be said of it after the option's own words (GlassAfter). */
 	int32 ActLead = -1;
