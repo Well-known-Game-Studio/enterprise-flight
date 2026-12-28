@@ -329,6 +329,8 @@ public:
 	/** The watch on duty now. */
 	UFUNCTION(BlueprintPure, Category = "Crew") ECrewWatch WatchOnDuty() const { return (ECrewWatch)((GetHourOfDay() / 8) % 3); }
 	double GetHours() const { return Hours; }
+	/** The same with the part of the hour that has passed (GetHours counts whole ones). */
+	double GetExactHours() const { return Hours + FMath::Clamp(HourAccumulator, 0.0, 1.0); }
 
 	// ---- driven by the ship ----
 	/** Real seconds pass: the clock advances, and every full ship's hour the crew live an hour. */

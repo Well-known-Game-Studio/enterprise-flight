@@ -16,6 +16,7 @@
 #include "Landmarks.h"
 #include "PlanetWeather.h"
 #include "Aurora.h"
+#include "SpaceWeather.h"
 #include "Async/Future.h"
 #include "PlanetBody.generated.h"
 
@@ -381,8 +382,12 @@ public:
 	/** The world's auroras (Aurora.h): its magnetic field, the wind on it from its star, where its ovals lie and their
 	 *  look. Resolved with its appearance. */
 	const FAuroraSpec& GetAurora() const { return Aurora; }
-	/** The ovals now, at the game's time. */
+	/** The ovals now, at the game's time, under what storm from its star there is. */
 	FAuroraNow GetAuroraNow() const;
+	/** The storms from its star that are on the world or on their way to it, by the ship's calendar (SpaceWeather.h), and how
+	 *  hard they blow on it now, 0 for none .. 1. A world with no field or no air has them as well: nothing there shows it. */
+	void GetStorms(TArray<FWorldStorm>& Out) const;
+	float GetStarStorm() const;
 	/** The north magnetic pole's direction now, world space, and the dipole's centre (cm, world). */
 	FVector GetMagneticAxisWorld() const;
 	FVector GetMagneticCentreWorld() const;
@@ -391,6 +396,14 @@ public:
 	void SetAuroraWindScale(float Scale);
 	void SetAuroraStarForDebug(const FStarActivity& Star, float OrbitAu);
 	void KickSubstormForDebug(float Strength);
+	/** A storm sent at it from outside its star's own flares (the aurora cme command), in place of the last so sent, and of one of
+	 *  its star's that gets here in the same minute; none with no strength. */
+	void SendStorm(const FWorldStorm& Storm) { SentStorm = Storm; }
+	const FWorldStorm& GetSentStorm() const { return SentStorm; }
+	/** The share of its people's lights that are burning, for a while (a storm on their wires, their switches opened): 1 for all of
+	 *  them. Nobody has gone, and nothing of the style is changed. */
+	void SetLightsLeft(float Share);
+	float GetLightsLeft() const { return LightsLeft; }
 	/** Whether the tides hold this world's face to its star: it does not turn, and its climate is laid about the star. */
 	bool IsTidallyLocked() const { return Genome.bTidallyLocked; }
 
@@ -1211,6 +1224,14 @@ private:
 	/** Debug: a substorm kicked off at this game time, of this strength (KickSubstormForDebug); before any, -1. */
 	double AuroraKickTime = -1.0;
 	float AuroraKickStrength = 0.f;
+	FWorldStorm SentStorm;
+	float LightsLeft = 1.f;
+	/** How many times as bright they are for being seen from far off (UpdateLights). */
+	float LightsFar = 1.f;
+	/** The glow of its people's lights on the ground, as the materials have it. */
+	float GroundGlow() const { return Style.NightLightIntensity * LightsLeft * LightsFar; }
+	void ShowLights();
+	void UpdateLights();
 	/** The folds' and the rays' phases, radians, carried on each frame in doubles (wrapped to a turn), and the debug
 	 *  overrides of the star and the wind. */
 	double AuroraPhase[7] = { 0.0, 1.1, 2.3, 3.1, 0.6, 1.7, 2.9 };

@@ -289,15 +289,15 @@ bool UFrontierSubsystem::Commission(const FString& SystemName, FString& OutWhy)
 	return true;
 }
 
-void UFrontierSubsystem::Strike(const FString& World, bool bEvacuated, FString& OutText)
+void UFrontierSubsystem::Strike(const FString& World, bool bEvacuated, FString& OutText, float Share)
 {
 	for (FSettlement& S : Settlements)
 	{
 		if (S.Kind != ESettlementKind::Colony || S.World != World) { continue; }
 		const double Before = S.Population;
-		const double Dead = FMath::Min(Before, (Before < 5000.0 ? Before : Before * 0.7) * (bEvacuated ? 0.5 : 1.0));
+		const double Dead = FMath::Min(Before, (Before < 5000.0 ? Before : Before * 0.7) * (bEvacuated ? 0.5 : 1.0) * Share);
 		S.Population = FMath::Max(0.0, Before - Dead);
-		S.Scar = bEvacuated ? 0.5f : 0.25f; S.RecoverPeople = Before;   // the lights that are left, dimmed, until the colony has grown back to what it was
+		S.Scar = FMath::Lerp(1.f, bEvacuated ? 0.5f : 0.25f, Share); S.RecoverPeople = Before;   // the lights that are left, dimmed, until the colony has grown back to what it was
 		OutText = S.Population <= 0.0 ? FString::Printf(TEXT("%s is gone: %.0f people."), *S.Name, Dead) : FString::Printf(TEXT("%s: %.0f dead of %.0f%s."), *S.Name, Dead, Before, bEvacuated ? TEXT(", the evacuation having got the rest clear") : TEXT(""));
 		Report(OutText, FLinearColor(1.f, 0.5f, 0.4f), ECrewDepartment::Medical);
 		if (UWorld* W = GetWorld()) { LightWorld(W, S); }

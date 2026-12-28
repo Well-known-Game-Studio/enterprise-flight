@@ -407,6 +407,20 @@ toward the pole, along the oval or away, where the sky is clearest (cloudy: near
 most of the view they cost 0.47 ms of the GPU at 1600x900 (the same place on and off twice); away from the ovals, or by
 day, a pixel gives up after three points.
 
+**Storms off a star.** A star flares by its kind, and the strongest flares throw off a cloud of its plasma that crosses to its
+worlds in hours or days (`SpaceWeather.h`: a pure function of the star's rolls and the ship's calendar, the crew's hours).
+While it is on a world its ovals lie nearer the equator, broader and brighter. `ship aurora cme [0..1] [hours]` sends one of
+that strength, its front there in so many hours (two hours ago if not said; under 0 for one that has come), and `ship aurora`
+lists what is on the world and on its way. `ship aurora goto 26000 40`, then `ship aurora cme 0.5 -3` and `ship aurora cme 1
+-3`, shows the ovals come down; `ship aurora ground 700 pole 30` stands where they are seen only then. The star throws the
+cloud off to be seen, the science station says so and when it gets there, and the scanner has it among the star's facts and
+the world's. Tests: `Slonk.Aurora.Flares`, `Slonk.Aurora.Storm`. The mission is in docs/missions-design.md (11);
+`slonk.Storm.Case` picks its case and `ship mission dev starstorm` raises it at a world with people on it here.
+
+**City lights from orbit.** The glow of an electric people's towns on the ground is a few lights to a pixel from low down and
+one pixel in many from orbit: it strengthens as the camera climbs from 30 km, as the 0.55 power of the height, to
+`slonk.Planet.OrbitLights` times (16; 1 for none of it). `ship people modern`, then `ship jump 2 20 night`.
+
 **A giant's face.** A gas or ice giant's deck wears M_GiantFace (`tools/planet_materials/giant_face_material.py` over
 `unreal/Shaders/Giant.ush`) in place of the painted deck, its bands its own before its weather map is made and its
 storms and ovals fading in with the map (over its first two seconds): its zones and belts where the

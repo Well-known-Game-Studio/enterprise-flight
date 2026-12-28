@@ -283,6 +283,7 @@ FString UMissionPanel::DueText(const FMission& M) const
 		case EMissionKind::Leviathan: return bNow ? FString(TEXT("It lies against the hull")) : FString::Printf(TEXT("%.0f km off; against the hull in %.0f %s work"), ALeviathan::StationCm(Left) / 1.0e5, Left, bOne ? TEXT("hour's") : TEXT("hours'"));
 		case EMissionKind::GlassWorld: return FString::Printf(TEXT("The lamp has %.0f %s in it"), Left, bOne ? TEXT("hour") : TEXT("hours"));
 		case EMissionKind::Assize: return bOne ? FString(TEXT("It sits once more")) : FString::Printf(TEXT("It sits %.0f times more"), Left);
+		case EMissionKind::StarStorm: return Left < 0.99 ? FString(TEXT("It is there within the hour")) : FString::Printf(TEXT("It is there in %.0f %s"), FMath::FloorToDouble(Left + 0.01), Left < 1.99 ? TEXT("hour") : TEXT("hours"));
 		case EMissionKind::LostBoat: return bNow ? FString(TEXT("It is opening")) : FString::Printf(TEXT("It opens in %.0f %s work"), Left, bOne ? TEXT("hour's") : TEXT("hours'"));
 		default: break;
 		}

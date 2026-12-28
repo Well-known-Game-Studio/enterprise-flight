@@ -429,7 +429,59 @@ the lamps stand a few seconds as the judgment left them, and the stones draw off
 the middle lamp goes out first and is lit again a warmer white; and when it has found against itself they go over, one
 after another.
 
-## 11. Later
+## 11. A puzzle with the calendar in it: a storm on its way
+
+A star flares by its kind (`SpaceWeather.h`), and the strongest flares throw off a cloud of its own stuff with a field wound
+through it, which crosses to its worlds in hours or days. Where one is on its way to a world with people on it, hard enough to
+matter (0.5) and eight to fifteen hours off, it is brought to the captain (`UMissionSubsystem::RaiseStorm`, asked by the star
+watch in `Exploration.cpp`), if nothing else is in hand and none has been in ten days. One event in sixteen brings one too,
+where there is a world with people on it in the system. The rules are in `StarStorm.h`, with nothing of the world in them.
+
+**The hours are real.** This is the first of these puzzles whose hours are the calendar's and not only spent by what is done:
+it comes when it comes, wherever the ship is. While she lies at that world the clock is held at ×1 (`IsStormComing`), so
+the board can be read in minutes.
+
+**The rule is on the board from the start.** Where a storm's field runs against a world's own lines it takes hold of them, and
+everything with a wire in it feels the pull; where it runs the same way it slides by; where it runs across it gets no grip.
+
+- **The storm** has a front, a heart and a tail, wound like a rope: north, across, south; south, across, north; or a heart that
+  runs north or south between two halves that run across. A probe reads it.
+- **The world's** lines run north, as the Earth's do, or south, and always the same way for the same world. A map shows it.
+- **The people** have fires (nothing for it to take hold of), wires, a grid (everything hangs on it), ships and stations, or are
+  a colony of ours on one line and one plant. Listening tells it.
+
+One storm in four has no part that runs against the world: it will go by, and all there is to do is to know it.
+
+| What can be done | Hours | |
+| --- | --- | --- |
+| Put a probe through it | 3 | a check at 87: a fresh crew carries it nine times in ten |
+| Map the world's field | 2 | a check at 85: nineteen in twenty |
+| Listen to how they live | 2 | sure |
+| Turn its front, its heart or its tail about | 5 | a check at 84, four in five; one part only; the right one takes the bite out of it, the wrong one puts it in. An hour less once it has been done (`Storm.Turned`) |
+| Put their lights out from orbit | 4 | a check at 84, four in five, once they have been listened to, and where there are lights. They go out there and then, to be seen from orbit, and are out till the night after it has come. A fifth of the harm. If it fails they have seen the ship |
+| Tell them | 1 | a check at 54 for a people apart, three in four (few aboard are diplomats); ours, and those with ships, are only told. A third of the harm. For a people apart it breaks the Directive, and they are met |
+| Stand in its way | the rest | half of it, and a hard blow to the ship |
+| Stand off, and let it come | the rest | |
+
+There are not the hours for all of it, so what is not looked at is guessed at. What is done adds up: told, and stood by.
+
+| How it went | Regard |
+| --- | --- |
+| The part that would have hurt them turned about | 45 |
+| Known to be harmless, and let go by | 30 |
+| Kept safe some other way: put out 14, stood in the way of 30, ours told 30 | |
+| Harmless, and nobody knew | 8 |
+| Let come on a people apart, as her orders are | −15 where it ruins them, 5 where it hurts them |
+| Let come on ours | −25, −5 |
+| A people apart told | 45 less |
+| Seen at it | 20 less |
+| Turned on them, when it would have gone by | 20 less |
+
+**What is left behind.** The ovals of that world go down toward its equator while the storm is on it, and the less where nothing
+of it bites. Lights put out are out for the night; burned out, for three days, and the world is the dimmer for it after
+(`ScarWorld`); a colony counts its dead. A world that was told is on the record as met (`Storm.Told`).
+
+## 12. Later
 
 Options that need a real away party in the field (the shuttle down, people on foot: the crew figures and the
 interiors first), events between systems and at warp, missions that chain (a smuggler's manifest leads to a

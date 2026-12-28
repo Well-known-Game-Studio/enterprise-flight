@@ -70,6 +70,10 @@ static TAutoConsoleVariable<int32> CVarWeatherCirculation(TEXT("slonk.Weather.Ci
 // is for a vertical look through the whole layer at the Earth's quiet level (more at the limb, and in a substorm).
 static TAutoConsoleVariable<int32> CVarAuroras(TEXT("slonk.Aurora.On"), 1,
 	TEXT("Draw the auroral ovals of the worlds that have them (1, the default) or not (0)"));
+// A city's lights are a few to a pixel from the ground's height and one pixel in many from orbit, where the eye, with nothing
+// else there to look at, opens to them: their glow on the ground strengthens as the camera climbs from 30 km, as the 0.55 power of the height.
+static TAutoConsoleVariable<float> CVarOrbitLights(TEXT("slonk.Planet.OrbitLights"), 16.f,
+	TEXT("How many times as bright as from under 30 km the night side's city lights may grow as the camera climbs (16, from 4600 km up; 1 for no change)"));
 // Each world's land worn by its water and ice (LandModel.h, LandErosion.cpp): made once, on a pool thread, when the player
 // comes within 60 radii of a world with ground that anything wears, and kept on the disk (LandCache.cpp, about 5 MB a
 // world) to be read back on every visit after, before its first chunks are built where it can be. Its chunks and towns
@@ -1388,7 +1392,7 @@ void APlanetBody::ApplyMaterials()
 		Mid->SetScalarParameterValue(TEXT("CraterStrength"), S.CraterStrength);
 		Mid->SetScalarParameterValue(TEXT("MariaStrength"), S.MariaStrength);
 		Mid->SetScalarParameterValue(TEXT("DetailNormalScale"), S.DetailNormalScale);
-		Mid->SetScalarParameterValue(TEXT("NightLightIntensity"), S.NightLightIntensity);
+		Mid->SetScalarParameterValue(TEXT("NightLightIntensity"), GroundGlow());
 		Mid->SetVectorParameterValue(TEXT("NightLightColor"), S.NightLightColor);
 		Mid->SetScalarParameterValue(TEXT("LavaEmissive"), S.LavaEmissive);
 		Mid->SetScalarParameterValue(TEXT("BandStrength"), S.BandStrength);
@@ -1677,7 +1681,26 @@ void APlanetBody::ResolveAurora()
 
 FAuroraNow APlanetBody::GetAuroraNow() const
 {
-	return SlonkAurora::At(Aurora, WeatherNow());
+	return SlonkAurora::At(Aurora, WeatherNow(), GetStarStorm());
+}
+
+void APlanetBody::GetStorms(TArray<FWorldStorm>& Out) const
+{
+	const double Now = SlonkSpaceWeather::Now(this);
+	SlonkSpaceWeather::StormsFor(Aurora.Star, -CachedStarDirection, Aurora.OrbitAu, Now, Out);
+	if (SentStorm.Strength > 0.f && SentStorm.ArrivesS + SentStorm.LastsS > Now)
+	{
+		Out.RemoveAll([this](const FWorldStorm& S) { return FMath::Abs(S.ArrivesS - SentStorm.ArrivesS) < 60.0; });
+		Out.Add(SentStorm);
+		Out.Sort([](const FWorldStorm& A, const FWorldStorm& B) { return A.ArrivesS < B.ArrivesS; });
+	}
+}
+
+float APlanetBody::GetStarStorm() const
+{
+	TArray<FWorldStorm> Storms;
+	GetStorms(Storms);
+	return SlonkSpaceWeather::StrengthNow(Storms, SlonkSpaceWeather::Now(this));
 }
 
 FVector APlanetBody::GetMagneticAxisWorld() const
@@ -1757,9 +1780,14 @@ void APlanetBody::UpdateAurora(float DeltaTime)
 		MID->SetVectorParameterValue(TEXT("AuroraOffset"), FLinearColor(Off.X, Off.Y, Off.Z, 0.f));
 		MID->SetVectorParameterValue(TEXT("SunDirection"), FLinearColor(CachedStarDirection.X, CachedStarDirection.Y, CachedStarDirection.Z, 0.f));
 		MID->SetVectorParameterValue(TEXT("AuroraOvalA"), FLinearColor(N.ColatDay, N.ColatNight, N.WidthDay, 0.f));
-		// (From the ground, as bright as slonk.Aurora.SkyGain has it beside the view from orbit.)
-		MID->SetVectorParameterValue(TEXT("AuroraOvalB"), FLinearColor(N.WidthNight, MID == AuroraSkyMID ? Bright * CVarAuroraSkyGain.GetValueOnGameThread() : Bright, N.Substorm, 0.f));
+		// (From the ground, as bright as slonk.Aurora.SkyGain has it beside the view from orbit; from there a storm's arcs, drawn
+		// some 50 km wide, would burn out to white bands, and are held back.)
+		MID->SetVectorParameterValue(TEXT("AuroraOvalB"), FLinearColor(N.WidthNight, Bright * (MID == AuroraSkyMID ? CVarAuroraSkyGain.GetValueOnGameThread() : 1.f - 0.55f * N.Storm), N.Substorm, 0.f));
 		MID->SetScalarParameterValue(TEXT("AuroraSubstormAge"), N.SubstormAge);
+		// (A storm's particles are many and most of them slow, and stop high in the air: the top's colour, on an Earth the red
+		// over the green, seldom seen else, outshines the main line, and nitrogen's blue up there turns it to rose.)
+		const FLinearColor Rose(Aurora.High.R, 0.7f * Aurora.High.G, FMath::Max(Aurora.High.B, 0.35f * Aurora.High.R));
+		MID->SetVectorParameterValue(TEXT("AuroraHigh"), FMath::Lerp(Aurora.High, Rose, N.Storm) * (1.f + 2.6f * N.Storm));
 		MID->SetVectorParameterValue(TEXT("AuroraPhaseA"), FLinearColor((float)AuroraPhase[0], (float)AuroraPhase[1], (float)AuroraPhase[2], 0.f));
 		MID->SetVectorParameterValue(TEXT("AuroraPhaseB"), FLinearColor((float)AuroraPhase[3], (float)AuroraPhase[4], (float)AuroraPhase[5], 0.f));
 		MID->SetScalarParameterValue(TEXT("AuroraPhaseC"), (float)AuroraPhase[6]);
@@ -3617,7 +3645,7 @@ void APlanetBody::SetNightLights(float Intensity)
 	for (UMaterialInstanceDynamic* M : SurfaceMIDs())
 	{
 		if (!M) { continue; }
-		M->SetScalarParameterValue(TEXT("NightLightIntensity"), Intensity);
+		M->SetScalarParameterValue(TEXT("NightLightIntensity"), GroundGlow());
 		M->SetVectorParameterValue(TEXT("NightLightColor"), Style.NightLightColor);
 	}
 	if (Terrain)
@@ -3638,6 +3666,40 @@ void APlanetBody::SetNightLights(float Intensity)
 		ApplyBuildingParams();
 		ClearCities();
 	}
+}
+
+void APlanetBody::SetLightsLeft(float Share)
+{
+	Share = FMath::Clamp(Share, 0.f, 1.f);
+	if (FMath::IsNearlyEqual(Share, LightsLeft, 0.001f)) { return; }
+	LightsLeft = Share;
+	// (Only the lights: who lives there, and what they have built, is as it was.)
+	ShowLights();
+	ApplyBuildingParams();
+}
+
+void APlanetBody::ShowLights()
+{
+	for (UMaterialInstanceDynamic* M : SurfaceMIDs()) { if (M) { M->SetScalarParameterValue(TEXT("NightLightIntensity"), GroundGlow()); } }
+	if (Terrain) { Terrain->SetScalarParameter(TEXT("NightLightIntensity"), GroundGlow()); }
+}
+
+void APlanetBody::UpdateLights()
+{
+	// Electric light alone: nobody sees a hearth from orbit.
+	const float Most = GetPeople().GroundLights > 2.f ? FMath::Max(CVarOrbitLights.GetValueOnGameThread(), 1.f) : 1.f;
+	float Far = 1.f;
+	const APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+	if (Most > 1.f && Style.NightLightIntensity > 0.f && PC)
+	{
+		FVector ViewLoc; FRotator ViewRot;
+		PC->GetPlayerViewPoint(ViewLoc, ViewRot);
+		const double Km = FMath::Max((FVector::Dist(ViewLoc, GetActorLocation()) - GetRadiusCm()) / 1.0e5, 1.0);
+		Far = FMath::Clamp((float)FMath::Pow(Km / 30.0, 0.55), 1.f, Most);
+	}
+	if (FMath::Abs(Far - LightsFar) <= 0.02f * LightsFar && !(Far == 1.f && LightsFar != 1.f)) { return; }
+	LightsFar = Far;
+	ShowLights();
 }
 
 bool APlanetBody::IsNamedWorldInhabited(UWorld* World, const FString& Name)
@@ -3663,7 +3725,7 @@ void APlanetBody::SetPeople(const FCivilization& People)
 	for (UMaterialInstanceDynamic* M : SurfaceMIDs())
 	{
 		if (!M) { continue; }
-		M->SetScalarParameterValue(TEXT("NightLightIntensity"), Style.NightLightIntensity);
+		M->SetScalarParameterValue(TEXT("NightLightIntensity"), GroundGlow());
 		M->SetVectorParameterValue(TEXT("NightLightColor"), Style.NightLightColor);
 	}
 	ApplyTerrainMaterialParams();
@@ -3687,7 +3749,7 @@ void APlanetBody::ApplyBuildingParams()
 	BuildingMID->SetVectorParameterValue(TEXT("ToneB"), P.ToneB);
 	BuildingMID->SetVectorParameterValue(TEXT("LightColor"), P.LightColor);
 	BuildingMID->SetScalarParameterValue(TEXT("WindowLit"), P.WindowLit);
-	BuildingMID->SetScalarParameterValue(TEXT("WindowGlow"), P.WindowGlow);
+	BuildingMID->SetScalarParameterValue(TEXT("WindowGlow"), P.WindowGlow * LightsLeft);
 	BuildingMID->SetScalarParameterValue(TEXT("Organic"), P.Organic);
 	BuildingMID->SetScalarParameterValue(TEXT("Age"), (float)(uint8)P.Age);
 	BuildingMID->SetScalarParameterValue(TEXT("BodyScale"), P.BodyScale);
@@ -4688,7 +4750,7 @@ void APlanetBody::ApplyTerrainMaterialParams()
 	Terrain->SetVectorParameter(TEXT("NightLightColor"), S.NightLightColor);
 	Terrain->SetScalarParameter(TEXT("OceanRoughness"), S.OceanRoughness);
 	Terrain->SetScalarParameter(TEXT("LandRoughness"), S.LandRoughness);
-	Terrain->SetScalarParameter(TEXT("NightLightIntensity"), S.NightLightIntensity);
+	Terrain->SetScalarParameter(TEXT("NightLightIntensity"), GroundGlow());
 	// The people's streets (a grid paved and lit, or none) and the driest ground they settle, as the town builder
 	// reads them.
 	Terrain->SetScalarParameter(TEXT("StreetGrid"), GetPeople().StreetGrid);
@@ -5165,6 +5227,7 @@ void APlanetBody::Tick(float DeltaTime)
 	PollWeatherMap(DeltaTime);
 	UpdateGiantFace();
 	UpdateAurora(DeltaTime);
+	UpdateLights();
 	UpdatePlumes();
 	// The shell drifts round as a whole by the game's clock (its winds, roughly), except while its weather map moves:
 	// then the map's own weather does the moving, each latitude its own way, and the shell holds still under it.

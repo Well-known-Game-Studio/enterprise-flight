@@ -6,6 +6,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "FarBody.h"
+#include "Aurora.h"
 #include "StarBody.generated.h"
 
 class UStaticMeshComponent;
@@ -197,6 +198,8 @@ public:
 	void TriggerEjecta();
 	/** The same, from the limb as seen from here (so it is seen leaving the disc's edge). */
 	void TriggerEjectaSeenFrom(const FVector& ViewLocation);
+	/** One of its great ones, that way from it (world axes, unit), as strong as its flare (SpaceWeather.h). */
+	void TriggerEjection(const FVector& Dir, float Strength);
 
 private:
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> StarMID;
@@ -221,6 +224,12 @@ private:
 	float NextEjectaIn = 30.f;
 	float EjectaLeft = 0.f;
 	FRandomStream EjectaRng;
+	/** Throws off the great ones as they fall due by the ship's calendar (the small ones between are its own, by the timer):
+	 *  its activity, once it is known, and the time they have been thrown off to. */
+	void TickFlares();
+	FStarActivity Flaring;
+	bool bFlaringKnown = false;
+	double FlaredToS = -1.0;
 	int32 SettleTicks = 3;
 	bool bBeyondHorizon = false;
 	float MeshUnitRadius = 50.f;

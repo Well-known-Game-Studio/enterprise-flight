@@ -11,6 +11,7 @@
 #include "../Impactor.h"
 #include "../Leviathan.h"
 #include "../GlassWorld.h"
+#include "../StarStorm.h"
 #include "../LostBoat.h"
 #include "../Assize.h"
 #include "../GameClock.h"
@@ -2427,6 +2428,242 @@ bool FSlonkMissionAssizeRollTest::RunTest(const FString& Parameters)
 	bool bApart = true; for (int32 i = 1; i < Open.Courts.Num(); ++i) { bApart &= Open.Courts[i] - Open.Courts[i - 1] >= 20.0; }
 	TestTrue(TEXT("more than one in the days, twenty days apart"), Open.Courts.Num() >= 2 && bApart);
 	TestTrue(TEXT("and none once it has closed itself"), Closed.Kinds.Num() > 20 && Closed.Courts.Num() == 0);
+	return true;
+}
+
+// ---- a storm on its way ----
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkMissionStormRulesTest, "Slonk.Missions.StormRules", SLONK_TEST_FLAGS)
+bool FSlonkMissionStormRulesTest::RunTest(const FString& Parameters)
+{
+	// Which part of a storm bites, what turning one about does, what it does to them, and what Starfleet makes of each way of
+	// meeting it: with nothing of the world in it.
+	using namespace SlonkStarStorm;
+	int32 Harmless = 0;
+	for (int32 Secret = 0; Secret < 8; ++Secret)
+	{
+		const FString Is = FString::Printf(TEXT("%d (%s, %s, %s over %s)"), Secret, WayName(WayAtFirst(Secret, 0)), WayName(WayAtFirst(Secret, 1)), WayName(WayAtFirst(Secret, 2)), WayName(WorldWay(Secret)));
+		const int32 Bad = PartAgainst(Secret);
+		Harmless += Bad < 0 ? 1 : 0;
+		FStormCase C; C.Folk = EStormFolk::Grid; C.Secret = Secret;
+		TestEqual(*FString::Printf(TEXT("%s bites where a part runs against the world's lines, and not else"), *Is), Bites(C), Bad >= 0);
+		for (int32 k = 0; k < Parts; ++k)
+		{
+			FStormCase T = C; T.Turned = k;
+			const EStormWay Was = WayAtFirst(Secret, k);
+			TestEqual(*FString::Printf(TEXT("%s with its %s turned: right only if that was the one"), *Is, PartName(k)), Bites(T), Was == EStormWay::Across ? Bad >= 0 : k != Bad);
+		}
+		TestTrue(TEXT("one half of what is said of it by a probe is where its front runs"), ReadText(Secret).Contains(FString::Printf(TEXT("front runs %s"), WayName(WayAtFirst(Secret, 0)))));
+	}
+	TestEqual(TEXT("one storm in four has no part against the world"), Harmless, 2);
+	// What each way is worth, by who they are, for a storm that bites and for one that does not.
+	const TCHAR* Folks[] = { TEXT("fires"), TEXT("wires"), TEXT("grid"), TEXT("fleet"), TEXT("settlers") };
+	double Blind = 0.0, Told = 0.0, Known = 0.0; int32 Cases = 0;
+	for (int32 f = 0; f < (int32)EStormFolk::Count; ++f)
+	{
+		for (int32 Secret = 0; Secret < 8; ++Secret)
+		{
+			for (const float Strength : { 0.6f, 0.8f, 1.f })
+			{
+				FStormCase C; C.Folk = (EStormFolk)f; C.Secret = Secret; C.Strength = Strength;
+				FStormCase W = C; W.bWarned = true;
+				const int32 Bad = PartAgainst(Secret);
+				FStormCase Best = C; if (IsNeeded(C)) { Best.Turned = Bad; }
+				const int32 Let = Regard(C, false), Knew = Regard(Best, true);
+				Blind += Let; Told += Regard(W, false); Known += Knew; ++Cases;
+				TestTrue(*FString::Printf(TEXT("%s %d at %.1f: to know and act on it is worth more than to do nothing (%d, %d)"), Folks[f], Secret, Strength, Knew, Let), Knew >= Let + 10);
+				TestTrue(TEXT("what was turned aside, or was never going to touch them, does them no harm to speak of"), Harm(Best) <= EStormHarm::Slight);
+				if (f == (int32)EStormFolk::Fires) { TestEqual(TEXT("a people with fires have nothing for it to take hold of"), (int32)Harm(C), (int32)EStormHarm::None); }
+				TArray<int32> Kept; FStormCase K = W; K.Turned = 1; K.bSeen = true; Keep(K, Kept);
+				TestTrue(TEXT("a case is kept and taken again as it was"), Taken(Kept) == K);
+			}
+		}
+	}
+	AddInfo(FString::Printf(TEXT("Starfleet's regard, over %d cases: nothing done %.1f, told whoever they are %.1f, known and acted on %.1f"), Cases, Blind / Cases, Told / Cases, Known / Cases));
+	TestTrue(TEXT("nothing a captain does without looking comes near it"), Known / Cases > 25.0 && Known / Cases > FMath::Max(Blind, Told) / Cases + 20.0);
+	// A world with one hum over it, and a storm that bites: each way, dearest first.
+	FStormCase G; G.Folk = EStormFolk::Grid; G.Secret = 0; G.Strength = 0.8f;
+	auto With = [&G](TFunctionRef<void(FStormCase&)> Do) { FStormCase C = G; Do(C); return C; };
+	const int32 Right = Regard(With([](FStormCase& C) { C.Turned = PartAgainst(C.Secret); }), true), Dark = Regard(With([](FStormCase& C) { C.bDark = true; }), true), Stood = Regard(With([](FStormCase& C) { C.bStands = true; }), true);
+	const int32 Let = Regard(G, true), Warned = Regard(With([](FStormCase& C) { C.bWarned = true; }), true), Seen = Regard(With([](FStormCase& C) { C.bSeen = true; }), true);
+	AddInfo(FString::Printf(TEXT("a grid, a storm that bites: turned %d, put out %d, stood %d, let come %d, seen at it %d, told %d"), Right, Dark, Stood, Let, Seen, Warned));
+	TestTrue(TEXT("turned aside is best, then their lights put out, then half of it taken; to let it come is a loss; to be seen worse; and to tell them worst with Command"), Right > Dark && Dark > Stood && Stood > Let && Let < 0 && Seen < Let && Warned < Seen);
+	TestTrue(TEXT("told, they come through what would have been the end of them"), Harm(G) == EStormHarm::Ruin && Harm(With([](FStormCase& C) { C.bWarned = true; })) == EStormHarm::Hard && Harm(With([](FStormCase& C) { C.bWarned = C.bStands = true; })) == EStormHarm::Slight);
+	// Their lights: out for the night when they were put out, for three days when they were burned out, and on again after.
+	const FStormCase Out = With([](FStormCase& C) { C.bDark = true; });
+	TestTrue(TEXT("put out as soon as it is done, and on again by the morning after"), LightsLeft(Out, -6.0) < 0.2f && LightsLeft(Out, -0.5) < 0.2f && LightsLeft(Out, 5.0) < 0.2f && LightsLeft(Out, 10.0) == 1.f);
+	TestTrue(TEXT("burned out, for three days"), LightsLeft(G, -0.5) == 1.f && LightsLeft(G, 1.0) < 0.1f && LightsLeft(G, 71.0) < 0.1f && LightsLeft(G, 73.0) == 1.f);
+	TestTrue(TEXT("fires are nobody's to put out"), LightsLeft(With([](FStormCase& C) { C.Folk = EStormFolk::Fires; }), 1.0) == 1.f);
+	// Who is who.
+	FCivilization Who; TestTrue(TEXT("nobody's world is a colony's"), FolkOf(Who) == EStormFolk::Settlers);
+	Who.bInhabited = true;
+	const TPair<ETechAge, EStormFolk> Ages[] = { { ETechAge::Stone, EStormFolk::Fires }, { ETechAge::Iron, EStormFolk::Fires }, { ETechAge::Industrial, EStormFolk::Wires }, { ETechAge::Modern, EStormFolk::Grid }, { ETechAge::Starfaring, EStormFolk::Fleet } };
+	for (const TPair<ETechAge, EStormFolk>& A : Ages) { Who.Age = A.Key; TestTrue(TEXT("by their age"), FolkOf(Who) == A.Value && IsApart(A.Value) == (A.Key != ETechAge::Starfaring)); }
+	return true;
+}
+
+namespace
+{
+	/** A mission of a storm on its way to a world, of a case asked for (how they live * 8 + how the fields run). */
+	struct FStormUnderTest
+	{
+		FSystems S;
+		FString World;
+		int32 Id = -1;
+		FMissionOutcome Out;
+		FString Reply;
+		FStormUnderTest(EStormFolk Folk, int32 Secret, int32 Seed = 7) : S(Seed)
+		{
+			World = S.ChartedWithWorlds() + TEXT(" II");
+			IConsoleVariable* Case = IConsoleManager::Get().FindConsoleVariable(TEXT("slonk.Storm.Case"));
+			Case->Set((int32)Folk * 8 + Secret, ECVF_SetByCode);
+			Id = S.Missions->DevSpawnAt(EMissionKind::StarStorm, EMissionSource::Event, World, FString());
+			Case->Set(-1, ECVF_SetByCode);
+			Tick();
+		}
+		const FMission& M() const { return *S.Missions->Find(Id); }
+		FStormCase Case() const { return SlonkStarStorm::Taken(M().Gauges); }
+		void Tick(bool bThere = true) { S.Missions->AdvanceSeconds(1.5f, S.Ship(TEXT("Sol"), bThere ? TArray<FString>{ World } : TArray<FString>())); }
+		/** False when it is refused; whether it was carried is in Out. */
+		bool Act(const FString& Does)
+		{
+			const FMissionStage& St = M().Stages[0];
+			for (int32 i = 0; i < St.Options.Num(); ++i) { if (St.Options[i].Does == FName(*Does)) { return S.Missions->Act(Id, i, Out, Reply); } }
+			Reply = TEXT("no such act"); return false;
+		}
+		bool Carried(const FString& Does) { return Act(Does) && Out.bSuccess; }
+		bool Offers(const TCHAR* Does) const { for (const FMissionOption& O : M().Stages[0].Options) { if (O.Does == FName(Does)) { return M().Offers(O); } } return false; }
+		bool Over(EMissionState State, const TCHAR* Exit) const { return M().State == State && M().Exit == FName(Exit); }
+	};
+	/** The first ship of a dozen whose crew carry all of these, in order; null when none did. */
+	TUniquePtr<FStormUnderTest> StormWith(EStormFolk Folk, int32 Secret, const TArray<FString>& Acts)
+	{
+		for (int32 Seed = 1; Seed <= 12; ++Seed)
+		{
+			TUniquePtr<FStormUnderTest> T = MakeUnique<FStormUnderTest>(Folk, Secret, Seed);
+			bool bAll = T->Id >= 0; for (const FString& A : Acts) { bAll = bAll && T->Carried(A); }
+			if (bAll) { return T; }
+		}
+		return nullptr;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkMissionStormTest, "Slonk.Missions.StarStorm", SLONK_TEST_FLAGS)
+bool FSlonkMissionStormTest::RunTest(const FString& Parameters)
+{
+	// A storm on its way to a world: how it is brought to the captain, what the hours before it buy, and each way it can go.
+	for (double Au = 0.01; Au < 40.0; Au *= 1.1)
+	{
+		// However far out a world is, its storm has left the star by the time it is told of, and leaves the hours to do something.
+		const double Km = Au * 1.495978707e8;
+		for (double Asked : { 9.0, 14.0 })
+		{
+			double Hours = Asked;
+			const float Speed = SlonkStarStorm::SpeedFor(Km, 0.9f, Hours);
+			if (Speed <= 0.f) { TestTrue(*FString::Printf(TEXT("%.3f AU is too close in for one"), Au), Au < 0.06); continue; }
+			TestTrue(*FString::Printf(TEXT("%.3f AU: %.0f km/s, there in %.1f h, having left %.1f h ago"), Au, Speed, Hours, Km / Speed / 3600.0 - Hours), Km / Speed / 3600.0 - Hours > 0.99 && Hours >= SlonkStarStorm::LeastHours && Hours <= Asked && Speed > 249.f && Speed < 2200.f);
+		}
+	}
+	{
+		// What each act asks of a fresh crew, over two dozen ships: something they mostly carry, and never for certain.
+		TMap<FName, double> Odds; TMap<FName, double> Least; const int32 Ships = 24;
+		for (int32 Seed = 1; Seed <= Ships; ++Seed)
+		{
+			FStormUnderTest T(EStormFolk::Grid, 0, Seed);
+			for (const FMissionOption& O : T.M().Stages[0].Options) { if (O.bSure) { continue; } const double P = T.S.Missions->Odds(T.M(), O); Odds.FindOrAdd(O.Does) += P / Ships; double& L = Least.FindOrAdd(O.Does, 1.0); L = FMath::Min(L, P); }
+		}
+		FString Said; for (const TPair<FName, double>& P : Odds) { Said += FString::Printf(TEXT(" %s %.2f (least %.2f)"), *P.Key.ToString(), P.Value, Least[P.Key]); }
+		AddInfo(TEXT("the odds:") + Said);
+		for (const TPair<FName, double>& P : Odds) { TestTrue(*FString::Printf(TEXT("%s is mostly carried, and not always: %.2f"), *P.Key.ToString(), P.Value), P.Value > 0.7 && P.Value < 0.99); }
+	}
+	{
+		FStormUnderTest T(EStormFolk::Grid, 0);
+		if (!TestTrue(TEXT("raised"), T.Id >= 0 && T.M().State == EMissionState::Active)) { return false; }
+		TestTrue(TEXT("nine to fourteen hours off, and it says so"), T.M().HoursLeft >= 8.9 && T.M().HoursLeft <= 14.0 && T.M().Stages[0].Text.Contains(TEXT("hours")));
+		TestTrue(TEXT("the clock is held while she is by the world, and not when she is away from it"), T.S.Missions->IsStormComing());
+		T.Tick(false); TestFalse(TEXT("away from it"), T.S.Missions->IsStormComing());
+		TestFalse(TEXT("nothing is to be done from there"), T.Act(TEXT("Read")));
+		T.Tick(true);
+		TestFalse(TEXT("nothing is known of either side of it till it is looked at"), T.M().Stages[0].Text.Contains(TEXT("Its front runs")) || T.M().Stages[0].Text.Contains(SlonkStarStorm::MapText(0)));
+		TestTrue(TEXT("their switches are not thought of till they have been listened to"), !T.Offers(TEXT("Dark")) && T.Act(TEXT("Listen")) && T.Offers(TEXT("Dark")) && !T.Offers(TEXT("Listen")));
+		const double Left = T.M().HoursLeft; const double Date = T.S.Roster->GetStardate();
+		T.Act(TEXT("Read"));
+		TestTrue(TEXT("a probe takes three hours, by the calendar and off the storm's"), FMath::IsNearlyEqual(T.M().HoursLeft, Left - 3.0, 0.01) && FMath::IsNearlyEqual(T.S.Roster->GetStardate(), Date + 3.0 / 24.0, 1.0e-6));
+		TestFalse(TEXT("it is not given up: it comes whether she watches or not"), T.S.Missions->Abandon(T.Id, T.Reply));
+		// The hours go by of themselves too.
+		FCrewShipState Clock; T.S.Roster->DevAdvanceHours(2, Clock); T.Tick();
+		TestTrue(TEXT("two hours of the watch are two hours nearer"), FMath::IsNearlyEqual(T.M().HoursLeft, Left - 5.0, 0.01));
+		while (T.M().HoursLeft > 4.0) { T.S.Roster->DevAdvanceHours(1, Clock); T.Tick(); }
+		TestTrue(TEXT("with four hours left there is no turning it"), !T.Act(TEXT("Turn0")) && T.Reply.Contains(TEXT("not the time")));
+	}
+	{
+		// The right part of it, worked out.
+		const int32 Secret = 0, Bad = SlonkStarStorm::PartAgainst(Secret);
+		TUniquePtr<FStormUnderTest> T = StormWith(EStormFolk::Grid, Secret, { TEXT("Read"), TEXT("Map"), FString::Printf(TEXT("Turn%d"), Bad) });
+		if (!TestTrue(TEXT("a crew that carried it"), T.IsValid())) { return false; }
+		TestTrue(TEXT("the board has what they found, as it is now"), T->M().Stages[0].Text.Contains(TEXT("Its front runs")) && T->M().Stages[0].Text.Contains(SlonkStarStorm::MapText(Secret)) && T->M().Stages[0].Text.Contains(TEXT("turned about")));
+		TestTrue(TEXT("one part, the once"), !T->Offers(TEXT("Turn0")) && !T->Offers(TEXT("Turn1")) && !T->Offers(TEXT("Turn2")));
+		const int32 Was = T->S.Missions->GetStanding(); const double Due = T->M().DeadlineStardate;
+		TestTrue(TEXT("and it is let come"), T->Act(TEXT("Let")) && T->Out.bMissionOver);
+		TestTrue(TEXT("it goes by"), T->Over(EMissionState::Completed, TEXT("Turned")) && T->Out.Text.Contains(TEXT("nothing to take hold of")));
+		TestEqual(TEXT("the best there is of it"), T->S.Missions->GetStanding() - Was, 45);
+		TestTrue(TEXT("the hours till it came were lived"), T->S.Roster->GetStardate() >= Due - 1.0e-6);
+		TestTrue(TEXT("and the next is an hour quicker"), T->S.Missions->Remembers(TEXT("Storm.Turned")) && UMissionSubsystem::RememberedText(T->M()).Len() > 0);
+		FSystems Next; Next.Missions->DevRemember(TEXT("Storm.Turned"));
+		const int32 Id = Next.Missions->DevSpawnAt(EMissionKind::StarStorm, EMissionSource::Event, Next.ChartedWithWorlds() + TEXT(" II"), FString());
+		bool bFour = false; for (const FMissionOption& O : Next.Missions->Find(Id)->Stages[0].Options) { if (O.Does == FName(TEXT("Turn1"))) { bFour = FMath::IsNearlyEqual(O.Hours, 4.f); } }
+		TestTrue(TEXT("four hours"), bFour);
+	}
+	{
+		// Left to it, unvisited: it comes all the same.
+		FStormUnderTest T(EStormFolk::Grid, 0); const int32 Was = T.S.Missions->GetStanding();
+		FCrewShipState Clock; T.S.Roster->DevAdvanceHours(15, Clock); T.Tick(false);
+		TestTrue(TEXT("over, and she was not there"), T.Over(EMissionState::Failed, TEXT("Let")) && T.M().Log.Last(1).Contains(TEXT("not there")));
+		TestEqual(TEXT("their orders kept, and a world without its lights"), T.S.Missions->GetStanding() - Was, -15);
+		TestEqual(TEXT("counted once"), T.S.Missions->GetFailed(), 1);
+	}
+	{
+		// One that was going to go by: known to be, or only hoped.
+		int32 Harmless = -1; for (int32 k = 0; k < 8 && Harmless < 0; ++k) { if (SlonkStarStorm::PartAgainst(k) < 0) { Harmless = k; } }
+		TUniquePtr<FStormUnderTest> T = StormWith(EStormFolk::Grid, Harmless, { TEXT("Read"), TEXT("Map") });
+		if (!TestTrue(TEXT("a crew that read it"), T.IsValid())) { return false; }
+		int32 Was = T->S.Missions->GetStanding(); T->Act(TEXT("Let"));
+		TestTrue(TEXT("known, and let go by"), T->Over(EMissionState::Completed, TEXT("Called")) && T->S.Missions->GetStanding() - Was == 30);
+		FStormUnderTest U(EStormFolk::Grid, Harmless); Was = U.S.Missions->GetStanding(); U.Act(TEXT("Let"));
+		TestTrue(TEXT("not known, and let go by"), U.Over(EMissionState::Completed, TEXT("Luck")) && U.S.Missions->GetStanding() - Was == 8);
+		FStormUnderTest F(EStormFolk::Fires, 0); F.Act(TEXT("Listen"));
+		TestFalse(TEXT("nobody has lights to put out who has only fires"), F.Offers(TEXT("Dark")));
+		F.Act(TEXT("Let")); TestTrue(TEXT("nor anything it could take hold of: to have listened is to know"), F.Over(EMissionState::Completed, TEXT("Called")));
+	}
+	{
+		// Told: they live, they know, and Command does not forgive it.
+		TUniquePtr<FStormUnderTest> T = StormWith(EStormFolk::Wires, 0, { TEXT("Warn") });
+		if (!TestTrue(TEXT("a crew that was believed"), T.IsValid())) { return false; }
+		const int32 Was = T->S.Missions->GetStanding(); T->Act(TEXT("Let"));
+		TestTrue(TEXT("over, and against her"), T->Over(EMissionState::Failed, TEXT("Warned")) && T->S.Missions->GetStanding() - Was < -20);
+		TestTrue(TEXT("on the record as met, and it is remembered"), T->S.Exploration->GetContacts().Num() == 1 && T->S.Missions->Remembers(TEXT("Storm.Told")));
+		// A colony of ours is only told, and glad of it.
+		FStormUnderTest C(EStormFolk::Settlers, 0); const int32 Then = C.S.Missions->GetStanding();
+		TestTrue(TEXT("told, for certain"), C.Carried(TEXT("Warn")) && C.Carried(TEXT("Stand")));
+		TestTrue(TEXT("and stood by"), C.Over(EMissionState::Completed, TEXT("Warned")) && C.S.Missions->GetStanding() - Then == 40);
+	}
+	{
+		// When one is brought to the captain: hard enough, with the hours to do something about it, and nothing else in hand.
+		FSystems S; const FString World = S.ChartedWithWorlds() + TEXT(" II");
+		S.Missions->AdvanceSeconds(1.f, S.Ship(TEXT("Sol"), { World }));
+		auto In = [&S](double Hours, float Strength) { FWorldStorm W; W.ArrivesS = (S.Roster->GetExactHours() + Hours) * 3600.0; W.LeftS = W.ArrivesS - 1.0e5; W.LastsS = 1.0e5; W.SpeedKmS = 1234.f; W.Strength = Strength; return W; };
+		TestTrue(TEXT("not a weak one, nor one there is no time for, nor one that is days off"), S.Missions->RaiseStorm(World, In(12.0, 0.4f)) < 0 && S.Missions->RaiseStorm(World, In(6.0, 0.8f)) < 0 && S.Missions->RaiseStorm(World, In(30.0, 0.8f)) < 0);
+		const int32 Id = S.Missions->RaiseStorm(World, In(12.5, 0.8f));
+		if (!TestTrue(TEXT("but this"), Id >= 0)) { return false; }
+		const FStormCase C = SlonkStarStorm::Taken(S.Missions->Find(Id)->Gauges);
+		TestTrue(TEXT("the storm it was: when, how hard, how fast"), FMath::IsNearlyEqual(S.Missions->Find(Id)->HoursLeft, 12.5, 0.01) && FMath::IsNearlyEqual(C.Strength, 0.8f, 0.002f) && C.SpeedKmS == 1230 && S.Missions->Find(Id)->TargetName == World);
+		TestTrue(TEXT("one at a time"), S.Missions->RaiseStorm(World, In(12.0, 0.9f)) < 0);
+		FCrewShipState Clock; S.Roster->DevAdvanceHours(24, Clock); S.Missions->AdvanceSeconds(1.f, S.Ship(TEXT("Sol"), {}));
+		TestFalse(TEXT("over"), S.Missions->Find(Id)->IsOpen());
+		TArray<int32> Open; for (const FMission& M : S.Missions->GetMissions()) { if (M.IsOpen() && M.Source == EMissionSource::Event) { Open.Add(M.Id); } }
+		FString Reply; for (const int32 Other : Open) { S.Missions->Abandon(Other, Reply); }
+		TestTrue(TEXT("nor another so soon"), S.Missions->RaiseStorm(World, In(12.0, 0.9f)) < 0);
+	}
 	return true;
 }
 

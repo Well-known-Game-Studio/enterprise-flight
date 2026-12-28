@@ -7,6 +7,7 @@
 #include "StarBody.h"
 #include "StarSystem.h"
 #include "Aurora.h"
+#include "SpaceWeather.h"
 #include "HotGround.h"
 #include "IcePlumes.h"
 #include "LandModel.h"
@@ -497,6 +498,23 @@ void UScienceScannerComponent::FactsForWorld(const APlanetBody* P, FScanRecord& 
 	{
 		R.Facts.Add(TEXT("No global magnetic field"));
 	}
+	// What its star has thrown at it (SpaceWeather.h).
+	{
+		TArray<FWorldStorm> Storms;
+		P->GetStorms(Storms);
+		const double Now = SlonkSpaceWeather::Now(P);
+		const float Blows = SlonkSpaceWeather::StrengthNow(Storms, Now);
+		if (Blows > 0.1f)
+		{
+			R.Facts.Add(FString::Printf(TEXT("%s storm from its star is going by%s"), Blows > 0.7f ? TEXT("A great") : Blows > SlonkSpaceWeather::StormFrom ? TEXT("A") : TEXT("A slight"),
+				Au.bOn ? TEXT(": the ovals driven toward the equator") : TEXT("")));
+		}
+		if (const FWorldStorm* Next = SlonkSpaceWeather::NextOf(Storms, Now))
+		{
+			R.Facts.Add(FString::Printf(TEXT("%s storm from its star, thrown off %s ago at %.0f km/s, gets here in %s"), Next->Strength > 0.7f ? TEXT("A great") : TEXT("A"),
+				*SlonkSpaceWeather::Say(Now - Next->LeftS), Next->SpeedKmS, *SlonkSpaceWeather::Say(Next->ArrivesS - Now)));
+		}
+	}
 	if (!bGiant)
 	{
 		TArray<FString> Surface;
@@ -680,6 +698,7 @@ void UScienceScannerComponent::FactsForStar(const AActor* A, FScanRecord& R) con
 		// The companion's class is not stored: tell it from its size.
 		Class = S->RadiusKm < 20000.f ? EStarClass::WhiteDwarf : S->RadiusKm < 500000.f ? EStarClass::M : EStarClass::K;
 	}
+	bool bEjecting = false, bFlaring = false, bSpotted = false;
 	if (S->bBlackHole)
 	{
 		R.Facts.Add(FString::Printf(TEXT("Black hole: %.1f solar masses, event horizon %.0f km across"), S->GetMassSuns(), S->RadiusKm * 2.f));
@@ -706,6 +725,43 @@ void UScienceScannerComponent::FactsForStar(const AActor* A, FScanRecord& R) con
 		Activity += Act.Wind >= 10.f ? FString::Printf(TEXT("; stellar wind %.0f times the Sun's"), Act.Wind) : FString::Printf(TEXT("; stellar wind %.2g of the Sun's"), Act.Wind);
 		if (Act.FlaresPerDay >= 1.f) { Activity += FString::Printf(TEXT(", %.0f flares a day"), Act.FlaresPerDay); }
 		R.Facts.Add(Activity);
+		// What it has thrown off in the last day (SpaceWeather.h), and whose way that has gone: the last of it, for the find below.
+		TArray<FStarFlare> Flares;
+		const double Calendar = SlonkSpaceWeather::Now(A);
+		SlonkSpaceWeather::FlaresBetween(Act, Calendar - 86400.0, Calendar, Flares);
+		const FStarFlare* Thrown = nullptr;
+		for (const FStarFlare& F : Flares) { if (F.bEjection) { Thrown = &F; } if (F.Strength > 0.6f) { bFlaring = true; } }
+		if (Thrown)
+		{
+			bEjecting = true;
+			FString Line = FString::Printf(TEXT("Threw off an ejection %s ago, at %.0f km/s"), *SlonkSpaceWeather::Say(Calendar - Thrown->TimeS), Thrown->SpeedKmS);
+			const FWorldStorm* First = nullptr; const APlanetBody* Whose = nullptr;
+			TArray<FWorldStorm> Hits; Hits.Reserve(Sys ? Sys->Planets.Num() : 0);
+			for (const APlanetBody* P : Sys ? Sys->Planets : TArray<TObjectPtr<APlanetBody>>())
+			{
+				if (!P || P->IsMoon()) { continue; }
+				const FVector Out = P->GetActorLocation() - S->GetActorLocation();
+				FWorldStorm Hit;
+				if (!SlonkSpaceWeather::Reaches(*Thrown, Out.GetSafeNormal(), Out.Size() / AStarSystem::AuCm, Hit) || Hit.ArrivesS <= Calendar) { continue; }
+				Hits.Add(Hit);
+				if (!First || Hit.ArrivesS < First->ArrivesS) { First = &Hits.Last(); Whose = P; }
+			}
+			if (First) { Line += FString::Printf(TEXT(": it reaches %s in %s"), *Whose->GetDisplayName(), *SlonkSpaceWeather::Say(First->ArrivesS - Calendar)); }
+			R.Facts.Add(Line);
+		}
+		// (And one the board has told of, which came of no flare of its own reckoning.)
+		for (const APlanetBody* P : Sys ? Sys->Planets : TArray<TObjectPtr<APlanetBody>>())
+		{
+			if (!P) { continue; }
+			const FWorldStorm& Sent = P->GetSentStorm();
+			if (Sent.Strength <= 0.f || Sent.LeftS > Calendar || Sent.ArrivesS <= Calendar) { continue; }
+			const FVector Out = P->GetActorLocation() - S->GetActorLocation();
+			FWorldStorm Hit;
+			if (Thrown && SlonkSpaceWeather::Reaches(*Thrown, Out.GetSafeNormal(), Out.Size() / AStarSystem::AuCm, Hit)) { continue; }
+			bEjecting = true;
+			R.Facts.Add(FString::Printf(TEXT("Threw off an ejection %s ago, at %.0f km/s: it reaches %s in %s"), *SlonkSpaceWeather::Say(Calendar - Sent.LeftS), Sent.SpeedKmS, *P->GetDisplayName(), *SlonkSpaceWeather::Say(Sent.ArrivesS - Calendar)));
+		}
+		bSpotted = Act.CycleYears > 0.f && Act.CycleAt(Now) > 0.4f;
 	}
 	// What else it is: young in its disk, or a dying star's core in the shells it shed.
 	if (S->bYoung)
@@ -735,16 +791,14 @@ void UScienceScannerComponent::FactsForStar(const AActor* A, FScanRecord& R) con
 		if (Sys->Companion && Sys->Star) { Line += FString::Printf(TEXT(", binary with %s"), Sys->Companion == S ? *Sys->Star->StarName : *Sys->Companion->StarName); }
 		R.Facts.Add(Line);
 	}
+	// What it is doing now, if it is doing anything; else, once in a while, something odd about it.
 	struct FFind { const TCHAR* Text; int32 Points; };
-	static const FFind Finds[] = {
-		{ TEXT("Coronal mass ejection in progress"), 150 }, { TEXT("Unusually strong flare activity"), 100 },
-		{ TEXT("Anomalous neutrino flux from the core"), 200 }, { TEXT("A large sunspot group, cycle maximum"), 80 },
-	};
-	if (Roll(R.Key, 5) < 0.4f)
+	const FFind Found = bEjecting ? FFind{ TEXT("Coronal mass ejection in progress"), 150 } : bFlaring ? FFind{ TEXT("Unusually strong flare activity"), 100 }
+		: bSpotted && Roll(R.Key, 6) < 0.5f ? FFind{ TEXT("A large sunspot group, cycle maximum"), 80 } : FFind{ TEXT("Anomalous neutrino flux from the core"), 200 };
+	if (bEjecting || bFlaring || Roll(R.Key, 5) < 0.2f)
 	{
-		const FFind& F = Finds[FMath::Clamp((int32)(Roll(R.Key, 6) * UE_ARRAY_COUNT(Finds)), 0, (int32)UE_ARRAY_COUNT(Finds) - 1)];
-		R.Discovery = F.Text; R.Bonus += F.Points;
-		R.BonusNotes.Add(FString::Printf(TEXT("discovery +%d"), F.Points));
+		R.Discovery = Found.Text; R.Bonus += Found.Points;
+		R.BonusNotes.Add(FString::Printf(TEXT("discovery +%d"), Found.Points));
 	}
 }
 

@@ -1,6 +1,8 @@
 #include "StarBody.h"
 #include "SlonkTiming.h"
 #include "GameClock.h"
+#include "SpaceWeather.h"
+#include "StarSystem.h"
 
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -433,9 +435,42 @@ void AStarBody::TriggerEjectaSeenFrom(const FVector& ViewLocation)
 	EjectaLeft = 1.6f;
 }
 
+void AStarBody::TriggerEjection(const FVector& Dir, float Strength)
+{
+	if (!Ejecta || !Body) { return; }
+	Ejecta->SetVariableVec3(TEXT("EjectaPos"), Body->GetComponentQuat().UnrotateVector(Dir) * GetRadiusCm());
+	Ejecta->SetVariableFloat(TEXT("EjectaRate"), FMath::Lerp(500.f, 1300.f, Strength));
+	EjectaLeft = FMath::Lerp(1.6f, 3.2f, Strength);
+}
+
+void AStarBody::TickFlares()
+{
+	// (Only while it is there to be seen. The first look sets where it has got to: what fell due before is on its way already.)
+	if (bBeyondHorizon || bBlackHole) { FlaredToS = -1.0; return; }
+	if (!bFlaringKnown)
+	{
+		const AStarSystem* Sys = AStarSystem::Nearest(GetWorld(), GetActorLocation());
+		if (!Sys) { return; }
+		Flaring = Sys->StarActivityOf(Sys->Companion != this);
+		bFlaringKnown = true;
+	}
+	const double Now = SlonkSpaceWeather::Now(this);
+	if (FlaredToS >= 0.0 && Now > FlaredToS)
+	{
+		TArray<FStarFlare> Flares;
+		SlonkSpaceWeather::FlaresBetween(Flaring, FlaredToS, Now, Flares);
+		// (The strongest of them, where the ship's calendar has leapt over several.)
+		const FStarFlare* Most = nullptr;
+		for (const FStarFlare& F : Flares) { if (F.bEjection && (!Most || F.Strength > Most->Strength)) { Most = &F; } }
+		if (Most) { TriggerEjection(Most->Dir, Most->Strength); }
+	}
+	FlaredToS = Now;
+}
+
 void AStarBody::TickEjecta(float DeltaTime)
 {
 	if (!Ejecta) { return; }
+	TickFlares();
 	if (EjectaLeft > 0.f)
 	{
 		EjectaLeft -= DeltaTime;

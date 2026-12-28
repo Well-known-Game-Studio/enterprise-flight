@@ -6,6 +6,7 @@
 #include "../Aurora.h"
 #include "../PlanetBody.h"
 #include "../PlanetWeather.h"
+#include "../SpaceWeather.h"
 #include "../StarSystem.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -182,6 +183,123 @@ bool FSlonkAuroraOvalsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a strange world's its charged air's"), FMath::IsNearlyEqual(Strange.Main.R, Violet.R, 0.01f) && FMath::IsNearlyEqual(Strange.Main.B, Violet.B, 0.01f));
 	TestTrue(TEXT("a world near home's its air's own"), AurTestEarth().Main.Equals(SlonkAurora::Make(GF, FStarActivity(), 1.f, EPlanetArchetype::Terrestrial, true, 0.f, Violet, 8.5f, 1u).Main));
 	TestTrue(TEXT("described"), SlonkAurora::Describe(Earth, 0.0).Contains(TEXT("magnetopause")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkAuroraFlaresTest, "Slonk.Aurora.Flares", SLONK_TEST_FLAGS)
+
+bool FSlonkAuroraFlaresTest::RunTest(const FString& Parameters)
+{
+	// Each star flares as often as its kind does, the strong ones seldom; the same star's are the same whenever they are
+	// asked for; an A star has none. The strongest throw off ejections, which reach a world in the plane of its worlds about
+	// one time in four and hardly ever one over its pole; a day or so on their way to a world where the Earth is, hours to a
+	// red dwarf's. What is on a world and on its way to it at a time is what a look through every flare there ever was finds.
+	using namespace SlonkSpaceWeather;
+	const double Day = 86400.0, Year = 365.25 * Day;
+	const FStarActivity G = SlonkAurora::ActivityFor(EStarClass::G, EStellarKind::Ordinary, 11u);
+	const FStarActivity M = SlonkAurora::ActivityFor(EStarClass::M, EStellarKind::Ordinary, 11u);
+	const FStarActivity A = SlonkAurora::ActivityFor(EStarClass::A, EStellarKind::Ordinary, 11u);
+	TArray<FStarFlare> Flares, Again;
+	FlaresBetween(A, 0.0, 100.0 * Year, Flares);
+	TestEqual(TEXT("an A star never flares"), Flares.Num(), 0);
+	FlaresBetween(FStarActivity(), 0.0, 100.0 * Year, Flares);
+	TestEqual(TEXT("nor a star with nothing rolled for it"), Flares.Num(), 0);
+	struct FC { const TCHAR* Name; const FStarActivity& S; double Au; double Years; };
+	for (const FC& C : { FC{ TEXT("a G star"), G, 1.0, 60.0 }, FC{ TEXT("an M dwarf"), M, 0.12, 12.0 } })
+	{
+		const double To = C.Years * Year;
+		FlaresBetween(C.S, 0.0, To, Flares);
+		const double PerDay = Flares.Num() / (C.Years * 365.25);
+		int32 Thrown = 0, Strong = 0, InPlane = 0, OverPole = 0; double Least = 1.0e9, Most = 0.0; bool bOrder = true;
+		TArray<FWorldStorm> All;
+		const FVector Way = FVector(0.6, -0.8, 0.0);
+		for (int32 i = 0; i < Flares.Num(); ++i)
+		{
+			const FStarFlare& F = Flares[i];
+			bOrder &= i == 0 || F.TimeS >= Flares[i - 1].TimeS;
+			Strong += F.Strength > 0.7f;
+			if (!F.bEjection) { continue; }
+			++Thrown;
+			FWorldStorm W;
+			if (Reaches(F, FVector::UpVector, C.Au, W)) { ++OverPole; }
+			if (Reaches(F, Way, C.Au, W)) { ++InPlane; All.Add(W); const double H = (W.ArrivesS - W.LeftS) / 3600.0; Least = FMath::Min(Least, H); Most = FMath::Max(Most, H); }
+		}
+		AddInfo(FString::Printf(TEXT("%s: %.2f flares a day (%.2f asked), 1 in %.1f strong, 1 in %.1f throws one off; %.0f%% of those reach a world in the plane, %.0f%% one over the pole; one every %.0f days, %.0f to %.0f hours on their way"),
+			C.Name, PerDay, C.S.FlaresPerDay, Flares.Num() / FMath::Max(Strong, 1.0), Flares.Num() / FMath::Max(Thrown, 1.0), 100.0 * InPlane / FMath::Max(Thrown, 1), 100.0 * OverPole / FMath::Max(Thrown, 1),
+			C.Years * 365.25 / FMath::Max(InPlane, 1), Least, Most));
+		TestTrue(FString(C.Name) + TEXT(": as often as asked"), FMath::Abs(PerDay / FMath::Min(C.S.FlaresPerDay, 6.f) - 1.0) < 0.05 && bOrder);
+		TestTrue(FString(C.Name) + TEXT(": the strong ones seldom"), Strong > 0 && Strong * 4 < Flares.Num() && Thrown > Strong && Thrown * 3 < Flares.Num() * 2);
+		TestTrue(FString(C.Name) + TEXT(": about one in four reaches a world in the plane"), InPlane > Thrown * 0.15 && InPlane < Thrown * 0.4);
+		TestTrue(FString(C.Name) + TEXT(": hardly any one over the pole"), OverPole * 6 < InPlane);
+		TestTrue(FString(C.Name) + TEXT(": hours or days on their way"), C.Au > 0.5 ? Least > 12.0 && Most < 72.0 : Least > 1.0 && Most < 9.0);
+		// The same asked for in pieces.
+		int32 Count = 0; bool bSame = true;
+		for (int32 k = 0; k < 97; ++k)
+		{
+			FlaresBetween(C.S, To * k / 97.0, To * (k + 1) / 97.0, Again);
+			for (const FStarFlare& F : Again) { bSame &= Flares.IsValidIndex(Count) && Flares[Count].TimeS == F.TimeS && Flares[Count].Strength == F.Strength; ++Count; }
+		}
+		TestTrue(FString(C.Name) + TEXT(": the same asked for in pieces"), bSame && Count == Flares.Num());
+		// What StormsFor finds at a time is all there is; and what blows goes up and down smoothly.
+		int32 Missed = 0, Seen = 0; float Prev = 0.f, Step = 0.f;
+		for (int32 k = 0; k < 4000; ++k)
+		{
+			const double T = 30.0 * Day + (To - 30.0 * Day) * k / 4000.0;
+			TArray<FWorldStorm> Now; StormsFor(C.S, Way, C.Au, T, Now);
+			int32 Want = 0; for (const FWorldStorm& W : All) { Want += W.LeftS < T && W.ArrivesS + W.LastsS > T; }
+			Missed += Want != Now.Num(); Seen += Want;
+		}
+		for (int32 m = 0; m < 200 * 24 * 60; m += 2)
+		{
+			TArray<FWorldStorm> Now; StormsFor(C.S, Way, C.Au, 40.0 * Day + m * 60.0, Now);
+			const float B = StrengthNow(Now, 40.0 * Day + m * 60.0);
+			if (m > 0) { Step = FMath::Max(Step, FMath::Abs(B - Prev)); }
+			Prev = B;
+		}
+		TestTrue(FString(C.Name) + TEXT(": none missed"), Missed == 0 && Seen > 0);
+		TestTrue(FString(C.Name) + TEXT(": up and down smoothly"), Step < 0.12f);
+	}
+	// More of them thrown off at the cycle's maximum than at its minimum.
+	int32 AtMax = 0, AtMin = 0;
+	FlaresBetween(G, 0.0, 400.0 * Year, Flares);
+	for (const FStarFlare& F : Flares) { if (F.bEjection) { const float C = G.CycleAt(F.TimeS); AtMax += C > 0.7f; AtMin += C < -0.7f; } }
+	TestTrue(TEXT("more at the cycle's maximum"), AtMax > AtMin * 2);
+	AddInfo(FString::Printf(TEXT("thrown off in 400 years near the cycle's maxima %d, near its minima %d"), AtMax, AtMin));
+	TestEqual(TEXT("said as it would be said"), Say(20.0 * 60.0) + TEXT(", ") + Say(3600.0) + TEXT(", ") + Say(9.2 * 3600.0) + TEXT(", ") + Say(30.0 * 3600.0) + TEXT(", ") + Say(3.1 * Day), FString(TEXT("20 minutes, one hour, nine hours, 30 hours, three days")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkAuroraStormTest, "Slonk.Aurora.Storm", SLONK_TEST_FLAGS)
+
+bool FSlonkAuroraStormTest::RunTest(const FString& Parameters)
+{
+	// A storm from its star takes an Earth's ovals toward the equator, the harder the further, and brightens them; with none
+	// blowing nothing is changed; a world whose field is crushed already is left with some of it.
+	using namespace SlonkAuroraTestHelpers;
+	const FAuroraSpec Earth = AurTestEarth();
+	const FAuroraNow Q = SlonkAurora::At(Earth, 777.0), Z = SlonkAurora::At(Earth, 777.0, 0.f);
+	TestTrue(TEXT("no storm, nothing changed"), Q.ColatNight == Z.ColatNight && Q.Brightness == Z.Brightness && Q.Pressure == Z.Pressure && Z.Storm == 0.f);
+	float Last = SlonkAurora::OvalLatitudeDeg(Q), LastBright = Q.Brightness; bool bDown = true, bBright = true, bSmooth = true;
+	for (int32 i = 1; i <= 50; ++i)
+	{
+		const FAuroraNow N = SlonkAurora::At(Earth, 777.0, i / 50.f);
+		const float L = SlonkAurora::OvalLatitudeDeg(N);
+		bDown &= L < Last; bBright &= N.Brightness > LastBright; bSmooth &= Last - L < 2.f;
+		Last = L; LastBright = N.Brightness;
+	}
+	const FAuroraNow Half = SlonkAurora::At(Earth, 777.0, 0.5f), Great = SlonkAurora::At(Earth, 777.0, 1.f);
+	AddInfo(FString::Printf(TEXT("an Earth's ovals: quiet %.1f degrees, half a storm %.1f, the greatest %.1f (%.1f at midnight, %.1f its edge); brightness %.2f, %.2f, %.2f"), SlonkAurora::OvalLatitudeDeg(Q),
+		SlonkAurora::OvalLatitudeDeg(Half), SlonkAurora::OvalLatitudeDeg(Great), 90.f - FMath::RadiansToDegrees(Great.ColatNight), 90.f - FMath::RadiansToDegrees(Great.ColatNight + Great.WidthNight),
+		Q.Brightness, Half.Brightness, Great.Brightness));
+	TestTrue(TEXT("the harder it blows the nearer the equator, without a jump"), bDown && bSmooth);
+	TestTrue(TEXT("and the brighter"), bBright && Great.Brightness > Q.Brightness * 3.f);
+	TestTrue(TEXT("the greatest takes them to about fifty degrees"), Last > 46.f && Last < 57.f);
+	for (const FAuroraSpec& W : { AurTestEarth(1.f, 2.f, 0.12f), AurTestEarth(1.f, 300.f, 0.1f), AurTestEarth(0.05f, 300.f, 0.1f) })
+	{
+		const FAuroraNow Calm = SlonkAurora::At(W, 777.0), Blown = SlonkAurora::At(W, 777.0, 1.f);
+		AddInfo(FString::Printf(TEXT("a world pressed %.0f times as hard: %.1f degrees, under a storm %.1f"), Calm.Pressure, SlonkAurora::OvalLatitudeDeg(Calm), SlonkAurora::OvalLatitudeDeg(Blown)));
+		TestTrue(TEXT("a world close in: no nearer the pole for it, and not over the equator"), Blown.ColatNight >= Calm.ColatNight && (Blown.ColatNight + Blown.WidthNight * 0.5f < 0.5f * PI || Blown.Standoff >= Calm.Standoff));
+	}
 	return true;
 }
 
