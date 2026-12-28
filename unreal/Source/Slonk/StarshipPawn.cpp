@@ -2995,6 +2995,8 @@ void AStarshipPawn::ProcessDebugCommand()
 					UE_LOG(LogTemp, Log, TEXT("spawnplanet: %s, a %.1f-hour day; circulation: %s; storms: %s %.2f"), *P->GetDisplayName(),
 						FMath::IsNearlyZero(P->SpinDegPerSec) ? 0.f : 360.f / FMath::Abs(P->SpinDegPerSec) / 3600.f, *SlonkWeather::Describe(P->GetCirculation()),
 						SlonkWeather::StormName(P->GetStormKind()), P->GetStormAmount());
+					UE_LOG(LogTemp, Log, TEXT("spawnplanet: who lives on %s: %s%s"), *P->GetDisplayName(), *P->GetPeople().Describe(),
+						P->GetPeople().Species.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" (the %s)"), *P->GetPeople().Species));
 					UE_LOG(LogTemp, Log, TEXT("spawnplanet: %s's auroras: %s"), *P->GetDisplayName(), *SlonkAurora::Describe(P->GetAurora(), UGameClockSubsystem::Get(this) ? UGameClockSubsystem::Get(this)->GetSeconds() : 0.0));
 					break;
 				}
@@ -3019,7 +3021,8 @@ void AStarshipPawn::ProcessDebugCommand()
 	}
 	else if (Op == TEXT("people"))
 	{
-		// people <none|stone|iron|industrial|modern|starfaring> [organic] [cliff]: who lives on the nearest world from
+		// people <none|stone|iron|industrial|modern|starfaring> [organic] [cliff] [stacked|hanging|buried] [hex|rings]
+		// [small|big]: who lives on the nearest world from
 		// now on (their lights and colours, their towns rebuilt round the view), to look at each kind; with no age,
 		// say who lives there.
 		APlanetBody* Planet = Movement ? Cast<APlanetBody>(Movement->GroundBody.Get()) : nullptr;
