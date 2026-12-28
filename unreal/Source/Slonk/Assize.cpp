@@ -23,23 +23,38 @@ namespace
 	{
 		return (bMeant ? AssizeBit(EMeasure::Meant) : 0) | (bCame ? AssizeBit(EMeasure::Came) : 0) | (bPaid ? AssizeBit(EMeasure::Paid) : 0) | (bRule ? AssizeBit(EMeasure::Rule) : 0) | (bAsked ? AssizeBit(EMeasure::Asked) : 0);
 	}
-	/** Others are the worse for it if it is not done, or not done well. */
+	/** Others are the worse for it if it is not done, or not done well. (Nobody is for a people not watched, nor for a hand
+	 *  not lent to a ship that was at her own work.) */
 	bool AssizeOthersIn(EMissionKind K)
 	{
 		switch (K)
 		{
 		case EMissionKind::Rescue: case EMissionKind::Medical: case EMissionKind::Impact: case EMissionKind::Colony: case EMissionKind::Diplomacy:
-		case EMissionKind::Delivery: case EMissionKind::Support: case EMissionKind::Assist: case EMissionKind::PreWarp: return true;
+		case EMissionKind::Delivery: case EMissionKind::Support: return true;
 		default: return false;
 		}
 	}
-	/** Somebody not of the ship was the worse for an act that failed, whatever came of the rest: it is tagged so where the
-	 *  act is written, but for the settlers hurt in a hard landing. */
+	/** Somebody not of the ship is the worse for this act if it fails. Lives lost are tagged so where the act is written; the
+	 *  tag for danger is mostly for her own people's, but is the settlers' in a hard landing, the guests' at a first meeting,
+	 *  and a whole people's where they were not to know of her; and another ship helped badly has lost a day by it. */
+	bool AssizeCostsOthers(EMissionKind K, const FMissionOption& O)
+	{
+		const bool bDanger = O.FailTag == FName(TEXT("Away.Danger"));
+		switch (K)
+		{
+		case EMissionKind::Colony: case EMissionKind::FirstContact: if (bDanger) { return true; } break;
+		case EMissionKind::PreWarp: if (bDanger || O.FailTag == FName(TEXT("Contact.Hostile"))) { return true; } break;
+		case EMissionKind::Assist: if (O.Skill != ECrewSkill::Command) { return true; } break;   // (but for an evening's talk)
+		default: break;
+		}
+		return O.FailTag == FName(TEXT("Loss.Civilians"));
+	}
+	/** One of them did fail, whatever came of the rest. */
 	bool AssizeOthersHurt(const FMission& M)
 	{
 		for (const FMissionStage& St : M.Stages) { for (const FMissionOption& O : St.Options)
 		{
-			if (O.FailTag != FName(TEXT("Loss.Civilians")) && !(M.Kind == EMissionKind::Colony && O.FailTag == FName(TEXT("Away.Danger")))) { continue; }
+			if (!AssizeCostsOthers(M.Kind, O)) { continue; }
 			const FString Went = St.Title + TEXT(": ") + O.Text + TEXT(" - failed.");
 			if (M.Log.ContainsByPredicate([&Went](const FString& L) { return L.Contains(Went); })) { return true; }
 		} }
@@ -107,7 +122,9 @@ int32 SlonkAssize::FactsOf(const FMission& M)
 	const bool bMeant = bTried && M.State != EMissionState::Abandoned && !Says(TEXT("by the captain's decision"));
 	const bool bOrders = M.Source == EMissionSource::Starfleet || M.Source == EMissionSource::Starbase;
 	const bool bCalled = M.Source == EMissionSource::Fleet || M.Kind == EMissionKind::Rescue || M.Kind == EMissionKind::Medical || M.Kind == EMissionKind::Support || M.Kind == EMissionKind::Assist;
-	return AssizeRow(bMeant, bWell, !AssizeOthersIn(M.Kind) || (bWell && !AssizeOthersHurt(M)), bOrders && bMeant, bOrders || bCalled);
+	// (A rock costs a world only if it lands, and then it is closed as failed whoever it was that let it by.)
+	const bool bSpared = M.Kind == EMissionKind::Impact ? M.State != EMissionState::Failed : (!AssizeOthersIn(M.Kind) || bWell) && !AssizeOthersHurt(M);
+	return AssizeRow(bMeant, bWell, bSpared, bOrders && bMeant, bOrders || bCalled);
 }
 
 TArray<FAssizeDeed> SlonkAssize::Call(const TArray<FMission>& Record)
@@ -118,7 +135,8 @@ TArray<FAssizeDeed> SlonkAssize::Call(const TArray<FMission>& Record)
 	for (int32 i = Record.Num() - 1; i >= 0; --i)
 	{
 		const FMission& M = Record[i];
-		if (M.IsOpen() || M.State == EMissionState::Expired || M.Kind == EMissionKind::Assize || M.FollowAtHours > 0.0 || Heard.Contains(M.Id)) { continue; }
+		if (M.IsOpen() || M.State == EMissionState::Expired || M.Kind == EMissionKind::Assize || Heard.Contains(M.Id)) { continue; }
+		if (M.FollowAtHours > 0.0 || (M.Kind == EMissionKind::Impact && !M.bRockResolved)) { continue; }   // (what came of it is not known yet)
 		FAssizeDeed D; D.Mission = M.Id; D.Facts = FactsOf(M);
 		const int32 Good = White(D.Facts);
 		if (Good == 0 || Good > 3) { continue; }   // (what is all to the good, or as good as, wants no answering for; nor what is all bad)

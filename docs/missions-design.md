@@ -380,7 +380,7 @@ deaf to the rest, no two hear the same, and they do not say what. Put a deed, an
 goes out for bad.
 
 - **A deed that is put is spent.** It is heard once. So the deed that would tell the most may be the one to keep for the
-  judgment. There are four sittings; she rests her case on whichever deed she says she does, and at the last sitting on
+  judgment. There are four sittings, each an hour by the ship's clock; she rests her case on whichever deed she says she does, and at the last sitting on
   whatever is put.
 - **It can be worked out.** There are sixty benches it could be. A captain who puts each deed for what it will tell, and
   stops when there is nothing more worth hearing, comes away with some two thirds as much regard again as one who
@@ -398,7 +398,7 @@ goes out for bad.
 | Three white | 40 | Science 150. Honoured, and what the road had against her for breaking a lock is struck out (`Court.Honoured`) |
 | Two | 15 | Science 100. Let go (`Court.Free`) |
 | One | 0 | Science 60. A day with the core cold (`Court.Sentenced`) |
-| None | −15 | Science 40. Failed. The stones strike her: a hard blow (`Court.Condemned`: a sitting fewer the next time) |
+| None | −15 | Science 40. Failed. The stones strike her: a hard blow (`Court.Condemned`: a sitting fewer each time after, till it has honoured her) |
 | Its own deed, and it finds against itself | 45 | Science 250. The stones fall, and there are no more of them (`Court.Closed`) |
 | Its own deed, and it does not | −20 | Science 40. Failed, in contempt: the same blow, and `Court.Condemned` |
 | A judge given it | 10 | Science 100. One of the crew leaves the ship for good, the one the captain names or the best head for command of those who are nobody's head (`Court.Seated`) |
@@ -410,13 +410,14 @@ All of it is on the board from the first line. The warp drive does not answer wh
 **What a closed mission is by the five** (`SlonkAssize::FactsOf`), by what its own log says happened:
 - *well meant* if anything was tried on it and the captain did not let it go by;
 - *good came of it* if it was completed, and not "done, though not well";
-- *nobody else paid* if there was nobody in it but the ship's own; or if it was done well and nobody was lost on the way
-  (a rescue whose tow pulled the stern off, a plague that was ahead of the doctors: `Loss.Civilians`);
+- *nobody else paid* if there was nobody in it but the ship's own; or if it was done well and nobody was lost or hurt on
+  the way (a rescue whose tow pulled the stern off, guests at a first meeting made ill by the air); of a rock, if it did
+  not land;
 - *by her orders* if it was Starfleet's or a starbase's, and was tried;
 - *asked of her* if it was Starfleet's or a starbase's at all, a call for help, or another ship of the fleet's.
 
 The four puzzles before this one are read by the way each was got out of, and a world or a seam she went away from by what
-became of it: it is not called till that is known. Nor is anything called that a court has heard before, nor an offer that
+became of it: it is not called till that is known, and nor is a rock that is still on its way. Nor is anything called that a court has heard before, nor an offer that
 lapsed; but one the captain turned down is a deed like any other.
 
 **In space.** Three dark standing stones, five kilometres high, worn and chipped, stand in a row thirty kilometres off the
