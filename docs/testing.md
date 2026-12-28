@@ -218,11 +218,13 @@ nothing on the board or in the choices different between the four tempers; not t
 earlier missions left. `GlassWays`: every way of parting with its regard, its record and what is remembered, what is
 known afterwards of a world that was left, the guns' first shot and last, the lamp fed and the cold core, how many come
 away by what they take the ship for, and the officer's twenty months. `GlassRoll`: a hundred and fifty days lived twice,
-hour by hour: near a world none comes; with nothing about, the events before the first are the events there are
-without it in the same code, and they keep ten days apart. Not covered by a test, and seen in the game instead: its body
-and its shader, the all stop, the guns on it, and what the panel and the HUD say; nor being left by distance (it wants
-the body), the clock going back, the rate of the roll, the save, or the scanner's refusal. That the events with no such
-world about are the events there were before it is read from the code: its draw is its own.
+hour by hour: near a world none comes; with nothing about, the events before the first are the events there are without
+it in the same code, and they keep ten days apart. Not covered by a test, and seen in the game instead: its body and its
+shader, the all stop, the guns on it, and what the panel and the HUD say; nor what wants the body: being left by
+distance, a drive engaged within its reach, its wall to the helm and the autopilot, which way it faces, the one word
+that the ship is out of hail, and what is said of a world left behind when the ship has stayed by it; nor the clock
+going back, the rate of the roll, the save, or the scanner's refusal. That the events with no such world about are the
+events there were before it is read from the code: its draw is its own.
 
 Writing one: make an `FSystems` (a roster seed gives the same people every time), drive the subsystems through
 their public API, assert with `TestEqual`/`TestTrue`. For anything that depends on the world (targets picked from

@@ -1446,10 +1446,19 @@ bool FSlonkMissionGlassWaysTest::RunTest(const FString& Parameters)
 		{
 			FGlassUnderTest G(Keepers, {}, Seed); G.Stand(GlassFrom(2, 3, Awe));
 			const int32 Got = Regard(G, TEXT("Few"));
-			if (!G.Out.bSuccess) { TestTrue(TEXT("not carried: the hour is gone and a century with it"), G.M().IsOpen() && G.State().Centuries == 1 && G.M().Chronicle.Last().Contains(TEXT("nothing that reached them")) && G.M().Chronicle.Last().Contains(TEXT("For the rest")) && !G.M().Chronicle.Last().Contains(TEXT("Nothing was sent"))); return false; }
+			if (!G.Out.bSuccess) { return false; }
 			Came[Awe] = (int32)G.M().People;
 			return TestTrue(TEXT("over, with friends aboard"), G.Over(EMissionState::Completed, TEXT("Few")) && G.Relation() == 1 && Got == FewRegard[Awe] && G.S.Missions->Remembers(TEXT("Glass.Few")));
 		}));
+	}
+	// Not carried (past any crew here, so that it is sure): the hour is gone and a century with it, and the board does not
+	// say that nothing was sent.
+	{
+		FGlassUnderTest G(Keepers); G.Stand(GlassFrom(2, 3, 1));
+		const_cast<FMissionOption&>(G.At(TEXT("Few"))).Difficulty = 400.f;
+		if (!TestTrue(TEXT("tried, and not carried"), G.Act(TEXT("Few")) && !G.Out.bSuccess)) { return false; }
+		const FString Said = G.M().Chronicle.Num() > 0 ? G.M().Chronicle.Last() : FString();
+		TestTrue(TEXT("the hour is gone and a century with it"), G.M().IsOpen() && G.State().Centuries == 1 && Said.Contains(TEXT("nothing that reached them")) && Said.Contains(TEXT("For the rest")) && !Said.Contains(TEXT("Nothing was sent")));
 	}
 	TestTrue(TEXT("the more they take her for, the more come"), Came[0] > 0 && Came[0] < Came[1] && Came[1] < Came[2] && Came[2] < Came[3]);
 	// The core's output into the lamp.
@@ -1489,6 +1498,14 @@ bool FSlonkMissionGlassWaysTest::RunTest(const FString& Parameters)
 		if (!TestTrue(TEXT("three named, and one put down"), Named.Num() == 3 && G.S.Missions->SetParty(G.Id, Named, G.Reply) && G.Act(TEXT("Officer")))) { return false; }
 		int32 Older = 0; for (int32 Id : Named) { const FCrewMember* C = G.S.Roster->Find(Id); if (C && C->MonthsApart == 8) { ++Older; TestFalse(TEXT("the one who went is let off"), G.M().Party.Contains(Id)); } }
 		TestTrue(TEXT("one went, two are named still, and the reply says so"), Older == 1 && G.M().Party.Num() == 2 && G.Out.Text.Contains(TEXT("let off the rest")));
+	}
+	// The only one named: nobody is named after, the departments' heads do the rest, and that one may be one of them. The
+	// reply promises nothing.
+	{
+		FGlassUnderTest G(Rivals); int32 One = -1;
+		for (const FCrewMember& C : G.S.Roster->GetRoster()) { if (C.Department == ECrewDepartment::Science && C.bHead) { One = C.Id; } }
+		if (!TestTrue(TEXT("one named, and put down"), One >= 0 && G.S.Missions->SetParty(G.Id, { One }, G.Reply) && G.Act(TEXT("Officer")))) { return false; }
+		TestTrue(TEXT("nobody is named still, and nobody is said to be let off"), G.M().Party.Num() == 0 && G.Out.Text.Contains(TEXT("twenty months older")) && !G.Out.Text.Contains(TEXT("let off")));
 	}
 	// A party named and none of it able to stand: what wants a hand waits for another to be named, and an order does not.
 	{

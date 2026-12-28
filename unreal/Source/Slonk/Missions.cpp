@@ -848,9 +848,10 @@ void UMissionSubsystem::GlassAfter(FMission& M, const FMissionOption& O, bool bS
 		if (Who)
 		{
 			if (bSuccess) { M.Site = Who->Styled(); }
-			// (One of those named for the work, if any were, has been and is let off the rest of it: the others are still named.)
-			const bool bNamed = M.Party.Remove(ActLead) > 0;
-			Say(FString::Printf(TEXT("%s was gone a minute, and is twenty months older%s."), *Who->Styled(), bNamed ? TEXT(", and is let off the rest of the work") : TEXT("")));
+			// (One of those named for the work, if any were, has been and is let off the rest of it: the others are still named.
+			// With nobody else named the work is the departments' again, and their heads', of whom this may be one.)
+			const bool bLetOff = M.Party.Remove(ActLead) > 0 && M.Party.Num() > 0;
+			Say(FString::Printf(TEXT("%s was gone a minute, and is twenty months older%s."), *Who->Styled(), bLetOff ? TEXT(", and is let off the rest of the work") : TEXT("")));
 			R->LiveApart(ActLead, 20, FString::Printf(TEXT("under the glass%s"), M.Group.IsNone() ? TEXT("") : *FString::Printf(TEXT(", among the %s"), *M.Group.ToString())), bSuccess ? ECrewSkill::Diplomacy : ECrewSkill::Security);
 		}
 		RefreshGlass(M);

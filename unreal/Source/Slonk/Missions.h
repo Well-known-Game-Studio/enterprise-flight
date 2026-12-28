@@ -464,7 +464,7 @@ private:
 	EHelmStop HelmStop = EHelmStop::None;
 	/** Who led the act in hand, and what is to be said of it after the option's own words (GlassAfter). */
 	int32 ActLead = -1;
-	/** Of a world under glass: the ship is out of hail of it (said the once each time), and when the board is next gone over. */
+	/** When the boards of what is out there with the ship are next gone over: a second between. */
 	float GlassLookSeconds = 0.f;
 	FString ActSaid;
 	static const TCHAR* SlotName;
