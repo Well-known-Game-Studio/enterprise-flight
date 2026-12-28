@@ -147,7 +147,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interior|Materials") TSoftObjectPtr<UMaterialInterface> OkudagramMaterial;
 	/** Bound to the meshes' GlassPanel slot (partitions, cabinet fronts, the bay gallery). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interior|Materials") TSoftObjectPtr<UMaterialInterface> GlassMaterial;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interior|Materials") float ScreenIntensity = 2.2f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interior|Materials") float ScreenIntensity = 8.5f;
 	/** How far the plan is drawn round the walker, and how far it is solid (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interior|Plan") float LiveRadiusCm = 6000.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interior|Plan") float SolidRadiusCm = 1400.f;
@@ -252,6 +252,8 @@ private:
 	/** An instanced box (or cylinder) in a zone: centre and size in pawn space, a rotation; solid ones also block the boots. */
 	void Inst(FZone& Z, const FVector& Center, const FVector& Size, const FQuat& Rot, UMaterialInterface* Mat, bool bSolid, bool bCylinder = false);
 	void DrawBay(FZone& Z, const FPlanStretch& S, int32 BayIndex, double Floor);
+	/** The bay that ends where bay i of S begins, across a ring's seam and from one passage into the next; null at a wall or a crossing. */
+	const FPlanBay* BayBefore(const FPlanStretch& S, int32 i) const;
 	void DrawEndWall(FZone& Z, const FPlanBay& Bay, bool bAtStart, double Floor, int32 Stop);
 	/** A canted panel across a run's section, from (across lo, z lo) to (across hi, z hi) on one side. */
 	void Cant(FZone& Z, const struct FRunFrameRef& Fr, double Along, double Length, double Sign, double ULo, double ZLo, double UHi, double ZHi, UMaterialInterface* Mat, double Thick, bool bSolid);
@@ -281,6 +283,7 @@ private:
 	static constexpr double CarLeafW = 66.0;
 	UStaticMeshComponent* CarLeaf[2] = { nullptr, nullptr };
 	float CarDoorOpen = 0.f;
+	TArray<UMaterialInstanceDynamic*> TravelLamps;
 	void SetCarDoor(float Open);
 	/** The landing's doors and the car's together. */
 	void SetDoors(float Open) { SetStopDoor(CarStop, Open); SetCarDoor(Open); }

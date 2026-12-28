@@ -58,6 +58,9 @@ Build/*
 Build/*/**
 !Build/*/PakBlacklist*.txt
 
+# What the cook notes of the files it opened, with this machine's paths
+FileOpenOrder/
+
 # Don't ignore icon files in Build
 !Build/**/*.ico
 

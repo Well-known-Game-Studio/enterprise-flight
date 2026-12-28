@@ -1,10 +1,5 @@
-// Slonk - the transporter's shimmer, after the Enterprise-A's in The Undiscovered Country: the figure itself fills
-// with blue sparkle inside a column of rising streaks and dissolves part by part; at the far end it forms again out
-// of the same shimmer. The sparkle is a Niagara system (NS_Transporter, authored through the editor's Niagara
-// toolset) riding a hidden static-mesh copy of the person's six dynamic-mesh parts, so its mesh emitter spawns on
-// the body's own triangles; both emitters run in local space because the ship and the ground move metres a frame.
-// Without the asset the engine-sphere sparkles below stand in, sampled from the same triangles on the CPU. A blue
-// light and the suit swapped for a blue glow go with either.
+// Slonk transport field. A locally aligned curved surface follows the viewer around the pawn.
+// The original Niagara system and CPU sparkles remain available when the field mesh is absent.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -17,6 +12,7 @@ class UNiagaraSystem;
 class UNiagaraComponent;
 class UInstancedStaticMeshComponent;
 class UPointLightComponent;
+class UStaticMeshComponent;
 class UMaterialInstanceDynamic;
 
 UCLASS()
@@ -66,7 +62,13 @@ public:
 
 	TFunction<void(float)> OnEnvelope;
 
+	/** Cyan columns and blue scintillation. The existing body effect still works without this asset. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Transporter") TSoftObjectPtr<UStaticMesh> FieldMesh;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Transporter", meta=(ClampMin="0.0")) float FieldGain = 40.f;
+
 private:
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Field;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> FieldMID;
 	/** A body sparkle: a point in one bone's frame near the body's surface, drifting out along a direction, or a streak in the column. */
 	struct FSparkle { int32 Part; FVector Local; FVector Drift; float Angle, Radius, Height, Rise, Phase, Size, Length; };
 	TArray<FSparkle> Seeds;

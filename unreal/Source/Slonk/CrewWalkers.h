@@ -21,8 +21,10 @@ class UMaterialInstanceDynamic;
 class AStarshipPawn;
 class UShipInteriorComponent;
 class UCrewRosterSubsystem;
+struct FCrewMember;
+struct FStreamableHandle;
 
-/** One of the crew seen about the ship: the mannequin with the locomotion blend, dressed by the crew material,
+/** A pooled roster figure with a fitted officer mesh or the standard mannequin,
  *  posed by the walkers component every frame. It has no collision and no tick of its own. */
 UCLASS()
 class SLONK_API ACrewFigure : public AActor
@@ -30,6 +32,7 @@ class SLONK_API ACrewFigure : public AActor
 	GENERATED_BODY()
 public:
 	ACrewFigure();
+	bool SetupOfficer(const FCrewMember& M, UBlendSpace* Blend);
 	void Setup(USkeletalMesh* Mesh, UBlendSpace* Blend, UMaterialInterface* Crew, UTexture* Base, UTexture* Normal, const FLinearColor& Jacket, const FLinearColor& Skin, const FLinearColor& Hair);
 	/** Feet on the floor in the world, facing the transform's forward; the speed drives the blend (0 stands). */
 	void Pose(const FTransform& Feet, float SpeedCm);
@@ -58,9 +61,13 @@ struct FCrewWalker
 	FPlanRoute Route;
 	int32 Leg = 0, Point = 0;
 	double LegTime = 0.0;
+	bool BridgeRoute = false;
+	float Pace = 0.f;
+	FVector LaneShift = FVector::ZeroVector;
 	bool bMoving = false, bInLift = false, bReplan = false, bOffstage = true;
 	FLinearColor Skin = FLinearColor(0.72f, 0.52f, 0.42f), Hair = FLinearColor(0.09f, 0.06f, 0.045f);
 	TWeakObjectPtr<ACrewFigure> Figure;
+	uint32 Appearance = 0;
 };
 
 UCLASS(ClassGroup = (Starship), meta = (BlueprintSpawnableComponent))
@@ -86,6 +93,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Crew|Figure") FLinearColor Jacket = FLinearColor(0.36f, 0.05f, 0.07f);
 
 	const TArray<FCrewWalker>& GetWalkers() const { return Walkers; }
+	bool ReachedBridge(int32 Id) const;
+	void SynchronizeBridgeRide(const TArray<int32>& Members);
+	bool InTransit(int32 Id) const;
 	int32 NumMoving() const;
 	int32 NumInLift() const;
 	int32 FiguresShown() const;
@@ -102,6 +112,10 @@ private:
 	TArray<FCrewWalker> Walkers;
 	TMap<int32, int32> ByMember;
 	TUniquePtr<FPlanRouter> Router;
+	// Hold only the wardrobe presets actually represented in this ship's roster.
+	TSharedPtr<FStreamableHandle> WardrobeLoad;
+	TArray<FSoftObjectPath> WardrobePaths;
+	void PrimeWardrobe(const UCrewRosterSubsystem& People);
 	UPROPERTY() TArray<TObjectPtr<ACrewFigure>> Pool;
 	float SyncTimer = 0.f;
 	bool bSettled = false;

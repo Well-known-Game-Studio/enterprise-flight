@@ -195,7 +195,40 @@ public:
 	void ReposeCrew(float Thigh, float Calf, float UpperArm, float Forearm, float Lean);
 private:
 	int32 CrewCount = 0;
+	struct FBridgeSeat
+	{
+		TWeakObjectPtr<class UCrewFigureComponent> Body;
+		FVector Anchor;
+		double Yaw = 0., Start = -1., Delay = 0.;
+		int32 Next = INDEX_NONE;
+		FString NextKey;
+		bool Entering = false, Fitted = false, Riding = false;
+		FString Appearance;
+		int32 Member = INDEX_NONE;
+	};
+	TArray<FBridgeSeat> CrewSeats;
+	double NextCrewRefresh = 0;
+	TArray<TWeakObjectPtr<UStaticMeshComponent>> Swivels, Leaves;
+	double DoorFraction[2] = {}, LastMotion = 0., ArrivalEpoch = -1.;
 
+  public:
+	void AdvanceWatch();
+	bool OwnsCrew(int32 Id) const;
+
+  private:
+	bool FitStation(FBridgeSeat& Seat, const struct FCrewMember& Member, const FString& Key);
+	void UpdateBridgeMotion();
+	int32 LastWatch = INDEX_NONE;
+	void RefreshStationCrew();
+
+  public:
+	UFUNCTION(BlueprintPure, Category = "Crew")
+	int32 StationMember(int32 Seat) const
+	{
+		return CrewSeats.IsValidIndex(Seat) ? CrewSeats[Seat].Member : INDEX_NONE;
+	}
+
+  private:
 	UPROPERTY() TObjectPtr<UStaticMesh> CubeMesh;
 	UPROPERTY() TObjectPtr<UStaticMesh> CylinderMesh;
 	UPROPERTY() TObjectPtr<UStaticMesh> SphereMesh;

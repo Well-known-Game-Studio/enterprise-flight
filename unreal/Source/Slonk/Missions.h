@@ -126,6 +126,9 @@ struct FMission
 	UPROPERTY(BlueprintReadOnly) double ClosedStardate = 0.0;
 	/** Starfleet's regard for a success (and the loss of a failure, half). */
 	UPROPERTY(BlueprintReadOnly) int32 Standing = 10;
+	/** What it came to, all told, when it was closed and since (NoRegard: not closed, or closed before this was kept). */
+	static constexpr int32 NoRegard = MIN_int32;
+	UPROPERTY(BlueprintReadOnly) int32 Regard = NoRegard;
 	/** The loss of a failure when it is not half (a breach of the Prime Directive); -1 for half. */
 	UPROPERTY(BlueprintReadOnly) int32 FailLoss = -1;
 	UPROPERTY(BlueprintReadOnly) int32 ScienceEarned = 0;
@@ -335,6 +338,19 @@ public:
 	/** Take an option of the current stage; the party is the mission's named one or the department's own. */
 	bool Act(int32 Id, int32 Option, FMissionOutcome& Out, FString& OutReply);
 	bool SetParty(int32 Id, const TArray<int32>& Ids, FString& OutReply);
+	/** Who would go if this option were taken now: the captain's named party, else the department's own. */
+	TArray<int32> WhoGoes(const FMission& M, const FMissionOption& O) const;
+	/** Those the captain might pick from for it: who would go, then the best of the rest at the skill, up to so many. */
+	TArray<int32> WhoMight(const FMission& M, const FMissionOption& O, int32 Most) const;
+	/** The chance (0..1) that those who would go carry it off. For one answer of several (IsGuess) it is the chance that it is
+	 *  properly given: whether it is the right one is not in it, and nothing here tells. */
+	float Odds(const FMission& M, const FMissionOption& O) const;
+	/** One of several answers, of which not all can be right. */
+	static bool IsGuess(const FMission& M, const FMissionOption& O);
+	/** An order that stands until it is taken back, and takes no time: how she is to meet an hour, how she puts her case. */
+	static bool IsStanding(const FMission& M, const FMissionOption& O);
+	/** The standing order is given. */
+	static bool IsGiven(const FMission& M, const FMissionOption& O);
 	/** The ship is at the mission's target now (by the last state's neighbourhood): the stage's own place if it has one. */
 	bool IsAtTarget(const FMission& M) const;
 	/** The place the current stage wants (the stage's own, else the mission's); "a starbase" for any station. */
@@ -359,6 +375,12 @@ public:
 	/** A fleet ship's request or offer is withdrawn (she managed, she is lost, she was recalled): closed, nothing owed. */
 	void FleetWithdraw(int32 MissionId, const FString& Why);
 
+	/** Who of ours the court would take for a judge: one of the named party, else the best head for command among those
+	 *  who are not heads themselves; -1 for nobody. */
+	int32 AssizeJudge(const FMission& M) const;
+	/** A deed it has called, by its name and its date; two of a name are told apart. */
+	FString AssizeDeedText(const FMission& M, int32 Deed) const;
+
 	// ---- queries ----
 	const TArray<FMission>& GetMissions() const { return Missions; }
 	const TArray<FStarfleetMessage>& GetInbox() const { return Inbox; }
@@ -379,6 +401,8 @@ public:
 
 	static FString KindName(EMissionKind K);
 	static FString SourceName(EMissionSource S);
+	/** What a mission has left behind it for the ones to come, where it has (see Remembers). */
+	static FString RememberedText(const FMission& M);
 	static FString StateName(EMissionState S);
 	static bool ParseKind(const FString& Word, EMissionKind& Out);
 
@@ -452,9 +476,7 @@ private:
 	void SpawnBench(FMission& M);
 	void RefreshAssize(FMission& M);
 	FString AssizeText(const FMission& M) const;
-	int32 AssizeJudge(const FMission& M) const;
 	/** One of the deeds it has called, by its title and the day it closed; and which, where two would read the same. */
-	FString AssizeDeedText(const FMission& M, int32 Deed) const;
 	void AssizeAfter(FMission& M, const FMissionOption& O, bool bSuccess);
 	void EndAssize(FMission& M, const TCHAR* Exit);
 	/** Closed from outside the captain's choices (the rock missed): complete, paid, reported. */
@@ -464,6 +486,8 @@ private:
 	void Close(FMission& M, EMissionState State, const FString& Why);
 	/** The science a completed mission earned, into the science log once (by the mission's reward key). */
 	void PayScience(const FMission& M, const FString& Note);
+	/** Starfleet thinks this much the better (or worse) of her for a mission; the mission keeps the figure. */
+	void Think(FMission& M, int32 By);
 	TArray<int32> PartyFor(const FMission& M, const FMissionOption& O) const;
 	void Hurt(const FMission& M, const TArray<int32>& Party, float Risk);
 

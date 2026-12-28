@@ -22,7 +22,8 @@ void USlonkSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		if (const USlonkSettingsSaveGame* S = Cast<USlonkSettingsSaveGame>(UGameplayStatics::LoadGameFromSlot(SlotName, 0)))
 		{
-			Typeface = S->Typeface == 1 ? ELcarsTypeface::Condensed : ELcarsTypeface::Standard;
+			Typeface = (ELcarsTypeface)FMath::Min((int32)S->Typeface, 2);
+			Motion = (ELcarsMotion)FMath::Min((int32)S->Motion, 2);
 			// A save from before GroundReach: its 2 (unsaved, so its default, or its farthest) is today's default; less was
 			// a choice to keep.
 			const int32 Legacy = S->GroundDetail == 2 ? DefaultGroundDetail : (int32)S->GroundDetail;
@@ -30,14 +31,22 @@ void USlonkSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		}
 	}
 	Lcars::SetTypeface(Typeface);
+	Lcars::SetMotion(Motion);
 	ApplyGroundDetail(GroundDetail);
-	UE_LOG(LogTemp, Log, TEXT("Settings: typeface %s, ground detail %d"), Lcars::TypefaceName(Typeface), GroundDetail);
+	UE_LOG(LogTemp, Log, TEXT("Settings: typeface %s, motion %s, ground detail %d"), Lcars::TypefaceName(Typeface), Lcars::MotionName(Motion), GroundDetail);
 }
 
 void USlonkSettingsSubsystem::SetTypeface(ELcarsTypeface Face)
 {
 	Typeface = Face;
 	Lcars::SetTypeface(Face);
+	Save();
+}
+
+void USlonkSettingsSubsystem::SetMotion(ELcarsMotion InMotion)
+{
+	Motion = InMotion;
+	Lcars::SetMotion(InMotion);
 	Save();
 }
 
@@ -52,7 +61,8 @@ void USlonkSettingsSubsystem::Save() const
 {
 	USlonkSettingsSaveGame* S = Cast<USlonkSettingsSaveGame>(UGameplayStatics::CreateSaveGameObject(USlonkSettingsSaveGame::StaticClass()));
 	if (!S) { return; }
-	S->Typeface = Typeface == ELcarsTypeface::Condensed ? 1 : 0;
+	S->Typeface = (uint8)Typeface;
+	S->Motion = (uint8)Motion;
 	S->GroundDetail = (uint8)FMath::Min(GroundDetail, 2);
 	S->GroundReach = (uint8)(GroundDetail + 1);
 	UGameplayStatics::SaveGameToSlot(S, SlotName, 0);

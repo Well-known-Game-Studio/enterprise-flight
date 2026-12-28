@@ -1,11 +1,10 @@
 #include "BuildingMeshes.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
-#include "DynamicMeshToMeshDescription.h"
 #include "Engine/StaticMesh.h"
 #include "MeshDescription.h"
 #include "PhysicsEngine/BodySetup.h"
-#include "StaticMeshAttributes.h"
+#include "ProcMeshBuild.h"
 
 using namespace UE::Geometry;
 
@@ -278,17 +277,11 @@ UStaticMesh* SlonkBuildings::GetMesh(EBuildingKind Kind)
 	TArray<FPart> Parts;
 	Build(Dm, Kind, &Parts);
 	FMeshDescription MD;
-	FStaticMeshAttributes(MD).Register();
-	FDynamicMeshToMeshDescription Converter;
-	Converter.Convert(&Dm, MD, false);
+	SlonkProcMesh::Describe(Dm, TEXT("Walls"), MD);
 	UStaticMesh* Mesh = NewObject<UStaticMesh>(GetTransientPackage(), *FString::Printf(TEXT("SlonkBuilding%d"), K), RF_Transient);
 	Mesh->AddToRoot();
 	Mesh->bAllowCPUAccess = true;
-	FStaticMaterial Mat(nullptr, TEXT("Walls"));
-#if WITH_EDITORONLY_DATA
-	Mat.ImportedMaterialSlotName = TEXT("Walls");
-#endif
-	Mesh->GetStaticMaterials().Add(Mat);
+	Mesh->GetStaticMaterials().Add(SlonkProcMesh::MakeSlot(TEXT("Walls")));
 	UStaticMesh::FBuildMeshDescriptionsParams Params;
 	Params.bFastBuild = true;
 	Params.bAllowCpuAccess = true;
@@ -316,7 +309,7 @@ UStaticMesh* SlonkBuildings::GetMesh(EBuildingKind Kind)
 			BS->AggGeom.ConvexElems.Add(MoveTemp(C));
 		}
 		BS->CollisionTraceFlag = CTF_UseSimpleAsComplex;
-		BS->CreatePhysicsMeshes();
+		SlonkProcMesh::MakeHulls(*BS);
 	}
 	GMeshes[K] = Mesh;
 	return Mesh;

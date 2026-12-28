@@ -39,6 +39,8 @@ public:
 	void SetSelected(int32 Index) { Selected = Index; }
 	/** Select the compartment whose name contains Text (case-insensitive); for the console. */
 	bool SelectByName(const FString& Text);
+	/** On to the next compartment, or back to the one before, round. */
+	void Step(int32 By);
 	TFunction<void(int32)> OnSelected;
 	/** A shield facing (0 fore, 1 aft, 2 port, 3 starboard) clicked on the plan's shield ring. */
 	TFunction<void(int32)> OnFacingClicked;
@@ -86,7 +88,7 @@ private:
 	int32 FacingAt(const FVector2D& Local) const;
 };
 
-/** ' : the display with its orders. */
+/** ' : the display, and beside it the compartment chosen with the orders for it. */
 UCLASS()
 class SLONK_API UMsdPanel : public ULcarsPanel
 {
@@ -102,11 +104,12 @@ protected:
 	virtual void NativeOnActivated() override;
 	virtual FString PanelTitle() const override { return TEXT("Master Systems Display"); }
 	virtual FLinearColor FrameColor() const override { return Lcars::Lavender; }
-	virtual FVector2D PanelSize() const override { return FVector2D(1540.0, 880.0); }
+	virtual bool OnKey(const FKey& Key, bool bShift) override;
+	virtual FString HintText() const override { return TEXT("Page Up, Page Down: a compartment      Arrows: the buttons      Enter: press it      Tab: the other view      Esc: close"); }
 
 private:
 	UPROPERTY() TObjectPtr<UMsdWidget> Display;
-	UPROPERTY() TArray<TObjectPtr<UButton>> ViewButtons;
-	int32 LastViewShown = -1;
+	UPROPERTY() TObjectPtr<ULcarsButton> RepairButton;
+	UPROPERTY() TObjectPtr<ULcarsButton> PowerButton;
 	const FCompartment* SelectedCompartment() const;
 };

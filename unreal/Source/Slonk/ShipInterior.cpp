@@ -6,6 +6,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/Texture.h"
@@ -13,6 +14,49 @@
 
 namespace
 {
+	// Both the parked and piloted Type-4 use the same mesh. Mount the beams in its
+	// local frame, just below the six hooded lenses. Launch rebinds the lit slots.
+	void BindShuttleLamps(UStaticMeshComponent* Hull, TArray<TObjectPtr<USceneComponent>>* RoomPieces)
+	{
+		if (!Hull->GetStaticMesh() || Hull->GetStaticMesh()->GetName() != TEXT("SM_RoomBayShuttle_VI")) { return; }
+		static const FName Tag(TEXT("ShuttleHullLamp"));
+		for (const USceneComponent* Child : Hull->GetAttachChildren())
+		{
+			if (Child && Child->ComponentHasTag(Tag)) { return; }
+		}
+		auto AddLamp = [Hull, RoomPieces](FVector Lens, FVector Beam, float Intensity)
+		{
+			auto* Lamp = NewObject<USpotLightComponent>(Hull->GetOwner());
+			Lamp->ComponentTags.Add(Tag);
+			Lamp->SetupAttachment(Hull);
+			Lamp->SetMobility(EComponentMobility::Movable);
+			Lamp->SetRelativeLocationAndRotation(Lens, Beam.Rotation());
+			// Spread the light along the paint instead of blowing out the first few centimetres.
+			Lamp->SetIntensityUnits(ELightUnits::Unitless);
+			Lamp->SetUseInverseSquaredFalloff(false);
+			Lamp->SetLightFalloffExponent(1.8f);
+			Lamp->SetLightColor(FLinearColor(.86f, .92f, 1.f));
+			Lamp->SetIntensity(Intensity);
+			Lamp->SetAttenuationRadius(190.f);
+			Lamp->SetInnerConeAngle(26.f);
+			Lamp->SetOuterConeAngle(61.f);
+			Lamp->SetSourceRadius(3.f);
+			Lamp->SetCastShadows(true);
+			Lamp->SetVisibility(Hull->IsVisible());
+			Lamp->RegisterComponent();
+			if (RoomPieces) { RoomPieces->Add(Lamp); }
+		};
+		// Aim the side pairs across the registry and name. The end fixtures
+		// pick out the hatch number and the underside of the nose.
+		for (double Side : {-1., 1.})
+		{
+			AddLamp(FVector(-146., Side * 134.49, 229.38), FVector(-.89, Side * .30, -.97), 188.f);
+			AddLamp(FVector(295.71, Side * 105.72, 230.33), FVector(.69, Side * .46, -.92), 158.f);
+		}
+		AddLamp(FVector(-300.33, 0., 232.50), FVector(.16, 0., -1.), 224.f);
+		AddLamp(FVector(602.10, 0., 110.50), FVector(-1., 0., -.36), 138.f);
+	}
+
 	FTransform InteriorSpot(const FVector& Feet, const FVector& Facing)
 	{
 		return FTransform(FRotationMatrix::MakeFromXZ(Facing.GetSafeNormal(), FVector::UpVector).ToQuat(), Feet);
@@ -45,15 +89,15 @@ UShipInteriorComponent::UShipInteriorComponent()
 	ButtonsMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_BridgeButtons.M_BridgeButtons")));
 	OkudagramMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_Okudagram.M_Okudagram")));
 	GlassMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Slonk/Materials/M_Glass.M_Glass")));
-	EngineeringMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Slonk/Rooms/SM_RoomEngineering.SM_RoomEngineering")));
-	SickbayMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Slonk/Rooms/SM_RoomSickbay.SM_RoomSickbay")));
-	ShuttleBayMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Slonk/Rooms/SM_RoomShuttleBay.SM_RoomShuttleBay")));
-	BayShuttleMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Slonk/Rooms/SM_RoomBayShuttle.SM_RoomBayShuttle")));
-	TransporterMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Slonk/Rooms/SM_RoomTransporter.SM_RoomTransporter")));
+	EngineeringMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Slonk/Rooms/R15/SM_RoomEngineering_R15.SM_RoomEngineering_R15")));
+	SickbayMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Slonk/Rooms/VI/SM_RoomSickbay_VI.SM_RoomSickbay_VI")));
+	ShuttleBayMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Slonk/Rooms/VI/SM_RoomShuttleBay_VI.SM_RoomShuttleBay_VI")));
+	BayShuttleMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Slonk/Rooms/VI/SM_RoomBayShuttle_VI.SM_RoomBayShuttle_VI")));
+	TransporterMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Slonk/Rooms/R18/SM_RoomTransporter_R18.SM_RoomTransporter_R18")));
 	AirlockMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Slonk/Rooms/SM_RoomAirlock.SM_RoomAirlock")));
-	CorridorMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Slonk/Rooms/SM_RoomCorridorG.SM_RoomCorridorG")));
+	CorridorMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Slonk/Rooms/R17/SM_RoomCorridorG_R17.SM_RoomCorridorG_R17")));
 	RecDeckMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Slonk/Rooms/SM_RoomRecDeck.SM_RoomRecDeck")));
-	MessMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Slonk/Rooms/SM_RoomMess.SM_RoomMess")));
+	MessMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Slonk/Rooms/VI/SM_RoomMess_VI.SM_RoomMess_VI")));
 	QuartersMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Slonk/Rooms/SM_RoomCabin.SM_RoomCabin")));
 	CrewQuartersMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Slonk/Rooms/SM_RoomCrewQuarters.SM_RoomCrewQuarters")));
 	TorpedoBayMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Slonk/Rooms/SM_RoomTorpedoBay.SM_RoomTorpedoBay")));
@@ -266,10 +310,11 @@ UStaticMeshComponent* UShipInteriorComponent::RoomMesh(const TSoftObjectPtr<USta
 
 void UShipInteriorComponent::BindSlots(UStaticMeshComponent* C)
 {
+	BindShuttleLamps(C, Building ? &AllPieces : nullptr);
 	// Slot names are the Blender material names: screens take the Okudagram named after them, the lit slots get
 	// emissive instances, the glass its translucent material; everything else keeps the imported colour.
 	UMaterialInterface* Glass = GlassMaterial.LoadSynchronous();
-	UMaterialInterface* TouchMesh = MakeScreen(TEXT("MeshTouch"), 7.f, 1.2f);
+	UMaterialInterface* TouchMesh = MakeScreen(TEXT("MeshTouch"), 7.f, 4.8f);
 	const TArray<FName> Slots = C->GetMaterialSlotNames();
 	for (int32 i = 0; i < Slots.Num(); ++i)
 	{
@@ -277,7 +322,7 @@ void UShipInteriorComponent::BindSlots(UStaticMeshComponent* C)
 		UMaterialInterface* M = nullptr;
 		if (Name.StartsWith(TEXT("Screen_"))) { M = MakeOkuda(*Name.RightChop(7), ScreenIntensity); }
 		else if (Name == TEXT("LightStrip")) { M = StripWhite; }
-		else if (Name == TEXT("LightSoft")) { M = MakeLit(TEXT("MeshSoft"), FLinearColor(0.9f, 0.92f, 0.95f), 0.8f, 0.f, FLinearColor(0.95f, 0.97f, 1.0f), 2.4f); }
+		else if (Name == TEXT("LightSoft") || (Name == TEXT("Set_LightSoft") && C->GetStaticMesh()->GetName() == TEXT("SM_RoomBayShuttle_VI"))) { M = MakeLit(TEXT("MeshSoft"), FLinearColor(0.9f, 0.92f, 0.95f), 0.8f, 0.f, FLinearColor(0.95f, 0.97f, 1.0f), 2.4f); }
 		else if (Name == TEXT("CoreGlow")) { M = CoreBlue; }
 		else if (Name == TEXT("PadGlow")) { M = PadGlow; }
 		else if (Name == TEXT("LatticeLit")) { M = MakeLit(TEXT("MeshLattice"), FLinearColor(0.9f, 0.8f, 0.6f), 0.6f, 0.f, FLinearColor(1.0f, 0.85f, 0.6f), 2.2f); }
@@ -343,7 +388,11 @@ void UShipInteriorComponent::SetBayShuttleShown(bool bShown)
 		// Pieces that never block keep NoCollision either way; solid ones block only for someone in the bay.
 		if (S->GetCollisionResponseToChannel(ECC_GameTraceChannel1) == ECR_Block) { S->SetCollisionEnabled(bShown && bIn ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision); }
 	};
-	if (UStaticMeshComponent* S = BayShuttle.Get()) { Apply(S); }
+	if (UStaticMeshComponent* S = BayShuttle.Get())
+	{
+		Apply(S);
+		S->SetVisibility(bOn, true); // include the parked craft's attached lamps
+	}
 	for (const TWeakObjectPtr<UPrimitiveComponent>& P : BayShuttlePieces) { if (UPrimitiveComponent* S = P.Get()) { Apply(S); } }
 }
 
@@ -596,6 +645,9 @@ void UShipInteriorComponent::Build()
 		for (FShipRoom& B : Rooms)
 		{
 			if (A.Index == B.Index || B.Id == EShipRoom::Bridge || B.Id == EShipRoom::Turbolift || (!B.IsSignature() && B.Id != EShipRoom::Passage)) { continue; }
+			// Stacked sets can share vertical space without sharing a doorway. In particular,
+			// the Deck S cargo bay ceiling overlaps the extended Deck Q flight deck.
+			if (B.IsSignature() && A.Deck != B.Deck) { continue; }
 			bool bTouch = false;
 			for (const FBox& BA : Boxes(A)) { for (const FBox& BB : Boxes(B)) { if (BA.ExpandBy(40.0).Intersect(BB)) { bTouch = true; } } }
 			if (bTouch) { A.Neighbours.AddUnique(B.Index); B.Neighbours.AddUnique(A.Index); }
@@ -615,7 +667,7 @@ void UShipInteriorComponent::BuildEngineering(FShipRoom& R)
 	if (RoomMesh(EngineeringMesh, FVector(C.X, C.Y, Floor)))
 	{
 		// The vault's panels and the core light the room; the well glows from below.
-		for (double Dx : { -500.0, -200.0, 100.0, 400.0, 700.0 }) { for (double Dy : { -170.0, 170.0 }) { Light(FVector(C.X + Dx, C.Y + Dy, C.Z + H.Z - 45.0), 70.f, 1100.f, FLinearColor(0.95f, 0.97f, 1.f)); } }
+		for (double Dx : { -500.0, -200.0, 100.0, 400.0, 700.0 }) { for (double Dy : { -170.0, 170.0 }) { Light(FVector(C.X + Dx, C.Y + Dy, C.Z + H.Z - 45.0), 132.f, 1100.f, FLinearColor(0.95f, 0.97f, 1.f)); } }
 		Light(FVector(C.X - 300.0, C.Y, Floor + 200.0), 90.f, 900.f, FLinearColor(0.4f, 0.7f, 1.f));
 		Light(FVector(C.X - 300.0, C.Y, Floor - 150.0), 40.f, 500.f, FLinearColor(0.4f, 0.7f, 1.f));
 		return;
@@ -648,7 +700,7 @@ void UShipInteriorComponent::BuildSickbay(FShipRoom& R)
 	R.UseLabel = TEXT("open the sickbay board");
 	if (RoomMesh(SickbayMesh, FVector(C.X, C.Y, Floor)))
 	{
-		for (double Dx : { -250.0, 250.0 }) { for (double Dy : { -160.0, 160.0 }) { Light(FVector(C.X + Dx, C.Y + Dy, C.Z + H.Z - 20.0), 45.f, 900.f, FLinearColor(0.97f, 0.98f, 1.f)); } }
+		for (double Dx : { -250.0, 250.0 }) { for (double Dy : { -160.0, 160.0 }) { Light(FVector(C.X + Dx, C.Y + Dy, C.Z + H.Z - 20.0), 125.f, 900.f, FLinearColor(0.97f, 0.98f, 1.f)); } }
 		return;
 	}
 	Shell(R, Door, FVector(1, 0, 0), false, { Door });   // the doorway onto deck G's corridor
@@ -680,6 +732,14 @@ void UShipInteriorComponent::BuildShuttleBay(FShipRoom& R)
 	R.UseLabel = TEXT("board the shuttle");
 	if (RoomMesh(ShuttleBayMesh, FVector(C.X, C.Y, Floor)))
 	{
+		if (ShuttleBayMesh.ToSoftObjectPath().GetAssetName() == TEXT("SM_RoomShuttleBay_VI"))
+		{
+			// The refit lift is centred between the forward shutters. Keep the landing datum and
+			// aft force field fixed while extending the room bounds to include the lift.
+			R.Half.X = 1660.0;
+			R.Lift = InteriorSpot(FVector(C.X + R.Half.X - 90.0, C.Y, Floor), FVector(-1, 0, 0));
+			Light(FVector(C.X + 1400.0, C.Y, Floor + 420.0), 160.f, 1400.f, FLinearColor(0.95f, 0.97f, 1.f));
+		}
 		// The shuttle mesh is authored in the bay's frame (already on the landing box), so it shares the bay's origin.
 		BayShuttle = RoomMesh(BayShuttleMesh, FVector(C.X, C.Y, Floor));
 		if (!BayShuttle.IsValid()) { PrimitiveShuttle(S); }
@@ -714,8 +774,11 @@ void UShipInteriorComponent::BuildTransporter(FShipRoom& R)
 	R.UseLabel = TEXT("energise");
 	if (RoomMesh(TransporterMesh, FVector(C.X, C.Y, Floor)))
 	{
-		R.Use = InteriorSpot(Pad + FVector(0, 0, 24.5), FVector(1, 0, 0));
+		const double PadZ = TransporterMesh.ToSoftObjectPath().GetAssetName() == TEXT("SM_RoomTransporter_R18") ? 39.2 : 24.5;
+		R.Use = InteriorSpot(Pad + FVector(0, 0, PadZ), FVector(1, 0, 0));
 		Light(FVector(Pad.X, Pad.Y, C.Z + H.Z - 30.0), 70.f, 900.f, FLinearColor(0.8f, 0.88f, 1.f));
+		// Soft light from the operator side keeps faces legible under the overhead emitter.
+		Light(Pad + FVector(168.0, 58.0, 222.0), 32.f, 440.f, FLinearColor(1.f, 0.93f, 0.86f));
 		Light(FVector(Pad.X - 150.0, Pad.Y, Floor + 150.0), 40.f, 600.f, FLinearColor(1.f, 0.9f, 0.75f));
 		Light(FVector(C.X + 230.0, C.Y, C.Z + H.Z - 25.0), 50.f, 800.f, FLinearColor(0.97f, 0.98f, 1.f));
 		return;
@@ -765,8 +828,8 @@ void UShipInteriorComponent::BuildCorridor(FShipRoom& R)
 	R.UseLabel = TEXT("turbolift");   // the corridor's only thing to use is its lift, so the hint names it
 	if (RoomMesh(CorridorMesh, Origin))
 	{
-		for (double Y : { 100.0, -300.0, -700.0, -1050.0 }) { Light(Origin + FVector(0, Y, 240.0), 18.f, 500.f, FLinearColor(0.95f, 0.97f, 1.f)); }
-		for (double Xo : { 400.0, 900.0, 1400.0, 1780.0 }) { Light(Origin + FVector(Xo, -1030.0, 240.0), 18.f, 500.f, FLinearColor(0.95f, 0.97f, 1.f)); }
+		for (double Y : { 100.0, -300.0, -700.0, -1050.0 }) { Light(Origin + FVector(0, Y, 240.0), 53.f, 560.f, FLinearColor(0.95f, 0.97f, 1.f)); }
+		for (double Xo : { 400.0, 900.0, 1400.0, 1780.0 }) { Light(Origin + FVector(Xo, -1030.0, 240.0), 53.f, 560.f, FLinearColor(0.95f, 0.97f, 1.f)); }
 		return;
 	}
 	// Primitives: the two legs' floors, ceilings and walls, the lift door at the forward end, the doorway frames.
@@ -844,7 +907,7 @@ void UShipInteriorComponent::BuildMess(FShipRoom& R)
 	R.UseLabel = TEXT("join the table: the crew");
 	if (RoomMesh(MessMesh, FVector(C.X, C.Y, Floor)))
 	{
-		for (double Dx : { -300.0, 30.0, 360.0 }) { for (double Dy : { -140.0, 140.0 }) { Light(FVector(C.X + Dx, C.Y + Dy, C.Z + H.Z - 40.0), 22.f, 600.f, FLinearColor(1.f, 0.92f, 0.8f)); } }
+		for (double Dx : { -300.0, 30.0, 360.0 }) { for (double Dy : { -140.0, 140.0 }) { Light(FVector(C.X + Dx, C.Y + Dy, C.Z + H.Z - 40.0), 63.f, 680.f, FLinearColor(1.f, 0.92f, 0.8f)); } }
 		return;
 	}
 	Shell(R, Door, FVector(1, 0, 0), false);
@@ -946,6 +1009,11 @@ void UShipInteriorComponent::BuildCargoBay(FShipRoom& R)
 
 void UShipInteriorComponent::ShowPlace(int32 Which, const FVector* Feet)
 {
+	if (Which != LiftPlaceIndex && bCarShown && RidePhase == ERide::Idle
+		&& Plan.Stops.IsValidIndex(CarStop) && !Plan.Stops[CarStop].bWalkIn)
+	{
+		SetCarShown(false);
+	}
 	ShownPlace = Which;
 	const FShipRoom* Here = Place(Which);
 	for (FShipRoom& R : Rooms)
@@ -990,7 +1058,11 @@ void UShipInteriorComponent::UpdateLive(const FVector& Feet)
 		FZone& Z = Zones[i];
 		const double D2 = Z.Bounds.ComputeSquaredDistanceToPoint(Feet);
 		const bool bLevel = FMath::Abs(Z.Bounds.Min.Z - Feet.Z) < 150.0;   // this deck's zones only
-		const bool bShow = i == Must || (bLevel && D2 < FMath::Square((double)LiveRadiusCm));
+		// The mess faces starboard. The generated outboard corridors otherwise mask the view
+		// through the sloped windows. Keep the inboard entrance and the adjacent passage live.
+		const bool bBeyondWindows = Here && Here->Id == EShipRoom::Mess
+			&& Z.Bounds.GetCenter().Y > Here->Center.Y + Here->Half.Y;
+		const bool bShow = i == Must || (!bBeyondWindows && bLevel && D2 < FMath::Square((double)LiveRadiusCm));
 		const bool bSolid = i == Must || (bLevel && D2 < FMath::Square((double)SolidRadiusCm));
 		SetZoneShown(i, bShow, bSolid);
 	}
@@ -1164,6 +1236,18 @@ void UShipInteriorComponent::MakeStopDoor(int32 Stop, int32 Zone, const FVector&
 	StopDoors.Add(Stop, D);
 }
 
+const FPlanBay* UShipInteriorComponent::BayBefore(const FPlanStretch& S, int32 i) const
+{
+	if (i > 0) { return &S.Bays[i - 1]; }
+	if (S.bEnd0 || S.Bays.Num() == 0) { return nullptr; }
+	// A ring's last bay ends where its first begins; else another passage of the deck may, the two being one run.
+	for (const FPlanStretch& O : Plan.Stretches)
+	{
+		if (O.Deck == S.Deck && !O.bEnd1 && O.Bays.Num() && FVector::Dist2D(O.Bays.Last().P1, S.Bays[0].P0) < 50.0 && FVector::DotProduct(O.Bays.Last().Dir(), S.Bays[0].Dir()) > 0.5) { return &O.Bays.Last(); }
+	}
+	return nullptr;
+}
+
 void UShipInteriorComponent::DrawBay(FZone& Z, const FPlanStretch& S, int32 i, double Floor)
 {
 	using namespace SlonkPlan;
@@ -1175,9 +1259,9 @@ void UShipInteriorComponent::DrawBay(FZone& Z, const FPlanStretch& S, int32 i, d
 	const FRunFrameRef Fr(FVector(M.X, M.Y, Floor), B.Dir());
 	Inst(Z, Fr.At(0, 0, -6.0), FVector(L, 2 * (W + T), 12.0), Fr.Q, Grating, true);
 	Inst(Z, Fr.At(0, 0, H + 6.0), FVector(L, 2 * C, 12.0), Fr.Q, PanelDark, false);
-	// The frame at the bay's start (and at the last bay's end where nothing closes it): ribs following the
-	// section both sides, the beam across, a threshold over the floor seam; turned to the bisector of a turn, and
-	// widened to cover the wedge a turn opens at the outer wall.
+	// The frame at the bay's start, and at the last bay's end: ribs following the section both sides, the beam across, a
+	// threshold over the floor seam; turned to the bisector of a turn, and widened to cover the wedge a turn opens at the
+	// outer wall. (At a wall across the end too: the sides' panels stop short of it by half a rib.)
 	auto Frame = [&](const FVector& P, const FVector& Dir, double Turn)
 	{
 		const FRunFrameRef Fb(FVector(P.X, P.Y, Floor), Dir);
@@ -1192,12 +1276,32 @@ void UShipInteriorComponent::DrawBay(FZone& Z, const FPlanStretch& S, int32 i, d
 			Cant(Z, Fb, 0, Rw, Sg, W - 6.0, Z2, C - 6.0, H, PanelGrey, 12.0, false);
 		}
 	};
-	if (i > 0 || !S.bEnd0)
+	const FPlanBay* Before = BayBefore(S, i);
+	const FVector Prev = Before ? Before->Dir() : B.Dir();
+	const double Turn = Before ? FMath::Acos(FMath::Clamp(FVector::DotProduct(Prev, B.Dir()), -1.0, 1.0)) : 0.0;
+	Frame(B.P0, (Prev + B.Dir()).GetSafeNormal2D(), Turn);
+	if (i == S.Bays.Num() - 1) { Frame(B.P1, B.Dir(), 0.0); }
+	// Where a side goes from leaning panels to an upright wall (a door's bay), what the lean leaves open above and below,
+	// behind the rib: in slices, each no deeper than the rib hides, and at a turn as wide as it (the upright wall's end and
+	// the ceiling over it stand off by the wedge the turn opens).
+	for (int32 s = 0; s < 2 && Before; ++s)
 	{
-		const FVector Prev = i > 0 ? S.Bays[i - 1].Dir() : B.Dir();
-		Frame(B.P0, (Prev + B.Dir()).GetSafeNormal2D(), B.TurnIn);
+		if ((B.Side[s] == EPlanWall::Panel) == (Before->Side[s] == EPlanWall::Panel)) { continue; }
+		const FRunFrameRef Fb(FVector(B.P0.X, B.P0.Y, Floor), (Prev + B.Dir()).GetSafeNormal2D());
+		const double Sg = s == 0 ? 1.0 : -1.0, Along = 14.0 + 2.0 * (W + T) * FMath::Tan(Turn / 2);
+		auto Close = [&](double ULo, double ZLo, double UHi, double ZHi)
+		{
+			const int32 N = 4;
+			const double Dz = (ZHi - ZLo) / N;
+			for (int32 k = 0; k < N; ++k)
+			{
+				const double In = FMath::Min(FMath::Lerp(ULo, UHi, k / (double)N), FMath::Lerp(ULo, UHi, (k + 1) / (double)N));
+				Inst(Z, Fb.At(0, Sg * (In + W + 4.0) / 2, ZLo + (k + 0.5) * Dz), FVector(Along, W + 4.0 - In, Dz), Fb.Q, PanelGrey, false);
+			}
+		};
+		Close(F, 0.0, W, Z1);
+		Close(W, Z2, C, H);
 	}
-	if (i == S.Bays.Num() - 1 && !S.bEnd1) { Frame(B.P1, B.Dir(), 0.0); }
 	// The light in the bay's ceiling.
 	Inst(Z, Fr.At(0, 0, H - 1.5), FVector(60.0, 25.0, 3.0), Fr.Q, StripWhite, false);
 	Z.Lamps.Add(Fr.At(0, 0, H - 12.0));
@@ -1217,8 +1321,9 @@ void UShipInteriorComponent::DrawBay(FZone& Z, const FPlanStretch& S, int32 i, d
 			Cant(Z, Fr, 0, La, Sg, W, Z2, C, H, PanelLight, 4.0, false);
 			continue;
 		}
-		// A flat side: the floor and ceiling filled out to the waist, then whatever stands there.
-		Inst(Z, Fr.At(0, Sg * (F + W) / 2, -0.5), FVector(L, W - F, 1.0), Fr.Q, Grating, false);
+		// The full-width deck already extends under the wall. Only the ceiling needs infill. (The wall is a room's front wall
+		// too, and goes up into its ceiling.)
+		const double Top = H + WallTop;
 		Inst(Z, Fr.At(0, Sg * (C + W) / 2, H - 2.0), FVector(L, W - C + 2.0, 4.0), Fr.Q, PanelDark, false);
 		if (Kind == EPlanWall::Open)
 		{
@@ -1226,23 +1331,23 @@ void UShipInteriorComponent::DrawBay(FZone& Z, const FPlanStretch& S, int32 i, d
 			for (double A : { -1.0, 1.0 }) { Inst(Z, Fr.At(A * (L / 2 - 8.0), Sg * (W + 4.0), H / 2), FVector(16.0, 20.0, H), Fr.Q, PanelGrey, true); }
 			continue;
 		}
-		if (Kind == EPlanWall::DoorOpen || Kind == EPlanWall::Lift)
+		if (Kind == EPlanWall::DoorOpen || Kind == EPlanWall::DoorShut || Kind == EPlanWall::Lift)
 		{
 			const double Side = (L - DoorW) / 2;
-			Inst(Z, Fr.At(-(L / 2 - Side / 2), Sg * (W + T / 2), H / 2), FVector(Side, T, H), Fr.Q, PanelLight, true);
-			Inst(Z, Fr.At((L / 2 - Side / 2), Sg * (W + T / 2), H / 2), FVector(Side, T, H), Fr.Q, PanelLight, true);
-			Inst(Z, Fr.At(0, Sg * (W + T / 2), (DoorH + H) / 2), FVector(DoorW, T, H - DoorH), Fr.Q, PanelLight, true);
+			Inst(Z, Fr.At(-(L / 2 - Side / 2), Sg * (W + T / 2), Top / 2), FVector(Side, T, Top), Fr.Q, PanelLight, true);
+			Inst(Z, Fr.At((L / 2 - Side / 2), Sg * (W + T / 2), Top / 2), FVector(Side, T, Top), Fr.Q, PanelLight, true);
+			Inst(Z, Fr.At(0, Sg * (W + T / 2), (DoorH + Top) / 2), FVector(DoorW, T, Top - DoorH), Fr.Q, PanelLight, true);
 		}
-		else { Inst(Z, Fr.At(0, Sg * (W + T / 2), H / 2), FVector(L, T, H), Fr.Q, PanelLight, true); }
+		else { Inst(Z, Fr.At(0, Sg * (W + T / 2), Top / 2), FVector(L, T, Top), Fr.Q, PanelLight, true); }
 		if (Kind == EPlanWall::Flat) { continue; }
 		// The doorway's frame: jambs and head proud of the wall, lamps each side, the sill.
 		for (double A : { -1.0, 1.0 })
 		{
-			Inst(Z, Fr.At(A * (DoorW / 2 + 8.0), Sg * W, DoorH / 2 + 5.0), FVector(16.0, 24.0, DoorH + 10.0), Fr.Q, PanelDark, true);
+			Inst(Z, Fr.At(A * (DoorW / 2 + 7.6), Sg * W, DoorH / 2 - 0.2), FVector(16.0, 25.2, DoorH - 0.4), Fr.Q, PanelDark, true);
 			Inst(Z, Fr.At(A * (DoorW / 2 + 26.0), Sg * (W - 14.0), DoorH / 2 + 10.0), FVector(6.0, 3.0, DoorH - 30.0), Fr.Q, StripWhite, false);
 		}
-		Inst(Z, Fr.At(0, Sg * W, DoorH + 10.0), FVector(DoorW + 32.0, 24.0, 20.0), Fr.Q, PanelDark, false);
-		Inst(Z, Fr.At(0, Sg * W, 0.5), FVector(DoorW, 24.0, 1.0), Fr.Q, Metal, false);
+		Inst(Z, Fr.At(0, Sg * W, DoorH + 10.0), FVector(DoorW + 32.0, 26.0, 20.4), Fr.Q, PanelDark, false);
+		Inst(Z, Fr.At(0, Sg * W, 0.5), FVector(DoorW - 1.0, 24.0, 1.0), Fr.Q, Metal, false);
 		if (Kind == EPlanWall::DoorShut)
 		{
 			Inst(Z, Fr.At(0, Sg * (W + 3.0), DoorH / 2), FVector(DoorW, 6.0, DoorH), Fr.Q, Burgundy, true);
@@ -1251,7 +1356,7 @@ void UShipInteriorComponent::DrawBay(FZone& Z, const FPlanStretch& S, int32 i, d
 		else if (Kind == EPlanWall::Lift)
 		{
 			Inst(Z, Fr.At(0, Sg * (W - 14.0), DoorH + 24.0), FVector(60.0, 2.0, 8.0), Fr.Q, StripWhite, false);
-			MakeStopDoor(B.Stop[s], (int32)(&Z - Zones.GetData()), Fr.At(0, Sg * (W + 3.0), DoorH / 2), Fr.D, Fr.Q);
+			MakeStopDoor(B.Stop[s], (int32)(&Z - Zones.GetData()), Fr.At(0, Sg * (W + 4.0), DoorH / 2), Fr.D, Fr.Q);
 		}
 	}
 }
@@ -1270,16 +1375,16 @@ void UShipInteriorComponent::DrawEndWall(FZone& Z, const FPlanBay& B, bool bAtSt
 	for (double A : { -1.0, 1.0 }) { Inst(Z, Fw.At(A * (W + T - Side / 2), Uo * T / 2, H / 2), FVector(Side, T, H), Fw.Q, PanelLight, true); }
 	Inst(Z, Fw.At(0, Uo * T / 2, (DoorH + H) / 2), FVector(DoorW, T, H - DoorH), Fw.Q, PanelLight, true);
 	// A sill from the wall out to the car's floor, so the step through finds deck under it.
-	Inst(Z, Fw.At(0, Uo * 24.0, -6.0), FVector(DoorW + 40.0, 72.0, 12.0), Fw.Q, Grating, true);
+	Inst(Z, Fw.At(0, Uo * 24.0, -6.4), FVector(DoorW + 40.0, 72.0, 12.0), Fw.Q, Grating, true);
 	for (double A : { -1.0, 1.0 })
 	{
-		Inst(Z, Fw.At(A * (DoorW / 2 + 8.0), 0, DoorH / 2 + 5.0), FVector(16.0, 24.0, DoorH + 10.0), Fw.Q, PanelDark, true);
+		Inst(Z, Fw.At(A * (DoorW / 2 + 7.6), 0, DoorH / 2 - 0.2), FVector(16.0, 25.2, DoorH - 0.4), Fw.Q, PanelDark, true);
 		Inst(Z, Fw.At(A * (DoorW / 2 + 26.0), -Uo * 14.0, DoorH / 2 + 10.0), FVector(6.0, 3.0, DoorH - 30.0), Fw.Q, StripWhite, false);
 	}
-	Inst(Z, Fw.At(0, 0, DoorH + 10.0), FVector(DoorW + 32.0, 24.0, 20.0), Fw.Q, PanelDark, false);
-	Inst(Z, Fw.At(0, 0, 0.5), FVector(DoorW, 24.0, 1.0), Fw.Q, Metal, false);
+	Inst(Z, Fw.At(0, 0, DoorH + 10.0), FVector(DoorW + 32.0, 26.0, 20.4), Fw.Q, PanelDark, false);
+	Inst(Z, Fw.At(0, 0, 0.5), FVector(DoorW - 1.0, 24.0, 1.0), Fw.Q, Metal, false);
 	Inst(Z, Fw.At(0, -Uo * 14.0, DoorH + 24.0), FVector(60.0, 2.0, 8.0), Fw.Q, StripWhite, false);
-	MakeStopDoor(Stop, (int32)(&Z - Zones.GetData()), Fw.At(0, -Uo * 3.0, DoorH / 2), Fw.D, Fw.Q);
+	MakeStopDoor(Stop, (int32)(&Z - Zones.GetData()), Fw.At(0, Uo * 4.0, DoorH / 2), Fw.D, Fw.Q);
 }
 
 void UShipInteriorComponent::DrawRoom(FZone& Z, const FPlanRoom& R, double Floor)
@@ -1292,7 +1397,8 @@ void UShipInteriorComponent::DrawRoom(FZone& Z, const FPlanRoom& R, double Floor
 		if (Len < 1.0) { return; }
 		const FVector Mid = (A + B) * 0.5;
 		const FRunFrameRef Fr(FVector(Mid.X, Mid.Y, Floor), B - A);
-		Inst(Z, Fr.At(0, 0, H / 2), FVector(Len + 12.0, 12.0, H), Fr.Q, PanelLight, true);
+		// (From under the floor's face to over the ceiling's, WallTop: a slit between them would look out into space.)
+		Inst(Z, Fr.At(0, 0, (H + WallTop - 3.0) / 2), FVector(Len + 12.0, 12.0, H + WallTop + 3.0), Fr.Q, PanelLight, true);
 		Inst(Z, Fr.At(0, 0, 10.0), FVector(Len, 14.0, 20.0), Fr.Q, PanelDark, false);
 	};
 	Wall(R.Corners[0], R.Corners[3]);
@@ -1590,15 +1696,43 @@ void UShipInteriorComponent::BuildCar()
 	const double H = CorrH, R = CarR;
 	const int32 First = AllPieces.Num();
 	auto Solidify = [&](UStaticMeshComponent* C, bool bSolid) { if (C) { CarPieces.Add(C); if (bSolid) { CarSolids.Add(C); } } };
-	// Twelve wall panels round the car with the door's gap forward (+X), posts at the gap, the floor, the ceiling
-	// with its lit ring, the panel of deck buttons by the door.
-	for (int32 k = 0; k < 12; ++k)
+	// Opposing strips share one dynamic material per height. The material array owns the instances.
+	TravelLamps.Reset();
+	for (int32 Row = 0; Row < 12; ++Row)
 	{
-		const double A = 15.0 + 30.0 * k;
-		if (A < 31.0 || A > 329.0) { continue; }
-		const double Ar = FMath::DegreesToRadians(A);
-		Solidify(Piece(CubeMesh, FVector(R * FMath::Cos(Ar), R * FMath::Sin(Ar), H / 2), FVector(6.0, 2 * 130.0 * FMath::Sin(FMath::DegreesToRadians(15.0)) + 2.0, H), FRotator(0.f, (float)A, 0.f), PanelLight, true, CarRoot), true);
-		if (A > 100.0 && A < 260.0) { Solidify(Piece(CubeMesh, FVector((R - 4.0) * FMath::Cos(Ar), (R - 4.0) * FMath::Sin(Ar), 150.0), FVector(2.0, 50.0, 60.0), FRotator(0.f, (float)A, 0.f), SoftWhite, false, CarRoot), false); }
+		const FString Key = FString::Printf(TEXT("LiftSignal%d"), Row);
+		TravelLamps.Add(MakeLit(*Key, FLinearColor(.024f,.018f,.012f), .78f, .02f, FLinearColor(1.f,.49f,.105f), .09f));
+	}
+	const double Width = 2.0 * (R - 3.0) * FMath::Tan(PI / 12.0);
+	for (int32 k = 1; k < 11; ++k)
+	{
+		const FRotator Rot(0., 15. + 30. * k, 0.);
+		auto Trim = [&](double Radius, double Y, double Z, FVector Size, UMaterialInterface* Mat, bool Solid = false)
+		{
+			Solidify(Piece(CubeMesh, Rot.RotateVector(FVector(Radius, Y, Z)), Size, Rot, Mat, Solid, CarRoot), Solid);
+		};
+		Trim(R, 0, H/2, {6., Width + 1., H}, PanelDark, true);
+		Trim(R-4., 0, 57., {2., Width-2., 84.}, PanelGrey);
+		Trim(R-4., 0, 167., {2., Width-2., 120.}, PanelLight);
+		Trim(R-5., 0, 102., {3., Width-3., 3.}, Metal);
+		Trim(R-5., 0, 233., {4., Width-3., 4.}, SoftWhite);
+		Trim(R-6., 0, 243., {6., Width-4., 9.}, PanelGrey);
+		if (k == 1 || k == 10)
+		{
+			const double Side = k == 1 ? -1. : 1.;
+			Trim(R-6., Side*12., 151., {3., 15., 130.}, ConsoleBlack);
+			for (int32 Row = 0; Row < TravelLamps.Num(); ++Row)
+			{
+				Trim(R-8., Side*12., 96.+10.*Row, {1.6, 10., 5.8}, TravelLamps[Row]);
+			}
+			Trim(R-6., -Side*14., 138., {3., 26., 42.}, PanelDark);
+			Trim(R-8., -Side*14., 138., {1.6, 22., 37.}, Touch);
+		}
+		else
+		{
+			Trim(R-7., 0, 94., {5., Width-7., 5.}, Metal);
+			Trim(R-6., 0, 177., {2., Width-8., 62.}, k == 5 || k == 6 ? Burgundy : PanelGrey);
+		}
 	}
 	for (double Sg : { -1.0, 1.0 })
 	{
@@ -1609,12 +1743,27 @@ void UShipInteriorComponent::BuildCar()
 	{
 		CarLeaf[k] = Piece(CubeMesh, FVector(CarDoorX, (k == 0 ? -1.0 : 1.0) * CarLeafW / 2, H / 2), FVector(4.0, CarLeafW, H - 2.0), FRotator::ZeroRotator, Burgundy, true, CarRoot);
 		Solidify(CarLeaf[k], true);
+		// Mount trim in leaf space so neither the gasket nor the inlay floats when the doors part.
+		if (UStaticMeshComponent* Leaf = CarLeaf[k])
+		{
+			const FVector Scale = Leaf->GetRelativeScale3D();
+			const double Side = k == 0 ? -1. : 1.;
+			auto Inlay = [&](double Y, double Z, FVector Size, UMaterialInterface* Mat)
+			{
+				Piece(CubeMesh, FVector(-2.5, Side * Y, Z) / Scale, Size / Scale, FRotator::ZeroRotator, Mat, false, Leaf);
+			};
+			Inlay(-CarLeafW / 2 + .6, 0., {1.1, 1.2, H-2.5}, ConsoleBlack);
+			Inlay(0., 4., {1.1, CarLeafW-5., 8.}, PanelDark);
+			Inlay(0., -2., {1.1, CarLeafW-5., 1.2}, Metal);
+			Inlay(0., 47., {1.1, CarLeafW-5., 1.2}, Metal);
+		}
 	}
 	Solidify(Piece(CylinderMesh, FVector(0, 0, -4.0), FVector(2 * R + 46.0, 2 * R + 46.0, 8.0), FRotator::ZeroRotator, Carpet, true, CarRoot), true);
 	Solidify(Piece(CylinderMesh, FVector(0, 0, H + 4.0), FVector(2 * R + 14.0, 2 * R + 14.0, 8.0), FRotator::ZeroRotator, PanelGrey, false, CarRoot), false);
 	Solidify(Piece(CylinderMesh, FVector(0, 0, H - 1.5), FVector(110.0, 110.0, 3.0), FRotator::ZeroRotator, StripWhite, false, CarRoot), false);
-	Solidify(Piece(CubeMesh, FVector((R - 5.0) * FMath::Cos(FMath::DegreesToRadians(60.0)), (R - 5.0) * FMath::Sin(FMath::DegreesToRadians(60.0)), 130.0), FVector(3.0, 40.0, 30.0), FRotator(0.f, 60.f, 0.f), Touch, false, CarRoot), false);
-	if (UPointLightComponent* L = Light(FVector(0, 0, H - 30.0), 10.f, 500.f, FLinearColor(0.95f, 0.96f, 1.f), CarRoot)) { CarPieces.Add(L); }
+	Solidify(Piece(CylinderMesh, FVector(0,0,H-3.7), FVector(86.,86.,2.), FRotator::ZeroRotator, PanelDark, false, CarRoot), false);
+	Solidify(Piece(CylinderMesh, FVector(0,0,H-5.), FVector(73.,73.,1.), FRotator::ZeroRotator, SoftWhite, false, CarRoot), false);
+	if (UPointLightComponent* L = Light(FVector(0, 0, H - 30.0), 64.f, 500.f, FLinearColor(0.95f, 0.96f, 1.f), CarRoot)) { CarPieces.Add(L); }
 	SetCarShown(false);
 }
 
@@ -1641,8 +1790,12 @@ void UShipInteriorComponent::SetCarDoor(float Open)
 	{
 		UStaticMeshComponent* Leaf = CarLeaf[k];
 		if (!Leaf) { continue; }
-		Leaf->SetRelativeLocation(FVector(CarDoorX, (k == 0 ? -1.0 : 1.0) * (CarLeafW / 2 + CarDoorOpen * (CarLeafW + 6.0)), SlonkPlan::CorrH / 2));
-		Leaf->SetVisibility(bShut && bCarShown);
+		// Keep the outer edge just inside the pocket. The exposed part and its
+		// collision end at the jamb even while the leading seal is moving.
+		const double Travel = FMath::Min(CarLeafW - .1, CarDoorOpen * (CarLeafW + 6.0));
+		Leaf->SetRelativeScale3D(FVector(4., CarLeafW - Travel, SlonkPlan::CorrH - 2.) / 100.);
+		Leaf->SetRelativeLocation(FVector(CarDoorX, (k == 0 ? -1.0 : 1.0) * (CarLeafW + Travel) / 2, SlonkPlan::CorrH / 2));
+		Leaf->SetVisibility(bShut && bCarShown, true);
 		Leaf->SetCollisionEnabled(bShut && bCarShown ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision);
 	}
 }
@@ -1676,7 +1829,11 @@ void UShipInteriorComponent::SetStopDoor(int32 Stop, float Open)
 	{
 		UStaticMeshComponent* Leaf = D->Leaf[k];
 		if (!Leaf) { continue; }
-		Leaf->SetRelativeLocation(D->Shut[k] + D->Along * ((k == 0 ? -1.0 : 1.0) * D->Open * (SlonkPlan::DoorW / 2 + 2.0)));
+		// Draw only the span between the moving edge and the fixed pocket.
+		const double Width = SlonkPlan::DoorW / 2;
+		const double Travel = FMath::Min(Width - .1, D->Open * (Width + 2.0));
+		Leaf->SetRelativeScale3D(FVector(Width - Travel, 6., SlonkPlan::DoorH) / 100.);
+		Leaf->SetRelativeLocation(D->Shut[k] + D->Along * ((k == 0 ? -1.0 : 1.0) * Travel / 2));
 		Leaf->SetVisibility(bShut && Z && Z->bShown);
 		Leaf->SetCollisionEnabled(bShut && Z && Z->bSolidOn ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision);
 	}
@@ -1818,6 +1975,17 @@ void UShipInteriorComponent::TickRide(float DeltaTime)
 	{
 		RideT += DeltaTime;
 		const FPlanStop& From = Plan.Stops[CarStop]; const FPlanStop& To = Plan.Stops[RideTo];
+		// A bright crest and two trailing lamps sweep in the actual direction of travel.
+		const double Dz = To.Car.Z - From.Car.Z;
+		const double Gain = FMath::Clamp(FMath::Min(RideT, RideDuration - RideT) * 4., 0., 1.);
+		const double Phase = FMath::Fmod(RideT * 10., 15.);
+		for (int32 Row = 0; Row < TravelLamps.Num(); ++Row)
+		{
+			const double Behind = Phase - (Dz > 0. ? Row : TravelLamps.Num() - 1 - Row);
+			const double Pulse = FMath::Clamp(1. - FMath::Abs(Behind) / (Behind > 0. ? 3.5 : 1.4), 0., 1.);
+			const double Level = FMath::Abs(Dz) < 10. ? 2. : 64. * Pulse;
+			if (TravelLamps[Row]) { TravelLamps[Row]->SetScalarParameterValue(TEXT("EmissiveStrength"), .09f + float(Gain * Level)); }
+		}
 		// The decks going by, called off as the car passes their floors.
 		const double Zc = FMath::Lerp(From.Car.Z, To.Car.Z, FMath::Clamp(RideT / RideDuration, 0.0, 1.0));
 		const double ZPrev = FMath::Lerp(From.Car.Z, To.Car.Z, FMath::Clamp((RideT - DeltaTime) / RideDuration, 0.0, 1.0));
@@ -1853,7 +2021,12 @@ void UShipInteriorComponent::TickRide(float DeltaTime)
 		}
 		RideTo = INDEX_NONE;
 		if (To.bWalkIn) { RidePhase = ERide::Opening; RideT = 0.0; }
-		else { RidePhase = ERide::Idle; SetCarShown(false); }
+		else
+		{
+			RidePhase = ERide::Idle;
+			// The player still sees the car until the arrival fade has reached black.
+			if (!bRider || !OnArrived) { SetCarShown(false); }
+		}
 		if (OnArrived) { OnArrived(CarStop, bRider ? Who : nullptr); }
 		return;
 	}

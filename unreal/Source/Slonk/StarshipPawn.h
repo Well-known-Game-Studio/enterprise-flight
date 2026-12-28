@@ -263,7 +263,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Starship|Defence") void ToggleTractorBeam();
 	/** Start a scan of the locked target, else the nav target (the ground under a landed craft); cancels a running one. */
 	UFUNCTION(BlueprintCallable, Category = "Starship|Science") void ToggleScan();
-	/** A line in the on-screen message stack (newest on top). */
+	/** A line in the on-screen message stack (the newest at the foot; what is said in one breath, with no speaker, is one message). */
+	/** What `ship help` tells: the commands, a line to each kind. */
+	static TConstArrayView<const TCHAR*> ConsoleHelp();
 	void ScreenMessage(const FString& Text, FColor Color, float Seconds = 6.f) const;
 	virtual UPawnMovementComponent* GetMovementComponent() const override;
 
@@ -396,7 +398,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hull|Windows") float WindowHullMaxY = 1750.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hull|Windows") float WindowHullMaxZ = 400.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hull|Windows") float WindowHullMinZ = -1700.f;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hull|Windows") float WindowHullMinX = -7000.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hull|Windows") float WindowHullMinX = -6400.f; // End the procedural window rows before the curved shuttle bay cap and its red approach lights.
 	/** Forward limit of the engineering-hull window zone: stops short of the deflector housing and dish. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hull|Windows") float WindowHullMaxX = 2200.f;
 	/** Keep-out boxes in pawn space: no windows on the deflector housing and dish, nor on the torpedo bay. */
@@ -765,6 +767,11 @@ private:
 	void GatherHullVerts();
 public:
 	const TArray<FVector>& GetHullVerts() const { return HullVerts; }
+	/** Whether a mesh's points can be read here: cooked without CPU access they are freed once the graphics card has them,
+	 *  and the buffer still points at where they were. */
+	static bool PointsReadable(const UStaticMesh& Mesh);
+	/** The box round a mesh's own points, in its space; not valid where they cannot be read (PointsReadable). */
+	static FBox MeshPointsBox(const UStaticMesh& Mesh);
 	/** LOD0 triangle indices into GetHullVerts, when the index buffer is readable; empty otherwise. */
 	const TArray<uint32>& GetHullTris() const { return HullTris; }
 private:

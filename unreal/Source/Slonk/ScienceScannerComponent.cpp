@@ -2,6 +2,7 @@
 
 #include "ScienceScannerComponent.h"
 #include "VesselDesign.h"
+#include "SlonkUIRoot.h"
 #include "CrewRoster.h"
 #include "PlanetBody.h"
 #include "StarBody.h"
@@ -362,17 +363,18 @@ void UScienceScannerComponent::Complete()
 		if (UExplorationSubsystem* X = UExplorationSubsystem::Get(this)) { X->MarkSurveyed(System); }
 	}
 
-	// Report: newest message on top, so push in reverse.
+	// The report: what it comes to first, for a world has more facts than the display may have room for (the science log has
+	// them all).
 	TArray<FString> Lines;
 	Lines.Add(bRepeat ? FString::Printf(TEXT("%s: already catalogued, readings refreshed"), *R.Label)
 					 : FString::Printf(TEXT("%s catalogued: +%d science  (%d total, %s)"), *R.Label, Earned, Log->TotalPoints(), *Log->RatingTitle()));
-	for (const FString& F : R.Facts) { Lines.Add(TEXT("   ") + F); }
 	if (!R.Discovery.IsEmpty()) { Lines.Add(TEXT("   Discovery: ") + R.Discovery); }
 	for (const FString& N : R.BonusNotes) { Lines.Add(TEXT("   ") + N); }
 	if (SurveyBonus > 0) { Lines.Add(FString::Printf(TEXT("%s survey complete: +%d science"), *System, SurveyBonus)); }
-	for (int32 i = Lines.Num() - 1; i >= 0; --i)
+	for (const FString& F : R.Facts) { Lines.Add(TEXT("   ") + F); }
 	{
-		Ship->ScreenMessage(Lines[i], i == 0 || Lines[i].StartsWith(System) ? FColor::Cyan : FColor::White, 12.f);
+		TArray<FString> Said; for (const FString& L : Lines) { Said.Add(L.TrimStart()); }
+		USlonkUIRoot::Message(Ship, FString::Join(Said, TEXT("\n")), FColor::Cyan, 12.f, TEXT("Science"));
 	}
 	UE_LOG(LogTemp, Log, TEXT("Science: %s"), *FString::Join(Lines, TEXT(" | ")));
 

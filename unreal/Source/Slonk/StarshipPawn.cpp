@@ -129,6 +129,8 @@ AStarshipPawn::AStarshipPawn()
 	{
 		ShipMesh->SetStaticMesh(HullFinder.Object);
 	}
+	// The windows and the dish's glow are laid over the hull, and nothing is laid over a Nanite mesh.
+	ShipMesh->bForceDisableNanite = true;
 
 	Movement = CreateDefaultSubobject<UStarshipMovementComponent>(TEXT("Movement"));
 	Movement->SetUpdatedComponent(CollisionBox);
@@ -360,6 +362,25 @@ void AStarshipPawn::SetupRunningLights()
 	RunningLights->SetFloodlights(Floods);
 }
 
+bool AStarshipPawn::PointsReadable(const UStaticMesh& Mesh)
+{
+	const FStaticMeshRenderData* Data = Mesh.GetRenderData();
+	if (!Data || Data->LODResources.Num() == 0 || (FPlatformProperties::RequiresCookedData() && !Mesh.bAllowCPUAccess)) { return false; }
+	const FPositionVertexBuffer& PB = Data->LODResources[0].VertexBuffers.PositionVertexBuffer;
+	return PB.GetVertexData() != nullptr && PB.GetNumVertices() > 0;
+}
+
+FBox AStarshipPawn::MeshPointsBox(const UStaticMesh& Mesh)
+{
+	FBox Box(ForceInit);
+	const FStaticMeshRenderData* Data = Mesh.GetRenderData();
+	if (!Data || Data->LODResources.Num() == 0) { return Box; }
+	if (!PointsReadable(Mesh)) { return Box; }
+	const FPositionVertexBuffer& PB = Data->LODResources[0].VertexBuffers.PositionVertexBuffer;
+	for (uint32 i = 0; i < PB.GetNumVertices(); ++i) { Box += FVector(PB.VertexPosition(i)); }
+	return Box;
+}
+
 void AStarshipPawn::GatherHullVerts()
 {
 	HullVerts.Reset();
@@ -370,7 +391,7 @@ void AStarshipPawn::GatherHullVerts()
 		const FStaticMeshLODResources& LOD = ShipMesh->GetStaticMesh()->GetRenderData()->LODResources[0];
 		const FPositionVertexBuffer& PB = LOD.VertexBuffers.PositionVertexBuffer;
 		const FStaticMeshVertexBuffer& VB = LOD.VertexBuffers.StaticMeshVertexBuffer;
-		if (PB.GetVertexData() != nullptr && PB.GetNumVertices() > 0)
+		if (PointsReadable(*ShipMesh->GetStaticMesh()))
 		{
 			const FRawStaticIndexBuffer& IB = LOD.IndexBuffer;
 			if (IB.GetNumIndices() > 0 && IB.GetAllowCPUAccess())
@@ -801,7 +822,11 @@ void AStarshipPawn::ApplyHullDimensions()
 
 	if (ShipMesh && ShipMesh->GetStaticMesh())
 	{
-		const FBoxSphereBounds Bounds = ShipMesh->GetStaticMesh()->GetBounds();
+		// By the hull's points: the bounds kept with the mesh change by 3 % with how it was last built, and the bay, the
+		// lights and the windows are placed on the hull to the centimetre.
+		const FBox Points = MeshPointsBox(*ShipMesh->GetStaticMesh());
+		if (!Points.IsValid) { UE_LOG(LogTemp, Warning, TEXT("Starship: the hull's points cannot be read; sized by its bounds")); }
+		const FBoxSphereBounds Bounds = Points.IsValid ? FBoxSphereBounds(Points) : ShipMesh->GetStaticMesh()->GetBounds();
 		float Scale = 1.f;
 		if (bAutoScaleMesh)
 		{
@@ -1121,7 +1146,7 @@ void AStarshipPawn::ApplyHullWindows(float Scale, const FQuat& Rot, const FVecto
 	if (bAutoSaucerRim && ShipMesh->GetStaticMesh() && ShipMesh->GetStaticMesh()->GetRenderData() && ShipMesh->GetStaticMesh()->GetRenderData()->LODResources.Num() > 0)
 	{
 		const FPositionVertexBuffer& PB = ShipMesh->GetStaticMesh()->GetRenderData()->LODResources[0].VertexBuffers.PositionVertexBuffer;
-		if (PB.GetVertexData() != nullptr && PB.GetNumVertices() > 0)
+		if (PointsReadable(*ShipMesh->GetStaticMesh()))
 		{
 			const FTransform MeshToPawn(Rot, RelLoc, FVector(Scale));
 			double SumZ = 0.0, MinZ = 1e30, MaxZ = -1e30;
@@ -1507,7 +1532,8 @@ void AStarshipPawn::ApplyViewVisibility()
 	if (RunningLights) { RunningLights->SetVisibility(!bBridge && !bInside); }
 	if (BridgeInterior) { BridgeInterior->SetVisibility(bBridge, true); }
 	if (BayDoors) { BayDoors->SetShown(bHullShown); }
-	if (Interior) { Interior->SetBayShownFromOutside(bHullShown && !bInside && BayDoors && !BayDoors->IsClosed()); }
+	// On boarding the launch camera is already inside the bay, one tick before the doors move.
+	if (Interior) { Interior->SetBayShownFromOutside(bHullShown && !bInside && BayDoors && (BayDoors->WantsOpen() || !BayDoors->IsClosed())); }
 }
 
 void AStarshipPawn::SetInteriorRoom(EShipRoom Room)
@@ -4576,7 +4602,7 @@ void AStarshipPawn::ProcessDebugCommand()
 				? FString::Printf(TEXT("%s: %d planets, %.2f ly"), *It->SystemName, It->Planets.Num(), D / AStarSystem::LightYearCm)
 				: FString::Printf(TEXT("%s: %d planets, %.2f AU (here)"), *It->SystemName, It->Planets.Num(), D / AStarSystem::AuCm);
 			UE_LOG(LogTemp, Log, TEXT("%s"), *Line);
-			if (GEngine) { GEngine->AddOnScreenDebugMessage(-1, 12.f, FColor::Cyan, Line); }
+			ScreenMessage(Line, FColor::Cyan, 12.f);
 		}
 	}
 	else if (Op == TEXT("warpvis"))
@@ -4686,12 +4712,12 @@ void AStarshipPawn::ProcessDebugCommand()
 		else
 		{
 			const TArray<FScanRecord>& Recs = Log->GetRecords();
-			for (int32 i = Recs.Num() - 1; i >= FMath::Max(0, Recs.Num() - 12); --i)
+			ScreenMessage(FString::Printf(TEXT("Science log: %d records, %d points, %s"), Recs.Num(), Log->TotalPoints(), *Log->RatingTitle()), FColor::Cyan, 15.f);
+			for (int32 i = FMath::Max(0, Recs.Num() - 12); i < Recs.Num(); ++i)
 			{
 				const FScanRecord& R = Recs[i];
 				ScreenMessage(FString::Printf(TEXT("   %-8s %s  +%d%s"), UScienceLogSubsystem::KindName(R.Kind), *R.Label, R.Total(), R.Discovery.IsEmpty() ? TEXT("") : *(TEXT("   ") + R.Discovery)), FColor::White, 15.f);
 			}
-			ScreenMessage(FString::Printf(TEXT("Science log: %d records, %d points, %s"), Recs.Num(), Log->TotalPoints(), *Log->RatingTitle()), FColor::Cyan, 15.f);
 		}
 	}
 	else if (Op == TEXT("ui"))
@@ -4741,6 +4767,20 @@ void AStarshipPawn::ProcessDebugCommand()
 			UMsdPanel* Msd = Cast<UMsdPanel>(UI->TopMenu());
 			const bool bHit = Msd && Msd->GetDisplay() && Msd->GetDisplay()->SelectByName(Name);
 			if (!bHit) { ScreenMessage(FString::Printf(TEXT("ui select: no compartment \"%s\" (is the systems display open?)"), *Name), FColor::Orange); }
+		}
+		else if (What == TEXT("key"))
+		{
+			// ui key <key>...: press keys on the top popup, else the top panel, by the engine's names for them (Down, Enter, One).
+			for (int32 i = 2; i < Args.Num(); ++i)
+			{
+				// (Looked for each time: a key may open one, or shut it.)
+				ULcarsPanel* Panel = Cast<ULcarsPanel>(UI->TopPopup());
+				if (!Panel) { Panel = Cast<ULcarsPanel>(UI->TopMenu()); }
+				if (!Panel) { break; }
+				const FKey Key(*Args[i]);
+				const bool bDone = Key.IsValid() && Panel->PressKey(Key);
+				UE_LOG(LogTemp, Log, TEXT("ui key %s: %s, on \"%s\""), *Args[i], bDone ? TEXT("pressed") : TEXT("nothing"), *Panel->HeldName());
+			}
 		}
 		else if (What == TEXT("click"))
 		{
@@ -4793,29 +4833,15 @@ void AStarshipPawn::ProcessDebugCommand()
 	}
 	else if (Op == TEXT("help"))
 	{
-		static const TCHAR* Lines[] = {
-			TEXT("ship nav target <name> | nav next | nav clear | nav filter [all|stars|worlds|moons|stations|ships|nebulae] | nav markers | nav map"),
-			TEXT("ship autopilot [warp|impulse|off] [standoff km] [seconds]      ship jump  (to the nav target, dev)"),
-			TEXT("ship warp [on|off] | warpfactor <f> | impulse <1-4> | throttle <0-1> | stop | orbit [on|off]"),
-			TEXT("ship clock [<scale 1-3600>|up|down]  (the game clock; 8 and 9 step it; held at x1 in a fight, near a body, in a warp transition)"),
-			TEXT("ship chart [list|here|name <name>|reveal <designation>|contacts|reset]  (the sector catalogue: uncharted stars, charted by arrival; the peoples met)"),
-			TEXT("ship frontier [list|propose <outpost|colony|starbase> [<system>]|dev found <kind> [<system>]|reset]  (the Federation's outposts, colonies and starbases in charted space)"),
-			TEXT("ship impact [status|raise [<world>]|deflect|shatter|hit]  (a rock on a course for an inhabited world; the dev ops for testing)"),
-			TEXT("ship camera [chase|bridge|cinematic|front|port|starboard|top|bottom] | zoom <x> | look <yaw> <pitch> [s]"),
-			TEXT("ship warpvis [classic|real] | cscale <0..1> | systems | shipwarp [km] [far]"),
-			TEXT("ship hover <m> [canyon] | hover off | terrain goto <canyon|mesa|badlands|cliffs|city|mountain|dune|coast|river|stream|lake|lake:<pink, peat, algae...>|meeting|fall|delta|estuary|linea|green|forest|giants|geology|land|substellar|ring|nightcap|arch|monolith|greatring|reef|mound|shell|skyrock|landmark|geyser|spring|steam|mud|plume> <alt m> [across|sun|away|along|uphill|giant] [night] [off <m>|near|at] | terrain watch <geyser|spring|steam|mud|plume|dir:x,y,z> [m off] [m up] [degrees round] | terrain watch off | terrain rocks [on|off|density <x>|check]"),
-			TEXT("ship fauna [status|on|off|density <x>|only <flier|herd|mote|leaper|floater|all>|startle|time <s>|strange <0..1>|cells|plans|habitat [km]] | fauna goto <flier|herd|leaper|floater> <alt m> [night] [species <n>] | fauna goto mote <alt m> [night|dusk|day] | fauna watch [kind|any] [m] [low|off]  (the animals of the world below: flocks, herds, motes, leaping fish, the strange worlds' sky-jellies; slonk.Fauna.Splash 0 throws no splashes)"),
-			TEXT("ship target [nearest|clear] | phasers [off] | torpedo | tractor | spawnplanet <archetype> [radius km] [hazy] [strange <0..1>] [seed <n>] [locked] [day <hours>] [storms <kind>] [star <m|k|g|f|a>] [geology <kind>] [landmarks <kind|all>] [kind <rocky|icy|lava>] | people [none|stone|iron|industrial|modern|starfaring] [organic] [cliff]"),
-			TEXT("ship shuttle  (launch the shuttlecraft; aboard it, dock when the bay is within 500 m) | ship takeoff"),
-			TEXT("ship scan [stop]  (sensors on the locked / nav target; landed: survey the ground) | ship science [reset]"),
-			TEXT("ship ui menu | chart | science | engineering | tactical | medical | crew | msd | controls | settings | close | click <button>   (the LCARS panels)"),
-			TEXT("ship crew list [dept] | show <name> | trouble | promote|demote|commend|reprimand <name> [why] | watch <name> alpha|beta|gamma | post <name> <dept> | leave <name> [days] | talk <name> listen|encourage|order|promise | recruits | signon <n> | discharge <name> | memorial | check <skill> <difficulty> [group:<people>] [names] | experience <tag> [intensity] [group] [place:<name>] [choice] [names] | trust | time <hours> | stardate | reset [seed]"),
-			TEXT("ship order alert red|yellow|green | power <system>|balance | repair <system>|auto | shields fore|aft|port|starboard|even | triage critical|walking | resupply | report"),
-			TEXT("ship flora [status|plans|strange <0..1>|star <m|k|g|f|a>] | flora goto <cover|bush|tree|cold|giant|slot <n>> <alt m> [night]"),
-			TEXT("ship exec <console command>"),
-		};
-		// Reverse order: on-screen messages stack newest on top.
-		for (int32 i = UE_ARRAY_COUNT(Lines) - 1; i >= 0; --i) { ScreenMessage(Lines[i], FColor::Cyan, 20.f); }
+		// (A page of the controls panel, where there is room to read them; and the log, which the console shows.)
+		for (const TCHAR* L : ConsoleHelp()) { UE_LOG(LogTemp, Display, TEXT("%s"), L); }
+		AStarshipPlayerController* SPC = Cast<AStarshipPlayerController>(GetController());
+		if (!SPC && GetWorld()) { SPC = Cast<AStarshipPlayerController>(GetWorld()->GetFirstPlayerController()); }
+		if (USlonkUIRoot* UI = SPC ? SPC->GetUIRoot() : nullptr)
+		{
+			UI->CloseAll();
+			if (UControlsPanel* P = UI->PushMenu<UControlsPanel>()) { P->ShowPage(UControlsPanel::Commands); }
+		}
 	}
 	else
 	{
@@ -5809,6 +5835,7 @@ bool AStarshipPawn::LaunchShuttle()
 	if (DistantStars) { DistantStars->SetVisibility(false, true); }
 	Shuttle->BeginLaunch(this);
 	PC->Possess(Shuttle);
+	if (PC->PlayerCameraManager) { PC->PlayerCameraManager->SetGameCameraCutThisFrame(); }
 	ApplyViewVisibility();   // seen from the shuttle now
 	if (Systems) { Systems->HandOverConn(); }
 	if (AStarshipHUD* H = Cast<AStarshipHUD>(PC->GetHUD()))
@@ -6184,9 +6211,35 @@ void AStarshipPawn::OnShuttleDocked(AShuttlecraftPawn* Shuttle)
 	ScreenMessage(TEXT("Shuttle docked"), FColor::Cyan);
 }
 
+TConstArrayView<const TCHAR*> AStarshipPawn::ConsoleHelp()
+{
+	static const TCHAR* Lines[] = {
+		TEXT("ship nav target <name> | nav next | nav clear | nav filter [all|stars|worlds|moons|stations|ships|nebulae] | nav markers | nav map"),
+		TEXT("ship autopilot [warp|impulse|off] [standoff km] [seconds]      ship jump  (to the nav target, dev)"),
+		TEXT("ship warp [on|off] | warpfactor <f> | impulse <1-4> | throttle <0-1> | stop | orbit [on|off]"),
+		TEXT("ship clock [<scale 1-3600>|up|down]  (the game clock; 8 and 9 step it; held at x1 in a fight, near a body, in a warp transition)"),
+		TEXT("ship chart [list|here|name <name>|reveal <designation>|contacts|reset]  (the sector catalogue: uncharted stars, charted by arrival; the peoples met)"),
+		TEXT("ship frontier [list|propose <outpost|colony|starbase> [<system>]|dev found <kind> [<system>]|reset]  (the Federation's outposts, colonies and starbases in charted space)"),
+		TEXT("ship impact [status|raise [<world>]|deflect|shatter|hit]  (a rock on a course for an inhabited world; the dev ops for testing)"),
+		TEXT("ship camera [chase|bridge|cinematic|front|port|starboard|top|bottom] | zoom <x> | look <yaw> <pitch> [s]"),
+		TEXT("ship warpvis [classic|real] | cscale <0..1> | systems | shipwarp [km] [far]"),
+		TEXT("ship hover <m> [canyon] | hover off | terrain goto <canyon|mesa|badlands|cliffs|city|mountain|dune|coast|river|stream|lake|lake:<pink, peat, algae...>|meeting|fall|delta|estuary|linea|green|forest|giants|geology|land|substellar|ring|nightcap|arch|monolith|greatring|reef|mound|shell|skyrock|landmark|geyser|spring|steam|mud|plume> <alt m> [across|sun|away|along|uphill|giant] [night] [off <m>|near|at] | terrain watch <geyser|spring|steam|mud|plume|dir:x,y,z> [m off] [m up] [degrees round] | terrain watch off | terrain rocks [on|off|density <x>|check]"),
+		TEXT("ship fauna [status|on|off|density <x>|only <flier|herd|mote|leaper|floater|all>|startle|time <s>|strange <0..1>|cells|plans|habitat [km]] | fauna goto <flier|herd|leaper|floater> <alt m> [night] [species <n>] | fauna goto mote <alt m> [night|dusk|day] | fauna watch [kind|any] [m] [low|off]  (the animals of the world below: flocks, herds, motes, leaping fish, the strange worlds' sky-jellies; slonk.Fauna.Splash 0 throws no splashes)"),
+		TEXT("ship target [nearest|clear] | phasers [off] | torpedo | tractor | spawnplanet <archetype> [radius km] [hazy] [strange <0..1>] [seed <n>] [locked] [day <hours>] [storms <kind>] [star <m|k|g|f|a>] [geology <kind>] [landmarks <kind|all>] [kind <rocky|icy|lava>] | people [none|stone|iron|industrial|modern|starfaring] [organic] [cliff]"),
+		TEXT("ship shuttle  (launch the shuttlecraft; aboard it, dock when the bay is within 500 m) | ship takeoff"),
+		TEXT("ship scan [stop]  (sensors on the locked / nav target; landed: survey the ground) | ship science [reset]"),
+		TEXT("ship ui menu | chart | science | engineering | tactical | medical | crew | msd | controls | settings | close | click <button> | key <key>   (the LCARS panels)"),
+		TEXT("ship crew list [dept] | show <name> | trouble | promote|demote|commend|reprimand <name> [why] | watch <name> alpha|beta|gamma | post <name> <dept> | leave <name> [days] | talk <name> listen|encourage|order|promise | recruits | signon <n> | discharge <name> | memorial | check <skill> <difficulty> [group:<people>] [names] | experience <tag> [intensity] [group] [place:<name>] [choice] [names] | trust | time <hours> | stardate | reset [seed]"),
+		TEXT("ship order alert red|yellow|green | power <system>|balance | repair <system>|auto | shields fore|aft|port|starboard|even | triage critical|walking | resupply | report"),
+		TEXT("ship flora [status|plans|strange <0..1>|star <m|k|g|f|a>] | flora goto <cover|bush|tree|cold|giant|slot <n>> <alt m> [night]"),
+		TEXT("ship exec <console command>"),
+	};
+	return Lines;
+}
+
 void AStarshipPawn::ScreenMessage(const FString& Text, FColor Color, float Seconds) const
 {
-	if (GEngine) { GEngine->AddOnScreenDebugMessage(-1, Seconds, Color, Text); }
+	USlonkUIRoot::Message(this, Text, Color, Seconds);
 }
 
 void AStarshipPawn::StartScript(const FString& Path)
@@ -6870,7 +6923,7 @@ void AStarshipPawn::DumpHullMesh() const
 	}
 	const FStaticMeshLODResources& LOD = ShipMesh->GetStaticMesh()->GetRenderData()->LODResources[0];
 	const FPositionVertexBuffer& PB = LOD.VertexBuffers.PositionVertexBuffer;
-	if (PB.GetVertexData() == nullptr || PB.GetNumVertices() == 0)
+	if (!PointsReadable(*ShipMesh->GetStaticMesh()))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("meshdump: vertex data not CPU accessible"));
 		return;

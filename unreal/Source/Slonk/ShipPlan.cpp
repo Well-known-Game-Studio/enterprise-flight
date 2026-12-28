@@ -676,7 +676,7 @@ namespace
 			{
 				// The hangar's set rises from Q through P: the trunk ends at its forward wall, the gallery looking over it.
 				const int32 D = P.DeckIndex('P', EDeckSection::Secondary);
-				const int32 S = Trunk(D, TEXT("trunk corridor"), -3500.0, 3600.0, 0.0, true);
+				const int32 S = Trunk(D, TEXT("trunk corridor"), -3250.0, 3600.0, 0.0, true);
 				RoomsAlong(S, 0, { { TEXT("Maneuvering thruster control"), EShipRoom::Equipment, 3, 1 }, { TEXT("Briefing room 2"), EShipRoom::Office, 4, 1 }, { TEXT("Engineering office"), EShipRoom::Office, 2, 4 }, { TEXT("Engineer's lounge"), EShipRoom::Lounge, 3, 2 }, { TEXT("Hangar control gallery"), EShipRoom::Office, 4, -1 } });
 				RoomsAlong(S, 1, { { TEXT("Nanotech workshop"), EShipRoom::Workshop, 3, 1 }, { TEXT("Diagnostic workshop"), EShipRoom::Workshop, 3, 1 }, { TEXT("Shipfitting workshop"), EShipRoom::Workshop, 4, 1 }, { TEXT("Electronic workshop"), EShipRoom::Workshop, 3, 1 }, { TEXT("Engineer's dining mess"), EShipRoom::Lounge, 4, 1 }, { TEXT("Engineering store"), EShipRoom::Store, 2, -1 } });
 			}

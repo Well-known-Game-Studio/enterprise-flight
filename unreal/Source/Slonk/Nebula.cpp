@@ -39,7 +39,8 @@ ANebula::ANebula()
 void ANebula::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
-	ApplyAppearance();
+	// (Not while cooking: see APlanetBody.)
+	if (!IsRunningCookCommandlet()) { ApplyAppearance(); }
 }
 
 void ANebula::PreRegisterAllComponents()

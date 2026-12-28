@@ -8,7 +8,10 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 
+class UBodySetup;
 class UStaticMesh;
+struct FMeshDescription;
+struct FStaticMaterial;
 
 namespace SlonkProcMesh
 {
@@ -100,6 +103,16 @@ namespace SlonkProcMesh
 	};
 
 	/**
+	 * What a static mesh made in code is built from, all of it on the one material slot SlotName: Mesh's shape, with each
+	 * of its groups of faces named for the slot. The engine finds a face's slot by that name alone; the editor mends one
+	 * it cannot find, and a packaged game draws it in the engine's own grey.
+	 */
+	SLONK_API void Describe(const UE::Geometry::FDynamicMesh3& Mesh, FName SlotName, FMeshDescription& Out);
+	/** The material slot of a static mesh made in code, none in it (each component is given its own), its texture scale
+	 *  filled in, which the editor measures and a packaged game's texture streaming asks for. */
+	SLONK_API FStaticMaterial MakeSlot(FName SlotName);
+
+	/**
 	 * A static mesh from levels of detail built as FBuild meshes, LOD 0 first: one material slot (SlotName), each LOD's
 	 * screen size from ScreenSizes (the engine's: the diameter over the screen's of the sphere round the bounds), and the
 	 * bounds grown by BoundsExtension each way, for a world position offset that moves the mesh past its own box (the
@@ -110,4 +123,11 @@ namespace SlonkProcMesh
 	 */
 	SLONK_API UStaticMesh* MakeStaticMesh(FName Name, FName SlotName, TArrayView<const UE::Geometry::FDynamicMesh3> Lods, TArrayView<const float> ScreenSizes, const FVector& BoundsExtension,
 		bool bTangents = false);
+
+	/**
+	 * CreatePhysicsMeshes for a body made in code of a mesh that belongs to no world, with convex parts: the editor works
+	 * their hulls out there, a packaged game only for a body in a world, and a part without one is not solid. Here any it
+	 * left are made from the part's points.
+	 */
+	SLONK_API void MakeHulls(UBodySetup& Body);
 }

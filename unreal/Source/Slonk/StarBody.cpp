@@ -362,7 +362,8 @@ void AStarBody::SetBeyondHorizon(bool bBeyond)
 void AStarBody::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
-	ApplyAppearance();
+	// (Not while cooking: see APlanetBody.)
+	if (!IsRunningCookCommandlet()) { ApplyAppearance(); }
 }
 
 void AStarBody::PreRegisterAllComponents()

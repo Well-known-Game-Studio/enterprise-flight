@@ -104,6 +104,10 @@ public:
 
 	/** The anchor for the hand-made home system: at the origin, adopting every body already in the level. */
 	static AStarSystem* CreateHome(UWorld* World, const FString& Name);
+	/** The level's own worlds in an order of theirs: those it leaves to be named, then those it names, each by its object's
+	 *  name. A cooked level hands its actors out in another order than the editor's does, and what is laid about the worlds
+	 *  is seeded by their place in the list: a ringed giant's nebula, and which starbase stands off which world. */
+	static void OrderLevelWorlds(TArray<TObjectPtr<APlanetBody>>& Worlds);
 	/** A new system generated from its spec, at the spec's bearing and distance from the home star. */
 	static AStarSystem* Generate(UWorld* World, const FStarSystemSpec& Spec, const FVector& HomeStarLocation);
 	/** Direction (unit vector) of a sky bearing: X toward the vernal equinox, Z to the north celestial pole. */
