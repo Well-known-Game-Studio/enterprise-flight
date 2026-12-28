@@ -1282,17 +1282,25 @@ namespace
 		const bool bHex = Civ.Figure == ETownFigure::Hex, bRings = Civ.Figure == ETownFigure::Rings, bSquare = !bHex && !bRings;
 		// (In a honeycomb's first park as much of it as lies within its sides.)
 		const double PadCm = (bHex ? FMath::Min(9000.0, 1.44 * Comb.Side) : 9000.0) * Body;
-		// A strong town has a landing pad at its heart: a 90 m slab half a metre proud of the ground (on a footing
-		// where the ground falls away under it), the lots around it left clear. Not before the modern age.
+		// A strong town has a landing pad at its heart: a 90 m slab half a metre proud of the highest ground under it, for a ship
+		// must have the whole of it clear (on a footing where the ground falls away), the lots around it left clear. Not before the
+		// modern age.
 		const bool bPad = Town.bCity && Civ.Age >= ETechAge::Modern;
 		if (bPad)
 		{
 			SlonkTerrain::FHillside Hill;
-			const FPlanetTerrainSample S0 = SlonkTerrain::Sample(P, F.Up, 400.0, Hill);
+			FPlanetTerrainSample S0 = SlonkTerrain::Sample(P, F.Up, 400.0, Hill);
 			double Low = 0.0;
 			if (!S0.bWater && Own.Owns(F.Up, HalfDiag(PadCm, PadCm)) && Ways.Clear(FVector2D::ZeroVector, FVector2D(1.0, 0.0), PadCm, PadCm)
 				&& Parks.Clear(FVector2D::ZeroVector, FVector2D(1.0, 0.0), PadCm, PadCm) && StandsOn(P, F.Up, F.GX, S0, Hill, PadCm, PadCm, Low))
 			{
+				const FVector Across = FVector::CrossProduct(F.Up, F.GX);
+				for (int32 i = 0; i < 49; ++i)
+				{
+					const FVector Off = (F.GX * (i % 7 - 3) + Across * (i / 7 - 3)) * (PadCm / 6.0);
+					const double H = SlonkTerrain::Sample(P, (F.Up + Off / R).GetSafeNormal(), 400.0).HeightCm;
+					Low = FMath::Min(Low, H); S0.HeightCm = FMath::Max((double)S0.HeightCm, H);
+				}
 				PlaceOnGround(OutByKind, K::Pad, F.Up, F.GX, R, S0, Low, PadCm, PadCm, 50.0, 150.0, true);
 				Lots.Take(FVector2D::ZeroVector, FVector2D(1.0, 0.0), 9000.0, 9000.0);
 				++Count;

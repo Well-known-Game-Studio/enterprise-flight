@@ -578,6 +578,16 @@ bool FSlonkCitiesStrangeTest::RunTest(const FString& Parameters)
 				Into += Apart(Oa) || Apart(Ob) ? 0 : 1;
 			});
 		}
+		// A landing pad has the whole of its top clear of the ground, whichever way that slopes.
+		int32 Pads = 0, Buried = 0;
+		for (const FBuilt::FB& B : Built.All)
+		{
+			if (B.Kind != K::Pad) { continue; }
+			++Pads;
+			double Over = -1.0e30;
+			for (int32 k = 0; k < 81; ++k) { Over = FMath::Max(Over, SlonkTerrain::Sample(P, (B.C + B.X * ((k % 9 - 4) * 0.25 * B.Hw) + B.Y * ((k / 9 - 4) * 0.25 * B.Hd)).GetSafeNormal(), 400.0).HeightCm - B.Top); }
+			Buried += Over > 0.0 ? 1 : 0;
+		}
 		// And none over the ground under its outline, but on its footing.
 		for (int32 i = 0; i < Built.All.Num(); ++i)
 		{
@@ -588,12 +598,13 @@ bool FSlonkCitiesStrangeTest::RunTest(const FString& Parameters)
 			Hung2 += Gap > 60.0 ? 1 : 0;
 		}
 		const FString Name = FString::Printf(TEXT("%s, massing %d, figure %d, %.1f times our size"), *Civ.AgeName(), (int32)C.Mass, (int32)C.Figure, C.Body);
-		AddInfo(FString::Printf(TEXT("%s: %d buildings and %d trees in %d towns (%s); %d in a street (%.2f m at the worst), %d in another, %d over their ground"), *Name, Built.All.Num(), Trees, Towns, *KindList(Kinds), InStreet, -Worst / 100.0, Into, Hung2));
+		AddInfo(FString::Printf(TEXT("%s: %d buildings and %d trees in %d towns (%s); %d in a street (%.2f m at the worst), %d in another, %d over their ground; %d pads, %d with ground over them"), *Name, Built.All.Num(), Trees, Towns, *KindList(Kinds), InStreet, -Worst / 100.0, Into, Hung2, Pads, Buried));
 		TestTrue(Name + TEXT(": towns to look at"), Towns >= 3 && Built.All.Num() > 150);
 		for (const K Kind : Kinds) { TestTrue(FString::Printf(TEXT("%s: %s is theirs"), *Name, SlonkBuildings::KindName(Kind)), C.Allowed.Contains(Kind) || Bare.Contains(Kind)); }
 		if (C.Mass != EMassing::Plain) { for (const K Kind : C.Allowed) { if (Kind != K::Needle) { TestTrue(FString::Printf(TEXT("%s: %s among them"), *Name, SlonkBuildings::KindName(Kind)), Kinds.Contains(Kind)); } } }
 		TestEqual(Name + TEXT(": none in a street or a park"), InStreet, 0);
 		TestEqual(Name + TEXT(": none in another"), Into, 0);
+		TestEqual(Name + TEXT(": no landing pad in the ground"), Buried, 0);
 		TestTrue(Name + TEXT(": hardly one over its ground"), Hung2 * 200 <= Built.All.Num());
 		TestTrue(Name + TEXT(": trees"), Trees > 50);
 		TestEqual(Name + TEXT(": every tree in the town, and off its streets"), TreesOut, 0);
