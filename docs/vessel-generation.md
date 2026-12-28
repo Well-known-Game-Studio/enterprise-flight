@@ -199,6 +199,12 @@ Ship->Seed = 24;
 
 The selected class supplies a warm metallic finish, raised wing chevrons, a taller command deck with bronze bands and decorated drive rails for any seed. Seed 24 matches the review footage. Standard Ktinga ships still have their occasional brass trim. Flagship selection carries no automatic mission, crew or traffic assignment.
 
+## R61 Command pods, engineering and weathering
+
+The D7 keeps the simpler cap and a recessed emitter. Both refits have tapered radial plates, side armor, paired service galleries and a stepped sensor turret. The flagship adds thin bronze borders, split wing chevrons and a series of diamond inlays. For direct comparisons use D7 seed 17, Ktinga seed 14 and KtingaFlagship seed 24 at the R59 lengths.
+
+The generic plated hull now supports PlateStyle 3. This mode uses the swept layout with three bands of local surface variation, increased roughness around deposits and more soot aft. The shader fades the finer bands with screen-space derivatives. PlateStrength controls overall wear. Recess and livery slots use zero strength. Starfleet and the material examples retain their existing styles. The R61 asset update is confined to M_Hull_Plated. The regular material generation command above rebuilds all parents.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.

@@ -98,7 +98,7 @@ float pearl = 0.;
     float u = abs(2.*f.x-1.);
     float aa = max(.014,.52*detail);
     float motif;
-    if (PlateStyle < 1.5)
+    if (PlateStyle < 1.5 || PlateStyle > 2.5)
     {
         float ridge = abs(v-.20-u*.54);
         motif = 1.-smoothstep(.17-aa,.17+aa,ridge);
@@ -122,4 +122,28 @@ float amount = PlateStrength*smoothstep(.055,.28,lightness)*(1.-smoothstep(.13,.
 float3 paint = Original.rgb*(1.+amount*(PlateContrast*response - .12*joint+
                 PlatePearl*(PlateTint-1.)*(PlateStyle<.5 ? pearl : response)));
 float finish = clamp(Rough.r - PlateGloss*(PlateStyle<.5 ? .71 : 1.)*response+.06*joint,.12,.94);
+// Style 3 uses the swept layout with surface wear. Work in local coordinates
+// so the stains travel with the ship. Fade each frequency before it aliases.
+if (PlateStyle > 2.5 && PlateStrength > .001)
+{
+    float weather = 0.;
+    [unroll] for (int octave=0; octave<3; ++octave)
+    {
+        float freq = octave==0 ? 5. : octave==1 ? 22. : 86.;
+        float2 pos = planar * float2(.54,1.) * freq + PlateSeed*.23;
+        float2 base = floor(pos);
+        float2 blend = frac(pos);
+        blend = blend*blend*(3.-2.*blend);
+        float4 n = dot(base,float2(1.,157.)) + float4(0.,1.,157.,158.);
+        n = frac(n*.1031);
+        n = frac(n*(n+33.33)*(n+n));
+        float2 row = lerp(n.xz,n.yw,blend.x);
+        float fade = 1.-smoothstep(.14,.52,pixel*freq);
+        weather += (lerp(row.x,row.y,blend.y)-.5)*fade*(octave==0 ? .68 : .42);
+    }
+    float soot = smoothstep(.55,1.47,-q.x)*smoothstep(.04,.36,weather+.19);
+    float wear = saturate(PlateStrength);
+    paint *= 1.+wear*(weather*.43-soot*float3(.21,.24,.26)-joint*.11);
+    finish = clamp(finish+wear*(.14*weather+.13*soot),.15,.94);
+}
 return float4(max(paint,0.),lerp(Rough.r,finish,saturate(amount)));

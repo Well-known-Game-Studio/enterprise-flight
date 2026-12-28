@@ -1566,7 +1566,7 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 		{
 			HullColor = FLinearColor(.218f,.215f,.174f);
 			HullAccentColors[1] = FLinearColor(.103f,.088f,.072f);
-			HullAccentColors[2] = FLinearColor(.68f,.335f,.103f);
+			HullAccentColors[2] = FLinearColor(.62f,.327f,.119f);
 			HullAccentColors[3] = FLinearColor(.46f,.397f,.28f);
 		}
 		HullMetallic = Refit ? .52f : .29f;
@@ -1625,15 +1625,15 @@ static void CruiserFinish(UMaterialInstanceDynamic* Mat, bool Refit, float Lengt
 {
 	if (!Mat) { return; }
 	Mat->SetScalarParameterValue(TEXT("WindowGlow"),0.f);
-	Mat->SetScalarParameterValue(TEXT("PlateStrength"),Slot==1 || Slot==3 ? 0.f : Refit ? .86f : .19f);
+	Mat->SetScalarParameterValue(TEXT("PlateStrength"),Slot==1 || Slot==3 ? 0.f : Refit ? .82f : .35f);
 	Mat->SetScalarParameterValue(TEXT("PlateRadius"),.245f*Length);
-	Mat->SetScalarParameterValue(TEXT("PlateStyle"),1.f);
+	Mat->SetScalarParameterValue(TEXT("PlateStyle"),3.f);
 	Mat->SetScalarParameterValue(TEXT("PlateRadial"),0.f);
 	Mat->SetScalarParameterValue(TEXT("PlateShear"),.28f);
 	Mat->SetScalarParameterValue(TEXT("PlateCourses"),Refit ? 12.f : 8.f);
 	Mat->SetScalarParameterValue(TEXT("PlateSeed"),float(uint32(Seed)%1024));
-	Mat->SetScalarParameterValue(TEXT("PlateContrast"),.27f);
-	Mat->SetScalarParameterValue(TEXT("PlateGloss"),.21f);
+	Mat->SetScalarParameterValue(TEXT("PlateContrast"),.15f);
+	Mat->SetScalarParameterValue(TEXT("PlateGloss"),.105f);
 	Mat->SetVectorParameterValue(TEXT("PlateTint"),FLinearColor(1.35f,1.08f,.58f));
 }
 
