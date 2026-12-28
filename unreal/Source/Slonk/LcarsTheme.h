@@ -138,7 +138,10 @@ namespace Lcars
 	/** Set a label at this size, or at as much less as gets it into the room there is (but no less than Least). */
 	void FitLabel(UTextBlock* Text, float Room, float Size, bool bBold = true, float Least = 9.f);
 
-	/** The styles marked text is set in at this size: b (gold, bold), n (a name), good, bad, dim, i. Kept for the session. */
+	/** A line cut into pieces that each fit a room of this width, between words. */
+	TArray<FString> Fitting(const FString& Text, const FSlateFontInfo& Font, float Room);
+
+	/** The styles marked text is set in at this size: b (gold, bold), n (a name), good, bad, dim, sky. Kept for the session. */
 	UDataTable* TextStyles(float Size);
 	/** A scroll box in the panels' manner: a thin bar in the frame's tan, and its text fading out at an edge with more past it. */
 	void StyleScroll(UScrollBox* Box);

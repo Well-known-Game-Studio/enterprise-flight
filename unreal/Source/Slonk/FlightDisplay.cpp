@@ -129,7 +129,7 @@ bool UFlightDisplay::Initialize()
 	// At the head of the view the course; under the reticle the warp drive's charge.
 	{
 		UBorder* Under = MakeBlock(WidgetTree, Glass, AllRound(15.f)); Under->SetPadding(FMargin(20.f, 4.f, 20.f, 5.f));
-		CourseText = Words(FString(), 15.5f, Lcars::Ink, false, true); Under->AddChild(CourseText); CoursePart = Under;
+		CourseText = Words(FString(), 15.5f, Lcars::Ink, false, true); CourseText->SetJustification(ETextJustify::Center); Under->AddChild(CourseText); CoursePart = Under;
 		Place(Face, Under, FVector2D(0.5, 0.0), FVector2D(0.0, EdgeY), FVector2D(0.5, 0.0));
 		UOverlay* Bar = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass());
 		if (UOverlaySlot* S = Bar->AddChildToOverlay(MakeBlock(WidgetTree, Rule, AllRound(5.f)))) { S->SetHorizontalAlignment(HAlign_Fill); S->SetVerticalAlignment(VAlign_Fill); }
@@ -155,7 +155,7 @@ bool UFlightDisplay::Initialize()
 	MessageBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
 	MessageHold = Sized(nullptr, MessageW_, 0.f); MessageHold->SetMaxDesiredHeight(MessageRoom); MessageHold->SetClipping(EWidgetClipping::ClipToBounds);
 	MessageHold->AddChild(MessageBox); if (USizeBoxSlot* S = Cast<USizeBoxSlot>(MessageBox->Slot)) { S->SetVerticalAlignment(VAlign_Bottom); S->SetHorizontalAlignment(HAlign_Fill); }
-	Place(Face, MessageHold, FVector2D(0.0, 1.0), FVector2D(EdgeX, -EdgeX), FVector2D(0.0, 1.0));
+	Place(Root, MessageHold, FVector2D(0.0, 1.0), FVector2D(EdgeX, -EdgeX), FVector2D(0.0, 1.0));   // (apart from the figures: it is there with those put away)
 
 	// The loading screen: a frame of its own over everything.
 	{
@@ -220,17 +220,13 @@ bool UFlightDisplay::Initialize()
 	return bFirst;
 }
 
-FString UFlightDisplay::ShapeOf(const FFlightReadout& R)
+FString UFlightDisplay::ShapeOf(const TArray<FFlightBlock>& Side)
 {
 	FString S;
-	for (const TArray<FFlightBlock>* Of : { &R.Left, &R.Right })
+	for (const FFlightBlock& B : Side)
 	{
-		for (const FFlightBlock& B : *Of)
-		{
-			S += TEXT("|") + B.Name;
-			for (const FFlightLine& L : B.Lines) { S += FString::Printf(TEXT(",%s:%d:%d:%d"), *L.Label, L.Rank, L.Bars.Num(), L.Note.IsEmpty() ? 0 : 1); }
-		}
-		S += TEXT("/");
+		S += TEXT("|") + B.Name;
+		for (const FFlightLine& L : B.Lines) { S += FString::Printf(TEXT(",%s:%d:%d:%d"), *L.Label, L.Rank, L.Bars.Num(), L.Note.IsEmpty() ? 0 : 1); }
 	}
 	return S;
 }
@@ -333,10 +329,18 @@ void UFlightDisplay::Show(const FFlightReadout& Now)
 	using namespace FlightFace;
 	Alert = Now.Alert;
 	Say(TitleText, Now.Title.ToUpper()); Say(RegistryText, Now.Registry.ToUpper()); Seen(RegistryText, !Now.Registry.IsEmpty());
-	const FString Its = ShapeOf(Now);
-	if (Its != Shape) { Shape = Its; Build(LeftBlocks, Now.Left, LeftW, false); Build(RightBlocks, Now.Right, RightW, true); }
-	Dress(Now.Left, LeftW); Dress(Now.Right, RightW);
+	// Built again only when there are other lines than there were, each side for itself. (This is called from the paint, when
+	// the frame has been measured already: what is new is measured here, or it would not be drawn till the next. The left
+	// is measured in Fit.)
+	if (const FString Its = ShapeOf(Now.Left); Its != LeftShape) { LeftShape = Its; Build(LeftBlocks, Now.Left, LeftW, false); ++Built; }
+	Dress(Now.Left, LeftW);
+	const FString Its = ShapeOf(Now.Right); const bool bNewRight = Its != RightShape;
+	if (bNewRight) { RightShape = Its; Build(RightBlocks, Now.Right, RightW, true); ++Built; }
+	Dress(Now.Right, RightW);
+	if (bNewRight) { RightBox->ForceLayoutPrepass(); }
 	Say(HintsText, Now.Hints); Seen(HintsPart, !Now.Hints.IsEmpty());
+	// (Between the two columns, on two lines if need be: the pill stands in the middle, and the wider of them is the left.)
+	CourseText->SetWrapTextAt(FMath::Max((float)Size.X - 2.f * (EdgeX + FMath::Max(RailW + Seam + BodyW, RailR + Seam + BodyR) + 12.f) - 40.f, 200.f));
 	Say(CourseText, Now.Course); SetInk(CourseText, Now.CourseColor); Seen(CoursePart, !Now.Course.IsEmpty());
 	Seen(ChargePart, Now.Charge >= 0.f); if (Now.Charge >= 0.f) { ChargeFill->SetWidthOverride(FMath::Max(260.f * FMath::Clamp(Now.Charge, 0.f, 1.f), 0.01f)); }
 	Seen(MapPart, Now.bMap); Say(MapText, Now.MapNote);
@@ -415,13 +419,13 @@ void UFlightDisplay::ShowMessages(const TArray<FFlightMessage>& All)
 	auto Stands = [&](const FFlightMessage& M) { return Now < M.At + M.Seconds; };
 	for (int32 i = MessageW.Num() - 1; i >= 0; --i)
 	{
-		const FFlightMessage* M = All.FindByPredicate([&](const FFlightMessage& X) { return X.At == MessageW[i].At && X.Text == MessageW[i].Text; });
+		const FFlightMessage* M = All.FindByPredicate([&](const FFlightMessage& X) { return X.At == MessageW[i].At && X.Text == MessageW[i].Text && X.Speaker == MessageW[i].Speaker; });
 		if (!M || !Stands(*M)) { MessageBox->RemoveChild(MessageW[i].Whole); MessageW.RemoveAt(i); }
 	}
 	for (const FFlightMessage& M : All)
 	{
 		if (!Stands(M)) { continue; }
-		FMessageW* W = MessageW.FindByPredicate([&](const FMessageW& X) { return X.At == M.At && X.Text == M.Text; });
+		FMessageW* W = MessageW.FindByPredicate([&](const FMessageW& X) { return X.At == M.At && X.Text == M.Text && X.Speaker == M.Speaker; });
 		if (!W)
 		{
 			UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
@@ -435,7 +439,7 @@ void UFlightDisplay::ShowMessages(const TArray<FFlightMessage>& All)
 			UBorder* Under = MakeBlock(WidgetTree, FLinearColor(Panel.R, Panel.G, Panel.B, 0.78f), FVector4(0.f, 8.f, 8.f, 0.f)); Under->SetPadding(FMargin(14.f, 5.f, 14.f, 7.f)); Under->AddChild(In);
 			Row->AddChildToHorizontalBox(Under);
 			if (UVerticalBoxSlot* S = MessageBox->AddChildToVerticalBox(Row)) { S->SetPadding(FMargin(0.f, Seam, 0.f, 0.f)); }
-			FMessageW N; N.At = M.At; N.Text = M.Text; N.Whole = Row; N.Room = Most; N.Words = T; MessageW.Add(N); W = &MessageW.Last();
+			FMessageW N; N.At = M.At; N.Text = M.Text; N.Speaker = M.Speaker; N.Whole = Row; N.Room = Most; N.Words = T; MessageW.Add(N); W = &MessageW.Last();
 		}
 		// In from the side, and out by fading; at once when nothing is to move.
 		const float InFor = Lasts(0.3f), OutFor = Lasts(0.6f);
@@ -473,7 +477,7 @@ void UFlightDisplay::ShowLoading(const FLoadingReadout& Now)
 	for (int32 i = 0; i < LoadingRecent.Num(); ++i) { const int32 k = Now.Recent.Num() - 1 - i; Say(LoadingRecent[i], Now.Recent.IsValidIndex(k) ? Now.Recent[k] : FString(TEXT(" "))); }
 }
 
-void UFlightDisplay::SetShown(bool bShow) { bShown = bShow; FlightFace::Seen(FlightPart, bShow); }
+void UFlightDisplay::SetShown(bool bShow, bool bSaid) { bShown = bShow; FlightFace::Seen(FlightPart, bShow); FlightFace::Seen(MessageHold, bSaid); }
 
 FLinearColor UFlightDisplay::Dressed(const FLinearColor& C) const
 {
@@ -524,7 +528,9 @@ void UFlightDisplay::NativeTick(const FGeometry& Geometry, float Dt)
 		AStarshipHUD* HUD = Cast<AStarshipHUD>(PC->GetHUD()); const USlonkUIRoot* UI = PC->GetUIRoot();
 		FLoadingReadout Load; if (HUD) { HUD->ReadLoading(Load); }
 		ShowLoading(Load);
-		SetShown(HUD && HUD->bShowHUD && !Load.bOn && UI && !UI->IsMenuOpen());
+		// (What is said is said with the figures put away as well; over a panel it is said on the panel's own foot.)
+		const bool bFlying = HUD && !Load.bOn && UI && !UI->IsMenuOpen();
+		SetShown(bFlying && HUD->bShowHUD, bFlying);
 		if (bShown && FApp::GetCurrentTime() >= NextRead)
 		{
 			NextRead = FApp::GetCurrentTime() + 0.08;

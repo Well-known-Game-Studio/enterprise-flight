@@ -136,6 +136,20 @@ namespace Lcars
 		Text->SetFont(CapsFont(At, bBold));
 	}
 
+	TArray<FString> Fitting(const FString& Text, const FSlateFontInfo& Font, float Room)
+	{
+		TArray<FString> Words; Text.ParseIntoArrayWS(Words);
+		TArray<FString> Out;
+		if (!FSlateApplication::IsInitialized() || Room <= 0.f) { Out.Add(FString::Join(Words, TEXT(" "))); return Out; }
+		const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+		for (const FString& W : Words)
+		{
+			const FString With = Out.Num() > 0 ? Out.Last() + TEXT(" ") + W : W;
+			if (Out.Num() > 0 && Measure->Measure(With, Font).X <= Room) { Out.Last() = With; } else { Out.Add(W); }
+		}
+		return Out;
+	}
+
 	UDataTable* TextStyles(float Size)
 	{
 		// One table for a size and a face, made when it is first asked for. (Rooted: a handful in a session, and the

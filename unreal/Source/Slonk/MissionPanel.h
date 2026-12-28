@@ -87,6 +87,8 @@ private:
 	/** Put a deed before the court: to be heard, or for the judgment. */
 	void PutDeed(bool bRest);
 	void SetCourse();
+	/** The starbase nearest the ship, or empty. */
+	FString NearestStarbase() const;
 
 	/** What the list shows: mission ids, places in the inbox, or places in ShipNames. */
 	TArray<int32> Rows;
@@ -100,4 +102,8 @@ private:
 	struct FCameOf { int32 Mission = -1; bool bGood = true; FString Tag, Text, Check; int32 Serial = 0; } CameOf;
 	/** Who might go for the option chosen, in the order they were first shown: the cards do not change places as they are pressed. */
 	TArray<int32> Might; FString MightKey;
+	/** Who can go and how likely they are to carry it changes with the crew, whom the hours go by for while the page is
+	 *  open: what the column says of them, worked out again when the crew has changed. */
+	mutable FString CrewSays; mutable FString CrewSaysOf;
+	FString WhatOfTheCrew() const;
 };

@@ -32,7 +32,8 @@ do, because a game told in text stands or falls by how it reads.
 
 Three settings. *LCARS*, the default: Antonio for headings, labels and figures, Roboto for what is to be read.
 *Condensed*: Antonio throughout. *Standard*: Roboto throughout, which is half as wide again, so what is measured for the
-narrow face is set smaller in it. A player who chose a face before there were three keeps it.
+narrow face is set smaller in it. (There were two before: whoever had chosen the plain one now has LCARS, and may choose
+*Standard* again in the settings.)
 
 Text comes from the missions as plain lines. `SlonkProse` finds the paragraphs and the points in it, marks the names of
 the crew and the ships, and makes safe whatever would be read as markup. A log's lines become entries: the hour, what
@@ -49,11 +50,30 @@ are out of sight ("25 more below") and goes there when pressed.
 `ULcarsList` makes the rows in sight and no more, so the five hundred of the crew cost what a screenful does. The arrow
 keys go through it, Enter opens, Backspace goes back to the whole list.
 
+When what is in a list changes while it is open, the list follows the chosen row if that was in sight, and stays where it
+was scrolled to if it was not. Whoever's file is open stays in the list till it is shut, whatever has become of them.
+
+### The keys
+
+No panel needs the mouse. The arrows go from button to button by where they stand on the panel, and through the rows of
+a list; what they are on is lit, and scrolls into sight. Enter (or the space bar) presses it. Tab goes round the
+panel's views, Page Up and Page Down read on, Esc closes. On a gamepad these are the pad or the left stick, A, the
+shoulders, the right stick, B. In a panel that is a list Up and Down choose from it, Left goes to the column of buttons
+and Right to what can be done about what is open. A key held down goes on through a list or a page and does nothing else
+twice. A dialog begins on the answer that changes nothing. Touching the mouse lets go.
+
+A thing chosen on a page is let go when the page is shut: Enter carries out only what is chosen in front of the captain.
+
+### What comes back from an order
+
+It stands on the hint line for a while in place of the keys. More than the line has room for stands there a piece at a
+time; things said together come one after another, and a thing said later takes the place of what was there.
+
 ### Motion
 
 The frame is drawn in, the blocks and the rows are let in from the left one after another, a page comes up as it is
-opened, a bar goes to its new figure. No one of these takes more than about half a second, and none of them keeps
-anybody waiting: a button works while it is still arriving. *Quick* is the same in two fifths of the time with nothing
+opened, a bar goes to its new figure. Each of these takes at most about half a second, one after another a little over
+a second for a panel full of buttons, and none of them keeps anybody waiting: a button works while it is still arriving. *Quick* is the same in two fifths of the time with nothing
 pulsing. *No motion* puts everything where it goes at once.
 
 ## 3. The flight display
@@ -68,16 +88,18 @@ aboard, the deck's.
   on the boards.
 - **At yellow and red alert** the blocks take the alert's colour, and at red they pulse (not with *Quick* or *No
   motion*).
-- **What is said** stands as long as it takes to read. The last has the room it needs, those before it what is left.
-  While a panel is open it stands on the panel's hint line as well.
+- **What is said** stands as long as it takes to read. The last has the room it needs, those before it what is left. What
+  is said in one breath with no speaker is one message, so a list asked for at the console reads from the top; what there
+  is no room for is in the log. While a panel is open it stands on the panel's hint line instead. Tab puts the figures
+  away, not what is said.
 - **Marks and names.** The marks are drawn first, then the names, the ones that matter most first, each beside its mark
   where there is room or not at all. A world near enough to be seen as one has no diamond on it, and the course's ring
-  goes round it. Everything keeps off the display's own parts. Distances are to the surface, and over a world to the
-  ground.
+  goes round it. Everything keeps off the display's own parts; an enemy behind one of them is pointed at from its edge.
+  Distances are to the surface, and over a world to the ground.
 
 ## 4. Trying it
 
-- `ship ui <panel>`, `ship ui click <label>`, `ship ui close`; `ship help` opens the console's page of the controls.
+- `ship ui <panel>`, `ship ui click <label>`, `ship ui key Down Enter`, `ship ui close`; `ship help` opens the console's page of the controls.
 - `slonk.UI.Crowd 40`: forty more of every button, row and choice than there are, in every panel opened after it.
 - `slonk.UI.Loading 0.4`: the loading screen as it is at that much done; below 0, only while the game loads.
 - The `Slonk.UI` tests lay the panels and the display out in windows that are nowhere, and look for what cannot be

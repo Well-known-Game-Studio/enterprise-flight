@@ -27,7 +27,7 @@ void UCrewPanel::BuildContent()
 	const FLinearColor Colors[] = { Lcars::Gold, Lcars::Peach, Lcars::Tan, Lcars::Orange, Lcars::Periwinkle, Lcars::Sky, Lcars::Red, Lcars::Lilac, Lcars::Lavender };
 	for (int32 d = 0; d < (int32)ECrewDepartment::Count; ++d) { AddTab(UCrewRosterSubsystem::DepartmentName((ECrewDepartment)d), Colors[d % UE_ARRAY_COUNT(Colors)], [this, d]() { ShowPage(FirstDepartment + d); }); }
 	SetTab(Show);
-	SortButton = AddSidebarButton(TEXT("Sort: Rank"), Lcars::Lilac, [this]() { Sort = (Sort + 1) % 3; });
+	SortButton = AddSidebarButton(TEXT("Sort: Rank"), Lcars::Lilac, [this]() { Sort = (Sort + 1) % 3; Turned(); });
 	AddSidebarButton(TEXT("Sickbay"), Lcars::Sky, [this]() { if (USlonkUIRoot* UI = GetUIRoot()) { Close(); UI->PushMenu<UMedicalPanel>(); } });
 	AddSidebarButton(TEXT("Main Menu"), Lcars::Lavender, [this]() { if (USlonkUIRoot* UI = GetUIRoot()) { Close(); UI->PushMenu<UMainMenuPanel>(); } });
 
@@ -69,7 +69,7 @@ void UCrewPanel::Select(int32 Id)
 void UCrewPanel::ShowPage(int32 Page)
 {
 	Show = FMath::Clamp(Page, 0, FirstDepartment + (int32)ECrewDepartment::Count - 1);
-	SetOpen(false); SetTab(Show); GatherRows();
+	SetOpen(false); SetTab(Show); GatherRows(); Turned();
 	if (ChosenRow() == INDEX_NONE && Rows.Num() > 0) { Choose(0); }
 }
 
@@ -87,10 +87,11 @@ void UCrewPanel::Refresh()
 	}
 	Lcars::SetLabel(SortButton, Sort == 0 ? TEXT("Sort: Rank") : Sort == 1 ? TEXT("Sort: Mood") : TEXT("Sort: Name"));
 	Super::Refresh();
-	if (ChosenRow() == INDEX_NONE && Rows.Num() > 0) { Choose(0); }
+	// (The chosen one has gone from the list: the one that has taken their place.)
+	if (const int32 At = ChosenRow(); At != INDEX_NONE) { ChoseAt = At; } else if (Rows.Num() > 0) { Choose(FMath::Clamp(ChoseAt, 0, Rows.Num() - 1)); }
 }
 
-FString UCrewPanel::ListKey() const { const UCrewRosterSubsystem* R = Roster(); return FString::Printf(TEXT("%d|%d|%d"), Show, Sort, R ? R->GetRevision() : 0); }
+FString UCrewPanel::ListKey() const { const UCrewRosterSubsystem* R = Roster(); return FString::Printf(TEXT("%d|%d|%d|%d"), Show, Sort, R ? R->GetRevision() : 0, IsOpen() ? 1 : 0); }
 
 FString UCrewPanel::ListTitle() const
 {
@@ -101,7 +102,9 @@ void UCrewPanel::GatherRows()
 {
 	Rows.Reset();
 	const UCrewRosterSubsystem* R = Roster(); if (!R) { return; }
-	if (Show == Trouble) { for (int32 Id : R->InTrouble()) { if (R->Find(Id)) { Rows.Add(Id); } } return; }
+	// (Whoever's file is open stays in the list while it is, whatever has been done for them.)
+	auto Keep = [&]() { if (IsOpen() && !Rows.Contains(SelectedId) && R->Find(SelectedId)) { Rows.Insert(SelectedId, FMath::Clamp(ChoseAt, 0, Rows.Num())); } };
+	if (Show == Trouble) { for (int32 Id : R->InTrouble()) { if (R->Find(Id)) { Rows.Add(Id); } } Keep(); return; }
 	TArray<const FCrewMember*> Found;
 	for (const FCrewMember& M : R->GetRoster())
 	{
@@ -114,6 +117,7 @@ void UCrewPanel::GatherRows()
 	else if (Sort == 1) { Found.Sort([](const FCrewMember& A, const FCrewMember& B) { return A.Mood < B.Mood; }); }
 	else { Found.Sort([](const FCrewMember& A, const FCrewMember& B) { return (A.LastName.IsEmpty() ? A.FirstName : A.LastName) < (B.LastName.IsEmpty() ? B.FirstName : B.LastName); }); }
 	for (const FCrewMember* M : Found) { Rows.Add(M->Id); }
+	Keep();
 }
 
 FLcarsRow UCrewPanel::RowAt(int32 Index) const
@@ -131,8 +135,9 @@ FLcarsRow UCrewPanel::RowAt(int32 Index) const
 
 FString UCrewPanel::PageKey() const
 {
-	const UCrewRosterSubsystem* R = Roster(); const FCrewMember* M = R ? R->Find(SelectedId) : nullptr;
-	return M ? FString::Printf(TEXT("%d/%d/%d/%d/%d/%d/%d/%s"), M->Id, M->History.Num(), M->Memories.Num(), FMath::RoundToInt(M->Mood * 100.f), (int32)M->Condition, (int32)M->Activity, (int32)M->Rank, *(CameTo == SelectedId ? Came : FString())) : FString(TEXT("none"));
+	// (Everything in the file is lived through: their stress, their needs, where they are, the hours a wound has to go.)
+	const UCrewRosterSubsystem* R = Roster();
+	return FString::Printf(TEXT("%d|%d|%s"), SelectedId, R ? R->GetRevision() : 0, *(CameTo == SelectedId ? Came : FString()));
 }
 
 void UCrewPanel::PutMeasures(const TArray<FMeasure>& Of)

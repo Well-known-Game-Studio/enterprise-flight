@@ -57,18 +57,22 @@ void ULcarsButton::Advance(float Dt)
 	const bool bStill = Lcars::GetMotion() == ELcarsMotion::Off;
 	auto Toward = [&](float& V, float To, float Seconds) { const float T = Lcars::Lasts(Seconds); V = T <= 0.f ? To : FMath::FInterpConstantTo(V, To, Dt, 1.f / T); };
 	const bool bLive = GetIsEnabled(), bOver = bLive && IsHovered();
-	Toward(Warm, bOver ? 1.f : 0.f, bOver ? 0.10f : 0.22f);
+	const bool bLit = bLive && bHeld;
+	Toward(Warm, bOver || bLit ? 1.f : 0.f, bOver || bLit ? 0.10f : 0.22f);
 	Toward(Give, IsPressed() ? 1.f : 0.f, 0.08f);
 	auto Going = [&](const FLinearColor& From, const FLinearColor& To) { return bStill || From.Equals(To, 0.004f) ? To : FMath::CInterpTo(From, To, Dt, 14.f); };
 	Now = Going(Now, Base);
-	FLinearColor Want = FMath::Lerp(Now, FLinearColor(Now.R + (1.f - Now.R) * 0.35f, Now.G + (1.f - Now.G) * 0.35f, Now.B + (1.f - Now.B) * 0.35f, Now.A), Warm);
+	// (Where the keys are is told from where the pointer is by being brighter, and by its going up and down.)
+	const float Glow = !bLit ? 0.f : Lcars::GetMotion() == ELcarsMotion::Full ? 0.5f + 0.5f * FMath::Cos((float)FMath::Fmod(FApp::GetCurrentTime(), 1.6) * UE_TWO_PI / 1.6f) : 1.f;
+	const float Up = 0.35f + 0.3f * Glow;
+	FLinearColor Want = FMath::Lerp(Now, FLinearColor(Now.R + (1.f - Now.R) * Up, Now.G + (1.f - Now.G) * Up, Now.B + (1.f - Now.B) * Up, Now.A), Warm);
 	if (!bLive) { Want = Lcars::Darker(Now, 0.6f); }   // (one that can not be pressed just now is dull)
 	if (!Want.Equals(Set, 0.001f)) { Set = Want; SetBackgroundColor(Set); }
 	for (FSkin& S : Skins)
 	{
 		UBorder* B = S.Border.Get();
 		if (!B) { continue; }
-		S.Now = Going(S.Now, bLive ? FMath::Lerp(S.Rest, S.Over, Warm) : Lcars::Darker(S.Rest, 0.6f));
+		S.Now = Going(S.Now, bLive ? Lcars::Brighter(FMath::Lerp(S.Rest, S.Over, Warm), (0.03f + 0.07f * Glow) * (bLit ? Warm : 0.f)) : Lcars::Darker(S.Rest, 0.6f));
 		if (!B->GetBrushColor().Equals(S.Now, 0.001f)) { B->SetBrushColor(S.Now); }
 	}
 	const float K = bStill ? 0.f : Give;
@@ -96,7 +100,8 @@ public:
 		// (The app's time, not the window's: a film taken at a fixed step runs by it.)
 		const double At = FApp::GetCurrentTime();
 		if (At >= EndAt) { return SCompoundWidget::OnPaint(Args, Geo, Cull, Out, Layer, Style, bEnabled); }
-		if (At <= StartAt) { return Layer; }
+		// (Not come in yet, it is there to be pressed all the same: painted, and clear.)
+		if (At <= StartAt) { FWidgetStyle Clear = Style; Clear.BlendColorAndOpacityTint(FLinearColor(1.f, 1.f, 1.f, 0.f)); return SCompoundWidget::OnPaint(Args, Geo, Cull, Out, Layer, Clear, bEnabled); }
 		const float T = Lcars::Ease((float)((At - StartAt) / FMath::Max(EndAt - StartAt, 1e-4)));
 		const FVector2f Size = Geo.GetLocalSize();
 		const FGeometry Moved = From.IsZero() ? Geo : Geo.MakeChild(Size, FSlateLayoutTransform(From * (1.f - T)));
@@ -240,6 +245,20 @@ const UWidget* ULcarsList::RowWidget(int32 Index) const
 
 void ULcarsList::Show(int32 Index) { ShowIndex = Index; ShowTries = 3; }
 
+bool ULcarsList::InSight(int32 Index) const
+{
+	const float ViewH = Scroll ? Scroll->GetCachedGeometry().GetLocalSize().Y : 0.f, Offset = Scroll ? Scroll->GetScrollOffset() : 0.f, Top = Index * RowStep();
+	return Index >= 0 && ViewH > 1.f && Top + RowH > Offset && Top < Offset + ViewH;
+}
+
+bool ULcarsList::IsPressing() const { return Rows.ContainsByPredicate([](const FRowWidgets& W) { return W.Button && W.Button->IsPressed(); }); }
+
+float ULcarsList::ShownOffset() const
+{
+	if (!Scroll || !Stack || Stack->GetCachedGeometry().GetLocalSize().Y < 1.f) { return Scroll ? Scroll->GetScrollOffset() : 0.f; }
+	return FMath::Max(-(float)Scroll->GetCachedGeometry().AbsoluteToLocal(Stack->GetCachedGeometry().GetAbsolutePosition()).Y, 0.f);
+}
+
 void ULcarsList::Advance(float Dt)
 {
 	if (!Scroll || !Num || !Row) { return; }
@@ -254,16 +273,22 @@ void ULcarsList::Advance(float Dt)
 	float Offset = Scroll->GetScrollOffset();
 	if (bSized) { Offset *= (Want + SeamH) / RowStep(); RowH = Want; Scroll->SetScrollOffset(Offset); }   // (the same rows stay in sight)
 	const float Step = RowStep();
-	const int32 Fit = FMath::Min(FMath::CeilToInt(View / Step) + 2, N);
-	const int32 At = FMath::Clamp(FMath::FloorToInt(Offset / Step), 0, FMath::Max(N - Fit, 0));
+	// The wheel sends the scroll box on ahead of what is on the screen, which follows: there are rows for all there is
+	// between the two. Sent further than that (to the other end of the list, say), it is there at once.
+	const float Shown = bSized ? Offset : ShownOffset();
+	const bool bFar = FMath::Abs(Shown - Offset) > 1.5f * View;
+	Scroll->SetScrollAnimationInterpolationSpeed(bFar || bSized || Lcars::GetMotion() == ELcarsMotion::Off ? 0.f : 15.f);
+	const float From = bFar ? Offset : FMath::Min(Shown, Offset), Over = bFar ? 0.f : FMath::Abs(Shown - Offset);
+	const int32 Fit = FMath::Min(FMath::CeilToInt((View + Over) / Step) + 2, N);
+	const int32 At = FMath::Clamp(FMath::FloorToInt(From / Step), 0, FMath::Max(N - Fit, 0));
 	const bool bMade = Rows.Num() < Fit;
 	while (Rows.Num() < Fit) { Make(); }
-	if (bRenew || bMade || bSized || At != First || bStrip != bStripNow)
+	if (bRenew || bMade || bSized || At != First || Fit != Used || bStrip != bStripNow)
 	{
 		const bool bAll = bRenew || bMade || bStrip != bStripNow;
 		// (A strip is as narrow as its caps: a bar beside them would take a third of them. The wheel still turns it, and its end fades where there is more.)
 		if (bStrip != bStripNow) { Scroll->SetScrollBarVisibility(bStrip ? ESlateVisibility::Collapsed : ESlateVisibility::Visible); }
-		First = At; bStripNow = bStrip; bRenew = false;
+		First = At; Used = Fit; bStripNow = bStrip; bRenew = false;
 		Above->SetSize(FVector2D(1.f, At * Step)); Below->SetSize(FVector2D(1.f, FMath::Max(N - At - Fit, 0) * Step));
 		for (int32 i = 0; i < Rows.Num(); ++i)
 		{
@@ -277,7 +302,7 @@ void ULcarsList::Advance(float Dt)
 		EmptyText->SetVisibility(N == 0 && !bStrip ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 		if (N == 0 && !EmptyText->GetText().ToString().Equals(Empty)) { EmptyText->SetText(FText::FromString(Empty)); }
 	}
-	for (FRowWidgets& W : Rows) { if (W.Index != INDEX_NONE) { W.Button->Advance(Dt); } }
+	for (FRowWidgets& W : Rows) { if (W.Index != INDEX_NONE) { W.Button->SetHeld(W.Index == HeldRow); W.Button->Advance(Dt); } }
 	if (ShowTries > 0 && ViewH > 1.f && !bSized)
 	{
 		// (More than once: the scroll box knows how far it goes only after the rows have been laid out.)

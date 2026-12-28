@@ -370,7 +370,7 @@ void AStarshipHUD::ReadShip(const AStarshipPawn& Ship, FFlightReadout& Out)
 		}
 		// (A core shut down cold to get out of a fold in time: no warp until it is lit again.)
 		if (Mis && Mis->IsDriveCold()) { State = FString::Printf(TEXT("CORE COLD, %.1f h"), Mis->DriveColdHoursLeft()); StateColor = Orange; }
-		Drive.Add(FString::Printf(TEXT("Warp %.1f"), Warp->WarpFactor), State, 0, StateColor);
+		Drive.Add(TEXT("Warp"), FString::Printf(TEXT("%.1f  %s"), Warp->WarpFactor, *State), 0, StateColor);   // (the factor with the value: it changes every frame of a run)
 		FFlightLine& Cruise = Drive.Add(TEXT("Cruise"), FormatSpeed(Warp->GetWarpSpeedForFactor(Warp->WarpFactor)), 2);
 		if (Ship.GetWarpVisualMode() == EWarpVisualMode::Relativistic) { Cruise.With(TEXT("relativistic view")); }
 	}
@@ -442,7 +442,7 @@ void AStarshipHUD::ReadShip(const AStarshipPawn& Ship, FFlightReadout& Out)
 	{
 		if (FVector::Dist(It->GetActorLocation(), Ship.GetActorLocation()) > 6.0e15) { continue; }
 		const bool bHit = It->WillHit();
-		Duty.Add(TEXT("Impact"), FString::Printf(TEXT("%s, %.1f h"), *It->GetWorldName().ToUpper(), It->HoursToClosest()), 0, bHit ? Alarm : Green)
+		Duty.Add(TEXT("Impact"), FString::Printf(TEXT("%s, %.1f h, %s"), *It->GetWorldName().ToUpper(), It->HoursToClosest(), bHit ? TEXT("STRIKES") : TEXT("MISSES")), 0, bHit ? Alarm : Green)
 			.With(bHit ? FString::Printf(TEXT("%s is on course to strike"), *It->GetDisplayName()) : FString::Printf(TEXT("%s will miss by %s"), *It->GetDisplayName(), *FormatDistance(It->MissDistanceCm())));
 	}
 	if (Mis)
@@ -555,7 +555,7 @@ void AStarshipHUD::ReadPerson(const APersonPawn& Person, FFlightReadout& Out)
 		else { Keys.Add(TEXT("Move"), TEXT("W A S D, Shift runs, Q E turn"), 2, Dim).With(TEXT("Space jumps")); }
 		Keys.Add(TEXT("Markers"), NavFilterName(), 3, NavFilter == ENavFilter::All ? Dim : Sky).With(TEXT("I  the next kind"));
 	}
-	if (!bShowHelp) { Keys.Lines.Reset(); }
+	if (!bShowHelp) { Keys.Lines.RemoveAll([](const FFlightLine& L) { return L.Label != TEXT("Markers"); }); }   // (which of the marks are shown is no hint of a key)
 	for (FFlightBlock* B : { &Suit, &Hull, &Keys }) { if (B->Lines.Num()) { Out.Left.Add(MoveTemp(*B)); } }
 }
 
@@ -1061,15 +1061,18 @@ void AStarshipHUD::DrawNavMarkers(const AActor* Ship, float UIScale)
 		const bool bInFront = Screen.Z > 0.f;
 		const bool bOnScreen = bInFront && Screen.X >= 0.f && Screen.X <= Canvas->ClipX && Screen.Y >= 0.f && Screen.Y <= Canvas->ClipY;
 
-		if (bOnScreen)
+		// Under the display's own parts a mark could not be told from what is written there. An enemy is pointed at from the
+		// edge of them, as if it were out of the view.
+		const FVector2D At(Screen.X, Screen.Y);
+		bool bUnder = false; for (int32 k = 0; k < Reserved && bOnScreen; ++k) { bUnder = bUnder || Taken[k].IsInside(At); }
+		if (bUnder && !bIsNavTarget && O.Kind != ENavObjectKind::Hostile) { continue; }
+
+		if (bOnScreen && (!bUnder || bIsNavTarget))
 		{
-			// (Under the display's own parts a mark could not be told from what is written there.)
-			const FVector2D At(Screen.X, Screen.Y);
-			bool bUnder = false; for (int32 k = 0; k < Reserved; ++k) { bUnder = bUnder || Taken[k].IsInside(At); }
-			if (bUnder && !bIsNavTarget) { continue; }
 			// A diamond on what is far; a world near enough to be seen as one is its own mark, and the course's ring
-			// goes round it until it fills the view.
-			const double Body = Dist > O.RadiusCm ? FocalPx * O.RadiusCm / FMath::Sqrt(FMath::Max(Dist * Dist - O.RadiusCm * O.RadiusCm, 1.0)) : 1.0e6;
+			// goes round it until it fills the view. (A nebula or a belt has no edge to be seen by, however near.)
+			const bool bGlobe = O.Kind == ENavObjectKind::Star || O.Kind == ENavObjectKind::Planet || O.Kind == ENavObjectKind::Moon;
+			const double Body = !bGlobe ? 0.0 : Dist > O.RadiusCm ? FocalPx * O.RadiusCm / FMath::Sqrt(FMath::Max(Dist * Dist - O.RadiusCm * O.RadiusCm, 1.0)) : 1.0e6;
 			const bool bDisc = Body > 22.f * UIScale;
 			if (Body > Canvas->ClipY * 0.46f) { continue; }
 			const float S = bDisc ? (float)Body : FMath::Max((float)Body, (bIsNavTarget ? 14.f : 8.f) * UIScale);

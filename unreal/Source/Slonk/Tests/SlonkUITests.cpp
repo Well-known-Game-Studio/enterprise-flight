@@ -16,7 +16,9 @@
 #include "../MissionPanel.h"
 #include "../Missions.h"
 #include "../MsdPanel.h"
+#include "../SlonkUIRoot.h"
 #include "../StarChartPanel.h"
+#include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
 #include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
@@ -28,6 +30,7 @@
 #include "Input/HittestGrid.h"
 #include "Misc/App.h"
 #include "Rendering/DrawElements.h"
+#include "Input/Events.h"
 #include "Widgets/SVirtualWindow.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -127,6 +130,8 @@ namespace
 		/** Every button that is out is in the frame, or in something that scrolls to it; and is big enough to press. */
 		void Reachable(FAutomationTestBase& Test, const FString& What)
 		{
+			// (Laid out afresh from the panel down: what is scrolled out of sight is not painted, and has no place of its own.)
+			TMap<const SWidget*, FGeometry> Known;
 			const FSlateRect Frame = Rect(Panel->GetFrame());
 			Test.TestTrue(*FString::Printf(TEXT("%s: the frame %s is in the window"), *What, *Said(Frame)), Within(Frame, FSlateRect(FVector2D::ZeroVector, Size)) && Frame.GetSize().Y > 100.0);
 			for (const ULcarsButtonBinding* B : Panel->GetBindings())
@@ -134,18 +139,72 @@ namespace
 				const UButton* Button = B ? B->Button.Get() : nullptr;
 				const TSharedPtr<SWidget> S = Button ? Button->GetCachedWidget() : nullptr;
 				if (!S || !Out(Button)) { continue; }
-				const FSlateRect R = Rect(Button); const FVector2f Its(R.GetSize());
-				if (Its.X < 1.f && Its.Y < 1.f) { continue; }
+				FSlateRect R;
+				if (!Test.TestTrue(*FString::Printf(TEXT("%s: \"%s\" has a place"), *What, *B->Label), Panel->WhereIs(Button, R, Known))) { continue; }
+				const FVector2f Its(R.GetSize());
+				if (IsMore(*B) && Its.Y < 1.f) { continue; }   // (there only when there are more than fit)
 				Test.TestTrue(*FString::Printf(TEXT("%s: \"%s\" %s can be pressed"), *What, *B->Label, *Said(R)), Its.X >= 38.f && Its.Y >= 24.f);
 				const UScrollBox* In = ScrollOf(Button);
 				if (!In) { Test.TestTrue(*FString::Printf(TEXT("%s: \"%s\" %s is in the frame %s"), *What, *B->Label, *Said(R), *Said(Frame)), Within(R, Frame)); continue; }
 				// In something that scrolls: no wider than it, and no further along than it goes.
-				const FSlateRect View = Rect(In);
+				FSlateRect View; Panel->WhereIs(In, View, Known);
 				Test.TestTrue(*FString::Printf(TEXT("%s: \"%s\" %s is no wider than what scrolls it %s"), *What, *B->Label, *Said(R), *Said(View)), R.Left >= View.Left - 1.5f && R.Right <= View.Right + 1.5f);
 				Test.TestTrue(*FString::Printf(TEXT("%s: \"%s\": what scrolls it is in sight %s"), *What, *B->Label, *Said(View)), Within(View, Frame) && View.GetSize().Y >= 60.0);
 				const float Past = R.Bottom - View.Bottom, Before = View.Top - R.Top;
 				Test.TestTrue(*FString::Printf(TEXT("%s: \"%s\" is %.0f past the end of its box, which scrolls %.0f more"), *What, *B->Label, Past, In->GetScrollOffsetOfEnd() - In->GetScrollOffset()), Past <= In->GetScrollOffsetOfEnd() - In->GetScrollOffset() + 2.f && Before <= In->GetScrollOffset() + 2.f);
 			}
+		}
+		static bool IsMore(const ULcarsButtonBinding& B) { return B.Label == TEXT("More above") || B.Label == TEXT("More below"); }
+		/** Every button there is come to by the arrow keys, from wherever they begin, and in sight when they are on it. */
+		void ByTheKeys(FAutomationTestBase& Test, const FString& What)
+		{
+			const FKey Ways[] = { EKeys::Left, EKeys::Right, EKeys::Up, EKeys::Down };
+			TSet<UButton*> Come; TArray<UButton*> Next;
+			auto Held = [&]() -> UButton* { for (const ULcarsButtonBinding* B : Panel->GetBindings()) { if (ULcarsButton* L = B ? Cast<ULcarsButton>(B->Button.Get()) : nullptr) { if (L->IsHeld()) { return L; } } } return nullptr; };
+			auto Found = [&]() { if (UButton* H = Held()) { if (!Come.Contains(H)) { Come.Add(H); Next.Add(H); } } };
+			// From a place, one step each way; a list on the way is gone through, and left at each end and side of it.
+			auto Steps = [&](TFunctionRef<void()> From)
+			{
+				for (const FKey& Way : Ways)
+				{
+					From(); Panel->PressKey(Way); Found();
+					if (!Panel->IsHolding() || Held()) { continue; }
+					for (const FKey& Out : Ways) { From(); Panel->PressKey(Way); for (int32 i = 0; i < 80 && Panel->IsHolding() && !Held(); ++i) { Panel->PressKey(Out); } Found(); }
+				}
+			};
+			Steps([&]() { Panel->LetGo(); });
+			while (Next.Num() > 0)
+			{
+				UButton* From = Next.Pop();
+				Panel->Hold(From); Frames(0.4f);
+				if (const UScrollBox* In = ScrollOf(From)) { Test.TestTrue(*FString::Printf(TEXT("%s: the keys are on \"%s\" %s, and it is in sight %s"), *What, *Panel->HeldName(), *Said(Rect(From)), *Said(Rect(In))), Within(Rect(From), Rect(In), 2.f)); }
+				Steps([&]() { Panel->LetGo(); Panel->Hold(From); });
+			}
+			Panel->LetGo();
+			for (const ULcarsButtonBinding* B : Panel->GetBindings())
+			{
+				UButton* Button = B ? B->Button.Get() : nullptr;
+				if (Button && Out(Button) && Button->GetIsEnabled() && !IsMore(*B)) { Test.TestTrue(*FString::Printf(TEXT("%s: the keys come to \"%s\""), *What, *B->Label), Come.Contains(Button)); }
+			}
+		}
+		/** Whether these words stand anywhere on the panel, whole. */
+		bool Reads(const FString& Words) const
+		{
+			bool bFound = false;
+			Panel->WidgetTree->ForEachWidget([&](UWidget* W) { const UTextBlock* T = Cast<UTextBlock>(W); bFound = bFound || (T && Out(T) && T->GetText().ToString().Equals(Words, ESearchCase::IgnoreCase)); });
+			return bFound;
+		}
+		/** The rows of a list cover all of the place it has, each where it is seen to be. */
+		bool Covered(const ULcarsList* L) const
+		{
+			const FSlateRect View = Rect(L->GetScroll()); float Top = View.Bottom, Foot = View.Top; int32 Good = 0;
+			for (int32 i = L->FirstMade(); i < L->FirstMade() + L->Made() && i < L->Num(); ++i)
+			{
+				const UWidget* W = L->RowWidget(i); const FSlateRect R = W ? Rect(W) : FSlateRect();
+				if (R.Bottom <= View.Top || R.Top >= View.Bottom || R.GetSize().Y < 10.f) { continue; }
+				Top = FMath::Min(Top, R.Top); Foot = FMath::Max(Foot, R.Bottom); ++Good;
+			}
+			return Good > 0 && Top <= View.Top + L->RowStep() * 0.2f && Foot >= View.Bottom - L->RowStep() * 0.2f;
 		}
 		/** Whether a widget and all it is in are out. */
 		static bool Out(const UWidget* W)
@@ -183,11 +242,12 @@ bool FSlonkUIProseTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("two of them"), B.FilterByPredicate([](const FBlock& Each) { return Each.bPoint; }).Num(), 2);
 	TestTrue(TEXT("and the rest is not"), B.Num() >= 4 && !B[0].bPoint && !B.Last().bPoint);
 	// Marked words, names, and what would be read as a tag.
-	const FString M = Marked(TEXT("The *Reliant* < the Reliant & Reliance"), { TEXT("Reliant") });
-	TestFalse(TEXT("no bare bracket or ampersand is left"), Plain(M).Contains(TEXT("&lt;<")));
+	const FString M = Marked(TEXT("The *Reliant* < the Reliant & Reliants > all"), { TEXT("Reliant") });
+	FString Bare = M; for (const TCHAR* Ours : { TEXT("<n>"), TEXT("<b>"), TEXT("</>"), TEXT("&lt;"), TEXT("&gt;"), TEXT("&amp;") }) { Bare.ReplaceInline(Ours, TEXT("")); }
+	TestFalse(*FString::Printf(TEXT("no bare bracket or ampersand is left in \"%s\""), *M), Bare.Contains(TEXT("<")) || Bare.Contains(TEXT(">")) || Bare.Contains(TEXT("&")));
 	TestTrue(TEXT("made safe"), M.Contains(TEXT("&lt;")) && M.Contains(TEXT("&amp;")));
 	TestTrue(TEXT("a name is a name"), M.Contains(TEXT("<n>Reliant</>")));
-	TestFalse(TEXT("but not in another word"), M.Contains(TEXT("<n>Reliant</>e")) || M.Contains(TEXT("<n>Relian</>")));
+	TestTrue(TEXT("but not in another word"), M.Contains(TEXT(" Reliants")));
 	TestTrue(TEXT("and between stars"), M.Contains(TEXT("<b>Reliant</>")));
 	// A log.
 	const TArray<FEntry> E = Entries({ TEXT("8327.7  The lock: Try the stone - carried."), TEXT("        It gave a little."), TEXT("8327.9  It is over.") });
@@ -252,7 +312,162 @@ bool FSlonkUIPanelsTest::RunTest(const FString& Parameters)
 			for (int32 i = 0; i < 12 + Crowd; ++i) { Pop->Message += TEXT("It is a long thing to be asked, and there is more of it than there is room for. "); }
 			Pop->Populate(); S.Frames(1.f);
 			S.Reachable(*this, FString::Printf(TEXT("A dialog, %d more, %.0f wide"), Crowd, Size.X));
+			S.ByTheKeys(*this, FString::Printf(TEXT("A dialog, %d more, %.0f wide"), Crowd, Size.X));
 		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkUIKeysTest, "Slonk.UI.Keys", UITestFlags)
+bool FSlonkUIKeysTest::RunTest(const FString& Parameters)
+{
+	// No mouse at all: every button of every panel come to by the arrows, with few of them and with more than fit.
+	for (const int32 Crowd : { 0, 12 })
+	{
+		FUIStage S(13, Crowd);
+		for (int32 i = 0; i < 4; ++i) { S.Missions->DevSpawn((EMissionKind)i, EMissionSource::Starfleet); }
+		auto Go = [&](ULcarsPanel* P, const TCHAR* Name) { S.ByTheKeys(*this, FString::Printf(TEXT("%s, %d more"), Name, Crowd)); };
+		Go(S.Open<UMainMenuPanel>(), TEXT("Main menu"));
+		Go(S.Open<UControlsPanel>(), TEXT("Controls"));
+		Go(S.Open<USettingsPanel>(), TEXT("Settings"));
+		Go(S.Open<UScienceLogPanel>(), TEXT("Science log"));
+		Go(S.Open<UEngineeringPanel>(), TEXT("Engineering"));
+		Go(S.Open<UTacticalPanel>(), TEXT("Tactical"));
+		Go(S.Open<UMedicalPanel>(), TEXT("Sickbay"));
+		Go(S.Open<UTurboliftPanel>(), TEXT("Turbolift"));
+		Go(S.Open<UMsdPanel>(), TEXT("Systems display"));
+		Go(S.Open<UStarChartPanel>(), TEXT("Star chart"));
+		{ UCrewPanel* P = S.Open<UCrewPanel>(); Go(P, TEXT("Crew")); P->SetOpen(true); S.Frames(1.f); Go(P, TEXT("A crew file")); }
+		{ UMissionPanel* P = S.Open<UMissionPanel>(); Go(P, TEXT("Missions")); }
+	}
+
+	// Held down, a key goes along a list, and does nothing twice.
+	{
+		FUIStage S(3);
+		UCrewPanel* P = S.Open<UCrewPanel>(); P->ShowPage(UCrewPanel::Everyone); S.Frames(1.f);
+		ULcarsList* L = P->GetList();
+		auto At = [&]() { for (int32 i = 0; i < L->Num(); ++i) { if (L->Row(i).bOn) { return i; } } return (int32)INDEX_NONE; };
+		const int32 From = At();
+		P->PressKey(EKeys::Down); for (int32 i = 0; i < 30; ++i) { P->PressKey(EKeys::Down, false, true); S.Frames(0.05f); }
+		TestEqual(TEXT("down the list, the key held"), At(), From + 31);
+		S.Frames(0.5f); TestTrue(TEXT("and the list has gone with it"), L->InSight(From + 31) && S.Covered(L));
+		P->PressKey(EKeys::Enter); S.Frames(1.f); TestTrue(TEXT("Enter opens"), P->IsOpen());
+		P->PressKey(EKeys::BackSpace); S.Frames(1.f); TestFalse(TEXT("Backspace shuts"), P->IsOpen());
+		P->PressKey(EKeys::Enter, false, true); S.Frames(0.3f); TestFalse(TEXT("a key that is only still down opens nothing"), P->IsOpen());
+	}
+
+	// A dialog: the keys begin on the answer that does nothing, and the one pressed is the one they are on.
+	for (const bool bOther : { false, true })
+	{
+		FUIStage S(3); int32 Got = -1;
+		ULcarsPopup* Pop = S.Open<ULcarsPopup>(0.f);
+		Pop->Title = TEXT("Confirm"); Pop->Message = TEXT("Let the reserves go?"); Pop->Buttons = { TEXT("Let them go"), TEXT("Keep them") }; Pop->OnChoice = [&Got](int32 i) { Got = i; };
+		Pop->Populate(); S.Frames(1.f);
+		TestEqual(TEXT("a dialog begins on its last answer"), Pop->HeldName(), FString(TEXT("Keep them")));
+		if (bOther) { Pop->PressKey(EKeys::Left); S.Frames(0.2f); TestEqual(TEXT("the arrow goes to the other"), Pop->HeldName(), FString(TEXT("Let them go"))); }
+		Pop->PressKey(EKeys::Enter);
+		TestEqual(TEXT("and Enter gives it"), Got, bOther ? 0 : 1);
+	}
+
+	// What was chosen on a page is not carried out from another, nor when the page is come back to.
+	{
+		FUIStage S(21);
+		UMissionPanel* P = S.Open<UMissionPanel>();
+		const int32 Id = S.Missions->DevSpawn(EMissionKind::Anomaly, EMissionSource::Event); const FMission* M = S.Missions->Find(Id);
+		if (!TestNotNull(TEXT("a mission"), M)) { return true; }
+		S.At(M->TargetName); FString Reply; if (M->State == EMissionState::Offered) { S.Missions->Accept(Id, Reply); }
+		S.Frames(0.2f); P->Select(Id); P->SetOpen(true); S.Frames(1.f);
+		TestTrue(TEXT("it is open"), P->IsOpen() && P->GetSelected() == Id && M->State == EMissionState::Active);
+		const int32 Lines = M->Log.Num();
+		P->PressKey(EKeys::One); S.Frames(0.3f);
+		TestTrue(TEXT("a number chooses"), P->GetOption() >= 0);
+		P->PressKey(EKeys::BackSpace); S.Frames(1.f);
+		TestEqual(TEXT("the page shut, nothing is chosen"), P->GetOption(), -1);
+		P->PressKey(EKeys::Enter); S.Frames(1.f);
+		TestTrue(TEXT("Enter opens it"), P->IsOpen());
+		P->PressKey(EKeys::Enter); S.Frames(0.5f);
+		TestEqual(TEXT("and carries out nothing that was not chosen"), M->Log.Num(), Lines);
+		S.ByTheKeys(*this, TEXT("A mission, open"));
+		P->PressKey(EKeys::One); S.Frames(0.3f); const int32 Chosen = P->GetOption();
+		P->PressKey(EKeys::One, false, true); TestEqual(TEXT("a number still down does not let it go"), P->GetOption(), Chosen);
+		S.ByTheKeys(*this, TEXT("A mission, a choice made"));
+		TestEqual(TEXT("the arrows choose nothing by themselves"), P->GetOption(), Chosen);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkUITalkTest, "Slonk.UI.Talk", UITestFlags)
+bool FSlonkUITalkTest::RunTest(const FString& Parameters)
+{
+	// What comes back from an order: all of it to be read, a piece at a time when it is more than the line has room for.
+	FUIStage S(5);
+	UMainMenuPanel* P = S.Open<UMainMenuPanel>();
+	const FString Rest = P->HintNow();
+	TestTrue(TEXT("the keys are on the hint line"), Rest.Contains(TEXT("Esc")));
+	FString Long; for (int32 i = 0; i < 60; ++i) { Long += FString::Printf(TEXT("word%d "), i); }
+	P->Notice(Long, Lcars::Sky, 6.f); P->Notice(TEXT("The second thing said"), Lcars::Red, 6.f);
+	TSet<FString> Read; bool bSecond = false; float Took = 0.f;
+	for (; Took < 60.f; Took += 0.1f) { S.Frames(0.1f, 0.1f); const FString Now = P->HintNow(); TArray<FString> W; Now.ParseIntoArrayWS(W); for (const FString& Each : W) { Read.Add(Each); } bSecond |= Now.Contains(TEXT("The second thing said")); if (Now == Rest) { break; } }
+	int32 Missing = 0; for (int32 i = 0; i < 60; ++i) { Missing += Read.Contains(FString::Printf(TEXT("word%d"), i)) ? 0 : 1; }
+	TestEqual(TEXT("every word of a long answer has stood there"), Missing, 0);
+	TestTrue(TEXT("and what was said with it"), bSecond);
+	TestTrue(*FString::Printf(TEXT("and then the keys again (%.0f s)"), Took), Took > 3.f && Took < 40.f);
+	P->Notice(TEXT("An old thing"), Lcars::Sky, 9.f); S.Frames(0.5f); P->Notice(TEXT("A new thing"), Lcars::Sky, 9.f); S.Frames(0.2f);
+	TestEqual(TEXT("what is said later takes its place"), P->HintNow(), FString(TEXT("A new thing")));
+
+	// On the bridge: what is said in one breath is one message, in its order; an alarm is by itself; and said again it is
+	// said once.
+	USlonkUIRoot* Root = CreateWidget<USlonkUIRoot>(S.World, USlonkUIRoot::StaticClass());
+	if (!TestNotNull(TEXT("the bridge's own part"), Root)) { return true; }
+	Root->AddToRoot();
+	auto Say = [&](const TCHAR* Text, const FLinearColor& Color, const TCHAR* Who = TEXT("")) { Root->AddMessage(Text, Color, 5.f, Who); };
+	Say(TEXT("The list:"), Lcars::Sky); Say(TEXT("one"), Lcars::Ink); Say(TEXT("two"), Lcars::Ink); Say(TEXT("Hull stress"), Lcars::Red); Say(TEXT("Aye, Captain."), Lcars::Sky, TEXT("Helm")); Say(TEXT("Aye, Captain."), Lcars::Sky, TEXT("Tactical"));
+	TestEqual(TEXT("a list, an alarm and two answers are four"), Root->GetMessages().Num(), 4);
+	if (Root->GetMessages().Num() == 4) { TestEqual(TEXT("the list in its order"), Root->GetMessages()[0].Text, FString(TEXT("The list:\none\ntwo"))); }
+	FApp::SetCurrentTime(FApp::GetCurrentTime() + 1.0);
+	Say(TEXT("The list:"), Lcars::Sky); Say(TEXT("one"), Lcars::Ink); Say(TEXT("two"), Lcars::Ink);
+	TestEqual(TEXT("and asked for again it is there once"), Root->GetMessages().Num(), 4);
+	if (Root->GetMessages().Num() == 4) { TestEqual(TEXT("as the last said"), Root->GetMessages().Last().Text, FString(TEXT("The list:\none\ntwo"))); }
+	static_cast<UVisual*>(Root)->ReleaseSlateResources(true); Root->RemoveFromRoot();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkUIMotionTest, "Slonk.UI.Motion", UITestFlags)
+bool FSlonkUIMotionTest::RunTest(const FString& Parameters)
+{
+	// Whatever is set to move: there to be pressed from the first frame, all of it out at the end, and a list never blank.
+	for (const ELcarsMotion Motion : { ELcarsMotion::Full, ELcarsMotion::Quick, ELcarsMotion::Off })
+	{
+		FUIStage S(3); Lcars::SetMotion(Motion);
+		const FString On = FString::Printf(TEXT("motion %d"), (int32)Motion);
+		UMissionPanel* Board = S.Open<UMissionPanel>(0.05f);
+		S.Reachable(*this, On + TEXT(", missions, the first frame"));
+		S.Frames(2.f); S.Reachable(*this, On + TEXT(", missions"));
+		UCrewPanel* P = S.Open<UCrewPanel>(); P->ShowPage(UCrewPanel::Everyone); S.Frames(1.f);
+		ULcarsList* L = P->GetList(); UScrollBox* Box = L->GetScroll();
+		TestTrue(*(On + TEXT(": the list is covered")), S.Covered(L));
+		// The wheel, turned faster than it scrolls; and back up.
+		int32 Blank = 0; const TSharedRef<SWidget> Slate = Box->TakeWidget();
+		for (const float Turn : { -1.f, 1.f })
+		{
+			for (int32 i = 0; i < 40; ++i)
+			{
+				const FGeometry G = Slate->GetCachedGeometry(); const FVector2D Mid(G.GetLayoutBoundingRect().GetCenter());
+				Slate->OnMouseWheel(G, FPointerEvent(0, Mid, Mid, TSet<FKey>(), EKeys::MouseWheelAxis, Turn, FModifierKeysState()));
+				S.Frames(0.05f); Blank += S.Covered(L) ? 0 : 1;
+			}
+			for (int32 i = 0; i < 10; ++i) { S.Frames(0.05f); Blank += S.Covered(L) ? 0 : 1; }
+			if (Turn < 0.f) { TestTrue(*FString::Printf(TEXT("%s: the wheel scrolls it (%.0f)"), *On, Box->GetScrollOffset()), Box->GetScrollOffset() > 200.f); }
+		}
+		TestEqual(*(On + TEXT(": frames with a blank in the list")), Blank, 0);
+		// Scrolled somewhere, and then the crew changes: it stays there.
+		Box->SetScrollOffset(3000.f); S.Frames(1.f);
+		const int32 First = L->FirstMade();
+		S.Roster->WoundMember(S.Roster->GetRoster()[300].Id, false, false, TEXT("a test")); S.Frames(0.5f);
+		TestTrue(*FString::Printf(TEXT("%s: the list keeps its place when what is in it changes (%.0f)"), *On, Box->GetScrollOffset()), FMath::Abs(Box->GetScrollOffset() - 3000.f) < 2.f && FMath::Abs(L->FirstMade() - First) <= 1);
+		// A row's own place far off is gone to without going through all the rest.
+		P->PressKey(EKeys::Down); S.Frames(Motion == ELcarsMotion::Off ? 0.1f : 0.6f);
+		TestTrue(*(On + TEXT(": the keys bring back the chosen one")), S.Covered(L) && L->FirstMade() < First);
 	}
 	return true;
 }
@@ -294,9 +509,19 @@ bool FSlonkUIListTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the list is wide again"), L->GetCachedGeometry().GetLocalSize().X > 600.f);
 	L->GetScroll()->SetScrollOffset(0.f); S.Frames(0.3f); Seen(0, TEXT("the first, at the top"));
 	L->GetScroll()->SetScrollOffset(L->GetScroll()->GetScrollOffsetOfEnd()); S.Frames(0.3f); Seen(All - 1, TEXT("the last, at the end"));
-	// Nobody at all.
+	// In trouble: somebody's file stays open, and theirs, when they are out of it; and then the next is chosen.
+	for (int32 i : { 200, 220, 240 }) { S.Roster->WoundMember(S.Roster->GetRoster()[i].Id, false, false, TEXT("a test")); }
 	P->ShowPage(UCrewPanel::Trouble); S.Frames(0.5f);
-	TestEqual(TEXT("those in trouble are those in trouble"), L->Num(), S.Roster->InTrouble().Num());
+	TestTrue(TEXT("those in trouble are those in trouble"), L->Num() == S.Roster->InTrouble().Num() && L->Num() >= 3);
+	P->PressKey(EKeys::Down); S.Frames(0.2f);
+	const int32 Whose = P->GetSelected(); FString NextName = L->Num() > 2 ? L->Row(2).Title : FString();
+	P->SetOpen(true); S.Frames(1.f);
+	if (FCrewMember* Well = S.Roster->FindMutable(Whose)) { Well->Condition = ECrewCondition::Fit; Well->Stress = 0.1f; for (float& N : Well->Needs) { N = 0.9f; } }
+	S.Roster->WoundMember(S.Roster->GetRoster()[10].Id, false, false, TEXT("a test")); S.Frames(0.5f);
+	TestFalse(TEXT("they are out of trouble"), S.Roster->InTrouble().Contains(Whose));
+	TestTrue(TEXT("and their file is still the one open"), P->GetSelected() == Whose && P->IsOpen());
+	P->SetOpen(false); S.Frames(1.f);
+	TestTrue(TEXT("shut, it is somebody else who is chosen, in their place"), P->GetSelected() != Whose && S.Roster->InTrouble().Contains(P->GetSelected()));
 	return true;
 }
 
@@ -337,6 +562,18 @@ bool FSlonkUIMissionsTest::RunTest(const FString& Parameters)
 				{
 					for (const ULcarsButtonBinding* B : P->GetBindings()) { if (B && B->Label == Label && B->Button.IsValid()) { TestTrue(*FString::Printf(TEXT("%s, choice %d: \"%s\" is in the frame"), *Name, i, Label), !S.ScrollOf(B->Button.Get()) && S.Within(S.Rect(B->Button.Get()), Frame)); } }
 				}
+			}
+			// An order to the ship is given at a press, and says that the next takes it back.
+			for (int32 i = 0; i < St->Options.Num() && Kind == EMissionKind::LostBoat; ++i)
+			{
+				if (!M->Offers(St->Options[i]) || !UMissionSubsystem::IsStanding(*M, St->Options[i])) { continue; }
+				S.Frames(0.2f); TestFalse(*(Name + TEXT(": no order is given yet")), S.Reads(TEXT("Take it back")));
+				const FString Was = St->Options[i].Text;
+				if (!TestTrue(*(Name + TEXT(": the order is given")), P->ClickButton(Was))) { break; }
+				S.Frames(0.4f);
+				TestTrue(*FString::Printf(TEXT("%s: it is given (now \"%s\")"), *Name, *St->Options[i].Text), UMissionSubsystem::IsGiven(*M, St->Options[i]) && St->Options[i].Text != Was);
+				TestTrue(*(Name + TEXT(": it can be taken back")), S.Reads(TEXT("Take it back")));
+				break;
 			}
 			// The log of one that is over: read on its own page.
 			FString Reply; S.Missions->Abandon(Id, Reply); S.Frames(1.f);
@@ -426,10 +663,11 @@ namespace
 			{
 				FApp::SetCurrentTime(FApp::GetCurrentTime() + Dt);
 				const FGeometry Whole = FGeometry::MakeRoot(Size, FSlateLayoutTransform(1.f));
+				// (As in the game: the frame is measured, and the display's tick comes after, with the paint.)
+				Window->SlatePrepass(1.f);
 				Display->NativeTick(Whole, Dt);
 				if (Now) { Display->Show(*Now); }
 				Display->ShowMessages(Said); Display->Advance(Dt);
-				Window->SlatePrepass(1.f);
 				FSlateWindowElementList Out(Window);
 				Grid.SetHittestArea(FVector2f::ZeroVector, FVector2f(Size)); Grid.Clear();
 				Window->Paint(FPaintArgs(nullptr, Grid, FVector2f::ZeroVector, FApp::GetCurrentTime(), Dt), Whole, FSlateRect(FVector2D::ZeroVector, Size), Out, 0, FWidgetStyle(), true);
@@ -478,9 +716,12 @@ bool FSlonkUIFlightTest::RunTest(const FString& Parameters)
 				TestTrue(*FString::Printf(TEXT("%s, %s: what is said %s is in the window"), *On, *What, *FUIStage::Said(M)), FUIStage::Within(M, Window));
 				TestTrue(*FString::Printf(TEXT("%s, %s: the column and the view's part are apart"), *On, *What), Apart(L, R));
 				TestTrue(*FString::Printf(TEXT("%s, %s: the column %s and what is said %s are apart"), *On, *What, *FUIStage::Said(L), *FUIStage::Said(M)), Apart(L, M));
+				const FSlateRect C = RectOf(D->CourseWidget()), Map = RectOf(D->MapWidget());
+				TestTrue(*FString::Printf(TEXT("%s, %s: the course %s is in the window, between the two"), *On, *What, *FUIStage::Said(C)), FUIStage::Within(C, Window) && Apart(C, L) && Apart(C, R));
+				TestTrue(*FString::Printf(TEXT("%s, %s: the map's head %s is in the window, under the view's part"), *On, *What, *FUIStage::Said(Map)), FUIStage::Within(Map, Window) && Apart(Map, R) && Apart(Map, L));
 				TArray<FSlateRect> Covers; D->Covers(Covers);
 				auto Told = [&](const FSlateRect& Is) { for (const FSlateRect& C : Covers) { if (FUIStage::Within(Is, C, 2.f)) { return true; } } return false; };
-				TestTrue(*FString::Printf(TEXT("%s, %s: the markers are told of the column, and of the view's part"), *On, *What), Told(L) && Told(R));
+				TestTrue(*FString::Printf(TEXT("%s, %s: the markers are told of the column, of the view's part and of the course"), *On, *What), Told(L) && Told(R) && Told(C));
 			};
 			auto Whole = [&](const FString& What, const TCHAR* Label)
 			{
@@ -498,8 +739,25 @@ bool FSlonkUIFlightTest::RunTest(const FString& Parameters)
 			for (const TCHAR* L : { TEXT("Speed"), TEXT("Throttle"), TEXT("Shields"), TEXT("Mission") }) { Whole(TEXT("usual"), L); }
 			D->EachLabel([&](const UTextBlock& L, float Room) { TestTrue(*FString::Printf(TEXT("%s: the name %s (%.0f) has room before what it names (%.0f)"), *On, *L.GetText().ToString(), L.GetDesiredSize().X, Room), L.GetDesiredSize().X <= Room - 4.f); });
 
+			// Another line at each side: there, and all of it, in the frame it comes in; and the figures change without the
+			// display being made again.
+			{
+				FFlightReadout More = Usual; More.Left[2].Add(TEXT("Lock"), TEXT("BORG CUBE, 12 km"), 0); More.Right[0].Add(TEXT("Zoom"), TEXT("x4"));
+				const float WasL = RectOf(D->LeftPart()).GetSize().Y, WasR = RectOf(D->RightPart()).GetSize().Y;
+				Stage.Frames(&More, 0.04f);
+				const float NowL = RectOf(D->LeftPart()).GetSize().Y, NowR = RectOf(D->RightPart()).GetSize().Y;
+				TestTrue(*FString::Printf(TEXT("%s: a line more is there at once (%.0f from %.0f, %.0f from %.0f)"), *On, NowL, WasL, NowR, WasR), NowR > WasR && (NowL > WasL || D->LeftOut() > 0));
+				Stage.Frames(&More, 0.3f);
+				TestTrue(*FString::Printf(TEXT("%s: and it was all there was to come (%.0f, %.0f)"), *On, RectOf(D->LeftPart()).GetSize().Y, RectOf(D->RightPart()).GetSize().Y), FMath::IsNearlyEqual(NowL, (float)RectOf(D->LeftPart()).GetSize().Y, 0.5f) && FMath::IsNearlyEqual(NowR, (float)RectOf(D->RightPart()).GetSize().Y, 0.5f));
+				const int32 Times = D->TimesBuilt();
+				for (int32 i = 0; i < 10; ++i) { More.Left[0].Lines[0].Value = FString::Printf(TEXT("%d km/s"), 3021649 - 1000 * i); More.Right[1].Lines[0].Value = FString::Printf(TEXT("8328.%d"), i); Stage.Frames(&More, 0.04f); }
+				TestEqual(*FString::Printf(TEXT("%s: figures that change are the same lines"), *On), D->TimesBuilt(), Times);
+				More.Right[0].Lines.Pop(); Stage.Frames(&More, 0.04f);
+				TestEqual(*FString::Printf(TEXT("%s: a line fewer at one side makes only that side again"), *On), D->TimesBuilt(), Times + 1);
+			}
+
 			// A bad day: everything hurt, rocks coming, and names that go on.
-			FFlightReadout Bad = UsualReadout(); Bad.Alert = 2;
+			FFlightReadout Bad = UsualReadout(); Bad.Alert = 2; Bad.Course = TEXT("ALPHA CENTAURI B 12   1.682 AU   in 12.4 min (24 s real)   AUTOPILOT, WARP   catalogued");
 			Bad.Left[1].Add(TEXT("Damage"), TEXT("Shields 40%, Phasers 12%, Torpedoes 55%*, Warp drive 30%*, Impulse engines 71%, Sensors 60%, Life support 88%"), 0).With(TEXT("* under repair"));
 			Bad.Left[1].Add(TEXT("Crew"), TEXT("401 fit, 63 wounded, 21 critical, 17 dead"), 1);
 			for (int32 i = 0; i < 14; ++i) { Bad.Left[3].Add(TEXT("Impact"), FString::Printf(TEXT("ALPHA CENTAURI B %d, %d.5 h"), i, i), i < 6 ? 0 : 1).With(TEXT("A rock with a longish name to it will miss by 12.4 km")); }
@@ -530,6 +788,12 @@ bool FSlonkUIFlightTest::RunTest(const FString& Parameters)
 			Stage.Frames(&Usual, 21.f, 0.5f);
 			InPlace(TEXT("after"));
 			TestEqual(*FString::Printf(TEXT("%s: nothing said stands for ever"), *On), D->MessagesShown(), 0);
+			// With the figures put away, what is said is said; and it is not while a panel is open, which says it itself.
+			Stage.Display->SetShown(false, true); Stage.Say(TEXT("Helm"), TEXT("Hull stress, Captain. Climb."), 5.f); Stage.Frames(nullptr, 0.5f);
+			LastIn(TEXT("the figures put away"), true);
+			TestFalse(*FString::Printf(TEXT("%s: and they are"), *On), FUIStage::Out(D->LeftPart()));
+			Stage.Display->SetShown(false, false); TestFalse(*FString::Printf(TEXT("%s: over a panel nothing is said twice"), *On), FUIStage::Out(D->MessagePart()));
+			Stage.Display->SetShown(true, true); Stage.Frames(&Usual, 0.2f);
 			if (Size.Y > 1000.0) { TestEqual(*FString::Printf(TEXT("%s: and nothing is left out again"), *On), D->LeftOut(), 0); }
 		}
 	}

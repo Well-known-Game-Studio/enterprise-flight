@@ -41,6 +41,7 @@ public:
 
 protected:
 	virtual void BuildContent() override;
+	virtual void NativeOnDeactivated() override;
 	void BuildKeys();
 	void BuildCommands();
 	UPROPERTY() TObjectPtr<UVerticalBox> PageBox;
@@ -142,7 +143,7 @@ protected:
 	virtual FVector2D PanelSize() const override { return FVector2D(1240.0, 900.0); }
 	/** (Tab does not go from stop to stop: each is a journey.) */
 	virtual bool OnKey(const FKey& Key, bool bShift) override { return false; }
-	virtual FString HintText() const override { return TEXT("F at any lift door: this panel      Esc: stay here"); }
+	virtual FString HintText() const override { return TEXT("Up, Down: a stop      Enter: go there      F at any lift door: this panel      Esc: stay here"); }
 
 private:
 	UPROPERTY() TObjectPtr<ULcarsList> Decks;
@@ -194,6 +195,9 @@ private:
 	TArray<ULcarsButton*> ReinforceButtons;
 	float ContactsTimer = 0.f;
 	void GatherContacts();
+	/** The torpedo tubes there are, each with how near it is to ready. */
+	void ShowTubes();
+	UPROPERTY() TObjectPtr<UVerticalBox> Tubes;
 	FLcarsRow ContactRow(int32 Index) const;
 	void Press(int32 Index);
 };

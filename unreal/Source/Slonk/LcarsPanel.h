@@ -54,13 +54,15 @@ class SLONK_API ULcarsPanel : public UCommonActivatableWidget
 	GENERATED_BODY()
 
 public:
-	/** Something said while this is open: it stands where the hints are for a while. */
+	/** Something said while this is open: it stands where the hints are for a while. What is longer than the line is
+	 *  shown a piece at a time, and what is said together one after the other; what is said later takes their place. */
 	void Notice(const FString& Text, const FLinearColor& Color, float Seconds);
 	ULcarsPanel();
 	virtual bool Initialize() override;
 	virtual TOptional<FUIInputConfig> GetDesiredInputConfig() const override;
 	virtual UWidget* NativeGetDesiredFocusTarget() const override;
 	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual FReply NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual void NativeOnActivated() override;
 
 	UFUNCTION(BlueprintCallable, Category = "LCARS") void Close() { DeactivateWidget(); }
@@ -83,6 +85,23 @@ public:
 	 *  case-insensitively, a whole match before a beginning; for the console and scripts. */
 	bool ClickButton(const FString& Label);
 	UVerticalBox* GetContent() const { return Content; }
+
+	// ---- the keys ----
+	/** A key, or a button of the gamepad: what it does here, and whether it did anything. Held down, it goes on only
+	 *  through lists and pages: it does not go on choosing, carrying out or closing. */
+	bool PressKey(const FKey& Key, bool bShift = false, bool bRepeat = false);
+	/** The arrow keys can be on any button there is, and on any row: Enter presses it. */
+	void Hold(UButton* Button);
+	void HoldRow(ULcarsList* In, int32 Row);
+	void LetGo();
+	bool IsHolding() const { return Held.List || Held.Button.IsValid(); }
+	/** What is held, by the name it answers to. */
+	FString HeldName() const;
+	/** Go to the nearest that way, or to the first there is when nothing is held. False when there is nothing that way. */
+	bool HoldNext(const FVector2f& Way);
+	/** Where widgets are, laid out afresh from the panel down. (What has been scrolled out of sight is not painted, and
+	 *  a widget's own geometry is where it was when it last was.) Known keeps what has been found on the way. */
+	bool WhereIs(const UWidget* Widget, FSlateRect& Out, TMap<const SWidget*, FGeometry>& Known) const;
 	/** Moves everything that moves on by a frame. (NativeTick calls it; a test has no ticks.) */
 	virtual void Tend(float Dt);
 	/** Read what it shows afresh. Called every frame while active, for panels that show live data. */
@@ -108,6 +127,8 @@ public:
 	UScrollBox* GetSideScroll() const { return SideScroll; }
 	USizeBox* GetFrame() const { return Frame; }
 	const TArray<TObjectPtr<ULcarsButtonBinding>>& GetBindings() const { return Bindings; }
+	/** What stands on the hint line now. */
+	FString HintNow() const;
 	/** How many buttons are out of sight above (0) and below (1). */
 	int32 MoreButtons(int32 End) const { return More[End].Count; }
 
@@ -119,13 +140,21 @@ protected:
 	virtual FLinearColor FrameColor() const { return Lcars::Tan; }
 	/** What stands in the block at the top right, and the line in the bottom bar. */
 	virtual FString StatusText() const;
-	virtual FString HintText() const { return TEXT("Esc closes"); }
+	virtual FString HintText() const { return TEXT("Arrows: go to a button      Enter: press it      Esc: close"); }
 	virtual bool HasClose() const { return true; }
 	virtual FString CloseLabel() const { return TEXT("Close"); }
 	/** Keys that close the panel (Escape and the gamepad's B / Start by default). */
 	virtual bool IsCloseKey(const FKey& Key) const;
 	/** A key the panel has a use for (before the close keys are looked at). The base goes from tab to tab. */
 	virtual bool OnKey(const FKey& Key, bool bShift);
+	/** Where to look for the first button to hold when none is, going that way. */
+	virtual TArray<UPanelWidget*> HoldFirstIn(const FVector2f& Way) const;
+	/** Whether the arrow keys go through this list's rows as they do through buttons (the panel may do it itself). */
+	virtual bool HoldsRowsOf(const ULcarsList* In) const { return true; }
+	/** Whether to hold nothing any more when there is nothing further that way (the keys then have other work). */
+	virtual bool LetsGoPast(const FVector2f& Way) const { return false; }
+	/** Whether a button or a row is being pressed just now: nothing is to be filled again under the pointer. */
+	bool IsPressing() const;
 
 	/** A labelled row of text under Content: "LABEL   value". OutValue receives the value block. */
 	UHorizontalBox* AddRow(UVerticalBox* Into, const FString& Label, const FString& Value, const FLinearColor& ValueColor = Lcars::Ink, float Size = 15.f, UTextBlock** OutValue = nullptr);
@@ -165,6 +194,8 @@ protected:
 	UWidget* MakeTile(const FString& Label, const FLinearColor& Color, TFunction<FString()> Line, TFunction<void()> OnClick, float Height = 104.f);
 	struct FLiveBar { UProgressBar* Bar = nullptr; UBorder* Cap = nullptr; TFunction<float(FLinearColor&)> Fn; float Now = 0.f; FLinearColor Color = FLinearColor::Transparent; };
 	TArray<FLiveBar> LiveBars;
+	/** The columns that scroll (AddColumn), for the keys that read on. */
+	TArray<TWeakObjectPtr<UScrollBox>> Reads;
 
 	UPROPERTY() TObjectPtr<UOverlay> Root;
 	UPROPERTY() TObjectPtr<USizeBox> Frame;
@@ -203,7 +234,13 @@ private:
 	TArray<ULcarsReveal*> Bars;
 	UPROPERTY() TObjectPtr<UTextBlock> StatusLabel;
 	UPROPERTY() TObjectPtr<UTextBlock> HintLabel;
-	FString NoticeText; FLinearColor NoticeColor; double NoticeUntil = -1.0;
+	struct FNotice { FString Text; FLinearColor Color; float Seconds = 0.f; double Until = -1.0; };
+	TArray<FNotice> Notices;
+	double NoticeAt = -1.0;
+	float HintRoom = 0.f;
+	void PressHeld();
+	/** What the keys are on. A button is known again by its name when what it stood in has been filled afresh. */
+	struct FHeld { TWeakObjectPtr<ULcarsButton> Button; FString Name; TObjectPtr<ULcarsList> List; int32 Row = INDEX_NONE; } Held;
 	float SidebarHeight = 0.f;
 	bool bCrowded = false, bArrive = true;
 	int32 TabOn = -1, Arrived = 0;

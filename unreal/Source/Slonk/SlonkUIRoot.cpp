@@ -106,9 +106,21 @@ void USlonkUIRoot::AddMessage(const FString& Text, const FLinearColor& Color, fl
 	Messages.RemoveAll([Now](const FFlightMessage& M) { return Now >= M.At + M.Seconds; });
 	// The same thing said again while it still stands is the one line, for longer.
 	Messages.RemoveAll([&](const FFlightMessage& M) { return M.Text == Text && M.Speaker == Speaker; });
-	FFlightMessage& M = Messages.AddDefaulted_GetRef();
-	M.Speaker = Speaker; M.Text = Text; M.Color = Color; M.At = Now;
-	M.Seconds = FMath::Max(Seconds, FMath::Min(1.5f + Text.Len() / 22.f, 14.f));   // (some twenty letters a second is a brisk reader)
+	// What is said in one breath by nobody in particular is one message, a line to each: the lists the console is asked for,
+	// which may be longer than the display has room for and are in the log besides. (An alarm stands by itself.)
+	const auto Joins = [&](const FFlightMessage& M) { return M.At == Now && M.Speaker.IsEmpty() && Speaker.IsEmpty() && M.Color != Lcars::Red && Color != Lcars::Red; };
+	if (Messages.Num() > 0 && Joins(Messages.Last()))
+	{
+		FFlightMessage Whole = Messages.Pop();
+		if (!Whole.Text.Contains(TEXT("\n"))) { UE_LOG(LogTemp, Display, TEXT("%s"), *Whole.Text); }
+		UE_LOG(LogTemp, Display, TEXT("%s"), *Text);
+		Whole.Text += TEXT("\n") + Text; Whole.Seconds = FMath::Max(Whole.Seconds, Seconds);
+		Messages.RemoveAll([&](const FFlightMessage& M) { return M.Text == Whole.Text && M.Speaker.IsEmpty(); });
+		Messages.Add(MoveTemp(Whole));
+	}
+	else { FFlightMessage& New = Messages.AddDefaulted_GetRef(); New.Speaker = Speaker; New.Text = Text; New.Color = Color; New.At = Now; New.Seconds = Seconds; }
+	FFlightMessage& M = Messages.Last();
+	M.Seconds = FMath::Max(M.Seconds, FMath::Min(1.5f + M.Text.Len() / 22.f, 14.f));   // (some twenty letters a second is a brisk reader)
 	while (Messages.Num() > 24) { Messages.RemoveAt(0); }
 	if (ULcarsPanel* P = Cast<ULcarsPanel>(TopMenu())) { P->Notice(Speaker.IsEmpty() ? Text : Speaker + TEXT(": ") + Text, Color, M.Seconds); }
 }

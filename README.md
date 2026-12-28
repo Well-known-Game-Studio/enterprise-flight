@@ -335,8 +335,8 @@ Mouse or the left stick steers; H opens the controls panel with the full key lis
 | H | controls panel |
 | T, Y | lock / clear a weapons target; left mouse phasers, Space or G torpedo, B tractor beam |
 | V, R, right mouse | cycle camera (chase, bridge, cinematic, front, port, starboard, top, bottom), reset, free look |
-| N, Tab, U | nav markers, HUD, classic / relativistic warp view |
-| Page Up / Down, arrows | vertical and RCS thrusters |
+| N, Tab, U | nav markers, the figures of the flight display, classic / relativistic warp view |
+| Page Up / Down, arrows | vertical and RCS thrusters; in a panel, read on, and go from button to button (Enter presses, Tab changes the view; [docs/ui-design.md](docs/ui-design.md)) |
 
 The nav target is the pulsing ring with four ticks (white to blue), the weapons lock the orange corner box.
 

@@ -782,17 +782,13 @@ void UStarChartPanel::Refresh()
 	else { Say_(SelectedLine, TEXT("NOTHING CHOSEN")); Say_(Footer, Chart->ScopeHint()); }
 }
 
-FReply UStarChartPanel::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+bool UStarChartPanel::OnKey(const FKey& Key, bool bShift)
 {
-	if (InKeyEvent.GetKey() == EKeys::Enter && Chart && Chart->GetSelected())
-	{
-		SetCourse(Chart->GetSelected());
-		return FReply::Handled();
-	}
-	if (InKeyEvent.GetKey() == EKeys::M) { Close(); return FReply::Handled(); }
-	if (InKeyEvent.GetKey() == EKeys::I) { if (AStarshipHUD* H = GetHUD()) { H->CycleNavFilter(); } return FReply::Handled(); }
-	if (Chart && InKeyEvent.GetKey() == EKeys::One) { Chart->SetScope(EChartScope::Sector); return FReply::Handled(); }
-	if (Chart && InKeyEvent.GetKey() == EKeys::Two) { Chart->SetScope(EChartScope::System); return FReply::Handled(); }
-	if (Chart && InKeyEvent.GetKey() == EKeys::Three) { Chart->SetScope(EChartScope::Local); return FReply::Handled(); }
-	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
+	if ((Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom) && Chart && Chart->GetSelected()) { SetCourse(Chart->GetSelected()); return true; }
+	if (Key == EKeys::M) { Close(); return true; }
+	if (Key == EKeys::I) { if (AStarshipHUD* H = GetHUD()) { H->CycleNavFilter(); } return true; }
+	if (Chart && Key == EKeys::One) { Chart->SetScope(EChartScope::Sector); return true; }
+	if (Chart && Key == EKeys::Two) { Chart->SetScope(EChartScope::System); return true; }
+	if (Chart && Key == EKeys::Three) { Chart->SetScope(EChartScope::Local); return true; }
+	return Super::OnKey(Key, bShift);
 }

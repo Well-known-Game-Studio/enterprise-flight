@@ -32,7 +32,7 @@ protected:
 	virtual int32 RowCount() const override { return Rows.Num(); }
 	virtual FLcarsRow RowAt(int32 Index) const override;
 	virtual int32 ChosenRow() const override { return Rows.IndexOfByKey(SelectedId); }
-	virtual void Choose(int32 Index) override { if (Rows.IsValidIndex(Index)) { SelectedId = Rows[Index]; } }
+	virtual void Choose(int32 Index) override { if (Rows.IsValidIndex(Index)) { SelectedId = Rows[Index]; ChoseAt = Index; } }
 	virtual FString ListTitle() const override;
 	virtual FString EmptyText() const override { return Show == Trouble ? TEXT("Nobody is in trouble.") : TEXT("Nobody."); }
 	virtual FString ListKey() const override;
@@ -54,6 +54,8 @@ private:
 	TArray<int32> Rows;
 	int32 Show = Staff, Sort = 0, SelectedId = -1;
 	int32 CountRevision = -1;
+	/** Where in the list the chosen one is, or was. */
+	int32 ChoseAt = 0;
 	UPROPERTY() TObjectPtr<UButton> SortButton;
 	/** What came of the last thing done for them. */
 	FString Came; int32 CameTo = -1; bool bCameWell = true;

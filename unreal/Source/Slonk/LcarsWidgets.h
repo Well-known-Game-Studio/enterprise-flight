@@ -43,6 +43,9 @@ public:
 	void SetRadii(const FVector4& InRadii);
 	/** A block of its face that is one colour at rest and another under the pointer (set again, it changes). */
 	void SetSkin(UBorder* Border, const FLinearColor& Rest, const FLinearColor& Over);
+	/** The arrow keys are on it (or no longer): it is lit, and goes on glowing slowly, wherever the pointer is. */
+	void SetHeld(bool bYes) { bHeld = bYes; }
+	bool IsHeld() const { return bHeld; }
 	/** Moves it on by a frame. */
 	void Advance(float Dt);
 	/** The label, when the face is not just that. */
@@ -54,7 +57,7 @@ private:
 	FLinearColor Base = FLinearColor::White, Now = FLinearColor::Transparent, Set = FLinearColor::Transparent;
 	FVector4 Radii = FVector4(0.f, 0.f, 0.f, 0.f);
 	float Warm = 0.f, Give = 0.f, SetGive = 0.f;
-	bool bDressed = false;
+	bool bDressed = false, bHeld = false;
 };
 
 /**
@@ -122,6 +125,12 @@ public:
 	void Advance(float Dt);
 	/** Scroll so that a row is in sight. */
 	void Show(int32 Index);
+	/** Whether any of a row is in sight. */
+	bool InSight(int32 Index) const;
+	/** Whether a row is being pressed just now. */
+	bool IsPressing() const;
+	/** The row the arrow keys are on (see ULcarsPanel::HoldNext), or none. */
+	int32 HeldRow = INDEX_NONE;
 	/** Press the row that answers to this name (all of it, or its beginning), in sight or not. */
 	bool Click(const FString& Name, bool bWhole);
 	UScrollBox* GetScroll() const { return Scroll; }
@@ -129,6 +138,8 @@ public:
 	int32 FirstMade() const { return First; }
 	/** Rows made, for the tests: never many more than are in sight. */
 	int32 Made() const { return Rows.Num(); }
+	/** How far down it is on the screen, which is behind its scroll box's own offset while that is on its way there. */
+	float ShownOffset() const;
 	float RowStep() const { return RowH + SeamH; }
 	/** The widget a row is drawn by now, or null when it is out of sight. */
 	const UWidget* RowWidget(int32 Index) const;
@@ -161,7 +172,7 @@ private:
 	UPROPERTY() TObjectPtr<USpacer> Below;
 	UPROPERTY() TObjectPtr<UTextBlock> EmptyText;
 	float RowH = FullH;
-	int32 First = 0;
+	int32 First = 0, Used = 0;
 	bool bRenew = true, bStripNow = false;
 	int32 ShowIndex = INDEX_NONE, ShowTries = 0;
 };

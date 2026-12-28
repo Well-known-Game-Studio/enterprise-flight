@@ -401,14 +401,14 @@ FString UMissionSubsystem::RememberedText(const FMission& M)
 		{ EMissionKind::Leviathan, TEXT("Driven"), TEXT("It was driven off by her guns. The next may know of it.") },
 		{ EMissionKind::Leviathan, TEXT("Slipped"), TEXT("It was left astern, and still wants what it wanted.") },
 		{ EMissionKind::GlassWorld, TEXT("Opened"), TEXT("What was learned at the opening will serve at the next.") },
-		{ EMissionKind::LostBoat, TEXT("Whole"), TEXT("Somebody aboard has met such an hour before.") },
-		{ EMissionKind::LostBoat, TEXT("Circle"), TEXT("Somebody aboard has met such an hour before.") },
 		{ EMissionKind::Assize, TEXT("Honoured"), TEXT("Whatever the road had against her is struck out.") },
 		{ EMissionKind::Assize, TEXT("Condemned"), TEXT("It sits once fewer for her, till it has honoured her.") },
 		{ EMissionKind::Assize, TEXT("Contempt"), TEXT("It sits once fewer for her, till it has honoured her.") },
 		{ EMissionKind::Assize, TEXT("Seated"), TEXT("One of ours sits on it.") },
 		{ EMissionKind::Assize, TEXT("Closed"), TEXT("It found against itself. There will be no more of them.") } };
 	if (M.IsOpen()) { return FString(); }
+	// (Only when the old one was given a berth, however it ended.)
+	if (M.Kind == EMissionKind::LostBoat && M.Marks.Contains(FName(TEXT("Berthed")))) { return TEXT("Somebody aboard has met such an hour before."); }
 	for (const FKept& K : Kept) { if (K.Kind == M.Kind && M.Exit == FName(K.Exit)) { return K.Text; } }
 	return FString();
 }

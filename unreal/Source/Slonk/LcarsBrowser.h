@@ -33,6 +33,9 @@ protected:
 	virtual void BuildContent() override;
 	virtual bool OnKey(const FKey& Key, bool bShift) override;
 	virtual FString HintText() const override;
+	virtual TArray<UPanelWidget*> HoldFirstIn(const FVector2f& Way) const override;
+	virtual bool HoldsRowsOf(const ULcarsList* In) const override { return In != List; }   // (Up and Down are the list's as it is)
+	virtual bool LetsGoPast(const FVector2f& Way) const override { return Way.X != 0.f; }
 
 	// ---- what the panel lists ----
 	/** Gather the rows afresh (the list's key has changed). */
@@ -59,6 +62,8 @@ protected:
 	/** Fill AsideTop, Aside (which scrolls) and AsideFoot, when open. */
 	virtual void FillAside() {}
 	virtual float AsideWidth() const { return 0.f; }
+	/** Another list altogether (another tab, another order): it is shown from where the chosen one is, or its top. */
+	void Turned() { LastRow = -2; }
 	/** Read it all again at the next refresh, as if it were new. */
 	void Reread(bool bNew = true) { LastPage = TEXT("?"); LastAside = TEXT("?"); if (bNew) { LastSubject = TEXT("?"); } }
 

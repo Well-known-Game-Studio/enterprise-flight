@@ -4686,12 +4686,12 @@ void AStarshipPawn::ProcessDebugCommand()
 		else
 		{
 			const TArray<FScanRecord>& Recs = Log->GetRecords();
-			for (int32 i = Recs.Num() - 1; i >= FMath::Max(0, Recs.Num() - 12); --i)
+			ScreenMessage(FString::Printf(TEXT("Science log: %d records, %d points, %s"), Recs.Num(), Log->TotalPoints(), *Log->RatingTitle()), FColor::Cyan, 15.f);
+			for (int32 i = FMath::Max(0, Recs.Num() - 12); i < Recs.Num(); ++i)
 			{
 				const FScanRecord& R = Recs[i];
 				ScreenMessage(FString::Printf(TEXT("   %-8s %s  +%d%s"), UScienceLogSubsystem::KindName(R.Kind), *R.Label, R.Total(), R.Discovery.IsEmpty() ? TEXT("") : *(TEXT("   ") + R.Discovery)), FColor::White, 15.f);
 			}
-			ScreenMessage(FString::Printf(TEXT("Science log: %d records, %d points, %s"), Recs.Num(), Log->TotalPoints(), *Log->RatingTitle()), FColor::Cyan, 15.f);
 		}
 	}
 	else if (Op == TEXT("ui"))
@@ -4741,6 +4741,18 @@ void AStarshipPawn::ProcessDebugCommand()
 			UMsdPanel* Msd = Cast<UMsdPanel>(UI->TopMenu());
 			const bool bHit = Msd && Msd->GetDisplay() && Msd->GetDisplay()->SelectByName(Name);
 			if (!bHit) { ScreenMessage(FString::Printf(TEXT("ui select: no compartment \"%s\" (is the systems display open?)"), *Name), FColor::Orange); }
+		}
+		else if (What == TEXT("key"))
+		{
+			// ui key <key>...: press keys on the top popup, else the top panel, by the engine's names for them (Down, Enter, One).
+			ULcarsPanel* Panel = Cast<ULcarsPanel>(UI->TopPopup());
+			if (!Panel) { Panel = Cast<ULcarsPanel>(UI->TopMenu()); }
+			for (int32 i = 2; i < Args.Num() && Panel; ++i)
+			{
+				const FKey Key(*Args[i]);
+				const bool bDone = Key.IsValid() && Panel->PressKey(Key);
+				UE_LOG(LogTemp, Log, TEXT("ui key %s: %s, on \"%s\""), *Args[i], bDone ? TEXT("pressed") : TEXT("nothing"), *Panel->HeldName());
+			}
 		}
 		else if (What == TEXT("click"))
 		{
@@ -6187,7 +6199,7 @@ TConstArrayView<const TCHAR*> AStarshipPawn::ConsoleHelp()
 		TEXT("ship target [nearest|clear] | phasers [off] | torpedo | tractor | spawnplanet <archetype> [radius km] [hazy] [strange <0..1>] [seed <n>] [locked] [day <hours>] [storms <kind>] [star <m|k|g|f|a>] [geology <kind>] [landmarks <kind|all>] [kind <rocky|icy|lava>] | people [none|stone|iron|industrial|modern|starfaring] [organic] [cliff]"),
 		TEXT("ship shuttle  (launch the shuttlecraft; aboard it, dock when the bay is within 500 m) | ship takeoff"),
 		TEXT("ship scan [stop]  (sensors on the locked / nav target; landed: survey the ground) | ship science [reset]"),
-		TEXT("ship ui menu | chart | science | engineering | tactical | medical | crew | msd | controls | settings | close | click <button>   (the LCARS panels)"),
+		TEXT("ship ui menu | chart | science | engineering | tactical | medical | crew | msd | controls | settings | close | click <button> | key <key>   (the LCARS panels)"),
 		TEXT("ship crew list [dept] | show <name> | trouble | promote|demote|commend|reprimand <name> [why] | watch <name> alpha|beta|gamma | post <name> <dept> | leave <name> [days] | talk <name> listen|encourage|order|promise | recruits | signon <n> | discharge <name> | memorial | check <skill> <difficulty> [group:<people>] [names] | experience <tag> [intensity] [group] [place:<name>] [choice] [names] | trust | time <hours> | stardate | reset [seed]"),
 		TEXT("ship order alert red|yellow|green | power <system>|balance | repair <system>|auto | shields fore|aft|port|starboard|even | triage critical|walking | resupply | report"),
 		TEXT("ship flora [status|plans|strange <0..1>|star <m|k|g|f|a>] | flora goto <cover|bush|tree|cold|giant|slot <n>> <alt m> [night]"),

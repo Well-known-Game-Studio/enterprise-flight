@@ -528,7 +528,7 @@ void UMsdPanel::BuildContent()
 		if (!C || !S || !S->Systems) { return FString(TEXT("Press one on the drawing.")); }
 		const int32 People = FMath::RoundToInt(C->CrewShare * S->Systems->GetCrew().Fit);
 		FString T = C->Deck == TEXT("-") ? FString() : FString::Printf(TEXT("Deck %s. "), *C->Deck);
-		if (People > 0) { T += FString::Printf(TEXT("About %d at work in it. "), People); }
+		if (People > 0) { T += FString::Printf(TEXT("About %d aboard in it. "), People); }
 		if (C->Station != EStation::Count) { if (const FOfficer* O = S->Systems->OfficerAt(C->Station)) { T += O->Speaker() + TEXT("."); } }
 		return T;
 	}, 15.f, Lcars::Ink, false, 12.f);

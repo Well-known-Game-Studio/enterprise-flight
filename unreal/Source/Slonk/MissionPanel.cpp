@@ -7,6 +7,8 @@
 #include "StarshipHUD.h"
 #include "CrewRoster.h"
 #include "Leviathan.h"
+#include "SpaceVessel.h"
+#include "StarshipPawn.h"
 #include "Assize.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -23,6 +25,7 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/GameInstance.h"
+#include "EngineUtils.h"
 
 namespace
 {
@@ -96,6 +99,7 @@ void UMissionPanel::BuildContent()
 void UMissionPanel::NativeOnActivated()
 {
 	Super::NativeOnActivated();
+	Option = -1;   // (nothing is chosen from the last time it was open)
 	// On the mission to steer by, when nothing is chosen.
 	if (const UMissionSubsystem* M = Missions()) { if (!M->Find(SelectedId)) { if (const FMission* O = M->Objective()) { SelectedId = O->Id; } else if (M->Open().Num() > 0) { SelectedId = M->Open()[0]->Id; } } }
 }
@@ -106,7 +110,7 @@ void UMissionPanel::ShowPage(int32 Page)
 	if (Page != Show) { Show = Page; SetOpen(false); }
 	else { SetOpen(false); }   // (the tab pressed again: the whole of its list)
 	SetTab(Show);
-	GatherRows();
+	GatherRows(); Turned();
 	if (ChosenRow() == INDEX_NONE && Rows.Num() > 0 && Show != Inbox) { Choose(0); }   // (a message is read only when it is asked for)
 }
 
@@ -115,7 +119,8 @@ void UMissionPanel::SetCourse()
 	const UMissionSubsystem* M = Missions(); const FMission* Sel = Subject_();
 	FString Dest;
 	if (Show == FleetList) { Dest = SelectedShip; }
-	else if (Sel && M->TargetKindOf(*Sel) != EMissionTarget::None && !(M->TargetKindOf(*Sel) == EMissionTarget::Station && M->TargetNameOf(*Sel) == TEXT("a starbase"))) { Dest = M->TargetNameOf(*Sel); }
+	else if (Sel && M->TargetKindOf(*Sel) == EMissionTarget::Station && M->TargetNameOf(*Sel) == TEXT("a starbase")) { Dest = NearestStarbase(); }   // (any will do)
+	else if (Sel && M->TargetKindOf(*Sel) != EMissionTarget::None) { Dest = M->TargetNameOf(*Sel); }
 	FString Said; bool bOk = false;
 	if (Dest.IsEmpty()) { Said = TEXT("There is no place to make for in this one"); }
 	else if (AStarshipHUD* H = GetHUD()) { bOk = H->SetNavTargetByName(Dest); Said = bOk ? FString::Printf(TEXT("Course laid in for %s"), *Dest) : FString::Printf(TEXT("%s is not on the chart (out of the system, or away)"), *Dest); }
@@ -123,10 +128,20 @@ void UMissionPanel::SetCourse()
 	if (Sel) { CameOf.Mission = Sel->Id; CameOf.bGood = bOk; CameOf.Tag = bOk ? TEXT("Course set") : TEXT("No course"); CameOf.Text = Said + TEXT("."); CameOf.Check.Reset(); ++CameOf.Serial; }
 }
 
+FString UMissionPanel::NearestStarbase() const
+{
+	const AStarshipPawn* Ship = GetShip(); if (!Ship) { return FString(); }
+	FString Name; double Best = TNumericLimits<double>::Max();
+	for (TActorIterator<ASpaceStation> It(Ship->GetWorld()); It; ++It) { const double D = FVector::DistSquared(It->GetActorLocation(), Ship->GetActorLocation()); if (D < Best) { Best = D; Name = It->GetDisplayName(); } }
+	return Name;
+}
+
 FString UMissionPanel::HintText() const
 {
 	const FMission* M = Subject_();
-	return IsOpen() && Show == Board && M && M->State == EMissionState::Active ? TEXT("1 to 9: choose      Enter: carry it out      Up, Down: the mission before, the next      Backspace: the whole board      Esc: close") : ULcarsBrowser::HintText();
+	if (!IsOpen() || Show != Board || !M || M->State != EMissionState::Active) { return ULcarsBrowser::HintText(); }
+	return M->Kind == EMissionKind::Assize ? TEXT("1 to 9: a deed, or another way      Left, Right: the buttons      Enter: press it      Backspace: the whole board      Esc: close")
+		: TEXT("1 to 9: choose      Enter: carry it out      Left, Right: the buttons      Backspace: the whole board      Esc: close");
 }
 
 bool UMissionPanel::OnKey(const FKey& Key, bool bShift)
@@ -138,7 +153,16 @@ bool UMissionPanel::OnKey(const FKey& Key, bool bShift)
 		for (int32 k = 0; k < UE_ARRAY_COUNT(Digits); ++k)
 		{
 			if (Key != Digits[k]) { continue; }
-			int32 n = 0; for (int32 i = 0; i < St->Options.Num(); ++i) { if (M->Offers(St->Options[i]) && n++ == k) { ChooseOption(i); break; } }
+			// (As they stand on the page: the court's order to rest on a deed is a button there, and no line; an order that
+			// stands is given and taken back at a press, and has nothing to carry out.)
+			int32 n = 0;
+			for (int32 i = 0; i < St->Options.Num(); ++i)
+			{
+				const bool bStanding = UMissionSubsystem::IsStanding(*M, St->Options[i]);
+				if (!M->Offers(St->Options[i]) || (bStanding && M->Kind == EMissionKind::Assize) || n++ != k) { continue; }
+				if (!bStanding) { ChooseOption(i); } else if (!St->bAtTarget || Missions()->IsAtTarget(*M)) { Do(i); }
+				break;
+			}
 			return true;
 		}
 		if (Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom) { CarryOut(); return true; }
@@ -160,6 +184,7 @@ void UMissionPanel::Refresh()
 	if (Show == Board && IsOpen()) { if (const FMission* Sel = M->Find(SelectedId); Sel && !Sel->IsOpen()) { Show = Log; SetTab(Show); } }
 	const FMission* Sel = Subject_();
 	if (!Sel || Sel->Id != OptionMission || Sel->Stage != OptionStage) { Option = -1; OptionMission = Sel ? Sel->Id : -1; OptionStage = Sel ? Sel->Stage : -1; }
+	if (!IsOpen()) { Option = -1; }   // (what was chosen on a page is let go with it)
 	const FMissionStage* St = Sel ? Sel->Current() : nullptr;
 	if (Option >= 0 && Option < SpareOption && (!St || !St->Options.IsValidIndex(Option) || !Sel->Offers(St->Options[Option]))) { Option = -1; }
 	if (Sel && CameOf.Mission >= 0 && CameOf.Mission != Sel->Id) { CameOf.Mission = -1; }
@@ -236,6 +261,13 @@ void UMissionPanel::Due(const FMission& M, FString& Figure, FString& Word) const
 	Figure = FString::Printf(TEXT("%.1f"), M.DeadlineStardate); Word = TEXT("due");
 }
 
+/** What an offer that no starbase posted is, and what leaving it means. */
+static FString Unposted(const FMission& M)
+{
+	return M.Source == EMissionSource::Starfleet ? TEXT("Starfleet's orders. Leaving them to lapse is noticed.")
+		: M.Source == EMissionSource::Fleet ? TEXT("Nobody's orders: one of the fleet's own could use a hand, and goes on without it if none comes.") : TEXT("Nobody's orders: the captain may take it up, or let it go by.");
+}
+
 FString UMissionPanel::DueText(const FMission& M) const
 {
 	const UMissionSubsystem* Sub = Missions();
@@ -302,7 +334,25 @@ FString UMissionPanel::PageKey() const
 	return FString::Printf(TEXT("%d|%d|%d|%d|%d"), Show, M->GetRevision(), Show == FleetList && F ? F->GetRevision() : 0, Sel && Sel->IsOpen() && M->IsAtTarget(*Sel) ? 1 : 0, bCourt ? Option : -1);
 }
 
-FString UMissionPanel::AsideKey() const { return PageKey() + FString::Printf(TEXT("|%d"), Option); }
+FString UMissionPanel::AsideKey() const { return PageKey() + FString::Printf(TEXT("|%d|"), Option) + WhatOfTheCrew(); }
+
+FString UMissionPanel::WhatOfTheCrew() const
+{
+	const UMissionSubsystem* Sub = Missions(); const UCrewRosterSubsystem* R = Roster(); const FMission* M = Subject_();
+	const FMissionStage* St = Sub && R && Show != Inbox && Show != FleetList && IsOpen() && M && M->State == EMissionState::Active ? M->Current() : nullptr;
+	if (!St) { return FString(); }
+	const FString Of = FString::Printf(TEXT("%d|%d|%d|%d|%d"), R->GetRevision(), Sub->GetRevision(), M->Id, M->Stage, Option);
+	if (Of == CrewSaysOf) { return CrewSays; }
+	CrewSaysOf = Of; CrewSays.Reset();
+	for (int32 i = 0; i < St->Options.Num(); ++i)
+	{
+		const FMissionOption& O = St->Options[i];
+		if (!M->Offers(O) || O.bSure || O.bNeedsSurvey || O.bNeedsWorks) { continue; }
+		CrewSays += FString(OddsWord(Sub->Odds(*M, O))) + TEXT(",");
+	}
+	if (St->Options.IsValidIndex(Option)) { for (int32 Id : Sub->WhoMight(*M, St->Options[Option], 6)) { const FCrewMember* C = R->Find(Id); CrewSays += FString::Printf(TEXT("%d:%.0f,"), Id, C ? C->Skill(St->Options[Option].Skill) : 0.f); } }
+	return CrewSays;
+}
 
 void UMissionPanel::GatherNames(const FMission* M)
 {
@@ -371,7 +421,7 @@ void UMissionPanel::FillMission(const FMission& M)
 			int32 N = 0; for (const FMissionOption& O : St->Options) { N += M.Offers(O) ? 1 : 0; }
 			PutPara(FString::Printf(TEXT("%s: %s."), *St->Title, N == 1 ? TEXT("one thing the captain might do") : *FString::Printf(TEXT("%d things the captain might do"), N)), Lcars::Dim);
 		}
-		else if (M.State == EMissionState::Offered) { PutPara(M.Source == EMissionSource::Starbase ? FString::Printf(TEXT("Posted at %s."), *M.PostedAt) : TEXT("Starfleet's orders. Leaving them to lapse is noticed."), Lcars::Dim); }
+		else if (M.State == EMissionState::Offered) { PutPara(M.Source == EMissionSource::Starbase ? FString::Printf(TEXT("Posted at %s."), *M.PostedAt) : Unposted(M), Lcars::Dim); }
 		else if (M.Log.Num() > 0) { const TArray<SlonkProse::FEntry> E = SlonkProse::Entries(M.Log); const SlonkProse::FEntry& Last = E.Last();
 			// (One that ran out with nothing done has its brief for its log's first words: once is enough.)
 			FString Said = Last.Body.Replace(*M.Brief, TEXT("")).TrimStartAndEnd(); if (!Last.Head.IsEmpty() && Last.Head != M.Brief) { Said = Said.IsEmpty() ? Last.Head : Last.Head + TEXT(": ") + Said; }
@@ -396,7 +446,7 @@ void UMissionPanel::FillMission(const FMission& M)
 			if (St->bAtTarget && !Sub->IsAtTarget(M)) { PutPara(FString::Printf(TEXT("Not yet in range of %s. Set course, and close to within hailing distance."), *Sub->TargetNameOf(M)), Lcars::Alarm); }
 		}
 	}
-	else if (M.State == EMissionState::Offered) { PutPara(M.Source == EMissionSource::Starbase ? FString::Printf(TEXT("Posted at %s."), *M.PostedAt) : TEXT("Starfleet's orders. Leaving them to lapse is noticed."), Lcars::Dim); }
+	else if (M.State == EMissionState::Offered) { PutPara(M.Source == EMissionSource::Starbase ? FString::Printf(TEXT("Posted at %s."), *M.PostedAt) : Unposted(M), Lcars::Dim); }
 	// The log, but for the brief said over again at the head of it.
 	TArray<FString> Rest = M.Log;
 	if (Rest.Num() > 0 && Rest[0].EndsWith(M.Brief)) { Rest.RemoveAt(0); }
@@ -541,7 +591,7 @@ FString UMissionPanel::Price(const FMission& M, const FMissionOption& O, FLinear
 		if (O.Does == FName(TEXT("Unheard"))) { Color = Lcars::Lilac; return TEXT("Core cold, 2 days"); }
 		if (O.Hours > 0.f) { return TEXT("A sitting"); }
 	}
-	if (UMissionSubsystem::IsStanding(M, O)) { const bool bGiven = UMissionSubsystem::IsGiven(M, O); Color = bGiven ? Lcars::Green : Lcars::Lilac; return bGiven ? TEXT("Ordered") : TEXT(""); }
+	if (UMissionSubsystem::IsStanding(M, O)) { const bool bGiven = UMissionSubsystem::IsGiven(M, O); Color = bGiven ? Lcars::Gold : Lcars::Lilac; return bGiven ? TEXT("Take it back") : TEXT(""); }   // (the line says what pressing it would order)
 	TArray<FString> Said;
 	if (UMissionSubsystem::IsGuess(M, O)) { Said.Add(TEXT("A guess")); }
 	else if (!O.bSure && !O.bNeedsSurvey && !O.bNeedsWorks) { Said.Add(OddsWord(Sub->Odds(M, O))); }
@@ -600,7 +650,11 @@ void UMissionPanel::FillChoices(const FMission& M)
 	}
 	if (!bHere) { Put(AsideFoot, MakePill(TEXT("Set course"), Sub->TargetNameOf(M), Lcars::Sky, [this]() { SetCourse(); }, Lcars::AllRound(31.f)), 14.f, 0.f); }
 	else if (Option >= 0) { FillFoot(M, Option); }
-	else { PutPara(TEXT("Choose one, to see who would go and how likely they are to carry it. Nothing is done till it is ordered."), Lcars::Dim, AsideFoot, 14.f); }
+	else
+	{
+		const bool bOrders = St->Options.ContainsByPredicate([&M](const FMissionOption& O) { return M.Offers(O) && UMissionSubsystem::IsStanding(M, O); });
+		PutPara(FString(TEXT("Choose one, to see who would go and how likely they are to carry it. ")) + (bOrders ? TEXT("The orders to the ship are given at a press, and taken back at another; nothing else is done till it is carried out.") : TEXT("Nothing is done till it is ordered.")), Lcars::Dim, AsideFoot, 14.f);
+	}
 }
 
 void UMissionPanel::FillFoot(const FMission& M, int32 Index)
@@ -630,6 +684,12 @@ void UMissionPanel::FillFoot(const FMission& M, int32 Index)
 	{
 		const FString Key = FString::Printf(TEXT("%d|%d|%d"), M.Id, M.Stage, Index);
 		if (Key != MightKey) { MightKey = Key; Might = Sub->WhoMight(M, O, 6); }
+		else
+		{
+			// (The same cards in the same places, but for those who can go no longer; others then come after them.)
+			Might.RemoveAll([R](int32 Id) { const FCrewMember* C = R->Find(Id); return !C || !C->IsFit() || !C->IsAboard(); });
+			for (int32 Each : Sub->WhoMight(M, O, 6)) { if (Might.Num() < 6) { Might.AddUnique(Each); } }
+		}
 		TArray<int32> On = Sub->WhoGoes(M, O);
 		if (O.Does == FName(TEXT("Judge"))) { On.Reset(); if (const int32 J = Sub->AssizeJudge(M); J >= 0) { On.Add(J); } Might.RemoveAll([R](int32 Id) { const FCrewMember* C = R->Find(Id); return !C || C->bHead; }); for (int32 Id : On) { Might.AddUnique(Id); } }
 		for (int32 Id : On) { if (!Might.Contains(Id)) { Might.Insert(Id, 0); } }
@@ -654,7 +714,13 @@ void UMissionPanel::FillFoot(const FMission& M, int32 Index)
 					Card = MakeChip(Short, FString::Printf(TEXT("%s %.0f"), bChecked ? *UCrewRosterSubsystem::SkillName(O.Skill) : *UCrewRosterSubsystem::DepartmentName(C->Department), C->Skill(O.Skill)), bOn, [this, Id, Who, On, bOne]()
 					{
 						TArray<int32> Next = On;
-						if (bOne) { Next = { Who }; } else if (Next.Contains(Who)) { Next.Remove(Who); } else { Next.Add(Who); }
+						if (bOne)
+						{
+							// (First of those the captain has named, or off the list again; the others stay named for what else there is to do.)
+							const FMission* Now = Missions() ? Missions()->Find(Id) : nullptr; Next = Now ? Now->Party : TArray<int32>();
+							const bool bWas = Next.Num() > 0 && On.Contains(Who); Next.Remove(Who); if (!bWas) { Next.Insert(Who, 0); }
+						}
+						else if (Next.Contains(Who)) { Next.Remove(Who); } else { Next.Add(Who); }
 						if (UMissionSubsystem* Sub2 = Missions()) { FString Reply; Sub2->SetParty(Id, Next, Reply); }
 					}, C->Styled());
 				}
@@ -772,7 +838,7 @@ void UMissionPanel::CarryOut()
 {
 	const FMission* M = Subject_(); const FMissionStage* St = M ? M->Current() : nullptr;
 	if (!St || !St->Options.IsValidIndex(Option)) { return; }
-	if (M->Kind == EMissionKind::Assize && Option < SlonkAssize::Taken(M->Gauges).Deeds.Num()) { return; }   // (a deed is heard or rested on, by the buttons that say which)
+	if (M->Kind == EMissionKind::Assize && Option < SlonkAssize::Taken(M->Gauges).Deeds.Num()) { Say(TEXT("A deed is heard, or rested on: by the buttons that say which"), false, 6.f); return; }
 	Do(Option);
 }
 

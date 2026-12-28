@@ -137,7 +137,8 @@ protected:
 	virtual void Refresh() override;
 	virtual FString PanelTitle() const override { return TEXT("Stellar Cartography"); }
 	virtual FLinearColor FrameColor() const override { return Lcars::Periwinkle; }
-	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual bool OnKey(const FKey& Key, bool bShift) override;
+	virtual FString HintText() const override { return TEXT("1, 2, 3: the sector, the system, nearby      Enter: set course      I: what is marked      Arrows: the buttons      Esc: close"); }
 
 private:
 	void SetCourse(AActor* Actor);

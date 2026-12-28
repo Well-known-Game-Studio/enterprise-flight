@@ -93,8 +93,8 @@ public:
 	void ShowLoading(const FLoadingReadout& Now);
 	/** What is being said: each line stands its time and fades. */
 	void ShowMessages(const TArray<FFlightMessage>& All);
-	/** The whole of it, less the loading screen, there or not. */
-	void SetShown(bool bShow);
+	/** The figures there or not, and what is said (the loading screen is apart from both). */
+	void SetShown(bool bShow, bool bSaid);
 	/** Moves what moves; the tick calls it. */
 	void Advance(float Dt);
 
@@ -120,11 +120,15 @@ public:
 	void EachLabel(TFunctionRef<void(const UTextBlock&, float)> Do) const;
 	int32 LeftOut() const { return Hidden; }
 	int32 LinesShown() const;
+	const UWidget* CourseWidget() const { return CoursePart; }
+	const UWidget* MapWidget() const { return MapPart; }
+	/** How often a side has been built anew. */
+	int32 TimesBuilt() const { return Built; }
 
 private:
 	struct FLineW { TObjectPtr<UWidget> Whole; TObjectPtr<UTextBlock> Label, Value, Note; TObjectPtr<UHorizontalBox> BarBox; TArray<TObjectPtr<USizeBox>> Fills; TArray<float> Want, Is; TArray<TObjectPtr<UBorder>> FillInk; float BarW = 0.f, LabelW = 0.f; int32 Rank = 0; bool bNote = false; };
 	struct FBlockW { TObjectPtr<UWidget> Whole; TObjectPtr<UBorder> Rail; TObjectPtr<UTextBlock> Name; FLinearColor Color; TArray<FLineW> Lines; };
-	struct FMessageW { double At = -1.0; FString Text; TObjectPtr<UWidget> Whole; TObjectPtr<USizeBox> Room; TObjectPtr<UTextBlock> Words; };
+	struct FMessageW { double At = -1.0; FString Text, Speaker; TObjectPtr<UWidget> Whole; TObjectPtr<USizeBox> Room; TObjectPtr<UTextBlock> Words; };
 
 	void Build(UVerticalBox* Into, const TArray<FFlightBlock>& From, TArray<FBlockW>& Out, bool bMirror);
 	void Dress(const TArray<FFlightBlock>& From, TArray<FBlockW>& Out);
@@ -139,7 +143,7 @@ private:
 	float MessageRoomNow = 0.f;
 	UTextBlock* Words(const FString& Text, float Size, const FLinearColor& Color, bool bBold, bool bUpper);
 	/** The shape of a readout: which lines there are. While it holds only words and bars change. */
-	static FString ShapeOf(const FFlightReadout& R);
+	static FString ShapeOf(const TArray<FFlightBlock>& Side);
 	FLinearColor Dressed(const FLinearColor& C) const;
 
 	UPROPERTY() TObjectPtr<UCanvasPanel> Root;
@@ -173,7 +177,8 @@ private:
 
 	TArray<FBlockW> LeftW, RightW;
 	TArray<FMessageW> MessageW;
-	FString Shape;
+	FString LeftShape, RightShape;
+	int32 Built = 0;
 	FVector2D Size = FVector2D(1920.0, 1080.0);
 	bool bShown = true;
 	int32 Alert = 0, Hidden = 0;

@@ -150,7 +150,7 @@ void UMainMenuPanel::BuildContent()
 	Tiles.Add({ TEXT("Tactical"), Lcars::Red, [this]() { AStarshipPawn* S = GetShip(); const UShipSystemsComponent* Y = SystemsOf(S); return Y ? FString::Printf(TEXT("%s, %d torpedoes"), Y->GetAlert() == EAlertState::Red ? TEXT("Red alert") : Y->GetAlert() == EAlertState::Yellow ? TEXT("Yellow alert") : TEXT("Condition green"), S->Weapons ? S->Weapons->TorpedoesCarried : 0) : FString(); }, [this]() { if (USlonkUIRoot* UI = GetUIRoot()) { Close(); UI->PushMenu<UTacticalPanel>(); } } });
 	Tiles.Add({ TEXT("Sickbay"), Lcars::Sky, [this]() { const UShipSystemsComponent* Y = SystemsOf(GetShip()); if (!Y) { return FString(); } const FShipCrew& C = Y->GetCrew(); const int32 Hurt = FMath::RoundToInt(C.Injured + C.Critical); return Hurt == 0 ? FString(TEXT("Nobody in the beds")) : FString::Printf(TEXT("%d hurt, %d of them critical"), Hurt, FMath::RoundToInt(C.Critical)); }, [this]() { if (USlonkUIRoot* UI = GetUIRoot()) { Close(); UI->PushMenu<UMedicalPanel>(); } } });
 	Tiles.Add({ TEXT("Systems Display"), Lcars::Lilac, []() { return FString(TEXT("The ship in section and in plan")); }, [this]() { if (USlonkUIRoot* UI = GetUIRoot()) { Close(); UI->PushMenu<UMsdPanel>(); } } });
-	Tiles.Add({ TEXT("Fleet"), Lcars::Sky, [this]() { const UFleetSubsystem* F = System<UFleetSubsystem>(); return F ? FString::Printf(TEXT("%d ships, %d in range"), F->GetShips().Num(), F->Nearby().Num()) : FString(); }, [this]() { if (USlonkUIRoot* UI = GetUIRoot()) { Close(); if (UMissionPanel* P = UI->PushMenu<UMissionPanel>()) { P->ShowPage(UMissionPanel::FleetList); } } } });
+	Tiles.Add({ TEXT("Fleet"), Lcars::Sky, [this]() { const UFleetSubsystem* F = System<UFleetSubsystem>(); if (!F) { return FString(); } int32 Lost = 0; for (const FFleetShip& S : F->GetShips()) { Lost += S.bLost ? 1 : 0; } return FString::Printf(TEXT("%d ships, %d in range%s"), F->GetShips().Num() - Lost, F->Nearby().Num(), Lost > 0 ? *FString::Printf(TEXT(", %d lost"), Lost) : TEXT("")); }, [this]() { if (USlonkUIRoot* UI = GetUIRoot()) { Close(); if (UMissionPanel* P = UI->PushMenu<UMissionPanel>()) { P->ShowPage(UMissionPanel::FleetList); } } } });
 	for (int32 i = 0; i < Tiles.Num(); i += 3)
 	{
 		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
@@ -180,6 +180,12 @@ void UControlsPanel::BuildContent()
 	AddTab(TEXT("Console"), Lcars::Sky, [this]() { ShowPage(Commands); });
 	AddSidebarButton(TEXT("Main Menu"), Lcars::Lavender, [this]() { if (USlonkUIRoot* UI = GetUIRoot()) { Close(); UI->PushMenu<UMainMenuPanel>(); } });
 	ShowPage(Keys);
+}
+
+void UControlsPanel::NativeOnDeactivated()
+{
+	Super::NativeOnDeactivated();
+	ShowPage(Keys);   // (the panel is kept, and it is opened for the keys but by those who ask for the console)
 }
 
 void UControlsPanel::ShowPage(int32 Page)
@@ -417,7 +423,7 @@ bool UScienceLogPanel::InGroup(const FScanRecord& R, int32 Group)
 	}
 }
 
-void UScienceLogPanel::ShowGroup(int32 Group) { if (Group != Show) { Show = Group; } SetOpen(false); SetTab(Show); GatherRows(); if (ChosenRow() == INDEX_NONE && Rows.Num() > 0) { Choose(0); } }
+void UScienceLogPanel::ShowGroup(int32 Group) { if (Group != Show) { Show = Group; } SetOpen(false); SetTab(Show); GatherRows(); Turned(); if (ChosenRow() == INDEX_NONE && Rows.Num() > 0) { Choose(0); } }
 
 void UScienceLogPanel::BuildContent()
 {
@@ -663,12 +669,9 @@ void UTacticalPanel::BuildContent()
 	AddHeading(Left, TEXT("Weapons"));
 	AddGauge(Left, TEXT("Phasers"), [this](FLinearColor& C) { AStarshipPawn* S = GetShip(); C = Lcars::Orange; return S && S->Weapons ? S->Weapons->GetPhaserEnergy() : 0.f; },
 		[this]() { AStarshipPawn* S = GetShip(); if (!S || !S->Weapons) { return FString(); } const FShipSystemState St = S->Systems ? S->Systems->GetSystem(EShipSystem::Phasers) : FShipSystemState(); return S->Weapons->IsFiringPhasers() ? FString(TEXT("FIRING")) : FString::Printf(TEXT("%s, banks %s"), *Percent(S->Weapons->GetPhaserEnergy()), *Percent(St.Integrity)); }, 130.f, 200.f);
-	const AStarshipPawn* Ship = GetShip();
-	for (int32 t = 0, N = Ship && Ship->Weapons ? Ship->Weapons->GetNumTubes() : 0; t < N; ++t)
-	{
-		AddGauge(Left, FString::Printf(TEXT("Tube %d"), t + 1), [this, t](FLinearColor& C) { AStarshipPawn* S = GetShip(); const float F = S && S->Weapons ? S->Weapons->GetTubeReadiness(t) : 0.f; C = F >= 1.f ? Lcars::Green : Lcars::Gold; return F; },
-			[this, t]() { AStarshipPawn* S = GetShip(); if (!S || !S->Weapons) { return FString(); } const float F = S->Weapons->GetTubeReadiness(t); return F >= 1.f ? FString(TEXT("Ready")) : FString::Printf(TEXT("Loading, %s"), *Percent(F)); }, 130.f, 200.f);
-	}
+	Tubes = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
+	Put(Left, Tubes);
+	ShowTubes();
 	AddLiveRow(Left, TEXT("Magazine"), [this]() { AStarshipPawn* S = GetShip(); if (!S || !S->Weapons) { return FString(); } return FString::Printf(TEXT("%d torpedoes%s, %d fired"), S->Weapons->TorpedoesCarried, S->Weapons->TorpedoesCarried <= 0 && !S->Weapons->bUnlimitedTorpedoes ? TEXT(", empty") : TEXT(""), S->Weapons->GetTorpedoesFired()); });
 
 	UVerticalBox* Right = AddColumn(Columns, 540.f, false);
@@ -680,6 +683,19 @@ void UTacticalPanel::BuildContent()
 	List->OnClick = [this](int32 i) { Press(i); };
 	Put(Right, List, 0.f, 0.f, true);
 	GatherContacts();
+}
+
+void UTacticalPanel::ShowTubes()
+{
+	// As many as the craft there is now has: this panel is opened from a shuttle as well, which has none.
+	const AStarshipPawn* Ship = GetShip();
+	const int32 N = Ship && Ship->Weapons ? Ship->Weapons->GetNumTubes() : 0;
+	for (int32 t = Tubes->GetChildrenCount(); t < N; ++t)
+	{
+		AddGauge(Tubes, FString::Printf(TEXT("Tube %d"), t + 1), [this, t](FLinearColor& C) { AStarshipPawn* S = GetShip(); const float F = S && S->Weapons ? S->Weapons->GetTubeReadiness(t) : 0.f; C = F >= 1.f ? Lcars::Green : Lcars::Gold; return F; },
+			[this, t]() { AStarshipPawn* S = GetShip(); if (!S || !S->Weapons) { return FString(); } const float F = S->Weapons->GetTubeReadiness(t); return F >= 1.f ? FString(TEXT("Ready")) : FString::Printf(TEXT("Loading, %s"), *Percent(F)); }, 130.f, 200.f);
+	}
+	for (int32 t = 0; t < Tubes->GetChildrenCount(); ++t) { Tubes->GetChildAt(t)->SetVisibility(t < N ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed); }
 }
 
 void UTacticalPanel::GatherContacts()
@@ -729,6 +745,7 @@ void UTacticalPanel::Refresh()
 		for (int32 i = 0; i < AlertButtons.Num(); ++i) { Lcars::SetButtonColor(AlertButtons[i], i == Lit ? Cols[i] : Lcars::Darker(Cols[i], 0.7f)); }
 		for (int32 i = 0; i < ReinforceButtons.Num(); ++i) { if (ReinforceButtons[i]) { ReinforceButtons[i]->SetBase((i < 4 ? i : -1) == On ? Lcars::Orange : Lcars::Darker(Lcars::Lilac, 0.35f)); } }
 	}
+	ShowTubes();
 	ContactsTimer -= GetWorld() ? GetWorld()->GetDeltaSeconds() : 0.016f;
 	if (ContactsTimer <= 0.f) { ContactsTimer = 0.5f; GatherContacts(); }
 }

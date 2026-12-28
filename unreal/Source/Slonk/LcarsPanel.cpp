@@ -89,10 +89,42 @@ bool ULcarsPanel::IsCloseKey(const FKey& Key) const
 	return Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right || Key == EKeys::Gamepad_Special_Left;
 }
 
+namespace LcarsKeys
+{
+	static FVector2f Way(const FKey& Key)
+	{
+		if (Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up || Key == EKeys::Gamepad_LeftStick_Up) { return FVector2f(0.f, -1.f); }
+		if (Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down || Key == EKeys::Gamepad_LeftStick_Down) { return FVector2f(0.f, 1.f); }
+		if (Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_LeftStick_Left) { return FVector2f(-1.f, 0.f); }
+		if (Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right || Key == EKeys::Gamepad_LeftStick_Right) { return FVector2f(1.f, 0.f); }
+		return FVector2f::ZeroVector;
+	}
+	static bool Presses(const FKey& Key) { return Key == EKeys::Enter || Key == EKeys::SpaceBar || Key == EKeys::Gamepad_FaceButton_Bottom; }
+	static bool Reads(const FKey& Key) { return Key == EKeys::PageUp || Key == EKeys::PageDown || Key == EKeys::Gamepad_RightStick_Up || Key == EKeys::Gamepad_RightStick_Down; }
+	static bool IsOut(const UWidget* W)
+	{
+		for (; W; W = W->GetParent()) { const ESlateVisibility V = W->GetVisibility(); if (V == ESlateVisibility::Collapsed || V == ESlateVisibility::Hidden) { return false; } }
+		return true;
+	}
+	static bool IsIn(const UWidget* W, const UPanelWidget* Box)
+	{
+		for (const UPanelWidget* P = W ? W->GetParent() : nullptr; P; P = P->GetParent()) { if (P == Box) { return true; } }
+		return false;
+	}
+}
+
 bool ULcarsPanel::OnKey(const FKey& Key, bool bShift)
 {
 	// From tab to tab, round.
 	const bool bNext = (Key == EKeys::Tab && !bShift) || Key == EKeys::Gamepad_RightShoulder, bBack = (Key == EKeys::Tab && bShift) || Key == EKeys::Gamepad_LeftShoulder;
+	if (LcarsKeys::Reads(Key) && !bNext && !bBack)
+	{
+		// On through whatever there is to read that is longer than its place.
+		const float By = Key == EKeys::PageUp ? -0.85f : Key == EKeys::PageDown ? 0.85f : Key == EKeys::Gamepad_RightStick_Up ? -0.25f : 0.25f;
+		Reads.RemoveAll([](const TWeakObjectPtr<UScrollBox>& S) { return !S.IsValid(); });   // (a page filled afresh has others)
+		for (const TWeakObjectPtr<UScrollBox>& Each : Reads) { UScrollBox* S = Each.Get(); if (S->GetScrollOffsetOfEnd() > 1.f && LcarsKeys::IsOut(S)) { S->SetScrollOffset(FMath::Clamp(S->GetScrollOffset() + By * (float)S->GetCachedGeometry().GetLocalSize().Y, 0.f, S->GetScrollOffsetOfEnd())); } }
+		return true;
+	}
 	if (!bNext && !bBack) { return false; }
 	TArray<int32> Tabs; for (int32 i = 0; i < Side.Num(); ++i) { if (Side[i].bTab) { Tabs.Add(i); } }
 	if (Tabs.Num() < 2) { return false; }
@@ -103,13 +135,163 @@ bool ULcarsPanel::OnKey(const FKey& Key, bool bShift)
 
 FReply ULcarsPanel::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
-	if (OnKey(InKeyEvent.GetKey(), InKeyEvent.IsShiftDown())) { return FReply::Handled(); }
-	if (IsCloseKey(InKeyEvent.GetKey()))
+	return PressKey(InKeyEvent.GetKey(), InKeyEvent.IsShiftDown(), InKeyEvent.IsRepeat()) ? FReply::Handled() : Super::NativeOnKeyDown(InGeometry, InKeyEvent);
+}
+
+FReply ULcarsPanel::NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	LetGo();   // (the hand is on the mouse)
+	return Super::NativeOnPreviewMouseButtonDown(InGeometry, InMouseEvent);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The keys
+
+bool ULcarsPanel::PressKey(const FKey& Key, bool bShift, bool bRepeat)
+{
+	const FVector2f Way = LcarsKeys::Way(Key);
+	if (bRepeat && Way.IsZero() && !LcarsKeys::Reads(Key)) { return true; }
+	if (IsHolding())
 	{
-		Close();
-		return FReply::Handled();
+		if (LcarsKeys::Presses(Key)) { PressHeld(); return true; }
+		if (!Way.IsZero()) { if (!HoldNext(Way) && LetsGoPast(Way)) { LetGo(); } return true; }
 	}
-	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
+	if (OnKey(Key, bShift)) { return true; }
+	if (!Way.IsZero()) { return HoldNext(Way); }
+	if (IsCloseKey(Key)) { Close(); return true; }
+	return false;
+}
+
+void ULcarsPanel::Hold(UButton* Button)
+{
+	ULcarsButton* B = Cast<ULcarsButton>(Button);
+	if (B && B == Held.Button.Get()) { return; }
+	LetGo();
+	if (!B) { return; }
+	Held.Button = B; B->SetHeld(true);
+	for (const ULcarsButtonBinding* Each : Bindings) { if (Each && Each->Button.Get() == B) { Held.Name = Each->Label; } }
+	for (UPanelWidget* P = B->GetParent(); P; P = P->GetParent()) { if (UScrollBox* S = Cast<UScrollBox>(P)) { S->ScrollWidgetIntoView(B, Lcars::GetMotion() != ELcarsMotion::Off, EDescendantScrollDestination::IntoView, 24.f); break; } }
+}
+
+void ULcarsPanel::HoldRow(ULcarsList* In, int32 Row)
+{
+	LetGo();
+	if (!In || !In->Num || Row < 0 || Row >= In->Num()) { return; }
+	Held.List = In; Held.Row = Row; In->HeldRow = Row; In->Show(Row);
+}
+
+void ULcarsPanel::LetGo()
+{
+	if (ULcarsButton* B = Held.Button.Get()) { B->SetHeld(false); }
+	if (Held.List) { Held.List->HeldRow = INDEX_NONE; }
+	Held = FHeld();
+}
+
+FString ULcarsPanel::HeldName() const
+{
+	if (Held.List && Held.List->Row && Held.List->Num && Held.Row < Held.List->Num()) { return Held.List->Row(Held.Row).Title; }
+	return Held.Button.IsValid() ? Held.Name : FString();
+}
+
+void ULcarsPanel::PressHeld()
+{
+	if (Held.List) { if (Held.List->OnClick && Held.List->Num && Held.Row < Held.List->Num()) { const TFunction<void(int32)> Do = Held.List->OnClick; Do(Held.Row); } return; }
+	if (ULcarsButton* B = Held.Button.Get(); B && B->GetIsEnabled()) { B->OnClicked.Broadcast(); }
+}
+
+bool ULcarsPanel::IsPressing() const
+{
+	for (const ULcarsButtonBinding* B : Bindings) { if (const UButton* Button = B ? B->Button.Get() : nullptr) { if (Button->IsPressed()) { return true; } } }
+	for (const ULcarsList* L : Lists) { if (L && L->IsPressing()) { return true; } }
+	return false;
+}
+
+bool ULcarsPanel::WhereIs(const UWidget* Widget, FSlateRect& Out, TMap<const SWidget*, FGeometry>& Known) const
+{
+	const TSharedPtr<SWidget> Top = GetCachedWidget(), Is = Widget ? Widget->GetCachedWidget() : nullptr;
+	if (!Top || !Is) { return false; }
+	if (Known.Num() == 0) { Known.Add(Top.Get(), Top->GetCachedGeometry()); }
+	// Up to the nearest whose place is known, and down again.
+	TArray<TSharedPtr<SWidget>> Path;
+	for (TSharedPtr<SWidget> W = Is; W && !Known.Contains(W.Get()); W = W->GetParentWidget()) { Path.Add(W); }
+	for (int32 i = Path.Num() - 1; i >= 0; --i)
+	{
+		const TSharedPtr<SWidget> Parent = Path[i]->GetParentWidget();
+		const FGeometry* Of = Parent ? Known.Find(Parent.Get()) : nullptr;
+		if (!Of) { return false; }
+		FArrangedChildren Children(EVisibility::Visible);
+		const FGeometry At = *Of;
+		Parent->ArrangeChildren(At, Children);
+		for (int32 k = 0; k < Children.Num(); ++k) { Known.Add(&Children[k].Widget.Get(), Children[k].Geometry); }
+		if (!Known.Contains(Path[i].Get())) { return false; }
+	}
+	Out = Known[Is.Get()].GetLayoutBoundingRect();
+	return true;
+}
+
+TArray<UPanelWidget*> ULcarsPanel::HoldFirstIn(const FVector2f& Way) const
+{
+	if (Way.X < 0.f) { return { Sidebar.Get(), Content.Get() }; }
+	return { Content.Get(), Sidebar.Get() };
+}
+
+bool ULcarsPanel::HoldNext(const FVector2f& Way)
+{
+	TArray<ULcarsButton*> Can;
+	for (const ULcarsButtonBinding* B : Bindings)
+	{
+		ULcarsButton* Button = B ? Cast<ULcarsButton>(B->Button.Get()) : nullptr;
+		if (Button && Button != Held.Button.Get() && Button != More[0].Button && Button != More[1].Button && Button->GetIsEnabled() && LcarsKeys::IsOut(Button)) { Can.Add(Button); }
+	}
+	TArray<ULcarsList*> Rows;
+	for (ULcarsList* L : Lists) { if (L && L->Num && L->Num() > 0 && HoldsRowsOf(L) && LcarsKeys::IsOut(L)) { Rows.Add(L); } }
+	if (!IsHolding())
+	{
+		// The first there is: the tab that is shown, in the column; else the first button, and a list when there is none.
+		for (const UPanelWidget* Box : HoldFirstIn(Way))
+		{
+			if (!Box) { continue; }
+			if (Box == Sidebar && Side.IsValidIndex(TabOn) && Side[TabOn].bTab) { Hold(Side[TabOn].Button); return true; }
+			for (ULcarsButton* B : Can) { if (LcarsKeys::IsIn(B, Box)) { Hold(B); return true; } }
+			for (ULcarsList* L : Rows) { if (LcarsKeys::IsIn(L, Box)) { HoldRow(L, FMath::Clamp(L->FirstMade(), 0, L->Num() - 1)); return true; } }
+		}
+		return false;
+	}
+	// In a list, along it; and out of it at its ends and at its sides.
+	if (Held.List && Way.Y != 0.f) { const int32 To = Held.Row + (Way.Y > 0.f ? 1 : -1); if (To >= 0 && To < Held.List->Num()) { HoldRow(Held.List, To); return true; } }
+	TMap<const SWidget*, FGeometry> Known;
+	FSlateRect From;
+	const UWidget* Now = Held.List ? Held.List->RowWidget(Held.Row) : Held.Button.Get();
+	if (!Now || !WhereIs(Now, From, Known)) { return false; }
+	float Best = TNumericLimits<float>::Max(); ULcarsButton* To = nullptr; ULcarsList* ToList = nullptr; int32 ToRow = INDEX_NONE;
+	auto Weigh = [&](const FSlateRect& R)
+	{
+		if (R.GetSize().X < 1.f || R.GetSize().Y < 1.f) { return false; }
+		const FVector2f A(From.GetCenter()), B(R.GetCenter());
+		const bool bAcross = Way.X != 0.f;
+		// It lies that way when its middle does, and it does not only overlap what is held.
+		const float On = bAcross ? (B.X - A.X) * Way.X : (B.Y - A.Y) * Way.Y;
+		const float Gap = bAcross ? (Way.X > 0.f ? R.Left - From.Right : From.Left - R.Right) : (Way.Y > 0.f ? R.Top - From.Bottom : From.Top - R.Bottom);
+		if (On < 2.f || Gap < -0.5f * FMath::Min(bAcross ? From.GetSize().X : From.GetSize().Y, bAcross ? R.GetSize().X : R.GetSize().Y)) { return false; }
+		const float Aside = bAcross ? FMath::Max3(R.Top - From.Bottom, From.Top - R.Bottom, 0.f) : FMath::Max3(R.Left - From.Right, From.Left - R.Right, 0.f);
+		const float Off = bAcross ? FMath::Abs(B.Y - A.Y) : FMath::Abs(B.X - A.X);
+		const float Cost = FMath::Max(Gap, 0.f) + 3.f * Aside + 0.15f * Off;
+		if (Cost >= Best) { return false; }
+		Best = Cost; return true;
+	};
+	for (ULcarsButton* B : Can) { FSlateRect R; if (WhereIs(B, R, Known) && Weigh(R)) { To = B; } }
+	for (ULcarsList* L : Rows)
+	{
+		if (L == Held.List) { continue; }
+		for (int32 i = L->FirstMade(); i < FMath::Min(L->FirstMade() + L->Made(), L->Num()); ++i)
+		{
+			FSlateRect R; const UWidget* W = L->InSight(i) ? L->RowWidget(i) : nullptr;
+			if (W && WhereIs(W, R, Known) && Weigh(R)) { To = nullptr; ToList = L; ToRow = i; }
+		}
+	}
+	if (ToList) { HoldRow(ToList, ToRow); return true; }
+	if (To) { Hold(To); return true; }
+	return false;
 }
 
 void ULcarsPanel::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
@@ -137,9 +319,22 @@ void ULcarsPanel::Tend(float Dt)
 		if (!C.Equals(B.Color)) { B.Color = C; B.Bar->SetFillColorAndOpacity(C); if (B.Cap) { B.Cap->SetBrushColor(C); } }
 	}
 	Put(StatusLabel, StatusText().ToUpper());
-	const bool bNotice = FApp::GetCurrentTime() < NoticeUntil;
-	if (HintLabel && (bNotice || HintLabel->GetColorAndOpacity().GetSpecifiedColor() != Lcars::Dim)) { HintLabel->SetColorAndOpacity(FSlateColor(bNotice ? NoticeColor : Lcars::Dim)); }
-	Put(HintLabel, bNotice ? NoticeText : HintText());
+	const double Now = FApp::GetCurrentTime();
+	while (Notices.Num() > 0 && Notices[0].Until >= 0.0 && Now >= Notices[0].Until) { Notices.RemoveAt(0); }
+	const bool bNotice = Notices.Num() > 0;
+	if (bNotice && Notices[0].Until < 0.0) { Notices[0].Until = Now + Notices[0].Seconds; }
+	if (HintLabel && (bNotice || HintLabel->GetColorAndOpacity().GetSpecifiedColor() != Lcars::Dim)) { HintLabel->SetColorAndOpacity(FSlateColor(bNotice ? Notices[0].Color : Lcars::Dim)); }
+	Put(HintLabel, bNotice ? Notices[0].Text : HintText());
+
+	// What the keys are on, when what it stood in has been filled afresh: the one of the same name.
+	if (Held.List && (!Held.List->Num || Held.List->Num() == 0)) { LetGo(); }
+	else if (Held.List) { Held.Row = FMath::Min(Held.Row, Held.List->Num() - 1); Held.List->HeldRow = Held.Row; }
+	else if (!Held.Name.IsEmpty() && (!Held.Button.IsValid() || !Held.Button->GetIsEnabled() || !LcarsKeys::IsOut(Held.Button.Get())))
+	{
+		const FString Name = Held.Name; ULcarsButton* Again = nullptr;
+		for (const ULcarsButtonBinding* B : Bindings) { ULcarsButton* L = B && B->Label == Name ? Cast<ULcarsButton>(B->Button.Get()) : nullptr; if (L && L->GetIsEnabled() && LcarsKeys::IsOut(L)) { Again = L; break; } }
+		LetGo(); Hold(Again);
+	}
 
 	for (ULcarsButtonBinding* B : Bindings) { if (ULcarsButton* L = B ? Cast<ULcarsButton>(B->Button.Get()) : nullptr) { L->Advance(Dt); } }
 	for (ULcarsList* L : Lists) { if (L) { L->Advance(Dt); } }
@@ -204,8 +399,19 @@ USlonkUIRoot* ULcarsPanel::GetUIRoot() const { AStarshipPlayerController* PC = C
 
 void ULcarsPanel::Notice(const FString& Text, const FLinearColor& Color, float Seconds)
 {
-	NoticeText = Text.Replace(TEXT("\n"), TEXT("  ")); NoticeColor = Color; NoticeUntil = FApp::GetCurrentTime() + Seconds;
+	const double Now = FApp::GetCurrentTime();
+	if (Now - NoticeAt > 0.25) { Notices.Reset(); }
+	NoticeAt = Now;
+	const TArray<FString> Pieces = Lcars::Fitting(Text, Lcars::Font(Lcars::NoteType), HintRoom);
+	for (int32 i = 0; i < Pieces.Num(); ++i)
+	{
+		const bool bLast = i == Pieces.Num() - 1;
+		// (Each as long as it takes to read; the last as long as was asked, if that was all there was.)
+		Notices.Add({ Pieces[i] + (bLast ? TEXT("") : TEXT(" ...")), Color, bLast && i == 0 ? Seconds : 1.5f + Pieces[i].Len() / 22.f });
+	}
 }
+
+FString ULcarsPanel::HintNow() const { return HintLabel ? HintLabel->GetText().ToString() : FString(); }
 
 void ULcarsPanel::Say(const FString& Text, bool bGood, float Seconds) const
 {
@@ -259,6 +465,7 @@ void ULcarsPanel::UnbindIn(UPanelWidget* Box)
 		for (const UPanelWidget* P = Button ? Button->GetParent() : nullptr; P && !bIn; P = P->GetParent()) { bIn = P == Box; }
 		if (!bIn) { continue; }
 		if (Button) { Button->OnClicked.RemoveDynamic(B, &ULcarsButtonBinding::Fire); }
+		if (Button && Button == Held.Button.Get()) { Held.Button = nullptr; }   // (its name is kept: see Tend)
 		Bindings.RemoveAt(i);
 	}
 }
@@ -545,6 +752,7 @@ UVerticalBox* ULcarsPanel::AddColumn(UHorizontalBox* Into, float Width, bool bSc
 		Lcars::StyleScroll(Scroll);
 		Scroll->AddChild(Column);
 		if (OutScroll) { *OutScroll = Scroll; }
+		Reads.Add(Scroll);
 		Is = Scroll;
 	}
 	const bool bFirst = Into->GetChildrenCount() == 0;
@@ -704,7 +912,9 @@ void ULcarsPanel::BuildFrame()
 		// (Never so long that it pushes the blocks after it out of the frame.)
 		HintLabel->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
 		USizeBox* HintBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
-		HintBox->SetMaxDesiredWidth(FMath::Max(W - BarX - (168.f + 180.f) * Wide - 48.f - 5.f * Gap - 32.f - 60.f, 80.f)); HintBox->AddChild(HintLabel); HintBox->SetClipping(EWidgetClipping::ClipToBounds);
+		const float Room = FMath::Max(W - BarX - (168.f + 180.f) * Wide - 48.f - 5.f * Gap - 32.f - 60.f, 80.f);
+		HintRoom = Room - 24.f;   // (what is said is cut to it, with room for the dots)
+		HintBox->SetMaxDesiredWidth(Room); HintBox->AddChild(HintLabel); HintBox->SetClipping(EWidgetClipping::ClipToBounds);
 		if (UHorizontalBoxSlot* S = Bar->AddChildToHorizontalBox(Piece(HintBox))) { S->SetPadding(FMargin(16.f, 0.f, 16.f + Gap, 0.f)); S->SetVerticalAlignment(VAlign_Center); }
 		Seg(Bar, MakeBlock(WidgetTree, Lilac, Square), 0.f);
 		Seg(Bar, MakeBlock(WidgetTree, Salmon, Square), 180.f * Wide);
@@ -804,5 +1014,7 @@ void ULcarsPopup::Populate()
 		if (UHorizontalBoxSlot* S = Row->AddChildToHorizontalBox(Box)) { S->SetPadding(FMargin(Lcars::Gap, 0.f, 0.f, 0.f)); }
 		const int32 Index = i;
 		Bind(B, [this, Index]() { TFunction<void(int32)> Cb = OnChoice; Close(); if (Cb) { Cb(Index); } }, Buttons[i]);
+		// (The keys are on the last from the start: every dialog has the answer that does nothing there.)
+		if (i == Buttons.Num() - 1) { Hold(B); }
 	}
 }

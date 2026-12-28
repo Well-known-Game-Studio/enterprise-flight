@@ -114,8 +114,8 @@ void ULcarsBrowser::Pressed(int32 Index)
 
 FString ULcarsBrowser::HintText() const
 {
-	return bOpen ? TEXT("List, or Backspace: the whole list      Up, Down: the one before, the next      Page Up, Page Down: read on      Esc: close")
-		: TEXT("Up, Down: choose      Enter: open      Tab: the next page      Esc: close");
+	return bOpen ? TEXT("Backspace: the whole list      Up, Down: the one before, the next      Left, Right: the buttons      Page Up, Page Down: read on      Esc: close")
+		: TEXT("Up, Down: choose      Enter: open      Left: the buttons      Tab: the next page      Esc: close");
 }
 
 bool ULcarsBrowser::OnKey(const FKey& Key, bool bShift)
@@ -127,6 +127,8 @@ bool ULcarsBrowser::OnKey(const FKey& Key, bool bShift)
 	auto Read = [&](float By) { const float H = ReadScroll->GetCachedGeometry().GetLocalSize().Y; ReadScroll->SetScrollOffset(FMath::Clamp(ReadScroll->GetScrollOffset() + By * H, 0.f, ReadScroll->GetScrollOffsetOfEnd())); return true; };
 	if (Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up) { return Go(At < 0 ? 0 : At - 1); }
 	if (Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down) { return Go(At < 0 ? 0 : At + 1); }
+	if (Key == EKeys::Gamepad_RightStick_Up) { return Read(-0.25f); }
+	if (Key == EKeys::Gamepad_RightStick_Down) { return Read(0.25f); }
 	if (Key == EKeys::PageUp) { return bOpen ? Read(-0.85f) : Go(At - Page); }
 	if (Key == EKeys::PageDown) { return bOpen ? Read(0.85f) : Go(At + Page); }
 	if (Key == EKeys::Home) { return bOpen ? Read(-1.0e4f) : Go(0); }
@@ -136,12 +138,27 @@ bool ULcarsBrowser::OnKey(const FKey& Key, bool bShift)
 	return Super::OnKey(Key, bShift);
 }
 
+TArray<UPanelWidget*> ULcarsBrowser::HoldFirstIn(const FVector2f& Way) const
+{
+	// Left is the column of buttons; right, what there is to do about what is being read.
+	if (Way.X < 0.f) { return { Sidebar.Get() }; }
+	if (!bOpen) { return { Reading.Get() }; }
+	return { Aside.Get(), AsideTop.Get(), AsideFoot.Get(), Reading.Get() };
+}
+
 void ULcarsBrowser::Refresh()
 {
 	Super::Refresh();
-	if (!List) { return; }
-	if (const FString Key = ListKey(); Key != LastList) { LastList = Key; GatherRows(); List->Empty = EmptyText(); List->Renew(); LastRow = -2; }
-	if (const int32 Row = ChosenRow(); Row != LastRow) { LastRow = Row; List->Renew(); List->Show(Row); }
+	if (!List || IsPressing()) { return; }   // (nothing goes from under the pointer while it presses)
+	if (const FString Key = ListKey(); Key != LastList)
+	{
+		// What it lists has changed: the chosen one is followed to its new place if it was in sight, and if it was not the
+		// list has been scrolled away from it, and stays where it is.
+		const bool bFollow = LastRow == -2 || List->InSight(LastRow);
+		LastList = Key; GatherRows(); List->Empty = EmptyText(); List->Renew();
+		if (!bFollow) { LastRow = ChosenRow(); }
+	}
+	if (const int32 Row = ChosenRow(); Row != LastRow) { const bool bNewList = LastRow == -2; LastRow = Row; List->Renew(); List->Show(bNewList ? FMath::Max(Row, 0) : Row); }
 	if (bOpen && ChosenRow() == INDEX_NONE) { SetOpen(false); }   // (what was open has gone)
 	if (const FString Is = ListTitle().ToUpper(); !ListHead->GetText().ToString().Equals(Is, ESearchCase::CaseSensitive)) { ListHead->SetText(FText::FromString(Is)); }
 	const FString About = Subject() + (bOpen ? TEXT("|open") : TEXT("|list"));
