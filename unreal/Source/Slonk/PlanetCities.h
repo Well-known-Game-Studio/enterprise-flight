@@ -93,6 +93,9 @@ namespace SlonkCities
 	SLONK_API double OffStreetCm(const FPlanetTerrainParams& P, const FTownSite& Town, const FVector& Dir, double Scale = 1.0);
 	/** A grid town's lots, cm from one to the next, by its number. */
 	SLONK_API double LotPitchCm(uint32 Seed);
+	/** The same whatever the figure of a people's towns (FCivilization::Figure), and as great as they are: under 0 in a street, and
+	 *  in a park of a honeycomb's or of a town's in rings under -10 m, times how great they are (PlanScale). */
+	SLONK_API double OffStreetCm(const FPlanetTerrainParams& P, const FCivilization& Civ, const FTownSite& Town, const FVector& Dir);
 	/** How much greater than ours a people's cities are laid out, streets, lots and all: as they themselves are, where they are
 	 *  greater than us (OffStreetsCm's Scale, and the ground's TownScale). A smaller people keep to blocks of our size, with more
 	 *  and lower storeys in each: blocks of theirs would be four times as many as a city can have. */

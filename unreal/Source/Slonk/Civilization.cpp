@@ -31,6 +31,21 @@ FString FCivilization::AgeName() const
 	}
 }
 
+FString FCivilization::BuildsHow() const
+{
+	if (!bInhabited || bColonists || StreetGrid <= 0.f || (Massing == EMassing::Plain && Figure == ETownFigure::Square)) { return FString(); }
+	FString How;
+	switch (Massing)
+	{
+	case EMassing::Stacked: How = TEXT("cities stacked block on block and disc on disc, wider above than below"); break;
+	case EMassing::Hanging: How = TEXT("cities hung from great frames, clear of the ground"); break;
+	case EMassing::Buried: How = TEXT("cities dug into the ground, all turf and wells of storeys"); break;
+	default: How = Figure == ETownFigure::Hex ? TEXT("cities of six-sided blocks") : TEXT("cities of blocks and towers"); break;
+	}
+	if (Figure != ETownFigure::Square) { How += Figure == ETownFigure::Hex ? TEXT(", their streets a honeycomb") : TEXT(", their streets in rings about the heart"); }
+	return How;
+}
+
 FString FCivilization::Describe() const
 {
 	if (!bInhabited) { return TEXT("No inhabitants"); }
@@ -52,13 +67,8 @@ FString FCivilization::Describe() const
 		default: Who = TEXT("A starfaring people: spires and domes of white and glass"); break;
 		}
 		// (An alien way of building in place of ours, which the line above has.)
-		if (Massing != EMassing::Plain)
-		{
-			const TCHAR* How = Massing == EMassing::Stacked ? TEXT("cities stacked disc on disc, wider above than below")
-				: Massing == EMassing::Hanging ? TEXT("cities hung from masts, the ground under them open") : TEXT("cities sunk in the ground, mounds and wells of storeys");
-			Who = FString::Printf(TEXT("%s %s people: %s"), Age == ETechAge::Industrial ? TEXT("An") : TEXT("A"), *AgeName(), How);
-		}
-		if (Figure != ETownFigure::Square) { Who += Figure == ETownFigure::Hex ? TEXT(", laid out in hexagons") : TEXT(", laid out in rings"); }
+		const FString How = BuildsHow();
+		if (!How.IsEmpty()) { Who = FString::Printf(TEXT("%s %s people: %s"), Age == ETechAge::Industrial ? TEXT("An") : TEXT("A"), *AgeName(), *How); }
 	}
 	if (BodyScale >= 1.25f || BodyScale <= 0.8f) { Who += FString::Printf(TEXT(", their doors made for a people %.1f times our height"), BodyScale); }
 	if (CliffAffinity >= 0.5f) { Who += TEXT(", many of their towns built into the cliffs"); }

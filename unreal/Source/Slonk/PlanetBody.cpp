@@ -1075,6 +1075,8 @@ void APlanetBody::ResolveStyleFromArchetype()
 	// the style lit keeps an electric people, one it left dark may have a people before electricity, and the deserts,
 	// oceans and ice worlds have their own. Their age sets the ground's glow and its colour.
 	Civ = SlonkCivs::Natives(Type, Hash, Style.NightLightIntensity > 0.f);
+	// And as strange as their world is: how they build, and how big they are.
+	SlonkCivs::Alienate(Civ, Genome.Strangeness, Hash);
 	if (Civ.bInhabited) { Style.NightLightIntensity = Civ.GroundLights; Style.NightLightColor = Civ.LightColor; }
 
 	// The alien layer, last: at strangeness 0 (home, the charted neighbours) it leaves the style exactly as the
@@ -3630,11 +3632,31 @@ void APlanetBody::SetNightLights(float Intensity)
 		ConfigureFauna();
 	}
 	const FCivilization& Now = GetPeople();
-	if (HasCities() != bHadCities || Now.bInhabited != Was.bInhabited || Now.bColonists != Was.bColonists || Now.Age != Was.Age || Now.Organic != Was.Organic)
+	if (HasCities() != bHadCities || Now.bInhabited != Was.bInhabited || Now.bColonists != Was.bColonists || Now.Age != Was.Age || Now.Organic != Was.Organic
+		|| Now.Massing != Was.Massing || Now.Figure != Was.Figure || Now.BodyScale != Was.BodyScale)
 	{
 		ApplyBuildingParams();
 		ClearCities();
 	}
+}
+
+const FCivilization* APlanetBody::NativesOfNamedWorld(UWorld* World, const FString& Name)
+{
+	if (!World) { return nullptr; }
+	for (TActorIterator<APlanetBody> B(World); B; ++B) { if (B->GetDisplayName() == Name) { return B->HasNatives() ? &B->GetPeople() : nullptr; } }
+	return nullptr;
+}
+
+const FCivilization* APlanetBody::SpacefarersHere(UWorld* World)
+{
+	if (!World) { return nullptr; }
+	// (The first by name, whatever order the worlds were made in: a cooked game keeps another.)
+	const APlanetBody* Of = nullptr;
+	for (TActorIterator<APlanetBody> B(World); B; ++B)
+	{
+		if (B->HasNatives() && B->GetPeople().Age == ETechAge::Starfaring && !B->GetPeople().Species.IsEmpty() && (!Of || B->GetDisplayName() < Of->GetDisplayName())) { Of = *B; }
+	}
+	return Of ? &Of->GetPeople() : nullptr;
 }
 
 bool APlanetBody::IsNamedWorldInhabited(UWorld* World, const FString& Name)
@@ -4690,6 +4712,8 @@ void APlanetBody::ApplyTerrainMaterialParams()
 	// reads them.
 	Terrain->SetScalarParameter(TEXT("StreetGrid"), GetPeople().StreetGrid);
 	Terrain->SetScalarParameter(TEXT("StreetAge"), (float)(uint8)GetPeople().Age);
+	Terrain->SetScalarParameter(TEXT("TownFigure"), (float)(uint8)GetPeople().Figure);
+	Terrain->SetScalarParameter(TEXT("TownLawns"), GetPeople().Massing == EMassing::Buried ? 1.f : 0.f);
 	Terrain->SetScalarParameter(TEXT("TownScale"), (float)SlonkCities::PlanScale(GetPeople()));
 	Terrain->SetTowns(TownsMap, TownsNearCm());
 	Terrain->SetScalarParameter(TEXT("SettleWet"), FMath::Max(GetPeople().WetMin, -1.f));

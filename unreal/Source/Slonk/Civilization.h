@@ -90,6 +90,9 @@ struct FCivilization
 	FString AgeName() const;
 	/** A sentence for the science scanner: who they are and how they build. */
 	FString Describe() const;
+	/** What is strange in how their cities are built, as a phrase ("cities hung from great frames, ... laid out in hexagons"); empty
+	 *  where they build as we do. */
+	FString BuildsHow() const;
 };
 
 namespace SlonkCivs

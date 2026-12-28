@@ -569,7 +569,12 @@ void UScienceScannerComponent::FactsForWorld(const APlanetBody* P, FScanRecord& 
 	if (S.bRings) { R.Facts.Add(FString::Printf(TEXT("Ring system from %.1f to %.1f radii"), S.RingInner, S.RingOuter)); }
 	// Who lives here, and how they build; the lights alone for the Federation's own colonists.
 	const FCivilization& Who = P->GetPeople();
-	if (Who.bInhabited && !Who.bColonists) { R.Facts.Add(TEXT("Inhabited: ") + Who.Describe()); }
+	if (Who.bInhabited && !Who.bColonists)
+	{
+		R.Facts.Add(TEXT("Inhabited: ") + Who.Describe());
+		// (Who talks by radio is heard to say who they are.)
+		if (Who.Age >= ETechAge::Modern && !Who.Species.IsEmpty()) { R.Facts.Add(FString::Printf(TEXT("Their broadcasts name them: the %s"), *Who.Species)); }
+	}
 	if (S.NightLightIntensity > 0.001f) { R.Facts.Add(Who.bColonists ? TEXT("Artificial lighting on the night side: a Federation colony") : TEXT("Artificial lighting on the night side")); }
 
 	// Discoveries: certain ones from what the world is, otherwise a seeded roll. A native people is the find, worth
@@ -583,7 +588,9 @@ void UScienceScannerComponent::FactsForWorld(const APlanetBody* P, FScanRecord& 
 		const bool bVowel = Age.Len() > 0 && FString(TEXT("aeiou")).Contains(Age.Left(1));
 		R.Discovery = FString::Printf(TEXT("%s %s %s%s%s%s"), bVowel ? TEXT("An") : TEXT("A"), *Age, Who.Age <= ETechAge::Iron ? TEXT("people") : TEXT("civilisation"), Who.IsOrganic() ? TEXT(" that grows its cities") : TEXT(""),
 			bPreWarp ? TEXT(", pre-warp") : TEXT(", warp-capable"), Who.CliffAffinity >= 0.5f ? TEXT(", cliff dwellers") : TEXT(""));
-		R.Bonus += 200 + (Who.Age <= ETechAge::Iron ? 100 : 0) + (Who.IsOrganic() || Who.CliffAffinity >= 0.5f ? 50 : 0);
+		const FString How = Who.BuildsHow();
+		if (!How.IsEmpty()) { R.Discovery += TEXT(": ") + How; }
+		R.Bonus += 200 + (Who.Age <= ETechAge::Iron ? 100 : 0) + (Who.IsOrganic() || Who.CliffAffinity >= 0.5f || !How.IsEmpty() ? 50 : 0);
 	}
 	// A vanished people's stones, where the world has them standing: the find is certain, and there to be landed beside.
 	else if (!bGiant && (P->LandmarkProfile.Has(ELandmark::Monolith) || P->LandmarkProfile.Has(ELandmark::Ring)))

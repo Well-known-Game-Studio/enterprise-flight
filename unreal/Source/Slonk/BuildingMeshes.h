@@ -37,6 +37,18 @@ enum class EBuildingKind : uint8
 	Garden,			// storeys stepped back one over the other, each roof the garden of the next
 	Needle,			// a stem with a disc of rooms near its top
 	Tree,			// no building: a tree of a town's avenues and gardens, tinted as its world's woods are
+	// What stranger peoples build (Civilization.h's EMassing and ETownFigure).
+	Stack,			// five blocks set askew one on the other
+	Discs,			// broad discs of rooms on a stem, each wider than the one under it, gardens on them
+	Flare,			// a six-sided tower that widens as it climbs
+	Perch,			// a house: a long room across the top of a small one
+	Gantry,			// a frame on four legs, three towers hung from it clear of the ground
+	Stalk,			// three round cabins hung about a mast
+	Mound,			// a house under a mound of turf: its front, a light on either side and a pane at the top
+	Well,			// a round court of terraces behind a bank of turf
+	Lantern,		// a great mound with a blade of glass standing out of it, the light of all that is under it
+	HexBlock,		// a six-sided block, its front a flat side; as wide from corner to corner as it is deep times 1.155
+	HexTower,		// three six-sided tiers with setbacks
 	Count
 };
 
@@ -63,6 +75,8 @@ namespace SlonkBuildings
 	 *  not on an invisible box; a fire has none. (M_Building reads the kind's index from custom data 3: the order of
 	 *  EBuildingKind is the material's too.) */
 	SLONK_API UStaticMesh* GetMesh(EBuildingKind Kind);
+	/** How many sides the ground plan of what stranger peoples build has: 6, or 0 where it is round, 4 of anything else. */
+	SLONK_API int32 Sides(EBuildingKind Kind);
 	/** The kind's name, for logs and tests. */
 	SLONK_API const TCHAR* KindName(EBuildingKind Kind);
 	/** The kind's shape as built, for the tests: its enclosed volume (m^3 of the 1 m unit box; positive when its faces

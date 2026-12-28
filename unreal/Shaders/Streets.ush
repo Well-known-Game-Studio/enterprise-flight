@@ -129,7 +129,7 @@ float SlonkStLamps(float U, float V, float Side, float W)
 // A point L of a town's ground: Pitch its lots', Rr its radius, H its number, Strong how strong a town it is; W the pixel's width
 // along x and y; Ground what the wild ground is there, Grass the world's living green, Green how
 // well things grow in it.
-FSlonkStreets SlonkGridStreets(float2 L, float Pitch, float Rr, uint H, bool bCity, float Strong, float Age, float2 W, float Night, float3 Light, float Time, float3 Ground, float3 Grass, float Green)
+FSlonkStreets SlonkGridStreets(float2 L, float Pitch, float Rr, uint H, bool bCity, float Strong, float Lawns, float Age, float2 W, float Night, float3 Light, float Time, float3 Ground, float3 Grass, float Green)
 {
 	FSlonkStreets O = (FSlonkStreets)0;
 	const float Wm = max(max(W.x, W.y), 1.0);
@@ -154,14 +154,14 @@ FSlonkStreets SlonkGridStreets(float2 L, float Pitch, float Rr, uint H, bool bCi
 	const float2 Lot = round(L / Pitch), In = L / Pitch - Lot;
 	const uint Hl = SlonkBdMix(H, (uint)((int)Lot.x + 4096) * 65537u + (uint)((int)Lot.y + 4096));
 	const float D2 = dot(Lot, Lot) * Pitch * Pitch / (Rr * Rr);
-	const float Urban = saturate(SlonkStUrban(D2, Strong) + 0.25 * (SlonkBdU(SlonkBdMix(Hl, 81u)) - 0.5));
+	const float Urban = (1.0 - Lawns) * saturate(SlonkStUrban(D2, Strong) + 0.25 * (SlonkBdU(SlonkBdMix(Hl, 81u)) - 0.5));
 	const float3 M = float3(L * 0.01, 0.0);
 	// (Worn and patched by a tenth or so, in broad patches: more, and in small ones, it was dirty from the air.)
 	const float Mottle = 1.0 + 0.16 * (SlonkBdNoise(M * 0.13) - 0.5) * (1.0 - smoothstep(200.0, 800.0, Wm)) + 0.12 * (SlonkBdNoise(M * 1.3) - 0.5) * (1.0 - smoothstep(20.0, 80.0, Wm));
 	const float3 Lawn = lerp(Ground, Grass * (0.42 + 0.26 * SlonkBdU(SlonkBdMix(Hl, 82u))), 0.75 * Green);
 	const float3 Yard = lerp(float3(0.27, 0.265, 0.25), Ground, 0.25) * (0.8 + 0.3 * SlonkBdU(SlonkBdMix(Hl, 83u)));
 	// (A garden's hedges between one plot and the next, and beds in it.)
-	const float Hedge = max(SlonkBdSpan(In.x * Pitch, -45.0, 45.0, W.x), SlonkBdSpan(In.y * Pitch, -45.0, 45.0, W.y)) * (Urban < 0.5 ? 1.0 : 0.0);
+	const float Hedge = max(SlonkBdSpan(In.x * Pitch, -45.0, 45.0, W.x), SlonkBdSpan(In.y * Pitch, -45.0, 45.0, W.y)) * (Urban < 0.5 ? 1.0 - Lawns : 0.0);
 	float3 Garden = Lawn * lerp(1.0, 0.8 + 0.4 * SlonkBdNoise(M * 0.9 + 4.0), Wm < 200.0 ? 1.0 : 0.0);
 	Garden = lerp(Garden, Lawn * 0.45, 0.8 * Hedge);
 	O.Col = lerp(Garden, Yard * Mottle, smoothstep(0.35, 0.65, Urban));
@@ -246,5 +246,115 @@ FSlonkStreets SlonkGridStreets(float2 L, float Pitch, float Rr, uint H, bool bCi
 		}
 	}
 	O.Cover = 1.0;
+	return O;
+}
+
+// The towns of stranger peoples (ETownFigure; PlanetCities.cpp's FHexPlan and FRingPlan, number for number), one block of ground and
+// the nearest street to a point of it.
+struct FSlonkBlock
+{
+	float Off, Side, Along;     // how far from the nearest street's middle, the same with a sign for which side of it, and how far along it
+	float D2;                   // how far out from the heart the block is, its square, the town's radius 1
+	uint H;                     // its number
+	bool bPark, bHeart;
+};
+
+// Six-sided blocks, two of their sides along x, one in seven of them a park.
+FSlonkBlock SlonkHexBlock(float2 L, float Pitch, float Rr, uint H)
+{
+	FSlonkBlock O = (FSlonkBlock)0;
+	const float Half = 1.15 * Pitch;
+	const float2 Rep = float2(3.0 * 1.1547005 * Half, 2.0 * Half);
+	const float2 C1 = Rep * round(L / Rep), C2 = 0.5 * Rep + Rep * round((L - 0.5 * Rep) / Rep);
+	const float2 C = dot(L - C1, L - C1) <= dot(L - C2, L - C2) ? C1 : C2;
+	const int A = (int)round(C.x / (0.5 * Rep.x)), B = (int)round(C.y / Rep.y - 0.5 * (float)A);
+	const float2 P = L - C;
+	const float3 D = float3(P.y, dot(P, float2(0.8660254, 0.5)), dot(P, float2(0.8660254, -0.5)));
+	const float3 Ad = abs(D);
+	const float Out = max(Ad.x, max(Ad.y, Ad.z));
+	const float Way = Out == Ad.x ? D.x : (Out == Ad.y ? D.y : D.z);
+	O.Off = Half - Out;
+	O.Side = Way > 0.0 ? -O.Off : O.Off;
+	O.Along = Out == Ad.x ? P.x : (Out == Ad.y ? dot(P, float2(-0.5, 0.8660254)) : dot(P, float2(0.5, 0.8660254)));
+	O.D2 = dot(C, C) / (Rr * Rr);
+	O.H = SlonkBdMix(H, (uint)(A + 4096) * 65537u + (uint)(B + 4096));
+	O.bPark = (((A + 3 * B) % 7) + 7) % 7 == 0;
+	O.bHeart = A == 0 && B == 0;
+	return O;
+}
+
+// A street round the heart at every step, streets out from one to the next, every fourth ring of blocks a park.
+FSlonkBlock SlonkRingBlock(float2 L, float Pitch, float Rr, uint H)
+{
+	FSlonkBlock O = (FSlonkBlock)0;
+	const float Step = 2.0 * Pitch;
+	const float R = max(length(L), 1.0);
+	const int K = (int)floor(R / Step);
+	const float Kn = max(1.0, round(R / Step));
+	const float Ring = R - Step * Kn;
+	const float A = abs(L.x) + abs(L.y) > 1.0 ? atan2(L.y, L.x) : 0.0;
+	const float Num = K < 2 ? 6.0 : (K < 4 ? 12.0 : (K < 8 ? 24.0 : (K < 16 ? 48.0 : 96.0)));
+	const float Sector = 6.2831853 / Num;
+	const float Spoke = R * sin(A - Sector * round(A / Sector));
+	const bool bRing = K < 1 || abs(Ring) < abs(Spoke);
+	O.Side = bRing ? Ring : Spoke;
+	O.Off = abs(O.Side);
+	O.Along = bRing ? A * Step * Kn : R;
+	O.D2 = (K + 0.5) * Step * (K + 0.5) * Step / (Rr * Rr);
+	O.H = SlonkBdMix(H, (uint)K * 977u + (uint)((int)floor(A / Sector) + 512));
+	O.bPark = K < 1 || K % 4 == 3;
+	O.bHeart = K < 1;
+	return O;
+}
+
+// The ground of such a town, as SlonkGridStreets has the other's. Nothing drives in its streets: they are paved pale from wall to
+// wall, a line of light down each side of the way, and its parks are laid out about paths.
+FSlonkStreets SlonkFigureStreets(bool bRings, float2 L, float Pitch, float Rr, uint H, bool bCity, float Strong, float Lawns, float Age, float2 W, float Night, float3 Light, float3 Ground, float3 Grass, float Green)
+{
+	FSlonkStreets O = (FSlonkStreets)0;
+	const float Wm = max(max(W.x, W.y), 1.0);
+	FSlonkBlock B;
+	if (bRings) { B = SlonkRingBlock(L, Pitch, Rr, H); } else { B = SlonkHexBlock(L, Pitch, Rr, H); }
+	const bool bSquare = B.bHeart && bCity && Age > 2.5;
+	const float Road = SlonkBdSpan(B.Off, -SLONK_ST_ROAD, SLONK_ST_ROAD, Wm), Walk = SlonkBdSpan(B.Off, -SLONK_ST_FRONT, SLONK_ST_FRONT, Wm);
+	const float Urban = B.bPark ? 0.0 : (1.0 - Lawns) * saturate(SlonkStUrban(B.D2, Strong) + 0.25 * (SlonkBdU(SlonkBdMix(B.H, 81u)) - 0.5));
+	const float3 M = float3(L * 0.01, 0.0);
+	const float Mottle = 1.0 + 0.16 * (SlonkBdNoise(M * 0.13) - 0.5) * (1.0 - smoothstep(200.0, 800.0, Wm)) + 0.12 * (SlonkBdNoise(M * 1.3) - 0.5) * (1.0 - smoothstep(20.0, 80.0, Wm));
+	const float3 Slabs = Age > 3.5 ? float3(0.5, 0.5, 0.49) : (Age > 2.5 ? float3(0.36, 0.35, 0.33) : float3(0.26, 0.24, 0.21));
+	const float3 Lawn = lerp(Ground, Grass * (0.42 + 0.26 * SlonkBdU(SlonkBdMix(B.H, 82u))), 0.75 * Green);
+	const float3 Yard = lerp(float3(0.27, 0.265, 0.25), Ground, 0.25) * (0.8 + 0.3 * SlonkBdU(SlonkBdMix(B.H, 83u)));
+	const float Built = smoothstep(0.35, 0.65, Urban);
+	O.Col = lerp(Lawn * lerp(1.0, 0.8 + 0.4 * SlonkBdNoise(M * 0.9 + 4.0), Wm < 200.0 ? 1.0 : 0.0), Yard * Mottle, Built);
+	O.Hard = Built;
+	O.Rough = 0.92;
+	// A park's path, all the way round it, inside its trees.
+	const float Path = B.bPark && !B.bHeart ? SlonkBdSpan(B.Off, 1500.0, 1750.0, Wm) : 0.0;
+	O.Col = lerp(O.Col, Slabs * 0.85 * Mottle, Path);
+	// The square at the heart, its stones laid out from it.
+	if (bSquare) { O.Col = lerp(O.Col, Slabs * 1.1 * Mottle * (1.0 - 0.25 * SlonkBdLines(length(L), 400.0, 14.0, Wm)), 1.0); O.Hard = 1.0; }
+	// The street: slabs across it from wall to wall, the way itself a shade darker.
+	const float3 Pave = Slabs * Mottle * (1.0 - 0.3 * SlonkBdLines(B.Along, 120.0, 3.0, Wm));
+	O.Col = lerp(O.Col, Pave, Walk);
+	O.Col = lerp(O.Col, Pave * (Age > 2.5 ? 0.6 : 0.8), Road);
+	O.Hard = max(O.Hard, max(Walk, Path));
+	O.Rough = lerp(O.Rough, 0.75, Walk);
+	const float Line = Age > 2.5 ? SlonkBdSpan(B.Off, SLONK_ST_ROAD - 14.0, SLONK_ST_ROAD + 14.0, Wm) : 0.0;
+	O.Col = lerp(O.Col, 0.65, 0.6 * Line);
+	if (Night > 0.0)
+	{
+		const float Lamps = SlonkStLamps(B.Side, B.Along + 1500.0, SLONK_ST_ROAD + 60.0, Wm) * step(B.Off, 1500.0) + (bSquare ? 0.12 : 0.0);
+		O.Emis = Light * O.Col * (Night * (34.0 * (Age > 2.5 ? 1.0 : 0.6) * Lamps + 0.8)) + Light * (Night * 11.0 * Line);
+	}
+	O.Cover = 1.0;
+	return O;
+}
+
+// The ground of a town of whichever figure (ETownFigure): 0 square, 1 a honeycomb, 2 rings. Lawns 1 where they build under the
+// ground (EMassing::Buried), and leave it green from street to street.
+FSlonkStreets SlonkTownStreets(float Figure, float2 L, float Pitch, float Rr, uint H, bool bCity, float Strong, float Lawns, float Age, float2 W, float Night, float3 Light, float Time, float3 Ground, float3 Grass, float Green)
+{
+	FSlonkStreets O;
+	if (Figure > 0.5) { O = SlonkFigureStreets(Figure > 1.5, L, Pitch, Rr, H, bCity, Strong, Lawns, Age, W, Night, Light, Ground, Grass, Green); }
+	else { O = SlonkGridStreets(L, Pitch, Rr, H, bCity, Strong, Lawns, Age, W, Night, Light, Time, Ground, Grass, Green); }
 	return O;
 }
