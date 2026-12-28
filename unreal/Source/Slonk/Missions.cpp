@@ -20,6 +20,7 @@
 #include "Frontier.h"
 #include "Impactor.h"
 #include "Leviathan.h"
+#include "GlassWorld.h"
 
 const TCHAR* UMissionSubsystem::SlotName = TEXT("Missions");
 namespace
@@ -209,13 +210,44 @@ namespace
 		for (const FString& L : Lines) { T += TEXT("\n- ") + L; }
 		return T;
 	}
+	// ---- a world under glass --------------------------------------------------------------------------------------
+	// A world four hundred kilometres across under a shell, where a century goes by to the ship's hour and the lamp has
+	// eight hours in it. How they stand is kept in the mission's Gauges (SlonkGlass::Keep), and what each hour's work
+	// makes of a century of theirs is by what sort of people they are (GlassWorld.h, from the mission's Secret), which
+	// is what the captain has to find out: by watching what they do with what is sent, or by an officer who has lived
+	// among them.
+	const TCHAR* GlassHour(int32 N)
+	{
+		static const TCHAR* Names[] = { TEXT("first"), TEXT("second"), TEXT("third"), TEXT("fourth"), TEXT("fifth"), TEXT("sixth"), TEXT("seventh"), TEXT("eighth"), TEXT("ninth"), TEXT("tenth"), TEXT("eleventh"), TEXT("twelfth") };
+		return Names[FMath::Clamp(N - 1, 0, (int32)UE_ARRAY_COUNT(Names) - 1)];
+	}
+	EGlassSend GlassSendOf(FName Does)
+	{
+		for (const TPair<const TCHAR*, EGlassSend>& P : { TPair<const TCHAR*, EGlassSend>(TEXT("Sums"), EGlassSend::Sums), { TEXT("Law"), EGlassSend::Law }, { TEXT("Name"), EGlassSend::Name }, { TEXT("Quiet"), EGlassSend::Quiet }, { TEXT("Tell"), EGlassSend::Tell }, { TEXT("Lamp"), EGlassSend::Lamp } })
+		{
+			if (Does == FName(P.Key)) { return P.Value; }
+		}
+		return EGlassSend::None;
+	}
+	/** Those who would come out to the ship, were she to take off whoever will: by what they take her for; and
+	 *  Starfleet's regard for it. */
+	int32 GlassWouldCome(int32 Awe) { static const int32 N[] = { 24, 60, 400, 800 }; return N[FMath::Clamp(Awe, 0, 3)]; }
+	int32 GlassFewRegard(int32 Awe) { static const int32 N[] = { 8, 12, 18, 22 }; return N[FMath::Clamp(Awe, 0, 3)]; }
+	/** Starfleet's regard for a shell opened by the people under it: the less for each war on the way, and for a shot
+	 *  fired into it. */
+	int32 GlassOpenedRegard(const FMission& M, const FGlassState& S) { return FMath::Max(15, 50 - 8 * S.Wars - (M.Marks.Contains(TEXT("Fired")) ? 12 : 0)); }
+	FString GlassStands(const FGlassState& S)
+	{
+		return FString::Printf(TEXT("they have %s; they live %s; and they take the ship for %s"), SlonkGlass::LearningText(S.Learning), SlonkGlass::ConcordText(S.Concord), SlonkGlass::AweText(S.Awe));
+	}
+	FString GlassHours(int32 N) { return N == 1 ? FString(TEXT("one hour")) : FString::Printf(TEXT("%d hours"), N); }
 	/** A stage at its own place: a Station with no name is any station the ship is alongside. */
 	FMissionStage StageAt(const TCHAR* Title, const FString& Text, EMissionTarget Kind, const FString& Name) { FMissionStage S = Stage(Title, Text, true); S.bOwnTarget = true; S.TargetKind = Kind; S.TargetName = Name; return S; }
 }
 
 FString UMissionSubsystem::KindName(EMissionKind K)
 {
-	static const TCHAR* N[] = { TEXT("Survey"), TEXT("Rescue"), TEXT("Diplomacy"), TEXT("Delivery"), TEXT("Anomaly"), TEXT("Medical"), TEXT("Patrol"), TEXT("Contact"), TEXT("Derelict"), TEXT("Smuggler"), TEXT("Support"), TEXT("Assist"), TEXT("Explore"), TEXT("FirstContact"), TEXT("PreWarp"), TEXT("Beacon"), TEXT("Outpost"), TEXT("Colony"), TEXT("Starbase"), TEXT("Impact"), TEXT("TimeLoop"), TEXT("Leviathan") };
+	static const TCHAR* N[] = { TEXT("Survey"), TEXT("Rescue"), TEXT("Diplomacy"), TEXT("Delivery"), TEXT("Anomaly"), TEXT("Medical"), TEXT("Patrol"), TEXT("Contact"), TEXT("Derelict"), TEXT("Smuggler"), TEXT("Support"), TEXT("Assist"), TEXT("Explore"), TEXT("FirstContact"), TEXT("PreWarp"), TEXT("Beacon"), TEXT("Outpost"), TEXT("Colony"), TEXT("Starbase"), TEXT("Impact"), TEXT("TimeLoop"), TEXT("Leviathan"), TEXT("GlassWorld") };
 	return (int32)K < (int32)EMissionKind::Count ? N[(int32)K] : TEXT("-");
 }
 FString UMissionSubsystem::SourceName(EMissionSource S) { static const TCHAR* N[] = { TEXT("Starfleet"), TEXT("Starbase"), TEXT("Event"), TEXT("Fleet") }; return (int32)S < 4 ? N[(int32)S] : TEXT("-"); }
@@ -408,6 +440,7 @@ void UMissionSubsystem::AdvanceSeconds(float Seconds, const FMissionShipState& S
 	if (LastClockHours >= 0.0 && H < LastClockHours)
 	{
 		const double Back = LastClockHours - H; NextOrdersHours -= Back; NextEventHours -= Back;
+		for (FMission& M : Missions) { if (M.FollowAtHours > 0.0) { M.FollowAtHours = FMath::Max(M.FollowAtHours - Back, 1.0e-3); } }
 		DriveColdUntilHours -= Back;
 	}
 	LastClockHours = H;
@@ -453,6 +486,18 @@ void UMissionSubsystem::AdvanceSeconds(float Seconds, const FMissionShipState& S
 		M.DeadlineStardate = Stardate() + M.HoursLeft / 24.0;
 		if (GetWorld() && !ALeviathan::FindByMission(GetWorld(), M.Id)) { SpawnLeviathan(M); }
 	}
+	// A world under glass is left by a ship that goes to warp, or a long way off: it stands where it is. Its hours too
+	// are spent by what is done and not by the clock; but of one she has gone away from, the end is known when it comes.
+	for (FMission& M : Missions)
+	{
+		if (M.Kind != EMissionKind::GlassWorld) { continue; }
+		if (!M.IsOpen()) { if (M.FollowAtHours > 0.0 && H >= M.FollowAtHours) { GlassFollows(M); } continue; }
+		if (M.State != EMissionState::Active) { continue; }
+		const AGlassWorld* Body = AGlassWorld::FindByMission(GetWorld(), M.Id);
+		if (!bFirstLook && ((Ship.bAtWarp && !IsDriveCold()) || (Body && Body->IsLeftBy(Ship.Location)))) { EndGlass(M, TEXT("Left")); continue; }
+		M.DeadlineStardate = Stardate() + M.HoursLeft / 24.0;
+		if (GetWorld() && !Body) { SpawnGlass(M); }
+	}
 	Expire();
 	if (bSaveWanted) { SaveDelaySeconds -= RealSeconds; if (SaveDelaySeconds <= 0.f) { Save(); } }
 }
@@ -466,6 +511,12 @@ bool UMissionSubsystem::IsHeldInTime() const
 bool UMissionSubsystem::IsCompanyAlongside() const
 {
 	for (const FMission& M : Missions) { if (M.State == EMissionState::Active && M.Kind == EMissionKind::Leviathan) { return true; } }
+	return false;
+}
+
+bool UMissionSubsystem::IsOffGlassWorld() const
+{
+	for (const FMission& M : Missions) { if (M.State == EMissionState::Active && M.Kind == EMissionKind::GlassWorld && IsAtTarget(M)) { return true; } }
 	return false;
 }
 
@@ -686,6 +737,285 @@ void UMissionSubsystem::LeaveLeviathan(FMission& M)
 	Dirty();
 }
 
+void UMissionSubsystem::SpawnGlass(FMission& M)
+{
+	// Its body, off the bow of the ship whose people these are (none in a test, or before the world has her).
+	UWorld* W = GetWorld();
+	AStarshipPawn* Ship = W ? CrewedShip() : nullptr;
+	if (!Ship || !AGlassWorld::Spawn(W, Ship, M.TargetName, M.Id, M.Secret)) { return; }
+	RefreshGlass(M, true);
+}
+
+void UMissionSubsystem::RefreshGlass(FMission& M, bool bAtOnce)
+{
+	// The board, the date it shows, and the look of the thing, by how they stand.
+	if (M.Stages.Num() > 0) { M.Stages[0].Text = GlassText(M); }
+	if (M.State == EMissionState::Active) { M.DeadlineStardate = Stardate() + M.HoursLeft / 24.0; }
+	if (AGlassWorld* Body = AGlassWorld::FindByMission(GetWorld(), M.Id)) { Body->Show(SlonkGlass::Taken(M.Gauges), (float)(M.HoursLeft / FMath::Max(M.PassHours, 1.0)), bAtOnce); }
+}
+
+FString UMissionSubsystem::GlassText(const FMission& M) const
+{
+	auto Has = [&M](const TCHAR* Mark) { return M.Marks.Contains(FName(Mark)); };
+	const FGlassState S = SlonkGlass::Taken(M.Gauges);
+	const int32 Left = FMath::RoundToInt(FMath::Max(M.HoursLeft, 0.0));
+	FString T = FString::Printf(TEXT("A century goes by under the glass to an hour out here. The lamp has %s in it, and when it goes out they go with it. As they stand, %s."), *GlassHours(Left), *GlassStands(S));
+	TArray<FString> Lines;
+	// What would open it, said from the start: how they stand against each part of it is the captain's to compare.
+	Lines.Add(Has(TEXT("Told")) ? TEXT("The shell opens from inside: two wheels, one at each pole, turned in the same hour. They have been told, and will try it in the first century they are able to: all of them together, if they keep treaties; or, in armed camps, one house over the rest.")
+		: TEXT("The shell opens from inside: two wheels, one at each pole, turned in the same hour. That wants flight and wireless, treaties that are kept, and nobody left who takes the ship for a sign or a god: they will not lay a hand to the sky while there is a power in it. And they would have to be told."));
+	if (Has(TEXT("Known"))) { Lines.Add(FString::Printf(TEXT("%s, who has lived among them: \"%s\""), M.Site.IsEmpty() ? TEXT("The officer") : *M.Site, SlonkGlass::TemperText(SlonkGlass::Temper(M.Secret)))); }
+	else
+	{
+		Lines.Add(TEXT("One thing can be sent in an hour, and what a century makes of it is by what sort of people they are. Nobody aboard knows that yet: watch what they do with it."));
+		// (Who it would be: the captain's named party's first, or the science head.)
+		const FCrewMember* Who = nullptr;
+		if (const UCrewRosterSubsystem* R = Roster())
+		{
+			FMissionOption Down; Down.Skill = ECrewSkill::Science; Down.Party = ECrewDepartment::Science;
+			const TArray<int32> Party = PartyFor(M, Down); if (Party.Num() > 0) { Who = R->Find(Party[0]); }
+		}
+		Lines.Add(FString::Printf(TEXT("An officer put down among them for one minute lives twenty months there, and comes back that much older and knowing them. It would be %s, unless a party is named.%s"),
+			Who ? *Who->Styled() : TEXT("whoever is fit"), Has(TEXT("Marks")) ? TEXT(" The wheels carry the marks of the lock we answered: we know where to set them down.") : TEXT(" It may go badly.")));
+	}
+	if (!Has(TEXT("Fed"))) { Lines.Add(TEXT("The core's whole output would buy the lamp three hours more, the once. The core would be twelve hours relighting, and they would see whose hand it came from.")); }
+	// What each other way out costs, said before it is taken.
+	Lines.Add(TEXT("The ship's guns would break the shell in a minute. With steam and iron, and no worse than rivals to each other, most would live through the sky coming down; with less, none would; and engines in armed camps would come out shooting. Starfleet would call it what it is."));
+	Lines.Add(FString::Printf(TEXT("About %d would come away with us if they were asked, by what they take the ship for. It wants an hour. The rest would stay, and the lamp with them."), GlassWouldCome(S.Awe)));
+	Lines.Add(Has(TEXT("Sent")) ? TEXT("The ship can go, by order or at warp. What they do with what she has sent them would be theirs to do alone.")
+		: TEXT("The ship can go, by order or at warp. Nothing has been sent them, and Starfleet would call that the directive kept. The lamp would go out."));
+	if (Has(TEXT("Trimmed"))) { Lines.Add(TEXT("What was learned at the last one's opening has gone into the trim of this one's lamp: it burns an hour the longer.")); }
+	if (Has(TEXT("Wary"))) { Lines.Add(TEXT("The shell is the old road's make, and shut the harder since a lock on it was broken: the lamp burns an hour the shorter.")); }
+	if (Has(TEXT("Fired"))) { Lines.Add(TEXT("The ship has fired on the shell. There is no one under it who has not heard of that.")); }
+	const int32 First = FMath::Max(M.Chronicle.Num() - 4, 0);
+	if (First > 0) { Lines.Add(TEXT("What came of the earlier centuries is in the log below.")); }
+	for (int32 k = First; k < M.Chronicle.Num(); ++k) { Lines.Add(M.Chronicle[k]); }
+	for (const FString& L : Lines) { T += TEXT("\n- ") + L; }
+	return T;
+}
+
+void UMissionSubsystem::GlassOutcome(int32 MissionId, EGlassOutcome Outcome)
+{
+	FMission* MP = nullptr; for (FMission& Each : Missions) { if (Each.Id == MissionId && Each.Kind == EMissionKind::GlassWorld && Each.State == EMissionState::Active) { MP = &Each; } }
+	if (!MP) { return; }
+	FMission& M = *MP;
+	if (Outcome == EGlassOutcome::Broken) { ActSaid.Empty(); BreakGlass(M); ActSaid.Empty(); return; }
+	// The first shot into it, the once: it rings for a year of theirs, and there is no explaining it away.
+	if (M.Marks.Contains(TEXT("Fired"))) { return; }
+	M.Marks.Add(TEXT("Fired")); M.Marks.AddUnique(TEXT("Sent"));
+	FGlassState S = SlonkGlass::Taken(M.Gauges);
+	S.Awe = FMath::Min(S.Awe + 1, SlonkGlass::MaxAwe); SlonkGlass::Keep(S, M.Gauges);
+	M.Log.Add(FString::Printf(TEXT("%.1f  The ship fired on the shell. It rang, and it held."), Stardate()));
+	if (UCrewRosterSubsystem* R = Roster()) { FCrewExperience E; E.Tag = TEXT("World.Broken"); E.Intensity = 0.4f; E.Group = M.Group; E.Text = TEXT("The ship fired on a roof with a world of people under it"); E.bCaptainsChoice = true; R->Experience(E); }
+	Report(TEXT("The shell rang like a bell, Captain, and held. Under it that will have gone on for a year."), FLinearColor(1.f, 0.75f, 0.5f), ECrewDepartment::Science);
+	RefreshGlass(M);
+	Dirty();
+}
+
+void UMissionSubsystem::GlassAfter(FMission& M, const FMissionOption& O, bool bSuccess)
+{
+	// What an act comes to by the rules of the kind. (What is to be said of it goes after the option's own words.)
+	UCrewRosterSubsystem* R = Roster();
+	auto Say = [&](const FString& Text) { ActSaid += (ActSaid.IsEmpty() ? TEXT("") : TEXT(" ")) + Text; M.Log.Add(TEXT("      ") + Text); };
+	if (O.Does == FName(TEXT("Break"))) { BreakGlass(M); return; }
+	if (O.Does == FName(TEXT("Leave"))) { EndGlass(M, TEXT("Left")); return; }
+	if (O.Does == FName(TEXT("Officer")))
+	{
+		// Twenty months lived in the ship's minute, whatever came of them.
+		M.Marks.AddUnique(TEXT("Sent"));
+		const FCrewMember* Who = R ? R->Find(ActLead) : nullptr;
+		if (Who)
+		{
+			if (bSuccess) { M.Site = Who->Styled(); }
+			Say(FString::Printf(TEXT("%s was gone a minute, and is twenty months older."), *Who->Styled()));
+			R->LiveApart(ActLead, 20, FString::Printf(TEXT("under the glass%s"), M.Group.IsNone() ? TEXT("") : *FString::Printf(TEXT(", among the %s"), *M.Group.ToString())), bSuccess ? ECrewSkill::Diplomacy : ECrewSkill::Security);
+		}
+		RefreshGlass(M);
+		return;
+	}
+	FGlassState S = SlonkGlass::Taken(M.Gauges);
+	const EGlassTemper Temper = SlonkGlass::Temper(M.Secret);
+	if (O.Does == FName(TEXT("Few")))
+	{
+		M.Marks.AddUnique(TEXT("Sent"));
+		if (bSuccess) { M.People = GlassWouldCome(S.Awe); Say(FString::Printf(TEXT("%.0f of them are aboard, and the pads are cold. Nobody else is coming."), M.People)); EndGlass(M, TEXT("Few")); return; }
+	}
+	// An hour of the ship's work is a century of theirs, whatever it was spent on.
+	const EGlassSend Send = GlassSendOf(O.Does) == EGlassSend::None ? EGlassSend::Quiet : GlassSendOf(O.Does);
+	if (Send != EGlassSend::Quiet) { M.Marks.AddUnique(TEXT("Sent")); }
+	if (Send == EGlassSend::Lamp && bSuccess) { M.HoursLeft += SlonkGlass::FedHours; DriveColdUntilHours = Hours() + 12.0; }
+	FString Account;
+	const EGlassTurn Turn = SlonkGlass::Century(Temper, S, Send, bSuccess, &Account);
+	SlonkGlass::Keep(S, M.Gauges);
+	Say(Account);
+	// (The board's record of it: what was sent, what they made of it, and how it left them. A sending that went in
+	// ragged is put down as that.)
+	const FString Sent = bSuccess ? FString(SlonkGlass::SendText(Send)) : FString(TEXT("nothing that reached them"));
+	M.Chronicle.Add(FString::Printf(TEXT("The %s century, %s. %s After it %s."), GlassHour(S.Centuries), *Sent, *Account, *GlassStands(S)));
+	M.Log.Add(FString::Printf(TEXT("      After the %s century %s."), GlassHour(S.Centuries), *GlassStands(S)));
+	RefreshGlass(M);
+	if (Turn == EGlassTurn::War)
+	{
+		if (AGlassWorld* Body = AGlassWorld::FindByMission(GetWorld(), M.Id)) { Body->Burn(); }
+		if (R) { FCrewExperience E; E.Tag = TEXT("World.Lost"); E.Intensity = 0.4f; E.Group = M.Group; E.Text = TEXT("A war under the glass, watched from the bridge like weather"); R->Experience(E); }
+	}
+	else if (Turn == EGlassTurn::Opened) { EndGlass(M, TEXT("Opened")); return; }
+	else if (Turn == EGlassTurn::Armed) { EndGlass(M, TEXT("Armed")); return; }
+	else if (Turn == EGlassTurn::Burned) { EndGlass(M, TEXT("Burned")); return; }
+	if (M.HoursLeft < 0.5) { EndGlass(M, TEXT("Dark")); return; }
+	if (O.Does == FName(TEXT("Lamp")) && bSuccess) { Report(TEXT("The lamp has three hours more in it, Captain, and the core has gone cold: twelve hours to relight."), FLinearColor(1.f, 0.75f, 0.5f), ECrewDepartment::Engineering); }
+}
+
+void UMissionSubsystem::BreakGlass(FMission& M)
+{
+	// From outside, by the order on the board or by her own guns: what comes of it is by what they are when it goes.
+	M.Marks.AddUnique(TEXT("Sent"));
+	const FGlassState S = SlonkGlass::Taken(M.Gauges);
+	EndGlass(M, S.Learning >= 3 && S.Concord <= 1 ? TEXT("Armed") : SlonkGlass::CanBearBreaking(S) ? TEXT("Cracked") : TEXT("Shattered"));
+	M.Marks.AddUnique(TEXT("Broken")); Legacy.AddUnique(TEXT("Glass.Broken"));
+}
+
+void UMissionSubsystem::EndGlass(FMission& M, const TCHAR* Exit)
+{
+	// The one place any of these ends: what it was, what Starfleet makes of it, what the crew carry away from it, what
+	// is written of the people, and what is left of the thing in the sky.
+	UCrewRosterSubsystem* R = Roster();
+	UExplorationSubsystem* X = Exploration();
+	AGlassWorld* Body = AGlassWorld::FindByMission(GetWorld(), M.Id);
+	const FGlassState S = SlonkGlass::Taken(M.Gauges);
+	const FString People = M.Group.IsNone() ? FString(TEXT("people under the glass")) : M.Group.ToString();
+	const FLinearColor Good(0.6f, 1.f, 0.6f), Grave(1.f, 0.75f, 0.5f), Plain(0.75f, 0.9f, 1.f);
+	const FName Way(Exit);
+	M.Exit = Way;
+	auto Felt = [&](const TCHAR* Tag, float Intensity, const TCHAR* Text, bool bChoice) { if (R) { FCrewExperience E; E.Tag = Tag; E.Intensity = Intensity; E.Group = M.Group; E.Place = M.TargetName; E.Text = Text; E.bCaptainsChoice = bChoice; R->Experience(E); } };
+	auto Contact = [&](int32 Relation, const TCHAR* Note) { if (X && !M.Group.IsNone()) { X->RecordContact(M.Group.ToString(), Last.SystemName, Relation, Note); } };
+	auto Done = [&](int32 Regard, const TCHAR* Why, const FString& Text) { M.Standing = Regard; ActSaid += (ActSaid.IsEmpty() ? TEXT("") : TEXT(" ")) + Text; CompleteOutside(M, Why, Text); };
+	auto Lost = [&](int32 Loss, const TCHAR* Why, const FString& Text)
+	{
+		ActSaid += (ActSaid.IsEmpty() ? TEXT("") : TEXT(" ")) + Text;
+		M.Log.Add(TEXT("      ") + Text); Close(M, EMissionState::Failed, Why); Standing -= Loss; ++Failed; PayScience(M, Text);
+		Report(FString::Printf(TEXT("%s: failed. Starfleet's regard: %d."), *M.Title, -Loss), FLinearColor(1.f, 0.6f, 0.5f));
+	};
+	auto Struck = [&](float Blow) { if (AStarshipPawn* Ship = GetWorld() ? CrewedShip() : nullptr) { if (Ship->Systems) { Ship->Systems->OnHit(Blow, Blow); } } };
+	if (Way == FName(TEXT("Opened")))
+	{
+		M.ScienceEarned += 300; Legacy.AddUnique(TEXT("Glass.Opened"));
+		Done(GlassOpenedRegard(M, S), TEXT("opened from inside"), FString::Printf(TEXT("Both wheels went round in the one hour. The shell parted from the poles down, and every soul under it was out of doors to see it. They have %s, and a sky."), SlonkGlass::LearningText(S.Learning)));
+		Contact(1, TEXT("They opened their own sky, and the first thing in it was the ship"));
+		Report(FString::Printf(TEXT("Captain, they are hailing us. It is slow, for the first time: their hour is ours now. The %s send their greetings, and ask how long we have been waiting."), *People), Good, ECrewDepartment::Operations);
+		Felt(TEXT("World.Opened"), 0.9f, TEXT("A world opened its own sky, and the ship was there to see it"), true);
+		if (Body) { Body->Open(false); }
+	}
+	else if (Way == FName(TEXT("Armed")))
+	{
+		M.ScienceEarned += 100; Legacy.AddUnique(TEXT("Glass.Armed"));
+		Done(0, TEXT("out, and armed"), TEXT("The shell went, and what came out of it came out in ranks: one house's ships, with the rest of that world burning under them. They fired on the first thing they saw in the sky."));
+		Contact(-1, TEXT("Out from under their glass one house over the rest, and shooting"));
+		Struck(30.f);
+		Report(FString::Printf(TEXT("We are hit, Captain. The %s are out, those who won. They have broken off; I do not think they are done with us."), *People), Grave, ECrewDepartment::Tactical);
+		Felt(TEXT("Contact.Hostile"), 0.7f, TEXT("The ones who came out from under the glass came out shooting"), true);
+		Felt(TEXT("World.Lost"), 0.4f, TEXT("The rest of that world did not come out at all"), true);
+		if (Body) { Body->Burn(); Body->Open(true); }
+	}
+	else if (Way == FName(TEXT("Cracked")))
+	{
+		M.ScienceEarned += 150;
+		Done(5, TEXT("broken from outside"), TEXT("The shell went in a minute, and the sky fell on them in pieces the size of counties. They had engines, and they had each other's word: most of them lived. It was a year before anyone there looked up again."));
+		Contact(0, TEXT("The ship broke their sky to let them out; they have not decided what to call that"));
+		Report(FString::Printf(TEXT("They are alive down there, Captain, most of them. The %s have not answered our hail. I do not know that I would."), *People), Grave, ECrewDepartment::Operations);
+		Felt(TEXT("World.Broken"), 0.8f, TEXT("The ship broke a world's sky to let the people out"), true);
+		if (Body) { Body->Open(true); }
+	}
+	else if (Way == FName(TEXT("Shattered")))
+	{
+		Lost(30, TEXT("broken over their heads"), TEXT("The shell went in a minute. Under it were people who had never thought of the sky as a thing that could fall, with nothing to hold it up and nobody to send to. There are no lights."));
+		Report(TEXT("Nothing on any band, Captain. There is nobody."), Grave, ECrewDepartment::Operations);
+		Felt(TEXT("World.Lost"), 1.f, TEXT("The ship broke the sky over a world, and nobody under it lived"), true);
+		if (Body) { Body->Burn(); Body->Open(true); }
+	}
+	else if (Way == FName(TEXT("Few")))
+	{
+		M.ScienceEarned += 200; Legacy.AddUnique(TEXT("Glass.Few"));
+		Done(GlassFewRegard(S.Awe), TEXT("those who would come taken off"), S.Awe >= 2 ? TEXT("They came up singing, with their old people on their backs, to live in the star. It will be explained to them. The others watch the lamp.")
+			: TEXT("They came with one bag each and a great many questions. They are the ones who can say what it was. The others watch the lamp."));
+		Contact(1, TEXT("A shipload of them were taken off before their lamp went out"));
+		Report(FString::Printf(TEXT("%.0f of the %s aboard, Captain, and quartered where there is room. They have asked for a port on the side the glass is."), M.People, *People), Plain, ECrewDepartment::Operations);
+		Felt(TEXT("Rescue"), 0.7f, TEXT("Taken off from under the glass, those who would come"), true);
+		Felt(TEXT("World.Lost"), 0.5f, TEXT("And the rest of that world left to its lamp"), true);
+	}
+	else if (Way == FName(TEXT("Left")))
+	{
+		// She goes; and what they do with what they have had is known when it is done.
+		const bool bSent = M.Marks.Contains(TEXT("Sent"));
+		Legacy.AddUnique(TEXT("Glass.Left"));
+		int32 After = 0; SlonkGlass::LeftAlone(SlonkGlass::Temper(M.Secret), S, FMath::FloorToInt(M.HoursLeft + 0.01), After);
+		M.FollowAtHours = Hours() + FMath::Max(After, 1);
+		if (!bSent) { Done(10, TEXT("left as it was found"), TEXT("Nothing was sent them, and nothing was said. A star that did not move is gone out of their sky, and that will be in their books.")); }
+		else
+		{
+			const FString Text = TEXT("A star that did not move is gone out of their sky. What it sent them they have yet.");
+			ActSaid += (ActSaid.IsEmpty() ? TEXT("") : TEXT(" ")) + Text;
+			M.Standing = 0; M.Log.Add(TEXT("      ") + Text); Close(M, EMissionState::Abandoned, TEXT("left to them")); PayScience(M, Text);
+		}
+		Report(TEXT("Science is keeping a glass on it astern, Captain. We shall know how it ends; it will not be long."), Plain, ECrewDepartment::Science);
+		if (bSent) { Felt(TEXT("World.Lost"), 0.3f, TEXT("The ship had a hand in that world, and then went away from it"), true); }
+	}
+	else if (Way == FName(TEXT("Burned")))
+	{
+		M.ScienceEarned += 60; Legacy.AddUnique(TEXT("Glass.Burned"));
+		Lost(20, TEXT("they burned it themselves"), TEXT("It went from one pole to the other between two of the bridge clock's seconds. They had the means, and no house left that would trust another. The lamp goes round over it yet."));
+		Report(M.Marks.Contains(TEXT("Sent")) ? TEXT("They have done it to themselves, Captain. With what we sent them, some of it.") : TEXT("They have done it to themselves, Captain."), Grave, ECrewDepartment::Science);
+		Felt(TEXT("World.Lost"), 0.9f, TEXT("A world the ship had been talking to burned itself while she watched"), true);
+		if (Body) { Body->Burn(); FGlassState Gone = S; Gone.Learning = 0; Body->Show(Gone, (float)(M.HoursLeft / FMath::Max(M.PassHours, 1.0))); }
+	}
+	else   // Dark
+	{
+		M.ScienceEarned += 60; Legacy.AddUnique(TEXT("Glass.Dark"));
+		Lost(10, TEXT("the lamp went out"), TEXT("The lamp went red, and then it went out. The towns' lights lasted them a few years after it: eleven seconds, by the bridge clock."));
+		Report(TEXT("That was the last of them, Captain."), Grave, ECrewDepartment::Science);
+		Felt(TEXT("World.Lost"), 0.8f, TEXT("The lamp went out over a world, and the ship had not got them out"), true);
+		if (Body) { FGlassState Gone = S; Gone.Learning = 0; Body->Show(Gone, 0.f); }
+	}
+	Dirty();
+}
+
+void UMissionSubsystem::GlassFollows(FMission& M)
+{
+	// What became of a world the ship went away from, by what it had been sent: seen from astern.
+	M.FollowAtHours = 0.0;
+	UCrewRosterSubsystem* R = Roster();
+	UExplorationSubsystem* X = Exploration();
+	const FString People = M.Group.IsNone() ? FString(TEXT("people under the glass")) : M.Group.ToString();
+	auto Felt = [&](const TCHAR* Tag, float Intensity, const TCHAR* Text) { if (R) { FCrewExperience E; E.Tag = Tag; E.Intensity = Intensity; E.Group = M.Group; E.Place = M.TargetName; E.Text = Text; E.bCaptainsChoice = true; R->Experience(E); } };
+	int32 After = 0;
+	const EGlassTurn Turn = SlonkGlass::LeftAlone(SlonkGlass::Temper(M.Secret), SlonkGlass::Taken(M.Gauges), FMath::FloorToInt(M.HoursLeft + 0.01), After);
+	FString Text;
+	if (Turn == EGlassTurn::Opened)
+	{
+		Text = FString::Printf(TEXT("The shell has opened, and from inside. The %s did it by themselves, with nobody in their sky."), *People);
+		Legacy.AddUnique(TEXT("Glass.Opened")); Legacy.Remove(TEXT("Glass.Left"));
+		if (X && !M.Group.IsNone()) { X->RecordContact(M.Group.ToString(), Last.SystemName, 1, TEXT("They opened their own sky, some hours after the ship had left it")); }
+		Felt(TEXT("World.Opened"), 0.7f, TEXT("The world the ship left behind opened its own sky"));
+		AddStanding(30, FString::Printf(TEXT("%s: word from astern"), *M.Title));
+	}
+	else if (Turn == EGlassTurn::Armed)
+	{
+		Text = FString::Printf(TEXT("The shell has gone, and there are ships out of it: one house of the %s, over the rest. They are looking for the star that told them how."), *People);
+		Legacy.AddUnique(TEXT("Glass.Armed"));
+		if (X && !M.Group.IsNone()) { X->RecordContact(M.Group.ToString(), Last.SystemName, -1, TEXT("Out from under their glass one house over the rest, after the ship had left them the means")); }
+		Felt(TEXT("Contact.Hostile"), 0.4f, TEXT("What came out from under the glass came out armed, and by our telling"));
+	}
+	else
+	{
+		Text = Turn == EGlassTurn::Burned ? TEXT("There was a light under the glass, all of it at once, and now there is none.") : TEXT("The lamp under the glass has gone out.");
+		Legacy.AddUnique(Turn == EGlassTurn::Burned ? TEXT("Glass.Burned") : TEXT("Glass.Dark"));
+		Felt(TEXT("World.Lost"), M.Marks.Contains(TEXT("Sent")) ? 0.6f : 0.5f, M.Marks.Contains(TEXT("Sent")) ? TEXT("The world the ship spoke to and left is dark") : TEXT("The world the ship found, and passed by, is dark"));
+	}
+	M.Log.Add(FString::Printf(TEXT("%.1f  From astern: %s"), Stardate(), *Text));
+	Report(FString::Printf(TEXT("Captain, the world under glass. %s"), *Text), Turn == EGlassTurn::Opened ? FLinearColor(0.6f, 1.f, 0.6f) : FLinearColor(1.f, 0.75f, 0.5f), ECrewDepartment::Science);
+	Dirty();
+}
+
 void UMissionSubsystem::Expire()
 {
 	const double SD = Stardate();
@@ -781,6 +1111,14 @@ bool UMissionSubsystem::PickTarget(FMission& M, FRandomStream& R)
 	}
 	case EMissionKind::Beacon: M.TargetKind = EMissionTarget::None; return true;   // the signal gives the target when decoded
 	case EMissionKind::TimeLoop: case EMissionKind::Leviathan: M.TargetKind = EMissionTarget::None; return true;   // it is where the ship is
+	case EMissionKind::GlassWorld:
+	{
+		// A world on no chart, where the ship has come upon it; its people named as any new ones are.
+		const UExplorationSubsystem* X = Exploration();
+		M.TargetKind = EMissionTarget::World; M.TargetName = FString::Printf(TEXT("Sphere %d-%c"), (int32)Stardate(), TCHAR('A' + (M.Id % 26)));
+		if (X) { M.Group = FName(*X->NewSpeciesName(R)); }
+		return true;
+	}
 	case EMissionKind::Outpost: case EMissionKind::Colony: case EMissionKind::Starbase:
 	{
 		// Somewhere the Federation may found it (the frontier's rules); a colony's order names the world.
@@ -1220,6 +1558,54 @@ FMission UMissionSubsystem::MakeMission(EMissionKind Kind, EMissionSource Source
 		M.Stages[0].Text = LeviathanText(M);
 		break;
 	}
+	case EMissionKind::GlassWorld:
+	{
+		// A world under glass (GlassWorld.h, GlassAfter): one stage and one budget, the lamp's hours, each a century of
+		// theirs. The board says what would open the shell and how they stand; what an hour's sending makes of a
+		// century is by what sort of people they are, one of four, which nothing on the board tells but what they do.
+		// Six ways out by the captain's order or by their own hands (EndGlass), each said before it is taken.
+		M.Title = TEXT("A world under glass"); M.Standing = 0;
+		M.Secret = R.RandRange(0, (1 << 20) - 1);
+		const FGlassState Start = SlonkGlass::Start(M.Secret);
+		SlonkGlass::Keep(Start, M.Gauges);
+		M.Brief = FString::Printf(TEXT("There is a shell of glass off the bow, four hundred kilometres across and on no chart, and there is a world under it: a sea, weather, towns.%s The snows come and go on it every thirty-six seconds: a century goes by in there to our hour. There is no sun under the glass. There is a lamp, that goes round, and it is failing."),
+			M.Group.IsNone() ? TEXT("") : *FString::Printf(TEXT(" They call themselves the %s."), *M.Group.ToString()));
+		// What the ship's earlier travels left: a lock on the same makers' road answered, and its marks are known; one
+		// broken, and this is shut the harder; one of these opened, and the next one's lamp can be trimmed.
+		if (Remembers(TEXT("Lock.Answered"))) { M.Marks.Add(TEXT("Marks")); }
+		if (Remembers(TEXT("Lock.Broken"))) { M.Marks.Add(TEXT("Wary")); }
+		if (Remembers(TEXT("Glass.Opened"))) { M.Marks.Add(TEXT("Trimmed")); }
+		M.PassHours = SlonkGlass::LampHours - (M.Marks.Contains(TEXT("Wary")) ? 1.0 : 0.0) + (M.Marks.Contains(TEXT("Trimmed")) ? 1.0 : 0.0);
+		M.HoursLeft = M.PassHours;
+		FMissionStage S0 = Stage(TEXT("Off the glass"), FString(), true);
+		auto Sending = [](const TCHAR* Text, const TCHAR* Does, S Skill, float Difficulty, D Party, const TCHAR* Went, const TCHAR* Ragged, int32 Science)
+		{
+			FMissionOption O = Opt(Text, Skill, Difficulty, Party, TEXT(""), TEXT(""), Went, Ragged, 0, 0, false, 0.f, Science);
+			O.Hours = 1.f; O.Does = Does; return O;
+		};
+		const TCHAR* Ragged = TEXT("It went in ragged, and what reached them was weather.");
+		S0.Options.Add(Sending(TEXT("Send them sums and the working of metals"), TEXT("Sums"), S::Science, 60.f, D::Science, TEXT("It goes in on a band they will find, in an order they can follow."), Ragged, 20));
+		S0.Options.Add(Sending(TEXT("Send them how other worlds made their peace"), TEXT("Law"), S::Diplomacy, 60.f, D::Command, TEXT("It goes in: nine worlds' treaties, and what each of them cost."), Ragged, 20));
+		S0.Options.Add(Sending(TEXT("Tell them plainly what the ship is"), TEXT("Name"), S::Operations, 60.f, D::Operations, TEXT("It goes in: a ship, her length, her crew's names, and that they are people."), Ragged, 20));
+		FMissionOption Quiet = Sending(TEXT("Send nothing for an hour, and watch"), TEXT("Quiet"), S::Science, 0.f, D::Science, TEXT("The hour goes by."), TEXT(""), 0);
+		Quiet.bSure = true; S0.Options.Add(Quiet);
+		FMissionOption Tell = Sending(TEXT("Tell them that the shell opens, and how"), TEXT("Tell"), S::Operations, 0.f, D::Operations, TEXT("It goes in: two wheels, where they are, and that they must go round together."), TEXT(""), 0);
+		Tell.bSure = true; Tell.GivesMark = TEXT("Told"); S0.Options.Add(Tell);
+		FMissionOption Down = Opt(TEXT("Put an officer down among them for one minute"), S::Science, 50.f, D::Science, TEXT(""), TEXT(""), TEXT("The beam sets one stranger down at a crossroads with the right boots on; and a minute later takes the same one up again, out of a house with a garden."),
+			TEXT("The beam sets one stranger down in the wrong town on the wrong day. It takes the same one up, a minute later, out of a locked room, having learned the language and not much else."), 0, 0, false, M.Marks.Contains(TEXT("Marks")) ? 0.f : 0.3f, 60);
+		Down.Does = TEXT("Officer"); Down.GivesMark = TEXT("Known"); S0.Options.Add(Down);
+		FMissionOption Lamp = Sending(TEXT("Put the core's output into the lamp"), TEXT("Lamp"), S::Engineering, 60.f, D::Engineering, TEXT("The beam finds the lamp on its round and holds it, and everything the core has goes down it."), TEXT("The beam cannot be held on the lamp as it goes round, and is shut down before it touches the ground."), 40);
+		Lamp.GivesMark = TEXT("Fed"); S0.Options.Add(Lamp);
+		FMissionOption Few = Opt(TEXT("Take off whoever will come"), S::Operations, 50.f, D::Operations, TEXT(""), TEXT(""), TEXT("Six at a time, and between one six and the next a season goes by down there."), TEXT("The pads cannot be kept in step with a place that runs so fast, and the hour goes in trying."), 0, 0, false, 0.f, 0);
+		Few.Hours = 1.f; Few.Does = TEXT("Few"); S0.Options.Add(Few);
+		FMissionOption Break = Opt(TEXT("Break the shell from outside"), S::Tactical, 0.f, D::Security, TEXT(""), TEXT(""), TEXT("Phasers, on the ribs, at full power."), TEXT(""), 0, 0, false, 0.f, 0);
+		Break.bSure = true; Break.Does = TEXT("Break"); S0.Options.Add(Break);
+		FMissionOption Leave = Opt(TEXT("Leave them to it"), S::Command, 0.f, D::Command, TEXT(""), TEXT(""), TEXT("She comes about."), TEXT(""), 0, 0, false, 0.f, 0);
+		Leave.bSure = true; Leave.Does = TEXT("Leave"); S0.Options.Add(Leave);
+		M.Stages = { S0 };
+		M.Stages[0].Text = GlassText(M);
+		break;
+	}
 	default: break;
 	}
 	return M;
@@ -1333,6 +1719,7 @@ void UMissionSubsystem::AfterOption(FMission& M, const FMissionOption& O, bool b
 		LeviathanAfter(M, O, bSuccess);
 		if (bOver && bSucceeded) { LeaveLeviathan(M); }
 		break;
+	case EMissionKind::GlassWorld: GlassAfter(M, O, bSuccess); break;
 	case EMissionKind::Impact:
 	{
 		if (M.Stage == 1 && !bOver && bSuccess && O.Skill == ECrewSkill::Operations) { M.bEvacuated = true; }
@@ -1405,8 +1792,14 @@ void UMissionSubsystem::RollEvent()
 	bool bLeviathanLately = false;
 	for (const FMission& Was : Missions) { bLeviathanLately |= Was.Kind == EMissionKind::Leviathan && (Was.IsOpen() || Was.ClosedStardate > Stardate() - (bFollowed ? 2.0 : 10.0)); }
 	const bool bLeviathan = !bLeviathanLately && Last.bClearSpace && !IsDriveCold() && (bFollowed || (OddDraw >= 0.0625f && OddDraw < 0.125f));
+	// And as seldom a world under glass: the sixteenth after that, none within ten days of the last, and only where there
+	// is nothing else about that it could have been seen from, with a core that could take her away from it.
+	bool bGlassLately = false;
+	for (const FMission& Was : Missions) { bGlassLately |= Was.Kind == EMissionKind::GlassWorld && (Was.IsOpen() || Was.ClosedStardate > Stardate() - 10.0); }
+	const bool bGlass = !bGlassLately && Last.bClearSpace && Last.bDeepSpace && !IsDriveCold() && OddDraw >= 0.125f && OddDraw < 0.1875f;
 	if (OddDraw < 0.0625f && !bLoopLately) { M = MakeMission(EMissionKind::TimeLoop, EMissionSource::Event, R); }
 	else if (bLeviathan) { M = MakeMission(EMissionKind::Leviathan, EMissionSource::Event, R); }
+	else if (bGlass) { M = MakeMission(EMissionKind::GlassWorld, EMissionSource::Event, R); }
 	else if (R.FRand() < 0.17f) { M = MakeMission(EMissionKind::Impact, EMissionSource::Event, R); }
 	if (M.Id < 0) { M = MakeMission(Kind, EMissionSource::Event, R); }
 	M.State = EMissionState::Active; if (M.Kind != EMissionKind::Impact) { M.DeadlineStardate = Stardate() + 1.0; }
@@ -1414,7 +1807,7 @@ void UMissionSubsystem::RollEvent()
 	Place(M);
 	Missions.Add(M);
 	Report(FString::Printf(TEXT("%s It is on the mission board, Captain."), *M.Brief), FLinearColor(1.f, 0.85f, 0.5f),
-		M.Kind == EMissionKind::Anomaly || M.Kind == EMissionKind::Contact || M.Kind == EMissionKind::Impact || M.Kind == EMissionKind::TimeLoop || M.Kind == EMissionKind::Leviathan ? ECrewDepartment::Science : ECrewDepartment::Operations);
+		M.Kind == EMissionKind::Anomaly || M.Kind == EMissionKind::Contact || M.Kind == EMissionKind::Impact || M.Kind == EMissionKind::TimeLoop || M.Kind == EMissionKind::Leviathan || M.Kind == EMissionKind::GlassWorld ? ECrewDepartment::Science : ECrewDepartment::Operations);
 	Dirty();
 }
 
@@ -1423,7 +1816,8 @@ void UMissionSubsystem::Place(FMission& M)
 	if (M.TargetKind == EMissionTarget::Vessel && M.Source == EMissionSource::Event) { SpawnEventVessel(M, M.TargetName); }
 	if (M.Kind == EMissionKind::Impact) { SpawnImpactor(M, M.ImpactHours); }
 	if (M.Kind == EMissionKind::TimeLoop && M.State == EMissionState::Active) { BeginPass(M); }
-	if (M.Kind == EMissionKind::Leviathan && M.State == EMissionState::Active) { BeginPass(M); SpawnLeviathan(M); bHelmStop = true; }
+	if (M.Kind == EMissionKind::Leviathan && M.State == EMissionState::Active) { BeginPass(M); SpawnLeviathan(M); HelmStop = EHelmStop::Rote; }
+	if (M.Kind == EMissionKind::GlassWorld && M.State == EMissionState::Active) { BeginPass(M); SpawnGlass(M); HelmStop = EHelmStop::All; }
 }
 
 bool UMissionSubsystem::HasOpenExpansion(EMissionKind Kind, const FString& System) const
@@ -1710,7 +2104,8 @@ bool UMissionSubsystem::Accept(int32 Id, FString& OutReply)
 		if (M.State != EMissionState::Offered) { OutReply = FString::Printf(TEXT("%s is %s"), *M.Title, *StateName(M.State).ToLower()); return false; }
 		M.State = EMissionState::Active;
 		if (M.Kind == EMissionKind::TimeLoop) { BeginPass(M); }
-		if (M.Kind == EMissionKind::Leviathan) { BeginPass(M); SpawnLeviathan(M); bHelmStop = true; }
+		if (M.Kind == EMissionKind::Leviathan) { BeginPass(M); SpawnLeviathan(M); HelmStop = EHelmStop::Rote; }
+		if (M.Kind == EMissionKind::GlassWorld) { BeginPass(M); SpawnGlass(M); HelmStop = EHelmStop::All; }
 		M.Log.Add(FString::Printf(TEXT("%.1f  Accepted%s."), Stardate(), M.Source == EMissionSource::Starbase ? *(TEXT(" at ") + M.PostedAt) : TEXT("")));
 		for (FStarfleetMessage& Msg : Inbox) { if (Msg.MissionId == Id) { Msg.bRead = true; } }
 		OutReply = FString::Printf(TEXT("%s accepted%s"), *M.Title, M.TargetName.IsEmpty() ? TEXT("") : *FString::Printf(TEXT("; make for %s"), *M.TargetName));
@@ -1728,6 +2123,7 @@ bool UMissionSubsystem::Abandon(int32 Id, FString& OutReply)
 		if (!M.IsOpen()) { OutReply = FString::Printf(TEXT("%s is already %s"), *M.Title, *StateName(M.State).ToLower()); return false; }
 		if (M.Kind == EMissionKind::TimeLoop && M.State == EMissionState::Active) { OutReply = TEXT("There is nowhere to leave it for: the fold is all round the ship"); return false; }
 		if (M.Kind == EMissionKind::Leviathan && M.State == EMissionState::Active) { OutReply = IsDriveCold() ? TEXT("It is alongside, and the core is cold: there is no leaving it at warp until she is lit") : TEXT("It is alongside: take her to warp, or down into a world's air, and it is left astern"); return false; }
+		if (M.Kind == EMissionKind::GlassWorld && M.State == EMissionState::Active) { OutReply = TEXT("It stands where it is: leave them to it by the order on the board, or take her to warp"); return false; }
 		const bool bWasActive = M.State == EMissionState::Active;
 		Close(M, EMissionState::Abandoned, TEXT("by the captain's decision"));
 		if (bWasActive && M.Source != EMissionSource::Event) { Standing -= M.Standing / 2; ++Failed; }
@@ -1747,6 +2143,7 @@ bool UMissionSubsystem::SetParty(int32 Id, const TArray<int32>& Ids, FString& Ou
 	{
 		if (M.Id != Id) { continue; }
 		M.Party = Ids; Dirty();
+		if (M.Kind == EMissionKind::GlassWorld && M.IsOpen()) { RefreshGlass(M); }   // (the board says who would go)
 		OutReply = FString::Printf(TEXT("%d named for %s"), Ids.Num(), *M.Title); return true;
 	}
 	OutReply = TEXT("No such mission"); return false;
@@ -1828,10 +2225,10 @@ bool UMissionSubsystem::Act(int32 Id, int32 Option, FMissionOutcome& Out, FStrin
 	UCrewRosterSubsystem* R = Roster();
 	if (!R) { OutReply = TEXT("No crew"); return false; }
 	const FMissionOption O = St->Options[Option];
-	const bool bLeviathan = M.Kind == EMissionKind::Leviathan;
+	const bool bLeviathan = M.Kind == EMissionKind::Leviathan, bGlass = M.Kind == EMissionKind::GlassWorld;
 	if (!M.Offers(O))
 	{
-		OutReply = M.Learned(O) ? (bLeviathan ? TEXT("That is known already: it is on the board") : TEXT("That is known already: it is in the watch's report"))
+		OutReply = bGlass ? TEXT("That is done already: it is on the board") : M.Learned(O) ? (bLeviathan ? TEXT("That is known already: it is on the board") : TEXT("That is known already: it is in the watch's report"))
 			: M.Closed(O) ? (bLeviathan ? TEXT("That was given, and not wanted") : TEXT("That way is closed: it was tried, and refused"))
 			: M.Done(O) ? TEXT("That is done already, this watch") : TEXT("Nobody aboard knows to try that yet");
 		return false;
@@ -1851,7 +2248,9 @@ bool UMissionSubsystem::Act(int32 Id, int32 Option, FMissionOutcome& Out, FStrin
 		const bool bSurveyed = (E && E->State == EChartState::Surveyed) || (L && L->IsSystemSurveyed(M.TargetName));
 		if (!bSurveyed) { OutReply = FString::Printf(TEXT("The survey of %s is not complete: scan the star and every world (Enter on each)"), *M.TargetName); return false; }
 	}
-	const TArray<int32> Party = PartyFor(M, O);
+	if (O.Does == FName(TEXT("Lamp")) && IsDriveCold()) { OutReply = TEXT("The core is cold, Captain: there is nothing in it to give them"); return false; }
+	TArray<int32> Party = PartyFor(M, O);
+	if (O.Does == FName(TEXT("Officer")) && Party.Num() > 1) { Party.SetNum(1); }   // (one goes, and goes alone)
 	if (Party.Num() == 0) { OutReply = M.Party.Num() > 0 ? TEXT("None of the named party is fit and aboard; name another (ship mission party <id> <names>)") : TEXT("Nobody fit to send"); return false; }
 	if (O.bNeedsWorks)
 	{
@@ -1867,6 +2266,7 @@ bool UMissionSubsystem::Act(int32 Id, int32 Option, FMissionOutcome& Out, FStrin
 	else if (O.bWrong) { C.bSuccess = false; C.Margin = -100.f; C.BestId = Party[0]; C.Summary = bLeviathan ? TEXT("Done as ordered. It was not what it wanted") : TEXT("Sent true, and in time. It was not the answer"); }
 	else if (O.bSure) { C.bSuccess = true; C.Margin = 100.f; C.BestId = Party[0]; C.Summary = TEXT("Done as ordered"); }
 	else { C = R->Check(O.Skill, O.Difficulty, Party, 0.f, M.Group); }
+	ActLead = Party[0]; ActSaid.Empty();
 	Out.bSuccess = C.bSuccess; Out.CheckSummary = C.Summary; Out.Text = C.bSuccess ? O.SuccessText : O.FailText;
 	M.Log.Add(FString::Printf(TEXT("%.1f  %s: %s %s"), Stardate(), *St->Title, *O.Text, C.bSuccess ? TEXT("- carried.") : TEXT("- failed.")));
 	M.Log.Add(FString::Printf(TEXT("      %s"), *Out.Text));
@@ -1911,7 +2311,7 @@ bool UMissionSubsystem::Act(int32 Id, int32 Option, FMissionOutcome& Out, FStrin
 	}
 	// Onward, or the end.
 	const int32 Next = C.bSuccess ? O.NextOnSuccess : O.NextOnFail;
-	if (Next >= 0 && M.Stages.IsValidIndex(Next)) { M.Stage = Next; Out.bMissionOver = false; AfterOption(M, O, C.bSuccess, false, true); Out.bMissionOver = !M.IsOpen(); }
+	if (Next >= 0 && M.Stages.IsValidIndex(Next)) { M.Stage = Next; Out.bMissionOver = false; AfterOption(M, O, C.bSuccess, false, true); Out.bMissionOver = !M.IsOpen(); if (!ActSaid.IsEmpty()) { Out.Text += TEXT(" ") + ActSaid; ActSaid.Empty(); } }
 	else
 	{
 		const bool bSucceeded = C.bSuccess || !O.bFailEndsMission;

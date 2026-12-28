@@ -12,6 +12,7 @@
 #include "GameClock.h"
 #include "Exploration.h"
 #include "Impactor.h"
+#include "GlassWorld.h"
 #include "Leviathan.h"
 #include "BeltField.h"
 #include "Nebula.h"
@@ -218,6 +219,7 @@ bool UScienceScannerComponent::BeginScan(AActor* NewTarget, const FString& Label
 	EScanKind K;
 	// (What is to be learned of a leviathan alongside is learned by the work on the mission board.)
 	if (NewTarget && NewTarget->IsA<ALeviathan>()) { OutReason = TEXT("the scanner makes nothing of it: what is to be learned of it is on the mission board"); return false; }
+	if (NewTarget && NewTarget->IsA<AGlassWorld>()) { OutReason = TEXT("a survey of it is a century old before it is filed: what is known of it is on the mission board"); return false; }
 	if (!ClassifyTarget(NewTarget, K)) { OutReason = TEXT("nothing to scan: pick a nav target or lock a target"); return false; }
 	if (NewTarget == GetOwner()) { OutReason = TEXT("sensors cannot scan this ship"); return false; }
 	double Dist, Range;

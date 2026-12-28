@@ -15,6 +15,8 @@
 #include "Exploration.h"
 #include "Frontier.h"
 #include "Impactor.h"
+#include "GlassWorld.h"
+#include "StarBody.h"
 
 UShipSystemsComponent::UShipSystemsComponent()
 {
@@ -191,6 +193,13 @@ void UShipSystemsComponent::TickRoster(float DeltaTime, float RealDeltaTime)
 		}
 		// A rock on a course: within hailing distance like a hull.
 		for (TActorIterator<AImpactor> It(GetWorld()); It; ++It) { if (FVector::Dist(It->GetActorLocation(), Here) < 3.0e7) { NearbyNames.AddUnique(It->GetDisplayName()); } }
+		// A world under glass, from as far as her signals and her transporters serve; and whether there is a world, a star
+		// or a station anywhere near (ten stars' breadths, for a star).
+		for (TActorIterator<AGlassWorld> It(GetWorld()); It; ++It) { if (It->InReachOf(Here)) { NearbyNames.AddUnique(It->GetDisplayName()); } }
+		bDeepSpace = true;
+		for (TActorIterator<APlanetBody> It(GetWorld()); It && bDeepSpace; ++It) { bDeepSpace = FVector::Dist(It->GetActorLocation(), Here) > It->GetRadiusCm() + 3.0e9; }
+		for (TActorIterator<AStarBody> It(GetWorld()); It && bDeepSpace; ++It) { bDeepSpace = FVector::Dist(It->GetActorLocation(), Here) > It->GetRadiusCm() * 10.0; }
+		for (TActorIterator<ASpaceStation> It(GetWorld()); It && bDeepSpace; ++It) { bDeepSpace = FVector::Dist(It->GetActorLocation(), Here) > 3.0e9; }
 		if (bBind && (Worlds.Num() + Stations.Num() + Ships.Num()) > 0) { R->BindPlaces(Worlds, Stations, Ships); }
 	}
 	State.Nearby = NearbyNames;
@@ -242,11 +251,20 @@ void UShipSystemsComponent::TickMissions(float DeltaTime, const TArray<FString>&
 	St.bUnderFire = IsUnderFire();
 	// (Open space, as the clock tells it: not landed, and not down in a world's air.)
 	St.bClearSpace = !(S->Movement && (S->Movement->bLanded || (S->Movement->AltitudeAGLCm >= 0.0 && S->Movement->AltitudeAGLCm < 2.0e7)));
+	St.bDeepSpace = bDeepSpace;
 	M->AdvanceSeconds(DeltaTime, St, RealDeltaTime);
 	// Something has come alongside: the helm's rote is let go, and the way it had on her with it (a leg that went to
 	// warp of itself, or carried on down into a world's air, would leave it astern with nobody having chosen to). A
 	// throttle set by hand is the captain's, and is left.
-	if (M->TakeHelmStop() && M->IsCompanyAlongside() && S->AutopilotState != 0)   // (not for one already left astern)
+	const EHelmStop Stop = M->TakeHelmStop();
+	if (Stop == EHelmStop::All && !St.bAtWarp && !(S->Movement && S->Movement->bLanded))
+	{
+		// (It stands where it is, and she would be past it in a breath: whoever set the throttle, it comes off.)
+		S->SetAutopilot(0, 0.0, 0.f);
+		if (S->Movement) { S->Movement->SetThrottle(0.0); }
+		Report(EStation::Helm, TEXT("All stop, Captain: at any speed worth the name we should be past it before it was looked at."), FLinearColor(1.f, 0.85f, 0.5f));
+	}
+	if (Stop == EHelmStop::Rote && M->IsCompanyAlongside() && S->AutopilotState != 0)   // (not for one already left astern)
 	{
 		S->SetAutopilot(0, 0.0, 0.f);
 		if (S->Movement) { S->Movement->SetThrottle(0.0); }

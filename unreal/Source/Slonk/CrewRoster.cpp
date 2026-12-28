@@ -976,6 +976,21 @@ void UCrewRosterSubsystem::SkipDays(int32 Days)
 	Save();
 }
 
+void UCrewRosterSubsystem::LiveApart(int32 Id, int32 Months, const FString& Where, ECrewSkill Skill)
+{
+	FCrewMember* M = FindMutable(Id);
+	if (!M || Months <= 0) { return; }
+	// Older by them (the part of a year over is kept, so two such times add up), the better at what they were spent on,
+	// and a stranger aboard for a while: the ship they came back to had not moved.
+	M->MonthsApart += Months;
+	M->Age += M->MonthsApart / 12; M->MonthsApart %= 12;
+	for (int32 k = 0; k < Months; ++k) { Grow(*M, Skill, 12.f); }
+	M->Stress = FMath::Clamp(M->Stress + 0.25f, 0.f, 1.f);
+	Record(*M, ECrewEventKind::Moment, FString::Printf(TEXT("Lived %d months %s, in one minute of the ship's."), Months, *Where), true);
+	Remember(*M, FString::Printf(TEXT("%d months %s, and nobody aboard had finished their coffee"), Months, *Where), 0.15f, true);
+	Dirty(); RequestSave();
+}
+
 void UCrewRosterSubsystem::DevAdvanceHours(int32 HoursToLive, const FCrewShipState& Ship)
 {
 	for (int32 h = 0; h < HoursToLive; ++h)
@@ -1387,12 +1402,15 @@ void UCrewRosterSubsystem::Experience(const FCrewExperience& E)
 		// A great living thing met in space: given what it came for; harmed by the ship's own guns (the kinder the
 		// person, the harder it is carried); and let take what it wanted of her, the ship struck for it.
 		{ TEXT("Beast.Tended"), 0.14f, 0.f }, { TEXT("Beast.Harmed"), -0.1f, 0.05f }, { TEXT("Beast.Struck"), -0.06f, 0.2f },
+		// A world of people the ship had a hand in: out under a sky of its own; its roof broken over it by the ship;
+		// and gone, while she watched or after she had left (the kinder the person, the harder these two are carried).
+		{ TEXT("World.Opened"), 0.22f, 0.f }, { TEXT("World.Broken"), -0.12f, 0.08f }, { TEXT("World.Lost"), -0.22f, 0.12f },
 	};
 	float Valence = 0.05f, StressK = 0.05f;
 	for (const FKind& K : Kinds) { if (E.Tag == FName(K.Tag)) { Valence = K.Valence; StressK = K.StressK; } }
 	const FString TagS = E.Tag.ToString();
 	const bool bKill = TagS == TEXT("Combat.EnemyDestroyed"), bSpared = TagS == TEXT("Combat.ShipSpared"), bFirst = TagS == TEXT("Contact.First"), bRescue = TagS == TEXT("Rescue");
-	const bool bBeastHarmed = TagS == TEXT("Beast.Harmed");
+	const bool bBeastHarmed = TagS == TEXT("Beast.Harmed"), bWorldHarmed = TagS == TEXT("World.Broken") || TagS == TEXT("World.Lost");
 	const bool bCivilians = TagS == TEXT("Loss.Civilians"), bDanger = TagS == TEXT("Away.Danger"), bHostile = TagS == TEXT("Contact.Hostile"), bFriendlyContact = TagS == TEXT("Contact.Friendly") || TagS == TEXT("Parley.Held");
 	const bool bUnfair = TagS == TEXT("Captain.Unfair"), bFair = TagS == TEXT("Captain.Fair"), bFriendlyLost = TagS == TEXT("Combat.FriendlyLost");
 	const float I = FMath::Clamp(E.Intensity, 0.05f, 1.f);
@@ -1413,7 +1431,7 @@ void UCrewRosterSubsystem::Experience(const FCrewExperience& E)
 		if (bFirst) { V *= 0.5f + Cur; }
 		if (bRescue) { V *= 0.5f + Emp; }
 		if (bCivilians) { V *= 0.5f + Emp; }
-		if (bBeastHarmed) { V *= 0.5f + Emp; }
+		if (bBeastHarmed || bWorldHarmed) { V *= 0.5f + Emp; }
 		if (bDanger) { V = bThere ? (M.HasTrait(TEXT("ThrillSeeker")) ? 0.18f : (Cour - 0.6f) * 0.3f) : 0.f; }
 		if (bHostile) { V -= FMath::Max(-Bias, 0.f) * 0.15f; }
 		if (bFriendlyContact) { V += FMath::Max(Bias, 0.f) * 0.1f; }
