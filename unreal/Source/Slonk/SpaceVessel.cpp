@@ -1574,7 +1574,7 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 		GlowIntensity = 23.f;
 		GlowColor = Refit ? FLinearColor(1.f,.045f,.013f) : FLinearColor(.17f,.77f,.74f);
 		WarmGlowColor = FLinearColor(1.f,.56f,.22f);
-		SlonkDesign::BuildKlingon(BuiltClass,Seed,L,HM,GM,WarmMesh,PendingLights);
+		SlonkDesign::BuildKlingon(BuiltClass,Seed,L,HM,GM,WarmMesh,PendingLights,PendingFloods);
 		return;
 	}
 	if (BuiltClass == EStarshipClass::Freighter || BuiltClass == EStarshipClass::Visitor)

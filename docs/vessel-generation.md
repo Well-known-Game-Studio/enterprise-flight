@@ -205,6 +205,12 @@ The D7 keeps the simpler cap and a recessed emitter. Both refits have tapered ra
 
 The generic plated hull now supports PlateStyle 3. This mode uses the swept layout with three bands of local surface variation, increased roughness around deposits and more soot aft. The shader fades the finer bands with screen-space derivatives. PlateStrength controls overall wear. Recess and livery slots use zero strength. Starfleet and the material examples retain their existing styles. The R61 asset update is confined to M_Hull_Plated. The regular material generation command above rebuilds all parents.
 
+## R62 External lighting, ventral hulls and impulse exhausts
+
+The D7, refit and flagship use paired louvered impulse banks and a ventral sensor housing. Refits add side galleries, ribbed covers and service lines. A painted pennant and five short or long bars sit on each lower wing. These original markings use the low five bits of the ship seed as a decorative yard code. They can repeat and are independent of the ship's identity.
+
+Each hull supplies four local spotlights through the existing running-light component. The bow pair aims down at the command deck, and the keel pair aims up along the underside of each wing. The two amber nacelle beacons remain separate. The exhausts are emissive geometry with no new propulsion behavior. Slonk.Vessel.KlingonCruisers checks fixture count, direction and reach across the three families.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.

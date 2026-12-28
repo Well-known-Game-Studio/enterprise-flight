@@ -7,7 +7,7 @@ namespace SlonkDesign
 	using namespace SlonkMesh;
 
 	void BuildKlingon(EStarshipClass Class, int32 Seed, float L, UDynamicMesh* H,
-		UDynamicMesh* G, UDynamicMesh* W, TArray<FRunningLight>& Lamps)
+		UDynamicMesh* G, UDynamicMesh* W, TArray<FRunningLight>& Lamps, TArray<FHullFloodlight>& Floods)
 	{
 		TGuardValue<int32> Restore(CurrentMaterialID(),0);
 		const bool Refit = IsKtinga(Class);
@@ -63,8 +63,50 @@ namespace SlonkDesign
 			{-.202,.117,.049,.004},{-.128,.066,.036,.012},{-.082,.033,.023,.018}});
 		Spine(2,{},{{-.376,.084,.021,.035},{-.342,.093,.036,.036},{-.228,.071,.035,.036},{-.159,.035,.016,.036}});
 		Spine(0,{},{{-.341,.053,.018,.066},{-.302,.061,Tower-.066,.066},{-.254,.048,.021,.066},{-.219,.03,.009,.064}});
-		Block(1,{-.417,0,-.012},{.008,.124,.032});
-		for (int I=-2; I<=2; ++I) { Port(G,{-.4215,I*.022,-.011},{.002,.018,.007}); }
+		// Two deep impulse throats with separate grills, flared lips and central divider.
+		Block(2,{-.417,0,-.012},{.012,.147,.032});
+		Block(0,{-.424,0,-.012},{.009,.012,.035});
+		for (double S : {-1.,1.})
+		{
+			const FVector Bank(-.424,S*.039,-.012);
+			Block(1,Bank,{.005,.063,.025});
+			for (double Hinge : {-1.,1.})
+			{
+				Block(0,Bank+FVector(-.002,0,Hinge*.014),{.014,.066,.006},FRotator(Hinge*13,0,0));
+				Block(Flagship?3:4,Bank+FVector(-.008,0,Hinge*.014),{.002,.058,.002});
+				Port(G,Bank+Z*(Hinge*.005)-X*.003,{.002,.055,.005});
+			}
+			const int Vanes=Refit?9:5;
+			for (int I=0; I<=Vanes; ++I)
+			{
+				Block(2,Bank+FVector(-.0055,.056*(double(I)/Vanes-.5),0),{.006,.0018,.022});
+			}
+			Block(0,Bank+FVector(0,S*.032,0),{.013,.006,.028});
+		}
+
+		// The service keel encloses the ventral sensor, between the wing roots.
+		Spine(2,{},{{-.398,.033,.006,-.033},{-.335,.074,.015,-.044},
+			{-.256,.066,.018,-.045},{-.159,.029,.01,-.028},{-.114,.013,.006,-.011}});
+		const FVector Belly(-.268,0,-.06);
+		Turn(0,Belly,false,{{0,-.012},{.037,-.012},{.049,-.006},{.052,.003},{0,.008}});
+		Turn(1,Belly,false,{{0,-.016},{.034,-.016},{.037,-.011},{0,-.009}});
+		Turn(Flagship?3:4,Belly,false,{{.026,-.018},{.032,-.018},{.033,-.015},{.026,-.015}});
+		Turn(0,Belly,false,{{0,-.023},{.016,-.022},{.025,-.018},{.026,-.014},{0,-.013}});
+		if (Refit)
+		{
+			for (int I=0; I<12; ++I)
+			{
+				const FRotator Radial(0,I*30.,0);
+				Block(I%3?2:4,Belly+Radial.RotateVector({.041,0,-.01}),{.012,.006,.004},FRotator(24,I*30.,0));
+			}
+			for (int I=0; I<6; ++I)
+			{
+				Block(0,{-.381+I*.01,0,-.043-I*.003},{.007,.058,.008},FRotator(-15,0,0));
+			}
+		}
+		// Narrow service trunk along the lower edge of the command boom.
+		Spine(2,{},{{-.118,.016,.006,-.005},{-.044,.013,.005,.003},
+			{.218,.011,.005,.004},{.316,.018,.009,-.001}});
 		// Shuttered aft bay above the engine bank, flanked by beacon housings.
 		Block(1,{-.393,0,.037},{.01,.093,.028});
 		for (int I=-2; I<=2; ++I)
@@ -233,6 +275,51 @@ namespace SlonkDesign
 				{-.225,.271},{-.19,.195},{-.139,.083}});
 			Wing(0,.016,.024,{{-.373,.089},{-.35,.15},{-.306,.188},{-.219,.163},{-.156,.083}});
 			Wing(3,.019,.004,{{-.207,.263},{-.18,.21},{-.188,.21},{-.222,.263}});
+			// Continuous underside plating supports the painted pennant and yard marks.
+			Wing(2,-.013,.017,{{-.384,.117},{-.357,.196},{-.32,.267},{-.312,.29},
+				{-.23,.29},{-.19,.19},{-.157,.116}});
+			Wing(0,-.022,.005,{{-.365,.124},{-.335,.185},{-.327,.25},{-.247,.252},
+				{-.219,.216},{-.188,.143},{-.209,.117}});
+			Wing(3,-.025,.002,{{-.35,.139},{-.301,.153},{-.216,.141},{-.257,.154},
+				{-.281,.166},{-.312,.16}});
+			Wing(3,-.025,.002,{{-.279,.169},{-.266,.165},{-.269,.182},{-.307,.224}});
+			Wing(4,-.025,.002,{{-.263,.164},{-.249,.157},{-.223,.192},{-.249,.18}});
+			// Short and long strokes encode the low five bits of the yard sequence.
+			for (int I=0; I<5; ++I)
+			{
+				const double A=-.304+.012*I;
+				const double End=(uint32(Seed)&(1u<<I))?.239:.231;
+				Wing(Flagship?3:4,-.025,.002,{{A,.223},{A+.005,.223},{A+.009,End},{A+.004,End}});
+			}
+			if (Refit)
+			{
+				Spine(0,{0,S*.082,0},{{-.371,.009,.008,-.038},{-.331,.023,.012,-.046},
+					{-.236,.021,.012,-.044},{-.183,.012,.009,-.031}});
+				Block(1,{-.29,S*.082,-.057},{.078,.025,.005});
+				for (int I=0; I<8; ++I)
+				{
+					Block(2,{-.323+I*.009,S*.082,-.06},{.005,.027,.004},FRotator(25,0,0));
+				}
+				CurrentMaterialID()=Flagship?3:4;
+				CylinderBetween(H,FVector(-.34,S*.058,-.053)*L,FVector(-.224,S*.058,-.054)*L,.002*L,8);
+			}
+
+			// Both floods start at physical fixtures. Keep the cones on their own hull.
+			const FVector Lens(.358,S*.065,.062);
+			Block(2,Lens+FVector(-.005,0,.002),{.013,.008,.008});
+			Port(W,Lens,{.003,.005,.003});
+			auto& BowLight=Floods.Emplace_GetRef(Lens*L,FVector(.41,S*.067,.032)*L,L*.03,14.f);
+			BowLight.Color=FLinearColor(1.f,.82f,.63f);
+			const FVector KeelLamp(-.292,S*.104,-.079);
+			// A tapered fairing bridges the height difference between the keel rail
+			// and the lens. The outer facet faces the wing instead of the stern.
+			Spine(2,{0,S*.097,0},{{-.343,.008,.007,-.044},{-.315,.016,.017,-.049},
+				{-.293,.012,.019,-.058},{-.281,.009,.013,-.058},{-.247,.007,.007,-.043}});
+			Spine(0,{0,S*.099,0},{{-.308,.004,.003,-.067},{-.296,.008,.007,-.072},
+				{-.287,.007,.006,-.073},{-.28,.004,.003,-.066}});
+			Port(W,KeelLamp,{.009,.006,.004});
+			auto& KeelLight=Floods.Emplace_GetRef(KeelLamp*L,FVector(-.278,S*.172,.015-Drop*.174-.028)*L,L*.062,12.f);
+			KeelLight.Color=FLinearColor(1.f,.77f,.55f);
 			// Swept rails carry the wing surface into the nacelle saddle.
 			Wing(2,.015,.009,{{-.336,.224},{-.323,Span-.006},{-.303,Span-.006},{-.307,.24}});
 			Wing(Refit?4:0,.016,.008,{{-.238,.225},{-.249,Span-.007},{-.219,Span-.007},{-.217,.241}});
@@ -405,7 +492,15 @@ bool FKlingonCruiserTest::RunTest(const FString&)
 			auto* G=NewObject<UDynamicMesh>();
 			auto* W=NewObject<UDynamicMesh>();
 			TArray<FRunningLight> Lamps;
-			SlonkDesign::BuildKlingon(Class,Seed,Length,H,G,W,Lamps);
+			TArray<FHullFloodlight> Floods;
+			SlonkDesign::BuildKlingon(Class,Seed,Length,H,G,W,Lamps,Floods);
+			TestEqual(TEXT("Bow and keel fixtures"),Floods.Num(),4);
+			for (const auto& Flood : Floods)
+			{
+				const FVector Ray=(Flood.TargetPosition-Flood.LampPosition)/Length;
+				TestTrue(TEXT("Local fixture aimed at the hull"),Ray.Size()>.02 && Ray.Size()<.11 &&
+					(Flood.LampPosition.Z<0 ? Ray.Z>0 : Ray.Z<0));
+			}
 			FBox Bounds(ForceInit);
 			int Invalid=0;
 			for (auto* Part : {H,G,W})
