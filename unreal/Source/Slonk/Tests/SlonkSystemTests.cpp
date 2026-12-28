@@ -16,8 +16,12 @@
 #include "../GameClock.h"
 #include "../WarpDriveComponent.h"
 #include "../ShipInterior.h"
+#include "../BridgeInteriorComponent.h"
+#include "Components/BoxComponent.h"
 #include "../ShipPlan.h"
 #include "../StarshipPawn.h"
+#include "../PlanetBody.h"
+#include "../StarSystem.h"
 #include "Engine/GameInstance.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -71,6 +75,29 @@ namespace
 			FMissionShipState S; S.SystemName = System; S.Nearby = Nearby; return S;
 		}
 	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkHomeOrderTest, "Slonk.Systems.HomeOrder", SLONK_TEST_FLAGS)
+bool FSlonkHomeOrderTest::RunTest(const FString& Parameters)
+{
+	// The home system lists its worlds in one order however the level hands them out: as the editor always has, the one the
+	// level names itself last (its nebula's colours, and its neighbour's, hang on it).
+	const int32 Numbers[] = { 132, 133, 136, 143, 0 };
+	TArray<TObjectPtr<APlanetBody>> Listed;
+	for (const int32 N : Numbers)
+	{
+		APlanetBody* W = NewObject<APlanetBody>(NewObject<UPackage>(nullptr, MakeUniqueObjectName(nullptr, UPackage::StaticClass()), RF_Transient), *FString::Printf(TEXT("PlanetBody_%d"), N), RF_Transient);
+		if (N == 0) { W->PlanetName = TEXT("Caerulea"); }
+		Listed.Add(W);
+	}
+	for (int32 Turn = 0; Turn < Listed.Num(); ++Turn)
+	{
+		TArray<TObjectPtr<APlanetBody>> Handed;
+		for (int32 i = 0; i < Listed.Num(); ++i) { Handed.Add(Listed[(Turn + i * 2) % Listed.Num()]); }
+		AStarSystem::OrderLevelWorlds(Handed);
+		TestTrue(FString::Printf(TEXT("handed out in order %d, listed as ever"), Turn), Handed == Listed);
+	}
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCrewComplementTest, "Slonk.Crew.Complement", SLONK_TEST_FLAGS)
@@ -3284,6 +3311,54 @@ bool FSlonkCrewWalkersTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkInteriorBridgeTest, "Slonk.Interior.Bridge", SLONK_TEST_FLAGS)
+bool FSlonkInteriorBridgeTest::RunTest(const FString& Parameters)
+{
+	// Where one stands on the bridge, up from the captain's chair and at each lift, is clear of the blocks that stand for
+	// its rail, its wall and the chair: in one of them the feet would be put on top of it, and the eyes in the ceiling.
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("SlonkBridgeTest")); World->AddToRoot();
+	AActor* Owner = World->SpawnActor<AActor>();
+	UBridgeInteriorComponent* Bridge = NewObject<UBridgeInteriorComponent>(Owner);
+	Owner->SetRootComponent(Bridge); Bridge->RegisterComponent(); Bridge->SetStyle(EBridgeStyle::RefitMesh);
+	TArray<UBoxComponent*> Blocks; Owner->GetComponents(Blocks);
+	Blocks.RemoveAll([](const UBoxComponent* B) { return !B->GetName().StartsWith(TEXT("BridgeWalk")); });
+	TestTrue(FString::Printf(TEXT("the bridge has its blocks (%d)"), Blocks.Num()), Blocks.Num() > 30);
+	auto Clear = [&](const TCHAR* What, const FTransform& Spot)
+	{
+		const FVector Feet = Bridge->GetComponentTransform().TransformPosition(Spot.GetLocation());
+		bool bFloor = false;
+		for (const UBoxComponent* B : Blocks)
+		{
+			const FTransform& T = B->GetComponentTransform(); const FVector Half = B->GetUnscaledBoxExtent();
+			const FVector At = T.InverseTransformPosition(Feet);
+			const FVector Out(FMath::Max(FMath::Abs(At.X) - Half.X, 0.0), FMath::Max(FMath::Abs(At.Y) - Half.Y, 0.0), 0.0);
+			if (FMath::IsNearlyEqual(At.Z, Half.Z, 1.0)) { bFloor |= Out.IsNearlyZero(); continue; }
+			TestTrue(FString::Printf(TEXT("%s, %s: %.0f cm from %s"), What, *Feet.ToCompactString(), Out.Size(), *B->GetName()), Out.Size() >= 15.0 || At.Z > Half.Z || At.Z < -Half.Z - 180.0);
+		}
+		TestTrue(FString::Printf(TEXT("%s: the deck is under the feet"), What), bFloor);
+	};
+	Clear(TEXT("up from the chair"), Bridge->GetChairStandSpot());
+	Clear(TEXT("at the port lift"), Bridge->GetLiftSpot(0));
+	Clear(TEXT("at the starboard lift"), Bridge->GetLiftSpot(1));
+	World->DestroyWorld(false); World->RemoveFromRoot();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkInteriorHullTest, "Slonk.Interior.Hull", SLONK_TEST_FLAGS)
+bool FSlonkInteriorHullTest::RunTest(const FString& Parameters)
+{
+	// The rooms, the lamps and the windows are placed on a hull of one size: the mesh's points give it, in a packaged game too.
+	const UStaticMesh* Hull = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Enterprise/1701-a.1701-a"));
+	if (!TestNotNull(TEXT("the hull"), Hull)) { return false; }
+	const FBox Points = AStarshipPawn::MeshPointsBox(*Hull);
+	if (!TestTrue(TEXT("its points can be read"), Points.IsValid != 0)) { return false; }
+	TestNearlyEqual(TEXT("its length, cm"), Points.GetSize().X, 30517.7, 1.0);
+	TestTrue(FString::Printf(TEXT("its middle is its origin (%s)"), *Points.GetCenter().ToCompactString()), Points.GetCenter().GetAbsMax() < 2.0);
+	TestTrue(TEXT("its points are kept in a packaged game"), Hull->bAllowCPUAccess != 0);
+	TestNearlyEqual(TEXT("the box saved with it is the points' own, cm"), Hull->GetBounds().BoxExtent.X, Points.GetExtent().X, 1.0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkInteriorPlanTest, "Slonk.Interior.Plan", SLONK_TEST_FLAGS)
 bool FSlonkInteriorPlanTest::RunTest(const FString& Parameters)
 {
@@ -3305,7 +3380,7 @@ bool FSlonkInteriorPlanTest::RunTest(const FString& Parameters)
 		R(TEXT("Airlock"), FVector(7625, -500, 3000), FVector(300, 250, 150));
 		R(TEXT("Main engineering"), FVector(-900, 0, -1081), FVector(800, 500, 225));
 		R(TEXT("Cargo bays"), FVector(-2500, 0, -2236), FVector(1000, 600, 350));
-		R(TEXT("Shuttle bay"), FVector(-5030, 0, -1676), FVector(1300, 800, 270));
+		R(TEXT("Shuttle bay"), FVector(-5030, 0, -1676), FVector(1660, 800, 270));
 		R(TEXT("Torpedo bay"), FVector(2269, 0, -323), FVector(800, 350, 225));
 	}
 	SlonkPlan::Build(P, 1.0, Reserved);

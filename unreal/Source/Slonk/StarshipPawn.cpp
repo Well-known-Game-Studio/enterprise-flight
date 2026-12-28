@@ -129,6 +129,8 @@ AStarshipPawn::AStarshipPawn()
 	{
 		ShipMesh->SetStaticMesh(HullFinder.Object);
 	}
+	// The windows and the dish's glow are laid over the hull, and nothing is laid over a Nanite mesh.
+	ShipMesh->bForceDisableNanite = true;
 
 	Movement = CreateDefaultSubobject<UStarshipMovementComponent>(TEXT("Movement"));
 	Movement->SetUpdatedComponent(CollisionBox);
@@ -360,6 +362,25 @@ void AStarshipPawn::SetupRunningLights()
 	RunningLights->SetFloodlights(Floods);
 }
 
+bool AStarshipPawn::PointsReadable(const UStaticMesh& Mesh)
+{
+	const FStaticMeshRenderData* Data = Mesh.GetRenderData();
+	if (!Data || Data->LODResources.Num() == 0 || (FPlatformProperties::RequiresCookedData() && !Mesh.bAllowCPUAccess)) { return false; }
+	const FPositionVertexBuffer& PB = Data->LODResources[0].VertexBuffers.PositionVertexBuffer;
+	return PB.GetVertexData() != nullptr && PB.GetNumVertices() > 0;
+}
+
+FBox AStarshipPawn::MeshPointsBox(const UStaticMesh& Mesh)
+{
+	FBox Box(ForceInit);
+	const FStaticMeshRenderData* Data = Mesh.GetRenderData();
+	if (!Data || Data->LODResources.Num() == 0) { return Box; }
+	if (!PointsReadable(Mesh)) { return Box; }
+	const FPositionVertexBuffer& PB = Data->LODResources[0].VertexBuffers.PositionVertexBuffer;
+	for (uint32 i = 0; i < PB.GetNumVertices(); ++i) { Box += FVector(PB.VertexPosition(i)); }
+	return Box;
+}
+
 void AStarshipPawn::GatherHullVerts()
 {
 	HullVerts.Reset();
@@ -370,7 +391,7 @@ void AStarshipPawn::GatherHullVerts()
 		const FStaticMeshLODResources& LOD = ShipMesh->GetStaticMesh()->GetRenderData()->LODResources[0];
 		const FPositionVertexBuffer& PB = LOD.VertexBuffers.PositionVertexBuffer;
 		const FStaticMeshVertexBuffer& VB = LOD.VertexBuffers.StaticMeshVertexBuffer;
-		if (PB.GetVertexData() != nullptr && PB.GetNumVertices() > 0)
+		if (PointsReadable(*ShipMesh->GetStaticMesh()))
 		{
 			const FRawStaticIndexBuffer& IB = LOD.IndexBuffer;
 			if (IB.GetNumIndices() > 0 && IB.GetAllowCPUAccess())
@@ -801,7 +822,11 @@ void AStarshipPawn::ApplyHullDimensions()
 
 	if (ShipMesh && ShipMesh->GetStaticMesh())
 	{
-		const FBoxSphereBounds Bounds = ShipMesh->GetStaticMesh()->GetBounds();
+		// By the hull's points: the bounds kept with the mesh change by 3 % with how it was last built, and the bay, the
+		// lights and the windows are placed on the hull to the centimetre.
+		const FBox Points = MeshPointsBox(*ShipMesh->GetStaticMesh());
+		if (!Points.IsValid) { UE_LOG(LogTemp, Warning, TEXT("Starship: the hull's points cannot be read; sized by its bounds")); }
+		const FBoxSphereBounds Bounds = Points.IsValid ? FBoxSphereBounds(Points) : ShipMesh->GetStaticMesh()->GetBounds();
 		float Scale = 1.f;
 		if (bAutoScaleMesh)
 		{
@@ -1121,7 +1146,7 @@ void AStarshipPawn::ApplyHullWindows(float Scale, const FQuat& Rot, const FVecto
 	if (bAutoSaucerRim && ShipMesh->GetStaticMesh() && ShipMesh->GetStaticMesh()->GetRenderData() && ShipMesh->GetStaticMesh()->GetRenderData()->LODResources.Num() > 0)
 	{
 		const FPositionVertexBuffer& PB = ShipMesh->GetStaticMesh()->GetRenderData()->LODResources[0].VertexBuffers.PositionVertexBuffer;
-		if (PB.GetVertexData() != nullptr && PB.GetNumVertices() > 0)
+		if (PointsReadable(*ShipMesh->GetStaticMesh()))
 		{
 			const FTransform MeshToPawn(Rot, RelLoc, FVector(Scale));
 			double SumZ = 0.0, MinZ = 1e30, MaxZ = -1e30;
@@ -6898,7 +6923,7 @@ void AStarshipPawn::DumpHullMesh() const
 	}
 	const FStaticMeshLODResources& LOD = ShipMesh->GetStaticMesh()->GetRenderData()->LODResources[0];
 	const FPositionVertexBuffer& PB = LOD.VertexBuffers.PositionVertexBuffer;
-	if (PB.GetVertexData() == nullptr || PB.GetNumVertices() == 0)
+	if (!PointsReadable(*ShipMesh->GetStaticMesh()))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("meshdump: vertex data not CPU accessible"));
 		return;

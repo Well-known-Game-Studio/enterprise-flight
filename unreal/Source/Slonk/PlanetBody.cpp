@@ -4922,7 +4922,8 @@ bool APlanetBody::ShowsAurora() const
 void APlanetBody::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
-	ApplyAppearance();
+	// Not while the map is cooked: there is nothing to draw it with, and it is made again as play begins.
+	if (!IsRunningCookCommandlet()) { ApplyAppearance(); }
 }
 
 void APlanetBody::PreRegisterAllComponents()

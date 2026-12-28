@@ -539,6 +539,14 @@ void UFlightDisplay::NativeTick(const FGeometry& Geometry, float Dt)
 		if (UI) { ShowMessages(UI->GetMessages()); }
 	}
 	Advance((float)FMath::Min(FApp::GetDeltaTime(), 0.1));
+	Measure(Geometry.Scale);
+}
+
+void UFlightDisplay::Measure(float Scale)
+{
+	// (The tick comes from the paint, after the frame has been measured: what has come, gone or changed its size since is
+	// measured now, or what stands beside it would be drawn once in its old place.)
+	if (const TSharedPtr<SWidget> Its = Root ? Root->GetCachedWidget() : nullptr) { Its->MarkPrepassAsDirty(); Its->SlatePrepass(Scale); }
 }
 
 void UFlightDisplay::Covers(TArray<FSlateRect>& Out) const

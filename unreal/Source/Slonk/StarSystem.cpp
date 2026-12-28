@@ -12,6 +12,11 @@
 #include "Nebula.h"
 #include "ScienceScannerComponent.h"
 
+// (Slonk.Build.cs: a world is rolled from the last bits of where it lies, and the fast kind of arithmetic rolls others.)
+#if defined(_M_FP_FAST)
+#error "Slonk must be built with exact floating-point arithmetic (FPSemantics in Slonk.Build.cs)"
+#endif
+
 AStarSystem::AStarSystem()
 {
 	PrimaryActorTick.bCanEverTick = false;
@@ -82,6 +87,15 @@ int32 AStarSystem::AdoptLoose()
 	return N;
 }
 
+void AStarSystem::OrderLevelWorlds(TArray<TObjectPtr<APlanetBody>>& Worlds)
+{
+	Worlds.Sort([](const APlanetBody& A, const APlanetBody& B)
+	{
+		if (A.PlanetName.IsEmpty() != B.PlanetName.IsEmpty()) { return A.PlanetName.IsEmpty(); }
+		return A.GetFName().Compare(B.GetFName()) < 0;
+	});
+}
+
 AStarSystem* AStarSystem::CreateHome(UWorld* World, const FString& Name)
 {
 	if (!World) { return nullptr; }
@@ -104,6 +118,7 @@ AStarSystem* AStarSystem::CreateHome(UWorld* World, const FString& Name)
 	{
 		if (It->GetAttachParentActor() == Sys) { Sys->Planets.Add(*It); }
 	}
+	OrderLevelWorlds(Sys->Planets);
 	Sys->NameUnnamedWorlds();
 	UE_LOG(LogTemp, Log, TEXT("Star system %s (home): star %s, %d planets"), *Name, HomeStar ? *HomeStar->StarName : TEXT("none"), Sys->Planets.Num());
 	return Sys;

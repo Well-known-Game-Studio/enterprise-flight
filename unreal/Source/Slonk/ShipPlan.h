@@ -221,6 +221,8 @@ namespace SlonkPlan
 	 *  and ceiling half-widths, the heights of the band, the ceiling, the bay pitch between frames. */
 	constexpr double CorrW = 120.0, CorrF = 95.0, CorrC = 80.0, CorrZ1 = 95.0, CorrZ2 = 155.0, CorrH = 250.0, CorrPitch = 224.0;
 	constexpr double DoorW = 130.0, DoorH = 230.0;
+	/** How far a wall with a room behind it goes up past CorrH, into the room's ceiling. */
+	constexpr double WallTop = 4.0;
 	/** A generated room's depth from the corridor's wall. */
 	constexpr double RoomDepth = 480.0;
 

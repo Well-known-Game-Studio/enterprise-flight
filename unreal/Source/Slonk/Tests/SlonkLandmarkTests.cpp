@@ -3,20 +3,31 @@
 // agrees, and that nothing else stands in one's foot. Under "Slonk.Landmarks."; tools/run_tests.sh runs them headless.
 
 #include "Misc/AutomationTest.h"
+#include "../BuildingMeshes.h"
+#include "../FaunaMeshes.h"
+#include "../FaunaTypes.h"
 #include "../FloraProfile.h"
+#include "../GroundRocks.h"
 #include "../LandmarkMeshes.h"
 #include "../Landmarks.h"
 #include "../PlanetBody.h"
 #include "../PlanetCities.h"
 #include "../PlanetTerrain.h"
 #include "../PlanetTerrainComponent.h"
+#include "../PlantMeshes.h"
+#include "../ProcMeshBuild.h"
+#include "../RockMeshes.h"
 #include "../TerrainScatter.h"
 #include "../WorldGenome.h"
+#include "Chaos/Convex.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "Engine/StaticMesh.h"
+#include "MeshDescription.h"
 #include "MeshQueries.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "StaticMeshAttributes.h"
+#include "StaticMeshResources.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -332,6 +343,38 @@ bool FSlonkLandmarkMeshesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkLandmarkHullsTest, "Slonk.Landmarks.Hulls", SLONK_TEST_FLAGS)
+bool FSlonkLandmarkHullsTest::RunTest(const FString& Parameters)
+{
+	// Every convex part of what is made in code and stood on the ground is solid; and as solid in a packaged game, where
+	// the engine leaves these parts without their hulls (here a body it believes made already): the same boxes, volumes.
+	TArray<TPair<FString, UStaticMesh*>> Made;
+	for (int32 k = 0; k < SlonkLandmarks::NumKinds; ++k) { Made.Emplace(FString::Printf(TEXT("landmark, %s"), SlonkLandmarks::KindName((ELandmark)k)), SlonkLandmarks::GetMesh((ELandmark)k)); }
+	for (int32 k = 0; k < SlonkGroundRocks::NumKinds; ++k) { Made.Emplace(FString::Printf(TEXT("rock %d"), k), SlonkGroundRocks::GetMesh((EGroundRock)k)); }
+	for (int32 k = 0; k < (int32)EBuildingKind::Count; ++k) { Made.Emplace(FString::Printf(TEXT("building, %s"), SlonkBuildings::KindName((EBuildingKind)k)), SlonkBuildings::GetMesh((EBuildingKind)k)); }
+	int32 Hulls = 0;
+	for (const TPair<FString, UStaticMesh*>& M : Made)
+	{
+		const UBodySetup* Body = M.Value ? M.Value->GetBodySetup() : nullptr;
+		if (!TestNotNull(*FString::Printf(TEXT("%s: a body"), *M.Key), Body)) { continue; }
+		UBodySetup* Bare = NewObject<UBodySetup>(GetTransientPackage(), NAME_None, RF_Transient);
+		for (const FKConvexElem& Part : Body->AggGeom.ConvexElems) { FKConvexElem E; E.VertexData = Part.VertexData; E.UpdateElemBox(); Bare->AggGeom.ConvexElems.Add(E); }
+		Bare->bCreatedPhysicsMeshes = true;
+		SlonkProcMesh::MakeHulls(*Bare);
+		for (int32 i = 0; i < Body->AggGeom.ConvexElems.Num(); ++i, ++Hulls)
+		{
+			const auto& Engines = Body->AggGeom.ConvexElems[i].GetChaosConvexMesh();
+			const auto& Ours = Bare->AggGeom.ConvexElems[i].GetChaosConvexMesh();
+			if (!TestTrue(FString::Printf(TEXT("%s, part %d: solid both ways"), *M.Key, i), Engines.IsValid() && Ours.IsValid())) { continue; }
+			TestTrue(FString::Printf(TEXT("%s, part %d: the same hull (%.0f and %.0f cm3)"), *M.Key, i, (double)Engines->GetVolume(), (double)Ours->GetVolume()),
+				Ours->GetVolume() > 0.0 && FMath::IsNearlyEqual((double)Ours->GetVolume(), (double)Engines->GetVolume(), 0.02 * (double)Engines->GetVolume())
+				&& FVector(Ours->BoundingBox().Min() - Engines->BoundingBox().Min()).GetAbsMax() < 0.5 && FVector(Ours->BoundingBox().Max() - Engines->BoundingBox().Max()).GetAbsMax() < 0.5);
+		}
+	}
+	TestTrue(FString::Printf(TEXT("there are such parts (%d)"), Hulls), Hulls > 30);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkLandmarkStandsTest, "Slonk.Landmarks.Stands", SLONK_TEST_FLAGS)
 bool FSlonkLandmarkStandsTest::RunTest(const FString& Parameters)
 {
@@ -566,6 +609,48 @@ bool FSlonkLandmarkClearingTest::RunTest(const FString& Parameters)
 	if (WouldBeInTowns == 0) { AddInfo(TEXT("no landmark's site fell in a town on the test world; the towns' rule went unchecked")); return true; }
 	TestEqual(TEXT("none stands in a town's ground"), InTowns, 0);
 	TestTrue(TEXT("the towns only take landmarks away, never move or add one"), Dropped >= WouldBeInTowns && Added == 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkMeshSlotsTest, "Slonk.Landmarks.MaterialSlots", SLONK_TEST_FLAGS)
+bool FSlonkMeshSlotsTest::RunTest(const FString& Parameters)
+{
+	// Every mesh made in code is drawn in the material its component is given: each section of each of its levels of detail
+	// points at the mesh's one slot. One that points at none is mended by the editor as it draws it, and drawn in the
+	// engine's own grey by a packaged game (its trees, rocks and animals were). The slot's texture scale is filled in too:
+	// the packaged game's streaming asks for it.
+	int32 Meshes = 0, Sections = 0;
+	auto Check = [&](const TCHAR* What, const UStaticMesh* Mesh)
+	{
+		if (!Mesh || !Mesh->GetRenderData()) { AddError(FString::Printf(TEXT("no mesh for %s"), What)); return; }
+		++Meshes;
+		int32 Astray = 0;
+		for (const FStaticMeshLODResources& Lod : Mesh->GetRenderData()->LODResources)
+		{
+			for (const FStaticMeshSection& Section : Lod.Sections) { ++Sections; Astray += Mesh->GetStaticMaterials().IsValidIndex(Section.MaterialIndex) ? 0 : 1; }
+		}
+		TestEqual(FString::Printf(TEXT("%s (%s): sections that point at no slot"), What, *Mesh->GetName()), Astray, 0);
+	};
+	// (Asked of the slot itself: on a mesh the editor fills it in, and a packaged game does not.)
+	TestTrue(TEXT("a slot made in code knows its texture scale"), SlonkProcMesh::MakeSlot(TEXT("Surface")).UVChannelData.bInitialized);
+	for (int32 K = 0; K < (int32)EPlant::Count; ++K) { Check(TEXT("a plant"), SlonkPlants::GetMesh((EPlant)K)); }
+	for (int32 K = 0; K < (int32)EGroundRock::Count; ++K) { Check(TEXT("a ground rock"), SlonkGroundRocks::GetMesh((EGroundRock)K)); }
+	for (int32 K = 0; K < SlonkRocks::NumVariants; ++K) { Check(TEXT("a rock in space"), SlonkRocks::GetRockMesh(K)); }
+	for (const ELandmark Kind : SlonkLandmarkTestHelpers::MarkKinds) { Check(TEXT("a landmark"), SlonkLandmarks::GetMesh(Kind)); }
+	for (int32 K = 0; K < (int32)EBuildingKind::Count; ++K) { Check(SlonkBuildings::KindName((EBuildingKind)K), SlonkBuildings::GetMesh((EBuildingKind)K)); }
+	for (const EFaunaKind Kind : { EFaunaKind::Flier, EFaunaKind::Herd }) { Check(TEXT("an animal"), SlonkFaunaMeshes::GetMesh(SlonkFauna::EarthPlan(Kind), Kind)); }
+	Check(TEXT("the insects"), SlonkFaunaMeshes::GetMoteCloudMesh());
+	AddInfo(FString::Printf(TEXT("%d meshes, %d sections"), Meshes, Sections));
+	// And before the editor has had a chance to mend it: what they are all built from names the slot.
+	UE::Geometry::FDynamicMesh3 Tri;
+	Tri.EnableAttributes();
+	Tri.AppendTriangle(Tri.AppendVertex(FVector3d(0.0, 0.0, 0.0)), Tri.AppendVertex(FVector3d(1.0, 0.0, 0.0)), Tri.AppendVertex(FVector3d(0.0, 1.0, 0.0)));
+	FMeshDescription MD;
+	SlonkProcMesh::Describe(Tri, TEXT("Leaf"), MD);
+	FStaticMeshAttributes Attributes(MD);
+	TPolygonGroupAttributesConstRef<FName> Slots = Attributes.GetPolygonGroupMaterialSlotNames();
+	TestTrue(TEXT("a mesh described has a group of faces"), MD.PolygonGroups().Num() > 0);
+	for (const FPolygonGroupID Group : MD.PolygonGroups().GetElementIDs()) { TestEqual(TEXT("its group is named for the slot"), Slots[Group], FName(TEXT("Leaf"))); }
 	return true;
 }
 

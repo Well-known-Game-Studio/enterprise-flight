@@ -259,6 +259,7 @@ void ASlonkGameMode::SpawnNebulaeFor(const TArray<APlanetBody*>& Giants)
 		else { Neb->ColorA = FLinearColor(0.35f, 0.9f, 0.7f); Neb->ColorB = FLinearColor(0.2f, 0.35f, 0.8f); Neb->EmissiveColor = FLinearColor(0.5f, 0.95f, 0.8f); }
 		Neb->Seed = (float)((SystemSeed * 31 + Ordinal * 17 + 3) % 1000);
 		Neb->ApplyAppearance();
+		UE_LOG(LogTemp, Log, TEXT("%s: of its system's world %d, its ringed giant %d; seed %.0f"), *Neb->NebulaName, Ordinal, Rank, Neb->Seed);
 		++N;
 	}
 	UE_LOG(LogTemp, Log, TEXT("Nebulae: %d"), N);

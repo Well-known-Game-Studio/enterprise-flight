@@ -79,11 +79,12 @@ void ASpaceTraffic::Populate()
 	bPopulated = true;
 	FSlonkScopeTimer Timer(TEXT("ASpaceTraffic::Populate"));
 	FRandomStream Rng(Seed);
+	// (In the worlds' own order, for each in turn takes the next starbase's name and the next draws of the stream.)
+	TArray<TObjectPtr<APlanetBody>> Worlds;
+	for (TActorIterator<APlanetBody> It(World); It; ++It) { Worlds.Add(*It); }
+	AStarSystem::OrderLevelWorlds(Worlds);
 	TArray<APlanetBody*> Planets;
-	for (TActorIterator<APlanetBody> It(World); It; ++It)
-	{
-		Planets.Add(*It);
-	}
+	for (const TObjectPtr<APlanetBody>& W : Worlds) { Planets.Add(W); }
 	PopulateWith(Planets, Rng, false);
 }
 
@@ -224,7 +225,9 @@ void ASpaceTraffic::PopulateWith(const TArray<APlanetBody*>& Planets, FRandomStr
 		// Generated systems name their stations after the planet ("Sirius III Station"): the stock starbase names
 		// are the home system's, and a nav target by name must be unique across systems.
 		const FString Stock = StationNames[StationIndex++ % UE_ARRAY_COUNT(StationNames)];
-		SpawnStationAt(bNameStationsByPlanet ? Planet->GetDisplayName() + TEXT(" Station") : Stock, Stock, Loc, Rng);
+		const FString Name = bNameStationsByPlanet ? Planet->GetDisplayName() + TEXT(" Station") : Stock;
+		SpawnStationAt(Name, Stock, Loc, Rng);
+		UE_LOG(LogTemp, Log, TEXT("%s stands off a world of %.0f km, %.1f of its radii out at %.0f degrees"), *Name, Planet->RadiusKm, StationOrbitRadii, FMath::RadiansToDegrees(A));
 	}
 }
 

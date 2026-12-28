@@ -252,6 +252,8 @@ private:
 	/** An instanced box (or cylinder) in a zone: centre and size in pawn space, a rotation; solid ones also block the boots. */
 	void Inst(FZone& Z, const FVector& Center, const FVector& Size, const FQuat& Rot, UMaterialInterface* Mat, bool bSolid, bool bCylinder = false);
 	void DrawBay(FZone& Z, const FPlanStretch& S, int32 BayIndex, double Floor);
+	/** The bay that ends where bay i of S begins, across a ring's seam and from one passage into the next; null at a wall or a crossing. */
+	const FPlanBay* BayBefore(const FPlanStretch& S, int32 i) const;
 	void DrawEndWall(FZone& Z, const FPlanBay& Bay, bool bAtStart, double Floor, int32 Stop);
 	/** A canted panel across a run's section, from (across lo, z lo) to (across hi, z hi) on one side. */
 	void Cant(FZone& Z, const struct FRunFrameRef& Fr, double Along, double Length, double Sign, double ULo, double ZLo, double UHi, double ZHi, UMaterialInterface* Mat, double Thick, bool bSolid);
