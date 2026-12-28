@@ -7,7 +7,7 @@ namespace SlonkDesign
 	using namespace SlonkMesh;
 
 	void BuildRomulan(EStarshipClass Class, int32 Seed, float L, UDynamicMesh* H,
-		UDynamicMesh* G, UDynamicMesh* W, TArray<FRunningLight>& Lamps)
+		UDynamicMesh* G, UDynamicMesh* W, TArray<FRunningLight>& Lamps, TArray<FHullFloodlight>& Floods)
 	{
 		TGuardValue<int32> Restore(CurrentMaterialID(),0);
 		const bool Classic=Class==EStarshipClass::RomulanBirdOfPrey;
@@ -153,10 +153,10 @@ namespace SlonkDesign
 			Loft(H,0,{},Vertical,Head,72);
 			// Interpolate each actual pair of rings. Windows straddle the skin,
 			// including at the rounded corners where a flat panel would float.
-			auto Row=[&](int K,double Blend,int First,int Last,int Step,int Phase)
+			auto Row=[&](const TArray<FStation>& Rings,int K,double Blend,int First,int Last,int Step,int Phase,double Start=0.)
 			{
-				const auto& A=Head[K];
-				const auto& B=Head[K+1];
+				const auto& A=Rings[K];
+				const auto& B=Rings[K+1];
 				auto Point=[&](const FStation& P,double Angle)
 				{
 					return FVector(P.Center+P.Width*FMath::Cos(Angle),P.Height*FMath::Sin(Angle),P.At);
@@ -164,7 +164,7 @@ namespace SlonkDesign
 				for (int I=First; I<=Last; I+=Step)
 				{
 					if ((I+Phase+260)%13==0 || (I+480)%24==0 || R.FRand()<.14f) { continue; }
-					const double Angle=I*UE_DOUBLE_PI/120.;
+					const double Angle=Start+I*UE_DOUBLE_PI/120.;
 					const FVector P=FMath::Lerp(Point(A,Angle),Point(B,Angle),Blend);
 					const FVector Along=Point(A,Angle+.01)-Point(A,Angle-.01);
 					const FVector Up=Point(B,Angle)-Point(A,Angle);
@@ -173,13 +173,13 @@ namespace SlonkDesign
 			};
 			for (int I=0; I<3; ++I)
 			{
-				Row(13,.19+.29*I,-59,59,2,I);
-				Row(6,.17+.3*I,26,94,2,I+3);
-				Row(6,.17+.3*I,-94,-26,2,I+3);
+				Row(Head,13,.19+.29*I,-59,59,2,I);
+				Row(Head,6,.17+.3*I,26,94,2,I+3);
+				Row(Head,6,.17+.3*I,-94,-26,2,I+3);
 			}
-			Row(4,.5,-44,44,2,5);
-			Row(10,.45,-51,51,2,2);
-			Row(15,.45,-33,33,3,6);
+			Row(Head,4,.5,-44,44,2,5);
+			Row(Head,10,.45,-51,51,2,2);
+			Row(Head,15,.45,-33,33,3,6);
 
 			// Narrow raised courses register the decks against the main surface.
 			auto Course=[&](int Ring,int Slot,double Center,double HalfHeight)
@@ -254,16 +254,102 @@ namespace SlonkDesign
 					{.395,.016,.012,-.103},{.438,.006,.004,-.101}});
 			}
 
-			// The stern spans the two roots but leaves the inner volume clear.
-			Loft(H,0,{},Vertical,{{-.158,.028,.027,-.41},{-.139,.05,.067,-.415},
-				{-.101,.056,.079,-.424},{-.043,.047,.066,-.445},{0,.046,.059,-.454},
-				{.043,.045,.066,-.449},{.102,.059,.077,-.427},{.144,.052,.062,-.412},
-				{.16,.03,.021,-.404}},40);
-			Body(2,0,{{-.477,.013,.013,.117},{-.425,.048,.026,.141},{-.36,.036,.016,.153},{-.223,.009,.006,.163}});
+			// Place the aft rows on the opposite side by turning the window
+			// rows half a revolution. The same curved deck layout serves both ends.
+			const TArray<FStation> Stern={
+				{-.158,.028,.027,-.41},{-.139,.05,.067,-.415},{-.115,.055,.077,-.419},
+				{-.091,.054,.078,-.428},{-.059,.047,.07,-.441},{-.028,.041,.06,-.45},
+				{0,.04,.056,-.453},{.032,.043,.063,-.449},{.06,.049,.072,-.44},
+				{.092,.054,.08,-.428},{.115,.056,.076,-.42},{.144,.052,.062,-.412},{.16,.03,.021,-.404}};
+			Loft(H,0,{},Vertical,Stern,64);
+			for (int I=0; I<3; ++I)
+			{
+				Row(Stern,3,.26+.21*I,-72,72,2,3+I,UE_DOUBLE_PI);
+				Row(Stern,9,.18+.27*I,-70,70,2,5+I,UE_DOUBLE_PI);
+			}
+
+			// Taper the spine into the feather roots and layer the aft observation cap.
+			Body(2,0,{{-.475,.009,.015,.122},{-.441,.042,.023,.14},{-.399,.058,.026,.148},
+				{-.344,.045,.019,.158},{-.254,.019,.009,.164},{-.213,.004,.003,.161}});
+			Body(0,0,{{-.45,.013,.009,.156},{-.414,.038,.017,.166},
+				{-.375,.041,.016,.169},{-.302,.009,.004,.171}});
+			// Raised tapered sensor spine and narrow stepped cap.
+			Body(2,0,{{-.444,.008,.004,.17},{-.412,.022,.008,.182},
+				{-.376,.024,.008,.184},{-.339,.017,.006,.18},{-.314,.006,.004,.174}});
+			Body(3,0,{{-.431,.006,.003,.18},{-.401,.012,.004,.189},
+				{-.374,.013,.004,.19},{-.338,.005,.002,.185}});
+			Body(0,0,{{-.406,.003,.002,.192},{-.392,.008,.003,.194},{-.35,.002,.001,.189}});
+			Body(2,0,{{-.469,.009,.011,-.129},{-.422,.043,.016,-.145},
+				{-.348,.035,.013,-.155},{-.28,.012,.004,-.163}});
+
+			// A shadowed shutter between two projecting lips. The doors are visual only.
+			Body(2,0,{{-.496,.036,.025,.053},{-.473,.06,.036,.058},{-.442,.054,.028,.068}});
+			Panel(1,{-.497,0,.053},{.003,.066,.033});
+			for (int I=-3; I<=3; ++I)
+			{
+				Panel(2,{-.4985,0,.053+I*.0037},{.0018,.055,.0028});
+			}
+			Panel(0,{-.499,0,.053},{.0015,.0016,.025});
+			Light(W,{-.499,0,.038},{.0016,.057,.0013});
+			Body(3,0,{{-.5,.033,.002,.071},{-.486,.049,.006,.075},{-.464,.052,.008,.079}});
+			Body(0,0,{{-.5,.033,.002,.035},{-.482,.052,.006,.032},{-.469,.053,.01,.028}});
 			for (double S : {-1.,1.})
 			{
-				Body(1,S*.026,{{-.496,.009,.012,0},{-.485,.019,.033,0},{-.47,.02,.04,0}});
-				Light(G,{-.496,S*.026,0},{.002,.012,.009});
+				// Splayed buttresses hold the gallery above the split drive bank.
+				Loft(H,2,Y*(S*.048),Vertical,{
+					{-.112,.009,.009,-.449},{-.083,.016,.018,-.463},
+					{-.034,.021,.021,-.468},{.027,.022,.02,-.469},
+					{.076,.016,.018,-.458},{.097,.008,.01,-.441}},24);
+				Body(1,S*.026,{{-.497,.018,.009,-.014},{-.488,.023,.02,-.014},{-.463,.019,.027,-.012}});
+				Panel(1,{-.497,S*.026,-.014},{.002,.035,.017});
+				for (int I=-3; I<=3; ++I)
+				{
+					Light(G,{-.498,S*.026+I*.0044,-.014},{.0016,.0032,.007-.0004*FMath::Abs(I)});
+				}
+				for (double D : {-1.,1.})
+				{
+					Panel(0,{-.495,S*.026,-.014+D*.009},{.009,.034,.003},FRotator(D*16,0,0));
+				}
+				Body(0,S*.05,{{-.481,.005,.008,.056},{-.467,.013,.022,.061},{-.432,.017,.024,.064}});
+				Body(2,S*.045,{{-.455,.005,.007,.141},{-.401,.019,.016,.155},{-.334,.011,.009,.16}});
+				// The vent fins follow the changing height of the dorsal housing.
+				Body(1,S*.046,{{-.436,.007,.005,.161},{-.405,.015,.006,.171},
+					{-.372,.013,.006,.17},{-.35,.004,.003,.166}});
+				for (int J=0; J<9; ++J)
+				{
+					const double A=-.428+.008*J;
+					const double Top=.177-.007*FMath::Square((A+.394)/.037);
+					Panel(J==0?4:3,{A,S*.047,Top},{.003,.021,.005},FRotator(0,S*21,0));
+				}
+				for (int J=0; J<5; ++J)
+				{
+					Panel(2,{-.48+.001*J,S*.02,-.044-.004*J},{.014,.029,.0023},FRotator(15,0,0));
+				}
+
+				// A stepped bezel around the shutter carries the approach markers.
+				for (int J=0; J<4; ++J)
+				{
+					const FVector ApproachLamp(-.499,S*.031,.042+.005*J);
+					Panel(0,ApproachLamp,{.002,.004,.004});
+					Light(W,ApproachLamp-X*.001,{.001,.0016,.0011});
+				}
+				Body(3,S*.016,{{-.499,.002,.002,.029},{-.493,.005,.003,.025},{-.485,.003,.004,.018}});
+				// Lamps sit on the bay cheeks and the inner face of the stern.
+				const FVector Bay(-.5002,S*.036,.064);
+				Panel(2,Bay+X*.004,{.01,.007,.009});
+				Light(W,Bay-X*.001,{.0015,.004,.003});
+				Floods.Emplace(Bay*L,FVector(-.499,S*.012,.05)*L,L*.021,9.f);
+				const FVector Root(-.397,S*.049,.077);
+				Body(2,S*.049,{{-.439,.009,.007,.082},{-.414,.013,.011,.08},{-.397,.005,.005,.077}});
+				Light(W,Root,{.002,.006,.003});
+				auto& Wash=Floods.Emplace_GetRef(Root*L,FVector(-.34,S*.109,Rise*.94-.019)*L,L*.065,10.f);
+				Wash.Color=FLinearColor(.55f,1.f,.82f);
+				const FVector Bow(.389,S*.118,.05);
+				Body(2,S*.105,{{.362,.003,.004,.057},{.383,.014,.009,.051},{.396,.01,.005,.046}});
+				Panel(2,Bow-Y*(S*.003),{.013,.009,.007},FRotator(-18,0,0));
+				Light(W,Bow+Y*(S*.002),{.006,.002,.002});
+				auto& BrowLight=Floods.Emplace_GetRef(Bow*L,FVector(.421,S*.07,.061)*L,L*.039,10.f);
+				BrowLight.Color=FLinearColor(.73f,.92f,1.f);
 			}
 
 			// Use equal angular steps along the arch to keep the tight bends at
@@ -313,8 +399,8 @@ namespace SlonkDesign
 				for (int J=0; J<Feathers; ++J)
 				{
 					const double F=.112+.808*J/(Feathers-1);
-					const double Tip=.82+.145*FMath::Sin((J+1.)*UE_DOUBLE_PI/(Feathers+1))-.034*(J%3);
-					Ribbon(J%5==1?3:0,F,.8/Feathers,Tip,.0029,.0002);
+					const double Tip=R.FRandRange(.795f,.842f)+.145*FMath::Sin((J+1.)*UE_DOUBLE_PI/(Feathers+1))-.034*(J%3);
+					Ribbon(J%5==1?3:0,F,R.FRandRange(.68f,.86f)/Feathers,Tip,.0029,.0002);
 					Ribbon(2,F-.015,.0045,Tip*.89,.0014,.0026);
 				}
 				Ribbon(2,.962,.029,.99,.0021,0.);
@@ -497,7 +583,14 @@ bool FRomulanHullTest::RunTest(const FString&)
 			auto* G=NewObject<UDynamicMesh>();
 			auto* W=NewObject<UDynamicMesh>();
 			TArray<FRunningLight> Lamps;
-			SlonkDesign::BuildRomulan(Class,Seed,L,H,G,W,Lamps);
+			TArray<FHullFloodlight> Floods;
+			SlonkDesign::BuildRomulan(Class,Seed,L,H,G,W,Lamps,Floods);
+			TestEqual(TEXT("Paired bay, wing and brow lights"),Floods.Num(),Class==EStarshipClass::Dderidex?6:0);
+			for (const auto& F : Floods)
+			{
+				const double Range=(F.TargetPosition-F.LampPosition).Size()/L;
+				TestTrue(TEXT("Fixture throws stay local"),Range>.01 && Range<.14 && F.Lux<=10);
+			}
 			FBox Bounds(ForceInit);
 			int Bad=0;
 			const FBox Tunnel(FVector(-.27,-.21,-.058)*L,FVector(.11,.21,.058)*L);
@@ -524,8 +617,16 @@ bool FRomulanHullTest::RunTest(const FString&)
 			}
 			if (Class==EStarshipClass::Dderidex)
 			{
-				// The forehead slits must span both sides of the curved cap.
 				const auto& Windows=W->GetMeshRef();
+				FBox AftWindows(ForceInit);
+				for (int V : Windows.VertexIndicesItr())
+				{
+					const FVector P=Windows.GetVertex(V)/L;
+					if (P.X<-.36) { AftWindows+=P; }
+				}
+				TestTrue(TEXT("Aft decks above and below the bay"),AftWindows.IsValid &&
+					AftWindows.Min.Z<-.066 && AftWindows.Max.Z>.093 && AftWindows.GetSize().Y>.12);
+				// The forehead slits must span both sides of the curved cap.
 				// The three rows occupy the curved section from Z=.094 to .117.
 				for (const double Height : {.0984,.1050,.1117})
 				{
@@ -533,7 +634,7 @@ bool FRomulanHullTest::RunTest(const FString&)
 					for (int V : Windows.VertexIndicesItr())
 					{
 						const FVector P=Windows.GetVertex(V)/L;
-						if (FMath::Abs(P.Z-Height)<.002) { RowBounds+=P; }
+						if (P.X>0 && FMath::Abs(P.Z-Height)<.002) { RowBounds+=P; }
 					}
 					TestTrue(TEXT("Forehead row wraps across the bow"),RowBounds.IsValid &&
 						RowBounds.Min.Y<-.08 && RowBounds.Max.Y>.08 && RowBounds.GetSize().X>.055);

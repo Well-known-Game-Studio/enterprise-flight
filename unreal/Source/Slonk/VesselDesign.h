@@ -42,7 +42,7 @@ namespace SlonkDesign
 	}
 
 	void BuildRomulan(EStarshipClass Class, int32 Seed, float Length, UDynamicMesh* Hull,
-		UDynamicMesh* Glow, UDynamicMesh* Warm, TArray<FRunningLight>& Lamps);
+		UDynamicMesh* Glow, UDynamicMesh* Warm, TArray<FRunningLight>& Lamps, TArray<FHullFloodlight>& Floods);
 
 	void BuildKlingon(EStarshipClass Class, int32 Seed, float Length, UDynamicMesh* Hull,
 		UDynamicMesh* Glow, UDynamicMesh* Warm, TArray<FRunningLight>& Lamps, TArray<FHullFloodlight>& Floods);

@@ -229,6 +229,14 @@ For the review ship, use Dderidex, seed 24, SizeCm 135300. The extra nacelle det
 
 The head is built from stacked elliptical sections. The window rows interpolate adjacent rings and use their local slope. The paired shells use angular stations to keep the curvature near the engine saddles smooth. The feather tips follow a shorter span than the skin, and each shaft follows the local slope of the wing. The nacelle channels use a separate swept profile. The inside of the arch has slimmer ribs. Slonk.Vessel.RomulanHulls checks the central clearance and verifies that all three forehead rows extend around both sides of the bow. The review is visual and does not establish navigable collision clearance.
 
+## R65 Warbird stern and surface finish
+
+The D’deridex uses an aft spindle with three window rows above the bay and three below, split drive grilles, a stepped dorsal housing and paired side supports. The shutter is a visual detail with no docking logic. The six lights use the existing range-limited running-light component. They illuminate the shutter, inner wings and brow from modeled fixtures. The other two Romulan classes retain their prior lighting.
+
+PlateStyle 4 uses variable panel widths, staggered courses, fine arced seams and seeded color and roughness variation in local space. Deposits concentrate aft and toward the drives. The recessed and gold trim slots have zero plate strength. The checked-in M_Hull_Plated asset includes this mode. The Enterprise materials and other painting modes keep their previous settings.
+
+Use the R63 comparison sizes and seeds. Slonk.Vessel.RomulanHulls checks the aft window distribution, fixture count and range, clear opening, repeatability and material coverage.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.

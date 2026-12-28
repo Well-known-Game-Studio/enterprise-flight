@@ -1567,7 +1567,7 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 		GlowColor=Classic ? FLinearColor(1.f,.15f,.025f) : FLinearColor(.048f,1.f,.415f);
 		WarmGlowColor=FLinearColor(1.f,.73f,.39f);
 		GlowIntensity=Classic?14.f:28.f;
-		SlonkDesign::BuildRomulan(BuiltClass,Seed,L,HM,GM,WarmMesh,PendingLights);
+		SlonkDesign::BuildRomulan(BuiltClass,Seed,L,HM,GM,WarmMesh,PendingLights,PendingFloods);
 		return;
 	}
 	if (SlonkDesign::IsKlingon(BuiltClass))
@@ -1664,11 +1664,17 @@ static void RomulanFinish(UMaterialInstanceDynamic* Mat, EStarshipClass Class, f
 	Mat->SetScalarParameterValue(TEXT("WindowGlow"),0.f);
 	Mat->SetScalarParameterValue(TEXT("PlateStrength"),Slot==1 || Slot==4 ? 0.f :
 		Class==EStarshipClass::RomulanBirdOfPrey ? .14f : .77f);
-	Mat->SetScalarParameterValue(TEXT("PlateStyle"),2.f);
+	const bool Warbird=Class==EStarshipClass::Dderidex;
+	Mat->SetScalarParameterValue(TEXT("PlateStyle"),Warbird?4.f:2.f);
+	if (Warbird)
+	{
+		Mat->SetScalarParameterValue(TEXT("PlateContrast"),.275f);
+		Mat->SetScalarParameterValue(TEXT("PlatePearl"),.095f);
+	}
 	Mat->SetScalarParameterValue(TEXT("PlateRadial"),0.f);
 	Mat->SetScalarParameterValue(TEXT("PlateRadius"),.32f*Length);
 	Mat->SetScalarParameterValue(TEXT("PlateShear"),-.16f);
-	Mat->SetScalarParameterValue(TEXT("PlateCourses"),Class==EStarshipClass::Dderidex ? 19.f : 10.f);
+	Mat->SetScalarParameterValue(TEXT("PlateCourses"),Warbird ? 27.f : 10.f);
 	Mat->SetScalarParameterValue(TEXT("PlateSeed"),float(uint32(Seed)%1024));
 	Mat->SetScalarParameterValue(TEXT("PlateGloss"),.16f);
 	Mat->SetVectorParameterValue(TEXT("PlateTint"),FLinearColor(.55f,1.25f,1.09f));
