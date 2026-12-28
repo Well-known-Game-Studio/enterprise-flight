@@ -492,11 +492,7 @@ FString UExplorationSubsystem::NewSpeciesName(FRandomStream& R) const
 {
 	TSet<FString> Used;
 	for (const FContactRecord& C : Contacts) { Used.Add(C.Species); }
-	for (const TPair<FString, TWeakObjectPtr<AStarSystem>>& S : Systems)
-	{
-		if (!S.Value.IsValid()) { continue; }
-		for (const APlanetBody* P : S.Value->Planets) { if (P && P->HasNatives()) { Used.Add(P->GetPeople().Species); } }
-	}
+	if (UWorld* W = GetWorld()) { for (TActorIterator<APlanetBody> It(W); It; ++It) { if (It->HasNatives()) { Used.Add(It->GetPeople().Species); } } }
 	for (int32 Attempt = 0; Attempt < 32; ++Attempt)
 	{
 		const FString Name = SlonkCivs::SpeciesName(R);

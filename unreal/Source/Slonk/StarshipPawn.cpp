@@ -7075,7 +7075,10 @@ void AStarshipPawn::HandleChartCommand(const TArray<FString>& Args)
 	}
 	else if (What == TEXT("here"))
 	{
-		if (const FCatalogueEntry* E = X->Here()) { Line(*E); } else { Say(TEXT("Not in a catalogue system"), FColor::Orange); }
+		const FCatalogueEntry* E = X->Here();
+		if (!E) { Say(TEXT("Not in a catalogue system"), FColor::Orange); return; }
+		Line(*E);
+		for (const FString& W : E->LitWorlds) { if (const FCivilization* Who = X->NativesHere(W)) { Say(FString::Printf(TEXT("   %s: the %s: %s"), *W, *Who->Species, *Who->Describe())); } }
 	}
 	else if (What == TEXT("name"))
 	{

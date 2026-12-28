@@ -506,6 +506,7 @@ bool FSlonkCitiesStrangeTest::RunTest(const FString& Parameters)
 		else { O = { { 1.0, 1.0 }, { -1.0, 1.0 }, { -1.0, -1.0 }, { 1.0, -1.0 } }; }
 		return O;
 	};
+	int32 AllPads = 0;
 	for (const FCase& C : Cases)
 	{
 		FCivilization Civ = SlonkCivs::Make(C.Age, 0.f, 0.f, false);
@@ -615,10 +616,13 @@ bool FSlonkCitiesStrangeTest::RunTest(const FString& Parameters)
 		TestEqual(Name + TEXT(": none in a street or a park"), InStreet, 0);
 		TestEqual(Name + TEXT(": none in another"), Into, 0);
 		TestEqual(Name + TEXT(": no landing pad in the ground"), Buried, 0);
+		AllPads += Pads;
 		TestTrue(Name + TEXT(": hardly one over its ground"), Hung2 * 200 <= Built.All.Num());
 		TestTrue(Name + TEXT(": trees"), Trees > 50);
 		TestEqual(Name + TEXT(": every tree in the town, and off its streets"), TreesOut, 0);
 	}
+
+	TestTrue(TEXT("landing pads to look at"), AllPads >= 5);
 
 	// And their ground is paved by the same plans, number for number.
 	FString Streets;

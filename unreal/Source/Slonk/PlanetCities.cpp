@@ -1139,7 +1139,7 @@ namespace
 				continue;
 			}
 			// Along a side as far as the next side's leave room for at the back, and a gap between them (FLots keeps 150 cm).
-			const double Deep = 0.44 * Side, Wide = 1.1547005 * (Side - Deep) - 200.0;
+			const double Deep = 0.44 * Side, Wide = 1.1547005 * (Side - Deep) - 220.0;
 			for (int32 s = 0; s < 6; ++s)
 			{
 				FCityLot& L = Out.AddDefaulted_GetRef();
