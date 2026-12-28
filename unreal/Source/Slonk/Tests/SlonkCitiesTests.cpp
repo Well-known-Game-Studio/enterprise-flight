@@ -228,6 +228,57 @@ bool FSlonkCitiesPeoplesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// A people is as strange as its world and no stranger: none of it at strangeness 0, more the further out, every way of building and
+// figure of town among them, their sizes on both sides of ours and within half to three times it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCitiesAliensTest, "Slonk.Cities.Aliens", SLONK_TEST_FLAGS)
+bool FSlonkCitiesAliensTest::RunTest(const FString& Parameters)
+{
+	const auto Same = [](const FCivilization& A, const FCivilization& B)
+	{
+		return A.bInhabited == B.bInhabited && A.Age == B.Age && A.Organic == B.Organic && A.CliffAffinity == B.CliffAffinity && A.Density == B.Density && A.WetMin == B.WetMin && A.GroundLights == B.GroundLights
+			&& A.StreetGrid == B.StreetGrid && A.LightColor == B.LightColor && A.ToneA == B.ToneA && A.ToneB == B.ToneB && A.WindowLit == B.WindowLit && A.WindowGlow == B.WindowGlow && A.Species == B.Species;
+	};
+	const auto Plain = [](const FCivilization& C) { return C.Massing == EMassing::Plain && C.Figure == ETownFigure::Square && C.BodyScale == 1.f; };
+	double Before = -1.0;
+	for (const float S : { 0.f, 0.3f, 0.6f, 1.f })
+	{
+		int32 Peoples = 0, Odd = 0, Small = 0, Great = 0, Mass[4] = {}, Fig[3] = {};
+		float Lo = 9.f, Hi = 0.f;
+		for (uint32 H = 1; H <= 4000; ++H)
+		{
+			const FCivilization Own = SlonkCivs::Natives(EPlanetArchetype::Terrestrial, H * 7919u, H % 2 == 0);
+			FCivilization C = Own;
+			SlonkCivs::Alienate(C, S, H * 7919u);
+			if (!Same(C, Own)) { AddError(FString::Printf(TEXT("seed %u at %.1f: something but its way of building, its figure or its size changed"), H, S)); return false; }
+			if (!C.bInhabited) { if (!Plain(C) || !C.Species.IsEmpty()) { AddError(TEXT("nobody, and yet strange")); return false; } continue; }
+			++Peoples;
+			if (C.Species.Len() < 3) { AddError(FString::Printf(TEXT("seed %u: a people without a name"), H)); return false; }
+			if (C.StreetGrid <= 0.f && (C.Massing != EMassing::Plain || C.Figure != ETownFigure::Square)) { AddError(FString::Printf(TEXT("seed %u: villagers with an alien city"), H)); return false; }
+			Odd += Plain(C) ? 0 : 1; ++Mass[(int32)C.Massing]; ++Fig[(int32)C.Figure];
+			Small += C.BodyScale < 1.f ? 1 : 0; Great += C.BodyScale > 1.f ? 1 : 0;
+			Lo = FMath::Min(Lo, C.BodyScale); Hi = FMath::Max(Hi, C.BodyScale);
+			TestFalse(TEXT("a people describes itself"), C.Describe().IsEmpty());
+		}
+		const double Share = (double)Odd / FMath::Max(Peoples, 1);
+		AddInfo(FString::Printf(TEXT("strangeness %.1f: %.0f%% of %d peoples strange; stacked %d, hanging %d, buried %d; hexagons %d, rings %d; %d smaller than us, %d greater, %.2f to %.2f times our height"),
+			S, 100.0 * Share, Peoples, Mass[1], Mass[2], Mass[3], Fig[1], Fig[2], Small, Great, Lo, Hi));
+		if (S == 0.f) { TestEqual(TEXT("nobody is strange at strangeness 0"), Odd, 0); }
+		TestTrue(FString::Printf(TEXT("stranger further out (%.2f after %.2f)"), Share, Before), Share > Before);
+		Before = Share;
+		if (S == 1.f)
+		{
+			for (int32 k = 0; k < 4; ++k) { TestTrue(FString::Printf(TEXT("massing %d among the furthest (%d)"), k, Mass[k]), Mass[k] * 20 > Peoples); }
+			for (int32 k = 0; k < 3; ++k) { TestTrue(FString::Printf(TEXT("figure %d among the furthest (%d)"), k, Fig[k]), Fig[k] * 20 > Peoples); }
+			TestTrue(TEXT("no smaller than half our height, no greater than three times it"), Lo >= 0.5f && Hi <= 3.f);
+			TestTrue(TEXT("and near both among four thousand"), Lo < 0.55f && Hi > 2.7f);
+		}
+	}
+	FCivilization Settlers = SlonkCivs::Colonists();
+	SlonkCivs::Alienate(Settlers, 1.f, 42u);
+	TestTrue(TEXT("the Federation builds as it does at home"), Plain(Settlers) && Settlers.Species.IsEmpty());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCitiesShapesTest, "Slonk.Cities.Shapes", SLONK_TEST_FLAGS)
 bool FSlonkCitiesShapesTest::RunTest(const FString& Parameters)
 {

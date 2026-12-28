@@ -2,6 +2,7 @@
 // sector's events; the peoples met.
 
 #include "Exploration.h"
+#include "Civilization.h"
 #include "Kismet/GameplayStatics.h"
 #include "EngineUtils.h"
 #include "StarBody.h"
@@ -489,19 +490,11 @@ void UExplorationSubsystem::MarkSurveyed(const FString& NameOrDesignation)
 
 FString UExplorationSubsystem::NewSpeciesName(FRandomStream& R) const
 {
-	static const TCHAR* AfterVowel[] = { TEXT("n"), TEXT("ni"), TEXT("ri"), TEXT("th"), TEXT("ssi"), TEXT("x") };
-	static const TCHAR* AfterConsonant[] = { TEXT("i"), TEXT("an"), TEXT("ari"), TEXT("ese"), TEXT("ar"), TEXT("ai") };
 	TSet<FString> Used;
 	for (const FContactRecord& C : Contacts) { Used.Add(C.Species); }
 	for (int32 Attempt = 0; Attempt < 32; ++Attempt)
 	{
-		TSet<FString> Scratch;
-		FString Root = AStarSystem::GenerateWorldName(R, Scratch);
-		Root.RemoveFromEnd(TEXT(" Prime"));
-		if (Root.Len() > 7) { Root = Root.Left(R.RandRange(4, 6)); }
-		const TCHAR Tail = FChar::ToLower(Root[Root.Len() - 1]);
-		const bool bVowel = Tail == 'a' || Tail == 'e' || Tail == 'i' || Tail == 'o' || Tail == 'u';
-		const FString Name = Root + (bVowel ? AfterVowel[R.RandRange(0, UE_ARRAY_COUNT(AfterVowel) - 1)] : AfterConsonant[R.RandRange(0, UE_ARRAY_COUNT(AfterConsonant) - 1)]);
+		const FString Name = SlonkCivs::SpeciesName(R);
 		if (!Used.Contains(Name)) { return Name; }
 	}
 	return FString::Printf(TEXT("People %d"), Contacts.Num() + 1);
