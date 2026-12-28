@@ -19,6 +19,8 @@ namespace SlonkMaterials
 	inline const TCHAR* HullPath = TEXT("/Game/Slonk/Materials/M_Hull.M_Hull");
 	inline const TCHAR* GlowPath = TEXT("/Game/Slonk/Materials/M_Glow.M_Glow");
 	inline const TCHAR* GlassWorldPath = TEXT("/Game/Slonk/Materials/M_GlassWorld.M_GlassWorld");
+	inline const TCHAR* SeamPath = TEXT("/Game/Slonk/Materials/M_Seam.M_Seam");
+	inline const TCHAR* SeamWavePath = TEXT("/Game/Slonk/Materials/M_SeamWave.M_SeamWave");
 	inline const TCHAR* ShockwavePath = TEXT("/Game/Slonk/Materials/M_Shockwave.M_Shockwave");
 	inline const TCHAR* ShieldPath = TEXT("/Game/Slonk/Materials/M_Shield.M_Shield");
 	inline const TCHAR* TractorBeamPath = TEXT("/Game/Slonk/Materials/M_TractorBeam.M_TractorBeam");

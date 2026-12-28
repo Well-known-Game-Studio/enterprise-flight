@@ -11,7 +11,7 @@
 #include "Missions.generated.h"
 
 UENUM(BlueprintType)
-enum class EMissionKind : uint8 { Survey = 0, Rescue, Diplomacy, Delivery, Anomaly, Medical, Patrol, Contact, Derelict, Smuggler, Support, Assist, Explore, FirstContact, PreWarp, Beacon, Outpost, Colony, Starbase, Impact, TimeLoop, Leviathan, GlassWorld, Count UMETA(Hidden) };
+enum class EMissionKind : uint8 { Survey = 0, Rescue, Diplomacy, Delivery, Anomaly, Medical, Patrol, Contact, Derelict, Smuggler, Support, Assist, Explore, FirstContact, PreWarp, Beacon, Outpost, Colony, Starbase, Impact, TimeLoop, Leviathan, GlassWorld, LostBoat, Count UMETA(Hidden) };
 
 UENUM(BlueprintType)
 enum class EMissionSource : uint8 { Starfleet = 0, Starbase, Event, Fleet, Count UMETA(Hidden) };
@@ -84,7 +84,7 @@ struct FMissionOption
 	UPROPERTY(BlueprintReadOnly) FName Exit;
 	UPROPERTY(BlueprintReadOnly) int32 ExitStanding = 0;
 	/** What the act is by the rules of its own kind of mission, where the kind has rules of its own (a world under
-	 *  glass: GlassAfter). */
+	 *  glass: GlassAfter; one of the ship's own boats: BoatAfter). */
 	UPROPERTY(BlueprintReadOnly) FName Does;
 };
 
@@ -159,12 +159,14 @@ struct FMission
 	UPROPERTY(BlueprintReadOnly) FName Exit;
 	/** The particulars rolled for this one (which answer is the right one, and the like). */
 	UPROPERTY() int32 Secret = 0;
-	/** How things stand in a mission that keeps a state of its own (a world under glass: SlonkGlass::Keep), and what
+	/** How things stand in a mission that keeps a state of its own (SlonkGlass::Keep, SlonkBoat::Keep), and what
 	 *  has come of each act so far, a line an act, for the board. */
 	UPROPERTY() TArray<int32> Gauges;
 	UPROPERTY(BlueprintReadOnly) TArray<FString> Chronicle;
 	/** The ship's hour at which what follows from a mission she went away from is known (0: nothing to come). */
 	UPROPERTY() double FollowAtHours = 0.0;
+	/** Another ship it will come to, if this one goes away from it. */
+	UPROPERTY() FString Astern;
 	bool Knows(FName Mark) const { return Mark.IsNone() || Marks.Contains(Mark); }
 	/** What the option would teach is known already: there is nothing in asking again. */
 	bool Learned(const FMissionOption& O) const { return !O.GivesMark.IsNone() && Marks.Contains(O.GivesMark); }
@@ -286,6 +288,9 @@ public:
 	/** The ship lies off a world under glass, within reach of it: a century goes by in there to her hour, and the
 	 *  hours are spent by what is done, so the clock runs at x1. */
 	bool IsOffGlassWorld() const;
+	/** One of her own boats has come back from an hour that is still to come, and the place it came through keeps station on
+	 *  her: that hour is brought on by what is done, so the clock runs at x1. */
+	bool IsHourComing() const;
 	/** Something has just come alongside: the helm's rote is to be let go, the once (an autopilot leg that went to
 	 *  warp of itself would leave it astern unasked). Or it stands where it is, and she must stop to be by it. */
 	EHelmStop TakeHelmStop() { const EHelmStop Stop = HelmStop; HelmStop = EHelmStop::None; return Stop; }
@@ -302,7 +307,9 @@ public:
 	 *  spent when it does. */
 	/*  And what became of the worlds under glass she has met, one mark a way: Glass.Opened (the lamp of the next is the
 	 *  better trimmed for what was learned there), Glass.Broken, Glass.Few, Glass.Left, Glass.Armed, Glass.Burned,
-	 *  Glass.Dark; nothing reads the rest yet. */
+	 *  Glass.Dark; nothing reads the rest yet. And how she met the hour one of her own boats came back from: Boat.Whole,
+	 *  Boat.Circle, Boat.Lost, Boat.Left; and Boat.Elder, somebody aboard who has met it before (while they are aboard the next such hour is that
+	 *  much better known, as it is to a ship the road has let by; one that broke a lock on it has an hour less). */
 	bool Remembers(FName What) const { return Legacy.Contains(What); }
 	const TArray<FName>& GetLegacy() const { return Legacy; }
 	/** The warp core is cold after a shutdown: the drive does not answer until it is lit again. */
@@ -418,6 +425,20 @@ private:
 	void BreakGlass(FMission& M);
 	void EndGlass(FMission& M, const TCHAR* Exit);
 	void GlassFollows(FMission& M);
+	/** One of the ship's own boats, come back (LostBoat.h): the seam in the world; the board of it and the orders' own
+	 *  words on it; an order given or taken back; what an act came to; how the hour went; and how it went with the ship
+	 *  astern, where this one had gone away from it. */
+	void SpawnBoat(FMission& M);
+	void RefreshBoat(FMission& M);
+	FString BoatText(const FMission& M) const;
+	/** What is known of the orders as they stand. */
+	FString BoatKnownText(const FMission& M) const;
+	void BoatOrder(FMission& M, int32 Order, FMissionOutcome& Out);
+	void BoatAfter(FMission& M, const FMissionOption& O, bool bSuccess);
+	void EndBoat(FMission& M, const TCHAR* Exit);
+	void BoatFollows(FMission& M);
+	/** Somebody aboard who came in a boat like it and stayed (Boat.Elder is remembered; this is whether they are here still). */
+	bool IsElderAboard() const;
 	/** Closed from outside the captain's choices (the rock missed): complete, paid, reported. */
 	void CompleteOutside(FMission& M, const FString& Why, const FString& Text);
 	void Expire();

@@ -1634,6 +1634,7 @@ void AStarshipPawn::Tick(float DeltaTime)
 		// Movement ticks before this (pre-physics); set the input it will consume next frame.
 		Movement->SetSteeringInput(DebugSteer.X, DebugSteer.Y, DebugSteer.Z);
 	}
+	TickComeAbout(DeltaTime);
 	TickAutopilot(DeltaTime);
 	if (DebugLookTime > 0.f)
 	{
@@ -6419,7 +6420,7 @@ void AStarshipPawn::TickClock(float DeltaTime)
 	// Held in a fold in time, the watch's hours are spent by what the captain has done in them, not by the reading
 	// of the board: the clock runs as the console's does.
 	// (A leviathan alongside is the same: what is done under it is what brings it on, never the waiting.)
-	if (const UMissionSubsystem* Held = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMissionSubsystem>() : nullptr) { if (Held->IsHeldInTime()) { Low(1.f, TEXT("a fold in time")); } if (Held->IsCompanyAlongside()) { Low(1.f, TEXT("a leviathan alongside")); } if (Held->IsOffGlassWorld()) { Low(1.f, TEXT("a world under glass")); } }
+	if (const UMissionSubsystem* Held = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMissionSubsystem>() : nullptr) { if (Held->IsHeldInTime()) { Low(1.f, TEXT("a fold in time")); } if (Held->IsCompanyAlongside()) { Low(1.f, TEXT("a leviathan alongside")); } if (Held->IsOffGlassWorld()) { Low(1.f, TEXT("a world under glass")); } if (Held->IsHourComing()) { Low(1.f, TEXT("an hour coming")); } }
 	if (Weapons && Weapons->IsFiringPhasers()) { Low(1.f, TEXT("phasers")); }
 	// A torpedo flies in real seconds (the projectile movement, the seek, the fuse): at x60 the ship would overrun
 	// her own shot and a target would outrun it, so any torpedo out, anyone's, holds the clock.
@@ -6473,6 +6474,42 @@ void AStarshipPawn::StepTimeScale(int32 Direction)
 	const FString T = Hold.IsEmpty() ? FString::Printf(TEXT("TIME %s"), *UGameClockSubsystem::Format(Clock->GetRequested())) : FString::Printf(TEXT("TIME %s asked; held at %s: %s"), *UGameClockSubsystem::Format(Clock->GetRequested()), *UGameClockSubsystem::Format(Clock->GetScale()), *Hold);
 	ScreenMessage(T, FColor::Cyan, 3.f);
 	UE_LOG(LogTemp, Log, TEXT("Clock: %s"), *T);
+}
+
+void AStarshipPawn::ComeAbout(const FVector& Dir)
+{
+	ComeAboutTo = Dir.GetSafeNormal();
+	ComeAboutTime = ComeAboutTo.IsNearlyZero() ? 0.f : 40.f;
+	ComeAboutWas = ComeAboutError();
+	// (A nose swung round with way on her is a course changed, maybe into something; and a held orbit turns it back.)
+	if (ComeAboutTime > 0.f)
+	{
+		if (AutopilotState != 0) { SetAutopilot(0, 0.0, 0.f); }
+		SetOrbitHold(false);
+		if (Movement) { Movement->SetThrottle(0.0); }
+	}
+}
+
+FVector2D AStarshipPawn::ComeAboutError() const
+{
+	return FVector2D(FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(FVector::DotProduct(ComeAboutTo, GetActorUpVector()), -1.0, 1.0))),
+		FMath::RadiansToDegrees(FMath::Atan2(FVector::DotProduct(ComeAboutTo, GetActorRightVector()), FVector::DotProduct(ComeAboutTo, GetActorForwardVector()))));
+}
+
+void AStarshipPawn::TickComeAbout(float DeltaTime)
+{
+	if (ComeAboutTime <= 0.f || !Movement) { return; }
+	ComeAboutTime -= DeltaTime;
+	// Steered as the autopilot steers, at half the rudder. Given up at warp, on the ground, or to the autopilot.
+	const FVector2D Err = ComeAboutError();
+	const FVector2D Rate = DeltaTime > 1e-4f ? FVector2D(Err.X - ComeAboutWas.X, FMath::FindDeltaAngleDegrees(ComeAboutWas.Y, Err.Y)) / DeltaTime : FVector2D::ZeroVector;
+	ComeAboutWas = Err;
+	const bool bThere = Err.GetAbsMax() < 0.7 && Rate.GetAbsMax() < 1.0;
+	if (bThere || AutopilotState != 0 || Movement->bLanded || (WarpDrive && WarpDrive->IsWarpEngaged())) { ComeAboutTime = 0.f; }
+	if (ComeAboutTime <= 0.f) { ComeAboutTime = 0.f; Movement->SetSteeringInput(0.f, 0.f, 0.f); return; }
+	// (Pitch only as far as it is before her: with it abaft the beam, to pitch toward it is to roll her over on the way round.)
+	const double Before = FMath::Max(FMath::Cos(FMath::DegreesToRadians(Err.Y)), 0.0);
+	Movement->SetSteeringInput((float)(Before * FMath::Clamp(Err.X * 0.1 + Rate.X * 0.02, -0.5, 0.5)), (float)FMath::Clamp(Err.Y * 0.1 + Rate.Y * 0.02, -0.5, 0.5), 0.f);
 }
 
 void AStarshipPawn::SetAutopilot(int32 Mode, double StandoffKm, float Seconds)
@@ -6944,9 +6981,9 @@ void AStarshipPawn::HandleMissionCommand(const TArray<FString>& Args)
 	{
 		// dev <kind> [orders|board|event]: one of that kind now, as the given source (events are active at once).
 		EMissionKind K;
-		if (!UMissionSubsystem::ParseKind(Word(2), K)) { Say(TEXT("dev <survey|rescue|diplomacy|delivery|anomaly|medical|patrol|contact|derelict|smuggler|explore|firstcontact|prewarp|beacon|outpost|colony|starbase|impact|timeloop|leviathan|glassworld> [orders|board|event]"), FColor::Orange); return; }
+		if (!UMissionSubsystem::ParseKind(Word(2), K)) { Say(TEXT("dev <survey|rescue|diplomacy|delivery|anomaly|medical|patrol|contact|derelict|smuggler|explore|firstcontact|prewarp|beacon|outpost|colony|starbase|impact|timeloop|leviathan|glassworld|lostboat> [orders|board|event]"), FColor::Orange); return; }
 		const FString Src = Word(3).ToLower();
-		const bool bEventKind = K == EMissionKind::Rescue || K == EMissionKind::Anomaly || K == EMissionKind::Contact || K == EMissionKind::Derelict || K == EMissionKind::Smuggler || K == EMissionKind::FirstContact || K == EMissionKind::PreWarp || K == EMissionKind::Beacon || K == EMissionKind::TimeLoop || K == EMissionKind::Leviathan || K == EMissionKind::GlassWorld;
+		const bool bEventKind = K == EMissionKind::Rescue || K == EMissionKind::Anomaly || K == EMissionKind::Contact || K == EMissionKind::Derelict || K == EMissionKind::Smuggler || K == EMissionKind::FirstContact || K == EMissionKind::PreWarp || K == EMissionKind::Beacon || K == EMissionKind::TimeLoop || K == EMissionKind::Leviathan || K == EMissionKind::GlassWorld || K == EMissionKind::LostBoat;
 		const EMissionSource S = Src.StartsWith(TEXT("ev")) ? EMissionSource::Event : Src.StartsWith(TEXT("b")) || Src.StartsWith(TEXT("st")) ? EMissionSource::Starbase : bEventKind && Src.IsEmpty() ? EMissionSource::Event : EMissionSource::Starfleet;
 		const int32 NewId = M->DevSpawn(K, S);
 		if (const FMission* Ms = M->Find(NewId)) { Line(*Ms); } else if (NewId == -2) { Say(TEXT("That kind brings its own hull: it only happens as an event"), FColor::Orange); } else { Say(TEXT("Nothing to make it from (no target in reach)"), FColor::Orange); }

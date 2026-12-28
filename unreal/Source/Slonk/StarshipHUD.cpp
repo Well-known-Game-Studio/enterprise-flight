@@ -317,6 +317,8 @@ void AStarshipHUD::DrawHUD()
 					if (Obj->Kind == EMissionKind::Leviathan) { T += Mis->PassHoursLeft(*Obj) < 0.5 ? FString(TEXT("   AGAINST THE HULL")) : FString::Printf(TEXT("   %.0f KM OFF   %.0f H"), ALeviathan::StationCm(Mis->PassHoursLeft(*Obj)) / 1.0e5, Mis->PassHoursLeft(*Obj)); }
 					// A world under glass: the hours in its lamp.
 					if (Obj->Kind == EMissionKind::GlassWorld) { T += FString::Printf(TEXT("   LAMP %.0f H"), Mis->PassHoursLeft(*Obj)); }
+					// One of the ship's own boats, back: the hours of work before the hour it came from.
+					if (Obj->Kind == EMissionKind::LostBoat) { T += Mis->PassHoursLeft(*Obj) < 0.5 ? FString(TEXT("   OPENING")) : FString::Printf(TEXT("   OPENS IN %.0f H"), Mis->PassHoursLeft(*Obj)); }
 					if (Mis->TargetKindOf(*Obj) != EMissionTarget::None) { T += Mis->IsAtTarget(*Obj) ? TEXT("   IN RANGE") : FString::Printf(TEXT("   AT %s"), *Mis->TargetNameOf(*Obj).ToUpper()); }
 					if (Mis->Active().Num() > 1) { T += FString::Printf(TEXT("   +%d MORE"), Mis->Active().Num() - 1); }
 					if (Offers > 0 || Mis->Unread() > 0) { T += FString::Printf(TEXT("   (%d offered, %d unread)"), Offers, Mis->Unread()); }

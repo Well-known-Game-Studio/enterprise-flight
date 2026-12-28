@@ -298,7 +298,69 @@ to it as to any world, and stopped by it (at the edge of their air, once the she
 felt under it for a year. `slonk.Glass.Look`
 draws it in any state, for looking at.
 
-## 9. Later
+## 9. A puzzle that has happened already: one of our own boats
+
+The fourth puzzle (`EMissionKind::LostBoat`, "One of our own boats"; the rules are `SlonkBoat` and what is seen of it
+`ALostBoat`, both in LostBoat.h). It comes one event in sixteen (the sixteenth after the glass world's, of the same
+separate draw), never within ten days of the last, and on the leviathan's terms: open space, and a live core. Or `ship
+mission dev lostboat`; with `slonk.Boat.Hour` set (0 and up) it is always that hour, and the ways through it are put in
+the log.
+
+A boat comes in over the bow, burned black down one side. By the number on it, it is in the ship's own bay at that
+moment. There is one aboard it: an officer who is also on duty, and is twenty to thirty-five years the younger there.
+The ship was lost today, the old one says, and has the recorder of it.
+
+**What is to be done.** The place the boat came through goes where the ship goes, and in five hours of work it opens,
+for eleven minutes. The captain has five standing orders for it, each one way or the other, given and taken back for
+nothing at any time up to the last: she stands off or goes close in, the core is lit or out, the shields are up or
+down, her bow is to it or her stern, the old boat stays in the bay or is out with the old one in it. Thirty-two ways to
+meet it. Two of them bring her through, and the way she stands is not one.
+
+**What is to be found out** is what loses her. There are six to nine losses in the hour, and each is *two* orders
+together ("Minute 7, the core lit and her bow to it"); a way of meeting it is good if it has none of them. The recorder has a page
+for whatever orders she stands by, and stops at the first thing that takes her.
+
+- **Two ways of finding out, and neither is enough.** A page is sure, and gives one loss or none. But it is the old
+  one who reads it, and has lived one of them. Two more can be borne; and after the second there is no staying on this
+  ship. A question (the seam sounded, the old boat's drive taken down, the officer sat down with the old one) is a
+  check, and a hard one (85: a fresh crew carries it about nine times in ten, a worn one less), and finds two losses that
+  turn on one of the orders: where she stands, the core, the boat. It says when there are no more. The two orders nobody can ask about are found by the others and by reading.
+- **It can be worked out.** Every question takes orders away in pairs, and the board keeps every loss that is known and
+  says of the orders as they stand whether one of them is in it. A captain who asks the three, reads and asks again
+  comes through better than nine times in ten if every question is carried, and better than three in four with a crew
+  that carries three in four; by reading alone, about half the time; by a guess among the orders the first page is not against, one time in twelve. No one set of
+  orders is good for more than one hour in eight.
+- **The two ways through are not the same.** Three times in four one of them keeps the boat in the bay, and the other
+  does not. The rest of the orders have prices of their own, all on the board from the first line.
+- **The hours are spent by acts alone.** The clock is held at ×1 while it is off the bow (`IsHourComing`) and takes
+  nothing. When they are gone it is opening: nothing more can be looked into, orders can still be given, and it waits
+  for the captain's word.
+
+| Way of parting | Regard | What follows |
+| --- | --- | --- |
+| Through, the boat in the bay | 45 | Science 200. Nothing is left of the hour the old one came from, and the old one has nowhere to go back to: they ask for a berth, and are in the crew's book from then, the older by the years and the better at the work (`Boat.Whole`, `Boat.Elder`). Not if two pages were read |
+| Through, the boat away | 35 | Science 200. The boat goes back to where it came from with the old one in it, and the younger has it to do yet (`Boat.Circle`) |
+| Lost | −15 | Failed. The old one puts the boat into it ahead of her: a hard blow to the ship when the wave gets to her, and the last of the old one (`Boat.Lost`) |
+| Gone away from, by order, at warp, or down in a world's air | −10 | A buoy is left with the orders as they stand. A freighter is next on that line and cannot be turned: some hours later it meets it by those orders, and comes through (15) or does not (10 the less, and the crew carry it). The old one stays, on the same terms (`Boat.Left`) |
+
+What the orders cost, if she stands to it and come well or ill: close in, a quarter of the hull; the core out, twelve
+hours to relight. If she comes through by them: the shields down, somebody burned; the boat away, the old one. Her stern
+to it, nothing. A ship that goes away pays none of it.
+
+What the old road left counts here too: a ship that answered a lock (`Lock.Answered`) knows one thing more of the hour
+at sight, and so does one with somebody aboard who has met such an hour before (`Boat.Elder`, and
+only while the old one is of the ship's company); one that broke a lock
+(`Lock.Broken`) has an hour the less.
+
+**In space.** The seam stands forty kilometres off, twenty degrees off the bow, a scratch of light fourteen kilometres
+long that keeps its bearing in the world and its distance from the ship whatever she does, and is left where it is when
+she goes to warp, and taken away when it is a hundred thousand kilometres astern. Left by order at rest, it draws off. Ordered to lie bow or stern to it, the
+helm takes the way off her and brings her round then and there, unless the captain has the stick
+(`AStarshipPawn::ComeAbout`). Ordered close in she has it at thirteen; ordered out, the boat lies off her beam with its light going.
+At the hour the seam opens in a second and a half and a wave comes out of it that goes over the ship; the boat runs for
+it, if it is to go; and it shuts (`Seam.ush`).
+
+## 10. Later
 
 Options that need a real away party in the field (the shuttle down, people on foot: the crew figures and the
 interiors first), events between systems and at warp, missions that chain (a smuggler's manifest leads to a
