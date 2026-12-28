@@ -21,6 +21,12 @@ protected:
 	virtual void Refresh() override;
 	virtual FString PanelTitle() const override { return TEXT("Main Computer"); }
 	virtual FString CloseLabel() const override { return TEXT("Resume"); }
+	/** The keys that open the other panels in flight open them from here (a menu keeps the ship's own keys from the ship). */
+	virtual bool OnKey(const FKey& Key, bool bShift) override
+	{
+		const TCHAR* To = Key == EKeys::M ? TEXT("Star Chart") : Key == EKeys::Hyphen ? TEXT("Missions") : Key == EKeys::Equals ? TEXT("Crew") : Key == EKeys::Slash ? TEXT("Science Log") : Key == EKeys::H ? TEXT("Controls") : nullptr;
+		return To ? ClickButton(To) : Super::OnKey(Key, bShift);
+	}
 	virtual FString HintText() const override { return TEXT("Escape resumes      M  star chart      -  missions      =  crew      /  science log      H  controls"); }
 
 private:

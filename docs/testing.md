@@ -153,18 +153,20 @@ of metres, wandering some tenths of its height aside, branched, nothing below th
 nowhere, with stand-ins for the subsystems that keep the player's saves, and laid out and painted as a real one is.
 `Panels` opens every one of them in two window sizes, with what it has and with forty more of everything
 (`slonk.UI.Crowd`), and goes the whole way through every scrolling part: each button has to come into sight and stand
-inside the frame. `List`: five hundred rows with only those in sight made, the last of them reached and pressed; a
-file that stays open when whoever's it is leaves the list. `Keys`: the same panels with no mouse: every button come to by
-the arrows and in sight when they are on it, a key held down, a dialog answered, nothing carried out that was chosen on
-another page. `Motion`: with each setting, buttons to press from the first frame and no blank in a list while the wheel
-turns it. `Talk`: all of a long answer read on the hint line, and what is said in one breath kept together.
-`Missions`: every kind opened, each choice taken in its turn, with the button that carries it out in sight. `CarryOut`: a
-mission taken on, a party named and the act carried out by pressing what a captain would. `Odds`: what the board says of
-a check is what the dice do. `Prose`: text taken apart and marked. `Flight`: the display on an ordinary day and on a bad
-one (everything hurt, fourteen rocks coming, thirty things said, a list of sixty lines), in three windows and three
+inside the frame. `List`: five hundred rows with only those in sight made, the last of them reached and pressed; a file
+that stays open when whoever's it is leaves the list. `Keys`: the same panels with no mouse: every button come to by the
+arrows and in sight when they are on it, a key held down, the stick in a list, a dialog answered, nothing pressed or
+carried out that was held or chosen on another page (the keys are given to the panel itself: that they reach it, and
+that the gamepad's do, is for a hand to try). `Motion`: with each setting, buttons for the pointer to find from the
+first frame, and no blank in a list while the wheel turns it or when another takes its place. `Talk`: all of a long
+answer read on the hint line, and what is said in one breath kept together, each thing for its time. `Missions`: every
+kind opened, each choice taken in its turn, with the button that carries it out in sight. `CarryOut`: a mission taken
+on, a party named and the act carried out by pressing what a captain would. `Odds`: what the board says of a check is
+what the dice do. `Prose`: text taken apart and marked. `Flight`: the display on an ordinary day and on a bad one
+(everything hurt, fourteen rocks coming, thirty things said, a list of sixty lines), in three windows and three
 typefaces: nothing leaves the window or lies over anything else, what matters most is whole, the last thing said is
-there, a line that comes is drawn in the frame it comes in, and a figure that changes makes nothing again. What they cannot see is whether it looks right: `exec shot showui` takes the picture (a plain `shot` leaves the
-widgets out).
+there, a line that comes is drawn in the frame it comes in, and a figure that changes makes nothing again. What they
+cannot see is whether it looks right: `exec shot showui` takes the picture (a plain `shot` leaves the widgets out).
 
 `Slonk.Missions.TimeLoop*` (Tests/SlonkSystemTests.cpp) cover a loop in time. `TimeLoop`: held, not running out, not
 abandoned; its hours untouched by the clock; brought round by the run for clear space (an order, with no check), by

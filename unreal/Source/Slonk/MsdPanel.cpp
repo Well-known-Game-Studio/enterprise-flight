@@ -218,6 +218,15 @@ bool UMsdWidget::SelectByName(const FString& Text)
 	return false;
 }
 
+void UMsdWidget::Step(int32 By)
+{
+	const AStarshipPawn* S = Ship.Get();
+	const int32 N = S && S->Systems ? S->Systems->GetCompartments().Num() : 0;
+	if (N == 0) { return; }
+	Selected = Selected == INDEX_NONE ? (By > 0 ? 0 : N - 1) : (Selected + By + N) % N;
+	if (OnSelected) { OnSelected(Selected); }
+}
+
 FReply UMsdWidget::NativeOnMouseButtonDown(const FGeometry& G, const FPointerEvent& E)
 {
 	// The shield ring comes first: where an arc crosses a nacelle (the aft arc does, on the refit) the arc is what the
@@ -488,6 +497,13 @@ void UMsdPanel::NativeOnActivated()
 	if (Display) { Display->SetShip(GetShip()); }
 }
 
+bool UMsdPanel::OnKey(const FKey& Key, bool bShift)
+{
+	if (Display && (Key == EKeys::PageDown || Key == EKeys::Gamepad_RightStick_Down)) { Display->Step(1); return true; }
+	if (Display && (Key == EKeys::PageUp || Key == EKeys::Gamepad_RightStick_Up)) { Display->Step(-1); return true; }
+	return Super::OnKey(Key, bShift);
+}
+
 void UMsdPanel::Refresh()
 {
 	if (Display) { SetTab((int32)Display->GetView()); }
@@ -525,7 +541,7 @@ void UMsdPanel::BuildContent()
 	Text([this]()
 	{
 		const FCompartment* C = SelectedCompartment(); const AStarshipPawn* S = GetShip();
-		if (!C || !S || !S->Systems) { return FString(TEXT("Press one on the drawing.")); }
+		if (!C || !S || !S->Systems) { return FString(TEXT("Press one on the drawing, or go through them with Page Up and Page Down.")); }
 		const int32 People = FMath::RoundToInt(C->CrewShare * S->Systems->GetCrew().Fit);
 		FString T = C->Deck == TEXT("-") ? FString() : FString::Printf(TEXT("Deck %s. "), *C->Deck);
 		if (People > 0) { T += FString::Printf(TEXT("About %d aboard in it. "), People); }

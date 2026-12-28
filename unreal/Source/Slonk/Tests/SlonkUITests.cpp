@@ -154,6 +154,22 @@ namespace
 				Test.TestTrue(*FString::Printf(TEXT("%s: \"%s\" is %.0f past the end of its box, which scrolls %.0f more"), *What, *B->Label, Past, In->GetScrollOffsetOfEnd() - In->GetScrollOffset()), Past <= In->GetScrollOffsetOfEnd() - In->GetScrollOffset() + 2.f && Before <= In->GetScrollOffset() + 2.f);
 			}
 		}
+		/** Every button that is out, on and in sight is what the pointer finds at its middle: painted, and under nothing else. */
+		void Found(FAutomationTestBase& Test, const FString& What)
+		{
+			const FSlateRect Frame = Rect(Panel->GetFrame()); int32 Looked = 0;
+			for (const ULcarsButtonBinding* B : Panel->GetBindings())
+			{
+				const UButton* Button = B ? B->Button.Get() : nullptr; const TSharedPtr<SWidget> Is = Button ? Button->GetCachedWidget() : nullptr;
+				if (!Is || !Out(Button) || !Button->GetIsEnabled()) { continue; }
+				const FSlateRect R = Rect(Button); const UScrollBox* In = ScrollOf(Button);
+				if (R.GetSize().X < 4.f || R.GetSize().Y < 4.f || !Within(R, In ? Rect(In) : Frame)) { continue; }
+				const TArray<FWidgetAndPointer> Path = Grid.GetBubblePath(FVector2f(R.GetCenter()), 0.f, false, INDEX_NONE);
+				++Looked;
+				Test.TestTrue(*FString::Printf(TEXT("%s: the pointer finds \"%s\" %s"), *What, *B->Label, *Said(R)), Path.ContainsByPredicate([&](const FWidgetAndPointer& W) { return &W.Widget.Get() == Is.Get(); }));
+			}
+			Test.TestTrue(*FString::Printf(TEXT("%s: there were buttons to look for (%d)"), *What, Looked), Looked > 3);
+		}
 		static bool IsMore(const ULcarsButtonBinding& B) { return B.Label == TEXT("More above") || B.Label == TEXT("More below"); }
 		/** Every button there is come to by the arrow keys, from wherever they begin, and in sight when they are on it. */
 		void ByTheKeys(FAutomationTestBase& Test, const FString& What)
@@ -356,6 +372,30 @@ bool FSlonkUIKeysTest::RunTest(const FString& Parameters)
 		P->PressKey(EKeys::Enter, false, true); S.Frames(0.3f); TestFalse(TEXT("a key that is only still down opens nothing"), P->IsOpen());
 	}
 
+	// The left stick chooses in a list as the arrows do.
+	{
+		FUIStage S(3);
+		UCrewPanel* P = S.Open<UCrewPanel>(); P->ShowPage(UCrewPanel::Everyone); S.Frames(1.f);
+		const int32 Was = P->GetSelected(); P->PressKey(EKeys::Gamepad_LeftStick_Down); S.Frames(0.2f);
+		TestTrue(TEXT("the stick goes down the list"), P->GetSelected() != Was);
+		TestFalse(TEXT("and to no button"), P->IsHolding());
+	}
+
+	// What the keys were on is let go with its page and with its panel: Enter does not do it again from another place.
+	{
+		FUIStage S(3);
+		UCrewPanel* P = S.Open<UCrewPanel>(); P->SetOpen(true); S.Frames(1.f);
+		P->PressKey(EKeys::Right); TestTrue(TEXT("held, on the page"), P->IsHolding());
+		P->PressKey(EKeys::BackSpace); TestFalse(TEXT("let go when it is shut"), P->IsHolding());
+		P->PressKey(EKeys::Enter); S.Frames(1.f); TestTrue(TEXT("so Enter opens it"), P->IsOpen());
+		P->PressKey(EKeys::Right); S.Frames(0.2f); TestTrue(TEXT("held again"), P->IsHolding());
+		P->DeactivateWidget(); TestFalse(TEXT("let go when the panel is shut"), P->IsHolding());
+		P->ActivateWidget(); S.Frames(0.3f); TestFalse(TEXT("and when it is shown again"), P->IsHolding());
+		// Held by a tab, the keys go along with it; held by anything else, it is let go.
+		P->SetOpen(false); S.Frames(1.f); P->PressKey(EKeys::Left); const FString Tab = P->HeldName(); TestFalse(TEXT("a tab is held"), Tab.IsEmpty());
+		P->PressKey(EKeys::Tab); S.Frames(0.2f); TestTrue(*FString::Printf(TEXT("the next is (\"%s\", then \"%s\")"), *Tab, *P->HeldName()), P->IsHolding() && P->HeldName() != Tab);
+	}
+
 	// A dialog: the keys begin on the answer that does nothing, and the one pressed is the one they are on.
 	for (const bool bOther : { false, true })
 	{
@@ -365,6 +405,7 @@ bool FSlonkUIKeysTest::RunTest(const FString& Parameters)
 		Pop->Populate(); S.Frames(1.f);
 		TestEqual(TEXT("a dialog begins on its last answer"), Pop->HeldName(), FString(TEXT("Keep them")));
 		if (bOther) { Pop->PressKey(EKeys::Left); S.Frames(0.2f); TestEqual(TEXT("the arrow goes to the other"), Pop->HeldName(), FString(TEXT("Let them go"))); }
+		else { Pop->LetGo(); Pop->PressKey(EKeys::Left); TestEqual(TEXT("after the mouse, the arrows begin on the last again"), Pop->HeldName(), FString(TEXT("Keep them"))); }
 		Pop->PressKey(EKeys::Enter);
 		TestEqual(TEXT("and Enter gives it"), Got, bOther ? 0 : 1);
 	}
@@ -392,6 +433,20 @@ bool FSlonkUIKeysTest::RunTest(const FString& Parameters)
 		P->PressKey(EKeys::One, false, true); TestEqual(TEXT("a number still down does not let it go"), P->GetOption(), Chosen);
 		S.ByTheKeys(*this, TEXT("A mission, a choice made"));
 		TestEqual(TEXT("the arrows choose nothing by themselves"), P->GetOption(), Chosen);
+		// Chosen by the arrows and Enter, a second Enter carries it out, as the hint says; and a number is what Enter is for
+		// whatever was held.
+		P->ChooseOption(Chosen); S.Frames(0.3f); TestEqual(TEXT("let go"), P->GetOption(), -1);
+		UButton* Line = nullptr; for (const ULcarsButtonBinding* B : P->GetBindings()) { if (B && B->Label == M->Current()->Options[Chosen].Text) { Line = B->Button.Get(); } }
+		if (TestNotNull(TEXT("its line"), Line))
+		{
+			P->Hold(Line); P->PressKey(EKeys::Enter); S.Frames(0.3f);
+			TestEqual(TEXT("chosen by Enter"), P->GetOption(), Chosen);
+			const FString On = P->HeldName(); TestTrue(*FString::Printf(TEXT("the keys are on what carries it out (\"%s\")"), *On), On == TEXT("Carry it out") || On == TEXT("So order"));
+			P->PressKey(EKeys::One); TestFalse(TEXT("a number lets go of what is held"), P->IsHolding());
+			if (P->GetOption() < 0) { P->PressKey(EKeys::One); }
+			S.Frames(0.3f); P->PressKey(EKeys::Enter); S.Frames(0.5f);
+			TestTrue(TEXT("and Enter carries it out"), M->Log.Num() > Lines || !M->IsOpen());
+		}
 	}
 	return true;
 }
@@ -415,19 +470,27 @@ bool FSlonkUITalkTest::RunTest(const FString& Parameters)
 	P->Notice(TEXT("An old thing"), Lcars::Sky, 9.f); S.Frames(0.5f); P->Notice(TEXT("A new thing"), Lcars::Sky, 9.f); S.Frames(0.2f);
 	TestEqual(TEXT("what is said later takes its place"), P->HintNow(), FString(TEXT("A new thing")));
 
+	// Said together, each stands as long as it takes to read, however long was asked; and a list of any length ends.
+	S.Frames(12.f); TestEqual(TEXT("the keys again"), P->HintNow(), Rest);
+	for (int32 i = 0; i < 40; ++i) { P->Notice(FString::Printf(TEXT("Thing %d"), i), Lcars::Sky, 14.f); }
+	bool bThird = false; for (Took = 0.f; Took < 120.f && P->HintNow() != Rest || Took == 0.f; Took += 0.1f) { S.Frames(0.1f, 0.1f); bThird |= Took < 8.f && P->HintNow() == TEXT("Thing 2"); }
+	TestTrue(TEXT("the third of them within a few seconds"), bThird);
+	TestTrue(*FString::Printf(TEXT("and the keys again in time (%.0f s)"), Took), Took < 40.f);
+
 	// On the bridge: what is said in one breath is one message, in its order; an alarm is by itself; and said again it is
 	// said once.
 	USlonkUIRoot* Root = CreateWidget<USlonkUIRoot>(S.World, USlonkUIRoot::StaticClass());
 	if (!TestNotNull(TEXT("the bridge's own part"), Root)) { return true; }
 	Root->AddToRoot();
 	auto Say = [&](const TCHAR* Text, const FLinearColor& Color, const TCHAR* Who = TEXT("")) { Root->AddMessage(Text, Color, 5.f, Who); };
-	Say(TEXT("The list:"), Lcars::Sky); Say(TEXT("one"), Lcars::Ink); Say(TEXT("two"), Lcars::Ink); Say(TEXT("Hull stress"), Lcars::Red); Say(TEXT("Aye, Captain."), Lcars::Sky, TEXT("Helm")); Say(TEXT("Aye, Captain."), Lcars::Sky, TEXT("Tactical"));
-	TestEqual(TEXT("a list, an alarm and two answers are four"), Root->GetMessages().Num(), 4);
-	if (Root->GetMessages().Num() == 4) { TestEqual(TEXT("the list in its order"), Root->GetMessages()[0].Text, FString(TEXT("The list:\none\ntwo"))); }
+	Say(TEXT("The list:"), Lcars::Sky); Say(TEXT("one"), Lcars::Ink); Say(TEXT("two"), Lcars::Ink); Say(TEXT("Hull stress"), Lcars::Red); Say(TEXT("No such place"), Lcars::Orange); Say(TEXT("three"), Lcars::Ink); Say(TEXT("Aye, Captain."), Lcars::Sky, TEXT("Helm")); Say(TEXT("Aye, Captain."), Lcars::Sky, TEXT("Tactical"));
+	const int32 All = 6;
+	TestEqual(TEXT("a list, an alarm, a refusal, another line and two answers are six"), Root->GetMessages().Num(), All);
+	if (Root->GetMessages().Num() == All) { TestEqual(TEXT("the list in its order"), Root->GetMessages()[0].Text, FString(TEXT("The list:\none\ntwo"))); }
 	FApp::SetCurrentTime(FApp::GetCurrentTime() + 1.0);
 	Say(TEXT("The list:"), Lcars::Sky); Say(TEXT("one"), Lcars::Ink); Say(TEXT("two"), Lcars::Ink);
-	TestEqual(TEXT("and asked for again it is there once"), Root->GetMessages().Num(), 4);
-	if (Root->GetMessages().Num() == 4) { TestEqual(TEXT("as the last said"), Root->GetMessages().Last().Text, FString(TEXT("The list:\none\ntwo"))); }
+	TestEqual(TEXT("and asked for again it is there once"), Root->GetMessages().Num(), All);
+	if (Root->GetMessages().Num() == All) { TestEqual(TEXT("as the last said"), Root->GetMessages().Last().Text, FString(TEXT("The list:\none\ntwo"))); }
 	static_cast<UVisual*>(Root)->ReleaseSlateResources(true); Root->RemoveFromRoot();
 	return true;
 }
@@ -442,6 +505,7 @@ bool FSlonkUIMotionTest::RunTest(const FString& Parameters)
 		const FString On = FString::Printf(TEXT("motion %d"), (int32)Motion);
 		UMissionPanel* Board = S.Open<UMissionPanel>(0.05f);
 		S.Reachable(*this, On + TEXT(", missions, the first frame"));
+		S.Found(*this, On + TEXT(", missions, the first frame"));
 		S.Frames(2.f); S.Reachable(*this, On + TEXT(", missions"));
 		UCrewPanel* P = S.Open<UCrewPanel>(); P->ShowPage(UCrewPanel::Everyone); S.Frames(1.f);
 		ULcarsList* L = P->GetList(); UScrollBox* Box = L->GetScroll();
@@ -468,6 +532,14 @@ bool FSlonkUIMotionTest::RunTest(const FString& Parameters)
 		// A row's own place far off is gone to without going through all the rest.
 		P->PressKey(EKeys::Down); S.Frames(Motion == ELcarsMotion::Off ? 0.1f : 0.6f);
 		TestTrue(*(On + TEXT(": the keys bring back the chosen one")), S.Covered(L) && L->FirstMade() < First);
+		// From far down a long list to a short one and back: no frame of either with a blank in it.
+		Box->SetScrollOffset(12000.f); S.Frames(1.f); Blank = 0;
+		for (const int32 Page : { (int32)UCrewPanel::Staff, (int32)UCrewPanel::Everyone })
+		{
+			P->ShowPage(Page);
+			for (int32 i = 0; i < 12; ++i) { S.Frames(0.05f); const FSlateRect View = S.Rect(Box); Blank += L->Num() * L->RowStep() < View.GetSize().Y || S.Covered(L) ? 0 : 1; }
+		}
+		TestEqual(*(On + TEXT(": frames with a blank when the list is another")), Blank, 0);
 	}
 	return true;
 }
@@ -611,7 +683,7 @@ bool FSlonkUICarryOutTest::RunTest(const FString& Parameters)
 	{
 		const FString Name = S.Roster->Find(Goes[0])->Styled();
 		TestTrue(TEXT("a card is pressed"), P->ClickButton(Name)); S.Frames(0.3f);
-		TestFalse(TEXT("and they stay"), S.Missions->WhoGoes(*M, M->Current()->Options[Pick]).Contains(Goes[0]) && Goes.Num() > 1);
+		if (Goes.Num() > 1) { TestFalse(TEXT("and they stay"), S.Missions->WhoGoes(*M, M->Current()->Options[Pick]).Contains(Goes[0])); } else { AddInfo(TEXT("one goes alone: nobody to leave behind")); }
 		P->ClickButton(Name); S.Frames(0.3f);
 	}
 	TestTrue(TEXT("carried out"), P->ClickButton(TEXT("Carry it out")));

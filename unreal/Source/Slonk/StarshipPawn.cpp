@@ -4745,10 +4745,12 @@ void AStarshipPawn::ProcessDebugCommand()
 		else if (What == TEXT("key"))
 		{
 			// ui key <key>...: press keys on the top popup, else the top panel, by the engine's names for them (Down, Enter, One).
-			ULcarsPanel* Panel = Cast<ULcarsPanel>(UI->TopPopup());
-			if (!Panel) { Panel = Cast<ULcarsPanel>(UI->TopMenu()); }
-			for (int32 i = 2; i < Args.Num() && Panel; ++i)
+			for (int32 i = 2; i < Args.Num(); ++i)
 			{
+				// (Looked for each time: a key may open one, or shut it.)
+				ULcarsPanel* Panel = Cast<ULcarsPanel>(UI->TopPopup());
+				if (!Panel) { Panel = Cast<ULcarsPanel>(UI->TopMenu()); }
+				if (!Panel) { break; }
 				const FKey Key(*Args[i]);
 				const bool bDone = Key.IsValid() && Panel->PressKey(Key);
 				UE_LOG(LogTemp, Log, TEXT("ui key %s: %s, on \"%s\""), *Args[i], bDone ? TEXT("pressed") : TEXT("nothing"), *Panel->HeldName());

@@ -160,6 +160,7 @@ bool UMissionPanel::OnKey(const FKey& Key, bool bShift)
 			{
 				const bool bStanding = UMissionSubsystem::IsStanding(*M, St->Options[i]);
 				if (!M->Offers(St->Options[i]) || (bStanding && M->Kind == EMissionKind::Assize) || n++ != k) { continue; }
+				LetGo();   // (Enter is for this one now)
 				if (!bStanding) { ChooseOption(i); } else if (!St->bAtTarget || Missions()->IsAtTarget(*M)) { Do(i); }
 				break;
 			}
@@ -832,6 +833,9 @@ void UMissionPanel::ChooseOption(int32 Index)
 	if (!St || !St->Options.IsValidIndex(Index)) { return; }
 	OptionMission = M->Id; OptionStage = M->Stage;
 	Option = Option == Index ? -1 : Index;   // (pressed again, it is let go)
+	// Chosen by the keys, they go on to what carries it out. (The court's deeds have two ways to be put, and stay held.)
+	const bool bDeed = M->Kind == EMissionKind::Assize && Index < SlonkAssize::Taken(M->Gauges).Deeds.Num();
+	if (Option >= 0 && IsHolding() && !bDeed) { HoldNamed(St->Options[Index].bSure ? TEXT("So order") : TEXT("Carry it out")); }
 }
 
 void UMissionPanel::CarryOut()

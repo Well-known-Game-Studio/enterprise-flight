@@ -48,6 +48,8 @@ public:
 	AActor* GetSelected() const { return Selected.Get(); }
 	FString GetSelectedLabel() const { return SelectedLabel; }
 	void SelectActor(AActor* Actor);
+	/** On to the next of what is shown, or back to the one before, round: the bodies, then the other systems. */
+	void Step(int32 By);
 	void ResetView();
 	/** Pan to the ship and zoom in on its neighbourhood. */
 	void CentreOnShip();
@@ -138,7 +140,7 @@ protected:
 	virtual FString PanelTitle() const override { return TEXT("Stellar Cartography"); }
 	virtual FLinearColor FrameColor() const override { return Lcars::Periwinkle; }
 	virtual bool OnKey(const FKey& Key, bool bShift) override;
-	virtual FString HintText() const override { return TEXT("1, 2, 3: the sector, the system, nearby      Enter: set course      I: what is marked      Arrows: the buttons      Esc: close"); }
+	virtual FString HintText() const override { return TEXT("Page Up, Page Down: choose      Enter: set course      1, 2, 3: how far      I: what is marked      Arrows: buttons      Esc: close"); }
 
 private:
 	void SetCourse(AActor* Actor);

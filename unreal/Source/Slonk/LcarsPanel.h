@@ -64,6 +64,7 @@ public:
 	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual FReply NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual void NativeOnActivated() override;
+	virtual void NativeOnDeactivated() override;
 
 	UFUNCTION(BlueprintCallable, Category = "LCARS") void Close() { DeactivateWidget(); }
 	void SetTitle(const FString& Title);
@@ -153,6 +154,10 @@ protected:
 	virtual bool HoldsRowsOf(const ULcarsList* In) const { return true; }
 	/** Whether to hold nothing any more when there is nothing further that way (the keys then have other work). */
 	virtual bool LetsGoPast(const FVector2f& Way) const { return false; }
+	/** Hold the button of this name as soon as there is one (what it stands in is about to be filled afresh). */
+	void HoldNamed(const FString& Name) { LetGo(); Held.Name = Name; }
+	/** The row held in this list, or none. */
+	int32 HeldRowIn(const ULcarsList* In) const { return In && Held.List == In ? Held.Row : INDEX_NONE; }
 	/** Whether a button or a row is being pressed just now: nothing is to be filled again under the pointer. */
 	bool IsPressing() const;
 
@@ -269,4 +274,9 @@ protected:
 	virtual FString StatusText() const override { return FString(); }
 	virtual FString HintText() const override { return FString(); }
 	virtual bool HasClose() const override { return false; }
+	/** When nothing is held (the mouse has been used), the arrows begin again on the last answer. */
+	virtual bool OnKey(const FKey& Key, bool bShift) override;
+
+private:
+	TWeakObjectPtr<UButton> LastAnswer;
 };

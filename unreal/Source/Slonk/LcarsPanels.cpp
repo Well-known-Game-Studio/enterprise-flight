@@ -286,9 +286,10 @@ void UControlsPanel::BuildKeys()
 	static const FRow Panels[] = {
 		{ TEXT("Tab"), TEXT("from one page of a panel to the next (Shift: back)") },
 		{ TEXT("Up  Down"), TEXT("the one before in a list, the next") },
-		{ TEXT("Enter"), TEXT("open what is chosen; on a mission, carry out the choice") },
+		{ TEXT("Left  Right"), TEXT("to the buttons; then the arrows go from one to another") },
+		{ TEXT("Enter"), TEXT("press the button that is lit; else open what is chosen, or carry it out") },
 		{ TEXT("1  to  9"), TEXT("one of a mission's choices") },
-		{ TEXT("PgUp  PgDn"), TEXT("read on, and back") },
+		{ TEXT("PgUp  PgDn"), TEXT("read on, and back; on a chart or a drawing, choose") },
 		{ TEXT("Backspace"), TEXT("back to the whole list") },
 		{ TEXT("Escape"), TEXT("close") },
 	};
@@ -700,12 +701,16 @@ void UTacticalPanel::ShowTubes()
 
 void UTacticalPanel::GatherContacts()
 {
+	// (Whoever the keys are on is followed: two at one distance change places.)
+	const int32 HeldRow = HeldRowIn(List); const TWeakObjectPtr<AActor> On = Contacts.IsValidIndex(HeldRow) ? Contacts[HeldRow].Actor : nullptr;
+	const bool bFollow = Contacts.IsValidIndex(HeldRow);
 	Contacts.Reset();
 	AStarshipPawn* S = GetShip(); if (!S) { return; }
 	TArray<AActor*> Found; UGameplayStatics::GetAllActorsWithTag(S->GetWorld(), ASpaceTarget::TargetableTag, Found);
 	const double Reach = S->Weapons ? S->Weapons->TargetScanRange * 20.0 : 3e9;		// 3,000 km
 	for (AActor* A : Found) { if (A && A != S) { if (const double D = FVector::Dist(A->GetActorLocation(), S->GetActorLocation()); D <= Reach) { Contacts.Add({ A, D }); } } }
 	Contacts.Sort([](const FContact& A, const FContact& B) { return A.Distance < B.Distance; });
+	if (bFollow) { const int32 To = Contacts.IndexOfByPredicate([&](const FContact& C) { return C.Actor == On; }); if (To == INDEX_NONE) { LetGo(); } else if (To != HeldRow) { HoldRow(List, To); } }
 	if (List) { List->Renew(); }
 }
 
@@ -747,7 +752,7 @@ void UTacticalPanel::Refresh()
 	}
 	ShowTubes();
 	ContactsTimer -= GetWorld() ? GetWorld()->GetDeltaSeconds() : 0.016f;
-	if (ContactsTimer <= 0.f) { ContactsTimer = 0.5f; GatherContacts(); }
+	if (ContactsTimer <= 0.f && !IsPressing()) { ContactsTimer = 0.5f; GatherContacts(); }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

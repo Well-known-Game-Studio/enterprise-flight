@@ -100,6 +100,7 @@ void ULcarsBrowser::SetOpen(bool bYes)
 	if (bYes && ChosenRow() == INDEX_NONE) { return; }
 	if (bOpen == bYes) { return; }
 	bOpen = bYes;
+	LetGo();   // (what is held on a page is let go with it: Enter is not to do it again from the other)
 	SetWidths();
 	if (List) { List->Show(ChosenRow()); }
 }

@@ -107,8 +107,9 @@ void USlonkUIRoot::AddMessage(const FString& Text, const FLinearColor& Color, fl
 	// The same thing said again while it still stands is the one line, for longer.
 	Messages.RemoveAll([&](const FFlightMessage& M) { return M.Text == Text && M.Speaker == Speaker; });
 	// What is said in one breath by nobody in particular is one message, a line to each: the lists the console is asked for,
-	// which may be longer than the display has room for and are in the log besides. (An alarm stands by itself.)
-	const auto Joins = [&](const FFlightMessage& M) { return M.At == Now && M.Speaker.IsEmpty() && Speaker.IsEmpty() && M.Color != Lcars::Red && Color != Lcars::Red; };
+	// which may be longer than the display has room for and are in the log besides. (An alarm stands by itself, and so does a refusal.)
+	const auto Alone = [](const FLinearColor& C) { return C == Lcars::Red || C == Lcars::Orange; };
+	const auto Joins = [&](const FFlightMessage& M) { return M.At == Now && M.Speaker.IsEmpty() && Speaker.IsEmpty() && !Alone(M.Color) && !Alone(Color); };
 	if (Messages.Num() > 0 && Joins(Messages.Last()))
 	{
 		FFlightMessage Whole = Messages.Pop();
@@ -121,6 +122,7 @@ void USlonkUIRoot::AddMessage(const FString& Text, const FLinearColor& Color, fl
 	else { FFlightMessage& New = Messages.AddDefaulted_GetRef(); New.Speaker = Speaker; New.Text = Text; New.Color = Color; New.At = Now; New.Seconds = Seconds; }
 	FFlightMessage& M = Messages.Last();
 	M.Seconds = FMath::Max(M.Seconds, FMath::Min(1.5f + M.Text.Len() / 22.f, 14.f));   // (some twenty letters a second is a brisk reader)
+	const float Stands = M.Seconds;
 	while (Messages.Num() > 24) { Messages.RemoveAt(0); }
-	if (ULcarsPanel* P = Cast<ULcarsPanel>(TopMenu())) { P->Notice(Speaker.IsEmpty() ? Text : Speaker + TEXT(": ") + Text, Color, M.Seconds); }
+	if (ULcarsPanel* P = Cast<ULcarsPanel>(TopMenu())) { P->Notice(Speaker.IsEmpty() ? Text : Speaker + TEXT(": ") + Text, Color, Stands); }
 }

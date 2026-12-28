@@ -53,6 +53,10 @@ namespace Lcars
 			Composite->DefaultTypeface
 				.AppendFont(TEXT("Regular"), FPaths::ProjectContentDir() / TEXT("UI/Fonts/Antonio-Regular.ttf"), EFontHinting::Default, EFontLoadingPolicy::LazyLoad)
 				.AppendFont(TEXT("Bold"), FPaths::ProjectContentDir() / TEXT("UI/Fonts/Antonio-Bold.ttf"), EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
+			// (It has no dots to end a line that is cut, among others: those are Roboto's.)
+			Composite->FallbackTypeface.Typeface
+				.AppendFont(TEXT("Regular"), FPaths::EngineContentDir() / TEXT("Slate/Fonts/Roboto-Regular.ttf"), EFontHinting::Default, EFontLoadingPolicy::LazyLoad)
+				.AppendFont(TEXT("Bold"), FPaths::EngineContentDir() / TEXT("Slate/Fonts/Roboto-Bold.ttf"), EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
 			return Composite;
 		}();
 		FSlateFontInfo F(Antonio, Size * 1.1f, bBold ? TEXT("Bold") : TEXT("Regular"));

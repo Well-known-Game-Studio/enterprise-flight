@@ -270,14 +270,28 @@ void ULcarsList::Advance(float Dt)
 	const float Want = FMath::Lerp(FullH, StripH, FMath::Clamp(Strip, 0.f, 1.f));
 	const bool bStrip = Strip > 0.65f;
 	const bool bSized = !FMath::IsNearlyEqual(Want, RowH, 0.05f);
+	const bool bOther = N != Was; Was = N;
 	float Offset = Scroll->GetScrollOffset();
 	if (bSized) { Offset *= (Want + SeamH) / RowStep(); RowH = Want; Scroll->SetScrollOffset(Offset); }   // (the same rows stay in sight)
+	if (bOther) { Offset = FMath::Clamp(Offset, 0.f, FMath::Max(N * RowStep() - View, 0.f)); Scroll->SetScrollOffset(Offset); }   // (a shorter list ends sooner)
 	const float Step = RowStep();
+	if (ShowTries > 0 && ViewH > 1.f && !bSized)
+	{
+		// To the row that is to be in sight, before the rows are made for where it is. (More than once: the scroll box knows
+		// how far it goes only after they have been laid out.)
+		--ShowTries;
+		if (ShowIndex >= 0 && ShowIndex < N)
+		{
+			const float Top = ShowIndex * Step, End = Top + RowH, Room = FMath::Min(Step, FMath::Max(ViewH - RowH, 0.f) * 0.5f), Most = FMath::Max(N * Step - ViewH, 0.f);
+			const float To = FMath::Min(Top - Room < Offset ? FMath::Max(Top - Room, 0.f) : End + Room > Offset + ViewH ? End + Room - ViewH : Offset, Most);
+			if (!FMath::IsNearlyEqual(To, Offset, 0.5f)) { Offset = To; Scroll->SetScrollOffset(Offset); }
+		}
+	}
 	// The wheel sends the scroll box on ahead of what is on the screen, which follows: there are rows for all there is
 	// between the two. Sent further than that (to the other end of the list, say), it is there at once.
-	const float Shown = bSized ? Offset : ShownOffset();
+	const float Shown = bSized || bOther ? Offset : ShownOffset();
 	const bool bFar = FMath::Abs(Shown - Offset) > 1.5f * View;
-	Scroll->SetScrollAnimationInterpolationSpeed(bFar || bSized || Lcars::GetMotion() == ELcarsMotion::Off ? 0.f : 15.f);
+	Scroll->SetScrollAnimationInterpolationSpeed(bFar || bSized || bOther || Lcars::GetMotion() == ELcarsMotion::Off ? 0.f : 15.f);
 	const float From = bFar ? Offset : FMath::Min(Shown, Offset), Over = bFar ? 0.f : FMath::Abs(Shown - Offset);
 	const int32 Fit = FMath::Min(FMath::CeilToInt((View + Over) / Step) + 2, N);
 	const int32 At = FMath::Clamp(FMath::FloorToInt(From / Step), 0, FMath::Max(N - Fit, 0));
@@ -303,18 +317,6 @@ void ULcarsList::Advance(float Dt)
 		if (N == 0 && !EmptyText->GetText().ToString().Equals(Empty)) { EmptyText->SetText(FText::FromString(Empty)); }
 	}
 	for (FRowWidgets& W : Rows) { if (W.Index != INDEX_NONE) { W.Button->SetHeld(W.Index == HeldRow); W.Button->Advance(Dt); } }
-	if (ShowTries > 0 && ViewH > 1.f && !bSized)
-	{
-		// (More than once: the scroll box knows how far it goes only after the rows have been laid out.)
-		--ShowTries;
-		if (ShowIndex >= 0 && ShowIndex < N)
-		{
-			const float Top = ShowIndex * Step, End = Top + RowH, Room = FMath::Min(Step, FMath::Max(ViewH - RowH, 0.f) * 0.5f);
-			const float Now = Scroll->GetScrollOffset();
-			const float To = Top - Room < Now ? FMath::Max(Top - Room, 0.f) : End + Room > Now + ViewH ? End + Room - ViewH : Now;
-			if (!FMath::IsNearlyEqual(To, Now, 0.5f)) { Scroll->SetScrollOffset(To); }
-		}
-	}
 }
 
 bool ULcarsList::Click(const FString& Name, bool bWhole)

@@ -55,19 +55,23 @@ was scrolled to if it was not. Whoever's file is open stays in the list till it 
 
 ### The keys
 
-No panel needs the mouse. The arrows go from button to button by where they stand on the panel, and through the rows of
-a list; what they are on is lit, and scrolls into sight. Enter (or the space bar) presses it. Tab goes round the
-panel's views, Page Up and Page Down read on, Esc closes. On a gamepad these are the pad or the left stick, A, the
-shoulders, the right stick, B. In a panel that is a list Up and Down choose from it, Left goes to the column of buttons
-and Right to what can be done about what is open. A key held down goes on through a list or a page and does nothing else
-twice. A dialog begins on the answer that changes nothing. Touching the mouse lets go.
+Everything that is ordered at a panel can be ordered without the mouse; moving the star chart about is all it is needed
+for. The arrows go from button to button by where they stand on the panel, and through the rows of a list; what they are
+on is lit, and scrolls into sight. Enter (or the space bar) presses it. Tab goes round the panel's views, Page Up and
+Page Down read on, Esc closes. On a gamepad these are the pad or the left stick, A, the shoulders, the right stick, B.
+In a panel that is a list Up and Down choose from it, Left goes to the column of buttons and Right to what can be done
+about what is open. On the star chart and the systems display Page Up and Page Down (the right stick) go through the
+bodies and the compartments. A key held down goes on through a list or a page and does nothing else twice. A dialog
+begins on the answer that changes nothing. A press of the mouse lets go.
 
-A thing chosen on a page is let go when the page is shut: Enter carries out only what is chosen in front of the captain.
+What the keys are on is let go when its page or its panel is shut, or another page of the panel is gone to, and a thing
+chosen on a page likewise: Enter carries out only what is chosen in front of the captain.
 
 ### What comes back from an order
 
 It stands on the hint line for a while in place of the keys. More than the line has room for stands there a piece at a
-time; things said together come one after another, and a thing said later takes the place of what was there.
+time; things said together come one after another, each for as long as it takes to read, and a thing said later takes
+the place of what was there. The first ten pieces are given; the flight display and the log have the rest.
 
 ### Motion
 

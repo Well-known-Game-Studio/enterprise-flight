@@ -1069,11 +1069,12 @@ void AStarshipHUD::DrawNavMarkers(const AActor* Ship, float UIScale)
 
 		if (bOnScreen && (!bUnder || bIsNavTarget))
 		{
-			// A diamond on what is far; a world near enough to be seen as one is its own mark, and the course's ring
-			// goes round it until it fills the view. (A nebula or a belt has no edge to be seen by, however near.)
+			// A diamond on what is far, and round a ship or a station; a world near enough to be seen as one is its own
+			// mark, and the course's ring goes round it. What fills the view has none. (A nebula or a belt has no edge
+			// to be seen by, however near.)
 			const bool bGlobe = O.Kind == ENavObjectKind::Star || O.Kind == ENavObjectKind::Planet || O.Kind == ENavObjectKind::Moon;
-			const double Body = !bGlobe ? 0.0 : Dist > O.RadiusCm ? FocalPx * O.RadiusCm / FMath::Sqrt(FMath::Max(Dist * Dist - O.RadiusCm * O.RadiusCm, 1.0)) : 1.0e6;
-			const bool bDisc = Body > 22.f * UIScale;
+			const double Body = O.Kind == ENavObjectKind::Nebula || O.Kind == ENavObjectKind::Belt ? 0.0 : Dist > O.RadiusCm ? FocalPx * O.RadiusCm / FMath::Sqrt(FMath::Max(Dist * Dist - O.RadiusCm * O.RadiusCm, 1.0)) : 1.0e6;
+			const bool bDisc = bGlobe && Body > 22.f * UIScale;
 			if (Body > Canvas->ClipY * 0.46f) { continue; }
 			const float S = bDisc ? (float)Body : FMath::Max((float)Body, (bIsNavTarget ? 14.f : 8.f) * UIScale);
 			if (!bDisc)

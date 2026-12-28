@@ -172,7 +172,7 @@ private:
 	UPROPERTY() TObjectPtr<USpacer> Below;
 	UPROPERTY() TObjectPtr<UTextBlock> EmptyText;
 	float RowH = FullH;
-	int32 First = 0, Used = 0;
+	int32 First = 0, Used = 0, Was = 0;
 	bool bRenew = true, bStripNow = false;
 	int32 ShowIndex = INDEX_NONE, ShowTries = 0;
 };

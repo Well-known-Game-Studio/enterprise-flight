@@ -84,6 +84,13 @@ void ULcarsPanel::NativeOnActivated()
 	PlayOpening();
 }
 
+void ULcarsPanel::NativeOnDeactivated()
+{
+	// (The panel is kept, and shown again: what the keys were on is not to be pressed by the first Enter then.)
+	LetGo();
+	Super::NativeOnDeactivated();
+}
+
 bool ULcarsPanel::IsCloseKey(const FKey& Key) const
 {
 	return Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right || Key == EKeys::Gamepad_Special_Left;
@@ -91,12 +98,18 @@ bool ULcarsPanel::IsCloseKey(const FKey& Key) const
 
 namespace LcarsKeys
 {
+	/** The left stick is the pad: no panel has another use for it. */
+	static FKey AsPad(const FKey& Key)
+	{
+		return Key == EKeys::Gamepad_LeftStick_Up ? EKeys::Gamepad_DPad_Up : Key == EKeys::Gamepad_LeftStick_Down ? EKeys::Gamepad_DPad_Down
+			: Key == EKeys::Gamepad_LeftStick_Left ? EKeys::Gamepad_DPad_Left : Key == EKeys::Gamepad_LeftStick_Right ? EKeys::Gamepad_DPad_Right : Key;
+	}
 	static FVector2f Way(const FKey& Key)
 	{
-		if (Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up || Key == EKeys::Gamepad_LeftStick_Up) { return FVector2f(0.f, -1.f); }
-		if (Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down || Key == EKeys::Gamepad_LeftStick_Down) { return FVector2f(0.f, 1.f); }
-		if (Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_LeftStick_Left) { return FVector2f(-1.f, 0.f); }
-		if (Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right || Key == EKeys::Gamepad_LeftStick_Right) { return FVector2f(1.f, 0.f); }
+		if (Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up) { return FVector2f(0.f, -1.f); }
+		if (Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down) { return FVector2f(0.f, 1.f); }
+		if (Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left) { return FVector2f(-1.f, 0.f); }
+		if (Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right) { return FVector2f(1.f, 0.f); }
 		return FVector2f::ZeroVector;
 	}
 	static bool Presses(const FKey& Key) { return Key == EKeys::Enter || Key == EKeys::SpaceBar || Key == EKeys::Gamepad_FaceButton_Bottom; }
@@ -129,12 +142,17 @@ bool ULcarsPanel::OnKey(const FKey& Key, bool bShift)
 	TArray<int32> Tabs; for (int32 i = 0; i < Side.Num(); ++i) { if (Side[i].bTab) { Tabs.Add(i); } }
 	if (Tabs.Num() < 2) { return false; }
 	const int32 To = ((TabOn < 0 ? (bNext ? -1 : 0) : TabOn) + (bNext ? 1 : -1) + Tabs.Num()) % Tabs.Num();
+	// (What was held was on the page that goes; held by a tab, the keys go along with it.)
+	bool bOnTab = false; for (const int32 T : Tabs) { bOnTab = bOnTab || Side[T].Button == Held.Button.Get(); }
+	LetGo();
 	Side[Tabs[To]].Button->OnClicked.Broadcast();
+	if (bOnTab) { Hold(Side[Tabs[To]].Button); }
 	return true;
 }
 
 FReply ULcarsPanel::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
+	if (InKeyEvent.IsAltDown()) { return Super::NativeOnKeyDown(InGeometry, InKeyEvent); }   // (Alt and Enter is the window's)
 	return PressKey(InKeyEvent.GetKey(), InKeyEvent.IsShiftDown(), InKeyEvent.IsRepeat()) ? FReply::Handled() : Super::NativeOnKeyDown(InGeometry, InKeyEvent);
 }
 
@@ -147,8 +165,9 @@ FReply ULcarsPanel::NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, 
 // ---------------------------------------------------------------------------------------------------------------------
 // The keys
 
-bool ULcarsPanel::PressKey(const FKey& Key, bool bShift, bool bRepeat)
+bool ULcarsPanel::PressKey(const FKey& InKey, bool bShift, bool bRepeat)
 {
+	const FKey Key = LcarsKeys::AsPad(InKey);
 	const FVector2f Way = LcarsKeys::Way(Key);
 	if (bRepeat && Way.IsZero() && !LcarsKeys::Reads(Key)) { return true; }
 	if (IsHolding())
@@ -402,12 +421,20 @@ void ULcarsPanel::Notice(const FString& Text, const FLinearColor& Color, float S
 	const double Now = FApp::GetCurrentTime();
 	if (Now - NoticeAt > 0.25) { Notices.Reset(); }
 	NoticeAt = Now;
+	// Each as long as it takes to read, and as long as was asked if there is nothing else to come. (A long list is on the
+	// flight display too, and in the log: the line gives the first of it, and then the keys again.)
+	const auto Reading = [](const FString& Piece) { return 1.5f + Piece.Len() / 22.f; };
+	if (Notices.Num() > 0)
+	{
+		FNotice& Before = Notices.Last(); const float Enough = FMath::Min(Before.Seconds, Reading(Before.Text));
+		if (Before.Until >= 0.0) { Before.Until = FMath::Min(Before.Until, Now + Enough); }
+		Before.Seconds = Enough;
+	}
 	const TArray<FString> Pieces = Lcars::Fitting(Text, Lcars::Font(Lcars::NoteType), HintRoom);
-	for (int32 i = 0; i < Pieces.Num(); ++i)
+	for (int32 i = 0; i < Pieces.Num() && Notices.Num() < 10; ++i)
 	{
 		const bool bLast = i == Pieces.Num() - 1;
-		// (Each as long as it takes to read; the last as long as was asked, if that was all there was.)
-		Notices.Add({ Pieces[i] + (bLast ? TEXT("") : TEXT(" ...")), Color, bLast && i == 0 ? Seconds : 1.5f + Pieces[i].Len() / 22.f });
+		Notices.Add({ Pieces[i] + (bLast ? TEXT("") : TEXT(" ...")), Color, bLast && i == 0 ? Seconds : Reading(Pieces[i]) });
 	}
 }
 
@@ -1015,6 +1042,12 @@ void ULcarsPopup::Populate()
 		const int32 Index = i;
 		Bind(B, [this, Index]() { TFunction<void(int32)> Cb = OnChoice; Close(); if (Cb) { Cb(Index); } }, Buttons[i]);
 		// (The keys are on the last from the start: every dialog has the answer that does nothing there.)
-		if (i == Buttons.Num() - 1) { Hold(B); }
+		if (i == Buttons.Num() - 1) { Hold(B); LastAnswer = B; }
 	}
+}
+
+bool ULcarsPopup::OnKey(const FKey& Key, bool bShift)
+{
+	if (!LcarsKeys::Way(Key).IsZero() && LastAnswer.IsValid()) { Hold(LastAnswer.Get()); return true; }
+	return Super::OnKey(Key, bShift);
 }

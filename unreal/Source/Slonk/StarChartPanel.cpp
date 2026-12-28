@@ -106,6 +106,21 @@ void UStarChartWidget::SelectActor(AActor* Actor)
 	for (const FFarStar& F : FarStars) { if (F.Actor.Get() == Actor) { SelectedLabel = F.Label; return; } }
 }
 
+void UStarChartWidget::Step(int32 By)
+{
+	const APlayerController* PC = GetOwningPlayer();
+	const AStarshipHUD* H = PC ? Cast<AStarshipHUD>(PC->GetHUD()) : nullptr;
+	TArray<AActor*> All; int32 InList = INDEX_NONE;
+	for (const FBody& B : Bodies) { if (B.Actor.IsValid() && IsShown(B, H)) { All.AddUnique(B.Actor.Get()); } }
+	for (const FFarStar& F : FarStars) { if (F.Actor.IsValid()) { All.AddUnique(F.Actor.Get()); } }
+	if (All.Num() == 0) { return; }
+	const int32 At = All.Find(Selected.Get());
+	SelectActor(All[At == INDEX_NONE ? (By > 0 ? 0 : All.Num() - 1) : (At + By + All.Num()) % All.Num()]);
+	// (The list of the other systems goes along.)
+	for (int32 i = 0; i < FarStars.Num(); ++i) { if (FarStars[i].Actor.Get() == Selected.Get()) { InList = i; } }
+	if (InList != INDEX_NONE && FarFits > 0) { FarFirst = FMath::Clamp(FarFirst, FMath::Max(InList - FarFits + 1, 0), InList); }
+}
+
 void UStarChartWidget::SetScope(EChartScope S)
 {
 	if (S == EChartScope::Local) { LocalFocus = nullptr; }   // resolved on the next tick, when the nav list is at hand
@@ -785,6 +800,8 @@ void UStarChartPanel::Refresh()
 bool UStarChartPanel::OnKey(const FKey& Key, bool bShift)
 {
 	if ((Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom) && Chart && Chart->GetSelected()) { SetCourse(Chart->GetSelected()); return true; }
+	if (Chart && (Key == EKeys::PageDown || Key == EKeys::Gamepad_RightStick_Down)) { Chart->Step(1); return true; }
+	if (Chart && (Key == EKeys::PageUp || Key == EKeys::Gamepad_RightStick_Up)) { Chart->Step(-1); return true; }
 	if (Key == EKeys::M) { Close(); return true; }
 	if (Key == EKeys::I) { if (AStarshipHUD* H = GetHUD()) { H->CycleNavFilter(); } return true; }
 	if (Chart && Key == EKeys::One) { Chart->SetScope(EChartScope::Sector); return true; }
