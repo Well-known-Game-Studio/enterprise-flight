@@ -176,7 +176,7 @@ void ASpaceVessel::ApplyMaterials()
 		if (UMaterialInterface* Mat = SlonkMaterials::LoadOrFallback(HullMaterial, TEXT("Hull"), true))
 		{
 			const auto* Ship=Cast<AProceduralStarship>(this);
-			if (Ship && SlonkDesign::IsFleetClass(Ship->GetBuiltClass())) { Mat=PlatedParent(Mat); }
+			if (Ship && (SlonkDesign::IsFleetClass(Ship->GetBuiltClass()) || SlonkDesign::IsKlingon(Ship->GetBuiltClass()))) { Mat=PlatedParent(Mat); }
 			HullMID = UMaterialInstanceDynamic::Create(Mat, this);
 		}
 	}
@@ -1549,6 +1549,26 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 	FShipLayout Lay;
 	FShipCtx C{ HM, GM, WarmMesh, Rng, L, Lay };
 	const EStarshipClass BuiltClass = SlonkDesign::ResolveShip(ShipClass, Rng);
+	if (SlonkDesign::IsKlingon(BuiltClass))
+	{
+		const bool Refit = BuiltClass == EStarshipClass::Ktinga;
+		const bool Brass = Refit && uint32(Seed)%3 == 0;
+		WindowSaucerRadius = 0.f;
+		WindowHullMinX = L;
+		WindowHullMaxX = -L;
+		HullColor = Refit ? FLinearColor(.151f,.215f,.163f) : FLinearColor(.31f,.37f,.375f);
+		HullAccentColors = { FLinearColor(.036f,.049f,.049f),
+			Refit ? FLinearColor(.078f,.125f,.107f) : FLinearColor(.174f,.217f,.227f),
+			Brass ? FLinearColor(.53f,.29f,.089f) : FLinearColor(.34f,.047f,.024f),
+			Refit ? FLinearColor(.27f,.31f,.195f) : FLinearColor(.39f,.45f,.44f) };
+		HullMetallic = Refit ? .52f : .29f;
+		HullRoughness = Refit ? .46f : .53f;
+		GlowIntensity = 23.f;
+		GlowColor = Refit ? FLinearColor(1.f,.045f,.013f) : FLinearColor(.17f,.77f,.74f);
+		WarmGlowColor = FLinearColor(1.f,.56f,.22f);
+		SlonkDesign::BuildKlingon(BuiltClass,Seed,L,HM,GM,WarmMesh,PendingLights);
+		return;
+	}
 	if (BuiltClass == EStarshipClass::Freighter || BuiltClass == EStarshipClass::Visitor)
 	{
 		// Both have explicit ports. Never project a saucer window pattern onto their cargo or sails.
@@ -1593,9 +1613,33 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 	ShipLights(C, PendingLights, PendingFloods);
 }
 
+static void CruiserFinish(UMaterialInstanceDynamic* Mat, bool Refit, float Length, int32 Seed, int32 Slot)
+{
+	if (!Mat) { return; }
+	Mat->SetScalarParameterValue(TEXT("WindowGlow"),0.f);
+	Mat->SetScalarParameterValue(TEXT("PlateStrength"),Slot==1 || Slot==3 ? 0.f : Refit ? .86f : .19f);
+	Mat->SetScalarParameterValue(TEXT("PlateRadius"),.245f*Length);
+	Mat->SetScalarParameterValue(TEXT("PlateStyle"),1.f);
+	Mat->SetScalarParameterValue(TEXT("PlateRadial"),0.f);
+	Mat->SetScalarParameterValue(TEXT("PlateShear"),.28f);
+	Mat->SetScalarParameterValue(TEXT("PlateCourses"),Refit ? 12.f : 8.f);
+	Mat->SetScalarParameterValue(TEXT("PlateSeed"),float(uint32(Seed)%1024));
+	Mat->SetScalarParameterValue(TEXT("PlateContrast"),.27f);
+	Mat->SetScalarParameterValue(TEXT("PlateGloss"),.21f);
+	Mat->SetVectorParameterValue(TEXT("PlateTint"),FLinearColor(1.35f,1.08f,.58f));
+}
+
 void AProceduralStarship::OnMeshesBuilt()
 {
 	const EStarshipClass Built=GetBuiltClass();
+	if (SlonkDesign::IsKlingon(Built))
+	{
+		CruiserFinish(HullMID,Built==EStarshipClass::Ktinga,SizeCm,Seed,0);
+		for (int I=0; I<AccentMIDs.Num(); ++I)
+		{
+			CruiserFinish(AccentMIDs[I],Built==EStarshipClass::Ktinga,SizeCm,Seed,I+1);
+		}
+	}
 	if (SlonkDesign::IsFleetClass(Built))
 	{
 		if (HullMID)
@@ -1615,7 +1659,7 @@ void AProceduralStarship::OnMeshesBuilt()
 	// Copies of the hull for the relativistic warp view, each with its own material instance so it can be tinted.
 	UMaterialInterface* HullMat = SlonkMaterials::LoadOrFallback(HullMaterial, TEXT("Hull"), true);
 	UMaterialInterface* GlowMat = SlonkMaterials::LoadOrFallback(GlowMaterial, TEXT("Glow"), false);
-	if (SlonkDesign::IsFleetClass(Built)) { HullMat=PlatedParent(HullMat); }
+	if (SlonkDesign::IsFleetClass(Built) || SlonkDesign::IsKlingon(Built)) { HullMat=PlatedParent(HullMat); }
 	EchoHullMIDs.SetNum(EchoHulls.Num());
 	EchoGlowMIDs.SetNum(EchoGlows.Num());
 	for (int32 i = 0; i < EchoHulls.Num(); ++i)
@@ -1644,6 +1688,10 @@ void AProceduralStarship::OnMeshesBuilt()
 			EchoHullMIDs[i]->SetScalarParameterValue(TEXT("Metallic"), HullMetallic);
 			EchoHullMIDs[i]->SetScalarParameterValue(TEXT("Specular"), HullSpecular);
 			ApplyWindowParams(EchoHullMIDs[i]);
+			if (SlonkDesign::IsKlingon(Built))
+			{
+				CruiserFinish(EchoHullMIDs[i],Built==EStarshipClass::Ktinga,SizeCm,Seed,0);
+			}
 			if (SlonkDesign::IsFleetClass(Built))
 			{
 				ShipFinish(EchoHullMIDs[i],0);

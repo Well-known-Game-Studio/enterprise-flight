@@ -217,6 +217,8 @@ enum class EStarshipClass : uint8
 	Excelsior,
 	Freighter,
 	Visitor,
+	D7,
+	Ktinga,
 };
 
 /** Saucer, neck, engineering hull, pylons and nacelles after one of the film-era Starfleet classes. Patrols around

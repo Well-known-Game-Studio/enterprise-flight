@@ -20,6 +20,14 @@ namespace SlonkDesign
 		return Class == EStarshipClass::Constitution || Class == EStarshipClass::Miranda || Class == EStarshipClass::Excelsior;
 	}
 
+	inline bool IsKlingon(EStarshipClass Class)
+	{
+		return Class == EStarshipClass::D7 || Class == EStarshipClass::Ktinga;
+	}
+
+	void BuildKlingon(EStarshipClass Class, int32 Seed, float Length, UDynamicMesh* Hull,
+		UDynamicMesh* Glow, UDynamicMesh* Warm, TArray<FRunningLight>& Lamps);
+
 	FRecipe Patrol(const FString& Registry, const FFleetShip* Record);
 	const TCHAR* ClassName(EStarshipClass Class);
 	EStarshipClass ResolveShip(EStarshipClass Class, FRandomStream& Stream);

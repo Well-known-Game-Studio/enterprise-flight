@@ -177,12 +177,20 @@ Each ship uses its saved seed for the plating, a mirrored seed for access panels
 
 Compare the same ship and camera against R57. Inspect the name under a moving highlight, the registration of each course near the aft seam and the transition to the smaller inboard sectors. Use the generated refit to judge the primary mask and the Enterprise-A to check interaction with the existing hull textures.
 
+## R59 Klingon battlecruisers
+
+For a deferred AProceduralStarship spawn, set ShipClass to D7 or Ktinga and set SizeCm and Seed before FinishSpawning. The comparison uses 22800 and 21400 cm respectively, following the [class table](https://www.ex-astris-scientia.org/schematics/klingon_ships.htm). These are working scales. The [model gallery](https://www.ex-astris-scientia.org/scans/d7ktinga1.htm) informed the underslung pod, flared neck sockets, canted wings and dropped drives.
+
+Both classes share normalized stations in KlingonHulls.cpp. The seed controls span, rib count and the dorsal profile. The refit adds boom reinforcement, wing armor, a heavier neck, segmented engine grilles and a red drive. Every third refit seed uses brass trim. The shared plated material uses planar chevrons with reduced contrast on the D7. The ship has explicit ports instead of projected saucer windows.
+
+Selection is explicit. Existing Auto patrols, unidentified encounters and Starfleet records keep their previous behavior. The guns and torpedo aperture are visual geometry. They do not define weapons or faction behavior.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.
 2. Add multi-ship queues and autopilot braking based on ship bounds and closing speed. Test concurrent arrivals and departures.
 3. Compare generated mesh strips with instanced static parts for repeated clamps, plates and light housings. Batch only identical material and collision sets. Measure generation time, draw calls and memory across a 1, 10 and 50 vessel scene before choosing. See Epic's [instanced static mesh guide](https://dev.epicgames.com/documentation/unreal-engine/instanced-static-mesh-component-in-unreal-engine).
-4. Give each shipyard its own silhouette rules. Start with Klingon and Romulan contrasts, then test Orion traders and Andorian escorts. Use a persistent civilization seed to correlate unknown ships with their orbital facilities.
+4. Give each shipyard its own silhouette rules. Compare the Klingon cruisers with Romulan designs, then test Orion traders and Andorian escorts. Use a persistent civilization seed to correlate unknown ships with their orbital facilities.
 
 ## Reproduce the checks
 
