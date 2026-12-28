@@ -220,6 +220,9 @@ enum class EStarshipClass : uint8
 	D7,
 	Ktinga,
 	KtingaFlagship,
+	RomulanBirdOfPrey,
+	RomulanStormwing,
+	Dderidex,
 };
 
 /** Saucer, neck, engineering hull, pylons and nacelles after one of the film-era Starfleet classes. Patrols around

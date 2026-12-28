@@ -30,6 +30,20 @@ namespace SlonkDesign
 		return Class == EStarshipClass::D7 || IsKtinga(Class);
 	}
 
+	inline bool IsRomulan(EStarshipClass Class)
+	{
+		return Class == EStarshipClass::RomulanBirdOfPrey || Class == EStarshipClass::RomulanStormwing ||
+			Class == EStarshipClass::Dderidex;
+	}
+
+	inline bool UsesPlating(EStarshipClass Class)
+	{
+		return IsFleetClass(Class) || IsKlingon(Class) || IsRomulan(Class);
+	}
+
+	void BuildRomulan(EStarshipClass Class, int32 Seed, float Length, UDynamicMesh* Hull,
+		UDynamicMesh* Glow, UDynamicMesh* Warm, TArray<FRunningLight>& Lamps);
+
 	void BuildKlingon(EStarshipClass Class, int32 Seed, float Length, UDynamicMesh* Hull,
 		UDynamicMesh* Glow, UDynamicMesh* Warm, TArray<FRunningLight>& Lamps, TArray<FHullFloodlight>& Floods);
 

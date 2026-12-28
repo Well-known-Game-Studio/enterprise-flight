@@ -211,6 +211,18 @@ The D7, refit and flagship use paired louvered impulse banks and a ventral senso
 
 Each hull supplies four local spotlights through the existing running-light component. The bow pair aims down at the command deck, and the keel pair aims up along the underside of each wing. The two amber nacelle beacons remain separate. The exhausts are emissive geometry with no new propulsion behavior. Slonk.Vessel.KlingonCruisers checks fixture count, direction and reach across the three families.
 
+## R63 Romulan families
+
+Select the class on a procedural starship and set SizeCm and Seed before the deferred spawn finishes. The [Romulan ship table](https://www.ex-astris-scientia.org/schematics/romulan_ships.htm) gives the working lengths for the two established classes. The warbird uses Probert’s design length. Stormwing is an original film-era concept.
+
+| ShipClass | SizeCm | Review seed | Design |
+| --- | ---: | ---: | --- |
+| RomulanBirdOfPrey | 13100 | 17 | Disc, dorsal fin, swept wings and red ventral livery |
+| RomulanStormwing | 34000 | 14 | Low forward hull, split stern and paired green drives |
+| Dderidex | 135300 | 24 | Tall prow and separated hulls with an open center |
+
+The seed controls span, feather count and the height of the split shells. PlateStyle 2 provides overlapping scale patterns in local space. Explicit windows and luminous drive surfaces replace projected Starfleet windows. Slonk.Vessel.RomulanHulls checks the central clearance using triangle bounds, material coverage, symmetry, dimensions and repeatability. This is a mesh clearance test. The shield envelope still surrounds the whole ship. The staged formation uses disabled actor collision and does not test passage through the opening in gameplay. The classes are opt-in and do not change the Starfleet or unknown-contact populations.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.
