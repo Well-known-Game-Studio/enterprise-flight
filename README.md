@@ -276,6 +276,10 @@ The crew roster, the missions, the fleet, the exploration catalogue, the frontie
 them through their public API; the rounds are smoke-tested in play with scripts over the editor's MCP plugin. How
 and what is in `docs/testing.md`.
 
+## Packaging
+
+`tools/package/package_windows.sh 0.1.0` cooks, builds and zips the game for Windows into `unreal/Saved/Package`, with the licence and the credits beside it, and refuses if a save, a log or a name got into it. It is a Development build, because only those have the console. Everything in `unreal/Content` is cooked: nearly all of it is loaded by its path, from code, where the cooker cannot see it. Engine content loaded that way is listed by folder in `unreal/Config/DefaultGame.ini`.
+
 ## The bridge and the rooms
 
 The Star Trek VI bridge is built from code in Blender (`blender/bridge-st6`) and imported as one mesh with its Okudagram screens bound to live readouts. From the captain's chair the viewscreen shows the real view ahead; the crew figures are placeholders for now. Main engineering, sickbay, the shuttle bay, the transporter room, the airlock's staging area, deck G's corridor, the rec deck, the officers' mess, the captain's quarters, the crew quarters, the torpedo bay and the cargo bay are built the same way (`blender/rooms/build_rooms.py`, one mesh per room plus the parked Type-4 shuttle), laid out after the sets of the first six films and walked on their own triangles; their slots bind to the Okudagram screens, the lit strips and panels, the glowing core and pad, and a glass material. Rooms off a corridor have open doorways and are shown together with it, so the room beyond shows through the door and its walls are solid from both sides. The rest of the ship's plan (`unreal/Source/Slonk/ShipPlan.cpp`) is generated at her real size from the Strategic Design deck plans inside the hull mesh's measured skin (`tools/plan/measure_hull.py`): the corridor kit is the deck G set's section built from instanced boxes zone by zone as you come near, and the generated rooms are furnished from a dozen kits by kind (`docs/interiors-design.md`).

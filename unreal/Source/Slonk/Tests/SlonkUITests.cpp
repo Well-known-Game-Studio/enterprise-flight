@@ -780,7 +780,7 @@ namespace
 				Window->SlatePrepass(1.f);
 				Display->NativeTick(Whole, Dt);
 				if (Now) { Display->Show(*Now); }
-				Display->ShowMessages(Said); Display->Advance(Dt);
+				Display->ShowMessages(Said); Display->Advance(Dt); Display->Measure(1.f);
 				FSlateWindowElementList Out(Window);
 				Grid.SetHittestArea(FVector2f::ZeroVector, FVector2f(Size)); Grid.Clear();
 				Window->Paint(FPaintArgs(nullptr, Grid, FVector2f::ZeroVector, FApp::GetCurrentTime(), Dt), Whole, FSlateRect(FVector2D::ZeroVector, Size), Out, 0, FWidgetStyle(), true);
@@ -867,6 +867,15 @@ bool FSlonkUIFlightTest::RunTest(const FString& Parameters)
 				TestEqual(*FString::Printf(TEXT("%s: figures that change are the same lines"), *On), D->TimesBuilt(), Times);
 				More.Right[0].Lines.Pop(); Stage.Frames(&More, 0.04f);
 				TestEqual(*FString::Printf(TEXT("%s: a line fewer at one side makes only that side again"), *On), D->TimesBuilt(), Times + 1);
+			}
+
+			// Two things said, and the first goes: the other stays where it stands on every frame of that.
+			{
+				Stage.Say(TEXT("Helm"), TEXT("Course laid in, and it is a long one, with a good deal to be said about it on the way there."), 1.f); Stage.Say(TEXT("Tactical"), TEXT("Nothing in range."), 8.f);
+				Stage.Frames(&Usual, 0.6f); const int32 Were = D->MessagesShown(); float Most = 0.f; const float At = RectOf(D->LastMessage()).Top;
+				for (int32 i = 0; i < 24; ++i) { Stage.Frames(&Usual, 0.05f); Most = FMath::Max(Most, FMath::Abs(RectOf(D->LastMessage()).Top - At)); }
+				TestTrue(*FString::Printf(TEXT("%s: one goes (%d, then %d), and the other does not move (%.1f)"), *On, Were, D->MessagesShown(), Most), Were == 2 && D->MessagesShown() == 1 && Most < 0.6f);
+				Stage.Said.Reset(); Stage.Frames(&Usual, 0.1f);
 			}
 
 			// A bad day: everything hurt, rocks coming, and names that go on.

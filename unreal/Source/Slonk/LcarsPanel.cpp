@@ -317,17 +317,21 @@ void ULcarsPanel::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 	// (By the app's step, not the window's: the panels then move at their proper speed in a film taken at a fixed one.)
-	MoveOn(FMath::Min((float)FApp::GetDeltaTime(), 0.1f));
+	MoveOn(FMath::Min((float)FApp::GetDeltaTime(), 0.1f), MyGeometry.Scale);
 }
 
-void ULcarsPanel::MoveOn(float Dt)
+void ULcarsPanel::MoveOn(float Dt, float Scale)
 {
 	if (IsActivated()) { Refresh(); }
 	Tend(Dt);
 	// A widget ticks from its own paint, when the frame has been measured already. What has been made, filled or sized here
 	// is measured now, or it would be drawn this once with the sizes of the frame before: rows a row out of their places, a
 	// page heaped up at its top.
-	if (Frame) { Frame->ForceLayoutPrepass(); }
+	if (const TSharedPtr<SWidget> Its = Frame ? Frame->GetCachedWidget() : nullptr)
+	{
+		const FGeometry& G = Its->GetTickSpaceGeometry();
+		Its->MarkPrepassAsDirty(); Its->SlatePrepass(G.GetLocalSize().Y > 1.0 ? G.Scale : Scale);
+	}
 }
 
 void ULcarsPanel::Tend(float Dt)

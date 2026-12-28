@@ -106,8 +106,8 @@ public:
 	/** Moves everything that moves on by a frame. */
 	virtual void Tend(float Dt);
 	/** One frame: what it shows read, what moves moved on, and the whole measured again. (NativeTick calls it; a test has no
-	 *  ticks.) */
-	void MoveOn(float Dt);
+	 *  ticks.) Scale is the window's, for the first frame, before the panel has a place of its own. */
+	void MoveOn(float Dt, float Scale = 1.f);
 	/** Read what it shows afresh. Called every frame while active, for panels that show live data. */
 	virtual void Refresh() {}
 

@@ -97,6 +97,8 @@ public:
 	void SetShown(bool bShow, bool bSaid);
 	/** Moves what moves; the tick calls it. */
 	void Advance(float Dt);
+	/** Lays it all out afresh, at the window's scale: the last thing the tick does. */
+	void Measure(float Scale);
 
 	/** What of the screen it covers, in its own units: the markers' names keep off it. */
 	void Covers(TArray<FSlateRect>& Out) const;

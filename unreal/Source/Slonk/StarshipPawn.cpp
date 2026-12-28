@@ -129,6 +129,8 @@ AStarshipPawn::AStarshipPawn()
 	{
 		ShipMesh->SetStaticMesh(HullFinder.Object);
 	}
+	// The windows and the dish's glow are laid over the hull, and nothing is laid over a Nanite mesh.
+	ShipMesh->bForceDisableNanite = true;
 
 	Movement = CreateDefaultSubobject<UStarshipMovementComponent>(TEXT("Movement"));
 	Movement->SetUpdatedComponent(CollisionBox);
@@ -358,6 +360,17 @@ void AStarshipPawn::SetupRunningLights()
 		Floods.Add(FHullFloodlight(OutFore + FVector(0.f, Side * 110.f, 0.f), OutAft, 800.f, 12.f));
 	}
 	RunningLights->SetFloodlights(Floods);
+}
+
+FBox AStarshipPawn::MeshPointsBox(const UStaticMesh& Mesh)
+{
+	FBox Box(ForceInit);
+	const FStaticMeshRenderData* Data = Mesh.GetRenderData();
+	if (!Data || Data->LODResources.Num() == 0) { return Box; }
+	const FPositionVertexBuffer& PB = Data->LODResources[0].VertexBuffers.PositionVertexBuffer;
+	if (PB.GetVertexData() == nullptr) { return Box; }
+	for (uint32 i = 0; i < PB.GetNumVertices(); ++i) { Box += FVector(PB.VertexPosition(i)); }
+	return Box;
 }
 
 void AStarshipPawn::GatherHullVerts()
@@ -801,7 +814,11 @@ void AStarshipPawn::ApplyHullDimensions()
 
 	if (ShipMesh && ShipMesh->GetStaticMesh())
 	{
-		const FBoxSphereBounds Bounds = ShipMesh->GetStaticMesh()->GetBounds();
+		// By the hull's points: the bounds kept with the mesh change by 3 % with how it was last built, and the bay, the
+		// lights and the windows are placed on the hull to the centimetre.
+		const FBox Points = MeshPointsBox(*ShipMesh->GetStaticMesh());
+		if (!Points.IsValid) { UE_LOG(LogTemp, Warning, TEXT("Starship: the hull's points cannot be read; sized by its bounds")); }
+		const FBoxSphereBounds Bounds = Points.IsValid ? FBoxSphereBounds(Points) : ShipMesh->GetStaticMesh()->GetBounds();
 		float Scale = 1.f;
 		if (bAutoScaleMesh)
 		{

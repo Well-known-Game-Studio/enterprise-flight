@@ -695,6 +695,12 @@ void UBridgeInteriorComponent::DeckNumbers(float& DeckZ, float& WellR, float& Wa
 	}
 }
 
+namespace
+{
+	/** The rail's straight part behind the helm (its forward face; it is 16 cm thick), and half the captain's chair's block. */
+	constexpr float BridgeRailX = -85.f, BridgeChairHalfX = 42.f;
+}
+
 void UBridgeInteriorComponent::WalkBlock(const FVector& Center, const FVector& Half, float YawDeg)
 {
 	UBoxComponent* B = NewObject<UBoxComponent>(GetOwner(), *FString::Printf(TEXT("BridgeWalk_%d"), PieceCount++));
@@ -732,7 +738,7 @@ void UBridgeInteriorComponent::BuildWalkCollision()
 	if (WellR > 0.f)
 	{
 		// The rail round the sunken well, from the helm chord (x = -0.85 m) round the front, and the chord itself.
-		const float ChordX = -85.f;
+		const float ChordX = BridgeRailX;
 		const float Ac = FMath::RadiansToDegrees(FMath::Acos(ChordX / WellR));
 		const int32 M = 12;
 		for (int32 i = 0; i < M; ++i)
@@ -745,7 +751,7 @@ void UBridgeInteriorComponent::BuildWalkCollision()
 		WalkBlock(FVector(ChordX - 8.f, 0.f, DeckZ + 60.f), FVector(8.f, Yp, 60.f));
 	}
 	// The captain's chair.
-	WalkBlock(FVector(ChairX, 0.f, DeckZ + 40.f), FVector(42.f, 40.f, 40.f));
+	WalkBlock(FVector(ChairX, 0.f, DeckZ + 40.f), FVector(BridgeChairHalfX, 40.f, 40.f));
 }
 
 void UBridgeInteriorComponent::SetWalkCollision(bool bOn)
@@ -768,7 +774,9 @@ FTransform UBridgeInteriorComponent::GetChairStandSpot() const
 {
 	float DeckZ, WellR, WalkR, ChairX, LiftDeg, LiftR;
 	DeckNumbers(DeckZ, WellR, WalkR, ChairX, LiftDeg, LiftR);
-	const FTransform Local(FQuat::Identity, FVector(ChairX + 95.f, 0.f, DeckZ));
+	// (Midway between the chair and the rail round the well, where there is one: the walk's blocks for the two.)
+	const float Ahead = WellR > 0.f ? 0.5f * (ChairX + BridgeChairHalfX + BridgeRailX - 16.f) : ChairX + 95.f;
+	const FTransform Local(FQuat::Identity, FVector(Ahead, 0.f, DeckZ));
 	return SetFrame && SetFrame != this ? (Local * SetFrame->GetComponentTransform()).GetRelativeTransform(GetComponentTransform()) : Local;
 }
 

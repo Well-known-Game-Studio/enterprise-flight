@@ -1247,9 +1247,9 @@ void UShipInteriorComponent::DrawBay(FZone& Z, const FPlanStretch& S, int32 i, d
 	const FRunFrameRef Fr(FVector(M.X, M.Y, Floor), B.Dir());
 	Inst(Z, Fr.At(0, 0, -6.0), FVector(L, 2 * (W + T), 12.0), Fr.Q, Grating, true);
 	Inst(Z, Fr.At(0, 0, H + 6.0), FVector(L, 2 * C, 12.0), Fr.Q, PanelDark, false);
-	// The frame at the bay's start (and at the last bay's end where nothing closes it): ribs following the
-	// section both sides, the beam across, a threshold over the floor seam; turned to the bisector of a turn, and
-	// widened to cover the wedge a turn opens at the outer wall.
+	// The frame at the bay's start, and at the last bay's end: ribs following the section both sides, the beam across, a
+	// threshold over the floor seam; turned to the bisector of a turn, and widened to cover the wedge a turn opens at the
+	// outer wall. (At a wall across the end too: the sides' panels stop short of it by half a rib.)
 	auto Frame = [&](const FVector& P, const FVector& Dir, double Turn)
 	{
 		const FRunFrameRef Fb(FVector(P.X, P.Y, Floor), Dir);
@@ -1264,12 +1264,30 @@ void UShipInteriorComponent::DrawBay(FZone& Z, const FPlanStretch& S, int32 i, d
 			Cant(Z, Fb, 0, Rw, Sg, W - 6.0, Z2, C - 6.0, H, PanelGrey, 12.0, false);
 		}
 	};
-	if (i > 0 || !S.bEnd0)
+	const FVector Prev = i > 0 ? S.Bays[i - 1].Dir() : B.Dir();
+	Frame(B.P0, (Prev + B.Dir()).GetSafeNormal2D(), i > 0 || !S.bEnd0 ? B.TurnIn : 0.0);
+	if (i == S.Bays.Num() - 1) { Frame(B.P1, B.Dir(), 0.0); }
+	// Where a side goes from leaning panels to an upright wall (a door's bay), what the lean leaves open above and below,
+	// behind the rib: in slices, each no deeper than the rib hides, and at a turn as wide as it (the upright wall's end and
+	// the ceiling over it stand off by the wedge the turn opens).
+	for (int32 s = 0; s < 2 && i > 0; ++s)
 	{
-		const FVector Prev = i > 0 ? S.Bays[i - 1].Dir() : B.Dir();
-		Frame(B.P0, (Prev + B.Dir()).GetSafeNormal2D(), B.TurnIn);
+		if ((B.Side[s] == EPlanWall::Panel) == (S.Bays[i - 1].Side[s] == EPlanWall::Panel)) { continue; }
+		const FRunFrameRef Fb(FVector(B.P0.X, B.P0.Y, Floor), (Prev + B.Dir()).GetSafeNormal2D());
+		const double Sg = s == 0 ? 1.0 : -1.0, Along = 14.0 + 2.0 * (W + T) * FMath::Abs(FMath::Tan(B.TurnIn / 2));
+		auto Close = [&](double ULo, double ZLo, double UHi, double ZHi)
+		{
+			const int32 N = 4;
+			const double Dz = (ZHi - ZLo) / N;
+			for (int32 k = 0; k < N; ++k)
+			{
+				const double In = FMath::Min(FMath::Lerp(ULo, UHi, k / (double)N), FMath::Lerp(ULo, UHi, (k + 1) / (double)N));
+				Inst(Z, Fb.At(0, Sg * (In + W + 4.0) / 2, ZLo + (k + 0.5) * Dz), FVector(Along, W + 4.0 - In, Dz), Fb.Q, PanelGrey, false);
+			}
+		};
+		Close(F, 0.0, W, Z1);
+		Close(W, Z2, C, H);
 	}
-	if (i == S.Bays.Num() - 1 && !S.bEnd1) { Frame(B.P1, B.Dir(), 0.0); }
 	// The light in the bay's ceiling.
 	Inst(Z, Fr.At(0, 0, H - 1.5), FVector(60.0, 25.0, 3.0), Fr.Q, StripWhite, false);
 	Z.Lamps.Add(Fr.At(0, 0, H - 12.0));
@@ -1363,7 +1381,8 @@ void UShipInteriorComponent::DrawRoom(FZone& Z, const FPlanRoom& R, double Floor
 		if (Len < 1.0) { return; }
 		const FVector Mid = (A + B) * 0.5;
 		const FRunFrameRef Fr(FVector(Mid.X, Mid.Y, Floor), B - A);
-		Inst(Z, Fr.At(0, 0, H / 2), FVector(Len + 12.0, 12.0, H), Fr.Q, PanelLight, true);
+		// (From under the floor's face to over the ceiling's: a slit between them would look out into space.)
+		Inst(Z, Fr.At(0, 0, H / 2 - 1.5), FVector(Len + 12.0, 12.0, H + 3.0), Fr.Q, PanelLight, true);
 		Inst(Z, Fr.At(0, 0, 10.0), FVector(Len, 14.0, 20.0), Fr.Q, PanelDark, false);
 	};
 	Wall(R.Corners[0], R.Corners[3]);
@@ -1384,7 +1403,7 @@ void UShipInteriorComponent::DrawRoom(FZone& Z, const FPlanRoom& R, double Floor
 	const FVector SlabC = R.Center - In * (Bow / 2);
 	const FVector SlabSize(R.Half.X * 2 + Bow + 12.0, Wide * 2 + 12.0, 4.0);
 	Inst(Z, FVector(SlabC.X, SlabC.Y, Floor - 3.0 - Nudge), SlabSize, Q, bSoft ? Carpet : DeckPlate, true);
-	Inst(Z, FVector(SlabC.X, SlabC.Y, Floor + H + 4.0 + Nudge), SlabSize, Q, PanelGrey, false);
+	Inst(Z, FVector(SlabC.X, SlabC.Y, Floor + H + 1.8 - Nudge), SlabSize, Q, PanelGrey, false);
 	// Lights.
 	const int32 N = R.Half.Y > 300.0 ? 2 : 1;
 	for (int32 k = 0; k < N; ++k)
