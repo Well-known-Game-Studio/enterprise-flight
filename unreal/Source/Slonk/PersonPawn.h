@@ -127,7 +127,7 @@ public:
 	void AdjustZoom(float Steps);
 	EPersonCamera GetCameraMode() const { return CameraMode; }
 	/** The figure: the UE5 mannequin, dressed by the crew material, for anything that samples or follows the body. */
-	USkeletalMeshComponent* GetFigure() const { return Figure; }
+	USkeletalMeshComponent* GetFigure() const { return bSuitWorn && PressureSuit ? PressureSuit.Get() : Figure.Get(); }
 	/** Outside the ship the figure wears the suit and helmet; aboard, the uniform. */
 	bool WearsSuit() const { return Frame != EPersonFrame::Deck; }
 	/**
@@ -322,10 +322,14 @@ private:
 
 	/** The crew material per slot (head and legs, torso), each with its own mannequin maps. */
 	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> CrewMIDs;
+	UPROPERTY() TObjectPtr<USkeletalMeshComponent> PressureSuit;
+	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> SuitMIDs;
+	UPROPERTY(EditAnywhere, Category = "Person|Figure") TSoftObjectPtr<USkeletalMesh> PressureSuitMesh;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> TrimMID;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> HairMID;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> VisorMID;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> TransportMID;
+	bool bIntegratedCrew = false;
 	bool bTransportGlow = false;
 	float TransportDissolve = 0.f;
 	enum class EFigureAnim : uint8 { Locomotion, Start, Stop, IdleBreak, Turn, Jump, Fall, Land };

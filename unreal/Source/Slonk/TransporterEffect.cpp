@@ -4,6 +4,7 @@
 #include "SlonkMaterials.h"
 #include "RunningLightsComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "DynamicMesh/DynamicMesh3.h"
@@ -43,6 +44,9 @@ ATransporterEffect::ATransporterEffect()
 	// does not, and an ISM falls back to the default grey without it) and glows without lighting.
 	SparkleMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(SlonkMaterials::RunningLightPath));
 	Sparkles->NumCustomDataFloats = 6; // phase, period, mode, r, g, b, as the running lights lay them out
+	// Load the default field with the class so its shaders can prepare before the first transport.
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> DefaultField(TEXT("/Game/Slonk/FX/R23/SM_TransportField_R23.SM_TransportField_R23"));
+	if (DefaultField.Succeeded()) { FieldMesh = DefaultField.Object; }
 	System = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/Game/Slonk/FX/NS_Transporter.NS_Transporter")));
 
 	Light = CreateDefaultSubobject<UPointLightComponent>(TEXT("Light"));
@@ -126,6 +130,68 @@ void ATransporterEffect::SampleBody(FRandomStream& R)
 void ATransporterEffect::BeginPlay()
 {
 	Super::BeginPlay();
+	if (UStaticMesh* Shell = FieldMesh.LoadSynchronous())
+	{
+		Field = NewObject<UStaticMeshComponent>(this, TEXT("TransportField"));
+		Field->SetupAttachment(GetRootComponent());
+		Field->SetMobility(EComponentMobility::Movable);
+		Field->SetStaticMesh(Shell);
+		Field->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Field->SetGenerateOverlapEvents(false);
+		Field->SetCanEverAffectNavigation(false);
+		Field->SetCastShadow(false);
+		Field->SetReceivesDecals(false);
+		Field->SetRelativeScale3D(FVector(RadiusCm / 40.f, RadiusCm / 40.f, HeightCm / 200.f));
+		Field->SetVisibility(false);
+		Field->RegisterComponent();
+		FieldMID = Field->CreateDynamicMaterialInstance(0);
+		if (FieldMID)
+		{
+			// Share a single layout between the two halves of a transport on this client.
+			static TMap<TWeakObjectPtr<APersonPawn>, float> PendingPatterns;
+			for (auto It = PendingPatterns.CreateIterator(); It; ++It)
+			{
+				if (!It.Key().IsValid()) { It.RemoveCurrent(); }
+			}
+			float Layout = 0.f;
+			if (!bMaterialise || !PendingPatterns.RemoveAndCopyValue(Body, Layout))
+			{
+				Layout = FRandomStream(FGuid::NewGuid().A).GetFraction();
+				if (!bMaterialise && Body.IsValid()) { PendingPatterns.Add(Body, Layout); }
+			}
+			UE_LOG(LogTemp, VeryVerbose, TEXT("Transport layout %.6f"), Layout);
+			FieldMID->SetScalarParameterValue(TEXT("PatternSeed"), Layout);
+			FieldMID->SetScalarParameterValue(TEXT("Charge"), bMaterialise ? 1.f : 0.f);
+			FieldMID->SetScalarParameterValue(TEXT("Arrival"), bMaterialise ? 1.f : 0.f);
+			FieldMID->SetScalarParameterValue(TEXT("Gain"), FieldGain);
+			FieldMID->SetScalarParameterValue(TEXT("Envelope"), 0.f);
+			Field->SetVisibility(true);
+		}
+	}
+	Light->SetLightColor(Color);
+	if (FieldMID)
+	{
+		// R25 adds a surface-only system. The curved field still owns the bands and afterglow.
+		APersonPawn* Subject = Body.Get();
+		USkeletalMeshComponent* Skin = Subject ? Subject->GetFigure() : nullptr;
+		if (Skin && Skin->GetSkeletalMeshAsset() && GetNetMode() != NM_DedicatedServer)
+		{
+			if (UNiagaraSystem* Grains = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Slonk/FX/R25/NS_Grains_R25.NS_Grains_R25")))
+			{
+				Niagara = UNiagaraFunctionLibrary::SpawnSystemAttached(Grains, Skin, NAME_None, FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::SnapToTarget, false, false, ENCPoolMethod::None, false);
+				if (Niagara)
+				{
+					Niagara->SetVariableFloat(TEXT("User.Direction"), bMaterialise ? -1.f : 1.f);
+					Niagara->SetVariableLinearColor(TEXT("User.Color"), FLinearColor(0.20f*NiagaraBrightness,0.54f*NiagaraBrightness,NiagaraBrightness,1.f));
+					Niagara->SetVariableFloat(TEXT("User.Envelope"), 0.f);
+					Niagara->Activate(true);
+					UE_LOG(LogTemp, Verbose, TEXT("R25 surface %s on %s"), *GetNameSafe(Grains), *GetNameSafe(Skin));
+				}
+			}
+		}
+		Layout();
+		return;
+	}
 	if (UMaterialInterface* Mat = SlonkMaterials::LoadOrFallback(SparkleMaterial, TEXT("RunningLight"), false))
 	{
 		MID = UMaterialInstanceDynamic::Create(Mat, this);
@@ -188,6 +254,7 @@ void ATransporterEffect::BeginPlay()
 float ATransporterEffect::Envelope() const
 {
 	const float T = FMath::Clamp(Age / Duration, 0.f, 1.f);
+	if (FieldMID) { return FMath::SmoothStep(0.16f, 0.51f, bMaterialise ? 1.f - T : T); }
 	// Dematerialising: the shimmer gathers quickly and holds until the cut. Materialising: it stands bright for a
 	// moment, then thins as the body takes over.
 	return bMaterialise ? 1.f - FMath::SmoothStep(0.3f, 1.f, T) : FMath::SmoothStep(0.f, 0.35f, T);
@@ -196,6 +263,8 @@ float ATransporterEffect::Envelope() const
 float ATransporterEffect::Dissolve() const
 {
 	const float T = FMath::Clamp(Age / Duration, 0.f, 1.f);
+	// Keep the mesh wipe timed to the strongest band and sparkle activity.
+	if (FieldMID) { return FMath::Clamp(((bMaterialise ? 1.f - T : T) - 0.26f) / 0.66f, 0.f, 1.f); }
 	// The figure goes part by part once the shimmer has it, and comes back the same way at the far end.
 	return bMaterialise ? 1.f - FMath::SmoothStep(0.1f, 0.75f, T) : FMath::SmoothStep(0.3f, 0.95f, T);
 }
@@ -213,6 +282,33 @@ void ATransporterEffect::Layout()
 	const APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
 	const FVector Eye = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector(1.0e9);
 	const FVector Up = Base.GetRotation().GetUpVector();
+	if (FieldMID)
+	{
+		// Fade the sheet away when the eye is inside the column, including helmet view.
+		const FVector LocalEye = Base.InverseTransformPosition(Eye);
+		const float Range = static_cast<float>(LocalEye.Size2D());
+		const double Angle = FMath::RadiansToDegrees(FMath::Atan2(LocalEye.Y, LocalEye.X));
+		// Pull the surface in front of the hands along the camera rays.
+		// Scale about the eye to preserve its projected size and pad alignment.
+		const double Pull = PC && PC->PlayerCameraManager
+			? FMath::Min(0.20, 0.35 * RadiusCm / FMath::Max(1.0, double(Range))) : 0.0;
+		const FVector FieldScale(RadiusCm / 40.f, RadiusCm / 40.f, HeightCm / 200.f);
+		Field->SetRelativeTransform(FTransform(FRotator(0.0, Angle, 0.0), LocalEye * Pull, FieldScale * (1.0 - Pull)));
+		const float NormalizedAge = FMath::Clamp(Age / Duration, 0.f, 1.f);
+		const float Charge = bMaterialise ? 1.f - NormalizedAge : NormalizedAge;
+		const float ViewFade = FMath::SmoothStep(RadiusCm, FMath::Max(RadiusCm + 1.f, EyeClearanceCm), Range);
+		// Keep the drift moving forward through the transfer. Only the charge reverses.
+		if (Niagara)
+		{
+			// Peak emission during the granular wipe. Allow time for the last sprites to decay.
+			const float Burst = FMath::SmoothStep(.02f,.37f,D) * (1.f-FMath::SmoothStep(.62f,.96f,D));
+			Niagara->SetVariableFloat(TEXT("User.Envelope"), Burst * ViewFade);
+		}
+		FieldMID->SetScalarParameterValue(TEXT("PhaseSeconds"), (bMaterialise ? Duration : 0.f) + Age);
+		FieldMID->SetScalarParameterValue(TEXT("Charge"), Charge);
+		// The light and pad can turn off before the final sparks.
+		FieldMID->SetScalarParameterValue(TEXT("Envelope"), FMath::SmoothStep(0.f, 0.06f, Charge) * ViewFade);
+	}
 	for (const FSparkle& S : Seeds)
 	{
 		FVector Pos;
@@ -244,10 +340,10 @@ void ATransporterEffect::Layout()
 		Transforms.Add(FTransform(Base.GetRotation(), Pos, FVector(FMath::Max(Across * K, 0.0005f), FMath::Max(Across * K, 0.0005f), FMath::Max(Along * K, 0.0005f))));
 	}
 	if (Seeds.Num() > 0) { Sparkles->BatchUpdateInstancesTransforms(0, Transforms, true, true, true); }
-	if (Niagara) { Niagara->SetVariableFloat(TEXT("Envelope"), E); }
+	if (Niagara && !FieldMID) { Niagara->SetVariableFloat(TEXT("Envelope"), E); }
 	if (MID) { MID->SetScalarParameterValue(TEXT("Intensity"), Emissive * E); }
 	Light->SetIntensity(LightCandela * E);
-	if (APersonPawn* P = Body.Get()) { P->SetTransportState(E, D); }
+	if (APersonPawn* P = Body.Get()) { P->SetTransportState(FieldMID ? 0.f : E, D); }
 	if (OnEnvelope) { OnEnvelope(E); }
 }
 
