@@ -182,7 +182,7 @@ private:
 	float ScanTimer = 0.f;
 	/** The star's system that is watched, up to when by the ship's calendar, and how long till there is anything to say again;
 	 *  and the storms on their way that have been told of, by the world and when they get there. */
-	TWeakObjectPtr<AStarSystem> Watched;
+	TWeakObjectPtr<AStarSystem> Watched, SaidOf;
 	double WatchedToS = 0.0;
 	float StarSaidFor = 0.f;
 	TArray<TPair<FString, double>> StarSaid;
