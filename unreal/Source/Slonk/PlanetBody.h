@@ -12,6 +12,7 @@
 #include "WorldGenome.h"
 #include "FaunaProfile.h"
 #include "FloraProfile.h"
+#include "LandLiquids.h"
 #include "Landmarks.h"
 #include "PlanetWeather.h"
 #include "Aurora.h"
@@ -23,6 +24,8 @@ class UPlanetFaunaComponent;
 class UPlanetPrecipComponent;
 class UPlanetFogComponent;
 class UPlanetLightningComponent;
+class UPlanetPlumesComponent;
+class UPlanetSpringsComponent;
 namespace SlonkPrecip { struct FSkyOver; }
 namespace SlonkFog { struct FDeckAir; }
 
@@ -132,6 +135,8 @@ struct FPlanetStyle
 	// Clouds
 	/** 0..1 lineae on an icy moon: long double-ridged cracks in the ice, stained brown (Europa). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Surface", meta = (ClampMin = "0", ClampMax = "1")) float Lineae = 0.f;
+	/** 0..1 plumes on an icy moon: jets of vapour and ice out of four great cracks about a pole (IcePlumes.h; Enceladus). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Surface", meta = (ClampMin = "0", ClampMax = "1")) float Plumes = 0.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Clouds") bool bClouds = true;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Clouds", meta = (ClampMin = "0", ClampMax = "1")) float CloudCoverage = 0.45f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Clouds") float CloudScale = 4.f;
@@ -283,6 +288,14 @@ public:
 	/** Lightning close by in a storm over the camera (LightningComponent.h): made with the terrain. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UPlanetLightningComponent> Lightning;
+
+	/** The hot springs about the camera (SpringsComponent.h): made with the terrain. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UPlanetSpringsComponent> Springs;
+
+	/** An icy moon's plumes (PlumesComponent.h): made with its look, on a moon that has any. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UPlanetPlumesComponent> Plumes;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> Atmosphere;
@@ -560,6 +573,9 @@ public:
 	/** How much grows on the ground, 0..1 (TerrainScatter.h): grass, bushes and forest on an Earth-like or ocean
 	 *  world, a little scrub on a desert, nothing on the dead ones. */
 	float GroundLife() const;
+	/** The radiance of a cloud in full sun here, as the scene's light has it: what glows by itself is measured against (the auroras, the
+	 *  plumes, the steam by night). */
+	float GetSunlitRadiance() const { return AuroraSunlit; }
 	/** The same for a world of a kind, with air or without: nothing grows without it. */
 	static float GroundLifeOf(EPlanetArchetype Kind, bool bAtmosphere);
 	/** The night-side lights set from outside (a colony founded, a world struck): the style is kept from here on. A
@@ -613,6 +629,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Planet")
 	double GetRadiusCm() const;
+	/** Its scattering air as the engine's atmosphere draws it, km: the Rayleigh scale height and the layer's depth (the
+	 *  style's, or for a planet placed by hand from the depth of its far glow, which is much thicker). */
+	void GetScatteringAirKm(float& OutScaleKm, float& OutDepthKm) const;
 
 	/** Mean density by archetype, g/cc (1.3 for a gas giant, 5.5 for a rocky world). */
 	UFUNCTION(BlueprintPure, Category = "Planet")
@@ -645,6 +664,8 @@ public:
 
 	/** The height field parameters this planet's terrain is built from. */
 	FPlanetTerrainParams MakeTerrainParams() const;
+	/** What its lakes and rivers carry (LandLiquids.h), or null where that is not worked out (far off, or no water on it). */
+	const TSharedPtr<const FLandLiquids, ESPMode::ThreadSafe>& GetLiquids() const { return Liquids; }
 	/** How far out a world is solid whatever ground is drawn on it (CollisionSphere), cm. */
 	static double SolidRadiusCm(const FPlanetTerrainParams& P);
 	/** The same of a world of a kind in no level, for the checks: its look rolled for a place so many times ten thousand kilometres
@@ -1208,6 +1229,16 @@ private:
 	void DropLandModel();
 	/** Reads a world's worn land from the disk where it is kept, if the player is near (before its first chunks). */
 	void ReadLandFromDisk();
+	/** What its lakes and rivers carry (LandLiquids.h), and so their colours: worked out on a pool thread for the land model it has, and
+	 *  drawn by the ground's material from a texture of it. LiquidsOf: the model and the look they were asked for. */
+	TSharedPtr<const FLandLiquids, ESPMode::ThreadSafe> Liquids;
+	TFuture<TSharedPtr<const FLandLiquids, ESPMode::ThreadSafe>> LiquidsFuture;
+	TSharedPtr<FWeatherImage, ESPMode::ThreadSafe> LiquidsImage;
+	TWeakPtr<const FLandModel, ESPMode::ThreadSafe> LiquidsOf;
+	FLiquidWorld LiquidsFor;
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> LiquidsMap;
+	/** Has them worked out for the land model as it is, takes them up when they are done, and lets them go with it. */
+	void UpdateLiquids();
 	/** The spin its look rolled (ResolveStyleFromArchetype), which its field is worked out from whatever the spin is now. */
 	float RolledSpinDegPerSec = 0.f;
 	bool bSpinRolled = false;
@@ -1219,6 +1250,10 @@ private:
 	/** The ovals' shell drawn or hidden, and its material set for this moment: where the ovals lie and how bright, the
 	 *  substorm, the folds' phases, the poles and the sun. */
 	void UpdateAurora(float DeltaTime);
+	/** The land's own seed (FPlanetTerrainParams::Seed) from where the world was made. */
+	static FVector FieldSeedAt(const FVector& SeedLocationCm);
+	/** An icy moon's plumes, each frame it is about (PlumesComponent.h): made the first time. */
+	void UpdatePlumes();
 
 	int32 SettleTicks = 3;
 	float MeshUnitRadius = 50.f;

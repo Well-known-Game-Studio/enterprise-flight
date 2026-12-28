@@ -303,6 +303,13 @@ bool UStarshipWeaponsComponent::FireTorpedo()
 	return true;
 }
 
+/** How far off a target is from its surface: what is as large as a small world is never near by its middle. */
+static double SurfaceDistance(const AActor& A, double ToCentre)
+{
+	const ASpaceTarget* T = Cast<ASpaceTarget>(&A);
+	return T ? FMath::Max(ToCentre - T->Radius, 0.0) : ToCentre;
+}
+
 void UStarshipWeaponsComponent::CycleTarget()
 {
 	AActor* Owner = GetOwner();
@@ -325,14 +332,14 @@ void UStarshipWeaponsComponent::CycleTarget()
 			continue;
 		}
 		const FVector To = A->GetActorLocation() - ShipLoc;
-		const double Dist = To.Size();
-		if (Dist > TargetScanRange || Dist <= 0.0)
+		const double Dist = To.Size(), Near = SurfaceDistance(*A, Dist);
+		if (Near > TargetScanRange || Dist <= 0.0)
 		{
 			continue;
 		}
 		// Prefer things in front, then close.
 		const double Cos = FVector::DotProduct(To / Dist, Forward);
-		const double Score = (1.0 - Cos) * 1.0e6 + Dist / TargetScanRange;
+		const double Score = (1.0 - Cos) * 1.0e6 + Near / TargetScanRange;
 		Candidates.Add({ A, Score });
 	}
 	if (Candidates.Num() == 0)
@@ -377,7 +384,7 @@ void UStarshipWeaponsComponent::LockNearest()
 		{
 			continue;
 		}
-		const double Dist = FVector::Dist(A->GetActorLocation(), ShipLoc);
+		const double Dist = SurfaceDistance(*A, FVector::Dist(A->GetActorLocation(), ShipLoc));
 		if (Dist < BestDist)
 		{
 			BestDist = Dist;

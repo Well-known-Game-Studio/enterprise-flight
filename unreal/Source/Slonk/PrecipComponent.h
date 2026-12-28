@@ -31,8 +31,8 @@ public:
 	void UpdateView(const APlayerController* PC, const FVector& ViewLocationWorld);
 	/** Nothing more drawn (the world no longer looked at from close by): what is out falls on and fades. */
 	void Suspend();
-	/** The terrain's material was made anew (UPlanetTerrainComponent::Configure): give it the ground's wetness, the sky
-	 *  its puddles mirror and the rain on its water again. */
+	/** The terrain's material was made anew (UPlanetTerrainComponent::Configure): give it the ground's wetness and
+	 *  the rain on its water again. */
 	void TerrainRemade();
 
 	/** What falls over the camera, as last read, and the sky it was read from. */
@@ -89,7 +89,6 @@ private:
 	float GiantInner = 0.f;
 	bool bGiantZone = false;
 	float WetShown = -1.f;
-	float WetSkyShown = -1.f;
 	/** The rain reaching the ground that the terrain was last given for its rings (mm an hour; -1: give it again). */
 	float RainShown = -1.f;
 };

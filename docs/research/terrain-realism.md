@@ -249,6 +249,91 @@ A moon with air had an Earth's land in brown, with no sea and no weather of its 
 
 `Slonk.Terrain.Titan` holds where its seas, lakes, sand and rain lie, how far apart and how high its dunes are, that no step stands in them, and how steep its hills are. `ship spawnplanet moon 2575 hazy` makes one, and `ship terrain goto dune` finds its dunes.
 
+## What the water carries (stage 9, 2026-12-26)
+
+Every lake and river on a world was one colour. Each now has the colour of what is in it, and that comes from the land above it.
+
+![six lakes on one Earth, before and now](../media/water_colours_before_after.jpg)
+
+**How it works** (`LandLiquids.h`)
+- **The rain picks things up.** Mud off steep bare ground and soft rock; rock flour from under ice that lies on rock; the brown of peat off wet, flat, wooded land; lime off limestone; sulphur and iron off hot ground.
+- **It runs down the land model's own rivers.** Where two meet they mix, by how much water each brings.
+- **Lakes change it.** Mud settles out. Rock flour, which sinks a few metres a year, mostly stays. The sun slowly bleaches the peat. A lake with no way out keeps its salt.
+- **The colour is worked out** from what the water scatters and what it takes, about the world's own water colour. So the same rules serve methane, ammonia and acid.
+- **How clear it is** comes with it. A lake's bed shows through clear shallows, and the sea off a river's mouth is stained as far as the river is great.
+
+| On an Earth of 12,300 lakes | How many |
+|---|---|
+| Clear | 8,020 |
+| Green with algae | 1,030 |
+| Deep, blue and pure | 990 |
+| Milky with rock flour | 870 |
+| Dark with peat | 420 |
+| Over lime | 400 |
+| Sulphur or iron | 390 |
+| Brine, 16 of them pink | 100 |
+| Muddy | 40 |
+
+With nothing alive on the same land there is no peat, no algae and nothing pink, and the rivers run brown, as nothing holds the soil. A Titan's lakes are nearly all black.
+
+**What it costs.** 0.2 to 0.7 s a world, once, off the game thread; 8 ms on it to make the texture; 24 MB on the card and as much beside it. Flights run as they did: the mean frame is within 2% in every phase of the benchmark.
+
+**What went wrong on the way**
+- **Hardly any mud.** The first rivers were all green. Mud colours water at far smaller amounts than was allowed for.
+- **Pink seas.** On a dry world whole inland seas were pink. Only some of the strongest and shallowest lakes are now.
+- **Every river stained the sea.** A small river coloured the whole 10 km cell it ran into. It takes only its own share now.
+- **A stain that stopped short of the beach.** The cells along the coast count as land, and had none of it.
+- **Found by the review:** rivers in the field's own canyons, which the land model does not hold, would have been drawn as dry sand; rain on a lake counted as if it had run through peat, which browned the big lakes; and a Titan's methane dissolved salt.
+- **One of those fixes brought a fault of its own.** A lake near the sea's level was told from the sea by adding its depth to its bed's height, both read between the mesh's points. From high up those points lie far apart, and by the reckoning a strip of sea under a high coast would have counted as a lake. Then each point in a lake was marked, in the channel that says how sheltered a shore is, and blended with that, the mark came in so slowly that a low lake would have kept a ring of sea just inside its shore. (No lake's bed lies under the sea's level in the land model; drawn from far off, with 20 km and more between the points, the beds of some thirty by the coast do, on one Earth of 12,000 lakes.) Now the sea's points are marked instead, in a place of their own: still water with none of them about it is a lake's.
+- **A faint line on the land about lakes and along the coasts,** a pixel wide, and there before this. The water's edge was drawn over half a pixel either side of the shore, and the outer half came up again one triangle inland, on low ground the most. The edge is softened inside the water now. That was half of it: a pixel only partly water was also drawn as partly the sea's, with its sand and surf, so every lake had a pale rim and small rivers from the air were pale all over. A lake's or a river's water is its own now, however little of the pixel it fills, and a river keeps its own right down to the sea. (Where its bed lay under the sea's level, for tens of km on low land, it had been turquoise and white with surf.) Up a wide estuary it turns to the sea's as it grows salt, so there is no line across the mouth. But that false surf was also what showed small rivers from orbit: water as dark as the ground does not. A river narrower than a pixel or two now has the dry sand of its bars in with its water, and shows as a faint tan line.
+- **Lakes that lost their water.** Where a lake is under a metre deep between two deeper parts, its shallows were taken for a river: the water ran out of the lake and back into it, and what went that way went no further. With the same rain on every cell, an Earth lost 2% of its water so and a dry world a quarter, and that one's lakes further down came out too clear. A lake's shallows are its own now, and no water is lost on any world looked at.
+- **A step in the sea's stain at the cube's edges.** Each face of the map was read alone, so a river that comes out by an edge would have stained the sea up to a straight line. Each face now has a row of its neighbours' water about it.
+
+`Slonk.Land.Liquids` holds that rock flour is only found below ice, that a lake is one colour and a river keeps its colour where nothing joins it, that the sea is stained only off a river's mouth and by no lake beside it, that all the water is handed on, to the sea or a lake with no way out, that a Titan has no brine, that the mesh marks the sea's water and never a lake's, and that the map is read as it is laid out and runs on over the cube's edges. (It reads it by a copy of the material's code, and fails if that code changes and the copy doesn't.) `Lab.Liquids` draws whole worlds of it in seconds, to `Saved/LandLab/liquids`. In the game, `ship terrain goto lake:pink 14000 across lit` goes to the nearest lake of a kind (a word of what the scanner calls it), and `meeting` to where two unlike rivers join. `slonk.Land.Liquids 0` has them all alike, as before.
+
+**Not done.** Within one lake the colour is the same all over, so a muddy river does not show where it runs into a clear one. Lakes do not freeze, but on a world that keeps one side to its sun.
+
+## Hot springs, geysers and ice plumes (stage 10, 2026-12-27)
+
+**Where the springs are** (`HotGround.h`). On worlds where it rains water over rock, in the fields of hot ground the lakes already took their sulphur from: about 8% of the land. Springs lie there in basins from a few hundred metres to over a kilometre across, one every 5 to 10 km, each about the lowest dry, level ground of nine places tried near its site, with no river or lake within it. A basin has some dozens of vents. Where the ground is wet and low they are mostly clear pools, with geysers among them; where it is dry or high only the steam gets up, and there are steam vents, mud pots and ground bleached and yellowed by acid. All of it follows from the world and the place, and so does when each geyser plays: small ones every few minutes, the highest (some 50 m) about once an hour.
+
+![A basin in the forest, a geyser playing, a hot pool, and steam vents on a desert world](../media/hot_springs.jpg)
+
+**How they are drawn** (`UPlanetSpringsComponent`). Each pool, pot and vent is a decal on the ground, water and mud lying level (`M_HotSpring`), stained ground as the land lies (`M_HotGround`): a pool is clear and blue where it is hottest, and where something lives it turns green, yellow, orange and rust as it cools toward its rim. The steam, and a geyser's water, are walked through in a box over each vent (`M_Steam`, from `Shaders/Plume.ush`), forty at the most. No tree or rock stands on them, and there are none where a people have built.
+
+**The plumes** (`IcePlumes.h`, `UPlanetPlumesComponent`). Two in five icy moons without air, and the icy moon that every ringed giant has, have a sea that comes up through the ice, as Enceladus has: four great cracks side by side about one pole, cut into young ground with no craters, and some forty jets along them. How high they go follows from the moon's pull, up to eight tenths of its radius. They are lit by the sun, brightest looking toward it, and dark where the moon's shadow falls on them.
+
+![Jets from the ground, from 60 km up, along the cracks, and from orbit](../media/ice_plumes.jpg)
+
+**What it costs.** On the card, in a frame of 4 to 7 ms: 1.0 ms with steam filling the view, 0.3 ms beside a geyser, 0.6 ms at the foot of a jet and 2.0 ms with all of a moon's jets in view from 60 km.
+
+**What went wrong on the way**
+- **A line across a pool.** The noise was hashed in fractions, and the graphics card rounds them differently for the cells either side of a corner: now and then one side had 0 and the other 1. It is hashed in whole numbers now.
+- **Brown tornadoes.** The first steam was thin, smooth and lit by a clear sky under a cloudy one. And a geyser's water did not show at all: the steps through the box were wider than the jet. Steam and water are each walked close about their own column now.
+- **A spring in a city.** Basins knew nothing of who lived there.
+- **A seam down a geyser.** Water and steam were each walked through alone, and whichever stood nearer was laid over the other: seen across the wind, that turned over along a straight line down the column. The water is now laid in the steam at its own depth.
+- **Steam cut off overhead.** Close by, a ray that passed the narrow foot of a column stopped before its wide top. The ray is now walked through the whole of the widening cone.
+- **Sparks in the jets.** Looking up or down along a jet, nearly every sample fell by its vent, and a few pixels each frame were ten times too bright. Samples are now shared between the ray's nearest place to the jet and the jet's whole length.
+
+**Not done.** Animals and people walk over the pools as if they were ground. Nothing falls as snow about the plumes, and they are not seen through a wormhole's mouth. An icy world with air, or a Titan, has no geysers of its own liquid.
+
+`Slonk.Vents` holds which worlds have springs and plumes, that the same basins are found whichever place asks, that none has a river or a lake under what is drawn of it, that no vent lies in another or on a slope, that a geyser rests longer than it plays, that the cracks are cut where the jets stand, and that a moon without plumes is as it was. `Lab.Hot` draws maps of the springs to `Saved/LandLab/hot`. In the game, `ship terrain goto geyser` (or `spring`, `steam`, `mud`, `plume`) goes to one, `ship terrain watch geyser 45` puts a camera on the ground 45 m from it, and `slonk.Springs.Play 1` has every geyser play at once.
+
+## Beaches, and what puddles mirror (2026-12-27)
+
+Two odd things in the pictures turned out to be four faults.
+
+- **A saw along every beach.** Each point of the mesh by the sea carries how deep the water is there, or how high the ground stands over it, and the edge is drawn where that passes nothing. It was taken as a metre at the least, so on a gentle beach, whose points stand a few centimetres up or down, the edge ran half way between every two of them. It is taken to a tenth of a millimetre now.
+- **A cliff under the sea along most coasts.** The wear of the land was laid on the sea's bed all at once at the shore: where a low coast's cells are worn down by tens or hundreds of metres, the bed lay that deep a step from the beach. There were no shallows to see the sand through, and no surf. Now the bed leaves the shore as the land came to it, and is never more than three times as deep as it would be unworn.
+- **Plankton in boxes.** The blooms were noise on a square lattice some 400 m apart, and looked it. The lattice is bent now, and with the surf back the glow runs along the beach.
+- **Blue puddles under a white sky.** Puddles mirrored a clear sky, dimmed by how much of the sun the clouds let through, so under a bright white sky they were blue. They mirror the sky as it stands now, clouds and all.
+
+![A coast from the air, plankton at night, and puddles under a white sky, before and now](../media/beaches_before_after.jpg)
+
+**What else it moves.** Every world's saved land is made again once, as the sea's bed has changed. A river builds a delta more readily into a shallow sea, so the tests' Earth has more deltas than it had (2,580 for 2,439) and fewer estuaries (617 for 671), each about as large as before; on a grid a quarter as fine, which only tests use, the estuaries fall further (302 for 424). From 25 km up the strip of sand is a pixel or two wide, and still a little uneven from one of the mesh's cells to the next.
+
+`Slonk.Terrain.WaterEdge` holds that the edge is drawn where the ground goes under, on gentle beaches along 24 coasts. With the metre back, it is half way between the points at every one of 894 places. And that the bed falls away from the shore: with the wear laid on all at once again, it lies too deep at 114 of 144 places off those coasts.
+
 ## Proposed stages
 
 1. **Main valleys everywhere** (built). The model lays a valley through every one of its cells (some 10 km), so all tiles share them.
@@ -259,6 +344,8 @@ A moon with air had an Earth's land in brown, with no sea and no weather of its 
 6. **Rock up close** (built, but for fans of scree: see above): cliffs and ledges on steep ground.
 7. **Each world worn by what it has** (built: see above): craters and lava, and no water's shapes, where no rain falls.
 8. **A Titan** (built: see above): methane for water, seas and lakes at the poles, dunes about the equator.
+9. **What the water carries** (built: see above): each lake and river its own colour, from the land above it.
+10. **Hot springs, geysers and ice plumes** (built: see above).
 
 Each stage is its own pull request, judged by the hollows measure, by pictures, and by the existing river tests.
 

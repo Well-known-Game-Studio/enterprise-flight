@@ -222,7 +222,145 @@ The scanner makes nothing of it: what is to be learned is on the board. When it 
 let go and the way it had on her taken off, the once (a leg that went to warp of itself, or carried on down into a
 world's air, would leave it astern with nobody having chosen to).
 
-## 8. Later
+## 8. A puzzle that answers in centuries: a world under glass
+
+The third puzzle (`EMissionKind::GlassWorld`, "A world under glass"; the rules are `SlonkGlass` and the body
+`AGlassWorld`, both in GlassWorld.h). It comes one event in sixteen (the sixteenth after the leviathan's, of the same
+separate draw), never within ten days of the last, and only with a live core and nothing else about: no world or
+station within thirty thousand kilometres, no star within ten of its radii and thirty thousand
+kilometres more, and no wormhole (`FMissionShipState::bDeepSpace`). Or
+`ship mission dev glassworld`.
+
+A shell of glass four hundred kilometres across stands off the bow, with a sea, weather and towns under it, and a
+people who have a name. A century goes by in there to the ship's hour. There is no sun under the glass, only a lamp
+that goes round, and it has eight hours left in it. When it goes out they go with it.
+
+**What is to be done** is on the board from the first line. The shell opens from inside: two wheels, one at each
+pole, turned in the same hour. For that they need flight and wireless, treaties that are kept, and nobody left who
+takes the ship for a sign or a god; and they have to be told of it. The board says at every hour how they stand on
+each of the three, and the captain compares.
+
+**What is to be found out** is what sort of people they are. The ship can put one thing into each century, and what
+they make of it is by their temper, one of four, which nothing on the board tells:
+
+| | Sums and metals | Other worlds' peace | What the ship is | Nothing |
+| --- | --- | --- | --- | --- |
+| **Makers** | two steps of learning, one of peace lost | a step of peace | a step less wonder | a step of learning, one of peace lost |
+| **Keepers** | one step | one step | one step | no change at all; and the same thing twice running is taken for a copy |
+| **Rivals** | one step of learning, one of peace lost | nothing, until they are in armed camps; then two steps | one step | a step of peace lost |
+| **Waiters** | nothing while the ship is a sign, else one step; and a step more wonder | nothing while the ship is a sign, else one step | two steps | a step of learning lost while the ship is a sign |
+
+Rivals in armed camps learn a step a century from fear, but for the century they are sent the peace in. A sending whose
+check fails is a century with nothing in it. At war from pole to pole with engines they lose the engines and begin
+again from the mills; with more than engines they burn, and it is over.
+
+- **Watching is how it is learned.** Each century's account goes on the board in their own words and stays there (the
+  last four; the rest in the log), with how they stood after it. The accounts are told so that each belongs to one
+  people only, and none says the rule. Two or three centuries are enough to know them by, and they are not lost ones,
+  since the first sendings are wanted in any case.
+- **It can be done, and not by rote.** Every temper from every start can be brought to open the shell in four to seven
+  centuries. A captain who knows what they are and plays it as well as it can be played, with checks that carry nine
+  times in ten, sees it open about eight times in ten at the worst. No one order of eight sendings opens more than
+  ten of the sixteen worlds there can be, however lucky the checks.
+- **An officer can go and live there.** One is put down for a minute of the ship's: no hour of the lamp, and twenty
+  months of that officer's life. They come back that much older, with a mark in their file for good, and (if it went
+  well) with what those people are, in their own words, on the board. The board says who it would be. It is the one way
+  to be told, and somebody pays for it.
+- **The hours are spent by acts alone.** The clock is held at ×1 in range (`IsOffGlassWorld`) and takes nothing from the
+  lamp; out of range nothing can be done and nothing is lost by it, until she is a million kilometres off and has left
+  them (the helm says so as she goes out of hail). The core's output buys three hours, the once, for a core
+  twelve hours cold and a step more wonder.
+
+| Way of parting | Regard | What follows |
+| --- | --- | --- |
+| Opened from inside | 50 | Science 300, a friend on the record. Less 8 for each war on the way and 12 if the ship fired on the shell, never under 15. What is learned of the lamp gives the next world an hour more (`Glass.Opened`) |
+| Opened by one house over the rest (told, and still in armed camps) | 0 | They come out as a power, and no friend: a hard blow to the ship as they pass (`Glass.Armed`) |
+| Broken from outside, by the order or by her guns (900 points of damage) | 5, or −30 | With steam and iron and no worse than rivals to each other most of them live (5, neither friend nor enemy). With less nobody does (−30, failed). With engines, in armed camps, they come out shooting (as above). `Glass.Broken` in each case |
+| Those who would come taken off | 8 to 22 | One hour, and by what they take the ship for: 24 of them from a ship, 60, 400, 800 from a god. The rest stay with the lamp (`Glass.Few`) |
+| Left, by order, at warp, or a million kilometres off | 10, or 0 | 10 if nothing was sent: the directive kept. With something sent it counts as the captain's leaving. Either way Science watches it astern, and what they do alone is known when they do it: they may open it (30, a friend), come out armed, burn, or go dark |
+| Burned by themselves | −20 | Failed (`Glass.Burned`) |
+| The lamp out | −10 | Failed (`Glass.Dark`) |
+
+What the old road left counts here too: a ship that answered a lock (`Lock.Answered`) knows the marks on the wheels,
+and an officer can be put down with no check and no risk; one that broke a lock (`Lock.Broken`) finds the lamp an hour the shorter. The
+crew carry what they saw (`World.Opened`, `World.Broken`, `World.Lost`). Its people are on the record as met at the
+glass, and not at the star it stood near.
+
+**In space.** It is placed 640 km off the bow, or whichever way there is room for it, and kept there from the ship
+until she has come to rest, or gone to warp, or shown in half a minute that she will not stop (at impulse she would
+cross its whole width in a frame); the autopilot and any hold are let go and the throttle closed, the once. From then it stays where it is and she comes and goes. Its shader (`GlassWorld.ush`) draws
+the shell and the ground under it by ray: the snows come and go with a year of thirty-six seconds, the lamp's ring runs
+round between them, and what the ship has sent is seen on the ground. Fields and the towns' lights grow with what they
+learn, roads run between them under treaties, fires burn between armed camps, a war is a great many of them, and a ring
+of fires stands on the ground under the ship for as long as she is a sign to them. The light reddens as the lamp fails.
+Opened, the shell parts from the poles down and the day comes in; broken, it cracks first. The ship is slowed coming up
+to it as to any world, and stopped by it (at the edge of their air, once the shell is gone). The guns reach it from thirty kilometres off the shell, and the first shot is
+felt under it for a year. `slonk.Glass.Look`
+draws it in any state, for looking at.
+
+## 9. A puzzle that has happened already: one of our own boats
+
+The fourth puzzle (`EMissionKind::LostBoat`, "One of our own boats"; the rules are `SlonkBoat` and what is seen of it
+`ALostBoat`, both in LostBoat.h). It comes one event in sixteen (the sixteenth after the glass world's, of the same
+separate draw), never within ten days of the last, and on the leviathan's terms: open space, and a live core. Or `ship
+mission dev lostboat`; with `slonk.Boat.Hour` set (0 and up) it is always that hour, and the ways through it are put in
+the log.
+
+A boat comes in over the bow, burned black down one side. By the number on it, it is in the ship's own bay at that
+moment. There is one aboard it: an officer who is also on duty, and is twenty to thirty-five years the younger there.
+The ship was lost today, the old one says, and has the recorder of it.
+
+**What is to be done.** The place the boat came through goes where the ship goes, and in five hours of work it opens,
+for eleven minutes. The captain has five standing orders for it, each one way or the other, given and taken back for
+nothing at any time up to the last: she stands off or goes close in, the core is lit or out, the shields are up or
+down, her bow is to it or her stern, the old boat stays in the bay or is out with the old one in it. Thirty-two ways to
+meet it. Two of them bring her through, and the way she stands is not one.
+
+**What is to be found out** is what loses her. There are six to nine losses in the hour, and each is *two* orders
+together ("Minute 7, the core lit and her bow to it"); a way of meeting it is good if it has none of them. The recorder has a page
+for whatever orders she stands by, and stops at the first thing that takes her.
+
+- **Two ways of finding out, and neither is enough.** A page is sure, and gives one loss or none. But it is the old
+  one who reads it, and has lived one of them. Two more can be borne; and after the second there is no staying on this
+  ship. A question (the seam sounded, the old boat's drive taken down, the officer sat down with the old one) is a
+  check, and a hard one (85: a fresh crew carries it about nine times in ten, a worn one less), and finds two losses that
+  turn on one of the orders: where she stands, the core, the boat. It says when there are no more. The two orders nobody can ask about are found by the others and by reading.
+- **It can be worked out.** Every question takes orders away in pairs, and the board keeps every loss that is known and
+  says of the orders as they stand whether one of them is in it. A captain who asks the three, reads and asks again
+  comes through better than nine times in ten if every question is carried, and better than three in four with a crew
+  that carries three in four; by reading alone, about half the time; by a guess among the orders the first page is not against, one time in twelve. No one set of
+  orders is good for more than one hour in eight.
+- **The two ways through are not the same.** Three times in four one of them keeps the boat in the bay, and the other
+  does not. The rest of the orders have prices of their own, all on the board from the first line.
+- **The hours are spent by acts alone.** The clock is held at ×1 while it is off the bow (`IsHourComing`) and takes
+  nothing. When they are gone it is opening: nothing more can be looked into, orders can still be given, and it waits
+  for the captain's word.
+
+| Way of parting | Regard | What follows |
+| --- | --- | --- |
+| Through, the boat in the bay | 45 | Science 200. Nothing is left of the hour the old one came from, and the old one has nowhere to go back to: they ask for a berth, and are in the crew's book from then, the older by the years and the better at the work (`Boat.Whole`, `Boat.Elder`). Not if two pages were read |
+| Through, the boat away | 35 | Science 200. The boat goes back to where it came from with the old one in it, and the younger has it to do yet (`Boat.Circle`) |
+| Lost | −15 | Failed. The old one puts the boat into it ahead of her: a hard blow to the ship when the wave gets to her, and the last of the old one (`Boat.Lost`) |
+| Gone away from, by order, at warp, or down in a world's air | −10 | A buoy is left with the orders as they stand. A freighter is next on that line and cannot be turned: some hours later it meets it by those orders, and comes through (15) or does not (10 the less, and the crew carry it). The old one stays, on the same terms (`Boat.Left`) |
+
+What the orders cost, if she stands to it and come well or ill: close in, a quarter of the hull; the core out, twelve
+hours to relight. If she comes through by them: the shields down, somebody burned; the boat away, the old one. Her stern
+to it, nothing. A ship that goes away pays none of it.
+
+What the old road left counts here too: a ship that answered a lock (`Lock.Answered`) knows one thing more of the hour
+at sight, and so does one with somebody aboard who has met such an hour before (`Boat.Elder`, and
+only while the old one is of the ship's company); one that broke a lock
+(`Lock.Broken`) has an hour the less.
+
+**In space.** The seam stands forty kilometres off, twenty degrees off the bow, a scratch of light fourteen kilometres
+long that keeps its bearing in the world and its distance from the ship whatever she does, and is left where it is when
+she goes to warp, and taken away when it is a hundred thousand kilometres astern. Left by order at rest, it draws off. Ordered to lie bow or stern to it, the
+helm takes the way off her and brings her round then and there, unless the captain has the stick
+(`AStarshipPawn::ComeAbout`). Ordered close in she has it at thirteen; ordered out, the boat lies off her beam with its light going.
+At the hour the seam opens in a second and a half and a wave comes out of it that goes over the ship; the boat runs for
+it, if it is to go; and it shuts (`Seam.ush`).
+
+## 10. Later
 
 Options that need a real away party in the field (the shuttle down, people on foot: the crew figures and the
 interiors first), events between systems and at warp, missions that chain (a smuggler's manifest leads to a

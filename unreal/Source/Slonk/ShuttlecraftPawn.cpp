@@ -142,6 +142,7 @@ void AShuttlecraftPawn::BeginPlay()
 	BuildHull();
 	SetCameraMode(GetCameraMode());
 	MarkFarShadowCasters();   // the hull is built after the base marked its parts
+	SlonkMaterials::KeepDecalsOff(*this);
 }
 
 void AShuttlecraftPawn::BuildHull()

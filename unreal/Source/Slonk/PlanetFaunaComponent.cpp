@@ -965,6 +965,7 @@ UNiagaraComponent* UPlanetFaunaComponent::MakeDustComponent()
 	if (!DustSystem) { return nullptr; }
 	UNiagaraComponent* C = NewObject<UNiagaraComponent>(GetOwner() ? (UObject*)GetOwner() : (UObject*)this, NAME_None, RF_Transient);
 	C->SetAsset(DustSystem);
+	C->SetTranslucentSortPriority(3);   // (by how near it is, with the steam of the springs: UPlanetSpringsComponent)
 	C->SetAutoActivate(false);
 	C->SetAutoDestroy(false);
 	C->SetCastShadow(false);
@@ -1144,6 +1145,7 @@ UNiagaraComponent* UPlanetFaunaComponent::MakeSplashComponent()
 	if (!SplashSystem) { return nullptr; }
 	UNiagaraComponent* C = NewObject<UNiagaraComponent>(GetOwner() ? (UObject*)GetOwner() : (UObject*)this, NAME_None, RF_Transient);
 	C->SetAsset(SplashSystem);
+	C->SetTranslucentSortPriority(3);   // (as the dust's)
 	C->SetAutoActivate(false);
 	C->SetAutoDestroy(false);
 	C->SetCastShadow(false);

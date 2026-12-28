@@ -58,7 +58,13 @@ average; snow above the snowline for the latitude and none below it, and on high
 the treeline under it and stopping there. And the canyons: depth and width by the same root as the relief, cut
 that deep and as wide as they say rim to rim; the plateaus ending in cliffs with islands of the caprock before them;
 and badlands gullied metres deep below the scarps of a dry world, none without air.
-`Slonk.Cities.*` (Tests/SlonkCitiesTests.cpp) covers the peoples and their settlements: who lives on each kind of world
+`Slonk.Vents.*` (Tests/SlonkVentTests.cpp) covers what comes up out of the ground: which worlds have hot springs, the same
+basins found whichever place asks, none with a river or a lake under its stain or with hardly a spring in it, no vent in
+another, in water or on a slope, a geyser resting longer than it plays; and
+which moons have plumes, their cracks cut where the jets stand, and a moon without them as it was.
+`Slonk.Cities.*` (Tests/SlonkCitiesTests.cpp) covers the peoples and their settlements: where the settlements' weights
+come from (the nearest point wherever its cell lies, the terrain material weighing every city and town that matters as
+the builders do, no light or weight ending in a line, as much forest cleared from far off as near by); who lives on each kind of world
 (a lit Earth-like world an electric people, a dark one a people before electricity half the time, two deserts in
 five, mostly cliff dwellers, the dead worlds nobody; only the modern and later grow their buildings, and no grid
 under a grown or an early people's towns, an early people's ground lit only dimly by their fires; the colonists
@@ -201,6 +207,42 @@ shallows (a floating rock as far over the field's ground as its stand says, its 
 chunks twenty kilometres across as on the nearest, and none on a world without them; nothing
 else the scatter places standing in one's foot; and the nearest found first, the same every time.
 
+`Slonk.Missions.Glass*` cover a world under glass. `GlassRules` takes the centuries' rules by themselves: the fewest
+centuries in which each temper can be brought to open the shell from each start, against what a model written apart from
+the code gave; how often a captain who knows the temper and plays it as well as can be sees it opened, with checks that
+carry nine times in ten (0.79 at the worst); that the best one order of eight sendings opens ten of the sixteen
+worlds and no more; wars, burnings, the opening by one house, a copy sent twice; and that every account belongs to one
+people only. `GlassWorld`: active with its eight hours, all stop the once; the clock takes nothing from the lamp, with
+the ship by it for thirty hours or out of hail for twenty; an act takes an hour and a century, carried or not; what each way out costs on the board before any is taken;
+nothing on the board or in the choices different between the four tempers; not to be abandoned from the list; what
+earlier missions left. `GlassWays`: every way of parting with its regard, its record and what is remembered, what is
+known afterwards of a world that was left, the guns' first shot and last, the lamp fed and the cold core, how many come
+away by what they take the ship for, and the officer's twenty months. `GlassRoll`: a hundred and fifty days lived twice,
+hour by hour: near a world none comes; with nothing about, the events before the first are the events there are without
+it in the same code, and they keep ten days apart. Not covered by a test, and seen in the game instead: its body and its
+shader, the all stop, the guns on it, and what the panel and the HUD say; nor what wants the body: being left by
+distance, a drive engaged within its reach, its wall to the helm and the autopilot, which way it faces, the one word
+that the ship is out of hail, and what is said of a world left behind when the ship has stayed by it; nor the clock
+going back, the rate of the roll, the save, or the scanner's refusal. That the events with no such world about are the
+events there were before it is read from the code: its draw is its own.
+
+`Slonk.Missions.Boat*` and `LostBoat` cover one of the ship's own boats come back. `BoatRules` takes two thousand hours by
+themselves: two ways of thirty-two through each, never the way she stands; six losses to nine; the boat to be kept in
+three of four; no one set of orders good for more than one in eight; how often a captain comes through who asks and
+reads, who only reads, and who guesses among what is not known to lose her; what a question finds; and that every loss there can be has words of its own.
+`LostBoat`: active with its five hours, the autopilot off the once; whose boat it is; the page that was lived on the board
+and none of the losses nobody has found; what each way out costs before any is taken; orders given and taken back with no
+hour gone and no line in the log; a page refused for orders known to lose her, read for others, and no more than two; the
+questions carried and not; the hours spent, and orders still to be given. `BoatWays`: every way of parting with its
+regard and what is remembered, the old one in the crew's book or not, the core out when it was ordered out (lost or not),
+the freighter astern by the orders she was left, the officer whose boat it is killed or ashore while it waits, and what earlier
+missions left, with the old one of the last hour aboard and gone. `BoatRoll`: a hundred and fifty days lived twice, in
+open space and out of it. Not covered by a test, and seen in the game instead: the seam, the wave and the boat, the blow
+when it comes, the hull scorched, the one who is burned, the ship brought round bow or stern to it, and what the panel and the HUD
+say (`slonk.Boat.Hour` picks the hour and puts the ways through it in the log). Covered by neither: the stick touched
+while she comes about, a game
+saved and loaded in the middle of it, the ship's clock put back, the officer transferred away, and a party named by hand.
+
 Writing one: make an `FSystems` (a roster seed gives the same people every time), drive the subsystems through
 their public API, assert with `TestEqual`/`TestTrue`. For anything that depends on the world (targets picked from
 star systems, hulls spawned, the nearby list), feed the subsystem a hand-made `FMissionShipState` through
@@ -287,7 +329,8 @@ flakes held, the camera's speed). `ship weather goto rain|snow|storm [m up] [hea
 land where the most of that kind falls on the day side, under the clouds' base. A thunderstorm's downpour (48,000
 drops) cost 0.4 ms of the GPU at 1600x900 and a snowfall (32,000 flakes) 0.34 ms, each at the same place on and off
 twice (`perf begin`/`perf end`). Under rain the ground about the camera is wetted and dries after it (the terrain
-material's Wetness: darker and glossier within some 15 km, puddled on the flat within some 2 km); `slonk.Weather.WetForce`
+material's Wetness: darker and glossier within some 15 km, puddled on the flat within some 2 km, its puddles mirroring the sky as it stands,
+clouds and all, from the sky light's capture); `slonk.Weather.WetForce`
 (-1: as the rain has it) takes it as that wet (0 dry to 1 soaked) for comparing.
 
 **Fog.** What hangs in the air about the camera (M_PP_Fog, a post-process over the scene built by
@@ -653,6 +696,38 @@ flash close by seen from under or in the deck is as bright as anywhere), so its 
 then, not some thirty bright discs at once. The shell's storms fade with the hand-over by the world's own full opacity
 (a deck's 1, an Earth's 0.85). Check: `spawnplanet venus 6052 day 48`, `zoom 4`, `jump 2.6 30 dusk`,
 `clock 1200`: no holes, no line on the disc, and at most a flash or two on the night side.
+
+**The view from space.** The ship's star dome is opaque and stands behind everything, and the engine draws its atmosphere
+only on empty sky, so the dome draws the air itself over its stars (M_Stars: flagged as the sky, with the atmosphere's
+view luminance in what it gives out; `tools/ship_materials/stars_material.py`). Without that a world has no rim of air
+from orbit, by day or round its night side: it had none from the rebuilding of the stars' material, which kept the flag
+and lost the luminance, until that was put into the script. (The sky light's capture sees the dome too, so where the dome
+shows, at dusk, by night and high up, it has the air's light in it again.) Test: `Slonk.Sky.StarDome`.
+The engine has one atmosphere: it is the world's whose air looks the deepest from the camera
+(`ASlonkGameMode::AirWidth`), out to 40 of its radii, or as far as its air looks half a pixel deep (an Earth's does to
+some 40, a hazy moon's to hundreds); a plain shell stands for the others'. To 14 radii only, an Earth's rim went out at
+once on the way off, a pixel of it; and by the distance in radii a giant's hazy moon lost its to the giant some 6 to 9 of
+its own radii off, twenty pixels of it. The other side of it: straight in from the moon, a giant has its own only from
+some 2 to 4 of its radii off, so its shell's glow is about as thin as its air's rim (the style's `Falloff`), not 40 pixels
+wide. The log says whose the atmosphere is ("Sky atmosphere:"). (0.12 ms of GPU at 14 radii, against the shell.) Test:
+`Slonk.Sky.WhoseAir`.
+Each cloud hides what is under it as far as it is thick (`CloudCover.ush`'s `SlonkCloudHides`): by how far its field
+stands over the edge of cloud, from some 0.2 of it through a sheet's thin edge and 0.35 through a heap's to all of it
+deep in a mass (a mass's inside is some 0.55, its streaks a spread of some 0.25 about that), more on a slant, and a deck
+world's deck whole. It had been one flat white wherever there was cloud. (A deck world's thunderheads stay in its deck,
+their lightning with them: their towers stood out of a Venus's smooth tops as speckled patches.) The shell draws it at
+any distance; the clouds in depth take their columns' optical depth from it as the camera rises from 20 km to 200, so it
+agrees with the shell where that takes over and nothing changes from in the air or under them. The cover itself, what
+falls from it and the shade it gives the ground's life are as they were; the shadows it casts on the ground lighten with
+it as the camera climbs, so a cloud one sees through has no black shadow under it. The storms' towers are not thinned,
+nor the flashes' glow. Test: `Slonk.Clouds.Cover.Hides` (the CPU's twins of the thinning, and the shaders' text for the
+same); `weather column` gives the thinning and what a whole column hides over the middle of the maps. (With
+`slonk.Clouds.Cover 0`, the shell's cover from before, the shell is drawn whole as it was, the clouds in depth thinned;
+with `slonk.Clouds.DeckLayers 0` a deck world's are thinned as any other's.)
+The renderer draws the clouds in depth at a part of the picture's resolution, and its own way of bringing them up to it
+(`r.VolumetricRenderTarget.UpsamplingMode` 4) leaves them out round anything near the camera once they are some 1500 km
+off: a blocky rim of bare sea about the ship. From 600 km up (to under 500 on the way down) the game uses its smooth way,
+3 (`ASlonkGameMode::ApplyCloudUpsampling`), unless it was set by hand.
 
 **A deck's face.** A deck world's deck shows a face from orbit (`DeckFace.ush`'s `SlonkDeckFace`, shared by the shell
 and the clouds in depth, near the deck's top; its CPU twin `SlonkWeather::DeckFaceAt`, its parameters

@@ -287,6 +287,8 @@ private:
 	void TickMissions(float DeltaTime, const TArray<FString>& Nearby, bool bAlongside, const FString& StationName, float RealDeltaTime);
 	float NearbyTimer = 0.f;
 	TArray<FString> NearbyNames;
+	/** Nothing with a name for thirty thousand kilometres about (looked up with the names). */
+	bool bDeepSpace = false;
 	FString AlongsideNoted;
 	TArray<FString> HeldLines;
 	float HeldLineCooldown = 0.f;

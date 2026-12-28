@@ -202,6 +202,7 @@ void APersonPawn::BeginPlay()
 	}
 	if (CameraArm) { CameraArm->PrimaryComponentTick.AddPrerequisite(this, PrimaryActorTick); }
 	SetCameraMode(CameraMode);
+	SlonkMaterials::KeepDecalsOff(*this);
 }
 
 void APersonPawn::BuildFigure()

@@ -357,6 +357,12 @@ void ASlonkGameMode::SetCloudWeatherTextures(UTexture* Weather, UTexture* Drift,
 	Bind(TEXT("WeatherGround"), CloudGroundSet, Ground, CloudGroundDefault);
 }
 
+double ASlonkGameMode::AirWidth(double DistKm, double RadiusKm, double AirKm)
+{
+	const double Width = AirKm / FMath::Max(DistKm, 1.0);
+	return DistKm - RadiusKm < AirKm ? 1.0 + Width : Width;
+}
+
 void ASlonkGameMode::UpdateSkyAtmosphere()
 {
 	UWorld* World = GetWorld();
@@ -369,25 +375,30 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 	FRotator ViewRot;
 	PC->GetPlayerViewPoint(ViewLoc, ViewRot);
 
-	// Nearest planet (in radii) that has an atmosphere.
+	// The planet whose atmosphere looks the deepest from here, among those near enough for it to show.
 	APlanetBody* Best = nullptr;
-	double BestRadii = TNumericLimits<double>::Max();
+	double BestWidth = 0.0, BestRadii = TNumericLimits<double>::Max();   // (its distance off its centre in its radii, for the layer below)
 	for (TActorIterator<APlanetBody> It(World); It; ++It)
 	{
 		if (!It->Style.bAtmosphere)
 		{
 			continue;
 		}
-		const double Radii = FVector::Dist(It->GetActorLocation(), ViewLoc) / It->GetRadiusCm();
-		if (Radii < BestRadii)
+		float ScaleKm, AirKm;
+		It->GetScatteringAirKm(ScaleKm, AirKm);
+		const double DistKm = FVector::Dist(It->GetActorLocation(), ViewLoc) / 1.0e5;
+		// (The world that has it keeps it until another's looks a twentieth deeper, and a twentieth past the limits, so it does
+		// not go back and forth.)
+		const double Hold = *It == AtmospherePlanet ? 1.05 : 1.0;
+		const double Width = AirWidth(DistKm, It->RadiusKm, AirKm) * Hold;
+		const double Radii = DistKm * 1.0e5 / It->GetRadiusCm();
+		if (Radii > SkyAtmosphereRadii * Hold && Width < SkyAtmosphereMinWidth) { continue; }
+		if (Width > BestWidth)
 		{
+			BestWidth = Width;
 			BestRadii = Radii;
 			Best = *It;
 		}
-	}
-	if (Best && BestRadii > SkyAtmosphereRadii)
-	{
-		Best = nullptr;
 	}
 
 	if (Best != AtmospherePlanet)
@@ -398,6 +409,7 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			AtmospherePlanet->SetCloudShellFade(1.f);
 		}
 		AtmospherePlanet = Best;
+		UE_LOG(LogTemp, Log, TEXT("Sky atmosphere: %s"), Best ? *FString::Printf(TEXT("%s's (%.0f km), from %.1f of its radii off its centre"), *Best->GetDisplayName(), Best->RadiusKm, BestRadii) : TEXT("none"));
 		// (Not in the last world's deck any more: the new one's is read below.)
 		bSunHiddenInDeck = false;
 		// (The last world's weather let go of: it drops its maps far off, and this material would hold them.)
@@ -432,6 +444,7 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 	if (!AtmospherePlanet)
 	{
 		ApplyDeckSightCount(0.f);
+		ApplyCloudUpsampling(0.0);
 		ApplyGiantHazeDepth(0.f, 0.f);
 		ApplyCloudShadowLF(nullptr);
 		if (SkyAtmosphere && SkyAtmosphere->IsVisible())
@@ -554,8 +567,8 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 	// The style's AtmosphereDepth sizes the far glow shell; the real scattering layer is much thinner
 	// (Earth: 1% of the radius), otherwise the limb from orbit becomes a thick white ring.
 	// Per-world layer from the style; the old formula stays as the fallback for hand-placed planets.
-	const float ScaleKm = S.AtmosphereScaleHeightKm > 0.f ? S.AtmosphereScaleHeightKm : FMath::Clamp(S.AtmosphereDepth * RadiusKm * 0.3f, 8.f, 120.f) * (8.f / 60.f);
-	const float HeightKm = S.AtmosphereHeightKm > 0.f ? S.AtmosphereHeightKm : ScaleKm * 7.5f;
+	float ScaleKm, HeightKm;
+	AtmospherePlanet->GetScatteringAirKm(ScaleKm, HeightKm);
 	// The atmosphere's ground sits a little below the rendered surface: pixels at or under the ground radius get
 	// the full-atmosphere transmittance (black) from the aerial perspective LUT, which blacked out the un-displaced
 	// far sphere and every ocean.
@@ -743,7 +756,7 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 		{
 			VolumetricCloud->SetVisibility(bVolumetric);
 		}
-		if (!bVolumetric) { AtmospherePlanet->SetLayerReachKm(1.0e9f); ApplyDeckSightCount(0.f); ApplyGiantHazeDepth(0.f, 0.f); ApplyCloudShadowLF(nullptr); }
+		if (!bVolumetric) { AtmospherePlanet->SetLayerReachKm(1.0e9f); ApplyDeckSightCount(0.f); ApplyCloudUpsampling(0.0); ApplyGiantHazeDepth(0.f, 0.f); ApplyCloudShadowLF(nullptr); }
 		AtmospherePlanet->SetCloudShellFade(Shell);
 		// A giant wearing its face draws its decks inside with a material of its own (M_GiantDecks, its parameters set
 		// by the planet each frame), laid out as the face is, in place of the engine's.
@@ -848,6 +861,7 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			const float SightKm = WorldClouds ? AtmospherePlanet->DeckSightKm(ViewLoc, &DeckInside, &DeckSteps) : 0.f;
 			if (SightKm > 0.f) { WantTrace = FMath::Lerp(WantTrace, FMath::Min(WantTrace, FMath::Max(SightKm, 1.f)), DeckInside); }
 			ApplyDeckSightCount(DeckInside);
+			ApplyCloudUpsampling(AltitudeKm);
 			// Among a giant's decks, the air's haze out to the face's horizon (ApplyGiantHazeDepth).
 			ApplyGiantHazeDepth(Decks ? AtmospherePlanet->GiantDeckInside(AltitudeKm) : 0.f,
 				FMath::Sqrt(FMath::Max(AltitudeKm, 0.0) * (2.0 * AtmospherePlanet->GetRadiusCm() / 100000.0 + FMath::Max(AltitudeKm, 0.0))));
@@ -1040,6 +1054,38 @@ void ASlonkGameMode::ApplyDeckSightCount(float Inside)
 	if (!FMath::IsNearlyEqual(Count->GetFloat(), Want, 0.01f * FMath::Max(Want, 0.05f))) { Count->SetWithCurrentPriority(Want); }
 }
 
+// The way's own value while the view from high up holds it (negative while none does): the process's, as
+// GDeckSightSavedKm's.
+static int32 GCloudUpsamplingSaved = -1;
+
+void ASlonkGameMode::ApplyCloudUpsampling(double HeightKm)
+{
+	static IConsoleVariable* Way = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricRenderTarget.UpsamplingMode"));
+	if (!Way) { return; }
+	// (Set from the console, or anything else that outranks the game's code, it is left as set.)
+	if ((uint32)(Way->GetFlags() & ECVF_SetByMask) > (uint32)ECVF_SetByCode) { GCloudUpsamplingSaved = -1; return; }
+	const bool bHeld = GCloudUpsamplingSaved >= 0;
+	// (From 600 km up, and until under 500, so it does not go back and forth about one height.)
+	const bool bHigh = HeightKm > (bHeld ? 500.0 : 600.0);
+	if (bHigh && !bHeld)
+	{
+		GCloudUpsamplingSaved = FMath::Max(Way->GetInt(), 0);
+		// (3: bilinear, jittered, keeping to the depth closest to the pixel's.)
+		Way->SetWithCurrentPriority(3);
+	}
+	else if (bHigh && Way->GetInt() != 3)
+	{
+		// (Set by the settings meanwhile: that is what to go back to.)
+		GCloudUpsamplingSaved = FMath::Max(Way->GetInt(), 0);
+		Way->SetWithCurrentPriority(3);
+	}
+	else if (!bHigh && bHeld)
+	{
+		Way->SetWithCurrentPriority(GCloudUpsamplingSaved);
+		GCloudUpsamplingSaved = -1;
+	}
+}
+
 // The depth's own value while a giant's decks hold it (negative while none does): the process's, as the variable is, as
 // GDeckSightSavedKm's.
 static float GHazeDepthSavedKm = -1.f;
@@ -1095,6 +1141,7 @@ void ASlonkGameMode::ApplyCloudShadowLF(UMaterialInterface* LightFunction)
 void ASlonkGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	ApplyDeckSightCount(0.f);
+	ApplyCloudUpsampling(0.0);
 	ApplyGiantHazeDepth(0.f, 0.f);
 	Super::EndPlay(EndPlayReason);
 }

@@ -10,12 +10,16 @@
 #include "PrecipComponent.h"
 #include "FogComponent.h"
 #include "LightningComponent.h"
+#include "SpringsComponent.h"
 #include "Camera/CameraActor.h"
 #include "PlanetTerrainComponent.h"
+#include "HotGround.h"
+#include "IcePlumes.h"
 #include "LandModel.h"
 #include "LandDetail.h"
 #include "PlanetFaunaComponent.h"
 #include "StarBody.h"
+#include "GlassWorld.h"
 #include "StarSystem.h"
 #include "SpaceVessel.h"
 #include "EngineUtils.h"
@@ -443,6 +447,36 @@ FVector AStarshipPawn::ProbeHull(const FVector& Dir, const FBox& Region, const F
 		}
 	}
 	return BestP + Dir * (GetShipLengthCm() * 0.001f);
+}
+
+namespace SlonkVentCommands
+{
+	/** What terrain goto and watch call a vent: a jet of an icy moon's plumes ("plume"), or the nearest basin's highest geyser or
+	 *  greatest pool ("spring"), steam vent or mud pot. Where it is (a unit direction, planet-local; none found, zero), what it is in
+	 *  words; how far off to stand from it, cm. */
+	double Find(const APlanetBody& Planet, const FString& Name, const FVector& From, FVector& OutAt, FString& OutWhat)
+	{
+		OutAt = FVector::ZeroVector;
+		if (!Planet.Terrain) { return 0.0; }
+		const FPlanetTerrainParams& TP = Planet.Terrain->GetParams();
+		if (Name == TEXT("plume"))
+		{
+			TArray<FIceJet> Jets;
+			SlonkPlumes::JetsOf(TP, Planet.GetSurfaceGravityCmS2(), Jets);
+			if (Jets.Num() == 0) { return 0.0; }
+			OutAt = Jets[0].Dir;
+			OutWhat = FString::Printf(TEXT("a jet %.0f km high"), Jets[0].HeightCm / 1.0e5);
+			return 1.5e6;
+		}
+		const EVent Kind = Name == TEXT("geyser") ? EVent::Geyser : Name == TEXT("steam") ? EVent::Steam : Name == TEXT("mud") ? EVent::Mud : EVent::Pool;
+		FHotBasin Basin; FHotVent Vent;
+		const FCivilization People = Planet.GetPeople();
+		if (!SlonkHot::Nearest(TP, Planet.HasCities() ? &People : nullptr, From, Kind, Basin, Vent)) { return 0.0; }
+		OutAt = Vent.Dir;
+		OutWhat = FString::Printf(TEXT("a %s %.0f m across%s, one of a basin %.0f m across"), SlonkHot::KindName(Vent.Kind), Vent.RadiusCm / 50.0,
+			Vent.Kind == EVent::Geyser ? *FString::Printf(TEXT(", %.0f m high, every %.0f s for %.0f s"), Vent.HeightCm / 100.0, Vent.PeriodS, Vent.EruptS) : TEXT(""), Basin.RadiusCm / 50.0);
+		return FMath::Max(1.2e4, 3.0 * Vent.RadiusCm);
+	}
 }
 
 namespace
@@ -895,6 +929,7 @@ void AStarshipPawn::BeginPlay()
 		UE_LOG(LogTemp, Warning, TEXT("Starship: warp post-process material %s not found; warp visuals limited to streaks."), *WarpPostProcessMaterial.ToString());
 	}
 	SetupBayDoors();
+	SlonkMaterials::KeepDecalsOff(*this);
 }
 
 FVector AStarshipPawn::GetUniversePosition() const
@@ -1550,6 +1585,7 @@ void AStarshipPawn::Tick(float DeltaTime)
 	FSlonkScopeTimer SlonkTimer_(TEXT("Tick StarshipPawn"));
 	Super::Tick(DeltaTime);
 	if (FaunaWatchId) { TickFaunaWatch(); }
+	if (GroundWatch.IsSet()) { TickGroundWatch(); }
 	// The wake under the player's craft, given to the world below once the craft has moved this frame (the worlds tick
 	// before it, so theirs would trail it): the craft flown, or the one the crew stepped out of, still hovering.
 	{
@@ -1599,6 +1635,7 @@ void AStarshipPawn::Tick(float DeltaTime)
 		// Movement ticks before this (pre-physics); set the input it will consume next frame.
 		Movement->SetSteeringInput(DebugSteer.X, DebugSteer.Y, DebugSteer.Z);
 	}
+	TickComeAbout(DeltaTime);
 	TickAutopilot(DeltaTime);
 	if (DebugLookTime > 0.f)
 	{
@@ -2136,6 +2173,7 @@ void AStarshipPawn::ProcessDebugCommand()
 			FString S = Planet->Precip ? Planet->Precip->Describe() : FString(TEXT("nothing falls on this world"));
 			if (Planet->Fog) { S += TEXT("\n") + Planet->Fog->Describe(); }
 			if (Planet->Lightning) { S += TEXT("\n") + Planet->Lightning->Describe(); }
+			if (Planet->Springs && Planet->Springs->NumBasins() > 0) { S += TEXT("\n") + Planet->Springs->Describe(); }
 			UE_LOG(LogTemp, Log, TEXT("Weather here on %s: %s"), *Planet->GetDisplayName(), *S.Replace(TEXT("\n"), TEXT("; ")));
 			ScreenMessage(S, FColor::Cyan);
 		}
@@ -3318,11 +3356,19 @@ void AStarshipPawn::ProcessDebugCommand()
 	}
 	else if (Op == TEXT("terrain") && Movement && (ArgStr(1) == TEXT("goto") || ArgStr(1) == TEXT("glide")))
 	{
-		// terrain goto <canyon|mesa|badlands|mountain|dune|coast|land|stream|lake|fall|delta|estuary|reeds|saltmarsh|mangroves|beach|saltscrub|rainshadow|rainlee> <altitude m> [heading: across|sun|away|wind|upwind]: park over that feature of
+		// terrain goto <canyon|mesa|badlands|mountain|dune|coast|land|stream|lake|lake:<a word of what the scanner calls it>|meeting|fall|delta|estuary|reeds|saltmarsh|mangroves|beach|saltscrub|rainshadow|rainlee|geyser|spring|steam|mud|plume> <altitude m> [heading: across|sun|away|wind|upwind]: park over that feature of
 		// the nearest planet, level, nose along the horizon. "across" flies with the sun on the beam. On a world the tides
 		// hold, also <substellar|ring|nightcap>: under the star, the temperate ring's sunlit edge, the far side's ice.
 		// terrain glide <the same> <seconds>: fly there over that long instead (UStarshipMovementComponent::StartGlide).
 		const bool bGlide = ArgStr(1) == TEXT("glide");
+		// (The view back to the craft from a camera left standing on the ground, terrain watch's.)
+		if (GroundWatch.IsSet())
+		{
+			GroundWatch.Reset();
+			APlayerController* WPC = Cast<APlayerController>(GetController());
+			if (!WPC) { WPC = GetWorld()->GetFirstPlayerController(); }
+			if (WPC && WPC->GetPawn()) { WPC->SetViewTarget(WPC->GetPawn()); }
+		}
 		APlanetBody* Planet = Cast<APlanetBody>(Movement->GroundBody.Get());
 		if (!Planet)
 		{
@@ -3363,6 +3409,7 @@ void AStarshipPawn::ProcessDebugCommand()
 		// on its sunlit flank, unless a heading is given.
 		const ELandmark MarkKind = SlonkLandmarks::KindNamed(ArgStr(2));
 		const bool bMark = MarkKind != ELandmark::Count || ArgStr(2) == TEXT("landmark");
+		const bool bVent = ArgStr(2) == TEXT("plume") || ArgStr(2) == TEXT("geyser") || ArgStr(2) == TEXT("spring") || ArgStr(2) == TEXT("steam") || ArgStr(2) == TEXT("mud");
 		FVector MarkLook = FVector::ZeroVector;
 		FVector MarkSide = ShipLocal - SunLocal * FVector::DotProduct(ShipLocal, SunLocal);
 		if (MarkSide.IsNearlyZero(1.0e-3)) { MarkSide = FVector::CrossProduct(SunLocal, FMath::Abs(SunLocal.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector); }
@@ -3389,6 +3436,27 @@ void AStarshipPawn::ProcessDebugCommand()
 					Dir = FVector(FCString::Atod(*Parts[0]), FCString::Atod(*Parts[1]), FCString::Atod(*Parts[2])).GetSafeNormal();
 					H = SlonkTerrain::OverSeaCm(Planet->Terrain->GetParams(), SlonkTerrain::Sample(Planet->Terrain->GetParams(), Dir, 2000.0).HeightCm);
 					bFound = !Dir.IsNearlyZero();
+				}
+			}
+			else if (bVent)
+			{
+				// A jet of an icy moon's plumes, or a hot spring (SlonkVentCommands::Find): so far off it ("off <m>"), nose to it, the sun on the beam,
+				// behind ("away") or ahead ("sun").
+				const FPlanetTerrainParams& TP = Planet->Terrain->GetParams();
+				FVector At = FVector::ZeroVector;
+				FString What;
+				double OffCm = SlonkVentCommands::Find(*Planet, ArgStr(2), bNight ? -SunLocal : ShipLocal, At, What);
+				bFound = !At.IsNearlyZero();
+				if (bFound)
+				{
+					for (int32 i = 4; i < Args.Num(); ++i) { if (ArgStr(i) == TEXT("off")) { OffCm = Arg(i + 1, 0.f) * 100.0; } }
+					const FVector SunFlat = (SunLocal - At * FVector::DotProduct(SunLocal, At)).GetSafeNormal();
+					FVector Look = ArgStr(4) == TEXT("sun") ? SunFlat : ArgStr(4) == TEXT("away") ? -SunFlat : FVector::CrossProduct(At, SunFlat);
+					if (Look.IsNearlyZero()) { Look = FVector::CrossProduct(At, FMath::Abs(At.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector).GetSafeNormal(); }
+					Dir = (At * Planet->GetRadiusCm() - Look * OffCm).GetSafeNormal();
+					H = SlonkTerrain::OverSeaCm(TP, SlonkTerrain::Sample(TP, Dir, 2000.0).HeightCm);
+					MarkLook = Look;
+					UE_LOG(LogTemp, Log, TEXT("Terrain goto: %s, %.0f m off, at dir:%.7f,%.7f,%.7f"), *What, OffCm / 100.0, At.X, At.Y, At.Z);
 				}
 			}
 			else if (!bMark) { bFound = Planet->Terrain->FindFeature(ArgStr(2), SearchFrom, Dir, H, bNight ? -SunLocal : SunLocal); }
@@ -3436,7 +3504,7 @@ void AStarshipPawn::ProcessDebugCommand()
 			const FString Heading = ArgStr(4);
 			FVector Fwd = Heading == TEXT("sun") ? Sun : (Heading == TEXT("away") ? -Sun : FVector::CrossProduct(Up, Sun));
 			if (Giant) { Fwd = (Giant->GetActorLocation() - Pos).GetSafeNormal(); }
-			if (bMark) { Fwd = TT.TransformVectorNoScale(MarkLook).GetSafeNormal(); }
+			if (bMark || bVent) { Fwd = TT.TransformVectorNoScale(MarkLook).GetSafeNormal(); }
 			// "wind" or "upwind": along the wind that brings the land its rain (SlonkLand::RainWindAt), downwind or into it.
 			if (Heading == TEXT("wind") || Heading == TEXT("upwind"))
 			{
@@ -3523,6 +3591,55 @@ void AStarshipPawn::ProcessDebugCommand()
 			UE_LOG(LogTemp, Log, TEXT("Terrain %s %s on %s: ground %.1f m, %.0f m above it (nose.sun %.2f, up.sun %.2f) at dir:%.6f,%.6f,%.6f"), bGlide ? TEXT("glide") : TEXT("goto"), *ArgStr(2), *Planet->GetDisplayName(), H / 100.0, Arg(3, 1000.f), FVector::DotProduct(Fwd, Sun), FVector::DotProduct(Up, Sun), Dir.X, Dir.Y, Dir.Z);
 		}
 		else { UE_LOG(LogTemp, Log, TEXT("Terrain goto: no %s found"), *ArgStr(2)); }
+	}
+	else if (Op == TEXT("terrain") && Movement && ArgStr(1) == TEXT("watch"))
+	{
+		// terrain watch <plume|geyser|spring|steam|mud|dir:x,y,z> [m off] [m up] [degrees round] [m high to look at]: a camera of its own
+		// standing on the ground beside it, the ship out of the way, the sun that many degrees round from behind it (0 behind the
+		// camera, 90 on its beam, 180 ahead); terrain watch off: back to the ship.
+		APlayerController* PC = Cast<APlayerController>(GetController());
+		if (!PC) { PC = GetWorld()->GetFirstPlayerController(); }
+		APlanetBody* Planet = Cast<APlanetBody>(Movement->GroundBody.Get());
+		GroundWatch.Reset();
+		FaunaWatchId = 0;
+		if (ArgStr(2) != TEXT("off") && Planet && Planet->Terrain)
+		{
+			const FPlanetTerrainParams& TP = Planet->Terrain->GetParams();
+			const FTransform& TT = Planet->Terrain->GetComponentTransform();
+			const FVector Sun = TT.InverseTransformVectorNoScale(Planet->GetStarDirection()), Here = TT.InverseTransformPosition(GetActorLocation()).GetSafeNormal();
+			FVector At = FVector::ZeroVector;
+			FString What = ArgStr(2);
+			double OffCm = 2.0e3;
+			if (ArgStr(2).StartsWith(TEXT("dir:")))
+			{
+				TArray<FString> Parts;
+				ArgStr(2).RightChop(4).ParseIntoArray(Parts, TEXT(","));
+				if (Parts.Num() == 3) { At = FVector(FCString::Atod(*Parts[0]), FCString::Atod(*Parts[1]), FCString::Atod(*Parts[2])).GetSafeNormal(); }
+			}
+			else { OffCm = SlonkVentCommands::Find(*Planet, ArgStr(2), Here, At, What); }
+			if (!At.IsNearlyZero())
+			{
+				OffCm = Args.IsValidIndex(3) ? Arg(3, 20.f) * 100.0 : OffCm;
+				FVector Flat = (Sun - At * FVector::DotProduct(Sun, At)).GetSafeNormal();
+				if (Flat.IsNearlyZero()) { Flat = FVector::CrossProduct(At, FMath::Abs(At.Z) < 0.9 ? FVector::ZAxisVector : FVector::XAxisVector).GetSafeNormal(); }
+				const FVector Way = Flat.RotateAngleAxis(Arg(5, 60.f), At);
+				const FVector From = (At * TP.RadiusCm + Way * OffCm).GetSafeNormal();
+				SlonkLand::FWaitForDetailTiles Wait;
+				auto Over = [&TP](const FVector& D) { return TP.RadiusCm + SlonkTerrain::OverSeaCm(TP, SlonkTerrain::Sample(TP, D, 50.0).HeightCm); };
+				FGroundWatch W;
+				W.Planet = Planet;
+				W.FromLocal = From * (Over(From) + Arg(4, 1.8f) * 100.0);
+				W.AtLocal = At * (Over(At) + Arg(6, 3.f) * 100.0);
+				GroundWatch = W;
+				if (!FaunaWatchCamera) { FaunaWatchCamera = GetWorld()->SpawnActor<ACameraActor>(); }
+				FaunaWatchId = 0;
+				TickGroundWatch();
+				if (PC && FaunaWatchCamera) { PC->SetViewTarget(FaunaWatchCamera); }
+				UE_LOG(LogTemp, Log, TEXT("Terrain watch: %s, from %.0f m off, at dir:%.7f,%.7f,%.7f"), *What, OffCm / 100.0, At.X, At.Y, At.Z);
+			}
+			else { UE_LOG(LogTemp, Log, TEXT("Terrain watch: no %s found"), *ArgStr(2)); }
+		}
+		if (!GroundWatch.IsSet() && PC && PC->GetPawn()) { PC->SetViewTarget(PC->GetPawn()); }
 	}
 	else if (Op == TEXT("terrain") && Movement && ArgStr(1) == TEXT("find"))
 	{
@@ -3655,6 +3772,7 @@ void AStarshipPawn::ProcessDebugCommand()
 			// spans off, a little above it, or below it with low (its tentacles against the sky).
 			APlayerController* PC = Cast<APlayerController>(GetController());
 			if (!PC) { PC = GetWorld()->GetFirstPlayerController(); }
+			GroundWatch.Reset();		// (terrain watch's camera is the same one)
 			if (ArgStr(2) == TEXT("off"))
 			{
 				// The last goto's group forgotten too: the next watch follows the nearest.
@@ -3787,9 +3905,10 @@ void AStarshipPawn::ProcessDebugCommand()
 			// the field keeps about the view, are where it parks, not about the group watched before); the group it finds is
 			// the one a watch after it follows first.
 			FaunaGotoId = 0;
-			if (FaunaWatchId != 0)
+			if (FaunaWatchId != 0 || GroundWatch.IsSet())
 			{
 				FaunaWatchId = 0;
+				GroundWatch.Reset();
 				APlayerController* WPC = Cast<APlayerController>(GetController());
 				if (!WPC) { WPC = GetWorld()->GetFirstPlayerController(); }
 				if (WPC && WPC->GetPawn()) { WPC->SetViewTarget(WPC->GetPawn()); }
@@ -4685,7 +4804,7 @@ void AStarshipPawn::ProcessDebugCommand()
 			TEXT("ship impact [status|raise [<world>]|deflect|shatter|hit]  (a rock on a course for an inhabited world; the dev ops for testing)"),
 			TEXT("ship camera [chase|bridge|cinematic|front|port|starboard|top|bottom] | zoom <x> | look <yaw> <pitch> [s]"),
 			TEXT("ship warpvis [classic|real] | cscale <0..1> | systems | shipwarp [km] [far]"),
-			TEXT("ship hover <m> [canyon] | hover off | terrain goto <canyon|mesa|badlands|cliffs|city|mountain|dune|coast|river|stream|lake|fall|delta|estuary|linea|green|forest|giants|geology|land|substellar|ring|nightcap|arch|monolith|greatring|reef|mound|shell|skyrock|landmark> <alt m> [across|sun|away|along|uphill|giant] [night] [off <m>|near|at] | terrain rocks [on|off|density <x>|check]"),
+			TEXT("ship hover <m> [canyon] | hover off | terrain goto <canyon|mesa|badlands|cliffs|city|mountain|dune|coast|river|stream|lake|lake:<pink, peat, algae...>|meeting|fall|delta|estuary|linea|green|forest|giants|geology|land|substellar|ring|nightcap|arch|monolith|greatring|reef|mound|shell|skyrock|landmark|geyser|spring|steam|mud|plume> <alt m> [across|sun|away|along|uphill|giant] [night] [off <m>|near|at] | terrain watch <geyser|spring|steam|mud|plume|dir:x,y,z> [m off] [m up] [degrees round] | terrain watch off | terrain rocks [on|off|density <x>|check]"),
 			TEXT("ship fauna [status|on|off|density <x>|only <flier|herd|mote|leaper|floater|all>|startle|time <s>|strange <0..1>|cells|plans|habitat [km]] | fauna goto <flier|herd|leaper|floater> <alt m> [night] [species <n>] | fauna goto mote <alt m> [night|dusk|day] | fauna watch [kind|any] [m] [low|off]  (the animals of the world below: flocks, herds, motes, leaping fish, the strange worlds' sky-jellies; slonk.Fauna.Splash 0 throws no splashes)"),
 			TEXT("ship target [nearest|clear] | phasers [off] | torpedo | tractor | spawnplanet <archetype> [radius km] [hazy] [strange <0..1>] [seed <n>] [locked] [day <hours>] [storms <kind>] [star <m|k|g|f|a>] [geology <kind>] [landmarks <kind|all>] [kind <rocky|icy|lava>] | people [none|stone|iron|industrial|modern|starfaring] [organic] [cliff]"),
 			TEXT("ship shuttle  (launch the shuttlecraft; aboard it, dock when the bay is within 500 m) | ship takeoff"),
@@ -6082,6 +6201,20 @@ void AStarshipPawn::StartScript(const FString& Path)
 	UE_LOG(LogTemp, Log, TEXT("Script: %s, %d lines"), *Path, ScriptLines.Num());
 }
 
+void AStarshipPawn::TickGroundWatch()
+{
+	const APlanetBody* Planet = GroundWatch.IsSet() ? GroundWatch->Planet.Get() : nullptr;
+	if (!Planet || !Planet->Terrain || !FaunaWatchCamera)
+	{
+		GroundWatch.Reset();
+		if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) { if (PC->GetPawn()) { PC->SetViewTarget(PC->GetPawn()); } }
+		return;
+	}
+	const FTransform& TT = Planet->Terrain->GetComponentTransform();
+	const FVector From = TT.TransformPositionNoScale(GroundWatch->FromLocal), At = TT.TransformPositionNoScale(GroundWatch->AtLocal);
+	FaunaWatchCamera->SetActorLocationAndRotation(From, FRotationMatrix::MakeFromXZ(At - From, (From - Planet->GetActorLocation()).GetSafeNormal()).ToQuat());
+}
+
 void AStarshipPawn::TickFaunaWatch()
 {
 	// The watched flock, from behind and to one side of its flight, a little above it, looking at it.
@@ -6264,7 +6397,8 @@ void AStarshipPawn::ToggleAutopilot()
 	// leg when the target is more than twice that away, else an impulse approach to two radii (five km at least).
 	const double Dist = FVector::Dist(O.Location, GetActorLocation());
 	const double WarpStandoffCm = O.Kind == ENavObjectKind::Star ? 1.495978707e13 : FMath::Max(2.0e10, O.RadiusCm * 4.0);
-	if (Dist > WarpStandoffCm * 2.0 && WarpDrive)
+	// (Never at warp to a world under glass: she would be past it, and to go to warp by it is to have left it.)
+	if (Dist > WarpStandoffCm * 2.0 && WarpDrive && !Cast<AGlassWorld>(O.Actor))
 	{
 		SetAutopilot(1, WarpStandoffCm / 1.0e5, 1.f);
 		ScreenMessage(FString::Printf(TEXT("AUTOPILOT  warp %.1f to %s, about %.0f s"), AutopilotCruiseFactor, *O.Label, FMath::Max(AutopilotRealSeconds, (float)(Dist / WarpDrive->GetWarpSpeedForFactor(AutopilotCruiseFactor) / (UGameClockSubsystem::Get(this) ? UGameClockSubsystem::Get(this)->MaxScale : 1.f)))), FColor::Cyan);
@@ -6288,7 +6422,7 @@ void AStarshipPawn::TickClock(float DeltaTime)
 	// Held in a fold in time, the watch's hours are spent by what the captain has done in them, not by the reading
 	// of the board: the clock runs as the console's does.
 	// (A leviathan alongside is the same: what is done under it is what brings it on, never the waiting.)
-	if (const UMissionSubsystem* Held = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMissionSubsystem>() : nullptr) { if (Held->IsHeldInTime()) { Low(1.f, TEXT("a fold in time")); } if (Held->IsCompanyAlongside()) { Low(1.f, TEXT("a leviathan alongside")); } }
+	if (const UMissionSubsystem* Held = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMissionSubsystem>() : nullptr) { if (Held->IsHeldInTime()) { Low(1.f, TEXT("a fold in time")); } if (Held->IsCompanyAlongside()) { Low(1.f, TEXT("a leviathan alongside")); } if (Held->IsOffGlassWorld()) { Low(1.f, TEXT("a world under glass")); } if (Held->IsHourComing()) { Low(1.f, TEXT("an hour coming")); } }
 	if (Weapons && Weapons->IsFiringPhasers()) { Low(1.f, TEXT("phasers")); }
 	// A torpedo flies in real seconds (the projectile movement, the seek, the fuse): at x60 the ship would overrun
 	// her own shot and a target would outrun it, so any torpedo out, anyone's, holds the clock.
@@ -6342,6 +6476,42 @@ void AStarshipPawn::StepTimeScale(int32 Direction)
 	const FString T = Hold.IsEmpty() ? FString::Printf(TEXT("TIME %s"), *UGameClockSubsystem::Format(Clock->GetRequested())) : FString::Printf(TEXT("TIME %s asked; held at %s: %s"), *UGameClockSubsystem::Format(Clock->GetRequested()), *UGameClockSubsystem::Format(Clock->GetScale()), *Hold);
 	ScreenMessage(T, FColor::Cyan, 3.f);
 	UE_LOG(LogTemp, Log, TEXT("Clock: %s"), *T);
+}
+
+void AStarshipPawn::ComeAbout(const FVector& Dir)
+{
+	ComeAboutTo = Dir.GetSafeNormal();
+	ComeAboutTime = ComeAboutTo.IsNearlyZero() ? 0.f : 40.f;
+	ComeAboutWas = ComeAboutError();
+	// (A nose swung round with way on her is a course changed, maybe into something; and a held orbit turns it back.)
+	if (ComeAboutTime > 0.f)
+	{
+		if (AutopilotState != 0) { SetAutopilot(0, 0.0, 0.f); }
+		SetOrbitHold(false);
+		if (Movement) { Movement->SetThrottle(0.0); }
+	}
+}
+
+FVector2D AStarshipPawn::ComeAboutError() const
+{
+	return FVector2D(FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(FVector::DotProduct(ComeAboutTo, GetActorUpVector()), -1.0, 1.0))),
+		FMath::RadiansToDegrees(FMath::Atan2(FVector::DotProduct(ComeAboutTo, GetActorRightVector()), FVector::DotProduct(ComeAboutTo, GetActorForwardVector()))));
+}
+
+void AStarshipPawn::TickComeAbout(float DeltaTime)
+{
+	if (ComeAboutTime <= 0.f || !Movement) { return; }
+	ComeAboutTime -= DeltaTime;
+	// Steered as the autopilot steers, at half the rudder. Given up at warp, on the ground, or to the autopilot.
+	const FVector2D Err = ComeAboutError();
+	const FVector2D Rate = DeltaTime > 1e-4f ? FVector2D(Err.X - ComeAboutWas.X, FMath::FindDeltaAngleDegrees(ComeAboutWas.Y, Err.Y)) / DeltaTime : FVector2D::ZeroVector;
+	ComeAboutWas = Err;
+	const bool bThere = Err.GetAbsMax() < 0.7 && Rate.GetAbsMax() < 1.0;
+	if (bThere || AutopilotState != 0 || Movement->bLanded || (WarpDrive && WarpDrive->IsWarpEngaged())) { ComeAboutTime = 0.f; }
+	if (ComeAboutTime <= 0.f) { ComeAboutTime = 0.f; Movement->SetSteeringInput(0.f, 0.f, 0.f); return; }
+	// (Pitch only as far as it is before her: with it abaft the beam, to pitch toward it is to roll her over on the way round.)
+	const double Before = FMath::Max(FMath::Cos(FMath::DegreesToRadians(Err.Y)), 0.0);
+	Movement->SetSteeringInput((float)(Before * FMath::Clamp(Err.X * 0.1 + Rate.X * 0.02, -0.5, 0.5)), (float)FMath::Clamp(Err.Y * 0.1 + Rate.Y * 0.02, -0.5, 0.5), 0.f);
 }
 
 void AStarshipPawn::SetAutopilot(int32 Mode, double StandoffKm, float Seconds)
@@ -6406,6 +6576,7 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 	};
 	for (TActorIterator<APlanetBody> It(GetWorld()); It; ++It) { Test(*It, It->GetRadiusCm()); }
 	for (TActorIterator<AStarBody> It(GetWorld()); It; ++It) { Test(*It, It->GetRadiusCm()); }
+	for (TActorIterator<AGlassWorld> It(GetWorld()); It; ++It) { Test(*It, AGlassWorld::WallCm); }
 	FVector Aim = D, Goal = O.Location;
 	bool bClimb = false;
 	if (Block)
@@ -6812,9 +6983,9 @@ void AStarshipPawn::HandleMissionCommand(const TArray<FString>& Args)
 	{
 		// dev <kind> [orders|board|event]: one of that kind now, as the given source (events are active at once).
 		EMissionKind K;
-		if (!UMissionSubsystem::ParseKind(Word(2), K)) { Say(TEXT("dev <survey|rescue|diplomacy|delivery|anomaly|medical|patrol|contact|derelict|smuggler|explore|firstcontact|prewarp|beacon|outpost|colony|starbase|impact|timeloop|leviathan> [orders|board|event]"), FColor::Orange); return; }
+		if (!UMissionSubsystem::ParseKind(Word(2), K)) { Say(TEXT("dev <survey|rescue|diplomacy|delivery|anomaly|medical|patrol|contact|derelict|smuggler|explore|firstcontact|prewarp|beacon|outpost|colony|starbase|impact|timeloop|leviathan|glassworld|lostboat> [orders|board|event]"), FColor::Orange); return; }
 		const FString Src = Word(3).ToLower();
-		const bool bEventKind = K == EMissionKind::Rescue || K == EMissionKind::Anomaly || K == EMissionKind::Contact || K == EMissionKind::Derelict || K == EMissionKind::Smuggler || K == EMissionKind::FirstContact || K == EMissionKind::PreWarp || K == EMissionKind::Beacon || K == EMissionKind::TimeLoop || K == EMissionKind::Leviathan;
+		const bool bEventKind = K == EMissionKind::Rescue || K == EMissionKind::Anomaly || K == EMissionKind::Contact || K == EMissionKind::Derelict || K == EMissionKind::Smuggler || K == EMissionKind::FirstContact || K == EMissionKind::PreWarp || K == EMissionKind::Beacon || K == EMissionKind::TimeLoop || K == EMissionKind::Leviathan || K == EMissionKind::GlassWorld || K == EMissionKind::LostBoat;
 		const EMissionSource S = Src.StartsWith(TEXT("ev")) ? EMissionSource::Event : Src.StartsWith(TEXT("b")) || Src.StartsWith(TEXT("st")) ? EMissionSource::Starbase : bEventKind && Src.IsEmpty() ? EMissionSource::Event : EMissionSource::Starfleet;
 		const int32 NewId = M->DevSpawn(K, S);
 		if (const FMission* Ms = M->Find(NewId)) { Line(*Ms); } else if (NewId == -2) { Say(TEXT("That kind brings its own hull: it only happens as an event"), FColor::Orange); } else { Say(TEXT("Nothing to make it from (no target in reach)"), FColor::Orange); }

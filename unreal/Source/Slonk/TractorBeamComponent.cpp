@@ -41,7 +41,7 @@ void UTractorBeamComponent::BeginPlay()
 		C->CastShadow = false;
 		C->bCastDynamicShadow = false;
 		C->SetMobility(EComponentMobility::Movable);
-		C->SetTranslucentSortPriority(2);
+		C->SetTranslucentSortPriority(3);
 		C->SetVisibility(false);
 		if (Mesh) { C->SetStaticMesh(Mesh); }
 		C->RegisterComponent();

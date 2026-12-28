@@ -165,6 +165,10 @@ public:
 	bool bFaunaWatchLow = false;
 	UPROPERTY() TObjectPtr<class ACameraActor> FaunaWatchCamera;
 	void TickFaunaWatch();
+	/** A camera standing on a world's ground (terrain watch): where, and what it looks at, planet-local cm. */
+	struct FGroundWatch { TWeakObjectPtr<class APlanetBody> Planet; FVector FromLocal = FVector::ZeroVector, AtLocal = FVector::ZeroVector; };
+	TOptional<FGroundWatch> GroundWatch;
+	void TickGroundWatch();
 	/** The world whose sea this craft last stirred (APlanetBody::UpdateShipWake), cleared when it flies off it. */
 	TWeakObjectPtr<class APlanetBody> WakeBody;
 	/** Stepped into the car: the deck buttons come up once the rider is clear of the doors' sensor. */
@@ -710,8 +714,14 @@ public:
 
 	/** True while a debug "steer" command is driving the ship (the controller leaves steering alone). */
 	UFUNCTION(BlueprintPure, Category = "Starship")
-	/** The controller leaves the steering alone while a debug steer or the autopilot owns it. */
-	bool IsDebugSteering() const { return DebugSteerTime > 0.f || AutopilotState != 0; }
+	/** The controller leaves the steering alone while a debug steer, an order to come about or the autopilot owns it. */
+	bool IsDebugSteering() const { return DebugSteerTime > 0.f || ComeAboutTime > 0.f || AutopilotState != 0; }
+
+	/** All stop, and the helm brings her head round to lie along Dir; the stick is given back when it does, or as soon as it
+	 *  is touched. */
+	void ComeAbout(const FVector& Dir);
+	bool IsComingAbout() const { return ComeAboutTime > 0.f; }
+	void BelayComeAbout() { ComeAboutTime = 0.f; }
 
 	UFUNCTION(BlueprintPure, Category = "Starship")
 	bool IsDebugVertical() const { return DebugVerticalTime > 0.f; }
@@ -858,6 +868,12 @@ private:
 	int32 LastTorpedoesFired = 0;
 	FVector DebugSteer = FVector::ZeroVector;
 	float DebugSteerTime = 0.f;
+	/** Coming about: where to, what is left of the time allowed, and how far off she was last frame (pitch and yaw, degrees). */
+	FVector ComeAboutTo = FVector::ZeroVector;
+	float ComeAboutTime = 0.f;
+	FVector2D ComeAboutWas = FVector2D::ZeroVector;
+	FVector2D ComeAboutError() const;
+	void TickComeAbout(float DeltaTime);
 	double AutopilotStandoffCm = 0.0;
 	float AutopilotSeconds = 5.f;
 	bool bAutopilotWarpEngaged = false;

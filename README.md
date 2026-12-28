@@ -116,7 +116,9 @@ The clouds are two things that hand over to each other. Near a world the sky ove
 
 ## Moons
 
-Every ringed giant has an icy moon the size of Europa just outside its rings and a hazy moon the size of Titan further out. The icy moons carry lineae, long double-ridged cracks in the crust stained brown along their floors; the hazy moons keep an orange photochemical haze from 60 km up that turns the sky from below, over hills of pale ice cut by dark valleys, methane seas at the poles and dunes about the equator. `ship terrain goto linea 300 giant` lands on a crack facing the giant.
+Every ringed giant has an icy moon the size of Europa just outside its rings and a hazy moon the size of Titan further out. The icy moons carry lineae, long double-ridged cracks in the crust stained brown along their floors; the hazy moons keep an orange photochemical haze from 60 km up that turns the sky from below, over hills of pale ice cut by dark valleys, methane seas at the poles and dunes about the equator. `ship terrain goto linea 300 giant` lands on a crack facing the giant. The icy moon has a sea under its ice that vents to space: jets of vapour and ice stand hundreds of kilometres high along four great cracks near one pole, seen from orbit and from the ground at their feet (`ship terrain goto plume 60000 across off 150000`).
+
+Worlds with rain and warm rock have hot springs: basins of blue pools ringed with colour, steam vents, mud pots, and geysers that each play to their own time (`ship terrain goto geyser`).
 
 https://github.com/user-attachments/assets/ca04ed83-7e29-4f07-84c4-5a8dba818034
 
@@ -208,7 +210,10 @@ hours (surveys, parleys, outbreaks, patrols, supply runs, each with an admiral's
 a starbase posts its own board when the ship comes alongside (and both ask for charts of new space; see
 Exploration); and space brings the rest unasked while under way: a
 distress call, a derelict across the course, an Orion freighter with her transponder dark, a reading the sensors
-cannot place, now and then a ship of no known design, the ones with a hull spawning one off the bow. Each mission
+cannot place, now and then a ship of no known design, the ones with a hull spawning one off the bow; and, rarely, a
+puzzle that is spent in hours and has several ways out, each with its price: a day that comes round again, a leviathan
+that wants one thing of the ship, a world under glass where a century goes by to the ship's hour, one of her own
+boats back from an hour in which she was lost. Each mission
 points at a real place in the galaxy and runs through one to three situations with two or three options; an option
 is a check on the crew (the captain's named party or the department's head, second and best hands), read through
 their skills, mood and biases toward the people concerned, and either way the crew live the outcome as their own

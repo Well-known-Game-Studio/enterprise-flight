@@ -36,6 +36,7 @@ ATransporterEffect::ATransporterEffect()
 	Sparkles->CastShadow = false;
 	Sparkles->bAffectDistanceFieldLighting = false;
 	Sparkles->SetReceivesDecals(false);
+	Sparkles->SetTranslucentSortPriority(3);   // (by how near it is, with the steam of the springs)
 	Sparkles->SetUsingAbsoluteLocation(true);
 	Sparkles->SetUsingAbsoluteRotation(true);
 	Sparkles->SetUsingAbsoluteScale(true);
@@ -209,6 +210,7 @@ void ATransporterEffect::BeginPlay()
 				Niagara = UNiagaraFunctionLibrary::SpawnSystemAttached(Sys, Figure, NAME_None, FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::SnapToTarget, false, true);
 				if (Niagara)
 				{
+					Niagara->SetTranslucentSortPriority(3);
 					Niagara->SetVariableFloat(TEXT("Direction"), bMaterialise ? -1.f : 1.f);
 					Niagara->SetVariableLinearColor(TEXT("Color"), Color * NiagaraBrightness);
 					UE_LOG(LogTemp, Log, TEXT("Transporter: Niagara on %s (attached to %s)"), *P->GetName(), *GetNameSafe(Niagara->GetAttachParent()));

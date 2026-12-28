@@ -143,6 +143,7 @@ void ASpaceVessel::BeginPlay()
 	Health = MaxHealth;
 	// Built through the load queue so the first seconds of a level show progress instead of one long frame.
 	USlonkLoadSubsystem::Enqueue(this, FString::Printf(TEXT("Building %s"), *GetDisplayName()), [this]() { Rebuild(); }, LoadWeight);
+	SlonkMaterials::KeepDecalsOff(*this);
 }
 
 void ASpaceVessel::ApplyMaterials()

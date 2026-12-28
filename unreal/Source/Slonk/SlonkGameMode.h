@@ -61,13 +61,27 @@ public:
 	/** Convenience: the floating origin of the current world's game mode, if any. */
 	static UFloatingOriginComponent* FindFloatingOrigin(const UWorld* World);
 
-	/** Park the world's single Sky Atmosphere on the nearest planet with an atmosphere (true Rayleigh/Mie, works from inside). */
+	/** Park the world's single Sky Atmosphere on the planet whose air looks the deepest (true Rayleigh/Mie, works from inside). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slonk|Atmosphere")
 	bool bUseSkyAtmosphere = true;
 
-	/** Only planets closer than this many radii get the volumetric atmosphere; further ones keep the shell. */
+	/** The volumetric atmosphere is the world's whose air looks the deepest from the camera (AirWidth), while it is within
+	 *  this many radii or its air looks at least SkyAtmosphereMinWidth deep; the others, and any further off, keep the
+	 *  shell. (An Earth's rim is under half a pixel wide at 40: at 14, as it was, it was a pixel, and went out at once on
+	 *  the way off.) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slonk|Atmosphere")
-	float SkyAtmosphereRadii = 14.f;
+	float SkyAtmosphereRadii = 40.f;
+
+	/** Radians: some half a pixel of a picture 1920 wide. A hazy moon's air is a seventh of its radius deep, and shows from
+	 *  hundreds of its radii. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slonk|Atmosphere")
+	float SkyAtmosphereMinWidth = 0.0004f;
+
+	/** How deep a world's air looks from DistKm off its centre, radians: AirKm over the distance, and over any other
+	 *  world's (1 more) from within it. (By the distance in radii instead, a giant's hazy moon lost its thick rim to the
+	 *  giant some 6 to 9 of its own radii off, twenty pixels of it at once. By the air's share of the view, its length
+	 *  too, it lost it as soon to a small giant. The giant itself looks much the same with either.) */
+	static double AirWidth(double DistKm, double RadiusKm, double AirKm);
 
 	/** Sky / aerial-perspective brightness multiplier. The sun is only tens of lux in this scene (not 100k), so the physically scaled sky needs a boost to read. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slonk|Atmosphere")
@@ -235,6 +249,12 @@ private:
 	 *  with its length; put back to what it was with Inside 0, and as play ends (the variable is the process's, and
 	 *  outlives the play session in the editor). */
 	void ApplyDeckSightCount(float Inside);
+
+	/** How the renderer brings its clouds, drawn at a part of the picture's resolution, up to it
+	 *  (r.VolumetricRenderTarget.UpsamplingMode): over a world from HeightKm up. Its own way leaves out the clouds round
+	 *  anything near the camera once they are a thousand km and more off, a blocky rim of bare sea about the ship; from
+	 *  high up its smooth one is used, below it its own again (HeightKm 0: its own). Left alone where it was set by hand. */
+	void ApplyCloudUpsampling(double HeightKm);
 	/** Among a giant's decks (Inside, 0..1), r.SkyAtmosphere.AerialPerspectiveLUT.Depth out to the face's horizon (HorizonKm
 	 *  from the camera), so the face past the decks is hazed as the sky over it; as it was elsewhere. */
 	void ApplyGiantHazeDepth(float Inside, double HorizonKm);

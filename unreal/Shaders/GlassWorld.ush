@@ -1,0 +1,229 @@
+// Slonk - a world under glass (M_GlassWorld, tools/planet_materials/glass_world_material.py; unreal/Source/Slonk/GlassWorld.h):
+// a small world seen through the shell it is shut in. The pixel's ray is met with the shell and with the ground inside it, so
+// both are round to the pixel whatever the mesh, and the ground slides behind the glass as it is flown past.
+//
+// A century goes by in there to the hour. A day is a tenth of a second, so nothing is seen of day and night but their mean:
+// the lamp that goes round under the shell once a day is a ring of light, which climbs and sinks with their year; and a year is
+// thirty-six seconds, so the snows are seen to come and go.
+//
+// Lengths are in the shell's radius, in its own frame, z its axis.
+
+#pragma once
+
+#include "/Slonk/Plume.ush"
+
+static const float GLASS_GROUND = 0.94;      // the ground's radius
+static const float GLASS_LAMP = 0.985;       // the lamp's
+static const float GLASS_TILT = 0.42;        // how far north and south the lamp's ring goes, radians
+
+float SlonkGlassFbm(float3 P, int Octaves)
+{
+	float S = 0.0, A = 0.5, W = 0.0;
+	for (int K = 0; K < Octaves; ++K) { S += A * SlonkPlumeNoise(P); W += A; P = P * 2.03 + 17.3; A *= 0.5; }
+	return S / W;
+}
+
+// The nearest and the next of the houses' seats to a point of the ground: x, y their distances, z the nearest's number.
+float3 SlonkGlassHouses(float3 N, float Seed)
+{
+	float3 Best = float3(9.0, 9.0, 0.0);
+	for (int K = 0; K < 11; ++K)
+	{
+		const float U = SlonkPlumeHash(float3(K, Seed, 3.0)) * 2.0 - 1.0, V = SlonkPlumeHash(float3(K, Seed, 7.0)) * 6.2831853;
+		const float R = sqrt(max(1.0 - U * U, 0.0));
+		const float D = length(N - float3(R * cos(V), R * sin(V), U));
+		if (D < Best.x) { Best = float3(D, Best.x, K); } else if (D < Best.y) { Best.y = D; }
+	}
+	return Best;
+}
+
+// The towns' lights at a point of the ground: many small points of them, more of them and brighter as they learn, thick along the
+// coasts. Pix is a pixel's width on the ground.
+float SlonkGlassTowns(float3 N, float Seed, float Learning, float Settled, float Pix)
+{
+	float Sum = 0.0;
+	float Freq = 26.0;
+	for (int Level = 0; Level < 3; ++Level)
+	{
+		const float3 P = N * Freq + Seed;
+		const float3 I = floor(P);
+		// (Which of the cells about it has a town, where in the cell, and how big.)
+		for (int Z = 0; Z <= 1; ++Z) for (int Y = 0; Y <= 1; ++Y) for (int X = 0; X <= 1; ++X)
+		{
+			const float3 C = I + float3(X, Y, Z);
+			const float H = SlonkPlumeHash(C + 31.0 * Level);
+			const float Share = saturate((Learning - 0.4 * Level) * 0.17) * Settled;
+			if (H > Share) { continue; }
+			const float3 At = C + 0.5 * (float3(SlonkPlumeHash(C + 5.0), SlonkPlumeHash(C + 11.0), SlonkPlumeHash(C + 23.0)) - 0.5);
+			const float W = max((0.10 + 0.16 * frac(H * 37.0)) * (0.6 + 0.14 * Learning), 0.7 * Pix * Freq);
+			const float D = length(P - At);
+			// (A point narrower than a pixel is as much light, spread over the pixel.)
+			const float Core = (0.10 + 0.16 * frac(H * 37.0)) / W;
+			Sum += exp(-D * D / (W * W)) * Core * Core * (0.5 + frac(H * 91.0));
+		}
+		Freq *= 2.1;
+	}
+	return Sum;
+}
+
+// What is seen through the glass at a pixel, and how the glass itself takes the light. O the camera and D the ray, in the
+// shell's frame and radii; Pix a pixel's width at a length of one. Returns the light it gives of its own (sunlit white is 1);
+// OutBase, OutRough and OutN the surface for the star's light; OutMask 0 off the shell's edge.
+float3 SlonkGlassWorld(float3 O, float3 D, float Pix, float Time, float Seed, float Learning, float Concord, float Awe, float Lamp, float Year, float Fire,
+	float Opened, float Cracks, out float3 OutBase, out float OutRough, out float3 OutN, out float OutMask, out float OutSpec)
+{
+	OutBase = 0.0; OutRough = 0.5; OutN = float3(0.0, 0.0, 1.0); OutMask = 0.0; OutSpec = 0.5;
+	const float B = dot(O, D), C1 = dot(O, O) - 1.0, Disc = B * B - C1;
+	// (Opened, there is no shell: the air's edge is all that is left there.)
+	if (Disc <= 0.0) { return 0.0; }
+	OutMask = 1.0;
+	const float3 S = O + D * (-B - sqrt(Disc));          // on the shell
+	const float3 Ns = normalize(S);
+	OutN = Ns;
+	const float Facing = saturate(-dot(D, Ns));
+	// (It parts from the poles, where the wheels are, down to the middle.)
+	const float Whole = Opened;
+	Opened = Whole <= 0.0 ? 0.0 : saturate((Whole * 1.32 - (1.0 - abs(Ns.z))) / 0.30);
+	const float Cg = dot(O, O) - GLASS_GROUND * GLASS_GROUND, Dg = B * B - Cg;
+	const bool bGround = Dg > 0.0;
+	const float Tg = bGround ? -B - sqrt(Dg) : -B;
+	const float3 G = O + D * Tg;                          // on the ground, or the ray's nearest to it
+	const float3 N = normalize(G);
+	const float PixG = Pix * Tg / max(bGround ? -dot(D, N) : 1.0, 0.15);
+
+	// The lamp's ring: its latitude by the year; and the ground's own year, behind it.
+	const float Decl = GLASS_TILT * sin(6.2831853 * Year), Felt = GLASS_TILT * sin(6.2831853 * (Year - 0.12));
+	const float Lat = asin(clamp(N.z, -1.0, 1.0));
+	const float Day = max(cos(Lat - Decl), 0.0), Warm = max(cos(Lat - Felt), 0.0);
+	const float3 LampCol = lerp(float3(1.0, 0.16, 0.03), float3(1.0, 0.93, 0.82), smoothstep(0.05, 0.75, Lamp));
+	const float LampOn = saturate(Lamp * 1.4) * (0.35 + 0.65 * Lamp);
+	const float Light = LampOn * (0.10 + 0.90 * Day * Day);
+
+	float3 Col = 0.0, Ground = 0.0;
+	float Night = 0.0;
+	if (bGround)
+	{
+		// Land and sea, its heights, and what grows.
+		const float3 Q = N * 2.1 + Seed * 0.37;
+		const float Warp = SlonkGlassFbm(Q * 1.7 + 9.0, 3);
+		const float H = SlonkGlassFbm(Q + 0.9 * Warp, 7) - 0.5;
+		const float Shore = max(PixG * 1.5, 0.004);
+		const float Land = smoothstep(-Shore, Shore, H);
+		const float High = saturate(H * 5.0);
+		const float Wet = SlonkGlassFbm(N * 4.3 + Seed + 40.0, 4);
+		const float Heat = Warm - 0.45 * High;
+		const float3 Green = lerp(float3(0.10, 0.15, 0.045), float3(0.24, 0.21, 0.09), smoothstep(0.42, 0.62, Wet));
+		const float3 Bare = float3(0.30, 0.23, 0.16);
+		Ground = lerp(lerp(Bare, Green, smoothstep(0.55, 0.85, Heat)), Bare * 0.9, smoothstep(0.35, 0.8, High));
+		// (Fields, once there are ploughs enough: a patchwork finer than the woods.)
+		// (And finer again close to, once a field is some pixels across.)
+		const float Field = lerp(SlonkPlumeNoise(floor(N * 70.0) + Seed), SlonkPlumeNoise(floor(N * 460.0) + Seed + 7.0), 0.7 * smoothstep(2.0, 5.0, 1.0 / (PixG * 460.0)));
+		Ground = lerp(Ground, lerp(Green * 1.2, float3(0.42, 0.36, 0.16), Field), 0.45 * saturate(Learning * 0.3) * (1.0 - smoothstep(0.1, 0.4, High)) * smoothstep(0.6, 0.8, Heat));
+		const float3 Sea = lerp(float3(0.012, 0.045, 0.085), float3(0.05, 0.16, 0.18), smoothstep(-0.05, 0.0, H));
+		Ground = lerp(Sea, Ground, Land);
+		// Snow, where it is cold by the year; ice on the sea nearer the poles.
+		const float Rag = 0.16 * (SlonkGlassFbm(N * 9.0 + Seed, 4) - 0.5);
+		const float Snow = 1.0 - smoothstep(0.50, 0.58, Heat + Rag + 0.10 * (1.0 - Land));
+		Ground = lerp(Ground, float3(0.82, 0.86, 0.90), 0.94 * Snow);
+		// A war's burning: black behind it, for a while.
+		Ground *= 1.0 - 0.55 * saturate(2.0 * Fire) * Land;
+
+		// The houses, and the ground between them: in armed camps nobody lives along it, and it burns; under treaties it is where the
+		// roads cross.
+		const float3 House = SlonkGlassHouses(N, Seed);
+		const float Edge = House.y - House.x;
+		const float Camps = 1.0 - smoothstep(0.8, 2.2, Concord), Leagued = smoothstep(2.4, 3.4, Concord);
+		const float Coast = exp(-max(H, 0.0) * 26.0);
+		float Settled = Land * (0.25 + 0.75 * Coast) * (1.0 - 0.8 * smoothstep(0.1, 0.45, High)) * smoothstep(0.32, 0.62, max(cos(Lat), 0.0));
+		Settled *= 1.0 - Camps * (1.0 - smoothstep(0.03, 0.09, Edge));
+		// (Towns go dark in a ring, and come back slowly.)
+		const float Lit = Learning * (1.0 - smoothstep(0.0, 0.6, Fire) * saturate(1.6 - 1.4 * abs(House.z * 0.1 - Fire)));
+		float Towns = SlonkGlassTowns(N, Seed, Lit, Settled, PixG);
+		// The roads between them, once there are engines and leave to pass.
+		const float Road = exp(-pow((SlonkPlumeNoise(N * 9.0 + Seed * 3.0) - 0.5) / max(0.012, PixG * 9.0), 2.0)) * min(0.012 / max(PixG * 9.0, 0.012), 1.0);
+		Towns += 0.55 * Road * Leagued * smoothstep(2.2, 3.4, Learning) * Settled;
+		const float3 Hearth = float3(1.0, 0.42, 0.12), Wire = float3(1.0, 0.74, 0.40), White = float3(0.86, 0.92, 1.0);
+		const float3 TownCol = lerp(lerp(Hearth, Wire, smoothstep(1.5, 3.2, Learning)), White, 0.7 * smoothstep(3.4, 5.0, Learning));
+		// (The nights are half of every tenth of a second: what is lit by night is seen at half, over the day's half.)
+		Night = Towns * (0.20 + 0.60 * smoothstep(0.5, 3.5, Learning) + 0.20 * Learning * smoothstep(3.0, 4.0, Learning));
+		// (Flashes, each a soft light and not a square of it: one scatter of them giving way to the next, five in a second.)
+		const float Beat = floor(Time * 5.0), Half = frac(Time * 5.0);
+		const float Flick = lerp(SlonkPlumeNoise(N * 110.0 + 13.7 * fmod(Beat, 61.0)), SlonkPlumeNoise(N * 110.0 + 13.7 * fmod(Beat + 1.0, 61.0)), Half * Half * (3.0 - 2.0 * Half));
+		float Front = Camps * Land * exp(-Edge * Edge / 0.0009) * smoothstep(0.66, 0.92, Flick) + smoothstep(0.02, 0.5, Fire) * Settled * smoothstep(0.68, 0.94, Flick);
+
+		// Weather too quick to be seen as weather: the mean of it, combed out along the wind into bands that shift a little.
+		// (Where the rains fall: a belt under the lamp, and one either side, with clear air between.)
+		const float Belts = 0.55 * exp(-pow((Lat - 0.6 * Felt) / 0.16, 2.0)) + 0.40 * exp(-pow((abs(Lat - 0.3 * Felt) - 0.85) / 0.20, 2.0));
+		const float3 Comb = float3(N.xy * 2.2, N.z * 26.0) + 0.9 * SlonkGlassFbm(N * 2.6 + Seed, 3);
+		const float Wisps = SlonkGlassFbm(Comb + float3(Time * 0.06, -Time * 0.05, Seed), 5);
+		const float Veil = saturate((Belts + 0.16) * smoothstep(0.34, 0.74, Wisps) * 1.7) * 0.85;
+		const float3 Lit3 = Ground * Light * LampCol;
+		// What they make of the ship, that does not move in their sky: while she is a sign to them a ring of fires on the ground
+		// under her (the shell's own +X, where she lay when she came), and when she is a god another, and roads to it.
+		{
+			const float Toward = acos(clamp(N.x, -1.0, 1.0)), Round = atan2(N.z, N.y) / 6.2831853;
+			const float Wr = max(0.0026, PixG);
+			const float Fires = 0.45 + 0.55 * SlonkPlumeHash(float3(floor(Round * 96.0), 4.0, floor(Time * 3.0)));
+			const float Ray = abs(frac(Round * 12.0) - 0.5) / 12.0 * 6.2831853 * sin(Toward);
+			const float God = smoothstep(2.2, 3.0, Awe);
+			const float Figure = exp(-pow((Toward - 0.075) / Wr, 2.0)) + God * (exp(-pow((Toward - 0.125) / Wr, 2.0)) + 0.7 * exp(-pow(Ray / Wr, 2.0)) * smoothstep(0.070, 0.078, Toward) * (1.0 - smoothstep(0.16, 0.24, Toward)));
+			Front += 0.55 * Figure * Fires * min(0.0026 / Wr, 1.0) * smoothstep(1.2, 2.0, Awe) * lerp(0.35, 1.0, Land);
+		}
+		Col = lerp(Lit3, 0.80 * Light * LampCol, Veil) + TownCol * Night * (1.0 - 0.6 * Veil) + float3(1.0, 0.25, 0.05) * Front * 1.6;
+		Ground = lerp(Ground, float3(0.7, 0.72, 0.75), 0.6 * Veil);
+	}
+	// The air between the ground and the shell, lit by the lamp: thin seen straight through, thick along the edge, and
+	// thickest where the ray goes nearest the ground.
+	const float T0 = -B - sqrt(Disc), T1 = bGround ? Tg : -B + sqrt(Disc);
+	const float Low = bGround ? 1.0 : exp(-(length(G) - GLASS_GROUND) / 0.016);
+	const float Air = 1.0 - exp(-(T1 - T0) * (bGround ? 1.3 : 3.2 * Low + 0.12));
+	const float3 AirCol = lerp(float3(0.16, 0.36, 0.86), float3(0.62, 0.78, 1.0), pow(Air, 3.0));
+	Col = lerp(Col, AirCol * LampCol * (LampOn * (0.22 + 0.78 * Day)), (bGround ? 0.62 : 0.95) * Air);
+
+	// The lamp's ring, on the near side and the far: where the ray passes it.
+	{
+		const float Rg = GLASS_LAMP * cos(Decl), Zg = GLASS_LAMP * sin(Decl);
+		const float Cl = dot(O, O) - GLASS_LAMP * GLASS_LAMP, Dl = B * B - Cl;
+		if (Dl > 0.0)
+		{
+			const float Sl = sqrt(Dl);
+			const float3 L0 = O + D * (-B - Sl), L1 = O + D * (-B + Sl);
+			const float Wide = max(0.0035, 1.2 * Pix * (-B));
+			const float K = min(0.0035 / Wide, 1.0);
+			float Ring = exp(-pow((L0.z - Zg) / Wide, 2.0)) * K + 0.10 * exp(-abs(L0.z - Zg) / 0.03);
+			if (!bGround) { Ring += exp(-pow((L1.z - Zg) / Wide, 2.0)) * K; }
+			Col += LampCol * Ring * 3.2 * LampOn;
+		}
+	}
+	// The glass: ribs of it, faint, meeting at the wheels; what it hides by the slant; cracks with the light coming through.
+	const float Lon = atan2(Ns.y, Ns.x), Ls = asin(clamp(Ns.z, -1.0, 1.0));
+	const float PixS = Pix * T0 / max(Facing, 0.12);
+	const float Rw = max(0.0016, 0.8 * PixS);
+	const float DLon = abs(frac(Lon / 6.2831853 * 24.0) - 0.5) / 24.0 * 6.2831853 * cos(Ls), DLat = abs(frac(Ls / 3.14159265 * 12.0) - 0.5) / 12.0 * 3.14159265;
+	const float Rib = (exp(-pow(DLon / Rw, 2.0)) + exp(-pow(DLat / Rw, 2.0))) * min(0.0016 / Rw, 1.0);
+	const float Pole = length(Ns.xy), Spoke = exp(-pow((Pole - 0.055) / max(0.006, PixS), 2.0));
+	Col *= 1.0 - 0.55 * saturate(Rib) * (1.0 - Opened);
+	Col = lerp(Col, float3(0.75, 0.66, 0.45) * 0.35, saturate(Spoke) * 0.8 * (1.0 - Opened));
+	Col *= lerp(0.45, 1.0, pow(saturate(Facing * 1.6), 0.6));
+	if (Cracks > 0.0)
+	{
+		const float Vein = abs(SlonkGlassFbm(Ns * 6.0 + Seed, 5) - 0.5) + 0.5 * abs(SlonkGlassFbm(Ns * 17.0 + Seed, 3) - 0.5);
+		Col += float3(0.9, 0.95, 1.0) * exp(-Vein / max(0.004 + 0.02 * Cracks, 0.6 * PixS)) * Cracks * 1.8 * (1.0 - Opened);
+	}
+	// Opened: no glass, no lamp; the star's own light on the ground, and night on the side away from it.
+	// (The sky they have of their own then, along the edge.)
+	const float Rim = bGround ? pow(1.0 - saturate(-dot(D, N)), 2.5) : 1.0;
+	OutBase = lerp(float3(0.012, 0.014, 0.018), lerp(Ground, float3(0.30, 0.52, 0.92), 0.8 * Rim), Opened);
+	OutRough = lerp(0.20, 0.80, Opened);
+	OutSpec = lerp(0.12, 0.2, Opened);
+	OutN = normalize(lerp(Ns, N, Opened));
+	// (A normal is kept to a thousandth or two: close to, where it hardly turns across the picture, the star's glint would
+	// stand in squares. Scattered by as much, pixel by pixel and frame by frame, it comes out smooth.)
+	const float3 Pick = float3(floor(D.xy * 9000.0), floor(D.z * 9000.0) + 131.0 * View.StateFrameIndexMod8);
+	OutN += (float3(SlonkPlumeHash(Pick), SlonkPlumeHash(Pick + 17.0), SlonkPlumeHash(Pick + 43.0)) - 0.5) * 0.002;
+	const float3 Own = (bGround ? float3(1.0, 0.86, 0.62) * Night * 1.2 : 0.0);
+	// (The sweep of the opening: from the poles, where the wheels are, to the middle.)
+	Col = lerp(Col, Own, Opened) + float3(0.8, 0.9, 1.0) * 1.5 * exp(-pow((Opened - 0.5) / 0.22, 2.0)) * step(0.001, Whole) * (1.0 - Whole);
+	if (!bGround && length(G) > lerp(1.0, GLASS_GROUND + 0.006, Opened)) { OutMask = 0.0; }
+	return Col;
+}

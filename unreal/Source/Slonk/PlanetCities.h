@@ -33,8 +33,10 @@ struct FTownSite
 
 namespace SlonkCities
 {
-	/** The settlement weight (region x cluster x town) at a planet-local point, the shader's formula without the land gating. */
-	float SettlementAt(const FVector& LocalCm);
+	/** The settlements' weight at a planet-local point, 0..1, of the regions (Level 0) or of the clusters in them (1), as the
+	 *  terrain material weighs them (its SlonkWeightNear): a city stands at a cluster point by the regions' there, a town at
+	 *  a town point by both, and the lights and the roads between go by both. For the tests. */
+	SLONK_API float SettleWeightAt(const FVector& LocalCm, int32 Level);
 	double CityRadiusCm(float Region);
 	double TownRadiusCm(float Strength);
 	/** Cities at the cluster points and towns at the town points outside them, within ReachCm of a planet-local point,

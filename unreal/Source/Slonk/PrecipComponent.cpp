@@ -90,7 +90,6 @@ void UPlanetPrecipComponent::Suspend()
 	Why = TEXT("the world is not looked at from close by");
 	bHaveView = false;
 	WetShown = -1.f;
-	WetSkyShown = -1.f;
 	RainShown = -1.f;
 	Stop();
 }
@@ -98,7 +97,6 @@ void UPlanetPrecipComponent::Suspend()
 void UPlanetPrecipComponent::TerrainRemade()
 {
 	WetShown = -1.f;
-	WetSkyShown = -1.f;
 	RainShown = -1.f;
 }
 
@@ -214,13 +212,6 @@ void UPlanetPrecipComponent::UpdateView(const APlayerController* PC, const FVect
 	{
 		Planet->Terrain->SetScalarParameter(TEXT("Wetness"), WetDrawn);
 		WetShown = WetDrawn;
-	}
-	// Its standing water mirrors the sky, grey under cloud: the sun's share the clouds let through.
-	const float SkyShare = (float)(1.0 - FMath::Clamp(Shade, 0.0, 1.0));
-	if (Planet->Terrain && WetDrawn > 0.f && FMath::Abs(SkyShare - WetSkyShown) > 0.02f)
-	{
-		Planet->Terrain->SetScalarParameter(TEXT("WetSky"), SkyShare);
-		WetSkyShown = SkyShare;
 	}
 	// Rings where its drops land on standing water about the camera (the terrain's RainRate: mm an hour of liquid reaching
 	// the ground; none under snow).

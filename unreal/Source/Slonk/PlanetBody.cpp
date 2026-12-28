@@ -4,7 +4,9 @@
 #include "Components/PostProcessComponent.h"
 #include "PlanetTerrainComponent.h"
 #include "PlanetFaunaComponent.h"
+#include "PlumesComponent.h"
 #include "PrecipComponent.h"
+#include "SpringsComponent.h"
 #include "FogComponent.h"
 #include "LightningComponent.h"
 #include "FaunaProfile.h"
@@ -82,6 +84,8 @@ static TAutoConsoleVariable<int32> CVarLandShaped(TEXT("slonk.Land.Shaped"), 1,
 	TEXT("The land between a world's main valleys shaped by its water (1, the default), or its ranges' ridges and gullies and its small valleys as before (0)"));
 static TAutoConsoleVariable<int32> CVarLandDetail(TEXT("slonk.Land.Detail"), 1,
 	TEXT("Cut the land between a worn world's rivers by the water finer than its model's cells, in tiles of 24 km made as the ground near the view needs them (1, the default), or with the field's own small valleys (0)"));
+static TAutoConsoleVariable<int32> CVarLandLiquids(TEXT("slonk.Land.Liquids"), 1,
+	TEXT("Colour each lake and river by what its water carries: mud, rock flour, peat, lime, salt, sulphur, algae (1, the default), or all of a world's alike (0)"));
 static TAutoConsoleVariable<int32> CVarLandRain(TEXT("slonk.Land.Rain"), 1,
 	TEXT("Bring each world's land its rain by its winds (1, the default: windward coasts and slopes and the rising air's bands wetter, the lee of ranges, the subtropics and the far inland drier), or leave its rain the field's own (0). Read when a world's model is made"));
 static TAutoConsoleVariable<int32> CVarLandCells(TEXT("slonk.Land.Cells"), SlonkLand::GameCells,
@@ -526,6 +530,12 @@ double APlanetBody::GetSurfaceGravityCmS2() const
 	return (4.0 / 3.0) * PI * G * Rho * R * 100.0;
 }
 
+void APlanetBody::GetScatteringAirKm(float& OutScaleKm, float& OutDepthKm) const
+{
+	OutScaleKm = Style.AtmosphereScaleHeightKm > 0.f ? Style.AtmosphereScaleHeightKm : FMath::Clamp(Style.AtmosphereDepth * RadiusKm * 0.3f, 8.f, 120.f) * (8.f / 60.f);
+	OutDepthKm = Style.AtmosphereHeightKm > 0.f ? Style.AtmosphereHeightKm : OutScaleKm * 7.5f;
+}
+
 double APlanetBody::GetRadiusCm() const
 {
 	return FMath::Max(RadiusKm, 1.f) * 100000.0;
@@ -870,6 +880,16 @@ void APlanetBody::ResolveStyleFromArchetype()
 			S.MariaStrength = 0.f;
 			S.Lineae = 0.f;
 		}
+		// A sea under the ice of an icy moon without air may come up through it (IcePlumes.h), on two in five; one asked for, as every ringed giant's is,
+		// has it. (A stream of its own, so nothing else a moon rolls moves.)
+		if (ResolvedMoonKind == EMoonKind::Icy && !bHazyMoon)
+		{
+			FRandomStream Deep(static_cast<int32>(Hash * 2246822519u + 0x1ceu));
+			const float Has = Deep.FRand(), Much = Deep.FRandRange(0.55f, 1.f);
+			S.Plumes = bForceMoonKind ? 1.f : (Has < 0.4f ? Much : 0.f);
+			// (Their snow has buried the other cracks of most such moons, and the ice bared in their own is blue.)
+			if (S.Plumes > 0.f && !bForceMoonKind) { S.Lineae = 0.f; S.StainColor = FLinearColor(0.55f, 0.80f, 0.90f); }
+		}
 		break;
 	}
 	}
@@ -898,6 +918,14 @@ void APlanetBody::ResolveStyleFromArchetype()
 		ScaleKm *= Extra.FRandRange(0.85f, 1.2f);
 		S.AtmosphereScaleHeightKm = ScaleKm;
 		S.AtmosphereHeightKm = FMath::Min(S.AtmosphereScaleHeightKm * 12.f, RadiusKm * 0.15f);
+		// A giant's plain shell is a tenth of its radius deep, many times its air: its glow falls off as much the faster, to
+		// a rim about as wide as the air's, so little shows when the one takes over from the other. (By eye: 6 to 8 for the
+		// level's small ice giant, 9000 km, whose shell is some 4 times its air; 14 for a gas giant of 69000 km, at 20 times.
+		// 14 is the most, and what most giants get.)
+		if (Type == EPlanetArchetype::GasGiant || Type == EPlanetArchetype::IceGiant)
+		{
+			S.Falloff = FMath::Clamp(1.7f * S.AtmosphereDepth * RadiusKm / FMath::Max(S.AtmosphereHeightKm, 1.f), S.Falloff, 14.f);
+		}
 	}
 	// The volumetric cloud layer per world, km above the surface, and the cloud shell's height with it.
 	{
@@ -1732,6 +1760,29 @@ void APlanetBody::UpdateAurora(float DeltaTime)
 		MID->SetVectorParameterValue(TEXT("AuroraPhaseB"), FLinearColor((float)AuroraPhase[3], (float)AuroraPhase[4], (float)AuroraPhase[5], 0.f));
 		MID->SetScalarParameterValue(TEXT("AuroraPhaseC"), (float)AuroraPhase[6]);
 	}
+}
+
+FVector APlanetBody::FieldSeedAt(const FVector& L) { return FVector(FMath::Frac(L.X / 7.3e9) * 100.0, FMath::Frac(L.Y / 5.1e9) * 100.0, FMath::Frac(L.Z / 3.7e9) * 100.0); }
+
+void APlanetBody::UpdatePlumes()
+{
+	if (Style.Plumes <= 0.f)
+	{
+		if (Plumes) { Plumes->Suspend(); }
+		return;
+	}
+	const UWorld* World = GetWorld();
+	const APlayerController* PC = World && World->IsGameWorld() ? World->GetFirstPlayerController() : nullptr;
+	if (!PC || bBeyondHorizon || !Body) { return; }
+	if (!Plumes)
+	{
+		Plumes = NewObject<UPlanetPlumesComponent>(this, TEXT("Plumes"));
+		Plumes->RegisterComponent();
+	}
+	if (!Plumes->IsFor(FieldSeedAt(GetSeedLocation()), GetRadiusCm(), Style.Plumes)) { Plumes->SetMoon(MakeTerrainParams(), GetSurfaceGravityCmS2(), GetDisplayName()); }
+	FVector ViewLoc; FRotator ViewRot;
+	PC->GetPlayerViewPoint(ViewLoc, ViewRot);
+	Plumes->UpdateView(ViewLoc, GetStarDirection(), AuroraSunlit, PC->PlayerCameraManager ? PC->PlayerCameraManager->GetFOVAngle() : 90.0);
 }
 
 FPlanetCirculation APlanetBody::GetCirculation() const
@@ -2670,13 +2721,17 @@ FString APlanetBody::DescribeCloudColumn()
 	const FVector CloudUp = FVector(Vc(TEXT("CloudZ")).R, Vc(TEXT("CloudZ")).G, Vc(TEXT("CloudZ")).B);
 	float LayTop = 1.f, LayK = 1.f;
 	SlonkWeather::DeckLayerFrame((float)FVector::DotProduct(FVector(Cam.R, Cam.G, Cam.B).GetSafeNormal(), CloudUp.GetSafeNormal()), DeckL.G, DeckL.B, LayTop, LayK);
+	// (And how much thinner it is drawn from the camera's height: SlonkHighThin.)
+	const float Weak = FMath::Lerp(0.25f, 1.f, FMath::SmoothStep(0.3f, 1.f, E + 0.3f * (Dx - 0.5f)));
+	const float TauFull = 4.0e-5f * Sc(TEXT("CloudsDensity")) * 0.75f * FMath::Lerp(HCu, HSh * Weak, Ty) * Span;
+	const float Thin = SlonkWeather::HighThin((float)CamKm, E, Ty, FMath::Clamp(DeckL.R, 0.f, 1.f), TauFull);
 	FString Prof;
 	for (int32 K = 0; K <= 20; ++K)
 	{
 		const float S = 0.05f * K;
 		// (None where the field leaves the sky clear, nor at the layer's floor and roof; the layers in the column's share
 		// of the cover, their haze at the cover itself; their churn by the streaks as the detail map has them, unclipped.)
-		const float Earth = Kd * FMath::Lerp(Heap(S), Deck(S) * FMath::Lerp(0.25f, 1.f, FMath::SmoothStep(0.3f, 1.f, E + 0.3f * (Dx - 0.5f))), Ty);
+		const float Earth = Thin * Kd * FMath::Lerp(Heap(S), Deck(S) * Weak, Ty);
 		const bool bHaze = DeckL.R >= 1.f && S > 1.04f * LayTop * ScF;
 		const float Lay = (bHaze ? C : Kd) * LayK * SlonkWeather::DeckLayerShare(S / FMath::Max(LayTop * ScF, 1.0e-3f)) * FMath::Lerp(0.6f, 1.4f, Sat(Dm.R - 0.18f));
 		const float DLow = E > 0.f && S > 0.f && S < 1.f ? FMath::Lerp(Earth, Lay, FMath::Clamp(DeckL.R, 0.f, 1.f)) : 0.f;
@@ -2685,10 +2740,11 @@ FString APlanetBody::DescribeCloudColumn()
 	// (A deck world's layers: how far they are on, their top and their haze's at the camera's latitude, the collar's factor.)
 	const FString LayersText = DeckL.R > 0.f ? FString::Printf(TEXT("; the deck in layers %.2f (its top's fall %.2f, its collar %.2f): its top %.1f km, its haze's %.1f km, its column's density x%.2f"),
 		DeckL.R, DeckL.G, DeckL.B, (Zb + LayTop * ScF * Span) / 1.0e5, (Zb + FMath::Min(2.f * LayTop * ScF, 1.f) * Span) / 1.0e5, LayK) : FString();
-	return FString::Printf(TEXT("the layer %.1f to %.1f km, the style's clouds %.1f km of it, radius %.1f km; the camera %.2f km up (%.3f of the layer); density %.2f, fade %.2f, trace %.0f km (the deck's sight %.1f km, as far as the renderer traces it in the deck); org (%.2f, %.2f, %.2f), tune (%.2f, %.2f, %.2f), shape (%.2f, %.2f, %.2f); the cloud map (%.3f, %.3f, %.3f): field %.2f, cover %.2f, type %.2f; the detail map (%.3f, %.3f, %.3f); an Earth's heaps' top %.3f (the middle column's, %.2f of it cloud), its deck's %.3f of the layer%s; extinction up the column:%s"),
+	return FString::Printf(TEXT("the layer %.1f to %.1f km, the style's clouds %.1f km of it, radius %.1f km; the camera %.2f km up (%.3f of the layer); density %.2f, fade %.2f, trace %.0f km (the deck's sight %.1f km, as far as the renderer traces it in the deck); org (%.2f, %.2f, %.2f), tune (%.2f, %.2f, %.2f), shape (%.2f, %.2f, %.2f); the cloud map (%.3f, %.3f, %.3f): field %.2f, cover %.2f, type %.2f; the detail map (%.3f, %.3f, %.3f); an Earth's heaps' top %.3f (the middle column's, %.2f of it cloud), its deck's %.3f of the layer%s; drawn from here %.3f as thick, a whole column hiding %.2f of what is under it; extinction up the column:%s"),
 		Zb / 1.0e5, Zt / 1.0e5, Zc / 1.0e5, Rkm, CamKm, SCam, Sc(TEXT("CloudsDensity")), Sc(TEXT("CloudsFade")), Sc(TEXT("CloudsTraceKm")),
 		DeckSightKm(GetActorLocation() + FVector(Cam.R, Cam.G, Cam.B)),
-		Org.R, Org.G, Org.B, Tune.R, Tune.G, Tune.B, Shape.R, Shape.G, Shape.B, Cm.R, Cm.G, Cm.B, E, C, Ty, Dm.R, Dm.G, Dm.B, HCu, Kd, HSh, *LayersText, *Prof);
+		Org.R, Org.G, Org.B, Tune.R, Tune.G, Tune.B, Shape.R, Shape.G, Shape.B, Cm.R, Cm.G, Cm.B, E, C, Ty, Dm.R, Dm.G, Dm.B, HCu, Kd, HSh, *LayersText,
+		Thin, E > 0.f ? 1.f - FMath::Exp(-TauFull * Thin) : 0.f, *Prof);
 }
 
 static FAutoConsoleCommandWithWorld GCloudsOrgDump(TEXT("slonk.Clouds.OrgDump"),
@@ -3014,9 +3070,11 @@ void APlanetBody::UpdateWorldClouds()
 		FMath::Clamp(CVarCloudsMSOcclusion.GetValueOnGameThread(), 0.f, 1.f), FMath::Clamp(CVarCloudsMSEccentricity.GetValueOnGameThread(), 0.f, 1.f), 0.f));
 	L->SetVectorParameterValue(TEXT("CloudsTune"), FLinearColor(FMath::Clamp(CVarCloudsColour.GetValueOnGameThread(), 0.f, 1.f),
 		FMath::Max(CVarCloudsPuffs.GetValueOnGameThread(), 0.f), WorldCloudInside(AltKm), 0.f));
-	// (Towers only where the storms are thunderheads, or charged air: dust and ash are the shell's to draw.)
+	// (Towers only where the storms are thunderheads, or charged air: dust and ash are the shell's to draw. None through a
+	// deck world's deck, whose storms are in it: from orbit they stood out of a Venus's smooth tops as speckled patches.)
 	const bool bTowers = StormKind == EStormKind::Thunder || StormKind == EStormKind::Ion;
-	L->SetVectorParameterValue(TEXT("CloudsShape"), FLinearColor(bTowers ? FMath::Max(CVarCloudsStorms.GetValueOnGameThread(), 0.f) : 0.f,
+	const float Towers = bTowers ? FMath::Max(CVarCloudsStorms.GetValueOnGameThread(), 0.f) * (1.f - FMath::SmoothStep(0.8f, 1.f, Style.CloudDeck)) : 0.f;
+	L->SetVectorParameterValue(TEXT("CloudsShape"), FLinearColor(Towers,
 		bHazyMoon ? 0.f : FMath::Max(CVarCloudsCirrus.GetValueOnGameThread(), 0.f), FMath::Max(CVarCloudsNear.GetValueOnGameThread(), 0.f), 0.f));
 	const FVector CamRel = ViewLoc - Centre;
 	L->SetVectorParameterValue(TEXT("DeckCamera"), FLinearColor((float)CamRel.X, (float)CamRel.Y, (float)CamRel.Z, 0.f));
@@ -3732,6 +3790,7 @@ void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
 					H->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 					H->SetGenerateOverlapEvents(false);
 					H->CastShadow = true;
+					H->bReceivesDecals = false;
 					H->bAffectDistanceFieldLighting = false;
 					H->SetCullDistances(0, (int32)(CityReachKm * 100000.f));
 					H->NumCustomDataFloats = 4;		// the building's size in metres, for the window grid, and its kind
@@ -3831,6 +3890,9 @@ void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
 		TArray<FTownSite> Towns;
 		SlonkCities::EnumerateTowns(P, Who, Centre, Reach, Towns);
 		Res->TownCount = Towns.Num();
+		// (The nearest first: where there are more than may be built, those farthest off go without. They come cities first, and
+		// where the cities alone were that many a town beside the view had no buildings.)
+		Towns.Sort([&Centre](const FTownSite& A, const FTownSite& B) { return FVector::DistSquared(A.LocalCm, Centre) < FVector::DistSquared(B.LocalCm, Centre); });
 		// (Laid out side by side, some at a time, and taken in their order up to the most there may be: one after another a
 		// country of cities was some seconds coming. A quarter of the task workers: the terrain's builds have half of them
 		// (UPlanetTerrainComponent::BuildSlots), and the rest are the frame's.)
@@ -3848,8 +3910,8 @@ void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
 			}, EParallelForFlags::BackgroundPriority | EParallelForFlags::Unbalanced);
 			for (int32 i = 0; i < Num; ++i)
 			{
-				Res->Towns.Add(Towns[i0 + i].Seed);
 				if (Built > 100000) { break; }
+				Res->Towns.Add(Towns[i0 + i].Seed);
 				for (int32 K = 0; K < Laid[i].Num(); ++K) { Built += Laid[i][K].Num(); Res->Instances[K].Append(MoveTemp(Laid[i][K])); }
 			}
 		}
@@ -4126,7 +4188,7 @@ FPlanetTerrainParams APlanetBody::MakeTerrainParams() const
 	const FPlanetStyle& S = Style;
 	const double R = GetRadiusCm();
 	const FVector L = const_cast<APlanetBody*>(this)->GetSeedLocation();
-	P.Seed = FVector(FMath::Frac(L.X / 7.3e9) * 100.0, FMath::Frac(L.Y / 5.1e9) * 100.0, FMath::Frac(L.Z / 3.7e9) * 100.0);
+	P.Seed = FieldSeedAt(L);
 	P.RadiusCm = R;
 	// Real proportions: Earth's tallest peak is 0.14% of its radius, Mars's 0.6%. The style's ReliefFraction was
 	// tuned for relief visible from orbit on the old displaced sphere, four times too tall for flying through. The caps
@@ -4155,6 +4217,7 @@ FPlanetTerrainParams APlanetBody::MakeTerrainParams() const
 	P.CraterScale = S.CraterScale;
 	P.Maria = S.MariaStrength;
 	P.Lineae = S.Lineae;
+	P.Plumes = S.Plumes;
 	P.IceCapStart = S.IceCapStart;
 	P.bLava = S.LavaEmissive > 0.f;
 	// Canyons scale with the body as its relief does (the figures are an Earth's; SlonkTerrain::ScaleWithWorld), so a
@@ -4413,6 +4476,63 @@ void APlanetBody::ReadLandFromDisk()
 	UE_LOG(LogTemp, Log, TEXT("%s: its worn land (6 x %d x %d cells) read from the disk in %.2f s, before its first chunks"), *GetDisplayName(), N, N, FPlatformTime::Seconds() - T0);
 }
 
+void APlanetBody::UpdateLiquids()
+{
+	const bool bWant = CVarLandLiquids.GetValueOnGameThread() != 0 && LandModel.IsValid() && LandModel->HasWater() && bTerrainActive && Terrain && TerrainParams.Land == LandModel;
+	if (LiquidsFuture.IsValid() && LiquidsFuture.IsReady())
+	{
+		Liquids = LiquidsFuture.Get();
+		LiquidsFuture = TFuture<TSharedPtr<const FLandLiquids, ESPMode::ThreadSafe>>();
+		// (For land since let go of or made again: no texture of it.)
+		if (!bWant || !LiquidsOf.HasSameObject(LandModel.Get())) { Liquids.Reset(); }
+		const double T0 = FPlatformTime::Seconds();
+		LiquidsMap = Liquids.IsValid() && LiquidsImage.IsValid() && LiquidsImage->IsValid() ? SlonkWeather::MakeTexture(*LiquidsImage, TEXT("LiquidMap")) : nullptr;
+		LiquidsImage.Reset();
+		if (Liquids.IsValid()) { UE_LOG(LogTemp, Log, TEXT("%s: what its waters carry worked out in %.2f s (%d lakes), its texture made in %.1f ms"), *GetDisplayName(), Liquids->Seconds, Liquids->Lakes.Num(), 1000.0 * (FPlatformTime::Seconds() - T0)); }
+		if (Terrain) { Terrain->SetLiquids(Liquids, LiquidsMap); }
+	}
+	if (LiquidsFuture.IsValid()) { return; }
+	if (!bWant)
+	{
+		if (Liquids.IsValid() || LiquidsMap)
+		{
+			Liquids.Reset();
+			LiquidsMap = nullptr;
+			if (Terrain) { Terrain->SetLiquids(nullptr, nullptr); }
+		}
+		LiquidsOf.Reset();
+		return;
+	}
+	FLiquidWorld World;
+	World.Fresh = Style.FreshColor; World.Ground = Style.LandColor2; World.Life = GroundLife(); World.DarkWash = Style.DarkWash;
+	if (LiquidsOf.HasSameObject(LandModel.Get()) && LiquidsFor == World) { return; }
+	LiquidsOf = LandModel;
+	LiquidsFor = World;
+	FPlanetTerrainParams P = TerrainParams;
+	P.Land.Reset();
+	P.Detail.Reset();
+	TSharedPtr<FWeatherImage, ESPMode::ThreadSafe> Image = MakeShared<FWeatherImage, ESPMode::ThreadSafe>();
+	LiquidsImage = Image;
+	auto Make = [Model = LandModel, P, World, Image]() -> TSharedPtr<const FLandLiquids, ESPMode::ThreadSafe>
+	{
+		const TSharedRef<FLandLiquids, ESPMode::ThreadSafe> L = SlonkLand::MakeLiquids(*Model, P, World);
+		if (!L->IsValid()) { return nullptr; }
+		// (No smaller mips: the faces lie side by side in it, and would run into one another.)
+		Image->W = 3 * L->Side(); Image->H = 2 * L->Side();
+		L->ToTexture(*Model, Image->Mips.AddDefaulted_GetRef());
+		L->Map.Empty();
+		L->LakeOf.Empty();
+		return L;
+	};
+	if (CVarLandSync.GetValueOnGameThread() != 0)
+	{
+		LiquidsFuture = MakeFulfilledPromise<TSharedPtr<const FLandLiquids, ESPMode::ThreadSafe>>(Make()).GetFuture();
+		UpdateLiquids();
+		return;
+	}
+	LiquidsFuture = Async(EAsyncExecution::ThreadPool, MoveTemp(Make));
+}
+
 void APlanetBody::DropLandModel()
 {
 	LandModel.Reset();
@@ -4465,6 +4585,11 @@ void APlanetBody::EnsureTerrain()
 		Lightning = NewObject<UPlanetLightningComponent>(this, TEXT("Lightning"));
 		Lightning->RegisterComponent();
 	}
+	if (!Springs)
+	{
+		Springs = NewObject<UPlanetSpringsComponent>(this, TEXT("Springs"));
+		Springs->RegisterComponent();
+	}
 	// A world near the player whose worn land is kept on the disk has it read now, before its first chunks are built, so
 	// they are built worn: nothing to swap a moment later, and nothing held while the view stands on its ground.
 	if (!bTerrainActive) { ReadLandFromDisk(); }
@@ -4512,6 +4637,7 @@ void APlanetBody::ApplyTerrainMaterialParams()
 	Terrain->SetVectorParameter(TEXT("OceanColor"), S.OceanColor);
 	Terrain->SetVectorParameter(TEXT("ShallowColor"), S.ShallowColor);
 	Terrain->SetVectorParameter(TEXT("FreshColor"), S.FreshColor);
+	Terrain->SetLiquids(Liquids, LiquidsMap);
 	Terrain->SetVectorParameter(TEXT("StainColor"), S.StainColor);
 	Terrain->SetVectorParameter(TEXT("CrustColor"), S.CrustColor);
 	Terrain->SetScalarParameter(TEXT("DarkWash"), S.DarkWash);
@@ -4570,8 +4696,7 @@ void APlanetBody::ApplyTerrainMaterialParams()
 	// The ship's stir as last given, to a material made anew; none over a sea with nothing in it to stir.
 	if (!bLivingSea) { ShipStirApplied = 0.f; }
 	Terrain->SetScalarParameter(TEXT("ShipStir"), ShipStirApplied);
-	// And the weather on the ground about the camera (its wetness, the sky its puddles mirror, the rain on its water),
-	// given again on the rain's next look.
+	// And the weather on the ground about the camera (its wetness, the rain on its water), given again on the rain's next look.
 	if (Precip) { Precip->TerrainRemade(); }
 }
 
@@ -4858,6 +4983,8 @@ void APlanetBody::TickView(float DeltaTime)
 			if (Precip) { Precip->UpdateView(PC, ViewLoc); }
 			// Lightning close by in the storm over it (after the rain, whose sky it reads; before the fog, which draws its glow).
 			if (Lightning) { Lightning->UpdateView(PC, ViewLoc); }
+			// The hot springs about it.
+			if (Springs) { Springs->UpdateView(PC, ViewLoc); }
 			// What hangs in the air about it (after the rain, whose sky it reads).
 			if (Fog) { Fog->UpdateView(PC, ViewLoc); }
 			// The seas' plankton and shoals as slonk.Fauna.Enable has it now.
@@ -4871,6 +4998,7 @@ void APlanetBody::TickView(float DeltaTime)
 			if (Fauna) { Fauna->Suspend(); }
 			if (Precip && !IsGiant()) { Precip->Suspend(); }
 			if (Fog) { Fog->Suspend(); }
+			if (Springs) { Springs->Suspend(); }
 			if (Lightning && !IsGiant()) { Lightning->Suspend(); }
 		}
 	}
@@ -4882,6 +5010,7 @@ void APlanetBody::TickView(float DeltaTime)
 		if (Fauna) { Fauna->Suspend(); }
 		if (Precip && !IsGiant()) { Precip->Suspend(); }
 		if (Fog) { Fog->Suspend(); }
+		if (Springs) { Springs->Suspend(); }
 		if (Lightning && !IsGiant()) { Lightning->Suspend(); }
 	}
 	// A world not being updated keeps no animals: nothing would move them, or write them as it turns. Nor rain.
@@ -4890,6 +5019,7 @@ void APlanetBody::TickView(float DeltaTime)
 		if (Fauna) { Fauna->Suspend(); }
 		if (Precip && !IsGiant()) { Precip->Suspend(); }
 		if (Fog) { Fog->Suspend(); }
+		if (Springs) { Springs->Suspend(); }
 		if (Lightning && !IsGiant()) { Lightning->Suspend(); }
 	}
 	// A giant's decks round the camera, while the layer is drawn over it, and what falls among them (made for a giant
@@ -4989,6 +5119,7 @@ void APlanetBody::Tick(float DeltaTime)
 	PollWeatherMap(DeltaTime);
 	UpdateGiantFace();
 	UpdateAurora(DeltaTime);
+	UpdatePlumes();
 	// The shell drifts round as a whole by the game's clock (its winds, roughly), except while its weather map moves:
 	// then the map's own weather does the moving, each latitude its own way, and the shell holds still under it.
 	// The ground's cloud shadows (the surface's own noise, turned by its CloudYaw, not drawn from the map) keep going round
@@ -5043,6 +5174,7 @@ void APlanetBody::Tick(float DeltaTime)
 			}
 		}
 		UpdateLandModel();
+		UpdateLiquids();
 	}
 
 	// The ring rocks' instances written for this frame (their sets turn with the ring frame; the GPU moves them).

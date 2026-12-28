@@ -1,0 +1,307 @@
+// Slonk - what stands up out of the ground: an icy moon's jets (M_IcePlume, tools/planet_materials/plume_material.py;
+// unreal/Source/Slonk/IcePlumes.h says where they are). Each is drawn over a box of its own: the ray from the camera is
+// walked through the jet inside it, by the box's far faces, so that it is drawn once from outside and from within, and to
+// the scene's own depth, as the depth test is off.
+//
+// Lengths are in the jet's own height, from its vent, which stands half of it down the box from its middle.
+
+#pragma once
+
+// A number of its own for each point of the lattice, 0..1. In whole numbers: by fractions, a corner reckoned from the cells either
+// side of it came out a rounding apart, and one in a thousand of them 0 on one side and 1 on the other, a line across a pool.
+float SlonkPlumeHash(float3 P)
+{
+	const int3 I = (int3)round(P);
+	uint H = ((uint)I.x * 73856093u) ^ ((uint)I.y * 19349663u) ^ ((uint)I.z * 83492791u);
+	H = (H ^ (H >> 13)) * 0x5bd1e995u;
+	H = (H ^ (H >> 15)) * 0x27d4eb2du;
+	H ^= H >> 13;
+	return (float)(H & 0xffffu) / 65535.0;
+}
+
+// Value noise, 0..1.
+float SlonkPlumeNoise(float3 P)
+{
+	const float3 I = floor(P);
+	float3 F = P - I;
+	F = F * F * (3.0 - 2.0 * F);
+	const float2 O = float2(0.0, 1.0);
+	return lerp(
+		lerp(lerp(SlonkPlumeHash(I + O.xxx), SlonkPlumeHash(I + O.yxx), F.x), lerp(SlonkPlumeHash(I + O.xyx), SlonkPlumeHash(I + O.yyx), F.x), F.y),
+		lerp(lerp(SlonkPlumeHash(I + O.xxy), SlonkPlumeHash(I + O.yxy), F.x), lerp(SlonkPlumeHash(I + O.xyy), SlonkPlumeHash(I + O.yyy), F.x), F.y), F.z);
+}
+
+// How wide a jet is at a height: from its vent it opens straight, and wider as its grains slow near the top.
+float SlonkJetWidth(float H, float W0, float Spread)
+{
+	return W0 + Spread * H * (1.0 + 0.7 * H * H);
+}
+
+// Two angles and a depth: where a ray (from O along D) lies in the box of a jet, x in, y out. x over y: not in it.
+float2 SlonkJetSpan(float3 O, float3 D, float3 Z, float Reach)
+{
+	const float Oz = dot(O, Z), Dz = dot(D, Z);
+	const float3 Op = O - Z * Oz, Dp = D - Z * Dz;
+	const float A = max(dot(Dp, Dp), 1.0e-9), B = dot(Op, Dp), C = dot(Op, Op) - Reach * Reach;
+	const float Disc = B * B - A * C;
+	if (Disc <= 0.0) { return float2(1.0, 0.0); }
+	const float Sq = sqrt(Disc);
+	float In = (-B - Sq) / A, Out = (-B + Sq) / A;
+	if (abs(Dz) > 1.0e-6)
+	{
+		const float T0 = -Oz / Dz, T1 = (1.0 - Oz) / Dz;
+		In = max(In, min(T0, T1)); Out = min(Out, max(T0, T1));
+	}
+	else if (Oz < 0.0 || Oz > 1.0) { return float2(1.0, 0.0); }
+	return float2(max(In, 0.0), Out);
+}
+
+// An icy moon's jet, sunlit grains against black: what it adds (times its radiance). P the pixel on the box and C the camera,
+// both less the box's middle; Ax the jet's way, Side the way it leans from (Lean the sine of how far); Height its height, Rad
+// the moon's radius, W0 its vent's half width, cm; Spread how it opens; Dist how far the scene is along the ray, cm; Sun the way
+// to the star; Pix a pixel's width, rise over run.
+float SlonkIceJet(float3 P, float3 C, float3 Ax, float3 Side, float Lean, float Height, float Rad, float W0, float Spread, float Seed, float Dist,
+	float3 Sun, float Pix, float Time, float Jit)
+{
+	const float3 Z = normalize(Ax), X = normalize(Side), D = normalize(P - C);
+	const float3 O = C / Height + 0.5 * Z;
+	const float Wv = W0 / Height;
+	float2 Span = SlonkJetSpan(O, D, Z, 2.3 * SlonkJetWidth(1.0, Wv, Spread));
+	Span.y = min(Span.y, Dist / Height);
+	if (Span.y <= Span.x) { return 0.0; }
+	const float Oz = dot(O, Z), Dz = dot(D, Z);
+	const float3 Op = O - Z * Oz, Dp = D - Z * Dz;
+	// Samples two ways: by even angles about the ray's nearest to the jet's middle, where most of it is from the side; and evenly in the
+	// logarithm of its width on the way along it, for a ray that runs up or down it, where it is as thick by its narrow foot as
+	// through all its height above. Each sample counts by how close both ways together would put them there, so none of them stands
+	// for more than its share (one way alone, a few pixels at its foot were tens of times too bright, and others each frame).
+	const float Tc = clamp(-dot(Op, Dp) / max(dot(Dp, Dp), 1.0e-9), Span.x, Span.y);
+	const float Hc = saturate(Oz + Dz * Tc);
+	const float Near = max(length(Op + Dp * Tc), 0.5 * max(SlonkJetWidth(Hc, Wv, Spread), Tc * Pix));
+	const float A0 = atan((Span.x - Tc) / Near), A1 = atan((Span.y - Tc) / Near);
+	const float Wa = Wv + Spread * saturate(Oz + Dz * Span.x), Wb = Wv + Spread * saturate(Oz + Dz * Span.y), Lw = log(Wb / Wa);
+	const bool bFlat = abs(Lw) < 1.0e-3;
+	const int Na = 9, Nw = 5, N = Na + Nw;
+	const float3 Up = normalize(Z * sqrt(saturate(1.0 - Lean * Lean)) + X * Lean);
+	const float Rr = Rad / Height;
+	const float3 Y = cross(Z, X), S = normalize(Sun);
+	float Sum = 0.0;
+	for (int I = 0; I < N; ++I)
+	{
+		float T;
+		if (I < Na) { T = Tc + Near * tan(lerp(A0, A1, (I + Jit) / Na)); }
+		else
+		{
+			const float U = (I - Na + frac(Jit + 0.5)) / Nw;
+			T = bFlat ? lerp(Span.x, Span.y, U) : ((Wa * exp(Lw * U) - Wv) / Spread - Oz) / Dz;
+		}
+		const float H = Oz + Dz * T;
+		if (H <= 0.0 || H >= 1.0) { continue; }
+		const float3 Q = Op + Dp * T;
+		// (No thinner than a pixel, and so much the fainter: a jet some hundreds of metres across is seen from thousands of km.)
+		const float W = SlonkJetWidth(H, Wv, Spread), We = max(W, 0.8 * T * Pix);
+		const float R2 = dot(Q, Q) / (We * We);
+		if (R2 > 5.0) { continue; }
+		const float Off = T - Tc, ByAngle = Near / ((Off * Off + Near * Near) * max(A1 - A0, 1.0e-9));
+		const float ByWidth = bFlat ? 1.0 / max(Span.y - Span.x, 1.0e-12) : abs(Dz) * Spread / ((Wv + Spread * H) * abs(Lw));
+		const float Dt = 1.0 / (Na * ByAngle + Nw * ByWidth);
+		// Threads of it, each straight out of the vent, thick and thin as the vent gutters, moving up.
+		const float2 Qw = float2(dot(Q, X), dot(Q, Y)) / W;
+		const float Rise = sqrt(H);
+		const float T1 = SlonkPlumeNoise(float3(Qw * 3.1 + Seed, Rise * 3.0 - Time * 0.015 + Seed)), T2 = SlonkPlumeNoise(float3(Qw * 9.0 - Seed, Rise * 9.0 - Time * 0.04));
+		const float Thread = pow(0.62 * T1 + 0.38 * T2, 3.0) * 5.5;
+		// As much of it passes every height, spread wider and slower the higher; but the most of its grains are slow, and fall back
+		// from low down, and only the finest go to the top.
+		const float Up1 = (0.72 * exp(-7.0 * H) + 0.28 * (1.0 - H)) * (1.0 - H) * pow((Wv + 0.02 * Spread) / (W + 0.02 * Spread), 0.5);
+		// The moon's own shadow on it (all of it clear of the ground's own edge, so that it comes on evenly past the moon's middle).
+		const float3 M = Q + Z * H + Up * Rr;
+		const float Ms = dot(M, S);
+		const float Lit = Ms > 0.0 ? 1.0 : smoothstep(0.991 * Rr, 0.9999 * Rr, sqrt(max(dot(M, M) - Ms * Ms, 0.0)));
+		Sum += exp(-R2) * (0.25 + Thread) * Up1 * Lit * (W / (We * We)) * Dt;
+	}
+	// Grains of a micron or so throw most of the light on ahead: a jet between the eye and the star is the brightest by far.
+	const float Mu = dot(S, D), G = 0.72;
+	const float Phase = 0.42 + 0.5 * min((1.0 - G * G) / pow(max(1.0 + G * G - 2.0 * G * Mu, 1.0e-3), 1.5), 5.0);
+	return 0.56 * Sum * Phase;
+}
+
+// ---- steam and water in a world's own air (M_Steam; unreal/Source/Slonk/HotGround.h) ----
+
+// How wide a column of steam is at a height, from a mouth R0 across its half: it takes in air as it goes up, and spreads.
+float SlonkSteamWidth(float H, float R0)
+{
+	return R0 + 0.23 * H;
+}
+
+// Where the middle of the column is at a height: carried off downwind the more the higher it is, and wandering as the air does.
+float2 SlonkSteamMiddle(float H, float Hn, float W, float Lean, float Seed, float Time)
+{
+	const float U = log2(1.0 + H * 0.004) * 1.7 - Time * 0.16;
+	return float2(Lean * H * (0.35 + 0.65 * Hn), 0.0) + W * 0.75 * saturate(4.0 * Hn) * (float2(SlonkPlumeNoise(float3(U, Seed, 1.5)), SlonkPlumeNoise(float3(U, Seed, 7.5))) - 0.5);
+}
+
+// How thick the steam is at a place about the vent (Q: x downwind, y across, z up, cm), 0..1 or so; Fine: its billows too.
+float SlonkSteamAt(float3 Q, float R0, float Top, float Lean, float Seed, float Time, bool Fine)
+{
+	const float H = Q.z;
+	if (H <= 0.0 || H >= Top) { return 0.0; }
+	const float W = SlonkSteamWidth(H, R0), Hn = H / Top;
+	const float2 C = (Q.xy - SlonkSteamMiddle(H, Hn, W, Lean, Seed, Time)) / W;
+	const float Fade = smoothstep(0.0, 0.2 * R0 + 20.0, H) * (1.0 - smoothstep(0.35, 1.0, Hn));
+	const float R2 = dot(C, C);
+	if (!Fine) { return exp(-1.4 * R2) * Fade; }
+	if (R2 > 4.0) { return 0.0; }
+	// Billows as big as it is wide, growing as it does (evenly spaced up the logarithm of its width), rolling up through it.
+	const float Up = log(W / R0) * 3.0 - Time * 0.30;
+	const float3 N = float3(C * 1.15, Up) + Seed;
+	const float Lump = 0.58 * SlonkPlumeNoise(N) + 0.28 * SlonkPlumeNoise(N * 2.2 + 7.1) + 0.14 * SlonkPlumeNoise(N * 4.7 - 3.7);
+	// (Its edge is where the billows have it, the ragged part of it the more the higher.)
+	return smoothstep(0.0, 0.32, 1.08 - 0.62 * R2 - (1.25 + 0.5 * Hn) * (1.0 - Lump)) * Fade;
+}
+
+// How wide the spray of a geyser falls about it at a height, its water thrown up to Jet.
+float SlonkWaterWidth(float H, float R0, float Jet)
+{
+	const float Hn = saturate(H / Jet);
+	return R0 * 0.8 + 0.15 * Jet * sqrt(1.0 - Hn) * (0.25 + 0.75 * Hn) + 0.05 * H;
+}
+
+// How thick its water is at a place: a white column, a burst of drops at each surge, breaking into spray toward its top and
+// falling back about itself in threads.
+float SlonkWaterAt(float3 Q, float R0, float Jet, float Seed, float Time)
+{
+	const float H = Q.z;
+	if (H <= 0.0 || H >= Jet) { return 0.0; }
+	const float R = length(Q.xy), Fall = SlonkWaterWidth(H, R0, Jet), Core = R0 * 0.35 + 0.075 * H;
+	// (Which way it lies from the middle, and at the middle itself no way at all: a way that turned over there would split the column
+	// down it, one half higher than the other.)
+	const float2 A = Q.xy / sqrt(R * R + Core * Core);
+	// It comes up in bursts, each throwing its water as high as it will: its top ragged, lower out from the middle, and never still.
+	const float Burst = SlonkPlumeNoise(float3(A * 1.3 + Seed, Time * 0.9)) * 0.55 + SlonkPlumeNoise(float3(A * 3.1 - Seed, Time * 1.7)) * 0.25;
+	const float Crown = Jet * saturate(0.42 + 0.75 * Burst) * (1.0 - 0.45 * saturate(R / Fall));
+	const float Hn = H / max(Crown, 1.0);
+	if (Hn >= 1.15) { return 0.0; }
+	const float Slow = sqrt(max(1.0 - 0.85 * saturate(Hn), 0.05));
+	const float Up = SlonkPlumeNoise(float3(Q.xy / Core * 1.3 + Seed, H / (3.0 * R0 + 0.07 * Jet) - Time * 1.5 * Slow));
+	const float Fine = SlonkPlumeNoise(float3(Q.xy / Core * 3.4 - Seed, H / (1.0 * R0 + 0.022 * Jet) - Time * 2.6 * Slow));
+	const float Rain = SlonkPlumeNoise(float3(A * 4.5 + Seed, H / (3.0 * R0 + 0.12 * Jet) + Time * 1.1 * (1.0 - Slow) + 2.0 * R / Fall));
+	// Thick and white at its foot, feathering out toward the top, where it is drops and mist.
+	const float Thin = 1.0 - smoothstep(0.35, 1.1, Hn);
+	const float In = exp(-1.7 * R * R / (Core * Core)) * saturate(0.15 + 1.9 * Up * (0.35 + Fine) - 0.55 * saturate(Hn)) * (0.25 + 0.75 * Thin);
+	const float Out = exp(-2.2 * R * R / (Fall * Fall)) * saturate(Rain * 2.6 - 1.15) * 0.16 * Thin;
+	// (Gone by its top, not cut off there.)
+	return (In + Out) * (1.0 - smoothstep(0.8, 1.15, Hn));
+}
+
+// Where along a ray (from O along D) to look for a column about a line up from the vent, leaning Tilt downwind: where the ray is
+// inside the widening cone that holds it, Wide of its own half widths out, between its foot and its top. x over y: nowhere.
+float2 SlonkColumnSpan(float3 O, float3 D, float Tilt, float R0, float Slope, float Top, float Wide)
+{
+	const float Dz = abs(D.z) < 1.0e-5 ? 1.0e-5 : D.z, T0 = -O.z / Dz, T1 = (Top - O.z) / Dz;
+	float2 S = float2(max(min(T0, T1), 0.0), max(T0, T1));
+	// (At each height a circle about the line, so: |xy - Tilt z|^2 = (Wide (R0 + Slope z))^2, along the ray.)
+	const float2 Da = float2(D.x - Tilt * D.z, D.y), Oa = float2(O.x - Tilt * O.z, O.y);
+	const float Dw = Wide * Slope * D.z, Ow = Wide * (R0 + Slope * O.z);
+	float A = dot(Da, Da) - Dw * Dw;
+	const float B = dot(Da, Oa) - Dw * Ow, C = dot(Oa, Oa) - Ow * Ow;
+	if (abs(A) < 1.0e-6) { A = 1.0e-6; }
+	const float Disc = B * B - A * C;
+	if (Disc <= 0.0)
+	{
+		// (A ray steeper than the cone's side that never meets it is inside it all the way; any other passes it by.)
+		return A > 0.0 ? float2(1.0, 0.0) : S;
+	}
+	const float Sq = sqrt(Disc), Ra = (-B - Sq) / A, Rb = (-B + Sq) / A, Lo = min(Ra, Rb), Hi = max(Ra, Rb);
+	// It crosses the cone and comes out; or, steeper than its side, goes in on the way up and stays in, or on the way down comes out.
+	if (A > 0.0) { return float2(max(S.x, Lo), min(S.y, Hi)); }
+	return D.z > 0.0 ? float2(max(S.x, Hi), S.y) : float2(S.x, min(S.y, Lo));
+}
+
+// Steam and a geyser's water over their vent: what they shine with (rgb) and hide (a). P the pixel on the box and C the camera,
+// both less the box's middle, cm; Ax up, Side downwind; Tall the box's height; R0 the vent's half width; Jet how high its water
+// stands now (0 none), Much how much steam there is, Lean how far the wind carries it, cm a cm up; Dist how far the scene is;
+// Sun the way to the star, SunE its light there (lux), Shade how much of it the clouds keep off, Sky the clear sky's own radiance;
+// Jit a pixel's own share of a step, 0..1.
+float4 SlonkSteam(float3 P, float3 C, float3 Ax, float3 Side, float Tall, float R0, float Jet, float Much, float Lean, float Seed,
+	float Dist, float3 Sun, float3 SunE, float Shade, float3 Sky, float Time, float Jit)
+{
+	const float3 Z = normalize(Ax), X = normalize(Side), Y = cross(Z, X), Dw = normalize(P - C);
+	const float3 D = float3(dot(Dw, X), dot(Dw, Y), dot(Dw, Z)), S = float3(dot(Sun, X), dot(Sun, Y), dot(Sun, Z));
+	const float3 O = float3(dot(C, X), dot(C, Y), dot(C, Z) + 0.5 * Tall);
+	// Droplets throw light ahead, and deep in a cloud every way alike. Under cloud the light comes from all of it.
+	const float Ahead = 0.85 + 1.5 * pow(saturate(dot(S, D)), 6.0);
+	// (Toward sunset the country about it, unseen here, comes to stand between it and the sun.)
+	const float3 Lit = SunE * ((1.0 - Shade) * 0.31830989 * smoothstep(-0.03, 0.14, S.z));
+	const float3 Round = Sky + SunE * (0.31830989 * saturate(S.z + 0.05) * (0.10 + 0.30 * Shade));
+	float4 Water = float4(0.0, 0.0, 0.0, 0.0);
+	float At = 1.0e30;
+	float2 Tw = Jet > 1.0 ? SlonkColumnSpan(O, D, 0.0, 0.8 * R0 + 0.12 * Jet, 0.05, Jet, 1.6) : float2(1.0, 0.0);
+	Tw.y = min(Tw.y, Dist);
+	if (Tw.y > Tw.x)
+	{
+		// (Evenly in angle about the column's middle, where its water is thickest and narrowest.)
+		const float Tc = clamp(-dot(O.xy, D.xy) / max(dot(D.xy, D.xy), 1.0e-4), Tw.x, Tw.y);
+		const float Hc = clamp(O.z + D.z * Tc, 0.0, Jet), Near = max(length(O.xy + D.xy * Tc), 0.6 * (R0 * 0.4 + 0.06 * Hc));
+		const float A0 = atan((Tw.x - Tc) / Near), A1 = atan((Tw.y - Tc) / Near);
+		const int M = 16;
+		float Clear = 1.0;
+		for (int J = 0; J < M; ++J)
+		{
+			const float A = lerp(A0, A1, (J + Jit) / M), Ca = cos(A);
+			const float T = Tc + Near * tan(A), Dt = Near / max(Ca * Ca, 1.0e-3) * (A1 - A0) / M;
+			const float3 Q = O + D * T;
+			const float Th = SlonkWaterAt(Q, R0, Jet, Seed, Time);
+			if (Th <= 0.003) { continue; }
+			const float Step = 1.0 - exp(-Th * 5.0 / (R0 * 0.4 + 0.06 * Q.z) * Dt);
+			Water.rgb += (Lit * (0.35 + 0.55 * saturate(1.0 - 0.5 * Th)) * Ahead + Round) * (Clear * Step);
+			Clear *= 1.0 - Step;
+			if (Clear < 0.01) { break; }
+		}
+		Water.a = 1.0 - Clear;
+		At = Tc;
+	}
+	float2 Ts = Much > 0.0 ? SlonkColumnSpan(O, D, 0.72 * Lean, R0, 0.23 + 0.28 * Lean, Tall, 2.3) : float2(1.0, 0.0);
+	Ts.y = min(Ts.y, Dist);
+	if (Ts.y <= Ts.x) { return Water; }
+	// The water stands in its steam: a sheet at its own middle, with the steam before it over it and what is behind it under. (Either
+	// one whole over the other, whichever was the nearer, turned over along a line down through the column seen across the wind.)
+	const int N = 20;
+	const float Dt = (Ts.y - Ts.x) / N;
+	float3 Light = float3(0.0, 0.0, 0.0);
+	float Clear = 1.0;
+	bool bPast = Water.a <= 0.0;
+	if (!bPast && At <= Ts.x) { Light = Water.rgb; Clear = 1.0 - Water.a; bPast = true; }
+	for (int I = 0; I < N; ++I)
+	{
+		const float From = Ts.x + I * Dt;
+		const bool bHere = !bPast && At < From + Dt;
+		const float3 Q = O + D * (From + Jit * Dt);
+		const float Th = SlonkSteamAt(Q, R0, Tall, Lean, Seed, Time, true);
+		float3 Glow = float3(0.0, 0.0, 0.0);
+		float Thick = 0.0;
+		if (Th > 0.003)
+		{
+			const float W = SlonkSteamWidth(Q.z, R0);
+			// What stands between it and the sun: its own body, a little way toward it.
+			const float Before = SlonkSteamAt(Q + S * (0.6 * W), R0, Tall, Lean, Seed, Time, false) * Much * 1.7;
+			Glow = Lit * (0.24 + 0.66 * exp(-Before)) * Ahead + Round * (0.8 + 0.2 * saturate(Q.z / Tall));
+			Thick = Th * Much * 3.4 / W * Dt;
+		}
+		const float Part = bHere ? saturate((At - From) / Dt) : 1.0;
+		const float Step = 1.0 - exp(-Thick * Part);
+		Light += Glow * (Clear * Step);
+		Clear *= 1.0 - Step;
+		if (bHere)
+		{
+			Light += Water.rgb * Clear;
+			Clear *= 1.0 - Water.a;
+			const float Rest = 1.0 - exp(-Thick * (1.0 - Part));
+			Light += Glow * (Clear * Rest);
+			Clear *= 1.0 - Rest;
+			bPast = true;
+		}
+		if (Clear < 0.01) { break; }
+	}
+	if (!bPast) { Light += Water.rgb * Clear; Clear *= 1.0 - Water.a; }
+	return float4(Light, 1.0 - Clear);
+}

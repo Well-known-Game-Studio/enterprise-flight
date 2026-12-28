@@ -107,6 +107,9 @@ struct FPlanetTerrainParams
 	float Cobbles = 0.f;
 	/** 0..1 lineae: long double-ridged cracks across an icy crust (Europa). */
 	float Lineae = 0.f;
+	/** 0..1: how strong its plumes are (IcePlumes.h), out of four great cracks about one of its poles, on young ground: 0 none, and
+	 *  no cracks. */
+	float Plumes = 0.f;
 	/** |z| of the unit normal where the polar ice begins; 2 disables caps. */
 	float IceCapStart = 0.82f;
 	/** 0..1 moisture bias (deserts are dry, ocean worlds wet). */
@@ -168,7 +171,7 @@ struct FPlanetTerrainParams
 	{
 		return Seed == O.Seed && RadiusCm == O.RadiusCm && ReliefCm == O.ReliefCm && OceanDepthCm == O.OceanDepthCm && SeaLevel == O.SeaLevel
 			&& ContinentScale == O.ContinentScale && Mountains == O.Mountains && MountainHeight == O.MountainHeight && Canyons == O.Canyons && CanyonDepthCm == O.CanyonDepthCm
-			&& CanyonWidthCm == O.CanyonWidthCm && Strata == O.Strata && Craters == O.Craters && CraterScale == O.CraterScale && Maria == O.Maria && Lineae == O.Lineae
+			&& CanyonWidthCm == O.CanyonWidthCm && Strata == O.Strata && Craters == O.Craters && CraterScale == O.CraterScale && Maria == O.Maria && Lineae == O.Lineae && Plumes == O.Plumes
 			&& bRained == O.bRained && PolarSeas == O.PolarSeas && Dunes == O.Dunes && Rugged == O.Rugged && Cobbles == O.Cobbles && CraterMinCm == O.CraterMinCm && CraterDepth == O.CraterDepth && Volcanic == O.Volcanic
 			&& IceCapStart == O.IceCapStart && Moisture == O.Moisture && SnowlineCm == O.SnowlineCm && bLava == O.bLava && bAirless == O.bAirless
 			&& Climate == O.Climate && ClimateAxis == O.ClimateAxis && WarmthN == O.WarmthN && DayN == O.DayN && TermN == O.TermN && NightN == O.NightN && NightWidth == O.NightWidth
@@ -242,7 +245,8 @@ struct FPlanetTerrainSample
 	/** By the land model's coasts: 0..1, how sheltered from the sea's waves the shore is (an estuary's funnel, a delta: no
 	 *  beach there, SlonkScatter::BeachShare); and 0..1, how salt the water beside it is (an estuary's, the sea's along a
 	 *  delta's front) or the ground (round a closed basin), which makes its reeds salt marsh, keeps the woods back but where
-	 *  the mangroves stand in the tropics' marsh, and grows salt scrub. 0 without a model. */
+	 *  the mangroves stand in the tropics' marsh, and grows salt scrub. Both in an estuary's and a delta's water too
+	 *  (a delta's salt in its wide channels alone). 0 without a model. */
 	float Sheltered = 0.f;
 	float Brackish = 0.f;
 	/** The land model's nearest river channel, where one is near: how far across it, signed, in its half-widths, and its stem
@@ -475,7 +479,7 @@ namespace SlonkTerrain
 	SLONK_API double GeologyReliefCm(const FPlanetTerrainParams& P, float Geo);
 	/** The field's own version: raised with any change to SampleStructure, Refine, TemperatureN or the snowline that moves a
 	 *  world's land, so the worn land models kept on the disk (LandCache.cpp) for the field as it was are made again. */
-	constexpr uint32 FieldVersion = 3;
+	constexpr uint32 FieldVersion = 4;
 	/** How much of a world's maria lies at a direction, 0..P.Maria: the dark lowland plains its structure sinks. */
 	SLONK_API double MariaAt(const FPlanetTerrainParams& P, const FVector& Dir);
 	/** How hard the bed a canyon's wall shows at a stratum is (FPlanetTerrainSample::Stratum), 0.35..1: a hard bed stands

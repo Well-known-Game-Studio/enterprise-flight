@@ -48,6 +48,7 @@ APhotonTorpedo::APhotonTorpedo()
 	Halo->SetupAttachment(Collision);
 	Halo->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Halo->CastShadow = false;
+	Halo->SetTranslucentSortPriority(3);   // (by how near it is, with the steam of the springs)
 	if (SphereFinder.Succeeded())
 	{
 		Halo->SetStaticMesh(SphereFinder.Object);
@@ -73,6 +74,7 @@ APhotonTorpedo::APhotonTorpedo()
 	Trail = CreateDefaultSubobject<UNiagaraComponent>(TEXT("Trail"));
 	Trail->SetupAttachment(Collision);
 	Trail->SetAutoActivate(false);
+	Trail->SetTranslucentSortPriority(3);
 
 	GlowMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(SlonkMaterials::TorpedoPath));
 }

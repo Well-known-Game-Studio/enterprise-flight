@@ -6,10 +6,13 @@
 #include "StarBody.h"
 #include "StarSystem.h"
 #include "Aurora.h"
+#include "HotGround.h"
+#include "IcePlumes.h"
 #include "LandModel.h"
 #include "GameClock.h"
 #include "Exploration.h"
 #include "Impactor.h"
+#include "GlassWorld.h"
 #include "Leviathan.h"
 #include "BeltField.h"
 #include "Nebula.h"
@@ -216,6 +219,7 @@ bool UScienceScannerComponent::BeginScan(AActor* NewTarget, const FString& Label
 	EScanKind K;
 	// (What is to be learned of a leviathan alongside is learned by the work on the mission board.)
 	if (NewTarget && NewTarget->IsA<ALeviathan>()) { OutReason = TEXT("the scanner makes nothing of it: what is to be learned of it is on the mission board"); return false; }
+	if (NewTarget && NewTarget->IsA<AGlassWorld>()) { OutReason = TEXT("a survey of it is a century old before it is filed: what is known of it is on the mission board"); return false; }
 	if (!ClassifyTarget(NewTarget, K)) { OutReason = TEXT("nothing to scan: pick a nav target or lock a target"); return false; }
 	if (NewTarget == GetOwner()) { OutReason = TEXT("sensors cannot scan this ship"); return false; }
 	double Dist, Range;
@@ -508,6 +512,7 @@ void UScienceScannerComponent::FactsForWorld(const APlanetBody* P, FScanRecord& 
 		if (TP.Craters > 0.3f) { Surface.Add(TEXT("heavily cratered")); }
 		if (S.MariaStrength > 0.3f) { Surface.Add(TEXT("basaltic maria")); }
 		if (S.Lineae > 0.05f) { Surface.Add(TEXT("surface lineae")); }
+		if (SlonkHot::HasSprings(TP)) { Surface.Add(TEXT("hot springs and geysers")); }
 		// A strange world's own geology, as its terrain has it (EGeology): crystal fields, spire forests and the rest.
 		if (TP.Geology != EGeology::None) { Surface.Add(SlonkGenome::GeologyName((uint8)TP.Geology)); }
 		// What stands on a strange world (Landmarks.h): its rock's own arches with the surface; what its life has built
@@ -516,6 +521,14 @@ void UScienceScannerComponent::FactsForWorld(const APlanetBody* P, FScanRecord& 
 		if (Marks.Has(ELandmark::Arch)) { Surface.Add(TEXT("natural arches")); }
 		if (Marks.Has(ELandmark::FloatingRock)) { Surface.Add(TEXT("rock hanging in the air")); }
 		if (Surface.Num() > 0) { R.Facts.Add(TEXT("Surface: ") + FString::Join(Surface, TEXT(", "))); }
+		if (TP.Plumes > 0.f)
+		{
+			TArray<FIceJet> Jets;
+			SlonkPlumes::JetsOf(TP, P->GetSurfaceGravityCmS2(), Jets);
+			double Top = 0.0;
+			for (const FIceJet& J : Jets) { Top = FMath::Max(Top, J.HeightCm); }
+			R.Facts.Add(FString::Printf(TEXT("Plumes: vapour and ice from %d vents about its %s pole, up to %.0f km high"), Jets.Num(), SlonkPlumes::CracksOf(TP).Pole.Z < 0.0 ? TEXT("south") : TEXT("north"), Top / 1.0e5));
+		}
 		// What its crust is made of (LandModel.h): its kind, and its land's commonest rocks.
 		{
 			float Shares[(int32)ERock::Count];
@@ -526,6 +539,12 @@ void UScienceScannerComponent::FactsForWorld(const APlanetBody* P, FScanRecord& 
 			TArray<FString> Parts;
 			for (int32 k = 0; k < FMath::Min(Order.Num(), 4); ++k) { Parts.Add(FString::Printf(TEXT("%s %d%%"), SlonkLand::Traits((ERock)Order[k]).Name, FMath::RoundToInt(Shares[Order[k]] * 100.f))); }
 			if (Parts.Num() > 0) { R.Facts.Add(FString::Printf(TEXT("Crust: %s; %s"), SlonkLand::CrustName((ECrust)TP.Crust), *FString::Join(Parts, TEXT(", ")))); }
+		}
+		// What its lakes hold (LandLiquids.h), once its land is near enough to be worked out.
+		if (P->GetLiquids().IsValid())
+		{
+			const FString Lakes = P->GetLiquids()->Summary();
+			if (!Lakes.IsEmpty()) { R.Facts.Add(TEXT("Lakes: ") + Lakes); }
 		}
 		if (Marks.Has(ELandmark::ReefTower) || Marks.Has(ELandmark::Mound))
 		{
@@ -570,6 +589,7 @@ void UScienceScannerComponent::FactsForWorld(const APlanetBody* P, FScanRecord& 
 		R.Discovery = P->LandmarkProfile.Has(ELandmark::Monolith) ? TEXT("Ruins of an unknown culture: monoliths standing on the plains") : TEXT("Ruins of an unknown culture: great rings half sunk in the ground");
 		R.Bonus += 300;
 	}
+	else if (S.Plumes > 0.f) { R.Discovery = TEXT("An ocean under the ice, venting to space in plumes"); R.Bonus += 250; }
 	else if (S.Lineae > 0.05f) { R.Discovery = TEXT("Subsurface ocean under the ice"); R.Bonus += 200; }
 	// What the seas' giants left, there to be landed beside: certain too, where the world has them.
 	else if (!bGiant && P->LandmarkProfile.Has(ELandmark::Shell)) { R.Discovery = TEXT("The shells of sea animals a hundred metres across, long dead"); R.Bonus += 250; }
