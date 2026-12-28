@@ -316,9 +316,18 @@ bool ULcarsPanel::HoldNext(const FVector2f& Way)
 void ULcarsPanel::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
-	if (IsActivated()) { Refresh(); }
 	// (By the app's step, not the window's: the panels then move at their proper speed in a film taken at a fixed one.)
-	Tend(FMath::Min((float)FApp::GetDeltaTime(), 0.1f));
+	MoveOn(FMath::Min((float)FApp::GetDeltaTime(), 0.1f));
+}
+
+void ULcarsPanel::MoveOn(float Dt)
+{
+	if (IsActivated()) { Refresh(); }
+	Tend(Dt);
+	// A widget ticks from its own paint, when the frame has been measured already. What has been made, filled or sized here
+	// is measured now, or it would be drawn this once with the sizes of the frame before: rows a row out of their places, a
+	// page heaped up at its top.
+	if (Frame) { Frame->ForceLayoutPrepass(); }
 }
 
 void ULcarsPanel::Tend(float Dt)

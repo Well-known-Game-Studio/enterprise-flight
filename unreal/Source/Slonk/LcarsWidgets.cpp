@@ -100,17 +100,18 @@ public:
 		// (The app's time, not the window's: a film taken at a fixed step runs by it.)
 		const double At = FApp::GetCurrentTime();
 		if (At >= EndAt) { return SCompoundWidget::OnPaint(Args, Geo, Cull, Out, Layer, Style, bEnabled); }
-		// (Not come in yet, it is there to be pressed all the same: painted, and clear.)
-		if (At <= StartAt) { FWidgetStyle Clear = Style; Clear.BlendColorAndOpacityTint(FLinearColor(1.f, 1.f, 1.f, 0.f)); return SCompoundWidget::OnPaint(Args, Geo, Cull, Out, Layer, Clear, bEnabled); }
+		// (Not come in yet, it is there to be pressed all the same: painted, and clear. So it is while it comes in, after what
+		// is seen of it: the pointer finds a widget where it was last painted, and as much of it as was not clipped.)
+		FWidgetStyle Clear = Style; Clear.BlendColorAndOpacityTint(FLinearColor(1.f, 1.f, 1.f, 0.f));
+		if (At <= StartAt) { return SCompoundWidget::OnPaint(Args, Geo, Cull, Out, Layer, Clear, bEnabled); }
 		const float T = Lcars::Ease((float)((At - StartAt) / FMath::Max(EndAt - StartAt, 1e-4)));
 		const FVector2f Size = Geo.GetLocalSize();
 		const FGeometry Moved = From.IsZero() ? Geo : Geo.MakeChild(Size, FSlateLayoutTransform(From * (1.f - T)));
 		FWidgetStyle Faded = Style; Faded.BlendColorAndOpacityTint(FLinearColor(1.f, 1.f, 1.f, FMath::Clamp(T * 1.6f, 0.f, 1.f)));
-		if (!bWipe) { return SCompoundWidget::OnPaint(Args, Moved, Cull, Out, Layer, Faded, bEnabled); }
-		Out.PushClip(FSlateClippingZone(Geo.MakeChild(FVector2f(Size.X * T, Size.Y + 8.f), FSlateLayoutTransform(FVector2f(0.f, -4.f)))));
+		if (bWipe) { Out.PushClip(FSlateClippingZone(Geo.MakeChild(FVector2f(Size.X * T, Size.Y + 8.f), FSlateLayoutTransform(FVector2f(0.f, -4.f))))); }
 		Layer = SCompoundWidget::OnPaint(Args, Moved, Cull, Out, Layer, Faded, bEnabled);
-		Out.PopClip();
-		return Layer;
+		if (bWipe) { Out.PopClip(); }
+		return SCompoundWidget::OnPaint(Args, Geo, Cull, Out, Layer, Clear, bEnabled);
 	}
 };
 
@@ -275,11 +276,11 @@ void ULcarsList::Advance(float Dt)
 	if (bSized) { Offset *= (Want + SeamH) / RowStep(); RowH = Want; Scroll->SetScrollOffset(Offset); }   // (the same rows stay in sight)
 	if (bOther) { Offset = FMath::Clamp(Offset, 0.f, FMath::Max(N * RowStep() - View, 0.f)); Scroll->SetScrollOffset(Offset); }   // (a shorter list ends sooner)
 	const float Step = RowStep();
-	if (ShowTries > 0 && ViewH > 1.f && !bSized)
+	if (ShowTries > 0 && ViewH > 1.f)
 	{
-		// To the row that is to be in sight, before the rows are made for where it is. (More than once: the scroll box knows
-		// how far it goes only after they have been laid out.)
-		--ShowTries;
+		// To the row that is to be in sight, before the rows are made for where it is; on every frame while they fold. (And
+		// more than once after: the scroll box knows how far it goes only when they have been laid out.)
+		if (!bSized) { --ShowTries; }
 		if (ShowIndex >= 0 && ShowIndex < N)
 		{
 			const float Top = ShowIndex * Step, End = Top + RowH, Room = FMath::Min(Step, FMath::Max(ViewH - RowH, 0.f) * 0.5f), Most = FMath::Max(N * Step - ViewH, 0.f);

@@ -103,8 +103,11 @@ public:
 	/** Where widgets are, laid out afresh from the panel down. (What has been scrolled out of sight is not painted, and
 	 *  a widget's own geometry is where it was when it last was.) Known keeps what has been found on the way. */
 	bool WhereIs(const UWidget* Widget, FSlateRect& Out, TMap<const SWidget*, FGeometry>& Known) const;
-	/** Moves everything that moves on by a frame. (NativeTick calls it; a test has no ticks.) */
+	/** Moves everything that moves on by a frame. */
 	virtual void Tend(float Dt);
+	/** One frame: what it shows read, what moves moved on, and the whole measured again. (NativeTick calls it; a test has no
+	 *  ticks.) */
+	void MoveOn(float Dt);
 	/** Read what it shows afresh. Called every frame while active, for panels that show live data. */
 	virtual void Refresh() {}
 

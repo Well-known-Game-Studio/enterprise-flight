@@ -174,7 +174,7 @@ void UCrewPanel::FillReading()
 	const FString State = bFit ? UCrewRosterSubsystem::ActivityName(M->Activity) : UCrewRosterSubsystem::ConditionName(M->Condition);
 	PutTitle(M->Styled());
 	PutMeta(State, bFit ? MoodColor(M->Mood) : Lcars::Gold, { UCrewRosterSubsystem::RankName(M->Rank), FString::Printf(TEXT("%s, %s"), *UCrewRosterSubsystem::DepartmentName(M->Department), *M->Posting), UCrewRosterSubsystem::WatchName(M->Watch) + TEXT(" watch") });
-	PutLead(FString::Printf(TEXT("%s, %d, of %s (%s). %s."), *M->Species, M->Age, *M->Home, *M->Pronoun, *M->Backstory));
+	PutLead(FString::Printf(TEXT("%s, %d, of %s (%s). %s."), *M->Species, M->Age, *M->Home, *M->Pronoun, *(M->Backstory.Left(1).ToUpper() + M->Backstory.Mid(1))));
 	if (M->bHead || M->bSecond) { PutPara(FString::Printf(TEXT("%s %s."), M->bHead ? TEXT("Head of") : TEXT("Second in"), *UCrewRosterSubsystem::DepartmentName(M->Department).ToLower()), Lcars::Gold); }
 	PutPara(FString::Printf(TEXT("Now: %s."), *M->Where), Lcars::Dim);
 	if (M->Condition == ECrewCondition::Injured || M->Condition == ECrewCondition::Critical) { PutPara(M->ConditionHours > 0.5f ? FString::Printf(TEXT("Under treatment, about %.0f hours to go."), M->ConditionHours) : FString(TEXT("Under treatment in sickbay.")), Lcars::Gold); }

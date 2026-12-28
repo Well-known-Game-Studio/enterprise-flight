@@ -107,15 +107,15 @@ void USlonkUIRoot::AddMessage(const FString& Text, const FLinearColor& Color, fl
 	// The same thing said again while it still stands is the one line, for longer.
 	Messages.RemoveAll([&](const FFlightMessage& M) { return M.Text == Text && M.Speaker == Speaker; });
 	// What is said in one breath by nobody in particular is one message, a line to each: the lists the console is asked for,
-	// which may be longer than the display has room for and are in the log besides. (An alarm stands by itself, and so does a refusal.)
-	const auto Alone = [](const FLinearColor& C) { return C == Lcars::Red || C == Lcars::Orange; };
-	const auto Joins = [&](const FFlightMessage& M) { return M.At == Now && M.Speaker.IsEmpty() && Speaker.IsEmpty() && !Alone(M.Color) && !Alone(Color); };
+	// which may be longer than the display has room for and are in the log besides. (An alarm stands by itself; with a refusal or a trouble in it, it has the colour of one.)
+	const auto Joins = [&](const FFlightMessage& M) { return M.At == Now && M.Speaker.IsEmpty() && Speaker.IsEmpty() && M.Color != Lcars::Red && Color != Lcars::Red; };
 	if (Messages.Num() > 0 && Joins(Messages.Last()))
 	{
 		FFlightMessage Whole = Messages.Pop();
 		if (!Whole.Text.Contains(TEXT("\n"))) { UE_LOG(LogTemp, Display, TEXT("%s"), *Whole.Text); }
 		UE_LOG(LogTemp, Display, TEXT("%s"), *Text);
 		Whole.Text += TEXT("\n") + Text; Whole.Seconds = FMath::Max(Whole.Seconds, Seconds);
+		if (Color == Lcars::Orange) { Whole.Color = Color; }
 		Messages.RemoveAll([&](const FFlightMessage& M) { return M.Text == Whole.Text && M.Speaker.IsEmpty(); });
 		Messages.Add(MoveTemp(Whole));
 	}

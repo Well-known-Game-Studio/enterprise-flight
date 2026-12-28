@@ -71,7 +71,7 @@ chosen on a page likewise: Enter carries out only what is chosen in front of the
 
 It stands on the hint line for a while in place of the keys. More than the line has room for stands there a piece at a
 time; things said together come one after another, each for as long as it takes to read, and a thing said later takes
-the place of what was there. The first ten pieces are given; the flight display and the log have the rest.
+the place of what was there. The first ten pieces are given; the log has the rest.
 
 ### Motion
 

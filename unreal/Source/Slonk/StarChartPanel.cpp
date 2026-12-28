@@ -800,8 +800,8 @@ void UStarChartPanel::Refresh()
 bool UStarChartPanel::OnKey(const FKey& Key, bool bShift)
 {
 	if ((Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom) && Chart && Chart->GetSelected()) { SetCourse(Chart->GetSelected()); return true; }
-	if (Chart && (Key == EKeys::PageDown || Key == EKeys::Gamepad_RightStick_Down)) { Chart->Step(1); return true; }
-	if (Chart && (Key == EKeys::PageUp || Key == EKeys::Gamepad_RightStick_Up)) { Chart->Step(-1); return true; }
+	if (Chart && (Key == EKeys::PageDown || Key == EKeys::Gamepad_RightStick_Down)) { LetGo(); Chart->Step(1); return true; }   // (Enter is for what is chosen now)
+	if (Chart && (Key == EKeys::PageUp || Key == EKeys::Gamepad_RightStick_Up)) { LetGo(); Chart->Step(-1); return true; }
 	if (Key == EKeys::M) { Close(); return true; }
 	if (Key == EKeys::I) { if (AStarshipHUD* H = GetHUD()) { H->CycleNavFilter(); } return true; }
 	if (Chart && Key == EKeys::One) { Chart->SetScope(EChartScope::Sector); return true; }

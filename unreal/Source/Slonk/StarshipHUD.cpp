@@ -1074,7 +1074,7 @@ void AStarshipHUD::DrawNavMarkers(const AActor* Ship, float UIScale)
 			// to be seen by, however near.)
 			const bool bGlobe = O.Kind == ENavObjectKind::Star || O.Kind == ENavObjectKind::Planet || O.Kind == ENavObjectKind::Moon;
 			const double Body = O.Kind == ENavObjectKind::Nebula || O.Kind == ENavObjectKind::Belt ? 0.0 : Dist > O.RadiusCm ? FocalPx * O.RadiusCm / FMath::Sqrt(FMath::Max(Dist * Dist - O.RadiusCm * O.RadiusCm, 1.0)) : 1.0e6;
-			const bool bDisc = bGlobe && Body > 22.f * UIScale;
+			const bool bLarge = Body > 22.f * UIScale, bDisc = bGlobe && bLarge;
 			if (Body > Canvas->ClipY * 0.46f) { continue; }
 			const float S = bDisc ? (float)Body : FMath::Max((float)Body, (bIsNavTarget ? 14.f : 8.f) * UIScale);
 			if (!bDisc)
@@ -1086,13 +1086,13 @@ void AStarshipHUD::DrawNavMarkers(const AActor* Ship, float UIScale)
 				DrawLine(Screen.X, Screen.Y + S, Screen.X - S, Screen.Y, Color, Thick);
 			}
 			float Off = S + 5.f * UIScale;
-			if (!bDisc) { Taken.Add(FBox2D(At - FVector2D(S), At + FVector2D(S))); }
+			if (!bLarge) { Taken.Add(FBox2D(At - FVector2D(S), At + FVector2D(S))); }
 			if (bIsNavTarget)
 			{
 				// The nav target's own mark: a broken ring round it with four diagonal ticks, pulsing between white and
 				// the accent, and its label in the larger font. Apart from the kind-coloured diamonds, and from the
 				// orange corner box of the weapons lock.
-				const float R = bDisc ? S + 14.f * UIScale : S * 1.5f + 8.f * UIScale, Half = bDisc ? 14.f : 32.f;
+				const float R = bLarge ? S + 14.f * UIScale : S * 1.5f + 8.f * UIScale, Half = bLarge ? 14.f : 32.f;
 				for (int32 q = 0; q < 4; ++q)
 				{
 					const float Mid = 45.f + 90.f * q;
