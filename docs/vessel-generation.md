@@ -69,6 +69,14 @@ The [angled model view](https://www.ex-astris-scientia.org/scans/shipcollection/
 
 Spacedock reserves hull slot 3 for cooler, rougher plating and cool mesh slot 1 for blue glazing. Keep the interior lights on their original materials. The blue strips are emissive meshes with no added point lights. The StationFamilies test checks these slots on two seeds and enforces the original limits on other station types. Its 40,000 triangle ceiling applies to the StationKit hull alone. Measure the complete assembled station separately, including the crown, traffic and lights.
 
+## R51 Enterprise approach
+
+The entrance numbers 01, 02 and 03 follow the station-local bearings 60°, 180° and 300°. The dark stencil segments sit on clear areas of the upper plating. The stepped surround, clamp plates and underside service covers stay fixed while the doors travel. No new textures or material slots are required.
+
+For a visual regression run, use a 5.5 km Spacedock with seed 42 and no rotation. Approach 02 along the centreline at Z 0.45. The Enterprise-A player hull measures 305 × 142 × 72 m. Allow the proximity sensor to open the leaves. Trace the normal aperture grid plus nine longitudinal segments from 0.028 diameters aft of the ship centre to 0.028 forward, at lateral offsets of 0 and ±0.014 and vertical offsets of 0 and ±0.009. The latter grid samples a 308 × 154 × 99 m envelope at this diameter. These traces supplement physical flight testing and can miss obstructions between rays.
+
+The preview used a temporary camera and a terrestrial planet of radius 6,371 km at a centre distance of 1.61 radii. The camera rig, lighting and ship path are excluded from normal play.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.

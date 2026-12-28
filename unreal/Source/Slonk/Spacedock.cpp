@@ -6,6 +6,40 @@ namespace SlonkDock
 {
 	using namespace SlonkMesh;
 
+	// Flush enamel number panels follow the upper course of the crown.
+	// Viewed on approach, positive local Y is screen left.
+	static void BayNumber(const FModule& Mouth,int Port)
+	{
+		const FRotator Pitch(-23.5,0,0);
+		auto Mark=[&](double X,double Y,double L,double W,int Slot,double Rise)
+		{
+			const double R=.332+X;
+			const double Z=.536-(R-.208)*.065/.1495;
+			Mouth.Part({R,Y,Z+Rise},{L,W,.00038},Slot,Pitch);
+		};
+		Mark(0,0,.023,.035,1,.00046);
+		Mark(0,0,.021,.033,3,.00098);
+		// Seven segments, ordered clockwise from the top, then the centre.
+		constexpr int Digits[]={0x3f,0x06,0x5b,0x4f};
+		for (int Column=0; Column<2; ++Column)
+		{
+			const double Y=Column==0?.006:-.006;
+			const int Mask=Digits[Column==0?0:Port+1];
+			for (int J=0; J<7; ++J)
+			{
+				if (!(Mask & (1<<J))) { continue; }
+				if (J%3==0)
+				{
+					Mark(J==0?-.006:J==3?.006:0.,Y,.0013,.008,1,.00146);
+				}
+				else
+				{
+					Mark(J==1||J==5?-.003:.003,Y+(J<3?-.0034:.0034),.0048,.0013,1,.00146);
+				}
+			}
+		}
+	}
+
 	void BuildCrown(UDynamicMesh* H, UDynamicMesh* G, UDynamicMesh* W, float D, int32 Seed)
 	{
 		TGuardValue<int32> Material(CurrentMaterialID(),0);
@@ -28,8 +62,19 @@ namespace SlonkDock
 			EnsureCCW(Sector);
 			PF::AppendRevolvePolygon(H,Opts(),FTransform::Identity,Sector,Opt,0.f,36);
 			const FModule Mouth{H,G,W,D,FVector::ZeroVector,A};
+			BayNumber(Mouth,I);
 			for (int S : {-1,1})
 			{
+				// Stepped coaming outside the leaf pockets. Keep both lower rails
+				// beyond the flight corridor as the aperture narrows toward the roof.
+				Mouth.Brace({.354,S*.041,.472},{.459,S*.052,.430},.0038,3);
+				Mouth.Brace({.352,S*.039,.469},{.457,S*.050,.427},.003,1);
+				for (int K=0; K<6; ++K)
+				{
+					const double R=.364+.017*K;
+					const double Y=S*(R*.105+.002);
+					Mouth.Part({R,Y,.472-(R-.354)*.4},{.002,.006,.0028},0,FRotator(-21.8,0,0));
+				}
 				Mouth.Brace({.355,S*.037,.471},{.46,S*.048,.429},.004);
 				Mouth.Brace({.349,S*.037,.465},{.444,S*.043,.427},.007);
 				Mouth.Brace({.342,S*.037,.462},{.428,S*.043,.427},.006,0);
@@ -102,11 +147,11 @@ namespace SlonkDock
 				}
 			}
 			const FRotator Upper(-23.5,0,0);
-			if (I%3==0) { Skin.Brace({.21,0,.5354},{.357,0,.4715},.00055); }
+			if (I%3==0 && Sector!=20) { Skin.Brace({.21,0,.5354},{.357,0,.4715},.00055); }
 			for (int J=0; J<5; ++J)
 			{
 				const int Pattern=FinishPattern.RandRange(0,16);
-				if (Pattern<5) { continue; }
+				if (Pattern<5 || (J==4 && FMath::Abs(Sector-20)<=1)) { continue; }
 				const double R=.222+J*.028+FinishPattern.FRandRange(-.002f,.002f);
 				const double Z=.53625-(R-.208)*.065/.1495;
 				Skin.Part({R,0,Z},{.014+.0007*(Pattern%9),R*.047,.0008},3,Upper);
@@ -140,6 +185,23 @@ namespace SlonkDock
 		for (int K=0; K<72; ++K)
 		{
 			const FModule Plate{H,G,W,D,FVector::ZeroVector,5.*K};
+			// Radial access covers and paired service channels under the overhang.
+			if (K%2==0)
+			{
+				Plate.Brace({.303,0,.391},{.464,0,.3936},.002,3);
+				for (int Side : {-1,1})
+				{
+					Plate.Brace({.316,Side*.005,.392},{.445,Side*.005,.3938},.0013,1);
+				}
+				for (int B=0; B<3; ++B)
+				{
+					const double R=.33+.05*B;
+					const double Z=.392+(R-.30)*.003/.19;
+					Plate.Part({R,0,Z-.0016},{.013,.019,.0038},1);
+					Plate.Part({R,0,Z-.004},{.009,.014,.0016},3);
+					if ((K/2+B)%3==0) { Plate.Blue({R,0,Z-.005},{.002,.009,.0006}); }
+				}
+			}
 			for (int J=0; J<4; ++J)
 			{
 				const double R=.159+J*.035;
