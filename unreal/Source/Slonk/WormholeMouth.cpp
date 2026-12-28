@@ -1047,7 +1047,7 @@ void AWormholeMouth::StageChunk(UDynamicMeshComponent* Src, const FTransform& Wo
 	Src->GetDynamicMesh()->ProcessMesh([&HA, &HB](const UE::Geometry::FDynamicMesh3& M)
 	{
 		HA = HashCombine(GetTypeHash(M.GetChangeStamp()), HashCombine(GetTypeHash(M.VertexCount()), GetTypeHash(M.TriangleCount())));
-		for (int32 V : M.VertexIndicesItr()) { HB = GetTypeHash(FVector(M.GetVertex(V))); break; }
+		if (M.VertexCount() > 0) { auto Vertices = M.VertexIndicesItr(); HB = GetTypeHash(FVector(M.GetVertex(*Vertices.begin()))); }
 	});
 	const FCustomPrimitiveData& Cpd = Src->GetCustomPrimitiveData();
 	HB = HashCombine(HB, FCrc::MemCrc32(Cpd.Data.GetData(), Cpd.Data.Num() * sizeof(float)));
