@@ -10,7 +10,8 @@ public class Slonk : ModuleRules
 
 		// The worlds are rolled from where they lie, light-years off and to the last bits of the sums. The editor is built with
 		// exact arithmetic and a game with the fast kind, which rolled other worlds round every star: exact in both, so the
-		// packaged game has the worlds the editor shows.
+		// packaged game has the worlds the editor shows. (The engine's own code in a game stays fast, some of its inline
+		// functions with it: seed nothing from the last bits of a vector it has normalised or turned.)
 		FPSemantics = FPSemanticsMode.Precise;
 
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "Niagara", "GeometryCore", "GeometryFramework", "GeometryScriptingCore", "RHI", "MeshDescription", "StaticMeshDescription", "MeshConversion", "PhysicsCore", "Chaos", "ChaosCore", "UMG", "Slate", "SlateCore", "CommonUI", "CommonInput" });

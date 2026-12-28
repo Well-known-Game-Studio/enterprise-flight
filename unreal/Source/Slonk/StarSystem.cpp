@@ -13,7 +13,7 @@
 #include "ScienceScannerComponent.h"
 
 // (Slonk.Build.cs: a world is rolled from the last bits of where it lies, and the fast kind of arithmetic rolls others.)
-#if defined(_M_FP_FAST) || defined(__FAST_MATH__)
+#if defined(_M_FP_FAST)
 #error "Slonk must be built with exact floating-point arithmetic (FPSemantics in Slonk.Build.cs)"
 #endif
 

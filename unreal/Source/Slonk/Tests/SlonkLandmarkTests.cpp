@@ -630,8 +630,9 @@ bool FSlonkMeshSlotsTest::RunTest(const FString& Parameters)
 			for (const FStaticMeshSection& Section : Lod.Sections) { ++Sections; Astray += Mesh->GetStaticMaterials().IsValidIndex(Section.MaterialIndex) ? 0 : 1; }
 		}
 		TestEqual(FString::Printf(TEXT("%s (%s): sections that point at no slot"), What, *Mesh->GetName()), Astray, 0);
-		TestTrue(FString::Printf(TEXT("%s (%s): the slot's texture scale is known"), What, *Mesh->GetName()), Mesh->GetStaticMaterials().Num() > 0 && Mesh->GetStaticMaterials()[0].UVChannelData.bInitialized);
 	};
+	// (Asked of the slot itself: on a mesh the editor fills it in, and a packaged game does not.)
+	TestTrue(TEXT("a slot made in code knows its texture scale"), SlonkProcMesh::MakeSlot(TEXT("Surface")).UVChannelData.bInitialized);
 	for (int32 K = 0; K < (int32)EPlant::Count; ++K) { Check(TEXT("a plant"), SlonkPlants::GetMesh((EPlant)K)); }
 	for (int32 K = 0; K < (int32)EGroundRock::Count; ++K) { Check(TEXT("a ground rock"), SlonkGroundRocks::GetMesh((EGroundRock)K)); }
 	for (int32 K = 0; K < SlonkRocks::NumVariants; ++K) { Check(TEXT("a rock in space"), SlonkRocks::GetRockMesh(K)); }

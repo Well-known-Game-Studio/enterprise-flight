@@ -38,6 +38,10 @@ rmdir "$OUT/$NAME.staged"
 cp "$REPO/LICENSE" "$OUT/$NAME/LICENSE.txt"
 cp "$REPO/unreal/Content/UI/Fonts/OFL.txt" "$OUT/$NAME/Antonio-OFL.txt"
 sed "s/@VERSION@/$VERSION/g" "$HERE/README.txt" > "$OUT/$NAME/README.txt"
+# (The programs the readme tells one to run: the engine has renamed its own before.)
+for f in $(grep -oE '[A-Za-z0-9_.\-]+\.exe' "$OUT/$NAME/README.txt" | tr '\\' '/' | sort -u); do
+  [ -f "$OUT/$NAME/$f" ] || { echo "the readme names $f, which is not in $OUT/$NAME"; exit 3; }
+done
 
 # What must not: anybody's saves, logs or settings, sources, symbols, the name of whoever packaged it (in one byte a letter
 # or two; the paks are compressed, and are not looked into).

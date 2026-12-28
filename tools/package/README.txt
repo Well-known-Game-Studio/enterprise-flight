@@ -2,7 +2,7 @@ enterprise-flight @VERSION@
 A flyable, life-size Star Trek solar system.
 
 To play: unpack the whole folder and run Slonk.exe. If Windows says that something is missing, run
-Engine\Extras\Redist\en-us\UEPrereqSetup_x64.exe once.
+Engine\Extras\Redist\en-us\vc_redist.x64.exe once.
 
 It needs Windows 10 or 11 (64 bit) and a graphics card with DirectX 12 and shader model 6. It was made and tried on a
 fast one. The first start works out the worlds and keeps them, so it takes longer than the ones after it.
