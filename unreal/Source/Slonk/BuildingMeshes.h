@@ -23,12 +23,42 @@ enum class EBuildingKind : uint8
 	BulbTower,		// three bulbs on a stem, shrinking upward
 	Fire,			// a hearth or campfire: a cone of flame the building material lights and flickers
 	Footing,		// plain masonry under a building, down to the ground at its low side: a cliff house's, a plinth on a slope
+	Pad,			// a landing pad: a bare slab, marked and lit
+	Slab,			// a long thin block on a low one that fills its lot
+	Podium,			// a tower standing on the corner of a broad low block
+	Stepped,		// five tiers drawing in to a mast with a lamp on it
+	Court,			// four wings round a courtyard
+	LBlock,			// two wings and the yard between them
+	Terrace,		// four houses in a row under one roof, a bay window and a chimney to each
+	Gable,			// a house of two wings, each under its own ridge
+	Hip,			// a house under a roof that slopes four ways, a dormer in it
+	Round,			// a round tower with its machinery on the roof
+	Twist,			// a square tower that turns as it climbs
+	Garden,			// storeys stepped back one over the other, each roof the garden of the next
+	Needle,			// a stem with a disc of rooms near its top
+	Tree,			// no building: a tree of a town's avenues and gardens, tinted as its world's woods are
 	Count
+};
+
+/** A building of a town: its transform, planet-local, for a unit mesh (its scale the building's size in metres), and what its
+ *  material is told of it beside that. */
+struct FTownBuilding : FTransform
+{
+	/** How far its foot is under the ground at its middle, metres: its ground floor begins there. */
+	float SinkM = 0.f;
+	/** A number of its own, 0..1, by where it stands: the same however often its town is built again. */
+	float Seed = 0.f;
+	FTownBuilding() = default;
+	FTownBuilding(const FQuat& Rot, const FVector& Loc, const FVector& Size, float InSinkM, float InSeed) : FTransform(Rot, Loc, Size), SinkM(InSinkM), Seed(InSeed) {}
 };
 
 namespace SlonkBuildings
 {
-	/** The transient static mesh for a kind, built once; unit size. Its simple collision is a convex hull per part of
+	/** The transient static mesh for a kind, built once; unit size, in three levels of detail: whole, without what stands on
+	 *  its roofs, and its bare bulk. Each corner says what its surface is of and where on its wall it lies, which the
+	 *  building material cuts its storeys and its windows by (Shaders/Building.ush: UV0 along the wall from its middle and
+	 *  UV1 half the wall's length, each a share of the width in U and of the depth in V; UV2 the heights the wall runs
+	 *  between, shares of the building's; UV3 the surface). A building's front, where its door is, is its -Y side. Its simple collision is a convex hull per part of
 	 *  the shape (a box, a roof, a band of a lathe), so the crew stand on a dome's curve and walk round a spire's foot,
 	 *  not on an invisible box; a fire has none. (M_Building reads the kind's index from custom data 3: the order of
 	 *  EBuildingKind is the material's too.) */

@@ -1,6 +1,7 @@
 """Minimal streamable-HTTP MCP client for the Unreal editor plugin (toolset-search mode: list_toolsets / describe_toolset / call_tool)."""
 import json, os, sys, urllib.request, urllib.error
-URL = "http://localhost:8010/mcp"
+# By its number: "localhost" is tried as ::1 first on Windows, where the editor does not listen, and every call waited two seconds for it.
+URL = "http://127.0.0.1:8010/mcp"
 SESSION_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".mcp_session")
 _ID = [0]
 

@@ -712,6 +712,13 @@ void UPlanetTerrainComponent::SetLiquids(const TSharedPtr<const FLandLiquids, ES
 	MID->SetScalarParameterValue(TEXT("LiquidN"), Liquids.IsValid() ? (float)Liquids->N : 0.f);
 }
 
+void UPlanetTerrainComponent::SetTowns(UTexture2D* Map, float NearCm)
+{
+	if (!MID) { return; }
+	if (Map) { MID->SetTextureParameterValue(TEXT("TownMap"), Map); }
+	MID->SetScalarParameterValue(TEXT("TownsNear"), Map ? NearCm : 0.f);
+}
+
 void UPlanetTerrainComponent::ResetTree()
 {
 	for (FNode* N : InFlight)
