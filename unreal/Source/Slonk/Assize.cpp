@@ -123,7 +123,7 @@ int32 SlonkAssize::FactsOf(const FMission& M)
 		const FStormCase C = SlonkStarStorm::Taken(M.Gauges);
 		const bool bSpared = SlonkStarStorm::Harm(C) <= EStormHarm::Slight, bKnown = Way(TEXT("Called"));
 		const bool bDid = !bKnown && !Way(TEXT("Let")) && !Way(TEXT("Luck"));
-		return AssizeRow(bDid || bKnown, bSpared && (bDid || bKnown), bSpared, SlonkStarStorm::IsApart(C.Folk) && !bDid, false);
+		return AssizeRow(bDid || bKnown, bSpared && (bDid || bKnown), bSpared, SlonkStarStorm::IsApart(C) && !bDid, false);
 	}
 	default: break;
 	}

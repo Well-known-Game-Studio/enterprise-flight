@@ -30,12 +30,13 @@ struct FStormCase
 	bool bWarned = false;	// they have been told
 	bool bStands = false;	// the ship in its way
 	bool bSeen = false;		// somebody down there saw something they should not have
+	bool bKnown = false;	// a people that has not left its world, but has met us already
 	/** How long it takes to go by, hours, and how fast it goes. */
 	int32 LastsHours = 24;
 	int32 SpeedKmS = 1500;
 	bool operator==(const FStormCase& O) const
 	{
-		return Folk == O.Folk && Secret == O.Secret && FMath::IsNearlyEqual(Strength, O.Strength, 0.001f) && Turned == O.Turned && bDark == O.bDark && bWarned == O.bWarned && bStands == O.bStands && bSeen == O.bSeen && LastsHours == O.LastsHours && SpeedKmS == O.SpeedKmS;
+		return Folk == O.Folk && Secret == O.Secret && FMath::IsNearlyEqual(Strength, O.Strength, 0.001f) && Turned == O.Turned && bDark == O.bDark && bWarned == O.bWarned && bStands == O.bStands && bSeen == O.bSeen && bKnown == O.bKnown && LastsHours == O.LastsHours && SpeedKmS == O.SpeedKmS;
 	}
 };
 
@@ -47,6 +48,8 @@ namespace SlonkStarStorm
 	/** Hours the ship needs to have before it comes, for there to be anything to do about it; and the most there may be left when
 	 *  it is brought to the captain. */
 	constexpr double LeastHours = 8.0, MostHours = 15.0;
+	/** The weakest there is a mission of. */
+	constexpr float LeastStrength = 0.6f;
 	/** How fast a storm of that strength comes that gets to a world so many km from its star in Hours, having left it an hour ago
 	 *  or more: the stronger the faster, and to a world close in the slower. A world closer still is given fewer hours (Hours is
 	 *  cut), and one the slowest there is would be on in under LeastHours has none: 0. */
@@ -55,6 +58,8 @@ namespace SlonkStarStorm
 	SLONK_API EStormFolk FolkOf(const FCivilization& Who);
 	/** Whether they are nobody the Federation may speak to: a people that has not left its own world. */
 	SLONK_API bool IsApart(EStormFolk Folk);
+	/** The same of a case: such a people, and one that has not met us already. */
+	SLONK_API bool IsApart(const FStormCase& C);
 	/** The way the field runs in a part of the storm as it left the star; and as it is, what the ship has turned turned. */
 	SLONK_API EStormWay WayAtFirst(int32 Secret, int32 Part);
 	SLONK_API EStormWay WayNow(const FStormCase& C, int32 Part);
@@ -77,13 +82,14 @@ namespace SlonkStarStorm
 
 	SLONK_API const TCHAR* PartName(int32 Part);			// "front", "heart", "tail"
 	SLONK_API const TCHAR* WayName(EStormWay Way);			// "north", "south", "crosswise"
-	SLONK_API FString ReadText(int32 Secret);				// what the probe makes of it
+	SLONK_API FString ReadText(const FStormCase& C);		// what a probe makes of it as it is
+	SLONK_API const TCHAR* StrengthName(float Strength);	// "a strong one", and up
 	SLONK_API const TCHAR* MapText(int32 Secret);			// what the map of the world's field shows
 	SLONK_API const TCHAR* LivesText(EStormFolk Folk);		// what is heard of how they live
 	/** How it went; bThere: with the ship at the world to see it. */
 	SLONK_API FString EndText(const FStormCase& C, const FString& World, bool bThere = true);
-	/** The share of their lights that burn, so many hours after it came (under 0: before): put out from orbit for the night it
-	 *  comes, or by the storm itself for a day or three. */
+	/** The share of their lights that burn, so many hours after it came (under 0: before): put out from orbit from then till the
+	 *  night after it has come, by themselves who were told for the night it comes, or by the storm for a day or three. */
 	SLONK_API float LightsLeft(const FStormCase& C, double HoursSince);
 	/** What is left of a storm on the world's field: all of it where some part of it bites, a third where none does. */
 	SLONK_API float StrengthThere(const FStormCase& C);

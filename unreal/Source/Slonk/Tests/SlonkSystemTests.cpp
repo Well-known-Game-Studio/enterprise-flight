@@ -2453,7 +2453,9 @@ bool FSlonkMissionStormRulesTest::RunTest(const FString& Parameters)
 			const EStormWay Was = WayAtFirst(Secret, k);
 			TestEqual(*FString::Printf(TEXT("%s with its %s turned: right only if that was the one"), *Is, PartName(k)), Bites(T), Was == EStormWay::Across ? Bad >= 0 : k != Bad);
 		}
-		TestTrue(TEXT("one half of what is said of it by a probe is where its front runs"), ReadText(Secret).Contains(FString::Printf(TEXT("front runs %s"), WayName(WayAtFirst(Secret, 0)))));
+		TestTrue(TEXT("one half of what is said of it by a probe is where its front runs"), ReadText(C).Contains(FString::Printf(TEXT("front runs %s"), WayName(WayAtFirst(Secret, 0)))));
+		FStormCase After = C; After.Turned = 2;
+		TestTrue(TEXT("and put through it once its tail has been turned about, it finds the tail so"), ReadText(After).Contains(FString::Printf(TEXT("tail runs %s"), WayName(WayNow(After, 2)))));
 	}
 	TestEqual(TEXT("one storm in four has no part against the world"), Harmless, 2);
 	// What each way is worth, by who they are, for a storm that bites and for one that does not.
@@ -2474,8 +2476,24 @@ bool FSlonkMissionStormRulesTest::RunTest(const FString& Parameters)
 				TestTrue(*FString::Printf(TEXT("%s %d at %.1f: to know and act on it is worth more than to do nothing (%d, %d)"), Folks[f], Secret, Strength, Knew, Let), Knew >= Let + 10);
 				TestTrue(TEXT("what was turned aside, or was never going to touch them, does them no harm to speak of"), Harm(Best) <= EStormHarm::Slight);
 				if (f == (int32)EStormFolk::Fires) { TestEqual(TEXT("a people with fires have nothing for it to take hold of"), (int32)Harm(C), (int32)EStormHarm::None); }
-				TArray<int32> Kept; FStormCase K = W; K.Turned = 1; K.bSeen = true; Keep(K, Kept);
+				TArray<int32> Kept; FStormCase K = W; K.Turned = 1; K.bSeen = K.bKnown = true; Keep(K, Kept);
 				TestTrue(TEXT("a case is kept and taken again as it was"), Taken(Kept) == K);
+				Kept.SetNum(10); K.bKnown = false;
+				TestTrue(TEXT("and one kept before it was asked whether they knew us, as strangers"), Taken(Kept) == K);
+				// What it does to each, from the weakest there is a mission of to the greatest.
+				if (Bad >= 0 && C.Folk != EStormFolk::Fires)
+				{
+					auto After = [&C](TFunctionRef<void(FStormCase&)> Do) { FStormCase A = C; Do(A); return Harm(A); };
+					const FString Is = FString::Printf(TEXT("%s at %.1f: "), Folks[f], Strength);
+					TestTrue(*(Is + TEXT("one that bites hurts them")), Harm(C) >= EStormHarm::Hard);
+					TestTrue(*(Is + TEXT("told, they are safe, but for a grid in the greatest")), (After([](FStormCase& A) { A.bWarned = true; }) <= EStormHarm::Slight) == !(C.Folk == EStormFolk::Grid && Strength > 0.84f));
+					TestTrue(*(Is + TEXT("with their lights out they are safe")), After([](FStormCase& A) { A.bDark = true; }) <= EStormHarm::Slight);
+					TestTrue(*(Is + TEXT("stood in the way of, wires and ships are safe, a colony but in a great one, a grid never")), (After([](FStormCase& A) { A.bStands = true; }) <= EStormHarm::Slight) == (C.Folk == EStormFolk::Wires || C.Folk == EStormFolk::Fleet || (C.Folk == EStormFolk::Settlers && Strength < 0.7f)));
+					if (!IsApart(C.Folk)) { TestEqual(*(Is + TEXT("ours, and those with ships, told")), Regard(W, true), 30); }
+					FStormCase Both = C; Both.Turned = Bad; Both.bStands = true;
+					TestEqual(*(Is + TEXT("to stand across what has been turned aside is worth no more than to have turned it")), Regard(Both, true), 45);
+					TestTrue(TEXT("and it is told as the turning's doing"), EndText(Both, TEXT("there")).Contains(TEXT("nothing to take hold of")));
+				}
 			}
 		}
 	}
@@ -2488,11 +2506,20 @@ bool FSlonkMissionStormRulesTest::RunTest(const FString& Parameters)
 	const int32 Let = Regard(G, true), Warned = Regard(With([](FStormCase& C) { C.bWarned = true; }), true), Seen = Regard(With([](FStormCase& C) { C.bSeen = true; }), true);
 	AddInfo(FString::Printf(TEXT("a grid, a storm that bites: turned %d, put out %d, stood %d, let come %d, seen at it %d, told %d"), Right, Dark, Stood, Let, Seen, Warned));
 	TestTrue(TEXT("turned aside is best, then their lights put out, then half of it taken; to let it come is a loss; to be seen worse; and to tell them worst with Command"), Right > Dark && Dark > Stood && Stood > Let && Let < 0 && Seen < Let && Warned < Seen);
-	TestTrue(TEXT("told, they come through what would have been the end of them"), Harm(G) == EStormHarm::Ruin && Harm(With([](FStormCase& C) { C.bWarned = true; })) == EStormHarm::Hard && Harm(With([](FStormCase& C) { C.bWarned = C.bStands = true; })) == EStormHarm::Slight);
+	TestTrue(TEXT("told, they come through what would have been the end of them"), Harm(G) == EStormHarm::Ruin && Harm(With([](FStormCase& C) { C.bWarned = true; })) == EStormHarm::Slight && Harm(With([](FStormCase& C) { C.bWarned = true; C.Strength = 1.f; })) == EStormHarm::Hard
+		&& Harm(With([](FStormCase& C) { C.bWarned = C.bStands = true; C.Strength = 1.f; })) == EStormHarm::Slight);
+	// A people of the same sort who have met us already: there is no rule against telling them.
+	const FStormCase Friends = With([](FStormCase& C) { C.bKnown = true; });
+	FStormCase FriendsTold = Friends; FriendsTold.bWarned = true;
+	TestTrue(TEXT("nobody apart who has met us, and glad to be told"), !IsApart(Friends) && IsApart(G) && Regard(FriendsTold, true) == 30 && Regard(Friends, true) == -25);
+	TestTrue(TEXT("and they knew the voice"), EndText(FriendsTold, TEXT("there")).Contains(TEXT("knew the voice")) && !EndText(FriendsTold, TEXT("there")).Contains(TEXT("not alone")));
 	// Their lights: out for the night when they were put out, for three days when they were burned out, and on again after.
 	const FStormCase Out = With([](FStormCase& C) { C.bDark = true; });
 	TestTrue(TEXT("put out as soon as it is done, and on again by the morning after"), LightsLeft(Out, -6.0) < 0.2f && LightsLeft(Out, -0.5) < 0.2f && LightsLeft(Out, 5.0) < 0.2f && LightsLeft(Out, 10.0) == 1.f);
 	TestTrue(TEXT("burned out, for three days"), LightsLeft(G, -0.5) == 1.f && LightsLeft(G, 1.0) < 0.1f && LightsLeft(G, 71.0) < 0.1f && LightsLeft(G, 73.0) == 1.f);
+	const FStormCase Told2 = With([](FStormCase& C) { C.bWarned = true; });
+	TestTrue(TEXT("told, they put them out themselves for the night it comes"), LightsLeft(Told2, -6.0) == 1.f && LightsLeft(Told2, 0.5) < 0.2f && LightsLeft(Told2, 10.0) == 1.f);
+	TestTrue(TEXT("and it is not the ground of those with ships that it hurts"), LightsLeft(With([](FStormCase& C) { C.Folk = EStormFolk::Fleet; }), 1.0) == 1.f);
 	TestTrue(TEXT("fires are nobody's to put out"), LightsLeft(With([](FStormCase& C) { C.Folk = EStormFolk::Fires; }), 1.0) == 1.f);
 	// Who is who.
 	FCivilization Who; TestTrue(TEXT("nobody's world is a colony's"), FolkOf(Who) == EStormFolk::Settlers);
@@ -2642,17 +2669,55 @@ bool FSlonkMissionStormTest::RunTest(const FString& Parameters)
 		const int32 Was = T->S.Missions->GetStanding(); T->Act(TEXT("Let"));
 		TestTrue(TEXT("over, and against her"), T->Over(EMissionState::Failed, TEXT("Warned")) && T->S.Missions->GetStanding() - Was < -20);
 		TestTrue(TEXT("on the record as met, and it is remembered"), T->S.Exploration->GetContacts().Num() == 1 && T->S.Missions->Remembers(TEXT("Storm.Told")));
+		TestTrue(TEXT("where they live, and not where the ship is"), T->World.StartsWith(T->S.Exploration->GetContacts()[0].System + TEXT(" ")));
+		// The next to come at them comes at people who know us: to be told as one's own are, with no rule against it.
+		IConsoleVariable* Case = IConsoleManager::Get().FindConsoleVariable(TEXT("slonk.Storm.Case"));
+		Case->Set((int32)EStormFolk::Wires * 8, ECVF_SetByCode);
+		T->Id = T->S.Missions->DevSpawnAt(EMissionKind::StarStorm, EMissionSource::Event, T->World, FString());
+		Case->Set(-1, ECVF_SetByCode); T->Tick();
+		TestTrue(TEXT("they know us now, and it says so"), T->Case().bKnown && !SlonkStarStorm::IsApart(T->Case()) && T->M().Brief.Contains(TEXT("They know of us")) && !T->M().Stages[0].Text.Contains(TEXT("Directive")));
+		const int32 Before = T->S.Missions->GetStanding();
+		TestTrue(TEXT("told, for certain"), T->Carried(TEXT("Warn")) && T->Act(TEXT("Let")) && T->Over(EMissionState::Completed, TEXT("Warned")));
+		TestEqual(TEXT("and it is to her credit"), T->S.Missions->GetStanding() - Before, 30);
+		TestTrue(TEXT("one people, once on the record"), T->S.Exploration->GetContacts().Num() == 1);
+		// By the name their world has now, if their star has been given one.
+		FString Said; T->S.Exploration->Name(T->S.Exploration->GetContacts()[0].System, TEXT("Halcyon"), Said);
+		TestTrue(TEXT("and under the name their world goes by"), T->S.Exploration->ContactWith(TEXT("Halcyon II people")) != nullptr);
 		// A colony of ours is only told, and glad of it.
 		FStormUnderTest C(EStormFolk::Settlers, 0); const int32 Then = C.S.Missions->GetStanding();
 		TestTrue(TEXT("told, for certain"), C.Carried(TEXT("Warn")) && C.Carried(TEXT("Stand")));
-		TestTrue(TEXT("and stood by"), C.Over(EMissionState::Completed, TEXT("Warned")) && C.S.Missions->GetStanding() - Then == 40);
+		TestTrue(TEXT("and stood by, which they did not need"), C.Over(EMissionState::Completed, TEXT("Warned")) && C.S.Missions->GetStanding() - Then == 30);
+	}
+	{
+		// A world told of a storm is not afterwards found by the ship as a world of strangers.
+		FSystems S; const FString D = S.ChartedWithWorlds();
+		S.Exploration->SetWorldsForTest(D, { D + TEXT(" I"), D + TEXT(" II") }, { D + TEXT(" II") }, D + TEXT(" II"));
+		TestFalse(TEXT("not found yet"), S.Exploration->Find(D)->bPreWarpRaised);
+		S.Exploration->HaveMet(D + TEXT(" I")); TestFalse(TEXT("nor by meeting another world's"), S.Exploration->Find(D)->bPreWarpRaised);
+		S.Exploration->HaveMet(D + TEXT(" II")); TestTrue(TEXT("met"), S.Exploration->Find(D)->bPreWarpRaised);
+	}
+	{
+		// Turned first and read after: the probe finds it as it has been left.
+		TUniquePtr<FStormUnderTest> T = StormWith(EStormFolk::Grid, 0, { TEXT("Turn0"), TEXT("Read") });
+		if (!TestTrue(TEXT("a crew that carried both"), T.IsValid())) { return false; }
+		TestTrue(TEXT("its front as it runs now"), T->Out.Text.Contains(FString::Printf(TEXT("front runs %s"), SlonkStarStorm::WayName(SlonkStarStorm::WayNow(T->Case(), 0)))));
+	}
+	{
+		// A colony struck twice is marked by the worse of the two, and has as far to grow back.
+		FSystems S; const FString D = S.ChartedWithWorlds(), World = D + TEXT(" II"); FString Text;
+		S.Frontier->Found(ESettlementKind::Outpost, D, World);
+		const FSettlement* Colony = S.Frontier->Found(ESettlementKind::Colony, D, World, 100000.0);
+		if (!TestNotNull(TEXT("a colony"), Colony)) { return false; }
+		S.Frontier->Strike(World, false, Text, 0.5f); const float Scar = Colony->Scar;
+		S.Frontier->Strike(World, false, Text, 0.05f);
+		TestTrue(TEXT("no lighter a mark for a lighter blow after it"), Scar < 0.7f && Colony->Scar == Scar && Colony->RecoverPeople == 100000.0);
 	}
 	{
 		// When one is brought to the captain: hard enough, with the hours to do something about it, and nothing else in hand.
 		FSystems S; const FString World = S.ChartedWithWorlds() + TEXT(" II");
 		S.Missions->AdvanceSeconds(1.f, S.Ship(TEXT("Sol"), { World }));
 		auto In = [&S](double Hours, float Strength) { FWorldStorm W; W.ArrivesS = (S.Roster->GetExactHours() + Hours) * 3600.0; W.LeftS = W.ArrivesS - 1.0e5; W.LastsS = 1.0e5; W.SpeedKmS = 1234.f; W.Strength = Strength; return W; };
-		TestTrue(TEXT("not a weak one, nor one there is no time for, nor one that is days off"), S.Missions->RaiseStorm(World, In(12.0, 0.4f)) < 0 && S.Missions->RaiseStorm(World, In(6.0, 0.8f)) < 0 && S.Missions->RaiseStorm(World, In(30.0, 0.8f)) < 0);
+		TestTrue(TEXT("not a weak one, nor one there is no time for, nor one that is days off"), S.Missions->RaiseStorm(World, In(12.0, 0.55f)) < 0 && S.Missions->RaiseStorm(World, In(6.0, 0.8f)) < 0 && S.Missions->RaiseStorm(World, In(30.0, 0.8f)) < 0);
 		const int32 Id = S.Missions->RaiseStorm(World, In(12.5, 0.8f));
 		if (!TestTrue(TEXT("but this"), Id >= 0)) { return false; }
 		const FStormCase C = SlonkStarStorm::Taken(S.Missions->Find(Id)->Gauges);

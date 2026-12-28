@@ -416,6 +416,10 @@ lists what is on the world and on its way. `ship aurora goto 26000 40`, then `sh
 cloud off to be seen, the science station says so and when it gets there, and the scanner has it among the star's facts and
 the world's. Tests: `Slonk.Aurora.Flares`, `Slonk.Aurora.Storm`. The mission is in docs/missions-design.md (11);
 `slonk.Storm.Case` picks its case and `ship mission dev starstorm` raises it at a world with people on it here.
+To see a city lose its power: `ship people modern`, `ship terrain goto city 110` where it is night, `slonk.Storm.Case 16`, `ship
+mission dev starstorm` and its last order (let it come): windows, street lamps and their light on the walls go down together
+(`LampsLit` in M_PlanetTerrain and M_Building, 1 unless a storm or the ship has put them out), and only the red lamps on the
+roofs burn on.
 
 **City lights from orbit.** The glow of an electric people's towns on the ground is a few lights to a pixel from low down and
 one pixel in many from orbit: it strengthens as the camera climbs from 30 km, as the 0.55 power of the height, to

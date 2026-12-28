@@ -1323,7 +1323,7 @@ if (Wetness > 0.0)
         wetSky = puddle * fres * saturate(1.0 / max(skyHad, 1.0e-3) - 1.0) * (1.0 - smoothstep(0.55, 0.75, skyHad)) * MaterialExpressionSkyLightEnvMapSample(reflect(-vw, nw), Rough);
     }
 }
-Emis = NightLightColor * (NightLightIntensity * city * night * (1.0 - streetNear) + 0.35 * paving * night + 1.5 * wayGlow * night) + streetGlow + float3(1.0, 0.28, 0.05) * (LavaEmissive * water * (0.6 + 0.8 * (fb0 + 0.5)));
+Emis = NightLightColor * (NightLightIntensity * city * night * (1.0 - streetNear) + LampsLit * (0.35 * paving * night + 1.5 * wayGlow * night)) + LampsLit * streetGlow + float3(1.0, 0.28, 0.05) * (LavaEmissive * water * (0.6 + 0.8 * (fb0 + 0.5)));
 // The plankton's glow, stirred in the sea above, by night.
 if (plankton > 0.0) { Emis += PlanktonColor.rgb * (plankton * night); }
 Emis += wetSky;
@@ -1339,7 +1339,7 @@ WPO_INPUTS = ["Fn", "LP", "UV7", "OX", "OY", "OZ", "ORX", "ORY", "ORZ", "Cam", "
 INPUTS = ["Fn", "N", "LP", "UV0", "UV1", "UV2", "UV3", "UV4", "UV5", "UV6", "UV7", "Col", "ColA", "OX", "OY", "OZ", "Cell", "ORX", "ORY", "ORZ", "Cam", "WP", "PlanetRadiusCm", "WaterNR", "LiquidMap", "LiquidN", "TownMap", "TownsNear", "StreetAge", "TownScale", "TownFigure", "TownLawns", "Time", "SwellCm"] + TEX_INPUTS + [
           "OceanColor", "ShallowColor", "FreshColor", "StainColor", "CrustColor", "LandColor", "LandColor2", "MountainColor", "IceColor", "NightLightColor",
           "OceanRoughness", "LandRoughness", "NightLightIntensity", "LavaEmissive", "SunDirection",
-          "NoisePeriodCm", "ReliefCm", "OceanDepthCm", "TX", "TY", "TZ", "StreetGrid", "SettleWet", "SettleDensity", "WayStyle", "CliffAffinity", "CanopyShade", "CoverGain", "TreeLife", "Clearings", "Beds", "DarkWash", "SeaIce",
+          "NoisePeriodCm", "LampsLit", "ReliefCm", "OceanDepthCm", "TX", "TY", "TZ", "StreetGrid", "SettleWet", "SettleDensity", "WayStyle", "CliffAffinity", "CanopyShade", "CoverGain", "TreeLife", "Clearings", "Beds", "DarkWash", "SeaIce",
           "PlanktonGlow", "PlanktonColor", "ShoalDensity", "ShipGroundPos", "ShipStir", "GeoKind", "GeoColor", "GeoColor2", "Wetness", "WetReach", "RainRate", "CamVecWS", "VNWS"]
 
 
@@ -1377,7 +1377,8 @@ def build():
         # A strange world's own geology (SlonkGenome::GeologyColors): its two colours.
         "GeoColor": (0.5, 0.5, 0.5), "GeoColor2": (0.2, 0.2, 0.2),
     }
-    scal = {"Beds": 1.0, "DarkWash": 0.0, "OceanRoughness": 0.22, "LandRoughness": 0.9, "NightLightIntensity": 0.0, "LavaEmissive": 0.0, "NoisePeriodCm": 1048576.0, "ReliefCm": 3.8e6, "OceanDepthCm": 5.0e5, "PlanetRadiusCm": 6.371e8, "SwellCm": 120.0, "StreetGrid": 1.0, "SettleWet": 0.3, "SettleDensity": 1.0, "WayStyle": 0.0, "CliffAffinity": 0.0, "CanopyShade": 0.4, "CoverGain": 2.0, "TreeLife": 1.0, "Clearings": 1.0, "SeaIce": 0.0,
+    # (LampsLit: the share of its streets' lamps that burn; NightLightIntensity has that in it already.)
+    scal = {"LampsLit": 1.0, "Beds": 1.0, "DarkWash": 0.0, "OceanRoughness": 0.22, "LandRoughness": 0.9, "NightLightIntensity": 0.0, "LavaEmissive": 0.0, "NoisePeriodCm": 1048576.0, "ReliefCm": 3.8e6, "OceanDepthCm": 5.0e5, "PlanetRadiusCm": 6.371e8, "SwellCm": 120.0, "StreetGrid": 1.0, "SettleWet": 0.3, "SettleDensity": 1.0, "WayStyle": 0.0, "CliffAffinity": 0.0, "CanopyShade": 0.4, "CoverGain": 2.0, "TreeLife": 1.0, "Clearings": 1.0, "SeaIce": 0.0,
             # 0: no map of what its rivers and lakes carry (LiquidMap): all of them FreshColor.
             "LiquidN": 0.0,
             # 0: no map of the towns that are built (TownMap); else how far from the view it can be gone by, cm. And who paves: ETechAge.

@@ -3681,7 +3681,7 @@ void APlanetBody::SetLightsLeft(float Share)
 void APlanetBody::ShowLights()
 {
 	for (UMaterialInstanceDynamic* M : SurfaceMIDs()) { if (M) { M->SetScalarParameterValue(TEXT("NightLightIntensity"), GroundGlow()); } }
-	if (Terrain) { Terrain->SetScalarParameter(TEXT("NightLightIntensity"), GroundGlow()); }
+	if (Terrain) { Terrain->SetScalarParameter(TEXT("NightLightIntensity"), GroundGlow()); Terrain->SetScalarParameter(TEXT("LampsLit"), LightsLeft); }
 }
 
 void APlanetBody::UpdateLights()
@@ -3750,6 +3750,7 @@ void APlanetBody::ApplyBuildingParams()
 	BuildingMID->SetVectorParameterValue(TEXT("LightColor"), P.LightColor);
 	BuildingMID->SetScalarParameterValue(TEXT("WindowLit"), P.WindowLit);
 	BuildingMID->SetScalarParameterValue(TEXT("WindowGlow"), P.WindowGlow * LightsLeft);
+	BuildingMID->SetScalarParameterValue(TEXT("LampsLit"), LightsLeft);
 	BuildingMID->SetScalarParameterValue(TEXT("Organic"), P.Organic);
 	BuildingMID->SetScalarParameterValue(TEXT("Age"), (float)(uint8)P.Age);
 	BuildingMID->SetScalarParameterValue(TEXT("BodyScale"), P.BodyScale);
@@ -4751,6 +4752,7 @@ void APlanetBody::ApplyTerrainMaterialParams()
 	Terrain->SetScalarParameter(TEXT("OceanRoughness"), S.OceanRoughness);
 	Terrain->SetScalarParameter(TEXT("LandRoughness"), S.LandRoughness);
 	Terrain->SetScalarParameter(TEXT("NightLightIntensity"), GroundGlow());
+	Terrain->SetScalarParameter(TEXT("LampsLit"), LightsLeft);
 	// The people's streets (a grid paved and lit, or none) and the driest ground they settle, as the town builder
 	// reads them.
 	Terrain->SetScalarParameter(TEXT("StreetGrid"), GetPeople().StreetGrid);

@@ -739,7 +739,8 @@ void UScienceScannerComponent::FactsForStar(const AActor* A, FScanRecord& R) con
 			TArray<FWorldStorm> Hits; Hits.Reserve(Sys ? Sys->Planets.Num() : 0);
 			for (const APlanetBody* P : Sys ? Sys->Planets : TArray<TObjectPtr<APlanetBody>>())
 			{
-				if (!P || P->IsMoon()) { continue; }
+				// (Its own worlds: another star's in the same system are blown on by that one.)
+				if (!P || P->IsMoon() || P->GetAurora().Star.Seed != Act.Seed) { continue; }
 				const FVector Out = P->GetActorLocation() - S->GetActorLocation();
 				FWorldStorm Hit;
 				if (!SlonkSpaceWeather::Reaches(*Thrown, Out.GetSafeNormal(), Out.Size() / AStarSystem::AuCm, Hit) || Hit.ArrivesS <= Calendar) { continue; }
@@ -752,7 +753,7 @@ void UScienceScannerComponent::FactsForStar(const AActor* A, FScanRecord& R) con
 		// (And one the board has told of, which came of no flare of its own reckoning.)
 		for (const APlanetBody* P : Sys ? Sys->Planets : TArray<TObjectPtr<APlanetBody>>())
 		{
-			if (!P) { continue; }
+			if (!P || P->GetAurora().Star.Seed != Act.Seed) { continue; }
 			const FWorldStorm& Sent = P->GetSentStorm();
 			if (Sent.Strength <= 0.f || Sent.LeftS > Calendar || Sent.ArrivesS <= Calendar) { continue; }
 			const FVector Out = P->GetActorLocation() - S->GetActorLocation();

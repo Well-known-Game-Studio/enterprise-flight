@@ -255,6 +255,7 @@ void UMissionPanel::Due(const FMission& M, FString& Figure, FString& Word) const
 	if (M.State == EMissionState::Active && M.PassHours > 0.0 && Sub)
 	{
 		const double Left = Sub->PassHoursLeft(M); const int32 N = FMath::FloorToInt(Left + 0.01);
+		if (M.Kind == EMissionKind::StarStorm && Left < 0.99) { Figure = TEXT("<1"); Word = TEXT("hour"); return; }   // (the calendar's hours, and parts of them)
 		Figure = Left < 0.5 ? FString(TEXT("Now")) : FString::FromInt(N);
 		Word = Left < 0.5 ? TEXT("") : M.Kind == EMissionKind::Assize ? (N == 1 ? TEXT("sitting") : TEXT("sittings")) : N == 1 ? TEXT("hour") : TEXT("hours");
 		return;

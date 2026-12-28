@@ -223,7 +223,9 @@ void UExplorationSubsystem::ApplyRename(FCatalogueEntry& E, const FString& OldNa
 	if (FrontierOverride.IsValid()) { FrontierOverride->RenameSystem(Old, New); }
 	if (UScienceLogSubsystem* L = GetGameInstance() ? GetGameInstance()->GetSubsystem<UScienceLogSubsystem>() : nullptr) { L->RenameSystem(Old, New); }
 	if (UMissionSubsystem* M = Missions()) { M->RenameTarget(Old, New); }
-	for (FContactRecord& C : Contacts) { if (C.System == Old) { C.System = New; } }
+	// (And a people known only by their world's name, by the name it has now.)
+	Follow(E.Contact);
+	for (FContactRecord& C : Contacts) { if (C.System == Old) { C.System = New; } Follow(C.Species); }
 }
 
 const FCatalogueEntry* UExplorationSubsystem::Find(const FString& NameOrDesignation) const
@@ -425,9 +427,11 @@ void UExplorationSubsystem::WatchTheStar(const FMissionShipState& Ship)
 	const double Now = SlonkSpaceWeather::Now(this);
 	// Come in from elsewhere, everything still on its way is news.
 	const bool bArrived = Watched.Get() != Sys;
-	const double From = bArrived ? -TNumericLimits<double>::Max() : WatchedToS;
+	const double From = bArrived ? -TNumericLimits<double>::Max() : FMath::Min(WatchedToS, Now);
+	if (bArrived || Now < WatchedToS) { StarSaid.Reset(); }   // (or the calendar has gone back)
 	Watched = Sys; WatchedToS = Now;
-	if (Now <= From) { return; }
+	StarSaid.RemoveAll([Now](const TPair<FString, double>& S) { return S.Value < Now - 3600.0; });
+	auto Said = [this](const FString& World, double ArrivesS) { return StarSaid.ContainsByPredicate([&](const TPair<FString, double>& S) { return S.Key == World && FMath::Abs(S.Value - ArrivesS) < 120.0; }); };
 	const APlanetBody* At = nullptr; double AtD = TNumericLimits<double>::Max();
 	for (const APlanetBody* P : Sys->Planets)
 	{
@@ -447,9 +451,15 @@ void UExplorationSubsystem::WatchTheStar(const FMissionShipState& Ship)
 		{
 			if (P == At && !bArrived && S.ArrivesS > From && S.ArrivesS <= Now && S.Strength >= SlonkSpaceWeather::StormFrom) { Over = P; Front = S; }
 			// (The world she is at before the others, then the strongest.)
-			if (S.ArrivesS > Now && S.LeftS > From && S.Strength >= 0.5f && (!Toward || (P == At && Toward != At) || (Toward != At && S.Strength > Coming.Strength))) { Toward = P; Coming = S; }
+			// (Not one the board has sent, which has been told of there; and each of the others the once, one after another.)
+			const bool bBoards = P->GetSentStorm().Strength > 0.f && FMath::Abs(P->GetSentStorm().ArrivesS - S.ArrivesS) < 1.0;
+			if (S.ArrivesS > Now && S.Strength >= 0.5f && !bBoards && !Said(P->GetDisplayName(), S.ArrivesS) && (!Toward || (P == At && Toward != At) || (Toward != At && S.Strength > Coming.Strength))) { Toward = P; Coming = S; }
 			// One with people in the way of it and hours in hand is the captain's to do something about.
-			if (Board && !bRaised && S.ArrivesS > Now && P->IsInhabited() && !P->IsMoon()) { bRaised = Board->RaiseStorm(P->GetDisplayName(), S) >= 0; }
+			if (Board && !bRaised && S.ArrivesS > Now && P->IsInhabited() && !P->IsMoon())
+			{
+				bRaised = Board->RaiseStorm(P->GetDisplayName(), S) >= 0;
+				if (bRaised) { StarSaid.Emplace(P->GetDisplayName(), S.ArrivesS); }
+			}
 		}
 	}
 	const FLinearColor Amber(1.f, 0.85f, 0.5f);
@@ -470,6 +480,7 @@ void UExplorationSubsystem::WatchTheStar(const FMissionShipState& Ship)
 	{
 		Report(FString::Printf(TEXT("The star has thrown off %s, Captain, %s ago. It reaches %s in %s."), Coming.Strength > 0.7f ? TEXT("a great storm") : TEXT("a storm"),
 			*SlonkSpaceWeather::Say(Now - Coming.LeftS), *Toward->GetDisplayName(), *SlonkSpaceWeather::Say(Coming.ArrivesS - Now)), Amber);
+		StarSaid.Emplace(Toward->GetDisplayName(), Coming.ArrivesS);
 		StarSaidFor = 180.f;
 	}
 }
@@ -590,6 +601,11 @@ const FCivilization* UExplorationSubsystem::PickSpacefarers(const TArray<const F
 		if (!Of || C->Species < Of->Species) { Of = C; }
 	}
 	return Of;
+}
+
+void UExplorationSubsystem::HaveMet(const FString& World)
+{
+	for (FCatalogueEntry& E : Catalogue) { if (E.PreWarpWorld == World && !E.bPreWarpRaised) { E.bPreWarpRaised = true; Save(); } }
 }
 
 void UExplorationSubsystem::RecordContact(const FString& Species, const FString& System, int32 Relation, const FString& Note)

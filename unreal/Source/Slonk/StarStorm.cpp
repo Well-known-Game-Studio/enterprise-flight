@@ -33,6 +33,12 @@ EStormFolk SlonkStarStorm::FolkOf(const FCivilization& Who)
 }
 
 bool SlonkStarStorm::IsApart(EStormFolk Folk) { return Folk == EStormFolk::Fires || Folk == EStormFolk::Wires || Folk == EStormFolk::Grid; }
+bool SlonkStarStorm::IsApart(const FStormCase& C) { return IsApart(C.Folk) && !C.bKnown; }
+
+const TCHAR* SlonkStarStorm::StrengthName(float Strength)
+{
+	return Strength >= 0.88f ? TEXT("as great a one as there is any record of") : Strength >= 0.7f ? TEXT("a great one") : TEXT("a strong one");
+}
 
 EStormWay SlonkStarStorm::WayAtFirst(int32 Secret, int32 Part)
 {
@@ -72,15 +78,18 @@ float SlonkStarStorm::HarmOf(const FStormCase& C)
 {
 	// Its front shakes the field whichever way it runs; the rest is what gets a grip on it.
 	const float Force = C.Strength * (Bites(C) ? 1.f : 0.15f) * (C.bStands ? 0.5f : 1.f);
-	// How much they have for it to take hold of.
-	static const float Holds[(int32)EStormFolk::Count] = { 0.f, 0.55f, 1.f, 0.45f, 0.8f };
-	return Force * Holds[(int32)C.Folk] * (C.bDark ? 0.2f : 1.f) * (C.bWarned ? 0.35f : 1.f);
+	// How much they have for it to take hold of. (By these and the marks below, for the storms there are, 0.6 to 1: one that
+	// bites hurts any of them but those with fires; ours and those with ships are safe once told, and anyone once their lights
+	// are out; a grid told is safe but from the greatest; and to stand in its way is enough for wires and for ships, for a
+	// colony but in a great one, and for a grid never.)
+	static const float Holds[(int32)EStormFolk::Count] = { 0.f, 0.55f, 1.f, 0.48f, 0.8f };
+	return Force * Holds[(int32)C.Folk] * (C.bDark ? 0.2f : 1.f) * (C.bWarned ? 0.33f : 1.f);
 }
 
 EStormHarm SlonkStarStorm::Harm(const FStormCase& C)
 {
 	const float H = HarmOf(C);
-	return H < 0.02f ? EStormHarm::None : H < 0.2f ? EStormHarm::Slight : H < 0.5f ? EStormHarm::Hard : EStormHarm::Ruin;
+	return H < 0.02f ? EStormHarm::None : H < 0.28f ? EStormHarm::Slight : H < 0.51f ? EStormHarm::Hard : EStormHarm::Ruin;
 }
 
 bool SlonkStarStorm::IsNeeded(const FStormCase& C)
@@ -102,7 +111,7 @@ FName SlonkStarStorm::WayTaken(const FStormCase& C, bool bKnew)
 int32 SlonkStarStorm::Regard(const FStormCase& C, bool bKnew)
 {
 	const EStormHarm H = Harm(C);
-	const bool bApart = IsApart(C.Folk);
+	const bool bApart = IsApart(C);
 	// What they came through it with; and it is worth more to have kept off what would have hurt them than what would not.
 	const bool bNeeded = IsNeeded(C);
 	int32 R = H == EStormHarm::Ruin ? -25 : H == EStormHarm::Hard ? -5 : bNeeded ? 20 : 5;
@@ -114,19 +123,21 @@ int32 SlonkStarStorm::Regard(const FStormCase& C, bool bKnew)
 	if (C.Turned >= 0 && bNeeded && H <= EStormHarm::Slight && PartAgainst(C.Secret) == C.Turned) { R += 25; }
 	// (The storm would have gone by, and she turned it on them.)
 	if (C.Turned >= 0 && PartAgainst(C.Secret) < 0 && Bites(C) && C.Folk != EStormFolk::Fires) { R -= 20; }
-	if (C.bStands && bNeeded) { R += 10; }
+	// (Stood in the way of what was still going to hurt them, whatever else had been done.)
+	FStormCase Else = C; Else.bStands = false;
+	if (C.bStands && Harm(Else) >= EStormHarm::Hard) { R += 10; }
 	if (C.bDark && bApart) { R -= 6; }
-	if (C.bWarned) { R += bApart ? -45 : 10; }
+	if (C.bWarned) { R += bApart ? -60 : 10; }
 	if (C.bSeen && bApart && !C.bWarned) { R -= 20; }
 	return R;
 }
 
 const TCHAR* SlonkStarStorm::PartName(int32 Part) { return Part == 0 ? TEXT("front") : Part == 1 ? TEXT("heart") : TEXT("tail"); }
 
-FString SlonkStarStorm::ReadText(int32 Secret)
+FString SlonkStarStorm::ReadText(const FStormCase& C)
 {
 	return FString::Printf(TEXT("The probe goes in at the front and comes out at the tail with its casing scoured white. Its front runs %s; its heart runs %s; its tail runs %s."),
-		WayName(WayAtFirst(Secret, 0)), WayName(WayAtFirst(Secret, 1)), WayName(WayAtFirst(Secret, 2)));
+		WayName(WayNow(C, 0)), WayName(WayNow(C, 1)), WayName(WayNow(C, 2)));
 }
 
 const TCHAR* SlonkStarStorm::MapText(int32 Secret)
@@ -156,25 +167,29 @@ FString SlonkStarStorm::EndText(const FStormCase& C, const FString& World, bool 
 	{
 		T = bCame ? FString::Printf(TEXT("The sky over %s burned red and green from pole to pole, and they came out of their houses to see it."), *World)
 			: FString::Printf(TEXT("A green light stood over the poles of %s for an hour, and most of them slept through it."), *World);
-		if (C.bWarned) { T += TEXT(" They had been told it would. They have begun to build something, facing the place where the ship was."); }
-		else if (C.bSeen) { T += TEXT(" Some of them had been watching another light, that moved. There is a song about it already."); }
+		if (C.bWarned && C.bKnown) { T += TEXT(" They had been told it would, by a voice they knew, and had kept the children up."); }
+		else if (C.bWarned) { T += TEXT(" They had been told it would. They have begun to build something, facing the place where the ship was."); }
+		else if (C.bSeen && !C.bKnown) { T += TEXT(" Some of them had been watching another light, that moved. There is a song about it already."); }
 		else { T += TEXT(" In the morning there was the harvest to get in. Nothing else came of it, and nothing was ever going to."); }
 		return T;
 	}
 	if (C.bWarned)
 	{
-		T = IsApart(C.Folk) ? FString::Printf(TEXT("They believed it, in the end, because the voice knew the hour. %s opened its own switches and sat down in the dark to wait, and knew by then that it was not alone."), *World)
+		T = IsApart(C.Folk) && C.bKnown ? FString::Printf(TEXT("They knew the voice. %s opened its own switches and sat down in the dark to wait."), *World)
+			: IsApart(C.Folk) ? FString::Printf(TEXT("They believed it, in the end, because the voice knew the hour. %s opened its own switches and sat down in the dark to wait, and knew by then that it was not alone."), *World)
 			: FString(C.Folk == EStormFolk::Fleet ? TEXT("They had the crews down and the stations shuttered with an hour in hand, and thanked the ship in six languages.") : TEXT("They had the line down and the domes on cells with an hour in hand."));
 	}
 	else if (C.bDark)
 	{
 		T = FString::Printf(TEXT("The lights went out over half of %s, an hour before midnight, for no reason anybody ever found. People came out into the streets with candles, and so they were all looking up."), *World);
 	}
-	else if (C.bStands) { T = FString::Printf(TEXT("She stood across it for the six hours it took, with every shield she had spread out over the night side of %s, and rang like a bell."), *World); }
+	// (Turned aside first, and stood across all the same: it was the turning that did it.)
+	else if (C.bStands && !(C.Turned >= 0 && PartAgainst(C.Secret) == C.Turned)) { T = FString::Printf(TEXT("She stood across it for the six hours it took, with every shield she had spread out over the night side of %s, and rang like a bell."), *World); }
 	else if (C.Turned >= 0)
 	{
 		T = PartAgainst(C.Secret) == C.Turned ? FString::Printf(TEXT("The %s of it went over %s turned about, running the world's own way, and found nothing to take hold of."), PartName(C.Turned), *World)
 			: bCame ? FString::Printf(TEXT("The %s of it had been turned about, and it made no odds, or worse."), PartName(C.Turned)) : FString::Printf(TEXT("The %s of it had been turned about. It would have gone by without."), PartName(C.Turned));
+		if (C.bStands) { T += TEXT(" The ship had gone and stood across it all the same, and nobody felt it but her."); }
 	}
 	else { T = FString::Printf(TEXT("The storm came down on %s, and the ship %s."), *World, bThere ? TEXT("watched it come") : TEXT("was not there")); }
 	if (!T.IsEmpty()) { T += TEXT(" "); }
@@ -193,7 +208,7 @@ FString SlonkStarStorm::EndText(const FStormCase& C, const FString& World, bool 
 			: C.Folk == EStormFolk::Fleet ? TEXT("There is nobody answering from the stations.") : TEXT("The plant tripped, the line burned, and the domes went one after another through the night.");
 		break;
 	}
-	if (C.bSeen && IsApart(C.Folk) && !C.bWarned) { T += TEXT(" And in one city there are photographs, not good ones, of something that was over it that night."); }
+	if (C.bSeen && IsApart(C) && !C.bWarned) { T += TEXT(" And in one city there are photographs, not good ones, of something that was over it that night."); }
 	return T;
 }
 
@@ -205,7 +220,10 @@ float SlonkStarStorm::LightsLeft(const FStormCase& C, double HoursSince)
 	float Left = 1.f;
 	// Half their world, from when the ship puts them out till the night after it has come.
 	if (bLit && C.bDark && HoursSince < 9.0) { Left = 0.12f; }
-	if (bLit && HoursSince >= 0.0)
+	// Told, those with wires to open sit through that night in the dark.
+	if (C.bWarned && (C.Folk == EStormFolk::Wires || C.Folk == EStormFolk::Grid) && HoursSince >= -1.0 && HoursSince < 9.0) { Left = 0.12f; }
+	// (The ground of those with ships is well earthed: what it does to them, it does in orbit.)
+	if (bLit && C.Folk != EStormFolk::Fleet && HoursSince >= 0.0)
 	{
 		const EStormHarm H = Harm(C);
 		if (H == EStormHarm::Ruin && HoursSince < 72.0) { Left = FMath::Min(Left, 0.05f); }
@@ -216,7 +234,7 @@ float SlonkStarStorm::LightsLeft(const FStormCase& C, double HoursSince)
 
 void SlonkStarStorm::Keep(const FStormCase& C, TArray<int32>& Out)
 {
-	Out = { (int32)C.Folk, C.Secret, FMath::RoundToInt(C.Strength * 1000.f), C.Turned, C.bDark ? 1 : 0, C.bWarned ? 1 : 0, C.bStands ? 1 : 0, C.bSeen ? 1 : 0, C.LastsHours, C.SpeedKmS };
+	Out = { (int32)C.Folk, C.Secret, FMath::RoundToInt(C.Strength * 1000.f), C.Turned, C.bDark ? 1 : 0, C.bWarned ? 1 : 0, C.bStands ? 1 : 0, C.bSeen ? 1 : 0, C.LastsHours, C.SpeedKmS, C.bKnown ? 1 : 0 };
 }
 
 FStormCase SlonkStarStorm::Taken(const TArray<int32>& In)
@@ -224,6 +242,6 @@ FStormCase SlonkStarStorm::Taken(const TArray<int32>& In)
 	FStormCase C;
 	if (In.Num() < 10) { return C; }
 	C.Folk = (EStormFolk)FMath::Clamp(In[0], 0, (int32)EStormFolk::Count - 1); C.Secret = In[1]; C.Strength = In[2] / 1000.f; C.Turned = In[3];
-	C.bDark = In[4] != 0; C.bWarned = In[5] != 0; C.bStands = In[6] != 0; C.bSeen = In[7] != 0; C.LastsHours = In[8]; C.SpeedKmS = In[9];
+	C.bDark = In[4] != 0; C.bWarned = In[5] != 0; C.bStands = In[6] != 0; C.bSeen = In[7] != 0; C.LastsHours = In[8]; C.SpeedKmS = In[9]; C.bKnown = In.IsValidIndex(10) && In[10] != 0;
 	return C;
 }

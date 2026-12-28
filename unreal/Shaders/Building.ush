@@ -451,7 +451,7 @@ void SlonkBdWall(FSlonkFacade F, float X, float Half, float Z, float Z0, float Z
 // UvA, UvB as the mesh gives them (along the wall and half its length; the heights it runs between, and its surface); Nb, Vb,
 // Lb the normal and the ways to the camera and the sun in its own axes.
 FSlonkBdOut SlonkBuildingOf(float3 Lp, float3 Size, float Sink, float Seed, float Kind, float4 UvA, float4 UvB, float3 Nb, float3 Vb, float3 Lb, float Night, float Time, float3 ToneA, float3 ToneB, float3 LightColor,
-	float WindowLit, float WindowGlow, float Organic, float Age, float Body, float3 Leaf)
+	float WindowLit, float WindowGlow, float Organic, float Age, float Body, float3 Leaf, float LampsLit)
 {
 	FSlonkBdOut O;
 	O.Base = 0.3; O.Emis = 0.0; O.N = Nb; O.Rough = 0.8; O.Spec = 0.35; O.Metal = 0.0;
@@ -639,8 +639,8 @@ FSlonkBdOut SlonkBuildingOf(float3 Lp, float3 Size, float Sink, float Seed, floa
 	if (Surface == SLONK_BD_GABLE) { F.Blank = 2.0; F.Ledge = 0.0; }
 	const float Half = max(UvA.z * Size.x + UvA.w * Size.y, 0.6);
 	SlonkBdWall(F, X, Half, Z, UvB.x * Size.z - Sink, UvB.y * Size.z - Sink, M, Vt, Lt, Nb.y < -0.7, Kind, Age, Body, H, Night, Tone, Trim, LightColor, WindowLit, WindowGlow, O, Nt);
-	// The street's own light on the foot of the wall.
-	if (Age > 1.5) { O.Emis += LightColor * O.Base * (Night * 9.0 * exp(-max(Z, 0.0) / 4.5)); }
+	// The street's own light on the foot of the wall (LampsLit: the share of its lamps that burn).
+	if (Age > 1.5) { O.Emis += LightColor * O.Base * (LampsLit * Night * 9.0 * exp(-max(Z, 0.0) / 4.5)); }
 	// (On a wall that leans, its own lean kept.)
 	const float3 Lean = normalize(Nb);
 	const float3 Tu = normalize(cross(Lean, Ta));
@@ -650,11 +650,11 @@ FSlonkBdOut SlonkBuildingOf(float3 Lp, float3 Size, float Sink, float Seed, floa
 
 // The same, in the glow of its town: by night the lamps and the windows about it light everything there a little.
 FSlonkBdOut SlonkBuilding(float3 Lp, float3 Size, float Sink, float Seed, float Kind, float4 UvA, float4 UvB, float3 Nb, float3 Vb, float3 Lb, float Night, float Time, float3 ToneA, float3 ToneB, float3 LightColor,
-	float WindowLit, float WindowGlow, float Organic, float Age, float Body, float3 Leaf)
+	float WindowLit, float WindowGlow, float Organic, float Age, float Body, float3 Leaf, float LampsLit)
 {
-	FSlonkBdOut O = SlonkBuildingOf(Lp, Size, Sink, Seed, Kind, UvA, UvB, Nb, Vb, Lb, Night, Time, ToneA, ToneB, LightColor, WindowLit, WindowGlow, Organic, Age, Body, Leaf);
+	FSlonkBdOut O = SlonkBuildingOf(Lp, Size, Sink, Seed, Kind, UvA, UvB, Nb, Vb, Lb, Night, Time, ToneA, ToneB, LightColor, WindowLit, WindowGlow, Organic, Age, Body, Leaf, LampsLit);
 	// (The pad lies in the light of the plaza round it: Streets.ush.)
 	const float Flood = abs(Kind - 13.0) < 0.5 ? 5.0 : 0.0;
-	if (Age > 1.5) { O.Emis += LightColor * O.Base * (Night * (0.5 + 0.7 * exp(-max((Lp.z + 0.5) * Size.z - Sink, 0.0) / 14.0) + Flood)); }
+	if (Age > 1.5) { O.Emis += LightColor * O.Base * (LampsLit * Night * (0.5 + 0.7 * exp(-max((Lp.z + 0.5) * Size.z - Sink, 0.0) / 14.0) + Flood)); }
 	return O;
 }
