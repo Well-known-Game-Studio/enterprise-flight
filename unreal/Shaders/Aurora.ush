@@ -92,7 +92,7 @@ float SlonkAuroraApart(float storm, float z) { return lerp(1.0, smoothstep(0.02,
 
 // The night side's and the substorm's share of the glow, evened out about the pole itself, where the local time they go by runs
 // through all its hours in a step.
-float SlonkAuroraLit(float lit, float even, float colat, float storm) { return lerp(lit, even, storm * (1.0 - smoothstep(0.05, 0.3, colat))); }
+float SlonkAuroraLit(float lit, float even, float colat, float storm) { return lerp(lit, even, saturate(2.0 * storm) * (1.0 - smoothstep(0.05, 0.3, colat))); }
 
 // Broad: how many times as wide its arcs are drawn, for as much less light (the view from under them reads it at few points).
 FSlonkAuroraStorm SlonkAuroraStormAt(float colat, float cen, float w, float wf, float fold, float surge, float mlt, float sgn, float3 PhA, float3 PhB, float Broad)
@@ -385,6 +385,9 @@ float3 SlonkAuroraSky(float3 P, float3 C, float Rad, float Bot, float Top, float
 				{
 					// Crossed between the last point and this one.
 					float f = sa / (sa - sb);
+					// (A storm's arcs bend within a step: a step of Newton's on the parabola through the last three points.)
+					float bent = s2[j] - 2.0 * sa + sb, slope = 0.5 * (sb - s2[j]) + bent * f;
+					if (Storm > 0.0 && i >= 2 && slope * (sb - sa) > 0.2 * (sb - sa) * (sb - sa)) { f = saturate(f - (sa + f * (0.5 * (sb - s2[j]) + 0.5 * bent * f)) / slope); }
 					float tc = t - dt + f * dt;
 					sheets += (wt[j] * lerp(left1[j], A.Left[j], f)) * SlonkAuroraCrossing(cam + d * tc, tc, d, (sb - sa) / dt, u1 + du * f, dudt, lerp(sig1[j], A.Sig[j], f),
 						lerp(lum1, A.Lum, f), rb, rt, off, ax, Rkm, Ukm, PixAng, OvB.z, PhA, PhB, PhC, Low, Main, High);
