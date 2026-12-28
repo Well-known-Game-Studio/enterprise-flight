@@ -86,9 +86,19 @@ Each Spacedock entrance has one shared channel and two cradles. A is at (0.205, 
 3. Stop at X 0.302, translate across to the assigned Y and advance into the frame. **ALONGSIDE** means the ship centre is within 0.005 diameters of the berth centre. The pilot still controls speed and orientation.
 4. Back out to the apron, translate to centre and exit. Crossing X 0.90 releases the claim. Leaving the approach volume or destroying the pawn also releases it. The Blueprint query DockingGuidance returns a positive bay and target on assignment, zero outside and a negative bay to indicate no clearance.
 
-Each station operates one Miranda, one Constitution refit and one cargo vessel. The seed rotates their ports and starting sides. They use the existing procedural builders as moving station components with query collision. The controller retracts the access tunnel, backs the ship out, translates it across the apron and turns it to face the gate. Outside the station it follows a return loop, requests the opposite berth and waits for clearance. The tunnel extends only after arrival. The service schedule and pilot claims reset when the station rebuilds. These local ships have no persistent fleet identity, combat AI or sector navigation orders.
+Each station operates one Miranda, one Constitution refit and either a cargo vessel or a large explorer. The seed rotates their ports and starting sides. They use the existing procedural builders as moving station components with query collision. The controller retracts the access tunnel, backs the ship out, translates it across the apron and turns it to face the gate. Outside the station it follows a return loop, requests the opposite berth and waits for clearance. The tunnel extends only after arrival. The service schedule and pilot claims reset when the station rebuilds. These local ships have no persistent fleet identity, combat AI or sector navigation orders.
 
-For seed 42, watch the Miranda depart 02 A and return to 02 B. The cargo vessel returns to 01 A. Approach 03 with the Enterprise-A to claim 03 A opposite the Constitution refit. Run at 10 fps or above when using a fixed time step because the game clock caps each frame at 0.1 simulation seconds at normal speed.
+For seed 42 at 5.5 km, watch the Miranda depart 02 A and return to 02 B. The cargo vessel returns to 01 A. Approach 03 with the Enterprise-A to claim 03 A opposite the Constitution refit. Run at 10 fps or above when using a fixed time step because the game clock caps each frame at 0.1 simulation seconds at normal speed.
+
+## R53 Film-era Starfleet hulls
+
+The fleet actor and local service traffic both call BuildFamily. The [Miranda drawings](https://www.ex-astris-scientia.org/scans/shipcollection/miranda-views.jpg) informed the short twin-hangar stern, swept weapons bridge and low engines. The [Excelsior drawings](https://www.ex-astris-scientia.org/scans/shipcollection/excelsior-views.jpg) informed the round primary hull, stepped impulse deck, flared stern and long nacelle placement. The player Enterprise-A provides the proportions for the procedural Constitution refit. The player mesh itself is unchanged.
+
+Each builder records its saucer centre, rim, engines and pylons before adding details. Hull slots 1 and 2 carry dark fittings and contrasting panels. Cold and warm emission stay on separate meshes. The NCC digits are deterministic paint codes from the hull seed, with a range per family. They can repeat across different ships and do not change the saved roster identity.
+
+A Spacedock of at least 6.25 km has room for a nominal 467 m Excelsior on the freighter route. The size threshold keeps length under 7.5% of diameter. Smaller stations keep the freighter. The 243 m Miranda and 305 m refit remain at both sizes. Fleet patrols retain their existing length variation. RefitGeometry samples five seeds per class and checks material IDs, face area, extent, nacelle symmetry and fit at the smallest eligible station size.
+
+For the traffic run use seed 42 at 6.3 km. Follow the Excelsior into bay 01, the Miranda out through 02 and park the Enterprise-A opposite the refit in 03. The comparison lineup uses a temporary pause and camera rig to show all four hulls in one gallery at their original sizes.
 
 ## Next experiments
 
