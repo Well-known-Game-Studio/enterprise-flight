@@ -19,6 +19,7 @@
 #include "LandDetail.h"
 #include "PlanetFaunaComponent.h"
 #include "StarBody.h"
+#include "GlassWorld.h"
 #include "StarSystem.h"
 #include "SpaceVessel.h"
 #include "EngineUtils.h"
@@ -6393,7 +6394,8 @@ void AStarshipPawn::ToggleAutopilot()
 	// leg when the target is more than twice that away, else an impulse approach to two radii (five km at least).
 	const double Dist = FVector::Dist(O.Location, GetActorLocation());
 	const double WarpStandoffCm = O.Kind == ENavObjectKind::Star ? 1.495978707e13 : FMath::Max(2.0e10, O.RadiusCm * 4.0);
-	if (Dist > WarpStandoffCm * 2.0 && WarpDrive)
+	// (Never at warp to a world under glass: she would be past it, and to go to warp by it is to have left it.)
+	if (Dist > WarpStandoffCm * 2.0 && WarpDrive && !Cast<AGlassWorld>(O.Actor))
 	{
 		SetAutopilot(1, WarpStandoffCm / 1.0e5, 1.f);
 		ScreenMessage(FString::Printf(TEXT("AUTOPILOT  warp %.1f to %s, about %.0f s"), AutopilotCruiseFactor, *O.Label, FMath::Max(AutopilotRealSeconds, (float)(Dist / WarpDrive->GetWarpSpeedForFactor(AutopilotCruiseFactor) / (UGameClockSubsystem::Get(this) ? UGameClockSubsystem::Get(this)->MaxScale : 1.f)))), FColor::Cyan);
@@ -6535,6 +6537,7 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 	};
 	for (TActorIterator<APlanetBody> It(GetWorld()); It; ++It) { Test(*It, It->GetRadiusCm()); }
 	for (TActorIterator<AStarBody> It(GetWorld()); It; ++It) { Test(*It, It->GetRadiusCm()); }
+	for (TActorIterator<AGlassWorld> It(GetWorld()); It; ++It) { Test(*It, AGlassWorld::RadiusCm); }
 	FVector Aim = D, Goal = O.Location;
 	bool bClimb = false;
 	if (Block)

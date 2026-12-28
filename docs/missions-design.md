@@ -227,7 +227,7 @@ world's air, would leave it astern with nobody having chosen to).
 The third puzzle (`EMissionKind::GlassWorld`, "A world under glass"; the rules are `SlonkGlass` and the body
 `AGlassWorld`, both in GlassWorld.h). It comes one event in sixteen (the sixteenth after the leviathan's, of the same
 separate draw), never within ten days of the last, and only with a live core and nothing else about: no world or
-station within thirty thousand kilometres, no star within ten of its radii (`FMissionShipState::bDeepSpace`). Or
+station within thirty thousand kilometres, no star within ten of its radii and as far again as that, and no wormhole (`FMissionShipState::bDeepSpace`). Or
 `ship mission dev glassworld`.
 
 A shell of glass four hundred kilometres across stands off the bow, with a sea, weather and towns under it, and a
@@ -262,11 +262,12 @@ again from the mills; with more than engines they burn, and it is over.
   times in ten, sees it open about eight times in ten at the worst. No one order of eight sendings opens more than
   ten of the sixteen worlds there can be, however lucky the checks.
 - **An officer can go and live there.** One is put down for a minute of the ship's: no hour of the lamp, and twenty
-  months of that officer's life. They come back that much older, with a mark in their file for good, eight months
-  further from everyone they know, and (if it went well) with what those people are, in their own words, on the board.
-  The board says who it would be. It is the one way to be told, and somebody pays for it.
+  months of that officer's life. They come back that much older, with a mark in their file for good, and (if it went
+  well) with what those people are, in their own words, on the board. The board says who it would be. It is the one way
+  to be told, and somebody pays for it.
 - **The hours are spent by acts alone.** The clock is held at ×1 in range (`IsOffGlassWorld`) and takes nothing from the
-  lamp; out of range nothing can be done and nothing is lost. The core's output buys three hours, the once, for a core
+  lamp; out of range nothing can be done and nothing is lost by it, until she is a million kilometres off and has left
+  them (the helm says so as she goes out of hail). The core's output buys three hours, the once, for a core
   twelve hours cold and a step more wonder.
 
 | Way of parting | Regard | What follows |
@@ -275,22 +276,25 @@ again from the mills; with more than engines they burn, and it is over.
 | Opened by one house over the rest (told, and still in armed camps) | 0 | They come out as a power, and no friend: a hard blow to the ship as they pass (`Glass.Armed`) |
 | Broken from outside, by the order or by her guns (900 points of damage) | 5, or −30 | With steam and iron and no worse than rivals to each other most of them live (5, neither friend nor enemy). With less nobody does (−30, failed). With engines, in armed camps, they come out shooting (as above). `Glass.Broken` in each case |
 | Those who would come taken off | 8 to 22 | One hour, and by what they take the ship for: 24 of them from a ship, 60, 400, 800 from a god. The rest stay with the lamp (`Glass.Few`) |
-| Left, by order or at warp | 10, or 0 | 10 if nothing was sent: the directive kept. With something sent it counts as the captain's leaving. Either way Science watches it astern, and what they do alone is known when they do it: they may open it (30, a friend), come out armed, burn, or go dark |
+| Left, by order, at warp, or a million kilometres off | 10, or 0 | 10 if nothing was sent: the directive kept. With something sent it counts as the captain's leaving. Either way Science watches it astern, and what they do alone is known when they do it: they may open it (30, a friend), come out armed, burn, or go dark |
 | Burned by themselves | −20 | Failed (`Glass.Burned`) |
 | The lamp out | −10 | Failed (`Glass.Dark`) |
 
 What the old road left counts here too: a ship that answered a lock (`Lock.Answered`) knows the marks on the wheels,
-and an officer put down is at no risk; one that broke a lock (`Lock.Broken`) finds the lamp an hour the shorter. The
-crew carry what they saw (`World.Opened`, `World.Broken`, `World.Lost`).
+and an officer can be put down with no check and no risk; one that broke a lock (`Lock.Broken`) finds the lamp an hour the shorter. The
+crew carry what they saw (`World.Opened`, `World.Broken`, `World.Lost`). Its people are on the record as met at the
+glass, and not at the star it stood near.
 
 **In space.** It is placed 640 km off the bow, or whichever way there is room for it, and kept there from the ship
-until she has come to rest (at impulse she would cross its whole width in a frame); the autopilot is let go and the
-throttle closed, the once. From then it stays where it is and she comes and goes. Its shader (`GlassWorld.ush`) draws
+until she has come to rest, or gone to warp, or shown in half a minute that she will not stop (at impulse she would
+cross its whole width in a frame); the autopilot and any hold are let go and the throttle closed, the once. From then it stays where it is and she comes and goes. Its shader (`GlassWorld.ush`) draws
 the shell and the ground under it by ray: the snows come and go with a year of thirty-six seconds, the lamp's ring runs
-round between them, and what the ship has sent is seen on the ground. Fields and roads spread under treaties, the
-towns' lights grow with what they learn, fires burn between armed camps, a war is a great many of them, and the light
-reddens as the lamp fails. Broken it cracks and goes; opened it parts from the poles down and the day comes in. The
-guns reach it from thirty kilometres off the shell, and the first shot is felt under it for a year. `slonk.Glass.Look`
+round between them, and what the ship has sent is seen on the ground. Fields and the towns' lights grow with what they
+learn, roads run between them under treaties, fires burn between armed camps, a war is a great many of them, and a ring
+of fires stands on the ground under the ship for as long as she is a sign to them. The light reddens as the lamp fails.
+Opened, the shell parts from the poles down and the day comes in; broken, it cracks first. The ship is slowed coming up
+to it as to any world, and stopped by it. The guns reach it from thirty kilometres off the shell, and the first shot is
+felt under it for a year. `slonk.Glass.Look`
 draws it in any state, for looking at.
 
 ## 9. Later

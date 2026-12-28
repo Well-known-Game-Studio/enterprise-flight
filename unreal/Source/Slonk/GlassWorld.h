@@ -11,6 +11,7 @@
 
 class AStarshipPawn;
 class UMaterialInstanceDynamic;
+class USphereComponent;
 
 /** What sort of people they are, which is what the captain has to find out: how a century takes what it is sent.
  *  Makers build whatever they learn at once, and fall out over it. Keepers take a thing exactly as it is given, and
@@ -94,6 +95,10 @@ public:
 	void Show(const FGlassState& S, float Lamp, bool bAtOnce = false);
 	/** War from pole to pole: the lights go out in a ring. */
 	void Burn();
+	/** Left to themselves: no longer anything of the ship's to shoot at. */
+	void LetBe();
+	/** It has come to rest where it is, and is no longer placed from the ship. */
+	bool IsAtRest() const { return bAnchored; }
 	/** The shell is gone, opened or broken: their days are the stars' now, and the star their light. */
 	void Open(bool bBroken);
 	/** Within reach of the ship's signals and transporters; and so far off that she has gone away from it (a million
@@ -103,6 +108,8 @@ public:
 
 	int32 MissionId = -1;
 	static constexpr double RadiusCm = 2.0e7;        // two hundred kilometres
+	static constexpr double WallCm = 2.025e7;
+	static constexpr double GroundCm = 1.86e7;
 	static constexpr double OffCm = 6.4e7;           // its middle from the ship, when she comes to rest
 	static constexpr double ReachCm = 3.0e9;         // thirty thousand kilometres
 	static constexpr double LeftCm = 1.0e11;
@@ -111,10 +118,13 @@ public:
 private:
 	UPROPERTY() FString DisplayName;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Mat;
+	/** What a hull or a beam meets: a little outside the sphere it is drawn on, so that a ship against the shell has her
+	 *  camera outside it too; and once the shell is gone, the ground. */
+	UPROPERTY() TObjectPtr<USphereComponent> Wall;
 	TWeakObjectPtr<AStarshipPawn> Ship;
 	/** Where it lies from the ship until she is at rest. */
 	FVector Off = FVector::ForwardVector;
-	bool bAnchored = false, bGone = false, bStruck = false;
+	bool bAnchored = false, bGone = false, bStruck = false, bLetBe = false;
 	float Age = 0.f, DamageTaken = 0.f, Year = 0.f, Fire = 0.f, Opened = 0.f, Cracks = 0.f;
 	FVector4f Now = FVector4f(1.f, 2.f, 2.f, 1.f), Want = FVector4f(1.f, 2.f, 2.f, 1.f);   // learning, concord, awe, lamp
 	int32 Seed = 0;

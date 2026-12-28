@@ -5,11 +5,15 @@
 #include "StarshipPawn.h"
 #include "StarshipMovementComponent.h"
 #include "PlanetBody.h"
+#include "StarBody.h"
+#include "WormholeMouth.h"
+#include "WarpDriveComponent.h"
 #include "SpaceVessel.h"
 #include "SlonkGameMode.h"
 #include "FloatingOriginComponent.h"
 #include "SlonkMaterials.h"
 #include "EngineUtils.h"
+#include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -35,6 +39,7 @@ EGlassTurn SlonkGlass::Century(EGlassTemper T, FGlassState& S, EGlassSend Send, 
 	const EGlassSend Heard = bHeard && (Send == EGlassSend::Sums || Send == EGlassSend::Law || Send == EGlassSend::Name) ? Send : EGlassSend::Quiet;
 	const bool bAgain = Heard != EGlassSend::Quiet && Heard == S.Last;
 	const bool bOdd = (S.Centuries % 2) == 1;   // (one telling or the other of the same thing)
+	const bool bBusy = Send != EGlassSend::Quiet && Heard == EGlassSend::Quiet;   // (the ship was at something: it is not to be said that nothing came)
 	const TCHAR* Said = TEXT(""); const TCHAR* And = TEXT("");
 	int32 dL = 0, dC = 0, dA = 0;
 	switch (T)
@@ -43,21 +48,21 @@ EGlassTurn SlonkGlass::Century(EGlassTemper T, FGlassState& S, EGlassSend Send, 
 		if (Heard == EGlassSend::Sums) { dL = 2; dC = -1; Said = bOdd ? TEXT("They had worked it all through in a lifetime and gone on past the end of it, and every valley has its own use for it, which is the next valley.") : TEXT("They had the sums built into engines inside two lifetimes, and the engines into guns inside three."); }
 		else if (Heard == EGlassSend::Law) { dC = 1; Said = bOdd ? TEXT("They argued it clause by clause, and signed it, and then kept it. Not much was built.") : TEXT("They took it to heart: there are courts where there were forts. Not much was built while they were at it."); }
 		else if (Heard == EGlassSend::Name) { dA = -1; Said = bOdd ? TEXT("There is a drawing of the ship in the schoolbooks now, with her deck lines guessed at, and not badly.") : TEXT("They turned glasses on the ship, measured her, wrote down 'a vessel', and went back to work."); }
-		else { dL = 1; dC = -1; Said = bOdd ? TEXT("With nothing sent they found things out for themselves, and kept them from their neighbours.") : TEXT("Nobody told them anything, and they built all the same, each valley against the next."); }
+		else { dL = 1; dC = -1; Said = bBusy ? TEXT("For the rest they built, as they do, each valley against the next.") : bOdd ? TEXT("With nothing sent they found things out for themselves, and kept them from their neighbours.") : TEXT("Nobody told them anything, and they built all the same, each valley against the next."); }
 		break;
 	case EGlassTemper::Keepers:
 		if (bAgain) { Said = TEXT("It was taken for the last sending come round again: checked against the copy, found the same, and filed. Nothing has changed."); }
 		else if (Heard == EGlassSend::Sums) { dL = 1; Said = bOdd ? TEXT("It was learned by heart, worked through, and put to use as sent: that much and no more.") : TEXT("It was copied fair and taught in every school, and is used to the letter; nobody has tried what lies past the last line of it."); }
 		else if (Heard == EGlassSend::Law) { dC = 1; Said = bOdd ? TEXT("The articles are read out in every square on the day they came, and kept on the other days.") : TEXT("They adopted it entire, as sent, with the spelling. It is kept."); }
 		else if (Heard == EGlassSend::Name) { dA = -1; Said = bOdd ? TEXT("The books are amended again: a ship, it says now, and the date she came.") : TEXT("The books are amended. Where they said 'the star' there is a note now, and the note is taught."); }
-		else { Said = bOdd ? TEXT("Nothing was sent, and nothing is different: a hundred years, and Science had to check the clock.") : TEXT("Nothing was sent, and nothing has changed: the same towns, the same boats, and as near as can be heard the same songs."); }
+		else { Said = bBusy ? TEXT("For the rest nothing has changed: the same towns, the same boats.") : bOdd ? TEXT("Nothing was sent, and nothing is different: a hundred years, and Science had to check the clock.") : TEXT("Nothing was sent, and nothing has changed: the same towns, the same boats, and as near as can be heard the same songs."); }
 		break;
 	case EGlassTemper::Rivals:
 		if (Heard == EGlassSend::Sums) { dL = 1; dC = -1; Said = bOdd ? TEXT("By the time the second house had read it, the first had a fleet built out of it.") : TEXT("One of the two great houses had it first and the other stole it, and both have used it, on each other."); }
 		else if (Heard == EGlassSend::Law && S.Concord <= 1) { dC = 2; Said = TEXT("They were tired enough to listen. The two houses met on a bridge with the sending read out between them, and the peace has held."); }
 		else if (Heard == EGlassSend::Law) { Said = bOdd ? TEXT("It was read out in both capitals as proof of what the other house was planning. Nothing came of it.") : TEXT("Each of the two great houses took it for a trick of the other's. Nothing came of it."); }
 		else if (Heard == EGlassSend::Name) { dA = -1; Said = bOdd ? TEXT("A ship, both houses say, and each has written to her asking for the other to be left out of it.") : TEXT("Both great houses agree that it is a ship, and each has told the other whose side it is on."); }
-		else { dC = -1; Said = bOdd ? TEXT("The two houses had no new quarrel, and made do with an old one.") : TEXT("With nothing new to fight over, the two great houses fought over the old things."); }
+		else { dC = -1; Said = bBusy ? TEXT("For the rest the two houses went on as they do, one against the other.") : bOdd ? TEXT("The two houses had no new quarrel, and made do with an old one.") : TEXT("With nothing new to fight over, the two great houses fought over the old things."); }
 		// Fear is what teaches them: in armed camps, whatever one house has the other has too.
 		if (Heard != EGlassSend::Law && S.Concord + dC <= 1) { ++dL; And = TEXT(" Fear has them learning: what one house finds out, the other has in ten years, and better."); }
 		break;
@@ -67,8 +72,8 @@ EGlassTurn SlonkGlass::Century(EGlassTemper T, FGlassState& S, EGlassSend Send, 
 		else if (Heard == EGlassSend::Law && S.Awe <= 1) { dC = 1; Said = bOdd ? TEXT("They did as it said, found that it answered, and by now think it was always so.") : TEXT("They tried it, found that it answered, and have kept it for its own sake."); }
 		else if (Heard == EGlassSend::Law) { Said = bOdd ? TEXT("They have built a house to keep it in. It has not been opened.") : TEXT("They took it for a commandment, and left the keeping of it to the star."); }
 		else if (Heard == EGlassSend::Name) { dA = -2; Said = S.Awe >= 2 ? TEXT("It was a blow to them. There was a lifetime with no songs in it at all; then somebody asked what else might be looked into.") : TEXT("They know, they say, and thank you; and is there anything the ship needs?"); }
-		else if (S.Awe >= 2) { dL = -1; Said = bOdd ? TEXT("They watched the star for a sign all that time, and the roofs were let go.") : TEXT("They waited for the star to speak, and let the mills stand while they waited."); }
-		else { Said = bOdd ? TEXT("Nothing was sent, and nobody much looked up.") : TEXT("Nothing was sent and nobody waited for it: a quiet century, and much like the last."); }
+		else if (S.Awe >= 2) { dL = -1; Said = bBusy ? TEXT("For the rest they watched the star for more, and let the mills stand while they watched.") : bOdd ? TEXT("They watched the star for a sign all that time, and the roofs were let go.") : TEXT("They waited for the star to speak, and let the mills stand while they waited."); }
+		else { Said = bBusy ? TEXT("For the rest it was a quiet century, and nobody much looked up.") : bOdd ? TEXT("Nothing was sent, and nobody much looked up.") : TEXT("Nothing was sent and nobody waited for it: a quiet century, and much like the last."); }
 		break;
 	}
 	// (A lamp lit again out of the star's own hand is hard to call the work of a ship.)
@@ -175,23 +180,36 @@ AGlassWorld::AGlassWorld()
 	PrimaryActorTick.TickGroup = TG_DuringPhysics;
 	Radius = (float)RadiusCm; TumbleRate = FRotator::ZeroRotator;
 	MaxHealth = BreakDamage; Health = BreakDamage;
-	Body->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-	Body->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Body->SetCastShadow(false);
+	Body->bAffectDistanceFieldLighting = false;
+	Wall = CreateDefaultSubobject<USphereComponent>(TEXT("Wall"));
+	Wall->SetupAttachment(Body);
+	Wall->SetUsingAbsoluteScale(true);
+	Wall->InitSphereRadius((float)WallCm);
+	Wall->SetCollisionObjectType(ECC_WorldDynamic);
+	Wall->SetCollisionResponseToAllChannels(ECR_Block);
+	Wall->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	Wall->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	Wall->SetGenerateOverlapEvents(false);
 }
 
 AGlassWorld* AGlassWorld::Spawn(UWorld* W, AStarshipPawn* InShip, const FString& Name, int32 InMissionId, int32 Secret)
 {
 	if (!W || !InShip) { return nullptr; }
 	const FVector Ahead = InShip->GetActorForwardVector(), Side = InShip->GetActorRightVector(), Up = InShip->GetActorUpVector();
-	// Off the bow, to starboard; or whichever way there is room for it, where there is a world or a star that way.
+	// Off the bow, to starboard, and far enough round that her course goes by it; or whichever way there is room for it,
+	// where there is a world, a star or a road's mouth that way.
 	FVector Off = FVector::ZeroVector;
-	for (const FVector& Way : { Ahead + 0.30 * Side + 0.04 * Up, Ahead - 0.8 * Side, Side, -Side, Up, -Up, -Ahead })
+	for (const FVector& Way : { Ahead + 0.46 * Side + 0.04 * Up, Ahead - 0.8 * Side, Side, -Side, Up, -Up, -Ahead })
 	{
 		const FVector Try = Way.GetSafeNormal() * OffCm, Where = InShip->GetActorLocation() + Try;
 		bool bRoom = true;
 		for (TActorIterator<APlanetBody> It(W); It && bRoom; ++It) { bRoom = FVector::Dist(It->GetActorLocation(), Where) > It->GetRadiusCm() * 1.05 + 1.5 * RadiusCm; }
 		for (TActorIterator<ASpaceStation> It(W); It && bRoom; ++It) { bRoom = FVector::Dist(It->GetActorLocation(), Where) > 1.5 * RadiusCm; }
+		for (TActorIterator<AStarBody> It(W); It && bRoom; ++It) { bRoom = FVector::Dist(It->GetActorLocation(), Where) > It->GetRadiusCm() * (It->bBlackHole ? 1.2 * It->DiskOuterRs : 1.05) + 1.5 * RadiusCm; }
+		for (TActorIterator<AWormholeMouth> It(W); It && bRoom; ++It) { bRoom = FVector::Dist(It->GetActorLocation(), Where) > It->RhoCm * It->LensRadiusRho + 1.5 * RadiusCm; }
+		for (TActorIterator<AGlassWorld> It(W); It && bRoom; ++It) { bRoom = FVector::Dist(It->GetActorLocation(), Where) > 3.0 * RadiusCm; }
 		if (bRoom) { Off = Try; break; }
 	}
 	if (Off.IsZero()) { return nullptr; }   // (asked again as the ship moves on)
@@ -234,6 +252,8 @@ void AGlassWorld::Show(const FGlassState& S, float Lamp, bool bAtOnce)
 
 void AGlassWorld::Burn() { Fire = 1.f; }
 
+void AGlassWorld::LetBe() { bLetBe = true; Tags.Remove(TargetableTag); }
+
 void AGlassWorld::Open(bool bBroken)
 {
 	bGone = true;
@@ -246,7 +266,7 @@ float AGlassWorld::TakeDamage(float DamageAmount, const FDamageEvent& DamageEven
 	// (Only the ship's own guns are the captain's choice: Leviathan.cpp.)
 	const bool bHers = EventInstigator ? EventInstigator->IsPlayerController()
 		: (Cast<AStarshipPawn>(DamageCauser) != nullptr || (DamageCauser && Cast<AStarshipPawn>(DamageCauser->GetOwner()) != nullptr));
-	if (bGone || DamageAmount <= 0.f || !bHers) { return 0.f; }
+	if (bGone || bLetBe || DamageAmount <= 0.f || !bHers) { return 0.f; }
 	const float Applied = AActor::TakeDamage(DamageAmount, DamageEvent, EventInstigator, DamageCauser);
 	UMissionSubsystem* Ms = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMissionSubsystem>() : nullptr;
 	if (!Ms || Applied <= 0.f) { return Applied; }
@@ -263,23 +283,28 @@ void AGlassWorld::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 	Age += DeltaTime;
 	AStarshipPawn* S = Ship.Get();
-	// It lies off her bow until she has come to rest by it (at impulse she crosses its whole width in a frame); from
-	// then it stays where it is, and it is she who comes and goes.
-	if (!bAnchored && S)
-	{
-		SetActorLocation(S->GetActorLocation() + Off, false, nullptr, ETeleportType::TeleportPhysics);
-		const double Speed = S->Movement ? S->Movement->Velocity.Size() : 0.0;
-		if (Speed < 5.0e5 || (Age > 30.f && S->Movement && S->Movement->Throttle != 0.0)) { bAnchored = true; UE_LOG(LogTemp, Log, TEXT("Glass world %s: at rest off it, %.0f km"), *DisplayName, Off.Size() / 1.0e5); }
-	}
-	// Left behind for good, it is gone from the world with its mission.
 	const UMissionSubsystem* Ms = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMissionSubsystem>() : nullptr;
 	const FMission* M = Ms ? Ms->Find(MissionId) : nullptr;
-	if ((!M || !M->IsOpen()) && (!S || !InReachOf(S->GetActorLocation()))) { Destroy(); return; }
+	// It lies off her bow until she has come to rest by it (at impulse she crosses its whole width in a frame); from
+	// then it stays where it is, and it is she who comes and goes. A ship that goes to warp first, or is done with it, does
+	// not take it with her; nor one that will not stop.
+	if (!bAnchored && S)
+	{
+		const double Speed = S->Movement ? S->Movement->Velocity.Size() : 0.0;
+		const bool bGoing = (S->WarpDrive && S->WarpDrive->IsWarpEngaged()) || !M || !M->IsOpen();
+		if (!bGoing) { SetActorLocation(S->GetActorLocation() + Off, false, nullptr, ETeleportType::TeleportPhysics); }
+		if (bGoing || Speed < 5.0e5 || (Age > 30.f && S->Movement && S->Movement->Throttle != 0.0)) { bAnchored = true; UE_LOG(LogTemp, Log, TEXT("Glass world %s: at rest off it, %.0f km"), *DisplayName, FVector::Dist(GetActorLocation(), S->GetActorLocation()) / 1.0e5); }
+	}
+	// Left behind for good, it is gone from the world with its mission; and at once if the mission is struck off the board.
+	if (!M || (!M->IsOpen() && (!S || !InReachOf(S->GetActorLocation())))) { Destroy(); return; }
+	// (Its mission over, there is nothing more for the ship to do to it.)
+	if (!M->IsOpen() && !bLetBe) { LetBe(); }
 	// How they stand comes to what it is over a few seconds: a century of it going by.
 	const float K = 1.f - FMath::Exp(-DeltaTime / 1.6f);
 	Now = Now + (Want - Now) * K;
 	Fire = FMath::Max(Fire - DeltaTime / 14.f, 0.f);
 	Opened = FMath::Clamp(Opened + (bGone ? DeltaTime / 6.f : 0.f), 0.f, 1.f);
+	if (bGone && Opened >= 1.f && Wall->GetUnscaledSphereRadius() > (float)GroundCm) { Wall->SetSphereRadius((float)GroundCm); }
 	// The year goes round in thirty-six seconds, until their time is the stars'.
 	Year = FMath::Frac(Year + DeltaTime / SlonkGlass::YearSeconds * (1.f - Opened));
 	if (!Mat) { return; }

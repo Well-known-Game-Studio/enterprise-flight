@@ -81,6 +81,9 @@ float3 SlonkGlassWorld(float3 O, float3 D, float Pix, float Time, float Seed, fl
 	const float3 Ns = normalize(S);
 	OutN = Ns;
 	const float Facing = saturate(-dot(D, Ns));
+	// (It parts from the poles, where the wheels are, down to the middle.)
+	const float Whole = Opened;
+	Opened = Whole <= 0.0 ? 0.0 : saturate((Whole * 1.32 - (1.0 - abs(Ns.z))) / 0.30);
 	const float Cg = dot(O, O) - GLASS_GROUND * GLASS_GROUND, Dg = B * B - Cg;
 	const bool bGround = Dg > 0.0;
 	const float Tg = bGround ? -B - sqrt(Dg) : -B;
@@ -113,7 +116,8 @@ float3 SlonkGlassWorld(float3 O, float3 D, float Pix, float Time, float Seed, fl
 		const float3 Bare = float3(0.30, 0.23, 0.16);
 		Ground = lerp(lerp(Bare, Green, smoothstep(0.55, 0.85, Heat)), Bare * 0.9, smoothstep(0.35, 0.8, High));
 		// (Fields, once there are ploughs enough: a patchwork finer than the woods.)
-		const float Field = SlonkPlumeNoise(floor(N * 70.0) + Seed);
+		// (And finer again close to, once a field is some pixels across.)
+		const float Field = lerp(SlonkPlumeNoise(floor(N * 70.0) + Seed), SlonkPlumeNoise(floor(N * 460.0) + Seed + 7.0), 0.7 * smoothstep(2.0, 5.0, 1.0 / (PixG * 460.0)));
 		Ground = lerp(Ground, lerp(Green * 1.2, float3(0.42, 0.36, 0.16), Field), 0.45 * saturate(Learning * 0.3) * (1.0 - smoothstep(0.1, 0.4, High)) * smoothstep(0.6, 0.8, Heat));
 		const float3 Sea = lerp(float3(0.012, 0.045, 0.085), float3(0.05, 0.16, 0.18), smoothstep(-0.05, 0.0, H));
 		Ground = lerp(Sea, Ground, Land);
@@ -142,8 +146,10 @@ float3 SlonkGlassWorld(float3 O, float3 D, float Pix, float Time, float Seed, fl
 		const float3 TownCol = lerp(lerp(Hearth, Wire, smoothstep(1.5, 3.2, Learning)), White, 0.7 * smoothstep(3.4, 5.0, Learning));
 		// (The nights are half of every tenth of a second: what is lit by night is seen at half, over the day's half.)
 		Night = Towns * (0.20 + 0.60 * smoothstep(0.5, 3.5, Learning) + 0.20 * Learning * smoothstep(3.0, 4.0, Learning));
-		const float Flick = SlonkPlumeHash(float3(floor(N.xy * 60.0), floor(Time * 5.0 + N.z * 60.0)));
-		const float Front = Camps * Land * exp(-Edge * Edge / 0.0009) * smoothstep(0.80, 1.0, Flick) + smoothstep(0.02, 0.5, Fire) * Settled * smoothstep(0.86, 1.0, Flick);
+		// (Flashes, each a soft light and not a square of it: one scatter of them giving way to the next, five in a second.)
+		const float Beat = floor(Time * 5.0), Half = frac(Time * 5.0);
+		const float Flick = lerp(SlonkPlumeNoise(N * 110.0 + 13.7 * fmod(Beat, 61.0)), SlonkPlumeNoise(N * 110.0 + 13.7 * fmod(Beat + 1.0, 61.0)), Half * Half * (3.0 - 2.0 * Half));
+		float Front = Camps * Land * exp(-Edge * Edge / 0.0009) * smoothstep(0.66, 0.92, Flick) + smoothstep(0.02, 0.5, Fire) * Settled * smoothstep(0.68, 0.94, Flick);
 
 		// Weather too quick to be seen as weather: the mean of it, combed out along the wind into bands that shift a little.
 		// (Where the rains fall: a belt under the lamp, and one either side, with clear air between.)
@@ -152,6 +158,17 @@ float3 SlonkGlassWorld(float3 O, float3 D, float Pix, float Time, float Seed, fl
 		const float Wisps = SlonkGlassFbm(Comb + float3(Time * 0.06, -Time * 0.05, Seed), 5);
 		const float Veil = saturate((Belts + 0.16) * smoothstep(0.34, 0.74, Wisps) * 1.7) * 0.85;
 		const float3 Lit3 = Ground * Light * LampCol;
+		// What they make of the ship, that does not move in their sky: while she is a sign to them a ring of fires on the ground
+		// under her (the shell's own +X, where she lay when she came), and when she is a god another, and roads to it.
+		{
+			const float Toward = acos(clamp(N.x, -1.0, 1.0)), Round = atan2(N.z, N.y) / 6.2831853;
+			const float Wr = max(0.0026, PixG);
+			const float Fires = 0.45 + 0.55 * SlonkPlumeHash(float3(floor(Round * 96.0), 4.0, floor(Time * 3.0)));
+			const float Ray = abs(frac(Round * 12.0) - 0.5) / 12.0 * 6.2831853 * sin(Toward);
+			const float God = smoothstep(2.2, 3.0, Awe);
+			const float Figure = exp(-pow((Toward - 0.075) / Wr, 2.0)) + God * (exp(-pow((Toward - 0.125) / Wr, 2.0)) + 0.7 * exp(-pow(Ray / Wr, 2.0)) * smoothstep(0.070, 0.078, Toward) * (1.0 - smoothstep(0.16, 0.24, Toward)));
+			Front += 0.55 * Figure * Fires * min(0.0026 / Wr, 1.0) * smoothstep(1.2, 2.0, Awe) * lerp(0.35, 1.0, Land);
+		}
 		Col = lerp(Lit3, 0.80 * Light * LampCol, Veil) + TownCol * Night * (1.0 - 0.6 * Veil) + float3(1.0, 0.25, 0.05) * Front * 1.6;
 		Ground = lerp(Ground, float3(0.7, 0.72, 0.75), 0.6 * Veil);
 	}
@@ -200,9 +217,13 @@ float3 SlonkGlassWorld(float3 O, float3 D, float Pix, float Time, float Seed, fl
 	OutRough = lerp(0.20, 0.80, Opened);
 	OutSpec = lerp(0.12, 0.2, Opened);
 	OutN = normalize(lerp(Ns, N, Opened));
+	// (A normal is kept to a thousandth or two: close to, where it hardly turns across the picture, the star's glint would
+	// stand in squares. Scattered by as much, pixel by pixel and frame by frame, it comes out smooth.)
+	const float3 Pick = float3(floor(D.xy * 9000.0), floor(D.z * 9000.0) + 131.0 * View.StateFrameIndexMod8);
+	OutN += (float3(SlonkPlumeHash(Pick), SlonkPlumeHash(Pick + 17.0), SlonkPlumeHash(Pick + 43.0)) - 0.5) * 0.002;
 	const float3 Own = (bGround ? float3(1.0, 0.86, 0.62) * Night * 1.2 : 0.0);
 	// (The sweep of the opening: from the poles, where the wheels are, to the middle.)
-	Col = lerp(Col, Own, Opened) + float3(0.8, 0.9, 1.0) * 1.5 * exp(-pow((abs(Ns.z) - (1.0 - Opened)) / 0.05, 2.0)) * step(0.001, Opened) * (1.0 - Opened);
-	if (!bGround && Opened > 0.98) { OutMask = length(G) - GLASS_GROUND < 0.006 ? 1.0 : 0.0; }
+	Col = lerp(Col, Own, Opened) + float3(0.8, 0.9, 1.0) * 1.5 * exp(-pow((Opened - 0.5) / 0.22, 2.0)) * step(0.001, Whole) * (1.0 - Whole);
+	if (!bGround && length(G) > lerp(1.0, GLASS_GROUND + 0.006, Opened)) { OutMask = 0.0; }
 	return Col;
 }

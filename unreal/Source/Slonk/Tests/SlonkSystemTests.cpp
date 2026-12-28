@@ -1316,6 +1316,8 @@ bool FSlonkMissionGlassTest::RunTest(const FString& Parameters)
 	// Away from it: the clock runs, nothing can be done, and nothing is lost by the going.
 	Ms->AdvanceSeconds(1.f, G.S.Ship());
 	TestTrue(TEXT("out of reach: nothing to be done, and no hold on the clock"), !Ms->IsOffGlassWorld() && !G.Act(TEXT("Quiet")) && G.Reply.Contains(TEXT("not in range")) && G.M().State == EMissionState::Active);
+	G.AdvanceClock(20, G.S.Ship());
+	TestTrue(TEXT("nor by twenty hours of being gone"), G.M().State == EMissionState::Active && FMath::IsNearlyEqual(G.Left(), 8.0, 0.01) && G.State().Centuries == 0);
 	G.AdvanceClock(30, G.Here());
 	TestTrue(TEXT("a day and more of the clock takes nothing from the lamp"), G.M().State == EMissionState::Active && FMath::IsNearlyEqual(G.Left(), 8.0, 0.01) && G.State().Centuries == 0);
 	TestFalse(TEXT("not to be abandoned from the list"), Ms->Abandon(G.Id, G.Reply));
@@ -1329,6 +1331,7 @@ bool FSlonkMissionGlassTest::RunTest(const FString& Parameters)
 	// Told, the once.
 	TestTrue(TEXT("told of the wheels"), G.Act(TEXT("Tell")) && G.State().bTold && G.Knows(TEXT("Sent")) && !G.Offered(TEXT("Tell")) && G.Board().Contains(TEXT("They have been told")));
 	TestTrue(TEXT("not twice"), !G.Act(TEXT("Tell")) && G.Reply.Contains(TEXT("done already")) && FMath::IsNearlyEqual(G.Left(), 6.0, 0.01));
+	TestTrue(TEXT("an hour the ship was at something is not said to be one with nothing sent"), G.M().Chronicle.Last().Contains(TEXT("For the rest nothing has changed")) && !G.M().Chronicle.Last().Contains(TEXT("Nothing was sent")));
 	// Sent the same thing till it has been heard twice running: the hours go whether it was heard or not.
 	for (int32 k = 0; k < 4; ++k) { TestTrue(TEXT("sent"), G.Act(TEXT("Sums"))); }
 	TestTrue(TEXT("two hours left, six centuries on"), FMath::IsNearlyEqual(G.Left(), 2.0, 0.01) && G.State().Centuries == 6 && G.M().Chronicle.Num() == 6);
@@ -1358,7 +1361,7 @@ bool FSlonkMissionGlassTest::RunTest(const FString& Parameters)
 		FGlassUnderTest Shut(-1, { TEXT("Lock.Broken") }), Marks(-1, { TEXT("Lock.Answered") }), Trim(-1, { TEXT("Glass.Opened") });
 		TestTrue(TEXT("after a lock was broken: an hour the shorter, and the board says why"), FMath::IsNearlyEqual(Shut.Left(), 7.0, 0.01) && Shut.Board().Contains(TEXT("an hour the shorter")));
 		TestTrue(TEXT("after one was opened: an hour the longer"), FMath::IsNearlyEqual(Trim.Left(), 9.0, 0.01) && Trim.Board().Contains(TEXT("an hour the longer")));
-		TestTrue(TEXT("after a lock was answered: no risk to an officer put down"), Marks.At(TEXT("Officer")).Risk <= 0.f && Shut.At(TEXT("Officer")).Risk > 0.f && Marks.Board().Contains(TEXT("where to set them down")));
+		TestTrue(TEXT("after a lock was answered: no risk to an officer put down"), Marks.At(TEXT("Officer")).Risk <= 0.f && Marks.At(TEXT("Officer")).bSure && !Marks.Board().Contains(TEXT("It may go badly")) && Shut.Board().Contains(TEXT("It may go badly")) && Shut.At(TEXT("Officer")).Risk > 0.f && Marks.Board().Contains(TEXT("where to set them down")));
 	}
 	return true;
 }
@@ -1415,7 +1418,9 @@ bool FSlonkMissionGlassWaysTest::RunTest(const FString& Parameters)
 		FGlassUnderTest G(Keepers); UMissionSubsystem* Ms = G.S.Missions; G.Stand(GlassFrom(1, 3)); const int32 Was = Ms->GetStanding();
 		TestEqual(TEXT("left as it was found: ten"), Regard(G, TEXT("Leave")), 10);
 		TestTrue(TEXT("complete, and not yet over for them"), G.Over(EMissionState::Completed, TEXT("Left")) && G.M().FollowAtHours > Ms->Hours() && !Ms->Remembers(TEXT("Glass.Dark")));
-		G.AdvanceClock(9, G.S.Ship());
+		G.AdvanceClock(7, G.S.Ship());
+		TestTrue(TEXT("nothing yet at seven hours"), G.M().FollowAtHours > 0.0 && !Ms->Remembers(TEXT("Glass.Dark")));
+		G.AdvanceClock(2, G.S.Ship());
 		TestTrue(TEXT("dark, when the lamp had run"), G.M().FollowAtHours <= 0.0 && Ms->Remembers(TEXT("Glass.Dark")) && G.M().Log.Last().Contains(TEXT("From astern")) && Ms->GetStanding() == Was + 10);
 		// (Makers left alone do not last till the lamp does: that is known when it happens.)
 		FGlassUnderTest H(Makers); H.Stand(GlassFrom(1, 3)); H.Act(TEXT("Leave"));
@@ -1434,7 +1439,7 @@ bool FSlonkMissionGlassWaysTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("the once"), Ms->GetStanding(), Was + 30);
 	}
 	// Those who would come: by what they take her for; and the rest stay.
-	int32 Came[4] = { 0, 0, 0, 0 };
+	int32 Came[4] = { 0, 0, 0, 0 }; const int32 FewRegard[4] = { 8, 12, 18, 22 };
 	for (int32 Awe = 0; Awe < 4; ++Awe)
 	{
 		TestTrue(TEXT("carried by some crew"), LevUnderSomeCrew([&](int32 Seed)
@@ -1443,7 +1448,7 @@ bool FSlonkMissionGlassWaysTest::RunTest(const FString& Parameters)
 			const int32 Got = Regard(G, TEXT("Few"));
 			if (!G.Out.bSuccess) { TestTrue(TEXT("not carried: the hour is gone and a century with it"), G.M().IsOpen() && G.State().Centuries == 1 && G.M().Chronicle.Last().Contains(TEXT("nothing that reached them"))); return false; }
 			Came[Awe] = (int32)G.M().People;
-			return TestTrue(TEXT("over, with friends aboard"), G.Over(EMissionState::Completed, TEXT("Few")) && G.Relation() == 1 && Got >= 8 && Got <= 22 && G.S.Missions->Remembers(TEXT("Glass.Few")));
+			return TestTrue(TEXT("over, with friends aboard"), G.Over(EMissionState::Completed, TEXT("Few")) && G.Relation() == 1 && Got == FewRegard[Awe] && G.S.Missions->Remembers(TEXT("Glass.Few")));
 		}));
 	}
 	TestTrue(TEXT("the more they take her for, the more come"), Came[0] > 0 && Came[0] < Came[1] && Came[1] < Came[2] && Came[2] < Came[3]);
@@ -1472,10 +1477,19 @@ bool FSlonkMissionGlassWaysTest::RunTest(const FString& Parameters)
 		const FCrewMember* Back = G.S.Roster->Find(WhoId);
 		TestTrue(TEXT("no hour of the lamp and no century: a year older and eight months over, and marked for good"), FMath::IsNearlyEqual(G.Left(), 8.0, 0.01) && G.State().Centuries == 0 && Back->Age == Age + 1 && Back->MonthsApart == 8 && Back->Stress > Stress + 0.15f
 			&& Back->Memories.ContainsByPredicate([](const FCrewMemory& Mem) { return Mem.bPermanent && Mem.Text.Contains(TEXT("20 months under the glass")); }) && Back->History.ContainsByPredicate([](const FCrewEvent& E) { return E.bMilestone && E.Text.Contains(TEXT("one minute of the ship's")); }));
+		TestEqual(TEXT("and the rest of the work is the departments' again"), G.M().Party.Num(), 0);
 		if (G.Out.bSuccess) { bWell = true; TestTrue(TEXT("and what they are is on the board, in that officer's words"), G.Knows(TEXT("Known")) && !G.Offered(TEXT("Officer")) && G.Board().Contains(TEXT("two great houses")) && G.Board().Contains(Name)); }
 		else { bBadly = true; TestTrue(TEXT("and nothing learned: another may go"), !G.Knows(TEXT("Known")) && G.Offered(TEXT("Officer")) && !G.Board().Contains(TEXT("two great houses"))); }
 	}
 	TestTrue(TEXT("seen to go well, and badly"), bWell && bBadly);
+	// A party named and none of it able to stand: what wants a hand waits for another to be named, and an order does not.
+	{
+		FGlassUnderTest G(Keepers); const TArray<int32> Nobody = { 987654 };
+		G.S.Missions->SetParty(G.Id, Nobody, G.Reply);
+		TestTrue(TEXT("the board says there is nobody to put down"), G.Board().Contains(TEXT("Nobody named for it is fit to go")));
+		TestTrue(TEXT("nothing sent by nobody"), !G.Act(TEXT("Sums")) && !G.Act(TEXT("Officer")) && FMath::IsNearlyEqual(G.Left(), 8.0, 0.01));
+		TestTrue(TEXT("but an hour can be watched, and the party stays as it was named"), G.Act(TEXT("Quiet")) && G.M().Party == Nobody);
+	}
 	return true;
 }
 

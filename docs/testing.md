@@ -212,16 +212,17 @@ centuries in which each temper can be brought to open the shell from each start,
 the code gave; how often a captain who knows the temper and plays it as well as can be sees it opened, with checks that
 carry nine times in ten (0.79 at the worst); that the best one order of eight sendings opens ten of the sixteen
 worlds and no more; wars, burnings, the opening by one house, a copy sent twice; and that every account belongs to one
-people only. `GlassWorld`: active with its eight hours, all stop the once; the clock takes nothing from the lamp, near
-or far; an act takes an hour and a century, carried or not; what each way out costs on the board before any is taken;
+people only. `GlassWorld`: active with its eight hours, all stop the once; the clock takes nothing from the lamp, with
+the ship by it for thirty hours or out of hail for twenty; an act takes an hour and a century, carried or not; what each way out costs on the board before any is taken;
 nothing on the board or in the choices different between the four tempers; not to be abandoned from the list; what
 earlier missions left. `GlassWays`: every way of parting with its regard, its record and what is remembered, what is
 known afterwards of a world that was left, the guns' first shot and last, the lamp fed and the cold core, how many come
 away by what they take the ship for, and the officer's twenty months. `GlassRoll`: a hundred and fifty days lived twice,
-hour by hour: near a world none comes; with nothing about, the events before the first are the events there were
-without it, and they keep ten days apart. Not covered by a test, and seen in the game instead: its body and its shader,
-the all stop, the guns on it, and what the panel and the HUD say; nor the rate of the roll, the save, or the scanner's
-refusal.
+hour by hour: near a world none comes; with nothing about, the events before the first are the events there are
+without it in the same code, and they keep ten days apart. Not covered by a test, and seen in the game instead: its body
+and its shader, the all stop, the guns on it, and what the panel and the HUD say; nor being left by distance (it wants
+the body), the clock going back, the rate of the roll, the save, or the scanner's refusal. That the events with no such
+world about are the events there were before it is read from the code: its draw is its own.
 
 Writing one: make an `FSystems` (a roster seed gives the same people every time), drive the subsystems through
 their public API, assert with `TestEqual`/`TestTrue`. For anything that depends on the world (targets picked from
