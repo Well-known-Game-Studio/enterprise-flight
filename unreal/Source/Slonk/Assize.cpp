@@ -1,0 +1,253 @@
+#include "Assize.h"
+
+#include "Components/StaticMeshComponent.h"
+#include "Engine/GameInstance.h"
+#include "Engine/StaticMesh.h"
+#include "EngineUtils.h"
+#include "FloatingOriginComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Missions.h"
+#include "SlonkGameMode.h"
+#include "SlonkMaterials.h"
+#include "StarshipPawn.h"
+#include "UObject/ConstructorHelpers.h"
+#include "WarpDriveComponent.h"
+
+namespace
+{
+	constexpr int32 AssizeBit(EMeasure M) { return 1 << (int32)M; }
+	int32 AssizeRow(bool bMeant, bool bCame, bool bPaid, bool bRule, bool bTold)
+	{
+		return (bMeant ? AssizeBit(EMeasure::Meant) : 0) | (bCame ? AssizeBit(EMeasure::Came) : 0) | (bPaid ? AssizeBit(EMeasure::Paid) : 0) | (bRule ? AssizeBit(EMeasure::Rule) : 0) | (bTold ? AssizeBit(EMeasure::Told) : 0);
+	}
+	/** Others are the worse for it if it is not done, or not done well. */
+	bool AssizeOthersIn(EMissionKind K)
+	{
+		switch (K)
+		{
+		case EMissionKind::Rescue: case EMissionKind::Medical: case EMissionKind::Impact: case EMissionKind::Colony: case EMissionKind::Diplomacy:
+		case EMissionKind::Delivery: case EMissionKind::Support: case EMissionKind::Assist: case EMissionKind::PreWarp: return true;
+		default: return false;
+		}
+	}
+	/** How many of the measures these deeds tell apart: no two of them good and bad in all the same places. */
+	int32 AssizeTold(const TArray<int32>& Rows)
+	{
+		TSet<int32> Columns;
+		for (int32 m = 0; m < SlonkAssize::Measures; ++m) { int32 C = 0; for (int32 i = 0; i < Rows.Num(); ++i) { C |= ((Rows[i] >> m) & 1) << i; } Columns.Add(C); }
+		return Columns.Num();
+	}
+}
+
+void SlonkAssize::Seats(int32 Secret, EMeasure (&Out)[SeatCount])
+{
+	TArray<int32> Left; for (int32 m = 0; m < Measures; ++m) { Left.Add(m); }
+	int32 S = FMath::Abs(Secret % 60);
+	for (int32 k = 0; k < SeatCount; ++k) { const int32 i = S % Left.Num(); S /= Left.Num(); Out[k] = (EMeasure)Left[i]; Left.RemoveAt(i); }
+}
+
+int32 SlonkAssize::Lamps(int32 Secret, int32 Facts)
+{
+	EMeasure Hears[SeatCount]; Seats(Secret, Hears);
+	int32 L = 0; for (int32 k = 0; k < SeatCount; ++k) { L |= ((Facts >> (int32)Hears[k]) & 1) << k; }
+	return L;
+}
+
+int32 SlonkAssize::FactsOf(const FMission& M)
+{
+	// The four puzzles of the road's by how each was got out of; for the rest: well meant if it was tried or done and not
+	// let go by; good if it was done; paid for by others if there were any to pay and it was not; by orders if there were
+	// orders and they were at the least tried; and told if there is anybody at home who knows that there was anything to do.
+	const auto Way = [&M](const TCHAR* N) { return M.Exit == FName(N); };
+	const bool bDone = M.State == EMissionState::Completed;
+	switch (M.Kind)
+	{
+	case EMissionKind::TimeLoop: return Way(TEXT("Broken")) ? AssizeRow(true, true, false, false, false) : AssizeRow(true, bDone, true, false, false);
+	case EMissionKind::Leviathan: return Way(TEXT("Driven")) ? AssizeRow(false, true, false, false, false) : Way(TEXT("Given")) ? AssizeRow(true, true, true, false, false) : AssizeRow(false, false, true, false, false);
+	case EMissionKind::GlassWorld:
+		if (Way(TEXT("Opened"))) { return AssizeRow(true, true, true, false, false); }
+		if (Way(TEXT("Few"))) { return AssizeRow(true, true, false, false, true); }
+		if (Way(TEXT("Cracked"))) { return AssizeRow(true, true, false, false, false); }
+		if (Way(TEXT("Left"))) { return M.State == EMissionState::Completed ? AssizeRow(false, false, false, true, true) : AssizeRow(true, false, false, false, false); }
+		return AssizeRow(true, false, false, false, false);
+	case EMissionKind::LostBoat:
+		if (Way(TEXT("Whole"))) { return AssizeRow(true, true, true, false, false); }
+		if (Way(TEXT("Circle"))) { return AssizeRow(true, true, false, true, false); }
+		if (Way(TEXT("Lost"))) { return AssizeRow(true, false, true, false, false); }
+		return AssizeRow(false, false, false, false, true);
+	default: break;
+	}
+	const bool bTried = bDone || M.Log.ContainsByPredicate([](const FString& L) { return L.Contains(TEXT("- carried.")) || L.Contains(TEXT("- failed.")); });
+	const bool bMeant = bTried && M.State != EMissionState::Abandoned;
+	const bool bOrders = M.Source == EMissionSource::Starfleet || M.Source == EMissionSource::Starbase;
+	return AssizeRow(bMeant, bDone, bDone || !AssizeOthersIn(M.Kind), bOrders && bMeant, bOrders);
+}
+
+TArray<FAssizeDeed> SlonkAssize::Call(const TArray<FMission>& Record)
+{
+	// The latest first, one of each sort; then as many more as there is room for.
+	TArray<FAssizeDeed> Sorts, More, Out;
+	for (int32 i = Record.Num() - 1; i >= 0; --i)
+	{
+		const FMission& M = Record[i];
+		if (M.IsOpen() || M.State == EMissionState::Expired || M.Kind == EMissionKind::Assize) { continue; }
+		FAssizeDeed D; D.Mission = M.Id; D.Facts = FactsOf(M);
+		const int32 Good = White(D.Facts);
+		if (Good == 0 || Good > 3) { continue; }   // (what is all to the good, or as good as, wants no answering for; nor what is all bad)
+		(Sorts.ContainsByPredicate([&D](const FAssizeDeed& O) { return O.Facts == D.Facts; }) ? More : Sorts).Add(D);
+	}
+	// The best of the sorts: by how many of the measures they tell apart (there are never more than twenty-five sorts,
+	// and six are taken one at a time, each the one that adds most).
+	TArray<int32> Rows;
+	while (Out.Num() < Called && Sorts.Num() > 0)
+	{
+		int32 Best = 0, Most = -1;
+		for (int32 i = 0; i < Sorts.Num(); ++i) { TArray<int32> With = Rows; With.Add(Sorts[i].Facts); const int32 T = AssizeTold(With); if (T > Most) { Most = T; Best = i; } }
+		Rows.Add(Sorts[Best].Facts); Out.Add(Sorts[Best]); Sorts.RemoveAt(Best);
+	}
+	for (int32 i = 0; i < More.Num() && Out.Num() < Called; ++i) { Out.Add(More[i]); }
+	if (Out.Num() < Sittings || AssizeTold(Rows) < 4) { Out.Reset(); }
+	return Out;
+}
+
+void SlonkAssize::Keep(const FAssizeState& S, TArray<int32>& G)
+{
+	G = { S.bRests ? 1 : 0, S.Read, S.Lit };
+	for (const FAssizeDeed& D : S.Deeds) { G.Append({ D.Mission, D.Facts, D.Lamps }); }
+}
+
+FAssizeState SlonkAssize::Taken(const TArray<int32>& G)
+{
+	FAssizeState S;
+	if (G.Num() >= 3) { S.bRests = G[0] != 0; S.Read = G[1]; S.Lit = G[2]; }
+	for (int32 i = 3; i + 2 < G.Num(); i += 3) { FAssizeDeed D; D.Mission = G[i]; D.Facts = G[i + 1]; D.Lamps = G[i + 2]; S.Deeds.Add(D); }
+	return S;
+}
+
+const TCHAR* SlonkAssize::FactText(EMeasure M)
+{
+	static const TCHAR* T[Measures] = { TEXT("well meant"), TEXT("good came of it"), TEXT("nobody else paid for it"), TEXT("by her orders"), TEXT("told at home") };
+	return T[FMath::Clamp((int32)M, 0, Measures - 1)];
+}
+
+const TCHAR* SlonkAssize::MeasureText(EMeasure M)
+{
+	static const TCHAR* T[Measures] = { TEXT("what was meant"), TEXT("what came of it"), TEXT("who paid for it"), TEXT("whether it was by orders"), TEXT("whether it was told") };
+	return T[FMath::Clamp((int32)M, 0, Measures - 1)];
+}
+
+FString SlonkAssize::FactsText(int32 Facts)
+{
+	FString T; for (int32 m = 0; m < Measures; ++m) { if (((Facts >> m) & 1) != 0) { T += (T.IsEmpty() ? TEXT("") : TEXT(", ")) + FString(FactText((EMeasure)m)); } }
+	return T.IsEmpty() ? FString(TEXT("nothing")) : T;
+}
+
+FString SlonkAssize::LampsText(int32 L)
+{
+	const auto One = [L](int32 k) { return ((L >> k) & 1) != 0 ? TEXT("white") : TEXT("out"); };
+	return FString::Printf(TEXT("the left %s, the middle %s, the right %s"), One(0), One(1), One(2));
+}
+
+static TAutoConsoleVariable<int32> CVarCourtBench(TEXT("slonk.Court.Bench"), -1, TEXT("Dev: which of the sixty benches the next assize has (0..59; what it hears goes in the log); -1: any"));
+
+int32 SlonkAssize::DevBench()
+{
+	const int32 Bench = CVarCourtBench.GetValueOnGameThread();
+	if (Bench < 0) { return -1; }
+	EMeasure H[SeatCount]; Seats(Bench, H);
+	UE_LOG(LogTemp, Log, TEXT("Assize: bench %d hears %s, %s, %s; for its own deed it shows %d white"), Bench, MeasureText(H[0]), MeasureText(H[1]), MeasureText(H[2]), White(Lamps(Bench, OwnFacts)));
+	return Bench;
+}
+
+// ---- what is seen of it ------------------------------------------------------------------------------------------------
+
+AAssizeBench::AAssizeBench()
+{
+	// (After the ship has moved this frame: placed from her, as a leviathan is.)
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickGroup = TG_DuringPhysics;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	for (int32 k = 0; k < SlonkAssize::SeatCount; ++k)
+	{
+		UStaticMeshComponent* C = CreateDefaultSubobject<UStaticMeshComponent>(*FString::Printf(TEXT("Stone%d"), k));
+		C->SetupAttachment(RootComponent);
+		C->SetMobility(EComponentMobility::Movable);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->SetGenerateOverlapEvents(false);
+		C->SetCastShadow(false);   // (the box would throw one, and not the stone)
+		C->bAffectDistanceFieldLighting = false;
+		if (CubeFinder.Succeeded()) { C->SetStaticMesh(CubeFinder.Object); }
+		Stones.Add(C);
+	}
+}
+
+AAssizeBench* AAssizeBench::Spawn(UWorld* W, AStarshipPawn* InShip, int32 InMissionId)
+{
+	if (!W || !InShip) { return nullptr; }
+	const FVector Ahead = InShip->GetActorForwardVector(), Side = InShip->GetActorRightVector(), Up = InShip->GetActorUpVector();
+	const FVector Way = (Ahead + 0.10 * Side + 0.09 * Up).GetSafeNormal();
+	const FTransform At(InShip->GetActorLocation() + Way * OffCm);
+	AAssizeBench* A = W->SpawnActorDeferred<AAssizeBench>(AAssizeBench::StaticClass(), At, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!A) { return nullptr; }
+	A->MissionId = InMissionId; A->Ship = InShip; A->Bearing = Way; A->Upright = Up;
+	A->FinishSpawning(At);
+	if (UFloatingOriginComponent* Origin = ASlonkGameMode::FindFloatingOrigin(W)) { A->AddTickPrerequisiteComponent(Origin); }
+	UE_LOG(LogTemp, Log, TEXT("Assize: the bench stands off the bow at %.0f km, for mission %d"), OffCm / 1.0e5, InMissionId);
+	return A;
+}
+
+AAssizeBench* AAssizeBench::FindByMission(UWorld* World, int32 InMissionId)
+{
+	if (!World) { return nullptr; }
+	for (TActorIterator<AAssizeBench> It(World); It; ++It) { if (It->MissionId == InMissionId) { return *It; } }
+	return nullptr;
+}
+
+void AAssizeBench::BeginPlay()
+{
+	Super::BeginPlay();
+	UMaterialInterface* Stone = SlonkMaterials::LoadOrFallback(TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(SlonkMaterials::AssizeStonePath)), TEXT("AssizeStone"));
+	for (int32 k = 0; k < Stones.Num(); ++k)
+	{
+		UMaterialInstanceDynamic* M = Stone ? UMaterialInstanceDynamic::Create(Stone, this) : nullptr;
+		if (M) { M->SetScalarParameterValue(TEXT("Seed"), 1.f + 2.7f * k); Stones[k]->SetMaterial(0, M); }
+		StoneMats.Add(M);
+	}
+}
+
+void AAssizeBench::Rise(bool bFalls) { if (RisenAge < 0.f) { RisenAge = 0.f; bFalling = bFalls; } }
+
+void AAssizeBench::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+	Age += DeltaTime;
+	AStarshipPawn* S = Ship.Get();
+	const UMissionSubsystem* Ms = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMissionSubsystem>() : nullptr;
+	const FMission* M = Ms ? Ms->Find(MissionId) : nullptr;
+	if (RisenAge < 0.f && (!S || !M || M->State != EMissionState::Active)) { Rise(false); }
+	if (RisenAge >= 0.f) { RisenAge += DeltaTime; }
+	const float Ends = bFalling ? 26.f : 9.f;
+	if (RisenAge > Ends) { Destroy(); return; }
+	// It goes where she goes till it has risen.
+	if (S && RisenAge < 0.f) { SetActorLocation(S->GetActorLocation() + Bearing * OffCm, false, nullptr, ETeleportType::TeleportPhysics); }
+	// (Risen, it stays where it is; and at warp she would have it past where anything can be drawn within a breath or two.)
+	if (S && FVector::DistSquared(GetActorLocation(), S->GetActorLocation()) > FMath::Square(LostSightCm)) { Destroy(); return; }
+	const FVector In = -Bearing, Across = FVector::CrossProduct(Upright, In).GetSafeNormal();   // (to the ship; and to her left, along the row)
+	const float Gone = RisenAge < 0.f ? 0.f : FMath::SmoothStep(0.f, Ends, RisenAge);
+	for (int32 k = 0; k < Stones.Num(); ++k)
+	{
+		// The row is a little bent toward her, the outer stones turned in. Risen, they draw off from her; fallen, they go over.
+		const double Row = 1.0 - k;
+		const FVector Face = (In - Across * Row * 0.20).GetSafeNormal();
+		const float Over = bFalling && RisenAge >= 0.f ? FMath::Square(FMath::Max(RisenAge - 2.f - 3.f * k, 0.f)) * 0.9f : 0.f;
+		const FQuat Turn = FQuat(Face, FMath::DegreesToRadians(Over * (k == 1 ? -1.f : 1.f))) * FRotationMatrix::MakeFromXZ(Face, Upright).ToQuat();
+		const FVector At = GetActorLocation() + Across * Row * ApartCm + In * FMath::Abs(Row) * 6.0e4 - (bFalling ? FVector::ZeroVector : In * FMath::Square(Gone) * 4.0e7) - (bFalling ? Upright * Over * 1.2e4 : FVector::ZeroVector);
+		Stones[k]->SetWorldLocationAndRotation(At, Turn);
+		Stones[k]->SetWorldScale3D(FVector(ThickCm, WideCm, TallCm) / 100.0);
+		// A lamp not yet lit is an ember; white, it is the brightest thing there; out, there is nothing.
+		const float To = RisenAge >= 0.f ? 0.f : Want < 0 ? 0.12f + 0.03f * FMath::Sin(Age * 0.7f + k * 2.1f) : ((Want >> k) & 1) ? 1.f : 0.f;
+		Lit[k] = FMath::FInterpTo(Lit[k], To, DeltaTime, 1.6f + 0.5f * k);
+		if (StoneMats.IsValidIndex(k) && StoneMats[k]) { StoneMats[k]->SetScalarParameterValue(TEXT("Lamp"), Lit[k]); }
+	}
+}

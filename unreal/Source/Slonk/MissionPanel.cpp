@@ -210,6 +210,7 @@ void UMissionPanel::FillFile()
 		: Ms->Kind == EMissionKind::Leviathan && Ms->State == EMissionState::Active ? (M->PassHoursLeft(*Ms) < 0.5 ? TEXT("It lies against the hull.")
 			: *FString::Printf(TEXT("It lies %.0f km off; against the hull in %.0f %s work."), ALeviathan::StationCm(M->PassHoursLeft(*Ms)) / 1.0e5, M->PassHoursLeft(*Ms), M->PassHoursLeft(*Ms) < 1.5 ? TEXT("hour's") : TEXT("hours'")))
 		: Ms->Kind == EMissionKind::GlassWorld && Ms->State == EMissionState::Active ? *FString::Printf(TEXT("The lamp has %.0f %s in it."), M->PassHoursLeft(*Ms), M->PassHoursLeft(*Ms) < 1.5 ? TEXT("hour") : TEXT("hours"))
+		: Ms->Kind == EMissionKind::Assize && Ms->State == EMissionState::Active ? *FString::Printf(TEXT("It sits %s."), M->PassHoursLeft(*Ms) < 1.5 ? TEXT("once more") : *FString::Printf(TEXT("%.0f times more"), M->PassHoursLeft(*Ms)))
 		: Ms->Kind == EMissionKind::LostBoat && Ms->State == EMissionState::Active ? (M->PassHoursLeft(*Ms) < 0.5 ? TEXT("It is opening.") : *FString::Printf(TEXT("It opens in %.0f %s work."), M->PassHoursLeft(*Ms), M->PassHoursLeft(*Ms) < 1.5 ? TEXT("hour's") : TEXT("hours'")))
 		: *FString::Printf(TEXT("Due by stardate %.1f."), Ms->DeadlineStardate)), 13.f, Lcars::Dim);
 	Line(Ms->Brief, 14.f, FLinearColor::White, 6.f);

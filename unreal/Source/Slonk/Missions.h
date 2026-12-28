@@ -11,7 +11,7 @@
 #include "Missions.generated.h"
 
 UENUM(BlueprintType)
-enum class EMissionKind : uint8 { Survey = 0, Rescue, Diplomacy, Delivery, Anomaly, Medical, Patrol, Contact, Derelict, Smuggler, Support, Assist, Explore, FirstContact, PreWarp, Beacon, Outpost, Colony, Starbase, Impact, TimeLoop, Leviathan, GlassWorld, LostBoat, Count UMETA(Hidden) };
+enum class EMissionKind : uint8 { Survey = 0, Rescue, Diplomacy, Delivery, Anomaly, Medical, Patrol, Contact, Derelict, Smuggler, Support, Assist, Explore, FirstContact, PreWarp, Beacon, Outpost, Colony, Starbase, Impact, TimeLoop, Leviathan, GlassWorld, LostBoat, Assize, Count UMETA(Hidden) };
 
 UENUM(BlueprintType)
 enum class EMissionSource : uint8 { Starfleet = 0, Starbase, Event, Fleet, Count UMETA(Hidden) };
@@ -84,7 +84,7 @@ struct FMissionOption
 	UPROPERTY(BlueprintReadOnly) FName Exit;
 	UPROPERTY(BlueprintReadOnly) int32 ExitStanding = 0;
 	/** What the act is by the rules of its own kind of mission, where the kind has rules of its own (a world under
-	 *  glass: GlassAfter; one of the ship's own boats: BoatAfter). */
+	 *  glass: GlassAfter; one of the ship's own boats: BoatAfter; the assize: AssizeAfter). */
 	UPROPERTY(BlueprintReadOnly) FName Does;
 };
 
@@ -159,7 +159,7 @@ struct FMission
 	UPROPERTY(BlueprintReadOnly) FName Exit;
 	/** The particulars rolled for this one (which answer is the right one, and the like). */
 	UPROPERTY() int32 Secret = 0;
-	/** How things stand in a mission that keeps a state of its own (SlonkGlass::Keep, SlonkBoat::Keep), and what
+	/** How things stand in a mission that keeps a state of its own (SlonkGlass::Keep, SlonkBoat::Keep, SlonkAssize::Keep), and what
 	 *  has come of each act so far, a line an act, for the board. */
 	UPROPERTY() TArray<int32> Gauges;
 	UPROPERTY(BlueprintReadOnly) TArray<FString> Chronicle;
@@ -291,6 +291,9 @@ public:
 	/** One of her own boats has come back from an hour that is still to come, and the place it came through keeps station on
 	 *  her: that hour is brought on by what is done, so the clock runs at x1. */
 	bool IsHourComing() const;
+	/** The old road's court has the ship before it: the drive does not answer, and its sittings are spent by what is put to it,
+	 *  so the clock runs at x1. */
+	bool IsBeforeTheBench() const;
 	/** Something has just come alongside: the helm's rote is to be let go, the once (an autopilot leg that went to
 	 *  warp of itself would leave it astern unasked). Or it stands where it is, and she must stop to be by it. */
 	EHelmStop TakeHelmStop() { const EHelmStop Stop = HelmStop; HelmStop = EHelmStop::None; return Stop; }
@@ -308,8 +311,11 @@ public:
 	/*  And what became of the worlds under glass she has met, one mark a way: Glass.Opened (the lamp of the next is the
 	 *  better trimmed for what was learned there), Glass.Broken, Glass.Few, Glass.Left, Glass.Armed, Glass.Burned,
 	 *  Glass.Dark; nothing reads the rest yet. And how she met the hour one of her own boats came back from: Boat.Whole,
-	 *  Boat.Circle, Boat.Lost, Boat.Left; and Boat.Elder, somebody aboard who has met it before (while they are aboard the next such hour is that
-	 *  much better known, as it is to a ship the road has let by; one that broke a lock on it has an hour less). */
+	 *  Boat.Circle, Boat.Lost, Boat.Left; and Boat.Elder, somebody aboard who has met it before (while they are aboard the next
+	 *  such hour is that much better known, as it is to a ship the road has let by; one that broke a lock on it has an hour
+	 *  less). And how the road's court found her: Court.Honoured (which unsays Lock.Broken), Court.Free, Court.Sentenced,
+	 *  Court.Condemned (a sitting fewer the next time), Court.Unheard, Court.Seated (one of hers sits on it), and Court.Closed
+	 *  (it found against itself, and there are no more of them). */
 	bool Remembers(FName What) const { return Legacy.Contains(What); }
 	const TArray<FName>& GetLegacy() const { return Legacy; }
 	/** The warp core is cold after a shutdown: the drive does not answer until it is lit again. */
@@ -439,6 +445,14 @@ private:
 	void BoatFollows(FMission& M);
 	/** Somebody aboard who came in a boat like it and stayed (Boat.Elder is remembered; this is whether they are here still). */
 	bool IsElderAboard() const;
+	/** The assize (Assize.h): the bench in the world; the board of it and the acts' own words on it; whom it would take for
+	 *  a judge; what an act came to; and how it rose. */
+	void SpawnBench(FMission& M);
+	void RefreshAssize(FMission& M);
+	FString AssizeText(const FMission& M) const;
+	int32 AssizeJudge(const FMission& M) const;
+	void AssizeAfter(FMission& M, const FMissionOption& O, bool bSuccess);
+	void EndAssize(FMission& M, const TCHAR* Exit);
 	/** Closed from outside the captain's choices (the rock missed): complete, paid, reported. */
 	void CompleteOutside(FMission& M, const FString& Why, const FString& Text);
 	void Expire();

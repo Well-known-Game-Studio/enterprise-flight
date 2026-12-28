@@ -1,0 +1,92 @@
+// Slonk - a stone of the old road's court (M_AssizeStone, tools/planet_materials/assize_material.py; unreal/Source/Slonk/
+// Assize.h, AAssizeBench): a standing stone five kilometres high, worn and chipped, a lamp in a socket at its head and three
+// columns of signs cut down its face. Drawn over a box: the ray from the camera is walked to the stone inside it, so that it
+// is a solid thing from any side. When the lamp shows white its light runs down the signs.
+//
+// Lengths are in kilometres, in the stone's own frame from its middle: x toward whoever is judged, y across, z up.
+
+#pragma once
+#include "/Slonk/Plume.ush"
+
+// How far a point is outside the stone (less than nothing: inside it), near enough to walk by.
+float SlonkAssizeStone(float3 P, float Seed)
+{
+	const float Up = saturate((P.z + 2.5) / 5.0);
+	const float W = lerp(0.60, 0.48, Up), T = lerp(0.155, 0.12, Up);
+	const float Head = 2.42 - 0.40 * (P.y * P.y) / (W * W);
+	const float Foot = -2.40 + 0.34 * SlonkPlumeNoise(float3(P.y * 3.1 + Seed, P.x * 4.0, 9.0 + Seed));   // (it was broken off at the foot)
+	const float Rim = max(abs(P.y) - W, P.z - Head);
+	float D = max(max(Rim, Foot - P.z), abs(P.x) - T);
+	// Worn all over, and bitten at the edges.
+	D += 0.040 * SlonkPlumeNoise(P * 2.4 + Seed) + 0.016 * SlonkPlumeNoise(P * 8.5 + Seed * 3.0);
+	D += 0.13 * smoothstep(0.58, 0.80, SlonkPlumeNoise(P * 1.7 + Seed * 7.0)) * smoothstep(-0.20, 0.0, Rim);
+	return D;
+}
+
+float SlonkAssizeStroke(float2 P, float2 A, float2 B)
+{
+	const float2 Q = P - A, L = B - A;
+	return length(Q - L * saturate(dot(Q, L) / dot(L, L)));
+}
+
+// The signs: 0..1, how much of a point of the face is cut. P: across and up.
+float SlonkAssizeSigns(float2 P, float Seed, float Pix)
+{
+	const float2 Cell = float2(0.27, 0.25);
+	const float2 G = float2(P.x / Cell.x + 1.5, P.y / Cell.y);
+	const float2 I = floor(G);
+	if (I.x < 0.0 || I.x > 2.0 || P.y > 1.50 || P.y < -1.85) { return 0.0; }
+	const float2 F = (G - I - 0.5) * Cell;
+	const float H0 = SlonkPlumeHash(float3(I, Seed)), H1 = SlonkPlumeHash(float3(I, Seed + 1.0)), H2 = SlonkPlumeHash(float3(I, Seed + 2.0)), H3 = SlonkPlumeHash(float3(I, Seed + 3.0));
+	if (H0 < 0.10) { return 0.0; }   // (worn away)
+	float D = SlonkAssizeStroke(F, float2(0.0, -0.085), float2(0.0, 0.085));
+	D = min(D, SlonkAssizeStroke(F, float2(0.0, 0.085), float2(H1 < 0.5 ? -0.085 : 0.085, 0.03 + 0.05 * H2)));
+	const float Low = lerp(-0.07, 0.01, H2);
+	D = min(D, SlonkAssizeStroke(F, float2(H3 < 0.6 ? -0.08 : 0.0, Low), float2(H3 > 0.4 ? 0.08 : 0.0, Low)));
+	if (H0 > 0.6) { D = min(D, SlonkAssizeStroke(F, float2(0.0, -0.085), float2(H3 < 0.5 ? 0.08 : -0.08, -0.04))); }
+	const float Wide = 0.016, Soft = max(Pix, 0.004);
+	return saturate((Wide + 0.5 * Soft - D) / Soft) * saturate(2.0 * Wide / Soft);
+}
+
+// O, Dir: where the ray comes into the box, and its way. Lamp: 0 out, 1 white, a little over 0 an ember. What comes back is
+// light, sunlit white being 1; Nl is the normal in the stone's frame, Mask 0 where the ray goes by.
+float3 SlonkAssize(float3 O, float3 Dir, float Pix, float Seed, float Lamp, out float3 Base, out float Rough, out float3 Nl, out float Mask)
+{
+	Base = 0.0; Rough = 0.9; Nl = float3(1.0, 0.0, 0.0); Mask = 0.0;
+	float T = 0.0; float3 P = O; bool bHit = false;
+	for (int i = 0; i < 48; ++i)
+	{
+		P = O + Dir * T;
+		const float D = SlonkAssizeStone(P, Seed);
+		if (D < max(0.25 * Pix, 0.002)) { bHit = true; break; }
+		T += 0.62 * D + 0.001;
+		if (T > 6.0) { break; }
+	}
+	if (!bHit) { return 0.0; }
+	Mask = 1.0;
+	const float E = max(Pix, 0.012); const float2 K = float2(1.0, -1.0);
+	Nl = normalize(K.xyy * SlonkAssizeStone(P + K.xyy * E, Seed) + K.yyx * SlonkAssizeStone(P + K.yyx * E, Seed) + K.yxy * SlonkAssizeStone(P + K.yxy * E, Seed) + K.xxx * SlonkAssizeStone(P + K.xxx * E, Seed));
+	// Dark stone, a little paler where it is worn and at its bites.
+	const float Broad = SlonkPlumeNoise(P * 1.3 + Seed), Fine = SlonkPlumeNoise(P * float3(14.0, 14.0, 5.0) + Seed);
+	const float Worn = smoothstep(-0.10, 0.02, abs(P.y) - lerp(0.60, 0.48, saturate((P.z + 2.5) / 5.0)));
+	Base = lerp(float3(0.010, 0.010, 0.013), float3(0.023, 0.021, 0.020), Broad) * (0.7 + 0.6 * Fine) + 0.024 * Worn;
+	const bool bFace = Nl.x > 0.35;
+	const float2 L = float2(P.y, P.z - 1.93);
+	const float R = length(L), Soft = max(Pix, 0.006);
+	const float Disc = bFace ? saturate((0.155 - R) / Soft + 0.5) : 0.0, Ring = bFace ? saturate((0.215 - R) / Soft + 0.5) - Disc : 0.0;
+	const float Cut = bFace ? SlonkAssizeSigns(P.yz, floor(Seed * 13.0), Pix) : 0.0;
+	Base *= (1.0 - 0.75 * Cut) * (1.0 - 0.9 * Disc) * (1.0 - 0.6 * Ring);
+	Rough = lerp(0.88, 0.55, Fine * 0.4);
+	// The lamp; the light of it on the stone; and the signs, lit from the head down as it comes up.
+	const float White = smoothstep(0.25, 0.95, Lamp), Ember = saturate(Lamp * 7.0) * (1.0 - smoothstep(0.2, 0.5, Lamp));
+	const float Down = saturate((P.z - lerp(1.55, -2.1, White)) / 0.35);
+	const float3 Pale = float3(0.80, 0.90, 1.0);
+	const float3 Low = float3(1.0, 0.36, 0.10);   // (before it has said anything)
+	const float Near = exp(-max(R - 0.155, 0.0) / 0.22) * (bFace ? 1.0 : 0.25);
+	float3 C = Disc * (Low * 1.6 * Ember + Pale * 6.0 * White);
+	C += Cut * (Low * 0.16 * Ember + Pale * 1.1 * Down * White);
+	C += Near * (Low * 0.10 * Ember + Pale * 0.34 * White);
+	// (A little light of its own along its edges, that it may be found with the star behind it.)
+	C += float3(0.55, 0.62, 0.75) * (0.006 + 0.050 * pow(1.0 - saturate(dot(Nl, -Dir)), 2.0));
+	return C;
+}

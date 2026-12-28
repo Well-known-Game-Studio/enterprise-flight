@@ -320,11 +320,12 @@ meet it. Two of them bring her through, and the way she stands is not one.
 together ("Minute 7, the core lit and her bow to it"); a way of meeting it is good if it has none of them. The recorder has a page
 for whatever orders she stands by, and stops at the first thing that takes her.
 
-- **Two ways of finding out, and neither is enough.** A page is sure, and gives one loss or none. But it is the old
-  one who reads it, and has lived one of them. Two more can be borne; and after the second there is no staying on this
-  ship. A question (the seam sounded, the old boat's drive taken down, the officer sat down with the old one) is a
-  check, and a hard one (85: a fresh crew carries it about nine times in ten, a worn one less), and finds two losses that
-  turn on one of the orders: where she stands, the core, the boat. It says when there are no more. The two orders nobody can ask about are found by the others and by reading.
+- **Two ways of finding out, and neither is enough.** A page is sure, and gives one loss or none. But it is the old one
+  who reads it, and has lived one of them. Two more can be borne; and after the second there is no staying on this ship.
+  A question (the seam sounded, the old boat's drive taken down, the officer sat down with the old one) is a check, and
+  a hard one (85: a fresh crew carries it about nine times in ten, a worn one less), and finds two losses that turn on
+  one of the orders: where she stands, the core, the boat. It says when there are no more. The two orders nobody can ask
+  about are found by the others and by reading.
 - **It can be worked out.** Every question takes orders away in pairs, and the board keeps every loss that is known and
   says of the orders as they stand whether one of them is in it. A captain who asks the three, reads and asks again
   comes through better than nine times in ten if every question is carried, and better than three in four with a crew
@@ -360,7 +361,61 @@ helm takes the way off her and brings her round then and there, unless the capta
 At the hour the seam opens in a second and a half and a wave comes out of it that goes over the ship; the boat runs for
 it, if it is to go; and it shuts (`Seam.ush`).
 
-## 10. Later
+## 10. A puzzle that asks what the ship has been: the assize
+
+The fifth puzzle (`EMissionKind::Assize`, "The assize"; the rules are `SlonkAssize` and what is seen of it
+`AAssizeBench`, both in Assize.h). It comes one event in sixteen (the sixteenth after the boat's, of the same separate
+draw), never within twenty days of the last, in open space with a live core. A ship with too little on her record is not
+stopped. Or `ship mission dev assize`; with `slonk.Court.Bench` set (0 to 59) it is always that bench, and what it hears is
+put in the log.
+
+The old road had a court that rode circuit, and nobody has told it that the road is shut. It stops the ship, reads her
+own log back to her, and calls six deeds out of it. They are the ship's own missions as they were closed, by their own
+names: every campaign is heard on its own record.
+
+**What is to be found out** is what the judges listen for. A deed is good or bad by each of five measures: what was meant,
+what came of it, who paid for it, whether it was by orders, whether it was told at home. The board gives all that can be
+said for each deed, and what it does not give is against it. There are three seats. Each hears one of the five and is deaf to the rest, no two hear the same, and they
+do not say what. Put a deed, and each seat's lamp shows white for good or goes out for bad.
+
+- **A deed that is put is spent.** It is heard once. So the deed that would tell the most may be the one to keep for the
+  judgment. There are four sittings; she rests her case on whichever deed she says she does, and at the last sitting on
+  whatever is put.
+- **It can be worked out.** There are sixty benches it could be. A captain who puts each deed for what it will tell, and
+  stops when there is nothing more worth hearing, comes away with about half as much regard again as one who rests at
+  once on the best looking deed, and sometimes twice. It is never a certainty.
+- **What is called is what can be argued over.** Nothing that was good by four of the measures or five is called, nor by
+  none. The six are chosen to tell the measures apart; if they would not tell four of the five apart, there is no court.
+- **Science can read the stone** for a sitting: a hard check (90: a fresh crew carries it about six times in seven), and
+  if it is carried, what one of the three hears.
+- **It has a deed of its own.** It shut the road on those who were on it: well meant, by its orders and told, but no good
+  came of it and others paid. That can be put to it. On three benches in ten more lamps go out than show white.
+
+| Way of parting | Regard | What follows |
+| --- | --- | --- |
+| Three white | 40 | Science 150. Honoured, and what the road had against her for breaking a lock is struck out (`Court.Honoured`) |
+| Two | 15 | Science 100. Let go (`Court.Free`) |
+| One | 0 | Science 60. A day with the core cold (`Court.Sentenced`) |
+| None | −15 | Failed. The stones strike her: a hard blow (`Court.Condemned`: a sitting fewer the next time) |
+| Its own deed, and it finds against itself | 45 | Science 250. The stones fall, and there are no more of them (`Court.Closed`) |
+| Its own deed, and it does not | −20 | Failed, in contempt: the same blow, and `Court.Condemned` |
+| A judge given it | 10 | Science 100. One of the crew leaves the ship for good, the one the captain names or the best head for command of those who are nobody's head (`Court.Seated`) |
+| Its sentence taken unheard | 5 | Science 40. Two days with the core cold (`Court.Unheard`) |
+
+All of it is on the board from the first line. The warp drive does not answer while it sits, the clock is held at ×1
+(`IsBeforeTheBench`) and spends no sitting, and it cannot be abandoned.
+
+**What a closed mission is by the five** (`SlonkAssize::FactsOf`): well meant if anything was tried on it and it was not
+abandoned; good came of it if it was completed; others paid if there were others in it and it was not; by orders if it
+was Starfleet's or a starbase's and was tried; told if it was Starfleet's or a starbase's at all. The four puzzles before
+this one are read by the way each was got out of.
+
+**In space.** Three dark standing stones, five kilometres high, worn and chipped, stand in a row thirty kilometres off the
+bow and go where the ship goes (`Assize.ush`, `M_AssizeStone`). A lamp at the head of each is an ember till the first deed
+is heard; then it is white, and its light runs down the signs cut in the stone, or it is out. When it rises they
+draw off; when it has found against itself they go over, one after another.
+
+## 11. Later
 
 Options that need a real away party in the field (the shuttle down, people on foot: the crew figures and the
 interiors first), events between systems and at warp, missions that chain (a smuggler's manifest leads to a

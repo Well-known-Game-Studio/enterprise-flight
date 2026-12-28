@@ -243,6 +243,15 @@ say (`slonk.Boat.Hour` picks the hour and puts the ways through it in the log). 
 while she comes about, a game
 saved and loaded in the middle of it, the ship's clock put back, the officer transferred away, and a party named by hand.
 
+`Slonk.Missions.Assize*` cover the old road's court. `AssizeRules`: the sixty benches and what the court's own deed comes
+to on them; what a closed mission is by the five measures; and over records good, middling and poor, that the deeds
+called are the record's own and that a captain who listens before resting the case comes away with more. `Assize`: no
+court without a record; the deeds and every price on the board; no way out by abandoning, at warp, down in air or by
+waiting; a deed heard, lit and spent; the stone read; the last sitting judged by whatever is put. `AssizeWays`: each way
+it rises with its regard, its cost and what is remembered. `AssizeRoll`: a hundred and fifty days lived twice, in open
+space and out of it. Not covered by a test, and seen in the game instead: the stones and their lamps, the all stop, the
+drive let go, the blow, and what the panel and the HUD say.
+
 Writing one: make an `FSystems` (a roster seed gives the same people every time), drive the subsystems through
 their public API, assert with `TestEqual`/`TestTrue`. For anything that depends on the world (targets picked from
 star systems, hulls spawned, the nearby list), feed the subsystem a hand-made `FMissionShipState` through
