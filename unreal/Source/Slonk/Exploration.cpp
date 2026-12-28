@@ -428,8 +428,9 @@ void UExplorationSubsystem::WatchTheStar(const FMissionShipState& Ship)
 	// Come in from elsewhere, everything still on its way is news.
 	const bool bArrived = Watched.Get() != Sys;
 	const double From = bArrived ? -TNumericLimits<double>::Max() : FMath::Min(WatchedToS, Now);
-	if (bArrived || Now < WatchedToS) { StarSaid.Reset(); }   // (or the calendar has gone back)
-	Watched = Sys; WatchedToS = Now;
+	// (Or the calendar has gone back. A hop at warp from one of its worlds to another is no arrival: it has said what it had to.)
+	if (SaidOf.Get() != Sys || Now < WatchedToS) { StarSaid.Reset(); }
+	SaidOf = Sys; Watched = Sys; WatchedToS = Now;
 	StarSaid.RemoveAll([Now](const TPair<FString, double>& S) { return S.Value < Now - 3600.0; });
 	auto Said = [this](const FString& World, double ArrivesS) { return StarSaid.ContainsByPredicate([&](const TPair<FString, double>& S) { return S.Key == World && FMath::Abs(S.Value - ArrivesS) < 120.0; }); };
 	const APlanetBody* At = nullptr; double AtD = TNumericLimits<double>::Max();
@@ -452,7 +453,7 @@ void UExplorationSubsystem::WatchTheStar(const FMissionShipState& Ship)
 			if (P == At && !bArrived && S.ArrivesS > From && S.ArrivesS <= Now && S.Strength >= SlonkSpaceWeather::StormFrom) { Over = P; Front = S; }
 			// (The world she is at before the others, then the strongest.)
 			// (Not one the board has sent, which has been told of there; and each of the others the once, one after another.)
-			const bool bBoards = P->GetSentStorm().Strength > 0.f && FMath::Abs(P->GetSentStorm().ArrivesS - S.ArrivesS) < 1.0;
+			const bool bBoards = Board && Board->TellsOf(P->GetDisplayName(), S.ArrivesS);
 			if (S.ArrivesS > Now && S.Strength >= 0.5f && !bBoards && !Said(P->GetDisplayName(), S.ArrivesS) && (!Toward || (P == At && Toward != At) || (Toward != At && S.Strength > Coming.Strength))) { Toward = P; Coming = S; }
 			// One with people in the way of it and hours in hand is the captain's to do something about.
 			if (Board && !bRaised && S.ArrivesS > Now && P->IsInhabited() && !P->IsMoon())

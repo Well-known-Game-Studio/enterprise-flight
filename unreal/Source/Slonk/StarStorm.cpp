@@ -37,7 +37,7 @@ bool SlonkStarStorm::IsApart(const FStormCase& C) { return IsApart(C.Folk) && !C
 
 const TCHAR* SlonkStarStorm::StrengthName(float Strength)
 {
-	return Strength >= 0.88f ? TEXT("as great a one as there is any record of") : Strength >= 0.7f ? TEXT("a great one") : TEXT("a strong one");
+	return Strength >= 0.8485f ? TEXT("as great a one as there is any record of") : Strength >= 0.7f ? TEXT("a great one") : TEXT("a strong one");
 }
 
 EStormWay SlonkStarStorm::WayAtFirst(int32 Secret, int32 Part)
@@ -127,7 +127,9 @@ int32 SlonkStarStorm::Regard(const FStormCase& C, bool bKnew)
 	FStormCase Else = C; Else.bStands = false;
 	if (C.bStands && Harm(Else) >= EStormHarm::Hard) { R += 10; }
 	if (C.bDark && bApart) { R -= 6; }
-	if (C.bWarned) { R += bApart ? -60 : 10; }
+	// (Told of what was still going to hurt them; not of one turned aside, or that would have gone by.)
+	Else.bWarned = false;
+	if (C.bWarned) { R += bApart ? -60 : Harm(Else) >= EStormHarm::Hard ? 10 : 0; }
 	if (C.bSeen && bApart && !C.bWarned) { R -= 20; }
 	return R;
 }

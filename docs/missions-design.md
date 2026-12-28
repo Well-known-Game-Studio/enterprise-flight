@@ -460,7 +460,7 @@ One storm in four has no part that runs against the world: it will go by, and al
 | Listen to how they live | 2 | sure |
 | Turn its front, its heart or its tail about | 5 | a check at 84, four in five; one part only; the right one takes the bite out of it, the wrong one puts it in. An hour less once it has been done (`Storm.Turned`) |
 | Put their lights out from orbit | 4 | a check at 84, four in five, once they have been listened to, and where there are lights. They go out there and then, to be seen from orbit, and are out till the night after it has come. A fifth of the harm. If it fails they have seen the ship |
-| Tell them | 1 | a check at 54 for a people apart, three in four (few aboard are diplomats); ours, and those with ships, are only told. A third of the harm: enough for any but a grid in the greatest (0.85 and up). For a people apart it breaks the Directive, and they are met |
+| Tell them | 1 | a check at 54 for a people apart, three in four (few aboard are diplomats); ours, and those with ships, are only told, unless they have met us and it went badly: then it is the same check. A third of the harm: enough for any but a grid in the greatest (0.85 and up). For a people apart it breaks the Directive, and they are met |
 | Stand in its way | the rest | half of it, and a hard blow to the ship: enough for wires and for ships, for a colony but in a great one (0.7), for a grid never |
 | Stand off, and let it come | the rest | |
 
@@ -470,11 +470,11 @@ There are not the hours for all of it, so what is not looked at is guessed at. W
 | --- | --- |
 | The part that would have hurt them turned about | 45 |
 | Known to be harmless, and let go by | 30 |
-| Ours told, or those with ships, or a people who know us | 30 |
+| Ours told, or those with ships, or a people who know us, of one that would have hurt them | 30 |
 | Stood in the way of, and it was enough | 30 |
-| Stood in the way of, and it was not | 5, or −15 where it ruins them |
-| A people apart's lights put out | 14 |
-| Harmless, and nobody knew | 8 |
+| Stood in the way of, and it was not | 5 |
+| Their lights put out | 20; a people apart's 14 |
+| Harmless, and nobody knew | 8; and 5 if they were told of it for nothing |
 | Let come on a people apart, as her orders are | −15 where it ruins them, 5 where it hurts them |
 | Let come on ours | −25, −5 |
 | A people apart told | 60 less |

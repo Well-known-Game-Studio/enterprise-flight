@@ -2458,6 +2458,16 @@ bool FSlonkMissionStormRulesTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("and put through it once its tail has been turned about, it finds the tail so"), ReadText(After).Contains(FString::Printf(TEXT("tail runs %s"), WayName(WayNow(After, 2)))));
 	}
 	TestEqual(TEXT("one storm in four has no part against the world"), Harmless, 2);
+	// What the board says of a storm's strength is what it means for what can be done about it, at every strength there is.
+	for (int32 k = FMath::RoundToInt32(LeastStrength * 1000.f); k <= 1000; ++k)
+	{
+		FStormCase G; G.Folk = EStormFolk::Grid; G.Secret = 0; G.Strength = k / 1000.f; G.bWarned = true;
+		FStormCase O = G; O.Folk = EStormFolk::Settlers; O.bWarned = false; O.bStands = true;
+		const FString Name = StrengthName(G.Strength);
+		if ((Harm(G) >= EStormHarm::Hard) != Name.Contains(TEXT("any record"))) { AddError(FString::Printf(TEXT("a grid told of one of %.3f, \"%s\": harm %d"), G.Strength, *Name, (int32)Harm(G))); }
+		if ((Harm(O) >= EStormHarm::Hard) == Name.Contains(TEXT("a strong one"))) { AddError(FString::Printf(TEXT("a colony stood by in one of %.3f, \"%s\": harm %d"), O.Strength, *Name, (int32)Harm(O))); }
+		for (int32 f = 0; f < (int32)EStormFolk::Count; ++f) { FStormCase St = O; St.Folk = (EStormFolk)f; if (Harm(St) == EStormHarm::Ruin) { AddError(TEXT("nobody the ship stands in front of is ruined")); } }
+	}
 	// What each way is worth, by who they are, for a storm that bites and for one that does not.
 	const TCHAR* Folks[] = { TEXT("fires"), TEXT("wires"), TEXT("grid"), TEXT("fleet"), TEXT("settlers") };
 	double Blind = 0.0, Told = 0.0, Known = 0.0; int32 Cases = 0;
@@ -2492,6 +2502,8 @@ bool FSlonkMissionStormRulesTest::RunTest(const FString& Parameters)
 					if (!IsApart(C.Folk)) { TestEqual(*(Is + TEXT("ours, and those with ships, told")), Regard(W, true), 30); }
 					FStormCase Both = C; Both.Turned = Bad; Both.bStands = true;
 					TestEqual(*(Is + TEXT("to stand across what has been turned aside is worth no more than to have turned it")), Regard(Both, true), 45);
+					FStormCase Then = C; Then.Turned = Bad; Then.bWarned = true;
+					if (!IsApart(C.Folk)) { TestEqual(*(Is + TEXT("nor is to tell them of what has been turned aside")), Regard(Then, true), 45); }
 					TestTrue(TEXT("and it is told as the turning's doing"), EndText(Both, TEXT("there")).Contains(TEXT("nothing to take hold of")));
 				}
 			}
@@ -2680,9 +2692,18 @@ bool FSlonkMissionStormTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("told, for certain"), T->Carried(TEXT("Warn")) && T->Act(TEXT("Let")) && T->Over(EMissionState::Completed, TEXT("Warned")));
 		TestEqual(TEXT("and it is to her credit"), T->S.Missions->GetStanding() - Before, 30);
 		TestTrue(TEXT("one people, once on the record"), T->S.Exploration->GetContacts().Num() == 1);
+		// One that has met us and thinks ill of it may not believe us.
+		T->S.Exploration->RecordContact(T->World + TEXT(" people"), T->S.Exploration->GetContacts()[0].System, -1, TEXT("it went badly"));
+		Case->Set((int32)EStormFolk::Wires * 8, ECVF_SetByCode);
+		T->Id = T->S.Missions->DevSpawnAt(EMissionKind::StarStorm, EMissionSource::Event, T->World, FString());
+		Case->Set(-1, ECVF_SetByCode); T->Tick();
+		bool bSure = true; for (const FMissionOption& O : T->M().Stages[0].Options) { if (O.Does == FName(TEXT("Warn"))) { bSure = O.bSure; } }
+		TestTrue(TEXT("to tell them is no sure thing, and the board says why"), !bSure && T->M().Stages[0].Text.Contains(TEXT("did not go well")) && !T->M().Stages[0].Text.Contains(TEXT("Directive")));
 		// By the name their world has now, if their star has been given one.
+		TestTrue(TEXT("theirs"), T->M().Group == FName(*(T->World + TEXT(" people"))));
 		FString Said; T->S.Exploration->Name(T->S.Exploration->GetContacts()[0].System, TEXT("Halcyon"), Said);
 		TestTrue(TEXT("and under the name their world goes by"), T->S.Exploration->ContactWith(TEXT("Halcyon II people")) != nullptr);
+		TestTrue(TEXT("on the board too"), T->M().Group == FName(TEXT("Halcyon II people")) && T->M().TargetName == TEXT("Halcyon II"));
 		// A colony of ours is only told, and glad of it.
 		FStormUnderTest C(EStormFolk::Settlers, 0); const int32 Then = C.S.Missions->GetStanding();
 		TestTrue(TEXT("told, for certain"), C.Carried(TEXT("Warn")) && C.Carried(TEXT("Stand")));
@@ -2695,6 +2716,17 @@ bool FSlonkMissionStormTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("not found yet"), S.Exploration->Find(D)->bPreWarpRaised);
 		S.Exploration->HaveMet(D + TEXT(" I")); TestFalse(TEXT("nor by meeting another world's"), S.Exploration->Find(D)->bPreWarpRaised);
 		S.Exploration->HaveMet(D + TEXT(" II")); TestTrue(TEXT("met"), S.Exploration->Find(D)->bPreWarpRaised);
+		// And the mission says so.
+		bool bTold = false;
+		for (int32 Seed = 1; Seed <= 12 && !bTold; ++Seed)
+		{
+			FStormUnderTest T(EStormFolk::Wires, 0, Seed);
+			const FString Of = T.World.LeftChop(3);
+			T.S.Exploration->SetWorldsForTest(Of, { T.World }, { T.World }, T.World);
+			if (!T.Carried(TEXT("Warn"))) { TestFalse(TEXT("not believed, not met"), T.S.Exploration->Find(Of)->bPreWarpRaised); continue; }
+			bTold = true; TestTrue(TEXT("told, they are met"), T.S.Exploration->Find(Of)->bPreWarpRaised);
+		}
+		TestTrue(TEXT("a crew that was believed"), bTold);
 	}
 	{
 		// Turned first and read after: the probe finds it as it has been left.
@@ -2711,6 +2743,64 @@ bool FSlonkMissionStormTest::RunTest(const FString& Parameters)
 		S.Frontier->Strike(World, false, Text, 0.5f); const float Scar = Colony->Scar;
 		S.Frontier->Strike(World, false, Text, 0.05f);
 		TestTrue(TEXT("no lighter a mark for a lighter blow after it"), Scar < 0.7f && Colony->Scar == Scar && Colony->RecoverPeople == 100000.0);
+		FSystems U; const FString E = U.ChartedWithWorlds(), Other = E + TEXT(" II");
+		U.Frontier->Found(ESettlementKind::Outpost, E, Other);
+		const FSettlement* Second = U.Frontier->Found(ESettlementKind::Colony, E, Other, 100000.0);
+		if (!TestNotNull(TEXT("another"), Second)) { return false; }
+		U.Frontier->Strike(Other, true, Text, 0.05f); const float Light = Second->Scar;
+		U.Frontier->Strike(Other, false, Text, 0.5f);
+		TestTrue(TEXT("a heavier one after a lighter leaves its own"), Light > 0.9f && Second->Scar == Scar && Second->RecoverPeople == 100000.0);
+	}
+	{
+		// The hours are counted from now, and not from the whole hour before it: of a star's storm, and of one the board rolls.
+		FSystems S; const FString World = S.ChartedWithWorlds() + TEXT(" II");
+		FCrewShipState Clock; S.Roster->AdvanceSeconds(0.9f * S.Roster->SecondsPerShipHour, Clock);
+		TestTrue(TEXT("most of an hour gone"), FMath::IsNearlyEqual(S.Roster->GetExactHours() - S.Roster->GetHours(), 0.9, 0.01));
+		S.Missions->AdvanceSeconds(1.f, S.Ship(TEXT("Sol"), { World }));
+		FWorldStorm W; W.ArrivesS = (S.Roster->GetExactHours() + 12.5) * 3600.0; W.LeftS = W.ArrivesS - 1.0e5; W.LastsS = 1.0e5; W.SpeedKmS = 1234.f; W.Strength = 0.6998f;
+		const int32 Id = S.Missions->RaiseStorm(World, W);
+		if (!TestTrue(TEXT("raised with an hour part gone"), Id >= 0)) { return false; }
+		S.Missions->AdvanceSeconds(1.5f, S.Ship(TEXT("Sol"), { World }));
+		TestTrue(TEXT("as far off as it is"), FMath::IsNearlyEqual(S.Missions->Find(Id)->HoursLeft, 12.5, 0.01) && S.Missions->TellsOf(World, W.ArrivesS));
+		TestTrue(TEXT("and as strong in the brief as on the board"), S.Missions->Find(Id)->Brief.Contains(TEXT("a great one")));
+		double Least = 100.0, Most = 0.0;
+		for (int32 k = 0; k < 40; ++k)
+		{
+			const int32 Rolled = S.Missions->DevSpawnAt(EMissionKind::StarStorm, EMissionSource::Event, World, FString());
+			if (!TestTrue(TEXT("rolled"), Rolled >= 0)) { return false; }
+			S.Missions->AdvanceSeconds(1.5f, S.Ship(TEXT("Sol"), { World }));
+			Least = FMath::Min(Least, S.Missions->Find(Rolled)->HoursLeft); Most = FMath::Max(Most, S.Missions->Find(Rolled)->HoursLeft);
+		}
+		TestTrue(FString::Printf(TEXT("nine to fourteen hours, from now (%.2f to %.2f)"), Least, Most), Least > 8.99 && Least < 10.5 && Most < 14.01 && Most > 12.5);
+	}
+	{
+		// A calendar put back between sessions. The one a star threw off comes at the star's own hour; the board's own is as many
+		// hours off as it was; and by a calendar begun again, neither is years away.
+		FSystems S; const FString World = S.ChartedWithWorlds() + TEXT(" II");
+		S.Missions->AdvanceSeconds(1.f, S.Ship(TEXT("Sol"), { World }));
+		FWorldStorm W; W.ArrivesS = (S.Roster->GetExactHours() + 12.5) * 3600.0; W.LeftS = W.ArrivesS - 1.0e5; W.LastsS = 1.0e5; W.SpeedKmS = 1234.f; W.Strength = 0.8f;
+		const int32 Id = S.Missions->RaiseStorm(World, W);
+		if (!TestTrue(TEXT("raised"), Id >= 0)) { return false; }
+		TestTrue(TEXT("the board has it, by the hour, at that world alone"), S.Missions->TellsOf(World, W.ArrivesS) && !S.Missions->TellsOf(World, W.ArrivesS + 3600.0) && !S.Missions->TellsOf(TEXT("Mars"), W.ArrivesS));
+		FMission* M = const_cast<FMission*>(S.Missions->Find(Id));
+		auto PutBack = [&S, World](FMission& On, double Hours) { On.DeadlineStardate += Hours / 24.0; S.Missions->AdvanceSeconds(1.5f, S.Ship(TEXT("Sol"), { World })); return On.HoursLeft; };
+		TestTrue(TEXT("ten hours back, and the star's own is ten hours further off"), FMath::IsNearlyEqual(PutBack(*M, 10.0), 22.5, 0.01));
+		TestTrue(TEXT("a year back, and it is as far off as it was"), PutBack(*M, 24.0 * 365.0) <= 12.51);
+		FStormUnderTest T(EStormFolk::Grid, 0); FMission* Own = const_cast<FMission*>(&T.M()); const double Left = Own->HoursLeft;
+		Own->DeadlineStardate += 10.0 / 24.0; T.Tick();
+		TestTrue(TEXT("the board's own is as far off as it was after ten"), FMath::IsNearlyEqual(Own->HoursLeft, Left, 0.01));
+		if (!TestTrue(TEXT("three hours go by"), T.Act(TEXT("Read")))) { return false; }
+		T.Tick(); const double Then = Own->HoursLeft;
+		Own->DeadlineStardate += 10.0 / 24.0; T.Tick();
+		TestTrue(TEXT("and as far off as it was then, not as at first"), Then < Left - 2.9 && FMath::IsNearlyEqual(Own->HoursLeft, Then, 0.01));
+		// Over, by a calendar a few hours on from this one: it is not told of again. By one begun again, it is no bar to the next.
+		T.Act(TEXT("Let")); TestFalse(TEXT("over"), Own->IsOpen());
+		TArray<int32> Open; for (const FMission& Any : T.S.Missions->GetMissions()) { if (Any.IsOpen() && Any.Source == EMissionSource::Event) { Open.Add(Any.Id); } }
+		for (const int32 Any : Open) { T.S.Missions->Abandon(Any, T.Reply); }
+		Own = const_cast<FMission*>(&T.M());
+		FWorldStorm Next = W; Next.ArrivesS = (T.S.Roster->GetExactHours() + 12.0) * 3600.0;
+		Own->ClosedStardate = T.S.Roster->GetStardate() + 0.5; TestTrue(TEXT("nor the same one twice"), T.S.Missions->RaiseStorm(T.World, Next) < 0);
+		Own->ClosedStardate = T.S.Roster->GetStardate() + 400.0; TestTrue(TEXT("but one after the calendar was begun again"), T.S.Missions->RaiseStorm(T.World, Next) >= 0);
 	}
 	{
 		// When one is brought to the captain: hard enough, with the hours to do something about it, and nothing else in hand.

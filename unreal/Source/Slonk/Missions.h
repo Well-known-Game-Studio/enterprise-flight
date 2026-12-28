@@ -286,6 +286,8 @@ public:
 	 *  enough to matter and there are hours enough left to do something about it, and not so many that nobody would start; -1
 	 *  when it is not. Asked every couple of seconds while one is on its way. */
 	int32 RaiseStorm(const FString& World, const FWorldStorm& Storm);
+	/** Whether a storm that gets to a world then (seconds of the calendar) is one the board has, open or over. */
+	bool TellsOf(const FString& World, double ArrivesS) const;
 	/** Regard from outside the missions (a system charted). */
 	void AddStanding(int32 Delta, const FString& Why);
 	/** A place was named: open missions pointed at it follow. */
@@ -495,6 +497,8 @@ private:
 	void StormAfter(FMission& M, const FMissionOption& O, bool bSuccess);
 	void StormOver(FMission& M);
 	void KeepStorms();
+	/** The calendar's hour a storm's mission has it arrive at. */
+	double StormArrives(const FMission& M) const;
 	/** No storm lately, nothing else in hand, and the ship free to see to one. */
 	bool FreeForStorm() const;
 	/** The storm the mission being made is of (RaiseStorm); none with no strength. */

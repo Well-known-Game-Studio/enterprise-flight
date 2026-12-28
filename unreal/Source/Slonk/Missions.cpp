@@ -618,9 +618,13 @@ void UMissionSubsystem::AdvanceSeconds(float Seconds, const FMissionShipState& S
 		FMission& M = Missions[i];
 		if (M.Kind != EMissionKind::StarStorm || M.State != EMissionState::Active) { continue; }
 		const int32 Was = FMath::FloorToInt(M.HoursLeft + 0.01);
-		// (A calendar begun again between sessions does not put it off: it is as many hours off as it was.)
-		if (M.PassHours > 0.0 && (M.DeadlineStardate - Stardate()) * 24.0 > M.PassHours + 1.0) { M.DeadlineStardate = Stardate() + FMath::Min(M.HoursLeft, M.PassHours) / 24.0; Dirty(); }
-		M.HoursLeft = FMath::Max((M.DeadlineStardate - Stardate()) * 24.0, 0.0);
+		// (By the hour the world has it, the part of one that is past with it: the stardate counts whole ones.)
+		const double Past = Roster() ? Roster()->GetExactHours() - Roster()->GetHours() : 0.0;
+		// (A calendar begun again between sessions does not put it off: it is as many hours off as it was. One the star itself threw
+		// off comes at its own hour, though, and the calendar may have been put back a day by a crew last written down then.)
+		const double Off = (M.DeadlineStardate - Stardate()) * 24.0 - Past;
+		if (M.PassHours > 0.0 && Off > M.HoursLeft + (M.Marks.Contains(TEXT("StarsOwn")) ? 48.0 : 1.0)) { M.DeadlineStardate = Stardate() + (FMath::Min(M.HoursLeft, M.PassHours) + Past) / 24.0; Dirty(); }
+		M.HoursLeft = FMath::Max((M.DeadlineStardate - Stardate()) * 24.0 - Past, 0.0);
 		if (M.HoursLeft <= 1.0e-3) { StormOver(M); ActSaid.Empty(); continue; }
 		if (Was != FMath::FloorToInt(M.HoursLeft + 0.01) && M.Stages.Num() > 0) { M.Stages[0].Text = StormText(M); Dirty(); }
 	}
@@ -1688,9 +1692,10 @@ FString UMissionSubsystem::StormText(const FMission& M) const
 	if (C.Turned >= 0) { Lines.Add(FString::Printf(TEXT("Its %s has been turned about. There will not be another."), SlonkStarStorm::PartName(C.Turned))); }
 	else { Lines.Add(FString::Printf(TEXT("The deflector could take hold of one part of it, the once, and turn it about, so that what ran north runs south. That wants %s. The wrong part turned would be no help to them, or worse than none."), *GlassHours(Has(TEXT("Practised")) ? 4 : 5))); }
 	if (C.bDark) { Lines.Add(TEXT("Their lights are out. There is nothing in the wires for it to take hold of, and nobody will have found what is wrong till the night after it has come.")); }
-	else if (Has(TEXT("Heard")) && !C.bWarned && (C.Folk == EStormFolk::Wires || C.Folk == EStormFolk::Grid)) { Lines.Add(Has(TEXT("DarkTried")) ? TEXT("Their lights would not go out, and there is a light in the sky they have seen.") : bApart ? TEXT("Their switches could be opened from up here before it comes, and it would look like a fault. A wire with nothing in it does not burn. Done badly, somebody would see the ship.") : TEXT("Their switches could be opened from up here before it comes. A wire with nothing in it does not burn.")); }
+	else if (Has(TEXT("Heard")) && !C.bWarned && (C.Folk == EStormFolk::Wires || C.Folk == EStormFolk::Grid)) { Lines.Add(Has(TEXT("DarkTried")) ? (bApart ? TEXT("Their lights would not go out, and there is a light in the sky they have seen.") : TEXT("Their lights would not go out, and they know whose doing it was.")) : bApart ? TEXT("Their switches could be opened from up here before it comes, and it would look like a fault. A wire with nothing in it does not burn. Done badly, somebody would see the ship.") : TEXT("Their switches could be opened from up here before it comes. A wire with nothing in it does not burn.")); }
 	if (C.bWarned) { Lines.Add(TEXT("They have been told, and are getting ready.")); }
 	else if (Has(TEXT("WarnTried"))) { Lines.Add(TEXT("They have been told, and did not believe it.")); }
+	else if (Has(TEXT("Cold"))) { Lines.Add(TEXT("They can be told, and there is no rule against it. But they have met us, and it did not go well, and they may not believe it.")); }
 	else { Lines.Add(bApart ? TEXT("They could be told. It would save most of what can be saved. They would know then that they are not alone, and there is no taking that back: the Directive is plain on it.") : TEXT("They can be told, and would thank us for it: they have crews to bring down and lines to open.")); }
 	Lines.Add(TEXT("She could stand in its way with her shields spread, and take half of it herself. It would be a hard blow."));
 	Lines.Add(bApart ? TEXT("Or she can stand off, and it will do what it does. That is what her orders are.") : TEXT("Or she can stand off, and it will do what it does."));
@@ -1781,7 +1786,7 @@ void UMissionSubsystem::StormOver(FMission& M)
 		const FContactRecord* Before = X->ContactWith(M.Group.ToString());
 		X->RecordContact(M.Group.ToString(), Home ? Home->Name() : Sys ? Sys->SystemName : Last.SystemName, FMath::Max(Harm <= EStormHarm::Slight ? 1 : 0, Before ? Before->Relation : -MAX_int32), bApart ? TEXT("Told of a storm off their star by a voice from a ship, before they had left their world") : TEXT("Warned of a storm off their star, with an hour in hand"));
 		if (bApart) { Legacy.AddUnique(TEXT("Storm.Told")); Felt(TEXT("Contact.First"), 0.7f, TEXT("A world that thought it was alone was told that it is not, to save it")); }
-		else { Felt(TEXT("Contact.Friendly"), 0.5f, TEXT("The ship gave a world an hour's warning, and it was enough")); }
+		else { Felt(TEXT("Contact.Friendly"), 0.5f, Harm <= EStormHarm::Slight ? TEXT("The ship gave a world an hour's warning, and it was enough") : TEXT("The ship gave a world an hour's warning, and it was better than none")); }
 	}
 	// What the crew make of it.
 	const bool bDid = Way != FName(TEXT("Let")) && Way != FName(TEXT("Luck")) && Way != FName(TEXT("Called"));
@@ -1793,19 +1798,33 @@ void UMissionSubsystem::StormOver(FMission& M)
 	Dirty();
 }
 
+double UMissionSubsystem::StormArrives(const FMission& M) const { return Hours() + (M.DeadlineStardate - Stardate()) * 24.0; }
+
+bool UMissionSubsystem::TellsOf(const FString& World, double ArrivesS) const
+{
+	for (const FMission& M : Missions)
+	{
+		if (M.Kind == EMissionKind::StarStorm && M.State != EMissionState::Offered && M.TargetName == World && FMath::Abs(StormArrives(M) * 3600.0 - ArrivesS) < 120.0) { return true; }
+	}
+	return false;
+}
+
 void UMissionSubsystem::KeepStorms()
 {
 	UWorld* W = GetWorld();
 	const UCrewRosterSubsystem* R = Roster();
 	if (!W || !R) { return; }
 	TMap<APlanetBody*, float> Lights;
-	for (const FMission& M : Missions)
+	for (FMission& M : Missions)
 	{
 		if (M.Kind != EMissionKind::StarStorm || M.State == EMissionState::Offered) { continue; }
 		// (By the whole hours the stardate counts, and the part of one that is past; long gone by, there is nothing to keep but
-		// that the lights are on again.)
-		const double ArrivesHours = R->GetHours() + (M.DeadlineStardate - R->GetStardate()) * 24.0, Since = R->GetExactHours() - ArrivesHours;
-		if (Since > 24.0 * 30.0) { continue; }
+		// that the lights are on again. One that is over and yet to come, by more than the moment it is called over in, was over by a
+		// calendar since put back. The star's own comes again at its hour, as the star throws it; the board's is done with for good.)
+		const double ArrivesHours = StormArrives(M), Since = R->GetExactHours() - ArrivesHours;
+		const bool bPutBack = !M.IsOpen() && Since < -0.01;
+		if (bPutBack && !M.Marks.Contains(TEXT("StarsOwn")) && !M.Marks.Contains(TEXT("DoneWith"))) { M.Marks.Add(TEXT("DoneWith")); Dirty(); }
+		if (Since > 24.0 * 30.0 || bPutBack || M.Marks.Contains(TEXT("DoneWith"))) { continue; }
 		APlanetBody* P = StormWorld(W, M.TargetName);
 		if (!P) { continue; }
 		const FStormCase C = SlonkStarStorm::Taken(M.Gauges);
@@ -2483,6 +2502,8 @@ FMission UMissionSubsystem::MakeMission(EMissionKind Kind, EMissionSource Source
 			Speed = SlonkStarStorm::SpeedFor((double)World->GetAurora().OrbitAu * AStarSystem::AuCm / 1.0e5, C.Strength, M.PassHours);
 			if (Speed <= 0.f) { M.Id = -1; return M; }
 		}
+		// (So many hours from now, and not from the whole hour before it.)
+		if (!bTold && Roster()) { M.PassHours += Roster()->GetExactHours() - Roster()->GetHours(); }
 		C.SpeedKmS = FMath::Max(FMath::FloorToInt(Speed / 10.f) * 10, 10);
 		C.LastsHours = FMath::Clamp(bTold ? FMath::RoundToInt(StormToTell.LastsS / 3600.0) : 24, 6, 96);
 		// (A people that has not left its world may have met us all the same: spoken to since they were ready for it, or told of
@@ -2493,15 +2514,21 @@ FMission UMissionSubsystem::MakeMission(EMissionKind Kind, EMissionSource Source
 		C.bKnown = bAsFound || (X && !Who.Species.IsEmpty() && X->ContactWith(Who.Species));
 		if (const int32 Asked = SlonkStarStorm::DevCase(); Asked >= 0) { C.Folk = (EStormFolk)(Asked / 8); C.Secret = Asked % 8; }
 		SlonkStarStorm::Keep(C, M.Gauges);
+		C = SlonkStarStorm::Taken(M.Gauges);   // (as it is kept, so that what is said of it here is what is said of it on the board)
 		M.Secret = C.Secret;
 		const bool bApart = SlonkStarStorm::IsApart(C);
 		M.Site = !Who.Species.IsEmpty() && !bAsFound ? Who.Species : AsFound;   // (their name for themselves: known to the board once they have been heard or spoken to)
 		if (C.Folk == EStormFolk::Fleet && !Who.Species.IsEmpty()) { M.Group = FName(*Who.Species); }
 		if (C.Folk == EStormFolk::Settlers) { M.Group = TEXT("Federation"); }
+		if (bTold) { M.Marks.Add(TEXT("StarsOwn")); }
 		if (C.bKnown && SlonkStarStorm::IsApart(C.Folk)) { M.Group = FName(*M.Site); }
+		// (Those who have met us, and think ill of us for it, are no surer to believe it than strangers.)
+		const FContactRecord* Met = X && !M.Group.IsNone() && C.Folk != EStormFolk::Settlers ? X->ContactWith(M.Group.ToString()) : nullptr;
+		const bool bCold = Met && Met->Relation < 0;
+		if (bCold) { M.Marks.Add(TEXT("Cold")); }
 		M.Title = TEXT("A storm on its way"); M.Standing = 0;
 		M.HoursLeft = M.PassHours;
-		M.Brief = FString::Printf(TEXT("The star has thrown off a great storm, and %s is in the way of it. It gets there at stardate %.1f. %s"), *M.TargetName, Stardate() + M.PassHours / 24.0,
+		M.Brief = FString::Printf(TEXT("The star has thrown off a storm, %s, and %s is in the way of it. It gets there at stardate %.1f. %s"), SlonkStarStorm::StrengthName(C.Strength), *M.TargetName, Stardate() + M.PassHours / 24.0,
 			bApart ? TEXT("There are people there who have never left their world, and have no notion that it is coming.") : SlonkStarStorm::IsApart(C.Folk) ? TEXT("There are people there who have never left their world. They know of us, and they do not know of this.") : C.Folk == EStormFolk::Fleet ? TEXT("There are people there, and ships of theirs in orbit.") : TEXT("There is a colony of ours there."));
 		FMissionStage S0 = Stage(TEXT("Before it comes"), FString(), true);
 		auto Act = [&S0](const FString& Text, const TCHAR* Does, S Skill, float Difficulty, D Party, float Hours, const FString& Went, const TCHAR* Failed, int32 Science) -> FMissionOption&
@@ -2523,11 +2550,11 @@ FMission UMissionSubsystem::MakeMission(EMissionKind Kind, EMissionSource Source
 		if (C.Folk == EStormFolk::Wires || C.Folk == EStormFolk::Grid)
 		{
 			FMissionOption& Out = Act(TEXT("Put their lights out from orbit, before it comes"), TEXT("Dark"), S::Operations, 84.f, D::Operations, 4.f, TEXT("One breaker, and then the one that would have caught it, and then the one after that. When it comes there will be nothing in the wires for it to take hold of, and it will look like bad luck."),
-				TEXT("Half of it goes and half of it holds; and somebody in a power house looks up, and there is a light in the sky that is not on any of their charts."), 0);
+				bApart ? TEXT("Half of it goes and half of it holds; and somebody in a power house looks up, and there is a light in the sky that is not on any of their charts.") : TEXT("Half of it goes and half of it holds; and somebody in a power house looks up, and knows very well whose light that is."), 0);
 			Out.NeedsMark = TEXT("Heard"); Out.NotIfMark = TEXT("DarkTried");
 		}
-		Act(bApart ? TEXT("Tell them") : TEXT("Tell them it is coming"), TEXT("Warn"), S::Diplomacy, bApart ? 54.f : 0.f, D::Command, 1.f, bApart ? TEXT("In their own words, on every set they have, a voice says what is coming, and at what hour, and what to do. It is asked who it is. It says.") : TEXT("They have it. They ask how long, and then they stop talking and start work."),
-			TEXT("A voice speaks to them out of the sky, and they do what most people would: they look for the wire. By the time they have done looking it will be over."), 0).NotIfMark = TEXT("WarnTried");
+		Act(bApart ? TEXT("Tell them") : TEXT("Tell them it is coming"), TEXT("Warn"), S::Diplomacy, bApart || bCold ? 54.f : 0.f, D::Command, 1.f, bApart ? TEXT("In their own words, on every set they have, a voice says what is coming, and at what hour, and what to do. It is asked who it is. It says.") : TEXT("They have it. They ask how long, and then they stop talking and start work."),
+			bApart ? TEXT("A voice speaks to them out of the sky, and they do what most people would: they look for the wire. By the time they have done looking it will be over.") : TEXT("They hear the ship out, and ask what she wants for it. By the time they have done asking it will be over."), 0).NotIfMark = TEXT("WarnTried");
 		Act(TEXT("Stand in its way"), TEXT("Stand"), S::Command, 0.f, D::Command, 0.f, TEXT("She goes round to the side it is coming from, and spreads her shields as wide as they will go."), TEXT(""), 0);
 		Act(TEXT("Stand off, and let it come"), TEXT("Let"), S::Command, 0.f, D::Command, 0.f, TEXT("She stands off, with every sensor she has turned on it."), TEXT(""), 0);
 		if (Remembers(TEXT("Storm.Turned"))) { M.Marks.Add(TEXT("Practised")); }
@@ -2546,7 +2573,7 @@ bool UMissionSubsystem::FreeForStorm() const
 	for (const FMission& M : Missions)
 	{
 		if (M.IsOpen() && M.Source == EMissionSource::Event) { return false; }
-		if (M.Kind == EMissionKind::StarStorm && M.ClosedStardate > Stardate() - 10.0 && M.ClosedStardate < Stardate() + 0.1) { return false; }   // (one closed at a date still to come was closed by a calendar since begun again)
+		if (M.Kind == EMissionKind::StarStorm && M.ClosedStardate > Stardate() - 10.0 && M.ClosedStardate < Stardate() + 2.0) { return false; }   // (one closed at a date days off yet was closed by a calendar since begun again; within a day or two it is this one, put back a little, and the star's next storm would be the same)
 	}
 	return true;
 }

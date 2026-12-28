@@ -83,7 +83,9 @@ namespace SlonkStarStorm
 	SLONK_API const TCHAR* PartName(int32 Part);			// "front", "heart", "tail"
 	SLONK_API const TCHAR* WayName(EStormWay Way);			// "north", "south", "crosswise"
 	SLONK_API FString ReadText(const FStormCase& C);		// what a probe makes of it as it is
-	SLONK_API const TCHAR* StrengthName(float Strength);	// "a strong one", and up
+	/** "a strong one"; "a great one", from where to stand in its way is not enough for a colony; and "as great a one as there is any
+	 *  record of", from where to tell them is not enough for a grid. */
+	SLONK_API const TCHAR* StrengthName(float Strength);
 	SLONK_API const TCHAR* MapText(int32 Secret);			// what the map of the world's field shows
 	SLONK_API const TCHAR* LivesText(EStormFolk Folk);		// what is heard of how they live
 	/** How it went; bThere: with the ship at the world to see it. */
