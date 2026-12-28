@@ -265,7 +265,7 @@ void UShipSystemsComponent::TickMissions(float DeltaTime, const TArray<FString>&
 		S->SetAutopilot(0, 0.0, 0.f);
 		S->SetOrbitHold(false);   // (nor held on anything that is itself under way)
 		if (S->Movement) { S->Movement->SetThrottle(0.0); }
-		Report(EStation::Helm, TEXT("All stop, Captain: at any speed worth the name we should be past it before it was looked at."), FLinearColor(1.f, 0.85f, 0.5f));
+		Report(EStation::Helm, M->IsBeforeTheBench() ? TEXT("All stop, Captain, and I gave no such order. She answers to impulse. The warp drive does not answer at all.") : TEXT("All stop, Captain: at any speed worth the name we should be past it before it was looked at."), FLinearColor(1.f, 0.85f, 0.5f));
 	}
 	if (Stop == EHelmStop::Rote && (M->IsCompanyAlongside() || M->IsHourComing()) && S->AutopilotState != 0)   // (not for one already left astern)
 	{
@@ -275,7 +275,7 @@ void UShipSystemsComponent::TickMissions(float DeltaTime, const TArray<FString>&
 	}
 	// A ship held in a fold in time gets nowhere at warp: every heading bends back, and the drive is let go (the once:
 	// a drive already dropping is left to it). A cold core does not answer either, until it is lit again.
-	if (St.bAtWarp && S->WarpDrive->GetState() != EWarpState::Dropping && (M->IsHeldInTime() || M->IsDriveCold())) { S->SetAutopilot(0, 0.0, 0.f); S->WarpDrive->DisengageWarp(); }
+	if (St.bAtWarp && S->WarpDrive->GetState() != EWarpState::Dropping && (M->IsHeldInTime() || M->IsBeforeTheBench() || M->IsDriveCold())) { S->SetAutopilot(0, 0.0, 0.f); S->WarpDrive->DisengageWarp(); }
 	TArray<FCrewReport> Said;
 	M->DrainReports(Said);
 	// New space: the catalogue's stars revealed on the approach and charted on arrival; its events go through M.

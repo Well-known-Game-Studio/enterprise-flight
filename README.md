@@ -213,7 +213,7 @@ distress call, a derelict across the course, an Orion freighter with her transpo
 cannot place, now and then a ship of no known design, the ones with a hull spawning one off the bow; and, rarely, a
 puzzle that is spent in hours and has several ways out, each with its price: a day that comes round again, a leviathan
 that wants one thing of the ship, a world under glass where a century goes by to the ship's hour, one of her own
-boats back from an hour in which she was lost. Each mission
+boats back from an hour in which she was lost, a court that hears her on her own log. Each mission
 points at a real place in the galaxy and runs through one to three situations with two or three options; an option
 is a check on the crew (the captain's named party or the department's head, second and best hands), read through
 their skills, mood and biases toward the people concerned, and either way the crew live the outcome as their own

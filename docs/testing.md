@@ -243,6 +243,21 @@ say (`slonk.Boat.Hour` picks the hour and puts the ways through it in the log). 
 while she comes about, a game
 saved and loaded in the middle of it, the ship's clock put back, the officer transferred away, and a party named by hand.
 
+`Slonk.Missions.Assize*` cover the old road's court. `AssizeRules`: the sixty benches and what the court's own deed comes
+to on them; what a closed mission is by the five measures, done well, done badly, with people lost on the way, never
+tried and turned down, and by each way out of the four puzzles; that a world or a seam left astern is judged by what became
+of it, and not before; and over records good, middling and poor, that the deeds called are the record's own and that a
+captain who listens before resting the case comes away with more. `Assize`: no court without a record; the deeds and
+every price on the board; two deeds of one name told apart; no way out by abandoning, at warp, down in air or by waiting; a
+deed heard, lit and spent; the stone read, and by how many crews in sixty; the last sitting judged by whatever is put;
+nothing heard twice, at that court or the next. `AssizeTruth`: missions of the game's own making gone through act by act,
+carried and failed and let go, and what the court then says of them. `AssizeWays`: each way it rises with its regard, its
+cost (the hours of a cold core lived through, and the longer of two colds) and what is remembered. `AssizeRoll`: six hundred days
+lived three times, in open space, out of it, and after a court has closed itself. Not covered by a test, and seen in the game instead: the stones and their lamps,
+the all stop, the drive let go, the blow, and what the panel and the HUD say. Covered by neither: a game saved and loaded in
+the middle of one, the ship's clock put back, a judge hurt while waiting to go, and that none comes to a ship whose core is
+cold.
+
 Writing one: make an `FSystems` (a roster seed gives the same people every time), drive the subsystems through
 their public API, assert with `TestEqual`/`TestTrue`. For anything that depends on the world (targets picked from
 star systems, hulls spawned, the nearby list), feed the subsystem a hand-made `FMissionShipState` through
