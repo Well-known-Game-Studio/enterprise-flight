@@ -30,6 +30,7 @@
 #include "Engine/Texture2D.h"
 #include "RockMeshes.h"
 #include "TerrainScatter.h"
+#include "TownInstancesComponent.h"
 #include "Components/DynamicMeshComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -3684,6 +3685,9 @@ void APlanetBody::ApplyBuildingParams()
 	BuildingMID->SetScalarParameterValue(TEXT("WindowLit"), P.WindowLit);
 	BuildingMID->SetScalarParameterValue(TEXT("WindowGlow"), P.WindowGlow);
 	BuildingMID->SetScalarParameterValue(TEXT("Organic"), P.Organic);
+	BuildingMID->SetScalarParameterValue(TEXT("Age"), (float)(uint8)P.Age);
+	// Their trees, and the gardens on their roofs, are of the world's own green.
+	BuildingMID->SetVectorParameterValue(TEXT("LeafColor"), FMath::Lerp(Style.LandColor, Style.LandColor2, 0.08f));
 }
 
 bool APlanetBody::HasCities() const
@@ -3738,9 +3742,7 @@ void APlanetBody::UpdateNearCollision(const FVector& ViewLocal, bool bForce)
 void APlanetBody::PlaceAtCityOrigin(USceneComponent* C) const
 {
 	if (!C) { return; }
-	// The components keep absolute scale, but their relative location is scaled by the root's (the sphere's).
-	const FVector RootScale = Body ? Body->GetComponentScale() : FVector::OneVector;
-	C->SetRelativeLocation(CityOriginLocal / RootScale.ComponentMax(FVector(UE_SMALL_NUMBER)));
+	UTownInstancesComponent::PlaceAt(*C, CityOriginLocal, Body ? Body->GetComponentScale() : FVector::OneVector);
 }
 
 void APlanetBody::PrepareGroundCollisionAt(const FVector& WorldPos, float Seconds)
@@ -3758,11 +3760,33 @@ void APlanetBody::ClearCities()
 {
 	for (UHierarchicalInstancedStaticMeshComponent* H : BuildingSets) { if (H && H->GetInstanceCount() > 0) { H->ClearInstances(); } }
 	for (UHierarchicalInstancedStaticMeshComponent* H : BuildingsNear) { if (H && H->GetInstanceCount() > 0) { H->ClearInstances(); } }
-	for (TArray<FTransform>& K : CityInstances) { K.Reset(); }
+	for (TArray<FTownBuilding>& K : CityInstances) { K.Reset(); }
 	CityNearCentre = FVector(1.0e30, 0.0, 0.0);
 	CityActiveTowns.Reset();
+	TownsMap = nullptr;
+	if (Terrain) { Terrain->SetTowns(nullptr, 0.f); }
 	CityCentreLocal = FVector(1.0e30, 0.0, 0.0);
 	++CityGeneration;
+}
+
+void APlanetBody::ShowTowns(TConstArrayView<TPair<uint32, float>> Paved)
+{
+	// By the number's low half, or where that is taken one of the next three (a few hundred towns in 65536 places).
+	constexpr int32 Side = 256;
+	TArray<FColor> Px;
+	Px.Init(FColor(0, 0, 0, 0), Side * Side);
+	for (const TPair<uint32, float>& T : Paved)
+	{
+		for (uint32 k = 0; k < 4u; ++k)
+		{
+			FColor& At = Px[(T.Key + k) & 0xffffu];
+			if (At.A != 0) { continue; }
+			At = FColor((uint8)(T.Key >> 24), (uint8)(T.Key >> 16), (uint8)FMath::RoundToInt32(FMath::Clamp(T.Value, 0.f, 1.f) * 255.f), 255);
+			break;
+		}
+	}
+	TownsMap = SlonkWeather::MakeTexture(Px, Side, Side, TEXT("TownMap"));
+	if (Terrain) { Terrain->SetTowns(TownsMap, TownsNearCm()); }
 }
 
 void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
@@ -3782,7 +3806,7 @@ void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
 				}
 				for (int32 K = 0; K < (int32)EBuildingKind::Count; ++K)
 				{
-					UHierarchicalInstancedStaticMeshComponent* H = NewObject<UHierarchicalInstancedStaticMeshComponent>(this, *FString::Printf(TEXT("Buildings%d"), K));
+					UHierarchicalInstancedStaticMeshComponent* H = NewObject<UTownInstancesComponent>(this, *FString::Printf(TEXT("Buildings%d"), K));
 					H->SetupAttachment(GetRootComponent());
 					H->SetUsingAbsoluteScale(true);		// the root carries the sphere's scale; instances are planet-local cm
 					H->SetMobility(EComponentMobility::Movable);
@@ -3792,8 +3816,8 @@ void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
 					H->CastShadow = true;
 					H->bReceivesDecals = false;
 					H->bAffectDistanceFieldLighting = false;
-					H->SetCullDistances(0, (int32)(CityReachKm * 100000.f));
-					H->NumCustomDataFloats = 4;		// the building's size in metres, for the window grid, and its kind
+					H->SetCullDistances(0, (EBuildingKind)K == EBuildingKind::Tree ? 600000 : (int32)(CityReachKm * 100000.f));
+					H->NumCustomDataFloats = 6;		// as M_Building reads them (building_material.py)
 					if (BuildingMID) { H->SetMaterial(0, BuildingMID); }
 					H->RegisterComponent();
 					BuildingSets.Add(H);
@@ -3820,14 +3844,14 @@ void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
 			}
 			if (CityPending->Towns.Difference(CityActiveTowns).Num() > 0 || CityActiveTowns.Difference(CityPending->Towns).Num() > 0)
 			{
-				for (TArray<FTransform>& Ks : CityInstances) { Ks.Reset(); }
+				for (TArray<FTownBuilding>& Ks : CityInstances) { Ks.Reset(); }
 				// The components move to the ground the towns were built round; their instances go in relative to it.
 				CityOriginLocal = CityPending->Origin;
 				TArray<FTransform> Local;
 				for (int32 K = 0; K < BuildingSets.Num(); ++K)
 				{
 					UHierarchicalInstancedStaticMeshComponent* H = BuildingSets[K];
-					const TArray<FTransform>& Inst = CityPending->Instances[K];
+					const TArray<FTownBuilding>& Inst = CityPending->Instances[K];
 					H->ClearInstances();
 					PlaceAtCityOrigin(H);
 					if (Inst.Num() > 0)
@@ -3837,21 +3861,22 @@ void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
 						H->AddInstances(Local, false, false);
 						for (int32 i = 0; i < Inst.Num(); ++i)
 						{
+							// Its size in metres, its kind (a fire burns, a footing has no windows), how deep it stands, and its number.
 							const FVector Sc = Inst[i].GetScale3D();
-							H->SetCustomDataValue(i, 0, (float)Sc.X, false);
-							H->SetCustomDataValue(i, 1, (float)Sc.Y, false);
-							H->SetCustomDataValue(i, 2, (float)Sc.Z, false);
-							H->SetCustomDataValue(i, 3, (float)K, false);		// the kind: a fire burns, a footing has no windows
+							const float Data[6] = { (float)Sc.X, (float)Sc.Y, (float)Sc.Z, (float)K, Inst[i].SinkM, Inst[i].Seed };
+							H->SetCustomData(i, Data, false);
 						}
 						H->MarkRenderStateDirty();
 					}
 					CityInstances[K] = Inst;
 				}
 				CityActiveTowns = CityPending->Towns;
+				ShowTowns(CityPending->Paved);
 				UpdateNearCollision(Body ? Body->GetComponentTransform().InverseTransformPosition(ViewLoc) * Body->GetComponentScale() : ViewLoc - GetActorLocation(), true);
 				int32 Built = 0;
-				for (const TArray<FTransform>& Ks : CityInstances) { Built += Ks.Num(); }
-				UE_LOG(LogTemp, Log, TEXT("%s: %d towns, %d buildings within %.0f km"), *GetDisplayName(), CityPending->TownCount, Built, CityReachKm);
+				for (const TArray<FTownBuilding>& Ks : CityInstances) { Built += Ks.Num(); }
+				const int32 Trees = CityInstances[(int32)EBuildingKind::Tree].Num();
+				UE_LOG(LogTemp, Log, TEXT("%s: %d towns, %d buildings within %.0f km (and %d trees in their streets and gardens)"), *GetDisplayName(), CityPending->TownCount, Built - Trees, CityReachKm, Trees);
 			}
 		}
 		CityPending.Reset();
@@ -3881,11 +3906,14 @@ void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
 	const FPlanetTerrainParams P = TerrainParams;
 	const FCivilization Who = GetPeople();
 	const double Reach = CityReachKm * 100000.0;
+	// (Trees in the towns near enough to show them wherever the view goes before the next are laid out, and where anything grows.)
+	const int32 MostTrees = GroundLife() > 0.2f ? 12000 : 0;
+	const double TreesWithin = Reach / 6.0 + 600000.0;
 	CityPending = MakeShared<FCityBuild, ESPMode::ThreadSafe>();
 	CityPending->Generation = CityGeneration;
 	CityPending->Origin = Centre;
 	TSharedPtr<FCityBuild, ESPMode::ThreadSafe> Res = CityPending;
-	CityFuture = Async(EAsyncExecution::ThreadPool, [P, Who, Centre, Reach, Res]()
+	CityFuture = Async(EAsyncExecution::ThreadPool, [P, Who, Centre, Reach, Res, MostTrees, TreesWithin]()
 	{
 		TArray<FTownSite> Towns;
 		SlonkCities::EnumerateTowns(P, Who, Centre, Reach, Towns);
@@ -3901,18 +3929,20 @@ void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
 		for (int32 i0 = 0; i0 < Towns.Num() && Built <= 100000; i0 += AtOnce)
 		{
 			const int32 Num = FMath::Min(AtOnce, Towns.Num() - i0);
-			TArray<TArray<TArray<FTransform>>> Laid;
+			TArray<TArray<TArray<FTownBuilding>>> Laid;
 			Laid.SetNum(Num);
 			ParallelFor(TEXT("Towns"), Num, 1, [&](int32 i)
 			{
 				Laid[i].SetNum((int32)EBuildingKind::Count);
-				SlonkCities::BuildTown(P, Who, Towns[i0 + i], Laid[i].GetData(), 7000);
+				const double Off = FVector::Dist(Towns[i0 + i].LocalCm, Centre) - Towns[i0 + i].RadiusCm;
+				SlonkCities::BuildTown(P, Who, Towns[i0 + i], Laid[i].GetData(), 7000, Off < TreesWithin ? MostTrees : 0);
 			}, EParallelForFlags::BackgroundPriority | EParallelForFlags::Unbalanced);
 			for (int32 i = 0; i < Num; ++i)
 			{
 				if (Built > 100000) { break; }
 				Res->Towns.Add(Towns[i0 + i].Seed);
-				for (int32 K = 0; K < Laid[i].Num(); ++K) { Built += Laid[i][K].Num(); Res->Instances[K].Append(MoveTemp(Laid[i][K])); }
+				if (!Towns[i0 + i].bCliff) { Res->Paved.Add({ Towns[i0 + i].Seed, Towns[i0 + i].Strength }); }
+				for (int32 K = 0; K < Laid[i].Num(); ++K) { if ((EBuildingKind)K != EBuildingKind::Tree) { Built += Laid[i][K].Num(); } Res->Instances[K].Append(MoveTemp(Laid[i][K])); }
 			}
 		}
 	});
@@ -4652,6 +4682,8 @@ void APlanetBody::ApplyTerrainMaterialParams()
 	// The people's streets (a grid paved and lit, or none) and the driest ground they settle, as the town builder
 	// reads them.
 	Terrain->SetScalarParameter(TEXT("StreetGrid"), GetPeople().StreetGrid);
+	Terrain->SetScalarParameter(TEXT("StreetAge"), (float)(uint8)GetPeople().Age);
+	Terrain->SetTowns(TownsMap, TownsNearCm());
 	Terrain->SetScalarParameter(TEXT("SettleWet"), FMath::Max(GetPeople().WetMin, -1.f));
 	// And the share of the settlement points they live at, so the ground is paved and lit only under their towns.
 	Terrain->SetScalarParameter(TEXT("SettleDensity"), GetPeople().Density);

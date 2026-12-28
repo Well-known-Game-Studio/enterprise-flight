@@ -1,0 +1,621 @@
+// Slonk - the faces of the settlements' buildings (M_Building, tools/planet_materials/building_material.py; the shapes are
+// unreal/Source/Slonk/BuildingMeshes.h's, laid out by PlanetCities.h).
+//
+// A building is a unit mesh scaled to its lot, so everything here is worked out in the building's own metres: a storey is a
+// storey high whatever stands on it. Each corner of a mesh says what its surface is of (SLONK_BD_*) and where on its wall it
+// is: how far along from the wall's middle, half the wall's length, and the heights the wall runs between, as shares of the
+// building's own size. The wall is then cut into whole storeys and whole bays, and each bay's window is an opening with a
+// depth: the pane lies some centimetres in, the reveal shows from the side, and close to there is a room behind it.
+//
+// Lengths are in metres. x runs along the wall, y up within the storey, and Vt, Lt are the ways to the camera and to the sun
+// in the wall's own frame (along it, up, out of it).
+
+#pragma once
+
+#define SLONK_BD_WALL 0
+#define SLONK_BD_ROOF 1
+#define SLONK_BD_TILES 2
+#define SLONK_BD_BLANK 3
+#define SLONK_BD_GLASS 4
+#define SLONK_BD_THATCH 5
+#define SLONK_BD_LIGHT 6
+#define SLONK_BD_TRIM 7
+#define SLONK_BD_GABLE 8
+#define SLONK_BD_LEAF 9
+
+uint SlonkBdMix(uint A, uint B)
+{
+	uint H = A ^ (B + 0x9e3779b9u + (A << 6) + (A >> 2));
+	H = (H ^ (H >> 13)) * 0x5bd1e995u;
+	return H ^ (H >> 15);
+}
+float SlonkBdU(uint H) { return (float)(H & 0xffffu) / 65535.0; }
+
+// Value noise on a lattice of whole numbers, 0..1.
+float SlonkBdNoise(float3 P)
+{
+	const float3 F = floor(P); float3 U = P - F; U = U * U * (3.0 - 2.0 * U);
+	const int3 I = (int3)F;
+	float C[8];
+	for (int K = 0; K < 8; ++K)
+	{
+		const int3 J = I + int3(K & 1, (K >> 1) & 1, K >> 2);
+		C[K] = SlonkBdU(SlonkBdMix(SlonkBdMix((uint)J.x, (uint)J.y), (uint)J.z));
+	}
+	return lerp(lerp(lerp(C[0], C[1], U.x), lerp(C[2], C[3], U.x), U.y), lerp(lerp(C[4], C[5], U.x), lerp(C[6], C[7], U.x), U.y), U.z);
+}
+
+// How much of a pixel W wide at X lies between A and B.
+float SlonkBdSpan(float X, float A, float B, float W)
+{
+	W = max(W, 1.0e-3);
+	return saturate((min(X + 0.5 * W, B) - max(X - 0.5 * W, A)) / W);
+}
+// Lines Width wide at every Pitch, evened out to their mean as they go under a pixel.
+float SlonkBdLines(float X, float Pitch, float Width, float W)
+{
+	const float F = (frac(X / Pitch) - 0.5) * Pitch;
+	return lerp(SlonkBdSpan(F, -0.5 * Width, 0.5 * Width, W), Width / Pitch, saturate(W / Pitch * 2.0 - 0.6));
+}
+
+// How a wall is made, and how its bays and storeys are cut.
+struct FSlonkFacade
+{
+	float Bay, Storey, Ground;      // a bay's width, a storey's height, the ground floor's
+	float4 Win;                     // the opening in a bay: its sides and its foot and head, as shares of the bay and the storey
+	float Recess;                   // how deep the pane lies
+	float Frame;                    // the frame's width
+	float2 Panes;                   // how many lights the opening is divided in, across and up
+	float Cornice;                  // blank wall under the top
+	int Skin;                       // what the wall is of: 0 render, 1 brick, 2 panels, 3 stone, 4 boards, 5 timber frame, 6 earth, 7 smooth
+	bool bMirror;                   // the pane is coated, as an office tower's is
+	bool bShop;                     // the ground floor is shop windows
+	float Ledge;                    // a string course at each floor, its height
+	float Blank;                    // the share of its bays without a window
+};
+
+FSlonkFacade SlonkFacadeOf(float Age, float Kind, float Tall, uint H)
+{
+	FSlonkFacade F;
+	const float Pick = SlonkBdU(SlonkBdMix(H, 3u)), Q = SlonkBdU(SlonkBdMix(H, 4u));
+	F.Bay = 3.2 + 0.8 * Q; F.Storey = 3.3; F.Ground = 3.6; F.Win = float4(0.27, 0.73, 0.26, 0.78); F.Recess = 0.18; F.Frame = 0.06;
+	F.Panes = float2(2.0, 1.0); F.Cornice = 0.7; F.Skin = 0; F.bMirror = false; F.bShop = false; F.Ledge = 0.0; F.Blank = 0.0;
+	if (Age < 0.5)
+	{
+		// Daub and wattle: a doorway, a hole or two to see out by.
+		F.Bay = 2.6; F.Storey = 2.6; F.Ground = 2.4; F.Win = float4(0.38, 0.62, 0.45, 0.68); F.Recess = 0.2; F.Frame = 0.0; F.Panes = float2(1.0, 1.0);
+		F.Cornice = 0.2; F.Skin = 6; F.Blank = 0.7;
+	}
+	else if (Age < 1.5)
+	{
+		F.Bay = 2.4 + 0.5 * Q; F.Storey = 2.7; F.Ground = 2.8; F.Win = float4(0.3, 0.7, 0.36, 0.76); F.Recess = 0.2; F.Frame = 0.05; F.Panes = float2(2.0, 2.0);
+		F.Cornice = 0.25; F.Skin = Pick < 0.55 ? 5 : 3; F.Blank = 0.3;
+		if (abs(Kind - 4.0) < 0.5) { F.Skin = 6; F.Win = float4(0.36, 0.64, 0.4, 0.68); F.Blank = 0.45; F.Recess = 0.35; F.Panes = float2(1.0, 1.0); }           // adobe
+		if (abs(Kind - 5.0) < 0.5) { F.Skin = 3; F.Win = float4(0.45, 0.55, 0.25, 0.75); F.Blank = 0.5; F.Recess = 0.6; F.Storey = 4.0; F.Panes = float2(1.0, 1.0); } // a keep's slits
+	}
+	else if (Age < 2.5)
+	{
+		// Brick, a stone sill and lintel to each window and a course of stone at the floors; a works' windows are great ones of
+		// small panes.
+		F.Bay = 2.8 + 0.6 * Q; F.Storey = 3.5; F.Ground = 3.9; F.Win = float4(0.3, 0.7, 0.24, 0.8); F.Panes = float2(2.0, 2.0); F.Skin = 1; F.Cornice = 0.9; F.Ledge = 0.22;
+		F.bShop = Pick < 0.3 && Tall > 8.0;
+		if (abs(Kind - 6.0) < 0.5) { F.Bay = 5.0; F.Storey = 6.5; F.Ground = 6.5; F.Win = float4(0.14, 0.86, 0.18, 0.86); F.Panes = float2(6.0, 6.0); F.bShop = false; }
+	}
+	else if (Age < 3.5)
+	{
+		F.bShop = Tall > 12.0 && Pick > 0.15;
+		F.Ground = F.bShop ? 4.6 : 3.4;
+		const float M = Q + (Tall > 45.0 ? 0.28 : 0.0);
+		if (Tall < 11.0) { F.Skin = Pick < 0.4 ? 4 : (Pick < 0.7 ? 1 : 0); F.Storey = 2.9; F.Ground = 2.9; F.Cornice = 0.2; F.Blank = 0.2; F.Win = float4(0.25, 0.75, 0.3, 0.8); F.bShop = false; }
+		else if (M < 0.3) { F.Skin = 1; F.Ledge = 0.15; F.Bay = 2.9; }
+		else if (M < 0.58) { F.Skin = 2; F.Bay = 6.0; F.Win = float4(0.0, 1.0, 0.3, 0.8); F.Panes = float2(4.0, 1.0); F.Recess = 0.25; }                       // ribbons
+		else if (M < 0.85) { F.Skin = 7; F.Bay = 1.6; F.Storey = 3.9; F.Win = float4(0.03, 0.97, 0.17, 0.99); F.Panes = float2(1.0, 1.0); F.Recess = 0.06; F.Frame = 0.05; F.bMirror = true; }  // a curtain wall
+		else { F.Skin = 2; F.Bay = 2.2; F.Storey = 3.8; F.Win = float4(0.26, 0.74, 0.08, 0.96); F.Panes = float2(1.0, 1.0); F.Recess = 0.45; F.bMirror = true; }  // piers
+	}
+	else
+	{
+		// White and glass, no brick anywhere.
+		F.bShop = Tall > 9.0; F.Ground = F.bShop ? 5.0 : 3.6; F.Storey = 3.8; F.Skin = 7; F.Cornice = 0.8;
+		if (Q < 0.4) { F.Bay = 7.0; F.Win = float4(0.0, 1.0, 0.36, 0.86); F.Panes = float2(3.0, 1.0); F.Recess = 0.35; F.bMirror = true; }
+		else if (Q < 0.8) { F.Bay = 2.4; F.Win = float4(0.04, 0.96, 0.12, 0.98); F.Panes = float2(1.0, 1.0); F.Recess = 0.08; F.bMirror = true; }
+		else { F.Bay = 3.4; F.Win = float4(0.2, 0.8, 0.16, 0.9); F.Panes = float2(1.0, 1.0); F.Recess = 0.4; F.bMirror = true; }
+	}
+	return F;
+}
+
+// What a wall's own skin looks like between its windows: X along it and Z up, W the pixel's width; Nt is turned by its joints.
+float3 SlonkBdSkin(int Skin, float3 Tone, float X, float Z, float2 W, float3 M, uint H, inout float Rough, inout float3 Nt)
+{
+	const float Near = max(W.x, W.y);
+	float3 C = Tone;
+	const float Broad = SlonkBdNoise(M * 0.23 + SlonkBdU(H) * 50.0);
+	Rough = 0.85;
+	if (Skin == 1)
+	{
+		// Brick, in courses of 7.5 cm; each its own shade.
+		const float Seen = 1.0 - smoothstep(0.015, 0.05, Near);
+		const float Row = floor(Z / 0.075);
+		const float Xb = X / 0.225 + 0.5 * frac(Row * 0.5) * 2.0;
+		const float Shade = SlonkBdU(SlonkBdMix(SlonkBdMix(H, (uint)(int)floor(Xb)), (uint)(int)Row));
+		const float Joint = max(SlonkBdLines(Z, 0.075, 0.012, W.y), SlonkBdLines((Xb + 0.5) * 0.225, 0.225, 0.012, W.x));
+		C *= lerp(1.0, 0.78 + 0.44 * Shade, Seen);
+		C = lerp(C, float3(0.42, 0.4, 0.37), Joint * (0.25 + 0.4 * Seen));
+	}
+	else if (Skin == 2)
+	{
+		// Cast panels, their joints dark, each a little off the next.
+		const float Pw = 3.0, Ph = 1.65;
+		const uint Pn = SlonkBdMix(SlonkBdMix(H, (uint)(int)floor(X / Pw)), (uint)(int)floor(Z / Ph));
+		C *= 0.94 + 0.12 * SlonkBdU(Pn) * (1.0 - smoothstep(0.5, 2.0, Near));
+		C *= 1.0 - 0.45 * max(SlonkBdLines(X, Pw, 0.025, W.x), SlonkBdLines(Z, Ph, 0.025, W.y));
+		Rough = 0.75;
+	}
+	else if (Skin == 3)
+	{
+		// Rough stone in courses a hand and more high, no two alike.
+		const float Row = floor(Z / 0.32);
+		const float Lw = 0.42 + 0.3 * SlonkBdU(SlonkBdMix(H, (uint)(int)Row + 77u));
+		const float Xb = X / Lw + SlonkBdU(SlonkBdMix(H, (uint)(int)Row));
+		const float Seen = 1.0 - smoothstep(0.08, 0.3, Near);
+		const float Shade = SlonkBdU(SlonkBdMix(SlonkBdMix(H, (uint)(int)floor(Xb)), (uint)(int)Row));
+		C *= lerp(1.0, 0.7 + 0.6 * Shade, Seen);
+		C *= 1.0 - 0.55 * max(SlonkBdLines(Z, 0.32, 0.035, W.y), SlonkBdLines((Xb + 0.5) * Lw, Lw, 0.035, W.x));
+		Nt.xy += Seen * 0.18 * float2(SlonkBdNoise(float3(X, Z, 1.0) * 9.0) - 0.5, SlonkBdNoise(float3(X, Z, 7.0) * 9.0) - 0.5);
+	}
+	else if (Skin == 4)
+	{
+		// Boards laid level, each lapping the next.
+		const float F = frac(Z / 0.19);
+		const float Seen = 1.0 - smoothstep(0.05, 0.16, W.y);
+		C *= lerp(1.0, 0.72 + 0.3 * smoothstep(0.0, 0.18, F), Seen);
+		Nt.y -= 0.12 * Seen;
+		Rough = 0.7;
+	}
+	else if (Skin == 6)
+	{
+		// Earth, put on by hand.
+		C *= 0.86 + 0.28 * SlonkBdNoise(M * 1.7);
+		const float Seen = 1.0 - smoothstep(0.1, 0.5, Near);
+		Nt.xy += Seen * 0.22 * float2(SlonkBdNoise(M * 2.6) - 0.5, SlonkBdNoise(M * 2.6 + 31.0) - 0.5);
+		Rough = 0.95;
+	}
+	else if (Skin == 7)
+	{
+		C *= 1.0 - 0.2 * max(SlonkBdLines(X, 2.4, 0.02, W.x), SlonkBdLines(Z, 3.8, 0.02, W.y));
+		Rough = 0.42;
+	}
+	else
+	{
+		C *= 0.93 + 0.14 * SlonkBdNoise(M * 0.9);
+	}
+	return C * (0.86 + 0.28 * Broad);
+}
+
+// The room behind a pane, as it is seen through it: from Q on the pane along Dt (inward), a box a bay wide, a storey high and
+// Deep deep. Its walls, floor and ceiling in its own colours, brighter toward the lamp in the ceiling.
+float3 SlonkBdRoom(float2 Q, float3 Dt, float Wide, float High, float Deep, uint H, out float Bright)
+{
+	const float3 Hue = 0.55 + 0.45 * float3(SlonkBdU(SlonkBdMix(H, 21u)), SlonkBdU(SlonkBdMix(H, 22u)), SlonkBdU(SlonkBdMix(H, 23u)));
+	const float Tx = ((Dt.x > 0.0 ? Wide : 0.0) - Q.x) / (abs(Dt.x) < 1.0e-4 ? 1.0e-4 : Dt.x);
+	const float Ty = ((Dt.y > 0.0 ? High : 0.0) - Q.y) / (abs(Dt.y) < 1.0e-4 ? 1.0e-4 : Dt.y);
+	const float Tz = Deep / max(Dt.z, 1.0e-3);
+	const float T = min(Tz, min(Tx, Ty));
+	const float3 P = float3(Q + Dt.xy * T, Dt.z * T);
+	float3 C = lerp(0.62, Hue, 0.35);
+	if (T == Ty) { C = Dt.y > 0.0 ? float3(0.85, 0.85, 0.82) : float3(0.3, 0.25, 0.2); }
+	else if (T == Tz)
+	{
+		// Something against the far wall: a shelf, a door, a picture.
+		const float U = P.x / Wide, V = P.y / High;
+		const float A = SlonkBdU(SlonkBdMix(H, 25u));
+		if (U > 0.15 + 0.4 * A && U < 0.4 + 0.4 * A && V < 0.72) { C *= 0.42; }
+	}
+	const float3 Lamp = float3(0.5 * Wide, High - 0.3, 0.45 * Deep);
+	Bright = 1.0 / (1.0 + 0.16 * dot(P - Lamp, P - Lamp));
+	return C;
+}
+
+struct FSlonkBdOut { float3 Base, Emis, N; float Rough, Spec, Metal; };
+
+// The light in a window by its number, among the people's own (Light): lamps of every warmth, a tube, a screen. An early
+// people have their one flame.
+float3 SlonkBdLamp(uint H, float3 Light, float Age)
+{
+	const float U = SlonkBdU(SlonkBdMix(H, 61u)), G = 0.55 + 0.9 * SlonkBdU(SlonkBdMix(H, 62u));
+	if (Age < 2.5) { return Light * G; }
+	return G * (U < 0.3 ? float3(1.0, 0.7, 0.4) : (U < 0.62 ? Light : (U < 0.86 ? float3(0.88, 0.97, 1.1) : float3(1.0, 0.88, 0.68))));
+}
+
+// The windows of a wall too far off to tell apart: lit in patches a couple of pixels wide, some bright and many dark, which
+// come to the same share. Evened out to their mean a tower by night was a flat brown board.
+float3 SlonkBdFarLit(uint H, float2 I, float2 Per, float Share, float3 Light, float Age)
+{
+	const float2 Step = exp2(ceil(log2(max(Per * 1.3, 1.0))));
+	const float2 J = floor(I / Step);
+	const uint Hj = SlonkBdMix(SlonkBdMix(SlonkBdMix(H, (uint)(int)J.x + 211u), (uint)(int)J.y + 57u), (uint)(int)(Step.x + 64.0 * Step.y));
+	const float U = SlonkBdU(SlonkBdMix(Hj, 3u)), F = SlonkBdU(SlonkBdMix(SlonkBdMix(H, (uint)(int)J.y + 77u), (uint)(int)Step.y));
+	return SlonkBdLamp(Hj, Light, Age) * (Share * (0.1 + 3.6 * U * U * U) * (0.35 + 1.3 * F));
+}
+
+// A wall and its windows. X along the wall from its middle, Half half its length; Z over the ground; Z0 and Z1 the heights
+// the wall runs between; Nt the wall's normal in its own frame (0, 0, 1 but on a round).
+void SlonkBdWall(FSlonkFacade F, float X, float Half, float Z, float Z0, float Z1, float3 M, float3 Vt, float3 Lt, bool bFront, float Kind, float Age, float Body, uint H, float Night, float3 Tone, float3 Trim, float3 LightColor,
+	float WindowLit, float WindowGlow, inout FSlonkBdOut O, inout float3 Nt)
+{
+	const float2 W = float2(max(fwidth(X), 1.0e-3), max(fwidth(Z), 1.0e-3));
+	F.Bay *= Body; F.Storey *= Body; F.Ground *= Body;
+	// Whole bays, and whole storeys between the ground floor and the blank wall under the top.
+	const float Bays = max(1.0, round(2.0 * Half / F.Bay));
+	const float Bay = 2.0 * Half / Bays;
+	const float At = clamp((X + Half) / Bay, 0.0, Bays - 1.0e-3);
+	const float Ib = floor(At);
+	const float Top = Z1 - min(F.Cornice, 0.2 * (Z1 - Z0));
+	const bool bFoot = Z0 < 1.0;
+	float Base0 = bFoot ? 0.0 : Z0;
+	float Ground = bFoot ? F.Ground : 0.0;
+	if (bFoot && Top - Ground < 0.7 * F.Storey) { Ground = Top; }
+	const float Rise = Top - Base0 - Ground;
+	const float Floors = max(0.0, round(Rise / F.Storey));
+	const float Storey = Floors > 0.0 ? Rise / Floors : 1.0;
+	float K, Y, High;
+	const float Zr = Z - Base0;
+	if (Zr < Ground) { K = 0.0; Y = Zr; High = Ground; }
+	else { K = 1.0 + floor((Zr - Ground) / Storey); Y = Zr - Ground - (K - 1.0) * Storey; High = Storey; }
+	const bool bBlankRow = Z > Top || Z < Z0 || (Zr >= Ground && Floors < 1.0) || (bFoot && Z < 0.0);
+	const float Xc = (At - Ib) * Bay;
+	const uint Hc = SlonkBdMix(SlonkBdMix(H, (uint)(int)Ib + 101u), (uint)(int)K + 7u);
+	const uint Hf = SlonkBdMix(H, (uint)(int)K + 991u);
+
+	// The opening: the bay's window, a shop's, or a door.
+	float4 Op = float4(F.Win.x * Bay, F.Win.y * Bay, F.Win.z * High, F.Win.w * High);
+	float2 Panes = F.Panes;
+	float Has = SlonkBdU(SlonkBdMix(Hc, 5u)) < F.Blank ? 0.0 : 1.0;
+	bool bDoor = false, bShop = false;
+	if (K == 0.0 && bFoot)
+	{
+		if (F.bShop)
+		{
+			bShop = true;
+			Op = float4(0.06 * Bay, 0.94 * Bay, 0.35, High - 1.1); Panes = float2(max(1.0, round(Bay / 1.6)), 1.0); Has = 1.0;
+		}
+		// One door to a front, in its middle bay; and one to each side of a big one.
+		const float Mid = floor(0.5 * Bays);
+		bDoor = (bFront || Bays > 5.0) && Ib == Mid;
+		if (bDoor)
+		{
+			const float Dw = min((F.bShop ? 1.9 : 1.05) * Body, 0.8 * Bay), Dh = min((F.bShop ? 2.7 : 2.1) * Body, 0.9 * High);
+			Op = float4(0.5 * (Bay - Dw), 0.5 * (Bay + Dw), 0.0, Dh); Panes = float2(1.0, 1.0); Has = 1.0;
+		}
+	}
+	if (bBlankRow) { Has = 0.0; }
+
+	// The wall itself.
+	float Rough = 0.85;
+	float3 C = SlonkBdSkin(F.Skin, Tone, X, Z, W, M, H, Rough, Nt);
+	if (F.Skin == 5)
+	{
+		// A timber frame, dark, filled with pale render; a brace across one bay in three.
+		C = lerp(C, float3(0.62, 0.57, 0.47), 0.6) * (0.85 + 0.3 * SlonkBdNoise(M * 1.1));
+		float Beam = max(SlonkBdLines(X + Half + 0.5 * Bay, Bay, 0.2, W.x), max(SlonkBdSpan(Y, 0.0, 0.2, W.y), SlonkBdSpan(High - Y, 0.0, 0.12, W.y)));
+		if (Has < 0.5 && SlonkBdU(SlonkBdMix(Hc, 9u)) < 0.6 && !bBlankRow)
+		{
+			const float Side = SlonkBdU(SlonkBdMix(Hc, 10u)) < 0.5 ? Xc / Bay : 1.0 - Xc / Bay;
+			Beam = max(Beam, SlonkBdSpan((Side - Y / High) * Bay, -0.12, 0.12, W.x + W.y));
+		}
+		C = lerp(C, float3(0.09, 0.06, 0.04) * (0.8 + 0.4 * SlonkBdNoise(M * 5.0)), saturate(Beam));
+	}
+	if (F.Ledge > 0.0 && !bBlankRow)
+	{
+		// A course of stone at each floor, throwing a line of shade under it.
+		C = lerp(C, Trim, SlonkBdSpan(Y, 0.0, F.Ledge, W.y));
+		C *= 1.0 - 0.35 * SlonkBdSpan(High - Y, 0.0, 0.14, W.y);
+	}
+	// The top: a coping, and the shade under it.
+	const float Under = Z1 - Z;
+	if (Age > 1.5) { C = lerp(C, Trim, SlonkBdSpan(Under, 0.0, 0.32, W.y)); C *= 1.0 - 0.4 * SlonkBdSpan(Under, 0.32, 0.55, W.y); }
+	// Damp and dust at the foot, and what the rain has washed down from the sills.
+	if (bFoot) { C *= lerp(0.62, 1.0, smoothstep(-0.2, 0.9 + 0.7 * SlonkBdNoise(float3(X * 0.8, 3.0, 0.0)), Z)); }
+	if (F.Skin != 7) { C *= 1.0 - 0.16 * smoothstep(0.5, 0.95, SlonkBdNoise(float3(X * 2.3, Z * 0.13, SlonkBdU(H) * 40.0))); }
+	O.Base = C; O.Rough = Rough; O.Spec = 0.35; O.Metal = 0.0;
+
+	// Seen from too far to tell one bay from the next, a wall is what its windows and its stone come to together.
+	const float2 Cell = float2(Bay, High);
+	const float Blur = max(saturate(W.x / Cell.x * 2.0 - 0.5), saturate(W.y / Cell.y * 2.0 - 0.5));
+	const float Mean = bBlankRow ? 0.0 : (Op.y - Op.x) * (Op.w - Op.z) / (Bay * High) * (1.0 - saturate(F.Blank));
+	float Cov = Has * SlonkBdSpan(Xc, Op.x, Op.y, W.x) * SlonkBdSpan(Y, Op.z, Op.w, W.y);
+	Cov = lerp(Cov, Mean, Blur);
+
+	// Sill and lintel.
+	if (Has > 0.5 && !bDoor && !bShop && (F.Skin == 1 || F.Skin == 3 || F.Skin == 0) && Age > 0.5)
+	{
+		const float Sill = SlonkBdSpan(Y, Op.z - 0.14, Op.z, W.y) * SlonkBdSpan(Xc, Op.x - 0.08, Op.y + 0.08, W.x);
+		const float Lintel = SlonkBdSpan(Y, Op.w, Op.w + 0.2, W.y) * SlonkBdSpan(Xc, Op.x - 0.1, Op.y + 0.1, W.x);
+		O.Base = lerp(O.Base, Trim, max(Sill, Lintel) * 0.85 * (1.0 - Blur));
+	}
+	// A shop's name over its window: a band of its own colour, lit at night.
+	const float3 Hue = saturate(abs(frac(SlonkBdU(SlonkBdMix(H, 41u)) + float3(0.0, 0.667, 0.333)) * 6.0 - 3.0) - 1.0);
+	if (bShop && !bBlankRow)
+	{
+		const float Band = SlonkBdSpan(Y, High - 0.95, High - 0.25, W.y);
+		O.Base = lerp(O.Base, 0.06 + 0.3 * Hue, Band * 0.85);
+		const float Letters = step(0.35, SlonkBdNoise(float3(X * 2.6, 0.0, SlonkBdU(H) * 90.0))) * SlonkBdSpan(Y, High - 0.8, High - 0.42, W.y);
+		O.Emis += (0.35 + 0.65 * Hue) * (Letters * Night * WindowGlow * 1.1 * (1.0 - 0.6 * Blur));
+	}
+	if (Cov <= 0.001) { return; }
+
+	// Through the opening to the pane: what is seen of the reveal where the eye looks past the pane's edge.
+	const float Vn = max(Vt.z, 0.06);
+	const float Close = 1.0 - smoothstep(0.25 * max(F.Recess, 0.05), max(F.Recess, 0.05), max(W.x, W.y));
+	const float2 Q = float2(Xc, Y) - Vt.xy / Vn * F.Recess * Close;
+	const bool bPane = Q.x > Op.x && Q.x < Op.y && Q.y > Op.z && Q.y < Op.w;
+	float3 GBase, GEmis = 0.0, GNt = float3(0.0, 0.0, 1.0);
+	float GRough, GSpec = 0.5, GMetal = 0.0;
+	// Whether anyone is in. In a tall building a floor is lit or dark together, as an office's is.
+	const float Office = saturate((Z1 - 25.0) / 40.0);
+	const float LitP = bShop ? 0.85 : WindowLit;
+	const float Lit = lerp(SlonkBdU(SlonkBdMix(Hc, 13u)) < LitP * lerp(1.0, SlonkBdU(Hf) < WindowLit ? 1.5 : 0.25, Office) ? 1.0 : 0.0, LitP, Blur);
+	// (In a tall one a floor's lamps are of a kind, too.)
+	const float3 Glow = SlonkBdLamp(SlonkBdU(SlonkBdMix(Hf, 63u)) < Office ? Hf : Hc, LightColor, Age);
+	const float3 LitGlow = lerp(Glow * Lit, Blur > 0.0 && Night > 0.0 ? SlonkBdFarLit(H, float2(Ib, K), W / Cell, LitP, LightColor, Age) : 0.0, Blur);
+	if (!bPane && Close > 0.0)
+	{
+		GBase = C * 0.8; GRough = 0.85; GSpec = 0.3;
+		GNt = Q.x <= Op.x ? float3(1.0, 0.0, 0.15) : (Q.x >= Op.y ? float3(-1.0, 0.0, 0.15) : (Q.y <= Op.z ? float3(0.0, 1.0, 0.15) : float3(0.0, -1.0, 0.15)));
+		GEmis = Glow * (Lit * Night * WindowGlow * 0.25);
+	}
+	else if (bDoor && !F.bShop)
+	{
+		// A door of boards, in a colour of the house's own.
+		GBase = Age < 1.5 ? float3(0.12, 0.08, 0.05) : 0.05 + 0.25 * Hue;
+		GBase *= 0.75 + 0.25 * step(0.08, abs(frac((Q.x - Op.x) / 0.26) - 0.5));
+		GRough = 0.6;
+		if (Age < 0.5) { GBase = float3(0.03, 0.02, 0.015); GEmis = Glow * (Night * WindowGlow * 0.35 * saturate(1.0 - Y / 2.2)); }     // no door: the fire within
+	}
+	else
+	{
+		// The pane, its frame, and the room behind it.
+		const float2 Pw = float2(Op.y - Op.x, Op.w - Op.z);
+		const float2 Pc = (Q - Op.xz) / Pw * Panes;
+		const float2 Pd = (0.5 - abs(frac(Pc) - 0.5)) * Pw / Panes;
+		const float Bars = F.Frame <= 0.0 ? 0.0 : max(saturate((0.5 * F.Frame - Pd.x) / W.x + 0.5), saturate((0.5 * F.Frame - Pd.y) / W.y + 0.5));
+		const float BarsMean = F.Frame <= 0.0 ? 0.0 : saturate(F.Frame * (Panes.x / Pw.x + Panes.y / Pw.y));
+		const float Bar = lerp(Bars, BarsMean, saturate(max(W.x, W.y) / (0.35 * min(Pw.x / Panes.x, Pw.y / Panes.y))));
+		const float Seen = 1.0 - smoothstep(0.1, 0.35, max(W.x, W.y));
+		// (Early panes are none at all, or small and dull: a shutter's dark.)
+		float Bright = 0.42;
+		float3 Room = float3(0.5, 0.48, 0.45);
+		if (Seen > 0.0)
+		{
+			float B2;
+			const float3 R2 = SlonkBdRoom(Q, float3(-Vt.xy, Vn), Bay, High, (bShop ? 7.0 : 4.0) * Body, Hc, B2);
+			Room = lerp(Room, R2, Seen); Bright = lerp(Bright, B2, Seen);
+		}
+		// Blinds, drawn down some of the way in one window of two.
+		const float Drawn = bShop || Age < 1.5 || SlonkBdU(SlonkBdMix(Hc, 17u)) < 0.5 ? 0.0 : 0.85 * SlonkBdU(SlonkBdMix(Hc, 18u));
+		const float Blind = lerp(Q.y > Op.w - Drawn * Pw.y ? 1.0 : 0.0, 0.5 * Drawn, Blur);
+		const float3 Slats = float3(0.62, 0.6, 0.55) * (0.85 + 0.15 * step(0.3, frac(Q.y / 0.06)));
+		GBase = lerp(Room * 0.09, Slats * 0.4, Blind);
+		GRough = Age < 1.5 ? 0.45 : 0.07; GSpec = Age < 1.5 ? 0.3 : 0.75;
+		if (F.bMirror)
+		{
+			// A coated pane: a mirror by day of its building's own tint, each hung a hair off true.
+			const float3 Tint = lerp(float3(0.2, 0.27, 0.31), float3(0.32, 0.3, 0.26), SlonkBdU(SlonkBdMix(H, 31u)));
+			GMetal = 0.7 * (1.0 - 0.8 * Night * Lit); GBase = lerp(GBase, Tint, 0.75); GRough = 0.06;
+			const float2 Off = float2(SlonkBdU(SlonkBdMix(Hc, 33u)), SlonkBdU(SlonkBdMix(Hc, 34u))) - 0.5;
+			GNt = normalize(float3(Off * 0.02 * (1.0 - Blur), 1.0));
+		}
+		GEmis = LitGlow * (Night * WindowGlow) * lerp(Room * Bright * 7.0, Slats * 0.9, Blind);
+		const float3 FrameC = Age < 1.5 ? float3(0.12, 0.08, 0.05) : (F.bMirror ? float3(0.3, 0.31, 0.32) : lerp(float3(0.75, 0.74, 0.7), float3(0.08, 0.08, 0.09), step(0.6, SlonkBdU(SlonkBdMix(H, 35u)))));
+		GBase = lerp(GBase, FrameC, Bar); GEmis *= 1.0 - Bar; GRough = lerp(GRough, 0.5, Bar); GMetal *= 1.0 - Bar; GSpec = lerp(GSpec, 0.4, Bar);
+		// The reveal's own shadow on the frame, where the sun comes in from the side.
+		if (Lt.z > 0.02 && Close > 0.0)
+		{
+			const float2 S = Q + Lt.xy / Lt.z * F.Recess;
+			if (S.x < Op.x || S.x > Op.y || S.y > Op.w) { GBase *= lerp(1.0, 0.45, Close * (1.0 - GMetal)); }
+		}
+	}
+	O.Base = lerp(O.Base, GBase, Cov); O.Rough = lerp(O.Rough, GRough, Cov); O.Spec = lerp(O.Spec, GSpec, Cov); O.Metal = lerp(O.Metal, GMetal, Cov);
+	O.Emis += GEmis * Cov;
+	Nt = lerp(Nt, GNt, Cov);
+}
+
+// A building. Lp the point of the unit mesh, -0.5 to 0.5; Size its size and Sink how much of its foot is under the ground, m;
+// UvA, UvB as the mesh gives them (along the wall and half its length; the heights it runs between, and its surface); Nb, Vb,
+// Lb the normal and the ways to the camera and the sun in its own axes.
+FSlonkBdOut SlonkBuildingOf(float3 Lp, float3 Size, float Sink, float Seed, float Kind, float4 UvA, float4 UvB, float3 Nb, float3 Vb, float3 Lb, float Night, float Time, float3 ToneA, float3 ToneB, float3 LightColor,
+	float WindowLit, float WindowGlow, float Organic, float Age, float Body, float3 Leaf)
+{
+	FSlonkBdOut O;
+	O.Base = 0.3; O.Emis = 0.0; O.N = Nb; O.Rough = 0.8; O.Spec = 0.35; O.Metal = 0.0;
+	const uint H = SlonkBdMix((uint)(Seed * 16777215.0), 17u);
+	const float R = SlonkBdU(SlonkBdMix(H, 1u));
+	const float3 M = Lp * Size;
+	const float Z = (Lp.z + 0.5) * Size.z - Sink;
+	const int Surface = (int)round(UvB.z);
+	float3 Tone = lerp(ToneA, ToneB, R) * (0.82 + 0.36 * SlonkBdU(SlonkBdMix(H, 2u)));
+	if (abs(Age - 3.0) < 0.5 && Organic < 0.5)
+	{
+		// A modern street is of many stones: brick, sandstone, dark cladding among the concrete.
+		const float P = SlonkBdU(SlonkBdMix(H, 6u));
+		if (P < 0.22) { Tone = float3(0.36, 0.17, 0.12) * (0.8 + 0.6 * R); }
+		else if (P < 0.4) { Tone = float3(0.55, 0.46, 0.33) * (0.8 + 0.4 * R); }
+		else if (P < 0.52) { Tone = float3(0.16, 0.17, 0.19) * (0.8 + 0.6 * R); }
+	}
+	const float3 Trim = lerp(float3(0.62, 0.59, 0.53), Tone, 0.25);
+
+	// A hearth: a ring of stones with embers among them and a cone of flame that flickers, yellow at the foot to red at the tip.
+	if (abs(Kind - 11.0) < 0.5)
+	{
+		const float U = Lp.z + 0.5;
+		if (U < 0.125) { O.Base = float3(0.24, 0.22, 0.2); O.Rough = 0.95; O.Emis = float3(1.0, 0.3, 0.05) * 0.3 * (0.4 + 2.0 * Night); return O; }
+		const float Fl = 0.75 + 0.15 * sin(Time * 11.0 + R * 40.0) + 0.1 * sin(Time * 23.0 + R * 13.0 + U * 6.0);
+		O.Base = float3(0.05, 0.03, 0.02);
+		O.Emis = lerp(float3(1.0, 0.72, 0.25), float3(1.0, 0.25, 0.04), saturate(U * 1.2)) * Fl * (4.0 + 30.0 * Night) * (1.0 - 0.5 * U);
+		return O;
+	}
+	const float2 Wp = float2(max(fwidth(M.x) + fwidth(M.y), 1.0e-3), max(fwidth(M.z), 1.0e-3));
+	if (abs(Kind - 26.0) < 0.5)
+	{
+		// A tree of the avenues: bark, and a crown in clumps, dark between them and toward its foot.
+		if (Surface != SLONK_BD_LEAF) { O.Base = float3(0.16, 0.12, 0.09) * (0.7 + 0.6 * SlonkBdNoise(float3(M.xy * 9.0, M.z * 1.5))); O.Rough = 0.95; O.Spec = 0.2; return O; }
+		const float3 Q = M + R * 57.0;
+		const float Close = 1.0 - smoothstep(0.15, 0.6, max(Wp.x, Wp.y));
+		const float A = SlonkBdNoise(Q * 1.7), B = SlonkBdNoise(Q * 6.3);
+		O.Base = Leaf * (0.22 + 0.16 * R) * lerp(1.0, 0.45 + 0.75 * A + 0.35 * B * Close, 0.85) * lerp(0.55, 1.1, smoothstep(-0.25, 0.4, Lp.z));
+		const float3 D = float3(SlonkBdNoise(Q * 1.7 + 11.0), SlonkBdNoise(Q * 1.7 + 23.0), SlonkBdNoise(Q * 1.7 + 37.0)) - 0.5, D2 = float3(SlonkBdNoise(Q * 6.3 + 11.0), SlonkBdNoise(Q * 6.3 + 23.0), SlonkBdNoise(Q * 6.3 + 37.0)) - 0.5;
+		O.N = normalize(Nb + 1.1 * D + 0.9 * Close * D2);
+		O.Rough = 0.85; O.Spec = 0.25;
+		return O;
+	}
+	// The wall's own frame: along it, up, and out of it.
+	const float3 Up = float3(0.0, 0.0, 1.0);
+	const float3 Fl0 = normalize(float3(Nb.xy, 0.0) + float3(1.0e-6, 0.0, 0.0));
+	const float3 Ta = float3(-Fl0.y, Fl0.x, 0.0);
+	float3 Nt = float3(0.0, 0.0, 1.0);
+
+	// A footing: the walls' own stone a shade darker, in courses, no windows.
+	if (abs(Kind - 12.0) < 0.5)
+	{
+		O.Base = Tone * 0.72 * (0.86 + 0.28 * SlonkBdNoise(M * 0.7)) * (1.0 - 0.4 * SlonkBdLines(M.z, 0.6, 0.05, Wp.y));
+		O.Rough = 0.9;
+		return O;
+	}
+	// A landing pad (a slab under a metre tall): grey, a lit ring and a cross on top.
+	if (Size.z < 3.0)
+	{
+		O.Base = float3(0.2, 0.2, 0.2) * (0.85 + 0.3 * SlonkBdNoise(M * 0.4)) * (1.0 - 0.25 * max(SlonkBdLines(M.x, 6.0, 0.06, Wp.x), SlonkBdLines(M.y, 6.0, 0.06, Wp.x)));
+		const float Rr = length(M.xy) / (Size.x * 0.5);
+		const float Ring = 1.0 - smoothstep(0.012, 0.02, abs(Rr - 0.82));
+		const float Cross = (abs(M.x) < 0.8 || abs(M.y) < 0.8) && Rr < 0.5 ? 1.0 : 0.0;
+		const float Mark = max(Ring, Cross) * step(0.5, Nb.z);
+		O.Base = lerp(O.Base, float3(0.6, 0.45, 0.1), Mark);
+		O.Emis = float3(1.0, 0.75, 0.2) * Mark * 7.0 * Night;
+		return O;
+	}
+	if (Surface == SLONK_BD_LIGHT)
+	{
+		// A lamp to warn what flies: red, on and off, each in its own time.
+		O.Base = 0.05;
+		O.Emis = float3(1.0, 0.06, 0.02) * (2.0 + 40.0 * Night) * smoothstep(0.2, 0.6, sin(Time * 2.2 + R * 6.28));
+		return O;
+	}
+	const float X = UvA.x * Size.x + UvA.y * Size.y;
+	if (Organic > 0.5)
+	{
+		// Grown: a shell in ribs, paler where it has dried; light in soft bands round it every few metres, broken into ports.
+		const float Rib = 0.5 + 0.5 * sin(X * 2.1 + 1.5 * SlonkBdNoise(M * 0.5));
+		O.Base = Tone * (0.78 + 0.22 * Rib) * (0.85 + 0.3 * SlonkBdNoise(M * 0.35));
+		O.Rough = 0.42; O.Spec = 0.5;
+		const float Zb = Z / 4.2 + R * 3.0;
+		const float Band = lerp(1.0 - smoothstep(0.06, 0.16, abs(frac(Zb) - 0.5)), 0.22, saturate(Wp.y / 2.1));
+		const float Port = lerp(1.0 - smoothstep(0.25, 0.4, abs(frac(X / 2.6) - 0.5)), 0.65, saturate(Wp.x / 1.3));
+		const float Win = Band * Port * step(0.3, Z);
+		const float LitOne = SlonkBdU(SlonkBdMix(SlonkBdMix(H, (uint)(int)floor(X / 2.6)), (uint)(int)floor(Zb))) < WindowLit ? 1.0 : 0.0;
+		O.Base *= 1.0 - 0.6 * Win; O.Rough = lerp(O.Rough, 0.12, Win);
+		O.Emis = LightColor * (Win * lerp(LitOne, WindowLit, saturate(max(Wp.x, Wp.y) / 2.0)) * Night * WindowGlow * 1.6);
+		return O;
+	}
+	if (Surface == SLONK_BD_ROOF)
+	{
+		// A flat roof: the coping round its edge and its shade, then gravel, sheet, or a garden.
+		const float2 P = UvA.xy * Size.xy, Hs = UvA.zw * Size.xy;
+		const float In = min(Hs.x - abs(P.x), Hs.y - abs(P.y));
+		const float Px = max(fwidth(P.x), fwidth(P.y));
+		const float Pick = SlonkBdU(SlonkBdMix(H, 51u));
+		if (Age < 1.5) { O.Base = Tone * 0.85 * (0.8 + 0.4 * SlonkBdNoise(M * 1.3)); O.Rough = 0.95; return O; }
+		float3 C = Pick < 0.5 ? float3(0.24, 0.23, 0.215) : (Pick < 0.8 ? float3(0.46, 0.46, 0.45) : float3(0.13, 0.13, 0.14));
+		if (Age > 3.5) { C = lerp(C, float3(0.6, 0.61, 0.63), 0.6); }
+		C *= 0.8 + 0.4 * SlonkBdNoise(M * 0.5);
+		C *= 1.0 - 0.18 * max(SlonkBdLines(P.x, 4.0, 0.06, Px), SlonkBdLines(P.y, 9.0, 0.06, Px));
+		// A garden up there, on one roof in eight of the modern and one in three of the later.
+		if (Pick > (Age > 3.5 ? 0.66 : 0.88) || (abs(Kind - 24.0) < 0.5))
+		{
+			const float G = smoothstep(0.42, 0.5, SlonkBdNoise(M * 0.22 + 9.0)) * smoothstep(1.2, 1.4, In);
+			C = lerp(C, Leaf * 0.27 * (0.6 + 0.8 * SlonkBdNoise(M * 1.9)), G);
+		}
+		// Plates that drink the sun, in ranks.
+		else if (Age > 2.5 && Pick < 0.22 && In > 2.0)
+		{
+			const float2 Cp = float2(frac(P.x / 1.7), frac(P.y / 3.2));
+			const float On = step(0.06, Cp.x) * step(0.3, Cp.y);
+			const float Seen = 1.0 - saturate(Px / 1.2);
+			C = lerp(C, float3(0.015, 0.025, 0.06), lerp(0.62, On, Seen)); O.Rough = lerp(0.8, 0.2, lerp(0.62, On, Seen));
+		}
+		C *= lerp(0.6, 1.0, smoothstep(0.35, 1.3, In));
+		O.Base = lerp(C, Trim, SlonkBdSpan(In, -0.5, 0.35, Px));
+		return O;
+	}
+	if (Surface == SLONK_BD_TILES)
+	{
+		// A pitched roof: slates or tiles in courses, laid by height, each its own shade.
+		const float Pick = SlonkBdU(SlonkBdMix(H, 52u));
+		float3 C = Age < 1.5 ? float3(0.2, 0.15, 0.1) : (Pick < 0.5 ? float3(0.3, 0.12, 0.07) : (Pick < 0.8 ? float3(0.12, 0.125, 0.14) : float3(0.2, 0.16, 0.12)));
+		const float Row = Z / 0.17;
+		const float Al = X / 0.24 + 0.5 * frac(floor(Row) * 0.5) * 2.0;
+		const float Seen = 1.0 - smoothstep(0.04, 0.16, max(Wp.x, Wp.y));
+		C *= lerp(1.0, 0.75 + 0.5 * SlonkBdU(SlonkBdMix(SlonkBdMix(H, (uint)(int)floor(Al)), (uint)(int)floor(Row))), Seen);
+		C *= lerp(1.0, 0.65 + 0.35 * smoothstep(0.0, 0.25, frac(Row)), Seen);
+		C *= 0.82 + 0.36 * SlonkBdNoise(M * 0.6);
+		C = lerp(C, float3(0.1, 0.12, 0.05), 0.35 * smoothstep(0.6, 0.85, SlonkBdNoise(M * 0.9 + 5.0)));       // moss
+		O.Base = C; O.Rough = 0.75;
+		return O;
+	}
+	if (Surface == SLONK_BD_THATCH)
+	{
+		const float Straw = SlonkBdNoise(float3(X * 14.0, Z * 1.5, R * 30.0));
+		const float Layer = frac(Z / 0.55 + 0.25 * SlonkBdNoise(float3(X * 1.7, 0.0, R * 9.0)));
+		const float Seen = 1.0 - smoothstep(0.08, 0.4, max(Wp.x, Wp.y));
+		O.Base = float3(0.33, 0.26, 0.15) * (0.75 + 0.5 * R) * lerp(1.0, 0.55 + 0.7 * Straw, Seen) * lerp(1.0, 0.7 + 0.3 * smoothstep(0.0, 0.3, Layer), Seen);
+		O.Base *= lerp(1.0, 0.45, smoothstep(0.8, 1.0, Lp.z + 0.5));       // smoke at the top
+		O.Rough = 0.95;
+		return O;
+	}
+	if (Surface == SLONK_BD_BLANK)
+	{
+		O.Base = Tone * 0.7 * (0.85 + 0.3 * SlonkBdNoise(M * 0.8));
+		if (Age > 1.5) { O.Base = lerp(O.Base, float3(0.3, 0.3, 0.3), 0.5) * (1.0 - 0.3 * SlonkBdLines(M.z, 0.35, 0.08, Wp.y)); }
+		return O;
+	}
+	if (Surface == SLONK_BD_TRIM)
+	{
+		O.Base = Trim * (0.9 + 0.2 * SlonkBdNoise(M * 0.5));
+		O.Rough = 0.6;
+		return O;
+	}
+	const float3 Vt = float3(dot(Vb, Ta), Vb.z, dot(Vb, Fl0)), Lt = float3(dot(Lb, Ta), Lb.z, dot(Lb, Fl0));
+	if (Surface == SLONK_BD_GLASS)
+	{
+		// Glazing from edge to edge: lights in a frame, lit from within at night.
+		const float2 Pw = float2(1.8, 1.8) * Body;
+		const float Bar = max(SlonkBdLines(X, Pw.x, 0.09, Wp.x), SlonkBdLines(Z, Pw.y, 0.09, Wp.y));
+		O.Base = lerp(float3(0.2, 0.27, 0.31), Trim, Bar); O.Metal = 0.7 * (1.0 - Bar); O.Rough = lerp(0.07, 0.5, Bar);
+		const float Hp = SlonkBdU(SlonkBdMix(SlonkBdMix(H, (uint)(int)floor(X / Pw.x)), (uint)(int)floor(Z / Pw.y)));
+		// (A dome's garden is lit from its floor, and not in every dome.)
+		const float Low = exp(-max(Z, 0.0) / (3.5 * Body));
+		O.Emis = SlonkBdLamp(SlonkBdMix(H, 71u), LightColor, Age) * ((1.0 - Bar) * Night * WindowGlow * (R < 0.75 ? 1.0 : 0.15) * (0.04 + 0.7 * Low) * lerp(0.4 + 1.2 * Hp, 1.0, saturate(Wp.x)));
+		return O;
+	}
+	FSlonkFacade F = SlonkFacadeOf(Age, Kind, Size.z - Sink, H);
+	// (A gable, a chimney, a parapet's inside: the wall's own skin and no window in it.)
+	if (Surface == SLONK_BD_GABLE) { F.Blank = 2.0; F.Ledge = 0.0; }
+	const float Half = max(UvA.z * Size.x + UvA.w * Size.y, 0.6);
+	SlonkBdWall(F, X, Half, Z, UvB.x * Size.z - Sink, UvB.y * Size.z - Sink, M, Vt, Lt, Nb.y < -0.7, Kind, Age, Body, H, Night, Tone, Trim, LightColor, WindowLit, WindowGlow, O, Nt);
+	// The street's own light on the foot of the wall.
+	if (Age > 1.5) { O.Emis += LightColor * O.Base * (Night * 9.0 * exp(-max(Z, 0.0) / 4.5)); }
+	// (On a wall that leans, its own lean kept.)
+	const float3 Lean = normalize(Nb);
+	const float3 Tu = normalize(cross(Lean, Ta));
+	O.N = normalize(Ta * Nt.x + Tu * Nt.y + Lean * max(Nt.z, 0.05));
+	return O;
+}
+
+// The same, in the glow of its town: by night the lamps and the windows about it light everything there a little.
+FSlonkBdOut SlonkBuilding(float3 Lp, float3 Size, float Sink, float Seed, float Kind, float4 UvA, float4 UvB, float3 Nb, float3 Vb, float3 Lb, float Night, float Time, float3 ToneA, float3 ToneB, float3 LightColor,
+	float WindowLit, float WindowGlow, float Organic, float Age, float Body, float3 Leaf)
+{
+	FSlonkBdOut O = SlonkBuildingOf(Lp, Size, Sink, Seed, Kind, UvA, UvB, Nb, Vb, Lb, Night, Time, ToneA, ToneB, LightColor, WindowLit, WindowGlow, Organic, Age, Body, Leaf);
+	// (The pad lies in the light of the plaza round it: Streets.ush.)
+	const float Flood = abs(Kind - 13.0) < 0.5 ? 5.0 : 0.0;
+	if (Age > 1.5) { O.Emis += LightColor * O.Base * (Night * (0.5 + 0.7 * exp(-max((Lp.z + 0.5) * Size.z - Sink, 0.0) / 14.0) + Flood)); }
+	return O;
+}

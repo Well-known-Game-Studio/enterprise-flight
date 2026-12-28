@@ -577,7 +577,7 @@ float town = 0.0, cluster = 0.0, region = 0.0;
 float townK = 0.0, clusterK = 0.0;
 float3 townRel = 0; uint townH = 0u; float3 clusterRel = 0; uint clusterH = 0u; float3 town2Rel = 0; uint town2H = 0u; float paving = 0.0;
 float dt1 = 99.0, dt2 = 99.0, dc1 = 99.0;
-float wayCover = 0.0, wayGlow = 0.0;
+float wayCover = 0.0, wayGlow = 0.0; float3 streetGlow = 0.0; float streetNear = 0.0;
 // The regions' and the clusters' points about the pixel, less the pixel, in cells: what the weights at the settlements near it
 // are taken by. (All that count where it matters: a point that weighs 0.35 at a cluster point near enough for its city to reach
 // the pixel or claim a town that does, up to nine tenths of a cell off the ground, is within 0.96 cells of the pixel; one that
@@ -1210,8 +1210,7 @@ float city = settled * (1.0 - water) * saturate((wet - SettleWet + 0.05) * 4.0) 
 base = lerp(base, float3(0.30, 0.29, 0.28), saturate(city * 1.5) * 0.7 * StreetGrid);
 // Streets and ways: a city at a cluster point or a town at a town point lays out its ground as its people do
 // (WayStyle, Civilization.h's EWayStyle). A grid-building people's blocks on a grid (bearing and pitch from its seed,
-// as the buildings are laid), the streets between the lots and a wider avenue every fifth and seventh row paved and
-// lit, the lots greyed; a grown town's ring ways and spiral spokes and its plaza in pale stone, their edges aglow at
+// as the buildings are laid), its streets and avenues, its squares and its gardens; a grown town's ring ways and spiral spokes and its plaza in pale stone, their edges aglow at
 // night; a village's dirt lanes, a hamlet's trodden paths. Not at a point the people would sooner have built into a
 // cliff (CliffAffinity: whether they found one is not known here), where the grid-builders' streets are all the same,
 // as they try the open land first.
@@ -1262,27 +1261,40 @@ if (water < 0.5 && lit > 0.0)
     float wayFade = smoothstep(0.3, 0.8, hwWay / pixCm);
     float gw = max(40.0, pixCm * 1.5);
     float glowFade = min(1.0, 80.0 / gw) * (1.0 - smoothstep(1500000.0, 4000000.0, dist));
+    // A settlement's ways are at full strength where the builder laid it out (TownMap, by the towns' numbers), which is all
+    // there is within TownsNear of the view, wherever the ground will take a building; further off, before any is built, by the
+    // land it would be founded on. (By that alone a city on a gentle slope a kilometre up had buildings and hardly a street, a
+    // village there no lanes.)
+    float2 built = inSite && TownsNear > 0.0 ? SlonkTownBuilt(TownMap, H) : float2(0.0, 0.0);
+    float byMap = inSite && TownsNear > 0.0 ? 1.0 - smoothstep(0.65 * TownsNear, TownsNear, dist) : 0.0;
     if (StreetGrid > 0.0 && inSite)
     {
-        float pitch = 3600.0 + 1400.0 * SlonkU(SlonkMix(H, 17u));
-        float gx = lx / pitch, gy = ly / pitch;
-        float inTown = 1.0 - smoothstep(0.9, 1.0, length(rel) / Rr);
-        float sx = abs(frac(gx) - 0.5), sy = abs(frac(gy) - 0.5);           // 0 mid-street, 0.5 mid-lot
-        float street = max(1.0 - smoothstep(0.1, 0.14, sx), 1.0 - smoothstep(0.1, 0.14, sy));
-        int ix = (int)round(gx), iy = (int)round(gy);
-        float aveX = (ix % 5 == 0) ? 1.0 - smoothstep(0.38, 0.46, abs(frac(gx + 0.5) - 0.5)) : 0.0;
-        float aveY = (iy % 7 == 0) ? 1.0 - smoothstep(0.38, 0.46, abs(frac(gy + 0.5) - 0.5)) : 0.0;
-        inTown *= landOk * kept;
-        paving = max(street, max(aveX, aveY)) * inTown;
-        base = lerp(base, float3(0.30, 0.29, 0.28), inTown * 0.35 * (1.0 - SlonkParkOf(float2(lx, ly), Rr, H)));
+        // Their streets and the ground of their lots (Shaders/Streets.ush).
+        float strong = byMap > 0.0 ? built.y : (inCity ? min(1.0, 0.5 + 0.6 * regionC) : 0.6 * townS);
+        float onGround = (1.0 - smoothstep(0.07, 0.13, slope)) * (1.0 - geoBuilt) * (1.0 - smoothstep(0.3, 0.6, SlonkParkOf(float2(lx, ly), Rr, H)));
+        float cover = (1.0 - smoothstep(0.97, 1.0, length(rel) / Rr)) * onGround * lerp(landOk * kept, built.x, byMap);
+        if (cover > 0.0)
+        {
+            float pitch = 3600.0 + 1400.0 * SlonkU(SlonkMix(H, 17u));
+            float2 wid = float2(abs(dot(dpx, gX)) + abs(dot(dpy, gX)), abs(dot(dpx, gY)) + abs(dot(dpy, gY)));
+            FSlonkStreets St = SlonkGridStreets(float2(lx, ly), pitch, Rr, H, inCity, strong, StreetAge, wid, night, NightLightColor, Time, base, lerp(LandColor, LandColor2, 0.1), saturate((wet - 0.2) * 3.0) * (1.0 - ice));
+            base = lerp(base, St.Col, cover);
+            Rough = lerp(Rough, St.Rough, cover);
+            Nrm = normalize(lerp(Nrm, Nn, 0.9 * St.Hard * cover));
+            // (Lit lamp by lamp as far as a lamp can be told; from further off as the town's glow below, which it gives way to.)
+            streetNear = cover * (1.0 - smoothstep(600.0, 3000.0, max(wid.x, wid.y)));
+            streetGlow = St.Emis * streetNear;
+        }
     }
     else if (WayStyle > 0.5 && inSite && kept > 0.0 && SlonkU(SlonkMix(H, 0xC1u)) >= CliffAffinity)
     {
         float plaza;
         float clr = SlonkTownWays(lx, ly, H, WayStyle, inCity, Rr, plaza);
-        float inTown = (1.0 - smoothstep(1.0, 1.05, length(rel) / Rr)) * landOk;
+        float inTown = (1.0 - smoothstep(1.0, 1.05, length(rel) / Rr)) * lerp(landOk, built.x * (1.0 - smoothstep(0.12, 0.25, slope)) * (1.0 - geoBuilt), byMap);
         wayCover = max((1.0 - smoothstep(-50.0, 30.0, clr)) * wayFade, WayStyle > 2.5 ? plaza : 0.0) * inTown;
         if (WayStyle > 2.5) { wayGlow = (1.0 - smoothstep(0.0, gw, abs(clr + 45.0))) * glowFade * inTown; }
+        // (By night near by, what is lit there is its windows and its ways.)
+        streetNear = built.x * byMap * (1.0 - smoothstep(1.0, 1.05, length(rel) / Rr)) * (1.0 - smoothstep(600.0, 3000.0, pixCm));
     }
     // A road between the two nearest settlement points (the pair this pixel lies between), out of the town at its near
     // end and off any city's ground, where both are lived at (and, for a people who do not pave, neither is one they
@@ -1309,7 +1321,7 @@ if (water < 0.5 && lit > 0.0)
     float3 wayCol = WayStyle > 2.5 ? float3(0.66, 0.63, 0.56) : (WayStyle > 1.5 ? float3(0.31, 0.25, 0.18) : float3(0.24, 0.19, 0.14));
     base = lerp(base, wayCol, wayCover * (WayStyle > 1.5 && WayStyle < 2.5 ? 0.75 : 0.9));
 }
-Emis = NightLightColor * (NightLightIntensity * city * night + 0.35 * paving * night + 1.5 * wayGlow * night) + float3(1.0, 0.28, 0.05) * (LavaEmissive * water * (0.6 + 0.8 * (fb0 + 0.5)));
+Emis = NightLightColor * (NightLightIntensity * city * night * (1.0 - streetNear) + 0.35 * paving * night + 1.5 * wayGlow * night) + streetGlow + float3(1.0, 0.28, 0.05) * (LavaEmissive * water * (0.6 + 0.8 * (fb0 + 0.5)));
 // The plankton's glow, stirred in the sea above, by night.
 if (plankton > 0.0) { Emis += PlanktonColor.rgb * (plankton * night); }
 Emis += wetSky;
@@ -1322,7 +1334,7 @@ TEX_FOLDER = "/Game/Slonk/Terrain"
 TEX_INPUTS = [f"{s}{k}" for s in TEX_SETS for k in TEX_KINDS]
 
 WPO_INPUTS = ["Fn", "LP", "UV7", "OX", "OY", "OZ", "ORX", "ORY", "ORZ", "Cam", "WP", "PlanetRadiusCm", "NoisePeriodCm", "Time", "SwellCm", "UV2", "SeaIce"]
-INPUTS = ["Fn", "N", "LP", "UV0", "UV1", "UV2", "UV3", "UV4", "UV5", "UV6", "UV7", "Col", "ColA", "OX", "OY", "OZ", "Cell", "ORX", "ORY", "ORZ", "Cam", "WP", "PlanetRadiusCm", "WaterNR", "LiquidMap", "LiquidN", "Time", "SwellCm"] + TEX_INPUTS + [
+INPUTS = ["Fn", "N", "LP", "UV0", "UV1", "UV2", "UV3", "UV4", "UV5", "UV6", "UV7", "Col", "ColA", "OX", "OY", "OZ", "Cell", "ORX", "ORY", "ORZ", "Cam", "WP", "PlanetRadiusCm", "WaterNR", "LiquidMap", "LiquidN", "TownMap", "TownsNear", "StreetAge", "Time", "SwellCm"] + TEX_INPUTS + [
           "OceanColor", "ShallowColor", "FreshColor", "StainColor", "CrustColor", "LandColor", "LandColor2", "MountainColor", "IceColor", "NightLightColor",
           "OceanRoughness", "LandRoughness", "NightLightIntensity", "LavaEmissive", "SunDirection",
           "NoisePeriodCm", "ReliefCm", "OceanDepthCm", "TX", "TY", "TZ", "StreetGrid", "SettleWet", "SettleDensity", "WayStyle", "CliffAffinity", "CanopyShade", "CoverGain", "TreeLife", "Clearings", "Beds", "DarkWash", "SeaIce",
@@ -1366,19 +1378,23 @@ def build():
     scal = {"Beds": 1.0, "DarkWash": 0.0, "OceanRoughness": 0.22, "LandRoughness": 0.9, "NightLightIntensity": 0.0, "LavaEmissive": 0.0, "NoisePeriodCm": 1048576.0, "ReliefCm": 3.8e6, "OceanDepthCm": 5.0e5, "PlanetRadiusCm": 6.371e8, "SwellCm": 120.0, "StreetGrid": 1.0, "SettleWet": 0.3, "SettleDensity": 1.0, "WayStyle": 0.0, "CliffAffinity": 0.0, "CanopyShade": 0.4, "CoverGain": 2.0, "TreeLife": 1.0, "Clearings": 1.0, "SeaIce": 0.0,
             # 0: no map of what its rivers and lakes carry (LiquidMap): all of them FreshColor.
             "LiquidN": 0.0,
+            # 0: no map of the towns that are built (TownMap); else how far from the view it can be gone by, cm. And who paves: ETechAge.
+            "TownsNear": 0.0, "StreetAge": 3.0,
             # 0: a sea with no plankton, no shoals and no ship stirring it, left exactly as it was.
             "PlanktonGlow": 0.0, "ShoalDensity": 0.0, "ShipStir": 0.0,
             # 0: no geology of its own, and the vertex's mark is the lineae's, as on every world near home.
             "GeoKind": 0.0,
             # 0: dry ground, exactly as it was (rain wets it about the camera: UPlanetPrecipComponent).
             "Wetness": 0.0, "WetReach": 1.5e6, "RainRate": 0.0}
-    e = g.custom(CODE, INPUTS, "CMOT_Float3", "terrain layers, textures, bump, lights", extra_outputs=(("Nrm", "CMOT_Float3"), ("Rough", "CMOT_Float1"), ("Emis", "CMOT_Float3"), ("AO", "CMOT_Float1")))
+    e = g.custom(CODE, INPUTS, "CMOT_Float3", "terrain layers, textures, bump, lights", includes=["/Slonk/Streets.ush"], extra_outputs=(("Nrm", "CMOT_Float3"), ("Rough", "CMOT_Float1"), ("Emis", "CMOT_Float3"), ("AO", "CMOT_Float1")))
     for pin, src in [("Fn", fn), ("N", n), ("LP", vi), ("UV0", uv0), ("UV1", uv1), ("UV2", uv2), ("UV3", uv3), ("UV4", uv4), ("UV5", uv5), ("UV6", uv6), ("UV7", uv7), ("Col", col), ("OX", ox), ("OY", oy), ("OZ", oz), ("Cell", cell), ("ORX", orx), ("ORY", ory), ("ORZ", orz), ("Cam", cam), ("WP", wp), ("TX", tx), ("TY", ty), ("TZ", tz), ("CamVecWS", g.node("CameraVectorWS")), ("VNWS", g.node("VertexNormalWS"))]:
         g.c(src, e, pin)
     wn = g.node("TextureObjectParameter", {"ParameterName": "WaterNR", "Texture": {"refPath": f"{TEX_FOLDER}/T_Water_NR.T_Water_NR"}})
     g.c(wn, e, "WaterNR")
     # (Read by its own sampler, clamped and with no mips, whatever texture stands in for it here.)
     g.c(g.node("TextureObjectParameter", {"ParameterName": "LiquidMap", "Texture": {"refPath": f"{TEX_FOLDER}/T_Water_NR.T_Water_NR"}}), e, "LiquidMap")
+    # (And this one read by the texel, by no sampler at all.)
+    g.c(g.node("TextureObjectParameter", {"ParameterName": "TownMap", "Texture": {"refPath": f"{TEX_FOLDER}/T_Water_NR.T_Water_NR"}}), e, "TownMap")
     tm = g.node("Time"); g.c(tm, e, "Time")
     swell = g.scalar("SwellCm", 120.0); g.c(swell, e, "SwellCm")
     scalnodes = {}

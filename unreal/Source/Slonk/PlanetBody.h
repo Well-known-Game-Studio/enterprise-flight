@@ -987,7 +987,13 @@ private:
 	 *  instance across the whole town set cost 300 ms a frame in the physics scene. A set per shape, each with its
 	 *  own hulls (none for a fire, whose entry is null). */
 	UPROPERTY() TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> BuildingsNear;
-	TArray<FTransform> CityInstances[(int32)EBuildingKind::Count];
+	TArray<FTownBuilding> CityInstances[(int32)EBuildingKind::Count];
+	/** The towns on open ground that are built, by their numbers with how strong each is, as the ground's material reads them
+	 *  (Shaders/Streets.ush's SlonkTownBuilt): it paves the streets of those, and of no others near the view. */
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> TownsMap;
+	void ShowTowns(TConstArrayView<TPair<uint32, float>> Paved);
+	/** How far off every town there is has been built, wherever the view has moved to since they were laid out (UpdateCities). */
+	float TownsNearCm() const { return CityReachKm * 100000.f * (5.f / 6.f) * 0.95f; }
 	FVector CityNearCentre = FVector(1.0e30, 0.0, 0.0);
 	void UpdateNearCollision(const FVector& ViewLocal, bool bForce);
 public:
@@ -1011,7 +1017,7 @@ private:
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BuildingMID;
 	/** A build of the towns round a point: their buildings, in planet-local cm, and the point on the ground under the
 	 *  view it was made round (the building components are placed there, see CityOriginLocal). */
-	struct FCityBuild { TSet<uint32> Towns; TArray<FTransform> Instances[(int32)EBuildingKind::Count]; FVector Origin = FVector::ZeroVector; int32 TownCount = 0; int32 Generation = 0; };
+	struct FCityBuild { TSet<uint32> Towns; TArray<TPair<uint32, float>> Paved; TArray<FTownBuilding> Instances[(int32)EBuildingKind::Count]; FVector Origin = FVector::ZeroVector; int32 TownCount = 0; int32 Generation = 0; };
 	/**
 	 * Where the building components sit, in planet-local cm: the ground under the view when the towns were last
 	 * built. Their instances are kept relative to it, a few kilometres at most, rather than to the planet's centre

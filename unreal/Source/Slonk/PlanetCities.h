@@ -45,9 +45,10 @@ namespace SlonkCities
 	 *  dry-shod and wet enough for them. On the land as drawn: it waits for its fine tiles, but under a FNoDetailTiles (a wide
 	 *  search's, whose finds are to be asked for again without). */
 	SLONK_API void EnumerateTowns(const FPlanetTerrainParams& P, const FCivilization& Civ, const FVector& CentreLocalCm, double ReachCm, TArray<FTownSite>& Out, int32 MaxTowns = 300);
-	/** Building transforms for a town by kind (planet-local, for a 1 m unit mesh: scale is the building's size in
-	 *  metres; OutByKind has EBuildingKind::Count arrays), laid out as its people build. Safe off the game thread. */
-	SLONK_API void BuildTown(const FPlanetTerrainParams& P, const FCivilization& Civ, const FTownSite& Town, TArray<FTransform>* OutByKind, int32 MaxBuildings = 2500);
+	/** A town's buildings by kind (OutByKind has EBuildingKind::Count arrays), laid out as its people build. Safe off the
+	 *  game thread. MaxTrees over 0: and a grid town's trees, down the middle of its avenues and in its gardens, no more than
+	 *  that (beside MaxBuildings; the buildings are the same with them or without). */
+	SLONK_API void BuildTown(const FPlanetTerrainParams& P, const FCivilization& Civ, const FTownSite& Town, TArray<FTownBuilding>* OutByKind, int32 MaxBuildings = 2500, int32 MaxTrees = 0);
 	/** How far a point (a unit direction, planet-local) is from the edge of the nearest way the terrain material paints
 	 *  there for a people, cm, below 0 on one: the ways of the settlement whose ground it paints the point as (a grown
 	 *  town's ring ways and spiral spokes round its plaza, a village's lanes or a hamlet's paths out from its heart; a
@@ -77,6 +78,9 @@ namespace SlonkCities
 	 *  SlonkParkOf): patches of forest left standing in a city or a larger town, more of them toward its edge; none in a
 	 *  village or a cliff town. Its builders keep every building out of a park, the scatter grows trees well inside one. */
 	SLONK_API float ParkAt(const FPlanetTerrainParams& P, const FTownSite& Town, const FVector& Dir);
+	/** How far a point (a unit direction, planet-local) is off a grid town's streets and avenues, their pavements with them, cm:
+	 *  under 0 on one, as the terrain material paves them (Shaders/Streets.ush) and its buildings stand along them. */
+	SLONK_API double OffStreetCm(const FPlanetTerrainParams& P, const FTownSite& Town, const FVector& Dir);
 	/** What the material paints a point as, in words (whose ground, lived at or not, which road), for logs and tests. */
 	SLONK_API FString DescribePaint(const FPlanetTerrainParams& P, const FCivilization& Civ, const FVector& Dir);
 }

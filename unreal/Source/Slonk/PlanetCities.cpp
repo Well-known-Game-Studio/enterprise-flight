@@ -295,12 +295,14 @@ namespace
 	}
 
 	/** One building: its kind, footprint (W across, D deep, cm), height (cm, above Sink), facing. */
-	void Place(TArray<FTransform>* OutByKind, EBuildingKind Kind, const FVector& Dir, const FVector& Facing, double R, double BaseCm, double W, double D, double Hgt, double Sink)
+	void Place(TArray<FTownBuilding>* OutByKind, EBuildingKind Kind, const FVector& Dir, const FVector& Facing, double R, double BaseCm, double W, double D, double Hgt, double Sink)
 	{
 		const FVector Fx = (Facing - Dir * FVector::DotProduct(Facing, Dir)).GetSafeNormal();
 		const FQuat Rot = FRotationMatrix::MakeFromZX(Dir, Fx.IsNearlyZero() ? FVector::CrossProduct(Dir, FVector::ZAxisVector).GetSafeNormal() : Fx).ToQuat();
 		const FVector Loc = Dir * (R + BaseCm - Sink + (Hgt + Sink) * 0.5);
-		OutByKind[(int32)Kind].Emplace(Rot, Loc, FVector(W / 100.0, D / 100.0, (Hgt + Sink) / 100.0));
+		// (Its number by its direction, to a few centimetres: a building's and its footing's are one.)
+		const FIntVector At(FMath::RoundToInt32(Dir.X * 1.0e8), FMath::RoundToInt32(Dir.Y * 1.0e8), FMath::RoundToInt32(Dir.Z * 1.0e8));
+		OutByKind[(int32)Kind].Emplace(Rot, Loc, FVector(W / 100.0, D / 100.0, (Hgt + Sink) / 100.0), (float)(Sink / 100.0), Hash01(Mix(Mix((uint32)At.X, (uint32)At.Y), (uint32)At.Z)));
 	}
 
 	/**
@@ -310,7 +312,7 @@ namespace
 	 * deeper (a hut dug into the slope, a pod grown from it). LowCm: the lowest ground under it where that was read (StandsOn),
 	 * and it goes down to that too.
 	 */
-	void PlaceOnGround(TArray<FTransform>* OutByKind, EBuildingKind Kind, const FVector& Dir, const FVector& Facing, double R, const FPlanetTerrainSample& S, double LowCm, double W, double D, double Hgt, double Sink, bool bFooting)
+	void PlaceOnGround(TArray<FTownBuilding>* OutByKind, EBuildingKind Kind, const FVector& Dir, const FVector& Facing, double R, const FPlanetTerrainSample& S, double LowCm, double W, double D, double Hgt, double Sink, bool bFooting)
 	{
 		const double Drop = FMath::Max(0.5 * FMath::Sqrt(W * W + D * D) * S.Slope * 1.2, S.HeightCm - LowCm);
 		if (bFooting && Drop > 100.0)
@@ -984,10 +986,68 @@ namespace
 		return C;
 	}
 
-	/** The grid towns of the industrial, modern and starfaring built peoples: blocks between streets, as the terrain
-	 *  material paves them. */
-	void BuildGridTown(const FPlanetTerrainParams& P, const FCivilization& Civ, const FTownSite& Town, TArray<FTransform>* OutByKind, int32 MaxBuildings)
+	/**
+	 * The plan of a grid town, as the terrain material paves it (Shaders/Streets.ush, number for number): lots of a pitch each
+	 * way, two by two in blocks. Every fifth column and seventh row of lots is an avenue, the town's heart where the first two
+	 * cross, and a street runs midway between one avenue and the next (between the second and third column from it, and the
+	 * second and third row; the third and fourth row stand back to back). So every lot is at a corner, a street or an avenue
+	 * along one side of it and one of its ends.
+	 */
+	struct FGridPlan
 	{
+		/** From a street's middle, and from an avenue's edge (half a pitch from its own middle), to where the lots begin, cm. */
+		static constexpr double StreetHalfCm = 650.0, AvenueEdgeCm = 300.0;
+		/** What two lots back to back keep from the line between them. */
+		static constexpr double BackCm = 100.0;
+		double Pitch;
+		explicit FGridPlan(uint32 Seed) : Pitch(3600.0 + 1400.0 * Hash01(Mix(Seed, 17u))) {}		// 36 to 50 m lots
+		struct FLot
+		{
+			/** The lot in the town's plane, cm. */
+			FVector2D Min, Max;
+			/** Which end of it, along the plane's X and its Y, is on a street: -1 or 1. */
+			double StreetX, StreetY;
+		};
+		/** A lot's ground, or false where its column or its row is an avenue. */
+		bool Lot(int32 Gx, int32 Gy, FLot& Out) const
+		{
+			const int32 Cx = ((Gx % 5) + 5) % 5, Cy = ((Gy % 7) + 7) % 7;
+			if (Cx == 0 || Cy == 0) { return false; }
+			// (The columns 1 2 | 3 4 and the rows 1 2 | 3 4 | 5 6 between avenues: an odd one has its street before it.)
+			const double X0 = Cx == 1 ? AvenueEdgeCm : (Cx == 3 ? StreetHalfCm : BackCm), X1 = Cx == 4 ? AvenueEdgeCm : (Cx == 2 ? StreetHalfCm : BackCm);
+			const double Y0 = Cy == 1 ? AvenueEdgeCm : (Cy % 2 == 1 ? StreetHalfCm : BackCm), Y1 = Cy == 6 ? AvenueEdgeCm : (Cy % 2 == 0 ? StreetHalfCm : BackCm);
+			Out.Min = FVector2D((Gx - 0.5) * Pitch + X0, (Gy - 0.5) * Pitch + Y0);
+			Out.Max = FVector2D((Gx + 0.5) * Pitch - X1, (Gy + 0.5) * Pitch - Y1);
+			Out.StreetX = Cx % 2 == 1 ? -1.0 : 1.0;
+			Out.StreetY = Cy % 2 == 1 ? -1.0 : 1.0;
+			return true;
+		}
+		/** How far along an avenue's middle a place V is from the middle of the nearest street that crosses it, or of the nearest avenue
+		 *  less an avenue's half; those that cross it have Lots lots from one avenue to the next. */
+		double StreetAcrossCm(double V, double Lots) const
+		{
+			const double Turn = Lots * Pitch, A = FMath::Abs(V - Turn * FMath::RoundToDouble(V / Turn));
+			return FMath::Min(A - 0.5 * Pitch, FMath::Abs(A - 2.5 * Pitch));
+		}
+		/** How far a place in the town's plane is off its streets and avenues, their pavements with them, cm: under 0 on one. */
+		double OffStreetCm(double X, double Y) const
+		{
+			const auto Off = [this](double V, double Lots)
+			{
+				const double Turn = Lots * Pitch, A = FMath::Abs(V - Turn * FMath::RoundToDouble(V / Turn));
+				return FMath::Min(A - (0.5 * Pitch + AvenueEdgeCm), FMath::Abs(A - 2.5 * Pitch) - StreetHalfCm);
+			};
+			// (Seven rows to an avenue leave its third and fourth back to back: its streets run by the second and third, and the
+			// fourth and fifth, each two and a half from the avenue its side.)
+			return FMath::Min(Off(X, 5.0), Off(Y, 7.0));
+		}
+	};
+
+	/** The grid towns of the industrial, modern and starfaring built peoples: blocks between streets, as the terrain
+	 *  material paves them (FGridPlan). */
+	void BuildGridTown(const FPlanetTerrainParams& P, const FCivilization& Civ, const FTownSite& Town, TArray<FTownBuilding>* OutByKind, int32 MaxBuildings, int32 MaxTrees)
+	{
+		using K = EBuildingKind;
 		const double R = P.RadiusCm;
 		const FTownFrame F(Town);
 		const FOwnGround Own(P, Town);
@@ -995,12 +1055,13 @@ namespace
 		// Keeps off the ways the terrain paints over its ground, and out of its parks.
 		const FWays Ways(P, Civ, Town);
 		const FParks Parks(Town);
-		const double Pitch = 3600.0 + 1400.0 * Hash01(Mix(Town.Seed, 17u));		// 36 to 50 m lots
+		const FGridPlan Plan(Town.Seed);
+		const double Pitch = Plan.Pitch;
 		const int32 Half = FMath::CeilToInt(Town.RadiusCm / Pitch);
+		const bool bIndustrial = Civ.Age == ETechAge::Industrial, bStarfaring = Civ.Age == ETechAge::Starfaring;
 		int32 Count = 0;
 		// A strong town has a landing pad at its heart: a 90 m slab half a metre proud of the ground (on a footing
-		// where the ground falls away under it), the lots around it left clear. The material reads the slab's height
-		// (under three metres) to paint it as a pad. Not before the modern age.
+		// where the ground falls away under it), the lots around it left clear. Not before the modern age.
 		const bool bPad = Town.bCity && Civ.Age >= ETechAge::Modern;
 		if (bPad)
 		{
@@ -1010,70 +1071,222 @@ namespace
 			if (!S0.bWater && Own.Owns(F.Up, HalfDiag(9000.0, 9000.0)) && Ways.Clear(FVector2D::ZeroVector, FVector2D(1.0, 0.0), 9000.0, 9000.0)
 				&& Parks.Clear(FVector2D::ZeroVector, FVector2D(1.0, 0.0), 9000.0, 9000.0) && StandsOn(P, F.Up, F.GX, S0, Hill, 9000.0, 9000.0, Low))
 			{
-				PlaceOnGround(OutByKind, EBuildingKind::Block, F.Up, F.GX, R, S0, Low, 9000.0, 9000.0, 50.0, 150.0, true);
+				PlaceOnGround(OutByKind, K::Pad, F.Up, F.GX, R, S0, Low, 9000.0, 9000.0, 50.0, 150.0, true);
 				Lots.Take(FVector2D::ZeroVector, FVector2D(1.0, 0.0), 9000.0, 9000.0);
 				++Count;
 			}
 		}
-		for (int32 gy = -Half; gy <= Half && Count < MaxBuildings; ++gy)
-		for (int32 gx = -Half; gx <= Half && Count < MaxBuildings; ++gx)
+		// How high it builds: its towers stand about its heart and, in a city, about a lesser centre or two of its own away from it.
+		struct FCentre { FVector2D At; double Reach, Peak; };
+		TArray<FCentre, TInlineAllocator<3>> Centres;
+		const double Tall = bIndustrial ? 0.16 : (bStarfaring ? 1.25 : 1.0);
+		Centres.Add({ FVector2D::ZeroVector, Town.RadiusCm * (Town.bCity ? 0.2 : 0.16), Tall * (Town.bCity ? 6000.0 + 16000.0 * Town.Strength : 1200.0 + 4000.0 * Town.Strength) });
+		for (uint32 i = 0; Town.bCity && i < 1u + Mix(Town.Seed, 0x71u) % 2u; ++i)
 		{
-			const uint32 H = Mix(Town.Seed, (uint32)(gx + 4096) * 65537u + (uint32)(gy + 4096));
-			const double D2 = (double)(gx * gx + gy * gy) * Pitch * Pitch / FMath::Max(Town.RadiusCm * Town.RadiusCm, 1.0);
-			if (D2 > 1.0) { continue; }
-			// Blocks are full in the middle and thin toward the edge; every fifth and seventh row is a wider street.
-			const float Density = FMath::Min(1.f, 0.45f + Town.Strength) * (float)(1.0 - D2 * D2);
-			if (Hash01(H) > Density) { continue; }
-			if ((gx % 5 == 0) || (gy % 7 == 0)) { continue; }
-			if (bPad && FMath::Abs(gx) * Pitch < 7000.0 && FMath::Abs(gy) * Pitch < 7000.0) { continue; }
-			const FVector Jit((Hash01(Mix(H, 3u)) - 0.5) * 0.3 * Pitch, (Hash01(Mix(H, 5u)) - 0.5) * 0.3 * Pitch, 0.0);
-			const FVector2D C2(gx * Pitch + Jit.X, gy * Pitch + Jit.Y);
-			double W = Pitch * (0.5 + 0.4 * Hash01(Mix(H, 7u)));
-			double Dp = Pitch * (0.5 + 0.4 * Hash01(Mix(H, 9u)));
-			// Towers in the middle of a strong town, houses at the edge of a weak one; an industrial town keeps low.
-			const double Core = FMath::Square(1.0 - D2) * Town.Strength;
-			const double Tall = Civ.Age == ETechAge::Industrial ? 0.3 : 1.0;
-			const double Hgt = (500.0 + 15000.0 * Tall * Core * Core + 2500.0 * Core) * (0.5 + 1.0 * Hash01(Mix(H, 13u)));
-			const float Pick = Hash01(Mix(H, 19u));
-			EBuildingKind Kind = EBuildingKind::Block;
-			switch (Civ.Age)
-			{
-			case ETechAge::Industrial:
-				// Brick terraces and halls; a works with its chimney in one lot in six, broader than the rest.
-				if (Pick < 0.17f) { Kind = EBuildingKind::Works; W *= 1.3; Dp *= 1.3; }
-				else if (Hgt < 1400.0 && Pick < 0.75f) { Kind = EBuildingKind::House; }
-				break;
-			case ETechAge::Starfaring:
-				// Spires for the tall, domes among the rest.
-				if (Hgt > 4500.0) { Kind = Pick < 0.6f ? EBuildingKind::Spire : EBuildingKind::Tower; W = Dp = FMath::Max(W, Dp); }
-				else if (Pick < 0.25f) { Kind = EBuildingKind::Dome; W = Dp = FMath::Max(W, Dp); }
-				break;
-			default:
-				// The shape: tall ones are tiered towers (square in plan), low ones at the edge pitched-roof houses, the rest blocks.
-				if (Hgt > 4500.0) { Kind = EBuildingKind::Tower; W = Dp = FMath::Max(W, Dp); }
-				else if (Hgt < 1400.0 && Pick < 0.7f) { Kind = EBuildingKind::House; }
-				break;
-			}
-			// In the town's own cell, and clear of its neighbours (a works is broader than its lot).
-			// Off the ways the material paints over it (the cheapest test of the lot first), on dry, level ground (no
-			// building in the water, or on a cliff: a town at a scarp's or a canyon's rim ends at the edge rather than
-			// standing on stilts down the face), in the town's own cell, and clear of its neighbours (a works is broader
-			// than its lot).
-			if (!Ways.Clear(C2, FVector2D(1.0, 0.0), W, Dp) || !Parks.Clear(C2, FVector2D(1.0, 0.0), W, Dp)) { continue; }
-			const FVector Dir = Ways.DirOf(C2);
+			const double A = 2.0 * PI * Hash01(Mix(Town.Seed, 0x72u + i)), D = Town.RadiusCm * (0.42 + 0.2 * Hash01(Mix(Town.Seed, 0x75u + i)));
+			Centres.Add({ FVector2D(FMath::Cos(A), FMath::Sin(A)) * D, Town.RadiusCm * 0.09, Centres[0].Peak * (0.3 + 0.25 * Hash01(Mix(Town.Seed, 0x78u + i))) });
+		}
+		/**
+		 * One building in the town's plane, its front (the mesh's -Y) facing Front (one of the plane's four ways): kept in the town's
+		 * own cell, clear of its neighbours, off the ways the material paints over it and out of its parks (the cheapest tests
+		 * first), on dry, level ground: a town at a scarp's or a canyon's rim ends at the edge rather than standing on stilts
+		 * down the face.
+		 */
+		auto Build = [&](K Kind, const FVector2D& C2, const FVector2D& Front, double W, double D, double Hgt) -> bool
+		{
+			if (Count >= MaxBuildings) { return false; }
+			const FVector2D X2(-Front.Y, Front.X);
+			if (!Ways.Clear(C2, X2, W, D) || !Parks.Clear(C2, X2, W, D)) { return false; }
+			const FVector Dir = Ways.DirOf(C2), Facing = F.GX * X2.X + F.GY * X2.Y;
 			SlonkTerrain::FHillside Hill;
 			const FPlanetTerrainSample S = SlonkTerrain::Sample(P, Dir, 400.0, Hill);
 			double Low = 0.0;
-			if (!Buildable(S) || !Own.Owns(Dir, HalfDiag(W, Dp)) || !Lots.Free(C2, FVector2D(1.0, 0.0), W, Dp) || !StandsOn(P, Dir, F.GX, S, Hill, W, Dp, Low) || !Lots.Take(C2, FVector2D(1.0, 0.0), W, Dp)) { continue; }
-			PlaceOnGround(OutByKind, Kind, Dir, F.GX, R, S, Low, W, Dp, Hgt, 150.0, true);
+			if (!Buildable(S) || !Own.Owns(Dir, HalfDiag(W, D)) || !Lots.Free(C2, X2, W, D) || !StandsOn(P, Dir, Facing, S, Hill, W, D, Low) || !Lots.Take(C2, X2, W, D)) { return false; }
+			PlaceOnGround(OutByKind, Kind, Dir, Facing, R, S, Low, W, D, Hgt, 150.0, true);
 			++Count;
+			return true;
+		};
+		// Its lots from the heart out: where there are more than may be built, those at the edge go without.
+		TArray<FIntPoint> Order;
+		for (int32 gy = -Half; gy <= Half; ++gy)
+		{
+			for (int32 gx = -Half; gx <= Half; ++gx) { if ((double)(gx * gx + gy * gy) * Pitch * Pitch <= Town.RadiusCm * Town.RadiusCm) { Order.Add(FIntPoint(gx, gy)); } }
+		}
+		Order.Sort([](const FIntPoint& A, const FIntPoint& B)
+		{
+			const int32 Da = A.X * A.X + A.Y * A.Y, Db = B.X * B.X + B.Y * B.Y;
+			return Da != Db ? Da < Db : (A.Y != B.Y ? A.Y < B.Y : A.X < B.X);
+		});
+		for (const FIntPoint& G : Order)
+		{
+			if (Count >= MaxBuildings) { break; }
+			FGridPlan::FLot Lot;
+			if (!Plan.Lot(G.X, G.Y, Lot)) { continue; }
+			if (bPad && FMath::Abs(G.X) * Pitch < 7000.0 && FMath::Abs(G.Y) * Pitch < 7000.0) { continue; }
+			const uint32 H = Mix(Town.Seed, (uint32)(G.X + 4096) * 65537u + (uint32)(G.Y + 4096));
+			auto Roll = [H](uint32 Salt) { return (double)Hash01(Mix(H, Salt)); };
+			const FVector2D Mid = (Lot.Min + Lot.Max) * 0.5, Size = Lot.Max - Lot.Min;
+			const double D2 = Mid.SizeSquared() / FMath::Max(Town.RadiusCm * Town.RadiusCm, 1.0);
+			// How near its centres, 0..1, and how high it builds there: storeys enough for the middle of a town, towers at its heart, a
+			// few of them half as high again as the rest; houses toward the edge.
+			double Core = 0.0, Peak = 0.0;
+			for (const FCentre& C : Centres) { const double Near = FMath::Exp(-(Mid - C.At).SizeSquared() / FMath::Square(C.Reach)); Core = FMath::Max(Core, Near); Peak = FMath::Max(Peak, Near * C.Peak); }
+			const double Middle = FMath::Square(FMath::Max(1.0 - D2, 0.0)) * FMath::Clamp(0.45 + Town.Strength, 0.0, 1.0);
+			double Hgt = (550.0 + (bIndustrial ? 900.0 : 1300.0) * Middle * Middle) * (0.6 + 0.8 * Roll(13u)) + Peak * (0.25 + 0.75 * FMath::Square(Roll(14u)) + (Roll(15u) < 0.12 ? 0.45 : 0.0));
+			if (bIndustrial) { Hgt = FMath::Min(Hgt, 3500.0); }		// no steel frames yet, nor lifts
+			// Full in the middle, thinning toward the edge.
+			if (Hash01(H) > FMath::Lerp(FMath::Min(1.0, 0.45 + Town.Strength) * (1.0 - D2 * D2), 1.0, Core)) { continue; }
+
+			// It fronts on the street at its side or at its end: Along runs with that street, Deep in from it.
+			const bool bSide = Roll(21u) < 0.5;
+			const FVector2D Front = bSide ? FVector2D(Lot.StreetX, 0.0) : FVector2D(0.0, Lot.StreetY);
+			const FVector2D Along(FMath::Abs(Front.Y), FMath::Abs(Front.X));
+			const double Wide = bSide ? Size.Y : Size.X, Deep = bSide ? Size.X : Size.Y;
+			const FVector2D Kerb = Mid + Front * (0.5 * Deep);
+			auto At = [&](double U, double Back, double D) { return Kerb + Along * U - Front * (Back + 0.5 * D); };
+			const double Pick = Roll(19u);
+
+			if (Hgt < 1100.0)
+			{
+				if (bStarfaring)
+				{
+					// Domes and low round houses in their gardens, and storeys stepped back under them.
+					const double S = FMath::Min(Wide, Deep) * (0.5 + 0.3 * Roll(7u));
+					if (Pick < 0.4) { Build(K::Dome, Mid, Front, S, S, S * (0.36 + 0.14 * Roll(8u))); }
+					else if (Pick < 0.75) { Build(K::Garden, At(0.0, 300.0, S), Front, FMath::Min(Wide, S * 1.3), S, 900.0 + 500.0 * Roll(8u)); }
+					else { Build(K::Round, Mid, Front, S * 0.7, S * 0.7, 600.0 + 500.0 * Roll(8u)); }
+					continue;
+				}
+				if (Pick < (bIndustrial ? 0.6 : 0.35))
+				{
+					// A row of houses along the street, its gardens behind; in an industrial town, another behind those.
+					const double D = 1000.0 + 200.0 * Roll(9u), Up = 820.0 + 260.0 * Roll(8u);
+					Build(K::Terrace, At(0.0, bIndustrial ? 50.0 : 300.0, D), Front, Wide - 100.0, D, Up);
+					if (bIndustrial && Deep > 2.0 * D + 900.0) { Build(K::Terrace, Mid - Front * (0.5 * Deep - 0.5 * D), -Front, Wide - 100.0, D, Up); }
+					continue;
+				}
+				if (Pick < 0.93)
+				{
+					// Houses on plots of their own: two on the street, and one behind them on the other street.
+					for (int32 k = 0; k < 3; ++k)
+					{
+						auto Of = [H, k](uint32 Salt) { return (double)Hash01(Mix(Mix(H, 0x90u + (uint32)k), Salt)); };
+						if (Of(1u) < 0.12) { continue; }
+						const K Kind = Of(2u) < 0.36 ? K::House : (Of(2u) < 0.7 ? K::Gable : K::Hip);
+						const double W = 950.0 + 380.0 * Of(3u), D = 860.0 + 260.0 * Of(4u), Up = 640.0 + 320.0 * Of(5u);
+						if (k < 2) { Build(Kind, At((k == 0 ? -0.25 : 0.25) * Wide + 160.0 * (Of(6u) - 0.5), 350.0 + 250.0 * Of(7u), D), Front, FMath::Min(W, 0.5 * Wide - 260.0), D, Up); continue; }
+						const FVector2D Other = bSide ? FVector2D(0.0, Lot.StreetY) : FVector2D(Lot.StreetX, 0.0);
+						if (Deep < 3000.0) { continue; }
+						Build(Kind, Mid - Front * (0.5 * Deep - 0.5 * W - 100.0) + Other * (0.5 * Wide - 350.0 - 0.5 * D), Other, W, D, Up);
+					}
+					continue;
+				}
+				// A shop, a school, a hall.
+				Build(bIndustrial && Pick > 0.96 ? K::Works : K::Block, At(0.0, 100.0, 0.55 * Deep), Front, 0.8 * Wide, 0.55 * Deep, 500.0 + 500.0 * Roll(8u));
+				continue;
+			}
+			if (Hgt < 4000.0)
+			{
+				if (bIndustrial && Pick < 0.2) { Build(K::Works, Mid, Front, Wide, Deep, FMath::Clamp(Hgt, 1600.0, 2600.0)); continue; }
+				if (bStarfaring)
+				{
+					const double S = FMath::Min(Wide, Deep);
+					if (Pick < 0.34) { Build(K::Garden, Mid, Front, Wide, Deep, Hgt); }
+					else if (Pick < 0.5) { Build(K::Round, Mid, Front, S * 0.85, S * 0.85, Hgt); }
+					else if (Pick < 0.64) { Build(K::Dome, Mid, Front, S, S, FMath::Min(Hgt, 0.6 * S)); }
+					else if (Pick < 0.78) { Build(K::Court, Mid, Front, Wide, Deep, Hgt); }
+					else if (Pick < 0.9) { Build(K::LBlock, Mid, Front, Wide, Deep, Hgt); }
+					else { Build(K::Block, Mid, Front, Wide, Deep, Hgt); }
+					continue;
+				}
+				if (Pick < 0.56)
+				{
+					// Shoulder to shoulder along the street, two or three to the lot, no two of a height, and as often as not more behind.
+					const int32 N = Wide > 3300.0 ? 3 : 2;
+					double U = -0.5 * Wide;
+					for (int32 k = 0; k < N; ++k)
+					{
+						auto Of = [H, k](uint32 Salt) { return (double)Hash01(Mix(Mix(H, 0xA0u + (uint32)k), Salt)); };
+						const double Left = 0.5 * Wide - U, W = k == N - 1 ? Left : Left / (N - k) * (0.82 + 0.36 * Of(1u));
+						const double D = Deep * (0.42 + 0.14 * Of(2u));
+						Build(K::Block, At(U + 0.5 * W, 0.0, D), Front, W - 160.0, D, Hgt * (0.7 + 0.5 * Of(3u)));
+						U += W;
+					}
+					if (Roll(23u) < 0.5) { Build(K::Block, Mid - Front * (0.5 * Deep - 0.14 * Deep), -Front, Wide * (0.5 + 0.4 * Roll(24u)), 0.28 * Deep, FMath::Min(Hgt, 900.0)); }
+					continue;
+				}
+				Build(Pick < 0.7 ? K::Court : (Pick < 0.82 ? K::LBlock : (Pick < 0.92 && !bIndustrial ? K::Slab : K::Block)), Mid, Front, Wide, Deep, Hgt);
+				continue;
+			}
+			// Towers.
+			const double S = FMath::Min(FMath::Min(Wide, Deep), FMath::Max(2200.0, Hgt * 0.55));
+			if (bStarfaring)
+			{
+				if (Pick < 0.3) { Build(K::Spire, Mid, Front, S, S, Hgt * 1.25); }
+				else if (Pick < 0.55) { Build(K::Twist, Mid, Front, S, S, Hgt); }
+				else if (Pick < 0.63) { Build(K::Needle, Mid, Front, FMath::Min(S, 2600.0), FMath::Min(S, 2600.0), FMath::Max(Hgt * 1.3, 9000.0)); }
+				else if (Pick < 0.76) { Build(K::Round, Mid, Front, S * 0.8, S * 0.8, Hgt); }
+				else if (Pick < 0.88) { Build(K::Podium, Mid, Front, Wide, Deep, Hgt); }
+				else { Build(K::Tower, Mid, Front, S, S, Hgt); }
+				continue;
+			}
+			if (Pick < 0.24) { Build(K::Tower, Mid, Front, S, S, Hgt); }
+			else if (Pick < 0.52) { Build(K::Podium, Mid, Front, Wide, Deep, Hgt); }
+			else if (Pick < 0.7) { Build(K::Stepped, Mid, Front, S, S, Hgt); }
+			else if (Pick < 0.78) { Build(K::Round, Mid, Front, S * 0.8, S * 0.8, Hgt); }
+			else if (Pick < 0.92) { Build(K::Slab, Mid, Front, Wide, Deep, FMath::Min(Hgt, 9000.0)); }
+			else { Build(K::Block, Mid, Front, S * 0.8, S * 0.8, Hgt); }
+		}
+		if (MaxTrees <= 0) { return; }
+
+		// Its trees, when all it builds stands: a row down the green of each avenue, but at its crossings, and in what is left of
+		// its lots, most toward its edge. From the heart out, as they are had.
+		int32 Trees = 0;
+		auto Plant = [&](const FVector2D& C2, uint32 H)
+		{
+			const FVector2D X2(1.0, 0.0);
+			if (Trees >= MaxTrees || !Ways.Clear(C2, X2, 200.0, 200.0) || !Parks.Clear(C2, X2, 200.0, 200.0)) { return; }
+			const FVector Dir = Ways.DirOf(C2);
+			const FPlanetTerrainSample S = SlonkTerrain::Sample(P, Dir, 400.0);
+			if (!Buildable(S) || S.Slope > 0.35f || S.Ice > 0.3f || S.Wet < 0.22f || !Own.Owns(Dir, 300.0)) { return; }
+			const double Yaw = 2.0 * PI * Hash01(Mix(H, 1u)), W = 480.0 + 380.0 * Hash01(Mix(H, 2u));
+			Place(OutByKind, K::Tree, Dir, F.GX * FMath::Cos(Yaw) + F.GY * FMath::Sin(Yaw), R, S.HeightCm, W, W * (0.85 + 0.3 * Hash01(Mix(H, 3u))), W * (1.15 + 0.4 * Hash01(Mix(H, 4u))), 30.0);
+			++Trees;
+		};
+		for (const FIntPoint& G : Order)
+		{
+			if (Trees >= MaxTrees) { break; }
+			const uint32 H = Mix(Town.Seed ^ 0x7e335u, (uint32)(G.X + 4096) * 65537u + (uint32)(G.Y + 4096));
+			const FVector2D At = FVector2D(G.X, G.Y) * Pitch;
+			const double D2 = At.SizeSquared() / FMath::Max(Town.RadiusCm * Town.RadiusCm, 1.0);
+			FGridPlan::FLot Lot;
+			if (Plan.Lot(G.X, G.Y, Lot))
+			{
+				for (uint32 k = 0; k < 3u; ++k)
+				{
+					const uint32 Hk = Mix(H, 0x10u + k);
+					if (Hash01(Mix(Hk, 5u)) > 0.15 + 0.5 * D2) { continue; }
+					const FVector2D C2(FMath::Lerp(Lot.Min.X + 150.0, Lot.Max.X - 150.0, (double)Hash01(Mix(Hk, 6u))), FMath::Lerp(Lot.Min.Y + 150.0, Lot.Max.Y - 150.0, (double)Hash01(Mix(Hk, 7u))));
+					if (Lots.Free(C2, FVector2D(1.0, 0.0), 260.0, 260.0)) { Plant(C2, Hk); }
+				}
+				continue;
+			}
+			// An avenue's own lot: the row runs on along it, and none stands where two avenues cross, nor in a street's way over it.
+			const bool bX = ((G.X % 5) + 5) % 5 == 0, bY = ((G.Y % 7) + 7) % 7 == 0;
+			if (bX == bY || (bPad && At.SizeSquared() < FMath::Square(9000.0)) || Hash01(Mix(H, 8u)) < 0.6 * D2) { continue; }
+			const int32 Num = FMath::Max(1, FMath::RoundToInt32(Pitch / 1500.0));
+			for (int32 k = 0; k < Num; ++k)
+			{
+				const FVector2D C2 = At + (bX ? FVector2D(0.0, 1.0) : FVector2D(1.0, 0.0)) * (((k + 0.5) / Num - 0.5) * Pitch);
+				if (Plan.StreetAcrossCm(bX ? C2.Y : C2.X, bX ? 7.0 : 5.0) > 1150.0) { Plant(C2, Mix(H, 0x20u + (uint32)k)); }
+			}
 		}
 	}
 
 	/** A stone-age hamlet: huts in loose clusters round a fire, a longhouse or two, fires between them; an iron-age
 	 *  village: houses (adobe on a desert) turned every way along lanes that wander, round a keep in a strong one and a
 	 *  fire in the rest. */
-	void BuildVillage(const FPlanetTerrainParams& P, const FCivilization& Civ, const FTownSite& Town, TArray<FTransform>* OutByKind, int32 MaxBuildings)
+	void BuildVillage(const FPlanetTerrainParams& P, const FCivilization& Civ, const FTownSite& Town, TArray<FTownBuilding>* OutByKind, int32 MaxBuildings)
 	{
 		const double R = P.RadiusCm;
 		const FTownFrame F(Town);
@@ -1163,7 +1376,7 @@ namespace
 
 	/** A grown town: rings of pods round a plaza and its bulb towers, ring ways between them curving side by side and
 	 *  spiral spokes out from the plaza (FWays), every building turned to face the heart. */
-	void BuildGrownTown(const FPlanetTerrainParams& P, const FCivilization& Civ, const FTownSite& Town, TArray<FTransform>* OutByKind, int32 MaxBuildings)
+	void BuildGrownTown(const FPlanetTerrainParams& P, const FCivilization& Civ, const FTownSite& Town, TArray<FTownBuilding>* OutByKind, int32 MaxBuildings)
 	{
 		const double R = P.RadiusCm;
 		const FTownFrame F(Town);
@@ -1242,7 +1455,7 @@ namespace
 	 * on the ledges and on the faces between them. Rooms run together along a ledge, as a cliff palace's do; the town
 	 * keeps to its point's cell.
 	 */
-	void BuildCliffTown(const FPlanetTerrainParams& P, const FCivilization& Civ, const FTownSite& Town, TArray<FTransform>* OutByKind, int32 MaxBuildings)
+	void BuildCliffTown(const FPlanetTerrainParams& P, const FCivilization& Civ, const FTownSite& Town, TArray<FTownBuilding>* OutByKind, int32 MaxBuildings)
 	{
 		const double R = P.RadiusCm;
 		const FOwnGround Own(P, Town);
@@ -1401,6 +1614,14 @@ float SlonkCities::ParkAt(const FPlanetTerrainParams& P, const FTownSite& Town, 
 	return (float)ParkOf(FVector::DotProduct(Rt, F.GX), FVector::DotProduct(Rt, F.GY), Town.RadiusCm, Town.Seed);
 }
 
+double SlonkCities::OffStreetCm(const FPlanetTerrainParams& P, const FTownSite& Town, const FVector& Dir)
+{
+	const FTownFrame F(Town);
+	const FVector Rel = Dir * P.RadiusCm - Town.LocalCm;
+	const FVector Rt = Rel - F.Up * FVector::DotProduct(Rel, F.Up);
+	return FGridPlan(Town.Seed).OffStreetCm(FVector::DotProduct(Rt, F.GX), FVector::DotProduct(Rt, F.GY));
+}
+
 float SlonkCities::ClearingAt(const FPlanetTerrainParams& P, const FCivilization& Civ, const FVector& Dir)
 {
 	// terrain_material.py's clearings: every point within a cell across the ground, the offsets taken as the material
@@ -1531,10 +1752,10 @@ FString SlonkCities::DescribePaint(const FPlanetTerrainParams& P, const FCiviliz
 	return Out + FString::Printf(TEXT("; way clearance %.0f cm"), PaintedClearance(P, Civ, S, Dir));
 }
 
-void SlonkCities::BuildTown(const FPlanetTerrainParams& P, const FCivilization& Civ, const FTownSite& Town, TArray<FTransform>* OutByKind, int32 MaxBuildings)
+void SlonkCities::BuildTown(const FPlanetTerrainParams& P, const FCivilization& Civ, const FTownSite& Town, TArray<FTownBuilding>* OutByKind, int32 MaxBuildings, int32 MaxTrees)
 {
 	if (Town.bCliff) { BuildCliffTown(P, Civ, Town, OutByKind, MaxBuildings); }
 	else if (Civ.IsOrganic()) { BuildGrownTown(P, Civ, Town, OutByKind, MaxBuildings); }
 	else if (Civ.Age <= ETechAge::Iron) { BuildVillage(P, Civ, Town, OutByKind, MaxBuildings); }
-	else { BuildGridTown(P, Civ, Town, OutByKind, MaxBuildings); }
+	else { BuildGridTown(P, Civ, Town, OutByKind, MaxBuildings, MaxTrees); }
 }

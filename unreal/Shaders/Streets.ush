@@ -1,0 +1,221 @@
+// Slonk - the ground of a grid town (M_PlanetTerrain's settlement block, tools/planet_materials/terrain_material.py): its
+// streets and avenues, the pavements along them, the squares and gardens of its lots, and at night its lamps and its traffic.
+//
+// The plan is the town builder's (PlanetCities.cpp's FGridPlan, number for number): lots of a pitch each way, every fifth
+// column and seventh row of them an avenue, the town's heart where the first two cross; a street midway between one avenue
+// and the next (between the second and third column from it, and the second and third row). The buildings begin 6.5 m from a
+// street's middle, and 3 m over an avenue's edge, half a pitch from its own.
+//
+// Lengths are in cm, in the town's own frame from its heart. Everything is evened out to its mean as it goes under a pixel.
+
+#pragma once
+
+#include "/Slonk/Building.ush"
+
+static const float SLONK_ST_ROAD = 360.0;        // half a street's roadway
+static const float SLONK_ST_FRONT = 650.0;       // from its middle to where the lots begin
+static const float SLONK_ST_GREEN = 450.0;       // half the green down an avenue's middle
+static const float SLONK_ST_AVENUE = 1200.0;     // from its middle to its roadways' outer edge
+
+struct FSlonkStreets
+{
+	float3 Col;       // the ground's colour, and how much of it shows
+	float Cover;
+	float Rough;
+	float3 Emis;      // its lamps' light on it, and its traffic's own
+	float Hard;       // paved: level under foot, none of the wild ground's bumps
+};
+
+// Which towns there are, as the builder last laid them out (APlanetBody::ShowTowns): x 1 where it built the one with this
+// number, y how strong a town it is. Its place in the map is the number's low half, or one of the next three.
+float2 SlonkTownBuilt(Texture2D Map, uint H)
+{
+	for (uint K = 0u; K < 4u; ++K)
+	{
+		const uint I = (H + K) & 0xffffu;
+		const float4 T = Map.Load(int3(I & 255u, I >> 8, 0));
+		if (T.a < 0.5) { return 0.0; }
+		if (((uint)round(T.r * 255.0) << 8) + (uint)round(T.g * 255.0) == (H >> 16)) { return float2(1.0, T.b); }
+	}
+	return 0.0;
+}
+
+// The lane a point is in, of the roads that run one way: Off its place across the nearest road, from its middle; Out.x how far
+// it is from its own lane's middle, Out.y which way the lane goes, Out.z 1 on an avenue, w the roadway's cover.
+float4 SlonkStLane(float C, float D, float W)
+{
+	// C from the avenue's middle, D from the street's; both signed.
+	const float A = abs(C), S = abs(D);
+	const float Av = SlonkBdSpan(A, SLONK_ST_GREEN, SLONK_ST_AVENUE, W), St = SlonkBdSpan(S, -SLONK_ST_ROAD, SLONK_ST_ROAD, W);
+	if (A < S) { return float4(abs(A - 825.0) - 185.0, C > 0.0 ? 1.0 : -1.0, 1.0, Av); }
+	return float4(S - 175.0, D > 0.0 ? 1.0 : -1.0, 0.0, St);
+}
+
+// The traffic of one lane: X from its middle, V along the road. Rgb its colour by day, a how much of the ground it hides; Glow its
+// lamps. A car every Gap or so, at its lane's pace, where one is drawn; Way the lane's direction.
+float4 SlonkStCars(float X, float V, float Way, float Gap, float Pace, float Share, uint H, float Time, float2 W, float Night, out float3 Glow)
+{
+	const float Moved = Time * Pace / Gap;
+	const float S = V * Way / Gap - frac(Moved) + 0.5;
+	const float I = floor(S);
+	const uint Hc = SlonkBdMix(SlonkBdMix(H, (uint)(int)(I - floor(Moved)) + 40961u), Way > 0.0 ? 5u : 9u);
+	Glow = 0.0;
+	if (SlonkBdU(Hc) > Share) { return 0.0; }
+	const float Xs = (S - I - 0.5) * Gap - (SlonkBdU(SlonkBdMix(Hc, 2u)) - 0.5) * (Gap - 900.0);
+	const float Body = SlonkBdSpan(Xs, -215.0, 215.0, W.y) * SlonkBdSpan(X, -88.0, 88.0, W.x);
+	const float P = SlonkBdU(SlonkBdMix(Hc, 3u));
+	float3 C = P < 0.35 ? 0.55 : (P < 0.6 ? 0.05 : (P < 0.75 ? float3(0.3, 0.03, 0.03) : (P < 0.88 ? float3(0.04, 0.08, 0.22) : float3(0.22, 0.23, 0.24))));
+	// Its glass, before and behind.
+	C = lerp(C, 0.02, max(SlonkBdSpan(Xs, 40.0, 110.0, W.y), SlonkBdSpan(Xs, -170.0, -110.0, W.y)) * SlonkBdSpan(X, -72.0, 72.0, W.x));
+	// Its lamps: white ahead and on the road before it, red behind.
+	const float Ahead = Xs - 215.0;
+	const float Beam = Ahead > 0.0 ? exp(-Ahead / 420.0) * exp(-X * X / (2.0e4 + 60.0 * Ahead)) * smoothstep(0.0, 120.0, Ahead) : 0.0;
+	const float Lamp = SlonkBdSpan(Xs, 200.0, 225.0, W.y) * (SlonkBdSpan(abs(X), 45.0, 80.0, W.x));
+	const float Tail = SlonkBdSpan(Xs, -225.0, -205.0, W.y) * (SlonkBdSpan(abs(X), 45.0, 85.0, W.x));
+	Glow = Night * (float3(1.0, 0.95, 0.85) * (3.5 * Beam + 70.0 * Lamp) + float3(1.0, 0.05, 0.02) * 40.0 * Tail);
+	return float4(C, Body);
+}
+
+// The lamps along a road: U from its middle, V along it, Side how far out they stand, by turns on one side and the other.
+float SlonkStLamps(float U, float V, float Side, float W)
+{
+	const float Gap = 3000.0;
+	float Sum = 0.0;
+	const float I0 = floor(V / Gap);
+	for (int K = 0; K < 2; ++K)
+	{
+		const float I = I0 + K;
+		const float S = frac(I * 0.5) < 0.25 ? 1.0 : -1.0;
+		const float2 D = float2(U - S * Side, V - I * Gap) / 560.0;
+		const float Q = 1.0 / (1.0 + dot(D, D));
+		Sum += Q * Q;
+	}
+	return lerp(Sum, 0.16, saturate(W / Gap * 2.0 - 0.3));
+}
+
+// A point L of a town's ground: Pitch its lots', Rr its radius, H its number, Strong how strong a town it is; W the pixel's width
+// along x and y; Ground what the wild ground is there, Grass the world's living green, Green how
+// well things grow in it.
+FSlonkStreets SlonkGridStreets(float2 L, float Pitch, float Rr, uint H, bool bCity, float Strong, float Age, float2 W, float Night, float3 Light, float Time, float3 Ground, float3 Grass, float Green)
+{
+	FSlonkStreets O;
+	const float Wm = max(max(W.x, W.y), 1.0);
+	W = max(W, 1.0);
+	// Where it is in the plan: from the middles of the avenues either way, and of the streets between them.
+	const float2 Turn = float2(5.0, 7.0) * Pitch;
+	const float2 C = (frac(L / Turn + 0.5) - 0.5) * Turn;
+	const float2 D = float2(C.x > 0.0 ? C.x - 2.5 * Pitch : C.x + 2.5 * Pitch, C.y > 0.0 ? C.y - 2.5 * Pitch : C.y + 2.5 * Pitch);
+	const float2 A = abs(C), S = abs(D);
+	const float Edge = 0.5 * Pitch + 300.0;
+	const float R = length(L);
+	const float Heart = bCity && Age > 2.5 ? 7300.0 : 0.0;
+
+	const float4 Lx = SlonkStLane(C.x, D.x, W.x), Ly = SlonkStLane(C.y, D.y, W.y);
+	float Road = max(Lx.w, Ly.w);
+	// (The green stops short of a crossing, which the other road's own way through it leaves open.)
+	const float GreenWay = max(SlonkBdSpan(A.x, -SLONK_ST_GREEN + 40.0, SLONK_ST_GREEN - 40.0, W.x) * smoothstep(SLONK_ST_ROAD + 500.0, SLONK_ST_ROAD + 520.0, S.y) * smoothstep(1700.0, 1720.0, A.y),
+		SlonkBdSpan(A.y, -SLONK_ST_GREEN + 40.0, SLONK_ST_GREEN - 40.0, W.y) * smoothstep(SLONK_ST_ROAD + 500.0, SLONK_ST_ROAD + 520.0, S.x) * smoothstep(1700.0, 1720.0, A.x));
+	float Walk = max(max(SlonkBdSpan(S.x, -SLONK_ST_FRONT, SLONK_ST_FRONT, W.x), SlonkBdSpan(S.y, -SLONK_ST_FRONT, SLONK_ST_FRONT, W.y)), max(SlonkBdSpan(A.x, -Edge, Edge, W.x), SlonkBdSpan(A.y, -Edge, Edge, W.y)));
+
+	// Its lots: how built-up it is there, paved yards about the heart and gardens toward the edge, each lot its own.
+	const float2 Lot = round(L / Pitch), In = L / Pitch - Lot;
+	const uint Hl = SlonkBdMix(H, (uint)((int)Lot.x + 4096) * 65537u + (uint)((int)Lot.y + 4096));
+	const float D2 = dot(Lot, Lot) * Pitch * Pitch / (Rr * Rr);
+	const float Core = exp(-D2 / 0.05), Middle = (1.0 - saturate(D2)) * (1.0 - saturate(D2)) * saturate(0.45 + Strong);
+	const float Urban = saturate(max(1.4 * Core, 2.2 * Middle * Middle - 0.35) + 0.25 * (SlonkBdU(SlonkBdMix(Hl, 81u)) - 0.5));
+	const float3 M = float3(L * 0.01, 0.0);
+	// (Worn and patched by a tenth or so, in broad patches: more, and in small ones, it was dirty from the air.)
+	const float Mottle = 1.0 + 0.16 * (SlonkBdNoise(M * 0.13) - 0.5) * (1.0 - smoothstep(200.0, 800.0, Wm)) + 0.12 * (SlonkBdNoise(M * 1.3) - 0.5) * (1.0 - smoothstep(20.0, 80.0, Wm));
+	const float3 Lawn = lerp(Ground, Grass * (0.42 + 0.26 * SlonkBdU(SlonkBdMix(Hl, 82u))), 0.75 * Green);
+	const float3 Yard = lerp(float3(0.27, 0.265, 0.25), Ground, 0.25) * (0.8 + 0.3 * SlonkBdU(SlonkBdMix(Hl, 83u)));
+	// (A garden's hedges between one plot and the next, and beds in it.)
+	const float Hedge = max(SlonkBdSpan(In.x * Pitch, -45.0, 45.0, W.x), SlonkBdSpan(In.y * Pitch, -45.0, 45.0, W.y)) * (Urban < 0.5 ? 1.0 : 0.0);
+	float3 Garden = Lawn * lerp(1.0, 0.8 + 0.4 * SlonkBdNoise(M * 0.9 + 4.0), Wm < 200.0 ? 1.0 : 0.0);
+	Garden = lerp(Garden, Lawn * 0.45, 0.8 * Hedge);
+	O.Col = lerp(Garden, Yard * Mottle, smoothstep(0.35, 0.65, Urban));
+	O.Hard = smoothstep(0.35, 0.65, Urban);
+	O.Rough = 0.92;
+
+	// Pavements, roads, the green down an avenue, and between its roadways and its pavements where it is not built up.
+	const float Verge = (1.0 - smoothstep(0.35, 0.65, Urban)) * max(SlonkBdSpan(A.x, SLONK_ST_AVENUE + 250.0, Edge - 300.0, W.x) * smoothstep(SLONK_ST_FRONT, SLONK_ST_FRONT + 20.0, S.y) * smoothstep(Edge, Edge + 20.0, A.y),
+		SlonkBdSpan(A.y, SLONK_ST_AVENUE + 250.0, Edge - 300.0, W.y) * smoothstep(SLONK_ST_FRONT, SLONK_ST_FRONT + 20.0, S.x) * smoothstep(Edge, Edge + 20.0, A.x));
+	const float3 Slabs = Age > 3.5 ? float3(0.5, 0.5, 0.49) : (Age > 2.5 ? float3(0.33, 0.325, 0.31) : float3(0.26, 0.24, 0.21));
+	float3 Pave = Slabs * Mottle * (1.0 - 0.3 * max(SlonkBdLines(L.x, 60.0, 2.0, W.x), SlonkBdLines(L.y, 60.0, 2.0, W.y)));
+	float3 Tar = Age > 3.5 ? float3(0.2, 0.205, 0.215) : (Age > 2.5 ? float3(0.075, 0.075, 0.08) : float3(0.14, 0.12, 0.1));
+	Tar *= Mottle;
+	if (Age < 2.5)
+	{
+		// Setts, in courses.
+		const float Row = floor(L.y / 12.0);
+		const float Seen = 1.0 - smoothstep(3.0, 9.0, Wm);
+		Tar *= lerp(1.0, (0.75 + 0.5 * SlonkBdU(SlonkBdMix((uint)(int)Row, (uint)(int)floor(L.x / 18.0 + 0.5 * frac(Row * 0.5) * 2.0)))) * (1.0 - 0.5 * SlonkBdLines(L.y, 12.0, 1.6, W.y)), Seen);
+	}
+	const bool bAcross = Ly.w > Lx.w;       // the road this is of runs along x
+	const float4 Lane = bAcross ? Ly : Lx;
+	const float V = bAcross ? L.x : L.y;
+	const float2 Wl = bAcross ? W.yx : W.xy;
+	// (On both at once: a crossing, which no lines are painted over.)
+	const float Crossing = saturate(Lx.w + Ly.w - 1.0);
+	if (Age > 2.5 && Age < 3.5 && Wm < 150.0)
+	{
+		const float U = bAcross ? D.y : D.x, Uc = bAcross ? A.y : A.x;
+		const float Line = Lane.z > 0.5 ? SlonkBdSpan(Uc - 825.0, -6.0, 6.0, Wl.x) : SlonkBdSpan(U, -6.0, 6.0, Wl.x);
+		// How near the crossing road: its stripes for those on foot, and no line down the middle there.
+		const float Near = bAcross ? min(S.x - SLONK_ST_ROAD, abs(A.x - 825.0) - 375.0) : min(S.y - SLONK_ST_ROAD, abs(A.y - 825.0) - 375.0);
+		const float Dash = lerp(step(frac(V / 900.0), 0.34), 0.34, saturate(Wl.y / 450.0));
+		const float Zebra = SlonkBdSpan(Near, 60.0, 340.0, Wl.y) * lerp(step(frac(U / 100.0), 0.5), 0.5, saturate(Wl.x / 50.0));
+		Tar = lerp(Tar, 0.5, (1.0 - Crossing) * max(Line * Dash * step(420.0, Near), Zebra * 0.85) * (1.0 - smoothstep(60.0, 150.0, Wm)));
+	}
+	if (Age > 3.5)
+	{
+		// A lit line down each side of the way.
+		const float Uc = bAcross ? min(abs(S.y - SLONK_ST_ROAD), abs(A.y - SLONK_ST_AVENUE)) : min(abs(S.x - SLONK_ST_ROAD), abs(A.x - SLONK_ST_AVENUE));
+		const float Lit = SlonkBdSpan(Uc, -14.0, 14.0, Wl.x) * (1.0 - Crossing);
+		Tar = lerp(Tar, 0.6, 0.5 * Lit);
+	}
+	// The kerb.
+	const float Kerb = saturate(4.0 * Road * (1.0 - Road)) * (Wm < 40.0 ? 1.0 : 0.0);
+	O.Col = lerp(O.Col, Pave, Walk);
+	O.Col = lerp(O.Col, Lawn, max(GreenWay, Verge));
+	O.Col = lerp(O.Col, Tar, Road);
+	O.Col = lerp(O.Col, Slabs * 1.25, 0.7 * Kerb);
+	O.Hard = max(O.Hard, max(Walk * (1.0 - max(GreenWay, Verge)), Road));
+	O.Rough = lerp(O.Rough, 0.8, Road);
+	O.Emis = 0.0;
+
+	// Traffic, by day and by night: more of it about the heart. None on setts but a cart's worth.
+	const float Busy = (Age > 2.5 ? 1.0 : 0.15) * (0.1 + 0.45 * Urban) * (Lane.z > 0.5 ? 1.4 : 1.0);
+	if (Lane.w > 0.0 && Crossing < 0.5 && Wm < 700.0 && R > Heart)
+	{
+		float3 Glow;
+		const float4 Car = SlonkStCars(Lane.x, V, Lane.y, Lane.z > 0.5 ? 2600.0 : 3400.0, Lane.z > 0.5 ? 1300.0 : 800.0, Busy, SlonkBdMix(H, (uint)((int)round((bAcross ? L.y : L.x) / (0.5 * Pitch)) + 9000) * (bAcross ? 7u : 3u)), Time, float2(Wl.x, Wl.y), Night, Glow);
+		const float Fade = 1.0 - smoothstep(300.0, 700.0, Wm);
+		O.Col = lerp(O.Col, Car.rgb, Car.a * Fade); O.Rough = lerp(O.Rough, 0.3, Car.a * Fade);
+		O.Emis += Glow * Fade * Light.g;
+	}
+	// A city's heart: the square its landing pad stands in, a way round it, its stones laid in rings.
+	if (Heart > 0.0)
+	{
+		const float On = SlonkBdSpan(R, -Heart, Heart, Wm), Ring = SlonkBdSpan(R, Heart - 900.0, Heart - 100.0, Wm);
+		const float3 Stone = float3(0.44, 0.42, 0.38) * Mottle * (1.0 - 0.25 * SlonkBdLines(R, 400.0, 14.0, Wm)) * (1.0 - 0.12 * step(0.5, frac(atan2(L.y, L.x) * 3.8197 + 0.5 * step(0.5, frac(R / 800.0)))));
+		O.Col = lerp(O.Col, lerp(Stone, Tar, Ring), On);
+		O.Hard = max(O.Hard, On);
+		O.Rough = lerp(O.Rough, 0.75, On);
+	}
+	// The lamps.
+	if (Night > 0.0)
+	{
+		const float LampX = A.x < S.x ? SlonkStLamps(C.x, L.y, SLONK_ST_AVENUE + 80.0, W.y) * step(A.x, Edge + 600.0) : SlonkStLamps(D.x, L.y, SLONK_ST_ROAD + 60.0, W.y) * step(S.x, 1500.0);
+		const float LampY = A.y < S.y ? SlonkStLamps(C.y, L.x, SLONK_ST_AVENUE + 80.0, W.x) * step(A.y, Edge + 600.0) : SlonkStLamps(D.y, L.x, SLONK_ST_ROAD + 60.0, W.x) * step(S.y, 1500.0);
+		float Lamps = max(LampX, LampY) + (Heart > 0.0 ? 0.16 * exp(-(R / Heart) * (R / Heart) * 1.3) : 0.0);
+		Lamps *= Age > 2.5 ? 1.0 : 0.6;
+		O.Emis += Light * O.Col * (Night * (34.0 * Lamps + 0.8));
+		if (Age > 3.5)
+		{
+			const float Uc = min(min(abs(S.y - SLONK_ST_ROAD), abs(A.y - SLONK_ST_AVENUE)), min(abs(S.x - SLONK_ST_ROAD), abs(A.x - SLONK_ST_AVENUE)));
+			O.Emis += Light * (Night * 9.0 * SlonkBdSpan(Uc, -14.0, 14.0, Wm) * (1.0 - Crossing) * step(Heart, R));
+		}
+	}
+	O.Cover = 1.0;
+	return O;
+}
