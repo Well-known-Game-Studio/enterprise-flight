@@ -76,6 +76,8 @@ namespace SlonkBoat
 	SLONK_API const TCHAR* StandsText(EBoatOrder O, bool bOther);
 	/** What the recorder has of it. */
 	SLONK_API const TCHAR* LossText(const FBoatLoss& L);
+	/** The hour asked for at the console (slonk.Boat.Hour), its ways through put in the log; -1 when none is. */
+	int32 DevHour();
 }
 
 /** The seam a lost boat came through, off the bow: it goes where the ship goes, nearer if she is ordered close in, opens at
@@ -100,12 +102,15 @@ public:
 	void LeaveIt();
 	/** Its hour has come, or it has been left: nothing more is asked of it. */
 	bool IsOver() const { return HourAge >= 0.f || LeftAge >= 0.f; }
+	/** Which way it lies from the ship. */
+	const FVector& GetBearing() const { return Bearing; }
 
 	int32 MissionId = -1;
 	static constexpr double FarCm = 4.0e6;            // forty kilometres
 	static constexpr double NearCm = 1.3e6;           // thirteen, close in
 	static constexpr double TallCm = 1.4e6;           // its length
 	static constexpr double WideCm = 7.0e5;           // the plane it is drawn on
+	static constexpr double LostSightCm = 1.0e10;     // a hundred thousand kilometres astern of her there is nothing to draw
 
 private:
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Seam;
@@ -119,6 +124,9 @@ private:
 	/** Which way it lies from the ship, fixed in the world from the start; and how it stands up. */
 	FVector Bearing = FVector::ForwardVector, Upright = FVector::UpVector;
 	double Range = FarCm;
+	/** The eye from the ship, as both stood when the last frame was drawn: the camera moves after this ticks, and she before. */
+	FVector EyeOff = FVector::ZeroVector, ShipWas = FVector::ZeroVector;
+	bool bShipSeen = false;
 	float Age = 0.f, HourAge = -1.f, LeftAge = -1.f, Blow = 0.f;
 	bool bNear = false, bBoatOut = false, bBoatGoes = false, bStruck = false;
 	int32 Seed = 0;

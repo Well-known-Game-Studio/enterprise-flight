@@ -303,7 +303,8 @@ draws it in any state, for looking at.
 The fourth puzzle (`EMissionKind::LostBoat`, "One of our own boats"; the rules are `SlonkBoat` and what is seen of it
 `ALostBoat`, both in LostBoat.h). It comes one event in sixteen (the sixteenth after the glass world's, of the same
 separate draw), never within ten days of the last, and on the leviathan's terms: open space, and a live core. Or `ship
-mission dev lostboat`.
+mission dev lostboat`; with `slonk.Boat.Hour` set (0 and up) it is always that hour, and the ways through it are put in
+the log.
 
 A boat comes in over the bow, burned black down one side. By the number on it, it is in the ship's own bay at that
 moment. There is one aboard it: an officer who is also on duty, and is twenty to thirty-five years the younger there.
@@ -327,7 +328,7 @@ for whatever orders she stands by, and stops at the first thing that takes her.
 - **It can be worked out.** Every question takes orders away in pairs, and the board keeps every loss that is known and
   says of the orders as they stand whether one of them is in it. A captain who asks the three, reads and asks again
   comes through better than nine times in ten if every question is carried, and better than three in four with a crew
-  that carries three in four; by reading alone, about half the time; by guessing, one time in seven. No one set of
+  that carries three in four; by reading alone, about half the time; by a guess among the orders the first page is not against, one time in twelve. No one set of
   orders is good for more than one hour in eight.
 - **The two ways through are not the same.** Three times in four one of them keeps the boat in the bay, and the other
   does not. The rest of the orders have prices of their own, all on the board from the first line.
@@ -342,16 +343,19 @@ for whatever orders she stands by, and stops at the first thing that takes her.
 | Lost | −15 | Failed. The old one puts the boat into it ahead of her: a hard blow to the ship when the wave gets to her, and the last of the old one (`Boat.Lost`) |
 | Gone away from, by order, at warp, or down in a world's air | −10 | A buoy is left with the orders as they stand. A freighter is next on that line and cannot be turned: some hours later it meets it by those orders, and comes through (15) or does not (10 the less, and the crew carry it). The old one stays, on the same terms (`Boat.Left`) |
 
-What the orders cost, if she comes through by them: close in, a quarter of the hull; the core out, twelve hours to
-relight; the shields down, somebody burned; the boat away, the old one; her stern to it, nothing.
+What the orders cost, if she stands to it and come well or ill: close in, a quarter of the hull; the core out, twelve
+hours to relight. If she comes through by them: the shields down, somebody burned; the boat away, the old one. Her stern
+to it, nothing. A ship that goes away pays none of it.
 
 What the old road left counts here too: a ship that answered a lock (`Lock.Answered`) knows one thing more of the hour
-at sight, and so does one with somebody aboard who has met such an hour before (`Boat.Elder`); one that broke a lock
+at sight, and so does one with somebody aboard who has met such an hour before (`Boat.Elder`, and
+only while the old one is of the ship's company); one that broke a lock
 (`Lock.Broken`) has an hour the less.
 
 **In space.** The seam stands forty kilometres off, twenty degrees off the bow, a scratch of light fourteen kilometres
 long that keeps its bearing in the world and its distance from the ship whatever she does, and is left where it is when
-she goes to warp. Ordered close in she has it at thirteen; ordered out, the boat lies off her beam with its light going.
+she goes to warp, and taken away when it is a hundred thousand kilometres astern. Left by order at rest, it draws off. Ordered to lie bow or stern to it, the
+helm brings her round then and there, unless the captain has the stick (`AStarshipPawn::ComeAbout`). Ordered close in she has it at thirteen; ordered out, the boat lies off her beam with its light going.
 At the hour the seam opens in a second and a half and a wave comes out of it that goes over the ship; the boat runs for
 it, if it is to go; and it shuts (`Seam.ush`).
 

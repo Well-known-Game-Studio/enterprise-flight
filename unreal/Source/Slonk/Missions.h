@@ -308,7 +308,7 @@ public:
 	/*  And what became of the worlds under glass she has met, one mark a way: Glass.Opened (the lamp of the next is the
 	 *  better trimmed for what was learned there), Glass.Broken, Glass.Few, Glass.Left, Glass.Armed, Glass.Burned,
 	 *  Glass.Dark; nothing reads the rest yet. And how she met the hour one of her own boats came back from: Boat.Whole,
-	 *  Boat.Circle, Boat.Lost, Boat.Left; and Boat.Elder, somebody aboard who has met it before (the next such hour is that
+	 *  Boat.Circle, Boat.Lost, Boat.Left; and Boat.Elder, somebody aboard who has met it before (while they are aboard the next such hour is that
 	 *  much better known, as it is to a ship the road has let by; one that broke a lock on it has an hour less). */
 	bool Remembers(FName What) const { return Legacy.Contains(What); }
 	const TArray<FName>& GetLegacy() const { return Legacy; }
@@ -437,6 +437,8 @@ private:
 	void BoatAfter(FMission& M, const FMissionOption& O, bool bSuccess);
 	void EndBoat(FMission& M, const TCHAR* Exit);
 	void BoatFollows(FMission& M);
+	/** Somebody aboard who came in a boat like it and stayed (Boat.Elder is remembered; this is whether they are here still). */
+	bool IsElderAboard() const;
 	/** Closed from outside the captain's choices (the rock missed): complete, paid, reported. */
 	void CompleteOutside(FMission& M, const FString& Why, const FString& Text);
 	void Expire();

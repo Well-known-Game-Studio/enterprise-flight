@@ -478,6 +478,8 @@ void AStarshipPlayerController::PlayerTick(float DeltaTime)
 		Ship->SetFreeLook(bFreeLookHeld);
 	}
 
+	// An order to come about is the helm's until the stick is touched.
+	if (Ship->IsComingAbout() && FMath::Max3(FMath::Abs(Pitch), FMath::Abs(Yaw + YawKeyInput), FMath::Abs(RollInput)) > 0.15f) { Ship->BelayComeAbout(); }
 	if (!Ship->IsDebugSteering())
 	{
 		Ship->Movement->SetSteeringInput(Pitch, FMath::Clamp(Yaw + YawKeyInput, -1.f, 1.f), RollInput);

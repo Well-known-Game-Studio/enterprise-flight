@@ -229,15 +229,19 @@ events there were before it is read from the code: its draw is its own.
 `Slonk.Missions.Boat*` and `LostBoat` cover one of the ship's own boats come back. `BoatRules` takes two thousand hours by
 themselves: two ways of thirty-two through each, never the way she stands; six losses to nine; the boat to be kept in
 three of four; no one set of orders good for more than one in eight; how often a captain comes through who asks and
-reads, who only reads, and who guesses; what a question finds; and that every loss there can be has words of its own.
+reads, who only reads, and who guesses among what is not known to lose her; what a question finds; and that every loss there can be has words of its own.
 `LostBoat`: active with its five hours, the autopilot off the once; whose boat it is; the page that was lived on the board
 and none of the losses nobody has found; what each way out costs before any is taken; orders given and taken back with no
 hour gone and no line in the log; a page refused for orders known to lose her, read for others, and no more than two; the
 questions carried and not; the hours spent, and orders still to be given. `BoatWays`: every way of parting with its
-regard and what is remembered, the old one in the crew's book or not, the core out when it was ordered out, the freighter
-astern by the orders she was left, and what earlier missions left. `BoatRoll`: a hundred and fifty days lived twice, in
+regard and what is remembered, the old one in the crew's book or not, the core out when it was ordered out (lost or not),
+the freighter astern by the orders she was left, the officer whose boat it is killed while it waits, and what earlier
+missions left, with the old one of the last hour aboard and gone. `BoatRoll`: a hundred and fifty days lived twice, in
 open space and out of it. Not covered by a test, and seen in the game instead: the seam, the wave and the boat, the blow
-when it comes, the hull scorched, the one who is burned, and what the panel and the HUD say.
+when it comes, the hull scorched, the one who is burned, the ship brought round bow or stern to it, and what the panel and the HUD
+say (`slonk.Boat.Hour` picks the hour and puts the ways through it in the log). Covered by neither: the stick touched
+while she comes about, a game
+saved and loaded in the middle of it, the ship's clock put back, the officer transferred away, and a party named by hand.
 
 Writing one: make an `FSystems` (a roster seed gives the same people every time), drive the subsystems through
 their public API, assert with `TestEqual`/`TestTrue`. For anything that depends on the world (targets picked from

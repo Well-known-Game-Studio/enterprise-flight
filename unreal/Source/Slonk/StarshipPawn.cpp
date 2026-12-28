@@ -1634,6 +1634,7 @@ void AStarshipPawn::Tick(float DeltaTime)
 		// Movement ticks before this (pre-physics); set the input it will consume next frame.
 		Movement->SetSteeringInput(DebugSteer.X, DebugSteer.Y, DebugSteer.Z);
 	}
+	TickComeAbout(DeltaTime);
 	TickAutopilot(DeltaTime);
 	if (DebugLookTime > 0.f)
 	{
@@ -6473,6 +6474,33 @@ void AStarshipPawn::StepTimeScale(int32 Direction)
 	const FString T = Hold.IsEmpty() ? FString::Printf(TEXT("TIME %s"), *UGameClockSubsystem::Format(Clock->GetRequested())) : FString::Printf(TEXT("TIME %s asked; held at %s: %s"), *UGameClockSubsystem::Format(Clock->GetRequested()), *UGameClockSubsystem::Format(Clock->GetScale()), *Hold);
 	ScreenMessage(T, FColor::Cyan, 3.f);
 	UE_LOG(LogTemp, Log, TEXT("Clock: %s"), *T);
+}
+
+void AStarshipPawn::ComeAbout(const FVector& Dir)
+{
+	ComeAboutTo = Dir.GetSafeNormal();
+	ComeAboutTime = ComeAboutTo.IsNearlyZero() ? 0.f : 40.f;
+	ComeAboutWas = ComeAboutError();
+}
+
+FVector2D AStarshipPawn::ComeAboutError() const
+{
+	return FVector2D(FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(FVector::DotProduct(ComeAboutTo, GetActorUpVector()), -1.0, 1.0))),
+		FMath::RadiansToDegrees(FMath::Atan2(FVector::DotProduct(ComeAboutTo, GetActorRightVector()), FVector::DotProduct(ComeAboutTo, GetActorForwardVector()))));
+}
+
+void AStarshipPawn::TickComeAbout(float DeltaTime)
+{
+	if (ComeAboutTime <= 0.f || !Movement) { return; }
+	ComeAboutTime -= DeltaTime;
+	// Steered as the autopilot steers, at half the rudder. Given up at warp, on the ground, or to the autopilot.
+	const FVector2D Err = ComeAboutError();
+	const FVector2D Rate = DeltaTime > 1e-4f ? FVector2D(Err.X - ComeAboutWas.X, FMath::FindDeltaAngleDegrees(ComeAboutWas.Y, Err.Y)) / DeltaTime : FVector2D::ZeroVector;
+	ComeAboutWas = Err;
+	const bool bThere = Err.GetAbsMax() < 0.7 && Rate.GetAbsMax() < 1.0;
+	if (bThere || AutopilotState != 0 || Movement->bLanded || (WarpDrive && WarpDrive->IsWarpEngaged())) { ComeAboutTime = 0.f; }
+	if (ComeAboutTime <= 0.f) { ComeAboutTime = 0.f; Movement->SetSteeringInput(0.f, 0.f, 0.f); return; }
+	Movement->SetSteeringInput((float)FMath::Clamp(Err.X * 0.1 + Rate.X * 0.02, -0.5, 0.5), (float)FMath::Clamp(Err.Y * 0.1 + Rate.Y * 0.02, -0.5, 0.5), 0.f);
 }
 
 void AStarshipPawn::SetAutopilot(int32 Mode, double StandoffKm, float Seconds)

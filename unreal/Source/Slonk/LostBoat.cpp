@@ -23,6 +23,22 @@ namespace
 	bool BoatIsAway(int32 Orders) { return ((Orders >> (int32)EBoatOrder::Boat) & 1) != 0; }
 }
 
+static TAutoConsoleVariable<int32> CVarBoatHour(TEXT("slonk.Boat.Hour"), -1, TEXT("Dev: the hour the next of the ship's own boats comes back from (0 and up; the ways through it go in the log); -1: any"));
+
+int32 SlonkBoat::DevHour()
+{
+	const int32 Secret = CVarBoatHour.GetValueOnGameThread();
+	if (Secret < 0) { return -1; }
+	const FBoatHour H = Hour(Secret);
+	for (int32 P = 0; P < Plans; ++P)
+	{
+		if (FirstLoss(H, P) >= 0) { continue; }
+		FString T; for (int32 k = 0; k < OrderCount; ++k) { T += (k == 0 ? TEXT("") : TEXT(", ")) + FString(StandsText((EBoatOrder)k, Set(P, (EBoatOrder)k))); }
+		UE_LOG(LogTemp, Log, TEXT("Lost boat: hour %d is come through by orders %d (%s)"), Secret, P, *T);
+	}
+	return Secret;
+}
+
 FBoatHour SlonkBoat::Hour(int32 Secret)
 {
 	// Drawn backwards: the two ways through first, then losses that are in neither, one after another, till every other
@@ -133,7 +149,7 @@ const TCHAR* SlonkBoat::LossText(const FBoatLoss& L)
 		{ EBoatOrder::Station, EBoatOrder::Boat, {
 			{ TEXT("Somebody has to be near it to see which way it turns. Nobody was, and it turned toward her."),
 			  TEXT("The boat had forty kilometres to run. The wave met it half way, and brought it back to her a good deal faster than it went.") },
-			{ TEXT("That near, the boat in the bay and the boat outside were one boat. The bay was where they met."),
+			{ TEXT("That near, the old boat and the new one were one boat. The bay was where they met."),
 			  TEXT("The boat lit its drive in the mouth of it, and the seam took that for the hour, and opened all the way, with the ship on the sill.") } } },
 		{ EBoatOrder::Core, EBoatOrder::Shields, {
 			{ TEXT("The shields held. They held it in, with the core."),
@@ -146,7 +162,7 @@ const TCHAR* SlonkBoat::LossText(const FBoatLoss& L)
 			{ TEXT("With the core cold the dish was dark, and what it sweeps out of her way it did not sweep. Gravel, mostly. There was a great deal of gravel."),
 			  TEXT("She was held stern to it on the thrusters alone, and they could not keep her there. It had her broadside in the end.") } } },
 		{ EBoatOrder::Core, EBoatOrder::Boat, {
-			{ TEXT("The boat in the bay is tuned to the core, as they all are, and the boat outside is tuned to the boat in the bay. It came down that line like a pull on a bell rope."),
+			{ TEXT("The boats are tuned to the core, as they all are, and the old one is tuned to the seam as well. It came down that line like a pull on a bell rope."),
 			  TEXT("The boat went out through the core's own field, as they always do, and for once was not let go of. It came back through the starboard nacelle.") },
 			{ TEXT("With the core cold the brightest thing aboard was the cell in the boat. It came for that, through the bay doors."),
 			  TEXT("There was no beam to see the boat clear, with the core cold. It drifted back under her, and lit its drive there.") } } },
@@ -156,7 +172,7 @@ const TCHAR* SlonkBoat::LossText(const FBoatLoss& L)
 			{ TEXT("The bridge is forward. There is nobody to say what came after that."),
 			  TEXT("It came in at the bay doors, and there is nothing behind those that would stop anything.") } } },
 		{ EBoatOrder::Shields, EBoatOrder::Boat, {
-			{ TEXT("The shields came up with one boat inside them and one out, and they are the same boat. Something had to give, and it was the bay."),
+			{ TEXT("The shields came up round two boats, and they are the same boat. Something had to give, and it was the bay."),
 			  TEXT("The boat was let out by a gap in the shields, and something else was let in by it.") },
 			{ TEXT("It went through the bare hull without much interest until it came to the boat."),
 			  TEXT("The boat's wash came back on a bare hull, with the wave behind it.") } } },
@@ -287,9 +303,17 @@ void ALostBoat::Tick(float DeltaTime)
 	Range = FMath::FInterpTo((float)Range, (float)(bNear ? NearCm : FarCm), DeltaTime, 0.7f);
 	const bool bGone = !S || LeftAge >= 0.f || (S->WarpDrive && S->WarpDrive->IsWarpEngaged());
 	if (!bGone) { SetActorLocation(S->GetActorLocation() + Bearing * Range, false, nullptr, ETeleportType::TeleportPhysics); }
+	// (Left at rest it draws off, so that it is she who is clear of it. Out of sight astern it is done with: at warp she would
+	// have it past where anything can be drawn within a breath or two.)
+	else if (LeftAge >= 0.f && S && !(S->WarpDrive && S->WarpDrive->IsWarpEngaged())) { AddActorWorldOffset(Bearing * (6.0e5 * LeftAge * DeltaTime), false, nullptr, ETeleportType::TeleportPhysics); }
 	const FVector At = GetActorLocation();
+	if (S && FVector::DistSquared(At, S->GetActorLocation()) > FMath::Square(LostSightCm)) { Destroy(); return; }
+	// The eye: she has moved this frame and the camera has not yet, so it is taken from where it stood by her when both were
+	// last drawn. (A camera a long way from her, or one the origin has just been moved under, tells nothing: the last is kept.)
 	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
-	const FVector Eye = PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : S ? S->GetActorLocation() : At + FVector::ForwardVector;
+	if (S && bShipSeen && PC && PC->PlayerCameraManager) { const FVector Off = PC->PlayerCameraManager->GetCameraLocation() - ShipWas; if (Off.SizeSquared() < FMath::Square(5.0e6)) { EyeOff = Off; } }
+	if (S) { ShipWas = S->GetActorLocation(); bShipSeen = true; }
+	const FVector Eye = S ? S->GetActorLocation() + EyeOff : At + FVector::ForwardVector;
 	Seam->SetWorldLocationAndRotation(At, FRotationMatrix::MakeFromZY((Eye - At).GetSafeNormal(), Upright).ToQuat());
 	Seam->SetWorldScale3D(FVector(WideCm / 100.0, TallCm / 100.0, 1.0));
 	const float T = HourAge;
