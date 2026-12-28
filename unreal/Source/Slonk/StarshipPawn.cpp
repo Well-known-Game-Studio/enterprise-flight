@@ -6537,7 +6537,7 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 	};
 	for (TActorIterator<APlanetBody> It(GetWorld()); It; ++It) { Test(*It, It->GetRadiusCm()); }
 	for (TActorIterator<AStarBody> It(GetWorld()); It; ++It) { Test(*It, It->GetRadiusCm()); }
-	for (TActorIterator<AGlassWorld> It(GetWorld()); It; ++It) { Test(*It, AGlassWorld::RadiusCm); }
+	for (TActorIterator<AGlassWorld> It(GetWorld()); It; ++It) { Test(*It, AGlassWorld::WallCm); }
 	FVector Aim = D, Goal = O.Location;
 	bool bClimb = false;
 	if (Block)

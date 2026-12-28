@@ -39,7 +39,7 @@ EGlassTurn SlonkGlass::Century(EGlassTemper T, FGlassState& S, EGlassSend Send, 
 	const EGlassSend Heard = bHeard && (Send == EGlassSend::Sums || Send == EGlassSend::Law || Send == EGlassSend::Name) ? Send : EGlassSend::Quiet;
 	const bool bAgain = Heard != EGlassSend::Quiet && Heard == S.Last;
 	const bool bOdd = (S.Centuries % 2) == 1;   // (one telling or the other of the same thing)
-	const bool bBusy = Send != EGlassSend::Quiet && Heard == EGlassSend::Quiet;   // (the ship was at something: it is not to be said that nothing came)
+	const bool bBusy = (Send != EGlassSend::Quiet || !bHeard) && Heard == EGlassSend::Quiet;   // (the ship was at something: it is not to be said that nothing came)
 	const TCHAR* Said = TEXT(""); const TCHAR* And = TEXT("");
 	int32 dL = 0, dC = 0, dA = 0;
 	switch (T)
@@ -213,8 +213,9 @@ AGlassWorld* AGlassWorld::Spawn(UWorld* W, AStarshipPawn* InShip, const FString&
 		if (bRoom) { Off = Try; break; }
 	}
 	if (Off.IsZero()) { return nullptr; }   // (asked again as the ship moves on)
-	// Its axis leans across the line of sight, so that both its poles' snows are seen come and go.
-	const FTransform At(FRotationMatrix::MakeFromZX((Up + 0.28 * Side - 0.15 * Ahead).GetSafeNormal(), -Off.GetSafeNormal()).ToQuat(), InShip->GetActorLocation() + Off);
+	// Its axis leans, and lies across the line of sight, so that both its poles' snows are seen come and go; and its own +X
+	// is to the ship, wherever there was room for it (the fires they light under her are drawn there).
+	const FTransform At(FRotationMatrix::MakeFromXZ(-Off.GetSafeNormal(), (Up + 0.28 * Side - 0.15 * Ahead).GetSafeNormal()).ToQuat(), InShip->GetActorLocation() + Off);
 	AGlassWorld* A = W->SpawnActorDeferred<AGlassWorld>(AGlassWorld::StaticClass(), At, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	if (!A) { return nullptr; }
 	A->DisplayName = Name; A->MissionId = InMissionId; A->Ship = InShip; A->Off = Off; A->Seed = Secret;
@@ -304,7 +305,6 @@ void AGlassWorld::Tick(float DeltaTime)
 	Now = Now + (Want - Now) * K;
 	Fire = FMath::Max(Fire - DeltaTime / 14.f, 0.f);
 	Opened = FMath::Clamp(Opened + (bGone ? DeltaTime / 6.f : 0.f), 0.f, 1.f);
-	if (bGone && Opened >= 1.f && Wall->GetUnscaledSphereRadius() > (float)GroundCm) { Wall->SetSphereRadius((float)GroundCm); }
 	// The year goes round in thirty-six seconds, until their time is the stars'.
 	Year = FMath::Frac(Year + DeltaTime / SlonkGlass::YearSeconds * (1.f - Opened));
 	if (!Mat) { return; }

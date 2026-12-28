@@ -1446,7 +1446,7 @@ bool FSlonkMissionGlassWaysTest::RunTest(const FString& Parameters)
 		{
 			FGlassUnderTest G(Keepers, {}, Seed); G.Stand(GlassFrom(2, 3, Awe));
 			const int32 Got = Regard(G, TEXT("Few"));
-			if (!G.Out.bSuccess) { TestTrue(TEXT("not carried: the hour is gone and a century with it"), G.M().IsOpen() && G.State().Centuries == 1 && G.M().Chronicle.Last().Contains(TEXT("nothing that reached them"))); return false; }
+			if (!G.Out.bSuccess) { TestTrue(TEXT("not carried: the hour is gone and a century with it"), G.M().IsOpen() && G.State().Centuries == 1 && G.M().Chronicle.Last().Contains(TEXT("nothing that reached them")) && G.M().Chronicle.Last().Contains(TEXT("For the rest")) && !G.M().Chronicle.Last().Contains(TEXT("Nothing was sent"))); return false; }
 			Came[Awe] = (int32)G.M().People;
 			return TestTrue(TEXT("over, with friends aboard"), G.Over(EMissionState::Completed, TEXT("Few")) && G.Relation() == 1 && Got == FewRegard[Awe] && G.S.Missions->Remembers(TEXT("Glass.Few")));
 		}));
@@ -1482,6 +1482,14 @@ bool FSlonkMissionGlassWaysTest::RunTest(const FString& Parameters)
 		else { bBadly = true; TestTrue(TEXT("and nothing learned: another may go"), !G.Knows(TEXT("Known")) && G.Offered(TEXT("Officer")) && !G.Board().Contains(TEXT("two great houses"))); }
 	}
 	TestTrue(TEXT("seen to go well, and badly"), bWell && bBadly);
+	// Of several named for the work the one who goes is let off the rest of it, and the others are named still.
+	{
+		FGlassUnderTest G(Rivals); TArray<int32> Named;
+		for (const FCrewMember& C : G.S.Roster->GetRoster()) { if (C.Department == ECrewDepartment::Science && C.IsFit() && C.IsAboard() && Named.Num() < 3) { Named.Add(C.Id); } }
+		if (!TestTrue(TEXT("three named, and one put down"), Named.Num() == 3 && G.S.Missions->SetParty(G.Id, Named, G.Reply) && G.Act(TEXT("Officer")))) { return false; }
+		int32 Older = 0; for (int32 Id : Named) { const FCrewMember* C = G.S.Roster->Find(Id); if (C && C->MonthsApart == 8) { ++Older; TestFalse(TEXT("the one who went is let off"), G.M().Party.Contains(Id)); } }
+		TestTrue(TEXT("one went, two are named still, and the reply says so"), Older == 1 && G.M().Party.Num() == 2 && G.Out.Text.Contains(TEXT("let off the rest")));
+	}
 	// A party named and none of it able to stand: what wants a hand waits for another to be named, and an order does not.
 	{
 		FGlassUnderTest G(Keepers); const TArray<int32> Nobody = { 987654 };

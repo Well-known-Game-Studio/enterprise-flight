@@ -490,25 +490,28 @@ void UMissionSubsystem::AdvanceSeconds(float Seconds, const FMissionShipState& S
 	}
 	// A world under glass is left by a ship that goes to warp, or a long way off: it stands where it is. Its hours too
 	// are spent by what is done and not by the clock; but of one she has gone away from, the end is known when it comes.
+	GlassLookSeconds -= RealSeconds;
+	const bool bLook = GlassLookSeconds <= 0.f;
+	if (bLook) { GlassLookSeconds = 1.f; }
 	for (FMission& M : Missions)
 	{
 		if (M.Kind != EMissionKind::GlassWorld) { continue; }
 		// (No word from astern reaches a ship held in a fold: it is waiting for her when she is out.)
 		if (!M.IsOpen()) { if (M.FollowAtHours > 0.0 && H >= M.FollowAtHours && !IsHeldInTime()) { GlassFollows(M); } continue; }
 		if (M.State != EMissionState::Active) { continue; }
-		const AGlassWorld* Body = AGlassWorld::FindByMission(GetWorld(), M.Id);
-		if (!bFirstLook && ((Ship.bAtWarp && !IsDriveCold()) || (Body && Body->IsLeftBy(Ship.Location)))) { EndGlass(M, TEXT("Left")); continue; }
+		AGlassWorld* Body = AGlassWorld::FindByMission(GetWorld(), M.Id);
+		// (At warp once she is out of reach of it: a drive engaged with her nose to the glass is stopped by it, as by any
+		// world, and she has gone nowhere.)
+		if (!bFirstLook && ((Ship.bAtWarp && !IsDriveCold() && (!Body || !Body->InReachOf(Ship.Location))) || (Body && Body->IsLeftBy(Ship.Location)))) { EndGlass(M, TEXT("Left")); continue; }
 		M.DeadlineStardate = Stardate() + M.HoursLeft / 24.0;
 		if (GetWorld() && !Body) { SpawnGlass(M); }
 		// Going out of hail of it at impulse, she is told what going on will be taken for.
 		const bool bAstray = Body && Body->IsAtRest() && !Body->InReachOf(Ship.Location);
-		if (bAstray && !bGlassAstray) { Report(TEXT("We are out of hail of the glass, Captain. Nothing is lost by it yet; but a million kilometres off, we shall have left them to it."), FLinearColor(1.f, 0.85f, 0.5f), ECrewDepartment::Helm); }
-		if (Body) { bGlassAstray = bAstray; }
+		if (bAstray && !Body->bToldAstray) { Report(TEXT("We are out of hail of the glass, Captain. Nothing is lost by it yet; but a million kilometres off, we shall have left them to it."), FLinearColor(1.f, 0.85f, 0.5f), ECrewDepartment::Helm); }
+		if (Body) { Body->bToldAstray = bAstray; }
 		// The board says who would be put down, and whether the core is lit: the crew and the hours change those too.
-		GlassLookSeconds -= RealSeconds;
-		if (GlassLookSeconds <= 0.f)
+		if (bLook)
 		{
-			GlassLookSeconds = 1.f;
 			const FString Text = GlassText(M);
 			if (M.Stages.Num() > 0 && !M.Stages[0].Text.Equals(Text, ESearchCase::CaseSensitive)) { M.Stages[0].Text = Text; Dirty(); }
 		}
@@ -845,8 +848,9 @@ void UMissionSubsystem::GlassAfter(FMission& M, const FMissionOption& O, bool bS
 		if (Who)
 		{
 			if (bSuccess) { M.Site = Who->Styled(); }
-			Say(FString::Printf(TEXT("%s was gone a minute, and is twenty months older."), *Who->Styled()));
-			M.Party.Reset();   // (one was named to go, and has been: the rest of the work is the departments' again)
+			// (One of those named for the work, if any were, has been and is let off the rest of it: the others are still named.)
+			const bool bNamed = M.Party.Remove(ActLead) > 0;
+			Say(FString::Printf(TEXT("%s was gone a minute, and is twenty months older%s."), *Who->Styled(), bNamed ? TEXT(", and is let off the rest of the work") : TEXT("")));
 			R->LiveApart(ActLead, 20, FString::Printf(TEXT("under the glass%s"), M.Group.IsNone() ? TEXT("") : *FString::Printf(TEXT(", among the %s"), *M.Group.ToString())), bSuccess ? ECrewSkill::Diplomacy : ECrewSkill::Security);
 		}
 		RefreshGlass(M);
@@ -969,10 +973,10 @@ void UMissionSubsystem::EndGlass(FMission& M, const TCHAR* Exit)
 		Legacy.AddUnique(TEXT("Glass.Left"));
 		int32 After = 0; SlonkGlass::LeftAlone(SlonkGlass::Temper(M.Secret), S, FMath::FloorToInt(M.HoursLeft + 0.01), After);
 		M.FollowAtHours = Hours() + FMath::Max(After, 1);
-		if (!bSent) { Done(10, TEXT("left as it was found"), TEXT("Nothing was sent them, and nothing was said. A star that did not move is gone out of their sky, and that will be in their books.")); }
+		if (!bSent) { Done(10, TEXT("left as it was found"), TEXT("Nothing was sent them, and nothing was said. A star that did not move is going out of their sky, and that will be in their books.")); }
 		else
 		{
-			const FString Text = TEXT("A star that did not move is gone out of their sky. What it sent them they have yet.");
+			const FString Text = TEXT("A star that did not move is going out of their sky. What it sent them they have yet.");
 			ActSaid += (ActSaid.IsEmpty() ? TEXT("") : TEXT(" ")) + Text;
 			M.Standing = 0; M.Log.Add(TEXT("      ") + Text); Close(M, EMissionState::Abandoned, TEXT("left to them")); PayScience(M, Text);
 		}
@@ -1011,7 +1015,9 @@ void UMissionSubsystem::GlassFollows(FMission& M)
 	const EGlassTurn Turn = SlonkGlass::LeftAlone(SlonkGlass::Temper(M.Secret), SlonkGlass::Taken(M.Gauges), FMath::FloorToInt(M.HoursLeft + 0.01), After);
 	FString Text;
 	// (Seen as it is, too, where the ship has not gone out of sight of it after all.)
-	if (AGlassWorld* Body = AGlassWorld::FindByMission(GetWorld(), M.Id))
+	AGlassWorld* Body = AGlassWorld::FindByMission(GetWorld(), M.Id);
+	const bool bStayed = Body && Body->InReachOf(Last.Location);
+	if (Body)
 	{
 		FGlassState Gone = SlonkGlass::Taken(M.Gauges); Gone.Learning = 0;
 		if (Turn == EGlassTurn::Opened) { Body->Open(false); }
@@ -1021,11 +1027,11 @@ void UMissionSubsystem::GlassFollows(FMission& M)
 	}
 	if (Turn == EGlassTurn::Opened)
 	{
-		Text = FString::Printf(TEXT("The shell has opened, and from inside. The %s did it by themselves, with nobody in their sky."), *People);
+		Text = FString::Printf(TEXT("The shell has opened, and from inside. The %s did it by themselves, with %s."), *People, bStayed ? TEXT("the ship looking on") : TEXT("nobody in their sky"));
 		Legacy.AddUnique(TEXT("Glass.Opened")); Legacy.Remove(TEXT("Glass.Left"));
-		if (X && !M.Group.IsNone()) { X->RecordContact(M.Group.ToString(), M.TargetName, 1, TEXT("They opened their own sky, some hours after the ship had left it")); }
-		Felt(TEXT("World.Opened"), 0.7f, TEXT("The world the ship left behind opened its own sky"));
-		AddStanding(30, FString::Printf(TEXT("%s: word from astern"), *M.Title));
+		if (X && !M.Group.IsNone()) { X->RecordContact(M.Group.ToString(), M.TargetName, 1, bStayed ? TEXT("They opened their own sky, some hours after the ship had done with it") : TEXT("They opened their own sky, some hours after the ship had left it")); }
+		Felt(TEXT("World.Opened"), 0.7f, TEXT("The world the ship had left to itself opened its own sky"));
+		AddStanding(30, FString::Printf(TEXT("%s: %s"), *M.Title, bStayed ? TEXT("opened, after all") : TEXT("word from astern")));
 	}
 	else if (Turn == EGlassTurn::Armed)
 	{
@@ -1040,7 +1046,7 @@ void UMissionSubsystem::GlassFollows(FMission& M)
 		Legacy.AddUnique(Turn == EGlassTurn::Burned ? TEXT("Glass.Burned") : TEXT("Glass.Dark"));
 		Felt(TEXT("World.Lost"), M.Marks.Contains(TEXT("Sent")) ? 0.6f : 0.5f, M.Marks.Contains(TEXT("Sent")) ? TEXT("The world the ship spoke to and left is dark") : TEXT("The world the ship found, and passed by, is dark"));
 	}
-	M.Log.Add(FString::Printf(TEXT("%.1f  From astern: %s"), Stardate(), *Text));
+	M.Log.Add(FString::Printf(TEXT("%.1f  %s: %s"), Stardate(), bStayed ? TEXT("Seen from the ship") : TEXT("From astern"), *Text));
 	Report(FString::Printf(TEXT("Captain, the world under glass. %s"), *Text), Turn == EGlassTurn::Opened ? FLinearColor(0.6f, 1.f, 0.6f) : FLinearColor(1.f, 0.75f, 0.5f), ECrewDepartment::Science);
 	Dirty();
 }

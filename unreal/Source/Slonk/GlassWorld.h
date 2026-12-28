@@ -107,9 +107,10 @@ public:
 	bool IsLeftBy(const FVector& Where) const { return bAnchored && FVector::Dist(GetActorLocation(), Where) > LeftCm; }
 
 	int32 MissionId = -1;
+	/** The bridge has been told that she is out of hail of it. */
+	bool bToldAstray = false;
 	static constexpr double RadiusCm = 2.0e7;        // two hundred kilometres
 	static constexpr double WallCm = 2.025e7;
-	static constexpr double GroundCm = 1.86e7;
 	static constexpr double OffCm = 6.4e7;           // its middle from the ship, when she comes to rest
 	static constexpr double ReachCm = 3.0e9;         // thirty thousand kilometres
 	static constexpr double LeftCm = 1.0e11;
@@ -119,7 +120,8 @@ private:
 	UPROPERTY() FString DisplayName;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Mat;
 	/** What a hull or a beam meets: a little outside the sphere it is drawn on, so that a ship against the shell has her
-	 *  camera outside it too; and once the shell is gone, the ground. */
+	 *  camera outside it too. (The shell gone, it is where their air begins, and the sphere is drawn there still: she comes
+	 *  no nearer.) */
 	UPROPERTY() TObjectPtr<USphereComponent> Wall;
 	TWeakObjectPtr<AStarshipPawn> Ship;
 	/** Where it lies from the ship until she is at rest. */

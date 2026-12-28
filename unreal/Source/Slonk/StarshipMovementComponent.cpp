@@ -974,7 +974,7 @@ FVector UStarshipMovementComponent::UpdateProximity(const FVector& Here, const F
 		{
 			for (TActorIterator<APlanetBody> It(World); It; ++It) { ProximityCandidates.Add({ *It, It->GetRadiusCm() }); }
 			for (TActorIterator<AStarBody> It(World); It; ++It) { ProximityCandidates.Add({ *It, It->GetRadiusCm() }); }
-			for (TActorIterator<AGlassWorld> It(World); It; ++It) { ProximityCandidates.Add({ *It, AGlassWorld::RadiusCm }); }
+			for (TActorIterator<AGlassWorld> It(World); It; ++It) { ProximityCandidates.Add({ *It, AGlassWorld::WallCm }); }
 		}
 	}
 	// Among the bodies our straight-line path would pass through (within ThreatRadii), keep the tightest cap.

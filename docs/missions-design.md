@@ -227,7 +227,8 @@ world's air, would leave it astern with nobody having chosen to).
 The third puzzle (`EMissionKind::GlassWorld`, "A world under glass"; the rules are `SlonkGlass` and the body
 `AGlassWorld`, both in GlassWorld.h). It comes one event in sixteen (the sixteenth after the leviathan's, of the same
 separate draw), never within ten days of the last, and only with a live core and nothing else about: no world or
-station within thirty thousand kilometres, no star within ten of its radii and as far again as that, and no wormhole (`FMissionShipState::bDeepSpace`). Or
+station within thirty thousand kilometres, no star within ten of its radii and thirty thousand
+kilometres more, and no wormhole (`FMissionShipState::bDeepSpace`). Or
 `ship mission dev glassworld`.
 
 A shell of glass four hundred kilometres across stands off the bow, with a sea, weather and towns under it, and a
@@ -293,7 +294,7 @@ round between them, and what the ship has sent is seen on the ground. Fields and
 learn, roads run between them under treaties, fires burn between armed camps, a war is a great many of them, and a ring
 of fires stands on the ground under the ship for as long as she is a sign to them. The light reddens as the lamp fails.
 Opened, the shell parts from the poles down and the day comes in; broken, it cracks first. The ship is slowed coming up
-to it as to any world, and stopped by it. The guns reach it from thirty kilometres off the shell, and the first shot is
+to it as to any world, and stopped by it (at the edge of their air, once the shell is gone). The guns reach it from thirty kilometres off the shell, and the first shot is
 felt under it for a year. `slonk.Glass.Look`
 draws it in any state, for looking at.
 
