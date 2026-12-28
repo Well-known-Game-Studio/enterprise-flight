@@ -821,7 +821,8 @@ void SlonkWeather::Generate(const FPlanetWeatherSpec& Spec, int32 W, int32 H, TA
 			const FVector E = FVector::CrossProduct(FVector::ZAxisVector, V.At).GetSafeNormal(), Nn = FVector::CrossProduct(V.At, E);
 			// Carried east or west by the wind, a little off the parallel, and swinging slowly as the winds change.
 			const float Swing = Life > 0.0 ? 0.3f * FMath::Sin((float)FMath::Fmod(Spec.Time / Life * 0.8, 1.0) * 2.f * PI + v * 2.4f) : 0.f;
-			const float Turn = (WeatherUnit(S = WeatherHash(S, 33u)) - 0.5f) * 0.6f + (WeatherUnit(S = WeatherHash(S, 34u)) < 0.5f ? 0.f : PI) + Swing;
+			const float Unit33 = WeatherUnit(S = WeatherHash(S, 33u));
+			const float Turn = (Unit33 - 0.5f) * 0.6f + (WeatherUnit(S = WeatherHash(S, 34u)) < 0.5f ? 0.f : PI) + Swing;
 			V.Down = E * FMath::Cos(Turn) + Nn * FMath::Sin(Turn);
 			V.Across = FVector::CrossProduct(V.At, V.Down);
 			V.Length = FMath::Lerp(0.2f, 0.5f, WeatherUnit(S = WeatherHash(S, 35u)));

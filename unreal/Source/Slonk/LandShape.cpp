@@ -219,26 +219,26 @@ struct FLandGrounds::FLattice
 	/** The points each one's ground lies over, from the least across and up to the most. */
 	TMap<int32, FIntRect> Lies;
 	/** The point nearest a cell of the grid. */
-	FORCEINLINE int32 At(int32 X, int32 Y, int32 Step) const
+	FORCEINLINE int32 At(int32 X, int32 Y, int32 GridStep) const
 	{
-		return FMath::Clamp(ShapeDiv(Y + Step / 2, Step) - Y0, 0, H - 1) * W + FMath::Clamp(ShapeDiv(X + Step / 2, Step) - X0, 0, W - 1);
+		return FMath::Clamp(ShapeDiv(Y + GridStep / 2, GridStep) - Y0, 0, H - 1) * W + FMath::Clamp(ShapeDiv(X + GridStep / 2, GridStep) - X0, 0, W - 1);
 	}
-	double Read(const TArray<float>& A, double X, double Y, int32 Step) const
+	double Read(const TArray<float>& A, double X, double Y, int32 GridStep) const
 	{
-		const double Fx = FMath::Clamp(X / Step - X0, 0.0, W - 1.0), Fy = FMath::Clamp(Y / Step - Y0, 0.0, H - 1.0);
+		const double Fx = FMath::Clamp(X / GridStep - X0, 0.0, W - 1.0), Fy = FMath::Clamp(Y / GridStep - Y0, 0.0, H - 1.0);
 		const int32 I = FMath::Min((int32)Fx, W - 2), J = FMath::Min((int32)Fy, H - 2), K = J * W + I;
 		return FMath::Lerp(FMath::Lerp((double)A[K], (double)A[K + 1], Fx - I), FMath::Lerp((double)A[K + W], (double)A[K + W + 1], Fx - I), Fy - J);
 	}
 	/** How deep a lake's bed lies so far in from its shore, where it is shaped as far as Far in and the land about has such relief. */
-	static double LakeDepth(const FLandShapeTune& Tune, double Relief, double In, double Far) { return Tune.LakeDeep * Relief * FMath::Min(In / FMath::Max(Far, 1.0), 1.0); }
+	static double LakeDepth(const FLandShapeTune& GridTune, double Relief, double In, double Far) { return GridTune.LakeDeep * Relief * FMath::Min(In / FMath::Max(Far, 1.0), 1.0); }
 	/** What a cell of a lake is to the land about it (bLine: a valley runs on there under it), and how deep under the lake's level. */
 	enum class EBed : uint8 { /** Its bed near its shore, shaped as land is. */ Shaped, /** A valley's floor, drowned. */ Valley, /** Further in: the model's own, the land's way out. */ Deep };
-	EBed BedAt(int32 X, int32 Y, int32 Step, const FLandShapeTune& Tune, bool bLine, double& OutDepth) const
+	EBed BedAt(int32 X, int32 Y, int32 GridStep, const FLandShapeTune& GridTune, bool bLine, double& OutDepth) const
 	{
 		OutDepth = 0.0;
 		if (!bLakes) { return EBed::Deep; }
-		const double In = Read(InLake, X, Y, Step), Far = Read(Band, X, Y, Step);
-		OutDepth = LakeDepth(Tune, Read(Relief, X, Y, Step), In, Far);
+		const double In = Read(InLake, X, Y, GridStep), Far = Read(Band, X, Y, GridStep);
+		OutDepth = LakeDepth(GridTune, Read(Relief, X, Y, GridStep), In, Far);
 		if (In >= Far) { return EBed::Deep; }
 		if (!bLine) { return EBed::Shaped; }
 		OutDepth += LakeMouthCm;
