@@ -3,6 +3,7 @@
 #include "Exploration.h"
 #include "Frontier.h"
 #include "Impactor.h"
+#include "GlassWorld.h"
 #include "Leviathan.h"
 #include "GameClock.h"
 #include "CrewRoster.h"
@@ -314,6 +315,8 @@ void AStarshipHUD::DrawHUD()
 					if (Obj->Kind == EMissionKind::TimeLoop) { T += FString::Printf(TEXT("   PASS %d   %.1f H"), Obj->Pass + 1, Mis->PassHoursLeft(*Obj)); }
 					// A leviathan alongside: how far off the beam it lies, and the hours of work before it is against the hull.
 					if (Obj->Kind == EMissionKind::Leviathan) { T += Mis->PassHoursLeft(*Obj) < 0.5 ? FString(TEXT("   AGAINST THE HULL")) : FString::Printf(TEXT("   %.0f KM OFF   %.0f H"), ALeviathan::StationCm(Mis->PassHoursLeft(*Obj)) / 1.0e5, Mis->PassHoursLeft(*Obj)); }
+					// A world under glass: the hours in its lamp.
+					if (Obj->Kind == EMissionKind::GlassWorld) { T += FString::Printf(TEXT("   LAMP %.0f H"), Mis->PassHoursLeft(*Obj)); }
 					if (Mis->TargetKindOf(*Obj) != EMissionTarget::None) { T += Mis->IsAtTarget(*Obj) ? TEXT("   IN RANGE") : FString::Printf(TEXT("   AT %s"), *Mis->TargetNameOf(*Obj).ToUpper()); }
 					if (Mis->Active().Num() > 1) { T += FString::Printf(TEXT("   +%d MORE"), Mis->Active().Num() - 1); }
 					if (Offers > 0 || Mis->Unread() > 0) { T += FString::Printf(TEXT("   (%d offered, %d unread)"), Offers, Mis->Unread()); }
@@ -697,6 +700,16 @@ void AStarshipHUD::GatherNavObjects(bool bForce)
 		NavObjects.Add(O);
 	}
 	for (TActorIterator<AImpactor> It(World); It; ++It)
+	{
+		FNavObject O;
+		O.Actor = *It;
+		O.Label = It->GetDisplayName();
+		O.Kind = ENavObjectKind::Target;
+		O.Location = It->GetActorLocation();
+		O.RadiusCm = It->Radius;
+		NavObjects.Add(O);
+	}
+	for (TActorIterator<AGlassWorld> It(World); It; ++It)
 	{
 		FNavObject O;
 		O.Actor = *It;

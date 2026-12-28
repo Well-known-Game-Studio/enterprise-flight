@@ -235,6 +235,8 @@ struct FCrewMember
 	UPROPERTY(BlueprintReadOnly) ECrewActivity Activity = ECrewActivity::OnWatch;
 	/** Day of the year they were born on, for the birthday in the mess. */
 	UPROPERTY(BlueprintReadOnly) int32 Birthday = 0;
+	/** Months lived apart from the ship's own time and not yet a year of age (LiveApart). */
+	UPROPERTY() int32 MonthsApart = 0;
 
 	FString FullName() const { return LastName.IsEmpty() ? FirstName : FirstName + TEXT(" ") + LastName; }
 	/** "Lt. Cmdr. Rhys Dahl", or "Dr. Elena Vasquez" for the medical head. */
@@ -466,6 +468,9 @@ public:
 	/** Days gone by the stars that nobody aboard lived (a ship thrown forward in time): the stardate moves, and the
 	 *  crew's own days do not. */
 	void SkipDays(int32 Days);
+	/** One of the crew has lived months that nobody else aboard did (put down where time runs fast): older by them,
+	 *  grown in a skill by them, and marked by them for good. */
+	void LiveApart(int32 Id, int32 Months, const FString& Where, ECrewSkill Skill);
 	void Save();
 	/** Mark the roster changed; it is written a few seconds later, or at the day's end. */
 	void RequestSave();

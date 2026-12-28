@@ -5,6 +5,7 @@
 #include "PlanetBody.h"
 #include "PlanetTerrainComponent.h"
 #include "StarBody.h"
+#include "GlassWorld.h"
 #include "SpaceVessel.h"
 #include "WormholeMouth.h"
 
@@ -973,6 +974,7 @@ FVector UStarshipMovementComponent::UpdateProximity(const FVector& Here, const F
 		{
 			for (TActorIterator<APlanetBody> It(World); It; ++It) { ProximityCandidates.Add({ *It, It->GetRadiusCm() }); }
 			for (TActorIterator<AStarBody> It(World); It; ++It) { ProximityCandidates.Add({ *It, It->GetRadiusCm() }); }
+			for (TActorIterator<AGlassWorld> It(World); It; ++It) { ProximityCandidates.Add({ *It, AGlassWorld::WallCm }); }
 		}
 	}
 	// Among the bodies our straight-line path would pass through (within ThreatRadii), keep the tightest cap.
@@ -1030,6 +1032,7 @@ FVector UStarshipMovementComponent::UpdateProximity(const FVector& Here, const F
 	ProximityBodyName = BestBody->GetActorNameOrLabel();
 	if (const APlanetBody* Planet = Cast<APlanetBody>(BestBody)) { if (!Planet->PlanetName.IsEmpty()) { ProximityBodyName = Planet->PlanetName; } }
 	if (const AStarBody* Star = Cast<AStarBody>(BestBody)) { if (!Star->StarName.IsEmpty()) { ProximityBodyName = Star->StarName; } }
+	if (const AGlassWorld* Glass = Cast<AGlassWorld>(BestBody)) { ProximityBodyName = Glass->GetDisplayName(); }
 	return BestDir;
 }
 
