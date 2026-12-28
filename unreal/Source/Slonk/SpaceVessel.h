@@ -112,11 +112,14 @@ public:
 
 	/** Radius of a sphere enclosing the vessel (cm). */
 	UFUNCTION(BlueprintPure, Category = "Vessel")
-	float GetBoundingRadiusCm() const { return SizeCm * 0.6f; }
+	float GetBoundingRadiusCm() const { return FMath::Max(SizeCm * 0.6f, MeshRadiusCm); }
 
 	/** Build (or rebuild) the meshes from Seed. Game worlds only. */
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Vessel")
 	void Rebuild();
+
+private:
+	float MeshRadiusCm = 0.f;
 
 protected:
 	virtual void BuildMeshes(UDynamicMesh* HullMesh, UDynamicMesh* GlowMesh, FRandomStream& Rng) {}
@@ -199,7 +202,7 @@ enum class EShipWarpPhase : uint8
 	Afterimages,
 };
 
-/** Which Starfleet design a procedural ship follows. Auto lets the seed pick. */
+/** Which design a procedural ship follows. Auto lets the seed pick. */
 UENUM(BlueprintType)
 enum class EStarshipClass : uint8
 {
@@ -210,6 +213,8 @@ enum class EStarshipClass : uint8
 	Miranda,
 	/** The big explorer: oval saucer, long leaning neck, long engineering hull with a flared tail, slender nacelles level with the hull. */
 	Excelsior,
+	Freighter,
+	Visitor,
 };
 
 /** Saucer, neck, engineering hull, pylons and nacelles after one of the film-era Starfleet classes. Patrols around
@@ -230,7 +235,7 @@ public:
 
 	/** The class actually built (resolved from the seed when ShipClass is Auto). */
 	UFUNCTION(BlueprintPure, Category = "Ship")
-	EStarshipClass GetBuiltClass() const { return BuiltClass; }
+	EStarshipClass GetBuiltClass() const;
 
 	/** Jump to warp towards a world-space destination; the ship patrols there afterwards. */
 	UFUNCTION(BlueprintCallable, Category = "Ship|Warp")
@@ -295,7 +300,6 @@ protected:
 	virtual void OnMeshesBuilt() override;
 
 private:
-	EStarshipClass BuiltClass = EStarshipClass::Constitution;
 	void PickWaypoint();
 	bool bAwayRun = false;
 	virtual bool WantsHidden() const override { return bAwayRun; }
@@ -379,6 +383,8 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Station")
 	EStationStyle Style = EStationStyle::Auto;
+
+	EStationStyle GetBuiltStyle() const;
 
 protected:
 	virtual void BuildMeshes(UDynamicMesh* HullMesh, UDynamicMesh* GlowMesh, FRandomStream& Rng) override;

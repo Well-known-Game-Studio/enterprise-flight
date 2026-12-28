@@ -26,10 +26,7 @@ public:
 	/** The home system's deep-space stations (K-7, Regula, Epsilon IX, Vanguard): out on their own beyond
 	 *  MinDeepSpaceAu, beside a nebula where one lies that far out. Called once the nebulae exist. */
 	void SpawnDeepSpaceStations();
-	/** One ship by name at Loc, holding station there (no warp, no patrol): a mission's freighter, derelict or
-	 *  stranger. A civilian hull is a Miranda in merchant colours. Returns it, or null. */
-	/** A hull holding station for an encounter: a freighter, a Starfleet hull, or (bAlien) a stranger's: no class
-	 *  of ours in her lines' colours, larger, lit in a colour nobody uses. */
+	/** Mission encounter at rest. Alien contacts and civilian transports have dedicated hulls. */
 	ASpaceVessel* SpawnNamedShip(const FString& Name, const FVector& Loc, bool bCivilian, bool bAlien = false);
 	/** A station of this style at Loc with Ships patrol hulls about it (the frontier's outposts and starbases). */
 	class ASpaceStation* SpawnStation(const FString& Name, EStationStyle Style, const FVector& Loc, int32 Ships, int32 SeedValue);

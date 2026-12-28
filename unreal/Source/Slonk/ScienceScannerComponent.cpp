@@ -1,6 +1,7 @@
 // Slonk - science sensors.
 
 #include "ScienceScannerComponent.h"
+#include "VesselDesign.h"
 #include "CrewRoster.h"
 #include "PlanetBody.h"
 #include "StarBody.h"
@@ -753,7 +754,7 @@ void UScienceScannerComponent::FactsForVessel(const AActor* A, FScanRecord& R) c
 	if (const ASpaceStation* St = Cast<ASpaceStation>(A))
 	{
 		const TCHAR* Style = TEXT("Starfleet");
-		switch (St->Style)
+		switch (St->GetBuiltStyle())
 		{
 		case EStationStyle::Spacedock: Style = TEXT("Spacedock-type"); break;
 		case EStationStyle::K7: Style = TEXT("K-type deep space"); break;
@@ -770,17 +771,13 @@ void UScienceScannerComponent::FactsForVessel(const AActor* A, FScanRecord& R) c
 	}
 	if (const AProceduralStarship* Sh = Cast<AProceduralStarship>(A))
 	{
-		const TCHAR* Class = TEXT("Starfleet");
-		switch (Sh->GetBuiltClass())
-		{
-		case EStarshipClass::Constitution: Class = TEXT("Constitution-class"); break;
-		case EStarshipClass::Miranda: Class = TEXT("Miranda-class"); break;
-		case EStarshipClass::Excelsior: Class = TEXT("Excelsior-class"); break;
-		default: break;
-		}
-		R.Facts.Add(FString::Printf(TEXT("%s starship, %.0f m"), Class, Sh->SizeCm / 100.f));
+		const EStarshipClass Type = Sh->GetBuiltClass();
+		const FString Description = Type == EStarshipClass::Visitor ? TEXT("Unidentified vessel") :
+			Type == EStarshipClass::Freighter ? TEXT("Civilian cargo vessel") :
+			FString::Printf(TEXT("%s-class starship"), SlonkDesign::ClassName(Type));
+		R.Facts.Add(FString::Printf(TEXT("%s, %.0f m"), *Description, Sh->SizeCm / 100.f));
 		R.Facts.Add(FString::Printf(TEXT("Hull %d%%, %s"), FMath::RoundToInt(100.f * Sh->Health / FMath::Max(Sh->MaxHealth, 1.f)), Sh->IsInWarp() ? TEXT("at warp") : Sh->Velocity.Size() > 100.0 ? TEXT("under impulse") : TEXT("station keeping")));
-		if (Roll(R.Key, 10) < 0.35f) { R.Discovery = TEXT("Registry and crew roster cross-referenced"); R.Bonus += 40; R.BonusNotes.Add(TEXT("discovery +40")); }
+		if (Type != EStarshipClass::Visitor && Roll(R.Key, 10) < 0.35f) { R.Discovery = TEXT("Registry and crew roster cross-referenced"); R.Bonus += 40; R.BonusNotes.Add(TEXT("discovery +40")); }
 		return;
 	}
 	if (const AStarshipPawn* Craft = Cast<AStarshipPawn>(A))

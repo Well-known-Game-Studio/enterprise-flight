@@ -114,7 +114,17 @@ namespace SlonkMesh
 	{
 		EnsureCCW(Profile);
 		FGeometryScriptRevolveOptions RO;
-		PF::AppendRevolvePolygon(M, Opts(), Xf, Profile, RO, 0.f, Steps);
+		// A pole-to-pole profile already contains both end caps. The path
+		// generator welds each pole. Revolving the closing axis edge as a
+		// polygon would create a stack of zero-area triangles on the axis.
+		if (Profile.Num() >= 3 && Profile[0].X == 0. && Profile.Last().X == 0.)
+		{
+			PF::AppendRevolvePath(M, Opts(), Xf, Profile, RO, Steps, false);
+		}
+		else
+		{
+			PF::AppendRevolvePolygon(M, Opts(), Xf, Profile, RO, 0.f, Steps);
+		}
 	}
 
 	/** Revolve about a vertical axis through Centre; Scale stretches the result along local X/Y (an oval saucer). */
@@ -135,8 +145,12 @@ namespace SlonkMesh
 	inline void Extrude(UDynamicMesh* M, const FVector& Origin, const FVector& AxisU, const FVector& AxisV, TArray<FVector2D> Outline, float Thickness)
 	{
 		EnsureCCW(Outline);
-		const FRotator Rot = FRotationMatrix::MakeFromXY(AxisU.GetSafeNormal(), AxisV.GetSafeNormal()).Rotator();
-		PF::AppendSimpleExtrudePolygon(M, Opts(), FTransform(Rot, Origin), Outline, Thickness, 0, true, EGeometryScriptPrimitiveOriginMode::Center);
+		// UE 5.8's simple extrusion emits its last path position twice. Use
+		// exactly two sections, with U and V along the sweep frame's Y and Z.
+		const FRotator Rot = FRotationMatrix::MakeFromYZ(AxisU, AxisV).Rotator();
+		const FVector End(Thickness * .5, 0., 0.);
+		const TArray<FTransform> Path = { FTransform(-End), FTransform(End) };
+		PF::AppendSweepPolygon(M, Opts(), FTransform(Rot, Origin), Outline, Path);
 	}
 
 	/** Rounded rectangle outline centred on the origin. */

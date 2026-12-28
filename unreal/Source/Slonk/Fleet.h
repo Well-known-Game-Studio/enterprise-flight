@@ -79,6 +79,10 @@ struct FFleetShip
 	/** "USS Hood": the vessel's display name, the key everywhere. */
 	UPROPERTY(BlueprintReadOnly) FString Name;
 	UPROPERTY(BlueprintReadOnly) FString ShipClass;
+	// Old saves have no hull recipe. Freeze the first resolved design when binding them.
+	UPROPERTY() int32 HullVersion = 0;
+	UPROPERTY() int32 HullSeed = 0;
+	UPROPERTY() float HullLengthCm = 0.f;
 	UPROPERTY(BlueprintReadOnly) int32 Seed = 0;
 	UPROPERTY(BlueprintReadOnly) FCrewMember Captain;
 	/** The heads of department. */

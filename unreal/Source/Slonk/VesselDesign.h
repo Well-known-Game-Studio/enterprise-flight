@@ -1,0 +1,38 @@
+#pragma once
+
+#include "SpaceVessel.h"
+
+struct FFleetShip;
+
+namespace SlonkDesign
+{
+	// The fleet keeps the physical recipe separate from its crew and operational state.
+	struct FRecipe
+	{
+		EStarshipClass Class;
+		int32 Seed;
+		float LengthCm;
+		int32 Version = 1;
+	};
+
+	inline bool IsFleetClass(EStarshipClass Class)
+	{
+		return Class == EStarshipClass::Constitution || Class == EStarshipClass::Miranda || Class == EStarshipClass::Excelsior;
+	}
+
+	FRecipe Patrol(const FString& Registry, const FFleetShip* Record);
+	const TCHAR* ClassName(EStarshipClass Class);
+	EStarshipClass ResolveShip(EStarshipClass Class, FRandomStream& Stream);
+	EStationStyle ResolveStation(EStationStyle Style, FRandomStream& Stream);
+
+	// Construction dimensions are fractions of overall length, in ship-local coordinates.
+	struct FLayout
+	{
+		int32 Count;
+		float Span;
+		float Rake;
+	};
+	FLayout Layout(EStarshipClass Class, int32 Seed);
+	void BuildEncounter(EStarshipClass Class, const FLayout& Plan, float Length, UDynamicMesh* Hull,
+		UDynamicMesh* Glow, UDynamicMesh* Warm, TArray<FRunningLight>& Lamps);
+}

@@ -1,4 +1,7 @@
 #include "SpaceTraffic.h"
+#include "Fleet.h"
+#include "Engine/GameInstance.h"
+#include "VesselDesign.h"
 #include "StarSystem.h"
 #include "StarBody.h"
 #include "Nebula.h"
@@ -20,29 +23,19 @@ namespace
 	const TCHAR* StationNames[] = { TEXT("Starbase 11"), TEXT("Starbase 6"), TEXT("Starbase 47"), TEXT("Starbase 24"), TEXT("Starbase 12"), TEXT("Starbase 74"), TEXT("Starbase 375"), TEXT("Starbase 234") };
 	const TCHAR* DeepSpaceNames[] = { TEXT("Deep Space Station K-7"), TEXT("Regula Station"), TEXT("Epsilon IX"), TEXT("Vanguard") };
 
-	/** The class each name was in the films: Reliant and Saratoga were Mirandas, the TNG-era Hood, Potemkin,
-	 *  Lexington and Farragut Excelsiors, the rest Constitutions. */
-	EStarshipClass ClassForName(const TCHAR* Name)
+	void ConfigurePatrol(AProceduralStarship& Ship, const FString& Name, FRandomStream& Rng)
 	{
-		const FString N(Name);
-		if (N == TEXT("Reliant") || N == TEXT("Saratoga") || N == TEXT("Valiant")) { return EStarshipClass::Miranda; }
-		if (N == TEXT("Hood") || N == TEXT("Potemkin") || N == TEXT("Lexington") || N == TEXT("Farragut") || N == TEXT("Melbourne") || N == TEXT("Repulse") || N == TEXT("Gage") || N == TEXT("Fearless") || N == TEXT("Berlin")) { return EStarshipClass::Excelsior; }
-		if (N == TEXT("Lantree") || N == TEXT("Brattain") || N == TEXT("Tecumseh") || N == TEXT("Shenandoah")) { return EStarshipClass::Miranda; }
-		return EStarshipClass::Constitution;
-	}
-
-	/** The factor a class cruises at on her legs (the same table as the fleet's records). */
-	float CruiseFor(EStarshipClass C) { return C == EStarshipClass::Excelsior ? 8.f : C == EStarshipClass::Miranda ? 6.f : 7.f; }
-
-	/** Lengths in cm: Constitution refit 305 m, Miranda 243 m, Excelsior 467 m, with some spread. */
-	float SizeForClass(EStarshipClass C, FRandomStream& Rng)
-	{
-		switch (C)
-		{
-		case EStarshipClass::Miranda: return 24300.f * Rng.FRandRange(0.92f, 1.08f);
-		case EStarshipClass::Excelsior: return 46700.f * Rng.FRandRange(0.92f, 1.08f);
-		default: return 30500.f * Rng.FRandRange(0.92f, 1.08f);
-		}
+		// Retain the historical two draws so changes to a hull cannot move subsequent traffic.
+		Rng.RandRange(1, 1 << 20);
+		Rng.FRand();
+		auto* Game = Ship.GetWorld()->GetGameInstance();
+		const auto* Fleet = Game ? Game->GetSubsystem<UFleetSubsystem>() : nullptr;
+		const auto Recipe = SlonkDesign::Patrol(Name, Fleet ? Fleet->Find(Name) : nullptr);
+		Ship.VesselName = Name;
+		Ship.Seed = Recipe.Seed;
+		Ship.ShipClass = Recipe.Class;
+		Ship.SizeCm = Recipe.LengthCm;
+		Ship.CruiseWarpFactor = UFleetSubsystem::CruiseFactor(SlonkDesign::ClassName(Recipe.Class));
 	}
 
 	EStationStyle StyleForName(const FString& Name)
@@ -125,12 +118,7 @@ void ASpaceTraffic::SpawnPatrolShip(FRandomStream& Rng, const FVector& Loc, cons
 	const FTransform Xf(FRotator(0.f, Rng.FRandRange(0.f, 360.f), 0.f), Loc);
 	AProceduralStarship* Ship = World->SpawnActorDeferred<AProceduralStarship>(AProceduralStarship::StaticClass(), Xf, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	if (!Ship) { return; }
-	Ship->Seed = Rng.RandRange(1, 1 << 20);
-	const FString Name = NextShipName();
-	Ship->ShipClass = ClassForName(*Name.RightChop(4));
-	Ship->CruiseWarpFactor = CruiseFor(Ship->ShipClass);
-	Ship->SizeCm = SizeForClass(Ship->ShipClass, Rng);
-	Ship->VesselName = Name;
+	ConfigurePatrol(*Ship, NextShipName(), Rng);
 	const float Tint = Rng.FRandRange(0.55f, 0.72f);
 	Ship->HullColor = FLinearColor(Tint, Tint * Rng.FRandRange(0.98f, 1.04f), Tint * Rng.FRandRange(1.0f, 1.1f));
 	Ship->GlowColor = Rng.FRand() < 0.75f ? FLinearColor(0.35f, 0.6f, 1.0f) : FLinearColor(1.0f, 0.35f, 0.15f);
@@ -150,21 +138,25 @@ ASpaceVessel* ASpaceTraffic::SpawnNamedShip(const FString& Name, const FVector& 
 	AProceduralStarship* Ship = World->SpawnActorDeferred<AProceduralStarship>(AProceduralStarship::StaticClass(), Xf, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	if (!Ship) { return nullptr; }
 	Ship->Seed = Rng.RandRange(1, 1 << 20);
-	Ship->ShipClass = bCivilian ? EStarshipClass::Miranda : EStarshipClass::Excelsior;
-	Ship->CruiseWarpFactor = CruiseFor(Ship->ShipClass);
-	Ship->SizeCm = SizeForClass(Ship->ShipClass, Rng);
+	Ship->ShipClass = bAlien ? EStarshipClass::Visitor : bCivilian ? EStarshipClass::Freighter : EStarshipClass::Excelsior;
+	Ship->CruiseWarpFactor = UFleetSubsystem::CruiseFactor(SlonkDesign::ClassName(Ship->ShipClass));
+	Ship->SizeCm = (bCivilian && !bAlien ? 24300.f : 46700.f) * Rng.FRandRange(.92f, 1.08f);
 	Ship->VesselName = Name;
 	if (bAlien)
 	{
-		// Of no known design: the builder has only our classes, so hers is the big explorer's lines a third larger,
-		// in a dark bronze-violet nobody paints a hull, lit magenta, with the accents in the same strange light.
+		// Keep the encounter scale while giving the visitor its own geometry.
 		Ship->SizeCm *= 1.35f;
-		Ship->HullColor = FLinearColor(0.2f, 0.14f, 0.26f); Ship->GlowColor = FLinearColor(1.0f, 0.35f, 0.9f);
-		Ship->WarmGlowColor = FLinearColor(0.9f, 0.2f, 1.0f);
-		Ship->HullAccentColors = { FLinearColor(0.45f, 0.3f, 0.2f), FLinearColor(0.3f, 0.18f, 0.4f) };
-		Ship->HullMetallic = 0.6f; Ship->HullRoughness = 0.3f;
+		Ship->HullColor = FLinearColor(0.39f, 0.29f, 0.50f); Ship->GlowColor = FLinearColor(0.20f, 0.65f, 0.96f);
+		Ship->WarmGlowColor = FLinearColor(0.88f, 0.34f, 0.71f);
+		Ship->HullAccentColors = { FLinearColor(0.69f, 0.45f, 0.26f), FLinearColor(0.53f, 0.62f, 0.72f) };
+		Ship->HullMetallic = 0.32f; Ship->HullRoughness = 0.42f;
 	}
-	else if (bCivilian) { const float T = Rng.FRandRange(0.4f, 0.55f); Ship->HullColor = FLinearColor(T * 1.1f, T, T * 0.85f); Ship->GlowColor = FLinearColor(1.0f, 0.6f, 0.25f); }
+	else if (bCivilian)
+	{
+		Ship->HullColor = FLinearColor(.54f, .49f, .41f);
+		Ship->HullAccentColors = { FLinearColor(.18f, .21f, .23f), FLinearColor(.64f, .24f, .08f) };
+		Ship->GlowColor = FLinearColor(.28f, .72f, 1.f);
+	}
 	else { Ship->HullColor = FLinearColor(0.3f, 0.32f, 0.38f); Ship->GlowColor = FLinearColor(0.4f, 1.0f, 0.6f); }
 	Ship->HomeLocation = Loc;
 	Ship->PatrolRadiusCm = 0.0;
@@ -306,12 +298,7 @@ void ASpaceTraffic::SpawnStartShips()
 		const FTransform Xf(FRotator(0.f, Rng.FRandRange(0.f, 360.f), 0.f), Loc);
 		AProceduralStarship* Ship = World->SpawnActorDeferred<AProceduralStarship>(AProceduralStarship::StaticClass(), Xf, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 		if (!Ship) { continue; }
-		Ship->Seed = Rng.RandRange(1, 1 << 20);
-		const FString Name = NextShipName();
-		Ship->ShipClass = ClassForName(*Name.RightChop(4));
-		Ship->CruiseWarpFactor = CruiseFor(Ship->ShipClass);
-		Ship->SizeCm = SizeForClass(Ship->ShipClass, Rng);
-		Ship->VesselName = Name;
+		ConfigurePatrol(*Ship, NextShipName(), Rng);
 		Ship->GlowColor = FLinearColor(0.35f, 0.6f, 1.0f);
 		Ship->HomeLocation = Base;
 		Ship->PatrolRadiusCm = StartSpreadCm * 1.5;
@@ -331,3 +318,30 @@ void ASpaceTraffic::SpawnStartShips()
 		}
 	}
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkVesselPatrols, "Slonk.Vessel.StockRegistry",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FSlonkVesselPatrols::RunTest(const FString&)
+{
+	TMap<EStarshipClass,int32> Counts;
+	TSet<int32> Keys;
+	for (const TCHAR* Name : ShipNames)
+	{
+		const auto Recipe = SlonkDesign::Patrol(FString::Printf(TEXT("USS %s"), Name), nullptr);
+		++Counts.FindOrAdd(Recipe.Class);
+		Keys.Add(Recipe.Seed);
+	}
+	TestEqual(TEXT("Distinct registry seeds"), Keys.Num(), int32(UE_ARRAY_COUNT(ShipNames)));
+	for (const auto Class : { EStarshipClass::Constitution, EStarshipClass::Miranda, EStarshipClass::Excelsior })
+	{
+		const int32 Count = Counts.FindRef(Class);
+		UE_LOG(LogTemp, Display, TEXT("Patrol designs %s %d"), SlonkDesign::ClassName(Class), Count);
+		TestTrue(TEXT("Each class has at least one tenth of the fresh registry"), 10*Count >= int32(UE_ARRAY_COUNT(ShipNames)));
+	}
+	return true;
+}
+#endif

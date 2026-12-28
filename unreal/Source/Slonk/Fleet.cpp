@@ -1,6 +1,7 @@
 // Slonk - the fleet: the other ships' crews and missions, their troubles and our hand in them.
 
 #include "Fleet.h"
+#include "VesselDesign.h"
 #include "Kismet/GameplayStatics.h"
 #include "EngineUtils.h"
 #include "WarpDriveComponent.h"
@@ -162,7 +163,7 @@ void UFleetSubsystem::ScanShips()
 	for (TActorIterator<AProceduralStarship> It(W); It; ++It)
 	{
 		const FString N = It->GetDisplayName();
-		if (!N.StartsWith(TEXT("USS ")) || It->IsDying()) { continue; }
+		if (!SlonkDesign::IsFleetClass(It->GetBuiltClass()) || !N.StartsWith(TEXT("USS ")) || It->IsDying()) { continue; }
 		FFleetShip* S = FindMutable(N);
 		if (S && S->bLost)
 		{
@@ -178,9 +179,15 @@ void UFleetSubsystem::ScanShips()
 			FString Home, System = UScienceScannerComponent::SystemNameAt(W, It->GetActorLocation());
 			double Best = TNumericLimits<double>::Max();
 			for (TActorIterator<ASpaceStation> St(W); St; ++St) { const double D = FVector::Dist(St->GetActorLocation(), It->GetActorLocation()); if (D < Best) { Best = D; Home = St->GetDisplayName(); } }
-			static const TCHAR* ClassNames[] = { TEXT("Constitution"), TEXT("Constitution"), TEXT("Miranda"), TEXT("Excelsior") };
-			Ships.Add(MakeShip(N, ClassNames[FMath::Clamp((int32)It->GetBuiltClass(), 0, 3)], Home, System));
+			Ships.Add(MakeShip(N, SlonkDesign::ClassName(It->GetBuiltClass()), Home, System));
 			S = &Ships.Last(); S->bReconciled = true; ++New;   // a new record: her hull is where it is, at home
+		}
+		if (S->HullVersion == 0)
+		{
+			S->HullVersion = 1;
+			S->HullSeed = It->Seed;
+			S->HullLengthCm = It->SizeCm;
+			Dirty();
 		}
 		if (!S->Actor.IsValid()) { S->Actor = *It; }
 		if (!S->bReconciled) { Reconcile(*S); }

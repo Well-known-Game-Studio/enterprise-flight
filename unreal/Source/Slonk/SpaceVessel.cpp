@@ -1,4 +1,5 @@
 #include "SpaceVessel.h"
+#include "VesselDesign.h"
 #include "ShuttlecraftPawn.h"
 #include "BorgCube.h"
 #include "GameClock.h"
@@ -250,6 +251,19 @@ void ASpaceVessel::Rebuild()
 	CurrentMaterialID() = 0;
 	BuildMeshes(HM, GM, Rng);
 	CurrentMaterialID() = 0;
+	// Measure before Finish moves the meshes. Include luminous appendages and offset spires.
+	MeshRadiusCm = 0.f;
+	for (UDynamicMesh* Part : { HM, GM, WarmMesh })
+	{
+		if (!Part) { continue; }
+		double RadiusSquared = 0.;
+		const auto& Mesh = Part->GetMeshRef();
+		for (const int32 Vertex : Mesh.VertexIndicesItr())
+		{
+			RadiusSquared = FMath::Max(RadiusSquared, Mesh.GetVertex(Vertex).SizeSquared());
+		}
+		MeshRadiusCm = FMath::Max(MeshRadiusCm, FMath::CeilToFloat(FMath::Sqrt(RadiusSquared)));
+	}
 	Finish(Hull, HM);
 	Finish(Glow, GM);
 	if (GlowWarm) { Finish(GlowWarm, WarmMesh); }
@@ -326,7 +340,15 @@ void ASpaceVessel::BeginDying()
 	// The ship's people live it: an enemy destroyed, or a friend lost, and by whose hand.
 	if (UWorld* W = GetWorld())
 	{
-		if (IsA<AProceduralStarship>()) { if (UFleetSubsystem* F = W->GetGameInstance() ? W->GetGameInstance()->GetSubsystem<UFleetSubsystem>() : nullptr) { const AActor* C = LastDamageCauser.Get(); F->NoteLost(GetDisplayName(), C ? (C->IsA<ABorgCube>() ? TEXT("to the Borg") : TEXT("under fire")) : FString()); } }
+		const auto* Vessel = Cast<AProceduralStarship>(this);
+		if (Vessel && SlonkDesign::IsFleetClass(Vessel->GetBuiltClass()))
+		{
+			if (UFleetSubsystem* F = W->GetGameInstance() ? W->GetGameInstance()->GetSubsystem<UFleetSubsystem>() : nullptr)
+			{
+				const AActor* C = LastDamageCauser.Get();
+				F->NoteLost(GetDisplayName(), C ? (C->IsA<ABorgCube>() ? TEXT("to the Borg") : TEXT("under fire")) : FString());
+			}
+		}
 		APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(W, 0);
 		AStarshipPawn* Craft = Cast<AStarshipPawn>(PlayerPawn);
 		if (!Craft) { if (const APersonPawn* P = Cast<APersonPawn>(PlayerPawn)) { Craft = P->Craft.Get(); } }
@@ -733,17 +755,33 @@ namespace
 	}
 }
 
+EStarshipClass AProceduralStarship::GetBuiltClass() const
+{
+	FRandomStream Stream(Seed);
+	return SlonkDesign::ResolveShip(ShipClass, Stream);
+}
+
+EStationStyle ASpaceStation::GetBuiltStyle() const
+{
+	FRandomStream Stream(Seed);
+	return SlonkDesign::ResolveStation(Style, Stream);
+}
+
 void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRandomStream& Rng)
 {
 	// Everything in units of the ship length L, nose at +X, up +Z, origin at the ship's middle.
 	const float L = SizeCm;
 	FShipLayout Lay;
 	FShipCtx C{ HM, GM, WarmMesh, Rng, L, Lay };
-	BuiltClass = ShipClass;
-	if (BuiltClass == EStarshipClass::Auto)
+	const EStarshipClass BuiltClass = SlonkDesign::ResolveShip(ShipClass, Rng);
+	if (BuiltClass == EStarshipClass::Freighter || BuiltClass == EStarshipClass::Visitor)
 	{
-		const float P = Rng.FRand();
-		BuiltClass = P < 0.5f ? EStarshipClass::Constitution : (P < 0.8f ? EStarshipClass::Miranda : EStarshipClass::Excelsior);
+		// Both have explicit ports. Never project a saucer window pattern onto their cargo or sails.
+		WindowSaucerRadius = 0.f;
+		WindowHullMinX = L;
+		WindowHullMaxX = -L;
+		SlonkDesign::BuildEncounter(BuiltClass, SlonkDesign::Layout(BuiltClass, Seed), L, HM, GM, WarmMesh, PendingLights);
+		return;
 	}
 	switch (BuiltClass)
 	{
@@ -1411,12 +1449,7 @@ void ASpaceStation::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRandomStrea
 	using RL = URunningLightsComponent;
 	const float D = SizeCm; // overall diameter
 	UDynamicMesh* WM = WarmMesh;
-	EStationStyle S = Style;
-	if (S == EStationStyle::Auto)
-	{
-		const float P = Rng.FRand();
-		S = P < 0.35f ? EStationStyle::Spacedock : (P < 0.55f ? EStationStyle::K7 : (P < 0.75f ? EStationStyle::Regula : EStationStyle::Ring));
-	}
+	const EStationStyle S = SlonkDesign::ResolveStation(Style, Rng);
 	// Panes a little larger than a ship's, not scaled with the station (at D * 0.012 a 4 km station had 50 m
 	// windows): decks of 5.2 m at an 8 m pitch read as lit decks from the kilometres a station is seen from.
 	WindowPitch = 800.f;
