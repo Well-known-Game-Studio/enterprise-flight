@@ -7,6 +7,7 @@
 #include "GameFramework/Actor.h"
 #include "FarBody.h"
 #include "RunningLightsComponent.h"
+#include "Spacedock.h"
 #include "SpaceVessel.generated.h"
 
 class UDynamicMeshComponent;
@@ -388,4 +389,9 @@ public:
 
 protected:
 	virtual void BuildMeshes(UDynamicMesh* HullMesh, UDynamicMesh* GlowMesh, FRandomStream& Rng) override;
+	virtual void OnMeshesBuilt() override;
+
+private:
+	SlonkDock::FGate Gates[SlonkDock::Ports];
+	UPROPERTY(Transient) TArray<TObjectPtr<UDynamicMeshComponent>> Leaves;
 };

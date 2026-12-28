@@ -1483,8 +1483,8 @@ void ASpaceStation::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRandomStrea
 	{
 	case EStationStyle::Spacedock:
 	{
-		// The cap: a vast dome, its waist carrying the docking-bay doors, sloping in underneath to the shaft.
-		RevolveZ(HM, FVector::ZeroVector, Scaled({ {0.f, 0.f}, {0.07f, 0.f}, {0.3f, 0.12f}, {0.47f, 0.2f}, {0.5f, 0.26f}, {0.5f, 0.32f}, {0.47f, 0.37f}, {0.35f, 0.42f}, {0.2f, 0.46f}, {0.08f, 0.48f}, {0.f, 0.48f} }, D, D), 64);
+		HullAccentColors = { FLinearColor(.09f,.12f,.16f) };
+		SlonkDock::BuildCrown(HM, GM, WM ? WM : GM, D);
 		// Reactor pods under the cap, the shaft with its fins, the flared lower pod and the spire.
 		for (int32 k = 0; k < 12; ++k)
 		{
@@ -1498,25 +1498,18 @@ void ASpaceStation::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRandomStrea
 		RevolveZ(HM, FVector::ZeroVector, Scaled({ {0.f, -0.62f}, {0.08f, -0.62f}, {0.17f, -0.56f}, {0.19f, -0.48f}, {0.17f, -0.42f}, {0.08f, -0.38f}, {0.f, -0.38f} }, D, D), 40);
 		CylinderZ(HM, FVector(0.f, 0.f, D * 0.48f), D * 0.012f, D * 0.16f, 12);
 		Ellipsoid(HM, FVector(0.f, 0.f, D * 0.65f), FVector(D * 0.02f), 8);
-		// Three docking-bay doors at the waist, lit from inside, with window galleries above and below.
-		for (int32 k = 0; k < 3; ++k)
-		{
-			const float A = 120.f * k + 60.f;
-			Box(HM, Dir(A) * D * 0.502f + FVector(0.f, 0.f, D * 0.29f), FVector(D * 0.012f, D * 0.12f, D * 0.07f), FRotator(0.f, A, 0.f));
-			Box(WM ? WM : GM, Dir(A) * D * 0.506f + FVector(0.f, 0.f, D * 0.29f), FVector(D * 0.01f, D * 0.1f, D * 0.055f), FRotator(0.f, A, 0.f));
-		}
-		Gallery(FVector(0.f, 0.f, D * 0.23f), D * 0.492f, D * 0.003f);
-		Gallery(FVector(0.f, 0.f, D * 0.35f), D * 0.489f, D * 0.003f);
+		Gallery(FVector(0.f, 0.f, D * 0.23f), D * 0.485f, D * 0.00065f);
+		Gallery(FVector(0.f, 0.f, D * 0.35f), D * 0.482f, D * 0.00065f);
 		Gallery(FVector(0.f, 0.f, -D * 0.48f), D * 0.189f, D * 0.002f, 40);
 		WindowSaucerCenter = FVector(0.f, 0.f, D * 0.3f);
 		WindowSaucerRadius = D * 0.5f;
-		WindowSaucerThickness = D * 0.06f;
+		WindowSaucerThickness = 0.f;
 		// Decks down the shaft and round the lower pod.
 		WindowRingA = FVector4(-D * 0.27, 0.0, D * 0.095, D * 0.26);
 		WindowRingB = FVector4(-D * 0.5, 0.0, D * 0.2, D * 0.1);
 		Beacon(FVector(0.f, 0.f, D * 0.67f + Bulb), 0.f);
 		Beacon(FVector(0.f, 0.f, -D * 0.62f - Bulb), 0.5f);
-		StrobeRing(D * 0.505f, D * 0.29f, 12, 0.f);
+		StrobeRing(D * 0.503f, D * 0.29f, 12, 15.f);
 		AmberRing(D * 0.194f, -D * 0.48f, 6, 30.f);
 		break;
 	}
@@ -1621,11 +1614,91 @@ void ASpaceStation::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRandomStrea
 	}
 }
 
+void ASpaceStation::OnMeshesBuilt()
+{
+	using namespace SlonkDock;
+	for (UDynamicMeshComponent* C : Leaves) { if (C) { C->DestroyComponent(); } }
+	Leaves.Reset();
+	if (GetBuiltStyle() != EStationStyle::Spacedock) { return; }
+	// Each moving panel has a local origin. The shaft window bands would
+	// otherwise be evaluated again across the lower half of each door.
+	TArray<UMaterialInterface*> DoorMaterials;
+	for (int32 Slot=0; Slot<2; ++Slot)
+	{
+		UMaterialInterface* Mat = Hull->GetMaterial(Slot);
+		if (auto* Base = Cast<UMaterialInstanceDynamic>(Mat))
+		{
+			auto* Door = UMaterialInstanceDynamic::Create(Base->Parent, this);
+			Door->CopyInterpParameters(Base);
+			Door->SetScalarParameterValue(TEXT("WindowGlow"), 0.f);
+			Door->SetScalarParameterValue(TEXT("WindowOnFraction"), 0.f);
+			Mat = Door;
+		}
+		DoorMaterials.Add(Mat);
+	}
+	for (int32 Port=0; Port<Ports; ++Port)
+	{
+		Gates[Port] = FGate{};
+		for (int32 Side : {-1, 1})
+		{
+			auto* C = NewObject<UDynamicMeshComponent>(this, NAME_None, RF_Transient);
+			Leaves.Add(C);
+			C->SetupAttachment(Root);
+			C->SetMobility(EComponentMobility::Movable);
+			C->SetGenerateOverlapEvents(false);
+			C->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+			C->SetCollisionObjectType(ECC_WorldDynamic);
+			C->SetCollisionResponseToAllChannels(ECR_Block);
+			C->EnableComplexAsSimpleCollision();
+			C->bUseAsyncCooking = false;
+			C->SetRelativeLocationAndRotation(LocalPoint(Port, SizeCm, {LeafX, Side*Gates[Port].Offset(), Mid}), Bearing(Port));
+			C->RegisterComponent();
+			auto* Mesh = NewObject<UDynamicMesh>(this, NAME_None, RF_Transient);
+			BuildLeaf(Mesh, SizeCm);
+			Finish(C, Mesh);
+			C->ConfigureMaterialSet(DoorMaterials);
+		}
+	}
+}
+
 void ASpaceStation::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
-	if (!FMath::IsNearlyZero(SpinDegPerSec))
+	using namespace SlonkDock;
+	const double Seconds = UGameClockSubsystem::Sim(this, DeltaTime);
+	bool bHoldRotation = false;
+	if (Leaves.Num() == 2*Ports && SizeCm > 0)
 	{
-		AddActorLocalRotation(FRotator(0.f, SpinDegPerSec * UGameClockSubsystem::Sim(this, DeltaTime), 0.f));
+		bool Approach[Ports]{}, Occupied[Ports]{};
+		auto Check = [&](AActor* Ship)
+		{
+			const FVector P = GetActorTransform().InverseTransformPosition(Ship->GetActorLocation()) / SizeCm;
+			if (P.SizeSquared() > 1.) { return; }
+			for (int32 I=0; I<Ports; ++I)
+			{
+				const FVector Q = Bearing(I).UnrotateVector(P);
+				Approach[I] |= InApproach(Q);
+				Occupied[I] |= InThreshold(Q);
+			}
+		};
+		// Check unpossessed craft too, including the mothership during shuttle flight.
+		for (TActorIterator<AStarshipPawn> It(GetWorld()); It; ++It) { Check(*It); }
+		for (TActorIterator<AProceduralStarship> It(GetWorld()); It; ++It) { Check(*It); }
+		for (int32 I=0; I<Ports; ++I)
+		{
+			FGate& Gate = Gates[I];
+			const double Old = Gate.Aperture;
+			Gate.Step(Seconds, Approach[I], Occupied[I]);
+			bHoldRotation |= Gate.Aperture > 0 || Approach[I] || Occupied[I];
+			if (Old == Gate.Aperture) { continue; }
+			for (int32 J=0; J<2; ++J)
+			{
+				Leaves[2*I+J]->SetRelativeLocation(LocalPoint(I, SizeCm, {LeafX,(2*J-1)*Gate.Offset(),Mid}));
+			}
+		}
+	}
+	if (!bHoldRotation && !FMath::IsNearlyZero(SpinDegPerSec))
+	{
+		AddActorLocalRotation(FRotator(0.f, SpinDegPerSec * Seconds, 0.f));
 	}
 }

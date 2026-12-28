@@ -22,10 +22,16 @@ These are initial designs. The cargo is fixed geometry. It does not yet detach o
 - The Borg cube remains an expensive special case. Profile its bounds pass on hardware before optimizing it.
 - Frame timing and packaged rendering require measurements separate from the geometry tests.
 
+## Spacedock entrances
+
+The three entrances face 60, 180 and 300 degrees in station space. In each port frame X points out, Y follows the paired sliding doors and Z points up the shaft. Multiply coordinates by the diameter and apply the station transform. At a 5.5 km base, the opening between the posts is about 655 m wide and the sill clearance is 319 m high. The approach centreline runs from (0.84, 0, 0.29) to (0.36, 0, 0.29). Follow the paired floor and ceiling lights and stop before the service gantries.
+
+Approach slowly. The doors take six simulation seconds to open. Station rotation pauses during approach and while any door is moving or open. Each doorway senses ships independently, including unpiloted shuttles. Its wider threshold keeps the panels open for an off-centre ship, with an eight-second hold after departure and an eight-second closing cycle. A ship returning mid-cycle reverses the panels. The sensors test actor origins and assume normal docking speeds. They do not predict warp-speed crossings or arbitrate competing traffic. Proximity resupply is unchanged.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.
-2. Build a station port as geometry and clearance volumes in the same coordinate frame. Test a stationary shuttle first, then a moving ship and rotating berth. Keep the current proximity resupply available during the transition.
+2. Add approach reservations and autopilot braking based on ship bounds and closing speed. Test concurrent arrivals and departures.
 3. Compare generated mesh strips with instanced static parts for repeated clamps, plates and light housings. Batch only identical material and collision sets. Measure generation time, draw calls and memory across a 1, 10 and 50 vessel scene before choosing. See Epic's [instanced static mesh guide](https://dev.epicgames.com/documentation/unreal-engine/instanced-static-mesh-component-in-unreal-engine).
 4. Give each shipyard its own silhouette rules. Start with Klingon and Romulan contrasts, then test Orion traders and Andorian escorts. Use a persistent civilization seed to correlate unknown ships with their orbital facilities.
 
