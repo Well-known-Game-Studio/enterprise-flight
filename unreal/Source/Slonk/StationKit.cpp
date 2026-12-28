@@ -330,30 +330,53 @@ namespace SlonkStation
 				Belt({0,0,-.354},.077,.0012);
 				Ports({0,0,-.257},.079,64);
 				Ports({0,0,.195},.122,72);
-				// Raised window recesses, in clusters instead of a uniformly lit belt.
+				// Small projecting hoods keep the lamps behind the lip of each bay.
 				for (int I=0; I<24; ++I)
 				{
 					const double A=I*15.;
 					const SlonkDock::FModule Bay{H,C,W,D,FVector::ZeroVector,A};
 					if (I%4!=0)
 					{
-						Bay.Part({.234,0,.079},{.008,.032,.012},1,FRotator(-24,0,0));
-						Bay.Light({.239,0,.076},{.001,.024,.0015});
-						Bay.Part({.24,0,.072},{.004,.034,.003});
+						Bay.Part({.236,0,.079},{.005,.034,.014},1,FRotator(-24,0,0));
+						for (int J=-2; J<=2; ++J)
+						{
+							Bay.Blue({.239, J*.0057,.079},{.0007,.0048,.0028},-24);
+						}
+						Bay.Part({.24,0,.073},{.005,.035,.002},3);
+						Bay.Part({.235,0,.085},{.006,.035,.002},3);
 					}
 					if (I%2==0)
 					{
-						Bay.Part({.124,0,.233},{.005,.023,.018},1);
-						Bay.Light({.1267,0,.238},{.0006,.017,.001});
-						Bay.Part({.106,0,-.183},{.004,.013,.014},1);
-						Bay.Light({.108,0,-.18},{.001,.009,.001});
+						Bay.Part({.124,0,.236},{.004,.035,.018},1);
+						Bay.Part({.126,0,.244},{.004,.037,.002},3);
+						for (int J=-1; J<=1; ++J)
+						{
+							Bay.Blue({.1264,.010*J,.239},{.0006,.009,.002});
+							Bay.Blue({.1264,.010*J,.234},{.0006,.006,.001});
+						}
+						Bay.Part({.106,0,-.183},{.004,.017,.014},1);
+						Bay.Blue({.1083,0,-.18},{.0009,.012,.002});
 						Plate(Rad(A,.207,-.006),{.031,.021,.009},A,1);
 						Bay.Light({.207,0,-.0106},{.018,.009,.0006},true);
+						// Service trunks running down the shaft into collar manifolds.
+						Bay.Part({.105,0,-.103},{.003,.011,.138},3);
+						for (int Side : {-1,1})
+						{
+							Bay.Part({.107,Side*.003,-.102},{.0017,.0016,.13},1);
+						}
+						for (int J=0; J<4; ++J)
+						{
+							Bay.Part({.107,0,-.049-J*.036},{.0023,.012,.003},0);
+						}
+						Bay.Part({.128,0,-.463},{.004,.021,.01},1);
+						Bay.Blue({.1304,0,-.463},{.0009,.014,.0016});
+						Bay.Brace({.129,0,-.503},{.118,0,-.531},.0016,3);
+						Bay.Brace({.118,0,-.531},{.10,0,-.555},.0016,3);
 					}
 					if (I%6==0)
 					{
 						Bay.Part({.106,0,-.045},{.008,.019,.022},1);
-						Bay.Light({.11,0,-.041},{.001,.013,.0015});
+						Bay.Blue({.1104,0,-.041},{.001,.013,.0015});
 					}
 				}
 
@@ -366,12 +389,15 @@ namespace SlonkStation
 					FVector2D(.107,-.385),FVector2D(.128,-.427),FVector2D(.129,-.503)})
 				{
 					const double R=Row.X,Z=Row.Y;
-					Belt({0,0,Z},R,.00062);
+					{
+						TGuardValue<int32> Slot(CurrentMaterialID(),1);
+						TorusZ(H,FVector(0,0,Z)*D,R*D,.00062*D,48,4);
+					}
 					for (int J=0; J<48; ++J)
 					{
 						const int Pattern=(J*17+int(1000*(1.+Z))+L.Bays)%11;
 						if (Pattern<5) { continue; }
-						SlonkDock::FModule{H,C,W,D,FVector::ZeroVector,J*7.5}.Light(
+						SlonkDock::FModule{H,C,W,D,FVector::ZeroVector,J*7.5}.Blue(
 							{R+.00068,0,Z},{.0004,Pattern%3?.004:.009,.00055});
 					}
 				}
@@ -389,7 +415,7 @@ namespace SlonkStation
 				// Crown turret and antenna farms, with several distinct heights.
 				Stripe(.124,.536,.006,1);
 				Stripe(.116,.541,.011,0);
-				Stripe(.102,.551,.005,2);
+				Stripe(.102,.551,.005,3);
 				Ellipsoid(H,FVector(0,0,.557)*D,FVector(.056,.056,.024)*D,12);
 				for (int I=0; I<6; ++I)
 				{
@@ -397,11 +423,17 @@ namespace SlonkStation
 					const FVector Base=Rad(A,.078,.568);
 					Drum(Rad(A,.078,.553),.019,.015,1,16);
 					Ellipsoid(H,Base*D,FVector(.027,.027,.011)*D,8);
-					for (int J=0; J<5; ++J)
+					for (int J=0; J<4; ++J)
 					{
-						const double R=.048+.013*J;
+						const double R=.05+.014*J;
 						const double Ht=.055+.011*((I*3+J*5+L.Bays)%8);
-						Aerial(Rad(A+19+J*2,R,.554),Ht);
+						const FVector Pad=Rad(A+19+J*2,R,.555);
+						Aerial(Pad,Ht);
+						if (J==3)
+						{
+							Beam(Pad+FVector(0,0,.029),Rad(A+30,.108,.551),.0022,3);
+							SlonkDock::FModule{H,C,W,D,Pad,A+25}.Light({.005,0,.004},{.002,.004,.003},true);
+						}
 						if (J==2) { Drum(Rad(A+23,R,.557),.009,.036,2,10); }
 					}
 				}
@@ -412,6 +444,7 @@ namespace SlonkStation
 					const double Ht=.067+.014*((I*3+L.Levels)%7);
 					const FVector P=Rad(A,.042,-.617);
 					Drum(P,.007,.04,1,10);
+					Beam(P+FVector(0,0,.008),Rad(A,.065,-.578),.003,3);
 					Drum(P-FVector(0,0,Ht-.038),.0017,Ht,0,8);
 					Drum(P-FVector(0,0,.024),.0035,.027,2,8);
 				}

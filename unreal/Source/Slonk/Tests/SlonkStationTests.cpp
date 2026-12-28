@@ -33,6 +33,8 @@ bool FSlonkStationTest::RunTest(const FString&)
 			auto* W=NewObject<UDynamicMesh>();
 			SlonkStation::Build(H,C,W,Style,Seed,200000.f);
 			int Bad=0;
+			const bool Dock=Style==EStationStyle::Spacedock;
+			bool HasBlue=false,HasPlate=false;
 			for (auto* Part : {H,C,W})
 			{
 				const auto& Mesh=Part->GetMeshRef();
@@ -42,7 +44,10 @@ bool FSlonkStationTest::RunTest(const FString&)
 					if (Mesh.HasAttributes() && Mesh.Attributes()->HasMaterialID())
 					{
 						const int Slot=Mesh.Attributes()->GetMaterialID()->GetValue(I);
-						if (Slot<0 || Slot>(Part==H?2:0)) { ++Bad; }
+						HasBlue|=Part==C && Slot==1;
+						HasPlate|=Part==H && Slot==3;
+						const int Last=Part==H ? (Dock?3:2) : (Dock && Part==C ? 1:0);
+						if (Slot<0 || Slot>Last) { ++Bad; }
 					}
 				}
 				for (int I : Mesh.VertexIndicesItr())
@@ -50,6 +55,8 @@ bool FSlonkStationTest::RunTest(const FString&)
 					if (!(Mesh.GetVertex(I).Size() < 200000.)) { ++Bad; }
 				}
 			}
+			TestEqual(TEXT("Spacedock blue glazing"),HasBlue,Dock);
+			TestEqual(TEXT("Spacedock weathered panels"),HasPlate,Dock);
 			TestEqual(TEXT("Valid faces, material slots and bounds"),Bad,0);
 			TestTrue(TEXT("Geometry budget"), H->GetMeshRef().TriangleCount()>100 && H->GetMeshRef().TriangleCount()<40000);
 		}

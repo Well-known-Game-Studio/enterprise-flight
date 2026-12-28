@@ -1491,6 +1491,7 @@ void ASpaceStation::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRandomStrea
 	case EStationStyle::Spacedock:
 	{
 		using namespace SlonkDock;
+		HullAccentColors.Add(FLinearColor(.532f,.562f,.606f));
 		BuildCrown(HM, GM, WM ? WM : GM, D, Seed);
 		// Reuse the fleet mesh at ship scale. Parked vessels belong to the
 		// station and never enter the AI, save roster or proximity gate query.
@@ -1608,6 +1609,21 @@ void ASpaceStation::OnMeshesBuilt()
 	Workbees.Reset();
 	ServiceTime=0.;
 	if (GetBuiltStyle() != EStationStyle::Spacedock) { return; }
+	// The cool exterior glazing has its own exposure, independent of the
+	// white approach lights and the amber gallery windows.
+	if (auto* White=Cast<UMaterialInstanceDynamic>(Glow->GetMaterial(0)))
+	{
+		auto* Blue=UMaterialInstanceDynamic::Create(White->Parent,this);
+		Blue->CopyInterpParameters(White);
+		Blue->SetVectorParameterValue(TEXT("GlowColor"),FLinearColor(.024f,.29f,1.f));
+		Blue->SetScalarParameterValue(TEXT("Intensity"),GlowIntensity*.43f);
+		Glow->ConfigureMaterialSet({White,Blue});
+	}
+	if (auto* Plate=Cast<UMaterialInstanceDynamic>(Hull->GetMaterial(3)))
+	{
+		Plate->SetScalarParameterValue(TEXT("Roughness"),.58f);
+		Plate->SetScalarParameterValue(TEXT("PanelScale"),860.f/SizeCm);
+	}
 	// Each moving panel has a local origin. The shaft window bands would
 	// otherwise be evaluated again across the lower half of each door.
 	TArray<UMaterialInterface*> DoorMaterials;

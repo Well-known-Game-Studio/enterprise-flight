@@ -23,6 +23,12 @@ namespace SlonkDock
 		Box(Amber ? Warm : Cool,Point(At),Size*(Scale*Diameter),FRotator(0,Yaw,0));
 	}
 
+	void FModule::Blue(FVector At,FVector Size,double Pitch) const
+	{
+		TGuardValue<int32> Material(CurrentMaterialID(),1);
+		Box(Cool,Point(At),Size*(Scale*Diameter),FRotator(Pitch,Yaw,0));
+	}
+
 	void FModule::Brace(FVector A,FVector B,double Width,int Slot) const
 	{
 		Part((A+B)*.5,{(B-A).Size(),Width,Width},Slot,(B-A).Rotation());

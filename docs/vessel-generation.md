@@ -63,6 +63,12 @@ Each entrance serves two berths at (0.251, ±0.084, 0.45). A seed selects which 
 
 For an in-game clearance check, trace from X 0.64 to 0.18 at Z 0.435, 0.45 and 0.465 across the lane at Y ±0.029 and just off centre. All nine rays should strike a closed gate and clear an open one. Repeat on neighbouring ports to check independent operation.
 
+## R50 Spacedock exterior
+
+The [angled model view](https://www.ex-astris-scientia.org/scans/shipcollection/spacedock-angled.jpg) guided the curved banks of glazing and the break between the two courses of crown plating. Panels follow the local slope. Seeded plate lengths and missing strips vary the finish without consuming the station random stream. The three doorways retain the R49 lane, pocket and sensor dimensions. The door trim travels with each leaf.
+
+Spacedock reserves hull slot 3 for cooler, rougher plating and cool mesh slot 1 for blue glazing. Keep the interior lights on their original materials. The blue strips are emissive meshes with no added point lights. The StationFamilies test checks these slots on two seeds and enforces the original limits on other station types. Its 40,000 triangle ceiling applies to the StationKit hull alone. Measure the complete assembled station separately, including the crown, traffic and lights.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.

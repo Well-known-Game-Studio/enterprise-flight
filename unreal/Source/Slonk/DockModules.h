@@ -17,6 +17,7 @@ namespace SlonkDock
 		FVector Point(FVector Local) const;
 		void Part(FVector At, FVector Size, int Slot=0, FRotator Rotation=FRotator::ZeroRotator) const;
 		void Light(FVector At, FVector Size, bool Amber=false) const;
+		void Blue(FVector At,FVector Size,double Pitch=0.) const;
 		void Brace(FVector A, FVector B, double Width, int Slot=1) const;
 		// Keel is along X. Both ends and the space below the keel are open.
 		void Cradle(int Sections) const;

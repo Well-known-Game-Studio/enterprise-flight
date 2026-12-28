@@ -56,25 +56,75 @@ namespace SlonkDock
 		}
 		// Sparse inset lamps and flush grilles along shallow circumferential
 		// scoring. Match their pitch to the cone rather than the world axes.
+		FRandomStream FinishPattern(Seed ^ 0x51ed);
 		for (int I=0; I<120; ++I)
 		{
 			const double A=3.*I;
 			const int Sector=I%40;
 			const FModule Skin{H,G,W,D,FVector::ZeroVector,A};
-			if (Sector==0 || Sector==1 || Sector==39)
-			{
-				Skin.Part({.405,0,.452},{.016,.019,.0012},1,FRotator(-21.8,0,0));
-				Skin.Light({.405,0,.4527},{.002,.016,.0006});
-			}
+			// Lay each course against its own conical segment. The five omitted
+			// sectors span the gate opening and both pockets at the door line.
+			const FRotator Pitch(-21.8,0,0);
 			if (Sector<18 || Sector>22)
 			{
-				Skin.Part({.434,0,.4405},{.0014,.022,.0008},1,FRotator(-21.8,0,0));
+				if (Sector==0 || Sector==1 || Sector==39 || Sector==10 || Sector==30)
+				{
+					Skin.Part({.405,0,.4522},{.017,.0205,.0016},1,Pitch);
+					for (int J : {-1,1})
+					{
+						Skin.Blue({.405,J*.0047,.4532},{.003,.0086,.0006},Pitch.Pitch);
+						Skin.Part({.405+J*.007,0,.4534-J*.0028},{.002,.0205,.0016},3,Pitch);
+					}
+				}
+				else if (FinishPattern.FRand()<.65f)
+				{
+					const double R=.402+FinishPattern.FRandRange(-.004f,.004f);
+					Skin.Part({R,0,.42925+(.4625-R)*.4},{.024,.019,.00065},3,Pitch);
+				}
+				Skin.Part({.434,0,.4405},{.0014,.022,.0008},1,Pitch);
 				if (I%3==0) { Skin.Brace({.359,0,.4705},{.462,0,.4293},.00055); }
+				for (int J=0; J<3; ++J)
+				{
+					const double R=.443+.005*J;
+					const double Length=FinishPattern.RandRange(2,8)*.0024;
+					Skin.Part({R,0,.4293+(.4625-R)*.4},{.002,Length,.00055},J==1?1:3,Pitch);
+				}
 			}
-			if (I%3==0)
+			else if (Sector==18 || Sector==22)
 			{
-				Skin.Brace({.21,0,.5354},{.357,0,.4715},.00055);
-				Skin.Part({.297,0,.498},{.011,.008,.001},I%2?1:2,FRotator(-23.5,0,0));
+				// Light the fixed jambs from the hull, outside the moving leaves.
+				const FModule Guide{H,G,W,D,FVector::ZeroVector,A+(Sector==18?-1.3:1.3)};
+				for (int J=0; J<9; ++J)
+				{
+					const double R=.37+J*.01;
+					Guide.Part({R,0,.4297+(.4625-R)*.4},{.009,.003,.0016},1,Pitch);
+					Guide.Blue({R,0,.4306+(.4625-R)*.4},{.005,.0017,.0006},Pitch.Pitch);
+				}
+			}
+			const FRotator Upper(-23.5,0,0);
+			if (I%3==0) { Skin.Brace({.21,0,.5354},{.357,0,.4715},.00055); }
+			for (int J=0; J<5; ++J)
+			{
+				const int Pattern=FinishPattern.RandRange(0,16);
+				if (Pattern<5) { continue; }
+				const double R=.222+J*.028+FinishPattern.FRandRange(-.002f,.002f);
+				const double Z=.53625-(R-.208)*.065/.1495;
+				Skin.Part({R,0,Z},{.014+.0007*(Pattern%9),R*.047,.0008},3,Upper);
+				if (Pattern%7==0)
+				{
+					Skin.Part({R+.003,0,Z-.00076},{.0014,R*.036,.0005},1,Upper);
+				}
+			}
+			// Low service hatches around the antenna platform.
+			if (I%2==0)
+			{
+				Skin.Part({.14,0,.5364},{.027,.012,.001},3);
+				Skin.Part({.194,0,.5363},{.013,.017,.0008},3);
+				if (I%6==0)
+				{
+					Skin.Part({.14,0,.537},{.006,.009,.0007},1);
+					Skin.Blue({.14,0,.5375},{.001,.004,.0005});
+				}
 			}
 			if (I%2==0) { Skin.Light({.49,0,.395},{.004,.008,.0012}); }
 		}
@@ -95,7 +145,7 @@ namespace SlonkDock
 				const double R=.159+J*.035;
 				const double Z=.296+(R-.143)*.096/.157;
 				Plate.Part({R,0,Z},{.003,R*.077,.002},1,FRotator(31,0,0));
-				if ((K+J)%4!=0) { Plate.Light({R,0,Z-.0012},{.001,R*.046,.0007}); }
+				if ((K+J)%4!=0) { Plate.Blue({R,0,Z-.00135},{.001,R*.046,.0008},31.); }
 			}
 		}
 
@@ -188,6 +238,11 @@ namespace SlonkDock
 		{
 			const double X=J*.0205;
 			Box(H,FVector(X,0,.001-X/Slope)*D,FVector(.021,.039,.001)*D,FRotator(Pitch,0,0));
+			TGuardValue<int32> Slot(CurrentMaterialID(),1);
+			for (int Side : {-1,1})
+			{
+				Box(H,FVector(X,.016*Side,.00166-X/Slope)*D,FVector(.018,.001,.0005)*D,FRotator(Pitch,0,0));
+			}
 		}
 	}
 }
