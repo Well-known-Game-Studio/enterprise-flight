@@ -228,6 +228,57 @@ bool FSlonkCitiesPeoplesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// A people is as strange as its world and no stranger: none of it at strangeness 0, more the further out, every way of building and
+// figure of town among them, their sizes on both sides of ours and within half to three times it.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCitiesAliensTest, "Slonk.Cities.Aliens", SLONK_TEST_FLAGS)
+bool FSlonkCitiesAliensTest::RunTest(const FString& Parameters)
+{
+	const auto Same = [](const FCivilization& A, const FCivilization& B)
+	{
+		return A.bInhabited == B.bInhabited && A.Age == B.Age && A.Organic == B.Organic && A.CliffAffinity == B.CliffAffinity && A.Density == B.Density && A.WetMin == B.WetMin && A.GroundLights == B.GroundLights
+			&& A.StreetGrid == B.StreetGrid && A.LightColor == B.LightColor && A.ToneA == B.ToneA && A.ToneB == B.ToneB && A.WindowLit == B.WindowLit && A.WindowGlow == B.WindowGlow && A.Species == B.Species;
+	};
+	const auto Plain = [](const FCivilization& C) { return C.Massing == EMassing::Plain && C.Figure == ETownFigure::Square && C.BodyScale == 1.f; };
+	double Before = -1.0;
+	for (const float S : { 0.f, 0.3f, 0.6f, 1.f })
+	{
+		int32 Peoples = 0, Odd = 0, Small = 0, Great = 0, Mass[4] = {}, Fig[3] = {};
+		float Lo = 9.f, Hi = 0.f;
+		for (uint32 H = 1; H <= 4000; ++H)
+		{
+			const FCivilization Own = SlonkCivs::Natives(EPlanetArchetype::Terrestrial, H * 7919u, H % 2 == 0);
+			FCivilization C = Own;
+			SlonkCivs::Alienate(C, S, H * 7919u);
+			if (!Same(C, Own)) { AddError(FString::Printf(TEXT("seed %u at %.1f: something but its way of building, its figure or its size changed"), H, S)); return false; }
+			if (!C.bInhabited) { if (!Plain(C) || !C.Species.IsEmpty()) { AddError(TEXT("nobody, and yet strange")); return false; } continue; }
+			++Peoples;
+			if (C.Species.Len() < 3) { AddError(FString::Printf(TEXT("seed %u: a people without a name"), H)); return false; }
+			if (C.StreetGrid <= 0.f && (C.Massing != EMassing::Plain || C.Figure != ETownFigure::Square)) { AddError(FString::Printf(TEXT("seed %u: villagers with an alien city"), H)); return false; }
+			Odd += Plain(C) ? 0 : 1; ++Mass[(int32)C.Massing]; ++Fig[(int32)C.Figure];
+			Small += C.BodyScale < 1.f ? 1 : 0; Great += C.BodyScale > 1.f ? 1 : 0;
+			Lo = FMath::Min(Lo, C.BodyScale); Hi = FMath::Max(Hi, C.BodyScale);
+			TestFalse(TEXT("a people describes itself"), C.Describe().IsEmpty());
+		}
+		const double Share = (double)Odd / FMath::Max(Peoples, 1);
+		AddInfo(FString::Printf(TEXT("strangeness %.1f: %.0f%% of %d peoples strange; stacked %d, hanging %d, buried %d; hexagons %d, rings %d; %d smaller than us, %d greater, %.2f to %.2f times our height"),
+			S, 100.0 * Share, Peoples, Mass[1], Mass[2], Mass[3], Fig[1], Fig[2], Small, Great, Lo, Hi));
+		if (S == 0.f) { TestEqual(TEXT("nobody is strange at strangeness 0"), Odd, 0); }
+		TestTrue(FString::Printf(TEXT("stranger further out (%.2f after %.2f)"), Share, Before), Share > Before);
+		Before = Share;
+		if (S == 1.f)
+		{
+			for (int32 k = 0; k < 4; ++k) { TestTrue(FString::Printf(TEXT("massing %d among the furthest (%d)"), k, Mass[k]), Mass[k] * 20 > Peoples); }
+			for (int32 k = 0; k < 3; ++k) { TestTrue(FString::Printf(TEXT("figure %d among the furthest (%d)"), k, Fig[k]), Fig[k] * 20 > Peoples); }
+			TestTrue(TEXT("no smaller than half our height, no greater than three times it"), Lo >= 0.5f && Hi <= 3.f);
+			TestTrue(TEXT("and near both among four thousand"), Lo < 0.55f && Hi > 2.7f);
+		}
+	}
+	FCivilization Settlers = SlonkCivs::Colonists();
+	SlonkCivs::Alienate(Settlers, 1.f, 42u);
+	TestTrue(TEXT("the Federation builds as it does at home"), Plain(Settlers) && Settlers.Species.IsEmpty());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCitiesShapesTest, "Slonk.Cities.Shapes", SLONK_TEST_FLAGS)
 bool FSlonkCitiesShapesTest::RunTest(const FString& Parameters)
 {
@@ -252,6 +303,7 @@ bool FSlonkCitiesShapesTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("%s is wound outward (a positive volume, under the box's)"), Name), Volume > 0.01 && Volume <= 1.2);
 		TestTrue(FString::Printf(TEXT("%s shades each face as it faces"), Name), Facing > 0.0);
 		TestTrue(FString::Printf(TEXT("%s has collision of its own shape"), Name), K == EBuildingKind::Fire ? Parts == 0 : Parts > 0);
+		TestTrue(FString::Printf(TEXT("%s has its walls where their windows are laid"), Name), SlonkBuildings::WorstWallSpan(K) < 0.002);
 	}
 	return true;
 }
@@ -328,12 +380,18 @@ bool FSlonkCitiesStreetsTest::RunTest(const FString& Parameters)
 	// A grid town's buildings stand along its streets and none in them: no corner of one, nor the middle of a side, over the
 	// pavement, but the landing pad's at its heart; and most of them within a garden's depth of one. In the middle of the
 	// fullest city of a few (another may lie on a hillside) most of the ground five to ten metres in from a street is under one.
+	// A people twice our size have the same on streets twice as wide; one of half our size, on streets of ours.
 	const FPlanetTerrainParams P = Earthish();
-	for (const ETechAge Age : { ETechAge::Industrial, ETechAge::Modern, ETechAge::Starfaring })
+	struct FWho { ETechAge Age; float Body; };
+	for (const FWho& Who : { FWho{ ETechAge::Industrial, 1.f }, FWho{ ETechAge::Modern, 1.f }, FWho{ ETechAge::Starfaring, 1.f }, FWho{ ETechAge::Modern, 2.f }, FWho{ ETechAge::Modern, 0.5f } })
 	{
-		const FCivilization Civ = SlonkCivs::Make(Age, 0.f, 0.f, false);
+		const ETechAge Age = Who.Age;
+		FCivilization Civ = SlonkCivs::Make(Age, 0.f, 0.f, false);
+		Civ.BodyScale = Who.Body;
+		const double Scale = SlonkCities::PlanScale(Civ);
 		int32 Towns = 0, All = 0, In = 0, Near = 0;
 		double Worst = 0.0, Fullest = 0.0;
+		uint32 Print = 0;		// of every building's kind, place and size, to the centimetre: to tell whether a change moved any
 		TSet<uint32> Seen;
 		for (int32 i = 0; i < 120 && Towns < 6; ++i)
 		{
@@ -348,6 +406,15 @@ bool FSlonkCitiesStreetsTest::RunTest(const FString& Parameters)
 				++Towns;
 				TArray<FTownBuilding> One[(int32)EBuildingKind::Count];
 				SlonkCities::BuildTown(P, Civ, T, One, 2500);
+				for (int32 k = 0; k < (int32)EBuildingKind::Count; ++k)
+				{
+					for (const FTownBuilding& B : One[k])
+					{
+						const FVector L = B.GetLocation(), S = B.GetScale3D() * 100.0;
+						const int64 V[7] = { k, FMath::RoundToInt64(L.X), FMath::RoundToInt64(L.Y), FMath::RoundToInt64(L.Z), FMath::RoundToInt64(S.X), FMath::RoundToInt64(S.Y), FMath::RoundToInt64(S.Z) };
+						Print = FCrc::MemCrc32(V, sizeof(V), Print);
+					}
+				}
 				One[(int32)EBuildingKind::Pad].Reset();
 				// (What a building stands on is under it, and may reach a little out from it.)
 				One[(int32)EBuildingKind::Footing].Reset();
@@ -356,11 +423,11 @@ bool FSlonkCitiesStreetsTest::RunTest(const FString& Parameters)
 				for (int32 b = 0; b < Built.All.Num(); ++b)
 				{
 					double Least = 1.0e30;
-					for (int32 k = 0; k < 9; ++k) { Least = FMath::Min(Least, SlonkCities::OffStreetCm(P, T, Built.Corner(b, k % 3 - 1.0, k / 3 - 1.0))); }
+					for (int32 k = 0; k < 9; ++k) { Least = FMath::Min(Least, SlonkCities::OffStreetCm(P, T, Built.Corner(b, k % 3 - 1.0, k / 3 - 1.0), Scale)); }
 					++All;
 					// (A corner is taken in the plane of the ground there, the lot in the town's: a hand's breadth between them.)
 					In += Least < -15.0 ? 1 : 0;
-					Near += Least < 1200.0 ? 1 : 0;
+					Near += Least < 1200.0 * Scale ? 1 : 0;
 					Worst = FMath::Min(Worst, Least);
 				}
 				if (!T.bCity) { continue; }
@@ -369,10 +436,10 @@ bool FSlonkCitiesStreetsTest::RunTest(const FString& Parameters)
 				for (int32 k = 0; k < 1500; ++k)
 				{
 					// (Beyond the pad's square, and within the middle fifth.)
-					const double A = 2.399963 * k, D = FMath::Lerp(11000.0, 0.2 * T.RadiusCm, FMath::Sqrt((k + 0.5) / 1500.0));
+					const double A = 2.399963 * k, D = FMath::Lerp(11000.0 * Scale, FMath::Max(0.2 * T.RadiusCm, 14000.0 * Scale), FMath::Sqrt((k + 0.5) / 1500.0));
 					const FVector At = (T.LocalCm + (E * FMath::Cos(A) + N * FMath::Sin(A)) * D).GetSafeNormal();
-					const double Off = SlonkCities::OffStreetCm(P, T, At);
-					if (Off < 500.0 || Off > 1000.0) { continue; }
+					const double Off = SlonkCities::OffStreetCm(P, T, At, Scale);
+					if (Off < 500.0 * Scale || Off > 1000.0 * Scale) { continue; }
 					++Asked;
 					for (const FBuilt::FB& B : Built.All)
 					{
@@ -383,9 +450,17 @@ bool FSlonkCitiesStreetsTest::RunTest(const FString& Parameters)
 				Fullest = FMath::Max(Fullest, (double)Under / FMath::Max(Asked, 1));
 			}
 		}
-		AddInfo(FString::Printf(TEXT("%s: %d buildings in %d towns, %d in a street (%.2f m at the worst), %.0f%% within 12 m of one; in the middle of the fullest city %.0f%% of the ground along them built on"),
-			Age == ETechAge::Industrial ? TEXT("industrial") : (Age == ETechAge::Modern ? TEXT("modern") : TEXT("starfaring")), All, Towns, In, -Worst / 100.0, 100.0 * Near / FMath::Max(All, 1), 100.0 * Fullest));
-		TestTrue(TEXT("towns to look at"), All > 500);
+		AddInfo(FString::Printf(TEXT("%s, %.1f times our size: %d buildings in %d towns, %d in a street (%.2f m at the worst), %.0f%% within a garden of one; in the middle of the fullest city %.0f%% of the ground along them built on; print %08x"),
+			Age == ETechAge::Industrial ? TEXT("industrial") : (Age == ETechAge::Modern ? TEXT("modern") : TEXT("starfaring")), Who.Body, All, Towns, In, -Worst / 100.0, 100.0 * Near / FMath::Max(All, 1), 100.0 * Fullest, Print));
+		TestTrue(TEXT("towns to look at"), All > (Who.Body > 1.f ? 150 : 500));
+#if PLATFORM_WINDOWS
+		// Our own cities stand where they stood, building for building. (Of a change meant to move them, these are the new prints.)
+		if (Who.Body <= 1.f)
+		{
+			const uint32 Stood = Age == ETechAge::Industrial ? 0x90f92193u : (Age == ETechAge::Modern ? 0x2d87b3bau : 0x3dd2722du);
+			TestTrue(FString::Printf(TEXT("no building moved (print %08x, it was %08x)"), Print, Stood), Print == Stood);
+		}
+#endif
 		TestEqual(TEXT("no building stands in a street"), In, 0);
 		TestTrue(TEXT("most stand along one"), Near * 10 > All * 6);
 		TestTrue(TEXT("the middle of a city is built up along its streets"), Fullest > 0.5);
@@ -399,7 +474,163 @@ bool FSlonkCitiesStreetsTest::RunTest(const FString& Parameters)
 	{
 		TestTrue(FString::Printf(TEXT("the ground is paved by the builder's plan: %s"), Line), Streets.Contains(Line, ESearchCase::CaseSensitive));
 	}
+	TestTrue(TEXT("as much greater as the people are"), Ground.Contains(TEXT("SlonkTownStreets(TownFigure, float2(lx, ly) / TownScale, pitch, Rr / TownScale,"), ESearchCase::CaseSensitive));
 	TestTrue(TEXT("on lots as wide"), Ground.Contains(TEXT("float pitch = 3600.0 + 1400.0 * SlonkU(SlonkMix(H, 17u));"), ESearchCase::CaseSensitive));
+	return true;
+}
+
+// The towns of stranger peoples: each of the kinds its people build and no other, none in a street or a park, none in another by the
+// shape it is of (six-sided, round, square), and none over the ground under it; whatever the figure of their streets and their size.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCitiesStrangeTest, "Slonk.Cities.Strange", SLONK_TEST_FLAGS)
+bool FSlonkCitiesStrangeTest::RunTest(const FString& Parameters)
+{
+	using K = EBuildingKind;
+	const FPlanetTerrainParams P = Earthish();
+	const TSet<K> Bare = { K::Pad, K::Footing };
+	const TSet<K> Ours = { K::Block, K::Tower, K::House, K::Works, K::Slab, K::Podium, K::Stepped, K::Court, K::LBlock, K::Terrace, K::Gable, K::Hip, K::Round, K::HexBlock, K::HexTower };
+	const TSet<K> Later = { K::Block, K::Tower, K::Podium, K::Round, K::Court, K::LBlock, K::Spire, K::Twist, K::Needle, K::Garden, K::Dome, K::HexBlock, K::HexTower };
+	const TSet<K> Stacked = { K::Stack, K::Discs, K::Flare, K::Perch }, Hung = { K::Gantry, K::Stalk, K::Needle }, Dug = { K::Mound, K::Well, K::Lantern };
+	struct FCase { ETechAge Age; EMassing Mass; ETownFigure Figure; float Body; const TSet<K>& Allowed; };
+	const FCase Cases[] = {
+		{ ETechAge::Modern, EMassing::Plain, ETownFigure::Hex, 1.f, Ours }, { ETechAge::Industrial, EMassing::Plain, ETownFigure::Rings, 0.6f, Ours }, { ETechAge::Starfaring, EMassing::Plain, ETownFigure::Rings, 1.5f, Later },
+		{ ETechAge::Modern, EMassing::Stacked, ETownFigure::Square, 1.f, Stacked }, { ETechAge::Industrial, EMassing::Stacked, ETownFigure::Hex, 2.f, Stacked },
+		{ ETechAge::Starfaring, EMassing::Hanging, ETownFigure::Hex, 1.f, Hung }, { ETechAge::Modern, EMassing::Hanging, ETownFigure::Rings, 0.5f, Hung },
+		{ ETechAge::Modern, EMassing::Buried, ETownFigure::Rings, 1.f, Dug }, { ETechAge::Starfaring, EMassing::Buried, ETownFigure::Square, 3.f, Dug }, { ETechAge::Industrial, EMassing::Buried, ETownFigure::Hex, 1.3f, Dug } };
+	// The outline of one on the ground: its corners, or points of its round, in shares of its half-sizes.
+	auto Outline = [](K Kind)
+	{
+		TArray<FVector2D> O;
+		const int32 Sides = SlonkBuildings::Sides(Kind);
+		if (Sides == 6) { O = { { 1.0, 0.0 }, { 0.5, 1.0 }, { -0.5, 1.0 }, { -1.0, 0.0 }, { -0.5, -1.0 }, { 0.5, -1.0 } }; }
+		else if (Sides == 0) { for (int32 k = 0; k < 12; ++k) { O.Add(FVector2D(FMath::Cos(PI * k / 6.0), FMath::Sin(PI * k / 6.0))); } }
+		else { O = { { 1.0, 1.0 }, { -1.0, 1.0 }, { -1.0, -1.0 }, { 1.0, -1.0 } }; }
+		return O;
+	};
+	int32 AllPads = 0;
+	for (const FCase& C : Cases)
+	{
+		FCivilization Civ = SlonkCivs::Make(C.Age, 0.f, 0.f, false);
+		Civ.Massing = C.Mass; Civ.Figure = C.Figure; Civ.BodyScale = C.Body;
+		int32 Towns = 0, InStreet = 0, Hung2 = 0, Trees = 0, TreesOut = 0;
+		double Worst = 0.0;
+		TSet<uint32> Seen;
+		TSet<K> Kinds;
+		FBuilt Built(P.RadiusCm);
+		TArray<FTownBuilding> ByKind[(int32)K::Count];
+		for (int32 i = 0; i < 120 && Towns < 4; ++i)
+		{
+			const FVector Dir = Fib((i * 397 + 5) % 1320, 1320);
+			if (SlonkTerrain::SampleStructure(P, Dir, 2.0e5).bWater) { continue; }
+			TArray<FTownSite> Sites;
+			SlonkCities::EnumerateTowns(P, Civ, Dir * P.RadiusCm, 6.0e5, Sites, 4);
+			for (const FTownSite& T : Sites)
+			{
+				// (None grow on the ice.)
+				if (T.bCliff || Seen.Contains(T.Seed) || Towns >= 4 || SlonkTerrain::Sample(P, T.Dir, 400.0).Ice > 0.f) { continue; }
+				Seen.Add(T.Seed);
+				TArray<FTownBuilding> One[(int32)K::Count];
+				SlonkCities::BuildTown(P, Civ, T, One, 1200, 200);
+				Trees += One[(int32)K::Tree].Num();
+				for (const FTownBuilding& Tr : One[(int32)K::Tree])
+				{
+					// (Down the green of an avenue there are some in the street.)
+					const FVector Up = Tr.GetLocation().GetSafeNormal();
+					const double Off = SlonkCities::OffStreetCm(P, Civ, T, Up) / SlonkCities::PlanScale(Civ);
+					TreesOut += FVector::Dist(Up * P.RadiusCm, T.LocalCm) > T.RadiusCm * 1.1 || (C.Figure != ETownFigure::Square && Off > -1100.0 && Off < 100.0) ? 1 : 0;
+				}
+				One[(int32)K::Tree].Reset();
+				for (int32 k = 0; k < (int32)K::Count; ++k)
+				{
+					if (One[k].Num() > 0) { Kinds.Add((K)k); }
+					if (k != (int32)K::Pad)
+					{
+						for (const FTownBuilding& B : One[k])
+						{
+							if (k == (int32)K::Footing && FVector::Dist(B.GetLocation().GetSafeNormal() * P.RadiusCm, T.LocalCm) < 100.0) { continue; }		// (the pad's, in its park)
+							double Least = 1.0e30;
+							const FVector S = B.GetScale3D() * 50.0;
+							for (const FVector2D& V : Outline((K)k)) { Least = FMath::Min(Least, SlonkCities::OffStreetCm(P, Civ, T, (B.GetLocation() + B.GetRotation().GetAxisX() * (V.X * S.X) + B.GetRotation().GetAxisY() * (V.Y * S.Y)).GetSafeNormal())); }
+							Least = FMath::Min(Least, SlonkCities::OffStreetCm(P, Civ, T, B.GetLocation().GetSafeNormal()));
+							// (By as much as the plane of a tall one's middle stands off that of the ground: a hand's breadth.)
+							InStreet += Least < -20.0 * C.Body - 10.0 ? 1 : 0; Worst = FMath::Min(Worst, Least);
+						}
+					}
+					ByKind[k].Append(One[k]);
+				}
+				Built.Add(One, Towns++);
+			}
+		}
+		// None in another: the outlines of any two near each other, by the lines square to their sides.
+		int32 Into = 0;
+		for (int32 i = 0; i < Built.All.Num(); ++i)
+		{
+			const FBuilt::FB& A = Built.All[i];
+			TArray<FVector2D> Oa = Outline(A.Kind);
+			for (FVector2D& V : Oa) { V *= FVector2D(A.Hw, A.Hd); }
+			Built.ForNear(i, [&](int32 j)
+			{
+				const FBuilt::FB& B = Built.All[j];
+				// (A footing is under its own, and over none else's ground.)
+				if (j < i || ((A.Kind == K::Footing) != (B.Kind == K::Footing) && FVector::Dist(A.C.GetSafeNormal(), B.C.GetSafeNormal()) * P.RadiusCm < 100.0)) { return; }
+				TArray<FVector2D> Ob = Outline(B.Kind);
+				for (FVector2D& V : Ob) { V = FBuilt::InPlane(A, B.C - A.C) + FBuilt::InPlane(A, B.X) * (V.X * B.Hw) + FBuilt::InPlane(A, B.Y) * (V.Y * B.Hd); }
+				auto Apart = [&](const TArray<FVector2D>& Of)
+				{
+					for (int32 e = 0; e < Of.Num(); ++e)
+					{
+						const FVector2D D = Of[(e + 1) % Of.Num()] - Of[e], N = FVector2D(D.Y, -D.X).GetSafeNormal();
+						double A0 = 1.0e30, A1 = -1.0e30, B0 = 1.0e30, B1 = -1.0e30;
+						for (const FVector2D& V : Oa) { const double S = FVector2D::DotProduct(V, N); A0 = FMath::Min(A0, S); A1 = FMath::Max(A1, S); }
+						for (const FVector2D& V : Ob) { const double S = FVector2D::DotProduct(V, N); B0 = FMath::Min(B0, S); B1 = FMath::Max(B1, S); }
+						if (A1 <= B0 + 50.0 || B1 <= A0 + 50.0) { return true; }
+					}
+					return false;
+				};
+				Into += Apart(Oa) || Apart(Ob) ? 0 : 1;
+			});
+		}
+		// A landing pad has the whole of its top clear of the ground, whichever way that slopes.
+		int32 Pads = 0, Buried = 0;
+		for (const FBuilt::FB& B : Built.All)
+		{
+			if (B.Kind != K::Pad) { continue; }
+			++Pads;
+			double Over = -1.0e30;
+			for (int32 k = 0; k < 81; ++k) { Over = FMath::Max(Over, SlonkTerrain::Sample(P, (B.C + B.X * ((k % 9 - 4) * 0.25 * B.Hw) + B.Y * ((k / 9 - 4) * 0.25 * B.Hd)).GetSafeNormal(), 400.0).HeightCm - B.Top); }
+			Buried += Over > 0.0 ? 1 : 0;
+		}
+		// And none over the ground under its outline, but on its footing.
+		for (int32 i = 0; i < Built.All.Num(); ++i)
+		{
+			const FBuilt::FB& B = Built.All[i];
+			if (B.Kind != K::Footing && Built.OnAnother(i)) { continue; }
+			double Gap = -1.0e30;
+			for (const FVector2D& V : Outline(B.Kind)) { Gap = FMath::Max(Gap, B.Foot - SlonkTerrain::Sample(P, Built.Corner(i, V.X, V.Y), 400.0).HeightCm); }
+			Hung2 += Gap > 60.0 ? 1 : 0;
+		}
+		const FString Name = FString::Printf(TEXT("%s, massing %d, figure %d, %.1f times our size"), *Civ.AgeName(), (int32)C.Mass, (int32)C.Figure, C.Body);
+		AddInfo(FString::Printf(TEXT("%s: %d buildings and %d trees in %d towns (%s); %d in a street (%.2f m at the worst), %d in another, %d over their ground; %d pads, %d with ground over them"), *Name, Built.All.Num(), Trees, Towns, *KindList(Kinds), InStreet, -Worst / 100.0, Into, Hung2, Pads, Buried));
+		TestTrue(Name + TEXT(": towns to look at"), Towns >= 3 && Built.All.Num() > 150);
+		for (const K Kind : Kinds) { TestTrue(FString::Printf(TEXT("%s: %s is theirs"), *Name, SlonkBuildings::KindName(Kind)), C.Allowed.Contains(Kind) || Bare.Contains(Kind)); }
+		if (C.Mass != EMassing::Plain) { for (const K Kind : C.Allowed) { if (Kind != K::Needle) { TestTrue(FString::Printf(TEXT("%s: %s among them"), *Name, SlonkBuildings::KindName(Kind)), Kinds.Contains(Kind)); } } }
+		TestEqual(Name + TEXT(": none in a street or a park"), InStreet, 0);
+		TestEqual(Name + TEXT(": none in another"), Into, 0);
+		TestEqual(Name + TEXT(": no landing pad in the ground"), Buried, 0);
+		AllPads += Pads;
+		TestTrue(Name + TEXT(": hardly one over its ground"), Hung2 * 200 <= Built.All.Num());
+		TestTrue(Name + TEXT(": trees"), Trees > 50);
+		TestEqual(Name + TEXT(": every tree in the town, and off its streets"), TreesOut, 0);
+	}
+
+	TestTrue(TEXT("landing pads to look at"), AllPads >= 5);
+
+	// And their ground is paved by the same plans, number for number.
+	FString Streets;
+	FFileHelper::LoadFileToString(Streets, *FPaths::Combine(FPaths::ProjectDir(), TEXT("Shaders/Streets.ush")));
+	for (const TCHAR* Line : { TEXT("Half = 1.15 * Pitch;"), TEXT("float2(3.0 * 1.1547005 * Half, 2.0 * Half)"), TEXT("(((A + 3 * B) % 7) + 7) % 7 == 0"), TEXT("Step = 2.0 * Pitch;"), TEXT("K < 1 || K % 4 == 3"), TEXT("K < 2 ? 6.0 : (K < 4 ? 12.0 : (K < 8 ? 24.0 : (K < 16 ? 48.0 : 96.0)))") })
+	{
+		TestTrue(FString::Printf(TEXT("the ground is paved by the builder's plan: %s"), Line), Streets.Contains(Line, ESearchCase::CaseSensitive));
+	}
 	return true;
 }
 

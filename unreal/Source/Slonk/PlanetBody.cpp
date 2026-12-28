@@ -1075,6 +1075,8 @@ void APlanetBody::ResolveStyleFromArchetype()
 	// the style lit keeps an electric people, one it left dark may have a people before electricity, and the deserts,
 	// oceans and ice worlds have their own. Their age sets the ground's glow and its colour.
 	Civ = SlonkCivs::Natives(Type, Hash, Style.NightLightIntensity > 0.f);
+	// And as strange as their world is: how they build, and how big they are.
+	SlonkCivs::Alienate(Civ, Genome.Strangeness, Hash);
 	if (Civ.bInhabited) { Style.NightLightIntensity = Civ.GroundLights; Style.NightLightColor = Civ.LightColor; }
 
 	// The alien layer, last: at strangeness 0 (home, the charted neighbours) it leaves the style exactly as the
@@ -3630,7 +3632,8 @@ void APlanetBody::SetNightLights(float Intensity)
 		ConfigureFauna();
 	}
 	const FCivilization& Now = GetPeople();
-	if (HasCities() != bHadCities || Now.bInhabited != Was.bInhabited || Now.bColonists != Was.bColonists || Now.Age != Was.Age || Now.Organic != Was.Organic)
+	if (HasCities() != bHadCities || Now.bInhabited != Was.bInhabited || Now.bColonists != Was.bColonists || Now.Age != Was.Age || Now.Organic != Was.Organic
+		|| Now.Massing != Was.Massing || Now.Figure != Was.Figure || Now.BodyScale != Was.BodyScale)
 	{
 		ApplyBuildingParams();
 		ClearCities();
@@ -3687,6 +3690,7 @@ void APlanetBody::ApplyBuildingParams()
 	BuildingMID->SetScalarParameterValue(TEXT("WindowGlow"), P.WindowGlow);
 	BuildingMID->SetScalarParameterValue(TEXT("Organic"), P.Organic);
 	BuildingMID->SetScalarParameterValue(TEXT("Age"), (float)(uint8)P.Age);
+	BuildingMID->SetScalarParameterValue(TEXT("BodyScale"), P.BodyScale);
 	// Their trees, and the gardens on their roofs, are of the world's own green.
 	BuildingMID->SetVectorParameterValue(TEXT("LeafColor"), FMath::Lerp(Style.LandColor, Style.LandColor2, 0.08f));
 }
@@ -4689,6 +4693,9 @@ void APlanetBody::ApplyTerrainMaterialParams()
 	// reads them.
 	Terrain->SetScalarParameter(TEXT("StreetGrid"), GetPeople().StreetGrid);
 	Terrain->SetScalarParameter(TEXT("StreetAge"), (float)(uint8)GetPeople().Age);
+	Terrain->SetScalarParameter(TEXT("TownFigure"), (float)(uint8)GetPeople().Figure);
+	Terrain->SetScalarParameter(TEXT("TownLawns"), GetPeople().Massing == EMassing::Buried ? 1.f : 0.f);
+	Terrain->SetScalarParameter(TEXT("TownScale"), (float)SlonkCities::PlanScale(GetPeople()));
 	Terrain->SetTowns(TownsMap, TownsNearCm());
 	Terrain->SetScalarParameter(TEXT("SettleWet"), FMath::Max(GetPeople().WetMin, -1.f));
 	// And the share of the settlement points they live at, so the ground is paved and lit only under their towns.

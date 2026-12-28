@@ -2834,6 +2834,29 @@ bool FSlonkMissionFirstContactTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// Whose vessel meets the ship: of the peoples of the worlds there, one with ships who is not in the records, the same whatever order
+// the worlds come in; and by name, met or not.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkExplorationSpacefarersTest, "Slonk.Exploration.Spacefarers", SLONK_TEST_FLAGS)
+bool FSlonkExplorationSpacefarersTest::RunTest(const FString& Parameters)
+{
+	using X = UExplorationSubsystem;
+	auto People = [](ETechAge Age, const TCHAR* Name) { FCivilization C = SlonkCivs::Make(Age, 0.f, 0.f, false); C.Species = Name; return C; };
+	const FCivilization Modern = People(ETechAge::Modern, TEXT("Abari")), Silax = People(ETechAge::Starfaring, TEXT("Silax")), Rorosi = People(ETechAge::Starfaring, TEXT("Rorosi")), Nobody;
+	FCivilization Ours = SlonkCivs::Colonists(); Ours.Age = ETechAge::Starfaring; Ours.Species = TEXT("Aa");
+	TArray<FContactRecord> Met;
+	TestTrue(TEXT("nobody there"), X::PickSpacefarers({}, Met) == nullptr);
+	TestTrue(TEXT("nobody with ships"), X::PickSpacefarers({ &Modern, &Nobody, nullptr, &Ours }, Met) == nullptr);
+	TestTrue(TEXT("the first by name"), X::PickSpacefarers({ &Silax, &Modern, &Rorosi }, Met) == &Rorosi);
+	TestTrue(TEXT("in any order"), X::PickSpacefarers({ &Rorosi, &Silax }, Met) == &Rorosi);
+	Met.AddDefaulted_GetRef().Species = TEXT("Rorosi");
+	TestTrue(TEXT("then the one not met"), X::PickSpacefarers({ &Rorosi, &Silax }, Met) == &Silax);
+	TestTrue(TEXT("by name, met or not"), X::PickSpacefarers({ &Rorosi, &Silax }, Met, TEXT("Rorosi")) == &Rorosi);
+	TestTrue(TEXT("no such people"), X::PickSpacefarers({ &Rorosi, &Silax }, Met, TEXT("Abari")) == nullptr);
+	Met.AddDefaulted_GetRef().Species = TEXT("Silax");
+	TestTrue(TEXT("all met"), X::PickSpacefarers({ &Rorosi, &Silax }, Met) == nullptr);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkMissionBeaconTest, "Slonk.Missions.Beacon", SLONK_TEST_FLAGS)
 bool FSlonkMissionBeaconTest::RunTest(const FString& Parameters)
 {

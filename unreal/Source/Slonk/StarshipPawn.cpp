@@ -2995,6 +2995,8 @@ void AStarshipPawn::ProcessDebugCommand()
 					UE_LOG(LogTemp, Log, TEXT("spawnplanet: %s, a %.1f-hour day; circulation: %s; storms: %s %.2f"), *P->GetDisplayName(),
 						FMath::IsNearlyZero(P->SpinDegPerSec) ? 0.f : 360.f / FMath::Abs(P->SpinDegPerSec) / 3600.f, *SlonkWeather::Describe(P->GetCirculation()),
 						SlonkWeather::StormName(P->GetStormKind()), P->GetStormAmount());
+					UE_LOG(LogTemp, Log, TEXT("spawnplanet: who lives on %s: %s%s"), *P->GetDisplayName(), *P->GetPeople().Describe(),
+						P->GetPeople().Species.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" (the %s)"), *P->GetPeople().Species));
 					UE_LOG(LogTemp, Log, TEXT("spawnplanet: %s's auroras: %s"), *P->GetDisplayName(), *SlonkAurora::Describe(P->GetAurora(), UGameClockSubsystem::Get(this) ? UGameClockSubsystem::Get(this)->GetSeconds() : 0.0));
 					break;
 				}
@@ -3019,7 +3021,8 @@ void AStarshipPawn::ProcessDebugCommand()
 	}
 	else if (Op == TEXT("people"))
 	{
-		// people <none|stone|iron|industrial|modern|starfaring> [organic] [cliff]: who lives on the nearest world from
+		// people <none|stone|iron|industrial|modern|starfaring> [organic] [cliff] [stacked|hanging|buried] [hex|rings]
+		// [small|big]: who lives on the nearest world from
 		// now on (their lights and colours, their towns rebuilt round the view), to look at each kind; with no age,
 		// say who lives there.
 		APlanetBody* Planet = Movement ? Cast<APlanetBody>(Movement->GroundBody.Get()) : nullptr;
@@ -3038,11 +3041,13 @@ void AStarshipPawn::ProcessDebugCommand()
 				{ TEXT("modern"), ETechAge::Modern }, { TEXT("starfaring"), ETechAge::Starfaring } };
 			const FString Age = ArgStr(1).ToLower();
 			bool bOrganic = false, bCliff = false;
-			for (int32 i = 2; i <= 3; ++i) { const FString W = ArgStr(i).ToLower(); bOrganic |= W == TEXT("organic"); bCliff |= W == TEXT("cliff"); }
+			for (int32 i = 2; i < Args.Num(); ++i) { const FString W = ArgStr(i).ToLower(); bOrganic |= W == TEXT("organic"); bCliff |= W == TEXT("cliff"); }
 			if (Age == TEXT("none")) { Planet->SetPeople(FCivilization()); }
 			else if (const ETechAge* A = Ages.Find(Age))
 			{
-				Planet->SetPeople(SlonkCivs::Make(*A, bOrganic ? 0.9f : 0.f, bCliff ? 0.9f : 0.1f, Planet->ResolvedArchetype == EPlanetArchetype::Desert, GetTypeHash(Planet->GetDisplayName())));
+				FCivilization Who = SlonkCivs::Make(*A, bOrganic ? 0.9f : 0.f, bCliff ? 0.9f : 0.1f, Planet->ResolvedArchetype == EPlanetArchetype::Desert, GetTypeHash(Planet->GetDisplayName()));
+				for (int32 i = 2; i < Args.Num(); ++i) { SlonkCivs::ParseStyle(ArgStr(i), Who); }
+				Planet->SetPeople(Who);
 			}
 			UE_LOG(LogTemp, Log, TEXT("People on %s: %s"), *Planet->GetDisplayName(), *Planet->GetPeople().Describe());
 		}
@@ -7070,7 +7075,10 @@ void AStarshipPawn::HandleChartCommand(const TArray<FString>& Args)
 	}
 	else if (What == TEXT("here"))
 	{
-		if (const FCatalogueEntry* E = X->Here()) { Line(*E); } else { Say(TEXT("Not in a catalogue system"), FColor::Orange); }
+		const FCatalogueEntry* E = X->Here();
+		if (!E) { Say(TEXT("Not in a catalogue system"), FColor::Orange); return; }
+		Line(*E);
+		for (const FString& W : E->LitWorlds) { if (const FCivilization* Who = X->NativesHere(W)) { Say(FString::Printf(TEXT("   %s: the %s: %s"), *W, *Who->Species, *Who->Describe())); } }
 	}
 	else if (What == TEXT("name"))
 	{

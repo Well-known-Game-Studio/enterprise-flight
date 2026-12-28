@@ -13,7 +13,7 @@ namespace
 	UStaticMesh* GMeshes[(int32)EBuildingKind::Count] = {};
 
 	/** What a surface is of: Shaders/Building.ush's SLONK_BD_*. */
-	enum class ESurf : uint8 { Wall = 0, Roof, Tiles, Blank, Glass, Thatch, Light, Trim, Gable, Leaf };
+	enum class ESurf : uint8 { Wall = 0, Roof, Tiles, Blank, Glass, Thatch, Light, Trim, Gable, Leaf, Turf };
 
 	/** A part of a shape's collision: a box, or the convex hull of some points. */
 	struct FPart
@@ -44,6 +44,8 @@ namespace
 		TArray<FCorner> Corners;
 		/** The collision, part by part, in the same metres. */
 		TArray<FPart> Parts;
+		/** A lathe's bays are as wide as the round they are on, not as its widest: for a shape of many rounds. */
+		bool bOwnRounds = false;
 		FShape(FDynamicMesh3& InM, int32 InLod) : M(InM), Lod(InLod) {}
 		void Tri(const FVector3d& A, const FVector3d& B, const FVector3d& C, const FCorner& Ca, const FCorner& Cb, const FCorner& Cc)
 		{
@@ -233,11 +235,13 @@ namespace
 				int32 A = i, B = i;
 				while (A > 0 && Surf(A - 1) == Surf(i)) { --A; }
 				while (B + 2 < N && Surf(B + 1) == Surf(i)) { ++B; }
-				Z0 = Prof[A].Y; Z1 = Prof[B + 1].Y;
+				// (A wall that goes down, as a court's does, all the same runs from its foot to its top.)
+				Z0 = FMath::Min(Prof[A].Y, Prof[B + 1].Y); Z1 = FMath::Max(Prof[A].Y, Prof[B + 1].Y);
 			};
 			for (int32 i = 0; i + 1 < N; ++i)
 			{
 				double Z0, Z1; Span(i, Z0, Z1);
+				const double Round = bOwnRounds ? FMath::Max(Prof[i].X, Prof[i + 1].X) : Rmax;
 				for (int32 s = 0; s < Segments; ++s)
 				{
 					const FVector3d P[4] = { At(i, s, Segments), At(i, s + 1, Segments), At(i + 1, s + 1, Segments), At(i + 1, s, Segments) };
@@ -250,7 +254,7 @@ namespace
 							const FVector2d Pn = PointNormal(Ring, i);
 							const double A = Phase + 2.0 * PI * Sk / Segments;
 							// (A round is as wide as it is deep: its lengths go by the width.)
-							C[k] = OnWall(FVector3d(Pn.X * FMath::Cos(A), Pn.X * FMath::Sin(A), Pn.Y), FVector2d(1.0, 0.0), Rmax * (2.0 * PI * Sk / Segments - PI), Rmax * PI, Z0, Z1, Surf(i));
+							C[k] = OnWall(FVector3d(Pn.X * FMath::Cos(A), Pn.X * FMath::Sin(A), Pn.Y), FVector2d(1.0, 0.0), Round * (2.0 * PI * Sk / Segments - PI), Round * PI, Z0, Z1, Surf(i));
 						}
 						Tri(P[0], P[1], P[2], C[0], C[1], C[2]);
 						Tri(P[0], P[2], P[3], C[0], C[2], C[3]);
@@ -297,6 +301,85 @@ namespace
 		void Lathe(const TArray<FVector2d>& Prof, int32 Segments, bool bSmooth, ESurf Surf, double Phase = UE_DOUBLE_HALF_PI, int32 HullBand = 0, ESurf Cap = ESurf::Roof)
 		{
 			Lathe(Prof, Segments, bSmooth, [Surf](int32) { return Surf; }, Phase, HullBand, Cap);
+		}
+		/** What Fn builds, faces and collision, carried by Off (and the heights its walls run between, which their windows go by). */
+		void Moved(const FVector3d& Off, TFunctionRef<void()> Fn)
+		{
+			const int32 V0 = M.MaxVertexID(), P0 = Parts.Num();
+			Fn();
+			for (int32 v = V0; v < M.MaxVertexID(); ++v) { M.SetVertex(v, M.GetVertex(v) + Off); Corners[v].Uv[2] += FVector2f((float)Off.Z, (float)Off.Z); }
+			for (int32 i = P0; i < Parts.Num(); ++i) { Parts[i].Min += Off; Parts[i].Max += Off; for (FVector3d& V : Parts[i].Points) { V += Off; } }
+		}
+		/** A box's underside, where the box stands out over what is under it: at every level of detail, as Box draws it in the first alone. */
+		void Under(const FVector3d& Min, const FVector3d& Max)
+		{
+			if (Lod > 0) { Quad(FVector3d(Min.X, Min.Y, Min.Z), FVector3d(Min.X, Max.Y, Min.Z), FVector3d(Max.X, Max.Y, Min.Z), FVector3d(Max.X, Min.Y, Min.Z), FVector3d(0, 0, -1), ESurf::Blank); }
+		}
+		/** A six-sided outline, two of its sides along X: Rx from its middle to its corners there, Ry to those sides. */
+		static TStaticArray<FVector2d, 6> Hex(double Rx, double Ry)
+		{
+			TStaticArray<FVector2d, 6> P;
+			P[0] = FVector2d(Rx, 0.0); P[1] = FVector2d(0.5 * Rx, Ry); P[2] = FVector2d(-0.5 * Rx, Ry);
+			P[3] = FVector2d(-Rx, 0.0); P[4] = FVector2d(-0.5 * Rx, -Ry); P[5] = FVector2d(0.5 * Rx, -Ry);
+			return P;
+		}
+		/** Six walls from one outline at Z0 to another at Z1, and their hull. */
+		void Loft(const TStaticArray<FVector2d, 6>& Lo, double Z0, const TStaticArray<FVector2d, 6>& Hi, double Z1, ESurf Walls, bool bSolid = true)
+		{
+			FPart Pt;
+			for (int32 i = 0; i < 6; ++i)
+			{
+				const FVector2d &A = Lo[i], &B = Lo[(i + 1) % 6], &C = Hi[(i + 1) % 6], &D = Hi[i];
+				const FVector2d Out = A + B;
+				Quad(FVector3d(A.X, A.Y, Z0), FVector3d(B.X, B.Y, Z0), FVector3d(C.X, C.Y, Z1), FVector3d(D.X, D.Y, Z1), FVector3d(Out.X, Out.Y, 0.0), Walls);
+				Pt.Points.Add(FVector3d(A.X, A.Y, Z0)); Pt.Points.Add(FVector3d(D.X, D.Y, Z1));
+			}
+			if (bSolid) { Parts.Add(MoveTemp(Pt)); }
+		}
+		/** A level six-sided face at Z, up or down. */
+		void HexCap(const TStaticArray<FVector2d, 6>& P, double Z, ESurf Surf, bool bUp = true)
+		{
+			FCorner C[6];
+			for (int32 i = 0; i < 6; ++i)
+			{
+				C[i].N = FVector3f(0.f, 0.f, bUp ? 1.f : -1.f);
+				C[i].Uv[0] = FVector2f((float)P[i].X, (float)P[i].Y);
+				// (Told it is wider than it is: a roof's coping is drawn along the sides of a rectangle.)
+				C[i].Uv[1] = FVector2f((float)(1.4 * P[0].X), (float)(1.4 * P[1].Y));
+				C[i].Uv[2] = FVector2f((float)(Z + 0.5), (float)(Z + 0.5));
+				C[i].Uv[3] = FVector2f((float)(uint8)Surf, 0.f);
+			}
+			for (int32 i = 2; i < 6; ++i) { Tri(FVector3d(P[0].X, P[0].Y, Z), FVector3d(P[i - 1].X, P[i - 1].Y, Z), FVector3d(P[i].X, P[i].Y, Z), C[0], C[i - 1], C[i]); }
+		}
+		/** A six-sided block, with a parapet High and Thick round its roof in the whole shape. */
+		void HexTray(double Rx, double Ry, double Z0, double Z1, double High = 0.02, double Thick = 0.014, ESurf Cap = ESurf::Roof)
+		{
+			const TStaticArray<FVector2d, 6> P = Hex(Rx, Ry);
+			if (Lod > 0) { Loft(P, Z0, P, Z1, ESurf::Wall); HexCap(P, Z1, Cap); return; }
+			Loft(P, Z0, P, Z1, ESurf::Wall, false);
+			HexCap(P, Z0, ESurf::Blank, false);
+			const TStaticArray<FVector2d, 6> In = Hex(Rx - 1.155 * Thick, Ry - Thick);
+			HexCap(In, Z1 - High, Cap);
+			FPart Pt;
+			for (int32 i = 0; i < 6; ++i)
+			{
+				const int32 j = (i + 1) % 6;
+				const FVector2d Out = P[i] + P[j];
+				Quad(FVector3d(P[i].X, P[i].Y, Z1), FVector3d(P[j].X, P[j].Y, Z1), FVector3d(In[j].X, In[j].Y, Z1), FVector3d(In[i].X, In[i].Y, Z1), FVector3d(0, 0, 1), ESurf::Trim);
+				Quad(FVector3d(In[i].X, In[i].Y, Z1 - High), FVector3d(In[j].X, In[j].Y, Z1 - High), FVector3d(In[j].X, In[j].Y, Z1), FVector3d(In[i].X, In[i].Y, Z1), FVector3d(-Out.X, -Out.Y, 0.0), ESurf::Gable);
+				Pt.Points.Add(FVector3d(P[i].X, P[i].Y, Z0)); Pt.Points.Add(FVector3d(P[i].X, P[i].Y, Z1 - High));
+			}
+			Parts.Add(MoveTemp(Pt));
+		}
+		/** A round part of the collision, between a ring at Z0 and one at Z1. */
+		void Drum(double R0, double Z0, double R1, double Z1, int32 Num = 12)
+		{
+			FPart& Pt = Parts.AddDefaulted_GetRef();
+			for (int32 s = 0; s < Num; ++s)
+			{
+				const double A = 2.0 * PI * s / Num, C = FMath::Cos(A), Sn = FMath::Sin(A);
+				Pt.Points.Add(FVector3d(R0 * C, R0 * Sn, Z0)); Pt.Points.Add(FVector3d(R1 * C, R1 * Sn, Z1));
+			}
 		}
 	};
 
@@ -531,6 +614,130 @@ namespace
 			S.Parts.Reset();
 			S.Solid(V3(-0.04, -0.04, -0.5), V3(0.04, 0.04, -0.1));
 			break;
+		case EBuildingKind::Stack:
+		{
+			const V3 Lo[5] = { V3(-0.42, -0.36, -0.5), V3(-0.28, -0.5, -0.3), V3(-0.5, -0.3, -0.1), V3(-0.2, -0.46, 0.1), V3(-0.38, -0.2, 0.3) };
+			const V3 Hi[5] = { V3(0.34, 0.42, -0.3), V3(0.5, 0.24, -0.1), V3(0.2, 0.46, 0.1), V3(0.46, 0.2, 0.3), V3(0.24, 0.5, 0.47) };
+			for (int32 k = 0; k < 5; ++k) { S.Tray(Lo[k], Hi[k], 0.012, 0.012); if (k > 0) { S.Under(Lo[k], Hi[k]); } }
+			S.Plant(-0.05, 0.2, 0.22, 0.2, 0.455, 0.5);
+			break;
+		}
+		case EBuildingKind::Discs:
+		{
+			// The stem, and on it disc over disc: an underside, a rim of rooms, a garden, the stem again.
+			const double Rd[4] = { 0.32, 0.38, 0.44, 0.5 }, Zd[4] = { -0.38, -0.15, 0.08, 0.31 };
+			TArray<V2> Prof = { V2(0.21, -0.5) };
+			for (int32 k = 0; k < 4; ++k) { Prof.Append({ V2(0.13, Zd[k]), V2(Rd[k], Zd[k] + 0.035), V2(Rd[k], Zd[k] + 0.155), V2(0.13, Zd[k] + 0.16) }); }
+			Prof.Add(V2(0.05, 0.5));
+			S.bOwnRounds = true;
+			S.Lathe(Prof, 32, true, [](int32 i) { const int32 j = (i + 3) % 4; return i == 0 || j == 0 ? ESurf::Trim : (j == 1 ? ESurf::Wall : (j == 2 ? ESurf::Turf : ESurf::Glass)); }, UE_DOUBLE_HALF_PI, 0, ESurf::Trim);
+			S.Parts.Reset();
+			S.Drum(0.21, -0.5, 0.13, -0.38);
+			S.Drum(0.13, -0.38, 0.13, 0.48);
+			for (int32 k = 0; k < 4; ++k) { S.Drum(Rd[k], Zd[k] + 0.035, Rd[k], Zd[k] + 0.155, 16); }
+			break;
+		}
+		case EBuildingKind::Flare:
+			S.Loft(FShape::Hex(0.25, 0.25), -0.5, FShape::Hex(0.5, 0.5), 0.36, ESurf::Wall);
+			S.HexTray(0.5, 0.5, 0.36, 0.47, 0.02);
+			S.Plant(0.08, 0.0, 0.26, 0.24, 0.45, 0.49);
+			S.Mast(-0.2, 0.1, 0.007, 0.45, 0.5);
+			break;
+		case EBuildingKind::Perch:
+			S.Tray(V3(-0.3, -0.38, -0.5), V3(0.2, 0.42, 0.0), 0.02, 0.02);
+			S.Tray(V3(-0.5, -0.5, 0.0), V3(0.5, 0.18, 0.46), 0.05, 0.02);
+			S.Under(V3(-0.5, -0.5, 0.0), V3(0.5, 0.18, 0.46));
+			S.Plant(0.26, -0.1, 0.12, 0.14, 0.4, 0.5);
+			break;
+		case EBuildingKind::Gantry:
+		{
+			for (int32 k = 0; k < 4; ++k)
+			{
+				const double X = k & 1 ? 0.455 : -0.455, Y = k & 2 ? 0.43 : -0.43;
+				S.Box(V3(X - 0.045, Y - 0.07, -0.5), V3(X + 0.045, Y + 0.07, 0.43), ESurf::Trim, ESurf::Trim, SidesRound);
+			}
+			S.Tray(V3(-0.5, -0.5, 0.43), V3(0.5, 0.5, 0.49), 0.01);
+			S.Under(V3(-0.5, -0.5, 0.43), V3(0.5, 0.5, 0.49));
+			// Three hung from it, on cables, no two as low.
+			const V3 Lo[3] = { V3(-0.37, -0.36, -0.2), V3(-0.08, -0.1, -0.36), V3(0.2, -0.38, 0.02) }, Hi[3] = { V3(-0.12, 0.08, 0.38), V3(0.16, 0.38, 0.31), V3(0.38, 0.02, 0.36) };
+			for (int32 k = 0; k < 3; ++k)
+			{
+				S.Tray(Lo[k], Hi[k], 0.012); S.Under(Lo[k], Hi[k]);
+				if (Lod > 1) { continue; }
+				for (int32 c = 0; c < 4; ++c)
+				{
+					const double X = c & 1 ? Hi[k].X - 0.03 : Lo[k].X + 0.03, Y = c & 2 ? Hi[k].Y - 0.03 : Lo[k].Y + 0.03;
+					S.Box(V3(X - 0.006, Y - 0.006, Hi[k].Z - 0.012), V3(X + 0.006, Y + 0.006, 0.43), ESurf::Trim, ESurf::Trim, SidesRound, false);
+				}
+			}
+			S.Mast(0.44, 0.42, 0.007, 0.48, 0.5);
+			break;
+		}
+		case EBuildingKind::Stalk:
+			S.bOwnRounds = true;
+			S.Lathe({ V2(0.09, -0.5), V2(0.05, -0.42), V2(0.045, 0.46), V2(0.0, 0.5) }, 10, true, ESurf::Trim);
+			for (int32 k = 0; k < 3; ++k)
+			{
+				const double A = -UE_DOUBLE_HALF_PI + 2.0 * PI * k / 3.0;
+				S.Moved(V3(0.26 * FMath::Cos(A), 0.26 * FMath::Sin(A), -0.08 + 0.19 * k), [&]()
+				{
+					S.Lathe({ V2(0.05, -0.17), V2(0.22, -0.1), V2(0.22, 0.1), V2(0.05, 0.16) }, 16, true, [](int32 i) { return i == 1 ? ESurf::Wall : ESurf::Trim; }, UE_DOUBLE_HALF_PI, 0, ESurf::Trim);
+				});
+			}
+			break;
+		case EBuildingKind::Mound:
+		{
+			TArray<V2> Prof;
+			for (int32 i = 0; i <= 8; ++i) { const double U = 0.9 * i / 8.0; Prof.Add(V2(0.5 * FMath::Sqrt(1.0 - U), -0.5 + U)); }
+			Prof.Append({ V2(0.145, 0.45), V2(0.09, 0.485), V2(0.0, 0.5) });
+			S.Lathe(Prof, 24, true, [](int32 i) { return i < 8 ? ESurf::Turf : (i == 8 ? ESurf::Trim : ESurf::Glass); });
+			// Its front, and a light on either side.
+			S.Box(V3(-0.2, -0.47, -0.5), V3(0.2, -0.1, 0.08), ESurf::Wall, ESurf::Turf, SideFront | SideLeft | SideRight | SideTop);
+			S.Box(V3(0.12, -0.1, -0.5), V3(0.44, 0.12, 0.02), ESurf::Wall, ESurf::Turf, SideFront | SideBack | SideRight | SideTop);
+			S.Box(V3(-0.44, -0.1, -0.5), V3(-0.12, 0.12, 0.02), ESurf::Wall, ESurf::Turf, SideFront | SideBack | SideLeft | SideTop);
+			break;
+		}
+		case EBuildingKind::Well:
+		{
+			S.bOwnRounds = true;
+			const TArray<V2> Prof = { V2(0.5, -0.5), V2(0.46, -0.1), V2(0.42, 0.3), V2(0.385, 0.5), V2(0.345, 0.5), V2(0.345, 0.12), V2(0.27, 0.1), V2(0.27, -0.44), V2(0.0, -0.45) };
+			S.Lathe(Prof, 32, true, [](int32 i) { return i < 3 || i == 5 || i == 7 ? ESurf::Turf : (i == 3 ? ESurf::Trim : ESurf::Wall); });
+			// Its bank and its terrace in eight pieces each, so its court is open to who comes down into it.
+			S.Parts.Reset();
+			for (int32 s = 0; s < 8; ++s)
+			{
+				for (int32 q = 0; q < 2; ++q)
+				{
+					FPart& Pt = S.Parts.AddDefaulted_GetRef();
+					for (int32 e = 0; e <= 2; ++e)
+					{
+						const double A = 2.0 * PI * (s + 0.5 * e) / 8.0, C = FMath::Cos(A), Sn = FMath::Sin(A);
+						const V2 Bank[4] = { V2(0.5, -0.5), V2(0.385, 0.5), V2(0.345, 0.5), V2(0.345, -0.5) }, Step[4] = { V2(0.345, -0.5), V2(0.345, 0.11), V2(0.27, 0.1), V2(0.27, -0.5) };
+						for (const V2& V : q == 0 ? Bank : Step) { Pt.Points.Add(V3(V.X * C, V.X * Sn, V.Y)); }
+					}
+				}
+			}
+			S.Drum(0.27, -0.5, 0.27, -0.445);
+			break;
+		}
+		case EBuildingKind::Lantern:
+			S.bOwnRounds = true;
+			S.Lathe({ V2(0.5, -0.5), V2(0.45, -0.42), V2(0.38, -0.34), V2(0.33, -0.3), V2(0.33, -0.21), V2(0.27, -0.17), V2(0.15, -0.14), V2(0.0, -0.13) }, 28, true, [](int32 i) { return i == 3 ? ESurf::Wall : ESurf::Turf; }, UE_DOUBLE_HALF_PI, 3);
+			S.Loft(FShape::Hex(0.16, 0.16), -0.2, FShape::Hex(0.05, 0.05), 0.46, ESurf::Glass);
+			S.HexCap(FShape::Hex(0.05, 0.05), 0.46, ESurf::Trim);
+			S.Mast(0.0, 0.0, 0.008, 0.46, 0.5);
+			break;
+		case EBuildingKind::HexBlock:
+			S.HexTray(0.5, 0.5, -0.5, 0.46, 0.035);
+			S.Plant(0.14, 0.12, 0.2, 0.18, 0.42, 0.5); S.Plant(-0.2, 0.06, 0.12, 0.16, 0.42, 0.47);
+			break;
+		case EBuildingKind::HexTower:
+			S.HexTray(0.5, 0.5, -0.5, -0.24);
+			S.HexTray(0.39, 0.39, -0.24, 0.2);
+			S.HexTray(0.27, 0.27, 0.2, 0.44);
+			S.Plant(0.04, 0.02, 0.2, 0.18, 0.42, 0.465);
+			S.Mast(-0.1, -0.1, 0.008, 0.42, 0.5);
+			break;
 		default:
 			S.Box(V3(-0.5, -0.5, -0.5), V3(0.5, 0.5, 0.5));
 			break;
@@ -557,11 +764,22 @@ namespace
 	}
 }
 
+int32 SlonkBuildings::Sides(EBuildingKind Kind)
+{
+	switch (Kind)
+	{
+	case EBuildingKind::Flare: case EBuildingKind::HexBlock: case EBuildingKind::HexTower: return 6;
+	case EBuildingKind::Discs: case EBuildingKind::Mound: case EBuildingKind::Well: case EBuildingKind::Lantern: return 0;
+	default: return 4;
+	}
+}
+
 const TCHAR* SlonkBuildings::KindName(EBuildingKind Kind)
 {
 	static const TCHAR* Names[(int32)EBuildingKind::Count] = { TEXT("Block"), TEXT("Tower"), TEXT("House"), TEXT("Hut"), TEXT("Pueblo"), TEXT("RoundTower"),
 		TEXT("Works"), TEXT("Spire"), TEXT("Dome"), TEXT("Pod"), TEXT("BulbTower"), TEXT("Fire"), TEXT("Footing"),
-		TEXT("Pad"), TEXT("Slab"), TEXT("Podium"), TEXT("Stepped"), TEXT("Court"), TEXT("LBlock"), TEXT("Terrace"), TEXT("Gable"), TEXT("Hip"), TEXT("Round"), TEXT("Twist"), TEXT("Garden"), TEXT("Needle"), TEXT("Tree") };
+		TEXT("Pad"), TEXT("Slab"), TEXT("Podium"), TEXT("Stepped"), TEXT("Court"), TEXT("LBlock"), TEXT("Terrace"), TEXT("Gable"), TEXT("Hip"), TEXT("Round"), TEXT("Twist"), TEXT("Garden"), TEXT("Needle"), TEXT("Tree"),
+		TEXT("Stack"), TEXT("Discs"), TEXT("Flare"), TEXT("Perch"), TEXT("Gantry"), TEXT("Stalk"), TEXT("Mound"), TEXT("Well"), TEXT("Lantern"), TEXT("HexBlock"), TEXT("HexTower") };
 	return (int32)Kind < (int32)EBuildingKind::Count ? Names[(int32)Kind] : TEXT("?");
 }
 
@@ -602,6 +820,27 @@ UStaticMesh* SlonkBuildings::GetMesh(EBuildingKind Kind)
 	}
 	GMeshes[K] = Mesh;
 	return Mesh;
+}
+
+double SlonkBuildings::WorstWallSpan(EBuildingKind Kind)
+{
+	FDynamicMesh3 Dm;
+	Build(Dm, Kind, 0, nullptr);
+	double Worst = 0.0;
+	const FDynamicMeshUVOverlay* Span = Dm.Attributes()->GetUVLayer(2);
+	const FDynamicMeshUVOverlay* Surf = Dm.Attributes()->GetUVLayer(3);
+	for (int32 T : Dm.TriangleIndicesItr())
+	{
+		const FIndex3i Tv = Dm.GetTriangle(T), Es = Span->GetTriangle(T), Ef = Surf->GetTriangle(T);
+		for (int32 k = 0; k < 3; ++k)
+		{
+			if (FMath::RoundToInt32(Surf->GetElement(Ef[k]).X) != (int32)ESurf::Wall) { continue; }
+			const FVector2f Z = Span->GetElement(Es[k]);
+			const double At = Dm.GetVertex(Tv[k]).Z / 100.0 + 0.5;
+			Worst = FMath::Max3(Worst, (double)Z.X - At, At - (double)Z.Y);
+		}
+	}
+	return Worst;
 }
 
 void SlonkBuildings::ShapeStats(EBuildingKind Kind, double& OutVolume, double& OutWorstFacing, int32& OutCollisionParts)
