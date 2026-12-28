@@ -417,6 +417,7 @@ private:
 	};
 	FPortTraffic Traffic[SlonkDock::Ports];
 	UPROPERTY(Transient) TArray<TObjectPtr<UDynamicMeshComponent>> Visitors;
+	UPROPERTY(Transient) TArray<TObjectPtr<URunningLightsComponent>> VisitorLights;
 	UPROPERTY(Transient) TArray<TObjectPtr<UDynamicMeshComponent>> Gangways;
 	UPROPERTY(Transient) TArray<TObjectPtr<UDynamicMeshComponent>> Guides;
 	void BuildTraffic();

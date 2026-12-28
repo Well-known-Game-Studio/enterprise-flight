@@ -94,11 +94,23 @@ For seed 42 at 5.5 km, watch the Miranda depart 02 A and return to 02 B. The car
 
 The fleet actor and local service traffic both call BuildFamily. The [Miranda drawings](https://www.ex-astris-scientia.org/scans/shipcollection/miranda-views.jpg) informed the short twin-hangar stern, swept weapons bridge and low engines. The [Excelsior drawings](https://www.ex-astris-scientia.org/scans/shipcollection/excelsior-views.jpg) informed the round primary hull, stepped impulse deck, flared stern and long nacelle placement. The player Enterprise-A provides the proportions for the procedural Constitution refit. The player mesh itself is unchanged.
 
-Each builder records its saucer centre, rim, engines and pylons before adding details. Hull slots 1 and 2 carry dark fittings and contrasting panels. Cold and warm emission stay on separate meshes. The NCC digits are deterministic paint codes from the hull seed, with a range per family. They can repeat across different ships and do not change the saved roster identity.
+Each builder records its saucer centre, rim, engines and pylons before adding details. Hull slots 1 and 2 carry dark fittings and contrasting panels. Cold and warm emission stay on separate meshes. R53 derived the NCC digits from the hull seed. R54 replaces those paint codes for named ships in the game.
 
-A Spacedock of at least 6.25 km has room for a nominal 467 m Excelsior on the freighter route. The size threshold keeps length under 7.5% of diameter. Smaller stations keep the freighter. The 243 m Miranda and 305 m refit remain at both sizes. Fleet patrols retain their existing length variation. RefitGeometry samples five seeds per class and checks material IDs, face area, extent, nacelle symmetry and fit at the smallest eligible station size.
+A Spacedock of at least 6.25 km has room for a nominal 467 m Excelsior on the freighter route. The size threshold keeps length under 7.5% of diameter. Smaller stations keep the freighter. The 243 m Miranda and 305 m refit remain at both sizes. Fleet patrols retain their existing length variation. RefitGeometry samples six seeds per class and checks material IDs, face area, extent, nacelle symmetry and fit at the smallest eligible station size.
 
 For the traffic run use seed 42 at 6.3 km. Follow the Excelsior into bay 01, the Miranda out through 02 and park the Enterprise-A opposite the refit in 03. The comparison lineup uses a temporary pause and camera rig to show all four hulls in one gallery at their original sizes.
+
+## R54 Hulls and commissions
+
+The saved hull seed selects one of three equipment layouts per family. Miranda has a weapons bridge, a wide survey array or a clear stern. Both larger families offer a standard saucer, paired survey instruments or broad ribbed equipment banks. The larger ships share these two optional assemblies. The deck profiles now have flat terraces and a shallow bridge cap. Nacelles use tapered octagonal sections. A 24-degree normal split keeps the shoulders and panel edges sharp. The player Enterprise-A stays on its authored mesh.
+
+The bow carries two curved rows of relief lettering. Each stroke follows the local slope of the saucer. The station attaches running lights and two nameplate spots to each visiting Starfleet hull. Each spot targets 4 lux for station traffic and 18 lux for fleet patrols. The choice follows the ship builder and does not switch at the door. Rebuilding traffic destroys the visitor lights and their spot components first.
+
+Fleet saves now store a commission number per ship and a map of pending and station-local numbers. The first build can reserve a number before the fleet scan creates a crew. Fleet registration consumes that reservation. The allocator excludes 1701, checks active, lost and reserved numbers, and fills in missing numbers from old saves. A successor with a reused name gets a fresh number. Mission list and detail views display the same NCC field. These numbers are generated for this save and can differ from screen registries.
+
+Local traffic has no crew record. Its reservation key combines station name, seed and traffic slot. Its name is selected deterministically from a small pool by station seed and class. Names can recur at other docks. Keep the pool order stable for save compatibility. Unnamed previews without a fleet subsystem still use a seed-based number.
+
+Run Slonk.Fleet.RegistryPersistence for the in-memory Unreal save round trip and 240-name allocation check. Slonk.Vessel.RefitGeometry includes seeds 12, 13 and 14 for the three layouts within every family.
 
 ## Next experiments
 

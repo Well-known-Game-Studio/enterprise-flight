@@ -1,6 +1,9 @@
 // Slonk - the fleet: the other ships' crews and missions, their troubles and our hand in them.
 
 #include "Fleet.h"
+#include "Engine/GameInstance.h"
+#include "Misc/Crc.h"
+#include "Misc/AutomationTest.h"
 #include "VesselDesign.h"
 #include "Kismet/GameplayStatics.h"
 #include "EngineUtils.h"
@@ -71,14 +74,60 @@ void UFleetSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Rng.Initialize((int32)(FDateTime::Now().GetTicks() % 1000003));
 }
 
+int32 UFleetSubsystem::AvailableHullNumber(const FString& Key) const
+{
+	TSet<int32> Used;
+	Used.Add(1701);
+	for (const FFleetShip& Ship : Ships) { Used.Add(Ship.RegistryNumber); }
+	for (const auto& Pair : ReservedHulls) { Used.Add(Pair.Value); }
+	// Prefer a four-digit commission. Probe the entire range, then spill
+	// into five digits. Lost hulls keep their identities.
+	const uint32 Start=FCrc::StrCrc32(*Key)%8000;
+	for (uint32 Offset=0; Offset<8000; ++Offset)
+	{
+		const int32 N=1702+(Start+Offset)%8000;
+		if (!Used.Contains(N)) { return N; }
+	}
+	int32 N=9702;
+	while (Used.Contains(N)) { ++N; }
+	return N;
+}
+
+int32 UFleetSubsystem::ReserveHull(const FString& Key)
+{
+	if (const auto* Ship=Find(Key); Ship && !Ship->bLost) { return Ship->RegistryNumber; }
+	if (const int32* Existing=ReservedHulls.Find(Key)) { return *Existing; }
+	const int32 N=AvailableHullNumber(Key);
+	ReservedHulls.Add(Key,N);
+	Dirty();
+	return N;
+}
+
+void UFleetSubsystem::RestoreRegistry(const USlonkFleetSaveGame& Data)
+{
+	Ships=Data.Ships;
+	ReservedHulls=Data.ReservedHulls;
+	NextPersonId=Data.NextPersonId;
+	// Assign legacy records only after collecting all saved commissions.
+	for (auto& Ship : Ships)
+	{
+		if (Ship.RegistryNumber==0)
+		{
+			Ship.RegistryNumber=AvailableHullNumber(Ship.Name);
+			Dirty();
+		}
+	}
+}
+
 void UFleetSubsystem::Load()
 {
 	Ships.Reset();
+	ReservedHulls.Reset();
 	if (UGameplayStatics::DoesSaveGameExist(SlotName, 0))
 	{
 		if (const USlonkFleetSaveGame* S = Cast<USlonkFleetSaveGame>(UGameplayStatics::LoadGameFromSlot(SlotName, 0)))
 		{
-			Ships = S->Ships; NextPersonId = S->NextPersonId;
+			RestoreRegistry(*S);
 			UE_LOG(LogTemp, Log, TEXT("Fleet: loaded %d ships"), Ships.Num());
 		}
 	}
@@ -90,7 +139,7 @@ void UFleetSubsystem::Save()
 	if (bNoDisk) { bSaveWanted = false; return; }
 	USlonkFleetSaveGame* S = Cast<USlonkFleetSaveGame>(UGameplayStatics::CreateSaveGameObject(USlonkFleetSaveGame::StaticClass()));
 	if (!S) { return; }
-	S->Ships = Ships; S->NextPersonId = NextPersonId;
+	S->Ships = Ships; S->NextPersonId = NextPersonId; S->ReservedHulls = ReservedHulls;
 	UGameplayStatics::SaveGameToSlot(S, SlotName, 0);
 	bSaveWanted = false;
 }
@@ -100,6 +149,7 @@ void UFleetSubsystem::Reset()
 	if (!bNoDisk) { UGameplayStatics::DeleteGameInSlot(SlotName, 0); }
 	for (FFleetShip& S : Ships) { DropBoardEntries(S); if (S.Actor.IsValid()) { SendActor(S, false); } }
 	Ships.Reset();
+	ReservedHulls.Reset();
 	Dirty(); Save();
 }
 
@@ -210,7 +260,9 @@ void UFleetSubsystem::Reconcile(FFleetShip& S)
 
 FFleetShip UFleetSubsystem::MakeShip(const FString& Name, const FString& ShipClass, const FString& Home, const FString& System)
 {
-	FFleetShip S; S.Name = Name; S.ShipClass = ShipClass; S.HomeStation = Home; S.SystemName = System;
+	FFleetShip S;
+	if (!ReservedHulls.RemoveAndCopyValue(Name,S.RegistryNumber)) { S.RegistryNumber=AvailableHullNumber(Name); }
+	S.Name = Name; S.ShipClass = ShipClass; S.HomeStation = Home; S.SystemName = System;
 	S.Seed = GetTypeHash(Name);
 	FRandomStream R(S.Seed);
 	S.Complement = ShipClass == TEXT("Miranda") ? R.RandRange(200, 260) : ShipClass == TEXT("Excelsior") ? R.RandRange(600, 760) : R.RandRange(380, 440);
@@ -685,3 +737,43 @@ bool UFleetSubsystem::DevMission(const FString& ShipName, FString& OutReply)
 	OutReply = FString::Printf(TEXT("%s: %s"), *ShipName, *S->TaskText());
 	return true;
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkRegistryPersistence,"Slonk.Fleet.RegistryPersistence",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FSlonkRegistryPersistence::RunTest(const FString&)
+{
+	auto* GI=NewObject<UGameInstance>();
+	auto* Fleet=NewObject<UFleetSubsystem>(GI);
+	Fleet->InitForTest(nullptr,nullptr);
+	const FString Key=TEXT("USS Test");
+	const int32 First=Fleet->ReserveHull(Key);
+	TestTrue(TEXT("Enterprise number protected"), First!=1701);
+	FFleetShip Old;
+	Old.Name=Key;
+	Fleet->ReservedHulls.RemoveAndCopyValue(Key,Old.RegistryNumber);
+	Old.bLost=true;
+	Fleet->Ships.Add(Old);
+	const int32 Replacement=Fleet->ReserveHull(Key);
+	TestNotEqual(TEXT("Replacement gets a new number"),Replacement,First);
+	const int32 Local=Fleet->ReserveHull(TEXT("dock/17/2"));
+	auto* Data=NewObject<USlonkFleetSaveGame>();
+	Data->Ships=Fleet->Ships;
+	Data->ReservedHulls=Fleet->ReservedHulls;
+	Data->Ships.AddDefaulted_GetRef().Name=TEXT("USS Legacy");
+	TArray<uint8> Bytes;
+	if (!TestTrue(TEXT("Serialize"),UGameplayStatics::SaveGameToMemory(Data,Bytes))) { return false; }
+	auto* Loaded=Cast<USlonkFleetSaveGame>(UGameplayStatics::LoadGameFromMemory(Bytes));
+	if (!TestNotNull(TEXT("Deserialize"),Loaded)) { return false; }
+	Fleet->RestoreRegistry(*Loaded);
+	TestEqual(TEXT("Retired record"),Fleet->Ships[0].RegistryNumber,First);
+	TestEqual(TEXT("Pending replacement"),Fleet->ReserveHull(Key),Replacement);
+	TestEqual(TEXT("Dock identity"),Fleet->ReserveHull(TEXT("dock/17/2")),Local);
+	const int32 Legacy=Fleet->Ships[1].RegistryNumber;
+	TestTrue(TEXT("Legacy assigned without reuse"),Legacy>0 && Legacy!=First && Legacy!=Local && Legacy!=Replacement);
+	TSet<int32> Ids;
+	for (int I=0; I<240; ++I) { Ids.Add(Fleet->ReserveHull(FString::Printf(TEXT("USS Test %d"),I))); }
+	TestEqual(TEXT("Unique commissions"),Ids.Num(),240);
+	return true;
+}
+#endif

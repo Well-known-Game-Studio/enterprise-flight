@@ -301,7 +301,7 @@ FLcarsRow UMissionPanel::RowAt(int32 Index) const
 		if (!S) { return R; }
 		const bool bNear = F->Nearby().Contains(S);
 		R.Color = S->bLost ? Lcars::Salmon : S->Mission.Trouble != EFleetTrouble::None ? Lcars::Orange : bNear ? Lcars::Gold : S->Mission.IsActive() ? Lcars::Sky : Lcars::Lavender;
-		R.Title = S->Name; R.Sub = FString::Printf(TEXT("%s class. %s%s"), *S->ShipClass, *Sentence(S->bLost ? FString(TEXT("Lost with all hands")) : S->TaskText()), bNear ? TEXT(", in range") : TEXT(""));
+		R.Title = S->Name; R.Sub = FString::Printf(TEXT("NCC-%04d   %s class. %s%s"), S->RegistryNumber, *S->ShipClass, *Sentence(S->bLost ? FString(TEXT("Lost with all hands")) : S->TaskText()), bNear ? TEXT(", in range") : TEXT(""));
 		R.Due = FString::Printf(TEXT("%+.0f"), S->Relation * 100.f); R.DueSub = TEXT("regard"); R.bDull = S->bLost;
 		return R;
 	}
@@ -542,7 +542,7 @@ void UMissionPanel::FillShip(const FFleetShip& S)
 	PutTitle(S.Name);
 	PutMeta(S.bLost ? TEXT("Lost") : S.Mission.Trouble != EFleetTrouble::None ? TEXT("In trouble") : S.Mission.IsActive() ? TEXT("Under way") : TEXT("On station"),
 		S.bLost ? Lcars::Salmon : S.Mission.Trouble != EFleetTrouble::None ? Lcars::Orange : S.Mission.IsActive() ? Lcars::Sky : Lcars::Lavender,
-		{ FString::Printf(TEXT("%s class"), *S.ShipClass), FString::Printf(TEXT("out of %s, %s"), *S.HomeStation, *S.SystemName), F->Nearby().Contains(&S) ? FString(TEXT("in range")) : FString() });
+		{ FString::Printf(TEXT("NCC-%04d   %s class"), S.RegistryNumber, *S.ShipClass), FString::Printf(TEXT("out of %s, %s"), *S.HomeStation, *S.SystemName), F->Nearby().Contains(&S) ? FString(TEXT("in range")) : FString() });
 	if (S.bLost) { PutLead(TEXT("Lost with all hands.")); }
 	else if (S.Mission.IsActive())
 	{
