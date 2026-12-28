@@ -2795,6 +2795,16 @@ bool FSlonkMissionStormTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("and as far off as it was then, not as at first"), Then < Left - 2.9 && FMath::IsNearlyEqual(Own->HoursLeft, Then, 0.01));
 		// Over, by a calendar a few hours on from this one: it is not told of again. By one begun again, it is no bar to the next.
 		T.Act(TEXT("Let")); TestFalse(TEXT("over"), Own->IsOpen());
+		// (And over is over: found yet to come by a calendar put back, the board's is done with, and the star's own is not.)
+		T.Tick(); Own = const_cast<FMission*>(&T.M()); TestFalse(TEXT("not done with by its own end"), Own->Marks.Contains(TEXT("DoneWith")));
+		const double Came = Own->DeadlineStardate;
+		Own->DeadlineStardate = T.S.Roster->GetStardate() + 0.5; Own->Marks.Add(TEXT("StarsOwn"));
+		for (int32 k = 0; k < 4; ++k) { T.Tick(); }
+		TestFalse(TEXT("the star's own comes again"), Own->Marks.Contains(TEXT("DoneWith")));
+		Own->Marks.Remove(TEXT("StarsOwn"));
+		for (int32 k = 0; k < 4; ++k) { T.Tick(); }
+		TestTrue(TEXT("the board's does not"), Own->Marks.Contains(TEXT("DoneWith")));
+		Own->Marks.Remove(TEXT("DoneWith")); Own->DeadlineStardate = Came;
 		TArray<int32> Open; for (const FMission& Any : T.S.Missions->GetMissions()) { if (Any.IsOpen() && Any.Source == EMissionSource::Event) { Open.Add(Any.Id); } }
 		for (const int32 Any : Open) { T.S.Missions->Abandon(Any, T.Reply); }
 		Own = const_cast<FMission*>(&T.M());

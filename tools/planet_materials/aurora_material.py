@@ -109,8 +109,10 @@ for (int i = 0; i < N; ++i)
     float lit = (0.55 + 0.45 * night) * (1.0 + 2.5 * bulge);
     float shape = 0.2 * band * (0.07 / max(w, 0.07)) + arcs * (0.65 + 0.35 * rays);
     float2 own = float2(shape, shape);
+    [branch]
     if (Storm > 0.0)
     {
+        lit = SlonkAuroraLit(lit, 0.8, colat, SlonkAuroraBroken(Storm));
         float3 st = SlonkAuroraStormSeen(Storm, colat, cen, w, wf, fold, mlt, sgn, PhA, PhB, PhC);
         own = 0.2 * band * (0.07 / max(w, 0.07)) + st.x + st.yz;
     }

@@ -1813,18 +1813,23 @@ void UMissionSubsystem::KeepStorms()
 {
 	UWorld* W = GetWorld();
 	const UCrewRosterSubsystem* R = Roster();
-	if (!W || !R) { return; }
-	TMap<APlanetBody*, float> Lights;
+	if (!R) { return; }
+	// One that is over and yet to come, by more than the moment it is called over in, was over by a calendar since put back. The
+	// star's own comes again at its hour, as the star throws it; the board's is done with for good.
+	auto IsPutBack = [this, R](const FMission& M) { return !M.IsOpen() && R->GetExactHours() - StormArrives(M) < -0.01; };
 	for (FMission& M : Missions)
+	{
+		if (M.Kind == EMissionKind::StarStorm && !M.Marks.Contains(TEXT("StarsOwn")) && !M.Marks.Contains(TEXT("DoneWith")) && IsPutBack(M)) { M.Marks.Add(TEXT("DoneWith")); Dirty(); }
+	}
+	if (!W) { return; }
+	TMap<APlanetBody*, float> Lights;
+	for (const FMission& M : Missions)
 	{
 		if (M.Kind != EMissionKind::StarStorm || M.State == EMissionState::Offered) { continue; }
 		// (By the whole hours the stardate counts, and the part of one that is past; long gone by, there is nothing to keep but
-		// that the lights are on again. One that is over and yet to come, by more than the moment it is called over in, was over by a
-		// calendar since put back. The star's own comes again at its hour, as the star throws it; the board's is done with for good.)
+		// that the lights are on again.)
 		const double ArrivesHours = StormArrives(M), Since = R->GetExactHours() - ArrivesHours;
-		const bool bPutBack = !M.IsOpen() && Since < -0.01;
-		if (bPutBack && !M.Marks.Contains(TEXT("StarsOwn")) && !M.Marks.Contains(TEXT("DoneWith"))) { M.Marks.Add(TEXT("DoneWith")); Dirty(); }
-		if (Since > 24.0 * 30.0 || bPutBack || M.Marks.Contains(TEXT("DoneWith"))) { continue; }
+		if (Since > 24.0 * 30.0 || IsPutBack(M) || M.Marks.Contains(TEXT("DoneWith"))) { continue; }
 		APlanetBody* P = StormWorld(W, M.TargetName);
 		if (!P) { continue; }
 		const FStormCase C = SlonkStarStorm::Taken(M.Gauges);

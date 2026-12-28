@@ -412,7 +412,7 @@ worlds in hours or days (`SpaceWeather.h`: a pure function of the star's rolls a
 While it is on a world its ovals lie nearer the equator, broader and brighter. Their arcs break up and the band
 between them fills (`SlonkAuroraStormAt` in Aurora.ush, for both materials, and nothing of it without a storm): more arcs that
 come and go, green toward the pole and red toward the equator, a surge toward the pole round midnight, and a faint glow over
-the cap about the pole with a few thin arcs across it (`ship jump 2 70 night` looks down on that). `ship aurora cme [0..1] [hours]` sends one of
+the cap about the pole with two thin arcs across it (`ship jump 2 70 night` looks down on that). `ship aurora cme [0..1] [hours]` sends one of
 that strength, its front there in so many hours (two hours ago if not said; under 0 for one that has come), and `ship aurora`
 lists what is on the world and on its way. (A mission's storm on the same world takes its place again.) `ship aurora goto 26000 40`, then `ship aurora cme 0.5 -3` and `ship aurora cme 1
 -3`, shows the ovals come down; `ship aurora ground 700 pole 30` stands where they are seen only then. The star throws the
