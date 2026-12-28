@@ -21,15 +21,21 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Misc/App.h"
 
-namespace
+// (In a namespace of its own, and taken in function by function: the build puts several files into one, where names as
+// plain as these would be everybody's.)
+namespace FlightFace
 {
 	// The column's measures: the coloured blocks, the well beside them, and within it what a line is, and how it stands.
-	constexpr float EdgeX = 28.f, EdgeY = 24.f, Seam = 5.f;
-	constexpr float RailW = 78.f, BodyW = 356.f, LabelW = 86.f, BarsW = 118.f, PadX = 12.f;
-	constexpr float RailR = 62.f, BodyR = 232.f, LabelR = 72.f;
-	constexpr float MessageW_ = 620.f, MessageRoom = 170.f;
-	constexpr int32 Cells = 40, RecentLines = 6;
-	const FLinearColor Glass = FLinearColor(Lcars::Panel.R, Lcars::Panel.G, Lcars::Panel.B, 0.62f);
+	static constexpr float EdgeX = 28.f, EdgeY = 24.f, Seam = 5.f;
+	static constexpr float RailW = 78.f, BodyW = 356.f, LabelW = 86.f, BarsW = 118.f, PadX = 12.f;
+	static constexpr float RailR = 62.f, BodyR = 232.f, LabelR = 72.f;
+	static constexpr float MessageW_ = 620.f, MessageRoom = 170.f;
+	static constexpr int32 Cells = 40, RecentLines = 6;
+	static const FLinearColor Glass = FLinearColor(Lcars::Panel.R, Lcars::Panel.G, Lcars::Panel.B, 0.62f);
+
+	static void Say(UTextBlock* T, const FString& Text) { if (T && !T->GetText().ToString().Equals(Text, ESearchCase::CaseSensitive)) { T->SetText(FText::FromString(Text)); } }
+	static void SetInk(UTextBlock* T, const FLinearColor& C) { if (T && !T->GetColorAndOpacity().GetSpecifiedColor().Equals(C, 0.002f)) { T->SetColorAndOpacity(FSlateColor(C)); } }
+	static void Seen(UWidget* W, bool bSee) { const ESlateVisibility V = bSee ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed; if (W && W->GetVisibility() != V) { W->SetVisibility(V); } }
 }
 
 USizeBox* UFlightDisplay::Sized(UWidget* In, float W, float H)
@@ -43,6 +49,7 @@ USizeBox* UFlightDisplay::Sized(UWidget* In, float W, float H)
 
 UWidget* UFlightDisplay::Backed(UWidget* Head, float From)
 {
+	using namespace FlightFace;
 	UOverlay* Both = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass());
 	if (UOverlaySlot* S = Both->AddChildToOverlay(Lcars::MakeBlock(WidgetTree, Glass, FVector4(0.f, 9.f, 9.f, 0.f)))) { S->SetHorizontalAlignment(HAlign_Fill); S->SetVerticalAlignment(VAlign_Fill); S->SetPadding(FMargin(From, 0.f, 0.f, 0.f)); }
 	if (UOverlaySlot* S = Both->AddChildToOverlay(Head)) { S->SetHorizontalAlignment(HAlign_Fill); S->SetVerticalAlignment(VAlign_Fill); }
@@ -66,12 +73,10 @@ UTextBlock* UFlightDisplay::Words(const FString& Text, float Size_, const FLinea
 	return T;
 }
 
-static void Say(UTextBlock* T, const FString& Text) { if (T && !T->GetText().ToString().Equals(Text, ESearchCase::CaseSensitive)) { T->SetText(FText::FromString(Text)); } }
-static void Ink(UTextBlock* T, const FLinearColor& C) { if (T && !T->GetColorAndOpacity().GetSpecifiedColor().Equals(C, 0.002f)) { T->SetColorAndOpacity(FSlateColor(C)); } }
-static void Seen(UWidget* W, bool bSee) { const ESlateVisibility V = bSee ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed; if (W && W->GetVisibility() != V) { W->SetVisibility(V); } }
 
 bool UFlightDisplay::Initialize()
 {
+	using namespace FlightFace;
 	const bool bFirst = Super::Initialize();
 	if (!bFirst || !WidgetTree || WidgetTree->RootWidget || HasAnyFlags(RF_ClassDefaultObject)) { return bFirst; }
 	using namespace Lcars;
@@ -232,6 +237,7 @@ FString UFlightDisplay::ShapeOf(const FFlightReadout& R)
 
 void UFlightDisplay::Build(UVerticalBox* Into, const TArray<FFlightBlock>& From, TArray<FBlockW>& Out, bool bMirror)
 {
+	using namespace FlightFace;
 	using namespace Lcars;
 	Into->ClearChildren(); Out.Reset();
 	// (The standard face is half as wide again as the narrow ones these widths are made for.)
@@ -300,6 +306,7 @@ void UFlightDisplay::Build(UVerticalBox* Into, const TArray<FFlightBlock>& From,
 
 void UFlightDisplay::Dress(const TArray<FFlightBlock>& From, TArray<FBlockW>& Out)
 {
+	using namespace FlightFace;
 	int32 At = 0;
 	for (const FFlightBlock& F : From)
 	{
@@ -310,7 +317,7 @@ void UFlightDisplay::Dress(const TArray<FFlightBlock>& From, TArray<FBlockW>& Ou
 		for (int32 i = 0; i < F.Lines.Num() && i < W.Lines.Num(); ++i)
 		{
 			const FFlightLine& L = F.Lines[i]; FLineW& N = W.Lines[i];
-			Say(N.Value, L.Value); Ink(N.Value, L.Color);
+			Say(N.Value, L.Value); SetInk(N.Value, L.Color);
 			if (N.bNote) { Say(N.Note, L.Note); }
 			for (int32 k = 0; k < L.Bars.Num() && k < N.Want.Num(); ++k)
 			{
@@ -323,13 +330,14 @@ void UFlightDisplay::Dress(const TArray<FFlightBlock>& From, TArray<FBlockW>& Ou
 
 void UFlightDisplay::Show(const FFlightReadout& Now)
 {
+	using namespace FlightFace;
 	Alert = Now.Alert;
 	Say(TitleText, Now.Title.ToUpper()); Say(RegistryText, Now.Registry.ToUpper()); Seen(RegistryText, !Now.Registry.IsEmpty());
 	const FString Its = ShapeOf(Now);
 	if (Its != Shape) { Shape = Its; Build(LeftBlocks, Now.Left, LeftW, false); Build(RightBlocks, Now.Right, RightW, true); }
 	Dress(Now.Left, LeftW); Dress(Now.Right, RightW);
 	Say(HintsText, Now.Hints); Seen(HintsPart, !Now.Hints.IsEmpty());
-	Say(CourseText, Now.Course); Ink(CourseText, Now.CourseColor); Seen(CoursePart, !Now.Course.IsEmpty());
+	Say(CourseText, Now.Course); SetInk(CourseText, Now.CourseColor); Seen(CoursePart, !Now.Course.IsEmpty());
 	Seen(ChargePart, Now.Charge >= 0.f); if (Now.Charge >= 0.f) { ChargeFill->SetWidthOverride(FMath::Max(260.f * FMath::Clamp(Now.Charge, 0.f, 1.f), 0.01f)); }
 	Seen(MapPart, Now.bMap); Say(MapText, Now.MapNote);
 	Fit();
@@ -356,6 +364,7 @@ const UTextBlock* UFlightDisplay::LastMessage() const { return MessageW.Num() ? 
 
 void UFlightDisplay::EachLabel(TFunctionRef<void(const UTextBlock&, float)> Do) const
 {
+	using namespace FlightFace;
 	for (const TArray<FBlockW>* Side : { &LeftW, &RightW }) { for (const FBlockW& B : *Side) { for (const FLineW& L : B.Lines) { Do(*L.Label, L.LabelW); } } }
 }
 
@@ -367,6 +376,7 @@ const UTextBlock* UFlightDisplay::ValueOf(const FString& Label) const
 
 void UFlightDisplay::Fit()
 {
+	using namespace FlightFace;
 	// The column has the height of the window, less room for what is said under it. What does not go in is left out by
 	// its rank: first the notes, then the lines that matter least, and only then the last of the rest.
 	const float Room = FMath::Max((float)Size.Y - EdgeY - EdgeX - MessageRoom, 200.f);
@@ -399,6 +409,7 @@ void UFlightDisplay::Fit()
 
 void UFlightDisplay::ShowMessages(const TArray<FFlightMessage>& All)
 {
+	using namespace FlightFace;
 	using namespace Lcars;
 	const double Now = FApp::GetCurrentTime();
 	auto Stands = [&](const FFlightMessage& M) { return Now < M.At + M.Seconds; };
@@ -446,6 +457,7 @@ void UFlightDisplay::ShowMessages(const TArray<FFlightMessage>& All)
 
 void UFlightDisplay::ShowLoading(const FLoadingReadout& Now)
 {
+	using namespace FlightFace;
 	using namespace Lcars;
 	bLoading = Now.bOn;
 	if (!Now.bOn) { return; }
@@ -461,7 +473,7 @@ void UFlightDisplay::ShowLoading(const FLoadingReadout& Now)
 	for (int32 i = 0; i < LoadingRecent.Num(); ++i) { const int32 k = Now.Recent.Num() - 1 - i; Say(LoadingRecent[i], Now.Recent.IsValidIndex(k) ? Now.Recent[k] : FString(TEXT(" "))); }
 }
 
-void UFlightDisplay::SetShown(bool bShow) { bShown = bShow; Seen(FlightPart, bShow); }
+void UFlightDisplay::SetShown(bool bShow) { bShown = bShow; FlightFace::Seen(FlightPart, bShow); }
 
 FLinearColor UFlightDisplay::Dressed(const FLinearColor& C) const
 {
@@ -476,6 +488,7 @@ FLinearColor UFlightDisplay::Dressed(const FLinearColor& C) const
 
 void UFlightDisplay::Advance(float Dt)
 {
+	using namespace FlightFace;
 	Clock += Dt;
 	for (TArray<FBlockW>* Of : { &LeftW, &RightW })
 	{
@@ -524,6 +537,7 @@ void UFlightDisplay::NativeTick(const FGeometry& Geometry, float Dt)
 
 void UFlightDisplay::Covers(TArray<FSlateRect>& Out) const
 {
+	using namespace FlightFace;
 	if (!bShown) { return; }
 	auto Of = [](const UWidget* W) { return W && W->GetVisibility() != ESlateVisibility::Collapsed ? FVector2f(W->GetDesiredSize()) : FVector2f::ZeroVector; };
 	const float W = (float)Size.X, H = (float)Size.Y;
