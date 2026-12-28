@@ -1277,7 +1277,8 @@ void UMissionSubsystem::EndBoat(FMission& M, const TCHAR* Exit)
 		if (bCircle)
 		{
 			Report(Up() ? FString::Printf(TEXT("%s was in the bay gallery until the doors shut, Captain, and has gone back on watch. That is a boat somebody will have to take out again, in %d years."), *Young, S.Years)
-				: FString::Printf(TEXT("That is a boat %s will have to take out again, Captain, in %d years. I do not see how, as things are."), *Young, S.Years), Plain, ECrewDepartment::Operations);
+				: !Now || bGone ? FString::Printf(TEXT("That is a boat %s will have to take out again, Captain, in %d years. I do not see how, as things are."), *Young, S.Years)
+				: FString::Printf(TEXT("That is a boat %s will have to take out again, Captain, in %d years, and has not been told so yet."), *Young, S.Years), Plain, ECrewDepartment::Operations);
 			Felt(TEXT("Time.Lost"), 0.3f, TEXT("One of our own went back alone to where the ship was lost"), true);
 		}
 		else { Berth(); }

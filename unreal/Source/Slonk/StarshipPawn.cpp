@@ -6482,7 +6482,12 @@ void AStarshipPawn::ComeAbout(const FVector& Dir)
 	ComeAboutTime = ComeAboutTo.IsNearlyZero() ? 0.f : 40.f;
 	ComeAboutWas = ComeAboutError();
 	// (A nose swung round with way on her is a course changed, maybe into something; and a held orbit turns it back.)
-	if (ComeAboutTime > 0.f) { SetOrbitHold(false); if (Movement) { Movement->SetThrottle(0.0); } }
+	if (ComeAboutTime > 0.f)
+	{
+		if (AutopilotState != 0) { SetAutopilot(0, 0.0, 0.f); }
+		SetOrbitHold(false);
+		if (Movement) { Movement->SetThrottle(0.0); }
+	}
 }
 
 FVector2D AStarshipPawn::ComeAboutError() const

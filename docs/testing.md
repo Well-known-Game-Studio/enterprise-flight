@@ -235,7 +235,7 @@ and none of the losses nobody has found; what each way out costs before any is t
 hour gone and no line in the log; a page refused for orders known to lose her, read for others, and no more than two; the
 questions carried and not; the hours spent, and orders still to be given. `BoatWays`: every way of parting with its
 regard and what is remembered, the old one in the crew's book or not, the core out when it was ordered out (lost or not),
-the freighter astern by the orders she was left, the officer whose boat it is killed while it waits, and what earlier
+the freighter astern by the orders she was left, the officer whose boat it is killed or ashore while it waits, and what earlier
 missions left, with the old one of the last hour aboard and gone. `BoatRoll`: a hundred and fifty days lived twice, in
 open space and out of it. Not covered by a test, and seen in the game instead: the seam, the wave and the boat, the blow
 when it comes, the hull scorched, the one who is burned, the ship brought round bow or stern to it, and what the panel and the HUD

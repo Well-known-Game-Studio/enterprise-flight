@@ -1866,6 +1866,19 @@ bool FSlonkMissionBoatWaysTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("one in the book, not two"), Told.ContainsByPredicate([&Name](const FCrewReport& R) { return R.Text.Contains(TEXT("There is a ") + Name); }) && !Told.ContainsByPredicate([](const FCrewReport& R) { return R.Text.Contains(TEXT("There are two of")); }));
 	}
 	{
+		// The same one only ashore, and the boat sent back: they have it to do yet, and do not know it; and are not spoken of as lost.
+		FBoatUnderTest B(2); const_cast<FCrewMember*>(B.S.Roster->Find(B.State().Officer))->Condition = ECrewCondition::OnLeave;
+		TArray<FCrewReport> Told; B.S.Missions->DrainReports(Told); Told.Reset();
+		TestTrue(TEXT("through, and the boat gone back"), B.Stand(B.Safe(true)) && B.Act(TEXT("Hour")) && B.Over(EMissionState::Completed, TEXT("Circle")));
+		B.S.Missions->DrainReports(Told);
+		TestTrue(TEXT("not told so yet"), Told.ContainsByPredicate([](const FCrewReport& R) { return R.Text.Contains(TEXT("has not been told so yet")); }) && !Told.ContainsByPredicate([](const FCrewReport& R) { return R.Text.Contains(TEXT("I do not see how")) || R.Text.Contains(TEXT("gone back on watch")); }));
+		FBoatUnderTest C(1); const_cast<FCrewMember*>(C.S.Roster->Find(C.State().Officer))->Condition = ECrewCondition::OnLeave;
+		C.S.Missions->DrainReports(Told); Told.Reset();
+		TestTrue(TEXT("or the old one stays"), C.Stand(C.Safe(false)) && C.Act(TEXT("Hour")) && C.Elder() != nullptr);
+		C.S.Missions->DrainReports(Told);
+		TestTrue(TEXT("and there are two in the book, one of them not knowing it"), Told.ContainsByPredicate([](const FCrewReport& R) { return R.Text.Contains(TEXT("does not know it yet")); }));
+	}
+	{
 		// A second hour, with the old one of the first aboard: one thing more known of it. And not when they have left the ship.
 		FBoatUnderTest B(1); UMissionSubsystem* Ms = B.S.Missions; B.Stand(B.Safe(false)); B.Act(TEXT("Hour"));
 		bool bSaysWhy = false;
