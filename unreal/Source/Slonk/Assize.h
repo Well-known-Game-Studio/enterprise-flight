@@ -67,6 +67,10 @@ namespace SlonkAssize
 	SLONK_API FString FactsText(int32 Facts);
 	/** "the left white, the middle out, the right white". */
 	SLONK_API FString LampsText(int32 Lamps);
+	/** What the judgment is when so many of the lamps show white (0..3). */
+	SLONK_API const TCHAR* PriceText(int32 White);
+	/** A measure in as few words as will head a column ("Well meant"). */
+	SLONK_API const TCHAR* MeasureHead(EMeasure M);
 	/** The bench asked for at the console (slonk.Court.Bench), what it hears put in the log; -1 when none is. */
 	int32 DevBench();
 }

@@ -1,16 +1,16 @@
-// Slonk - the LCARS panels: main menu, controls, science log, engineering, tactical, medical.
+// Slonk - the LCARS panels: main menu, controls, settings, science log, engineering, tactical, medical, turbolift.
 
 #pragma once
 
 #include "CoreMinimal.h"
+#include "LcarsBrowser.h"
 #include "LcarsPanel.h"
 #include "LcarsPanels.generated.h"
 
 class UScrollBox;
-class UProgressBar;
 enum class EShipSystem : uint8;
 
-/** Escape: ship status and the way to every other panel. */
+/** Escape: how the ship is, the way to every other panel with a word on how things are there, and the bridge's log. */
 UCLASS()
 class SLONK_API UMainMenuPanel : public ULcarsPanel
 {
@@ -18,11 +18,18 @@ class SLONK_API UMainMenuPanel : public ULcarsPanel
 
 protected:
 	virtual void BuildContent() override;
+	virtual void Refresh() override;
 	virtual FString PanelTitle() const override { return TEXT("Main Computer"); }
-	virtual FVector2D PanelSize() const override { return FVector2D(1100.0, 640.0); }
+	virtual FString CloseLabel() const override { return TEXT("Resume"); }
+	virtual FString HintText() const override { return TEXT("Escape resumes      M  star chart      -  missions      =  crew      /  science log      H  controls"); }
+
+private:
+	UPROPERTY() TObjectPtr<UVerticalBox> LogBox;
+	int32 LastLogRevision = -1, CrewRevision = -1;
+	FString CrewLine;
 };
 
-/** H: every key and what it does, in two columns. */
+/** H: every key and what it does, in columns. */
 UCLASS()
 class SLONK_API UControlsPanel : public ULcarsPanel
 {
@@ -34,7 +41,7 @@ protected:
 	virtual FLinearColor FrameColor() const override { return Lcars::Periwinkle; }
 };
 
-/** Settings: the typeface and the HUD overlays, from the main menu. */
+/** Settings: how the panels are set and move, the ground's detail and the HUD's overlays, from the main menu. */
 UCLASS()
 class SLONK_API USettingsPanel : public ULcarsPanel
 {
@@ -44,36 +51,56 @@ protected:
 	virtual void BuildContent() override;
 	virtual FString PanelTitle() const override { return TEXT("Settings"); }
 	virtual FLinearColor FrameColor() const override { return Lcars::Tan; }
-	virtual FVector2D PanelSize() const override { return FVector2D(1000.0, 560.0); }
+	virtual FVector2D PanelSize() const override { return FVector2D(1480.0, 900.0); }
 
 private:
-	/** A row of choices; the current one is lit. OnPick gets the index and should return the new current index. */
-	void AddChoiceRow(const FString& Label, const TArray<FString>& Choices, int32 Current, TFunction<int32(int32)> OnPick);
-	struct FChoiceRow { TArray<UButton*> Buttons; int32 Current = 0; };
+	/** A row of choices, under what they are of and a word about it; the current one is lit. OnPick gets the index and
+	 *  returns the new current index. */
+	void AddChoiceRow(UVerticalBox* Into, const FString& Label, const FString& Note, const TArray<FString>& Choices, int32 Current, TFunction<int32(int32)> OnPick);
+	struct FChoiceRow { TArray<ULcarsButton*> Buttons; int32 Current = 0; };
 	TArray<FChoiceRow> Rows;
-	void Light(FChoiceRow& Row);
+	void Light(const FChoiceRow& Row);
 };
 
-/** /: the science catalogue. */
+/** /: the science catalogue, by kind, and the record chosen in full. */
 UCLASS()
-class SLONK_API UScienceLogPanel : public ULcarsPanel
+class SLONK_API UScienceLogPanel : public ULcarsBrowser
 {
 	GENERATED_BODY()
 
 protected:
 	virtual void BuildContent() override;
+	virtual void Refresh() override;
 	virtual FString PanelTitle() const override { return TEXT("Science Log"); }
 	virtual FLinearColor FrameColor() const override { return Lcars::Gold; }
+	virtual void GatherRows() override;
+	virtual int32 RowCount() const override { return Rows.Num(); }
+	virtual FLcarsRow RowAt(int32 Index) const override;
+	virtual int32 ChosenRow() const override;
+	virtual void Choose(int32 Index) override;
+	virtual FString ListTitle() const override;
+	virtual FString EmptyText() const override;
+	virtual FString ListKey() const override;
+	virtual FString Subject() const override { return Selected; }
+	virtual FString PageKey() const override { return ListKey(); }
+	virtual void FillReading() override;
+	virtual void FillAside() override;
+	virtual float AsideWidth() const override { return 380.f; }
 
 private:
-	void FillRecords();
-	UPROPERTY() TObjectPtr<UScrollBox> List;
-	bool bDiscoveriesOnly = false;
-	UPROPERTY() TObjectPtr<UButton> FilterButton;
+	const class UScienceLogSubsystem* Log() const;
+	void ShowGroup(int32 Group);
+	/** Whether a record belongs under a tab. */
+	static bool InGroup(const struct FScanRecord& R, int32 Group);
+	/** What the list shows: places in the log, the newest first. */
+	TArray<int32> Rows;
+	int32 Show = 0;
+	FString Selected;
+	int32 LastCount = -1;
 };
 
 /** , : the chief engineer's board. Every system's integrity and power share, the orders to divert power and send the
- *  damage-control team, and the bridge log of what the senior staff reported. */
+ *  damage-control team, the stores, and the bridge log of what the senior staff reported. */
 UCLASS()
 class SLONK_API UEngineeringPanel : public ULcarsPanel
 {
@@ -86,14 +113,12 @@ protected:
 	virtual FLinearColor FrameColor() const override { return Lcars::Tan; }
 
 private:
-	struct FSystemRow { UProgressBar* Bar = nullptr; UButton* PowerButton = nullptr; UButton* RepairButton = nullptr; float LastIntegrity = -1.f; bool bLastPower = false; bool bLastRepair = false; };
+	struct FSystemRow { ULcarsButton* PowerButton = nullptr; ULcarsButton* RepairButton = nullptr; };
 	TArray<FSystemRow> Rows;
-	UPROPERTY() TObjectPtr<UScrollBox> LogBox;
+	UPROPERTY() TObjectPtr<UVerticalBox> LogBox;
 	int32 LastLogCount = -1;
 	UPROPERTY() TObjectPtr<UButton> AutoRepairButton;
 	UPROPERTY() TObjectPtr<UButton> ResupplyButton;
-	bool bLastCanResupply = false;
-	void FillLog();
 };
 
 /** The turbolift: where to, from wherever the crew member stands. Opened with F at a lift door. */
@@ -104,9 +129,18 @@ class SLONK_API UTurboliftPanel : public ULcarsPanel
 
 protected:
 	virtual void BuildContent() override;
+	virtual void NativeOnActivated() override;
 	virtual FString PanelTitle() const override { return TEXT("Turbolift"); }
 	virtual FLinearColor FrameColor() const override { return Lcars::Tan; }
-	virtual FVector2D PanelSize() const override { return FVector2D(760.0, 540.0); }
+	virtual FVector2D PanelSize() const override { return FVector2D(1240.0, 900.0); }
+	/** (Tab does not go from stop to stop: each is a journey.) */
+	virtual bool OnKey(const FKey& Key, bool bShift) override { return false; }
+	virtual FString HintText() const override { return TEXT("F at any lift door: this panel      Esc: stay here"); }
+
+private:
+	UPROPERTY() TObjectPtr<ULcarsList> Decks;
+	TArray<bool> Reached;
+	FString Here;
 };
 
 /** ; : the chief medical officer's board. The crew by condition, sickbay and its supplies, life support and the air,
@@ -123,21 +157,17 @@ protected:
 	virtual FLinearColor FrameColor() const override { return Lcars::Sky; }
 
 private:
-	UPROPERTY() TObjectPtr<UProgressBar> FitBar;
-	UPROPERTY() TObjectPtr<UProgressBar> AirBar;
-	UPROPERTY() TObjectPtr<UProgressBar> SuppliesBar;
 	UPROPERTY() TObjectPtr<UButton> TriageButton;
 	UPROPERTY() TObjectPtr<UButton> ResupplyButton;
-	UPROPERTY() TObjectPtr<UScrollBox> LogBox;
+	UPROPERTY() TObjectPtr<UVerticalBox> LogBox;
 	UPROPERTY() TObjectPtr<UVerticalBox> StaffBox;
 	int32 LastLogRevision = -1;
-	int32 LastTriage = -1;
 	FString LastStaff;
-	bool bLastCanResupply = false;
 	void FillStaff();
 };
 
-/** . : the tactical officer's board. Alert state, shields and weapons, the locked target and the contacts in range. */
+/** . : the tactical officer's board. Alert state, shields and weapons, the locked target, and the contacts in range,
+ *  any of which can be locked by pressing it. */
 UCLASS()
 class SLONK_API UTacticalPanel : public ULcarsPanel
 {
@@ -150,11 +180,13 @@ protected:
 	virtual FLinearColor FrameColor() const override { return Lcars::Red; }
 
 private:
-	UPROPERTY() TObjectPtr<UScrollBox> Contacts;
+	struct FContact { TWeakObjectPtr<AActor> Actor; double Distance = 0.0; };
+	TArray<FContact> Contacts;
+	UPROPERTY() TObjectPtr<ULcarsList> List;
 	UPROPERTY() TArray<TObjectPtr<UButton>> AlertButtons;
-	UPROPERTY() TArray<TObjectPtr<UButton>> ReinforceButtons;
+	TArray<ULcarsButton*> ReinforceButtons;
 	float ContactsTimer = 0.f;
-	int32 LastAlert = -1;
-	int32 LastReinforced = -2;
-	void FillContacts();
+	void GatherContacts();
+	FLcarsRow ContactRow(int32 Index) const;
+	void Press(int32 Index);
 };

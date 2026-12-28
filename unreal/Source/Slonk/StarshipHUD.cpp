@@ -8,6 +8,8 @@
 #include "GameClock.h"
 #include "CrewRoster.h"
 #include "SlonkLoadSubsystem.h"
+#include "SlonkUIRoot.h"
+#include "StarshipPlayerController.h"
 
 #include "Engine/Canvas.h"
 #include "RHI.h"
@@ -106,6 +108,9 @@ void AStarshipHUD::DrawHUD()
 	{
 		return;
 	}
+
+	// Under a panel there is nothing of it: its figures and marks showed between the blocks of the frame and round it.
+	if (const AStarshipPlayerController* PC = Cast<AStarshipPlayerController>(PlayerOwner)) { if (PC->GetUIRoot() && PC->GetUIRoot()->IsMenuOpen()) { return; } }
 
 	const AStarshipPawn* Ship = Cast<AStarshipPawn>(PlayerOwner->GetPawn());
 	// The readouts take the alert's colour: amber at yellow alert, red at red alert.

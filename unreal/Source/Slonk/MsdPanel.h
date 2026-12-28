@@ -86,7 +86,7 @@ private:
 	int32 FacingAt(const FVector2D& Local) const;
 };
 
-/** ' : the display with its orders. */
+/** ' : the display, and beside it the compartment chosen with the orders for it. */
 UCLASS()
 class SLONK_API UMsdPanel : public ULcarsPanel
 {
@@ -102,11 +102,10 @@ protected:
 	virtual void NativeOnActivated() override;
 	virtual FString PanelTitle() const override { return TEXT("Master Systems Display"); }
 	virtual FLinearColor FrameColor() const override { return Lcars::Lavender; }
-	virtual FVector2D PanelSize() const override { return FVector2D(1540.0, 880.0); }
 
 private:
 	UPROPERTY() TObjectPtr<UMsdWidget> Display;
-	UPROPERTY() TArray<TObjectPtr<UButton>> ViewButtons;
-	int32 LastViewShown = -1;
+	UPROPERTY() TObjectPtr<ULcarsButton> RepairButton;
+	UPROPERTY() TObjectPtr<ULcarsButton> PowerButton;
 	const FCompartment* SelectedCompartment() const;
 };

@@ -411,6 +411,14 @@ public:
 	/** A check against some of the crew (an empty list: the department's head and second). A group named makes
 	 *  the party's dispositions toward it count: a prejudiced negotiator does worse, a sympathetic one better. */
 	FCrewCheck Check(ECrewSkill Skill, float Difficulty, const TArray<int32>& Ids, float CaptainBonus = 0.f, FName Group = NAME_None);
+	/** The chance (0..1) that Check would carry it with these, as they are now; nothing is rolled and nobody lives it. */
+	float Chance(ECrewSkill Skill, float Difficulty, const TArray<int32>& Ids, float CaptainBonus = 0.f, FName Group = NAME_None) const;
+	/** What one of them brings to such an attempt: the skill, and the state they are in to use it. */
+	static float Able(const FCrewMember& M, ECrewSkill Skill, FName Group = NAME_None);
+	/** Of these, each once, those who can make an attempt. */
+	TArray<int32> WhoCan(const TArray<int32>& Ids) const;
+	/** An attempt goes better or worse than it should by up to this much, evenly. */
+	static constexpr float CheckRoll = 15.f;
 
 	// ---- queries ----
 	const TArray<FCrewMember>& GetRoster() const { return Roster; }

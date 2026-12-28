@@ -1,296 +1,811 @@
 // Slonk - the missions panel.
 
 #include "MissionPanel.h"
-#include "LcarsTheme.h"
 #include "LcarsPanels.h"
 #include "CrewPanel.h"
 #include "SlonkUIRoot.h"
-#include "StarshipPawn.h"
 #include "StarshipHUD.h"
 #include "CrewRoster.h"
 #include "Leviathan.h"
+#include "Assize.h"
 #include "Blueprint/WidgetTree.h"
-#include "Components/ScrollBox.h"
-#include "Components/ScrollBoxSlot.h"
-#include "Components/VerticalBox.h"
-#include "Components/VerticalBoxSlot.h"
+#include "Components/Border.h"
+#include "Components/BorderSlot.h"
+#include "Components/ButtonSlot.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
+#include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
+#include "Components/SizeBoxSlot.h"
 #include "Components/TextBlock.h"
-#include "Components/Button.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
 #include "Engine/GameInstance.h"
 
-UFleetSubsystem* UMissionPanel::Fleet() const
+namespace
 {
-	const UWorld* W = GetWorld();
-	return W && W->GetGameInstance() ? W->GetGameInstance()->GetSubsystem<UFleetSubsystem>() : nullptr;
+	/** So many of a thing, in a word where it is one ("an hour", "3 hours"). */
+	FString HoursText(float H) { const int32 N = FMath::RoundToInt(H); return N == 1 ? FString(TEXT("an hour")) : FString::Printf(TEXT("%d hours"), N); }
+	FString Sentence(FString T) { if (T.Len() > 0) { T[0] = FChar::ToUpper(T[0]); } return T; }
+	/** The spare choices of a crowded panel (ULcarsPanel::Crowd) are numbered from here. */
+	constexpr int32 SpareOption = 1000;
 }
 
-UMissionSubsystem* UMissionPanel::Missions() const
+UMissionSubsystem* UMissionPanel::Missions() const { return System<UMissionSubsystem>(); }
+UFleetSubsystem* UMissionPanel::Fleet() const { return System<UFleetSubsystem>(); }
+UCrewRosterSubsystem* UMissionPanel::Roster() const { return System<UCrewRosterSubsystem>(); }
+
+const FMission* UMissionPanel::Subject_() const
 {
-	const UWorld* W = GetWorld();
-	return W && W->GetGameInstance() ? W->GetGameInstance()->GetSubsystem<UMissionSubsystem>() : nullptr;
+	const UMissionSubsystem* M = Missions();
+	if (!M || Show == FleetList) { return nullptr; }
+	if (Show == Inbox) { return M->GetInbox().IsValidIndex(SelectedMessage) ? M->Find(M->GetInbox()[SelectedMessage].MissionId) : nullptr; }
+	return M->Find(SelectedId);
 }
 
-void UMissionPanel::Say(const FString& Text, bool bGood, float Seconds) const
+FLinearColor UMissionPanel::StateColor(EMissionState S)
 {
-	if (AStarshipPawn* S = GetShip()) { S->ScreenMessage(Text, bGood ? FColor::Cyan : FColor::Orange, Seconds); }
+	switch (S)
+	{
+	case EMissionState::Active: return Lcars::Gold;
+	case EMissionState::Offered: return Lcars::Sky;
+	case EMissionState::Completed: return Lcars::Green;
+	case EMissionState::Failed: return Lcars::Salmon;
+	default: return Lcars::Lilac;
+	}
 }
+
+const TCHAR* UMissionPanel::OddsWord(float Odds)
+{
+	return Odds >= 0.95f ? TEXT("Near certain") : Odds >= 0.7f ? TEXT("Likely") : Odds >= 0.4f ? TEXT("Even") : Odds >= 0.1f ? TEXT("Long odds") : TEXT("Next to none");
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The panel
 
 void UMissionPanel::BuildContent()
 {
-	AddSidebarButton(TEXT("Close"), Lcars::Orange, [this]() { Close(); });
-	ShowButton = AddSidebarButton(TEXT("Show: Board"), Lcars::Gold, [this]() { Show = (Show + 1) % 4; });
-	AddSidebarButton(TEXT("Accept"), Lcars::Peach, [this]()
-	{
-		UMissionSubsystem* M = Missions(); if (!M) { return; }
-		int32 Id = SelectedId;
-		if (Show == 1 && M->GetInbox().IsValidIndex(SelectedMessage)) { Id = M->GetInbox()[SelectedMessage].MissionId; }
-		FString Reply; const bool bOk = M->Accept(Id, Reply); Say(Reply, bOk); if (bOk) { SelectedId = Id; Show = 0; }
-	});
+	AddTab(TEXT("Board"), Lcars::Gold, [this]() { ShowPage(Board); });
+	AddTab(TEXT("Inbox"), Lcars::Periwinkle, [this]() { ShowPage(Inbox); });
+	AddTab(TEXT("Log"), Lcars::Lavender, [this]() { ShowPage(Log); });
+	AddTab(TEXT("Fleet"), Lcars::Sky, [this]() { ShowPage(FleetList); });
+	SetTab(Show);
+	AddSidebarButton(TEXT("Crew"), Lcars::Lilac, [this]() { if (USlonkUIRoot* UI = GetUIRoot()) { Close(); UI->PushMenu<UCrewPanel>(); } });
+	AddSidebarButton(TEXT("Set Course"), Lcars::Sky, [this]() { SetCourse(); });
 	AddSidebarButton(TEXT("Abandon"), Lcars::Salmon, [this]()
 	{
-		UMissionSubsystem* M = Missions(); if (!M) { return; }
-		const FMission* Sel = M->Find(SelectedId); if (!Sel) { return; }
-		ULcarsPopup::Show(GetUIRoot(), TEXT("Abandon"), FString::Printf(TEXT("Abandon %s? Starfleet notes a mission dropped, and the crew will know."), *Sel->Title), { TEXT("Abandon"), TEXT("Keep it") }, [this](int32 Choice)
+		const FMission* Sel = Subject_();
+		if (!Sel || !Sel->IsOpen()) { Say(TEXT("Nothing chosen that can be abandoned"), false); return; }
+		const int32 Id = Sel->Id;
+		ULcarsPopup::Show(GetUIRoot(), TEXT("Abandon"), FString::Printf(TEXT("Abandon *%s*? Starfleet notes a mission dropped, and the crew will know."), *Sel->Title), { TEXT("Abandon"), TEXT("Keep it") }, [this, Id](int32 Choice)
 		{
 			if (Choice != 0) { return; }
-			if (UMissionSubsystem* M2 = Missions()) { FString Reply; const bool bOk = M2->Abandon(SelectedId, Reply); Say(Reply, bOk); }
+			if (UMissionSubsystem* M = Missions()) { FString Reply; const bool bOk = M->Abandon(Id, Reply); Say(Reply, bOk); CameOf.Mission = Id; CameOf.bGood = bOk; CameOf.Tag = bOk ? TEXT("Abandoned") : TEXT("Not done"); CameOf.Text = Sentence(Reply); CameOf.Check.Reset(); ++CameOf.Serial; }
 		});
 	});
-	AddSidebarButton(TEXT("Set Course"), Lcars::Sky, [this]()
-	{
-		UMissionSubsystem* M = Missions(); const FMission* Sel = M ? M->Find(SelectedId) : nullptr;
-		FString Dest;
-		if (Show == 3) { Dest = SelectedShip; }
-		else if (Sel && M->TargetKindOf(*Sel) != EMissionTarget::None && !(M->TargetKindOf(*Sel) == EMissionTarget::Station && M->TargetNameOf(*Sel) == TEXT("a starbase"))) { Dest = M->TargetNameOf(*Sel); }
-		if (Dest.IsEmpty()) { Say(TEXT("No destination for that one"), false); return; }
-		if (AStarshipHUD* H = GetHUD()) { Say(H->SetNavTargetByName(Dest) ? FString::Printf(TEXT("Nav target: %s"), *Dest) : FString::Printf(TEXT("%s is not on the chart (out of the system, or away)"), *Dest), true); }
-	});
-	AddSidebarButton(TEXT("Crew"), Lcars::Tan, [this]() { if (USlonkUIRoot* UI = GetUIRoot()) { Close(); UI->PushMenu<UCrewPanel>(); } });
 	AddSidebarButton(TEXT("Main Menu"), Lcars::Lavender, [this]() { if (USlonkUIRoot* UI = GetUIRoot()) { Close(); UI->PushMenu<UMainMenuPanel>(); } });
 
-	AddLiveRow(Content, TEXT("Standing"), [this]()
-	{
-		UMissionSubsystem* M = Missions(); if (!M) { return FString(TEXT("no missions")); }
-		UCrewRosterSubsystem* R = GetWorld() && GetWorld()->GetGameInstance() ? GetWorld()->GetGameInstance()->GetSubsystem<UCrewRosterSubsystem>() : nullptr;
-		return FString::Printf(TEXT("stardate %s   Starfleet's regard %+d, %s   %d completed, %d failed   %d active, %d offered   %d unread"), R ? *R->StardateText() : TEXT("-"), M->GetStanding(), *M->StandingTitle(), M->GetCompleted(), M->GetFailed(), M->Active().Num(), M->Open().Num() - M->Active().Num(), M->Unread());
-	}, Lcars::Peach, 14.f);
-
-	UHorizontalBox* Columns = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
-	USizeBox* Left = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass()); Left->SetWidthOverride(700.f);
-	ListBox = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass());
-	Left->AddChild(ListBox);
-	if (UHorizontalBoxSlot* Sl = Columns->AddChildToHorizontalBox(Left)) { Sl->SetPadding(FMargin(0.f, 6.f, 14.f, 0.f)); Sl->SetVerticalAlignment(VAlign_Fill); }
-	FileScroll = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass());
-	FileBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
-	FileScroll->AddChild(FileBox);
-	if (UHorizontalBoxSlot* Sl = Columns->AddChildToHorizontalBox(FileScroll)) { Sl->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); Sl->SetPadding(FMargin(0.f, 6.f, 0.f, 0.f)); }
-	if (UVerticalBoxSlot* Sl = Content->AddChildToVerticalBox(Columns)) { Sl->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); }
+	AddFigure(TEXT("Starfleet's regard"), [this]() { const UMissionSubsystem* M = Missions(); return M ? FString::Printf(TEXT("%+d, %s"), M->GetStanding(), *M->StandingTitle()) : FString(TEXT("-")); });
+	AddFigure(TEXT("Completed"), [this]() { const UMissionSubsystem* M = Missions(); return FString::FromInt(M ? M->GetCompleted() : 0); });
+	AddFigure(TEXT("Failed"), [this]() { const UMissionSubsystem* M = Missions(); return FString::FromInt(M ? M->GetFailed() : 0); });
+	Super::BuildContent();
 }
 
 void UMissionPanel::NativeOnActivated()
 {
 	Super::NativeOnActivated();
-	LastRevision = -1; LastFileKey.Reset();
-	// Open on the mission to steer by when nothing is selected.
-	if (UMissionSubsystem* M = Missions()) { if (!M->Find(SelectedId)) { if (const FMission* O = M->Objective()) { SelectedId = O->Id; } else if (M->Open().Num() > 0) { SelectedId = M->Open()[0]->Id; } } }
+	// On the mission to steer by, when nothing is chosen.
+	if (const UMissionSubsystem* M = Missions()) { if (!M->Find(SelectedId)) { if (const FMission* O = M->Objective()) { SelectedId = O->Id; } else if (M->Open().Num() > 0) { SelectedId = M->Open()[0]->Id; } } }
+}
+
+void UMissionPanel::ShowPage(int32 Page)
+{
+	Page = FMath::Clamp(Page, 0, (int32)FleetList);
+	if (Page != Show) { Show = Page; SetOpen(false); }
+	else { SetOpen(false); }   // (the tab pressed again: the whole of its list)
+	SetTab(Show);
+	GatherRows();
+	if (ChosenRow() == INDEX_NONE && Rows.Num() > 0 && Show != Inbox) { Choose(0); }   // (a message is read only when it is asked for)
+}
+
+void UMissionPanel::SetCourse()
+{
+	const UMissionSubsystem* M = Missions(); const FMission* Sel = Subject_();
+	FString Dest;
+	if (Show == FleetList) { Dest = SelectedShip; }
+	else if (Sel && M->TargetKindOf(*Sel) != EMissionTarget::None && !(M->TargetKindOf(*Sel) == EMissionTarget::Station && M->TargetNameOf(*Sel) == TEXT("a starbase"))) { Dest = M->TargetNameOf(*Sel); }
+	FString Said; bool bOk = false;
+	if (Dest.IsEmpty()) { Said = TEXT("There is no place to make for in this one"); }
+	else if (AStarshipHUD* H = GetHUD()) { bOk = H->SetNavTargetByName(Dest); Said = bOk ? FString::Printf(TEXT("Course laid in for %s"), *Dest) : FString::Printf(TEXT("%s is not on the chart (out of the system, or away)"), *Dest); }
+	Say(Said, bOk);
+	if (Sel) { CameOf.Mission = Sel->Id; CameOf.bGood = bOk; CameOf.Tag = bOk ? TEXT("Course set") : TEXT("No course"); CameOf.Text = Said + TEXT("."); CameOf.Check.Reset(); ++CameOf.Serial; }
+}
+
+FString UMissionPanel::HintText() const
+{
+	const FMission* M = Subject_();
+	return IsOpen() && Show == Board && M && M->State == EMissionState::Active ? TEXT("1 to 9: choose      Enter: carry it out      Up, Down: the mission before, the next      Backspace: the whole board      Esc: close") : ULcarsBrowser::HintText();
+}
+
+bool UMissionPanel::OnKey(const FKey& Key, bool bShift)
+{
+	const FMission* M = Subject_(); const FMissionStage* St = M ? M->Current() : nullptr;
+	if (IsOpen() && Show == Board && M && M->State == EMissionState::Active && St)
+	{
+		static const FKey Digits[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine };
+		for (int32 k = 0; k < UE_ARRAY_COUNT(Digits); ++k)
+		{
+			if (Key != Digits[k]) { continue; }
+			int32 n = 0; for (int32 i = 0; i < St->Options.Num(); ++i) { if (M->Offers(St->Options[i]) && n++ == k) { ChooseOption(i); break; } }
+			return true;
+		}
+		if (Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom) { CarryOut(); return true; }
+	}
+	return Super::OnKey(Key, bShift);
 }
 
 void UMissionPanel::Refresh()
 {
-	UMissionSubsystem* M = Missions();
+	const UMissionSubsystem* M = Missions();
 	if (!M) { return; }
-	if (ShowButton) { if (UTextBlock* T = Cast<UTextBlock>(ShowButton->GetChildAt(0))) { T->SetText(FText::FromString(Show == 0 ? TEXT("SHOW: BOARD") : Show == 1 ? TEXT("SHOW: INBOX") : Show == 2 ? TEXT("SHOW: LOG") : TEXT("SHOW: FLEET"))); } }
-	if (Show == 1 && Show != LastShow && M->GetInbox().IsValidIndex(SelectedMessage)) { SelectedId = M->GetInbox()[SelectedMessage].MissionId; }   // the pane and the sidebar act on the same mission
-	const FMission* Sel = M->Find(SelectedId);
-	const int32 Here = Sel ? (M->IsAtTarget(*Sel) ? 1 : 0) : -1;
-	const int32 FleetRev = Fleet() ? Fleet()->GetRevision() : -1;
-	if (M->GetRevision() != LastRevision || Show != LastShow || SelectedId != LastSelected || SelectedMessage != LastMessage || Here != LastHere || FleetRev != LastFleetRevision || SelectedShip != LastShip)
-	{
-		LastRevision = M->GetRevision(); LastShow = Show; LastSelected = SelectedId; LastMessage = SelectedMessage; LastHere = Here; LastFleetRevision = FleetRev; LastShip = SelectedShip;
-		FillList(); FillFile();
-	}
+	int32 Closed = 0; for (const FMission& Each : M->GetMissions()) { Closed += Each.IsOpen() ? 0 : 1; }
+	SetTabCount(Board, FString::FromInt(M->Open().Num()));
+	SetTabCount(Inbox, M->Unread() > 0 ? FString::Printf(TEXT("%d new"), M->Unread()) : FString::FromInt(M->GetInbox().Num()));
+	SetTabCount(Log, FString::FromInt(Closed));
+	SetTabCount(FleetList, FString::FromInt(Fleet() ? Fleet()->GetShips().Num() : 0));
+	SetTab(Show);
+	// What was chosen on the board has closed: it is in the log, and it goes on being read there.
+	if (Show == Board && IsOpen()) { if (const FMission* Sel = M->Find(SelectedId); Sel && !Sel->IsOpen()) { Show = Log; SetTab(Show); } }
+	const FMission* Sel = Subject_();
+	if (!Sel || Sel->Id != OptionMission || Sel->Stage != OptionStage) { Option = -1; OptionMission = Sel ? Sel->Id : -1; OptionStage = Sel ? Sel->Stage : -1; }
+	const FMissionStage* St = Sel ? Sel->Current() : nullptr;
+	if (Option >= 0 && Option < SpareOption && (!St || !St->Options.IsValidIndex(Option) || !Sel->Offers(St->Options[Option]))) { Option = -1; }
+	if (Sel && CameOf.Mission >= 0 && CameOf.Mission != Sel->Id) { CameOf.Mission = -1; }
+	Super::Refresh();
 }
 
-void UMissionPanel::FillList()
+// ---------------------------------------------------------------------------------------------------------------------
+// The lists
+
+FString UMissionPanel::ListKey() const
 {
-	UMissionSubsystem* M = Missions();
-	for (UButton* B : RowButtons) { Unbind(B); }
-	RowButtons.Reset(); ListBox->ClearChildren();
+	const UMissionSubsystem* M = Missions(); const UFleetSubsystem* F = Fleet();
+	if (!M) { return FString(); }
+	int32 Here = 0; for (const FMission& Each : M->GetMissions()) { if (Each.IsOpen()) { Here = Here * 2 + (M->IsAtTarget(Each) ? 1 : 0); } }
+	return FString::Printf(TEXT("%d|%d|%d|%d"), Show, M->GetRevision(), Show == FleetList && F ? F->GetRevision() : 0, Here);
+}
+
+void UMissionPanel::GatherRows()
+{
+	Rows.Reset(); ShipNames.Reset();
+	const UMissionSubsystem* M = Missions();
 	if (!M) { return; }
-	auto Head = [&](const FString& T) { UTextBlock* H = Lcars::MakeText(WidgetTree, T, 14.f, Lcars::Peach, true, true); if (UScrollBoxSlot* Sl = Cast<UScrollBoxSlot>(ListBox->AddChild(H))) { Sl->SetPadding(FMargin(4.f, 0.f, 0.f, 6.f)); } };
-	auto Row = [&](const FString& Text, const FLinearColor& Col, bool bSelected, TFunction<void()> OnClick)
+	if (Show == FleetList)
 	{
-		UTextBlock* Label = nullptr;
-		UButton* B = Lcars::MakeButton(WidgetTree, Text, bSelected ? Lcars::Peach : Lcars::Darker(Col, 0.45f), &Label);
-		if (Label) { Label->SetFont(Lcars::Font(12.f, false, 0)); Label->SetJustification(ETextJustify::Left); Label->SetColorAndOpacity(FSlateColor(bSelected ? Lcars::Black : FLinearColor::White)); }
-		Bind(B, OnClick, Text);
-		RowButtons.Add(B);
-		if (UScrollBoxSlot* Sl = Cast<UScrollBoxSlot>(ListBox->AddChild(B))) { Sl->SetPadding(FMargin(0.f, 1.f, 0.f, 1.f)); }
-	};
-	if (Show == 3)
-	{
-		UFleetSubsystem* F = Fleet();
-		TArray<const FFleetShip*> Ships; if (F) { for (const FFleetShip& S : F->GetShips()) { Ships.Add(&S); } }
-		TSet<const FFleetShip*> Near; if (F) { Near.Append(F->Nearby()); }
+		const UFleetSubsystem* F = Fleet(); if (!F) { return; }
+		TSet<const FFleetShip*> Near; Near.Append(F->Nearby());
+		TArray<const FFleetShip*> Ships; for (const FFleetShip& S : F->GetShips()) { Ships.Add(&S); }
 		Ships.Sort([&](const FFleetShip& A, const FFleetShip& B) { const bool NA = Near.Contains(&A), NB = Near.Contains(&B); return NA != NB ? NA : A.Name < B.Name; });
-		Head(FString::Printf(TEXT("The fleet: %d ships"), Ships.Num()));
-		if (Ships.Num() == 0) { ListBox->AddChild(Lcars::MakeText(WidgetTree, TEXT("No other ships known yet."), 13.f, Lcars::Dim, false, false)); }
-		for (const FFleetShip* S : Ships)
-		{
-			const bool bNear = Near.Contains(S);
-			const FString T = FString::Printf(TEXT("%s  %s  %s%s  regard %+.0f"), *S->Name, *S->ShipClass, *S->TaskText(), bNear ? TEXT("  (in range)") : TEXT(""), S->Relation * 100.f);
-			const FLinearColor Col = S->bLost ? Lcars::Salmon : S->Mission.Trouble != EFleetTrouble::None ? Lcars::Orange : bNear ? Lcars::Gold : S->Mission.IsActive() ? Lcars::Sky : Lcars::Lavender;
-			const FString Name = S->Name;
-			Row(T, Col, Name == SelectedShip, [this, Name]() { SelectedShip = Name; });
-		}
+		for (const FFleetShip* S : Ships) { Rows.Add(ShipNames.Num()); ShipNames.Add(S->Name); }
 		return;
 	}
-	if (Show == 1)
-	{
-		const TArray<FStarfleetMessage>& Inbox = M->GetInbox();
-		Head(FString::Printf(TEXT("Inbox: %d, %d unread"), Inbox.Num(), M->Unread()));
-		if (Inbox.Num() == 0) { ListBox->AddChild(Lcars::MakeText(WidgetTree, TEXT("Nothing from Starfleet yet."), 13.f, Lcars::Dim, false, false)); }
-		for (int32 i = Inbox.Num() - 1; i >= 0; --i)
-		{
-			const FStarfleetMessage& Msg = Inbox[i];
-			Row(FString::Printf(TEXT("%s %.1f  %s: %s"), Msg.bRead ? TEXT(" ") : TEXT("*"), Msg.Stardate, *Msg.From, *Msg.Subject), Msg.bRead ? Lcars::Lavender : Lcars::Sky, i == SelectedMessage, [this, i]() { SelectedMessage = i; if (UMissionSubsystem* M2 = Missions()) { M2->MarkRead(i); if (M2->GetInbox().IsValidIndex(i)) { SelectedId = M2->GetInbox()[i].MissionId; } } });
-		}
-		return;
-	}
-	TArray<const FMission*> Rows;
-	for (const FMission& Ms : M->GetMissions()) { if (Ms.IsOpen() == (Show == 0)) { Rows.Add(&Ms); } }
-	if (Show == 0) { Rows.Sort([](const FMission& A, const FMission& B) { return A.State != B.State ? A.State == EMissionState::Active : A.DeadlineStardate < B.DeadlineStardate; }); }
-	else { Rows.Sort([](const FMission& A, const FMission& B) { return A.ClosedStardate > B.ClosedStardate; }); }
-	Head(Show == 0 ? FString::Printf(TEXT("Mission board: %d"), Rows.Num()) : FString::Printf(TEXT("Mission log: %d"), Rows.Num()));
-	if (Rows.Num() == 0) { ListBox->AddChild(Lcars::MakeText(WidgetTree, Show == 0 ? TEXT("Nothing on the board. Starfleet's orders come over subspace; a starbase posts its own; space brings the rest.") : TEXT("Nothing done yet."), 13.f, Lcars::Dim, false, false)); }
-	for (const FMission* Ms : Rows)
-	{
-		const FString Where = Ms->TargetName.IsEmpty() ? TEXT("here") : Ms->TargetName;
-		const FString T = Ms->IsOpen()
-			? FString::Printf(TEXT("%s  %s  %s%s  due %.1f"), *UMissionSubsystem::StateName(Ms->State), *UMissionSubsystem::SourceName(Ms->Source), *Ms->Title, Ms->TargetKind == EMissionTarget::None || Ms->Title.Contains(Where) ? TEXT("") : *FString::Printf(TEXT(" @ %s"), *Where), Ms->DeadlineStardate)
-			: FString::Printf(TEXT("%s  %s  %s  %.1f"), *UMissionSubsystem::StateName(Ms->State), *UMissionSubsystem::SourceName(Ms->Source), *Ms->Title, Ms->ClosedStardate);
-		const FLinearColor Col = Ms->State == EMissionState::Active ? Lcars::Gold : Ms->State == EMissionState::Offered ? Lcars::Sky : Ms->State == EMissionState::Completed ? FLinearColor(0.55f, 0.9f, 0.6f) : Lcars::Salmon;
-		const int32 Id = Ms->Id;
-		Row(T, Col, Id == SelectedId, [this, Id]() { SelectedId = Id; });
-	}
+	if (Show == Inbox) { for (int32 i = M->GetInbox().Num() - 1; i >= 0; --i) { Rows.Add(i); } return; }
+	TArray<const FMission*> Found;
+	for (const FMission& Each : M->GetMissions()) { if (Each.IsOpen() == (Show == Board)) { Found.Add(&Each); } }
+	if (Show == Board) { Found.Sort([](const FMission& A, const FMission& B) { return A.State != B.State ? A.State == EMissionState::Active : A.DeadlineStardate != B.DeadlineStardate ? A.DeadlineStardate < B.DeadlineStardate : A.Id < B.Id; }); }
+	else { Found.Sort([](const FMission& A, const FMission& B) { return A.ClosedStardate != B.ClosedStardate ? A.ClosedStardate > B.ClosedStardate : A.Id > B.Id; }); }
+	for (const FMission* Each : Found) { Rows.Add(Each->Id); }
 }
 
-void UMissionPanel::FillFile()
+int32 UMissionPanel::ChosenRow() const
 {
-	UMissionSubsystem* M = Missions();
-	for (UButton* B : OptionButtons) { Unbind(B); }
-	OptionButtons.Reset(); FileBox->ClearChildren();
+	if (Show == FleetList) { return ShipNames.IndexOfByKey(SelectedShip); }
+	return Rows.IndexOfByKey(Show == Inbox ? SelectedMessage : SelectedId);
+}
+
+void UMissionPanel::Choose(int32 Index)
+{
+	if (!Rows.IsValidIndex(Index)) { return; }
+	if (Show == FleetList) { SelectedShip = ShipNames[Index]; return; }
+	if (Show != Inbox) { SelectedId = Rows[Index]; return; }
+	SelectedMessage = Rows[Index];
+	if (UMissionSubsystem* M = Missions()) { M->MarkRead(SelectedMessage); }
+}
+
+FString UMissionPanel::ListTitle() const { return Show == Board ? TEXT("On the board") : Show == Inbox ? TEXT("From Starfleet") : Show == Log ? TEXT("What has been done") : TEXT("The fleet"); }
+
+FString UMissionPanel::EmptyText() const
+{
+	return Show == Board ? TEXT("Nothing on the board. Starfleet's orders come over subspace; a starbase posts its own; space brings the rest.")
+		: Show == Inbox ? TEXT("Nothing from Starfleet yet.") : Show == Log ? TEXT("Nothing done yet.") : TEXT("No other ships known yet.");
+}
+
+void UMissionPanel::Due(const FMission& M, FString& Figure, FString& Word) const
+{
+	const UMissionSubsystem* Sub = Missions();
+	if (!M.IsOpen()) { Figure = FString::Printf(TEXT("%.1f"), M.ClosedStardate); Word = TEXT("closed"); return; }
+	if (M.State == EMissionState::Active && M.PassHours > 0.0 && Sub)
+	{
+		const double Left = Sub->PassHoursLeft(M); const int32 N = FMath::FloorToInt(Left + 0.01);
+		Figure = Left < 0.5 ? FString(TEXT("Now")) : FString::FromInt(N);
+		Word = Left < 0.5 ? TEXT("") : M.Kind == EMissionKind::Assize ? (N == 1 ? TEXT("sitting") : TEXT("sittings")) : N == 1 ? TEXT("hour") : TEXT("hours");
+		return;
+	}
+	Figure = FString::Printf(TEXT("%.1f"), M.DeadlineStardate); Word = TEXT("due");
+}
+
+FString UMissionPanel::DueText(const FMission& M) const
+{
+	const UMissionSubsystem* Sub = Missions();
+	if (!M.IsOpen()) { return FString::Printf(TEXT("%.1f to %.1f"), FMath::Min(M.OfferedStardate, M.ClosedStardate), M.ClosedStardate); }
+	const double Left = Sub ? Sub->PassHoursLeft(M) : 0.0;
+	const bool bOne = Left < 1.5, bNow = Left < 0.5;
+	if (M.State == EMissionState::Active)
+	{
+		switch (M.Kind)
+		{
+		case EMissionKind::TimeLoop: return FString::Printf(TEXT("Pass %d; the fold closes in %.1f hours"), M.Pass + 1, Left);
+		case EMissionKind::Leviathan: return bNow ? FString(TEXT("It lies against the hull")) : FString::Printf(TEXT("%.0f km off; against the hull in %.0f %s work"), ALeviathan::StationCm(Left) / 1.0e5, Left, bOne ? TEXT("hour's") : TEXT("hours'"));
+		case EMissionKind::GlassWorld: return FString::Printf(TEXT("The lamp has %.0f %s in it"), Left, bOne ? TEXT("hour") : TEXT("hours"));
+		case EMissionKind::Assize: return bOne ? FString(TEXT("It sits once more")) : FString::Printf(TEXT("It sits %.0f times more"), Left);
+		case EMissionKind::LostBoat: return bNow ? FString(TEXT("It is opening")) : FString::Printf(TEXT("It opens in %.0f %s work"), Left, bOne ? TEXT("hour's") : TEXT("hours'"));
+		default: break;
+		}
+	}
+	return FString::Printf(TEXT("Due by stardate %.1f"), M.DeadlineStardate);
+}
+
+FLcarsRow UMissionPanel::RowAt(int32 Index) const
+{
+	FLcarsRow R;
+	const UMissionSubsystem* M = Missions();
+	if (!M || !Rows.IsValidIndex(Index)) { return R; }
+	if (Show == FleetList)
+	{
+		const UFleetSubsystem* F = Fleet(); const FFleetShip* S = F ? F->Find(ShipNames[Index]) : nullptr;
+		if (!S) { return R; }
+		const bool bNear = F->Nearby().Contains(S);
+		R.Color = S->bLost ? Lcars::Salmon : S->Mission.Trouble != EFleetTrouble::None ? Lcars::Orange : bNear ? Lcars::Gold : S->Mission.IsActive() ? Lcars::Sky : Lcars::Lavender;
+		R.Title = S->Name; R.Sub = FString::Printf(TEXT("%s class. %s%s"), *S->ShipClass, *Sentence(S->bLost ? FString(TEXT("Lost with all hands")) : S->TaskText()), bNear ? TEXT(", in range") : TEXT(""));
+		R.Due = FString::Printf(TEXT("%+.0f"), S->Relation * 100.f); R.DueSub = TEXT("regard"); R.bDull = S->bLost;
+		return R;
+	}
+	if (Show == Inbox)
+	{
+		if (!M->GetInbox().IsValidIndex(Rows[Index])) { return R; }
+		const FStarfleetMessage& Msg = M->GetInbox()[Rows[Index]];
+		R.Color = Msg.bRead ? Lcars::Lilac : Lcars::Sky; R.Title = Msg.Subject; R.Sub = Msg.From; R.Due = FString::Printf(TEXT("%.1f"), Msg.Stardate); R.DueSub = Msg.bRead ? TEXT("read") : TEXT("new");
+		return R;
+	}
+	const FMission* Ms = M->Find(Rows[Index]);
+	if (!Ms) { return R; }
+	R.Color = StateColor(Ms->State); R.Title = Ms->Title;
+	const FString Where = Ms->TargetKind == EMissionTarget::None || Ms->TargetName.IsEmpty() ? FString() : FString::Printf(TEXT(". %s%s"), *M->TargetNameOf(*Ms), Ms->IsOpen() && M->IsAtTarget(*Ms) ? TEXT(", in range") : TEXT(""));
+	R.Sub = FString::Printf(TEXT("%s, %s%s"), *UMissionSubsystem::SourceName(Ms->Source), *UMissionSubsystem::StateName(Ms->State).ToLower(), *Where);
+	Due(*Ms, R.Due, R.DueSub);
+	return R;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The page
+
+FString UMissionPanel::Subject() const { return FString::Printf(TEXT("%d|%s|%d"), Show == Log ? (int32)Board : Show, Show == FleetList ? *SelectedShip : *FString::FromInt(Show == Inbox ? SelectedMessage : SelectedId), CameOf.Serial); }
+
+FString UMissionPanel::PageKey() const
+{
+	const UMissionSubsystem* M = Missions(); const UFleetSubsystem* F = Fleet(); const FMission* Sel = Subject_();
+	if (!M) { return FString(); }
+	// (The court's table shows which deed is chosen.)
+	const bool bCourt = Sel && Sel->Kind == EMissionKind::Assize && Sel->State == EMissionState::Active;
+	return FString::Printf(TEXT("%d|%d|%d|%d|%d"), Show, M->GetRevision(), Show == FleetList && F ? F->GetRevision() : 0, Sel && Sel->IsOpen() && M->IsAtTarget(*Sel) ? 1 : 0, bCourt ? Option : -1);
+}
+
+FString UMissionPanel::AsideKey() const { return PageKey() + FString::Printf(TEXT("|%d"), Option); }
+
+void UMissionPanel::GatherNames(const FMission* M)
+{
+	Names.Reset();
+	if (M) { for (const FString& N : { M->TargetName, M->Site, M->Astern, M->Group.IsNone() ? FString() : M->Group.ToString() }) { if (!N.IsEmpty()) { Names.AddUnique(N); } } }
+	if (const UFleetSubsystem* F = Fleet()) { for (const FFleetShip& S : F->GetShips()) { Names.AddUnique(S.Name); } }
+	// (Of the crew, those the text speaks of: there may be five hundred of them.)
+	const UCrewRosterSubsystem* R = Roster();
+	if (!R || !M) { return; }
+	FString All = M->Brief; for (const FString& L : M->Log) { All += L; } if (const FMissionStage* St = M->Current()) { All += St->Text; } All += CameOf.Text;
+	for (const FCrewMember& C : R->GetRoster()) { if (All.Contains(C.FullName(), ESearchCase::CaseSensitive)) { Names.AddUnique(C.FullName()); Names.AddUnique(C.Styled()); } }
+}
+
+void UMissionPanel::FillReading()
+{
+	const UMissionSubsystem* M = Missions();
 	if (!M) { return; }
-	auto Line = [&](const FString& T, float Size = 13.f, const FLinearColor& C = FLinearColor::White, float Pad = 0.f) { UTextBlock* B = AddLine(FileBox, T, Size, C, false, false, Pad); if (B) { B->SetAutoWrapText(true); } };
-	auto Heading = [&](const FString& T) { AddLine(FileBox, T, 13.f, Lcars::Peach, true, true, 10.f); };
-	if (Show == 3)
+	const FMission* Sel = Subject_();
+	GatherNames(Sel);
+	if (Show == FleetList)
 	{
-		UFleetSubsystem* F = Fleet(); const FFleetShip* S = F ? F->Find(SelectedShip) : nullptr;
-		if (!S) { Line(TEXT("Select a ship."), 14.f, Lcars::Dim); } else { FillFleetFile(*S); }
-		return;
+		const UFleetSubsystem* F = Fleet(); const FFleetShip* S = F ? F->Find(SelectedShip) : nullptr;
+		if (S) { FillShip(*S); } else { PutPara(TEXT("Choose a ship."), Lcars::Dim); }
 	}
-	if (Show == 1 && M->GetInbox().IsValidIndex(SelectedMessage))
+	else if (Show == Inbox)
 	{
-		const FStarfleetMessage& Msg = M->GetInbox()[SelectedMessage];
-		AddLine(FileBox, Msg.Subject, 20.f, Lcars::Peach, true, false);
-		Line(FString::Printf(TEXT("From %s, stardate %.1f"), *Msg.From, Msg.Stardate), 13.f, Lcars::Dim);
-		Line(Msg.Text, 14.f, FLinearColor::White, 8.f);
-		if (const FMission* Ms = M->Find(Msg.MissionId)) { Line(FString::Printf(TEXT("Mission: %s, %s."), *Ms->Title, *UMissionSubsystem::StateName(Ms->State).ToLower()), 13.f, Lcars::Gold, 8.f); if (Ms->State == EMissionState::Offered) { Line(TEXT("Accept takes it on; the board shows it from then."), 13.f, Lcars::Dim); } }
-		return;
+		if (M->GetInbox().IsValidIndex(SelectedMessage)) { FillMessage(M->GetInbox()[SelectedMessage]); } else { PutPara(TEXT("Choose a message."), Lcars::Dim); }
 	}
-	const FMission* Ms = M->Find(SelectedId);
-	if (!Ms) { Line(TEXT("Select a mission."), 14.f, Lcars::Dim); return; }
-	AddLine(FileBox, Ms->Title, 20.f, Lcars::Peach, true, false);
-	const FString KindWords = FName::NameToDisplayString(UMissionSubsystem::KindName(Ms->Kind), false).ToLower();   // ("FirstContact" is the console's word for it)
-	Line(FString::Printf(TEXT("%s%s, from %s; %s. %s%s"), *KindWords.Left(1).ToUpper(), *KindWords.Mid(1), *Ms->From, *UMissionSubsystem::StateName(Ms->State).ToLower(), Ms->TargetName.IsEmpty() ? TEXT("") : *FString::Printf(TEXT("At %s%s. "), *Ms->TargetName, M->IsAtTarget(*Ms) ? TEXT(" (in range)") : TEXT("")), !Ms->IsOpen() ? *FString::Printf(TEXT("Closed stardate %.1f."), Ms->ClosedStardate)
-		: Ms->Kind == EMissionKind::TimeLoop ? *FString::Printf(TEXT("Pass %d; the fold closes in %.1f hours."), Ms->Pass + 1, M->PassHoursLeft(*Ms))
-		: Ms->Kind == EMissionKind::Leviathan && Ms->State == EMissionState::Active ? (M->PassHoursLeft(*Ms) < 0.5 ? TEXT("It lies against the hull.")
-			: *FString::Printf(TEXT("It lies %.0f km off; against the hull in %.0f %s work."), ALeviathan::StationCm(M->PassHoursLeft(*Ms)) / 1.0e5, M->PassHoursLeft(*Ms), M->PassHoursLeft(*Ms) < 1.5 ? TEXT("hour's") : TEXT("hours'")))
-		: Ms->Kind == EMissionKind::GlassWorld && Ms->State == EMissionState::Active ? *FString::Printf(TEXT("The lamp has %.0f %s in it."), M->PassHoursLeft(*Ms), M->PassHoursLeft(*Ms) < 1.5 ? TEXT("hour") : TEXT("hours"))
-		: Ms->Kind == EMissionKind::Assize && Ms->State == EMissionState::Active ? *FString::Printf(TEXT("It sits %s."), M->PassHoursLeft(*Ms) < 1.5 ? TEXT("once more") : *FString::Printf(TEXT("%.0f times more"), M->PassHoursLeft(*Ms)))
-		: Ms->Kind == EMissionKind::LostBoat && Ms->State == EMissionState::Active ? (M->PassHoursLeft(*Ms) < 0.5 ? TEXT("It is opening.") : *FString::Printf(TEXT("It opens in %.0f %s work."), M->PassHoursLeft(*Ms), M->PassHoursLeft(*Ms) < 1.5 ? TEXT("hour's") : TEXT("hours'")))
-		: *FString::Printf(TEXT("Due by stardate %.1f."), Ms->DeadlineStardate)), 13.f, Lcars::Dim);
-	Line(Ms->Brief, 14.f, FLinearColor::White, 6.f);
-	if (!Ms->Group.IsNone()) { Line(FString::Printf(TEXT("Concerns the %s. The crew's feelings about them weigh on every check, and what happens here will move them."), *Ms->Group.ToString()), 13.f, Lcars::Gold, 4.f); }
-	if (Ms->State == EMissionState::Active)
-	{
-		if (const FMissionStage* St = Ms->Current())
-		{
-			Heading(St->Title);
-			Line(St->Text, 14.f, FLinearColor::White);
-			const bool bHere = !St->bAtTarget || M->IsAtTarget(*Ms);
-			if (!bHere) { Line(FString::Printf(TEXT("Not yet in range of %s. Set course and close to within hailing distance."), *M->TargetNameOf(*Ms)), 13.f, Lcars::Salmon, 4.f); }
-			else { Line(TEXT("The captain's choice:"), 13.f, Lcars::Peach, 6.f); }
-			for (int32 i = 0; i < St->Options.Num(); ++i)
-			{
-				const FMissionOption& O = St->Options[i];
-				// (What nobody aboard knows to try yet is not on the board, nor what has told all it can.)
-				if (!Ms->Offers(O)) { continue; }
-				UTextBlock* Label = nullptr;
-				// The department and its skill, said once where they are the one word (Helm helm).
-				const FString Dept = UCrewRosterSubsystem::DepartmentName(O.Party), Skill = UCrewRosterSubsystem::SkillName(O.Skill).ToLower();
-				// The hours it takes, where it takes any; and one the watch has not the hours left for is dimmed.
-				const FString Takes = O.Hours > 0.f && Ms->Kind == EMissionKind::Assize ? FString(TEXT(", a sitting")) : O.Hours > 0.f ? FString::Printf(TEXT(", %.0f h"), O.Hours) : FString();
-				const bool bCan = bHere && M->HasHoursFor(*Ms, O);
-				// (An order has no odds to show; a guess that could be a blow to the ship is a risk as much as a party's.)
-				const FString Odds = O.bSure ? FString() : FString::Printf(TEXT(" %.0f"), O.Difficulty);
-				UButton* B = Lcars::MakeButton(WidgetTree, FString::Printf(TEXT("%s   [%s%s%s%s%s%s%s]"), *O.Text, *Dept, Dept.ToLower() == Skill ? TEXT("") : TEXT(" "), Dept.ToLower() == Skill ? TEXT("") : *Skill, *Odds, *Takes, O.Risk > 0.f || O.WrongBlow > 0.f ? TEXT(", risk") : TEXT(""), O.Science > 0 ? TEXT(", science") : TEXT("")), bCan ? Lcars::Gold : Lcars::Darker(Lcars::Gold, 0.6f), &Label);
-				if (Label) { Label->SetFont(Lcars::Font(13.f, false, 0)); Label->SetJustification(ETextJustify::Left); Label->SetColorAndOpacity(FSlateColor(Lcars::Black)); }
-				const int32 Id = Ms->Id;
-				Bind(B, [this, Id, i]()
-				{
-					UMissionSubsystem* M2 = Missions(); if (!M2) { return; }
-					FMissionOutcome Out; FString Reply;
-					const bool bOk = M2->Act(Id, i, Out, Reply);
-					if (!bOk) { Say(Reply, false); return; }
-					Say(Out.CheckSummary, Out.bSuccess, 12.f);
-					Say(Out.Text, Out.bSuccess, 14.f);
-				}, O.Text);
-				OptionButtons.Add(B);
-				if (UVerticalBoxSlot* Sl = FileBox->AddChildToVerticalBox(B)) { Sl->SetPadding(FMargin(0.f, 3.f, 0.f, 3.f)); }
-			}
-		}
-		if (Ms->Party.Num() > 0) { Line(FString::Printf(TEXT("Named party: %d (ship mission party %d <names> to change)."), Ms->Party.Num(), Ms->Id), 13.f, Lcars::Dim, 4.f); }
-		else { Line(TEXT("Party: the option's department, its head and second with the best hands at the skill (ship mission party <id> <names> names your own)."), 13.f, Lcars::Dim, 4.f); }
-	}
-	else if (Ms->State == EMissionState::Offered) { Line(Ms->Source == EMissionSource::Starbase ? FString::Printf(TEXT("Posted at %s. Accept takes it on."), *Ms->PostedAt) : TEXT("Starfleet's orders. Accept takes them on; leaving them to lapse is noticed."), 13.f, Lcars::Gold, 8.f); }
-	if (Ms->ScienceEarned > 0) { Line(FString::Printf(TEXT("Science earned: %d points."), Ms->ScienceEarned), 13.f, Lcars::Gold, 4.f); }
-	if (Ms->Log.Num() > 0) { Heading(TEXT("Log")); for (const FString& L : Ms->Log) { Line(L, 13.f, L.StartsWith(TEXT("      ")) ? Lcars::Dim : FLinearColor::White); } }
+	else if (Sel && Rows.Contains(Sel->Id)) { FillMission(*Sel); }
+	else { PutPara(Rows.Num() > 0 ? TEXT("Choose a mission.") : TEXT(""), Lcars::Dim); }
 }
 
-void UMissionPanel::FillFleetFile(const FFleetShip& S)
+void UMissionPanel::FillMission(const FMission& M)
 {
-	UFleetSubsystem* F = Fleet();
-	UCrewRosterSubsystem* R = GetWorld() && GetWorld()->GetGameInstance() ? GetWorld()->GetGameInstance()->GetSubsystem<UCrewRosterSubsystem>() : nullptr;
-	auto Line = [&](const FString& T, float Size = 13.f, const FLinearColor& C = FLinearColor::White, float Pad = 0.f) { UTextBlock* B = AddLine(FileBox, T, Size, C, false, false, Pad); if (B) { B->SetAutoWrapText(true); } };
-	auto Heading = [&](const FString& T) { AddLine(FileBox, T, 13.f, Lcars::Peach, true, true, 10.f); };
-	AddLine(FileBox, S.Name, 20.f, Lcars::Peach, true, false);
-	Line(FString::Printf(TEXT("%s class, out of %s, %s. Captain %s commanding. %d aboard, %d lost; morale %d%%, condition %d%%. Their regard for us: %+.0f."), *S.ShipClass, *S.HomeStation, *S.SystemName, *S.Captain.FullName(), S.Complement, S.Lost, FMath::RoundToInt(S.Morale * 100.f), FMath::RoundToInt(S.Condition * 100.f), S.Relation * 100.f), 13.f, Lcars::Dim);
-	if (S.bLost) { Line(TEXT("Lost with all hands."), 14.f, Lcars::Salmon, 6.f); }
-	Heading(S.Mission.IsActive() ? TEXT("Mission") : TEXT("On station"));
-	if (S.Mission.IsActive())
+	const UMissionSubsystem* Sub = Missions();
+	const bool bOpenPage = IsOpen();
+	PutTitle(M.Title);
+	const FString Kind = Sentence(FName::NameToDisplayString(UMissionSubsystem::KindName(M.Kind), false).ToLower());   // ("FirstContact" is the console's word for it)
+	const FString Where = M.TargetName.IsEmpty() || M.Title.Contains(M.TargetName) ? FString() : Sub->TargetNameOf(M);
+	PutMeta(UMissionSubsystem::StateName(M.State), StateColor(M.State), { M.From.IsEmpty() ? Kind : FString::Printf(TEXT("%s, from %s"), *Kind, *M.From), Where, DueText(M) });
+
+	if (CameOf.Mission == M.Id)
 	{
-		Line(FString::Printf(TEXT("%s: %s%s."), *S.Mission.Title, *S.TaskText(), S.Mission.bFar ? TEXT(" (out of the system)") : TEXT("")), 14.f, FLinearColor::White);
-		if (S.Mission.Trouble != EFleetTrouble::None) { Line(FString::Printf(TEXT("In trouble for %.0f h: %s. %s"), S.Mission.TroubleHours, *S.Mission.TroubleText, S.Mission.SupportMissionId >= 0 ? TEXT("Her call for support is on the board.") : TEXT("")), 13.f, Lcars::Orange, 4.f); }
-		else if (S.Mission.AssistMissionId >= 0) { Line(TEXT("A way to lend a hand is on the board."), 13.f, Lcars::Gold, 4.f); }
-		else if (S.Mission.bAssisted) { Line(TEXT("We lent a hand."), 13.f, Lcars::Gold, 4.f); }
+		// What came of the last thing done, before anything else.
+		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+		const FLinearColor Col = CameOf.bGood ? Lcars::Green : Lcars::Salmon;
+		if (UHorizontalBoxSlot* S = Row->AddChildToHorizontalBox(Sized(Lcars::MakeBlock(WidgetTree, Col, Lcars::NoRadii), 7.f))) { S->SetVerticalAlignment(VAlign_Fill); }
+		UBorder* Body = Lcars::MakeBlock(WidgetTree, Lcars::Well, Lcars::NoRadii);
+		UVerticalBox* In = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
+		UHorizontalBox* Top = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+		Top->AddChildToHorizontalBox(Lcars::Tag(WidgetTree, CameOf.Tag, Col));
+		if (!CameOf.Check.IsEmpty()) { UTextBlock* T = Lcars::MakeText(WidgetTree, CameOf.Check, Lcars::NoteType, Lcars::Dim, false, false); T->SetAutoWrapText(true); if (UHorizontalBoxSlot* S = Top->AddChildToHorizontalBox(T)) { S->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); S->SetPadding(FMargin(14.f, 0.f, 0.f, 0.f)); S->SetVerticalAlignment(VAlign_Center); } }
+		if (UVerticalBoxSlot* S = In->AddChildToVerticalBox(Top)) { S->SetPadding(FMargin(0.f, 0.f, 0.f, 6.f)); }
+		In->AddChildToVerticalBox(Lcars::Prose(WidgetTree, SlonkProse::Marked(CameOf.Text, Names), 16.5f, FLinearColor::White));
+		Body->AddChild(In); if (UBorderSlot* S = Cast<UBorderSlot>(In->Slot)) { S->SetPadding(FMargin(18.f, 12.f, 18.f, 14.f)); }
+		if (UHorizontalBoxSlot* S = Row->AddChildToHorizontalBox(Body)) { S->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); }
+		Put(Reading, Row, 0.f, 16.f);
 	}
-	else { Line(FString::Printf(TEXT("Alongside %s; %d missions done, %d failed."), *S.HomeStation, S.Done, S.Failed), 13.f, FLinearColor::White); }
-	Heading(TEXT("Senior staff"));
-	Line(FString::Printf(TEXT("%s, commanding (%s)"), *S.Captain.Styled(), *S.Captain.Species), 13.f, Lcars::Peach);
-	for (const FFleetPerson& P : S.Officers) { const FString Ties = UFleetSubsystem::TiesText(P, R); Line(FString::Printf(TEXT("%s, %s%s"), *P.Person.Styled(), *P.Person.Posting, Ties.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" (%s)"), *Ties)), 13.f, FLinearColor::White); }
+
+	PutLead(M.Brief);
+	if (!bOpenPage)
+	{
+		// The summary: enough to know what it is, and the way in.
+		if (const FMissionStage* St = M.State == EMissionState::Active ? M.Current() : nullptr)
+		{
+			int32 N = 0; for (const FMissionOption& O : St->Options) { N += M.Offers(O) ? 1 : 0; }
+			PutPara(FString::Printf(TEXT("%s: %s."), *St->Title, N == 1 ? TEXT("one thing the captain might do") : *FString::Printf(TEXT("%d things the captain might do"), N)), Lcars::Dim);
+		}
+		else if (M.State == EMissionState::Offered) { PutPara(M.Source == EMissionSource::Starbase ? FString::Printf(TEXT("Posted at %s."), *M.PostedAt) : TEXT("Starfleet's orders. Leaving them to lapse is noticed."), Lcars::Dim); }
+		else if (M.Log.Num() > 0) { const TArray<SlonkProse::FEntry> E = SlonkProse::Entries(M.Log); const SlonkProse::FEntry& Last = E.Last();
+			// (One that ran out with nothing done has its brief for its log's first words: once is enough.)
+			FString Said = Last.Body.Replace(*M.Brief, TEXT("")).TrimStartAndEnd(); if (!Last.Head.IsEmpty() && Last.Head != M.Brief) { Said = Said.IsEmpty() ? Last.Head : Last.Head + TEXT(": ") + Said; }
+			if (!Said.IsEmpty()) { PutPara(Said, Lcars::Dim); }
+		}
+		UVerticalBox* Pills = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
+		auto Pill = [&](const TCHAR* Label, const TCHAR* Small, const FLinearColor& Col, TFunction<void()> Fn) { if (UVerticalBoxSlot* S = Pills->AddChildToVerticalBox(MakePill(Label, Small, Col, MoveTemp(Fn), Lcars::AllRound(31.f), 62.f, 456.f))) { S->SetHorizontalAlignment(HAlign_Left); S->SetPadding(FMargin(0.f, 0.f, 0.f, 9.f)); } };
+		Pill(M.IsOpen() ? TEXT("Open it") : TEXT("Read it"), TEXT("Enter"), StateColor(M.State), [this]() { SetOpen(true); });
+		const int32 Id = M.Id;
+		if (M.State == EMissionState::Offered) { Pill(TEXT("Accept"), TEXT("take it on"), Lcars::Orange, [this, Id]() { if (UMissionSubsystem* Sub2 = Missions()) { FString Reply; const bool bOk = Sub2->Accept(Id, Reply); Say(Reply, bOk); CameOf.Mission = Id; CameOf.bGood = bOk; CameOf.Tag = bOk ? TEXT("Accepted") : TEXT("Not done"); CameOf.Text = Sentence(Reply); CameOf.Check.Reset(); ++CameOf.Serial; } }); }
+		Put(Reading, Pills, 14.f, 0.f);
+		return;
+	}
+
+	if (!M.Group.IsNone() && M.IsOpen()) { PutPara(FString::Printf(TEXT("It concerns the %s. The crew's feelings about them weigh on every attempt, and what happens here will move them."), *M.Group.ToString()), Lcars::Gold); }
+	if (M.State == EMissionState::Active)
+	{
+		if (const FMissionStage* St = M.Current())
+		{
+			if (M.Kind == EMissionKind::Assize) { FillCourt(M, *St); }
+			else { PutHeading(St->Title); PutText(St->Text); }
+			if (St->bAtTarget && !Sub->IsAtTarget(M)) { PutPara(FString::Printf(TEXT("Not yet in range of %s. Set course, and close to within hailing distance."), *Sub->TargetNameOf(M)), Lcars::Alarm); }
+		}
+	}
+	else if (M.State == EMissionState::Offered) { PutPara(M.Source == EMissionSource::Starbase ? FString::Printf(TEXT("Posted at %s."), *M.PostedAt) : TEXT("Starfleet's orders. Leaving them to lapse is noticed."), Lcars::Dim); }
+	// The log, but for the brief said over again at the head of it.
+	TArray<FString> Rest = M.Log;
+	if (Rest.Num() > 0 && Rest[0].EndsWith(M.Brief)) { Rest.RemoveAt(0); }
+	if (Rest.Num() > 0) { PutHeading(M.IsOpen() ? TEXT("The log so far") : TEXT("The log")); PutLog(Rest); }
+}
+
+void UMissionPanel::FillCourt(const FMission& M, const FMissionStage& St)
+{
+	using namespace Lcars;
+	const UMissionSubsystem* Sub = Missions();
+	const FAssizeState S = SlonkAssize::Taken(M.Gauges);
+	const TArray<SlonkProse::FBlock> Text = SlonkProse::Blocks(St.Text);
+	for (const SlonkProse::FBlock& B : Text) { if (!B.bPoint) { PutPara(B.Text); } }
+
+	// The deeds, by what can be said for them: what the board's points say in words, to be compared at a glance.
+	PutHeading(TEXT("What it has called out of the log"));
+	constexpr float CellW = 88.f, HeardW = 104.f;
+	auto Across = [this]() { return WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass()); };
+	auto Cell = [&](UHorizontalBox* Row, UWidget* Is, float W) { USizeBox* B = Sized(Is, W); if (USizeBoxSlot* Sl = Cast<USizeBoxSlot>(Is->Slot)) { Sl->SetHorizontalAlignment(HAlign_Center); Sl->SetVerticalAlignment(VAlign_Center); } if (UHorizontalBoxSlot* Sl = Row->AddChildToHorizontalBox(B)) { Sl->SetVerticalAlignment(VAlign_Fill); } };
+	{
+		UHorizontalBox* Heads = Across();
+		if (UHorizontalBoxSlot* Sl = Heads->AddChildToHorizontalBox(MakeText(WidgetTree, TEXT("Deed"), SmallCaps, Dim, false, true))) { Sl->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); Sl->SetVerticalAlignment(VAlign_Bottom); }
+		for (int32 m = 0; m < SlonkAssize::Measures; ++m) { UTextBlock* T = MakeText(WidgetTree, SlonkAssize::MeasureHead((EMeasure)m), SmallCaps, Dim, false, true); T->SetJustification(ETextJustify::Center); T->SetWrapTextAt(CellW - 8.f); T->SetLineHeightPercentage(0.9f); Cell(Heads, T, CellW); }
+		Cell(Heads, MakeText(WidgetTree, TEXT("Heard"), SmallCaps, Dim, false, true), HeardW);
+		Put(Reading, Heads, 0.f, 4.f);
+	}
+	for (int32 k = 0; k < S.Deeds.Num() && St.Options.IsValidIndex(k); ++k)
+	{
+		const FAssizeDeed& D = S.Deeds[k];
+		const bool bHeard = D.Lamps >= 0, bOn = Option == k;
+		ULcarsButton* B = WidgetTree->ConstructWidget<ULcarsButton>(ULcarsButton::StaticClass());
+		B->Wear(FLinearColor::Transparent, Lcars::NoRadii);
+		UHorizontalBox* Face = Across();
+		if (UHorizontalBoxSlot* Sl = Face->AddChildToHorizontalBox(Sized(MakeBlock(WidgetTree, bOn ? Sky : bHeard ? Rule : Lilac, Lcars::NoRadii), 8.f))) { Sl->SetVerticalAlignment(VAlign_Fill); }
+		UBorder* Body = MakeBlock(WidgetTree, Well, Lcars::NoRadii);
+		UHorizontalBox* Line = Across();
+		UTextBlock* Name = MakeText(WidgetTree, Sub->AssizeDeedText(M, k), 14.5f, bHeard ? Dim : Ink, false, false); Name->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
+		if (UHorizontalBoxSlot* Sl = Line->AddChildToHorizontalBox(Name)) { Sl->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); Sl->SetVerticalAlignment(VAlign_Center); }
+		for (int32 m = 0; m < SlonkAssize::Measures; ++m) { const bool bYes = ((D.Facts >> m) & 1) != 0; Cell(Line, Sized(MakeBlock(WidgetTree, bYes ? Gold : Hex(0x3D3A4F), AllRound(bYes ? 7.f : 1.f)), bYes ? 31.f : 12.f, bYes ? 14.f : 3.f), CellW); }
+		TArray<int32> Lit; if (bHeard) { for (int32 i = 0; i < SlonkAssize::SeatCount; ++i) { Lit.Add((D.Lamps >> i) & 1); } }
+		Cell(Line, bHeard ? Lamps(WidgetTree, Lit, 15.f) : MakeText(WidgetTree, FString(), SmallCaps, Dim, false, true), HeardW);
+		Body->AddChild(Line); if (UBorderSlot* Sl = Cast<UBorderSlot>(Line->Slot)) { Sl->SetPadding(FMargin(16.f, 0.f, 0.f, 0.f)); Sl->SetVerticalAlignment(VAlign_Fill); }
+		if (UHorizontalBoxSlot* Sl = Face->AddChildToHorizontalBox(Body)) { Sl->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); }
+		if (UButtonSlot* Sl = Cast<UButtonSlot>(B->AddChild(Face))) { Sl->SetPadding(FMargin(0.f)); Sl->SetHorizontalAlignment(HAlign_Fill); Sl->SetVerticalAlignment(VAlign_Fill); }
+		B->SetSkin(Body, bOn ? WellOn : Well, bOn ? Brighter(WellOn, 0.01f) : bHeard ? Well : WellOver);
+		Bind(B, [this, k, bHeard]() { if (!bHeard) { ChooseOption(k); } }, Sub->AssizeDeedText(M, k));
+		Put(Reading, Sized(B, 0.f, 44.f), 0.f, 5.f);
+	}
+
+	PutHeading(TEXT("What the judgment brings"));
+	for (int32 White = SlonkAssize::SeatCount; White >= 0; --White)
+	{
+		TArray<int32> Lit; for (int32 i = 0; i < SlonkAssize::SeatCount; ++i) { Lit.Add(i < White ? 1 : 0); }
+		UHorizontalBox* Row = Across();
+		USizeBox* L = Sized(Lamps(WidgetTree, Lit, 15.f), 100.f, 27.f);
+		if (UHorizontalBoxSlot* Sl = Row->AddChildToHorizontalBox(L)) { Sl->SetVerticalAlignment(VAlign_Top); }
+		if (UHorizontalBoxSlot* Sl = Row->AddChildToHorizontalBox(Prose(WidgetTree, SlonkProse::Marked(SlonkAssize::PriceText(White)), BodyType, White == 0 ? Alarm : Ink))) { Sl->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); }
+		Put(Reading, Row, 0.f, 7.f);
+	}
+
+	PutHeading(TEXT("How it stands"));
+	for (const SlonkProse::FBlock& B : Text)
+	{
+		// (All but the deeds and the prices, which are over it.)
+		bool bShown = B.Text.StartsWith(SlonkAssize::PriceText(SlonkAssize::SeatCount));
+		for (int32 k = 0; k < S.Deeds.Num() && !bShown; ++k) { bShown = B.Text.StartsWith(Sub->AssizeDeedText(M, k) + TEXT(". For it: ")); }
+		if (B.bPoint && !bShown) { PutPoint(B.Text); }
+	}
+}
+
+void UMissionPanel::FillMessage(const FStarfleetMessage& Msg)
+{
+	PutTitle(Msg.Subject);
+	PutMeta(TEXT("Message"), Lcars::Periwinkle, { FString::Printf(TEXT("From %s"), *Msg.From), FString::Printf(TEXT("Stardate %.1f"), Msg.Stardate) });
+	PutText(Msg.Text, true);
+	const FMission* Ms = Missions()->Find(Msg.MissionId);
+	if (!Ms) { return; }
+	PutHeading(TEXT("The mission it is about"));
+	PutPara(FString::Printf(TEXT("*%s*, %s. %s."), *Ms->Title, *UMissionSubsystem::StateName(Ms->State).ToLower(), *DueText(*Ms)));
+	const int32 Id = Ms->Id; const bool bOpenMission = Ms->IsOpen();
+	UVerticalBox* Pills = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
+	auto Pill = [&](const TCHAR* Label, const TCHAR* Small, const FLinearColor& Col, TFunction<void()> Fn) { if (UVerticalBoxSlot* S = Pills->AddChildToVerticalBox(MakePill(Label, Small, Col, MoveTemp(Fn), Lcars::AllRound(31.f), 62.f, 456.f))) { S->SetHorizontalAlignment(HAlign_Left); S->SetPadding(FMargin(0.f, 0.f, 0.f, 9.f)); } };
+	if (Ms->State == EMissionState::Offered) { Pill(TEXT("Accept"), TEXT("take it on"), Lcars::Orange, [this, Id]() { if (UMissionSubsystem* Sub = Missions()) { FString Reply; const bool bOk = Sub->Accept(Id, Reply); Say(Reply, bOk); if (bOk) { SelectedId = Id; ShowPage(Board); SetOpen(true); } } }); }
+	Pill(bOpenMission ? TEXT("To the board") : TEXT("To the log"), TEXT("open it there"), StateColor(Ms->State), [this, Id, bOpenMission]() { SelectedId = Id; ShowPage(bOpenMission ? Board : Log); SetOpen(true); });
+	Put(Reading, Pills, 10.f, 0.f);
+}
+
+void UMissionPanel::FillShip(const FFleetShip& S)
+{
+	const UFleetSubsystem* F = Fleet(); const UCrewRosterSubsystem* R = Roster();
+	for (const FFleetPerson& P : S.Notables) { Names.AddUnique(P.Person.Styled()); }
+	PutTitle(S.Name);
+	PutMeta(S.bLost ? TEXT("Lost") : S.Mission.Trouble != EFleetTrouble::None ? TEXT("In trouble") : S.Mission.IsActive() ? TEXT("Under way") : TEXT("On station"),
+		S.bLost ? Lcars::Salmon : S.Mission.Trouble != EFleetTrouble::None ? Lcars::Orange : S.Mission.IsActive() ? Lcars::Sky : Lcars::Lavender,
+		{ FString::Printf(TEXT("%s class"), *S.ShipClass), FString::Printf(TEXT("out of %s, %s"), *S.HomeStation, *S.SystemName), F->Nearby().Contains(&S) ? FString(TEXT("in range")) : FString() });
+	if (S.bLost) { PutLead(TEXT("Lost with all hands.")); }
+	else if (S.Mission.IsActive())
+	{
+		PutLead(FString::Printf(TEXT("%s: %s%s."), *Sentence(S.Mission.Title), *S.TaskText(), S.Mission.bFar ? TEXT(", out of the system") : TEXT("")));
+		if (S.Mission.Trouble != EFleetTrouble::None) { PutPara(FString::Printf(TEXT("In trouble for %.0f hours: %s.%s"), S.Mission.TroubleHours, *S.Mission.TroubleText, S.Mission.SupportMissionId >= 0 ? TEXT(" Her call for support is on the board.") : TEXT("")), Lcars::Alarm); }
+		else if (S.Mission.AssistMissionId >= 0) { PutPara(TEXT("A way to lend a hand is on the board."), Lcars::Gold); }
+		else if (S.Mission.bAssisted) { PutPara(TEXT("We lent a hand."), Lcars::Gold); }
+	}
+	else { PutLead(FString::Printf(TEXT("Alongside %s."), *S.HomeStation)); }
+	if (!IsOpen())
+	{
+		PutPara(FString::Printf(TEXT("Captain %s commanding."), *S.Captain.FullName()), Lcars::Dim);
+		UVerticalBox* Pills = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
+		if (UVerticalBoxSlot* Sl = Pills->AddChildToVerticalBox(MakePill(TEXT("Open it"), TEXT("Enter"), Lcars::Sky, [this]() { SetOpen(true); }, Lcars::AllRound(31.f), 62.f, 456.f))) { Sl->SetHorizontalAlignment(HAlign_Left); }
+		Put(Reading, Pills, 14.f, 0.f);
+		return;
+	}
+	PutHeading(TEXT("Senior staff"));
+	auto Person = [&](const FString& Who, const FString& What, const FString& Ties) { UTextBlock* V = nullptr; AddRow(Reading, What, Who + (Ties.IsEmpty() ? FString() : FString::Printf(TEXT(" (%s)"), *Ties)), Lcars::Ink, 15.f, &V); };
+	Person(FString::Printf(TEXT("%s, %s"), *S.Captain.Styled(), *S.Captain.Species), TEXT("Commanding"), FString());
+	for (const FFleetPerson& P : S.Officers) { Person(P.Person.Styled(), P.Person.Posting, UFleetSubsystem::TiesText(P, R)); }
 	if (S.Notables.Num() > 0)
 	{
-		Heading(TEXT("People we know aboard"));
-		for (const FFleetPerson& P : S.Notables)
-		{
-			const FString Ties = UFleetSubsystem::TiesText(P, R);
-			Line(FString::Printf(TEXT("%s, %s department; %s%s"), *P.Person.Styled(), *UCrewRosterSubsystem::DepartmentName(P.Person.Department).ToLower(), *P.Origin, Ties.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" (%s)"), *Ties)), 13.f, FLinearColor::White);
-		}
-		Line(TEXT("ship fleet request <ship> <name> asks for one of them; ship fleet transfer <name> <ship> sends one of ours."), 12.f, Lcars::Dim, 4.f);
+		PutHeading(TEXT("People we know aboard"));
+		for (const FFleetPerson& P : S.Notables) { Person(FString::Printf(TEXT("%s; %s"), *P.Person.Styled(), *P.Origin), UCrewRosterSubsystem::DepartmentName(P.Person.Department), UFleetSubsystem::TiesText(P, R)); }
 	}
-	if (S.Log.Num() > 0) { Heading(TEXT("Log")); for (int32 i = FMath::Max(0, S.Log.Num() - 12); i < S.Log.Num(); ++i) { Line(S.Log[i], 13.f, Lcars::Dim); } }
+	if (S.Log.Num() > 0)
+	{
+		PutHeading(TEXT("Her log"));
+		TArray<FString> Last; for (int32 i = FMath::Max(0, S.Log.Num() - 24); i < S.Log.Num(); ++i) { Last.Add(S.Log[i]); }
+		PutLog(Last, true);
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The column beside it
+
+FString UMissionPanel::Price(const FMission& M, const FMissionOption& O, FLinearColor& Color) const
+{
+	const UMissionSubsystem* Sub = Missions();
+	const bool bRisk = O.Risk > 0.f || O.WrongBlow > 0.f;
+	Color = bRisk ? Lcars::Salmon : O.bSure ? Lcars::Lilac : O.Science > 0 ? Lcars::Gold : Lcars::Sky;
+	if (M.Kind == EMissionKind::Assize)
+	{
+		if (O.Does == FName(TEXT("Turn"))) { Color = Lcars::Gold; return TEXT("Risk"); }
+		if (O.Does == FName(TEXT("Judge"))) { Color = Lcars::Salmon; return TEXT("For good"); }
+		if (O.Does == FName(TEXT("Unheard"))) { Color = Lcars::Lilac; return TEXT("Core cold, 2 days"); }
+		if (O.Hours > 0.f) { return TEXT("A sitting"); }
+	}
+	if (UMissionSubsystem::IsStanding(M, O)) { const bool bGiven = UMissionSubsystem::IsGiven(M, O); Color = bGiven ? Lcars::Green : Lcars::Lilac; return bGiven ? TEXT("Ordered") : TEXT(""); }
+	TArray<FString> Said;
+	if (UMissionSubsystem::IsGuess(M, O)) { Said.Add(TEXT("A guess")); }
+	else if (!O.bSure && !O.bNeedsSurvey && !O.bNeedsWorks) { Said.Add(OddsWord(Sub->Odds(M, O))); }
+	if (O.Hours > 0.f) { Said.Add(FString::Printf(TEXT("%.0f h"), O.Hours)); }
+	else if (O.bSure && bRisk) { Said.Add(TEXT("Risk")); }
+	return FString::Join(Said, TEXT(", "));
+}
+
+void UMissionPanel::FillAside()
+{
+	if (Show == FleetList) { const UFleetSubsystem* F = Fleet(); if (const FFleetShip* S = F ? F->Find(SelectedShip) : nullptr) { FillShipAside(*S); } return; }
+	const FMission* M = Subject_();
+	if (!M || Show == Inbox) { return; }
+	if (!M->IsOpen()) { FillOutcome(*M); return; }
+	if (M->State == EMissionState::Offered)
+	{
+		const int32 Id = M->Id;
+		Put(AsideTop, Lcars::MakeText(WidgetTree, TEXT("The captain's choice"), 15.f, Lcars::Peach, false, true), 4.f, 8.f);
+		Put(AsideTop, MakePill(TEXT("Accept"), TEXT("take it on"), Lcars::Orange, [this, Id]() { if (UMissionSubsystem* Sub = Missions()) { FString Reply; const bool bOk = Sub->Accept(Id, Reply); Say(Reply, bOk); CameOf.Mission = Id; CameOf.bGood = bOk; CameOf.Tag = bOk ? TEXT("Accepted") : TEXT("Not done"); CameOf.Text = Sentence(Reply); CameOf.Check.Reset(); ++CameOf.Serial; } }, Lcars::AllRound(31.f)));
+		PutFact(TEXT("Starfleet's regard for it"), FString::Printf(TEXT("%+d"), M->Standing));
+		return;
+	}
+	if (M->Kind == EMissionKind::Assize) { FillCourtAside(*M); } else { FillChoices(*M); }
+}
+
+void UMissionPanel::FillChoices(const FMission& M)
+{
+	const UMissionSubsystem* Sub = Missions();
+	const FMissionStage* St = M.Current(); if (!St) { return; }
+	const bool bHere = !St->bAtTarget || Sub->IsAtTarget(M);
+	if (M.PassHours > 0.0)
+	{
+		// The hours there are, as bars to be seen going.
+		const int32 Left = FMath::FloorToInt(Sub->PassHoursLeft(M) + 0.01), Of = FMath::Max(FMath::CeilToInt(M.PassHours), Left);
+		FString Figure, Word; Due(M, Figure, Word);
+		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+		if (UHorizontalBoxSlot* S = Row->AddChildToHorizontalBox(Lcars::MakeText(WidgetTree, Word.IsEmpty() ? Figure : FString::Printf(TEXT("%s %s left"), *Figure, *Word), 14.f, Lcars::Peach, false, true))) { S->SetVerticalAlignment(VAlign_Center); S->SetPadding(FMargin(0.f, 0.f, 18.f, 0.f)); }
+		if (UHorizontalBoxSlot* S = Row->AddChildToHorizontalBox(Lcars::Pips(WidgetTree, Left, Of, Left <= 1 ? Lcars::Salmon : Lcars::Orange))) { S->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); S->SetVerticalAlignment(VAlign_Center); }
+		Put(AsideTop, Row, 4.f, 12.f);
+	}
+	Put(AsideTop, Lcars::MakeText(WidgetTree, TEXT("The captain's choice"), 15.f, Lcars::Peach, false, true), 4.f, 8.f);
+	const int32 Id = M.Id;
+	for (int32 i = 0; i < St->Options.Num(); ++i)
+	{
+		const FMissionOption& O = St->Options[i];
+		// (What nobody aboard knows to try yet is not on the board, nor what has told all it can.)
+		if (!M.Offers(O)) { continue; }
+		FLinearColor Col; const FString Cost = Price(M, O, Col);
+		const bool bStanding = UMissionSubsystem::IsStanding(M, O), bCan = bHere && Sub->HasHoursFor(M, O);
+		// (What there is no longer the time for is still to be read, and to be asked about.)
+		Put(Aside, MakeChoice(O.Text, bCan ? Cost : bHere ? FString(TEXT("No time")) : Cost, bCan ? Col : Lcars::Darker(Lcars::Lilac, 0.45f), Option == i, [this, i, bStanding, Id]() { if (bStanding) { Do(i); } else { ChooseOption(i); } }), 0.f, 6.f);
+	}
+	for (int32 i = 0; i < Crowd(); ++i)
+	{
+		Put(Aside, MakeChoice(FString::Printf(TEXT("A spare choice, number %d, that says rather more about itself than there is room for on the one line"), i + 1), TEXT("Even, 2 h"), Lcars::Lilac, Option == SpareOption + i, [this, i]() { Option = SpareOption + i; }), 0.f, 6.f);
+	}
+	if (!bHere) { Put(AsideFoot, MakePill(TEXT("Set course"), Sub->TargetNameOf(M), Lcars::Sky, [this]() { SetCourse(); }, Lcars::AllRound(31.f)), 14.f, 0.f); }
+	else if (Option >= 0) { FillFoot(M, Option); }
+	else { PutPara(TEXT("Choose one, to see who would go and how likely they are to carry it. Nothing is done till it is ordered."), Lcars::Dim, AsideFoot, 14.f); }
+}
+
+void UMissionPanel::FillFoot(const FMission& M, int32 Index)
+{
+	const UMissionSubsystem* Sub = Missions(); const UCrewRosterSubsystem* R = Roster();
+	const FMissionStage* St = M.Current();
+	const bool bSpare = Index >= SpareOption;
+	if (!St || !R || (!bSpare && !St->Options.IsValidIndex(Index))) { return; }
+	const FMissionOption O = bSpare ? FMissionOption() : St->Options[Index];
+	const bool bGuess = UMissionSubsystem::IsGuess(M, O), bOne = O.Does == FName(TEXT("Judge")) || O.Does == FName(TEXT("Officer")), bChecked = !O.bSure && !O.bNeedsSurvey && !O.bNeedsWorks;
+	Put(AsideFoot, Lcars::Heading(WidgetTree, TEXT("What it takes")), 12.f, 4.f);
+	FString Takes;
+	const FString Skill = UCrewRosterSubsystem::SkillName(O.Skill).ToLower();
+	if (bChecked) { Takes = FString::Printf(TEXT("It asks for *%s*, against %.0f."), *Skill, O.Difficulty); }
+	else if (O.bNeedsSurvey) { Takes = TEXT("It wants the survey complete, and nothing more."); }
+	else if (O.bNeedsWorks) { Takes = TEXT("It wants the works finished, and nothing more."); }
+	else { Takes = TEXT("It is an order, and is carried as given."); }
+	if (O.Hours > 0.f) { Takes += M.Kind == EMissionKind::Assize ? FString(TEXT(" It is *a sitting* gone.")) : FString::Printf(TEXT(" It takes *%s*."), *HoursText(O.Hours)); }
+	if (bGuess) { Takes += TEXT(" It is *one answer of several*, and it may be the wrong one, whoever gives it."); }
+	if (O.WrongBlow > 0.f) { Takes += TEXT(" A wrong one is a blow to the ship."); }
+	if (O.Risk > 0.f) { Takes += TEXT(" If it goes badly somebody may be hurt."); }
+	if (O.Science > 0) { Takes += TEXT(" There is science in it."); }
+	Put(AsideFoot, Lcars::Prose(WidgetTree, SlonkProse::Marked(Takes), 14.f), 0.f, 6.f);
+
+	// Who goes: the cards put them on and take them off.
+	if (bChecked || bOne)
+	{
+		const FString Key = FString::Printf(TEXT("%d|%d|%d"), M.Id, M.Stage, Index);
+		if (Key != MightKey) { MightKey = Key; Might = Sub->WhoMight(M, O, 6); }
+		TArray<int32> On = Sub->WhoGoes(M, O);
+		if (O.Does == FName(TEXT("Judge"))) { On.Reset(); if (const int32 J = Sub->AssizeJudge(M); J >= 0) { On.Add(J); } Might.RemoveAll([R](int32 Id) { const FCrewMember* C = R->Find(Id); return !C || C->bHead; }); for (int32 Id : On) { Might.AddUnique(Id); } }
+		for (int32 Id : On) { if (!Might.Contains(Id)) { Might.Insert(Id, 0); } }
+		UHorizontalBox* Head = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+		if (UHorizontalBoxSlot* S = Head->AddChildToHorizontalBox(Lcars::MakeText(WidgetTree, bOne ? TEXT("Who it would be") : TEXT("Who goes"), 15.f, Lcars::Peach, false, true))) { S->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); S->SetVerticalAlignment(VAlign_Bottom); }
+		if (bChecked) { const float Odds = Sub->Odds(M, O); Head->AddChildToHorizontalBox(Lcars::MakeText(WidgetTree, OddsWord(Odds), 18.f, Odds >= 0.4f ? Lcars::Sky : Lcars::Alarm, false, true)); }
+		Put(AsideFoot, Head, 4.f, 6.f);
+		const int32 Id = M.Id;
+		for (int32 i = 0; i < FMath::Min(Might.Num(), 6); i += 3)
+		{
+			UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+			for (int32 k = i; k < i + 3; ++k)
+			{
+				const FCrewMember* C = Might.IsValidIndex(k) ? R->Find(Might[k]) : nullptr;
+				UWidget* Card = nullptr;
+				if (C)
+				{
+					const int32 Who = C->Id; const bool bOn = On.Contains(Who);
+					// (Short, for a card is narrow: the rank and the last name, and their figure at what is asked for.)
+					const FString Rank = C->Department == ECrewDepartment::Medical && C->Rank >= ECrewRank::Lieutenant ? FString(TEXT("Dr.")) : UCrewRosterSubsystem::RankShort(C->Rank);
+					const FString Short = C->LastName.IsEmpty() ? C->Styled() : (Rank + TEXT(" ") + C->LastName).TrimStart();
+					Card = MakeChip(Short, FString::Printf(TEXT("%s %.0f"), bChecked ? *UCrewRosterSubsystem::SkillName(O.Skill) : *UCrewRosterSubsystem::DepartmentName(C->Department), C->Skill(O.Skill)), bOn, [this, Id, Who, On, bOne]()
+					{
+						TArray<int32> Next = On;
+						if (bOne) { Next = { Who }; } else if (Next.Contains(Who)) { Next.Remove(Who); } else { Next.Add(Who); }
+						if (UMissionSubsystem* Sub2 = Missions()) { FString Reply; Sub2->SetParty(Id, Next, Reply); }
+					}, C->Styled());
+				}
+				else { Card = Sized(nullptr, 0.f, 1.f); }
+				if (UHorizontalBoxSlot* S = Row->AddChildToHorizontalBox(Card)) { S->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); S->SetPadding(FMargin(0.f, 0.f, k == i + 2 ? 0.f : Lcars::Gap, 0.f)); S->SetVerticalAlignment(VAlign_Fill); }
+			}
+			Put(AsideFoot, Sized(Row, 0.f, 62.f), 0.f, Lcars::Gap);
+		}
+		if (M.Party.Num() > 0) { PutPara(TEXT("As the captain has named them. With nobody named, the department sends its own."), Lcars::Dim, AsideFoot, 12.5f); }
+	}
+	Put(AsideFoot, MakePill(O.bSure ? TEXT("So order") : TEXT("Carry it out"), O.Hours > 0.f ? (M.Kind == EMissionKind::Assize ? FString(TEXT("a sitting")) : HoursText(O.Hours)) : FString(TEXT("Enter")), Lcars::Orange, [this]() { CarryOut(); }, Lcars::AllRound(31.f)), 6.f, 0.f);
+}
+
+void UMissionPanel::FillCourtAside(const FMission& M)
+{
+	using namespace Lcars;
+	const UMissionSubsystem* Sub = Missions();
+	const FMissionStage* St = M.Current(); if (!St) { return; }
+	const FAssizeState S = SlonkAssize::Taken(M.Gauges);
+	const int32 Left = FMath::FloorToInt(Sub->PassHoursLeft(M) + 0.01), DeedCount = S.Deeds.Num();
+	// The stones, as their lamps were left by the last deed heard.
+	{
+		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+		for (int32 i = 0; i < SlonkAssize::SeatCount; ++i)
+		{
+			const int32 Lamp = S.Lit < 0 ? -1 : (S.Lit >> i) & 1;
+			UOverlay* Stone = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass());
+			if (UOverlaySlot* Sl = Stone->AddChildToOverlay(Sized(MakeBlock(WidgetTree, Hex(0x3E352F), FVector4(18.f, 16.f, 4.f, 5.f)), 42.f, 122.f))) { Sl->SetHorizontalAlignment(HAlign_Center); Sl->SetVerticalAlignment(VAlign_Bottom); }
+			auto Disc = [&](float D, const FLinearColor& C, float Top) { if (UOverlaySlot* Sl = Stone->AddChildToOverlay(Sized(MakeBlock(WidgetTree, C, AllRound(D * 0.5f)), D, D))) { Sl->SetHorizontalAlignment(HAlign_Center); Sl->SetVerticalAlignment(VAlign_Top); Sl->SetPadding(FMargin(0.f, Top, 0.f, 0.f)); } };
+			if (Lamp == 1) { Disc(44.f, Hex(0xCDDEFF, 0.10f), 6.f); Disc(32.f, Hex(0xCDDEFF, 0.25f), 12.f); }
+			Disc(18.f, Lamp == 1 ? FLinearColor::White : Lamp == 0 ? Hex(0x14110F) : Hex(0xE08A3C), 19.f);
+			if (UHorizontalBoxSlot* Sl = Row->AddChildToHorizontalBox(Sized(Stone, 82.f, 130.f))) { Sl->SetVerticalAlignment(VAlign_Bottom); }
+		}
+		USizeBox* Box = Sized(Row, 0.f, 130.f); if (USizeBoxSlot* Sl = Cast<USizeBoxSlot>(Row->Slot)) { Sl->SetHorizontalAlignment(HAlign_Center); }
+		Put(AsideTop, Box);
+		Put(AsideTop, Sized(MakeBlock(WidgetTree, Rule, Lcars::NoRadii), 0.f, 2.f), 0.f, 12.f);
+	}
+	{
+		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+		if (UHorizontalBoxSlot* Sl = Row->AddChildToHorizontalBox(MakeText(WidgetTree, TEXT("Sittings left"), 14.f, Dim, false, true))) { Sl->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); Sl->SetVerticalAlignment(VAlign_Center); }
+		if (UHorizontalBoxSlot* Sl = Row->AddChildToHorizontalBox(Sized(Pips(WidgetTree, Left, FMath::RoundToInt(M.PassHours), Left <= 1 ? Salmon : Orange), 190.f))) { Sl->SetVerticalAlignment(VAlign_Center); }
+		Put(AsideTop, Row, 0.f, 10.f);
+	}
+	const bool bDeed = Option >= 0 && Option < DeedCount;
+	const FString Chosen = bDeed ? FString::Printf(TEXT("*%s* is chosen."), *Sub->AssizeDeedText(M, Option)) : FString(TEXT("Choose a deed to put before it."));
+	Put(AsideTop, Prose(WidgetTree, SlonkProse::Marked(Chosen + (Left <= 1 ? TEXT(" It is the last sitting: whatever is put, she is judged by it.") : bDeed ? TEXT(" Put it only to be heard, or let the judgment rest on it.") : TEXT(""))), 14.5f), 0.f, 10.f);
+	{
+		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+		ULcarsButton* Hear = nullptr; ULcarsButton* Rest = nullptr;
+		const FVector4 L(31.f, 0.f, 0.f, 31.f), Rr(0.f, 31.f, 31.f, 0.f);
+		if (UHorizontalBoxSlot* Sl = Row->AddChildToHorizontalBox(MakePill(TEXT("Hear it"), TEXT("a sitting"), Sky, [this]() { PutDeed(false); }, L, 62.f, 0.f, &Hear))) { Sl->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); Sl->SetPadding(FMargin(0.f, 0.f, Gap, 0.f)); }
+		if (UHorizontalBoxSlot* Sl = Row->AddChildToHorizontalBox(MakePill(TEXT("Rest on it"), TEXT("judgment"), Orange, [this]() { PutDeed(true); }, Rr, 62.f, 0.f, &Rest))) { Sl->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); }
+		Hear->SetIsEnabled(bDeed && Left > 1); Rest->SetIsEnabled(bDeed);
+		Put(AsideTop, Row, 0.f, 14.f);
+	}
+	Put(AsideTop, MakeText(WidgetTree, TEXT("Or another way"), 15.f, Peach, false, true), 0.f, 8.f);
+	for (int32 i = DeedCount; i < St->Options.Num(); ++i)
+	{
+		const FMissionOption& O = St->Options[i];
+		if (!M.Offers(O) || UMissionSubsystem::IsStanding(M, O)) { continue; }   // (resting on it is the button over this)
+		FLinearColor Col; const FString Cost = Price(M, O, Col); const bool bCan = Sub->HasHoursFor(M, O);
+		Put(Aside, MakeChoice(O.Text, bCan ? Cost : FString(TEXT("No time")), bCan ? Col : Darker(Lilac, 0.45f), Option == i, [this, i]() { ChooseOption(i); }), 0.f, 6.f);
+	}
+	if (Option >= DeedCount) { FillFoot(M, Option); }
+}
+
+void UMissionPanel::FillOutcome(const FMission& M)
+{
+	Put(AsideTop, Lcars::MakeText(WidgetTree, TEXT("What came of it"), 15.f, Lcars::Peach, false, true), 4.f, 0.f);
+	if (M.Regard != FMission::NoRegard) { PutFact(TEXT("Starfleet's regard"), FString::Printf(TEXT("%+d"), M.Regard), true, M.Regard < 0 ? Lcars::Alarm : Lcars::Peach); }
+	if (M.ScienceEarned > 0) { PutFact(TEXT("Science"), FString::Printf(TEXT("%d points"), M.ScienceEarned)); }
+	if (const double Days = M.ClosedStardate - M.OfferedStardate; Days > 0.0) { PutFact(TEXT("From first to last"), Days >= 1.95 ? FString::Printf(TEXT("%.0f days"), Days) : FString::Printf(TEXT("%.0f hours"), FMath::Max(Days * 24.0, 1.0))); }
+	const TArray<SlonkProse::FEntry> E = SlonkProse::Entries(M.Log);
+	int32 Carried = 0, Failed = 0; for (const SlonkProse::FEntry& Each : E) { Carried += Each.Tag == TEXT("Carried") ? 1 : 0; Failed += Each.Tag == TEXT("Failed") ? 1 : 0; }
+	if (Carried + Failed > 0) { PutFact(TEXT("Attempts"), FString::Printf(TEXT("%d carried, %d failed"), Carried, Failed)); }
+	if (const FString Kept = UMissionSubsystem::RememberedText(M); !Kept.IsEmpty()) { PutFact(TEXT("Remembered"), Kept, false); }
+}
+
+void UMissionPanel::FillShipAside(const FFleetShip& S)
+{
+	Put(AsideTop, Lcars::MakeText(WidgetTree, TEXT("How she stands"), 15.f, Lcars::Peach, false, true), 4.f, 0.f);
+	PutFact(TEXT("Her regard for us"), FString::Printf(TEXT("%+.0f"), S.Relation * 100.f), true, S.Relation < 0.f ? Lcars::Alarm : Lcars::Peach);
+	PutFact(TEXT("Morale and condition"), FString::Printf(TEXT("%d%%, %d%%"), FMath::RoundToInt(S.Morale * 100.f), FMath::RoundToInt(S.Condition * 100.f)));
+	PutFact(TEXT("Aboard, and lost"), FString::Printf(TEXT("%d, %d"), S.Complement, S.Lost));
+	PutFact(TEXT("Missions done, and failed"), FString::Printf(TEXT("%d, %d"), S.Done, S.Failed));
+	if (S.Notables.Num() == 0 || S.bLost) { return; }
+	Put(Aside, Lcars::MakeText(WidgetTree, TEXT("Ask her captain for"), 15.f, Lcars::Peach, false, true), 22.f, 8.f);
+	const FString Ship = S.Name;
+	for (const FFleetPerson& P : S.Notables)
+	{
+		const FString Who = P.Person.FullName(), Styled = P.Person.Styled();
+		Put(Aside, MakeChoice(Styled, TEXT("Request"), Lcars::Sky, false, [this, Ship, Who, Styled]()
+		{
+			ULcarsPopup::Show(GetUIRoot(), TEXT("Request"), FString::Printf(TEXT("Ask the %s for *%s*? Her captain may say no, and likes being asked the less for it."), *Ship, *Styled), { TEXT("Ask"), TEXT("Not now") }, [this, Ship, Who](int32 Choice)
+			{
+				if (Choice != 0) { return; }
+				if (UFleetSubsystem* F = Fleet()) { FString Reply; const bool bOk = F->RequestPerson(Ship, Who, Reply); Say(Reply, bOk); ULcarsPopup::Show(GetUIRoot(), bOk ? TEXT("Granted") : TEXT("Refused"), Sentence(Reply), { TEXT("Very well") }); }
+			});
+		}), 0.f, 6.f);
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// What is done
+
+void UMissionPanel::ChooseOption(int32 Index)
+{
+	const FMission* M = Subject_(); const FMissionStage* St = M ? M->Current() : nullptr;
+	if (!St || !St->Options.IsValidIndex(Index)) { return; }
+	OptionMission = M->Id; OptionStage = M->Stage;
+	Option = Option == Index ? -1 : Index;   // (pressed again, it is let go)
+}
+
+void UMissionPanel::CarryOut()
+{
+	const FMission* M = Subject_(); const FMissionStage* St = M ? M->Current() : nullptr;
+	if (!St || !St->Options.IsValidIndex(Option)) { return; }
+	if (M->Kind == EMissionKind::Assize && Option < SlonkAssize::Taken(M->Gauges).Deeds.Num()) { return; }   // (a deed is heard or rested on, by the buttons that say which)
+	Do(Option);
+}
+
+bool UMissionPanel::Do(int32 Index)
+{
+	UMissionSubsystem* Sub = Missions(); const FMission* M = Subject_();
+	if (!Sub || !M) { return false; }
+	const FMissionStage* St = M->Current();
+	const bool bOrder = St && St->Options.IsValidIndex(Index) && St->Options[Index].bSure;
+	const int32 Id = M->Id;
+	FMissionOutcome Out; FString Reply;
+	const bool bOk = Sub->Act(Id, Index, Out, Reply);
+	CameOf.Mission = Id; ++CameOf.Serial;
+	if (!bOk) { CameOf.bGood = false; CameOf.Tag = TEXT("Not done"); CameOf.Text = Sentence(Reply) + TEXT("."); CameOf.Check.Reset(); Say(Reply, false); return false; }
+	CameOf.bGood = Out.bSuccess; CameOf.Tag = bOrder ? TEXT("Ordered") : Out.bSuccess ? TEXT("Carried") : TEXT("Failed"); CameOf.Text = Out.Text; CameOf.Check = bOrder ? FString() : Out.CheckSummary;
+	Say(Out.CheckSummary, Out.bSuccess, 12.f);
+	Say(Out.Text, Out.bSuccess, 14.f);
+	Option = -1;
+	return true;
+}
+
+void UMissionPanel::PutDeed(bool bRest)
+{
+	UMissionSubsystem* Sub = Missions(); const FMission* M = Subject_(); const FMissionStage* St = M ? M->Current() : nullptr;
+	if (!Sub || !St || M->Kind != EMissionKind::Assize) { return; }
+	const FAssizeState S = SlonkAssize::Taken(M->Gauges);
+	const int32 Deed = Option;
+	if (Deed < 0 || Deed >= S.Deeds.Num()) { return; }
+	// (At the last sitting it is judged by, whatever is said; before that, say which it is, if it is not said so already.)
+	if (Sub->PassHoursLeft(*M) > 1.5 && S.bRests != bRest)
+	{
+		const int32 Rests = St->Options.IndexOfByPredicate([](const FMissionOption& O) { return O.Does == FName(TEXT("Rests")); });
+		if (Rests == INDEX_NONE || !Do(Rests)) { return; }
+	}
+	Do(Deed);
 }

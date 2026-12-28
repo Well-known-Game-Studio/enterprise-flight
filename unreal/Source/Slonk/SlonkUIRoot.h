@@ -26,9 +26,9 @@ public:
 	virtual TOptional<FUIInputConfig> GetDesiredInputConfig() const override;
 
 	template <typename T>
-	T* PushMenu() { return MenuStack ? MenuStack->AddWidget<T>(T::StaticClass()) : nullptr; }
+	T* PushMenu() { Current(); return MenuStack ? MenuStack->AddWidget<T>(T::StaticClass()) : nullptr; }
 	template <typename T>
-	T* PushPopup(TFunctionRef<void(T&)> Init) { return PopupStack ? PopupStack->AddWidget<T>(T::StaticClass(), Init) : nullptr; }
+	T* PushPopup(TFunctionRef<void(T&)> Init) { Current(); return PopupStack ? PopupStack->AddWidget<T>(T::StaticClass(), Init) : nullptr; }
 	ULcarsPanel* PushMenuClass(TSubclassOf<ULcarsPanel> Class);
 	/** Open the panel, or close it if it is the one on top. */
 	void TogglePanel(TSubclassOf<ULcarsPanel> Class);
@@ -38,6 +38,11 @@ public:
 	UCommonActivatableWidget* TopPopup() const { return PopupStack ? PopupStack->GetActiveWidget() : nullptr; }
 
 private:
+	/** The stacks keep the panels they have shown and show them again. A panel reads the typeface (and how crowded it
+	 *  is to be) when it is built: when one of those has changed and nothing is open, new stacks, and new panels. */
+	void Current();
+	void MakeStacks();
+	int32 BuiltFace = -1, BuiltCrowd = 0;
 	UPROPERTY() TObjectPtr<UOverlay> Root;
 	UPROPERTY() TObjectPtr<UCommonActivatableWidgetStack> MenuStack;
 	UPROPERTY() TObjectPtr<UCommonActivatableWidgetStack> PopupStack;

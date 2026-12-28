@@ -3,6 +3,7 @@
 #include "StarChartPanel.h"
 #include "SlonkUIRoot.h"
 #include "LcarsPanels.h"
+#include "LcarsWidgets.h"
 #include "StarshipPawn.h"
 #include "StarshipMovementComponent.h"
 #include "StarSystem.h"
@@ -235,6 +236,7 @@ void UStarChartWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime
 		if (const AStarBody* SB = Cast<AStarBody>(O.Actor)) { B.Color = Lcars::Brighter(SB->StarColor, 0.12f); B.Color.A = 1.f; }
 		Bodies.Add(B);
 	}
+	for (int32 i = 0, N = Scope == EChartScope::System ? ULcarsPanel::Crowd() : 0; i < N; ++i) { FFarStar F; F.Label = FString::Printf(TEXT("Spare %d"), i + 1); F.DistCm = (30.0 + i) * AStarSystem::LightYearCm; FarStars.Add(F); }
 	FarStars.Sort([](const FFarStar& A, const FFarStar& B) { return A.DistCm < B.DistCm; });
 	ShipRel = ShipLoc - Origin;
 	ShipFwd = Ship->GetActorForwardVector();
@@ -374,9 +376,9 @@ int32 UStarChartWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Geo
 	Layout(Size);
 	const FPaintGeometry PG = Geo.ToPaintGeometry();
 	const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-	const FSlateFontInfo Small = Lcars::Font(11.f, false, 20);
-	const FSlateFontInfo Label = Lcars::Font(13.f, true, 30);
-	const FSlateFontInfo Big = Lcars::Font(15.f, true, 40);
+	const FSlateFontInfo Small = Lcars::CapsFont(12.f, false, 20);
+	const FSlateFontInfo Label = Lcars::CapsFont(14.f, true, 30);
+	const FSlateFontInfo Big = Lcars::CapsFont(17.f, true, 40);
 	auto Text = [&](const FString& S, const FVector2D& At, const FSlateFontInfo& F, const FLinearColor& C, int32 Layer, bool bRight = false)
 	{
 		FVector2D P = At;
@@ -427,7 +429,9 @@ int32 UStarChartWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Geo
 		for (double R = Step; R * Scale < FMath::Max(Size.X, Size.Y) * 0.8 && N < 24; R += Step, ++N)
 		{
 			Orbit(R, ChartGridColor, 1.f, L0, false);
-			if ((N + 1) % LabelEvery == 0) { Text(FormatLy(R), Project(FVector(0.0, R, 0.0)) + FVector2D(4.0, -15.0), Small, FLinearColor(0.5f, 0.6f, 0.8f, 0.55f), L0); }
+			// (Not under the list of the other systems.)
+			const FVector2D Mark = Project(FVector(0.0, R, 0.0)) + FVector2D(4.0, -19.0);
+			if ((N + 1) % LabelEvery == 0 && Mark.X + 70.0 < Size.X - FarW) { Text(FormatLy(R), Mark, Small, FLinearColor(0.5f, 0.6f, 0.8f, 0.55f), L0); }
 		}
 		const double Axis = FMath::Max(Size.X, Size.Y) / Scale;
 		Lines({ FVector2f(Project(FVector(-Axis, 0, 0))), FVector2f(Project(FVector(Axis, 0, 0))) }, ChartGridColor, 1.f, L0);
@@ -518,26 +522,35 @@ int32 UStarChartWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Geo
 		Dot(P, 7.f, FLinearColor(Lcars::Sky.R, Lcars::Sky.G, Lcars::Sky.B, Blink), L3);
 		Text(TEXT("YOU"), PlaceLabel(P + FVector2D(8.0, 4.0), Measure->Measure(TEXT("YOU"), Small)), Small, Lcars::Sky, L3);
 	}
-	// Other systems, listed top right in System scope; each row is a hit target.
+	// Other systems, listed top right in System scope; each row is a hit target. As many as there is height for: the wheel
+	// over them brings on the rest.
+	FarW = 0.0;
 	if (FarStars.Num() > 0)
 	{
-		double Y = 10.0;
-		Text(TEXT("OTHER SYSTEMS"), FVector2D(Size.X - 12.0, Y), Small, Lcars::Lilac, L4, true); Y += 18.0;
-		for (FFarStar& F : FarStars)
+		const double RowH = Measure->Measure(TEXT("X"), Label).Y + 4.0, Top = 34.0, Foot = 30.0;
+		const int32 N = FarStars.Num(), Fits = FMath::Clamp(FMath::FloorToInt((Size.Y - Top - Foot) / RowH), 1, N);
+		FarFirst = FMath::Clamp(FarFirst, 0, N - Fits); FarFits = Fits;
+		Text(TEXT("OTHER SYSTEMS"), FVector2D(Size.X - 12.0, 9.0), Small, Lcars::Lilac, L4, true);
+		for (int32 i = 0; i < N; ++i)
 		{
+			FFarStar& F = FarStars[i];
+			F.Hit = FSlateRect(-1.f, -1.f, -1.f, -1.f);
+			if (i < FarFirst || i >= FarFirst + Fits) { continue; }
+			const double Y = Top + (i - FarFirst) * RowH;
 			const bool bSel = Selected.IsValid() && F.Actor.Get() == Selected.Get();
 			const bool bNav = H && H->NavTarget.IsValid() && F.Actor.Get() == H->NavTarget.Get();
 			const FString Row = FString::Printf(TEXT("%s   %s"), *F.Label.ToUpper(), *FormatLy(F.DistCm));
 			const FVector2D Sz = Measure->Measure(Row, Label);
 			const FVector2D At(Size.X - 12.0 - Sz.X, Y);
-			F.Hit = FSlateRect(At.X - 6.0, At.Y - 2.0, Size.X - 6.0, At.Y + Sz.Y + 2.0);
+			FarW = FMath::Max(FarW, Sz.X + 24.0);
+			F.Hit = FSlateRect(At.X - 6.0, Y, Size.X - 6.0, Y + RowH);
 			if (bSel || bNav)
 			{
-				FSlateDrawElement::MakeBox(Out, L3, Geo.ToPaintGeometry(FVector2f(F.Hit.GetSize()), FSlateLayoutTransform(FVector2f(F.Hit.GetTopLeft()))), &BoxBrush, ESlateDrawEffect::None, bNav ? FLinearColor(1.f, 1.f, 1.f, 0.18f) : FLinearColor(Lcars::Orange.R, Lcars::Orange.G, Lcars::Orange.B, 0.25f));
+				FSlateDrawElement::MakeBox(Out, L3, Geo.ToPaintGeometry(FVector2f(F.Hit.GetSize()), FSlateLayoutTransform(FVector2f(F.Hit.GetTopLeft()))), &BoxBrush, ESlateDrawEffect::None, bNav ? FLinearColor(1.f, 1.f, 1.f, 0.18f) : FLinearColor(Lcars::Orange.R, Lcars::Orange.G, Lcars::Orange.B, 0.2f));
 			}
-			Text(Row, At, Label, bSel ? Lcars::Orange : Lcars::Gold, L4);
-			Y += Sz.Y + 6.0;
+			Text(Row, At + FVector2D(0.0, 2.0), Label, bSel ? Lcars::Orange : Lcars::Gold, L4);
 		}
+		if (Fits < N) { Text(FString::Printf(TEXT("%d TO %d OF %d: THE WHEEL FOR MORE"), FarFirst + 1, FarFirst + Fits, N), FVector2D(Size.X - 12.0, Top + Fits * RowH + 4.0), Small, Lcars::Lilac, L4, true); }
 	}
 	// Scale bar, bottom left.
 	{
@@ -547,8 +560,8 @@ int32 UStarChartWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Geo
 		Lines({ FVector2f(A), FVector2f(A + FVector2D(Px, 0.0)) }, Lcars::Peach, 2.f, L4);
 		Lines({ FVector2f(A + FVector2D(0.0, -5.0)), FVector2f(A + FVector2D(0.0, 5.0)) }, Lcars::Peach, 2.f, L4);
 		Lines({ FVector2f(A + FVector2D(Px, -5.0)), FVector2f(A + FVector2D(Px, 5.0)) }, Lcars::Peach, 2.f, L4);
-		Text(FormatLy(Pick), A + FVector2D(Px + 8.0, -8.0), Small, Lcars::Peach, L4);
-		Text(FString::Printf(TEXT("tilt %.0f   %s   zoom %.1fx"), TiltDeg, bHeadingUp ? TEXT("heading up") : TEXT("north up"), Zoom), FVector2D(14.0, Size.Y - 38.0), Small, Lcars::Dim, L4);
+		Text(FormatLy(Pick), A + FVector2D(Px + 8.0, -11.0), Small, Lcars::Peach, L4);
+		Text(FString::Printf(TEXT("tilt %.0f   %s   zoom %.1fx"), TiltDeg, bHeadingUp ? TEXT("heading up") : TEXT("north up"), Zoom), FVector2D(14.0, Size.Y - 48.0), Small, Lcars::Dim, L4);
 	}
 	// Hover card.
 	if (HoverI >= 0)
@@ -629,6 +642,8 @@ FReply UStarChartWidget::NativeOnMouseMove(const FGeometry& InGeometry, const FP
 FReply UStarChartWidget::NativeOnMouseWheel(const FGeometry& InGeometry, const FPointerEvent& E)
 {
 	const FVector2D Local = InGeometry.AbsoluteToLocal(E.GetScreenSpacePosition());
+	// Over the list of the other systems it is the list that moves.
+	if (FarW > 0.0 && FarFits < FarStars.Num() && Local.X > InGeometry.GetLocalSize().X - FarW) { FarFirst = FMath::Clamp(FarFirst - FMath::RoundToInt(E.GetWheelDelta() * 3.f), 0, FarStars.Num() - FarFits); return FReply::Handled(); }
 	const double Factor = FMath::Pow(1.2, (double)E.GetWheelDelta());
 	const double NewZoom = FMath::Clamp(Zoom * Factor, 0.2, 400.0);
 	const double K = NewZoom / Zoom;
@@ -664,36 +679,21 @@ void UStarChartWidget::NativeOnMouseLeave(const FPointerEvent& InMouseEvent)
 
 void UStarChartPanel::BuildContent()
 {
-	Chart = CreateWidget<UStarChartWidget>(GetOwningPlayer(), UStarChartWidget::StaticClass());
+	Chart = CreateWidget<UStarChartWidget>(this, UStarChartWidget::StaticClass());
 	Chart->OnSetCourse = [this](AActor* A) { SetCourse(A); };
-	// Scope tabs across the top: Sector, System, Local, then the title of what is shown.
+	const TCHAR* Scopes[] = { TEXT("Sector"), TEXT("System"), TEXT("Local") };
+	const FLinearColor ScopeColors[] = { Lcars::Periwinkle, Lcars::Lavender, Lcars::Sky };
+	for (int32 i = 0; i < 3; ++i) { AddTab(Scopes[i], ScopeColors[i], [this, i]() { if (Chart) { Chart->SetScope((EChartScope)i); } ShowFilterMenu(false); }); }
 	{
-		UHorizontalBox* Tabs = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
-		auto Tab = [&](const TCHAR* L, EChartScope S)
-		{
-			UButton* B = Lcars::MakeButton(WidgetTree, L, Lcars::Lilac);
-			Bind(B, [this, S]() { if (Chart) { Chart->SetScope(S); } ShowFilterMenu(false); }, L);
-			USizeBox* Box = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
-			Box->SetWidthOverride(118.f);
-			Box->SetHeightOverride(30.f);
-			Box->AddChild(B);
-			if (UHorizontalBoxSlot* HS = Tabs->AddChildToHorizontalBox(Box)) { HS->SetPadding(FMargin(0.f, 0.f, Lcars::Gap, 0.f)); }
-			ScopeButtons.Add(B);
-		};
-		Tab(TEXT("Sector"), EChartScope::Sector);
-		Tab(TEXT("System"), EChartScope::System);
-		Tab(TEXT("Local"), EChartScope::Local);
-		ScopeTitle = Lcars::MakeText(WidgetTree, TEXT(""), 18.f, Lcars::Peach);
-		if (UHorizontalBoxSlot* HS = Tabs->AddChildToHorizontalBox(ScopeTitle)) { HS->SetPadding(FMargin(18.f, 0.f, 0.f, 0.f)); HS->SetVerticalAlignment(VAlign_Center); HS->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); }
-		// The nav filter as a drop-down at the right: the button names the current filter, the list opens over the map.
-		FilterButton = Lcars::MakeButton(WidgetTree, TEXT("Filter: All"), Lcars::Lavender);
-		Bind(FilterButton, [this]() { ShowFilterMenu(!FilterBacking || FilterBacking->GetVisibility() != ESlateVisibility::Visible); }, TEXT("Filter"));
-		USizeBox* FBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
-		FBox->SetWidthOverride(236.f);
-		FBox->SetHeightOverride(30.f);
-		FBox->AddChild(FilterButton);
-		if (UHorizontalBoxSlot* HS = Tabs->AddChildToHorizontalBox(FBox)) { HS->SetHorizontalAlignment(HAlign_Right); }
-		if (UVerticalBoxSlot* S = Content->AddChildToVerticalBox(Tabs)) { S->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f)); }
+		// What is shown, and at the right the nav filter as a drop-down: the button names the filter, the list opens over the map.
+		UHorizontalBox* Head = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+		ScopeTitle = Lcars::MakeText(WidgetTree, TEXT(""), 26.f, Lcars::Peach);
+		if (UHorizontalBoxSlot* HS = Head->AddChildToHorizontalBox(ScopeTitle)) { HS->SetVerticalAlignment(VAlign_Center); HS->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); }
+		ULcarsButton* F = nullptr;
+		UWidget* Pill = MakePill(TEXT("Filter: All"), TEXT("I"), Lcars::Lavender, [this]() { ShowFilterMenu(!FilterBacking || FilterBacking->GetVisibility() != ESlateVisibility::Visible); }, Lcars::AllRound(19.f), 39.f, 250.f, &F);
+		FilterButton = F;
+		if (UHorizontalBoxSlot* HS = Head->AddChildToHorizontalBox(Pill)) { HS->SetHorizontalAlignment(HAlign_Right); HS->SetVerticalAlignment(VAlign_Center); }
+		if (UVerticalBoxSlot* S = Content->AddChildToVerticalBox(Head)) { S->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f)); }
 	}
 	{
 		UOverlay* Map = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass());
@@ -705,18 +705,13 @@ void UStarChartPanel::BuildContent()
 			{ TEXT("Stations"), ENavFilter::Stations }, { TEXT("Ships"), ENavFilter::Ships }, { TEXT("Nebulae & Belts"), ENavFilter::Nebulae } };
 		for (const FChoice& C : Choices)
 		{
-			UButton* B = Lcars::MakeButton(WidgetTree, C.Label, Lcars::Lilac);
-			const ENavFilter F = C.Filter;
-			Bind(B, [this, F]() { if (AStarshipHUD* H = GetHUD()) { H->NavFilter = F; } ShowFilterMenu(false); }, C.Label);
-			USizeBox* Box = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
-			Box->SetWidthOverride(236.f);
-			Box->SetHeightOverride(30.f);
-			Box->AddChild(B);
+			const ENavFilter F = C.Filter; ULcarsButton* B = nullptr;
+			UWidget* Box = MakePill(C.Label, FString(), Lcars::Lilac, [this, F]() { if (AStarshipHUD* H = GetHUD()) { H->NavFilter = F; } ShowFilterMenu(false); }, Lcars::NoRadii, 37.f, 238.f, &B);
 			if (UVerticalBoxSlot* VS = FilterMenu->AddChildToVerticalBox(Box)) { VS->SetPadding(FMargin(0.f, 0.f, 0.f, 4.f)); }
 			FilterItems.Add(B);
 		}
 		// A dark backing so the map's own text does not show between the pills.
-		FilterBacking = Lcars::MakeBlock(WidgetTree, FLinearColor(0.02f, 0.03f, 0.06f, 0.96f), FVector4(6.f, 6.f, 6.f, 6.f));
+		FilterBacking = Lcars::MakeBlock(WidgetTree, FLinearColor(Lcars::Panel.R, Lcars::Panel.G, Lcars::Panel.B, 0.97f), Lcars::NoRadii);
 		FilterBacking->SetPadding(FMargin(6.f, 6.f, 6.f, 2.f));
 		FilterBacking->AddChild(FilterMenu);
 		FilterBacking->SetVisibility(ESlateVisibility::Collapsed);
@@ -724,9 +719,9 @@ void UStarChartPanel::BuildContent()
 		Chart->OnPressed = [this]() { ShowFilterMenu(false); };
 		if (UVerticalBoxSlot* S = Content->AddChildToVerticalBox(Map)) { S->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); }
 	}
-	Footer = AddLine(Content, TEXT(""), 13.f, Lcars::Peach, false, false, 8.f);
+	SelectedLine = AddLine(Content, TEXT(""), 22.f, Lcars::Peach, false, true, 8.f);
+	Footer = AddLine(Content, TEXT(""), Lcars::NoteType, Lcars::Dim, false, false, 0.f);
 
-	AddSidebarButton(TEXT("Close"), Lcars::Orange, [this]() { Close(); });
 	AddSidebarButton(TEXT("Set Course"), Lcars::Gold, [this]() { if (Chart) { SetCourse(Chart->GetSelected()); } });
 	AddSidebarButton(TEXT("Autopilot"), Lcars::Peach, [this]()
 	{
@@ -766,48 +761,25 @@ void UStarChartPanel::Refresh()
 {
 	Super::Refresh();
 	AStarshipHUD* H = GetHUD();
-	auto Relabel = [](UButton* B, const FString& S) { if (UTextBlock* T = B ? Cast<UTextBlock>(B->GetChildAt(0)) : nullptr) { const FString U = S.ToUpper(); if (!T->GetText().ToString().Equals(U)) { T->SetText(FText::FromString(U)); } } };
 	if (H)
 	{
-		Relabel(FilterButton, TEXT("Filter: ") + H->NavFilterName());
-		Relabel(MinimapButton, H->bShowMinimap ? TEXT("Minimap On") : TEXT("Minimap Off"));
-		const int32 F = (int32)H->NavFilter;
-		if (F != StyledFilter)
-		{
-			StyledFilter = F;
-			for (int32 i = 0; i < FilterItems.Num(); ++i) { Lcars::SetButtonColor(FilterItems[i], i == F ? Lcars::Orange : Lcars::Lilac); }
-		}
+		Lcars::SetLabel(FilterButton, TEXT("Filter: ") + H->NavFilterName());
+		Lcars::SetLabel(MinimapButton, H->bShowMinimap ? TEXT("Minimap On") : TEXT("Minimap Off"));
+		for (int32 i = 0; i < FilterItems.Num(); ++i) { Lcars::SetButtonColor(FilterItems[i], i == (int32)H->NavFilter ? Lcars::Orange : Lcars::Lilac); }
 	}
-	if (Chart) { Relabel(TiltButton, FString::Printf(TEXT("Tilt %.0f"), Chart->GetTilt())); Relabel(HeadingButton, Chart->IsHeadingUp() ? TEXT("Heading Up") : TEXT("North Up")); }
-	if (Chart)
+	if (!Chart) { return; }
+	Lcars::SetLabel(TiltButton, FString::Printf(TEXT("Tilt %.0f"), Chart->GetTilt()));
+	Lcars::SetLabel(HeadingButton, Chart->IsHeadingUp() ? TEXT("Heading Up") : TEXT("North Up"));
+	SetTab((int32)Chart->GetScope());
+	auto Say_ = [](UTextBlock* T, const FString& Is) { if (T && !T->GetText().ToString().Equals(Is, ESearchCase::CaseSensitive)) { T->SetText(FText::FromString(Is)); } };
+	Say_(ScopeTitle, Chart->ScopeTitle().ToUpper());
+	if (AActor* Sel = Chart->GetSelected())
 	{
-		const int32 S = (int32)Chart->GetScope();
-		if (S != StyledScope)
-		{
-			StyledScope = S;
-			for (int32 i = 0; i < ScopeButtons.Num(); ++i) { Lcars::SetButtonColor(ScopeButtons[i], i == S ? Lcars::Orange : Lcars::Lilac); }
-		}
-		if (ScopeTitle)
-		{
-			const FString T = Chart->ScopeTitle().ToUpper();
-			if (!ScopeTitle->GetText().ToString().Equals(T)) { ScopeTitle->SetText(FText::FromString(T)); }
-		}
+		const bool bIsNav = H && H->NavTarget.Get() == Sel;
+		Say_(SelectedLine, (Chart->GetSelectedLabel() + (bIsNav ? TEXT("  (the course laid in)") : TEXT(""))).ToUpper());
+		Say_(Footer, TEXT("Set Course marks it for the flight display and the autopilot; a double press does the same. Drag to move, wheel to zoom, right drag to tilt."));
 	}
-	if (Footer && Chart)
-	{
-		FString Line;
-		if (AActor* Sel = Chart->GetSelected())
-		{
-			FNavObject O;
-			const bool bIsNav = H && H->NavTarget.Get() == Sel;
-			Line = FString::Printf(TEXT("Selected: %s%s     Set Course marks it for the HUD and autopilot; double click does the same.  Drag pans, wheel zooms, right drag tilts."), *Chart->GetSelectedLabel(), bIsNav ? TEXT("  (current course)") : TEXT(""));
-		}
-		else
-		{
-			Line = Chart->ScopeHint();
-		}
-		if (!Footer->GetText().ToString().Equals(Line)) { Footer->SetText(FText::FromString(Line)); }
-	}
+	else { Say_(SelectedLine, TEXT("NOTHING CHOSEN")); Say_(Footer, Chart->ScopeHint()); }
 }
 
 FReply UStarChartPanel::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)

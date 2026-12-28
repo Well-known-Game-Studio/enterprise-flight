@@ -6,10 +6,15 @@
 #include "SlonkUIRoot.h"
 #include "StarshipPawn.h"
 #include "Blueprint/WidgetTree.h"
+#include "LcarsWidgets.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
+#include "Components/SizeBox.h"
+#include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/Texture2D.h"
@@ -247,9 +252,9 @@ int32 UMsdWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Geo, cons
 	const TArray<FCompartment>& K = S->Systems->GetCompartments();
 	const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
 	const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-	const FSlateFontInfo Small = Lcars::Font(11.f, false, 20);
-	const FSlateFontInfo Label = Lcars::Font(12.f, true, 40);
-	const FSlateFontInfo Big = Lcars::Font(15.f, true, 40);
+	const FSlateFontInfo Small = Lcars::CapsFont(12.f, false, 20);
+	const FSlateFontInfo Label = Lcars::CapsFont(13.f, true, 40);
+	const FSlateFontInfo Big = Lcars::CapsFont(17.f, true, 40);
 	const FPaintGeometry PG = Geo.ToPaintGeometry();
 	auto Text = [&](const FString& Str, const FVector2D& At, const FSlateFontInfo& F, const FLinearColor& C, int32 Layer, bool bRight = false, bool bCentre = false)
 	{
@@ -304,7 +309,7 @@ int32 UMsdWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Geo, cons
 		// the level, the track reddening with structural damage.
 		const FShipSystemState* St = C.System != EShipSystem::Count ? &S->Systems->GetSystem(C.System) : nullptr;
 		const float Level = St ? St->Integrity : 1.f - FMath::Clamp(C.Damage, 0.f, 1.f);
-		const FLinearColor Col = St ? (Level > 0.66f ? FLinearColor(0.45f, 0.85f, 0.5f) : Level > 0.33f ? Lcars::Gold : Lcars::Red) : (Level > 0.66f ? Lcars::Lavender : Level > 0.33f ? Lcars::Gold : Lcars::Red);
+		const FLinearColor Col = St ? (Level > 0.66f ? Lcars::Green : Level > 0.33f ? Lcars::Gold : Lcars::Red) : (Level > 0.66f ? Lcars::Lavender : Level > 0.33f ? Lcars::Gold : Lcars::Red);
 		const bool bWorking = St ? St->bRepairing : C.Damage > 0.02f;
 		const float Pulse = bWorking ? 0.5f + 0.5f * FMath::Sin(Now * 5.f) : 0.f;
 		const float Flash = FMath::Clamp(1.f - (Now - C.LastHitTime) / 1.5f, 0.f, 1.f);
@@ -337,11 +342,11 @@ int32 UMsdWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Geo, cons
 	}
 	// Labels sit just clear of the hull, above or below, with leader lines. Each label's resting height comes from the
 	// hull's own outline across the label's width (so one under the saucer hugs the saucer while one under the secondary
-	// hull sits beneath that), snapped to a 20 px lattice; a label that would overlap a neighbour on its line either
+	// hull sits beneath that), snapped to a 22 px lattice; a label that would overlap a neighbour on its line either
 	// slides a little along it or moves a line further out, whichever disturbs it less. Four passes: above and below,
 	// each with the left half placed outward to the left and the right half outward to the right.
 	const double Mid = Origin.X + ShipW * 0.5;
-	const double Pitch = 20.0;
+	const double Pitch = 22.0;
 	const double TopLimit = bPlan ? 30.0 : Origin.Y - 106.0, BottomLimit = bPlan ? Size.Y - 36.0 : Origin.Y + ShipH + 92.0;
 	auto HullEdgeY = [&](double X0, double X1, bool bTop)
 	{
@@ -381,9 +386,9 @@ int32 UMsdWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Geo, cons
 				if (Y < TopLimit - 0.5 || Y > BottomLimit + 0.5) { break; }
 				const int32 Line = FMath::RoundToInt(Y / Pitch);
 				const double E = EdgeOf(Line);
-				double X = bLeft ? FMath::Min(Want, E - 10.0 - Wd) : FMath::Max(Want, E + 10.0);
+				double X = bLeft ? FMath::Min(Want, E - 16.0 - Wd) : FMath::Max(Want, E + 16.0);
 				X = FMath::Clamp(X, 8.0, Size.X - 8.0 - Wd);
-				const bool bFits = bLeft ? X + Wd <= E - 10.0 : X >= E + 10.0;
+				const bool bFits = bLeft ? X + Wd <= E - 16.0 : X >= E + 16.0;
 				const double Cost = FMath::Abs(X - Want) + Away * 40.0 + (bFits ? 0.0 : 1e6);
 				if (Cost < BestCost) { BestCost = Cost; BestX = X; BestY = Y; }
 			}
@@ -485,55 +490,70 @@ void UMsdPanel::NativeOnActivated()
 
 void UMsdPanel::Refresh()
 {
-	// The view buttons light the one showing.
-	const int32 V = Display ? (int32)Display->GetView() : -1;
-	if (V == LastViewShown) { return; }
-	LastViewShown = V;
-	const FVector4 Radii(0.f, 0.f, 0.f, 0.f);
-	for (int32 i = 0; i < ViewButtons.Num(); ++i) { if (ViewButtons[i]) { Lcars::SetButtonColor(ViewButtons[i], i == V ? Lcars::Orange : Lcars::Lavender, &Radii); } }
+	if (Display) { SetTab((int32)Display->GetView()); }
+	const FCompartment* C = SelectedCompartment();
+	if (RepairButton) { RepairButton->SetIsEnabled(C != nullptr); }
+	if (PowerButton) { PowerButton->SetIsEnabled(C && C->System != EShipSystem::Count); }
 }
 
 void UMsdPanel::BuildContent()
 {
-	AddSidebarButton(TEXT("Close"), Lcars::Orange, [this]() { Close(); });
-	ViewButtons.Reset();
-	ViewButtons.Add(AddSidebarButton(TEXT("Elevation"), Lcars::Lavender, [this]() { if (Display) { Display->SetView(EMsdView::Elevation); } }));
-	ViewButtons.Add(AddSidebarButton(TEXT("Plan"), Lcars::Lavender, [this]() { if (Display) { Display->SetView(EMsdView::Plan); } }));
-	AddSidebarButton(TEXT("Repair Here"), Lcars::Gold, [this]()
-	{
-		AStarshipPawn* S = GetShip(); const FCompartment* C = SelectedCompartment();
-		if (S && S->Systems && C) { if (C->System != EShipSystem::Count) { S->Systems->SetRepairPriority(C->System); } else { S->Systems->Report(EStation::Engineering, FString::Printf(TEXT("Nothing to repair in %s but the bulkheads; the team will patch them as they go."), *C->Name.ToLower())); } }
-	});
-	AddSidebarButton(TEXT("Power Here"), Lcars::Lilac, [this]()
-	{
-		AStarshipPawn* S = GetShip(); const FCompartment* C = SelectedCompartment();
-		if (S && S->Systems && C && C->System != EShipSystem::Count) { S->Systems->DivertPower(C->System); }
-	});
+	AddTab(TEXT("Elevation"), Lcars::Lavender, [this]() { if (Display) { Display->SetView(EMsdView::Elevation); } });
+	AddTab(TEXT("Plan"), Lcars::Lilac, [this]() { if (Display) { Display->SetView(EMsdView::Plan); } });
 	AddSidebarButton(TEXT("Engineering"), Lcars::Tan, [this]() { if (USlonkUIRoot* UI = GetUIRoot()) { Close(); UI->PushMenu<UEngineeringPanel>(); } });
 	AddSidebarButton(TEXT("Sickbay"), Lcars::Sky, [this]() { if (USlonkUIRoot* UI = GetUIRoot()) { Close(); UI->PushMenu<UMedicalPanel>(); } });
 	AddSidebarButton(TEXT("Tactical"), Lcars::Red, [this]() { if (USlonkUIRoot* UI = GetUIRoot()) { Close(); UI->PushMenu<UTacticalPanel>(); } });
 	AddSidebarButton(TEXT("Main Menu"), Lcars::Lavender, [this]() { if (USlonkUIRoot* UI = GetUIRoot()) { Close(); UI->PushMenu<UMainMenuPanel>(); } });
 
-	Display = CreateWidget<UMsdWidget>(GetOwningPlayer(), UMsdWidget::StaticClass());
+	UHorizontalBox* Columns = AddColumns(Content);
+	Display = CreateWidget<UMsdWidget>(this, UMsdWidget::StaticClass());
 	Display->SetShip(GetShip());
 	// A click on the plan's shield ring reinforces that facing, or evens the grid if it already is.
 	Display->OnFacingClicked = [this](int32 F) { if (AStarshipPawn* S = GetShip()) { if (S->Systems) { S->Systems->ReinforceShields(S->Systems->GetReinforcedFacing() == F ? -1 : F); } } };
-	if (UVerticalBoxSlot* S = Content->AddChildToVerticalBox(Display)) { S->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); }
-	AddLiveRow(Content, TEXT("Selected"), [this]()
+	Put(AddColumn(Columns, 0.f, false), Display, 0.f, 0.f, true);
+
+	// The compartment chosen, and what can be ordered for it.
+	UVerticalBox* Right = AddColumn(Columns, 380.f);
+	auto Text = [this, Right](TFunction<FString()> Fn, float Size, const FLinearColor& Color, bool bUpper, float PadBottom)
+	{
+		FLiveText L; L.Fn = [Fn = MoveTemp(Fn), bUpper]() { return bUpper ? Fn().ToUpper() : Fn(); }; L.Last = L.Fn();
+		L.Text = Lcars::MakeText(WidgetTree, L.Last, Size, Color, false, bUpper); L.Text->SetAutoWrapText(true);
+		Put(Right, L.Text, 0.f, PadBottom); Live.Add(MoveTemp(L));
+	};
+	AddHeading(Right, TEXT("Compartment"), 0.f);
+	Text([this]() { const FCompartment* C = SelectedCompartment(); return C ? C->Name : FString(TEXT("None chosen")); }, 26.f, Lcars::Peach, true, 0.f);
+	Text([this]()
+	{
+		const FCompartment* C = SelectedCompartment(); const AStarshipPawn* S = GetShip();
+		if (!C || !S || !S->Systems) { return FString(TEXT("Press one on the drawing.")); }
+		const int32 People = FMath::RoundToInt(C->CrewShare * S->Systems->GetCrew().Fit);
+		FString T = C->Deck == TEXT("-") ? FString() : FString::Printf(TEXT("Deck %s. "), *C->Deck);
+		if (People > 0) { T += FString::Printf(TEXT("About %d at work in it. "), People); }
+		if (C->Station != EStation::Count) { if (const FOfficer* O = S->Systems->OfficerAt(C->Station)) { T += O->Speaker() + TEXT("."); } }
+		return T;
+	}, 15.f, Lcars::Ink, false, 12.f);
+	AddGauge(Right, TEXT("Structure"), [this](FLinearColor& Col) { const FCompartment* C = SelectedCompartment(); const float F = C ? 1.f - C->Damage : 0.f; Col = !C ? Lcars::Lilac : F > 0.66f ? Lcars::Green : F > 0.33f ? Lcars::Gold : Lcars::Red; return F; }, [this]() { const FCompartment* C = SelectedCompartment(); return C ? FString::Printf(TEXT("%d%%"), FMath::RoundToInt((1.f - C->Damage) * 100.f)) : FString(TEXT("-")); }, 100.f, 52.f);
+	auto Sys = [this]() -> const FShipSystemState* { const FCompartment* C = SelectedCompartment(); const AStarshipPawn* S = GetShip(); return C && S && S->Systems && C->System != EShipSystem::Count ? &S->Systems->GetSystem(C->System) : nullptr; };
+	AddGauge(Right, TEXT("System"), [Sys](FLinearColor& Col) { const FShipSystemState* Y = Sys(); const float F = Y ? Y->Integrity : 0.f; Col = !Y ? Lcars::Lilac : F > 0.66f ? Lcars::Green : F > 0.33f ? Lcars::Gold : Lcars::Red; return F; }, [Sys]() { const FShipSystemState* Y = Sys(); return Y ? FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Y->Integrity * 100.f)) : FString(TEXT("-")); }, 100.f, 52.f);
+	Text([this, Sys]()
+	{
+		const FCompartment* C = SelectedCompartment(); const FShipSystemState* Y = Sys();
+		return !C ? FString() : !Y ? FString(TEXT("No system of the ship's is in it.")) : FString::Printf(TEXT("%s, at %d%% power%s."), *UShipSystemsComponent::SystemName(C->System), FMath::RoundToInt(Y->Power * 100.f), Y->bRepairing ? TEXT(", with a team on it") : TEXT(""));
+	}, 14.f, Lcars::Dim, false, 14.f);
+	UHorizontalBox* Orders = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+	ULcarsButton* B = nullptr;
+	auto Order = [&](UWidget* Is, float PadRight) { if (UHorizontalBoxSlot* S = Orders->AddChildToHorizontalBox(Is)) { S->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); S->SetPadding(FMargin(0.f, 0.f, PadRight, 0.f)); } };
+	Order(MakePill(TEXT("Repair Here"), FString(), Lcars::Gold, [this]()
 	{
 		AStarshipPawn* S = GetShip(); const FCompartment* C = SelectedCompartment();
-		if (!S || !S->Systems) { return FString(); }
-		if (!C) { return FString(TEXT("click a compartment")); }
-		FString T = C->Deck == TEXT("-") ? C->Name : FString::Printf(TEXT("%s, deck %s"), *C->Name, *C->Deck);
-		if (C->System != EShipSystem::Count)
-		{
-			const FShipSystemState& St = S->Systems->GetSystem(C->System);
-			T += FString::Printf(TEXT("   %s %d%% at %d%% power%s"), *UShipSystemsComponent::SystemName(C->System).ToLower(), FMath::RoundToInt(St.Integrity * 100.f), FMath::RoundToInt(St.Power * 100.f), St.bRepairing ? TEXT(", team on it") : TEXT(""));
-		}
-		if (C->Damage > 0.02f) { T += FString::Printf(TEXT("   structural damage %d%%"), FMath::RoundToInt(C->Damage * 100.f)); }
-		const int32 People = FMath::RoundToInt(C->CrewShare * S->Systems->GetCrew().Fit);
-		if (People > 0) { T += FString::Printf(TEXT("   about %d aboard"), People); }
-		if (C->Station != EStation::Count) { if (const FOfficer* O = S->Systems->OfficerAt(C->Station)) { T += TEXT("   ") + O->Speaker(); } }
-		return T;
-	}, Lcars::Peach, 14.f);
+		if (S && S->Systems && C) { if (C->System != EShipSystem::Count) { S->Systems->SetRepairPriority(C->System); } else { S->Systems->Report(EStation::Engineering, FString::Printf(TEXT("Nothing to repair in %s but the bulkheads; the team will patch them as they go."), *C->Name.ToLower())); } }
+	}, FVector4(26.f, 0.f, 0.f, 26.f), 52.f, 0.f, &B), Lcars::Gap);
+	RepairButton = B;
+	Order(MakePill(TEXT("Power Here"), FString(), Lcars::Lilac, [this]()
+	{
+		AStarshipPawn* S = GetShip(); const FCompartment* C = SelectedCompartment();
+		if (S && S->Systems && C && C->System != EShipSystem::Count) { S->Systems->DivertPower(C->System); }
+	}, FVector4(0.f, 26.f, 26.f, 0.f), 52.f, 0.f, &B), 0.f);
+	PowerButton = B;
+	Put(Right, Orders, 0.f, 0.f);
 }

@@ -22,15 +22,29 @@ bool USlonkUIRoot::Initialize()
 	{
 		Root = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("Root"));
 		WidgetTree->RootWidget = Root;
-		MenuStack = WidgetTree->ConstructWidget<UCommonActivatableWidgetStack>(UCommonActivatableWidgetStack::StaticClass(), TEXT("MenuStack"));
-		PopupStack = WidgetTree->ConstructWidget<UCommonActivatableWidgetStack>(UCommonActivatableWidgetStack::StaticClass(), TEXT("PopupStack"));
-		for (UWidget* W : { (UWidget*)MenuStack, (UWidget*)PopupStack })
-		{
-			if (UOverlaySlot* S = Root->AddChildToOverlay(W)) { S->SetHorizontalAlignment(HAlign_Fill); S->SetVerticalAlignment(VAlign_Fill); }
-		}
+		MakeStacks();
 		SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 	}
 	return bFirst;
+}
+
+void USlonkUIRoot::MakeStacks()
+{
+	Root->ClearChildren();
+	MenuStack = WidgetTree->ConstructWidget<UCommonActivatableWidgetStack>(UCommonActivatableWidgetStack::StaticClass());
+	PopupStack = WidgetTree->ConstructWidget<UCommonActivatableWidgetStack>(UCommonActivatableWidgetStack::StaticClass());
+	// (A panel opens by its own motion, not by the stack's fade, which left it part clear while it ran.)
+	MenuStack->SetTransitionDuration(0.f); PopupStack->SetTransitionDuration(0.f);
+	for (UWidget* W : { (UWidget*)MenuStack, (UWidget*)PopupStack })
+	{
+		if (UOverlaySlot* S = Root->AddChildToOverlay(W)) { S->SetHorizontalAlignment(HAlign_Fill); S->SetVerticalAlignment(VAlign_Fill); }
+	}
+	BuiltFace = (int32)Lcars::GetTypeface(); BuiltCrowd = ULcarsPanel::Crowd();
+}
+
+void USlonkUIRoot::Current()
+{
+	if (Root && !IsMenuOpen() && (BuiltFace != (int32)Lcars::GetTypeface() || BuiltCrowd != ULcarsPanel::Crowd())) { MakeStacks(); }
 }
 
 TOptional<FUIInputConfig> USlonkUIRoot::GetDesiredInputConfig() const
@@ -40,6 +54,7 @@ TOptional<FUIInputConfig> USlonkUIRoot::GetDesiredInputConfig() const
 
 ULcarsPanel* USlonkUIRoot::PushMenuClass(TSubclassOf<ULcarsPanel> Class)
 {
+	Current();
 	return (MenuStack && Class) ? MenuStack->AddWidget<ULcarsPanel>(Class) : nullptr;
 }
 
