@@ -7,6 +7,7 @@
 #include "FloatingOriginComponent.h"
 #include "GlassWorld.h"
 #include "LostBoat.h"
+#include "StarStorm.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Missions.h"
 #include "SlonkGameMode.h"
@@ -115,6 +116,14 @@ int32 SlonkAssize::FactsOf(const FMission& M)
 		if (Way(TEXT("Lost"))) { return AssizeRow(true, false, false, false, false); }
 		const bool bThrough = Way(TEXT("Left")) && SlonkBoat::FirstLoss(SlonkBoat::Hour(M.Secret), SlonkBoat::Taken(M.Gauges).Orders) < 0;   // (the ship astern)
 		return AssizeRow(false, bThrough, bThrough, false, false);
+	}
+	case EMissionKind::StarStorm:
+	{
+		// By what became of them. To let it come on a people apart is what her standing orders are; and it was nobody's asking.
+		const FStormCase C = SlonkStarStorm::Taken(M.Gauges);
+		const bool bSpared = SlonkStarStorm::Harm(C) <= EStormHarm::Slight, bKnown = Way(TEXT("Called"));
+		const bool bDid = !bKnown && !Way(TEXT("Let")) && !Way(TEXT("Luck"));
+		return AssizeRow(bDid || bKnown, bSpared && (bDid || bKnown), bSpared, SlonkStarStorm::IsApart(C) && !bDid, false);
 	}
 	default: break;
 	}

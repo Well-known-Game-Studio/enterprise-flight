@@ -2608,6 +2608,8 @@ void AStarshipPawn::ProcessDebugCommand()
 		// aurora star <m|k|g|f|a|wd|young|herbig|pair|none> [AU]: the world's auroras as if it orbited such a star, that far out
 		//   (its temperate distance by the star's class, with none given).
 		// aurora storm [0..1]: a substorm breaking out now.
+		// aurora cme [0..1] [hours]: a storm of that strength from its star, its front here in so many hours (two hours ago if
+		//   not said): see below.
 		// aurora goto [km] [degrees off]: that far from the night side's oval at magnetic midnight (over the pole turned from
 		//   the star), looking at it from that far off its vertical, from the equator's side.
 		// aurora ground [km] [pole|along|equator] [m] [cloudy]: on the ground under the night side's oval (below).
@@ -2634,6 +2636,15 @@ void AStarshipPawn::ProcessDebugCommand()
 		{
 			Planet->KickSubstormForDebug(Args.Num() > 2 ? Arg(2, 1.f) : 1.f);
 			UE_LOG(LogTemp, Log, TEXT("Aurora: a substorm breaks out on %s"), *Planet->GetDisplayName());
+		}
+		else if (Sub == TEXT("cme"))
+		{
+			FWorldStorm Sent;
+			Sent.Strength = FMath::Clamp(Args.Num() > 2 ? Arg(2, 1.f) : 1.f, 0.f, 1.f);
+			Sent.ArrivesS = SlonkSpaceWeather::Now(this) + 3600.0 * (Args.Num() > 3 ? Arg(3, 0.f) : -2.f);
+			Sent.LastsS = 86400.0; Sent.SpeedKmS = 900.f + 1300.f * Sent.Strength;
+			Sent.LeftS = Sent.ArrivesS - (double)Planet->GetAurora().OrbitAu * AStarSystem::AuCm / 1.0e5 / Sent.SpeedKmS;
+			Planet->SendStorm(Sent);
 		}
 		else if (Sub == TEXT("star"))
 		{
@@ -2744,8 +2755,16 @@ void AStarshipPawn::ProcessDebugCommand()
 		if (Planet)
 		{
 			const FStarActivity& St = Planet->GetAurora().Star;
-			UE_LOG(LogTemp, Log, TEXT("Aurora: %s: %s; its star: %s, %.2g flares a day%s"), *Planet->GetDisplayName(), *SlonkAurora::Describe(Planet->GetAurora(), Now), St.Kind, St.FlaresPerDay,
+			UE_LOG(LogTemp, Log, TEXT("Aurora: %s: %s; its star: %s, %.2g flares a day%s"), *Planet->GetDisplayName(), *SlonkAurora::Describe(Planet->GetAurora(), Now, Planet->GetStarStorm()), St.Kind, St.FlaresPerDay,
 				St.CycleYears > 0.f ? *FString::Printf(TEXT(", a %.0f-year cycle at %+.2f"), St.CycleYears, St.CycleAt(Now)) : TEXT(""));
+			TArray<FWorldStorm> Storms;
+			Planet->GetStorms(Storms);
+			const double Calendar = SlonkSpaceWeather::Now(this);
+			for (const FWorldStorm& S : Storms)
+			{
+				UE_LOG(LogTemp, Log, TEXT("Aurora:   a storm of %.2f, %.0f km/s, left the star %.1f h ago, its front %s %.1f h, gone by in %.1f h"), S.Strength, S.SpeedKmS, (Calendar - S.LeftS) / 3600.0,
+					S.ArrivesS > Calendar ? TEXT("here in") : TEXT("came over"), FMath::Abs(S.ArrivesS - Calendar) / 3600.0, (S.ArrivesS + S.LastsS - Calendar) / 3600.0);
+			}
 		}
 	}
 	else if (Op == TEXT("flora"))
@@ -6478,7 +6497,7 @@ void AStarshipPawn::TickClock(float DeltaTime)
 	// Held in a fold in time, the watch's hours are spent by what the captain has done in them, not by the reading
 	// of the board: the clock runs as the console's does.
 	// (A leviathan alongside is the same: what is done under it is what brings it on, never the waiting.)
-	if (const UMissionSubsystem* Held = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMissionSubsystem>() : nullptr) { if (Held->IsHeldInTime()) { Low(1.f, TEXT("a fold in time")); } if (Held->IsCompanyAlongside()) { Low(1.f, TEXT("a leviathan alongside")); } if (Held->IsOffGlassWorld()) { Low(1.f, TEXT("a world under glass")); } if (Held->IsHourComing()) { Low(1.f, TEXT("an hour coming")); } if (Held->IsBeforeTheBench()) { Low(1.f, TEXT("before the bench")); } }
+	if (const UMissionSubsystem* Held = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMissionSubsystem>() : nullptr) { if (Held->IsHeldInTime()) { Low(1.f, TEXT("a fold in time")); } if (Held->IsCompanyAlongside()) { Low(1.f, TEXT("a leviathan alongside")); } if (Held->IsOffGlassWorld()) { Low(1.f, TEXT("a world under glass")); } if (Held->IsHourComing()) { Low(1.f, TEXT("an hour coming")); } if (Held->IsBeforeTheBench()) { Low(1.f, TEXT("before the bench")); } if (Held->IsStormComing()) { Low(1.f, TEXT("a storm coming")); } }
 	if (Weapons && Weapons->IsFiringPhasers()) { Low(1.f, TEXT("phasers")); }
 	// A torpedo flies in real seconds (the projectile movement, the seek, the fuse): at x60 the ship would overrun
 	// her own shot and a target would outrun it, so any torpedo out, anyone's, holds the clock.
@@ -7039,9 +7058,9 @@ void AStarshipPawn::HandleMissionCommand(const TArray<FString>& Args)
 	{
 		// dev <kind> [orders|board|event]: one of that kind now, as the given source (events are active at once).
 		EMissionKind K;
-		if (!UMissionSubsystem::ParseKind(Word(2), K)) { Say(TEXT("dev <survey|rescue|diplomacy|delivery|anomaly|medical|patrol|contact|derelict|smuggler|explore|firstcontact|prewarp|beacon|outpost|colony|starbase|impact|timeloop|leviathan|glassworld|lostboat|assize> [orders|board|event]"), FColor::Orange); return; }
+		if (!UMissionSubsystem::ParseKind(Word(2), K)) { Say(TEXT("dev <survey|rescue|diplomacy|delivery|anomaly|medical|patrol|contact|derelict|smuggler|explore|firstcontact|prewarp|beacon|outpost|colony|starbase|impact|timeloop|leviathan|glassworld|lostboat|assize|starstorm> [orders|board|event]"), FColor::Orange); return; }
 		const FString Src = Word(3).ToLower();
-		const bool bEventKind = K == EMissionKind::Rescue || K == EMissionKind::Anomaly || K == EMissionKind::Contact || K == EMissionKind::Derelict || K == EMissionKind::Smuggler || K == EMissionKind::FirstContact || K == EMissionKind::PreWarp || K == EMissionKind::Beacon || K == EMissionKind::TimeLoop || K == EMissionKind::Leviathan || K == EMissionKind::GlassWorld || K == EMissionKind::LostBoat || K == EMissionKind::Assize;
+		const bool bEventKind = K == EMissionKind::Rescue || K == EMissionKind::Anomaly || K == EMissionKind::Contact || K == EMissionKind::Derelict || K == EMissionKind::Smuggler || K == EMissionKind::FirstContact || K == EMissionKind::PreWarp || K == EMissionKind::Beacon || K == EMissionKind::TimeLoop || K == EMissionKind::Leviathan || K == EMissionKind::GlassWorld || K == EMissionKind::LostBoat || K == EMissionKind::Assize || K == EMissionKind::StarStorm;
 		const EMissionSource S = Src.StartsWith(TEXT("ev")) ? EMissionSource::Event : Src.StartsWith(TEXT("b")) || Src.StartsWith(TEXT("st")) ? EMissionSource::Starbase : bEventKind && Src.IsEmpty() ? EMissionSource::Event : EMissionSource::Starfleet;
 		const int32 NewId = M->DevSpawn(K, S);
 		if (const FMission* Ms = M->Find(NewId)) { Line(*Ms); } else if (NewId == -2) { Say(TEXT("That kind brings its own hull: it only happens as an event"), FColor::Orange); } else { Say(TEXT("Nothing to make it from (no target in reach)"), FColor::Orange); }

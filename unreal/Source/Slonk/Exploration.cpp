@@ -7,6 +7,7 @@
 #include "EngineUtils.h"
 #include "StarBody.h"
 #include "PlanetBody.h"
+#include "SpaceWeather.h"
 #include "ScienceLog.h"
 #include "ScienceScannerComponent.h"
 #include "CrewRoster.h"
@@ -222,7 +223,9 @@ void UExplorationSubsystem::ApplyRename(FCatalogueEntry& E, const FString& OldNa
 	if (FrontierOverride.IsValid()) { FrontierOverride->RenameSystem(Old, New); }
 	if (UScienceLogSubsystem* L = GetGameInstance() ? GetGameInstance()->GetSubsystem<UScienceLogSubsystem>() : nullptr) { L->RenameSystem(Old, New); }
 	if (UMissionSubsystem* M = Missions()) { M->RenameTarget(Old, New); }
-	for (FContactRecord& C : Contacts) { if (C.System == Old) { C.System = New; } }
+	// (And a people known only by their world's name, by the name it has now.)
+	Follow(E.Contact);
+	for (FContactRecord& C : Contacts) { if (C.System == Old) { C.System = New; } Follow(C.Species); }
 }
 
 const FCatalogueEntry* UExplorationSubsystem::Find(const FString& NameOrDesignation) const
@@ -360,9 +363,11 @@ bool UExplorationSubsystem::Reveal(const FString& Designation)
 void UExplorationSubsystem::AdvanceSeconds(float RealSeconds, const FMissionShipState& Ship)
 {
 	Last = Ship;
+	StarSaidFor -= RealSeconds;
 	ScanTimer -= RealSeconds;
 	if (ScanTimer > 0.f) { return; }
 	ScanTimer = 2.f;
+	WatchTheStar(Ship);
 	for (FCatalogueEntry& E : Catalogue)
 	{
 		AStarSystem* S = SystemOf(E);
@@ -411,6 +416,74 @@ bool UExplorationSubsystem::Chart(const FString& NameOrDesignation, bool bRollEv
 	if (bRollEvents) { RollEvents(*E); }
 	Save();
 	return true;
+}
+
+void UExplorationSubsystem::WatchTheStar(const FMissionShipState& Ship)
+{
+	UWorld* W = GetWorld();
+	AStarSystem* Sys = W && !Ship.bAtWarp ? AStarSystem::Nearest(W, Ship.Location) : nullptr;
+	// (Two hundred AU: past the last of any system's worlds, well short of the next star.)
+	if (!Sys || FVector::Dist(Sys->GetStarLocation(), Ship.Location) > 200.0 * AStarSystem::AuCm) { Watched.Reset(); return; }
+	const double Now = SlonkSpaceWeather::Now(this);
+	// Come in from elsewhere, everything still on its way is news.
+	const bool bArrived = Watched.Get() != Sys;
+	const double From = bArrived ? -TNumericLimits<double>::Max() : FMath::Min(WatchedToS, Now);
+	// (Or the calendar has gone back. A hop at warp from one of its worlds to another is no arrival: it has said what it had to.)
+	if (SaidOf.Get() != Sys || Now < WatchedToS) { StarSaid.Reset(); }
+	SaidOf = Sys; Watched = Sys; WatchedToS = Now;
+	StarSaid.RemoveAll([Now](const TPair<FString, double>& S) { return S.Value < Now - 3600.0; });
+	auto Said = [this](const FString& World, double ArrivesS) { return StarSaid.ContainsByPredicate([&](const TPair<FString, double>& S) { return S.Key == World && FMath::Abs(S.Value - ArrivesS) < 120.0; }); };
+	const APlanetBody* At = nullptr; double AtD = TNumericLimits<double>::Max();
+	for (const APlanetBody* P : Sys->Planets)
+	{
+		const double D = P ? FVector::Dist(P->GetActorLocation(), Ship.Location) : AtD;
+		if (P && D < 30.0 * P->GetRadiusCm() && D < AtD) { AtD = D; At = P; }
+	}
+	const APlanetBody* Over = nullptr; const APlanetBody* Toward = nullptr;
+	FWorldStorm Front, Coming;
+	UMissionSubsystem* Board = Missions();
+	bool bRaised = false;
+	for (const APlanetBody* P : Sys->Planets)
+	{
+		if (!P || (P != At && (P->IsMoon() || !P->IsInhabited()))) { continue; }
+		TArray<FWorldStorm> Storms;
+		P->GetStorms(Storms);
+		for (const FWorldStorm& S : Storms)
+		{
+			if (P == At && !bArrived && S.ArrivesS > From && S.ArrivesS <= Now && S.Strength >= SlonkSpaceWeather::StormFrom) { Over = P; Front = S; }
+			// (The world she is at before the others, then the strongest.)
+			// (Not one the board has sent, which has been told of there; and each of the others the once, one after another.)
+			const bool bBoards = Board && Board->TellsOf(P->GetDisplayName(), S.ArrivesS);
+			if (S.ArrivesS > Now && S.Strength >= 0.5f && !bBoards && !Said(P->GetDisplayName(), S.ArrivesS) && (!Toward || (P == At && Toward != At) || (Toward != At && S.Strength > Coming.Strength))) { Toward = P; Coming = S; }
+			// One with people in the way of it and hours in hand is the captain's to do something about.
+			if (Board && !bRaised && S.ArrivesS > Now && P->IsInhabited() && !P->IsMoon())
+			{
+				bRaised = Board->RaiseStorm(P->GetDisplayName(), S) >= 0;
+				if (bRaised) { StarSaid.Emplace(P->GetDisplayName(), S.ArrivesS); }
+			}
+		}
+	}
+	const FLinearColor Amber(1.f, 0.85f, 0.5f);
+	if (Over)
+	{
+		const FAuroraSpec& Au = Over->GetAurora();
+		FString Lights;
+		if (Au.bOn)
+		{
+			FAuroraNow N = SlonkAurora::At(Au, 0.0, Front.Strength);
+			Lights = FString::Printf(TEXT(" There will be auroras down to %.0f degrees tonight."), FMath::Max(90.f - FMath::RadiansToDegrees(N.ColatNight + N.WidthNight), 0.f));
+		}
+		Report(FString::Printf(TEXT("The star's storm is on %s now, Captain%s.%s"), *Over->GetDisplayName(), Front.Strength > 0.7f ? TEXT(", and it is a great one") : TEXT(""), *Lights), Amber);
+		StarSaidFor = 60.f;
+	}
+	else if (bRaised) { StarSaidFor = 180.f; }   // (said already, with the board)
+	else if (Toward && StarSaidFor <= 0.f)
+	{
+		Report(FString::Printf(TEXT("The star has thrown off %s, Captain, %s ago. It reaches %s in %s."), Coming.Strength > 0.7f ? TEXT("a great storm") : TEXT("a storm"),
+			*SlonkSpaceWeather::Say(Now - Coming.LeftS), *Toward->GetDisplayName(), *SlonkSpaceWeather::Say(Coming.ArrivesS - Now)), Amber);
+		StarSaid.Emplace(Toward->GetDisplayName(), Coming.ArrivesS);
+		StarSaidFor = 180.f;
+	}
 }
 
 void UExplorationSubsystem::RollEvents(FCatalogueEntry& E)
@@ -529,6 +602,11 @@ const FCivilization* UExplorationSubsystem::PickSpacefarers(const TArray<const F
 		if (!Of || C->Species < Of->Species) { Of = C; }
 	}
 	return Of;
+}
+
+void UExplorationSubsystem::HaveMet(const FString& World)
+{
+	for (FCatalogueEntry& E : Catalogue) { if (E.PreWarpWorld == World && !E.bPreWarpRaised) { E.bPreWarpRaised = true; Save(); } }
 }
 
 void UExplorationSubsystem::RecordContact(const FString& Species, const FString& System, int32 Relation, const FString& Note)

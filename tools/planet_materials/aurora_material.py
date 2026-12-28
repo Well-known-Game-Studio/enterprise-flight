@@ -14,11 +14,13 @@ again at the limb), adding the glow of the ovals where it passes (Aurora.h has t
     spreads east and west as it ages;
   - by height: nitrogen's lower edge (Low), the main line over it (Main: oxygen's green on an Earth) and the top's
     (High: oxygen's red), the layer's bottom and top Bot and Top (from the centre, cm);
-  - only on the night side (Sun, the direction to the star): by day it is lost against the sunlit world.
+  - only on the night side (Sun, the direction to the star): by day it is lost against the sunlit world;
+  - under a storm off the star (Storm, 0 to 1) the arcs come and go along the oval, and the band between them fills with
+    more arcs and a glow in patches, redder toward the equator (SlonkAuroraStormSeen in unreal/Shaders/Aurora.ush).
 OvB y is the brightness (APlanetBody: the ovals' brightness now times the scene's sunlit-cloud radiance and a gain).
 
 Parameters: AuroraRadius (the planet's, cm), AuroraBottom, AuroraTop (cm from the centre), AuroraAxis, AuroraOffset (cm,
-world), SunDirection, AuroraOvalA, AuroraOvalB, AuroraSubstormAge, AuroraPhaseA, AuroraPhaseB, AuroraPhaseC, AuroraLow, AuroraMain, AuroraHigh.
+world), SunDirection, AuroraOvalA, AuroraOvalB, AuroraSubstormAge, AuroraPhaseA, AuroraPhaseB, AuroraPhaseC, AuroraLow, AuroraMain, AuroraHigh, AuroraStorm.
 
 Run with the editor open and no play session:  python tools/planet_materials/aurora_material.py
 """
@@ -27,6 +29,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from uemat import *
 
 NAME = "M_PlanetAurora"
+INCLUDES = ["/Slonk/Aurora.ush"]
 
 CODE = r"""
 // In the planet's radii from its centre: the entry point on the shell, the camera, the layer.
@@ -103,7 +106,16 @@ for (int i = 0; i < N; ++i)
     float spread = 0.35 + 2.0 * Age;
     float bulge = OvB.z * exp(-mlt * mlt / (spread * spread)) * (1.0 - 0.5 * Age);
     // (The diffuse band faint beside the arcs: a wide oval's would otherwise wash the whole night side.)
-    float shape = (0.2 * band * (0.07 / max(w, 0.07)) + arcs * (0.65 + 0.35 * rays)) * (0.55 + 0.45 * night) * (1.0 + 2.5 * bulge);
+    float lit = (0.55 + 0.45 * night) * (1.0 + 2.5 * bulge);
+    float shape = 0.2 * band * (0.07 / max(w, 0.07)) + arcs * (0.65 + 0.35 * rays);
+    float2 own = float2(shape, shape);
+    [branch]
+    if (Storm > 0.0)
+    {
+        lit = SlonkAuroraLit(lit, 0.8, colat, SlonkAuroraBroken(Storm));
+        float3 st = SlonkAuroraStormSeen(Storm, colat, cen, w, wf, fold, mlt, sgn, PhA, PhB, PhC);
+        own = 0.2 * band * (0.07 / max(w, 0.07)) + st.x + st.yz;
+    }
     // Night side only: lost in daylight (the layer stays sunlit a little past the ground's terminator).
     float dark = smoothstep(0.12, -0.12, dot(n, sun));
     // By height: nitrogen's edge at the bottom (brighter in a substorm), the main line over it, the top's above.
@@ -111,20 +123,20 @@ for (int i = 0; i < N; ++i)
     float hi = 0.35 * smoothstep(0.2, 0.45, hn) * exp(-max(hn - 0.45, 0.0) / 0.35);
     float lo = exp(-pow((hn - 0.015) / 0.03, 2.0)) * (0.2 + 1.2 * OvB.z);
     // (Nothing glows under the layer's bottom, where a limb ray passes on its way through.)
-    acc += (Main * g + High * hi + Low * lo) * (shape * dark * step(rb, r));
+    acc += (Main * (g * own.x) + High * (hi * own.y) + Low * (lo * own.x)) * (lit * dark * step(rb, r));
 }
 // OvB.y scales it: a vertical look through the whole layer at shape 1 gives about a fifth of it (the main line's height
 // profile integrates to 0.19), a slanting one more, the limb's path most.
 return acc * (dt / max(rt - rb, 1.0e-6)) * OvB.y;
 """
 
-INPUTS = ["P", "C", "Rad", "Bot", "Top", "Axis", "Off", "Sun", "OvA", "OvB", "Age", "PhA", "PhB", "PhC", "Low", "Main", "High"]
+INPUTS = ["P", "C", "Rad", "Bot", "Top", "Axis", "Off", "Sun", "OvA", "OvB", "Age", "PhA", "PhB", "PhC", "Low", "Main", "High", "Storm"]
 
 
 def build():
     wipe(NAME)
     g = G(NAME, {"ShadingModel": "MSM_Unlit", "BlendMode": "BLEND_Additive", "TwoSided": False})
-    e = g.custom(CODE, INPUTS, "CMOT_Float3", "aurora")
+    e = g.custom(CODE, INPUTS, "CMOT_Float3", "aurora", includes=INCLUDES)
     obj = g.node("ObjectPositionWS")
     # Offsets from the planet's centre (the subtraction in the graph keeps the world's large coordinates exact).
     g.c(g.sub(g.node("WorldPosition"), obj), e, "P")
@@ -139,7 +151,7 @@ def build():
     for name, rgb, pin in (("AuroraOvalA", (0.24, 0.39, 0.026), "OvA"), ("AuroraOvalB", (0.064, 0.0, 0.0), "OvB"),
                            ("AuroraPhaseA", (0.0, 1.0, 2.0), "PhA"), ("AuroraPhaseB", (3.0, 0.5, 1.5), "PhB")):
         g.c(mask(g, g.vec(name, rgb), r=True, gg=True, b=True), e, pin)
-    for name, v, pin in (("AuroraSubstormAge", 1.0, "Age"), ("AuroraPhaseC", 2.5, "PhC")):
+    for name, v, pin in (("AuroraSubstormAge", 1.0, "Age"), ("AuroraPhaseC", 2.5, "PhC"), ("AuroraStorm", 0.0, "Storm")):
         g.c(g.scalar(name, v), e, pin)
     g.out(e, "MP_EmissiveColor")
     g.finish()

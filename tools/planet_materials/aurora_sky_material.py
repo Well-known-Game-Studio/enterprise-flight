@@ -7,7 +7,7 @@ The work is in unreal/Shaders/Aurora.ush (SlonkAuroraSky): the same ovals as fro
 drawn as thin curtains carrying the arcs' power, folded, curled and combed into rays.
 
 Parameters: M_PlanetAurora's (AuroraRadius, AuroraBottom, AuroraTop, AuroraAxis, AuroraOffset, SunDirection, AuroraOvalA,
-AuroraOvalB, AuroraSubstormAge, AuroraPhaseA, AuroraPhaseB, AuroraPhaseC, AuroraLow, AuroraMain, AuroraHigh).
+AuroraOvalB, AuroraSubstormAge, AuroraPhaseA, AuroraPhaseB, AuroraPhaseC, AuroraLow, AuroraMain, AuroraHigh, AuroraStorm).
 
 Run with the editor open and no play session:  python tools/planet_materials/aurora_sky_material.py
 """
@@ -25,10 +25,10 @@ float Pix = 1.0e-3;
 #else
 float Pix = 2.0 / max(View.ViewToClip[0][0] * View.ViewSizeAndInvSize.x, 1.0);
 #endif
-return SlonkAuroraSky(P, C, Rad, Bot, Top, Axis, Off, Sun, OvA, OvB, Age, PhA, PhB, PhC, Low, Main, High, Pix);
+return SlonkAuroraSky(P, C, Rad, Bot, Top, Axis, Off, Sun, OvA, OvB, Age, PhA, PhB, PhC, Low, Main, High, Pix, Storm);
 """
 
-INPUTS = ["P", "C", "Rad", "Bot", "Top", "Axis", "Off", "Sun", "OvA", "OvB", "Age", "PhA", "PhB", "PhC", "Low", "Main", "High"]
+INPUTS = ["P", "C", "Rad", "Bot", "Top", "Axis", "Off", "Sun", "OvA", "OvB", "Age", "PhA", "PhB", "PhC", "Low", "Main", "High", "Storm"]
 
 
 def build():
@@ -48,7 +48,7 @@ def build():
                            ("AuroraPhaseA", (0.0, 1.0, 2.0), "PhA"), ("AuroraPhaseB", (3.0, 0.5, 1.5), "PhB")):
         # (Vectors as float3s: a vector parameter's float4 output is not reliably reachable over the MCP.)
         g.c(mask(g, g.vec(name, rgb), r=True, gg=True, b=True), e, pin)
-    for name, v, pin in (("AuroraSubstormAge", 1.0, "Age"), ("AuroraPhaseC", 2.5, "PhC")):
+    for name, v, pin in (("AuroraSubstormAge", 1.0, "Age"), ("AuroraPhaseC", 2.5, "PhC"), ("AuroraStorm", 0.0, "Storm")):
         g.c(g.scalar(name, v), e, pin)
     g.out(e, "MP_EmissiveColor")
     g.finish()

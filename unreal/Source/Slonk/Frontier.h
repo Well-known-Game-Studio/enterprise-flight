@@ -81,7 +81,8 @@ public:
 	/** A starbase's works are done: commissioned, its patrol ships out. False with hours still to go. */
 	bool Commission(const FString& SystemName, FString& OutWhy);
 	/** A world was struck: the colony loses most of its people (all, if small); the evacuation halves the dead. */
-	void Strike(const FString& World, bool bEvacuated, FString& OutText);
+	/** (Share: of what a rock would do to it, for something less.) */
+	void Strike(const FString& World, bool bEvacuated, FString& OutText, float Share = 1.f);
 	/** A world not ours was struck: its lights dimmed by Factor now and at every session's start (struck again, dimmer). */
 	void ScarWorld(const FString& World, float Factor);
 	/** A system was renamed: its settlements and their worlds follow. */

@@ -108,6 +108,8 @@ public:
 	bool Name(const FString& NameOrDesignation, const FString& NewName, FString& OutReply);
 	/** The science log's survey of the system is complete. */
 	void MarkSurveyed(const FString& NameOrDesignation);
+	/** The people of this world have met the ship, however it came about: they are not to be found again as strangers. */
+	void HaveMet(const FString& World);
 
 	const TArray<FCatalogueEntry>& GetCatalogue() const { return Catalogue; }
 	const FCatalogueEntry* Find(const FString& NameOrDesignation) const;
@@ -168,6 +170,9 @@ private:
 	void Report(const FString& Text, const FLinearColor& Color = FLinearColor(0.75f, 0.9f, 1.f), ECrewDepartment From = ECrewDepartment::Science);
 	/** What the sector holds where the ship is, raised as events (one per visit). */
 	void RollEvents(FCatalogueEntry& E);
+	/** The science station keeps an eye on the star of the system the ship is in: says so when it throws off a storm at the
+	 *  world she is at or one with people on it, and when its front goes over the world she is at. */
+	void WatchTheStar(const FMissionShipState& Ship);
 
 	UPROPERTY() TArray<FCatalogueEntry> Catalogue;
 	UPROPERTY() TArray<FContactRecord> Contacts;
@@ -175,6 +180,12 @@ private:
 	TMap<FString, TWeakObjectPtr<AStarSystem>> Systems;
 	FMissionShipState Last;
 	float ScanTimer = 0.f;
+	/** The star's system that is watched, up to when by the ship's calendar, and how long till there is anything to say again;
+	 *  and the storms on their way that have been told of, by the world and when they get there. */
+	TWeakObjectPtr<AStarSystem> Watched, SaidOf;
+	double WatchedToS = 0.0;
+	float StarSaidFor = 0.f;
+	TArray<TPair<FString, double>> StarSaid;
 	int32 Revision = 0;
 	bool bNoDisk = false;
 	TWeakObjectPtr<UMissionSubsystem> MissionsOverride;

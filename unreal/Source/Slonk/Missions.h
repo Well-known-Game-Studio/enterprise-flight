@@ -8,10 +8,11 @@
 #include "GameFramework/SaveGame.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "CrewRoster.h"
+#include "SpaceWeather.h"
 #include "Missions.generated.h"
 
 UENUM(BlueprintType)
-enum class EMissionKind : uint8 { Survey = 0, Rescue, Diplomacy, Delivery, Anomaly, Medical, Patrol, Contact, Derelict, Smuggler, Support, Assist, Explore, FirstContact, PreWarp, Beacon, Outpost, Colony, Starbase, Impact, TimeLoop, Leviathan, GlassWorld, LostBoat, Assize, Count UMETA(Hidden) };
+enum class EMissionKind : uint8 { Survey = 0, Rescue, Diplomacy, Delivery, Anomaly, Medical, Patrol, Contact, Derelict, Smuggler, Support, Assist, Explore, FirstContact, PreWarp, Beacon, Outpost, Colony, Starbase, Impact, TimeLoop, Leviathan, GlassWorld, LostBoat, Assize, StarStorm, Count UMETA(Hidden) };
 
 UENUM(BlueprintType)
 enum class EMissionSource : uint8 { Starfleet = 0, Starbase, Event, Fleet, Count UMETA(Hidden) };
@@ -84,7 +85,7 @@ struct FMissionOption
 	UPROPERTY(BlueprintReadOnly) FName Exit;
 	UPROPERTY(BlueprintReadOnly) int32 ExitStanding = 0;
 	/** What the act is by the rules of its own kind of mission, where the kind has rules of its own (a world under
-	 *  glass: GlassAfter; one of the ship's own boats: BoatAfter; the assize: AssizeAfter). */
+	 *  glass: GlassAfter; one of the ship's own boats: BoatAfter; the assize: AssizeAfter; a storm: StormAfter). */
 	UPROPERTY(BlueprintReadOnly) FName Does;
 };
 
@@ -162,7 +163,7 @@ struct FMission
 	UPROPERTY(BlueprintReadOnly) FName Exit;
 	/** The particulars rolled for this one (which answer is the right one, and the like). */
 	UPROPERTY() int32 Secret = 0;
-	/** How things stand in a mission that keeps a state of its own (SlonkGlass::Keep, SlonkBoat::Keep, SlonkAssize::Keep), and what
+	/** How things stand in a mission that keeps a state of its own (SlonkGlass::Keep, SlonkBoat::Keep, SlonkAssize::Keep, SlonkStarStorm::Keep), and what
 	 *  has come of each act so far, a line an act, for the board. */
 	UPROPERTY() TArray<int32> Gauges;
 	UPROPERTY(BlueprintReadOnly) TArray<FString> Chronicle;
@@ -281,6 +282,12 @@ public:
 	double TravelDays(const FMission& M) const;
 	/** The sector's own happenings (exploration): an event of this kind now, active at once; -1 when it cannot be made. */
 	int32 RaiseEvent(EMissionKind Kind);
+	/** A storm off its star is on its way to a world with people on it (SpaceWeather.h): brought to the captain when it is hard
+	 *  enough to matter and there are hours enough left to do something about it, and not so many that nobody would start; -1
+	 *  when it is not. Asked every couple of seconds while one is on its way. */
+	int32 RaiseStorm(const FString& World, const FWorldStorm& Storm);
+	/** Whether a storm that gets to a world then (seconds of the calendar) is one the board has, open or over. */
+	bool TellsOf(const FString& World, double ArrivesS) const;
 	/** Regard from outside the missions (a system charted). */
 	void AddStanding(int32 Delta, const FString& Why);
 	/** A place was named: open missions pointed at it follow. */
@@ -299,6 +306,9 @@ public:
 	/** The old road's court has the ship before it: the drive does not answer, and its sittings are spent by what is put to it,
 	 *  so the clock runs at x1. */
 	bool IsBeforeTheBench() const;
+	/** The ship lies at a world with a storm on its way to it: what can be done is done in hours, and the board is read in
+	 *  minutes, so the clock runs at x1. (Its hours are the calendar's: it comes when it comes, wherever she is.) */
+	bool IsStormComing() const;
 	/** Something has just come alongside: the helm's rote is to be let go, the once (an autopilot leg that went to
 	 *  warp of itself would leave it astern unasked). Or it stands where it is, and she must stop to be by it. */
 	EHelmStop TakeHelmStop() { const EHelmStop Stop = HelmStop; HelmStop = EHelmStop::None; return Stop; }
@@ -320,7 +330,8 @@ public:
 	 *  such hour is that much better known, as it is to a ship the road has let by; one that broke a lock on it has an hour
 	 *  less). And how the road's court found her: Court.Honoured (which unsays Lock.Broken), Court.Free, Court.Sentenced,
 	 *  Court.Condemned (a sitting fewer the next time), Court.Unheard, Court.Seated (one of hers sits on it), and Court.Closed
-	 *  (it found against itself, and there are no more of them). */
+	 *  (it found against itself, and there are no more of them). And of the storms off a star: Storm.Turned, one has been
+	 *  turned about (the next takes an hour less of the deflector's), and Storm.Told, a people apart was told of one. */
 	bool Remembers(FName What) const { return Legacy.Contains(What); }
 	const TArray<FName>& GetLegacy() const { return Legacy; }
 	/** The warp core is cold after a shutdown: the drive does not answer until it is lit again. */
@@ -479,6 +490,19 @@ private:
 	/** One of the deeds it has called, by its title and the day it closed; and which, where two would read the same. */
 	void AssizeAfter(FMission& M, const FMissionOption& O, bool bSuccess);
 	void EndAssize(FMission& M, const TCHAR* Exit);
+	/** A storm on its way (StarStorm.h): the board of it; what an act came to; how it went when it got there; and, kept up each
+	 *  second for as long as there is anything to see of them, the storms themselves on the worlds they are for, and what they
+	 *  or the ship have done to the lights there. */
+	FString StormText(const FMission& M) const;
+	void StormAfter(FMission& M, const FMissionOption& O, bool bSuccess);
+	void StormOver(FMission& M);
+	void KeepStorms();
+	/** The calendar's hour a storm's mission has it arrive at. */
+	double StormArrives(const FMission& M) const;
+	/** No storm lately, nothing else in hand, and the ship free to see to one. */
+	bool FreeForStorm() const;
+	/** The storm the mission being made is of (RaiseStorm); none with no strength. */
+	FWorldStorm StormToTell;
 	/** Closed from outside the captain's choices (the rock missed): complete, paid, reported. */
 	void CompleteOutside(FMission& M, const FString& Why, const FString& Text);
 	void Expire();

@@ -16,6 +16,7 @@ the MID (APlanetBody::ApplyBuildingParams):
     Organic         1 grown rather than built: a ribbed shell, light in soft bands round it
     Age             ETechAge's index: what the walls are of and how their windows are cut
     BodyScale       how big its people are to us: their storeys, their bays and their doors
+    LampsLit        the share of the streets' lamps that burn: what falls of their light on the walls (WindowGlow has it in it)
 SunDirectionLocal is the star's direction (APlanetBody::UpdateCities), so the windows light on the night side.
 
 Run with the editor open and no play session:  python3 tools/planet_materials/building_material.py
@@ -33,12 +34,12 @@ const float3 X = normalize(Ax), Y = normalize(Ay), Z = normalize(Az);
 const float3 Nw = normalize(N), Vw = normalize(V), Lw = normalize(Sun);
 const FSlonkBdOut O = SlonkBuilding(LP / 100.0, max(Size, 0.01), Sink, Seed, Kind, float4(UV0, UV1), float4(UV2, UV3),
     float3(dot(Nw, X), dot(Nw, Y), dot(Nw, Z)), float3(dot(Vw, X), dot(Vw, Y), dot(Vw, Z)), float3(dot(Lw, X), dot(Lw, Y), dot(Lw, Z)),
-    saturate(-dot(Z, Lw) * 5.0 + 0.3), Time, ToneA, ToneB, LightColor, WindowLit, WindowGlow, Organic, Age, BodyScale, Leaf);
+    saturate(-dot(Z, Lw) * 5.0 + 0.3), Time, ToneA, ToneB, LightColor, WindowLit, WindowGlow, Organic, Age, BodyScale, Leaf, LampsLit);
 Base = O.Base; Rough = O.Rough; Spec = O.Spec; Metal = O.Metal;
 Nrm = normalize(X * O.N.x + Y * O.N.y + Z * O.N.z);
 return O.Emis;
 """
-SCALARS = (("WindowLit", 0.55), ("WindowGlow", 12.0), ("Organic", 0.0), ("Age", 3.0), ("BodyScale", 1.0))
+SCALARS = (("WindowLit", 0.55), ("WindowGlow", 12.0), ("Organic", 0.0), ("Age", 3.0), ("BodyScale", 1.0), ("LampsLit", 1.0))
 VECTORS = (("SunDirectionLocal", "Sun", (1.0, 0.0, 0.0)), ("ToneA", "ToneA", (0.52, 0.48, 0.44)), ("ToneB", "ToneB", (0.78, 0.76, 0.72)), ("LightColor", "LightColor", (1.0, 0.8, 0.5)), ("LeafColor", "Leaf", (0.36, 0.46, 0.2)))
 
 
