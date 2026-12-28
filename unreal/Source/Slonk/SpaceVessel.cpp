@@ -555,7 +555,19 @@ namespace
 		const int Base=Explorer?2000:Light?1800:1700;
 		Registry(C,Base+2+int(uint32(C.Rng.GetInitialSeed())%98),Explorer);
 		TGuardValue<int32> Paint(CurrentMaterialID(),2);
+		// Subdivide the refit superstructure into paired side decks. The
+		// explorer has a longer command spine and the light hull a short one.
 		const double H=Explorer?.218:.226;
+		const double Back=Explorer?.205:Light?.105:.154;
+		for (int Side : {-1,1})
+		{
+			CurrentMaterialID()=2;
+			Extrude(C.HM,O+FVector(0,.073*Side,H-.035)*R,FVector::ForwardVector,FVector::RightVector,
+				Scaled({{-Back,-.023},{-.03,-.037},{.045,-.025},{.054,.002},{.018,.034},{-Back,.021}},R,R),.031*R);
+			CurrentMaterialID()=3;
+			Box(C.HM,O+FVector(-Back*.55,.099*Side,H-.019)*R,FVector(Back*.57,.008,.002)*R);
+		}
+		CurrentMaterialID()=2;
 		// Raised bridge, navigation dome and ventral sensor collar.
 		CylinderZ(C.HM,O+FVector(0,0,H-.026)*R,.105*R,.03*R,32);
 		CurrentMaterialID()=0;
@@ -563,7 +575,7 @@ namespace
 		C.Lay.Top=(H+.021)*R;
 		// Bridge drum, sensor ports and the raised spine behind the dome.
 		CurrentMaterialID()=2;
-		Box(C.HM,O+FVector(-.121,0,H-.018)*R,FVector(.113,.097,.043)*R);
+		Box(C.HM,O+FVector(-.5*(Back+.064),0,H-.018)*R,FVector(Back-.038,.097,.043)*R);
 		CurrentMaterialID()=1;
 		TorusZ(C.HM,O+FVector(0,0,H-.009)*R,.105*R,.006*R,40,5);
 		for (int J=-5; J<=5; ++J)
@@ -587,6 +599,11 @@ namespace
 			if (FMath::Abs(A)>(Light?123:163)) { continue; }
 			const FRotator Az(0,A,0);
 			auto At=[&](double X,double Y,double Z){return O+Az.RotateVector(FVector(X,Y,Z)*R);};
+			// Each port/starboard pair shares structure. Cabin lighting has
+			// its own seed so a dark room cannot shift the next pylon or pod.
+			const int Bay=FMath::Abs(A)/5;
+			FRandomStream Plates(C.Rng.GetInitialSeed()^(Bay*7919));
+			FRandomStream Cabins(C.Rng.GetInitialSeed()^(J*3557));
 			if (J%6==0)
 			{
 				CurrentMaterialID()=2;
@@ -599,33 +616,51 @@ namespace
 			}
 			else
 			{
-				for (int K=-1; K<=1; ++K)
+				const int Count=Plates.RandRange(2,Explorer?5:4);
+				const double Pitch=Explorer?.014:.017;
+				const double Deck=Explorer?0.:Light?-.006:.006;
+				for (int K=0; K<Count; ++K)
 				{
-					CurrentMaterialID()=0;
-					auto* M=(J+K)%7==0 && C.WM ? C.WM:C.GM;
-					Box(M,At(1.,.021*K,0),FVector(.005,.012,.009)*R,Az);
+					const double Y=(K-.5*(Count-1))*Pitch;
+					const bool Lit=Cabins.FRand()>.24f;
+					const bool Warm=Cabins.FRand()<.62f;
+					CurrentMaterialID()=Lit?0:1;
+					auto* M=Lit?(Warm && C.WM?C.WM:C.GM):C.HM;
+					Box(M,At(1.,Y,Deck),FVector(.005,.009,.0065)*R,Az);
+				}
+				// Short paired ID bars flank the lateral docking collars.
+				if (Bay==17 || Bay==19)
+				{
+					CurrentMaterialID()=3;
+					Box(C.HM,At(.999,0,-.013),FVector(.005,.066,.006)*R,Az);
 				}
 			}
 			// Broken courses of narrow access panels leave a clear registry arc.
-			if (FMath::Abs(A)>24 && J%4!=1)
+			if (FMath::Abs(A)>26 && Plates.FRand()<.46f)
 			{
 				CurrentMaterialID()=2;
-				const double B=.674+.027*((J*7)%4);
+				const double B=.644+.023*Plates.RandRange(0,4);
 				const double Z=Explorer?.09-(B-.60)*.02/.35:.105-(B-.75)*.05;
 				Box(C.HM,At(B,0,Z+.0008),FVector(.046,.009,.0026)*R,FRotator(Explorer?-3.27:-2.86,A,0));
 			}
 			// Offset alternating rows of flush armour tiles between radial ribs.
-			if (J%6 && (J+C.Outfit())%4)
+			if (J%6 && Plates.FRand()<.42f)
 			{
 				CurrentMaterialID()=2;
-				const double B=.847+.036*((J+C.Outfit())%2);
+				const double B=.846+.019*Plates.RandRange(0,3);
 				const double Z=Explorer?.09-(B-.6)*.02/.35:.105-(B-.75)*.017/.21;
 				Box(C.HM,At(B,0,Z+.0006),FVector(.032,.059,.0024)*R,FRotator(Explorer?-3.27:-4.63,A,0));
 			}
-			if (J%3==0)
+			if (Bay%6==2 || (Explorer && Bay%6==3))
 			{
 				CurrentMaterialID()=1;
-				Box(C.HM,At(.35,0,Explorer?.177:.15),FVector(.032,.04,.008)*R,FRotator(Explorer?-7:-16,A,0));
+				const FRotator Tilt(Explorer?-7:-16,A,0);
+				Box(C.HM,At(.35,0,Explorer?.177:.15),FVector(.021,.036,.005)*R,Tilt);
+				CurrentMaterialID()=0;
+				for (int K : {-1,1})
+				{
+					Box(C.WM?C.WM:C.GM,At(.35,K*.008,Explorer?.18:.153),FVector(.006,.008,.002)*R,Tilt);
+				}
 			}
 		}
 	}

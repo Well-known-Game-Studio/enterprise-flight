@@ -167,6 +167,16 @@ The three plated parents and two example instances are checked in. The command b
 
 Run `Slonk.Vessel.HullPlating` for asset loading, preset identity, masked-stern blend mode and per-instance controls. The null-RHI checks do not exercise shader compilation. Use the Metal game view for a visual check.
 
+## R58 Hand-masked hull finish
+
+[ILM modelmaker Kim Smith's account of the Star Trek VI restoration](https://www.ilm.com/ilm-celebrates-60-years-star-trek-part-two/) describes the small differences in the engraved lines, masking sections individually, and using pearlescent paint for the restoration. [Jason Ware's refit paint study](https://www.galaxyphoto.com/jw_ent_paint.htm) compares the original finish in different light. [The Starship Modeler masking study](https://www.starshipmodeler.com/tech/cz_mask.htm) suggests a small family of recurring templates. The latter two are modelers' interpretations of the refit. The exact colour layout of the VI miniature remains uncertain.
+
+The Starfleet shader keeps the saucer's radial structure. The number of wedges decreases inboard. Small offsets move entire boundaries together, and four related shapes vary the central mask from panel to panel. Some cells get almost no primary pattern. Secondary patches are denser beneath the saucer. Roughness contrast is reduced around strong reflections. These are procedural approximations. No photographs or mask artwork are embedded. The other two styles use the R57 mapping.
+
+Each ship uses its saved seed for the plating, a mirrored seed for access panels, and a separate stream per bank for lit and unlit windows. This leaves the engine and pylon random sequence independent of cabin placement. The three families use different bridge spine lengths, rim deck heights and cabin grouping.
+
+Compare the same ship and camera against R57. Inspect the name under a moving highlight, the registration of each course near the aft seam and the transition to the smaller inboard sectors. Use the generated refit to judge the primary mask and the Enterprise-A to check interaction with the existing hull textures.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.
