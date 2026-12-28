@@ -126,6 +126,10 @@ bool UPlanetFogComponent::EnsureMaterial()
 		UE_LOG(LogTemp, Log, TEXT("Weather: %s not usable, no fog is drawn about the camera."), SlonkFog::FogMaterialPath);
 		return false;
 	}
+	// The fog may first be needed on the frame of a landing. With on-demand shaders,
+	// the first draw would otherwise use DefaultPostProcessMaterial for a frame.
+	// Prepare the base shader once when loading this world's fog, before registration.
+	Mat->EnsureIsComplete();
 	MID = UMaterialInstanceDynamic::Create(Mat, this);
 	// Its own post-process, unbound: drawn wherever the camera is while this world is looked at from close by.
 	Post = NewObject<UPostProcessComponent>(GetOwner(), NAME_None, RF_Transient);

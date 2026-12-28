@@ -320,6 +320,8 @@ void SlonkDeckFrame(float z, float3 DeckL, out float Top, out float K)
 // none, and the cloud renderer skips the sample without working out the rest): the column's heaps and decks under their
 // highest tops, a storm's towers and veil, the anvils' and the cirrus's slabs. Cheap: the cloud map and the detail map
 // read once.
+// CMap, DMap, OMap and FMap share MakeCloudMapTarget filtering and clamp addressing.
+// Use one sampler for these targets to stay within Metal SM5's 16 slots.
 float SlonkWorldCloudsMayBe(float3 P, Texture2D CMap, SamplerState CMapSampler, Texture2D DMap, SamplerState DMapSampler,
 	Texture2D Map, SamplerState MapSampler, Texture2D MapPrev, SamplerState MapPrevSampler, Texture2D Drift, SamplerState DriftSampler,
 	float Rkm, float W, float Zb, float Zt, float Zc, float Fade, float Adv, float AdvPrev, float Blend, float WS, float Carry,
@@ -337,7 +339,7 @@ float SlonkWorldCloudsMayBe(float3 P, Texture2D CMap, SamplerState CMapSampler, 
 	[branch] if (length(cuv - 0.5) * 2.0 >= 1.0) { return 0.0; }
 	float3 cm = CMap.SampleLevel(CMapSampler, cuv, 0).rgb;
 	// (The detail map carried on from its own drawing, a frame before or after the cloud map's: DCarry.)
-	float3 dm = DMap.SampleLevel(DMapSampler, SlonkDeckUV(SlonkWorldCarried(d, drift, DCarry), N0, E1, E2, W), 0).rgb;
+	float3 dm = DMap.SampleLevel(CMapSampler, SlonkDeckUV(SlonkWorldCarried(d, drift, DCarry), N0, E1, E2, W), 0).rgb;
 	dm.x = saturate(dm.x);
 	float storm = dm.z;
 	float e = (cm.x - 0.43) / 0.21;
@@ -423,7 +425,7 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	// The storm here (the weather map's, as the shell reads it, blended, carried and faded in by WS: the detail map's B) and
 	// the shell's detail (its R).
 	// (The detail map carried on from its own drawing, a frame before or after the cloud map's: DCarry.)
-	float3 dm = DMap.SampleLevel(DMapSampler, SlonkDeckUV(SlonkWorldCarried(d, drift, DCarry), N0, E1, E2, W), 0).rgb;
+	float3 dm = DMap.SampleLevel(CMapSampler, SlonkDeckUV(SlonkWorldCarried(d, drift, DCarry), N0, E1, E2, W), 0).rgb;
 	// (A deck world's layers' churn by the streaks reads them unclipped, so it swings as far either way: dmRaw.)
 	float dmRaw = dm.x;
 	dm.x = saturate(dm.x);
@@ -488,7 +490,7 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	float gate = Org.y * (1.0 - smoothstep(0.4, 0.6, runF));
 	[branch] if (bOrg && needN0 && (gate > 0.0 || OrgShape.z > 1.5))
 	{
-		om = OMap.SampleLevel(OMapSampler, cuv, 0).rgb;
+		om = OMap.SampleLevel(CMapSampler, cuv, 0).rgb;
 		bool bOrgData = !(OrgShape.z > 2.5 && OrgShape.z < 4.5) && !(OrgShape.z > 7.5 && OrgShape.z < 16.5) && !(OrgShape.z > 17.5 && OrgShape.z < 18.5);
 		wE = bOrgData ? om.g * gate : 0.0;
 		closedW = bOrgData ? saturate(2.0 * om.b - 1.0) * gate : 0.0;
@@ -518,7 +520,7 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 		// (GatherRed's order: the texels at (0, 1), (1, 1), (1, 0) and (0, 0) of the four; gathered at their shared corner,
 		// so the hardware's rounding of the coordinate cannot pick the next four along a texel's edge.)
 		float4 wq = float4((1.0 - fq.x) * fq.y, fq.x * fq.y, fq.x * (1.0 - fq.y), (1.0 - fq.x) * (1.0 - fq.y));
-		float4 rc = 1.0 - smoothstep(0.3 * rimW, rimW, OMap.GatherRed(OMapSampler, (iq + 1.0) / osz));
+		float4 rc = 1.0 - smoothstep(0.3 * rimW, rimW, OMap.GatherRed(CMapSampler, (iq + 1.0) / osz));
 		float eR = 0.65 * rimW, eRR = 0.1286 * 0.7 * rimW;
 		float bst = eR / max(1.0 - eR - tr * eRR, 0.05);
 		rimC = dot(rc, wq);
@@ -758,7 +760,7 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	{
 		// (Where the flash map has them as it is drawn, fixed in the cloud frame as the shell's: not carried on; on the
 		// night side alone, as the shell's.)
-		float F = LBright > 0.0 ? FMap.SampleLevel(FMapSampler, SlonkDeckUV(d, N0, E1, E2, W), 0).r : 0.0;
+		float F = LBright > 0.0 ? FMap.SampleLevel(CMapSampler, SlonkDeckUV(d, N0, E1, E2, W), 0).r : 0.0;
 		F *= 1.0 - smoothstep(-0.1, 0.1, dot(d, float3(dot(SunW, CX), dot(SunW, CY), dot(SunW, CZ))));
 		Emis += LColor * (LBright * LGain * F * eLow) + SGlow * (storm * Ext.x);
 	}
@@ -926,7 +928,7 @@ float3 SlonkWorldFlashPP(float3 Scene, float DepthCm, float3 Dir, float3 Forward
 		{
 			float2 fsz;
 			FMap.GetDimensions(fsz.x, fsz.y);
-			Src = LColor * (LBright * LGain * SlonkGiantBSpline(FMap, FMapSampler, uv, fsz).r * (1.0 - smoothstep(-0.1, 0.1, dot(d, SunC))));
+			Src = LColor * (LBright * LGain * SlonkGiantBSpline(FMap, CMapSampler, uv, fsz).r * (1.0 - smoothstep(-0.1, 0.1, dot(d, SunC))));
 		}
 		[branch] if (bNear)
 		{

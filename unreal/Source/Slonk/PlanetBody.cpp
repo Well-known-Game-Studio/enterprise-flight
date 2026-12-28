@@ -3172,6 +3172,10 @@ static bool MakeFlashPP(APlanetBody* Owner, const TCHAR* Name, const TCHAR* Whos
 		UE_LOG(LogTemp, Log, TEXT("%s: %s not usable: %s draw their own flashes"), *Owner->GetDisplayName(), Name, Whose);
 		return false;
 	}
+	// An unbound flash pass can be visible as soon as the planet loads, even
+	// inside the ship. Prepare it before registration to avoid a frame of the
+	// default post-process material on the first lightning update.
+	Mat->EnsureIsComplete();
 	MID = UMaterialInstanceDynamic::Create(Mat, Owner);
 	PP = NewObject<UPostProcessComponent>(Owner, NAME_None, RF_Transient);
 	PP->bUnbound = true;
