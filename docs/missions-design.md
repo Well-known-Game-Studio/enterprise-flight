@@ -355,7 +355,8 @@ only while the old one is of the ship's company); one that broke a lock
 **In space.** The seam stands forty kilometres off, twenty degrees off the bow, a scratch of light fourteen kilometres
 long that keeps its bearing in the world and its distance from the ship whatever she does, and is left where it is when
 she goes to warp, and taken away when it is a hundred thousand kilometres astern. Left by order at rest, it draws off. Ordered to lie bow or stern to it, the
-helm brings her round then and there, unless the captain has the stick (`AStarshipPawn::ComeAbout`). Ordered close in she has it at thirteen; ordered out, the boat lies off her beam with its light going.
+helm takes the way off her and brings her round then and there, unless the captain has the stick
+(`AStarshipPawn::ComeAbout`). Ordered close in she has it at thirteen; ordered out, the boat lies off her beam with its light going.
 At the hour the seam opens in a second and a half and a wave comes out of it that goes over the ship; the boat runs for
 it, if it is to go; and it shuts (`Seam.ush`).
 

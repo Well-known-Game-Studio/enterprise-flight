@@ -717,7 +717,8 @@ public:
 	/** The controller leaves the steering alone while a debug steer, an order to come about or the autopilot owns it. */
 	bool IsDebugSteering() const { return DebugSteerTime > 0.f || ComeAboutTime > 0.f || AutopilotState != 0; }
 
-	/** The helm brings her head round to lie along Dir, and gives the stick back when it does, or as soon as it is touched. */
+	/** All stop, and the helm brings her head round to lie along Dir; the stick is given back when it does, or as soon as it
+	 *  is touched. */
 	void ComeAbout(const FVector& Dir);
 	bool IsComingAbout() const { return ComeAboutTime > 0.f; }
 	void BelayComeAbout() { ComeAboutTime = 0.f; }

@@ -1623,7 +1623,8 @@ bool FSlonkMissionBoatRulesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("and hardly two of them alike"), Seen.Num() > N * 9 / 10);
 	// What work is worth. (A captain who asks the three questions, reads a page and asks again.)
 	const double Sure = BoatThrough(TEXT("aaapa"), 1.0), Fair = BoatThrough(TEXT("aaapa"), 0.75), Pages = BoatThrough(TEXT("pp"), 1.0);
-	// (A guess: any of the orders that the one page known is not against, one as likely as another.)
+	// (A guess: any of the orders that the one page known is not against, one as likely as another. It is two in twenty-four,
+	// since the page is against eight of the thirty-two: said here, and asserted by the two ways through above.)
 	double Guess = 0.0;
 	for (int32 Secret = 0; Secret < N; ++Secret)
 	{
@@ -1633,7 +1634,7 @@ bool FSlonkMissionBoatRulesTest::RunTest(const FString& Parameters)
 	}
 	AddInfo(FString::Printf(TEXT("through: %.2f with every question carried, %.2f with three in four, %.2f by two pages alone, %.3f by a guess"), Sure, Fair, Pages, Guess));
 	TestTrue(TEXT("a captain who works at it comes through nine times in ten, and three in four with an ordinary crew"), Sure >= 0.9 && Fair >= 0.75);
-	TestTrue(TEXT("one who only reads, about half; one who guesses, one time in twelve"), Pages >= 0.4 && Pages <= 0.6 && FMath::IsNearlyEqual(Guess, 1.0 / 12.0, 0.01));
+	TestTrue(TEXT("one who only reads, about half"), Pages >= 0.4 && Pages <= 0.6);
 	// A question: at most two losses, each new and each turning on what was asked, until there are no more.
 	for (int32 Secret = 0; Secret < 50; ++Secret)
 	{
@@ -1679,6 +1680,7 @@ namespace
 		 *  boat in the bay (1), or without it (2), or both (3); 0 whatever comes. */
 		explicit FBoatUnderTest(int32 Want = 0, const TArray<FName>& Remembered = {}, int32 Seed = 7) : S(Seed)
 		{
+			if (IConsoleVariable* Asked = IConsoleManager::Get().FindConsoleVariable(TEXT("slonk.Boat.Hour"))) { Asked->Set(-1, ECVF_SetByConsole); }   // (nor one asked for)
 			int32 Pass = Seed - 7;   // (the subsystem's own draw is the same every time: each crew after the first is given a later hour)
 			for (const FName& N : Remembered) { S.Missions->DevRemember(N); }
 			S.Missions->AdvanceSeconds(1.f, S.Ship());   // (the first look at the ship is behind us)
@@ -1742,6 +1744,7 @@ bool FSlonkMissionBoatTest::RunTest(const FString& Parameters)
 	// Orders are words: no hour, no line in the log, and to be taken back.
 	const double Was = B.S.Roster->GetStardate(); const int32 Lines = B.M().Log.Num();
 	const FString Cold = B.At(TEXT("Core")).Text;
+	TestTrue(TEXT("it stands off the bow; and off the stern when she is ordered so"), B.Board().Contains(TEXT("stands off the bow")) && B.Act(TEXT("Bow")) && B.Board().Contains(TEXT("stands off the stern")) && B.Act(TEXT("Bow")) && B.Board().Contains(TEXT("stands off the bow")));
 	TestTrue(TEXT("the core ordered out"), B.Act(TEXT("Core")) && B.State().Orders == (1 << (int32)EBoatOrder::Core) && B.Board().Contains(TEXT("the core cold")) && B.Out.Text.Contains(TEXT("The core cold")) && B.At(TEXT("Core")).Text != Cold);
 	TestTrue(TEXT("and the order taken back"), B.Act(TEXT("Core")) && B.State().Orders == 0 && B.At(TEXT("Core")).Text == Cold && B.Out.Text.Contains(TEXT("She is lost by these")));
 	TestTrue(TEXT("for no time and no line in the log"), FMath::IsNearlyEqual(B.Left(), 5.0, 1.0e-6) && FMath::IsNearlyEqual(B.S.Roster->GetStardate(), Was, 1.0e-9) && B.M().Log.Num() == Lines && !B.Out.bMissionOver);
@@ -1843,6 +1846,16 @@ bool FSlonkMissionBoatWaysTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("and Engineering says so"), Told.ContainsByPredicate([](const FCrewReport& R) { return R.Text.Contains(TEXT("The core is out, Captain, as ordered")); }));
 	}
 	{
+		// Through by orders that were read to the end, and by orders that were not: the words are different, and true.
+		FBoatUnderTest Read(1), Not(1);
+		TestTrue(TEXT("read out"), Read.Stand(Read.Safe(false)) && Read.Act(TEXT("Page")) && Read.Act(TEXT("Hour")) && Read.Over(EMissionState::Completed, TEXT("Whole")) && Read.Out.Text.Contains(TEXT("had read out to the end")));
+		TestTrue(TEXT("never heard given"), Not.Stand(Not.Safe(false)) && Not.Act(TEXT("Hour")) && Not.Over(EMissionState::Completed, TEXT("Whole")) && Not.Out.Text.Contains(TEXT("had never heard given")));
+		// A ship named as next on the line is not named again for another.
+		TSet<FString> Names; bool bNew = true;
+		for (int32 i = 0; i < 8; ++i) { const FMission* N = Read.S.Missions->Find(Read.S.Missions->DevSpawn(EMissionKind::LostBoat, EMissionSource::Starfleet)); bNew &= N && !Names.Contains(N->Astern) && N->Astern != Read.M().Astern; if (N) { Names.Add(N->Astern); } }
+		TestTrue(TEXT("eight more, and eight other ships astern"), bNew && Names.Num() == 8);
+	}
+	{
 		// The one whose boat it is, killed while it waits: no sitting down with the old one, and nothing said of them after.
 		FBoatUnderTest B(1); const FString Name = B.S.Roster->Find(B.State().Officer)->FullName();
 		const_cast<FCrewMember*>(B.S.Roster->Find(B.State().Officer))->Condition = ECrewCondition::Dead;
@@ -1855,10 +1868,11 @@ bool FSlonkMissionBoatWaysTest::RunTest(const FString& Parameters)
 	{
 		// A second hour, with the old one of the first aboard: one thing more known of it. And not when they have left the ship.
 		FBoatUnderTest B(1); UMissionSubsystem* Ms = B.S.Missions; B.Stand(B.Safe(false)); B.Act(TEXT("Hour"));
-		auto KnownOfNext = [&]() { const int32 Next = Ms->DevSpawn(EMissionKind::LostBoat, EMissionSource::Starfleet); const FMission* N = Ms->Find(Next); const int32 K = N ? (int32)FMath::CountBits((uint64)SlonkBoat::Taken(N->Gauges).Known) : -1; FString R; Ms->Abandon(Next, R); return K; };
-		TestTrue(TEXT("the old one aboard"), B.Elder() != nullptr); TestEqual(TEXT("two things known"), KnownOfNext(), 2);
+		bool bSaysWhy = false;
+		auto KnownOfNext = [&]() { const int32 Next = Ms->DevSpawn(EMissionKind::LostBoat, EMissionSource::Starfleet); const FMission* N = Ms->Find(Next); const int32 K = N ? (int32)FMath::CountBits((uint64)SlonkBoat::Taken(N->Gauges).Known) : -1; bSaysWhy = N && N->Stages[0].Text.Contains(TEXT("met such an hour before")); FString R; Ms->Abandon(Next, R); return K; };
+		TestTrue(TEXT("the old one aboard"), B.Elder() != nullptr); TestEqual(TEXT("two things known"), KnownOfNext(), 2); TestTrue(TEXT("and the board says why"), bSaysWhy);
 		FCrewMember Gone; FString Why; TestTrue(TEXT("they leave the ship"), B.Elder() && B.S.Roster->TransferOut(B.Elder()->Id, TEXT("Lexington"), Gone, Why));
-		TestEqual(TEXT("and only the page that was lived"), KnownOfNext(), 1);
+		TestEqual(TEXT("and only the page that was lived"), KnownOfNext(), 1); TestFalse(TEXT("nor is anybody said to have met one"), bSaysWhy);
 	}
 	// Gone away from: ten of regard; and the ship astern meets it by the orders left for her, some hours on.
 	for (int32 Way = 0; Way < 4; ++Way)

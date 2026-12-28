@@ -225,11 +225,11 @@ ALostBoat::ALostBoat()
 	Wave->SetVisibility(false); Boat->SetVisibility(false); Lamp->SetVisibility(false);
 }
 
-ALostBoat* ALostBoat::Spawn(UWorld* W, AStarshipPawn* InShip, int32 InMissionId, int32 Secret)
+ALostBoat* ALostBoat::Spawn(UWorld* W, AStarshipPawn* InShip, int32 InMissionId, int32 Secret, int32 Orders)
 {
 	if (!W || !InShip) { return nullptr; }
 	const FVector Ahead = InShip->GetActorForwardVector(), Side = InShip->GetActorRightVector(), Up = InShip->GetActorUpVector();
-	const FVector Way = (Ahead + 0.38 * Side + 0.05 * Up).GetSafeNormal();
+	const FVector Way = SlonkBoat::Set(Orders, EBoatOrder::Bow) ? -Ahead : (Ahead + 0.38 * Side + 0.05 * Up).GetSafeNormal();
 	const FTransform At(InShip->GetActorLocation() + Way * FarCm);
 	ALostBoat* A = W->SpawnActorDeferred<ALostBoat>(ALostBoat::StaticClass(), At, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	if (!A) { return nullptr; }
@@ -237,8 +237,9 @@ ALostBoat* ALostBoat::Spawn(UWorld* W, AStarshipPawn* InShip, int32 InMissionId,
 	// (It stands a little off the ship's own upright, so that it is not taken for part of her.)
 	A->Upright = (Up + 0.22 * FVector::CrossProduct(Up, Way)).GetSafeNormal();
 	A->FinishSpawning(At);
+	A->SetOrders(Orders);
 	if (UFloatingOriginComponent* Origin = ASlonkGameMode::FindFloatingOrigin(W)) { A->AddTickPrerequisiteComponent(Origin); }
-	UE_LOG(LogTemp, Log, TEXT("Lost boat: the seam stands off the bow at %.0f km, for mission %d"), FarCm / 1.0e5, InMissionId);
+	UE_LOG(LogTemp, Log, TEXT("Lost boat: the seam stands off at %.0f km, for mission %d"), FarCm / 1.0e5, InMissionId);
 	return A;
 }
 
@@ -307,11 +308,16 @@ void ALostBoat::Tick(float DeltaTime)
 	// have it past where anything can be drawn within a breath or two.)
 	else if (LeftAge >= 0.f && S && !(S->WarpDrive && S->WarpDrive->IsWarpEngaged())) { AddActorWorldOffset(Bearing * (6.0e5 * LeftAge * DeltaTime), false, nullptr, ETeleportType::TeleportPhysics); }
 	const FVector At = GetActorLocation();
-	if (S && FVector::DistSquared(At, S->GetActorLocation()) > FMath::Square(LostSightCm)) { Destroy(); return; }
+	if (S && FVector::DistSquared(At, S->GetActorLocation()) > FMath::Square(LostSightCm))
+	{
+		// (A ship that has met it and runs has been hit by it all the same.)
+		if (Blow > 0.f && !bStruck && S->Systems) { S->Systems->OnHit(Blow, Blow); }
+		Destroy(); return;
+	}
 	// The eye: she has moved this frame and the camera has not yet, so it is taken from where it stood by her when both were
 	// last drawn. (A camera a long way from her, or one the origin has just been moved under, tells nothing: the last is kept.)
 	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
-	if (S && bShipSeen && PC && PC->PlayerCameraManager) { const FVector Off = PC->PlayerCameraManager->GetCameraLocation() - ShipWas; if (Off.SizeSquared() < FMath::Square(5.0e6)) { EyeOff = Off; } }
+	if (S && bShipSeen && PC && PC->PlayerCameraManager) { const FVector Off = PC->PlayerCameraManager->GetCameraLocation() - ShipWas; if (Off.SizeSquared() < FMath::Square(3.0e7)) { EyeOff = Off; } }
 	if (S) { ShipWas = S->GetActorLocation(); bShipSeen = true; }
 	const FVector Eye = S ? S->GetActorLocation() + EyeOff : At + FVector::ForwardVector;
 	Seam->SetWorldLocationAndRotation(At, FRotationMatrix::MakeFromZY((Eye - At).GetSafeNormal(), Upright).ToQuat());

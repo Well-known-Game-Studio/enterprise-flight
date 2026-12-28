@@ -6481,6 +6481,8 @@ void AStarshipPawn::ComeAbout(const FVector& Dir)
 	ComeAboutTo = Dir.GetSafeNormal();
 	ComeAboutTime = ComeAboutTo.IsNearlyZero() ? 0.f : 40.f;
 	ComeAboutWas = ComeAboutError();
+	// (A nose swung round with way on her is a course changed, maybe into something; and a held orbit turns it back.)
+	if (ComeAboutTime > 0.f) { SetOrbitHold(false); if (Movement) { Movement->SetThrottle(0.0); } }
 }
 
 FVector2D AStarshipPawn::ComeAboutError() const
@@ -6500,7 +6502,9 @@ void AStarshipPawn::TickComeAbout(float DeltaTime)
 	const bool bThere = Err.GetAbsMax() < 0.7 && Rate.GetAbsMax() < 1.0;
 	if (bThere || AutopilotState != 0 || Movement->bLanded || (WarpDrive && WarpDrive->IsWarpEngaged())) { ComeAboutTime = 0.f; }
 	if (ComeAboutTime <= 0.f) { ComeAboutTime = 0.f; Movement->SetSteeringInput(0.f, 0.f, 0.f); return; }
-	Movement->SetSteeringInput((float)FMath::Clamp(Err.X * 0.1 + Rate.X * 0.02, -0.5, 0.5), (float)FMath::Clamp(Err.Y * 0.1 + Rate.Y * 0.02, -0.5, 0.5), 0.f);
+	// (Pitch only as far as it is before her: with it abaft the beam, to pitch toward it is to roll her over on the way round.)
+	const double Before = FMath::Max(FMath::Cos(FMath::DegreesToRadians(Err.Y)), 0.0);
+	Movement->SetSteeringInput((float)(Before * FMath::Clamp(Err.X * 0.1 + Rate.X * 0.02, -0.5, 0.5)), (float)FMath::Clamp(Err.Y * 0.1 + Rate.Y * 0.02, -0.5, 0.5), 0.f);
 }
 
 void AStarshipPawn::SetAutopilot(int32 Mode, double StandoffKm, float Seconds)

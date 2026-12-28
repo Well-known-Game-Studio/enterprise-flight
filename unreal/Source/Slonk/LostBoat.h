@@ -91,7 +91,8 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
 
-	static ALostBoat* Spawn(UWorld* World, AStarshipPawn* Ship, int32 MissionId, int32 Secret);
+	/** Off her bow; or off her stern, if she has been ordered to lie so already (a game loaded again). */
+	static ALostBoat* Spawn(UWorld* World, AStarshipPawn* Ship, int32 MissionId, int32 Secret, int32 Orders);
 	static ALostBoat* FindByMission(UWorld* World, int32 MissionId);
 
 	/** Where the orders have her lie, and whether the boat is out. */

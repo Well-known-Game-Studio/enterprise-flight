@@ -1094,11 +1094,11 @@ void UMissionSubsystem::GlassFollows(FMission& M)
 
 void UMissionSubsystem::SpawnBoat(FMission& M)
 {
-	// The seam it came through, off the bow (none in a test, or before the world has the ship).
+	// The seam it came through (none in a test, or before the world has the ship).
 	UWorld* W = GetWorld();
 	AStarshipPawn* Ship = W ? CrewedShip() : nullptr;
 	if (!Ship) { return; }
-	if (ALostBoat* Body = ALostBoat::Spawn(W, Ship, M.Id, M.Secret)) { Body->SetOrders(SlonkBoat::Taken(M.Gauges).Orders); }
+	ALostBoat::Spawn(W, Ship, M.Id, M.Secret, SlonkBoat::Taken(M.Gauges).Orders);
 }
 
 void UMissionSubsystem::RefreshBoat(FMission& M)
@@ -1133,7 +1133,7 @@ FString UMissionSubsystem::BoatText(const FMission& M) const
 	const FBoatState S = SlonkBoat::Taken(M.Gauges);
 	auto Has = [&M](const TCHAR* Mark) { return M.Marks.Contains(FName(Mark)); };
 	const int32 Left = FMath::FloorToInt(M.HoursLeft + 0.01);
-	FString T = Left > 0 ? FString::Printf(TEXT("The place it came through stands off the bow, a scratch of light fourteen kilometres long, and goes where we go. In %s of work it opens, for eleven minutes, and the ship was lost in one of them. The recorder has a page for however she meets it: change the orders, and it reads otherwise. A page stops at the first thing that takes her."), *GlassHours(Left))
+	FString T = Left > 0 ? FString::Printf(TEXT("The place it came through stands off the %s, a scratch of light fourteen kilometres long, and goes where we go. In %s of work it opens, for eleven minutes, and the ship was lost in one of them. The recorder has a page for however she meets it: change the orders, and it reads otherwise. A page stops at the first thing that takes her."), SlonkBoat::Set(S.Orders, EBoatOrder::Bow) ? TEXT("stern") : TEXT("bow"), *GlassHours(Left))
 		: FString(TEXT("It is opening. There is time for orders, and for nothing else."));
 	TArray<FString> Lines;
 	FString Orders; for (int32 k = 0; k < SlonkBoat::OrderCount; ++k) { Orders += (k == 0 ? TEXT("") : TEXT(", ")) + FString(SlonkBoat::StandsText((EBoatOrder)k, SlonkBoat::Set(S.Orders, (EBoatOrder)k))); }
@@ -1165,15 +1165,16 @@ void UMissionSubsystem::BoatOrder(FMission& M, int32 Order, FMissionOutcome& Out
 	S.Orders ^= 1 << Order;
 	SlonkBoat::Keep(S, M.Gauges);
 	RefreshBoat(M);
+	bool bTurns = false;
 	if (Order == (int32)EBoatOrder::Bow)
 	{
 		// (The one of the five that is the helm's: she is brought round so there and then, and it is to be seen.)
 		AStarshipPawn* Ship = GetWorld() ? CrewedShip() : nullptr; const ALostBoat* Body = ALostBoat::FindByMission(GetWorld(), M.Id);
-		if (Ship && Body) { Ship->ComeAbout(SlonkBoat::Set(S.Orders, EBoatOrder::Bow) ? -Body->GetBearing() : Body->GetBearing()); }
+		if (Ship && Body) { Ship->ComeAbout(SlonkBoat::Set(S.Orders, EBoatOrder::Bow) ? -Body->GetBearing() : Body->GetBearing()); bTurns = true; }
 	}
 	FString Now = SlonkBoat::StandsText((EBoatOrder)Order, SlonkBoat::Set(S.Orders, (EBoatOrder)Order)); if (Now.Len() > 0) { Now[0] = FChar::ToUpper(Now[0]); }
 	Out.bSuccess = true; Out.bMissionOver = false; Out.CheckSummary = TEXT("So ordered");
-	Out.Text = FString::Printf(TEXT("%s. %s"), *Now, *BoatKnownText(M));
+	Out.Text = FString::Printf(TEXT("%s%s. %s"), bTurns ? TEXT("All stop, and she comes about. ") : TEXT(""), *Now, *BoatKnownText(M));
 	Dirty();
 }
 
@@ -1224,7 +1225,9 @@ void UMissionSubsystem::EndBoat(FMission& M, const TCHAR* Exit)
 	M.Exit = Way;
 	const FCrewMember* Now = R ? R->Find(S.Officer) : nullptr;
 	const FString Young = Now ? Now->Styled() : M.Site;
-	const bool bHere = Now && Now->IsAboard(), bUp = bHere && Now->IsFit();   // (a good deal can happen to somebody while it waits)
+	// (A good deal can happen to somebody while it waits, and in it: asked when there is something to be said of them.)
+	const auto Up = [&]() { const FCrewMember* C = R ? R->Find(S.Officer) : nullptr; return C && C->IsAboard() && C->IsFit(); };
+	const bool bHere = Now && Now->IsAboard(), bGone = Now && (Now->Condition == ECrewCondition::Dead || Now->Condition == ECrewCondition::Transferred);
 	auto Felt = [&](const TCHAR* Tag, float Intensity, const TCHAR* Text, bool bChoice) { if (R) { FCrewExperience E; E.Tag = Tag; E.Intensity = Intensity; E.Text = Text; E.bCaptainsChoice = bChoice; R->Experience(E); } };
 	auto Said = [&](const FString& Text) { ActSaid += (ActSaid.IsEmpty() ? TEXT("") : TEXT(" ")) + Text; };
 	auto Pay = [&](bool bHurt)
@@ -1255,8 +1258,9 @@ void UMissionSubsystem::EndBoat(FMission& M, const TCHAR* Exit)
 		if (R->Join(Old, TEXT("Came aboard in a boat that was also in the bay, from the loss of a ship that was not lost."), Reply))
 		{
 			Legacy.AddUnique(TEXT("Boat.Elder")); M.Marks.AddUnique(TEXT("Berthed"));
-			Report(FString::Printf(TEXT("The old one has asked for a berth, Captain, and a watch to stand. %s"), bUp ? *FString::Printf(TEXT("There are two of %s in the book now; the younger has asked not to have the same table."), *Full)
-				: bHere ? *FString::Printf(TEXT("There are two of %s in the book now, and one of them is sitting up with the other in sickbay."), *Full) : *FString::Printf(TEXT("There is a %s in the book again."), *Full)), Good, ECrewDepartment::Medical);
+			Report(FString::Printf(TEXT("The old one has asked for a berth, Captain, and a watch to stand. %s"), Up() ? *FString::Printf(TEXT("There are two of %s in the book now; the younger has asked not to have the same table."), *Full)
+				: bHere ? *FString::Printf(TEXT("There are two of %s in the book now, and one of them is sitting up with the other in sickbay."), *Full) : bGone ? *FString::Printf(TEXT("There is a %s in the book again."), *Full)
+				: *FString::Printf(TEXT("There are two of %s in the book now, and the younger does not know it yet."), *Full)), Good, ECrewDepartment::Medical);
 		}
 	};
 	if (Way == FName(TEXT("Whole")) || Way == FName(TEXT("Circle")))
@@ -1272,7 +1276,7 @@ void UMissionSubsystem::EndBoat(FMission& M, const TCHAR* Exit)
 		if (Body) { Body->Hour(bCircle, 0.f); }
 		if (bCircle)
 		{
-			Report(bUp ? FString::Printf(TEXT("%s was in the bay gallery until the doors shut, Captain, and has gone back on watch. That is a boat somebody will have to take out again, in %d years."), *Young, S.Years)
+			Report(Up() ? FString::Printf(TEXT("%s was in the bay gallery until the doors shut, Captain, and has gone back on watch. That is a boat somebody will have to take out again, in %d years."), *Young, S.Years)
 				: FString::Printf(TEXT("That is a boat %s will have to take out again, Captain, in %d years. I do not see how, as things are."), *Young, S.Years), Plain, ECrewDepartment::Operations);
 			Felt(TEXT("Time.Lost"), 0.3f, TEXT("One of our own went back alone to where the ship was lost"), true);
 		}
@@ -1289,7 +1293,7 @@ void UMissionSubsystem::EndBoat(FMission& M, const TCHAR* Exit)
 		Pay(false);
 		if (Body && Ship) { Body->Hour(true, BoatBlow); }
 		else if (Ship && Ship->Systems) { Ship->Systems->OnHit(BoatBlow, BoatBlow); }
-		Report(FString::Printf(TEXT("We are still here, Captain. The old one is not. %s"), bUp ? *FString::Printf(TEXT("%s has asked for the recorder."), *Young) : TEXT("The recorder is in the ship's safe.")), Grave, ECrewDepartment::Medical);
+		Report(FString::Printf(TEXT("We are still here, Captain. The old one is not. %s"), Up() ? *FString::Printf(TEXT("%s has asked for the recorder."), *Young) : TEXT("The recorder is in the ship's safe.")), Grave, ECrewDepartment::Medical);
 		Felt(TEXT("Time.Lost"), 0.7f, TEXT("The ship was lost by her orders, and somebody who had seen it before went in ahead of her"), true);
 	}
 	else   // Left
