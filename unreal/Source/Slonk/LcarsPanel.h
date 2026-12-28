@@ -54,6 +54,8 @@ class SLONK_API ULcarsPanel : public UCommonActivatableWidget
 	GENERATED_BODY()
 
 public:
+	/** Something said while this is open: it stands where the hints are for a while. */
+	void Notice(const FString& Text, const FLinearColor& Color, float Seconds);
 	ULcarsPanel();
 	virtual bool Initialize() override;
 	virtual TOptional<FUIInputConfig> GetDesiredInputConfig() const override;
@@ -95,7 +97,7 @@ public:
 	AStarshipPawn* GetShip() const;
 	AStarshipHUD* GetHUD() const;
 	USlonkUIRoot* GetUIRoot() const;
-	/** A line on the flight display: what came of an order given here. */
+	/** What came of an order given here: on the hint line, and on the flight display while it still stands. */
 	void Say(const FString& Text, bool bGood = true, float Seconds = 10.f) const;
 
 	virtual FVector2D PanelSize() const { return FVector2D(1805.0, 994.0); }
@@ -201,6 +203,7 @@ private:
 	TArray<ULcarsReveal*> Bars;
 	UPROPERTY() TObjectPtr<UTextBlock> StatusLabel;
 	UPROPERTY() TObjectPtr<UTextBlock> HintLabel;
+	FString NoticeText; FLinearColor NoticeColor; double NoticeUntil = -1.0;
 	float SidebarHeight = 0.f;
 	bool bCrowded = false, bArrive = true;
 	int32 TabOn = -1, Arrived = 0;

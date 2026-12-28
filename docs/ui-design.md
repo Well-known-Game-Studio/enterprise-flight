@@ -1,0 +1,84 @@
+# The interface
+
+The panels, the flight display and what is said on it. LCARS throughout: a coloured frame of elbows and blocks round
+black, orange for what is lit, condensed capitals for names and figures. The rest of this page is what that is made to
+do, because a game told in text stands or falls by how it reads.
+
+## 1. What it is for
+
+- **What there is to read has the room.** A list is wide while it is looked through and draws in to a strip of numbered
+  caps when one of its items is opened; the text takes what it leaves, set at reading size on lines short enough to
+  follow.
+- **Nothing is out of reach.** Any list may be longer than its place: the column of buttons, the rows of a list, the
+  choices under a mission, the people to send. Each scrolls, and says that there is more.
+- **What can be done is beside what it is about.** A choice shows what it costs before it is made, and the people are
+  picked by pressing their cards.
+- **It moves to show what changed,** and stops when it has. A setting shortens that or does away with it.
+
+## 2. The parts
+
+| File | What it is |
+|---|---|
+| `LcarsTheme` | colours, type, measures of the frame, how long things move |
+| `LcarsWidgets` | the button that takes a colour, the part that is let in from the side, the list, the rich text |
+| `LcarsProse` | text taken apart: paragraphs and points, a log's entries, names and *marked* words (no widgets in it) |
+| `LcarsPanel` | the frame every panel stands in, its column of buttons, the pieces panels are put together from |
+| `LcarsBrowser` | a panel that is a list and what is chosen from it: the missions, the crew, the science log |
+| `FlightDisplay` | what stands over the view in flight and on foot, what is said, the loading screen |
+| `StarshipHUD` | reads the figures for the display; draws what goes with things in the view: reticle, marks, map |
+| `SlonkUIRoot` | the layers: the display at the bottom, menus over it, dialogs over those; `Message` says a thing |
+
+### Type
+
+Three settings. *LCARS*, the default: Antonio for headings, labels and figures, Roboto for what is to be read.
+*Condensed*: Antonio throughout. *Standard*: Roboto throughout, which is half as wide again, so what is measured for the
+narrow face is set smaller in it. A player who chose a face before there were three keeps it.
+
+Text comes from the missions as plain lines. `SlonkProse` finds the paragraphs and the points in it, marks the names of
+the crew and the ships, and makes safe whatever would be read as markup. A log's lines become entries: the hour, what
+was done, how it came out on a ground of its colour, and what came of it.
+
+### The column of buttons
+
+Tabs (the panel's views) at the top, actions under them. They are full height when they fit and are drawn in evenly when
+they do not, to the least that can be read. Past that the column scrolls, with a block at each end that says how many
+are out of sight ("25 more below") and goes there when pressed.
+
+### Lists
+
+`ULcarsList` makes the rows in sight and no more, so the five hundred of the crew cost what a screenful does. The arrow
+keys go through it, Enter opens, Backspace goes back to the whole list.
+
+### Motion
+
+The frame is drawn in, the blocks and the rows are let in from the left one after another, a page comes up as it is
+opened, a bar goes to its new figure. No one of these takes more than about half a second, and none of them keeps
+anybody waiting: a button works while it is still arriving. *Quick* is the same in two fifths of the time with nothing
+pulsing. *No motion* puts everything where it goes at once.
+
+## 3. The flight display
+
+The left column has blocks for the helm, the warp drive, the ship, the arms and the captain's duty (missions, the chart,
+the science log); the right has the view and the time; the map is under it at the bottom right, and what is being said
+goes up from the bottom left. The course stands at the head of the view. Away from the ship the column is the suit's;
+aboard, the deck's.
+
+- **A line has a rank.** When there is more than the column holds, the notes of the least go first, then those lines,
+  and so on up; a line of the first rank stays as long as anything can, and the foot of the column says how many more are
+  on the boards.
+- **At yellow and red alert** the blocks take the alert's colour, and at red they pulse (not with *Quick* or *No
+  motion*).
+- **What is said** stands as long as it takes to read. The last has the room it needs, those before it what is left.
+  While a panel is open it stands on the panel's hint line as well.
+- **Marks and names.** The marks are drawn first, then the names, the ones that matter most first, each beside its mark
+  where there is room or not at all. A world near enough to be seen as one has no diamond on it, and the course's ring
+  goes round it. Everything keeps off the display's own parts. Distances are to the surface, and over a world to the
+  ground.
+
+## 4. Trying it
+
+- `ship ui <panel>`, `ship ui click <label>`, `ship ui close`; `ship help` opens the console's page of the controls.
+- `slonk.UI.Crowd 40`: forty more of every button, row and choice than there are, in every panel opened after it.
+- `slonk.UI.Loading 0.4`: the loading screen as it is at that much done; below 0, only while the game loads.
+- The `Slonk.UI` tests lay the panels and the display out in windows that are nowhere, and look for what cannot be
+  reached, read or told apart ([testing.md](testing.md)).

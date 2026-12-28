@@ -1,4 +1,5 @@
-// Slonk - canvas HUD: speed, throttle, warp, weapons, target and controls help.
+// Slonk - the HUD: reads what the flight display shows (FlightDisplay.h), and draws what goes with things in the view:
+// the reticle, the markers and their names, the lock, the map.
 
 #pragma once
 
@@ -55,6 +56,10 @@ public:
 	AStarshipHUD();
 
 	virtual void DrawHUD() override;
+
+	/** The figures as they are now, for the flight display. */
+	void Read(struct FFlightReadout& Out);
+	void ReadLoading(struct FLoadingReadout& Out) const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HUD")
 	bool bShowHelp = true;
@@ -120,11 +125,28 @@ public:
 private:
 	void GatherNavObjects(bool bForce = false);
 	void DrawNavMarkers(const AActor* Ship, float UIScale);
-	/** The whole HUD for a crew member outside the craft. */
-	void DrawPersonHUD(const class APersonPawn* Person, class UFont* Font, class UFont* SmallFont, float UIScale);
+	void ReadShip(const class AStarshipPawn& Ship, struct FFlightReadout& Out);
+	/** For a crew member on foot, aboard or outside. */
+	void ReadPerson(const class APersonPawn& Person, struct FFlightReadout& Out);
+	void ReadView(const class AStarshipPawn* Ship, const class APersonPawn* Person, struct FFlightReadout& Out) const;
+	/** Points, rating, the system's survey, and the scan: under way, or what it would be of. */
+	void ReadScience(const class AStarshipPawn& Ship, struct FFlightBlock& Into);
+	/** Where the course is laid for, how far, how long. */
+	FString CourseLine(const AActor* From) const;
+	/** How far off a thing is: to its surface; to the ground under us when it is the world we are over (bOver). */
+	double RangeTo(const FNavObject& O, const AActor* From, bool* bOver = nullptr) const;
+	/** How far out the map goes. */
+	double MapReachCm(const AActor* From) const;
+	void TakeAlert(const class AStarshipPawn* Ship);
+	/** Text in the panels' type, with a shadow (Size in points, already scaled). */
+	void Write(const FString& Text, const FLinearColor& Color, float X, float Y, float Size, bool bCaps = true);
+	FVector2D TextSize(const FString& Text, float Size, bool bCaps = true) const;
+	/** A mark's name, where there is room for it beside the mark: false when there is none. */
+	bool PlaceName(const FString& Text, const FLinearColor& Color, const FVector2D& At, float Off, float Size, const FBox2D& Within, bool bMust = false);
+	/** What of the screen has something on it this frame: the display's parts (the first Reserved), then the names. */
+	TArray<FBox2D> Taken;
+	int32 Reserved = 0;
 	void DrawMinimap(const AActor* Ship, float UIScale);
-	/** The science rows of the left panel: points, rating, system survey, scan progress or the range hint. */
-	void DrawScienceRows(const class AStarshipPawn* Ship, float& X, float& Y, float Line, float UIScale);
 	/** Whether a nav object is in the science log already. */
 	bool IsScanned(const FNavObject& O) const;
 	/** A small tick mark: the object is catalogued. */
@@ -137,6 +159,7 @@ private:
 	FLinearColor NavTargetColor() const;
 	FVector2D MinimapProject(const FVector& Relative, double Scale, float CX, float CY, float YawDeg) const;
 
+	UPROPERTY() TObjectPtr<class UFont> CanvasFace;
 	TArray<FNavObject> NavObjects;
 	FVector StarLocation = FVector::ZeroVector;
 	double BeltRadiusCm = 0.0;
@@ -145,8 +168,5 @@ private:
 	float SmoothedFrameMs = 0.f;
 	float SmoothedGpuMs = 0.f;
 
-	void DrawBar(float X, float Y, float W, float H, float Fraction, const FLinearColor& Color) const;
 	void DrawReticle(float Scale);
-	/** Full-screen Okudagram loading panel shown while the world-generation queue is still working. */
-	void DrawLoadingScreen(const class USlonkLoadSubsystem& Load, UFont* Font, UFont* SmallFont, float UIScale);
 };

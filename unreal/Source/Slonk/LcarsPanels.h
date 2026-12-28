@@ -29,14 +29,21 @@ private:
 	FString CrewLine;
 };
 
-/** H: every key and what it does, in columns. */
+/** H: every key and what it does, in columns; and on a page of its own what may be typed at the console (`ship help`). */
 UCLASS()
 class SLONK_API UControlsPanel : public ULcarsPanel
 {
 	GENERATED_BODY()
 
+public:
+	enum EPage { Keys, Commands };
+	void ShowPage(int32 Page);
+
 protected:
 	virtual void BuildContent() override;
+	void BuildKeys();
+	void BuildCommands();
+	UPROPERTY() TObjectPtr<UVerticalBox> PageBox;
 	virtual FString PanelTitle() const override { return TEXT("Helm and Systems Controls"); }
 	virtual FLinearColor FrameColor() const override { return Lcars::Periwinkle; }
 };

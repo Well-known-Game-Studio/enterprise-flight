@@ -1,6 +1,7 @@
 // Slonk - science sensors.
 
 #include "ScienceScannerComponent.h"
+#include "SlonkUIRoot.h"
 #include "CrewRoster.h"
 #include "PlanetBody.h"
 #include "StarBody.h"
@@ -369,9 +370,9 @@ void UScienceScannerComponent::Complete()
 	if (!R.Discovery.IsEmpty()) { Lines.Add(TEXT("   Discovery: ") + R.Discovery); }
 	for (const FString& N : R.BonusNotes) { Lines.Add(TEXT("   ") + N); }
 	if (SurveyBonus > 0) { Lines.Add(FString::Printf(TEXT("%s survey complete: +%d science"), *System, SurveyBonus)); }
-	for (int32 i = Lines.Num() - 1; i >= 0; --i)
 	{
-		Ship->ScreenMessage(Lines[i], i == 0 || Lines[i].StartsWith(System) ? FColor::Cyan : FColor::White, 12.f);
+		TArray<FString> Said; for (const FString& L : Lines) { Said.Add(L.TrimStart()); }
+		USlonkUIRoot::Message(Ship, FString::Join(Said, TEXT("\n")), FColor::Cyan, 12.f, TEXT("Science"));
 	}
 	UE_LOG(LogTemp, Log, TEXT("Science: %s"), *FString::Join(Lines, TEXT(" | ")));
 

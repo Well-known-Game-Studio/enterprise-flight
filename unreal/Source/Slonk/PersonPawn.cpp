@@ -1,4 +1,5 @@
 #include "PersonPawn.h"
+#include "SlonkUIRoot.h"
 #include "ShipInterior.h"
 
 #include "Camera/CameraComponent.h"
@@ -579,7 +580,7 @@ void APersonPawn::Away(const FString& Command)
 
 void APersonPawn::Message(const FString& Text, FColor Color, float Seconds) const
 {
-	if (GEngine) { GEngine->AddOnScreenDebugMessage(-1, Seconds, Color, Text); }
+	USlonkUIRoot::Message(this, Text, Color, Seconds);
 }
 
 FString APersonPawn::FrameDescription() const
@@ -589,7 +590,7 @@ FString APersonPawn::FrameDescription() const
 	switch (Frame)
 	{
 	case EPersonFrame::Hull:
-		return bGrounded ? FString::Printf(TEXT("ON THE HULL  %s   boots holding"), H ? *H->GetCraftName().ToUpper() : TEXT("")) : FString::Printf(TEXT("FLOATING BESIDE  %s"), H ? *H->GetCraftName().ToUpper() : TEXT(""));
+		return bGrounded ? FString::Printf(TEXT("ON THE HULL  %s"), H ? *H->GetCraftName().ToUpper() : TEXT("")) : FString::Printf(TEXT("FLOATING BESIDE  %s"), H ? *H->GetCraftName().ToUpper() : TEXT(""));
 	case EPersonFrame::Deck:
 		return FString::Printf(TEXT("ABOARD  %s   %s"), H ? *H->GetCraftName().ToUpper() : TEXT(""), *PlaceName().ToUpper());
 	case EPersonFrame::Ground:

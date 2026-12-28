@@ -137,7 +137,9 @@ void ULcarsPanel::Tend(float Dt)
 		if (!C.Equals(B.Color)) { B.Color = C; B.Bar->SetFillColorAndOpacity(C); if (B.Cap) { B.Cap->SetBrushColor(C); } }
 	}
 	Put(StatusLabel, StatusText().ToUpper());
-	Put(HintLabel, HintText());
+	const bool bNotice = FApp::GetCurrentTime() < NoticeUntil;
+	if (HintLabel && (bNotice || HintLabel->GetColorAndOpacity().GetSpecifiedColor() != Lcars::Dim)) { HintLabel->SetColorAndOpacity(FSlateColor(bNotice ? NoticeColor : Lcars::Dim)); }
+	Put(HintLabel, bNotice ? NoticeText : HintText());
 
 	for (ULcarsButtonBinding* B : Bindings) { if (ULcarsButton* L = B ? Cast<ULcarsButton>(B->Button.Get()) : nullptr) { L->Advance(Dt); } }
 	for (ULcarsList* L : Lists) { if (L) { L->Advance(Dt); } }
@@ -199,6 +201,11 @@ AStarshipPawn* ULcarsPanel::GetShip() const
 }
 AStarshipHUD* ULcarsPanel::GetHUD() const { APlayerController* PC = GetOwningPlayer(); return PC ? Cast<AStarshipHUD>(PC->GetHUD()) : nullptr; }
 USlonkUIRoot* ULcarsPanel::GetUIRoot() const { AStarshipPlayerController* PC = Cast<AStarshipPlayerController>(GetOwningPlayer()); return PC ? PC->GetUIRoot() : nullptr; }
+
+void ULcarsPanel::Notice(const FString& Text, const FLinearColor& Color, float Seconds)
+{
+	NoticeText = Text.Replace(TEXT("\n"), TEXT("  ")); NoticeColor = Color; NoticeUntil = FApp::GetCurrentTime() + Seconds;
+}
 
 void ULcarsPanel::Say(const FString& Text, bool bGood, float Seconds) const
 {

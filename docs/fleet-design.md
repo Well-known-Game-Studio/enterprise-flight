@@ -78,7 +78,7 @@ On the ship's clock each ship lives an hour at a time (the same clock as the cre
 
 ## 5. The surface
 
-- The missions panel's fourth view, Show: Fleet: every ship by state and regard, those in range first, and the
+- The missions panel's last tab, Fleet: every ship by state and regard, those in range first, and the
   selected ship's file: her captain and senior staff, the people we know aboard, her mission and trouble, her log.
   Set Course on a ship.
 - The bridge log: her signals when she is in range (under way, done, home), her call for support always, her

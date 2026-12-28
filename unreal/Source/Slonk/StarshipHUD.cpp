@@ -9,9 +9,17 @@
 #include "CrewRoster.h"
 #include "SlonkLoadSubsystem.h"
 #include "SlonkUIRoot.h"
+#include "FlightDisplay.h"
+#include "LcarsTheme.h"
 #include "StarshipPlayerController.h"
 
+#include "Blueprint/WidgetLayoutLibrary.h"
+#include "CanvasItem.h"
 #include "Engine/Canvas.h"
+#include "Engine/Font.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Rendering/SlateRenderer.h"
 #include "RHI.h"
 #include "EngineUtils.h"
 #include "PlanetBody.h"
@@ -24,7 +32,6 @@
 #include "Nebula.h"
 #include "Engine/Engine.h"
 #include "PersonPawn.h"
-#include "Engine/Font.h"
 #include "GameFramework/PlayerController.h"
 #include "StarshipMovementComponent.h"
 #include "StarshipPawn.h"
@@ -76,18 +83,6 @@ FString AStarshipHUD::FormatDistance(double Cm) const
 	return FString::Printf(TEXT("%.0f m"), Cm / 100.0);
 }
 
-void AStarshipHUD::DrawBar(float X, float Y, float W, float H, float Fraction, const FLinearColor& Color) const
-{
-	if (!Canvas)
-	{
-		return;
-	}
-	Canvas->K2_DrawBox(FVector2D(X, Y), FVector2D(W, H), 1.f, FLinearColor(1, 1, 1, 0.35f));
-	FCanvasTileItem Fill(FVector2D(X + 1, Y + 1), FVector2D(FMath::Max(0.f, (W - 2) * FMath::Clamp(Fraction, 0.f, 1.f)), H - 2), Color);
-	Fill.BlendMode = SE_BLEND_Translucent;
-	Canvas->DrawItem(Fill);
-}
-
 void AStarshipHUD::DrawReticle(float Scale)
 {
 	const float CX = Canvas->ClipX * 0.5f;
@@ -104,485 +99,523 @@ void AStarshipHUD::DrawReticle(float Scale)
 void AStarshipHUD::DrawHUD()
 {
 	Super::DrawHUD();
-	if (!Canvas || !PlayerOwner)
+	if (!Canvas || !PlayerOwner) { return; }
 	{
-		return;
-	}
-
-	// Under a panel there is nothing of it: its figures and marks showed between the blocks of the frame and round it.
-	if (const AStarshipPlayerController* PC = Cast<AStarshipPlayerController>(PlayerOwner)) { if (PC->GetUIRoot() && PC->GetUIRoot()->IsMenuOpen()) { return; } }
-
-	const AStarshipPawn* Ship = Cast<AStarshipPawn>(PlayerOwner->GetPawn());
-	// The readouts take the alert's colour: amber at yellow alert, red at red alert.
-	Accent = FLinearColor(0.55f, 0.8f, 1.f);
-	if (Ship && Ship->Systems)
-	{
-		if (Ship->Systems->GetAlert() == EAlertState::Red) { Accent = FLinearColor(1.f, 0.45f, 0.4f); }
-		else if (Ship->Systems->GetAlert() == EAlertState::Yellow) { Accent = FLinearColor(1.f, 0.8f, 0.4f); }
-	}
-	UFont* Font = GEngine ? GEngine->GetMediumFont() : nullptr;
-	UFont* SmallFont = GEngine ? GEngine->GetSmallFont() : nullptr;
-	const float UIScale = FMath::Clamp(Canvas->ClipY / 1080.f, 0.7f, 2.f);
-	const float Line = 18.f * UIScale;
-	const FLinearColor Dim(1, 1, 1, 0.75f);
-
-	if (const USlonkLoadSubsystem* Load = USlonkLoadSubsystem::Get(this))
-	{
-		if (!Load->IsInitialLoadDone())
-		{
-			DrawLoadingScreen(*Load, Font, SmallFont, UIScale);
-			return;
-		}
-	}
-
-	if (const APersonPawn* Person = Cast<APersonPawn>(PlayerOwner->GetPawn()))
-	{
-		DrawPersonHUD(Person, Font, SmallFont, UIScale);
-		return;
-	}
-	if (!Ship)
-	{
-		DrawText(TEXT("No starship possessed"), Warning, 40.f, 40.f, Font, UIScale);
-		return;
-	}
-
-	const UStarshipMovementComponent* Movement = Ship->Movement;
-	const UWarpDriveComponent* Warp = Ship->WarpDrive;
-	const UStarshipWeaponsComponent* Weapons = Ship->Weapons;
-
-	DrawReticle(UIScale);
-
-	// ---- Left panel: flight ----
-	float X = 32.f * UIScale;
-	float Y = 32.f * UIScale;
-	DrawText(Ship->IsShuttle() ? Ship->GetCraftName().ToUpper() : FString(TEXT("U.S.S. ENTERPRISE  NCC-1701-A")), Accent, X, Y, Font, UIScale); Y += Line * 1.4f;
-
-	// Frame timing (smoothed) so performance is visible without console stats.
-	{
+		// Frame timing, smoothed, so performance is visible without console stats.
 		const float Dt = GetWorld()->GetDeltaSeconds();
 		SmoothedFrameMs = SmoothedFrameMs <= 0.f ? Dt * 1000.f : FMath::Lerp(SmoothedFrameMs, Dt * 1000.f, 0.05f);
 		const float GpuMs = FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles());
 		SmoothedGpuMs = SmoothedGpuMs <= 0.f ? GpuMs : FMath::Lerp(SmoothedGpuMs, GpuMs, 0.05f);
-		DrawText(FString::Printf(TEXT("%.0f FPS   frame %.1f ms   gpu %.1f ms"), SmoothedFrameMs > 0.f ? 1000.f / SmoothedFrameMs : 0.f, SmoothedFrameMs, SmoothedGpuMs), FLinearColor(1, 1, 1, 0.5f), X, Y, SmallFont, UIScale); Y += Line;
 	}
+	// Under a panel there is nothing of it: its figures and marks showed between the blocks of the frame and round it.
+	const AStarshipPlayerController* PC = Cast<AStarshipPlayerController>(PlayerOwner);
+	const USlonkUIRoot* UI = PC ? PC->GetUIRoot() : nullptr;
+	if (UI && UI->IsMenuOpen()) { return; }
+	if (const USlonkLoadSubsystem* Load = USlonkLoadSubsystem::Get(this)) { if (!Load->IsInitialLoadDone()) { return; } }
+
+	const AStarshipPawn* Ship = Cast<AStarshipPawn>(PlayerOwner->GetPawn());
+	const APersonPawn* Person = Cast<APersonPawn>(PlayerOwner->GetPawn());
+	if (!Ship && !Person) { return; }
+	TakeAlert(Ship);
+
+	// Here only what goes with things in the view: the reticle, the markers, the map. The figures are the flight
+	// display's (Read), and it says what of the screen it covers. Both measure as the widgets do.
+	const float UIScale = FMath::Max(UWidgetLayoutLibrary::GetViewportScale(this), 0.3f);
+	Taken.Reset();
+	if (const UFlightDisplay* D = UI ? UI->GetFlight() : nullptr)
+	{
+		TArray<FSlateRect> Covers; D->Covers(Covers);
+		for (const FSlateRect& R : Covers) { Taken.Add(FBox2D(FVector2D(R.Left, R.Top) * UIScale, FVector2D(R.Right, R.Bottom) * UIScale)); }
+	}
+	Reserved = Taken.Num();
+	DrawReticle(UIScale);
+
+	if (Ship && Ship->Weapons && Ship->Weapons->LockedTarget)
+	{
+		// The weapons' lock: the corners of a box.
+		const FVector Screen = Project(Ship->Weapons->LockedTarget->GetActorLocation());
+		if (Screen.Z > 0.f)
+		{
+			const float S = 18.f * UIScale;
+			const FLinearColor BoxColor(Warning.R, Warning.G, Warning.B, 0.9f);
+			for (int32 k = 0; k < 4; ++k)
+			{
+				const float DX = k & 1 ? 1.f : -1.f, DY = k & 2 ? 1.f : -1.f;
+				DrawLine(Screen.X + DX * S, Screen.Y + DY * S, Screen.X + DX * S * 0.4f, Screen.Y + DY * S, BoxColor, 1.5f);
+				DrawLine(Screen.X + DX * S, Screen.Y + DY * S, Screen.X + DX * S, Screen.Y + DY * S * 0.4f, BoxColor, 1.5f);
+			}
+		}
+	}
+	// (Walking the decks there is nothing to steer by.)
+	if (Person && Person->IsAboard()) { return; }
+	const AActor* From = Ship ? (const AActor*)Ship : Person;
+	if (bShowNavMarkers) { DrawNavMarkers(From, UIScale); }
+	if (bShowMinimap) { DrawMinimap(From, UIScale); }
+}
+
+void AStarshipHUD::TakeAlert(const AStarshipPawn* Ship)
+{
+	// The marks take the alert's colour: amber at yellow alert, red at red alert.
+	Accent = Lcars::Sky;
+	if (Ship && Ship->Systems)
+	{
+		if (Ship->Systems->GetAlert() == EAlertState::Red) { Accent = FLinearColor(1.f, 0.45f, 0.4f); }
+		else if (Ship->Systems->GetAlert() == EAlertState::Yellow) { Accent = Lcars::Gold; }
+	}
+	Warning = Lcars::Orange;
+}
+
+FVector2D AStarshipHUD::TextSize(const FString& Text, float Size, bool bCaps) const
+{
+	if (!FSlateApplication::IsInitialized()) { return FVector2D(Text.Len() * Size * 0.7, Size * 1.4); }
+	return FVector2D(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Text, bCaps ? Lcars::CapsFont(Size) : Lcars::Font(Size)));
+}
+
+void AStarshipHUD::Write(const FString& Text, const FLinearColor& Color, float X, float Y, float Size, bool bCaps)
+{
+	if (!Canvas || Text.IsEmpty()) { return; }
+	// (The canvas draws nothing without a font object, though the face it draws is the one in the font info: this one
+	// only says that the glyphs are made as they are wanted.)
+	if (!CanvasFace) { CanvasFace = NewObject<UFont>(this); CanvasFace->FontCacheType = EFontCacheType::Runtime; }
+	FCanvasTextItem Item(FVector2D(X, Y), FText::FromString(Text), bCaps ? Lcars::CapsFont(Size) : Lcars::Font(Size), Color);
+	Item.Font = CanvasFace;
+	Item.bOutlined = true; Item.OutlineColor = FLinearColor(0.f, 0.f, 0.f, 0.55f * Color.A);   // (to be read over a bright ground as over the night)
+	Item.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(Item);
+}
+
+bool AStarshipHUD::PlaceName(const FString& Text, const FLinearColor& Color, const FVector2D& At, float Off, float Size, const FBox2D& Within, bool bMust)
+{
+	// Beside the mark if there is room, else to its left, above or under it; and if there is none anywhere, not at all:
+	// names in a heap could none of them be read.
+	const FVector2D Its = TextSize(Text, Size, true), Pad(3.0, 0.0);
+	const FVector2D Ways[4] = { FVector2D(At.X + Off, At.Y - Its.Y * 0.5), FVector2D(At.X - Off - Its.X, At.Y - Its.Y * 0.5), FVector2D(At.X - Its.X * 0.5, At.Y - Off - Its.Y), FVector2D(At.X - Its.X * 0.5, At.Y + Off) };
+	for (int32 k = 0; k < 4; ++k)
+	{
+		const FBox2D Box(Ways[k] - Pad, Ways[k] + Its + Pad);
+		if (Box.Min.X < Within.Min.X || Box.Min.Y < Within.Min.Y || Box.Max.X > Within.Max.X || Box.Max.Y > Within.Max.Y) { continue; }
+		bool bFree = true;
+		for (const FBox2D& T : Taken) { if (T.Intersect(Box)) { bFree = false; break; } }
+		if (!bFree) { continue; }
+		Taken.Add(Box); Write(Text, Color, Ways[k].X, Ways[k].Y, Size);
+		return true;
+	}
+	if (!bMust) { return false; }
+	const FVector2D P(FMath::Clamp(Ways[0].X, Within.Min.X, FMath::Max(Within.Max.X - Its.X, Within.Min.X)), FMath::Clamp(Ways[0].Y, Within.Min.Y, FMath::Max(Within.Max.Y - Its.Y, Within.Min.Y)));
+	Taken.Add(FBox2D(P - Pad, P + Its + Pad)); Write(Text, Color, P.X, P.Y, Size);
+	return true;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The readout: what the flight display shows
+// ---------------------------------------------------------------------------------------------
+
+/** The hours and such of a mission in hand, in a few words. */
+static FString MissionStands(const UMissionSubsystem& Mis, const FMission& M)
+{
+	const double Left = Mis.PassHoursLeft(M);
+	switch (M.Kind)
+	{
+	case EMissionKind::TimeLoop: return FString::Printf(TEXT("pass %d, %.1f h"), M.Pass + 1, Left);
+	case EMissionKind::Leviathan: return Left < 0.5 ? FString(TEXT("against the hull")) : FString::Printf(TEXT("%.0f km off, %.0f h"), ALeviathan::StationCm(Left) / 1.0e5, Left);
+	case EMissionKind::GlassWorld: return FString::Printf(TEXT("%.0f h in the lamp"), Left);
+	case EMissionKind::LostBoat: return Left < 0.5 ? FString(TEXT("opening")) : FString::Printf(TEXT("opens in %.0f h"), Left);
+	case EMissionKind::Assize: return FString::Printf(TEXT("held, %.0f %s"), Left, Left < 1.5 ? TEXT("sitting") : TEXT("sittings"));
+	default: return FString();
+	}
+}
+
+void AStarshipHUD::Read(FFlightReadout& Out)
+{
+	using namespace Lcars;
+	const APawn* Pawn = PlayerOwner ? PlayerOwner->GetPawn() : nullptr;
+	const AStarshipPawn* Ship = Cast<AStarshipPawn>(Pawn);
+	const APersonPawn* Person = Cast<APersonPawn>(Pawn);
+	if (bShowHelp)
+	{
+		Out.Hints = TEXT("Esc  menu      M  star chart\n-  missions      =  crew\n/  science log      H  controls\nTab  this display");
+	}
+	if (Person) { ReadPerson(*Person, Out); }
+	else if (Ship) { ReadShip(*Ship, Out); }
+	else { Out.Title = TEXT("No ship"); return; }
+	const AStarshipPawn* Home = Ship ? Ship : Person->Craft.Get();
+	if (Home && Home->Systems) { Out.Alert = Home->Systems->GetAlert() == EAlertState::Red ? 2 : Home->Systems->GetAlert() == EAlertState::Yellow ? 1 : 0; }
+	ReadView(Ship, Person, Out);
+
+	Out.bMap = bShowMinimap && !(Person && Person->IsAboard());
+	if (Out.bMap) { Out.MapNote = FormatDistance(MapReachCm(Pawn)); }
+	if (!(Person && Person->IsAboard()) && bShowNavMarkers) { Out.Course = CourseLine(Pawn); Out.CourseColor = NavTargetColor(); }
+	if (Ship && Ship->WarpDrive && Ship->WarpDrive->GetState() == EWarpState::Charging) { Out.Charge = Ship->WarpDrive->GetChargeProgress(); }
+}
+
+void AStarshipHUD::ReadView(const AStarshipPawn* Ship, const APersonPawn* Person, FFlightReadout& Out) const
+{
+	using namespace Lcars;
+	FFlightBlock& View = Out.Right.AddDefaulted_GetRef(); View.Name = TEXT("View"); View.Color = Lavender;
+	FString Cam; bool bFree = false;
+	if (Person) { Cam = Person->GetCameraMode() == EPersonCamera::Helmet || Person->IsAboard() ? TEXT("Helmet") : TEXT("Third person"); bFree = Person->IsFreeLooking() && !Person->IsAboard(); }
+	else if (Ship)
+	{
+		switch (Ship->GetCameraMode())
+		{
+		case EStarshipCameraMode::Chase: Cam = TEXT("Chase"); break;
+		case EStarshipCameraMode::Bridge: Cam = TEXT("Bridge"); break;
+		case EStarshipCameraMode::Cinematic: Cam = TEXT("Cinematic"); break;
+		case EStarshipCameraMode::Front: Cam = TEXT("Front"); break;
+		case EStarshipCameraMode::Port: Cam = TEXT("Port"); break;
+		case EStarshipCameraMode::Starboard: Cam = TEXT("Starboard"); break;
+		case EStarshipCameraMode::Top: Cam = TEXT("Top"); break;
+		case EStarshipCameraMode::Bottom: Cam = TEXT("Bottom"); break;
+		case EStarshipCameraMode::Stern: Cam = TEXT("Stern"); break;
+		case EStarshipCameraMode::Bay: Cam = TEXT("Bay"); break;
+		}
+		bFree = Ship->IsFreeLooking();
+	}
+	View.Add(TEXT("Camera"), bFree ? Cam.ToUpper() + TEXT(", FREE") : Cam.ToUpper(), 0, Peach);
+	View.Add(TEXT("Frame"), FString::Printf(TEXT("%.0f fps, %.1f ms"), SmoothedFrameMs > 0.f ? 1000.f / SmoothedFrameMs : 0.f, SmoothedFrameMs), 0, Dim);
+	View.Add(TEXT("GPU"), FString::Printf(TEXT("%.1f ms"), SmoothedGpuMs), 0, Dim);
+
+	UGameClockSubsystem* Clock = UGameClockSubsystem::Get(this);
+	const UCrewRosterSubsystem* R = GetGameInstance() ? GetGameInstance()->GetSubsystem<UCrewRosterSubsystem>() : nullptr;
+	if (!Clock && !R) { return; }
+	FFlightBlock& Time = Out.Right.AddDefaulted_GetRef(); Time.Name = TEXT("Time"); Time.Color = Periwinkle;
+	if (R) { Time.Add(TEXT("Stardate"), R->StardateText(), 0, Peach); Time.Add(TEXT("Aboard"), FString::Printf(TEXT("%02d:00"), R->GetHourOfDay())); }
+	if (Clock)
+	{
+		// The clock's rate, what holds it below the one asked for, and whether the autopilot has it.
+		const float Rate = Clock->GetScale(); const FString Hold = Clock->HoldReason();
+		FFlightLine& L = Time.Add(TEXT("Clock"), UGameClockSubsystem::Format(Rate), 0, Rate > 1.5f ? Sky : Lcars::Ink);
+		if (!Hold.IsEmpty()) { L.With(FString::Printf(TEXT("%s asked; held: %s"), *UGameClockSubsystem::Format(Clock->GetRequested()), *Hold)); }
+		else if (Clock->IsDriven()) { L.With(TEXT("the autopilot's")); }
+	}
+}
+
+void AStarshipHUD::ReadShip(const AStarshipPawn& Ship, FFlightReadout& Out)
+{
+	using namespace Lcars;
+	const UStarshipMovementComponent* Movement = Ship.Movement;
+	const UWarpDriveComponent* Warp = Ship.WarpDrive;
+	const UStarshipWeaponsComponent* Weapons = Ship.Weapons;
+	const UGameInstance* GI = Ship.GetGameInstance();
+	const UMissionSubsystem* Mis = GI ? GI->GetSubsystem<UMissionSubsystem>() : nullptr;
+	Out.Title = Ship.IsShuttle() ? Ship.GetCraftName() : FString(TEXT("U.S.S. Enterprise"));
+	Out.Registry = Ship.IsShuttle() ? FString() : FString(TEXT("NCC-1701-A"));
+
+	FFlightBlock Helm, Drive, Hull, Arms, Duty;
+	Helm.Name = TEXT("Helm"); Helm.Color = Peach; Drive.Name = TEXT("Warp"); Drive.Color = Periwinkle; Hull.Name = TEXT("Ship"); Hull.Color = Sky;
+	Arms.Name = TEXT("Arms"); Arms.Color = Salmon; Duty.Name = TEXT("Duty"); Duty.Color = Gold;
 
 	if (Movement)
 	{
-		const double Speed = Movement->GetSpeed();
 		// Near a world the craft rides its spin, so the figure is speed over the ground.
-		const TCHAR* Frame = Movement->GroundCarry > 0.99f ? TEXT("  over ground") : (Movement->GroundCarry > 0.01f ? TEXT("  (entering the world's frame)") : TEXT(""));
-		DrawText(FString::Printf(TEXT("SPEED    %s%s"), *FormatSpeed(Speed), Frame), Dim, X, Y, Font, UIScale); Y += Line;
-
+		FFlightLine& Speed = Helm.Add(TEXT("Speed"), FormatSpeed(Movement->GetSpeed()), 0, Peach);
+		if (Movement->GroundCarry > 0.99f) { Speed.With(TEXT("over the ground")); } else if (Movement->GroundCarry > 0.01f) { Speed.With(TEXT("entering the world's frame")); }
 		const double Throttle = Movement->Throttle;
-		FString ThrottleLabel;
-		if (Warp && Warp->IsWarpEngaged())
-		{
-			ThrottleLabel = Warp->WarpFactor > Warp->TranswarpStart + 0.001f ? TEXT("TRANSWARP") : TEXT("WARP");
-		}
-		else if (FMath::IsNearlyZero(Throttle, 0.01))
-		{
-			ThrottleLabel = TEXT("ALL STOP");
-		}
-		else if (Throttle < 0.0)
-		{
-			ThrottleLabel = TEXT("REVERSE");
-		}
-		else if (Throttle >= 0.99)
-		{
-			ThrottleLabel = TEXT("FULL IMPULSE");
-		}
-		else
-		{
-			ThrottleLabel = FString::Printf(TEXT("IMPULSE %d%%"), FMath::RoundToInt(Throttle * 100.0));
-		}
-		DrawText(FString::Printf(TEXT("THROTTLE %s"), *ThrottleLabel), Dim, X, Y, Font, UIScale); Y += Line;
-		DrawBar(X, Y + 3.f * UIScale, 180.f * UIScale, 8.f * UIScale, FMath::Abs(Throttle), Throttle < 0 ? Warning : Accent); Y += Line;
-		if (!FMath::IsNearlyZero(Movement->LastVerticalInput))
-		{
-			DrawText(FString::Printf(TEXT("VERTICAL %s"), Movement->LastVerticalInput > 0.f ? TEXT("UP") : TEXT("DOWN")), Accent, X, Y, Font, UIScale); Y += Line;
-		}
+		const FString Says = Warp && Warp->IsWarpEngaged() ? FString(Warp->WarpFactor > Warp->TranswarpStart + 0.001f ? TEXT("TRANSWARP") : TEXT("WARP"))
+			: FMath::IsNearlyZero(Throttle, 0.01) ? FString(TEXT("ALL STOP")) : Throttle < 0.0 ? FString(TEXT("REVERSE")) : Throttle >= 0.99 ? FString(TEXT("FULL IMPULSE")) : FString::Printf(TEXT("IMPULSE %d%%"), FMath::RoundToInt(Throttle * 100.0));
+		Helm.Add(TEXT("Throttle"), Says).Bar((float)FMath::Abs(Throttle), Throttle < 0 ? Salmon : Peach);
+		if (!FMath::IsNearlyZero(Movement->LastVerticalInput)) { Helm.Add(TEXT("Vertical"), Movement->LastVerticalInput > 0.f ? TEXT("UP") : TEXT("DOWN"), 1); }
 		if (Movement->bOrbitHold)
 		{
-			const double Alt = Movement->OrbitRadius - Movement->OrbitBodyRadius;
-			const double Period = Movement->GetOrbitPeriod();
-			const FString PeriodText = Period <= 0.0 ? TEXT("holding position") : (Period < 120.0 ? FString::Printf(TEXT("period %.0f s"), Period) : FString::Printf(TEXT("period %.1f min"), Period / 60.0));
 			if (Movement->bFollowingVessel)
 			{
 				const double TargetSpeed = Movement->OrbitBody ? Movement->OrbitBody->GetVelocity().Size() : 0.0;
-				DrawText(FString::Printf(TEXT("FOLLOWING  %s   range %s   target %s/s   (O releases, throttle circles, PgUp/PgDn range)"), *Movement->OrbitBodyName.ToUpper(), *FormatDistance(Movement->OrbitRadius), *FormatDistance(TargetSpeed)), Accent, X, Y, Font, UIScale); Y += Line;
+				Helm.Add(TEXT("Following"), Movement->OrbitBodyName.ToUpper(), 0, Sky).With(FString::Printf(TEXT("%s off, she makes %s/s. O releases, the throttle circles, PgUp and PgDn the range."), *FormatDistance(Movement->OrbitRadius), *FormatDistance(TargetSpeed)));
 			}
 			else
 			{
-				DrawText(FString::Printf(TEXT("ORBIT HOLD  %s   alt %s   %s   (O releases, PgUp/PgDn alt)"), *Movement->OrbitBodyName.ToUpper(), *FormatDistance(Alt), *PeriodText), Accent, X, Y, Font, UIScale); Y += Line;
+				const double Period = Movement->GetOrbitPeriod();
+				const FString Its = Period <= 0.0 ? FString(TEXT("holding position")) : Period < 120.0 ? FString::Printf(TEXT("once round in %.0f s"), Period) : FString::Printf(TEXT("once round in %.1f min"), Period / 60.0);
+				Helm.Add(TEXT("Orbit"), FString::Printf(TEXT("%s, %s up"), *Movement->OrbitBodyName.ToUpper(), *FormatDistance(Movement->OrbitRadius - Movement->OrbitBodyRadius)), 0, Sky).With(Its + TEXT(". O releases, PgUp and PgDn the height."));
 			}
 		}
-		if (const AShuttlecraftPawn* Shuttle = Cast<AShuttlecraftPawn>(Ship))
+		if (const AShuttlecraftPawn* Shuttle = Cast<AShuttlecraftPawn>(&Ship))
 		{
 			const AStarshipPawn* Home = Shuttle->Mothership.Get();
-			const double BayDist = Shuttle->DistanceToBay();
-			FString Status;
-			switch (Shuttle->GetPhase())
-			{
-			case EShuttlePhase::Launching: Status = TEXT("leaving the bay"); break;
-			case EShuttlePhase::Docking: Status = TEXT("docking"); break;
-			default: Status = BayDist >= 0.0 && BayDist <= Shuttle->DockRangeCm ? TEXT("bay in range, C docks") : TEXT("C docks within 500 m of the bay"); break;
-			}
-			DrawText(FString::Printf(TEXT("SHUTTLECRAFT   %s %s   %s"), Home ? *Home->GetCraftName().ToUpper() : TEXT("NO SHIP"), BayDist >= 0.0 ? *FormatDistance(BayDist) : TEXT(""), *Status), Accent, X, Y, Font, UIScale); Y += Line;
+			const double Bay = Shuttle->DistanceToBay();
+			const FString Does = Shuttle->GetPhase() == EShuttlePhase::Launching ? TEXT("Leaving the bay.") : Shuttle->GetPhase() == EShuttlePhase::Docking ? TEXT("Docking.") : Bay >= 0.0 && Bay <= Shuttle->DockRangeCm ? TEXT("The bay is in range: C docks.") : TEXT("C docks within 500 m of the bay.");
+			Helm.Add(TEXT("Home"), Home ? FString::Printf(TEXT("%s%s"), *Home->GetCraftName().ToUpper(), Bay >= 0.0 ? *(TEXT(", ") + FormatDistance(Bay)) : TEXT("")) : FString(TEXT("NO SHIP")), 0, Sky).With(Does);
 		}
 		if (Movement->GroundBody && Movement->AltitudeAGLCm >= 0.0 && !Movement->bOrbitHold)
 		{
-			FString GroundName = Movement->GroundBody->GetActorNameOrLabel();
-			if (const APlanetBody* GroundPlanet = Cast<APlanetBody>(Movement->GroundBody.Get())) { GroundName = GroundPlanet->GetDisplayName(); }
-			if (Movement->bLanded)
+			const APlanetBody* World = Cast<APlanetBody>(Movement->GroundBody.Get());
+			const FString Name = World ? World->GetDisplayName() : Movement->GroundBody->GetActorNameOrLabel();
+			const FString Sea = FString::Printf(TEXT("%s; the ground %s above the sea."), *Name, *FormatDistance(Movement->GroundHeightCm));
+			if (Movement->bLanded) { Helm.Add(TEXT("Landed"), Name.ToUpper(), 0, Sky).With(FString::Printf(TEXT("The ground %s above the sea. Throttle or PgUp lifts off."), *FormatDistance(Movement->GroundHeightCm))); }
+			else if (Movement->bTerrainFollow) { Helm.Add(TEXT("Following"), FString::Printf(TEXT("THE GROUND, %s up"), *FormatDistance(Movement->HoverAltitudeCm)), 0, Sky).With(Sea + TEXT(" PgUp and PgDn the height.")); }
+			else if (World && World->IsGiant() && Movement->AltitudeAGLCm < 1.0e8)
 			{
-				DrawText(FString::Printf(TEXT("LANDED  %s   ground %s above sea   (throttle or PgUp lifts off)"), *GroundName.ToUpper(), *FormatDistance(Movement->GroundHeightCm)), Accent, X, Y, Font, UIScale); Y += Line;
+				const float Bar = World->PressureBarAt(Movement->AltitudeAGLCm);
+				Helm.Add(TEXT("Altitude"), FormatDistance(Movement->AltitudeAGLCm) + TEXT(" over the deck"), 0, Bar > 3.f ? Alarm : Lcars::Ink).With(FString::Printf(TEXT("%s: no surface under the cloud."), *Name));
+				Helm.Add(TEXT("Pressure"), FString::Printf(TEXT("%.2f bar%s"), Bar, Bar > 3.f ? TEXT(", HULL STRESS") : TEXT("")), 0, Bar > 3.f ? Alarm : Lcars::Ink);
 			}
-			else if (Movement->bTerrainFollow)
-			{
-				DrawText(FString::Printf(TEXT("TERRAIN FOLLOW  %s   hover %s   ground %s above sea   (PgUp/PgDn height)"), *GroundName.ToUpper(), *FormatDistance(Movement->HoverAltitudeCm), *FormatDistance(Movement->GroundHeightCm)), Accent, X, Y, Font, UIScale); Y += Line;
-			}
-			else if (const APlanetBody* Giant = Cast<APlanetBody>(Movement->GroundBody.Get()); Giant && Giant->IsGiant() && Movement->AltitudeAGLCm < 1.0e8)
-			{
-				const float Bar = Giant->PressureBarAt(Movement->AltitudeAGLCm);
-				DrawText(FString::Printf(TEXT("ALTITUDE %s above the cloud deck   %.2f bar   %s   no surface%s"), *FormatDistance(Movement->AltitudeAGLCm), Bar, *GroundName.ToUpper(), Bar > 3.f ? TEXT("   HULL STRESS") : TEXT("")), Bar > 3.f ? Accent : Dim, X, Y, Font, UIScale); Y += Line;
-			}
-			else if (Movement->AltitudeAGLCm < 1.0e8)
-			{
-				DrawText(FString::Printf(TEXT("ALTITUDE %s above ground   ground %s above sea   %s"), *FormatDistance(Movement->AltitudeAGLCm), *FormatDistance(Movement->GroundHeightCm), *GroundName.ToUpper()), Dim, X, Y, Font, UIScale); Y += Line;
-			}
+			else if (Movement->AltitudeAGLCm < 1.0e8) { Helm.Add(TEXT("Altitude"), FormatDistance(Movement->AltitudeAGLCm), 0).With(Sea); }
 		}
-
-		{
-			const float SF = Ship->GetShieldFraction();
-			const FLinearColor ShieldColor = SF <= 0.f ? FLinearColor(1.f, 0.3f, 0.25f) : (SF < 0.35f ? FLinearColor(1.f, 0.75f, 0.3f) : Accent);
-			FString Alert;
-			if (Ship->Systems && Ship->Systems->GetAlert() != EAlertState::Green)
-			{
-				// Red alert blinks; yellow holds.
-				const bool bRed = Ship->Systems->GetAlert() == EAlertState::Red;
-				if (!bRed || FMath::Fmod(GetWorld()->GetTimeSeconds(), 1.f) < 0.65f) { Alert = FString::Printf(TEXT("   %s"), *UShipSystemsComponent::AlertName(Ship->Systems->GetAlert())); }
-			}
-			// The facings, when they differ: fore, aft, port, starboard as fractions of their own maxima.
-			FString Facings;
-			{
-				float Lo = 1.f, Hi = 0.f; int32 Pct[4];
-				for (int32 i = 0; i < 4; ++i) { const float f = Ship->ShieldFacingMax[i] > 0.f ? Ship->ShieldFacing[i] / Ship->ShieldFacingMax[i] : 0.f; Pct[i] = FMath::RoundToInt(f * 100.f); Lo = FMath::Min(Lo, f); Hi = FMath::Max(Hi, f); }
-				if (Hi - Lo > 0.02f || (Ship->Systems && Ship->Systems->GetReinforcedFacing() >= 0)) { Facings = FString::Printf(TEXT("  F%d A%d P%d S%d"), Pct[0], Pct[1], Pct[2], Pct[3]); }
-			}
-			DrawText(FString::Printf(TEXT("SHIELDS %3.0f%%%s%s   HULL %3.0f%%%s"), SF * 100.f, SF <= 0.f ? TEXT(" DOWN") : TEXT(""), *Facings, Ship->GetHullFraction() * 100.f, *Alert), ShieldColor, X, Y, Font, UIScale); Y += Line;
-			if (UGameClockSubsystem* Clock = UGameClockSubsystem::Get(this))
-			{
-				// The game clock: the scale in effect, what holds it below the request, and the ship's own time.
-				const float Sc = Clock->GetScale();
-				const FString Hold = Clock->HoldReason();
-				FString T = FString::Printf(TEXT("TIME %s"), *UGameClockSubsystem::Format(Sc));
-				if (!Hold.IsEmpty()) { T += FString::Printf(TEXT("   held: %s (%s asked)"), *Hold, *UGameClockSubsystem::Format(Clock->GetRequested())); }
-				else if (Clock->IsDriven()) { T += TEXT("   autopilot"); }
-				if (const UCrewRosterSubsystem* R = GetGameInstance() ? GetGameInstance()->GetSubsystem<UCrewRosterSubsystem>() : nullptr) { T += FString::Printf(TEXT("   stardate %s  %02d:00"), *R->StardateText(), R->GetHourOfDay()); }
-				DrawText(T, Sc > 1.5f ? Accent : Dim, X, Y, Font, UIScale); Y += Line;
-			}
-			if (Ship->Systems && !Ship->Systems->CaptainHasConn())
-			{
-				DrawText(FString::Printf(TEXT("CONN     %s has the conn"), *Ship->Systems->ConnName()), Accent, X, Y, Font, UIScale); Y += Line;
-			}
-			if (Ship->Systems)
-			{
-				// Damaged systems, one line, only when something is hurt.
-				FString Hurt;
-				for (int32 i = 0; i < (int32)EShipSystem::Count; ++i)
-				{
-					const FShipSystemState& St = Ship->Systems->GetSystem((EShipSystem)i);
-					if (St.Integrity < 0.995f) { Hurt += FString::Printf(TEXT("%s%s %d%%%s"), Hurt.IsEmpty() ? TEXT("") : TEXT("   "), *UShipSystemsComponent::SystemName((EShipSystem)i).ToUpper(), FMath::RoundToInt(St.Integrity * 100.f), St.bRepairing ? TEXT("*") : TEXT("")); }
-				}
-				if (!Hurt.IsEmpty()) { DrawText(Hurt, Warning, X, Y, Font, UIScale); Y += Line; }
-				const FShipCrew& Crew = Ship->Systems->GetCrew();
-				const float Air = Ship->Systems->GetAtmosphere();
-				if (Crew.Casualties() > 0 || Air < 0.95f || Ship->Systems->IsResupplying())
-				{
-					FString T = FString::Printf(TEXT("CREW %d FIT"), FMath::RoundToInt(Crew.Fit));
-					if (Crew.Injured >= 0.5f) { T += FString::Printf(TEXT("   %d WOUNDED"), FMath::RoundToInt(Crew.Injured)); }
-					if (Crew.Critical >= 0.5f) { T += FString::Printf(TEXT("   %d CRITICAL"), FMath::RoundToInt(Crew.Critical)); }
-					if (Crew.Dead >= 0.5f) { T += FString::Printf(TEXT("   %d DEAD"), FMath::RoundToInt(Crew.Dead)); }
-					if (Air < 0.95f) { T += FString::Printf(TEXT("   ATMOSPHERE %d%%"), FMath::RoundToInt(Air * 100.f)); }
-					if (Ship->Systems->IsResupplying()) { T += FString::Printf(TEXT("   RESUPPLYING %.0f s"), Ship->Systems->ResupplySecondsLeft()); }
-					DrawText(T, Air < 0.6f ? FLinearColor(1.f, 0.3f, 0.25f) : Warning, X, Y, Font, UIScale); Y += Line;
-				}
-			}
-			if (const UMissionSubsystem* Mis = Ship->GetGameInstance() ? Ship->GetGameInstance()->GetSubsystem<UMissionSubsystem>() : nullptr)
-			{
-				// The mission to steer by, and what is waiting on the board.
-				const FMission* Obj = Mis->Objective();
-				const int32 Offers = Mis->Open().Num() - Mis->Active().Num();
-				if (Obj)
-				{
-					FString T = FString::Printf(TEXT("MISSION  %s"), *Obj->Title.ToUpper());
-					// A loop in time: which pass of it this is, and how long until the fold closes again.
-					if (Obj->Kind == EMissionKind::TimeLoop) { T += FString::Printf(TEXT("   PASS %d   %.1f H"), Obj->Pass + 1, Mis->PassHoursLeft(*Obj)); }
-					// A leviathan alongside: how far off the beam it lies, and the hours of work before it is against the hull.
-					if (Obj->Kind == EMissionKind::Leviathan) { T += Mis->PassHoursLeft(*Obj) < 0.5 ? FString(TEXT("   AGAINST THE HULL")) : FString::Printf(TEXT("   %.0f KM OFF   %.0f H"), ALeviathan::StationCm(Mis->PassHoursLeft(*Obj)) / 1.0e5, Mis->PassHoursLeft(*Obj)); }
-					// A world under glass: the hours in its lamp.
-					if (Obj->Kind == EMissionKind::GlassWorld) { T += FString::Printf(TEXT("   LAMP %.0f H"), Mis->PassHoursLeft(*Obj)); }
-					// One of the ship's own boats, back: the hours of work before the hour it came from.
-					if (Obj->Kind == EMissionKind::LostBoat) { T += Mis->PassHoursLeft(*Obj) < 0.5 ? FString(TEXT("   OPENING")) : FString::Printf(TEXT("   OPENS IN %.0f H"), Mis->PassHoursLeft(*Obj)); }
-					if (Obj->Kind == EMissionKind::Assize) { T += FString::Printf(TEXT("   HELD   %.0f SITTING%s"), Mis->PassHoursLeft(*Obj), Mis->PassHoursLeft(*Obj) < 1.5 ? TEXT("") : TEXT("S")); }
-					if (Mis->TargetKindOf(*Obj) != EMissionTarget::None) { T += Mis->IsAtTarget(*Obj) ? TEXT("   IN RANGE") : FString::Printf(TEXT("   AT %s"), *Mis->TargetNameOf(*Obj).ToUpper()); }
-					if (Mis->Active().Num() > 1) { T += FString::Printf(TEXT("   +%d MORE"), Mis->Active().Num() - 1); }
-					if (Offers > 0 || Mis->Unread() > 0) { T += FString::Printf(TEXT("   (%d offered, %d unread)"), Offers, Mis->Unread()); }
-					DrawText(T, Mis->IsAtTarget(*Obj) ? FLinearColor(1.f, 0.85f, 0.45f) : Accent, X, Y, Font, UIScale); Y += Line;
-				}
-				else if (Offers > 0 || Mis->Unread() > 0) { DrawText(FString::Printf(TEXT("MISSIONS  %d offered, %d unread   (- opens the board)"), Offers, Mis->Unread()), Dim, X, Y, Font, UIScale); Y += Line; }
-			}
-			if (const UExplorationSubsystem* Ex = Ship->GetGameInstance() ? Ship->GetGameInstance()->GetSubsystem<UExplorationSubsystem>() : nullptr)
-			{
-				// New space: the catalogue star the ship is in and how far its chart has come; else the sector's count.
-				if (const FCatalogueEntry* E = Ex->Here())
-				{
-					FString T = FString::Printf(TEXT("CHART  %s"), *E->Designation.ToUpper());
-					if (!E->GivenName.IsEmpty()) { T += TEXT("  ") + E->GivenName.ToUpper(); }
-					T += FString::Printf(TEXT("   %s   %d WORLDS"), *UExplorationSubsystem::StateName(E->State).ToUpper(), E->Worlds);
-					if (E->State == EChartState::Charted)
-					{
-						FString Sys; TArray<FString> Keys; UScienceScannerComponent::SurveyKeys(GetWorld(), Ship->GetActorLocation(), Sys, Keys);
-						const UScienceLogSubsystem* L = Ship->GetGameInstance()->GetSubsystem<UScienceLogSubsystem>();
-						if (L && Keys.Num() > 0) { T += FString::Printf(TEXT("   SURVEY %d/%d"), L->CountScanned(Keys), Keys.Num()); }
-					}
-					if (!E->Contact.IsEmpty()) { T += FString::Printf(TEXT("   THE %s"), *E->Contact.ToUpper()); }
-					// What the Federation has here.
-					if (const UFrontierSubsystem* Fr = Ship->GetGameInstance()->GetSubsystem<UFrontierSubsystem>())
-					{
-						for (const FSettlement* St : Fr->InSystem(E->Name()))
-						{
-							if (St->Kind == ESettlementKind::Colony) { T += FString::Printf(TEXT("   COLONY %s %s"), *St->Name.ToUpper(), *FText::AsNumber((int32)St->Population).ToString()); }
-							else if (St->Kind == ESettlementKind::Starbase && !St->bCommissioned) { T += FString::Printf(TEXT("   %s WORKS %.0f H"), *St->Name.ToUpper(), FMath::Max(St->WorksHoursLeft, 1.0)); }
-							else { T += TEXT("   ") + St->Name.ToUpper(); }
-						}
-					}
-					DrawText(T, FLinearColor(0.7f, 1.f, 0.8f), X, Y, Font, UIScale); Y += Line;
-				}
-				else if (Ex->CountCharted() > 0) { DrawText(FString::Printf(TEXT("CHART  %d of %d charted"), Ex->CountCharted(), Ex->GetCatalogue().Num()), Dim, X, Y, Font, UIScale); Y += Line; }
-			}
-			// A rock on a course in this system: the world, the hours, the miss.
-			for (TActorIterator<AImpactor> It(GetWorld()); It; ++It)
-			{
-				if (FVector::Dist(It->GetActorLocation(), Ship->GetActorLocation()) > 6.0e15) { continue; }
-				const bool bHit = It->WillHit();
-				const FString T = FString::Printf(TEXT("IMPACT  %s   %s   %.1f H   %s"), *It->GetDisplayName().ToUpper(), *It->GetWorldName().ToUpper(), It->HoursToClosest(), bHit ? TEXT("ON COURSE") : *FString::Printf(TEXT("WILL MISS BY %s"), *FormatDistance(It->MissDistanceCm())));
-				DrawText(T, bHit ? FLinearColor(1.f, 0.35f, 0.3f) : FLinearColor(0.6f, 1.f, 0.6f), X, Y, Font, UIScale); Y += Line;
-			}
-			if (Ship->TractorBeam && Ship->TractorBeam->IsBeamActive() && Ship->TractorBeam->Target)
-			{
-				const AActor* Held = Ship->TractorBeam->Target;
-				const FString HeldName = Cast<ASpaceVessel>(Held) ? Cast<ASpaceVessel>(Held)->GetDisplayName() : Cast<ASpaceTarget>(Held) ? Cast<ASpaceTarget>(Held)->GetDisplayName() : Held->GetActorNameOrLabel();
-				DrawText(FString::Printf(TEXT("TRACTOR BEAM  %s   range %s   (B releases)"), *HeldName.ToUpper(), *FormatDistance(Ship->TractorBeam->GetRangeCm())), Accent, X, Y, Font, UIScale); Y += Line;
-			}
-		}
-		const FRotator Rot = Ship->GetActorRotation();
-		DrawText(FString::Printf(TEXT("HEADING  %03d  PITCH %+03d  ROLL %+03d"), FMath::RoundToInt(FRotator::ClampAxis(Rot.Yaw)), FMath::RoundToInt(Rot.Pitch), FMath::RoundToInt(Rot.Roll)), Dim, X, Y, Font, UIScale); Y += Line;
-		DrawText(FString::Printf(TEXT("POSITION %s from the star"), *FormatDistance(Ship->GetUniversePosition().Size())), Dim, X, Y, Font, UIScale); Y += Line * 1.4f;
+		if (Movement->bProximityLimited) { Helm.Add(TEXT("Proximity"), Movement->ProximityBodyName.ToUpper(), 0, Orange).With(FString::Printf(TEXT("closing speed held to %s"), *FormatSpeed(Movement->ProximityCap))); }
+		const FRotator Rot = Ship.GetActorRotation();
+		Helm.Add(TEXT("Heading"), FString::Printf(TEXT("%03d, pitch %+d, roll %+d"), FMath::RoundToInt(FRotator::ClampAxis(Rot.Yaw)) % 360, FMath::RoundToInt(Rot.Pitch), FMath::RoundToInt(Rot.Roll)), 2);
+		Helm.Add(TEXT("Position"), FormatDistance(Ship.GetUniversePosition().Size()) + TEXT(" from the star"), 3);
 	}
 
 	if (Warp)
 	{
-		FString State;
-		FLinearColor StateColor = Dim;
+		FString State; FLinearColor StateColor = Lcars::Ink;
 		switch (Warp->GetState())
 		{
 		case EWarpState::Idle: State = TEXT("STANDBY"); break;
-		case EWarpState::Charging: State = FString::Printf(TEXT("CHARGING %d%%"), FMath::RoundToInt(Warp->GetChargeProgress() * 100.f)); StateColor = Warning; break;
-		case EWarpState::Jumping: State = TEXT("ENGAGING"); StateColor = Warning; break;
-		case EWarpState::AtWarp: State = TEXT("AT WARP"); StateColor = Accent; break;
-		case EWarpState::Dropping: State = TEXT("DROPPING TO IMPULSE"); StateColor = Warning; break;
+		case EWarpState::Charging: State = FString::Printf(TEXT("CHARGING %d%%"), FMath::RoundToInt(Warp->GetChargeProgress() * 100.f)); StateColor = Orange; break;
+		case EWarpState::Jumping: State = TEXT("ENGAGING"); StateColor = Orange; break;
+		case EWarpState::AtWarp: State = TEXT("AT WARP"); StateColor = Sky; break;
+		case EWarpState::Dropping: State = TEXT("DROPPING TO IMPULSE"); StateColor = Orange; break;
 		}
 		// (A core shut down cold to get out of a fold in time: no warp until it is lit again.)
-		if (const UMissionSubsystem* Cold = Ship->GetGameInstance() ? Ship->GetGameInstance()->GetSubsystem<UMissionSubsystem>() : nullptr)
-		{
-			if (Cold->IsDriveCold()) { State = FString::Printf(TEXT("CORE COLD %.1f H"), Cold->DriveColdHoursLeft()); StateColor = Warning; }
-		}
-		DrawText(FString::Printf(TEXT("WARP %.1f   %s   [%s]"), Warp->WarpFactor, *State, Ship->GetWarpVisualMode() == EWarpVisualMode::Relativistic ? TEXT("RELATIVISTIC") : TEXT("CLASSIC")), StateColor, X, Y, Font, UIScale); Y += Line;
-		DrawText(FString::Printf(TEXT("  cruise %s"), *FormatSpeed(Warp->GetWarpSpeedForFactor(Warp->WarpFactor))), Dim, X, Y, SmallFont, UIScale); Y += Line * 1.4f;
+		if (Mis && Mis->IsDriveCold()) { State = FString::Printf(TEXT("CORE COLD, %.1f h"), Mis->DriveColdHoursLeft()); StateColor = Orange; }
+		Drive.Add(FString::Printf(TEXT("Warp %.1f"), Warp->WarpFactor), State, 0, StateColor);
+		FFlightLine& Cruise = Drive.Add(TEXT("Cruise"), FormatSpeed(Warp->GetWarpSpeedForFactor(Warp->WarpFactor)), 2);
+		if (Ship.GetWarpVisualMode() == EWarpVisualMode::Relativistic) { Cruise.With(TEXT("relativistic view")); }
 	}
-	if (Ship->Movement && Ship->Movement->bProximityLimited)
+
 	{
-		DrawText(FString::Printf(TEXT("PROXIMITY  %s   closing speed held to %s"), *Ship->Movement->ProximityBodyName.ToUpper(), *FormatSpeed(Ship->Movement->ProximityCap)), Warning, X, Y, Font, UIScale); Y += Line;
+		const EAlertState Alert = Ship.Systems ? Ship.Systems->GetAlert() : EAlertState::Green;
+		if (Alert != EAlertState::Green) { Hull.Add(TEXT("Condition"), UShipSystemsComponent::AlertName(Alert), 0, Alert == EAlertState::Red ? Alarm : Gold); }
+		const float SF = Ship.GetShieldFraction();
+		FFlightLine& Shields = Hull.Add(TEXT("Shields"), SF <= 0.f ? FString(TEXT("DOWN")) : FString::Printf(TEXT("%.0f%%"), SF * 100.f), 0, SF <= 0.f ? Alarm : SF < 0.35f ? Gold : Lcars::Ink).Bar(SF, SF < 0.35f ? Salmon : Sky);
+		// The facings, when they differ, as fractions of their own maxima.
+		float Lo = 1.f, Hi = 0.f; int32 Pct[4];
+		for (int32 i = 0; i < 4; ++i) { const float f = Ship.ShieldFacingMax[i] > 0.f ? Ship.ShieldFacing[i] / Ship.ShieldFacingMax[i] : 0.f; Pct[i] = FMath::RoundToInt(f * 100.f); Lo = FMath::Min(Lo, f); Hi = FMath::Max(Hi, f); }
+		if (Hi - Lo > 0.02f || (Ship.Systems && Ship.Systems->GetReinforcedFacing() >= 0)) { Shields.With(FString::Printf(TEXT("forward %d, aft %d, port %d, starboard %d"), Pct[0], Pct[1], Pct[2], Pct[3])); }
+		const float HF = Ship.GetHullFraction();
+		Hull.Add(TEXT("Hull"), FString::Printf(TEXT("%.0f%%"), HF * 100.f), 0, HF < 0.35f ? Alarm : Lcars::Ink).Bar(HF, HF < 0.35f ? Salmon : Green);
+	}
+	if (Ship.Systems)
+	{
+		if (!Ship.Systems->CaptainHasConn()) { Hull.Add(TEXT("Conn"), Ship.Systems->ConnName().ToUpper(), 1, Sky); }
+		// Damaged systems, only when something is hurt.
+		FString Hurt; bool bMending = false;
+		for (int32 i = 0; i < (int32)EShipSystem::Count; ++i)
+		{
+			const FShipSystemState& St = Ship.Systems->GetSystem((EShipSystem)i);
+			if (St.Integrity >= 0.995f) { continue; }
+			Hurt += FString::Printf(TEXT("%s%s %d%%%s"), Hurt.IsEmpty() ? TEXT("") : TEXT(", "), *UShipSystemsComponent::SystemName((EShipSystem)i), FMath::RoundToInt(St.Integrity * 100.f), St.bRepairing ? TEXT("*") : TEXT("")); bMending |= St.bRepairing;
+		}
+		if (!Hurt.IsEmpty()) { FFlightLine& L = Hull.Add(TEXT("Damage"), Hurt, 0, Orange); if (bMending) { L.With(TEXT("* under repair")); } }
+		const FShipCrew& Crew = Ship.Systems->GetCrew();
+		const float Air = Ship.Systems->GetAtmosphere();
+		if (Crew.Casualties() > 0)
+		{
+			FString T = FString::Printf(TEXT("%d fit"), FMath::RoundToInt(Crew.Fit));
+			if (Crew.Injured >= 0.5f) { T += FString::Printf(TEXT(", %d wounded"), FMath::RoundToInt(Crew.Injured)); }
+			if (Crew.Critical >= 0.5f) { T += FString::Printf(TEXT(", %d critical"), FMath::RoundToInt(Crew.Critical)); }
+			if (Crew.Dead >= 0.5f) { T += FString::Printf(TEXT(", %d dead"), FMath::RoundToInt(Crew.Dead)); }
+			Hull.Add(TEXT("Crew"), T, 1, Orange);
+		}
+		if (Air < 0.95f) { Hull.Add(TEXT("Air"), FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Air * 100.f)), 0, Air < 0.6f ? Alarm : Orange).Bar(Air, Air < 0.6f ? Salmon : Orange); }
+		if (Ship.Systems->IsResupplying()) { Hull.Add(TEXT("Stores"), FString::Printf(TEXT("coming aboard, %.0f s"), Ship.Systems->ResupplySecondsLeft()), 1, Sky); }
 	}
 
 	if (Weapons)
 	{
-		DrawText(TEXT("PHASERS"), Dim, X, Y, Font, UIScale);
-		DrawBar(X + 110.f * UIScale, Y + 3.f * UIScale, 160.f * UIScale, 8.f * UIScale, Weapons->GetPhaserEnergy(), Weapons->IsFiringPhasers() ? Warning : FLinearColor(1.f, 0.65f, 0.25f)); Y += Line;
-		// One bar per torpedo tube: each reloads on its own.
-		DrawText(Weapons->GetNumTubes() > 1 ? TEXT("TUBES") : TEXT("TORPEDO"), Dim, X, Y, Font, UIScale);
-		{
-			const int32 Tubes = FMath::Max(Weapons->GetNumTubes(), 1);
-			const float Gap = 6.f * UIScale;
-			const float BarW = (160.f * UIScale - Gap * (Tubes - 1)) / Tubes;
-			for (int32 t = 0; t < Tubes; ++t)
-			{
-				const float Ready = Weapons->GetTubeReadiness(t);
-				DrawBar(X + 110.f * UIScale + t * (BarW + Gap), Y + 3.f * UIScale, BarW, 8.f * UIScale, Ready, Ready >= 1.f ? FLinearColor(1.f, 0.3f, 0.1f) : Dim);
-			}
-			Y += Line;
-		}
-
+		const float Charge = Weapons->GetPhaserEnergy();
+		Arms.Add(TEXT("Phasers"), Weapons->IsFiringPhasers() ? FString(TEXT("FIRING")) : FString::Printf(TEXT("%.0f%%"), Charge * 100.f), 1, Weapons->IsFiringPhasers() ? Orange : Lcars::Ink).Bar(Charge, Weapons->IsFiringPhasers() ? Orange : Gold);
+		// One bar a tube: each reloads on its own.
+		const int32 Tubes = FMath::Max(Weapons->GetNumTubes(), 1); int32 Ready = 0;
+		for (int32 t = 0; t < Tubes; ++t) { Ready += Weapons->GetTubeReadiness(t) >= 1.f ? 1 : 0; }
+		FFlightLine& L = Arms.Add(Tubes > 1 ? TEXT("Tubes") : TEXT("Tube"), Ready == Tubes ? FString(TEXT("LOADED")) : Ready > 0 ? FString::Printf(TEXT("%d LOADED"), Ready) : FString(TEXT("LOADING")), 1);
+		for (int32 t = 0; t < Tubes; ++t) { L.Bar(Weapons->GetTubeReadiness(t), Salmon); }
 		if (const AActor* Target = Weapons->LockedTarget)
 		{
-			const double Dist = FVector::Dist(Target->GetActorLocation(), Ship->GetActorLocation());
 			// (A rock or a creature with a name of its own is called by it: an impactor, a leviathan.)
-			DrawText(FString::Printf(TEXT("TARGET   %s  %s"), Cast<ASpaceTarget>(Target) ? *Cast<ASpaceTarget>(Target)->GetDisplayName() : *Target->GetActorNameOrLabel(), *FormatDistance(Dist)), Warning, X, Y, Font, UIScale); Y += Line;
-
-			// Target box in screen space.
-			FVector Screen = Project(Target->GetActorLocation());
-			if (Screen.Z > 0.f)
-			{
-				const float S = 18.f * UIScale;
-				const FLinearColor BoxColor(Warning.R, Warning.G, Warning.B, 0.9f);
-				DrawLine(Screen.X - S, Screen.Y - S, Screen.X - S * 0.4f, Screen.Y - S, BoxColor, 1.5f);
-				DrawLine(Screen.X - S, Screen.Y - S, Screen.X - S, Screen.Y - S * 0.4f, BoxColor, 1.5f);
-				DrawLine(Screen.X + S, Screen.Y - S, Screen.X + S * 0.4f, Screen.Y - S, BoxColor, 1.5f);
-				DrawLine(Screen.X + S, Screen.Y - S, Screen.X + S, Screen.Y - S * 0.4f, BoxColor, 1.5f);
-				DrawLine(Screen.X - S, Screen.Y + S, Screen.X - S * 0.4f, Screen.Y + S, BoxColor, 1.5f);
-				DrawLine(Screen.X - S, Screen.Y + S, Screen.X - S, Screen.Y + S * 0.4f, BoxColor, 1.5f);
-				DrawLine(Screen.X + S, Screen.Y + S, Screen.X + S * 0.4f, Screen.Y + S, BoxColor, 1.5f);
-				DrawLine(Screen.X + S, Screen.Y + S, Screen.X + S, Screen.Y + S * 0.4f, BoxColor, 1.5f);
-			}
+			const FString Name = Cast<ASpaceTarget>(Target) ? Cast<ASpaceTarget>(Target)->GetDisplayName() : Cast<ASpaceVessel>(Target) ? Cast<ASpaceVessel>(Target)->GetDisplayName() : Target->GetActorNameOrLabel();
+			Arms.Add(TEXT("Target"), FString::Printf(TEXT("%s, %s"), *Name.ToUpper(), *FormatDistance(FVector::Dist(Target->GetActorLocation(), Ship.GetActorLocation()))), 0, Orange);
 		}
-		else
+		else { Arms.Add(TEXT("Target"), TEXT("none"), 2, Dim).With(TEXT("T locks the nearest")); }
+	}
+	if (Ship.TractorBeam && Ship.TractorBeam->IsBeamActive() && Ship.TractorBeam->Target)
+	{
+		const AActor* Held = Ship.TractorBeam->Target;
+		const FString Name = Cast<ASpaceVessel>(Held) ? Cast<ASpaceVessel>(Held)->GetDisplayName() : Cast<ASpaceTarget>(Held) ? Cast<ASpaceTarget>(Held)->GetDisplayName() : Held->GetActorNameOrLabel();
+		Arms.Add(TEXT("Tractor"), FString::Printf(TEXT("%s, %s"), *Name.ToUpper(), *FormatDistance(Ship.TractorBeam->GetRangeCm())), 0, Sky).With(TEXT("B releases"));
+	}
+
+	// A rock on a course in this system: the world, the hours, the miss.
+	for (TActorIterator<AImpactor> It(GetWorld()); It; ++It)
+	{
+		if (FVector::Dist(It->GetActorLocation(), Ship.GetActorLocation()) > 6.0e15) { continue; }
+		const bool bHit = It->WillHit();
+		Duty.Add(TEXT("Impact"), FString::Printf(TEXT("%s, %.1f h"), *It->GetWorldName().ToUpper(), It->HoursToClosest()), 0, bHit ? Alarm : Green)
+			.With(bHit ? FString::Printf(TEXT("%s is on course to strike"), *It->GetDisplayName()) : FString::Printf(TEXT("%s will miss by %s"), *It->GetDisplayName(), *FormatDistance(It->MissDistanceCm())));
+	}
+	if (Mis)
+	{
+		// The mission to steer by, and what is waiting on the board.
+		const int32 Offers = Mis->Open().Num() - Mis->Active().Num(), Unread = Mis->Unread();
+		TArray<FString> Waiting;
+		if (Offers > 0) { Waiting.Add(FString::Printf(TEXT("%d offered"), Offers)); }
+		if (Unread > 0) { Waiting.Add(FString::Printf(TEXT("%d unread"), Unread)); }
+		if (const FMission* Obj = Mis->Objective())
 		{
-			DrawText(TEXT("TARGET   none  (T to lock)"), Dim, X, Y, Font, UIScale); Y += Line;
+			const bool bAt = Mis->IsAtTarget(*Obj);
+			TArray<FString> Notes;
+			if (const FString Its = MissionStands(*Mis, *Obj); !Its.IsEmpty()) { Notes.Add(Its); }
+			if (Mis->TargetKindOf(*Obj) != EMissionTarget::None) { Notes.Add(bAt ? FString(TEXT("in range")) : TEXT("at ") + Mis->TargetNameOf(*Obj)); }
+			if (Mis->Active().Num() > 1) { Notes.Add(FString::Printf(TEXT("%d more in hand"), Mis->Active().Num() - 1)); }
+			Notes.Append(Waiting);
+			FFlightLine& L = Duty.Add(TEXT("Mission"), Obj->Title.ToUpper(), 0, bAt ? Gold : Peach);
+			if (Notes.Num()) { L.With(FString::Join(Notes, TEXT(", "))); }
 		}
+		else if (Waiting.Num()) { Duty.Add(TEXT("Missions"), FString::Join(Waiting, TEXT(", ")), 1).With(TEXT("-  opens the board")); }
 	}
-	DrawText(FString::Printf(TEXT("NAV FILTER   %s   (I cycles)"), *NavFilterName()), NavFilter == ENavFilter::All ? Dim : Accent, X, Y, Font, UIScale); Y += Line;
-	DrawScienceRows(Ship, X, Y, Line, UIScale);
+	if (const UExplorationSubsystem* Ex = GI ? GI->GetSubsystem<UExplorationSubsystem>() : nullptr)
+	{
+		// New space: the catalogue star the ship is in and how far its chart has come; else the sector's count.
+		if (const FCatalogueEntry* E = Ex->Here())
+		{
+			TArray<FString> Notes;
+			Notes.Add(FString::Printf(TEXT("%s, %d worlds"), *UExplorationSubsystem::StateName(E->State).ToLower(), E->Worlds));
+			if (!E->Contact.IsEmpty()) { Notes.Add(TEXT("the ") + E->Contact); }
+			// What the Federation has here.
+			if (const UFrontierSubsystem* Fr = GI->GetSubsystem<UFrontierSubsystem>())
+			{
+				for (const FSettlement* St : Fr->InSystem(E->Name()))
+				{
+					if (St->Kind == ESettlementKind::Colony) { Notes.Add(FString::Printf(TEXT("the colony %s, %s"), *St->Name, *FText::AsNumber((int32)St->Population).ToString())); }
+					else if (St->Kind == ESettlementKind::Starbase && !St->bCommissioned) { Notes.Add(FString::Printf(TEXT("%s, %.0f h of work left"), *St->Name, FMath::Max(St->WorksHoursLeft, 1.0))); }
+					else { Notes.Add(St->Name); }
+				}
+			}
+			Duty.Add(TEXT("Chart"), E->GivenName.IsEmpty() ? E->Designation.ToUpper() : FString::Printf(TEXT("%s, %s"), *E->GivenName.ToUpper(), *E->Designation.ToUpper()), 1, Green).With(FString::Join(Notes, TEXT("; ")));
+		}
+		else if (Ex->CountCharted() > 0) { Duty.Add(TEXT("Chart"), FString::Printf(TEXT("%d of %d charted"), Ex->CountCharted(), Ex->GetCatalogue().Num()), 3); }
+	}
+	ReadScience(Ship, Duty);
+	Duty.Add(TEXT("Markers"), NavFilterName(), NavFilter == ENavFilter::All ? 3 : 1, NavFilter == ENavFilter::All ? Dim : Sky).With(TEXT("I  the next kind"));
 
-	if (bShowNavMarkers)
-	{
-		DrawNavMarkers(Ship, UIScale);
-	}
-	if (bShowMinimap)
-	{
-		DrawMinimap(Ship, UIScale);
-	}
-
-	// ---- Right panel: camera + help ----
-	const float RX = Canvas->ClipX - 330.f * UIScale;
-	float RY = 32.f * UIScale;
-	FString CamName;
-	switch (Ship->GetCameraMode())
-	{
-	case EStarshipCameraMode::Chase: CamName = TEXT("CHASE"); break;
-	case EStarshipCameraMode::Bridge: CamName = TEXT("BRIDGE"); break;
-	case EStarshipCameraMode::Cinematic: CamName = TEXT("CINEMATIC"); break;
-	case EStarshipCameraMode::Front: CamName = TEXT("FRONT"); break;
-	case EStarshipCameraMode::Port: CamName = TEXT("PORT"); break;
-	case EStarshipCameraMode::Starboard: CamName = TEXT("STARBOARD"); break;
-	case EStarshipCameraMode::Top: CamName = TEXT("TOP"); break;
-	case EStarshipCameraMode::Bottom: CamName = TEXT("BOTTOM"); break;
-	case EStarshipCameraMode::Stern: CamName = TEXT("STERN"); break;
-	case EStarshipCameraMode::Bay: CamName = TEXT("BAY"); break;
-	}
-	DrawText(FString::Printf(TEXT("CAMERA %s%s"), *CamName, Ship->IsFreeLooking() ? TEXT("  (free look)") : TEXT("")), Accent, RX, RY, Font, UIScale); RY += Line * 1.4f;
-
-	if (bShowHelp)
-	{
-		DrawText(TEXT("Esc  menu      M  star chart      /  science log      H  controls      Tab  HUD"), Dim, RX, RY, SmallFont, UIScale); RY += Line * 0.85f;
-	}
-
-	// ---- Centre: warp charge ----
-	if (Warp && Warp->GetState() == EWarpState::Charging)
-	{
-		const float W = 240.f * UIScale;
-		DrawBar(Canvas->ClipX * 0.5f - W * 0.5f, Canvas->ClipY * 0.5f + 40.f * UIScale, W, 10.f * UIScale, Warp->GetChargeProgress(), Accent);
-	}
+	for (FFlightBlock* B : { &Helm, &Drive, &Hull, &Arms, &Duty }) { if (B->Lines.Num()) { Out.Left.Add(MoveTemp(*B)); } }
 }
 
-void AStarshipHUD::DrawPersonHUD(const APersonPawn* Person, UFont* Font, UFont* SmallFont, float UIScale)
+void AStarshipHUD::ReadPerson(const APersonPawn& Person, FFlightReadout& Out)
 {
-	const float Line = 18.f * UIScale;
-	const FLinearColor Dim(1, 1, 1, 0.75f);
-	DrawReticle(UIScale);
-
-	float X = 32.f * UIScale;
-	float Y = 32.f * UIScale;
-	const AStarshipPawn* Craft = Person->Craft.Get();
-	if (Person->IsAboard())
+	using namespace Lcars;
+	const AStarshipPawn* Craft = Person.Craft.Get();
+	const FString Name = Craft ? Craft->GetCraftName().ToUpper() : FString(TEXT("NO SHIP"));
+	FFlightBlock Suit, Hull, Keys;
+	Hull.Name = TEXT("Ship"); Hull.Color = Sky; Keys.Name = TEXT("Keys"); Keys.Color = Lilac;
+	if (Person.IsAboard())
 	{
 		// Walking the decks: where we are, who has the ship, how she is, and what F does here.
-		DrawText(FString::Printf(TEXT("ABOARD   %s"), Craft ? *Craft->GetCraftName().ToUpper() : TEXT("")), Accent, X, Y, Font, UIScale); Y += Line * 1.4f;
-		DrawText(FString::Printf(TEXT("%s   DECK %s"), *Person->PlaceName().ToUpper(), *Person->PlaceDeck().ToUpper()), Accent, X, Y, Font, UIScale); Y += Line;
+		Out.Title = TEXT("Aboard"); Out.Registry = Name;
+		Suit.Name = FString::Printf(TEXT("Deck %s"), *Person.PlaceDeck()); Suit.Color = Peach;
+		Suit.Add(TEXT("Here"), Person.PlaceName().ToUpper(), 0, Peach);
+		if (const FString Hint = Person.UseHint(); !Hint.IsEmpty())
+		{
+			// ("F  the chair": the key and what it does; or only a word on what is near.)
+			const bool bDoes = Hint.StartsWith(TEXT("F "));
+			Suit.Add(bDoes ? TEXT("F") : TEXT("Near"), bDoes ? Hint.Mid(2).TrimStart() : Hint, 0, bDoes ? Gold : Dim);
+		}
 		if (Craft && Craft->Systems)
 		{
-			DrawText(FString::Printf(TEXT("CONN     %s has the conn"), *Craft->Systems->ConnName()), Dim, X, Y, Font, UIScale); Y += Line;
-			const float SF = Craft->GetShieldFraction();
 			const EAlertState A = Craft->Systems->GetAlert();
-			const FString AlertText = A != EAlertState::Green ? FString::Printf(TEXT("   %s"), *UShipSystemsComponent::AlertName(A)) : FString();
-			DrawText(FString::Printf(TEXT("SHIELDS %3.0f%%   HULL %3.0f%%   %s%s"), SF * 100.f, Craft->GetHullFraction() * 100.f, *FormatSpeed(Craft->Movement ? Craft->Movement->GetSpeed() : 0.0), *AlertText), A == EAlertState::Red ? FLinearColor(1.f, 0.3f, 0.25f) : (A == EAlertState::Yellow ? FLinearColor(1.f, 0.75f, 0.3f) : Dim), X, Y, Font, UIScale); Y += Line;
+			if (A != EAlertState::Green) { Hull.Add(TEXT("Condition"), UShipSystemsComponent::AlertName(A), 0, A == EAlertState::Red ? Alarm : Gold); }
+			Hull.Add(TEXT("Conn"), Craft->Systems->ConnName().ToUpper());
+			const float SF = Craft->GetShieldFraction(), HF = Craft->GetHullFraction();
+			Hull.Add(TEXT("Shields"), FString::Printf(TEXT("%.0f%%"), SF * 100.f)).Bar(SF, SF < 0.35f ? Salmon : Sky);
+			Hull.Add(TEXT("Hull"), FString::Printf(TEXT("%.0f%%"), HF * 100.f)).Bar(HF, HF < 0.35f ? Salmon : Green);
+			Hull.Add(TEXT("Speed"), FormatSpeed(Craft->Movement ? Craft->Movement->GetSpeed() : 0.0), 1);
 		}
-		const FString Hint = Person->UseHint();
-		if (!Hint.IsEmpty()) { DrawText(Hint, Hint.StartsWith(TEXT("F ")) ? Accent : Dim, X, Y, Font, UIScale); Y += Line; }
-		Y += Line * 0.4f;
-		DrawText(TEXT("W A S D walk   Shift run   Q E turn   F use"), Dim, X, Y, SmallFont, UIScale); Y += Line;
-		DrawText(TEXT(",  engineering    .  tactical    ;  sickbay    '  systems display"), Dim, X, Y, SmallFont, UIScale); Y += Line;
-		const float RX = Canvas->ClipX - 330.f * UIScale;
-		float RY = 32.f * UIScale;
-		DrawText(TEXT("CAMERA HELMET"), Accent, RX, RY, Font, UIScale); RY += Line * 1.4f;
-		if (bShowHelp) { DrawText(TEXT("Esc  menu      M  star chart      /  science log      H  controls      Tab  HUD"), Dim, RX, RY, SmallFont, UIScale); }
+		Keys.Add(TEXT("Move"), TEXT("W A S D, Shift runs, Q E turn"), 2, Dim);
+		Keys.Add(TEXT("Boards"), TEXT(",  .  ;  '"), 2, Dim).With(TEXT("engineering, tactical, sickbay, the systems display"));
+	}
+	else
+	{
+		Out.Title = TEXT("Away team"); Out.Registry = Name;
+		Suit.Name = TEXT("Suit"); Suit.Color = Peach;
+		Suit.Add(TEXT("Here"), Person.FrameDescription(), 0, Peach);
+		// Speed relative to what we stand on or float beside; height of the feet when a world is under us.
+		Suit.Add(TEXT("Speed"), FormatSpeed(Person.Velocity.Size()));
+		if (const APlanetBody* P = Person.GroundPlanet.Get())
+		{
+			Suit.Add(TEXT("Gravity"), FString::Printf(TEXT("%.2f g"), Person.GravityCmS2 / 981.0)).With(FString::Printf(TEXT("%.1f m/s\u00B2 on %s"), Person.GravityCmS2 / 100.0, *P->GetDisplayName()));
+			if (Person.AltitudeCm >= 0.0 && !(Person.bGrounded && Person.Frame == EPersonFrame::Ground)) { Suit.Add(TEXT("Height"), FormatDistance(Person.AltitudeCm)); }
+			if (Person.LastJumpHeightCm > 5.0) { Suit.Add(TEXT("Last jump"), FString::Printf(TEXT("%.2f m"), Person.LastJumpHeightCm / 100.0), 2, Dim); }
+		}
+		else { Suit.Add(TEXT("Gravity"), TEXT("none")); }
+		Suit.Add(TEXT("Boots"), Person.bBootsArmed ? (Person.Frame == EPersonFrame::Hull && Person.bGrounded ? TEXT("HOLDING") : TEXT("ARMED")) : TEXT("OFF"), 0, Person.bBootsArmed ? Sky : Dim).With(TEXT("B  on and off"));
+		if (Craft && Person.bBeamedDown)
+		{
+			const double D = FVector::Dist(Person.GetActorLocation(), Craft->GetActorLocation());
+			const bool bIn = D <= Craft->TransporterRangeCm;
+			Hull.Add(TEXT("Beam up"), FormatDistance(D), 0, bIn ? Gold : Dim).With(bIn ? TEXT("F  beams up") : TEXT("out of the transporter's range"));
+		}
+		else if (Craft)
+		{
+			const bool bCan = Person.CanBoard();
+			Hull.Add(TEXT("Airlock"), FormatDistance(FMath::Max(Person.DistanceToAirlock(), 0.0)), 0, bCan ? Gold : Lcars::Ink).With(bCan ? TEXT("F  boards") : TEXT("F boards from the hull, or within 10 m of the hatch"));
+		}
+		if (!Person.bGrounded) { Keys.Add(TEXT("Pack"), TEXT("W A S D, PgUp, PgDn"), 2, Dim).With(TEXT("X brakes, Q and E roll")); }
+		else { Keys.Add(TEXT("Move"), TEXT("W A S D, Shift runs, Q E turn"), 2, Dim).With(TEXT("Space jumps")); }
+		Keys.Add(TEXT("Markers"), NavFilterName(), 3, NavFilter == ENavFilter::All ? Dim : Sky).With(TEXT("I  the next kind"));
+	}
+	if (!bShowHelp) { Keys.Lines.Reset(); }
+	for (FFlightBlock* B : { &Suit, &Hull, &Keys }) { if (B->Lines.Num()) { Out.Left.Add(MoveTemp(*B)); } }
+}
+
+static TAutoConsoleVariable<float> CVarLoading(TEXT("slonk.UI.Loading"), -1.f, TEXT("Dev: shows the loading screen as it is at that much done, 0 to 1 (below 0: only while the game loads)"));
+
+void AStarshipHUD::ReadLoading(FLoadingReadout& Out) const
+{
+	if (const float Shown = CVarLoading.GetValueOnGameThread(); Shown >= 0.f)
+	{
+		Out.bOn = true; Out.Progress = FMath::Min(Shown, 1.f); Out.Elapsed = 12.f; Out.Total = 40; Out.Done = FMath::FloorToInt(Out.Progress * 40.f);
+		Out.Now = TEXT("Raising the mountains of Zoris"); Out.Recent = { TEXT("The hull"), TEXT("The bridge and the decks under it"), TEXT("The sky"), TEXT("The worlds of this system") };
 		return;
 	}
-	DrawText(FString::Printf(TEXT("AWAY TEAM   %s"), Craft ? *Craft->GetCraftName().ToUpper() : TEXT("")), Accent, X, Y, Font, UIScale); Y += Line * 1.4f;
-	DrawText(Person->FrameDescription(), Accent, X, Y, Font, UIScale); Y += Line;
+	const USlonkLoadSubsystem* Load = USlonkLoadSubsystem::Get(this);
+	Out.bOn = Load && !Load->IsInitialLoadDone();
+	if (!Out.bOn) { return; }
+	Out.Progress = Load->GetProgress(); Out.Elapsed = Load->GetElapsedSeconds(); Out.Done = Load->GetTasksDone(); Out.Total = Load->GetTasksTotal();
+	Out.Now = Load->GetCurrentLabel(); Out.Recent = Load->GetRecentLabels();
+}
 
-	// Speed relative to what we stand on or float beside; height of the feet when a world is under us.
-	DrawText(FString::Printf(TEXT("SPEED    %s"), *FormatSpeed(Person->Velocity.Size())), Dim, X, Y, Font, UIScale); Y += Line;
-	if (const APlanetBody* P = Person->GroundPlanet.Get())
-	{
-		DrawText(FString::Printf(TEXT("GRAVITY  %.2f g   (%.1f m/s%s)   %s"), Person->GravityCmS2 / 981.0, Person->GravityCmS2 / 100.0, TEXT("\u00B2"), *P->GetDisplayName().ToUpper()), Dim, X, Y, Font, UIScale); Y += Line;
-		if (Person->AltitudeCm >= 0.0 && !(Person->bGrounded && Person->Frame == EPersonFrame::Ground))
-		{
-			DrawText(FString::Printf(TEXT("HEIGHT   %s above the ground"), *FormatDistance(Person->AltitudeCm)), Dim, X, Y, Font, UIScale); Y += Line;
-		}
-		if (Person->LastJumpHeightCm > 5.0)
-		{
-			DrawText(FString::Printf(TEXT("LAST JUMP  %.2f m"), Person->LastJumpHeightCm / 100.0), Dim, X, Y, SmallFont, UIScale); Y += Line;
-		}
-	}
-	else
-	{
-		DrawText(TEXT("GRAVITY  none"), Dim, X, Y, Font, UIScale); Y += Line;
-	}
-	DrawText(FString::Printf(TEXT("BOOTS    %s   (B)"), Person->bBootsArmed ? (Person->Frame == EPersonFrame::Hull && Person->bGrounded ? TEXT("HOLDING") : TEXT("ARMED")) : TEXT("OFF")), Person->bBootsArmed ? Accent : Dim, X, Y, Font, UIScale); Y += Line;
-	if (Craft && Person->bBeamedDown)
-	{
-		const double D = FVector::Dist(Person->GetActorLocation(), Craft->GetActorLocation());
-		const bool bInRange = D <= Craft->TransporterRangeCm;
-		DrawText(FString::Printf(TEXT("TRANSPORTER  ship %s   %s"), *FormatDistance(D), bInRange ? TEXT("F beams up") : TEXT("out of range")), bInRange ? Accent : Dim, X, Y, Font, UIScale); Y += Line;
-	}
-	else if (Craft)
-	{
-		const double D = Person->DistanceToAirlock();
-		const TCHAR* Hint = Person->CanBoard() ? TEXT("F boards") : TEXT("F boards from the hull or within 10 m of the hatch");
-		DrawText(FString::Printf(TEXT("AIRLOCK  %s   %s"), *FormatDistance(FMath::Max(D, 0.0)), Hint), Person->CanBoard() ? Accent : Dim, X, Y, Font, UIScale); Y += Line;
-	}
-	Y += Line * 0.4f;
-	if (!Person->bGrounded)
-	{
-		DrawText(TEXT("PACK   W S fore/aft   A D sideways   PgUp PgDn up/down   X brakes   Q E roll"), Dim, X, Y, SmallFont, UIScale); Y += Line;
-	}
-	else
-	{
-		DrawText(TEXT("W A S D walk   Shift run   Space jump   Q E turn"), Dim, X, Y, SmallFont, UIScale); Y += Line;
-	}
-	DrawText(FString::Printf(TEXT("NAV FILTER   %s   (I cycles)"), *NavFilterName()), NavFilter == ENavFilter::All ? Dim : Accent, X, Y, Font, UIScale); Y += Line;
+double AStarshipHUD::RangeTo(const FNavObject& O, const AActor* From, bool* bOver) const
+{
+	// (A world's radius is its sea's: over high ground that is kilometres out.)
+	const AStarshipPawn* Ship = Cast<AStarshipPawn>(From); const APersonPawn* Person = Cast<APersonPawn>(From);
+	const bool bShip = Ship && Ship->Movement && O.Actor && Ship->Movement->GroundBody == O.Actor && Ship->Movement->AltitudeAGLCm >= 0.0 && Ship->Movement->AltitudeAGLCm < 1.0e8;
+	const bool bPerson = Person && O.Actor && Person->GroundPlanet.Get() == O.Actor.Get() && Person->AltitudeCm < 1.0e8;   // (standing, a hair to either side of nought)
+	if (bOver) { *bOver = bShip || bPerson; }
+	if (bShip) { return FMath::Max((double)Ship->Movement->AltitudeAGLCm, 0.0); }
+	if (bPerson) { return FMath::Max(Person->AltitudeCm, 0.0); }
+	return From ? FMath::Max(FVector::Dist(O.Location, From->GetActorLocation()) - O.RadiusCm, 0.0) : 0.0;
+}
 
-	const float RX = Canvas->ClipX - 330.f * UIScale;
-	float RY = 32.f * UIScale;
-	DrawText(FString::Printf(TEXT("CAMERA %s%s"), Person->GetCameraMode() == EPersonCamera::Helmet ? TEXT("HELMET") : TEXT("THIRD PERSON"), Person->IsFreeLooking() ? TEXT("  (free look)") : TEXT("")), Accent, RX, RY, Font, UIScale); RY += Line * 1.4f;
-	if (bShowHelp)
+FString AStarshipHUD::CourseLine(const AActor* From) const
+{
+	const FNavObject* O = NavTarget.IsValid() && From ? NavObjects.FindByPredicate([this](const FNavObject& N) { return N.Actor == NavTarget.Get(); }) : nullptr;
+	if (!O) { return FString(); }
+	const FVector Here = From->GetActorLocation();
+	const double Dist = RangeTo(*O, From);
+	const AStarshipPawn* Ship = Cast<AStarshipPawn>(From);
+	const double Closing = Ship && Ship->Movement ? FVector::DotProduct(Ship->Movement->Velocity, (O->Location - Here).GetSafeNormal()) : 0.0;
+	FString Text = FString::Printf(TEXT("%s   %s"), *O->Label.ToUpper(), *FormatDistance(Dist));
+	if (Closing > 1.0)
 	{
-		DrawText(TEXT("Esc  menu      M  star chart      /  science log      H  controls      Tab  HUD"), Dim, RX, RY, SmallFont, UIScale); RY += Line * 0.85f;
+		// The ship's time, and the real time after it when the clock runs faster.
+		auto Span = [](double S) { return S < 90.0 ? FString::Printf(TEXT("%.0f s"), S) : S < 5400.0 ? FString::Printf(TEXT("%.1f min"), S / 60.0) : S < 72.0 * 3600.0 ? FString::Printf(TEXT("%.1f h"), S / 3600.0) : FString::Printf(TEXT("%.1f d"), S / 86400.0); };
+		const double Seconds = Dist / Closing; const float Rate = UGameClockSubsystem::ScaleOf(this);
+		Text += TEXT("   in ") + Span(Seconds); if (Rate > 1.05f) { Text += FString::Printf(TEXT(" (%s real)"), *Span(Seconds / Rate)); }
 	}
+	if (Ship && Ship->AutopilotState > 0) { Text += Ship->AutopilotState == 1 ? TEXT("   AUTOPILOT, WARP") : TEXT("   AUTOPILOT, IMPULSE"); }
+	if (IsScanned(*O)) { Text += TEXT("   catalogued"); }
+	return Text;
+}
 
-	if (bShowNavMarkers) { DrawNavMarkers(Person, UIScale); }
-	if (bShowMinimap) { DrawMinimap(Person, UIScale); }
+double AStarshipHUD::MapReachCm(const AActor* From) const
+{
+	// Fit the farthest body of this system (or the ship) with a margin; the other suns, light-years out, would
+	// shrink the system to a point (the catalogue puts a dozen in the sky), so they fall off the map's edge.
+	double Reach = From ? FVector::Dist2D(From->GetActorLocation(), StarLocation) : 1.0;
+	for (const FNavObject& O : NavObjects) { const double D = FVector::Dist2D(O.Location, StarLocation); if (D < FarSystemCm) { Reach = FMath::Max(Reach, D); } }
+	return FMath::Max3(Reach, BeltRadiusCm, 1.0);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -995,31 +1028,33 @@ static bool IsUnchartedStar(const FNavObject& O)
 void AStarshipHUD::DrawNavMarkers(const AActor* Ship, float UIScale)
 {
 	GatherNavObjects();
-	if (!Canvas || !Ship)
-	{
-		return;
-	}
-	UFont* SmallFont = GEngine ? GEngine->GetSmallFont() : nullptr;
+	if (!Canvas || !Ship) { return; }
 	const FVector ShipLoc = Ship->GetActorLocation();
-	const float CX = Canvas->ClipX * 0.5f;
-	const float CY = Canvas->ClipY * 0.5f;
+	const float CX = Canvas->ClipX * 0.5f, CY = Canvas->ClipY * 0.5f;
 	const float EdgeMargin = 36.f * UIScale;
 	NavTime += GetWorld()->GetDeltaSeconds();
+	Taken.Add(FBox2D(FVector2D(CX, CY) - FVector2D(14.f * UIScale), FVector2D(CX, CY) + FVector2D(14.f * UIScale)));   // (the reticle)
+	const float Fov = PlayerOwner && PlayerOwner->PlayerCameraManager ? PlayerOwner->PlayerCameraManager->GetFOVAngle() : 90.f;
+	const double FocalPx = CX / FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(Fov, 5.f, 170.f) * 0.5));
+
+	// The marks are drawn as they are come to; their names after, those that matter most first, each where there is
+	// room for it.
+	struct FName_ { FString Text; FLinearColor Color; FVector2D At; float Off, Size; int32 Rank; double Dist; bool bTick; };
+	TArray<FName_> Names;
+	auto RankOf = [](const FNavObject& O) { switch (O.Kind) { case ENavObjectKind::Hostile: return 1; case ENavObjectKind::Ship: return 2; case ENavObjectKind::Station: return 3; case ENavObjectKind::Planet: return 4; case ENavObjectKind::Star: return IsUnchartedStar(O) ? 9 : 5; case ENavObjectKind::Moon: return 6; case ENavObjectKind::Nebula: return 7; default: return 8; } };
 
 	for (const FNavObject& O : NavObjects)
 	{
 		const bool bIsNavTarget = NavTarget.IsValid() && O.Actor == NavTarget.Get();
-		const double Dist = FVector::Dist(O.Location, ShipLoc);
+		bool bOver = false; const double Dist = FVector::Dist(O.Location, ShipLoc), Range = RangeTo(O, Ship, &bOver);
+		if (bOver) { continue; }   // (the world under us wants no pointing out)
 		// Another system's planets and stations all project onto its star from here: only the star is marked.
 		if (!bIsNavTarget && !IsNavListed(O, Dist)) { continue; }
 		if (!bIsNavTarget && !PassesNavFilter(O.Kind)) { continue; }
 		FLinearColor Color = KindColor(O.Kind);
 		// An uncharted sun of the catalogue is a fainter thing on the display until the ship has been there.
 		if (IsUnchartedStar(O)) { Color = FLinearColor(Color.R * 0.6f, Color.G * 0.6f, Color.B * 0.6f, Color.A * 0.75f); }
-		if (bIsNavTarget)
-		{
-			Color = NavTargetColor();
-		}
+		if (bIsNavTarget) { Color = NavTargetColor(); }
 
 		// Project; Project() returns Z > 0 when in front of the camera.
 		const FVector Screen = Project(O.Location);
@@ -1028,114 +1063,105 @@ void AStarshipHUD::DrawNavMarkers(const AActor* Ship, float UIScale)
 
 		if (bOnScreen)
 		{
-			// Size the diamond to the body's angular size, with a minimum so distant bodies stay visible.
-			const float Angular = Dist > 0.0 ? (float)(O.RadiusCm / Dist) : 0.f;
-			const float S = FMath::Clamp(Angular * Canvas->ClipY * 0.6f, bIsNavTarget ? 14.f * UIScale : 8.f * UIScale, Canvas->ClipY);
-			const float Thick = bIsNavTarget ? 2.5f : 1.f;
-			DrawLine(Screen.X - S, Screen.Y, Screen.X, Screen.Y - S, Color, Thick);
-			DrawLine(Screen.X, Screen.Y - S, Screen.X + S, Screen.Y, Color, Thick);
-			DrawLine(Screen.X + S, Screen.Y, Screen.X, Screen.Y + S, Color, Thick);
-			DrawLine(Screen.X, Screen.Y + S, Screen.X - S, Screen.Y, Color, Thick);
-			const FString Text = FString::Printf(TEXT("%s  %s"), *O.Label, *FormatDistance(Dist));
+			// (Under the display's own parts a mark could not be told from what is written there.)
+			const FVector2D At(Screen.X, Screen.Y);
+			bool bUnder = false; for (int32 k = 0; k < Reserved; ++k) { bUnder = bUnder || Taken[k].IsInside(At); }
+			if (bUnder && !bIsNavTarget) { continue; }
+			// A diamond on what is far; a world near enough to be seen as one is its own mark, and the course's ring
+			// goes round it until it fills the view.
+			const double Body = Dist > O.RadiusCm ? FocalPx * O.RadiusCm / FMath::Sqrt(FMath::Max(Dist * Dist - O.RadiusCm * O.RadiusCm, 1.0)) : 1.0e6;
+			const bool bDisc = Body > 22.f * UIScale;
+			if (Body > Canvas->ClipY * 0.46f) { continue; }
+			const float S = bDisc ? (float)Body : FMath::Max((float)Body, (bIsNavTarget ? 14.f : 8.f) * UIScale);
+			if (!bDisc)
+			{
+				const float Thick = bIsNavTarget ? 2.5f : 1.f;
+				DrawLine(Screen.X - S, Screen.Y, Screen.X, Screen.Y - S, Color, Thick);
+				DrawLine(Screen.X, Screen.Y - S, Screen.X + S, Screen.Y, Color, Thick);
+				DrawLine(Screen.X + S, Screen.Y, Screen.X, Screen.Y + S, Color, Thick);
+				DrawLine(Screen.X, Screen.Y + S, Screen.X - S, Screen.Y, Color, Thick);
+			}
+			float Off = S + 5.f * UIScale;
+			if (!bDisc) { Taken.Add(FBox2D(At - FVector2D(S), At + FVector2D(S))); }
 			if (bIsNavTarget)
 			{
-				// The nav target's own mark: a broken ring round the diamond with four diagonal ticks, pulsing between
-				// white and the accent, and its label in the larger font. Apart from the kind-coloured diamonds, and
-				// from the orange corner box of the weapons lock.
-				const float R = S * 1.5f + 8.f * UIScale;
+				// The nav target's own mark: a broken ring round it with four diagonal ticks, pulsing between white and
+				// the accent, and its label in the larger font. Apart from the kind-coloured diamonds, and from the
+				// orange corner box of the weapons lock.
+				const float R = bDisc ? S + 14.f * UIScale : S * 1.5f + 8.f * UIScale, Half = bDisc ? 14.f : 32.f;
 				for (int32 q = 0; q < 4; ++q)
 				{
 					const float Mid = 45.f + 90.f * q;
-					DrawArc(Screen.X, Screen.Y, R, Mid - 32.f, Mid + 32.f, Color, 10, 2.f);
+					DrawArc(Screen.X, Screen.Y, R, Mid - Half, Mid + Half, Color, 10, 2.f);
 					const float A = FMath::DegreesToRadians(Mid);
 					DrawLine(Screen.X + R * FMath::Cos(A), Screen.Y + R * FMath::Sin(A), Screen.X + (R + 7.f * UIScale) * FMath::Cos(A), Screen.Y + (R + 7.f * UIScale) * FMath::Sin(A), Color, 2.f);
 				}
-				DrawText(Text, Color, Screen.X + R + 10.f * UIScale, Screen.Y - 8.f * UIScale, GEngine ? GEngine->GetMediumFont() : SmallFont, UIScale);
-				if (IsScanned(O)) { DrawTick(Screen.X + R + 10.f * UIScale, Screen.Y + 12.f * UIScale, 9.f * UIScale, Color); }
+				Off = R + 10.f * UIScale;
 			}
-			else
+			Names.Add({ FString::Printf(TEXT("%s   %s"), *O.Label, *FormatDistance(Range)), Color, At, Off, (bIsNavTarget ? 14.f : 11.5f) * UIScale, bIsNavTarget ? 0 : RankOf(O), Dist, IsScanned(O) });
+			continue;
+		}
+
+		// Off-screen: arrow on the screen edge pointing toward it. Behind the camera flips the direction.
+		FVector2D Dir(Screen.X - CX, Screen.Y - CY);
+		if (!bInFront) { Dir *= -1.f; }
+		if (Dir.IsNearlyZero()) { Dir = FVector2D(0.f, -1.f); }
+		Dir.Normalize();
+		// Intersect with the inset rectangle, and come in from there past what the display has at the edge.
+		const float HalfW = CX - EdgeMargin, HalfH = CY - EdgeMargin;
+		const float TX = FMath::Abs(Dir.X) > KINDA_SMALL_NUMBER ? HalfW / FMath::Abs(Dir.X) : TNumericLimits<float>::Max();
+		const float TY = FMath::Abs(Dir.Y) > KINDA_SMALL_NUMBER ? HalfH / FMath::Abs(Dir.Y) : TNumericLimits<float>::Max();
+		const float A = (bIsNavTarget ? 14.f : 8.f) * UIScale, Clear = 16.f * UIScale;
+		float Tm = FMath::Min(TX, TY);
+		FVector2D P(CX + Dir.X * Tm, CY + Dir.Y * Tm);
+		for (int32 Try = 0; Try < 2; ++Try)
+		{
+			for (int32 k = 0; k < Reserved; ++k)
 			{
-				DrawText(Text, Color, Screen.X + S + 4.f * UIScale, Screen.Y - 6.f * UIScale, SmallFont, UIScale);
-				if (IsScanned(O)) { DrawTick(Screen.X + S + 4.f * UIScale, Screen.Y + 9.f * UIScale, 7.f * UIScale, Color); }
+				const FBox2D B = Taken[k].ExpandBy(Clear);
+				if (!B.IsInside(P)) { continue; }
+				// The nearest crossing of that part's edge on the way in to the middle.
+				float In = 0.f;
+				if (Dir.X != 0.0) { for (double X : { B.Min.X, B.Max.X }) { const float t = (float)((X - CX) / Dir.X); const double Y = CY + Dir.Y * t; if (t > 0.f && t < Tm && Y >= B.Min.Y - 1.0 && Y <= B.Max.Y + 1.0) { In = FMath::Max(In, t); } } }
+				if (Dir.Y != 0.0) { for (double Y : { B.Min.Y, B.Max.Y }) { const float t = (float)((Y - CY) / Dir.Y); const double X = CX + Dir.X * t; if (t > 0.f && t < Tm && X >= B.Min.X - 1.0 && X <= B.Max.X + 1.0) { In = FMath::Max(In, t); } } }
+				if (In > 0.f) { Tm = In - 1.f; P = FVector2D(CX + Dir.X * Tm, CY + Dir.Y * Tm); }
+			}
+		}
+		Taken.Add(FBox2D(P - FVector2D(A), P + FVector2D(A)));
+		const FVector2D Perp(-Dir.Y, Dir.X);
+		if (bIsNavTarget)
+		{
+			// Double chevron for the nav target, in its pulsing colour.
+			for (int32 k = 0; k < 2; ++k)
+			{
+				const FVector2D Tip = P + Dir * (A - k * A * 0.6f);
+				const FVector2D L = Tip - Dir * A * 0.6f + Perp * A * 0.75f;
+				const FVector2D R = Tip - Dir * A * 0.6f - Perp * A * 0.75f;
+				DrawLine(Tip.X, Tip.Y, L.X, L.Y, Color, 2.5f);
+				DrawLine(Tip.X, Tip.Y, R.X, R.Y, Color, 2.5f);
 			}
 		}
 		else
 		{
-			// Off-screen: arrow on the screen edge pointing toward it. Behind the camera flips the direction.
-			FVector2D Dir(Screen.X - CX, Screen.Y - CY);
-			if (!bInFront)
-			{
-				Dir *= -1.f;
-			}
-			if (Dir.IsNearlyZero())
-			{
-				Dir = FVector2D(0.f, -1.f);
-			}
-			Dir.Normalize();
-			// Intersect with the inset rectangle.
-			const float HalfW = CX - EdgeMargin, HalfH = CY - EdgeMargin;
-			const float TX = FMath::Abs(Dir.X) > KINDA_SMALL_NUMBER ? HalfW / FMath::Abs(Dir.X) : TNumericLimits<float>::Max();
-			const float TY = FMath::Abs(Dir.Y) > KINDA_SMALL_NUMBER ? HalfH / FMath::Abs(Dir.Y) : TNumericLimits<float>::Max();
-			const float Tm = FMath::Min(TX, TY);
-			const FVector2D P(CX + Dir.X * Tm, CY + Dir.Y * Tm);
-			const FVector2D Perp(-Dir.Y, Dir.X);
-			const float A = (bIsNavTarget ? 14.f : 8.f) * UIScale;
-			if (bIsNavTarget)
-			{
-				// Double chevron for the nav target, in its pulsing colour.
-				for (int32 k = 0; k < 2; ++k)
-				{
-					const FVector2D Tip = P + Dir * (A - k * A * 0.6f);
-					const FVector2D L = Tip - Dir * A * 0.6f + Perp * A * 0.75f;
-					const FVector2D R = Tip - Dir * A * 0.6f - Perp * A * 0.75f;
-					DrawLine(Tip.X, Tip.Y, L.X, L.Y, Color, 2.5f);
-					DrawLine(Tip.X, Tip.Y, R.X, R.Y, Color, 2.5f);
-				}
-			}
-			else
-			{
-				const FVector2D Tip = P + Dir * A;
-				const FVector2D L = P - Dir * A * 0.4f + Perp * A * 0.6f;
-				const FVector2D R = P - Dir * A * 0.4f - Perp * A * 0.6f;
-				DrawLine(Tip.X, Tip.Y, L.X, L.Y, Color, 1.5f);
-				DrawLine(Tip.X, Tip.Y, R.X, R.Y, Color, 1.5f);
-				DrawLine(L.X, L.Y, R.X, R.Y, Color, 1.5f);
-			}
-			if (bIsNavTarget || O.Kind == ENavObjectKind::Star)
-			{
-				const FString Text = FString::Printf(TEXT("%s %s"), *O.Label, *FormatDistance(Dist));
-				const FVector2D TextPos = P - Dir * (A + 10.f * UIScale);
-				DrawText(Text, Color, FMath::Clamp(TextPos.X - 40.f * UIScale, 4.f, Canvas->ClipX - 160.f * UIScale), FMath::Clamp(TextPos.Y - 6.f * UIScale, 4.f, Canvas->ClipY - 16.f * UIScale), SmallFont, UIScale);
-			}
+			const FVector2D Tip = P + Dir * A;
+			const FVector2D L = P - Dir * A * 0.4f + Perp * A * 0.6f;
+			const FVector2D R = P - Dir * A * 0.4f - Perp * A * 0.6f;
+			DrawLine(Tip.X, Tip.Y, L.X, L.Y, Color, 1.5f);
+			DrawLine(Tip.X, Tip.Y, R.X, R.Y, Color, 1.5f);
+			DrawLine(L.X, L.Y, R.X, R.Y, Color, 1.5f);
 		}
+		// (Of the suns out of sight only those the ship has been to are named: the chart has the rest.)
+		if (bIsNavTarget || (O.Kind == ENavObjectKind::Star && !IsUnchartedStar(O))) { Names.Add({ FString::Printf(TEXT("%s   %s"), *O.Label, *FormatDistance(Range)), Color, P - Dir * A * 0.5f, A + 8.f * UIScale, (bIsNavTarget ? 14.f : 11.5f) * UIScale, bIsNavTarget ? 0 : 5, Dist, false }); }
 	}
 
-	// Nav target readout under the reticle.
-	if (NavTarget.IsValid())
+	Names.Sort([](const FName_& A, const FName_& B) { return A.Rank != B.Rank ? A.Rank < B.Rank : A.Dist < B.Dist; });
+	const float Rim = 6.f * UIScale;
+	const FBox2D Within(FVector2D(Rim, Rim), FVector2D(Canvas->ClipX - Rim, Canvas->ClipY - Rim));
+	for (const FName_& N : Names)
 	{
-		const FNavObject* O = NavObjects.FindByPredicate([this](const FNavObject& N) { return N.Actor == NavTarget.Get(); });
-		if (O)
-		{
-			const double Dist = FVector::Dist(O->Location, ShipLoc) - O->RadiusCm;
-			double Speed = 0.0;
-			if (const AStarshipPawn* ShipPawn = Cast<AStarshipPawn>(Ship))
-			{
-				Speed = ShipPawn->Movement ? FVector::DotProduct(ShipPawn->Movement->Velocity, (O->Location - ShipLoc).GetSafeNormal()) : 0.0;
-			}
-			FString Eta = TEXT("--");
-			if (Speed > 1.0)
-			{
-				// The ship's time, and the real time after it when the clock runs faster.
-				auto Span = [](double S) { return S < 90.0 ? FString::Printf(TEXT("%.0f s"), S) : S < 5400.0 ? FString::Printf(TEXT("%.1f min"), S / 60.0) : S < 72.0 * 3600.0 ? FString::Printf(TEXT("%.1f h"), S / 3600.0) : FString::Printf(TEXT("%.1f d"), S / 86400.0); };
-				const double Seconds = Dist / Speed;
-				const float Sc = UGameClockSubsystem::ScaleOf(this);
-				Eta = Sc > 1.05f ? FString::Printf(TEXT("%s (%s real)"), *Span(Seconds), *Span(Seconds / Sc)) : Span(Seconds);
-			}
-			const AStarshipPawn* ShipPawn = Cast<AStarshipPawn>(Ship);
-			const TCHAR* Auto = ShipPawn && ShipPawn->AutopilotState == 1 ? TEXT("   AUTOPILOT WARP") : ShipPawn && ShipPawn->AutopilotState == 2 ? TEXT("   AUTOPILOT IMPULSE") : TEXT("");
-			const FString Text = FString::Printf(TEXT("NAV  %s   %s   ETA %s%s%s"), *O->Label, *FormatDistance(FMath::Max(Dist, 0.0)), *Eta, Auto, IsScanned(*O) ? TEXT("   catalogued") : TEXT(""));
-			DrawText(Text, NavTargetColor(), CX - 120.f * UIScale, CY + 60.f * UIScale, GEngine ? GEngine->GetMediumFont() : nullptr, UIScale);
-		}
+		if (!PlaceName(N.Text, N.Color, N.At, N.Off, N.Size, Within, N.Rank == 0) || !N.bTick) { continue; }
+		const FBox2D& B = Taken.Last();
+		DrawTick(B.Min.X + 4.f * UIScale, B.Max.Y + 3.f * UIScale, 7.f * UIScale, N.Color);
 	}
 }
 
@@ -1159,29 +1185,22 @@ void AStarshipHUD::DrawMinimap(const AActor* Ship, float UIScale)
 	{
 		GatherNavObjects();
 	}
-	UFont* SmallFont = GEngine ? GEngine->GetSmallFont() : nullptr;
-
-	const float W = 300.f * UIScale, H = 220.f * UIScale;
-	const float X0 = Canvas->ClipX - W - 20.f * UIScale, Y0 = Canvas->ClipY - H - 20.f * UIScale;
-	const float CX = X0 + W * 0.5f, CY = Y0 + H * 0.55f;
-	Canvas->K2_DrawBox(FVector2D(X0, Y0), FVector2D(W, H), 1.f, FLinearColor(1, 1, 1, 0.25f));
+	// (Under its head, which the flight display draws.)
+	const float W = UFlightDisplay::MapW * UIScale, H = UFlightDisplay::MapH * UIScale;
+	const float X0 = Canvas->ClipX - W - UFlightDisplay::MapEdge * UIScale, Y0 = Canvas->ClipY - H - UFlightDisplay::MapEdge * UIScale;
+	const float CX = X0 + W * 0.5f, CY = Y0 + H * 0.52f;
 	{
-		FCanvasTileItem Bg(FVector2D(X0, Y0), FVector2D(W, H), FLinearColor(0.f, 0.02f, 0.05f, 0.55f));
+		FCanvasTileItem Bg(FVector2D(X0, Y0), FVector2D(W, H), FLinearColor(0.f, 0.004f, 0.018f, 0.72f));
 		Bg.BlendMode = SE_BLEND_Translucent;
 		Canvas->DrawItem(Bg);
 	}
+	// The map's names keep off each other, as the view's do.
+	TArray<FBox2D> InView = MoveTemp(Taken); Taken.Reset();
+	struct FMapName { FString Text; FLinearColor Color; FVector2D At; float Off; int32 Rank; };
+	TArray<FMapName> Names;
 
 	const FVector ShipLoc = Ship->GetActorLocation();
-	// Fit the farthest body of this system (or the ship) with a margin; the other suns, light-years out, would
-	// shrink the system to a point (the catalogue puts a dozen in the sky), so they fall off the map's edge.
-	double MaxR = FVector::Dist2D(ShipLoc, StarLocation);
-	for (const FNavObject& O : NavObjects)
-	{
-		const double D = FVector::Dist2D(O.Location, StarLocation);
-		if (D < FarSystemCm) { MaxR = FMath::Max(MaxR, D); }
-	}
-	MaxR = FMath::Max(MaxR, BeltRadiusCm);
-	MaxR = FMath::Max(MaxR, 1.0);
+	const double MaxR = MapReachCm(Ship);
 	const double Scale = (W * 0.46) / MaxR;
 	const float YawDeg = bMinimapHeadingUp ? Ship->GetActorRotation().Yaw : 0.f;
 	const float Tilt = FMath::DegreesToRadians(MinimapTilt);
@@ -1255,13 +1274,9 @@ void AStarshipHUD::DrawMinimap(const AActor* Ship, float UIScale)
 			DrawCircle(P.X, P.Y, Dot + 5.f * UIScale, NavTargetColor(), 16, 2.f);
 		}
 		Canvas->K2_DrawPolygon(nullptr, P, FVector2D(Dot, Dot), 12, Color);
-		if (bIsNavTarget && O.Kind != ENavObjectKind::Star && O.Kind != ENavObjectKind::Planet)
+		if (bIsNavTarget || O.Kind == ENavObjectKind::Star || O.Kind == ENavObjectKind::Planet)
 		{
-			DrawText(O.Label, NavTargetColor(), P.X + Dot + 6.f * UIScale, P.Y - 6.f * UIScale, SmallFont, UIScale * 0.85f);
-		}
-		if (O.Kind == ENavObjectKind::Star || O.Kind == ENavObjectKind::Planet)
-		{
-			DrawText(O.Label, FLinearColor(Color.R, Color.G, Color.B, 0.8f), P.X + Dot + 2.f, P.Y - 6.f * UIScale, SmallFont, UIScale * 0.85f);
+			Names.Add({ O.Label, bIsNavTarget ? NavTargetColor() : FLinearColor(Color.R, Color.G, Color.B, 0.85f), P, Dot + (bIsNavTarget ? 8.f : 3.f) * UIScale, bIsNavTarget ? 0 : O.Kind == ENavObjectKind::Star ? 2 : 3 });
 		}
 	}
 
@@ -1277,11 +1292,13 @@ void AStarshipHUD::DrawMinimap(const AActor* Ship, float UIScale)
 		DrawLine(Base.X, Base.Y, P.X, P.Y, FLinearColor(Accent.R, Accent.G, Accent.B, 0.35f), 1.f);
 		DrawLine(P.X, P.Y, Tip.X, Tip.Y, ShipColor, 1.5f);
 		Canvas->K2_DrawPolygon(nullptr, P, FVector2D(3.f * UIScale, 3.f * UIScale), 10, ShipColor);
-		DrawText(TEXT("YOU"), ShipColor, P.X + 5.f * UIScale, P.Y + 2.f * UIScale, SmallFont, UIScale * 0.85f);
+		Names.Add({ TEXT("YOU"), FLinearColor(Accent.R, Accent.G, Accent.B, 1.f), P, 6.f * UIScale, 1 });
 	}
 
-	// Scale legend.
-	DrawText(FString::Printf(TEXT("SYSTEM MAP  radius %s"), *FormatDistance(MaxR)), FLinearColor(1, 1, 1, 0.6f), X0 + 6.f * UIScale, Y0 + 4.f * UIScale, SmallFont, UIScale * 0.85f);
+	Names.StableSort([](const FMapName& A, const FMapName& B) { return A.Rank < B.Rank; });
+	const FBox2D Within(FVector2D(X0 + 2.f, Y0 + 2.f), FVector2D(X0 + W - 2.f, Y0 + H - 2.f));
+	for (const FMapName& N : Names) { PlaceName(N.Text, N.Color, N.At, N.Off, 9.5f * UIScale, Within, N.Rank <= 1); }
+	Taken = MoveTemp(InView);
 }
 
 bool AStarshipHUD::GetNavTargetInfo(FNavObject& Out)
@@ -1300,72 +1317,6 @@ bool AStarshipHUD::GetNavTargetInfo(FNavObject& Out)
 		}
 	}
 	return false;
-}
-
-void AStarshipHUD::DrawLoadingScreen(const USlonkLoadSubsystem& Load, UFont* Font, UFont* SmallFont, float UIScale)
-{
-	const float W = Canvas->ClipX, H = Canvas->ClipY;
-	const FLinearColor Teal(0.30f, 0.78f, 0.82f, 1.f);
-	const FLinearColor Orange(1.0f, 0.62f, 0.22f, 1.f);
-	const FLinearColor Pale(0.86f, 0.88f, 0.92f, 1.f);
-	const FLinearColor Faint(0.86f, 0.88f, 0.92f, 0.38f);
-	const FLinearColor Panel(0.012f, 0.016f, 0.028f, 1.f);
-	DrawRect(Panel, 0.f, 0.f, W, H);
-
-	auto Centred = [&](const FString& Text, float Y, const FLinearColor& Color, UFont* F, float Scale)
-	{
-		float TW = 0.f, TH = 0.f;
-		GetTextSize(Text, TW, TH, F, Scale);
-		DrawText(Text, Color, (W - TW) * 0.5f, Y, F, Scale);
-		return TH;
-	};
-
-	// The Okudagram frame: a wide black panel with teal rails top and bottom and an orange tab at the left.
-	const float PW = FMath::Min(W * 0.62f, 980.f * UIScale);
-	const float PX = (W - PW) * 0.5f;
-	const float Top = H * 0.30f;
-	const float Rail = 6.f * UIScale;
-	DrawRect(Teal, PX, Top, PW, Rail);
-	DrawRect(Orange, PX, Top, 120.f * UIScale, Rail);
-	DrawRect(Teal, PX, H * 0.70f, PW, Rail);
-	DrawRect(Orange, PX + PW - 120.f * UIScale, H * 0.70f, 120.f * UIScale, Rail);
-
-	float Y = Top + 34.f * UIScale;
-	Y += Centred(TEXT("U.S.S. ENTERPRISE   NCC-1701-A"), Y, Pale, Font, 2.1f * UIScale) + 8.f * UIScale;
-	Y += Centred(TEXT("STARFLEET SECTOR DATABASE   ·   INITIALISING STELLAR CARTOGRAPHY"), Y, Teal, SmallFont, 1.25f * UIScale) + 40.f * UIScale;
-
-	// Progress bar with a percentage, segmented like a console readout.
-	const float BarW = PW * 0.84f, BarH = 20.f * UIScale;
-	const float BX = (W - BarW) * 0.5f;
-	const float P = Load.GetProgress();
-	DrawRect(FLinearColor(0.08f, 0.12f, 0.18f, 1.f), BX, Y, BarW, BarH);
-	const int32 Segments = 40;
-	const float SegW = BarW / Segments;
-	for (int32 i = 0; i < Segments; ++i)
-	{
-		const float Fill = FMath::Clamp(P * Segments - i, 0.f, 1.f);
-		if (Fill > 0.f)
-		{
-			DrawRect(Orange, BX + i * SegW + 1.f, Y + 2.f, (SegW - 2.f) * Fill, BarH - 4.f);
-		}
-	}
-	DrawText(FString::Printf(TEXT("%3d%%"), FMath::RoundToInt(P * 100.f)), Pale, BX + BarW + 14.f * UIScale, Y - 2.f * UIScale, Font, 1.2f * UIScale);
-	Y += BarH + 18.f * UIScale;
-
-	// What is being built now, then the last few things finished, dimming with age.
-	const FString Now = Load.GetCurrentLabel().IsEmpty() ? FString(TEXT("Stand by")) : Load.GetCurrentLabel();
-	DrawText(Now.ToUpper(), Teal, BX, Y, Font, 1.1f * UIScale);
-	DrawText(FString::Printf(TEXT("%d / %d"), Load.GetTasksDone(), Load.GetTasksTotal()), Faint, BX + BarW - 90.f * UIScale, Y, Font, 1.1f * UIScale);
-	Y += 26.f * UIScale;
-	const TArray<FString>& Recent = Load.GetRecentLabels();
-	for (int32 i = Recent.Num() - 1, Row = 0; i >= 0 && Row < 5; --i, ++Row)
-	{
-		FLinearColor C = Faint;
-		C.A *= 1.f - 0.16f * Row;
-		DrawText(Recent[i].ToUpper(), C, BX, Y, SmallFont, 1.05f * UIScale);
-		Y += 17.f * UIScale;
-	}
-	DrawText(FString::Printf(TEXT("T+ %5.1f s"), Load.GetElapsedSeconds()), Faint, PX + PW - 110.f * UIScale, H * 0.70f - 24.f * UIScale, SmallFont, 1.1f * UIScale);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1389,38 +1340,27 @@ void AStarshipHUD::DrawTick(float X, float Y, float Size, const FLinearColor& Co
 	DrawLine(X + Size * 0.4f, Y + Size * 0.5f, X + Size, Y - Size * 0.5f, Color, 1.5f);
 }
 
-void AStarshipHUD::DrawScienceRows(const AStarshipPawn* Ship, float& X, float& Y, float Line, float UIScale)
+void AStarshipHUD::ReadScience(const AStarshipPawn& Ship, FFlightBlock& Into)
 {
+	using namespace Lcars;
 	UScienceLogSubsystem* Log = ScienceLog();
-	if (!Log || !Ship || !Canvas) { return; }
-	UFont* Font = GEngine->GetMediumFont();
-	UFont* SmallFont = GEngine->GetSmallFont();
-	const FLinearColor Dim(1.f, 1.f, 1.f, 0.75f);
-
+	if (!Log) { return; }
 	FString System; TArray<FString> Keys;
-	UScienceScannerComponent::SurveyKeys(GetWorld(), Ship->GetActorLocation(), System, Keys);
-	const FString Survey = Keys.Num() > 0 ? FString::Printf(TEXT("   %s survey %d/%d"), *System.ToUpper(), Log->CountScanned(Keys), Keys.Num()) : FString();
-	DrawText(FString::Printf(TEXT("SCIENCE  %d pts   %s%s"), Log->TotalPoints(), *Log->RatingTitle().ToUpper(), *Survey), Dim, X, Y, Font, UIScale); Y += Line;
+	UScienceScannerComponent::SurveyKeys(GetWorld(), Ship.GetActorLocation(), System, Keys);
+	FFlightLine& Points = Into.Add(TEXT("Science"), FString::Printf(TEXT("%d points, %s"), Log->TotalPoints(), *Log->RatingTitle()), 2);
+	if (Keys.Num() > 0) { Points.With(FString::Printf(TEXT("the survey of %s: %d of %d"), *System, Log->CountScanned(Keys), Keys.Num())); }
 
-	const UScienceScannerComponent* Scanner = Ship->Scanner;
+	const UScienceScannerComponent* Scanner = Ship.Scanner;
 	if (Scanner && Scanner->IsBusy())
 	{
 		const bool bHeld = Scanner->GetState() == EScanState::Held;
-		const FLinearColor C = bHeld ? Warning : Accent;
-		DrawText(bHeld ? TEXT("SCAN HELD") : TEXT("SCANNING"), C, X, Y, Font, UIScale);
-		DrawBar(X + 110.f * UIScale, Y + 3.f * UIScale, 160.f * UIScale, 8.f * UIScale, Scanner->GetProgress(), C);
-		DrawText(FString::Printf(TEXT("%s  %d%%%s"), *Scanner->GetTargetLabel(), FMath::RoundToInt(Scanner->GetProgress() * 100.f), bHeld ? *(TEXT("   ") + Scanner->GetStatusText()) : TEXT("")), C, X + 280.f * UIScale, Y, Font, UIScale);
-		Y += Line;
+		Into.Add(TEXT("Scan"), FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Scanner->GetProgress() * 100.f)), 0, bHeld ? Orange : Sky).Bar(Scanner->GetProgress(), bHeld ? Orange : Sky)
+			.With(bHeld ? FString::Printf(TEXT("%s: held, %s"), *Scanner->GetTargetLabel(), *Scanner->GetStatusText()) : Scanner->GetTargetLabel());
 		return;
 	}
-
 	// Idle: say what Enter would scan and whether it is in range.
-	if (Ship->Movement && Ship->Movement->bLanded)
-	{
-		DrawText(TEXT("SCAN     Enter surveys the landing site"), Dim, X, Y, Font, UIScale); Y += Line;
-		return;
-	}
-	AActor* Candidate = Ship->Weapons ? Ship->Weapons->LockedTarget.Get() : nullptr;
+	if (Ship.Movement && Ship.Movement->bLanded) { Into.Add(TEXT("Scan"), TEXT("the landing site"), 1, Gold).With(TEXT("Enter surveys it")); return; }
+	AActor* Candidate = Ship.Weapons ? Ship.Weapons->LockedTarget.Get() : nullptr;
 	FString Label = Candidate ? Candidate->GetActorNameOrLabel() : FString();
 	if (const ASpaceVessel* V = Cast<ASpaceVessel>(Candidate)) { Label = V->GetDisplayName(); }
 	if (const ASpaceTarget* Tg = Cast<ASpaceTarget>(Candidate)) { Label = Tg->GetDisplayName(); }   // a rock by its name, as the scan files it
@@ -1435,10 +1375,6 @@ void AStarshipHUD::DrawScienceRows(const AStarshipPawn* Ship, float& X, float& Y
 		double Dist, Range;
 		const bool bIn = Scanner->InRange(Candidate, Kind, Dist, Range);
 		const bool bDone = Log->IsScanned(UScienceScannerComponent::KeyFor(Candidate, Label));
-		FString Text;
-		if (bDone) { Text = FString::Printf(TEXT("SCAN     %s is catalogued"), *Label); }
-		else if (bIn) { Text = FString::Printf(TEXT("SCAN     %s in sensor range: Enter"), *Label); }
-		else { Text = FString::Printf(TEXT("SCAN     %s: close to %s (now %s)"), *Label, *FormatDistance(Range), *FormatDistance(FMath::Max(Dist, 0.0))); }
-		DrawText(Text, bIn && !bDone ? Accent : Dim, X, Y, Font, UIScale); Y += Line;
+		Into.Add(TEXT("Scan"), Label.ToUpper(), 1, bIn && !bDone ? Gold : Dim).With(bDone ? FString(TEXT("catalogued")) : bIn ? FString(TEXT("in range: Enter scans it")) : FString::Printf(TEXT("close to %s; %s now"), *FormatDistance(Range), *FormatDistance(FMath::Max(Dist, 0.0))));
 	}
 }

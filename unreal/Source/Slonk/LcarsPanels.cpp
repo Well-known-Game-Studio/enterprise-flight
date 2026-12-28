@@ -176,8 +176,50 @@ void UMainMenuPanel::Refresh()
 
 void UControlsPanel::BuildContent()
 {
+	AddTab(TEXT("Keys"), Lcars::Gold, [this]() { ShowPage(Keys); });
+	AddTab(TEXT("Console"), Lcars::Sky, [this]() { ShowPage(Commands); });
 	AddSidebarButton(TEXT("Main Menu"), Lcars::Lavender, [this]() { if (USlonkUIRoot* UI = GetUIRoot()) { Close(); UI->PushMenu<UMainMenuPanel>(); } });
+	ShowPage(Keys);
+}
 
+void UControlsPanel::ShowPage(int32 Page)
+{
+	if (GetTab() == Page) { return; }
+	SetTab(Page); Arrive(true);
+	Content->ClearChildren();
+	PageBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
+	if (UVerticalBoxSlot* S = Content->AddChildToVerticalBox(PageBox)) { S->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); }
+	if (Page == Commands) { BuildCommands(); } else { BuildKeys(); }
+}
+
+void UControlsPanel::BuildCommands()
+{
+	UVerticalBox* All = AddColumn(AddColumns(PageBox), 0.f);
+	AddHeading(All, TEXT("Typed at the console"), 0.f);
+	AddNote(All, TEXT("The key marked ` opens the console. Every line begins with *ship*; what stands in <these> is yours to fill in, what stands in [these] may be left out, and | is between one way and another."), Lcars::Ink);
+	bool bFirst = true;
+	for (const TCHAR* Line : AStarshipPawn::ConsoleHelp())
+	{
+		// "ship nav target <name> | nav next  (what it is for)": what it is about, all of it, and what it is for.
+		FString Text = FString(Line).TrimStartAndEnd(), Note; Text.RemoveFromStart(TEXT("ship "));
+		int32 Open = INDEX_NONE;
+		if (Text.EndsWith(TEXT(")")) && (Open = Text.Find(TEXT("  ("), ESearchCase::CaseSensitive, ESearchDir::FromEnd)) != INDEX_NONE) { Note = Text.Mid(Open + 3).LeftChop(1); Text.LeftInline(Open); }
+		FString About = Text; if (int32 At; About.FindChar(TEXT(' '), At)) { About.LeftInline(At); }
+		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+		UBorder* Key = Lcars::MakeBlock(WidgetTree, Lcars::Well, Lcars::NoRadii);
+		UTextBlock* K = Lcars::MakeText(WidgetTree, About, 15.f, Lcars::Peach, false, true);
+		Key->AddChild(K); if (UBorderSlot* S = Cast<UBorderSlot>(K->Slot)) { S->SetPadding(FMargin(10.f, 4.f, 8.f, 5.f)); S->SetVerticalAlignment(VAlign_Top); }
+		if (UHorizontalBoxSlot* S = Row->AddChildToHorizontalBox(Sized(Key, 170.f))) { S->SetVerticalAlignment(VAlign_Fill); S->SetPadding(FMargin(0.f, 0.f, 16.f, 0.f)); }
+		UVerticalBox* What = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
+		UTextBlock* W = Lcars::MakeText(WidgetTree, Text, 14.5f, Lcars::Ink, false, false); W->SetAutoWrapText(true); What->AddChildToVerticalBox(W);
+		if (!Note.IsEmpty()) { UTextBlock* N = Lcars::MakeText(WidgetTree, Note.Left(1).ToUpper() + Note.Mid(1) + TEXT("."), 13.f, Lcars::Dim, false, false); N->SetAutoWrapText(true); What->AddChildToVerticalBox(N); }
+		if (UHorizontalBoxSlot* S = Row->AddChildToHorizontalBox(What)) { S->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); S->SetVerticalAlignment(VAlign_Center); }
+		Put(All, Row, bFirst ? 14.f : 0.f, 6.f); bFirst = false;
+	}
+}
+
+void UControlsPanel::BuildKeys()
+{
 	struct FRow { const TCHAR* Key; const TCHAR* What; };
 	static const FRow Flight[] = {
 		{ TEXT("Mouse / left stick"), TEXT("steer") },
@@ -245,7 +287,7 @@ void UControlsPanel::BuildContent()
 		{ TEXT("Escape"), TEXT("close") },
 	};
 
-	UHorizontalBox* Columns = AddColumns(Content);
+	UHorizontalBox* Columns = AddColumns(PageBox);
 	auto Group = [&](UVerticalBox* Col, const TCHAR* Heading, const FRow* Rows, int32 N, float PadTop)
 	{
 		AddHeading(Col, Heading, PadTop);

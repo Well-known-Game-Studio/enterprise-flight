@@ -149,6 +149,19 @@ own seed its own flashes; a stroke's light at its peak within milliseconds, a ri
 first, the channel lit at its strokes and dark after, none for a flash within the cloud, whose flicker lasts a quarter
 of a second; a bolt's path joined end to end from the cloud's base to the ground where it strikes, kinked every few tens
 of metres, wandering some tenths of its height aside, branched, nothing below the ground, the same by its seed.
+`Slonk.UI.*` (Tests/SlonkUITests.cpp) cover the panels and the flight display. A panel is made in a window that is
+nowhere, with stand-ins for the subsystems that keep the player's saves, and laid out and painted as a real one is.
+`Panels` opens every one of them in two window sizes, with what it has and with forty more of everything
+(`slonk.UI.Crowd`), and goes the whole way through every scrolling part: each button has to come into sight and stand
+inside the frame. `List`: five hundred rows with only those in sight made, the last of them reached and pressed.
+`Missions`: every kind opened, each choice taken in its turn, with the button that carries it out in sight. `CarryOut`: a
+mission taken on, a party named and the act carried out by pressing what a captain would. `Odds`: what the board says of
+a check is what the dice do. `Prose`: text taken apart and marked. `Flight`: the display on an ordinary day and on a bad
+one (everything hurt, fourteen rocks coming, thirty things said, a list of sixty lines), in three windows and three
+typefaces: nothing leaves the window or lies over anything else, what matters most is whole, the last thing said is
+there. What they cannot see is whether it looks right: `exec shot showui` takes the picture (a plain `shot` leaves the
+widgets out).
+
 `Slonk.Missions.TimeLoop*` (Tests/SlonkSystemTests.cpp) cover a loop in time. `TimeLoop`: held, not running out, not
 abandoned; its hours untouched by the clock; brought round by the run for clear space (an order, with no check), by
 the ship going to warp (once, not every tick of it), and by its hours being spent; an attempt's hours taken from the

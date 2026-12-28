@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "CommonActivatableWidget.h"
 #include "Widgets/CommonActivatableWidgetContainer.h"
+#include "FlightDisplay.h"
 #include "SlonkUIRoot.generated.h"
 
 class UOverlay;
@@ -35,6 +36,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UI") void CloseAll();
 	UFUNCTION(BlueprintPure, Category = "UI") bool IsMenuOpen() const;
 	UCommonActivatableWidget* TopMenu() const { return MenuStack ? MenuStack->GetActiveWidget() : nullptr; }
+	UFlightDisplay* GetFlight() const { return Flight; }
+	/** Something said, for this long at least (longer if it takes longer to read): on the flight display, and on the
+	 *  open panel's hint line. To the player's own root; without one, as the engine shows its messages. */
+	static void Message(const UObject* WorldContext, const FString& Text, const FColor& Color, float Seconds, const FString& Speaker = FString());
+	void AddMessage(const FString& Text, const FLinearColor& Color, float Seconds, const FString& Speaker);
+	const TArray<FFlightMessage>& GetMessages() const { return Messages; }
 	UCommonActivatableWidget* TopPopup() const { return PopupStack ? PopupStack->GetActiveWidget() : nullptr; }
 
 private:
@@ -43,7 +50,9 @@ private:
 	void Current();
 	void MakeStacks();
 	int32 BuiltFace = -1, BuiltCrowd = 0;
+	TArray<FFlightMessage> Messages;
 	UPROPERTY() TObjectPtr<UOverlay> Root;
+	UPROPERTY() TObjectPtr<UFlightDisplay> Flight;
 	UPROPERTY() TObjectPtr<UCommonActivatableWidgetStack> MenuStack;
 	UPROPERTY() TObjectPtr<UCommonActivatableWidgetStack> PopupStack;
 };

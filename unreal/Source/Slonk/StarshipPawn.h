@@ -264,6 +264,8 @@ public:
 	/** Start a scan of the locked target, else the nav target (the ground under a landed craft); cancels a running one. */
 	UFUNCTION(BlueprintCallable, Category = "Starship|Science") void ToggleScan();
 	/** A line in the on-screen message stack (newest on top). */
+	/** What `ship help` tells: the commands, a line to each kind. */
+	static TConstArrayView<const TCHAR*> ConsoleHelp();
 	void ScreenMessage(const FString& Text, FColor Color, float Seconds = 6.f) const;
 	virtual UPawnMovementComponent* GetMovementComponent() const override;
 

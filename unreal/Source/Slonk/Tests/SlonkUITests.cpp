@@ -7,6 +7,7 @@
 #include "../CrewPanel.h"
 #include "../CrewRoster.h"
 #include "../Exploration.h"
+#include "../FlightDisplay.h"
 #include "../Fleet.h"
 #include "../Frontier.h"
 #include "../LcarsPanels.h"
@@ -19,6 +20,7 @@
 #include "Components/Button.h"
 #include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
+#include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -233,7 +235,7 @@ bool FSlonkUIPanelsTest::RunTest(const FString& Parameters)
 				if (P->GetTab() >= 0 && Crowd == 0) { S.Panel->ClickButton(TEXT("Nothing of that name")); }
 			};
 			Look(S.Open<UMainMenuPanel>(), TEXT("Main menu"));
-			Look(S.Open<UControlsPanel>(), TEXT("Controls"));
+			{ UControlsPanel* P = S.Open<UControlsPanel>(); Look(P, TEXT("Controls")); P->ShowPage(UControlsPanel::Commands); S.Frames(1.f); Look(P, TEXT("Controls, the console")); }
 			Look(S.Open<USettingsPanel>(), TEXT("Settings"));
 			Look(S.Open<UScienceLogPanel>(), TEXT("Science log"));
 			Look(S.Open<UEngineeringPanel>(), TEXT("Engineering"));
@@ -381,6 +383,164 @@ bool FSlonkUICarryOutTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("the choice is let go"), P->GetOption(), -1);
 	TestTrue(TEXT("what came of it is on the page"), P->GetReading()->GetChildrenCount() > 2);
 	S.Reachable(*this, TEXT("After it"));
+	return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The flight display
+
+namespace
+{
+	/** The flight display in a window that is nowhere, given what to show. */
+	struct FFlightStage
+	{
+		UWorld* World = nullptr;
+		UFlightDisplay* Display = nullptr;
+		TSharedPtr<SVirtualWindow> Window;
+		FHittestGrid Grid;
+		FVector2D Size;
+		double AppWas = 0.0;
+		ELcarsTypeface FaceWas; ELcarsMotion MotionWas;
+		TArray<FFlightMessage> Said;
+
+		FFlightStage(const FVector2D& InSize, ELcarsTypeface Face) : Size(InSize)
+		{
+			AppWas = FApp::GetCurrentTime(); FaceWas = Lcars::GetTypeface(); MotionWas = Lcars::GetMotion();
+			Lcars::SetTypeface(Face);
+			World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("SlonkFlightTest")); World->AddToRoot();
+			Display = CreateWidget<UFlightDisplay>(World, UFlightDisplay::StaticClass()); Display->AddToRoot();
+			Window = SNew(SVirtualWindow).Size(Size);
+			Window->SetContent(Display->TakeWidget());
+			Frames(nullptr, 0.1f);   // (it learns the window's size from its first)
+		}
+		~FFlightStage()
+		{
+			Window->SetContent(SNullWidget::NullWidget); Window.Reset();
+			static_cast<UVisual*>(Display)->ReleaseSlateResources(true); Display->RemoveFromRoot();
+			World->DestroyWorld(false); World->RemoveFromRoot();
+			FApp::SetCurrentTime(AppWas); Lcars::SetTypeface(FaceWas); Lcars::SetMotion(MotionWas);
+		}
+		void Frames(const FFlightReadout* Now, float Seconds, float Dt = 0.05f)
+		{
+			for (float T = 0.f; T < Seconds; T += Dt)
+			{
+				FApp::SetCurrentTime(FApp::GetCurrentTime() + Dt);
+				const FGeometry Whole = FGeometry::MakeRoot(Size, FSlateLayoutTransform(1.f));
+				Display->NativeTick(Whole, Dt);
+				if (Now) { Display->Show(*Now); }
+				Display->ShowMessages(Said); Display->Advance(Dt);
+				Window->SlatePrepass(1.f);
+				FSlateWindowElementList Out(Window);
+				Grid.SetHittestArea(FVector2f::ZeroVector, FVector2f(Size)); Grid.Clear();
+				Window->Paint(FPaintArgs(nullptr, Grid, FVector2f::ZeroVector, FApp::GetCurrentTime(), Dt), Whole, FSlateRect(FVector2D::ZeroVector, Size), Out, 0, FWidgetStyle(), true);
+			}
+		}
+		void Say(const FString& Speaker, const FString& Text, float Seconds) { FFlightMessage& M = Said.AddDefaulted_GetRef(); M.Speaker = Speaker; M.Text = Text; M.At = FApp::GetCurrentTime() + 0.0001 * Said.Num(); M.Seconds = Seconds; }
+	};
+
+	FFlightReadout UsualReadout()
+	{
+		FFlightReadout R; R.Title = TEXT("U.S.S. Enterprise"); R.Registry = TEXT("NCC-1701-A"); R.Hints = TEXT("Esc  menu     M  star chart     -  missions     =  crew     /  science log     H  controls     Tab  this display");
+		FFlightBlock& Helm = R.Left.AddDefaulted_GetRef(); Helm.Name = TEXT("Helm");
+		Helm.Add(TEXT("Speed"), TEXT("3021649 km/s  (10.08 c)")); Helm.Add(TEXT("Throttle"), TEXT("FULL IMPULSE")).Bar(1.f, Lcars::Peach);
+		Helm.Add(TEXT("Altitude"), TEXT("12.4 km")).With(TEXT("Zoris; the ground 1.2 km above the sea.")); Helm.Add(TEXT("Heading"), TEXT("213, pitch -12, roll +4"), 2); Helm.Add(TEXT("Position"), TEXT("1.000 AU from the star"), 3);
+		FFlightBlock& Hull = R.Left.AddDefaulted_GetRef(); Hull.Name = TEXT("Ship");
+		Hull.Add(TEXT("Shields"), TEXT("100%")).Bar(1.f, Lcars::Sky); Hull.Add(TEXT("Hull"), TEXT("100%")).Bar(1.f, Lcars::Green);
+		FFlightBlock& Arms = R.Left.AddDefaulted_GetRef(); Arms.Name = TEXT("Arms");
+		Arms.Add(TEXT("Phasers"), TEXT("100%"), 1).Bar(1.f, Lcars::Gold); Arms.Add(TEXT("Tubes"), TEXT("LOADED"), 1).Bar(1.f, Lcars::Salmon).Bar(0.4f, Lcars::Salmon); Arms.Add(TEXT("Target"), TEXT("none"), 2).With(TEXT("T locks the nearest"));
+		FFlightBlock& Duty = R.Left.AddDefaulted_GetRef(); Duty.Name = TEXT("Duty");
+		Duty.Add(TEXT("Mission"), TEXT("A LEVIATHAN ALONGSIDE")).With(TEXT("10 km off, 7 h, in range, 1 offered, 7 unread")); Duty.Add(TEXT("Chart"), TEXT("1 of 16 charted"), 3); Duty.Add(TEXT("Science"), TEXT("150 points, Field Researcher"), 2).With(TEXT("the survey of Sol: 0 of 9")); Duty.Add(TEXT("Markers"), TEXT("ALL"), 3).With(TEXT("I  the next kind"));
+		FFlightBlock& View = R.Right.AddDefaulted_GetRef(); View.Name = TEXT("View"); View.Add(TEXT("Camera"), TEXT("THIRD PERSON, FREE")); View.Add(TEXT("Frame"), TEXT("120 fps, 8.3 ms"));
+		FFlightBlock& Time = R.Right.AddDefaulted_GetRef(); Time.Name = TEXT("Time"); Time.Add(TEXT("Stardate"), TEXT("8328.6")); Time.Add(TEXT("Clock"), TEXT("x1.0")).With(TEXT("x3600 asked; held: red alert"));
+		R.bMap = true; R.MapNote = TEXT("19.204 AU"); R.Course = TEXT("ZORIS   1.682 AU   in 12.4 min");
+		return R;
+	}
+	FSlateRect RectOf(const UWidget* W) { return W->GetCachedGeometry().GetLayoutBoundingRect(); }
+	bool Apart(const FSlateRect& A, const FSlateRect& B) { return A.Right <= B.Left + 0.5f || B.Right <= A.Left + 0.5f || A.Bottom <= B.Top + 0.5f || B.Bottom <= A.Top + 0.5f; }
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkUIFlightTest, "Slonk.UI.Flight", UITestFlags)
+bool FSlonkUIFlightTest::RunTest(const FString& Parameters)
+{
+	for (const FVector2D& Size : { FVector2D(1920.0, 1080.0), FVector2D(1440.0, 1080.0), FVector2D(1280.0, 720.0) })
+	{
+		for (ELcarsTypeface Face : { ELcarsTypeface::Lcars, ELcarsTypeface::Condensed, ELcarsTypeface::Standard })
+		{
+			const FString On = FString::Printf(TEXT("%.0f x %.0f, %s"), Size.X, Size.Y, Lcars::TypefaceName(Face));
+			FFlightStage Stage(Size, Face);
+			const UFlightDisplay* D = Stage.Display;
+			const FSlateRect Window(0.f, 0.f, (float)Size.X, (float)Size.Y);
+			auto InPlace = [&](const FString& What)
+			{
+				const FSlateRect L = RectOf(D->LeftPart()), R = RectOf(D->RightPart()), M = RectOf(D->MessagePart());
+				TestTrue(*FString::Printf(TEXT("%s, %s: the column %s is in the window"), *On, *What, *FUIStage::Said(L)), FUIStage::Within(L, Window) && L.GetSize().Y > 150.f);
+				TestTrue(*FString::Printf(TEXT("%s, %s: the view's part %s is in the window"), *On, *What, *FUIStage::Said(R)), FUIStage::Within(R, Window));
+				TestTrue(*FString::Printf(TEXT("%s, %s: what is said %s is in the window"), *On, *What, *FUIStage::Said(M)), FUIStage::Within(M, Window));
+				TestTrue(*FString::Printf(TEXT("%s, %s: the column and the view's part are apart"), *On, *What), Apart(L, R));
+				TestTrue(*FString::Printf(TEXT("%s, %s: the column %s and what is said %s are apart"), *On, *What, *FUIStage::Said(L), *FUIStage::Said(M)), Apart(L, M));
+				TArray<FSlateRect> Covers; D->Covers(Covers);
+				auto Told = [&](const FSlateRect& Is) { for (const FSlateRect& C : Covers) { if (FUIStage::Within(Is, C, 2.f)) { return true; } } return false; };
+				TestTrue(*FString::Printf(TEXT("%s, %s: the markers are told of the column, and of the view's part"), *On, *What), Told(L) && Told(R));
+			};
+			auto Whole = [&](const FString& What, const TCHAR* Label)
+			{
+				const UTextBlock* V = D->ValueOf(Label);
+				if (!TestNotNull(*FString::Printf(TEXT("%s, %s: %s is shown"), *On, *What, Label), V)) { return; }
+				const FSlateRect R = RectOf(V); const FVector2f Want(V->GetDesiredSize());
+				TestTrue(*FString::Printf(TEXT("%s, %s: all of %s %s is there (it wants %.0f x %.0f), in the column"), *On, *What, Label, *FUIStage::Said(R), Want.X, Want.Y), R.GetSize().X >= Want.X - 1.f && R.GetSize().Y >= Want.Y - 1.f && FUIStage::Within(R, RectOf(D->LeftPart())));
+			};
+
+			// As it usually is: all of it there.
+			FFlightReadout Usual = UsualReadout();
+			Stage.Frames(&Usual, 0.3f);
+			InPlace(TEXT("usual"));
+			if (Size.Y > 1000.0) { TestEqual(*FString::Printf(TEXT("%s: nothing is left out"), *On), D->LeftOut(), 0); }
+			for (const TCHAR* L : { TEXT("Speed"), TEXT("Throttle"), TEXT("Shields"), TEXT("Mission") }) { Whole(TEXT("usual"), L); }
+			D->EachLabel([&](const UTextBlock& L, float Room) { TestTrue(*FString::Printf(TEXT("%s: the name %s (%.0f) has room before what it names (%.0f)"), *On, *L.GetText().ToString(), L.GetDesiredSize().X, Room), L.GetDesiredSize().X <= Room - 4.f); });
+
+			// A bad day: everything hurt, rocks coming, and names that go on.
+			FFlightReadout Bad = UsualReadout(); Bad.Alert = 2;
+			Bad.Left[1].Add(TEXT("Damage"), TEXT("Shields 40%, Phasers 12%, Torpedoes 55%*, Warp drive 30%*, Impulse engines 71%, Sensors 60%, Life support 88%"), 0).With(TEXT("* under repair"));
+			Bad.Left[1].Add(TEXT("Crew"), TEXT("401 fit, 63 wounded, 21 critical, 17 dead"), 1);
+			for (int32 i = 0; i < 14; ++i) { Bad.Left[3].Add(TEXT("Impact"), FString::Printf(TEXT("ALPHA CENTAURI B %d, %d.5 h"), i, i), i < 6 ? 0 : 1).With(TEXT("A rock with a longish name to it will miss by 12.4 km")); }
+			Bad.Left[3].Lines[0].Value = TEXT("THE LONG NAME OF A MISSION THAT TAKES TWO LINES OF THE COLUMN OR IT MAY BE THREE");
+			for (int32 i = 0; i < 30; ++i) { Stage.Say(TEXT("Lt. Cmdr. Rhys Dahl the elder"), FString::Printf(TEXT("Report %d: life support is back to full, and the port nacelle has been seen to, but it wants watching for the rest of the watch, Captain."), i), 20.f); }
+			Stage.Frames(&Bad, 0.6f);
+			InPlace(TEXT("a bad day"));
+			TestTrue(*FString::Printf(TEXT("%s: some of it is left out (%d), and most of what matters is not"), *On, D->LeftOut()), D->LeftOut() > 0 && D->LinesShown() >= 4);
+			for (const TCHAR* L : { TEXT("Speed"), TEXT("Shields"), TEXT("Hull") }) { Whole(TEXT("a bad day"), L); }
+			// Of thirty things said the last is there, whole; and of one thing too long, its beginning.
+			auto LastIn = [&](const FString& What, bool bWhole)
+			{
+				const UTextBlock* T = D->LastMessage(); if (!TestNotNull(*FString::Printf(TEXT("%s, %s: something is said"), *On, *What), T)) { return; }
+				TestTrue(*FString::Printf(TEXT("%s, %s: the last said is the last"), *On, *What), T->GetText().ToString() == Stage.Said.Last().Text);
+				const FSlateRect R = RectOf(T);
+				TestTrue(*FString::Printf(TEXT("%s, %s: it %s is in its place %s"), *On, *What, *FUIStage::Said(R), *FUIStage::Said(RectOf(D->MessagePart()))), FUIStage::Within(R, RectOf(D->MessagePart())) && R.GetSize().Y > 15.f);
+				if (bWhole) { TestTrue(*FString::Printf(TEXT("%s, %s: and all of it"), *On, *What), R.GetSize().Y >= T->GetDesiredSize().Y - 1.f); }
+			};
+			LastIn(TEXT("thirty things said"), true);
+			TestTrue(*FString::Printf(TEXT("%s: those there is no room for are left out (%d stand)"), *On, D->MessagesShown()), D->MessagesShown() >= 1 && D->MessagesShown() < 30);
+			FString Long; for (int32 i = 0; i < 60; ++i) { Long += FString::Printf(TEXT("Line %d of a list that somebody asked for at the console\n"), i); }
+			Stage.Say(FString(), Long, 20.f); Stage.Frames(&Bad, 0.5f);
+			LastIn(TEXT("a list of sixty lines"), false);
+			InPlace(TEXT("a list of sixty lines"));
+			TestNull(*FString::Printf(TEXT("%s: what matters least went first"), *On), D->ValueOf(TEXT("Position")));
+
+			// And back: all of it again, and nothing said still standing when its time is over.
+			Stage.Frames(&Usual, 21.f, 0.5f);
+			InPlace(TEXT("after"));
+			TestEqual(*FString::Printf(TEXT("%s: nothing said stands for ever"), *On), D->MessagesShown(), 0);
+			if (Size.Y > 1000.0) { TestEqual(*FString::Printf(TEXT("%s: and nothing is left out again"), *On), D->LeftOut(), 0); }
+		}
+	}
+
+	// The loading screen comes over everything, and goes.
+	FFlightStage Stage(FVector2D(1920.0, 1080.0), ELcarsTypeface::Lcars);
+	FLoadingReadout Load; Load.bOn = true; Load.Progress = 0.43f; Load.Done = 12; Load.Total = 40; Load.Now = TEXT("Raising the mountains of a world with a name that will not end"); for (int32 i = 0; i < 20; ++i) { Load.Recent.Add(FString::Printf(TEXT("The hull of ship %d"), i)); }
+	Stage.Display->ShowLoading(Load); Stage.Frames(nullptr, 0.2f);
+	TestTrue(TEXT("the loading screen is up"), Stage.Display->LoadingScreen()->GetVisibility() != ESlateVisibility::Collapsed);
+	Load.bOn = false; Stage.Display->ShowLoading(Load); Stage.Frames(nullptr, 1.5f);
+	TestTrue(TEXT("and is gone when all is made"), Stage.Display->LoadingScreen()->GetVisibility() == ESlateVisibility::Collapsed);
 	return true;
 }
 
