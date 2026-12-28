@@ -429,7 +429,7 @@ bool FSlonkCitiesTreesTest::RunTest(const FString& Parameters)
 		TArray<FTownBuilding> Planted = MoveTemp(Green[(int32)EBuildingKind::Tree]);
 		Green[(int32)EBuildingKind::Tree].Reset();
 		TestTrue(TEXT("no more trees than asked for"), Planted.Num() <= Most);
-		// Asked for fewer than there is room for, it has about as many, and as great a share of them in its outer half as with all.
+		// Asked for fewer than there is room for, it has just as many, and as great a share of them in its outer half as with all.
 		TArray<FTownBuilding> Full[(int32)EBuildingKind::Count];
 		SlonkCities::BuildTown(P, Civ, T, Full, 2500, 100000);
 		const auto Outer = [&](const TArray<FTownBuilding>& Of)

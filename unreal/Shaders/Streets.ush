@@ -52,8 +52,9 @@ float4 SlonkStLane(float C, float D, float W)
 }
 
 // The traffic of one lane: X from its middle, V along the road. Rgb its colour by day, a how much of the ground it hides; Glow its
-// lamps. A car every Gap or so, at its lane's pace, where one is drawn; Way the lane's direction.
-float4 SlonkStCars(float X, float V, float Way, float Gap, float Pace, float Share, uint H, float Time, float2 W, float Night, out float3 Glow)
+// lamps. A car every Gap or so, at its lane's pace, where one is drawn, but none with its middle less than Clear along the road from
+// abreast of the town's heart; Way the lane's direction.
+float4 SlonkStCars(float X, float V, float Way, float Clear, float Gap, float Pace, float Share, uint H, float Time, float2 W, float Night, out float3 Glow)
 {
 	const float Moved = Time * Pace / Gap;
 	const float S = V * Way / Gap - frac(Moved) + 0.5;
@@ -62,6 +63,7 @@ float4 SlonkStCars(float X, float V, float Way, float Gap, float Pace, float Sha
 	Glow = 0.0;
 	if (SlonkBdU(Hc) > Share) { return 0.0; }
 	const float Xs = (S - I - 0.5) * Gap - (SlonkBdU(SlonkBdMix(Hc, 2u)) - 0.5) * (Gap - 900.0);
+	if (abs(V - Way * Xs) < Clear) { return 0.0; }
 	const float Body = SlonkBdSpan(Xs, -215.0, 215.0, W.y) * SlonkBdSpan(X, -88.0, 88.0, W.x);
 	const float P = SlonkBdU(SlonkBdMix(Hc, 3u));
 	float3 C = P < 0.35 ? 0.55 : (P < 0.6 ? 0.05 : (P < 0.75 ? float3(0.3, 0.03, 0.03) : (P < 0.88 ? float3(0.04, 0.08, 0.22) : float3(0.22, 0.23, 0.24))));
@@ -77,8 +79,8 @@ float4 SlonkStCars(float X, float V, float Way, float Gap, float Pace, float Sha
 	return float4(C, Body);
 }
 
-// How built-up a town is D2 of the way out from its heart (squared, its radius 1), 0..1: its towers and shops about the heart, houses
-// and gardens toward the edge.
+// How built-up a town is D2 of the way out from its heart (squared, its radius 1), 1 and over about the heart, among its towers and
+// shops, down to 0 toward the edge, where it is houses and gardens.
 float SlonkStUrban(float D2, float Strong)
 {
 	const float Middle = (1.0 - saturate(D2)) * (1.0 - saturate(D2)) * saturate(0.45 + Strong);
@@ -87,19 +89,21 @@ float SlonkStUrban(float D2, float Strong)
 
 // What drives on one road, painted over the ground: its Lane here (SlonkStLane), C and D this place across it from its avenue's
 // middle and its street's, X and V from the town's heart across it and along it, Turn from one avenue to the next, W the pixel's
-// width across it and along it. A road has as much traffic from one end to the other, more the nearer it passes the heart. (By how
-// built-up each lot along it was, a car was gone, or cut through, at the line between one lot and the next.) Setts have a
-// cart's worth.
-void SlonkStTraffic(inout FSlonkStreets O, float4 Lane, float C, float D, float X, float V, float Turn, float2 W, float Wm, float Rr, float Strong, float Age, uint H, float Time, float Night, float3 Light)
+// width across it and along it, Heart the square at the town's heart, 0 where it has none. A road has as much traffic from one end
+// to the other, but across that square, more the nearer it passes the heart. (By how built-up each lot along it was, a car was
+// gone, or cut through, at the line between one lot and the next.) Setts have a cart's worth.
+void SlonkStTraffic(inout FSlonkStreets O, float4 Lane, float C, float D, float X, float V, float Turn, float2 W, float Wm, float Rr, float Heart, float Strong, float Age, uint H, float Time, float Night, float3 Light)
 {
 	const bool bAvenue = Lane.z > 0.5, bOuter = bAvenue && abs(C) > 825.0;
-	const float Middle = (X - (bAvenue ? C : D)) / Rr;
+	const float Off = X - (bAvenue ? C : D), Middle = Off / Rr;
+	const float Clear = Heart > 0.0 ? sqrt(max((Heart + 300.0) * (Heart + 300.0) - Off * Off, 0.0)) : 0.0;
 	const float Busy = (Age > 2.5 ? 1.0 : 0.15) * (0.1 + 0.4 * saturate(SlonkStUrban(Middle * Middle, Strong))) * (bAvenue ? 1.4 : 1.0);
-	// (Each lane by a number of its own: which road it is of, which side of it, and on an avenue the inner or the outer. By
+	// (Each lane by a number of its own, or the other side's of the same street, which goes the other way: which road it is of,
+	// which side of it, and on an avenue the inner or the outer. By
 	// where it lies on the ground, two lanes shared one, or a car was cut in two down its length.)
 	const int Number = (int)round(X / Turn) * 8 + (bAvenue ? (bOuter ? 2 : 0) : 4) + (C > 0.0 ? 1 : 0);
 	float3 Glow;
-	const float4 Car = SlonkStCars(Lane.x, V, Lane.y, bAvenue ? 2600.0 : 3400.0, bAvenue ? (bOuter ? 1200.0 : 1450.0) : 800.0, Busy, SlonkBdMix(H, (uint)(Number + 40000)), Time, W, Night, Glow);
+	const float4 Car = SlonkStCars(Lane.x, V, Lane.y, Clear, bAvenue ? 2600.0 : 3400.0, bAvenue ? (bOuter ? 1200.0 : 1450.0) : 800.0, Busy, SlonkBdMix(H, (uint)(Number + 40000)), Time, W, Night, Glow);
 	const float Fade = Lane.w * (1.0 - smoothstep(300.0, 700.0, Wm));
 	O.Col = lerp(O.Col, Car.rgb, Car.a * Fade); O.Rough = lerp(O.Rough, 0.3, Car.a * Fade);
 	O.Emis += Glow * Fade * Light.g;
@@ -127,7 +131,7 @@ float SlonkStLamps(float U, float V, float Side, float W)
 // well things grow in it.
 FSlonkStreets SlonkGridStreets(float2 L, float Pitch, float Rr, uint H, bool bCity, float Strong, float Age, float2 W, float Night, float3 Light, float Time, float3 Ground, float3 Grass, float Green)
 {
-	FSlonkStreets O;
+	FSlonkStreets O = (FSlonkStreets)0;
 	const float Wm = max(max(W.x, W.y), 1.0);
 	W = max(W, 1.0);
 	// Where it is in the plan: from the middles of the avenues either way, and of the streets between them.
@@ -211,11 +215,12 @@ FSlonkStreets SlonkGridStreets(float2 L, float Pitch, float Rr, uint H, bool bCi
 	O.Rough = lerp(O.Rough, 0.8, Road);
 	O.Emis = 0.0;
 
-	// Traffic, by day and by night, on each road that runs here (both, where they cross).
-	if (Wm < 700.0 && R > Heart)
+	// Traffic, by day and by night, on each road that runs here (both, where they cross), keeping to the right. (Seen from above,
+	// y is to the right of x: who drives toward x has the greater y on the right hand, who drives toward y the lesser x.)
+	if (Wm < 700.0)
 	{
-		if (Lx.w > 0.0) { SlonkStTraffic(O, Lx, C.x, D.x, L.x, L.y, Turn.x, W.xy, Wm, Rr, Strong, Age, SlonkBdMix(H, 3u), Time, Night, Light); }
-		if (Ly.w > 0.0) { SlonkStTraffic(O, Ly, C.y, D.y, L.y, L.x, Turn.y, W.yx, Wm, Rr, Strong, Age, SlonkBdMix(H, 7u), Time, Night, Light); }
+		if (Lx.w > 0.0) { SlonkStTraffic(O, float4(Lx.x, -Lx.y, Lx.zw), C.x, D.x, L.x, L.y, Turn.x, W.xy, Wm, Rr, Heart, Strong, Age, SlonkBdMix(H, 3u), Time, Night, Light); }
+		if (Ly.w > 0.0) { SlonkStTraffic(O, Ly, C.y, D.y, L.y, L.x, Turn.y, W.yx, Wm, Rr, Heart, Strong, Age, SlonkBdMix(H, 7u), Time, Night, Light); }
 	}
 	// A city's heart: the square its landing pad stands in, a way round it, its stones laid in rings.
 	if (Heart > 0.0)
