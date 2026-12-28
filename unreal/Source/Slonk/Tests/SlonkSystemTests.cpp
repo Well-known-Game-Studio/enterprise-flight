@@ -11,6 +11,7 @@
 #include "../Impactor.h"
 #include "../Leviathan.h"
 #include "../GlassWorld.h"
+#include "../LostBoat.h"
 #include "../GameClock.h"
 #include "../WarpDriveComponent.h"
 #include "../ShipInterior.h"
@@ -1044,8 +1045,9 @@ namespace
 		struct FMet { int32 Id; int32 Secret; int32 Pass; double Came; };
 		TArray<FMet> Leviathans;
 		double LeftAt = -1.0;
-		TArray<double> Glasses;
-		/** (With nothing else about, worlds under glass come too: each is left at warp in the hour it is met.) */
+		TArray<double> Glasses, Boats;
+		/** (With nothing else about, worlds under glass come too: each is left at warp in the hour it is met. And in open space
+		 *  the ship's own boats: each hour is met as she stands.) */
 		FLevSpaceRun(bool bClearSpace, bool bLeaveTheFirst, int32 Days, bool bDeepSpace = false)
 		{
 			S.ChartedWithWorlds();
@@ -1056,7 +1058,7 @@ namespace
 				S.Roster->DevAdvanceHours(1, Clock);
 				FMissionShipState Ship = S.Ship(); Ship.bClearSpace = bClearSpace; Ship.bDeepSpace = bDeepSpace;
 				S.Missions->AdvanceSeconds(1.f, Ship);
-				TArray<int32> Folds, Alongside; bool bGlass = false;
+				TArray<int32> Folds, Alongside, Back; bool bGlass = false;
 				for (; Seen < S.Missions->GetMissions().Num(); ++Seen)
 				{
 					const FMission& M = S.Missions->GetMissions()[Seen];
@@ -1065,11 +1067,17 @@ namespace
 					if (M.Kind == EMissionKind::TimeLoop) { Folds.Add(M.Id); }
 					if (M.Kind == EMissionKind::Leviathan) { Alongside.Add(M.Id); Leviathans.Add({ M.Id, M.Secret, M.Pass, S.Roster->GetStardate() }); }
 					if (M.Kind == EMissionKind::GlassWorld) { bGlass = true; Glasses.Add(S.Roster->GetStardate()); }
+					if (M.Kind == EMissionKind::LostBoat) { Back.Add(M.Id); Boats.Add(S.Roster->GetStardate()); }
 				}
 				if (bGlass)
 				{
 					FMissionShipState Warp = Ship; Warp.bAtWarp = true;
 					S.Missions->AdvanceSeconds(1.f, Warp); S.Missions->AdvanceSeconds(1.f, Ship);
+				}
+				for (int32 Id : Back)
+				{
+					const FMissionStage& St = S.Missions->Find(Id)->Stages[0];
+					for (int32 i = 0; i < St.Options.Num(); ++i) { if (St.Options[i].Does == FName(TEXT("Hour"))) { S.Missions->Act(Id, i, Out, Reply); break; } }
 				}
 				for (int32 Id : Folds)
 				{
@@ -1094,6 +1102,8 @@ namespace
 			}
 		}
 		int32 FirstLeviathan() const { return Kinds.IndexOfByKey(EMissionKind::Leviathan); }
+		/** The first event of those that only open space has. */
+		int32 FirstOdd() const { return Kinds.IndexOfByPredicate([](EMissionKind K) { return K == EMissionKind::Leviathan || K == EMissionKind::LostBoat || K == EMissionKind::GlassWorld; }); }
 	};
 }
 
@@ -1111,7 +1121,8 @@ bool FSlonkMissionLeviathanRollTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("%d days: %d events out of open space; %d in it, %d of them leviathans, the first the %dth event"), Days, Shut.Kinds.Num(), Open.Kinds.Num(), Open.Leviathans.Num(), First + 1));
 	TestTrue(TEXT("out of open space no leviathan comes"), Shut.Kinds.Num() > 20 && !Shut.Kinds.Contains(EMissionKind::Leviathan));
 	if (!TestTrue(TEXT("in open space one comes inside the days"), First >= 0 && Shut.Kinds.IsValidIndex(First))) { return false; }
-	bool bSameBefore = true; for (int32 i = 0; i < First; ++i) { bSameBefore &= Open.Kinds[i] == Shut.Kinds[i]; }
+	// (Or up to the first of the ship's own boats, which open space has to itself as well.)
+	bool bSameBefore = true; for (int32 i = 0; i < Open.FirstOdd(); ++i) { bSameBefore &= Open.Kinds[i] == Shut.Kinds[i]; }
 	TestTrue(TEXT("and every event before it is the event that fell without it"), bSameBefore);
 	bool bApart = true; for (int32 i = 1; i < Open.Leviathans.Num(); ++i) { bApart &= Open.Leviathans[i].Came - Open.Leviathans[i - 1].Came >= 10.0 && Open.Leviathans[i].Pass == 0; }
 	TestTrue(TEXT("more than one stranger comes in the days, and they keep ten days apart"), Open.Leviathans.Num() >= 2 && bApart);
@@ -1533,6 +1544,325 @@ bool FSlonkMissionGlassRollTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("and every event before it is the event that fell without it"), bSameBefore);
 	bool bApart = true; for (int32 i = 1; i < Deep.Glasses.Num(); ++i) { bApart &= Deep.Glasses[i] - Deep.Glasses[i - 1] >= 10.0; }
 	TestTrue(TEXT("more than one in the days, ten days apart"), Deep.Glasses.Num() >= 2 && bApart);
+	return true;
+}
+
+namespace
+{
+	/** What a captain would settle on of the orders nothing known is against: one read through clean if there is one, else
+	 *  the boat kept if it can be, and then the cheapest. (-1: nothing is left that is not known to lose her.) */
+	int32 BoatBest(const FBoatHour& H, int32 Known, int32 Clean = 0)
+	{
+		if (Clean > 0) { return Clean - 1; }
+		static const int32 Price[SlonkBoat::OrderCount] = { 3, 2, 2, 0, 10 };
+		int32 Best = -1, Least = MAX_int32;
+		for (int32 P = 0; P < SlonkBoat::Plans; ++P)
+		{
+			if (SlonkBoat::KnownLost(H, P, Known)) { continue; }
+			int32 Cost = 0; for (int32 k = 0; k < SlonkBoat::OrderCount; ++k) { Cost += SlonkBoat::Set(P, (EBoatOrder)k) ? Price[k] : 0; }
+			if (Cost < Least) { Least = Cost; Best = P; }
+		}
+		return Best;
+	}
+	const EBoatOrder BoatAsked[] = { EBoatOrder::Station, EBoatOrder::Core, EBoatOrder::Boat };
+	/** How many of so many hours a captain brings her through who spends the time by this plan ('a' a question, 'p' a page of
+	 *  the best orders there are by then), each question carried so often. */
+	double BoatThrough(const TCHAR* Plan, double Carried, int32 Hours = 1500)
+	{
+		FRandomStream R(11); int32 Through = 0;
+		for (int32 Secret = 0; Secret < Hours; ++Secret)
+		{
+			const FBoatHour H = SlonkBoat::Hour(Secret * 7919 + 13);
+			int32 Known = 1 << SlonkBoat::FirstLoss(H, 0), Clean = 0, Pages = 0; bool bOut[3] = { false, false, false };
+			for (const TCHAR* C = Plan; *C && Clean == 0; ++C)
+			{
+				if (*C == TEXT('p'))
+				{
+					if (Pages++ >= SlonkBoat::PagesBorne) { continue; }
+					const int32 P = BoatBest(H, Known), L = SlonkBoat::FirstLoss(H, P);
+					if (L < 0) { Clean = P + 1; } else { Known |= 1 << L; }
+					continue;
+				}
+				const bool bHeard = R.FRand() < Carried;
+				for (int32 a = 0; a < 3; ++a) { if (!bOut[a]) { if (bHeard) { Known |= SlonkBoat::Find(H, BoatAsked[a], Known, bOut[a]); } break; } }
+			}
+			Through += SlonkBoat::FirstLoss(H, BoatBest(H, Known, Clean)) < 0 ? 1 : 0;
+		}
+		return (double)Through / Hours;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkMissionBoatRulesTest, "Slonk.Missions.BoatRules", SLONK_TEST_FLAGS)
+bool FSlonkMissionBoatRulesTest::RunTest(const FString& Parameters)
+{
+	// The hour one of the ship's own boats comes back from: whatever its secret, two of the thirty-two ways to meet it bring
+	// her through, and the way she stands is not one of them; three times in four she can be brought through with the boat
+	// in the bay; no orders are good for more than a few of the hours there can be; and work finds the way, where guessing
+	// and reading pages alone does not.
+	const int32 N = 2000;
+	int32 Kept = 0, Good[SlonkBoat::Plans] = { 0 }, Bad = 0, Fewest = 99, Most = 0; TSet<int32> Seen;
+	for (int32 Secret = 0; Secret < N; ++Secret)
+	{
+		const FBoatHour H = SlonkBoat::Hour(Secret);
+		int32 Safe = 0; bool bKept = false;
+		for (int32 P = 0; P < SlonkBoat::Plans; ++P) { if (SlonkBoat::FirstLoss(H, P) < 0) { ++Safe; ++Good[P]; bKept |= !SlonkBoat::Set(P, EBoatOrder::Boat); } }
+		bool bClock = H.Minutes.Num() == H.Losses.Num();
+		for (int32 i = 0; i < H.Minutes.Num(); ++i) { bClock &= H.Minutes[i] >= 1 && H.Minutes[i] <= SlonkBoat::OpenMinutes && (i == 0 || H.Minutes[i] > H.Minutes[i - 1]); }
+		bool bPairs = true; for (const FBoatLoss& L : H.Losses) { bPairs &= L.A < L.B && L.B < SlonkBoat::OrderCount; }
+		Bad += Safe == 2 && SlonkBoat::FirstLoss(H, 0) >= 0 && bClock && bPairs ? 0 : 1;
+		Kept += bKept ? 1 : 0; Fewest = FMath::Min(Fewest, H.Losses.Num()); Most = FMath::Max(Most, H.Losses.Num());
+		uint32 Sum = 0; for (const FBoatLoss& L : H.Losses) { Sum = HashCombine(Sum, (uint32)(L.A | (L.B << 3) | (L.bA ? 64 : 0) | (L.bB ? 128 : 0))); } Seen.Add((int32)Sum);
+	}
+	int32 Fixed = 0; for (int32 P = 0; P < SlonkBoat::Plans; ++P) { Fixed = FMath::Max(Fixed, Good[P]); }
+	AddInfo(FString::Printf(TEXT("%d hours, %d of them different: %d to %d losses; the boat kept in %.0f%%; the best one set of orders good for %.0f%%"), N, Seen.Num(), Fewest, Most, 100.0 * Kept / N, 100.0 * Fixed / N));
+	TestEqual(TEXT("hours without two ways through, or that she comes through as she stands, or whose minutes do not run on"), Bad, 0);
+	TestTrue(TEXT("six losses to nine"), Fewest >= 6 && Most <= 9);
+	TestTrue(TEXT("three times in four the boat can be kept"), FMath::IsNearlyEqual((double)Kept / N, 0.75, 0.05));
+	TestTrue(TEXT("no one set of orders is good for more than one hour in eight"), Fixed * 8 <= N && Good[0] == 0);
+	TestTrue(TEXT("and hardly two of them alike"), Seen.Num() > N * 9 / 10);
+	// What work is worth. (A captain who asks the three questions, reads a page and asks again.)
+	const double Sure = BoatThrough(TEXT("aaapa"), 1.0), Fair = BoatThrough(TEXT("aaapa"), 0.75), Pages = BoatThrough(TEXT("pp"), 1.0), Nothing = BoatThrough(TEXT(""), 1.0);
+	AddInfo(FString::Printf(TEXT("through: %.2f with every question carried, %.2f with three in four, %.2f by two pages alone, %.2f by nothing"), Sure, Fair, Pages, Nothing));
+	TestTrue(TEXT("a captain who works at it comes through nine times in ten, and three in four with an ordinary crew"), Sure >= 0.9 && Fair >= 0.75);
+	TestTrue(TEXT("one who only reads, about half; one who guesses, seldom"), Pages <= 0.6 && Nothing <= 0.2);
+	// A question: at most two losses, each new and each turning on what was asked, until there are no more.
+	for (int32 Secret = 0; Secret < 50; ++Secret)
+	{
+		const FBoatHour H = SlonkBoat::Hour(Secret);
+		for (EBoatOrder O : BoatAsked)
+		{
+			int32 Known = 0; bool bLast = false; bool bRight = true; int32 Asked = 0;
+			for (; Asked < 9 && !bLast; ++Asked)
+			{
+				const int32 New = SlonkBoat::Find(H, O, Known, bLast);
+				bRight &= (New & Known) == 0 && FMath::CountBits((uint64)New) <= SlonkBoat::FindsPerAsk && (New != 0 || bLast);
+				for (int32 i = 0; i < H.Losses.Num(); ++i) { bRight &= ((New >> i) & 1) == 0 || H.Losses[i].Of(O); }
+				Known |= New;
+			}
+			for (int32 i = 0; i < H.Losses.Num(); ++i) { bRight &= !H.Losses[i].Of(O) || ((Known >> i) & 1) != 0; }
+			if (!bRight || !bLast) { AddError(FString::Printf(TEXT("hour %d, order %d: a question found what it should not, or never came to the end"), Secret, (int32)O)); }
+		}
+	}
+	// Every loss there can be has words of its own; and so has every order, both ways.
+	TSet<FString> Words, Stands;
+	for (uint8 A = 0; A < SlonkBoat::OrderCount; ++A)
+	{
+		for (int32 a = 0; a < 2; ++a) { Stands.Add(SlonkBoat::StandsText((EBoatOrder)A, a != 0)); }
+		for (uint8 B = A + 1; B < SlonkBoat::OrderCount; ++B) { for (int32 k = 0; k < 4; ++k) { FBoatLoss L; L.A = A; L.B = B; L.bA = (k & 1) != 0; L.bB = (k & 2) != 0; const FString T = SlonkBoat::LossText(L); if (T.Len() > 20) { Words.Add(T); } } }
+	}
+	TestTrue(TEXT("forty losses, ten ways to stand, each in words of its own"), Words.Num() == 40 && Stands.Num() == 10);
+	// The state goes into the gauges and comes out as it was.
+	FBoatState In; In.Orders = 21; In.Known = 0x155; In.Pages = 2; In.Clean = 22; In.Officer = 314; In.Years = 27; In.Aboard = 40;
+	TArray<int32> Kept2; SlonkBoat::Keep(In, Kept2); const FBoatState Out = SlonkBoat::Taken(Kept2);
+	TestTrue(TEXT("kept and taken"), Out.Orders == 21 && Out.Known == 0x155 && Out.Pages == 2 && Out.Clean == 22 && Out.Officer == 314 && Out.Years == 27 && Out.Aboard == 40);
+	return true;
+}
+
+namespace
+{
+	struct FBoatUnderTest
+	{
+		FSystems S;
+		int32 Id = -1;
+		FCrewShipState Clock;
+		FMissionOutcome Out; FString Reply;
+		/** What the ship's earlier missions left, then one of her boats come back: from an hour she can come through with the
+		 *  boat in the bay (1), or without it (2), or both (3); 0 whatever comes. */
+		explicit FBoatUnderTest(int32 Want = 0, const TArray<FName>& Remembered = {}, int32 Seed = 7) : S(Seed)
+		{
+			for (const FName& N : Remembered) { S.Missions->DevRemember(N); }
+			S.Missions->AdvanceSeconds(1.f, S.Ship());   // (the first look at the ship is behind us)
+			for (int32 n = 0; n < 200; ++n)
+			{
+				Id = S.Missions->DevSpawn(EMissionKind::LostBoat, EMissionSource::Starfleet);
+				if (!S.Missions->Find(Id)) { return; }
+				if (((Want & 1) == 0 || Safe(false) >= 0) && ((Want & 2) == 0 || Safe(true) >= 0)) { S.Missions->Accept(Id, Reply); S.Missions->AdvanceSeconds(1.f, S.Ship()); return; }
+				S.Missions->Abandon(Id, Reply);
+			}
+			Id = -1;
+		}
+		const FMission& M() const { return *S.Missions->Find(Id); }
+		FBoatHour Hour() const { return SlonkBoat::Hour(M().Secret); }
+		FBoatState State() const { return SlonkBoat::Taken(M().Gauges); }
+		/** Orders that bring her through with the boat away, or in the bay (-1: there are none). */
+		int32 Safe(bool bAway) const { for (int32 P = 0; P < SlonkBoat::Plans; ++P) { if (SlonkBoat::Set(P, EBoatOrder::Boat) == bAway && SlonkBoat::FirstLoss(Hour(), P) < 0) { return P; } } return -1; }
+		int32 Option(const TCHAR* Does) const { const FMissionStage& St = M().Stages[0]; for (int32 i = 0; i < St.Options.Num(); ++i) { if (St.Options[i].Does == FName(Does)) { return i; } } return -1; }
+		const FMissionOption& At(const TCHAR* Does) const { return M().Stages[0].Options[Option(Does)]; }
+		bool Offered(const TCHAR* Does) const { return M().Offers(At(Does)); }
+		const FString& Board() const { return M().Stages[0].Text; }
+		double Left() const { return S.Missions->PassHoursLeft(M()); }
+		bool Act(const TCHAR* Does) { return S.Missions->Act(Id, Option(Does), Out, Reply); }
+		/** The orders given, one by one, till she stands so. */
+		bool Stand(int32 Orders)
+		{
+			static const TCHAR* Names[SlonkBoat::OrderCount] = { TEXT("Station"), TEXT("Core"), TEXT("Shields"), TEXT("Bow"), TEXT("Boat") };
+			bool bAll = true; for (int32 k = 0; k < SlonkBoat::OrderCount; ++k) { if (((State().Orders ^ Orders) >> k) & 1) { bAll &= Act(Names[k]); } }
+			return bAll && State().Orders == Orders;
+		}
+		void AdvanceClock(int32 Hours) { for (int32 h = 0; h < Hours; ++h) { S.Roster->DevAdvanceHours(1, Clock); S.Missions->AdvanceSeconds(1.f, S.Ship()); } }
+		bool Over(EMissionState State, const TCHAR* Exit) const { return M().State == State && M().Exit == FName(Exit); }
+		/** The old one, if there is one in the book. */
+		const FCrewMember* Elder() const { for (const FCrewMember& C : S.Roster->GetRoster()) { if (C.FullName().EndsWith(TEXT(" the elder"))) { return &C; } } return nullptr; }
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkMissionBoatTest, "Slonk.Missions.LostBoat", SLONK_TEST_FLAGS)
+bool FSlonkMissionBoatTest::RunTest(const FString& Parameters)
+{
+	// One of the ship's own boats, back from an hour still to come: orders given and taken back for nothing, and hours of
+	// work spent by what is done and never by the clock; the page read for the orders as they stand, at a cost to the one
+	// who reads; questions that find what turns on one order; and all of it on the board, with what each way out will cost.
+	FBoatUnderTest B(1);
+	UMissionSubsystem* Ms = B.S.Missions;
+	if (!TestTrue(TEXT("one come back"), B.Id > 0 && Ms->Find(B.Id))) { return false; }
+	for (const TCHAR* Does : { TEXT("Station"), TEXT("Core"), TEXT("Shields"), TEXT("Bow"), TEXT("Boat"), TEXT("Page"), TEXT("AskSeam"), TEXT("AskHull"), TEXT("AskSelf"), TEXT("Hour"), TEXT("Leave") }) { if (!TestTrue(*FString::Printf(TEXT("the board has %s"), Does), B.Option(Does) >= 0 && B.Offered(Does))) { return false; } }
+	TestTrue(TEXT("active, five hours of work before it; an hour coming, and not company nor a fold"), B.M().State == EMissionState::Active && FMath::IsNearlyEqual(B.Left(), 5.0, 0.01) && Ms->IsHourComing() && !Ms->IsCompanyAlongside() && !Ms->IsHeldInTime() && !Ms->IsOffGlassWorld());
+	TestTrue(TEXT("the autopilot off, the once"), Ms->TakeHelmStop() == EHelmStop::Rote && Ms->TakeHelmStop() == EHelmStop::None);
+	const FCrewMember* Who = B.S.Roster->Find(B.State().Officer);
+	TestTrue(TEXT("it is somebody of the ship's own who came in it: a head or a second, named, and twenty years and more the older"), Who && (Who->bHead || Who->bSecond) && B.M().Site == Who->Styled() && B.M().Brief.Contains(Who->Styled()) && B.State().Years >= 20 && B.State().Years <= 35);
+	const FBoatHour H = B.Hour(); const int32 Lived = SlonkBoat::FirstLoss(H, 0);
+	TestTrue(TEXT("the page that was lived is on the board, and that she is lost as she stands"), B.State().Known == (1 << Lived) && B.Board().Contains(SlonkBoat::LossText(H.Losses[Lived])) && B.Board().Contains(TEXT("She is lost by these")));
+	TestTrue(TEXT("and what every way out will cost, before any is taken"), B.Board().Contains(TEXT("a quarter of her hull")) && B.Board().Contains(TEXT("twelve hours relighting")) && B.Board().Contains(TEXT("the old one goes in it")) && B.Board().Contains(TEXT("the last of the old one")) && B.Board().Contains(B.M().Astern) && !B.M().Astern.IsEmpty() && B.Board().Contains(TEXT("after the second there would be no staying")));
+	bool bTold = false; for (int32 i = 0; i < H.Losses.Num(); ++i) { bTold |= i != Lived && B.Board().Contains(SlonkBoat::LossText(H.Losses[i])); }
+	TestFalse(TEXT("and none of the losses nobody has found"), bTold);
+	// The clock takes nothing from it, and it is not to be put off the list.
+	B.AdvanceClock(30);
+	TestTrue(TEXT("thirty hours of the clock take nothing from it"), B.M().State == EMissionState::Active && FMath::IsNearlyEqual(B.Left(), 5.0, 0.01));
+	TestTrue(TEXT("not to be abandoned from the list; and the refusal says how it is left"), !Ms->Abandon(B.Id, B.Reply) && B.Reply.Contains(TEXT("order on the board")) && B.Reply.Contains(TEXT("warp")));
+	// Orders are words: no hour, no line in the log, and to be taken back.
+	const double Was = B.S.Roster->GetStardate(); const int32 Lines = B.M().Log.Num();
+	const FString Cold = B.At(TEXT("Core")).Text;
+	TestTrue(TEXT("the core ordered out"), B.Act(TEXT("Core")) && B.State().Orders == (1 << (int32)EBoatOrder::Core) && B.Board().Contains(TEXT("the core cold")) && B.Out.Text.Contains(TEXT("The core cold")) && B.At(TEXT("Core")).Text != Cold);
+	TestTrue(TEXT("and the order taken back"), B.Act(TEXT("Core")) && B.State().Orders == 0 && B.At(TEXT("Core")).Text == Cold && B.Out.Text.Contains(TEXT("She is lost by these")));
+	TestTrue(TEXT("for no time and no line in the log"), FMath::IsNearlyEqual(B.Left(), 5.0, 1.0e-6) && FMath::IsNearlyEqual(B.S.Roster->GetStardate(), Was, 1.0e-9) && B.M().Log.Num() == Lines && !B.Out.bMissionOver);
+	// The page: not for what is known already; for the rest, sure, an hour, and it goes no further than the first thing.
+	TestTrue(TEXT("not read for orders known to lose her"), !B.Act(TEXT("Page")) && B.Reply.Contains(TEXT("no need to read it")) && FMath::IsNearlyEqual(B.Left(), 5.0, 1.0e-6) && B.State().Pages == 0);
+	int32 Lost = -1; for (int32 P = 0; P < SlonkBoat::Plans && Lost < 0; ++P) { if (SlonkBoat::FirstLoss(H, P) >= 0 && !SlonkBoat::KnownLost(H, P, B.State().Known)) { Lost = P; } }
+	if (!TestTrue(TEXT("other orders, that lose her another way"), B.Stand(Lost))) { return false; }
+	const int32 First = SlonkBoat::FirstLoss(H, Lost);
+	TestTrue(TEXT("nothing is known against them, and the board says that and no more"), B.Board().Contains(TEXT("nobody has read how they end")));
+	TestTrue(TEXT("the page read: an hour, one page, and the first loss there is in them"), B.Act(TEXT("Page")) && B.Out.bSuccess && FMath::IsNearlyEqual(B.Left(), 4.0, 0.01) && B.State().Pages == 1 && B.State().Known == ((1 << Lived) | (1 << First))
+		&& B.Out.Text.Contains(SlonkBoat::LossText(H.Losses[First])) && B.Board().Contains(SlonkBoat::LossText(H.Losses[First])) && B.Board().Contains(TEXT("one page more")));
+	const int32 Safe = B.Safe(false);
+	TestTrue(TEXT("the page of orders that bring her through: it says so, and the old one will read no more"), B.Stand(Safe) && B.Act(TEXT("Page")) && B.State().Clean == Safe + 1 && B.Board().Contains(TEXT("The recorder has her come through by these.")) && B.Board().Contains(TEXT("will read no more")) && !B.Offered(TEXT("Page")));
+	TestTrue(TEXT("nor when asked"), !B.Act(TEXT("Page")) && FMath::IsNearlyEqual(B.Left(), 3.0, 0.01));
+	TestTrue(TEXT("other orders tried, the board keeps the good ones"), B.Stand(Safe ^ 1) && B.Board().Contains(TEXT("Read through to the end")) && B.Stand(Safe) && !B.Board().Contains(TEXT("Read through to the end")));
+	// Read clean the first time: it is not read again, and the old one can still bear another.
+	{
+		FBoatUnderTest C(1);
+		TestTrue(TEXT("read clean, and refused a second time with no page gone"), C.Stand(C.Safe(false)) && C.Act(TEXT("Page")) && !C.Act(TEXT("Page")) && C.Reply.Contains(TEXT("has been read")) && C.State().Pages == 1 && C.Offered(TEXT("Page")));
+	}
+	// The questions: an hour, carried or not; what is found turns on what was asked; and when there is no more it is off the board.
+	const TCHAR* Asks[] = { TEXT("AskSeam"), TEXT("AskHull"), TEXT("AskSelf") };
+	bool bCarried = false, bNot = false;
+	for (int32 Seed = 7; Seed < 47 && !(bCarried && bNot); ++Seed)
+	{
+		FBoatUnderTest C(0, {}, Seed); const FBoatHour Hc = C.Hour();
+		for (int32 a = 0; a < 3; ++a)
+		{
+			const int32 Before = C.State().Known; const double LeftWas = C.Left();
+			if (!TestTrue(TEXT("asked"), C.Act(Asks[a]))) { return false; }
+			const int32 New = C.State().Known & ~Before;
+			TestTrue(TEXT("an hour of it gone"), FMath::IsNearlyEqual(C.Left(), LeftWas - 1.0, 0.01));
+			if (!C.Out.bSuccess) { bNot = true; TestTrue(TEXT("not carried: nothing learned, and to be asked again"), New == 0 && C.Offered(Asks[a])); continue; }
+			bCarried = true;
+			bool bLast = false; TestEqual(TEXT("carried: what turns on it, two at most"), New, SlonkBoat::Find(Hc, BoatAsked[a], Before, bLast));
+			for (int32 i = 0; i < Hc.Losses.Num(); ++i) { if ((New >> i) & 1) { TestTrue(TEXT("said, and on the board"), C.Out.Text.Contains(SlonkBoat::LossText(Hc.Losses[i])) && C.Board().Contains(SlonkBoat::LossText(Hc.Losses[i]))); } }
+			TestTrue(TEXT("and whether there is more"), C.Offered(Asks[a]) == !bLast && C.Out.Text.Contains(bLast ? TEXT("no more in it that turns on") : TEXT("There is more in it that turns on")));
+		}
+	}
+	TestTrue(TEXT("seen carried, and not"), bCarried && bNot);
+	// The hours spent: nothing more can be looked into; and orders can still be given, and it can be met.
+	for (int32 k = 0; k < 9 && B.Left() > 0.5; ++k) { for (const TCHAR* A : Asks) { if (B.Offered(A)) { B.Act(A); break; } } }
+	TestTrue(TEXT("no hours left: it is opening"), B.Left() < 0.5 && B.M().State == EMissionState::Active && B.Board().StartsWith(TEXT("It is opening")));
+	bool bRefused = true; for (const TCHAR* A : Asks) { bRefused &= !B.Act(A); }
+	TestTrue(TEXT("no more questions; and the clock does not open it"), bRefused); B.AdvanceClock(8);
+	TestTrue(TEXT("orders still"), B.M().State == EMissionState::Active && B.Stand(Safe ^ 2) && B.Stand(Safe));
+	TestTrue(TEXT("and met by them"), B.Act(TEXT("Hour")) && B.Out.bMissionOver && B.Over(EMissionState::Completed, TEXT("Whole")) && !Ms->IsHourComing());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkMissionBoatWaysTest, "Slonk.Missions.BoatWays", SLONK_TEST_FLAGS)
+bool FSlonkMissionBoatWaysTest::RunTest(const FString& Parameters)
+{
+	// How the hour is met, or is not: what Starfleet makes of each, what the orders cost, what becomes of the old one, and
+	// what is remembered of it when the next one comes.
+	auto Regard = [](FBoatUnderTest& B, const TCHAR* Does) { const int32 Was = B.S.Missions->GetStanding(); B.Act(Does); return B.S.Missions->GetStanding() - Was; };
+	{
+		// Whole, with nothing read past the first page: the old one stays.
+		FBoatUnderTest B(1); const int32 Safe = B.Safe(false), Aboard = B.S.Roster->CountAboard(); UMissionSubsystem* Ms = B.S.Missions;
+		const FCrewMember* Who = B.S.Roster->Find(B.State().Officer); const int32 Age = Who->Age, Years = B.State().Years; const FString Name = Who->FullName();
+		TestTrue(TEXT("the orders"), B.Stand(Safe));
+		TestEqual(TEXT("come through whole: forty-five"), Regard(B, TEXT("Hour")), 45);
+		TestTrue(TEXT("complete, and remembered"), B.Over(EMissionState::Completed, TEXT("Whole")) && Ms->Remembers(TEXT("Boat.Whole")) && Ms->Remembers(TEXT("Boat.Elder")) && !Ms->Remembers(TEXT("Boat.Circle")));
+		const FCrewMember* Old = B.Elder();
+		TestTrue(TEXT("the old one has a berth: the same person, the older by the years, and no head of anything"), Old && Old->FullName() == Name + TEXT(" the elder") && Old->Age == Age + Years && !Old->bHead && !Old->bSecond && Old->Id != B.State().Officer && B.S.Roster->CountAboard() == Aboard + 1);
+		TestEqual(TEXT("the core out if it was ordered out, and not else"), Ms->IsDriveCold(), SlonkBoat::Set(Safe, EBoatOrder::Core));
+		TestTrue(TEXT("nothing is waiting on it"), B.M().FollowAtHours <= 0.0 && !B.Act(TEXT("Hour")));
+	}
+	{
+		// With one page more the old one stays yet; with two, not.
+		FBoatUnderTest B(1);
+		TestTrue(TEXT("one page, and met"), B.Stand(B.Safe(false)) && B.Act(TEXT("Page")) && B.Act(TEXT("Hour")) && B.Elder() != nullptr);
+		FBoatUnderTest C(1); const FBoatHour H = C.Hour(); const int32 Safe = C.Safe(false), Aboard = C.S.Roster->CountAboard();
+		int32 Lost = -1; for (int32 P = 0; P < SlonkBoat::Plans && Lost < 0; ++P) { if (SlonkBoat::FirstLoss(H, P) >= 0 && !SlonkBoat::KnownLost(H, P, C.State().Known)) { Lost = P; } }
+		TestTrue(TEXT("two pages, and met"), C.Stand(Lost) && C.Act(TEXT("Page")) && C.Stand(Safe) && C.Act(TEXT("Page")) && C.Act(TEXT("Hour")) && C.Over(EMissionState::Completed, TEXT("Whole")));
+		TestTrue(TEXT("nobody the more aboard, and none to remember it"), C.Elder() == nullptr && C.S.Roster->CountAboard() == Aboard && !C.S.Missions->Remembers(TEXT("Boat.Elder")));
+	}
+	{
+		// The boat away: it closes the circle, and the old one with it.
+		FBoatUnderTest B(2); const int32 Safe = B.Safe(true), Aboard = B.S.Roster->CountAboard();
+		TestTrue(TEXT("the orders"), B.Stand(Safe));
+		TestEqual(TEXT("come through, and the boat gone: thirty-five"), Regard(B, TEXT("Hour")), 35);
+		TestTrue(TEXT("complete, remembered, and nobody the more aboard"), B.Over(EMissionState::Completed, TEXT("Circle")) && B.S.Missions->Remembers(TEXT("Boat.Circle")) && !B.S.Missions->Remembers(TEXT("Boat.Elder")) && B.Elder() == nullptr && B.S.Roster->CountAboard() == Aboard);
+	}
+	{
+		// Met as she stood: lost, but for the old one.
+		FBoatUnderTest B; const FBoatHour H = B.Hour(); const int32 Failed = B.S.Missions->GetFailed(), Aboard = B.S.Roster->CountAboard();
+		TestEqual(TEXT("fifteen of regard lost"), Regard(B, TEXT("Hour")), -15);
+		TestTrue(TEXT("failed, and it says what would have had her"), B.Over(EMissionState::Failed, TEXT("Lost")) && B.S.Missions->GetFailed() == Failed + 1 && B.Out.bMissionOver && B.Out.Text.Contains(SlonkBoat::LossText(H.Losses[SlonkBoat::FirstLoss(H, 0)])) && B.S.Missions->Remembers(TEXT("Boat.Lost")));
+		TestTrue(TEXT("the ship and all her own still there, and the old one not"), B.S.Roster->CountAboard() == Aboard && B.Elder() == nullptr);
+	}
+	// Gone away from: ten of regard; and the ship astern meets it by the orders left for her, some hours on.
+	for (int32 Way = 0; Way < 4; ++Way)
+	{
+		FBoatUnderTest B(1); UMissionSubsystem* Ms = B.S.Missions; const bool bGood = Way == 0 || Way == 2; const int32 Was = Ms->GetStanding();
+		if (bGood) { B.Stand(B.Safe(false)); }
+		if (Way < 2) { B.Act(TEXT("Leave")); }
+		else { FMissionShipState Gone = B.S.Ship(); if (Way == 2) { Gone.bAtWarp = true; } else { Gone.bClearSpace = false; } Ms->AdvanceSeconds(1.f, Gone); }
+		TestTrue(TEXT("left, by order or at warp or down in air: ten, remembered, and not yet over for the ship astern"), B.Over(EMissionState::Abandoned, TEXT("Left")) && Ms->GetStanding() == Was - 10 && Ms->Remembers(TEXT("Boat.Left")) && B.M().FollowAtHours > Ms->Hours() && !Ms->IsHourComing());
+		TestTrue(TEXT("the old one has stayed"), B.Elder() != nullptr);
+		B.AdvanceClock(4);
+		TestEqual(TEXT("four hours on, no word"), Ms->GetStanding(), Was - 10);
+		B.AdvanceClock(2);
+		TestTrue(TEXT("and then by the orders she was left: through, for fifteen, or lost, for ten more"), B.M().FollowAtHours <= 0.0 && Ms->GetStanding() == Was - 10 + (bGood ? 15 : -10) && B.M().Log.Last().Contains(B.M().Astern));
+		B.AdvanceClock(12);
+		TestEqual(TEXT("the once"), Ms->GetStanding(), Was - 10 + (bGood ? 15 : -10));
+	}
+	// What is remembered.
+	auto Found = [](const FBoatUnderTest& B) { return (int32)FMath::CountBits((uint64)B.State().Known); };
+	FBoatUnderTest Plain, Road(0, { TEXT("Lock.Answered") }), Elder(0, { TEXT("Boat.Elder") }), Both(0, { TEXT("Lock.Answered"), TEXT("Boat.Elder"), TEXT("Lock.Broken") });
+	TestTrue(TEXT("the page that was lived; one thing more to a ship the road has let by; one more with somebody aboard who has met such an hour"), Found(Plain) == 1 && Found(Road) == 2 && Found(Elder) == 2 && Found(Both) == 3);
+	TestTrue(TEXT("and the board says why"), Road.Board().Contains(TEXT("the road's own stone")) && Elder.Board().Contains(TEXT("met such an hour before")) && !Plain.Board().Contains(TEXT("the road's own stone")));
+	TestTrue(TEXT("an hour the less for one that broke a lock on it"), FMath::IsNearlyEqual(Both.Left(), 4.0, 0.01) && FMath::IsNearlyEqual(Road.Left(), 5.0, 0.01) && Both.Board().Contains(TEXT("an hour the sooner")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkMissionBoatRollTest, "Slonk.Missions.BoatRoll", SLONK_TEST_FLAGS)
+bool FSlonkMissionBoatRollTest::RunTest(const FString& Parameters)
+{
+	// When one comes: only in open space; in the place of an event that would have fallen, the ones before it as they were;
+	// and none within ten days of the last.
+	const int32 Days = 150;
+	FLevSpaceRun Shut(false, false, Days), Open(true, false, Days);
+	const int32 First = Open.Kinds.IndexOfByKey(EMissionKind::LostBoat), Odd = Open.FirstOdd();
+	AddInfo(FString::Printf(TEXT("%d days: %d events out of open space; %d in it, %d of them her own boats, the first the %dth event"), Days, Shut.Kinds.Num(), Open.Kinds.Num(), Open.Boats.Num(), First + 1));
+	TestTrue(TEXT("out of open space none ever comes"), Shut.Kinds.Num() > 20 && !Shut.Kinds.Contains(EMissionKind::LostBoat));
+	if (!TestTrue(TEXT("in it one comes inside the days"), First >= 0 && Shut.Kinds.IsValidIndex(Odd))) { return false; }
+	bool bSameBefore = true; for (int32 i = 0; i < Odd; ++i) { bSameBefore &= Open.Kinds[i] == Shut.Kinds[i]; }
+	TestTrue(TEXT("and every event before the first that open space has to itself is the event that fell without it"), bSameBefore);
+	bool bApart = true; for (int32 i = 1; i < Open.Boats.Num(); ++i) { bApart &= Open.Boats[i] - Open.Boats[i - 1] >= 10.0; }
+	TestTrue(TEXT("more than one in the days, ten days apart"), Open.Boats.Num() >= 2 && bApart);
 	return true;
 }
 

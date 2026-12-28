@@ -1,0 +1,47 @@
+// Slonk - a seam in the old road (M_Seam, tools/planet_materials/seam_material.py; unreal/Source/Slonk/LostBoat.h, ALostBoat):
+// a slit of light standing in space, that opens for its hour and closes. Drawn on a plane that keeps its face to the camera
+// and its length upright. Added to what is behind it.
+
+#pragma once
+#include "/Slonk/Plume.ush"
+
+// UV: across 0..1, along 0..1. Open: how far it is open (0 shut, a scratch of light; 1 at its hour). Flash: white with it.
+// Gone: 1 when there is nothing left of it. What comes back is light, sunlit white being about 1.
+float3 SlonkSeam(float2 UV, float Time, float Seed, float Open, float Flash, float Gone)
+{
+	const float2 P = UV * 2.0 - 1.0;
+	const float Along = 1.0 - P.y * P.y;
+	// It tapers to nothing at both ends, the shorter the more it is shut.
+	const float Taper = pow(saturate(Along - 0.25 * Gone) , 1.6);
+	const float Wander = 0.16 * (SlonkPlumeNoise(float3(P.y * 2.1 + 7.0, Seed, 0.0)) - 0.5) + 0.05 * (SlonkPlumeNoise(float3(P.y * 9.0, Seed, Time * 0.05)) - 0.5);
+	const float Ragged = 0.65 + 0.7 * SlonkPlumeNoise(float3(P.y * 6.0, Seed + 3.0, Time * 0.35));
+	const float W = Taper * (0.0035 + 0.30 * Open * Ragged) * (1.0 - Gone);
+	const float Fine = max(fwidth(P.x), 1.0e-5);
+	const float Off = P.x - Wander, D = abs(Off);
+	const float In = 1.0 - smoothstep(W - 1.5 * Fine, W + 1.5 * Fine, D);
+	// What is seen through it: the road, going away; streaks of light drawn in toward its middle line.
+	const float Deep = saturate(D / max(W, 1.0e-4));
+	const float Q = 1.0 / (0.16 + Deep);
+	const float Streaks = SlonkPlumeNoise(float3(P.y * 26.0 / Q, Q * 2.4 + Time * 1.7, Seed + (Off > 0.0 ? 11.0 : 17.0)));
+	const float Far = SlonkPlumeNoise(float3(P.y * 60.0, Q * 5.0 + Time * 2.6, Seed + 5.0));
+	const float3 Road = float3(0.10, 0.20, 0.46) * (0.35 + 0.9 * Streaks * Streaks) + float3(0.75, 0.88, 1.0) * pow(Streaks * Far, 3.0) * 3.0;
+	// Its lips, burning; and the light they throw on whatever dust there is.
+	const float Lip = Taper * exp(-abs(D - W) / (0.006 + 0.012 * Open)) * (0.7 + 0.6 * Ragged);
+	const float Halo = Taper * Taper * exp(-max(D - W, 0.0) / (0.05 + 0.10 * Open)) * (0.05 + 0.16 * Open);
+	const float3 Warm = float3(1.0, 0.80, 0.54), Pale = float3(0.62, 0.80, 1.0);
+	float3 C = In * Road * (0.4 + 1.2 * Open) + Warm * Lip * (0.8 + 0.7 * Open) + lerp(Warm, Pale, 0.6) * Halo;
+	C += Flash * (In * 1.6 + 1.2 * exp(-D / 0.22) * Taper) * Pale;
+	// (Nothing of it at the plane's own edges.)
+	const float Edge = smoothstep(1.0, 0.80, abs(P.x)) * smoothstep(1.0, 0.94, abs(P.y));
+	return C * Edge * (1.0 - Gone);
+}
+
+// The wave it throws when it opens: a shell going out from it, seen by its edge.
+float3 SlonkSeamWave(float3 N, float3 V, float3 X, float Time, float Seed, float Wave)
+{
+	const float Facing = abs(dot(N, V));
+	// (Brightest a little way in from its edge, where the eye looks along it, and nothing at the edge itself.)
+	const float Rim = pow(1.0 - Facing, 4.0) * smoothstep(0.0, 0.22, Facing) * 1.8;
+	const float Net = SlonkPlumeNoise(X * 9.0 + float3(Seed, 0.0, Time * 0.8)) * SlonkPlumeNoise(X * 23.0 - float3(0.0, Seed, Time));
+	return float3(0.62, 0.80, 1.0) * (0.10 * Rim + 0.35 * Rim * Net + 0.05 * Net) * Wave;
+}
