@@ -31,6 +31,7 @@
 #include "RockMeshes.h"
 #include "TerrainScatter.h"
 #include "TownInstancesComponent.h"
+#include "SlonkPerf.h"
 #include "Components/DynamicMeshComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -3722,6 +3723,7 @@ void APlanetBody::UpdateNearCollision(const FVector& ViewLocal, bool bForce)
 	if (!bForce && FVector::Dist(View, CityNearCentre) < 15000.0 && bPinned == bCityPinApplied) { return; }
 	CityNearCentre = View;
 	bCityPinApplied = bPinned;
+	const double NearStart = FPlatformTime::Seconds();
 	const double ReachSq = FMath::Square(50000.0);		// 500 m
 	for (int32 K = 0; K < BuildingsNear.Num(); ++K)
 	{
@@ -3737,6 +3739,7 @@ void APlanetBody::UpdateNearCollision(const FVector& ViewLocal, bool bForce)
 		PlaceAtCityOrigin(H);
 		if (Near.Num() > 0) { H->AddInstances(Near, false, false); }
 	}
+	if (SlonkPerf::IsRecording()) { SlonkPerf::Sample(TEXT("Cities.Near.ms"), (FPlatformTime::Seconds() - NearStart) * 1000.0); }
 }
 
 void APlanetBody::PlaceAtCityOrigin(USceneComponent* C) const
@@ -3763,6 +3766,7 @@ void APlanetBody::ClearCities()
 	for (TArray<FTownBuilding>& K : CityInstances) { K.Reset(); }
 	CityNearCentre = FVector(1.0e30, 0.0, 0.0);
 	CityActiveTowns.Reset();
+	CityTreedTowns.Reset();
 	TownsMap = nullptr;
 	if (Terrain) { Terrain->SetTowns(nullptr, 0.f); }
 	CityCentreLocal = FVector(1.0e30, 0.0, 0.0);
@@ -3771,21 +3775,9 @@ void APlanetBody::ClearCities()
 
 void APlanetBody::ShowTowns(TConstArrayView<TPair<uint32, float>> Paved)
 {
-	// By the number's low half, or where that is taken one of the next three (a few hundred towns in 65536 places).
-	constexpr int32 Side = 256;
 	TArray<FColor> Px;
-	Px.Init(FColor(0, 0, 0, 0), Side * Side);
-	for (const TPair<uint32, float>& T : Paved)
-	{
-		for (uint32 k = 0; k < 4u; ++k)
-		{
-			FColor& At = Px[(T.Key + k) & 0xffffu];
-			if (At.A != 0) { continue; }
-			At = FColor((uint8)(T.Key >> 24), (uint8)(T.Key >> 16), (uint8)FMath::RoundToInt32(FMath::Clamp(T.Value, 0.f, 1.f) * 255.f), 255);
-			break;
-		}
-	}
-	TownsMap = SlonkWeather::MakeTexture(Px, Side, Side, TEXT("TownMap"));
+	SlonkCities::PackTowns(Paved, Px);
+	TownsMap = SlonkWeather::MakeTexture(Px, SlonkCities::TownMapSide, SlonkCities::TownMapSide, TEXT("TownMap"));
 	if (Terrain) { Terrain->SetTowns(TownsMap, TownsNearCm()); }
 }
 
@@ -3842,8 +3834,11 @@ void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
 					BuildingsNear.Add(C);
 				}
 			}
-			if (CityPending->Towns.Difference(CityActiveTowns).Num() > 0 || CityActiveTowns.Difference(CityPending->Towns).Num() > 0)
+			// (Or the same towns, nearer now and with their trees; or the first to be looked for, of which there may be none: the
+			// ground is told that too, or it paves by the land alone.)
+			if (CityPending->Towns.Difference(CityActiveTowns).Num() > 0 || CityActiveTowns.Difference(CityPending->Towns).Num() > 0 || CityPending->Treed.Difference(CityTreedTowns).Num() > 0 || !TownsMap)
 			{
+				const double ShowStart = FPlatformTime::Seconds();
 				for (TArray<FTownBuilding>& Ks : CityInstances) { Ks.Reset(); }
 				// The components move to the ground the towns were built round; their instances go in relative to it.
 				CityOriginLocal = CityPending->Origin;
@@ -3871,8 +3866,10 @@ void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
 					CityInstances[K] = Inst;
 				}
 				CityActiveTowns = CityPending->Towns;
+				CityTreedTowns = CityPending->Treed;
 				ShowTowns(CityPending->Paved);
 				UpdateNearCollision(Body ? Body->GetComponentTransform().InverseTransformPosition(ViewLoc) * Body->GetComponentScale() : ViewLoc - GetActorLocation(), true);
+				if (SlonkPerf::IsRecording()) { SlonkPerf::Sample(TEXT("Cities.Show.ms"), (FPlatformTime::Seconds() - ShowStart) * 1000.0); }
 				int32 Built = 0;
 				for (const TArray<FTownBuilding>& Ks : CityInstances) { Built += Ks.Num(); }
 				const int32 Trees = CityInstances[(int32)EBuildingKind::Tree].Num();
@@ -3925,7 +3922,8 @@ void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
 		// country of cities was some seconds coming. A quarter of the task workers: the terrain's builds have half of them
 		// (UPlanetTerrainComponent::BuildSlots), and the rest are the frame's.)
 		const int32 AtOnce = FMath::Clamp(FTaskGraphInterface::Get().GetNumWorkerThreads() / 4, 1, 8);
-		int32 Built = 0;
+		// (And of trees, beside them.)
+		int32 Built = 0, Planted = 0;
 		for (int32 i0 = 0; i0 < Towns.Num() && Built <= 100000; i0 += AtOnce)
 		{
 			const int32 Num = FMath::Min(AtOnce, Towns.Num() - i0);
@@ -3935,14 +3933,21 @@ void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
 			{
 				Laid[i].SetNum((int32)EBuildingKind::Count);
 				const double Off = FVector::Dist(Towns[i0 + i].LocalCm, Centre) - Towns[i0 + i].RadiusCm;
-				SlonkCities::BuildTown(P, Who, Towns[i0 + i], Laid[i].GetData(), 7000, Off < TreesWithin ? MostTrees : 0);
+				SlonkCities::BuildTown(P, Who, Towns[i0 + i], Laid[i].GetData(), SlonkCities::MostInTown, Off < TreesWithin ? MostTrees : 0);
 			}, EParallelForFlags::BackgroundPriority | EParallelForFlags::Unbalanced);
 			for (int32 i = 0; i < Num; ++i)
 			{
 				if (Built > 100000) { break; }
 				Res->Towns.Add(Towns[i0 + i].Seed);
 				if (!Towns[i0 + i].bCliff) { Res->Paved.Add({ Towns[i0 + i].Seed, Towns[i0 + i].Strength }); }
-				for (int32 K = 0; K < Laid[i].Num(); ++K) { if ((EBuildingKind)K != EBuildingKind::Tree) { Built += Laid[i][K].Num(); } Res->Instances[K].Append(MoveTemp(Laid[i][K])); }
+				for (int32 K = 0; K < Laid[i].Num(); ++K)
+				{
+					const int32 N = Laid[i][K].Num();
+					if ((EBuildingKind)K != EBuildingKind::Tree) { Built += N; }
+					else if (N == 0 || Planted > 40000) { continue; }
+					else { Planted += N; Res->Treed.Add(Towns[i0 + i].Seed); }
+					Res->Instances[K].Append(MoveTemp(Laid[i][K]));
+				}
 			}
 		}
 	});

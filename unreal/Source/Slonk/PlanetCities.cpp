@@ -1030,7 +1030,9 @@ namespace
 			return FMath::Min(A - 0.5 * Pitch, FMath::Abs(A - 2.5 * Pitch));
 		}
 		/** How far a place in the town's plane is off its streets and avenues, their pavements with them, cm: under 0 on one. */
-		double OffStreetCm(double X, double Y) const
+		double OffStreetCm(double X, double Y) const { const FVector2D Off = OffStreetsCm(X, Y); return FMath::Min(Off.X, Off.Y); }
+		/** The same of those that run each way. */
+		FVector2D OffStreetsCm(double X, double Y) const
 		{
 			const auto Off = [this](double V, double Lots)
 			{
@@ -1039,7 +1041,7 @@ namespace
 			};
 			// (Seven rows to an avenue leave its third and fourth back to back: its streets run by the second and third, and the
 			// fourth and fifth, each two and a half from the avenue its side.)
-			return FMath::Min(Off(X, 5.0), Off(Y, 7.0));
+			return FVector2D(Off(X, 5.0), Off(Y, 7.0));
 		}
 	};
 
@@ -1150,10 +1152,11 @@ namespace
 			{
 				if (bStarfaring)
 				{
-					// Domes and low round houses in their gardens, and storeys stepped back under them.
+					// Domes and low houses in their gardens, round ones and ones of two wings. (Storeys stepped back under gardens
+					// are five: under some twenty metres in all, none of them is one a door fits in.)
 					const double S = FMath::Min(Wide, Deep) * (0.5 + 0.3 * Roll(7u));
 					if (Pick < 0.4) { Build(K::Dome, Mid, Front, S, S, S * (0.36 + 0.14 * Roll(8u))); }
-					else if (Pick < 0.75) { Build(K::Garden, At(0.0, 300.0, S), Front, FMath::Min(Wide, S * 1.3), S, 900.0 + 500.0 * Roll(8u)); }
+					else if (Pick < 0.75) { Build(K::LBlock, At(0.0, 300.0, S), Front, FMath::Min(Wide, S * 1.3), S, 700.0 + 400.0 * Roll(8u)); }
 					else { Build(K::Round, Mid, Front, S * 0.7, S * 0.7, 600.0 + 500.0 * Roll(8u)); }
 					continue;
 				}
@@ -1191,7 +1194,7 @@ namespace
 				if (bStarfaring)
 				{
 					const double S = FMath::Min(Wide, Deep);
-					if (Pick < 0.34) { Build(K::Garden, Mid, Front, Wide, Deep, Hgt); }
+					if (Pick < 0.34) { Build(K::Garden, Mid, Front, Wide, Deep, FMath::Max(Hgt, 2000.0 + 400.0 * Roll(8u))); }
 					else if (Pick < 0.5) { Build(K::Round, Mid, Front, S * 0.85, S * 0.85, Hgt); }
 					else if (Pick < 0.64) { Build(K::Dome, Mid, Front, S, S, FMath::Min(Hgt, 0.6 * S)); }
 					else if (Pick < 0.78) { Build(K::Court, Mid, Front, Wide, Deep, Hgt); }
@@ -1215,7 +1218,7 @@ namespace
 					if (Roll(23u) < 0.5) { Build(K::Block, Mid - Front * (0.5 * Deep - 0.14 * Deep), -Front, Wide * (0.5 + 0.4 * Roll(24u)), 0.28 * Deep, FMath::Min(Hgt, 900.0)); }
 					continue;
 				}
-				Build(Pick < 0.7 ? K::Court : (Pick < 0.82 ? K::LBlock : (Pick < 0.92 && !bIndustrial ? K::Slab : K::Block)), Mid, Front, Wide, Deep, Hgt);
+				Build(Pick < 0.7 ? K::Court : (Pick < 0.82 ? K::LBlock : (Pick < 0.92 && !bIndustrial && Hgt > 2500.0 ? K::Slab : K::Block)), Mid, Front, Wide, Deep, Hgt);
 				continue;
 			}
 			// Towers.
@@ -1240,12 +1243,21 @@ namespace
 		if (MaxTrees <= 0) { return; }
 
 		// Its trees, when all it builds stands: a row down the green of each avenue, but at its crossings, and in what is left of
-		// its lots, most toward its edge. From the heart out, as they are had.
+		// its lots, most toward its edge. Where there is room for more than are had, they are thinned alike from its heart to its edge.
 		int32 Trees = 0;
+		const int32 AvenueTrees = FMath::Max(1, FMath::RoundToInt32(Pitch / 1500.0));
+		double Room = 0.0;
+		for (const FIntPoint& G : Order)
+		{
+			const double D2 = FVector2D(G.X, G.Y).SizeSquared() * Pitch * Pitch / FMath::Max(Town.RadiusCm * Town.RadiusCm, 1.0);
+			const bool bX = ((G.X % 5) + 5) % 5 == 0, bY = ((G.Y % 7) + 7) % 7 == 0;
+			Room += bX != bY ? AvenueTrees * (1.0 - 0.6 * D2) : (bX ? 0.0 : 3.0 * (0.15 + 0.5 * D2));
+		}
+		const double Kept = FMath::Min(1.0, 0.95 * MaxTrees / FMath::Max(Room, 1.0));
 		auto Plant = [&](const FVector2D& C2, uint32 H)
 		{
 			const FVector2D X2(1.0, 0.0);
-			if (Trees >= MaxTrees || !Ways.Clear(C2, X2, 200.0, 200.0) || !Parks.Clear(C2, X2, 200.0, 200.0)) { return; }
+			if (Trees >= MaxTrees || Hash01(Mix(H, 9u)) > Kept || !Ways.Clear(C2, X2, 200.0, 200.0) || !Parks.Clear(C2, X2, 200.0, 200.0)) { return; }
 			const FVector Dir = Ways.DirOf(C2);
 			const FPlanetTerrainSample S = SlonkTerrain::Sample(P, Dir, 400.0);
 			if (!Buildable(S) || S.Slope > 0.35f || S.Ice > 0.3f || S.Wet < 0.22f || !Own.Owns(Dir, 300.0)) { return; }
@@ -1274,10 +1286,9 @@ namespace
 			// An avenue's own lot: the row runs on along it, and none stands where two avenues cross, nor in a street's way over it.
 			const bool bX = ((G.X % 5) + 5) % 5 == 0, bY = ((G.Y % 7) + 7) % 7 == 0;
 			if (bX == bY || (bPad && At.SizeSquared() < FMath::Square(9000.0)) || Hash01(Mix(H, 8u)) < 0.6 * D2) { continue; }
-			const int32 Num = FMath::Max(1, FMath::RoundToInt32(Pitch / 1500.0));
-			for (int32 k = 0; k < Num; ++k)
+			for (int32 k = 0; k < AvenueTrees; ++k)
 			{
-				const FVector2D C2 = At + (bX ? FVector2D(0.0, 1.0) : FVector2D(1.0, 0.0)) * (((k + 0.5) / Num - 0.5) * Pitch);
+				const FVector2D C2 = At + (bX ? FVector2D(0.0, 1.0) : FVector2D(1.0, 0.0)) * (((k + 0.5) / AvenueTrees - 0.5) * Pitch);
 				if (Plan.StreetAcrossCm(bX ? C2.Y : C2.X, bX ? 7.0 : 5.0) > 1150.0) { Plant(C2, Mix(H, 0x20u + (uint32)k)); }
 			}
 		}
@@ -1616,10 +1627,42 @@ float SlonkCities::ParkAt(const FPlanetTerrainParams& P, const FTownSite& Town, 
 
 double SlonkCities::OffStreetCm(const FPlanetTerrainParams& P, const FTownSite& Town, const FVector& Dir)
 {
+	const FVector2D Off = OffStreetsCm(P, Town, Dir);
+	return FMath::Min(Off.X, Off.Y);
+}
+
+void SlonkCities::PackTowns(TConstArrayView<TPair<uint32, float>> Towns, TArray<FColor>& OutTexels)
+{
+	OutTexels.Init(FColor(0, 0, 0, 0), TownMapSide * TownMapSide);
+	for (const TPair<uint32, float>& T : Towns)
+	{
+		for (uint32 k = 0; k < 4u; ++k)
+		{
+			FColor& At = OutTexels[(T.Key + k) & 0xffffu];
+			if (At.A != 0) { continue; }
+			At = FColor((uint8)(T.Key >> 24), (uint8)(T.Key >> 16), (uint8)FMath::RoundToInt32(FMath::Clamp(T.Value, 0.f, 1.f) * 255.f), 255);
+			break;
+		}
+	}
+}
+
+bool SlonkCities::FindTown(TConstArrayView<FColor> Texels, uint32 Seed, float& OutStrength)
+{
+	for (uint32 k = 0; k < 4u; ++k)
+	{
+		const FColor& At = Texels[(Seed + k) & 0xffffu];
+		if (At.A < 128) { return false; }
+		if (((uint32)At.R << 8) + At.G == Seed >> 16) { OutStrength = At.B / 255.f; return true; }
+	}
+	return false;
+}
+
+FVector2D SlonkCities::OffStreetsCm(const FPlanetTerrainParams& P, const FTownSite& Town, const FVector& Dir)
+{
 	const FTownFrame F(Town);
 	const FVector Rel = Dir * P.RadiusCm - Town.LocalCm;
 	const FVector Rt = Rel - F.Up * FVector::DotProduct(Rel, F.Up);
-	return FGridPlan(Town.Seed).OffStreetCm(FVector::DotProduct(Rt, F.GX), FVector::DotProduct(Rt, F.GY));
+	return FGridPlan(Town.Seed).OffStreetsCm(FVector::DotProduct(Rt, F.GX), FVector::DotProduct(Rt, F.GY));
 }
 
 float SlonkCities::ClearingAt(const FPlanetTerrainParams& P, const FCivilization& Civ, const FVector& Dir)

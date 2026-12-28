@@ -1017,7 +1017,7 @@ private:
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BuildingMID;
 	/** A build of the towns round a point: their buildings, in planet-local cm, and the point on the ground under the
 	 *  view it was made round (the building components are placed there, see CityOriginLocal). */
-	struct FCityBuild { TSet<uint32> Towns; TArray<TPair<uint32, float>> Paved; TArray<FTownBuilding> Instances[(int32)EBuildingKind::Count]; FVector Origin = FVector::ZeroVector; int32 TownCount = 0; int32 Generation = 0; };
+	struct FCityBuild { TSet<uint32> Towns; TSet<uint32> Treed; TArray<TPair<uint32, float>> Paved; TArray<FTownBuilding> Instances[(int32)EBuildingKind::Count]; FVector Origin = FVector::ZeroVector; int32 TownCount = 0; int32 Generation = 0; };
 	/**
 	 * Where the building components sit, in planet-local cm: the ground under the view when the towns were last
 	 * built. Their instances are kept relative to it, a few kilometres at most, rather than to the planet's centre
@@ -1038,6 +1038,8 @@ private:
 	TSharedPtr<FCityBuild, ESPMode::ThreadSafe> CityPending;
 	TFuture<void> CityFuture;
 	TSet<uint32> CityActiveTowns;
+	/** Those of them that have their trees. */
+	TSet<uint32> CityTreedTowns;
 	FVector CityCentreLocal = FVector(1.0e30, 0.0, 0.0);
 	float CityTimer = 0.f;
 	void UpdateCities(const FVector& ViewLoc, float DeltaTime);

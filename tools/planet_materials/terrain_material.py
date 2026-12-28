@@ -577,7 +577,7 @@ float town = 0.0, cluster = 0.0, region = 0.0;
 float townK = 0.0, clusterK = 0.0;
 float3 townRel = 0; uint townH = 0u; float3 clusterRel = 0; uint clusterH = 0u; float3 town2Rel = 0; uint town2H = 0u; float paving = 0.0;
 float dt1 = 99.0, dt2 = 99.0, dc1 = 99.0;
-float wayCover = 0.0, wayGlow = 0.0; float3 streetGlow = 0.0; float streetNear = 0.0;
+float wayCover = 0.0, wayGlow = 0.0; float3 streetGlow = 0.0; float streetNear = 0.0; float paved = 0.0;
 // The regions' and the clusters' points about the pixel, less the pixel, in cells: what the weights at the settlements near it
 // are taken by. (All that count where it matters: a point that weighs 0.35 at a cluster point near enough for its city to reach
 // the pixel or claim a town that does, up to nine tenths of a cell off the ground, is within 0.96 cells of the pixel; one that
@@ -1156,48 +1156,6 @@ Rough = lerp(Rough, 0.8, linea * 0.5);
 Rough = lerp(Rough, 0.07, geoGloss);
 Rough = lerp(Rough, 0.35, seaIce);
 AO = lerp(1.0, texOrm.r, nearFade * (1.0 - water) * (1.0 - geoGloss));
-// The ground wet after rain (Wetness: UPlanetPrecipComponent's, 0 dry to 1 soaked, about the camera out to some WetReach
-// cm, fading past it): soil darkened as water fills it, rock and what grows on it less so, all glossier; and standing water
-// on the flat once it is soaked, mirror-smooth, the bump gone under it: puddles from a stride to some six metres across, by
-// the 4 m and 2 m noise, gathered where the 16 m noise lies high, and gone as they come down to a pixel. (Drawn by the 16 m
-// noise itself, near black and out to ten kilometres, they were pools thirty metres wide: camouflage, from the air.) None
-// on the sea, on snow or on glass; at 0 the ground is exactly as it was.
-// Standing water mirrors the sky over it (water's Fresnel, Schlick from 0.02; the sky as the sky light captures it, clouds and
-// all, in the mirrored direction. The surface's own reflection has as much of it as the sky light is bright, half near a world:
-// this is the rest. None under an unbroken deck, where the sky light is set brighter, ASlonkGameMode's SkyLightIntensityOvercast:
-// a hazy moon's air dims the sky as it is seen from the ground, the capture has none of that, and its own share is right alone).
-float3 wetSky = float3(0.0, 0.0, 0.0);
-if (Wetness > 0.0)
-{
-    float rainWet = Wetness * (1.0 - smoothstep(WetReach * 0.7, WetReach * 1.3, dist)) * (1.0 - water) * (1.0 - snowy) * (1.0 - geoGloss);
-    base *= lerp(1.0, lerp(lerp(0.45, 0.78, saturate(wet * 1.5) * (1.0 - beach)), 0.7, rocky), rainWet);
-    Rough = lerp(Rough, lerp(0.35, 0.25, rocky), rainWet);
-    float puddle = smoothstep(0.6, 0.67, 0.6 * val[2] + 0.4 * val[3]) * smoothstep(0.42, 0.62, val[0]) * saturate(wgt[2] * 1.5) * (1.0 - smoothstep(0.015, 0.05, slope)) * rainWet * smoothstep(0.6, 1.0, Wetness);
-    base = lerp(base, base * 0.5, puddle);
-    Rough = lerp(Rough, 0.03 + 0.17 * saturate(RainRate / 6.0), puddle);
-    Nrm = normalize(lerp(Nrm, Nn, puddle));
-    // Rain still falling on it (RainRate): rings where the drops land, within some 30 m, on the axes the sea's are drawn on.
-    if (RainRate > 0.0 && puddle > 0.0 && dist < 3000.0)
-    {
-        float3 aUq = abs(U);
-        float2 pq; float3 Tq, Bq;
-        if (aUq.x >= aUq.y && aUq.x >= aUq.z) { pq = p.yz; Tq = float3(0, 1, 0); Bq = float3(0, 0, 1); }
-        else if (aUq.y >= aUq.z) { pq = p.xz; Tq = float3(1, 0, 0); Bq = float3(0, 0, 1); }
-        else { pq = p.xy; Tq = float3(1, 0, 0); Bq = float3(0, 1, 0); }
-        float2 rg = SlonkRainRings(pq, Time, RainRate);
-        Nrm = normalize(Nrm - (Tq * rg.x + Bq * rg.y) * (puddle * (1.0 - smoothstep(1500.0, 3000.0, dist))));
-    }
-    if (puddle > 0.0)
-    {
-        float3 vw = normalize(CamVecWS);
-        float3 nw = normalize(VNWS);
-        float cosV = saturate(dot(vw, nw));
-        float fres = 0.02 + 0.98 * pow(1.0 - cosV, 5.0);
-        // (The sky light's color has the exposure its capture was taken at divided out of it: put back, it is how bright it is set.)
-        float skyHad = max(View.SkyLightColor.r, max(View.SkyLightColor.g, View.SkyLightColor.b)) * View.RealTimeReflectionCapturePreExposure;
-        wetSky = puddle * fres * saturate(1.0 / max(skyHad, 1.0e-3) - 1.0) * (1.0 - smoothstep(0.55, 0.75, skyHad)) * MaterialExpressionSkyLightEnvMapSample(reflect(-vw, nw), Rough);
-    }
-}
 
 float lowland = 1.0 - saturate(hN * ReliefCm / 250000.0);
 // The settlement points were found above the forest, which their clearings thin.
@@ -1281,6 +1239,7 @@ if (water < 0.5 && lit > 0.0)
             base = lerp(base, St.Col, cover);
             Rough = lerp(Rough, St.Rough, cover);
             Nrm = normalize(lerp(Nrm, Nn, 0.9 * St.Hard * cover));
+            paved = St.Hard * cover;
             // (Lit lamp by lamp as far as a lamp can be told; from further off as the town's glow below, which it gives way to.)
             streetNear = cover * (1.0 - smoothstep(600.0, 3000.0, max(wid.x, wid.y)));
             streetGlow = St.Emis * streetNear;
@@ -1316,10 +1275,53 @@ if (water < 0.5 && lit > 0.0)
         }
     }
     base = lerp(base, float3(0.11, 0.11, 0.12), paving * 0.9);
+    paved = max(paved, paving);
     // Pale stone for the grown; for the early ages bare earth, darker and browner than any grass or scrub round it
     // (a dry world's ochre ground included), a village's lanes and tracks packed darker than a hamlet's trodden paths.
     float3 wayCol = WayStyle > 2.5 ? float3(0.66, 0.63, 0.56) : (WayStyle > 1.5 ? float3(0.31, 0.25, 0.18) : float3(0.24, 0.19, 0.14));
     base = lerp(base, wayCol, wayCover * (WayStyle > 1.5 && WayStyle < 2.5 ? 0.75 : 0.9));
+}
+// The ground wet after rain, and all that is laid on it, its streets too (Wetness: UPlanetPrecipComponent's, 0 dry to 1 soaked, about the camera out to some WetReach
+// cm, fading past it): soil darkened as water fills it, rock, paving and what grows on it less so, all glossier; and standing water
+// on the flat once it is soaked, mirror-smooth, the bump gone under it: puddles from a stride to some six metres across, by
+// the 4 m and 2 m noise, gathered where the 16 m noise lies high, and gone as they come down to a pixel. (Drawn by the 16 m
+// noise itself, near black and out to ten kilometres, they were pools thirty metres wide: camouflage, from the air.) None
+// on the sea, on snow or on glass; at 0 the ground is exactly as it was.
+// Standing water mirrors the sky over it (water's Fresnel, Schlick from 0.02; the sky as the sky light captures it, clouds and
+// all, in the mirrored direction. The surface's own reflection has as much of it as the sky light is bright, half near a world:
+// this is the rest. None under an unbroken deck, where the sky light is set brighter, ASlonkGameMode's SkyLightIntensityOvercast:
+// a hazy moon's air dims the sky as it is seen from the ground, the capture has none of that, and its own share is right alone).
+float3 wetSky = float3(0.0, 0.0, 0.0);
+if (Wetness > 0.0)
+{
+    float rainWet = Wetness * (1.0 - smoothstep(WetReach * 0.7, WetReach * 1.3, dist)) * (1.0 - water) * (1.0 - snowy) * (1.0 - geoGloss);
+    base *= lerp(1.0, lerp(lerp(0.45, 0.78, saturate(wet * 1.5) * (1.0 - beach)), 0.7, max(rocky, paved)), rainWet);
+    Rough = lerp(Rough, lerp(0.35, 0.25, rocky), rainWet);
+    float puddle = smoothstep(0.6, 0.67, 0.6 * val[2] + 0.4 * val[3]) * smoothstep(0.42, 0.62, val[0]) * saturate(wgt[2] * 1.5) * (1.0 - smoothstep(0.015, 0.05, slope)) * rainWet * smoothstep(0.6, 1.0, Wetness);
+    base = lerp(base, base * 0.5, puddle);
+    Rough = lerp(Rough, 0.03 + 0.17 * saturate(RainRate / 6.0), puddle);
+    Nrm = normalize(lerp(Nrm, Nn, puddle));
+    // Rain still falling on it (RainRate): rings where the drops land, within some 30 m, on the axes the sea's are drawn on.
+    if (RainRate > 0.0 && puddle > 0.0 && dist < 3000.0)
+    {
+        float3 aUq = abs(U);
+        float2 pq; float3 Tq, Bq;
+        if (aUq.x >= aUq.y && aUq.x >= aUq.z) { pq = p.yz; Tq = float3(0, 1, 0); Bq = float3(0, 0, 1); }
+        else if (aUq.y >= aUq.z) { pq = p.xz; Tq = float3(1, 0, 0); Bq = float3(0, 0, 1); }
+        else { pq = p.xy; Tq = float3(1, 0, 0); Bq = float3(0, 1, 0); }
+        float2 rg = SlonkRainRings(pq, Time, RainRate);
+        Nrm = normalize(Nrm - (Tq * rg.x + Bq * rg.y) * (puddle * (1.0 - smoothstep(1500.0, 3000.0, dist))));
+    }
+    if (puddle > 0.0)
+    {
+        float3 vw = normalize(CamVecWS);
+        float3 nw = normalize(VNWS);
+        float cosV = saturate(dot(vw, nw));
+        float fres = 0.02 + 0.98 * pow(1.0 - cosV, 5.0);
+        // (The sky light's color has the exposure its capture was taken at divided out of it: put back, it is how bright it is set.)
+        float skyHad = max(View.SkyLightColor.r, max(View.SkyLightColor.g, View.SkyLightColor.b)) * View.RealTimeReflectionCapturePreExposure;
+        wetSky = puddle * fres * saturate(1.0 / max(skyHad, 1.0e-3) - 1.0) * (1.0 - smoothstep(0.55, 0.75, skyHad)) * MaterialExpressionSkyLightEnvMapSample(reflect(-vw, nw), Rough);
+    }
 }
 Emis = NightLightColor * (NightLightIntensity * city * night * (1.0 - streetNear) + 0.35 * paving * night + 1.5 * wayGlow * night) + streetGlow + float3(1.0, 0.28, 0.05) * (LavaEmissive * water * (0.6 + 0.8 * (fb0 + 0.5)));
 // The plankton's glow, stirred in the sea above, by night.

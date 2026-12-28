@@ -147,9 +147,8 @@ namespace
 			const FVector3d Up(0.0, 0.0, High);
 			Quad(L[0], L[1], L[1] + Up, L[0] + Up, FVector3d(0, 1, 0), ESurf::Gable); Quad(L[1], L[2], L[2] + Up, L[1] + Up, FVector3d(-1, 0, 0), ESurf::Gable);
 			Quad(L[2], L[3], L[3] + Up, L[2] + Up, FVector3d(0, -1, 0), ESurf::Gable); Quad(L[3], L[0], L[0] + Up, L[3] + Up, FVector3d(1, 0, 0), ESurf::Gable);
+			// (Solid up to the roof one stands on; not the parapet, four more shapes to each roof of the hundreds near the view.)
 			Solid(Min, FVector3d(Max.X, Max.Y, Zr));
-			Solid(FVector3d(Min.X, Min.Y, Zr), FVector3d(Max.X, In0.Y, Max.Z)); Solid(FVector3d(Min.X, In1.Y, Zr), FVector3d(Max.X, Max.Y, Max.Z));
-			Solid(FVector3d(Min.X, In0.Y, Zr), FVector3d(In0.X, In1.Y, Max.Z)); Solid(FVector3d(In1.X, In0.Y, Zr), FVector3d(Max.X, In1.Y, Max.Z));
 		}
 		/** What stands on a roof (a lift's housing, a cooler, a chimney): a box in the whole shape alone, though solid in all. */
 		void Plant(double X, double Y, double W, double D, double Z0, double Z1, ESurf Walls = ESurf::Blank)
@@ -403,8 +402,8 @@ namespace
 			S.Parts.Reset();
 			break;
 		case EBuildingKind::Slab:
-			S.Tray(V3(-0.5, -0.5, -0.5), V3(0.5, 0.5, -0.38), 0.015);
-			S.Tray(V3(-0.47, -0.2, -0.395), V3(0.47, 0.22, 0.45), 0.02);
+			S.Tray(V3(-0.5, -0.5, -0.5), V3(0.5, 0.5, -0.34), 0.015);
+			S.Tray(V3(-0.47, -0.2, -0.355), V3(0.47, 0.22, 0.45), 0.02);
 			S.Plant(0.2, 0.01, 0.2, 0.2, 0.43, 0.5); S.Plant(-0.25, 0.02, 0.1, 0.22, 0.43, 0.475);
 			break;
 		case EBuildingKind::Podium:
