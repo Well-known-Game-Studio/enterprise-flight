@@ -223,6 +223,12 @@ Select the class on a procedural starship and set SizeCm and Seed before the def
 
 The seed controls span, feather count and the height of the split shells. PlateStyle 2 provides overlapping scale patterns in local space. Explicit windows and luminous drive surfaces replace projected Starfleet windows. Slonk.Vessel.RomulanHulls checks the central clearance using triangle bounds, material coverage, symmetry, dimensions and repeatability. This is a mesh clearance test. The shield envelope still surrounds the whole ship. The staged formation uses disabled actor collision and does not test passage through the opening in gameplay. The classes are opt-in and do not change the Starfleet or unknown-contact populations.
 
+## R64 D’deridex
+
+For the review ship, use Dderidex, seed 24, SizeCm 135300. The extra nacelle detailing and three forehead rows draw on the [second TNG filming miniature](https://www.ex-astris-scientia.org/articles/warbird.htm). The overall hull and panel shapes are procedural interpretations.
+
+The head is built from stacked elliptical sections. The window rows interpolate adjacent rings and use their local slope. The paired shells use angular stations to keep the curvature near the engine saddles smooth. The feather tips follow a shorter span than the skin, and each shaft follows the local slope of the wing. The nacelle channels use a separate swept profile. The inside of the arch has slimmer ribs. Slonk.Vessel.RomulanHulls checks the central clearance and verifies that all three forehead rows extend around both sides of the bow. The review is visual and does not establish navigable collision clearance.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.
