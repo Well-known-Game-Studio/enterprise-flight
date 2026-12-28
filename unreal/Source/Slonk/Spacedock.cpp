@@ -1,18 +1,19 @@
 #include "Spacedock.h"
+#include "DockModules.h"
 #include "MeshPrims.h"
 
 namespace SlonkDock
 {
 	using namespace SlonkMesh;
 
-	void BuildCrown(UDynamicMesh* H, UDynamicMesh* G, UDynamicMesh* W, float D)
+	void BuildCrown(UDynamicMesh* H, UDynamicMesh* G, UDynamicMesh* W, float D, int32 Seed)
 	{
 		TGuardValue<int32> Material(CurrentMaterialID(),0);
 		// Two separate solids leave a real cavity between them. 96 segments put
 		// the ends of each opening on the same vertices as the barrel panels.
-		RevolveZ(H,FVector::ZeroVector,Scaled({{0,0},{.07,0},{.30,.12},{.47,.20},{.5,Deck},{0,Deck}},D,D),96);
-		RevolveZ(H,FVector::ZeroVector,Scaled({{0,Roof},{.5,Roof},{.47,.37},{.35,.42},{.2,.46},{.08,.48},{0,.48}},D,D),96);
-		CylinderZ(H,FVector(0,0,Deck)*D,.21f*D,(Roof-Deck)*D,64);
+		RevolveZ(H,FVector::ZeroVector,Scaled({{0,0},{.07,0},{.30,.12},{.47,.20},{.5,Deck},{.448,Deck},{.33,.203},{.21,.178},{0,.178}},D,D),96);
+		RevolveZ(H,FVector::ZeroVector,Scaled({{0,.402},{.21,.402},{.328,.385},{.448,Roof},{.5,Roof},{.47,.37},{.35,.42},{.2,.46},{.08,.48},{0,.48}},D,D),96);
+		CylinderZ(H,FVector(0,0,.177)*D,.21f*D,.226f*D,72);
 
 		// Three curved outer walls. Omit 15 degrees at each entrance. The gap
 		// behind the thin outer skin houses the two retracted leaves.
@@ -44,23 +45,6 @@ namespace SlonkDock
 				{
 					Place(W,{.516,S*.068,Mid+(K-2)*.012},{.0012,.002,.004});
 				}
-				// Rails and light strips continue into the bay. The first 0.14 D
-				// inside the doors is clear of berths and loading arms.
-				Place(H,{.393,S*.065,Deck+.002},{.148,.006,.004},1);
-				for (int32 K=0; K<10; ++K)
-				{
-					Place(G,{.462-K*.016,S*.065,Deck+.0043},{.007,.001,.0008});
-					Place(G,{.462-K*.016,S*.065,Roof-.0006},{.007,.001,.0014});
-				}
-				// Service gantries at the inner end of the flight lane.
-				for (int32 K=0; K<4; ++K)
-				{
-					const double X=.265+.019*K;
-					Place(H,{X,S*.106,Mid},{.008,.007,.062},1);
-					Place(H,{X,S*.093,Mid+.012},{.009,.033,.006});
-					Place(W,{X,S*.076,Mid+.012},{.004,.001,.003});
-				}
-				Place(H,{.293,S*.105,Mid-.01},{.084,.019,.012});
 			}
 			for (int32 S : {-1,1})
 			{
@@ -71,51 +55,120 @@ namespace SlonkDock
 					Place(G,{.516, J*.012,Mid+S*.034},{.001,.006,.0007});
 				}
 			}
-			// Keep service decks outside the clear rectangle. Short centre
-			// marks and paired cross ties show range even when the bay is empty.
-			for (int32 K=0; K<11; ++K)
+			// The sill is only a short throat. Inside it the roof rises and
+			// the lower shell falls away to form a common annular ship hall.
+			const FModule Hall{H,G,W,D,FVector::ZeroVector,Yaw.Yaw};
+			const int Berths=4+(int32(uint32(Seed)%3)+Port)%3;
+			for (int S : {-1,1})
 			{
-				const double X=.449-K*.018;
-				Place(H,{X,0,Deck+.0002},{.013,.003,.0005},1);
-				Place(G,{X,0,Deck+.00055},{.007,.0005,.0003});
-				for (int32 S : {-1,1})
+				Place(H,{.471,S*.057,.263},{.05,.005,.006},1);
+				Place(H,{.471,S*.057,.317},{.05,.005,.006},1);
+				for (int K=0; K<5; ++K)
 				{
-					Place(H,{X,S*.047,Deck+.00024},{.001,.028,.0006},1);
-					Place(H,{X,S*.039,Roof-.001},{.003,.050,.0025},1);
-					Place(G,{X,S*.031,Roof-.0024},{.001,.013,.0005});
-					if (K%2 == 0)
-					{
-						Place(H,{X,S*.061,Mid},{.005,.004,.059},1);
-						Place(H,{X,S*.057,Mid+.017},{.006,.006,.016});
-						Place(W,{X,S*.0538,Mid+.017},{.003,.0006,.004});
-					}
+					Place(G,{.45+K*.01,S*.054,.264},{.005,.001,.001});
+				}
+				const double X=.322;
+				const double Y=S*.092;
+				const double Z=Mid+S*.009;
+				FModule{H,G,W,D,Yaw.RotateVector({X,Y,Z}),Yaw.Yaw}.Cradle(Berths);
+				// Hanging berths have overhead support, no posts in the lane.
+				for (int J : {-1,1})
+				{
+					const double T=X+J*.032;
+					Hall.Brace({T,Y,Z+.032},{T,Y,.40},.006,0);
+					Hall.Brace({T,Y,Z+.034},{T,Y+S*.047,.376},.004,2);
+				}
+				// Continuous traffic galleries with small lit bays below each dock.
+				Place(H,{.328,S*.085,.241},{.172,.063,.007},1);
+				Place(H,{.33,S*.055,.246},{.174,.007,.007});
+				for (int J=0; J<14; ++J)
+				{
+					const double T=.252+.012*J;
+					Place(W,{T,S*.0514,.246},{.008,.0006,.0012});
+					Place(H,{T,S*.059,.226},{.004,.006,.029},2);
+					if (J%3==0) { Hall.Brace({T,S*.055,.241},{T,S*.094,.19},.004); }
+				}
+				for (int J=0; J<4; ++J)
+				{
+					const double T=.262+.046*J;
+					Place(H,{T,S*.144,.284},{.015,.02,.166},1);
+					Place(H,{T,S*.133,.314},{.02,.011,.026});
+					Place(W,{T,S*.127,.32},{.013,.001,.002});
+				}
+				// Recessed launch bays face the inbound lane across the cradle.
+				Place(H,{.346,S*.149,.277},{.057,.009,.026});
+				FModule{H,G,W,D,Yaw.RotateVector({.346,S*.145,.277}),Yaw.Yaw-S*90.,.87}.Hangar(Port);
+				// Low beacons mark the boundary without a continuous floor.
+				Hall.Brace({.248,S*.041,.217},{.442,S*.041,.255},.003);
+				for (int K=0; K<10; ++K)
+				{
+					Place(G,{.255+.02*K,S*.041,.220+.00392*K},{.007,.0015,.0008});
 				}
 			}
-			for (int32 S : {-1,1})
+			// Radial structure continues round the entire central tower.
+			for (int K=-4; K<4; ++K)
 			{
-				Place(H,{.344,S*.071,Mid-.015},{.206,.019,.008},1);
-				for (int32 K=0; K<36; ++K)
+				const double Angle=Yaw.Yaw+15.*K;
+				const FModule Rib{H,G,W,D,FVector::ZeroVector,Angle};
+				Rib.Brace({.21,0,.402},{.328,0,.385},.006,1);
+				Rib.Brace({.328,0,.385},{.448,0,.32},.006,1);
+				Rib.Brace({.21,0,.178},{.33,0,.203},.005,1);
+				Rib.Brace({.33,0,.203},{.448,0,.26},.005,1);
+				for (int J=0; J<4; ++J)
 				{
-					const double X=.441-K*.0055;
-					Place(H,{X,S*.061,Mid-.015},{.005,.002,.005});
-					Place(W,{X,S*.0599,Mid-.014},{.003,.0005,.0008});
+					const double R=.244+.025*J;
+					Rib.Light({R,0,.398-(R-.21)*.144},{.009,.002,.002});
 				}
-				Place(H,{.224,0,Mid+S*.021},{.006,.122,.004});
-				for (int32 J=-9; J<=9; ++J)
+				Rib.Part({.211,0,Mid},{.009,.009,.226},1);
+				Rib.Part({.217,0,Mid},{.005,.014,.11},0);
+				for (int J=-2; J<=2; ++J)
 				{
-					Place(G,{.2272,J*.006,Mid+S*.021},{.0006,.004,.00055});
+					const double Z=Mid+.034*J;
+					Rib.Part({.213,.027,Z},{.01,.042,.014},J==0?2:0);
+					Rib.Light({.2184,.027,Z+.002},{.001,.029,.0014},J%2==0);
+					Rib.Part({.217,.027,Z-.008},{.009,.044,.003},1);
 				}
+			}
+			// Faceted control rotunda projects from the central core. Its
+			// balconies overlook the lane, with feeder shafts at either side.
+			const FVector Centre=Yaw.RotateVector({.219,0,Mid});
+			RevolveZ(H,Centre*D,Scaled({{0,-.082},{.009,-.08},{.01,-.047},
+				{.021,-.036},{.022,-.026},{.016,-.022},{.016,-.014},
+				{.028,-.008},{.028,.008},{.019,.012},{.018,.024},
+				{.023,.027},{.023,.035},{.013,.041},{.01,.083},{0,.083}},D,D),32);
+			for (int J=-1; J<=1; ++J)
+			{
+				const double Z=Mid+.031*J;
+				const double R=J==0?.028:.023;
+				for (int S : {-1,1})
+				{
+					TGuardValue<int32> Slot(CurrentMaterialID(),S==1?0:2);
+					CylinderZ(H,(Centre+FVector(0,0,Z-Mid+.005*S-.001))*D,(R+.003)*D,.002*D,32);
+				}
+				for (int B=-6; B<=6; ++B)
+				{
+					const FModule Pod{H,G,W,D,Centre,Yaw.Yaw+B*11.25};
+					Pod.Part({R,0,Z-Mid},{.002,.0043,.007},1);
+					Pod.Light({R+.0011,0,Z-Mid+.001},{.0004,.0034,.0012},J!=0);
+					if (B%2==0) { Pod.Light({R+.0011,0,Z-Mid-.0015},{.0004,.002,.0006},true); }
+				}
+			}
+			for (int S : {-1,1})
+			{
+				Place(H,{.22,.036*S,Mid},{.018,.01,.138},1);
+				for (int J=-3; J<=3; ++J)
+				{
+					Place(H,{.23,.036*S,Mid+J*.018},{.004,.012,.012},0);
+					Place(G,{.2322,.036*S,Mid+J*.018},{.0006,.001,.007});
+				}
+				Hall.Brace({.223,.036*S,Mid+.045},{.232,0,Mid+.032},.004,2);
+				Hall.Brace({.223,.036*S,Mid-.045},{.232,0,Mid-.032},.004,2);
+				Hall.Brace({.224,.036*S,Mid},{.235,0,Mid},.005,0);
 			}
 			// A count of luminous bars gives each port a distinct identifier.
 			for (int32 J=0; J<=Port; ++J)
 			{
 				Place(W,{.514, (J-.5*Port)*.005,Mid+.030},{.002,.003,.0013});
-			}
-			Place(H,{.213,0,Mid},{.013,.126,.05},1);
-			for (int32 K=-3; K<=3; ++K)
-			{
-				Place(H,{.221,K*.016,Mid},{.004,.012,.036});
-				Place(W,{.2231,K*.016,Mid+.007},{.0006,.008,.001});
 			}
 		}
 		// Repeated shielded window banks, mechanical seams and tapered modules.
@@ -153,7 +206,10 @@ namespace SlonkDock
 		{
 			for (int32 K=0; K<3; ++K)
 			{
-				Box(H,FVector(.0021,(J-1.5)*.015,(K-1)*.019)*D,FVector(.001,.014,.0178)*D);
+				const FVector P(.0021,(J-1.5)*.015,(K-1)*.019);
+				Box(H,P*D,FVector(.001,.014,.0178)*D);
+				Box(H,(P+FVector(.0006,0,.005))*D,FVector(.0004,.011,.001)*D);
+				Box(H,FVector(-.0021,P.Y,P.Z)*D,FVector(.001,.013,.017)*D);
 			}
 		}
 	}

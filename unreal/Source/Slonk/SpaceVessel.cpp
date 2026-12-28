@@ -1456,7 +1456,7 @@ void ASpaceStation::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRandomStrea
 	WindowPitch = 800.f;
 	WindowDeck = 520.f;
 	WindowOnFraction = 0.4f;
-	WindowGlow = S == EStationStyle::Ring ? 2.f : 16.f;
+	WindowGlow = S == EStationStyle::Spacedock ? 1.4f : 2.f;
 	WindowPaneW = 0.45f;
 	WindowPaneH = 0.35f;
 	const float Bulb = D * 0.0007f;
@@ -1490,7 +1490,7 @@ void ASpaceStation::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRandomStrea
 	{
 	case EStationStyle::Spacedock:
 	{
-		SlonkDock::BuildCrown(HM, GM, WM ? WM : GM, D);
+		SlonkDock::BuildCrown(HM, GM, WM ? WM : GM, D, Seed);
 		CylinderZ(HM, FVector(0.f, 0.f, -D * 0.55f), D * 0.07f, D * 0.57f, 32);
 		RevolveZ(HM, FVector::ZeroVector, Scaled({ {0.,-.62},{.045,-.62},{.05,-.572},
 			{.12,-.55},{.178,-.52},{.19,-.503},{.19,-.46},{.184,-.444},

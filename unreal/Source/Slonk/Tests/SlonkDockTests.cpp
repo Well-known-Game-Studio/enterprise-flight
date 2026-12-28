@@ -1,6 +1,7 @@
 // Spacedock geometry and door safety checks.
 #include "Misc/AutomationTest.h"
 #include "../Spacedock.h"
+#include "../DockModules.h"
 #include "../MeshPrims.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -37,9 +38,9 @@ bool FSlonkDockClearance::RunTest(const FString&)
 	TestEqual(TEXT("Valid faces"),Degenerate,0);
 	for (int32 Port=0; Port<Ports; ++Port)
 	{
-		auto Blocked = [&](double Y,double Z,double End)
+		auto Blocked = [&](double Y,double Z,double End,double Start=.64)
 		{
-			const FVector A=LocalPoint(Port,D,{.64,Y,Z});
+			const FVector A=LocalPoint(Port,D,{Start,Y,Z});
 			const FVector B=LocalPoint(Port,D,{End,Y,Z});
 			for (int32 T : Mesh.TriangleIndicesItr())
 			{
@@ -56,8 +57,55 @@ bool FSlonkDockClearance::RunTest(const FString&)
 				TestFalse(TEXT("Clear flight corridor"),Blocked(Y,Z,.30));
 			}
 		}
+		TestFalse(TEXT("Vault above berth"),Blocked(.001,Mid+.048,.27,.352));
+		TestFalse(TEXT("Open well below berth"),Blocked(.001,Mid-.048,.27,.352));
 		TestTrue(TEXT("Inner bulkhead"),Blocked(.003,Mid+.002,.18));
 		TestTrue(TEXT("Barrel beyond opening"),Blocked(.139,Mid+.002,.39));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkBerthTest, "Slonk.Vessel.Spacedock.Berths",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FSlonkBerthTest::RunTest(const FString&)
+{
+	using namespace SlonkDock;
+	for (int N : {4,7,10})
+	{
+		const FModule Bay{NewObject<UDynamicMesh>(),NewObject<UDynamicMesh>(),NewObject<UDynamicMesh>(),
+			550000.,{.3,-.12,.28},37.*N,.55+.1*N};
+		auto Obstructed = [&](FVector From,FVector To)
+		{
+			const FVector Start=Bay.Point(From), Finish=Bay.Point(To);
+			for (auto* Part : {Bay.Hull,Bay.Cool,Bay.Warm})
+			{
+				const auto& Mesh=Part->GetMeshRef();
+				for (int T : Mesh.TriangleIndicesItr())
+				{
+					FVector V0,V1,V2,Point,Normal;
+					Mesh.GetTriVertices(T,V0,V1,V2);
+					if (FMath::SegmentTriangleIntersection(Start,Finish,V0,V1,V2,Point,Normal)) { return true; }
+				}
+			}
+			return false;
+		};
+		Bay.Cradle(N);
+		for (double Y : {-.021,.001,.021})
+		{
+			for (double Z : {-.016,.001,.016})
+			{
+				TestFalse(TEXT("Drydock clear end to end"),Obstructed({-.14,Y,Z},{.14,Y,Z}));
+			}
+		}
+		TestTrue(TEXT("Drydock overhead spine"),Obstructed({.002,.001,0},{.002,.001,.06}));
+		for (auto* Part : {Bay.Hull,Bay.Cool,Bay.Warm}) { Part->Reset(); }
+		Bay.Hangar(N);
+		for (double Y : {-.015,.001,.015})
+		{
+			TestFalse(TEXT("Clear entry"),Obstructed({.05,Y,.002},{.006,Y,.002}));
+			TestTrue(TEXT("Closed back wall"),Obstructed({.05,Y,.002},{-.01,Y,.002}));
+		}
 	}
 	return true;
 }

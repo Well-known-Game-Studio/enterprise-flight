@@ -1,4 +1,5 @@
 #include "StationKit.h"
+#include "DockModules.h"
 #include "SpaceVessel.h"
 #include "MeshPrims.h"
 
@@ -89,6 +90,13 @@ namespace SlonkStation
 				Ports({0,0,.03},.085,42,true);
 				Aerial({0,0,.154},.12);
 				Drum({0,0,-.215},.003,.067,1,10);
+				Ports({0,0,-.011},.12,54);
+				for (int I=0; I<12; ++I)
+				{
+					const double A=30.*I;
+					Beam(Rad(A,.048,.14),Rad(A,.108,.074),.0025,2);
+					if (I%4==2) { Aerial(Rad(A,.083,.089),.032+.012*L.Levels); }
+				}
 				for (int I=0; I<L.Arms; ++I)
 				{
 					const double A=120.*I;
@@ -130,7 +138,12 @@ namespace SlonkStation
 					if (I==0 || L.bService)
 					{
 						Plate(P+Rad(A,R,-.009),{.025,.036,.021},A,1);
-						Plate(P+Rad(A,R+.013,-.009),{.002,.029,.014},A,2);
+						SlonkDock::FModule{H,C,W,D,P+Rad(A,R+.012,-.009),A,.67}.Hangar(I);
+						if (I==0 && L.bService)
+						{
+							Beam(P+FVector(0,0,-.13),P+FVector(0,0,-.16),.018);
+							SlonkDock::FModule{H,C,W,D,P+FVector(0,0,-.202),A,1.4}.Cradle(L.Bays);
+						}
 					}
 				}
 			}
@@ -161,6 +174,7 @@ namespace SlonkStation
 				for (int I=0; I<L.Arms; ++I)
 				{
 					const double A=I*360./L.Arms;
+					SlonkDock::FModule{H,C,W,D,Rad(A,.146,-.341),A,.84}.Hangar(I);
 					if (Outriggers)
 					{
 						const FVector P=Rad(A,R*1.31);
@@ -201,6 +215,19 @@ namespace SlonkStation
 					{.148,-.32},{.115,-.304},{.078,-.302},{.054,-.279},{0,-.279}},D,D),48);
 				Ports({0,0,-.344},.148,48,true);
 				for (int I=0; I<3; ++I) { Belt({0,0,-.379+.009*I},.148,.002); }
+				// The observation drum can carry paired external experiments.
+				if (!Outriggers)
+				{
+					for (int S : {-1,1})
+					{
+						Beam({0,0,-.396},{0,S*.22,-.42},.013,2);
+						Plate({0,S*.218,-.42},{.105,.035,.011},0,1);
+						for (int B=-2; B<=2; ++B)
+						{
+							Plate({B*.02,S*.218,-.411},{.017,.034,.007},0);
+						}
+					}
+				}
 				Drum({0,0,-.54},.004,.129,1,10);
 				for (int J=0; J<L.Bays; ++J)
 				{
@@ -238,6 +265,18 @@ namespace SlonkStation
 						Plate({0,.212,Ht},{.473,.034,.017},0,2);
 					}
 					Aerial(Root+FVector(0,0,.248),.097);
+					for (int J=0; J<6; ++J)
+					{
+						const double A=J*60.;
+						Beam(Root+Rad(A,.044,-.29),Root+Rad(A,.044,.244),.005,2);
+					}
+					if (L.bService)
+					{
+						const FVector P=Root+FVector(S*.124,0,-.24);
+						Beam(Root+FVector(0,0,-.24),P,.023);
+						Drum(P-FVector(0,0,.031),.054,.063,0);
+						Ports(P,.054,24,true);
+					}
 					Drum(Root+FVector(0,0,-.35),.061,.064,0);
 					Ports(Root+FVector(0,0,-.322),.061,22);
 					for (int J=0; J<L.Bays; ++J)
@@ -247,6 +286,16 @@ namespace SlonkStation
 						Drum(Root+Rad(A,.043,-.345-Length),.004,Length,1,8);
 					}
 				}
+				for (int J=0; J<Tiers; ++J)
+				{
+					SlonkDock::FModule{H,C,W,D,{0,.228,.178-.125*J},90.,1.3}.Hangar(J);
+				}
+				for (int S : {-1,1})
+				{
+					const double Y=.061*S;
+					Beam({0,0,-.295},{0,Y,-.298},.024);
+					SlonkDock::FModule{H,C,W,D,{0,Y,-.34},0.,1.36}.Cradle(5+Tiers);
+				}
 				Plate({0,0,-.295},{.472,.065,.044},0,2);
 				Plate({0,.209,.002},{.043,.05,.421},0,1);
 				Beam({0,.21,-.19},{0,0,-.295},.033);
@@ -255,6 +304,57 @@ namespace SlonkStation
 
 			void Shipyard() const
 			{
+				// Separate pressure-hull belts, panel risers and window wells
+				// follow the crown profile. No geometry crosses the gate slots.
+				for (int I=0; I<48; ++I)
+				{
+					const double A=7.5*I;
+					const SlonkDock::FModule Skin{H,C,W,D,FVector::ZeroVector,A};
+					const bool Gate=(I%16 >= 7 && I%16 <=9);
+					const double Height=(I%4==0?.013:.007);
+					Skin.Part({.450,0,.378},{.026,.036,Height},I%3==0 ? 2:0,FRotator(-22,0,0));
+					Skin.Part({.451,0,.381+Height*.45},{.014,.032,.004},1,FRotator(-22,0,0));
+					Skin.Light({.454,0,.382+Height*.45},{.002,.018,.001});
+					if (!Gate)
+					{
+						for (int S : {-1,1})
+						{
+							Skin.Part({.498,0,.29+S*.027},{.007,.051,.006},1);
+							for (int J=-1; J<=1; ++J)
+							{
+								Skin.Light({.5017,.015*J,.29+S*.027},{.0006,.011,.0008},I%3==0);
+							}
+						}
+						if (I%4==0)
+						{
+							Skin.Part({.503,0,.29},{.012,.043,.028},0);
+							SlonkDock::FModule{H,C,W,D,Rad(A,.509,.29),A,.55}.Hangar(I);
+						}
+					}
+					if (I%2==0)
+					{
+						Skin.Brace({.30,0,.12},{.47,0,.20},.004,1);
+						Skin.Part({.408,0,.169},{.048,.034,.012},2,FRotator(25,0,0));
+						Skin.Light({.407,0,.161},{.003,.019,.001});
+					}
+				}
+				for (int I=0; I<3; ++I)
+				{
+					const double A=I*120.+60.;
+					const SlonkDock::FModule Gate{H,C,W,D,FVector::ZeroVector,A};
+					for (int S : {-1,1})
+					{
+						Gate.Part({.5,S*.083,.29},{.023,.019,.064},1);
+						Gate.Part({.51,S*.083,.29},{.009,.015,.044});
+						for (int J=-3; J<=3; ++J)
+						{
+							Gate.Part({.51,S*.084,.29+J*.008},{.012,.017,.002},2);
+							Gate.Light({.5146,S*.083,.294+J*.008},{.0005,.009,.001},true);
+						}
+						Gate.Brace({.498,S*.092,.318},{.47,S*.091,.364},.008,0);
+						Gate.Brace({.498,S*.092,.262},{.47,S*.091,.21},.008,0);
+					}
+				}
 				// Equipment belts start below the entire entrance assembly.
 				const double R=.155*L.Spread;
 				for (int I=0; I<24; ++I)
@@ -295,7 +395,10 @@ namespace SlonkStation
 					Beam(Rad(A,.091,-.262),Rad(A,.127+Length,-.18),.013,2);
 					Plate(Rad(A,.128+Length,-.178),{.03,.054,.049},A);
 					Plate(Rad(A,.144+Length,-.178),{.003,.047,.039},A,1);
-					Box(W,Rad(A,.146+Length,-.165)*D,FVector(.001,.027,.002)*D,FRotator(0,A,0));
+					const double DockR=.152+Length;
+					Beam(Rad(A,.134+Length,-.178),Rad(A,DockR,-.185),.017,0);
+					SlonkDock::FModule{H,C,W,D,Rad(A,DockR,-.225),A+90.,1.32}.Cradle(5+(I+L.Levels)%4);
+					SlonkDock::FModule{H,C,W,D,Rad(A,.145+Length,-.168),A,.63}.Hangar(I);
 				}
 				for (int I=0; I<4; ++I)
 				{
@@ -330,6 +433,23 @@ namespace SlonkStation
 				for(int S : {-1,1})
 				{
 					const double X=S*Span;
+					if (L.bService)
+					{
+						// Folding antenna panels on alternate relay variants.
+						for (int K : {-1,1})
+						{
+							Beam({X,0,0},{X,K*.248,0},.011,0);
+							for (int J=0; J<4; ++J)
+							{
+								const double Y=K*(.096+.042*J);
+								Plate({X,Y,0},{.084,.038,.007},0,1);
+								for (int B=-1; B<=1; ++B)
+								{
+									Plate({X+.027*B,Y,.004},{.024,.034,.002},0,2);
+								}
+							}
+						}
+					}
 					Plate({X,0,0},{.052,.107,.13},0,1);
 					Plate({X,0,.066},{.061,.118,.019},0);
 					Plate({X,0,-.072},{.038,.083,.04},0,2);
@@ -343,6 +463,7 @@ namespace SlonkStation
 						Beam({X,0,-.208},{X,K*.038,-.077},.004,2);
 						Box(W,FVector(X,.057*K,.021)*D,FVector(.034,.002,.003)*D);
 					}
+					SlonkDock::FModule{H,C,W,D,{X,-.053,-.022},-90.,.71}.Hangar(S+1);
 					const FVector Base(X+S*.047,0,.056);
 					Beam({X,0,.053},Base,.014);
 					Revolve(H,FTransform(FRotator(0,S>0?0:180,0).Quaternion()*FRotator(67,0,0).Quaternion(),Base*D),
@@ -373,6 +494,12 @@ namespace SlonkStation
 				for (int I=0; I<Spokes; ++I)
 				{
 					const double A=I*360./Spokes;
+					SlonkDock::FModule{H,C,W,D,Rad(A,.517,0),A,1.1}.Hangar(I);
+					if ((I==0 || L.bService) && I%2==0)
+					{
+						Beam(Rad(A,.365,-.046),Rad(A,.365,-.079),.019);
+						SlonkDock::FModule{H,C,W,D,Rad(A,.365,-.129),A+90.,1.7}.Cradle(L.Bays);
+					}
 					for (int S : {-1,1})
 					{
 						Beam(Rad(A,.068,S*.099),Rad(A,.445,S*.023),.009);
@@ -392,6 +519,13 @@ namespace SlonkStation
 				if (L.bService)
 				{
 					Belt(FVector::ZeroVector,.29,.018,2);
+					for (int I=0; I<Spokes; ++I)
+					{
+						const double A=(I+.5)*360./Spokes;
+						Beam(Rad(A,.29),Rad(A,.46),.014,0);
+						Drum(Rad(A,.29,-.036),.028,.072,1,16);
+						Ports(Rad(A,.29,.024),.028,16);
+					}
 					Belt({0,0,.017},.29,.003);
 				}
 			}

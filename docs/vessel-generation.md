@@ -45,6 +45,16 @@ StationKit works in fractions of nominal diameter. The layout draws from a separ
 
 The home system uses the research campus at Jupiter. Epsilon IX uses the relay and Starbase 375 uses the laboratory family. Planet-named stations elsewhere draw from all six styles. Only Spacedock has working internal gates. Docking collars on the other families are architectural details.
 
+## R48 dock modules and interior
+
+The [Spacedock interior miniature](https://www.ex-astris-scientia.org/scans/shipcollection/spacedock-model1.jpg) informed the vaulted roof, suspended frames and central galleries. The [film exterior](https://www.ex-astris-scientia.org/observations/11001001/02a-startrekiii.jpg) informed the stepped crown and stacked light bands. These are procedural interpretations scaled for gameplay.
+
+The three original thresholds lead to a common annular hall. The overhead shell rises from 0.32 to 0.402 diameters, while the lower shell drops from 0.26 to 0.178. The central tower is solid. A berth sits to either side of each entrance at X 0.322 and Y ±0.092 in port coordinates. Their different heights help distinguish them on approach. Drydocks are open to space at both ends. Keep to the longitudinal axis through each frame. Small hangars have a solid back wall.
+
+DockModules uses station-local coordinates. An FModule supplies three mesh targets, diameter, origin, yaw and scale. Cradle repeats 0.018-unit sections along X. Hangar extends from its back wall toward +X. The frames, galleries, lit fixtures and recessed bays are part of the station meshes. No additional actors tick per berth. Current docking is manual. There is no collision-triggered repair, occupant allocation, automatic mooring or new resupply rule.
+
+The Berths test traces across different headings, frame counts and scales and checks the back walls. Clearance checks the gate mechanics, the lane and the open space above and below each berth approach. The Unreal preview used an additional stationary Miranda for scale. It is not a permanent occupant.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.
