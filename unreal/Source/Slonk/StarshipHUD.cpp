@@ -305,6 +305,30 @@ void AStarshipHUD::ReadShip(const AStarshipPawn& Ship, FFlightReadout& Out)
 	Helm.Name = TEXT("Helm"); Helm.Color = Peach; Drive.Name = TEXT("Warp"); Drive.Color = Periwinkle; Hull.Name = TEXT("Ship"); Hull.Color = Sky;
 	Arms.Name = TEXT("Arms"); Arms.Color = Salmon; Duty.Name = TEXT("Duty"); Duty.Color = Gold;
 
+	for (const FNavObject& Object : GetNavObjects())
+	{
+		if (Object.Kind!=ENavObjectKind::Station) { continue; }
+		auto* Station=Cast<ASpaceStation>(Object.Actor.Get());
+		if (!IsValid(Station)) { continue; }
+		int32 Side;
+		FVector Target;
+		bool Alongside;
+		const int32 Bay=Station->DockingGuidance(&Ship,Side,Target,Alongside);
+		if (!Bay) { continue; }
+		const FVector Offset=Ship.GetActorTransform().InverseTransformPosition(Target);
+		const FString Label=FString::Printf(TEXT("Bay %02d%s"),FMath::Abs(Bay),Bay<0?TEXT(""):(Side>0?TEXT(" A"):TEXT(" B")));
+		if (Bay<0) { Helm.Add(Label,TEXT("STAND CLEAR"),0,Orange); }
+		else if (Alongside) { Helm.Add(Label,TEXT("ALONGSIDE"),0,Green); }
+		else
+		{
+			const auto Axis=Offset.GetAbs();
+			const TCHAR* Direction=Axis.Z>FMath::Max(Axis.X,Axis.Y)?(Offset.Z>0?TEXT("UP"):TEXT("DOWN"))
+				:Axis.Y>Axis.X?(Offset.Y>0?TEXT("STARBOARD"):TEXT("PORT")):(Offset.X>0?TEXT("AHEAD"):TEXT("ASTERN"));
+			Helm.Add(Label,FString::Printf(TEXT("%s %.0f m"),Direction,Offset.Size()*.01),0,Sky)
+				.With(TEXT("Follow the cyan chevron. Stop at amber and wait for clearance."));
+		}
+		break;
+	}
 	if (Movement)
 	{
 		// Near a world the craft rides its spin, so the figure is speed over the ground.

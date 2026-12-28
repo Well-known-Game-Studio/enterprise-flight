@@ -1493,34 +1493,6 @@ void ASpaceStation::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRandomStrea
 		using namespace SlonkDock;
 		HullAccentColors.Add(FLinearColor(.532f,.562f,.606f));
 		BuildCrown(HM, GM, WM ? WM : GM, D, Seed);
-		// Reuse the fleet mesh at ship scale. Parked vessels belong to the
-		// station and never enter the AI, save roster or proximity gate query.
-		for (int Port=0; Port<Ports; ++Port)
-		{
-			const int Side=OccupiedBerth(Seed,Port,1)?1:-1;
-			UDynamicMesh* Parts[]={HM,GM,WM};
-			int Starts[3]{};
-			for (int I=0; I<3; ++I) { if (Parts[I]) { Starts[I]=Parts[I]->GetMeshRef().MaxVertexID(); } }
-			FRandomStream ShipStream(Seed ^ (Port+37));
-			FShipLayout Layout;
-			FShipCtx Ship{HM,GM,WM,ShipStream,FMath::Min(24300.f,D*.06f),Layout};
-			BuildMiranda(Ship);
-			for (int J=-15; J<=15; ++J)
-			{
-				if (J%6==0) { continue; }
-				const FRotator Az(0,5.*J,0);
-				Box(GM,Layout.SaucerC+Az.Vector()*Layout.SaucerR,FVector(30,104,38),Az);
-			}
-			for (int I=0; I<3; ++I)
-			{
-				if (!Parts[I]) { continue; }
-				auto& Mesh=Parts[I]->GetMeshRef();
-				for (int ID=Starts[I]; ID<Mesh.MaxVertexID(); ++ID)
-				{
-					if (Mesh.IsVertex(ID)) { Mesh.SetVertex(ID,Bearing(Port).RotateVector(Berth(Side)*D+Mesh.GetVertex(ID))); }
-				}
-			}
-		}
 		// Keep subpixel cabin windows dim and in narrow residential belts.
 		// The modelled deck lights carry the silhouette on distant approaches.
 		WindowRingA=FVector4(.245*D,0.,.13*D,.022*D);
@@ -1607,6 +1579,11 @@ void ASpaceStation::OnMeshesBuilt()
 	Leaves.Reset();
 	for (UDynamicMeshComponent* C : Workbees) { if (C) { C->DestroyComponent(); } }
 	Workbees.Reset();
+	for (auto* Array : {&Visitors,&Gangways,&Guides})
+	{
+		for (auto& Part : *Array) { if (Part) { Part->DestroyComponent(); } }
+		Array->Reset();
+	}
 	ServiceTime=0.;
 	if (GetBuiltStyle() != EStationStyle::Spacedock) { return; }
 	// The cool exterior glazing has its own exposure, independent of the
@@ -1640,6 +1617,7 @@ void ASpaceStation::OnMeshesBuilt()
 		}
 		DoorMaterials.Add(Mat);
 	}
+	BuildTraffic();
 	UMaterialInterface* Paint=Hull->GetMaterial(2);
 	if (auto* Base=Cast<UMaterialInstanceDynamic>(Paint))
 	{
@@ -1689,6 +1667,173 @@ void ASpaceStation::OnMeshesBuilt()
 	}
 }
 
+void ASpaceStation::BuildTraffic()
+{
+	using namespace SlonkDock;
+	auto Mesh=[this]() { return NewObject<UDynamicMesh>(this,NAME_None,RF_Transient); };
+	auto Part=[this](UDynamicMesh* Data,USceneComponent* Parent,TArray<UMaterialInterface*> Materials,bool Solid=false)
+	{
+		auto* C=NewObject<UDynamicMeshComponent>(this,NAME_None,RF_Transient);
+		C->SetupAttachment(Parent);
+		C->SetMobility(EComponentMobility::Movable);
+		C->SetGenerateOverlapEvents(false);
+		C->SetCollisionEnabled(Solid?ECollisionEnabled::QueryOnly:ECollisionEnabled::NoCollision);
+		if (Solid)
+		{
+			C->SetCollisionResponseToAllChannels(ECR_Block);
+			C->EnableComplexAsSimpleCollision();
+			C->bUseAsyncCooking=false;
+		}
+		C->RegisterComponent();
+		Finish(C,Data);
+		C->ConfigureMaterialSet(Materials);
+		return C;
+	};
+	const float D=SizeCm;
+	TGuardValue<int32> Slot(CurrentMaterialID(),0);
+	for (int I=0; I<Ports; ++I)
+	{
+		auto& Entry=Traffic[I];
+		Entry=FPortTraffic{};
+		Entry.Lane.Side=OccupiedBerth(Seed,I,1)?1:-1;
+		// Stagger the harbour. One ship is returning, one is about to
+		// depart, and one is alongside when the station streams in.
+		const int Index=(int(uint32(Seed)%3)+I)%3;
+		Entry.Lane.Clock=Index==0?34.:Index==1?-3.:-42.;
+		auto* H=Mesh(); auto* C=Mesh(); auto* W=Mesh();
+		const int32 Recipe=Seed^(37+I);
+		FRandomStream Rng(Recipe);
+		FShipLayout Layout;
+		const float Length=Index==0?18400.f:Index==1?24300.f:30500.f;
+		FShipCtx Ship{H,C,W,Rng,Length,Layout};
+		if (Index==0)
+		{
+			TArray<FRunningLight> Lights;
+			const auto Kind=EStarshipClass::Freighter;
+			SlonkDesign::BuildEncounter(Kind,SlonkDesign::Layout(Kind,Recipe),Length,H,C,W,Lights);
+			Entry.Socket=FVector(-.36,.09,0)*Length;
+		}
+		else
+		{
+			if (Index==1) { BuildMiranda(Ship); } else { BuildConstitution(Ship); }
+			Entry.Socket={-Layout.SaucerC.X,Layout.SaucerR,Layout.SaucerC.Z};
+			for (int J=-15; J<=15; ++J)
+			{
+				if (J%6==0) { continue; }
+				const FRotator Az(0,5.*J,0);
+				Box(C,Layout.SaucerC+Az.Vector()*Layout.SaucerR,FVector(30,104,38),Az);
+			}
+		}
+		CurrentMaterialID()=0;
+		auto* Body=Part(H,Root,{Hull->GetMaterial(0),Hull->GetMaterial(1),Hull->GetMaterial(2)},true);
+		Visitors.Add(Body);
+		Visitors.Add(Part(C,Body,{Glow->GetMaterial(0)}));
+		Visitors.Add(Part(W,Body,{GlowWarm->GetMaterial(0)}));
+
+		// Pivot at the fixed end so the flexible tunnel collapses into the
+		// outboard housing before the ship backs away.
+		auto* Tube=Mesh();
+		const double Reach=.033*D-Entry.Socket.Y;
+		Box(Tube,{0,Reach*.5,0},FVector(.004*D,Reach,.0035*D));
+		for (int J=1; J<=5; ++J)
+		{
+			CurrentMaterialID()=J==5?2:1;
+			Box(Tube,{0,Reach*(.19*J),0},FVector(.005,.0008,.0043)*D);
+		}
+		CurrentMaterialID()=0;
+		Gangways.Add(Part(Tube,Root,{Hull->GetMaterial(0),Hull->GetMaterial(1),Hull->GetMaterial(2)}));
+		auto* Arrow=Mesh();
+		for (int S : {-1,1})
+		{
+			Box(Arrow,FVector(0,.002*S,0)*D,FVector(.006,.001,.0006)*D,FRotator(0,-45.*S,0));
+		}
+		Guides.Add(Part(Arrow,Root,{Glow->GetMaterial(1)}));
+		PositionTraffic(I);
+	}
+}
+
+int32 ASpaceStation::DockingGuidance(const AActor* Ship,int32& Side,FVector& Target,bool& Alongside) const
+{
+	using namespace SlonkDock;
+	Side=0; Target=FVector::ZeroVector; Alongside=false;
+	if (!IsValid(Ship) || SizeCm<=0) { return 0; }
+	for (int I=0; I<Visitors.Num()/3; ++I)
+	{
+		const auto& Entry=Traffic[I];
+
+		const auto Frame=GetActorTransform();
+		const FVector Q=Bearing(I).UnrotateVector(Frame.InverseTransformPosition(Ship->GetActorLocation())/SizeCm);
+		if (Entry.Pilot.Get()!=Ship)
+		{
+			if (InApproach(Q) || (Q.X>.84 && Q.X<1.2 && FMath::Abs(Q.Y)<.112 &&
+				FMath::Abs(Q.Z-Mid)<.065 && (Entry.Lane.OwnsChannel() || Entry.Pilot.IsValid())))
+			{
+				return -(I+1);
+			}
+			continue;
+		}
+		Side=Entry.PilotSide;
+		FVector Next=PilotTarget(Q,Side);
+		if (Entry.Leaving)
+		{
+			if (Q.X<TransferX-.005) { Next={TransferX,Side*BerthY,Mid}; }
+			else if (FMath::Abs(Q.Y)>.005) { Next={TransferX,0,Mid}; }
+			else { Next={.94,0,Mid}; }
+		}
+		if (Gates[I].Aperture<1. && Q.X>.52 && !Entry.Leaving) { Next={.54,0,Mid}; }
+		Target=Frame.TransformPosition(LocalPoint(I,SizeCm,Next));
+		Alongside=(Q-Berth(Side)).Size()<.005;
+		return I+1;
+	}
+	return 0;
+}
+
+void ASpaceStation::PositionTraffic(int I)
+{
+	using namespace SlonkDock;
+	const auto& Entry=Traffic[I];
+	const auto& Lane=Entry.Lane;
+	const auto Pose=Lane.Pose();
+	const auto Frame=Bearing(I);
+	const double D=SizeCm;
+	auto Place=[&](FVector P){ return Frame.RotateVector(P*D); };
+	Visitors[3*I]->SetRelativeLocationAndRotation(Place(Pose.GetLocation()),Frame.Quaternion()*Pose.GetRotation());
+	auto* Tube=Gangways[I].Get();
+	const double Ext=Lane.Extension();
+	Tube->SetVisibility(Ext>.001);
+	const FVector Base=Berth(Lane.Side)+FVector(Entry.Socket.X/D,Lane.Side*.033,Entry.Socket.Z/D);
+	Tube->SetRelativeTransform(FTransform(FRotator(0,Frame.Yaw+(Lane.Side==1?180:0),0),
+		Place(Base),FVector(1,FMath::Max(.001,Ext),1)));
+
+	// A travelling chevron follows the floor, crosses the transfer apron,
+	// then points into the allocated cradle. Outbound traffic reverses it.
+	auto* Guide=Guides[I].Get();
+	const bool Pilot=Entry.Pilot.IsValid();
+	const bool Out=Pilot?Entry.Leaving:Lane.Clock<32.;
+	const int Side=Pilot?Entry.PilotSide:Lane.Side;
+	Guide->SetVisibility(Pilot || Lane.OwnsChannel());
+	const bool Ready=Gates[I].Aperture>=1.;
+	auto* Mat=Ready?Glow->GetMaterial(1):GlowWarm->GetMaterial(0);
+	if (Guide->GetMaterial(0)!=Mat) { Guide->SetMaterial(0,Mat); }
+	double U=FMath::Frac(ServiceTime/4.);
+	if (Out) { U=1.-U; }
+	FVector P;
+	double Yaw=180.;
+	if (!Ready) { P={.455,0,.432}; Yaw=0.; }
+	else if (U<.45)
+	{
+		P={FMath::Lerp(.454,TransferX,U/.45),0,0};
+		P.Z=.433+(P.X-.454)*.118;
+	}
+	else if (U<.7)
+	{
+		P={TransferX,Side*BerthY*(U-.45)/.25,.415};
+		Yaw=90.*Side;
+	}
+	else { P={FMath::Lerp(TransferX,BerthX,(U-.7)/.3),Side*BerthY,.415}; }
+	Guide->SetRelativeLocationAndRotation(Place(P),FRotator(0,Frame.Yaw+Yaw+(Out && Ready?180:0),0));
+}
+
 void ASpaceStation::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
@@ -1706,6 +1851,20 @@ void ASpaceStation::Tick(float DeltaTime)
 	if (Leaves.Num() == 2*Ports && SizeCm > 0)
 	{
 		bool Approach[Ports]{}, Occupied[Ports]{};
+		for (int I=0; I<Ports; ++I)
+		{
+			auto& Entry=Traffic[I];
+			if (auto* Pilot=Entry.Pilot.Get())
+			{
+				const FVector Q=Bearing(I).UnrotateVector(GetActorTransform().InverseTransformPosition(Pilot->GetActorLocation())/SizeCm);
+				if ((Q-Berth(Entry.PilotSide)).Size()<.005) { Entry.WasMoored=true; }
+				if (Entry.WasMoored && Q.X>BerthX+.006) { Entry.Leaving=true; }
+				if (Q.X<.14 || Q.X>.90 || FMath::Abs(Q.Y)>.128 || FMath::Abs(Q.Z-Mid)>.08)
+				{
+					Entry.Pilot.Reset();
+				}
+			}
+		}
 		auto Check = [&](AActor* Ship)
 		{
 			const FVector P = GetActorTransform().InverseTransformPosition(Ship->GetActorLocation()) / SizeCm;
@@ -1715,6 +1874,18 @@ void ASpaceStation::Tick(float DeltaTime)
 				const FVector Q = Bearing(I).UnrotateVector(P);
 				Approach[I] |= InApproach(Q);
 				Occupied[I] |= InThreshold(Q);
+				auto& Entry=Traffic[I];
+				if (!InApproach(Q) || Entry.Pilot.IsValid() || Entry.Lane.OwnsChannel()) { continue; }
+				auto* Pilot=Cast<AStarshipPawn>(Ship);
+				if (!Pilot || Pilot->GetShipLengthCm()>SizeCm*.075 ||
+					Pilot->ShipWidthMeters*100.>SizeCm*.044 || Pilot->ShipHeightMeters*100.>SizeCm*.032) { continue; }
+				Entry.Pilot=Pilot;
+				Entry.WasMoored=false;
+				Entry.Leaving=false;
+				// While the service ship is away, keep its next berth free.
+				Entry.PilotSide=Entry.Lane.ReservedSide() ? -Entry.Lane.Side : Entry.Lane.Side;
+				UE_LOG(LogTemp,Display,TEXT("Spacedock %s assigned bay %02d side %d to %s"),
+					*GetDisplayName(),I+1,Entry.PilotSide,*Pilot->GetName());
 			}
 		};
 		// Check unpossessed craft too, including the mothership during shuttle flight.
@@ -1724,7 +1895,10 @@ void ASpaceStation::Tick(float DeltaTime)
 		{
 			FGate& Gate = Gates[I];
 			const double Old = Gate.Aperture;
-			Gate.Step(Seconds, Approach[I], Occupied[I]);
+			auto& Entry=Traffic[I];
+			Entry.Lane.Advance(Seconds,Approach[I] || Occupied[I] || Entry.Pilot.IsValid(),Old>=1.);
+			Gate.Step(Seconds, Approach[I] || Entry.Lane.OwnsChannel(), Occupied[I]);
+			if (!IsHidden() && Seconds>0.) { PositionTraffic(I); }
 			bHoldRotation |= Gate.Aperture > 0 || Approach[I] || Occupied[I];
 			if (Old == Gate.Aperture) { continue; }
 			for (int32 J=0; J<2; ++J)

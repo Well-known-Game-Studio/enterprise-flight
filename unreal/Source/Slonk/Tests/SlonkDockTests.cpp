@@ -137,11 +137,69 @@ bool FSlonkServiceRoute::RunTest(const FString&)
 					TestTrue(TEXT("Tangent heading"),FVector::DotProduct(Ahead,Pose.GetRotation().GetForwardVector())>.999);
 					const double Offset=Local.Y*(2*Side-1);
 					TestTrue(TEXT("Clear of flight lane and dock ribs"),Offset>.041 && Offset<.049 &&
-						Local.X>.209 && Local.X<.293 && FMath::Abs(Local.Z-Mid)<.013);
+						Local.X>BerthX-.035 && Local.X<BerthX+.035 && FMath::Abs(Local.Z-Mid)<.013);
 				}
 			}
 		}
 	}
 	return true;
 }
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkDockTraffic, "Slonk.Vessel.Spacedock.Traffic",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FSlonkDockTraffic::RunTest(const FString&)
+{
+	using namespace SlonkDock;
+	for (int Side : {-1,1})
+	{
+		FLane Lane;
+		Lane.Side=Side;
+		Lane.Advance(9.,true,true);
+		TestEqual(TEXT("Pilot blocks departure"),Lane.Clock,-1.);
+		TestEqual(TEXT("Tunnel attached"),Lane.Extension(),1.);
+		Lane.Advance(60.,false,false);
+		Lane.Advance(60.,false,false);
+		TestEqual(TEXT("Wait inside closed gate"),Lane.Clock,20.);
+		TestTrue(TEXT("Aligned to depart"),Lane.Pose().GetLocation().Equals({TransferX,0,Mid}));
+		Lane.Advance(60.,false,true);
+		TestEqual(TEXT("Released berth"),Lane.ReservedSide(),0);
+		Lane.Advance(60.,false,false);
+		Lane.Advance(10.,true,true);
+		TestEqual(TEXT("No inbound clearance while occupied"),Lane.Clock,44.);
+		Lane.Advance(30.,false,false);
+		TestEqual(TEXT("Wait outside closed gate"),Lane.Clock,46.);
+		TestEqual(TEXT("Reserved opposite berth"),Lane.ReservedSide(),-Side);
+		Lane.Advance(25.,false,true);
+		TestTrue(TEXT("Moored at new berth"),Lane.Pose().GetLocation().Equals(Berth(-Side)));
+		Lane.Advance(2.,false,true);
+		TestTrue(TEXT("Dwell alongside"),Lane.Clock<0 && Lane.Extension()==1.);
+		const FVector Turn=PilotTarget({.48,0,Mid},Side);
+		const FVector Mouth=PilotTarget(Turn,Side);
+		TestTrue(TEXT("Apron first"),Turn.Equals({TransferX,0,Mid}));
+		TestTrue(TEXT("Cross outside cradle"),Mouth.Equals({TransferX,Side*BerthY,Mid}));
+		TestTrue(TEXT("Enter assigned cradle"),PilotTarget(Mouth,Side).Equals(Berth(Side)));
+	}
+
+	for (double Dt : {.025,.12,.5})
+	{
+		FLane Lane;
+		FGate Gate;
+		int Crossings=0,Failures=0;
+		double LastX=BerthX;
+		for (double T=0; T<205.; T+=Dt)
+		{
+			Lane.Advance(Dt,false,Gate.Aperture>=1.);
+			Gate.Step(Dt,Lane.OwnsChannel(),false);
+			const FVector P=Lane.Pose().GetLocation();
+			if ((P.X-LeafX)*(LastX-LeafX)<0.) { ++Crossings; }
+			LastX=P.X;
+			if (P.X>.35 && P.X<.50 && (Gate.Aperture<1. || FMath::Abs(P.Y)>.001)) { ++Failures; }
+			if (P.X<.295 && FMath::Abs(FMath::Abs(P.Y)-BerthY)>.001) { ++Failures; }
+			if (!Lane.Alongside() && Lane.Extension()>.001) { ++Failures; }
+		}
+		TestTrue(TEXT("Two complete trips"),Crossings>=4);
+		TestEqual(TEXT("No early crossing, sideways entry or extended tube"),Failures,0);
+	}
+	return true;
+}
+
 #endif

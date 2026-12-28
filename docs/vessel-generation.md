@@ -26,7 +26,7 @@ These are initial designs. The cargo is fixed geometry. It does not yet detach o
 
 The three entrances face 60, 180 and 300 degrees in station space. In each port frame X points out, Y follows the paired sliding doors and Z points up the shaft. Multiply coordinates by the diameter and apply the station transform. At a 5.5 km base, the clear lane tested across the sloped mouth is 319 m wide by 165 m high. The approach centreline runs from (0.84, 0, 0.45) to (0.31, 0, 0.45). Follow the paired floor and ceiling lights and stop before the service gantries.
 
-Approach slowly. The doors take six simulation seconds to open. Station rotation pauses during approach and while any door is moving or open. Each doorway senses ships independently, including unpiloted shuttles. Its wider threshold keeps the panels open for an off-centre ship, with an eight-second hold after departure and an eight-second closing cycle. A ship returning mid-cycle reverses the panels. The sensors test actor origins and assume normal docking speeds. They do not predict warp-speed crossings or arbitrate competing traffic. Proximity resupply is unchanged.
+Approach slowly. The doors take six simulation seconds to open. Station rotation pauses during approach and while any door is moving or open. Each doorway senses ships independently, including unpiloted shuttles. Its wider threshold keeps the panels open for an off-centre ship, with an eight-second hold after departure and an eight-second closing cycle. A ship returning mid-cycle reverses the panels. The sensors test actor origins and assume normal docking speeds. They do not predict warp-speed crossings or force a pilot to yield. Proximity resupply is unchanged.
 
 ## R47 station families
 
@@ -51,7 +51,7 @@ The [Spacedock interior miniature](https://www.ex-astris-scientia.org/scans/ship
 
 Dry docks are open to space at both ends. Keep to the longitudinal axis through each frame. Small hangars have a solid back wall.
 
-DockModules uses station-local coordinates. An FModule supplies three mesh targets, diameter, origin, yaw and scale. Cradle repeats 0.018-unit sections along X. Hangar extends from its back wall toward +X. The frames, galleries, lit fixtures and recessed bays are part of the station meshes. No additional actors tick per berth. Current docking is manual. There is no collision-triggered repair, occupant allocation, automatic mooring or new resupply rule.
+DockModules uses station-local coordinates. An FModule supplies three mesh targets, diameter, origin, yaw and scale. Cradle repeats 0.018-unit sections along X. Hangar extends from its back wall toward +X. The frames, galleries, lit fixtures and recessed bays are part of the station meshes. No additional actors tick per berth. Current docking is manual. There is no collision-triggered repair, automatic mooring or new resupply rule.
 
 The Berths test traces across different headings, frame counts and scales and checks the back walls. Clearance checks the gate mechanics, the lane and the open space above and below each berth approach.
 
@@ -59,7 +59,7 @@ The Berths test traces across different headings, frame counts and scales and ch
 
 The [side elevation](https://www.ex-astris-scientia.org/scans/shipcollection/spacedock-side.jpg) guided the proportions of the crown, shoulder, shaft and globe. StationKit builds the lower body. SlonkDock builds the hollow crown with radial plating, overhead lighting and stacked galleries around a solid core. The repair frames moved inside. Keep the three working doors for gameplay. The raised entrance invalidates the old R48 approach height.
 
-Each entrance serves two berths at (0.251, ±0.084, 0.45). A seed selects which side receives a 243 m Miranda and its umbilical. These three ships share the station mesh and cannot depart or activate a gate. The other three berths remain open. Six nonblocking workbees follow local elliptical routes beside the lanes. BeePose controls position and heading independently of station rotation. These are visual service craft with no traffic assignments.
+R49 initially used three fixed Mirandas. R52 replaces them and relocates the cradles for manoeuvring clearance. Six nonblocking workbees follow local elliptical routes beside the lanes. BeePose controls position and heading independently of station rotation. These are visual service craft with no traffic assignments.
 
 For an in-game clearance check, trace from X 0.64 to 0.18 at Z 0.435, 0.45 and 0.465 across the lane at Y ±0.029 and just off centre. All nine rays should strike a closed gate and clear an open one. Repeat on neighbouring ports to check independent operation.
 
@@ -77,10 +77,23 @@ For a visual regression run, use a 5.5 km Spacedock with seed 42 and no rotation
 
 The preview used a temporary camera and a terrestrial planet of radius 6,371 km at a centre distance of 1.61 radii. The camera rig, lighting and ship path are excluded from normal play.
 
+## R52 Traffic and pilot guidance
+
+Each Spacedock entrance has one shared channel and two cradles. A is at (0.205, +0.084, 0.45), B is at (0.205, −0.084, 0.45). Approach bow first. A ship must fit the size limits of 7.5%, 4.4% and 3.2% of station diameter in length, beam and height. These limits cover the standard Enterprise-A at the smallest generated Spacedock.
+
+1. Keep outside X 0.84 if the helm says **STAND CLEAR**. A vessel that presses into a busy approach stops service traffic. Back out of the channel so it can finish.
+2. A free entrance assigns an eligible player ship the unoccupied cradle. Wait at the amber marker for the doors. The cyan chevron travels down the lane and turns toward the assigned berth. The helm gives distance and direction in ship axes.
+3. Stop at X 0.302, translate across to the assigned Y and advance into the frame. **ALONGSIDE** means the ship centre is within 0.005 diameters of the berth centre. The pilot still controls speed and orientation.
+4. Back out to the apron, translate to centre and exit. Crossing X 0.90 releases the claim. Leaving the approach volume or destroying the pawn also releases it. The Blueprint query DockingGuidance returns a positive bay and target on assignment, zero outside and a negative bay to indicate no clearance.
+
+Each station operates one Miranda, one Constitution refit and one cargo vessel. The seed rotates their ports and starting sides. They use the existing procedural builders as moving station components with query collision. The controller retracts the access tunnel, backs the ship out, translates it across the apron and turns it to face the gate. Outside the station it follows a return loop, requests the opposite berth and waits for clearance. The tunnel extends only after arrival. The service schedule and pilot claims reset when the station rebuilds. These local ships have no persistent fleet identity, combat AI or sector navigation orders.
+
+For seed 42, watch the Miranda depart 02 A and return to 02 B. The cargo vessel returns to 01 A. Approach 03 with the Enterprise-A to claim 03 A opposite the Constitution refit. Run at 10 fps or above when using a fixed time step because the game clock caps each frame at 0.1 simulation seconds at normal speed.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.
-2. Add approach reservations and autopilot braking based on ship bounds and closing speed. Test concurrent arrivals and departures.
+2. Add multi-ship queues and autopilot braking based on ship bounds and closing speed. Test concurrent arrivals and departures.
 3. Compare generated mesh strips with instanced static parts for repeated clamps, plates and light housings. Batch only identical material and collision sets. Measure generation time, draw calls and memory across a 1, 10 and 50 vessel scene before choosing. See Epic's [instanced static mesh guide](https://dev.epicgames.com/documentation/unreal-engine/instanced-static-mesh-component-in-unreal-engine).
 4. Give each shipyard its own silhouette rules. Start with Klingon and Romulan contrasts, then test Orion traders and Andorian escorts. Use a persistent civilization seed to correlate unknown ships with their orbital facilities.
 

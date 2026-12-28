@@ -10,6 +10,7 @@
 #include "Spacedock.h"
 #include "SpaceVessel.generated.h"
 
+class AStarshipPawn;
 class UDynamicMeshComponent;
 class UDynamicMesh;
 class UMaterialInstanceDynamic;
@@ -391,6 +392,11 @@ public:
 
 	EStationStyle GetBuiltStyle() const;
 
+	// Returns the assigned bay (1..3) and next world-space guidance point.
+	// Zero means out of range, negative means stand clear. Side is -1 or +1 in the entrance frame.
+	UFUNCTION(BlueprintPure,Category="Station")
+	int32 DockingGuidance(const AActor* Ship,int32& Side,FVector& Target,bool& Alongside) const;
+
 protected:
 	virtual void BuildMeshes(UDynamicMesh* HullMesh, UDynamicMesh* GlowMesh, FRandomStream& Rng) override;
 	virtual void OnMeshesBuilt() override;
@@ -400,4 +406,19 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<UDynamicMeshComponent>> Leaves;
 	UPROPERTY(Transient) TArray<TObjectPtr<UDynamicMeshComponent>> Workbees;
 	double ServiceTime = 0.;
+	struct FPortTraffic
+	{
+		SlonkDock::FLane Lane;
+		TWeakObjectPtr<AStarshipPawn> Pilot;
+		int PilotSide=0;
+		bool WasMoored=false;
+		bool Leaving=false;
+		FVector Socket=FVector::ZeroVector;
+	};
+	FPortTraffic Traffic[SlonkDock::Ports];
+	UPROPERTY(Transient) TArray<TObjectPtr<UDynamicMeshComponent>> Visitors;
+	UPROPERTY(Transient) TArray<TObjectPtr<UDynamicMeshComponent>> Gangways;
+	UPROPERTY(Transient) TArray<TObjectPtr<UDynamicMeshComponent>> Guides;
+	void BuildTraffic();
+	void PositionTraffic(int Port);
 };

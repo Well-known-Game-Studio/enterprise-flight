@@ -10,7 +10,7 @@ namespace SlonkDock
 	constexpr int32 Ports = 3;
 	constexpr double Deck = .429, Roof = .471, Mid = (Deck + Roof) / 2;
 	constexpr double LeafX = .393, HalfWidth = .041, Travel = .045;
-	constexpr double BerthX = .251;
+	constexpr double BerthX = .205;
 	constexpr double BerthY = .084;
 	constexpr double Slope = 2.5;
 	inline FVector Berth(int Side) { return {BerthX, Side*BerthY, Mid}; }
@@ -24,6 +24,31 @@ namespace SlonkDock
 	inline FVector LocalPoint(int32 Index, double Diameter, const FVector& At)
 	{
 		return Bearing(Index).RotateVector(At * Diameter);
+	}
+
+	// One service vessel per port. Seconds are station simulation time. A
+	// negative clock is a dwell alongside. At the outer holding point the
+	// inbound vessel requests a new berth, without occupying the channel.
+	constexpr double TransferX=.302;
+	struct FLane
+	{
+		double Clock=-1.;
+		int Side=1;
+		bool InFlight() const { return Clock>0. && Clock<70.; }
+		bool OwnsChannel() const { return (Clock>0. && Clock<32.) || Clock>44.; }
+		bool Alongside() const { return Clock<=2. || Clock>=70.; }
+		int ReservedSide() const { return Clock>=32. && Clock<=44. ? 0 : Side; }
+		double Extension() const;
+		void Advance(double Seconds,bool Blocked,bool Clear);
+		FTransform Pose() const;
+	};
+	// Pilots approach bow first. Translate across the open apron before
+	// entering the cradle, never through its structural side frames.
+	inline FVector PilotTarget(FVector Q,int Side)
+	{
+		if (Q.X>TransferX+.009) { return {TransferX,0,Mid}; }
+		if (FMath::Abs(Q.Y-Side*BerthY)>.005) { return {TransferX,Side*BerthY,Mid}; }
+		return Berth(Side);
 	}
 
 	struct FGate

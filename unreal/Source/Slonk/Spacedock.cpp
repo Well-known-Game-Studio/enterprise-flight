@@ -257,7 +257,7 @@ namespace SlonkDock
 			{
 				const FVector B=Berth(Side);
 				const FModule Dock{H,G,W,D,Yaw.RotateVector(B),Yaw.Yaw};
-				Dock.Cradle(4+(int(uint32(Seed)%3)+Port)%3);
+				Dock.Cradle(4+(int(uint32(Seed)%2)+Port)%2);
 				for (int J : {-1,1})
 				{
 					Dock.Brace({J*.03,0,.032},{J*.03,0,J<0?.051:.039},.004,0);
@@ -268,23 +268,8 @@ namespace SlonkDock
 				{
 					Dock.Light({J*.01,Side*.0344,-.008},{.007,.0006,.001},true);
 				}
-				if (OccupiedBerth(Seed,Port,Side))
-				{
-					// Telescoping side access tunnel to the saucer's outer edge.
-					const double Size=FMath::Min(.06,24300./D);
-					FRandomStream ShipStream(Seed ^ (Port+37));
-					const double X=.21*Size;
-					const double Tip=.29*ShipStream.FRandRange(.95f,1.05f)*Size;
-					Dock.Part({X,Side*.039,0},{.01,.012,.016},1);
-					Dock.Part({X,Side*.031,0},{.006,.012,.005});
-					Dock.Part({X,Side*(.026+Tip)*.5,0},{.004,.026-Tip,.0035},2);
-					Dock.Part({X,Side*Tip,0},{.005,.002,.004},1);
-					for (int J=0; J<4; ++J)
-					{
-						Dock.Part({X,Side*FMath::Lerp(Tip,.026,.2*(J+1)),0},{.0046,.0006,.004});
-					}
-					Dock.Light({X,Side*.03,.0026},{.001,.007,.0004},true);
-				}
+				Dock.Part({0,Side*.039,0},{.048,.012,.016},1);
+				Dock.Light({0,Side*.0328,.005},{.04,.0008,.001},true);
 			}
 		}
 	}
@@ -311,6 +296,71 @@ namespace SlonkDock
 
 namespace SlonkDock
 {
+	double FLane::Extension() const
+	{
+		return 1.-FMath::SmoothStep(0.,2.,Clock)+FMath::SmoothStep(70.,72.,Clock);
+	}
+
+	void FLane::Advance(double Seconds,bool Blocked,bool Clear)
+	{
+		if (Seconds<=0.) { return; }
+		// Stop at permission boundaries even across a long simulation tick.
+		if (Clock<=0. && Blocked) { return; }
+		if (Clock>=44. && Clock<70. && Blocked) { return; }
+		if (Clock>0. && Clock<32. && Blocked) { return; }
+		double Next=Clock+Seconds;
+		if (Clock<=0.) { Next=FMath::Min(Next,2.); }
+		if (!Clear && Clock<32.) { Next=FMath::Min(Next,FMath::Max(20.,Clock)); }
+		if (Clock<32.) { Next=FMath::Min(Next,32.); }
+		else if (Clock<44.) { Next=FMath::Min(Next,44.); }
+		else if (Clock==44.)
+		{
+			Side=-Side;
+			Next=FMath::Min(Next,46.);
+		}
+		if (Clock>=44. && !Clear) { Next=FMath::Min(Next,FMath::Max(46.,Clock)); }
+		Clock=Next>=72. ? -28. : Next;
+	}
+
+	FTransform FLane::Pose() const
+	{
+		const auto Ease=[this](double A,double B){ return FMath::SmoothStep(A,B,Clock); };
+		double X=BerthX,Y=Side*BerthY,Yaw=180.;
+		if (Clock<20.)
+		{
+			X=FMath::Lerp(BerthX,TransferX,Ease(2,8));
+			Y*=1.-Ease(8,14);
+			Yaw=180.*(1.-Ease(14,20));
+		}
+		else if (Clock<32.)
+		{
+			X=FMath::Lerp(TransferX,.97,Ease(20,32));
+			Y=0.; Yaw=0.;
+		}
+		else if (Clock<=44.)
+		{
+			const double Angle=PI*Ease(32,44);
+			X=.97+.16*FMath::Sin(Angle);
+			Y=.16*(1.-FMath::Cos(Angle));
+			Yaw=FMath::RadiansToDegrees(Angle);
+		}
+		else if (Clock<58.)
+		{
+			// Blend back onto the approach axis well before the mouth.
+			const double U=Ease(46,58);
+			X=FMath::Lerp(.97,TransferX,U);
+			const double V=FMath::Min(1.,U/.56);
+			Y=.32*(1.-FMath::SmoothStep(0.,1.,V));
+			Yaw+=FMath::RadiansToDegrees(FMath::Atan(.32*6.*V*(1.-V)/(.56*(.97-TransferX))));
+		}
+		else
+		{
+			Y*=Ease(58,64);
+			X=FMath::Lerp(TransferX,BerthX,Ease(64,70));
+		}
+		return FTransform(FRotator(0,Yaw,0),FVector(X,Y,Mid));
+	}
+
 	FTransform BeePose(int Index,double Seconds,double Diameter)
 	{
 		const int Port=Index/2;
@@ -320,8 +370,8 @@ namespace SlonkDock
 		// heading even at the ends of the ellipse. No component physics drift.
 		const double T=Seconds*(.205+.015*Port)+Index*1.71;
 		const double C=FMath::Cos(T),S=FMath::Sin(T);
-		const FVector P(BerthX+.041*C,Side*(.045+.003*S),Mid+.012*S);
-		const FVector V(-.041*S,Side*.003*C,.012*C);
+		const FVector P(BerthX+.034*C,Side*(.045+.003*S),Mid+.012*S);
+		const FVector V(-.034*S,Side*.003*C,.012*C);
 		return FTransform(Frame.RotateVector(V).Rotation(),Frame.RotateVector(P*Diameter));
 	}
 
