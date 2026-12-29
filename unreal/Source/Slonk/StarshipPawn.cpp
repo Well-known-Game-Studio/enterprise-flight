@@ -3332,7 +3332,7 @@ void AStarshipPawn::ProcessDebugCommand()
 			const FVector Off = (Side - FVector::DotProduct(Side, Dir) * Dir).GetSafeNormal();
 			const FVector Nose = (Centre + Off * MouthA->RhoCm * FlyArg(3, 0.f) - Pos).GetSafeNormal();
 			if (WarpDrive && WarpDrive->IsWarpEngaged()) { WarpDrive->AbortWarp(); }
-			AutopilotState = 0;
+			AutopilotState = 0; bAutopilotWasAtWarp = false;
 			// (Out of an orbit's hold, which would take the ship back to its orbit, and off any ground it stood on, which a slow
 			// fly would not lift it from.)
 			if (Movement && Movement->bOrbitHold) { SetOrbitHold(false); }
@@ -6812,10 +6812,12 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 				// far that the drop fires at hundreds of c and lands tens of millions of km short. 4 tracks it.
 				WarpDrive->CruiseSpeedResponse = 4.f;
 				WarpDrive->EngageWarp();
-				bAutopilotWarpEngaged = true; bAutopilotDropped = false; bAutopilotWasAtWarp = true;
+				bAutopilotWarpEngaged = true; bAutopilotDropped = false;
 			}
 			return;
 		}
+		// (Whoever took her there: a leg can be taken up at warp.)
+		bAutopilotWasAtWarp = true;
 		// At warp: the cruise factor, and the clock driven so the remaining leg is about a minute of real time; as
 		// the ship closes the scale falls to x1, and over the last stretch the factor keeps the time to target at
 		// AutopilotSeconds, so the ship decelerates as it closes (docs/time-design.md).
