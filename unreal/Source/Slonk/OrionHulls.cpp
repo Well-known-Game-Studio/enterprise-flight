@@ -287,7 +287,15 @@ namespace SlonkDesign
 		Shell(0,{{-.453,0,-.01,.096,.047},{-.342,0,0,.177,.082},{-.117,0,0,.152,.092},
 			{.112,0,-.008,.092,.056},{.232,0,-.044,.056,.038},{.288,0,-.05,.032,.018}});
 		Shell(2,{{-.344,0,.059,.106,.024},{-.19,0,.091,.113,.041},{.074,0,.058,.07,.035},{.14,0,.033,.052,.024}});
-		Bridge({-.012,Kit==1?.037:0.,.095},1.28);
+		// The offset bridge and salvage rack occupy opposite sides of the deck.
+		const double Salvage=Kit==1?-1.:(uint32(Seed)/3%2?1.:-1.);
+		const double Offset=Kit==1?.037:0.;
+		Shell(0,{{-.193,0,.102,.06,.021},{-.099,Offset,.119,.093,.036},
+			{.022,Offset,.101,.071,.038},{.102,0,.069,.047,.018}});
+		Bridge({-.025,Offset,.151},1.24);
+		Plate(2,Y*Offset,Z,.026,{{-.182,.11},{-.219,.211},{-.181,.209},{-.103,.131}});
+		Block(1,{-.196,Offset,.203},{.056,.071,.013});
+		Lamp(W,{-.167,Offset,.203},{.004,.05,.004});
 		Plate(2,{},Z,.021,{{-.419,.045},{-.431,.149+Kit*.023},{-.358,.144+Kit*.023},{-.219,.055}});
 		Plate(3,{},Z,.024,{{-.403,.078},{-.399,.128},{-.375,.128},{-.341,.08}});
 		for (double S : {-1.,1.})
@@ -298,17 +306,84 @@ namespace SlonkDesign
 			Drive(S,B,.074,0);
 			Plate(2,{},Y*S,.082,{{-.395,.078},{-.38,Span},{-.108,Span+.02},{.064,.112},{.026,.051}});
 			Plate(0,Z*.043,Y*S,.025,{{-.351,.103},{-.334,Span-.02},{-.179,Span},{.028,.098}});
+			const FVector V=Y*S;
+			const double Elbow=.72*B+.28*Tip;
+			const FVector Pivot(.344,Elbow,Jaw*.5);
 			Shell(0,{{-.299,B,0,.046,.058},{-.091,B,.017,.078,.071},{.112,B,0,.057,.052},
-				{.344,B*.72+Tip*.28,Jaw*.5,.045,.037},{.475,Tip,Jaw,.026,.021},{.5,Tip,Jaw,.011,.009}});
-			Shell(3,{{-.17,B,.06,.023,.009},{-.048,B,.083,.043,.011},{.128,B,.043,.024,.009},
-				{.349,B*.72+Tip*.28,Jaw*.5+.034,.011,.005}});
-			Block(1,{.491,Tip,Jaw},{.018,.036,.022});
+				{.322,Elbow,Jaw*.5,.044,.037},{.358,Elbow,Jaw*.5,.035,.026}});
+
+			// Layered armor, with mismatched replacement plates on the salvage side.
+			for (int I=0; I<4; ++I)
+			{
+				const double A=-.22+.064*I;
+				const double Ht=I==0?.066:I==1?.077:.084;
+				const int Finish=S==Salvage && I==Kit?4:(I==1?3:0);
+				Shell(Finish,{{A,B,Ht-.008,.048,.011},{A+.014,B,Ht,.058,.013},
+					{A+.059,B,Ht-.003,.051,.011}});
+			}
+			// Static grapple. The knuckle joins the boom to a sloping jaw.
+			Pipe(2,Pivot-Z*.049,Pivot+Z*.049,.053);
+			for (double Q : {-1.,1.})
+			{
+				Pipe(3,Pivot+Z*(Q*.048),Pivot+Z*(Q*.054),.041);
+				Pipe(1,Pivot+Z*(Q*.053),Pivot+Z*(Q*.057),.029);
+				Pipe(2,Pivot+Z*(Q*.056),Pivot+Z*(Q*.06),.016);
+			}
+			for (double Q : {-1.,1.})
+			{
+				const FVector Start=FVector(.129,B,.042)+V*(Q*.022);
+				const FVector End=Pivot-X*.019+V*(Q*.028)+Z*.034;
+				Pipe(2,Start,End,.008);
+				Pipe(3,Start,FMath::Lerp(Start,End,.58),.012);
+			}
+			Shell(2,{{.339,Elbow,Jaw*.5,.036,.029},{.428,FMath::Lerp(Elbow,Tip,.66),Jaw*.83,.034,.025},
+				{.477,Tip,Jaw,.027,.019},{.5,Tip,Jaw,.014,.014}});
+			const double Reach=Kit==2?.05:Kit==1?.042:.071;
+			const FVector Claw(.464,Tip,Jaw);
+			Plate(3,Claw,V,.028,{{-.024,.019},{-.008,-Reach},{.011,-Reach},{.025,.013}});
+			for (int J=0; J<=Kit; ++J)
+			{
+				const double T=(J-.5*Kit)*.015;
+				Block(1,Claw+X*T-V*Reach,{.012,.017,.037});
+			}
 			Lamp(G,{.5,Tip,Jaw},{.002,.021,.009});
+
+			// Swivel mount, raised mantlet and separate emitter sleeves.
+			const FVector Mount(.068,B,.066);
+			Pipe(1,Mount-Z*.027,Mount+Z*.009,.052);
+			Pipe(3,Mount+Z*.008,Mount+Z*.015,.044);
+			Shell(2,{{.017,B,.087,.024,.009},{.05,B,.093,.042,.025},{.108,B,.09,.036,.019}});
+			const int Count=Kit==1?3:Kit==2?1:2;
+			for (int J=0; J<Count; ++J)
+			{
+				const FVector Root=Mount+V*((J-(Count-1)*.5)*.022)+Z*.024;
+				const double R=Count==1?.015:.009;
+				const FVector Muzzle=Root+X*(Kit==2?.163:.109);
+				Pipe(1,Root,Muzzle,R*.71);
+				Pipe(0,Root+X*.037,Root+X*.073,R);
+				Pipe(3,Muzzle-X*.017,Muzzle,R*.94);
+				Lamp(G,Muzzle,{.003,R,R});
+			}
+			if (S==Salvage)
+			{
+				// Recovered pressure vessels strapped onto a single outboard cradle.
+				const FVector Rack(-.208,S*(Span+.038),.052);
+				Block(1,Rack,{.154,.077,.031});
+				for (int J=0; J<2; ++J)
+				{
+					const FVector Tank=Rack+V*(J==0?-.018:.018)+Z*.025;
+					Pipe(J==0?2:4,Tank-X*.072,Tank+X*.072,.017);
+					for (double Q : {-1.,1.})
+					{
+						Pipe(3,Tank+X*(Q*.041),Tank+X*(Q*.05),.019);
+					}
+				}
+			}
 			Pipe(2,{-.078,B-S*.04,0},{.184,S*.031,-.054},.013);
 			Pipe(3,{-.054,B-S*.04,.013},{.177,S*.046,-.04},.005);
 			for (int I=0; I<6; ++I)
 			{
-				Block(I==1?4:1,{-.302+.025*I,S*.151,.056},{.013,.069,.01},FRotator(0,26*S,0));
+				Block(I==1?4:1,{-.302+.025*I,S*.144,.056},{.013,.069,.01},FRotator(0,26*S,0));
 			}
 			for (int I=0; I<3+Kit; ++I)
 			{
@@ -350,9 +425,24 @@ bool FOrionHullsTest::RunTest(const FString&)
 			TestEqual(Key+TEXT(" navigation lights"),Lights.Num(),2);
 			TestEqual(Key+TEXT(" deck lamps"),Floods.Num(),Small?0:2);
 			FBox Bounds(ForceInit),Glazing(ForceInit);
+			int RaiderEmitters=0;
 			for (auto* Part : {H,G,W})
 			{
 				const auto& Mesh=Part->GetMeshRef();
+				if (Part==G && Class==EStarshipClass::OrionPirate)
+				{
+					// Each boxed muzzle contributes two distinct lateral edges.
+					TSet<int> Edges;
+					for (int V : Mesh.VertexIndicesItr())
+					{
+						const FVector P=Mesh.GetVertex(V)/L;
+						if (P.X>.15 && P.X<.25 && P.Z>.08)
+						{
+							Edges.Add(FMath::RoundToInt(P.Y*10000.));
+						}
+					}
+					RaiderEmitters=Edges.Num()/2;
+				}
 				int Mask=0,Bad=0;
 				for (int T : Mesh.TriangleIndicesItr())
 				{
@@ -368,6 +458,11 @@ bool FOrionHullsTest::RunTest(const FString&)
 				TestEqual(Key+TEXT(" invalid triangles"),Bad,0);
 				TestEqual(Key+TEXT(" material coverage"),Mask,Part==H?31:1);
 				for (int V : Mesh.VertexIndicesItr()) { Bounds+=Mesh.GetVertex(V); }
+			}
+			if (Class==EStarshipClass::OrionPirate)
+			{
+				const int Expected[]={4,6,2};
+				TestEqual(Key+TEXT(" paired emitter banks"),RaiderEmitters,Expected[uint32(Seed)%3]);
 			}
 			if (Small)
 			{

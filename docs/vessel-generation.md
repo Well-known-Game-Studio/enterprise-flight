@@ -311,6 +311,18 @@ Interceptor material slot 4 is reserved for opaque, low-roughness cockpit glazin
 
 Use the R71 sizes and seeds for comparison. No changes to traffic selection or saved recipes.
 
+## R73 — Orion raiders
+
+The 172 m raiders retain their existing seeds and drive spacing. Each boom has a two-sided pivot, paired struts, a sloping jaw, a toothed clamp and a separate raised emitter bank. The bridge sits over an armored deck with a sensor mast behind it. A pair of strapped tanks and one replacement plate mark the salvage side. On wide-jaw hulls the rack sits opposite the offset bridge.
+
+| Seed | Boom design | Emitters per side | Teeth per jaw |
+| --- | --- | ---: | ---: |
+| 42 | Standard grapple | 2 | 1 |
+| 43 | Wide jaw | 3 | 2 |
+| 44 | Deep hook | 1 | 3 |
+
+These fittings are static mesh details. They do not add weapon hardpoints or grappling mechanics. Slonk.Vessel.OrionHulls checks the number of forward emitter boxes in addition to the existing mesh, light and size checks.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.
