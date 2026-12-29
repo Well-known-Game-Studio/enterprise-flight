@@ -2,6 +2,7 @@
 #include "../StationKit.h"
 #include "../ImperialStations.h"
 #include "../VesselDesign.h"
+#include "../VulcanYards.h"
 #include "../MeshPrims.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 
@@ -309,9 +310,18 @@ bool FSlonkVulcanYardTest::RunTest(const FString&)
 	const double Diameter=180000.;
 	TSet<uint32> Shapes;
 	int32 BaseTriangles[3]={};
+	float MinRoughness=1.f,MaxRoughness=0.f;
+	TSet<uint32> Colors;
 	for(int Seed=120;Seed<138;++Seed)
 	{
 		const int Kind=Seed%3;
+		const auto Finish=SlonkVulcanYards::FinishFor(Seed);
+		const auto Repeat=SlonkVulcanYards::FinishFor(Seed);
+		TestTrue(TEXT("Stable copper finish"),Finish.Body==Repeat.Body && Finish.Trim==Repeat.Trim
+			&& Finish.Recess==Repeat.Recess && Finish.Roughness==Repeat.Roughness);
+		Colors.Add(Finish.Body.ToFColorSRGB().ToPackedARGB());
+		MinRoughness=FMath::Min(MinRoughness,Finish.Roughness);
+		MaxRoughness=FMath::Max(MaxRoughness,Finish.Roughness);
 		const auto Style=ForSpecies(TEXT("VULCAN"),Seed);
 		TestTrue(TEXT("Vulcan species routing"),Style==Sites[Kind] && IsYard(Style));
 		TestTrue(TEXT("Vulcan patrol pair"),Patrol(Style,0)==EStarshipClass::VulcanCruiser
@@ -327,6 +337,7 @@ bool FSlonkVulcanYardTest::RunTest(const FString&)
 			Geometry(Style,Seed,Diameter,Skin,Red,Amber);
 			uint32 Hash=0;
 			int Invalid=0,Obstructions=0;
+			int Markings=0;
 			for(auto* Part:{Skin,Red,Amber})
 			{
 				const auto& Mesh=Part->GetMeshRef();
@@ -345,10 +356,17 @@ bool FSlonkVulcanYardTest::RunTest(const FString&)
 				for(int I:Mesh.VertexIndicesItr())
 				{
 					const FVector V=Mesh.GetVertex(I)/Diameter;
+					// Both engraved jambs carry amber dots outside the docking lane.
+					if(Part==Amber && FMath::Abs(V.X-Faces[Kind]-.024)<.002 && FMath::Abs(V.Z)<.026
+						&& FMath::Abs(FMath::Abs(V.Y)-.072)<.006)
+					{
+						Markings |= V.Y>0 ? 1 : 2;
+					}
 					if(!(V.Size()<.61)) { ++Invalid; }
 					Hash=HashCombineFast(Hash,GetTypeHash(V));
 				}
 			}
+			TestEqual(TEXT("Both port inscriptions lit"),Markings,3);
 			TestEqual(TEXT("Valid station geometry"),Invalid,0);
 			TestEqual(TEXT("Continuous clear approach to port"),Obstructions,0);
 			if(Pass) { TestEqual(TEXT("Stable station and lights"),Hash,First); continue; }
@@ -359,6 +377,7 @@ bool FSlonkVulcanYardTest::RunTest(const FString&)
 			else if(Seed<126) { TestTrue(TEXT("Alternate layout adds rings"),Seed%2 ? Count>BaseTriangles[Kind] : Count<BaseTriangles[Kind]); }
 		}
 	}
+	TestTrue(TEXT("Copper varies across seeds"),Colors.Num()>=12 && MaxRoughness-MinRoughness>.15f);
 	TestEqual(TEXT("Unique Vulcan layouts"),Shapes.Num(),18);
 	return true;
 }

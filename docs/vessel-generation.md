@@ -587,3 +587,11 @@ Use `-SlonkYard=Vulcan -SlonkYardSeed=121` to stage the shipyard with a 352 m cr
 The family follows the seed modulo three. Odd seeds select the extended structure. When generating planetary traffic, dedicated species yards use the system draw for the mesh while the original seed still controls scale, orientation and patrols. Generic native orbitals keep the shared civilization key.
 
 `Slonk.Vessel.VulcanYards` checks seeds 120–137 twice, including family selection, patrols, material slots, triangle area, bounds, structural changes and geometry hashes. It checks a continuous square approach channel extending from 0.044 diameters ahead of each port face to 0.61 diameters from the origin. Its width is 11% of the nominal diameter. The test rejects any triangle bounding box overlapping that channel. The ports are static and the staged flythrough does not exercise automatic docking.
+
+### R94 · Vulcan architecture and metal finishes
+
+The R93 review seeds retain their ring radii and camera positions. The consulate has a pointed entrance arch, eight door leaves, ribbed pavilion roofs and a central finial. The shipyard uses split industrial doors and six service arms with pistons, illuminated jaws and outboard cooling fins. The observatory uses a twelve-leaf hatch, an inner collar and six optical instruments at each pole.
+
+Both sides of each entrance carry a raised inscription based on the cruiser markings. The symbols identify the installation and side decoratively. They do not spell out Vulcan words. The entrance leaves and machinery remain fixed.
+
+The station seed sets the copper color, trim, recesses and surface roughness independently of the geometry stream. The roughness range is 0.29–0.52. The station material uses finer plate courses than the ship material. The Vulcan yard test also checks repeatable metal finishes, visible color variation across the sample and illuminated marks on both jambs.

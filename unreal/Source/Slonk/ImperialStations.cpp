@@ -75,7 +75,17 @@ namespace SlonkYards
 
 	void Finish(UMaterialInstanceDynamic* Mat,EStationStyle S,float Diameter,int32 Seed,int32 Slot)
 	{
-		if (IsVulcanYard(S)) { SlonkDesign::VulcanFinish(Mat,Diameter,Seed,Slot); return; }
+		if (IsVulcanYard(S))
+		{
+			SlonkDesign::VulcanFinish(Mat,Diameter,Seed,Slot);
+			if (Mat && Slot==0)
+			{
+				Mat->SetScalarParameterValue(TEXT("Roughness"),SlonkVulcanYards::FinishFor(Seed).Roughness);
+				Mat->SetScalarParameterValue(TEXT("PlateCourses"),36.f);
+				Mat->SetScalarParameterValue(TEXT("PlateContrast"),.45f);
+			}
+			return;
+		}
 		if (IsAndorianYard(S)) { SlonkDesign::AndorianFinish(Mat,Diameter,Seed,Slot); return; }
 		if (IsOrionYard(S)) { SlonkOrionYards::Finish(Mat,S,Diameter,Seed,Slot); return; }
 		const bool Green=S==EStationStyle::RomulanAerie;
@@ -454,8 +464,9 @@ namespace SlonkYards
 		const auto S=Station.GetBuiltStyle();
 		if(IsVulcanYard(S))
 		{
-			Station.HullColor={.54f,.152f,.085f};
-			Station.HullAccentColors={{.055f,.027f,.028f},{.71f,.364f,.164f},{.255f,.063f,.035f},{.85f,.63f,.395f}};
+			const auto Patina=SlonkVulcanYards::FinishFor(Station.Seed);
+			Station.HullColor=Patina.Body;
+			Station.HullAccentColors={{.055f,.027f,.028f},Patina.Trim,Patina.Recess,{.85f,.63f,.395f}};
 			Station.GlowColor={1.f,.028f,.009f};
 			Station.WarmGlowColor={1.f,.65f,.31f};
 		}
