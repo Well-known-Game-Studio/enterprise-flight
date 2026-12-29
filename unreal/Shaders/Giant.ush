@@ -422,10 +422,12 @@ float SlonkGiantFlash(float3 d, float T, float LRate, float LScale, float Size, 
 		uint h2 = h * 2654435761u + 0x9E3779B9u; h2 ^= h2 >> 16; h2 *= 0x85EBCA6Bu; h2 ^= h2 >> 13;
 		float u1 = (float)(h2 & 0xffffu) / 65535.0;
 		float u2 = (float)(h2 >> 16) / 65535.0;
-		float on = SlonkCellFlash(h2, u2, T, max(LRate * (0.4 + u2), 1.0e-4), r);
+		float rate = max(LRate * (0.4 + u2), 1.0e-4);
+		uint g = SlonkCellFlash(h2, u2, T, rate, r);
 		float dd = length(p - (c + r)) * k;
 		[branch] if (dd < 1.0)
 		{
+			float on = SlonkCellFlashOn(g, u2, T, rate);
 			[branch] if (on > 0.0)
 			{
 				float sc = WS * smoothstep(0.05, 0.95, SlonkGiantMapAt(normalize(c + r), float2(0.0, 0.0), float2(0.0, 0.0), float2(0.0, 0.0),

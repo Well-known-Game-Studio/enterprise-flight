@@ -20,17 +20,22 @@ float SlonkVolumeFlashOn(float t, float Cycle)
 
 // A storm cell's flash now (H: the cell's own hash, Rate its flashes a second, T the time): one in each of its cycles, at a moment
 // of that cycle, of a strength and about a place of its own. (On a strict clock and at one point, as they were, a storm on the
-// horizon blinked like a lamp.) At: the cell's point in it (0..1), moved to this flash's.
-float SlonkCellFlash(uint H, float U, float T, float Rate, inout float3 At)
+// horizon blinked like a lamp.) Its place first, At, the cell's point in it (0..1), moved to this flash's; returned, the flash's
+// own hash, for its light (SlonkCellFlashOn), which is worked out only where it reaches.
+uint SlonkCellFlash(uint H, float U, float T, float Rate, inout float3 At)
 {
-	float n = T * Rate + U * 7.31;
-	uint g = H ^ ((uint)(int)floor(n) * 2246822519u);
+	uint g = H ^ ((uint)(int)floor(T * Rate + U * 7.31) * 2246822519u);
 	g ^= g >> 15; g *= 3266489917u; g ^= g >> 13; g *= 668265263u; g ^= g >> 16;
-	uint g2 = g * 2654435761u; g2 ^= g2 >> 15;
 	At = lerp(At, float3(g & 1023u, (g >> 10) & 1023u, (g >> 20) & 1023u) / 1023.0, 0.35);
+	return g;
+}
+// And how bright it is now, G its hash from above.
+float SlonkCellFlashOn(uint G, float U, float T, float Rate)
+{
+	uint g2 = G * 2654435761u; g2 ^= g2 >> 15;
 	float Cycle = 1.0 / Rate;
 	float Late = (float)(g2 & 0xffffu) / 65535.0 * max(Cycle - 0.45 * min(1.0, Cycle / 0.6), 0.0);
-	return SlonkVolumeFlashOn(max(frac(n) * Cycle - Late, 0.0), Cycle) * (0.55 + 0.45 * (float)(g2 >> 16) / 65535.0);
+	return SlonkVolumeFlashOn(max(frac(T * Rate + U * 7.31) * Cycle - Late, 0.0), Cycle) * (0.55 + 0.45 * (float)(g2 >> 16) / 65535.0);
 }
 
 // The lightning at the cloud-frame direction d, in the clouds in depth or on the shell: the flashes of the storm's cells,
@@ -53,14 +58,15 @@ float SlonkVolumeFlash(float3 d, float T, float LRate, float LScale, float Size,
 		uint h2 = h * 2654435761u + 0x9E3779B9u; h2 ^= h2 >> 16; h2 *= 0x85EBCA6Bu; h2 ^= h2 >> 13;
 		float u1 = (float)(h2 & 0xffffu) / 65535.0;
 		float u2 = (float)(h2 >> 16) / 65535.0;
-		float on = SlonkCellFlash(h2, u2, T, max(LRate * (0.4 + u2), 1.0e-4), r);
+		float rate = max(LRate * (0.4 + u2), 1.0e-4);
+		uint g = SlonkCellFlash(h2, u2, T, rate, r);
 		// (Its distance in Size: the core within a third of it, the cloud about it lit to its edge.)
 		float dd = length(p - (c + r)) * k;
 		[branch] if (dd < 1.0 && u1 < Storm)
 		{
 			float core = saturate(1.0 - dd * dd * 9.0);
 			float halo = saturate(1.0 - dd * dd);
-			flash = max(flash, on * (core * core + 0.8 * halo * halo * halo));
+			flash = max(flash, SlonkCellFlashOn(g, u2, T, rate) * (core * core + 0.8 * halo * halo * halo));
 		}
 	}
 	return flash;

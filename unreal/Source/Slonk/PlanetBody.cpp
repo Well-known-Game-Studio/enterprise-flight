@@ -2734,14 +2734,18 @@ FString APlanetBody::DescribeCloudColumn()
 	const float Span = FMath::Max(Zt - Zb, 1.f), SCam = (float)((CamKm * 1.0e5 - Zb) / Span);
 	const auto Sat = [](float X) { return FMath::Clamp(X, 0.f, 1.f); };
 	const float E = (Cm.R - 0.43f) / 0.21f, C = FMath::SmoothStep(0.f, 1.f, E), ScF = FMath::Clamp(Zc / Span, 0.f, 1.f), Ty = FMath::Clamp(Cm.B, 0.f, 1.f), Dx = FMath::Clamp(Dm.R, 0.f, 1.f);
-	const float HeapTop = ScF * (0.18f + 0.82f * FMath::Clamp(0.25f + 0.6f * E, 0.f, 1.f));
-	const float HSh = ScF * (0.3f + 0.5f * FMath::Clamp(E - 0.6f, 0.f, 1.f)) * (1.f + 0.45f * 0.7f * (Dx - 0.5f));
+	// (How far the organisation takes the puffs' place there, wE: its map's, by the gate it is let in by.)
+	FLinearColor Om(0.5f, 0.f, 0.5f, 0.f);
+	const bool bOm = Org.R > 0.f && WorldOrgMap && bWorldOrgDrawn && Centre(WorldOrgMap, Om);
+	const float Tile = Sc(TEXT("CloudsNoiseCm")) / Span, OrgW = bOm ? FMath::Clamp(Om.G * Org.G, 0.f, 1.f) : 0.f;
+	const float HeapTop = SlonkWeather::HeapMost(ScF * (0.18f + 0.82f * FMath::Clamp(0.25f + 0.6f * E, 0.f, 1.f)), C, Tile, OrgW);
 	// (The middle column of the ranks: its share of the cover, Kd, the shader's kd at uCol 0.5; its heap's top and lump,
-	// hCu and lump there, by k.)
+	// hCu and lump there, by k; and its sheet's top, hSh.)
 	const float Kt = Sat((0.5f - (1.f - C)) / FMath::Max(C, 0.15f));
 	const float We = FMath::Max(FMath::Min(0.3f, 2.f * FMath::Min(C, 1.f - C)), 1.0e-3f);
 	const float Kd = Sat((0.5f - (1.f - C)) / We + 0.5f);
-	const float HCu = HeapTop * (0.35f + 0.65f * FMath::Sqrt(Kt));
+	const float Rise = SlonkWeather::HeapRise(Kd, Kt), HCu = HeapTop * Rise;
+	const float HSh = SlonkWeather::HeapMost(ScF * (0.3f + 0.5f * FMath::Clamp(E - 0.6f, 0.f, 1.f)), C, Tile, OrgW) * (1.f + 0.45f * 0.7f * (Dx - 0.5f)) * SlonkWeather::SheetRise(Rise, C);
 	const float Lump = 0.375f + 0.25f * Kt;
 	// (The deck's shape, its puffs at 0.5: SlonkDeckShape with k 0.5; the heap's, SlonkHeapShape with k 0.5 and its lump.)
 	const auto Deck = [&](float S) { const float U = S / FMath::Max(HSh, 1.0e-3f); const float Hump = Sat(U / 0.3f) * Sat((1.f - U) / 0.4f); return Sat((Hump - 0.5f * 0.275f) / 0.5f); };

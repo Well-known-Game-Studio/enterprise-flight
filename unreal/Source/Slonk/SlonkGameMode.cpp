@@ -921,7 +921,7 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			}
 			// From orbit the layer is a texture on a disc, not a sky overhead: fewer samples per ray do, and the
 			// cost from low orbit (a third again on top of the frame at 300 km) comes back down.
-			// 0.6 inside the atmosphere, 0.3 from 300 km up: measured at 300 km the layer went from 10 ms to under 1 at
+			// 0.6 inside the atmosphere (more under and among a world's own clouds, below), 0.3 from 300 km up: measured at 300 km the layer went from 10 ms to under 1 at
 			// 720p with no visible change, and from 900 km it is 3 ms either way.
 			const float High = FMath::Clamp((float)((BestRadii - 1.0) * RadiusKm / 300.0), 0.f, 1.f);
 			// (Inside a deck world's deck, where every ray takes them all, slonk.Clouds.DeckSamples: at 0.3 its 28 samples
@@ -944,7 +944,9 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			if (WorldClouds)
 			{
 				const float TopKm = VolumetricCloud->LayerBottomAltitude + VolumetricCloud->LayerHeight;
-				Near = FMath::Lerp(FMath::Max(CVarCloudsLowSamples.GetValueOnGameThread(), 0.05f), 0.6f, FMath::SmoothStep(TopKm, TopKm + 20.f, (float)AltitudeKm));
+				// (Not over a deck world's deck, whose top has no small clouds to miss, nor in the haze on it.)
+				const float NoSmall = FMath::Max(FMath::SmoothStep(TopKm, TopKm + 20.f, (float)AltitudeKm), FMath::SmoothStep(0.8f, 1.f, S.CloudDeck));
+				Near = FMath::Lerp(FMath::Max(CVarCloudsLowSamples.GetValueOnGameThread(), 0.05f), 0.6f, NoSmall);
 			}
 			if (Decks)
 			{
