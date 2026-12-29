@@ -579,15 +579,17 @@ public:
 	float WorldCloudInside(double AltitudeKm) const;
 	/** How far the cloud layer marches a view ray inside those clouds from a camera that high, km (its
 	 *  TracingMaxDistance), as a giant's decks have it (GiantDeckTraceKm): under them 300, in among them a share of the way
-	 *  to the sea's horizon (slonk.Clouds.Among), over them out to where they thin out to the shell. */
+	 *  to the horizon of its lowered layer's bottom (slonk.Clouds.Among), over them out to where they thin out to the shell. */
 	float WorldCloudTraceKm(double AltitudeKm) const;
 	/** How far a camera that high is in among a world's heaps and sheets, eased in over the km under their base: 1 from there to
 	 *  halfway up the heaps and 0 from their tops, or, given OverKm, 1 to the layer's top and 0 that far over it. 0 in a deck
 	 *  that is not seen through (SeenThroughWorldClouds). */
 	float WorldCloudsAmong(double AltitudeKm, float OverKm = 0.f) const;
-	/** How far under those clouds' base the renderer's layer is to begin for a camera that high, km: down to the sea in among
-	 *  them, 0 elsewhere (bDropped: as it is now, for a ship holding the height it changes at). */
+	/** How far under those clouds' base the renderer's layer is to begin for a camera that high, km: WorldCloudsLetDownKm in
+	 *  among them, 0 elsewhere (bDropped: as it is now, for a ship holding the height it changes at). */
 	float WorldCloudsDropKm(double AltitudeKm, bool bDropped) const;
+	/** How far that is: to the sea from an Earth's low clouds, 5 km from a Mars's high ones. */
+	float WorldCloudsLetDownKm() const;
 	/** Whether a camera in among those clouds sees far through them: any but a Venus's whole deck. */
 	bool SeenThroughWorldClouds() const;
 	/** Over what distances from a camera that high the cloud shell comes in while those clouds are drawn

@@ -907,7 +907,7 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 				CloudTraceSet = WantTrace;
 				VolumetricCloud->SetTracingMaxDistance(WantTrace);
 			}
-			// The layer let down to the sea while the camera is in among a world's clouds, its top where it was
+			// The layer let down while the camera is in among a world's clouds, its top where it was
 			// (APlanetBody::WorldCloudTraceKm).
 			const float WantDrop = WorldClouds ? AtmospherePlanet->WorldCloudsDropKm(AltitudeKm, CloudDropSet > 0.f) : 0.f;
 			if (WantDrop != CloudDropSet)

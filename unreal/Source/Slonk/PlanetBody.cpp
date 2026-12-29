@@ -2874,17 +2874,21 @@ float APlanetBody::WorldCloudTraceKm(double AltitudeKm) const
 	// of an Earth's layer along a view of it, its clouds close by still finely stepped.)
 	// (In among them, the ray that just touches the layer's bottom ends there, and the one a hair over it ran on for the 300:
 	// its steps longer and the cloud before it brighter, with a line between the two along the horizon. At the clouds' own base
-	// that is 80 km off from half a km over it, and nearer the lower. So from there the layer is let down to the sea
-	// (WorldCloudsDropKm), whose horizon is 160 km off at an Earth's cloud base, and no ray is marched further than a share of
+	// that is 80 km off from half a km over it, and nearer the lower. So from there the layer is let down, to the sea
+	// under an Earth's (WorldCloudsDropKm), whose horizon is 160 km off at an Earth's cloud base, and no ray is marched further than a share of
 	// the way to that: well short of all of it, for the length falls off under it as a square root does, to 0.7 of it a pixel
-	// down. From under the clouds' tops nothing is drawn further off: the shell stands there, and is not seen from inside.)
+	// down. From under the shell nothing is drawn further off, for it is not seen from inside: from
+	// under an Earth's clouds' tops, where it stands; a Mars's and a hazy moon's stand lower in theirs.)
 	const float Far = FMath::Lerp(FMath::Clamp(WorldCloudReachKm(AltitudeKm), 300.f, 6000.f), 300.f, WorldCloudInside(AltitudeKm));
 	const float Share = CVarCloudsAmong.GetValueOnGameThread();
 	const float In = WorldCloudsAmong(AltitudeKm, 2.f);
 	if (Share <= 0.f || In <= 0.f) { return Far; }
-	const double Up = FMath::Max(AltitudeKm, 0.0);
-	const float ToSea = (float)FMath::Sqrt(Up * (2.0 * FMath::Max((double)RadiusKm, 1.0) + Up));
-	return FMath::Lerp(Far, FMath::Clamp(FMath::Min(Share, 1.f) * ToSea, 5.f, Far), In);
+	// (The horizon of the layer's bottom as let down: the sea's, or that far under a base that stands higher over it.)
+	float BaseKm = 0.f, TopKm = 0.f;
+	WorldCloudSpanKm(BaseKm, TopKm);
+	const double Floor = FMath::Max((double)(BaseKm - WorldCloudsLetDownKm()), 0.0), Up = FMath::Max(AltitudeKm - Floor, 0.0);
+	const float ToFloor = (float)FMath::Sqrt(Up * (2.0 * (FMath::Max((double)RadiusKm, 1.0) + Floor) + Up));
+	return FMath::Lerp(Far, FMath::Clamp(FMath::Min(Share, 1.f) * ToFloor, 5.f, Far), In);
 }
 
 float APlanetBody::WorldCloudsAmong(double AltitudeKm, float OverKm) const
@@ -2896,6 +2900,15 @@ float APlanetBody::WorldCloudsAmong(double AltitudeKm, float OverKm) const
 	const float Deep = FMath::Max(Style.CloudThicknessKm, 0.5f);
 	const float Out = OverKm > 0.f ? FMath::SmoothStep(TopKm, TopKm + OverKm, (float)AltitudeKm) : FMath::SmoothStep(BaseKm + 0.5f * Deep, BaseKm + Deep, (float)AltitudeKm);
 	return FMath::SmoothStep(BaseKm - 1.f, BaseKm, (float)AltitudeKm) * (1.f - Out);
+}
+
+float APlanetBody::WorldCloudsLetDownKm() const
+{
+	// (No more than 5 km, which has the line gone already. A gap between the clouds is kept in the renderer's shadow map as cloud
+	// met at the layer's bottom, and blurred with those beside it: 16 km down on a Mars, a ship under a cloud's edge was lit by 14
+	// to 22 levels of 255 more than with the layer up. A hazy moon's haze has no gaps, and is looked into further than that shows.)
+	const float BaseKm = FMath::Max(Style.CloudBaseKm, 0.f);
+	return bHazyMoon ? BaseKm : FMath::Min(BaseKm, 5.f);
 }
 
 bool APlanetBody::SeenThroughWorldClouds() const
@@ -2912,7 +2925,7 @@ float APlanetBody::WorldCloudsDropKm(double AltitudeKm, bool bDropped) const
 	float BaseKm = 0.f, TopKm = 0.f;
 	WorldCloudSpanKm(BaseKm, TopKm);
 	const bool bIn = AltitudeKm >= BaseKm + (bDropped ? 0.0 : 0.03) && AltitudeKm < TopKm + (bDropped ? 2.03 : 2.0);
-	return bIn && CVarCloudsAmong.GetValueOnGameThread() > 0.f && SeenThroughWorldClouds() ? BaseKm : 0.f;
+	return bIn && CVarCloudsAmong.GetValueOnGameThread() > 0.f && SeenThroughWorldClouds() ? WorldCloudsLetDownKm() : 0.f;
 }
 
 void APlanetBody::WorldCloudShellBandKm(double AltitudeKm, float& OutFromKm, float& OutToKm) const
