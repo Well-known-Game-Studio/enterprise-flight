@@ -1,4 +1,5 @@
 """Build the Romulan transition materials after generating M_Hull_Plated with aztec.py."""
+from pathlib import Path
 import unreal as ue
 
 root = "/Game/Slonk/Materials/Plating/"
@@ -101,6 +102,12 @@ float3 light = tint*edge*(1.65+.42*wave+.23*filaments);
 light += RevealWeight*gate*float3(.43,1.,.81)*(3.5*crest+1.9*edge);
 return float4(light,smoothstep(-.094,.11,d));
 """)
+    if not field:
+        # The masked hull embeds a copy of the plating graph. Refresh it on rebuilds too.
+        base = graph.get_material_property_input_node(mat, prop.MP_BASE_COLOR)
+        plate, = graph.get_inputs_for_material_expression(mat, base)
+        assert isinstance(plate, ue.MaterialExpressionCustom)
+        plate.set_editor_property("code", Path(__file__).with_name("aztec.hlsl").read_text())
     custom.set_editor_property("code",code)
     graph.recompile_material(mat)
     assert assets.save_loaded_asset(mat,False)

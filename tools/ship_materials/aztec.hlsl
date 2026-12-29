@@ -56,9 +56,9 @@ float pearl = 0.;
         // central keys for a minority of panels, leaving quiet patches between.
         float t = pick.y>.61 ? 1.-f.y : f.y;
         float form = floor(pick.x*4.);
-        float stem = form<1. ? .28 : form<2. ? .44 : form<3. ? .22 : .56;
-        float shoulder = form<1. ? .78 : form<2. ? .68 : form<3. ? .84 : .32;
-        float toe = form<1. ? .46 : form<2. ? .19 : form<3. ? .52 : .73;
+        float stem = form<1. ? .28f : form<2. ? .44f : form<3. ? .22f : .56f;
+        float shoulder = form<1. ? .78f : form<2. ? .68f : form<3. ? .84f : .32f;
+        float toe = form<1. ? .46f : form<2. ? .19f : form<3. ? .52f : .73f;
         float width = lerp(stem,shoulder,smoothstep(.24-aa,.24+aa,t));
         width = lerp(width,toe,smoothstep(.56-aa,.56+aa,t));
         width = lerp(width,form<2. ? .86 : stem,smoothstep(.82-aa,.82+aa,t));
@@ -155,7 +155,7 @@ if (PlateStyle > 2.5 && PlateStrength > .001)
     float weather = 0.;
     [unroll] for (int octave=0; octave<3; ++octave)
     {
-        float freq = octave==0 ? 5. : octave==1 ? 22. : 86.;
+        float freq = octave==0 ? 5.f : octave==1 ? 22.f : 86.f;
         float2 pos = planar * float2(.54,1.) * freq + PlateSeed*.23;
         float2 base = floor(pos);
         float2 blend = frac(pos);
