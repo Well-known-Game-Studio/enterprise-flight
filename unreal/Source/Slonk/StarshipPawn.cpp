@@ -131,6 +131,10 @@ AStarshipPawn::AStarshipPawn()
 	}
 	// The windows and the dish's glow are laid over the hull, and nothing is laid over a Nanite mesh.
 	ShipMesh->bForceDisableNanite = true;
+	// Not in the ray-traced scene Lumen lights by: what stands there is a rough copy of the hull, its saucer a few dozen flat
+	// triangles, with no light of its own on it (no surface cache). It gave no bounce, and wherever it stands proud of the true
+	// plating the rays off the plating ended on it: black patches on the hull wherever it is the sky that lights it.
+	ShipMesh->bVisibleInRayTracing = false;
 
 	Movement = CreateDefaultSubobject<UStarshipMovementComponent>(TEXT("Movement"));
 	Movement->SetUpdatedComponent(CollisionBox);
