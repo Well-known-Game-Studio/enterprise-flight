@@ -6,9 +6,11 @@
 
 #include "Misc/AutomationTest.h"
 #include "../PlanetBody.h"
+#include "../Sentry.h"
 #include "../SpaceVessel.h"
 #include "../StarshipMovementComponent.h"
 #include "../StarshipPawn.h"
+#include "Components/SphereComponent.h"
 #include "Engine/World.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -463,8 +465,51 @@ bool FSlonkCarriedTest::RunTest(const FString& Parameters)
 		for (int32 k = 0; k < 300; ++k) { Planet->SetActorRotation(FQuat(FVector::UpVector, 0.02) * Planet->GetActorQuat()); Move->TickComponent(0.05f, LEVELTICK_All, nullptr); bEver |= Move->IsLow(); Least = FMath::Min(Least, Move->AltitudeAGLCm); Most = FMath::Max(Most, Move->AltitudeAGLCm); }
 		TestTrue(FString::Printf(TEXT("%.1f to %.1f km over the ground beneath her, and never low"), Least / 1.0e5, Most / 1.0e5), !bEver && Least < UStarshipMovementComponent::LowCm && Most > Least + 1.0e5);
 		Move->ClearOrbitHold(); Ship->SetActorLocation(FVector(6.0e8 + 1.9e7, 0.0, 0.0)); Turn(1); TestTrue(TEXT("and low where she is"), Move->IsLow());
+		// (Low, she is so till she is well up; and well up, till she is well down.)
+		const auto At = [&](double UpCm) { Ship->SetActorLocation(Planet->GetActorLocation() + FVector(6.0e8 + UpCm, 0.0, 0.0)); Move->Velocity = FVector::ZeroVector; Turn(1); return Move->IsLow(); };
+		TestTrue(TEXT("still low a little higher"), At(1.97e7)); TestFalse(TEXT("and not a little higher yet"), At(2.01e7)); TestFalse(TEXT("nor a little lower again"), At(1.97e7)); TestTrue(TEXT("but lower than that"), At(1.94e7));
+		// (By another world it is another matter.)
+		APlanetBody* Next = World->SpawnActor<APlanetBody>(FVector(0.0, 5.0e9, 0.0), FRotator::ZeroRotator); Next->RadiusKm = 6000.f;
+		At(1.9e7); Ship->SetActorLocation(FVector(6.0e8 + 1.97e7, 5.0e9, 0.0)); for (int32 k = 0; k < 30; ++k) { Move->Velocity = FVector::ZeroVector; Move->TickComponent(0.05f, LEVELTICK_All, nullptr); }
+		TestTrue(TEXT("nor low over the next world for having been low over the last"), Move->GroundBody == Next && !Move->IsLow());
+		Next->Destroy(); Ship->SetActorLocation(FVector(6.25e8, 0.0, 0.0)); Move->Velocity = FVector::ZeroVector; Turn(2);
 		Move->ClearOrbitHold(); Ship->SetActorLocation(FVector(7.0e8, 0.0, 0.0)); Move->SetOrbitHold(Planet, Planet->GetRadiusCm(), TEXT("it")); Turn(2);
 		TestTrue(FString::Printf(TEXT("a thousand kilometres up: %.1f over %.1f"), Move->AltitudeAGLCm / 1.0e5, Move->GroundHeightCm / 1.0e5), FMath::IsNearlyEqual(Move->AltitudeAGLCm + Move->GroundHeightCm, 1.0e8, 1.0e4));
+	}
+	// A glide is flown over the ground, and the ground goes round: so does what is with her, and she is low as soon as she is.
+	{
+		Move->ClearOrbitHold(); Move->SetThrottle(0.0); Move->Velocity = FVector::ZeroVector;
+		Ship->SetActorLocation(FVector(6.25e8, 0.0, 0.0)); Turn(3); Other->SetActorLocation(Ship->GetActorLocation() + FVector(0.0, 2.0e5, 1.0e5)); Turn(3);
+		const auto OnGround = [&]() { return Planet->GetActorQuat().UnrotateVector(Other->GetActorLocation() - Planet->GetActorLocation()); };
+		while (Frame % 3 != 1) { Turn(1); }   // (after a frame in which the world came first, and she then)
+		const FVector Was = OnGround(), From = Other->GetActorLocation(); const FVector Down = Ship->GetActorLocation().GetSafeNormal() * 6.12e8;
+		Move->StartGlide(Planet, FTransform(Ship->GetActorQuat(), Down), 1.2e7, 10.f); TestTrue(TEXT("a glide"), Move->IsGliding() && !Move->IsLow());
+		Turn(150); TestTrue(FString::Printf(TEXT("%.1f km up on the way down, and low"), Move->AltitudeAGLCm / 1.0e5), Move->IsGliding() && Move->IsLow());
+		TestTrue(FString::Printf(TEXT("%.0f km round, and %.3f km from the place over the ground that it had"), FVector::Dist(From, Other->GetActorLocation()) / 1.0e5, FVector::Dist(Was, OnGround()) / 1.0e5), FVector::Dist(From, Other->GetActorLocation()) > 3.0e7 && FVector::Dist(Was, OnGround()) < 5.0e4);
+		Turn(150); TestFalse(TEXT("and it is over"), Move->IsGliding());
+	}
+	// What was left running over a world keeps its place by her in the same way, and its face to her; let go of, the other does not.
+	{
+		Move->ClearTerrainFollow(); Move->Velocity = FVector::ZeroVector; Ship->SetActorLocation(FVector(6.25e8, 0.0, 0.0)); Turn(3); Move->Velocity = FVector::ZeroVector;
+		ASentry* Ring = ASentry::Spawn(World, Ship, Planet, 1);
+		if (TestNotNull(TEXT("the ring"), Ring))
+		{
+			const USphereComponent* Wall = Ring->FindComponentByClass<USphereComponent>();
+			const auto Off = [&]() { return Ship->GetActorQuat().UnrotateVector(Ring->GetActorLocation() - Ship->GetActorLocation()); };
+			const auto Faces = [&]() { return Ship->GetActorQuat().Inverse() * Wall->GetComponentQuat(); };
+			const FVector OffWas = Off(); const FQuat FacesWas = Faces(); const FVector From = Ring->GetActorLocation();
+			Other->KeepBy(nullptr, nullptr); const FVector Stays = Other->GetActorLocation();
+			Turn(200);
+			TestTrue(FString::Printf(TEXT("%.0f km round, and %.3f km out of its place"), FVector::Dist(From, Ring->GetActorLocation()) / 1.0e5, FVector::Dist(Off(), OffWas) / 1.0e5), FVector::Dist(From, Ring->GetActorLocation()) > 3.0e7 && FVector::Dist(Off(), OffWas) < 5.0e3);
+			TestTrue(TEXT("and turned to her as it was"), Faces().AngularDistance(FacesWas) < 1.0e-3);
+			TestTrue(TEXT("the other is let go of"), FVector::Dist(Stays, Other->GetActorLocation()) < 1.0);
+			Ring->Destroy(); Turn(3);
+		}
+		// Up where she is not low it comes, and low it does not.
+		Ship->SetActorLocation(FVector(6.0e8 + 2.01e7, 0.0, 0.0)); Turn(1); Ship->SetActorLocation(FVector(6.0e8 + 1.97e7, 0.0, 0.0)); Turn(1); Move->Velocity = FVector::ZeroVector;
+		ASentry* Up = ASentry::Spawn(World, Ship, Planet, 2); TestTrue(TEXT("just up, and it comes"), !Move->IsLow() && Up != nullptr); if (Up) { Up->Destroy(); }
+		Ship->SetActorLocation(FVector(6.0e8 + 1.9e7, 0.0, 0.0)); Turn(1); Move->Velocity = FVector::ZeroVector;
+		TestTrue(TEXT("low, and it does not"), Move->IsLow() && ASentry::Spawn(World, Ship, Planet, 3) == nullptr);
 	}
 	World->RemoveFromRoot(); World->DestroyWorld(false);
 	return true;

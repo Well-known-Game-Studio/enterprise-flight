@@ -515,7 +515,7 @@ bool ASentry::IsReady(const AStarshipPawn& S, const APlanetBody& P, double CmS) 
 {
 	// (In an orbit held about this world it goes round with her, at whatever speed.)
 	const bool bRound = S.Movement && S.Movement->bOrbitHold && S.Movement->OrbitBody == &P;
-	return (bRound || !(S.Movement && S.Movement->Velocity.Size() > CmS)) && !(S.WarpDrive && S.WarpDrive->IsWarpEngaged()) && FVector::Dist(S.GetActorLocation(), P.GetActorLocation()) > P.GetRadiusCm() + LeastUpCm;
+	return (bRound || !(S.Movement && S.Movement->Velocity.Size() > CmS)) && !(S.WarpDrive && S.WarpDrive->IsWarpEngaged()) && !(S.Movement && S.Movement->IsLow());
 }
 
 ASentry* ASentry::FindByMission(UWorld* World, int32 InMissionId)

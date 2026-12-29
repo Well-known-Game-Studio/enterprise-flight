@@ -496,6 +496,9 @@ private:
 	float VerticalInput = 0.f;
 	FVector ThrusterInput = FVector::ZeroVector;
 	FVector OrbitAxis = FVector::UpVector;
+	/** She is so far from this world's middle: whether that is low over it (IsLow). */
+	void MarkLow(const APlanetBody& Over, double Dist);
+	TWeakObjectPtr<const APlanetBody> LowOver;
 	bool bLow = false;
 	float ProximityScanTimer = 0.f;
 	struct FProximityCandidate { TWeakObjectPtr<AActor> Body; double Radius = 0.0; };

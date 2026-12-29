@@ -197,7 +197,6 @@ public:
 	int32 MissionId = -1;
 	static constexpr double RingCm = 2.0e4;          // the ring's radius: four hundred metres across
 	static constexpr double FarCm = 2.5e6;           // so far off she has moved on, and it comes round to where she is
-	static constexpr double LeastUpCm = 2.0e7;       // it does not come down as low as this, nor to a ship that has
 	static constexpr double RestCmS = 2.0e4;         // slower than this she is at rest
 	static constexpr double LostSightCm = 1.0e9;
 	static constexpr float BallCm = 4200.f;

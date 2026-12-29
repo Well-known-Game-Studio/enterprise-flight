@@ -610,7 +610,7 @@ each 250 of damage after that is answered at the ship and at the camp, and 750 b
 
 **What is seen of it** (`ASentry`): a black ring four hundred metres across, two pieces of it gone, with a black ball in the
 middle and a collar of light round the ball, which is an iris to whatever it looks at and a halo to whatever it does not. It
-comes to the ship once she is all but at rest and more than 200 km up, keeps its place off her bow till she has stopped, and
+comes to the ship once she is all but at rest and not low (`IsLow`: 200 km), keeps its place off her bow till she has stopped, and
 stays there; if she moves more than 25 km it comes round to her again. Low over a world the ship is carried round with its
 turning, and it is carried as she is; and in an orbit held about that world it goes round with her (`OnTakenRound`, which the
 inquest's salvager goes by too). A tractor beam gets a hold of it, and it does not come. What goes by it is seen to go by, and
