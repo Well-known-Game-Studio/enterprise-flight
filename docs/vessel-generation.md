@@ -337,6 +337,18 @@ The unsigned seed modulo three selects aft, near-transverse or forward sweep. Sp
 
 For scale comparison stage seeds 55, 52 and 58 beside the 305 m Enterprise-A, 172 m Orion raider and 248 m merchant. Individual family views use different camera distances.
 
+## R75 — Andorian command sections and drive variants
+
+Use the R74 sizes and seeds for matched comparisons. Each command section has an inset window band, a projecting bridge roof, layered cheek armor and a forward instrument. Paired engineering housings carry slatted vents, conduits and outboard impulse lights. The nacelles have split intake lips, dorsal channels and three exhaust slots.
+
+| Wing sweep | Command section | Stern | Wing markings |
+| --- | --- | --- | --- |
+| Aft | Narrow bow with paired fins | Upright twin fins | One chevron |
+| Near transverse | Broad command hull | Central bay with shutter and light | Two chevrons |
+| Forward | Flanking pods | Outward-canted fins and additional wing spars | Three chevrons |
+
+The markings and bay shutter are static geometry. Slonk.Vessel.AndorianHulls checks outboard impulse coverage and drive light separation alongside the R74 invariants.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.

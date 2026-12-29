@@ -15,7 +15,9 @@ namespace SlonkDesign
 		const int Kit=uint32(Seed)%3;
 		FRandomStream Rng(Seed);
 		const double Span=(Guard?.294:Patrol?.203:.25)+Kit*.036+Rng.FRandRange(-.009f,.009f);
-		const double Beam=Guard?.099:Patrol?.056:.082;
+		const double Beam=(Guard?.099:Patrol?.056:.082)*(Kit==0?.93:Kit==1?1.13:1.);
+		const double Machinery=Patrol?.065:Guard?.091:.108;
+		const double Intake=Kit==0?.139:Kit==1?.18:.226;
 		const double Root=Guard?-.145:Patrol?-.287:-.234;
 		const double Pod=Root+(Kit==0?-.067:Kit==1?.028:.125);
 		const FVector X=FVector::ForwardVector,Y=FVector::RightVector,Z=FVector::UpVector;
@@ -61,15 +63,31 @@ namespace SlonkDesign
 			{.382,Beam,.067},{.472,Beam*.46,.031},{.5,.012,.014}});
 		Body(3,Z*.038,{{-.424,.05,.011},{Root,.064,.05},{.067,.03,.02},
 			{.217,.036,.022},{.332,Beam*.73,.047},{.441,.023,.006}});
-		Body(2,Z*.074,{{.241,.026,.009},{.31,Beam*.62,.018},{.368,Beam*.58,.016},{.413,.017,.004}});
-		Block(1,{.362,0,.089},{.044,Beam*.87,.012});
-		Body(0,Z*.096,{{.293,.013,.004},{.343,Beam*.52,.011},{.389,Beam*.43,.003}});
-		for (int J=-3; J<=3; ++J) { Light(W,{.384,J*Beam*.106,.089},{.003,Beam*.069,.004}); }
+		// An inset gallery between the forward armor belt and bridge cap.
+		Body(1,Z*.065,{{.247,.021,.006},{.301,Beam*.79,.013},{.383,Beam*.72,.012},{.422,.022,.004}});
+		Body(2,Z*.078,{{.241,.026,.009},{.31,Beam*.75,.01},{.368,Beam*.7,.009},{.413,.017,.004}});
+		Block(1,{.349,0,.091},{.072,Beam*1.01,.015});
+		Body(3,Z*.056,{{.394,.036,.011},{.428,Beam*.46,.009},{.478,.009,.003}});
+		Body(2,Z*.049,{{.427,.028,.013},{.477,.012,.011},{.497,.007,.005}});
+		Light(G,{.497,0,.049},{.002,.011,.005});
+		Body(0,Z*.101,{{.28,.016,.004},{.333,Beam*.65,.013},{.39,Beam*.56,.004}});
+		Block(2,{.326,0,.115},{.043,.029,.007});
+		Block(1,{.326,0,.119},{.027,.018,.003});
+		for (int J=-1; J<=1; ++J) { Block(4,{.326+J*.008,0,.121},{.003,.015,.002}); }
+		for (int J=-3; J<=3; ++J) { Light(W,{.385,J*Beam*.12,.092},{.003,Beam*.069,.004}); }
 		for (int J=0; J<6; ++J)
 		{
 			const double A=Root+.044+.032*J;
 			const double Top=FMath::Lerp(.088,.058,(A-Root)/(.067-Root));
 			Block(J==0?4:2,{A,0,Top-.006},{.013,.05,.016});
+		}
+		// A central launch bay on transverse wings, divided tail on the swept variants.
+		if (Kit==1)
+		{
+			Body(3,Z*.054,{{-.483,.051,.019},{-.409,.076,.044},{-.292,.059,.037},{-.202,.027,.01}});
+			Block(1,{-.483,0,.054},{.005,.085,.031});
+			for (int I=-2; I<=2; ++I) { Block(2,{-.486,0,.054+I*.005},{.002,.067,.003}); }
+			Light(W,{-.487,0,.071},{.003,.079,.003});
 		}
 		if (Patrol)
 		{
@@ -79,14 +97,56 @@ namespace SlonkDesign
 			Body(2,Z*Height,{{-.31,.018,.008},{-.246,.036,.023},{-.162,.029,.019},{-.107,.014,.005}});
 			Light(G,{-.107,0,Height},{.003,.021,.006});
 		}
-		else
+		else if (Kit==1)
 		{
-			Plate(0,{},Z,.019,{{-.429,.026},{-.474,.091+.016*Kit},{-.402,.095+.016*Kit},{-.236,.042}});
+			Body(2,Z*.094,{{-.428,.018,.005},{-.364,.041,.013},{-.253,.024,.005}});
 		}
 		for (double S : {-1.,1.})
 		{
 			const FVector V=Y*S;
 			const FVector C=X*Pod+V*Span;
+			// Layered side armor and windows recessed behind projecting brows.
+			for (int J=0; J<7; ++J)
+			{
+				Light(W,{.307+.011*J,S*Beam*(.79-.009*J),.066},{.007,.003,.004});
+				Light(W,{.32+.009*J,S*Beam*.506,.092},{.005,.002,.005});
+			}
+			Body(0,V*(Beam*.77)+Z*.029,{{.193,.009,.007},{.277,.029,.022},
+				{.364,.028,.022},{.413,.013,.011}});
+			Body(2,V*(Beam*.79)-Z*.031,{{.24,.01,.007},{.304,.027,.016},{.392,.016,.01}});
+			Rod(4,{.271,S*(Beam*.77+.028),.03},{.357,S*(Beam*.77+.028),.03},.002);
+			if (Kit==2)
+			{
+				Body(3,V*(Beam*.91)-Z*.024,{{.325,.023,.018},{.408,.022,.019},{.468,.009,.007}});
+				Light(G,{.469,S*Beam*.91,-.024},{.003,.012,.006});
+			}
+			else if (Kit==0)
+			{
+				Plate(2,V*(Beam*.45),Z+V*.61,.009,{{.201,.035},{.178,.121},{.219,.108},{.292,.039}});
+			}
+
+			// A stepped engineering sponson and an exposed conduit run either side of the keel.
+			const FVector Bank=V*Machinery;
+			Body(3,Bank,{{-.482,.023,.027},{-.415,.044,.048},{-.29,.046,.05},{Root+.1,.022,.013}});
+			Body(0,Bank+Z*.037,{{-.471,.019,.008},{-.396,.04,.031},{-.309,.038,.028},{Root+.082,.013,.006}});
+			Block(1,Bank-X*.482,{.003,.041,.033});
+			for (double Q : {-1.,1.})
+			{
+				Light(G,Bank-X*.484+Z*(Q*.007),{.002,.031,.007});
+			}
+			Block(1,Bank-X*.357+Z*.065,{.085,.04,.006});
+			for (int I=0; I<7; ++I)
+			{
+				Block(I==0?4:2,Bank-X*(.393-.012*I)+Z*.069,{.005,.037,.005});
+			}
+			Rod(3,Bank-X*.419+Z*.047-V*.029,Bank-X*.274+Z*.05-V*.025,.009);
+			Rod(2,Bank-X*.399+Z*.054-V*.029,Bank-X*.294+Z*.056-V*.025,.004);
+			if (Kit!=1)
+			{
+				const FVector Axis=Z+V*(Kit==0?.4:1.1);
+				Plate(0,Bank,Axis,.013,{{-.455,.028},{-.489,.118},{-.451,.112},{-.338,.042}});
+				Plate(4,Bank,Axis,.015,{{-.478,.095},{-.481,.104},{-.447,.103},{-.43,.092}});
+			}
 			const double Chord=Patrol?.062:Guard?.153:.123;
 			// Separate structural spar, shoulder plates and contrasting swept leading edge.
 			Plate(3,{},V,.043,{{Root-Chord,.044},{Pod-.071,Span},{Pod+.074,Span},{Root+Chord,.043}});
@@ -101,17 +161,46 @@ namespace SlonkDesign
 				Plate(0,-Z*.012,V,.023,{{Root+.018,.043},{Pod+.067,Span},{Pod+.102,Span},{.152,.035}});
 				Body(2,V*.079+Z*.041,{{-.392,.016,.011},{Root,.045,.035},{-.061,.021,.014}});
 			}
+			if (Kit==2)
+			{
+				// A second leading spar frames a gap between the nacelle and the neck.
+				Plate(2,-Z*.008,V,.019,{{.165,.025},{Pod+.09,Span},{Pod+.132,Span},{.228,.035}});
+			}
+			// Repeated white flight markings along the structural spar.
+			for (int J=0; J<=Kit; ++J)
+			{
+				const double T=.46+.083*J;
+				const double Mid=FMath::Lerp(Root,Pod,T);
+				const double Out=FMath::Lerp(.06,Span-.01,T);
+				Plate(4,Z*.033,V,.004,{{Mid-.004,Out},{Mid+.015,Out+.008},
+					{Mid+.035,Out},{Mid+.016,Out+.014}});
+			}
 			// Twin stern impulse apertures, recessed blue grilles and cap rails.
 			const FVector Stern=V*.03-X*.499;
 			Block(1,Stern,{.002,.048,.031});
 			for (int J=-1; J<=1; ++J) { Light(G,Stern-X*.001+Z*(J*.008),{.002,.039,.004}); }
 			Body(0,C,{{-.137,.027,.023},{-.088,.042,.046},{.043,.042,.046},
-				{.113,.026,.029},{.163,.011,.013}});
+				{Intake-.048,.031,.031},{Intake,.018,.018}});
 			Body(2,C+Z*.036,{{-.121,.013,.004},{-.068,.03,.02},{.035,.023,.018},{.119,.01,.003}});
+			// Split intake lips, longitudinal cooling channels and segmented tail grille.
+			Block(1,C+X*Intake,{.004,.029,.025});
+			Light(G,C+X*(Intake+.002),{.002,.021,.011});
+			for (double Q : {-1.,1.})
+			{
+				Body(3,C+Z*(Q*.019),{{.068,.018,.007},{Intake-.028,.026,.011},{Intake+.013,.014,.005}});
+				Body(3,C+Z*(Q*.022),{{-.144,.019,.006},{-.115,.033,.014},{-.076,.027,.008}});
+				Block(2,C+V*(Q*.013)-X*.024+Z*.054,{.073,.005,.008});
+			}
+			Block(1,C-X*.024+Z*.055,{.081,.019,.005});
+			for (int J=0; J<6; ++J)
+			{
+				Block(2,C+X*(-.056+.013*J)+Z*.058,{.006,.017,.004});
+			}
 			Block(1,C+V*.042-X*.022,{.132,.005,.022});
 			Light(G,C+V*.045-X*.022,{.121,.002,.01});
 			for (int J=0; J<8; ++J) { Block(3,C+V*.046+X*(-.078+.016*J),{.004,.003,.019}); }
-			Light(G,C-X*.137,{.002,.038,.019});
+			Block(1,C-X*.137,{.003,.047,.029});
+			for (int J=-1; J<=1; ++J) { Light(G,C-X*.139+Z*(J*.008),{.003,.036,.004}); }
 			Lamps.Emplace((C+V*.044-X*.076+Z*.011)*L,URunningLightsComponent::FormationAmber(),
 				ERunningLightMode::Blink,2.f,0.f,.002*L);
 			if (Guard)
@@ -138,10 +227,11 @@ namespace SlonkDesign
 			Rod(2,Lens+V*.005,Lens+V*.01,.018);
 			CurrentMaterialID()=0;
 			CylinderBetween(G,(Lens+V*.009)*L,(Lens+V*.011)*L,.012*L,16);
+			Block(1,{.365,S*Beam,0},{.044,.004,.02});
 			for (int J=0; J<6; ++J)
 			{
-				Light(W,{.348+.006*J,S*Beam,.006},{.003,.002,.004});
-				if (!Patrol) { Light(W,{.348+.006*J,S*Beam,-.006},{.003,.002,.004}); }
+				Light(W,{.348+.006*J,S*(Beam+.002),.006},{.003,.002,.004});
+				if (!Patrol) { Light(W,{.348+.006*J,S*(Beam+.002),-.006},{.003,.002,.004}); }
 			}
 		}
 	}
@@ -170,7 +260,7 @@ bool FAndorianHullsTest::RunTest(const FString&)
 			TArray<FRunningLight> Lights;
 			SlonkDesign::BuildAndorian(Class,Seed,L,H,G,W,Lights);
 			TestEqual(Key+TEXT(" navigation lights"),Lights.Num(),2);
-			FBox Bounds(ForceInit);
+			FBox Bounds(ForceInit),Impulse(ForceInit),IntakeLights(ForceInit);
 			for (auto* Part : {H,G,W})
 			{
 				const auto& Mesh=Part->GetMeshRef();
@@ -183,11 +273,22 @@ bool FAndorianHullsTest::RunTest(const FString&)
 				}
 				TestEqual(Key+TEXT(" invalid triangles"),Bad,0);
 				TestEqual(Key+TEXT(" material coverage"),Mask,Part==H?31:1);
-				for (int V : Mesh.VertexIndicesItr()) { Bounds+=Mesh.GetVertex(V); }
+				for (int V : Mesh.VertexIndicesItr())
+				{
+					const FVector P=Mesh.GetVertex(V)/L;
+					Bounds+=P;
+					if (Part==G && P.X<-.48 && FMath::Abs(P.Y)>.045) { Impulse+=P; }
+					if (Part==G && Bounds.Max.Y-FMath::Abs(P.Y)<.085) { IntakeLights+=P; }
+				}
 			}
-			TestTrue(Key+TEXT(" length"),FMath::Abs(Bounds.GetSize().X-L)<.003*L);
-			TestTrue(Key+TEXT(" symmetry"),FMath::Abs(Bounds.Min.Y+Bounds.Max.Y)<.2);
-			if (Previous>0.) { TestEqual(Key+TEXT(" seed and span"),FMath::IsNearlyEqual(Previous,Bounds.Max.Y,.01),Seed==51); }
+			TestTrue(Key+TEXT(" length"),FMath::Abs(Bounds.GetSize().X-1.)<.003);
+			TestTrue(Key+TEXT(" symmetry"),FMath::Abs(Bounds.Min.Y+Bounds.Max.Y)<.00002);
+			if (Previous>0.) { TestEqual(Key+TEXT(" seed and span"),FMath::IsNearlyEqual(Previous,Bounds.Max.Y,.000001),Seed==51); }
+			TestTrue(Key+TEXT(" paired outboard impulse banks"),Impulse.IsValid &&
+				Impulse.Min.Y<-.075 && Impulse.Max.Y>.075);
+			const double IntakeLengths[]={.139,.18,.226};
+			TestTrue(Key+TEXT(" nacelle intake to exhaust span"),IntakeLights.IsValid &&
+				IntakeLights.GetSize().X>IntakeLengths[uint32(Seed)%3]+.139);
 			Previous=Bounds.Max.Y;
 		}
 	}
