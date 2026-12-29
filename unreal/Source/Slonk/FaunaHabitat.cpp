@@ -286,7 +286,7 @@ bool SlonkFauna::FFaunaWorld::operator==(const FFaunaWorld& O) const
 	// The towns the herds keep out of: whether there are any, and whose (where they stand and how wide they are).
 	auto SamePeople = [](const FCivilization& A, const FCivilization& B)
 	{
-		return A.bInhabited == B.bInhabited && A.bColonists == B.bColonists && A.Age == B.Age && A.Organic == B.Organic && A.CliffAffinity == B.CliffAffinity
+		return A.bInhabited == B.bInhabited && A.bGlassed == B.bGlassed && A.bColonists == B.bColonists && A.Age == B.Age && A.Organic == B.Organic && A.CliffAffinity == B.CliffAffinity
 			&& A.Density == B.Density && A.WetMin == B.WetMin;
 	};
 	return P == O.P && SameProfile(Profile, O.Profile) && Palette.Mountain == O.Palette.Mountain && Palette.Land == O.Palette.Land && Palette.Land2 == O.Palette.Land2
@@ -648,7 +648,7 @@ namespace
 		// HerdTownMarginCm at every point of its loop, and off the roads between them by its radius and HerdRoadMarginCm.
 		if (W.bTowns)
 		{
-			const FCivilization Civ = W.People.bInhabited ? W.People : SlonkCivs::Colonists();
+			const FCivilization Civ = W.People.HasTowns() ? W.People : SlonkCivs::Colonists();
 			TArray<FTownSite> Sites;
 			SlonkCities::EnumerateTowns(W.P, Civ, G.Centre * Rad, G.ExtentCm() + 4.0e5, Sites, 64);
 			for (int32 k = 0; k < HerdLoopReads && !R.bTown && !R.bRoad; ++k)

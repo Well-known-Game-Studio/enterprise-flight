@@ -3041,7 +3041,7 @@ void AStarshipPawn::ProcessDebugCommand()
 	else if (Op == TEXT("people"))
 	{
 		// people <none|stone|iron|industrial|modern|starfaring> [organic] [cliff] [stacked|hanging|buried] [hex|rings]
-		// [small|big]: who lives on the nearest world from
+		// [small|big] [gone]: who lives (or, gone, lived, their cities burned to glass) on the nearest world from
 		// now on (their lights and colours, their towns rebuilt round the view), to look at each kind; with no age,
 		// say who lives there.
 		APlanetBody* Planet = Movement ? Cast<APlanetBody>(Movement->GroundBody.Get()) : nullptr;
@@ -3066,6 +3066,8 @@ void AStarshipPawn::ProcessDebugCommand()
 			{
 				FCivilization Who = SlonkCivs::Make(*A, bOrganic ? 0.9f : 0.f, bCliff ? 0.9f : 0.1f, Planet->ResolvedArchetype == EPlanetArchetype::Desert, GetTypeHash(Planet->GetDisplayName()));
 				for (int32 i = 2; i < Args.Num(); ++i) { SlonkCivs::ParseStyle(ArgStr(i), Who); }
+				// (Of a people who lay out cities and could burn one: a modern or a starfaring one, as SlonkCivs::Perish has them.)
+				for (int32 i = 2; i < Args.Num(); ++i) { if (ArgStr(i).ToLower() == TEXT("gone") && Who.StreetGrid > 0.f && Who.Age >= ETechAge::Modern) { SlonkCivs::Glass(Who, 2400); } }
 				Planet->SetPeople(Who);
 			}
 			UE_LOG(LogTemp, Log, TEXT("People on %s: %s"), *Planet->GetDisplayName(), *Planet->GetPeople().Describe());

@@ -49,6 +49,11 @@ enum class EBuildingKind : uint8
 	Lantern,		// a great mound with a blade of glass standing out of it, the light of all that is under it
 	HexBlock,		// a six-sided block, its front a flat side; as wide from corner to corner as it is deep times 1.155
 	HexTower,		// three six-sided tiers with setbacks
+	// What a fire leaves (PlanetCities' FBlast), of whatever stood there.
+	Stump,			// four walls broken off low, all round
+	Husk,			// a building with a corner gone, its floors open to the air
+	Frame,			// a tower's columns and floors, its walls gone and its top fallen in
+	Rubble,			// a heap of it
 	Count
 };
 
@@ -86,4 +91,6 @@ namespace SlonkBuildings
 	/** How far any corner of the kind's walls lies outside the heights its wall says it runs between, in shares of its height, for the
 	 *  tests: what lies outside them has no windows. */
 	SLONK_API double WorstWallSpan(EBuildingKind Kind);
+	/** How much of the kind's walls, by area, has no box of its collision at it, for the tests: what the crew could walk through. */
+	SLONK_API double OpenWall(EBuildingKind Kind);
 }

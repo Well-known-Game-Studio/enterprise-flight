@@ -350,7 +350,8 @@ bool UExplorationSubsystem::Reveal(const FString& Designation)
 		}
 		if (!P->HasSolidSurface()) { continue; }
 		const EPlanetArchetype A = P->ResolvedArchetype;
-		if (A == EPlanetArchetype::Terrestrial || A == EPlanetArchetype::Ocean) { Habitable.Add(P->GetDisplayName()); }
+		// (A gone people's world is a grave and a find: nobody founds a colony on it.)
+		if (!P->IsGlassed() && (A == EPlanetArchetype::Terrestrial || A == EPlanetArchetype::Ocean)) { Habitable.Add(P->GetDisplayName()); }
 		else if (A == EPlanetArchetype::Desert || A == EPlanetArchetype::Mars) { Solid.Add(P->GetDisplayName()); }
 		else { Other.Add(P->GetDisplayName()); }
 	}

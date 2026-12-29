@@ -424,6 +424,16 @@ mission dev starstorm` and its last order (let it come): windows, street lamps a
 (`LampsLit` in M_PlanetTerrain and M_Building, 1 unless a storm or the ship has put them out), and only the red lamps on the
 roofs burn on.
 
+**Cities burned to glass.** One empty world in eight, at the furthest (one in twenty of ice), was somebody's: a modern or a starfaring people, two
+hundred years gone or ten thousand (`SlonkCivs::Perish`; none at strangeness 0, and only where their kind could have lived).
+Their cities are laid out as they would have been and then burned (PlanetCities.cpp's `Burn`): nothing on the glass, which lies
+to one side of each city's heart, stumps and heaps about it with the frames of towers among them, husks leaning from it further
+out, and at the edge most of what there was with its windows out. One town in two only burned. No lamp or window is lit, nobody
+has planted a tree, and no colony is founded there. The ground is burned by the same numbers (`SlonkBlast` and
+`SlonkBurnedGround` in Streets.ush, `Glassed` in M_PlanetTerrain, `Ruin` in M_Building), and sinks under the grass toward the
+town's edge. `ship people modern gone` (and `hex`, `stacked` and the rest) makes the nearest world one; `ship terrain goto city
+300`. Low over the glass it costs the GPU 1 ms more than open land in the same place (1600x900). Test: `Slonk.Cities.Glassed`.
+
 **City lights from orbit.** The glow of an electric people's towns on the ground is a few lights to a pixel from low down and
 one pixel in many from orbit: it strengthens as the camera climbs from 30 km, as the 0.55 power of the height, to
 `slonk.Planet.OrbitLights` times (16; 1 for none of it). `ship people modern`, then `ship jump 2 20 night`.

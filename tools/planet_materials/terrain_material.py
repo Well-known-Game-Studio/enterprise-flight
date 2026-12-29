@@ -576,7 +576,7 @@ int3 fl1 = 0, fl2 = 0; float3 fr1 = 0, fr2 = 0;
 float town = 0.0, cluster = 0.0, region = 0.0;
 float townK = 0.0, clusterK = 0.0;
 float3 townRel = 0; uint townH = 0u; float3 clusterRel = 0; uint clusterH = 0u; float3 town2Rel = 0; uint town2H = 0u; float paving = 0.0;
-float dt1 = 99.0, dt2 = 99.0, dc1 = 99.0;
+float dt1 = 99.0, dt2 = 99.0, dc1 = 99.0, dc2 = 99.0;
 float wayCover = 0.0, wayGlow = 0.0; float3 streetGlow = 0.0; float streetNear = 0.0; float paved = 0.0;
 // The regions' and the clusters' points about the pixel, less the pixel, in cells: what the weights at the settlements near it
 // are taken by. (All that count where it matters: a point that weighs 0.35 at a cluster point near enough for its city to reach
@@ -623,7 +623,8 @@ int nRegionP = 0, nClusterP = 0;
             if (abs(dot(rel, U)) > 0.9 * wcs) continue;
             if (kw == 2 && dd < dt1) { town2Rel = townRel; town2H = townH; dt2 = dt1; townRel = rel; townH = hw; dt1 = dd; }
             else if (kw == 2 && dd < dt2) { town2Rel = rel; town2H = hw; dt2 = dd; }
-            if (kw == 1 && dd < dc1) { clusterRel = rel; clusterH = hw; dc1 = dd; }
+            if (kw == 1 && dd < dc1) { clusterRel = rel; clusterH = hw; dc2 = dc1; dc1 = dd; }
+            else if (kw == 1) { dc2 = min(dc2, dd); }
         }
     }
     region = 1.0 - smoothstep(0.05, 0.7, dmin[0]);
@@ -634,7 +635,8 @@ int nRegionP = 0, nClusterP = 0;
 }
 // The ground's glow comes with the people's light (Civilization.h's GroundLights): a city's electric light, or the dim
 // warm firelight of a stone- or iron-age people's hearths; a world with nobody keeps its bare ground.
-float lit = NightLightIntensity > 0.0 ? 1.0 : 0.0;
+// (Lit: that anyone lives here to build at all, or did, Glassed. A gone people's towns have no lights, and their ground all the same.)
+float lit = NightLightIntensity > 0.0 || Glassed > 0.5 ? 1.0 : 0.0;
 // The people live at only SettleDensity of the settlement points (SlonkCities' cut on each point's hash): the ground
 // is paved and lit under the ones they live at.
 uint hdT = townH ^ (0xD5u + 0x9e3779b9u + (townH << 6) + (townH >> 2)); hdT = (hdT ^ (hdT >> 13)) * 0x5bd1e995u; hdT ^= hdT >> 15;
@@ -1165,7 +1167,9 @@ float lowland = 1.0 - saturate(hN * ReliefCm / 250000.0);
 float city = settled * (1.0 - water) * saturate((wet - SettleWet + 0.05) * 4.0) * (1.0 - saturate(slope * 12.0)) * lowland * saturate(fb0 * 4.0 + 0.6) * (1.0 - geoBuilt);
 // Built-up ground by day: paving and roofs grey the land where the lights are at night, where the people pave
 // (StreetGrid: an industrial or later people that builds on a grid; not a village's, nor a grown town's).
-base = lerp(base, float3(0.30, 0.29, 0.28), saturate(city * 1.5) * 0.7 * StreetGrid);
+// (Charred, a gone people's, and half grown over.)
+base = lerp(base, Glassed > 0.5 ? float3(0.12, 0.112, 0.1) : float3(0.30, 0.29, 0.28), saturate(city * 1.5) * (Glassed > 0.5 ? 0.45 : 0.7) * StreetGrid);
+float3 bareGround = base, bareNrm = Nrm; float bareRough = Rough;
 // Streets and ways: a city at a cluster point or a town at a town point lays out its ground as its people do
 // (WayStyle, Civilization.h's EWayStyle). A grid-building people's blocks on a grid (bearing and pitch from its seed,
 // as the buildings are laid), its streets and avenues, its squares and its gardens; a grown town's ring ways and spiral spokes and its plaza in pale stone, their edges aglow at
@@ -1230,12 +1234,17 @@ if (water < 0.5 && lit > 0.0)
         // Their streets and the ground of their lots (Shaders/Streets.ush).
         float strong = byMap > 0.0 ? built.y : (inCity ? min(1.0, 0.5 + 0.6 * regionC) : 0.6 * townS);
         float onGround = (1.0 - smoothstep(0.07, 0.13, slope)) * (1.0 - geoBuilt) * (1.0 - smoothstep(0.3, 0.6, SlonkParkOf(float2(lx, ly), Rr, H)));
-        float cover = (1.0 - smoothstep(0.97, 1.0, length(rel) / Rr)) * onGround * lerp(landOk * kept, built.x, byMap);
-        if (cover > 0.0)
+        float ofLand = (1.0 - smoothstep(0.97, 1.0, length(rel) / Rr)) * lerp(landOk * kept, built.x, byMap);
+        // (A gone people's whole wherever the land has any: the burned ground they are drawn into is weighed by it below.)
+        float cover = onGround * (Glassed > 0.5 ? (ofLand > 0.0 ? 1.0 : 0.0) : ofLand);
+        // (None under what is glass whatever its edge does: SlonkBurnedGround.)
+        float4 blast = SlonkBlast(H, inCity, Rr);
+        bool underGlass = Glassed > 0.5 && blast.w > 0.5 && length(float2(lx, ly) - blast.xy) < 0.7 * blast.z;
+        [branch] if (cover > 0.0 && !underGlass)
         {
             float pitch = 3600.0 + 1400.0 * SlonkU(SlonkMix(H, 17u));
             float2 wid = float2(abs(dot(dpx, gX)) + abs(dot(dpy, gX)), abs(dot(dpx, gY)) + abs(dot(dpy, gY)));
-            FSlonkStreets St = SlonkTownStreets(TownFigure, float2(lx, ly) / TownScale, pitch, Rr / TownScale, H, inCity, strong, TownLawns, StreetAge, wid / TownScale, night, NightLightColor, Time, base, lerp(LandColor, LandColor2, 0.1), saturate((wet - 0.2) * 3.0) * (1.0 - ice));
+            FSlonkStreets St = SlonkTownStreets(TownFigure, float2(lx, ly) / TownScale, pitch, Rr / TownScale, H, inCity, strong, TownLawns, StreetAge, wid / TownScale, Glassed > 0.5 ? 0.0 : night, NightLightColor, Glassed > 0.5 ? 0.0 : Time, base, lerp(LandColor, LandColor2, 0.1), saturate((wet - 0.2) * 3.0) * (1.0 - ice));
             base = lerp(base, St.Col, cover);
             Rough = lerp(Rough, St.Rough, cover);
             Nrm = normalize(lerp(Nrm, Nn, 0.9 * St.Hard * cover));
@@ -1243,6 +1252,25 @@ if (water < 0.5 && lit > 0.0)
             // (Lit lamp by lamp as far as a lamp can be told; from further off as the town's glow below, which it gives way to.)
             streetNear = cover * (1.0 - smoothstep(600.0, 3000.0, max(wid.x, wid.y)));
             streetGlow = St.Emis * streetNear;
+        }
+        // A gone people's (Civilization.h's bGlassed): their streets under the dust, their traffic where it stopped, and the glass
+        // the fire left to one side of its heart, over parks and all.
+        [branch] if (Glassed > 0.5)
+        {
+            float burned = ofLand * (1.0 - geoBuilt);
+            [branch] if (burned > 0.0)
+            {
+                // (Gone under the ground toward the town's edge, and toward where the next one's ground begins, which cut it in a line.)
+                float within = min((1.0 - length(rel) / Rr) / 0.4, (inCity ? sqrt(dc2) - sqrt(dc1) : sqrt(dt2) - sqrt(dt1)) / 0.12);
+                float3 burnCol = base; float burnRough = Rough, left;
+                float glassy = SlonkBurnedGround(float2(lx, ly), blast, H, pixCm, within, bareGround, bareRough, burnCol, burnRough, left);
+                // (From the bare ground, not from the streets on it: they showed again in a ring at the rim, where both fade. And they are
+                // as flat and as hard as they show.)
+                base = lerp(bareGround, burnCol, burned); Rough = lerp(bareRough, burnRough, burned);
+                Nrm = lerp(bareNrm, Nrm, left * burned); paved *= left * burned;
+                Nrm = normalize(lerp(Nrm, Nn, 0.88 * glassy * burned));
+                geoGloss = max(geoGloss, glassy * burned);
+            }
         }
     }
     else if (WayStyle > 0.5 && inSite && kept > 0.0 && SlonkU(SlonkMix(H, 0xC1u)) >= CliffAffinity)
@@ -1274,6 +1302,9 @@ if (water < 0.5 && lit > 0.0)
             if (WayStyle > 2.5) { wayGlow = max(wayGlow, (1.0 - smoothstep(0.0, gw, abs(clr + 45.0))) * glowFade * road); }
         }
     }
+    // (Nobody has mended a gone people's roads: they come and go under the ground, by the middle of the two towns, which is one place
+    // from end to end of a road.)
+    if (Glassed > 0.5) { paving *= 0.75 * smoothstep(0.35, 0.6, SlonkBdNoise((townRel + town2Rel) / 13000.0)); }
     base = lerp(base, float3(0.11, 0.11, 0.12), paving * 0.9);
     paved = max(paved, paving);
     // Pale stone for the grown; for the early ages bare earth, darker and browner than any grass or scrub round it
@@ -1339,7 +1370,7 @@ WPO_INPUTS = ["Fn", "LP", "UV7", "OX", "OY", "OZ", "ORX", "ORY", "ORZ", "Cam", "
 INPUTS = ["Fn", "N", "LP", "UV0", "UV1", "UV2", "UV3", "UV4", "UV5", "UV6", "UV7", "Col", "ColA", "OX", "OY", "OZ", "Cell", "ORX", "ORY", "ORZ", "Cam", "WP", "PlanetRadiusCm", "WaterNR", "LiquidMap", "LiquidN", "TownMap", "TownsNear", "StreetAge", "TownScale", "TownFigure", "TownLawns", "Time", "SwellCm"] + TEX_INPUTS + [
           "OceanColor", "ShallowColor", "FreshColor", "StainColor", "CrustColor", "LandColor", "LandColor2", "MountainColor", "IceColor", "NightLightColor",
           "OceanRoughness", "LandRoughness", "NightLightIntensity", "LavaEmissive", "SunDirection",
-          "NoisePeriodCm", "LampsLit", "ReliefCm", "OceanDepthCm", "TX", "TY", "TZ", "StreetGrid", "SettleWet", "SettleDensity", "WayStyle", "CliffAffinity", "CanopyShade", "CoverGain", "TreeLife", "Clearings", "Beds", "DarkWash", "SeaIce",
+          "NoisePeriodCm", "Glassed", "LampsLit", "ReliefCm", "OceanDepthCm", "TX", "TY", "TZ", "StreetGrid", "SettleWet", "SettleDensity", "WayStyle", "CliffAffinity", "CanopyShade", "CoverGain", "TreeLife", "Clearings", "Beds", "DarkWash", "SeaIce",
           "PlanktonGlow", "PlanktonColor", "ShoalDensity", "ShipGroundPos", "ShipStir", "GeoKind", "GeoColor", "GeoColor2", "Wetness", "WetReach", "RainRate", "CamVecWS", "VNWS"]
 
 
@@ -1378,7 +1409,7 @@ def build():
         "GeoColor": (0.5, 0.5, 0.5), "GeoColor2": (0.2, 0.2, 0.2),
     }
     # (LampsLit: the share of its streets' lamps that burn; NightLightIntensity has that in it already.)
-    scal = {"LampsLit": 1.0, "Beds": 1.0, "DarkWash": 0.0, "OceanRoughness": 0.22, "LandRoughness": 0.9, "NightLightIntensity": 0.0, "LavaEmissive": 0.0, "NoisePeriodCm": 1048576.0, "ReliefCm": 3.8e6, "OceanDepthCm": 5.0e5, "PlanetRadiusCm": 6.371e8, "SwellCm": 120.0, "StreetGrid": 1.0, "SettleWet": 0.3, "SettleDensity": 1.0, "WayStyle": 0.0, "CliffAffinity": 0.0, "CanopyShade": 0.4, "CoverGain": 2.0, "TreeLife": 1.0, "Clearings": 1.0, "SeaIce": 0.0,
+    scal = {"LampsLit": 1.0, "Glassed": 0.0, "Beds": 1.0, "DarkWash": 0.0, "OceanRoughness": 0.22, "LandRoughness": 0.9, "NightLightIntensity": 0.0, "LavaEmissive": 0.0, "NoisePeriodCm": 1048576.0, "ReliefCm": 3.8e6, "OceanDepthCm": 5.0e5, "PlanetRadiusCm": 6.371e8, "SwellCm": 120.0, "StreetGrid": 1.0, "SettleWet": 0.3, "SettleDensity": 1.0, "WayStyle": 0.0, "CliffAffinity": 0.0, "CanopyShade": 0.4, "CoverGain": 2.0, "TreeLife": 1.0, "Clearings": 1.0, "SeaIce": 0.0,
             # 0: no map of what its rivers and lakes carry (LiquidMap): all of them FreshColor.
             "LiquidN": 0.0,
             # 0: no map of the towns that are built (TownMap); else how far from the view it can be gone by, cm. And who paves: ETechAge.

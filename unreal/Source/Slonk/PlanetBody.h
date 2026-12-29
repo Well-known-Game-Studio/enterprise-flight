@@ -599,6 +599,8 @@ public:
 	const FCivilization& GetPeople() const;
 	/** A native people of its own (not the Federation's colonists), lit or not. */
 	bool HasNatives() const { return Civ.bInhabited; }
+	/** A people lived here and are gone, their cities burned to glass, and nobody has settled it since. */
+	bool IsGlassed() const { return Civ.bGlassed && !IsInhabited(); }
 	/** Someone lives here: a native people, whatever their lights, or whoever lights its night side. */
 	bool IsInhabited() const { return Civ.bInhabited || Style.NightLightIntensity > 0.001f; }
 	/** Whether the world of that display name has anyone living on it now (IsInhabited), for a chart made before it
@@ -1230,6 +1232,8 @@ private:
 	float LightsFar = 1.f;
 	/** The glow of its people's lights on the ground, as the materials have it. */
 	float GroundGlow() const { return Style.NightLightIntensity * LightsLeft * LightsFar; }
+	/** The share of its towns' lamps that burn: none in a gone people's ruins. */
+	float LampsLit() const { return GetPeople().bGlassed ? 0.f : LightsLeft; }
 	void ShowLights();
 	void UpdateLights();
 	/** The folds' and the rays' phases, radians, carried on each frame in doubles (wrapped to a turn), and the debug

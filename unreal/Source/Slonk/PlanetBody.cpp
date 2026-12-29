@@ -1079,6 +1079,8 @@ void APlanetBody::ResolveStyleFromArchetype()
 	// the style lit keeps an electric people, one it left dark may have a people before electricity, and the deserts,
 	// oceans and ice worlds have their own. Their age sets the ground's glow and its colour.
 	Civ = SlonkCivs::Natives(Type, Hash, Style.NightLightIntensity > 0.f);
+	// Or nobody, and somebody once: a gone people's ruins, never where the world is lit.
+	if (Style.NightLightIntensity <= 0.f) { SlonkCivs::Perish(Civ, Type, Genome.Strangeness, Hash); }
 	// And as strange as their world is: how they build, and how big they are.
 	SlonkCivs::Alienate(Civ, Genome.Strangeness, Hash);
 	if (Civ.bInhabited) { Style.NightLightIntensity = Civ.GroundLights; Style.NightLightColor = Civ.LightColor; }
@@ -3663,7 +3665,7 @@ void APlanetBody::SetNightLights(float Intensity)
 		ConfigureFauna();
 	}
 	const FCivilization& Now = GetPeople();
-	if (HasCities() != bHadCities || Now.bInhabited != Was.bInhabited || Now.bColonists != Was.bColonists || Now.Age != Was.Age || Now.Organic != Was.Organic
+	if (HasCities() != bHadCities || Now.bInhabited != Was.bInhabited || Now.bGlassed != Was.bGlassed || Now.bColonists != Was.bColonists || Now.Age != Was.Age || Now.Organic != Was.Organic
 		|| Now.Massing != Was.Massing || Now.Figure != Was.Figure || Now.BodyScale != Was.BodyScale)
 	{
 		ApplyBuildingParams();
@@ -3684,7 +3686,7 @@ void APlanetBody::SetLightsLeft(float Share)
 void APlanetBody::ShowLights()
 {
 	for (UMaterialInstanceDynamic* M : SurfaceMIDs()) { if (M) { M->SetScalarParameterValue(TEXT("NightLightIntensity"), GroundGlow()); } }
-	if (Terrain) { Terrain->SetScalarParameter(TEXT("NightLightIntensity"), GroundGlow()); Terrain->SetScalarParameter(TEXT("LampsLit"), LightsLeft); }
+	if (Terrain) { Terrain->SetScalarParameter(TEXT("NightLightIntensity"), GroundGlow()); Terrain->SetScalarParameter(TEXT("LampsLit"), LampsLit()); }
 }
 
 void APlanetBody::UpdateLights()
@@ -3716,7 +3718,8 @@ const FCivilization& APlanetBody::GetPeople() const
 {
 	static const FCivilization Settlers = SlonkCivs::Colonists();
 	static const FCivilization Nobody;
-	return Civ.bInhabited ? Civ : (Style.NightLightIntensity > 0.f ? Settlers : Nobody);
+	// (A gone people's world somebody lights is the settlers' now; what was there is under what they build.)
+	return Civ.bInhabited ? Civ : (Style.NightLightIntensity > 0.f ? Settlers : (Civ.bGlassed ? Civ : Nobody));
 }
 
 void APlanetBody::SetPeople(const FCivilization& People)
@@ -3753,17 +3756,18 @@ void APlanetBody::ApplyBuildingParams()
 	BuildingMID->SetVectorParameterValue(TEXT("LightColor"), P.LightColor);
 	BuildingMID->SetScalarParameterValue(TEXT("WindowLit"), P.WindowLit);
 	BuildingMID->SetScalarParameterValue(TEXT("WindowGlow"), P.WindowGlow * LightsLeft);
-	BuildingMID->SetScalarParameterValue(TEXT("LampsLit"), LightsLeft);
+	BuildingMID->SetScalarParameterValue(TEXT("LampsLit"), LampsLit());
 	BuildingMID->SetScalarParameterValue(TEXT("Organic"), P.Organic);
 	BuildingMID->SetScalarParameterValue(TEXT("Age"), (float)(uint8)P.Age);
 	BuildingMID->SetScalarParameterValue(TEXT("BodyScale"), P.BodyScale);
+	BuildingMID->SetScalarParameterValue(TEXT("Ruin"), P.bGlassed ? 1.f : 0.f);
 	// Their trees, and the gardens on their roofs, are of the world's own green.
 	BuildingMID->SetVectorParameterValue(TEXT("LeafColor"), FMath::Lerp(Style.LandColor, Style.LandColor2, 0.08f));
 }
 
 bool APlanetBody::HasCities() const
 {
-	return (Civ.bInhabited || Style.NightLightIntensity > 0.f) && !IsGiant() && Style.ReliefFraction > 0.f && CityReachKm > 0.f;
+	return (Civ.HasTowns() || Style.NightLightIntensity > 0.f) && !IsGiant() && Style.ReliefFraction > 0.f && CityReachKm > 0.f;
 }
 
 float APlanetBody::GroundLife() const
@@ -4755,7 +4759,7 @@ void APlanetBody::ApplyTerrainMaterialParams()
 	Terrain->SetScalarParameter(TEXT("OceanRoughness"), S.OceanRoughness);
 	Terrain->SetScalarParameter(TEXT("LandRoughness"), S.LandRoughness);
 	Terrain->SetScalarParameter(TEXT("NightLightIntensity"), GroundGlow());
-	Terrain->SetScalarParameter(TEXT("LampsLit"), LightsLeft);
+	Terrain->SetScalarParameter(TEXT("LampsLit"), LampsLit());
 	// The people's streets (a grid paved and lit, or none) and the driest ground they settle, as the town builder
 	// reads them.
 	Terrain->SetScalarParameter(TEXT("StreetGrid"), GetPeople().StreetGrid);
@@ -4763,14 +4767,15 @@ void APlanetBody::ApplyTerrainMaterialParams()
 	Terrain->SetScalarParameter(TEXT("TownFigure"), (float)(uint8)GetPeople().Figure);
 	Terrain->SetScalarParameter(TEXT("TownLawns"), GetPeople().Massing == EMassing::Buried ? 1.f : 0.f);
 	Terrain->SetScalarParameter(TEXT("TownScale"), (float)SlonkCities::PlanScale(GetPeople()));
+	Terrain->SetScalarParameter(TEXT("Glassed"), GetPeople().bGlassed ? 1.f : 0.f);
 	Terrain->SetTowns(TownsMap, TownsNearCm());
 	Terrain->SetScalarParameter(TEXT("SettleWet"), FMath::Max(GetPeople().WetMin, -1.f));
 	// And the share of the settlement points they live at, so the ground is paved and lit only under their towns.
 	Terrain->SetScalarParameter(TEXT("SettleDensity"), GetPeople().Density);
 	// How their ways run, and which of their points they would sooner build into a cliff (the material lays no ways
 	// for those: it cannot tell whether they found one).
-	Terrain->SetScalarParameter(TEXT("WayStyle"), GetPeople().bInhabited ? (float)GetPeople().Ways() : 0.f);
-	Terrain->SetScalarParameter(TEXT("CliffAffinity"), GetPeople().bInhabited ? GetPeople().CliffAffinity : 0.f);
+	Terrain->SetScalarParameter(TEXT("WayStyle"), GetPeople().HasTowns() ? (float)GetPeople().Ways() : 0.f);
+	Terrain->SetScalarParameter(TEXT("CliffAffinity"), GetPeople().HasTowns() ? GetPeople().CliffAffinity : 0.f);
 	Terrain->SetScalarParameter(TEXT("LavaEmissive"), S.LavaEmissive);
 	Terrain->SetScalarParameter(TEXT("SwellCm"), S.SwellCm);
 	Terrain->SetScalarParameter(TEXT("CloudScale"), S.CloudScale);

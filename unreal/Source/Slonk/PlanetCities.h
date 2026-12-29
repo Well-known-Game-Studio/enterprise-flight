@@ -102,6 +102,13 @@ namespace SlonkCities
 	SLONK_API double PlanScale(const FCivilization& Civ);
 	/** The same of the streets and avenues that run each way: X off those across the town's x, Y off those across its y. */
 	SLONK_API FVector2D OffStreetsCm(const FPlanetTerrainParams& P, const FTownSite& Town, const FVector& Dir, double Scale = 1.0);
+	/** Where the fire fell on a gone people's town (FCivilization::bGlassed), as the ground is melted and scorched about it
+	 *  (Shaders/Streets.ush's SlonkBlast): how far a point is from the heart of it, in radii of the glass; 1e9 in a town none fell on,
+	 *  which only burned (every city was hit, and one town in two). */
+	SLONK_API double GlassAt(const FPlanetTerrainParams& P, const FTownSite& Town, const FVector& Dir);
+	/** Whether wild plants stand at a point of a town's own ground: well inside one of its parks, which its builder keeps every
+	 *  building out of (ParkAt), and not where a fire left it glass. */
+	SLONK_API bool WildGrowsIn(const FPlanetTerrainParams& P, const FCivilization& Civ, const FTownSite& Town, const FVector& Dir);
 	/** What the material paints a point as, in words (whose ground, lived at or not, which road), for logs and tests. */
 	SLONK_API FString DescribePaint(const FPlanetTerrainParams& P, const FCivilization& Civ, const FVector& Dir);
 }
