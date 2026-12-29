@@ -193,13 +193,16 @@ void UPlanetPrecipComponent::UpdateView(const APlayerController* PC, const FVect
 		OnGround.TempN = SlonkTerrain::TemperatureN(Planet->Terrain->GetParams(), UpLocal, FMath::Max(Planet->Terrain->SurfaceHeightAtWorld(ViewLocationWorld), 0.0)) + Planet->RainWarmerN();
 		GroundTempN = OnGround.TempN;
 		GroundPrecip = PrecipFor(OnGround);
+		// (On a peak up among the heaps of a broken sky no more of it than is drawn there.)
+		const double BaseKm = FMath::Min(Planet->RainBaseKm(), TopCm / 1.0e5);
+		GroundPrecip.MmPerHour *= (float)FallsAt(FMath::Max(Planet->Terrain->SurfaceHeightAtWorld(ViewLocationWorld), 0.0) / 1.0e5, BaseKm, TopCm / 1.0e5, Sky);
 		WindWorldCmS = Planet->GetWeatherFrame().TransformVectorNoScale(Precip.WindCmS);
 		// It lights itself: dimmed by hand under the clouds, unseen at night (as the herds' dust is).
 		const FVector Sun = Planet->GetStarDirection();
 		Shade = Planet->CloudShadeAt(ViewLocationWorld, Sun);
 		Night = 1.0 - FMath::SmoothStep(-0.12, 0.08, FVector::DotProduct(Up, Sun));
-		// Within the clouds' top kilometre it thins out; above them nothing falls past the camera.
-		UnderTops = 1.0 - FMath::SmoothStep(TopCm - 1.0e5, TopCm, AltitudeCm);
+		// Above the clouds nothing falls past the camera, nor between the heaps of a broken sky.
+		UnderTops = FallsAt(AltitudeCm / 1.0e5, BaseKm, TopCm / 1.0e5, Sky);
 	}
 
 	// The ground about the camera wetted by what falls and dried after it (on the game's clock), as the terrain draws it:
@@ -207,7 +210,7 @@ void UPlanetPrecipComponent::UpdateView(const APlayerController* PC, const FVect
 	if (bArrived) { Wetness = bClouds ? WetnessFor(GroundPrecip) : 0.f; }
 	else { Wetness = StepWetness(Wetness, GroundPrecip, GroundTempN, Shade, UGameClockSubsystem::Sim(this, (float)FMath::Max(Dt, 0.0))); }
 	const float WetForce = CVarWeatherWetForce.GetValueOnGameThread();
-	const float WetDrawn = WetForce >= 0.f ? FMath::Min(WetForce, 1.f) : Wetness;
+	WetDrawn = WetForce >= 0.f ? FMath::Min(WetForce, 1.f) : Wetness;
 	if (Planet->Terrain && (FMath::Abs(WetDrawn - WetShown) > 0.004f || (WetDrawn == 0.f && WetShown != 0.f)))
 	{
 		Planet->Terrain->SetScalarParameter(TEXT("Wetness"), WetDrawn);
@@ -250,7 +253,7 @@ void UPlanetPrecipComponent::UpdateView(const APlayerController* PC, const FVect
 	if (!Drawn.Falls())
 	{
 		Why = Night >= 1.0 ? TEXT("night") : DensityScale() <= 0.f ? TEXT("slonk.Weather.PrecipDensity 0")
-			: UnderTops <= 0.0 ? TEXT("over the clouds' tops") : Precip.Falls() ? TEXT("too little to draw") : nullptr;
+			: UnderTops <= 0.0 ? TEXT("over the clouds or in the clear between them") : Precip.Falls() ? TEXT("too little to draw") : nullptr;
 		Stop();
 		return;
 	}

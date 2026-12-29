@@ -160,6 +160,8 @@ static TAutoConsoleVariable<float> CVarCloudsGroundShadowFloor(TEXT("slonk.Cloud
 	TEXT("The least of the sun's light the clouds' shadows from high up leave on the ground: the clear sky's share of a place's light and the sunlit clouds' about it, which the sky light, faded out from orbit, no longer gives"));
 static TAutoConsoleVariable<int32> CVarCloudsGroundShadowSamples(TEXT("slonk.Clouds.GroundShadowSamples"), 4,
 	TEXT("How many samples of the clouds in depth the sun's light function takes along each lit point's ray toward the sun (1 to 8)"));
+static TAutoConsoleVariable<float> CVarCloudsAmong(TEXT("slonk.Clouds.Among"), 0.5f,
+	TEXT("How far a view ray is marched through a world's clouds from in among them, in shares of the way to the horizon of the layer's bottom as let down (80 km at an Earth's cloud base at 0.5; 300 km from under and over them); 0 for 300 km from there too, and the layer's own bottom"));
 static TAutoConsoleVariable<int32> CVarCloudsDeckSight(TEXT("slonk.Clouds.DeckSight"), 1,
 	TEXT("Inside a deck world's deck, trace the clouds only as far as can be seen through it and give every ray the renderer's whole count of samples (1), or as everywhere else (0)"));
 static TAutoConsoleVariable<float> CVarCloudsDeckSightDepth(TEXT("slonk.Clouds.DeckSightDepth"), 8.f,
@@ -2734,17 +2736,24 @@ FString APlanetBody::DescribeCloudColumn()
 	const float Span = FMath::Max(Zt - Zb, 1.f), SCam = (float)((CamKm * 1.0e5 - Zb) / Span);
 	const auto Sat = [](float X) { return FMath::Clamp(X, 0.f, 1.f); };
 	const float E = (Cm.R - 0.43f) / 0.21f, C = FMath::SmoothStep(0.f, 1.f, E), ScF = FMath::Clamp(Zc / Span, 0.f, 1.f), Ty = FMath::Clamp(Cm.B, 0.f, 1.f), Dx = FMath::Clamp(Dm.R, 0.f, 1.f);
-	const float HeapTop = ScF * (0.18f + 0.82f * FMath::Clamp(0.25f + 0.6f * E, 0.f, 1.f));
-	const float HSh = ScF * (0.3f + 0.5f * FMath::Clamp(E - 0.6f, 0.f, 1.f)) * (1.f + 0.45f * 0.7f * (Dx - 0.5f));
+	// (How far the organisation takes the puffs' place there, wE: its map's, by the gate it is let in by.)
+	FLinearColor Om(0.5f, 0.f, 0.5f, 0.f);
+	const bool bOm = Org.R > 0.f && WorldOrgMap && bWorldOrgDrawn && Centre(WorldOrgMap, Om);
+	const float Tile = Sc(TEXT("CloudsNoiseCm")) / Span, OrgW = bOm ? FMath::Clamp(Om.G * Org.G, 0.f, 1.f) : 0.f;
+	const float HeapTop = SlonkWeather::HeapMost(ScF * (0.18f + 0.82f * FMath::Clamp(0.25f + 0.6f * E, 0.f, 1.f)), C, Tile, OrgW);
 	// (The middle column of the ranks: its share of the cover, Kd, the shader's kd at uCol 0.5; its heap's top and lump,
-	// hCu and lump there, by k.)
+	// hCu and lump there, by k; and its sheet's top, hSh.)
 	const float Kt = Sat((0.5f - (1.f - C)) / FMath::Max(C, 0.15f));
 	const float We = FMath::Max(FMath::Min(0.3f, 2.f * FMath::Min(C, 1.f - C)), 1.0e-3f);
 	const float Kd = Sat((0.5f - (1.f - C)) / We + 0.5f);
-	const float HCu = HeapTop * (0.35f + 0.65f * FMath::Sqrt(Kt));
-	const float Lump = 0.375f + 0.25f * Kt;
+	// (Its clefts at the finer puffs' middle too, as far as those are read there: SlonkWorldCloudsAt's cleft.)
+	const float Cleft = 0.26f * (1.f - FMath::SmoothStep(150.f, 400.f, (float)CamKm)) * FMath::Clamp(Tune.G, 0.f, 1.f);
+	const float CleftS = Cleft * (1.f - Ty), KdB = Kd * (1.f - 0.7f * Cleft * (1.f - Kd));
+	const float Rise = SlonkWeather::HeapRise(Kd, Kt), HCu = HeapTop * Rise * (1.f - 0.35f * Cleft);
+	const float HSh = SlonkWeather::HeapMost(ScF * (0.3f + 0.5f * FMath::Clamp(E - 0.6f, 0.f, 1.f)), C, Tile, OrgW) * (1.f + 0.45f * 0.7f * (Dx - 0.5f)) * SlonkWeather::SheetRise(Rise, C) * (1.f - 0.35f * CleftS);
+	const float Lump = 0.375f + 0.25f * Kt - 0.3f * Cleft;
 	// (The deck's shape, its puffs at 0.5: SlonkDeckShape with k 0.5; the heap's, SlonkHeapShape with k 0.5 and its lump.)
-	const auto Deck = [&](float S) { const float U = S / FMath::Max(HSh, 1.0e-3f); const float Hump = Sat(U / 0.3f) * Sat((1.f - U) / 0.4f); return Sat((Hump - 0.5f * 0.275f) / 0.5f); };
+	const auto Deck = [&](float S) { const float U = S / FMath::Max(HSh, 1.0e-3f); const float Hump = Sat(U / 0.3f) * Sat((1.f - U) / 0.4f); return Sat((Hump - 0.5f * (0.275f + 0.3f * CleftS)) / 0.5f); };
 	const auto Heap = [&](float S)
 	{
 		const float U = S / FMath::Max(HCu, 1.0e-3f);
@@ -2768,7 +2777,7 @@ FString APlanetBody::DescribeCloudColumn()
 		const float S = 0.05f * K;
 		// (None where the field leaves the sky clear, nor at the layer's floor and roof; the layers in the column's share
 		// of the cover, their haze at the cover itself; their churn by the streaks as the detail map has them, unclipped.)
-		const float Earth = Thin * Kd * FMath::Lerp(Heap(S), Deck(S) * Weak, Ty);
+		const float Earth = Thin * KdB * FMath::Lerp(Heap(S), Deck(S) * Weak, Ty);
 		const bool bHaze = DeckL.R >= 1.f && S > 1.04f * LayTop * ScF;
 		const float Lay = (bHaze ? C : Kd) * LayK * SlonkWeather::DeckLayerShare(S / FMath::Max(LayTop * ScF, 1.0e-3f)) * FMath::Lerp(0.6f, 1.4f, Sat(Dm.R - 0.18f));
 		const float DLow = E > 0.f && S > 0.f && S < 1.f ? FMath::Lerp(Earth, Lay, FMath::Clamp(DeckL.R, 0.f, 1.f)) : 0.f;
@@ -2780,7 +2789,7 @@ FString APlanetBody::DescribeCloudColumn()
 	return FString::Printf(TEXT("the layer %.1f to %.1f km, the style's clouds %.1f km of it, radius %.1f km; the camera %.2f km up (%.3f of the layer); density %.2f, fade %.2f, trace %.0f km (the deck's sight %.1f km, as far as the renderer traces it in the deck); org (%.2f, %.2f, %.2f), tune (%.2f, %.2f, %.2f), shape (%.2f, %.2f, %.2f); the cloud map (%.3f, %.3f, %.3f): field %.2f, cover %.2f, type %.2f; the detail map (%.3f, %.3f, %.3f); an Earth's heaps' top %.3f (the middle column's, %.2f of it cloud), its deck's %.3f of the layer%s; drawn from here %.3f as thick, a whole column hiding %.2f of what is under it; extinction up the column:%s"),
 		Zb / 1.0e5, Zt / 1.0e5, Zc / 1.0e5, Rkm, CamKm, SCam, Sc(TEXT("CloudsDensity")), Sc(TEXT("CloudsFade")), Sc(TEXT("CloudsTraceKm")),
 		DeckSightKm(GetActorLocation() + FVector(Cam.R, Cam.G, Cam.B)),
-		Org.R, Org.G, Org.B, Tune.R, Tune.G, Tune.B, Shape.R, Shape.G, Shape.B, Cm.R, Cm.G, Cm.B, E, C, Ty, Dm.R, Dm.G, Dm.B, HCu, Kd, HSh, *LayersText,
+		Org.R, Org.G, Org.B, Tune.R, Tune.G, Tune.B, Shape.R, Shape.G, Shape.B, Cm.R, Cm.G, Cm.B, E, C, Ty, Dm.R, Dm.G, Dm.B, HCu, KdB, HSh, *LayersText,
 		Thin, E > 0.f ? 1.f - FMath::Exp(-TauFull * Thin) : 0.f, *Prof);
 }
 
@@ -2828,6 +2837,13 @@ void APlanetBody::WorldCloudSpanKm(float& OutBottomKm, float& OutTopKm) const
 	OutTopKm = OutBottomKm + FMath::Max(Style.CloudThicknessKm * 2.f, Style.CloudThicknessKm + 4.f);
 }
 
+float APlanetBody::CloudShadeOnAir(double AltitudeKm) const
+{
+	if (!Style.bClouds) { return 1.f; }
+	const float BottomKm = FMath::Max(Style.CloudBaseKm, 0.f), Deep = FMath::Max(Style.CloudThicknessKm, 0.5f);
+	return 1.f - FMath::SmoothStep(BottomKm + 0.25f * Deep, BottomKm + Deep, (float)AltitudeKm);
+}
+
 float APlanetBody::WorldCloudInside(double AltitudeKm) const
 {
 	float BottomKm = 0.f, TopKm = 0.f;
@@ -2856,7 +2872,61 @@ float APlanetBody::WorldCloudTraceKm(double AltitudeKm) const
 	// (The renderer spreads the same samples over any ray longer than some 15 km: further costs no more but steps more
 	// coarsely. Among and under the clouds 300 km, which reaches the clouds over the horizon from the ground, some 260 km
 	// of an Earth's layer along a view of it, its clouds close by still finely stepped.)
-	return FMath::Lerp(FMath::Clamp(WorldCloudReachKm(AltitudeKm), 300.f, 6000.f), 300.f, WorldCloudInside(AltitudeKm));
+	// (In among them, the ray that just touches the layer's bottom ends there, and the one a hair over it ran on for the 300:
+	// its steps longer and the cloud before it brighter, with a line between the two along the horizon. At the clouds' own base
+	// that is 80 km off from half a km over it, and nearer the lower. So from there the layer is let down, to the sea
+	// under an Earth's (WorldCloudsDropKm), whose horizon is 160 km off at an Earth's cloud base, and no ray is marched further than a share of
+	// the way to that: well short of all of it, for the length falls off under it as a square root does, to 0.7 of it a pixel
+	// down. From under the shell nothing is drawn further off, for it is not seen from inside: from
+	// under an Earth's clouds' tops, where it stands. A Mars's stands lower, among its clouds or under them, a hazy moon's far
+	// under its haze.)
+	const float Far = FMath::Lerp(FMath::Clamp(WorldCloudReachKm(AltitudeKm), 300.f, 6000.f), 300.f, WorldCloudInside(AltitudeKm));
+	const float Share = CVarCloudsAmong.GetValueOnGameThread();
+	const float In = WorldCloudsAmong(AltitudeKm, 2.f);
+	if (Share <= 0.f || In <= 0.f) { return Far; }
+	// (The horizon of the layer's bottom as let down: the sea's, or that far under a base that stands higher over it.)
+	float BaseKm = 0.f, TopKm = 0.f;
+	WorldCloudSpanKm(BaseKm, TopKm);
+	const double Floor = FMath::Max((double)(BaseKm - WorldCloudsLetDownKm()), 0.0), Up = FMath::Max(AltitudeKm - Floor, 0.0);
+	const float ToFloor = (float)FMath::Sqrt(Up * (2.0 * (FMath::Max((double)RadiusKm, 1.0) + Floor) + Up));
+	return FMath::Lerp(Far, FMath::Clamp(FMath::Min(Share, 1.f) * ToFloor, 5.f, Far), In);
+}
+
+float APlanetBody::WorldCloudsAmong(double AltitudeKm, float OverKm) const
+{
+	if (!SeenThroughWorldClouds()) { return 0.f; }
+	float BaseKm = 0.f, TopKm = 0.f;
+	WorldCloudSpanKm(BaseKm, TopKm);
+	// (Over the heaps' lower half, or all the way up the layer and OverKm over it.)
+	const float Deep = FMath::Max(Style.CloudThicknessKm, 0.5f);
+	const float Out = OverKm > 0.f ? FMath::SmoothStep(TopKm, TopKm + OverKm, (float)AltitudeKm) : FMath::SmoothStep(BaseKm + 0.5f * Deep, BaseKm + Deep, (float)AltitudeKm);
+	return FMath::SmoothStep(BaseKm - 1.f, BaseKm, (float)AltitudeKm) * (1.f - Out);
+}
+
+float APlanetBody::WorldCloudsLetDownKm() const
+{
+	// (No more than 5 km, which has the line gone already. A gap between the clouds is kept in the renderer's shadow map as cloud
+	// met at the layer's bottom, and blurred with those beside it: 16 km down on a Mars, a ship under a cloud's edge was lit by 14
+	// to 22 levels of 255 more than with the layer up. A hazy moon's haze has no gaps, and is looked into further than that shows.)
+	const float BaseKm = FMath::Max(Style.CloudBaseKm, 0.f);
+	return bHazyMoon ? BaseKm : FMath::Min(BaseKm, 5.f);
+}
+
+bool APlanetBody::SeenThroughWorldClouds() const
+{
+	// (Not a Venus's deck, seen a few km through, DeckSightKm, whose rays end there; a hazy moon's haze is a deck too, but thin.)
+	return Style.bClouds && (bHazyMoon || Style.CloudDeck < 0.9f);
+}
+
+float APlanetBody::WorldCloudsDropKm(double AltitudeKm, bool bDropped) const
+{
+	// (From their base up, where a ray starts at the camera either way: from under it one starts where it comes into the layer,
+	// as the clouds' own thinning has it, SlonkLayerRunKm. The clouds are where they were: their material works them out by the
+	// style's own base.)
+	float BaseKm = 0.f, TopKm = 0.f;
+	WorldCloudSpanKm(BaseKm, TopKm);
+	const bool bIn = AltitudeKm >= BaseKm + (bDropped ? 0.0 : 0.03) && AltitudeKm < TopKm + (bDropped ? 2.03 : 2.0);
+	return bIn && CVarCloudsAmong.GetValueOnGameThread() > 0.f && SeenThroughWorldClouds() ? WorldCloudsLetDownKm() : 0.f;
 }
 
 void APlanetBody::WorldCloudShellBandKm(double AltitudeKm, float& OutFromKm, float& OutToKm) const

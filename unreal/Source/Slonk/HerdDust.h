@@ -81,6 +81,8 @@ namespace SlonkFauna
 		/** How much of the sun's light the clouds keep from the herd, 0 under a clear or a broken sky to 1 under a deck
 		 *  (APlanetBody::CloudShadeAt). */
 		double Shade = 0.0;
+		/** How wet the rain has left the ground, 0 dry to 1 soaked (UPlanetPrecipComponent::GetWetness): none is raised from it wet. */
+		double Rained = 0.0;
 	};
 	/** A herd's dust as the system's user parameters take it (see the contract above). */
 	struct FHerdDust
@@ -91,7 +93,7 @@ namespace SlonkFauna
 		FVector Carry = FVector::ZeroVector;
 	};
 	/** The dust a herd raises: none while it grazes, stands or walks (a frame no faster than DustWalkMS), past
-	 *  DustReachCm, at night or on a dead world; more the faster it goes past a walk, the more walkers it has and the
+	 *  DustReachCm, at night, on a dead world or on ground wet with rain; more the faster it goes past a walk, the more walkers it has and the
 	 *  drier its ground, fewer as the light goes, at most DustMaxRate. Its colour is the one given, dimmer under cloud
 	 *  by the sun's share of its light (DustSunShare), its opacity as given. */
 	SLONK_API FHerdDust HerdDustFor(const FHerdDustInput& In);

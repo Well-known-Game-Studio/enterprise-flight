@@ -262,6 +262,34 @@ bool FSlonkPrecipShowersTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkPrecipHeightTest, "Slonk.Weather.Precip.Height", SLONK_TEST_FLAGS)
+bool FSlonkPrecipHeightTest::RunTest(const FString& Parameters)
+{
+	// What falls is drawn under the clouds, and among them only where they are all about the camera (FallsAt).
+	using namespace SlonkPrecip;
+	const double Base = 2.0, Top = 8.0;
+	FSkyOver Heaps, Sheet, Storm;
+	Heaps.Cover = 0.5f; Heaps.Sheet = 0.2f;
+	Sheet.Cover = 1.f; Sheet.Sheet = 1.f;
+	Storm = Heaps; Storm.Storm = 1.f; Storm.Kind = EStormKind::Thunder;
+	for (const FSkyOver& Sky : { Heaps, Sheet, Storm })
+	{
+		TestEqual(TEXT("all of it at the ground"), FallsAt(0.0, Base, Top, Sky), 1.0);
+		TestEqual(TEXT("and well under the clouds"), FallsAt(Base - 1.0, Base, Top, Sky), 1.0);
+		TestEqual(TEXT("none over their tops"), FallsAt(Top, Base, Top, Sky), 0.0);
+		bool bFalls = true;
+		for (double H = 0.0; H < Top + 1.0; H += 0.05) { bFalls &= FallsAt(H + 0.05, Base, Top, Sky) <= FallsAt(H, Base, Top, Sky); }
+		TestTrue(TEXT("never more of it higher up"), bFalls);
+	}
+	TestEqual(TEXT("none in the clear air between heaps"), FallsAt(3.0, Base, Top, Heaps), 0.0);
+	TestEqual(TEXT("all of it in a whole sheet"), FallsAt(3.0, Base, Top, Sheet), 1.0);
+	TestEqual(TEXT("and in a thunderstorm"), FallsAt(3.0, Base, Top, Storm), 1.0);
+	FSkyOver Torn = Sheet;
+	Torn.Cover = 0.8f;
+	TestEqual(TEXT("not in a sheet with gaps in it"), FallsAt(3.0, Base, Top, Torn), 0.0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkPrecipFxTest, "Slonk.Weather.Precip.Fx", SLONK_TEST_FLAGS)
 bool FSlonkPrecipFxTest::RunTest(const FString& Parameters)
 {

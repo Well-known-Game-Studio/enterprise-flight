@@ -27,7 +27,7 @@ DATA = (("Height", 1.0e7), ("Spread", 0.1), ("W0", 1.0e4), ("Strength", 1.0), ("
 
 def build():
     wipe("M_IcePlume")
-    g = G("M_IcePlume", {"ShadingModel": "MSM_Unlit", "BlendMode": "BLEND_Additive", "TwoSided": True, "bDisableDepthTest": True})
+    g = G("M_IcePlume", {"ShadingModel": "MSM_Unlit", "BlendMode": "BLEND_Additive", "TranslucencyPass": "MTP_BeforeDOF", "TwoSided": True, "bDisableDepthTest": True})
     pins = ["P", "C", "Ax", "Side", "SD", "Sun", "Tint", "Radiance", "Time"] + [n for n, _ in DATA]
     e = g.custom(CODE, pins, "CMOT_Float3", "ice jet", includes=["/Slonk/Plume.ush"])
     obj = g.node("ObjectPositionWS")

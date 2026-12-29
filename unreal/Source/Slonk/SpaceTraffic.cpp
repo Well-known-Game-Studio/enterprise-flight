@@ -103,7 +103,7 @@ FString ASpaceTraffic::NextShipName()
 	for (int32 Try = 0; Try < (int32)UE_ARRAY_COUNT(ShipNames); ++Try)
 	{
 		const FString N = FString::Printf(TEXT("USS %s"), ShipNames[ShipIndex++ % UE_ARRAY_COUNT(ShipNames)]);
-		bool bUsed = false; for (const TObjectPtr<ASpaceVessel>& V : Spawned) { bUsed |= V && V->GetDisplayName() == N; }
+		bool bUsed = PassedNames.Contains(N); for (const TObjectPtr<ASpaceVessel>& V : Spawned) { bUsed |= V && V->GetDisplayName() == N; }
 		if (!bUsed) { return N; }
 	}
 	// The table is spent: the same names with a numeral, the first numeral no ship carries.
@@ -112,7 +112,7 @@ FString ASpaceTraffic::NextShipName()
 	for (int32 Suffix = 2; ; ++Suffix)
 	{
 		const FString N = FString::Printf(TEXT("USS %s %d"), Base, Suffix);
-		bool bUsed = false; for (const TObjectPtr<ASpaceVessel>& V : Spawned) { bUsed |= V && V->GetDisplayName() == N; }
+		bool bUsed = PassedNames.Contains(N); for (const TObjectPtr<ASpaceVessel>& V : Spawned) { bUsed |= V && V->GetDisplayName() == N; }
 		if (!bUsed) { return N; }
 	}
 }
@@ -127,6 +127,9 @@ void ASpaceTraffic::SpawnPatrolShip(FRandomStream& Rng, const FVector& Loc, cons
 	if (!Ship) { return; }
 	if (Orbital)
 	{
+		// (The name she would have had is passed over, not left for the next: a ship's record goes by her name and says which station
+		// is her home, and all after her would be found at another's.)
+		PassedNames.Add(NextShipName());
 		Ship->CivilizationSeed=Orbital->CivilizationSeed;
 		Ship->ShipClass=SlonkYards::Patrol(Orbital->GetBuiltStyle(),Index);
 		Ship->Seed=Rng.RandRange(1,1<<20);

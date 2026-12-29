@@ -38,8 +38,9 @@ public:
 	/** What falls over the camera, as last read, and the sky it was read from. */
 	const SlonkPrecip::FPrecip& GetPrecip() const { return Precip; }
 	const SlonkPrecip::FSkyOver& GetSky() const { return Sky; }
-	/** How wet the ground about the camera is (0 dry, 1 soaked), as the terrain draws it (StepWetness). */
-	float GetWetness() const { return Wetness; }
+	/** How wet the ground about the camera is (0 dry, 1 soaked), as the terrain draws it (StepWetness, or as
+	 *  slonk.Weather.WetForce has it). */
+	float GetWetness() const { return WetDrawn; }
 	/** Lines for the readout (ship weather here): the sky over the camera, its temperature, what falls, what is drawn. */
 	FString Describe() const;
 
@@ -88,7 +89,7 @@ private:
 	float GiantTop = 0.f;
 	float GiantInner = 0.f;
 	bool bGiantZone = false;
-	float WetShown = -1.f;
+	float WetShown = -1.f, WetDrawn = 0.f;
 	/** The rain reaching the ground that the terrain was last given for its rings (mm an hour; -1: give it again). */
 	float RainShown = -1.f;
 };

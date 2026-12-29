@@ -33,7 +33,7 @@ INPUTS = ["P", "C", "Rad", "Bot", "Top", "Axis", "Off", "Sun", "OvA", "OvB", "Ag
 
 def build():
     wipe(NAME)
-    g = G(NAME, {"ShadingModel": "MSM_Unlit", "BlendMode": "BLEND_Additive", "TwoSided": True,
+    g = G(NAME, {"ShadingModel": "MSM_Unlit", "BlendMode": "BLEND_Additive", "TranslucencyPass": "MTP_BeforeDOF", "TwoSided": True,
                  "bUseTranslucencyVertexFog": True, "bComputeFogPerPixel": True, "bApplyCloudFogging": True})
     e = g.custom(CODE, INPUTS, "CMOT_Float3", "aurora from inside", includes=INCLUDES)
     obj = g.node("ObjectPositionWS")

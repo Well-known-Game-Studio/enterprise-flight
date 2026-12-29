@@ -236,6 +236,11 @@ private:
 	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> CloudMID;
 	TWeakObjectPtr<class APlanetBody> CloudStyledPlanet;
 	float CloudViewSamples = 0.6f;
+	/** How fast the view is going through its world's clouds, 0..1 (slonk.Clouds.FastSamples), by eighths; once a frame. */
+	float FastThroughClouds(const FVector& ViewLoc);
+	float CloudViewFast = 0.f;
+	FVector CloudViewAt = FVector::ZeroVector;
+	TWeakObjectPtr<class APlanetBody> CloudViewOf;
 	/** The layer's ReflectionViewSampleCountScale as last set (the sky light's capture of the clouds: the engine's 1 but in a deck). */
 	float CloudCaptureSamples = 1.f;
 	/** Which of our own materials the layer was last laid out for (a giant's decks, a world's clouds: their own spans;
@@ -244,6 +249,12 @@ private:
 	float CloudShadowExtentSet = 150.f;
 	/** How far the layer marches a view ray inside it, as it was last set, km (a giant's decks: further the higher). */
 	float CloudTraceSet = -1.f;
+	/** How far the layer is let down under its clouds' base now, km (APlanetBody::WorldCloudsDropKm). */
+	float CloudDropSet = 0.f;
+	/** The cloud shadow map's samples (CloudShadowRaySampleCountScale) with the layer as it stands, and set for how far it is
+	 *  let down now. */
+	static constexpr float CloudShadowSamples = 0.5f;
+	void ApplyCloudShadowSamples();
 	/** Inside a deck world's deck (APlanetBody::DeckSightKm), the renderer's r.VolumetricCloud.DistanceToSampleMaxCount
 	 *  brought in to nothing by Inside, so every ray takes the whole count of samples and none a whole number that changes
 	 *  with its length; put back to what it was with Inside 0, and as play ends (the variable is the process's, and

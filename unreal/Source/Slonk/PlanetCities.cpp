@@ -2158,13 +2158,15 @@ double SlonkCities::PaintedRoadCm(const FPlanetTerrainParams& P, const FCiviliza
 	return S.bRoad ? RoadCurveCm(Dir, S, Civ.Ways(), P.RadiusCm) : 1.0e9;
 }
 
-double SlonkCities::RoadShows(const FPlanetTerrainParams& P, const FCivilization& Civ, double DrawnSlope, double Wet, double Geo)
+double SlonkCities::RoadShows(const FPlanetTerrainParams& P, const FCivilization& Civ, double DrawnSlope, double Wet, double Geo, double Canyon)
 {
-	// terrain_material.py's road: (1 - saturate(slope * 8)) * saturate((wet - SettleWet + 0.1) * 5) * (1 - geoBuilt),
-	// SettleWet the people's WetMin (no lower than -1), geoBuilt the world's geology there where it has one.
+	// terrain_material.py's road: (1 - saturate(slope * 8)) * saturate((wet - SettleWet + 0.1) * 5) * (1 - geoBuilt)
+	// * (1 - smoothstep(0.2, 0.5, canyon)), SettleWet the people's WetMin (no lower than -1), geoBuilt the world's
+	// geology there where it has one.
 	const double SettleWet = FMath::Max((double)Civ.WetMin, -1.0);
 	const double GeoBuilt = P.Geology != EGeology::None ? FMath::SmoothStep(0.02, 0.1, Geo) : 0.0;
-	return (1.0 - FMath::Clamp(DrawnSlope * 8.0, 0.0, 1.0)) * FMath::Clamp((Wet - SettleWet + 0.1) * 5.0, 0.0, 1.0) * (1.0 - GeoBuilt);
+	return (1.0 - FMath::Clamp(DrawnSlope * 8.0, 0.0, 1.0)) * FMath::Clamp((Wet - SettleWet + 0.1) * 5.0, 0.0, 1.0) * (1.0 - GeoBuilt)
+		* (1.0 - FMath::SmoothStep(0.2, 0.5, Canyon));
 }
 
 bool SlonkCities::PaintedRoadWithin(const FPlanetTerrainParams& P, const FCivilization& Civ, const FVector& Dir, double Cm)

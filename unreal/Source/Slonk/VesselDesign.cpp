@@ -82,7 +82,7 @@ namespace SlonkDesign
 		}
 		const float Base = Class == EStarshipClass::Miranda ? 24300.f : Class == EStarshipClass::Excelsior ? 46700.f : 30500.f;
 		FRandomStream Dimensions(Key ^ 0x59d274);
-		return { Class, Key, static_cast<float>(Base * Dimensions.FRandRange(.92f, 1.08f)) };
+		return { Class, Key, float(Base * Dimensions.FRandRange(.92f, 1.08f)) };
 	}
 
 	FLayout Layout(EStarshipClass Class, int32 Seed)
@@ -90,8 +90,8 @@ namespace SlonkDesign
 		FRandomStream Shape(Seed ^ 0x154e7b);
 		if (Class == EStarshipClass::Freighter)
 		{
-			return { Shape.RandRange(3, 6), static_cast<float>(Shape.FRandRange(.155f, .195f)), static_cast<float>(Shape.FRandRange(.04f, .065f)) };
+			return { Shape.RandRange(3, 6), float(Shape.FRandRange(.155f, .195f)), float(Shape.FRandRange(.04f, .065f)) };
 		}
-		return { Shape.RandRange(3, 6), static_cast<float>(Shape.FRandRange(.23f, .34f)), static_cast<float>(Shape.FRandRange(.05f, .16f)) };
+		return { Shape.RandRange(3, 6), float(Shape.FRandRange(.23f, .34f)), float(Shape.FRandRange(.05f, .16f)) };
 	}
 }

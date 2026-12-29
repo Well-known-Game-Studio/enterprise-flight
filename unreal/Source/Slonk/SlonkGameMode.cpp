@@ -46,6 +46,16 @@ static TAutoConsoleVariable<float> CVarCloudsDeckSamples(TEXT("slonk.Clouds.Deck
 // from 300 km up as any world's), more as the sun is lower (ASlonkGameMode::UpdateSkyAtmosphere: up to 2.5 times).
 static TAutoConsoleVariable<float> CVarGiantDeckSamples(TEXT("slonk.Giant.DeckSamples"), 0.6f,
 	TEXT("Among a giant's decks with the sun 30 degrees up or more, the cloud layer's ViewSampleCountScale (of the renderer's 96 samples a ray; as 1/sin of the sun's height under that, up to 2.5 times from some 11.5 degrees down, eased back out between 3 and 9 degrees under the horizon; 0.3 from 300 km up as for any world)"));
+// Under and among a world's clouds a ray low in the sky runs a hundred km and more through their layer, its samples km apart:
+// a small cloud there was hit by one ray and missed by the next, and stood as a patch of dots. More of them there.
+static TAutoConsoleVariable<float> CVarCloudsLowSamples(TEXT("slonk.Clouds.LowSamples"), 3.f,
+	TEXT("Under and among a world's clouds in depth, the cloud layer's ViewSampleCountScale (of the renderer's 96 samples a ray), eased to 0.6 over the 20 km above them"));
+// The renderer smooths what is left over some frames, each taking its samples at other places. A view flying through the clouds
+// at a km a second has moved on before it has, and the clouds before it came apart in specks: more samples then.
+static TAutoConsoleVariable<float> CVarCloudsFastSamples(TEXT("slonk.Clouds.FastSamples"), 7.f,
+	TEXT("As slonk.Clouds.LowSamples, for a view moving through the clouds at 800 m a second and more (from 150 m a second, eased)"));
+static TAutoConsoleVariable<float> CVarCloudsAmongSamples(TEXT("slonk.Clouds.AmongSamples"), 7.f,
+	TEXT("As slonk.Clouds.LowSamples, for a view in among a world's clouds (APlanetBody::WorldCloudsAmong)"));
 static TAutoConsoleVariable<float> CVarCloudsLightScale(TEXT("slonk.Clouds.LightScale"), 1.93f,
 	TEXT("How much brighter the sun lights a world's clouds in depth than the engine's scattering has it (the light's cloud scattered luminance scale while they are drawn: its multiple scattering is an approximation, and the shell they hand over to is lit brighter)"));
 static TAutoConsoleVariable<float> CVarCloudsShadowKmPerKm(TEXT("slonk.Clouds.ShadowKmPerKm"), 5.f,
@@ -568,7 +578,7 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 				// The shadow map ray-marches the layer per texel: 512 square cost 10 ms on an M1 Pro, 256 costs 3,
 				// and cloud shadows are soft anyway.
 				LightComp->CloudShadowMapResolutionScale = 0.5f;
-				LightComp->CloudShadowRaySampleCountScale = 0.5f;
+				LightComp->CloudShadowRaySampleCountScale = CloudShadowSamples;
 				LightComp->MarkRenderStateDirty();
 			}
 		}
@@ -673,18 +683,24 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 		if (OnSurface < 0.02f) { OnSurface = 0.f; }
 		else if (OnSurface > 0.98f) { OnSurface = 1.f; }
 		const float Strength = OnSurface > 0.f ? CloudShadowStrength : 0.f;
+		// (On the air it goes as she climbs out of the clouds: APlanetBody::CloudShadeOnAir. A giant's goes by its own rule.
+		// In steps of 0.05, each from where it was last set, so one height held does not set it to and fro.)
+		const float AirShare = GiantShadowEased >= 0.f ? 1.f : AtmospherePlanet->CloudShadeOnAir(AltitudeKm);
+		const float OnAir = OnSurface * AirShare;
 		const float Step = GiantShadowEased >= 0.f ? 0.05f : 0.02f;
 		for (TActorIterator<ADirectionalLight> It(World); It; ++It)
 		{
 			if (UDirectionalLightComponent* LightComp = Cast<UDirectionalLightComponent>(It->GetLightComponent()))
 			{
 				const float Had = LightComp->CloudShadowOnSurfaceStrength;
+				const float HadOnAir = LightComp->CloudShadowOnAtmosphereStrength;
 				const bool bEnd = Had != OnSurface && (OnSurface == 0.f || OnSurface == 1.f);
-				if (bEnd || FMath::Abs(Had - OnSurface) > Step || LightComp->CloudShadowStrength != Strength
-					|| LightComp->CloudShadowOnAtmosphereStrength != OnSurface)
+				// (All of the ground's again, or none.)
+				const bool bAirEnd = AirShare >= 1.f ? HadOnAir != Had : AirShare <= 0.f && HadOnAir != 0.f;
+				if (bEnd || bAirEnd || FMath::Abs(Had - OnSurface) > Step || FMath::Abs(HadOnAir - OnAir) > 0.05f || LightComp->CloudShadowStrength != Strength)
 				{
 					LightComp->CloudShadowOnSurfaceStrength = OnSurface;
-					LightComp->CloudShadowOnAtmosphereStrength = OnSurface;
+					LightComp->CloudShadowOnAtmosphereStrength = OnAir;
 					LightComp->CloudShadowStrength = Strength;
 					LightComp->MarkRenderStateDirty();
 				}
@@ -891,6 +907,16 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 				CloudTraceSet = WantTrace;
 				VolumetricCloud->SetTracingMaxDistance(WantTrace);
 			}
+			// The layer let down while the camera is in among a world's clouds, its top where it was
+			// (APlanetBody::WorldCloudTraceKm).
+			const float WantDrop = WorldClouds ? AtmospherePlanet->WorldCloudsDropKm(AltitudeKm, CloudDropSet > 0.f) : 0.f;
+			if (WantDrop != CloudDropSet)
+			{
+				VolumetricCloud->SetLayerBottomAltitude(VolumetricCloud->LayerBottomAltitude + CloudDropSet - WantDrop);
+				VolumetricCloud->SetLayerHeight(VolumetricCloud->LayerHeight + WantDrop - CloudDropSet);
+				CloudDropSet = WantDrop;
+			}
+			ApplyCloudShadowSamples();
 			// Our own clouds are lit as the shell is, at its height (WorldClouds.ush's SlonkSunGain): the sky's air and haze
 			// as they are now, each a km at the sky's ground, their scale heights, and how far that ground lies under the sea.
 			if (UMaterialInstanceDynamic* WC = Cast<UMaterialInstanceDynamic>(WorldClouds))
@@ -917,7 +943,7 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			}
 			// From orbit the layer is a texture on a disc, not a sky overhead: fewer samples per ray do, and the
 			// cost from low orbit (a third again on top of the frame at 300 km) comes back down.
-			// 0.6 inside the atmosphere, 0.3 from 300 km up: measured at 300 km the layer went from 10 ms to under 1 at
+			// 0.6 inside the atmosphere (more under and among a world's own clouds, below), 0.3 from 300 km up: measured at 300 km the layer went from 10 ms to under 1 at
 			// 720p with no visible change, and from 900 km it is 3 ms either way.
 			const float High = FMath::Clamp((float)((BestRadii - 1.0) * RadiusKm / 300.0), 0.f, 1.f);
 			// (Inside a deck world's deck, where every ray takes them all, slonk.Clouds.DeckSamples: at 0.3 its 28 samples
@@ -937,6 +963,15 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			// and only among the decks, eased out over them as they are (from higher up it was not seen, nor measured): at 0.6
 			// some 0.55 ms at 60 km, at 1.5 some 1.25.)
 			float Near = 0.6f;
+			if (WorldClouds)
+			{
+				const float TopKm = VolumetricCloud->LayerBottomAltitude + VolumetricCloud->LayerHeight;
+				// (Not over a deck world's deck, whose top has no small clouds to miss, nor in the haze on it.)
+				const float NoSmall = FMath::Max(FMath::SmoothStep(TopKm, TopKm + 20.f, (float)AltitudeKm), FMath::SmoothStep(0.8f, 1.f, S.CloudDeck));
+				float Low = CVarCloudsLowSamples.GetValueOnGameThread();
+				Low = FMath::Lerp(Low, FMath::Max(CVarCloudsAmongSamples.GetValueOnGameThread(), Low), AtmospherePlanet->WorldCloudsAmong(AltitudeKm));
+				Near = FMath::Lerp(FMath::Max(FMath::Lerp(Low, FMath::Max(CVarCloudsFastSamples.GetValueOnGameThread(), Low), FastThroughClouds(ViewLoc)), 0.05f), 0.6f, NoSmall);
+			}
 			if (Decks)
 			{
 				const FVector Up = (ViewLoc - AtmospherePlanet->GetActorLocation()).GetSafeNormal();
@@ -965,6 +1000,8 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			// engine's simple cloud material reads a coverage bias (its default -0.2 is a scattered sky) and a
 			// density per metre (0.008 is a cumulus), and a deck pushes the bias up so the gaps close.
 			CloudStyledPlanet = AtmospherePlanet;
+			CloudDropSet = 0.f;
+			ApplyCloudShadowSamples();
 			// The layer's altitude is measured from the Sky Atmosphere's ground, which sits 0.05% of the radius under
 			// the surface (see SetBottomRadius above): without the offset every layer was 3 km low, with its bottom
 			// under the sea, where the ocean surface cut the ray march into dark arcs from orbit.
@@ -1047,6 +1084,24 @@ void ASlonkGameMode::ApplySkyLightColor(const FLinearColor& Color)
 // session ended in a deck and the next begun in one do not take the held value for its own.
 static float GDeckSightSavedKm = -1.f;
 
+float ASlonkGameMode::FastThroughClouds(const FVector& ViewLoc)
+{
+	// (In the world's own axes: the scene is shifted onto the ship as she goes, and a world turns with its clouds and a ship
+	// hovering over it, at its equator some 460 m a second.)
+	const FVector Now = AtmospherePlanet->GetActorTransform().InverseTransformPositionNoScale(ViewLoc);
+	const float Dt = GetWorld()->GetDeltaSeconds();
+	if (Dt > KINDA_SMALL_NUMBER)
+	{
+		const float MetresPerSec = CloudViewOf.Get() == AtmospherePlanet ? (float)(FVector::Dist(Now, CloudViewAt) / 100.0) / Dt : 0.f;
+		// (Over half a second or so, so a step of the camera's is not a flight.)
+		CloudViewFast = FMath::FInterpTo(CloudViewFast, FMath::SmoothStep(150.f, 800.f, MetresPerSec), Dt, 3.f);
+		CloudViewAt = Now;
+		CloudViewOf = AtmospherePlanet;
+	}
+	// (By eighths, so a speed that wavers does not set the layer's count every frame.)
+	return FMath::RoundToFloat(8.f * CloudViewFast) / 8.f;
+}
+
 void ASlonkGameMode::ApplyDeckSightCount(float Inside)
 {
 	static IConsoleVariable* Count = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VolumetricCloud.DistanceToSampleMaxCount"));
@@ -1070,6 +1125,26 @@ void ASlonkGameMode::ApplyDeckSightCount(float Inside)
 // The way's own value while the view from high up holds it (negative while none does): the process's, as
 // GDeckSightSavedKm's.
 static int32 GCloudUpsamplingSaved = -1;
+
+void ASlonkGameMode::ApplyCloudShadowSamples()
+{
+	// (The cloud shadow map spreads its samples over the whole layer, the empty air under the clouds with it while the layer is
+	// let down: as many more then, so they stand as close in the clouds as before; and twice that. A ray that meets no cloud is
+	// kept as one met at the layer's bottom, and blurred with those beside it: the layer let down, the few that slip between
+	// two samples drew the shadow's top down past a ship in among the clouds, and she was lit, by up to 38 levels of 255, with
+	// one right over her. At twice as many she is as she was, within 4.)
+	const float Height = VolumetricCloud ? VolumetricCloud->LayerHeight : 0.f;
+	const float Want = CloudShadowSamples * (CloudDropSet > 0.f && Height > CloudDropSet ? 2.f * Height / (Height - CloudDropSet) : 1.f);
+	for (TActorIterator<ADirectionalLight> It(GetWorld()); It; ++It)
+	{
+		UDirectionalLightComponent* LightComp = Cast<UDirectionalLightComponent>(It->GetLightComponent());
+		if (LightComp && LightComp->bCastCloudShadows && !FMath::IsNearlyEqual(LightComp->CloudShadowRaySampleCountScale, Want, 0.005f))
+		{
+			LightComp->CloudShadowRaySampleCountScale = Want;
+			LightComp->MarkRenderStateDirty();
+		}
+	}
+}
 
 void ASlonkGameMode::ApplyCloudUpsampling(double HeightKm)
 {
