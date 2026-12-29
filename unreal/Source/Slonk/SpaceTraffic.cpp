@@ -138,6 +138,9 @@ void ASpaceTraffic::SpawnPatrolShip(FRandomStream& Rng, const FVector& Loc, cons
 		case EStarshipClass::D7: Ship->SizeCm=22800.f; break;
 		case EStarshipClass::RomulanScout: Ship->SizeCm=9600.f; break;
 		case EStarshipClass::RomulanEscort: Ship->SizeCm=24600.f; break;
+		case EStarshipClass::OrionMerchant: Ship->SizeCm=24800.f; break;
+		case EStarshipClass::OrionPirate: Ship->SizeCm=17200.f; break;
+		case EStarshipClass::OrionInterceptor: Ship->SizeCm=4800.f; break;
 		default: Ship->SizeCm=VisitorLength; break;
 		}
 		Ship->VesselName=FString::Printf(TEXT("%s Patrol %d"),*Orbital->VesselName,Index+1);
@@ -275,7 +278,7 @@ void ASpaceTraffic::PopulateWith(const TArray<APlanetBody*>& Planets, FRandomStr
 			const int32 Key=SlonkCulture::WorldKey(Planet->GetPeople(),SystemDraw);
 			FRandomStream Design(SystemDraw);
 			auto Family=Key?EStationStyle::NativeOrbital:SlonkDesign::ResolveStation(EStationStyle::Auto,Design);
-			if (Key) { Family=SlonkYards::ForSpecies(Planet->GetPeople().Species); }
+			if (Key) { Family=SlonkYards::ForSpecies(Planet->GetPeople().Species,SystemDraw); }
 			SpawnStation(Name,Family,Loc,ShipsPerStation,Key?Key:SystemDraw);
 		}
 		else { SpawnStationAt(Name, Stock, Loc, Rng); }
@@ -359,12 +362,12 @@ void ASpaceTraffic::SpawnStartShips()
 	FString YardSpecies;
 	if (FParse::Value(FCommandLine::Get(),TEXT("SlonkYard="),YardSpecies))
 	{
-		const EStationStyle Style=SlonkYards::ForSpecies(YardSpecies);
+		int32 YardSeed=67;
+		FParse::Value(FCommandLine::Get(),TEXT("SlonkYardSeed="),YardSeed);
+		const EStationStyle Style=SlonkYards::ForSpecies(YardSpecies,YardSeed);
 		if (SlonkYards::IsYard(Style))
 		{
-			int32 YardSeed=67;
-			FParse::Value(FCommandLine::Get(),TEXT("SlonkYardSeed="),YardSeed);
-			const TCHAR* Label=Style==EStationStyle::KlingonFortress ? TEXT("Klingon Fortress") : TEXT("Romulan Aerie");
+			const TCHAR* Label=SlonkYards::YardName(Style);
 			SpawnStation(Label,Style,Base+Player->GetActorForwardVector()*650000.,2,YardSeed);
 		}
 	}

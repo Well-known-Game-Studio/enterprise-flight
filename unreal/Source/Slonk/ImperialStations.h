@@ -3,11 +3,16 @@
 
 namespace SlonkYards
 {
+	inline bool IsOrionYard(EStationStyle S)
+	{
+		return S==EStationStyle::OrionExchange || S==EStationStyle::OrionRefuge || S==EStationStyle::OrionSalvage;
+	}
 	inline bool IsYard(EStationStyle S)
 	{
-		return S==EStationStyle::KlingonFortress || S==EStationStyle::RomulanAerie;
+		return S==EStationStyle::KlingonFortress || S==EStationStyle::RomulanAerie || IsOrionYard(S);
 	}
-	EStationStyle ForSpecies(const FString& Species);
+	EStationStyle ForSpecies(const FString& Species,int32 Seed=0);
+	const TCHAR* YardName(EStationStyle S);
 	EStarshipClass Patrol(EStationStyle S, int32 Index);
 	void Geometry(EStationStyle S,int32 Seed,double Diameter,UDynamicMesh* Hull,UDynamicMesh* Lights,UDynamicMesh* Windows);
 	void Build(ASpaceStation& Station, UDynamicMesh* Hull, UDynamicMesh* Lights, UDynamicMesh* Windows);

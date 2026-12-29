@@ -141,4 +141,78 @@ bool FSlonkImperialYardTest::RunTest(const FString&)
 	}
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkOrionYardTest, "Slonk.Vessel.OrionYards",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FSlonkOrionYardTest::RunTest(const FString&)
+{
+	using namespace SlonkYards;
+	const auto Trade=EStationStyle::OrionExchange, Depot=EStationStyle::OrionRefuge, Scrap=EStationStyle::OrionSalvage;
+	TSet<uint32> Variants;
+	for(int Seed:{65,80,66,81,67,82})
+	{
+		const auto Style=ForSpecies(TEXT("ORION"),Seed);
+		TestTrue(TEXT("Stable Orion site"),Style==(Seed%5==0?Trade:Seed%5==1?Depot:Scrap));
+		TestTrue(TEXT("Interceptor and role-specific lead"),
+			Patrol(Style,0)==(Style==Depot?EStarshipClass::OrionPirate:EStarshipClass::OrionMerchant)
+			&& Patrol(Style,1)==EStarshipClass::OrionInterceptor);
+		const double D=180000.;
+		uint32 Original=0;
+		for(int Pass=0;Pass<2;++Pass)
+		{
+			auto* H=NewObject<UDynamicMesh>();
+			auto* BeaconMesh=NewObject<UDynamicMesh>();
+			auto* W=NewObject<UDynamicMesh>();
+			Geometry(Style,Seed,D,H,BeaconMesh,W);
+			int Invalid=0;
+			uint32 Shape=0;
+			for(auto* Part:{H,BeaconMesh,W})
+			{
+				const auto& Mesh=Part->GetMeshRef();
+				TestTrue(TEXT("Populated mesh"),Mesh.TriangleCount()>0);
+				for(int I:Mesh.TriangleIndicesItr())
+				{
+					const int Slot=Mesh.Attributes()->GetMaterialID()->GetValue(I);
+					if(Slot<0 || Slot>(Part==H?6:0) || !(Mesh.GetTriArea(I)>.001)) { ++Invalid; }
+					Shape=HashCombineFast(Shape,GetTypeHash(Slot));
+				}
+				for(int I:Mesh.VertexIndicesItr())
+				{
+					const FVector V=Mesh.GetVertex(I)/D;
+					if(!(V.Size()<.60)) { ++Invalid; }
+					Shape=HashCombineFast(Shape,GetTypeHash(V));
+				}
+			}
+			TestEqual(TEXT("Material slots, bounds and triangle area"),Invalid,0);
+			if(Pass) { TestEqual(TEXT("Repeatable cargo, layout and finish"),Shape,Original); continue; }
+			Original=Shape;
+			Variants.Add(Shape);
+			const int Count=Style==Trade?FRandomStream(Seed).RandRange(3,5):1;
+			const double Threshold=Style==Trade?.22:Style==Depot?.05:-.15;
+			const auto& Solid=H->GetMeshRef();
+			for(int Bay=0;Bay<Count;++Bay)
+			{
+				const FRotator Frame(0,360.*Bay/Count,0);
+				for(double Y:{-.042,0.,.042})
+				{
+					for(double Z:{-.019,.019})
+					{
+						const FVector Start=Frame.RotateVector(FVector(.55,Y,Z))*D;
+						const FVector End=Frame.RotateVector(FVector(Threshold,Y,Z))*D;
+						bool Blocked=false;
+						for(int I:Solid.TriangleIndicesItr())
+						{
+							FVector A,B,C,Hit,Normal;
+							Solid.GetTriVertices(I,A,B,C);
+							if(FMath::SegmentTriangleIntersection(Start,End,A,B,C,Hit,Normal)) { Blocked=true; break; }
+						}
+						TestFalse(TEXT("Berth approach unobstructed"),Blocked);
+					}
+				}
+			}
+		}
+	}
+	TestEqual(TEXT("Distinct sites"),Variants.Num(),6);
+	return true;
+}
 #endif

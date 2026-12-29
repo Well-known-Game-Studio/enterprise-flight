@@ -537,3 +537,11 @@ The Klingon repair arms carry lift towers, handling cranes, outside pipe runs an
 Patrol assignments use the study lengths. Klingon yards receive a 214 m K’t’inga and a 228 m D7. Romulan yards receive a 246 m escort and a 96 m scout. The variation in size on other visitor hulls remains unchanged. The separate scale study places a 1,353 m D’deridex outside a 2 km station. The large warbird remains outside the smaller forward berths.
 
 The yard automation test traces three parallel approach lines against the hull triangles at each entrance. This checks for crosswalls up to the threshold. Clearance for the wings of an individual craft still depends on its size and attitude.
+
+## R90 · Orion facilities
+
+Use `-SlonkYard=Orion` with `-SlonkYardSeed=65` for an exchange, `66` for a storage depot with a concealed pirate berth or `67` for a salvage yard. Seeds 80, 81 and 82 show another example of each. The same styles are selectable on ASpaceStation as OrionExchange, OrionRefuge and OrionSalvage. A seed selects the layout, pier or tank count and the stacks of individually banded containers.
+
+The exchange has a central market with lit galleries and radial freight piers. The depot hides its lock behind a bank of cylindrical tanks when viewed from the negative X side. Approach on local positive X under the container shelf. Concealment comes from the layout and the storage depot name. There is no sensor masking. The open yard has a deep channel with lifting frames above and stripped drive rings on a cradle below. All three use the same container fittings and compatible dock widths, with different hull finishes, lighting and traffic.
+
+The preview spawns one interceptor and a merchant or pirate according to the site's role. The comparison captures stage all three ship classes at a nominal 1.8 km station. Cargo, cranes and lock doors are fixed geometry. The `Slonk.Vessel.OrionYards` automation test checks six seeds, station and patrol selection, repeatability, triangle areas, slot indices, bounds and six approach rays per berth. These sample lines are a geometry check, not a whole-ship collision simulation.

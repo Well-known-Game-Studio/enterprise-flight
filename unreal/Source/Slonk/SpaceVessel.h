@@ -485,6 +485,9 @@ enum class EStationStyle : uint8
 	NativeOrbital,
 	KlingonFortress,
 	RomulanAerie,
+	OrionExchange,
+	OrionRefuge,
+	OrionSalvage,
 };
 
 /** A space station after one of the film-era installations; spins slowly. */
