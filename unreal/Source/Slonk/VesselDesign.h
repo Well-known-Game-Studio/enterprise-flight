@@ -61,8 +61,19 @@ namespace SlonkDesign
 
 	inline bool IsVulcan(EStarshipClass Class)
 	{
-		return Class==EStarshipClass::VulcanSurvey || Class==EStarshipClass::VulcanCruiser;
+		return Class==EStarshipClass::VulcanSurvey || Class==EStarshipClass::VulcanCruiser ||
+			Class==EStarshipClass::VulcanLaunch;
 	}
+
+	// Normalized launch cycle. Travel is relative to the cruiser so floating
+	// origin shifts and carrier movement do not displace the craft.
+	inline constexpr float VulcanLaunchScale=.085f;
+	inline float VulcanCycleFold(float T)
+	{
+		return FMath::Clamp(FMath::Min(T,1.f-T)/.15f,0.f,1.f);
+	}
+
+	FTransform VulcanLaunchPose(float Length,float Phase);
 
 	inline constexpr double VulcanPivotX=-.154;
 	inline FTransform VulcanDrivePose(float Length,float Phase)

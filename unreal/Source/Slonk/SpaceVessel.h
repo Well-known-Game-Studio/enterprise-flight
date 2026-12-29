@@ -235,6 +235,7 @@ enum class EStarshipClass : uint8
 	AndorianPatrol,
 	VulcanSurvey,
 	VulcanCruiser,
+	VulcanLaunch,
 };
 
 /** Saucer, neck, engineering hull, pylons and nacelles after one of the film-era Starfleet classes. Patrols around
@@ -256,6 +257,17 @@ public:
 	/** The class actually built (resolved from the seed when ShipClass is Auto). */
 	UFUNCTION(BlueprintPure, Category = "Ship")
 	EStarshipClass GetBuiltClass() const;
+
+	/** Run a complete local launch, circuit and recovery from the deployed pose. */
+	UFUNCTION(BlueprintCallable, Category = "Ship|Vulcan")
+	bool StartVulcanSortie();
+
+	/** Direct cinematic control. Stops automatic playback and poses the cradle and drive. */
+	UFUNCTION(BlueprintCallable, Category = "Ship|Vulcan")
+	void SetVulcanSortiePhase(float Phase);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|Vulcan", meta = (ClampMin = "1"))
+	float VulcanSortieSeconds=30.f;
 
 	/** Fold the Vulcan cruiser drive into the horizontal plane, or return to vertical. */
 	UFUNCTION(BlueprintCallable, Category = "Ship|Vulcan")
@@ -360,6 +372,12 @@ protected:
 private:
 	UPROPERTY(Transient) TObjectPtr<UDynamicMeshComponent> VulcanRotor;
 	UPROPERTY(Transient) TObjectPtr<UDynamicMeshComponent> VulcanLiner;
+	UPROPERTY(Transient) TObjectPtr<UDynamicMeshComponent> LaunchHull;
+	UPROPERTY(Transient) TObjectPtr<UDynamicMeshComponent> LaunchGlow;
+	UPROPERTY(Transient) TObjectPtr<UDynamicMeshComponent> LaunchWindows;
+	bool bPlayingSortie=false;
+	float SortiePhase=0.f;
+	void ApplySortiePose();
 	float VulcanDrivePhase=0.f;
 	void PickWaypoint();
 	bool bAwayRun = false;

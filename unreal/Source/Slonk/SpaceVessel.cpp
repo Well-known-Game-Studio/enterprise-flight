@@ -1555,6 +1555,15 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 	FShipLayout Lay;
 	FShipCtx C{ HM, GM, WarmMesh, Rng, L, Lay };
 	const EStarshipClass BuiltClass = SlonkDesign::ResolveShip(ShipClass, Rng);
+	for (auto* Part : {LaunchHull.Get(),LaunchGlow.Get(),LaunchWindows.Get()})
+	{
+		if (Part) { Part->DestroyComponent(); }
+	}
+	LaunchHull=nullptr;
+	LaunchGlow=nullptr;
+	LaunchWindows=nullptr;
+	bPlayingSortie=false;
+	SortiePhase=0.f;
 	if (VulcanRotor) { VulcanRotor->DestroyComponent(); VulcanRotor=nullptr; }
 	if (VulcanLiner) { VulcanLiner->DestroyComponent(); VulcanLiner=nullptr; }
 	if (SlonkDesign::IsVulcan(BuiltClass))
@@ -1599,6 +1608,14 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 			VulcanRotor=MovingPart(Rotor,Hull,true);
 			VulcanLiner=MovingPart(Liner,Glow,false);
 			SetVulcanDrivePhase(VulcanDrivePhase);
+			auto *Body=Scratch(), *Drive=Scratch(), *Windows=Scratch();
+			TArray<FRunningLight> UnusedNav;
+			SlonkDesign::BuildVulcan(EStarshipClass::VulcanLaunch,Seed,L*SlonkDesign::VulcanLaunchScale,
+				Body,Drive,Windows,UnusedNav);
+			LaunchHull=MovingPart(Body,Hull,true);
+			LaunchGlow=MovingPart(Drive,Glow,false);
+			LaunchWindows=MovingPart(Windows,GlowWarm,false);
+			ApplySortiePose();
 		}
 		return;
 	}
@@ -1851,6 +1868,9 @@ void AProceduralStarship::OnMeshesBuilt()
 			for (auto& Mat : AccentMIDs) { Materials.Add(Mat.Get()); }
 			VulcanRotor->ConfigureMaterialSet(Materials);
 			VulcanLiner->ConfigureMaterialSet({GlowMID.Get()});
+			LaunchHull->ConfigureMaterialSet(Materials);
+			LaunchGlow->ConfigureMaterialSet({GlowMID.Get()});
+			LaunchWindows->ConfigureMaterialSet({WarmMID.Get()});
 		}
 		for (int I=0; I<AccentMIDs.Num(); ++I) { VulcanFinish(AccentMIDs[I],SizeCm,Seed,I+1); }
 	}
@@ -1998,6 +2018,33 @@ void AProceduralStarship::EnsureHome()
 	bHomeSet = true;
 }
 
+void AProceduralStarship::ApplySortiePose()
+{
+	const FTransform Pose=SlonkDesign::VulcanLaunchPose(SizeCm,SortiePhase);
+	for (auto* Part : {LaunchHull.Get(),LaunchGlow.Get(),LaunchWindows.Get()})
+	{
+		if (Part) { Part->SetRelativeTransform(Pose); }
+	}
+}
+
+bool AProceduralStarship::StartVulcanSortie()
+{
+	if (!LaunchHull || bPlayingSortie || VulcanDrivePhase>0.f || (SortiePhase>0.f && SortiePhase<1.f)) { return false; }
+	SortiePhase=0.f;
+	bStowVulcanDrive=false;
+	bPlayingSortie=true;
+	return true;
+}
+
+void AProceduralStarship::SetVulcanSortiePhase(float Phase)
+{
+	if (!LaunchHull) { return; }
+	bPlayingSortie=false;
+	SortiePhase=FMath::Clamp(Phase,0.f,1.f);
+	SetVulcanDrivePhase(SlonkDesign::VulcanCycleFold(SortiePhase));
+	ApplySortiePose();
+}
+
 void AProceduralStarship::SetVulcanDrivePhase(float Phase)
 {
 	VulcanDrivePhase=FMath::Clamp(Phase,0.f,1.f);
@@ -2010,7 +2057,14 @@ void AProceduralStarship::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 	const float TargetPhase=bStowVulcanDrive?1.f:0.f;
-	if (VulcanRotor && VulcanDrivePhase!=TargetPhase)
+	if (bPlayingSortie)
+	{
+		SortiePhase=FMath::Min(1.f,SortiePhase+DeltaTime/FMath::Max(1.f,VulcanSortieSeconds));
+		SetVulcanDrivePhase(SlonkDesign::VulcanCycleFold(SortiePhase));
+		ApplySortiePose();
+		if (SortiePhase>=1.f) { bPlayingSortie=false; }
+	}
+	else if (VulcanRotor && (SortiePhase<=0.f || SortiePhase>=1.f) && VulcanDrivePhase!=TargetPhase)
 	{
 		SetVulcanDrivePhase(FMath::FInterpConstantTo(VulcanDrivePhase,TargetPhase,DeltaTime,
 			1.f/FMath::Max(.1f,VulcanDriveSeconds)));
@@ -2388,6 +2442,9 @@ void AProceduralStarship::SetMainVisible(bool bVisible)
 {
 	const bool bHull = bVisible && CloakPhase < 1.f;
 	const bool bLit = bHull && CloakPhase < .19f;
+	if (LaunchHull) { LaunchHull->SetVisibility(bHull); }
+	if (LaunchGlow) { LaunchGlow->SetVisibility(bLit); }
+	if (LaunchWindows) { LaunchWindows->SetVisibility(bLit); }
 	if (VulcanRotor) { VulcanRotor->SetVisibility(bHull); }
 	if (VulcanLiner) { VulcanLiner->SetVisibility(bLit); }
 	if (Hull) { Hull->SetVisibility(bHull); }

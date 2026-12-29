@@ -384,6 +384,16 @@ The moving hull and liner share a local transform. The structural part has query
 
 Slonk.Vessel.VulcanTravel samples 37 poses per seed, checking the pivot and rotating geometry against the stationary hull with the engaged spindle sockets excluded. The cinematic showcase uses direct phase control at a fixed frame rate with actor collision disabled.
 
+## R79 — Vulcan launch and recovery
+
+Choose VulcanLaunch on AProceduralStarship for the standalone craft. Set SizeCm to 2992 to match a 352 m cruiser. The attached model uses the same generator at 8.5% of the parent length. The stern has an open well with raised copper sides, a ribbed floor, seating rails and guide lights.
+
+On a VulcanCruiser call StartVulcanSortie with the ring upright and the craft docked. A false return means the craft is absent, already in flight or the drive is folded. The default VulcanSortieSeconds is 30. The cycle folds the drive, lifts the launch clear, banks through a port circuit, seats it and deploys the drive again. SetVulcanSortiePhase stops automatic playback and sets the entire sequence to a normalized position. Use 0 or 1 to reset to a docked pose. The separate drive control resumes at the endpoints.
+
+Flight is a parent-relative animation. It follows the cruiser through origin shifts and does not spawn an AI pilot, transfer passengers, or switch player control. The independent class is available for separate placement. The cinematic uses the phase control with actor collision disabled.
+
+Slonk.Vessel.VulcanSortie checks standalone geometry, material slots, lights, the terminal docking transform and 121 sampled positions on each of seeds 63, 64 and 65. The three launch mesh layers are tested against the fixed hull, drive structure and drive liner. These are sampled triangle intersection checks.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.

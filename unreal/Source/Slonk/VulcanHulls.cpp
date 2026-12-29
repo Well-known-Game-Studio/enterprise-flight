@@ -6,6 +6,19 @@ namespace SlonkDesign
 {
 	using namespace SlonkMesh;
 
+	FTransform VulcanLaunchPose(float Length,float Phase)
+	{
+		const double T=FMath::Clamp(double(Phase),0.,1.);
+		const double Lift=FMath::SmoothStep(.15,.315,FMath::Min(T,1.-T));
+		const double U=FMath::SmoothStep(.29,.71,T);
+		const double A=2.*PI*U;
+		const double S=FMath::Sin(A),C=FMath::Cos(A);
+		const FVector P(-.442+.623*S,-.346*(1.-C),.059+.187*Lift+.045*(1.-C));
+		const double Yaw=FMath::RadiansToDegrees(FMath::Atan2(-.346*S,.623*C));
+		const double Bank=FMath::Square(FMath::Sin(PI*U));
+		return FTransform(FRotator(4.*S,Yaw,-22.*Bank),P*Length);
+	}
+
 	void BuildVulcan(EStarshipClass Class,int32 Seed,float L,UDynamicMesh* H,
 		UDynamicMesh* G,UDynamicMesh* W,TArray<FRunningLight>& Lamps,UDynamicMesh* Rotor,UDynamicMesh* Liner)
 	{
@@ -81,6 +94,43 @@ namespace SlonkDesign
 				Box(Drive,(C+Out*(Radius-.961*Wall))*L,FVector(HalfLength*.962,Wall*.18,.005)*L,Rot);
 			}
 		};
+		if (Class==EStarshipClass::VulcanLaunch)
+		{
+			// The independent craft and the cruiser attachment share this local origin.
+			Lathe(0,{},{{0,-.5},{.063,-.483},{.09,-.39},{.092,-.217},{.128,-.04},
+				{.174,.127},{.163,.246},{.101,.382},{.032,.478},{0,.5}},.666,1.);
+			Lathe(3,-Z*.054,{{0,-.422},{.065,-.29},{.125,.06},{.097,.27},{0,.45}},.54,1.);
+			Lathe(2,Z*.078,{{0,-.114},{.089,.032},{.137,.17},{.102,.291},{0,.416}},.44,1.);
+			Lathe(1,Z*.115,{{0,.01},{.084,.12},{.095,.203},{.067,.285},{0,.345}},.56,1.1);
+			Lathe(4,Z*.157,{{0,.072},{.032,.152},{.019,.227},{0,.253}},.37,1.);
+			// The miniaturized annulus uses the same copper lips as the parent.
+			Ring(-.245,.248,.052,.028,16);
+			for (double S : {-1.,1.})
+			{
+				const FVector V=Y*S;
+				CurrentMaterialID()=0;
+				Extrude(H,{},X,V,Scaled({{-.376,.055},{-.265,.246},{-.21,.246},
+					{-.147,.159},{.026,.091}},L,L),L*.037);
+				CurrentMaterialID()=2;
+				Extrude(H,Z*(.018*L),X,V,Scaled({{-.315,.085},{-.25,.225},
+					{-.234,.225},{-.25,.094}},L,L),L*.009);
+				const FVector Side=V*.148;
+				Lathe(3,Side,{{0,-.04},{.027,.055},{.033,.152},{.027,.235},{0,.332}},1.13,1.);
+				for (int J=0; J<6; ++J)
+				{
+					Lamp(W,Side+V*.032+X*(.08+J*.024),{.014,.006,.011});
+				}
+				Lathe(2,Side+Z*.023,{{0,.002},{.021,.107},{.019,.215},{0,.29}},.6,1.);
+				CurrentMaterialID()=2;
+				CylinderBetween(H,(X*.177+Z*.11)*L,(X*.177+Z*.16+V*.021)*L,.006*L,10);
+				Lamps.Emplace((-X*.245+V*.28)*L,URunningLightsComponent::FormationAmber(),
+					ERunningLightMode::Blink,2.1f,0.f,.005*L);
+			}
+			Lathe(1,{},{{0,-.499},{.054,-.497},{.07,-.475},{0,-.46}},.66,1.);
+			Lamp(G,-X*.499,{.003,.079,.023});
+			return;
+		}
+
 		const double Depth=Survey?.046:.044;
 		if (Kit==1)
 		{
@@ -160,33 +210,39 @@ namespace SlonkDesign
 			Lathe(3,-Z*.028,{{0,.12},{.06,.194},{.084,.258},{.069,.344},{0,.462}},.47,1.);
 			Lathe(2,Z*.035,{{0,.139},{.068,.212},{.094,.268},{.081,.323},{.027,.418},{0,.469}},.28,1.);
 			Lathe(0,Z*.051,{{0,.173},{.045,.236},{.055,.306},{.024,.387},{0,.432}},.35,1.13);
-			Lathe(3,{},{{0,-.5},{.052,-.492},{.116,-.446},{.072,-.408},{0,-.396}},.37,1.);
-			Lathe(2,Z*.031,{{0,-.481},{.043,-.453},{.038,-.422},{0,-.395}},.36,1.);
+			Lathe(3,{},{{0,-.5},{.052,-.492},{.116,-.446},{.072,-.408},{0,-.396}},.19,1.);
+
 		}
 
 		if (!Survey)
 		{
-			// Dorsal saddle, locking shoes and a docked short-range launch.
-			// Keep the whole assembly aft of the stowed drive.
-			const FVector Dock(-.445,0,.076);
-			Lathe(1,Z*.045,{{0,-.493},{.033,-.47},{.035,-.426},{0,-.401}},.37,1.);
-			Lathe(2,Z*.051,{{0,-.487},{.028,-.469},{.03,-.424},{0,-.407}},.32,1.);
+			// Open-topped well. Its floor sits below the paired side coamings.
+			const FVector DeckCenter(-.442,0,.023);
+			CurrentMaterialID()=1;
+			Box(H,DeckCenter*L,FVector(.096,.072,.01)*L);
 			for (double S : {-1.,1.})
 			{
-				const FVector Shoe=Dock+Y*(S*.014)-Z*.017;
+				const FVector Wall=Y*(S*.044);
+				Lathe(0,Wall+Z*.024,{{0,-.499},{.015,-.482},{.018,-.443},
+					{.014,-.407},{0,-.386}},2.13,1.);
+				Lathe(2,Wall+Z*.054,{{0,-.483},{.009,-.463},{.011,-.439},
+					{.008,-.414},{0,-.402}},1.,1.);
+				for (int I=0; I<5; ++I)
+				{
+					Lamp(W,{-.471+.014*I,S*.034,.052},{.008,.003,.003});
+				}
 				CurrentMaterialID()=3;
-				Box(H,Shoe*L,FVector(.043,.009,.018)*L);
-				Lamp(W,Shoe+Y*(S*.005),{.021,.002,.003});
+				Box(H,FVector(-.432,S*.011,.036)*L,FVector(.029,.007,.017)*L);
+				CurrentMaterialID()=4;
+				Box(H,FVector(-.432,S*.011,.045)*L,FVector(.024,.006,.002)*L);
+				Lamp(G,{-.443,S*.024,.029},{.067,.002,.002});
 			}
-			Lathe(0,Dock,{{0,-.051},{.009,-.046},{.013,-.022},{.018,.009},
-				{.021,.024},{.014,.041},{0,.058}},.68,1.);
-			Lathe(4,Dock+Z*.01,{{0,-.008},{.011,.012},{.012,.024},{0,.045}},.52,1.);
-			Lathe(1,Dock+Z*.014,{{0,.005},{.008,.021},{.007,.028},{0,.038}},.55,1.);
-			const FVector Hoop=Dock-X*.024;
-			Lathe(2,Hoop,{{.024,-.006},{.03,-.005},{.031,.004},{.025,.007}},1.,1.);
-			Turn(G,0,Hoop*L,Scaled({{.023,-.003},{.025,-.003},{.025,.003},{.023,.003}},L,L),36,1.,1.);
-			Hub(3,Hoop-Z*.028,Hoop+Z*.028,.003);
-			Lamp(G,Dock-X*.049,{.003,.011,.004});
+			for (int I=0; I<8; ++I)
+			{
+				CurrentMaterialID()=3;
+				Box(H,FVector(-.478+.01*I,0,.028)*L,FVector(.003,.042,.002)*L);
+			}
+
 		}
 
 		const double Deck=Survey?.041:.069;
@@ -399,6 +455,65 @@ bool FVulcanTravelTest::RunTest(const FString&)
 				if (Shell.TestIntersection(Moving,[&](const FVector3d& P){ return Pose.TransformPosition(P); }))
 				{
 					AddError(FString::Printf(TEXT("Drive intersects fixed hull, seed %d step %d"),Seed,Step));
+					break;
+				}
+			}
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVulcanSortieTest,"Slonk.Vessel.VulcanSortie",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FVulcanSortieTest::RunTest(const FString&)
+{
+	using namespace UE::Geometry;
+	using FTree=TMeshAABBTree3<FDynamicMesh3>;
+	constexpr float L=35200.f;
+	constexpr float Size=L*SlonkDesign::VulcanLaunchScale;
+	auto Make=[](){ return NewObject<UDynamicMesh>(); };
+	auto *Body=Make(), *Engine=Make(), *Windows=Make();
+	TArray<FRunningLight> Lights;
+	SlonkDesign::BuildVulcan(EStarshipClass::VulcanLaunch,63,Size,Body,Engine,Windows,Lights);
+	TestEqual(TEXT("Launch lights"),Lights.Num(),2);
+	FBox Bounds(ForceInit);
+	for (auto* Part : {Body,Engine,Windows})
+	{
+		const auto& Mesh=Part->GetMeshRef();
+		int Mask=0,Bad=0;
+		for (int T : Mesh.TriangleIndicesItr())
+		{
+			const int Slot=Mesh.Attributes()->GetMaterialID()->GetValue(T);
+			if (!(Mesh.GetTriArea(T)>.001) || Slot<0 || Slot>4) { ++Bad; }
+			else { Mask|=1<<Slot; }
+		}
+		TestEqual(TEXT("Launch triangles"),Bad,0);
+		TestEqual(TEXT("Launch slots"),Mask,Part==Body?31:1);
+		for (int V : Mesh.VertexIndicesItr()) { Bounds+=Mesh.GetVertex(V); }
+	}
+	TestTrue(TEXT("Standalone length"),FMath::Abs(Bounds.GetSize().X-Size)<.002*Size);
+	const auto Dock=SlonkDesign::VulcanLaunchPose(L,0.f);
+	TestTrue(TEXT("Recovered in original berth"),Dock.Equals(SlonkDesign::VulcanLaunchPose(L,1.f),.01));
+	for (int Seed : {63,64,65})
+	{
+		auto *Shell=Make(), *Ring=Make(), *Liner=Make();
+		Lights.Reset();
+		SlonkDesign::BuildVulcan(EStarshipClass::VulcanCruiser,Seed,L,Shell,Make(),Make(),Lights,Ring,Liner);
+		FTree Fixed(&Shell->GetMeshRef(),true),Moving(&Ring->GetMeshRef(),true),Channel(&Liner->GetMeshRef(),true);
+		for (auto* Part : {Body,Engine,Windows})
+		{
+			FTree Craft(&Part->GetMeshRef(),true);
+			for (int I=0; I<=120; ++I)
+			{
+				const float Phase=I/120.f;
+				const FTransform Flight=SlonkDesign::VulcanLaunchPose(L,Phase);
+				const auto Relative=Flight.GetRelativeTransform(SlonkDesign::VulcanDrivePose(L,SlonkDesign::VulcanCycleFold(Phase)));
+				auto InDrive=[&](const FVector3d& P){return Relative.TransformPosition(P);};
+				if (Fixed.TestIntersection(Craft,[&](const FVector3d& P){return Flight.TransformPosition(P);})
+					|| Moving.TestIntersection(Craft,InDrive) || Channel.TestIntersection(Craft,InDrive))
+				{
+					AddError(FString::Printf(TEXT("Launch collision seed %d step %d"),Seed,I));
 					break;
 				}
 			}

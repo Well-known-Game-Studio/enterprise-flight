@@ -18,6 +18,7 @@ namespace SlonkDesign
 		case EStarshipClass::RomulanBirdOfPrey: return TEXT("Romulan Bird-of-Prey");
 		case EStarshipClass::RomulanStormwing: return TEXT("Stormwing");
 		case EStarshipClass::Dderidex: return TEXT("D'deridex");
+		case EStarshipClass::VulcanLaunch: return TEXT("Vulcan auxiliary launch");
 		case EStarshipClass::VulcanSurvey: return TEXT("Vulcan survey ship");
 		case EStarshipClass::VulcanCruiser: return TEXT("Vulcan cruiser");
 		case EStarshipClass::AndorianEscort: return TEXT("Andorian escort");
