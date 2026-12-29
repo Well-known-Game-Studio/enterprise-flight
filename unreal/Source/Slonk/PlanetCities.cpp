@@ -650,7 +650,7 @@ namespace
 				else if (Q < 3.0)
 				{
 					if (Fate < 0.25) { To = K::Rubble; }
-					else if (Fate < 0.5 || Tall < 9.0) { To = K::Stump; Share = 0.3 + 0.3 * Roll(2u); }
+					else if (Fate < 0.5 || Tall < 9.0 * Body) { To = K::Stump; Share = 0.3 + 0.3 * Roll(2u); }
 					else { To = Tall > Tower && Fate < 0.8 ? K::Frame : K::Husk; Share = 0.5 + 0.4 * Roll(2u); }
 				}
 				else if (Fate < 0.12) { To = K::Rubble; }
@@ -661,8 +661,8 @@ namespace
 				double W = Size.X, D = Size.Y, Hgt = Tall * Share;
 				// (Nor a frame for its seven, under so much.)
 				if (To == K::Frame) { Hgt = FMath::Max(Hgt, FMath::Min(Tall, 17.0 * Body)); }
-				else if (To == K::Stump) { Hgt = FMath::Clamp(Hgt, 2.0, 5.0 + 9.0 * Roll(3u)); }
-				else if (To == K::Rubble) { Hgt = FMath::Clamp(0.1 * Tall, 1.2, 9.0) * (0.7 + 0.6 * Roll(3u)); }
+				else if (To == K::Stump) { Hgt = FMath::Clamp(Hgt, 2.0 * Body, (5.0 + 9.0 * Roll(3u)) * Body); }
+				else if (To == K::Rubble) { Hgt = FMath::Clamp(0.1 * Tall, 1.2 * Body, 9.0 * Body) * (0.7 + 0.6 * Roll(3u)); }
 				// What stood on a round or a six-sided plan, or was wider above than below, leaves something square within it.
 				if (To != Kind && (SlonkBuildings::Sides(Kind) != 4 || Kind == K::Round || Kind == K::Dome || Kind == K::Spire || Kind == K::Needle || (k >= (int32)K::Stack && k <= (int32)K::Stalk)))
 				{

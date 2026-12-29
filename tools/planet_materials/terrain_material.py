@@ -1262,9 +1262,10 @@ if (water < 0.5 && lit > 0.0)
                 float within = min((1.0 - length(rel) / Rr) / 0.4, (inCity ? sqrt(dc2) - sqrt(dc1) : sqrt(dt2) - sqrt(dt1)) / 0.12);
                 float3 burnCol = base; float burnRough = Rough, left;
                 float glassy = SlonkBurnedGround(float2(lx, ly), blast, H, pixCm, within, bareGround, bareRough, burnCol, burnRough, left);
-                base = lerp(base, burnCol, burned); Rough = lerp(Rough, burnRough, burned);
-                // (Its streets as flat and as hard as they show.)
-                Nrm = lerp(Nrm, bareNrm, (1.0 - left) * burned); paved *= lerp(1.0, left, burned);
+                // (From the bare ground, not from the streets on it: they showed again in a ring at the rim, where both fade. And they are
+                // as flat and as hard as they show.)
+                base = lerp(bareGround, burnCol, burned); Rough = lerp(bareRough, burnRough, burned);
+                Nrm = lerp(bareNrm, Nrm, left * burned); paved *= left * burned;
                 Nrm = normalize(lerp(Nrm, Nn, 0.88 * glassy * burned));
                 geoGloss = max(geoGloss, glassy * burned);
             }

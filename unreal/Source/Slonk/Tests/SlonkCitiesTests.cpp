@@ -687,7 +687,8 @@ bool FSlonkCitiesGlassedTest::RunTest(const FString& Parameters)
 		SlonkCivs::Glass(Gone, 2400);
 		const FString Name = FString::Printf(TEXT("%s, massing %d, figure %d, %.1f times our size"), *Living.AgeName(), (int32)Case.Mass, (int32)Case.Figure, Case.Body);
 		int32 Towns = 0, Stood = 0, Stands = 0, OnGlass = 0, Elsewhere = 0, Taller = 0, Over = 0, Trees = 0, Ruins[4] = {}, Whole = 0, Tilted = 0, TiltedOver = 0;
-		int32 Footed = 0, Alone = 0, Bare = 0, Buried = 0, Squat = 0;
+		int32 Footed = 0, Alone = 0, Bare = 0, Buried = 0, Squat = 0, Lifted = 0;
+		double MostLift = -1.0e30;
 		double Leans = 0.0;
 		// (More of a great people's, whose towns have few buildings and most of the footings.)
 		const int32 MostTowns = Case.Body > 2.f ? 12 : 3;
@@ -738,11 +739,12 @@ bool FSlonkCitiesGlassedTest::RunTest(const FString& Parameters)
 						const double Hgt = B.GetScale3D().Z - B.SinkM;
 						// (One that leans has its middle off its foot, by half its height at seven degrees and no more.)
 						Elsewhere += Off < 100.0 * (0.1 + 0.07 * Hgt) ? 0 : 1;
-						Taller += Off < 1.0e29 && Hgt > FMath::Max(H + 0.01, 3.0) ? 1 : 0;
+						Taller += Off < 1.0e29 && Hgt > FMath::Max(H + 0.01, 3.0 * Case.Body) ? 1 : 0;
 						const FVector Axis = B.GetRotation().GetAxisZ();
 						Leans = FMath::Max(Leans, FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Axis, Up), -1.0, 1.0))));
-						// A heap more above its ground than in it; a husk's five floors and a frame's seven a storey apart.
-						Buried += (K)k == K::Rubble && Hgt < B.SinkM ? 1 : 0;
+						// A heap well out of its ground (at half as much again above it as in it, a quarter of its plan shows); a husk's five
+						// floors and a frame's seven far enough apart to stand under.
+						Buried += (K)k == K::Rubble && Hgt < 1.5 * B.SinkM ? 1 : 0;
 						Squat += ((K)k == K::Husk && 0.155 * B.GetScale3D().Z < 1.8 * Case.Body) || ((K)k == K::Frame && 0.125 * B.GetScale3D().Z < 1.8 * Case.Body) ? 1 : 0;
 						// Its foot's four corners in the ground: what is left of one, and what leans in its own shape (a square one's).
 						const bool bLeans = FVector::DotProduct(Axis, Up) < FMath::Cos(FMath::DegreesToRadians(0.2));
@@ -757,6 +759,8 @@ bool FSlonkCitiesGlassedTest::RunTest(const FString& Parameters)
 							}
 							bool bFooted = false;
 							for (const FTownBuilding& Fo : Is[(int32)K::Footing]) { if (FMath::Abs(Fo.Seed - B.Seed) < 1.0e-6f) { bFooted = true; break; } }
+							// (A heap is flat about its foot: over the ground by a hand it would show as a plate.)
+							if ((K)k == K::Rubble && !bFooted) { Lifted += Gap > 10.0 ? 1 : 0; MostLift = FMath::Max(MostLift, Gap); }
 							if (k >= (int32)K::Stump) { Over += Gap > 60.0 && !bFooted ? 1 : 0; }
 							else { ++Tilted; TiltedOver += Gap > 60.0 && !bFooted ? 1 : 0; }
 						}
@@ -779,7 +783,7 @@ bool FSlonkCitiesGlassedTest::RunTest(const FString& Parameters)
 				for (const auto& N : WasFooted) { for (const FVector& At : N.Value) { Alone += Has(OnThem, N.Key, At, 1500.0) && !Has(IsFooted, N.Key, At, 10.0) ? 1 : 0; } }
 			}
 		}
-		AddInfo(FString::Printf(TEXT("%s: %d leaning in their own shape, %d of them over their ground; %d footings, %d with nothing on them, %d taken from under what stands; %d heaps in the ground, %d with floors too close"), *Name, Tilted, TiltedOver, Footed, Bare, Alone, Buried, Squat));
+		AddInfo(FString::Printf(TEXT("%s: %d leaning in their own shape, %d of them over their ground; %d footings, %d with nothing on them, %d taken from under what stands; %d heaps in the ground and %d with a corner off it, %.0f cm at the most; %d with floors too close"), *Name, Tilted, TiltedOver, Footed, Bare, Alone, Buried, Lifted, MostLift, Squat));
 		AddInfo(FString::Printf(TEXT("%s: %d of %d stand in %d towns: %d stumps, %d husks, %d frames, %d heaps, %d of their own shape; the worst leans %.1f degrees; %d over their ground"), *Name, Stands, Stood, Towns, Ruins[0], Ruins[1], Ruins[2], Ruins[3], Whole, Leans, Over));
 		TestTrue(Name + TEXT(": towns to look at"), Towns >= 3 && Stood > 300);
 		TestTrue(Name + TEXT(": some gone altogether, not all"), Stands < Stood && Stands * 3 > Stood);
@@ -794,11 +798,16 @@ bool FSlonkCitiesGlassedTest::RunTest(const FString& Parameters)
 		AllTilted += Tilted; AllFooted += Footed;
 		TestEqual(Name + TEXT(": no footing with nothing on it"), Bare, 0);
 		TestEqual(Name + TEXT(": nothing left without its footing"), Alone, 0);
-		TestTrue(Name + TEXT(": hardly a heap more in the ground than on it"), Buried * 20 <= Ruins[3]);
-		TestEqual(Name + TEXT(": no floors closer than a storey"), Squat, 0);
+		TestTrue(Name + TEXT(": hardly a heap lost in its ground"), Buried * 20 <= Ruins[3]);
+		TestTrue(Name + TEXT(": nor one off it"), Lifted * 200 <= Ruins[3]);
+		TestEqual(Name + TEXT(": no floors too close to stand under"), Squat, 0);
 	}
 	TestTrue(TEXT("some that lean in their own shape, and some on footings, to look at"), AllTilted > 1000 && AllFooted > 10);
 	// What still stands of a wall stops who walks into it.
+	double Volume = 0.0, Facing = 0.0;
+	int32 Parts = 0;
+	SlonkBuildings::ShapeStats(K::Frame, Volume, Facing, Parts);
+	TestTrue(TEXT("a frame's nine columns, seven floors and its shaft are solid"), Parts >= 17);
 	for (const K Kind : { K::Stump, K::Husk })
 	{
 		const double Open = SlonkBuildings::OpenWall(Kind);
@@ -840,13 +849,15 @@ bool FSlonkCitiesGlassedTest::RunTest(const FString& Parameters)
 			auto At = [&](double X, double Y) { return (T.Dir + (East * X + North * Y) / P.RadiusCm).GetSafeNormal(); };
 			if (SlonkCities::GlassAt(P, T, T.Dir) < 1.0e8)
 			{
-				// (Of a cone 1/Radius steep about its heart, three points give both: G^2 R^2 = |X - Heart|^2.)
+				// (Of a cone 1/Radius steep about its heart, five points give both: G^2 R^2 = |X - Heart|^2.)
 				const double Dc = 0.5 * T.RadiusCm;
 				const double G0 = FMath::Square(SlonkCities::GlassAt(P, T, At(0.0, 0.0))), Gx = FMath::Square(SlonkCities::GlassAt(P, T, At(Dc, 0.0))), Gm = FMath::Square(SlonkCities::GlassAt(P, T, At(-Dc, 0.0)));
+				const double Gn = FMath::Square(SlonkCities::GlassAt(P, T, At(0.0, Dc))), Gs = FMath::Square(SlonkCities::GlassAt(P, T, At(0.0, -Dc)));
 				const double Rad = Dc / FMath::Sqrt(0.5 * (Gx + Gm) - G0), Heart = FMath::Sqrt(G0) * Rad;
 				const double WantR = T.RadiusCm * (0.13 + 0.12 * Number(T.Seed, 0xE3u)), WantH = T.RadiusCm * (0.08 + 0.2 * Number(T.Seed, 0xE2u));
-				const double HeartX = (Gm - Gx) * Rad * Rad / (4.0 * Dc), WantX = WantH * FMath::Cos(2.0 * PI * Number(T.Seed, 0xE1u) + PI * Number(T.Seed, 11u));
-				Off += FMath::Abs(Rad - WantR) > 0.01 * WantR || FMath::Abs(Heart - WantH) > 0.01 * WantH || FMath::Abs(HeartX - WantX) > 0.02 * WantH ? 1 : 0;
+				const double HeartX = (Gm - Gx) * Rad * Rad / (4.0 * Dc), HeartY = (Gs - Gn) * Rad * Rad / (4.0 * Dc);
+				const double Way = 2.0 * PI * Number(T.Seed, 0xE1u) + PI * Number(T.Seed, 11u);
+				Off += FMath::Abs(Rad - WantR) > 0.01 * WantR || FMath::Abs(Heart - WantH) > 0.01 * WantH || FMath::Abs(HeartX - WantH * FMath::Cos(Way)) > 0.02 * WantH || FMath::Abs(HeartY - WantH * FMath::Sin(Way)) > 0.02 * WantH ? 1 : 0;
 			}
 			for (int32 k = 0; k < 4096; ++k)
 			{
