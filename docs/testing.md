@@ -1030,7 +1030,15 @@ Under and among a world's clouds, a ray low in the sky runs a hundred km and mor
 those 96 samples taken elsewhere, a small cloud there was a patch of dots. `slonk.Clouds.LowSamples` (3) is their share
 there, eased to 0.6 over the 20 km above the layer. What is left of the dots the renderer smooths over some frames, which a
 view flying through the clouds at a km a second does not give it: they came apart in specks above the horizon, with a line
-along it where the rays that end on the ground, more finely stepped, begin. `slonk.Clouds.FastSamples` (7) is the share at
+along it where the rays that end on the ground, more finely stepped, begin. In among the clouds the line stood however still
+she was, and more samples did not take it away: the ray that touches the layer's base ends there (80 km off from half a km
+over it, 160 from 2 km), and the one a hair over it ran on for 300, its steps longer and the cloud before it brighter. So
+from in among them a ray is marched half the way to where one touches the base, or `slonk.Clouds.AmongKm` (40) close over it,
+the shell beyond as it is beyond the 300; stopped at 0.9 of the way half the line was left, for a ray a pixel under that one
+is already at the base by 0.7 of it (`APlanetBody::WorldCloudTraceKm`; test
+`Slonk.Weather.Among`), and at `slonk.Clouds.AmongSamples` (5) in their lower half. Check: `spawnplanet terrestrial seed 5`,
+`terrain goto dir:0.487656,0.858201,-0.160261 3500 across`, with `slonk.Clouds.AmongKm` 40 and 300.
+`slonk.Clouds.FastSamples` (7) is the share at
 800 m a second and more, eased in from 150 (`ASlonkGameMode::FastThroughClouds`, against the turning world). The layer's
 cost goes up as its samples do, at 1600x900: 0.8 ms of the GPU at 2, 1.15 at 3, 1.5 at 4 and 2.8 at 8 on the ground of an
 Earth under broken cloud; 1.8, 2.7, 3.7 and 7.2 at the worst place found, low over a lake with a wall of heaped cloud ahead;

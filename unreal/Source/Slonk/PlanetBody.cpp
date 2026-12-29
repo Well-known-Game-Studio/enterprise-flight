@@ -160,6 +160,8 @@ static TAutoConsoleVariable<float> CVarCloudsGroundShadowFloor(TEXT("slonk.Cloud
 	TEXT("The least of the sun's light the clouds' shadows from high up leave on the ground: the clear sky's share of a place's light and the sunlit clouds' about it, which the sky light, faded out from orbit, no longer gives"));
 static TAutoConsoleVariable<int32> CVarCloudsGroundShadowSamples(TEXT("slonk.Clouds.GroundShadowSamples"), 4,
 	TEXT("How many samples of the clouds in depth the sun's light function takes along each lit point's ray toward the sun (1 to 8)"));
+static TAutoConsoleVariable<float> CVarCloudsAmongKm(TEXT("slonk.Clouds.AmongKm"), 40.f,
+	TEXT("The least a view ray is marched through a world's clouds from in among them, km: further the higher over their base, half as far as the ray that touches it has to it (the shell beyond, as from 300 km under and over them); 300 for as far from everywhere"));
 static TAutoConsoleVariable<int32> CVarCloudsDeckSight(TEXT("slonk.Clouds.DeckSight"), 1,
 	TEXT("Inside a deck world's deck, trace the clouds only as far as can be seen through it and give every ray the renderer's whole count of samples (1), or as everywhere else (0)"));
 static TAutoConsoleVariable<float> CVarCloudsDeckSightDepth(TEXT("slonk.Clouds.DeckSightDepth"), 8.f,
@@ -2870,7 +2872,27 @@ float APlanetBody::WorldCloudTraceKm(double AltitudeKm) const
 	// (The renderer spreads the same samples over any ray longer than some 15 km: further costs no more but steps more
 	// coarsely. Among and under the clouds 300 km, which reaches the clouds over the horizon from the ground, some 260 km
 	// of an Earth's layer along a view of it, its clouds close by still finely stepped.)
-	return FMath::Lerp(FMath::Clamp(WorldCloudReachKm(AltitudeKm), 300.f, 6000.f), 300.f, WorldCloudInside(AltitudeKm));
+	// (In among them, the ray that just touches the layer's base ends there, 80 km off from half a km over it, 160 from 2 km,
+	// and the one a hair over it ran on for 300: its steps so much longer and the cloud before it brighter, with a line between
+	// the two along the horizon. No ray to run further than that one does is not enough: the length falls off under it as a
+	// square root does, to 0.7 of it a pixel down. So half of it, reached where it falls off gently, while the clouds stand
+	// about her; 0.9 from their tops, where none are left on that line. Close over the base, where it is no way at all,
+	// slonk.Clouds.AmongKm.)
+	const float Far = FMath::Lerp(FMath::Clamp(WorldCloudReachKm(AltitudeKm), 300.f, 6000.f), 300.f, WorldCloudInside(AltitudeKm));
+	float BaseKm = 0.f, TopKm = 0.f;
+	WorldCloudSpanKm(BaseKm, TopKm);
+	const double Over = FMath::Max(AltitudeKm - (double)BaseKm, 0.0), Rb = FMath::Max((double)RadiusKm, 1.0) + (double)BaseKm;
+	const float ToBase = FMath::Lerp(0.9f, 0.5f, WorldCloudsAmong(AltitudeKm)) * (float)FMath::Sqrt(Over * (2.0 * Rb + Over));
+	const float Among = FMath::Min(Far, FMath::Max(ToBase, FMath::Clamp(CVarCloudsAmongKm.GetValueOnGameThread(), 20.f, 300.f)));
+	return FMath::Lerp(Far, Among, FMath::SmoothStep(BaseKm - 1.f, BaseKm, (float)AltitudeKm) * (1.f - FMath::SmoothStep(TopKm, TopKm + 2.f, (float)AltitudeKm)));
+}
+
+float APlanetBody::WorldCloudsAmong(double AltitudeKm) const
+{
+	if (!Style.bClouds) { return 0.f; }
+	const float BaseKm = FMath::Max(Style.CloudBaseKm, 0.f), TopKm = BaseKm + FMath::Max(Style.CloudThicknessKm, 0.5f);
+	// (Higher in the layer the clouds are under her and further off, and the longer steps do for them.)
+	return FMath::SmoothStep(BaseKm - 1.f, BaseKm, (float)AltitudeKm) * (1.f - FMath::SmoothStep(0.5f * (BaseKm + TopKm), TopKm, (float)AltitudeKm));
 }
 
 void APlanetBody::WorldCloudShellBandKm(double AltitudeKm, float& OutFromKm, float& OutToKm) const

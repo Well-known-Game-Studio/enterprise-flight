@@ -578,9 +578,13 @@ public:
 	/** How far among those clouds a camera that high is: 0 well over their tops, 1 from a little over them down. */
 	float WorldCloudInside(double AltitudeKm) const;
 	/** How far the cloud layer marches a view ray inside those clouds from a camera that high, km (its
-	 *  TracingMaxDistance), as a giant's decks have it (GiantDeckTraceKm): among and under them 300, over them out to
-	 *  where they thin out to the shell. */
+	 *  TracingMaxDistance), as a giant's decks have it (GiantDeckTraceKm): under them 300, in among them
+	 *  half as far as the ray that touches their base has to it (slonk.Clouds.AmongKm at the least), over them out to where
+	 *  they thin out to the shell. */
 	float WorldCloudTraceKm(double AltitudeKm) const;
+	/** How far a camera that high is in among a world's heaps and sheets: 1 from their base to halfway up them, 0 from a km under
+	 *  their base and from their tops up. */
+	float WorldCloudsAmong(double AltitudeKm) const;
 	/** Over what distances from a camera that high the cloud shell comes in while those clouds are drawn
 	 *  (SetLayerReachKm): from where they start to thin out toward the horizon to where they are gone, km. */
 	void WorldCloudShellBandKm(double AltitudeKm, float& OutFromKm, float& OutToKm) const;

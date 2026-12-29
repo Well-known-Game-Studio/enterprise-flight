@@ -54,6 +54,8 @@ static TAutoConsoleVariable<float> CVarCloudsLowSamples(TEXT("slonk.Clouds.LowSa
 // at a km a second has moved on before it has, and the clouds before it came apart in specks: more samples then.
 static TAutoConsoleVariable<float> CVarCloudsFastSamples(TEXT("slonk.Clouds.FastSamples"), 7.f,
 	TEXT("As slonk.Clouds.LowSamples, for a view moving through the clouds at 800 m a second and more (from 150 m a second, eased)"));
+static TAutoConsoleVariable<float> CVarCloudsAmongSamples(TEXT("slonk.Clouds.AmongSamples"), 5.f,
+	TEXT("As slonk.Clouds.LowSamples, for a view in among a world's clouds (APlanetBody::WorldCloudsAmong)"));
 static TAutoConsoleVariable<float> CVarCloudsLightScale(TEXT("slonk.Clouds.LightScale"), 1.93f,
 	TEXT("How much brighter the sun lights a world's clouds in depth than the engine's scattering has it (the light's cloud scattered luminance scale while they are drawn: its multiple scattering is an approximation, and the shell they hand over to is lit brighter)"));
 static TAutoConsoleVariable<float> CVarCloudsShadowKmPerKm(TEXT("slonk.Clouds.ShadowKmPerKm"), 5.f,
@@ -956,7 +958,8 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 				const float TopKm = VolumetricCloud->LayerBottomAltitude + VolumetricCloud->LayerHeight;
 				// (Not over a deck world's deck, whose top has no small clouds to miss, nor in the haze on it.)
 				const float NoSmall = FMath::Max(FMath::SmoothStep(TopKm, TopKm + 20.f, (float)AltitudeKm), FMath::SmoothStep(0.8f, 1.f, S.CloudDeck));
-				const float Low = CVarCloudsLowSamples.GetValueOnGameThread();
+				float Low = CVarCloudsLowSamples.GetValueOnGameThread();
+				Low = FMath::Lerp(Low, FMath::Max(CVarCloudsAmongSamples.GetValueOnGameThread(), Low), AtmospherePlanet->WorldCloudsAmong(AltitudeKm));
 				Near = FMath::Lerp(FMath::Max(FMath::Lerp(Low, FMath::Max(CVarCloudsFastSamples.GetValueOnGameThread(), Low), FastThroughClouds(ViewLoc)), 0.05f), 0.6f, NoSmall);
 			}
 			if (Decks)

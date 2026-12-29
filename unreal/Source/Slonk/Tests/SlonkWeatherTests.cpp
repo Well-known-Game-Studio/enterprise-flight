@@ -1324,6 +1324,32 @@ bool FSlonkWeatherShadeOnAirTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWeatherAmongTest, "Slonk.Weather.Among", SLONK_TEST_FLAGS)
+bool FSlonkWeatherAmongTest::RunTest(const FString& Parameters)
+{
+	// In among a world's clouds a view ray is marched half as far as the one that touches their base has to it, or those on
+	// either side of it are drawn unlike, with a line between (APlanetBody::WorldCloudTraceKm); under and over them as far as
+	// before, and eased between.
+	APlanetBody* World = NewObject<APlanetBody>(GetTransientPackage(), NAME_None, RF_Transient);
+	World->RadiusKm = 6371.f;
+	const double Base = World->Style.CloudBaseKm, Top = Base + World->Style.CloudThicknessKm;
+	TestEqual(TEXT("as before from the ground"), World->WorldCloudTraceKm(0.0), 300.f);
+	TestTrue(TEXT("and from over their tops"), World->WorldCloudTraceKm(Top + 2.0) >= 300.f);
+	TestEqual(TEXT("40 km at their base"), World->WorldCloudTraceKm(Base), 40.f);
+	bool bEven = true;
+	for (double H = 0.0; H < Top + 2.0; H += 0.05) { bEven &= FMath::Abs(World->WorldCloudTraceKm(H + 0.05) - World->WorldCloudTraceKm(H)) < 20.f; }
+	TestTrue(TEXT("never by a jump"), bEven);
+	// (The game mode gives the renderer a new length only when it is a twentieth off the last: with that much to spare.)
+	bool bNear = true, bHalf = true;
+	const double Rb = World->RadiusKm + Base;
+	const auto Touch = [&](double H) { return FMath::Sqrt((Rb + H - Base) * (Rb + H - Base) - Rb * Rb); };
+	for (double H = Base + 0.26; H <= Top; H += 0.05) { bNear &= 1.05 * World->WorldCloudTraceKm(H) <= Touch(H); }
+	for (double H = Base + 0.51; H <= 0.5 * (Base + Top); H += 0.05) { bHalf &= World->WorldCloudTraceKm(H) <= 0.501 * Touch(H); }
+	TestTrue(TEXT("no ray over the horizon longer than the one that touches the clouds' base"), bNear);
+	TestTrue(TEXT("and half as long while they stand about her"), bHalf);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWeatherDeckSightTest, "Slonk.Weather.DeckSight", SLONK_TEST_FLAGS)
 bool FSlonkWeatherDeckSightTest::RunTest(const FString& Parameters)
 {
