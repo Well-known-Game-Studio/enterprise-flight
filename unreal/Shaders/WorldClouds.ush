@@ -532,13 +532,13 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	float topS = 0.0;
 	// The clouds' organisation (CloudOrg.ush: closed cells, open cells, streets), where its map has it: how far its pattern
 	// takes the place of the columns' puffs (none in the far stretch of a view ray where the layer thins out, which the
-	// shell sees as the layer was), the closed cells' share, and the column's organised rank.
+	// shell sees as the layer was; from among the clouds, where no shell is seen beyond, all the way), the closed cells' share, and the column's organised rank.
 	bool bOrg = Org.x > 0.0;
 	float3 om = float3(0.5, 0.0, 0.5);
 	float wE = 0.0, closedW = 0.0, uR = 0.5;
 	// (Read only where it can act, or a debug view shows it; and in the debug views whose map holds the ground, the
 	// regimes' factors or the detail, 3, 4, 8 to 16 and 18, not as a pattern: the clouds they colour stay as they are.)
-	float gate = Org.y * (1.0 - smoothstep(0.4, 0.6, runF));
+	float gate = Org.y * (1.0 - (1.0 - Tune.z) * smoothstep(0.4, 0.6, runF));
 	[branch] if (bOrg && needN0 && (gate > 0.0 || OrgShape.z > 1.5))
 	{
 		om = OMap.SampleLevel(CMapSampler, cuv, 0).rgb;

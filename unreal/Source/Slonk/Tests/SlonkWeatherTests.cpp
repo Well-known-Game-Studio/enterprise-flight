@@ -1327,26 +1327,39 @@ bool FSlonkWeatherShadeOnAirTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWeatherAmongTest, "Slonk.Weather.Among", SLONK_TEST_FLAGS)
 bool FSlonkWeatherAmongTest::RunTest(const FString& Parameters)
 {
-	// In among a world's clouds a view ray is marched half as far as the one that touches their base has to it, or those on
-	// either side of it are drawn unlike, with a line between (APlanetBody::WorldCloudTraceKm); under and over them as far as
-	// before, and eased between.
+	// In among a world's clouds the renderer's layer begins at the sea and no view ray is marched further than a share of the
+	// way to its horizon, or those on either side of the one that touches the layer's bottom are drawn unlike, with a line
+	// between (APlanetBody::WorldCloudTraceKm, WorldCloudsDropKm); under and over them as before, and eased between.
 	APlanetBody* World = NewObject<APlanetBody>(GetTransientPackage(), NAME_None, RF_Transient);
-	World->RadiusKm = 6371.f;
-	const double Base = World->Style.CloudBaseKm, Top = Base + World->Style.CloudThicknessKm;
-	TestEqual(TEXT("as before from the ground"), World->WorldCloudTraceKm(0.0), 300.f);
-	TestTrue(TEXT("and from over their tops"), World->WorldCloudTraceKm(Top + 2.0) >= 300.f);
-	TestEqual(TEXT("40 km at their base"), World->WorldCloudTraceKm(Base), 40.f);
-	bool bEven = true;
-	for (double H = 0.0; H < Top + 2.0; H += 0.05) { bEven &= FMath::Abs(World->WorldCloudTraceKm(H + 0.05) - World->WorldCloudTraceKm(H)) < 20.f; }
-	TestTrue(TEXT("never by a jump"), bEven);
-	// (The game mode gives the renderer a new length only when it is a twentieth off the last: with that much to spare.)
-	bool bNear = true, bHalf = true;
-	const double Rb = World->RadiusKm + Base;
-	const auto Touch = [&](double H) { return FMath::Sqrt((Rb + H - Base) * (Rb + H - Base) - Rb * Rb); };
-	for (double H = Base + 0.26; H <= Top; H += 0.05) { bNear &= 1.05 * World->WorldCloudTraceKm(H) <= Touch(H); }
-	for (double H = Base + 0.51; H <= 0.5 * (Base + Top); H += 0.05) { bHalf &= World->WorldCloudTraceKm(H) <= 0.501 * Touch(H); }
-	TestTrue(TEXT("no ray over the horizon longer than the one that touches the clouds' base"), bNear);
-	TestTrue(TEXT("and half as long while they stand about her"), bHalf);
+	World->Style.CloudDeck = 0.f;
+	for (const float Radius : { 6371.f, 3390.f, 1500.f })
+	{
+		World->RadiusKm = Radius;
+		float BaseF = 0.f, TopF = 0.f;
+		World->WorldCloudSpanKm(BaseF, TopF);
+		const double Base = BaseF, Top = TopF;
+		const FString Of = FString::Printf(TEXT(" (%.0f km)"), Radius);
+		TestEqual(TEXT("300 km from the ground") + Of, World->WorldCloudTraceKm(0.0), 300.f);
+		TestTrue(TEXT("and no less from over their tops") + Of, World->WorldCloudTraceKm(Top + 2.0) >= 300.f);
+		TestEqual(TEXT("the layer as it is under them") + Of, World->WorldCloudsDropKm(Base - 0.01, true), 0.f);
+		bool bShort = true, bDown = true, bFar = true, bEven = true;
+		for (double H = Base + 0.03; H <= Top; H += 0.05)
+		{
+			// (The game mode gives the renderer a new length only when it is a twentieth off the last.)
+			const double ToBottom = FMath::Sqrt(FMath::Square(Radius + H) - FMath::Square(Radius + Base - World->WorldCloudsDropKm(H, false)));
+			bShort &= 1.05 * World->WorldCloudTraceKm(H) <= 0.55 * ToBottom;
+			bDown &= FMath::IsNearlyEqual(World->WorldCloudsDropKm(H, false), BaseF);
+			bFar &= World->WorldCloudTraceKm(H) >= 0.49 * FMath::Sqrt(2.0 * Radius * Base);
+		}
+		for (double H = 0.0; H < Top + 3.0; H += 0.05) { bEven &= FMath::Abs(World->WorldCloudTraceKm(H + 0.05) - World->WorldCloudTraceKm(H)) < 25.f; }
+		TestTrue(TEXT("no ray near as long as the one that touches the layer's bottom") + Of, bShort);
+		TestTrue(TEXT("that bottom at the sea") + Of, bDown);
+		TestTrue(TEXT("and the clouds drawn at least as far as from their base") + Of, bFar);
+		TestTrue(TEXT("never by a jump") + Of, bEven);
+	}
+	World->Style.CloudDeck = 1.f;
+	TestEqual(TEXT("a deck world's deck as it was"), World->WorldCloudsDropKm(World->Style.CloudBaseKm + 1.0, false), 0.f);
+	TestEqual(TEXT("and as far"), World->WorldCloudTraceKm(World->Style.CloudBaseKm + 1.0), 300.f);
 	return true;
 }
 

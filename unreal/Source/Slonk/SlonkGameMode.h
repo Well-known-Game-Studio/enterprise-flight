@@ -249,6 +249,8 @@ private:
 	float CloudShadowExtentSet = 150.f;
 	/** How far the layer marches a view ray inside it, as it was last set, km (a giant's decks: further the higher). */
 	float CloudTraceSet = -1.f;
+	/** How far the layer is let down under its clouds' base now, km (APlanetBody::WorldCloudsDropKm). */
+	float CloudDropSet = 0.f;
 	/** Inside a deck world's deck (APlanetBody::DeckSightKm), the renderer's r.VolumetricCloud.DistanceToSampleMaxCount
 	 *  brought in to nothing by Inside, so every ray takes the whole count of samples and none a whole number that changes
 	 *  with its length; put back to what it was with Inside 0, and as play ends (the variable is the process's, and

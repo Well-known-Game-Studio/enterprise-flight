@@ -54,7 +54,7 @@ static TAutoConsoleVariable<float> CVarCloudsLowSamples(TEXT("slonk.Clouds.LowSa
 // at a km a second has moved on before it has, and the clouds before it came apart in specks: more samples then.
 static TAutoConsoleVariable<float> CVarCloudsFastSamples(TEXT("slonk.Clouds.FastSamples"), 7.f,
 	TEXT("As slonk.Clouds.LowSamples, for a view moving through the clouds at 800 m a second and more (from 150 m a second, eased)"));
-static TAutoConsoleVariable<float> CVarCloudsAmongSamples(TEXT("slonk.Clouds.AmongSamples"), 5.f,
+static TAutoConsoleVariable<float> CVarCloudsAmongSamples(TEXT("slonk.Clouds.AmongSamples"), 7.f,
 	TEXT("As slonk.Clouds.LowSamples, for a view in among a world's clouds (APlanetBody::WorldCloudsAmong)"));
 static TAutoConsoleVariable<float> CVarCloudsLightScale(TEXT("slonk.Clouds.LightScale"), 1.93f,
 	TEXT("How much brighter the sun lights a world's clouds in depth than the engine's scattering has it (the light's cloud scattered luminance scale while they are drawn: its multiple scattering is an approximation, and the shell they hand over to is lit brighter)"));
@@ -907,6 +907,15 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 				CloudTraceSet = WantTrace;
 				VolumetricCloud->SetTracingMaxDistance(WantTrace);
 			}
+			// The layer let down to the sea while the camera is in among a world's clouds, its top where it was
+			// (APlanetBody::WorldCloudTraceKm).
+			const float WantDrop = WorldClouds ? AtmospherePlanet->WorldCloudsDropKm(AltitudeKm, CloudDropSet > 0.f) : 0.f;
+			if (WantDrop != CloudDropSet)
+			{
+				VolumetricCloud->SetLayerBottomAltitude(VolumetricCloud->LayerBottomAltitude + CloudDropSet - WantDrop);
+				VolumetricCloud->SetLayerHeight(VolumetricCloud->LayerHeight + WantDrop - CloudDropSet);
+				CloudDropSet = WantDrop;
+			}
 			// Our own clouds are lit as the shell is, at its height (WorldClouds.ush's SlonkSunGain): the sky's air and haze
 			// as they are now, each a km at the sky's ground, their scale heights, and how far that ground lies under the sea.
 			if (UMaterialInstanceDynamic* WC = Cast<UMaterialInstanceDynamic>(WorldClouds))
@@ -990,6 +999,7 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			// engine's simple cloud material reads a coverage bias (its default -0.2 is a scattered sky) and a
 			// density per metre (0.008 is a cumulus), and a deck pushes the bias up so the gaps close.
 			CloudStyledPlanet = AtmospherePlanet;
+			CloudDropSet = 0.f;
 			// The layer's altitude is measured from the Sky Atmosphere's ground, which sits 0.05% of the radius under
 			// the surface (see SetBottomRadius above): without the offset every layer was 3 km low, with its bottom
 			// under the sea, where the ocean surface cut the ray march into dark arcs from orbit.
