@@ -3,6 +3,7 @@
 #include "../ImperialStations.h"
 #include "../VesselDesign.h"
 #include "../VulcanYards.h"
+#include "../TellariteYards.h"
 #include "../MeshPrims.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 
@@ -392,10 +393,15 @@ bool FSlonkTellariteYardTest::RunTest(const FString&)
 	const double Faces[]={.206,-.116,.153};
 	const double Diameter=180000.;
 	TSet<uint32> Shapes;
-	int32 Counts[3][2]={};
+	int32 Counts[3][2][3]={};
+	TSet<uint32> Structures;
+	float Low=1.f,High=0.f;
 	for(int Seed=150;Seed<168;++Seed)
 	{
 		const int Kind=Seed%3;
+		const float Age=SlonkTellariteYards::Wear(Seed);
+		Low=FMath::Min(Low,Age);
+		High=FMath::Max(High,Age);
 		const auto Style=ForSpecies(TEXT("TELLARITE"),Seed);
 		TestTrue(TEXT("Tellarite species routing"),Style==Sites[Kind] && IsYard(Style));
 		TestTrue(TEXT("Local traffic"),Patrol(Style,0)==Leaders[Kind] &&
@@ -409,7 +415,7 @@ bool FSlonkTellariteYardTest::RunTest(const FString&)
 			auto* Amber=NewObject<UDynamicMesh>();
 			Geometry(Style,Seed,Diameter,Skin,Green,Amber);
 			int Invalid=0,Blocked=0,Guides=0;
-			uint32 Hash=0;
+			uint32 Hash=0,Structure=0;
 			for(auto* Part:{Skin,Green,Amber})
 			{
 				const auto& Mesh=Part->GetMeshRef();
@@ -418,19 +424,20 @@ bool FSlonkTellariteYardTest::RunTest(const FString&)
 				{
 					const int Slot=Mesh.Attributes()->GetMaterialID()->GetValue(I);
 					Slots.Add(Slot);
-					if(Slot<0 || Slot>(Part==Skin?4:0) || !(Mesh.GetTriArea(I)>.001)) { ++Invalid; }
+					if(Slot<0 || Slot>(Part==Skin?5:0) || !(Mesh.GetTriArea(I)>.001)) { ++Invalid; }
 					Hash=HashCombineFast(Hash,GetTypeHash(Slot));
 					FVector A,B,C;
 					Mesh.GetTriVertices(I,A,B,C);
 					if(Lane.Intersect(FBox(EForceInit::ForceInit)+A+B+C)) { ++Blocked; }
 				}
-				TestEqual(TEXT("All hull and light finishes"),Slots.Num(),Part==Skin?5:1);
+				TestEqual(TEXT("All hull and light finishes"),Slots.Num(),Part==Skin?6:1);
 				for(int I:Mesh.VertexIndicesItr())
 				{
 					const FVector V=Mesh.GetVertex(I)/Diameter;
 					if(!(V.Size()<.61)) { ++Invalid; }
 					if(Part==Green && V.X>Faces[Kind]+.05 && V.Z<-.058) { Guides |= V.Y<0 ? 1 : 2; }
 					Hash=HashCombineFast(Hash,GetTypeHash(V));
+					if(Part==Skin) { Structure=HashCombineFast(Structure,GetTypeHash(V)); }
 				}
 			}
 			TestEqual(TEXT("Paired guide lights"),Guides,3);
@@ -439,10 +446,16 @@ bool FSlonkTellariteYardTest::RunTest(const FString&)
 			if(Pass) { TestEqual(TEXT("Repeatable geometry and finishes"),Hash,First); continue; }
 			First=Hash;
 			Shapes.Add(Hash);
-			Counts[Kind][Seed%2]=Skin->GetMeshRef().TriangleCount();
+			Structures.Add(Structure);
+			Counts[Kind][Seed%2][(Seed/6)%3]=Skin->GetMeshRef().TriangleCount();
 		}
 	}
-	for(const auto& Pair:Counts) { TestTrue(TEXT("Heavy variant has additional machinery"),Pair[1]>Pair[0]); }
+	for(const auto& Pair:Counts)
+	{
+		for(int I=0;I<3;++I) { TestTrue(TEXT("Heavy variant has additional machinery"),Pair[1][I]>Pair[0][I]); }
+	}
+	TestTrue(TEXT("Weathering varies"),Low>=0.f && High<=1.f && High-Low>.7f);
+	TestEqual(TEXT("Variation independent of materials and lights"),Structures.Num(),18);
 	TestEqual(TEXT("Unique Tellarite layouts"),Shapes.Num(),18);
 	return true;
 }

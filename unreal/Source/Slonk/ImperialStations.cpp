@@ -89,7 +89,20 @@ namespace SlonkYards
 
 	void Finish(UMaterialInstanceDynamic* Mat,EStationStyle S,float Diameter,int32 Seed,int32 Slot)
 	{
-		if (IsTellariteYard(S)) { SlonkDesign::TellariteFinish(Mat,Diameter,Seed,Slot); return; }
+		if (IsTellariteYard(S))
+		{
+			SlonkDesign::TellariteFinish(Mat,Diameter,Seed,Slot==5?0:Slot);
+			if (Mat && (Slot==0 || Slot==3 || Slot==5))
+			{
+				const float Wear=SlonkTellariteYards::Wear(Seed);
+				Mat->SetScalarParameterValue(TEXT("PlateStrength"),Slot==5?1.f:.79f);
+				Mat->SetScalarParameterValue(TEXT("PlateContrast"),.34f+.24f*Wear);
+				Mat->SetScalarParameterValue(TEXT("PlateCourses"),Slot==3?24.f:41.f);
+				Mat->SetScalarParameterValue(TEXT("Roughness"),(Slot==5?.68f:Slot==3?.31f:.42f)+Wear*.15f);
+				Mat->SetVectorParameterValue(TEXT("PlateTint"),FLinearColor(1.18f,.93f,.71f));
+			}
+			return;
+		}
 		if (IsVulcanYard(S))
 		{
 			SlonkDesign::VulcanFinish(Mat,Diameter,Seed,Slot);
@@ -480,9 +493,10 @@ namespace SlonkYards
 		const auto S=Station.GetBuiltStyle();
 		if(IsTellariteYard(S))
 		{
-			const float Steel=float(FRandomStream(Station.Seed).FRandRange(.31f,.39f));
+			const float Wear=SlonkTellariteYards::Wear(Station.Seed);
+			const float Steel=.406f-.135f*Wear;
 			Station.HullColor={Steel*1.08f,Steel*1.045f,Steel*.98f};
-			Station.HullAccentColors={{.036f,.045f,.047f},{.144f,.181f,.206f},{.62f,.302f,.086f},{.69f,.65f,.52f}};
+			Station.HullAccentColors={{.036f,.045f,.047f},{.144f,.181f,.206f},{.62f-.24f*Wear,.302f-.15f*Wear,.086f},{.69f,.65f,.52f},{.145f,.082f,.059f}};
 			Station.GlowColor={.098f,1.f,.32f};
 			Station.WarmGlowColor={1.f,.36f,.102f};
 		}

@@ -609,3 +609,13 @@ Use `-SlonkYard=Tellarite -SlonkYardSeed=151` for a heavy cargo terminal. The de
 All three use the existing local traffic system. The foundry pairs a cruiser with a tug, the terminal a freighter with a tug, and the mine a cruiser with a freighter. The review places each of the three ships at each site for comparison. Machinery and doors are static. The scripted approaches stop short of the shutters.
 
 `Slonk.Vessel.TellariteYards` checks seeds 150–167 twice. It verifies the material slots, light meshes, triangle areas, bounds, guide lamps, patrol assignments and reproducibility. A 198 m square clearance check at the 1.8 km review scale rejects triangle bounds intruding into the approach up to 45 m ahead of the lock face.
+
+### R96 · Tellarite industrial detailing
+
+The same six R95 review seeds now have distinct approaches. The foundry uses a braced split blast door with a vented header. The cargo terminal uses vertical shutter panels, illuminated cross rails and piston-driven crane geometry. The mine has a circular ore hatch with a bronze rim and exposed rotary machinery on its processing drums. The doors, claws and cranes are fixed meshes.
+
+Adding six to a positive seed keeps the family and weight class while cycling among three equipment layouts. Foundries have two to four roof stacks and segmented furnace armor. Terminals alternate between rounded tanks, braced containers and empty upper rack positions. Mines vary the reach of the claws and the number of masts. In the review set, seeds 150–167 cover all 18 family, weight and equipment combinations.
+
+A sixth material slot adds dark heat scale to selected armor panels, hot fittings and working surfaces. The station seed varies the steel and bronze shades, plating contrast and roughness separately from the geometry stream. This treatment uses the existing plated hull material and leaves the ship finishes unchanged.
+
+The yard test checks geometry variation independently of lights and material assignments. It compares the heavy and standard triangle counts within each equipment layout and checks the range of the wear parameter. The R95 bounds, repeatability and continuous approach checks still apply.
