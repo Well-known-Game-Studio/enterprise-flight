@@ -8,7 +8,7 @@
 
 // (UDistantStarsComponent's MaxLooks and LookTexels.)
 #define SLONK_LOOKS 64
-#define SLONK_LOOK_TEXELS 5
+#define SLONK_LOOK_TEXELS 6
 
 float4 SlonkLookTexel(Texture2D T, SamplerState S, int i, int row)
 {
@@ -16,13 +16,13 @@ float4 SlonkLookTexel(Texture2D T, SamplerState S, int i, int row)
 }
 
 // Their light in the direction d, as the distant-star sprites draw them (M_StarGlow's far look): a disc darkened toward its
-// limb by the thing's own coefficient, and a halo out to the glow's radius. fp: the pixel's footprint (radians). Whole: with
-// the halo's rays, Time seconds in, turned as the sprites are; and a world near enough to be seen as one a globe lit from its
-// star's side, Hide what that leaves of the sky behind it.
+// limb by the thing's own coefficient, and a halo out to the glow's radius; and a star's corona from close to. They come from the
+// furthest to the nearest. fp: the pixel's footprint (radians). Whole: with the halo's rays, Time seconds in, turned as the sprites
+// are; and each that is a body, a star or a world near enough to be seen as one (a globe lit from its star's side), hiding what is
+// behind it, Hide what they leave of the sky.
 float3 SlonkBrightSky(Texture2D T, SamplerState S, float3 d, float count, float fp, bool Whole, float Time, out float Hide)
 {
 	float3 col = float3(0.0, 0.0, 0.0);
-	float3 globes = float3(0.0, 0.0, 0.0);
 	Hide = 1.0;
 	[loop] for (int i = 0; i < SLONK_LOOKS; ++i)
 	{
@@ -56,29 +56,27 @@ float3 SlonkBrightSky(Texture2D T, SamplerState S, float3 d, float count, float 
 		}
 		if (ang >= glow) { continue; }
 		float4 l = SlonkLookTexel(T, S, i, 3);
-		float globe = 0.0;
-		[branch] if (Whole && ang < disc + fp)
+		float4 s = Whole ? SlonkLookTexel(T, S, i, 4) : float4(0.0, 0.0, 0.0, 0.0);
+		bool world = dot(s.xyz, s.xyz) > 0.25;
+		float kd = ang / max(disc, 1.0e-9);
+		float3 lit = b.rgb * (1.0 - l.x * (1.0 - sqrt(saturate(1.0 - kd * kd))));
+		[branch] if (s.w > 0.0 && disc > 0.0 && ang < disc + fp)
 		{
-			float4 s = SlonkLookTexel(T, S, i, 4);
-			globe = s.w * (1.0 - spread) * (1.0 - smoothstep(disc - 0.5 * fp, disc + 0.5 * fp, ang));
-			// (How square its ground there is to its star: the ray's nearest pass by the middle, out along it, and back toward
+			float solid = s.w * (1.0 - spread) * (1.0 - smoothstep(disc - 0.5 * fp, disc + 0.5 * fp, ang));
+			// (How square a world's ground there is to its star: the ray's nearest pass by the middle, out along it, and back toward
 			// the eye by what is left of the radius.)
 			float3 out_ = e - d * dot(e, d);
 			float ol = length(out_);
 			float k = saturate(ol / max(sin(disc), 1.0e-7));
 			float3 n = (ol > 1.0e-9 ? out_ / ol : float3(0.0, 0.0, 0.0)) * k - d * sqrt(saturate(1.0 - k * k));
-			globes = lerp(globes, l.yzw * saturate(dot(n, s.xyz)), globe);
-			Hide *= 1.0 - globe;
+			col = lerp(col, world ? l.yzw * saturate(dot(n, s.xyz)) : lit, solid);
+			Hide *= 1.0 - solid;
 		}
-		if (ang < disc)
-		{
-			float k = ang / max(disc, 1.0e-9);
-			float mu = sqrt(saturate(1.0 - k * k));
-			col += (1.0 - spread) * (1.0 - globe) * b.rgb * (1.0 - l.x * (1.0 - mu));
-		}
+		if (ang < disc) { col += (1.0 - spread) * (1.0 - s.w) * lit; }
 		else
 		{
 			float4 c = SlonkLookTexel(T, S, i, 2);
+			float4 m = SlonkLookTexel(T, S, i, 5);
 			float x = saturate((ang - disc) / max(glow - disc, 1.0e-9));
 			float halo = SlonkGlowHalo(x, c.w);
 			[branch] if (Whole)
@@ -86,10 +84,14 @@ float3 SlonkBrightSky(Texture2D T, SamplerState S, float3 d, float count, float 
 				// (The sprite's plane, faced to the eye as FRotationMatrix::MakeFromZ turns it, and M_StarGlow's own rays.)
 				float3 z = -a.xyz;
 				float3 px = normalize(cross(abs(z.z) < 0.9999 ? float3(0.0, 0.0, 1.0) : float3(1.0, 0.0, 0.0), z));
-				halo += 0.5 * SlonkGlowRays(atan2(dot(e, cross(z, px)), dot(e, px)), x, Time, 9.0, 0.15, 0.0);
+				halo += m.w * SlonkGlowRays(atan2(dot(e, cross(z, px)), dot(e, px)), x, Time, 9.0, 0.15, 0.0);
+				// (A world seen as a globe has none, as its sprite is gone by then.)
+				if (world) { halo *= 1.0 - s.w; }
 			}
-			col += (1.0 - spread) * (1.0 - globe) * c.rgb * halo;
+			// (The corona's plane, through the star's middle, ends at three and a half radii.)
+			float r = tan(min(ang, 1.5)) / max(tan(disc), 1.0e-7);
+			col += (1.0 - spread) * (c.rgb * halo + m.rgb * SlonkCoronaFall(r) * pow(saturate(1.0 - (r - 1.0) / 2.5), 2.0));
 		}
 	}
-	return col * Hide + globes;
+	return col;
 }

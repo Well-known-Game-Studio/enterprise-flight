@@ -380,7 +380,7 @@ the thickest of that kind on the world now, as its weather and time have it (the
 risen and hills stand out of it, a sea fog along a coast), and sets the ship m over its top (60; less to be in it).
 The fog and a snowfall's veil together cost 0.08 ms of the GPU at 1600x900 (the same place on and off twice).
 
-**What is see-through in the sky** (other worlds' clouds, air and rings, auroras, nebulae, the stars' glow and disks) is
+**What is see-through in the sky** (other worlds' clouds, air and rings, auroras, nebulae, the stars' glow, disks and thrown-off gas) is
 drawn before the fog and the clouds' flashes are laid over the scene (their materials' TranslucencyPass, Before DOF:
 `tools/planet_materials/sky_pass.py`), so a moon or a ring behind an overcast is as hidden as the sky about it. Drawn after,
 as the engine does unless told, its clouds showed as a pale pattern through fog and rain. A new material for such a thing
@@ -389,11 +389,12 @@ needs the same.
 **The sky at warp.** The warp view (M_PP_Warp, `tools/ship_materials/warp_materials.py pp`) bends the screen's own picture, and
 aberration draws the sky ahead together, so before long that picture fills only a small rectangle about the bow and all about
 it is sky the screen never held. There the star field is worked out by bearing, and the stars' discs and glows, the nebulae
-and the worlds come from a list of them (`UDistantStarsComponent::PackLooks`, five texels a thing in a small float texture;
-`BrightSky.ush`, which a wormhole's sides read as well), with the same halo and rays the glow planes have (`StarGlow.ush`), so
-nothing shows where the one takes over from the other. Check: `warpvis real`, `nav target` a star, `autopilot warp 60000 9`,
-with `SHOT 48 0.1 0.15`: no straight edge in the star's glow, and worlds and nebulae there from the first, not coming up when
-they cross into the rectangle.
+and the worlds come from a list of them (`UDistantStarsComponent::PackLooks`, six texels a thing in a small float texture, the
+furthest first and each laid over what is behind it; `BrightSky.ush`, which a wormhole's sides read as well), with the same
+halo and rays the glow planes have (`StarGlow.ush`), and close to a star its own disc's light and the middling of its corona,
+so nothing shows where the one takes over from the other. Test: `Slonk.Sky.List`. Check: `warpvis real`, `nav target` a star,
+`autopilot warp 60000 9`, with `SHOT 48 0.1 0.15`: no straight edge in the star's glow, the last frames by the star too, and
+worlds and nebulae there from the first, not coming up when they cross into the rectangle.
 
 **Lightning close by.** In a storm over the camera (a thunderstorm's, an ash plume's, an ion storm's, now and then a dust
 storm's) flashes come within 12 km on the world's own seconds: a bolt to the ground drawn from the cloud's base

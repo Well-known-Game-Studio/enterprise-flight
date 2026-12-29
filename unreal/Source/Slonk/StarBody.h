@@ -171,6 +171,11 @@ public:
 	static float FarGlowWeight(double DistCm) { return (float)FMath::SmoothStep(GlowHandStartCm, GlowHandEndCm, DistCm); }
 	/** How much of the disc (0..1) is the stand-in's, at a camera distance from a star of that radius. */
 	static float FarDiscWeight(double DistCm, double RadiusCm) { return (float)FMath::SmoothStep(DiscHandStartCm, DiscHandEndCm, DistCm - RadiusCm); }
+	/** The star's own corona's brightness at a camera distance, against CoronaIntensity: more from further off, so it reads as a star
+	 *  and not a dim dot, and going as the stand-in's glow comes. And how much of it is its look close to (M_StarGlow's Near: the
+	 *  corona's structure), the rest the halo and rays an eye sees from across the system. */
+	float CoronaGainAt(double DistCm) const { return FMath::Clamp((float)(DistCm / GetRadiusCm()) / 8.f, 1.f, 40.f) * (1.f - FarGlowWeight(DistCm)); }
+	float CoronaNearAt(double DistCm) const { return 1.f - FMath::SmoothStep(20.f, 60.f, (float)(DistCm / GetRadiusCm())); }
 	/** From the hand-over (0) to the far look (1, at FullCm): the stand-in's size, colour and brightness follow it. */
 	static double FarLookBlend(double DistCm, double RadiusCm, double FullCm)
 	{

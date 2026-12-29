@@ -22,6 +22,9 @@ float SlonkGlowHalo(float x, float Falloff)
 	return pow(max(1.0 - x, 0.0), 3.0) * (0.35 + 0.65 * exp(-x * Falloff * 2.0));
 }
 
+// How a star's corona falls off from close to, at r of its limb's distance from the middle: steeply from the limb, then slower.
+float SlonkCoronaFall(float r) { return 0.55 * pow(max(r, 1.0), -7.0) + 0.45 * pow(max(r, 1.0), -2.6); }
+
 // The rays there, at the angle a round the disc on the glow's plane, T seconds in.
 float SlonkGlowRays(float a, float x, float T, float RayCount, float RaySpeed, float Seed)
 {

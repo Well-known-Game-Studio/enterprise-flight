@@ -550,14 +550,13 @@ void AStarBody::Tick(float DeltaTime)
 			Corona->SetWorldScale3D(FVector(Width / 100.0));
 			if (CoronaMID)
 			{
-				// Keep the photosphere cut-out matched to the real disc, and brighten the glow with distance
-				// so the star reads as a star from across the system instead of a dim dot.
+				// Keep the photosphere cut-out matched to the real disc.
 				CoronaMID->SetScalarParameterValue(TEXT("DiscFraction"), (float)(GetRadiusCm() * 2.0 / Width));
 				const float Radii = (float)(Dist / GetRadiusCm());
-				CoronaMID->SetScalarParameterValue(TEXT("Intensity"), CoronaIntensity * FMath::Clamp(Radii / 8.f, 1.f, 40.f) * (1.f - FarGlowWeight(Dist)));
+				CoronaMID->SetScalarParameterValue(TEXT("Intensity"), CoronaIntensity * CoronaGainAt(Dist));
 				// Close in, the corona's structure; from across the system, the halo and rays an eye sees. Crossed between
 				// twenty and sixty radii. And the star's north, so what stands on the limb stays put on the star.
-				CoronaMID->SetScalarParameterValue(TEXT("Near"), 1.f - FMath::SmoothStep(20.f, 60.f, Radii));
+				CoronaMID->SetScalarParameterValue(TEXT("Near"), CoronaNearAt(Dist));
 				CoronaMID->SetScalarParameterValue(TEXT("CamRadii"), Radii);
 				const FVector Up = GetActorUpVector();
 				CoronaMID->SetVectorParameterValue(TEXT("StarUp"), FLinearColor((float)Up.X, (float)Up.Y, (float)Up.Z, 0.f));

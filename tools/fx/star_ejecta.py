@@ -64,7 +64,9 @@ def build_material():
     uemat.T = strict
     T = strict
     T(MT, "create_material", {"folder_path": FOLDER, "asset_name": MAT})
-    g = G(MAT, {"BlendMode": "BLEND_Additive", "ShadingModel": "MSM_Unlit", "TwoSided": True, "bUsedWithNiagaraSprites": True})
+    # (Under a world's fog and clouds as the rest of the sky is: tools/planet_materials/sky_pass.py.)
+    g = G(MAT, {"BlendMode": "BLEND_Additive", "ShadingModel": "MSM_Unlit", "TranslucencyPass": "MTP_BeforeDOF", "TwoSided": True, "bUsedWithNiagaraSprites": True,
+                "bUseTranslucencyVertexFog": True, "bComputeFogPerPixel": True, "bApplyCloudFogging": True})
     pc = g.node("ParticleColor")
     e = g.custom(MAT_CODE, ["Col", "A", "UV"], "CMOT_Float3", "ejecta puff")
     g.c(pc, e, "Col")

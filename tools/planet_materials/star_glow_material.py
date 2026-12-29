@@ -1,7 +1,8 @@
 """Builds M_StarGlow, the light round a star (AStarBody's Corona: an engine plane turned to face the camera each frame,
 through the star's centre, so the front of the photosphere hides what lies behind the disc), and the far stand-in for
 stars and worlds too far off to draw (UDistantStarsComponent). Unlit and additive, fogged by a world's air and clouds. The
-halo and rays of its far look are StarGlow.ush's: RayCount, RaySpeed and RayStrength are written again in BrightSky.ush.
+halo and rays of its far look and its corona's fall are StarGlow.ush's; RayCount and RaySpeed are written again in BrightSky.ush,
+NearGain and what its corona is multiplied by in UDistantStarsComponent's NearCoronaGain.
 
 Two looks, crossed by Near (AStarBody sets it from the camera's distance in the star's radii):
   - far (Near 0): the star as an eye sees one across a system: a hot core of halo and fine rays of uneven length,
@@ -78,7 +79,7 @@ if (Near > 0.001 && r >= rapp)
     float hole = smoothstep(holeEdge - 0.1, holeEdge + 0.1, lat);
     float streamer = lerp(0.35, 1.0, s * s) * lerp(1.0, 0.18, hole);
     float rr = r / rapp;
-    float corona = (0.55 * pow(rr, -7.0) + 0.45 * pow(rr, -2.6)) * streamer;
+    float corona = SlonkCoronaFall(rr) * streamer;
     col += Near * CoronaColor * gain * 0.9 * corona * fadeOut;
 
     // The chromosphere: a thin red rim, its outer edge ragged with spicules that flicker.

@@ -260,7 +260,7 @@ void AStarshipPawn::SetupRunningLights()
 	const FBox Secondary(FVector(-L * 0.45f, -W * 0.13f, -H), FVector(L * 0.05f, W * 0.13f, H * 0.05f));
 
 	using RL = URunningLightsComponent;
-	// Bulbs are small fittings, not spheres stuck on the hull: 15 cm on a 305 m ship (at 37 the one over the shuttle bay hid half her
+	// Bulbs are small fittings, not spheres stuck on the hull: 15 cm in radius on a 305 m ship (at 37 the one over the shuttle bay hid half her
 	// name from alongside). They grow with distance, so they read from afar.
 	const float Bulb = L * 0.0005f;
 	const float Strobe = 1.9f;
@@ -1047,18 +1047,6 @@ void AStarshipPawn::UpdateWarpPostProcess()
 	{
 		TArray<FDistantLook> Looks;
 		DistantStars->DescribeSky(CamLoc, true, Looks);
-		// (A world is drawn over what is about it, as in front of it: none where a star's disc is before it.)
-		for (FDistantLook& W : Looks)
-		{
-			if (W.SunDir.IsZero()) { continue; }
-			for (const FDistantLook& Near : Looks)
-			{
-				if (Near.SunDir.IsZero() && Near.DiscFill > 0.f && Near.Dist < W.Dist && FVector::Dist(Near.Dir, W.Dir) < Near.DiscFraction * Near.Width * 0.5 / DistantStars->SpriteDistance)
-				{
-					W.DiscFill = 0.f; W.Intensity = 0.f; W.Globe = 0.f;
-				}
-			}
-		}
 		WarpPPMID->SetScalarParameterValue(TEXT("SkyLookCount"), (float)DistantStars->PackLooks(Looks, WarpLooksTex));
 	}
 
@@ -3245,13 +3233,13 @@ void AStarshipPawn::ProcessDebugCommand()
 			for (const AWormholeMouth* M : Mouths)
 			{
 				UE_LOG(LogTemp, Log, TEXT("%s"), *M->Describe());
-				// The far side's brightest things: how far off the line straight through the mouth each lies in the far sky,
+				// The far side's nearest bright things: how far off the line straight through the mouth each lies in the far sky,
 				// its disc and glow (angular radii) and their light.
 				const FVector Through = M->ToTwin(-M->GetRelCam().GetSafeNormal());
 				const TArray<FDistantLook>& Looks = M->GetFarLooks();
 				for (int32 i = 0; i < FMath::Min(Looks.Num(), 6); ++i)
 				{
-					const FDistantLook& L = Looks[i];
+					const FDistantLook& L = Looks[Looks.Num() - 1 - i];
 					UE_LOG(LogTemp, Log, TEXT("  far %d: %.2f deg off the line through, disc %.3f deg (light %.3g), glow %.2f deg (light %.3g)"), i,
 						FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(L.Dir, Through), -1.0, 1.0))),
 						FMath::RadiansToDegrees(FMath::Atan(L.DiscFraction * L.Width * 0.5 / 4.0e11)), L.DiscIntensity * L.DiscFill,
