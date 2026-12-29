@@ -21,6 +21,8 @@ this game.
 The Star Trek VI bridge was modelled from scratch with Donny Versiga's renders of the 2293 Enterprise-A bridge as
 reference (https://www.artstation.com/artwork/YeNkG3). None of his files are used. Thank you, Donny.
 
+The way people walk, run and jump is from the clips of Epic Games' Game Animation Sample.
+
 The panels' typeface is Antonio, by Vernon Adams and the Antonio Project Authors, under the SIL Open Font License 1.1
 (Antonio-OFL.txt).
 

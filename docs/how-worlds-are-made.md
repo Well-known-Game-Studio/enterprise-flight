@@ -1,0 +1,87 @@
+# How worlds are made
+
+[Back to the README](../README.md) · [All the docs](README.md)
+
+A world is a seed and a set of rules. The same seed makes the same world, to the pebble, on any visit, and the same surface serves the view from space and a walk across a canyon floor. This page goes through it from the ground up. What you find there as a player is in [worlds](worlds.md).
+
+## The height of the ground
+
+Height is computed in double precision on the CPU, as a function of where you are. There are two stages:
+
+- **Structure**, down to 200 m: continents, ranges, tablelands, canyons, craters. What there is depends on the kind of world. Where no rain has ever worn a world there are blunt highlands under craters of every size, with shields, cones and lapped flows on one that lava makes.
+- **Refinement**, from there down to 25 cm, taken from the structure's own slope: fractured rock on cliffs, talus and boulders beneath them, hummocky soil on the flats.
+
+Relief is in proportion. An Earth-size world's highest ranges stand about 7 km. A smaller world, with its weaker gravity, holds up more for its size: relief goes as the square root of the radius, so one half an Earth's size keeps seven tenths of its mountains' height. Canyons go by the same root, 1.6 km deep and 16 km rim to rim on an Earth-size world.
+
+## The land worn by its water
+
+Noise alone makes hills that lead nowhere. So each world with rain also has a model of its whole surface, made once on the first visit and kept on the disk, in which water does its work:
+
+1. Winds carry rain from the seas, and leave less of it behind the ranges.
+2. Rain runs down the land into rivers, which cut their valleys as fast as their flow and the rock allow.
+3. Hollows fill to a lip and become lakes, or dry out to salt where the air takes more than the rivers bring.
+4. Rivers bend, join, fall over scarps, and build deltas where they reach the sea.
+
+Near the ship the same thing is done again at a finer grain, so that ranges drain, small valleys lead to larger ones, and hills stand between them. What wears a world fits the world. Moons keep their craters. Titan-like moons are worn by methane, slowly.
+
+The measurements this was judged by, against maps of real land, are in [research/terrain-realism.md](research/terrain-realism.md).
+
+## Drawing it
+
+The surface is a cube made round, and each face is a quadtree of mesh chunks that split toward the camera, from six in orbit down to 25 cm cells on the ground. Chunks are built on worker threads, those in view and nearest first. How fast, and what was done about it, is in [perf/terrain-speed.md](perf/terrain-speed.md).
+
+The sea is part of the same mesh. Within a few kilometres its vertices ride a swell of four Gerstner waves, so the horizon and the ship's shadow move with it. On top of that it is shaded with wind waves at two scales, sand shows through the first metres, and there is foam along the shore and on the crests.
+
+## Rock close up
+
+https://github.com/user-attachments/assets/1dfca947-af25-40f8-b6fa-7b444f17250c
+
+Down the inner gorge of a canyon on the Earth-like world at 250 m/s, 150 m above the floor. The walls are a stack of strata of hashed thickness and hardness: hard layers stand as cliffs, soft ones slump into scree, and each bench wanders along the canyon on its own. Side canyons cut into the walls every few kilometres from a second, denser line field held to the ones that run into the trunk rather than along it; each reaches a varying distance into the plateau and ends in an amphitheatre where its floor climbs back through the strata.
+
+The ground is dressed with four tileable texture sets (bedded cliff, talus, desert soil, scrub) baked in Blender from procedural shaders on a 4-D torus so they wrap, packed to colour + height and normal + occlusion + roughness, and chosen per pixel by slope, rock and moisture. They are laid down in 20 m hashed cells of a planet-local lattice, each with its own heading in a frame tied to the ground and projected triplanar within it, so 5 m tiles never line up into a quilt and the beds stay horizontal on the cliffs; the sets modulate the procedural colour rather than replace it. `tools/planet_materials/bake_terrain_textures.py` bakes them and `import_terrain_textures.py` imports them headless.
+
+https://github.com/user-attachments/assets/b5fc52da-83d4-46f8-b1a1-9e7d6caee3a4
+
+https://github.com/user-attachments/assets/9fcfa463-ebdb-42cd-8770-73718401e19d
+
+https://github.com/user-attachments/assets/49ab1990-8066-4a10-9c2d-077e42233f7e
+
+The ground is strewn with rock to match. Boulders, stones and pebbles are placed over each terrain chunk as it is built, from the chunk's own height grid, so every one sits on the triangles that are drawn, a fifth of its height buried and more on a slope. They come in four shapes cut by procedural breaks (fractured talus, blocks jointed off bedded cliffs, slabs a bed thick, water-worn cobbles), each a mesh with three levels of detail and convex collision, sized, tipped and turned per rock.
+
+Where they lie follows the fields the ground is painted from: fans of boulders below the cliffs among the ones the refinement raises in the height field, rockfall at the foot of a canyon wall in the colour of the bed it fell from, cobbles along the river in the gorge, ejecta round the craters of the airless moons, pebble pavements on dry flats, few on wet ground, and none under the snow, in the water or on a town's streets.
+
+Each size class has a lattice of candidates nested in the quadtree, so a rock a coarse chunk carries is carried again, in the same place, by the finer chunks that replace it on the way down; boulders show from about a kilometre, stones from a hundred and fifty, pebbles within thirty-five. The ones big enough to matter are solid round the crew on foot: a low rock is stepped up onto, a big one walked round. `ship terrain rocks` counts them; `ship terrain rocks off` and `ship terrain rocks density <x>` switch and thin them, and `ship terrain rocks check` traces the crew's channel down through the solid ones nearest you. The rock material is built by `tools/planet_materials/ground_rock_material.py`, from the terrain's own cliff texture set laid in centimetres of rock, so a pebble and a boulder have the same grain.
+
+## Plants
+
+On a living world the ground grows as well. Grass, bushes and trees are placed the same way as the rocks, over each terrain chunk from its own grid, on lattices nested in the quadtree so a tree is found again where it stood as the chunks refine under it: every tree near by, and fewer the further off, out to five kilometres or so and to the horizon at the highest setting of the ground's detail; bushes to seventy-five, grass on the last level, where the crew walk through it.
+
+They grow where the world's own fields say: forest in stands with clearings at the kilometre scale, thickest where the ground is wet, broadleaves in the warm lowlands giving way to conifers with the cold of height and latitude, stunted toward a treeline and gone above it; grass on the moist, level ground, thinning under the canopy, browning as it dries; a line of trees along a river on a canyon floor; nothing on steep rock, under snow, in a town or on a world without air or life. The bushes stand on the very dots the terrain material paints as scrub (the same cells, hashed the same way, as wide as the dot), so the dark speckle seen from the air becomes a bush underfoot.
+
+How much grows comes from the kind of world: everything on an Earth-like or ocean world, a little scrub on a desert, nothing on the rest.
+
+The meshes are built in code, like the rocks: tufts of curved blades, bushes and broadleaf crowns of leaf cards on stems and branches, conifers in tiers of drooping needle cards, each with three levels of detail. `M_Foliage` (`tools/planet_materials/foliage_material.py`) masks the cards into leaves and needles from their UVs, lets the sun through them, tints each plant from the terrain's wet and dry colours where it stands, and sways it from the root in slow gusts with the leaves fluttering, out to three hundred metres. Tree trunks are solid round the crew like the rocks. `ship terrain goto green <alt m>` finds the wettest level lowland of the world below; `ship terrain rocks` counts rocks and plants together.
+
+## Clouds and weather
+
+The clouds are two things that hand over to each other. Near a world the sky overhead is a ray-marched volumetric layer, placed by the world's kind (cumulus from a couple of kilometres up on an Earth-like world, a marine deck on an ocean world, Mars's wisps at ten, Venus's acid deck at fifty) and then lifted by the height of the land under it (not a deck far over the highest peaks, as a Venus's or a hazy moon's), read from the height field, so the base clears the plateaus and the shuttle's landing grounds rather than sitting on them.
+
+Where the clouds are comes from a weather map made for each world as you approach it, an equirectangular field over the sphere with the continent-scale masses drawn into east-west fronts, the hundred-kilometre cells that break a deck up, and the cloud type by region, so from orbit the layer is masses and lanes of clear air rather than one pattern tiled to the horizon, and the sky overhead can be overcast or clear by where you land.
+
+The layer is drawn out to about nine hundred kilometres up; across the next six hundred it thins as the planet's cloud shell comes in, and the shell reads the same map through the same coverage formula, lit by the sun through that atmosphere so it reddens and dies away across the terminator as the layer does, so the masses you flew under are the ones you see from orbit. Weather drifts over the ground at a jet-stream pace. Climbing out, the sky darkens with the air above you, the stars come through across the middle of the daylight range, and the sky light fades with altitude so the night side is dark from orbit.
+
+The research behind the clouds, on Earth and elsewhere, is in [research/planetary-clouds.md](research/planetary-clouds.md).
+
+## Air
+
+Atmospheres are volumetric, with real scale heights. The gas and ice giants have no ground: the banded sphere is their ten-bar deck, under a hydrogen sky.
+
+## Peoples and their towns
+
+Who lives on a world is rolled from its seed with everything else: an age, a way of building from built to grown, a liking for cliffs, a size, wall colours and a light for the night. The science scan names them.
+
+Settlements stand on three nested sets of points: regions of 25 km, clusters of 6 km, towns of 1.6 km, on low, level land that is wet enough. The lights seen from orbit are the same points, so a city is where its glow was. As you come within thirty kilometres it is laid out as its people build: footpaths between huts, lanes that wander from a keep, a street grid with avenues, or rings of pale stone round a plaza. Each town keeps to its own ground and each building to its own lot, on a plinth where the ground slopes. Roads run between neighbours, edge to edge.
+
+Where a people likes cliffs, a town by a scarp is built into it, the backs of the houses set into the rock and their floors carried down on footings.
+
+Every building is solid, for the shuttle and for people on foot, who can walk the streets and stand on the roofs.
