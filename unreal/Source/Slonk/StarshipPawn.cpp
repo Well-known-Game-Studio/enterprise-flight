@@ -6656,6 +6656,8 @@ void AStarshipPawn::SetAutopilot(int32 Mode, double StandoffKm, float Seconds)
 	if (Mode == 0 && bAutopilotWasAtWarp && Movement) { Movement->SetThrottle(0.0); }
 	bAutopilotWasAtWarp = false;
 	AutopilotState = Mode;
+	// (A leg on impulse taken up at warp lets the drive go first: at warp she would be past what it is for in a moment.)
+	if (Mode == 2 && WarpDrive && WarpDrive->IsWarpEngaged()) { WarpDrive->DisengageWarp(); }
 	AutopilotStandoffCm = StandoffKm * 1.0e5;
 	AutopilotSeconds = FMath::Max(Seconds, 0.5f);
 	bAutopilotWarpEngaged = false; bAutopilotDropped = false;
@@ -6693,6 +6695,8 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 	if (AutopilotState == 0 || !Movement || Dist < 1.0) { return; }
 	const FVector D = Rel / Dist;
 	const bool bAtWarp = WarpDrive && WarpDrive->IsWarpEngaged();
+	// (Whoever took her there, and whichever leg it is: one can be taken up at warp.)
+	if (bAtWarp) { bAutopilotWasAtWarp = true; }
 	const double C = 2.99792458e10;
 	// A body on the straight path to the target (the path within 1.3 radii of its centre, the governor's threat
 	// radius, and the body short of the destination): the ship aims for the point beside it where the path would
@@ -6818,8 +6822,6 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 			}
 			return;
 		}
-		// (Whoever took her there: a leg can be taken up at warp.)
-		bAutopilotWasAtWarp = true;
 		// At warp: the cruise factor, and the clock driven so the remaining leg is about a minute of real time; as
 		// the ship closes the scale falls to x1, and over the last stretch the factor keeps the time to target at
 		// AutopilotSeconds, so the ship decelerates as it closes (docs/time-design.md).
