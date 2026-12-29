@@ -12,6 +12,24 @@ namespace SlonkCulture
 	int32 WorldKey(const FCivilization& People,int32 WorldSeed)
 	{
 		if (!People.bInhabited || People.bColonists || People.Age!=ETechAge::Starfaring) { return 0; }
+		// Use the species rather than traffic order to tie a local encounter
+		// to its orbital. Preserve anonymous worlds' original seed mapping.
+		if (!People.Species.IsEmpty())
+		{
+			const uint32 Hash=FCrc::StrCrc32(*People.Species.ToLower());
+			const int32 BaseKey=3*(1+int32(Hash%700000000));
+			if (People.IsOrganic()) { return BaseKey+2; }
+			switch (People.Massing)
+			{
+			case EMassing::Stacked: return -(BaseKey+1); // Foundry
+			case EMassing::Hanging: return -(BaseKey+2); // Kestra
+			case EMassing::Buried: return BaseKey+1; // Bastion
+			default: break;
+			}
+			if (People.Figure==ETownFigure::Hex) { return -BaseKey; }
+			if (People.Figure==ETownFigure::Rings) { return BaseKey; }
+			WorldSeed=int32(Hash&0x7fffffff);
+		}
 		const int32 Family=People.IsOrganic()?2:int32(uint32(WorldSeed)%2);
 		const int32 Base=3*(1+int32(uint32(WorldSeed)%700000000));
 		if (!People.IsOrganic() && (uint32(WorldSeed)/2)%5<3)
@@ -21,8 +39,13 @@ namespace SlonkCulture
 		return Base+Family;
 	}
 
-	int32 ContactKey(FName Group)
+	int32 ContactKey(FName Group,const FCivilization* Local)
 	{
+		if (Local && !Local->Species.IsEmpty() && Group==FName(*Local->Species))
+		{
+			const int32 LocalKey=WorldKey(*Local,0);
+			if (LocalKey) { return LocalKey; }
+		}
 		const int32 Key=int32(FCrc::StrCrc32(*Group.ToString().ToLower())&0x7fffffff);
 		return Key==0?1:((Key&0x10000)?-Key:Key);
 	}
@@ -983,7 +1006,29 @@ bool FSpaceCultureTest::RunTest(const FString&)
 	}
 	Civ.Organic=.91f;
 	TestEqual(TEXT("organic"),FamilyIndex(WorldKey(Civ,15)),2);
+	Civ.Species=TEXT("Vela");
+	auto CheckLocal=[&](int32 Family)
+	{
+		const int32 Station=WorldKey(Civ,172);
+		TestEqual(TEXT("architecture selects family"),FamilyIndex(Station),Family);
+		TestEqual(TEXT("same people across traffic seeds"),WorldKey(Civ,734),Station);
+		TestEqual(TEXT("local contact matches orbital"),ContactKey(TEXT("vela"),&Civ),Station);
+	};
+	CheckLocal(2);
+	Civ.Organic=0.f;
+	Civ.Figure=ETownFigure::Hex;
+	CheckLocal(3);
+	Civ.Figure=ETownFigure::Rings;
+	CheckLocal(0);
+	Civ.Massing=EMassing::Stacked;
+	CheckLocal(4);
+	Civ.Massing=EMassing::Hanging;
+	CheckLocal(5);
+	Civ.Massing=EMassing::Buried;
+	CheckLocal(1);
+	TestEqual(TEXT("unrelated contact"),ContactKey(TEXT("Other"),&Civ),ContactKey(TEXT("Other")));
 	Civ.bColonists=true;
+	TestEqual(TEXT("colonist fallback"),ContactKey(TEXT("Vela"),&Civ),ContactKey(TEXT("Vela")));
 	TestEqual(TEXT("colony"),WorldKey(Civ,15),0);
 	TestEqual(TEXT("contact key"),ContactKey(TEXT("Vela")),ContactKey(TEXT("vela")));
 	for (int32 J=0; J<3; ++J)

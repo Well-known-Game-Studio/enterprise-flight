@@ -1,5 +1,9 @@
 # Vessel generation
 
+The generator builds ships and stations at runtime. For a starting point, see [fleet design](#what-a-design-controls), [Spacedock entrances](#spacedock-entrances), [native civilizations](#local-species-and-first-contact) and [regression checks](#reproduce-the-checks). The images are staged Unreal captures from development builds.
+
+![Starfleet vessels inside Spacedock](media/vessel_spacedock.png)
+
 ## What a design controls
 
 The fleet and the renderer share the class resolution in `VesselDesign.cpp`. The registry uses the full USS name as its legacy lookup key. A deterministic choice supplies a hull for an unassigned name, including numeric successors. The stock assignments for named Mirandas, Excelsiors and the listed refit cruisers remain explicit. Saved class takes priority for a surviving ship. The first binding of an old fleet entry supplies its missing hull seed and length. The crew seed stays separate. A lost record is retired by the existing fleet system.
@@ -10,9 +14,9 @@ A saved design currently holds class, seed, length and a version marker. The sav
 
 ## Encounter geometry
 
-The civilian builder attaches 3–6 paired cargo modules to a backbone with a raised command section, drive cradles and loading clamps. The visitor builder samples a radial arrangement of 3–6 arches around a spindle. Both have explicit lamps and three material slots on the hull. Each glow mesh uses one slot. The two encounter classes are excluded from fleet registration and loss accounting. Scanner readouts use the encounter type and withhold the roster discovery on an unidentified contact.
+The civilian builder attaches 3–6 paired cargo modules to a backbone with a raised command section, drive cradles and loading clamps. The legacy visitor builder samples a radial arrangement of 3–6 arches around a spindle. Both have explicit lamps and three material slots on the hull. Each glow mesh uses one slot. The two encounter classes are excluded from fleet registration and loss accounting. Scanner readouts use the encounter type and withhold the roster discovery on an unidentified contact.
 
-These are initial designs. The cargo is fixed geometry. It does not yet detach or represent actual inventory. The visitor represents one design family. Other known factions and culture-specific unknown builders are future work.
+The cargo is fixed geometry and does not represent inventory. Visitors with a nonzero civilization key use the six families described below.
 
 ## Geometry contracts
 
@@ -424,9 +428,11 @@ The freighter and tug use rounded sections with interpolated shoulders. Engine a
 
 TellariteFinish uses the existing plated hull master. Slots 0–4 are satin armor, dark seals, weathered structural metal, bronze and pale ceramic. Plating density scales with length, clamped to 12–25 courses. Only the structural metal uses the weathering pass. Service bands on cruiser drives and collars behind the working ships’ bows are geometry.
 
+![Enterprise-A and vessels from the four founding species at relative scale](media/vessel_lineup.png)
+
 ## R83 — shared designs for unknown civilizations
 
-Set CivilizationSeed to the same nonzero value on a Visitor and a NativeOrbital before spawning. Seed still controls the individual layout. CivilizationSeed determines the family, width, symmetry, shell section, materials and engine and port lighting. Shape selection uses the unsigned key modulo three. The study names below describe the visual families and do not rename any species.
+Set CivilizationSeed to the same nonzero value on a Visitor and a NativeOrbital before spawning. Seed still controls the individual layout. CivilizationSeed determines the family, width, symmetry, shell section, materials and engine and port lighting. For positive keys the remainder modulo three selects a family. The study names below describe the visual families and do not rename any species.
 
 | Example key | Study | Patrol ships | Orbital |
 | --- | --- | --- | --- |
@@ -436,7 +442,7 @@ Set CivilizationSeed to the same nonzero value on a Visitor and a NativeOrbital 
 
 For the side-by-side review, set individual ship seeds to 66, 67 and 68 at 270, 350 and 460 m. Use orbital seed 69 at 1,550 m. Those dimensions are review examples. Runtime station and patrol sizes still vary.
 
-Generated systems use the existing per-world traffic draw and native civilization data. Organic starfaring societies get Bloom, built societies get Halo or Bastion. The orbital passes its key to local patrols. The home system, colonies, uninhabited and earlier-age planets retain their existing traffic rules. First-contact missions use a stable case-insensitive species name key, falling back to the encounter name. Mission species have no homeworld link in this model, so their identity is independent of system traffic. A Visitor with key zero retains the legacy hull.
+The orbital passes its key to local patrols. The home system, colonies, uninhabited and earlier-age planets retain their existing traffic rules. A Visitor with key zero retains the legacy hull. See [local species](#local-species-and-first-contact) for key selection in generated systems.
 
 Slonk.Vessel.SpaceCulture exercises selection, repeatability, material coverage, triangle areas and dimensions. These are exterior designs. No docking sequences, diplomacy, station interiors or saved faction records are added.
 
@@ -478,12 +484,30 @@ Positive civilization keys keep the R83 mapping. Negative keys select one of thr
 
 Inspect escorts 66 and 81 at 270 m, cargo 67 at 350 m, survey 68 at 460 m and orbitals 69 and 71 at 1,550 m. The matched escorts vary the crystal forks, raised pressure hulls or handedness without changing roles. The SpaceCulture test compares generated positions and triangle counts for the same seed and a different escort seed. Crystals are opaque, with an emissive band and contrasting edges.
 
+![Prism, Foundry and Kestra ship and orbital designs](media/vessel_cultures.jpg)
+
+## Local species and first contact
+
+A named starfaring civilization derives its orbital and patrol identity from its species name and architecture. When the exploration subsystem identifies the same local species during first contact, the event ship uses that identity with its own vessel seed. Traffic order can change without changing the visual family. This association does not reveal the species name to the player.
+
+| First matching property | Family |
+| --- | --- |
+| Organic construction | Bloom |
+| Stacked cities | Foundry |
+| Hanging cities | Kestra |
+| Buried cities | Bastion |
+| Hexagonal streets | Prism |
+| Ring streets | Halo |
+| Other built cities | Stable choice from the species name |
+
+The name hash is case-insensitive. Unnamed starfaring planets retain the traffic-seed fallback. Visitors from outside the current system use a species-name key, falling back to the encounter name. A previously generated appearance can change when the game first associates a local species with its homeworld. This does not rewrite player saves.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.
 2. Add multi-ship queues and autopilot braking based on ship bounds and closing speed. Test concurrent arrivals and departures.
 3. Compare generated mesh strips with instanced static parts for repeated clamps, plates and light housings. Batch only identical material and collision sets. Measure generation time, draw calls and memory across a 1, 10 and 50 vessel scene before choosing. See Epic's [instanced static mesh guide](https://dev.epicgames.com/documentation/unreal-engine/instanced-static-mesh-component-in-unreal-engine).
-4. Give each shipyard its own silhouette rules. Compare the Klingon cruisers with Romulan designs, then test Orion traders and Andorian escorts. Link a mission species to its originating world when the encounter has a known home system.
+4. Give each shipyard its own silhouette rules. Compare the Klingon cruisers with Romulan designs, then test Orion traders and Andorian escorts. Compare silhouettes at long range and test whether nearby ships remain distinguishable in shadow.
 
 ## Reproduce the checks
 

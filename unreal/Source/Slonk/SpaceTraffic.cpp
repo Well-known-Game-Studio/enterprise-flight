@@ -1,5 +1,6 @@
 #include "SpaceTraffic.h"
 #include "Fleet.h"
+#include "Exploration.h"
 #include "SpaceCulture.h"
 #include "Engine/GameInstance.h"
 #include "VesselDesign.h"
@@ -158,7 +159,10 @@ ASpaceVessel* ASpaceTraffic::SpawnNamedShip(const FString& Name, const FVector& 
 	{
 		// Keep the encounter scale while giving the visitor its own geometry.
 		Ship->SizeCm *= 1.35f;
-		Ship->CivilizationSeed=SlonkCulture::ContactKey(Group.IsNone()?FName(*Name):Group);
+		auto* Game=World->GetGameInstance();
+		const auto* Exploration=Game?Game->GetSubsystem<UExplorationSubsystem>():nullptr;
+		const auto* Local=Exploration && !Group.IsNone()?Exploration->SpacefarersHere(Group.ToString()):nullptr;
+		Ship->CivilizationSeed=SlonkCulture::ContactKey(Group.IsNone()?FName(*Name):Group,Local);
 		Ship->HullColor = FLinearColor(0.39f, 0.29f, 0.50f); Ship->GlowColor = FLinearColor(0.20f, 0.65f, 0.96f);
 		Ship->WarmGlowColor = FLinearColor(0.88f, 0.34f, 0.71f);
 		Ship->HullAccentColors = { FLinearColor(0.69f, 0.45f, 0.26f), FLinearColor(0.53f, 0.62f, 0.72f) };

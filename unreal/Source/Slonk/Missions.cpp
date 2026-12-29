@@ -6,7 +6,6 @@
 #include "EngineUtils.h"
 #include "WarpDriveComponent.h"
 #include "StarSystem.h"
-#include "StarSystem.h"
 #include "PlanetBody.h"
 #include "SpaceVessel.h"
 #include "SpaceTraffic.h"
