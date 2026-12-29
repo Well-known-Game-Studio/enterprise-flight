@@ -10,8 +10,8 @@ This is a flyable Star Trek galaxy in Unreal Engine 5.8, at its real scale. The 
 
 <table>
 <tr>
-<td width="50%" valign="top"><a href="docs/worlds.md"><img width="100%" alt="A flight down a river canyon on an Earth-like world" src="docs/media/still_earthlike.jpg" /></a><br /><b><a href="docs/worlds.md">Worlds you can land on</a></b><br />Mountains worn by their own rivers, down to the stones on the bank.</td>
-<td width="50%" valign="top"><a href="docs/worlds.md#weather-and-sky"><img width="100%" alt="A fall through the cloud decks of a gas giant" src="docs/media/still_venus.jpg" /></a><br /><b><a href="docs/worlds.md#weather-and-sky">Into a gas giant</a></b><br />No ground at all: cloud decks, lightning, and pressure.</td>
+<td width="50%" valign="top"><a href="docs/worlds.md"><img width="100%" alt="A flight down a river canyon on an Earth-like world" src="docs/media/clips/canyon.webp" /></a><br /><b><a href="docs/worlds.md">Worlds you can land on</a></b><br />Mountains worn by their own rivers, down to the stones on the bank.</td>
+<td width="50%" valign="top"><a href="docs/worlds.md#weather-and-sky"><img width="100%" alt="A fall through the cloud decks of a gas giant" src="docs/media/clips/giant.webp" /></a><br /><b><a href="docs/worlds.md#weather-and-sky">Into a gas giant</a></b><br />No ground at all: cloud decks, lightning, and pressure.</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="docs/worlds.md#peoples"><img width="100%" alt="Low over a city at dusk as its lights come on" src="docs/media/still_nightside.jpg" /></a><br /><b><a href="docs/worlds.md#peoples">Peoples and their cities</a></b><br />From huts round a fire to towers, each people building its own way.</td>
@@ -19,15 +19,15 @@ This is a flyable Star Trek galaxy in Unreal Engine 5.8, at its real scale. The 
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="docs/warp-and-relativity.md"><img width="100%" alt="The jump to warp in the relativistic view" src="docs/media/still_rel_sun.jpg" /></a><br /><b><a href="docs/warp-and-relativity.md">Warp, as physics would have it</a></b><br />Press U, and the sky crowds to the bow and turns blue.</td>
-<td width="50%" valign="top"><a href="docs/warp-and-relativity.md#wormholes"><img width="100%" alt="Flying into a wormhole and out by another star" src="docs/media/wormhole_lens_sheet.jpg" /></a><br /><b><a href="docs/warp-and-relativity.md#wormholes">Wormholes</a></b><br />Another star's sky, bent through the mouth. Fly in.</td>
+<td width="50%" valign="top"><a href="docs/warp-and-relativity.md#wormholes"><img width="100%" alt="Flying into a wormhole and out by another star" src="docs/media/clips/wormhole.webp" /></a><br /><b><a href="docs/warp-and-relativity.md#wormholes">Wormholes</a></b><br />Another star's sky, bent through the mouth. Fly in.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="docs/space.md#rarer-stars"><img width="100%" alt="The ship in orbit of a black hole" src="docs/media/still_acen_suns.jpg" /></a><br /><b><a href="docs/space.md#rarer-stars">Black holes</a></b><br />The light of the disk, bent all the way round.</td>
+<td width="50%" valign="top"><a href="docs/space.md#rarer-stars"><img width="100%" alt="The ship in orbit of a black hole" src="docs/media/clips/blackhole.webp" /></a><br /><b><a href="docs/space.md#rarer-stars">Black holes</a></b><br />The light of the disk, bent all the way round.</td>
 <td width="50%" valign="top"><a href="docs/space.md#space-weather"><img width="100%" alt="Auroras spreading over a world in a star storm" src="docs/media/aurora_sheet.jpg" /></a><br /><b><a href="docs/space.md#space-weather">Star storms</a></b><br />A star flares, and days later the auroras come down.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="docs/the-ship.md#on-foot"><img width="100%" alt="A walk from the bridge to main engineering" src="docs/media/still_enterprise.jpg" /></a><br /><b><a href="docs/the-ship.md#on-foot">Walk the ship</a></b><br />Twenty-one decks, from the bridge to the shuttle bay.</td>
-<td width="50%" valign="top"><a href="docs/the-ship.md#the-shuttle"><img width="100%" alt="The shuttle leaving the fantail bay" src="docs/media/still_ocean.jpg" /></a><br /><b><a href="docs/the-ship.md#the-shuttle">Take the shuttle</a></b><br />Out of the bay, down to the ground, and out of the door.</td>
+<td width="50%" valign="top"><a href="docs/the-ship.md#on-foot"><img width="100%" alt="A walk from the bridge to main engineering" src="docs/media/clips/ship.webp" /></a><br /><b><a href="docs/the-ship.md#on-foot">Walk the ship</a></b><br />Twenty-one decks, from the bridge to the shuttle bay.</td>
+<td width="50%" valign="top"><a href="docs/the-ship.md#the-shuttle"><img width="100%" alt="The shuttle leaving the fantail bay" src="docs/media/clips/shuttle.webp" /></a><br /><b><a href="docs/the-ship.md#the-shuttle">Take the shuttle</a></b><br />Out of the bay, down to the ground, and out of the door.</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="docs/crew-and-missions.md"><img width="100%" alt="A mission on the board and the choices it gives" src="docs/media/ui_panels.jpg" /></a><br /><b><a href="docs/crew-and-missions.md">A crew, and things to decide</a></b><br />Missions with more than one way out, and people who remember which you took.</td>
