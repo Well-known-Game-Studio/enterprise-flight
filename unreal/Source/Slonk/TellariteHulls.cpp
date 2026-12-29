@@ -6,8 +6,7 @@ namespace SlonkDesign
 {
 	using namespace SlonkMesh;
 
-	// Cruiser shells use oval sections. Leave the flat cargo modules and tug
-	// fittings on their original hard-edged construction path.
+	// Cruiser shells use oval sections. Keep machined edges on the thermal collars.
 	static void BuildTellariteCruiser(int Kit,double Span,float L,UDynamicMesh* H,
 		UDynamicMesh* G,UDynamicMesh* W,TArray<FRunningLight>& Lamps)
 	{
@@ -69,7 +68,7 @@ namespace SlonkDesign
 		// armor farther back, with an extra pair of lateral blisters.
 		const double Beam=1.07+.245*Kit;
 		const double Start=.156-.058*Kit;
-		const double Height=1.04-.065*Kit;
+		const double Height=Kit==0?.91:Kit==1?1.12:.96;
 		Turn(2,{},{{0,-.487},{.083,-.484},{.148,-.41},{.155,-.282},
 			{.116,-.162},{.081,-.082},{.067,.084},{.086,.21},{0,.315}},1.,1.09);
 		Turn(0,{},{{0,Start-.029},{.071,Start},{.104,Start+.073},{.119,.296},
@@ -85,6 +84,13 @@ namespace SlonkDesign
 		Turn(0,Z*.114,{{0,.181},{.057,.242},{.064,.316},{.039,.371},{0,.394}},.59,1.17);
 		Pipe(1,{.302,0,.145},{.302,0,.153},.019);
 		Glow({.302,0,.152},{.302,0,.155},.01);
+		// The middle hull has a raised two-tier command deck.
+		if (Kit==1)
+		{
+			Turn(2,Z*.114,{{0,.036},{.048,.117},{.062,.212},{.046,.305},{0,.338}},1.,1.41);
+			Turn(1,Z*.152,{{0,.086},{.044,.154},{.045,.222},{0,.282}},.7,1.36);
+			Turn(4,Z*.165,{{0,.082},{.042,.149},{.049,.213},{0,.281}},.6,1.44);
+		}
 		const FVector DishNormal=FVector(.71,0,-.704).GetSafeNormal();
 		Port({.451,0,-.087},DishNormal,.067);
 		Glow({.282,0,-.098},{.282,0,-.119},.027);
@@ -103,8 +109,9 @@ namespace SlonkDesign
 			for (const FVector D : {V,Z*S})
 			{
 				const bool Side=D.Y!=0.;
-				const double End=Side?-.139+.064*Kit:-.213+.028*Kit;
-				const FVector Pod=D*(Side?Span:.17+.014*Kit);
+				const double End=Side?-.139+.064*Kit:Kit==2?-.079:-.222;
+				const double Rise=Kit==0?.132:Kit==1?.18:.211;
+				const FVector Pod=D*(Side?Span:Rise);
 				Turn(2,Pod*.55,{{0,-.461},{.072,-.421},{.09,-.301},{.054,-.214},{0,-.169}},
 					Side?.84:1.58,Side?1.76:.82);
 				Turn(0,Pod,{{0,-.478},{.046,-.477},{.073,-.422},{.078,-.32},
@@ -115,6 +122,14 @@ namespace SlonkDesign
 					const double R=.058+.006*J;
 					Turn(J==1?1:2,Pod-X*(.46-.016*J),{{R-.013,-.006},{R,-.006},
 						{R+.002,0},{R,.006},{R-.013,.006}},1.,Side?1.:1.18,false);
+				}
+				// Overlapping service panels wrap around each housing.
+				for (int J=0; J<3; ++J)
+				{
+					const double A=-.321+.026*J;
+					const double R=.0785-.001*J;
+					Turn(J==0?4:0,Pod+X*A,{{R-.014,0},{R,0},{R+.002,.004},
+						{R,.022},{R-.014,.022}},1.,Side?1.:1.18,false);
 				}
 				// Cooling grilles follow the pod crown, with separate outer lips.
 				const FVector Rail=Pod+D*.074-X*.353;
@@ -137,7 +152,7 @@ namespace SlonkDesign
 				ERunningLightMode::Blink,2.2f,0.f,.002*L);
 
 			const double End=.174+.059*Kit;
-			const FVector Tube=V*(Span-.029)-Z*.014;
+			const FVector Tube=V*(Span-.029)+Z*(Kit==0?.027:Kit==1?-.014:-.054);
 			Turn(2,Tube*.62,{{0,-.227},{.046,-.165},{.052,-.039},{.035,.112},{0,.169}},.94,1.94);
 			Pipe(1,Tube-X*.263,Tube+X*End,.054);
 			Glow(Tube-X*.201,Tube+X*(End-.009),.055);
@@ -167,7 +182,7 @@ namespace SlonkDesign
 			}
 			if (Kit==2)
 			{
-				Turn(0,Tube+Z*.056,{{0,-.139},{.036,-.056},{.042,.125},{.028,.212},{0,.251}},.86,1.);
+				Turn(0,Tube+Z*.071,{{0,-.139},{.053,-.056},{.079,.125},{.057,.212},{0,.275}},1.23,1.);
 			}
 		}
 	}
@@ -189,16 +204,28 @@ namespace SlonkDesign
 		const FVector X=FVector::ForwardVector,Y=FVector::RightVector,Z=FVector::UpVector;
 		// Longitudinal frames describe separate armor sections around a structural core.
 		struct FFrameSection { double At,Width,Height; };
-		auto Shell=[&](int Slot,FVector C,std::initializer_list<FFrameSection> Profile)
+		auto Shell=[&](int Slot,FVector C,std::initializer_list<FFrameSection> Profile,double Roundness=.915)
 		{
 			CurrentMaterialID()=Slot;
 			TArray<FTransform> Path;
-			for (const FFrameSection& F : Profile)
+			auto Frame=[&](const FFrameSection& A,const FFrameSection& B,double T)
 			{
-				Path.Emplace(FQuat::Identity,(C+F.At*X)*L,FVector(1,F.Width*L,F.Height*L));
+				const double At=FMath::Lerp(A.At,B.At,T);
+				const double Width=FMath::Lerp(A.Width,B.Width,T);
+				const double Height=FMath::Lerp(A.Height,B.Height,T);
+				Path.Emplace(FQuat::Identity,(C+At*X)*L,FVector(1,Width*L,Height*L));
+			};
+			// Keep the mounting faces fixed and soften each intermediate shoulder.
+			const auto* Prev=Profile.begin();
+			Frame(*Prev,*Prev,0.);
+			for (const auto* Next=Prev+1; Next!=Profile.end(); ++Next)
+			{
+				Frame(*Prev,*Next,.25);
+				Frame(*Prev,*Next,.75);
+				Prev=Next;
 			}
-			PF::AppendSweepPolygon(H,Opts(),FTransform::Identity,Scaled({
-				{-.52,-1},{.52,-1},{.91,-.69},{1,-.28},{1,.36},{.62,1},{-.62,1},{-1,.36},{-1,-.28},{-.91,-.69}},1,1),Path);
+			Frame(*Prev,*Prev,0.);
+			PF::AppendSweepPolygon(H,Opts(),FTransform::Identity,RoundRect(1,1,Roundness,7),Path);
 		};
 		auto Block=[&](int Slot,FVector C,FVector D,FRotator Rot=FRotator::ZeroRotator)
 		{
@@ -236,7 +263,8 @@ namespace SlonkDesign
 				const double Radius=Lateral?Span:Freight?.151:.19;
 				const FVector Pod=Direction*Radius;
 				const double End=Lateral?(Tug?-.13:-.245):-.204;
-				Block(2,Pod*.55-X*.356,Lateral?FVector(.135,Radius,.091):FVector(.131,.081,Radius));
+				Shell(2,Pod*.55,{{-.448,.037,.033},{-.355,Lateral?Radius*.62:.057,Lateral?.058:Radius*.62},
+					{-.237,.038,.034}});
 				Shell(0,Pod,{{-.479,.039,.041},{-.423,.063,.063},{-.324,.068,.067},
 					{End-.038,.047,.048},{End,.031,.029}});
 				Port(Pod-X*.487,.041,-1.);
@@ -274,7 +302,14 @@ namespace SlonkDesign
 		{
 			Lamp(W,Cab+FVector(.063,.009*I,.028),{.003,.006,.009});
 		}
-		Shell(0,Cab+Z*.041,{{-.066,.024,.006},{-.015,.072,.016},{.075,.059,.004}});
+		Shell(4,Cab+Z*.041,{{-.066,.024,.006},{-.015,.072,.016},{.028,.071,.014},{.075,.059,.004}});
+		for (int I=0; I<3; ++I)
+		{
+			const double A=Bow-.08+.022*I;
+			const double R=.88+.054*I;
+			Shell(I==0?2:0,{},{{A,Width*(R-.09),Height*(R-.09)},
+				{A+.005,Width*R,Height*R},{A+.018,Width*R,Height*R}});
+		}
 
 		for (double S : {-1.,1.})
 		{
@@ -307,7 +342,8 @@ namespace SlonkDesign
 					Block(2,C-V*(Span*.51),{.05,Span,.107});
 					if (Kit==1 || (Kit==2 && J%2==0))
 					{
-						Pipe(0,C-X*Half,C+X*Half,.084);
+						Shell(0,C,{{-Half,.056,.056},{-Half*.8,.084,.084},{0,.086,.086},
+							{Half*.8,.084,.084},{Half,.056,.056}},.998);
 						for (double Q : {-1.,1.})
 						{
 							const FVector Band=C+X*(Half*.65*Q);
@@ -319,7 +355,7 @@ namespace SlonkDesign
 					else
 					{
 						Shell(J%2?4:0,C,{{-Half,.061,.075},{-Half+.011,.083,.105},
-							{Half-.011,.083,.105},{Half,.061,.075}});
+							{Half-.011,.083,.105},{Half,.061,.075}},.38);
 						Block(1,C+V*.083,{Half*1.48,.005,.049});
 						for (int I=-2; I<=2; ++I)
 						{
@@ -340,7 +376,7 @@ namespace SlonkDesign
 			{
 				// Twin tractor booms with replaceable tools at the knuckles.
 				const FVector Arm=V*Span;
-				Block(2,V*Span*.51+X*.044,{.137,Span,.091});
+				Shell(2,V*Span*.51,{{-.053,Span*.29,.022},{.031,Span*.64,.068},{.142,Span*.38,.024}});
 				Shell(2,Arm,{{-.237,.043,.035},{-.04,.075,.076},{.114,.062,.052},{.383,.039,.044}});
 				Shell(3,Arm+Z*.043,{{-.109,.051,.021},{.025,.06,.045},{.129,.045,.021},{.32,.021,.008}});
 				Pipe(4,Arm+X*.102+V*.04,Arm+X*.379+V*.037,.012);
@@ -405,7 +441,7 @@ bool FTellariteHullsTest::RunTest(const FString&)
 		TestTrue(TEXT("Tellarite plating"),SlonkDesign::IsTellarite(Class) && SlonkDesign::UsesPlating(Class)
 			&& !SlonkDesign::IsFleetClass(Class) && !SlonkDesign::IsAndorian(Class));
 		const float L=Class==EStarshipClass::TellariteCruiser?23200.f:Class==EStarshipClass::TellariteTug?11600.f:28200.f;
-		double Previous=0.;
+		double Previous=0., PreviousHeight=0.;
 		for (int Seed : {66,66,67,68,69,70,71,72,73,74,-1})
 		{
 			const FString Key=FString::Printf(TEXT("%s %d"),SlonkDesign::ClassName(Class),Seed);
@@ -448,6 +484,11 @@ bool FTellariteHullsTest::RunTest(const FString&)
 			TestEqual(Key+TEXT(" six exhaust positions"),Ports,63);
 			if (Class==EStarshipClass::TellariteCruiser)
 			{
+				if (PreviousHeight>0. && Seed!=66)
+				{
+					TestTrue(Key+TEXT(" distinct side profiles"),FMath::Abs(Bounds.GetSize().Z-PreviousHeight)>.035);
+				}
+				PreviousHeight=Bounds.GetSize().Z;
 				TestEqual(Key+TEXT(" lateral emitters"),Tubes,3);
 				TestTrue(Key+TEXT(" ventral deflector"),Dish);
 				TestTrue(Key+TEXT(" curved prow"),BowVertices>500);

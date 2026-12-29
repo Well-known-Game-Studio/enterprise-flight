@@ -1572,9 +1572,9 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 		WindowHullMinX=L;
 		WindowHullMaxX=-L;
 		const float Steel=Rng.FRandRange(.31f,.39f);
-		HullColor=FLinearColor(Steel*.96f,Steel,Steel*1.04f);
-		HullAccentColors={FLinearColor(.036f,.045f,.047f),FLinearColor(.158f,.178f,.189f),
-			FLinearColor(.59f,.32f,.082f),FLinearColor(.625f,.64f,.59f)};
+		HullColor=FLinearColor(Steel*1.08f,Steel*1.045f,Steel*.98f);
+		HullAccentColors={FLinearColor(.036f,.045f,.047f),FLinearColor(.144f,.181f,.206f),
+			FLinearColor(.62f,.302f,.086f),FLinearColor(.69f,.65f,.52f)};
 		HullMetallic=.46f;
 		HullRoughness=.59f;
 		GlowColor=FLinearColor(.098f,1.f,.32f);
@@ -1793,16 +1793,22 @@ static void TellariteFinish(UMaterialInstanceDynamic* Mat,float Length,int32 See
 {
 	if (!Mat) { return; }
 	Mat->SetScalarParameterValue(TEXT("WindowGlow"),0.f);
-	Mat->SetScalarParameterValue(TEXT("PlateStyle"),3.f);
-	Mat->SetScalarParameterValue(TEXT("PlateStrength"),Slot==1?0.f:.65f);
+	// Satin armor, recessed gaskets, worn frames, bronze and ceramic.
+	static constexpr float Metal[]={.48f,.11f,.62f,.72f,.16f};
+	static constexpr float Rough[]={.425f,.73f,.54f,.32f,.48f};
+	if (Slot<0 || Slot>=UE_ARRAY_COUNT(Metal)) { return; }
+	Mat->SetScalarParameterValue(TEXT("Metallic"),Metal[Slot]);
+	Mat->SetScalarParameterValue(TEXT("Roughness"),Rough[Slot]);
+	Mat->SetScalarParameterValue(TEXT("PlateStyle"),Slot==2?3.f:1.f);
+	Mat->SetScalarParameterValue(TEXT("PlateStrength"),Slot==0?.86f:Slot==2?.72f:Slot==4?.35f:0.f);
 	Mat->SetScalarParameterValue(TEXT("PlateRadius"),Length*.235f);
 	Mat->SetScalarParameterValue(TEXT("PlateRadial"),0.f);
-	Mat->SetScalarParameterValue(TEXT("PlateShear"),.04f);
-	Mat->SetScalarParameterValue(TEXT("PlateCourses"),16.f);
+	Mat->SetScalarParameterValue(TEXT("PlateShear"),.105f);
+	Mat->SetScalarParameterValue(TEXT("PlateCourses"),FMath::Clamp(Length/1120.f,12.f,25.f));
 	Mat->SetScalarParameterValue(TEXT("PlateSeed"),float(uint32(Seed)%1024));
-	Mat->SetScalarParameterValue(TEXT("PlateContrast"),.22f);
-	Mat->SetScalarParameterValue(TEXT("PlateGloss"),.095f);
-	Mat->SetVectorParameterValue(TEXT("PlateTint"),FLinearColor(1.06f,.95f,.82f));
+	Mat->SetScalarParameterValue(TEXT("PlateContrast"),.185f);
+	Mat->SetScalarParameterValue(TEXT("PlateGloss"),.165f);
+	Mat->SetVectorParameterValue(TEXT("PlateTint"),FLinearColor(1.14f,1.025f,.825f));
 }
 
 static void VulcanFinish(UMaterialInstanceDynamic* Mat,float Length,int32 Seed,int Slot)

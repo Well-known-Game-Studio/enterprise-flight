@@ -416,6 +416,14 @@ Keep the 232 m length and use seeds 66, 67 and 68 for comparison with R80. As be
 
 For visual review, compare bow, aft and plan views, then orbit below the bow to inspect the sloped emitter. Check that the paired center exhausts read separately from the four surrounding pods. Slonk.Vessel.TellariteHulls also checks the forward shell vertex count and the positions of the lateral and ventral emitters.
 
+## R82 — Tellarite plating and working ships
+
+Compare the 232 m cruisers from the side at the same distance. Seed 66 has a low stern and higher lateral tubes. Seed 67 carries a two-tier command deck. Seed 68 has tall aft housings, dropped tubes and extended fairings. The vessel test checks the change in overall height between successive variants as well as length, beam and emitter layout.
+
+The freighter and tug use rounded sections with interpolated shoulders. Engine and cab sections have nearly elliptical cross sections. Container sides retain broad flats for the vents and mounting hardware. Compare freighter seeds 69–71 and salvage tug seeds 72–74 with R80, their last geometry revision. The fittings remain static.
+
+TellariteFinish uses the existing plated hull master. Slots 0–4 are satin armor, dark seals, weathered structural metal, bronze and pale ceramic. Plating density scales with length, clamped to 12–25 courses. Only the structural metal uses the weathering pass. Service bands on cruiser drives and collars behind the working ships’ bows are geometry.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.
