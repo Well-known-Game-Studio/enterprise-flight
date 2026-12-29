@@ -251,6 +251,14 @@ Both small hulls vary span and feather layout by seed. The scout also varies win
 
 Slonk.Vessel.RomulanHulls exercises all six classes with repeated and different seeds. The large hull clearance check covers both warbirds. The staged Unreal comparisons use disabled collision and the 305 m Enterprise-A for scale.
 
+## R67 Romulan visual cloak
+
+On a built Romulan procedural starship call SetCloaked(true) to engage and SetCloaked(false) to reveal. Both are available in Blueprint. GetCloakPhase returns 0 when visible and 1 when fully hidden. CloakSeconds sets the full travel time in presentation seconds and defaults to 3. Reversing preserves progress. The command returns false for an unbuilt, dying, non-Romulan or warping ship, or if the transition assets cannot load. Warp entry, destruction and rebuilding clear the effect.
+
+The cut follows the ship's local coordinates. A masked copy of the plated hull retains per-slot overrides while a second, collision-free hull samples scene color with a moving offset. That surface is allocated on first use and retained for subsequent cycles. Emissive meshes, formation lamps and floodlights fade before the cut reaches the bow. At full concealment the main visual components are hidden. Returning to zero restores the original opaque materials. Horizon and away-run visibility still apply.
+
+This pass leaves gameplay contacts, collision, shields, weapons and AI decisions unchanged. No automatic cloaking is enabled. Use the stock plated hull. To build the two material assets from scratch run tools/ship_materials/cloak.py via Unreal Python after aztec.py. Rerunning cloak.py updates the custom expressions in existing assets. Slonk.Vessel.RomulanCloak checks blend modes, control parameters and lamp falloff.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.

@@ -30,6 +30,7 @@ public:
 	virtual bool IsBeyondHorizon() const override { return bBeyondHorizon; }
 	/** Hidden for the horizon, or for a reason of the subclass's own (a run out of the system): the two never undo each other. */
 	void ApplyHidden();
+	virtual void SetMainVisible(bool bVisible);
 	virtual bool WantsHidden() const { return false; }
 
 	virtual void BeginPlay() override;
@@ -248,6 +249,16 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Ship")
 	EStarshipClass GetBuiltClass() const;
 
+	/** Reversible visual transition. Sensor contacts and collision remain active. */
+	UFUNCTION(BlueprintCallable, Category = "Ship|Cloak")
+	bool SetCloaked(bool bEnabled);
+
+	UFUNCTION(BlueprintPure, Category = "Ship|Cloak")
+	float GetCloakPhase() const { return CloakPhase; }
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|Cloak", meta = (ClampMin = "0.1"))
+	float CloakSeconds = 3.f;
+
 	/** Jump to warp towards a world-space destination; the ship patrols there afterwards. */
 	UFUNCTION(BlueprintCallable, Category = "Ship|Warp")
 	void WarpTo(const FVector& DestinationWorld);
@@ -341,7 +352,15 @@ private:
 	bool IsRelativisticView() const;
 	void ComputeImages(const FVector& Observer, double Now, FShipImage Out[4]) const;
 	void ApplyImage(int32 Slot, const FShipImage& Image);
-	void SetMainVisible(bool bVisible);
+	virtual void SetMainVisible(bool bVisible) override;
+	bool PrepareCloak();
+	void ApplyCloak();
+	void ResetCloak();
+	bool bCloakRequested = false;
+	float CloakPhase = 0.f;
+	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> CloakHullMIDs;
+	UPROPERTY(Transient) TObjectPtr<UDynamicMeshComponent> CloakField;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> CloakFieldMID;
 	void SetMainStretch(float Stretch, float GlowBoost);
 	void ResetImages();
 

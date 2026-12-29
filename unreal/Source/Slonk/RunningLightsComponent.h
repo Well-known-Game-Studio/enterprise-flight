@@ -90,6 +90,7 @@ public:
 	/** Replace the hull floodlights (spot lights attached under this component, so visibility follows it). */
 	UFUNCTION(BlueprintCallable, Category = "Running Lights")
 	void SetFloodlights(const TArray<FHullFloodlight>& InFloods);
+	void SetLightFade(float Fraction);
 
 	/** Emissive strength of a fully lit bulb; high enough to bloom. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Running Lights")
@@ -126,6 +127,8 @@ private:
 	UPROPERTY() TArray<FRunningLight> Lights;
 	UPROPERTY() TArray<TObjectPtr<USpotLightComponent>> Floods;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> MID;
+	TArray<float> FullCandela;
+	float LightFade = 1.f;
 	float LastScale = -1.f;
 	float ScaleTimer = 0.f;
 };

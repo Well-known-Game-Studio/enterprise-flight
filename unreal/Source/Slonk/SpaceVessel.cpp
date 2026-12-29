@@ -111,10 +111,15 @@ void ASpaceVessel::ApplyHidden()
 {
 	const bool bHide = bBeyondHorizon || WantsHidden();
 	SetActorHiddenInGame(bHide);
-	if (Hull) { Hull->SetVisibility(!bHide); }
-	if (Glow) { Glow->SetVisibility(!bHide); }
-	if (GlowWarm) { GlowWarm->SetVisibility(!bHide); }
-	if (RunningLights) { RunningLights->SetVisibility(!bHide, true); }
+	SetMainVisible(!bHide);
+}
+
+void ASpaceVessel::SetMainVisible(bool bVisible)
+{
+	if (Hull) { Hull->SetVisibility(bVisible); }
+	if (Glow) { Glow->SetVisibility(bVisible); }
+	if (GlowWarm) { GlowWarm->SetVisibility(bVisible); }
+	if (RunningLights) { RunningLights->SetVisibility(bVisible, true); }
 }
 
 FVector ASpaceVessel::ToUniverse(const FVector& World) const
@@ -1686,6 +1691,7 @@ static void RomulanFinish(UMaterialInstanceDynamic* Mat, EStarshipClass Class, f
 
 void AProceduralStarship::OnMeshesBuilt()
 {
+	ResetCloak();
 	const EStarshipClass Built=GetBuiltClass();
 	if (SlonkDesign::IsRomulan(Built))
 	{
@@ -1812,7 +1818,14 @@ void AProceduralStarship::Tick(float DeltaTime)
 	EnsureHome();
 	if (bDying)
 	{
+		ResetCloak();
 		return;
+	}
+	if (CloakPhase != (bCloakRequested ? 1.f : 0.f))
+	{
+		CloakPhase = FMath::FInterpConstantTo(CloakPhase, bCloakRequested ? 1.f : 0.f,
+			DeltaTime, 1.f/FMath::Max(.1f,CloakSeconds));
+		ApplyCloak();
 	}
 	// She moves in the world's seconds; her turn and the stretch of her warp are the frame's.
 	const float SimDt = UGameClockSubsystem::Sim(this, DeltaTime);
@@ -1963,6 +1976,7 @@ void AProceduralStarship::WarpTo(const FVector& DestinationWorld)
 	{
 		return;
 	}
+	ResetCloak();
 	WarpDirection = Delta / Dist;
 	WarpStartUniverse = ToUniverse(Here);
 	WarpEndUniverse = ToUniverse(DestinationWorld);
@@ -2165,10 +2179,13 @@ void AProceduralStarship::ComputeImages(const FVector& Observer, double Now, FSh
 
 void AProceduralStarship::SetMainVisible(bool bVisible)
 {
-	if (Hull) { Hull->SetVisibility(bVisible); }
-	if (Glow) { Glow->SetVisibility(bVisible); }
-	if (GlowWarm) { GlowWarm->SetVisibility(bVisible); }
-	if (RunningLights) { RunningLights->SetVisibility(bVisible, true); }
+	const bool bHull = bVisible && CloakPhase < 1.f;
+	const bool bLit = bHull && CloakPhase < .19f;
+	if (Hull) { Hull->SetVisibility(bHull); }
+	if (Glow) { Glow->SetVisibility(bLit); }
+	if (GlowWarm) { GlowWarm->SetVisibility(bLit); }
+	if (RunningLights && RunningLights->IsVisible()!=bLit) { RunningLights->SetVisibility(bLit, true); }
+	if (CloakField) { CloakField->SetVisibility(bHull && CloakPhase > .1f); }
 }
 
 void AProceduralStarship::SetMainStretch(float Stretch, float GlowBoost)
