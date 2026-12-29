@@ -1,6 +1,8 @@
 // Slonk - science sensors.
 
 #include "ScienceScannerComponent.h"
+#include "CloakContact.h"
+#include "VesselDesign.h"
 #include "SlonkUIRoot.h"
 #include "CrewRoster.h"
 #include "PlanetBody.h"
@@ -162,6 +164,7 @@ bool UScienceScannerComponent::InRange(const AActor* Actor, EScanKind K, double&
 {
 	const AActor* Owner = GetOwner();
 	if (!Owner || !Actor) { return false; }
+	if (!SlonkCloak::CanTrack(Actor)) { OutDistCm = OutRangeCm = 0.; return false; }
 	const FVector ShipLoc = Owner->GetActorLocation();
 	const FVector To = Actor->GetActorLocation() - ShipLoc;
 	switch (K)
@@ -223,6 +226,7 @@ bool UScienceScannerComponent::BeginScan(AActor* NewTarget, const FString& Label
 	if (NewTarget && NewTarget->IsA<ALeviathan>()) { OutReason = TEXT("the scanner makes nothing of it: what is to be learned of it is on the mission board"); return false; }
 	if (NewTarget && NewTarget->IsA<AGlassWorld>()) { OutReason = TEXT("a survey of it is a century old before it is filed: what is known of it is on the mission board"); return false; }
 	if (!ClassifyTarget(NewTarget, K)) { OutReason = TEXT("nothing to scan: pick a nav target or lock a target"); return false; }
+	if (!SlonkCloak::CanTrack(NewTarget)) { OutReason = TEXT("signal too weak for a scan"); return false; }
 	if (NewTarget == GetOwner()) { OutReason = TEXT("sensors cannot scan this ship"); return false; }
 	double Dist, Range;
 	if (!InRange(NewTarget, K, Dist, Range))
@@ -289,9 +293,11 @@ void UScienceScannerComponent::Finish(const FString& Why)
 void UScienceScannerComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	if (SweepCooldown>0.f || SweepAge>=0.f) { TickSweep(DeltaTime); }
 	if (State == EScanState::Idle) { return; }
 	AActor* T = Target.Get();
 	const AStarshipPawn* Ship = Cast<AStarshipPawn>(GetOwner());
+	if (!SlonkCloak::CanTrack(T)) { Finish(TEXT("scan lost as the signal faded")); return; }
 	if (!T || !Ship) { Finish(TEXT("scan lost: target gone")); return; }
 	if (Ship->WarpDrive && Ship->WarpDrive->IsWarpEngaged()) { Finish(TEXT("scan aborted: sensors are blind at warp")); return; }
 
@@ -828,11 +834,14 @@ void UScienceScannerComponent::FactsForVessel(const AActor* A, FScanRecord& R) c
 	if (const ASpaceStation* St = Cast<ASpaceStation>(A))
 	{
 		const TCHAR* Style = TEXT("Starfleet");
-		switch (St->Style)
+		switch (St->GetBuiltStyle())
 		{
 		case EStationStyle::Spacedock: Style = TEXT("Spacedock-type"); break;
 		case EStationStyle::K7: Style = TEXT("K-type deep space"); break;
 		case EStationStyle::Regula: Style = TEXT("Regula-type research"); break;
+		case EStationStyle::Campus: Style = TEXT("Jupiter-type research"); break;
+		case EStationStyle::Relay: Style = TEXT("Epsilon-type relay"); break;
+		case EStationStyle::NativeOrbital: Style = TEXT("Indigenous orbital"); break;
 		case EStationStyle::Ring: Style = TEXT("ring-type"); break;
 		default: break;
 		}
@@ -845,17 +854,13 @@ void UScienceScannerComponent::FactsForVessel(const AActor* A, FScanRecord& R) c
 	}
 	if (const AProceduralStarship* Sh = Cast<AProceduralStarship>(A))
 	{
-		const TCHAR* Class = TEXT("Starfleet");
-		switch (Sh->GetBuiltClass())
-		{
-		case EStarshipClass::Constitution: Class = TEXT("Constitution-class"); break;
-		case EStarshipClass::Miranda: Class = TEXT("Miranda-class"); break;
-		case EStarshipClass::Excelsior: Class = TEXT("Excelsior-class"); break;
-		default: break;
-		}
-		R.Facts.Add(FString::Printf(TEXT("%s starship, %.0f m"), Class, Sh->SizeCm / 100.f));
+		const EStarshipClass Type = Sh->GetBuiltClass();
+		const FString Description = Type == EStarshipClass::Visitor ? TEXT("Unidentified vessel") :
+			Type == EStarshipClass::Freighter ? TEXT("Civilian cargo vessel") :
+			FString::Printf(TEXT("%s-class starship"), SlonkDesign::ClassName(Type));
+		R.Facts.Add(FString::Printf(TEXT("%s, %.0f m"), *Description, Sh->SizeCm / 100.f));
 		R.Facts.Add(FString::Printf(TEXT("Hull %d%%, %s"), FMath::RoundToInt(100.f * Sh->Health / FMath::Max(Sh->MaxHealth, 1.f)), Sh->IsInWarp() ? TEXT("at warp") : Sh->Velocity.Size() > 100.0 ? TEXT("under impulse") : TEXT("station keeping")));
-		if (Roll(R.Key, 10) < 0.35f) { R.Discovery = TEXT("Registry and crew roster cross-referenced"); R.Bonus += 40; R.BonusNotes.Add(TEXT("discovery +40")); }
+		if (Type != EStarshipClass::Visitor && !SlonkDesign::IsKlingon(Type) && !SlonkDesign::IsRomulan(Type) && Roll(R.Key, 10) < 0.35f) { R.Discovery = TEXT("Registry and crew roster cross-referenced"); R.Bonus += 40; R.BonusNotes.Add(TEXT("discovery +40")); }
 		return;
 	}
 	if (const AStarshipPawn* Craft = Cast<AStarshipPawn>(A))

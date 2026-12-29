@@ -1,6 +1,7 @@
 // Slonk - the main menu, controls, settings, science log and the ship's boards.
 
 #include "LcarsPanels.h"
+#include "CloakContact.h"
 #include "CrewPanel.h"
 #include "MissionPanel.h"
 #include "SlonkUIRoot.h"
@@ -708,7 +709,14 @@ void UTacticalPanel::GatherContacts()
 	AStarshipPawn* S = GetShip(); if (!S) { return; }
 	TArray<AActor*> Found; UGameplayStatics::GetAllActorsWithTag(S->GetWorld(), ASpaceTarget::TargetableTag, Found);
 	const double Reach = S->Weapons ? S->Weapons->TargetScanRange * 20.0 : 3e9;		// 3,000 km
-	for (AActor* A : Found) { if (A && A != S) { if (const double D = FVector::Dist(A->GetActorLocation(), S->GetActorLocation()); D <= Reach) { Contacts.Add({ A, D }); } } }
+	for (AActor* A : Found)
+	{
+		if (!A || A==S) { continue; }
+		const auto Contact = SlonkCloak::Observe(A,S);
+		if (Contact==SlonkCloak::EContact::Lost) { continue; }
+		const double D = FVector::Dist(A->GetActorLocation(),S->GetActorLocation());
+		if (D<=Reach) { Contacts.Add({ A, Contact==SlonkCloak::EContact::Trace ? Reach : D }); }
+	}
 	Contacts.Sort([](const FContact& A, const FContact& B) { return A.Distance < B.Distance; });
 	if (bFollow) { const int32 To = Contacts.IndexOfByPredicate([&](const FContact& C) { return C.Actor == On; }); if (To == INDEX_NONE) { LetGo(); } else if (To != HeldRow) { HoldRow(List, To); } }
 	if (List) { List->Renew(); }
@@ -719,6 +727,17 @@ FLcarsRow UTacticalPanel::ContactRow(int32 Index) const
 	FLcarsRow R; AStarshipPawn* S = GetShip(); const AActor* A = Contacts[Index].Actor.Get();
 	if (!S || !A) { return R; }
 	const ASpaceVessel* V = Cast<ASpaceVessel>(A); const ABorgCube* Borg = Cast<ABorgCube>(A); const bool bHostile = Borg && Borg->IsHostile(), bStation = Cast<ASpaceStation>(A) != nullptr;
+	const auto Contact = SlonkCloak::Observe(A,S);
+	if (Contact==SlonkCloak::EContact::Lost) { return R; }
+	if (Contact==SlonkCloak::EContact::Trace)
+	{
+		R.Title = TEXT("Sensor distortion");
+		R.Sub = SlonkCloak::Bearing(*S,*A);
+		R.Due = TEXT("Bearing only");
+		R.DueSub = TEXT("No lock");
+		R.Color = Lcars::Gold;
+		return R;
+	}
 	R.bOn = S->Weapons && S->Weapons->LockedTarget == A;
 	R.Color = bHostile ? Lcars::Red : R.bOn ? Lcars::Orange : bStation ? Lcars::Peach : V ? Lcars::Periwinkle : Lcars::Lilac;
 	R.Title = NameOf(A); R.Cap = FString::FromInt(Index + 1);
@@ -735,6 +754,11 @@ void UTacticalPanel::Press(int32 Index)
 	AStarshipPawn* S = GetShip();
 	if (!S || !S->Weapons || !Contacts.IsValidIndex(Index)) { return; }
 	AActor* A = Contacts[Index].Actor.Get(); if (!A) { return; }
+	if (SlonkCloak::Observe(A,S)!=SlonkCloak::EContact::Track)
+	{
+		if (S->Systems) { S->Systems->Report(EStation::Tactical,TEXT("Insufficient signal for a weapons lock.")); }
+		return;
+	}
 	const bool bLocked = S->Weapons->LockedTarget == A;
 	if (bLocked) { S->Weapons->ClearTarget(); } else { S->Weapons->LockedTarget = A; }
 	if (S->Systems) { S->Systems->Report(EStation::Tactical, bLocked ? FString(TEXT("Target released.")) : FString::Printf(TEXT("Target locked: %s."), *NameOf(A))); }

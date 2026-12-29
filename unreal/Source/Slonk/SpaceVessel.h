@@ -7,8 +7,10 @@
 #include "GameFramework/Actor.h"
 #include "FarBody.h"
 #include "RunningLightsComponent.h"
+#include "Spacedock.h"
 #include "SpaceVessel.generated.h"
 
+class AStarshipPawn;
 class UDynamicMeshComponent;
 class UDynamicMesh;
 class UMaterialInstanceDynamic;
@@ -28,6 +30,7 @@ public:
 	virtual bool IsBeyondHorizon() const override { return bBeyondHorizon; }
 	/** Hidden for the horizon, or for a reason of the subclass's own (a run out of the system): the two never undo each other. */
 	void ApplyHidden();
+	virtual void SetMainVisible(bool bVisible);
 	virtual bool WantsHidden() const { return false; }
 
 	virtual void BeginPlay() override;
@@ -43,6 +46,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vessel")
 	int32 Seed = 0;
+
+	/** Shared by a native station and its visitors. Zero preserves legacy visitor geometry. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vessel")
+	int32 CivilizationSeed = 0;
 
 	/** Overall length (ships) or diameter (stations) in cm. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vessel")
@@ -112,11 +119,14 @@ public:
 
 	/** Radius of a sphere enclosing the vessel (cm). */
 	UFUNCTION(BlueprintPure, Category = "Vessel")
-	float GetBoundingRadiusCm() const { return SizeCm * 0.6f; }
+	float GetBoundingRadiusCm() const { return FMath::Max(SizeCm * 0.6f, MeshRadiusCm); }
 
 	/** Build (or rebuild) the meshes from Seed. Game worlds only. */
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Vessel")
 	void Rebuild();
+
+private:
+	float MeshRadiusCm = 0.f;
 
 protected:
 	virtual void BuildMeshes(UDynamicMesh* HullMesh, UDynamicMesh* GlowMesh, FRandomStream& Rng) {}
@@ -199,7 +209,7 @@ enum class EShipWarpPhase : uint8
 	Afterimages,
 };
 
-/** Which Starfleet design a procedural ship follows. Auto lets the seed pick. */
+/** Which design a procedural ship follows. Auto lets the seed pick. */
 UENUM(BlueprintType)
 enum class EStarshipClass : uint8
 {
@@ -210,6 +220,29 @@ enum class EStarshipClass : uint8
 	Miranda,
 	/** The big explorer: oval saucer, long leaning neck, long engineering hull with a flared tail, slender nacelles level with the hull. */
 	Excelsior,
+	Freighter,
+	Visitor,
+	D7,
+	Ktinga,
+	KtingaFlagship,
+	RomulanBirdOfPrey,
+	RomulanStormwing,
+	Dderidex,
+	RomulanScout,
+	RomulanEscort,
+	RomulanHeavyWarbird,
+	OrionPirate,
+	OrionMerchant,
+	OrionInterceptor,
+	AndorianEscort,
+	AndorianCruiser,
+	AndorianPatrol,
+	VulcanSurvey,
+	VulcanCruiser,
+	VulcanLaunch,
+	TellariteCruiser,
+	TellariteFreighter,
+	TellariteTug,
 };
 
 /** Saucer, neck, engineering hull, pylons and nacelles after one of the film-era Starfleet classes. Patrols around
@@ -230,7 +263,56 @@ public:
 
 	/** The class actually built (resolved from the seed when ShipClass is Auto). */
 	UFUNCTION(BlueprintPure, Category = "Ship")
-	EStarshipClass GetBuiltClass() const { return BuiltClass; }
+	EStarshipClass GetBuiltClass() const;
+
+	/** Run a complete local launch, circuit and recovery from the deployed pose. */
+	UFUNCTION(BlueprintCallable, Category = "Ship|Vulcan")
+	bool StartVulcanSortie();
+
+	/** Direct cinematic control. Stops automatic playback and poses the cradle and drive. */
+	UFUNCTION(BlueprintCallable, Category = "Ship|Vulcan")
+	void SetVulcanSortiePhase(float Phase);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|Vulcan", meta = (ClampMin = "1"))
+	float VulcanSortieSeconds=30.f;
+
+	/** Fold the Vulcan cruiser drive into the horizontal plane, or return to vertical. */
+	UFUNCTION(BlueprintCallable, Category = "Ship|Vulcan")
+	void SetVulcanDriveStowed(bool bStowed) { bStowVulcanDrive=bStowed; }
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|Vulcan", meta = (ClampMin = "0.1"))
+	float VulcanDriveSeconds=4.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|Vulcan")
+	bool bStowVulcanDrive=false;
+
+	/** Normalized travel for cinematic scrubbing. */
+	UFUNCTION(BlueprintCallable, Category = "Ship|Vulcan")
+	void SetVulcanDrivePhase(float Phase);
+
+	/** Reversible visual transition. Sensor contacts and collision remain active. */
+	UFUNCTION(BlueprintCallable, Category = "Ship|Cloak")
+	bool SetCloaked(bool bEnabled);
+
+	UFUNCTION(BlueprintPure, Category = "Ship|Cloak")
+	float GetCloakPhase() const { return CloakPhase; }
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|Cloak", meta = (ClampMin = "0.1"))
+	float CloakSeconds = 3.f;
+
+	/** A sustained weapons lock can trigger a defensive cloak on a Romulan patrol. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|Cloak")
+	bool bAutoEvade = true;
+
+	/** Opt in to the two-ship counterattack by assigning both ships the same non-empty name. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|Cloak")
+	FName AmbushPair;
+
+	void SweepReturn(AActor* Observer);
+	bool HasSweepReturn(const AActor* Observer) const { return EchoTime>0.f && EchoObserver.Get()==Observer; }
+
+	UFUNCTION(BlueprintPure, Category = "Ship|Cloak")
+	bool IsCloakActive() const { return bCloakRequested || CloakPhase > 0.f; }
 
 	/** Jump to warp towards a world-space destination; the ship patrols there afterwards. */
 	UFUNCTION(BlueprintCallable, Category = "Ship|Warp")
@@ -295,7 +377,15 @@ protected:
 	virtual void OnMeshesBuilt() override;
 
 private:
-	EStarshipClass BuiltClass = EStarshipClass::Constitution;
+	UPROPERTY(Transient) TObjectPtr<UDynamicMeshComponent> VulcanRotor;
+	UPROPERTY(Transient) TObjectPtr<UDynamicMeshComponent> VulcanLiner;
+	UPROPERTY(Transient) TObjectPtr<UDynamicMeshComponent> LaunchHull;
+	UPROPERTY(Transient) TObjectPtr<UDynamicMeshComponent> LaunchGlow;
+	UPROPERTY(Transient) TObjectPtr<UDynamicMeshComponent> LaunchWindows;
+	bool bPlayingSortie=false;
+	float SortiePhase=0.f;
+	void ApplySortiePose();
+	float VulcanDrivePhase=0.f;
 	void PickWaypoint();
 	bool bAwayRun = false;
 	virtual bool WantsHidden() const override { return bAwayRun; }
@@ -326,7 +416,33 @@ private:
 	bool IsRelativisticView() const;
 	void ComputeImages(const FVector& Observer, double Now, FShipImage Out[4]) const;
 	void ApplyImage(int32 Slot, const FShipImage& Image);
-	void SetMainVisible(bool bVisible);
+	virtual void SetMainVisible(bool bVisible) override;
+	bool PrepareCloak();
+	void ApplyCloak();
+	void ResetCloak();
+	void TickCloakAI(float DeltaTime);
+	void StartAmbush(AStarshipPawn* Pilot);
+	bool TickAmbush(float DeltaTime);
+	void TickSweepReturn(float DeltaTime);
+	float EchoTime = 0.f;
+	TWeakObjectPtr<AActor> EchoObserver;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> ReturnMID;
+	TWeakObjectPtr<AStarshipPawn> AmbushTarget;
+	TWeakObjectPtr<class APhaserBeam> VolleyBeam;
+	FVector AttackStart = FVector::ZeroVector;
+	FVector AttackEnd = FVector::ZeroVector;
+	FVector Outward = FVector::ZeroVector;
+	float VolleyTime = 0.f;
+	bool bEvading = false;
+	float LockSeconds = 0.f;
+	float EvadeRemaining = 0.f;
+	float EvadeCooldown = 0.f;
+	bool bCloakRequested = false;
+	float CloakPhase = 0.f;
+	float RevealWeight = 0.f;
+	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> CloakHullMIDs;
+	UPROPERTY(Transient) TObjectPtr<UDynamicMeshComponent> CloakField;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> CloakFieldMID;
 	void SetMainStretch(float Stretch, float GlowBoost);
 	void ResetImages();
 
@@ -362,6 +478,11 @@ enum class EStationStyle : uint8
 	Regula,
 	/** A classic wheel: a hub with domed caps, a boxy ring on spokes, docking ports round the rim. */
 	Ring,
+	/** Paired stacks of connected research hulls. */
+	Campus,
+	/** Long-range communications platform with an open truss. */
+	Relay,
+	NativeOrbital,
 };
 
 /** A space station after one of the film-era installations; spins slowly. */
@@ -380,6 +501,36 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Station")
 	EStationStyle Style = EStationStyle::Auto;
 
+	EStationStyle GetBuiltStyle() const;
+
+	// Returns the assigned bay (1..3) and next world-space guidance point.
+	// Zero means out of range, negative means stand clear. Side is -1 or +1 in the entrance frame.
+	UFUNCTION(BlueprintPure,Category="Station")
+	int32 DockingGuidance(const AActor* Ship,int32& Side,FVector& Target,bool& Alongside) const;
+
 protected:
 	virtual void BuildMeshes(UDynamicMesh* HullMesh, UDynamicMesh* GlowMesh, FRandomStream& Rng) override;
+	virtual void OnMeshesBuilt() override;
+
+private:
+	SlonkDock::FGate Gates[SlonkDock::Ports];
+	UPROPERTY(Transient) TArray<TObjectPtr<UDynamicMeshComponent>> Leaves;
+	UPROPERTY(Transient) TArray<TObjectPtr<UDynamicMeshComponent>> Workbees;
+	double ServiceTime = 0.;
+	struct FPortTraffic
+	{
+		SlonkDock::FLane Lane;
+		TWeakObjectPtr<AStarshipPawn> Pilot;
+		int PilotSide=0;
+		bool WasMoored=false;
+		bool Leaving=false;
+		FVector Socket=FVector::ZeroVector;
+	};
+	FPortTraffic Traffic[SlonkDock::Ports];
+	UPROPERTY(Transient) TArray<TObjectPtr<UDynamicMeshComponent>> Visitors;
+	UPROPERTY(Transient) TArray<TObjectPtr<URunningLightsComponent>> VisitorLights;
+	UPROPERTY(Transient) TArray<TObjectPtr<UDynamicMeshComponent>> Gangways;
+	UPROPERTY(Transient) TArray<TObjectPtr<UDynamicMeshComponent>> Guides;
+	void BuildTraffic();
+	void PositionTraffic(int Port);
 };
