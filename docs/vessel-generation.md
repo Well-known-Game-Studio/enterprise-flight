@@ -454,6 +454,18 @@ The ship bridge and station crown carry the same raised crest. Radial symmetry, 
 
 Inspect the orbital from outside a radial arm for paired habitat decks, service tanks, guide lights and the docking collar. The fittings are static. Traffic, weapons, cargo, sensor and docking logic are unchanged. These roles describe silhouettes and do not reassign the underlying Visitor actors.
 
+## R85 — family-specific layouts
+
+Continue using the R83 keys and R84 role seeds. The same civilization key still supplies the crest, colors and hull sections. The family now selects the main structures as well as their surface finish.
+
+| Family | Escort, cargo and survey configurations | Orbital |
+| --- | --- | --- |
+| Halo | Paired canted drives, two transverse hoops, wide concentric drive | Ribbed outer ring with two tilted inner rings and suspended galleries |
+| Bastion | Swept armor and extra engines, reinforced cargo blocks, outboard sensor banks | Twin longitudinal gantries with alternating cranes, storage tanks and a clear forward approach |
+| Bloom | Swept wings, hanging cargo sacs, forked sensory lobes | Branching canopy with suspended buds and six petals per docking socket |
+
+Orbital seeds vary ring tilt, number of gantry bays or the rise of the canopy. Bastion uses lower-contrast linear plating across ships and stations. For visual inspection, compare the forward and top views at fixed scale, then check the paired rings from astern and the branching sockets from the approach direction. The drydock opening is geometric clearance only. Berthing, animation and navigation rules remain unchanged.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.

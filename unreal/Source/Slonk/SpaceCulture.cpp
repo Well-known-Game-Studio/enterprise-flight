@@ -84,12 +84,12 @@ namespace SlonkCulture
 			Stamp(First,Slot);
 		}
 
-		void Rim(FVector C,double Radius,double Thickness,int32 Slot)
+		void Rim(FVector C,double Radius,double Thickness,int32 Slot,FQuat Rotation=FQuat::Identity)
 		{
 			const int32 First=H->GetMeshRef().MaxTriangleID();
 			CurrentMaterialID()=FMath::Max(0,Slot);
 			const double R=Radius,T=Thickness;
-			RevolveZ(Slot<0?G:H,C*L,Scaled({{R-T,-T*.36},{R-.7*T,-T*.63},{R+.72*T,-T*.63},
+			Revolve(Slot<0?G:H,FTransform(Rotation,C*L),Scaled({{R-T,-T*.36},{R-.7*T,-T*.63},{R+.72*T,-T*.63},
 				{R+T,-T*.31},{R+T,T*.31},{R+.72*T,T*.63},{R-.7*T,T*.63},{R-T,T*.36}},L,L),
 				Id.Family==1?Id.Arms:72);
 			if (Slot>=0) { Stamp(First,Slot); }
@@ -238,6 +238,161 @@ namespace SlonkCulture
 			}
 		}
 
+		void Block(int Slot,FVector C,FVector D)
+		{
+			CurrentMaterialID()=FMath::Max(Slot,0);
+			Box(Slot==-1?G:Slot==-2?W:H,C*L,D*L);
+		}
+
+		// A ribbed annular drive. Each race has a ceramic outer lip and a
+		// luminous inner edge. Keep all three in the same local plane.
+		void Race(FVector C,double R,double T,FQuat Rotation,int Count)
+		{
+			Rim(C,R,T,0,Rotation);
+			Rim(C,R-.99*T,T*.19,-1,Rotation);
+			Rim(C,R+T,T*.16,2,Rotation);
+			for (int I=0; I<Count; ++I)
+			{
+				const double A=2.*PI*I/Count;
+				const FVector U=Rotation.RotateVector({FMath::Cos(A),FMath::Sin(A),0});
+				const FVector P=C+U*R;
+				Spar(1,P-U*T*1.16,P+U*T*1.21,T*.73);
+				Spar(-1,P+U*T*1.2,P+U*T*1.25,T*.48);
+			}
+		}
+
+		void HaloDrive(int Kit,double B)
+		{
+			if (Kit==0)
+			{
+				// Canted paired drives meet over the keel.
+				for (double S : {-1.,1.})
+				{
+					const FVector C=-X*.115+Y*S*B;
+					const FQuat Q(X,S*.49);
+					Race(C,.187,.021,Q,Id.Arms*2);
+					Shell(2,C-X*.195,C+X*.186,.029,.031);
+					Shell(0,C-X*.13,X*.145,.044,.042);
+				}
+			}
+			else if (Kit==1)
+			{
+				for (double A : {-.255,.126})
+				{
+					const FVector C=X*A-Z*.039;
+					Race(C,B+.104,.024,FQuat(Y,PI*.5),Id.Arms*3);
+					Spar(2,C-Z*(B+.09),C+Z*(B+.09),.012);
+				}
+			}
+			else
+			{
+				Race(-X*.038,B+.108,.024,FQuat::Identity,Id.Arms*4);
+				Race(-X*.038,B+.045,.012,FQuat::Identity,Id.Arms*2);
+				for (double S : {-1.,1.})
+				{
+					Shell(2,-X*.038+Y*S*B,-X*.038+Y*S*(B+.118),.017,.018);
+				}
+			}
+		}
+
+		void BastionWing(int Kit,FVector V,double B)
+		{
+			// Stagger the armor joints and shorten the nose of the cargo chassis.
+			const double Aft=Kit==0?-.444:-.33;
+			const double Tip=Kit==0?.403:Kit==1?.117:.29;
+			const double Span=B+(Kit==0?.182:Kit==1?.082:.067);
+			CurrentMaterialID()=1;
+			Extrude(H,{},X,V,Scaled({{Aft,.032},{Aft,Span*.72},{Aft+.099,Span},
+				{-.084,Span},{Tip,.086},{Tip,.032}},L,L),L*.058);
+			FRandomStream R(Seed);
+			for (int J=0; J<5; ++J)
+			{
+				const double T=J*.18;
+				const double Offset=R.FRandRange(.008f,.042f);
+				const FVector Start=X*(Aft+Offset+.09*T)+V*(.065+T*(Span-.065));
+				const FVector End=X*FMath::Lerp(Tip,-.09,T)+V*(.069+T*(Span-.069));
+				Shell(J==3?2:0,Start,End,Span*.115,.044+.022*(1.-T));
+				for (int K=0; K<3; ++K)
+				{
+					const FVector Rib=Start+X*(.031+.019*K);
+					Spar(1,Rib-Z*.034,Rib+Z*.047,.009);
+				}
+			}
+			if (Kit==0)
+			{
+				Drive(X*Aft+V*B,.049);
+				Shell(0,V*B-X*.35,V*.16+X*.383,.049,.054);
+				Spar(-1,V*.16+X*.32,V*.16+X*.393,.011);
+			}
+			else if (Kit==1)
+			{
+				for (int I=0; I<3; ++I)
+				{
+					const FVector P=X*(I*.164-.214)+V*B-Z*.098;
+					Block(1,P+Z*.045,{.135,.137,.137});
+					Block(0,P,{.153,.171,.134});
+					for (double S : {-1.,1.})
+					{
+						Block(2,P+X*S*.056,{.012,.177,.142});
+					}
+					Block(1,P+V*.085,{.081,.005,.07});
+					for (int J=-1; J<=1; ++J) { Block(-2,P+V*.089+X*.022*J,{.007,.004,.042}); }
+				}
+			}
+			else
+			{
+				const FVector End=-X*.327+V*(B+.169);
+				Shell(2,V*B,End,.041,.027);
+				Block(0,End,{.23,.034,.045});
+				for (int J=0; J<6; ++J)
+				{
+					const FVector P=End+X*(.038*J-.093);
+					Spar(1,P,P+V*.085,.007);
+					Spar(-1,P+V*.085,P+V*.098,.006);
+				}
+			}
+		}
+
+		void BloomWing(int Kit,FVector V,double B)
+		{
+			const FVector Stem=X*.309+V*.028;
+			for (double S : {-1.,1.})
+			{
+				const FVector Tip=Kit==0?V*(B+.253)-X*.322+Z*S*.079:
+					Kit==1?V*B-X*.414+Z*S*.105:V*(B+.089)-X*.196+Z*S*.225;
+				Shell(0,Stem,Tip,Kit==0?.133:.091,.046);
+				Shell(2,Stem+Z*(S*.025),Tip+Z*(S*.006),.039,.026);
+				const FVector Axis=(Stem-Tip).GetSafeNormal();
+				Spar(-1,Tip,Tip+Axis*.064,.009);
+				if (Kit==0)
+				{
+					Shell(0,V*.104-X*.285,Tip,.055,.033);
+					Shell(2,Tip,Tip+X*.138,.023,.017);
+				}
+			}
+			if (Kit==1)
+			{
+				// Fruit-like sacs nestled between two trailing tendrils.
+				for (int J=-1; J<=1; ++J)
+				{
+					const FVector P=V*(B+.032)+X*(.199*J-.023);
+					const FVector Axis=(V*.29-Z+X*.21).GetSafeNormal();
+					const double Length=J==0?.25:.202;
+					Shell(2,P-Axis*.054,P+Axis*Length,.093,.087);
+					Shell(0,P-Axis*.013,P+Axis*(Length+.007),.099,.092);
+					Shell(2,P+V*.063,P+Axis*Length,.023,.052);
+					Spar(-1,P+Axis*(Length-.022),P+Axis*(Length+.01),.013);
+				}
+			}
+			else if (Kit==2)
+			{
+				const FVector Tip=X*.419+V*(B+.065);
+				Shell(0,V*B-X*.179,Tip,.069,.034);
+				Shell(2,V*B+Z*.032,Tip,.025,.015);
+				Spar(-1,Tip,Tip-X*.047,.009);
+			}
+		}
+
 		void Ship()
 		{
 			const int32 Kit=uint32(Seed)%3;
@@ -246,7 +401,7 @@ namespace SlonkCulture
 			Shell(0,-X*.482,X*.5,.105*Id.Width,Ht);
 			Drive(-X*.482,.053);
 			Bridge();
-			if (Kit==2) { SurveyArray(); }
+			if (Kit==2 && Id.Family!=2) { SurveyArray(); }
 			Shell(1,-X*.205+Z*.043,X*.319+Z*.052,.076,.058);
 			Shell(2,-X*.16+Z*.065,X*.284+Z*.075,.063,.047);
 			Shell(0,-X*.074+Z*.084,X*.225+Z*.09,.052,.038);
@@ -255,64 +410,14 @@ namespace SlonkCulture
 				const double At=-.28+.025*I;
 				Spar(I%3==0?2:1,X*At,X*(At+.011),Ht+.011);
 			}
-			if (Id.Family==0)
-			{
-				const FVector Center=-X*.042;
-				const double Radius=B+.086;
-				Rim(Center,Radius,.026,0);
-				Rim(Center,Radius+.025,.006,-1);
-				Rim(Center,Radius-.033,.01,2);
-				if (Kit==2) { Rim(Center,Radius-.068,.014,0); }
-				for (int I=0; I<Id.Arms; ++I)
-				{
-					const double A=2.*PI*I/Id.Arms;
-					const FVector U(FMath::Cos(A),FMath::Sin(A),0);
-					Shell(2,Center+U*(Radius-.092),Center+U*(Radius+.036),.015,.021);
-				}
-			}
+			if (Id.Family==0) { HaloDrive(Kit,B); }
 			for (double Sign : {-1.,1.})
 			{
 				const FVector V=Y*Sign;
 				const FVector Root=V*B;
-				Equipment(Kit,V,B);
-				if (Id.Family==1)
-				{
-					const FVector Shoulder=Root-X*.245;
-					for (int J=0; J<4; ++J)
-					{
-						const FVector A=Shoulder+X*(.036*J)+Z*.038;
-						Spar(J==0?2:1,A-V*.039,A+V*.035,.009);
-					}
-					if (Kit!=0)
-					{
-						const FVector Peak=Shoulder+Z*(Kit==1?.126:.078);
-						Shell(2,Shoulder+X*.18,Peak,.018,.045);
-						Shell(0,Shoulder+X*.195,Peak+Z*.009,.024,.036);
-						Spar(-1,Peak,Peak+X*.035,.008);
-					}
-				}
-				if (Id.Family==1)
-				{
-					// Swept, stepped vanes with a contrasting leading edge.
-					for (int J=0; J<=Kit; ++J)
-					{
-						const FVector A=V*(B-.05*J)-X*(.36-.02*J)+Z*(.032*J);
-						const FVector Tip=X*(.227+.054*J)+V*.039;
-						Shell(2,A,Tip,.079,.037);
-						Shell(0,A+Z*.012,Tip-X*.048+Z*.009,.076,.036);
-					}
-				}
-				else if (Id.Family==2)
-				{
-					for (double Up : {-1.,1.})
-					{
-						const FVector Tip=Root*.96-X*(.34+.046*Kit)+Z*Up*(.107+.032*Kit);
-						const FVector Stem=X*.29+V*.038;
-						Shell(0,Stem,Tip,.097,.036);
-						Shell(2,Stem+Z*(Up*.023),Tip+Z*(Up*.008),.043,.018);
-						Spar(-1,Tip,Tip+X*.046,.011);
-					}
-				}
+				if (Id.Family==1) { BastionWing(Kit,V,B); }
+				if (Id.Family==2) { BloomWing(Kit,V,B); }
+				if (Id.Family==0 || Kit==0 || (Kit==2 && Id.Family==1)) { Equipment(Kit,V,B); }
 				Shell(1,V*.023+X*.064,Root-X*.175,.054,.041);
 				const FVector Tail=Root-X*(.303+.059*Kit);
 				Shell(0,Tail,Root+X*(Id.Family==1?.31:.171),.055,.052);
@@ -328,81 +433,154 @@ namespace SlonkCulture
 			}
 		}
 
-		void Station()
+		void HaloStation(int Kit)
 		{
-			const int32 Kit=uint32(Seed)%3;
-			const double R=.396;
-			Shell(1,-Z*.321,Z*.301,.089,.089);
-			Shell(0,-Z*.212,Z*.241,.15,.15);
-			Shell(2,Z*.131,Z*.302,.087,.087);
-			Spar(1,Z*.22,Z*.306,.051);
+			const double Tilt=.49+.095*Kit;
+			Shell(1,-Z*.354,Z*.292,.073,.073);
+			Shell(0,-Z*.231,Z*.213,.142,.142);
+			Shell(2,Z*.115,Z*.318,.087,.087);
 			Crest(Z*.322,.067);
-			for (int I=-2; I<=2; ++I)
+			Race({},.431,.032,FQuat::Identity,Id.Arms*5);
+			for (double S : {-1.,1.})
 			{
-				const double At=.031*I;
-				Rim(Z*At,.151,.016,I==0?2:0);
-				Rim(Z*(At+.011),.156,.004,-1);
-			}
-			if (Id.Family!=2)
-			{
-				Rim({},R,.048,0);
-				Rim({},R+.046,.007,-1);
-				Rim({},R-.054,.014,2);
-				if (Id.Family==0)
+				const FQuat Q(X,Tilt*S);
+				const FVector Hub=Z*(S*.082);
+				Race(Hub,.302,.021,Q,Id.Arms*3);
+				for (int J=0; J<4; ++J)
 				{
-					Rim(Z*.118,.253,.029,0);
-					Rim(Z*.118,.28,.005,-1);
-					Rim(-Z*.082,.32,.019,2);
+					const FVector U=Q.RotateVector(J==0?X:J==1?Y:J==2?-X:-Y);
+					Shell(2,Hub,Hub+U*.314,.017,.019);
 				}
+				Rim(Z*(S*.117),.125,.018,2);
+				Rim(Z*(S*.135),.12,.008,-1);
 			}
 			for (int I=0; I<Id.Arms; ++I)
 			{
 				const double A=2.*PI*I/Id.Arms;
 				const FVector U(FMath::Cos(A),FMath::Sin(A),0),V(-U.Y,U.X,0);
-				const FVector C=U*R;
-				const double Reach=(I%2?.117:.18)+.024*Kit;
-				Shell(1,U*.062,C+U*.032,.047,.043);
-				Shell(0,U*.09+Z*.023,C+Z*.019,.038,.032);
-				Spar(2,U*.091-Z*.162,C-Z*.017,.012);
-				if (Id.Family==0)
+				const FVector C=U*.384;
+				Shell(0,U*.061,C+U*.049,.04,.023);
+				Spar(2,-Z*.191,C-Z*.039,.008);
+				Shell(0,C-Z*.122,C+Z*.129,.084,.084);
+				Habitat(C,U,V,.119,I);
+			}
+		}
+
+		void BastionStation(int Kit)
+		{
+			// Parallel gantries, with a clear approach between the forward ends.
+			Block(1,-X*.167,{.203,.62,.107});
+			Block(0,-X*.168+Z*.055,{.162,.321,.083});
+			Block(0,-X*.18+Z*.152,{.12,.145,.152});
+			Block(2,-X*.18+Z*.22,{.138,.156,.021});
+			Crest(-X*.18+Z*.24,.062);
+			const int Bays=4+Kit;
+			for (double S : {-1.,1.})
+			{
+				const FVector V=Y*S,C=V*.221;
+				Block(1,C,{.987,.106,.113});
+				Block(2,C-Z*.038,{.995,.115,.015});
+				Block(-1,C-V*.056,{.965,.008,.006});
+				Block(0,C+X*.41,{.167,.154,.159});
+				Block(1,C+X*.492,{.014,.118,.115});
+				Block(-1,C+X*.499,{.003,.08,.077});
+				Block(1,C+X*.502,{.005,.074,.069});
+				for (int J=0; J<Bays; ++J)
 				{
-					Spar(1,U*.11+Z*.088,U*.269+Z*.118,.019);
-					Spar(0,U*.318-Z*.082,C,.013);
-				}
-				if (Id.Family==2)
-				{
-					for (double S : {-1.,1.})
+					const double T=double(J)/(Bays-1);
+					const FVector P=C+X*(-.396+.657*T);
+					const double Height=(J%2==0?.203:.119)+.036*(1.-T);
+					Block(0,P,{.112,.181,.159});
+					Block(1,P+Z*Height*.5,{.086,.107,Height});
+					Block(0,P+Z*Height,{.102,.148,.04});
+					Block(2,P+Z*(Height-.026),{.099,.14,.012});
+					for (int K=0; K<5; ++K)
 					{
-						const FVector Tip=C+V*.108+Z*(S*Reach);
-						Shell(0,Z*(S*.087)+U*.05,Tip,.111*Id.Width,.058);
-						Shell(2,Z*(S*.133)+U*.077,Tip,.055,.027);
-						Spar(-1,Tip,Tip-U*.042,.009);
+						Block(-2,P+Z*(Height+.002)+X*(K*.018-.036)+V*.075,{.009,.004,.008});
 					}
-				}
-				const double Height=Id.Family==1?Reach*1.42:Reach*.74;
-				if (Id.Family==1)
-				{
-					for (double S : {-1.,1.})
+					const FVector Hook=P+Z*Height-V*.139;
+					Block(2,Hook+V*.044,{.032,.162,.018});
+					// Preserve the approach envelope even under the lowest crossbeam.
+					const FVector Hoist=Hook-V*.031-Z*FMath::Min(.064,Height-.081);
+					Spar(1,Hook-V*.031,Hoist,.005);
+					Block(-1,Hoist,{.017,.018,.012});
+					Spar(2,P+V*.038+Z*.029,P+V*.167-Z*.099,.014);
+					Spar(0,P+V*.161-Z*.163,P+V*.161+Z*.028,.048);
+					Spar(1,P+V*.161-Z*.08,P+V*.161-Z*.06,.051);
+					Spar(2,P+V*.161-Z*.025,P+V*.161-Z*.014,.051);
+					Block(1,P+V*.092,{.081,.014,.09});
+					Block(-1,P+V*.101,{.062,.008,.048});
+					Block(1,P+V*.106,{.058,.006,.043});
+					if (J>0)
 					{
-						const FVector Belt=C+Z*(Height*.41*S);
-						Spar(1,Belt-Z*.012,Belt+Z*.012,.089);
-						Spar(-1,Belt-Z*.003,Belt+Z*.003,.091);
-						Spar(2,Belt+Z*.009,Belt+Z*.016,.09);
+						const FVector Last=P-X*(.657/(Bays-1));
+						Spar(2,Last-Z*.059,P-Z*.145,.009);
+						Spar(2,Last-Z*.145,P-Z*.059,.009);
 					}
-				}
-				Shell(0,C-Z*Height,C+Z*Height,.084*Id.Width,.084*Id.Width);
-				Spar(1,C-Z*.027,C+Z*.027,.091);
-				Spar(2,C+Z*.022,C+Z*.034,.092);
-				Spar(-1,C-Z*.008,C+Z*.008,.093);
-				Habitat(C,U,V,Height,I);
-				Spar(-2,C+Z*(Height-.013),C+Z*(Height+.007),.012);
-				for (int J=-2; J<=2; ++J)
-				{
-					const FVector Port=C+V*(J*.016)-Z*.017;
-					Spar(-2,Port+U*.066,Port+U*.093,.0035);
+					Block(0,P-Z*.107,{.043,.071,.106});
 				}
 			}
 		}
+
+		void BloomStation(int Kit)
+		{
+			// Curving branches terminate in luminous calyces. Lower buds
+			// alternate with the upper canopy to preserve clearances.
+			Shell(0,-Z*.413,Z*.315,.109,.109);
+			Shell(2,Z*.123,Z*.324,.075,.075);
+			Crest(Z*.309,.056);
+			for (int I=0; I<Id.Arms; ++I)
+			{
+				const double A=2.*PI*I/Id.Arms;
+				const FVector U(FMath::Cos(A),FMath::Sin(A),0),V(-U.Y,U.X,0);
+				const double Rise=(I%2?-.111:.071)+Kit*.017;
+				const FVector Start=-Z*.149+U*.023;
+				const FVector Bend=U*.229+V*.115+Z*(Rise-.024);
+				const FVector C=U*.396+Z*Rise;
+				Shell(0,Start,Bend+U*.069,.069,.044);
+				Shell(0,Bend-U*.068,C+U*.041,.064,.047);
+				Shell(2,Bend-U*.021,C+Z*.032,.027,.021);
+				const FVector Tip=U*.291+V*.098+Z*(Rise+.174);
+				Shell(0,U*.037+Z*.144,Tip,.087,.032);
+				Shell(2,U*.055+Z*.172,Tip+Z*.009,.024,.014);
+				Spar(-1,Tip,Tip-U*.034,.007);
+				Shell(0,C-U*.105,C+U*.079,.065,.068);
+				Spar(1,C+U*.044,C+U*.072,.044);
+				Spar(-1,C+U*.071,C+U*.076,.035);
+				Spar(1,C+U*.075,C+U*.078,.027);
+				for (int J=0; J<6; ++J)
+				{
+					const double Angle=2.*PI*J/6.;
+					const FVector D=V*FMath::Cos(Angle)+Z*FMath::Sin(Angle);
+					const FVector Lip=C+U*.103+D*.063;
+					Shell(J%2?2:0,C-U*.044+D*.043,Lip,.024,.027);
+					Spar(-1,Lip,Lip-U*.024,.005);
+					Spar(-2,C+D*.038,C+D*.073,.004);
+				}
+				const FVector Bud=U*.172+V*.052-Z*(I%2?.286:.208);
+				Shell(2,Start+Z*.034,Bud,.026,.031);
+				Shell(0,Bud+Z*.082,Bud-Z*.093,.046,.051);
+				Spar(-1,Bud-Z*.07,Bud-Z*.094,.008);
+				for (int J=0; J<6; ++J)
+				{
+					const double T=J*PI/3.;
+					const FVector Out=U*FMath::Cos(T)+V*FMath::Sin(T);
+					Spar(-2,Bud+Out*.033,Bud+Out*.05,.003);
+				}
+			}
+		}
+
+		void Station()
+		{
+			const int Kit=uint32(Seed)%3;
+			switch (Id.Family)
+			{
+			case 0: HaloStation(Kit); break;
+			case 1: BastionStation(Kit); break;
+			default: BloomStation(Kit); break;
+			}
+		}
+
 	};
 
 	void Build(ASpaceVessel& Vessel,bool Station,UDynamicMesh* Hull,UDynamicMesh* Cool,UDynamicMesh* Warm)
@@ -463,6 +641,43 @@ bool FSpaceCultureTest::RunTest(const FString&)
 				TestEqual(TEXT("material coverage"),Mask,Part==Yard.H?7:1);
 			}
 			TestEqual(TEXT("triangle quality"),Bad,0);
+			if (I>=3)
+			{
+				if (Id.Family==0)
+				{
+					TestTrue(TEXT("Halo outer ring"),Bounds.GetSize().Y>.9 && Bounds.Min.Z<-.33);
+				}
+				else if (Id.Family==1)
+				{
+					// Conservative clearance check through the forward end of the yard.
+					const FBox Approach(FVector(-.05,-.095,-.06),FVector(.55,.095,.06));
+					int32 Blockers=0;
+					for (auto* Part : {Yard.H,Yard.G,Yard.W})
+					{
+						const auto& Mesh=Part->GetMeshRef();
+						for (int32 T : Mesh.TriangleIndicesItr())
+						{
+							const auto Tri=Mesh.GetTriangle(T);
+							FBox BoxBounds(ForceInit);
+							for (int J=0; J<3; ++J) { BoxBounds+=Mesh.GetVertex(Tri[J])/Yard.L; }
+							if (Approach.Intersect(BoxBounds)) { ++Blockers; }
+						}
+					}
+					TestEqual(TEXT("Bastion forward channel"),Blockers,0);
+				}
+				else
+				{
+					TestTrue(TEXT("Bloom hanging buds"),Bounds.Min.Z<-.37 && Bounds.Max.Z>.28);
+				}
+			}
+			else if (Id.Family==0 && I==1)
+			{
+				TestTrue(TEXT("Halo cargo drive clearance"),Bounds.GetSize().Z>.58);
+			}
+			else if (Id.Family==2 && I==0)
+			{
+				TestTrue(TEXT("Bloom swept span"),Bounds.GetSize().Y>.78);
+			}
 			TestTrue(TEXT("nominal scale"),FMath::Abs(Bounds.GetSize().X-1.)<(I>=3?.07:.003));
 		}
 	}

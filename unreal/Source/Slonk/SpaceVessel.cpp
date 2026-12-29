@@ -181,15 +181,15 @@ static void CultureFinish(UMaterialInstanceDynamic* Mat,int32 Key,float Size,boo
 	if (!Mat) { return; }
 	const int32 Family=uint32(Key)%3;
 	Mat->SetScalarParameterValue(TEXT("PlateRadius"),Size*.32f);
-	Mat->SetScalarParameterValue(TEXT("PlateCourses"),Station?32.f:Family==1?19.f:13.f);
+	Mat->SetScalarParameterValue(TEXT("PlateCourses"),Station?32.f:Family==1?27.f:13.f);
 	Mat->SetScalarParameterValue(TEXT("PlateSectors"),Family==0?48.f:36.f);
 	Mat->SetScalarParameterValue(TEXT("PlateStrength"),Slot==0?.94f:Slot==2?.35f:0.f);
-	Mat->SetScalarParameterValue(TEXT("PlateRadial"),Station || Family==0?1.f:0.f);
+	Mat->SetScalarParameterValue(TEXT("PlateRadial"),(Station && Family!=1) || Family==0?1.f:0.f);
 	Mat->SetScalarParameterValue(TEXT("PlateSeed"),float(uint32(Key)%1024));
 	Mat->SetScalarParameterValue(TEXT("PlateStyle"),Family==0?0.f:Family==1?3.f:2.f);
 	Mat->SetScalarParameterValue(TEXT("PlateShear"),Family==1?.26f:.04f);
-	Mat->SetScalarParameterValue(TEXT("PlateContrast"),Family==1?.29f:.22f);
-	Mat->SetScalarParameterValue(TEXT("PlateGloss"),.18f);
+	Mat->SetScalarParameterValue(TEXT("PlateContrast"),Family==1?.135f:.22f);
+	Mat->SetScalarParameterValue(TEXT("PlateGloss"),Family==1?.095f:.18f);
 	Mat->SetVectorParameterValue(TEXT("PlateTint"),Family==0?FLinearColor(.74f,1.f,1.38f):
 		Family==1?FLinearColor(1.34f,.88f,.69f):FLinearColor(1.26f,.73f,1.42f));
 	if (Slot>0)
