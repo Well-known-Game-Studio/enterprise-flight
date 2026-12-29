@@ -6663,7 +6663,12 @@ void AStarshipPawn::SetAutopilot(int32 Mode, double StandoffKm, float Seconds)
 	bAutopilotWasAtWarp = false;
 	AutopilotState = Mode;
 	// (A leg on impulse taken up at warp lets the drive go first: at warp she would be past what it is for in a moment.)
-	if (Mode == 2 && WarpDrive && WarpDrive->IsWarpEngaged()) { WarpDrive->DisengageWarp(); }
+	// (Not with nowhere to go: the leg is called off before it begins, and she flies on.)
+	if (Mode == 2 && WarpDrive && WarpDrive->IsWarpEngaged())
+	{
+		AStarshipHUD* H = PlayerHUD(); FNavObject O;
+		if (H && H->GetNavTargetInfo(O)) { WarpDrive->DisengageWarp(); bAutopilotWasAtWarp = true; }
+	}
 	AutopilotStandoffCm = StandoffKm * 1.0e5;
 	AutopilotSeconds = FMath::Max(Seconds, 0.5f);
 	bAutopilotWarpEngaged = false; bAutopilotDropped = false;
