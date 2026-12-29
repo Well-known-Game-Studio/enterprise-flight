@@ -30,6 +30,7 @@ ship flora [status|plans|strange <0..1>|star <m|k|g|f|a>] | flora goto <cover|bu
 ship weather here | weather goto <rain|snow|storm|fog|seafog> [m up] | weather flash [km] [degrees] [ground|cloud]  (what falls here, where to find it, and a lightning flash now)
 ship aurora | aurora storm [0..1] | aurora cme [0..1] [hours] | aurora goto [km] [degrees off] | aurora ground [km]  (a world's auroras, a storm from its star, and where to see them)
 ship wormhole spawn [throat km] | wormhole info | wormhole goto <throat radii> | wormhole fly <km/s> | wormhole remove  (a pair of mouths, for testing)
+ship spacedock [<bay 1-3>] [<diameters out>] | spacedock in <seconds>  (for filming: before an entrance of the nearest Spacedock, and in by it)
 ship script <file>  (a file of these, a line each, without the word ship) | ship exec <console command>
 ```
 

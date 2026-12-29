@@ -31,7 +31,7 @@ This is a flyable piece of the Star Trek galaxy in Unreal Engine 5.8, at its rea
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="docs/crew-and-missions.md"><img width="100%" alt="A mission on the board and the choices it gives" src="docs/media/clips/missions.webp" /></a><br /><b><a href="docs/crew-and-missions.md">A crew, and things to decide</a></b><br />Missions with more than one way out, and people who remember which you took.</td>
-<td width="50%" valign="top"><a href="docs/the-ship.md#combat"><img width="100%" alt="The Enterprise at a starbase" src="docs/media/still_station.jpg" /></a><br /><b><a href="docs/the-ship.md#combat">Combat</a></b><br />Four shield facings, a hull that breaks where it is hit, and the Borg.</td>
+<td width="50%" valign="top"><a href="docs/the-ship.md#traffic-and-stations"><img width="100%" alt="In through the doors of a Spacedock, and round to starboard inside" src="docs/media/clips/dock.webp" /></a><br /><b><a href="docs/the-ship.md#traffic-and-stations">Come in to Spacedock</a></b><br />The doors open for her, and there is a berth inside. No two peoples build alike.</td>
 </tr>
 </table>
 
