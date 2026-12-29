@@ -11,7 +11,11 @@ enum class EAlienProbeType : uint8
 	KlingonScout,
 	KlingonSentry,
 	RomulanGlider,
-	RomulanWatcher
+	RomulanWatcher,
+	OrionTalon,
+	OrionProspector,
+	AndorianLance,
+	AndorianArc
 };
 
 /** Visual instrument package. Its owner controls motion and mission results. */

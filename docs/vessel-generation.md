@@ -672,3 +672,16 @@ The scout varies outrigger span, height and sweep with its equipment kit. Glider
 The `-SlonkAlienProbeSeed` preview raises all four sensors automatically. Call `DeploySensors(true)` on an alien probe to raise the paired optical head and start the lateral sweep. Calling `DeploySensors(false)` returns the head to center as it retracts. The animation reverses from the current position. `GetSensorDeployment()` reports linear progress between 0 and 1. The moving head shares the hull material slots through the cloak transition. Its travel and scan are cosmetic and add no collision or sensor detection.
 
 The alien probe test also checks the stowed orientation, deployed sweep, stroke and clearance within the moving bounds at five points in the motion.
+
+### R101 · Orion and Andorian probes
+
+Run with `-SlonkAlienProbeSeed=99 -SlonkOrionAndorianProbes` to preview this group with scanners raised. Repeat with seed 101 to compare the other end of the equipment range. Omitting the second flag keeps the Klingon and Romulan preview. These designs use the same spawn and sensor controls as R100 and have no cloak. Names, dimensions and roles are original project choices.
+
+| Design | Length | Visual features |
+| --- | --- | --- |
+| Orion Talon | 4.10 m | Twin salvage jaws with copper pivots, illuminated teeth and violet optics |
+| Orion Prospector | 4.85 m | Ringed sampling head and paired racks holding four, six or eight canisters |
+| Andorian Lance | 3.25 m | Forward or aft swept wings, raised stabilizers and blue-white tip drives |
+| Andorian Arc | 4.40 m | Curved receiver wings with raised tips and paired vertical antenna assemblies |
+
+The Orion mast carries a single optical barrel and offset aerial. The Andorian head has a flat scanning bar with two angled pickups. Salvage, sampling and reconnaissance are visual roles only. The alien probe test covers 48 seeded configurations across eight designs.
