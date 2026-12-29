@@ -635,7 +635,7 @@ void UMissionPanel::FillChoices(const FMission& M)
 		const int32 Left = FMath::FloorToInt(Sub->PassHoursLeft(M) + 0.01), Of = FMath::Max(FMath::CeilToInt(M.PassHours), Left);
 		FString Figure, Word; Due(M, Figure, Word);
 		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
-		if (UHorizontalBoxSlot* S = Row->AddChildToHorizontalBox(Lcars::MakeText(WidgetTree, Word.IsEmpty() ? Figure : FString::Printf(TEXT("%s %s left"), *Figure, *Word), 14.f, Lcars::Peach, false, true))) { S->SetVerticalAlignment(VAlign_Center); S->SetPadding(FMargin(0.f, 0.f, 18.f, 0.f)); }
+		if (UHorizontalBoxSlot* S = Row->AddChildToHorizontalBox(Lcars::MakeText(WidgetTree, Word.IsEmpty() ? Figure : Figure == TEXT("Now") ? Word : FString::Printf(TEXT("%s %s left"), *Figure, *Word), 14.f, Lcars::Peach, false, true))) { S->SetVerticalAlignment(VAlign_Center); S->SetPadding(FMargin(0.f, 0.f, 18.f, 0.f)); }
 		if (UHorizontalBoxSlot* S = Row->AddChildToHorizontalBox(Lcars::Pips(WidgetTree, Left, Of, Left <= 1 ? Lcars::Salmon : Lcars::Orange))) { S->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); S->SetVerticalAlignment(VAlign_Center); }
 		Put(AsideTop, Row, 4.f, 12.f);
 	}

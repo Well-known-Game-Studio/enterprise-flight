@@ -1923,10 +1923,15 @@ FString UMissionSubsystem::InquestText(const FMission& M) const
 		for (const FString& L : Lines) { T += TEXT("\n- ") + L; }
 		return T;
 	}
-	FString T = FString::Printf(TEXT("Every city there was on %s went to glass some %d years ago, and nobody is left to say how. Somebody ought to. "), *M.TargetName, C.Years) + Her;
-	TArray<FString> Lines;
+	FString T = FString(TEXT("There is nobody left to say how it was, and somebody ought to. ")) + Her;
 	// What each of the four would leave behind it, and what has been found: which of them it was is the captain's to work out.
-	Lines.Add(TEXT("A war among themselves comes down on every city in the same hour, and they see it coming for months. Somebody from outside goes from one city to the next, from above, and gives no warning. A people who burn their own cities to stop something light each fire from below, one after another, and know why. And a thing of their own that fails, the same thing under every city, goes up from below all at once, with nobody ready."));
+	T += TEXT("\nWhat each would leave behind it:");
+	T += TEXT("\n- A war among themselves: every city in the same hour, from above, and months of seeing it come.");
+	T += TEXT("\n- Somebody from outside: one city and then the next, from above, and no warning.");
+	T += TEXT("\n- Their own hands, to stop something: one city and then the next, from below, and they knew.");
+	T += TEXT("\n- A thing of their own that failed: every city in the same hour, from below, and nobody ready.");
+	T += TEXT("\nWhat there is to go on:");
+	TArray<FString> Lines;
 	Lines.Add(Has(TEXT("When")) ? FString(TEXT("When they burned. ")) + SlonkInquest::FindingText(C, FInquestCase::When) : FString(TEXT("When they burned. Nobody has dated one city against another.")));
 	Lines.Add(Has(TEXT("How")) ? FString(TEXT("Which way the fire went. ")) + SlonkInquest::FindingText(C, FInquestCase::How) : FString(TEXT("Which way the fire went. That is under the glass, and somebody would have to cut down to it.")));
 	Lines.Add(Has(TEXT("Ready")) ? FString(TEXT("Whether they knew. ")) + SlonkInquest::FindingText(C, FInquestCase::Ready) : FString(TEXT("Whether they knew. There are streets at the edges that did not burn, and nobody has walked down them.")));
@@ -2001,17 +2006,19 @@ void UMissionSubsystem::SalvagerComes(FMission& M)
 
 void UMissionSubsystem::SpawnSalvager(FMission& M)
 {
-	// Eight kilometres off, on the same round of the world, and never lower than she has any business to be.
+	// Four kilometres off the starboard bow, where she can be seen and is not run into, and never lower than she has any business to be.
 	UWorld* W = GetWorld();
 	const APlanetBody* World = StormWorld(W, M.TargetName);
 	if (!World) { return; }
 	TActorIterator<ASpaceTraffic> It(W); ASpaceTraffic* Traffic = It ? *It : nullptr;
 	if (!Traffic) { return; }
-	const FVector Centre = World->GetActorLocation(), Out = (Last.Location - Centre).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
-	const double High = FMath::Max(FVector::Dist(Last.Location, Centre) - World->GetRadiusCm(), 6.0e6), R = World->GetRadiusCm() + High;
-	const FVector Along = FVector::CrossProduct(Out, FMath::Abs(Out.Z) < 0.9 ? FVector::UpVector : FVector::ForwardVector).GetSafeNormal();
-	const double Turn = 8.0e5 / R;
-	if (ASpaceVessel* V = Traffic->SpawnNamedShip(FString::Printf(TEXT("Orion salvager %s"), *M.Astern), Centre + (Out * FMath::Cos(Turn) + Along * FMath::Sin(Turn)) * R, true)) { EventHulls.Add(M.Id, V); }
+	const AStarshipPawn* Ours = CrewedShip();
+	const FRotationMatrix Way(Ours ? Ours->GetActorRotation() : FRotator::ZeroRotator);
+	const FVector Centre = World->GetActorLocation();
+	FVector Loc = Last.Location + Way.TransformVector(FVector(3.8e5, 1.2e5, 0.4e5));
+	const double Least = World->GetRadiusCm() + 6.0e6, R = FVector::Dist(Loc, Centre);
+	if (R < Least) { Loc = Centre + (Loc - Centre).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector) * Least; }
+	if (ASpaceVessel* V = Traffic->SpawnNamedShip(FString::Printf(TEXT("Orion salvager %s"), *M.Astern), Loc, true)) { EventHulls.Add(M.Id, V); }
 }
 
 void UMissionSubsystem::InquestAfter(FMission& M, const FMissionOption& O, bool bSuccess)
