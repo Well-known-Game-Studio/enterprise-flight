@@ -1234,7 +1234,9 @@ if (water < 0.5 && lit > 0.0)
         // Their streets and the ground of their lots (Shaders/Streets.ush).
         float strong = byMap > 0.0 ? built.y : (inCity ? min(1.0, 0.5 + 0.6 * regionC) : 0.6 * townS);
         float onGround = (1.0 - smoothstep(0.07, 0.13, slope)) * (1.0 - geoBuilt) * (1.0 - smoothstep(0.3, 0.6, SlonkParkOf(float2(lx, ly), Rr, H)));
-        float cover = (1.0 - smoothstep(0.97, 1.0, length(rel) / Rr)) * onGround * lerp(landOk * kept, built.x, byMap);
+        float ofLand = (1.0 - smoothstep(0.97, 1.0, length(rel) / Rr)) * lerp(landOk * kept, built.x, byMap);
+        // (A gone people's whole wherever the land has any: the burned ground they are drawn into is weighed by it below.)
+        float cover = onGround * (Glassed > 0.5 ? (ofLand > 0.0 ? 1.0 : 0.0) : ofLand);
         // (None under what is glass whatever its edge does: SlonkBurnedGround.)
         float4 blast = SlonkBlast(H, inCity, Rr);
         bool underGlass = Glassed > 0.5 && blast.w > 0.5 && length(float2(lx, ly) - blast.xy) < 0.7 * blast.z;
@@ -1255,7 +1257,7 @@ if (water < 0.5 && lit > 0.0)
         // the fire left to one side of its heart, over parks and all.
         [branch] if (Glassed > 0.5)
         {
-            float burned = (1.0 - smoothstep(0.97, 1.0, length(rel) / Rr)) * (1.0 - geoBuilt) * lerp(landOk * kept, built.x, byMap);
+            float burned = ofLand * (1.0 - geoBuilt);
             [branch] if (burned > 0.0)
             {
                 // (Gone under the ground toward the town's edge, and toward where the next one's ground begins, which cut it in a line.)

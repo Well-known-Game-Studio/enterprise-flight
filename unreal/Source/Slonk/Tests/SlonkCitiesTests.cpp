@@ -739,10 +739,10 @@ bool FSlonkCitiesGlassedTest::RunTest(const FString& Parameters)
 						const double Hgt = B.GetScale3D().Z - B.SinkM;
 						// (One that leans has its middle off its foot, by half its height at seven degrees and no more.)
 						Elsewhere += Off < 100.0 * (0.1 + 0.07 * Hgt) ? 0 : 1;
-						Taller += Off < 1.0e29 && Hgt > FMath::Max(H + 0.01, 3.0 * Case.Body) ? 1 : 0;
+						Taller += Off < 1.0e29 && Hgt > H + 0.01 ? 1 : 0;
 						const FVector Axis = B.GetRotation().GetAxisZ();
 						Leans = FMath::Max(Leans, FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Axis, Up), -1.0, 1.0))));
-						// A heap well out of its ground (at half as much again above it as in it, a quarter of its plan shows); a husk's five
+						// A heap well out of its ground (at half as much again above it as in it, over a fifth of its plan shows); a husk's five
 						// floors and a frame's seven far enough apart to stand under.
 						Buried += (K)k == K::Rubble && Hgt < 1.5 * B.SinkM ? 1 : 0;
 						Squat += ((K)k == K::Husk && 0.155 * B.GetScale3D().Z < 1.8 * Case.Body) || ((K)k == K::Frame && 0.125 * B.GetScale3D().Z < 1.8 * Case.Body) ? 1 : 0;
