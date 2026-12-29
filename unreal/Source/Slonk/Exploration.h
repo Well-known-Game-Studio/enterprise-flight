@@ -99,6 +99,9 @@ public:
 
 	/** Generate the system's worlds now (the approach does it; a mission or the console can ask). */
 	bool Reveal(const FString& Designation);
+	/** Somebody who has been to a star nobody of ours has been to says what there is at it: its worlds are counted in the chart, and
+	 *  it is still ours to go to first. What was said; empty when there is no such star here to be told of. */
+	FString ToldOf(const FString& Designation);
 	/** The system has an event still to raise (a contact unrolled, a lit world unraised, a beacon unraised). */
 	static bool HasPendingEvents(const FCatalogueEntry& E) { return !E.bContactRolled || (!E.bPreWarpRaised && !E.PreWarpWorld.IsEmpty()) || (!E.bBeaconRaised && E.bHasBeacon); }
 	/** The ship is there: charted, reported, rewarded, and (bRollEvents) the sector's events rolled; the tick rolls

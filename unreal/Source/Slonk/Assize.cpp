@@ -8,6 +8,7 @@
 #include "GlassWorld.h"
 #include "LostBoat.h"
 #include "StarStorm.h"
+#include "Inquest.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Missions.h"
 #include "SlonkGameMode.h"
@@ -124,6 +125,15 @@ int32 SlonkAssize::FactsOf(const FMission& M)
 		const bool bSpared = SlonkStarStorm::Harm(C) <= EStormHarm::Slight, bKnown = Way(TEXT("Called"));
 		const bool bDid = !bKnown && !Way(TEXT("Let")) && !Way(TEXT("Luck"));
 		return AssizeRow(bDid || bKnown, bSpared && (bDid || bKnown), bSpared, SlonkStarStorm::IsApart(C) && !bDid, false);
+	}
+	case EMissionKind::Inquest:
+	{
+		// By what was done with the dead, and whether anybody else met what killed them. To report it is what her standing orders are;
+		// and it was nobody's asking.
+		const FInquestCase C = SlonkInquest::Taken(M.Gauges);
+		if (C.Fate == EAshesFate::Open) { return 0; }   // (never gone to)
+		const bool bSealed = C.Fate == EAshesFate::Sealed, bQuiet = C.Fate == EAshesFate::Quiet;
+		return AssizeRow(bSealed || bQuiet, bQuiet || (bSealed && SlonkInquest::RegardLater(C) >= 0), bSealed || bQuiet || !SlonkInquest::IsDangerous(C.Cause), bSealed, false);
 	}
 	default: break;
 	}

@@ -12,6 +12,7 @@
 #include "../Leviathan.h"
 #include "../GlassWorld.h"
 #include "../StarStorm.h"
+#include "../Inquest.h"
 #include "../LostBoat.h"
 #include "../Assize.h"
 #include "../GameClock.h"
@@ -2828,6 +2829,307 @@ bool FSlonkMissionStormTest::RunTest(const FString& Parameters)
 		TArray<int32> Open; for (const FMission& M : S.Missions->GetMissions()) { if (M.IsOpen() && M.Source == EMissionSource::Event) { Open.Add(M.Id); } }
 		FString Reply; for (const int32 Other : Open) { S.Missions->Abandon(Other, Reply); }
 		TestTrue(TEXT("nor another so soon"), S.Missions->RaiseStorm(World, In(12.0, 0.9f)) < 0);
+	}
+	return true;
+}
+
+namespace
+{
+	/** An inquest on a burned world, with the ship there and the salvager called (or, asked for, not yet there). */
+	struct FInquestUnderTest
+	{
+		FSystems S;
+		FString World;
+		int32 Id = -1;
+		FMissionOutcome Out;
+		FString Reply;
+		FInquestUnderTest(EBurnedBy Cause, int32 Secret = 0, int32 Seed = 7, bool bThere = true, const TCHAR* Known = nullptr) : S(Seed)
+		{
+			World = S.ChartedWithWorlds() + TEXT(" II");
+			if (Known) { S.Missions->DevRemember(Known); }
+			IConsoleVariable* Case = IConsoleManager::Get().FindConsoleVariable(TEXT("slonk.Inquest.Case"));
+			Case->Set((int32)Cause * 4 + Secret, ECVF_SetByCode);
+			S.Missions->AdvanceSeconds(1.5f, S.Ship(TEXT("Sol")));
+			Id = S.Missions->RaiseInquest(World);
+			Case->Set(-1, ECVF_SetByCode);
+			if (bThere) { Tick(); }
+		}
+		const FMission& M() const { return *S.Missions->Find(Id); }
+		FInquestCase Case() const { return SlonkInquest::Taken(M().Gauges); }
+		void Tick(bool bThere = true) { S.Missions->AdvanceSeconds(1.5f, S.Ship(TEXT("Sol"), bThere ? TArray<FString>{ World } : TArray<FString>())); }
+		void Hours(int32 N, bool bThere = true) { FCrewShipState Clock; for (int32 k = 0; k < N; ++k) { S.Roster->DevAdvanceHours(1, Clock); Tick(bThere); } }
+		/** False when it is refused; whether it was carried is in Out. */
+		bool Act(const FString& Does)
+		{
+			const FMissionStage& St = *M().Current();
+			for (int32 i = 0; i < St.Options.Num(); ++i) { if (St.Options[i].Does == FName(*Does)) { return S.Missions->Act(Id, i, Out, Reply); } }
+			Reply = TEXT("no such act"); return false;
+		}
+		bool Carried(const FString& Does) { return Act(Does) && Out.bSuccess; }
+		bool Offers(const TCHAR* Does) const { for (const FMissionOption& O : M().Current()->Options) { if (O.Does == FName(Does)) { return M().Offers(O); } } return false; }
+		bool Over(EMissionState State, const TCHAR* Exit) const { return M().State == State && M().Exit == FName(Exit); }
+	};
+	/** The first ship of a dozen whose crew carry all of these, in order; null when none did. */
+	TUniquePtr<FInquestUnderTest> InquestWith(EBurnedBy Cause, const TArray<FString>& Acts, const TCHAR* Known = nullptr)
+	{
+		for (int32 Seed = 1; Seed <= 12; ++Seed)
+		{
+			TUniquePtr<FInquestUnderTest> T = MakeUnique<FInquestUnderTest>(Cause, 0, Seed, true, Known);
+			bool bAll = T->Id >= 0; for (const FString& A : Acts) { bAll = bAll && T->Carried(A); }
+			if (bAll) { return T; }
+		}
+		return nullptr;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkInquestRulesTest, "Slonk.Missions.InquestRules", SLONK_TEST_FLAGS)
+bool FSlonkInquestRulesTest::RunTest(const FString& Parameters)
+{
+	using B = EBurnedBy; using F = FInquestCase;
+	const B Four[] = { B::War, B::Strangers, B::Fever, B::Works };
+	const int32 Looks[] = { F::When, F::How, F::Ready };
+	for (B Cause : Four)
+	{
+		for (int32 Secret = 0; Secret < 4; ++Secret)
+		{
+			FInquestCase C; C.Cause = Cause; C.Secret = Secret;
+			TestFalse(TEXT("nothing is settled by nothing"), SlonkInquest::IsSettled(C));
+			for (int32 a = 0; a < 3; ++a)
+			{
+				C.Found = Looks[a];
+				int32 N = 0; for (B Could : Four) { N += SlonkInquest::Fits(C, Could) ? 1 : 0; }
+				TestEqual(TEXT("one look leaves two of the four"), N, 2);
+				TestTrue(TEXT("and one of them is what it was"), SlonkInquest::Fits(C, Cause) && !SlonkInquest::IsSettled(C));
+				C.Found = Looks[a] | Looks[(a + 1) % 3];
+				TestTrue(TEXT("any two looks settle it"), SlonkInquest::IsSettled(C) && SlonkInquest::Fits(C, Cause));
+			}
+			// What they wrote is what they believed: it settles nothing, but for a people who say that they did it themselves.
+			C.Found = F::Record;
+			TestTrue(TEXT("their own word for it"), SlonkInquest::IsSettled(C) == (SlonkInquest::Claim(C) == B::Fever));
+			TestTrue(TEXT("nobody owns to what they did not do"), SlonkInquest::Claim(C) != B::Fever || Cause == B::Fever);
+			C.Found = F::Metal; TestFalse(TEXT("nothing missing says little"), SlonkInquest::IsSettled(C));
+			C.Found = 31;
+			for (int32 Bit : { 1, 2, 4, 8, 16 }) { TestFalse(TEXT("nothing odd where nothing is"), SlonkInquest::FindingText(C, (F::EFinding)Bit).Contains(TEXT("One thing more"))); }
+		}
+		int32 Right = 0; for (int32 Secret = 0; Secret < 4; ++Secret) { FInquestCase C; C.Cause = Cause; C.Secret = Secret; Right += SlonkInquest::Claim(C) == Cause ? 1 : 0; }
+		TestEqual(TEXT("they were right about it half the time"), Right, 2);
+	}
+	{
+		// A world that was taken looks like one burned from outside, but that something in each report does not fit.
+		FInquestCase C; C.Cause = B::Taken; C.Found = 7;
+		TestTrue(TEXT("two things it could be, whatever is looked into"), SlonkInquest::Fits(C, B::Strangers) && SlonkInquest::Fits(C, B::Taken) && !SlonkInquest::IsSettled(C));
+		for (int32 Bit : Looks) { TestTrue(TEXT("something odd in it"), SlonkInquest::FindingText(C, (F::EFinding)Bit).Contains(TEXT("One thing more"))); }
+		for (int32 Bit : { 1, 2, 4, 8 }) { TestFalse(TEXT("and nobody says the name of it"), SlonkInquest::FindingText(C, (F::EFinding)Bit).Contains(TEXT("Borg"))); }
+		C.Found = F::Metal; TestTrue(TEXT("what is missing settles it"), SlonkInquest::IsSettled(C) && !SlonkInquest::Fits(C, B::Strangers));
+	}
+	{
+		// Of the worlds there are.
+		int32 N[(int32)B::Count] = {}; const int32 All = 40000;
+		for (int32 k = 0; k < All; ++k) { ++N[(int32)SlonkInquest::CauseOf((uint32)k * 7919u + 13u)]; }
+		const float Want[] = { 0.25f, 0.25f, 0.25f, 0.125f, 0.125f };
+		for (int32 k = 0; k < (int32)B::Count; ++k) { TestTrue(FString::Printf(TEXT("%s: %.3f of them"), SlonkInquest::SaidText(k), N[k] / (float)All), FMath::Abs(N[k] / (float)All - Want[k]) < 0.02f); }
+	}
+	int32 Best = -100;
+	for (int32 k = 0; k < (int32)B::Count; ++k)
+	{
+		for (int32 Secret = 0; Secret < 4; ++Secret) for (int32 Found = 0; Found < 32; ++Found) for (int32 Said = F::Untold; Said < (int32)B::Count; ++Said) for (int32 Fate = 0; Fate < (int32)EAshesFate::Count; ++Fate)
+		{
+			FInquestCase C; C.Cause = (B)k; C.Secret = Secret; C.Years = 200 + Found; C.Found = Found; C.Said = Said; C.Fate = (EAshesFate)Fate;
+			TArray<int32> Kept; SlonkInquest::Keep(C, Kept);
+			if (!(SlonkInquest::Taken(Kept) == C)) { AddError(TEXT("not kept as it was")); return false; }
+			Best = FMath::Max(Best, SlonkInquest::RegardNow(C) + SlonkInquest::RegardLater(C));
+			const bool bWord = SlonkInquest::HoursTillWord(C) > 0.0;
+			if (bWord != !SlonkInquest::WordText(C, TEXT("Vashti")).IsEmpty()) { AddError(TEXT("word of it, and nothing in it")); return false; }
+			if (!bWord && SlonkInquest::RegardLater(C) != 0) { AddError(TEXT("regard for what nobody has word of")); return false; }
+		}
+		// What is said is worth the more for being known, and a wrong word is worse than none.
+		FInquestCase C; C.Cause = (B)k; C.Fate = EAshesFate::Sealed; C.Found = 0; C.Said = k;
+		const int32 Lucky = SlonkInquest::RegardLater(C);
+		C.Said = (k + 1) % (int32)B::Count; const int32 Wrong = SlonkInquest::RegardLater(C);
+		C.Said = F::Untold; const int32 Honest = SlonkInquest::RegardLater(C);
+		C.Found = 31; const int32 Shy = SlonkInquest::RegardLater(C);
+		C.Said = k; const int32 Known = SlonkInquest::RegardLater(C);
+		TestTrue(FString::Printf(TEXT("%s: known %d, lucky %d, honest %d, shy %d, wrong %d"), SlonkInquest::SaidText(k), Known, Lucky, Honest, Shy, Wrong), Known > Lucky && Lucky > Honest && Honest > Shy && Shy > Wrong);
+		TestTrue(TEXT("what there is to be afraid of is said"), SlonkInquest::IsDangerous((B)k) == (FCString::Strlen(SlonkInquest::HarmText((B)k)) > 0));
+	}
+	TestEqual(TEXT("the best there is of it"), Best, 50);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkInquestTest, "Slonk.Missions.Inquest", SLONK_TEST_FLAGS)
+bool FSlonkInquestTest::RunTest(const FString& Parameters)
+{
+	using B = EBurnedBy;
+	{
+		// What each look asks of a fresh crew, over two dozen ships: something they mostly carry, and never for certain.
+		TMap<FName, double> Odds; const int32 Ships = 24;
+		for (int32 Seed = 1; Seed <= Ships; ++Seed)
+		{
+			FInquestUnderTest T(B::War, 0, Seed);
+			for (const FMissionStage& St : T.M().Stages) { for (const FMissionOption& O : St.Options) { if (!O.bSure) { Odds.FindOrAdd(O.Does) += T.S.Missions->Odds(T.M(), O) / Ships; } } }
+		}
+		FString Said; for (const TPair<FName, double>& P : Odds) { Said += FString::Printf(TEXT(" %s %.2f"), *P.Key.ToString(), P.Value); }
+		AddInfo(TEXT("the odds:") + Said);
+		TestEqual(TEXT("five looks, and two ways to see somebody off"), Odds.Num(), 7);
+		for (const TPair<FName, double>& P : Odds) { TestTrue(*FString::Printf(TEXT("%s is mostly carried, and not always: %.2f"), *P.Key.ToString(), P.Value), P.Value > 0.7 && P.Value < 0.99); }
+	}
+	{
+		// Before she is there: days to come and look, and nothing lost by not coming.
+		FInquestUnderTest T(B::War, 0, 7, false);
+		if (!TestTrue(TEXT("raised"), T.Id >= 0 && T.M().State == EMissionState::Active)) { return false; }
+		TestTrue(TEXT("nothing is to be done from here, and nobody has been called"), !T.Act(TEXT("When")) && !T.S.Missions->IsAtInquest() && T.M().PassHours == 0.0);
+		TestTrue(TEXT("once to a world"), T.S.Missions->RaiseInquest(T.World) < 0);
+		TestFalse(TEXT("nor is anything else kept from her by it"), UMissionSubsystem::IsInHand(T.M()));
+		{
+			// A storm comes to her all the same, till she has gone there.
+			FInquestUnderTest W(B::War, 0, 7, false); const FString Other = W.S.ChartedWithWorlds(1) + TEXT(" II");
+			FWorldStorm Storm; Storm.ArrivesS = (W.S.Roster->GetExactHours() + 12.5) * 3600.0; Storm.LeftS = Storm.ArrivesS - 1.0e5; Storm.LastsS = 1.0e5; Storm.SpeedKmS = 1234.f; Storm.Strength = 0.8f;
+			W.Tick(false); TestTrue(TEXT("a storm, with an inquest open and not gone to"), W.S.Missions->RaiseStorm(Other, Storm) >= 0);
+			FInquestUnderTest V(B::War); const FString Next = V.S.ChartedWithWorlds(1) + TEXT(" II");
+			TestTrue(TEXT("and none with one in hand"), V.S.Missions->RaiseStorm(Next, Storm) < 0);
+			// Nor does a buoy call anybody out of a loop in time.
+			FInquestUnderTest L(B::War, 0, 7, false); const int32 Loop = L.S.Missions->DevSpawn(EMissionKind::TimeLoop, EMissionSource::Event);
+			L.Tick(); TestTrue(TEXT("held, and nobody has been called"), Loop >= 0 && L.S.Missions->IsHeldInTime() && !L.M().Marks.Contains(TEXT("Come")) && L.M().IsOpen());
+			TestFalse(TEXT("and nothing is begun there"), L.Act(TEXT("When")) || L.Act(TEXT("Say0")));
+			const_cast<FMission&>(L.M()).DeadlineStardate = L.S.Roster->GetStardate() - 1.0; L.Tick();
+			TestTrue(TEXT("nor does it run out on her"), L.M().IsOpen() && L.S.Missions->GetFailed() == 0);
+		}
+		T.Hours(71, false); TestTrue(TEXT("three days"), T.M().IsOpen());
+		T.Hours(2, false); TestTrue(TEXT("and no more"), T.M().State == EMissionState::Expired && T.M().Regard == FMission::NoRegard);
+		TestTrue(TEXT("nor is it raised again"), T.S.Missions->RaiseInquest(T.World) < 0);
+		// Nor over the top of something else in hand.
+		FSystems S; const FString D = S.ChartedWithWorlds(); S.Missions->AdvanceSeconds(1.5f, S.Ship(TEXT("Sol")));
+		S.Missions->DevSpawn(EMissionKind::Anomaly, EMissionSource::Event);
+		TestTrue(TEXT("one thing at a time"), S.Missions->RaiseInquest(D + TEXT(" II")) < 0);
+	}
+	{
+		// A war, worked out: two looks, said, reported; and three days after, Starfleet's own people say the same.
+		TUniquePtr<FInquestUnderTest> T = InquestWith(B::War, { TEXT("When"), TEXT("How") });
+		if (!TestTrue(TEXT("a crew that carried both"), T.IsValid())) { return false; }
+		TestTrue(TEXT("six hours of her ten are gone"), T->S.Missions->IsAtInquest() && FMath::IsNearlyEqual(T->M().HoursLeft, SlonkInquest::SalvagerHours - 6.0, 0.01));
+		TestTrue(TEXT("what was found is on the board"), T->M().Current()->Text.Contains(TEXT("inside the one hour")) && T->M().Current()->Text.Contains(TEXT("It came down.")) && !T->Offers(TEXT("When")));
+		TestFalse(TEXT("nobody thinks of the Borg"), T->Offers(TEXT("Say4")) || T->Act(TEXT("Say4")));
+		const int32 Was = T->S.Missions->GetStanding();
+		TestTrue(TEXT("said, and it is not known yet if it is so"), T->Act(TEXT("Say0")) && T->M().Stage == 1 && T->M().IsOpen() && T->M().Current()->Text.Contains(TEXT("a war among themselves")));
+		TestTrue(TEXT("and what it was is not to be had from the board"), !T->M().Current()->Text.Contains(SlonkInquest::TruthText(B::War)) && !T->Out.Text.Contains(SlonkInquest::TruthText(B::War)));
+		TestTrue(TEXT("she is not here to be seen off"), T->Offers(TEXT("Seal")) && !T->Offers(TEXT("SealHer")));
+		TestTrue(TEXT("reported"), T->Act(TEXT("Seal")) && T->Out.bMissionOver && T->Over(EMissionState::Completed, TEXT("Sealed")));
+		TestEqual(TEXT("worth something at once"), T->S.Missions->GetStanding() - Was, 10);
+		TestTrue(TEXT("enough was found to serve at the next"), T->S.Missions->Remembers(TEXT("Burned.Read")) && UMissionSubsystem::RememberedText(T->M()).Len() > 0);
+		const int32 Letters = T->S.Missions->GetInbox().Num();
+		T->Hours(70, false); TestFalse(TEXT("no word yet"), T->S.Missions->Remembers(TEXT("Burned.War")));
+		T->Hours(4, false);
+		TestTrue(TEXT("it was a war"), T->S.Missions->Remembers(TEXT("Burned.War")) && T->S.Missions->GetInbox().Num() > Letters && T->M().Log.Last().Contains(TEXT("it is as our log has it")));
+		TestEqual(TEXT("and worth more for being right, and known"), T->M().Regard, 40);
+		T->Hours(80, false); TestEqual(TEXT("the once"), T->M().Regard, 40);
+	}
+	{
+		// The next is the quicker for it.
+		FInquestUnderTest T(B::Fever, 0, 7, true, TEXT("Burned.Read"));
+		float Look = 0.f; for (const FMissionOption& O : T.M().Current()->Options) { if (O.Does == FName(TEXT("Ready"))) { Look = O.Hours; } }
+		TestTrue(TEXT("two hours for a look"), Look == 2.f && T.M().Current()->Text.Contains(TEXT("done this before")));
+	}
+	{
+		// Put down to somebody who was never there.
+		FInquestUnderTest T(B::Fever);
+		TestTrue(TEXT("said on nothing at all"), T.Act(TEXT("Say1")) && T.Act(TEXT("Seal")));
+		T.Hours(74, false);
+		TestTrue(TEXT("and it was not so"), T.M().Regard == -10 && T.S.Missions->Remembers(TEXT("Burned.Wrong")) && !T.S.Missions->Remembers(TEXT("Burned.Read")) && T.M().Log.Last().Contains(TEXT("not as our log has it")));
+	}
+	{
+		// A world that was taken: nobody will say so till what is missing has been looked for.
+		TUniquePtr<FInquestUnderTest> T = InquestWith(B::Taken, { TEXT("How") });
+		if (!TestTrue(TEXT("a crew that carried it"), T.IsValid())) { return false; }
+		TestTrue(TEXT("something odd, and no name to it"), T->Out.Text.Contains(TEXT("One thing more")) && !T->Offers(TEXT("Say4")));
+		for (int32 k = 0; k < 3 && T->Offers(TEXT("Metal")); ++k) { if (!T->Act(TEXT("Metal"))) { break; } }
+		if (T->Offers(TEXT("Say4")))
+		{
+			TestTrue(TEXT("said"), T->Act(TEXT("Say4")) && T->Act(TEXT("Seal")));
+			T->Hours(74, false); TestTrue(TEXT("the most there is to be had of it"), T->M().Regard == 50 && T->S.Missions->Remembers(TEXT("Burned.Taken")));
+		}
+		else { AddError(TEXT("three tries at the metal, and none carried")); }
+	}
+	{
+		// The hours run out by the clock, and she is there: no more looks, and she has to be seen off.
+		FInquestUnderTest T(B::Works);
+		T.Hours(9); TestTrue(TEXT("an hour left"), !T.M().Marks.Contains(TEXT("Here")) && T.M().HoursLeft < 1.01);
+		TestTrue(TEXT("not the time for a look"), !T.Act(TEXT("How")) && T.Reply.Contains(TEXT("not the time")));
+		T.Hours(2); TestTrue(TEXT("she is here"), T.M().Marks.Contains(TEXT("Here")) && T.M().IsOpen() && T.M().Current()->Text.Contains(TEXT("is here")));
+		TestTrue(TEXT("nor for reading"), !T.Act(TEXT("Record")) && T.Reply.Contains(TEXT("is here")));
+		TestTrue(TEXT("it can still be said"), T.Act(TEXT("SayNone")));
+		TestTrue(TEXT("and she is in the way of the rest"), !T.Offers(TEXT("Seal")) && !T.Offers(TEXT("Quiet")) && T.Offers(TEXT("SealHer")) && T.Offers(TEXT("QuietHer")) && !T.Act(TEXT("Rob")));
+		TestTrue(TEXT("the ship goes, and she has it"), (T.Tick(false), T.Over(EMissionState::Completed, TEXT("Stripped"))) && T.M().Regard == -5);
+		T.Hours(50, false); TestTrue(TEXT("what killed them is still there to do it"), T.M().Regard == -15 && T.M().Log.Last().Contains(TEXT("It went.")));
+		// She may go while there are hours in hand, and come back; and be let have it with nothing said.
+		FInquestUnderTest U(B::Strangers); U.Hours(4, false); TestTrue(TEXT("away, and open"), U.M().IsOpen());
+		U.Hours(8, false); TestTrue(TEXT("nobody ever said"), U.Over(EMissionState::Failed, TEXT("Stripped")) && U.M().Regard == -5);
+		FInquestUnderTest G(B::Strangers); TestTrue(TEXT("given up is given to her"), G.S.Missions->Abandon(G.Id, G.Reply) && G.Over(EMissionState::Failed, TEXT("Stripped")));
+	}
+	{
+		// Seen off, or not.
+		bool bWent = false, bStayed = false;
+		for (int32 Seed = 1; Seed <= 40 && !(bWent && bStayed); ++Seed)
+		{
+			FInquestUnderTest T(B::War, 0, Seed); T.Hours(11);
+			if (!T.Act(TEXT("Say0")) || !T.Act(TEXT("QuietHer"))) { AddError(T.Reply); return false; }
+			TestTrue(TEXT("one or the other"), T.Over(EMissionState::Completed, T.Out.bSuccess ? TEXT("Quiet") : TEXT("Stripped")));
+			(T.Out.bSuccess ? bWent : bStayed) = true;
+			if (T.Out.bSuccess) { TestTrue(TEXT("no regard for what nobody is told, and it is remembered"), T.M().Regard == 0 && T.M().FollowAtHours == 0.0 && T.S.Missions->Remembers(TEXT("Burned.Quiet"))); }
+		}
+		TestTrue(TEXT("both happen"), bWent && bStayed);
+	}
+	{
+		// The best of it brought up; and left to her.
+		FInquestUnderTest T(B::War); T.Act(TEXT("Say0")); const double Left = T.M().HoursLeft; const int32 Science = T.M().ScienceEarned;
+		TestTrue(TEXT("two hours of it"), T.Act(TEXT("Rob")) && T.Over(EMissionState::Completed, TEXT("Robbed")) && T.M().Regard == -15 && T.M().ScienceEarned - Science == 250 && Left > 9.9);
+		TestTrue(TEXT("and one of the things is awake"), T.Out.Text.Contains(TEXT("woken up")) && T.S.Missions->Remembers(TEXT("Burned.Armed")));
+		FInquestUnderTest U(B::Strangers); U.Act(TEXT("Say1"));
+		TestTrue(TEXT("hers"), U.Act(TEXT("Let")) && U.Over(EMissionState::Completed, TEXT("Let")) && U.M().Regard == -5);
+		U.Hours(50, false); TestTrue(TEXT("sold, and nobody hurt by it"), U.M().Regard == -5 && U.M().Log.Last().Contains(TEXT("shoe")));
+	}
+	{
+		// A calendar put back does not put her off, nor the word that comes after.
+		FInquestUnderTest T(B::War); T.Hours(3); FMission* M = const_cast<FMission*>(&T.M()); const double Left = M->HoursLeft;
+		M->DeadlineStardate += 10.0 / 24.0; T.Tick();
+		TestTrue(TEXT("as far off as she was"), FMath::IsNearlyEqual(M->HoursLeft, Left, 0.01) && Left < 7.01);
+		T.Act(TEXT("Say0")); T.Act(TEXT("Seal")); T.Tick(false);
+		const double Word = M->FollowAtHours - T.S.Roster->GetHours();
+		TestTrue(TEXT("three days to the word of it"), Word > 70.9 && Word < 72.1);
+		M->FollowAtHours += 24.0 * 365.0; T.Tick(false);
+		TestTrue(TEXT("and no more than that by any calendar"), M->FollowAtHours - T.S.Roster->GetHours() < 72.1);
+		// Nor is one that she has not gone to open for years.
+		FInquestUnderTest U(B::War, 0, 7, false); FMission* Far = const_cast<FMission*>(&U.M()); Far->DeadlineStardate += 365.0; U.Tick(false);
+		TestTrue(TEXT("three days to come in"), Far->DeadlineStardate - U.S.Roster->GetStardate() < SlonkInquest::DaysToCome + 0.01);
+	}
+	{
+		// Taken up again after a load, the ship is somewhere else, and it was nobody's order: what was found is kept, and there are
+		// the days to go back in. The same with the salvager there, and with it said what burned them.
+		TUniquePtr<FInquestUnderTest> T = InquestWith(B::War, { TEXT("How") });
+		if (!TestTrue(TEXT("a crew that carried it"), T.IsValid())) { return false; }
+		T->Hours(9); TestTrue(TEXT("she is here"), T->M().Marks.Contains(TEXT("Here")));
+		const int32 Was = T->S.Missions->GetStanding();
+		T->S.Missions->DevTakeUpAgain(); T->Tick(false); T->Tick(false);
+		TestTrue(TEXT("open still, and nothing held against her"), T->M().IsOpen() && T->S.Missions->GetStanding() == Was && !T->M().Marks.Contains(TEXT("Here")) && T->M().Marks.Contains(TEXT("How")));
+		TestTrue(TEXT("nor does it keep anything else from her"), !UMissionSubsystem::IsInHand(T->M()));
+		T->Hours(30, false); T->Tick();
+		TestTrue(TEXT("back, and there are ten hours again"), T->S.Missions->IsAtInquest() && FMath::IsNearlyEqual(T->M().HoursLeft, SlonkInquest::SalvagerHours, 0.01) && UMissionSubsystem::IsInHand(T->M()));
+		T->Act(TEXT("Say0")); T->S.Missions->DevTakeUpAgain(); T->Tick(false); T->Tick(false);
+		TestTrue(TEXT("said, and it stays said"), T->M().IsOpen() && T->M().Stage == 1 && T->Case().Said == 0);
+		T->Hours(74, false); TestTrue(TEXT("not gone back to in three days, the salvager has it"), T->Over(EMissionState::Completed, TEXT("Stripped")) && T->M().Regard == -5);
+		// Given up after a load, too, it is left to her: it was begun.
+		FInquestUnderTest U(B::Strangers); U.Act(TEXT("SayNone")); U.S.Missions->DevTakeUpAgain(); U.Tick(false);
+		TestTrue(TEXT("left to her"), U.S.Missions->Abandon(U.Id, U.Reply) && U.Over(EMissionState::Completed, TEXT("Stripped")));
+		// (And loaded with the ship there, if ever she is, it goes on as it was.)
+		FInquestUnderTest V(B::Strangers); V.Hours(3); const double Left = V.M().HoursLeft; V.S.Missions->DevTakeUpAgain(); V.Tick();
+		TestTrue(TEXT("as it was"), FMath::IsNearlyEqual(V.M().HoursLeft, Left, 0.01));
+	}
+	{
+		// What burned a world is the world's own: the same by whoever it is looked into.
+		FSystems S, U(99); const FString World = S.ChartedWithWorlds() + TEXT(" II"); U.ChartedWithWorlds();
+		S.Missions->AdvanceSeconds(1.5f, S.Ship(TEXT("Sol"))); U.Missions->AdvanceSeconds(1.5f, U.Ship(TEXT("Sol")));
+		const int32 A = S.Missions->RaiseInquest(World), C = U.Missions->RaiseInquest(World);
+		if (!TestTrue(TEXT("both raised"), A >= 0 && C >= 0)) { return false; }
+		TestTrue(TEXT("the same"), SlonkInquest::Taken(S.Missions->Find(A)->Gauges) == SlonkInquest::Taken(U.Missions->Find(C)->Gauges));
 	}
 	return true;
 }
