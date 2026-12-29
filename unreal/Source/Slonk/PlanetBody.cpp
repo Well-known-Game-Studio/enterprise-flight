@@ -2746,11 +2746,12 @@ FString APlanetBody::DescribeCloudColumn()
 	const float Kd = Sat((0.5f - (1.f - C)) / We + 0.5f);
 	// (Its clefts at the finer puffs' middle too, as far as those are read there: SlonkWorldCloudsAt's cleft.)
 	const float Cleft = 0.26f * (1.f - FMath::SmoothStep(150.f, 400.f, (float)CamKm)) * FMath::Clamp(Tune.G, 0.f, 1.f);
+	const float CleftS = Cleft * (1.f - Ty), KdB = Kd * (1.f - 0.7f * Cleft * (1.f - Kd));
 	const float Rise = SlonkWeather::HeapRise(Kd, Kt), HCu = HeapTop * Rise * (1.f - 0.35f * Cleft);
-	const float HSh = SlonkWeather::HeapMost(ScF * (0.3f + 0.5f * FMath::Clamp(E - 0.6f, 0.f, 1.f)), C, Tile, OrgW) * (1.f + 0.45f * 0.7f * (Dx - 0.5f)) * SlonkWeather::SheetRise(Rise, C);
+	const float HSh = SlonkWeather::HeapMost(ScF * (0.3f + 0.5f * FMath::Clamp(E - 0.6f, 0.f, 1.f)), C, Tile, OrgW) * (1.f + 0.45f * 0.7f * (Dx - 0.5f)) * SlonkWeather::SheetRise(Rise, C) * (1.f - 0.35f * CleftS);
 	const float Lump = 0.375f + 0.25f * Kt - 0.3f * Cleft;
 	// (The deck's shape, its puffs at 0.5: SlonkDeckShape with k 0.5; the heap's, SlonkHeapShape with k 0.5 and its lump.)
-	const auto Deck = [&](float S) { const float U = S / FMath::Max(HSh, 1.0e-3f); const float Hump = Sat(U / 0.3f) * Sat((1.f - U) / 0.4f); return Sat((Hump - 0.5f * 0.275f) / 0.5f); };
+	const auto Deck = [&](float S) { const float U = S / FMath::Max(HSh, 1.0e-3f); const float Hump = Sat(U / 0.3f) * Sat((1.f - U) / 0.4f); return Sat((Hump - 0.5f * (0.275f + 0.3f * CleftS)) / 0.5f); };
 	const auto Heap = [&](float S)
 	{
 		const float U = S / FMath::Max(HCu, 1.0e-3f);
@@ -2774,7 +2775,7 @@ FString APlanetBody::DescribeCloudColumn()
 		const float S = 0.05f * K;
 		// (None where the field leaves the sky clear, nor at the layer's floor and roof; the layers in the column's share
 		// of the cover, their haze at the cover itself; their churn by the streaks as the detail map has them, unclipped.)
-		const float Earth = Thin * Kd * FMath::Lerp(Heap(S), Deck(S) * Weak, Ty);
+		const float Earth = Thin * KdB * FMath::Lerp(Heap(S), Deck(S) * Weak, Ty);
 		const bool bHaze = DeckL.R >= 1.f && S > 1.04f * LayTop * ScF;
 		const float Lay = (bHaze ? C : Kd) * LayK * SlonkWeather::DeckLayerShare(S / FMath::Max(LayTop * ScF, 1.0e-3f)) * FMath::Lerp(0.6f, 1.4f, Sat(Dm.R - 0.18f));
 		const float DLow = E > 0.f && S > 0.f && S < 1.f ? FMath::Lerp(Earth, Lay, FMath::Clamp(DeckL.R, 0.f, 1.f)) : 0.f;
