@@ -378,6 +378,25 @@ float SlonkHighThin(float CamKm, float e, float ty, float OnDeck, float TauFull)
 	return pow(clamp(-log(1.0 - hides) / max(TauFull, 1.0e-3), 1.0e-3, 1.0), highW);
 }
 
+// How high a heap's column stands, of the most its field gives it: by how far it is up the ramp across the threshold (Up,
+// 0..1) and past it (Past, 0..1). From next to nothing at the ramp's foot, so a heap's sides are domed; at a third of the
+// height even there, the smallest heaps, a few hundred metres across, stood as pillars with straight sides and flat tops.
+float SlonkHeapRise(float Up, float Past)
+{
+	return 0.08 + 0.27 * Up * (2.0 - Up) + 0.65 * sqrt(Past);
+}
+
+// And the most it can be, Most of the layer as the field gives it: held to some four fifths of the heap's own width, as heaps
+// are, and a sheet's scraps where it is broken small (its own part of the same columns, which stood over a held heap as a pale
+// square). The puffs are an eighth of their tile apart (Tile, in the layer's heights), so with a share c of the sky cloud one is
+// about c of that across, and more as they run together, from a half of it up; the organisation's (wE) are wider by far. Of the
+// field alone, a heap of a few hundred metres stood two or three km high: a pillar, whatever its top was like.
+float SlonkHeapMost(float Most, float c, float Tile, float wE)
+{
+	float Held = Tile * 0.25 * (c + 0.15) / max(1.15 - c, 0.05) * lerp(1.0, 8.0, wE);
+	return Most * Held / pow(pow(Most, 4.0) + pow(Held, 4.0), 0.25);
+}
+
 // The clouds at a sample of the volumetric cloud layer (M_WorldClouds): P the sample from the planet's centre (cm), Sh
 // how far along a shadow ray it is (0 a view sample; under 0 for a flash's glow, SlonkWorldFlashPP, read as a shadow
 // ray's); the cloud map, the flash map and the weather's. The layer runs from Zb to Zt over the ground (cm); the style's
@@ -591,9 +610,10 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 		// most its depth's noise raises it, its dome's.
 		float kTopH = saturate((0.5 * (uCol + uC) - (1.0 - c)) / max(c, 0.15));
 		// (A heap stands wherever the columns' ramp across the threshold has it: as below.)
-		float hCuTop = uCol > 1.0 - c - 0.5 * max(min(0.3, 2.0 * min(c, 1.0 - c)), 1.0e-3) ? sc * (0.18 + 0.82 * saturate(0.25 + 0.6 * e)) * (0.35 + 0.65 * sqrt(kTopH)) * (1.0 - 0.3 * rimC * closedW) : 0.0;
+		float weTop = max(min(0.3, 2.0 * min(c, 1.0 - c)), 1.0e-3);
+		float hCuTop = uCol > 1.0 - c - 0.5 * weTop ? SlonkHeapMost(sc * (0.18 + 0.82 * saturate(0.25 + 0.6 * e)), c, NoiseCm / max(Zt - Zb, 1.0), wE) * SlonkHeapRise(saturate((uCol - (1.0 - c)) / weTop + 0.5), kTopH) * (1.0 - 0.3 * rimC * closedW) : 0.0;
 		// (A closed cell's deck thinner and denser, flatter, without domes: SlonkWorldCloudsMayBe's bounds hold.)
-		float hShTop = (sc * (0.3 + 0.5 * saturate(e - 0.6)) * (1.0 + 0.45 * (0.7 * (dm.x - 0.5) + 0.6 * (1.0 - 0.3 * closedW) * (n0m - 0.5)))
+		float hShTop = (SlonkHeapMost(sc * (0.3 + 0.5 * saturate(e - 0.6)), c, NoiseCm / max(Zt - Zb, 1.0), wE) * (1.0 + 0.45 * (0.7 * (dm.x - 0.5) + 0.6 * (1.0 - 0.3 * closedW) * (n0m - 0.5)))
 			+ 0.02 * sc) * lerp(1.0, Org.z * (1.0 - 0.3 * rimC), closedW);
 		float domeW = smoothstep(0.55, 0.85, n0m) * smoothstep(0.7, 1.4, e + 0.4 * (dm.x - 0.5)) * (1.0 - closedW);
 		float hDeckTop = max(hShTop, hShTop + sc * 0.45 * domeW * (0.5 + 0.5 * n0m));
@@ -648,7 +668,7 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	// whole heaped mass's columns were thinned, and it showed the sea through in flecks beside an opaque shell.)
 	float we = max(min(0.3, 2.0 * min(c, 1.0 - c)), 1.0e-3);
 	float kd = saturate((uCol - (1.0 - c)) / we + 0.5);
-	float hCu = sc * (0.18 + 0.82 * saturate(0.25 + 0.6 * e)) * (0.35 + 0.65 * sqrt(saturate((0.5 * (uCol + uC) - (1.0 - c)) / max(c, 0.15))))
+	float hCu = SlonkHeapMost(sc * (0.18 + 0.82 * saturate(0.25 + 0.6 * e)), c, NoiseCm / max(Zt - Zb, 1.0), wE) * SlonkHeapRise(kd, saturate((0.5 * (uCol + uC) - (1.0 - c)) / max(c, 0.15)))
 		* (1.0 - 0.3 * rimC * closedW);
 	float lump = saturate(n.x * 0.75 * Tune.y + 0.375 * (1.0 - Tune.y) + 0.25 * k);
 	float dCu = kd * SlonkHeapShape(s, 0.0, hCu, lump, 0.5);
@@ -663,7 +683,7 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	// (Each cell's deck a little higher in its middle than at its rims: domed, as they are.)
 	float scThin = lerp(1.0, Org.z * (1.0 - 0.3 * rimC), closedW);
 	float relief = 0.7 * (dm.x - 0.5) + 0.6 * (1.0 - 0.3 * closedW) * (n0m - 0.5);
-	float hSh = (sc * (0.3 + 0.5 * saturate(e - 0.6)) * (1.0 + 0.45 * relief) + 0.04 * sc * (n.y - 0.5)) * scThin;
+	float hSh = (SlonkHeapMost(sc * (0.3 + 0.5 * saturate(e - 0.6)), c, NoiseCm / max(Zt - Zb, 1.0), wE) * (1.0 + 0.45 * relief) + 0.04 * sc * (n.y - 0.5)) * scThin;
 	float dome = smoothstep(0.55, 0.85, n0m) * smoothstep(0.7, 1.4, e + 0.4 * (dm.x - 0.5)) * (1.0 - closedW);
 	float hDome = hSh + sc * 0.45 * dome * (0.5 + 0.5 * n0m);
 	float dSh = ps * max(SlonkDeckShape(s, 0.0, hSh, saturate(0.45 + 0.55 * n.x), lerp(0.5, 0.4, closedW)), dome * SlonkHeapShape(s, 0.0, hDome, lump, 0.5));
@@ -937,6 +957,37 @@ float3 SlonkWorldFlashPP(float3 Scene, float DepthCm, float3 Dir, float3 Forward
 	float tp = t0;
 	// (The sun in the cloud frame: the storms' flashes on the night side alone, as the shell's.)
 	const float3 SunC = float3(dot(SunW, CX), dot(SunW, CY), dot(SunW, CZ));
+	// Seen from under the clouds, a flash comes out through their base: dimmer than their tops show it, as patchy as the base is
+	// (bright where the puffs and the lumps of them the ray goes in at are thin, dark where they hang deep), its edge frayed by
+	// them. A whole overcast's was one smooth white bar over the horizon. And dimmed and yellowed by the air on the way, below.
+	const float Under = smoothstep(0.0, 5.0e4, Rb - r0);
+	float Grain = 1.0;
+	float2 Fray = float2(0.0, 0.0);
+	[branch] if (Under > 0.0)
+	{
+		const float3 Pb = normalize(CamRel + D * t0);
+		const float3 db = float3(dot(Pb, CX), dot(Pb, CY), dot(Pb, CZ));
+		const float4 drb = Drift.SampleLevel(DriftSampler, float2(0.5, acos(clamp(db.z, -1.0, 1.0)) / 3.14159265359), 0);
+		const float driftB = ((drb.r * 65280.0 + drb.g * 255.0) / 65535.0 - 0.5) * 8.0;
+		const float3 qb = db * (Rb / NoiseCm);
+		const float wt = saturate(DAdv.z);
+		const float kc = max(sqrt(wt * wt + (1.0 - wt) * (1.0 - wt)), 0.5);
+		// (How long a pixel is, drawn out along the base low in the sky, in tiles of the volume.)
+		const float Foot = t0 * 1.2e-3 / max(abs(dot(Pb, D)), 1.0e-3) / NoiseCm;
+		float Lump = 0.0;
+		[loop] for (int J = 0; J < 2; ++J)
+		{
+			// The clouds' own puffs, some 2.5 km and 800 m where the tile is 20 km, and five times those: each left out where a
+			// pixel is longer than they are.
+			const float Wide = J == 0 ? 1.0 : 0.2;
+			float2 nb = (1.0 - wt) * SlonkDeckNoise(Vol, VolSampler, qb * Wide, -driftB * DAdv.x, DSeed0 * 3.7)
+				+ wt * SlonkDeckNoise(Vol, VolSampler, qb * Wide, -driftB * DAdv.y, DSeed1 * 3.7);
+			nb = (nb - 0.5) / kc * saturate(float2(0.125, 0.04) / max(Foot * Wide, 1.0e-4));
+			Lump += dot(nb, J == 0 ? float2(0.5, 0.3) : float2(0.6, 0.35));
+			Fray += nb * ((J == 0 ? 20.0 : 60.0) / Rkm * Under);
+		}
+		Grain = lerp(1.0, 0.4 * clamp(exp(-4.0 * Lump), 0.1, 2.5), Under);
+	}
 	// (A loop, not unrolled: each step may read the clouds' whole density.)
 	[loop] for (int I = 1; I <= 6; ++I)
 	{
@@ -954,12 +1005,23 @@ float3 SlonkWorldFlashPP(float3 Scene, float DepthCm, float3 Dir, float3 Forward
 		{
 			float2 fsz;
 			FMap.GetDimensions(fsz.x, fsz.y);
-			Src = LColor * (LBright * LGain * SlonkGiantBSpline(FMap, CMapSampler, uv, fsz).r * (1.0 - smoothstep(-0.1, 0.1, dot(d, SunC))));
+			const float2 uvF = SlonkDeckUV(normalize(d + E1 * Fray.x + E2 * Fray.y), N0, E1, E2, W);
+			Src = LColor * (LBright * LGain * SlonkGiantBSpline(FMap, CMapSampler, uvF, fsz).r * (1.0 - smoothstep(-0.1, 0.1, dot(d, SunC))));
 		}
 		[branch] if (bNear)
 		{
 			const float3 dn = (P - NearPos) / max(NearKm * 1.0e5, 1.0);
 			Src += NearLight * exp(-dot(dn, dn));
+		}
+		[branch] if (Under > 0.0 && any(Src > 0.0))
+		{
+			// (The air and its haze between the camera and the step, each an exponential layer over the sky's ground (AtmoR, AtmoM
+			// a km there), by its mean at three places along the way, all low: Simpson's rule.)
+			const float tm = 0.5 * (t + tp);
+			const float3 hs = max(float3(r0, length(CamRel + D * (0.5 * tm)), length(P)) * 1.0e-5 - Rkm, 0.0) + AtmoH.z;
+			const float3 By = float3(1.0, 4.0, 1.0) / 6.0;
+			const float3 Tau = (AtmoR * dot(By, exp(-hs / max(AtmoH.x, 0.01))) + AtmoM * dot(By, exp(-hs / max(AtmoH.y, 0.01)))) * (tm * 1.0e-5);
+			Src *= Grain * lerp(float3(1.0, 1.0, 1.0), exp(-Tau), Under);
 		}
 		// Where a flash lights the step, the clouds' own density there (as their shadow rays read it, the cloud renderer's
 		// own), so the glow takes their puffs and the gaps between them, whole however high the camera (as the shell's

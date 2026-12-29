@@ -46,6 +46,10 @@ static TAutoConsoleVariable<float> CVarCloudsDeckSamples(TEXT("slonk.Clouds.Deck
 // from 300 km up as any world's), more as the sun is lower (ASlonkGameMode::UpdateSkyAtmosphere: up to 2.5 times).
 static TAutoConsoleVariable<float> CVarGiantDeckSamples(TEXT("slonk.Giant.DeckSamples"), 0.6f,
 	TEXT("Among a giant's decks with the sun 30 degrees up or more, the cloud layer's ViewSampleCountScale (of the renderer's 96 samples a ray; as 1/sin of the sun's height under that, up to 2.5 times from some 11.5 degrees down, eased back out between 3 and 9 degrees under the horizon; 0.3 from 300 km up as for any world)"));
+// Under and among a world's clouds a ray low in the sky runs a hundred km and more through their layer, its samples km apart:
+// a small cloud there was hit by one ray and missed by the next, and stood as a patch of dots. More of them there.
+static TAutoConsoleVariable<float> CVarCloudsLowSamples(TEXT("slonk.Clouds.LowSamples"), 2.f,
+	TEXT("Under and among a world's clouds in depth, the cloud layer's ViewSampleCountScale (of the renderer's 96 samples a ray), eased to 0.6 over the 20 km above them"));
 static TAutoConsoleVariable<float> CVarCloudsLightScale(TEXT("slonk.Clouds.LightScale"), 1.93f,
 	TEXT("How much brighter the sun lights a world's clouds in depth than the engine's scattering has it (the light's cloud scattered luminance scale while they are drawn: its multiple scattering is an approximation, and the shell they hand over to is lit brighter)"));
 static TAutoConsoleVariable<float> CVarCloudsShadowKmPerKm(TEXT("slonk.Clouds.ShadowKmPerKm"), 5.f,
@@ -937,6 +941,11 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			// and only among the decks, eased out over them as they are (from higher up it was not seen, nor measured): at 0.6
 			// some 0.55 ms at 60 km, at 1.5 some 1.25.)
 			float Near = 0.6f;
+			if (WorldClouds)
+			{
+				const float TopKm = VolumetricCloud->LayerBottomAltitude + VolumetricCloud->LayerHeight;
+				Near = FMath::Lerp(FMath::Max(CVarCloudsLowSamples.GetValueOnGameThread(), 0.05f), 0.6f, FMath::SmoothStep(TopKm, TopKm + 20.f, (float)AltitudeKm));
+			}
 			if (Decks)
 			{
 				const FVector Up = (ViewLoc - AtmospherePlanet->GetActorLocation()).GetSafeNormal();

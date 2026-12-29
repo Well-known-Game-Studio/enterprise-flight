@@ -532,11 +532,16 @@ over a quarter of a second rising over its first half, a second after it: `Slonk
 lattice cell of some 200 km across, flicker frame by frame over a twentieth of their cycle: in depth they lit a third of
 the view at once from 60 km up, and the cloud renderer, which traces a quarter of its pixels each frame and keeps the
 rest from the frames before, showed its tracing pattern over them as a grid of dots, and over a flash at night as
-stripes. A flash close by is eased in and out over some 50 ms (`APlanetBody::EaseNearGlow`). `weather goto <tropical|low>
+stripes. A flash close by is eased in and out over some 50 ms (`APlanetBody::EaseNearGlow`). A storm cell's flashes come
+one a cycle, at a moment, a strength and a place of their own each time (`SlonkCellFlash`), and their glow, near or far, is
+broken by the cloud it is seen through, bright in its thin parts and dim in its lumps, and yellowed by the air between: seen
+from the ground a cell beyond the horizon had been a smooth white bar along the sky, the same every two seconds. `weather goto <tropical|low>
 [km] [degrees] [night]` (night anywhere after the kind) looks down on a storm on the night side, `weather goto ringshadow [km] [degrees]` where the rings' shadow lies on the day side
 (none on the worlds spawned for tests: they have no tilt, the sun always in the rings' plane). In depth each column stands as the map's type has it: heaped (cumulus, the columns whose ranks at the
 layer's base stand over 1 less the shell's cover, so from above exactly that share of them is cloud: by the puff's
-value, which is not uniform, a shell's 0.3 had some 12% of the columns and its 0.7 some 90%), or a deck (stratus, nimbostratus in a
+value, which is not uniform, a shell's 0.3 had some 12% of the columns and its 0.7 some 90%), each domed and no taller than
+goes with its width (`SlonkHeapRise`, `SlonkHeapMost`: by the field alone the smallest stood as pillars, a few hundred
+metres across and two or three km high; a sheet's scraps the same), or a deck (stratus, nimbostratus in a
 mass) whose top rises and falls with the shell's streaks, with domes of convection where the field is strongest; the
 storms' towers to the layer's top with their anvils (thunder and ion storms), a storm's veil low down (its cover), the
 cirrus high over all drawn out along the wind; tinted, glowing and lit by lightning (a flash map, M_WorldFlashMap, the
@@ -990,6 +995,10 @@ falling out through the base or having gathered 8 optical depths within it, and 
 where it comes in, and from 61 km up in the upper cloud, each gathering 8 or climbing through the haze). Check: on that
 Venus, `weather goto noon 49 0` (and 61),
 `camera orbit 0 -70 0.1`, with `slonk.Clouds.DeckSight` 1 and 0.
+Under and among a world's clouds, a ray low in the sky runs a hundred km and more through their layer; at the 0.6 of
+those 96 samples taken elsewhere, a small cloud there was a patch of dots. `slonk.Clouds.LowSamples` (2) is their share
+there, eased to 0.6 over the 20 km above the layer: 0.94 ms of the GPU against 0.33 at 1600x900 on the ground of an Earth
+under broken cloud (the same place, six settings one after another, the first again last).
 
 **Holes in the ground.** `tools/perf/ground_holes.py` checks a capture's frames for holes in the land: frames where the sky
 shows through the ground for a frame or a few. Run it in Blender:
