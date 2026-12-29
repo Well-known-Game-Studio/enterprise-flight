@@ -138,6 +138,9 @@ void ASpaceTraffic::SpawnPatrolShip(FRandomStream& Rng, const FVector& Loc, cons
 		case EStarshipClass::D7: Ship->SizeCm=22800.f; break;
 		case EStarshipClass::RomulanScout: Ship->SizeCm=9600.f; break;
 		case EStarshipClass::RomulanEscort: Ship->SizeCm=24600.f; break;
+		case EStarshipClass::AndorianCruiser: Ship->SizeCm=32400.f; break;
+		case EStarshipClass::AndorianEscort: Ship->SizeCm=15400.f; break;
+		case EStarshipClass::AndorianPatrol: Ship->SizeCm=9200.f; break;
 		case EStarshipClass::OrionMerchant: Ship->SizeCm=24800.f; break;
 		case EStarshipClass::OrionPirate: Ship->SizeCm=17200.f; break;
 		case EStarshipClass::OrionInterceptor: Ship->SizeCm=4800.f; break;

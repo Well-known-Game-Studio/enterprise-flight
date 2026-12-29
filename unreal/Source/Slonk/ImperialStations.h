@@ -7,9 +7,13 @@ namespace SlonkYards
 	{
 		return S==EStationStyle::OrionExchange || S==EStationStyle::OrionRefuge || S==EStationStyle::OrionSalvage;
 	}
+	inline bool IsAndorianYard(EStationStyle S)
+	{
+		return S==EStationStyle::AndorianRampart || S==EStationStyle::AndorianForge || S==EStationStyle::AndorianWatch;
+	}
 	inline bool IsYard(EStationStyle S)
 	{
-		return S==EStationStyle::KlingonFortress || S==EStationStyle::RomulanAerie || IsOrionYard(S);
+		return S==EStationStyle::KlingonFortress || S==EStationStyle::RomulanAerie || IsOrionYard(S) || IsAndorianYard(S);
 	}
 	EStationStyle ForSpecies(const FString& Species,int32 Seed=0);
 	const TCHAR* YardName(EStationStyle S);

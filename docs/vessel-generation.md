@@ -545,3 +545,17 @@ Use `-SlonkYard=Orion` with `-SlonkYardSeed=65` for an exchange, `66` for a stor
 The exchange has a central market with lit galleries and radial freight piers. The depot hides its lock behind a bank of cylindrical tanks when viewed from the negative X side. Approach on local positive X under the container shelf. Concealment comes from the layout and the storage depot name. There is no sensor masking. The open yard has a deep channel with lifting frames above and stripped drive rings on a cradle below. All three use the same container fittings and compatible dock widths, with different hull finishes, lighting and traffic.
 
 The preview spawns one interceptor and a merchant or pirate according to the site's role. The comparison captures stage all three ship classes at a nominal 1.8 km station. Cargo, cranes and lock doors are fixed geometry. The `Slonk.Vessel.OrionYards` automation test checks six seeds, station and patrol selection, repeatability, triangle areas, slot indices, bounds and six approach rays per berth. These sample lines are a geometry check, not a whole-ship collision simulation.
+
+## R91 · Andorian stations
+
+Launch with `-SlonkYard=Andorian` and one of the layout seeds below. For example, `-SlonkYard=Andorian -SlonkYardSeed=91` places the Forge in front of the starting ship. Explicit Andorian home systems also use this family. The normal station pool remains unchanged.
+
+| Site | Seeds | Exterior | Approach study |
+| --- | --- | --- | --- |
+| Rampart | 90, 105 | Two swept armor decks with paired projectors at each tip | 154 m escort |
+| Forge | 91, 106 | Open repair channel between a pair of gantries with outboard machinery | 324 m cruiser |
+| Watchtower | 92, 107 | Tall sensor spine with staggered wings and lateral braces | 92 m patrol ship |
+
+The stations share the ships' five hull finishes. Blue strips trace the defensive edges and mark the locks. White windows and work lamps pick out occupied decks and maintenance platforms. The patrol pair includes an escort and either a cruiser or a patrol ship. The review scenes stage all three ship classes around a station of 1.8 km nominal diameter.
+
+The geometry test `Slonk.Vessel.AndorianYards` traces nine longitudinal rays per berth through each of six generated sites. The test also checks bounds, repeatability, material indices and geometry in both light meshes. Projectors, cranes and pressure doors are fixed meshes. The staged approach does not engage automated docking.

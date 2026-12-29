@@ -1,6 +1,8 @@
 #include "ImperialStations.h"
 #include "MeshPrims.h"
 #include "OrionYards.h"
+#include "AndorianYards.h"
+#include "VesselDesign.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
 namespace SlonkYards
@@ -11,6 +13,11 @@ namespace SlonkYards
 	{
 		if (Species.Equals(TEXT("Klingon"),ESearchCase::IgnoreCase)) { return EStationStyle::KlingonFortress; }
 		if (Species.Equals(TEXT("Romulan"),ESearchCase::IgnoreCase)) { return EStationStyle::RomulanAerie; }
+		if (Species.Equals(TEXT("Andorian"),ESearchCase::IgnoreCase))
+		{
+			const EStationStyle Sites[]={EStationStyle::AndorianRampart,EStationStyle::AndorianForge,EStationStyle::AndorianWatch};
+			return Sites[uint32(Seed)%3u];
+		}
 		if (Species.Equals(TEXT("Orion"),ESearchCase::IgnoreCase))
 		{
 			const uint32 Draw=uint32(Seed)%5u;
@@ -26,6 +33,9 @@ namespace SlonkYards
 		{
 		case EStationStyle::KlingonFortress: return TEXT("Klingon Fortress");
 		case EStationStyle::RomulanAerie: return TEXT("Romulan Aerie");
+		case EStationStyle::AndorianRampart: return TEXT("Andorian Rampart");
+		case EStationStyle::AndorianForge: return TEXT("Andorian Forge");
+		case EStationStyle::AndorianWatch: return TEXT("Andorian Watchtower");
 		case EStationStyle::OrionExchange: return TEXT("Orion Exchange");
 		case EStationStyle::OrionSalvage: return TEXT("Orion Breakers");
 		case EStationStyle::OrionRefuge: return TEXT("Orion Storage Depot");
@@ -37,6 +47,11 @@ namespace SlonkYards
 	{
 		if (S==EStationStyle::KlingonFortress) { return Index%2 ? EStarshipClass::D7 : EStarshipClass::Ktinga; }
 		if (S==EStationStyle::RomulanAerie) { return Index%2 ? EStarshipClass::RomulanScout : EStarshipClass::RomulanEscort; }
+		if (IsAndorianYard(S))
+		{
+			if (Index%2) { return EStarshipClass::AndorianEscort; }
+			return S==EStationStyle::AndorianWatch ? EStarshipClass::AndorianPatrol : EStarshipClass::AndorianCruiser;
+		}
 		if (IsOrionYard(S))
 		{
 			if (Index%2) { return EStarshipClass::OrionInterceptor; }
@@ -47,6 +62,7 @@ namespace SlonkYards
 
 	void Finish(UMaterialInstanceDynamic* Mat,EStationStyle S,float Diameter,int32 Seed,int32 Slot)
 	{
+		if (IsAndorianYard(S)) { SlonkDesign::AndorianFinish(Mat,Diameter,Seed,Slot); return; }
 		if (IsOrionYard(S)) { SlonkOrionYards::Finish(Mat,S,Diameter,Seed,Slot); return; }
 		const bool Green=S==EStationStyle::RomulanAerie;
 		Mat->SetScalarParameterValue(TEXT("PlateStyle"),Green?4.f:3.f);
@@ -411,6 +427,7 @@ namespace SlonkYards
 
 	void Geometry(EStationStyle S,int32 Seed,double Diameter,UDynamicMesh* Hull,UDynamicMesh* Lights,UDynamicMesh* Windows)
 	{
+		if (IsAndorianYard(S)) { SlonkAndorianYards::Geometry(S,Seed,Diameter,Hull,Lights,Windows); return; }
 		if (IsOrionYard(S)) { SlonkOrionYards::Geometry(S,Seed,Diameter,Hull,Lights,Windows); return; }
 		FYard Yard{Hull,Lights,Windows,Diameter};
 		FRandomStream R(Seed);
@@ -420,7 +437,14 @@ namespace SlonkYards
 	void Build(ASpaceStation& Station,UDynamicMesh* Hull,UDynamicMesh* Lights,UDynamicMesh* Windows)
 	{
 		const auto S=Station.GetBuiltStyle();
-		if(IsOrionYard(S)) { SlonkOrionYards::Palette(Station,S); }
+		if(IsAndorianYard(S))
+		{
+			Station.HullColor=S==EStationStyle::AndorianForge ? FLinearColor(.20f,.31f,.406f) : FLinearColor(.128f,.226f,.37f);
+			Station.HullAccentColors={{.024f,.052f,.094f},{.35f,.54f,.66f},{.095f,.142f,.205f},{.73f,.81f,.83f}};
+			Station.GlowColor={.046f,.44f,1.f};
+			Station.WarmGlowColor={.69f,.88f,1.f};
+		}
+		else if(IsOrionYard(S)) { SlonkOrionYards::Palette(Station,S); }
 		else if(S==EStationStyle::RomulanAerie)
 		{
 			Station.HullColor={.096f,.343f,.216f};

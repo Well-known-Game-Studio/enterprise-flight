@@ -488,6 +488,9 @@ enum class EStationStyle : uint8
 	OrionExchange,
 	OrionRefuge,
 	OrionSalvage,
+	AndorianRampart,
+	AndorianForge,
+	AndorianWatch,
 };
 
 /** A space station after one of the film-era installations; spins slowly. */

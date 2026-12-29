@@ -215,4 +215,75 @@ bool FSlonkOrionYardTest::RunTest(const FString&)
 	TestEqual(TEXT("Distinct sites"),Variants.Num(),6);
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkAndorianYardTest, "Slonk.Vessel.AndorianYards",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FSlonkAndorianYardTest::RunTest(const FString&)
+{
+	using namespace SlonkYards;
+	const EStationStyle Styles[]={EStationStyle::AndorianRampart,EStationStyle::AndorianForge,EStationStyle::AndorianWatch};
+	TSet<uint32> Variants;
+	for(int Seed:{90,105,91,106,92,107})
+	{
+		const int Kind=Seed%3;
+		const EStationStyle Style=ForSpecies(TEXT("ANDORIAN"),Seed);
+		TestTrue(TEXT("Andorian selection"),Style==Styles[Kind] && IsYard(Style));
+		TestTrue(TEXT("Patrols"),Patrol(Style,0)==(Kind==2?EStarshipClass::AndorianPatrol:EStarshipClass::AndorianCruiser)
+			&& Patrol(Style,1)==EStarshipClass::AndorianEscort);
+		uint32 First=0;
+		for(int Pass=0;Pass<2;++Pass)
+		{
+			const double Diameter=180000.;
+			auto* HullPart=NewObject<UDynamicMesh>();
+			auto* BluePart=NewObject<UDynamicMesh>();
+			auto* WhitePart=NewObject<UDynamicMesh>();
+			Geometry(Style,Seed,Diameter,HullPart,BluePart,WhitePart);
+			uint32 Shape=0;
+			int32 Invalid=0;
+			for(auto* Part:{HullPart,BluePart,WhitePart})
+			{
+				const auto& Mesh=Part->GetMeshRef();
+				TestTrue(TEXT("Hull and both lights populated"),Mesh.TriangleCount()>0);
+				for(int I:Mesh.TriangleIndicesItr())
+				{
+					const int Slot=Mesh.Attributes()->GetMaterialID()->GetValue(I);
+					if(Slot<0 || Slot>(Part==HullPart?4:0) || !(Mesh.GetTriArea(I)>.001)) { ++Invalid; }
+					Shape=HashCombineFast(Shape,GetTypeHash(Slot));
+				}
+				for(int I:Mesh.VertexIndicesItr())
+				{
+					const FVector V=Mesh.GetVertex(I)/Diameter;
+					if(!(V.Size()<.61)) { ++Invalid; }
+					Shape=HashCombineFast(Shape,GetTypeHash(V));
+				}
+			}
+			TestEqual(TEXT("Valid geometry and material indices"),Invalid,0);
+			if(Pass) { TestEqual(TEXT("Reproduces seeded geometry"),Shape,First); continue; }
+			First=Shape;
+			Variants.Add(Shape);
+			const double Thresholds[]={.135,-.106,0.};
+			const double Beams[]={.038,.065,.026};
+			const auto& Solid=HullPart->GetMeshRef();
+			for(double Side:{-1.,0.,1.})
+			{
+				for(double Z:{-.022,0.,.022})
+				{
+					const double Y=Side*Beams[Kind];
+					const FVector Start=FVector(.59,Y,Z)*Diameter;
+					const FVector End=FVector(Thresholds[Kind],Y,Z)*Diameter;
+					bool Blocked=false;
+					for(int I:Solid.TriangleIndicesItr())
+					{
+						FVector A,B,C,Hit,Normal;
+						Solid.GetTriVertices(I,A,B,C);
+						if(FMath::SegmentTriangleIntersection(Start,End,A,B,C,Hit,Normal)) { Blocked=true; break; }
+					}
+					TestFalse(TEXT("Approach clear to lock"),Blocked);
+				}
+			}
+		}
+	}
+	TestEqual(TEXT("Six unique station layouts"),Variants.Num(),6);
+	return true;
+}
 #endif
