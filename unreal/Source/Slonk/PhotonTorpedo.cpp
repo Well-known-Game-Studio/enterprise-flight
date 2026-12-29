@@ -1,4 +1,5 @@
 #include "PhotonTorpedo.h"
+#include "CloakContact.h"
 #include "StarshipPawn.h"
 #include "EngineUtils.h"
 #include "Engine/DamageEvents.h"
@@ -136,6 +137,12 @@ void APhotonTorpedo::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 	Age += DeltaTime;
+	// A seeker that lost its track coasts on its last velocity, even during the straight run.
+	if (SeekTarget.IsValid() && !SlonkCloak::CanTrack(SeekTarget.Get()))
+	{
+		SeekTarget.Reset();
+		bSeeking = false;
+	}
 	if (bSeeking && Age > StraightRunSeconds && Movement && !bDetonated)
 	{
 		FVector Want = SeekDirection;

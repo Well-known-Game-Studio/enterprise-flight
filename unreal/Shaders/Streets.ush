@@ -375,7 +375,7 @@ FSlonkBlock SlonkRingBlock(float2 L, float Pitch, float Rr, uint H)
 	const float Kn = max(1.0, round(R / Step));
 	const float Ring = R - Step * Kn;
 	const float A = abs(L.x) + abs(L.y) > 1.0 ? atan2(L.y, L.x) : 0.0;
-	const float Num = K < 2 ? 6.0 : (K < 4 ? 12.0 : (K < 8 ? 24.0 : (K < 16 ? 48.0 : 96.0)));
+	const float Num = K < 2 ? 6.0f : (K < 4 ? 12.0f : (K < 8 ? 24.0f : (K < 16 ? 48.0f : 96.0f)));
 	const float Sector = 6.2831853 / Num;
 	const float Spoke = R * sin(A - Sector * round(A / Sector));
 	const bool bRing = K < 1 || abs(Ring) < abs(Spoke);

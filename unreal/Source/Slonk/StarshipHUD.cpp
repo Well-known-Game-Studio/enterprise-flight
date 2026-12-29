@@ -1,4 +1,5 @@
 #include "StarshipHUD.h"
+#include "CloakContact.h"
 #include "Missions.h"
 #include "Exploration.h"
 #include "Frontier.h"
@@ -130,7 +131,7 @@ void AStarshipHUD::DrawHUD()
 	Reserved = Taken.Num();
 	DrawReticle(UIScale);
 
-	if (Ship && Ship->Weapons && Ship->Weapons->LockedTarget)
+	if (Ship && Ship->Weapons && Ship->Weapons->LockedTarget && SlonkCloak::CanTrack(Ship->Weapons->LockedTarget))
 	{
 		// The weapons' lock: the corners of a box.
 		const FVector Screen = Project(Ship->Weapons->LockedTarget->GetActorLocation());
@@ -307,6 +308,30 @@ void AStarshipHUD::ReadShip(const AStarshipPawn& Ship, FFlightReadout& Out)
 	Helm.Name = TEXT("Helm"); Helm.Color = Peach; Drive.Name = TEXT("Warp"); Drive.Color = Periwinkle; Hull.Name = TEXT("Ship"); Hull.Color = Sky;
 	Arms.Name = TEXT("Arms"); Arms.Color = Salmon; Duty.Name = TEXT("Duty"); Duty.Color = Gold;
 
+	for (const FNavObject& Object : GetNavObjects())
+	{
+		if (Object.Kind!=ENavObjectKind::Station) { continue; }
+		auto* Station=Cast<ASpaceStation>(Object.Actor.Get());
+		if (!IsValid(Station)) { continue; }
+		int32 Side;
+		FVector Target;
+		bool Alongside;
+		const int32 Bay=Station->DockingGuidance(&Ship,Side,Target,Alongside);
+		if (!Bay) { continue; }
+		const FVector Offset=Ship.GetActorTransform().InverseTransformPosition(Target);
+		const FString Label=FString::Printf(TEXT("Bay %02d%s"),FMath::Abs(Bay),Bay<0?TEXT(""):(Side>0?TEXT(" A"):TEXT(" B")));
+		if (Bay<0) { Helm.Add(Label,TEXT("STAND CLEAR"),0,Orange); }
+		else if (Alongside) { Helm.Add(Label,TEXT("ALONGSIDE"),0,Green); }
+		else
+		{
+			const auto Axis=Offset.GetAbs();
+			const TCHAR* Direction=Axis.Z>FMath::Max(Axis.X,Axis.Y)?(Offset.Z>0?TEXT("UP"):TEXT("DOWN"))
+				:Axis.Y>Axis.X?(Offset.Y>0?TEXT("STARBOARD"):TEXT("PORT")):(Offset.X>0?TEXT("AHEAD"):TEXT("ASTERN"));
+			Helm.Add(Label,FString::Printf(TEXT("%s %.0f m"),Direction,Offset.Size()*.01),0,Sky)
+				.With(TEXT("Follow the cyan chevron. Stop at amber and wait for clearance."));
+		}
+		break;
+	}
 	if (Movement)
 	{
 		// Near a world the craft rides its spin, so the figure is speed over the ground.
@@ -424,13 +449,21 @@ void AStarshipHUD::ReadShip(const AStarshipPawn& Ship, FFlightReadout& Out)
 		for (int32 t = 0; t < Tubes; ++t) { Ready += Weapons->GetTubeReadiness(t) >= 1.f ? 1 : 0; }
 		FFlightLine& L = Arms.Add(Tubes > 1 ? TEXT("Tubes") : TEXT("Tube"), Ready == Tubes ? FString(TEXT("LOADED")) : Ready > 0 ? FString::Printf(TEXT("%d LOADED"), Ready) : FString(TEXT("LOADING")), 1);
 		for (int32 t = 0; t < Tubes; ++t) { L.Bar(Weapons->GetTubeReadiness(t), Salmon); }
-		if (const AActor* Target = Weapons->LockedTarget)
+		if (const AActor* Target = Weapons->LockedTarget; Target && SlonkCloak::CanTrack(Target))
 		{
 			// (A rock or a creature with a name of its own is called by it: an impactor, a leviathan.)
 			const FString Name = Cast<ASpaceTarget>(Target) ? Cast<ASpaceTarget>(Target)->GetDisplayName() : Cast<ASpaceVessel>(Target) ? Cast<ASpaceVessel>(Target)->GetDisplayName() : Target->GetActorNameOrLabel();
 			Arms.Add(TEXT("Target"), FString::Printf(TEXT("%s, %s"), *Name.ToUpper(), *FormatDistance(FVector::Dist(Target->GetActorLocation(), Ship.GetActorLocation()))), 0, Orange);
 		}
 		else { Arms.Add(TEXT("Target"), TEXT("none"), 2, Dim).With(TEXT("T locks the nearest")); }
+		for (TActorIterator<AProceduralStarship> It(GetWorld()); It; ++It)
+		{
+			if (SlonkCloak::Observe(*It,&Ship)==SlonkCloak::EContact::Trace)
+			{
+				Arms.Add(TEXT("Distortion"), SlonkCloak::Bearing(Ship,**It), 0, Gold).With(TEXT("Bearing only"));
+				break;
+			}
+		}
 	}
 	if (Ship.TractorBeam && Ship.TractorBeam->IsBeamActive() && Ship.TractorBeam->Target)
 	{
@@ -651,6 +684,13 @@ void AStarshipHUD::GatherNavObjects(bool bForce)
 	const double Now = World->GetTimeSeconds();
 	if (!bForce && NavObjects.Num() > 0 && Now - LastNavGatherTime < 0.25)
 	{
+		// Discard the precise position as soon as its track degrades, even between gathers.
+		NavObjects.RemoveAll([this](const FNavObject& O)
+		{
+			if (SlonkCloak::CanTrack(O.Actor)) { return false; }
+			if (O.Actor == NavTarget.Get()) { NavTarget = nullptr; }
+			return true;
+		});
 		for (FNavObject& O : NavObjects)
 		{
 			if (O.Actor)
@@ -774,7 +814,7 @@ void AStarshipHUD::GatherNavObjects(bool bForce)
 	}
 	for (TActorIterator<AProceduralStarship> It(World); It; ++It)
 	{
-		if (It->IsAway()) { if (NavTarget.Get() == Cast<AActor>(*It)) { NavTarget = nullptr; } continue; }   // out of the system on a run
+		if (It->IsAway() || !SlonkCloak::CanTrack(*It)) { if (NavTarget.Get() == Cast<AActor>(*It)) { NavTarget = nullptr; } continue; }   // out of the system on a run
 		FNavObject O;
 		O.Actor = *It;
 		O.Label = It->GetDisplayName();

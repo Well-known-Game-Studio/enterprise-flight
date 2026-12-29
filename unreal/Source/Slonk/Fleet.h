@@ -79,6 +79,11 @@ struct FFleetShip
 	/** "USS Hood": the vessel's display name, the key everywhere. */
 	UPROPERTY(BlueprintReadOnly) FString Name;
 	UPROPERTY(BlueprintReadOnly) FString ShipClass;
+	// Old saves have no hull recipe. Freeze the first resolved design when binding them.
+	UPROPERTY(BlueprintReadOnly) int32 RegistryNumber = 0;
+	UPROPERTY() int32 HullVersion = 0;
+	UPROPERTY() int32 HullSeed = 0;
+	UPROPERTY() float HullLengthCm = 0.f;
 	UPROPERTY(BlueprintReadOnly) int32 Seed = 0;
 	UPROPERTY(BlueprintReadOnly) FCrewMember Captain;
 	/** The heads of department. */
@@ -127,6 +132,7 @@ class SLONK_API USlonkFleetSaveGame : public USaveGame
 {
 	GENERATED_BODY()
 public:
+	UPROPERTY() TMap<FString,int32> ReservedHulls;
 	UPROPERTY() TArray<FFleetShip> Ships;
 	UPROPERTY() int32 NextPersonId = 300000;
 };
@@ -202,6 +208,8 @@ public:
 	void InitForTest(UCrewRosterSubsystem* InRoster, UMissionSubsystem* InMissions);
 	/** A ship by name without a hull (another system, a test). Returns false when the name is taken. */
 	bool RegisterShip(const FString& Name, const FString& ShipClass, const FString& Home, const FString& System);
+	// Reserve before the actor builds, including ships based permanently at a dock.
+	int32 ReserveHull(const FString& Key);
 	void Save();
 
 	static FString TaskName(EFleetTask T);
@@ -211,7 +219,10 @@ public:
 	static bool ParseTrouble(const FString& Word, EFleetTrouble& Out);
 
 private:
+	friend class FSlonkRegistryPersistence;
 	void Load();
+	void RestoreRegistry(const USlonkFleetSaveGame& Data);
+	int32 AvailableHullNumber(const FString& Key) const;
 	UCrewRosterSubsystem* Roster() const;
 	UMissionSubsystem* Missions() const;
 	double Hours() const;
@@ -244,6 +255,7 @@ private:
 	FString Log(FFleetShip& S, const FString& Text);
 	bool InRange(const FFleetShip& S) const;
 
+	UPROPERTY() TMap<FString,int32> ReservedHulls;
 	UPROPERTY() TArray<FFleetShip> Ships;
 	int32 NextPersonId = 300000;
 	int32 Revision = 0;

@@ -1,4 +1,5 @@
 #include "StarshipWeaponsComponent.h"
+#include "CloakContact.h"
 
 #include "CollisionQueryParams.h"
 #include "Components/PrimitiveComponent.h"
@@ -65,7 +66,7 @@ bool UStarshipWeaponsComponent::GetViewRay(FVector& OutOrigin, FVector& OutDirec
 
 FVector UStarshipWeaponsComponent::GetAimPoint() const
 {
-	if (LockedTarget && IsValid(LockedTarget))
+	if (IsValid(LockedTarget) && SlonkCloak::CanTrack(LockedTarget))
 	{
 		return LockedTarget->GetActorLocation();
 	}
@@ -78,7 +79,8 @@ FVector UStarshipWeaponsComponent::GetAimPoint() const
 		Params.AddIgnoredActor(GetOwner());
 		if (GetWorld() && GetWorld()->LineTraceSingleByChannel(Hit, Origin, Origin + Dir * PhaserRange * 2.0, ECC_Visibility, Params))
 		{
-			return Hit.ImpactPoint;
+			// Blind fire can still collide, but the reticle cannot range a hidden hull.
+			if (SlonkCloak::CanTrack(Hit.GetActor())) { return Hit.ImpactPoint; }
 		}
 		return Origin + Dir * PhaserRange * 2.0;
 	}
@@ -87,7 +89,7 @@ FVector UStarshipWeaponsComponent::GetAimPoint() const
 
 void UStarshipWeaponsComponent::StartPhasers()
 {
-	bPhasersFiring = true;
+	bPhasersFiring = SlonkCloak::WeaponsFree(GetOwner()) && SlonkCloak::CanTrack(LockedTarget);
 }
 
 void UStarshipWeaponsComponent::StopPhasers()
@@ -117,7 +119,7 @@ void UStarshipWeaponsComponent::UpdatePhasers(float DeltaTime)
 		return;
 	}
 
-	const bool bWantFire = bPhasersFiring && PhaserEnergy > 0.f;
+	const bool bWantFire = SlonkCloak::WeaponsFree(Owner) && bPhasersFiring && PhaserEnergy > 0.f;
 	if (!bWantFire)
 	{
 		FiringBanks.Reset();
@@ -245,7 +247,8 @@ bool UStarshipWeaponsComponent::FireTorpedo()
 {
 	AActor* Owner = GetOwner();
 	UWorld* World = GetWorld();
-	if (!Owner || !World || TorpedoTubeOffsets.Num() == 0)
+	if (!Owner || !World || TorpedoTubeOffsets.Num() == 0 || !SlonkCloak::WeaponsFree(Owner) ||
+		(LockedTarget && (!IsValid(LockedTarget) || !SlonkCloak::CanTrack(LockedTarget))))
 	{
 		return false;
 	}
@@ -312,6 +315,7 @@ static double SurfaceDistance(const AActor& A, double ToCentre)
 
 void UStarshipWeaponsComponent::CycleTarget()
 {
+	if (!SlonkCloak::WeaponsFree(GetOwner())) { ClearTarget(); return; }
 	AActor* Owner = GetOwner();
 	UWorld* World = GetWorld();
 	if (!Owner || !World)
@@ -327,7 +331,7 @@ void UStarshipWeaponsComponent::CycleTarget()
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
 		AActor* A = *It;
-		if (A == Owner || !IsValid(A) || !A->ActorHasTag(ASpaceTarget::TargetableTag))
+		if (A == Owner || !IsValid(A) || !A->ActorHasTag(ASpaceTarget::TargetableTag) || !SlonkCloak::CanTrack(A))
 		{
 			continue;
 		}
@@ -368,6 +372,7 @@ void UStarshipWeaponsComponent::ClearTarget()
 
 void UStarshipWeaponsComponent::LockNearest()
 {
+	if (!SlonkCloak::WeaponsFree(GetOwner())) { ClearTarget(); return; }
 	AActor* Owner = GetOwner();
 	UWorld* World = GetWorld();
 	if (!Owner || !World)
@@ -380,7 +385,7 @@ void UStarshipWeaponsComponent::LockNearest()
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
 		AActor* A = *It;
-		if (A == Owner || !IsValid(A) || !A->ActorHasTag(ASpaceTarget::TargetableTag))
+		if (A == Owner || !IsValid(A) || !A->ActorHasTag(ASpaceTarget::TargetableTag) || !SlonkCloak::CanTrack(A))
 		{
 			continue;
 		}
@@ -398,6 +403,12 @@ void UStarshipWeaponsComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
+	// Drop the held trigger too. Blind fire needs a fresh command after loss of lock.
+	if ((IsValid(LockedTarget) && !SlonkCloak::CanTrack(LockedTarget)) || !SlonkCloak::WeaponsFree(GetOwner()))
+	{
+		if (bPhasersFiring) { StopPhasers(); }
+		LockedTarget = nullptr;
+	}
 	// A lock does not outlive its target: gone, dying, or out of the system on a run (the tag goes with it).
 	if (LockedTarget && (!IsValid(LockedTarget) || !LockedTarget->ActorHasTag(ASpaceTarget::TargetableTag)))
 	{
