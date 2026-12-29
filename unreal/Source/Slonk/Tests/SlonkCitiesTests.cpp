@@ -88,6 +88,19 @@ namespace
 		for (int32 i = 0; i < (int32)EBuildingKind::Count; ++i) { if (ByKind[i].Num() > 0) { K.Add((EBuildingKind)i); } }
 		return K;
 	}
+	/** The ground's shader (Streets.ush), its numbers written alike whether they are marked as floats (6.0f, as Metal wants some) or not. */
+	FString StreetsShader()
+	{
+		FString Text, Out;
+		FFileHelper::LoadFileToString(Text, *FPaths::Combine(FPaths::ProjectDir(), TEXT("Shaders/Streets.ush")));
+		for (int32 i = 0; i < Text.Len(); ++i)
+		{
+			const bool bMark = Text[i] == TEXT('f') && i > 1 && (FChar::IsDigit(Text[i - 1]) || Text[i - 1] == TEXT('.')) && !(i + 1 < Text.Len() && (FChar::IsAlnum(Text[i + 1]) || Text[i + 1] == TEXT('_')));
+			if (!bMark) { Out.AppendChar(Text[i]); }
+		}
+		return Out;
+	}
+
 	FString KindList(const TSet<EBuildingKind>& K)
 	{
 		TArray<FString> S;
@@ -467,8 +480,8 @@ bool FSlonkCitiesStreetsTest::RunTest(const FString& Parameters)
 	}
 
 	// And the ground is paved by the same plan, number for number.
-	FString Streets, Ground;
-	FFileHelper::LoadFileToString(Streets, *FPaths::Combine(FPaths::ProjectDir(), TEXT("Shaders/Streets.ush")));
+	const FString Streets = StreetsShader();
+	FString Ground;
 	FFileHelper::LoadFileToString(Ground, *FPaths::Combine(FPaths::ProjectDir(), TEXT("../tools/planet_materials/terrain_material.py")));
 	for (const TCHAR* Line : { TEXT("SLONK_ST_FRONT = 650.0;"), TEXT("Edge = 0.5 * Pitch + 300.0;"), TEXT("Turn = float2(5.0, 7.0) * Pitch;"), TEXT("C.x > 0.0 ? C.x - 2.5 * Pitch : C.x + 2.5 * Pitch"), TEXT("C.y > 0.0 ? C.y - 2.5 * Pitch : C.y + 2.5 * Pitch") })
 	{
@@ -637,8 +650,7 @@ bool FSlonkCitiesStrangeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("landing pads to look at"), AllPads >= 5);
 
 	// And their ground is paved by the same plans, number for number.
-	FString Streets;
-	FFileHelper::LoadFileToString(Streets, *FPaths::Combine(FPaths::ProjectDir(), TEXT("Shaders/Streets.ush")));
+	const FString Streets = StreetsShader();
 	for (const TCHAR* Line : { TEXT("Half = 1.15 * Pitch;"), TEXT("float2(3.0 * 1.1547005 * Half, 2.0 * Half)"), TEXT("(((A + 3 * B) % 7) + 7) % 7 == 0"), TEXT("Step = 2.0 * Pitch;"), TEXT("K < 1 || K % 4 == 3"), TEXT("K < 2 ? 6.0 : (K < 4 ? 12.0 : (K < 8 ? 24.0 : (K < 16 ? 48.0 : 96.0)))") })
 	{
 		TestTrue(FString::Printf(TEXT("the ground is paved by the builder's plan: %s"), Line), Streets.Contains(Line, ESearchCase::CaseSensitive));
@@ -890,8 +902,7 @@ bool FSlonkCitiesGlassedTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("where it would have, and does off it"), WouldHave > 0 && Green > 0);
 
 	// And the ground is burned by the same numbers.
-	FString Streets;
-	FFileHelper::LoadFileToString(Streets, *FPaths::Combine(FPaths::ProjectDir(), TEXT("Shaders/Streets.ush")));
+	const FString Streets = StreetsShader();
 	for (const TCHAR* Line : { TEXT("Rr * (0.08 + 0.2 * SlonkBdU(SlonkBdMix(H, 0xE2u)))"), TEXT("Rr * (0.13 + 0.12 * SlonkBdU(SlonkBdMix(H, 0xE3u)))"), TEXT("bCity || SlonkBdU(SlonkBdMix(H, 0xE4u)) < 0.5"), TEXT("6.2831853 * SlonkBdU(SlonkBdMix(H, 0xE1u))") })
 	{
 		TestTrue(FString::Printf(TEXT("the ground is burned where the builder burns it: %s"), Line), Streets.Contains(Line, ESearchCase::CaseSensitive));
@@ -1057,8 +1068,7 @@ bool FSlonkCitiesMapTest::RunTest(const FString& Parameters)
 	SlonkCities::PackTowns(TConstArrayView<TPair<uint32, float>>(), None);
 	TestFalse(TEXT("none where none is built"), SlonkCities::FindTown(None, 0u, S) || SlonkCities::FindTown(None, 0xffffffffu, S));
 	// And the material looks them up as they are laid.
-	FString Streets;
-	FFileHelper::LoadFileToString(Streets, *FPaths::Combine(FPaths::ProjectDir(), TEXT("Shaders/Streets.ush")));
+	const FString Streets = StreetsShader();
 	for (const TCHAR* Line : { TEXT("for (uint K = 0u; K < 4u; ++K)"), TEXT("const uint I = (H + K) & 0xffffu;"), TEXT("Map.Load(int3(I & 255u, I >> 8, 0))"), TEXT("if (T.a < 0.5) { return 0.0; }"), TEXT("((uint)round(T.r * 255.0) << 8) + (uint)round(T.g * 255.0) == (H >> 16)") })
 	{
 		TestTrue(FString::Printf(TEXT("the ground reads the map as it is laid: %s"), Line), Streets.Contains(Line, ESearchCase::CaseSensitive));
