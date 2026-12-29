@@ -6657,7 +6657,7 @@ void AStarshipPawn::TickComeAbout(float DeltaTime)
 
 void AStarshipPawn::SetAutopilot(int32 Mode, double StandoffKm, float Seconds)
 {
-	// (A leg that has been at warp, called off there or on the approach after it: the throttle stands at what brings her in to the
+	// (A leg that has had the drive engaged, called off there or on the approach after it: the throttle stands at what brings her in to the
 	// target, and nothing would now end that. One on impulse all the way is a helmsman's to take over as she goes.)
 	if (Mode == 0 && bAutopilotWasAtWarp && Movement) { Movement->SetThrottle(0.0); }
 	bAutopilotWasAtWarp = false;
@@ -6708,7 +6708,7 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 	const FVector D = Rel / Dist;
 	const bool bAtWarp = WarpDrive && WarpDrive->IsWarpEngaged();
 	// (Whoever took her there, and whichever leg it is: one can be taken up at warp. While the drive charges too: a warp leg has the
-	// throttle from then on.)
+	// throttle from then on, and one on impulse lets the drive go as it is taken up.)
 	if (bAtWarp) { bAutopilotWasAtWarp = true; }
 	const double C = 2.99792458e10;
 	// A body on the straight path to the target (the path within 1.3 radii of its centre, the governor's threat

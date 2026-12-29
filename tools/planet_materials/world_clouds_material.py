@@ -275,7 +275,7 @@ def build_clouds(tex, sampler):
     g.out(e, "MP_SubsurfaceColor", "Ext")
     g.out(e, "MP_EmissiveColor", "Emis")
     # The share of the sky's light that reaches the sample, by the clouds' own height (connected, it takes the place of the
-    # renderer's, which goes by the height in its layer, let down to the sea while the camera is in among them).
+    # renderer's, which goes by the height in its layer, let down while the camera is in among them).
     sky = g.custom(SKY_CODE, ["P", "Rkm", "Zb", "Zt"], "CMOT_Float1", "sky light at the clouds", includes=INCLUDES)
     g.c(pos, sky, "P")
     wire(g, sky, SKY_SCALARS, (), (), tex, sampler)

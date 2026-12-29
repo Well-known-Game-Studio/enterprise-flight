@@ -888,7 +888,7 @@ private:
 	bool bAutopilotWarpEngaged = false;
 	/** The autopilot itself dropped out of warp (at the standoff), as against the governor or the player. */
 	bool bAutopilotDropped = false;
-	/** This leg has been at warp: its throttle since is the autopilot's. */
+	/** This leg has had the warp drive engaged, charging included: its throttle since is the autopilot's. */
 	bool bAutopilotWasAtWarp = false;
 	FVector2D AutopilotPrevError = FVector2D::ZeroVector;
 	float AutopilotLogTimer = 0.f;

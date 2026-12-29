@@ -588,7 +588,8 @@ public:
 	/** How far under those clouds' base the renderer's layer is to begin for a camera that high, km: WorldCloudsLetDownKm in
 	 *  among them, 0 elsewhere (bDropped: as it is now, for a ship holding the height it changes at). */
 	float WorldCloudsDropKm(double AltitudeKm, bool bDropped) const;
-	/** How far that is: to the sea from an Earth's low clouds, 5 km from a Mars's high ones. */
+	/** How far that is: to the sea from an Earth's low clouds, 5 km from a Mars's high ones, to the
+	 *  ground from a hazy moon's haze. */
 	float WorldCloudsLetDownKm() const;
 	/** Whether a camera in among those clouds sees far through them: any but a Venus's whole deck. */
 	bool SeenThroughWorldClouds() const;

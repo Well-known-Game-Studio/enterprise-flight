@@ -161,7 +161,7 @@ static TAutoConsoleVariable<float> CVarCloudsGroundShadowFloor(TEXT("slonk.Cloud
 static TAutoConsoleVariable<int32> CVarCloudsGroundShadowSamples(TEXT("slonk.Clouds.GroundShadowSamples"), 4,
 	TEXT("How many samples of the clouds in depth the sun's light function takes along each lit point's ray toward the sun (1 to 8)"));
 static TAutoConsoleVariable<float> CVarCloudsAmong(TEXT("slonk.Clouds.Among"), 0.5f,
-	TEXT("How far a view ray is marched through a world's clouds from in among them, in shares of the way to the sea's horizon (80 km at an Earth's cloud base at 0.5; 300 km from under and over them); 0 for 300 km from there too, and the layer's own bottom"));
+	TEXT("How far a view ray is marched through a world's clouds from in among them, in shares of the way to the horizon of the layer's bottom as let down (80 km at an Earth's cloud base at 0.5; 300 km from under and over them); 0 for 300 km from there too, and the layer's own bottom"));
 static TAutoConsoleVariable<int32> CVarCloudsDeckSight(TEXT("slonk.Clouds.DeckSight"), 1,
 	TEXT("Inside a deck world's deck, trace the clouds only as far as can be seen through it and give every ray the renderer's whole count of samples (1), or as everywhere else (0)"));
 static TAutoConsoleVariable<float> CVarCloudsDeckSightDepth(TEXT("slonk.Clouds.DeckSightDepth"), 8.f,
@@ -2878,7 +2878,8 @@ float APlanetBody::WorldCloudTraceKm(double AltitudeKm) const
 	// under an Earth's (WorldCloudsDropKm), whose horizon is 160 km off at an Earth's cloud base, and no ray is marched further than a share of
 	// the way to that: well short of all of it, for the length falls off under it as a square root does, to 0.7 of it a pixel
 	// down. From under the shell nothing is drawn further off, for it is not seen from inside: from
-	// under an Earth's clouds' tops, where it stands; a Mars's and a hazy moon's stand lower in theirs.)
+	// under an Earth's clouds' tops, where it stands. A Mars's stands lower, among its clouds or under them, a hazy moon's far
+	// under its haze.)
 	const float Far = FMath::Lerp(FMath::Clamp(WorldCloudReachKm(AltitudeKm), 300.f, 6000.f), 300.f, WorldCloudInside(AltitudeKm));
 	const float Share = CVarCloudsAmong.GetValueOnGameThread();
 	const float In = WorldCloudsAmong(AltitudeKm, 2.f);
