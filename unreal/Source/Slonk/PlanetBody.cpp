@@ -2744,9 +2744,11 @@ FString APlanetBody::DescribeCloudColumn()
 	const float Kt = Sat((0.5f - (1.f - C)) / FMath::Max(C, 0.15f));
 	const float We = FMath::Max(FMath::Min(0.3f, 2.f * FMath::Min(C, 1.f - C)), 1.0e-3f);
 	const float Kd = Sat((0.5f - (1.f - C)) / We + 0.5f);
-	const float Rise = SlonkWeather::HeapRise(Kd, Kt), HCu = HeapTop * Rise;
+	// (Its clefts at the finer puffs' middle too, as far as those are read there: SlonkWorldCloudsAt's cleft.)
+	const float Cleft = 0.26f * (1.f - FMath::SmoothStep(150.f, 400.f, (float)CamKm)) * FMath::Clamp(Tune.G, 0.f, 1.f);
+	const float Rise = SlonkWeather::HeapRise(Kd, Kt), HCu = HeapTop * Rise * (1.f - 0.35f * Cleft);
 	const float HSh = SlonkWeather::HeapMost(ScF * (0.3f + 0.5f * FMath::Clamp(E - 0.6f, 0.f, 1.f)), C, Tile, OrgW) * (1.f + 0.45f * 0.7f * (Dx - 0.5f)) * SlonkWeather::SheetRise(Rise, C);
-	const float Lump = 0.375f + 0.25f * Kt;
+	const float Lump = 0.375f + 0.25f * Kt - 0.3f * Cleft;
 	// (The deck's shape, its puffs at 0.5: SlonkDeckShape with k 0.5; the heap's, SlonkHeapShape with k 0.5 and its lump.)
 	const auto Deck = [&](float S) { const float U = S / FMath::Max(HSh, 1.0e-3f); const float Hump = Sat(U / 0.3f) * Sat((1.f - U) / 0.4f); return Sat((Hump - 0.5f * 0.275f) / 0.5f); };
 	const auto Heap = [&](float S)

@@ -274,9 +274,12 @@ bool FSlonkCloudCoverHidesTest::RunTest(const FString& Parameters)
 	bool bRises = true, bAgree = true, bAir = true, bEven = true, bDeck = true;
 	const float Full = 4.f, DepthKm = 6.f;
 	float Worst = 0.f;
-	for (const bool bSheet : { false, true })
+	// (A heap whole, and as cleft between its billows as its finer puffs' middle has it, 1 - smoothstep(0.2, 0.65, 0.5).)
+	const float MidCleft = 1.f - FMath::SmoothStep(0.2f, 0.65f, 0.5f);
+	for (int32 Kind = 0; Kind < 3; ++Kind)
 	{
-		const float Ty = bSheet ? 1.f : 0.f;
+		const bool bSheet = Kind == 2;
+		const float Ty = bSheet ? 1.f : 0.f, Cleft = Kind == 1 ? MidCleft : 0.f;
 		float Last = 0.f;
 		for (int32 I = 0; I <= 50; ++I)
 		{
@@ -286,7 +289,7 @@ bool FSlonkCloudCoverHidesTest::RunTest(const FString& Parameters)
 			Last = Hides;
 			const float Most = bSheet ? 0.3f + 0.5f * FMath::Clamp(E - 0.6f, 0.f, 1.f) : 0.18f + 0.82f * FMath::Clamp(0.25f + 0.6f * E, 0.f, 1.f);
 			const float C = FMath::SmoothStep(0.f, 1.f, E), Rise = SlonkWeather::HeapRise(1.f, 0.5f);
-			const float TopKm = DepthKm * SlonkWeather::HeapMost(Most, C, 20.f / DepthKm, 0.f) * (bSheet ? SlonkWeather::SheetRise(Rise, C) : Rise);
+			const float TopKm = DepthKm * SlonkWeather::HeapMost(Most, C, 20.f / DepthKm, 0.f) * (bSheet ? SlonkWeather::SheetRise(Rise, C) : Rise) * (1.f - 0.35f * Cleft);
 			const float Weak = bSheet ? FMath::Lerp(0.25f, 1.f, FMath::SmoothStep(0.3f, 1.f, E)) : 1.f;
 			// (The puffs at their middle, 0.5: SlonkDeckShape at 0.725, SlonkHeapShape at a lump of 0.5.)
 			double Tau = 0.0;
@@ -297,7 +300,7 @@ bool FSlonkCloudCoverHidesTest::RunTest(const FString& Parameters)
 				const float Hump = bSheet ? FMath::Clamp(U / 0.3f, 0.f, 1.f) * FMath::Clamp((1.f - U) / 0.4f, 0.f, 1.f)
 					: FMath::Clamp(U / 0.05f, 0.f, 1.f) * (1.f - FMath::Square(FMath::Clamp((U - 0.35f) / 0.65f, 0.f, 1.f)));
 				const float Ku = bSheet ? 0.5f : 0.5f * (0.5f + 0.5f * U);
-				Tau += FMath::Clamp((Hump - Ku * (bSheet ? 0.275f : 0.5f)) / (1.f - Ku), 0.f, 1.f) * Weak * Full * TopKm / N;
+				Tau += FMath::Clamp((Hump - Ku * (bSheet ? 0.275f : 0.5f + 0.3f * Cleft)) / (1.f - Ku), 0.f, 1.f) * Weak * Full * TopKm / N;
 			}
 			const float TauFull = Full * 0.75f * TopKm * Weak;
 			const float Drawn = 1.f - (float)FMath::Exp(-Tau * SlonkWeather::HighThin(200.f, E, Ty, 0.f, TauFull));
@@ -325,6 +328,8 @@ bool FSlonkCloudCoverHidesTest::RunTest(const FString& Parameters)
 	FFileHelper::LoadFileToString(Clouds, *FPaths::Combine(FPaths::ProjectDir(), TEXT("Shaders/WorldClouds.ush")));
 	TestTrue(TEXT("the shaders' hiding is the CPU's"), Cover.Contains(TEXT("float thin = lerp(0.35, 0.18, smoothstep(0.35, 0.75, ty));"))
 		&& Cover.Contains(TEXT("lerp(thin, 1.0, smoothstep(0.1, 5.0, e))")) && Cover.Contains(TEXT("return lerp(h, 1.0, smoothstep(0.8, 1.0, Deck));")));
+	TestTrue(TEXT("the shader's heaps are cleft as these are"), Clouds.Contains(TEXT("cleft = (1.0 - smoothstep(0.2, 0.65, n.y)) * (1.0 - farW) * Tune.y;"))
+		&& Clouds.Contains(TEXT("SlonkHeapShape(s, 0.0, hCu * (1.0 - 0.35 * cleft), saturate(lump - 0.3 * cleft), 0.5);")) && Clouds.Contains(TEXT("lerp(hCu * (1.0 - 0.35 * cleft), hSh * (1.0 - 0.35 * cleftS) * weak / scThin, ty)")));
 	TestTrue(TEXT("the shaders' heaps stand as high as the CPU's"), Clouds.Contains(TEXT("return 0.05 + 0.3 * Up * Up * (3.0 - 2.0 * Up) + 0.65 * sqrt(Past);"))
 		&& Clouds.Contains(TEXT("return lerp(Rise, 1.0, smoothstep(0.5, 0.9, c));"))
 		&& Clouds.Contains(TEXT("float Held = Tile * 0.25 * (c + 0.15) / max(1.15 - c, 0.05) * lerp(1.0, 8.0, wE);")) && Clouds.Contains(TEXT("return Most * Held / pow(pow(Most, 4.0) + pow(Held, 4.0), 0.25);")));

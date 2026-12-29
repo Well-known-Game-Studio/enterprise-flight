@@ -729,7 +729,8 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	float camKm = length(CamP) * 1.0e-5 - Rkm;
 	[branch] if (camKm > 20.0 && DeckL.x < 1.0 && Sh >= 0.0)
 	{
-		float tauFull = 4.0e-3 * Density * 0.75 * lerp(hCu, hSh * weak / scThin, ty) * (Zt - Zb) * 0.01;
+		// (As high as its clefts leave it.)
+		float tauFull = 4.0e-3 * Density * 0.75 * lerp(hCu * (1.0 - 0.35 * cleft), hSh * (1.0 - 0.35 * cleftS) * weak / scThin, ty) * (Zt - Zb) * 0.01;
 		float thinK = SlonkHighThin(camKm, e, ty, DeckL.x, tauFull);
 		dLow *= thinK;
 		xLow *= thinK;
@@ -896,8 +897,9 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	// face are.
 	gain *= SlonkGiantRingShadow(dw, SunW, normalize(BodyUp), RingIn, RingOut, RingOp, RingP, RingPSampler);
 	// (Less light finds its way into the clefts between a heap's billows: the shadow rays, which read the columns alone, do not
-	// see them.)
-	alb *= gain * Albedo * (1.0 - 0.3 * cleft * (1.0 - 0.7 * ty) * (1.0 - DeckL.x));
+	// see them. The heaps' and the sheets' alone: a storm's tower and its veil are not cleft.)
+	float ofLow = dLow / max(dLow + dSt + dAnv + dCi + dVeil, 1.0e-4);
+	alb *= gain * Albedo * (1.0 - 0.3 * cleft * ofLow * (1.0 - 0.7 * ty) * (1.0 - DeckL.x));
 	// (Brought under 1 by its brightest colour, not each on its own: clamped one by one, the bluest the gain lifts most
 	// was cut first, and the clouds came out warmer than the shell.)
 	// (slonk.Clouds.OrgDebug 1: the closed cells' share red, how far the pattern holds green; 2: the pattern's rank.)
