@@ -58,6 +58,7 @@ static TAutoConsoleVariable<float> CVarCloudsFadeKm(TEXT("slonk.Clouds.FadeKm"),
 static TAutoConsoleVariable<float> CVarGiantDeckShadowKm(TEXT("slonk.Giant.DeckShadowKm"), 0.f,
 	TEXT("How far round the camera the sun's cloud shadow map reaches over a giant's decks, km (0: 150, as elsewhere: the decks shadow themselves by marching, the map only shades the ship and the face)"));
 #include "Engine/Texture2D.h"
+#include "RenderUtils.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -550,7 +551,10 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 			if (!LightComp->bCastCloudShadows)
 			{
 				LightComp->bCastCloudShadows = true;
-				LightComp->bCastShadowsOnAtmosphere = true;
+				// (What stands in the sun shades the air only by a virtual shadow map. Without them, on Direct3D 11, the sky reads
+				// the one shadow map there is, which covers a little about the view, and half of a clear day's sky came out dark,
+				// with a hard edge. The clouds' shadow on the air is another matter: CloudShadowOnAtmosphereStrength.)
+				LightComp->bCastShadowsOnAtmosphere = UseVirtualShadowMaps(GMaxRHIShaderPlatform);
 				LightComp->CloudShadowStrength = CloudShadowStrength;
 				LightComp->CloudShadowExtent = 150.f;
 				// The shadow map ray-marches the layer per texel: 512 square cost 10 ms on an M1 Pro, 256 costs 3,
