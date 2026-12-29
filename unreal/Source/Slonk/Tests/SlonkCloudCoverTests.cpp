@@ -329,14 +329,14 @@ bool FSlonkCloudCoverHidesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the shaders' hiding is the CPU's"), Cover.Contains(TEXT("float thin = lerp(0.35, 0.18, smoothstep(0.35, 0.75, ty));"))
 		&& Cover.Contains(TEXT("lerp(thin, 1.0, smoothstep(0.1, 5.0, e))")) && Cover.Contains(TEXT("return lerp(h, 1.0, smoothstep(0.8, 1.0, Deck));")));
 	TestTrue(TEXT("the shader's heaps are cleft as these are"), Clouds.Contains(TEXT("cleft = (1.0 - smoothstep(0.2, 0.65, n.y)) * (1.0 - farW) * Tune.y;"))
-		&& Clouds.Contains(TEXT("SlonkHeapShape(s, 0.0, hCu * (1.0 - 0.35 * cleft), saturate(lump - 0.3 * cleft), 0.5);")) && Clouds.Contains(TEXT("lerp(hCu * (1.0 - 0.35 * cleft), hSh * (1.0 - 0.35 * cleftS) * weak / scThin, ty)")));
+		&& Clouds.Contains(TEXT("SlonkHeapShape(s, 0.0, hCu * (1.0 - 0.35 * cleft), saturate(lump - 0.3 * cleft), 0.5);")));
 	TestTrue(TEXT("the shaders' heaps stand as high as the CPU's"), Clouds.Contains(TEXT("return 0.05 + 0.3 * Up * Up * (3.0 - 2.0 * Up) + 0.65 * sqrt(Past);"))
 		&& Clouds.Contains(TEXT("return lerp(Rise, 1.0, smoothstep(0.5, 0.9, c));"))
 		&& Clouds.Contains(TEXT("float Held = Tile * 0.25 * (c + 0.15) / max(1.15 - c, 0.05) * lerp(1.0, 8.0, wE);")) && Clouds.Contains(TEXT("return Most * Held / pow(pow(Most, 4.0) + pow(Held, 4.0), 0.25);")));
 	TestTrue(TEXT("the shaders' thinning is the CPU's"), Clouds.Contains(TEXT("smoothstep(20.0, 200.0, CamKm) * (1.0 - OnDeck)"))
 		&& Clouds.Contains(TEXT("return pow(clamp(-log(1.0 - hides) / max(TauFull, 1.0e-3), 1.0e-3, 1.0), highW);")));
-	TestTrue(TEXT("the shaders' columns are measured as they are drawn: a weak sheet's density, a closed cell's thinner and denser deck"),
-		Clouds.Contains(TEXT("4.0e-3 * Density * 0.75 * lerp(hCu, hSh * weak / scThin, ty) * (Zt - Zb) * 0.01")) && Clouds.Contains(TEXT("full * (Rt - Rb) * 0.01")));
+	TestTrue(TEXT("the shaders' columns are measured as they are drawn: as high as their clefts leave them, a weak sheet's density, a closed cell's thinner and denser deck"),
+		Clouds.Contains(TEXT("4.0e-3 * Density * 0.75 * lerp(hCu * (1.0 - 0.35 * cleft), hSh * (1.0 - 0.35 * cleftS) * weak / scThin, ty) * (Zt - Zb) * 0.01")) && Clouds.Contains(TEXT("full * (Rt - Rb) * 0.01")));
 	return true;
 }
 
