@@ -61,6 +61,7 @@ Most missions are one to three situations and a few choices. A rarer kind is a p
 | One of our own boats | one of the ship's own shuttles comes home from an hour in which she was lost |
 | The assize | a court that judges the ship, and hears her on her own log |
 | A storm on its way | a star has flared, and a world with cities is in the way |
+| Who burned them | every city on a world went to glass, and there are ten hours to work out why |
 
 ## Science
 
