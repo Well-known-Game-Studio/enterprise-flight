@@ -1235,7 +1235,10 @@ if (water < 0.5 && lit > 0.0)
         float strong = byMap > 0.0 ? built.y : (inCity ? min(1.0, 0.5 + 0.6 * regionC) : 0.6 * townS);
         float onGround = (1.0 - smoothstep(0.07, 0.13, slope)) * (1.0 - geoBuilt) * (1.0 - smoothstep(0.3, 0.6, SlonkParkOf(float2(lx, ly), Rr, H)));
         float cover = (1.0 - smoothstep(0.97, 1.0, length(rel) / Rr)) * onGround * lerp(landOk * kept, built.x, byMap);
-        if (cover > 0.0)
+        // (None under what is glass whatever its edge does: SlonkBurnedGround.)
+        float4 blast = SlonkBlast(H, inCity, Rr);
+        bool underGlass = Glassed > 0.5 && blast.w > 0.5 && length(float2(lx, ly) - blast.xy) < 0.7 * blast.z;
+        [branch] if (cover > 0.0 && !underGlass)
         {
             float pitch = 3600.0 + 1400.0 * SlonkU(SlonkMix(H, 17u));
             float2 wid = float2(abs(dot(dpx, gX)) + abs(dot(dpy, gX)), abs(dot(dpx, gY)) + abs(dot(dpy, gY)));
@@ -1250,15 +1253,15 @@ if (water < 0.5 && lit > 0.0)
         }
         // A gone people's (Civilization.h's bGlassed): their streets under the dust, their traffic where it stopped, and the glass
         // the fire left at the heart of it, over parks and all.
-        if (Glassed > 0.5)
+        [branch] if (Glassed > 0.5)
         {
             float burned = (1.0 - smoothstep(0.97, 1.0, length(rel) / Rr)) * (1.0 - geoBuilt) * lerp(landOk * kept, built.x, byMap);
-            if (burned > 0.0)
+            [branch] if (burned > 0.0)
             {
                 // (Gone under the ground toward the town's edge, and toward where the next one's ground begins, which cut it in a line.)
                 float within = min((1.0 - length(rel) / Rr) / 0.4, (inCity ? sqrt(dc2) - sqrt(dc1) : sqrt(dt2) - sqrt(dt1)) / 0.12);
                 float3 burnCol = base; float burnRough = Rough;
-                float glassy = SlonkBurnedGround(float2(lx, ly), SlonkBlast(H, inCity, Rr), H, pixCm, within, bareGround, burnCol, burnRough);
+                float glassy = SlonkBurnedGround(float2(lx, ly), blast, H, pixCm, within, bareGround, burnCol, burnRough);
                 base = lerp(base, burnCol, burned); Rough = lerp(Rough, burnRough, burned);
                 Nrm = normalize(lerp(Nrm, Nn, 0.88 * glassy * burned));
                 geoGloss = max(geoGloss, glassy * burned);

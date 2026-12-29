@@ -79,10 +79,10 @@ float SlonkBurnedGround(float2 L, float4 B, uint H, float Wm, float Within, floa
 	const float Left = smoothstep(0.0, 1.0, saturate(Within) * (0.6 + 0.9 * D1)) * smoothstep(0.0, 0.15, Within);
 	Col = lerp(Ground, lerp(Col * 0.8, Ground * 0.85, 0.75 * Dust), Left);
 	Rough = lerp(Rough, 0.95, Dust);
-	if (B.w < 0.5) { return 0.0; }
 	const float2 P = L - B.xy;
 	const float R = length(P), Q = R / B.z;
-	if (Q > 5.0) { return 0.0; }
+	[branch]
+	if (B.w < 0.5 || Q > 5.0) { return 0.0; }
 	const float2 Dir = P / max(R, 1.0);
 	const float Ray = SlonkBdNoise(float3(Dir * 7.0, S + 7.0)), Fine = SlonkBdNoise(float3(Dir * 23.0, S + 9.0));
 	const float N = SlonkBdNoise(float3(P / (0.22 * B.z), S)), N2 = SlonkBdNoise(float3(P / (0.06 * B.z), S + 5.0));
@@ -92,16 +92,23 @@ float SlonkBurnedGround(float2 L, float4 B, uint H, float Wm, float Within, floa
 	Col = lerp(Col, float3(0.034, 0.03, 0.027) * (0.6 + 0.8 * N2), 0.92 * Scorch);
 	Rough = lerp(Rough, 0.92, Scorch);
 	const float Glass = (1.0 - smoothstep(0.96, 0.96 + max(0.05, 2.0 * Wm / B.z), Edge)) * smoothstep(0.25, 0.4, Left);
+	[branch]
 	if (Glass <= 0.0) { return 0.0; }
 	// Bottle-dark, swirled as it ran, and crazed as it cooled.
 	const float Sw = SlonkBdNoise(float3(P / 2600.0 + 2.2 * float2(N, N2), S + 11.0));
 	float3 G = lerp(float3(0.006, 0.012, 0.009), float3(0.03, 0.06, 0.042), Sw * Sw);
 	// (Plates some thirty metres across and others some six, their sides a little bent; each scale gone as its cracks come down to a pixel.)
-	const float2 Pw = P + 260.0 * (float2(N2, SlonkBdNoise(float3(P / 700.0, S + 13.0))) - 0.5);
-	// (Not every side parted: some run out part way.)
-	const float Part = 0.15 + 0.85 * smoothstep(0.35, 0.65, SlonkBdNoise(float3(P / 1900.0, S + 19.0)));
-	const float Craze = max(0.9 * Part * (1.0 - smoothstep(6.0, 18.0 + Wm, 3000.0 * SlonkBdPlates(Pw / 3000.0, H))) * (1.0 - smoothstep(30.0, 160.0, Wm)),
-		0.5 * (1.0 - smoothstep(3.0, 7.0 + Wm, 600.0 * SlonkBdPlates(Pw / 600.0, H ^ 0x51u))) * (1.0 - smoothstep(12.0, 50.0, Wm)));
+	float Craze = 0.0;
+	[branch]
+	if (Wm < 160.0)
+	{
+		const float2 Pw = P + 260.0 * (float2(N2, SlonkBdNoise(float3(P / 700.0, S + 13.0))) - 0.5);
+		// (Not every side parted: some run out part way.)
+		const float Part = 0.15 + 0.85 * smoothstep(0.35, 0.65, SlonkBdNoise(float3(P / 1900.0, S + 19.0)));
+		Craze = 0.9 * Part * (1.0 - smoothstep(6.0, 18.0 + Wm, 3000.0 * SlonkBdPlates(Pw / 3000.0, H))) * (1.0 - smoothstep(30.0, 160.0, Wm));
+		[branch]
+		if (Wm < 50.0) { Craze = max(Craze, 0.5 * (1.0 - smoothstep(3.0, 7.0 + Wm, 600.0 * SlonkBdPlates(Pw / 600.0, H ^ 0x51u))) * (1.0 - smoothstep(12.0, 50.0, Wm))); }
+	}
 	// Ash and dust on it, in drifts drawn out by one wind.
 	const float Wa = 6.2831853 * SlonkBdU(SlonkBdMix(H, 0xE6u));
 	const float2 Wd = float2(cos(Wa), sin(Wa)), Pd = float2(dot(P, Wd), dot(P, float2(-Wd.y, Wd.x)));
