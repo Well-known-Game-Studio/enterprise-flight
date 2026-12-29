@@ -364,6 +364,16 @@ Unsigned seed modulo three selects a single ring, two axially separated rings, o
 
 Slonk.Vessel.VulcanHulls checks geometry, slot coverage, dimensions, drive lighting and repeatable span. For a scale comparison stage the Enterprise-A with the Andorian cruiser (55), Vulcan cruiser (63) and Vulcan survey ship (61).
 
+## R77 — Vulcan split hulls and swept supports
+
+The [Vulcan ship survey from Ex Astris Scientia](https://www.ex-astris-scientia.org/schematics/vulcan_ships.htm) illustrates the narrow Surak (Suurok) hull and the D’Kyr’s horizontal outer hull. R77 adapts those two arrangements for the existing six seeds. Sizes, ring layouts and surface finishes are design choices.
+
+* Survey ships carry a continuous keel through the drive. Swept blades attach the dorsal and ventral rim to the keel. Tandem drives have two sets of blades. The stern has paired impulse pods.
+* Cruisers carry a broad forebody and a separate stern joined by a plated elliptical hull. Paired bearings tie the drives to the sides of this hull. The central opening is clear. The bearings are fixed and the collision model has not been changed to support flying through the drive.
+* The material uses the existing local-coordinate wear shader, with higher gloss on the copper trim. The blue inner channels and warm windows use separate emissive meshes.
+
+Use the R76 class, size and seed table. Slonk.Vessel.VulcanHulls checks for the survey spine, the open center of the cruiser and the additional beam of the outer hull.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.

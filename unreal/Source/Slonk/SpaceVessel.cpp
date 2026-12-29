@@ -1727,15 +1727,16 @@ static void VulcanFinish(UMaterialInstanceDynamic* Mat,float Length,int32 Seed,i
 {
 	if (!Mat) { return; }
 	Mat->SetScalarParameterValue(TEXT("WindowGlow"),0.f);
-	Mat->SetScalarParameterValue(TEXT("PlateStyle"),1.f);
+	Mat->SetScalarParameterValue(TEXT("Roughness"),Slot==2?.29f:Slot==3?.51f:.385f);
+	Mat->SetScalarParameterValue(TEXT("PlateStyle"),3.f);
 	Mat->SetScalarParameterValue(TEXT("PlateStrength"),Slot==1 || Slot==4 ? 0.f : .76f);
 	Mat->SetScalarParameterValue(TEXT("PlateRadius"),Length*.24f);
 	Mat->SetScalarParameterValue(TEXT("PlateRadial"),0.f);
-	Mat->SetScalarParameterValue(TEXT("PlateShear"),-.31f);
-	Mat->SetScalarParameterValue(TEXT("PlateCourses"),14.f);
+	Mat->SetScalarParameterValue(TEXT("PlateShear"),-.19f);
+	Mat->SetScalarParameterValue(TEXT("PlateCourses"),18.f);
 	Mat->SetScalarParameterValue(TEXT("PlateSeed"),float(uint32(Seed)%1024));
-	Mat->SetScalarParameterValue(TEXT("PlateContrast"),.24f);
-	Mat->SetScalarParameterValue(TEXT("PlateGloss"),.21f);
+	Mat->SetScalarParameterValue(TEXT("PlateContrast"),.32f);
+	Mat->SetScalarParameterValue(TEXT("PlateGloss"),.28f);
 	Mat->SetVectorParameterValue(TEXT("PlateTint"),FLinearColor(1.25f,.82f,.55f));
 }
 
