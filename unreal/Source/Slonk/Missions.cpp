@@ -25,6 +25,8 @@
 #include "StarStorm.h"
 #include "Inquest.h"
 #include "Sentry.h"
+#include "Ark.h"
+#include "SlonkGameMode.h"
 #include "Aurora.h"
 #include "Civilization.h"
 
@@ -287,7 +289,7 @@ namespace
 
 FString UMissionSubsystem::KindName(EMissionKind K)
 {
-	static const TCHAR* N[] = { TEXT("Survey"), TEXT("Rescue"), TEXT("Diplomacy"), TEXT("Delivery"), TEXT("Anomaly"), TEXT("Medical"), TEXT("Patrol"), TEXT("Contact"), TEXT("Derelict"), TEXT("Smuggler"), TEXT("Support"), TEXT("Assist"), TEXT("Explore"), TEXT("FirstContact"), TEXT("PreWarp"), TEXT("Beacon"), TEXT("Outpost"), TEXT("Colony"), TEXT("Starbase"), TEXT("Impact"), TEXT("TimeLoop"), TEXT("Leviathan"), TEXT("GlassWorld"), TEXT("LostBoat"), TEXT("Assize"), TEXT("StarStorm"), TEXT("Inquest"), TEXT("Sentry") };
+	static const TCHAR* N[] = { TEXT("Survey"), TEXT("Rescue"), TEXT("Diplomacy"), TEXT("Delivery"), TEXT("Anomaly"), TEXT("Medical"), TEXT("Patrol"), TEXT("Contact"), TEXT("Derelict"), TEXT("Smuggler"), TEXT("Support"), TEXT("Assist"), TEXT("Explore"), TEXT("FirstContact"), TEXT("PreWarp"), TEXT("Beacon"), TEXT("Outpost"), TEXT("Colony"), TEXT("Starbase"), TEXT("Impact"), TEXT("TimeLoop"), TEXT("Leviathan"), TEXT("GlassWorld"), TEXT("LostBoat"), TEXT("Assize"), TEXT("StarStorm"), TEXT("Inquest"), TEXT("Sentry"), TEXT("Ark") };
 	return (int32)K < (int32)EMissionKind::Count ? N[(int32)K] : TEXT("-");
 }
 FString UMissionSubsystem::SourceName(EMissionSource S) { static const TCHAR* N[] = { TEXT("Starfleet"), TEXT("Starbase"), TEXT("Event"), TEXT("Fleet") }; return (int32)S < 4 ? N[(int32)S] : TEXT("-"); }
@@ -380,8 +382,21 @@ double UMissionSubsystem::TravelDays(const FMission& M) const
 	if (M.TargetKind == EMissionTarget::None || M.TargetKind == EMissionTarget::Vessel) { return 0.0; }
 	FVector To;
 	// (A world of a star she has not been to since the ship was taken up again is as far off as its star.)
-	if (!AStarSystem::FindNamedLocation(GetWorld(), M.TargetName, To) && !(M.TargetKind == EMissionTarget::World && AStarSystem::FindNamedLocation(GetWorld(), StarOf(M.TargetName), To))) { return M.TargetKind == EMissionTarget::System ? 2.0 : 0.0; }
+	if (!AStarSystem::FindNamedLocation(GetWorld(), M.TargetName, To) && !(M.TargetKind == EMissionTarget::World && AStarSystem::FindNamedLocation(GetWorld(), StarBy(M.TargetName), To))) { return M.TargetKind == EMissionTarget::System ? 2.0 : 0.0; }
 	return UWarpDriveComponent::HoursFor(FVector::Dist(Last.Location, To), 7.0) / 24.0;
+}
+
+double UMissionSubsystem::DaysTo(const FString& Star) const
+{
+	FVector To;
+	return AStarSystem::FindNamedLocation(GetWorld(), Star, To) ? UWarpDriveComponent::HoursFor(FVector::Dist(Last.Location, To), 7.0) / 24.0 : -1.0;
+}
+
+FString UMissionSubsystem::StarBy(const FString& World) const
+{
+	FString Best;
+	for (const FArkPlace& P : ArkChart()) { if (P.Name.Len() > Best.Len() && (World == P.Name || World.StartsWith(P.Name + TEXT(" ")))) { Best = P.Name; } }
+	return Best.IsEmpty() ? StarOf(World) : Best;
 }
 
 FString UMissionSubsystem::StarOf(const FString& World)
@@ -476,6 +491,7 @@ void UMissionSubsystem::RenameTarget(const FString& OldName, const FString& NewN
 	// The stages' own places and the site chosen follow the same way.
 	auto Follow = [&](FString& N) { if (N == OldName) { N = NewName; bAny = true; } else if (N.StartsWith(OldName + TEXT(" "))) { N = NewName + N.RightChop(OldName.Len()); bAny = true; } };
 	for (FMission& M : Missions) { Follow(M.Site); FString Group = M.Group.ToString(); if (Group.StartsWith(OldName + TEXT(" "))) { Follow(Group); M.Group = FName(*Group); } for (FMissionStage& St : M.Stages) { if (St.bOwnTarget) { Follow(St.TargetName); } } }
+	for (FMission& M : Missions) { if (M.IsOpen() && M.Kind == EMissionKind::Ark) { RefreshArk(M); } }   // (its board has every star in reach by name)
 	if (bAny) { Dirty(); }
 }
 
@@ -542,7 +558,7 @@ void UMissionSubsystem::AdvanceSeconds(float Seconds, const FMissionShipState& S
 	{
 		const double Back = LastClockHours - H; NextOrdersHours -= Back; NextEventHours -= Back;
 		for (FMission& M : Missions) { if (M.FollowAtHours > 0.0) { M.FollowAtHours = FMath::Max(M.FollowAtHours - Back, 1.0e-3); } }
-		for (FMission& M : Missions) { if (M.Kind == EMissionKind::StarStorm || M.Kind == EMissionKind::Inquest || M.Kind == EMissionKind::Sentry) { M.DeadlineStardate -= Back / 24.0; } }   // (a storm, or a salvager, is as many hours off as it was; and people can keep warm as long)
+		for (FMission& M : Missions) { if (M.Kind == EMissionKind::StarStorm || M.Kind == EMissionKind::Inquest || M.Kind == EMissionKind::Sentry || M.Kind == EMissionKind::Ark) { M.DeadlineStardate -= Back / 24.0; } if (M.Kind == EMissionKind::Ark) { M.OfferedStardate -= Back / 24.0; } }   // (a storm, or a salvager, is as many hours off as it was; and people can keep warm as long)
 		if (UWorld* W = GetWorld()) { for (TActorIterator<APlanetBody> It(W); It; ++It) { It->SendStorm(FWorldStorm()); } }   // (and those that have gone by are not to come again)
 		DriveColdUntilHours -= Back;
 	}
@@ -560,7 +576,7 @@ void UMissionSubsystem::AdvanceSeconds(float Seconds, const FMissionShipState& S
 		NextOrdersHours = H + Rng.FRandRange(6.0, 14.0);
 		int32 Theirs = 0; for (const FMission& M : Missions) { if (M.IsOpen() && M.Source == EMissionSource::Starfleet) { ++Theirs; } }
 		// (No subspace reaches a ship held in a loop in time: the orders wait for her.)
-		if (Theirs < 2 && !IsHeldInTime()) { IssueOrders(); }
+		if (Theirs < 2 && !IsHeldInTime() && !bDevQuiet) { IssueOrders(); }
 	}
 	// A starbase's board, once per arrival.
 	if (Ship.bAlongside && !Ship.StationName.IsEmpty() && Ship.StationName != BoardPostedAt && !IsHeldInTime()) { BoardPostedAt = Ship.StationName; PostBoard(Ship.StationName); }
@@ -570,7 +586,7 @@ void UMissionSubsystem::AdvanceSeconds(float Seconds, const FMissionShipState& S
 	{
 		NextEventHours = H + Rng.FRandRange(1.0, 3.0);
 		int32 Events = 0; for (const FMission& M : Missions) { if (IsInHand(M)) { ++Events; } }
-		if (!Ship.bAlongside && !Ship.bUnderFire && !Ship.bAtWarp && Events == 0) { RollEvent(); }
+		if (!Ship.bAlongside && !Ship.bUnderFire && !Ship.bAtWarp && Events == 0 && !bDevQuiet) { RollEvent(); }
 	}
 	// A cold core does not answer the helm (the ship lets the drive go): Engineering says how long yet.
 	if (Ship.bAtWarp && !bWasAtWarp && IsDriveCold()) { Report(FString::Printf(TEXT("The core is cold, Captain: %.0f hours yet before she will go to warp."), FMath::Max(DriveColdHoursLeft(), 1.0)), FLinearColor(1.f, 0.75f, 0.5f), ECrewDepartment::Engineering); }
@@ -667,11 +683,13 @@ void UMissionSubsystem::AdvanceSeconds(float Seconds, const FMissionShipState& S
 			const bool bStirring = M.Marks.Contains(TEXT("Stirring"));
 			if (M.FollowAtHours > 0.0 && H >= M.FollowAtHours && !IsHeldInTime())
 			{
-				if (!bStirring) { InquestFollows(M); }
+				if (M.Marks.Contains(TEXT("Finding"))) { BookFollows(i); }
+				else if (!bStirring) { InquestFollows(M); }
 				// (There is one more on the board after that, and this one may be somewhere else by then.)
 				else if (RaiseSentry(FString(M.TargetName)) >= 0) { FMission& Was = Missions[i]; Was.Marks.Remove(TEXT("Stirring")); Was.Marks.AddUnique(TEXT("Stirred")); Was.FollowAtHours = Was.HoursLeft = 0.0; Dirty(); }
 			}
 			// All that is to be heard of it has been, and there are people down there: in a day or three they wake something.
+			else if (M.FollowAtHours <= 0.0 && !bStirring && BookTurnsUp(M)) { M.Marks.Add(TEXT("Finding")); M.HoursLeft = SlonkSentry::StirHours(M.Id + 1); M.FollowAtHours = H + M.HoursLeft; Dirty(); }
 			else if (M.FollowAtHours <= 0.0 && !bStirring && InquestStirs(M)) { M.Marks.Add(TEXT("Stirring")); M.HoursLeft = SlonkSentry::StirHours(M.Id); M.FollowAtHours = H + M.HoursLeft; Dirty(); }
 			continue;
 		}
@@ -725,7 +743,13 @@ void UMissionSubsystem::AdvanceSeconds(float Seconds, const FMissionShipState& S
 	{
 		FMission& M = Missions[i];
 		if (M.Kind != EMissionKind::Sentry) { continue; }
-		if (!M.IsOpen()) { if (M.FollowAtHours > 0.0 && H >= M.FollowAtHours && !IsHeldInTime()) { SentryFollows(M); } continue; }
+		if (!M.IsOpen())
+		{
+			// (And when all is heard of that, there may be a book.)
+			if (M.FollowAtHours > 0.0) { if (H >= M.FollowAtHours && !IsHeldInTime()) { if (M.Marks.Contains(TEXT("Finding"))) { BookFollows(i); } else { SentryFollows(M); } } }
+			else if (BookTurnsUp(M)) { M.Marks.Add(TEXT("Finding")); M.HoursLeft = SlonkSentry::StirHours(M.Id + 1); M.FollowAtHours = H + M.HoursLeft; Dirty(); }
+			continue;
+		}
 		if (M.State != EMissionState::Active) { continue; }
 		// (An engine that is tried and has nothing to run on takes her nowhere.)
 		const bool bThere = IsAtTarget(M) && (!Ship.bAtWarp || IsDriveCold());
@@ -758,6 +782,14 @@ void UMissionSubsystem::AdvanceSeconds(float Seconds, const FMissionShipState& S
 		const bool bLow = !Ship.bClearSpace;
 		if (bLow != M.Marks.Contains(TEXT("Low"))) { if (bLow) { M.Marks.Add(TEXT("Low")); } else { M.Marks.Remove(TEXT("Low")); } SentryPasses(M, !bLow); }
 		if (bLook && GetWorld() && !ASentry::FindByMission(GetWorld(), M.Id)) { SpawnSentry(M); }
+	}
+	// Those who got away: the days since the book was opened, and the stars that she comes to; and, found, whether she is still by them.
+	for (int32 i = 0; i < Missions.Num(); ++i)
+	{
+		FMission& M = Missions[i];
+		if (M.Kind != EMissionKind::Ark) { continue; }
+		if (!M.IsOpen()) { if (M.FollowAtHours > 0.0 && H >= M.FollowAtHours && !IsHeldInTime()) { ArkFollows(M); } continue; }
+		if (M.State == EMissionState::Active) { AdvanceArk(M, Ship, bFirstLook, bLook); }
 	}
 	Expire();
 	if (bSaveWanted) { SaveDelaySeconds -= RealSeconds; if (SaveDelaySeconds <= 0.f) { Save(); } }
@@ -808,6 +840,23 @@ bool UMissionSubsystem::IsAtInquest() const
 bool UMissionSubsystem::IsAtSentry() const
 {
 	for (const FMission& M : Missions) { if (M.State == EMissionState::Active && M.Kind == EMissionKind::Sentry && M.Marks.Contains(TEXT("Come")) && IsAtTarget(M)) { return true; } }
+	return false;
+}
+
+bool UMissionSubsystem::IsAtArk() const
+{
+	for (const FMission& M : Missions) { if (M.State == EMissionState::Active && M.Kind == EMissionKind::Ark && M.Stage > 0 && M.Marks.Contains(TEXT("Come")) && IsAtTarget(M)) { return true; } }
+	return false;
+}
+
+bool UMissionSubsystem::IsArkBy(const FString& Star) const
+{
+	for (const FMission& M : Missions)
+	{
+		if (M.State != EMissionState::Active || M.Kind != EMissionKind::Ark || M.Stage != 0) { continue; }
+		const TArray<FArkStar> Sky = ArkSky(M); const int32 At = SlonkArk::Taken(M.Gauges).Star;
+		if (Sky.IsValidIndex(At) && Sky[At].Name == Star) { return true; }
+	}
 	return false;
 }
 
@@ -2036,7 +2085,7 @@ void UMissionSubsystem::RefreshInquest(FMission& M)
 
 bool UMissionSubsystem::IsInHand(const FMission& M)
 {
-	return M.IsOpen() && M.Source == EMissionSource::Event && ((M.Kind != EMissionKind::Inquest && M.Kind != EMissionKind::Sentry) || M.Marks.Contains(FName(TEXT("Come"))));
+	return M.IsOpen() && M.Source == EMissionSource::Event && ((M.Kind != EMissionKind::Inquest && M.Kind != EMissionKind::Sentry && M.Kind != EMissionKind::Ark) || M.Marks.Contains(FName(TEXT("Come"))));
 }
 
 bool UMissionSubsystem::InquestBegun(const FMission& M)
@@ -2663,6 +2712,400 @@ void UMissionSubsystem::SentryFollows(FMission& M)
 	Dirty();
 }
 
+// ---- where they went ----
+
+TArray<FArkPlace> UMissionSubsystem::ArkChart() const
+{
+	// Our own first, by the sky's own table, and then the catalogue's in its own order: a star keeps its place whatever it is called.
+	const UWorld* W = GetWorld();
+	const ASlonkGameMode* G = W ? W->GetAuthGameMode<ASlonkGameMode>() : nullptr;
+	if (!G) { G = GetDefault<ASlonkGameMode>(); }
+	TArray<FArkPlace> Out;
+	auto Add = [&Out](const FString& Name, const FStarSystemSpec& Spec, bool bOurs)
+	{
+		FArkPlace& P = Out.AddDefaulted_GetRef();
+		P.Name = Name; P.At = AStarSystem::DirectionFromSky(Spec.RightAscensionHours, Spec.DeclinationDeg) * (double)Spec.DistanceLy;
+		P.Sun = Spec.StarClass; P.Other = Spec.CompanionClass; P.Kind = AStarSystem::StellarKindFor(Spec); P.bOurs = bOurs;
+	};
+	FStarSystemSpec Home; Home.DistanceLy = 0.f; Home.StarClass = EStarClass::G; Home.CompanionClass = EStarClass::None;
+	Add(G->HomeSystemName, Home, true); Out[0].Kind = EStellarKind::Ordinary;
+	for (const FStarSystemSpec& Spec : G->StarSystems) { Add(Spec.Name, Spec, true); }
+	if (const UExplorationSubsystem* X = Exploration()) { for (const FCatalogueEntry& E : X->GetCatalogue()) { Add(E.Name(), E.Spec, false); } }
+	return Out;
+}
+
+TArray<FArkPlace> UMissionSubsystem::ArkPlaces(int32 Hers) const
+{
+	TArray<FArkPlace> Chart = ArkChart();
+	const UFrontierSubsystem* F = Frontier();
+	for (int32 i = 0; i < Chart.Num(); ++i) { Chart[i].bOurs |= i != Hers && F && F->InSystem(Chart[i].Name).Num() > 0; }
+	return Chart;
+}
+
+FArkCase UMissionSubsystem::ArkStarFor(const FString& World) const
+{
+	// Not where the ship is, nor where there are people of ours by now, nor where another such ship was. And rather a star that she has
+	// not been all over already: something a mile long would have been seen.
+	const TArray<FArkStar> Sky = SlonkArk::Sky(ArkPlaces(INDEX_NONE), StarBy(World));
+	const APlanetBody* Body = StormWorld(GetWorld(), World);
+	const uint32 Seed = Body ? Body->GetAurora().Seed : GetTypeHash(World);
+	const UExplorationSubsystem* X = Exploration();
+	TSet<int32> Not, Rather;
+	for (int32 i = 0; i < Sky.Num(); ++i)
+	{
+		const FString& Star = Sky[i].Name;
+		if (Star == Last.SystemName) { Not.Add(i); }
+		if (const FCatalogueEntry* E = X ? X->Find(Star) : nullptr; E && E->State == EChartState::Surveyed) { Rather.Add(i); }
+	}
+	for (const FMission& M : Missions) { if (M.Kind == EMissionKind::Ark) { Not.Add(SlonkArk::Taken(M.Gauges).Star); } }
+	const FArkCase Best = SlonkArk::Choose(Sky, Seed, Not.Union(Rather));
+	return Best.Star != INDEX_NONE ? Best : SlonkArk::Choose(Sky, Seed, Not);
+}
+
+TArray<FArkStar> UMissionSubsystem::ArkSky(const FMission& M) const { return SlonkArk::Sky(ArkPlaces(SlonkArk::Taken(M.Gauges).Star), StarBy(M.Site)); }
+
+TArray<FArkStar> UMissionSubsystem::ArkMight(const FMission& M) const
+{
+	const FArkCase C = SlonkArk::Taken(M.Gauges);
+	TArray<FArkStar> Out;
+	if (M.Kind != EMissionKind::Ark || M.Stage != 0 || !C.bSky) { return Out; }
+	const TArray<FArkStar> Sky = ArkSky(M);
+	for (int32 i = 0; i < Sky.Num(); ++i) { if ((C.Been & (1 << i)) == 0 && (C.bWorked ? SlonkArk::CouldBe(Sky, C, i) : SlonkArk::InReach(Sky, C, i))) { Out.Add(Sky[i]); } }
+	Out.StableSort([](const FArkStar& A, const FArkStar& B) { return A.Ly < B.Ly; });
+	return Out;
+}
+
+double UMissionSubsystem::ArkDays(const FMission& M) const { return FMath::Max(Stardate() - M.OfferedStardate, M.ComeDays); }
+
+bool UMissionSubsystem::BookTurnsUp(const FMission& M) const
+{
+	// (Where nobody was let go and look, nobody finds it. Nor is there one from a world that nobody got away from.)
+	if (M.IsOpen() || M.State == EMissionState::Expired || M.Marks.Contains(FName(TEXT("Booked")))) { return false; }
+	const bool bRing = M.Kind == EMissionKind::Sentry;
+	const FMission* Was = bRing ? InquestAt(M.TargetName) : &M;
+	if (!Was) { return false; }
+	const FInquestCase Q = SlonkInquest::Taken(Was->Gauges);
+	if (!SlonkArk::Leaves(Q.Cause) || Q.Fate == EAshesFate::Open || Q.Fate == EAshesFate::Quiet) { return false; }
+	if (bRing) { const FSentryState S = SlonkSentry::Taken(M.Gauges); if (S.Fate == ESentryFate::Open || S.People <= 0) { return false; } }
+	// (Something is still to wake there, and it is with the last word of that.)
+	else if (SlonkSentry::Leaves(Q.Cause)) { return false; }
+	for (const FMission& Each : Missions) { if (Each.Kind == EMissionKind::Ark && Each.Site == M.TargetName) { return false; } }
+	return true;
+}
+
+int32 UMissionSubsystem::RaiseArk(const FString& World)
+{
+	if (!Roster() || World.IsEmpty() || Last.bUnderFire || IsHeldInTime()) { return -1; }
+	for (const FMission& M : Missions) { if (IsInHand(M) || (M.IsOpen() && M.Kind == EMissionKind::Ark)) { return -1; } }
+	if (ArkStarFor(World).Star == INDEX_NONE) { return -2; }
+	ForcedTarget = World; ForcedSite.Empty();
+	const int32 Id = RaiseEvent(EMissionKind::Ark);
+	ForcedTarget.Empty();
+	return Id;
+}
+
+void UMissionSubsystem::BookFollows(int32 Index)
+{
+	// (There may be one more on the board after it, and this one somewhere else by then.)
+	const FString World = Missions[Index].TargetName;
+	if (RaiseArk(World) == -1) { return; }   // (asked again)
+	FMission& Was = Missions[Index]; Was.Marks.Remove(TEXT("Finding")); Was.Marks.AddUnique(TEXT("Booked")); Was.FollowAtHours = Was.HoursLeft = 0.0; Dirty();
+}
+
+FString UMissionSubsystem::ArkText(const FMission& M) const
+{
+	auto Has = [&M](const TCHAR* Mark) { return M.Marks.Contains(FName(Mark)); };
+	const FArkCase C = SlonkArk::Taken(M.Gauges);
+	const TArray<FArkStar> Sky = ArkSky(M);
+	FString T;
+	if (M.Stage == 0)
+	{
+		const int32 Days = FMath::FloorToInt32(ArkDays(M) + 0.01);
+		T = FString::Printf(TEXT("Some of them got away. There was a ship, a mile long, and *four thousand* people went in her; and this is the book of her, kept by those who had built her and were not going. It says where she went, by the names that they had for the stars. She was slow, and she has had %d years."), M.Secret);
+		T += FString::Printf(TEXT(" The *%s*, an Orion salvager, has read it too. She sells people their own things back, and what cannot pay she sells to somebody else. She does not know which star it is either."), *M.Astern);
+		T += Days <= 0 ? FString(TEXT(" The book was opened today.")) : FString::Printf(TEXT(" It is *%d %s* since the book was opened."), Days, Days == 1 ? TEXT("day") : TEXT("days"));
+		T += TEXT("\nWhat the book has of the star:");
+		int32 Unread = 0;
+		for (int32 k = 0; k < (int32)EArkLine::Count; ++k) { if (C.Has((EArkLine)k)) { T += TEXT("\n- ") + SlonkArk::LineText(Sky, C, (EArkLine)k); } else { ++Unread; } }
+		if (Unread > 0) { T += FString::Printf(TEXT("\n- There %s more of it that nobody can read yet."), Unread == 1 ? TEXT("is one page") : *FString::Printf(TEXT("are %s pages"), Unread == 2 ? TEXT("two") : TEXT("three"))); }
+		if (!C.bSky) { T += TEXT("\nNobody has laid their sky over our chart yet. How far a star was from them, how bright it stood and how far from the others, is not what it is from here."); }
+		else
+		{
+			T += C.bWorked ? TEXT("\nWhat it could be, by all of that, as they saw it:") : TEXT("\nWhat is on our chart that she could have reached, as they saw it:");
+			for (const FArkStar& Each : ArkMight(M)) { T += TEXT("\n- ") + SlonkArk::RowText(Each); }
+			T += TEXT("\nStars that people of ours live by are left out: she would have been seen.");
+		}
+		FString Been; for (int32 i = 0; i < Sky.Num(); ++i) { if ((C.Been & (1 << i)) != 0) { Been += (Been.IsEmpty() ? TEXT("") : TEXT(", ")) + Sky[i].Name; } }
+		if (!Been.IsEmpty()) { T += FString::Printf(TEXT("\nWhere we have been, and she is not: *%s*."), *Been); }
+		T += TEXT("\nWhat to think of:");
+		T += TEXT("\n- There is nobody to ask whether it is right. The only way to know is to go there.");
+		T += FString::Printf(TEXT("\n- If the %s is there first she will take them off, a hold at a time, for as long as nobody stops her."), *M.Astern);
+		T += FString::Printf(TEXT("\n- *%d days* after the book was opened it will be too late to go."), (int32)SlonkArk::DaysToFind);
+		if (Has(TEXT("Pages")) && !Has(TEXT("AllRead"))) { T += FString::Printf(TEXT("\n- The %s has every page of it, and would sell them to us. Starfleet would be paying, and would remark on it."), *M.Astern); }
+		return T;
+	}
+	T = SlonkArk::HerText(C);
+	if (M.Stage == 1)
+	{
+		if (C.People < FArkCase::Started) { T += FString::Printf(TEXT(" The %s was here before us, and there are *%d* fewer in her than there were."), *M.Astern, FArkCase::Started - C.People); }
+		T += TEXT("\nWhat is known of her:");
+		if (!Has(TEXT("Hailed")) && !C.bLooked) { T += TEXT("\n- Nothing. She has been lying here for longer than there have been ships to find her."); }
+		if (Has(TEXT("Hailed"))) { T += TEXT("\n- ") + SlonkArk::HailText(C.Cause); }
+		if (C.bLooked) { T += TEXT("\n- ") + SlonkArk::LookText(C.Cause); }
+		T += C.bSure ? FString::Printf(TEXT("\n- What burned their home was *%s*: Starfleet's people have been over it, and are sure."), SlonkInquest::SaidText((int32)C.Cause))
+			: C.Said >= 0 ? FString::Printf(TEXT("\n- By our log what burned their home was *%s*. Nobody has been over it since who could say."), SlonkInquest::SaidText(C.Said)) : FString(TEXT("\n- Nobody has ever said what burned their home."));
+		T += TEXT("\nWhat to think of:");
+		T += TEXT("\n- They left while it was happening, or just before. What it was they have with them, in one way or another.");
+		T += TEXT("\n- How she is gone aboard cannot be taken back. Done wrong, it is they who pay for it first.");
+		T += TEXT("\n- If we go to warp, we have left them.");
+		return T;
+	}
+	T += TEXT("\n") + SlonkArk::AboardText(C);
+	const bool bRight = SlonkArk::IsLogRight(C);
+	if (!Has(TEXT("Told")))
+	{
+		T += TEXT("\nThey ask what became of home. They have a day for asking it, and have asked on every one of them.");
+		if (C.Said >= 0 && !bRight) { T += FString::Printf(TEXT(" Our log says that it was %s. Nobody who had seen this ship would say so: it was *%s*."), SlonkInquest::SaidText(C.Said), SlonkInquest::SaidText((int32)C.Cause)); }
+		else if (!bRight) { T += FString::Printf(TEXT(" Our log could not say. Having seen this ship, it can: it was *%s*."), SlonkInquest::SaidText((int32)C.Cause)); }
+		T += TEXT("\nWhat to think of:");
+		T += TEXT("\n- What they are told is what they will have. There is nobody else to ask, and they will write it down.");
+		if (!bRight) { T += C.Said >= 0 ? TEXT("\n- To put it right, we should have to put our own log right too. Starfleet has read it, and would remark on it.") : TEXT("\n- To tell them what it was, we should have to put it in our own log first. Starfleet has read that log as it is, and would remark on it."); }
+		if (C.Cause == EBurnedBy::Works) { T += TEXT("\n- They do not know what it was that they were warming their hands at."); }
+		T += TEXT("\n- If we go to warp, we have left them.");
+		return T;
+	}
+	T += FString::Printf(TEXT("\nThey have been told: %s."), C.Word == EArkWord::Nothing ? TEXT("that home does not answer") : C.Word == EArkWord::Gone ? TEXT("that there is nobody there") : *FString::Printf(TEXT("that it was %s"), SlonkInquest::SaidText(C.Word == EArkWord::Log ? SlonkArk::LogSays(C) : (int32)C.Cause)));
+	T += TEXT("\nNow it is where they go. What to think of:");
+	T += C.Place == EAshesFate::Sealed ? FString::Printf(TEXT("\n- %s has been kept, with a buoy over it. It is glass, mostly. It is theirs."), *M.Site)
+		: C.Place == EAshesFate::Robbed ? FString::Printf(TEXT("\n- %s is glass, and the best of what was under it is in our hold."), *M.Site) : FString::Printf(TEXT("\n- %s is glass, and what was under it has been sold."), *M.Site);
+	T += Has(TEXT("Ground")) ? FString(TEXT("\n- There is ground here that they could live on. It has nobody on it. They have never stood on any.")) : FString(TEXT("\n- There is no ground here that anybody could live on, or none that is not somebody's."));
+	T += C.Cause == EBurnedBy::Fever ? TEXT("\n- They could not be let out among other people, and they know it.") : C.Cause == EBurnedBy::Works ? TEXT("\n- Whatever they are given to keep warm by, it had better not be what they had.") : C.Cause == EBurnedBy::War ? TEXT("\n- Wherever they go, both halves of them go there.") : TEXT("\n- They have not been looked at by strangers before. They would rather not be, much.");
+	T += SlonkArk::IsBroken(C) ? TEXT("\n- She has no engine to be mended. If nobody takes them off her, this is where they stay.") : TEXT("\n- The next star that would do for them is nine hundred years off, as she goes. She would have to be mended first.");
+	T += TEXT("\n- A buoy costs nobody anything today. Starfleet would ask at once why that was all, and again when it heard how they were found.");
+	T += TEXT("\n- If we go to warp, we have left them, whatever they have been told.");
+	return T;
+}
+
+void UMissionSubsystem::RefreshArk(FMission& M)
+{
+	if (FMissionStage* St = M.Stages.IsValidIndex(M.Stage) ? &M.Stages[M.Stage] : nullptr) { St->Text = ArkText(M); }
+}
+
+void UMissionSubsystem::AdvanceArk(FMission& M, const FMissionShipState& Ship, bool bFirstLook, bool bLook)
+{
+	// (No word of anything reaches a ship held in a loop in time, nor do the days run out on her there.)
+	if (IsHeldInTime()) { M.DeadlineStardate = FMath::Max(M.DeadlineStardate, Stardate() + 1.0 / 24.0); }
+	if (M.Stage == 0)
+	{
+		// The days are the calendar's; one begun again between sessions takes none of them back.
+		const int32 Was = FMath::FloorToInt32(M.ComeDays + 0.01);
+		const double Now = Stardate() - M.OfferedStardate;
+		if (Now < M.ComeDays - 1.0e-3) { M.OfferedStardate = Stardate() - M.ComeDays; M.DeadlineStardate = M.OfferedStardate + SlonkArk::DaysToFind; Dirty(); } else { M.ComeDays = Now; }
+		if (FMath::FloorToInt32(M.ComeDays + 0.01) != Was) { RefreshArk(M); Dirty(); }
+		// Come to a star, she is there or she is not. (IsArkBy: nothing else comes up there first.)
+		if (!Ship.bAtWarp && !IsHeldInTime() && !Ship.SystemName.IsEmpty() && bLook)
+		{
+			const TArray<FArkStar> Sky = ArkSky(M);
+			FArkCase C = SlonkArk::Taken(M.Gauges);
+			const int32 Here = Sky.IndexOfByPredicate([&Ship](const FArkStar& S) { return S.Name == Ship.SystemName; });
+			if (Here != INDEX_NONE && Here == C.Star) { FindArk(M); return; }
+			if (Here != INDEX_NONE && SlonkArk::InReach(Sky, C, Here))
+			{
+				C.Been |= 1 << Here; SlonkArk::Keep(C, M.Gauges);
+				const FString Text = FString::Printf(TEXT("She is not here, Captain. Nothing like her has ever stopped at %s."), *Sky[Here].Name);
+				M.Log.Add(FString::Printf(TEXT("%.1f  %s was looked over for her. She is not there."), Stardate(), *Sky[Here].Name));
+				Report(Text, FLinearColor(1.f, 0.75f, 0.5f), ECrewDepartment::Science);
+				RefreshArk(M); Dirty();
+			}
+		}
+		if (Stardate() > M.DeadlineStardate) { FArkCase C = SlonkArk::Taken(M.Gauges); C.Fate = EArkFate::Missed; SlonkArk::Keep(C, M.Gauges); EndArk(M); }
+		return;
+	}
+	const bool bThere = IsAtTarget(M) && (!Ship.bAtWarp || IsDriveCold());
+	// (Taken up again she is somewhere else, and nobody ordered her away: there are the days to come back in.)
+	if (bFirstLook && !bThere)
+	{
+		M.Marks.Remove(TEXT("Come")); M.ComeDays = DaysToCome(M); M.DeadlineStardate = Stardate() + M.ComeDays; Dirty();
+	}
+	if (!M.Marks.Contains(TEXT("Come")))
+	{
+		M.DeadlineStardate = FMath::Min(M.DeadlineStardate, Stardate() + M.ComeDays);
+		if (bThere && !IsHeldInTime()) { M.Marks.AddUnique(TEXT("Come")); HelmStop = EHelmStop::Rote; Report(TEXT("She is where we left her, Captain, and as she was."), FLinearColor(0.75f, 0.9f, 1.f), ECrewDepartment::Science); Dirty(); }
+		else if (Stardate() > M.DeadlineStardate) { LeaveArk(M); }
+		return;
+	}
+	if (!bThere) { LeaveArk(M); return; }
+	M.DeadlineStardate = Stardate() + 1.0;
+	if (bLook && GetWorld() && !AArk::FindByMission(GetWorld(), M.Id))
+	{
+		const FArkCase C = SlonkArk::Taken(M.Gauges);
+		AArk* Body = AArk::Spawn(GetWorld(), CrewedShip(), C.Cause, SlonkArk::IsBroken(C), M.Id);
+		if (Body && C.Way != EArkWay::None) { Body->PutOut(); }
+		if (Body) { Body->SetDark(SlonkArk::IsHiding(C, M.Marks.Contains(TEXT("Hailed")))); }
+	}
+}
+
+void UMissionSubsystem::FindArk(FMission& M)
+{
+	FArkCase C = SlonkArk::Taken(M.Gauges);
+	const TArray<FArkStar> Sky = ArkSky(M);
+	C.People = SlonkArk::PeopleAfter(C, ArkDays(M));
+	SlonkArk::Keep(C, M.Gauges);
+	M.TargetKind = EMissionTarget::System; M.TargetName = Sky.IsValidIndex(C.Star) ? Sky[C.Star].Name : Last.SystemName;
+	M.Stage = 1; M.ScienceEarned += 120;
+	HelmStop = EHelmStop::Rote;   // (a leg of the autopilot that is not done would go to warp again, and that is going away from her)
+	M.Marks.AddUnique(TEXT("Come")); M.Marks.AddUnique(TEXT("Found"));
+	M.DeadlineStardate = Stardate() + 1.0;
+	const FString Rival = SlonkArk::RivalText(C, M.Astern);
+	const FString Text = TEXT("There is something here, Captain. It is a mile long, and as cold as a stone, and there is a drum in the middle of it that turns. That is her. She got here.");
+	M.Log.Add(FString::Printf(TEXT("%.1f  She was found, at %s. %s"), Stardate(), *M.TargetName, *Rival));
+	Report(Rival.IsEmpty() ? Text : Text + TEXT(" ") + Rival, FLinearColor(0.7f, 1.f, 0.8f), ECrewDepartment::Science);
+	if (UCrewRosterSubsystem* R = Roster()) { FCrewExperience E; E.Tag = TEXT("Discovery"); E.Intensity = 0.7f; E.Place = M.TargetName; E.bCaptainsChoice = true; E.Text = FString::Printf(TEXT("The ship that the people of %s had got away in was found, and there were people in her"), *M.Site); R->Experience(E); }
+	RefreshArk(M);
+	Dirty();
+}
+
+void UMissionSubsystem::ArkAfter(FMission& M, const FMissionOption& O, bool bSuccess)
+{
+	FArkCase C = SlonkArk::Taken(M.Gauges);
+	const auto Is = [&O](const TCHAR* N) { return O.Does == FName(N); };
+	auto Say = [&](const FString& Text) { if (Text.IsEmpty()) { return; } ActSaid += (ActSaid.IsEmpty() ? TEXT("") : TEXT(" ")) + Text; M.Log.Add(TEXT("      ") + Text); };
+	AArk* Body = AArk::FindByMission(GetWorld(), M.Id);
+	static const TPair<const TCHAR*, EArkWay> Ways[] = { { TEXT("Door"), EArkWay::Door }, { TEXT("Ends"), EArkWay::Ends }, { TEXT("Dark"), EArkWay::Dark }, { TEXT("Suits"), EArkWay::Suits }, { TEXT("Engine"), EArkWay::Engine } };
+	static const TPair<const TCHAR*, EArkWord> Words[] = { { TEXT("TellLog"), EArkWord::Log }, { TEXT("TellTrue"), EArkWord::True }, { TEXT("TellGone"), EArkWord::Gone }, { TEXT("TellNothing"), EArkWord::Nothing } };
+	if (Is(TEXT("Read")) && bSuccess)
+	{
+		for (int32 k = 0; k < (int32)EArkLine::Count; ++k) { if (!C.Has((EArkLine)k)) { C.Lines |= 1 << k; Say(SlonkArk::LineText(ArkSky(M), C, (EArkLine)k)); break; } }
+	}
+	else if (Is(TEXT("Sky"))) { C.bSky = true; }
+	else if (Is(TEXT("Buy")))
+	{
+		const TArray<FArkStar> Sky = ArkSky(M);
+		for (int32 k = 0; k < (int32)EArkLine::Count; ++k) { if (!C.Has((EArkLine)k)) { C.Lines |= 1 << k; Say(SlonkArk::LineText(Sky, C, (EArkLine)k)); } }
+		Think(M, -5);
+	}
+	else if (Is(TEXT("Work")))
+	{
+		C.bWorked = true;
+		const TArray<FArkStar> Sky = ArkSky(M);
+		TArray<FString> Can; for (int32 i = 0; i < Sky.Num(); ++i) { if (SlonkArk::CouldBe(Sky, C, i)) { Can.Add(Sky[i].Name); } }
+		Say(Can.Num() == 1 ? FString::Printf(TEXT("It is %s, or it is nothing that is on our chart."), *Can[0]) : FString::Printf(TEXT("It could be any of these: %s. More of the book would leave fewer."), *FString::Join(Can, TEXT(", "))));
+	}
+	else if (Is(TEXT("Hail"))) { Say(SlonkArk::HailText(C.Cause)); }
+	else if (Is(TEXT("Look"))) { C.bLooked = true; Say(SlonkArk::LookText(C.Cause)); }
+	for (const auto& W : Ways)
+	{
+		if (!Is(W.Key)) { continue; }
+		C.Way = W.Value;
+		if (W.Value != SlonkArk::SafeWay(C.Cause))
+		{
+			const int32 Lost = SlonkArk::LostBy(C, W.Value), Hurt = SlonkArk::HurtBy(C, W.Value); const float Blow = SlonkArk::BlowBy(C, W.Value);
+			Say(SlonkArk::HarmText(C.Cause)); C.People -= Lost;
+			if (Lost > 0) { Say(FString::Printf(TEXT("There are %d of them the fewer for it."), Lost)); }
+			UCrewRosterSubsystem* R = Roster(); AStarshipPawn* Ours = GetWorld() ? CrewedShip() : nullptr;
+			if (R && Lost > 0) { FCrewExperience E; E.Tag = TEXT("Loss.Civilians"); E.Intensity = 0.8f; E.Place = M.TargetName; E.bCaptainsChoice = true; E.Text = FString::Printf(TEXT("%d of those in the old ship at %s died of how they were come to"), Lost, *M.TargetName); R->Experience(E); }
+			if (R && Ours && Ours->Systems && Hurt > 0)
+			{
+				TArray<int32> Fit; for (const FCrewMember& Who : R->GetRoster()) { if (!Who.bHead && Who.IsFit() && Who.IsAboard()) { Fit.Add(Who.Id); } }
+				for (int32 k = 0; k < Hurt && Fit.Num() > 0; ++k) { const int32 At = Rng.RandRange(0, Fit.Num() - 1); Ours->Systems->HurtCrewMember(Fit[At], false, k == 0, M.TargetName); Fit.RemoveAtSwap(At); }
+			}
+			if (Ours && Ours->Systems && Blow > 0.f) { Ours->Systems->OnHit(Blow, Blow); }
+			if (Body && Blow > 0.f) { Body->Flare(C.Cause == EBurnedBy::Works); }
+		}
+		else if (Body) { Body->PutOut(); }
+		if (!SlonkArk::IsBroken(C)) { M.Marks.AddUnique(TEXT("Engine")); }
+		M.Log.Add(TEXT("      ") + SlonkArk::AboardText(C));   // (the board has it from now on)
+		if (SlonkArk::LogSays(C) >= 0) { M.Marks.AddUnique(TEXT("Log")); }
+		if (!SlonkArk::IsLogRight(C)) { M.Marks.AddUnique(TEXT("Wrong")); }
+		FString Ground; if (const UFrontierSubsystem* F = Frontier(); F && F->CanSettle(M.TargetName, Ground)) { M.Marks.AddUnique(TEXT("Ground")); }
+	}
+	for (const auto& W : Words) { if (Is(W.Key)) { C.Word = W.Value; Say(SlonkArk::ToldText(C)); } }
+	if (Body) { Body->SetDark(SlonkArk::IsHiding(C, Is(TEXT("Hail")) || M.Marks.Contains(TEXT("Hailed")))); }
+	if (Is(TEXT("Home"))) { C.Fate = EArkFate::Home; }
+	else if (Is(TEXT("Settle")))
+	{
+		// (The ground was looked at when she was gone aboard. The captain can have had it settled since.)
+		FString Ground; const UFrontierSubsystem* F = Frontier();
+		if (F && F->CanSettle(M.TargetName, Ground)) { C.Fate = EArkFate::Settled; }
+		else { M.Marks.Remove(TEXT("Ground")); Say(TEXT("Then somebody sees smoke in it. There are people there already, and they are ours.")); }
+	}
+	else if (Is(TEXT("Mend")) && bSuccess) { C.Fate = EArkFate::Mended; }
+	else if (Is(TEXT("Mark"))) { C.Fate = EArkFate::Marked; }
+	SlonkArk::Keep(C, M.Gauges);
+	if (C.Lines == SlonkArk::AllLines) { M.Marks.AddUnique(TEXT("AllRead")); }
+	if (C.Fate != EArkFate::Open) { EndArk(M); return; }
+	RefreshArk(M);
+	Dirty();
+}
+
+void UMissionSubsystem::LeaveArk(FMission& M)
+{
+	FArkCase C = SlonkArk::Taken(M.Gauges); C.Fate = EArkFate::Left; SlonkArk::Keep(C, M.Gauges);
+	EndArk(M);
+	ActSaid.Empty();   // (nobody did anything for it to be the answer to)
+}
+
+void UMissionSubsystem::EndArk(FMission& M)
+{
+	const FArkCase C = SlonkArk::Taken(M.Gauges);
+	UCrewRosterSubsystem* R = Roster();
+	auto Felt = [&](const TCHAR* Tag, float Intensity, const FString& Text) { if (R) { FCrewExperience E; E.Tag = Tag; E.Intensity = Intensity; E.Place = M.TargetName.IsEmpty() ? M.Site : M.TargetName; E.Text = Text; E.bCaptainsChoice = true; R->Experience(E); } };
+	M.Exit = SlonkArk::FateName(C.Fate); M.Standing = SlonkArk::RegardNow(C);
+	M.PassHours = 0.0; M.HoursLeft = 0.0;
+	if (C.Fate == EArkFate::Missed)
+	{
+		Report(FString::Printf(TEXT("Captain, the %s has put into an Orion port, and has been selling for a week. Whoever was in that ship, there is nobody in her now."), *M.Astern), FLinearColor(1.f, 0.6f, 0.5f), ECrewDepartment::Operations);
+		Felt(TEXT("Loss.Civilians"), 0.5f, FString::Printf(TEXT("There were people of %s still alive somewhere, and the ship did not find them in time"), *M.Site));
+		Close(M, EMissionState::Expired, TEXT("not found, by us"));
+		Dirty(); return;
+	}
+	M.HoursLeft = SlonkArk::WordHours; M.FollowAtHours = Hours() + M.HoursLeft;
+	if (AArk* Body = AArk::FindByMission(GetWorld(), M.Id)) { Body->End(C.Fate); }
+	FString Text, Why;
+	switch (C.Fate)
+	{
+	case EArkFate::Home: Text = TEXT("Starfleet's transports will be here in a week, and will take them. They have begun to pack. They have not much, and they are taking the doors."); Why = TEXT("sent home"); Felt(TEXT("Rescue"), 0.6f, FString::Printf(TEXT("The last people of %s were sent home"), *M.Site)); break;
+	case EArkFate::Settled:
+	{
+		if (UFrontierSubsystem* F = Frontier()) { F->Settle(M.TargetName, C.People, M.Site); }
+		Text = TEXT("The first boats go down that evening. They stand about on the ground, and look at the edge of it. Several of them lie down."); Why = TEXT("settled on a world of their own"); Felt(TEXT("Rescue"), 0.7f, FString::Printf(TEXT("The last people of %s were given ground to stand on"), *M.Site)); break;
+	}
+	case EArkFate::Mended: Text = TEXT("The engine is lit, and burns as it did when they were building it. She will be a long time going out of sight, and they stand at the windows for all of it."); Why = TEXT("mended, and gone on"); Felt(TEXT("Captain.Fair"), 0.5f, TEXT("The captain had an old ship mended for people who wanted to go on, and let them")); break;
+	case EArkFate::Marked: Text = TEXT("There is a buoy by them now, that says who they are and that somebody ought to come."); Why = TEXT("left where they are, with a buoy"); break;
+	default: Text = C.Way == EArkWay::None ? TEXT("There were people in her when we went.") : TEXT("We had been aboard, and they had begun to know us, and we went."); Why = TEXT("gone away from"); Felt(TEXT("Loss.Civilians"), 0.5f, TEXT("The ship had found four thousand people, and went away from them")); break;
+	}
+	ActSaid += (ActSaid.IsEmpty() ? TEXT("") : TEXT(" ")) + Text;
+	if (C.Fate == EArkFate::Left)
+	{
+		Report(Text, FLinearColor(1.f, 0.75f, 0.5f), ECrewDepartment::Operations);
+		M.Log.Add(TEXT("      ") + Text);
+		Close(M, EMissionState::Failed, Why); Think(M, M.Standing); ++Failed; PayScience(M, Text);
+		Report(FString::Printf(TEXT("%s: %s. Starfleet's regard: %+d."), *M.Title, *Why, M.Standing), FLinearColor(1.f, 0.6f, 0.5f));
+	}
+	else { M.ScienceEarned += C.Way == SlonkArk::SafeWay(C.Cause) ? 150 : 60; CompleteOutside(M, Why, Text); }
+	Dirty();
+}
+
+void UMissionSubsystem::ArkFollows(FMission& M)
+{
+	M.FollowAtHours = M.HoursLeft = 0.0;
+	const FArkCase C = SlonkArk::Taken(M.Gauges);
+	const int32 By = SlonkArk::RegardLater(C);
+	const FString Text = SlonkArk::WordText(C, M.TargetName);
+	M.Log.Add(FString::Printf(TEXT("%.1f  Word of it: %s"), Stardate(), *Text));
+	FStarfleetMessage Msg; Msg.Stardate = Stardate(); Msg.From = TEXT("Starfleet Command"); Msg.Subject = FString::Printf(TEXT("Those of %s"), *M.Site); Msg.MissionId = M.Id; Msg.Text = Text;
+	Inbox.Add(Msg);
+	Report(FString::Printf(TEXT("Captain, there is word of the old ship. %s"), *Text), By > 0 ? FLinearColor(0.6f, 1.f, 0.6f) : FLinearColor(1.f, 0.75f, 0.5f), ECrewDepartment::Operations);
+	if (UCrewRosterSubsystem* R = Roster())
+	{
+		FCrewExperience E; E.Place = M.TargetName; E.bCaptainsChoice = true; E.Intensity = 0.4f; E.Tag = By > 0 ? TEXT("Discovery") : TEXT("Captain.Unfair");
+		E.Text = By > 0 ? TEXT("There was good word of the people of the old ship") : TEXT("There was bad word of the people of the old ship");
+		R->Experience(E);
+	}
+	if (By != 0) { M.Regard = (M.Regard == FMission::NoRegard ? 0 : M.Regard) + By; AddStanding(By, FString::Printf(TEXT("%s: %s"), *M.Title, *M.Site)); }
+	Dirty();
+}
+
 // ---- generation ----
 
 FString UMissionSubsystem::CivilianName(FRandomStream& R) const
@@ -2676,6 +3119,7 @@ bool UMissionSubsystem::PickTarget(FMission& M, FRandomStream& R)
 	const bool bExpansion = M.Kind == EMissionKind::Outpost || M.Kind == EMissionKind::Colony || M.Kind == EMissionKind::Starbase;
 	if (!ForcedTarget.IsEmpty())
 	{
+		if (M.Kind == EMissionKind::Ark) { M.Site = ForcedTarget; M.TargetKind = EMissionTarget::None; return ArkStarFor(M.Site).Star != INDEX_NONE; }   // (where from: where to is for the captain to say)
 		if (bExpansion && HasOpenExpansion(M.Kind, M.Kind == EMissionKind::Colony ? ForcedSite : ForcedTarget)) { return false; }   // one order a system
 		M.TargetName = ForcedTarget; M.Site = ForcedSite;
 		M.TargetKind = M.Kind == EMissionKind::Colony || M.Kind == EMissionKind::Impact || M.Kind == EMissionKind::StarStorm || M.Kind == EMissionKind::Inquest || M.Kind == EMissionKind::Sentry ? EMissionTarget::World : EMissionTarget::System;
@@ -2755,6 +3199,14 @@ bool UMissionSubsystem::PickTarget(FMission& M, FRandomStream& R)
 		if (UWorld* World = GetWorld()) { for (TActorIterator<APlanetBody> It(World); It; ++It) { const double Far = It->IsGlassed() && !Had.Contains(It->GetDisplayName()) ? FVector::Dist(It->GetActorLocation(), Last.Location) : BestD; if (Far < BestD) { BestD = Far; Best = *It; } } }
 		if (!Best) { return false; }
 		M.TargetKind = EMissionTarget::World; M.TargetName = Best->GetDisplayName(); return true;
+	}
+	case EMissionKind::Ark:
+	{
+		const APlanetBody* Best = nullptr; double BestD = TNumericLimits<double>::Max();
+		TSet<FString> Had; for (const FMission& O : Missions) { if (O.Kind == EMissionKind::Ark) { Had.Add(O.Site); } }
+		if (UWorld* World = GetWorld()) { for (TActorIterator<APlanetBody> It(World); It; ++It) { const double Far = It->IsGlassed() && !Had.Contains(It->GetDisplayName()) ? FVector::Dist(It->GetActorLocation(), Last.Location) : BestD; if (Far < BestD) { BestD = Far; Best = *It; } } }
+		if (!Best) { return false; }
+		M.Site = Best->GetDisplayName(); M.TargetKind = EMissionTarget::None; return ArkStarFor(M.Site).Star != INDEX_NONE;
 	}
 	default: return true;   // the events bring their own target
 	}
@@ -3507,6 +3959,76 @@ FMission UMissionSubsystem::MakeMission(EMissionKind Kind, EMissionSource Source
 		RefreshSentry(M);
 		break;
 	}
+	case EMissionKind::Ark:
+	{
+		// A book, and in it a star by another people's names (Ark.h, ArkAfter): which one is for the captain to say, by going there; how
+		// they are come to when they are found is settled by what burned their home; and then there is what they are told, and where they go.
+		const APlanetBody* World = StormWorld(GetWorld(), M.Site);
+		const FMission* Was = InquestAt(M.Site);
+		FArkCase C;
+		if (Was) { const FInquestCase Q = SlonkInquest::Taken(Was->Gauges); C.Cause = Q.Cause; C.Said = Q.Said; C.Place = Q.Fate; M.Secret = Q.Years; }
+		else
+		{
+			// (Asked of the board: nobody has looked into it, and the place is as good as kept.)
+			M.Secret = World && World->IsGlassed() ? World->GetPeople().GoneYears : FInquestCase().Years;
+			C.Cause = SlonkInquest::CauseOf((World ? World->GetAurora().Seed : GetTypeHash(M.Site)) * 31u + (uint32)M.Secret); C.Place = EAshesFate::Sealed;
+		}
+		if (const int32 Asked = SlonkArk::DevCause(); Asked >= 0) { C.Cause = (EBurnedBy)Asked; }
+		if (!SlonkArk::Leaves(C.Cause)) { C.Cause = EBurnedBy::War; }
+		C.bSure = Was && C.Place == EAshesFate::Sealed;
+		{ const FArkCase To = ArkStarFor(M.Site); C.Star = To.Star; C.Spare = To.Spare; C.Shift = To.Shift; }
+		const TArray<FArkStar> Sky = ArkSky(M);
+		if (SlonkArk::DevCause() >= 0) { UE_LOG(LogTemp, Log, TEXT("Ark: dev: she is at %s"), Sky.IsValidIndex(C.Star) ? *Sky[C.Star].Name : TEXT("no star")); }
+		// (She who had a claim on the place has read it, and is as long on the way as anybody would be, when she has made up her mind.)
+		C.Rival = FMath::CeilToInt32((Sky.IsValidIndex(C.Star) ? UWarpDriveComponent::HoursFor(Sky[C.Star].Ly * AStarSystem::LightYearCm, 7.0) / 24.0 : 10.0) + (C.Place == EAshesFate::Sealed ? 14.0 : 6.0));
+		if (C.Place == EAshesFate::Robbed) { C.Lines |= 1 << (int32)EArkLine::Suns; }
+		if (C.Place == EAshesFate::Let || C.Place == EAshesFate::Stripped) { M.Marks.Add(TEXT("Pages")); }
+		SlonkArk::Keep(C, M.Gauges);
+		// (Hers is the claim, and she has read it; but where the place was hers to empty, word has come of what she took from it, and only
+		// what strangers had done was safe to take. Then it is somebody she had sold the book to.)
+		const bool bLost = Was && (C.Place == EAshesFate::Let || C.Place == EAshesFate::Stripped) && SlonkInquest::Taken(Was->Gauges).Cause != EBurnedBy::Strangers;
+		M.Astern = Was && !bLost && !Was->Astern.IsEmpty() ? Was->Astern : UniqueName(R, [&R]() { return FString(Pick(R, OrionShips)); });
+		M.Title = TEXT("Where they went"); M.Standing = 0;
+		M.Brief = C.Place == EAshesFate::Robbed ? FString::Printf(TEXT("Among what we brought up from under %s there is a book, and somebody has made out what it is. It is about a ship, and four thousand people who were not there when it burned."), *M.Site)
+			: C.Place == EAshesFate::Sealed ? FString::Printf(TEXT("Starfleet's people at %s have found a book under the glass, and have sent us what they can read of it. It is about a ship, and four thousand people who were not there when it burned."), *M.Site)
+			: FString::Printf(TEXT("There is a book for sale that came from under %s. The first pages are shown to anybody who asks. It is about a ship, and four thousand people who were not there when it burned."), *M.Site);
+		FMissionStage S0 = Stage(TEXT("The book"), FString(), true), S1 = Stage(TEXT("Alongside her"), FString(), true), S2 = Stage(TEXT("What is owed them"), FString(), true);
+		auto Act = [](FMissionStage& To, const FString& Text, const TCHAR* Does, S Skill, float Difficulty, D Party, float Hours, const TCHAR* Went, const TCHAR* Failed, int32 Science, int32 Next) -> FMissionOption&
+		{
+			FMissionOption O = Opt(*Text, Skill, Difficulty, Party, TEXT(""), TEXT(""), Went, Failed, Next, Next, false, 0.f, Science);
+			O.Hours = Hours; O.Does = Does; O.bSure = Difficulty <= 0.f; return To.Options.Add_GetRef(O);
+		};
+		// (A fresh crew carries each of the two that can be missed about nine times in ten.)
+		Act(S0, TEXT("Read more of the book"), TEXT("Read"), S::Operations, 85.f, D::Operations, 2.f, TEXT("Another page of it comes clear."), TEXT("It is two hours before anybody is sure of it: the page is a list of what they took with them to eat."), 30, 0).NotIfMark = TEXT("AllRead");
+		Act(S0, TEXT("Lay their sky over our chart"), TEXT("Sky"), S::Science, 0.f, D::Science, 1.f, TEXT("The lamps in the briefing room are put out, and there it is: their night, with our names on it."), TEXT(""), 40, 0).GivesMark = TEXT("Sky");
+		FMissionOption& Buy = Act(S0, FString::Printf(TEXT("Buy the rest of it from the %s"), *M.Astern), TEXT("Buy"), S::Diplomacy, 0.f, D::Command, 1.f, TEXT("She says that it is a pleasure, and counts it twice."), TEXT(""), 0, 0);
+		Buy.NeedsMark = TEXT("Pages"); Buy.NotIfMark = TEXT("AllRead");
+		FMissionOption& Work = Act(S0, TEXT("Have it worked out which of them it could be"), TEXT("Work"), S::Science, 0.f, D::Science, 24.f, TEXT("It takes them a day, and all of the briefing room."), TEXT(""), 0, 0);
+		Work.NeedsMark = TEXT("Sky"); Work.GivesMark = TEXT("Worked");
+		Act(S1, TEXT("Hail her"), TEXT("Hail"), S::Diplomacy, 0.f, D::Command, 0.f, TEXT("She is called on every band that they are known to have had."), TEXT(""), 0, 1).GivesMark = TEXT("Hailed");
+		Act(S1, TEXT("Go over her from outside"), TEXT("Look"), S::Science, 0.f, D::Science, 1.f, TEXT("She is gone over from end to end, at a walk, with everything the ship can see by."), TEXT(""), 60, 1).GivesMark = TEXT("Looked");
+		Act(S1, TEXT("Dock with her, and go in at the door"), TEXT("Door"), S::Command, 0.f, D::Command, 1.f, TEXT("There is a door, with a bell by it. They ring it."), TEXT(""), 0, 2);
+		Act(S1, TEXT("Send two boats, and go in at both ends in the same minute"), TEXT("Ends"), S::Command, 0.f, D::Command, 1.f, TEXT("Two boats go across, and there is a knock at each end of her in the same minute."), TEXT(""), 0, 2);
+		Act(S1, TEXT("Put our lamps out, lie off, and let them come to us"), TEXT("Dark"), S::Helm, 0.f, D::Helm, 3.f, TEXT("The ship puts her lamps out and lies still. It is three hours before a boat comes, with one very small light in it."), TEXT(""), 0, 2);
+		Act(S1, TEXT("Go across in suits, and let nobody in or out"), TEXT("Suits"), S::Medicine, 0.f, D::Medical, 2.f, TEXT("They go across in suits, and say through the glass why nobody is to shake hands."), TEXT(""), 0, 2);
+		Act(S1, TEXT("Go in by the engine, and put its fire out first"), TEXT("Engine"), S::Engineering, 0.f, D::Engineering, 2.f, TEXT("They go in by the engine, with everything the ship has for putting out a fire."), TEXT(""), 0, 2);
+		struct FTold { const TCHAR* Does; const TCHAR* Text; const TCHAR* Went; const TCHAR* Needs; };
+		static const FTold Told[] = {
+			{ TEXT("TellLog"), TEXT("Tell them what burned it, as our log has it"), TEXT("They are told all of it, as the log has it."), TEXT("Log") },
+			{ TEXT("TellTrue"), TEXT("Tell them what it was, and put our log right"), TEXT("They are told all of it, as it can be seen to have been."), TEXT("Wrong") },
+			{ TEXT("TellGone"), TEXT("Tell them only that there is nobody there now"), TEXT("They are told that there is nobody there now."), nullptr },
+			{ TEXT("TellNothing"), TEXT("Tell them only that home does not answer"), TEXT("They are told that home does not answer."), nullptr } };
+		for (const FTold& Each : Told) { FMissionOption& Tell = Act(S2, Each.Text, Each.Does, S::Command, 0.f, D::Command, 0.f, Each.Went, TEXT(""), 0, 2); Tell.GivesMark = TEXT("Told"); if (Each.Needs) { Tell.NeedsMark = Each.Needs; } }
+		Act(S2, TEXT("Have them taken home"), TEXT("Home"), S::Command, 0.f, D::Command, 0.f, TEXT("They are asked whether they would like to go home, and they take some time to understand the question."), TEXT(""), 0, 2).NeedsMark = TEXT("Told");
+		FMissionOption& Settle = Act(S2, TEXT("Find them ground here, and put them down on it"), TEXT("Settle"), S::Operations, 0.f, D::Operations, 8.f, TEXT("There is a valley with a river in it. They are shown a picture of it, and ask how it is kept from falling out."), TEXT(""), 0, 2);
+		Settle.NeedsMark = TEXT("Told"); Settle.NeedsMark2 = TEXT("Ground");
+		FMissionOption& Mend = Act(S2, TEXT("Mend her, and let them go on"), TEXT("Mend"), S::Engineering, 84.f, D::Engineering, 4.f, TEXT("She is as good as when they built her, and that was good."), TEXT("There is a part of her that nobody aboard either ship can put a name to, and it is that part. It will have to be tried again."), 80, 2);
+		Mend.NeedsMark = TEXT("Told"); Mend.NeedsMark2 = TEXT("Engine");
+		Act(S2, TEXT("Leave them where they are, and set a buoy by them"), TEXT("Mark"), S::Operations, 0.f, D::Operations, 0.f, TEXT("The buoy is set. They ask what it is for."), TEXT(""), 0, 2).NeedsMark = TEXT("Told");
+		M.Stages = { S0, S1, S2 };
+		RefreshArk(M);
+		break;
+	}
 	default: break;
 	}
 	return M;
@@ -3544,6 +4066,7 @@ int32 UMissionSubsystem::RaiseEvent(EMissionKind Kind)
 	if (M.Id < 0) { return -1; }
 	M.State = EMissionState::Active; if (Kind != EMissionKind::Impact) { M.DeadlineStardate = Stardate() + (Kind == EMissionKind::Beacon ? 10.0 : 2.0); }
 	if (Kind == EMissionKind::Inquest || Kind == EMissionKind::Sentry) { M.ComeDays = DaysToCome(M); M.DeadlineStardate = Stardate() + M.ComeDays; }
+	if (Kind == EMissionKind::Ark) { M.ComeDays = 0.0; M.DeadlineStardate = Stardate() + SlonkArk::DaysToFind; }
 	M.Log.Add(FString::Printf(TEXT("%.1f  %s"), Stardate(), *M.Brief));
 	Place(M);
 	Missions.Add(M);
@@ -3652,6 +4175,7 @@ void UMissionSubsystem::AfterOption(FMission& M, const FMissionOption& O, bool b
 	case EMissionKind::StarStorm: StormAfter(M, O, bSuccess); break;
 	case EMissionKind::Inquest: InquestAfter(M, O, bSuccess); break;
 	case EMissionKind::Sentry: SentryAfter(M, O, bSuccess); break;
+	case EMissionKind::Ark: ArkAfter(M, O, bSuccess); break;
 	case EMissionKind::Impact:
 	{
 		if (M.Stage == 1 && !bOver && bSuccess && O.Skill == ECrewSkill::Operations) { M.bEvacuated = true; }
@@ -4039,6 +4563,7 @@ int32 UMissionSubsystem::DevSpawnAt(EMissionKind Kind, EMissionSource Source, co
 	{
 		M.State = EMissionState::Active; if (Kind != EMissionKind::Impact) { M.DeadlineStardate = Stardate() + 1.0; }
 		if (Kind == EMissionKind::Inquest || Kind == EMissionKind::Sentry) { M.ComeDays = DaysToCome(M); M.DeadlineStardate = Stardate() + M.ComeDays; }
+		if (Kind == EMissionKind::Ark) { M.ComeDays = 0.0; M.DeadlineStardate = Stardate() + SlonkArk::DaysToFind; }
 		M.Log.Add(FString::Printf(TEXT("%.1f  %s"), Stardate(), *M.Brief));
 	}
 	else
@@ -4097,6 +4622,7 @@ bool UMissionSubsystem::Abandon(int32 Id, FString& OutReply)
 		}
 		// (People have called, and nobody is coming: they lift by themselves, whatever they show it.)
 		if (M.Kind == EMissionKind::Sentry && M.State == EMissionState::Active) { LeaveSentry(M); OutReply = SlonkSentry::Taken(M.Gauges).bUp ? TEXT("It is left as it was") : TEXT("They are left to it"); return true; }
+		if (M.Kind == EMissionKind::Ark && M.State == EMissionState::Active && M.Stage > 0) { LeaveArk(M); OutReply = TEXT("They are left where they are"); return true; }
 		const bool bWasActive = M.State == EMissionState::Active;
 		Close(M, EMissionState::Abandoned, TEXT("by the captain's decision"));
 		if (bWasActive && M.Source != EMissionSource::Event) { Think(M, -(M.Standing / 2)); ++Failed; }
@@ -4259,13 +4785,14 @@ bool UMissionSubsystem::Act(int32 Id, int32 Option, FMissionOutcome& Out, FStrin
 	if (!St || !St->Options.IsValidIndex(Option)) { OutReply = TEXT("No such option"); return false; }
 	if (St->bAtTarget && !IsAtTarget(M)) { OutReply = FString::Printf(TEXT("%s is not in range; make for %s first"), *M.TargetName, *M.TargetName); return false; }
 	if ((M.Kind == EMissionKind::Inquest || M.Kind == EMissionKind::Sentry) && !M.Marks.Contains(TEXT("Come"))) { OutReply = IsHeldInTime() ? TEXT("Nothing begun down there would outlast the loop") : TEXT("We have only now come to it"); return false; }
+	if (M.Kind == EMissionKind::Ark && (IsHeldInTime() || (M.Stage > 0 && !M.Marks.Contains(TEXT("Come"))))) { OutReply = IsHeldInTime() ? TEXT("Nothing that was read or done in here would outlast the loop") : TEXT("We have only now come back to them"); return false; }
 	UCrewRosterSubsystem* R = Roster();
 	if (!R) { OutReply = TEXT("No crew"); return false; }
 	const FMissionOption O = St->Options[Option];
-	const bool bLeviathan = M.Kind == EMissionKind::Leviathan, bGlass = M.Kind == EMissionKind::GlassWorld, bBoat = M.Kind == EMissionKind::LostBoat, bCourt = M.Kind == EMissionKind::Assize, bStorm = M.Kind == EMissionKind::StarStorm, bInquest = M.Kind == EMissionKind::Inquest, bSentry = M.Kind == EMissionKind::Sentry;
+	const bool bLeviathan = M.Kind == EMissionKind::Leviathan, bGlass = M.Kind == EMissionKind::GlassWorld, bBoat = M.Kind == EMissionKind::LostBoat, bCourt = M.Kind == EMissionKind::Assize, bStorm = M.Kind == EMissionKind::StarStorm, bInquest = M.Kind == EMissionKind::Inquest, bSentry = M.Kind == EMissionKind::Sentry, bArk = M.Kind == EMissionKind::Ark;
 	if (!M.Offers(O))
 	{
-		OutReply = bInquest ? (M.Learned(O) ? TEXT("That has been looked into: it is on the board") : TEXT("That cannot be done as things stand")) : bCourt ? TEXT("That has been heard: it is on the board") : bBoat ? TEXT("There is no more to be had that way: it is on the board") : bSentry ? (M.Learned(O) || M.Closed(O) ? TEXT("That is done already: it is on the board") : TEXT("That cannot be done as things stand")) : bGlass || bStorm ? TEXT("That is done already: it is on the board") : M.Learned(O) ? (bLeviathan ? TEXT("That is known already: it is on the board") : TEXT("That is known already: it is in the watch's report"))
+		OutReply = bInquest ? (M.Learned(O) ? TEXT("That has been looked into: it is on the board") : TEXT("That cannot be done as things stand")) : bCourt ? TEXT("That has been heard: it is on the board") : bBoat ? TEXT("There is no more to be had that way: it is on the board") : bSentry || bArk ? (M.Learned(O) || M.Closed(O) ? TEXT("That is done already: it is on the board") : TEXT("That cannot be done as things stand")) : bGlass || bStorm ? TEXT("That is done already: it is on the board") : M.Learned(O) ? (bLeviathan ? TEXT("That is known already: it is on the board") : TEXT("That is known already: it is in the watch's report"))
 			: M.Closed(O) ? (bLeviathan ? TEXT("That was given, and not wanted") : TEXT("That way is closed: it was tried, and refused"))
 			: M.Done(O) ? TEXT("That is done already, this watch") : TEXT("Nobody aboard knows to try that yet");
 		return false;

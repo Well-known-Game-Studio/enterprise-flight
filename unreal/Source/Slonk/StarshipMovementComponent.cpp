@@ -614,6 +614,8 @@ void UStarshipMovementComponent::StartGlide(APlanetBody* Body, const FTransform&
 	GlideLift = 0.0;
 	GlideLeastKeelCm = TNumericLimits<double>::Max(); GlideMostLiftCm = 0.0;
 	GlideBody = Body;
+	// (Her place is taken from the ground as it is now, so that what is with her goes round by what it turns from now on.)
+	CarryBody = Body; CarryBodyQuat = Body->GetActorQuat();
 	GlideEndAltitudeCm = EndAltitudeCm;
 	GlideSeconds = FMath::Max(Seconds, 0.5f);
 	GlideAge = 0.f;

@@ -12,7 +12,7 @@
 #include "Missions.generated.h"
 
 UENUM(BlueprintType)
-enum class EMissionKind : uint8 { Survey = 0, Rescue, Diplomacy, Delivery, Anomaly, Medical, Patrol, Contact, Derelict, Smuggler, Support, Assist, Explore, FirstContact, PreWarp, Beacon, Outpost, Colony, Starbase, Impact, TimeLoop, Leviathan, GlassWorld, LostBoat, Assize, StarStorm, Inquest, Sentry, Count UMETA(Hidden) };
+enum class EMissionKind : uint8 { Survey = 0, Rescue, Diplomacy, Delivery, Anomaly, Medical, Patrol, Contact, Derelict, Smuggler, Support, Assist, Explore, FirstContact, PreWarp, Beacon, Outpost, Colony, Starbase, Impact, TimeLoop, Leviathan, GlassWorld, LostBoat, Assize, StarStorm, Inquest, Sentry, Ark, Count UMETA(Hidden) };
 
 UENUM(BlueprintType)
 enum class EMissionSource : uint8 { Starfleet = 0, Starbase, Event, Fleet, Count UMETA(Hidden) };
@@ -86,7 +86,7 @@ struct FMissionOption
 	UPROPERTY(BlueprintReadOnly) int32 ExitStanding = 0;
 	/** What the act is by the rules of its own kind of mission, where the kind has rules of its own (a world under
 	 *  glass: GlassAfter; one of the ship's own boats: BoatAfter; the assize: AssizeAfter; a storm: StormAfter; an inquest: InquestAfter; what still runs over a burned
-	 *  world: SentryAfter). */
+	 *  world: SentryAfter; those who got away from one: ArkAfter). */
 	UPROPERTY(BlueprintReadOnly) FName Does;
 };
 
@@ -145,7 +145,8 @@ struct FMission
 	UPROPERTY(BlueprintReadOnly) bool bEvacuated = false;
 	/** An impact: hours of ship's time from the making to the rock's landing. */
 	UPROPERTY(BlueprintReadOnly) double ImpactHours = 0.0;
-	/** What still runs, or an inquest: the days there were to come in, by how far off she was when it was raised (or taken up again). */
+	/** What still runs, or an inquest: the days there were to come in, by how far off she was when it was raised (or taken up again).
+	 *  Where they went: the days that have gone by since the book was opened, till she is found; and then the same. */
 	UPROPERTY(BlueprintReadOnly) double ComeDays = 0.0;
 	/** An impact: the rock itself is done with (gone wide, broken or landed), whatever became of the mission. */
 	UPROPERTY() bool bRockResolved = false;
@@ -166,7 +167,7 @@ struct FMission
 	UPROPERTY(BlueprintReadOnly) FName Exit;
 	/** The particulars rolled for this one (which answer is the right one, and the like). */
 	UPROPERTY() int32 Secret = 0;
-	/** How things stand in a mission that keeps a state of its own (SlonkGlass::Keep, SlonkBoat::Keep, SlonkAssize::Keep, SlonkStarStorm::Keep, SlonkInquest::Keep, SlonkSentry::Keep), and what
+	/** How things stand in a mission that keeps a state of its own (SlonkGlass::Keep, SlonkBoat::Keep, SlonkAssize::Keep, SlonkStarStorm::Keep, SlonkInquest::Keep, SlonkSentry::Keep, SlonkArk::Keep), and what
 	 *  has come of each act so far, a line an act, for the board. */
 	UPROPERTY() TArray<int32> Gauges;
 	UPROPERTY(BlueprintReadOnly) TArray<FString> Chronicle;
@@ -244,6 +245,9 @@ enum class EGlassOutcome : uint8 { Struck = 0, Broken };
 /** And what they did to a thing left running over a burned world: the first shot into it, as much again, and the shot that broke it. */
 enum class ESentryOutcome : uint8 { Struck = 0, Again, Broken };
 struct FSentryState;
+struct FArkCase;
+struct FArkPlace;
+struct FArkStar;
 /** What the helm is to do about something that has just come up: let go of the rote, or take all the way off her. */
 enum class EHelmStop : uint8 { None = 0, Rote, All };
 
@@ -288,6 +292,8 @@ public:
 	double TravelDays(const FMission& M) const;
 	/** The star a world goes round, by the world's name ("Vashti" of "Vashti II"): empty when it is not named so. */
 	static FString StarOf(const FString& World);
+	/** The same by the chart, where the star may have been given a name that ends as a world's does ("Sigma V"). */
+	FString StarBy(const FString& World) const;
 	/** How long an inquest, or what still runs, waits for her to come: some days, and never fewer than it takes. */
 	double DaysToCome(const FMission& M) const;
 	/** The sector's own happenings (exploration): an event of this kind now, active at once; -1 when it cannot be made. */
@@ -302,6 +308,16 @@ public:
 	/** There are people under something that still runs over a burned world, and they are calling: -1 when the ship could not answer,
 	 *  or has something else in hand. */
 	int32 RaiseSentry(const FString& World);
+	/** The book of a ship that some of a burned world's people got away in, on the board now. -1 where the ship has something in hand,
+	 *  or there is one open; -2 where there is no star that it could be of. */
+	int32 RaiseArk(const FString& World);
+	/** The stars that a book could mean, ours first and then the catalogue's; and the sky of the world that a mission's book is from. */
+	TArray<FArkPlace> ArkChart() const;
+	TArray<FArkStar> ArkSky(const FMission& M) const;
+	/** Where she might be, as the board has it, nearest their world first: what she could have reached, or what the book still fits, less where we have been. None till their sky is on the chart. */
+	TArray<FArkStar> ArkMight(const FMission& M) const;
+	/** The days that it is to a star from where the ship is, at warp 7; -1 where there is none of that name. */
+	double DaysTo(const FString& Star) const;
 	/** Something of space's own that the ship is in the middle of, so that nothing else is brought to her. (A burned world that she
 	 *  has not gone to is not.) */
 	static bool IsInHand(const FMission& M);
@@ -332,6 +348,10 @@ public:
 	bool IsAtInquest() const;
 	/** The ship is by something that still runs over a burned world: hours spent by what is done, at x1. */
 	bool IsAtSentry() const;
+	/** She lies by a ship full of people who got away from a burned world. */
+	bool IsAtArk() const;
+	/** One of them is by this star, and has not been found yet. */
+	bool IsArkBy(const FString& Star) const;
 	/** Something has just come alongside: the helm's rote is to be let go, the once (an autopilot leg that went to
 	 *  warp of itself would leave it astern unasked). Or it stands where it is, and she must stop to be by it. */
 	EHelmStop TakeHelmStop() { const EHelmStop Stop = HelmStop; HelmStop = EHelmStop::None; return Stop; }
@@ -415,6 +435,9 @@ public:
 	void DevRemember(FName What) { Legacy.AddUnique(What); }
 	/** As if the game had just been loaded: nothing is known of where the ship was. */
 	void DevTakeUpAgain() { LastClockHours = -1.0; }
+	/** Dev: nothing comes up by itself for the rest of the session, so that one of them can be played or filmed alone. */
+	void DevQuiet() { bDevQuiet = true; }
+	bool IsDevQuiet() const { return bDevQuiet; }
 	void DevPutCoreOut(double ForHours) { PutCoreOut(ForHours); }
 	/** The fleet ship's own work ended (done or failed): whatever of ours was on it closes. */
 	void FleetWorkOver(int32 MissionId, bool bTheirSuccess);
@@ -571,6 +594,23 @@ private:
 	void LeaveSentry(FMission& M);
 	void EndSentry(FMission& M);
 	void SentryFollows(FMission& M);
+	/** Where they went (Ark.h): the star that they made for (none: INDEX_NONE); the days
+	 *  since the book was opened; whether there is one to turn up at a place, and the board told of it; the words of the board; the
+	 *  days going by, a star come to; she found; what an act came to; gone away from; how it was left; and the word that came of it. */
+	FArkCase ArkStarFor(const FString& World) const;
+	/** The chart, with every star that people of ours live by by now marked so (but not Hers: she was there before them). */
+	TArray<FArkPlace> ArkPlaces(int32 Hers) const;
+	double ArkDays(const FMission& M) const;
+	bool BookTurnsUp(const FMission& M) const;
+	void BookFollows(int32 Index);
+	FString ArkText(const FMission& M) const;
+	void RefreshArk(FMission& M);
+	void AdvanceArk(FMission& M, const FMissionShipState& Ship, bool bFirstLook, bool bLook);
+	void FindArk(FMission& M);
+	void ArkAfter(FMission& M, const FMissionOption& O, bool bSuccess);
+	void LeaveArk(FMission& M);
+	void EndArk(FMission& M);
+	void ArkFollows(FMission& M);
 	/** The storm the mission being made is of (RaiseStorm); none with no strength. */
 	FWorldStorm StormToTell;
 	/** Closed from outside the captain's choices (the rock missed): complete, paid, reported. */
@@ -615,6 +655,7 @@ private:
 	float SaveDelaySeconds = 0.f;
 	/** The clock's last reading, to notice it going back (a new complement starts it over). */
 	double LastClockHours = -1.0;
+	bool bDevQuiet = false;
 	/** What earlier missions left behind them (saved), and the ship's hour a cold core is lit again (saved). */
 	TArray<FName> Legacy;
 	double DriveColdUntilHours = 0.0, DriveColdForHours = 0.0;

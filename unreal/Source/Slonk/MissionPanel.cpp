@@ -4,6 +4,7 @@
 #include "LcarsPanels.h"
 #include "CrewPanel.h"
 #include "Sentry.h"
+#include "Ark.h"
 #include "SlonkUIRoot.h"
 #include "StarshipHUD.h"
 #include "CrewRoster.h"
@@ -101,6 +102,7 @@ void UMissionPanel::NativeOnActivated()
 {
 	Super::NativeOnActivated();
 	Option = -1;   // (nothing is chosen from the last time it was open)
+	if (CameOf.bCourse) { CameOf = FCameOf(); }   // (nor is a course laid in then any news: she may be there by now)
 	// On the mission to steer by, when nothing is chosen.
 	if (const UMissionSubsystem* M = Missions()) { if (!M->Find(SelectedId)) { if (const FMission* O = M->Objective()) { SelectedId = O->Id; } else if (M->Open().Num() > 0) { SelectedId = M->Open()[0]->Id; } } }
 }
@@ -122,18 +124,24 @@ void UMissionPanel::SetCourse()
 	if (Show == FleetList) { Dest = SelectedShip; }
 	else if (Sel && M->TargetKindOf(*Sel) == EMissionTarget::Station && M->TargetNameOf(*Sel) == TEXT("a starbase")) { Dest = NearestStarbase(); }   // (any will do)
 	else if (Sel && M->TargetKindOf(*Sel) != EMissionTarget::None) { Dest = M->TargetNameOf(*Sel); }
+	SetCourseTo(Dest, Sel, Sel && Show != FleetList && M->TargetKindOf(*Sel) == EMissionTarget::World);
+}
+
+void UMissionPanel::SetCourseTo(const FString& Dest, const FMission* Sel, bool bWorld)
+{
+	const UMissionSubsystem* M = Missions();
 	FString Said; bool bOk = false;
-	if (Dest.IsEmpty()) { Said = TEXT("There is no place to make for in this one"); }
+	if (Dest.IsEmpty()) { Said = Sel && Sel->Kind == EMissionKind::Ark && Sel->Stage == 0 ? (M->ArkMight(*Sel).Num() > 0 ? TEXT("Which star it is, the board does not say: choose one of them to make for") : TEXT("Nobody can say yet which star to make for")) : TEXT("There is no place to make for in this one"); }
 	else if (AStarshipHUD* H = GetHUD())
 	{
 		bOk = H->SetNavTargetByName(Dest);
 		// (A world of a star she has not been to since the ship was taken up again is on nobody's chart yet: its star is.)
-		const FString Star = !bOk && Sel && Show != FleetList && M->TargetKindOf(*Sel) == EMissionTarget::World ? UMissionSubsystem::StarOf(Dest) : FString();
+		const FString Star = !bOk && bWorld && M ? M->StarBy(Dest) : FString();
 		if (!Star.IsEmpty() && H->SetNavTargetByName(Star)) { bOk = true; Said = FString::Printf(TEXT("Course laid in for %s. %s will be on the chart when we are there"), *Star, *Dest); }
 		else { Said = bOk ? FString::Printf(TEXT("Course laid in for %s"), *Dest) : FString::Printf(TEXT("%s is not on the chart (out of the system, or away)"), *Dest); }
 	}
 	Say(Said, bOk);
-	if (Sel) { CameOf.Mission = Sel->Id; CameOf.bGood = bOk; CameOf.Tag = bOk ? TEXT("Course set") : TEXT("No course"); CameOf.Text = Said + TEXT("."); CameOf.Check.Reset(); ++CameOf.Serial; }
+	if (Sel) { CameOf.Mission = Sel->Id; CameOf.bGood = bOk; CameOf.Tag = bOk ? TEXT("Course set") : TEXT("No course"); CameOf.Text = Said + TEXT("."); CameOf.Check.Reset(); CameOf.bCourse = true; ++CameOf.Serial; }
 }
 
 FString UMissionPanel::NearestStarbase() const
@@ -265,6 +273,12 @@ void UMissionPanel::Due(const FMission& M, FString& Figure, FString& Word) const
 		const bool bAny = SlonkSentry::Taken(M.Gauges).People > 0;
 		Figure = bAny ? TEXT("Up") : TEXT("None"); Word = bAny ? TEXT("they are out") : TEXT("got out"); return;
 	}
+	if (M.Kind == EMissionKind::Ark && M.State == EMissionState::Active)
+	{
+		const int32 Days = FMath::FloorToInt32(M.ComeDays + 0.01);
+		if (M.Stage == 0) { Figure = FString::FromInt(Days); Word = Days == 1 ? TEXT("day gone") : TEXT("days gone"); return; }
+		if (M.Marks.Contains(TEXT("Come"))) { Figure = TEXT("Here"); Word = TEXT("she is found"); return; }
+	}
 	if (M.State == EMissionState::Active && M.PassHours > 0.0 && Sub)
 	{
 		const double Left = Sub->PassHoursLeft(M); const int32 N = FMath::FloorToInt(Left + 0.01);
@@ -305,6 +319,13 @@ FString UMissionPanel::DueText(const FMission& M) const
 		case EMissionKind::Sentry:
 			if (!M.Marks.Contains(TEXT("Come"))) { break; }
 			return M.Marks.Contains(TEXT("Up")) ? FString(M.Marks.Contains(TEXT("Low")) ? TEXT("The ship has still to go up past it") : TEXT("There is nobody under it, and no hurry")) : bNow ? FString(TEXT("Their boat's cells are empty")) : FString::Printf(TEXT("Their boat has %.0f %s in its cells"), Left, bOne ? TEXT("hour") : TEXT("hours"));
+		case EMissionKind::Ark:
+		{
+			const int32 Days = FMath::FloorToInt32(M.ComeDays + 0.01);
+			if (M.Stage == 0) { return Days <= 0 ? FString(TEXT("The book was opened today")) : FString::Printf(TEXT("%d %s since the book was opened"), Days, Days == 1 ? TEXT("day") : TEXT("days")); }
+			if (!M.Marks.Contains(TEXT("Come"))) { break; }
+			return TEXT("She is here, and in no hurry");
+		}
 		case EMissionKind::LostBoat: return bNow ? FString(TEXT("It is opening")) : FString::Printf(TEXT("It opens in %.0f %s work"), Left, bOne ? TEXT("hour's") : TEXT("hours'"));
 		default: break;
 		}
@@ -672,8 +693,20 @@ void UMissionPanel::FillChoices(const FMission& M)
 	{
 		Put(Aside, MakeChoice(FString::Printf(TEXT("A spare choice, number %d, that says rather more about itself than there is room for on the one line"), i + 1), TEXT("Even, 2 h"), Lcars::Lilac, Option == SpareOption + i, [this, i]() { Option = SpareOption + i; }), 0.f, 6.f);
 	}
+	// (A ship that is at one star or another, and nobody knows which: a course for any of them is laid in from here.)
+	const TArray<FArkStar> Stars = M.State == EMissionState::Active ? Sub->ArkMight(M) : TArray<FArkStar>();
+	if (Stars.Num() > 0)
+	{
+		Put(Aside, Lcars::MakeText(WidgetTree, TEXT("Set course, at warp 7"), 15.f, Lcars::Peach, false, true), 12.f, 8.f);
+		for (const FArkStar& Each : Stars)
+		{
+			const double Days = Sub->DaysTo(Each.Name); const int32 N = FMath::Max(FMath::RoundToInt32(Days), 1);
+			Put(Aside, MakeChoice(Each.Name, Days < 0.0 ? FString() : FString::Printf(TEXT("%d %s"), N, N == 1 ? TEXT("day") : TEXT("days")), Lcars::Sky, false, [this, Id, Name = Each.Name]() { SetCourseTo(Name, Missions() ? Missions()->Find(Id) : nullptr, false); }), 0.f, 6.f);
+		}
+	}
 	if (!bHere) { Put(AsideFoot, MakePill(TEXT("Set course"), Sub->TargetNameOf(M), Lcars::Sky, [this]() { SetCourse(); }, Lcars::AllRound(31.f)), 14.f, 0.f); }
 	else if (Option >= 0) { FillFoot(M, Option); }
+	else if (!St->Options.ContainsByPredicate([&M](const FMissionOption& O) { return M.Offers(O); })) { PutPara(TEXT("There is nothing more to be done here. The rest is to go and see."), Lcars::Dim, AsideFoot, 14.f); }
 	else
 	{
 		const bool bOrders = St->Options.ContainsByPredicate([&M](const FMissionOption& O) { return M.Offers(O) && UMissionSubsystem::IsStanding(M, O); });
@@ -892,11 +925,11 @@ bool UMissionPanel::Do(int32 Index)
 		Option = -1;
 		return true;
 	}
-	CameOf.Mission = Id; ++CameOf.Serial;
+	CameOf.Mission = Id; CameOf.bCourse = false; ++CameOf.Serial;
 	if (!bOk) { CameOf.bGood = false; CameOf.Tag = TEXT("Not done"); CameOf.Text = Sentence(Reply) + TEXT("."); CameOf.Check.Reset(); Say(Reply, false); return false; }
 	CameOf.bGood = Out.bSuccess; CameOf.Tag = bOrder ? TEXT("Ordered") : Out.bSuccess ? TEXT("Carried") : TEXT("Failed"); CameOf.Text = Out.Text; CameOf.Check = bOrder ? FString() : Out.CheckSummary;
 	Say(Out.CheckSummary, Out.bSuccess, 12.f);
-	Say(Out.Text, Out.bSuccess, 14.f);
+	Say(SlonkProse::Plain(Out.Text), Out.bSuccess, 14.f);   // (a notice has no way to mark a word)
 	Option = -1;
 	return true;
 }

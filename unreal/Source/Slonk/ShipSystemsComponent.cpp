@@ -269,7 +269,7 @@ void UShipSystemsComponent::TickMissions(float DeltaTime, const TArray<FString>&
 		if (S->Movement) { S->Movement->SetThrottle(0.0); }
 		Report(EStation::Helm, M->IsBeforeTheBench() ? TEXT("All stop, Captain, and I gave no such order. She answers to impulse. The warp drive does not answer at all.") : TEXT("All stop, Captain: at any speed worth the name we should be past it before it was looked at."), FLinearColor(1.f, 0.85f, 0.5f));
 	}
-	if (Stop == EHelmStop::Rote && (M->IsCompanyAlongside() || M->IsHourComing()) && S->AutopilotState != 0)   // (not for one already left astern)
+	if (Stop == EHelmStop::Rote && (M->IsCompanyAlongside() || M->IsHourComing() || M->IsAtArk()) && S->AutopilotState != 0)   // (not for one already left astern)
 	{
 		S->SetAutopilot(0, 0.0, 0.f);
 		if (S->Movement) { S->Movement->SetThrottle(0.0); }
