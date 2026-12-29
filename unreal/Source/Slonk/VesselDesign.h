@@ -59,9 +59,17 @@ namespace SlonkDesign
 	void BuildAndorian(EStarshipClass Class, int32 Seed, float Length, UDynamicMesh* Hull,
 		UDynamicMesh* Glow, UDynamicMesh* Warm, TArray<FRunningLight>& Lamps);
 
+	inline bool IsVulcan(EStarshipClass Class)
+	{
+		return Class==EStarshipClass::VulcanSurvey || Class==EStarshipClass::VulcanCruiser;
+	}
+
+	void BuildVulcan(EStarshipClass Class,int32 Seed,float Length,UDynamicMesh* Hull,
+		UDynamicMesh* Glow,UDynamicMesh* Warm,TArray<FRunningLight>& Lamps);
+
 	inline bool UsesPlating(EStarshipClass Class)
 	{
-		return IsFleetClass(Class) || IsKlingon(Class) || IsRomulan(Class) || IsOrion(Class) || IsAndorian(Class);
+		return IsFleetClass(Class) || IsKlingon(Class) || IsRomulan(Class) || IsOrion(Class) || IsVulcan(Class) || IsAndorian(Class);
 	}
 
 	void BuildRomulan(EStarshipClass Class, int32 Seed, float Length, UDynamicMesh* Hull,

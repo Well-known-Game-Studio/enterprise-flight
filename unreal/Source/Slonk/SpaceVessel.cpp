@@ -1554,13 +1554,32 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 	FShipLayout Lay;
 	FShipCtx C{ HM, GM, WarmMesh, Rng, L, Lay };
 	const EStarshipClass BuiltClass = SlonkDesign::ResolveShip(ShipClass, Rng);
+	if (SlonkDesign::IsVulcan(BuiltClass))
+	{
+		WindowSaucerRadius=0.f;
+		WindowHullMinX=L;
+		WindowHullMaxX=-L;
+		HullColor=FLinearColor(Rng.FRandRange(.45f,.58f),.152f,.085f);
+		HullAccentColors={FLinearColor(.055f,.027f,.028f),FLinearColor(.71f,.364f,.164f),
+			FLinearColor(.255f,.063f,.035f),FLinearColor(.85f,.63f,.395f)};
+		HullMetallic=.52f;
+		HullRoughness=.38f;
+		GlowColor=FLinearColor(.135f,.62f,1.f);
+		WarmGlowColor=FLinearColor(1.f,.65f,.31f);
+		GlowIntensity=14.f;
+		SlonkDesign::BuildVulcan(BuiltClass,Seed,L,HM,GM,WarmMesh,PendingLights);
+		return;
+	}
 	if (SlonkDesign::IsAndorian(BuiltClass))
 	{
 		WindowSaucerRadius=0.f;
 		WindowHullMinX=L;
 		WindowHullMaxX=-L;
-		const float Tint=Rng.FRandRange(.89f,1.11f);
-		HullColor=FLinearColor(.18f,.31f*Tint,.47f*Tint);
+		const float Tint=Rng.FRandRange(.87f,1.1f);
+		const FLinearColor Paints[]={FLinearColor(.135f,.245f,.415f),FLinearColor(.22f,.34f,.44f),
+			FLinearColor(.12f,.28f,.38f)};
+		HullColor=Paints[uint32(Seed)%3]*Tint;
+		HullColor.A=1.f;
 		HullAccentColors={FLinearColor(.024f,.052f,.094f),FLinearColor(.35f,.54f,.66f),
 			FLinearColor(.095f,.142f,.205f),FLinearColor(.73f,.81f,.83f)};
 		HullMetallic=.62f;
@@ -1704,18 +1723,37 @@ static void CruiserFinish(UMaterialInstanceDynamic* Mat, bool Refit, float Lengt
 	Mat->SetVectorParameterValue(TEXT("PlateTint"),FLinearColor(1.35f,1.08f,.58f));
 }
 
+static void VulcanFinish(UMaterialInstanceDynamic* Mat,float Length,int32 Seed,int Slot)
+{
+	if (!Mat) { return; }
+	Mat->SetScalarParameterValue(TEXT("WindowGlow"),0.f);
+	Mat->SetScalarParameterValue(TEXT("PlateStyle"),1.f);
+	Mat->SetScalarParameterValue(TEXT("PlateStrength"),Slot==1 || Slot==4 ? 0.f : .76f);
+	Mat->SetScalarParameterValue(TEXT("PlateRadius"),Length*.24f);
+	Mat->SetScalarParameterValue(TEXT("PlateRadial"),0.f);
+	Mat->SetScalarParameterValue(TEXT("PlateShear"),-.31f);
+	Mat->SetScalarParameterValue(TEXT("PlateCourses"),14.f);
+	Mat->SetScalarParameterValue(TEXT("PlateSeed"),float(uint32(Seed)%1024));
+	Mat->SetScalarParameterValue(TEXT("PlateContrast"),.24f);
+	Mat->SetScalarParameterValue(TEXT("PlateGloss"),.21f);
+	Mat->SetVectorParameterValue(TEXT("PlateTint"),FLinearColor(1.25f,.82f,.55f));
+}
+
 static void AndorianFinish(UMaterialInstanceDynamic* Mat,float Length,int32 Seed,int Slot)
 {
 	if (!Mat) { return; }
 	Mat->SetScalarParameterValue(TEXT("WindowGlow"),0.f);
 	Mat->SetScalarParameterValue(TEXT("PlateStyle"),3.f);
-	Mat->SetScalarParameterValue(TEXT("PlateStrength"),Slot==1 || Slot==4 ? 0.f : .67f);
+	const float Wear=.76f+.23f*FRandomStream(Seed).FRand();
+	const float Finish[]={.425f,.58f,.27f,.53f,.315f};
+	Mat->SetScalarParameterValue(TEXT("Roughness"),Finish[Slot]);
+	Mat->SetScalarParameterValue(TEXT("PlateStrength"),Slot==1 || Slot==4 ? 0.f : Slot==2 ? .48f : Wear);
 	Mat->SetScalarParameterValue(TEXT("PlateRadius"),Length*.22f);
 	Mat->SetScalarParameterValue(TEXT("PlateRadial"),0.f);
 	Mat->SetScalarParameterValue(TEXT("PlateShear"),.22f);
 	Mat->SetScalarParameterValue(TEXT("PlateCourses"),18.f);
 	Mat->SetScalarParameterValue(TEXT("PlateSeed"),float(uint32(Seed)%1024));
-	Mat->SetScalarParameterValue(TEXT("PlateContrast"),.17f);
+	Mat->SetScalarParameterValue(TEXT("PlateContrast"),.315f);
 	Mat->SetScalarParameterValue(TEXT("PlateGloss"),.26f);
 	Mat->SetVectorParameterValue(TEXT("PlateTint"),FLinearColor(.61f,.87f,1.16f));
 }
@@ -1771,6 +1809,11 @@ void AProceduralStarship::OnMeshesBuilt()
 {
 	ResetCloak();
 	const EStarshipClass Built=GetBuiltClass();
+	if (SlonkDesign::IsVulcan(Built))
+	{
+		VulcanFinish(HullMID,SizeCm,Seed,0);
+		for (int I=0; I<AccentMIDs.Num(); ++I) { VulcanFinish(AccentMIDs[I],SizeCm,Seed,I+1); }
+	}
 	if (SlonkDesign::IsAndorian(Built))
 	{
 		AndorianFinish(HullMID,SizeCm,Seed,0);
@@ -1842,6 +1885,7 @@ void AProceduralStarship::OnMeshesBuilt()
 			EchoHullMIDs[i]->SetScalarParameterValue(TEXT("Metallic"), HullMetallic);
 			EchoHullMIDs[i]->SetScalarParameterValue(TEXT("Specular"), HullSpecular);
 			ApplyWindowParams(EchoHullMIDs[i]);
+			if (SlonkDesign::IsVulcan(Built)) { VulcanFinish(EchoHullMIDs[i],SizeCm,Seed,0); }
 			if (SlonkDesign::IsAndorian(Built)) { AndorianFinish(EchoHullMIDs[i],SizeCm,Seed,0); }
 			if (SlonkDesign::IsOrion(Built)) { OrionFinish(EchoHullMIDs[i],Built,SizeCm,Seed,0); }
 			if (SlonkDesign::IsRomulan(Built)) { RomulanFinish(EchoHullMIDs[i],Built,SizeCm,Seed,0); }

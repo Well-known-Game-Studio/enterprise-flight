@@ -349,6 +349,21 @@ Use the R74 sizes and seeds for matched comparisons. Each command section has an
 
 The markings and bay shutter are static geometry. Slonk.Vessel.AndorianHulls checks outboard impulse coverage and drive light separation alongside the R74 invariants.
 
+## R76 — Andorian finishes and Vulcan ring drives
+
+The Andorian families retain the R75 dimensions and seed mapping. Each wing layout selects a different blue alloy finish. Seeded plating wear is strongest on the armor, reduced on the polished rails and disabled on the enamel and recesses. A raised split-spear emblem sits on the dorsal neck. Compare seeds 51, 55 and 59 against R75.
+
+The Vulcan generator uses an annular cross-section revolved around local X. The inner luminous channel, exterior casing, edge bands and radial ribs share a center and radius. Each hull has a tapered keel, layered command section and paired tail pods. The survey ship uses vertical supports. The cruiser has a wider bow, broader engineering hull and four diagonal supports.
+
+| Class | SizeCm | Single | Tandem | Concentric |
+| --- | ---: | ---: | ---: | ---: |
+| VulcanSurvey | 18600 | 60 | 61 | 62 |
+| VulcanCruiser | 35200 | 63 | 64 | 65 |
+
+Unsigned seed modulo three selects a single ring, two axially separated rings, or a smaller ring within the outer drive. The seed also changes radius and paint. Sizes and insignia are original design choices. The classes are opt-in. No changes to traffic selection, propulsion behavior or missions.
+
+Slonk.Vessel.VulcanHulls checks geometry, slot coverage, dimensions, drive lighting and repeatable span. For a scale comparison stage the Enterprise-A with the Andorian cruiser (55), Vulcan cruiser (63) and Vulcan survey ship (61).
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.

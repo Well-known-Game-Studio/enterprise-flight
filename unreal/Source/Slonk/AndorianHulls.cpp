@@ -81,6 +81,20 @@ namespace SlonkDesign
 			const double Top=FMath::Lerp(.088,.058,(A-Root)/(.067-Root));
 			Block(J==0?4:2,{A,0,Top-.006},{.013,.05,.016});
 		}
+		// Raised enamel shield on the flat part of the spine. The twin barbs
+		// flank a separate ice-blue spear, with a dark gap along each edge.
+		const FVector Crest(.144,0,.059);
+		Plate(1,Crest,Y,.006,{{-.046,0},{-.025,-.027},{.026,-.025},{.052,0},{.026,.025},{-.025,.027}});
+		Plate(2,Crest+Z*.003,Y,.003,{{-.029,0},{.008,-.005},{.044,0},{.008,.005}});
+		for (double Side : {-1.,1.})
+		{
+			Plate(4,Crest+Z*.003,Y*Side,.003,{{-.033,.006},{-.021,.02},{.021,.019},
+				{.034,.006},{.011,.012},{-.018,.012}});
+			// Edge rails and shielded service conduits.
+			const FVector Rail=Y*Side*.027;
+			Rod(3,Rail+FVector(.056,0,.045),Rail+FVector(.219,0,.046),.006);
+			Rod(2,Rail+FVector(.074,0,.05),Rail+FVector(.197,0,.051),.002);
+		}
 		// A central launch bay on transverse wings, divided tail on the swept variants.
 		if (Kit==1)
 		{
@@ -129,6 +143,13 @@ namespace SlonkDesign
 			const FVector Bank=V*Machinery;
 			Body(3,Bank,{{-.482,.023,.027},{-.415,.044,.048},{-.29,.046,.05},{Root+.1,.022,.013}});
 			Body(0,Bank+Z*.037,{{-.471,.019,.008},{-.396,.04,.031},{-.309,.038,.028},{Root+.082,.013,.006}});
+			for (int J=0; J<4; ++J)
+			{
+				const FVector Hatch=Bank+X*(-.402+.03*J)+V*.043;
+				Block(3,Hatch,{.026,.009,.028});
+				Block(J==0?2:1,Hatch+V*.005,{.019,.003,.017});
+				Light(W,Hatch+V*.007,{.011,.002,.003});
+			}
 			Block(1,Bank-X*.482,{.003,.041,.033});
 			for (double Q : {-1.,1.})
 			{
@@ -182,6 +203,12 @@ namespace SlonkDesign
 			Body(0,C,{{-.137,.027,.023},{-.088,.042,.046},{.043,.042,.046},
 				{Intake-.048,.031,.031},{Intake,.018,.018}});
 			Body(2,C+Z*.036,{{-.121,.013,.004},{-.068,.03,.02},{.035,.023,.018},{.119,.01,.003}});
+			// Reinforced grille perimeter and narrow inspection bands.
+			for (double Q : {-1.,1.})
+			{
+				Rod(2,C+FVector(-.089,.041*S,Q*.012),C+FVector(.047,.041*S,Q*.012),.003);
+				Block(4,C+X*(.053+.009*Q)+Z*(.05-.002*Q),{.004,.029,.008});
+			}
 			// Split intake lips, longitudinal cooling channels and segmented tail grille.
 			Block(1,C+X*Intake,{.004,.029,.025});
 			Light(G,C+X*(Intake+.002),{.002,.021,.011});
