@@ -1036,3 +1036,20 @@ Golden-image checks of the panels (the screenshots the PIE scripts already take,
 a tolerance); property tests of the generators (every seed gives a valid complement and a mission with at least
 one option per stage); a save-compatibility test that loads the previous round's save slots; timing budgets for
 the hourly simulations (502 people, 65 ships) so a round cannot quietly make the hour expensive.
+
+## Checking Windows C++ compatibility
+
+On a Windows checkout with the Unreal 5.8 C++ toolchain installed, run `tools\check_windows_build.bat` from a command prompt. Set `UE_ROOT` if the engine is outside the default Epic Games directory. The script invokes UnrealBuildTool for both SlonkEditor and Slonk in Win64 Development and stops on failure. It disables unity builds so each source must supply its own includes. It does not package the game.
+
+On an Apple Silicon Mac, first build SlonkEditor Development, then run the following from the repository root with the source files you changed. Include translation units that consume any changed headers.
+
+```sh
+python3 tools/check_slonk_cpp.py VesselDesign.cpp SpaceTraffic.cpp ImperialStations.cpp OrionYards.cpp Tests/SlonkStationTests.cpp
+```
+
+The Mac check reuses the Slonk module's editor flags and precompiled header. It flags project shadowing and brace narrowing that the standard Mac compile can miss. It cannot check Windows headers, exports, linking or game-only branches. For future changes, check these cases when reviewing both targets.
+
+- MSVC C4458 can reject even lambda arguments that hide inherited members. Check the base classes before choosing a local name.
+- UE 5.8's `FRandomStream::FRandRange` can return double even with float arguments. Keep the calculation in double and explicitly convert once at a float field boundary when appropriate.
+- For exported classes, put each static constexpr member on its own declaration to avoid C2487.
+- Check editor-only data and constructors with the standalone target. Guard references with the corresponding Unreal feature flag.
