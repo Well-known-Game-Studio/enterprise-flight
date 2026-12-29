@@ -21,6 +21,7 @@
 |---|---|
 | [How worlds are made](how-worlds-are-made.md) | land, water, rock, plants, clouds, towns |
 | [Building it, testing it, packaging it](building.md) | from the source to a zip |
+| [Ships and stations](vessel-generation.md) | how hulls, stations and docks are generated, and the seeds to see each by |
 | [Testing](testing.md) | what the tests cover, and how to look at each thing in the game |
 
 ## Designs

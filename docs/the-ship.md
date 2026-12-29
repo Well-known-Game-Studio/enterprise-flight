@@ -48,6 +48,16 @@ The shields are four facings, fore, aft, port and starboard, each with its own s
 
 A starbase orbits each planet, the deep-space stations (K-7, Regula, Epsilon IX, Vanguard) sit out on their own beyond seven AU, beside the nebulae where there are any, and every one of them has traffic: Constitution, Miranda and Excelsior class ships patrol between stations and warp when they leave. Hulls carry running lights, floodlights and rows of lit windows that show through on the dark side; stations have hub and ring windows, a strobe chase and beacons.
 
+A Spacedock can be flown into. Come slowly at one of its three entrances and the doors open, the guide lights run ahead to a free berth, and the ships already moored lie alongside.
+
+![Four Starfleet ships moored inside a Spacedock, before its lit galleries](media/vessel_spacedock.png)
+
+Other peoples build to their own taste. A people nobody has met gets one of six families, which its ships and its station share, so that a world's traffic looks as if one shipyard made it.
+
+![Three unknown peoples' ships, each beside the station the same people built](media/vessel_cultures.jpg)
+
+Klingon, Romulan, Orion, Andorian, Vulcan and Tellarite hulls each have a line of their own too, the Romulans with a cloak that a sensor sweep (`ship sweep`) shows through for a moment. They can be placed in the editor, and are not in the game's own traffic yet. How the designs are made, and the seeds to see each by: [ships and stations](vessel-generation.md).
+
 https://github.com/user-attachments/assets/c3715b89-3650-4fff-abd2-6414bca71515
 
 https://github.com/user-attachments/assets/9d4fed35-9918-4979-8f7b-9d059d708661

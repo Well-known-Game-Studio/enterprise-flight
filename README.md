@@ -48,8 +48,8 @@ To build it from source you need Unreal Engine 5.8: see [building it](docs/build
 | [Flying](docs/flying.md): scale, warp, the clock, the controls | [How worlds are made](docs/how-worlds-are-made.md): land, water, clouds, towns |
 | [Worlds](docs/worlds.md): what is on them, and how to find it | [Warp and relativity](docs/warp-and-relativity.md): the physics of the view |
 | [Stars, moons and nebulae](docs/space.md) | [Building, testing, packaging](docs/building.md) |
-| [The ship](docs/the-ship.md): combat, command, on foot | [The design documents](docs/README.md#designs) |
-| [Crew and missions](docs/crew-and-missions.md) | [Research and measurements](docs/README.md#research-and-measurements) |
+| [The ship](docs/the-ship.md): combat, command, on foot | [Ships and stations](docs/vessel-generation.md): how the designs are made |
+| [Crew and missions](docs/crew-and-missions.md) | [The design documents](docs/README.md#designs), [research and measurements](docs/README.md#research-and-measurements) |
 
 ## Credits
 
