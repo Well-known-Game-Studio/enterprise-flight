@@ -559,3 +559,17 @@ Launch with `-SlonkYard=Andorian` and one of the layout seeds below. For example
 The stations share the ships' five hull finishes. Blue strips trace the defensive edges and mark the locks. White windows and work lamps pick out occupied decks and maintenance platforms. The patrol pair includes an escort and either a cruiser or a patrol ship. The review scenes stage all three ship classes around a station of 1.8 km nominal diameter.
 
 The geometry test `Slonk.Vessel.AndorianYards` traces nine longitudinal rays per berth through each of six generated sites. The test also checks bounds, repeatability, material indices and geometry in both light meshes. Projectors, cranes and pressure doors are fixed meshes. The staged approach does not engage automated docking.
+
+### R92 · Andorian station variants
+
+Each swept deck has 10–15 individually beveled armor shells per side. Twin projectors sit below armored turrets with blue traverse bearings. The lock uses a projecting brow, mirrored door ribs and illuminated rail ends. The Forge adds articulated-looking crane joints, jack sleeves and vented gantry ends.
+
+Family selection still cycles every three seeds. Even seeds select the standard structure and odd seeds select the reinforced version, so adding three to the seed changes the structure within the same family.
+
+| Family | Standard | Reinforced |
+| --- | --- | --- |
+| Rampart | 90 · clear upper shoulders | 105 · paired elevated fire-control decks |
+| Forge | 106 · four or five cranes per side | 91 · six or seven cranes per side, longer wings and external heat exchangers |
+| Watchtower | 92 · ventral sensor ring | 107 · flared trusses with two additional batteries |
+
+The geometry test now covers seeds 90–107 and extreme Rampart seed 8484. It checks physical features in the outer hull to distinguish the variants, repeats generation and checks nine approach lines per layout. The lines sample clearance up to the lock, without simulating a swept ship volume. All machinery and defensive fixtures are static.

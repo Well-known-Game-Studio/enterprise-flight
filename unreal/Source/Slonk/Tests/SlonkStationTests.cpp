@@ -223,8 +223,10 @@ bool FSlonkAndorianYardTest::RunTest(const FString&)
 	using namespace SlonkYards;
 	const EStationStyle Styles[]={EStationStyle::AndorianRampart,EStationStyle::AndorianForge,EStationStyle::AndorianWatch};
 	TSet<uint32> Variants;
-	for(int Seed:{90,105,91,106,92,107})
+	for(int Index=0;Index<19;++Index)
 	{
+		// 8484 combines near-maximum wing reach and elevation.
+		const int Seed=Index==18?8484:90+Index;
 		const int Kind=Seed%3;
 		const EStationStyle Style=ForSpecies(TEXT("ANDORIAN"),Seed);
 		TestTrue(TEXT("Andorian selection"),Style==Styles[Kind] && IsYard(Style));
@@ -240,6 +242,7 @@ bool FSlonkAndorianYardTest::RunTest(const FString&)
 			Geometry(Style,Seed,Diameter,HullPart,BluePart,WhitePart);
 			uint32 Shape=0;
 			int32 Invalid=0;
+			bool HasOutboardStructure=false;
 			for(auto* Part:{HullPart,BluePart,WhitePart})
 			{
 				const auto& Mesh=Part->GetMeshRef();
@@ -253,10 +256,19 @@ bool FSlonkAndorianYardTest::RunTest(const FString&)
 				for(int I:Mesh.VertexIndicesItr())
 				{
 					const FVector V=Mesh.GetVertex(I)/Diameter;
+					if(Part==HullPart)
+					{
+						// Distinguish a raised battery, longer forge wing or outboard watch post
+						// from cosmetic differences like window spacing or shell count.
+						const double Lateral=FMath::Abs(V.Y);
+						HasOutboardStructure |= Kind==0 ? (Lateral>.19 && Lateral<.28 && V.Z>.164)
+							: Lateral>(Kind==1?.4:.45);
+					}
 					if(!(V.Size()<.61)) { ++Invalid; }
 					Shape=HashCombineFast(Shape,GetTypeHash(V));
 				}
 			}
+			TestEqual(TEXT("Reinforced silhouette follows seed"),HasOutboardStructure,(Seed&1)!=0);
 			TestEqual(TEXT("Valid geometry and material indices"),Invalid,0);
 			if(Pass) { TestEqual(TEXT("Reproduces seeded geometry"),Shape,First); continue; }
 			First=Shape;
@@ -283,7 +295,7 @@ bool FSlonkAndorianYardTest::RunTest(const FString&)
 			}
 		}
 	}
-	TestEqual(TEXT("Six unique station layouts"),Variants.Num(),6);
+	TestEqual(TEXT("Nineteen unique station layouts"),Variants.Num(),19);
 	return true;
 }
 #endif
