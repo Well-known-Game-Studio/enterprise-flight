@@ -53,7 +53,7 @@ void URunningLightsComponent::EnsureMaterial()
 	if (UMaterialInterface* Mat = SlonkMaterials::LoadOrFallback(LightMaterial, TEXT("RunningLight")))
 	{
 		MID = UMaterialInstanceDynamic::Create(Mat, this);
-		MID->SetScalarParameterValue(TEXT("Intensity"), Intensity);
+		MID->SetScalarParameterValue(TEXT("Intensity"), Intensity * LightFade);
 		SetMaterial(0, MID);
 	}
 }
@@ -98,6 +98,7 @@ void URunningLightsComponent::SetFloodlights(const TArray<FHullFloodlight>& InFl
 		if (S) { S->DestroyComponent(); }
 	}
 	Floods.Reset();
+	FullCandela.Reset();
 	AActor* Owner = GetOwner();
 	if (!Owner)
 	{
@@ -119,7 +120,8 @@ void URunningLightsComponent::SetFloodlights(const TArray<FHullFloodlight>& InFl
 		S->SetIntensityUnits(ELightUnits::Candelas);
 		// Candela = lux at the patch times the lamp-to-patch distance in metres squared.
 		const float Metres = Dist / 100.f;
-		S->SetIntensity(F.Lux * Metres * Metres);
+		FullCandela.Add(F.Lux * Metres * Metres);
+		S->SetIntensity(FullCandela.Last() * LightFade);
 		S->SetLightColor(F.Color);
 		S->SetAttenuationRadius(Dist * 1.5f);
 		const float Outer = FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan(F.PatchRadiusCm / Dist)), 4.f, 68.f);
@@ -131,6 +133,18 @@ void URunningLightsComponent::SetFloodlights(const TArray<FHullFloodlight>& InFl
 		S->SetVisibility(IsVisible());
 		S->RegisterComponent();
 		Floods.Add(S);
+	}
+}
+
+void URunningLightsComponent::SetLightFade(float Fraction)
+{
+	Fraction = FMath::Clamp(Fraction,0.f,1.f);
+	if (LightFade == Fraction) { return; }
+	LightFade = Fraction;
+	if (MID) { MID->SetScalarParameterValue(TEXT("Intensity"), Intensity * Fraction); }
+	for (int32 I=0; I<Floods.Num(); ++I)
+	{
+		if (Floods[I]) { Floods[I]->SetIntensity(FullCandela[I] * Fraction); }
 	}
 }
 

@@ -1,0 +1,796 @@
+#include "VesselDesign.h"
+#include "MeshPrims.h"
+#include "DynamicMesh/DynamicMeshAttributeSet.h"
+
+namespace SlonkDesign
+{
+	using namespace SlonkMesh;
+
+	void BuildRomulan(EStarshipClass Class, int32 Seed, float L, UDynamicMesh* H,
+		UDynamicMesh* G, UDynamicMesh* W, TArray<FRunningLight>& Lamps, TArray<FHullFloodlight>& Floods)
+	{
+		TGuardValue<int32> Restore(CurrentMaterialID(),0);
+		const bool Classic=Class==EStarshipClass::RomulanBirdOfPrey;
+		const bool Heavy=Class==EStarshipClass::RomulanHeavyWarbird;
+		const bool Scout=Class==EStarshipClass::RomulanScout;
+		const bool Escort=Class==EStarshipClass::RomulanEscort;
+		const bool Large=IsWarbird(Class);
+		FRandomStream R(Seed);
+		const double Span=(Classic?.579:Heavy?.428:Large?.326:Scout?.54:Escort?.372:.423)*R.FRandRange(.97f,1.03f);
+		const double Rise=(Large?.142:.074)*R.FRandRange(.95f,1.05f);
+		const int Count=R.RandRange(7,10);
+		const FVector X=FVector::ForwardVector, Y=FVector::RightVector, Z=FVector::UpVector;
+		// Slots are shell, recessed grille, secondary armor, feathers and inlay.
+		auto Panel=[&](int Slot, FVector P, FVector Size, FRotator Rot=FRotator::ZeroRotator)
+		{
+			CurrentMaterialID()=Slot;
+			Box(H,P*L,Size*L,Rot);
+		};
+		auto Light=[&](UDynamicMesh* M,FVector P,FVector Size,FRotator Rot=FRotator::ZeroRotator)
+		{
+			CurrentMaterialID()=0;
+			Box(M,P*L,Size*L,Rot);
+		};
+		auto Plate=[&](int Slot,FVector P,FVector U,FVector V,double Depth,std::initializer_list<FVector2D> Shape)
+		{
+			CurrentMaterialID()=Slot;
+			Extrude(H,P*L,U,V,Scaled(Shape,L,L),L*Depth);
+		};
+		auto Turn=[&](int Slot,FVector P,bool Axial,std::initializer_list<FVector2D> Profile)
+		{
+			CurrentMaterialID()=Slot;
+			const int First=H->GetMeshRef().MaxTriangleID();
+			if (Axial) { RevolveX(H,P*L,Scaled(Profile,L,L),32); }
+			else { RevolveZ(H,P*L,Scaled(Profile,L,L),72); }
+			auto& Mesh=H->GetMeshRef();
+			Mesh.EnableAttributes();
+			Mesh.Attributes()->EnableMaterialID();
+			for (int T=First; T<Mesh.MaxTriangleID(); ++T) { Mesh.Attributes()->GetMaterialID()->SetValue(T,Slot); }
+		};
+		struct FStation { double At, Width, Height, Center; };
+		auto Body=[&](int Slot,double Offset,std::initializer_list<FStation> Profile)
+		{
+			CurrentMaterialID()=Slot;
+			TArray<FTransform> Path;
+			for (auto P : Profile)
+			{
+				Path.Emplace(FQuat::Identity,FVector(P.At,Offset,P.Center)*L,FVector(1,P.Width*L,P.Height*L));
+			}
+			PF::AppendSweepPolygon(H,Opts(),FTransform::Identity,RoundRect(1,1,.74,4),Path);
+		};
+		if (Scout || Escort)
+		{
+			// A single gull wing wraps the scout. The escort has a second, shorter
+			// wing below the drives. Sample the same surface for the raised vanes.
+			const double Cant=R.FRandRange(.04f,.075f);
+			const double Sweep=R.FRandRange(.34f,.41f);
+			for (int Wing=0; Wing<(Scout?1:2); ++Wing)
+			{
+				const double Face=Wing?-1.:1.;
+				auto Vane=[&](int Slot,double F,double Width,double End,bool Cover)
+				{
+					TArray<FTransform> Path;
+					for (int I=-28; I<=28; ++I)
+					{
+						const double T=End*I/28.;
+						const double U=T*T;
+						const double V=FMath::Sqrt(U+.006)-.077;
+						const double Front=Scout?.315-Sweep*V:.305-.465*V-.145*Wing*(1.-U);
+						const double Back=Scout?-.16-.13*U:-.31-.106*U+.11*Wing*(1.-U);
+						const double Arch=Scout?Cant*FMath::Sin(V*UE_DOUBLE_PI)-.039*U:
+							Face*(.098*(1.-U)+.017*FMath::Sin(V*UE_DOUBLE_PI));
+						const double Ht=(Scout?.036:.03)*(1.-.61*U);
+						const double Lift=Cover?Face*(Ht*FMath::Sqrt(4.*F*(1.-F))+.0007):0.;
+						const double Pitch=Cover?Face*Ht*(2.-4.*F)/((Front-Back)*FMath::Sqrt(4.*F*(1.-F))):0.;
+						const FQuat Q=FQuat(Y,-FMath::Atan(Pitch))*FRotator(0,90,0).Quaternion();
+						Path.Emplace(Q,FVector(FMath::Lerp(Back,Front,F),Span*T,Arch+Lift)*L,
+							FVector(1,(Front-Back)*Width*.5*L,(Cover?.003:Ht)*L));
+					}
+					CurrentMaterialID()=Slot;
+					TArray<FVector2D> Ring;
+					for (int I=0; I<24; ++I)
+					{
+						const double A=I*UE_DOUBLE_PI/12.;
+						Ring.Emplace(FMath::Cos(A),FMath::Sin(A));
+					}
+					PF::AppendSweepPolygon(H,Opts(),FTransform::Identity,Ring,Path);
+				};
+				Vane(0,.5,1.,1.,false);
+				for (int J=0; J<Count; ++J)
+				{
+					const double F=.09+.82*J/Count;
+					Vane(J%3==1?3:0,F,.73/Count,R.FRandRange(.77f,.955f),true);
+				}
+				Vane(4,.914,.013,.83,true);
+			}
+
+			if (Scout)
+			{
+				Body(0,0,{{-.5,.009,.006,.034},{-.32,.045,.036,.02},{-.07,.088,.055,.015},
+					{.21,.108,.063,0},{.37,.079,.043,-.012},{.5,.017,.014,-.044}});
+				Body(3,0,{{-.341,.013,.012,.045},{-.071,.046,.028,.059},{.181,.059,.025,.058},{.33,.026,.013,.026}});
+				// A ventral sensor canoe with a gold lip.
+				Body(2,0,{{.022,.012,.01,-.039},{.213,.066,.042,-.056},{.324,.041,.023,-.053},{.391,.02,.01,-.045}});
+				Turn(4,{.21,0,-.09},false,{{0,-.01},{.027,-.01},{.035,0},{0,0}});
+				Light(G,{.21,0,-.1},{.026,.026,.003});
+			}
+			else
+			{
+				Body(0,0,{{-.5,.029,.014,.023},{-.401,.065,.074,.018},{-.257,.107,.123,0},
+					{-.105,.083,.111,.007},{.164,.093,.105,.003},{.305,.139,.088,-.006},
+					{.422,.086,.054,-.023},{.5,.028,.019,-.045}});
+				Body(2,0,{{-.42,.014,.014,.076},{-.225,.046,.045,.112},{.083,.039,.02,.119},{.29,.046,.018,.074}});
+				Body(3,0,{{-.29,.03,.011,-.114},{-.109,.054,.029,-.111},{.241,.061,.029,-.078},{.402,.027,.016,-.058}});
+				Panel(1,{-.5,0,.023},{.002,.044,.02});
+				Light(G,{-.501,0,.023},{.001,.034,.006});
+			}
+			Light(G,{.5,0,-.044},{.002,.026,.009});
+			for (double S : {-1.,1.})
+			{
+				const double B=S*Span;
+				const double Z0=Scout?-.029:0.;
+				const double D=Scout?.105:0.;
+				Body(2,B,{{-.481+D,.009,.011,Z0},{-.391+D,.036,.043,Z0},{-.249+D,.046,.055,Z0},
+					{-.134+D,.038,.036,Z0},{-.056+D,.011,.014,Z0}});
+				Body(3,B,{{-.42+D,.012,.011,Z0+.022},{-.253+D,.032,.016,Z0+.049},{-.108+D,.013,.013,Z0+.021}});
+				Panel(1,{-.273+D,B+S*.039,Z0},{.205,.018,.032});
+				Light(G,{-.273+D,B+S*.048,Z0},{.189,.003,.011});
+				for (int J=0; J<12; ++J)
+				{
+					Panel(2,{-.361+D+.016*J,B+S*.049,Z0},{.003,.004,.027},FRotator(21*S,0,0));
+				}
+				Light(G,{-.056+D,B,Z0},{.003,.017,.011});
+				Lamps.Emplace(FVector(-.332+D,B+S*.041,Z0+.016)*L,URunningLightsComponent::FormationAmber(),
+					ERunningLightMode::Blink,2.4f,0.f,.002f*L);
+
+				const double Offset=Scout?.095:.135;
+				const FVector Eye(.309,S*Offset,-.009);
+				Body(2,S*(Offset-.026),{{.19,.012,.013,.027},{.281,.036,.039,0},{.352,.029,.024,-.017},{.43,.01,.009,-.036}});
+				const FRotator Rake(-16,0,0);
+				Panel(1,Eye,{.105,.024,.036},Rake);
+				Light(G,Eye+Y*(S*.012),{.083,.003,.006},Rake);
+				for (int J=-5; J<=5; ++J)
+				{
+					if (J%4) { Light(W,Eye+Rake.RotateVector({J*.008,S*.012,.011}),{.004,.002,.003},Rake); }
+				}
+				const FVector Lamp=Eye+Rake.RotateVector({.044,S*.014,.011});
+				Panel(4,Lamp,{.01,.008,.011},Rake);
+				Floods.Emplace(Lamp*L,(Eye+Y*(S*.01))*L,.023*L,6.f);
+				if (Escort)
+				{
+					// Outboard weapons fairings run forward from the leading edge.
+					Body(2,S*.196,{{-.207,.018,.039,.051},{-.038,.042,.069,.042},
+						{.107,.035,.046,.017},{.266,.016,.019,-.021}});
+					Body(3,S*.196,{{-.154,.008,.018,.093},{-.054,.021,.023,.102},{.172,.009,.007,.02}});
+					Panel(1,{.266,S*.196,-.021},{.006,.027,.029});
+					Light(G,{.269,S*.196,-.021},{.002,.019,.009});
+				}
+			}
+			return;
+		}
+
+		if (Classic)
+		{
+			const FVector C(.19,0,0);
+			Turn(0,C,false,{{0,-.078},{.205,-.078},{.245,-.049},{.297,-.022},{.31,-.009},
+				{.31,.009},{.299,.023},{.223,.055},{.126,.073},{0,.073}});
+			Turn(2,C,false,{{.304,-.007},{.311,-.006},{.311,.006},{.304,.007}});
+			Turn(2,C,false,{{0,.07},{.109,.071},{.096,.078},{0,.078}});
+			Turn(0,C,false,{{0,.077},{.078,.077},{.054,.093},{.032,.099},{0,.1}});
+			Plate(0,{},X,Z,.024,{{-.175,.02},{-.17,.074},{-.098,.186},{-.068,.19},{.103,.074},{.093,.012}});
+			Plate(2,{},X,Z,.026,{{-.153,.072},{-.092,.175},{-.076,.175},{-.122,.071}});
+			Body(0,0,{{-.215,.025,.019,.023},{-.139,.071,.043,.03},{.004,.098,.061,.021},{.152,.067,.045,.04}});
+			for (int I=-23; I<=23; ++I)
+			{
+				const FRotator Rot(0,I*6.,0);
+				if (I%4) { Light(W,C+Rot.Vector()*.311,{.003,.008,.004},Rot); }
+			}
+			Panel(1,{.498,0,-.006},{.005,.052,.023});
+			Light(G,{.5,0,-.006},{.002,.038,.008});
+			// A ventral bird assembled from nested, tapered vanes on the flat belly.
+			Plate(3,-Z*.0785,X,Y,.002,{{.004,-.062},{.121,-.026},{.228,-.046},{.292,-.025},
+				{.325,-.014},{.348,.012},{.303,.015},{.253,.043},{.129,.032},{.008,.064},{.041,0}});
+			Plate(4,-Z*.08,X,Y,.0018,{{.018,-.041},{.148,-.013},{.249,-.012},{.279,0},
+				{.224,.016},{.157,.009},{.027,.044},{.074,0}});
+			Plate(4,-Z*.08,X,Y,.0018,{{.309,-.009},{.321,-.011},{.334,.005},{.314,.002}});
+			for (double S : {-1.,1.})
+			{
+				Plate(0,{},X,Y*S,.045,{{-.323,Span},{-.014,Span},{.224,.222},{.079,.162},{-.063,.145}});
+				Plate(2,Z*.024,X,Y*S,.006,{{-.279,Span-.029},{-.075,Span-.03},{.141,.264},{.022,.235}});
+				for (int I=0; I<Count; ++I)
+				{
+					const double V=.038+I*.014;
+					const double A=.269-I*.003;
+					Plate(I%3?3:4,-Z*.0793,X,Y*S,.0014,{{A,V-.012},{A+.025,V+.001},
+						{.13+I*.005,V+.002},{.088+I*.004,V-.002}});
+				}
+				Plate(3,-Z*.0803,X,Y*S,.0013,{{.19,.023},{.263,.159},{.303,.138},{.274,.038}});
+				Plate(4,-Z*.081,X,Y*S,.0013,{{.231,.04},{.267,.142},{.284,.134},{.26,.052}});
+				for (int J=0; J<3; ++J)
+				{
+					const double D=.027*J;
+					Plate(2,Z*.068,X,Y*S,.007,{{.105+D,.034},{.115+D,.036},{.174+D,.127},{.164+D,.128}});
+				}
+				for (int I=0; I<6; ++I)
+				{
+					const double A=.149-I*.037;
+					Plate(I==2?4:3,-Z*.023,X,Y*S,.002,{{A,.265},{A-.025,.269},{A-.209,Span-.054},{A-.179,Span-.046}});
+				}
+				const FVector Engine(0,S*Span,0);
+				Turn(0,Engine,true,{{0,-.5},{.034,-.496},{.052,-.462},{.061,-.32},{.061,.045},{.052,.076},{0,.076}});
+				Turn(1,Engine,true,{{.054,.035},{.063,.035},{.063,.06},{.054,.06}});
+				CurrentMaterialID()=0;
+				RevolveX(G,Engine*L,Scaled({{0,.073},{.05,.073},{.045,.094},{.029,.113},{0,.12}},L,L),28);
+				for (int I=0; I<5; ++I)
+				{
+					Panel(2,Engine+FVector(-.409+I*.016,S*.056,0),{.008,.007,.028});
+				}
+				Lamps.Emplace((Engine+FVector(-.372,S*.059,.012))*L,URunningLightsComponent::FormationAmber(),ERunningLightMode::Blink,2.f,0.f,.002f*L);
+			}
+			return;
+		}
+
+		if (Large)
+		{
+			// Profiles run along either the ship axis or the vertical axis. Both
+			// command decks and window rows use the same elliptical cross sections.
+			const FQuat Vertical=FRotationMatrix::MakeFromXY(Z,X).ToQuat();
+			auto Loft=[&](UDynamicMesh* Mesh,int Slot,FVector Base,FQuat Frame,
+				const TArray<FStation>& Sections,int Segments)
+			{
+				TArray<FTransform> Path;
+				for (const auto& P : Sections)
+				{
+					Path.Emplace(Frame,(Base+Frame.RotateVector({P.At,P.Center,0}))*L,
+						FVector(1,P.Width*L,P.Height*L));
+				}
+				TArray<FVector2D> Ring;
+				for (int I=0; I<Segments; ++I)
+				{
+					const double A=2.*UE_DOUBLE_PI*I/Segments;
+					Ring.Emplace(FMath::Cos(A),FMath::Sin(A));
+				}
+				CurrentMaterialID()=Slot;
+				PF::AppendSweepPolygon(Mesh,Opts(),FTransform::Identity,Ring,Path);
+			};
+
+			// Vertical stations are height, longitudinal radius, beam radius and
+			// longitudinal center. Sweep the chin forward and roll the crown aft.
+			const TArray<FStation> Head={
+				{-.159,.019,.018,.308},{-.153,.051,.044,.325},{-.14,.081,.067,.341},
+				{-.122,.096,.083,.358},{-.104,.103,.091,.373},{-.087,.106,.094,.383},
+				{-.067,.106,.094,.391},{-.049,.102,.093,.398},{-.033,.097,.093,.401},
+				{-.012,.091,.096,.399},{.014,.087,.099,.391},{.042,.087,.102,.38},
+				{.069,.091,.106,.364},{.094,.096,.108,.344},{.117,.102,.104,.32},
+				{.138,.103,.093,.293},{.156,.096,.076,.268},{.17,.081,.054,.246},
+				{.18,.055,.032,.229},{.184,.031,.015,.217}};
+			Loft(H,0,{},Vertical,Head,72);
+			// Interpolate each actual pair of rings. Windows straddle the skin,
+			// including at the rounded corners where a flat panel would float.
+			auto Row=[&](const TArray<FStation>& Rings,int K,double Blend,int First,int Last,int Step,int Phase,double Start=0.)
+			{
+				const auto& A=Rings[K];
+				const auto& B=Rings[K+1];
+				auto Point=[&](const FStation& P,double Angle)
+				{
+					return FVector(P.Center+P.Width*FMath::Cos(Angle),P.Height*FMath::Sin(Angle),P.At);
+				};
+				for (int I=First; I<=Last; I+=Step)
+				{
+					if ((I+Phase+260)%13==0 || (I+480)%24==0 || R.FRand()<.14f) { continue; }
+					const double Angle=Start+I*UE_DOUBLE_PI/120.;
+					const FVector P=FMath::Lerp(Point(A,Angle),Point(B,Angle),Blend);
+					const FVector Along=Point(A,Angle+.01)-Point(A,Angle-.01);
+					const FVector Up=Point(B,Angle)-Point(A,Angle);
+					Light(W,P,{.00135,.00165,.00088},FRotationMatrix::MakeFromYZ(Along,Up).Rotator());
+				}
+			};
+			for (int I=0; I<3; ++I)
+			{
+				Row(Head,13,.19+.29*I,-59,59,2,I);
+				Row(Head,6,.17+.3*I,26,94,2,I+3);
+				Row(Head,6,.17+.3*I,-94,-26,2,I+3);
+			}
+			Row(Head,4,.5,-44,44,2,5);
+			Row(Head,10,.45,-51,51,2,2);
+			Row(Head,15,.45,-33,33,3,6);
+
+			// Narrow raised courses register the decks against the main surface.
+			auto Course=[&](int Ring,int Slot,double Center,double HalfHeight)
+			{
+				const auto& A=Head[Ring];
+				const auto& B=Head[Ring+1];
+				TArray<FStation> Profile;
+				for (double Step : {-1.,-.55,.55,1.})
+				{
+					const double F=Center+Step*HalfHeight/(B.At-A.At);
+					const double Lip=FMath::Abs(Step)<.8?.00125:-.00045;
+					Profile.Add({FMath::Lerp(A.At,B.At,F),FMath::Lerp(A.Width,B.Width,F)+Lip,
+						FMath::Lerp(A.Height,B.Height,F)+Lip,FMath::Lerp(A.Center,B.Center,F)});
+				}
+				Loft(H,Slot,{},Vertical,Profile,72);
+			};
+			Course(5,2,.45,.0022);
+			Course(7,2,.39,.0015);
+			Course(9,2,.83,.0022);
+			Course(11,2,.13,.0016);
+			Course(12,2,.82,.0024);
+			Course(14,2,.19,.0016);
+			Course(14,3,.38,.0013);
+
+			// A small swept insignia follows the forehead instead of a flat decal.
+			// Trace it in the curved surface's height and azimuth coordinates.
+			auto Mark=[&](double Angle,double At)
+			{
+				int K=0;
+				while (Head[K+1].At<At) { ++K; }
+				const auto& A=Head[K];
+				const auto& B=Head[K+1];
+				const double F=(At-A.At)/(B.At-A.At);
+				return FVector(FMath::Lerp(A.Center,B.Center,F)+FMath::Lerp(A.Width,B.Width,F)*FMath::Cos(Angle)+.0005,
+					FMath::Lerp(A.Height,B.Height,F)*FMath::Sin(Angle),At);
+			};
+			for (double S : {-1.,1.})
+			{
+				for (int I=0; I<6; ++I)
+				{
+					const double A=.065*I;
+					CurrentMaterialID()=4;
+					CylinderBetween(H,Mark(S*A,.062+A*.06)*L,Mark(S*(A+.065),.062+(A+.065)*.06)*L,.0012*L,8);
+					CylinderBetween(H,Mark(S*A,.062+A*.06)*L,Mark(S*(A+.015),.052+A*.077)*L,.00085*L,8);
+				}
+				CurrentMaterialID()=4;
+				CylinderBetween(H,Mark(0,.055)*L,Mark(S*.046,.076)*L,.0015*L,8);
+			}
+
+			// A narrow raised crest, the dark sensor throat and a ventral mandible.
+			Body(2,0,{{.116,.018,.009,.164},{.193,.032,.017,.173},{.25,.036,.017,.168},
+				{.303,.029,.013,.158},{.364,.014,.004,.133}});
+			Body(3,0,{{.155,.005,.004,.177},{.222,.011,.006,.185},{.281,.006,.003,.177}});
+			Body(2,0,{{.18,.016,.011,-.144},{.266,.043,.023,-.143},{.327,.053,.021,-.141},
+				{.401,.032,.014,-.128},{.456,.008,.005,-.111}});
+			Body(1,0,{{.483,.018,.012,-.041},{.497,.029,.012,-.044},{.5,.019,.007,-.044}});
+			Light(G,{.4999,0,-.044},{.001,.027,.003});
+			for (double S : {-1.,1.})
+			{
+				// Sweep a layered orbital ridge from the neck into the beak.
+				Body(2,S*.086,{{.271,.005,.006,.1},{.308,.021,.012,.078},{.35,.028,.017,.056},
+					{.391,.023,.016,.039},{.428,.01,.007,.026}});
+				Body(3,S*.093,{{.305,.006,.005,.089},{.35,.019,.007,.069},{.399,.009,.005,.049}});
+				Body(1,S*.097,{{.315,.004,.005,.046},{.354,.012,.009,.033},{.391,.01,.007,.026},
+					{.419,.003,.003,.022}});
+				for (int I=0; I<9; ++I)
+				{
+					const double F=I/8.;
+					Light(G,{.333+.059*F,S*(.106+.002*F),.04-.014*F},{.0076,.0026,.0018},FRotator(-13,0,0));
+				}
+				Body(2,S*.077,{{.29,.004,.004,-.078},{.343,.014,.012,-.092},
+					{.395,.016,.012,-.103},{.438,.006,.004,-.101}});
+			}
+
+			// Place the aft rows on the opposite side by turning the window
+			// rows half a revolution. The same curved deck layout serves both ends.
+			const TArray<FStation> Stern={
+				{-.158,.028,.027,-.41},{-.139,.05,.067,-.415},{-.115,.055,.077,-.419},
+				{-.091,.054,.078,-.428},{-.059,.047,.07,-.441},{-.028,.041,.06,-.45},
+				{0,.04,.056,-.453},{.032,.043,.063,-.449},{.06,.049,.072,-.44},
+				{.092,.054,.08,-.428},{.115,.056,.076,-.42},{.144,.052,.062,-.412},{.16,.03,.021,-.404}};
+			Loft(H,0,{},Vertical,Stern,64);
+			for (int I=0; I<3; ++I)
+			{
+				Row(Stern,3,.26+.21*I,-72,72,2,3+I,UE_DOUBLE_PI);
+				Row(Stern,9,.18+.27*I,-70,70,2,5+I,UE_DOUBLE_PI);
+			}
+
+			// Taper the spine into the feather roots and layer the aft observation cap.
+			Body(2,0,{{-.475,.009,.015,.122},{-.441,.042,.023,.14},{-.399,.058,.026,.148},
+				{-.344,.045,.019,.158},{-.254,.019,.009,.164},{-.213,.004,.003,.161}});
+			Body(0,0,{{-.45,.013,.009,.156},{-.414,.038,.017,.166},
+				{-.375,.041,.016,.169},{-.302,.009,.004,.171}});
+			// Raised tapered sensor spine and narrow stepped cap.
+			Body(2,0,{{-.444,.008,.004,.17},{-.412,.022,.008,.182},
+				{-.376,.024,.008,.184},{-.339,.017,.006,.18},{-.314,.006,.004,.174}});
+			Body(3,0,{{-.431,.006,.003,.18},{-.401,.012,.004,.189},
+				{-.374,.013,.004,.19},{-.338,.005,.002,.185}});
+			Body(0,0,{{-.406,.003,.002,.192},{-.392,.008,.003,.194},{-.35,.002,.001,.189}});
+			Body(2,0,{{-.469,.009,.011,-.129},{-.422,.043,.016,-.145},
+				{-.348,.035,.013,-.155},{-.28,.012,.004,-.163}});
+
+			// A shadowed shutter between two projecting lips. The doors are visual only.
+			Body(2,0,{{-.496,.036,.025,.053},{-.473,.06,.036,.058},{-.442,.054,.028,.068}});
+			Panel(1,{-.497,0,.053},{.003,.066,.033});
+			for (int I=-3; I<=3; ++I)
+			{
+				Panel(2,{-.4985,0,.053+I*.0037},{.0018,.055,.0028});
+			}
+			Panel(0,{-.499,0,.053},{.0015,.0016,.025});
+			Light(W,{-.499,0,.038},{.0016,.057,.0013});
+			Body(3,0,{{-.5,.033,.002,.071},{-.486,.049,.006,.075},{-.464,.052,.008,.079}});
+			Body(0,0,{{-.5,.033,.002,.035},{-.482,.052,.006,.032},{-.469,.053,.01,.028}});
+			for (double S : {-1.,1.})
+			{
+				// Splayed buttresses hold the gallery above the split drive bank.
+				Loft(H,2,Y*(S*.048),Vertical,{
+					{-.112,.009,.009,-.449},{-.083,.016,.018,-.463},
+					{-.034,.021,.021,-.468},{.027,.022,.02,-.469},
+					{.076,.016,.018,-.458},{.097,.008,.01,-.441}},24);
+				Body(1,S*.026,{{-.497,.018,.009,-.014},{-.488,.023,.02,-.014},{-.463,.019,.027,-.012}});
+				Panel(1,{-.497,S*.026,-.014},{.002,.035,.017});
+				for (int I=-3; I<=3; ++I)
+				{
+					Light(G,{-.498,S*.026+I*.0044,-.014},{.0016,.0032,.007-.0004*FMath::Abs(I)});
+				}
+				for (double D : {-1.,1.})
+				{
+					Panel(0,{-.495,S*.026,-.014+D*.009},{.009,.034,.003},FRotator(D*16,0,0));
+				}
+				Body(0,S*.05,{{-.481,.005,.008,.056},{-.467,.013,.022,.061},{-.432,.017,.024,.064}});
+				Body(2,S*.045,{{-.455,.005,.007,.141},{-.401,.019,.016,.155},{-.334,.011,.009,.16}});
+				// The vent fins follow the changing height of the dorsal housing.
+				Body(1,S*.046,{{-.436,.007,.005,.161},{-.405,.015,.006,.171},
+					{-.372,.013,.006,.17},{-.35,.004,.003,.166}});
+				for (int J=0; J<9; ++J)
+				{
+					const double A=-.428+.008*J;
+					const double Top=.177-.007*FMath::Square((A+.394)/.037);
+					Panel(J==0?4:3,{A,S*.047,Top},{.003,.021,.005},FRotator(0,S*21,0));
+				}
+				for (int J=0; J<5; ++J)
+				{
+					Panel(2,{-.48+.001*J,S*.02,-.044-.004*J},{.014,.029,.0023},FRotator(15,0,0));
+				}
+
+				// A stepped bezel around the shutter carries the approach markers.
+				for (int J=0; J<4; ++J)
+				{
+					const FVector ApproachLamp(-.499,S*.031,.042+.005*J);
+					Panel(0,ApproachLamp,{.002,.004,.004});
+					Light(W,ApproachLamp-X*.001,{.001,.0016,.0011});
+				}
+				Body(3,S*.016,{{-.499,.002,.002,.029},{-.493,.005,.003,.025},{-.485,.003,.004,.018}});
+				// Lamps sit on the bay cheeks and the inner face of the stern.
+				const FVector Bay(-.5002,S*.036,.064);
+				Panel(2,Bay+X*.004,{.01,.007,.009});
+				Light(W,Bay-X*.001,{.0015,.004,.003});
+				Floods.Emplace(Bay*L,FVector(-.499,S*.012,.05)*L,L*.021,9.f);
+				const FVector Root(-.397,S*.049,.077);
+				Body(2,S*.049,{{-.439,.009,.007,.082},{-.414,.013,.011,.08},{-.397,.005,.005,.077}});
+				Light(W,Root,{.002,.006,.003});
+				auto& Wash=Floods.Emplace_GetRef(Root*L,FVector(-.34,S*.109,Rise*.94-.019)*L,L*.065,10.f);
+				Wash.Color=FLinearColor(.55f,1.f,.82f);
+				const FVector Bow(.389,S*.118,.05);
+				Body(2,S*.105,{{.362,.003,.004,.057},{.383,.014,.009,.051},{.396,.01,.005,.046}});
+				Panel(2,Bow-Y*(S*.003),{.013,.009,.007},FRotator(-18,0,0));
+				Light(W,Bow+Y*(S*.002),{.006,.002,.002});
+				auto& BrowLight=Floods.Emplace_GetRef(Bow*L,FVector(.421,S*.07,.061)*L,L*.039,10.f);
+				BrowLight.Color=FLinearColor(.73f,.92f,1.f);
+			}
+
+			// Use equal angular steps along the arch to keep the tight bends at
+			// the engine saddles smooth. The lower wing has a shorter chord.
+			const FQuat Lateral=FRotator(0,90,0).Quaternion();
+			TArray<FVector2D> Foil,Blade;
+			for (int J=0; J<32; ++J)
+			{
+				const double Angle=J*UE_DOUBLE_PI/16.;
+				Foil.Emplace(FMath::Cos(Angle),FMath::Sin(Angle));
+				if (J%4==0) { Blade.Add(Foil.Last()); }
+			}
+			for (double Face : {-1.,1.})
+			{
+				// Each feather follows the local slope of the elliptic section.
+				// End the shafts at different spans and draw the tips aft.
+				auto Ribbon=[&](int Slot,double Root,double Width,double End,double Height,double Offset,double Surface=1.)
+				{
+					const bool Cover=Height>0;
+					TArray<FTransform> Path;
+					for (int J=-36; J<=36; ++J)
+					{
+						const double V=double(J)/36.;
+						const double A=1.51*End*V;
+						const double T=FMath::Sin(A);
+						const double U=T*T;
+						const double Crest=FMath::Cos(A);
+						const double Front=.314-.299*U-.056*FMath::Square(FMath::Sin(T*UE_DOUBLE_PI))-(Face<0?.031:0.);
+						const double Rear=-.475+.222*U+(Face<0?.023:0.)-(Heavy?.082*U:0.);
+						const double Chord=Front-Rear;
+						const double Mid=Face*Rise*Crest;
+						const double Ht=(Face>0?.026:.022)*(.48+.52*Crest);
+						const double F=Root-(Cover?.061*U:0.);
+						const double Section=FMath::Sqrt(1.-FMath::Square(2.*F-1.));
+						const double Lift=Cover?Face*Surface*(Ht*Section+Offset):0.;
+						const double Fade=Cover?1.-.965*FMath::Pow(FMath::Abs(V),5.):1.;
+						const double Pitch=Cover?FMath::Atan2(Face*Surface*Ht*(2.-4.*F),Section*Chord):0.;
+						const FQuat Q=FQuat(Y,-Pitch)*Lateral;
+						Path.Emplace(Q,FVector(Rear+Chord*F,T*Span,Mid+Lift)*L,
+							FVector(1,Chord*Width*.5*Fade*L,(Cover?Height*(.35+.65*Fade):Ht)*L));
+					}
+					CurrentMaterialID()=Slot;
+					PF::AppendSweepPolygon(H,Opts(),FTransform::Identity,Cover?Blade:Foil,Path);
+				};
+				Ribbon(0,.5,1.,1.,0.,0.);
+				const int Feathers=Count+5;
+				for (int J=0; J<Feathers; ++J)
+				{
+					const double F=.112+.808*J/(Feathers-1);
+					const double Tip=R.FRandRange(.795f,.842f)+.145*FMath::Sin((J+1.)*UE_DOUBLE_PI/(Feathers+1))-.034*(J%3);
+					Ribbon(J%5==1?3:0,F,R.FRandRange(.68f,.86f)/Feathers,Tip,.0029,.0002);
+					Ribbon(2,F-.015,.0045,Tip*.89,.0014,.0026);
+				}
+				Ribbon(2,.962,.029,.99,.0021,0.);
+				// Slim ribs outline the inside of the open hull without closing it.
+				for (int J=0; J<9; ++J)
+				{
+					Ribbon(J%3==0?2:0,.135+J*.096,.023,.915,.002,.0003,-1.);
+				}
+			}
+
+			for (double S : {-1.,1.})
+			{
+				const double B=S*Span;
+				const FVector Base(0,B,0);
+				if (Heavy)
+				{
+					// Two load-bearing ridges cross the upper shell and end in split fins.
+					const double Rail=S*Span*.4;
+					Body(2,Rail,{{-.448,.008,.011,.14},{-.357,.038,.035,.151},
+						{-.182,.056,.042,.145},{.042,.047,.034,.141},{.176,.009,.012,.121}});
+					Body(3,Rail,{{-.402,.005,.009,.172},{-.237,.027,.018,.177},{.112,.009,.006,.148}});
+					Plate(2,Y*Rail,X,Z,.019,{{-.414,.162},{-.421,.239},{-.386,.234},{-.212,.171}});
+					Plate(4,Y*Rail,X,Z,.021,{{-.407,.212},{-.408,.219},{-.38,.215},{-.287,.178}});
+					for (int J=0; J<14; ++J)
+					{
+						const double At=-.24+.012*J;
+						const double Edge=At<-.182 ? FMath::Lerp(.038,.056,(At+.357)/.175) :
+							FMath::Lerp(.056,.047,(At+.182)/.224);
+						Light(W,{At,Rail+S*Edge,.15},{.004,.002,.002});
+					}
+					Body(2,B,{{-.46,.005,.006,.028},{-.343,.022,.024,.024},
+						{-.259,.033,.039,.021},{-.112,.028,.017,.039}});
+					Body(3,B,{{-.409,.007,.008,.044},{-.303,.021,.019,.05},{-.163,.013,.006,.049}});
+					Light(G,{-.458,B,.028},{.005,.009,.006});
+				}
+				// Narrow tail, a pinched forward intake and two curved outer rails.
+				Body(0,B,{{-.331,.004,.006,0},{-.303,.014,.014,0},{-.261,.022,.022,0},
+					{-.211,.029,.029,0},{-.136,.034,.032,0},{-.061,.033,.033,.001},
+					{-.006,.027,.026,.002},{.027,.018,.018,.002},{.045,.008,.007,0}});
+				for (double D : {-1.,1.})
+				{
+					Body(2,B-S*.009,{{-.289,.004,.004,D*.011},{-.225,.025,.012,D*.023},
+						{-.147,.036,.016,D*.032},{-.072,.035,.014,D*.035},{-.013,.024,.012,D*.025},{.021,.006,.005,D*.012}});
+					Body(3,B+S*.006,{{-.254,.004,.004,D*.021},{-.17,.015,.006,D*.041},
+						{-.083,.019,.006,D*.044},{-.035,.008,.004,D*.036}});
+				}
+				// In profile these concentric channels arc back into the nacelle.
+				auto Channel=[&](UDynamicMesh* Mesh,int Slot,double Out,double Height,double Depth,double Start,double End)
+				{
+					TArray<FStation> Rows;
+					for (int J=0; J<=20; ++J)
+					{
+						const double T=J*.05;
+						const double A=FMath::Lerp(Start,End,T);
+						const double Arc=1.-FMath::Square((A+.119)/.156);
+						const double Scale=.12+.88*FMath::Sin(UE_DOUBLE_PI*T);
+						Rows.Add({A,Depth,Height*Scale,S*(.019+.016*Arc+Out)});
+					}
+					Loft(Mesh,Slot,Base,FQuat::Identity,Rows,12);
+				};
+				Channel(H,1,0,.018,.005,-.273,.029);
+				Channel(G,0,.0048,.005,.0016,-.25,.014);
+				for (int I=0; I<18; ++I)
+				{
+					const double A=-.231+.013*I;
+					const double Arc=1.-FMath::Square((A+.119)/.156);
+					Panel(2,{A,B+S*(.024+.016*Arc),0},{.0013,.0038,.018*Arc},FRotator(29,0,0));
+				}
+				for (int I=0; I<8; ++I)
+				{
+					const double A=-.215+.018*I;
+					for (double D : {-1.,1.})
+					{
+						Panel(2,{A,B+S*.021,D*(.025+I*.001)},{.003,.006,.011},FRotator(28*D,0,0));
+					}
+				}
+				Body(1,B,{{.032,.016,.012,0},{.043,.012,.011,0},{.047,.007,.007,0}});
+				Light(G,{.047,B,0},{.002,.012,.006});
+				Lamps.Emplace(FVector(-.29,B+S*.016,.006)*L,URunningLightsComponent::FormationAmber(),
+					ERunningLightMode::Blink,2.7f,0.f,.001f*L);
+			}
+			return;
+		}
+
+		// Sweep each shell continuously through the centerline. Its thickness decays
+		// toward both edges. Narrow overlapping covers follow the same station curve.
+		for (double Side : {1.,-1.})
+		{
+			const bool Lower=Side<0;
+			auto Shell=[&](int Slot,double Start,double Width,double Depth)
+			{
+				TArray<FTransform> Path;
+				for (int I=-20; I<=20; ++I)
+				{
+					const double T=I*.05;
+					const double Sweep=FMath::Abs(T);
+					const double Arch=1.-.91*Sweep;
+					double Fore=.282-.441*Sweep;
+					double Aft=-.229-.119*Sweep-.19*FMath::Max(0.,1.-Sweep*3.2);
+					if (Lower)
+					{
+						Fore-=.192*(1.-Sweep);
+						Aft+=.047;
+					}
+					const double Center=Side*Rise*Arch;
+					const double Half=.024*(1.-.56*T*T);
+					const double F=Start+Width*.5;
+					const double Mid=FMath::Lerp(Aft,Fore,F);
+					const double Lift=Depth>0 ? Side*(Half*(1.-FMath::Pow(2.*F-1.,2.))+.0006) : 0.;
+					Path.Emplace(FRotator(0,90,0).Quaternion(),FVector(Mid,T*Span,Center+Lift)*L,
+						FVector(1,(Fore-Aft)*Width*.5*L,(Depth>0?Depth:Half)*L));
+				}
+				CurrentMaterialID()=Slot;
+				PF::AppendSweepPolygon(H,Opts(),FTransform::Identity,Scaled({
+					{-1,0},{-.85,-.29},{-.55,-.71},{-.26,-.94},{0,-1},{.26,-.94},{.55,-.71},{.85,-.29},
+					{1,0},{.85,.29},{.55,.71},{.26,.94},{0,1},{-.26,.94},{-.55,.71},{-.85,.29}},1,1),Path);
+			};
+			Shell(0,0,1,0);
+			for (int J=0; J<Count; ++J)
+			{
+				Shell(J%4==0?2:J%3==1?3:0,.072+J*.85/Count,.78/Count,.0036);
+				if (J%2==1) { Shell(2,.066+J*.85/Count,.009,.0031); }
+			}
+		}
+
+		// Stormwing, a speculative intermediate cruiser with a low, forked tail.
+		Body(0,0,{{.006,.035,.024,.059},{.156,.092,.061,.042},{.289,.145,.074,.004},
+			{.387,.129,.059,-.004},{.469,.053,.032,-.016},{.5,.014,.012,-.024}});
+		Body(2,0,{{.003,.029,.018,-.069},{.136,.061,.02,-.05},{.306,.12,.037,-.029},{.401,.074,.024,-.03}});
+		Body(3,0,{{.073,.014,.016,.081},{.234,.063,.031,.066},{.395,.045,.012,.046}});
+		Plate(2,{},X,Z,.027,{{-.416,.062},{-.408,.104},{-.329,.15},{-.255,.062}});
+		Body(2,0,{{-.356,.032,.026,.064},{-.20,.044,.037,.074},{-.024,.028,.027,.076},{.115,.014,.011,.08}});
+		Light(G,{.499,0,-.023},{.003,.019,.007});
+
+		for (double S : {-1.,1.})
+		{
+			Body(0,S*.079,{{-.5,.008,.018,.01},{-.429,.031,.069,0},{-.376,.027,.078,0},{-.293,.011,.018,.06}});
+			Light(G,{-.497,S*.079,.011},{.006,.014,.012});
+			Plate(0,Y*(S*.079),X,Z,.024,{{-.481,.015},{-.45,.134},{-.376,.182},{-.391,.053}});
+			Plate(4,Y*(S*.079),X,Z,.025,{{-.453,.104},{-.448,.123},{-.392,.164},{-.399,.15}});
+			Body(2,S*.092,{{-.338,.009,.013,.052},{-.23,.036,.031,.054},{-.03,.031,.027,.044},{.16,.01,.011,.019}});
+			// Recessed propulsion channels are bounded above and below by the shell tips.
+			const double B=S*Span;
+			const double D=-.084;
+			Body(2,B,{{-.39+D,.009,.009,0},{-.336+D,.029,.026,0},{-.23+D,.033,.04,0},
+				{-.082+D,.036,.042,0},{.004+D,.023,.023,.001},{.03+D,.009,.008,.002}});
+			Body(0,B,{{-.343+D,.017,.017,.016},{-.235+D,.028,.025,.026},{-.086+D,.033,.022,.029},{.005+D,.011,.008,.017}});
+			Panel(1,{-.178+D,B+S*.034,0},{.2,.007,.029});
+			Light(G,{-.178+D,B+S*.038,0},{.188,.003,.009});
+			Light(G,{.029+D,B,.002},{.004,.015,.01});
+			for (int J=0; J<=10; ++J)
+			{
+				Panel(2,{-.27+D+J*.0184,B+S*.039,0},{.002,.003,.022},FRotator(23,0,0));
+			}
+			const double EyeX=.321;
+			const double EyeY=.138;
+			const double EyeZ=.006;
+			const FVector Brow(EyeX,S*EyeY,EyeZ);
+			Body(2,S*(EyeY-.012),{{EyeX-.084,.004,.009,EyeZ+.051},{EyeX-.038,.017,.024,EyeZ+.019},
+				{EyeX,.021,.024,EyeZ},{EyeX+.055,.008,.01,EyeZ-.014}});
+			// Sink the light strip into a sloped armored cheek, with a solid window reveal.
+			const FRotator Cant(-13,0,0);
+			const FVector Gallery=Brow+FVector(0,0,-.022);
+			Panel(2,Gallery-Y*(S*.008),{.093,.031,.024},Cant);
+			Panel(1,Gallery+Y*(S*.007),{.078,.003,.014},Cant);
+			Panel(1,Brow+Y*(S*.009),{.065,.006,.014},FRotator(-17,0,0));
+			Light(G,Brow+Y*(S*.012),{.049,.003,.005},FRotator(-17,0,0));
+			Panel(4,Brow+Y*(S*.012)+Z*.01,{.063,.003,.0025},FRotator(-17,0,0));
+			for (int Row=0; Row<2; ++Row)
+			{
+				for (int J=0; J<17; ++J)
+				{
+					if (J%6==5 || (J+Row*3)%7==0) { continue; }
+					const double A=J*.004-.032;
+					Light(W,Gallery+Cant.RotateVector({A,S*.0088,(.5-Row)*.0056}),
+						{.00145,.0016,.00125},Cant);
+				}
+			}
+			Lamps.Emplace(FVector(-.302+D,B+S*.031,.007)*L,URunningLightsComponent::FormationAmber(),
+				ERunningLightMode::Blink,2.7f,0.f,.0013f*L);
+		}
+	}
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRomulanHullTest,"Slonk.Vessel.RomulanHulls",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRomulanHullTest::RunTest(const FString&)
+{
+	for (const auto Class : {EStarshipClass::RomulanBirdOfPrey,EStarshipClass::RomulanStormwing,EStarshipClass::Dderidex,
+		EStarshipClass::RomulanScout,EStarshipClass::RomulanEscort,EStarshipClass::RomulanHeavyWarbird})
+	{
+		TestFalse(TEXT("Separate from Starfleet"),SlonkDesign::IsFleetClass(Class));
+		const bool Heavy=Class==EStarshipClass::RomulanHeavyWarbird;
+		const bool Small=Class==EStarshipClass::RomulanScout || Class==EStarshipClass::RomulanEscort;
+		const bool Large=SlonkDesign::IsWarbird(Class);
+		TestTrue(TEXT("Romulan plating"),SlonkDesign::IsRomulan(Class) && SlonkDesign::UsesPlating(Class));
+		const float L=Heavy?158000.f:Large?135300.f:Class==EStarshipClass::RomulanScout?9600.f:
+			Class==EStarshipClass::RomulanEscort?24600.f:Class==EStarshipClass::RomulanBirdOfPrey?13100.f:34000.f;
+		double Span=0;
+		for (int Seed : {17,17,14,24})
+		{
+			auto* H=NewObject<UDynamicMesh>();
+			auto* G=NewObject<UDynamicMesh>();
+			auto* W=NewObject<UDynamicMesh>();
+			TArray<FRunningLight> Lamps;
+			TArray<FHullFloodlight> Floods;
+			SlonkDesign::BuildRomulan(Class,Seed,L,H,G,W,Lamps,Floods);
+			TestEqual(TEXT("Paired bay, wing and brow lights"),Floods.Num(),Large?6:Small?2:0);
+			for (const auto& F : Floods)
+			{
+				const double Range=(F.TargetPosition-F.LampPosition).Size()/L;
+				TestTrue(TEXT("Fixture throws stay local"),Range>.01 && Range<.14 && F.Lux<=10);
+			}
+			FBox Bounds(ForceInit);
+			int Bad=0;
+			const FBox Tunnel(FVector(-.27,-.21,-.058)*L,FVector(.11,.21,.058)*L);
+			for (auto* Part : {H,G,W})
+			{
+				const auto& Mesh=Part->GetMeshRef();
+				const auto* IDs=Mesh.Attributes()->GetMaterialID();
+				int Mask=0;
+				for (int T : Mesh.TriangleIndicesItr())
+				{
+					const int Slot=IDs->GetValue(T);
+					if (!(Mesh.GetTriArea(T)>.001) || Slot<0 || Slot>(Part==H?4:0)) { ++Bad; }
+					else { Mask|=1<<Slot; }
+					if (Large)
+					{
+						FBox Box(ForceInit);
+						const auto Tri=Mesh.GetTriangle(T);
+						for (int V : {Tri.A,Tri.B,Tri.C}) { Box+=Mesh.GetVertex(V); }
+						if (Box.Intersect(Tunnel)) { ++Bad; }
+					}
+				}
+				TestEqual(TEXT("Material coverage"),Mask,Part==H?31:1);
+				for (int V : Mesh.VertexIndicesItr()) { Bounds+=Mesh.GetVertex(V); }
+			}
+			if (Large)
+			{
+				const auto& Windows=W->GetMeshRef();
+				FBox AftWindows(ForceInit);
+				for (int V : Windows.VertexIndicesItr())
+				{
+					const FVector P=Windows.GetVertex(V)/L;
+					if (P.X<-.36) { AftWindows+=P; }
+				}
+				TestTrue(TEXT("Aft decks above and below the bay"),AftWindows.IsValid &&
+					AftWindows.Min.Z<-.066 && AftWindows.Max.Z>.093 && AftWindows.GetSize().Y>.12);
+				// The forehead slits must span both sides of the curved cap.
+				// The three rows occupy the curved section from Z=.094 to .117.
+				for (const double Height : {.0984,.1050,.1117})
+				{
+					FBox RowBounds(ForceInit);
+					for (int V : Windows.VertexIndicesItr())
+					{
+						const FVector P=Windows.GetVertex(V)/L;
+						if (P.X>0 && FMath::Abs(P.Z-Height)<.002) { RowBounds+=P; }
+					}
+					TestTrue(TEXT("Forehead row wraps across the bow"),RowBounds.IsValid &&
+						RowBounds.Min.Y<-.08 && RowBounds.Max.Y>.08 && RowBounds.GetSize().X>.055);
+				}
+			}
+			TestEqual(TEXT("Invalid triangles or blocked central opening"),Bad,0);
+			TestTrue(TEXT("Length"),FMath::Abs(Bounds.GetSize().X-L)<.003*L);
+			TestTrue(TEXT("Symmetric span"),FMath::Abs(Bounds.Min.Y+Bounds.Max.Y)<.2);
+			if (Heavy) { TestTrue(TEXT("Heavy fins and shoulders"),Bounds.Max.Z>.23*L && Bounds.Max.Y>.43*L); }
+			if (Small) { TestEqual(TEXT("Scout has wider wings"),Bounds.Max.Y>.5*L,Class==EStarshipClass::RomulanScout); }
+			TestEqual(TEXT("Engine lights"),Lamps.Num(),2);
+			if (Span>0.) { TestEqual(TEXT("Seed repeatability"),FMath::IsNearlyEqual(Span,Bounds.Max.Y,.01),Seed==17); }
+			Span=Bounds.Max.Y;
+		}
+	}
+	return true;
+}
+#endif

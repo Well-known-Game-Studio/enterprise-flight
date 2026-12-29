@@ -1,4 +1,5 @@
 #include "ShipSystemsComponent.h"
+#include "CloakContact.h"
 #include "SlonkUIRoot.h"
 #include "CrewRoster.h"
 #include "GameClock.h"
@@ -181,7 +182,7 @@ void UShipSystemsComponent::TickRoster(float DeltaTime, float RealDeltaTime)
 		for (TActorIterator<ASpaceVessel> It(GetWorld()); It; ++It)
 		{
 			if (Cast<AActor>(*It) == Cast<AActor>(S)) { continue; }
-			if (const AProceduralStarship* PS = Cast<AProceduralStarship>(*It)) { if (PS->IsAway()) { continue; } }
+			if (const AProceduralStarship* PS = Cast<AProceduralStarship>(*It)) { if (PS->IsAway() || !SlonkCloak::CanTrack(PS)) { continue; } }
 			const FString N = It->GetDisplayName();
 			if (FVector::Dist(It->GetActorLocation(), Here) < 3.0e7) { NearbyNames.AddUnique(N); }
 			if (bBind) { (Cast<ASpaceStation>(*It) ? Stations : Ships).Add(N); }

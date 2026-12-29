@@ -33,6 +33,8 @@ class SLONK_API UScienceScannerComponent : public UActorComponent
 
 public:
 	UScienceScannerComponent();
+	UFUNCTION(BlueprintCallable, Category = "Science")
+	bool ActiveSweep();
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 	/** Start scanning Target (its nav label is used for the record). False, with a reason in OutReason, if it cannot be scanned from here. */
@@ -87,6 +89,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Science") float SpeedFactor = 1.f;
 
 private:
+	void TickSweep(float DeltaTime);
+	float SweepCooldown = 0.f;
+	float SweepAge = -1.f;
+	UPROPERTY(Transient) TObjectPtr<class UStaticMeshComponent> SweepMesh;
+	UPROPERTY(Transient) TObjectPtr<class UMaterialInstanceDynamic> SweepMID;
+	TSet<TWeakObjectPtr<AActor>> SweepHits;
 	void Complete();
 	void Finish(const FString& Why);
 	void BuildRecord(FScanRecord& R) const;
