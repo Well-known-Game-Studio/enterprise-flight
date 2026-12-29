@@ -323,6 +323,20 @@ The 172 m raiders retain their existing seeds and drive spacing. Each boom has a
 
 These fittings are static mesh details. They do not add weapon hardpoints or grappling mechanics. Slonk.Vessel.OrionHulls checks the number of forward emitter boxes in addition to the existing mesh, light and size checks.
 
+## R74 — Andorian ship families
+
+These original designs take their forward command section, narrow spine and outboard engines from the [Kumari reference in the Starship Handbook](https://www.cygnus-x1.net/links/lcars/blueprints/starship-handbook-5/starship-handbook-5.pdf#page=14). Lengths are working design values. Choose the class, SizeCm and Seed on a procedural ship. Existing traffic tables remain unchanged.
+
+| Class | SizeCm | Seeds | Distinguishing features |
+| --- | ---: | --- | --- |
+| AndorianEscort | 15400 | 51–53 | Wide short wings and paired forward lances |
+| AndorianCruiser | 32400 | 54–56 | Reinforced wing roots, second spar and canted drive fins |
+| AndorianPatrol | 9200 | 57–59 | Narrow bow, dorsal sensor platform and paired probes |
+
+The unsigned seed modulo three selects aft, near-transverse or forward sweep. Span and plating tint also vary by seed. The three families use five hull slots, cyan engine and instrument lights, separate warm windows and two navigation lights. The fittings are visual. Slonk.Vessel.AndorianHulls exercises the three classes across repeated and negative seeds.
+
+For scale comparison stage seeds 55, 52 and 58 beside the 305 m Enterprise-A, 172 m Orion raider and 248 m merchant. Individual family views use different camera distances.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.

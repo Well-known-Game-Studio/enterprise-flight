@@ -230,6 +230,9 @@ enum class EStarshipClass : uint8
 	OrionPirate,
 	OrionMerchant,
 	OrionInterceptor,
+	AndorianEscort,
+	AndorianCruiser,
+	AndorianPatrol,
 };
 
 /** Saucer, neck, engineering hull, pylons and nacelles after one of the film-era Starfleet classes. Patrols around

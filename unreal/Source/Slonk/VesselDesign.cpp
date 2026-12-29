@@ -18,6 +18,9 @@ namespace SlonkDesign
 		case EStarshipClass::RomulanBirdOfPrey: return TEXT("Romulan Bird-of-Prey");
 		case EStarshipClass::RomulanStormwing: return TEXT("Stormwing");
 		case EStarshipClass::Dderidex: return TEXT("D'deridex");
+		case EStarshipClass::AndorianEscort: return TEXT("Andorian escort");
+		case EStarshipClass::AndorianCruiser: return TEXT("Andorian cruiser");
+		case EStarshipClass::AndorianPatrol: return TEXT("Andorian patrol ship");
 		case EStarshipClass::OrionPirate: return TEXT("Orion raider");
 		case EStarshipClass::OrionMerchant: return TEXT("Orion merchant");
 		case EStarshipClass::OrionInterceptor: return TEXT("Orion interceptor");
