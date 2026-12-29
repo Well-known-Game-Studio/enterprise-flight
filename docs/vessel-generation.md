@@ -303,6 +303,14 @@ The unsigned seed modulo three selects the structural variant. Further seed vari
 
 Slonk.Vessel.OrionHulls checks the three classes at their working lengths, including repeated seeds and a negative seed. It checks dimensions, light counts, triangle area, material IDs and span. The staged comparison uses a 305 m Enterprise-A with actor collision disabled. The single-family plan views use independent camera distances.
 
+## R72 — Orion freighters and interceptors
+
+The merchant bridge sits above stepped crew decks. Tankers have raised filler caps and transfer pipes. Container ships have transverse loader beams over alternate bays. Mixed freighters interleave taller loaders with tank manifolds. Both aft exhaust trunks sit on the machinery block, inboard of the main drives.
+
+Interceptor material slot 4 is reserved for opaque, low-roughness cockpit glazing. It uses the plated hull parent with plating disabled. The canopy has a separate sill and frame. Wing strips interpolate between the leading and trailing edges so their positions track seed-dependent span and sweep. Raised intake louvers sit on an engine fairing, with split shields around each exhaust.
+
+Use the R71 sizes and seeds for comparison. No changes to traffic selection or saved recipes.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.

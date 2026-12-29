@@ -1566,6 +1566,7 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 			Scout ? FLinearColor(.105f,.365f*Patina,.297f) : FLinearColor(.112f,.258f*Patina,.178f);
 		HullAccentColors={FLinearColor(.038f,.047f,.051f),FLinearColor(.185f,.222f,.207f),
 			FLinearColor(.535f,.261f,.09f),FLinearColor(.53f,.495f,.356f)};
+		if (Scout) { HullAccentColors[3]=FLinearColor(.045f,.23f,.32f); }
 		HullMetallic=.54f;
 		HullRoughness=Cargo?.52f:.39f;
 		GlowColor=FLinearColor(.47f,.22f,1.f);
@@ -1690,6 +1691,14 @@ static void OrionFinish(UMaterialInstanceDynamic* Mat,EStarshipClass Class,float
 {
 	if (!Mat) { return; }
 	Mat->SetScalarParameterValue(TEXT("WindowGlow"),0.f);
+	if (Class==EStarshipClass::OrionInterceptor && Slot==4)
+	{
+		Mat->SetScalarParameterValue(TEXT("PlateStrength"),0.f);
+		Mat->SetScalarParameterValue(TEXT("Roughness"),.105f);
+		Mat->SetScalarParameterValue(TEXT("Metallic"),.27f);
+		Mat->SetScalarParameterValue(TEXT("Specular"),.85f);
+		return;
+	}
 	Mat->SetScalarParameterValue(TEXT("PlateStyle"),3.f);
 	Mat->SetScalarParameterValue(TEXT("PlateStrength"),Slot==1 || Slot==3 ? 0.f : .91f);
 	Mat->SetScalarParameterValue(TEXT("PlateRadius"),.27f*Length);
