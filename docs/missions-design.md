@@ -648,7 +648,7 @@ working there came out of it: nobody has been there to find it. The rules are in
 | The book has | Is read against |
 | --- | --- |
 | how far she could go | the distance from the burned world's sun |
-| the sun they wanted | small and red, orange, yellow, white |
+| the sun they wanted | small and red, orange, yellow, white: either sun, where there are two |
 | one sun or two | the star's companion |
 | how far off the brightest star they had | the angle between the two, in eighths of a turn |
 | how bright it was | its place among the stars of that sky, two either way |
