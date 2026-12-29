@@ -205,6 +205,9 @@ void UStarshipMovementComponent::TickComponent(float DeltaTime, ELevelTick TickT
 				AngularVelocity = FRotator::ZeroRotator;
 			}
 			UpdatedComponent->MoveComponent(NewPos - Here, OrbitQuat, /*bSweep*/ false, nullptr, MOVECOMP_NoFlags, ETeleportType::TeleportPhysics);
+			if (Angle != 0.0) { OnTakenRound.Broadcast(*OrbitBody, FQuat(OrbitAxis, Angle)); }
+			// (She is not carried or held up in an orbit; but how high she is, and over what, is asked of her there as anywhere.)
+			ApplyTerrainFloor(DeltaTime);
 			UpdateComponentVelocity();
 			SteeringInput = FVector::ZeroVector;
 			VerticalInput = 0.f;
@@ -734,7 +737,14 @@ void UStarshipMovementComponent::TickGlide(float DeltaTime)
 	Velocity = PlanetT.GetRotation().RotateVector(Local - GlideLastLocal) / FMath::Max(DeltaTime, 1.0e-4f);
 	GlideLastLocal = Local;
 	UpdatedComponent->SetWorldLocationAndRotation(World, WorldQ, false, nullptr, ETeleportType::TeleportPhysics);
+	// (It is all flown over the ground, which has turned: what keeps its place by her is taken round with it, as she is.)
+	if (CarryBody.Get() == Body)
+	{
+		const FQuat Round = Body->GetActorQuat() * CarryBodyQuat.Inverse();
+		if (!Round.IsIdentity(1e-12)) { OnTakenRound.Broadcast(*Body, Round); }
+	}
 	// Keep the ground's bookkeeping current, or the first tick after would carry the ship through the whole glide's turn.
+	MarkLow(*Body, Local.Size());
 	CarryBody = Body;
 	CarryBodyQuat = Body->GetActorQuat();
 	GroundBody = Body;
@@ -1059,6 +1069,14 @@ void UStarshipMovementComponent::SetTerrainFollow(double AltitudeCm)
 	ClearOrbitHold();
 }
 
+void UStarshipMovementComponent::MarkLow(const APlanetBody& Over, double Dist)
+{
+	// (Low over one world says nothing of the next.)
+	const bool bWas = bLow && LowOver.Get() == &Over;
+	LowOver = &Over;
+	bLow = Dist - Over.GetRadiusCm() < (bWas ? LowCm : LowCm - 5.0e5);
+}
+
 void UStarshipMovementComponent::ApplyTerrainFloor(float DeltaTime)
 {
 	GroundBody = nullptr;
@@ -1085,7 +1103,7 @@ void UStarshipMovementComponent::ApplyTerrainFloor(float DeltaTime)
 		const double D = FVector::Dist(Here, P->GetActorLocation());
 		if (D < P->GetRadiusCm() * 1.5 && D < NearDist) { Near = P; NearDist = D; }
 	}
-	if (!Near) { CarryBody = nullptr; return; }
+	if (!Near) { CarryBody = nullptr; bLow = false; return; }
 	const FVector Centre = Near->GetActorLocation();
 	const FVector Rv = Here - Centre;
 	const double Dist = Rv.Size();
@@ -1095,6 +1113,7 @@ void UStarshipMovementComponent::ApplyTerrainFloor(float DeltaTime)
 	GroundBody = Near;
 	GroundHeightCm = SurfR - Near->GetRadiusCm();
 	AltitudeAGLCm = Dist - SurfR;
+	MarkLow(*Near, Dist);
 	if (bWarpActive || bOrbitHold) { CarryBody = nullptr; return; }
 
 	// Ride the ground: the planet turns under us (its spin is about its local Z), so near it turn with it, hull,
@@ -1129,6 +1148,7 @@ void UStarshipMovementComponent::ApplyTerrainFloor(float DeltaTime)
 				if (GroundCarry < 1.f) { Q = FQuat::Slerp(FQuat::Identity, Q, GroundCarry); }
 				UpdatedComponent->SetWorldLocationAndRotation(Centre + Q.RotateVector(Rv), Q * UpdatedComponent->GetComponentQuat(), false, nullptr, ETeleportType::TeleportPhysics);
 				Velocity = Q.RotateVector(Velocity);
+				OnTakenRound.Broadcast(*Near, Q);
 				if (bCruising)
 				{
 					CruiseTurn = (Q * CruiseTurn).GetNormalized();

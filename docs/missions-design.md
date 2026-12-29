@@ -539,11 +539,101 @@ is not known for three days, when Starfleet's own people have been over the plac
 
 With the salvager there, she has to be seen off first for either of the first two: a check at 83, and if it fails she goes down.
 
+**What comes of it**: people go and dig there, unless it was left out of the log, and in three of the five cases they wake something
+(section 13).
+
 **What is left for later missions**: what one of these turned out to be (`Burned.War`, `Burned.Strangers`, `Burned.Fever`,
 `Burned.Works`, `Burned.Taken`, once it is known), `Burned.Wrong`, `Burned.Quiet`, `Burned.Armed` (a weapon of theirs is
 aboard) and `Burned.Called` (something was called). They are kept, and nothing reads most of them yet.
 
-## 13. Later
+## 13. A puzzle in what a thing does: what still runs
+
+An inquest is not always the end of a world. Where it was war, a fever or a failed machine that burned the cities
+(`SlonkSentry::Leaves`), and the ship left the place to anybody at all, people go and dig there, and from a day to four days after
+the last word of the inquest one of them wakes something. They call, and it is brought to the captain wherever she is
+(`UMissionSubsystem::RaiseSentry`, asked by the inquest itself: `InquestStirs`). A place that was left out of the log is a place
+nobody digs in, and nothing is woken there; the log says so. There are four days to come in, and more where the voyage at warp 7
+takes more (`DaysToCome`; an inquest that was begun gives the same to come back in after a load). Nothing else is kept from her till she
+is there. The rules are in `Sentry.h`, with nothing of the world in them.
+
+**Twelve people are under it**, with one boat between them that will lift once. It has a hole in it, and it has already been fired
+on. There are eight hours in its cells from when the ship is there, and they are spent by what is done, not by the clock: the time
+to think is free.
+
+**What it goes by.** It looks at five things about a craft: the lamps, the voice, the drive, the shields, and whether there is one
+or two. Three of the five matter to it, and it wants each of those one way and not the other. That is eighty ways it could have
+been made, less the ten that would let by anything that hides: seventy.
+
+| Of its three, how many are right | What it does | What that does to a boat | And to the ship |
+| --- | --- | --- | --- |
+| none | fires at once | eight of the twelve lost | 60 |
+| one | looks, and fires | five | 45 |
+| two | follows a long way, and fires | two | 25 |
+| three | lets it by | nobody | nothing |
+
+So what it does says how many were right, and never which. The board keeps everything that has gone by it, and how many of the
+seventy ways are left. What a craft would show it is five orders, given or taken back at a press and costing nothing; what tests
+them is a probe, and there are three.
+
+**What it is for** is a second puzzle in the same reports, by which way a craft was going when it was fired on:
+
+| | Fires on what comes down | Fires on what goes up | Asks | Wants to be told |
+| --- | --- | --- | --- | --- |
+| A gun the other side left (a war) | yes | yes | whether it is over | that there is nobody left |
+| A gate they shut on themselves (a fever) | no | yes | whether they are well | that there is nobody left |
+| A guard against falling stones (a failed machine) | yes | no | how many got through | that it has done what it was for |
+
+| What can be done | Hours | |
+| --- | --- | --- |
+| Order what a craft shows it | 0 | five orders |
+| Send a probe down past it and up again | 1 | three of them. One that is shot down says nothing about the way up |
+| Ask the camp what else went by it | 1 | a check at 83: something from before their boat |
+| Go over it with the sensors | 2 | a check at 86: what it is for, and one of the two things it takes no notice of. An hour, for a ship that has met one (`Runs.Known`) |
+| Set out what follows | 1 | certain. What is known for sure is kept on the board from then on |
+| Make a bay ready to keep them apart in | 1 | certain, and only a gate makes it matter: what they were shut in with comes up with them |
+
+The checks can fail, and what is seen before they are made is not enough. Of the seventy ways about twenty-seven are left by the
+first report, and three probes well spent find the right one nine times in ten without any help, and always with either of the two.
+
+**Getting them out**
+
+| | |
+| --- | --- |
+| They lift | they show it what is ordered, and are lost by the first table. To a guard it does not matter |
+| The ship goes down for them | nobody of theirs is hurt. Everything meant for them lands on her, once for each way it cares about, and never more than 90 |
+| The ship goes up to it (one hour) | showing it all three right she is taken for one of its own, and it asks its question. Wrong, she is fired on, and there is nothing to be had by showing it the same again |
+| It is broken up | a check at 84. If it fails, it answers, looks at nothing before it fires from then on, and three are lost at the camp |
+
+She can also be flown down past it herself: it does to her what it would do to anything, and the board has it. Down there with
+them she has only to bring them aboard, and has then to go up past it. The same with her own guns: the first shot rouses it,
+each 250 of damage after that is answered at the ship and at the camp, and 750 breaks it.
+
+**What is seen of it** (`ASentry`): a black ring four hundred metres across, two pieces of it gone, with a black ball in the
+middle and a collar of light round the ball, which is an iris to whatever it looks at and a halo to whatever it does not. It
+comes to the ship once she is all but at rest and not low (`IsLow`: 200 km), keeps its place off her bow till she has stopped, and
+stays there; if she moves more than 25 km it comes round to her again. Low over a world the ship is carried round with its
+turning, and it is carried as she is; and in an orbit held about that world it goes round with her (`OnTakenRound`, which the
+inquest's salvager goes by too). A tractor beam gets a hold of it, and it does not come. What goes by it is seen to go by, and
+what it does about it; with the board open, that waits till the board is shut. It goes as it was left: dark and slowly turning,
+away home, back to watching the sky, or in pieces.
+
+**And then there is the thing itself.** Once nobody is under it there is no hurry about that (no hours are kept):
+
+| How it is left | At once | Two days later |
+| --- | --- | --- |
+| Told that there is nobody left | 25 | a gun: 10, and there is a second list of cities. A gate: 15, for the names of everybody it turned back. A guard: −15; it was the only thing keeping the stones off |
+| Told that it has done what it was for | 25 | a guard: 15; it goes on. A gun: −15; it goes home, finds nothing, and comes back. A gate: −15; it opens |
+| Broken up | 15 | a gun: nothing. The other two: −10 |
+| Left with a buoy over it | 20 | 5 if the buoy says what to show it, −5 if it only says to keep off, which is all there is to say of one that has been fired on |
+| Gone away from with nobody under it | 20 | −5 |
+| Gone away from with people under it | −10 | they lift by the last orders given: 5 if all twelve came through it, less 3 for each who did not |
+
+Each of the twelve who was lost takes 3 off the first figure. The board says what each thing would mean for people before it is
+done, but it does not say which answer is the right one: that is in what the thing is for.
+
+**What is left for later missions**: `Runs.Known`; and what became of the thing, in the mission's own record.
+
+## 14. Later
 
 Options that need a real away party in the field (the shuttle down, people on foot: the crew figures and the
 interiors first), events between systems and at warp, missions that chain (a smuggler's manifest leads to a

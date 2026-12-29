@@ -30,6 +30,7 @@
 #include "RunningLightsComponent.h"
 #include "Engine/DamageEvents.h"
 #include "UDynamicMesh.h"
+#include "StarshipMovementComponent.h"
 #include "StarshipPawn.h"
 #include "WarpFlash.h"
 #include "SlonkGameMode.h"
@@ -354,6 +355,20 @@ void ASpaceVessel::Rebuild()
 	{
 		Shield->SetShellExtent(FVector(GetBoundingRadiusCm() * 1.15f));
 	}
+}
+
+void ASpaceVessel::KeepBy(AStarshipPawn* With, const AActor* Over)
+{
+	if (KeptBy.IsValid() && KeptBy->Movement) { KeptBy->Movement->OnTakenRound.RemoveAll(this); }
+	KeptBy = With; KeptOver = Over;
+	if (With && With->Movement && Over) { With->Movement->OnTakenRound.AddUObject(this, &ASpaceVessel::TakenRound); }
+}
+
+void ASpaceVessel::TakenRound(const AActor& World, const FQuat& Turn)
+{
+	if (&World != KeptOver.Get()) { return; }
+	const FVector Centre = World.GetActorLocation();
+	SetActorLocationAndRotation(Centre + Turn.RotateVector(GetActorLocation() - Centre), Turn * GetActorQuat(), false, nullptr, ETeleportType::TeleportPhysics);
 }
 
 void ASpaceVessel::Tick(float DeltaTime)

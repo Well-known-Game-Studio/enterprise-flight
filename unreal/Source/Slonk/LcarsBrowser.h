@@ -27,6 +27,7 @@ public:
 	UScrollBox* GetReadScroll() const { return ReadScroll; }
 	UScrollBox* GetAsideScroll() const { return AsideScroll; }
 	UVerticalBox* GetReading() const { return Reading; }
+	UVerticalBox* GetAside() const { return Aside; }
 	UVerticalBox* GetAsideFoot() const { return AsideFoot; }
 
 protected:

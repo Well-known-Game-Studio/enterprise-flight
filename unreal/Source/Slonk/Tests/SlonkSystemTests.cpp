@@ -13,6 +13,7 @@
 #include "../GlassWorld.h"
 #include "../StarStorm.h"
 #include "../Inquest.h"
+#include "../Sentry.h"
 #include "../LostBoat.h"
 #include "../Assize.h"
 #include "../GameClock.h"
@@ -3130,6 +3131,417 @@ bool FSlonkInquestTest::RunTest(const FString& Parameters)
 		const int32 A = S.Missions->RaiseInquest(World), C = U.Missions->RaiseInquest(World);
 		if (!TestTrue(TEXT("both raised"), A >= 0 && C >= 0)) { return false; }
 		TestTrue(TEXT("the same"), SlonkInquest::Taken(S.Missions->Find(A)->Gauges) == SlonkInquest::Taken(U.Missions->Find(C)->Gauges));
+	}
+	return true;
+}
+
+namespace
+{
+	/** Something that still runs over a burned world, and the ship there (or, asked for, not yet). Nobody held an inquest on it. */
+	struct FSentryUnderTest
+	{
+		FSystems S;
+		FString World;
+		int32 Id = -1;
+		FMissionOutcome Out;
+		FString Reply;
+		bool bLow = false;
+		FSentryUnderTest(ESentryWork Work, int32 Rule = 9, int32 Seed = 7, bool bThere = true, const TCHAR* Known = nullptr) : S(Seed)
+		{
+			World = S.ChartedWithWorlds() + TEXT(" II");
+			if (Known) { S.Missions->DevRemember(Known); }
+			IConsoleVariable* Case = IConsoleManager::Get().FindConsoleVariable(TEXT("slonk.Sentry.Case"));
+			Case->Set((int32)Work * 100 + Rule, ECVF_SetByCode);
+			S.Missions->AdvanceSeconds(1.5f, S.Ship(TEXT("Sol")));
+			Id = S.Missions->RaiseSentry(World);
+			Case->Set(-1, ECVF_SetByCode);
+			if (bThere) { Tick(); }
+		}
+		const FMission& M() const { return *S.Missions->Find(Id); }
+		FSentryState Now() const { return SlonkSentry::Taken(M().Gauges); }
+		int32 Right() const { return SlonkSentry::Rule(Now().Secret).Ways; }   // (all three as it wants them, and the rest hidden)
+		/** Something with that many of the three right. */
+		int32 With(int32 N) const { for (int32 k = 0; k < SlonkSentry::Shows; ++k) { if (SlonkSentry::Rule(Now().Secret).Right(k) == N) { return k; } } return 0; }
+		void Tick(bool bThere = true) { FMissionShipState St = S.Ship(TEXT("Sol"), bThere ? TArray<FString>{ World } : TArray<FString>()); St.bClearSpace = !bLow; S.Missions->AdvanceSeconds(1.5f, St); }
+		void Hours(int32 N, bool bThere = true) { FCrewShipState Clock; for (int32 k = 0; k < N; ++k) { S.Roster->DevAdvanceHours(1, Clock); Tick(bThere); } }
+		bool Act(const FName Does)
+		{
+			const FMissionStage& St = *M().Current();
+			for (int32 i = 0; i < St.Options.Num(); ++i) { if (St.Options[i].Does == Does) { return S.Missions->Act(Id, i, Out, Reply); } }
+			Reply = TEXT("no such act"); return false;
+		}
+		bool Act(const TCHAR* Does) { return Act(FName(Does)); }
+		bool Carried(const TCHAR* Does) { return Act(Does) && Out.bSuccess; }
+		bool Show(int32 Shown) { for (int32 k = 0; k < SlonkSentry::SignCount; ++k) { if ((((Now().Shown ^ Shown) >> k) & 1) != 0 && !Act(SlonkSentry::OrderName((ESentrySign)k))) { return false; } } return Now().Shown == Shown; }
+		bool Offers(const TCHAR* Does) const { for (const FMissionOption& O : M().Current()->Options) { if (O.Does == FName(Does)) { return M().Offers(O); } } return false; }
+		bool Over(EMissionState State, const TCHAR* Exit) const { return M().State == State && M().Exit == FName(Exit); }
+		const FString& Board() const { return M().Current()->Text; }
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkSentryRulesTest, "Slonk.Missions.SentryRules", SLONK_TEST_FLAGS)
+bool FSlonkSentryRulesTest::RunTest(const FString& Parameters)
+{
+	using W = ESentryWork; using L = ESentryLook;
+	{
+		// The ways it could have been made: all different, three signs to each, and never one that would let by whatever hides.
+		TSet<int32> Seen;
+		for (int32 k = 0; k < SlonkSentry::Rules; ++k)
+		{
+			const FSentryRule R = SlonkSentry::Rule(k);
+			Seen.Add(R.Signs * 100 + R.Ways);
+			TestTrue(TEXT("three signs, and a way to each"), FMath::CountBits64((uint32)R.Signs) == 3 && (R.Ways & ~R.Signs) == 0);
+			TestTrue(TEXT("hiding does not do"), R.Right(0) < 3 && R.Right(R.Ways) == 3);
+			TestTrue(TEXT("the one it wants and the one it does not see are what they are"), (R.Signs >> (int32)SlonkSentry::HintOf(R) & 1) == 1 && (R.Signs >> (int32)SlonkSentry::BlindOf(R) & 1) == 0);
+		}
+		TestEqual(TEXT("seventy of them"), Seen.Num(), SlonkSentry::Rules);
+	}
+	for (int32 w = 0; w < (int32)W::Count; ++w)
+	{
+		const W Work = (W)w;
+		TestTrue(TEXT("what each cares about"), SlonkSentry::Cares(Work, false) == (Work != W::Gate) && SlonkSentry::Cares(Work, true) == (Work != W::Guard));
+		int32 Solved[4] = {}, Known = 0; FRandomStream Draw(11);
+		for (int32 Secret = 0; Secret < SlonkSentry::Secrets; ++Secret)
+		{
+			FSentryState S; S.Work = Work; S.Secret = Secret;
+			const FSentryTrial First = SlonkSentry::First(S), Second = SlonkSentry::Second(S);
+			if (!First.WasFiredOn() || !Second.WasFiredOn() || First.Shown == Second.Shown || First.Shown == (Second.Shown ^ (SlonkSentry::Shows - 1)) || First.Right() < 1 || Second.Right() < 1) { AddError(FString::Printf(TEXT("secret %d: what was seen before says nothing, or the same thing twice"), Secret)); return false; }
+			S.Seen.Add(First);
+			// What was seen of it leaves two things it could be; what they had sent up, or a probe, tells a gate from a gun, and what went up a guard from a gun.
+			int32 Could = 0; for (int32 k = 0; k < (int32)W::Count; ++k) { Could += SlonkSentry::CouldBe(S, (W)k) ? 1 : 0; }
+			if (Could != 2 || !SlonkSentry::CouldBe(S, Work)) { AddError(TEXT("the first of it leaves two things it could be")); return false; }
+			{ FSentryState T = S; T.Seen.Add(SlonkSentry::Past(S, First.Shown)); T.Seen.Add(Second); int32 N = 0; for (int32 k = 0; k < (int32)W::Count; ++k) { N += SlonkSentry::CouldBe(T, (W)k) ? 1 : 0; } if (N != 1 || !SlonkSentry::CouldBe(T, Work)) { AddError(TEXT("a probe and their own word leave one")); return false; } }
+			// Somebody who shows it whatever could still be right, with their word for it and three probes.
+			S.Seen.Add(Second);
+			for (int32 Probe = 0; Probe <= 3; ++Probe)
+			{
+				if (!SlonkSentry::Fits(S, SlonkSentry::Rule(Secret))) { AddError(TEXT("what it is fits what it has done")); return false; }
+				if (SlonkSentry::IsSolved(S)) { for (int32 k = Probe; k <= 3; ++k) { ++Solved[k]; } break; }
+				if (Probe == 3) { break; }
+				TArray<int32> Fit; for (int32 k = 0; k < SlonkSentry::Rules; ++k) { if (SlonkSentry::Fits(S, SlonkSentry::Rule(k))) { Fit.Add(k); } }
+				const FSentryTrial T = SlonkSentry::Past(S, SlonkSentry::Rule(Fit[Draw.RandRange(0, Fit.Num() - 1)]).Ways);
+				S.Seen.Add(T); if (T.Right() == 3) { S.bPassed = true; }
+			}
+			// What is said to be certain is so.
+			const FSentryRule Is = SlonkSentry::Rule(Secret);
+			for (int32 k = 0; k < SlonkSentry::SignCount; ++k)
+			{
+				const int32 C = SlonkSentry::Certain(S, (ESentrySign)k), True = ((Is.Signs >> k) & 1) == 0 ? 2 : (Is.Ways >> k) & 1;
+				if (C != -1 && C != True) { AddError(TEXT("said for certain, and not so")); return false; }
+				Known += C != -1 ? 1 : 0;
+			}
+		}
+		const float All = SlonkSentry::Secrets;
+		AddInfo(FString::Printf(TEXT("work %d: known after 0, 1, 2, 3 probes: %.2f %.2f %.2f %.2f; %.1f signs of five certain at the end"), w, Solved[0] / All, Solved[1] / All, Solved[2] / All, Solved[3] / All, Known / All));
+		TestTrue(TEXT("not given away at the start"), Solved[0] / All < 0.1f && Solved[1] / All < 0.6f);
+		TestTrue(TEXT("and to be had by the end"), Solved[3] / All > 0.97f);
+	}
+	{
+		// What it makes of a craft, by which way it goes; and once it has been fired on.
+		FSentryState S; S.Secret = 9; const int32 Right = SlonkSentry::Rule(9).Ways;
+		for (int32 w = 0; w < (int32)W::Count; ++w)
+		{
+			S.Work = (W)w; S.bRoused = false;
+			for (int32 Shown = 0; Shown < SlonkSentry::Shows; ++Shown)
+			{
+				const FSentryTrial T = SlonkSentry::Past(S, Shown); const int32 N = SlonkSentry::Rule(9).Right(Shown);
+				TestEqual(TEXT("told by what it does"), T.Right(), N);
+				TestTrue(TEXT("and what is fired on going down does not come up"), (T.Up == L::None) == (T.Down >= L::AtOnce && T.Down <= L::Followed));
+				TestTrue(TEXT("all three, and it lets it by"), (N == 3) == !T.WasFiredOn());
+			}
+			TestTrue(TEXT("the better shown, the fewer lost"), SlonkSentry::LostTo(L::AtOnce) > SlonkSentry::LostTo(L::Looked) && SlonkSentry::LostTo(L::Looked) > SlonkSentry::LostTo(L::Followed) && SlonkSentry::LostTo(L::Followed) > 0 && SlonkSentry::LostTo(L::LetBy) == 0 && SlonkSentry::LostTo(L::Unmoved) == 0);
+			S.bRoused = true;
+			TestTrue(TEXT("fired on, it looks at nothing first"), SlonkSentry::Look(S, Right, true) == (S.Work == W::Guard ? L::Unmoved : L::AtOnce) && SlonkSentry::Look(S, Right, false) == (S.Work == W::Gate ? L::Unmoved : L::AtOnce));
+		}
+	}
+	// How it is left, what that is worth, and that it is kept as it was.
+	int32 Best = -100, Worst = 100;
+	for (int32 w = 0; w < (int32)W::Count; ++w) for (int32 Fate = 0; Fate < (int32)ESentryFate::Count; ++Fate) for (int32 People = 0; People <= 12; ++People) for (int32 Bits = 0; Bits < 512; Bits += 7)
+	{
+		FSentryState S; S.Work = (W)w; S.Fate = (ESentryFate)Fate; S.People = People; S.Secret = (Bits * 37 + People) % SlonkSentry::Secrets; S.Shown = (Bits + People) & 31; S.Probes = Bits % 4;
+		S.bKnown = Bits & 1; S.bHint = Bits & 2; S.bUp = Bits & 4; S.bApart = Bits & 8; S.bRoused = Bits & 16; S.bDiggers = Bits & 32; S.bPassed = Bits & 64; S.bEye = Bits & 128; S.bSetOut = Bits & 256;
+		S.Seen = { SlonkSentry::First(S), SlonkSentry::Second(S), SlonkSentry::Past(S, S.Shown) }; S.Seen.Last().Who = FSentryTrial::Came;
+		TArray<int32> Kept; SlonkSentry::Keep(S, Kept);
+		if (!(SlonkSentry::Taken(Kept) == S)) { AddError(TEXT("not kept as it was")); return false; }
+		const bool bWord = SlonkSentry::HoursTillWord(S) > 0.0;
+		if (bWord != !SlonkSentry::WordText(S, TEXT("Ashfall II")).IsEmpty()) { AddError(FString::Printf(TEXT("word of it, and nothing in it: %d %d"), w, Fate)); return false; }
+		if (!bWord && SlonkSentry::RegardLater(S) != 0) { AddError(TEXT("regard for what nobody has word of")); return false; }
+		if (S.Fate != ESentryFate::Open) { const int32 All = SlonkSentry::RegardNow(S) + SlonkSentry::RegardLater(S); Best = FMath::Max(Best, All); Worst = FMath::Min(Worst, All); }
+	}
+	TestEqual(TEXT("the best there is of it"), Best, 40);
+	AddInfo(FString::Printf(TEXT("regard from %d to %d"), Worst, Best));
+	for (int32 w = 0; w < (int32)W::Count; ++w)
+	{
+		// One of the two things it can be told is right, and it is not the same one for each; and broken up is worth less than either thing done right.
+		FSentryState Told; Told.Work = (W)w; Told.bUp = true; Told.Fate = ESentryFate::Told; FSentryState Eased = Told, Broken = Told, Marked = Told; Eased.Fate = ESentryFate::Eased; Broken.Fate = ESentryFate::Broken; Marked.Fate = ESentryFate::Marked; Marked.bPassed = true;
+		const auto Of = [](const FSentryState& S) { return SlonkSentry::RegardNow(S) + SlonkSentry::RegardLater(S); };
+		TestTrue(TEXT("told that there is nobody left, a gun and a gate stop, and a guard stops too"), (Of(Told) > Of(Eased)) == ((W)w != W::Guard));
+		TestTrue(FString::Printf(TEXT("work %d: right %d, marked %d, broken %d, wrong %d"), w, FMath::Max(Of(Told), Of(Eased)), Of(Marked), Of(Broken), FMath::Min(Of(Told), Of(Eased))), FMath::Max(Of(Told), Of(Eased)) > Of(Marked) && Of(Marked) > Of(Broken) && Of(Marked) > FMath::Min(Of(Told), Of(Eased)));
+		// (Fired on, it is past being shown anything: what there was to put on a buoy is no use to anybody.)
+		FSentryState Angry = Marked; Angry.bRoused = true;
+		TestTrue(TEXT("and a buoy by one that has been fired on is worth less"), Of(Angry) == Of(Marked) - 10 && !SlonkSentry::IsTellable(Angry) && SlonkSentry::WordText(Angry, TEXT("Ashfall II")).Contains(TEXT("did not look at her")));
+		// Gone away from with some of them lost in the camp already: a guard fires on nothing that goes up; and of nobody nothing is asked.
+		FSentryState Gone; Gone.Work = (W)w; Gone.Fate = ESentryFate::Left; Gone.People = 9; Gone.Shown = SlonkSentry::Rule(Gone.Secret).Ways;
+		TestTrue(TEXT("let by, those there were"), !SlonkSentry::WordText(Gone, TEXT("Ashfall II")).Contains(TEXT("fired")) && SlonkSentry::WordText(Gone, TEXT("Ashfall II")).Contains(TEXT("nine of the twelve")));
+		Gone.bRoused = true; TestEqual(TEXT("fired on, or not, as it is what it is"), SlonkSentry::WordText(Gone, TEXT("Ashfall II")).Contains(TEXT("It fired.")), (W)w != W::Guard);
+		Gone.People = 0; TestTrue(TEXT("nobody"), SlonkSentry::WordText(Gone, TEXT("Ashfall II")).Contains(TEXT("nobody to find")) && !SlonkSentry::WordText(Gone, TEXT("Ashfall II")).Contains(TEXT("asking what it is")));
+		TestTrue(TEXT("and what it is, once known, says which"), FString(SlonkSentry::WorkText((W)w)).Contains((W)w == W::Guard ? TEXT("nobody left") : TEXT("thinks it has finished")));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkSentryTest, "Slonk.Missions.Sentry", SLONK_TEST_FLAGS)
+bool FSlonkSentryTest::RunTest(const FString& Parameters)
+{
+	using W = ESentryWork;
+	{
+		// What each check asks of a fresh crew: something they mostly carry, and never for certain.
+		TMap<FName, double> Odds; const int32 Ships = 24;
+		for (int32 Seed = 1; Seed <= Ships; ++Seed) { FSentryUnderTest T(W::Gun, 9, Seed); for (const FMissionOption& O : T.M().Current()->Options) { if (!O.bSure) { Odds.FindOrAdd(O.Does) += T.S.Missions->Odds(T.M(), O) / Ships; } } }
+		FString Said; for (const TPair<FName, double>& P : Odds) { Said += FString::Printf(TEXT(" %s %.2f"), *P.Key.ToString(), P.Value); }
+		AddInfo(TEXT("the odds:") + Said);
+		TestEqual(TEXT("two ways to find out, and a fight"), Odds.Num(), 3);
+		for (const TPair<FName, double>& P : Odds) { TestTrue(*FString::Printf(TEXT("%s is mostly carried, and not always: %.2f"), *P.Key.ToString(), P.Value), P.Value > 0.7 && P.Value < 0.99); }
+	}
+	{
+		// It wakes of an inquest: some days after all is known of the place, the once, and only where somebody has been let dig over something.
+		for (const EBurnedBy Cause : { EBurnedBy::War, EBurnedBy::Strangers, EBurnedBy::Fever, EBurnedBy::Works, EBurnedBy::Taken }) for (const TCHAR* How : { TEXT("Seal"), TEXT("Quiet"), TEXT("Rob"), TEXT("Let") })
+		{
+			// (The days go by in a few long steps, and what else space has for her in them is given up. A fold in time cannot be, and
+			// holds everything off as it should: a ship that meets one is not the ship for this.)
+			const auto Woken = [](const FInquestUnderTest& T) -> const FMission* { for (const FMission& M : T.S.Missions->GetMissions()) { if (M.Kind == EMissionKind::Sentry) { return &M; } } return nullptr; };
+			const auto Wait = [](FInquestUnderTest& T, int32 Hours) -> bool
+			{
+				FCrewShipState Clock; T.S.Roster->DevAdvanceHours(Hours, Clock);
+				for (int32 k = 0; k < 4; ++k)
+				{
+					T.Tick(false); if (T.S.Missions->IsHeldInTime()) { return false; }
+					TArray<int32> Ids; for (const FMission& M : T.S.Missions->GetMissions()) { if (UMissionSubsystem::IsInHand(M)) { Ids.Add(M.Id); } }
+					for (const int32 Id : Ids) { T.S.Missions->Abandon(Id, T.Reply); }
+				}
+				for (const FMission& M : T.S.Missions->GetMissions()) { if (UMissionSubsystem::IsInHand(M)) { return false; } }
+				return true;
+			};
+			bool bSeen = false;
+			for (int32 Seed = 1; Seed <= 12 && !bSeen; ++Seed)
+			{
+				FInquestUnderTest T(Cause, 0, Seed); T.Act(TEXT("Say0")); if (!TestTrue(TEXT("the inquest closed"), T.Act(How) && !T.M().IsOpen())) { return false; }
+				if (!Wait(T, 28)) { continue; }
+				TestTrue(TEXT("not yet"), Woken(T) == nullptr);
+				if (!Wait(T, 50) || !Wait(T, 95)) { continue; }
+				bSeen = true;
+				const bool bWants = SlonkSentry::Leaves(Cause) && FCString::Strcmp(How, TEXT("Quiet")) != 0;
+				const FMission* M = Woken(T);
+				TestTrue(*FString::Printf(TEXT("%s, %s: %s"), SlonkInquest::SaidText((int32)Cause), How, bWants ? TEXT("it wakes") : TEXT("nothing wakes")), (M != nullptr) == bWants);
+				if (!M) { if (FCString::Strcmp(How, TEXT("Quiet")) == 0) { TestTrue(TEXT("and the log says why"), UMissionSubsystem::RememberedText(T.M()).Contains(TEXT("let sleep"))); } continue; }
+				const FSentryState S = SlonkSentry::Taken(M->Gauges);
+				TestTrue(TEXT("there, and of what burned them"), M->TargetName == T.World && S.Work == SlonkSentry::WorkOf(Cause) && S.bDiggers == (FCString::Strcmp(How, TEXT("Seal")) != 0));
+				TestTrue(TEXT("what was dug up is of some use"), S.bHint == (Cause == EBurnedBy::War && FCString::Strcmp(How, TEXT("Rob")) == 0));
+				TestTrue(TEXT("and the log is on the board"), M->Current()->Text.Contains(FCString::Strcmp(How, TEXT("Seal")) == 0 ? SlonkInquest::SaidText((int32)Cause) : TEXT("By our log what burned the cities was a war")));
+				Wait(T, 200); int32 N = 0; for (const FMission& Each : T.S.Missions->GetMissions()) { N += Each.Kind == EMissionKind::Sentry ? 1 : 0; }
+				TestEqual(TEXT("the once"), N, 1);
+			}
+			TestTrue(TEXT("a ship that nothing else held"), bSeen);
+		}
+	}
+	{
+		// Before she is there nothing is to be done; and nobody coming is as bad as going away.
+		FSentryUnderTest T(W::Gun, 9, 7, false);
+		if (!TestTrue(TEXT("raised"), T.Id >= 0 && T.M().State == EMissionState::Active && !UMissionSubsystem::IsInHand(T.M()))) { return false; }
+		TestTrue(TEXT("nothing from here"), !T.Act(TEXT("Lift")) && !T.S.Missions->IsAtSentry() && T.M().PassHours == 0.0);
+		TestTrue(TEXT("one at a time"), T.S.Missions->RaiseSentry(T.World) < 0);
+		T.Hours(95, false); TestTrue(TEXT("near four days"), T.M().IsOpen());
+		T.Hours(3, false); TestTrue(TEXT("and no more"), T.Over(EMissionState::Failed, TEXT("Left")) && T.M().Regard == -10 && T.Now().Lost() > 0);
+		TestTrue(TEXT("she was never there to go away"), T.M().Log.ContainsByPredicate([](const FString& L) { return L.Contains(TEXT("we did not come")); }) && !T.M().Log.ContainsByPredicate([](const FString& L) { return L.Contains(TEXT("when we went")) || L.Contains(TEXT("gone away from")); }));
+		TestFalse(TEXT("what became of them is not known"), T.M().Log.Last().Contains(TEXT("of the twelve")));
+		T.Hours(50, false); TestTrue(TEXT("till there is word"), T.M().Log.Last().Contains(TEXT("of the twelve")) && T.M().Regard < -10);
+	}
+	{
+		// A gun, worked out: their word, probes, the boat up with nobody hurt, and then the ship up to it, and it told the truth.
+		FSentryUnderTest T(W::Gun);
+		TestTrue(TEXT("eight hours, and held to them"), T.S.Missions->IsAtSentry() && UMissionSubsystem::IsInHand(T.M()) && FMath::IsNearlyEqual(T.M().HoursLeft, SlonkSentry::BoatHours, 0.01));
+		TestTrue(TEXT("what it did to their boat is on the board, and what it could be"), T.Board().Contains(TEXT("Their boat, ")) && T.Board().Contains(TEXT("A gun, left by")) && T.Board().Contains(TEXT("A gate, shut")) && !T.Board().Contains(TEXT("A guard against")));
+		TestTrue(TEXT("nothing is to be told it yet, nor is it to be left with people under it"), !T.Offers(TEXT("TellNone")) && !T.Offers(TEXT("Mark")));
+		// (Their boat was only seen going up. The same shown it going down is something new, the once: a gate would not have turned.)
+		TestTrue(TEXT("what it has seen going the one way only"), T.Act(TEXT("Probe")) && T.Now().Probes == 2 && !T.Board().Contains(TEXT("A gate, shut")));
+		TestTrue(TEXT("not what it has seen already"), !T.Act(TEXT("Probe")) && T.Reply.Contains(TEXT("shown that already")) && T.Now().Probes == 2);
+		const double Left = T.M().HoursLeft;
+		TestTrue(TEXT("an order costs nothing"), T.Show(T.With(0)) && T.M().HoursLeft == Left);
+		TestTrue(TEXT("one probe, one hour"), T.Act(TEXT("Probe")) && T.Out.Text.Contains(TEXT("fired at once")) && T.Now().Probes == 1 && FMath::IsNearlyEqual(T.M().HoursLeft, Left - 1.0, 0.01));
+		TestTrue(TEXT("shown what it wants"), T.Show(T.Right()) && T.Act(TEXT("Probe")) && T.Now().bPassed && T.Board().Contains(TEXT("It lets that by.")));
+		const int32 Was = T.S.Missions->GetStanding();
+		TestTrue(TEXT("up they come"), T.Act(TEXT("Lift")) && T.Now().bUp && T.Now().People == 12 && T.M().IsOpen() && T.Out.Text.Contains(TEXT("All twelve")));
+		TestTrue(TEXT("and there is no hurry"), T.M().PassHours == 0.0 && !T.Offers(TEXT("Lift")) && !T.Offers(TEXT("Fetch")) && !T.Offers(TEXT("Bay")) && T.Offers(TEXT("Mark")));
+		T.Hours(30); TestTrue(TEXT("none at all"), T.M().IsOpen());
+		TestTrue(TEXT("up to it, and it asks"), T.Act(TEXT("Meet")) && T.Out.Text.Contains(TEXT("whether it is over")) && T.Offers(TEXT("TellNone")) && T.Offers(TEXT("TellDone")) && T.Board().Contains(TEXT("It is a gun")));
+		TestTrue(TEXT("told"), T.Act(TEXT("TellNone")) && T.Out.bMissionOver && T.Over(EMissionState::Completed, TEXT("Told")) && T.S.Missions->GetStanding() - Was == 25);
+		TestTrue(TEXT("and it will serve at the next"), T.S.Missions->Remembers(TEXT("Runs.Known")) && UMissionSubsystem::RememberedText(T.M()).Len() > 0);
+		const int32 Letters = T.S.Missions->GetInbox().Num();
+		T.Hours(50, false); TestTrue(TEXT("two days after"), T.M().Regard == 35 && T.S.Missions->GetInbox().Num() > Letters && T.M().Log.Last().Contains(TEXT("second list")));
+		T.Hours(60, false); TestEqual(TEXT("the once"), T.M().Regard, 35);
+	}
+	{
+		// Up to it with the wrong thing shown: it is a blow to the ship, there is nothing in it for science, and it is not done twice.
+		FSentryUnderTest T(W::Gun, 14); T.Show(T.With(1)); const int32 Was = T.M().ScienceEarned;
+		TestTrue(TEXT("fired on"), T.Act(TEXT("Meet")) && T.Now().Seen.Last().Who == FSentryTrial::Came && T.M().ScienceEarned == Was);
+		TestTrue(TEXT("and not again"), !T.Act(TEXT("Meet")) && T.Reply.Contains(TEXT("showing that")) && T.Now().Seen.Num() == 2);
+		T.Show(T.Right()); TestTrue(TEXT("something else is another matter"), T.Act(TEXT("Meet")) && T.M().ScienceEarned == Was + 40 && !T.Offers(TEXT("Meet")));
+	}
+	{
+		// The next is the quicker gone over.
+		FSentryUnderTest T(W::Gate, 9, 7, true, TEXT("Runs.Known")); float H = 0.f; for (const FMissionOption& O : T.M().Current()->Options) { if (O.Does == FName(TEXT("Sound"))) { H = O.Hours; } }
+		TestEqual(TEXT("an hour"), H, 1.f);
+	}
+	{
+		// What is told it, each of the three, and what comes of it; with the people still under it, and out from under it by being told.
+		const struct { W Work; const TCHAR* Does; int32 Regard; const TCHAR* Word; } Tells[] = {
+			{ W::Gun, TEXT("TellNone"), 35, TEXT("second list") }, { W::Gun, TEXT("TellDone"), 10, TEXT("went home") }, { W::Gate, TEXT("TellNone"), 40, TEXT("Four thousand") }, { W::Gate, TEXT("TellDone"), 10, TEXT("sickness") },
+			{ W::Guard, TEXT("TellNone"), 10, TEXT("fell on the camp") }, { W::Guard, TEXT("TellDone"), 40, TEXT("how it had done") } };
+		for (const auto& Each : Tells)
+		{
+			FSentryUnderTest T(Each.Work, 23);
+			TestTrue(TEXT("up to it, showing the right thing"), T.Act(TEXT("Bay")) && T.Show(T.Right()) && T.Act(TEXT("Meet")) && T.Offers(Each.Does));
+			TestTrue(TEXT("told, and they come up"), T.Act(Each.Does) && T.Now().People == 12 && T.Now().bUp && T.M().State == EMissionState::Completed);
+			T.Hours(50, false); TestTrue(*FString::Printf(TEXT("%s to one of kind %d: regard %d"), Each.Does, (int32)Each.Work, T.M().Regard), T.M().Regard == Each.Regard && T.M().Log.Last().Contains(Each.Word));
+		}
+	}
+	{
+		// Up they come showing it the wrong thing: the fewer lost the nearer it was. A guard does not turn, whatever it is shown.
+		for (int32 N = 0; N <= 3; ++N)
+		{
+			FSentryUnderTest T(W::Gun, 31); T.Show(T.With(N)); T.Act(TEXT("Lift"));
+			const int32 Want[] = { 8, 5, 2, 0 }; TestEqual(TEXT("lost"), T.Now().Lost(), Want[N]);
+			TestTrue(TEXT("left, with a buoy"), T.Act(TEXT("Mark")) && T.Over(EMissionState::Completed, TEXT("Marked")) && T.M().Regard == 20 - 3 * Want[N]);
+			T.Hours(50, false); TestTrue(TEXT("and that is as good as what there was to put on it"), T.M().Regard == 20 - 3 * Want[N] + (SlonkSentry::IsSolved(T.Now()) ? 5 : -5));
+			FSentryUnderTest G(W::Guard, 31); G.Show(G.With(N)); TestTrue(TEXT("nothing to a guard"), G.Act(TEXT("Lift")) && G.Now().Lost() == 0 && G.Out.Text.Contains(TEXT("did not so much as turn")) == false && G.Out.Text.Contains(TEXT("does not so much as turn")));
+		}
+	}
+	{
+		// A gate, and what it was shut on: kept apart, or not.
+		FSentryUnderTest T(W::Gate, 12); T.Show(T.Right());
+		TestTrue(TEXT("down past a gate, and up"), T.Act(TEXT("Probe")) && T.Out.Text.Contains(TEXT("did not so much as turn")) && T.Out.Text.Contains(TEXT("let it by")) && !T.Board().Contains(TEXT("A gun, left")));
+		TestTrue(TEXT("nobody had thought of it"), T.Act(TEXT("Lift")) && T.Out.Text.Contains(TEXT("three of ours")) && T.M().Marks.Contains(TEXT("Caught")));
+		FSentryUnderTest U(W::Gate, 12); U.Show(U.Right()); TestTrue(TEXT("somebody had"), U.Act(TEXT("Bay")) && !U.Offers(TEXT("Bay")) && U.Act(TEXT("Lift")) && U.Out.Text.Contains(TEXT("kept apart")) && !U.M().Marks.Contains(TEXT("Caught")));
+	}
+	{
+		// The ship goes for them herself: nobody of theirs is lost, whatever she shows. And she can be flown down past it, and up again.
+		FSentryUnderTest T(W::Gun, 40); T.Show(T.With(1));
+		TestTrue(TEXT("fetched"), T.Act(TEXT("Fetch")) && T.Now().Lost() == 0 && T.Now().bUp && T.Now().Seen.Last().Who == FSentryTrial::Ship);
+		FSentryUnderTest U(W::Gate, 40); U.Show(U.With(2));
+		U.bLow = true; U.Tick(); TestTrue(TEXT("down past a gate, and it does not turn"), U.Now().Seen.Last().Down == ESentryLook::Unmoved && U.Now().Seen.Last().Up == ESentryLook::None);
+		TestTrue(TEXT("not from down here"), !U.Act(TEXT("Meet")) && U.Reply.Contains(TEXT("Not from down here")));
+		TestTrue(TEXT("no going down where she is, nor up without her"), !U.Offers(TEXT("Lift")) && U.Board().Contains(TEXT("has still to go up past it")));
+		TestTrue(TEXT("a short walk"), U.Act(TEXT("Fetch")) && U.Now().bUp && U.Now().Lost() == 0 && U.Out.Text.Contains(TEXT("short walk")));
+		TestTrue(TEXT("and the board has it that she is under it still"), U.Board().Contains(TEXT("The ship is under it herself, and has still to go up past it")));
+		U.bLow = false; U.Tick(); TestTrue(TEXT("and up again, and it fires on her"), U.Now().Seen.Last().Up == ESentryLook::Followed && U.Now().Seen.Num() == 2);
+		{
+			// (By the orders as they stood, and as their boat had it: it was seen going one way only, and she goes the other. Up again it is nothing new.)
+			FSentryUnderTest A(W::Gate, 40); A.bLow = true; A.Tick();
+			TestTrue(TEXT("what it made of her is on the board"), A.Now().Seen.Num() == 2 && A.Now().Seen.Last().Who == FSentryTrial::Ship && !A.Board().Contains(TEXT("A gun, left")));
+			TestTrue(TEXT("and a probe would show nothing more"), SlonkSentry::IsSpent(A.Now(), A.Now().Shown) && !SlonkSentry::IsSpent(A.Now(), A.With(3)));
+			A.bLow = false; A.Tick(); A.bLow = true; A.Tick(); TestEqual(TEXT("the once"), A.Now().Seen.Num(), 2);
+			FSentryUnderTest B(W::Gate, 40); TestTrue(TEXT("a probe down past a gate, showing what their boat did"), B.Act(TEXT("Probe")) && B.Now().Seen.Last().Down == ESentryLook::Unmoved && !B.Board().Contains(TEXT("A gun, left")));
+		}
+		{
+			// Down there when the cells are empty: it is a short walk, and there is always the time for that.
+			FSentryUnderTest A(W::Gun, 40); A.bLow = true; A.Tick(); const_cast<FMission*>(&A.M())->HoursLeft = 0.0; A.Tick();
+			TestTrue(TEXT("they come aboard"), A.M().IsOpen() && !A.Offers(TEXT("Lift")) && A.Act(TEXT("Fetch")) && A.Now().People == 12 && A.Now().bUp);
+			// Taken up again from down there she is somewhere else, and the board says nothing of her being down there; nor has she gone by it when she comes.
+			FSentryUnderTest B(W::Gun, 40); B.bLow = true; B.Tick(); const int32 Seen = B.Now().Seen.Num();
+			B.S.Missions->DevTakeUpAgain(); B.bLow = false; B.Tick(false); B.Tick(false);
+			TestTrue(TEXT("not down there"), B.M().IsOpen() && !B.M().Marks.Contains(TEXT("Low")) && !B.Board().Contains(TEXT("has still to go up")));
+			B.Tick(); TestTrue(TEXT("there again, and above it"), B.S.Missions->IsAtSentry() && B.Offers(TEXT("Lift")) && B.Now().Seen.Num() == Seen);
+			// And found the other way up from how she was left, over the same world.
+			FSentryUnderTest C(W::Gun, 40); C.bLow = true; C.Tick(); C.S.Missions->DevTakeUpAgain(); C.bLow = false; C.Tick();
+			TestTrue(TEXT("she has gone by nothing to be there"), C.Now().Seen.Num() == 2 && C.Now().Seen.Last().Up == ESentryLook::None && C.Offers(TEXT("Lift")));
+		}
+		// (One she came to low over the world has not been gone past.)
+		FSentryUnderTest V(W::Gun, 40, 7, false); V.bLow = true; V.Tick(); V.Tick(); TestEqual(TEXT("there, and not gone past"), V.Now().Seen.Num(), 1);
+	}
+	{
+		// Fired on: broken up, or roused; and with people under it that is theirs to pay for too.
+		bool bBroke = false, bHeld = false;
+		for (int32 Seed = 1; Seed <= 40 && !(bBroke && bHeld); ++Seed)
+		{
+			FSentryUnderTest T(W::Gun, 5, Seed); if (!T.Act(TEXT("Fire"))) { AddError(T.Reply); return false; }
+			if (T.Out.bSuccess) { bBroke = true; TestTrue(TEXT("in pieces, and they are up"), T.Over(EMissionState::Completed, TEXT("Broken")) && T.M().Regard == 15 && T.M().FollowAtHours == 0.0 && T.Now().Lost() == 0); }
+			else
+			{
+				bHeld = true; TestTrue(TEXT("roused, and three of them gone"), T.M().IsOpen() && T.Now().bRoused && T.Now().People == 9 && T.Board().Contains(TEXT("fired on")));
+				TestTrue(TEXT("past being shown anything, or told"), !T.Offers(TEXT("Probe")) && !T.Offers(TEXT("Meet")) && !T.Offers(TEXT("TellNone")) && T.Offers(TEXT("Fire")));
+				TestTrue(TEXT("nine of them, by the board"), T.Board().Contains(TEXT("There are *9* of them left")));
+				T.Act(TEXT("Lift")); TestTrue(TEXT("and it does not look first"), T.Now().People == 1 && T.Out.Text.Contains(TEXT("one of the twelve aboard")) && !T.Offers(TEXT("Hear")));
+				T.Act(TEXT("Mark")); TestTrue(TEXT("a buoy, to keep off"), T.Out.Text.Contains(TEXT("it has been fired on")) && T.Over(EMissionState::Completed, TEXT("Marked")));
+			}
+		}
+		TestTrue(TEXT("both happen"), bBroke && bHeld);
+		// Fetched from under one that has been fired on: it looked at nothing, and so says nothing of what it was shown.
+		FSentryUnderTest F(W::Gun, 5); F.Show(F.Right()); F.S.Missions->SentryOutcome(F.Id, ESentryOutcome::Struck);
+		TestTrue(TEXT("nothing of the three"), F.Act(TEXT("Fetch")) && F.Now().People == 12 && F.Out.Text.Contains(TEXT("fires on her as she goes down")) && !F.Out.Text.Contains(TEXT("of the three right")));
+		// The same by her real guns.
+		FSentryUnderTest G(W::Guard, 5); G.S.Missions->SentryOutcome(G.Id, ESentryOutcome::Struck);
+		TestTrue(TEXT("roused"), G.Now().bRoused && G.Now().People == 12);
+		G.S.Missions->SentryOutcome(G.Id, ESentryOutcome::Again); TestEqual(TEXT("again, and the camp too"), G.Now().People, 9);
+		G.S.Missions->SentryOutcome(G.Id, ESentryOutcome::Broken); TestTrue(TEXT("broken"), G.Over(EMissionState::Completed, TEXT("Broken")) && G.M().Regard == 20 - 9 - 5);
+		G.Hours(50, false); TestTrue(TEXT("and nothing sees to the stones"), G.M().Regard == 20 - 9 - 15 && G.M().Log.Last().Contains(TEXT("A stone came down")));
+		G.S.Missions->SentryOutcome(G.Id, ESentryOutcome::Broken); TestEqual(TEXT("the once"), G.M().Regard, -4);
+	}
+	{
+		// The hours go: there is time for orders, and for them to lift, and for nothing else. Gone away from, it is not known how they did.
+		FSentryUnderTest T(W::Gate, 50); FMission* M = const_cast<FMission*>(&T.M()); M->HoursLeft = 0.5; T.Tick();
+		TestTrue(TEXT("no time"), !T.Act(TEXT("Bay")) && T.Reply.Contains(TEXT("not the time")) && T.M().IsOpen());
+		TestTrue(TEXT("orders"), T.Show(T.Right()) && T.M().IsOpen());
+		const int32 Was = T.S.Missions->GetStanding(); T.Tick(false);
+		TestTrue(TEXT("gone, with people under it"), T.Over(EMissionState::Failed, TEXT("Left")) && T.S.Missions->GetStanding() - Was == -10);
+		T.Hours(50, false); TestTrue(TEXT("and the orders were the right ones"), T.M().Regard == -5 && T.M().Log.Last().Contains(TEXT("all twelve")));
+		FSentryUnderTest U(W::Gun, 50); TestTrue(TEXT("given up is left to it"), U.S.Missions->Abandon(U.Id, U.Reply) && U.Over(EMissionState::Failed, TEXT("Left")));
+	}
+	{
+		// Taken up again after a load the ship is somewhere else, and it was nobody's order: what was seen is kept, and the hours; and so
+		// is a word that is still to come, by any calendar.
+		FSentryUnderTest T(W::Gun, 60); T.Show(T.With(0)); T.Act(TEXT("Probe")); const double Left = T.M().HoursLeft;
+		T.S.Missions->DevTakeUpAgain(); T.Tick(false); T.Tick(false);
+		TestTrue(TEXT("open still"), T.M().IsOpen() && !UMissionSubsystem::IsInHand(T.M()) && T.Now().Seen.Num() == 2);
+		T.Hours(30, false); T.Tick(); TestTrue(TEXT("back, and it is as it was"), T.S.Missions->IsAtSentry() && FMath::IsNearlyEqual(T.M().HoursLeft, Left, 0.01));
+		T.Show(T.Right()); T.Act(TEXT("Lift")); T.S.Missions->DevTakeUpAgain(); T.Tick(false); T.Tick(false); T.Hours(20, false);
+		TestTrue(TEXT("with nobody under it, too"), T.M().IsOpen()); T.Tick(); TestTrue(TEXT("no hours"), T.M().PassHours == 0.0 && T.M().Marks.Contains(TEXT("Come")));
+		T.Act(TEXT("Mark")); T.Tick(false); FMission* M = const_cast<FMission*>(&T.M()); M->FollowAtHours += 24.0 * 365.0; T.Tick(false);
+		TestTrue(TEXT("two days, and no more by any calendar"), M->FollowAtHours - T.S.Roster->GetHours() < SlonkSentry::WordHours + 0.1);
+		FSentryUnderTest U(W::Gun, 60, 7, false); FMission* Far = const_cast<FMission*>(&U.M()); Far->DeadlineStardate += 365.0; U.Tick(false);
+		TestTrue(TEXT("four days to come in"), Far->DeadlineStardate - U.S.Roster->GetStardate() < SlonkSentry::DaysToCome + 0.01);
+		// And one she was still on her way to: where she was is not kept, so she has the days to come in from where she is, and no more.
+		FSentryUnderTest V(W::Gun, 60, 7, false); V.Hours(80, false); V.S.Missions->DevTakeUpAgain(); V.Tick(false); V.Tick(false);
+		TestTrue(TEXT("days again"), V.M().IsOpen() && V.M().DeadlineStardate - V.S.Roster->GetStardate() > SlonkSentry::DaysToCome - 0.1);
+		V.Hours(90, false); TestTrue(TEXT("all of them"), V.M().IsOpen()); V.Hours(10, false); TestTrue(TEXT("and no more than those"), V.Over(EMissionState::Failed, TEXT("Left")));
+	}
+	{
+		// An engine that is tried with the core cold takes her nowhere, and nobody has been left; with it lit, they have.
+		FSentryUnderTest T(W::Gun, 60); FMissionShipState Tried = T.S.Ship(TEXT("Sol"), { T.World }); Tried.bAtWarp = true;
+		T.S.Missions->DevPutCoreOut(6.0); T.S.Missions->AdvanceSeconds(1.5f, Tried); TestTrue(TEXT("here still"), T.M().IsOpen() && T.S.Missions->IsAtSentry());
+		T.Tick(); FCrewShipState Clock; T.S.Roster->DevAdvanceHours(7, Clock); T.S.Missions->AdvanceSeconds(1.5f, Tried);
+		TestTrue(TEXT("and gone"), T.Over(EMissionState::Failed, TEXT("Left")));
+	}
+	{
+		// It is as far as it is: nobody is asked to be there in four days who could not be.
+		FSentryUnderTest T(W::Gun, 60, 7, false); FMission* M = const_cast<FMission*>(&T.M());
+		TestTrue(TEXT("four days where it is near"), M->ComeDays == SlonkSentry::DaysToCome && UMissionSubsystem::StarOf(T.World) + TEXT(" II") == T.World && UMissionSubsystem::StarOf(TEXT("Vulcan")).IsEmpty() && UMissionSubsystem::StarOf(TEXT("New Paris")).IsEmpty() && UMissionSubsystem::StarOf(TEXT("UFC 2923 II IV")) == TEXT("UFC 2923"));
+		M->ComeDays = 11.0; M->DeadlineStardate = T.S.Roster->GetStardate() + 11.0; T.Hours(24 * 10, false);
+		TestTrue(TEXT("eleven where it is not"), T.M().IsOpen()); T.Hours(26, false); TestTrue(TEXT("and no more"), T.Over(EMissionState::Failed, TEXT("Left")));
+	}
+	{
+		// What a crew finds out by looking, and by asking.
+		bool bSounded = false, bHeard = false;
+		for (int32 Seed = 1; Seed <= 12 && !(bSounded && bHeard); ++Seed)
+		{
+			FSentryUnderTest T(W::Guard, 17, Seed);
+			if (T.Carried(TEXT("Hear"))) { bHeard = true; TestTrue(TEXT("something before the boat"), T.Now().Seen.Num() == 2 && T.Now().Seen[1].Who == FSentryTrial::Before && !T.Offers(TEXT("Hear")) && T.Board().Contains(TEXT("A guard against")) && !T.Board().Contains(TEXT("A gun, left"))); }
+			const int32 Ways = SlonkSentry::Ways(T.Now());
+			if (T.Carried(TEXT("Sound"))) { bSounded = true; TestTrue(TEXT("what it is, and what it cannot see"), T.Now().bKnown && T.Now().bEye && SlonkSentry::Ways(T.Now()) <= Ways && T.Board().Contains(TEXT("It is a guard.")) && T.Board().Contains(TEXT("take notice of")) && !T.Offers(TEXT("Sound"))); }
+			// (What it is for is known, and their boat was seen to be fired on: the same shown it again would say nothing more.)
+			if (T.Now().bKnown) { T.Show(T.Now().Seen[0].Shown); TestTrue(TEXT("no more to be had by a probe"), !T.Act(TEXT("Probe")) && T.Reply.Contains(TEXT("shown that already"))); }
+			if (T.Now().bEye) { TestTrue(TEXT("set out"), T.Act(TEXT("SetOut")) && !T.Offers(TEXT("SetOut")) && T.Board().Contains(TEXT("It takes no notice of"))); }
+		}
+		TestTrue(TEXT("both"), bSounded && bHeard);
 	}
 	return true;
 }

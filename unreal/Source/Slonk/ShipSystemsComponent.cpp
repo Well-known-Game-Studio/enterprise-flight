@@ -254,7 +254,7 @@ void UShipSystemsComponent::TickMissions(float DeltaTime, const TArray<FString>&
 	St.bAtWarp = S->WarpDrive && S->WarpDrive->IsWarpEngaged();
 	St.bUnderFire = IsUnderFire();
 	// (Open space, as the clock tells it: not landed, and not down in a world's air.)
-	St.bClearSpace = !(S->Movement && (S->Movement->bLanded || (S->Movement->AltitudeAGLCm >= 0.0 && S->Movement->AltitudeAGLCm < 2.0e7)));
+	St.bClearSpace = !(S->Movement && (S->Movement->bLanded || S->Movement->IsLow()));
 	St.bDeepSpace = bDeepSpace;
 	M->AdvanceSeconds(DeltaTime, St, RealDeltaTime);
 	// Something has come alongside: the helm's rote is let go, and the way it had on her with it (a leg that went to

@@ -6667,14 +6667,14 @@ void AStarshipPawn::TickClock(float DeltaTime)
 	// Held in a fold in time, the watch's hours are spent by what the captain has done in them, not by the reading
 	// of the board: the clock runs as the console's does.
 	// (A leviathan alongside is the same: what is done under it is what brings it on, never the waiting.)
-	if (const UMissionSubsystem* Held = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMissionSubsystem>() : nullptr) { if (Held->IsHeldInTime()) { Low(1.f, TEXT("a fold in time")); } if (Held->IsCompanyAlongside()) { Low(1.f, TEXT("a leviathan alongside")); } if (Held->IsOffGlassWorld()) { Low(1.f, TEXT("a world under glass")); } if (Held->IsHourComing()) { Low(1.f, TEXT("an hour coming")); } if (Held->IsBeforeTheBench()) { Low(1.f, TEXT("before the bench")); } if (Held->IsStormComing()) { Low(1.f, TEXT("a storm coming")); } if (Held->IsAtInquest()) { Low(1.f, TEXT("a salvager coming")); } }
+	if (const UMissionSubsystem* Held = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMissionSubsystem>() : nullptr) { if (Held->IsHeldInTime()) { Low(1.f, TEXT("a fold in time")); } if (Held->IsCompanyAlongside()) { Low(1.f, TEXT("a leviathan alongside")); } if (Held->IsOffGlassWorld()) { Low(1.f, TEXT("a world under glass")); } if (Held->IsHourComing()) { Low(1.f, TEXT("an hour coming")); } if (Held->IsBeforeTheBench()) { Low(1.f, TEXT("before the bench")); } if (Held->IsStormComing()) { Low(1.f, TEXT("a storm coming")); } if (Held->IsAtInquest()) { Low(1.f, TEXT("a salvager coming")); } if (Held->IsAtSentry()) { Low(1.f, TEXT("something watching her")); } }
 	if (Weapons && Weapons->IsFiringPhasers()) { Low(1.f, TEXT("phasers")); }
 	// A torpedo flies in real seconds (the projectile movement, the seek, the fuse): at x60 the ship would overrun
 	// her own shot and a target would outrun it, so any torpedo out, anyone's, holds the clock.
 	if (APhotonTorpedo::NumInFlight() > 0) { Low(1.f, TEXT("torpedoes in flight")); }
 	if (WarpDrive && WarpDrive->IsWarpEngaged() && WarpDrive->GetState() != EWarpState::AtWarp) { Low(1.f, TEXT("warp transition")); }
 	if (Movement && Movement->bLanded) { Low(1.f, TEXT("landed")); }
-	else if (Movement && Movement->AltitudeAGLCm >= 0.0 && Movement->AltitudeAGLCm < 2.0e7) { Low(1.f, TEXT("in atmosphere")); }
+	else if (Movement && Movement->IsLow()) { Low(1.f, TEXT("in atmosphere")); }
 	if (TractorBeam && TractorBeam->IsBeamActive()) { Low(1.f, TEXT("tractor beam")); }
 	// Under way in a station's harbour, and for some seconds after, so that it does not come and go between two touches of the
 	// thrusters. (At rest in a berth, or lying off, the hours may run as fast as they are asked to: the station does not turn then.)
@@ -7262,9 +7262,9 @@ void AStarshipPawn::HandleMissionCommand(const TArray<FString>& Args)
 	{
 		// dev <kind> [orders|board|event]: one of that kind now, as the given source (events are active at once).
 		EMissionKind K;
-		if (!UMissionSubsystem::ParseKind(Word(2), K)) { Say(TEXT("dev <survey|rescue|diplomacy|delivery|anomaly|medical|patrol|contact|derelict|smuggler|explore|firstcontact|prewarp|beacon|outpost|colony|starbase|impact|timeloop|leviathan|glassworld|lostboat|assize|starstorm|inquest> [orders|board|event]"), FColor::Orange); return; }
+		if (!UMissionSubsystem::ParseKind(Word(2), K)) { Say(TEXT("dev <survey|rescue|diplomacy|delivery|anomaly|medical|patrol|contact|derelict|smuggler|explore|firstcontact|prewarp|beacon|outpost|colony|starbase|impact|timeloop|leviathan|glassworld|lostboat|assize|starstorm|inquest|sentry> [orders|board|event]"), FColor::Orange); return; }
 		const FString Src = Word(3).ToLower();
-		const bool bEventKind = K == EMissionKind::Rescue || K == EMissionKind::Anomaly || K == EMissionKind::Contact || K == EMissionKind::Derelict || K == EMissionKind::Smuggler || K == EMissionKind::FirstContact || K == EMissionKind::PreWarp || K == EMissionKind::Beacon || K == EMissionKind::TimeLoop || K == EMissionKind::Leviathan || K == EMissionKind::GlassWorld || K == EMissionKind::LostBoat || K == EMissionKind::Assize || K == EMissionKind::StarStorm || K == EMissionKind::Inquest;
+		const bool bEventKind = K == EMissionKind::Rescue || K == EMissionKind::Anomaly || K == EMissionKind::Contact || K == EMissionKind::Derelict || K == EMissionKind::Smuggler || K == EMissionKind::FirstContact || K == EMissionKind::PreWarp || K == EMissionKind::Beacon || K == EMissionKind::TimeLoop || K == EMissionKind::Leviathan || K == EMissionKind::GlassWorld || K == EMissionKind::LostBoat || K == EMissionKind::Assize || K == EMissionKind::StarStorm || K == EMissionKind::Inquest || K == EMissionKind::Sentry;
 		const EMissionSource S = Src.StartsWith(TEXT("ev")) ? EMissionSource::Event : Src.StartsWith(TEXT("b")) || Src.StartsWith(TEXT("st")) ? EMissionSource::Starbase : bEventKind && Src.IsEmpty() ? EMissionSource::Event : EMissionSource::Starfleet;
 		const int32 NewId = M->DevSpawn(K, S);
 		if (const FMission* Ms = M->Find(NewId)) { Line(*Ms); } else if (NewId == -2) { Say(TEXT("That kind brings its own hull: it only happens as an event"), FColor::Orange); } else { Say(TEXT("Nothing to make it from (no target in reach)"), FColor::Orange); }

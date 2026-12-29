@@ -28,6 +28,7 @@
 #include "Components/Button.h"
 #include "Components/ButtonSlot.h"
 #include "Components/TextBlock.h"
+#include "Components/TextWidgetTypes.h"
 #include "Components/ProgressBar.h"
 #include "Components/Spacer.h"
 #include "Input/UIActionBindingHandle.h"
@@ -330,8 +331,29 @@ void ULcarsPanel::MoveOn(float Dt, float Scale)
 	if (const TSharedPtr<SWidget> Its = Frame ? Frame->GetCachedWidget() : nullptr)
 	{
 		const FGeometry& G = Its->GetTickSpaceGeometry();
-		Its->MarkPrepassAsDirty(); Its->SlatePrepass(G.GetLocalSize().Y > 1.0 ? G.Scale : Scale);
+		const float Now = G.GetLocalSize().Y > 1.0 ? G.Scale : Scale;
+		Its->MarkPrepassAsDirty(); Its->SlatePrepass(Now);
+		if (WrapNew()) { Its->MarkPrepassAsDirty(); Its->SlatePrepass(Now); }
 	}
+}
+
+bool ULcarsPanel::WrapNew()
+{
+	auto Painted = [](const UTextLayoutWidget& T) { const TSharedPtr<SWidget> Is = T.GetCachedWidget(); return Is && Is->GetCachedGeometry().GetLocalSize().X >= 1.f; };
+	Told.RemoveAll([&](const TWeakObjectPtr<UTextLayoutWidget>& T) { if (T.IsValid() && !Painted(*T)) { return false; } if (T.IsValid()) { T->SetWrapTextAt(0.f); } return true; });
+	// (Before the panel has been painted once nothing in it has a place yet: the first frame of all is let in, not laid out.)
+	if (!bPutIn || !WidgetTree || !GetCachedWidget() || GetCachedWidget()->GetCachedGeometry().GetLocalSize().X < 1.f) { return false; }
+	bPutIn = false;
+	bool bAny = false; TMap<const SWidget*, FGeometry> Known; FSlateRect At;
+	WidgetTree->ForEachWidget([&](UWidget* W)
+	{
+		UTextLayoutWidget* T = Cast<UTextLayoutWidget>(W);
+		if (!T || !T->GetAutoWrapText() || T->GetWrapTextAt() > 0.f || !T->GetCachedWidget() || Painted(*T) || !WhereIs(T, At, Known)) { return; }
+		// (How wide a thing is does not hang on how high the things over it are, so it is right already.)
+		const float Wide = (float)Known[T->GetCachedWidget().Get()].GetLocalSize().X;
+		if (Wide >= 1.f) { T->SetWrapTextAt(Wide); Told.Add(T); bAny = true; }
+	});
+	return bAny;
 }
 
 void ULcarsPanel::Tend(float Dt)
@@ -692,6 +714,7 @@ void ULcarsPanel::AddFigure(const FString& Label, TFunction<FString()> Value)
 void ULcarsPanel::Put(UVerticalBox* Into, UWidget* Widget, float PadTop, float PadBottom, bool bFill)
 {
 	if (!Into || !Widget) { return; }
+	bPutIn = true;
 	UWidget* Is = Widget;
 	if (bArrive && !bFill && Lcars::GetMotion() != ELcarsMotion::Off)
 	{
