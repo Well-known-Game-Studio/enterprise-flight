@@ -56,15 +56,20 @@ float3 acc = float3(0.0, 0.0, 0.0);
 float3 mx = float3(0.0, 0.0, 0.0);
 float3 here = SceneTextureLookup(Parameters, ClampSceneTextureUV(ViewportUVToSceneTextureUV(UV, 14), 14), 14, false).rgb;
 if (Strength <= 0.001 || farHere <= 0.001) { return here; }
-const int taps = 8;
+// As many taps as the streak is long, two pixels apart (a star is two or three across: eight to a streak drew each one as
+// a string of beads), up to 64; past those a tap is anywhere in its share of the streak, so what gaps are left are no row.
+const int taps = clamp((int)ceil(0.5 * length(d * amt * ResolvedView.ViewSizeAndInvSize.xy)), 8, 64);
+const float jitter = InterleavedGradientNoise(UV * ResolvedView.ViewSizeAndInvSize.xy, 0.0);
 float split = 0.35 * Transwarp;
-for (int i = 0; i < taps; ++i)
+[loop] for (int i = 0; i < taps; ++i)
 {
-    float f = i / (float)taps;
-    float3 s;
-    s.r = SceneTextureLookup(Parameters, ClampSceneTextureUV(ViewportUVToSceneTextureUV(UV - d * amt * f * (1.0 - split), 14), 14), 14, false).r;
-    s.g = SceneTextureLookup(Parameters, ClampSceneTextureUV(ViewportUVToSceneTextureUV(UV - d * amt * f, 14), 14), 14, false).g;
-    s.b = SceneTextureLookup(Parameters, ClampSceneTextureUV(ViewportUVToSceneTextureUV(UV - d * amt * f * (1.0 + split), 14), 14), 14, false).b;
+    float f = (i + jitter) / (float)taps;
+    float3 s = SceneTextureLookup(Parameters, ClampSceneTextureUV(ViewportUVToSceneTextureUV(UV - d * amt * f, 14), 14), 14, false).rgb;
+    if (split > 0.001)
+    {
+        s.r = SceneTextureLookup(Parameters, ClampSceneTextureUV(ViewportUVToSceneTextureUV(UV - d * amt * f * (1.0 - split), 14), 14), 14, false).r;
+        s.b = SceneTextureLookup(Parameters, ClampSceneTextureUV(ViewportUVToSceneTextureUV(UV - d * amt * f * (1.0 + split), 14), 14), 14, false).b;
+    }
     // The ship is no part of what streaks past: a tap that lands on the hull takes this pixel's own light instead, or a
     // second, blurred hull trails out of the first.
     float3 dt = SceneTextureLookup(Parameters, ClampSceneTextureUV(ViewportUVToSceneTextureUV(UV - d * amt * f, 1), 1), 1, false).rrr;
