@@ -1,0 +1,32 @@
+# The docs
+
+[Back to the README](../README.md)
+
+## Playing
+
+| | |
+|---|---|
+| [Flying](flying.md) | how big it is, impulse and warp, the clock, the controls |
+| [Worlds](worlds.md) | what there is to find on a world, and how to get to it |
+| [Stars, moons and nebulae](space.md) | the systems, the rarer stars, space weather |
+| [Warp and relativity](warp-and-relativity.md) | what faster than light would look like; wormholes |
+| [The ship](the-ship.md) | combat, command, the shuttle, on foot, the rooms |
+| [Crew and missions](crew-and-missions.md) | five hundred people, and what is asked of them |
+| [Panels](panels.md) | the LCARS panels and the flight display |
+| [The console](console.md) | every command |
+
+## How it works
+
+| | |
+|---|---|
+| [How worlds are made](how-worlds-are-made.md) | land, water, rock, plants, clouds, towns |
+| [Building it, testing it, packaging it](building.md) | from the source to a zip |
+| [Testing](testing.md) | what the tests cover, and how to look at each thing in the game |
+
+## Designs
+
+[Missions](missions-design.md) · [Crew](crew-design.md) · [Exploration](exploration-design.md) · [Fleet](fleet-design.md) · [Frontier](frontier-design.md) · [Interiors](interiors-design.md) · [Time](time-design.md) · [Panels](ui-design.md)
+
+## Research and measurements
+
+[Terrain realism](research/terrain-realism.md) · [Terrain rendering](research/terrain-rendering.md) · [Planetary clouds](research/planetary-clouds.md) · [Wormholes](research/wormholes.md) · [Terrain speed](perf/terrain-speed.md)

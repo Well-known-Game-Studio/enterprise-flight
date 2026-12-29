@@ -1,0 +1,31 @@
+# The console
+
+[Back to the README](../README.md) · [All the docs](README.md)
+
+Everything in the game can also be done, or looked at, from the console. Press the backtick key (`` ` ``) and type `ship` followed by a command. `ship help` lists them in the game. Many of them are for testing, and some change the campaign that is saved.
+
+```
+ship nav target <name> | nav next | nav clear | nav filter [all|stars|worlds|moons|stations|ships|nebulae] | nav markers | nav map
+ship autopilot [warp|impulse|off] [standoff km] [seconds]      ship jump  (to the nav target, dev)
+ship warp [on|off] | warpfactor <f> | impulse <1-4> | throttle <0-1> | stop | orbit [on|off]
+ship clock [<scale 1-3600>|up|down]  (the game clock; 8 and 9 step it; held at x1 in a fight, near a body, in a warp transition)
+ship chart [list|here|name <name>|reveal <designation>|contacts|reset]  (the sector catalogue: uncharted stars, charted by arrival; the peoples met)
+ship frontier [list|propose <outpost|colony|starbase> [<system>]|dev found <kind> [<system>]|reset]  (the Federation's outposts, colonies and starbases in charted space)
+ship impact [status|raise [<world>]|deflect|shatter|hit]  (a rock on a course for an inhabited world; the dev ops for testing)
+ship camera [chase|bridge|cinematic|front|port|starboard|top|bottom] | zoom <x> | look <yaw> <pitch> [s]
+ship warpvis [classic|real] | cscale <0..1> | systems | shipwarp [km] [far]
+ship hover <m> [canyon] | hover off | terrain goto <canyon|mesa|badlands|cliffs|city|mountain|dune|coast|river|stream|lake|lake:<pink, peat, algae...>|meeting|fall|delta|estuary|linea|green|forest|giants|geology|land|substellar|ring|nightcap|arch|monolith|greatring|reef|mound|shell|skyrock|landmark|geyser|spring|steam|mud|plume> <alt m> [across|sun|away|along|uphill|giant] [night] [off <m>|near|at] | terrain watch <geyser|spring|steam|mud|plume|dir:x,y,z> [m off] [m up] [degrees round] | terrain watch off | terrain rocks [on|off|density <x>|check]
+ship fauna [status|on|off|density <x>|only <flier|herd|mote|leaper|floater|all>|startle|time <s>|strange <0..1>|cells|plans|habitat [km]] | fauna goto <flier|herd|leaper|floater> <alt m> [night] [species <n>] | fauna goto mote <alt m> [night|dusk|day] | fauna watch [kind|any] [m] [low|off]  (the animals of the world below: flocks, herds, motes, leaping fish, the strange worlds' sky-jellies; slonk.Fauna.Splash 0 throws no splashes)
+ship target [nearest|clear] | phasers [off] | torpedo | tractor | spawnplanet <archetype> [radius km] [hazy] [strange <0..1>] [seed <n>] [locked] [day <hours>] [storms <kind>] [star <m|k|g|f|a>] [geology <kind>] [landmarks <kind|all>] [kind <rocky|icy|lava>] | people [none|stone|iron|industrial|modern|starfaring] [organic] [cliff]
+ship shuttle  (launch the shuttlecraft; aboard it, dock when the bay is within 500 m) | ship takeoff
+ship scan [stop]  (sensors on the locked / nav target; landed: survey the ground) | ship science [reset]
+ship ui menu | chart | science | engineering | tactical | medical | crew | msd | controls | settings | close | click <button> | key <key>   (the LCARS panels)
+ship crew list [dept] | show <name> | trouble | promote|demote|commend|reprimand <name> [why] | watch <name> alpha|beta|gamma | post <name> <dept> | leave <name> [days] | talk <name> listen|encourage|order|promise | recruits | signon <n> | discharge <name> | memorial | check <skill> <difficulty> [group:<people>] [names] | experience <tag> [intensity] [group] [place:<name>] [choice] [names] | trust | time <hours> | stardate | reset [seed]
+ship order alert red|yellow|green | power <system>|balance | repair <system>|auto | shields fore|aft|port|starboard|even | triage critical|walking | resupply | report
+ship flora [status|plans|strange <0..1>|star <m|k|g|f|a>] | flora goto <cover|bush|tree|cold|giant|slot <n>> <alt m> [night]
+ship exec <console command>
+```
+
+## Scripts
+
+`-SlonkScript=<file>` on the command line runs a file of these, a line each, once the ship is in play. Two more words are understood there: `wait <seconds>` and `waitpilot` (until the autopilot has done). It is how the pictures and clips in these pages were filmed.

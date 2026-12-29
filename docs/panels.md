@@ -1,0 +1,43 @@
+# Panels and the flight display
+
+[Back to the README](../README.md) · [All the docs](README.md)
+
+The panels are LCARS, in the style Michael Okuda drew for the films, and built with the engine's CommonUI plugin. They take the mouse and pause the ship's controls while they are up; Escape, or the gamepad's B, closes the one on top.
+
+| Key | Panel |
+|---|---|
+| Escape | main computer: the ship's status, and the way to everything else |
+| M | stellar cartography |
+| - | missions: the board, the inbox, the log, the fleet |
+| = | crew: the roster, and a file on everyone aboard |
+| / | the science log |
+| , . ; ' | engineering, tactical, sickbay, and the master systems display |
+| H | the controls, and every console command |
+
+![A mission with a choice made and who goes, a crew file, stellar cartography, and the flight display off a lava world](media/ui_panels.jpg)
+
+## Lists and pages
+
+The missions, the crew and the science log are each a list and what is chosen from it. When something is opened the list draws in to a strip and the text has the room. Any list may be longer than its place: it scrolls, and the column of buttons says how many are out of sight.
+
+## The star chart
+
+Drag to pan, wheel to zoom about the cursor, right-drag to tilt and turn. A click selects a body, or one of the other systems listed at the top right; a double-click or Set Course makes it the nav target, and Autopilot goes there. The nav filter (I, or the drop-down at the chart's top right) hides kinds from the map and from the click alike, so a world is easy to pick out from under a nebula.
+
+It has three scopes, on tabs above the map or the 1, 2 and 3 keys:
+
+- **Sector** shows the suns about the current star with their distances, in their own colours, with stems to the plane.
+- **System** shows the planets, belt and traffic about the star.
+- **Local** centres one world, drawn at true size with its moons on their orbits and whatever else lies within four hundred radii.
+
+The grid rings are labelled in km, AU or light-years to suit. A tick marks what has been scanned, and hovering over it shows the readings.
+
+## Settings
+
+Settings, from the main computer, picks the typeface (Antonio for headings and figures with Roboto to read, or either throughout), how much the panels move (full, quick or not at all) and the overlays. The first two are kept between sessions.
+
+## The flight display
+
+In flight the figures stand in blocks at the left of the view, in the alert's colour at yellow and red alert, and what the bridge says goes up from the bottom left. N hides the nav markers and Tab the figures.
+
+How all this was designed is in [ui-design.md](ui-design.md).
