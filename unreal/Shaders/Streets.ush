@@ -69,16 +69,17 @@ float SlonkBdPlates(float2 X, uint S)
 
 // What it made of the ground there (Col, Rough): glass at the heart of it, thrown out in tongues, crazed and drifted with ash;
 // scorched in rays about that; and further off the streets half gone under the dust of the Ground round the town, and all of it toward
-// the town's edge (Within, 0 there, 1 well inside). L the place in the town's plane, cm, B SlonkBlast's, Wm the pixel's width. Returns how much of it is glass.
-float SlonkBurnedGround(float2 L, float4 B, uint H, float Wm, float Within, float3 Ground, inout float3 Col, inout float Rough)
+// the town's edge (Within, 0 there, 1 well inside). L the place in the town's plane, cm, B SlonkBlast's, Wm the pixel's width; the
+// Ground's own roughness GroundRough. Returns how much of it is glass, and in Left how much of the town shows through the ground.
+float SlonkBurnedGround(float2 L, float4 B, uint H, float Wm, float Within, float3 Ground, float GroundRough, inout float3 Col, inout float Rough, out float Left)
 {
 	const float S = 97.0 * SlonkBdU(SlonkBdMix(H, 0xE5u));
 	// The dust of years over it all, in drifts.
 	const float D1 = SlonkBdNoise(float3(L / 5200.0, S)), D2 = lerp(0.5, SlonkBdNoise(float3(L / 900.0, S + 3.0)), 1.0 - smoothstep(300.0, 900.0, Wm));
 	const float Dust = saturate(0.25 + 1.3 * (D1 - 0.4) + 0.7 * (D2 - 0.5));
-	const float Left = smoothstep(0.0, 1.0, saturate(Within) * (0.6 + 0.9 * D1)) * smoothstep(0.0, 0.15, Within);
+	Left = smoothstep(0.0, 1.0, saturate(Within) * (0.6 + 0.9 * D1)) * smoothstep(0.0, 0.15, Within);
 	Col = lerp(Ground, lerp(Col * 0.8, Ground * 0.85, 0.75 * Dust), Left);
-	Rough = lerp(Rough, 0.95, Dust);
+	Rough = lerp(GroundRough, lerp(Rough, 0.95, Dust), Left);
 	const float2 P = L - B.xy;
 	const float R = length(P), Q = R / B.z;
 	[branch]

@@ -91,4 +91,6 @@ namespace SlonkBuildings
 	/** How far any corner of the kind's walls lies outside the heights its wall says it runs between, in shares of its height, for the
 	 *  tests: what lies outside them has no windows. */
 	SLONK_API double WorstWallSpan(EBuildingKind Kind);
+	/** How much of the kind's walls, by area, has no box of its collision at it, for the tests: what the crew could walk through. */
+	SLONK_API double OpenWall(EBuildingKind Kind);
 }

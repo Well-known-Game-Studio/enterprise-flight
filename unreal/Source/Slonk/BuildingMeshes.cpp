@@ -384,22 +384,21 @@ namespace
 			{
 				const FVector2d A = Corner[s], B = Corner[s + 1], Out(s == 1 ? 1.0 : s == 3 ? -1.0 : 0.0, s == 0 ? -1.0 : s == 2 ? 1.0 : 0.0);
 				const double In = (0.5 - Thick) / 0.5;
-				double Least = 1.0;
 				for (int32 k = 0; k < PerSide; k += Step)
 				{
 					const FVector2d O0 = A + (B - A) * ((double)k / PerSide), O1 = A + (B - A) * ((double)(k + Step) / PerSide);
 					const FVector2d I0 = O0 * In, I1 = O1 * In;
 					const double H0 = Tops[s * PerSide + k] - 0.5, H1 = Tops[(s * PerSide + k + Step) % N] - 0.5;
-					Least = FMath::Min3(Least, H0 + 0.5, H1 + 0.5);
 					const FVector3d Wall[4] = { FVector3d(O0.X, O0.Y, -0.5), FVector3d(O1.X, O1.Y, -0.5), FVector3d(O1.X, O1.Y, H1), FVector3d(O0.X, O0.Y, H0) };
 					Face(Wall, FVector3d(Out.X, Out.Y, 0.0), ESurf::Wall, -0.5, 0.5, 0.5, 0.0);
 					const FVector3d Back[4] = { FVector3d(I0.X, I0.Y, -0.5), FVector3d(I1.X, I1.Y, -0.5), FVector3d(I1.X, I1.Y, H1), FVector3d(I0.X, I0.Y, H0) };
 					Face(Back, FVector3d(-Out.X, -Out.Y, 0.0), ESurf::Blank);
 					Quad(FVector3d(O0.X, O0.Y, H0), FVector3d(O1.X, O1.Y, H1), FVector3d(I1.X, I1.Y, H1), FVector3d(I0.X, I0.Y, H0), FVector3d(0, 0, 1), ESurf::Blank);
+					// (Solid length by length, each as high as all of it stands.)
+					const FVector2d Lo(FMath::Min(FMath::Min3(O0.X, O1.X, I0.X), I1.X), FMath::Min(FMath::Min3(O0.Y, O1.Y, I0.Y), I1.Y));
+					const FVector2d Hi(FMath::Max(FMath::Max3(O0.X, O1.X, I0.X), I1.X), FMath::Max(FMath::Max3(O0.Y, O1.Y, I0.Y), I1.Y));
+					Solid(FVector3d(Lo.X, Lo.Y, -0.5), FVector3d(Hi.X, Hi.Y, FMath::Min(H0, H1)));
 				}
-				// (Solid as high as all of the side stands.)
-				const FVector2d Lo(FMath::Min3(A.X, B.X, A.X * In), FMath::Min3(A.Y, B.Y, A.Y * In)), Hi(FMath::Max3(A.X, B.X, A.X * In), FMath::Max3(A.Y, B.Y, A.Y * In));
-				Solid(FVector3d(Lo.X, Lo.Y, -0.5), FVector3d(Hi.X, Hi.Y, Least - 0.5));
 			}
 			const double In = 0.5 - Thick;
 			Top(FVector2d(-In, -In), FVector2d(In, In), Floor - 0.5, ESurf::Blank);
@@ -820,7 +819,7 @@ namespace
 			{
 				const double X = -0.46 + 0.46 * (i % 3), Y = 0.46 - 0.46 * (i / 3), W = 0.03;
 				if (Lod == 2 && i % 2 == 1) { continue; }
-				S.Box(V3(X - W, Y - W, -0.5), V3(X + W, Y + W, Col[i] - 0.5), ESurf::Blank, ESurf::Blank, SidesRound | SideTop | SideBottom, i % 2 == 0);
+				S.Box(V3(X - W, Y - W, -0.5), V3(X + W, Y + W, Col[i] - 0.5), ESurf::Blank, ESurf::Blank, SidesRound | SideTop | SideBottom);
 			}
 			const double Right[7] = { 0.5, 0.5, 0.49, 0.5, 0.3, 0.1, -0.06 }, Front[7] = { -0.5, -0.49, -0.5, -0.38, -0.5, -0.2, 0.08 };
 			for (int32 k = 0; k < 7; ++k) { S.Slab(V2(-0.5, Front[k]), V2(Right[k], 0.5), -0.5 + 0.125 * (k + 1), 0.016); }
@@ -958,6 +957,37 @@ double SlonkBuildings::WorstWallSpan(EBuildingKind Kind)
 		}
 	}
 	return Worst;
+}
+
+double SlonkBuildings::OpenWall(EBuildingKind Kind)
+{
+	FDynamicMesh3 Dm;
+	TArray<FPart> Parts;
+	Build(Dm, Kind, 0, &Parts);
+	const FDynamicMeshUVOverlay* Surf = Dm.Attributes()->GetUVLayer(3);
+	double All = 0.0, Open = 0.0;
+	for (int32 T : Dm.TriangleIndicesItr())
+	{
+		if (FMath::RoundToInt32(Surf->GetElement(Surf->GetTriangle(T).A).X) != (int32)ESurf::Wall) { continue; }
+		const FIndex3i Tv = Dm.GetTriangle(T);
+		const FVector3d A = Dm.GetVertex(Tv.A) / 100.0, B = Dm.GetVertex(Tv.B) / 100.0, C = Dm.GetVertex(Tv.C) / 100.0;
+		constexpr int32 Num = 12;
+		const double Each = Dm.GetTriArea(T) / (0.5 * Num * (Num + 1));
+		for (int32 i = 0; i < Num; ++i) for (int32 j = 0; i + j < Num; ++j)
+		{
+			const double U = (i + 1.0 / 3.0) / Num, V = (j + 1.0 / 3.0) / Num;
+			const FVector3d P = A + (B - A) * U + (C - A) * V;
+			bool bIn = false;
+			for (const FPart& Pt : Parts)
+			{
+				if (!Pt.bBox) { continue; }
+				constexpr double Eps = 0.001;
+				if (P.X > Pt.Min.X - Eps && P.Y > Pt.Min.Y - Eps && P.Z > Pt.Min.Z - Eps && P.X < Pt.Max.X + Eps && P.Y < Pt.Max.Y + Eps && P.Z < Pt.Max.Z + Eps) { bIn = true; break; }
+			}
+			All += Each; Open += bIn ? 0.0 : Each;
+		}
+	}
+	return All > 0.0 ? Open / All : 0.0;
 }
 
 void SlonkBuildings::ShapeStats(EBuildingKind Kind, double& OutVolume, double& OutWorstFacing, int32& OutCollisionParts)

@@ -424,7 +424,7 @@ mission dev starstorm` and its last order (let it come): windows, street lamps a
 (`LampsLit` in M_PlanetTerrain and M_Building, 1 unless a storm or the ship has put them out), and only the red lamps on the
 roofs burn on.
 
-**Cities burned to glass.** One empty world in eight, at the furthest, was somebody's: a modern or a starfaring people, two
+**Cities burned to glass.** One empty world in eight, at the furthest (one in twenty of ice), was somebody's: a modern or a starfaring people, two
 hundred years gone or ten thousand (`SlonkCivs::Perish`; none at strangeness 0, and only where their kind could have lived).
 Their cities are laid out as they would have been and then burned (PlanetCities.cpp's `Burn`): nothing on the glass, which lies
 to one side of each city's heart, stumps and heaps about it with the frames of towers among them, husks leaning from it further

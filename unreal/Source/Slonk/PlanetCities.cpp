@@ -589,6 +589,13 @@ namespace
 			bHit = Town.bCity || Hash01(Mix(Town.Seed, 0xE4u)) < 0.5f;
 		}
 		double At(const FVector2D& C) const { return bHit ? (C - Heart).Size() / RadiusCm : 1.0e9; }
+		/** The same of the nearest part of a footprint: about C, half its width HalfW along Way (a unit vector) and half its depth HalfD across it. */
+		double AtNearest(const FVector2D& C, const FVector2D& Way, double HalfW, double HalfD) const
+		{
+			const FVector2D To = Heart - C;
+			const FVector2D Off(FMath::Max(FMath::Abs(FVector2D::DotProduct(To, Way)) - HalfW, 0.0), FMath::Max(FMath::Abs(FVector2D::CrossProduct(Way, To)) - HalfD, 0.0));
+			return bHit ? Off.Size() / RadiusCm : 1.0e9;
+		}
 	};
 
 	/** A point of the ground (a unit direction) in a town's plane, cm from its site, as the ground measures it. */
@@ -601,13 +608,14 @@ namespace
 	/**
 	 * What a gone people's town comes to, from what it was when it stood: nothing on the glass, stumps and heaps about it with here and there a tower's frame, husks and
 	 * bare frames leaning from it further out, and at the edge (and in a town no fire fell on, which burned all the same) most of
-	 * what there was, its windows out. Nobody planted a tree since, nor lit a fire.
+	 * what there was, its windows out. Nobody planted a tree since, nor lit a fire. Body: their size to ours, and their storeys'.
 	 */
-	void Burn(const FPlanetTerrainParams& P, const FTownSite& Town, TArray<FTownBuilding>* OutByKind)
+	void Burn(const FPlanetTerrainParams& P, const FTownSite& Town, double Body, TArray<FTownBuilding>* OutByKind)
 	{
 		using K = EBuildingKind;
 		const FTownFrame F(Town);
 		const FBlast Fire(Town);
+		const double Tower = 22.0 * Body;
 		TArray<FTownBuilding> Left[(int32)K::Count];
 		for (int32 k = 0; k < (int32)K::Count; ++k)
 		{
@@ -618,14 +626,15 @@ namespace
 				const FVector Up = B.GetLocation().GetSafeNormal();
 				const FVector2D C = InPlane(F, P.RadiusCm, Up);
 				const double Q = Fire.At(C);
-				if (Q < 0.8) { continue; }
-				// (A building's and its footing's number are one, and so is what becomes of them.)
+				const FVector Size = B.GetScale3D();
+				const FVector Along = B.GetRotation().GetAxisX();
+				if (Fire.AtNearest(C, FVector2D(FVector::DotProduct(Along, F.GX), FVector::DotProduct(Along, F.GY)).GetSafeNormal(), 50.0 * Size.X, 50.0 * Size.Y) < 0.8) { continue; }
+				// (A building's and its footing's number are one, and so are their footprints and what becomes of them.)
 				const uint32 H = Mix((uint32)FMath::RoundToInt32(B.Seed * 65535.f), 0xB1u);
 				auto Roll = [H](uint32 Salt) { return (double)Hash01(Mix(H, Salt)); };
 				const double Fate = Roll(1u);
 				if (Q < 1.05 && Fate > 0.25) { continue; }
 				if (Kind == K::Footing || Kind == K::Pad) { Left[k].Add(B); continue; }
-				const FVector Size = B.GetScale3D();
 				const double Tall = Size.Z - B.SinkM;
 				const bool bDugIn = Kind == K::Mound || Kind == K::Well || Kind == K::Lantern;
 				// Its fate, and how much of its height is left.
@@ -634,7 +643,7 @@ namespace
 				if (Q < 1.8)
 				{
 					// (A tower's frame may stand where its floors and walls went.)
-					if (Tall > 22.0 && Roll(6u) < 0.6) { To = K::Frame; Share = 0.2 + 0.45 * Roll(2u); }
+					if (Tall > Tower && Roll(6u) < 0.6) { To = K::Frame; Share = 0.2 + 0.45 * Roll(2u); }
 					else { To = Fate < 0.7 ? K::Stump : K::Rubble; Share = 0.12 + 0.2 * Roll(2u); }
 				}
 				else if (bDugIn) {}
@@ -642,13 +651,17 @@ namespace
 				{
 					if (Fate < 0.25) { To = K::Rubble; }
 					else if (Fate < 0.5 || Tall < 9.0) { To = K::Stump; Share = 0.3 + 0.3 * Roll(2u); }
-					else { To = Tall > 22.0 && Fate < 0.8 ? K::Frame : K::Husk; Share = 0.5 + 0.4 * Roll(2u); }
+					else { To = Tall > Tower && Fate < 0.8 ? K::Frame : K::Husk; Share = 0.5 + 0.4 * Roll(2u); }
 				}
 				else if (Fate < 0.12) { To = K::Rubble; }
 				else if (Fate < 0.32) { To = K::Husk; Share = 0.65 + 0.3 * Roll(2u); }
-				else if (Fate < 0.46 && Tall > 22.0) { To = K::Frame; Share = 0.7 + 0.28 * Roll(2u); }
+				else if (Fate < 0.46 && Tall > Tower) { To = K::Frame; Share = 0.7 + 0.28 * Roll(2u); }
+				// (A husk has five floors: what is left of a house has no room for them, and is its walls.)
+				if (To == K::Husk && Tall * Share < 12.0 * Body) { To = K::Stump; }
 				double W = Size.X, D = Size.Y, Hgt = Tall * Share;
-				if (To == K::Stump) { Hgt = FMath::Clamp(Hgt, 2.0, 5.0 + 9.0 * Roll(3u)); }
+				// (Nor a frame for its seven, under so much.)
+				if (To == K::Frame) { Hgt = FMath::Max(Hgt, FMath::Min(Tall, 17.0 * Body)); }
+				else if (To == K::Stump) { Hgt = FMath::Clamp(Hgt, 2.0, 5.0 + 9.0 * Roll(3u)); }
 				else if (To == K::Rubble) { Hgt = FMath::Clamp(0.1 * Tall, 1.2, 9.0) * (0.7 + 0.6 * Roll(3u)); }
 				// What stood on a round or a six-sided plan, or was wider above than below, leaves something square within it.
 				if (To != Kind && (SlonkBuildings::Sides(Kind) != 4 || Kind == K::Round || Kind == K::Dome || Kind == K::Spire || Kind == K::Needle || (k >= (int32)K::Stack && k <= (int32)K::Stalk)))
@@ -661,7 +674,8 @@ namespace
 				double Lean = To == K::Stump || To == K::Rubble || bDugIn || Q > 6.0 ? 0.0 : FMath::DegreesToRadians(7.0) * Roll(5u) * FMath::Clamp((6.0 - Q) / 4.0, 0.0, 1.0);
 				// (No further over than leaves the middle of it above its own foot.)
 				Lean = FMath::Min(Lean, 0.5 * FMath::Min(W, D) / FMath::Max(Hgt, 1.0));
-				double Sink = B.SinkM;
+				// (A heap lies on the ground, no deeper than its slope asks: a building's metre and a half would bury it.)
+				double Sink = To == K::Rubble && B.SinkM > 1.4f ? B.SinkM - 1.3 : B.SinkM;
 				FVector Ground = B.GetLocation() - Up * ((0.5 * Size.Z - B.SinkM) * 100.0);
 				if (Lean > 0.002)
 				{
@@ -2236,7 +2250,7 @@ void SlonkCities::BuildTown(const FPlanetTerrainParams& P, const FCivilization& 
 		// (As it stood, in arrays of its own: the caller's may have other towns in them already.)
 		TArray<FTownBuilding> Was[(int32)EBuildingKind::Count];
 		BuildGridTown(P, Civ, Town, Was, MaxBuildings, 0);
-		Burn(P, Town, Was);
+		Burn(P, Town, Civ.BodyScale, Was);
 		for (int32 k = 0; k < (int32)EBuildingKind::Count; ++k) { OutByKind[k].Append(MoveTemp(Was[k])); }
 	}
 	else { BuildGridTown(P, Civ, Town, OutByKind, MaxBuildings, MaxTrees); }
@@ -2245,4 +2259,10 @@ void SlonkCities::BuildTown(const FPlanetTerrainParams& P, const FCivilization& 
 double SlonkCities::GlassAt(const FPlanetTerrainParams& P, const FTownSite& Town, const FVector& Dir)
 {
 	return FBlast(Town).At(InPlane(FTownFrame(Town), P.RadiusCm, Dir));
+}
+
+bool SlonkCities::WildGrowsIn(const FPlanetTerrainParams& P, const FCivilization& Civ, const FTownSite& Town, const FVector& Dir)
+{
+	// (The glass ends in tongues, a third of its radius out at the most as a rule.)
+	return ParkAt(P, Town, Dir) >= 0.7f && !(Civ.bGlassed && GlassAt(P, Town, Dir) < 1.35);
 }

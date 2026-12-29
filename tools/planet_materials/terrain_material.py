@@ -1169,7 +1169,7 @@ float city = settled * (1.0 - water) * saturate((wet - SettleWet + 0.05) * 4.0) 
 // (StreetGrid: an industrial or later people that builds on a grid; not a village's, nor a grown town's).
 // (Charred, a gone people's, and half grown over.)
 base = lerp(base, Glassed > 0.5 ? float3(0.12, 0.112, 0.1) : float3(0.30, 0.29, 0.28), saturate(city * 1.5) * (Glassed > 0.5 ? 0.45 : 0.7) * StreetGrid);
-float3 bareGround = base;
+float3 bareGround = base, bareNrm = Nrm; float bareRough = Rough;
 // Streets and ways: a city at a cluster point or a town at a town point lays out its ground as its people do
 // (WayStyle, Civilization.h's EWayStyle). A grid-building people's blocks on a grid (bearing and pitch from its seed,
 // as the buildings are laid), its streets and avenues, its squares and its gardens; a grown town's ring ways and spiral spokes and its plaza in pale stone, their edges aglow at
@@ -1252,7 +1252,7 @@ if (water < 0.5 && lit > 0.0)
             streetGlow = St.Emis * streetNear;
         }
         // A gone people's (Civilization.h's bGlassed): their streets under the dust, their traffic where it stopped, and the glass
-        // the fire left at the heart of it, over parks and all.
+        // the fire left to one side of its heart, over parks and all.
         [branch] if (Glassed > 0.5)
         {
             float burned = (1.0 - smoothstep(0.97, 1.0, length(rel) / Rr)) * (1.0 - geoBuilt) * lerp(landOk * kept, built.x, byMap);
@@ -1260,9 +1260,11 @@ if (water < 0.5 && lit > 0.0)
             {
                 // (Gone under the ground toward the town's edge, and toward where the next one's ground begins, which cut it in a line.)
                 float within = min((1.0 - length(rel) / Rr) / 0.4, (inCity ? sqrt(dc2) - sqrt(dc1) : sqrt(dt2) - sqrt(dt1)) / 0.12);
-                float3 burnCol = base; float burnRough = Rough;
-                float glassy = SlonkBurnedGround(float2(lx, ly), blast, H, pixCm, within, bareGround, burnCol, burnRough);
+                float3 burnCol = base; float burnRough = Rough, left;
+                float glassy = SlonkBurnedGround(float2(lx, ly), blast, H, pixCm, within, bareGround, bareRough, burnCol, burnRough, left);
                 base = lerp(base, burnCol, burned); Rough = lerp(Rough, burnRough, burned);
+                // (Its streets as flat and as hard as they show.)
+                Nrm = lerp(Nrm, bareNrm, (1.0 - left) * burned); paved *= lerp(1.0, left, burned);
                 Nrm = normalize(lerp(Nrm, Nn, 0.88 * glassy * burned));
                 geoGloss = max(geoGloss, glassy * burned);
             }
@@ -1297,8 +1299,9 @@ if (water < 0.5 && lit > 0.0)
             if (WayStyle > 2.5) { wayGlow = max(wayGlow, (1.0 - smoothstep(0.0, gw, abs(clr + 45.0))) * glowFade * road); }
         }
     }
-    // (Nobody has mended a gone people's roads: they come and go under the ground.)
-    if (Glassed > 0.5) { paving *= 0.75 * smoothstep(0.35, 0.6, SlonkBdNoise(townRel / 6500.0)); }
+    // (Nobody has mended a gone people's roads: they come and go under the ground, by the middle of the two towns, which is one place
+    // from end to end of a road.)
+    if (Glassed > 0.5) { paving *= 0.75 * smoothstep(0.35, 0.6, SlonkBdNoise((townRel + town2Rel) / 13000.0)); }
     base = lerp(base, float3(0.11, 0.11, 0.12), paving * 0.9);
     paved = max(paved, paving);
     // Pale stone for the grown; for the early ages bare earth, darker and browner than any grass or scrub round it

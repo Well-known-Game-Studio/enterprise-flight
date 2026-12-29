@@ -181,6 +181,8 @@ void SlonkCivs::Glass(FCivilization& Civ, int32 Years)
 	Civ.GroundLights = 0.f;
 	Civ.WindowLit = 0.f;
 	Civ.WindowGlow = 0.f;
+	// (None in the cliffs: the fire was meant for cities.)
+	Civ.CliffAffinity = 0.f;
 	// (Nobody is left to say what they were called.)
 	Civ.Species.Empty();
 }
@@ -199,7 +201,7 @@ void SlonkCivs::Perish(FCivilization& Civ, EPlanetArchetype Kind, float Strangen
 	// Drawn in a fixed order so each comes out the same whatever the others do.
 	const float UGone = R.FRand(), UAge = R.FRand(), UYears = R.FRand();
 	if (UGone >= Most * FMath::SmoothStep(0.1f, 0.6f, FMath::Min(Strangeness, 1.f))) { return; }
-	// Far enough along to burn a world, or to be worth it to somebody else. (None into the cliffs: the fire was meant for cities.)
+	// Far enough along to burn a world, or to be worth it to somebody else.
 	Civ = Make(UAge < 0.6f ? ETechAge::Modern : ETechAge::Starfaring, 0.f, 0.f, Kind == EPlanetArchetype::Desert, SeedHash);
 	// From a few lifetimes to ten thousand years, as often in one tenfold as in the next; to two figures, as a dating gives it.
 	const double Years = 200.0 * FMath::Pow(50.0, (double)UYears), Unit = Years < 1000.0 ? 10.0 : 100.0;

@@ -1079,9 +1079,9 @@ void APlanetBody::ResolveStyleFromArchetype()
 	// the style lit keeps an electric people, one it left dark may have a people before electricity, and the deserts,
 	// oceans and ice worlds have their own. Their age sets the ground's glow and its colour.
 	Civ = SlonkCivs::Natives(Type, Hash, Style.NightLightIntensity > 0.f);
-	// And as strange as their world is: how they build, and how big they are.
-	// (Or nobody, and somebody once: a gone people's ruins, never where the world is lit.)
+	// Or nobody, and somebody once: a gone people's ruins, never where the world is lit.
 	if (Style.NightLightIntensity <= 0.f) { SlonkCivs::Perish(Civ, Type, Genome.Strangeness, Hash); }
+	// And as strange as their world is: how they build, and how big they are.
 	SlonkCivs::Alienate(Civ, Genome.Strangeness, Hash);
 	if (Civ.bInhabited) { Style.NightLightIntensity = Civ.GroundLights; Style.NightLightColor = Civ.LightColor; }
 

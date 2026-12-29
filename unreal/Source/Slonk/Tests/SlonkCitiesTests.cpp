@@ -677,7 +677,8 @@ bool FSlonkCitiesGlassedTest::RunTest(const FString& Parameters)
 	// What the fire leaves of their towns.
 	const FPlanetTerrainParams P = Earthish();
 	struct FCase { ETechAge Age; EMassing Mass; ETownFigure Figure; float Body; };
-	const FCase Cases[] = { { ETechAge::Modern, EMassing::Plain, ETownFigure::Square, 1.f }, { ETechAge::Starfaring, EMassing::Plain, ETownFigure::Rings, 1.f }, { ETechAge::Modern, EMassing::Stacked, ETownFigure::Hex, 2.f }, { ETechAge::Starfaring, EMassing::Hanging, ETownFigure::Square, 0.6f } };
+	const FCase Cases[] = { { ETechAge::Modern, EMassing::Plain, ETownFigure::Square, 1.f }, { ETechAge::Starfaring, EMassing::Plain, ETownFigure::Rings, 1.f }, { ETechAge::Modern, EMassing::Stacked, ETownFigure::Hex, 3.f }, { ETechAge::Starfaring, EMassing::Hanging, ETownFigure::Square, 0.6f } };
+	int32 AllTilted = 0, AllFooted = 0;
 	for (const FCase& Case : Cases)
 	{
 		FCivilization Living = SlonkCivs::Make(Case.Age, 0.f, 0.f, false);
@@ -685,10 +686,13 @@ bool FSlonkCitiesGlassedTest::RunTest(const FString& Parameters)
 		FCivilization Gone = Living;
 		SlonkCivs::Glass(Gone, 2400);
 		const FString Name = FString::Printf(TEXT("%s, massing %d, figure %d, %.1f times our size"), *Living.AgeName(), (int32)Case.Mass, (int32)Case.Figure, Case.Body);
-		int32 Towns = 0, Stood = 0, Stands = 0, OnGlass = 0, Elsewhere = 0, Taller = 0, Over = 0, Trees = 0, Ruins[4] = {}, Whole = 0;
+		int32 Towns = 0, Stood = 0, Stands = 0, OnGlass = 0, Elsewhere = 0, Taller = 0, Over = 0, Trees = 0, Ruins[4] = {}, Whole = 0, Tilted = 0, TiltedOver = 0;
+		int32 Footed = 0, Alone = 0, Bare = 0, Buried = 0, Squat = 0;
 		double Leans = 0.0;
+		// (More of a great people's, whose towns have few buildings and most of the footings.)
+		const int32 MostTowns = Case.Body > 2.f ? 12 : 3;
 		TSet<uint32> Seen;
-		for (int32 i = 0; i < 120 && Towns < 3; ++i)
+		for (int32 i = 0; i < 120 && Towns < MostTowns; ++i)
 		{
 			const FVector Dir = Fib((i * 397 + 5) % 1320, 1320);
 			if (SlonkTerrain::SampleStructure(P, Dir, 2.0e5).bWater) { continue; }
@@ -698,7 +702,7 @@ bool FSlonkCitiesGlassedTest::RunTest(const FString& Parameters)
 			if (!TestEqual(Name + TEXT(": ruins where they lived"), Same.Num(), Sites.Num())) { return false; }
 			for (const FTownSite& T : Sites)
 			{
-				if (Seen.Contains(T.Seed) || Towns >= 3) { continue; }
+				if (Seen.Contains(T.Seed) || Towns >= MostTowns) { continue; }
 				Seen.Add(T.Seed); ++Towns;
 				TArray<FTownBuilding> Was[(int32)K::Count], Is[(int32)K::Count];
 				SlonkCities::BuildTown(P, Living, T, Was, SlonkCities::MostInTown);
@@ -716,7 +720,10 @@ bool FSlonkCitiesGlassedTest::RunTest(const FString& Parameters)
 					{
 						const FVector Up = B.GetLocation().GetSafeNormal();
 						// (One that leans has its middle a little off its foot.)
-						OnGlass += SlonkCities::GlassAt(P, T, Up) < 0.79 ? 1 : 0;
+						// No part of its footprint on the glass, not its middle alone.
+						double Near = 1.0e30;
+						for (int32 c = 0; c < 25; ++c) { Near = FMath::Min(Near, SlonkCities::GlassAt(P, T, B.TransformPosition(FVector(25.0 * (c % 5) - 50.0, 25.0 * (c / 5) - 50.0, -50.0)).GetSafeNormal())); }
+						OnGlass += Near < 0.78 ? 1 : 0;
 						if ((K)k == K::Footing) { continue; }
 						++Stands;
 						if (k >= (int32)K::Stump) { ++Ruins[k - (int32)K::Stump]; } else { ++Whole; }
@@ -734,8 +741,13 @@ bool FSlonkCitiesGlassedTest::RunTest(const FString& Parameters)
 						Taller += Off < 1.0e29 && Hgt > FMath::Max(H + 0.01, 3.0) ? 1 : 0;
 						const FVector Axis = B.GetRotation().GetAxisZ();
 						Leans = FMath::Max(Leans, FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Axis, Up), -1.0, 1.0))));
-						// Its foot's four corners in the ground.
-						if (k >= (int32)K::Stump)
+						// A heap more above its ground than in it; a husk's five floors and a frame's seven a storey apart.
+						Buried += (K)k == K::Rubble && Hgt < B.SinkM ? 1 : 0;
+						Squat += ((K)k == K::Husk && 0.155 * B.GetScale3D().Z < 1.8 * Case.Body) || ((K)k == K::Frame && 0.125 * B.GetScale3D().Z < 1.8 * Case.Body) ? 1 : 0;
+						// Its foot's four corners in the ground: what is left of one, and what leans in its own shape (a square one's).
+						const bool bLeans = FVector::DotProduct(Axis, Up) < FMath::Cos(FMath::DegreesToRadians(0.2));
+						const bool bSquare = (K)k == K::House || (K)k == K::Block || (K)k == K::Tower;
+						if (k >= (int32)K::Stump || (bLeans && bSquare))
 						{
 							double Gap = -1.0e30;
 							for (int32 c = 0; c < 4; ++c)
@@ -745,12 +757,29 @@ bool FSlonkCitiesGlassedTest::RunTest(const FString& Parameters)
 							}
 							bool bFooted = false;
 							for (const FTownBuilding& Fo : Is[(int32)K::Footing]) { if (FMath::Abs(Fo.Seed - B.Seed) < 1.0e-6f) { bFooted = true; break; } }
-							Over += Gap > 60.0 && !bFooted ? 1 : 0;
+							if (k >= (int32)K::Stump) { Over += Gap > 60.0 && !bFooted ? 1 : 0; }
+							else { ++Tilted; TiltedOver += Gap > 60.0 && !bFooted ? 1 : 0; }
 						}
 					}
 				}
+				// Each footing has its building still, and what stood on one has it still: by where they stand.
+				TMap<int32, TArray<FVector>> OnThem, WasFooted, IsFooted;
+				for (int32 k = 0; k < (int32)K::Count; ++k) { if ((K)k != K::Footing) { for (const FTownBuilding& B : Is[k]) { OnThem.FindOrAdd(FMath::RoundToInt32(B.Seed * 65535.f)).Add(B.GetLocation()); } } }
+				for (const FTownBuilding& B : Was[(int32)K::Footing]) { WasFooted.FindOrAdd(FMath::RoundToInt32(B.Seed * 65535.f)).Add(B.GetLocation()); }
+				for (const FTownBuilding& B : Is[(int32)K::Footing]) { IsFooted.FindOrAdd(FMath::RoundToInt32(B.Seed * 65535.f)).Add(B.GetLocation()); }
+				// (Within what a tower of its height leans by; from a footing's own spot to a footing's, a hand.)
+				auto Has = [](const TMap<int32, TArray<FVector>>& In, int32 Number, const FVector& At, double Cm)
+				{
+					const TArray<FVector>* L = In.Find(Number);
+					if (!L) { return false; }
+					for (const FVector& O : *L) { if (FVector::VectorPlaneProject(O - At, At.GetSafeNormal()).Size() < Cm) { return true; } }
+					return false;
+				};
+				for (const auto& N : IsFooted) { for (const FVector& At : N.Value) { ++Footed; Bare += Has(OnThem, N.Key, At, 1500.0) ? 0 : 1; } }
+				for (const auto& N : WasFooted) { for (const FVector& At : N.Value) { Alone += Has(OnThem, N.Key, At, 1500.0) && !Has(IsFooted, N.Key, At, 10.0) ? 1 : 0; } }
 			}
 		}
+		AddInfo(FString::Printf(TEXT("%s: %d leaning in their own shape, %d of them over their ground; %d footings, %d with nothing on them, %d taken from under what stands; %d heaps in the ground, %d with floors too close"), *Name, Tilted, TiltedOver, Footed, Bare, Alone, Buried, Squat));
 		AddInfo(FString::Printf(TEXT("%s: %d of %d stand in %d towns: %d stumps, %d husks, %d frames, %d heaps, %d of their own shape; the worst leans %.1f degrees; %d over their ground"), *Name, Stands, Stood, Towns, Ruins[0], Ruins[1], Ruins[2], Ruins[3], Whole, Leans, Over));
 		TestTrue(Name + TEXT(": towns to look at"), Towns >= 3 && Stood > 300);
 		TestTrue(Name + TEXT(": some gone altogether, not all"), Stands < Stood && Stands * 3 > Stood);
@@ -758,12 +787,46 @@ bool FSlonkCitiesGlassedTest::RunTest(const FString& Parameters)
 		TestEqual(Name + TEXT(": nothing stands where nothing stood"), Elsewhere, 0);
 		TestEqual(Name + TEXT(": nothing is taller than it was"), Taller, 0);
 		TestEqual(Name + TEXT(": nobody has planted a tree"), Trees, 0);
-		TestTrue(Name + TEXT(": every kind of ruin"), Ruins[0] > 0 && Ruins[1] > 0 && Ruins[3] > 0 && Whole > 0);
+		TestTrue(Name + TEXT(": every kind of ruin"), Ruins[0] > 0 && Ruins[1] > 0 && Ruins[2] > 0 && Ruins[3] > 0 && Whole > 0);
 		TestTrue(Name + TEXT(": none leans over more than seven degrees"), Leans <= 7.1);
 		TestTrue(Name + TEXT(": hardly one over its ground"), Over * 200 <= Stands);
+		TestTrue(Name + TEXT(": nor of those that lean in their own shape"), TiltedOver * 200 <= Tilted);
+		AllTilted += Tilted; AllFooted += Footed;
+		TestEqual(Name + TEXT(": no footing with nothing on it"), Bare, 0);
+		TestEqual(Name + TEXT(": nothing left without its footing"), Alone, 0);
+		TestTrue(Name + TEXT(": hardly a heap more in the ground than on it"), Buried * 20 <= Ruins[3]);
+		TestEqual(Name + TEXT(": no floors closer than a storey"), Squat, 0);
 	}
-	// Every city was hit, and one town in two.
-	int32 Hit = 0, Spared = 0, CitiesSpared = 0;
+	TestTrue(TEXT("some that lean in their own shape, and some on footings, to look at"), AllTilted > 1000 && AllFooted > 10);
+	// What still stands of a wall stops who walks into it.
+	for (const K Kind : { K::Stump, K::Husk })
+	{
+		const double Open = SlonkBuildings::OpenWall(Kind);
+		AddInfo(FString::Printf(TEXT("%s: %.0f%% of its walls has nothing solid at it"), SlonkBuildings::KindName(Kind), 100.0 * Open));
+		TestTrue(FString::Printf(TEXT("%s: its walls are solid, but for the slant of their broken tops"), SlonkBuildings::KindName(Kind)), Open < 0.25);
+	}
+
+	// Who settles there makes it theirs, and it is a gone people's again without them.
+	{
+		APlanetBody* World = NewObject<APlanetBody>(GetTransientPackage());
+		FCivilization Gone = SlonkCivs::Make(ETechAge::Modern, 0.f, 0.f, false);
+		SlonkCivs::Glass(Gone, 2400);
+		World->SetPeople(Gone);
+		TestTrue(TEXT("a gone people's world: nobody's, with towns"), World->IsGlassed() && !World->IsInhabited() && !World->HasNatives() && World->GetPeople().bGlassed && World->GetPeople().HasTowns());
+		World->SetNightLights(1.f);
+		TestTrue(TEXT("settled, it is the settlers'"), !World->IsGlassed() && World->IsInhabited() && !World->HasNatives() && World->GetPeople().bColonists && !World->GetPeople().bGlassed);
+		World->SetNightLights(0.f);
+		TestTrue(TEXT("and without them the ruins'"), World->IsGlassed() && !World->IsInhabited() && World->GetPeople().bGlassed);
+		World->MarkAsGarbage();
+	}
+
+	// Every city was hit, and one town in two; where the fire fell, by the numbers the ground is burned by below; and nothing grows on
+	// the glass, though its parks were there.
+	int32 Hit = 0, Spared = 0, CitiesSpared = 0, Off = 0, Grown = 0, WouldHave = 0, Green = 0;
+	// (The builder's numbers and the shader's, written out once more.)
+	auto Number = [](uint32 Seed, uint32 Salt) { uint32 H = Seed ^ (Salt + 0x9e3779b9u + (Seed << 6) + (Seed >> 2)); H = (H ^ (H >> 13)) * 0x5bd1e995u; H ^= H >> 15; return (H & 0xffffu) / 65535.0; };
+	FCivilization Dead = SlonkCivs::Make(ETechAge::Modern, 0.f, 0.f, false);
+	SlonkCivs::Glass(Dead, 2400);
 	const FCivilization Modern = SlonkCivs::Make(ETechAge::Modern, 0.f, 0.f, false);
 	for (int32 i = 0; i < 60; ++i)
 	{
@@ -772,11 +835,36 @@ bool FSlonkCitiesGlassedTest::RunTest(const FString& Parameters)
 		for (const FTownSite& T : Sites)
 		{
 			if (SlonkCities::GlassAt(P, T, T.Dir) < 1.0e8) { ++Hit; } else { ++Spared; CitiesSpared += T.bCity ? 1 : 0; }
+			// Its heart and its radius from the outside: the nearest to it of a ring about the town's middle, and how fast it falls off.
+			const FVector East = FVector::CrossProduct(FVector::ZAxisVector, T.Dir).GetSafeNormal(), North = FVector::CrossProduct(T.Dir, East);
+			auto At = [&](double X, double Y) { return (T.Dir + (East * X + North * Y) / P.RadiusCm).GetSafeNormal(); };
+			if (SlonkCities::GlassAt(P, T, T.Dir) < 1.0e8)
+			{
+				// (Of a cone 1/Radius steep about its heart, three points give both: G^2 R^2 = |X - Heart|^2.)
+				const double Dc = 0.5 * T.RadiusCm;
+				const double G0 = FMath::Square(SlonkCities::GlassAt(P, T, At(0.0, 0.0))), Gx = FMath::Square(SlonkCities::GlassAt(P, T, At(Dc, 0.0))), Gm = FMath::Square(SlonkCities::GlassAt(P, T, At(-Dc, 0.0)));
+				const double Rad = Dc / FMath::Sqrt(0.5 * (Gx + Gm) - G0), Heart = FMath::Sqrt(G0) * Rad;
+				const double WantR = T.RadiusCm * (0.13 + 0.12 * Number(T.Seed, 0xE3u)), WantH = T.RadiusCm * (0.08 + 0.2 * Number(T.Seed, 0xE2u));
+				const double HeartX = (Gm - Gx) * Rad * Rad / (4.0 * Dc), WantX = WantH * FMath::Cos(2.0 * PI * Number(T.Seed, 0xE1u) + PI * Number(T.Seed, 11u));
+				Off += FMath::Abs(Rad - WantR) > 0.01 * WantR || FMath::Abs(Heart - WantH) > 0.01 * WantH || FMath::Abs(HeartX - WantX) > 0.02 * WantH ? 1 : 0;
+			}
+			for (int32 k = 0; k < 4096; ++k)
+			{
+				const FVector Dir = At(T.RadiusCm * ((k % 64) / 32.0 - 0.984), T.RadiusCm * ((k / 64) / 32.0 - 0.984));
+				const bool bOnGlass = SlonkCities::GlassAt(P, T, Dir) < 1.2;
+				Grown += bOnGlass && SlonkCities::WildGrowsIn(P, Dead, T, Dir) ? 1 : 0;
+				WouldHave += bOnGlass && SlonkCities::WildGrowsIn(P, Modern, T, Dir) ? 1 : 0;
+				Green += !bOnGlass && SlonkCities::WildGrowsIn(P, Dead, T, Dir) ? 1 : 0;
+			}
 		}
 	}
 	AddInfo(FString::Printf(TEXT("the fire fell on %d towns and not on %d"), Hit, Spared));
 	TestTrue(TEXT("towns the fire fell on, and some it did not"), Hit >= 6 && Spared >= 3);
 	TestEqual(TEXT("no city was spared"), CitiesSpared, 0);
+	TestEqual(TEXT("the fire where its numbers say, and as wide"), Off, 0);
+	AddInfo(FString::Printf(TEXT("wild plants at %d places on the glass (%d if it were a living people's), and at %d off it"), Grown, WouldHave, Green));
+	TestEqual(TEXT("nothing grows on the glass"), Grown, 0);
+	TestTrue(TEXT("where it would have, and does off it"), WouldHave > 0 && Green > 0);
 
 	// And the ground is burned by the same numbers.
 	FString Streets;

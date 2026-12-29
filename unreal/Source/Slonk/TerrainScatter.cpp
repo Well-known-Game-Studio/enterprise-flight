@@ -178,15 +178,14 @@ namespace SlonkScatter
 			// A cliff town runs its radius along the wall and its profile 300 m across it, either way.
 			for (const FTownSite& T : Sites) { Towns.Add({ T.LocalCm, FMath::Square((T.bCliff ? FMath::Sqrt(FMath::Square(T.RadiusCm) + FMath::Square(30000.0)) : T.RadiusCm) + 2500.0) }); }
 		}
-		/** In a town's ground; a plant (bPlant) not where it stands well inside one of the town's parks, which its
-		 *  builder keeps every building out of (SlonkCities::ParkAt). */
+		/** In a town's ground; a plant (bPlant) not where it stands well inside one of the town's parks (SlonkCities::WildGrowsIn). */
 		bool Contains(const FVector& Up, double R, bool bPlant = false) const
 		{
 			const FVector OnSphere = Up * R;
 			for (int32 i = 0; i < Towns.Num(); ++i)
 			{
 				if (FVector::DistSquared(OnSphere, Towns[i].Key) >= Towns[i].Value) { continue; }
-				if (bPlant && SlonkCities::ParkAt(Params, Sites[i], Up) >= 0.7f) { continue; }
+				if (bPlant && SlonkCities::WildGrowsIn(Params, Civ, Sites[i], Up)) { continue; }
 				return true;
 			}
 			return false;
