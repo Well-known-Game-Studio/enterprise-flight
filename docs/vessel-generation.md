@@ -408,6 +408,14 @@ Unsigned seed modulo three selects a layout. Additional seed variation adjusts e
 
 For a scale check, stage the 305 m Enterprise-A, a 243 m Miranda, a Tellarite cruiser (67), an Andorian cruiser (55) and a Vulcan cruiser (63). Family plan views use separate camera distances. Slonk.Vessel.TellariteHulls checks material coverage, triangle areas, dimensions, repeatability and all six aft emitter positions.
 
+## R81 — Tellarite cruiser profiles
+
+The [Eaglemoss model views](https://www.away-mission.com/products/star-trek-tellarite-cruiser-model-with-magazine-115-by-eaglemoss) informed the rounded bow and engine housings. The [Ex Astris Scientia comparison](https://www.ex-astris-scientia.org/articles/arkonian-warship.htm) shows the illuminated tubes, belly light and six aft exhausts. The three variants and their dimensions are game design choices.
+
+Keep the 232 m length and use seeds 66, 67 and 68 for comparison with R80. As beam increases, the overlapping armor extends farther aft and the lateral tubes lengthen. Seed 68 adds paired fairings above the tubes. The cruiser uses two passes of corner cutting on the oval shell profiles, leaving the mechanical collars sharp. The cargo and salvage hulls retain their angular sections.
+
+For visual review, compare bow, aft and plan views, then orbit below the bow to inspect the sloped emitter. Check that the paired center exhausts read separately from the four surrounding pods. Slonk.Vessel.TellariteHulls also checks the forward shell vertex count and the positions of the lateral and ventral emitters.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.

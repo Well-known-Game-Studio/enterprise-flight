@@ -6,6 +6,172 @@ namespace SlonkDesign
 {
 	using namespace SlonkMesh;
 
+	// Cruiser shells use oval sections. Leave the flat cargo modules and tug
+	// fittings on their original hard-edged construction path.
+	static void BuildTellariteCruiser(int Kit,double Span,float L,UDynamicMesh* H,
+		UDynamicMesh* G,UDynamicMesh* W,TArray<FRunningLight>& Lamps)
+	{
+		const FVector X=FVector::ForwardVector,Y=FVector::RightVector,Z=FVector::UpVector;
+		using FProfile=std::initializer_list<FVector2D>;
+		auto Turn=[&](int Slot,FVector C,FProfile Profile,double Height,double Width,bool Smooth=true)
+		{
+			TArray<FVector2D> P=Scaled(Profile,L,L);
+			// Cut the longitudinal corners twice, preserving poles and the
+			// tangent of the first and last edges. Keep machined rims sharp.
+			for (int Pass=0; Smooth && Pass<2; ++Pass)
+			{
+				TArray<FVector2D> Q;
+				Q.Reserve(2*P.Num());
+				Q.Add(P[0]);
+				for (int I=1; I<P.Num(); ++I)
+				{
+					Q.Add(P[I-1]*.75+P[I]*.25);
+					Q.Add(P[I-1]*.25+P[I]*.75);
+				}
+				Q.Add(P.Last());
+				P=MoveTemp(Q);
+			}
+			CurrentMaterialID()=Slot;
+			const int First=H->GetMeshRef().MaxTriangleID();
+			RevolveX(H,C*L,MoveTemp(P),Smooth?40:32,Height,Width);
+			// Preserve material IDs on the revolved sections in UE 5.8.
+			auto& Mesh=H->GetMeshRef();
+			Mesh.EnableAttributes();
+			Mesh.Attributes()->EnableMaterialID();
+			for (int I=First; I<Mesh.MaxTriangleID(); ++I) { Mesh.Attributes()->GetMaterialID()->SetValue(I,Slot); }
+		};
+		auto Pipe=[&](int Slot,FVector A,FVector B,double R)
+		{
+			CurrentMaterialID()=Slot;
+			CylinderBetween(H,A*L,B*L,R*L,24);
+		};
+		auto Glow=[&](FVector A,FVector B,double R)
+		{
+			CurrentMaterialID()=0;
+			CylinderBetween(G,A*L,B*L,R*L,32);
+		};
+		auto Port=[&](FVector Face,FVector D,double R)
+		{
+			Pipe(2,Face-D*.029,Face-D*.004,R);
+			Pipe(0,Face-D*.012,Face-D*.002,R*.935);
+			Pipe(1,Face-D*.005,Face,R*.821);
+			Glow(Face-D*.001,Face+D*.001,R*.675);
+			Pipe(2,Face,Face+D*.002,R*.402);
+			Glow(Face+D*.001,Face+D*.0025,R*.216);
+		};
+		auto Vent=[&](int Slot,FVector C,FVector Size,FRotator Rot=FRotator::ZeroRotator)
+		{
+			CurrentMaterialID()=Slot;
+			Box(H,C*L,Size*L,Rot);
+		};
+
+		// The compact ship has a long waist. The broad ship carries its
+		// armor farther back, with an extra pair of lateral blisters.
+		const double Beam=1.07+.245*Kit;
+		const double Start=.156-.058*Kit;
+		const double Height=1.04-.065*Kit;
+		Turn(2,{},{{0,-.487},{.083,-.484},{.148,-.41},{.155,-.282},
+			{.116,-.162},{.081,-.082},{.067,.084},{.086,.21},{0,.315}},1.,1.09);
+		Turn(0,{},{{0,Start-.029},{.071,Start},{.104,Start+.073},{.119,.296},
+			{.109,.388},{.074,.459},{.041,.496},{0,.5}},Height,Beam);
+		// Interleaved dorsal brow, recessed seam and lower mandible.
+		Turn(1,Z*.025,{{0,Start},{.081,Start+.068},{.118,.285},{.11,.38},
+			{.077,.451},{.04,.489},{0,.496}},Height*.8,Beam*1.028);
+		Turn(0,Z*.042,{{0,Start-.008},{.082,Start+.058},{.119,.284},{.113,.37},
+			{.085,.437},{.045,.484},{0,.494}},Height*.76,Beam*1.055);
+		Turn(0,-Z*.039,{{0,Start+.028},{.087,.247},{.11,.336},{.094,.405},
+			{.05,.468},{0,.481}},.705,Beam);
+		Turn(2,Z*.098,{{0,.165},{.061,.227},{.074,.306},{.054,.375},{0,.417}},.57,1.19);
+		Turn(0,Z*.114,{{0,.181},{.057,.242},{.064,.316},{.039,.371},{0,.394}},.59,1.17);
+		Pipe(1,{.302,0,.145},{.302,0,.153},.019);
+		Glow({.302,0,.152},{.302,0,.155},.01);
+		const FVector DishNormal=FVector(.71,0,-.704).GetSafeNormal();
+		Port({.451,0,-.087},DishNormal,.067);
+		Glow({.282,0,-.098},{.282,0,-.119},.027);
+
+		for (int J=0; J<5; ++J)
+		{
+			const double A=-.142+.043*J;
+			const double R=.112-.006*J;
+			Turn(J==3?4:0,X*A,{{R-.027,-.019},{R-.004,-.019},{R,-.013},
+				{R,.008},{R-.006,.016},{R-.027,.016}},1.,1.,false);
+		}
+		for (double S : {-1.,1.})
+		{
+			const FVector V=Y*S;
+			Port(-X*.497+Z*(S*.054),-X,.051);
+			for (const FVector D : {V,Z*S})
+			{
+				const bool Side=D.Y!=0.;
+				const double End=Side?-.139+.064*Kit:-.213+.028*Kit;
+				const FVector Pod=D*(Side?Span:.17+.014*Kit);
+				Turn(2,Pod*.55,{{0,-.461},{.072,-.421},{.09,-.301},{.054,-.214},{0,-.169}},
+					Side?.84:1.58,Side?1.76:.82);
+				Turn(0,Pod,{{0,-.478},{.046,-.477},{.073,-.422},{.078,-.32},
+					{.069,End-.076},{.045,End-.013},{.023,End},{0,End+.002}},1.,Side?1.:1.18);
+				Port(Pod-X*.49,-X,.049);
+				for (int J=0; J<3; ++J)
+				{
+					const double R=.058+.006*J;
+					Turn(J==1?1:2,Pod-X*(.46-.016*J),{{R-.013,-.006},{R,-.006},
+						{R+.002,0},{R,.006},{R-.013,.006}},1.,Side?1.:1.18,false);
+				}
+				// Cooling grilles follow the pod crown, with separate outer lips.
+				const FVector Rail=Pod+D*.074-X*.353;
+				Vent(1,Rail,Side?FVector(.115,.008,.05):FVector(.115,.05,.008));
+				for (int J=0; J<9; ++J)
+				{
+					Vent(J==0?4:2,Rail+D*.005+X*(J*.012-.048),
+						Side?FVector(.005,.006,.046):FVector(.005,.046,.006));
+				}
+				for (double Q : {-1.,1.})
+				{
+					const FVector Edge=Rail-D*.005+(Side?Z:Y)*(.028*Q);
+					Pipe(0,Edge-X*.061,Edge+X*.06,.006);
+				}
+				Pipe(1,Pod+X*(End-.014),Pod+X*(End+.003),.024);
+				CurrentMaterialID()=0;
+				CylinderBetween(W,(Pod+X*(End+.002))*L,(Pod+X*(End+.005))*L,L*.014,20);
+			}
+			Lamps.Emplace((V*(Span+.083)-X*.401)*L,URunningLightsComponent::FormationAmber(),
+				ERunningLightMode::Blink,2.2f,0.f,.002*L);
+
+			const double End=.174+.059*Kit;
+			const FVector Tube=V*(Span-.029)-Z*.014;
+			Turn(2,Tube*.62,{{0,-.227},{.046,-.165},{.052,-.039},{.035,.112},{0,.169}},.94,1.94);
+			Pipe(1,Tube-X*.263,Tube+X*End,.054);
+			Glow(Tube-X*.201,Tube+X*(End-.009),.055);
+			const int Count=6+Kit;
+			const double Pitch=(End+.202)/Count;
+			for (int J=0; J<Count; ++J)
+			{
+				const FVector Band=Tube+X*(-.202+Pitch*J);
+				Turn(J%3==1?2:0,Band,{{.051,0},{.061,0},{.066,.008},
+					{.066,Pitch-.012},{.062,Pitch-.006},{.051,Pitch-.006}},1.,1.,false);
+			}
+			for (double Q : {-1.,1.})
+			{
+				const FVector Line=Tube+V*.045+Z*(Q*.048);
+				Pipe(2,Line-X*.211,Line+X*(End-.015),.007);
+				Pipe(3,Line-X*.118,Line+X*.064,.008);
+			}
+			Port(Tube+X*(End+.011),X,.061);
+			const FVector Cheek=V*(Beam*.101)-Z*.016;
+			Turn(2,Cheek,{{0,.206},{.024,.272},{.028,.344},{.012,.395},{0,.414}},1.34,1.);
+			for (int I=0; I<6; ++I)
+			{
+				const FVector A=Cheek+X*(.274+.016*I)+V*.025;
+				Pipe(1,A-V*.009,A+V*.004,.006);
+				CurrentMaterialID()=0;
+				CylinderBetween(W,(A+V*.003)*L,(A+V*.005)*L,.003*L,10);
+			}
+			if (Kit==2)
+			{
+				Turn(0,Tube+Z*.056,{{0,-.139},{.036,-.056},{.042,.125},{.028,.212},{0,.251}},.86,1.);
+			}
+		}
+	}
+
 	void BuildTellarite(EStarshipClass Class,int32 Seed,float L,UDynamicMesh* H,
 		UDynamicMesh* G,UDynamicMesh* W,TArray<FRunningLight>& Lamps)
 	{
@@ -15,6 +181,11 @@ namespace SlonkDesign
 		const int Kit=uint32(Seed)%3;
 		FRandomStream Rng(Seed);
 		const double Span=(Freight?.154:Tug?.249:.204)+Kit*.025+Rng.FRandRange(-.007f,.007f);
+		if (!Freight && !Tug)
+		{
+			BuildTellariteCruiser(Kit,Span,L,H,G,W,Lamps);
+			return;
+		}
 		const FVector X=FVector::ForwardVector,Y=FVector::RightVector,Z=FVector::UpVector;
 		// Longitudinal frames describe separate armor sections around a structural core.
 		struct FFrameSection { double At,Width,Height; };
@@ -62,9 +233,9 @@ namespace SlonkDesign
 			for (FVector Direction : {V,Z*S})
 			{
 				const bool Lateral=Direction.Y!=0.;
-				const double Radius=Lateral?Span:Freight?.151:Tug?.19:.172+.016*Kit;
+				const double Radius=Lateral?Span:Freight?.151:.19;
 				const FVector Pod=Direction*Radius;
-				const double End=Lateral?(Tug?-.13:Freight?-.245:-.105+.039*Kit):-.204;
+				const double End=Lateral?(Tug?-.13:-.245):-.204;
 				Block(2,Pod*.55-X*.356,Lateral?FVector(.135,Radius,.091):FVector(.131,.081,Radius));
 				Shell(0,Pod,{{-.479,.039,.041},{-.423,.063,.063},{-.324,.068,.067},
 					{End-.038,.047,.048},{End,.031,.029}});
@@ -72,7 +243,7 @@ namespace SlonkDesign
 				for (int J=0; J<4; ++J)
 				{
 					const FVector Rib=Pod-X*(.432-.029*J);
-					Pipe(J==1 && (Freight||Tug)?3:2,Rib,Rib+X*.009,.069);
+					Pipe(J==1?3:2,Rib,Rib+X*.009,.069);
 				}
 				Block(1,Pod+X*End,{.007,.049,.036});
 				Lamp(W,Pod+X*(End+.004),{.004,.035,.012});
@@ -87,10 +258,10 @@ namespace SlonkDesign
 				ERunningLightMode::Blink,2.2f,0.f,.002*L);
 		}
 
-		// An offset cargo wheelhouse, a low salvage cab or a broad armored prow.
-		const double Bow=Freight?.357:Tug?.169:.266;
-		const double Width=Freight?.098:Tug?.13:.146+.019*Kit;
-		const double Height=Freight?.08:Tug?.107:.102;
+		// An offset cargo wheelhouse or a low salvage cab.
+		const double Bow=Freight?.357:.169;
+		const double Width=Freight?.098:.13;
+		const double Height=Freight?.08:.107;
 		const double Nose=Tug?.294:.496;
 		Shell(1,{},{{-.318,.064,.079},{-.116,.071,.071},{Bow,.067,.064}});
 		Shell(0,{},{{Bow-.122,.06,.054},{Bow-.051,Width*.86,Height*.89},
@@ -208,45 +379,10 @@ namespace SlonkDesign
 					}
 				}
 			}
-			else
-			{
-				// Cruiser side tubes run in armored saddles along the narrow waist.
-				const FVector Tube=V*(Width+.011);
-				const double End=.234+.041*Kit;
-				Block(2,V*(Width*.55)-X*.089,{.112,Width,.061});
-				Pipe(2,Tube-X*.244,Tube+X*End,.047);
-				Port(Tube+X*(End+.012),.052,1.);
-				for (int J=0; J<6; ++J)
-				{
-					const FVector Band=Tube+X*(-.174+.056*J);
-					Pipe(J==4?4:0,Band,Band+X*.036,.054);
-				}
-				Pipe(3,Tube-X*.175+Z*.046,Tube+X*.172+Z*.046,.007);
-				for (int J=0; J<3; ++J)
-				{
-					const double A=.342+.023*J;
-					Block(2,{A,S*Width*.48,Height*.92},{.018,.031,.024},FRotator(0,12*S,0));
-				}
-				for (int J=0; J<=Kit; ++J)
-				{
-					const FVector Cheek=V*(Width*.87)+X*(.304+.042*J);
-					Shell(J==1?2:0,Cheek,{{-.029,.016,.044},{-.014,.04,.062},{.015,.04,.062},{.029,.016,.045}});
-					Block(1,Cheek+V*.04,{.023,.005,.027});
-					Lamp(W,Cheek+V*.043,{.016,.003,.006});
-				}
-			}
 		}
-		if (!Tug && !Freight)
+		if (Tug)
 		{
-			Block(1,{.364,0,.099},{.093,.069,.014});
-			for (int J=0; J<6; ++J)
-			{
-				Block(0,{.332+.013*J,0,.107},{.007,.062,.008});
-			}
-		}
-		if (!Freight)
-		{
-			const int Count=Tug?4:6;
+			const int Count=4;
 			for (int I=0; I<Count; ++I)
 			{
 				const FVector Center=X*(-.187+.045*I);
@@ -280,7 +416,8 @@ bool FTellariteHullsTest::RunTest(const FString&)
 			SlonkDesign::BuildTellarite(Class,Seed,L,H,G,W,Lamps);
 			TestEqual(Key+TEXT(" lights"),Lamps.Num(),2);
 			FBox Bounds(ForceInit);
-			int Ports=0;
+			int Ports=0, Tubes=0, BowVertices=0;
+			bool Dish=false;
 			for (auto* Part : {H,G,W})
 			{
 				const auto& M=Part->GetMeshRef();
@@ -297,6 +434,9 @@ bool FTellariteHullsTest::RunTest(const FString&)
 				{
 					const FVector P=M.GetVertex(V)/L;
 					Bounds+=P;
+					if (Part==G && P.X>.15 && FMath::Abs(P.Y)>.12) { Tubes|=P.Y>0?1:2; }
+					if (Part==G && P.X>.42 && P.Z<-.085) { Dish=true; }
+					if (Part==H && P.X>.415) { ++BowVertices; }
 					if (Part==G && P.X<-.48)
 					{
 						if (FMath::Abs(P.Y)>.1) { Ports|=P.Y>0?1:2; }
@@ -306,6 +446,12 @@ bool FTellariteHullsTest::RunTest(const FString&)
 				}
 			}
 			TestEqual(Key+TEXT(" six exhaust positions"),Ports,63);
+			if (Class==EStarshipClass::TellariteCruiser)
+			{
+				TestEqual(Key+TEXT(" lateral emitters"),Tubes,3);
+				TestTrue(Key+TEXT(" ventral deflector"),Dish);
+				TestTrue(Key+TEXT(" curved prow"),BowVertices>500);
+			}
 			TestTrue(Key+TEXT(" length"),FMath::Abs(Bounds.GetSize().X-1.)<.003);
 			TestTrue(Key+TEXT(" symmetry"),FMath::Abs(Bounds.Min.Y+Bounds.Max.Y)<.00002);
 			if (Previous>0.) { TestEqual(Key+TEXT(" seed and beam"),FMath::IsNearlyEqual(Bounds.Max.Y,Previous,.000001),Seed==66); }
