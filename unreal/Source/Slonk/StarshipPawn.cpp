@@ -6317,7 +6317,7 @@ TConstArrayView<const TCHAR*> AStarshipPawn::ConsoleHelp()
 		TEXT("ship crew list [dept] | show <name> | trouble | promote|demote|commend|reprimand <name> [why] | watch <name> alpha|beta|gamma | post <name> <dept> | leave <name> [days] | talk <name> listen|encourage|order|promise | recruits | signon <n> | discharge <name> | memorial | check <skill> <difficulty> [group:<people>] [names] | experience <tag> [intensity] [group] [place:<name>] [choice] [names] | trust | time <hours> | stardate | reset [seed]"),
 		TEXT("ship order alert red|yellow|green | power <system>|balance | repair <system>|auto | shields fore|aft|port|starboard|even | triage critical|walking | resupply | report"),
 		TEXT("ship mission [list|log|inbox|read <n>|show <id>|accept <id>|act [<id>] <option>|party <id> <names>|abandon <id>|here <id>|reset]  (the missions, as their panel has them)"),
-		TEXT("ship fleet [list|show <ship>|transfer <name> <ship>|request <ship> <name>|reset] | fleet trouble|work|mission|summon <ship>  (Starfleet's other ships; the last four for testing)"),
+		TEXT("ship fleet [list|show <ship>|transfer <name> <ship>|request <ship> <name>|reset] | fleet trouble <ship> [<kind>] | fleet work|mission|summon <ship>  (Starfleet's other ships; the last four for testing)"),
 		TEXT("ship flora [status|plans|strange <0..1>|star <m|k|g|f|a>] | flora goto <cover|bush|tree|cold|giant|slot <n>> <alt m> [night]"),
 		TEXT("ship weather here | weather goto <rain|snow|storm|fog|seafog> [m up] | weather flash [km] [degrees] [ground|cloud]  (what falls here, where to find it, and a lightning flash now)"),
 		TEXT("ship aurora | aurora storm [0..1] | aurora cme [0..1] [hours] | aurora goto [km] [degrees off] | aurora ground [km]  (a world's auroras, a storm from its star, and where to see them)"),
@@ -6667,7 +6667,7 @@ void AStarshipPawn::SetAutopilot(int32 Mode, double StandoffKm, float Seconds)
 	if (Mode == 2 && WarpDrive && WarpDrive->IsWarpEngaged())
 	{
 		AStarshipHUD* H = PlayerHUD(); FNavObject O;
-		if (H && H->GetNavTargetInfo(O)) { WarpDrive->DisengageWarp(); bAutopilotWasAtWarp = true; }
+		if (H && H->GetNavTargetInfo(O)) { bAutopilotWasAtWarp = WarpDrive->GetState() != EWarpState::Charging; WarpDrive->DisengageWarp(); }
 	}
 	AutopilotStandoffCm = StandoffKm * 1.0e5;
 	AutopilotSeconds = FMath::Max(Seconds, 0.5f);
@@ -6707,7 +6707,7 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 	const FVector D = Rel / Dist;
 	const bool bAtWarp = WarpDrive && WarpDrive->IsWarpEngaged();
 	// (Whoever took her there, and whichever leg it is: one can be taken up at warp.)
-	if (bAtWarp) { bAutopilotWasAtWarp = true; }
+	if (bAtWarp && WarpDrive->GetState() != EWarpState::Charging) { bAutopilotWasAtWarp = true; }
 	const double C = 2.99792458e10;
 	// A body on the straight path to the target (the path within 1.3 radii of its centre, the governor's threat
 	// radius, and the body short of the destination): the ship aims for the point beside it where the path would
