@@ -483,6 +483,8 @@ enum class EStationStyle : uint8
 	/** Long-range communications platform with an open truss. */
 	Relay,
 	NativeOrbital,
+	KlingonFortress,
+	RomulanAerie,
 };
 
 /** A space station after one of the film-era installations; spins slowly. */

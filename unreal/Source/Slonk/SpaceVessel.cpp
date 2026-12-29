@@ -1,4 +1,5 @@
 #include "SpaceVessel.h"
+#include "ImperialStations.h"
 #include "Misc/AutomationTest.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "StationKit.h"
@@ -212,13 +213,14 @@ void ASpaceVessel::ApplyMaterials()
 {
 	const auto* Station=Cast<ASpaceStation>(this);
 	const auto* Ship=Cast<AProceduralStarship>(this);
+	const bool Yard=Station && SlonkYards::IsYard(Station->GetBuiltStyle());
 	const bool Native=(Station && Station->GetBuiltStyle()==EStationStyle::NativeOrbital) ||
 		(Ship && Ship->GetBuiltClass()==EStarshipClass::Visitor && CivilizationSeed!=0);
 	if (!HullMID)
 	{
 		if (UMaterialInterface* Mat = SlonkMaterials::LoadOrFallback(HullMaterial, TEXT("Hull"), true))
 		{
-			if (Native || (Ship && SlonkDesign::UsesPlating(Ship->GetBuiltClass()))) { Mat=PlatedParent(Mat); }
+			if (Yard || Native || (Ship && SlonkDesign::UsesPlating(Ship->GetBuiltClass()))) { Mat=PlatedParent(Mat); }
 			HullMID = UMaterialInstanceDynamic::Create(Mat, this);
 		}
 	}
@@ -238,6 +240,7 @@ void ASpaceVessel::ApplyMaterials()
 		HullMID->SetScalarParameterValue(TEXT("Metallic"), HullMetallic);
 		HullMID->SetScalarParameterValue(TEXT("Specular"), HullSpecular);
 		ApplyWindowParams(HullMID);
+		if (Yard) { SlonkYards::Finish(HullMID,Station->GetBuiltStyle(),SizeCm,Seed,0); }
 		if (Native) { CultureFinish(HullMID,CivilizationSeed,SizeCm,Station!=nullptr,0); }
 		TArray<UMaterialInterface*> Set = { HullMID.Get() };
 		AccentMIDs.SetNum(HullAccentColors.Num());
@@ -253,6 +256,7 @@ void ASpaceVessel::ApplyMaterials()
 			AccentMIDs[i]->SetScalarParameterValue(TEXT("Metallic"), HullMetallic);
 			AccentMIDs[i]->SetScalarParameterValue(TEXT("Specular"), HullSpecular);
 			ApplyWindowParams(AccentMIDs[i]);
+			if (Yard) { SlonkYards::Finish(AccentMIDs[i],Station->GetBuiltStyle(),SizeCm,Seed,i+1); }
 			if (Native) { CultureFinish(AccentMIDs[i],CivilizationSeed,SizeCm,Station!=nullptr,i+1); }
 			Set.Add(AccentMIDs[i]);
 		}
@@ -2743,6 +2747,13 @@ void ASpaceStation::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRandomStrea
 	const float D = SizeCm; // overall diameter
 	UDynamicMesh* WM = WarmMesh;
 	const EStationStyle S = SlonkDesign::ResolveStation(Style, Rng);
+	if (SlonkYards::IsYard(S))
+	{
+		WindowGlow=0.f;
+		GlowIntensity=10.f;
+		SlonkYards::Build(*this,HM,GM,WM);
+		return;
+	}
 	if (S==EStationStyle::NativeOrbital)
 	{
 		WindowGlow=0.f;

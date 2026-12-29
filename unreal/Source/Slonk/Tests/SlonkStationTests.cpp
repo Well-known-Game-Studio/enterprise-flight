@@ -1,5 +1,6 @@
 #include "Misc/AutomationTest.h"
 #include "../StationKit.h"
+#include "../ImperialStations.h"
 #include "../VesselDesign.h"
 #include "../MeshPrims.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
@@ -60,6 +61,60 @@ bool FSlonkStationTest::RunTest(const FString&)
 			TestEqual(TEXT("Valid faces, material slots and bounds"),Bad,0);
 			TestTrue(TEXT("Geometry budget"), H->GetMeshRef().TriangleCount()>100 && H->GetMeshRef().TriangleCount()<40000);
 		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkImperialYardTest, "Slonk.Vessel.ImperialYards",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FSlonkImperialYardTest::RunTest(const FString&)
+{
+	using namespace SlonkYards;
+	const auto K=EStationStyle::KlingonFortress, R=EStationStyle::RomulanAerie;
+	TestTrue(TEXT("Species mapping"),ForSpecies(TEXT("klingon"))==K && ForSpecies(TEXT("Romulan"))==R
+		&& ForSpecies(TEXT("Other"))==EStationStyle::NativeOrbital);
+	TestTrue(TEXT("Patrols"),Patrol(K,0)==EStarshipClass::Ktinga && Patrol(K,1)==EStarshipClass::D7
+		&& Patrol(R,0)==EStarshipClass::RomulanEscort && Patrol(R,1)==EStarshipClass::RomulanScout
+		&& Patrol(EStationStyle::NativeOrbital,0)==EStarshipClass::Visitor);
+	for(auto Style:{K,R})
+	{
+		TSet<uint32> Shapes;
+		for(int Seed:{67,73,81,67})
+		{
+			auto* H=NewObject<UDynamicMesh>();
+			auto* L=NewObject<UDynamicMesh>();
+			auto* W=NewObject<UDynamicMesh>();
+			const double D=200000.;
+			Geometry(Style,Seed,D,H,L,W);
+			uint32 Hash=0;
+			int32 Bad=0,Slots=0;
+			for(auto* Part:{H,L,W})
+			{
+				const auto& Mesh=Part->GetMeshRef();
+				TestTrue(TEXT("Hull and both emissive meshes"),Mesh.TriangleCount()>0);
+				for(int I:Mesh.TriangleIndicesItr())
+				{
+					if(!(Mesh.GetTriArea(I)>.001)) { ++Bad; }
+					const int Slot=Mesh.Attributes()->GetMaterialID()->GetValue(I);
+					if(Slot<0 || Slot>(Part==H?3:0)) { ++Bad; }
+					else if(Part==H) { Slots|=1<<Slot; }
+				}
+				for(int I:Mesh.VertexIndicesItr())
+				{
+					const FVector V=Mesh.GetVertex(I)/D;
+					Hash=HashCombineFast(Hash,GetTypeHash(V));
+					if(!(V.Size()<.65)) { ++Bad; }
+					const bool InLane=Style==K ? V.X>.255 && FMath::Abs(V.Y)<.043 && FMath::Abs(V.Z+.031)<.029 :
+						V.X>.07 && FMath::Abs(FMath::Abs(V.Y)-.213)<.035 && FMath::Abs(V.Z)<.026;
+					if(InLane) { ++Bad; }
+				}
+			}
+			TestEqual(TEXT("Finite, in bounds, valid materials and unobstructed approach vertices"),Bad,0);
+			TestEqual(TEXT("Four hull finishes"),Slots,15);
+			if(Shapes.Num()==3) { TestTrue(TEXT("Repeatable geometry"),Shapes.Contains(Hash)); }
+			Shapes.Add(Hash);
+		}
+		TestEqual(TEXT("Distinct seeds"),Shapes.Num(),3);
 	}
 	return true;
 }

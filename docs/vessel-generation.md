@@ -514,3 +514,18 @@ The name hash is case-insensitive. Unnamed starfaring planets retain the traffic
 Build SlonkEditor and run `tools/run_tests.sh 'Slonk.Vessel+Slonk.Fleet+Slonk.Frontier+Slonk.Missions'`. The vessel tests cover stock assignments, legacy classes, saved recipes, numbered names, deterministic parameters, sampled mesh geometry, slots and caps. Gameplay tests do not validate a complete legacy save migration or a packaged game.
 
 For Mac Shipping builds, check the cook log for `Failed to compile Material` and `Unhandled FP64 usage` even when packaging succeeds. Metal SM6 can reject a ray hit shader and silently substitute the default material in the game. Keep the constants in nested HLSL conditionals explicitly single precision (for example, `0.28f`). After changing the plating code, regenerate both the plated hull and its masked cloak copy with `aztec.py` followed by `cloak.py`. Verify both Metal shader formats in the cook log and launch the packaged app.
+
+## R88 · Klingon and Romulan shipyards
+
+Select `KlingonFortress` or `RomulanAerie` on a station, or launch the normal game with one of these pairs of options.
+
+```text
+-SlonkYard=Klingon -SlonkYardSeed=67
+-SlonkYard=Romulan -SlonkYardSeed=81
+```
+
+The preview places one yard 6.5 km ahead of the start and assigns two patrols. The layout seed is the station's own seed. Try 67, 73 and 81 with each family. Traffic varies size and orientation. A Klingon fortress has three to five radial repair forks, segmented blast doors and a stepped command tower. A Romulan aerie has two forward approaches between tapered crescents. Wider sweeps carry an observation arc and shallow crescents have a longer ventral spindle.
+
+Remote planets whose local starfaring species is named Klingon or Romulan use the corresponding style. Generated names usually follow the existing native orbital rules. The default Starfleet station pool and the settlement styles are unchanged.
+
+These are exterior berths with fixed doors. The Spacedock reservation system, scripted traffic and animated doors still apply only to Spacedock. The `Slonk.Vessel.ImperialYards` test checks the two patrol pairs, layout repeatability, hull and emissive geometry, material indices and sample approach clearances. The vertex check does not guarantee clearance for an entire ship.
