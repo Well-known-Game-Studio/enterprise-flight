@@ -2134,11 +2134,12 @@ bool FSlonkCitiesFarRoadsTest::RunTest(const FString& Parameters)
 	FScatterSettings Wild;
 	Wild.Life = 1.f;
 	// Where the material plainly draws a road: ground rising a fifth at most and wetter than the people settle by
-	// enough that the road is all but whole (its fade's own margin is 0.1 of wet, and of slope 1 - N.up an eighth).
+	// enough that the road is all but whole (its fade's own margin is 0.1 of wet, and of slope 1 - N.up an eighth), out of any
+	// canyon.
 	auto Shows = [&](const FVector& Dir)
 	{
 		const FPlanetTerrainSample S = SlonkTerrain::Sample(P, Dir, 1000.0);
-		return !S.bWater && S.Slope < 0.2f && S.Wet > Civ.WetMin + 0.04f && S.Geo < 0.01f;
+		return !S.bWater && S.Slope < 0.2f && S.Wet > Civ.WetMin + 0.04f && S.Geo < 0.01f && S.Canyon < 0.2f;
 	};
 	// Stretches of road: a walk 6 km from each of a spread of wet land places 11 km or more from any town, a step every
 	// 3 m (a road is a few metres wide), to its first place on a road that shows.

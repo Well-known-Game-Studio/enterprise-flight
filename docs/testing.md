@@ -78,7 +78,10 @@ stretch of cliffs never building on each other; and each people's ways as the te
 a village's lanes, a grown town's ring ways and spokes, the roads between towns, through SlonkCities::PaintedWayCm,
 which mirrors the material's choice of settlement point by point), no part of any building on one (every footprint
 sampled all over, with no shortcut), ways in most towns and roads leaving most of them, and a village's houses
-fronting onto their lanes by the painted ways' own slope.
+fronting onto their lanes by the painted ways' own slope. A road is drawn only where the ground will take one
+(`SlonkCities::RoadShows`, held to the material's own line): not on a steep slope, and not down in a canyon, where it ran
+across the floor from wall to wall, from nowhere to nowhere. To see what the ground is made of along a line, the ship over
+one end of it: `terrain ahead [m] [step m]` logs its height, river, canyon, wetness and salt as the material is handed them.
 `Slonk.Flora.*` (Tests/SlonkFloraTests.cpp, Tests/SlonkFloraWorldTests.cpp) covers what grows as a life form
 (FloraTypes.h): the Earth's grass, bush, broadleaf and conifer held to the bit at every level of detail, and the static
 meshes made of them, as they were before a plant became a descriptor (where each stands is held by

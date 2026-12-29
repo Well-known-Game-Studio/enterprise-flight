@@ -476,6 +476,18 @@ bool FSlonkCitiesStreetsTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("as much greater as the people are"), Ground.Contains(TEXT("SlonkTownStreets(TownFigure, float2(lx, ly) / TownScale, pitch, Rr / TownScale,"), ESearchCase::CaseSensitive));
 	TestTrue(TEXT("on lots as wide"), Ground.Contains(TEXT("float pitch = 3600.0 + 1400.0 * SlonkU(SlonkMix(H, 17u));"), ESearchCase::CaseSensitive));
+
+	// A road between towns is drawn on level ground its people would settle, and not on a steep slope, nor across a canyon's floor (it had
+	// run from wall to wall there, from nowhere to nowhere): by the material as by the scatter, which keeps its rocks off what is drawn.
+	{
+		FPlanetTerrainParams Flat;
+		FCivilization Folk;
+		Folk.WetMin = 0.1f;
+		TestEqual(TEXT("a road shows on level ground"), SlonkCities::RoadShows(Flat, Folk, 0.0, 0.5, 0.0, 0.0), 1.0, 1e-9);
+		TestEqual(TEXT("not on a steep slope"), SlonkCities::RoadShows(Flat, Folk, 0.2, 0.5, 0.0, 0.0), 0.0, 1e-9);
+		TestEqual(TEXT("nor across a canyon's floor"), SlonkCities::RoadShows(Flat, Folk, 0.0, 0.5, 0.0, 1.0), 0.0, 1e-9);
+		TestTrue(TEXT("nor does the ground draw one there"), Ground.Contains(TEXT("* (1.0 - geoBuilt) * (1.0 - smoothstep(0.2, 0.5, canyon));"), ESearchCase::CaseSensitive));
+	}
 	return true;
 }
 

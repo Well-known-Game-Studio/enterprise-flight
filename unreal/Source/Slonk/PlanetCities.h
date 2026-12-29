@@ -77,8 +77,9 @@ namespace SlonkCities
 	 *  a place within ReachCm of it lies on a road (PaintedRoadCm under 0), and at some where none does. */
 	SLONK_API bool RoadMayComeWithin(const FPlanetTerrainParams& P, const FCivilization& Civ, const FVector& CentreLocalCm, double ReachCm);
 	/** How far the material draws a road on the ground there, 0..1, as its road fades (terrain_material.py): out on a
-	 *  steep slope (the drawn ground's 1 - N.up), on ground drier than its people settle, and on the world's geology. */
-	SLONK_API double RoadShows(const FPlanetTerrainParams& P, const FCivilization& Civ, double DrawnSlope, double Wet, double Geo);
+	 *  steep slope (the drawn ground's 1 - N.up), on ground drier than its people settle, on the world's geology, and down in
+	 *  a canyon (the sample's Canyon). */
+	SLONK_API double RoadShows(const FPlanetTerrainParams& P, const FCivilization& Civ, double DrawnSlope, double Wet, double Geo, double Canyon);
 	/** How cleared of forest a point (a unit direction, planet-local) is round the settlements, 0..1, as the terrain
 	 *  material clears its canopy colour (terrain_material.py's clearings, mirrored number for number): 1 on a
 	 *  settlement's own ground, then a soft edge that wanders in and out round it by its seed. The scatter thins its

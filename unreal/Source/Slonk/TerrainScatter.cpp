@@ -195,21 +195,22 @@ namespace SlonkScatter
 		/** Or within a distance of one: a giant's foot is metres across. */
 		bool WayWithin(const FVector& Up, double Cm) const { return SlonkCities::PaintedWayCm(Params, Civ, Up) < Cm; }
 		/** On a road the material draws on a spot's ground, or within a distance of one, where no settlement is near: the
-		 *  road shows where the drawn ground will take it, read as the material reads it (the vertices' slope, wetness and
-		 *  geology across the drawn triangle, as the pixel sees them: the triangle's own face and the field's bilinear
+		 *  road shows where the drawn ground will take it, read as the material reads it (the vertices' slope, wetness,
+		 *  geology and canyon across the drawn triangle, as the pixel sees them: the triangle's own face and the field's bilinear
 		 *  values could cross the cutoff the other way on uneven ground). */
 		bool OnDrawnRoad(const FChunkFrame& F, const FSpot& Sp, double Cm) const
 		{
 			if (!bRoads) { return false; }
-			double Slope = 0.0, Wet = 0.0, Geo = 0.0;
+			double Slope = 0.0, Wet = 0.0, Geo = 0.0, Canyon = 0.0;
 			for (int32 c = 0; c < 3; ++c)
 			{
 				const int32 k = Sp.Vk[c];
 				Slope += Sp.Vw[c] * F.VertexSlope(k);
 				Wet += Sp.Vw[c] * F.G.Samples[k].Wet;
 				Geo += Sp.Vw[c] * F.G.Samples[k].Geo;
+				Canyon += Sp.Vw[c] * F.G.Samples[k].Canyon;
 			}
-			if (SlonkCities::RoadShows(Params, Civ, Slope, Wet, Geo) < 0.3) { return false; }
+			if (SlonkCities::RoadShows(Params, Civ, Slope, Wet, Geo, Canyon) < 0.3) { return false; }
 			return SlonkCities::PaintedRoadWithin(Params, Civ, Sp.Up, Cm);
 		}
 		/** Kept out: a town's ground (bPlant: but for its parks) or a way near a settlement, a drawn road elsewhere. */

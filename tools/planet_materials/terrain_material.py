@@ -1294,7 +1294,8 @@ if (water < 0.5 && lit > 0.0)
         float3 ap = townRel - U * dot(townRel, U);
         float3 ab = ap - (town2Rel - U * dot(town2Rel, U));
         float clr = SlonkRoad(ap, ab, U, townH, town2H, WayStyle, townR);
-        float road = (1.0 - smoothstep(-100.0, 50.0, clr)) * (1.0 - saturate(slope * 8.0)) * saturate((wet - SettleWet + 0.1) * 5.0) * (1.0 - geoBuilt);
+        // (Nor down in a canyon: its walls take none, and a strip lay across its floor from one to the other, a road from nowhere.)
+        float road = (1.0 - smoothstep(-100.0, 50.0, clr)) * (1.0 - saturate(slope * 8.0)) * saturate((wet - SettleWet + 0.1) * 5.0) * (1.0 - geoBuilt) * (1.0 - smoothstep(0.2, 0.5, canyon));
         if (WayStyle < 0.5) { paving = max(paving, road); }
         else
         {
