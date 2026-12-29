@@ -134,6 +134,10 @@ void SlonkGerstner(float2 pu, float time, float periodCm, float swellCm, out flo
     }
     nrm = normalize(float3(-dn, 1.0 - dz));
 }
+// How much of the sea's swell a lake has: a fifth. Its waves have some tens of km to grow over, not an ocean's thousands,
+// and with the whole of it a lake seen from a few hundred metres up was a lattice of the same four waves from shore to shore.
+// (sea: the colour's green, 1 at a corner in the sea's water and 0 at one in a lake's; between them as the surface lies.)
+float SlonkSwellShare(float sea) { return lerp(0.2, 1.0, saturate(sea)); }
 // Rain on standing water (rate: mm an hour of liquid reaching the ground): rings where its drops land. Two lattices of
 // 36 cm cells turned against each other; a drop lands in a cell once a cycle (0.7 to 1.2 s, each cell its own) at a place
 // and a time its hash gives, in the share of cells the rain's rate strikes (all of them from 6 mm an hour): a jet thrown
@@ -323,7 +327,7 @@ if (aU.x >= aU.y && aU.x >= aU.z) { pu = p.yz; Tw = float3(0, 1, 0); Bw = float3
 else if (aU.y >= aU.z) { pu = p.xz; Tw = float3(1, 0, 0); Bw = float3(0, 0, 1); }
 else { pu = p.xy; Tw = float3(1, 0, 0); Bw = float3(0, 1, 0); }
 float3 d, n;
-SlonkGerstner(pu, Time, NoisePeriodCm, SwellCm, d, n);
+SlonkGerstner(pu, Time, NoisePeriodCm, SwellCm * SlonkSwellShare(Col.g), d, n);
 return (Tw * d.x + Bw * d.y + U * d.z) * fade;
 """
 
@@ -860,7 +864,9 @@ if (water > 0.001)
     waterN = (Tw * nxy.x + Bw * (SLONK_TEX_FLIPY * nxy.y)) * (0.3 * waveFade * lerp(0.08, 1.0, stirred));
     // The swell's own normal, from the same Gerstner sum that moves the vertices, within its fade.
     float3 gd, gn;
-    SlonkGerstner(pu, Time, NoisePeriodCm, SwellCm, gd, gn);
+    // (A lake's a fifth of the sea's, as its vertices have it.)
+    float swellHere = SwellCm * SlonkSwellShare(Col.g);
+    SlonkGerstner(pu, Time, NoisePeriodCm, swellHere, gd, gn);
     float swellFade = 1.0 - smoothstep(80000.0, 250000.0, dist);
     waterN += (Tw * gn.x + Bw * gn.y) * swellFade;
     // Rain on it (RainRate): rings where the drops land, within some 30 m (past that a ring is a pixel or less).
@@ -874,7 +880,7 @@ if (water > 0.001)
     // Surf: foam over the first four metres of depth, broken up by the crest mask so it is a ragged line.
     float shore = (1.0 - smoothstep(0.0, 400.0, depthCm)) * (1.0 - river) * stirred;
     foam = saturate(shore * (0.55 + 0.6 * w1.a + 0.3 * w2.a) + 0.35 * w1.a * w2.a * waveFade
-        + 0.6 * smoothstep(0.55, 0.85, gd.z / max(SwellCm * 1.2, 1.0)) * w1.a * swellFade);
+        + 0.6 * smoothstep(0.55, 0.85, gd.z / max(swellHere * 1.2, 1.0)) * w1.a * swellFade * SlonkSwellShare(Col.g));
     // A ship's wake (ShipStir, APlanetBody::ShipStirOf: by its height over the sea's level, 1 at the water and 0 from
     // 200 m up, about 0.7 for a ship held 30 m up by its ground clearance; none from a craft set down, and given only on
     // a world whose seas live): rings of foam spreading from the point on the sea under it (ShipGroundPos, world space),
@@ -1367,7 +1373,7 @@ TEX_KINDS = ["BC", "NR"]
 TEX_FOLDER = "/Game/Slonk/Terrain"
 TEX_INPUTS = [f"{s}{k}" for s in TEX_SETS for k in TEX_KINDS]
 
-WPO_INPUTS = ["Fn", "LP", "UV7", "OX", "OY", "OZ", "ORX", "ORY", "ORZ", "Cam", "WP", "PlanetRadiusCm", "NoisePeriodCm", "Time", "SwellCm", "UV2", "SeaIce"]
+WPO_INPUTS = ["Fn", "LP", "UV7", "OX", "OY", "OZ", "ORX", "ORY", "ORZ", "Cam", "WP", "PlanetRadiusCm", "NoisePeriodCm", "Time", "SwellCm", "UV2", "SeaIce", "Col"]
 INPUTS = ["Fn", "N", "LP", "UV0", "UV1", "UV2", "UV3", "UV4", "UV5", "UV6", "UV7", "Col", "ColA", "OX", "OY", "OZ", "Cell", "ORX", "ORY", "ORZ", "Cam", "WP", "PlanetRadiusCm", "WaterNR", "LiquidMap", "LiquidN", "TownMap", "TownsNear", "StreetAge", "TownScale", "TownFigure", "TownLawns", "Time", "SwellCm"] + TEX_INPUTS + [
           "OceanColor", "ShallowColor", "FreshColor", "StainColor", "CrustColor", "LandColor", "LandColor2", "MountainColor", "IceColor", "NightLightColor",
           "OceanRoughness", "LandRoughness", "NightLightIntensity", "LavaEmissive", "SunDirection",
@@ -1454,7 +1460,7 @@ def build():
     wpo = g.custom(WPO_CODE, WPO_INPUTS, "CMOT_Float3", "swell geometry")
     for pin, src in [("Fn", fn), ("LP", psp), ("UV7", uv7), ("OX", ox), ("OY", oy), ("OZ", oz), ("ORX", orx), ("ORY", ory), ("ORZ", orz), ("Cam", cam), ("WP", wp),
                      ("PlanetRadiusCm", scalnodes["PlanetRadiusCm"]), ("NoisePeriodCm", scalnodes["NoisePeriodCm"]), ("Time", tm), ("SwellCm", swell),
-                     ("UV2", uv2), ("SeaIce", scalnodes["SeaIce"])]:
+                     ("UV2", uv2), ("SeaIce", scalnodes["SeaIce"]), ("Col", col)]:
         g.c(src, wpo, pin)
     g.out(to_world_vec(wpo), "MP_WorldPositionOffset")
     g.out(e, "MP_BaseColor")

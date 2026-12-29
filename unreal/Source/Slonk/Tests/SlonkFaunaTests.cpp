@@ -4942,19 +4942,21 @@ namespace
 		return V.Size() - RadiusCm;
 	}
 
-	/** The code MaterialSwell copies, as terrain_material.py has it now: its SlonkGerstner function and its WPO_CODE, each
-	 *  line trimmed, the blank ones and the comments left out. Empty if the script or either is not found. */
+	/** The code MaterialSwell copies, as terrain_material.py has it now: its SlonkGerstner function, its SlonkSwellShare (all
+	 *  of the swell in the sea, where the leapers are, and a fifth in a lake: MaterialSwell is the sea's) and its WPO_CODE, each
+	 *  line trimmed, the blank ones and the comments left out. Empty if the script or any is not found. */
 	FString TerrainSwellBlock()
 	{
 		FString Py;
 		if (!FFileHelper::LoadFileToString(Py, *FPaths::Combine(FPaths::ProjectDir(), TEXT("../tools/planet_materials/terrain_material.py")))) { return FString(); }
 		TArray<FString> Lines;
 		Py.ParseIntoArrayLines(Lines, false);
-		FString Gerstner, Wpo;
+		FString Gerstner, Share, Wpo;
 		bool bGerstner = false, bWpo = false, bGerstnerDone = false, bWpoDone = false;
 		for (FString& L : Lines)
 		{
 			L.TrimStartAndEndInline();
+			if (L.StartsWith(TEXT("float SlonkSwellShare("))) { Share += L + TEXT("\n"); continue; }
 			if (!bGerstner && !bGerstnerDone && L.StartsWith(TEXT("void SlonkGerstner("))) { bGerstner = true; }
 			if (bGerstner)
 			{
@@ -4969,10 +4971,10 @@ namespace
 				if (!L.IsEmpty() && !L.StartsWith(TEXT("//"))) { Wpo += L + TEXT("\n"); }
 			}
 		}
-		return bGerstnerDone && bWpoDone ? Gerstner + Wpo : FString();
+		return bGerstnerDone && bWpoDone && !Share.IsEmpty() ? Gerstner + Share + Wpo : FString();
 	}
 	/** Its CRC when MaterialSwell and SlonkFauna::SwellAt were last brought in line with it. */
-	constexpr uint32 TerrainSwellBlockCrc = 0xaadf8060u;
+	constexpr uint32 TerrainSwellBlockCrc = 0x9fcfcd0bu;
 
 	/** A group of leapers' fish as its set is given them: their custom floats and their homes in its frame. */
 	struct FFish
@@ -5431,6 +5433,7 @@ bool FSlonkFaunaLeaperArcsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("the drawn sea found to convergence"), Unconverged, 0);
 	TestEqual(TEXT("the surface over a point is the drawn sea's there, the sway's lift and all"), SurfaceOff, 0);
 	TestTrue(TEXT("terrain_material.py's swell code found"), Block.Len() > 500 && Block.Contains(TEXT("void SlonkGerstner(")));
+	TestTrue(TEXT("the sea has the whole of the swell"), Block.Contains(TEXT("SlonkSwellShare(float sea) { return lerp(0.2, 1.0, saturate(sea)); }")));
 	TestEqual(TEXT("the copy is of the terrain material's swell as it is now"), BlockCrc, TerrainSwellBlockCrc);
 	return true;
 }
