@@ -649,3 +649,18 @@ The actor exposes these controls to C++ and Blueprints.
 Each solar leaf has a rigid mesh, its own hinge transform and query collision. Vessel clearance reserves the extended span. Rebuilding recreates leaves and resets the thruster nozzle list from the engine geometry. The existing RCS effect supplies ignition, core, envelope and flare without extra point lights. It does not accelerate the probe. The `-SlonkProbeSeed=` preview starts the survey probe folded and requests deployment. Mission logic is unchanged.
 
 `Slonk.Vessel.ProbeMechanisms` samples hinge continuity and span on both sides of all three panel lengths. `Slonk.Vessel.StarfleetProbes` checks the one or three exhaust ports as well as the static meshes.
+
+### R99 · Klingon and Romulan probes
+
+Use `-SlonkAlienProbeSeed=99` or `-SlonkAlienProbeSeed=101` to stage the four designs 390 m ahead of the starting pawn. The preview has an independent seed and does not add encounters during normal play. The lengths below are project design choices.
+
+| Design | Axial length | Equipment and variation |
+| --- | --- | --- |
+| Klingon scout | 2.95 m | Armored sensor head, extended boom with collar sets, angled outriggers and twin outboard drives |
+| Klingon sentry | 3.85 m | Three to five radial sensor pods with braced joints and forward aerials |
+| Romulan glider | 3.40 m | Low swept wings with raised feather ribs and paired tip sensors |
+| Romulan watcher | 4.65 m | Paired upper and lower arches with variable separation, a central sensor mast and wingtip drives |
+
+Spawn these instruments using `AAlienProbe::SpawnProbe(World, Pose, Type, DesignSeed)`. As with the Starfleet probes, `SetEnginePower` drives the visual exhaust. Once the mesh has built, `SetProbeCloaked(true)` starts a Romulan transition. Passing false reverses it. `GetProbeCloakPhase()` returns 0 for visible and 1 for concealed. The visual transition shares ship hull masking, refraction and light fade. Its field mesh is allocated on first use and released on rebuild. It leaves collision, targeting, physics and mission decisions to the caller. Klingon probes reject the cloak request.
+
+`Slonk.Vessel.AlienProbes` generates four designs with six seeds twice, including a negative seed. It checks geometry and material hashes, extents, triangle area, nozzle counts and exhaust directions. The shot review uses seeds 99 and 101 with a fixed 20 fps timestep.

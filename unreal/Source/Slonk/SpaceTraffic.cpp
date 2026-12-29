@@ -1,5 +1,6 @@
 #include "SpaceTraffic.h"
 #include "StarfleetProbe.h"
+#include "AlienProbe.h"
 #include "Fleet.h"
 #include "Exploration.h"
 #include "SpaceCulture.h"
@@ -390,6 +391,18 @@ void ASpaceTraffic::SpawnStartShips()
 					Probe->DeployArrays(true);
 				}
 			}
+		}
+	}
+	int32 AlienSeed=0;
+	if (FParse::Value(FCommandLine::Get(),TEXT("SlonkAlienProbeSeed="),AlienSeed))
+	{
+		const EAlienProbeType Types[]={EAlienProbeType::KlingonScout,EAlienProbeType::KlingonSentry,
+			EAlienProbeType::RomulanGlider,EAlienProbeType::RomulanWatcher};
+		for(int I=0;I<4;++I)
+		{
+			const FVector At=Base+Player->GetActorForwardVector()*39000.+Player->GetActorRightVector()*((I-1.5)*1050.);
+			const FTransform Pose((-Player->GetActorForwardVector()).Rotation(),At);
+			if(auto* Probe=AAlienProbe::SpawnProbe(World,Pose,Types[I],AlienSeed)) { Spawned.Add(Probe); }
 		}
 	}
 	FString YardSpecies;

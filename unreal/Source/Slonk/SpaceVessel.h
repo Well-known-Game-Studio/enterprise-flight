@@ -142,6 +142,16 @@ protected:
 	/** Called at the end of Rebuild once the meshes and materials are in place. */
 	virtual void OnMeshesBuilt() {}
 
+	// Shared visual transition only. Ships own combat, sensor and warp decisions.
+	bool PrepareCloak();
+	void ApplyCloak();
+	void ReleaseCloakVisuals();
+	float CloakPhase = 0.f;
+	float RevealWeight = 0.f;
+	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> CloakHullMIDs;
+	UPROPERTY(Transient) TObjectPtr<UDynamicMeshComponent> CloakField;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> CloakFieldMID;
+
 	/** Where the vessel appears to be; the horizon test uses this (a warping ship's images are not at its true position). */
 	virtual FVector GetVisualLocation() const { return GetActorLocation(); }
 
@@ -420,8 +430,6 @@ private:
 	void ComputeImages(const FVector& Observer, double Now, FShipImage Out[4]) const;
 	void ApplyImage(int32 Slot, const FShipImage& Image);
 	virtual void SetMainVisible(bool bVisible) override;
-	bool PrepareCloak();
-	void ApplyCloak();
 	void ResetCloak();
 	void TickCloakAI(float DeltaTime);
 	void StartAmbush(AStarshipPawn* Pilot);
@@ -441,11 +449,6 @@ private:
 	float EvadeRemaining = 0.f;
 	float EvadeCooldown = 0.f;
 	bool bCloakRequested = false;
-	float CloakPhase = 0.f;
-	float RevealWeight = 0.f;
-	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> CloakHullMIDs;
-	UPROPERTY(Transient) TObjectPtr<UDynamicMeshComponent> CloakField;
-	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> CloakFieldMID;
 	void SetMainStretch(float Stretch, float GlowBoost);
 	void ResetImages();
 
