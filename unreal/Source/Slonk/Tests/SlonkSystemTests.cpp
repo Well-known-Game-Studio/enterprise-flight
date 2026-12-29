@@ -3643,15 +3643,31 @@ bool FSlonkArkRulesTest::RunTest(const FString& Parameters)
 			C.Lines = SlonkArk::AllLines;
 			TestTrue(TEXT("in reach"), SlonkArk::InReach(Sky, C, C.Star) && SlonkArk::Reach(Went, C) >= Went.Ly && SlonkArk::Reach(Went, C) < Went.Ly + 13.0);
 			// What is written in the table is what the lines go by: every star that a line leaves reads so, and every one that it does not.
-			const FString Row = SlonkArk::RowText(Went), Bright = SlonkArk::LineText(Sky, C, EArkLine::Bright), Side = SlonkArk::LineText(Sky, C, EArkLine::Side);
+			const FString Bright = SlonkArk::LineText(Sky, C, EArkLine::Bright), Sun = SlonkArk::LineText(Sky, C, EArkLine::Sun), Side = SlonkArk::LineText(Sky, C, EArkLine::Side);
 			const int32 Lo = SlonkArk::Side(Went.Off) * 45;
 			TestTrue(TEXT("no more than the range the book has"), Side.Contains(Lo == 0 ? FString(TEXT("less than 45")) : Lo == 135 ? FString(TEXT("135")) : FString::Printf(TEXT("between %d and %d"), Lo, Lo + 45)));
-			for (const FArkStar& Each : Sky)
+			// (From the first to the last of those that the line fits, by the words of the table. Ours are in the count, and are no answer.)
+			FString From, UpTo; int32 Lo5 = 1000, Hi5 = 0;
+			for (FArkStar Each : Sky)
 			{
-				if (Each.Rank <= 1) { continue; }
-				FString Rest, Deg; if (!SlonkArk::RowText(Each).Split(TEXT(" degrees"), &Rest, nullptr) || !Rest.Split(TEXT(", "), nullptr, &Deg, ESearchCase::CaseSensitive, ESearchDir::FromEnd)) { AddError(TEXT("no degrees in the row")); continue; }
+				if (Each.Rank <= 0) { continue; }
+				Each.bOurs = false; const FString Row = SlonkArk::RowText(Each);
+				if (SlonkArk::Fits(Each, Went, C, EArkLine::Bright))
+				{
+					FString Tail, Is; if (Each.Rank == 1) { Is = TEXT("brightest"); } else if (!Row.Split(TEXT("; the "), nullptr, &Tail, ESearchCase::CaseSensitive, ESearchDir::FromEnd) || !Tail.Split(TEXT(", "), &Is, nullptr)) { AddError(TEXT("no place in the row: ") + Row); }
+					if (Each.Rank < Lo5) { Lo5 = Each.Rank; From = Is; } if (Each.Rank > Hi5) { Hi5 = Each.Rank; UpTo = Is; }
+				}
+				// A sun that the row has is a sun that the line can mean, whichever of the two it is.
+				if (Each.Hue >= 0)
+				{
+					FString Wanted; Sun.Split(TEXT("that was *"), nullptr, &Wanted); Wanted.Split(TEXT("*"), &Wanted, nullptr);
+					if (Row.Contains(Wanted) != SlonkArk::Fits(Each, Went, C, EArkLine::Sun)) { AddError(FString::Printf(TEXT("%s, and they wanted %s"), *Row, *Wanted)); }
+				}
+				if (Each.Rank == 1) { continue; }
+				FString Rest, Deg; if (!Row.Split(TEXT(" degrees"), &Rest, nullptr) || !Rest.Split(TEXT(", "), nullptr, &Deg, ESearchCase::CaseSensitive, ESearchDir::FromEnd)) { AddError(TEXT("no degrees in the row")); continue; }
 				if (SlonkArk::Side((double)FCString::Atoi(*Deg)) != SlonkArk::Side(Each.Off)) { AddError(FString::Printf(TEXT("%s reads as it is not: %s and %.3f"), *Each.Name, *Deg, Each.Off)); }
 			}
+			if (Bright != FString::Printf(TEXT("It was *from the %s to the %s* of the stars they had."), *From, *UpTo)) { AddError(FString::Printf(TEXT("%s And by the table, the %s to the %s"), *Bright, *From, *UpTo)); }
 			// Come to and crossed off, one is no longer what it could be.
 			for (int32 i = 0; i < Sky.Num(); ++i) { if (i != C.Star && SlonkArk::CouldBe(Sky, C, i)) { FArkCase D = C; D.Been = 1 << i; TestTrue(TEXT("one fewer"), SlonkArk::Left(Sky, D) == SlonkArk::Left(Sky, C) - 1); } }
 		}
@@ -3681,6 +3697,14 @@ bool FSlonkArkRulesTest::RunTest(const FString& Parameters)
 			const auto Says = [&C](EArkWay Way) { C.Way = Way; return SlonkArk::HerText(C); };
 			const FString As = Says(EArkWay::None);
 			TestTrue(TEXT("and what there is of her after it"), Says(SlonkArk::SafeWay(Each.Cause)) == As && (Says(EArkWay::Door) != As) == (Each.Blow > 0.f) && SlonkArk::IsBroken(C) == (Each.Cause == EBurnedBy::Works));
+		}
+		{
+			// Who has their lamps out, and till when.
+			FArkCase H; H.Cause = EBurnedBy::Strangers; const bool bAtFirst = SlonkArk::IsHiding(H, false), bCalled = SlonkArk::IsHiding(H, true);
+			H.Way = EArkWay::Dark; const bool bWell = SlonkArk::IsHiding(H, true); H.Way = EArkWay::Door; const bool bIll = SlonkArk::IsHiding(H, false); H.Word = EArkWord::Gone; const bool bUntold = SlonkArk::IsHiding(H, true); H.Word = EArkWord::True;
+			TestTrue(TEXT("lamps"), !bAtFirst && bCalled && !bWell && bIll && bUntold && !SlonkArk::IsHiding(H, true)); H = FArkCase(); TestFalse(TEXT("nobody else hides"), SlonkArk::IsHiding(H, true));
+			H.Cause = EBurnedBy::War; H.Way = EArkWay::Ends; const FString Even = SlonkArk::AboardText(H); H.Way = EArkWay::Door; TestTrue(TEXT("halves, or not"), Even.Contains(TEXT("half on one side")) && !SlonkArk::AboardText(H).Contains(TEXT("half on one side")));
+			H.Fate = EArkFate::Home; H.Word = EArkWord::Nothing; H.Place = EAshesFate::Sealed; TestFalse(TEXT("nobody calls home from there"), SlonkArk::WordText(H, TEXT("UFC 3415")).Contains(TEXT("still call home")));
 		}
 		FArkCase C; C.Cause = EBurnedBy::Works; C.Way = EArkWay::Engine; const FString Out = SlonkArk::AboardText(C); C.Way = EArkWay::Suits; TestTrue(TEXT("a fire put out, or gone"), Out.Contains(TEXT("The fire is out")) && !SlonkArk::AboardText(C).Contains(TEXT("The fire is out")));
 		TestTrue(TEXT("how many"), SlonkArk::PeopleText(4000) == TEXT("four thousand") && SlonkArk::PeopleText(3000) == TEXT("three thousand") && SlonkArk::PeopleText(3600) == TEXT("three thousand and a good many") && SlonkArk::PeopleText(800) == TEXT("some eight hundred"));
@@ -3756,6 +3780,15 @@ bool FSlonkArkTest::RunTest(const FString& Parameters)
 		const double Before = T.S.Roster->GetHours();
 		TestTrue(TEXT("worked out, in a day"), T.Act(TEXT("Work")) && T.S.Roster->GetHours() - Before > 23.5 && T.Out.Text.Contains(T.Star));
 		for (int32 i = 0; i < T.Sky().Num(); ++i) { TestTrue(TEXT("and only what it could be"), T.Board().Contains(TEXT("*") + T.Sky()[i].Name + TEXT("*:")) == SlonkArk::CouldBe(T.Sky(), T.Now(), i)); }
+	}
+	{
+		// What there is at a star is told of when she is come to: anywhere but where the old ship is, who is to be found by herself.
+		FArkUnderTest T(B::War); T.Act(TEXT("Sky"));
+		for (const FString& At : { T.Wrong(), T.Star })
+		{
+			T.S.Exploration->AdvanceSeconds(3.f, T.S.Ship(At)); const FCatalogueEntry* E = T.S.Exploration->Find(At);
+			TestTrue(*(TEXT("told of, or waiting: ") + At), E && E->State == EChartState::Charted && E->bContactRolled == (At != T.Star));
+		}
 	}
 	{
 		// To go there is the only way to know. Gone by at warp is not gone to; and nobody is found by going where she is not.
@@ -3860,7 +3893,7 @@ bool FSlonkArkTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("open, and nobody blamed"), T.M().IsOpen() && T.M().Stage == 2 && !T.S.Missions->IsAtArk() && !UMissionSubsystem::IsInHand(T.M()));
 			TestTrue(TEXT("nothing from here"), !T.Act(TEXT("TellGone")));
 			T.Leap(24); if (T.S.Missions->IsHeldInTime()) { continue; }
-			bSeen = true; T.Tick(T.Star); TestTrue(TEXT("back"), T.S.Missions->IsAtArk() && T.Act(TEXT("TellGone")));
+			bSeen = true; T.S.Missions->TakeHelmStop(); T.Tick(T.Star); TestTrue(TEXT("back, and no leg goes on from there by itself"), T.S.Missions->TakeHelmStop() == EHelmStop::Rote && T.S.Missions->IsAtArk() && T.Act(TEXT("TellGone")));
 		}
 		TestTrue(TEXT("a ship that nothing held"), bSeen);
 		FArkUnderTest U(B::War); U.Tick(U.Star); U.S.Missions->DevTakeUpAgain(); U.Tick(); U.Tick(); U.Hours(24 * 12); TestTrue(TEXT("not gone back to"), U.Over(EMissionState::Failed, TEXT("Left")));

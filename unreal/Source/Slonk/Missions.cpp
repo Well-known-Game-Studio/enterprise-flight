@@ -2930,7 +2930,7 @@ void UMissionSubsystem::AdvanceArk(FMission& M, const FMissionShipState& Ship, b
 	if (!M.Marks.Contains(TEXT("Come")))
 	{
 		M.DeadlineStardate = FMath::Min(M.DeadlineStardate, Stardate() + M.ComeDays);
-		if (bThere && !IsHeldInTime()) { M.Marks.AddUnique(TEXT("Come")); Report(TEXT("She is where we left her, Captain, and as she was."), FLinearColor(0.75f, 0.9f, 1.f), ECrewDepartment::Science); Dirty(); }
+		if (bThere && !IsHeldInTime()) { M.Marks.AddUnique(TEXT("Come")); HelmStop = EHelmStop::Rote; Report(TEXT("She is where we left her, Captain, and as she was."), FLinearColor(0.75f, 0.9f, 1.f), ECrewDepartment::Science); Dirty(); }
 		else if (Stardate() > M.DeadlineStardate) { LeaveArk(M); }
 		return;
 	}
@@ -2941,7 +2941,7 @@ void UMissionSubsystem::AdvanceArk(FMission& M, const FMissionShipState& Ship, b
 		const FArkCase C = SlonkArk::Taken(M.Gauges);
 		AArk* Body = AArk::Spawn(GetWorld(), CrewedShip(), C.Cause, SlonkArk::IsBroken(C), M.Id);
 		if (Body && C.Way != EArkWay::None) { Body->PutOut(); }
-		if (Body && C.Cause == EBurnedBy::Strangers && M.Stage == 1 && M.Marks.Contains(TEXT("Hailed"))) { Body->SetDark(true); }
+		if (Body) { Body->SetDark(SlonkArk::IsHiding(C, M.Marks.Contains(TEXT("Hailed")))); }
 	}
 }
 
@@ -2991,7 +2991,7 @@ void UMissionSubsystem::ArkAfter(FMission& M, const FMissionOption& O, bool bSuc
 		TArray<FString> Can; for (int32 i = 0; i < Sky.Num(); ++i) { if (SlonkArk::CouldBe(Sky, C, i)) { Can.Add(Sky[i].Name); } }
 		Say(Can.Num() == 1 ? FString::Printf(TEXT("It is %s, or it is nothing that is on our chart."), *Can[0]) : FString::Printf(TEXT("It could be any of these: %s. More of the book would leave fewer."), *FString::Join(Can, TEXT(", "))));
 	}
-	else if (Is(TEXT("Hail"))) { Say(SlonkArk::HailText(C.Cause)); if (Body && C.Cause == EBurnedBy::Strangers) { Body->SetDark(true); } }
+	else if (Is(TEXT("Hail"))) { Say(SlonkArk::HailText(C.Cause)); }
 	else if (Is(TEXT("Look"))) { C.bLooked = true; Say(SlonkArk::LookText(C.Cause)); }
 	for (const auto& W : Ways)
 	{
@@ -3012,7 +3012,7 @@ void UMissionSubsystem::ArkAfter(FMission& M, const FMissionOption& O, bool bSuc
 			if (Ours && Ours->Systems && Blow > 0.f) { Ours->Systems->OnHit(Blow, Blow); }
 			if (Body && Blow > 0.f) { Body->Flare(C.Cause == EBurnedBy::Works); }
 		}
-		else if (Body) { Body->SetDark(false); Body->PutOut(); }
+		else if (Body) { Body->PutOut(); }
 		if (!SlonkArk::IsBroken(C)) { M.Marks.AddUnique(TEXT("Engine")); }
 		M.Log.Add(TEXT("      ") + SlonkArk::AboardText(C));   // (the board has it from now on)
 		if (SlonkArk::LogSays(C) >= 0) { M.Marks.AddUnique(TEXT("Log")); }
@@ -3020,6 +3020,7 @@ void UMissionSubsystem::ArkAfter(FMission& M, const FMissionOption& O, bool bSuc
 		FString Ground; if (const UFrontierSubsystem* F = Frontier(); F && F->CanSettle(M.TargetName, Ground)) { M.Marks.AddUnique(TEXT("Ground")); }
 	}
 	for (const auto& W : Words) { if (Is(W.Key)) { C.Word = W.Value; Say(SlonkArk::ToldText(C)); } }
+	if (Body) { Body->SetDark(SlonkArk::IsHiding(C, Is(TEXT("Hail")) || M.Marks.Contains(TEXT("Hailed")))); }
 	if (Is(TEXT("Home"))) { C.Fate = EArkFate::Home; }
 	else if (Is(TEXT("Settle")))
 	{

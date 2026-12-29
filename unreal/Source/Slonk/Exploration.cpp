@@ -403,7 +403,7 @@ void UExplorationSubsystem::AdvanceSeconds(float RealSeconds, const FMissionShip
 		// And a world of its whose cities were burned, once whoever lives here has been seen to.
 		else if (const AStarSystem* S = Ship.bAtWarp ? nullptr : SystemOf(*E))
 		{
-			if (UMissionSubsystem* M = Missions(); M && !M->IsDevQuiet()) { for (const APlanetBody* P : S->Planets) { if (P && P->IsGlassed() && M->RaiseInquest(P->GetDisplayName()) >= 0) { break; } } }
+			if (UMissionSubsystem* M = Missions(); M && !M->IsDevQuiet() && !M->IsArkBy(E->Name())) { for (const APlanetBody* P : S->Planets) { if (P && P->IsGlassed() && M->RaiseInquest(P->GetDisplayName()) >= 0) { break; } } }
 		}
 	}
 }

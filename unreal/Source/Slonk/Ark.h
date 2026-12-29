@@ -142,6 +142,10 @@ namespace SlonkArk
 	/** What they were told was so. */
 	inline bool KnowsTruth(const FArkCase& C) { return C.Word == EArkWord::True || (C.Word == EArkWord::Log && IsLogRight(C)); }
 
+	/** Her lamps are out: those who were told to hide have been called, or been come to as they had feared; and nobody has told them yet
+	 *  that it is long over. */
+	inline bool IsHiding(const FArkCase& C, bool bHailed) { return C.Cause == EBurnedBy::Strangers && !KnowsTruth(C) && (C.Way == EArkWay::None ? bHailed : IsHarmed(C)); }
+
 	/** What there is of her, as it stands now. */
 	SLONK_API FString HerText(const FArkCase& C);
 	/** What answers a hail; what is seen from outside, gone over; what is found aboard; and what happened, gone aboard wrong. */

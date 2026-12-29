@@ -96,7 +96,7 @@ bool SlonkArk::Fits(const FArkStar& S, const FArkStar& Went, const FArkCase& C, 
 	switch (Line)
 	{
 	case EArkLine::Reach: return S.Ly <= Reach(Went, C);
-	case EArkLine::Sun: return S.Hue == Went.Hue;
+	case EArkLine::Sun: return S.Hue == Went.Hue || (S.bTwo && S.Hue2 == Went.Hue);   // (nobody has said which of two they went for)
 	case EArkLine::Suns: return S.bTwo == Went.bTwo;
 	case EArkLine::Side: return Side(S.Off) == Side(Went.Off);
 	case EArkLine::Bright: return FMath::Abs(S.Rank - Went.Rank - C.Shift) <= RanksEitherWay;
@@ -273,7 +273,8 @@ FString SlonkArk::AboardText(const FArkCase& C)
 	const FString N = PeopleText(C.People);
 	switch (C.Cause)
 	{
-	case EBurnedBy::War: return FString::Printf(TEXT("There are %s of them, half on one side of the wall and half on the other, and they are the children of both sides. Each half has always known that it was the other who burned home. They have passed each other water and air through the one pipe for all this time, and never a word."), *N);
+	case EBurnedBy::War: return IsHarmed(C) ? FString::Printf(TEXT("There are %s of them. One side of the wall is as full as it was, and the other is not. They are the children of both sides, and each half has always known that it was the other who burned home. They had passed each other water and air through the one pipe for all this time, and never a word, till today."), *N)
+		: FString::Printf(TEXT("There are %s of them, half on one side of the wall and half on the other, and they are the children of both sides. Each half has always known that it was the other who burned home. They have passed each other water and air through the one pipe for all this time, and never a word."), *N);
 	case EBurnedBy::Strangers: return FString::Printf(TEXT("There are %s of them, and they whisper. They were told, when they were sent off, that whoever burned home would come looking; to be dark and quiet, and to open to nobody. Nobody ever told them that they could stop."), *N);
 	case EBurnedBy::Fever: return FString::Printf(TEXT("There are %s of them. They have it still: it takes one in some hundreds each year, and they shut the door on that one, and are very kind about it. They have not a word for being well. They say *so far*."), *N);
 	case EBurnedBy::Works: return FString::Printf(TEXT("There are %s of them, brown and easy, in thin clothes. The fire is %s, and it is getting cold in there, and it is the first cold that any of them has ever felt. The children think that it is wonderful."), *N, IsBroken(C) ? TEXT("gone, and what it was in") : TEXT("out"));
@@ -356,7 +357,7 @@ FString SlonkArk::WordText(const FArkCase& C, const FString& Star)
 	{
 	case EArkWord::Log: case EArkWord::True: T += bKnow ? TEXT(" They have written down what burned home, in the front of the book, in the words that we gave them.") : TEXT(" They have written down what burned home, in the words that we gave them, and it was not so. It will be a long time before anybody can take it out again."); break;
 	case EArkWord::Gone: T += TEXT(" They still ask what it was that happened. They ask everybody."); break;
-	case EArkWord::Nothing: T += TEXT(" They still call home, on the days for it."); break;
+	case EArkWord::Nothing: if (C.Fate != EArkFate::Home) { T += TEXT(" They still call home, on the days for it."); } break;
 	default: break;
 	}
 	return T;
