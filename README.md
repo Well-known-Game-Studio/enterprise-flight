@@ -2,7 +2,7 @@
 
 **Take off from one world and land on another, at full size, without a cut.**
 
-<img width="100%" alt="One flight from the ground of one world to the ground of another: up through its clouds, past its rings, through a nebula, to warp, and down again" src="docs/media/highlight.webp" />
+<img width="100%" alt="One flight from the ground of one world to the ground of another: up through its clouds, past its rings, through a nebula, to warp, and down again" src="docs/media/journey.webp" />
 
 This is a flyable Star Trek galaxy in Unreal Engine 5.8, at its real scale. The planets are thousands of kilometres across and the next star is light-years off. The Enterprise-A is 305 metres long, with five hundred and two people aboard, and every one of them has a name. There is no skybox and no loading screen between the pebbles under your boots and the next sun. If you can see it, you can go there.
 
