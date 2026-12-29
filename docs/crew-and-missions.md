@@ -31,15 +31,12 @@ sidebar: commend, reprimand, promote, leave, a word. `ship crew ...` does the sa
 Missions come three ways. Starfleet's orders arrive over subspace as messages in the inbox every several ship's
 hours (surveys, parleys, outbreaks, patrols, supply runs, each with an admiral's name and a deadline in stardates);
 a starbase posts its own board when the ship comes alongside (and both ask for charts of new space; see
-Exploration); and space brings the rest unasked while under way: a
+[exploration](#exploration)); and space brings the rest unasked while under way: a
 distress call, a derelict across the course, an Orion freighter with her transponder dark, a reading the sensors
-cannot place, now and then a ship of no known design, the ones with a hull spawning one off the bow; and, rarely, a
-puzzle that is spent in hours and has several ways out, each with its price: a day that comes round again, a leviathan
-that wants one thing of the ship, a world under glass where a century goes by to the ship's hour, one of her own
-boats back from an hour in which she was lost, a court that hears her on her own log.
+cannot place, now and then a ship of no known design, the ones with a hull spawning one off the bow; and, rarely, a puzzle
+(below).
 
-Each mission
-points at a real place in the galaxy and runs through one to three situations with two or three options; an option
+Each mission points at a real place in the galaxy and runs through one to three situations with two or three options; an option
 is a check on the crew (the captain's named party or the department's head, second and best hands), read through
 their skills, mood and biases toward the people concerned, and either way the crew live the outcome as their own
 experience, a failed risky option may wound or kill someone of the party by name, science points pay into the
@@ -86,7 +83,7 @@ and friends aboard these ships are named people in their records; news of the sh
 her is a bereavement by name.
 
 People transfer either way, one of ours to her with her thanks, one of hers to us
-when there is family aboard or her captain thinks well of us. Show: Fleet in the missions panel lists the ships
+when there is family aboard or her captain thinks well of us. The missions panel's Fleet view lists the ships
 and their files; `ship fleet ...` does the rest. The design is in [fleet-design.md](fleet-design.md).
 
 ## Exploration

@@ -2,6 +2,8 @@
 
 [Back to the README](../README.md) · [All the docs](README.md)
 
+The game starts in the classic view of warp, streaks and a flash. This page is about the other one.
+
 Alongside the classic streak-and-flash, the ship has a view of faster-than-light travel rendered as the physics says it would look: aberration crowds the whole sky toward the bow and empties the sky astern, the Doppler shift blues what is ahead and reddens what is behind, and other ships at warp are seen through their own light, which means several of them at once. It is a post-process on the real frame (U switches, or `ship warpvis real` in the console), so planets, stations, the sun and other ships all go through it, and the effects below are not canned animations but what the camera sees of the live scene.
 
 ## What our own warp looks like

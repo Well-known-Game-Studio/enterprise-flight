@@ -18,7 +18,7 @@ This is a flyable Star Trek galaxy in Unreal Engine 5.8, at its real scale. The 
 <td width="50%" valign="top"><a href="docs/worlds.md#life"><img width="100%" alt="A herd bolting from the ship in a cloud of dust" src="docs/media/plants_sheet.jpg" /></a><br /><b><a href="docs/worlds.md#life">Life</a></b><br />Herds, flocks, forests, and on strange worlds stranger things.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="docs/warp-and-relativity.md"><img width="100%" alt="The jump to warp in the relativistic view" src="docs/media/still_rel_sun.jpg" /></a><br /><b><a href="docs/warp-and-relativity.md">Warp, as physics would have it</a></b><br />The sky crowds to the bow and turns blue.</td>
+<td width="50%" valign="top"><a href="docs/warp-and-relativity.md"><img width="100%" alt="The jump to warp in the relativistic view" src="docs/media/still_rel_sun.jpg" /></a><br /><b><a href="docs/warp-and-relativity.md">Warp, as physics would have it</a></b><br />Press U, and the sky crowds to the bow and turns blue.</td>
 <td width="50%" valign="top"><a href="docs/warp-and-relativity.md#wormholes"><img width="100%" alt="Flying into a wormhole and out by another star" src="docs/media/wormhole_lens_sheet.jpg" /></a><br /><b><a href="docs/warp-and-relativity.md#wormholes">Wormholes</a></b><br />Another star's sky, bent through the mouth. Fly in.</td>
 </tr>
 <tr>
