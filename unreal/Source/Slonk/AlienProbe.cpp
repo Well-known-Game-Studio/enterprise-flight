@@ -47,9 +47,9 @@ namespace SlonkAlienProbes
 		case EAlienProbeType::AndorianLance:
 		case EAlienProbeType::AndorianArc: return {.051,0,.101};
 		case EAlienProbeType::VulcanMeridian:
-		case EAlienProbeType::VulcanObservatory: return {.165,0,.11};
-		case EAlienProbeType::TellariteInspector: return {.092,0,.151};
-		case EAlienProbeType::TellariteCorer: return {.092,0,.129};
+		case EAlienProbeType::VulcanObservatory: return {.165,0,.126};
+		case EAlienProbeType::TellariteInspector: return {.092,0,.169};
+		case EAlienProbeType::TellariteCorer: return {.092,0,.147};
 		default: return {.236,0,.112};
 		}
 	}
@@ -109,8 +109,10 @@ namespace SlonkAlienProbes
 		if(IsIndustrialProbe(Type))
 		{
 			const bool Corer=Type==EAlienProbeType::TellariteCorer;
-			const double Span=FRandomStream(Seed).FRandRange(.256f,.277f)+.052*Kit;
-			return {Corer?.298:.197+.039*Kit,Side*Span,0};
+			const double Span=FRandomStream(Seed).FRandRange(.277f,.30f)+.063*Kit;
+			// Keep the pressure pod, piston, head and exhaust on one axis.
+			const double Height=(Kit-1)*(Corer?.136:-.102);
+			return {Corer?.298:.182+.062*Kit,Side*Span,Height};
 		}
 		const double Span=OutriggerSpan(Type,Seed);
 		if(Type==EAlienProbeType::OrionTalon) { return {.23+.046*Kit,Side*(Span-.022),0}; }
@@ -198,15 +200,43 @@ namespace SlonkAlienProbes
 			Tube(-Z*.039,-Z*.016,.025,Inlay);
 			if(IsRingProbe(Type))
 			{
-				Spindle(FVector::ZeroVector,.63,1.,Shell,{{0,-.069},{.037,-.026},{.042,.02},{.021,.05},{0,.054}});
-				Tube(.035*X,.055*X,.024,Edge);
-				Tube(.054*X,.057*X,.017,Gasket);
+				const bool Deep=Type==EAlienProbeType::VulcanObservatory;
+				Spindle(FVector::ZeroVector,.58,Deep?1.:1.7,Shell,{{0,-.069},{.037,-.026},{.042,.02},{.021,.05},{0,.054}});
+				if(Deep)
+				{
+					Tube(-X*.019,.044*X,.029,Inlay,24);
+					Annulus(.045,.034,.007,.014,Trim);
+					Tube(.043*X,.052*X,.028,Gasket,24);
+					Tube(.051*X,.054*X,.014,Edge,16);
+				}
+				else
+				{
+					for(double Side:{-1.,1.})
+					{
+						const FVector P=Side*Y*.042;
+						Tube(P,P+.051*X,.019,Edge);
+						Tube(P+.05*X,P+.056*X,.015,Gasket);
+						Tube(P+.055*X,P+.058*X,.008,Trim);
+					}
+				}
 				return;
 			}
 			if(IsIndustrialProbe(Type))
 			{
 				Tube(-Z*.028,Z*.028,.047,Trim,10);
 				Tube(Z*.019,Z*.031,.05,Inlay,10);
+				Tube(Z*.03,Z*.038,.037,Gasket,10);
+				Bar(Z*.038-X*.023,Z*.038+X*.023,.009,Edge);
+				for(double Side:{-1.,1.})
+				{
+					const FVector Guard=Side*Y*.044;
+					Bar(Guard-X*.015,Guard+X*.046,.012,Shell);
+					if(Type==EAlienProbeType::TellariteInspector)
+					{
+						Tube(Guard,Guard+Z*.051,.006,Trim,8);
+						Tube(Guard+Z*.045,Guard+Z*.059,.009,Inlay,8);
+					}
+				}
 				for(double S:{-1.,1.})
 				{
 					const FVector P=Y*(S*.021);
@@ -596,6 +626,8 @@ namespace SlonkAlienProbes
 			Annulus(0,R-.022,.004,.017,Drive);
 			Annulus(0,R+.021,.003,.01,Inlay);
 			Annulus(.025*Side,R,.009,.002,Trim);
+			Annulus(.022*Side,R+.015,.003,.003,Edge);
+			Annulus(.023*Side,R-.015,.003,.003,Gasket);
 			const int Count=12+Kit*4;
 			for(int I=0;I<Count;++I)
 			{
@@ -606,9 +638,50 @@ namespace SlonkAlienProbes
 				Tube(P+X*(.026*Side),P+X*(.029*Side),.005,I%4?Gasket:Lamp,8);
 				if(I%4==0)
 				{
-					const FVector Node=P+Out*.032;
-					Tube(Node-X*.019,Node+X*.019,.016,Trim,10);
-					Tube(Node+X*(Side*.018),Node+X*(Side*.022),.011,Drive,10);
+					const FVector Node=P+Out*.036;
+					const FVector Tangent=FVector::CrossProduct(X,Out);
+					Tube(Node-X*.024,Node+X*.024,.019,Inlay,12);
+					Tube(Node+X*(Side*.023),Node+X*(Side*.03),.016,Edge,12);
+					Tube(Node+X*(Side*.029),Node+X*(Side*.032),.011,Drive,12);
+					for(int J=-2;J<=2;++J)
+					{
+						const FVector Rib=Node+X*(.008*J);
+						Tube(Rib,Rib+.004*X,.021,J?Trim:Gasket,12);
+					}
+					for(double End:{-1.,1.})
+					{
+						const FVector Shoe=Node+End*Tangent*.039-Out*.012;
+						Tube(Node,Shoe,.007,Edge,8);
+						Tube(Shoe-Out*.008,Shoe+Out*.008,.009,Trim,10);
+					}
+				}
+			}
+		}
+		// Raised fictional script on a recessed copper field. Lay out each
+		// glyph along the local hull tangent so both sides face outwards.
+		void ScriptPanel(FVector Anchor,FVector Normal,int Symbols)
+		{
+			const FVector Up=FVector::CrossProduct(X,Normal);
+			const FRotator Frame=FRotationMatrix::MakeFromXY(X,Normal).Rotator();
+			const double Width=Symbols*.022;
+			auto Plaque=[&](double Lift,double Inset,int Slot)
+			{
+				TGuardValue<int32> Use(CurrentMaterialID(),Slot);
+				Box(Skin,(Anchor+Normal*Lift)*L,FVector(Width+.016-Inset,.012,.041-Inset)*L,Frame);
+			};
+			Plaque(-.004,0.,Trim);
+			Plaque(-.002,.007,Inlay);
+			for(int I=0;I<Symbols;++I)
+			{
+				const FVector P=Anchor+Normal*.0045+X*((I-(Symbols-1)*.5)*.022);
+				const double D=(I+Kit)%2?1.:-1.;
+				Tube(P-Up*.011,P+Up*.011,.00165,Edge,6);
+				Tube(P+Up*.009,P+X*(D*.007)+Up*.004,.0016,Edge,6);
+				Tube(P-Up*.003,P-X*(D*.006)-Up*.007,.0016,Edge,6);
+				if((I+Kit)%3==0)
+				{
+					const FVector Dot=P+X*(D*.006)-Up*.005;
+					Tube(Dot-Normal*.001,Dot+Normal*.001,.0025,Lamp,8);
 				}
 			}
 		}
@@ -619,11 +692,26 @@ namespace SlonkAlienProbes
 			Spindle(FVector::ZeroVector,.86,1.,Shell,{{0,-.456},{.043,-.43},{.061,-.31},{.052,-.08},
 				{.109,.114},{.12,.21},{.081,.331},{.034,.407},{0,.426}});
 			Jet(-X*.499,.047);
+			for(int I=0;I<5;++I)
+			{
+				const double At=-.255+.04*I;
+				Annulus(At,.059-.0014*I,.004,.011,I==2?Trim:Inlay);
+			}
+			Spindle(X*.186+Z*.085,.49,1.,Inlay,{{0,-.112},{.07,-.036},{.073,.035},{.044,.092},{0,.145}});
+
 			if(Observatory)
 			{
 				const double D=.148+.022*Kit;
 				Spindle(X*.381,1.,1.,Trim,{{0,-.081},{.081,-.063},{D,-.012},{D,.009},{D-.015,.016},{.061,-.024},{0,-.026}});
 				Annulus(.39,D-.012,.009,.009,Inlay);
+				Annulus(.39,D-.005,.004,.012,Edge);
+				for(int I=0;I<12+6*Kit;++I)
+				{
+					const double A=2.*PI*I/(12+6*Kit);
+					const FVector V=Y*FMath::Cos(A)+Z*FMath::Sin(A);
+					Tube(.355*X+V*.061,.397*X+V*(D-.013),.0025,Inlay,8);
+					Tube(.386*X+V*(D-.004),.402*X+V*(D-.004),.004,I%3?Trim:Lamp,8);
+				}
 				Tube(.341*X,.47*X,.018,Gasket);
 				Lens(.4992*X,X,.034);
 				for(int I=0;I<3;++I)
@@ -641,6 +729,11 @@ namespace SlonkAlienProbes
 					const FVector Tip(.185,S*Beam,0);
 					Spindle(Tip,.82,1.,Inlay,{{0,-.152},{.024,-.06},{.029,.023},{.017,.115},{0,.146}});
 					Lens(Tip+X*.149,X,.021);
+					for(int J=0;J<4;++J)
+					{
+						const FVector Band=Tip+X*(-.036+.021*J);
+						Tube(Band,Band+.009*X,.03,J==2?Edge:Shell,16);
+					}
 				}
 			}
 			for(double S:{-1.,1.})
@@ -660,10 +753,24 @@ namespace SlonkAlienProbes
 				const FVector Aft(-.321,.074*S,0);
 				Spindle(Aft,.86,1.,Shell,{{0,-.093},{.035,-.068},{.036,.012},{.019,.093},{0,.118}});
 				Jet(Aft-X*.112,.034);
-				for(int J=0;J<6;++J)
+				if(Observatory)
 				{
-					const FVector Mark(.102+J*.023,S*(Observatory?.112:Beam*.83),Observatory?.014:.046);
-					Tube(Mark-Y*S*.048,Mark,.004,J%3?Edge:Lamp,8);
+					ScriptPanel({.17,.103*S,.045},FVector(0,.83*S,.56).GetSafeNormal(),4);
+				}
+				else
+				{
+					const FVector Axis=FVector(0,.43*S,.9).GetSafeNormal();
+					ScriptPanel({.218,.59*Beam*S,.386*Beam},Axis,5);
+					for(int I=0;I<4;++I)
+					{
+						const FVector P(.19+.027*I,.82*Beam*S,.228*Beam);
+						Tube(P-.018*Z,P+.003*Z,.004,I==0?Lamp:Inlay,8);
+					}
+				}
+				for(int I=0;I<4;++I)
+				{
+					const FVector Rib=Aft+X*(-.06+.019*I);
+					Tube(Rib,Rib+.008*X,.037,I==0?Trim:Inlay);
 				}
 			}
 		}
@@ -673,6 +780,12 @@ namespace SlonkAlienProbes
 			{
 				Tube(-X*.213,.032*X,.026,Trim);
 				Tube(-X*.11,.012*X,.032,Edge);
+				for(int I=0;I<5;++I)
+				{
+					const FVector Collar=-X*(.042+.013*I);
+					Tube(Collar,Collar+X*.004,.034,I%2?Gasket:Inlay,16);
+				}
+				Tube(-X*.039,-X*.022,.041,Gasket,12);
 				Tube(-X*.018,.047*X,.046,Inlay,12);
 				Tube(.046*X,.076*X,.038,Gasket,12);
 				Tube(.074*X,.078*X,.024,Drive);
@@ -689,6 +802,12 @@ namespace SlonkAlienProbes
 				Tube(-X*.051,.052*X,.089,Trim,20);
 				Tube(.051*X,.068*X,.076,Inlay,20);
 				Lens(X*.084,X,.047);
+				for(int I=0;I<12;++I)
+				{
+					const double A=I*PI/6.;
+					const FVector P=(Y*FMath::Sin(A)+Z*FMath::Cos(A))*.089;
+					Bar(P-X*.034,P+X*.032,.013,I%3?Shell:Inlay);
+				}
 				for(int I=0;I<6;++I)
 				{
 					const double A=I*PI/3.;
@@ -696,6 +815,16 @@ namespace SlonkAlienProbes
 					Tube(Out+X*.063,Out+X*.079,.016,Gasket);
 					Tube(Out+X*.078,Out+X*.081,.011,I%3?Lamp:Drive);
 				}
+			}
+		}
+		void AnnulusAtTool(FVector Tool)
+		{
+			Spindle(Tool,1.,1.,Trim,{{.05,-.026},{.077,-.036},{.08,-.012},{.064,-.004},{.05,-.004}});
+			for(int I=0;I<8;++I)
+			{
+				const double A=I*PI/4.;
+				const FVector P=Tool+(Y*FMath::Sin(A)+Z*FMath::Cos(A))*.058;
+				Tube(P-X*.009,P+.003*X,.006,Edge,6);
 			}
 		}
 		void Tellarite(EAlienProbeType Type,int32 Seed)
@@ -708,6 +837,19 @@ namespace SlonkAlienProbes
 			Tube(X*.352,X*.429,.096,Trim,16);
 			Tube(X*.398,X*.44,.099,Inlay,16);
 			Lens(X*.4992,X,.083);
+			const double Deck=Corer?.121:.143;
+			Fairing(Z*(Deck-.025),Trim,{{-.143,.046,.019},{-.039,.095,.049},{.157,.088,.044},{.302,.051,.009}});
+			for(int I=0;I<5;++I)
+			{
+				const FVector P(-.072+.02*I,0,Deck+.021);
+				Bar(P-.05*Y,P+.05*Y,.01,I==4?Inlay:Gasket);
+			}
+			for(int I=0;I<12;++I)
+			{
+				const double A=I*PI/6.;
+				const FVector Stud=(Y*FMath::Cos(A)+Z*FMath::Sin(A))*.091;
+				Tube(Stud+.439*X,Stud+.447*X,.006,Edge,6);
+			}
 			for(int J=0;J<4;++J)
 			{
 				const FVector P=X*(-.264+.048*J);
@@ -716,9 +858,12 @@ namespace SlonkAlienProbes
 			for(double S:{-1.,1.})
 			{
 				const FVector Tool=PivotPoint(Type,Seed,S);
-				const FVector Pod(-.148,Tool.Y,0);
+				const FVector Pod(-.148,Tool.Y,Tool.Z);
 				Bar(-.159*X,Pod,.127,Trim);
 				Bar(.128*X,Pod+.276*X,.084,Inlay);
+				Bar(.035*X,Pod+.16*X,.107,Trim);
+				Tube(Pod-.084*X+.069*Z,-.095*X+.096*Z,.014,Inlay,10);
+				Tube(Pod+.091*X+.068*Z,.082*X+.094*Z,.011,Edge,10);
 				Spindle(Pod,1.,1.,Trim,{{0,-.242},{.074,-.228},{.103,-.16},{.096,.115},{.067,.19},{0,.224}});
 				Jet(Pod-X*.318,.084);
 				for(int I=0;I<4;++I)
@@ -735,7 +880,39 @@ namespace SlonkAlienProbes
 					const FVector Offset=Z*(H*Size*.76)+Y*(S*Size*.69);
 					Tube(Pod+X*.029+Offset,Tool-X*.062+Offset,.009,Edge,8);
 				}
-				const FVector Rail(.038,W*S,.056);
+				// Fixed gland encircles the rotating shaft and leaves the
+				// optical drum clear of the hydraulic lines on the inspector.
+				if(Corer)
+				{
+					AnnulusAtTool(Tool);
+				}
+				for(double Height:{-1.,1.})
+				{
+					const FVector Cap=Pod+Z*(.093*Height);
+					Fairing(Cap,Shell,{{-.199,.019,.007},{-.133,.063,.026},{.055,.061,.034},{.118,.034,.009}});
+					for(int I=0;I<4;++I)
+					{
+						const FVector Vent=Cap+X*(-.104+.037*I)+Z*(Height*(.027+.0014*I));
+						Bar(Vent-Y*.034,Vent+Y*.034,.009,I==0?Inlay:Gasket);
+					}
+				}
+				const FVector Plate=Pod+Y*S*.103;
+				Bar(Plate-X*.099,Plate+.074*X,.042,Gasket);
+				for(int I=0;I<5;++I)
+				{
+					const FVector Stripe=Plate+X*(-.085+.028*I)+Y*(.021*S);
+					Bar(Stripe-.016*Z,Stripe+.016*Z+.014*X,.009,I>Kit+1?Edge:Inlay);
+				}
+				for(double H:{-1.,1.})
+				{
+					const FVector A=Pod+X*.07+Z*(H*.036)+Y*(S*Size*.86);
+					const FVector B=Tool-X*.061+Z*(H*.036)+Y*(S*Size*.86);
+					const FVector Coupling=FMath::Lerp(A,B,.57);
+					Tube(A,Coupling,.015,Trim,10);
+					Tube(Coupling-X*.009,Coupling+X*.009,.017,Inlay,10);
+					Tube(Coupling,B,.009,Edge,10);
+				}
+				const FVector Rail(.038,(W-.011)*S,.041);
 				Bar(Rail-.11*X,Rail+.21*X,.026,Inlay);
 				for(int I=0;I<3+Kit;++I)
 				{
@@ -1229,6 +1406,17 @@ bool FSlonkAlienProbeTest::RunTest(const FString&)
 						}
 						TestTrue(TEXT("Moving optics"),Slots.Contains(5) && Slots.Contains(6));
 						const FTransform Rest=EquipmentPose(Type,SeedValue,Side,0.,0.);
+						if(IsIndustrialProbe(Type))
+						{
+							const FVector Center=Rest.GetLocation();
+							int MatchingNozzles=0;
+							for(const auto& Port:Ports)
+							{
+								const FVector Axis=Center-Port.Position;
+								if(Axis.X>0 && FMath::Abs(Axis.Y)<.01 && FMath::Abs(Axis.Z)<.01) { ++MatchingNozzles; }
+							}
+							TestEqual(TEXT("One aligned pod nozzle per tool"),MatchingNozzles,1);
+						}
 						for(int I:Mesh.VertexIndicesItr())
 						{
 							const FVector Point=Rest.TransformPosition(Mesh.GetVertex(I));
@@ -1241,6 +1429,12 @@ bool FSlonkAlienProbeTest::RunTest(const FString&)
 							for(int I:Mesh.VertexIndicesItr())
 							{
 								const FVector Point=Pose.TransformPosition(Mesh.GetVertex(I));
+								if(Type==EAlienProbeType::TellariteCorer)
+								{
+									const FVector Offset=(Point-Rest.GetLocation())/Length;
+									if(Offset.X>=-.036 && Offset.X<=-.004 && FVector2D(Offset.Y,Offset.Z).Size()>.0498) { ++Invalid; }
+								}
+								if(IsRingProbe(Type) && FMath::Abs(Point.X-Rest.GetLocation().X)>.033*Length) { ++Invalid; }
 								const bool Crosses=!IsRingProbe(Type) && Point.Y*Side<=0;
 								const bool InsideRing=IsRingProbe(Type) && FVector2D(Point.Y,Point.Z).Size()<(RingRadius(Type,SeedValue,Side)-.028)*Length;
 								if(Crosses || InsideRing || Point.Size()>.85*Length) { ++Invalid; }

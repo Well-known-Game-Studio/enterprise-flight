@@ -708,3 +708,9 @@ Use `-SlonkAlienProbeSeed=99 -SlonkVulcanTellariteProbes` to place the four prob
 All four use `AAlienProbe::SpawnProbe`, `SetEnginePower` and `DeploySensors`. Engine power increases Vulcan ring speed. Deploying the Tellarite sensors sweeps the inspection heads or extends the coring tools by about 64 cm over two turns. Reversing deployment withdraws the tools. The mechanisms are visual only. They have no collision, mining, detection or warp behavior.
 
 The alien probe automation test covers twelve designs at six seeds each. It checks moving meshes at thirteen points through their travel, including Vulcan radial clearance and Tellarite lateral separation.
+
+### R104 · Vulcan and Tellarite refinements
+
+The R103 preview flags and animation controls are unchanged. The Meridian carries paired optics, while the observatory has a recessed single aperture and a ribbed dish. Both use original decorative glyphs on copper panels. The glyphs have no assigned translation. Each ring carries finned housings, braces and status lights that rotate with the liner.
+
+Tellarite pods vary in height as well as span. The tool head, shaft and drive share a common axis on each side. Compare seeds 99, 100 and 101 for low, level and high coring barrels. The inspection drones reverse this arrangement. Both types have a pressure deck, vented armor and striped guards. Coring tools pass through fixed hydraulic glands as they extend and spin.
