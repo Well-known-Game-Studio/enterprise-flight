@@ -1,4 +1,5 @@
 #include "SpaceTraffic.h"
+#include "StarfleetProbe.h"
 #include "Fleet.h"
 #include "Exploration.h"
 #include "SpaceCulture.h"
@@ -372,6 +373,17 @@ void ASpaceTraffic::SpawnStartShips()
 	FRandomStream Rng(Seed * 7 + 3);
 	const FVector Base = Player->GetActorLocation();
 	// Optional art review encounter. Isolate its seed from normal starting traffic.
+	int32 ProbeSeed=97;
+	if (FParse::Value(FCommandLine::Get(),TEXT("SlonkProbeSeed="),ProbeSeed))
+	{
+		const EProbeMission Types[]={EProbeMission::Reconnaissance,EProbeMission::PlanetarySurvey,EProbeMission::LongRangeScience};
+		for(int I=0;I<3;++I)
+		{
+			const FVector At=Base+Player->GetActorForwardVector()*36000.+Player->GetActorRightVector()*((I-1)*950.);
+			const FTransform Pose((-Player->GetActorForwardVector()).Rotation(),At);
+			if (auto* Probe=AStarfleetProbe::SpawnProbe(World,Pose,Types[I],ProbeSeed)) { Spawned.Add(Probe); }
+		}
+	}
 	FString YardSpecies;
 	if (FParse::Value(FCommandLine::Get(),TEXT("SlonkYard="),YardSpecies))
 	{

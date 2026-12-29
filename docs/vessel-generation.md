@@ -619,3 +619,17 @@ Adding six to a positive seed keeps the family and weight class while cycling am
 A sixth material slot adds dark heat scale to selected armor panels, hot fittings and working surfaces. The station seed varies the steel and bronze shades, plating contrast and roughness separately from the geometry stream. This treatment uses the existing plated hull material and leaves the ship finishes unchanged.
 
 The yard test checks geometry variation independently of lights and material assignments. It compares the heavy and standard triangle counts within each equipment layout and checks the range of the wear parameter. The R95 bounds, repeatability and continuous approach checks still apply.
+
+### R97 · Starfleet probe assets
+
+`AStarfleetProbe` is a reusable space vessel with a mission type and the inherited design seed. Set both before spawning, or call `Rebuild()` in a game world after changing them. C++ callers can use `AStarfleetProbe::SpawnProbe(World, Pose, Type, DesignSeed)`. The local forward axis is +X. The generator sets the following axial lengths at unit scale. These are art choices for this project.
+
+| Mission | Length | Equipment |
+| --- | --- | --- |
+| Reconnaissance | 2.4 m | Three, four or six swept vanes, a nose camera and flank optics |
+| Planetary survey | 3.6 m | Two to four deployed panel bays per side, downward sensors and a raised instrument boom |
+| Long-range science | 5.8 m | Parabolic collector, tripod feed, open truss and twin engine pods |
+
+Start the game with `-SlonkProbeSeed=96` to place a group of three 360 m ahead of the starting pawn, spaced 9.5 m apart. Try 97 and 98 for the other equipment layouts. The preview uses the normal traffic startup path, independent of the traffic random stream. Without the flag, no group is added. The assets stay deployed. The existing mission choices and outcomes are unchanged.
+
+`Slonk.Vessel.StarfleetProbes` builds all three families with six seeds twice. It checks mesh bounds, axial length, non-degenerate faces, six hull material slots, both emissive channels, variation and repeatability. The review uses seeds 96 and 98, with each camera distance scaled to the probe length.
