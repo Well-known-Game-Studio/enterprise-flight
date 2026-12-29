@@ -23,6 +23,7 @@
 #include "GlassWorld.h"
 #include "StarSystem.h"
 #include "SpaceVessel.h"
+#include "Spacedock.h"
 #include "EngineUtils.h"
 #include "Misc/DefaultValueHelper.h"
 #include "DrawDebugHelpers.h"
@@ -4758,6 +4759,68 @@ void AStarshipPawn::ProcessDebugCommand()
 			}
 		}
 	}
+	else if (Op == TEXT("spacedock") && Movement)
+	{
+		// spacedock [<bay 1-3>] [<diameters out>]: for filming, before an entrance of the nearest Spacedock (or the nav target, if it
+		// is one), in line with it and facing in; and spacedock in <seconds> [<diameters from its middle>]: in by the entrance she
+		// lies before, slower the nearer the end, by the doors as they open to any ship. The station's turning is held from then on.
+		AStarshipHUD* H = PlayerHUD();
+		FNavObject To;
+		ASpaceStation* Dock = H && H->GetNavTargetInfo(To) ? Cast<ASpaceStation>(To.Actor) : nullptr;
+		if (Dock && Dock->GetBuiltStyle() != EStationStyle::Spacedock) { Dock = nullptr; }
+		if (!Dock)
+		{
+			double Best = TNumericLimits<double>::Max();
+			for (TActorIterator<ASpaceStation> It(GetWorld()); It; ++It)
+			{
+				const double D = FVector::DistSquared(It->GetActorLocation(), GetActorLocation());
+				if (It->GetBuiltStyle() == EStationStyle::Spacedock && D < Best) { Best = D; Dock = *It; }
+			}
+		}
+		if (!Dock) { ScreenMessage(TEXT("spacedock: there is none here"), FColor::Orange); }
+		else
+		{
+			Dock->SpinDegPerSec = 0.f;
+			const FTransform At(Dock->GetActorQuat(), Dock->GetActorLocation());
+			const double Size = Dock->SizeCm;
+			const auto Out = [&](int32 Bay) { return At.TransformVectorNoScale(SlonkDock::Bearing(Bay).Vector()); };
+			if (ArgStr(1) == TEXT("in"))
+			{
+				int32 Bay = 0;
+				const FVector Off = (GetActorLocation() - Dock->GetActorLocation()).GetSafeNormal();
+				for (int32 i = 1; i < SlonkDock::Ports; ++i) { if (FVector::DotProduct(Out(i), Off) > FVector::DotProduct(Out(Bay), Off)) { Bay = i; } }
+				TArray<FVector> Points;
+				for (const double X : { 0.62, (double)SlonkDock::LeafX, (double)Arg(3, (float)SlonkDock::TransferX) })
+				{
+					Points.Add(At.TransformVectorNoScale(SlonkDock::LocalPoint(Bay, Size, FVector(X, 0.0, SlonkDock::Mid))));
+				}
+				// (Paced by the station's core at the height of the bays, the only thing in the way ahead.)
+				UStarshipMovementComponent::FCruiseMark Core;
+				Core.At = At.TransformVectorNoScale(FVector(0.0, 0.0, SlonkDock::Mid) * Size); Core.RadiusCm = 0.1 * Size; Core.Name = TEXT("the core");
+				if (Movement->StartCruise(Dock, Points, { Core }, Arg(2, 30.f), false)) { SetAutopilot(0, 0.0, 0.f); }
+			}
+			else
+			{
+				const int32 Bay = FMath::Clamp((int32)Arg(1, 1.f), 1, SlonkDock::Ports) - 1;
+				const FVector Loc = At.TransformPositionNoScale(SlonkDock::LocalPoint(Bay, Size, FVector(FMath::Max((double)Arg(2, 1.5f), 0.5), 0.0, SlonkDock::Mid)));
+				SetAutopilot(0, 0.0, 0.f);
+				Movement->EndScriptedFlight();
+				Movement->SetThrottle(0.f);
+				SetActorLocationAndRotation(Loc, FRotationMatrix::MakeFromXZ(-Out(Bay), At.GetUnitAxis(EAxis::Z)).Rotator(), false, nullptr, ETeleportType::TeleportPhysics);
+				if (UFloatingOriginComponent* Origin = ASlonkGameMode::FindFloatingOrigin(GetWorld())) { Origin->ShiftWorld(-GetActorLocation()); }
+				// (What each entrance faces, to choose one by: the light on it, and what stands behind the station from it.)
+				const AStarBody* Star = nullptr; const APlanetBody* World = nullptr;
+				double StarD = TNumericLimits<double>::Max(), WorldD = StarD;
+				for (TActorIterator<AStarBody> It(GetWorld()); It; ++It) { const double D = FVector::Dist(It->GetActorLocation(), Dock->GetActorLocation()); if (D < StarD) { StarD = D; Star = *It; } }
+				for (TActorIterator<APlanetBody> It(GetWorld()); It; ++It) { const double D = FVector::Dist(It->GetActorLocation(), Dock->GetActorLocation()); if (D < WorldD) { WorldD = D; World = *It; } }
+				for (int32 i = 0; i < SlonkDock::Ports; ++i)
+				{
+					const auto Angle = [&](const AActor* A) { return A ? FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Out(i), (A->GetActorLocation() - Dock->GetActorLocation()).GetSafeNormal()), -1.0, 1.0))) : -1.0; };
+					UE_LOG(LogTemp, Log, TEXT("spacedock %s (%.1f km across), bay %d: faces %.0f degrees from the star, %.0f from %s"), *Dock->GetDisplayName(), Size / 1.0e5, i + 1, Angle(Star), Angle(World), World ? *World->GetDisplayName() : TEXT("nothing"));
+				}
+			}
+		}
+	}
 	else if (Op == TEXT("sweep") && Scanner)
 	{
 		ScreenMessage(Scanner->ActiveSweep() ? TEXT("Active sweep") : TEXT("Sweep unavailable"), FColor::Cyan);
@@ -6347,6 +6410,7 @@ TConstArrayView<const TCHAR*> AStarshipPawn::ConsoleHelp()
 		TEXT("ship weather here | weather goto <rain|snow|storm|fog|seafog> [m up] | weather flash [km] [degrees] [ground|cloud]  (what falls here, where to find it, and a lightning flash now)"),
 		TEXT("ship aurora | aurora storm [0..1] | aurora cme [0..1] [hours] | aurora goto [km] [degrees off] | aurora ground [km]  (a world's auroras, a storm from its star, and where to see them)"),
 		TEXT("ship wormhole spawn [throat km] | wormhole info | wormhole goto <throat radii> | wormhole fly <km/s> | wormhole remove  (a pair of mouths, for testing)"),
+		TEXT("ship spacedock [<bay 1-3>] [<diameters out>] | spacedock in <seconds>  (for filming: before an entrance of the nearest Spacedock, and in by it)"),
 		TEXT("ship script <file>  (a file of these, a line each, without the word ship) | ship exec <console command>"),
 	};
 	return Lines;

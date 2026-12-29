@@ -400,6 +400,13 @@ worlds and nebulae there from the first, not coming up when they cross into the 
 The streaks toward the edge are the picture read back along each pixel's way, a tap for every two pixels of it (8 to 64, set
 off by a little noise): at eight whatever its length a star came out as a string of beads. Check: the same flight in
 `warpvis classic`, which shows them all the way (the relativistic view only as she jumps in and out): every star an unbroken line.
+The pass costs, in ms of the GPU on a fast card (warp 8, and 9.99): 0.2 and 0.4 classic, 0.6 and 0.6 relativistic at 1600x900;
+1.2 and 2.7, 2.9 and 3.0 at 3840x2160, of a frame of 4 to 6 there. Time it with `exec ProfileGPU` a few seconds into a warp.
+
+**Flying into a Spacedock.** `ship spacedock 2 1.1` puts the ship before the second of the nearest one's three entrances, 1.1 of its
+diameters from its middle and facing in (the log says how each entrance lies to the star and the nearest world), and
+`ship spacedock in 17 0.255` flies her in, to 0.255 of a diameter from the middle, in 17 s. The doors open for her as for any
+ship that comes near. The station's turning is held from the first of these on.
 
 **Lightning close by.** In a storm over the camera (a thunderstorm's, an ash plume's, an ion storm's, now and then a dust
 storm's) flashes come within 12 km on the world's own seconds: a bolt to the ground drawn from the cloud's base
