@@ -26,6 +26,10 @@ namespace SlonkAlienProbes
 		case EAlienProbeType::OrionProspector: return {TEXT("Orion mineral prospector"),485.f,false};
 		case EAlienProbeType::AndorianLance: return {TEXT("Andorian reconnaissance lance"),325.f,false};
 		case EAlienProbeType::AndorianArc: return {TEXT("Andorian sensor arc"),440.f,false};
+		case EAlienProbeType::VulcanMeridian: return {TEXT("Vulcan Meridian survey probe"),415.f,false};
+		case EAlienProbeType::VulcanObservatory: return {TEXT("Vulcan deep-space observatory"),540.f,false};
+		case EAlienProbeType::TellariteInspector: return {TEXT("Tellarite inspection drone"),365.f,false};
+		case EAlienProbeType::TellariteCorer: return {TEXT("Tellarite core sampler"),465.f,false};
 		}
 		checkNoEntry();
 		return {TEXT("Probe"),300.f,false};
@@ -42,6 +46,10 @@ namespace SlonkAlienProbes
 		case EAlienProbeType::OrionProspector: return {-.076,0,.124};
 		case EAlienProbeType::AndorianLance:
 		case EAlienProbeType::AndorianArc: return {.051,0,.101};
+		case EAlienProbeType::VulcanMeridian:
+		case EAlienProbeType::VulcanObservatory: return {.165,0,.11};
+		case EAlienProbeType::TellariteInspector: return {.092,0,.151};
+		case EAlienProbeType::TellariteCorer: return {.092,0,.129};
 		default: return {.236,0,.112};
 		}
 	}
@@ -59,9 +67,24 @@ namespace SlonkAlienProbes
 		return .014-FMath::Max(0.,.374-Span);
 	}
 
+	bool IsRingProbe(EAlienProbeType Type)
+	{
+		return Type==EAlienProbeType::VulcanMeridian || Type==EAlienProbeType::VulcanObservatory;
+	}
+	bool IsIndustrialProbe(EAlienProbeType Type)
+	{
+		return Type==EAlienProbeType::TellariteInspector || Type==EAlienProbeType::TellariteCorer;
+	}
+	double RingRadius(EAlienProbeType Type,int32 Seed,double Side)
+	{
+		const double R=FRandomStream(Seed).FRandRange(.222f,.248f)+.037*(uint32(Seed)%3u);
+		if(Type==EAlienProbeType::VulcanMeridian) { return R; }
+		return R*(Side>0?1.21:.87);
+	}
+
 	bool HasEquipment(EAlienProbeType Type)
 	{
-		return Type==EAlienProbeType::OrionTalon || Type==EAlienProbeType::AndorianArc;
+		return IsRingProbe(Type) || IsIndustrialProbe(Type) || Type==EAlienProbeType::OrionTalon || Type==EAlienProbeType::AndorianArc;
 	}
 
 	double OutriggerSpan(EAlienProbeType Type,int32 Seed)
@@ -78,6 +101,17 @@ namespace SlonkAlienProbes
 	FVector PivotPoint(EAlienProbeType Type,int32 Seed,double Side)
 	{
 		const int Kit=int(uint32(Seed)%3u);
+		if(IsRingProbe(Type))
+		{
+			const double Gap=Type==EAlienProbeType::VulcanMeridian?.04:.114+.019*Kit;
+			return X*(-.158+Side*Gap);
+		}
+		if(IsIndustrialProbe(Type))
+		{
+			const bool Corer=Type==EAlienProbeType::TellariteCorer;
+			const double Span=FRandomStream(Seed).FRandRange(.256f,.277f)+.052*Kit;
+			return {Corer?.298:.197+.039*Kit,Side*Span,0};
+		}
 		const double Span=OutriggerSpan(Type,Seed);
 		if(Type==EAlienProbeType::OrionTalon) { return {.23+.046*Kit,Side*(Span-.022),0}; }
 		return {-.182+.28+.053*Kit,Side*Span,.118};
@@ -86,6 +120,18 @@ namespace SlonkAlienProbes
 	FTransform EquipmentPose(EAlienProbeType Type,int32 Seed,double Side,double Phase,double Time)
 	{
 		const double Ease=Phase*Phase*(3.-2.*Phase);
+		FVector At=PivotPoint(Type,Seed,Side);
+		if(IsRingProbe(Type))
+		{
+			return FTransform(FRotator(0,0,Side*Time*36.),At*Spec(Type).Length);
+		}
+		if(IsIndustrialProbe(Type))
+		{
+			const bool Corer=Type==EAlienProbeType::TellariteCorer;
+			if(Corer) { At.X+=.137*Ease; }
+			const double Spin=Corer?720.*Ease:65.*Ease*FMath::Sin(2.4*Time);
+			return FTransform(FRotator(0,0,Side*Spin),At*Spec(Type).Length);
+		}
 		const FRotator Rotation=Type==EAlienProbeType::OrionTalon
 			?FRotator(0,Side*Ease*46.,0)
 			:FRotator(0,Side*Ease*36.*FMath::Sin(Time*2.65),Side*Ease*25.);
@@ -150,6 +196,25 @@ namespace SlonkAlienProbes
 			Tube(-Z*.183,-Z*.011,.016,Edge);
 			Tube(-Z*.095,-Z*.021,.021,Trim);
 			Tube(-Z*.039,-Z*.016,.025,Inlay);
+			if(IsRingProbe(Type))
+			{
+				Spindle(FVector::ZeroVector,.63,1.,Shell,{{0,-.069},{.037,-.026},{.042,.02},{.021,.05},{0,.054}});
+				Tube(.035*X,.055*X,.024,Edge);
+				Tube(.054*X,.057*X,.017,Gasket);
+				return;
+			}
+			if(IsIndustrialProbe(Type))
+			{
+				Tube(-Z*.028,Z*.028,.047,Trim,10);
+				Tube(Z*.019,Z*.031,.05,Inlay,10);
+				for(double S:{-1.,1.})
+				{
+					const FVector P=Y*(S*.021);
+					Tube(P,P+.052*X,.017,Gasket);
+					Tube(P+.051*X,P+.056*X,.012,Edge);
+				}
+				return;
+			}
 			if(Type==EAlienProbeType::OrionTalon || Type==EAlienProbeType::OrionProspector)
 			{
 				Tube(-X*.042,X*.037,.034,Trim,12);
@@ -284,6 +349,8 @@ namespace SlonkAlienProbes
 		void MovingPart(EAlienProbeType Type,int32 Seed,double S)
 		{
 			bMoving=true;
+			if(IsRingProbe(Type)) { VulcanRim(Type,Seed,S); return; }
+			if(IsIndustrialProbe(Type)) { TellariteTool(Type==EAlienProbeType::TellariteCorer); return; }
 			if(Type==EAlienProbeType::OrionTalon)
 			{
 				const FVector End=FVector(.48,S*(.084+.043*Kit),0)-PivotPoint(Type,Seed,S);
@@ -515,6 +582,168 @@ namespace SlonkAlienProbes
 			Mesh.Attributes()->EnableMaterialID();
 			for(int I=Start;I<Mesh.MaxTriangleID();++I) { Mesh.Attributes()->GetMaterialID()->SetValue(I,Slot); }
 		}
+		// The stationary axle supports two independently rotating copper rims.
+		void Annulus(double At,double Radius,double Width,double Depth,int Slot)
+		{
+			Spindle(X*At,1.,1.,Material(Slot),{{Radius-Width,-Depth*.79},{Radius-.69*Width,-Depth},
+				{Radius+.68*Width,-Depth},{Radius+Width,-Depth*.52},{Radius+Width,Depth*.52},
+				{Radius+.68*Width,Depth},{Radius-.69*Width,Depth},{Radius-Width,Depth*.79}});
+		}
+		void VulcanRim(EAlienProbeType Type,int32 Seed,double Side)
+		{
+			const double R=RingRadius(Type,Seed,Side);
+			Annulus(0,R,.022,.025,Shell);
+			Annulus(0,R-.022,.004,.017,Drive);
+			Annulus(0,R+.021,.003,.01,Inlay);
+			Annulus(.025*Side,R,.009,.002,Trim);
+			const int Count=12+Kit*4;
+			for(int I=0;I<Count;++I)
+			{
+				const double A=2.*PI*I/Count;
+				const FVector Out=Y*FMath::Cos(A)+Z*FMath::Sin(A);
+				const FVector P=Out*R;
+				Bar(P-.018*X+Out*.024,P+.018*X+Out*.024,.009,I%4?Trim:Edge);
+				Tube(P+X*(.026*Side),P+X*(.029*Side),.005,I%4?Gasket:Lamp,8);
+				if(I%4==0)
+				{
+					const FVector Node=P+Out*.032;
+					Tube(Node-X*.019,Node+X*.019,.016,Trim,10);
+					Tube(Node+X*(Side*.018),Node+X*(Side*.022),.011,Drive,10);
+				}
+			}
+		}
+		void Vulcan(EAlienProbeType Type,int32 Seed)
+		{
+			const bool Observatory=Type==EAlienProbeType::VulcanObservatory;
+			const double Beam=Observatory?.116:.158+.018*Kit;
+			Spindle(FVector::ZeroVector,.86,1.,Shell,{{0,-.456},{.043,-.43},{.061,-.31},{.052,-.08},
+				{.109,.114},{.12,.21},{.081,.331},{.034,.407},{0,.426}});
+			Jet(-X*.499,.047);
+			if(Observatory)
+			{
+				const double D=.148+.022*Kit;
+				Spindle(X*.381,1.,1.,Trim,{{0,-.081},{.081,-.063},{D,-.012},{D,.009},{D-.015,.016},{.061,-.024},{0,-.026}});
+				Annulus(.39,D-.012,.009,.009,Inlay);
+				Tube(.341*X,.47*X,.018,Gasket);
+				Lens(.4992*X,X,.034);
+				for(int I=0;I<3;++I)
+				{
+					const double A=I*2.*PI/3.;
+					Tube(.383*X+(Y*FMath::Cos(A)+Z*FMath::Sin(A))*(D-.009),.454*X,.005,Edge,8);
+				}
+			}
+			else
+			{
+				Spindle(X*.223,.51,1.,Trim,{{0,-.225},{Beam*.66,-.135},{Beam,.015},{Beam*.75,.115},{.048,.21},{0,.231}});
+				Lens(.4992*X,X,.057);
+				for(double S:{-1.,1.})
+				{
+					const FVector Tip(.185,S*Beam,0);
+					Spindle(Tip,.82,1.,Inlay,{{0,-.152},{.024,-.06},{.029,.023},{.017,.115},{0,.146}});
+					Lens(Tip+X*.149,X,.021);
+				}
+			}
+			for(double S:{-1.,1.})
+			{
+				const double At=PivotPoint(Type,Seed,S).X-S*.04;
+				const double R=RingRadius(Type,Seed,S);
+				if(Observatory || S<0)
+				{
+					Annulus(At,R,.019,.013,Inlay);
+					for(int I=0;I<3;++I)
+					{
+						const double A=2.*PI*I/3.;
+						const FVector V=Y*FMath::Sin(A)-Z*FMath::Cos(A);
+						Bar(At*X+V*.041,At*X+V*(R-.008),.018,Trim);
+					}
+				}
+				const FVector Aft(-.321,.074*S,0);
+				Spindle(Aft,.86,1.,Shell,{{0,-.093},{.035,-.068},{.036,.012},{.019,.093},{0,.118}});
+				Jet(Aft-X*.112,.034);
+				for(int J=0;J<6;++J)
+				{
+					const FVector Mark(.102+J*.023,S*(Observatory?.112:Beam*.83),Observatory?.014:.046);
+					Tube(Mark-Y*S*.048,Mark,.004,J%3?Edge:Lamp,8);
+				}
+			}
+		}
+		void TellariteTool(bool Corer)
+		{
+			if(Corer)
+			{
+				Tube(-X*.213,.032*X,.026,Trim);
+				Tube(-X*.11,.012*X,.032,Edge);
+				Tube(-X*.018,.047*X,.046,Inlay,12);
+				Tube(.046*X,.076*X,.038,Gasket,12);
+				Tube(.074*X,.078*X,.024,Drive);
+				for(int I=0;I<8;++I)
+				{
+					const double A=I*PI/4.;
+					const FVector Out=Y*FMath::Sin(A)+Z*FMath::Cos(A);
+					Bar(.058*X+Out*.034,.092*X+Out*.034,.013,I%2?Edge:Shell);
+					Tube(Out*.045,Out*.049,.006,Lamp,8);
+				}
+			}
+			else
+			{
+				Tube(-X*.051,.052*X,.089,Trim,20);
+				Tube(.051*X,.068*X,.076,Inlay,20);
+				Lens(X*.084,X,.047);
+				for(int I=0;I<6;++I)
+				{
+					const double A=I*PI/3.;
+					const FVector Out=(Y*FMath::Sin(A)+Z*FMath::Cos(A))*.068;
+					Tube(Out+X*.063,Out+X*.079,.016,Gasket);
+					Tube(Out+X*.078,Out+X*.081,.011,I%3?Lamp:Drive);
+				}
+			}
+		}
+		void Tellarite(EAlienProbeType Type,int32 Seed)
+		{
+			const bool Corer=Type==EAlienProbeType::TellariteCorer;
+			const double W=Corer?.141:.181;
+			Spindle(FVector::ZeroVector,Corer?.88:.81,1.,Shell,{{0,-.451},{.102,-.412},{W,-.213},
+				{W,.173},{W*.91,.293},{.086,.388},{0,.423}});
+			Jet(-X*.499,.087);
+			Tube(X*.352,X*.429,.096,Trim,16);
+			Tube(X*.398,X*.44,.099,Inlay,16);
+			Lens(X*.4992,X,.083);
+			for(int J=0;J<4;++J)
+			{
+				const FVector P=X*(-.264+.048*J);
+				Spindle(P,.835,1.,J==1?Inlay:Trim,{{W-.03,-.017},{W+.012,-.012},{W+.013,.008},{W-.03,.013}});
+			}
+			for(double S:{-1.,1.})
+			{
+				const FVector Tool=PivotPoint(Type,Seed,S);
+				const FVector Pod(-.148,Tool.Y,0);
+				Bar(-.159*X,Pod,.127,Trim);
+				Bar(.128*X,Pod+.276*X,.084,Inlay);
+				Spindle(Pod,1.,1.,Trim,{{0,-.242},{.074,-.228},{.103,-.16},{.096,.115},{.067,.19},{0,.224}});
+				Jet(Pod-X*.318,.084);
+				for(int I=0;I<4;++I)
+				{
+					const FVector Rib=Pod+X*(-.164+.066*I);
+					Tube(Rib,Rib+X*.038,.105,I==1?Inlay:Shell,16);
+				}
+				const double Size=Corer?.071:.094;
+				Tube(Pod+.08*X,Tool-(Corer?.012:.049)*X,Size,Shell,12);
+				Tube(Tool-.103*X,Tool-.051*X,Size+.009,Trim,12);
+				Tube(Tool-.093*X,Tool-.082*X,Size+.011,Inlay,12);
+				for(double H:{-1.,1.})
+				{
+					const FVector Offset=Z*(H*Size*.76)+Y*(S*Size*.69);
+					Tube(Pod+X*.029+Offset,Tool-X*.062+Offset,.009,Edge,8);
+				}
+				const FVector Rail(.038,W*S,.056);
+				Bar(Rail-.11*X,Rail+.21*X,.026,Inlay);
+				for(int I=0;I<3+Kit;++I)
+				{
+					const FVector P=Rail+X*(I*.042);
+					Bar(P+Y*S*.012,P+Y*S*.02,.012,Lamp);
+				}
+			}
+		}
 		// Each wing follows a curved path in increasing Y, with a lenticular section.
 		void Wing(double S,double Span,double Arch,bool Loop)
 		{
@@ -611,6 +840,10 @@ namespace SlonkAlienProbes
 		case EAlienProbeType::OrionProspector: P.Orion(true,Seed); break;
 		case EAlienProbeType::AndorianLance: P.Andorian(false,Seed); break;
 		case EAlienProbeType::AndorianArc: P.Andorian(true,Seed); break;
+		case EAlienProbeType::VulcanMeridian:
+		case EAlienProbeType::VulcanObservatory: P.Vulcan(Type,Seed); break;
+		case EAlienProbeType::TellariteInspector:
+		case EAlienProbeType::TellariteCorer: P.Tellarite(Type,Seed); break;
 		}
 	}
 }
@@ -658,7 +891,23 @@ void AAlienProbe::BuildMeshes(UDynamicMesh* HullMesh,UDynamicMesh* GlowMesh,FRan
 	bConceal=false;
 	const auto Data=SlonkAlienProbes::Spec(Design);
 	SizeCm=Data.Length;
-	if(Design==EAlienProbeType::OrionTalon || Design==EAlienProbeType::OrionProspector)
+	const bool Vulcan=SlonkAlienProbes::IsRingProbe(Design);
+	const bool Tellarite=SlonkAlienProbes::IsIndustrialProbe(Design);
+	if(Vulcan)
+	{
+		HullColor={.53f,.152f,.085f};
+		HullAccentColors={{.055f,.027f,.028f},{.71f,.364f,.164f},{.255f,.063f,.035f},{.85f,.63f,.395f}};
+		GlowColor={.135f,.62f,1.f};
+		WarmGlowColor={1.f,.65f,.31f};
+	}
+	else if(Tellarite)
+	{
+		HullColor={.389f,.376f,.353f};
+		HullAccentColors={{.036f,.045f,.047f},{.144f,.181f,.206f},{.62f,.302f,.086f},{.69f,.65f,.52f}};
+		GlowColor={.098f,1.f,.32f};
+		WarmGlowColor={1.f,.36f,.102f};
+	}
+	else if(Design==EAlienProbeType::OrionTalon || Design==EAlienProbeType::OrionProspector)
 	{
 		HullColor=Design==EAlienProbeType::OrionTalon?FLinearColor(.105f,.365f,.297f):FLinearColor(.31f,.345f,.239f);
 		HullAccentColors={{.038f,.047f,.051f},{.185f,.222f,.207f},{.535f,.261f,.09f},{.53f,.495f,.356f}};
@@ -690,9 +939,9 @@ void AAlienProbe::BuildMeshes(UDynamicMesh* HullMesh,UDynamicMesh* GlowMesh,FRan
 	SlonkAlienProbes::Generate(Design,Seed,HullMesh,GlowMesh,WarmMesh,Ports);
 	const bool Orion=Design==EAlienProbeType::OrionTalon || Design==EAlienProbeType::OrionProspector;
 	const bool Andorian=Design==EAlienProbeType::AndorianArc || Design==EAlienProbeType::AndorianLance;
-	Engines->SetPlumeTint(Orion?FLinearColor(.46f,.066f,1.f):Andorian?FLinearColor(.046f,.57f,1.f):FLinearColor(.85f,.92f,1.f));
-	Engines->PlumeWidth=SizeCm*(Orion?.124f:Andorian?.085f:.105f);
-	Engines->PlumeLength=SizeCm*(Orion?.204f:Andorian?.326f:.221f);
+	Engines->SetPlumeTint(Vulcan || Tellarite?GlowColor:Orion?FLinearColor(.46f,.066f,1.f):Andorian?FLinearColor(.046f,.57f,1.f):FLinearColor(.85f,.92f,1.f));
+	Engines->PlumeWidth=SizeCm*(Vulcan?.083f:Tellarite?.127f:Orion?.124f:Andorian?.085f:.105f);
+	Engines->PlumeLength=SizeCm*(Vulcan?.29f:Tellarite?.159f:Orion?.204f:Andorian?.326f:.221f);
 	Engines->FlareSize=Orion?.52f:Andorian?.34f:.4f;
 	Engines->SetNozzles(Ports);
 	SetEnginePower(PowerSetting);
@@ -764,7 +1013,7 @@ void AAlienProbe::PoseEquipment()
 	const double Phase=Design==EAlienProbeType::OrionTalon?JawPhase:Extension;
 	for(int I=0;I<Equipment.Num();++I)
 	{
-		Equipment[I]->SetRelativeTransform(SlonkAlienProbes::EquipmentPose(Design,Seed,I?1.:-1.,Phase,ScanTime));
+		Equipment[I]->SetRelativeTransform(SlonkAlienProbes::EquipmentPose(Design,Seed,I?1.:-1.,Phase,SlonkAlienProbes::IsRingProbe(Design)?RingTime:ScanTime));
 	}
 }
 
@@ -819,12 +1068,17 @@ void AAlienProbe::Tick(float DeltaSeconds)
 		JawPhase=FMath::FInterpConstantTo(JawPhase,bJawOpen?1.f:0.f,DeltaSeconds,1.1f);
 		PoseEquipment();
 	}
+	if(SlonkAlienProbes::IsRingProbe(Design))
+	{
+		RingTime=FMath::Fmod(RingTime+DeltaSeconds*(.6f+PowerSetting),10.f);
+		PoseEquipment();
+	}
 	if(bScanning || Extension>0.f)
 	{
 		Extension=FMath::FInterpConstantTo(Extension,bScanning?1.f:0.f,DeltaSeconds,.9f);
 		ScanTime=Extension>0.f?ScanTime+DeltaSeconds:0.f;
 		PoseScanner();
-		if(Design==EAlienProbeType::AndorianArc) { PoseEquipment(); }
+		if(Design==EAlienProbeType::AndorianArc || SlonkAlienProbes::IsIndustrialProbe(Design)) { PoseEquipment(); }
 	}
 	const float Target=bConceal?1.f:0.f;
 	if(CloakPhase==Target) { return; }
@@ -844,7 +1098,8 @@ bool FSlonkAlienProbeTest::RunTest(const FString&)
 	using namespace SlonkAlienProbes;
 	TSet<uint32> Shapes;
 	for(auto Type:{EAlienProbeType::KlingonScout,EAlienProbeType::KlingonSentry,EAlienProbeType::RomulanGlider,EAlienProbeType::RomulanWatcher,
-		EAlienProbeType::OrionTalon,EAlienProbeType::OrionProspector,EAlienProbeType::AndorianLance,EAlienProbeType::AndorianArc})
+		EAlienProbeType::OrionTalon,EAlienProbeType::OrionProspector,EAlienProbeType::AndorianLance,EAlienProbeType::AndorianArc,
+		EAlienProbeType::VulcanMeridian,EAlienProbeType::VulcanObservatory,EAlienProbeType::TellariteInspector,EAlienProbeType::TellariteCorer})
 	{
 		const double Length=Spec(Type).Length;
 		TestEqual(TEXT("Only Romulan probes cloak"),Spec(Type).Cloaks,Type==EAlienProbeType::RomulanGlider || Type==EAlienProbeType::RomulanWatcher);
@@ -986,7 +1241,9 @@ bool FSlonkAlienProbeTest::RunTest(const FString&)
 							for(int I:Mesh.VertexIndicesItr())
 							{
 								const FVector Point=Pose.TransformPosition(Mesh.GetVertex(I));
-								if(Point.Y*Side<=0 || Point.Size()>.85*Length) { ++Invalid; }
+								const bool Crosses=!IsRingProbe(Type) && Point.Y*Side<=0;
+								const bool InsideRing=IsRingProbe(Type) && FVector2D(Point.Y,Point.Z).Size()<(RingRadius(Type,SeedValue,Side)-.028)*Length;
+								if(Crosses || InsideRing || Point.Size()>.85*Length) { ++Invalid; }
 							}
 						}
 					}
@@ -998,7 +1255,7 @@ bool FSlonkAlienProbeTest::RunTest(const FString&)
 			}
 		}
 	}
-	TestEqual(TEXT("Distinct hulls"),Shapes.Num(),48);
+	TestEqual(TEXT("Distinct hulls"),Shapes.Num(),72);
 	return true;
 }
 #endif

@@ -693,3 +693,18 @@ Call `OpenSalvageJaws(true)` on a Talon to swing both jaws out 46 degrees around
 The Arc's two receiver assemblies follow `DeploySensors`. They tilt out 25 degrees and sweep in opposite directions through 36 degrees to each side. The moving assemblies use the probe's hull and emissive material instances. They are cosmetic and have no collision or salvage logic.
 
 The Prospector has indexed sample racks with lid locks and retaining straps. The Lance uses a narrow central spike and paired illuminated rails. The Arc carries a three-aperture bow. Both use segmented wing plates. Orion plumes are broader and violet, Andorian plumes are longer and blue. Existing probe preview flags and power controls are unchanged.
+
+### R103 · Vulcan and Tellarite probes
+
+Use `-SlonkAlienProbeSeed=99 -SlonkVulcanTellariteProbes` to place the four probes ahead of the starting ship. Repeat with seed 101 for larger rings, wider tool spacing and additional fittings. The earlier preview groups remain available. These names, sizes and roles are original design choices for the game.
+
+| Design | Stowed length | Equipment |
+| --- | --- | --- |
+| Vulcan Meridian | 4.15 m | Lenticular survey hull, paired side optics and one drive with two counter-rotating copper rims |
+| Vulcan Observatory | 5.40 m | Two separated rings, a broad collector dish and tripod-supported forward sensor |
+| Tellarite Inspector | 3.65 m | Rounded pressure hull and paired inspection drums with six peripheral apertures each |
+| Tellarite Corer | 4.65 m | Armored sampling barrels with telescoping, counter-rotating toothed cutters |
+
+All four use `AAlienProbe::SpawnProbe`, `SetEnginePower` and `DeploySensors`. Engine power increases Vulcan ring speed. Deploying the Tellarite sensors sweeps the inspection heads or extends the coring tools by about 64 cm over two turns. Reversing deployment withdraws the tools. The mechanisms are visual only. They have no collision, mining, detection or warp behavior.
+
+The alien probe automation test covers twelve designs at six seeds each. It checks moving meshes at thirteen points through their travel, including Vulcan radial clearance and Tellarite lateral separation.

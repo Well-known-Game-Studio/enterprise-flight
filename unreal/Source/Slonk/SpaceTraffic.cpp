@@ -398,8 +398,10 @@ void ASpaceTraffic::SpawnStartShips()
 	{
 		const EAlienProbeType Types[]={EAlienProbeType::KlingonScout,EAlienProbeType::KlingonSentry,
 			EAlienProbeType::RomulanGlider,EAlienProbeType::RomulanWatcher,
-			EAlienProbeType::OrionTalon,EAlienProbeType::OrionProspector,EAlienProbeType::AndorianLance,EAlienProbeType::AndorianArc};
-		const int32 First=FParse::Param(FCommandLine::Get(),TEXT("SlonkOrionAndorianProbes"))?4:0;
+			EAlienProbeType::OrionTalon,EAlienProbeType::OrionProspector,EAlienProbeType::AndorianLance,EAlienProbeType::AndorianArc,
+			EAlienProbeType::VulcanMeridian,EAlienProbeType::VulcanObservatory,EAlienProbeType::TellariteInspector,EAlienProbeType::TellariteCorer};
+		const int32 First=FParse::Param(FCommandLine::Get(),TEXT("SlonkVulcanTellariteProbes"))?8:
+			FParse::Param(FCommandLine::Get(),TEXT("SlonkOrionAndorianProbes"))?4:0;
 		for(int I=0;I<4;++I)
 		{
 			const FVector At=Base+Player->GetActorForwardVector()*39000.+Player->GetActorRightVector()*((I-1.5)*1050.);

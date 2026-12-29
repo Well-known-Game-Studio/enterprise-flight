@@ -15,7 +15,11 @@ enum class EAlienProbeType : uint8
 	OrionTalon,
 	OrionProspector,
 	AndorianLance,
-	AndorianArc
+	AndorianArc,
+	VulcanMeridian,
+	VulcanObservatory,
+	TellariteInspector,
+	TellariteCorer
 };
 
 /** Visual instrument package. Its owner controls motion and mission results. */
@@ -72,6 +76,7 @@ private:
 	void PoseScanner();
 	bool bScanning=false;
 	float Extension=0.f;
+	float RingTime=0.f;
 	float ScanTime=0.f;
 	float PowerSetting=0.f;
 	bool bConceal=false;
