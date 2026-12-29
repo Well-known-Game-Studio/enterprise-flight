@@ -564,7 +564,9 @@ layer's base stand over 1 less the shell's cover, so from above exactly that sha
 value, which is not uniform, a shell's 0.3 had some 12% of the columns and its 0.7 some 90%), each domed and no taller than
 goes with its width (`SlonkHeapRise`, `SlonkHeapMost`: by the field alone the smallest stood as pillars, a few hundred
 metres across and two or three km high; a sheet's scraps the same), its thinnest columns broken into puffs with clear air
-between them (`SlonkHeapThin`), and a broken sheet's scraps domed as heaps are (`SlonkSheetRise`: level, the sheet's share of
+between them (`SlonkHeapThin`), its sides and top cleft between billows a km or so across where the finer puffs in depth are
+thin, the clefts a little darker (by its column's one height alone a big heap was as smooth as a haystack; near enough only,
+as those puffs are), and a broken sheet's scraps domed as heaps are (`SlonkSheetRise`: level, the sheet's share of
 a small cloud stood over its round top as a pale upright box), or a deck (stratus, nimbostratus in a
 mass) whose top rises and falls with the shell's streaks, with domes of convection where the field is strongest; the
 storms' towers to the layer's top with their anvils (thunder and ion storms), a storm's veil low down (its cover), the
