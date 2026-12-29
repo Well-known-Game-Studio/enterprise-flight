@@ -50,7 +50,7 @@ A starbase orbits each planet, the deep-space stations (K-7, Regula, Epsilon IX,
 
 A Spacedock can be flown into. Come slowly at one of its three entrances and the doors open, the guide lights run ahead to a free berth, and the ships already moored lie alongside. Near the station the drive is held to 250 m/s, and the clock to x1 while she moves, so she can be brought in by hand: the helm names the bay and which way to go, the arrow keys move her sideways and back, and any service ship in the channel turns back to let her by.
 
-![Four Starfleet ships moored inside a Spacedock, before its lit galleries](media/vessel_spacedock.png)
+![The Enterprise inside a Spacedock, beside a berth and the lit galleries of its core](media/still_spacedock.jpg)
 
 Other peoples build to their own taste. A people nobody has met gets one of six families, which its ships and its station share, so that a world's traffic looks as if one shipyard made it.
 
