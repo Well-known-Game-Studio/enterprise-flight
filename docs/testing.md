@@ -396,8 +396,8 @@ so nothing shows where the one takes over from the other. Test: `Slonk.Sky.List`
 `autopilot warp 60000 9`, with `SHOT 48 0.1 0.15`: no straight edge in the star's glow, the last frames by the star too, and
 worlds and nebulae there from the first, not coming up when they cross into the rectangle.
 The streaks toward the edge are the picture read back along each pixel's way, a tap for every two pixels of it (8 to 64, set
-off by a little noise): at eight whatever its length a star came out as a string of beads. Check: the same flight, the stars
-behind the bow as unbroken lines.
+off by a little noise): at eight whatever its length a star came out as a string of beads. Check: the same flight in
+`warpvis classic`, which shows them all the way (the relativistic view only as she jumps in and out): every star an unbroken line.
 
 **Lightning close by.** In a storm over the camera (a thunderstorm's, an ash plume's, an ion storm's, now and then a dust
 storm's) flashes come within 12 km on the world's own seconds: a bolt to the ground drawn from the cloud's base

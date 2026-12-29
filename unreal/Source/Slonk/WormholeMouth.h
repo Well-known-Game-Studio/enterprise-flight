@@ -227,7 +227,6 @@ private:
 
 	void MakeTables();
 	void FindBright(UDistantStarsComponent* Sky);
-	/** Packs bright things into a list texture as M_Wormhole reads them (three texels each); how many. */
 	/** The near cube: made when the camera first comes near, caught again every NearCaptureInterval while it is. */
 	void UpdateNearCapture(float DeltaSeconds, double CamRadii);
 	/** The staging area: its worlds found again, set out and caught every FarCaptureInterval while the camera is near. */

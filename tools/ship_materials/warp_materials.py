@@ -55,11 +55,13 @@ float amt = Blur * Strength * sgn * 0.5 * farHere * (1.0 + 0.6 * Transwarp);
 float3 acc = float3(0.0, 0.0, 0.0);
 float3 mx = float3(0.0, 0.0, 0.0);
 float3 here = SceneTextureLookup(Parameters, ClampSceneTextureUV(ViewportUVToSceneTextureUV(UV, 14), 14), 14, false).rgb;
+// (The pixels this is drawn at, which after upscaling are not the view's own; read before anything branches.)
+const float2 pixels = round(1.0 / max(abs(float2(ddx(UV.x), ddy(UV.y))), 1.0e-5));
 if (Strength <= 0.001 || farHere <= 0.001) { return here; }
 // As many taps as the streak is long, two pixels apart (a star is two or three across: eight to a streak drew each one as
 // a string of beads), up to 64; past those a tap is anywhere in its share of the streak, so what gaps are left are no row.
-const int taps = clamp((int)ceil(0.5 * length(d * amt * ResolvedView.ViewSizeAndInvSize.xy)), 8, 64);
-const float jitter = InterleavedGradientNoise(UV * ResolvedView.ViewSizeAndInvSize.xy, 0.0);
+const int taps = clamp((int)ceil(0.5 * length(d * amt * pixels)), 8, 64);
+const float jitter = InterleavedGradientNoise(UV * pixels, 0.0);
 float split = 0.35 * Transwarp;
 [loop] for (int i = 0; i < taps; ++i)
 {

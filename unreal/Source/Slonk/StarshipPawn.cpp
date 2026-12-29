@@ -1062,10 +1062,12 @@ void AStarshipPawn::UpdateWarpPostProcess()
 	// Eased in and out with the jump: the strengths, and how much of the relativistic view there is over the streaks.
 	const float Fade = FMath::Clamp(Streak, 0.f, 1.f);
 	WarpPPMID->SetScalarParameterValue(TEXT("Mode"), bRelativistic ? Fade : 0.f);
-	WarpPPMID->SetScalarParameterValue(TEXT("Strength"), Streak * Fade);
+	// (Each view's strength is none where the other has the whole picture, and it is then not worked out: the streaks under a
+	// relativistic view as it stands at warp, and that view under the streaks.)
+	WarpPPMID->SetScalarParameterValue(TEXT("Strength"), bRelativistic && Fade >= 1.f ? 0.f : Streak * Fade);
 	WarpPPMID->SetScalarParameterValue(TEXT("Flash"), Flash * Fade);
 	WarpPPMID->SetScalarParameterValue(TEXT("Behind"), Behind);
-	WarpPPMID->SetScalarParameterValue(TEXT("Beta"), BetaEff * Fade);
+	WarpPPMID->SetScalarParameterValue(TEXT("Beta"), bRelativistic ? BetaEff * Fade : 0.f);
 	WarpPPMID->SetScalarParameterValue(TEXT("Transwarp"), TranswarpFrac * Fade);
 	WarpPPMID->SetScalarParameterValue(TEXT("BlurStrength"), ClassicStreakStrength);
 	WarpPPMID->SetScalarParameterValue(TEXT("ContractStrength"), RelativisticContraction);
