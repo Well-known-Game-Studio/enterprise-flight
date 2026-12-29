@@ -195,6 +195,7 @@ void UStarshipMovementComponent::TickComponent(float DeltaTime, ELevelTick TickT
 			const double Angle = Speed * SimDt / FMath::Max(OrbitRadius, 1.0);
 			const FVector NewRadial = Radial.RotateAngleAxisRad(Angle, OrbitAxis).GetSafeNormal();
 			const FVector NewPos = Center + NewRadial * OrbitRadius;
+			OrbitTurned = (FQuat(OrbitAxis, Angle) * OrbitTurned).GetNormalized();
 			Velocity = (NewPos - Here) / FMath::Max(SimDt, 1e-6f);
 			FQuat OrbitQuat = NewQuat;
 			if (bOrbitFaceBody && SteeringInput.IsNearlyZero(0.02))
@@ -205,6 +206,8 @@ void UStarshipMovementComponent::TickComponent(float DeltaTime, ELevelTick TickT
 				AngularVelocity = FRotator::ZeroRotator;
 			}
 			UpdatedComponent->MoveComponent(NewPos - Here, OrbitQuat, /*bSweep*/ false, nullptr, MOVECOMP_NoFlags, ETeleportType::TeleportPhysics);
+			// (She is not carried or held up in an orbit; but how high she is, and over what, is asked of her there as anywhere.)
+			ApplyTerrainFloor(DeltaTime);
 			UpdateComponentVelocity();
 			SteeringInput = FVector::ZeroVector;
 			VerticalInput = 0.f;
@@ -1057,6 +1060,15 @@ void UStarshipMovementComponent::SetTerrainFollow(double AltitudeCm)
 	bTerrainFollow = true;
 	HoverAltitudeCm = FMath::Max(AltitudeCm, GroundClearanceCm);
 	ClearOrbitHold();
+}
+
+FQuat UStarshipMovementComponent::CarriedSince(const AActor& World, FCarriedWas& Was) const
+{
+	const FCarriedWas Now = CarriedNow(World);
+	const FQuat Turn = Now.World * Was.World.Inverse(), Round = Now.Orbit * Was.Orbit.Inverse();
+	Was = Now;
+	if (bOrbitHold) { return OrbitBody == &World ? Round : FQuat::Identity; }
+	return GroundCarry > 0.f && GroundBody == &World ? FQuat::Slerp(FQuat::Identity, Turn, GroundCarry) : FQuat::Identity;
 }
 
 void UStarshipMovementComponent::ApplyTerrainFloor(float DeltaTime)

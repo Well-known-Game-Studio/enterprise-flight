@@ -223,6 +223,7 @@ static FString MissionStands(const UMissionSubsystem& Mis, const FMission& M)
 	case EMissionKind::LostBoat: return Left < 0.5 ? FString(TEXT("opening")) : FString::Printf(TEXT("opens in %.0f h"), Left);
 	case EMissionKind::StarStorm: return Left < 0.99 ? FString(TEXT("there within the hour")) : FString::Printf(TEXT("there in %.0f h"), FMath::FloorToDouble(Left + 0.01));
 	case EMissionKind::Inquest: return M.PassHours <= 0.0 ? FString() : M.Marks.Contains(TEXT("Here")) ? FString(TEXT("the salvager is here")) : Left < 0.99 ? FString(TEXT("a salvager within the hour")) : FString::Printf(TEXT("a salvager in %.0f h"), FMath::FloorToDouble(Left + 0.01));
+	case EMissionKind::Sentry: return !M.Marks.Contains(TEXT("Come")) ? FString() : M.Marks.Contains(TEXT("Up")) ? FString(M.Marks.Contains(TEXT("Low")) ? TEXT("still to go up past it") : TEXT("nobody under it")) : Left < 0.5 ? FString(TEXT("their boat must lift")) : FString::Printf(TEXT("%.0f h in their boat"), Left);
 	case EMissionKind::Assize: return FString::Printf(TEXT("held, %.0f %s"), Left, Left < 1.5 ? TEXT("sitting") : TEXT("sittings"));
 	default: return FString();
 	}

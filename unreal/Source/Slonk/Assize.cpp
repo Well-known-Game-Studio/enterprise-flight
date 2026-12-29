@@ -9,6 +9,7 @@
 #include "LostBoat.h"
 #include "StarStorm.h"
 #include "Inquest.h"
+#include "Sentry.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Missions.h"
 #include "SlonkGameMode.h"
@@ -135,6 +136,14 @@ int32 SlonkAssize::FactsOf(const FMission& M)
 		const bool bSealed = C.Fate == EAshesFate::Sealed, bQuiet = C.Fate == EAshesFate::Quiet;
 		return AssizeRow(bSealed || bQuiet, bQuiet || (bSealed && SlonkInquest::RegardLater(C) >= 0), bSealed || bQuiet || !SlonkInquest::IsDangerous(C.Cause), bSealed, false);
 	}
+	case EMissionKind::Sentry:
+	{
+		// By whether the people under it were got out, and what came of the thing itself. They had called; and nobody had ordered it.
+		const FSentryState S = SlonkSentry::Taken(M.Gauges);
+		if (S.Fate == ESentryFate::Open) { return 0; }
+		const bool bStayed = S.Fate != ESentryFate::Left || S.bUp, bHarm = SlonkSentry::RegardLater(S) < 0;
+		return AssizeRow(bStayed, bStayed && !bHarm && S.Lost() < 6, S.Lost() == 0 && !bHarm, false, true);
+	}
 	default: break;
 	}
 	const bool bWell = bDone && !Says(TEXT("done, though not well"));
@@ -157,7 +166,7 @@ TArray<FAssizeDeed> SlonkAssize::Call(const TArray<FMission>& Record)
 	{
 		const FMission& M = Record[i];
 		if (M.IsOpen() || M.State == EMissionState::Expired || M.Kind == EMissionKind::Assize || Heard.Contains(M.Id)) { continue; }
-		if (M.FollowAtHours > 0.0 || (M.Kind == EMissionKind::Impact && !M.bRockResolved)) { continue; }   // (what came of it is not known yet)
+		if ((M.FollowAtHours > 0.0 && !M.Marks.Contains(FName(TEXT("Stirring")))) || (M.Kind == EMissionKind::Impact && !M.bRockResolved)) { continue; }   // (what came of it is not known yet)
 		FAssizeDeed D; D.Mission = M.Id; D.Facts = FactsOf(M);
 		const int32 Good = White(D.Facts);
 		if (Good == 0 || Good > 3) { continue; }   // (what is all to the good, or as good as, wants no answering for; nor what is all bad)

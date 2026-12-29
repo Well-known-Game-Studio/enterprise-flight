@@ -5,7 +5,11 @@
 // Under "Slonk.Autopilot."; tools/run_tests.sh runs them headless.
 
 #include "Misc/AutomationTest.h"
+#include "../PlanetBody.h"
+#include "../SpaceVessel.h"
 #include "../StarshipMovementComponent.h"
+#include "../StarshipPawn.h"
+#include "Engine/World.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -389,6 +393,61 @@ bool FSlonkAutopilotCruiseTest::RunTest(const FString& Parameters)
 		for (const FVector& A : P.At) { Near += A.Size() < ApRadius + 1.2e7 ? 1 : 0; }
 		TestTrue(*FString::Printf(TEXT("fine near the ground: %d places in the first 60 km up"), Near), Near > 40);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkCarriedTest, "Slonk.Autopilot.Carried", SLONK_TEST_FLAGS)
+bool FSlonkCarriedTest::RunTest(const FString& Parameters)
+{
+	// What keeps its place by the ship near a world that turns: it is where it was off her bow for as long as she stands there,
+	// though the ground has gone hundreds of kilometres round; and in an orbit, where she is not carried, neither is it.
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("SlonkCarriedTest")); World->AddToRoot();
+	APlanetBody* Planet = World->SpawnActor<APlanetBody>(FVector::ZeroVector, FRotator::ZeroRotator);
+	Planet->RadiusKm = 6000.f;
+	AStarshipPawn* Ship = World->SpawnActor<AStarshipPawn>(FVector(6.25e8, 0.0, 0.0), FRotator::ZeroRotator);
+	UStarshipMovementComponent* Move = Ship->Movement;
+	AProceduralStarship* Other = World->SpawnActor<AProceduralStarship>(FVector(6.25e8, 2.0e5, 1.0e5), FRotator::ZeroRotator);
+	Other->HomeLocation = Other->GetActorLocation(); Other->CruiseSpeed = 0.0; Other->PatrolRadiusCm = 0.0; Other->bCanWarp = false;
+	Other->KeepBy(Ship, Planet);
+	const auto Turn = [&](int32 Ticks)
+	{
+		for (int32 k = 0; k < Ticks; ++k)
+		{
+			Planet->SetActorRotation(FQuat(FVector::UpVector, 0.0005) * Planet->GetActorQuat());
+			Move->TickComponent(0.05f, LEVELTICK_All, nullptr); Other->Tick(0.05f);
+		}
+	};
+	Turn(2);
+	// (How high she is, is over the ground there, which stands so high itself.)
+	TestTrue(FString::Printf(TEXT("low over it she is carried: %.2f, %.1f km up over ground of %.1f"), Move->GroundCarry, Move->AltitudeAGLCm / 1.0e5, Move->GroundHeightCm / 1.0e5), Move->GroundCarry > 0.99f && FMath::IsNearlyEqual(Move->AltitudeAGLCm + Move->GroundHeightCm, 2.5e7, 1.0e3));
+	{
+		const FVector From = Ship->GetActorLocation(); const double Off = FVector::Dist(From, Other->GetActorLocation());
+		Turn(200);
+		const double Went = FVector::Dist(From, Ship->GetActorLocation()), Now = FVector::Dist(Ship->GetActorLocation(), Other->GetActorLocation());
+		TestTrue(FString::Printf(TEXT("%.0f km round, and %.3f km off her that was %.3f"), Went / 1.0e5, Now / 1.0e5, Off / 1.0e5), Went > 5.0e7 && FMath::Abs(Now - Off) < 5.0e3);
+	}
+	// Part of the way up she is carried by a part of it, and so is what is with her.
+	Ship->SetActorLocation(FVector(7.2e8, 0.0, 0.0)); Other->SetActorLocation(FVector(7.2e8, 2.0e5, 0.0)); Turn(2);
+	{
+		const double Off = FVector::Dist(Ship->GetActorLocation(), Other->GetActorLocation()); Turn(200);
+		TestTrue(TEXT("by a part of it"), Move->GroundCarry > 0.1f && Move->GroundCarry < 0.9f && FMath::Abs(FVector::Dist(Ship->GetActorLocation(), Other->GetActorLocation()) - Off) < 5.0e4);
+	}
+	// An orbit is flown, not carried; and how high she is in it is known all the while.
+	Ship->SetActorLocation(FVector(6.25e8, 0.0, 0.0)); Turn(2);
+	Move->SetOrbitHold(Planet, Planet->GetRadiusCm(), TEXT("it")); Turn(2);
+	{
+		const FVector Was = Other->GetActorLocation(); Turn(200);
+		TestTrue(TEXT("in an orbit it stays where it is"), Move->bOrbitHold && Move->GroundCarry == 0.f && FVector::Dist(Was, Other->GetActorLocation()) < 1.0);
+		// Under way in it she goes round, and what is with her goes round too.
+		Move->SetThrottle(0.05); while (Move->GetOrbitSpeed() > 4.0e5) { Move->SetThrottle(Move->Throttle * 0.8); } Turn(2);
+		const FVector From = Ship->GetActorLocation(); const double Off = FVector::Dist(From, Other->GetActorLocation()); Turn(200);
+		const double Went = FVector::Dist(From, Ship->GetActorLocation()), Now = FVector::Dist(Ship->GetActorLocation(), Other->GetActorLocation());
+		TestTrue(FString::Printf(TEXT("%.1f km on, and %.3f km off her that was %.3f"), Went / 1.0e5, Now / 1.0e5, Off / 1.0e5), Went > 1.0e6 && FMath::Abs(Now - Off) < 5.0e3);
+		Move->SetThrottle(0.0);
+		Move->ClearOrbitHold(); Ship->SetActorLocation(FVector(7.0e8, 0.0, 0.0)); Move->SetOrbitHold(Planet, Planet->GetRadiusCm(), TEXT("it")); Turn(2);
+		TestTrue(FString::Printf(TEXT("a thousand kilometres up: %.1f over %.1f"), Move->AltitudeAGLCm / 1.0e5, Move->GroundHeightCm / 1.0e5), FMath::IsNearlyEqual(Move->AltitudeAGLCm + Move->GroundHeightCm, 1.0e8, 1.0e4));
+	}
+	World->RemoveFromRoot(); World->DestroyWorld(false);
 	return true;
 }
 

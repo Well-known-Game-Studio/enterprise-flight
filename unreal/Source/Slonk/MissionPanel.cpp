@@ -3,6 +3,7 @@
 #include "MissionPanel.h"
 #include "LcarsPanels.h"
 #include "CrewPanel.h"
+#include "Sentry.h"
 #include "SlonkUIRoot.h"
 #include "StarshipHUD.h"
 #include "CrewRoster.h"
@@ -123,7 +124,14 @@ void UMissionPanel::SetCourse()
 	else if (Sel && M->TargetKindOf(*Sel) != EMissionTarget::None) { Dest = M->TargetNameOf(*Sel); }
 	FString Said; bool bOk = false;
 	if (Dest.IsEmpty()) { Said = TEXT("There is no place to make for in this one"); }
-	else if (AStarshipHUD* H = GetHUD()) { bOk = H->SetNavTargetByName(Dest); Said = bOk ? FString::Printf(TEXT("Course laid in for %s"), *Dest) : FString::Printf(TEXT("%s is not on the chart (out of the system, or away)"), *Dest); }
+	else if (AStarshipHUD* H = GetHUD())
+	{
+		bOk = H->SetNavTargetByName(Dest);
+		// (A world of a star she has not been to since the ship was taken up again is on nobody's chart yet: its star is.)
+		const FString Star = !bOk && Sel && Show != FleetList && M->TargetKindOf(*Sel) == EMissionTarget::World ? UMissionSubsystem::StarOf(Dest) : FString();
+		if (!Star.IsEmpty() && H->SetNavTargetByName(Star)) { bOk = true; Said = FString::Printf(TEXT("Course laid in for %s. %s will be on the chart when we are there"), *Star, *Dest); }
+		else { Said = bOk ? FString::Printf(TEXT("Course laid in for %s"), *Dest) : FString::Printf(TEXT("%s is not on the chart (out of the system, or away)"), *Dest); }
+	}
 	Say(Said, bOk);
 	if (Sel) { CameOf.Mission = Sel->Id; CameOf.bGood = bOk; CameOf.Tag = bOk ? TEXT("Course set") : TEXT("No course"); CameOf.Text = Said + TEXT("."); CameOf.Check.Reset(); ++CameOf.Serial; }
 }
@@ -252,6 +260,11 @@ void UMissionPanel::Due(const FMission& M, FString& Figure, FString& Word) const
 {
 	const UMissionSubsystem* Sub = Missions();
 	if (!M.IsOpen()) { Figure = FString::Printf(TEXT("%.1f"), M.ClosedStardate); Word = TEXT("closed"); return; }
+	if (M.Kind == EMissionKind::Sentry && M.State == EMissionState::Active && M.Marks.Contains(TEXT("Up")) && M.Marks.Contains(TEXT("Come")))
+	{
+		const bool bAny = SlonkSentry::Taken(M.Gauges).People > 0;
+		Figure = bAny ? TEXT("Up") : TEXT("None"); Word = bAny ? TEXT("they are out") : TEXT("got out"); return;
+	}
 	if (M.State == EMissionState::Active && M.PassHours > 0.0 && Sub)
 	{
 		const double Left = Sub->PassHoursLeft(M); const int32 N = FMath::FloorToInt(Left + 0.01);
@@ -289,6 +302,9 @@ FString UMissionPanel::DueText(const FMission& M) const
 		case EMissionKind::Inquest:
 			if (M.PassHours <= 0.0) { break; }
 			return M.Marks.Contains(TEXT("Here")) ? FString::Printf(TEXT("The %s is here"), *M.Astern) : Left < 0.99 ? FString::Printf(TEXT("The %s is here within the hour"), *M.Astern) : FString::Printf(TEXT("The %s is here in %.0f %s"), *M.Astern, FMath::FloorToDouble(Left + 0.01), Left < 1.99 ? TEXT("hour") : TEXT("hours"));
+		case EMissionKind::Sentry:
+			if (!M.Marks.Contains(TEXT("Come"))) { break; }
+			return M.Marks.Contains(TEXT("Up")) ? FString(M.Marks.Contains(TEXT("Low")) ? TEXT("The ship has still to go up past it") : TEXT("There is nobody under it, and no hurry")) : bNow ? FString(TEXT("Their boat's cells are empty")) : FString::Printf(TEXT("Their boat has %.0f %s in its cells"), Left, bOne ? TEXT("hour") : TEXT("hours"));
 		case EMissionKind::LostBoat: return bNow ? FString(TEXT("It is opening")) : FString::Printf(TEXT("It opens in %.0f %s work"), Left, bOne ? TEXT("hour's") : TEXT("hours'"));
 		default: break;
 		}
@@ -598,6 +614,7 @@ FString UMissionPanel::Price(const FMission& M, const FMissionOption& O, FLinear
 		if (O.Does == FName(TEXT("Unheard"))) { Color = Lcars::Lilac; return TEXT("Core cold, 2 days"); }
 		if (O.Hours > 0.f) { return TEXT("A sitting"); }
 	}
+	if (const FString Now = UMissionSubsystem::StandsNow(M, O); !Now.IsEmpty()) { Color = Lcars::Lilac; return Now; }
 	if (UMissionSubsystem::IsStanding(M, O)) { const bool bGiven = UMissionSubsystem::IsGiven(M, O); Color = bGiven ? Lcars::Gold : Lcars::Lilac; return bGiven ? TEXT("Take it back") : TEXT(""); }   // (the line says what pressing it would order)
 	TArray<FString> Said;
 	if (UMissionSubsystem::IsGuess(M, O)) { Said.Add(TEXT("A guess")); }
@@ -681,7 +698,7 @@ void UMissionPanel::FillFoot(const FMission& M, int32 Index)
 	else { Takes = TEXT("It is an order, and is carried as given."); }
 	if (O.Hours > 0.f) { Takes += M.Kind == EMissionKind::Assize ? FString(TEXT(" It is *a sitting* gone.")) : FString::Printf(TEXT(" It takes *%s*."), *HoursText(O.Hours)); }
 	if (bGuess) { Takes += TEXT(" It is *one answer of several*, and it may be the wrong one, whoever gives it."); }
-	if (O.WrongBlow > 0.f) { Takes += TEXT(" A wrong one is a blow to the ship."); }
+	if (O.WrongBlow > 0.f) { Takes += O.Does == FName(TEXT("Fire")) ? TEXT(" It is a blow to the ship, carried or not.") : TEXT(" A wrong one is a blow to the ship."); }
 	if (O.Risk > 0.f) { Takes += TEXT(" If it goes badly somebody may be hurt."); }
 	if (O.Science > 0) { Takes += TEXT(" There is science in it."); }
 	Put(AsideFoot, Lcars::Prose(WidgetTree, SlonkProse::Marked(Takes), 14.f), 0.f, 6.f);
@@ -858,9 +875,21 @@ bool UMissionPanel::Do(int32 Index)
 	if (!Sub || !M) { return false; }
 	const FMissionStage* St = M->Current();
 	const bool bOrder = St && St->Options.IsValidIndex(Index) && St->Options[Index].bSure;
-	const int32 Id = M->Id;
+	const int32 Id = M->Id, Stage = M->Stage;
+	// An order given at a press, and taken back at another, is a switch thrown: the page says how things stand now, where it
+	// was, and is not begun again. What came of the last thing really done stays at the head of it.
+	const bool bThrown = St && St->Options.IsValidIndex(Index) && UMissionSubsystem::IsStanding(*M, St->Options[Index]);
 	FMissionOutcome Out; FString Reply;
 	const bool bOk = Sub->Act(Id, Index, Out, Reply);
+	const FMission* Then = Sub->Find(Id);
+	if (bOk && bThrown && Then && Then->IsOpen() && Then->Stage == Stage)
+	{
+		Say(Out.Text, Out.bSuccess, 8.f);
+		// (The line it was given by reads the other way about now, and the keys stay on it.)
+		if (const FMissionStage* Now = Then->Current(); IsHolding() && Now && Now->Options.IsValidIndex(Index)) { HoldNamed(Now->Options[Index].Text); }
+		Option = -1;
+		return true;
+	}
 	CameOf.Mission = Id; ++CameOf.Serial;
 	if (!bOk) { CameOf.bGood = false; CameOf.Tag = TEXT("Not done"); CameOf.Text = Sentence(Reply) + TEXT("."); CameOf.Check.Reset(); Say(Reply, false); return false; }
 	CameOf.bGood = Out.bSuccess; CameOf.Tag = bOrder ? TEXT("Ordered") : Out.bSuccess ? TEXT("Carried") : TEXT("Failed"); CameOf.Text = Out.Text; CameOf.Check = bOrder ? FString() : Out.CheckSummary;

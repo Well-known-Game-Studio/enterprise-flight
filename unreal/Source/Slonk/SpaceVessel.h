@@ -36,6 +36,8 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
 	virtual void PreRegisterAllComponents() override;
+	/** She stands by the player's ship over a world, and is carried round with it as that ship is (none: she is not). */
+	void KeepBy(const class AStarshipPawn* With, const AActor* Over);
 	/** Moved in one jump (an arrival, a recall, a stride of warp): whether it is past the render horizon settled now, not
 	 *  at the next half-second check, or it is drawn for that long where the GPU's coordinates cannot hold its place. */
 	void PlaceNow(const FVector& Location);
@@ -193,6 +195,12 @@ protected:
 	void BeginDying();
 	void TickDying(float DeltaTime);
 	float HorizonTimer = 0.f;
+
+private:
+	TWeakObjectPtr<const class AStarshipPawn> KeptBy;
+	TWeakObjectPtr<const AActor> KeptOver;
+	/** How that world, and her orbit of it, stood when last looked at (UStarshipMovementComponent::FCarriedWas). */
+	FQuat KeptOverQuat = FQuat::Identity, KeptOrbit = FQuat::Identity;
 };
 
 UENUM(BlueprintType)

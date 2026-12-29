@@ -60,6 +60,7 @@ Most missions are one to three situations and a few choices. A rarer kind is a p
 | The assize | a court that judges the ship, and hears her on her own log |
 | A storm on its way | a star has flared, and a world with cities is in the way |
 | Who burned them | every city on a world went to glass, and there are ten hours to work out why |
+| What still runs | people are digging on that world, and something over it fires on whatever it does not know |
 
 ## Science
 

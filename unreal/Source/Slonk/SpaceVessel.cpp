@@ -30,6 +30,7 @@
 #include "RunningLightsComponent.h"
 #include "Engine/DamageEvents.h"
 #include "UDynamicMesh.h"
+#include "StarshipMovementComponent.h"
 #include "StarshipPawn.h"
 #include "WarpFlash.h"
 #include "SlonkGameMode.h"
@@ -356,6 +357,16 @@ void ASpaceVessel::Rebuild()
 	}
 }
 
+void ASpaceVessel::KeepBy(const AStarshipPawn* With, const AActor* Over)
+{
+	// (Moved after the ship she stands by has been, or she would trail her by a frame.)
+	if (KeptBy.IsValid() && KeptBy->Movement) { RemoveTickPrerequisiteComponent(KeptBy->Movement); }
+	KeptBy = With; KeptOver = Over;
+	if (!With || !With->Movement || !Over) { return; }
+	AddTickPrerequisiteComponent(With->Movement);
+	const auto Now = With->Movement->CarriedNow(*Over); KeptOverQuat = Now.World; KeptOrbit = Now.Orbit;
+}
+
 void ASpaceVessel::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
@@ -363,6 +374,17 @@ void ASpaceVessel::Tick(float DeltaTime)
 	{
 		TickDying(DeltaTime);
 		return;
+	}
+	if (KeptBy.IsValid() && KeptOver.IsValid() && KeptBy->Movement)
+	{
+		UStarshipMovementComponent::FCarriedWas Was; Was.World = KeptOverQuat; Was.Orbit = KeptOrbit;
+		const FQuat Q = KeptBy->Movement->CarriedSince(*KeptOver, Was);
+		KeptOverQuat = Was.World; KeptOrbit = Was.Orbit;
+		if (!Q.IsIdentity(1.0e-12))
+		{
+			const FVector Centre = KeptOver->GetActorLocation();
+			SetActorLocationAndRotation(Centre + Q.RotateVector(GetActorLocation() - Centre), Q * GetActorQuat(), false, nullptr, ETeleportType::TeleportPhysics);
+		}
 	}
 	HorizonTimer -= DeltaTime;
 	if (HorizonTimer <= 0.f)

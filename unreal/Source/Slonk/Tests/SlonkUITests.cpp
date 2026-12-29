@@ -648,12 +648,14 @@ bool FSlonkUIMissionsTest::RunTest(const FString& Parameters)
 		UMissionPanel* P = S.Open<UMissionPanel>();
 		for (int32 k = 0; k < (int32)EMissionKind::Count; ++k)
 		{
-			// (The inquest first: its hours are not begun in a loop in time, and the loop, once here, stays.)
-			const EMissionKind Kind = k == 0 ? EMissionKind::Inquest : (EMissionKind)(k - (k <= (int32)EMissionKind::Inquest ? 1 : 0));
+			// (The inquest first, and what still runs: their hours are not begun in a loop in time, and the loop, once here, stays.)
+			static_assert((int32)EMissionKind::Inquest + 2 == (int32)EMissionKind::Count, "the two that are opened first are the last two there are");
+			const EMissionKind Kind = k == 0 ? EMissionKind::Inquest : k == 1 ? EMissionKind::Sentry : (EMissionKind)(k - 2);
 			// (There is no burned world here to find one at: one is named.)
-			const int32 Id = Kind == EMissionKind::Inquest ? S.Missions->DevSpawnAt(Kind, EMissionSource::Event, TEXT("Ashfall II"), FString()) : S.Missions->DevSpawn(Kind, EMissionSource::Event);
+			const bool bBurned = Kind == EMissionKind::Inquest || Kind == EMissionKind::Sentry;
+			const int32 Id = bBurned ? S.Missions->DevSpawnAt(Kind, EMissionSource::Event, Kind == EMissionKind::Inquest ? TEXT("Ashfall II") : TEXT("Ashfall III"), FString()) : S.Missions->DevSpawn(Kind, EMissionSource::Event);
 			const FMission* M = S.Missions->Find(Id);
-			if (!M) { TestTrue(*FString::Printf(TEXT("%s: one to open"), *UMissionSubsystem::KindName(Kind)), Kind != EMissionKind::Inquest); continue; }
+			if (!M) { TestTrue(*FString::Printf(TEXT("%s: one to open"), *UMissionSubsystem::KindName(Kind)), !bBurned); continue; }
 			const FString Name = FString::Printf(TEXT("%s, %d more"), *UMissionSubsystem::KindName(Kind), Crowd);
 			S.At(M->TargetName);
 			P->ShowPage(UMissionPanel::Board); P->SetOpen(false); P->Select(Id); S.Frames(1.2f);
@@ -689,6 +691,30 @@ bool FSlonkUIMissionsTest::RunTest(const FString& Parameters)
 				TestTrue(*FString::Printf(TEXT("%s: it is given (now \"%s\")"), *Name, *St->Options[i].Text), UMissionSubsystem::IsGiven(*M, St->Options[i]) && St->Options[i].Text != Was);
 				TestTrue(*(Name + TEXT(": it can be taken back")), S.Reads(TEXT("Take it back")));
 				break;
+			}
+			// What is to be shown the thing over a burned world is given so too, and says how it stands, either way.
+			if (Kind == EMissionKind::Sentry)
+			{
+				TestTrue(*(Name + TEXT(": the hours there are")), S.Reads(TEXT("8 hours left")));
+				const FMissionOption& Lamps = St->Options[0]; const FString Was = Lamps.Text, Stood = UMissionSubsystem::StandsNow(*M, Lamps);
+				TestTrue(*(Name + TEXT(": how the lamps are")), !Stood.IsEmpty() && S.Reads(*Stood));
+				// The page is read on where it was, and is laid out in its first frame as it stays: neither typed out again nor heaped up.
+				auto Places = [&]() { TArray<float> T; TMap<const SWidget*, FGeometry> Known; FSlateRect R; for (const UVerticalBox* In : { P->GetReading(), P->GetAside() }) { for (const UWidget* W : In->GetAllChildren()) { T.Add(P->WhereIs(W, R, Known) ? R.Top : -1.f); T.Add(R.GetSize().Y); } } return T; };
+				P->GetReadScroll()->SetScrollOffset(40.f); S.Frames(0.2f);
+				const float Along = P->GetReadScroll()->GetScrollOffset();
+				if (TestTrue(*(Name + TEXT(": the order is given")), P->ClickButton(Was)))
+				{
+					S.Frames(0.05f); const TArray<float> First = Places();
+					TestTrue(*(Name + TEXT(": it is there at once")), S.Reads(*UMissionSubsystem::StandsNow(*M, Lamps)) && Lamps.Text != Was);
+					int32 Comes = 0; for (const UVerticalBox* In : { P->GetReading(), P->GetAside() }) { for (const UWidget* W : In->GetAllChildren()) { Comes += W->IsA<ULcarsReveal>() ? 1 : 0; } }
+					TestEqual(*(Name + TEXT(": nothing on the page is let in anew")), Comes, 0);
+					S.Frames(0.4f); const TArray<float> Then = Places(); const FString Stands = UMissionSubsystem::StandsNow(*M, Lamps);
+					TestEqual(*(Name + TEXT(": read on from where it was")), P->GetReadScroll()->GetScrollOffset(), Along, 0.5f);
+					float Off = First.Num() == Then.Num() ? 0.f : 1.0e6f; for (int32 n = 0; n < First.Num() && Off < 1.0e6f; ++n) { Off = FMath::Max(Off, FMath::Abs(First[n] - Then[n])); }
+					TestTrue(*FString::Printf(TEXT("%s: laid out as it stays from its first frame (%d places, %.1f off)"), *Name, First.Num(), Off), First.Num() > 20 && Off < 1.f);
+					TestTrue(*FString::Printf(TEXT("%s: \"%s\" is \"%s\" now"), *Name, *Stood, *Stands), Stands != Stood && Lamps.Text != Was && S.Reads(*Stands));
+				}
+				S.Reachable(*this, Name + TEXT(", ordered"));
 			}
 			// The hours there are till the salvager comes, and that she has.
 			if (Kind == EMissionKind::Inquest)

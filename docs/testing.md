@@ -468,6 +468,10 @@ The mission about one is in docs/missions-design.md (12): it is raised when the 
 `ship mission dev inquest` raises it for the nearest. `slonk.Inquest.Case` picks what burned the next one and what their last
 record says (cause times 4 and which of four: 0 a war, 4 from outside, 8 by their own hand, 12 an accident, 16 taken; -1 the world's own).
 `ship crew time 10` brings the salvager, and `ship crew time 72` after it the word of whether the report was right. Tests: `Slonk.Missions.InquestRules` and `Slonk.Missions.Inquest`.
+What wakes over one afterwards is section 13 there: `ship mission dev sentry` raises it for the nearest burned world, and
+`slonk.Sentry.Case` picks what the next one is for and how it was made (0 a gun, 100 a gate, 200 a guard, and 0 to 69 added to
+it: what it goes by is put in the log; -1 the world's own). It comes to the ship when she is at rest over the world. Tests:
+`Slonk.Missions.SentryRules` and `Slonk.Missions.Sentry`.
 
 **City lights from orbit.** The glow of an electric people's towns on the ground is a few lights to a pixel from low down and
 one pixel in many from orbit: it strengthens as the camera climbs from 30 km, as the 0.55 power of the height, to

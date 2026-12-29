@@ -214,6 +214,13 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "Terrain")
 	float GroundCarry = 0.f;
 
+	/** For what keeps its place by the ship and is not part of her: how far round this world she has been carried since it last
+	 *  asked, or has gone in an orbit held about it (nothing where she does neither, or it is another's). Was is how both stood
+	 *  then (CarriedNow, to begin with), and is brought up to date. */
+	struct FCarriedWas { FQuat World = FQuat::Identity, Orbit = FQuat::Identity; };
+	FCarriedWas CarriedNow(const AActor& World) const { FCarriedWas Now; Now.World = World.GetActorQuat(); Now.Orbit = OrbitTurned; return Now; }
+	FQuat CarriedSince(const AActor& World, FCarriedWas& Was) const;
+
 	// ---- Landing ------------------------------------------------------------------------------
 
 	/** Small craft settle: within the clearance height, below LandingSpeed, with no throttle or lift asked for, the
@@ -485,6 +492,8 @@ private:
 	float VerticalInput = 0.f;
 	FVector ThrusterInput = FVector::ZeroVector;
 	FVector OrbitAxis = FVector::UpVector;
+	/** How far round she has gone in all the orbits she has held (CarriedSince). */
+	FQuat OrbitTurned = FQuat::Identity;
 	float ProximityScanTimer = 0.f;
 	struct FProximityCandidate { TWeakObjectPtr<AActor> Body; double Radius = 0.0; };
 	TArray<FProximityCandidate> ProximityCandidates;
