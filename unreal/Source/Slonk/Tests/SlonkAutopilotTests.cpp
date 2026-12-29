@@ -470,23 +470,33 @@ bool FSlonkCarriedTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("still low a little higher"), At(1.97e7)); TestFalse(TEXT("and not a little higher yet"), At(2.01e7)); TestFalse(TEXT("nor a little lower again"), At(1.97e7)); TestTrue(TEXT("but lower than that"), At(1.94e7));
 		// (By another world it is another matter.)
 		APlanetBody* Next = World->SpawnActor<APlanetBody>(FVector(0.0, 5.0e9, 0.0), FRotator::ZeroRotator); Next->RadiusKm = 6000.f;
-		At(1.9e7); Ship->SetActorLocation(FVector(6.0e8 + 1.97e7, 5.0e9, 0.0)); for (int32 k = 0; k < 30; ++k) { Move->Velocity = FVector::ZeroVector; Move->TickComponent(0.05f, LEVELTICK_All, nullptr); }
+		// (Both of them known to her before she goes across, so that it is from the one straight to the other.)
+		for (int32 k = 0; k < 30; ++k) { At(1.9e7); } TestTrue(TEXT("low over the one"), Move->IsLow());
+		Ship->SetActorLocation(FVector(6.0e8 + 1.97e7, 5.0e9, 0.0)); Move->Velocity = FVector::ZeroVector; Move->TickComponent(0.05f, LEVELTICK_All, nullptr);
 		TestTrue(TEXT("nor low over the next world for having been low over the last"), Move->GroundBody == Next && !Move->IsLow());
 		Next->Destroy(); Ship->SetActorLocation(FVector(6.25e8, 0.0, 0.0)); Move->Velocity = FVector::ZeroVector; Turn(2);
 		Move->ClearOrbitHold(); Ship->SetActorLocation(FVector(7.0e8, 0.0, 0.0)); Move->SetOrbitHold(Planet, Planet->GetRadiusCm(), TEXT("it")); Turn(2);
 		TestTrue(FString::Printf(TEXT("a thousand kilometres up: %.1f over %.1f"), Move->AltitudeAGLCm / 1.0e5, Move->GroundHeightCm / 1.0e5), FMath::IsNearlyEqual(Move->AltitudeAGLCm + Move->GroundHeightCm, 1.0e8, 1.0e4));
 	}
-	// A glide is flown over the ground, and the ground goes round: so does what is with her, and she is low as soon as she is.
+	// A glide is flown over the ground, and the ground goes round: so does what is with her, and she is low as soon as she is. It does
+	// not matter which of them had been first in the frame before it, nor whether she lay still or went round in an orbit.
+	for (int32 Way = 0; Way < 6; ++Way)
 	{
-		Move->ClearOrbitHold(); Move->SetThrottle(0.0); Move->Velocity = FVector::ZeroVector;
-		Ship->SetActorLocation(FVector(6.25e8, 0.0, 0.0)); Turn(3); Other->SetActorLocation(Ship->GetActorLocation() + FVector(0.0, 2.0e5, 1.0e5)); Turn(3);
-		const auto OnGround = [&]() { return Planet->GetActorQuat().UnrotateVector(Other->GetActorLocation() - Planet->GetActorLocation()); };
-		while (Frame % 3 != 1) { Turn(1); }   // (after a frame in which the world came first, and she then)
-		const FVector Was = OnGround(), From = Other->GetActorLocation(); const FVector Down = Ship->GetActorLocation().GetSafeNormal() * 6.12e8;
-		Move->StartGlide(Planet, FTransform(Ship->GetActorQuat(), Down), 1.2e7, 10.f); TestTrue(TEXT("a glide"), Move->IsGliding() && !Move->IsLow());
-		Turn(150); TestTrue(FString::Printf(TEXT("%.1f km up on the way down, and low"), Move->AltitudeAGLCm / 1.0e5), Move->IsGliding() && Move->IsLow());
-		TestTrue(FString::Printf(TEXT("%.0f km round, and %.3f km from the place over the ground that it had"), FVector::Dist(From, Other->GetActorLocation()) / 1.0e5, FVector::Dist(Was, OnGround()) / 1.0e5), FVector::Dist(From, Other->GetActorLocation()) > 3.0e7 && FVector::Dist(Was, OnGround()) < 5.0e4);
-		Turn(150); TestFalse(TEXT("and it is over"), Move->IsGliding());
+		Move->ClearOrbitHold(); Move->ClearTerrainFollow(); Move->SetThrottle(0.0); Move->Velocity = FVector::ZeroVector;
+		Ship->SetActorLocation(FVector(6.25e8, 0.0, 0.0)); if (Way >= 3) { Move->SetOrbitHold(Planet, Planet->GetRadiusCm(), TEXT("it")); }
+		Turn(3); Other->SetActorLocation(Ship->GetActorLocation() + FVector(0.0, 2.0e5, 1.0e5)); Turn(3);
+		while (Frame % 3 != Way % 3) { Turn(1); }
+		const FString Name = FString::Printf(TEXT("glide %d"), Way);
+		// (Where it stands to her, along the ground: she goes down, and hardly forward, in the first frames of a glide.)
+		const auto ToHer = [&]() { return FVector::VectorPlaneProject(Planet->GetActorQuat().UnrotateVector(Other->GetActorLocation() - Ship->GetActorLocation()), Planet->GetActorQuat().UnrotateVector(Ship->GetActorLocation().GetSafeNormal())); };
+		const auto OnGround = [&](const AActor* A) { return Planet->GetActorQuat().UnrotateVector(A->GetActorLocation() - Planet->GetActorLocation()); };
+		const FVector From = Other->GetActorLocation(); const FVector Down = Ship->GetActorLocation().GetSafeNormal() * 6.12e8;
+		Move->ClearOrbitHold(); Move->StartGlide(Planet, FTransform(Ship->GetActorQuat(), Down), 1.2e7, 10.f); TestTrue(FString::Printf(TEXT("%s: begun (%d), and not low (%.1f km up)"), *Name, Move->IsGliding() ? 1 : 0, Move->AltitudeAGLCm / 1.0e5), Move->IsGliding() && !Move->IsLow());
+		const FVector Was = OnGround(Other), By = ToHer(); Turn(3); const double Off = FVector::Dist(By, ToHer());
+		TestTrue(FString::Printf(TEXT("%s: %.0f m from its place as it begins"), *Name, Off / 100.0), Off < 1.0e4);
+		Turn(147); TestTrue(FString::Printf(TEXT("%s: %.1f km up on the way down, and low"), *Name, Move->AltitudeAGLCm / 1.0e5), Move->IsGliding() && Move->IsLow());
+		TestTrue(FString::Printf(TEXT("%s: %.0f km round, and %.3f km from the place over the ground that it had"), *Name, FVector::Dist(From, Other->GetActorLocation()) / 1.0e5, FVector::Dist(Was, OnGround(Other)) / 1.0e5), FVector::Dist(From, Other->GetActorLocation()) > 3.0e7 && FVector::Dist(Was, OnGround(Other)) < 5.0e5);   // (or the last frame's turn from it, where the world went after them)
+		Turn(150); TestFalse(Name + TEXT(": and it is over"), Move->IsGliding());
 	}
 	// What was left running over a world keeps its place by her in the same way, and its face to her; let go of, the other does not.
 	{
