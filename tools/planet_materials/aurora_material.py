@@ -135,7 +135,7 @@ INPUTS = ["P", "C", "Rad", "Bot", "Top", "Axis", "Off", "Sun", "OvA", "OvB", "Ag
 
 def build():
     wipe(NAME)
-    g = G(NAME, {"ShadingModel": "MSM_Unlit", "BlendMode": "BLEND_Additive", "TwoSided": False})
+    g = G(NAME, {"ShadingModel": "MSM_Unlit", "BlendMode": "BLEND_Additive", "TranslucencyPass": "MTP_BeforeDOF", "TwoSided": False})
     e = g.custom(CODE, INPUTS, "CMOT_Float3", "aurora", includes=INCLUDES)
     obj = g.node("ObjectPositionWS")
     # Offsets from the planet's centre (the subtraction in the graph keeps the world's large coordinates exact).

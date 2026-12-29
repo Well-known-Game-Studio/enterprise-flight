@@ -213,7 +213,7 @@ def build():
     # (Fogged, so a world's air and clouds hide it as they do the sky behind them: the sprites stand millions of km off,
     # far past any cloud, but a translucent is drawn after the clouds are laid over the scene and is hidden by them only
     # with all three flags; without them a far star or world shone through a Venus's deck by night.)
-    g = G(NAME, {"ShadingModel": "MSM_Unlit", "BlendMode": "BLEND_Additive", "TwoSided": True, "bUsedWithInstancedStaticMeshes": True,
+    g = G(NAME, {"ShadingModel": "MSM_Unlit", "BlendMode": "BLEND_Additive", "TranslucencyPass": "MTP_BeforeDOF", "TwoSided": True, "bUsedWithInstancedStaticMeshes": True,
                  "bUseTranslucencyVertexFog": True, "bComputeFogPerPixel": True, "bApplyCloudFogging": True})
     fn = g.custom(FUNCS, [], "CMOT_Float1", "glow functions")
     e = g.custom(CODE, INPUTS, "CMOT_Float3", "corona")
