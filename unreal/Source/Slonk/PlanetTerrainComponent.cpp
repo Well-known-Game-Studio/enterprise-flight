@@ -485,7 +485,7 @@ void UPlanetTerrainComponent::SetScatterOptions(bool bEnabled, float Density, bo
 	Life = FMath::Clamp(Life, 0.f, 1.f);
 	// Their towns are where the scatter keeps out: a different people (another age, a liking for cliffs) moves them.
 	const FCivilization& Was = Scatter.People;
-	const bool bSamePeople = Was.bInhabited == People.bInhabited && Was.Age == People.Age && Was.Organic == People.Organic && Was.CliffAffinity == People.CliffAffinity
+	const bool bSamePeople = Was.bInhabited == People.bInhabited && Was.bGlassed == People.bGlassed && Was.Age == People.Age && Was.Organic == People.Organic && Was.CliffAffinity == People.CliffAffinity
 		&& Was.Density == People.Density && Was.WetMin == People.WetMin;
 	if (Scatter.bEnabled == bEnabled && FMath::IsNearlyEqual(Scatter.Density, Density) && Scatter.bCities == bCities && FMath::IsNearlyEqual(Scatter.Life, Life) && bSamePeople) { return; }
 	const bool bTownsMoved = Scatter.bCities != bCities || !bSamePeople;
@@ -710,6 +710,13 @@ void UPlanetTerrainComponent::SetLiquids(const TSharedPtr<const FLandLiquids, ES
 	if (!Liquids.IsValid() && (!MID->Parent || !MID->Parent->GetTextureParameterValue(FHashedMaterialParameterInfo(TEXT("LiquidMap")), Shown))) { Shown = nullptr; }
 	if (Shown) { MID->SetTextureParameterValue(TEXT("LiquidMap"), Shown); }
 	MID->SetScalarParameterValue(TEXT("LiquidN"), Liquids.IsValid() ? (float)Liquids->N : 0.f);
+}
+
+void UPlanetTerrainComponent::SetTowns(UTexture2D* Map, float NearCm)
+{
+	if (!MID) { return; }
+	if (Map) { MID->SetTextureParameterValue(TEXT("TownMap"), Map); }
+	MID->SetScalarParameterValue(TEXT("TownsNear"), Map ? NearCm : 0.f);
 }
 
 void UPlanetTerrainComponent::ResetTree()
@@ -2831,7 +2838,7 @@ bool UPlanetTerrainComponent::FindFeature(const FString& Kind, const FVector& Ne
 		// what is wanted: the cliffs a people build into are dear to find, and the near ones are wanted anyway.
 		const bool bCliffs = Kind.ToLower() == TEXT("cliffs");
 		const FVector Centre = (NearDir.IsNearlyZero() ? FVector::ZAxisVector : NearDir.GetSafeNormal()) * Params.RadiusCm;
-		const FCivilization& Who = Scatter.People.bInhabited ? Scatter.People : SlonkCivs::Colonists();
+		const FCivilization& Who = Scatter.People.HasTowns() ? Scatter.People : SlonkCivs::Colonists();
 		const double Rings[] = { 2.0e6, 8.0e6, 2.5e7, 6.0e7 };
 		// The nearest town built into a cliff round a point, the view 350 m out from its wall; with a sun given, one whose
 		// wall faces it with the sun up, lit rather than in its own shadow (bSunlitOnly), else the nearest. A wall stands

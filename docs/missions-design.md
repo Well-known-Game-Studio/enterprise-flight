@@ -429,7 +429,121 @@ the lamps stand a few seconds as the judgment left them, and the stones draw off
 the middle lamp goes out first and is lit again a warmer white; and when it has found against itself they go over, one
 after another.
 
-## 11. Later
+## 11. A puzzle with the calendar in it: a storm on its way
+
+A star flares by its kind (`SpaceWeather.h`), and the strongest flares throw off a cloud of its own stuff with a field wound
+through it, which crosses to its worlds in hours or days. Where one is on its way to a world with people on it, hard enough to
+matter (0.6 of the greatest) and eight to fifteen hours off, it is brought to the captain (`UMissionSubsystem::RaiseStorm`, asked by the star
+watch in `Exploration.cpp`), if nothing else is in hand and none has been in ten days. One event in sixteen brings one too,
+where there is a world with people on it in the system. The rules are in `StarStorm.h`, with nothing of the world in them.
+
+**The hours are real.** This is the first of these puzzles whose hours are the calendar's and not only spent by what is done:
+it comes when it comes, wherever the ship is. While she lies at that world the clock is held at ×1 (`IsStormComing`), so
+the board can be read in minutes.
+
+**The rule is on the board from the start.** Where a storm's field runs against a world's own lines it takes hold of them, and
+everything with a wire in it feels the pull; where it runs the same way it slides by; where it runs across it gets no grip.
+
+- **The storm** has a front, a heart and a tail, wound like a rope: north, across, south; south, across, north; or a heart that
+  runs north or south between two halves that run across. A probe reads it.
+- **The world's** lines run north, as the Earth's do, or south, and always the same way for the same world. A map shows it.
+- **The people** have fires (nothing for it to take hold of), wires, a grid (everything hangs on it), ships and stations, or are
+  a colony of ours on one line and one plant. Listening tells it. A people that has not left its world but has met the ship
+  already (spoken to before, or told of an earlier storm) is no stranger: there is no rule against telling it.
+
+One storm in four has no part that runs against the world: it will go by, and all there is to do is to know it.
+
+| What can be done | Hours | |
+| --- | --- | --- |
+| Put a probe through it | 3 | a check at 87: a fresh crew carries it nine times in ten |
+| Map the world's field | 2 | a check at 85: nineteen in twenty |
+| Listen to how they live | 2 | sure |
+| Turn its front, its heart or its tail about | 5 | a check at 84, four in five; one part only; the right one takes the bite out of it, the wrong one puts it in. An hour less once it has been done (`Storm.Turned`) |
+| Put their lights out from orbit | 4 | a check at 84, four in five, once they have been listened to, and where there are lights. They go out there and then, to be seen from orbit, and are out till the night after it has come. A fifth of the harm. If it fails they have seen the ship |
+| Tell them | 1 | a check at 54 for a people apart, three in four (few aboard are diplomats); ours, and those with ships, are only told, unless they have met us and it went badly: then it is the same check. A third of the harm: enough for any but a grid in the greatest (0.85 and up). For a people apart it breaks the Directive, and they are met |
+| Stand in its way | the rest | half of it, and a hard blow to the ship: enough for wires and for ships, for a colony but in a great one (0.7), for a grid never |
+| Stand off, and let it come | the rest | |
+
+There are not the hours for all of it, so what is not looked at is guessed at. What is done adds up: told, and stood by.
+
+| How it went | Regard |
+| --- | --- |
+| The part that would have hurt them turned about | 45 |
+| Known to be harmless, and let go by | 30 |
+| Ours told, or those with ships, or a people who know us, of one that would have hurt them | 30 |
+| Stood in the way of, and it was enough | 30 |
+| Stood in the way of, and it was not | 5 |
+| Their lights put out | 20; a people apart's 14 |
+| Harmless, and nobody knew | 8; and 5 if they were told of it for nothing |
+| Let come on a people apart, as her orders are | −15 where it ruins them, 5 where it hurts them |
+| Let come on ours | −25, −5 |
+| A people apart told | 60 less |
+| Seen at it | 20 less |
+| Turned on them, when it would have gone by | 20 less |
+
+**What is left behind.** The ovals of that world go down toward its equator while the storm is on it, and the less where nothing
+of it bites. Lights put out are out for the night; burned out, for three days, and the world is the dimmer for it after
+(`ScarWorld`); a colony counts its dead. Told, they sit through that night in the dark. A world that was told is on the record as
+met, and is not found again as a world of strangers (`Storm.Told`, `HaveMet`).
+
+## 12. A puzzle with the answer days off: an inquest on a burned world
+
+Some empty worlds were somebody's, and every city on them was burned to glass (`SlonkCivs::Perish`). When the ship comes into a
+system that has one, and nothing else is in hand, it is brought to the captain (`UMissionSubsystem::RaiseInquest`, asked by
+`Exploration.cpp` once whoever lives in the system has been seen to), the once for each world. There are three days to go and
+look, and nothing is lost by not going: nothing else that would have come is kept from her till she does. The rules are in `Inquest.h`, with nothing of the world in them.
+
+**There are ten hours.** A salvager has a buoy in orbit. It sees the ship come, and calls her; she is there ten hours after, by
+the calendar, wherever the ship is (`IsAtInquest` holds the clock at ×1 while the ship is there, as with a storm). Once she is
+there nobody can look any further, and she is in the way of what is to be done with the place; and if the ship goes, it is hers.
+A game loaded again has the ship somewhere else, so she has three days once more to go back, with what was found kept.
+
+**What burned them is the world's own** (`SlonkInquest::CauseOf`): the same whoever asks. In eight worlds, two wars, two burned
+by somebody from outside, two by their own hand to stop something spreading, one accident, and one that was taken.
+
+| | All in one hour | From above | They were ready |
+| --- | --- | --- | --- |
+| A war among themselves | yes | yes | yes |
+| Somebody from outside | no | yes | no |
+| Their own hands | no | no | yes |
+| A thing of their own that failed | yes | no | no |
+| Taken | no | yes | no |
+
+The board says from the start what each of the first four would leave behind it, and any two of the three looks settle which it
+was. The fifth is not on it. It looks like somebody from outside, but there is one thing more in every report that does not fit
+(no iron in the glass, a square edge, no bones), and nobody aboard will say the name of it till somebody has looked for what is
+missing.
+
+| What can be looked into | Hours | |
+| --- | --- | --- |
+| Date the glass, city by city | 3 | a check at 86 |
+| Cut down through the middle of one | 3 | a check at 83 |
+| Send a party through the streets | 3 | a check at 83; if it fails somebody may be hurt |
+| Find the last thing they wrote | 1 | a check at 83. It says what they believed, which is right half the time; but nobody writes that they did it themselves who did not |
+| Look for what ought to be there and is not | 2 | a check at 84. An hour, for a ship that has met it before (`Burned.Taken`) |
+
+Each of the first three takes an hour less once one has been worked out (`Burned.Read`).
+
+**Then it is said**: one of the four, or the fifth, or that it cannot be told. The board does not say whether that was right. It
+is not known for three days, when Starfleet's own people have been over the place.
+
+**And then there is the place itself**, which is another choice, and goes by what it really was and not by what was said:
+
+| What is done | At once | Later |
+| --- | --- | --- |
+| Reported, and a buoy set over it | 10 | after three days, 30 if it was right and known (40 for a world that was taken), 15 if it was right by luck, 5 if it was honestly not known, 0 if it was and we did not say so, −20 if it was wrong |
+| Left out of the log, and everybody kept off it | 0 | nothing: nobody is told. The crew think well of it, and it is remembered (`Burned.Quiet`) |
+| The best of it brought up (two hours) | −15, and 250 of science | what killed them may be among it: a weapon that wakes, a sickness, an engine that fails again, something that calls. Only a world burned from outside is safe to rob |
+| Left to the salvager | −5, and what there is at a star nobody of ours has been to | after two days there is word of her: −10 where what killed them was still there |
+| Gone away from | −5 | the same |
+
+With the salvager there, she has to be seen off first for either of the first two: a check at 83, and if it fails she goes down.
+
+**What is left for later missions**: what one of these turned out to be (`Burned.War`, `Burned.Strangers`, `Burned.Fever`,
+`Burned.Works`, `Burned.Taken`, once it is known), `Burned.Wrong`, `Burned.Quiet`, `Burned.Armed` (a weapon of theirs is
+aboard) and `Burned.Called` (something was called). They are kept, and nothing reads most of them yet.
+
+## 13. Later
 
 Options that need a real away party in the field (the shuttle down, people on foot: the crew figures and the
 interiors first), events between systems and at warp, missions that chain (a smuggler's manifest leads to a

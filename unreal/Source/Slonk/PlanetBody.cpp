@@ -30,6 +30,8 @@
 #include "Engine/Texture2D.h"
 #include "RockMeshes.h"
 #include "TerrainScatter.h"
+#include "TownInstancesComponent.h"
+#include "SlonkPerf.h"
 #include "Components/DynamicMeshComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -68,6 +70,10 @@ static TAutoConsoleVariable<int32> CVarWeatherCirculation(TEXT("slonk.Weather.Ci
 // is for a vertical look through the whole layer at the Earth's quiet level (more at the limb, and in a substorm).
 static TAutoConsoleVariable<int32> CVarAuroras(TEXT("slonk.Aurora.On"), 1,
 	TEXT("Draw the auroral ovals of the worlds that have them (1, the default) or not (0)"));
+// A city's lights are a few to a pixel from the ground's height and one pixel in many from orbit, where the eye, with nothing
+// else there to look at, opens to them: their glow on the ground strengthens as the camera climbs from 30 km, as the 0.55 power of the height.
+static TAutoConsoleVariable<float> CVarOrbitLights(TEXT("slonk.Planet.OrbitLights"), 16.f,
+	TEXT("How many times as bright as from under 30 km the night side's city lights may grow as the camera climbs (16, from 4600 km up; 1 for no change)"));
 // Each world's land worn by its water and ice (LandModel.h, LandErosion.cpp): made once, on a pool thread, when the player
 // comes within 60 radii of a world with ground that anything wears, and kept on the disk (LandCache.cpp, about 5 MB a
 // world) to be read back on every visit after, before its first chunks are built where it can be. Its chunks and towns
@@ -1073,6 +1079,10 @@ void APlanetBody::ResolveStyleFromArchetype()
 	// the style lit keeps an electric people, one it left dark may have a people before electricity, and the deserts,
 	// oceans and ice worlds have their own. Their age sets the ground's glow and its colour.
 	Civ = SlonkCivs::Natives(Type, Hash, Style.NightLightIntensity > 0.f);
+	// Or nobody, and somebody once: a gone people's ruins, never where the world is lit.
+	if (Style.NightLightIntensity <= 0.f) { SlonkCivs::Perish(Civ, Type, Genome.Strangeness, Hash); }
+	// And as strange as their world is: how they build, and how big they are.
+	SlonkCivs::Alienate(Civ, Genome.Strangeness, Hash);
 	if (Civ.bInhabited) { Style.NightLightIntensity = Civ.GroundLights; Style.NightLightColor = Civ.LightColor; }
 
 	// The alien layer, last: at strangeness 0 (home, the charted neighbours) it leaves the style exactly as the
@@ -1384,7 +1394,7 @@ void APlanetBody::ApplyMaterials()
 		Mid->SetScalarParameterValue(TEXT("CraterStrength"), S.CraterStrength);
 		Mid->SetScalarParameterValue(TEXT("MariaStrength"), S.MariaStrength);
 		Mid->SetScalarParameterValue(TEXT("DetailNormalScale"), S.DetailNormalScale);
-		Mid->SetScalarParameterValue(TEXT("NightLightIntensity"), S.NightLightIntensity);
+		Mid->SetScalarParameterValue(TEXT("NightLightIntensity"), GroundGlow());
 		Mid->SetVectorParameterValue(TEXT("NightLightColor"), S.NightLightColor);
 		Mid->SetScalarParameterValue(TEXT("LavaEmissive"), S.LavaEmissive);
 		Mid->SetScalarParameterValue(TEXT("BandStrength"), S.BandStrength);
@@ -1673,7 +1683,26 @@ void APlanetBody::ResolveAurora()
 
 FAuroraNow APlanetBody::GetAuroraNow() const
 {
-	return SlonkAurora::At(Aurora, WeatherNow());
+	return SlonkAurora::At(Aurora, WeatherNow(), GetStarStorm());
+}
+
+void APlanetBody::GetStorms(TArray<FWorldStorm>& Out) const
+{
+	const double Now = SlonkSpaceWeather::Now(this);
+	SlonkSpaceWeather::StormsFor(Aurora.Star, -CachedStarDirection, Aurora.OrbitAu, Now, Out);
+	if (SentStorm.Strength > 0.f && SentStorm.ArrivesS + SentStorm.LastsS > Now)
+	{
+		Out.RemoveAll([this](const FWorldStorm& S) { return FMath::Abs(S.ArrivesS - SentStorm.ArrivesS) < 60.0; });
+		Out.Add(SentStorm);
+		Out.Sort([](const FWorldStorm& A, const FWorldStorm& B) { return A.ArrivesS < B.ArrivesS; });
+	}
+}
+
+float APlanetBody::GetStarStorm() const
+{
+	TArray<FWorldStorm> Storms;
+	GetStorms(Storms);
+	return SlonkSpaceWeather::StrengthNow(Storms, SlonkSpaceWeather::Now(this));
 }
 
 FVector APlanetBody::GetMagneticAxisWorld() const
@@ -1753,9 +1782,17 @@ void APlanetBody::UpdateAurora(float DeltaTime)
 		MID->SetVectorParameterValue(TEXT("AuroraOffset"), FLinearColor(Off.X, Off.Y, Off.Z, 0.f));
 		MID->SetVectorParameterValue(TEXT("SunDirection"), FLinearColor(CachedStarDirection.X, CachedStarDirection.Y, CachedStarDirection.Z, 0.f));
 		MID->SetVectorParameterValue(TEXT("AuroraOvalA"), FLinearColor(N.ColatDay, N.ColatNight, N.WidthDay, 0.f));
-		// (From the ground, as bright as slonk.Aurora.SkyGain has it beside the view from orbit.)
-		MID->SetVectorParameterValue(TEXT("AuroraOvalB"), FLinearColor(N.WidthNight, MID == AuroraSkyMID ? Bright * CVarAuroraSkyGain.GetValueOnGameThread() : Bright, N.Substorm, 0.f));
+		// (From the ground, as bright as slonk.Aurora.SkyGain has it beside the view from orbit; from there a storm's arcs, drawn
+		// some 50 km wide, would burn out to white bands, and are held back.)
+		MID->SetVectorParameterValue(TEXT("AuroraOvalB"), FLinearColor(N.WidthNight, Bright * (MID == AuroraSkyMID ? CVarAuroraSkyGain.GetValueOnGameThread() : 1.f - 0.55f * N.Storm), N.Substorm, 0.f));
 		MID->SetScalarParameterValue(TEXT("AuroraSubstormAge"), N.SubstormAge);
+		MID->SetScalarParameterValue(TEXT("AuroraStorm"), N.Storm);
+		// (A storm's particles are many and most of them slow, and stop high in the air: the top's colour, on an Earth the red
+		// over the green, seldom seen else, outshines the main line, and nitrogen's blue up there turns it to rose.)
+		// (From orbit, looking down through both, less of it: there it is the band toward the equator that is red.)
+		const bool bUnder = MID == AuroraSkyMID;
+		const FLinearColor Rose(Aurora.High.R, 0.7f * Aurora.High.G, FMath::Max(Aurora.High.B, (bUnder ? 0.35f : 0.18f) * Aurora.High.R));
+		MID->SetVectorParameterValue(TEXT("AuroraHigh"), FMath::Lerp(Aurora.High, Rose, N.Storm) * (1.f + (bUnder ? 2.6f : 1.2f) * N.Storm));
 		MID->SetVectorParameterValue(TEXT("AuroraPhaseA"), FLinearColor((float)AuroraPhase[0], (float)AuroraPhase[1], (float)AuroraPhase[2], 0.f));
 		MID->SetVectorParameterValue(TEXT("AuroraPhaseB"), FLinearColor((float)AuroraPhase[3], (float)AuroraPhase[4], (float)AuroraPhase[5], 0.f));
 		MID->SetScalarParameterValue(TEXT("AuroraPhaseC"), (float)AuroraPhase[6]);
@@ -3613,7 +3650,7 @@ void APlanetBody::SetNightLights(float Intensity)
 	for (UMaterialInstanceDynamic* M : SurfaceMIDs())
 	{
 		if (!M) { continue; }
-		M->SetScalarParameterValue(TEXT("NightLightIntensity"), Intensity);
+		M->SetScalarParameterValue(TEXT("NightLightIntensity"), GroundGlow());
 		M->SetVectorParameterValue(TEXT("NightLightColor"), Style.NightLightColor);
 	}
 	if (Terrain)
@@ -3628,11 +3665,46 @@ void APlanetBody::SetNightLights(float Intensity)
 		ConfigureFauna();
 	}
 	const FCivilization& Now = GetPeople();
-	if (HasCities() != bHadCities || Now.bInhabited != Was.bInhabited || Now.bColonists != Was.bColonists || Now.Age != Was.Age || Now.Organic != Was.Organic)
+	if (HasCities() != bHadCities || Now.bInhabited != Was.bInhabited || Now.bGlassed != Was.bGlassed || Now.bColonists != Was.bColonists || Now.Age != Was.Age || Now.Organic != Was.Organic
+		|| Now.Massing != Was.Massing || Now.Figure != Was.Figure || Now.BodyScale != Was.BodyScale)
 	{
 		ApplyBuildingParams();
 		ClearCities();
 	}
+}
+
+void APlanetBody::SetLightsLeft(float Share)
+{
+	Share = FMath::Clamp(Share, 0.f, 1.f);
+	if (FMath::IsNearlyEqual(Share, LightsLeft, 0.001f)) { return; }
+	LightsLeft = Share;
+	// (Only the lights: who lives there, and what they have built, is as it was.)
+	ShowLights();
+	ApplyBuildingParams();
+}
+
+void APlanetBody::ShowLights()
+{
+	for (UMaterialInstanceDynamic* M : SurfaceMIDs()) { if (M) { M->SetScalarParameterValue(TEXT("NightLightIntensity"), GroundGlow()); } }
+	if (Terrain) { Terrain->SetScalarParameter(TEXT("NightLightIntensity"), GroundGlow()); Terrain->SetScalarParameter(TEXT("LampsLit"), LampsLit()); }
+}
+
+void APlanetBody::UpdateLights()
+{
+	// Electric light alone: nobody sees a hearth from orbit.
+	const float Most = GetPeople().GroundLights > 2.f ? FMath::Max(CVarOrbitLights.GetValueOnGameThread(), 1.f) : 1.f;
+	float Far = 1.f;
+	const APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+	if (Most > 1.f && Style.NightLightIntensity > 0.f && PC)
+	{
+		FVector ViewLoc; FRotator ViewRot;
+		PC->GetPlayerViewPoint(ViewLoc, ViewRot);
+		const double Km = FMath::Max((FVector::Dist(ViewLoc, GetActorLocation()) - GetRadiusCm()) / 1.0e5, 1.0);
+		Far = FMath::Clamp((float)FMath::Pow(Km / 30.0, 0.55), 1.f, Most);
+	}
+	if (FMath::Abs(Far - LightsFar) <= 0.02f * LightsFar && !(Far == 1.f && LightsFar != 1.f)) { return; }
+	LightsFar = Far;
+	ShowLights();
 }
 
 bool APlanetBody::IsNamedWorldInhabited(UWorld* World, const FString& Name)
@@ -3646,7 +3718,8 @@ const FCivilization& APlanetBody::GetPeople() const
 {
 	static const FCivilization Settlers = SlonkCivs::Colonists();
 	static const FCivilization Nobody;
-	return Civ.bInhabited ? Civ : (Style.NightLightIntensity > 0.f ? Settlers : Nobody);
+	// (A gone people's world somebody lights is the settlers' now; what was there is under what they build.)
+	return Civ.bInhabited ? Civ : (Style.NightLightIntensity > 0.f ? Settlers : (Civ.bGlassed ? Civ : Nobody));
 }
 
 void APlanetBody::SetPeople(const FCivilization& People)
@@ -3658,7 +3731,7 @@ void APlanetBody::SetPeople(const FCivilization& People)
 	for (UMaterialInstanceDynamic* M : SurfaceMIDs())
 	{
 		if (!M) { continue; }
-		M->SetScalarParameterValue(TEXT("NightLightIntensity"), Style.NightLightIntensity);
+		M->SetScalarParameterValue(TEXT("NightLightIntensity"), GroundGlow());
 		M->SetVectorParameterValue(TEXT("NightLightColor"), Style.NightLightColor);
 	}
 	ApplyTerrainMaterialParams();
@@ -3682,13 +3755,19 @@ void APlanetBody::ApplyBuildingParams()
 	BuildingMID->SetVectorParameterValue(TEXT("ToneB"), P.ToneB);
 	BuildingMID->SetVectorParameterValue(TEXT("LightColor"), P.LightColor);
 	BuildingMID->SetScalarParameterValue(TEXT("WindowLit"), P.WindowLit);
-	BuildingMID->SetScalarParameterValue(TEXT("WindowGlow"), P.WindowGlow);
+	BuildingMID->SetScalarParameterValue(TEXT("WindowGlow"), P.WindowGlow * LightsLeft);
+	BuildingMID->SetScalarParameterValue(TEXT("LampsLit"), LampsLit());
 	BuildingMID->SetScalarParameterValue(TEXT("Organic"), P.Organic);
+	BuildingMID->SetScalarParameterValue(TEXT("Age"), (float)(uint8)P.Age);
+	BuildingMID->SetScalarParameterValue(TEXT("BodyScale"), P.BodyScale);
+	BuildingMID->SetScalarParameterValue(TEXT("Ruin"), P.bGlassed ? 1.f : 0.f);
+	// Their trees, and the gardens on their roofs, are of the world's own green.
+	BuildingMID->SetVectorParameterValue(TEXT("LeafColor"), FMath::Lerp(Style.LandColor, Style.LandColor2, 0.08f));
 }
 
 bool APlanetBody::HasCities() const
 {
-	return (Civ.bInhabited || Style.NightLightIntensity > 0.f) && !IsGiant() && Style.ReliefFraction > 0.f && CityReachKm > 0.f;
+	return (Civ.HasTowns() || Style.NightLightIntensity > 0.f) && !IsGiant() && Style.ReliefFraction > 0.f && CityReachKm > 0.f;
 }
 
 float APlanetBody::GroundLife() const
@@ -3718,6 +3797,7 @@ void APlanetBody::UpdateNearCollision(const FVector& ViewLocal, bool bForce)
 	if (!bForce && FVector::Dist(View, CityNearCentre) < 15000.0 && bPinned == bCityPinApplied) { return; }
 	CityNearCentre = View;
 	bCityPinApplied = bPinned;
+	const double NearStart = FPlatformTime::Seconds();
 	const double ReachSq = FMath::Square(50000.0);		// 500 m
 	for (int32 K = 0; K < BuildingsNear.Num(); ++K)
 	{
@@ -3733,14 +3813,13 @@ void APlanetBody::UpdateNearCollision(const FVector& ViewLocal, bool bForce)
 		PlaceAtCityOrigin(H);
 		if (Near.Num() > 0) { H->AddInstances(Near, false, false); }
 	}
+	if (SlonkPerf::IsRecording()) { SlonkPerf::Sample(TEXT("Cities.Near.ms"), (FPlatformTime::Seconds() - NearStart) * 1000.0); }
 }
 
 void APlanetBody::PlaceAtCityOrigin(USceneComponent* C) const
 {
 	if (!C) { return; }
-	// The components keep absolute scale, but their relative location is scaled by the root's (the sphere's).
-	const FVector RootScale = Body ? Body->GetComponentScale() : FVector::OneVector;
-	C->SetRelativeLocation(CityOriginLocal / RootScale.ComponentMax(FVector(UE_SMALL_NUMBER)));
+	UTownInstancesComponent::PlaceAt(*C, CityOriginLocal, Body ? Body->GetComponentScale() : FVector::OneVector);
 }
 
 void APlanetBody::PrepareGroundCollisionAt(const FVector& WorldPos, float Seconds)
@@ -3758,11 +3837,22 @@ void APlanetBody::ClearCities()
 {
 	for (UHierarchicalInstancedStaticMeshComponent* H : BuildingSets) { if (H && H->GetInstanceCount() > 0) { H->ClearInstances(); } }
 	for (UHierarchicalInstancedStaticMeshComponent* H : BuildingsNear) { if (H && H->GetInstanceCount() > 0) { H->ClearInstances(); } }
-	for (TArray<FTransform>& K : CityInstances) { K.Reset(); }
+	for (TArray<FTownBuilding>& K : CityInstances) { K.Reset(); }
 	CityNearCentre = FVector(1.0e30, 0.0, 0.0);
 	CityActiveTowns.Reset();
+	CityTreedTowns.Reset();
+	TownsMap = nullptr;
+	if (Terrain) { Terrain->SetTowns(nullptr, 0.f); }
 	CityCentreLocal = FVector(1.0e30, 0.0, 0.0);
 	++CityGeneration;
+}
+
+void APlanetBody::ShowTowns(TConstArrayView<TPair<uint32, float>> Paved)
+{
+	TArray<FColor> Px;
+	SlonkCities::PackTowns(Paved, Px);
+	TownsMap = SlonkWeather::MakeTexture(Px, SlonkCities::TownMapSide, SlonkCities::TownMapSide, TEXT("TownMap"));
+	if (Terrain) { Terrain->SetTowns(TownsMap, TownsNearCm()); }
 }
 
 void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
@@ -3782,7 +3872,7 @@ void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
 				}
 				for (int32 K = 0; K < (int32)EBuildingKind::Count; ++K)
 				{
-					UHierarchicalInstancedStaticMeshComponent* H = NewObject<UHierarchicalInstancedStaticMeshComponent>(this, *FString::Printf(TEXT("Buildings%d"), K));
+					UHierarchicalInstancedStaticMeshComponent* H = NewObject<UTownInstancesComponent>(this, *FString::Printf(TEXT("Buildings%d"), K));
 					H->SetupAttachment(GetRootComponent());
 					H->SetUsingAbsoluteScale(true);		// the root carries the sphere's scale; instances are planet-local cm
 					H->SetMobility(EComponentMobility::Movable);
@@ -3792,8 +3882,8 @@ void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
 					H->CastShadow = true;
 					H->bReceivesDecals = false;
 					H->bAffectDistanceFieldLighting = false;
-					H->SetCullDistances(0, (int32)(CityReachKm * 100000.f));
-					H->NumCustomDataFloats = 4;		// the building's size in metres, for the window grid, and its kind
+					H->SetCullDistances(0, (EBuildingKind)K == EBuildingKind::Tree ? 600000 : (int32)(CityReachKm * 100000.f));
+					H->NumCustomDataFloats = 6;		// as M_Building reads them (building_material.py)
 					if (BuildingMID) { H->SetMaterial(0, BuildingMID); }
 					H->RegisterComponent();
 					BuildingSets.Add(H);
@@ -3818,16 +3908,19 @@ void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
 					BuildingsNear.Add(C);
 				}
 			}
-			if (CityPending->Towns.Difference(CityActiveTowns).Num() > 0 || CityActiveTowns.Difference(CityPending->Towns).Num() > 0)
+			// (Or the same towns, nearer now and with their trees; or the first to be looked for, of which there may be none: the
+			// ground is told that too, or it paves by the land alone.)
+			if (CityPending->Towns.Difference(CityActiveTowns).Num() > 0 || CityActiveTowns.Difference(CityPending->Towns).Num() > 0 || CityPending->Treed.Difference(CityTreedTowns).Num() > 0 || !TownsMap)
 			{
-				for (TArray<FTransform>& Ks : CityInstances) { Ks.Reset(); }
+				const double ShowStart = FPlatformTime::Seconds();
+				for (TArray<FTownBuilding>& Ks : CityInstances) { Ks.Reset(); }
 				// The components move to the ground the towns were built round; their instances go in relative to it.
 				CityOriginLocal = CityPending->Origin;
 				TArray<FTransform> Local;
 				for (int32 K = 0; K < BuildingSets.Num(); ++K)
 				{
 					UHierarchicalInstancedStaticMeshComponent* H = BuildingSets[K];
-					const TArray<FTransform>& Inst = CityPending->Instances[K];
+					const TArray<FTownBuilding>& Inst = CityPending->Instances[K];
 					H->ClearInstances();
 					PlaceAtCityOrigin(H);
 					if (Inst.Num() > 0)
@@ -3837,21 +3930,24 @@ void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
 						H->AddInstances(Local, false, false);
 						for (int32 i = 0; i < Inst.Num(); ++i)
 						{
+							// Its size in metres, its kind (a fire burns, a footing has no windows), how deep it stands, and its number.
 							const FVector Sc = Inst[i].GetScale3D();
-							H->SetCustomDataValue(i, 0, (float)Sc.X, false);
-							H->SetCustomDataValue(i, 1, (float)Sc.Y, false);
-							H->SetCustomDataValue(i, 2, (float)Sc.Z, false);
-							H->SetCustomDataValue(i, 3, (float)K, false);		// the kind: a fire burns, a footing has no windows
+							const float Data[6] = { (float)Sc.X, (float)Sc.Y, (float)Sc.Z, (float)K, Inst[i].SinkM, Inst[i].Seed };
+							H->SetCustomData(i, Data, false);
 						}
 						H->MarkRenderStateDirty();
 					}
 					CityInstances[K] = Inst;
 				}
 				CityActiveTowns = CityPending->Towns;
+				CityTreedTowns = CityPending->Treed;
+				ShowTowns(CityPending->Paved);
 				UpdateNearCollision(Body ? Body->GetComponentTransform().InverseTransformPosition(ViewLoc) * Body->GetComponentScale() : ViewLoc - GetActorLocation(), true);
+				if (SlonkPerf::IsRecording()) { SlonkPerf::Sample(TEXT("Cities.Show.ms"), (FPlatformTime::Seconds() - ShowStart) * 1000.0); }
 				int32 Built = 0;
-				for (const TArray<FTransform>& Ks : CityInstances) { Built += Ks.Num(); }
-				UE_LOG(LogTemp, Log, TEXT("%s: %d towns, %d buildings within %.0f km"), *GetDisplayName(), CityPending->TownCount, Built, CityReachKm);
+				for (const TArray<FTownBuilding>& Ks : CityInstances) { Built += Ks.Num(); }
+				const int32 Trees = CityInstances[(int32)EBuildingKind::Tree].Num();
+				UE_LOG(LogTemp, Log, TEXT("%s: %d towns, %d buildings within %.0f km (and %d trees in their streets and gardens)"), *GetDisplayName(), CityPending->TownCount, Built - Trees, CityReachKm, Trees);
 			}
 		}
 		CityPending.Reset();
@@ -3881,11 +3977,14 @@ void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
 	const FPlanetTerrainParams P = TerrainParams;
 	const FCivilization Who = GetPeople();
 	const double Reach = CityReachKm * 100000.0;
+	// (Trees in the towns near enough to show them wherever the view goes before the next are laid out, and where anything grows.)
+	const int32 MostTrees = GroundLife() > 0.2f ? 12000 : 0;
+	const double TreesWithin = Reach / 6.0 + 600000.0;
 	CityPending = MakeShared<FCityBuild, ESPMode::ThreadSafe>();
 	CityPending->Generation = CityGeneration;
 	CityPending->Origin = Centre;
 	TSharedPtr<FCityBuild, ESPMode::ThreadSafe> Res = CityPending;
-	CityFuture = Async(EAsyncExecution::ThreadPool, [P, Who, Centre, Reach, Res]()
+	CityFuture = Async(EAsyncExecution::ThreadPool, [P, Who, Centre, Reach, Res, MostTrees, TreesWithin]()
 	{
 		TArray<FTownSite> Towns;
 		SlonkCities::EnumerateTowns(P, Who, Centre, Reach, Towns);
@@ -3897,22 +3996,33 @@ void APlanetBody::UpdateCities(const FVector& ViewLoc, float DeltaTime)
 		// country of cities was some seconds coming. A quarter of the task workers: the terrain's builds have half of them
 		// (UPlanetTerrainComponent::BuildSlots), and the rest are the frame's.)
 		const int32 AtOnce = FMath::Clamp(FTaskGraphInterface::Get().GetNumWorkerThreads() / 4, 1, 8);
-		int32 Built = 0;
+		// (And of trees, beside them.)
+		constexpr int32 MostPlanted = 40000;
+		int32 Built = 0, Planted = 0;
 		for (int32 i0 = 0; i0 < Towns.Num() && Built <= 100000; i0 += AtOnce)
 		{
 			const int32 Num = FMath::Min(AtOnce, Towns.Num() - i0);
-			TArray<TArray<TArray<FTransform>>> Laid;
+			TArray<TArray<TArray<FTownBuilding>>> Laid;
 			Laid.SetNum(Num);
 			ParallelFor(TEXT("Towns"), Num, 1, [&](int32 i)
 			{
 				Laid[i].SetNum((int32)EBuildingKind::Count);
-				SlonkCities::BuildTown(P, Who, Towns[i0 + i], Laid[i].GetData(), 7000);
+				const double Off = FVector::Dist(Towns[i0 + i].LocalCm, Centre) - Towns[i0 + i].RadiusCm;
+				SlonkCities::BuildTown(P, Who, Towns[i0 + i], Laid[i].GetData(), SlonkCities::MostInTown, Off < TreesWithin && Planted <= MostPlanted ? MostTrees : 0);
 			}, EParallelForFlags::BackgroundPriority | EParallelForFlags::Unbalanced);
 			for (int32 i = 0; i < Num; ++i)
 			{
 				if (Built > 100000) { break; }
 				Res->Towns.Add(Towns[i0 + i].Seed);
-				for (int32 K = 0; K < Laid[i].Num(); ++K) { Built += Laid[i][K].Num(); Res->Instances[K].Append(MoveTemp(Laid[i][K])); }
+				if (!Towns[i0 + i].bCliff) { Res->Paved.Add({ Towns[i0 + i].Seed, Towns[i0 + i].Strength }); }
+				for (int32 K = 0; K < Laid[i].Num(); ++K)
+				{
+					const int32 N = Laid[i][K].Num();
+					if ((EBuildingKind)K != EBuildingKind::Tree) { Built += N; }
+					else if (N == 0 || Planted > MostPlanted) { continue; }
+					else { Planted += N; Res->Treed.Add(Towns[i0 + i].Seed); }
+					Res->Instances[K].Append(MoveTemp(Laid[i][K]));
+				}
 			}
 		}
 	});
@@ -4648,17 +4758,24 @@ void APlanetBody::ApplyTerrainMaterialParams()
 	Terrain->SetVectorParameter(TEXT("NightLightColor"), S.NightLightColor);
 	Terrain->SetScalarParameter(TEXT("OceanRoughness"), S.OceanRoughness);
 	Terrain->SetScalarParameter(TEXT("LandRoughness"), S.LandRoughness);
-	Terrain->SetScalarParameter(TEXT("NightLightIntensity"), S.NightLightIntensity);
+	Terrain->SetScalarParameter(TEXT("NightLightIntensity"), GroundGlow());
+	Terrain->SetScalarParameter(TEXT("LampsLit"), LampsLit());
 	// The people's streets (a grid paved and lit, or none) and the driest ground they settle, as the town builder
 	// reads them.
 	Terrain->SetScalarParameter(TEXT("StreetGrid"), GetPeople().StreetGrid);
+	Terrain->SetScalarParameter(TEXT("StreetAge"), (float)(uint8)GetPeople().Age);
+	Terrain->SetScalarParameter(TEXT("TownFigure"), (float)(uint8)GetPeople().Figure);
+	Terrain->SetScalarParameter(TEXT("TownLawns"), GetPeople().Massing == EMassing::Buried ? 1.f : 0.f);
+	Terrain->SetScalarParameter(TEXT("TownScale"), (float)SlonkCities::PlanScale(GetPeople()));
+	Terrain->SetScalarParameter(TEXT("Glassed"), GetPeople().bGlassed ? 1.f : 0.f);
+	Terrain->SetTowns(TownsMap, TownsNearCm());
 	Terrain->SetScalarParameter(TEXT("SettleWet"), FMath::Max(GetPeople().WetMin, -1.f));
 	// And the share of the settlement points they live at, so the ground is paved and lit only under their towns.
 	Terrain->SetScalarParameter(TEXT("SettleDensity"), GetPeople().Density);
 	// How their ways run, and which of their points they would sooner build into a cliff (the material lays no ways
 	// for those: it cannot tell whether they found one).
-	Terrain->SetScalarParameter(TEXT("WayStyle"), GetPeople().bInhabited ? (float)GetPeople().Ways() : 0.f);
-	Terrain->SetScalarParameter(TEXT("CliffAffinity"), GetPeople().bInhabited ? GetPeople().CliffAffinity : 0.f);
+	Terrain->SetScalarParameter(TEXT("WayStyle"), GetPeople().HasTowns() ? (float)GetPeople().Ways() : 0.f);
+	Terrain->SetScalarParameter(TEXT("CliffAffinity"), GetPeople().HasTowns() ? GetPeople().CliffAffinity : 0.f);
 	Terrain->SetScalarParameter(TEXT("LavaEmissive"), S.LavaEmissive);
 	Terrain->SetScalarParameter(TEXT("SwellCm"), S.SwellCm);
 	Terrain->SetScalarParameter(TEXT("CloudScale"), S.CloudScale);
@@ -5120,6 +5237,7 @@ void APlanetBody::Tick(float DeltaTime)
 	PollWeatherMap(DeltaTime);
 	UpdateGiantFace();
 	UpdateAurora(DeltaTime);
+	UpdateLights();
 	UpdatePlumes();
 	// The shell drifts round as a whole by the game's clock (its winds, roughly), except while its weather map moves:
 	// then the map's own weather does the moving, each latitude its own way, and the shell holds still under it.

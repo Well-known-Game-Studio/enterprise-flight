@@ -58,6 +58,8 @@ static TAutoConsoleVariable<float> CVarCloudsFadeKm(TEXT("slonk.Clouds.FadeKm"),
 static TAutoConsoleVariable<float> CVarGiantDeckShadowKm(TEXT("slonk.Giant.DeckShadowKm"), 0.f,
 	TEXT("How far round the camera the sun's cloud shadow map reaches over a giant's decks, km (0: 150, as elsewhere: the decks shadow themselves by marching, the map only shades the ship and the face)"));
 #include "Engine/Texture2D.h"
+#include "RenderUtils.h"
+#include "SceneInterface.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -547,10 +549,20 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 				LightComp->bCastShadowsOnClouds = bOnClouds;
 				LightComp->MarkRenderStateDirty();
 			}
+			// What stands in the sun shades the air, but only where there are virtual shadow maps (asked as the renderer asks it).
+			// The engine draws the sky's tables before the frame's shadow maps. With virtual ones that early look finds nothing and
+			// shades nothing; without them (Direct3D 11, a Mac without SM6) it reads the widest cascade's map before it is drawn, and
+			// large parts of a clear day's sky came out dark, with a hard edge. The clouds' shadow on the air is another matter:
+			// CloudShadowOnAtmosphereStrength.
+			const bool bOnAir = World->Scene && UseVirtualShadowMaps(World->Scene->GetShaderPlatform());
+			if (LightComp->bCastShadowsOnAtmosphere != bOnAir)
+			{
+				LightComp->bCastShadowsOnAtmosphere = bOnAir;
+				LightComp->MarkRenderStateDirty();
+			}
 			if (!LightComp->bCastCloudShadows)
 			{
 				LightComp->bCastCloudShadows = true;
-				LightComp->bCastShadowsOnAtmosphere = true;
 				LightComp->CloudShadowStrength = CloudShadowStrength;
 				LightComp->CloudShadowExtent = 150.f;
 				// The shadow map ray-marches the layer per texel: 512 square cost 10 ms on an M1 Pro, 256 costs 3,

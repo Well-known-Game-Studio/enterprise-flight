@@ -268,6 +268,9 @@ public:
 	/** What the world's lakes and rivers carry (LandLiquids.h; null for none) and the texture of it (FLandLiquids::ToTexture) its water
 	 *  is coloured from. */
 	void SetLiquids(const TSharedPtr<const struct FLandLiquids, ESPMode::ThreadSafe>& InLiquids, UTexture2D* Map);
+	/** Which of the settlements have their towns built, and so their streets paved, by their numbers (APlanetBody::ShowTowns):
+	 *  gone by within NearCm of the view, where every town there is has been built. Null: by the land alone. */
+	void SetTowns(UTexture2D* Map, float NearCm);
 	const TSharedPtr<const struct FLandLiquids, ESPMode::ThreadSafe>& GetLiquids() const { return Liquids; }
 
 	virtual void BeginDestroy() override;

@@ -16,6 +16,7 @@
 #include "Landmarks.h"
 #include "PlanetWeather.h"
 #include "Aurora.h"
+#include "SpaceWeather.h"
 #include "Async/Future.h"
 #include "PlanetBody.generated.h"
 
@@ -381,8 +382,12 @@ public:
 	/** The world's auroras (Aurora.h): its magnetic field, the wind on it from its star, where its ovals lie and their
 	 *  look. Resolved with its appearance. */
 	const FAuroraSpec& GetAurora() const { return Aurora; }
-	/** The ovals now, at the game's time. */
+	/** The ovals now, at the game's time, under what storm from its star there is. */
 	FAuroraNow GetAuroraNow() const;
+	/** The storms from its star that are on the world or on their way to it, by the ship's calendar (SpaceWeather.h), and how
+	 *  hard they blow on it now, 0 for none .. 1. A world with no field or no air has them as well: nothing there shows it. */
+	void GetStorms(TArray<FWorldStorm>& Out) const;
+	float GetStarStorm() const;
 	/** The north magnetic pole's direction now, world space, and the dipole's centre (cm, world). */
 	FVector GetMagneticAxisWorld() const;
 	FVector GetMagneticCentreWorld() const;
@@ -391,6 +396,14 @@ public:
 	void SetAuroraWindScale(float Scale);
 	void SetAuroraStarForDebug(const FStarActivity& Star, float OrbitAu);
 	void KickSubstormForDebug(float Strength);
+	/** A storm sent at it from outside its star's own flares (the aurora cme command), in place of the last so sent, and of one of
+	 *  its star's that gets here in the same minute; none with no strength. */
+	void SendStorm(const FWorldStorm& Storm) { SentStorm = Storm; }
+	const FWorldStorm& GetSentStorm() const { return SentStorm; }
+	/** The share of its people's lights that are burning, for a while (a storm on their wires, their switches opened): 1 for all of
+	 *  them. Nobody has gone, and nothing of the style is changed. */
+	void SetLightsLeft(float Share);
+	float GetLightsLeft() const { return LightsLeft; }
 	/** Whether the tides hold this world's face to its star: it does not turn, and its climate is laid about the star. */
 	bool IsTidallyLocked() const { return Genome.bTidallyLocked; }
 
@@ -586,6 +599,8 @@ public:
 	const FCivilization& GetPeople() const;
 	/** A native people of its own (not the Federation's colonists), lit or not. */
 	bool HasNatives() const { return Civ.bInhabited; }
+	/** A people lived here and are gone, their cities burned to glass, and nobody has settled it since. */
+	bool IsGlassed() const { return Civ.bGlassed && !IsInhabited(); }
 	/** Someone lives here: a native people, whatever their lights, or whoever lights its night side. */
 	bool IsInhabited() const { return Civ.bInhabited || Style.NightLightIntensity > 0.001f; }
 	/** Whether the world of that display name has anyone living on it now (IsInhabited), for a chart made before it
@@ -987,7 +1002,13 @@ private:
 	 *  instance across the whole town set cost 300 ms a frame in the physics scene. A set per shape, each with its
 	 *  own hulls (none for a fire, whose entry is null). */
 	UPROPERTY() TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> BuildingsNear;
-	TArray<FTransform> CityInstances[(int32)EBuildingKind::Count];
+	TArray<FTownBuilding> CityInstances[(int32)EBuildingKind::Count];
+	/** The towns on open ground that are built, by their numbers with how strong each is, as the ground's material reads them
+	 *  (Shaders/Streets.ush's SlonkTownBuilt): it paves the streets of those, and of no others near the view. */
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> TownsMap;
+	void ShowTowns(TConstArrayView<TPair<uint32, float>> Paved);
+	/** How far off every town there is has been built, wherever the view has moved to since they were laid out (UpdateCities). */
+	float TownsNearCm() const { return CityReachKm * 100000.f * (5.f / 6.f) * 0.95f; }
 	FVector CityNearCentre = FVector(1.0e30, 0.0, 0.0);
 	void UpdateNearCollision(const FVector& ViewLocal, bool bForce);
 public:
@@ -1011,7 +1032,7 @@ private:
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BuildingMID;
 	/** A build of the towns round a point: their buildings, in planet-local cm, and the point on the ground under the
 	 *  view it was made round (the building components are placed there, see CityOriginLocal). */
-	struct FCityBuild { TSet<uint32> Towns; TArray<FTransform> Instances[(int32)EBuildingKind::Count]; FVector Origin = FVector::ZeroVector; int32 TownCount = 0; int32 Generation = 0; };
+	struct FCityBuild { TSet<uint32> Towns; TSet<uint32> Treed; TArray<TPair<uint32, float>> Paved; TArray<FTownBuilding> Instances[(int32)EBuildingKind::Count]; FVector Origin = FVector::ZeroVector; int32 TownCount = 0; int32 Generation = 0; };
 	/**
 	 * Where the building components sit, in planet-local cm: the ground under the view when the towns were last
 	 * built. Their instances are kept relative to it, a few kilometres at most, rather than to the planet's centre
@@ -1032,6 +1053,8 @@ private:
 	TSharedPtr<FCityBuild, ESPMode::ThreadSafe> CityPending;
 	TFuture<void> CityFuture;
 	TSet<uint32> CityActiveTowns;
+	/** Those of them that have their trees. */
+	TSet<uint32> CityTreedTowns;
 	FVector CityCentreLocal = FVector(1.0e30, 0.0, 0.0);
 	float CityTimer = 0.f;
 	void UpdateCities(const FVector& ViewLoc, float DeltaTime);
@@ -1203,6 +1226,16 @@ private:
 	/** Debug: a substorm kicked off at this game time, of this strength (KickSubstormForDebug); before any, -1. */
 	double AuroraKickTime = -1.0;
 	float AuroraKickStrength = 0.f;
+	FWorldStorm SentStorm;
+	float LightsLeft = 1.f;
+	/** How many times as bright they are for being seen from far off (UpdateLights). */
+	float LightsFar = 1.f;
+	/** The glow of its people's lights on the ground, as the materials have it. */
+	float GroundGlow() const { return Style.NightLightIntensity * LightsLeft * LightsFar; }
+	/** The share of its towns' lamps that burn: none in a gone people's ruins. */
+	float LampsLit() const { return GetPeople().bGlassed ? 0.f : LightsLeft; }
+	void ShowLights();
+	void UpdateLights();
 	/** The folds' and the rays' phases, radians, carried on each frame in doubles (wrapped to a turn), and the debug
 	 *  overrides of the star and the wind. */
 	double AuroraPhase[7] = { 0.0, 1.1, 2.3, 3.1, 0.6, 1.7, 2.9 };

@@ -521,6 +521,8 @@ void AWormholeMouth::UpdateFarStage(float DeltaSeconds, double CamRadii)
 		StageLight->LightingChannels.bChannel0 = false;
 		StageLight->LightingChannels.bChannel2 = true;
 		StageLight->SetCastShadows(false);
+		// (Never the sky's sun: the engine takes the brightest there is that may be, and the far star would light the near air.)
+		StageLight->SetAtmosphereSunLight(false);
 		StageLight->RegisterComponent();
 	}
 	const AStarBody* Star = nullptr;

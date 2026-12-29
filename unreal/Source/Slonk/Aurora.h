@@ -55,6 +55,8 @@ struct FStarActivity
 	float CycleDepth = 0.3f;
 	/** Big flares a day (the Sun's a few a week at its maximum; an M dwarf's several a day). */
 	float FlaresPerDay = 0.3f;
+	/** What its flares are drawn from (SpaceWeather.h); 0 for a star with none rolled. */
+	uint32 Seed = 0;
 	/** What kind of activity it is, for the scanner: "a cycle", "a flare star", "quiet". */
 	const TCHAR* Kind = TEXT("a cycle");
 
@@ -115,6 +117,8 @@ struct FAuroraNow
 	/** The substorm: how strong, 0..1, and how far through its spread (0 at its onset, 1 an hour and a half on). */
 	float Substorm = 0.f;
 	float SubstormAge = 1.f;
+	/** How hard a storm from its star blows on it now (SpaceWeather.h), 0 for none .. 1. */
+	float Storm = 0.f;
 };
 
 namespace SlonkAurora
@@ -135,10 +139,12 @@ namespace SlonkAurora
 	 *  strangeness and its charged air's colour (IonColor); the layer from its scale height (km; 0 for an Earth's). */
 	SLONK_API FAuroraSpec Make(const FMagneticField& Field, const FStarActivity& Star, float OrbitAu, EPlanetArchetype Type, bool bAtmosphere, float Strangeness,
 		const FLinearColor& IonColor, float ScaleHeightKm, uint32 Seed);
-	/** The ovals at a game time. */
-	SLONK_API FAuroraNow At(const FAuroraSpec& A, double TimeS);
+	/** The ovals at a game time, with a storm from the star blowing so hard on the world (FWorldStorm::At): it presses the field
+	 *  in, up to thirty times as hard as the wind had, and peels its outer lines away, so the ovals of an Earth go from 72 degrees
+	 *  to about 52 under the greatest there are, 40 at midnight, and are several times as bright. */
+	SLONK_API FAuroraNow At(const FAuroraSpec& A, double TimeS, float Storm = 0.f);
 	/** One line for the logs: the field, the wind and where the ovals lie. */
-	SLONK_API FString Describe(const FAuroraSpec& A, double TimeS);
+	SLONK_API FString Describe(const FAuroraSpec& A, double TimeS, float Storm = 0.f);
 	/** The ovals' colatitude in the mean (day and night sides averaged, the cycle's mean wind, no substorm), radians; 0 for
 	 *  a world with no field. Where an ion storm's ring lies. */
 	SLONK_API float MeanOvalColat(const FAuroraSpec& A);

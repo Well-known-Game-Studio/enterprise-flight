@@ -407,6 +407,41 @@ toward the pole, along the oval or away, where the sky is clearest (cloudy: near
 most of the view they cost 0.47 ms of the GPU at 1600x900 (the same place on and off twice); away from the ovals, or by
 day, a pixel gives up after three points.
 
+**Storms off a star.** A star flares by its kind, and the strongest flares throw off a cloud of its plasma that crosses to its
+worlds in hours or days (`SpaceWeather.h`: a pure function of the star's rolls and the ship's calendar, the crew's hours).
+While it is on a world its ovals lie nearer the equator, broader and brighter. Their arcs break up and the band
+between them fills (`SlonkAuroraStormAt` in Aurora.ush, for both materials, and nothing of it without a storm): more arcs that
+come and go, green toward the pole and red toward the equator, a surge toward the pole round midnight, and a faint glow over
+the cap about the pole with two thin arcs across it (`ship jump 2 70 night` looks down on that). `ship aurora cme [0..1] [hours]` sends one of
+that strength, its front there in so many hours (two hours ago if not said; under 0 for one that has come), and `ship aurora`
+lists what is on the world and on its way. (A mission's storm on the same world takes its place again.) `ship aurora goto 26000 40`, then `ship aurora cme 0.5 -3` and `ship aurora cme 1
+-3`, shows the ovals come down; `ship aurora ground 700 pole 30` stands where they are seen only then. The star throws the
+cloud off to be seen, the science station says so and when it gets there, and the scanner has it among the star's facts and
+the world's. Tests: `Slonk.Aurora.Flares`, `Slonk.Aurora.Storm`. The mission is in docs/missions-design.md (11);
+`slonk.Storm.Case` picks its case and `ship mission dev starstorm` raises it at a world with people on it here.
+To see a city lose its power: `ship people modern`, `ship terrain goto city 110` where it is night, `slonk.Storm.Case 16`, `ship
+mission dev starstorm` and its last order (let it come): windows, street lamps and their light on the walls go down together
+(`LampsLit` in M_PlanetTerrain and M_Building, 1 unless a storm or the ship has put them out), and only the red lamps on the
+roofs burn on.
+
+**Cities burned to glass.** One empty world in eight, at the furthest (one in twenty of ice), was somebody's: a modern or a starfaring people, two
+hundred years gone or ten thousand (`SlonkCivs::Perish`; none at strangeness 0, and only where their kind could have lived).
+Their cities are laid out as they would have been and then burned (PlanetCities.cpp's `Burn`): nothing on the glass, which lies
+to one side of each city's heart, stumps and heaps about it with the frames of towers among them, husks leaning from it further
+out, and at the edge most of what there was with its windows out. One town in two only burned. No lamp or window is lit, nobody
+has planted a tree, and no colony is founded there. The ground is burned by the same numbers (`SlonkBlast` and
+`SlonkBurnedGround` in Streets.ush, `Glassed` in M_PlanetTerrain, `Ruin` in M_Building), and sinks under the grass toward the
+town's edge. `ship people modern gone` (and `hex`, `stacked` and the rest) makes the nearest world one; `ship terrain goto city
+300`. Low over the glass it costs the GPU 1 ms more than open land in the same place (1600x900). Test: `Slonk.Cities.Glassed`.
+The mission about one is in docs/missions-design.md (12): it is raised when the ship comes into a system that has one, and
+`ship mission dev inquest` raises it for the nearest. `slonk.Inquest.Case` picks what burned the next one and what their last
+record says (cause times 4 and which of four: 0 a war, 4 from outside, 8 by their own hand, 12 an accident, 16 taken; -1 the world's own).
+`ship crew time 10` brings the salvager, and `ship crew time 72` after it the word of whether the report was right. Tests: `Slonk.Missions.InquestRules` and `Slonk.Missions.Inquest`.
+
+**City lights from orbit.** The glow of an electric people's towns on the ground is a few lights to a pixel from low down and
+one pixel in many from orbit: it strengthens as the camera climbs from 30 km, as the 0.55 power of the height, to
+`slonk.Planet.OrbitLights` times (16; 1 for none of it). `ship people modern`, then `ship jump 2 20 night`.
+
 **A giant's face.** A gas or ice giant's deck wears M_GiantFace (`tools/planet_materials/giant_face_material.py` over
 `unreal/Shaders/Giant.ush`) in place of the painted deck, its bands its own before its weather map is made and its
 storms and ovals fading in with the map (over its first two seconds): its zones and belts where the

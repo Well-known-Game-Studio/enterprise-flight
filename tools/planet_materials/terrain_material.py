@@ -576,8 +576,8 @@ int3 fl1 = 0, fl2 = 0; float3 fr1 = 0, fr2 = 0;
 float town = 0.0, cluster = 0.0, region = 0.0;
 float townK = 0.0, clusterK = 0.0;
 float3 townRel = 0; uint townH = 0u; float3 clusterRel = 0; uint clusterH = 0u; float3 town2Rel = 0; uint town2H = 0u; float paving = 0.0;
-float dt1 = 99.0, dt2 = 99.0, dc1 = 99.0;
-float wayCover = 0.0, wayGlow = 0.0;
+float dt1 = 99.0, dt2 = 99.0, dc1 = 99.0, dc2 = 99.0;
+float wayCover = 0.0, wayGlow = 0.0; float3 streetGlow = 0.0; float streetNear = 0.0; float paved = 0.0;
 // The regions' and the clusters' points about the pixel, less the pixel, in cells: what the weights at the settlements near it
 // are taken by. (All that count where it matters: a point that weighs 0.35 at a cluster point near enough for its city to reach
 // the pixel or claim a town that does, up to nine tenths of a cell off the ground, is within 0.96 cells of the pixel; one that
@@ -623,7 +623,8 @@ int nRegionP = 0, nClusterP = 0;
             if (abs(dot(rel, U)) > 0.9 * wcs) continue;
             if (kw == 2 && dd < dt1) { town2Rel = townRel; town2H = townH; dt2 = dt1; townRel = rel; townH = hw; dt1 = dd; }
             else if (kw == 2 && dd < dt2) { town2Rel = rel; town2H = hw; dt2 = dd; }
-            if (kw == 1 && dd < dc1) { clusterRel = rel; clusterH = hw; dc1 = dd; }
+            if (kw == 1 && dd < dc1) { clusterRel = rel; clusterH = hw; dc2 = dc1; dc1 = dd; }
+            else if (kw == 1) { dc2 = min(dc2, dd); }
         }
     }
     region = 1.0 - smoothstep(0.05, 0.7, dmin[0]);
@@ -634,7 +635,8 @@ int nRegionP = 0, nClusterP = 0;
 }
 // The ground's glow comes with the people's light (Civilization.h's GroundLights): a city's electric light, or the dim
 // warm firelight of a stone- or iron-age people's hearths; a world with nobody keeps its bare ground.
-float lit = NightLightIntensity > 0.0 ? 1.0 : 0.0;
+// (Lit: that anyone lives here to build at all, or did, Glassed. A gone people's towns have no lights, and their ground all the same.)
+float lit = NightLightIntensity > 0.0 || Glassed > 0.5 ? 1.0 : 0.0;
 // The people live at only SettleDensity of the settlement points (SlonkCities' cut on each point's hash): the ground
 // is paved and lit under the ones they live at.
 uint hdT = townH ^ (0xD5u + 0x9e3779b9u + (townH << 6) + (townH >> 2)); hdT = (hdT ^ (hdT >> 13)) * 0x5bd1e995u; hdT ^= hdT >> 15;
@@ -1156,48 +1158,6 @@ Rough = lerp(Rough, 0.8, linea * 0.5);
 Rough = lerp(Rough, 0.07, geoGloss);
 Rough = lerp(Rough, 0.35, seaIce);
 AO = lerp(1.0, texOrm.r, nearFade * (1.0 - water) * (1.0 - geoGloss));
-// The ground wet after rain (Wetness: UPlanetPrecipComponent's, 0 dry to 1 soaked, about the camera out to some WetReach
-// cm, fading past it): soil darkened as water fills it, rock and what grows on it less so, all glossier; and standing water
-// on the flat once it is soaked, mirror-smooth, the bump gone under it: puddles from a stride to some six metres across, by
-// the 4 m and 2 m noise, gathered where the 16 m noise lies high, and gone as they come down to a pixel. (Drawn by the 16 m
-// noise itself, near black and out to ten kilometres, they were pools thirty metres wide: camouflage, from the air.) None
-// on the sea, on snow or on glass; at 0 the ground is exactly as it was.
-// Standing water mirrors the sky over it (water's Fresnel, Schlick from 0.02; the sky as the sky light captures it, clouds and
-// all, in the mirrored direction. The surface's own reflection has as much of it as the sky light is bright, half near a world:
-// this is the rest. None under an unbroken deck, where the sky light is set brighter, ASlonkGameMode's SkyLightIntensityOvercast:
-// a hazy moon's air dims the sky as it is seen from the ground, the capture has none of that, and its own share is right alone).
-float3 wetSky = float3(0.0, 0.0, 0.0);
-if (Wetness > 0.0)
-{
-    float rainWet = Wetness * (1.0 - smoothstep(WetReach * 0.7, WetReach * 1.3, dist)) * (1.0 - water) * (1.0 - snowy) * (1.0 - geoGloss);
-    base *= lerp(1.0, lerp(lerp(0.45, 0.78, saturate(wet * 1.5) * (1.0 - beach)), 0.7, rocky), rainWet);
-    Rough = lerp(Rough, lerp(0.35, 0.25, rocky), rainWet);
-    float puddle = smoothstep(0.6, 0.67, 0.6 * val[2] + 0.4 * val[3]) * smoothstep(0.42, 0.62, val[0]) * saturate(wgt[2] * 1.5) * (1.0 - smoothstep(0.015, 0.05, slope)) * rainWet * smoothstep(0.6, 1.0, Wetness);
-    base = lerp(base, base * 0.5, puddle);
-    Rough = lerp(Rough, 0.03 + 0.17 * saturate(RainRate / 6.0), puddle);
-    Nrm = normalize(lerp(Nrm, Nn, puddle));
-    // Rain still falling on it (RainRate): rings where the drops land, within some 30 m, on the axes the sea's are drawn on.
-    if (RainRate > 0.0 && puddle > 0.0 && dist < 3000.0)
-    {
-        float3 aUq = abs(U);
-        float2 pq; float3 Tq, Bq;
-        if (aUq.x >= aUq.y && aUq.x >= aUq.z) { pq = p.yz; Tq = float3(0, 1, 0); Bq = float3(0, 0, 1); }
-        else if (aUq.y >= aUq.z) { pq = p.xz; Tq = float3(1, 0, 0); Bq = float3(0, 0, 1); }
-        else { pq = p.xy; Tq = float3(1, 0, 0); Bq = float3(0, 1, 0); }
-        float2 rg = SlonkRainRings(pq, Time, RainRate);
-        Nrm = normalize(Nrm - (Tq * rg.x + Bq * rg.y) * (puddle * (1.0 - smoothstep(1500.0, 3000.0, dist))));
-    }
-    if (puddle > 0.0)
-    {
-        float3 vw = normalize(CamVecWS);
-        float3 nw = normalize(VNWS);
-        float cosV = saturate(dot(vw, nw));
-        float fres = 0.02 + 0.98 * pow(1.0 - cosV, 5.0);
-        // (The sky light's color has the exposure its capture was taken at divided out of it: put back, it is how bright it is set.)
-        float skyHad = max(View.SkyLightColor.r, max(View.SkyLightColor.g, View.SkyLightColor.b)) * View.RealTimeReflectionCapturePreExposure;
-        wetSky = puddle * fres * saturate(1.0 / max(skyHad, 1.0e-3) - 1.0) * (1.0 - smoothstep(0.55, 0.75, skyHad)) * MaterialExpressionSkyLightEnvMapSample(reflect(-vw, nw), Rough);
-    }
-}
 
 float lowland = 1.0 - saturate(hN * ReliefCm / 250000.0);
 // The settlement points were found above the forest, which their clearings thin.
@@ -1207,11 +1167,12 @@ float lowland = 1.0 - saturate(hN * ReliefCm / 250000.0);
 float city = settled * (1.0 - water) * saturate((wet - SettleWet + 0.05) * 4.0) * (1.0 - saturate(slope * 12.0)) * lowland * saturate(fb0 * 4.0 + 0.6) * (1.0 - geoBuilt);
 // Built-up ground by day: paving and roofs grey the land where the lights are at night, where the people pave
 // (StreetGrid: an industrial or later people that builds on a grid; not a village's, nor a grown town's).
-base = lerp(base, float3(0.30, 0.29, 0.28), saturate(city * 1.5) * 0.7 * StreetGrid);
+// (Charred, a gone people's, and half grown over.)
+base = lerp(base, Glassed > 0.5 ? float3(0.12, 0.112, 0.1) : float3(0.30, 0.29, 0.28), saturate(city * 1.5) * (Glassed > 0.5 ? 0.45 : 0.7) * StreetGrid);
+float3 bareGround = base, bareNrm = Nrm; float bareRough = Rough;
 // Streets and ways: a city at a cluster point or a town at a town point lays out its ground as its people do
 // (WayStyle, Civilization.h's EWayStyle). A grid-building people's blocks on a grid (bearing and pitch from its seed,
-// as the buildings are laid), the streets between the lots and a wider avenue every fifth and seventh row paved and
-// lit, the lots greyed; a grown town's ring ways and spiral spokes and its plaza in pale stone, their edges aglow at
+// as the buildings are laid), its streets and avenues, its squares and its gardens; a grown town's ring ways and spiral spokes and its plaza in pale stone, their edges aglow at
 // night; a village's dirt lanes, a hamlet's trodden paths. Not at a point the people would sooner have built into a
 // cliff (CliffAffinity: whether they found one is not known here), where the grid-builders' streets are all the same,
 // as they try the open land first.
@@ -1262,27 +1223,65 @@ if (water < 0.5 && lit > 0.0)
     float wayFade = smoothstep(0.3, 0.8, hwWay / pixCm);
     float gw = max(40.0, pixCm * 1.5);
     float glowFade = min(1.0, 80.0 / gw) * (1.0 - smoothstep(1500000.0, 4000000.0, dist));
+    // A settlement's ways are at full strength where the builder laid it out (TownMap, by the towns' numbers), which is all
+    // there is within TownsNear of the view, wherever the ground will take a building; further off, before any is built, by the
+    // land it would be founded on. (By that alone a city on a gentle slope a kilometre up had buildings and hardly a street, a
+    // village there no lanes.)
+    float2 built = inSite && TownsNear > 0.0 ? SlonkTownBuilt(TownMap, H) : float2(0.0, 0.0);
+    float byMap = inSite && TownsNear > 0.0 ? 1.0 - smoothstep(0.65 * TownsNear, TownsNear, dist) : 0.0;
     if (StreetGrid > 0.0 && inSite)
     {
-        float pitch = 3600.0 + 1400.0 * SlonkU(SlonkMix(H, 17u));
-        float gx = lx / pitch, gy = ly / pitch;
-        float inTown = 1.0 - smoothstep(0.9, 1.0, length(rel) / Rr);
-        float sx = abs(frac(gx) - 0.5), sy = abs(frac(gy) - 0.5);           // 0 mid-street, 0.5 mid-lot
-        float street = max(1.0 - smoothstep(0.1, 0.14, sx), 1.0 - smoothstep(0.1, 0.14, sy));
-        int ix = (int)round(gx), iy = (int)round(gy);
-        float aveX = (ix % 5 == 0) ? 1.0 - smoothstep(0.38, 0.46, abs(frac(gx + 0.5) - 0.5)) : 0.0;
-        float aveY = (iy % 7 == 0) ? 1.0 - smoothstep(0.38, 0.46, abs(frac(gy + 0.5) - 0.5)) : 0.0;
-        inTown *= landOk * kept;
-        paving = max(street, max(aveX, aveY)) * inTown;
-        base = lerp(base, float3(0.30, 0.29, 0.28), inTown * 0.35 * (1.0 - SlonkParkOf(float2(lx, ly), Rr, H)));
+        // Their streets and the ground of their lots (Shaders/Streets.ush).
+        float strong = byMap > 0.0 ? built.y : (inCity ? min(1.0, 0.5 + 0.6 * regionC) : 0.6 * townS);
+        float onGround = (1.0 - smoothstep(0.07, 0.13, slope)) * (1.0 - geoBuilt) * (1.0 - smoothstep(0.3, 0.6, SlonkParkOf(float2(lx, ly), Rr, H)));
+        float ofLand = (1.0 - smoothstep(0.97, 1.0, length(rel) / Rr)) * lerp(landOk * kept, built.x, byMap);
+        // (A gone people's whole wherever the land has any: the burned ground they are drawn into is weighed by it below.)
+        float cover = onGround * (Glassed > 0.5 ? (ofLand > 0.0 ? 1.0 : 0.0) : ofLand);
+        // (None under what is glass whatever its edge does: SlonkBurnedGround.)
+        float4 blast = SlonkBlast(H, inCity, Rr);
+        bool underGlass = Glassed > 0.5 && blast.w > 0.5 && length(float2(lx, ly) - blast.xy) < 0.7 * blast.z;
+        [branch] if (cover > 0.0 && !underGlass)
+        {
+            float pitch = 3600.0 + 1400.0 * SlonkU(SlonkMix(H, 17u));
+            float2 wid = float2(abs(dot(dpx, gX)) + abs(dot(dpy, gX)), abs(dot(dpx, gY)) + abs(dot(dpy, gY)));
+            FSlonkStreets St = SlonkTownStreets(TownFigure, float2(lx, ly) / TownScale, pitch, Rr / TownScale, H, inCity, strong, TownLawns, StreetAge, wid / TownScale, Glassed > 0.5 ? 0.0 : night, NightLightColor, Glassed > 0.5 ? 0.0 : Time, base, lerp(LandColor, LandColor2, 0.1), saturate((wet - 0.2) * 3.0) * (1.0 - ice));
+            base = lerp(base, St.Col, cover);
+            Rough = lerp(Rough, St.Rough, cover);
+            Nrm = normalize(lerp(Nrm, Nn, 0.9 * St.Hard * cover));
+            paved = St.Hard * cover;
+            // (Lit lamp by lamp as far as a lamp can be told; from further off as the town's glow below, which it gives way to.)
+            streetNear = cover * (1.0 - smoothstep(600.0, 3000.0, max(wid.x, wid.y)));
+            streetGlow = St.Emis * streetNear;
+        }
+        // A gone people's (Civilization.h's bGlassed): their streets under the dust, their traffic where it stopped, and the glass
+        // the fire left to one side of its heart, over parks and all.
+        [branch] if (Glassed > 0.5)
+        {
+            float burned = ofLand * (1.0 - geoBuilt);
+            [branch] if (burned > 0.0)
+            {
+                // (Gone under the ground toward the town's edge, and toward where the next one's ground begins, which cut it in a line.)
+                float within = min((1.0 - length(rel) / Rr) / 0.4, (inCity ? sqrt(dc2) - sqrt(dc1) : sqrt(dt2) - sqrt(dt1)) / 0.12);
+                float3 burnCol = base; float burnRough = Rough, left;
+                float glassy = SlonkBurnedGround(float2(lx, ly), blast, H, pixCm, within, bareGround, bareRough, burnCol, burnRough, left);
+                // (From the bare ground, not from the streets on it: they showed again in a ring at the rim, where both fade. And they are
+                // as flat and as hard as they show.)
+                base = lerp(bareGround, burnCol, burned); Rough = lerp(bareRough, burnRough, burned);
+                Nrm = lerp(bareNrm, Nrm, left * burned); paved *= left * burned;
+                Nrm = normalize(lerp(Nrm, Nn, 0.88 * glassy * burned));
+                geoGloss = max(geoGloss, glassy * burned);
+            }
+        }
     }
     else if (WayStyle > 0.5 && inSite && kept > 0.0 && SlonkU(SlonkMix(H, 0xC1u)) >= CliffAffinity)
     {
         float plaza;
         float clr = SlonkTownWays(lx, ly, H, WayStyle, inCity, Rr, plaza);
-        float inTown = (1.0 - smoothstep(1.0, 1.05, length(rel) / Rr)) * landOk;
+        float inTown = (1.0 - smoothstep(1.0, 1.05, length(rel) / Rr)) * lerp(landOk, built.x * (1.0 - smoothstep(0.12, 0.25, slope)) * (1.0 - geoBuilt), byMap);
         wayCover = max((1.0 - smoothstep(-50.0, 30.0, clr)) * wayFade, WayStyle > 2.5 ? plaza : 0.0) * inTown;
         if (WayStyle > 2.5) { wayGlow = (1.0 - smoothstep(0.0, gw, abs(clr + 45.0))) * glowFade * inTown; }
+        // (By night near by, what is lit there is its windows and its ways.)
+        streetNear = built.x * byMap * (1.0 - smoothstep(1.0, 1.05, length(rel) / Rr)) * (1.0 - smoothstep(600.0, 3000.0, pixCm));
     }
     // A road between the two nearest settlement points (the pair this pixel lies between), out of the town at its near
     // end and off any city's ground, where both are lived at (and, for a people who do not pave, neither is one they
@@ -1303,13 +1302,59 @@ if (water < 0.5 && lit > 0.0)
             if (WayStyle > 2.5) { wayGlow = max(wayGlow, (1.0 - smoothstep(0.0, gw, abs(clr + 45.0))) * glowFade * road); }
         }
     }
+    // (Nobody has mended a gone people's roads: they come and go under the ground, by the middle of the two towns, which is one place
+    // from end to end of a road.)
+    if (Glassed > 0.5) { paving *= 0.75 * smoothstep(0.35, 0.6, SlonkBdNoise((townRel + town2Rel) / 13000.0)); }
     base = lerp(base, float3(0.11, 0.11, 0.12), paving * 0.9);
+    paved = max(paved, paving);
     // Pale stone for the grown; for the early ages bare earth, darker and browner than any grass or scrub round it
     // (a dry world's ochre ground included), a village's lanes and tracks packed darker than a hamlet's trodden paths.
     float3 wayCol = WayStyle > 2.5 ? float3(0.66, 0.63, 0.56) : (WayStyle > 1.5 ? float3(0.31, 0.25, 0.18) : float3(0.24, 0.19, 0.14));
     base = lerp(base, wayCol, wayCover * (WayStyle > 1.5 && WayStyle < 2.5 ? 0.75 : 0.9));
 }
-Emis = NightLightColor * (NightLightIntensity * city * night + 0.35 * paving * night + 1.5 * wayGlow * night) + float3(1.0, 0.28, 0.05) * (LavaEmissive * water * (0.6 + 0.8 * (fb0 + 0.5)));
+// The ground wet after rain, and all that is laid on it, its streets too (Wetness: UPlanetPrecipComponent's, 0 dry to 1 soaked, about the camera out to some WetReach
+// cm, fading past it): soil darkened as water fills it, rock, paving and what grows on it less so, all glossier; and standing water
+// on the flat once it is soaked, mirror-smooth, the bump gone under it: puddles from a stride to some six metres across, by
+// the 4 m and 2 m noise, gathered where the 16 m noise lies high, and gone as they come down to a pixel. (Drawn by the 16 m
+// noise itself, near black and out to ten kilometres, they were pools thirty metres wide: camouflage, from the air.) None
+// on the sea, on snow or on glass; at 0 the ground is exactly as it was.
+// Standing water mirrors the sky over it (water's Fresnel, Schlick from 0.02; the sky as the sky light captures it, clouds and
+// all, in the mirrored direction. The surface's own reflection has as much of it as the sky light is bright, half near a world:
+// this is the rest. None under an unbroken deck, where the sky light is set brighter, ASlonkGameMode's SkyLightIntensityOvercast:
+// a hazy moon's air dims the sky as it is seen from the ground, the capture has none of that, and its own share is right alone).
+float3 wetSky = float3(0.0, 0.0, 0.0);
+if (Wetness > 0.0)
+{
+    float rainWet = Wetness * (1.0 - smoothstep(WetReach * 0.7, WetReach * 1.3, dist)) * (1.0 - water) * (1.0 - snowy) * (1.0 - geoGloss);
+    base *= lerp(1.0, lerp(lerp(0.45, 0.78, saturate(wet * 1.5) * (1.0 - beach)), 0.7, max(rocky, paved)), rainWet);
+    Rough = lerp(Rough, lerp(0.35, 0.25, rocky), rainWet);
+    float puddle = smoothstep(0.6, 0.67, 0.6 * val[2] + 0.4 * val[3]) * smoothstep(0.42, 0.62, val[0]) * saturate(wgt[2] * 1.5) * (1.0 - smoothstep(0.015, 0.05, slope)) * rainWet * smoothstep(0.6, 1.0, Wetness);
+    base = lerp(base, base * 0.5, puddle);
+    Rough = lerp(Rough, 0.03 + 0.17 * saturate(RainRate / 6.0), puddle);
+    Nrm = normalize(lerp(Nrm, Nn, puddle));
+    // Rain still falling on it (RainRate): rings where the drops land, within some 30 m, on the axes the sea's are drawn on.
+    if (RainRate > 0.0 && puddle > 0.0 && dist < 3000.0)
+    {
+        float3 aUq = abs(U);
+        float2 pq; float3 Tq, Bq;
+        if (aUq.x >= aUq.y && aUq.x >= aUq.z) { pq = p.yz; Tq = float3(0, 1, 0); Bq = float3(0, 0, 1); }
+        else if (aUq.y >= aUq.z) { pq = p.xz; Tq = float3(1, 0, 0); Bq = float3(0, 0, 1); }
+        else { pq = p.xy; Tq = float3(1, 0, 0); Bq = float3(0, 1, 0); }
+        float2 rg = SlonkRainRings(pq, Time, RainRate);
+        Nrm = normalize(Nrm - (Tq * rg.x + Bq * rg.y) * (puddle * (1.0 - smoothstep(1500.0, 3000.0, dist))));
+    }
+    if (puddle > 0.0)
+    {
+        float3 vw = normalize(CamVecWS);
+        float3 nw = normalize(VNWS);
+        float cosV = saturate(dot(vw, nw));
+        float fres = 0.02 + 0.98 * pow(1.0 - cosV, 5.0);
+        // (The sky light's color has the exposure its capture was taken at divided out of it: put back, it is how bright it is set.)
+        float skyHad = max(View.SkyLightColor.r, max(View.SkyLightColor.g, View.SkyLightColor.b)) * View.RealTimeReflectionCapturePreExposure;
+        wetSky = puddle * fres * saturate(1.0 / max(skyHad, 1.0e-3) - 1.0) * (1.0 - smoothstep(0.55, 0.75, skyHad)) * MaterialExpressionSkyLightEnvMapSample(reflect(-vw, nw), Rough);
+    }
+}
+Emis = NightLightColor * (NightLightIntensity * city * night * (1.0 - streetNear) + LampsLit * (0.35 * paving * night + 1.5 * wayGlow * night)) + LampsLit * streetGlow + float3(1.0, 0.28, 0.05) * (LavaEmissive * water * (0.6 + 0.8 * (fb0 + 0.5)));
 // The plankton's glow, stirred in the sea above, by night.
 if (plankton > 0.0) { Emis += PlanktonColor.rgb * (plankton * night); }
 Emis += wetSky;
@@ -1322,10 +1367,10 @@ TEX_FOLDER = "/Game/Slonk/Terrain"
 TEX_INPUTS = [f"{s}{k}" for s in TEX_SETS for k in TEX_KINDS]
 
 WPO_INPUTS = ["Fn", "LP", "UV7", "OX", "OY", "OZ", "ORX", "ORY", "ORZ", "Cam", "WP", "PlanetRadiusCm", "NoisePeriodCm", "Time", "SwellCm", "UV2", "SeaIce"]
-INPUTS = ["Fn", "N", "LP", "UV0", "UV1", "UV2", "UV3", "UV4", "UV5", "UV6", "UV7", "Col", "ColA", "OX", "OY", "OZ", "Cell", "ORX", "ORY", "ORZ", "Cam", "WP", "PlanetRadiusCm", "WaterNR", "LiquidMap", "LiquidN", "Time", "SwellCm"] + TEX_INPUTS + [
+INPUTS = ["Fn", "N", "LP", "UV0", "UV1", "UV2", "UV3", "UV4", "UV5", "UV6", "UV7", "Col", "ColA", "OX", "OY", "OZ", "Cell", "ORX", "ORY", "ORZ", "Cam", "WP", "PlanetRadiusCm", "WaterNR", "LiquidMap", "LiquidN", "TownMap", "TownsNear", "StreetAge", "TownScale", "TownFigure", "TownLawns", "Time", "SwellCm"] + TEX_INPUTS + [
           "OceanColor", "ShallowColor", "FreshColor", "StainColor", "CrustColor", "LandColor", "LandColor2", "MountainColor", "IceColor", "NightLightColor",
           "OceanRoughness", "LandRoughness", "NightLightIntensity", "LavaEmissive", "SunDirection",
-          "NoisePeriodCm", "ReliefCm", "OceanDepthCm", "TX", "TY", "TZ", "StreetGrid", "SettleWet", "SettleDensity", "WayStyle", "CliffAffinity", "CanopyShade", "CoverGain", "TreeLife", "Clearings", "Beds", "DarkWash", "SeaIce",
+          "NoisePeriodCm", "Glassed", "LampsLit", "ReliefCm", "OceanDepthCm", "TX", "TY", "TZ", "StreetGrid", "SettleWet", "SettleDensity", "WayStyle", "CliffAffinity", "CanopyShade", "CoverGain", "TreeLife", "Clearings", "Beds", "DarkWash", "SeaIce",
           "PlanktonGlow", "PlanktonColor", "ShoalDensity", "ShipGroundPos", "ShipStir", "GeoKind", "GeoColor", "GeoColor2", "Wetness", "WetReach", "RainRate", "CamVecWS", "VNWS"]
 
 
@@ -1363,22 +1408,27 @@ def build():
         # A strange world's own geology (SlonkGenome::GeologyColors): its two colours.
         "GeoColor": (0.5, 0.5, 0.5), "GeoColor2": (0.2, 0.2, 0.2),
     }
-    scal = {"Beds": 1.0, "DarkWash": 0.0, "OceanRoughness": 0.22, "LandRoughness": 0.9, "NightLightIntensity": 0.0, "LavaEmissive": 0.0, "NoisePeriodCm": 1048576.0, "ReliefCm": 3.8e6, "OceanDepthCm": 5.0e5, "PlanetRadiusCm": 6.371e8, "SwellCm": 120.0, "StreetGrid": 1.0, "SettleWet": 0.3, "SettleDensity": 1.0, "WayStyle": 0.0, "CliffAffinity": 0.0, "CanopyShade": 0.4, "CoverGain": 2.0, "TreeLife": 1.0, "Clearings": 1.0, "SeaIce": 0.0,
+    # (LampsLit: the share of its streets' lamps that burn; NightLightIntensity has that in it already.)
+    scal = {"LampsLit": 1.0, "Glassed": 0.0, "Beds": 1.0, "DarkWash": 0.0, "OceanRoughness": 0.22, "LandRoughness": 0.9, "NightLightIntensity": 0.0, "LavaEmissive": 0.0, "NoisePeriodCm": 1048576.0, "ReliefCm": 3.8e6, "OceanDepthCm": 5.0e5, "PlanetRadiusCm": 6.371e8, "SwellCm": 120.0, "StreetGrid": 1.0, "SettleWet": 0.3, "SettleDensity": 1.0, "WayStyle": 0.0, "CliffAffinity": 0.0, "CanopyShade": 0.4, "CoverGain": 2.0, "TreeLife": 1.0, "Clearings": 1.0, "SeaIce": 0.0,
             # 0: no map of what its rivers and lakes carry (LiquidMap): all of them FreshColor.
             "LiquidN": 0.0,
+            # 0: no map of the towns that are built (TownMap); else how far from the view it can be gone by, cm. And who paves: ETechAge.
+            "TownsNear": 0.0, "StreetAge": 3.0, "TownScale": 1.0, "TownFigure": 0.0, "TownLawns": 0.0,
             # 0: a sea with no plankton, no shoals and no ship stirring it, left exactly as it was.
             "PlanktonGlow": 0.0, "ShoalDensity": 0.0, "ShipStir": 0.0,
             # 0: no geology of its own, and the vertex's mark is the lineae's, as on every world near home.
             "GeoKind": 0.0,
             # 0: dry ground, exactly as it was (rain wets it about the camera: UPlanetPrecipComponent).
             "Wetness": 0.0, "WetReach": 1.5e6, "RainRate": 0.0}
-    e = g.custom(CODE, INPUTS, "CMOT_Float3", "terrain layers, textures, bump, lights", extra_outputs=(("Nrm", "CMOT_Float3"), ("Rough", "CMOT_Float1"), ("Emis", "CMOT_Float3"), ("AO", "CMOT_Float1")))
+    e = g.custom(CODE, INPUTS, "CMOT_Float3", "terrain layers, textures, bump, lights", includes=["/Slonk/Streets.ush"], extra_outputs=(("Nrm", "CMOT_Float3"), ("Rough", "CMOT_Float1"), ("Emis", "CMOT_Float3"), ("AO", "CMOT_Float1")))
     for pin, src in [("Fn", fn), ("N", n), ("LP", vi), ("UV0", uv0), ("UV1", uv1), ("UV2", uv2), ("UV3", uv3), ("UV4", uv4), ("UV5", uv5), ("UV6", uv6), ("UV7", uv7), ("Col", col), ("OX", ox), ("OY", oy), ("OZ", oz), ("Cell", cell), ("ORX", orx), ("ORY", ory), ("ORZ", orz), ("Cam", cam), ("WP", wp), ("TX", tx), ("TY", ty), ("TZ", tz), ("CamVecWS", g.node("CameraVectorWS")), ("VNWS", g.node("VertexNormalWS"))]:
         g.c(src, e, pin)
     wn = g.node("TextureObjectParameter", {"ParameterName": "WaterNR", "Texture": {"refPath": f"{TEX_FOLDER}/T_Water_NR.T_Water_NR"}})
     g.c(wn, e, "WaterNR")
     # (Read by its own sampler, clamped and with no mips, whatever texture stands in for it here.)
     g.c(g.node("TextureObjectParameter", {"ParameterName": "LiquidMap", "Texture": {"refPath": f"{TEX_FOLDER}/T_Water_NR.T_Water_NR"}}), e, "LiquidMap")
+    # (And this one read by the texel, by no sampler at all.)
+    g.c(g.node("TextureObjectParameter", {"ParameterName": "TownMap", "Texture": {"refPath": f"{TEX_FOLDER}/T_Water_NR.T_Water_NR"}}), e, "TownMap")
     tm = g.node("Time"); g.c(tm, e, "Time")
     swell = g.scalar("SwellCm", 120.0); g.c(swell, e, "SwellCm")
     scalnodes = {}

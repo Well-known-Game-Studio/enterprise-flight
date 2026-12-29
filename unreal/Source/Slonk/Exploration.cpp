@@ -2,10 +2,12 @@
 // sector's events; the peoples met.
 
 #include "Exploration.h"
+#include "Civilization.h"
 #include "Kismet/GameplayStatics.h"
 #include "EngineUtils.h"
 #include "StarBody.h"
 #include "PlanetBody.h"
+#include "SpaceWeather.h"
 #include "ScienceLog.h"
 #include "ScienceScannerComponent.h"
 #include "CrewRoster.h"
@@ -221,7 +223,9 @@ void UExplorationSubsystem::ApplyRename(FCatalogueEntry& E, const FString& OldNa
 	if (FrontierOverride.IsValid()) { FrontierOverride->RenameSystem(Old, New); }
 	if (UScienceLogSubsystem* L = GetGameInstance() ? GetGameInstance()->GetSubsystem<UScienceLogSubsystem>() : nullptr) { L->RenameSystem(Old, New); }
 	if (UMissionSubsystem* M = Missions()) { M->RenameTarget(Old, New); }
-	for (FContactRecord& C : Contacts) { if (C.System == Old) { C.System = New; } }
+	// (And a people known only by their world's name, by the name it has now.)
+	Follow(E.Contact);
+	for (FContactRecord& C : Contacts) { if (C.System == Old) { C.System = New; } Follow(C.Species); }
 }
 
 const FCatalogueEntry* UExplorationSubsystem::Find(const FString& NameOrDesignation) const
@@ -346,7 +350,8 @@ bool UExplorationSubsystem::Reveal(const FString& Designation)
 		}
 		if (!P->HasSolidSurface()) { continue; }
 		const EPlanetArchetype A = P->ResolvedArchetype;
-		if (A == EPlanetArchetype::Terrestrial || A == EPlanetArchetype::Ocean) { Habitable.Add(P->GetDisplayName()); }
+		// (A gone people's world is a grave and a find: nobody founds a colony on it.)
+		if (!P->IsGlassed() && (A == EPlanetArchetype::Terrestrial || A == EPlanetArchetype::Ocean)) { Habitable.Add(P->GetDisplayName()); }
 		else if (A == EPlanetArchetype::Desert || A == EPlanetArchetype::Mars) { Solid.Add(P->GetDisplayName()); }
 		else { Other.Add(P->GetDisplayName()); }
 	}
@@ -356,12 +361,26 @@ bool UExplorationSubsystem::Reveal(const FString& Designation)
 	return true;
 }
 
+FString UExplorationSubsystem::ToldOf(const FString& Designation)
+{
+	if (!Reveal(Designation)) { return FString(); }
+	const FCatalogueEntry* E = Find(Designation);
+	if (!E) { return FString(); }
+	FString T = FString::Printf(TEXT("There %s %d %s at %s, %.1f light-years out"), E->Worlds == 1 ? TEXT("is") : TEXT("are"), E->Worlds, E->Worlds == 1 ? TEXT("world") : TEXT("worlds"), *E->Name(), E->Spec.DistanceLy);
+	T += !E->PreWarpWorld.IsEmpty() ? FString::Printf(TEXT(", and a people on %s who have not left it."), *E->PreWarpWorld) : E->LitWorlds.Num() > 0 ? FString(TEXT(", and somebody there already."))
+		: E->HabitableWorlds.Num() > 0 ? FString::Printf(TEXT(", and %s could be lived on."), *E->HabitableWorlds[0]) : FString(TEXT(", and nowhere there to live."));
+	Save();
+	return T;
+}
+
 void UExplorationSubsystem::AdvanceSeconds(float RealSeconds, const FMissionShipState& Ship)
 {
 	Last = Ship;
+	StarSaidFor -= RealSeconds;
 	ScanTimer -= RealSeconds;
 	if (ScanTimer > 0.f) { return; }
 	ScanTimer = 2.f;
+	WatchTheStar(Ship);
 	for (FCatalogueEntry& E : Catalogue)
 	{
 		AStarSystem* S = SystemOf(E);
@@ -381,6 +400,11 @@ void UExplorationSubsystem::AdvanceSeconds(float RealSeconds, const FMissionShip
 			if (L && L->IsSystemSurveyed(E->Name())) { MarkSurveyed(E->Designation); }
 		}
 		if (!Ship.bAtWarp && HasPendingEvents(*E)) { RollEvents(*E); }
+		// And a world of its whose cities were burned, once whoever lives here has been seen to.
+		else if (const AStarSystem* S = Ship.bAtWarp ? nullptr : SystemOf(*E))
+		{
+			if (UMissionSubsystem* M = Missions()) { for (const APlanetBody* P : S->Planets) { if (P && P->IsGlassed() && M->RaiseInquest(P->GetDisplayName()) >= 0) { break; } } }
+		}
 	}
 }
 
@@ -412,12 +436,80 @@ bool UExplorationSubsystem::Chart(const FString& NameOrDesignation, bool bRollEv
 	return true;
 }
 
+void UExplorationSubsystem::WatchTheStar(const FMissionShipState& Ship)
+{
+	UWorld* W = GetWorld();
+	AStarSystem* Sys = W && !Ship.bAtWarp ? AStarSystem::Nearest(W, Ship.Location) : nullptr;
+	// (Two hundred AU: past the last of any system's worlds, well short of the next star.)
+	if (!Sys || FVector::Dist(Sys->GetStarLocation(), Ship.Location) > 200.0 * AStarSystem::AuCm) { Watched.Reset(); return; }
+	const double Now = SlonkSpaceWeather::Now(this);
+	// Come in from elsewhere, everything still on its way is news.
+	const bool bArrived = Watched.Get() != Sys;
+	const double From = bArrived ? -TNumericLimits<double>::Max() : FMath::Min(WatchedToS, Now);
+	// (Or the calendar has gone back. A hop at warp from one of its worlds to another is no arrival: it has said what it had to.)
+	if (SaidOf.Get() != Sys || Now < WatchedToS) { StarSaid.Reset(); }
+	SaidOf = Sys; Watched = Sys; WatchedToS = Now;
+	StarSaid.RemoveAll([Now](const TPair<FString, double>& S) { return S.Value < Now - 3600.0; });
+	auto Said = [this](const FString& World, double ArrivesS) { return StarSaid.ContainsByPredicate([&](const TPair<FString, double>& S) { return S.Key == World && FMath::Abs(S.Value - ArrivesS) < 120.0; }); };
+	const APlanetBody* At = nullptr; double AtD = TNumericLimits<double>::Max();
+	for (const APlanetBody* P : Sys->Planets)
+	{
+		const double D = P ? FVector::Dist(P->GetActorLocation(), Ship.Location) : AtD;
+		if (P && D < 30.0 * P->GetRadiusCm() && D < AtD) { AtD = D; At = P; }
+	}
+	const APlanetBody* Over = nullptr; const APlanetBody* Toward = nullptr;
+	FWorldStorm Front, Coming;
+	UMissionSubsystem* Board = Missions();
+	bool bRaised = false;
+	for (const APlanetBody* P : Sys->Planets)
+	{
+		if (!P || (P != At && (P->IsMoon() || !P->IsInhabited()))) { continue; }
+		TArray<FWorldStorm> Storms;
+		P->GetStorms(Storms);
+		for (const FWorldStorm& S : Storms)
+		{
+			if (P == At && !bArrived && S.ArrivesS > From && S.ArrivesS <= Now && S.Strength >= SlonkSpaceWeather::StormFrom) { Over = P; Front = S; }
+			// (The world she is at before the others, then the strongest.)
+			// (Not one the board has sent, which has been told of there; and each of the others the once, one after another.)
+			const bool bBoards = Board && Board->TellsOf(P->GetDisplayName(), S.ArrivesS);
+			if (S.ArrivesS > Now && S.Strength >= 0.5f && !bBoards && !Said(P->GetDisplayName(), S.ArrivesS) && (!Toward || (P == At && Toward != At) || (Toward != At && S.Strength > Coming.Strength))) { Toward = P; Coming = S; }
+			// One with people in the way of it and hours in hand is the captain's to do something about.
+			if (Board && !bRaised && S.ArrivesS > Now && P->IsInhabited() && !P->IsMoon())
+			{
+				bRaised = Board->RaiseStorm(P->GetDisplayName(), S) >= 0;
+				if (bRaised) { StarSaid.Emplace(P->GetDisplayName(), S.ArrivesS); }
+			}
+		}
+	}
+	const FLinearColor Amber(1.f, 0.85f, 0.5f);
+	if (Over)
+	{
+		const FAuroraSpec& Au = Over->GetAurora();
+		FString Lights;
+		if (Au.bOn)
+		{
+			FAuroraNow N = SlonkAurora::At(Au, 0.0, Front.Strength);
+			Lights = FString::Printf(TEXT(" There will be auroras down to %.0f degrees tonight."), FMath::Max(90.f - FMath::RadiansToDegrees(N.ColatNight + N.WidthNight), 0.f));
+		}
+		Report(FString::Printf(TEXT("The star's storm is on %s now, Captain%s.%s"), *Over->GetDisplayName(), Front.Strength > 0.7f ? TEXT(", and it is a great one") : TEXT(""), *Lights), Amber);
+		StarSaidFor = 60.f;
+	}
+	else if (bRaised) { StarSaidFor = 180.f; }   // (said already, with the board)
+	else if (Toward && StarSaidFor <= 0.f)
+	{
+		Report(FString::Printf(TEXT("The star has thrown off %s, Captain, %s ago. It reaches %s in %s."), Coming.Strength > 0.7f ? TEXT("a great storm") : TEXT("a storm"),
+			*SlonkSpaceWeather::Say(Now - Coming.LeftS), *Toward->GetDisplayName(), *SlonkSpaceWeather::Say(Coming.ArrivesS - Now)), Amber);
+		StarSaid.Emplace(Toward->GetDisplayName(), Coming.ArrivesS);
+		StarSaidFor = 180.f;
+	}
+}
+
 void UExplorationSubsystem::RollEvents(FCatalogueEntry& E)
 {
 	UMissionSubsystem* M = Missions();
 	if (!M) { return; }
 	// One thing at a time: an encounter already open keeps the rest for the next visit.
-	for (const FMission& X : M->GetMissions()) { if (X.IsOpen() && X.Source == EMissionSource::Event) { return; } }
+	for (const FMission& X : M->GetMissions()) { if (UMissionSubsystem::IsInHand(X)) { return; } }
 	// A first contact: always in the first system charted, then one in two.
 	if (!E.bContactRolled)
 	{
@@ -489,22 +581,50 @@ void UExplorationSubsystem::MarkSurveyed(const FString& NameOrDesignation)
 
 FString UExplorationSubsystem::NewSpeciesName(FRandomStream& R) const
 {
-	static const TCHAR* AfterVowel[] = { TEXT("n"), TEXT("ni"), TEXT("ri"), TEXT("th"), TEXT("ssi"), TEXT("x") };
-	static const TCHAR* AfterConsonant[] = { TEXT("i"), TEXT("an"), TEXT("ari"), TEXT("ese"), TEXT("ar"), TEXT("ai") };
 	TSet<FString> Used;
 	for (const FContactRecord& C : Contacts) { Used.Add(C.Species); }
+	if (UWorld* W = GetWorld()) { for (TActorIterator<APlanetBody> It(W); It; ++It) { if (It->HasNatives()) { Used.Add(It->GetPeople().Species); } } }
 	for (int32 Attempt = 0; Attempt < 32; ++Attempt)
 	{
-		TSet<FString> Scratch;
-		FString Root = AStarSystem::GenerateWorldName(R, Scratch);
-		Root.RemoveFromEnd(TEXT(" Prime"));
-		if (Root.Len() > 7) { Root = Root.Left(R.RandRange(4, 6)); }
-		const TCHAR Tail = FChar::ToLower(Root[Root.Len() - 1]);
-		const bool bVowel = Tail == 'a' || Tail == 'e' || Tail == 'i' || Tail == 'o' || Tail == 'u';
-		const FString Name = Root + (bVowel ? AfterVowel[R.RandRange(0, UE_ARRAY_COUNT(AfterVowel) - 1)] : AfterConsonant[R.RandRange(0, UE_ARRAY_COUNT(AfterConsonant) - 1)]);
+		const FString Name = SlonkCivs::SpeciesName(R);
 		if (!Used.Contains(Name)) { return Name; }
 	}
 	return FString::Printf(TEXT("People %d"), Contacts.Num() + 1);
+}
+
+const FCivilization* UExplorationSubsystem::NativesHere(const FString& World) const
+{
+	const FCatalogueEntry* E = Here();
+	const AStarSystem* S = E ? SystemOf(*E) : nullptr;
+	if (!S) { return nullptr; }
+	for (const APlanetBody* P : S->Planets) { if (P && P->GetDisplayName() == World) { return P->HasNatives() ? &P->GetPeople() : nullptr; } }
+	return nullptr;
+}
+
+const FCivilization* UExplorationSubsystem::SpacefarersHere(const FString& Species) const
+{
+	const FCatalogueEntry* E = Here();
+	const AStarSystem* S = E ? SystemOf(*E) : nullptr;
+	TArray<const FCivilization*> Peoples;
+	if (S) { for (const APlanetBody* P : S->Planets) { if (P && P->HasNatives()) { Peoples.Add(&P->GetPeople()); } } }
+	return PickSpacefarers(Peoples, Contacts, Species);
+}
+
+const FCivilization* UExplorationSubsystem::PickSpacefarers(const TArray<const FCivilization*>& Peoples, const TArray<FContactRecord>& Met, const FString& Species)
+{
+	const FCivilization* Of = nullptr;
+	for (const FCivilization* C : Peoples)
+	{
+		if (!C || !C->bInhabited || C->bColonists || C->Age != ETechAge::Starfaring || C->Species.IsEmpty()) { continue; }
+		if (!Species.IsEmpty() ? C->Species != Species : Met.ContainsByPredicate([C](const FContactRecord& M) { return M.Species == C->Species; })) { continue; }
+		if (!Of || C->Species < Of->Species) { Of = C; }
+	}
+	return Of;
+}
+
+void UExplorationSubsystem::HaveMet(const FString& World)
+{
+	for (FCatalogueEntry& E : Catalogue) { if (E.PreWarpWorld == World && !E.bPreWarpRaised) { E.bPreWarpRaised = true; Save(); } }
 }
 
 void UExplorationSubsystem::RecordContact(const FString& Species, const FString& System, int32 Relation, const FString& Note)
