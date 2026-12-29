@@ -6663,7 +6663,8 @@ void AStarshipPawn::SetAutopilot(int32 Mode, double StandoffKm, float Seconds)
 	bAutopilotWasAtWarp = false;
 	AutopilotState = Mode;
 	// (A leg on impulse taken up at warp lets the drive go first: at warp she would be past what it is for in a moment.)
-	// (Not with nowhere to go: the leg is called off before it begins, and she flies on.)
+	// (Not with nowhere to go: the leg is called off before it begins, and she flies on. Only charging, she is on impulse yet, and
+	// the throttle is the helmsman's.)
 	if (Mode == 2 && WarpDrive && WarpDrive->IsWarpEngaged())
 	{
 		AStarshipHUD* H = PlayerHUD(); FNavObject O;
@@ -6706,8 +6707,9 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 	if (AutopilotState == 0 || !Movement || Dist < 1.0) { return; }
 	const FVector D = Rel / Dist;
 	const bool bAtWarp = WarpDrive && WarpDrive->IsWarpEngaged();
-	// (Whoever took her there, and whichever leg it is: one can be taken up at warp.)
-	if (bAtWarp && WarpDrive->GetState() != EWarpState::Charging) { bAutopilotWasAtWarp = true; }
+	// (Whoever took her there, and whichever leg it is: one can be taken up at warp. While the drive charges too: a warp leg has the
+	// throttle from then on.)
+	if (bAtWarp) { bAutopilotWasAtWarp = true; }
 	const double C = 2.99792458e10;
 	// A body on the straight path to the target (the path within 1.3 radii of its centre, the governor's threat
 	// radius, and the body short of the destination): the ship aims for the point beside it where the path would
