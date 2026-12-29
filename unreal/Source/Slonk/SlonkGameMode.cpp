@@ -682,18 +682,20 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 		else if (OnSurface > 0.98f) { OnSurface = 1.f; }
 		const float Strength = OnSurface > 0.f ? CloudShadowStrength : 0.f;
 		// (On the air it goes as she climbs out of the clouds: APlanetBody::CloudShadeOnAir. A giant's goes by its own rule.
-		// In twentieths, for each step re-registers the light.)
-		const float OnAir = GiantShadowEased >= 0.f ? OnSurface
-			: OnSurface * FMath::RoundToFloat(20.f * AtmospherePlanet->CloudShadeOnAir(AltitudeKm)) / 20.f;
+		// In steps of 0.05, each from where it was last set, so one height held does not set it to and fro.)
+		const float AirShare = GiantShadowEased >= 0.f ? 1.f : AtmospherePlanet->CloudShadeOnAir(AltitudeKm);
+		const float OnAir = OnSurface * AirShare;
 		const float Step = GiantShadowEased >= 0.f ? 0.05f : 0.02f;
 		for (TActorIterator<ADirectionalLight> It(World); It; ++It)
 		{
 			if (UDirectionalLightComponent* LightComp = Cast<UDirectionalLightComponent>(It->GetLightComponent()))
 			{
 				const float Had = LightComp->CloudShadowOnSurfaceStrength;
+				const float HadOnAir = LightComp->CloudShadowOnAtmosphereStrength;
 				const bool bEnd = Had != OnSurface && (OnSurface == 0.f || OnSurface == 1.f);
-				if (bEnd || FMath::Abs(Had - OnSurface) > Step || LightComp->CloudShadowStrength != Strength
-					|| FMath::Abs(LightComp->CloudShadowOnAtmosphereStrength - OnAir) > 0.021f || (OnAir == 0.f && LightComp->CloudShadowOnAtmosphereStrength != 0.f))
+				// (All of the ground's again, or none.)
+				const bool bAirEnd = AirShare >= 1.f ? HadOnAir != Had : AirShare <= 0.f && HadOnAir != 0.f;
+				if (bEnd || bAirEnd || FMath::Abs(Had - OnSurface) > Step || FMath::Abs(HadOnAir - OnAir) > 0.05f || LightComp->CloudShadowStrength != Strength)
 				{
 					LightComp->CloudShadowOnSurfaceStrength = OnSurface;
 					LightComp->CloudShadowOnAtmosphereStrength = OnAir;
@@ -1081,7 +1083,7 @@ float ASlonkGameMode::FastThroughClouds(const FVector& ViewLoc)
 		CloudViewAt = Now;
 		CloudViewOf = AtmospherePlanet;
 	}
-	// (By eighths: the layer is set up anew each time its count changes.)
+	// (By eighths, so a speed that wavers does not set the layer's count every frame.)
 	return FMath::RoundToFloat(8.f * CloudViewFast) / 8.f;
 }
 

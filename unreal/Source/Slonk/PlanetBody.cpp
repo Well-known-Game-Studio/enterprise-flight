@@ -2834,6 +2834,7 @@ void APlanetBody::WorldCloudSpanKm(float& OutBottomKm, float& OutTopKm) const
 
 float APlanetBody::CloudShadeOnAir(double AltitudeKm) const
 {
+	if (!Style.bClouds) { return 1.f; }
 	const float BottomKm = FMath::Max(Style.CloudBaseKm, 0.f), Deep = FMath::Max(Style.CloudThicknessKm, 0.5f);
 	return 1.f - FMath::SmoothStep(BottomKm + 0.25f * Deep, BottomKm + Deep, (float)AltitudeKm);
 }

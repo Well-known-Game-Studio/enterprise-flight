@@ -1317,6 +1317,10 @@ bool FSlonkWeatherShadeOnAirTest::RunTest(const FString& Parameters)
 	bool bFalls = true;
 	for (double H = 0.0; H < Top + 2.0; H += 0.1) { bFalls &= World->CloudShadeOnAir(H + 0.1) <= World->CloudShadeOnAir(H); }
 	TestTrue(TEXT("less the higher she is"), bFalls);
+	// (And a world without clouds has none to lose: its light is not set for it on the way up.)
+	APlanetBody* Bare = NewObject<APlanetBody>(GetTransientPackage(), NAME_None, RF_Transient);
+	Bare->Style.bClouds = false;
+	TestEqual(TEXT("nothing to fade without clouds"), Bare->CloudShadeOnAir(Top + 8.0), 1.f);
 	return true;
 }
 
