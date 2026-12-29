@@ -394,6 +394,20 @@ Flight is a parent-relative animation. It follows the cruiser through origin shi
 
 Slonk.Vessel.VulcanSortie checks standalone geometry, material slots, lights, the terminal docking transform and 121 sampled positions on each of seeds 63, 64 and 65. The three launch mesh layers are tested against the fixed hull, drive structure and drive liner. These are sampled triangle intersection checks.
 
+## R80 — Tellarite hulls
+
+The [Ex Astris Scientia comparison of the Tellarite cruiser in United](https://www.ex-astris-scientia.org/articles/arkonian-warship.htm) shows gray armor, green side tubes and six exhausts. The three original procedural families share two stacked inner exhausts and four surrounding engine pods. The working dimensions and role variants are design choices.
+
+| Class | SizeCm | Seeds | Variants |
+| --- | ---: | --- | --- |
+| TellariteCruiser | 23200 | 66–68 | Compact, standard, broad beam with longer tubes and cheek armor |
+| TellariteFreighter | 28200 | 69–71 | Six containers, eight tanks, ten mixed modules |
+| TellariteTug | 11600 | 72–74 | Side clamps, tractor heads, vertical claws |
+
+Unsigned seed modulo three selects a layout. Additional seed variation adjusts engine span and steel tint. Set ShipClass, SizeCm and Seed on AProceduralStarship. The classes are opt-in and the salvage fittings are static. No changes to AI, traffic selection or mission logic.
+
+For a scale check, stage the 305 m Enterprise-A, a 243 m Miranda, a Tellarite cruiser (67), an Andorian cruiser (55) and a Vulcan cruiser (63). Family plan views use separate camera distances. Slonk.Vessel.TellariteHulls checks material coverage, triangle areas, dimensions, repeatability and all six aft emitter positions.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.

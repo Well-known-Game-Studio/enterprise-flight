@@ -87,9 +87,18 @@ namespace SlonkDesign
 		UDynamicMesh* Glow,UDynamicMesh* Warm,TArray<FRunningLight>& Lamps,
 		UDynamicMesh* Rotor=nullptr,UDynamicMesh* Liner=nullptr);
 
+	inline bool IsTellarite(EStarshipClass Class)
+	{
+		return Class==EStarshipClass::TellariteCruiser || Class==EStarshipClass::TellariteFreighter ||
+			Class==EStarshipClass::TellariteTug;
+	}
+
+	void BuildTellarite(EStarshipClass Class,int32 Seed,float Length,UDynamicMesh* Hull,
+		UDynamicMesh* Glow,UDynamicMesh* Warm,TArray<FRunningLight>& Lamps);
+
 	inline bool UsesPlating(EStarshipClass Class)
 	{
-		return IsFleetClass(Class) || IsKlingon(Class) || IsRomulan(Class) || IsOrion(Class) || IsVulcan(Class) || IsAndorian(Class);
+		return IsFleetClass(Class) || IsKlingon(Class) || IsRomulan(Class) || IsOrion(Class) || IsTellarite(Class) || IsVulcan(Class) || IsAndorian(Class);
 	}
 
 	void BuildRomulan(EStarshipClass Class, int32 Seed, float Length, UDynamicMesh* Hull,

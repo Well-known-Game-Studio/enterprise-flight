@@ -1566,6 +1566,23 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 	SortiePhase=0.f;
 	if (VulcanRotor) { VulcanRotor->DestroyComponent(); VulcanRotor=nullptr; }
 	if (VulcanLiner) { VulcanLiner->DestroyComponent(); VulcanLiner=nullptr; }
+	if (SlonkDesign::IsTellarite(BuiltClass))
+	{
+		WindowSaucerRadius=0.f;
+		WindowHullMinX=L;
+		WindowHullMaxX=-L;
+		const float Steel=Rng.FRandRange(.31f,.39f);
+		HullColor=FLinearColor(Steel*.96f,Steel,Steel*1.04f);
+		HullAccentColors={FLinearColor(.036f,.045f,.047f),FLinearColor(.158f,.178f,.189f),
+			FLinearColor(.59f,.32f,.082f),FLinearColor(.625f,.64f,.59f)};
+		HullMetallic=.46f;
+		HullRoughness=.59f;
+		GlowColor=FLinearColor(.098f,1.f,.32f);
+		WarmGlowColor=FLinearColor(1.f,.36f,.102f);
+		GlowIntensity=17.f;
+		SlonkDesign::BuildTellarite(BuiltClass,Seed,L,HM,GM,WarmMesh,PendingLights);
+		return;
+	}
 	if (SlonkDesign::IsVulcan(BuiltClass))
 	{
 		WindowSaucerRadius=0.f;
@@ -1772,6 +1789,22 @@ static void CruiserFinish(UMaterialInstanceDynamic* Mat, bool Refit, float Lengt
 	Mat->SetVectorParameterValue(TEXT("PlateTint"),FLinearColor(1.35f,1.08f,.58f));
 }
 
+static void TellariteFinish(UMaterialInstanceDynamic* Mat,float Length,int32 Seed,int Slot)
+{
+	if (!Mat) { return; }
+	Mat->SetScalarParameterValue(TEXT("WindowGlow"),0.f);
+	Mat->SetScalarParameterValue(TEXT("PlateStyle"),3.f);
+	Mat->SetScalarParameterValue(TEXT("PlateStrength"),Slot==1?0.f:.65f);
+	Mat->SetScalarParameterValue(TEXT("PlateRadius"),Length*.235f);
+	Mat->SetScalarParameterValue(TEXT("PlateRadial"),0.f);
+	Mat->SetScalarParameterValue(TEXT("PlateShear"),.04f);
+	Mat->SetScalarParameterValue(TEXT("PlateCourses"),16.f);
+	Mat->SetScalarParameterValue(TEXT("PlateSeed"),float(uint32(Seed)%1024));
+	Mat->SetScalarParameterValue(TEXT("PlateContrast"),.22f);
+	Mat->SetScalarParameterValue(TEXT("PlateGloss"),.095f);
+	Mat->SetVectorParameterValue(TEXT("PlateTint"),FLinearColor(1.06f,.95f,.82f));
+}
+
 static void VulcanFinish(UMaterialInstanceDynamic* Mat,float Length,int32 Seed,int Slot)
 {
 	if (!Mat) { return; }
@@ -1859,6 +1892,11 @@ void AProceduralStarship::OnMeshesBuilt()
 {
 	ResetCloak();
 	const EStarshipClass Built=GetBuiltClass();
+	if (SlonkDesign::IsTellarite(Built))
+	{
+		TellariteFinish(HullMID,SizeCm,Seed,0);
+		for (int I=0; I<AccentMIDs.Num(); ++I) { TellariteFinish(AccentMIDs[I],SizeCm,Seed,I+1); }
+	}
 	if (SlonkDesign::IsVulcan(Built))
 	{
 		VulcanFinish(HullMID,SizeCm,Seed,0);
@@ -1957,6 +1995,7 @@ void AProceduralStarship::OnMeshesBuilt()
 			EchoHullMIDs[i]->SetScalarParameterValue(TEXT("Metallic"), HullMetallic);
 			EchoHullMIDs[i]->SetScalarParameterValue(TEXT("Specular"), HullSpecular);
 			ApplyWindowParams(EchoHullMIDs[i]);
+			if (SlonkDesign::IsTellarite(Built)) { TellariteFinish(EchoHullMIDs[i],SizeCm,Seed,0); }
 			if (SlonkDesign::IsVulcan(Built)) { VulcanFinish(EchoHullMIDs[i],SizeCm,Seed,0); }
 			if (SlonkDesign::IsAndorian(Built)) { AndorianFinish(EchoHullMIDs[i],SizeCm,Seed,0); }
 			if (SlonkDesign::IsOrion(Built)) { OrionFinish(EchoHullMIDs[i],Built,SizeCm,Seed,0); }
