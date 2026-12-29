@@ -198,8 +198,8 @@ void UPlanetPrecipComponent::UpdateView(const APlayerController* PC, const FVect
 		const FVector Sun = Planet->GetStarDirection();
 		Shade = Planet->CloudShadeAt(ViewLocationWorld, Sun);
 		Night = 1.0 - FMath::SmoothStep(-0.12, 0.08, FVector::DotProduct(Up, Sun));
-		// Within the clouds' top kilometre it thins out; above them nothing falls past the camera.
-		UnderTops = 1.0 - FMath::SmoothStep(TopCm - 1.0e5, TopCm, AltitudeCm);
+		// Above the clouds nothing falls past the camera, nor between the heaps of a broken sky.
+		UnderTops = FallsAt(AltitudeCm / 1.0e5, FMath::Min((double)St.CloudBaseKm, TopCm / 1.0e5), TopCm / 1.0e5, Sky);
 	}
 
 	// The ground about the camera wetted by what falls and dried after it (on the game's clock), as the terrain draws it:

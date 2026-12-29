@@ -124,7 +124,7 @@ three hundredths in a second; a thunderstorm's downpour in its cells, rain under
 snow under the solvent's freezing point, sleet just over it and rain over that, as much of each; methane's big, slow
 drops under a light world's gravity, acid's yellow ones, none of molten rock or without seas or a climate, rain drying
 aloft near boiling, ash under an ash storm and none in a dust storm; and what NS_Precip is given: drops for rain and
-flakes for snow, as many as the square root of the rate (at most the most), the ball ahead of a moving camera, and none
+flakes for snow (`Slonk.Weather.Precip.Height`: how high it is drawn), as many as the square root of the rate (at most the most), the ball ahead of a moving camera, and none
 by night or at a density of 0. `Slonk.Weather.Precip.Wetness`: the ground soaked by a downpour in a few minutes, by a
 steady rain in half an hour, more slowly by a drizzle, not at all by snow; half dry an hour after the rain in mild sun,
 sooner in hot air, slower under a deck and much slower frozen, dry after a day; the same in one step as in many; found
@@ -363,7 +363,9 @@ at a place `slonk.Weather.PrecipForce` takes the sky over the camera as a thin d
 rain), heaped cloud in dense cells (3, showers), a thunderstorm (4) or an ash plume (5), the place's temperature and world
 kept. `ship weather here` prints the sky over the camera, its temperature, what falls and what is drawn (the drops and
 flakes held, the camera's speed). `ship weather goto rain|snow|storm [m up] [heading]` sets the ship that high over the
-land where the most of that kind falls on the day side, under the clouds' base. A thunderstorm's downpour (48,000
+land where the most of that kind falls on the day side, under the clouds' base. Under a whole sheet and in a storm it falls
+about the camera up to the clouds' tops; under a broken sky from a km under the heaps' base up it thins, and between the
+heaps over that, in clear air, there is none (`SlonkPrecip::FallsAt`: it rained and snowed out of a blue sky there). A thunderstorm's downpour (48,000
 drops) cost 0.4 ms of the GPU at 1600x900 and a snowfall (32,000 flakes) 0.34 ms, each at the same place on and off
 twice (`perf begin`/`perf end`). Under rain the ground about the camera is wetted and dries after it (the terrain
 material's Wetness: darker and glossier within some 15 km, puddled on the flat within some 2 km, its puddles mirroring the sky as it stands,
