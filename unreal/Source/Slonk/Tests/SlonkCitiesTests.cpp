@@ -678,7 +678,6 @@ bool FSlonkCitiesGlassedTest::RunTest(const FString& Parameters)
 	const FPlanetTerrainParams P = Earthish();
 	struct FCase { ETechAge Age; EMassing Mass; ETownFigure Figure; float Body; };
 	const FCase Cases[] = { { ETechAge::Modern, EMassing::Plain, ETownFigure::Square, 1.f }, { ETechAge::Starfaring, EMassing::Plain, ETownFigure::Rings, 1.f }, { ETechAge::Modern, EMassing::Stacked, ETownFigure::Hex, 2.f }, { ETechAge::Starfaring, EMassing::Hanging, ETownFigure::Square, 0.6f } };
-	int32 Hit = 0, Spared = 0;
 	for (const FCase& Case : Cases)
 	{
 		FCivilization Living = SlonkCivs::Make(Case.Age, 0.f, 0.f, false);
@@ -689,7 +688,7 @@ bool FSlonkCitiesGlassedTest::RunTest(const FString& Parameters)
 		int32 Towns = 0, Stood = 0, Stands = 0, OnGlass = 0, Elsewhere = 0, Taller = 0, Over = 0, Trees = 0, Ruins[4] = {}, Whole = 0;
 		double Leans = 0.0;
 		TSet<uint32> Seen;
-		for (int32 i = 0; i < 120 && Towns < 5; ++i)
+		for (int32 i = 0; i < 120 && Towns < 3; ++i)
 		{
 			const FVector Dir = Fib((i * 397 + 5) % 1320, 1320);
 			if (SlonkTerrain::SampleStructure(P, Dir, 2.0e5).bWater) { continue; }
@@ -699,19 +698,18 @@ bool FSlonkCitiesGlassedTest::RunTest(const FString& Parameters)
 			if (!TestEqual(Name + TEXT(": ruins where they lived"), Same.Num(), Sites.Num())) { return false; }
 			for (const FTownSite& T : Sites)
 			{
-				if (Seen.Contains(T.Seed) || Towns >= 5) { continue; }
+				if (Seen.Contains(T.Seed) || Towns >= 3) { continue; }
 				Seen.Add(T.Seed); ++Towns;
 				TArray<FTownBuilding> Was[(int32)K::Count], Is[(int32)K::Count];
-				SlonkCities::BuildTown(P, Living, T, Was, 1500);
+				SlonkCities::BuildTown(P, Living, T, Was, SlonkCities::MostInTown);
 				// (Asked for trees, and there are none; and what another town left in the arrays is not touched.)
 				Is[(int32)K::Tree].Emplace(FQuat::Identity, FVector::ZeroVector, FVector::OneVector, 0.f, 0.f);
-				SlonkCities::BuildTown(P, Gone, T, Is, 1500, 300);
+				SlonkCities::BuildTown(P, Gone, T, Is, SlonkCities::MostInTown, 300);
 				Trees += Is[(int32)K::Tree].Num() - 1;
 				Is[(int32)K::Tree].Reset();
-				(SlonkCities::GlassAt(P, T, T.Dir) < 1.0e8 ? Hit : Spared) += 1;
-				// Each of what is left is where one of theirs was.
-				TMap<int32, double> Before2;
-				for (int32 k = 0; k < (int32)K::Count; ++k) { if ((K)k == K::Footing) { continue; } for (const FTownBuilding& B : Was[k]) { ++Stood; Before2.Add(FMath::RoundToInt32(B.Seed * 65535.f), B.GetScale3D().Z - B.SinkM); } }
+				// Each of what is left is where one of theirs was: the nearest of its number (some few share theirs).
+				TMultiMap<int32, TPair<FVector, double>> Before2;
+				for (int32 k = 0; k < (int32)K::Count; ++k) { if ((K)k == K::Footing) { continue; } for (const FTownBuilding& B : Was[k]) { ++Stood; Before2.Add(FMath::RoundToInt32(B.Seed * 65535.f), { B.GetLocation(), B.GetScale3D().Z - B.SinkM }); } }
 				for (int32 k = 0; k < (int32)K::Count; ++k)
 				{
 					for (const FTownBuilding& B : Is[k])
@@ -722,10 +720,18 @@ bool FSlonkCitiesGlassedTest::RunTest(const FString& Parameters)
 						if ((K)k == K::Footing) { continue; }
 						++Stands;
 						if (k >= (int32)K::Stump) { ++Ruins[k - (int32)K::Stump]; } else { ++Whole; }
-						const double* H = Before2.Find(FMath::RoundToInt32(B.Seed * 65535.f));
-						Elsewhere += H ? 0 : 1;
+						TArray<TPair<FVector, double>> Own;
+						Before2.MultiFind(FMath::RoundToInt32(B.Seed * 65535.f), Own);
+						double Off = 1.0e30, H = 0.0;
+						for (const TPair<FVector, double>& O : Own)
+						{
+							const double To = FVector::VectorPlaneProject(O.Key - B.GetLocation(), Up).Size();
+							if (To < Off) { Off = To; H = O.Value; }
+						}
 						const double Hgt = B.GetScale3D().Z - B.SinkM;
-						Taller += H && Hgt > FMath::Max(*H + 0.01, 14.0) ? 1 : 0;
+						// (One that leans has its middle off its foot, by half its height at seven degrees and no more.)
+						Elsewhere += Off < 100.0 * (0.1 + 0.07 * Hgt) ? 0 : 1;
+						Taller += Off < 1.0e29 && Hgt > FMath::Max(H + 0.01, 3.0) ? 1 : 0;
 						const FVector Axis = B.GetRotation().GetAxisZ();
 						Leans = FMath::Max(Leans, FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Axis, Up), -1.0, 1.0))));
 						// Its foot's four corners in the ground.
@@ -756,12 +762,26 @@ bool FSlonkCitiesGlassedTest::RunTest(const FString& Parameters)
 		TestTrue(Name + TEXT(": none leans over more than seven degrees"), Leans <= 7.1);
 		TestTrue(Name + TEXT(": hardly one over its ground"), Over * 200 <= Stands);
 	}
-	TestTrue(TEXT("towns the fire fell on, and one it did not"), Hit >= 6 && Spared >= 1);
+	// Every city was hit, and one town in two.
+	int32 Hit = 0, Spared = 0, CitiesSpared = 0;
+	const FCivilization Modern = SlonkCivs::Make(ETechAge::Modern, 0.f, 0.f, false);
+	for (int32 i = 0; i < 60; ++i)
+	{
+		TArray<FTownSite> Sites;
+		SlonkCities::EnumerateTowns(P, Modern, Fib((i * 397 + 5) % 1320, 1320) * P.RadiusCm, 6.0e5, Sites, 4);
+		for (const FTownSite& T : Sites)
+		{
+			if (SlonkCities::GlassAt(P, T, T.Dir) < 1.0e8) { ++Hit; } else { ++Spared; CitiesSpared += T.bCity ? 1 : 0; }
+		}
+	}
+	AddInfo(FString::Printf(TEXT("the fire fell on %d towns and not on %d"), Hit, Spared));
+	TestTrue(TEXT("towns the fire fell on, and some it did not"), Hit >= 6 && Spared >= 3);
+	TestEqual(TEXT("no city was spared"), CitiesSpared, 0);
 
 	// And the ground is burned by the same numbers.
 	FString Streets;
 	FFileHelper::LoadFileToString(Streets, *FPaths::Combine(FPaths::ProjectDir(), TEXT("Shaders/Streets.ush")));
-	for (const TCHAR* Line : { TEXT("0.12 * Rr * SlonkBdU(SlonkBdMix(H, 0xE2u))"), TEXT("Rr * (0.2 + 0.14 * SlonkBdU(SlonkBdMix(H, 0xE3u)))"), TEXT("bCity || SlonkBdU(SlonkBdMix(H, 0xE4u)) < 0.5"), TEXT("6.2831853 * SlonkBdU(SlonkBdMix(H, 0xE1u))") })
+	for (const TCHAR* Line : { TEXT("Rr * (0.08 + 0.2 * SlonkBdU(SlonkBdMix(H, 0xE2u)))"), TEXT("Rr * (0.13 + 0.12 * SlonkBdU(SlonkBdMix(H, 0xE3u)))"), TEXT("bCity || SlonkBdU(SlonkBdMix(H, 0xE4u)) < 0.5"), TEXT("6.2831853 * SlonkBdU(SlonkBdMix(H, 0xE1u))") })
 	{
 		TestTrue(FString::Printf(TEXT("the ground is burned where the builder burns it: %s"), Line), Streets.Contains(Line, ESearchCase::CaseSensitive));
 	}

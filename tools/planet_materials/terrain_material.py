@@ -576,7 +576,7 @@ int3 fl1 = 0, fl2 = 0; float3 fr1 = 0, fr2 = 0;
 float town = 0.0, cluster = 0.0, region = 0.0;
 float townK = 0.0, clusterK = 0.0;
 float3 townRel = 0; uint townH = 0u; float3 clusterRel = 0; uint clusterH = 0u; float3 town2Rel = 0; uint town2H = 0u; float paving = 0.0;
-float dt1 = 99.0, dt2 = 99.0, dc1 = 99.0;
+float dt1 = 99.0, dt2 = 99.0, dc1 = 99.0, dc2 = 99.0;
 float wayCover = 0.0, wayGlow = 0.0; float3 streetGlow = 0.0; float streetNear = 0.0; float paved = 0.0;
 // The regions' and the clusters' points about the pixel, less the pixel, in cells: what the weights at the settlements near it
 // are taken by. (All that count where it matters: a point that weighs 0.35 at a cluster point near enough for its city to reach
@@ -623,7 +623,8 @@ int nRegionP = 0, nClusterP = 0;
             if (abs(dot(rel, U)) > 0.9 * wcs) continue;
             if (kw == 2 && dd < dt1) { town2Rel = townRel; town2H = townH; dt2 = dt1; townRel = rel; townH = hw; dt1 = dd; }
             else if (kw == 2 && dd < dt2) { town2Rel = rel; town2H = hw; dt2 = dd; }
-            if (kw == 1 && dd < dc1) { clusterRel = rel; clusterH = hw; dc1 = dd; }
+            if (kw == 1 && dd < dc1) { clusterRel = rel; clusterH = hw; dc2 = dc1; dc1 = dd; }
+            else if (kw == 1) { dc2 = min(dc2, dd); }
         }
     }
     region = 1.0 - smoothstep(0.05, 0.7, dmin[0]);
@@ -634,7 +635,8 @@ int nRegionP = 0, nClusterP = 0;
 }
 // The ground's glow comes with the people's light (Civilization.h's GroundLights): a city's electric light, or the dim
 // warm firelight of a stone- or iron-age people's hearths; a world with nobody keeps its bare ground.
-float lit = NightLightIntensity > 0.0 ? 1.0 : 0.0;
+// (Lit: that anyone lives here to build at all, or did, Glassed. A gone people's towns have no lights, and their ground all the same.)
+float lit = NightLightIntensity > 0.0 || Glassed > 0.5 ? 1.0 : 0.0;
 // The people live at only SettleDensity of the settlement points (SlonkCities' cut on each point's hash): the ground
 // is paved and lit under the ones they live at.
 uint hdT = townH ^ (0xD5u + 0x9e3779b9u + (townH << 6) + (townH >> 2)); hdT = (hdT ^ (hdT >> 13)) * 0x5bd1e995u; hdT ^= hdT >> 15;
@@ -1163,10 +1165,11 @@ float lowland = 1.0 - saturate(hN * ReliefCm / 250000.0);
 // SlonkCities gates its towns.
 // No one builds on a strange world's own geology (SlonkCities founds no town and takes no lot there).
 float city = settled * (1.0 - water) * saturate((wet - SettleWet + 0.05) * 4.0) * (1.0 - saturate(slope * 12.0)) * lowland * saturate(fb0 * 4.0 + 0.6) * (1.0 - geoBuilt);
-float3 wildGround = base;
 // Built-up ground by day: paving and roofs grey the land where the lights are at night, where the people pave
 // (StreetGrid: an industrial or later people that builds on a grid; not a village's, nor a grown town's).
-base = lerp(base, float3(0.30, 0.29, 0.28), saturate(city * 1.5) * 0.7 * StreetGrid);
+// (Charred, a gone people's, and half grown over.)
+base = lerp(base, Glassed > 0.5 ? float3(0.12, 0.112, 0.1) : float3(0.30, 0.29, 0.28), saturate(city * 1.5) * (Glassed > 0.5 ? 0.45 : 0.7) * StreetGrid);
+float3 bareGround = base;
 // Streets and ways: a city at a cluster point or a town at a town point lays out its ground as its people do
 // (WayStyle, Civilization.h's EWayStyle). A grid-building people's blocks on a grid (bearing and pitch from its seed,
 // as the buildings are laid), its streets and avenues, its squares and its gardens; a grown town's ring ways and spiral spokes and its plaza in pale stone, their edges aglow at
@@ -1252,10 +1255,12 @@ if (water < 0.5 && lit > 0.0)
             float burned = (1.0 - smoothstep(0.97, 1.0, length(rel) / Rr)) * (1.0 - geoBuilt) * lerp(landOk * kept, built.x, byMap);
             if (burned > 0.0)
             {
+                // (Gone under the ground toward the town's edge, and toward where the next one's ground begins, which cut it in a line.)
+                float within = min((1.0 - length(rel) / Rr) / 0.4, (inCity ? sqrt(dc2) - sqrt(dc1) : sqrt(dt2) - sqrt(dt1)) / 0.12);
                 float3 burnCol = base; float burnRough = Rough;
-                float glassy = SlonkBurnedGround(float2(lx, ly), SlonkBlast(H, inCity, Rr), H, pixCm, wildGround, burnCol, burnRough);
+                float glassy = SlonkBurnedGround(float2(lx, ly), SlonkBlast(H, inCity, Rr), H, pixCm, within, bareGround, burnCol, burnRough);
                 base = lerp(base, burnCol, burned); Rough = lerp(Rough, burnRough, burned);
-                Nrm = normalize(lerp(Nrm, Nn, 0.95 * glassy * burned));
+                Nrm = normalize(lerp(Nrm, Nn, 0.88 * glassy * burned));
                 geoGloss = max(geoGloss, glassy * burned);
             }
         }
@@ -1289,6 +1294,8 @@ if (water < 0.5 && lit > 0.0)
             if (WayStyle > 2.5) { wayGlow = max(wayGlow, (1.0 - smoothstep(0.0, gw, abs(clr + 45.0))) * glowFade * road); }
         }
     }
+    // (Nobody has mended a gone people's roads: they come and go under the ground.)
+    if (Glassed > 0.5) { paving *= 0.75 * smoothstep(0.35, 0.6, SlonkBdNoise(townRel / 6500.0)); }
     base = lerp(base, float3(0.11, 0.11, 0.12), paving * 0.9);
     paved = max(paved, paving);
     // Pale stone for the grown; for the early ages bare earth, darker and browner than any grass or scrub round it

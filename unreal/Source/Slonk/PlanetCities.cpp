@@ -584,8 +584,8 @@ namespace
 		explicit FBlast(const FTownSite& Town)
 		{
 			const double A = 2.0 * PI * Hash01(Mix(Town.Seed, 0xE1u));
-			Heart = FVector2D(FMath::Cos(A), FMath::Sin(A)) * (0.12 * Town.RadiusCm * Hash01(Mix(Town.Seed, 0xE2u)));
-			RadiusCm = Town.RadiusCm * (0.2 + 0.14 * Hash01(Mix(Town.Seed, 0xE3u)));
+			Heart = FVector2D(FMath::Cos(A), FMath::Sin(A)) * (Town.RadiusCm * (0.08 + 0.2 * Hash01(Mix(Town.Seed, 0xE2u))));
+			RadiusCm = Town.RadiusCm * (0.13 + 0.12 * Hash01(Mix(Town.Seed, 0xE3u)));
 			bHit = Town.bCity || Hash01(Mix(Town.Seed, 0xE4u)) < 0.5f;
 		}
 		double At(const FVector2D& C) const { return bHit ? (C - Heart).Size() / RadiusCm : 1.0e9; }
@@ -599,7 +599,7 @@ namespace
 	}
 
 	/**
-	 * What a gone people's town comes to, from what it was when it stood: nothing on the glass, stumps and heaps about it, husks and
+	 * What a gone people's town comes to, from what it was when it stood: nothing on the glass, stumps and heaps about it with here and there a tower's frame, husks and
 	 * bare frames leaning from it further out, and at the edge (and in a town no fire fell on, which burned all the same) most of
 	 * what there was, its windows out. Nobody planted a tree since, nor lit a fire.
 	 */
@@ -631,7 +631,12 @@ namespace
 				// Its fate, and how much of its height is left.
 				K To = Kind;
 				double Share = 1.0;
-				if (Q < 1.8) { To = Fate < 0.7 ? K::Stump : K::Rubble; Share = 0.12 + 0.2 * Roll(2u); }
+				if (Q < 1.8)
+				{
+					// (A tower's frame may stand where its floors and walls went.)
+					if (Tall > 22.0 && Roll(6u) < 0.6) { To = K::Frame; Share = 0.2 + 0.45 * Roll(2u); }
+					else { To = Fate < 0.7 ? K::Stump : K::Rubble; Share = 0.12 + 0.2 * Roll(2u); }
+				}
 				else if (bDugIn) {}
 				else if (Q < 3.0)
 				{
