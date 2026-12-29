@@ -9,6 +9,7 @@
 #include "StarshipMovementComponent.h"
 #include "StarshipPawn.h"
 #include "StarshipPlayerController.h"
+#include "TractorBeamComponent.h"
 #include "WarpDriveComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -56,6 +57,7 @@ namespace
 	}
 	constexpr int32 RanksEitherWay = 2;
 	constexpr double Nearest = 9.0, Farthest = 26.0;
+	constexpr int32 SpareMost = 10;
 }
 
 TArray<FArkStar> SlonkArk::Sky(const TArray<FArkPlace>& Chart, const FString& Home)
@@ -85,19 +87,19 @@ TArray<FArkStar> SlonkArk::Sky(const TArray<FArkPlace>& Chart, const FString& Ho
 	return Out;
 }
 
-int32 SlonkArk::Reach(const FArkStar& Went) { return 2 * FMath::CeilToInt32((Went.Ly + 1.0) / 2.0); }
+int32 SlonkArk::Reach(const FArkStar& Went, const FArkCase& C) { return 2 * FMath::CeilToInt32((Went.Ly + 1.0 + C.Spare) / 2.0); }
 int32 SlonkArk::Side(double Off) { return FMath::Clamp(FMath::FloorToInt32(Off / 45.0), 0, 3); }
 
-bool SlonkArk::Fits(const FArkStar& S, const FArkStar& Went, EArkLine Line)
+bool SlonkArk::Fits(const FArkStar& S, const FArkStar& Went, const FArkCase& C, EArkLine Line)
 {
 	if (S.bOurs || S.Rank <= 0) { return false; }
 	switch (Line)
 	{
-	case EArkLine::Reach: return S.Ly <= Reach(Went);
+	case EArkLine::Reach: return S.Ly <= Reach(Went, C);
 	case EArkLine::Sun: return S.Hue == Went.Hue;
 	case EArkLine::Suns: return S.bTwo == Went.bTwo;
 	case EArkLine::Side: return Side(S.Off) == Side(Went.Off);
-	case EArkLine::Bright: return FMath::Abs(S.Rank - Went.Rank) <= RanksEitherWay;
+	case EArkLine::Bright: return FMath::Abs(S.Rank - Went.Rank - C.Shift) <= RanksEitherWay;
 	default: return false;
 	}
 }
@@ -105,7 +107,7 @@ bool SlonkArk::Fits(const FArkStar& S, const FArkStar& Went, EArkLine Line)
 bool SlonkArk::CouldBe(const TArray<FArkStar>& Sky, const FArkCase& C, int32 Star)
 {
 	if (!Sky.IsValidIndex(Star) || !Sky.IsValidIndex(C.Star) || Sky[Star].bOurs || Sky[Star].Rank <= 0 || (C.Been & (1 << Star)) != 0) { return false; }
-	for (int32 k = 0; k < (int32)EArkLine::Count; ++k) { if (C.Has((EArkLine)k) && !Fits(Sky[Star], Sky[C.Star], (EArkLine)k)) { return false; } }
+	for (int32 k = 0; k < (int32)EArkLine::Count; ++k) { if (C.Has((EArkLine)k) && !Fits(Sky[Star], Sky[C.Star], C, (EArkLine)k)) { return false; } }
 	return true;
 }
 
@@ -117,26 +119,44 @@ int32 SlonkArk::Left(const TArray<FArkStar>& Sky, const FArkCase& C)
 
 bool SlonkArk::InReach(const TArray<FArkStar>& Sky, const FArkCase& C, int32 Star)
 {
-	return Sky.IsValidIndex(Star) && Sky.IsValidIndex(C.Star) && (C.Been & (1 << Star)) == 0 && Fits(Sky[Star], Sky[C.Star], EArkLine::Reach);
+	return Sky.IsValidIndex(Star) && Sky.IsValidIndex(C.Star) && (C.Been & (1 << Star)) == 0 && Fits(Sky[Star], Sky[C.Star], C, EArkLine::Reach);
 }
 
-int32 SlonkArk::Choose(const TArray<FArkStar>& Sky, uint32 Seed, const TSet<int32>& Not)
+FArkCase SlonkArk::Choose(const TArray<FArkStar>& Sky, uint32 Seed, const TSet<int32>& Not)
 {
 	// By how good a puzzle it is: the whole book leaves the one and its first two lines three or more; or nearly so; or any sun to
-	// live by; or any star at all that is not ours.
-	TArray<int32> Tier[4];
+	// live by; or any star at all that is not ours. How far she could have gone past it, and where it stands among the places that the
+	// book gives for its brightness, are as the seed has them, of those that make as good a puzzle of it: were they always the same, the
+	// answer would be the last star in reach, and the middle one of five.
+	TArray<int32> Tier[4]; TMap<int32, TArray<TPair<int32, int32>>> Loose;
 	for (int32 i = 0; i < Sky.Num(); ++i)
 	{
 		const FArkStar& S = Sky[i];
 		if (S.bOurs || S.Rank <= 0 || S.Hue < 0 || Not.Contains(i)) { continue; }
 		Tier[3].Add(i);
 		if (S.Hue == 0 || S.Ly < Nearest || S.Ly > Farthest) { continue; }
-		FArkCase C; C.Star = i; const int32 First = Left(Sky, C); C.Lines = AllLines; const int32 All = Left(Sky, C);
-		Tier[All == 1 && First >= 3 ? 0 : All <= 2 && First >= 2 ? 1 : 2].Add(i);
+		int32 Best = 2;
+		for (int32 Spare = 0; Spare <= SpareMost; Spare += 2) for (int32 Shift = -RanksEitherWay; Shift <= RanksEitherWay; ++Shift)
+		{
+			FArkCase C; C.Star = i; C.Spare = Spare; C.Shift = Shift;
+			const int32 First = Left(Sky, C); C.Lines = AllLines; const int32 All = Left(Sky, C);
+			const int32 Is = All == 1 && First >= 3 ? 0 : All <= 2 && First >= 2 ? 1 : 2;
+			if (Is < Best) { Best = Is; Loose.FindOrAdd(i).Reset(); }
+			if (Is == Best) { Loose.FindOrAdd(i).Emplace(Spare, Shift); }
+		}
+		Tier[Best].Add(i);
 	}
 	uint32 H = Seed * 2654435761u; H ^= H >> 15; H *= 0x85ebca6bu; H ^= H >> 13;
-	for (const TArray<int32>& T : Tier) { if (T.Num() > 0) { return T[H % (uint32)T.Num()]; } }
-	return INDEX_NONE;
+	FArkCase Out;
+	for (const TArray<int32>& T : Tier)
+	{
+		if (T.Num() == 0) { continue; }
+		Out.Star = T[H % (uint32)T.Num()];
+		uint32 G = H * 0xc2b2ae35u; G ^= G >> 16;
+		if (const TArray<TPair<int32, int32>>* Of = Loose.Find(Out.Star)) { const TPair<int32, int32>& L = (*Of)[G % (uint32)Of->Num()]; Out.Spare = L.Key; Out.Shift = L.Value; }
+		break;
+	}
+	return Out;
 }
 
 FString SlonkArk::SunsText(const FArkStar& S)
@@ -148,7 +168,8 @@ FString SlonkArk::SunsText(const FArkStar& S)
 
 FString SlonkArk::RowText(const FArkStar& S)
 {
-	return FString::Printf(TEXT("*%s*: %.1f light-years; %s; %s"), *S.Name, S.Ly, *SunsText(S), S.Rank == 1 ? TEXT("the brightest star they had") : *FString::Printf(TEXT("the %s, %.0f degrees from their brightest"), *Nth(S.Rank), S.Off));
+	// (Nothing is rounded over a line that the book draws: 44.98 degrees is less than 45.)
+	return FString::Printf(TEXT("*%s*: %.1f light-years; %s; %s"), *S.Name, S.Ly, *SunsText(S), S.Rank == 1 ? TEXT("the brightest star they had") : *FString::Printf(TEXT("the %s, %d degrees from their brightest"), *Nth(S.Rank), FMath::FloorToInt32(S.Off)));
 }
 
 FString SlonkArk::LineText(const TArray<FArkStar>& Sky, const FArkCase& C, EArkLine Line)
@@ -157,7 +178,7 @@ FString SlonkArk::LineText(const TArray<FArkStar>& Sky, const FArkCase& C, EArkL
 	const FArkStar& W = Sky[C.Star];
 	switch (Line)
 	{
-	case EArkLine::Reach: return FString::Printf(TEXT("She could go *%d light-years*, and would then have nothing left to stop with."), Reach(W));
+	case EArkLine::Reach: return FString::Printf(TEXT("She could go *%d light-years*, and would then have nothing left to stop with."), Reach(W, C));
 	case EArkLine::Sun: return FString::Printf(TEXT("They wanted a sun that was *%s*. There is a page on why no other would do."), HueName(W.Hue));
 	case EArkLine::Suns: return W.bTwo ? TEXT("There would be *two suns* in its sky, and somebody has drawn the shadows.") : TEXT("There would be *one sun* in its sky, and a night every night.");
 	case EArkLine::Side:
@@ -167,8 +188,8 @@ FString SlonkArk::LineText(const TArray<FArkStar>& Sky, const FArkCase& C, EArkL
 	}
 	case EArkLine::Bright:
 	{
-		const int32 From = FMath::Max(W.Rank - RanksEitherWay, 1);
-		return FString::Printf(TEXT("It was *between the %s and the %s* star they had."), *Nth(From), *Nth(W.Rank + RanksEitherWay));
+		const int32 From = FMath::Max(W.Rank + C.Shift - RanksEitherWay, 1), To = FMath::Clamp(W.Rank + C.Shift + RanksEitherWay, From + 1, FMath::Max(Sky.Num() - 1, From + 1));
+		return FString::Printf(TEXT("It was *from the %s to the %s* of the stars they had."), *Nth(From), *Nth(To));
 	}
 	default: return FString();
 	}
@@ -198,8 +219,8 @@ FString SlonkArk::RivalText(const FArkCase& C, const FString& Rival)
 
 FString SlonkArk::PeopleText(int32 People)
 {
-	static const TCHAR* N[] = { TEXT("no"), TEXT("one"), TEXT("two"), TEXT("three"), TEXT("four") };
-	if (People < 1000) { return FString::Printf(TEXT("some %d hundred"), FMath::Max(FMath::RoundToInt32(People / 100.0), 1)); }
+	static const TCHAR* N[] = { TEXT("no"), TEXT("one"), TEXT("two"), TEXT("three"), TEXT("four"), TEXT("five"), TEXT("six"), TEXT("seven"), TEXT("eight"), TEXT("nine") };
+	if (People < 1000) { return FString::Printf(TEXT("some %s hundred"), N[FMath::Clamp(FMath::RoundToInt32(People / 100.0), 1, 9)]); }
 	const int32 K = FMath::Min(People / 1000, 4), H = (People % 1000) / 100;
 	return FString::Printf(TEXT("%s thousand%s"), N[K], H == 0 ? TEXT("") : H < 5 ? TEXT(" and some") : TEXT(" and a good many"));
 }
@@ -217,12 +238,18 @@ int32 SlonkArk::LostBy(const FArkCase& C, EArkWay Way)
 int32 SlonkArk::HurtBy(const FArkCase& C, EArkWay Way) { return Way == EArkWay::None || Way == SafeWay(C.Cause) ? 0 : C.Cause == EBurnedBy::Fever ? 6 : C.Cause == EBurnedBy::Works ? 2 : 0; }
 float SlonkArk::BlowBy(const FArkCase& C, EArkWay Way) { return Way == EArkWay::None || Way == SafeWay(C.Cause) ? 0.f : C.Cause == EBurnedBy::Strangers ? 40.f : C.Cause == EBurnedBy::Works ? 25.f : 0.f; }
 
+FString SlonkArk::HerText(const FArkCase& C)
+{
+	return FString(TEXT("She is a mile long, and none of her was made to come down. There is a drum in the middle of her that turns, so that they have some weight, and ")) + (IsBroken(C) ? TEXT("there was an engine behind. There is nothing behind now, and she is going nowhere.")
+		: C.Cause == EBurnedBy::Strangers && IsHarmed(C) ? TEXT("an engine behind that has been lit the once since she stopped here, and that was at us.") : TEXT("an engine behind that has not moved her since she stopped here."));
+}
+
 FString SlonkArk::HailText(EBurnedBy Cause)
 {
 	switch (Cause)
 	{
 	case EBurnedBy::War: return TEXT("Two voices answer, on two bands. Each of them says that it speaks for the ship, and that we are not to listen to the other.");
-	case EBurnedBy::Strangers: return TEXT("Nothing answers. There were three lamps lit along her when we came, and now there are none.");
+	case EBurnedBy::Strangers: return TEXT("Nothing answers. There were lamps lit along her when we came, and now there are none.");
 	case EBurnedBy::Fever: return TEXT("A voice answers, and asks whether we are well, all of us, and since when. It asks it again, before it will talk of anything else.");
 	case EBurnedBy::Works: return TEXT("A voice answers, and is glad of us. It says that they want for nothing. They are warm. They have always been warm.");
 	default: return FString();
@@ -249,7 +276,7 @@ FString SlonkArk::AboardText(const FArkCase& C)
 	case EBurnedBy::War: return FString::Printf(TEXT("There are %s of them, half on one side of the wall and half on the other, and they are the children of both sides. Each half has always known that it was the other who burned home. They have passed each other water and air through the one pipe for all this time, and never a word."), *N);
 	case EBurnedBy::Strangers: return FString::Printf(TEXT("There are %s of them, and they whisper. They were told, when they were sent off, that whoever burned home would come looking; to be dark and quiet, and to open to nobody. Nobody ever told them that they could stop."), *N);
 	case EBurnedBy::Fever: return FString::Printf(TEXT("There are %s of them. They have it still: it takes one in some hundreds each year, and they shut the door on that one, and are very kind about it. They have not a word for being well. They say *so far*."), *N);
-	case EBurnedBy::Works: return FString::Printf(TEXT("There are %s of them, brown and easy, in thin clothes. The fire is out, and it is getting cold in there, and it is the first cold that any of them has ever felt. The children think that it is wonderful."), *N);
+	case EBurnedBy::Works: return FString::Printf(TEXT("There are %s of them, brown and easy, in thin clothes. The fire is %s, and it is getting cold in there, and it is the first cold that any of them has ever felt. The children think that it is wonderful."), *N, IsBroken(C) ? TEXT("gone, and what it was in") : TEXT("out"));
 	default: return FString();
 	}
 }
@@ -261,7 +288,7 @@ FString SlonkArk::HarmText(EBurnedBy Cause)
 	case EBurnedBy::War: return TEXT("We had to do with one half of her. The other half saw it, and somebody there shut the valve.");
 	case EBurnedBy::Strangers: return TEXT("She lit her engine with us alongside. It was all that they had been saving to stop with, and some of it was ours to take, and some of it was theirs.");
 	case EBurnedBy::Fever: return TEXT("Whatever burned their cities was let on to our boat with the first of them who shook hands. Six of ours are down with it. Medical has a name for it by the evening.");
-	case EBurnedBy::Works: return TEXT("Nobody had looked at the fire in her engine since it was lit, and it goes while they are still shaking hands with us. The after third of her is open to the stars.");
+	case EBurnedBy::Works: return TEXT("Nobody had looked at the fire in her engine since it was lit, and it goes before we have been an hour aboard. The after third of her is open to the stars.");
 	default: return FString();
 	}
 }
@@ -277,7 +304,7 @@ FString SlonkArk::ToldText(const FArkCase& C)
 	case EBurnedBy::War: return FString(TEXT("It is read out at both ends of her at once, in the same words: that it was both of them. For a while nobody says anything. Then somebody goes and takes a hammer to the wall, and before long there is a hammer going on the other side of it.")) + Own;
 	case EBurnedBy::Strangers: return FString(TEXT("They hear it through to the end. It is what they have always been told. Then one of them asks whether, if it was so long ago, they might light the lamps.")) + Own;
 	case EBurnedBy::Fever: return FString(TEXT("They had thought that they were the ones who had been sent away for it. They have to be told twice that the others had it too, and stayed, and burned so that nobody else should.")) + Own;
-	case EBurnedBy::Works: return FString(TEXT("They all look at their hands. Somebody asks whether it was the same fire, and it was; and they go aft, a few at a time, to see for themselves that it is out.")) + Own;
+	case EBurnedBy::Works: return FString(TEXT("They all look at their hands. Somebody asks whether it was the same fire, and it was; and they go ")) + (IsBroken(C) ? TEXT("to the windows, a few at a time, and look at where it had been.") : TEXT("aft, a few at a time, to see for themselves that it is out.")) + Own;
 	default: return FString();
 	}
 }
@@ -304,7 +331,9 @@ int32 SlonkArk::RegardLater(const FArkCase& C)
 	case EArkFate::Home: R += C.Place == EAshesFate::Sealed ? (C.Word == EArkWord::Nothing ? -10 : 10) : -15; break;
 	case EArkFate::Settled: R += C.Cause == EBurnedBy::Works && !bKnow ? -5 : 15; break;
 	case EArkFate::Mended: R += C.Cause == EBurnedBy::Strangers || C.Cause == EBurnedBy::Fever ? 10 : 5; break;
-	case EArkFate::Marked: case EArkFate::Left: R -= 5; break;
+	case EArkFate::Marked: R -= 5; break;
+	// (Nobody has thanks for what was said to people who were then gone away from. What was said wrongly was said, all the same.)
+	case EArkFate::Left: R = FMath::Min(R, 0) - 5; break;
 	default: break;
 	}
 	return R;
@@ -316,13 +345,13 @@ FString SlonkArk::WordText(const FArkCase& C, const FString& Star)
 	FString T;
 	switch (C.Fate)
 	{
-	case EArkFate::Home: T = C.Place == EAshesFate::Sealed ? (C.Word == EArkWord::Nothing ? TEXT("They were brought home, and nobody had told them what they would see. Starfleet's people there have asked us not to do that to anybody again.") : TEXT("They were brought home. They have asked for one city to be left as it is, and for the rest to be ploughed.")) : TEXT("They were brought home. There was nothing there of theirs: it had been sold. They asked who had been let have it, and were told."); break;
+	case EArkFate::Home: T = C.Place == EAshesFate::Sealed ? (C.Word == EArkWord::Nothing ? TEXT("They were brought home, and nobody had told them what they would see. Starfleet's people there have asked us not to do that to anybody again.") : TEXT("They were brought home. They have asked for one city to be left as it is, and for the rest to be ploughed.")) : FString::Printf(TEXT("They were brought home. There was nothing there of theirs: %s, and were told."), C.Place == EAshesFate::Robbed ? TEXT("the best of it is in our hold. They asked who had been there before them") : TEXT("it had been sold. They asked who had been let have it")); break;
 	case EArkFate::Settled: T = FString::Printf(TEXT("There are lamps on the ground at %s that were not there before, all in one place. They have quarrelled over where the well should be, and nobody has died of it."), *Star); if (C.Cause == EBurnedBy::Works && !bKnow) { T += TEXT(" They have begun to build a fire to keep it warm by, and nobody had told them what the last one did. Starfleet has had to."); } break;
 	case EArkFate::Mended: T = TEXT("They have gone on. They sent us a drawing of the next star, and of themselves standing by it, which will be right in about nine hundred years."); break;
 	case EArkFate::Marked: T = TEXT("Somebody followed our buoy, and found them. There were fewer than we had said."); break;
 	default: T = TEXT("Starfleet has sent a ship to where we left them, and would like to know why it was not us."); break;
 	}
-	if (C.Fate == EArkFate::Left || C.Fate == EArkFate::Marked) { return T; }
+	if (C.Fate == EArkFate::Left) { return T; }
 	switch (C.Word)
 	{
 	case EArkWord::Log: case EArkWord::True: T += bKnow ? TEXT(" They have written down what burned home, in the front of the book, in the words that we gave them.") : TEXT(" They have written down what burned home, in the words that we gave them, and it was not so. It will be a long time before anybody can take it out again."); break;
@@ -343,13 +372,13 @@ const TCHAR* SlonkArk::FateName(EArkFate Fate)
 
 void SlonkArk::Keep(const FArkCase& C, TArray<int32>& Out)
 {
-	Out = { (int32)C.Cause, C.Said, C.bSure ? 1 : 0, (int32)C.Place, C.Star, C.Been, C.Lines, C.bSky ? 1 : 0, C.bWorked ? 1 : 0, C.Rival, C.People, C.bLooked ? 1 : 0, (int32)C.Way, (int32)C.Word, (int32)C.Fate };
+	Out = { (int32)C.Cause, C.Said, C.bSure ? 1 : 0, (int32)C.Place, C.Star, C.Been, C.Lines, C.bSky ? 1 : 0, C.bWorked ? 1 : 0, C.Rival, C.People, C.bLooked ? 1 : 0, (int32)C.Way, (int32)C.Word, (int32)C.Fate, C.Spare, C.Shift };
 }
 
 FArkCase SlonkArk::Taken(const TArray<int32>& In)
 {
 	FArkCase C;
-	if (In.Num() < 15) { return C; }
+	if (In.Num() < 17) { return C; }
 	C.Cause = (EBurnedBy)FMath::Clamp(In[0], 0, (int32)EBurnedBy::Count - 1);
 	C.Said = FMath::Clamp(In[1], FInquestCase::Untold, (int32)EBurnedBy::Count - 1); C.bSure = In[2] != 0;
 	C.Place = (EAshesFate)FMath::Clamp(In[3], 0, (int32)EAshesFate::Count - 1);
@@ -358,6 +387,7 @@ FArkCase SlonkArk::Taken(const TArray<int32>& In)
 	C.Way = (EArkWay)FMath::Clamp(In[12], 0, (int32)EArkWay::Count - 1);
 	C.Word = (EArkWord)FMath::Clamp(In[13], 0, (int32)EArkWord::Count - 1);
 	C.Fate = (EArkFate)FMath::Clamp(In[14], 0, (int32)EArkFate::Count - 1);
+	C.Spare = FMath::Clamp(In[15], 0, SpareMost); C.Shift = FMath::Clamp(In[16], -RanksEitherWay, RanksEitherWay);
 	return C;
 }
 
@@ -498,7 +528,7 @@ void AArk::BeginPlay()
 			const bool bLit = R.FRand() < 0.34f;
 			if (!bLit || (Cause == EBurnedBy::Fever && k < ArkLampsRound / 3)) { continue; }
 			const double A = 2.0 * UE_DOUBLE_PI * (k + 0.5 + 0.2 * R.FRandRange(-1.f, 1.f)) / ArkLampsRound; const FVector Out(0.0, FMath::Cos(A), FMath::Sin(A));
-			Lamps->AddInstance(FTransform(FRotationMatrix::MakeFromXZ(FVector::ForwardVector, Out).ToQuat(), Out * (DrumCm + 60.0) + FVector(FMath::Lerp(DrumFrom, DrumTo, (Row + 0.5) / ArkLampRows) + R.FRandRange(-2500.f, 2500.f), 0.0, 0.0), FVector(R.FRandRange(10.f, 26.f), 5.0, 2.0)));
+			Lamps->AddInstance(FTransform(FRotationMatrix::MakeFromXZ(FVector::ForwardVector, Out).ToQuat(), Out * (DrumCm + 60.0) + FVector(FMath::Lerp(DrumFrom, DrumTo, (Row + 0.5) / ArkLampRows) + R.FRandRange(-2500.f, 2500.f), 0.0, 0.0), FVector(R.FRandRange(24.f, 60.f), 11.0, 2.0)));
 		}
 	}
 	if (bGone) { for (UStaticMeshComponent* C : After) { C->SetVisibility(false); } Fire->SetVisibility(false); }
@@ -575,11 +605,19 @@ void AArk::Tick(float DeltaTime)
 		SetActorLocation(GetActorLocation() - Slid + Now, false, nullptr, ETeleportType::TeleportPhysics); Slid = Now;
 	}
 	Drum->AddRelativeRotation(FRotator(0.0, 0.0, TurnDegS * DeltaTime));
+	// A beam gets a hold of her, and nothing comes of that: the ship's, or her shuttle's.
+	BeamCooldown -= DeltaTime;
+	for (TActorIterator<AStarshipPawn> It(GetWorld()); It; ++It)
+	{
+		if (!(It->TractorBeam && It->TractorBeam->IsBeamActive() && It->TractorBeam->Target == this)) { continue; }
+		It->TractorBeam->Release();
+		if (BeamCooldown <= 0.f && S->Systems) { BeamCooldown = 4.f; S->Systems->Report(EStation::Engineering, TEXT("The beam has a hold of her, Captain, and it is we who are moving. She is a mile long."), FLinearColor(1.f, 0.75f, 0.5f)); }
+	}
 	// (With the board open over the view, what there is to be seen of what was done from it is still to begin.)
 	const bool bTaken = IsViewTaken(); if (bTaken) { Waited += DeltaTime; }
 	if (FlareAge > 0.f || (FlareAge == 0.f && !bTaken)) { FlareAge += DeltaTime; }
 	if (EndAge > 0.f || (EndAge == 0.f && !bTaken && FlareAge < 0.f)) { EndAge += DeltaTime; }
-	float WantHot = Cause == EBurnedBy::Works && !bGone && !IsOver() ? 14.f + 3.f * FMath::Sin(ArriveAge * 1.7f) : 0.f;
+	float WantHot = Cause == EBurnedBy::Works && !bGone && !bOut && !IsOver() ? 14.f + 3.f * FMath::Sin(ArriveAge * 1.7f) : 0.f;
 	if (FlareAge > 0.f)
 	{
 		WantHot = bGoes ? 260.f * FMath::Min(FlareAge / 2.f, 1.f) : 180.f * (1.f - FMath::SmoothStep(5.f, 8.f, FlareAge));
@@ -599,7 +637,7 @@ void AArk::Tick(float DeltaTime)
 		if (EndAge > 6.f) { AddActorWorldOffset(Frame->GetForwardVector() * FMath::Min(FMath::Square(EndAge - 6.0) * 260.0, 3.0e6) * DeltaTime, false, nullptr, ETeleportType::TeleportPhysics); }
 	}
 	Hot = FMath::FInterpTo(Hot, WantHot, DeltaTime, 1.8f);
-	Bright = FMath::FInterpTo(Bright, bDark ? 0.f : EndAge > 0.f && Fate != EArkFate::Left ? 46.f : 26.f, DeltaTime, bDark ? 5.f : 0.7f);
+	Bright = FMath::FInterpTo(Bright, bDark ? 0.f : EndAge > 0.f && Fate != EArkFate::Left ? 90.f : 60.f, DeltaTime, bDark ? 5.f : 0.7f);
 	if (LampMat) { LampMat->SetScalarParameterValue(TEXT("Intensity"), Bright); }
 	if (FireMat) { FireMat->SetScalarParameterValue(TEXT("Intensity"), Hot); }
 }

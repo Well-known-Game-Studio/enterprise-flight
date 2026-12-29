@@ -136,7 +136,7 @@ void UMissionPanel::SetCourseTo(const FString& Dest, const FMission* Sel, bool b
 	{
 		bOk = H->SetNavTargetByName(Dest);
 		// (A world of a star she has not been to since the ship was taken up again is on nobody's chart yet: its star is.)
-		const FString Star = !bOk && bWorld ? UMissionSubsystem::StarOf(Dest) : FString();
+		const FString Star = !bOk && bWorld && M ? M->StarBy(Dest) : FString();
 		if (!Star.IsEmpty() && H->SetNavTargetByName(Star)) { bOk = true; Said = FString::Printf(TEXT("Course laid in for %s. %s will be on the chart when we are there"), *Star, *Dest); }
 		else { Said = bOk ? FString::Printf(TEXT("Course laid in for %s"), *Dest) : FString::Printf(TEXT("%s is not on the chart (out of the system, or away)"), *Dest); }
 	}
@@ -929,7 +929,7 @@ bool UMissionPanel::Do(int32 Index)
 	if (!bOk) { CameOf.bGood = false; CameOf.Tag = TEXT("Not done"); CameOf.Text = Sentence(Reply) + TEXT("."); CameOf.Check.Reset(); Say(Reply, false); return false; }
 	CameOf.bGood = Out.bSuccess; CameOf.Tag = bOrder ? TEXT("Ordered") : Out.bSuccess ? TEXT("Carried") : TEXT("Failed"); CameOf.Text = Out.Text; CameOf.Check = bOrder ? FString() : Out.CheckSummary;
 	Say(Out.CheckSummary, Out.bSuccess, 12.f);
-	Say(Out.Text, Out.bSuccess, 14.f);
+	Say(SlonkProse::Plain(Out.Text), Out.bSuccess, 14.f);   // (a notice has no way to mark a word)
 	Option = -1;
 	return true;
 }

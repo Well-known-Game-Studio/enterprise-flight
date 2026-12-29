@@ -175,7 +175,7 @@ TArray<FAssizeDeed> SlonkAssize::Call(const TArray<FMission>& Record)
 	{
 		const FMission& M = Record[i];
 		if (M.IsOpen() || M.State == EMissionState::Expired || M.Kind == EMissionKind::Assize || Heard.Contains(M.Id)) { continue; }
-		if ((M.FollowAtHours > 0.0 && !M.Marks.Contains(FName(TEXT("Stirring")))) || (M.Kind == EMissionKind::Impact && !M.bRockResolved)) { continue; }   // (what came of it is not known yet)
+		if ((M.FollowAtHours > 0.0 && !M.Marks.Contains(FName(TEXT("Stirring"))) && !M.Marks.Contains(FName(TEXT("Finding")))) || (M.Kind == EMissionKind::Impact && !M.bRockResolved)) { continue; }   // (what came of it is not known yet)
 		FAssizeDeed D; D.Mission = M.Id; D.Facts = FactsOf(M);
 		const int32 Good = White(D.Facts);
 		if (Good == 0 || Good > 3) { continue; }   // (what is all to the good, or as good as, wants no answering for; nor what is all bad)

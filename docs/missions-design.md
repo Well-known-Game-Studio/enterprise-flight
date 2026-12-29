@@ -639,8 +639,8 @@ Some of the worlds that burned were left by somebody first. Where it was a war, 
 (`SlonkArk::Leaves`: a world that was taken let nobody go), a book turns up a day or three after the last word of what still ran
 over the place; or after the last word of the inquest, where it was strangers, who leave nothing running (`BookTurnsUp`). It is the
 book of a ship, kept by those who built her and were not going, and it says where she was bound, in the words of people who had
-their own names for the stars. There is none where the captain left the place out of the log: nobody has been there to find it. The
-rules are in `Ark.h`, with nothing of the world in them.
+their own names for the stars. There is none where the captain left the place out of the log, or where none of the twelve who were
+working there came out of it: nobody has been there to find it. The rules are in `Ark.h`, with nothing of the world in them.
 
 **The first half is a star.** The book has five lines about it. Each is a true thing about one star of our own chart as it stood in
 *their* sky, worked out from where the stars are:
@@ -654,8 +654,10 @@ rules are in `Ark.h`, with nothing of the world in them.
 | how bright it was | its place among the stars of that sky, two either way |
 
 The first two are copied out before the captain is called. From most burned worlds they leave three or four stars, and the whole
-book leaves one (`Choose` looks for a star that makes it so). A star that people of ours live by is none of them: she would have
-been seen.
+book leaves one (`Choose` looks for a star that makes it so). How far she could have gone past the star, and where it stands among
+the five places that the book gives for its brightness, are different from one book to another: were they always the same, the
+answer would be the last star in reach and the middle one of the five. A star that people of ours live by, or have come to live by
+since, is none of them: she would have been seen.
 
 | What can be done | Hours | |
 | --- | --- | --- |
@@ -671,7 +673,8 @@ There is no answer to press. The ship *goes* there: a course can be laid in from
 off, and what it cost is the voyage; the board never says which is the right one. The salvager who had a claim on the place has
 read the book too, and is as long on the way as anybody would be, after making up her mind for six days (fourteen, where a buoy was
 set and she has only what she remembers). From then on she takes two hundred of them off every third day, to be sold: there were
-four thousand. After ninety days nobody is looking any longer. The board has the days that have gone by; how many are left in her
+four thousand. After ninety days it is too late to go, and the board says so from the first. Where the place was hers to empty, and
+what she took from it was not safe to take, she is not the one: she had sold the book by then. The board has the days that have gone by; how many are left in her
 nobody knows till she is found.
 
 **The second half is the ship** (`AArk`): a mile of her, a drum that turns and an engine that has gone cold, and very few lamps. What
@@ -683,7 +686,7 @@ wrong thing is led wrong by the ship's own log, till she is gone over from outsi
 | A war | two voices, each of which says not to listen to the other | at both ends at once | the half that was not come to shuts the valve: a quarter are lost |
 | Strangers | nobody answers, and the lamps go out | lie off dark and silent till they come | she lights her engine alongside: a tenth lost, and 40 to the ship |
 | A fever | asked whether we are all well, and since when | in suits, and nobody let in or out | six of ours are down with it |
-| A failed machine | they are warm, and have always been warm | in by the engine, and its fire put out first | it goes: a third lost, two of ours hurt, and 25 to the ship |
+| A failed machine | they are warm, and have always been warm | in by the engine, and its fire put out first | it goes: a third lost, two of ours hurt, and 25 to the ship. She has no engine any more, and cannot be mended |
 
 Hailing her costs nothing; going over her from outside takes an hour and is certain. The first says what the second explains. Going
 in at the door, like anybody, is right for none of them.
@@ -705,8 +708,10 @@ does not say which is right.
 | on, in their own ship, mended (a check at 84, 4 hours) | 5; 10 for those who would open to nobody, and those who cannot be let out among others |
 | nowhere, with a buoy by them | −5, and 15 less at once |
 
-Finding them is worth 25 at once, 15 less if it was at their cost. Gone away from with nobody spoken to is −10, and −5 with them
-half known. Taken up again after a load, a ship that was found is still found, and there are the days to go back to her in.
+Finding them is worth 25 at once, 15 less if she was gone aboard by a wrong way, whoever it was that paid for it. Gone away from
+with nobody spoken to is −10, and −5 with them half known; and −5 again when Starfleet has had to send somebody else. There are no
+thanks then for what they were told, but what they were told wrongly still counts. The board says that a word can cost, that a buoy
+does, and that to go to warp is to leave them, before any of it is done. Taken up again after a load, a ship that was found is still found, and there are the days to go back to her in.
 
 ## 15. Later
 

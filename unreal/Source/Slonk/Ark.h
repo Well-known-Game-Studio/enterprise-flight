@@ -70,6 +70,8 @@ struct FArkCase
 	bool bSure = false;
 	EAshesFate Place = EAshesFate::Open;
 	int32 Star = INDEX_NONE;          // where she is, in the chart's order
+	int32 Spare = 0;                  // light-years that she could have gone beyond it
+	int32 Shift = 0;                  // how far the middle of the places the book gives for its brightness is from its own
 	int32 Been = 0;                   // the stars that have been looked at (bits, in that order)
 	int32 Lines = 1 | 2;              // the lines that have been read (bits by EArkLine): the first two are the ones anybody would copy out
 	bool bSky = false;                // their sky has been laid over our chart
@@ -83,7 +85,7 @@ struct FArkCase
 	bool Has(EArkLine L) const { return (Lines & (1 << (int32)L)) != 0; }
 	bool operator==(const FArkCase& O) const
 	{
-		return Cause == O.Cause && Said == O.Said && bSure == O.bSure && Place == O.Place && Star == O.Star && Been == O.Been && Lines == O.Lines && bSky == O.bSky && bWorked == O.bWorked && Rival == O.Rival && People == O.People
+		return Cause == O.Cause && Said == O.Said && bSure == O.bSure && Place == O.Place && Star == O.Star && Spare == O.Spare && Shift == O.Shift && Been == O.Been && Lines == O.Lines && bSky == O.bSky && bWorked == O.bWorked && Rival == O.Rival && People == O.People
 			&& bLooked == O.bLooked && Way == O.Way && Word == O.Word && Fate == O.Fate;
 	}
 };
@@ -100,15 +102,16 @@ namespace SlonkArk
 
 	/** The chart's stars from one of them (Home, by name: it is in the list, and is left out of what is seen from it: Ly 0, Rank 0). */
 	SLONK_API TArray<FArkStar> Sky(const TArray<FArkPlace>& Chart, const FString& Home);
-	/** Which of them they made for: a sun to live by, none of ours, not too near to have been burned with the rest nor too far; one that
-	 *  the first two lines of the book leave a choice about, and the whole of it does not, when there is such a one. */
-	SLONK_API int32 Choose(const TArray<FArkStar>& Sky, uint32 Seed, const TSet<int32>& Not = {});
-	/** Light-years she could go, by the star she went to. */
-	SLONK_API int32 Reach(const FArkStar& Went);
+	/** Which of them they made for (Star; none, where there is no star to go to), and how loosely the book has it (Spare, Shift): a sun
+	 *  to live by, none of ours, not too near to have been burned with the rest nor too far; one that the first two lines of the book
+	 *  leave a choice about, and the whole of it does not, when there is such a one. */
+	SLONK_API FArkCase Choose(const TArray<FArkStar>& Sky, uint32 Seed, const TSet<int32>& Not = {});
+	/** Light-years she could go: to the star she went to, and some way on. */
+	SLONK_API int32 Reach(const FArkStar& Went, const FArkCase& C);
 	/** Which way over their sky, in eighths of a turn from the brightest star: 0..3. */
 	SLONK_API int32 Side(double Off);
 	/** Whether a star is one the book could mean, by one line of it; and by all that has been read, where nobody has been yet. */
-	SLONK_API bool Fits(const FArkStar& S, const FArkStar& Went, EArkLine Line);
+	SLONK_API bool Fits(const FArkStar& S, const FArkStar& Went, const FArkCase& C, EArkLine Line);
 	SLONK_API bool CouldBe(const TArray<FArkStar>& Sky, const FArkCase& C, int32 Star);
 	/** Whether she could have got there at all, which is what the board lists: nobody has said more of it than that. */
 	SLONK_API bool InReach(const TArray<FArkStar>& Sky, const FArkCase& C, int32 Star);
@@ -129,6 +132,9 @@ namespace SlonkArk
 	SLONK_API int32 LostBy(const FArkCase& C, EArkWay Way);
 	SLONK_API int32 HurtBy(const FArkCase& C, EArkWay Way);
 	SLONK_API float BlowBy(const FArkCase& C, EArkWay Way);
+	/** She was gone aboard by some other way than the safe one; and by that has no engine any more. */
+	inline bool IsHarmed(const FArkCase& C) { return C.Way != EArkWay::None && C.Way != SafeWay(C.Cause); }
+	inline bool IsBroken(const FArkCase& C) { return C.Cause == EBurnedBy::Works && IsHarmed(C); }
 	/** Our log has it right: it was put down rightly, or Starfleet's people have put it right since. */
 	inline bool IsLogRight(const FArkCase& C) { return C.bSure || C.Said == (int32)C.Cause; }
 	/** What the log has it was, as it stands now (as FInquestCase::Said). */
@@ -136,6 +142,8 @@ namespace SlonkArk
 	/** What they were told was so. */
 	inline bool KnowsTruth(const FArkCase& C) { return C.Word == EArkWord::True || (C.Word == EArkWord::Log && IsLogRight(C)); }
 
+	/** What there is of her, as it stands now. */
+	SLONK_API FString HerText(const FArkCase& C);
 	/** What answers a hail; what is seen from outside, gone over; what is found aboard; and what happened, gone aboard wrong. */
 	SLONK_API FString HailText(EBurnedBy Cause);
 	SLONK_API FString LookText(EBurnedBy Cause);
@@ -180,6 +188,8 @@ public:
 	/** The lamps along her put out, or lit again. */
 	void SetDark(bool bInDark) { bDark = bInDark; }
 	bool IsDark() const { return bDark; }
+	/** The fire that should not be in her engine, put out. */
+	void PutOut() { bOut = true; }
 	/** Her engine is lit with the ship alongside; or it goes, and the after part of her with it. */
 	void Flare(bool bGoes);
 	/** It is settled where they go: on, by her own engine, or nowhere in her. */
@@ -216,6 +226,6 @@ private:
 	EBurnedBy Cause = EBurnedBy::War;
 	EArkFate Fate = EArkFate::Open;
 	FVector OffShip = FVector::ZeroVector, Slid = FVector::ZeroVector;
-	bool bDark = false, bArriving = true, bGone = false, bGoes = false;
-	float ArriveAge = 0.f, FlareAge = -1.f, EndAge = -1.f, Bright = 0.f, Hot = 0.f, Waited = 0.f, Refused = 0.f;
+	bool bDark = false, bArriving = true, bGone = false, bGoes = false, bOut = false;
+	float ArriveAge = 0.f, FlareAge = -1.f, EndAge = -1.f, Bright = 0.f, Hot = 0.f, Waited = 0.f, Refused = 0.f, BeamCooldown = 0.f;
 };

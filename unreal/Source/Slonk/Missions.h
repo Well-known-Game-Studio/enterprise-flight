@@ -245,6 +245,7 @@ enum class EGlassOutcome : uint8 { Struck = 0, Broken };
 /** And what they did to a thing left running over a burned world: the first shot into it, as much again, and the shot that broke it. */
 enum class ESentryOutcome : uint8 { Struck = 0, Again, Broken };
 struct FSentryState;
+struct FArkCase;
 struct FArkPlace;
 struct FArkStar;
 /** What the helm is to do about something that has just come up: let go of the rote, or take all the way off her. */
@@ -291,6 +292,8 @@ public:
 	double TravelDays(const FMission& M) const;
 	/** The star a world goes round, by the world's name ("Vashti" of "Vashti II"): empty when it is not named so. */
 	static FString StarOf(const FString& World);
+	/** The same by the chart, where the star may have been given a name that ends as a world's does ("Sigma V"). */
+	FString StarBy(const FString& World) const;
 	/** How long an inquest, or what still runs, waits for her to come: some days, and never fewer than it takes. */
 	double DaysToCome(const FMission& M) const;
 	/** The sector's own happenings (exploration): an event of this kind now, active at once; -1 when it cannot be made. */
@@ -347,6 +350,8 @@ public:
 	bool IsAtSentry() const;
 	/** She lies by a ship full of people who got away from a burned world. */
 	bool IsAtArk() const;
+	/** One of them is by this star, and has not been found yet. */
+	bool IsArkBy(const FString& Star) const;
 	/** Something has just come alongside: the helm's rote is to be let go, the once (an autopilot leg that went to
 	 *  warp of itself would leave it astern unasked). Or it stands where it is, and she must stop to be by it. */
 	EHelmStop TakeHelmStop() { const EHelmStop Stop = HelmStop; HelmStop = EHelmStop::None; return Stop; }
@@ -592,7 +597,9 @@ private:
 	/** Where they went (Ark.h): the star that they made for (none: INDEX_NONE); the days
 	 *  since the book was opened; whether there is one to turn up at a place, and the board told of it; the words of the board; the
 	 *  days going by, a star come to; she found; what an act came to; gone away from; how it was left; and the word that came of it. */
-	int32 ArkStarFor(const FString& World) const;
+	FArkCase ArkStarFor(const FString& World) const;
+	/** The chart, with every star that people of ours live by by now marked so (but not Hers: she was there before them). */
+	TArray<FArkPlace> ArkPlaces(int32 Hers) const;
 	double ArkDays(const FMission& M) const;
 	bool BookTurnsUp(const FMission& M) const;
 	void BookFollows(int32 Index);

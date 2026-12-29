@@ -510,6 +510,7 @@ void UExplorationSubsystem::RollEvents(FCatalogueEntry& E)
 	if (!M || M->IsDevQuiet()) { return; }
 	// One thing at a time: an encounter already open keeps the rest for the next visit.
 	for (const FMission& X : M->GetMissions()) { if (UMissionSubsystem::IsInHand(X)) { return; } }
+	if (M->IsArkBy(E.Name())) { return; }   // (nor is she who is about to be found here to be found in a crowd)
 	// A first contact: always in the first system charted, then one in two.
 	if (!E.bContactRolled)
 	{
