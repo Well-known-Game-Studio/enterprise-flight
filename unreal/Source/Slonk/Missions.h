@@ -12,7 +12,7 @@
 #include "Missions.generated.h"
 
 UENUM(BlueprintType)
-enum class EMissionKind : uint8 { Survey = 0, Rescue, Diplomacy, Delivery, Anomaly, Medical, Patrol, Contact, Derelict, Smuggler, Support, Assist, Explore, FirstContact, PreWarp, Beacon, Outpost, Colony, Starbase, Impact, TimeLoop, Leviathan, GlassWorld, LostBoat, Assize, StarStorm, Inquest, Sentry, Ark, Count UMETA(Hidden) };
+enum class EMissionKind : uint8 { Survey = 0, Rescue, Diplomacy, Delivery, Anomaly, Medical, Patrol, Contact, Derelict, Smuggler, Support, Assist, Explore, FirstContact, PreWarp, Beacon, Outpost, Colony, Starbase, Impact, TimeLoop, Leviathan, GlassWorld, LostBoat, Assize, StarStorm, Inquest, Sentry, Ark, Hand, Count UMETA(Hidden) };
 
 UENUM(BlueprintType)
 enum class EMissionSource : uint8 { Starfleet = 0, Starbase, Event, Fleet, Count UMETA(Hidden) };
@@ -146,7 +146,8 @@ struct FMission
 	/** An impact: hours of ship's time from the making to the rock's landing. */
 	UPROPERTY(BlueprintReadOnly) double ImpactHours = 0.0;
 	/** What still runs, or an inquest: the days there were to come in, by how far off she was when it was raised (or taken up again).
-	 *  Where they went: the days that have gone by since the book was opened, till she is found; and then the same. */
+	 *  Where they went: the days that have gone by since the book was opened, till she is found; and then the same.
+	 *  The same hand: the days that are left till the calendars are sold. */
 	UPROPERTY(BlueprintReadOnly) double ComeDays = 0.0;
 	/** An impact: the rock itself is done with (gone wide, broken or landed), whatever became of the mission. */
 	UPROPERTY() bool bRockResolved = false;
@@ -167,10 +168,12 @@ struct FMission
 	UPROPERTY(BlueprintReadOnly) FName Exit;
 	/** The particulars rolled for this one (which answer is the right one, and the like). */
 	UPROPERTY() int32 Secret = 0;
-	/** How things stand in a mission that keeps a state of its own (SlonkGlass::Keep, SlonkBoat::Keep, SlonkAssize::Keep, SlonkStarStorm::Keep, SlonkInquest::Keep, SlonkSentry::Keep, SlonkArk::Keep), and what
+	/** How things stand in a mission that keeps a state of its own (SlonkGlass::Keep, SlonkBoat::Keep, SlonkAssize::Keep, SlonkStarStorm::Keep, SlonkInquest::Keep, SlonkSentry::Keep, SlonkArk::Keep, SlonkHand::Keep), and what
 	 *  has come of each act so far, a line an act, for the board. */
 	UPROPERTY() TArray<int32> Gauges;
 	UPROPERTY(BlueprintReadOnly) TArray<FString> Chronicle;
+	/** The same hand: the worlds whose calendars there are, in the order of its rows (SlonkHand::Keep). */
+	UPROPERTY() TArray<FString> Places;
 	/** The ship's hour at which what follows from a mission she went away from is known (0: nothing to come). */
 	UPROPERTY() double FollowAtHours = 0.0;
 	/** Another ship it will come to, if this one goes away from it: the next to meet an hour, or a salvager with a claim. */
@@ -237,6 +240,7 @@ struct FFleetRequest;
 class UFleetSubsystem;
 class UExplorationSubsystem;
 class UFrontierSubsystem;
+class APlanetBody;
 enum class EImpactOutcome : uint8;
 /** What the ship's own guns did to a leviathan alongside: the first shot into it, and the shot that turned it. */
 enum class ELeviathanOutcome : uint8 { Struck = 0, Driven };
@@ -248,6 +252,8 @@ struct FSentryState;
 struct FArkCase;
 struct FArkPlace;
 struct FArkStar;
+struct FHandCase;
+struct FHandWitness;
 /** What the helm is to do about something that has just come up: let go of the rote, or take all the way off her. */
 enum class EHelmStop : uint8 { None = 0, Rote, All };
 
@@ -316,6 +322,14 @@ public:
 	TArray<FArkStar> ArkSky(const FMission& M) const;
 	/** Where she might be, as the board has it, nearest their world first: what she could have reached, or what the book still fits, less where we have been. None till their sky is on the chart. */
 	TArray<FArkStar> ArkMight(const FMission& M) const;
+	/** The calendars of those who live round about a burned world, on the board now: -1 where the ship has something in hand, or there is
+	 *  one open; -2 where there is nobody that it could have been, or too few to tell by. */
+	int32 RaiseHand(const FString& World);
+	/** Whose hand it might have been, by what has been read, in the order of the rows; less where we have been. None once they are found. */
+	TArray<int32> HandMight(const FMission& M) const;
+	/** Where the board of a mission that is at one of several places has a course to, each with its days. */
+	struct FCourse { FString To; bool bWorld = false; double Days = -1.0; };
+	TArray<FCourse> CoursesFor(const FMission& M) const;
 	/** The days that it is to a star from where the ship is, at warp 7; -1 where there is none of that name. */
 	double DaysTo(const FString& Star) const;
 	/** Something of space's own that the ship is in the middle of, so that nothing else is brought to her. (A burned world that she
@@ -352,6 +366,8 @@ public:
 	bool IsAtArk() const;
 	/** One of them is by this star, and has not been found yet. */
 	bool IsArkBy(const FString& Star) const;
+	/** Those who burned a world live by this star, and have not been come to yet. */
+	bool IsHandAt(const FString& Star) const;
 	/** Something has just come alongside: the helm's rote is to be let go, the once (an autopilot leg that went to
 	 *  warp of itself would leave it astern unasked). Or it stands where it is, and she must stop to be by it. */
 	EHelmStop TakeHelmStop() { const EHelmStop Stop = HelmStop; HelmStop = EHelmStop::None; return Stop; }
@@ -611,6 +627,29 @@ private:
 	void LeaveArk(FMission& M);
 	void EndArk(FMission& M);
 	void ArkFollows(FMission& M);
+	/** The same hand (Hand.h): who lives round about, and what each of them has written; the last ship that got away from there; whether
+	 *  the calendars turn up, and the board told of them; the words of the board; the days going by, a world come to; they found; what an
+	 *  act came to; how it was left; and the word that came of it. */
+	TArray<FHandWitness> HandNear(const FString& World, int32 ByTheGlass) const;
+	/** The stars of the catalogue round about a world, from the nearest: how far, and which. */
+	TArray<TPair<double, FString>> StarsRound(const FString& World, double Ly) const;
+	/** Who lives by one more of them is looked up, if there is need to: it takes a tenth of a second, and there are days for it. */
+	void LookUpOne(const FString& World);
+	FHandCase HandFor(const FString& World, TArray<FString>& OutWorlds) const;
+	const FMission* ArkFrom(const FString& World) const;
+	bool HandTurnsUp(const FMission& M) const;
+	void HandComes(int32 Index);
+	FString HandText(const FMission& M) const;
+	void RefreshHand(FMission& M);
+	void AdvanceHand(FMission& M, const FMissionShipState& Ship, bool bLook);
+	void FindHand(FMission& M);
+	void HandAfter(FMission& M, const FMissionOption& O, bool bSuccess);
+	void EndHand(FMission& M);
+	void HandFollows(FMission& M);
+	/** The lamps of a world put out for its night of mourning, and lit again after it (seconds since; under 0 for none). */
+	TWeakObjectPtr<APlanetBody> Hushed;
+	float HushAge = -1.f;
+	float HushLeaves() const;
 	/** The storm the mission being made is of (RaiseStorm); none with no strength. */
 	FWorldStorm StormToTell;
 	/** Closed from outside the captain's choices (the rock missed): complete, paid, reported. */

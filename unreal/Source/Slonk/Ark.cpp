@@ -211,7 +211,7 @@ FString SlonkArk::RivalText(const FArkCase& C, const FString& Rival)
 	switch (C.Cause)
 	{
 	case EBurnedBy::War: return T + TEXT(" She had dealt with the one half of them only, who had told her that the other was not worth the asking. She went when she saw us.");
-	case EBurnedBy::Strangers: return T + TEXT(" She is burned black down one side, and went when she saw us. Those who are left have been told, now, that they were right about everything.");
+	case EBurnedBy::Strangers: return T + TEXT(" She has a hole in her, cut from the inside, and went when she saw us. Those who are left have been told, now, that they were right about everything.");
 	case EBurnedBy::Fever: return T + TEXT(" She is lying a light-minute off with her engines cold. Nobody aboard her answers.");
 	default: return T + TEXT(" She went in a hurry, with her hold still open. Somebody must have shown her what they warm their hands at.");
 	}
@@ -273,7 +273,7 @@ FString SlonkArk::AboardText(const FArkCase& C)
 	const FString N = PeopleText(C.People);
 	switch (C.Cause)
 	{
-	case EBurnedBy::War: return IsHarmed(C) ? FString::Printf(TEXT("There are %s of them. One side of the wall is as full as it was, and the other is not. They are the children of both sides, and each half has always known that it was the other who burned home. They had passed each other water and air through the one pipe for all this time, and never a word, till today."), *N)
+	case EBurnedBy::War: return IsHarmed(C) || C.People < FArkCase::Started ? FString::Printf(TEXT("There are %s of them. One side of the wall is as full as it was, and the other is not. They are the children of both sides, and each half has always known that it was the other who burned home. They had passed each other water and air through the one pipe for all this time, and never a word%s"), *N, IsHarmed(C) ? TEXT(", till today.") : TEXT("."))
 		: FString::Printf(TEXT("There are %s of them, half on one side of the wall and half on the other, and they are the children of both sides. Each half has always known that it was the other who burned home. They have passed each other water and air through the one pipe for all this time, and never a word."), *N);
 	case EBurnedBy::Strangers: return FString::Printf(TEXT("There are %s of them, and they whisper. They were told, when they were sent off, that whoever burned home would come looking; to be dark and quiet, and to open to nobody. Nobody ever told them that they could stop."), *N);
 	case EBurnedBy::Fever: return FString::Printf(TEXT("There are %s of them. They have it still: it takes one in some hundreds each year, and they shut the door on that one, and are very kind about it. They have not a word for being well. They say *so far*."), *N);
@@ -303,7 +303,7 @@ FString SlonkArk::ToldText(const FArkCase& C)
 	switch (C.Cause)
 	{
 	case EBurnedBy::War: return FString(TEXT("It is read out at both ends of her at once, in the same words: that it was both of them. For a while nobody says anything. Then somebody goes and takes a hammer to the wall, and before long there is a hammer going on the other side of it.")) + Own;
-	case EBurnedBy::Strangers: return FString(TEXT("They hear it through to the end. It is what they have always been told. Then one of them asks whether, if it was so long ago, they might light the lamps.")) + Own;
+	case EBurnedBy::Strangers: return FString(TEXT("They hear it through to the end. It is what they have always been told. Then one of them asks whether, if it was so long ago, ")) + (IsHarmed(C) ? TEXT("they might light the lamps.") : TEXT("they might stop whispering.")) + Own;
 	case EBurnedBy::Fever: return FString(TEXT("They had thought that they were the ones who had been sent away for it. They have to be told twice that the others had it too, and stayed, and burned so that nobody else should.")) + Own;
 	case EBurnedBy::Works: return FString(TEXT("They all look at their hands. Somebody asks whether it was the same fire, and it was; and they go ")) + (IsBroken(C) ? TEXT("to the windows, a few at a time, and look at where it had been.") : TEXT("aft, a few at a time, to see for themselves that it is out.")) + Own;
 	default: return FString();
@@ -564,7 +564,6 @@ void AArk::End(EArkFate InFate)
 {
 	if (IsOver()) { return; }
 	EndAge = 0.f; Fate = InFate; Waited = 0.f;
-	if (Fate != EArkFate::Left) { bDark = false; }
 }
 
 float AArk::TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser)

@@ -62,6 +62,7 @@ Most missions are one to three situations and a few choices. A rarer kind is a p
 | Who burned them | every city on a world went to glass, and there are ten hours to work out why |
 | What still runs | people are digging on that world, and something over it fires on whatever it does not know |
 | Where they went | four thousand of them got away, and their book says to which star, by the names that they had for the stars |
+| The same hand | every people round about wrote down the night that a new star came, and one of them wrote it down too soon |
 
 ## Science
 

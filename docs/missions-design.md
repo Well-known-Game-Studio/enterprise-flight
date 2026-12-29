@@ -713,7 +713,76 @@ with nobody spoken to is −10, and −5 with them half known; and −5 again wh
 thanks then for what they were told, but what they were told wrongly still counts. The board says that a word can cost, that a buoy
 does, and that to go to warp is to leave them, before any of it is done. Taken up again after a load, a ship that was found is still found, and there are the days to go back to her in.
 
-## 15. Later
+## 15. A puzzle in arithmetic: the same hand
+
+Whoever burned a world came from somewhere, and where it was strangers nobody knows from where. But a burning world is a new star in
+everybody's sky, and its light goes a light-year in a year. Every people round about saw it on the night that the light got to them,
+and wrote that down, and many of them count their years from it. **Only those who did it can have written it down too soon.** The
+rules are in `Hand.h`, with nothing of the world in them.
+
+An Orion trader has a drawer of old calendars, and it turns up a day or three after the last word of those who got away, or of the
+inquest itself where there was no ship to look for (`HandTurnsUp`). There is none where the captain left the place out of the log.
+A world that was *taken* has a drawer too, and that is the rare one.
+
+**The first half is a sum.** The board has a line for each people whose calendar has been read: how far they live from the burned
+world, and how many years ago the night of the star was. The peoples are those of the chart (`UExplorationSubsystem::PeoplesAt`, the
+six nearest within thirty light-years), how far they are is how far they are, and a year of theirs is as long as their world
+takes to go round its sun. Two of ours are always there, in our own years: Vulcan, and Earth, or Andoria where Earth was not looking
+up yet. Years ago and light-years added together say when it must have burned, and for all but one of them that comes to the same
+year, or later.
+
+- The glass over the ground says it only to a hundred years (to ten, under a thousand), so it cannot be told by that alone.
+- The first to have written of it is as a rule not who it was: they only live nearer. (`Draw` chooses who did it, and when their ships
+  came home, so that it is so wherever it can be.)
+- One of them was a lifetime late in looking up. Too late is no crime.
+- It is at least four years too soon by all the rest, so that no rounding of a year can do it.
+
+| What can be done | Hours | |
+| --- | --- | --- |
+| Have another of the calendars read | 2 | a check at 85; it can be tried again |
+| Have all of it put in our own years | 1 | certain. What is left is to add |
+| Have it worked out whose it was | 24 | certain, of those that have been read; it says so if some have not |
+| Say that it was nobody who lives here | 0 | right for a world that was taken, and wrong for any other |
+
+As with the star of section 14 there is no answer to press: the ship goes there. A course can be laid in for any people whose
+calendar has been read, and those who only saw it are crossed off when she comes. The drawer is for sale in sixty days, on the board
+from the first; after that somebody else has done the sum.
+
+**The second half is who lives there now.** That was a thousand years ago or five thousand. How they keep the night can be seen from
+above (an hour) and listened to (three), and there is one way of asking for each; done any other way the reason is lost for good:
+
+| They keep it | What is seen, and heard | The way to ask | Any other way |
+| --- | --- | --- | --- |
+| as a feast, and nobody knows what for | paper ships on every roof; a word in the song that nobody understands | among them, dressed as they are | they had not known of us, and we are in the song now |
+| as nothing, by order | a house with no windows, on none of their maps; "there is nothing to be seen tonight" | by night, where it is written down | smoke from that house, for as long as they are polite |
+| as a night of mourning | black glass in the middle of every town; a list of towns that are not here | call them, and ask | it had never been locked, and now it is |
+| as a victory | a column, with little burned houses round the foot of it; drums | as guests | stones: three of ours are hurt |
+
+Asked rightly, those who mourn put out every lamp on the world for it, and it can be seen from the ship.
+
+They had one of four reasons: a ship that nobody could account for, an answer to somebody, the wrong star, or they wanted the place.
+
+**Then it is what they are told**: all of it, all of them; or those who keep it and nobody else, where it is a secret; or nothing.
+To tell a people from the sky what they are is what Starfleet does not do, and the board says so where they do not know. And last it
+is what is done about it, each with its price on the board:
+
+| What is done | Later |
+| --- | --- |
+| those who got away are told who it was (if they were found, section 14) | 20 with the reason, 5 without it or where they had only wanted the place, −10 if those whom they would ask do not know |
+| these people are asked to look after what is left of the world | 15, or 5 where it was sold or emptied. Only those who know can be asked |
+| Starfleet has it, and puts it away | 10 with the reason, 0 without |
+| it is left out of the log | −5, and −15 where Starfleet has people at the place, who can count; and 10 less where they were asked wrongly |
+
+Finding them is worth 25 at once (nothing, where it is left out of the log), less for having asked wrongly (15, or 25 where they had not known of us) and for telling those who
+did not know (10, or 5). To go away is allowed and costs only the days. Not settled by the time that the drawer is sold, somebody
+else is sent.
+
+**Where the world was taken, it was none of them**, and the sum says so. Said, there is a second page: every one of those calendars
+has *another* new star in it some years on, and they lie in a line. It is not said what goes along it. It can be listened for (a check at 84,
+six hours): it speaks with one voice, and it is going away. It goes to Command by hand (25, and 20 later, or 30 if it is known where
+it is going), or those on its way are warned, who had never heard of us (10, and 10 or 15), or it is left out of the log (−20).
+
+## 16. Later
 
 Options that need a real away party in the field (the shuttle down, people on foot: the crew figures and the
 interiors first), events between systems and at warp, missions that chain (a smuggler's manifest leads to a

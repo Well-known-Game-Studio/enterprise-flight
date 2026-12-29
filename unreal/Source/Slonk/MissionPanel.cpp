@@ -131,7 +131,7 @@ void UMissionPanel::SetCourseTo(const FString& Dest, const FMission* Sel, bool b
 {
 	const UMissionSubsystem* M = Missions();
 	FString Said; bool bOk = false;
-	if (Dest.IsEmpty()) { Said = Sel && Sel->Kind == EMissionKind::Ark && Sel->Stage == 0 ? (M->ArkMight(*Sel).Num() > 0 ? TEXT("Which star it is, the board does not say: choose one of them to make for") : TEXT("Nobody can say yet which star to make for")) : TEXT("There is no place to make for in this one"); }
+	if (Dest.IsEmpty()) { Said = Sel && Sel->Kind == EMissionKind::Hand && M->HandMight(*Sel).Num() > 0 ? TEXT("Whose hand it was, the board does not say: choose one of them to make for") : Sel && Sel->Kind == EMissionKind::Ark && Sel->Stage == 0 ? (M->ArkMight(*Sel).Num() > 0 ? TEXT("Which star it is, the board does not say: choose one of them to make for") : TEXT("Nobody can say yet which star to make for")) : TEXT("There is no place to make for in this one"); }
 	else if (AStarshipHUD* H = GetHUD())
 	{
 		bOk = H->SetNavTargetByName(Dest);
@@ -279,6 +279,7 @@ void UMissionPanel::Due(const FMission& M, FString& Figure, FString& Word) const
 		if (M.Stage == 0) { Figure = FString::FromInt(Days); Word = Days == 1 ? TEXT("day gone") : TEXT("days gone"); return; }
 		if (M.Marks.Contains(TEXT("Come"))) { Figure = TEXT("Here"); Word = TEXT("she is found"); return; }
 	}
+	if (M.Kind == EMissionKind::Hand && M.State == EMissionState::Active) { const int32 Days = FMath::Max(FMath::CeilToInt32(M.ComeDays - 0.01), 0); Figure = FString::FromInt(Days); Word = Days == 1 ? TEXT("day left") : TEXT("days left"); return; }
 	if (M.State == EMissionState::Active && M.PassHours > 0.0 && Sub)
 	{
 		const double Left = Sub->PassHoursLeft(M); const int32 N = FMath::FloorToInt(Left + 0.01);
@@ -325,6 +326,11 @@ FString UMissionPanel::DueText(const FMission& M) const
 			if (M.Stage == 0) { return Days <= 0 ? FString(TEXT("The book was opened today")) : FString::Printf(TEXT("%d %s since the book was opened"), Days, Days == 1 ? TEXT("day") : TEXT("days")); }
 			if (!M.Marks.Contains(TEXT("Come"))) { break; }
 			return TEXT("She is here, and in no hurry");
+		}
+		case EMissionKind::Hand:
+		{
+			const int32 Days = FMath::Max(FMath::CeilToInt32(M.ComeDays - 0.01), 0);
+			return Days == 0 ? FString(TEXT("The drawer is sold today")) : FString::Printf(TEXT("The drawer is sold in %d %s"), Days, Days == 1 ? TEXT("day") : TEXT("days"));
 		}
 		case EMissionKind::LostBoat: return bNow ? FString(TEXT("It is opening")) : FString::Printf(TEXT("It opens in %.0f %s work"), Left, bOne ? TEXT("hour's") : TEXT("hours'"));
 		default: break;
@@ -694,14 +700,14 @@ void UMissionPanel::FillChoices(const FMission& M)
 		Put(Aside, MakeChoice(FString::Printf(TEXT("A spare choice, number %d, that says rather more about itself than there is room for on the one line"), i + 1), TEXT("Even, 2 h"), Lcars::Lilac, Option == SpareOption + i, [this, i]() { Option = SpareOption + i; }), 0.f, 6.f);
 	}
 	// (A ship that is at one star or another, and nobody knows which: a course for any of them is laid in from here.)
-	const TArray<FArkStar> Stars = M.State == EMissionState::Active ? Sub->ArkMight(M) : TArray<FArkStar>();
-	if (Stars.Num() > 0)
+	const TArray<UMissionSubsystem::FCourse> Courses = M.State == EMissionState::Active ? Sub->CoursesFor(M) : TArray<UMissionSubsystem::FCourse>();
+	if (Courses.Num() > 0)
 	{
 		Put(Aside, Lcars::MakeText(WidgetTree, TEXT("Set course, at warp 7"), 15.f, Lcars::Peach, false, true), 12.f, 8.f);
-		for (const FArkStar& Each : Stars)
+		for (const UMissionSubsystem::FCourse& Each : Courses)
 		{
-			const double Days = Sub->DaysTo(Each.Name); const int32 N = FMath::Max(FMath::RoundToInt32(Days), 1);
-			Put(Aside, MakeChoice(Each.Name, Days < 0.0 ? FString() : FString::Printf(TEXT("%d %s"), N, N == 1 ? TEXT("day") : TEXT("days")), Lcars::Sky, false, [this, Id, Name = Each.Name]() { SetCourseTo(Name, Missions() ? Missions()->Find(Id) : nullptr, false); }), 0.f, 6.f);
+			const double Days = Each.Days; const int32 N = FMath::Max(FMath::RoundToInt32(Days), 1);
+			Put(Aside, MakeChoice(Each.To, Days < 0.0 ? FString() : FString::Printf(TEXT("%d %s"), N, N == 1 ? TEXT("day") : TEXT("days")), Lcars::Sky, false, [this, Id, Name = Each.To, bWorld = Each.bWorld]() { SetCourseTo(Name, Missions() ? Missions()->Find(Id) : nullptr, bWorld); }), 0.f, 6.f);
 		}
 	}
 	if (!bHere) { Put(AsideFoot, MakePill(TEXT("Set course"), Sub->TargetNameOf(M), Lcars::Sky, [this]() { SetCourse(); }, Lcars::AllRound(31.f)), 14.f, 0.f); }
