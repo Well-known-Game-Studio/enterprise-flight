@@ -1821,6 +1821,7 @@ void AProceduralStarship::Tick(float DeltaTime)
 		ResetCloak();
 		return;
 	}
+	if (bEvading || (bAutoEvade && SlonkDesign::IsRomulan(ShipClass))) { TickCloakAI(DeltaTime); }
 	if (CloakPhase != (bCloakRequested ? 1.f : 0.f))
 	{
 		CloakPhase = FMath::FInterpConstantTo(CloakPhase, bCloakRequested ? 1.f : 0.f,
@@ -1846,7 +1847,7 @@ void AProceduralStarship::Tick(float DeltaTime)
 		Velocity = FVector::ZeroVector;
 		return;
 	}
-	if (bCanWarp && WarpPhase == EShipWarpPhase::None)
+	if (bCanWarp && !IsCloakActive() && WarpPhase == EShipWarpPhase::None)
 	{
 		WarpTimer -= SimDt;
 		if (WarpTimer <= 0.f)

@@ -265,6 +265,22 @@ The three-second default includes the residual shimmer. Most of the solid hull d
 
 On reveal, the field brightens before the hull reforms. A narrow crest follows the returning hull. Drives, windows, running lights and floodlights briefly brighten as the bow returns, then settle at their original intensities. RevealWeight blends over about 0.14 seconds when the command changes. Reversals preserve the current phase. Rerun tools/ship_materials/cloak.py to update R67 material graphs in place. Both materials need the RevealWeight scalar.
 
+## R69 Romulan sensors and defensive cloaking
+
+These are working game balance values. SlonkCloak::Observe evaluates the contact from the observing ship's location. The targetable tag stays on the physical hull.
+
+| Cloak progress | At most 5 km from the ship center | Beyond 5 km |
+| --- | --- | --- |
+| Below 18% | Identified track | Identified track |
+| 18% to below 65% | Anonymous bearing | Anonymous bearing |
+| 65% and higher | Anonymous bearing | No return |
+
+The tactical panel and flight HUD report distortions by sector. A trace gives no exact range, hull integrity, navigation fix or weapons lock. Science scans and tractor holds break when a track degrades. Phaser banks stop firing on lock loss. Released torpedoes fly on without reacquiring. A new untargeted shot can still hit physical geometry. An equipped procedural ship cannot fire or acquire targets from cloak activation until its phase returns to zero.
+
+A Romulan patrol with bAutoEvade enabled responds to a sustained local player weapons lock within the player's search range after 0.75 seconds. It holds full cloak for six seconds and starts a 20-second cooldown on reveal. Timings use presentation seconds. A tractored ship cannot initiate automatic evasion. A manual cloak command takes priority. AI patrol warp waits for the reveal to finish. No traffic distributions or weapon loadouts change.
+
+To reproduce, spawn a Romulan class using the R66 settings, set CruiseSpeed to zero and disable patrol warp for a stationary test. Start 10 km away, acquire a lock and begin scanning. Approach inside 5 km during concealment, then back out. The anonymous bearing should disappear, the ship should reveal and a new lock should be possible. Slonk.Vessel.RomulanContact checks both phase boundaries and the five-kilometre cutoff.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.

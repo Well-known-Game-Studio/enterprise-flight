@@ -259,6 +259,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|Cloak", meta = (ClampMin = "0.1"))
 	float CloakSeconds = 3.f;
 
+	/** A sustained weapons lock can trigger a defensive cloak on a Romulan patrol. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|Cloak")
+	bool bAutoEvade = true;
+
+	UFUNCTION(BlueprintPure, Category = "Ship|Cloak")
+	bool IsCloakActive() const { return bCloakRequested || CloakPhase > 0.f; }
+
 	/** Jump to warp towards a world-space destination; the ship patrols there afterwards. */
 	UFUNCTION(BlueprintCallable, Category = "Ship|Warp")
 	void WarpTo(const FVector& DestinationWorld);
@@ -356,6 +363,11 @@ private:
 	bool PrepareCloak();
 	void ApplyCloak();
 	void ResetCloak();
+	void TickCloakAI(float DeltaTime);
+	bool bEvading = false;
+	float LockSeconds = 0.f;
+	float EvadeRemaining = 0.f;
+	float EvadeCooldown = 0.f;
 	bool bCloakRequested = false;
 	float CloakPhase = 0.f;
 	float RevealWeight = 0.f;

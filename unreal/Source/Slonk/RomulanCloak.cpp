@@ -1,5 +1,9 @@
 #include "SpaceVessel.h"
 #include "VesselDesign.h"
+#include "CloakContact.h"
+#include "StarshipPawn.h"
+#include "StarshipWeaponsComponent.h"
+#include "Kismet/GameplayStatics.h"
 #include "Components/DynamicMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UDynamicMesh.h"
@@ -8,6 +12,12 @@ namespace
 {
 	constexpr auto CutPath = TEXT("/Game/Slonk/Materials/Plating/M_Cloak_Hull.M_Cloak_Hull");
 	constexpr auto FieldPath = TEXT("/Game/Slonk/Materials/Plating/M_Cloak_Field.M_Cloak_Field");
+	bool SustainedLock(float& Seconds, bool Threat, float DeltaTime)
+	{
+		Seconds = Threat ? Seconds+DeltaTime : 0.f;
+		return Seconds >= .75f;
+	}
+
 	float LampPower(float Phase, float Reveal = 0.f)
 	{
 		// Bring fixtures back in a short surge after the last of the bow has rematerialized.
@@ -53,10 +63,40 @@ bool AProceduralStarship::SetCloaked(bool bEnabled)
 	{
 		return false;
 	}
+	// Explicit orders take ownership even if the ship is already evading.
+	if (bEvading) { EvadeCooldown = 20.f; }
+	bEvading = false;
+	LockSeconds = 0.f;
 	if (bCloakRequested==bEnabled) { return true; }
 	if (bEnabled && !PrepareCloak()) { return false; }
 	bCloakRequested = bEnabled;
 	return true;
+}
+
+void AProceduralStarship::TickCloakAI(float DeltaTime)
+{
+	EvadeCooldown = FMath::Max(0.f,EvadeCooldown-DeltaTime);
+	if (bEvading)
+	{
+		if (CloakPhase >= 1.f) { EvadeRemaining -= DeltaTime; }
+		if (!bAutoEvade || EvadeRemaining <= 0.f) { SetCloaked(false); }
+		return;
+	}
+	if (!bBuilt || IsCloakActive() || IsAway() || bBeyondHorizon || bTractored ||
+		WarpPhase != EShipWarpPhase::None || EvadeCooldown > 0.f)
+	{
+		LockSeconds = 0.f;
+		return;
+	}
+	const auto* Player = Cast<AStarshipPawn>(UGameplayStatics::GetPlayerPawn(this,0));
+	const auto* Guns = Player ? Player->Weapons.Get() : nullptr;
+	const bool Threat = Guns && Guns->LockedTarget==this &&
+		FVector::DistSquared(Player->GetActorLocation(),GetActorLocation()) <= FMath::Square(Guns->TargetScanRange);
+	if (SustainedLock(LockSeconds,Threat,DeltaTime) && SetCloaked(true))
+	{
+		bEvading = true;
+		EvadeRemaining = 6.f;
+	}
 }
 
 void AProceduralStarship::ApplyCloak()
@@ -93,6 +133,8 @@ void AProceduralStarship::ApplyCloak()
 
 void AProceduralStarship::ResetCloak()
 {
+	bEvading = false;
+	LockSeconds = EvadeRemaining = EvadeCooldown = 0.f;
 	if (!CloakField) { return; }
 	bCloakRequested = false;
 	CloakPhase = 0.f;
@@ -106,6 +148,26 @@ void AProceduralStarship::ResetCloak()
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRomulanContactTest,"Slonk.Vessel.RomulanContact",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRomulanContactTest::RunTest(const FString&)
+{
+	using namespace SlonkCloak;
+	float Held = 0.f;
+	TestFalse(TEXT("Brief lock ignored"),SustainedLock(Held,true,.5f));
+	TestFalse(TEXT("Broken lock resets timer"),SustainedLock(Held,false,.1f));
+	TestFalse(TEXT("Separate locks do not accumulate"),SustainedLock(Held,true,.5f));
+	TestTrue(TEXT("Continuous lock triggers evasion"),SustainedLock(Held,true,.25f));
+	TestTrue(TEXT("Visible distant ship"),Classify(0.f,1.e18)==EContact::Track);
+	TestTrue(TEXT("Lock breaks first"),Classify(BreakLock,1.e14)==EContact::Trace);
+	TestTrue(TEXT("Far signal drops"),Classify(LoseBearing,1.e14)==EContact::Lost);
+	TestTrue(TEXT("Five km boundary"),Classify(1.f,FMath::Square(NearCm))==EContact::Trace);
+	TestTrue(TEXT("Outside five km"),Classify(1.f,FMath::Square(NearCm+1.))==EContact::Lost);
+	TestTrue(TEXT("Even point blank gives no lock"),Classify(1.f,0.)==EContact::Trace);
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRomulanCloakTest,"Slonk.Vessel.RomulanCloak",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

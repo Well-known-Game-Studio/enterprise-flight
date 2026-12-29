@@ -1,6 +1,7 @@
 // Slonk - science sensors.
 
 #include "ScienceScannerComponent.h"
+#include "CloakContact.h"
 #include "VesselDesign.h"
 #include "SlonkUIRoot.h"
 #include "CrewRoster.h"
@@ -162,6 +163,7 @@ bool UScienceScannerComponent::InRange(const AActor* Actor, EScanKind K, double&
 {
 	const AActor* Owner = GetOwner();
 	if (!Owner || !Actor) { return false; }
+	if (!SlonkCloak::CanTrack(Actor)) { OutDistCm = OutRangeCm = 0.; return false; }
 	const FVector ShipLoc = Owner->GetActorLocation();
 	const FVector To = Actor->GetActorLocation() - ShipLoc;
 	switch (K)
@@ -223,6 +225,7 @@ bool UScienceScannerComponent::BeginScan(AActor* NewTarget, const FString& Label
 	if (NewTarget && NewTarget->IsA<ALeviathan>()) { OutReason = TEXT("the scanner makes nothing of it: what is to be learned of it is on the mission board"); return false; }
 	if (NewTarget && NewTarget->IsA<AGlassWorld>()) { OutReason = TEXT("a survey of it is a century old before it is filed: what is known of it is on the mission board"); return false; }
 	if (!ClassifyTarget(NewTarget, K)) { OutReason = TEXT("nothing to scan: pick a nav target or lock a target"); return false; }
+	if (!SlonkCloak::CanTrack(NewTarget)) { OutReason = TEXT("signal too weak for a scan"); return false; }
 	if (NewTarget == GetOwner()) { OutReason = TEXT("sensors cannot scan this ship"); return false; }
 	double Dist, Range;
 	if (!InRange(NewTarget, K, Dist, Range))
@@ -292,6 +295,7 @@ void UScienceScannerComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	if (State == EScanState::Idle) { return; }
 	AActor* T = Target.Get();
 	const AStarshipPawn* Ship = Cast<AStarshipPawn>(GetOwner());
+	if (!SlonkCloak::CanTrack(T)) { Finish(TEXT("scan lost as the signal faded")); return; }
 	if (!T || !Ship) { Finish(TEXT("scan lost: target gone")); return; }
 	if (Ship->WarpDrive && Ship->WarpDrive->IsWarpEngaged()) { Finish(TEXT("scan aborted: sensors are blind at warp")); return; }
 
