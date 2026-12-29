@@ -409,12 +409,20 @@ bool FSlonkCarriedTest::RunTest(const FString& Parameters)
 	AProceduralStarship* Other = World->SpawnActor<AProceduralStarship>(FVector(6.25e8, 2.0e5, 1.0e5), FRotator::ZeroRotator);
 	Other->HomeLocation = Other->GetActorLocation(); Other->CruiseSpeed = 0.0; Other->PatrolRadiusCm = 0.0; Other->bCanWarp = false;
 	Other->KeepBy(Ship, Planet);
+	// (The world, she and the other come in a frame in any order, and some frames are long; the other is never out of her place
+	// in any one of them.)
+	double Slip = 0.0; int32 Frame = 0;
 	const auto Turn = [&](int32 Ticks)
 	{
-		for (int32 k = 0; k < Ticks; ++k)
+		double Was = -1.0; Slip = 0.0;
+		for (int32 k = 0; k < Ticks; ++k, ++Frame)
 		{
-			Planet->SetActorRotation(FQuat(FVector::UpVector, 0.0005) * Planet->GetActorQuat());
-			Move->TickComponent(0.05f, LEVELTICK_All, nullptr); Other->Tick(0.05f);
+			const auto World_ = [&]() { Planet->SetActorRotation(FQuat(FVector::UpVector, Frame % 37 == 0 ? 0.0025 : 0.0005) * Planet->GetActorQuat()); };
+			const auto Her = [&]() { Move->TickComponent(0.05f, LEVELTICK_All, nullptr); };
+			switch (Frame % 3) { case 0: World_(); Her(); Other->Tick(0.05f); break; case 1: Her(); World_(); Other->Tick(0.05f); break; default: Other->Tick(0.05f); Her(); World_(); break; }
+			const double Now = FVector::Dist(Ship->GetActorLocation(), Other->GetActorLocation());
+			if (Was >= 0.0) { Slip = FMath::Max(Slip, FMath::Abs(Now - Was)); }
+			Was = Now;
 		}
 	};
 	Turn(2);
@@ -425,6 +433,7 @@ bool FSlonkCarriedTest::RunTest(const FString& Parameters)
 		Turn(200);
 		const double Went = FVector::Dist(From, Ship->GetActorLocation()), Now = FVector::Dist(Ship->GetActorLocation(), Other->GetActorLocation());
 		TestTrue(FString::Printf(TEXT("%.0f km round, and %.3f km off her that was %.3f"), Went / 1.0e5, Now / 1.0e5, Off / 1.0e5), Went > 5.0e7 && FMath::Abs(Now - Off) < 5.0e3);
+		TestTrue(FString::Printf(TEXT("never out of her place by more than %.1f m"), Slip / 100.0), Slip < 100.0);
 	}
 	// Part of the way up she is carried by a part of it, and so is what is with her.
 	Ship->SetActorLocation(FVector(7.2e8, 0.0, 0.0)); Other->SetActorLocation(FVector(7.2e8, 2.0e5, 0.0)); Turn(2);
@@ -443,7 +452,17 @@ bool FSlonkCarriedTest::RunTest(const FString& Parameters)
 		const FVector From = Ship->GetActorLocation(); const double Off = FVector::Dist(From, Other->GetActorLocation()); Turn(200);
 		const double Went = FVector::Dist(From, Ship->GetActorLocation()), Now = FVector::Dist(Ship->GetActorLocation(), Other->GetActorLocation());
 		TestTrue(FString::Printf(TEXT("%.1f km on, and %.3f km off her that was %.3f"), Went / 1.0e5, Now / 1.0e5, Off / 1.0e5), Went > 1.0e6 && FMath::Abs(Now - Off) < 5.0e3);
+		TestTrue(FString::Printf(TEXT("nor out of her place in any frame of it by more than %.1f m"), Slip / 100.0), Slip < 100.0);
 		Move->SetThrottle(0.0);
+		// Let go of, it is carried as she is again, with nothing lost between the two.
+		Move->Velocity = FVector::ZeroVector; Move->ClearOrbitHold();
+		{ const double Before = FVector::Dist(Ship->GetActorLocation(), Other->GetActorLocation()); Move->Velocity = FVector::ZeroVector; Turn(1); const double After = FVector::Dist(Ship->GetActorLocation(), Other->GetActorLocation()); TestTrue(FString::Printf(TEXT("%.1f m between the orbit and the carrying"), (After - Before) / 100.0), FMath::Abs(After - Before) < 500.0); }
+		// Just over what counts as low, the hills that go by under her do not make it one thing and the other by turns.
+		Ship->SetActorLocation(FVector(6.0e8 + UStarshipMovementComponent::LowCm + 1.0e5, 0.0, 0.0)); Move->SetOrbitHold(Planet, Planet->GetRadiusCm(), TEXT("it")); Turn(1);
+		bool bEver = false; double Least = 1.0e9, Most = 0.0;
+		for (int32 k = 0; k < 300; ++k) { Planet->SetActorRotation(FQuat(FVector::UpVector, 0.02) * Planet->GetActorQuat()); Move->TickComponent(0.05f, LEVELTICK_All, nullptr); bEver |= Move->IsLow(); Least = FMath::Min(Least, Move->AltitudeAGLCm); Most = FMath::Max(Most, Move->AltitudeAGLCm); }
+		TestTrue(FString::Printf(TEXT("%.1f to %.1f km over the ground beneath her, and never low"), Least / 1.0e5, Most / 1.0e5), !bEver && Least < UStarshipMovementComponent::LowCm && Most > Least + 1.0e5);
+		Move->ClearOrbitHold(); Ship->SetActorLocation(FVector(6.0e8 + 1.9e7, 0.0, 0.0)); Turn(1); TestTrue(TEXT("and low where she is"), Move->IsLow());
 		Move->ClearOrbitHold(); Ship->SetActorLocation(FVector(7.0e8, 0.0, 0.0)); Move->SetOrbitHold(Planet, Planet->GetRadiusCm(), TEXT("it")); Turn(2);
 		TestTrue(FString::Printf(TEXT("a thousand kilometres up: %.1f over %.1f"), Move->AltitudeAGLCm / 1.0e5, Move->GroundHeightCm / 1.0e5), FMath::IsNearlyEqual(Move->AltitudeAGLCm + Move->GroundHeightCm, 1.0e8, 1.0e4));
 	}

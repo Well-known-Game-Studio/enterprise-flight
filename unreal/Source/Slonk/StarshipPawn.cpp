@@ -6674,7 +6674,7 @@ void AStarshipPawn::TickClock(float DeltaTime)
 	if (APhotonTorpedo::NumInFlight() > 0) { Low(1.f, TEXT("torpedoes in flight")); }
 	if (WarpDrive && WarpDrive->IsWarpEngaged() && WarpDrive->GetState() != EWarpState::AtWarp) { Low(1.f, TEXT("warp transition")); }
 	if (Movement && Movement->bLanded) { Low(1.f, TEXT("landed")); }
-	else if (Movement && Movement->AltitudeAGLCm >= 0.0 && Movement->AltitudeAGLCm < 2.0e7) { Low(1.f, TEXT("in atmosphere")); }
+	else if (Movement && Movement->IsLow()) { Low(1.f, TEXT("in atmosphere")); }
 	if (TractorBeam && TractorBeam->IsBeamActive()) { Low(1.f, TEXT("tractor beam")); }
 	// Under way in a station's harbour, and for some seconds after, so that it does not come and go between two touches of the
 	// thrusters. (At rest in a berth, or lying off, the hours may run as fast as they are asked to: the station does not turn then.)

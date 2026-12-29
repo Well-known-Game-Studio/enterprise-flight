@@ -15,6 +15,7 @@
 #include "../LcarsWidgets.h"
 #include "../MissionPanel.h"
 #include "../Missions.h"
+#include "../Sentry.h"
 #include "../MsdPanel.h"
 #include "../SlonkUIRoot.h"
 #include "../StarChartPanel.h"
@@ -715,6 +716,16 @@ bool FSlonkUIMissionsTest::RunTest(const FString& Parameters)
 					TestTrue(*FString::Printf(TEXT("%s: \"%s\" is \"%s\" now"), *Name, *Stood, *Stands), Stands != Stood && Lamps.Text != Was && S.Reads(*Stands));
 				}
 				S.Reachable(*this, Name + TEXT(", ordered"));
+				// What is refused says so at the head of the page, till what it was refused for is changed.
+				const auto Probe = [&]() { P->ChooseOption(SlonkSentry::SignCount); S.Frames(0.1f); return P->ClickButton(TEXT("Carry it out")) || P->ClickButton(TEXT("So order")); };
+				if (TestTrue(*(Name + TEXT(": a probe is sent")), Probe()))
+				{
+					S.Frames(0.4f);
+					if (Probe()) { S.Frames(0.4f); }   // (shown the same again, there is nothing to learn by it)
+					TestTrue(*(Name + TEXT(": a second like it is refused")), S.Reads(TEXT("Not done")));
+					P->ClickButton(Lamps.Text); S.Frames(0.4f);
+					TestFalse(*(Name + TEXT(": and that is not said of what is ordered now")), S.Reads(TEXT("Not done")));
+				}
 			}
 			// The hours there are till the salvager comes, and that she has.
 			if (Kind == EMissionKind::Inquest)

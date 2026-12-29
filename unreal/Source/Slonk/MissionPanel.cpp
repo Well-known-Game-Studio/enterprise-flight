@@ -885,6 +885,8 @@ bool UMissionPanel::Do(int32 Index)
 	if (bOk && bThrown && Then && Then->IsOpen() && Then->Stage == Stage)
 	{
 		Say(Out.Text, Out.bSuccess, 8.f);
+		// (But a refusal does not stay: what it was refused for may be what has just been changed.)
+		if (CameOf.Tag == TEXT("Not done")) { CameOf.Mission = -1; }
 		// (The line it was given by reads the other way about now, and the keys stay on it.)
 		if (const FMissionStage* Now = Then->Current(); IsHolding() && Now && Now->Options.IsValidIndex(Index)) { HoldNamed(Now->Options[Index].Text); }
 		Option = -1;

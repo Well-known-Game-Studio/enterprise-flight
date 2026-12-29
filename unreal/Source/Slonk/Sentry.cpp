@@ -505,6 +505,7 @@ ASentry* ASentry::Spawn(UWorld* W, AStarshipPawn* InShip, const APlanetBody* InO
 	A->MissionId = InMissionId; A->Ship = InShip; A->Over = InOver;
 	A->FinishSpawning(At);
 	if (UFloatingOriginComponent* Origin = ASlonkGameMode::FindFloatingOrigin(W)) { A->AddTickPrerequisiteComponent(Origin); }
+	if (InShip->Movement) { InShip->Movement->OnTakenRound.AddUObject(A, &ASentry::TakenRound); }
 	A->Arrive(At.GetLocation());
 	UE_LOG(LogTemp, Log, TEXT("Sentry: the ring comes round to the ship over %s, for mission %d"), *InOver->GetDisplayName(), InMissionId);
 	return A;
@@ -556,7 +557,6 @@ void ASentry::Arrive(const FVector& At)
 	Gaze = -Up;
 	OffShip = S ? At - S->GetActorLocation() : FVector::ZeroVector; bArriving = S != nullptr;
 	ArriveAge = 0.f; Slid = Along * 7.0e6;
-	if (S && S->Movement && P) { const auto Now = S->Movement->CarriedNow(*P); WorldWas = Now.World; OrbitWas = Now.Orbit; }
 	SetActorLocation(At + Slid, false, nullptr, ETeleportType::TeleportPhysics);
 }
 
@@ -629,6 +629,15 @@ void ASentry::Fire(const FVector& From, const FVector& To, float Thick)
 	if (Beam) { Beam->BeamThickness = Thick; Beam->SetBeam(From, To, true); }
 }
 
+void ASentry::TakenRound(const AActor& World, const FQuat& Turn)
+{
+	if (&World != Over.Get()) { return; }
+	const FVector Centre = World.GetActorLocation();
+	SetActorLocation(Centre + Turn.RotateVector(GetActorLocation() - Centre), false, nullptr, ETeleportType::TeleportPhysics);
+	Frame->SetWorldRotation(Turn * Frame->GetComponentQuat());
+	for (FVector* V : { &Gaze, &Slid, &Along, &Nearer, &OffShip }) { *V = Turn.RotateVector(*V); }
+}
+
 void ASentry::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
@@ -643,21 +652,6 @@ void ASentry::Tick(float DeltaTime)
 	// She has moved on over the same world, and come to rest: it comes round to where she is.
 	if (!IsOver() && !bArriving && Far > FarCm && Legs.Num() == 0 && IsReady(*S, *P, RestCmS)) { Arrive(Berth(*S)); }
 	ArriveAge += DeltaTime;
-	{
-		// Near a world she is carried round with its turning, and reads as at rest while she is (StarshipMovementComponent's
-		// GroundCarry). It is carried as she is, by the same share, or it would slide off her bow at the speed of the ground; and
-		// where she holds an orbit of it, it goes round with her.
-		UStarshipMovementComponent::FCarriedWas Was; Was.World = WorldWas; Was.Orbit = OrbitWas;
-		const FQuat Q = S->Movement ? S->Movement->CarriedSince(*P, Was) : FQuat::Identity;
-		WorldWas = Was.World; OrbitWas = Was.Orbit;
-		if (!Q.IsIdentity(1.0e-12))
-		{
-			const FVector Centre = P->GetActorLocation();
-			SetActorLocation(Centre + Q.RotateVector(GetActorLocation() - Centre), false, nullptr, ETeleportType::TeleportPhysics);
-			Frame->SetWorldRotation(Q * Frame->GetComponentQuat());
-			for (FVector* V : { &Gaze, &Slid, &Along, &Nearer, &OffShip }) { *V = Q.RotateVector(*V); }
-		}
-	}
 	// (It comes to her while she is still coming to rest, and keeps its place off her bow till she has: then it stays where it is.)
 	if (bWarp || IsOver()) { bArriving = false; }
 	if (bArriving)

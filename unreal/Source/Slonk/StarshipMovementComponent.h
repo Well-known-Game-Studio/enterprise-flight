@@ -214,12 +214,16 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "Terrain")
 	float GroundCarry = 0.f;
 
-	/** For what keeps its place by the ship and is not part of her: how far round this world she has been carried since it last
-	 *  asked, or has gone in an orbit held about it (nothing where she does neither, or it is another's). Was is how both stood
-	 *  then (CarriedNow, to begin with), and is brought up to date. */
-	struct FCarriedWas { FQuat World = FQuat::Identity, Orbit = FQuat::Identity; };
-	FCarriedWas CarriedNow(const AActor& World) const { FCarriedWas Now; Now.World = World.GetActorQuat(); Now.Orbit = OrbitTurned; return Now; }
-	FQuat CarriedSince(const AActor& World, FCarriedWas& Was) const;
+	/** For what keeps its place by the ship and is not part of her: said as it happens, each time she is taken round a world by
+	 *  its turning, or goes round it in an orbit held about it, and by how much. (Told so, it moves in the same breath as she
+	 *  does, whichever of them, or of the world, comes first in a frame.) */
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnTakenRound, const AActor& /*World*/, const FQuat& /*Turn*/);
+	FOnTakenRound OnTakenRound;
+
+	/** Down by a world: under LowCm over its sea level, or its mean level. (Not over the ground beneath her, which rises and
+	 *  falls as it goes by; and she is not down again till she is somewhat under it, nor this side of it and that by turns.) */
+	bool IsLow() const { return bLow; }
+	static constexpr double LowCm = 2.0e7;
 
 	// ---- Landing ------------------------------------------------------------------------------
 
@@ -492,8 +496,7 @@ private:
 	float VerticalInput = 0.f;
 	FVector ThrusterInput = FVector::ZeroVector;
 	FVector OrbitAxis = FVector::UpVector;
-	/** How far round she has gone in all the orbits she has held (CarriedSince). */
-	FQuat OrbitTurned = FQuat::Identity;
+	bool bLow = false;
 	float ProximityScanTimer = 0.f;
 	struct FProximityCandidate { TWeakObjectPtr<AActor> Body; double Radius = 0.0; };
 	TArray<FProximityCandidate> ProximityCandidates;

@@ -2099,7 +2099,7 @@ void UMissionSubsystem::SpawnSalvager(FMission& M)
 	if (!World) { return; }
 	TActorIterator<ASpaceTraffic> It(W); ASpaceTraffic* Traffic = It ? *It : nullptr;
 	if (!Traffic) { return; }
-	const AStarshipPawn* Ours = CrewedShip();
+	AStarshipPawn* Ours = CrewedShip();
 	const FRotationMatrix Way(Ours ? Ours->GetActorRotation() : FRotator::ZeroRotator);
 	const FVector Centre = World->GetActorLocation();
 	FVector Loc = (Ours ? Ours->GetActorLocation() : Last.Location) + Way.TransformVector(FVector(3.8e5, 1.2e5, 0.4e5));

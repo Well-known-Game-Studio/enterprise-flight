@@ -341,7 +341,8 @@ bool ULcarsPanel::WrapNew()
 {
 	auto Painted = [](const UTextLayoutWidget& T) { const TSharedPtr<SWidget> Is = T.GetCachedWidget(); return Is && Is->GetCachedGeometry().GetLocalSize().X >= 1.f; };
 	Told.RemoveAll([&](const TWeakObjectPtr<UTextLayoutWidget>& T) { if (T.IsValid() && !Painted(*T)) { return false; } if (T.IsValid()) { T->SetWrapTextAt(0.f); } return true; });
-	if (!bPutIn || !WidgetTree) { return false; }
+	// (Before the panel has been painted once nothing in it has a place yet: the first frame of all is let in, not laid out.)
+	if (!bPutIn || !WidgetTree || !GetCachedWidget() || GetCachedWidget()->GetCachedGeometry().GetLocalSize().X < 1.f) { return false; }
 	bPutIn = false;
 	bool bAny = false; TMap<const SWidget*, FGeometry> Known; FSlateRect At;
 	WidgetTree->ForEachWidget([&](UWidget* W)

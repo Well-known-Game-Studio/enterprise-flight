@@ -195,7 +195,6 @@ void UStarshipMovementComponent::TickComponent(float DeltaTime, ELevelTick TickT
 			const double Angle = Speed * SimDt / FMath::Max(OrbitRadius, 1.0);
 			const FVector NewRadial = Radial.RotateAngleAxisRad(Angle, OrbitAxis).GetSafeNormal();
 			const FVector NewPos = Center + NewRadial * OrbitRadius;
-			OrbitTurned = (FQuat(OrbitAxis, Angle) * OrbitTurned).GetNormalized();
 			Velocity = (NewPos - Here) / FMath::Max(SimDt, 1e-6f);
 			FQuat OrbitQuat = NewQuat;
 			if (bOrbitFaceBody && SteeringInput.IsNearlyZero(0.02))
@@ -206,6 +205,7 @@ void UStarshipMovementComponent::TickComponent(float DeltaTime, ELevelTick TickT
 				AngularVelocity = FRotator::ZeroRotator;
 			}
 			UpdatedComponent->MoveComponent(NewPos - Here, OrbitQuat, /*bSweep*/ false, nullptr, MOVECOMP_NoFlags, ETeleportType::TeleportPhysics);
+			if (Angle != 0.0) { OnTakenRound.Broadcast(*OrbitBody, FQuat(OrbitAxis, Angle)); }
 			// (She is not carried or held up in an orbit; but how high she is, and over what, is asked of her there as anywhere.)
 			ApplyTerrainFloor(DeltaTime);
 			UpdateComponentVelocity();
@@ -1062,15 +1062,6 @@ void UStarshipMovementComponent::SetTerrainFollow(double AltitudeCm)
 	ClearOrbitHold();
 }
 
-FQuat UStarshipMovementComponent::CarriedSince(const AActor& World, FCarriedWas& Was) const
-{
-	const FCarriedWas Now = CarriedNow(World);
-	const FQuat Turn = Now.World * Was.World.Inverse(), Round = Now.Orbit * Was.Orbit.Inverse();
-	Was = Now;
-	if (bOrbitHold) { return OrbitBody == &World ? Round : FQuat::Identity; }
-	return GroundCarry > 0.f && GroundBody == &World ? FQuat::Slerp(FQuat::Identity, Turn, GroundCarry) : FQuat::Identity;
-}
-
 void UStarshipMovementComponent::ApplyTerrainFloor(float DeltaTime)
 {
 	GroundBody = nullptr;
@@ -1097,7 +1088,7 @@ void UStarshipMovementComponent::ApplyTerrainFloor(float DeltaTime)
 		const double D = FVector::Dist(Here, P->GetActorLocation());
 		if (D < P->GetRadiusCm() * 1.5 && D < NearDist) { Near = P; NearDist = D; }
 	}
-	if (!Near) { CarryBody = nullptr; return; }
+	if (!Near) { CarryBody = nullptr; bLow = false; return; }
 	const FVector Centre = Near->GetActorLocation();
 	const FVector Rv = Here - Centre;
 	const double Dist = Rv.Size();
@@ -1107,6 +1098,7 @@ void UStarshipMovementComponent::ApplyTerrainFloor(float DeltaTime)
 	GroundBody = Near;
 	GroundHeightCm = SurfR - Near->GetRadiusCm();
 	AltitudeAGLCm = Dist - SurfR;
+	bLow = Dist - Near->GetRadiusCm() < (bLow ? LowCm : LowCm - 5.0e5);
 	if (bWarpActive || bOrbitHold) { CarryBody = nullptr; return; }
 
 	// Ride the ground: the planet turns under us (its spin is about its local Z), so near it turn with it, hull,
@@ -1141,6 +1133,7 @@ void UStarshipMovementComponent::ApplyTerrainFloor(float DeltaTime)
 				if (GroundCarry < 1.f) { Q = FQuat::Slerp(FQuat::Identity, Q, GroundCarry); }
 				UpdatedComponent->SetWorldLocationAndRotation(Centre + Q.RotateVector(Rv), Q * UpdatedComponent->GetComponentQuat(), false, nullptr, ETeleportType::TeleportPhysics);
 				Velocity = Q.RotateVector(Velocity);
+				OnTakenRound.Broadcast(*Near, Q);
 				if (bCruising)
 				{
 					CruiseTurn = (Q * CruiseTurn).GetNormalized();

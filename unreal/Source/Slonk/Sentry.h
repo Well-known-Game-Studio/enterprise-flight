@@ -209,6 +209,9 @@ private:
 	/** Where the ship finds it: off her bow. */
 	static FVector Berth(const AStarshipPawn& Ship);
 	void Arrive(const FVector& At);
+	/** Near a world the ship is carried round with its turning, and reads as at rest while she is; and in an orbit held about it
+	 *  she goes round it. The ring is taken round with her, or it would slide off her bow at the speed of the ground. */
+	void TakenRound(const AActor& World, const FQuat& Turn);
 	/** She is up where it is, and going no faster than this, but for an orbit held about this world. */
 	bool IsReady(const AStarshipPawn& Ship, const APlanetBody& Over, double CmS) const;
 	/** Where on its way past something is, from the ring's middle: 0 by the ship, 1 far down (or the other way about, going up). */
@@ -229,8 +232,6 @@ private:
 	TWeakObjectPtr<const APlanetBody> Over;
 	/** Which way it is looking; how far along the edge of the world it has still to come; and where each piece of it was made to be. */
 	FVector Gaze = FVector::DownVector, Slid = FVector::ZeroVector, Along = FVector::RightVector, Nearer = FVector::ZeroVector, OffShip = FVector::ZeroVector;
-	/** How the world was turned when last looked at, and how far round it the ship had gone (UStarshipMovementComponent::FCarriedWas). */
-	FQuat WorldWas = FQuat::Identity, OrbitWas = FQuat::Identity;
 	TArray<FTransform> Made;
 	TArray<FLeg> Legs;
 	FLinearColor Hue = FLinearColor(0.5f, 0.75f, 1.f);
