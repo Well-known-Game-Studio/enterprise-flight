@@ -3,6 +3,9 @@
 #include "../Spacedock.h"
 #include "../DockModules.h"
 #include "../MeshPrims.h"
+#include "../SpaceVessel.h"
+#include "../StarshipPawn.h"
+#include "Engine/World.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkDockClearance, "Slonk.Vessel.Spacedock.Clearance",
@@ -266,6 +269,93 @@ bool FSlonkDockHarbour::RunTest(const FString&)
 			TestTrue(What+TEXT(": on her round again once the ship is gone"),bAgain);
 		}
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkDockStation, "Slonk.Vessel.Spacedock.Station",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FSlonkDockStation::RunTest(const FString&)
+{
+	using namespace SlonkDock;
+	// A station in a world, ticked, with a ship brought to it.
+	UWorld* World=UWorld::CreateWorld(EWorldType::Game,false,TEXT("SlonkDockTest")); World->AddToRoot();
+	auto* Station=World->SpawnActor<ASpaceStation>(FVector(3e6,-2e6,1e6),FRotator(0,25,0));
+	Station->Seed=42;
+	Station->SizeCm=450000.f;
+	Station->Style=EStationStyle::Spacedock;
+	Station->Rebuild();
+	auto* Ship=World->SpawnActor<AStarshipPawn>(FVector(1e9,0,0),FRotator::ZeroRotator);
+	const double D=Station->SizeCm;
+	auto Put=[&](int Port,const FVector& Q) { Ship->SetActorLocation(Station->GetActorTransform().TransformPosition(LocalPoint(Port,D,Q))); };
+	auto Pass=[&](double Seconds) { for (double T=0.; T<Seconds; T+=.1) { Station->Tick(.1f); } };
+	auto Turned=[&](ASpaceStation* Which,double Seconds)
+	{
+		const FRotator Was=Which->GetActorRotation();
+		for (double T=0.; T<Seconds; T+=.1) { Which->Tick(.1f); }
+		return FMath::Abs(FRotator::NormalizeAxis(Which->GetActorRotation().Yaw-Was.Yaw));
+	};
+
+	// A station without gates turns. A Spacedock does while all its gates are shut, which its own traffic lets them be only when a ship
+	// in one of the lanes keeps a vessel at home; and never about a ship off an entrance, at the doors or between the bays.
+	auto* Plain=World->SpawnActor<ASpaceStation>(FVector(0,1e9,0),FRotator::ZeroRotator);
+	Plain->Seed=42;
+	Plain->SizeCm=60000.f;
+	Plain->Style=EStationStyle::K7;
+	Plain->Rebuild();
+	TestTrue(TEXT("One without gates turns"),Turned(Plain,100.)>30.);
+	for (int Port=0; Port<Ports; ++Port)
+	{
+		const FRotator Off(0,60,0);
+		for (const FVector& Q : {FVector(1.22,0,Mid),FVector(1.1,0,Mid),FVector(.7,0,Mid),FVector(BerthX,BerthY,Mid),Off.RotateVector(FVector(.30,0,Mid))})
+		{
+			Put(Port,Q);
+			TestEqual(FString::Printf(TEXT("Port %d: still for a ship at %.2f, %.2f"),Port,Q.X,Q.Y),Turned(Station,600.),0.);
+		}
+	}
+
+	// Whatever the service vessel is about, a ship that comes to the doors is given a berth, and following the guidance brings her
+	// alongside; and out again, when the bay is free for the next.
+	for (int Port=0; Port<Ports; ++Port)
+	{
+		for (int K=0; K<8; ++K)
+		{
+			Put(Port,{1.6,0,Mid});
+			Pass(13.*K+1.);
+			const FString What=FString::Printf(TEXT("Port %d, after %d s"),Port,13*K+1);
+			FVector Q(1.18,0,Mid);
+			int32 Bay=0,Side=0;
+			FVector Target;
+			bool bAlongside=false;
+			double Waited=0.;
+			for (double T=0.; T<240. && !bAlongside; T+=.1)
+			{
+				Put(Port,Q);
+				Station->Tick(.1f);
+				Bay=Station->DockingGuidance(Ship,Side,Target,bAlongside);
+				if (Bay<0) { Waited+=.1; continue; }
+				const FVector Aim=Bay>0 ? Bearing(Port).UnrotateVector(Station->GetActorTransform().InverseTransformPosition(Target)/D) : FVector(.8,0,Mid);
+				Q+=(Aim-Q).GetClampedToMaxSize(20000./D*.1);
+			}
+			TestTrue(What+TEXT(": alongside"),bAlongside);
+			TestEqual(What+TEXT(": at the bay she came to"),Bay,Port+1);
+			TestTrue(What+TEXT(": waited no longer than a vessel takes to go back"),Waited<33.);
+			TestTrue(What+TEXT(": in a berth"),(Q-Berth(Side)).Size()<.006);
+			for (double T=0.; T<240. && Q.X<1.25; T+=.1)
+			{
+				Put(Port,Q);
+				Station->Tick(.1f);
+				Bay=Station->DockingGuidance(Ship,Side,Target,bAlongside);
+				FVector Aim(1.3,0,Mid);
+				if (Q.X<TransferX-.005) { Aim={TransferX,Q.Y,Mid}; }
+				else if (FMath::Abs(Q.Y)>.002) { Aim={TransferX,0,Mid}; }
+				Q+=(Aim-Q).GetClampedToMaxSize(20000./D*.1);
+			}
+			TestTrue(What+TEXT(": out again"),Q.X>=1.25);
+			Station->Tick(.1f);
+			TestEqual(What+TEXT(": the bay is free"),Station->DockingGuidance(Ship,Side,Target,bAlongside),0);
+		}
+	}
+	World->RemoveFromRoot(); World->DestroyWorld(false);
 	return true;
 }
 

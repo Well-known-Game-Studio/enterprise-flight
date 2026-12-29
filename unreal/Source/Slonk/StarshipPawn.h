@@ -910,6 +910,8 @@ private:
 	void TickHarbour(float DeltaTime);
 	TArray<TWeakObjectPtr<class ASpaceStation>> HarbourStations;
 	float HarbourScanTimer = 0.f;
+	/** Real seconds since she last moved, or was steered, in a harbour: the clock is held a while past it. */
+	float HarbourStill = 0.f;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> StarSphereMID;
 	float StarFieldFade = 1.f;
 	void TickAutopilot(float DeltaTime);

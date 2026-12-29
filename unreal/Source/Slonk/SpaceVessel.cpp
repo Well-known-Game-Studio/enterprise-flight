@@ -3296,7 +3296,10 @@ void ASpaceStation::Tick(float DeltaTime)
 		auto Check = [&](AActor* Ship)
 		{
 			const FVector P = GetActorTransform().InverseTransformPosition(Ship->GetActorLocation()) / SizeCm;
-			if (P.SizeSquared() > 1.7) { return; }
+			if (P.SizeSquared() > 2.) { return; }
+			// (Not only at the doors: the clock may run fast for a ship at rest, and the entrance would swing away from one lined up
+			// with it, or the cradles through one that lies between the bays.)
+			bHoldRotation |= SlonkDock::InHarbour(P);
 			for (int32 I=0; I<Ports; ++I)
 			{
 				const FVector Q = Bearing(I).UnrotateVector(P);

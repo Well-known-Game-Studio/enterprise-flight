@@ -6676,8 +6676,16 @@ void AStarshipPawn::TickClock(float DeltaTime)
 	if (Movement && Movement->bLanded) { Low(1.f, TEXT("landed")); }
 	else if (Movement && Movement->AltitudeAGLCm >= 0.0 && Movement->AltitudeAGLCm < 2.0e7) { Low(1.f, TEXT("in atmosphere")); }
 	if (TractorBeam && TractorBeam->IsBeamActive()) { Low(1.f, TEXT("tractor beam")); }
-	// Under way in a station's harbour. (At rest, in a berth or lying off, the hours may run as fast as they are asked to.)
-	if (const ASpaceStation* Dock = Movement ? Movement->Harbour.Get() : nullptr; Dock && (Movement->GetSpeed() > 100.0 || !FMath::IsNearlyZero(Movement->Throttle, 0.001))) { Low(1.f, FString::Printf(TEXT("in harbour at %s"), *Dock->GetDisplayName())); }
+	// Under way in a station's harbour, and for some seconds after, so that it does not come and go between two touches of the
+	// thrusters. (At rest in a berth, or lying off, the hours may run as fast as they are asked to: the station does not turn then.)
+	if (const ASpaceStation* Dock = Movement ? Movement->Harbour.Get() : nullptr)
+	{
+		const bool bUnderWay = Movement->GetSpeed() > 100.0 || !FMath::IsNearlyZero(Movement->Throttle, 0.001) || !FMath::IsNearlyZero(Movement->LastVerticalInput)
+			|| !Movement->LastThrusterInput.IsNearlyZero() || !Movement->LastSteeringInput.IsNearlyZero(0.02);
+		HarbourStill = bUnderWay ? 0.f : HarbourStill + DeltaTime;
+		if (HarbourStill < 8.f) { Low(1.f, FString::Printf(TEXT("in harbour at %s"), *Dock->GetDisplayName())); }
+	}
+	else { HarbourStill = 0.f; }
 	// Going through a wormhole is flown in real seconds: the tides go by the speed, and the crossing is one frame.
 	if (Movement && Movement->GetWormhole()) { Low(1.f, TEXT("a wormhole")); }
 	// Anything we are closing on: a body ten real seconds away at the closing rate holds x1, a hundred seconds away
