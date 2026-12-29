@@ -568,6 +568,10 @@ public:
 	/** Where those clouds lie over the ground, km: from the style's cloud base to the storms' tops and the cirrus over
 	 *  the style's own clouds (CloudBaseKm, CloudThicknessKm). */
 	void WorldCloudSpanKm(float& OutBottomKm, float& OutTopKm) const;
+	/** How much of the clouds' shadow falls on the air for an eye this high: all of it under them, none of it over the tops
+	 *  of the style's clouds. The renderer's map of it reaches 150 km round the eye, and its last texels go on for ever past
+	 *  its edge: from up there hundreds of km of air are in view, and a cloud on the edge laid a dark wedge up the sky. */
+	float CloudShadeOnAir(double AltitudeKm) const;
 	/** How far out round the camera they are drawn, km: most of the way to where the layer's top meets the horizon (the
 	 *  shell beyond), all the way from close over them. */
 	float WorldCloudReachKm(double AltitudeKm) const;

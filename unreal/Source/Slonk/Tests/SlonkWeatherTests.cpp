@@ -6,6 +6,7 @@
 #include "Misc/AutomationTest.h"
 #include "../FishSplash.h"
 #include "../HerdDust.h"
+#include "../PlanetBody.h"
 #include "../PlanetWeather.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -1299,6 +1300,23 @@ bool FSlonkWeatherDeckLayersTest::RunTest(const FString& Parameters)
 		SlonkWeather::DeckLayerFrame(0.97f, SDrop, SCollar, TopFlat, KFlat);
 		TestTrue(TEXT("a deck without them level and even"), TopFlat == 1.f && KFlat == 1.f);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkWeatherShadeOnAirTest, "Slonk.Weather.ShadeOnAir", SLONK_TEST_FLAGS)
+bool FSlonkWeatherShadeOnAirTest::RunTest(const FString& Parameters)
+{
+	// The clouds' shadow falls on the air for an eye under them, and on none of it for one over their tops, where the edge of
+	// the renderer's map of it is in view (APlanetBody::CloudShadeOnAir).
+	const APlanetBody* World = GetDefault<APlanetBody>();
+	const double Base = World->Style.CloudBaseKm, Top = Base + World->Style.CloudThicknessKm;
+	TestEqual(TEXT("whole at the ground"), World->CloudShadeOnAir(0.0), 1.f);
+	TestEqual(TEXT("whole at the clouds' base"), World->CloudShadeOnAir(Base), 1.f);
+	TestEqual(TEXT("none at their tops"), World->CloudShadeOnAir(Top), 0.f);
+	TestEqual(TEXT("none over them"), World->CloudShadeOnAir(Top + 8.0), 0.f);
+	bool bFalls = true;
+	for (double H = 0.0; H < Top + 2.0; H += 0.1) { bFalls &= World->CloudShadeOnAir(H + 0.1) <= World->CloudShadeOnAir(H); }
+	TestTrue(TEXT("less the higher she is"), bFalls);
 	return true;
 }
 

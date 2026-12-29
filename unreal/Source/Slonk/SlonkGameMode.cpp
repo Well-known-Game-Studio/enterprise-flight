@@ -677,6 +677,10 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 		if (OnSurface < 0.02f) { OnSurface = 0.f; }
 		else if (OnSurface > 0.98f) { OnSurface = 1.f; }
 		const float Strength = OnSurface > 0.f ? CloudShadowStrength : 0.f;
+		// (On the air it goes as she climbs out of the clouds: APlanetBody::CloudShadeOnAir. A giant's goes by its own rule.
+		// In twentieths, for each step re-registers the light.)
+		const float OnAir = GiantShadowEased >= 0.f ? OnSurface
+			: OnSurface * FMath::RoundToFloat(20.f * AtmospherePlanet->CloudShadeOnAir(AltitudeKm)) / 20.f;
 		const float Step = GiantShadowEased >= 0.f ? 0.05f : 0.02f;
 		for (TActorIterator<ADirectionalLight> It(World); It; ++It)
 		{
@@ -685,10 +689,10 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 				const float Had = LightComp->CloudShadowOnSurfaceStrength;
 				const bool bEnd = Had != OnSurface && (OnSurface == 0.f || OnSurface == 1.f);
 				if (bEnd || FMath::Abs(Had - OnSurface) > Step || LightComp->CloudShadowStrength != Strength
-					|| LightComp->CloudShadowOnAtmosphereStrength != OnSurface)
+					|| FMath::Abs(LightComp->CloudShadowOnAtmosphereStrength - OnAir) > 0.021f || (OnAir == 0.f && LightComp->CloudShadowOnAtmosphereStrength != 0.f))
 				{
 					LightComp->CloudShadowOnSurfaceStrength = OnSurface;
-					LightComp->CloudShadowOnAtmosphereStrength = OnSurface;
+					LightComp->CloudShadowOnAtmosphereStrength = OnAir;
 					LightComp->CloudShadowStrength = Strength;
 					LightComp->MarkRenderStateDirty();
 				}

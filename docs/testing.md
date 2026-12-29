@@ -592,6 +592,9 @@ and the ground in the clouds' gaps). Everywhere the clouds' shadow on the ground
 `CloudShadowOnAtmosphereStrength`; its cloud shadow strength scales the optical depth the map keeps, so under a thick deck
 it hardly faded, and at 0 the map is not drawn: as the fade it was nearly a switch at 250 km), a giant's shadow switch
 eases the same way.
+The air's goes sooner, as she climbs from a quarter of the way up the style's clouds to their tops
+(`APlanetBody::CloudShadeOnAir`, `Slonk.Weather.ShadeOnAir`): from there hundreds of km of air are in view and the map's
+last texels, carried on past its edge, laid a dark wedge up the sky from any cloud that stood on it.
 Inside a cyclone's eye from 60 km the map's one slab a texel still lights the sea in blocks and throws shafts through the
 air: the engine's map. `slonk.Clouds.Ours` (1; 0 the engine's cloud material), `slonk.Clouds.Density`, `Albedo`,
 `Colour`, `Puffs`, `Storms`, `Cirrus`, `Near`, `NoiseKm`, `Light` and `MapEvery` tune them.
