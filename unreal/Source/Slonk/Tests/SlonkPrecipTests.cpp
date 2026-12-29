@@ -269,7 +269,7 @@ bool FSlonkPrecipHeightTest::RunTest(const FString& Parameters)
 	using namespace SlonkPrecip;
 	const double Base = 2.0, Top = 8.0;
 	FSkyOver Heaps, Sheet, Storm;
-	Heaps.Cover = 1.f; Heaps.Sheet = 0.45f;
+	Heaps.Cover = 0.5f; Heaps.Sheet = 0.2f;
 	Sheet.Cover = 1.f; Sheet.Sheet = 1.f;
 	Storm = Heaps; Storm.Storm = 1.f; Storm.Kind = EStormKind::Thunder;
 	for (const FSkyOver& Sky : { Heaps, Sheet, Storm })
