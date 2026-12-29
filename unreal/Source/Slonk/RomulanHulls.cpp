@@ -11,9 +11,12 @@ namespace SlonkDesign
 	{
 		TGuardValue<int32> Restore(CurrentMaterialID(),0);
 		const bool Classic=Class==EStarshipClass::RomulanBirdOfPrey;
-		const bool Large=Class==EStarshipClass::Dderidex;
+		const bool Heavy=Class==EStarshipClass::RomulanHeavyWarbird;
+		const bool Scout=Class==EStarshipClass::RomulanScout;
+		const bool Escort=Class==EStarshipClass::RomulanEscort;
+		const bool Large=IsWarbird(Class);
 		FRandomStream R(Seed);
-		const double Span=(Classic?.579:Large?.326:.423)*R.FRandRange(.97f,1.03f);
+		const double Span=(Classic?.579:Heavy?.428:Large?.326:Scout?.54:Escort?.372:.423)*R.FRandRange(.97f,1.03f);
 		const double Rise=(Large?.142:.074)*R.FRandRange(.95f,1.05f);
 		const int Count=R.RandRange(7,10);
 		const FVector X=FVector::ForwardVector, Y=FVector::RightVector, Z=FVector::UpVector;
@@ -55,6 +58,117 @@ namespace SlonkDesign
 			}
 			PF::AppendSweepPolygon(H,Opts(),FTransform::Identity,RoundRect(1,1,.74,4),Path);
 		};
+		if (Scout || Escort)
+		{
+			// A single gull wing wraps the scout. The escort has a second, shorter
+			// wing below the drives. Sample the same surface for the raised vanes.
+			const double Cant=R.FRandRange(.04f,.075f);
+			const double Sweep=R.FRandRange(.34f,.41f);
+			for (int Wing=0; Wing<(Scout?1:2); ++Wing)
+			{
+				const double Face=Wing?-1.:1.;
+				auto Vane=[&](int Slot,double F,double Width,double End,bool Cover)
+				{
+					TArray<FTransform> Path;
+					for (int I=-28; I<=28; ++I)
+					{
+						const double T=End*I/28.;
+						const double U=T*T;
+						const double V=FMath::Sqrt(U+.006)-.077;
+						const double Front=Scout?.315-Sweep*V:.305-.465*V-.145*Wing*(1.-U);
+						const double Back=Scout?-.16-.13*U:-.31-.106*U+.11*Wing*(1.-U);
+						const double Arch=Scout?Cant*FMath::Sin(V*UE_DOUBLE_PI)-.039*U:
+							Face*(.098*(1.-U)+.017*FMath::Sin(V*UE_DOUBLE_PI));
+						const double Ht=(Scout?.036:.03)*(1.-.61*U);
+						const double Lift=Cover?Face*(Ht*FMath::Sqrt(4.*F*(1.-F))+.0007):0.;
+						const double Pitch=Cover?Face*Ht*(2.-4.*F)/((Front-Back)*FMath::Sqrt(4.*F*(1.-F))):0.;
+						const FQuat Q=FQuat(Y,-FMath::Atan(Pitch))*FRotator(0,90,0).Quaternion();
+						Path.Emplace(Q,FVector(FMath::Lerp(Back,Front,F),Span*T,Arch+Lift)*L,
+							FVector(1,(Front-Back)*Width*.5*L,(Cover?.003:Ht)*L));
+					}
+					CurrentMaterialID()=Slot;
+					TArray<FVector2D> Ring;
+					for (int I=0; I<24; ++I)
+					{
+						const double A=I*UE_DOUBLE_PI/12.;
+						Ring.Emplace(FMath::Cos(A),FMath::Sin(A));
+					}
+					PF::AppendSweepPolygon(H,Opts(),FTransform::Identity,Ring,Path);
+				};
+				Vane(0,.5,1.,1.,false);
+				for (int J=0; J<Count; ++J)
+				{
+					const double F=.09+.82*J/Count;
+					Vane(J%3==1?3:0,F,.73/Count,R.FRandRange(.77f,.955f),true);
+				}
+				Vane(4,.914,.013,.83,true);
+			}
+
+			if (Scout)
+			{
+				Body(0,0,{{-.5,.009,.006,.034},{-.32,.045,.036,.02},{-.07,.088,.055,.015},
+					{.21,.108,.063,0},{.37,.079,.043,-.012},{.5,.017,.014,-.044}});
+				Body(3,0,{{-.341,.013,.012,.045},{-.071,.046,.028,.059},{.181,.059,.025,.058},{.33,.026,.013,.026}});
+				// A ventral sensor canoe with a gold lip.
+				Body(2,0,{{.022,.012,.01,-.039},{.213,.066,.042,-.056},{.324,.041,.023,-.053},{.391,.02,.01,-.045}});
+				Turn(4,{.21,0,-.09},false,{{0,-.01},{.027,-.01},{.035,0},{0,0}});
+				Light(G,{.21,0,-.1},{.026,.026,.003});
+			}
+			else
+			{
+				Body(0,0,{{-.5,.029,.014,.023},{-.401,.065,.074,.018},{-.257,.107,.123,0},
+					{-.105,.083,.111,.007},{.164,.093,.105,.003},{.305,.139,.088,-.006},
+					{.422,.086,.054,-.023},{.5,.028,.019,-.045}});
+				Body(2,0,{{-.42,.014,.014,.076},{-.225,.046,.045,.112},{.083,.039,.02,.119},{.29,.046,.018,.074}});
+				Body(3,0,{{-.29,.03,.011,-.114},{-.109,.054,.029,-.111},{.241,.061,.029,-.078},{.402,.027,.016,-.058}});
+				Panel(1,{-.5,0,.023},{.002,.044,.02});
+				Light(G,{-.501,0,.023},{.001,.034,.006});
+			}
+			Light(G,{.5,0,-.044},{.002,.026,.009});
+			for (double S : {-1.,1.})
+			{
+				const double B=S*Span;
+				const double Z0=Scout?-.029:0.;
+				const double D=Scout?.105:0.;
+				Body(2,B,{{-.481+D,.009,.011,Z0},{-.391+D,.036,.043,Z0},{-.249+D,.046,.055,Z0},
+					{-.134+D,.038,.036,Z0},{-.056+D,.011,.014,Z0}});
+				Body(3,B,{{-.42+D,.012,.011,Z0+.022},{-.253+D,.032,.016,Z0+.049},{-.108+D,.013,.013,Z0+.021}});
+				Panel(1,{-.273+D,B+S*.039,Z0},{.205,.018,.032});
+				Light(G,{-.273+D,B+S*.048,Z0},{.189,.003,.011});
+				for (int J=0; J<12; ++J)
+				{
+					Panel(2,{-.361+D+.016*J,B+S*.049,Z0},{.003,.004,.027},FRotator(21*S,0,0));
+				}
+				Light(G,{-.056+D,B,Z0},{.003,.017,.011});
+				Lamps.Emplace(FVector(-.332+D,B+S*.041,Z0+.016)*L,URunningLightsComponent::FormationAmber(),
+					ERunningLightMode::Blink,2.4f,0.f,.002f*L);
+
+				const double Offset=Scout?.095:.135;
+				const FVector Eye(.309,S*Offset,-.009);
+				Body(2,S*(Offset-.026),{{.19,.012,.013,.027},{.281,.036,.039,0},{.352,.029,.024,-.017},{.43,.01,.009,-.036}});
+				const FRotator Rake(-16,0,0);
+				Panel(1,Eye,{.105,.024,.036},Rake);
+				Light(G,Eye+Y*(S*.012),{.083,.003,.006},Rake);
+				for (int J=-5; J<=5; ++J)
+				{
+					if (J%4) { Light(W,Eye+Rake.RotateVector({J*.008,S*.012,.011}),{.004,.002,.003},Rake); }
+				}
+				const FVector Lamp=Eye+Rake.RotateVector({.044,S*.014,.011});
+				Panel(4,Lamp,{.01,.008,.011},Rake);
+				Floods.Emplace(Lamp*L,(Eye+Y*(S*.01))*L,.023*L,6.f);
+				if (Escort)
+				{
+					// Outboard weapons fairings run forward from the leading edge.
+					Body(2,S*.196,{{-.207,.018,.039,.051},{-.038,.042,.069,.042},
+						{.107,.035,.046,.017},{.266,.016,.019,-.021}});
+					Body(3,S*.196,{{-.154,.008,.018,.093},{-.054,.021,.023,.102},{.172,.009,.007,.02}});
+					Panel(1,{.266,S*.196,-.021},{.006,.027,.029});
+					Light(G,{.269,S*.196,-.021},{.002,.019,.009});
+				}
+			}
+			return;
+		}
+
 		if (Classic)
 		{
 			const FVector C(.19,0,0);
@@ -378,7 +492,7 @@ namespace SlonkDesign
 						const double U=T*T;
 						const double Crest=FMath::Cos(A);
 						const double Front=.314-.299*U-.056*FMath::Square(FMath::Sin(T*UE_DOUBLE_PI))-(Face<0?.031:0.);
-						const double Rear=-.475+.222*U+(Face<0?.023:0.);
+						const double Rear=-.475+.222*U+(Face<0?.023:0.)-(Heavy?.082*U:0.);
 						const double Chord=Front-Rear;
 						const double Mid=Face*Rise*Crest;
 						const double Ht=(Face>0?.026:.022)*(.48+.52*Crest);
@@ -415,6 +529,27 @@ namespace SlonkDesign
 			{
 				const double B=S*Span;
 				const FVector Base(0,B,0);
+				if (Heavy)
+				{
+					// Two load-bearing ridges cross the upper shell and end in split fins.
+					const double Rail=S*Span*.4;
+					Body(2,Rail,{{-.448,.008,.011,.14},{-.357,.038,.035,.151},
+						{-.182,.056,.042,.145},{.042,.047,.034,.141},{.176,.009,.012,.121}});
+					Body(3,Rail,{{-.402,.005,.009,.172},{-.237,.027,.018,.177},{.112,.009,.006,.148}});
+					Plate(2,Y*Rail,X,Z,.019,{{-.414,.162},{-.421,.239},{-.386,.234},{-.212,.171}});
+					Plate(4,Y*Rail,X,Z,.021,{{-.407,.212},{-.408,.219},{-.38,.215},{-.287,.178}});
+					for (int J=0; J<14; ++J)
+					{
+						const double At=-.24+.012*J;
+						const double Edge=At<-.182 ? FMath::Lerp(.038,.056,(At+.357)/.175) :
+							FMath::Lerp(.056,.047,(At+.182)/.224);
+						Light(W,{At,Rail+S*Edge,.15},{.004,.002,.002});
+					}
+					Body(2,B,{{-.46,.005,.006,.028},{-.343,.022,.024,.024},
+						{-.259,.033,.039,.021},{-.112,.028,.017,.039}});
+					Body(3,B,{{-.409,.007,.008,.044},{-.303,.021,.019,.05},{-.163,.013,.006,.049}});
+					Light(G,{-.458,B,.028},{.005,.009,.006});
+				}
 				// Narrow tail, a pinched forward intake and two curved outer rails.
 				Body(0,B,{{-.331,.004,.006,0},{-.303,.014,.014,0},{-.261,.022,.022,0},
 					{-.211,.029,.029,0},{-.136,.034,.032,0},{-.061,.033,.033,.001},
@@ -572,10 +707,16 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRomulanHullTest,"Slonk.Vessel.RomulanHulls",
 
 bool FRomulanHullTest::RunTest(const FString&)
 {
-	for (const auto Class : {EStarshipClass::RomulanBirdOfPrey,EStarshipClass::RomulanStormwing,EStarshipClass::Dderidex})
+	for (const auto Class : {EStarshipClass::RomulanBirdOfPrey,EStarshipClass::RomulanStormwing,EStarshipClass::Dderidex,
+		EStarshipClass::RomulanScout,EStarshipClass::RomulanEscort,EStarshipClass::RomulanHeavyWarbird})
 	{
 		TestFalse(TEXT("Separate from Starfleet"),SlonkDesign::IsFleetClass(Class));
-		const float L=Class==EStarshipClass::Dderidex?135300.f:Class==EStarshipClass::RomulanBirdOfPrey?13100.f:34000.f;
+		const bool Heavy=Class==EStarshipClass::RomulanHeavyWarbird;
+		const bool Small=Class==EStarshipClass::RomulanScout || Class==EStarshipClass::RomulanEscort;
+		const bool Large=SlonkDesign::IsWarbird(Class);
+		TestTrue(TEXT("Romulan plating"),SlonkDesign::IsRomulan(Class) && SlonkDesign::UsesPlating(Class));
+		const float L=Heavy?158000.f:Large?135300.f:Class==EStarshipClass::RomulanScout?9600.f:
+			Class==EStarshipClass::RomulanEscort?24600.f:Class==EStarshipClass::RomulanBirdOfPrey?13100.f:34000.f;
 		double Span=0;
 		for (int Seed : {17,17,14,24})
 		{
@@ -585,7 +726,7 @@ bool FRomulanHullTest::RunTest(const FString&)
 			TArray<FRunningLight> Lamps;
 			TArray<FHullFloodlight> Floods;
 			SlonkDesign::BuildRomulan(Class,Seed,L,H,G,W,Lamps,Floods);
-			TestEqual(TEXT("Paired bay, wing and brow lights"),Floods.Num(),Class==EStarshipClass::Dderidex?6:0);
+			TestEqual(TEXT("Paired bay, wing and brow lights"),Floods.Num(),Large?6:Small?2:0);
 			for (const auto& F : Floods)
 			{
 				const double Range=(F.TargetPosition-F.LampPosition).Size()/L;
@@ -604,7 +745,7 @@ bool FRomulanHullTest::RunTest(const FString&)
 					const int Slot=IDs->GetValue(T);
 					if (!(Mesh.GetTriArea(T)>.001) || Slot<0 || Slot>(Part==H?4:0)) { ++Bad; }
 					else { Mask|=1<<Slot; }
-					if (Class==EStarshipClass::Dderidex)
+					if (Large)
 					{
 						FBox Box(ForceInit);
 						const auto Tri=Mesh.GetTriangle(T);
@@ -615,7 +756,7 @@ bool FRomulanHullTest::RunTest(const FString&)
 				TestEqual(TEXT("Material coverage"),Mask,Part==H?31:1);
 				for (int V : Mesh.VertexIndicesItr()) { Bounds+=Mesh.GetVertex(V); }
 			}
-			if (Class==EStarshipClass::Dderidex)
+			if (Large)
 			{
 				const auto& Windows=W->GetMeshRef();
 				FBox AftWindows(ForceInit);
@@ -643,6 +784,8 @@ bool FRomulanHullTest::RunTest(const FString&)
 			TestEqual(TEXT("Invalid triangles or blocked central opening"),Bad,0);
 			TestTrue(TEXT("Length"),FMath::Abs(Bounds.GetSize().X-L)<.003*L);
 			TestTrue(TEXT("Symmetric span"),FMath::Abs(Bounds.Min.Y+Bounds.Max.Y)<.2);
+			if (Heavy) { TestTrue(TEXT("Heavy fins and shoulders"),Bounds.Max.Z>.23*L && Bounds.Max.Y>.43*L); }
+			if (Small) { TestEqual(TEXT("Scout has wider wings"),Bounds.Max.Y>.5*L,Class==EStarshipClass::RomulanScout); }
 			TestEqual(TEXT("Engine lights"),Lamps.Num(),2);
 			if (Span>0.) { TestEqual(TEXT("Seed repeatability"),FMath::IsNearlyEqual(Span,Bounds.Max.Y,.01),Seed==17); }
 			Span=Bounds.Max.Y;

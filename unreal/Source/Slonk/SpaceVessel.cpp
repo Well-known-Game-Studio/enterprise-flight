@@ -1552,11 +1552,14 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 	if (SlonkDesign::IsRomulan(BuiltClass))
 	{
 		const bool Classic=BuiltClass==EStarshipClass::RomulanBirdOfPrey;
-		const bool Warbird=BuiltClass==EStarshipClass::Dderidex;
+		const bool Warbird=SlonkDesign::IsWarbird(BuiltClass);
 		WindowSaucerRadius=0.f;
 		WindowHullMinX=L;
 		WindowHullMaxX=-L;
 		HullColor=Classic ? FLinearColor(.44f,.458f,.412f) :
+			BuiltClass==EStarshipClass::RomulanScout ? FLinearColor(.175f,.395f,.338f) :
+			BuiltClass==EStarshipClass::RomulanEscort ? FLinearColor(.095f,.245f,.205f) :
+			BuiltClass==EStarshipClass::RomulanHeavyWarbird ? FLinearColor(.13f,.297f,.148f) :
 			Warbird ? FLinearColor(.086f,.285f,.192f) : FLinearColor(.158f,.302f,.245f);
 		HullAccentColors={FLinearColor(.021f,.042f,.047f),
 			Classic ? FLinearColor(.24f,.28f,.29f) : FLinearColor(.035f,.138f,.117f),
@@ -1664,9 +1667,10 @@ static void RomulanFinish(UMaterialInstanceDynamic* Mat, EStarshipClass Class, f
 	Mat->SetScalarParameterValue(TEXT("WindowGlow"),0.f);
 	Mat->SetScalarParameterValue(TEXT("PlateStrength"),Slot==1 || Slot==4 ? 0.f :
 		Class==EStarshipClass::RomulanBirdOfPrey ? .14f : .77f);
-	const bool Warbird=Class==EStarshipClass::Dderidex;
-	Mat->SetScalarParameterValue(TEXT("PlateStyle"),Warbird?4.f:2.f);
-	if (Warbird)
+	const bool Warbird=SlonkDesign::IsWarbird(Class);
+	const bool Detailed=Warbird || Class==EStarshipClass::RomulanScout || Class==EStarshipClass::RomulanEscort;
+	Mat->SetScalarParameterValue(TEXT("PlateStyle"),Detailed?4.f:2.f);
+	if (Detailed)
 	{
 		Mat->SetScalarParameterValue(TEXT("PlateContrast"),.275f);
 		Mat->SetScalarParameterValue(TEXT("PlatePearl"),.095f);
@@ -1674,7 +1678,7 @@ static void RomulanFinish(UMaterialInstanceDynamic* Mat, EStarshipClass Class, f
 	Mat->SetScalarParameterValue(TEXT("PlateRadial"),0.f);
 	Mat->SetScalarParameterValue(TEXT("PlateRadius"),.32f*Length);
 	Mat->SetScalarParameterValue(TEXT("PlateShear"),-.16f);
-	Mat->SetScalarParameterValue(TEXT("PlateCourses"),Warbird ? 27.f : 10.f);
+	Mat->SetScalarParameterValue(TEXT("PlateCourses"),Warbird ? 27.f : Class==EStarshipClass::RomulanEscort ? 16.f : 10.f);
 	Mat->SetScalarParameterValue(TEXT("PlateSeed"),float(uint32(Seed)%1024));
 	Mat->SetScalarParameterValue(TEXT("PlateGloss"),.16f);
 	Mat->SetVectorParameterValue(TEXT("PlateTint"),FLinearColor(.55f,1.25f,1.09f));

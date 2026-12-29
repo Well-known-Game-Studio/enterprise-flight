@@ -237,6 +237,20 @@ PlateStyle 4 uses variable panel widths, staggered courses, fine arced seams and
 
 Use the R63 comparison sizes and seeds. Slonk.Vessel.RomulanHulls checks the aft window distribution, fixture count and range, clear opening, repeatability and material coverage.
 
+## R66 Romulan role variants
+
+These are original designs with working lengths chosen for scale comparisons. Set ShipClass, SizeCm and Seed before FinishSpawning on an AProceduralStarship. The three new enum entries follow Dderidex to preserve existing class values. Selection is explicit. Auto, patrol recipes and unidentified encounters keep their previous distributions.
+
+| ShipClass | SizeCm | Seed | Recognition features |
+| --- | ---: | ---: | --- |
+| RomulanScout | 9600 | 17 | Single gull wing, trailing centerline boom, ventral sensor pod and pale jade plating |
+| RomulanEscort | 24600 | 14 | Swept upper and shorter lower wings, paired forward weapon housings and dark green plating |
+| RomulanHeavyWarbird | 158000 | 24 | Wider arch, twin dorsal fins and armored rails, elongated drives and olive plating |
+
+Both small hulls vary span and feather layout by seed. The scout also varies wing camber and sweep. They share the R65 plate shader with 10 courses on the scout and 16 on the escort. The heavy reuses the large warbird command decks, stern and six exterior fixtures with a wider shell and a deeper outer chord. Compare with Dderidex at 135300 cm using the same seed. Role attachments are visual. They do not add sensor, combat or cloaking behavior.
+
+Slonk.Vessel.RomulanHulls exercises all six classes with repeated and different seeds. The large hull clearance check covers both warbirds. The staged Unreal comparisons use disabled collision and the 305 m Enterprise-A for scale.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.

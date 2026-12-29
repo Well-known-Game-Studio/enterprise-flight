@@ -30,10 +30,15 @@ namespace SlonkDesign
 		return Class == EStarshipClass::D7 || IsKtinga(Class);
 	}
 
+	inline bool IsWarbird(EStarshipClass Class)
+	{
+		return Class == EStarshipClass::Dderidex || Class == EStarshipClass::RomulanHeavyWarbird;
+	}
+
 	inline bool IsRomulan(EStarshipClass Class)
 	{
 		return Class == EStarshipClass::RomulanBirdOfPrey || Class == EStarshipClass::RomulanStormwing ||
-			Class == EStarshipClass::Dderidex;
+			Class == EStarshipClass::RomulanScout || Class == EStarshipClass::RomulanEscort || IsWarbird(Class);
 	}
 
 	inline bool UsesPlating(EStarshipClass Class)

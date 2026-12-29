@@ -18,6 +18,9 @@ namespace SlonkDesign
 		case EStarshipClass::RomulanBirdOfPrey: return TEXT("Romulan Bird-of-Prey");
 		case EStarshipClass::RomulanStormwing: return TEXT("Stormwing");
 		case EStarshipClass::Dderidex: return TEXT("D'deridex");
+		case EStarshipClass::RomulanScout: return TEXT("Romulan scout");
+		case EStarshipClass::RomulanEscort: return TEXT("Romulan escort");
+		case EStarshipClass::RomulanHeavyWarbird: return TEXT("Romulan heavy warbird");
 		default: return TEXT("Unidentified");
 		}
 	}
