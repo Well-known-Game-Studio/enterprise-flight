@@ -4675,6 +4675,10 @@ void AStarshipPawn::ProcessDebugCommand()
 			}
 		}
 	}
+	else if (Op == TEXT("sweep") && Scanner)
+	{
+		ScreenMessage(Scanner->ActiveSweep() ? TEXT("Active sweep") : TEXT("Sweep unavailable"), FColor::Cyan);
+	}
 	else if (Op == TEXT("scan"))
 	{
 		// scan [stop]: the locked target, else the nav target; a landed craft surveys the ground.

@@ -281,6 +281,14 @@ A Romulan patrol with bAutoEvade enabled responds to a sustained local player we
 
 To reproduce, spawn a Romulan class using the R66 settings, set CruiseSpeed to zero and disable patrol warp for a stationary test. Start 10 km away, acquire a lock and begin scanning. Approach inside 5 km during concealment, then back out. The anonymous bearing should disappear, the ship should reveal and a new lock should be possible. Slonk.Vessel.RomulanContact checks both phase boundaries and the five-kilometre cutoff.
 
+## R70 Paired Romulan encounter and sensor sweep
+
+Use two Romulan procedural starships with the same non-empty AmbushPair name, matching CloakSeconds and bAutoEvade enabled. Keep both within 12 km of the player. The test uses a 1,353 m D’deridex (seed 24) and a 340 m Stormwing (seed 14) 5.6 and 6 km ahead, on opposite sides of the flight path. Set CruiseSpeed to zero and bCanWarp to false to isolate the choreography. Default patrols have no pair name.
+
+A sustained lock on one partner triggers the pair. They bank outward, take curved paths to opposing positions aft of the player's initial heading and reveal. Each ship makes one short attack from its forward emitter after coming out of cloak. The wing follows 0.32 seconds later. The beams use the normal point damage and shield response. A blocked route cancels that ship's maneuver. The endpoint stays fixed if the player moves, so a pilot can evade the attack. This is a two-ship encounter, with no new fleet spawning or mission rules.
+
+Use the console command `Ship sweep` or the science scanner's Blueprint ActiveSweep function. The wave expands to 12 km over 2.5 seconds, with eight seconds between starts. It briefly outlines fully cloaked ships as it reaches them. The observer gets a bearing for 1.45 seconds and no precision lock. R69 passive detection still works inside 5 km. The effect is intended for the local player. Run tools/ship_materials/sensor_sweep.py with Unreal Python to regenerate M_SensorSweep. The same additive material draws the expanding sphere and the animated hull return.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.

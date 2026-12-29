@@ -34,6 +34,7 @@ namespace SlonkCloak
 		const auto* Ship = Cast<AProceduralStarship>(Target);
 		if (!Ship) { return EContact::Track; }
 		if (Ship->IsAway() || !Observer) { return EContact::Lost; }
+		if (Ship->HasSweepReturn(Observer) && !CanTrack(Ship)) { return EContact::Trace; }
 		return Classify(Ship->GetCloakPhase(),FVector::DistSquared(Ship->GetActorLocation(),Observer->GetActorLocation()));
 	}
 

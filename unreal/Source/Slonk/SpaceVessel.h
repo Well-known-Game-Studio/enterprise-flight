@@ -263,6 +263,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|Cloak")
 	bool bAutoEvade = true;
 
+	/** Opt in to the two-ship counterattack by assigning both ships the same non-empty name. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|Cloak")
+	FName AmbushPair;
+
+	void SweepReturn(AActor* Observer);
+	bool HasSweepReturn(const AActor* Observer) const { return EchoTime>0.f && EchoObserver.Get()==Observer; }
+
 	UFUNCTION(BlueprintPure, Category = "Ship|Cloak")
 	bool IsCloakActive() const { return bCloakRequested || CloakPhase > 0.f; }
 
@@ -364,6 +371,18 @@ private:
 	void ApplyCloak();
 	void ResetCloak();
 	void TickCloakAI(float DeltaTime);
+	void StartAmbush(AStarshipPawn* Pilot);
+	bool TickAmbush(float DeltaTime);
+	void TickSweepReturn(float DeltaTime);
+	float EchoTime = 0.f;
+	TWeakObjectPtr<AActor> EchoObserver;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> ReturnMID;
+	TWeakObjectPtr<AStarshipPawn> AmbushTarget;
+	TWeakObjectPtr<class APhaserBeam> VolleyBeam;
+	FVector AttackStart = FVector::ZeroVector;
+	FVector AttackEnd = FVector::ZeroVector;
+	FVector Outward = FVector::ZeroVector;
+	float VolleyTime = 0.f;
 	bool bEvading = false;
 	float LockSeconds = 0.f;
 	float EvadeRemaining = 0.f;

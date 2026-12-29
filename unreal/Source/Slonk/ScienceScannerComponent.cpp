@@ -292,6 +292,7 @@ void UScienceScannerComponent::Finish(const FString& Why)
 void UScienceScannerComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	if (SweepCooldown>0.f || SweepAge>=0.f) { TickSweep(DeltaTime); }
 	if (State == EScanState::Idle) { return; }
 	AActor* T = Target.Get();
 	const AStarshipPawn* Ship = Cast<AStarshipPawn>(GetOwner());

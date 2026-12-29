@@ -63,6 +63,7 @@ bool AProceduralStarship::SetCloaked(bool bEnabled)
 	{
 		return false;
 	}
+	AmbushTarget.Reset();
 	// Explicit orders take ownership even if the ship is already evading.
 	if (bEvading) { EvadeCooldown = 20.f; }
 	bEvading = false;
@@ -79,7 +80,13 @@ void AProceduralStarship::TickCloakAI(float DeltaTime)
 	if (bEvading)
 	{
 		if (CloakPhase >= 1.f) { EvadeRemaining -= DeltaTime; }
-		if (!bAutoEvade || EvadeRemaining <= 0.f) { SetCloaked(false); }
+		if (!bAutoEvade || EvadeRemaining <= 0.f)
+		{
+			if (!bAutoEvade) { AmbushTarget.Reset(); }
+			bEvading = false;
+			bCloakRequested = false;
+			EvadeCooldown = 20.f;
+		}
 		return;
 	}
 	if (!bBuilt || IsCloakActive() || IsAway() || bBeyondHorizon || bTractored ||
@@ -88,7 +95,7 @@ void AProceduralStarship::TickCloakAI(float DeltaTime)
 		LockSeconds = 0.f;
 		return;
 	}
-	const auto* Player = Cast<AStarshipPawn>(UGameplayStatics::GetPlayerPawn(this,0));
+	auto* Player = Cast<AStarshipPawn>(UGameplayStatics::GetPlayerPawn(this,0));
 	const auto* Guns = Player ? Player->Weapons.Get() : nullptr;
 	const bool Threat = Guns && Guns->LockedTarget==this &&
 		FVector::DistSquared(Player->GetActorLocation(),GetActorLocation()) <= FMath::Square(Guns->TargetScanRange);
@@ -96,6 +103,7 @@ void AProceduralStarship::TickCloakAI(float DeltaTime)
 	{
 		bEvading = true;
 		EvadeRemaining = 6.f;
+		if (!AmbushPair.IsNone()) { StartAmbush(Player); }
 	}
 }
 
@@ -134,7 +142,10 @@ void AProceduralStarship::ApplyCloak()
 void AProceduralStarship::ResetCloak()
 {
 	bEvading = false;
-	LockSeconds = EvadeRemaining = EvadeCooldown = 0.f;
+	LockSeconds = EvadeRemaining = EvadeCooldown = EchoTime = 0.f;
+	AmbushTarget.Reset();
+	EchoObserver.Reset();
+	ReturnMID = nullptr;
 	if (!CloakField) { return; }
 	bCloakRequested = false;
 	CloakPhase = 0.f;

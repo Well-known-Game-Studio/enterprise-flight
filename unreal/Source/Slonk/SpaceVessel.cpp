@@ -1832,6 +1832,8 @@ void AProceduralStarship::Tick(float DeltaTime)
 		if (CloakPhase == 0.f || CloakPhase == 1.f) { RevealWeight = 0.f; }
 		ApplyCloak();
 	}
+	if (EchoTime > 0.f) { TickSweepReturn(DeltaTime); }
+	if (AmbushTarget.IsValid() && TickAmbush(DeltaTime)) { return; }
 	// She moves in the world's seconds; her turn and the stretch of her warp are the frame's.
 	const float SimDt = UGameClockSubsystem::Sim(this, DeltaTime);
 	if (WarpPhase != EShipWarpPhase::None)
@@ -2190,7 +2192,7 @@ void AProceduralStarship::SetMainVisible(bool bVisible)
 	if (Glow) { Glow->SetVisibility(bLit); }
 	if (GlowWarm) { GlowWarm->SetVisibility(bLit); }
 	if (RunningLights && RunningLights->IsVisible()!=bLit) { RunningLights->SetVisibility(bLit, true); }
-	if (CloakField) { CloakField->SetVisibility(bHull && CloakPhase > .1f); }
+	if (CloakField) { CloakField->SetVisibility(bVisible && ((bHull && CloakPhase > .1f) || EchoTime>0.f)); }
 }
 
 void AProceduralStarship::SetMainStretch(float Stretch, float GlowBoost)
