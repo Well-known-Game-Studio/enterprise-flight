@@ -7,6 +7,7 @@ Everything in the game can also be done, or looked at, from the console. Press t
 ```
 ship nav target <name> | nav next | nav clear | nav filter [all|stars|worlds|moons|stations|ships|nebulae] | nav markers | nav map
 ship autopilot [warp|impulse|off] [standoff km] [seconds]      ship jump  (to the nav target, dev)
+ship cruise <seconds> [level] <x> <y> <z> ...  (for filming: fly a smooth curve through those points, in radii of the nav target, x toward its star, z up its pole)
 ship warp [on|off] | warpfactor <f> | impulse <1-4> | throttle <0-1> | stop | orbit [on|off]
 ship clock [<scale 1-3600>|up|down]  (the game clock; 8 and 9 step it; held at x1 in a fight, near a body, in a warp transition)
 ship chart [list|here|name <name>|reveal <designation>|contacts|reset]  (the sector catalogue: uncharted stars, charted by arrival; the peoples met)

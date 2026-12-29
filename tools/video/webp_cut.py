@@ -5,9 +5,12 @@
 The cut list is a text file, a line each, in the order they are seen:
 
     <folder of frames> <first> <last> <every> [fade <n>]
+    <folder of frames> <first> <last> pace <frame>:<every> <frame>:<every> ... [fade <n>]
 
 takes every so many frames of a folder (a game filmed at 24 a second and shown at 12 is real time at 2, ten times as fast at 20),
-and with fade lets the last n frames of what came before run into the first n of it. Blank lines and lines from # are passed over.
+and with fade lets the last n frames of what came before run into the first n of it. With pace it goes from one speed to the next
+without a step, for a long flight shown fast in the middle and slowly at its ends; each picture is then what a shutter open half the
+time would have caught, so that things passing quickly are drawn out and not seen to jump. Blank lines and lines from # are passed over.
 
 Each frame is saved once as a still beside the output (<out>.frames), so that a cut changed at one end is quick to make again.
 With --jobs i/n only every n-th still is made, for running several at once; run it once more without, to put them together.
@@ -29,6 +32,29 @@ def options(argv):
     return rest, o
 
 
+def speed(pace, x):
+    """How many frames on from frame x the next picture is: by its logarithm, smoothly from each point of the pace to the next."""
+    f, e = zip(*pace)
+    i = min(max(sum(x >= a for a in f) - 1, 0), len(f) - 1)
+    if x <= f[0] or i == len(f) - 1:
+        return e[i]
+    s = (x - f[i]) / (f[i + 1] - f[i])
+    return e[i] * (e[i + 1] / e[i]) ** (s * s * (3 - 2 * s))
+
+
+def shutter(x, wide, last, most=8):
+    """The frames a shutter open from x for that many frames sees, and each one's share (of a wide one, a number of them evenly over it)."""
+    if wide > most:
+        return [(min(int(x + wide * (i + 0.5) / most), last), 1 / most) for i in range(most)]
+    wide = max(wide, 1.0)
+    seen = {}
+    for n in range(int(x), int(np.ceil(x + wide))):
+        part = min(x + wide, n + 1) - max(x, n)
+        if part > 1e-3:
+            seen[min(n, last)] = seen.get(min(n, last), 0.0) + part / wide
+    return sorted(seen.items())
+
+
 def frames_of(cut):
     """The frames of the cut in order: each a list of (file, share)."""
     out = []
@@ -38,15 +64,18 @@ def frames_of(cut):
         if not w:
             continue
         folder = w[0] if os.path.isabs(w[0]) else os.path.join(here, w[0])
-        first, last, every = int(w[1]), int(w[2]), float(w[3])
-        fade = int(w[5]) if len(w) > 5 and w[4] == "fade" else 0
+        first, last = int(w[1]), int(w[2])
+        fade = int(w[w.index("fade") + 1]) if "fade" in w else 0
+        pace = [tuple(map(float, x.split(":"))) for x in w[4:] if ":" in x] if w[3] == "pace" else []
         have = {int("".join(c for c in os.path.basename(f) if c.isdigit())): f for f in glob.glob(os.path.join(folder, "*.png"))}
         take, x = [], float(first)
         while x <= last:
-            n = int(round(x))
-            if n not in have:
-                raise SystemExit(f"{folder}: no frame {n}")
-            take.append([(have[n], 1.0)])
+            every = speed(pace, x) if pace else float(w[3])
+            shown = shutter(x, every / 2, last) if pace else [(int(round(x)), 1.0)]
+            for n, _ in shown:
+                if n not in have:
+                    raise SystemExit(f"{folder}: no frame {n}")
+            take.append([(have[n], share) for n, share in shown])
             x += every
         fade = min(fade, len(out), len(take))
         for i in range(fade):
