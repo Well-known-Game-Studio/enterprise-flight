@@ -41,9 +41,18 @@ namespace SlonkDesign
 			Class == EStarshipClass::RomulanScout || Class == EStarshipClass::RomulanEscort || IsWarbird(Class);
 	}
 
+	inline bool IsOrion(EStarshipClass Class)
+	{
+		return Class==EStarshipClass::OrionPirate || Class==EStarshipClass::OrionMerchant ||
+			Class==EStarshipClass::OrionInterceptor;
+	}
+
+	void BuildOrion(EStarshipClass Class, int32 Seed, float Length, UDynamicMesh* Hull,
+		UDynamicMesh* Glow, UDynamicMesh* Warm, TArray<FRunningLight>& Lamps, TArray<FHullFloodlight>& Floods);
+
 	inline bool UsesPlating(EStarshipClass Class)
 	{
-		return IsFleetClass(Class) || IsKlingon(Class) || IsRomulan(Class);
+		return IsFleetClass(Class) || IsKlingon(Class) || IsRomulan(Class) || IsOrion(Class);
 	}
 
 	void BuildRomulan(EStarshipClass Class, int32 Seed, float Length, UDynamicMesh* Hull,

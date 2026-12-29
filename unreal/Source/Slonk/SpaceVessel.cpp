@@ -1554,6 +1554,26 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 	FShipLayout Lay;
 	FShipCtx C{ HM, GM, WarmMesh, Rng, L, Lay };
 	const EStarshipClass BuiltClass = SlonkDesign::ResolveShip(ShipClass, Rng);
+	if (SlonkDesign::IsOrion(BuiltClass))
+	{
+		const bool Cargo = BuiltClass==EStarshipClass::OrionMerchant;
+		const bool Scout = BuiltClass==EStarshipClass::OrionInterceptor;
+		WindowSaucerRadius=0.f;
+		WindowHullMinX=L;
+		WindowHullMaxX=-L;
+		const float Patina=Rng.FRandRange(.86f,1.14f);
+		HullColor=Cargo ? FLinearColor(.31f,.345f*Patina,.239f) :
+			Scout ? FLinearColor(.105f,.365f*Patina,.297f) : FLinearColor(.112f,.258f*Patina,.178f);
+		HullAccentColors={FLinearColor(.038f,.047f,.051f),FLinearColor(.185f,.222f,.207f),
+			FLinearColor(.535f,.261f,.09f),FLinearColor(.53f,.495f,.356f)};
+		HullMetallic=.54f;
+		HullRoughness=Cargo?.52f:.39f;
+		GlowColor=FLinearColor(.47f,.22f,1.f);
+		WarmGlowColor=FLinearColor(1.f,.60f,.18f);
+		GlowIntensity=22.f;
+		SlonkDesign::BuildOrion(BuiltClass,Seed,L,HM,GM,WarmMesh,PendingLights,PendingFloods);
+		return;
+	}
 	if (SlonkDesign::IsRomulan(BuiltClass))
 	{
 		const bool Classic=BuiltClass==EStarshipClass::RomulanBirdOfPrey;
@@ -1666,6 +1686,22 @@ static void CruiserFinish(UMaterialInstanceDynamic* Mat, bool Refit, float Lengt
 	Mat->SetVectorParameterValue(TEXT("PlateTint"),FLinearColor(1.35f,1.08f,.58f));
 }
 
+static void OrionFinish(UMaterialInstanceDynamic* Mat,EStarshipClass Class,float Length,int32 Seed,int Slot)
+{
+	if (!Mat) { return; }
+	Mat->SetScalarParameterValue(TEXT("WindowGlow"),0.f);
+	Mat->SetScalarParameterValue(TEXT("PlateStyle"),3.f);
+	Mat->SetScalarParameterValue(TEXT("PlateStrength"),Slot==1 || Slot==3 ? 0.f : .91f);
+	Mat->SetScalarParameterValue(TEXT("PlateRadius"),.27f*Length);
+	Mat->SetScalarParameterValue(TEXT("PlateRadial"),0.f);
+	Mat->SetScalarParameterValue(TEXT("PlateShear"),-.08f);
+	Mat->SetScalarParameterValue(TEXT("PlateCourses"),Class==EStarshipClass::OrionInterceptor?6.f:14.f);
+	Mat->SetScalarParameterValue(TEXT("PlateSeed"),float(uint32(Seed)%1024));
+	Mat->SetScalarParameterValue(TEXT("PlateContrast"),.29f);
+	Mat->SetScalarParameterValue(TEXT("PlateGloss"),.19f);
+	Mat->SetVectorParameterValue(TEXT("PlateTint"),FLinearColor(1.27f,1.04f,.61f));
+}
+
 static void RomulanFinish(UMaterialInstanceDynamic* Mat, EStarshipClass Class, float Length, int32 Seed, int Slot)
 {
 	if (!Mat) { return; }
@@ -1693,6 +1729,11 @@ void AProceduralStarship::OnMeshesBuilt()
 {
 	ResetCloak();
 	const EStarshipClass Built=GetBuiltClass();
+	if (SlonkDesign::IsOrion(Built))
+	{
+		OrionFinish(HullMID,Built,SizeCm,Seed,0);
+		for (int I=0; I<AccentMIDs.Num(); ++I) { OrionFinish(AccentMIDs[I],Built,SizeCm,Seed,I+1); }
+	}
 	if (SlonkDesign::IsRomulan(Built))
 	{
 		RomulanFinish(HullMID,Built,SizeCm,Seed,0);
@@ -1754,6 +1795,7 @@ void AProceduralStarship::OnMeshesBuilt()
 			EchoHullMIDs[i]->SetScalarParameterValue(TEXT("Metallic"), HullMetallic);
 			EchoHullMIDs[i]->SetScalarParameterValue(TEXT("Specular"), HullSpecular);
 			ApplyWindowParams(EchoHullMIDs[i]);
+			if (SlonkDesign::IsOrion(Built)) { OrionFinish(EchoHullMIDs[i],Built,SizeCm,Seed,0); }
 			if (SlonkDesign::IsRomulan(Built)) { RomulanFinish(EchoHullMIDs[i],Built,SizeCm,Seed,0); }
 			if (SlonkDesign::IsKlingon(Built))
 			{

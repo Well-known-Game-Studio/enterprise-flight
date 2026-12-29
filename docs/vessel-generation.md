@@ -289,6 +289,20 @@ A sustained lock on one partner triggers the pair. They bank outward, take curve
 
 Use the console command `Ship sweep` or the science scanner's Blueprint ActiveSweep function. The wave expands to 12 km over 2.5 seconds, with eight seconds between starts. It briefly outlines fully cloaked ships as it reaches them. The observer gets a bearing for 1.45 seconds and no precision lock. R69 passive detection still works inside 5 km. The effect is intended for the local player. Run tools/ship_materials/sensor_sweep.py with Unreal Python to regenerate M_SensorSweep. The same additive material draws the expanding sphere and the animated hull return.
 
+## R71 Orion ship families
+
+These three original designs are opt-in procedural assets. Set ShipClass, SizeCm and Seed before finishing a deferred AProceduralStarship spawn. The example lengths are art-direction choices. Existing automatic traffic selection, weapons, cargo handling and encounter rules are unchanged.
+
+| ShipClass | SizeCm | Example seeds in order | Variants |
+| --- | ---: | --- | --- |
+| OrionPirate | 17200 | 42, 43, 44 | Grappling arms, wide jaws with offset bridge, deep inward hooks |
+| OrionMerchant | 24800 | 45, 46, 47 | Six tanks, eight enclosed containers, ten mixed modules |
+| OrionInterceptor | 4800 | 48, 49, 50 | Short sweep, extended swept-back wings, forward sweep |
+
+The unsigned seed modulo three selects the structural variant. Further seed variation affects width and paint, plus cargo livery on merchants. Shared fittings include split violet exhaust slots, drive vanes, exposed plumbing and amber navigation lamps. The large ships have two local deck lamps. The hull uses the existing plated material's weathering mode with darker machinery, ceramic markings and copper fittings. Rebuilds reproduce the same components without storing generated meshes.
+
+Slonk.Vessel.OrionHulls checks the three classes at their working lengths, including repeated seeds and a negative seed. It checks dimensions, light counts, triangle area, material IDs and span. The staged comparison uses a 305 m Enterprise-A with actor collision disabled. The single-family plan views use independent camera distances.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.

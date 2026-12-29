@@ -227,6 +227,9 @@ enum class EStarshipClass : uint8
 	RomulanScout,
 	RomulanEscort,
 	RomulanHeavyWarbird,
+	OrionPirate,
+	OrionMerchant,
+	OrionInterceptor,
 };
 
 /** Saucer, neck, engineering hull, pylons and nacelles after one of the film-era Starfleet classes. Patrols around
