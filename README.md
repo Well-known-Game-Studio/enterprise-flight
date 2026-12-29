@@ -1,10 +1,10 @@
 # Enterprise Flight
 
-**Take off from one world and land on another, at full size, without a cut.**
+**Leave the ground of one world and come down to another, at full size, without a cut.**
 
-<img width="100%" alt="One flight from the ground of one world to the ground of another: up through its clouds, past its rings, through a nebula, to warp, and down again" src="docs/media/journey.webp" />
+<img width="100%" alt="One flight from the ground of one world to the ground of another: up through its clouds, to warp, past a giant's rings, through a nebula, and down again" src="docs/media/journey.webp" />
 
-This is a flyable Star Trek galaxy in Unreal Engine 5.8, at its real scale. The planets are thousands of kilometres across and the next star is light-years off. The Enterprise-A is 305 metres long, with five hundred and two people aboard, and every one of them has a name. There is no skybox and no loading screen between the pebbles under your boots and the next sun. If you can see it, you can go there.
+This is a flyable piece of the Star Trek galaxy in Unreal Engine 5.8, at its real scale. The planets are thousands of kilometres across and the next star is light-years off. The Enterprise-A is 305 metres long, with five hundred and two people aboard, and every one of them has a name. There is no loading screen between the pebbles under your boots and the next sun. Twenty star systems, and every world in them, are there to fly to.
 
 **[Download it for Windows](https://github.com/Well-known-Game-Studio/enterprise-flight/releases)** · [Read the docs](docs/README.md) · [Build it yourself](docs/building.md)
 
@@ -18,7 +18,7 @@ This is a flyable Star Trek galaxy in Unreal Engine 5.8, at its real scale. The 
 <td width="50%" valign="top"><a href="docs/worlds.md#life"><img width="100%" alt="A herd bolting from the ship in a cloud of dust" src="docs/media/clips/life.webp" /></a><br /><b><a href="docs/worlds.md#life">Life</a></b><br />Herds, flocks, forests, and on strange worlds stranger things.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="docs/warp-and-relativity.md"><img width="100%" alt="The jump to warp in the relativistic view" src="docs/media/clips/warp.webp" /></a><br /><b><a href="docs/warp-and-relativity.md">Warp, as physics would have it</a></b><br />Press U, and the sky crowds to the bow and turns blue.</td>
+<td width="50%" valign="top"><a href="docs/warp-and-relativity.md"><img width="100%" alt="The jump to warp in the relativistic view" src="docs/media/clips/warp.webp" /></a><br /><b><a href="docs/warp-and-relativity.md">Warp, as physics would have it</a></b><br />Press U at warp, and the sky crowds to the bow and turns blue.</td>
 <td width="50%" valign="top"><a href="docs/warp-and-relativity.md#wormholes"><img width="100%" alt="Flying into a wormhole and out by another star" src="docs/media/clips/wormhole.webp" /></a><br /><b><a href="docs/warp-and-relativity.md#wormholes">Wormholes</a></b><br />Another star's sky, bent through the mouth. Fly in.</td>
 </tr>
 <tr>
@@ -26,18 +26,18 @@ This is a flyable Star Trek galaxy in Unreal Engine 5.8, at its real scale. The 
 <td width="50%" valign="top"><a href="docs/space.md#space-weather"><img width="100%" alt="Auroras spreading over a world in a star storm" src="docs/media/clips/storm.webp" /></a><br /><b><a href="docs/space.md#space-weather">Star storms</a></b><br />A star flares, and days later the auroras come down.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="docs/the-ship.md#on-foot"><img width="100%" alt="A walk from the bridge to main engineering" src="docs/media/clips/ship.webp" /></a><br /><b><a href="docs/the-ship.md#on-foot">Walk the ship</a></b><br />Twenty-one decks, from the bridge to the shuttle bay.</td>
+<td width="50%" valign="top"><a href="docs/the-ship.md#on-foot"><img width="100%" alt="A walk from the bridge to main engineering and the shuttle bay" src="docs/media/clips/ship.webp" /></a><br /><b><a href="docs/the-ship.md#on-foot">Walk the ship</a></b><br />Twenty-one decks, from the bridge to the antimatter bottles.</td>
 <td width="50%" valign="top"><a href="docs/the-ship.md#the-shuttle"><img width="100%" alt="The shuttle leaving the fantail bay" src="docs/media/clips/shuttle.webp" /></a><br /><b><a href="docs/the-ship.md#the-shuttle">Take the shuttle</a></b><br />Out of the bay, down to the ground, and out of the door.</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="docs/crew-and-missions.md"><img width="100%" alt="A mission on the board and the choices it gives" src="docs/media/clips/missions.webp" /></a><br /><b><a href="docs/crew-and-missions.md">A crew, and things to decide</a></b><br />Missions with more than one way out, and people who remember which you took.</td>
-<td width="50%" valign="top"><a href="docs/the-ship.md#combat"><img width="100%" alt="Phasers and torpedoes against a Borg cube" src="docs/media/still_station.jpg" /></a><br /><b><a href="docs/the-ship.md#combat">Combat</a></b><br />Four shield facings, a hull that breaks where it is hit, and the Borg.</td>
+<td width="50%" valign="top"><a href="docs/the-ship.md#combat"><img width="100%" alt="The Enterprise at a starbase" src="docs/media/still_station.jpg" /></a><br /><b><a href="docs/the-ship.md#combat">Combat</a></b><br />Four shield facings, a hull that breaks where it is hit, and the Borg.</td>
 </tr>
 </table>
 
 ## Playing it
 
-Unpack a [release](https://github.com/Well-known-Game-Studio/enterprise-flight/releases) and run `Slonk.exe`. The mouse steers, W and S are the throttle, J is warp, P is the autopilot, and H shows every other key. [Flying](docs/flying.md) is the place to start.
+Unpack a [release](https://github.com/Well-known-Game-Studio/enterprise-flight/releases) and run `Slonk.exe`. The mouse steers, W and S are the throttle, J is warp, P is the autopilot, and H shows every other key. [Flying](docs/flying.md) is the place to start. It needs Windows 10 or 11 and a graphics card with DirectX 12 and shader model 6, and was made on a fast one. The first visit to a world takes longest, while its land is worked out.
 
 To build it from source you need Unreal Engine 5.8: see [building it](docs/building.md).
 
@@ -53,7 +53,7 @@ To build it from source you need Unreal Engine 5.8: see [building it](docs/build
 
 ## Credits
 
-The Enterprise hull flown in the space test is the one paid asset in the project: "U.S.S. Enterprise NCC-1701-A" (https://skfb.ly/6RsXJ) by Major Stress is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/). Everything else is generated by the project's own scripts and code.
+The Enterprise hull flown in the space test is the one paid asset in the project: "U.S.S. Enterprise NCC-1701-A" (https://skfb.ly/6RsXJ) by Major Stress is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/). The way people walk, run and jump is from the clips of Epic Games' Game Animation Sample. Everything else is made for this project, nearly all of it by its own scripts and code.
 
 The Star Trek VI bridge set in `blender/bridge-st6` was modelled from scratch using Donny Versiga's renders of the 2293 Enterprise-A bridge as reference, view for view (https://www.artstation.com/artwork/YeNkG3). None of his files are used; his work set the layout, proportions and look that the set is measured against. Thank you, Donny.
 

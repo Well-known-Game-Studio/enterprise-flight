@@ -6,12 +6,12 @@ The campaign is saved as you go: the crew, the missions, the fleet, the chart an
 
 ## The crew
 
-Everyone aboard is a person: five hundred records with a name, species and home, a rank, department, posting and
+Everyone aboard is a person: five hundred and two records with a name, species and home, a rank, department, posting and
 watch, skills that grow with use, facets of character, traits, needs, mood and stress, desires and fears, bonds
 with others, family and friends elsewhere (on worlds, aboard other ships, at stations: letters come from them,
 a ship in range is a channel home, a station alongside an evening ashore), a personal log and a service record.
 
-A ship's clock runs (an hour a minute by default), three watches
+The ship's day runs on the game's clock, in real time at ×1 (8 and 9 change it): three watches
 rotate through postings, quarters, mess and rec deck, and every hour each person lives a little: needs drift,
 experience accrues, memories fade, moments happen (friendships, quarrels, letters, breakthroughs, a scare at red
 alert, a birthday in the mess). Hits wound and kill people by name from the compartment struck, friends grieve,
@@ -28,9 +28,10 @@ sidebar: commend, reprimand, promote, leave, a word. `ship crew ...` does the sa
 
 ## Missions
 
-Missions come three ways. Starfleet's orders arrive over subspace as messages in the inbox every several ship's
-hours (surveys, parleys, outbreaks, patrols, supply runs, each with an admiral's name and a deadline in stardates);
-a starbase posts its own board when the ship comes alongside (and both ask for charts of new space; see
+Missions come three ways. Starfleet's orders arrive over subspace as messages in the inbox, the first a few ship's
+hours out and more every six to fourteen (9 puts the clock on): surveys, parleys, outbreaks, patrols, supply runs, each
+with an admiral's name and a deadline in stardates;
+a starbase posts its own board as soon as the ship comes alongside (and both ask for charts of new space; see
 [exploration](#exploration)); and space brings the rest unasked while under way: a
 distress call, a derelict across the course, an Orion freighter with her transponder dark, a reading the sensors
 cannot place, now and then a ship of no known design, the ones with a hull spawning one off the bow; and, rarely, a puzzle
@@ -52,7 +53,7 @@ Most missions are one to three situations and a few choices. A rarer kind is a p
 
 | Mission | |
 |---|---|
-| A fold in time | a day that comes round again, till somebody works out why |
+| A fold in time | five hours that come round again, till somebody works out why |
 | A leviathan alongside | something nine kilometres long has come up beside the ship and wants one thing of her |
 | A world under glass | a century goes by down there to the ship's hour |
 | One of our own boats | one of the ship's own shuttles comes home from an hour in which she was lost |
@@ -88,7 +89,7 @@ and their files; `ship fleet ...` does the rest. The design is in [fleet-design.
 
 ## Exploration
 
-Beyond the three charted neighbours the sky holds a dozen uncharted stars within thirty light-years, the same in
+Beyond the three charted neighbours the sky holds sixteen uncharted stars within thirty light-years, the same in
 every game, each a point with a catalogue number (`UFC 2461`) in the nav list and the star chart's sector view
 until the ship goes there. Within a light-year its worlds are generated from its seed, with nothing of Starfleet
 in them; arriving charts it, mission or not: the science officer reports the star and its worlds, the chart earns

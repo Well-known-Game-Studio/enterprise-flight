@@ -13,7 +13,7 @@
 | [The ship](the-ship.md) | combat, command, the shuttle, on foot, the rooms |
 | [Crew and missions](crew-and-missions.md) | five hundred people, and what is asked of them |
 | [Panels](panels.md) | the LCARS panels and the flight display |
-| [The console](console.md) | every command |
+| [The console](console.md) | the commands, and scripts of them |
 
 ## How it works
 

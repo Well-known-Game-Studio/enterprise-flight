@@ -50,11 +50,11 @@ The ground is strewn with rock to match. Boulders, stones and pebbles are placed
 
 Where they lie follows the fields the ground is painted from: fans of boulders below the cliffs among the ones the refinement raises in the height field, rockfall at the foot of a canyon wall in the colour of the bed it fell from, cobbles along the river in the gorge, ejecta round the craters of the airless moons, pebble pavements on dry flats, few on wet ground, and none under the snow, in the water or on a town's streets.
 
-Each size class has a lattice of candidates nested in the quadtree, so a rock a coarse chunk carries is carried again, in the same place, by the finer chunks that replace it on the way down; boulders show from about six hundred metres, stones from a hundred and fifty, pebbles within thirty-five. The ones big enough to matter are solid round the crew on foot: a low rock is stepped up onto, a big one walked round. `ship terrain rocks` counts them; `ship terrain rocks off` and `ship terrain rocks density <x>` switch and thin them, and `ship terrain rocks check` traces the crew's channel down through the solid ones nearest you. The rock material is built by `tools/planet_materials/ground_rock_material.py`, from the terrain's own cliff texture set laid in centimetres of rock, so a pebble and a boulder have the same grain.
+Each size class has a lattice of candidates nested in the quadtree, so a rock a coarse chunk carries is carried again, in the same place, by the finer chunks that replace it on the way down; boulders show from about a kilometre, stones from a hundred and fifty, pebbles within thirty-five. The ones big enough to matter are solid round the crew on foot: a low rock is stepped up onto, a big one walked round. `ship terrain rocks` counts them; `ship terrain rocks off` and `ship terrain rocks density <x>` switch and thin them, and `ship terrain rocks check` traces the crew's channel down through the solid ones nearest you. The rock material is built by `tools/planet_materials/ground_rock_material.py`, from the terrain's own cliff texture set laid in centimetres of rock, so a pebble and a boulder have the same grain.
 
 ## Plants
 
-On a living world the ground grows as well. Grass, bushes and trees are placed the same way as the rocks, over each terrain chunk from its own grid, on lattices nested in the quadtree so a tree is found again where it stood as the chunks refine under it: trees on chunks up to three hundred metres across (seen to about a kilometre), bushes to seventy-five, grass on the last level, where the crew walk through it.
+On a living world the ground grows as well. Grass, bushes and trees are placed the same way as the rocks, over each terrain chunk from its own grid, on lattices nested in the quadtree so a tree is found again where it stood as the chunks refine under it: every tree near by, and fewer the further off, out to five kilometres or so and to the horizon at the highest setting of the ground's detail; bushes to seventy-five, grass on the last level, where the crew walk through it.
 
 They grow where the world's own fields say: forest in stands with clearings at the kilometre scale, thickest where the ground is wet, broadleaves in the warm lowlands giving way to conifers with the cold of height and latitude, stunted toward a treeline and gone above it; grass on the moist, level ground, thinning under the canopy, browning as it dries; a line of trees along a river on a canyon floor; nothing on steep rock, under snow, in a town or on a world without air or life. The bushes stand on the very dots the terrain material paints as scrub (the same cells, hashed the same way, as wide as the dot), so the dark speckle seen from the air becomes a bush underfoot.
 
@@ -74,7 +74,7 @@ The research behind the clouds, on Earth and elsewhere, is in [research/planetar
 
 ## Air
 
-Atmospheres are volumetric, with real scale heights. Climbing out, the sky darkens with the air above you and the stars come through across the middle of the daylight range. The gas and ice giants have no ground: the banded sphere is their ten-bar deck, under a hydrogen sky.
+Atmospheres are volumetric, with real scale heights. The gas and ice giants have no ground: the banded sphere is their ten-bar deck, under a hydrogen sky.
 
 ## Peoples and their towns
 

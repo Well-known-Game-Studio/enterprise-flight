@@ -40,7 +40,7 @@ Worlds with rain and warm rock have hot springs: basins of blue pools ringed wit
 
 Forests stand in the valleys and thin out on the ridges, with meadows by the rivers, reeds in the shallows, salt marsh and mangroves on sheltered coasts. Herds graze and bolt from a ship that comes low, flocks wheel, fish leap, and motes of light come out at dusk.
 
-Some worlds are strange, more or less so. Their plants have other shapes and other colours, some of them glow, and there may be jellies as big as the ship drifting in the sky.
+Some worlds are strange, more or less so. Their plants have other shapes and other colours, some of them glow, and where the air is thick there may be jellies up to eighty metres across drifting in the sky.
 
 ## Peoples
 
@@ -48,27 +48,27 @@ A people has an age, from stone to starfaring, and builds as its age does: hamle
 
 Their windows are lit at night and can be seen from orbit. Now and then there is only what is left: a world where every city was burned to glass, and nobody to say by whom.
 
-And there are things nobody can account for, a few to a world: standing stones, a great ring half sunk in the ground, a shell the size of a hill, rocks that hang in the air.
+And on the strange worlds there are things nobody can account for, a few kinds to a world: standing stones, a great ring half sunk in the ground, a shell the size of a hill, rocks that hang in the air.
 
 ## Finding things
 
-`ship terrain goto <what> <height in metres>` parks the ship over the nearest one there is. `ship hover off` lets go of the ground again.
+`ship terrain goto <what> <height in metres>` parks the ship over a good one: the nearest lake or geyser, the deepest canyon, the highest mountain, a big city within six hundred kilometres. `ship hover off` lets go of the ground again.
 
 | What | |
 |---|---|
-| The land | `mountain` `canyon` `mesa` `badlands` `dune` `cliffs` `coast` `land` |
+| The land | `mountain` `canyon` `mesa` `badlands` `dune` `coast` `land` |
 | Water | `river` `stream` `fall` `meeting` `delta` `estuary` `lake`, and `lake:pink` `lake:peat` `lake:algae` for one of a colour |
 | Hot ground | `geyser` `spring` `steam` `mud` |
-| Plants and people | `forest` `green` `city` |
-| Strange things | `landmark`, or one kind of it: `arch` `monolith` `greatring` `reef` `mound` `shell` `skyrock` |
+| Plants and people | `forest` `green` `city`, and `cliffs` for a town built into a cliff |
+| Strange things (on strange worlds only) | `landmark`, or one kind of it: `arch` `monolith` `greatring` `reef` `mound` `shell` `skyrock` |
 | Icy moons | `linea` `plume` |
 
-Words after the height turn the ship: `along` a river, `across` it, toward the `sun`, `uphill`, and `night` for one that is in the dark. `ship fauna goto <flier|herd|leaper|floater> <height>` finds animals, and `ship fauna watch` puts a camera beside them.
+Words after the height turn the ship: `along` a river or a canyon, toward the `sun`, `away` from it, `across` with the sun on the beam (as it is with nothing said), `uphill`; and `night` finds one that is in the dark. `ship fauna goto <flier|herd|leaper|floater> <height>` finds animals, and `ship fauna watch` puts a camera beside them.
 
-`ship spawnplanet <kind>` puts a new world ahead of the ship: `terrestrial`, `ocean`, `desert`, `ice`, `lava`, `moon`, `venus`, `mars`, `gasgiant`, `icegiant`. `strange 0.7` makes it a strange one, `hazy` a hazy moon, and `seed <n>` gives the same one again. `ship people <age>` changes who lives on the nearest world.
+`ship spawnplanet <kind>` puts a new world ahead of the ship: `terrestrial`, `ocean`, `desert`, `ice`, `lava`, `moon`, `venus`, `mars`, `gasgiant`, `icegiant`. `strange 0.7` after it makes it a strange one, and `seed <n>` gives the same one again; `ship spawnplanet moon 2575 hazy` is a hazy moon of that radius in km. `ship people <age>` changes who lives on the nearest world: `none`, `stone`, `iron`, `industrial`, `modern` or `starfaring`, with `organic` for grown buildings and `cliff` for towns on cliffs.
 
 ## Going down
 
 O holds an orbit. `ship hover <m>` follows the ground at a height, and `ship hover <m> canyon` steers along the canyon as well. The shuttle can land anywhere that is not too steep, and you can get out and walk: see [the ship](the-ship.md#the-shuttle).
 
-Worlds with rain and warm rock have hot springs: basins of blue pools ringed with colour, steam vents, mud pots, and geysers that each play to their own time (`ship terrain goto geyser`).
+There is nothing to land on in a giant. The flight display gives the pressure in bar as you go down, and past three the hull starts to give.

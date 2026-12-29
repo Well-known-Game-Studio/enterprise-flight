@@ -6,7 +6,7 @@
 
 The Sun's three nearest real neighbours are in the sky at their true bearings and distances: Alpha Centauri (a yellow star with an orange companion 23 AU out, 4.37 light-years), Barnard's Star (a red dwarf, 5.96) and Sirius (a white star with a white-dwarf companion 20 AU out, 8.6). Each is a full system generated from a seed at play start: a star of its spectral class, four to seven planets placed by temperature band (lava and Venus-like worlds inside, Earth-like and ocean worlds in the temperate zone, giants and ice worlds beyond), a companion star with a few worlds of its own where there is one, rings and moons where the giants roll them, a belt in two systems out of three, a station with patrol ships at every planet, and a nebula past each ringed giant. Every body of a system hangs from one anchor, so the floating origin moves a system as a unit and a world keeps its exact place after a light-year crossing.
 
-Beyond them the sky holds a dozen uncharted stars within thirty light-years, the same in every game, and further out some rarer ones. What the ship finds there, and what charting them is worth, is in [crew and missions](crew-and-missions.md#exploration).
+Beyond them the sky holds a dozen uncharted stars within thirty light-years, the same in every game, and four rarer ones among them. What the ship finds there, and what charting them is worth, is in [crew and missions](crew-and-missions.md#exploration).
 
 Getting there is a transwarp leg. Below warp 9.9 the drive follows the show's curve; above it the curve climbs toward the warp 10 asymptote, and warp 9.99 crosses a light-year in about fifteen seconds. In the console `ship systems` lists the systems with their distances, `ship nav target Sirius` picks one (or I filters the nav list to stars and L cycles to it) and P hands the leg to the autopilot, and the HUD reads distances in light-years. The neighbouring suns are visible from home as points of their own colour, and on arrival the sunlight, the sky and the horizon hand-overs all belong to the new star.
 
@@ -29,11 +29,11 @@ Not every star is an ordinary one:
 - **Planetary nebulae**, the shells a dying star has thrown off, which can be flown into.
 - **Black holes**, with the light of the disk and of the sky behind bent round them.
 
-`ship nav filter stars` lists them all, and transwarp gets to any of them.
+`ship nav filter stars` leaves only stars for L, the markers and the chart, `ship chart` lists them, and transwarp gets to any of them.
 
 ## Moons
 
-Every ringed giant has an icy moon the size of Europa just outside its rings and a hazy moon the size of Titan further out. The icy moons carry lineae, long double-ridged cracks in the crust stained brown along their floors; the hazy moons keep an orange photochemical haze from 60 km up that turns the sky from below, over hills of pale ice cut by dark valleys, methane seas at the poles and dunes about the equator. `ship terrain goto linea 300 giant` lands on a crack facing the giant. The icy moon has a sea under its ice that vents to space: jets of vapour and ice stand hundreds of kilometres high along four great cracks near one pole, seen from orbit and from the ground at their feet (`ship terrain goto plume 60000 across off 150000`).
+Every ringed giant has an icy moon the size of Europa just outside its rings and a hazy moon the size of Titan further out. The icy moons carry lineae, long double-ridged cracks in the crust stained brown along their floors; the hazy moons keep an orange photochemical haze from 60 km up that turns the sky from below, over hills of pale ice cut by dark valleys, methane seas at the poles and dunes about the equator. `ship terrain goto linea 300 giant` stops three hundred metres over a crack, facing the giant. The icy moon has a sea under its ice that vents to space: jets of vapour and ice stand hundreds of kilometres high along four great cracks near one pole, seen from orbit and from the ground at their feet (`ship terrain goto plume 60000 across off 150000`).
 
 https://github.com/user-attachments/assets/ca04ed83-7e29-4f07-84c4-5a8dba818034
 
@@ -51,4 +51,4 @@ https://github.com/user-attachments/assets/3abcee09-5a24-4f47-a9fd-c78f1c2a2cbb
 
 Stars flare. A small red star does it often and hard for its size, a quiet yellow one seldom. A storm from one takes hours or days to cross the system, and when it meets a world with a magnetic field the auroras brighten and come down from the poles toward the equator, over the poles as well as round them. A world with cities can lose its lights to a strong one, which is a [mission](crew-and-missions.md#missions) if the ship is near enough to do something about it.
 
-`ship aurora` reads out the nearest world's field, the wind on it and where its auroras lie; `ship aurora storm` starts one breaking out now.
+`ship aurora` reads out the nearest world's field, the wind on it and where its auroras lie; `ship aurora cme 1 0` has a storm from its star at full strength arrive now, and `ship aurora storm` sets the auroras it has breaking out.

@@ -12,7 +12,7 @@ The panels are LCARS, in the style Michael Okuda drew for the films, and built w
 | = | crew: the roster, and a file on everyone aboard |
 | / | the science log |
 | , . ; ' | engineering, tactical, sickbay, and the master systems display |
-| H | the controls, and every console command |
+| H | the controls, and the console commands |
 
 ![A mission with a choice made and who goes, a crew file, stellar cartography, and the flight display off a lava world](media/ui_panels.jpg)
 
@@ -34,10 +34,10 @@ The grid rings are labelled in km, AU or light-years to suit. A tick marks what 
 
 ## Settings
 
-Settings, from the main computer, picks the typeface (Antonio for headings and figures with Roboto to read, or either throughout), how much the panels move (full, quick or not at all) and the overlays. The first two are kept between sessions.
+Settings, from the main computer, picks the typeface (Antonio for headings and figures with Roboto to read, or either throughout), how much the panels move (full, quick or not at all), how far out the ground is drawn in detail (near to the horizon), the warp view and the overlays. The typeface, the motion and the ground detail are kept between sessions.
 
 ## The flight display
 
-In flight the figures stand in blocks at the left of the view, in the alert's colour at yellow and red alert, and what the bridge says goes up from the bottom left. N hides the nav markers and Tab the figures.
+In flight the figures stand in blocks at the left of the view, in the alert's colour at yellow and red alert, and what the bridge says goes up from the bottom left. N hides the nav markers. Tab hides all of it but what the bridge says.
 
 How all this was designed is in [ui-design.md](ui-design.md).

@@ -28,7 +28,7 @@ What the relativistic view shows, and why, is in [warp and relativity](warp-and-
 
 L steps through what there is to steer for and I filters the list by kind; M opens the star chart, where a click picks a target. P hands the ship to the autopilot: a warp leg when the target is far, an impulse approach when it is near. O holds an orbit round the target at the height the ship has.
 
-Close to a world, `ship hover <m>` follows the ground at a height, and `ship terrain goto <what> <height>` parks the ship over the nearest canyon, lake, city or geyser there is. [Worlds](worlds.md#finding-things) lists what it knows.
+Close to a world, `ship hover <m>` follows the ground at a height, and `ship terrain goto <what> <height>` parks the ship over a canyon, a lake, a city or a geyser. [Worlds](worlds.md#finding-things) lists what it knows.
 
 ## Time
 
@@ -38,7 +38,7 @@ The autopilot drives the clock on a warp leg: it picks a cruise (the drive's set
 
 ## Controls
 
-Mouse or the left stick steers; H opens the controls panel with the full key list.
+Mouse or the left stick steers, A and D roll, Q and E turn her flat; H opens the controls panel with the full key list.
 
 | | |
 |---|---|
@@ -50,7 +50,7 @@ Mouse or the left stick steers; H opens the controls panel with the full key lis
 | P | autopilot to the nav target: a warp leg when it is far, an impulse approach when it is near; P again disengages |
 | O | orbit hold round the nav target or the nearest body |
 | C | shuttlecraft: launch from the bay; aboard it, dock when within 500 m of the bay |
-| F | in the chair: stand up (an officer takes the conn); on foot: use what you stand at (the chair, a turbolift door, a room's console, the shuttle, the transporter pad), board from the hull or the hatch, or beam up; in the shuttle: out of the door (W A S D walk, Shift run, Space jump or push off, B boots, Page Up / Down and X the pack) |
+| F | in the chair: stand up (an officer takes the conn); on foot: use what you stand at (the chair, a turbolift door, a room's console, the shuttle, the transporter pad), board from the hull or the hatch, or beam up; in the shuttle: out of the door (W A S D walk, Q E turn, Shift run, Space jump or push off, B boots, Page Up / Down and X the pack) |
 | Enter | scan the locked target, else the nav target; aboard a landed shuttle, survey the ground |
 | Escape | main computer: status, star chart, science log, controls, quit |
 | M | stellar cartography: the full star chart, course setting and autopilot (1, 2, 3 pick Sector, System or Local) |
@@ -60,12 +60,12 @@ Mouse or the left stick steers; H opens the controls panel with the full key lis
 | 5 6 7 | condition green, yellow alert, red alert |
 | H | controls panel |
 | T, Y | lock / clear a weapons target; left mouse phasers, Space or G torpedo, B tractor beam |
-| V, R, right mouse | cycle camera (chase, bridge, cinematic, front, port, starboard, top, bottom), reset, free look |
-| N, Tab, U | nav markers, the figures of the flight display, classic / relativistic warp view |
+| V, R, right mouse | cycle camera (chase, bridge, cinematic, front, port, starboard, top, bottom, stern), reset, free look |
+| N, Tab, U | nav markers, the whole flight display but for what the bridge says, classic / relativistic warp view |
 | Page Up / Down, arrows | vertical and RCS thrusters; in a panel, read on, and go from button to button (Enter presses, Tab changes the view; [ui-design.md](ui-design.md)) |
 
 The nav target is the pulsing ring with four ticks (white to blue), the weapons lock the orange corner box.
 
 Everything else is a console command: press the backtick key (`` ` ``) to open the console and type `ship` followed by the command. `ship help` lists them; the ones used most are `ship nav target <name>`, `ship nav filter <kind>`, `ship autopilot warp|impulse|off`, `ship warpvis classic|real`, `ship camera <view>`, `ship systems`, `ship hover <m> [canyon]`, `ship terrain goto <feature> <altitude m>`, `ship cscale <0..1>` and `ship shipwarp` (sends the nearest patrol ship to warp).
 
-The panels are described in [panels](panels.md), and every command in [the console](console.md).
+The panels are described in [panels](panels.md), and the commands in [the console](console.md).

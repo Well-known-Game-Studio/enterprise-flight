@@ -24,7 +24,7 @@ Rather than sliders the captain gives orders. `,` opens the engineering board wi
 
 ### The crew under fire
 
-The crew are counted too: 502 aboard, 76 of them officers, every one fit, wounded, critical or dead. A hit through the shields wounds people in proportion, a third of them critically, and a hard enough hit kills; at red alert the decks are braced and it hurts less. Sickbay has 24 beds and treats a few people a minute, stabilising the critical into the wounded and returning the wounded to duty, with the triage order choosing which comes first; the critical beyond the beds, or without supplies, slip away. Fewer fit hands means slower repairs and sloppier systems.
+The crew are counted too: 502 aboard, every one fit, wounded, critical or dead. A hit through the shields wounds people in proportion, a third of them critically, and a hard enough hit kills; at red alert the decks are braced and it hurts less. Sickbay has 24 beds and treats a few people a minute, stabilising the critical into the wounded and returning the wounded to duty, with the triage order choosing which comes first; the critical beyond the beds, or without supplies, slip away. Fewer fit hands means slower repairs and sloppier systems.
 
 Life support at half or better keeps the air; below that the decks slowly lose it and people go down with it, until power is diverted or the team gets it back. A heavy hit can put a senior officer in sickbay, when their junior takes the post and the reports, or lose them outright. `;` opens sickbay: the crew by condition, the air, supplies, beds, the staff and who is standing in for whom, and the medical and operations log.
 
