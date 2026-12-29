@@ -666,8 +666,9 @@ been seen.
 
 Where the best of the place is in our own hold, one line more is read already.
 
-There is no list of answers to press. The ship *goes* there. A star where there is nothing is crossed off the board, and what it
-cost is the voyage; the board never names the right one, nor can it be steered for. The salvager who had a claim on the place has
+There is no answer to press. The ship *goes* there: a course can be laid in from the page for any star that the board still has
+(`ArkMight`), with the days that it is off, and that is all that the page knows of it. A star where there is nothing is crossed
+off, and what it cost is the voyage; the board never says which is the right one. The salvager who had a claim on the place has
 read the book too, and is as long on the way as anybody would be, after making up her mind for six days (fourteen, where a buoy was
 set and she has only what she remembers). From then on she takes two hundred of them off every third day, to be sold: there were
 four thousand. After ninety days nobody is looking any longer. The board has the days that have gone by; how many are left in her

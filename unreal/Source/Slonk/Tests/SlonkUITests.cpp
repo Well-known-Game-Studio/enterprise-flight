@@ -750,6 +750,7 @@ bool FSlonkUIMissionsTest::RunTest(const FString& Parameters)
 				TestTrue(*(Name + TEXT(": their sky")), Do(TEXT("Sky"))); Choices(Name + TEXT(", their sky"));
 				const TArray<FArkStar> Sky = S.Missions->ArkSky(*M); const FString Star = Sky[SlonkArk::Taken(M->Gauges).Star].Name;
 				TestTrue(*(Name + TEXT(": the star is there to be read")), S.Tells(Star));
+				for (const FArkStar& Each : S.Missions->ArkMight(*M)) { TestTrue(*FString::Printf(TEXT("%s: a course can be laid in for %s"), *Name, *Each.Name), S.Reads(*Each.Name)); }
 				S.At(FString(), Star); S.Frames(0.3f); S.At(FString(), Star);
 				TestEqual(*(Name + TEXT(": found")), M->Stage, 1); Choices(Name + TEXT(", alongside"));
 				TestTrue(*(Name + TEXT(": and it says so")), S.Tells(TEXT("She is here, and in no hurry")));

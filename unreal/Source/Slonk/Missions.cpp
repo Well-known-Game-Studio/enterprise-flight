@@ -386,6 +386,12 @@ double UMissionSubsystem::TravelDays(const FMission& M) const
 	return UWarpDriveComponent::HoursFor(FVector::Dist(Last.Location, To), 7.0) / 24.0;
 }
 
+double UMissionSubsystem::DaysTo(const FString& Star) const
+{
+	FVector To;
+	return AStarSystem::FindNamedLocation(GetWorld(), Star, To) ? UWarpDriveComponent::HoursFor(FVector::Dist(Last.Location, To), 7.0) / 24.0 : -1.0;
+}
+
 FString UMissionSubsystem::StarOf(const FString& World)
 {
 	// (A moon has its world's number and its own.)
@@ -562,7 +568,7 @@ void UMissionSubsystem::AdvanceSeconds(float Seconds, const FMissionShipState& S
 		NextOrdersHours = H + Rng.FRandRange(6.0, 14.0);
 		int32 Theirs = 0; for (const FMission& M : Missions) { if (M.IsOpen() && M.Source == EMissionSource::Starfleet) { ++Theirs; } }
 		// (No subspace reaches a ship held in a loop in time: the orders wait for her.)
-		if (Theirs < 2 && !IsHeldInTime()) { IssueOrders(); }
+		if (Theirs < 2 && !IsHeldInTime() && !bDevQuiet) { IssueOrders(); }
 	}
 	// A starbase's board, once per arrival.
 	if (Ship.bAlongside && !Ship.StationName.IsEmpty() && Ship.StationName != BoardPostedAt && !IsHeldInTime()) { BoardPostedAt = Ship.StationName; PostBoard(Ship.StationName); }
@@ -572,7 +578,7 @@ void UMissionSubsystem::AdvanceSeconds(float Seconds, const FMissionShipState& S
 	{
 		NextEventHours = H + Rng.FRandRange(1.0, 3.0);
 		int32 Events = 0; for (const FMission& M : Missions) { if (IsInHand(M)) { ++Events; } }
-		if (!Ship.bAlongside && !Ship.bUnderFire && !Ship.bAtWarp && Events == 0) { RollEvent(); }
+		if (!Ship.bAlongside && !Ship.bUnderFire && !Ship.bAtWarp && Events == 0 && !bDevQuiet) { RollEvent(); }
 	}
 	// A cold core does not answer the helm (the ship lets the drive go): Engineering says how long yet.
 	if (Ship.bAtWarp && !bWasAtWarp && IsDriveCold()) { Report(FString::Printf(TEXT("The core is cold, Captain: %.0f hours yet before she will go to warp."), FMath::Max(DriveColdHoursLeft(), 1.0)), FLinearColor(1.f, 0.75f, 0.5f), ECrewDepartment::Engineering); }
@@ -2732,6 +2738,17 @@ int32 UMissionSubsystem::ArkStarFor(const FString& World) const
 
 TArray<FArkStar> UMissionSubsystem::ArkSky(const FMission& M) const { return SlonkArk::Sky(ArkChart(), StarOf(M.Site)); }
 
+TArray<FArkStar> UMissionSubsystem::ArkMight(const FMission& M) const
+{
+	const FArkCase C = SlonkArk::Taken(M.Gauges);
+	TArray<FArkStar> Out;
+	if (M.Kind != EMissionKind::Ark || M.Stage != 0 || !C.bSky) { return Out; }
+	const TArray<FArkStar> Sky = ArkSky(M);
+	for (int32 i = 0; i < Sky.Num(); ++i) { if ((C.Been & (1 << i)) == 0 && (C.bWorked ? SlonkArk::CouldBe(Sky, C, i) : SlonkArk::InReach(Sky, C, i))) { Out.Add(Sky[i]); } }
+	Out.StableSort([](const FArkStar& A, const FArkStar& B) { return A.Ly < B.Ly; });
+	return Out;
+}
+
 double UMissionSubsystem::ArkDays(const FMission& M) const { return FMath::Max(Stardate() - M.OfferedStardate, M.ComeDays); }
 
 bool UMissionSubsystem::BookTurnsUp(const FMission& M) const
@@ -2779,7 +2796,7 @@ FString UMissionSubsystem::ArkText(const FMission& M) const
 	{
 		const int32 Days = FMath::FloorToInt32(ArkDays(M) + 0.01);
 		T = FString::Printf(TEXT("Some of them got away. There was a ship, a mile long, and *four thousand* people went in her; and this is the book of her, kept by those who had built her and were not going. It says where she went, by the names that they had for the stars. She was slow, and she has had %d years."), M.Secret);
-		T += FString::Printf(TEXT(" The *%s* has read it too. She sells people their own things back, and what cannot pay she sells to somebody else. She does not know which star it is either."), *M.Astern);
+		T += FString::Printf(TEXT(" The *%s*, an Orion salvager, has read it too. She sells people their own things back, and what cannot pay she sells to somebody else. She does not know which star it is either."), *M.Astern);
 		T += Days <= 0 ? FString(TEXT(" The book was opened today.")) : FString::Printf(TEXT(" It is *%d %s* since the book was opened."), Days, Days == 1 ? TEXT("day") : TEXT("days"));
 		T += TEXT("\nWhat the book has of the star:");
 		int32 Unread = 0;
@@ -2789,9 +2806,7 @@ FString UMissionSubsystem::ArkText(const FMission& M) const
 		else
 		{
 			T += C.bWorked ? TEXT("\nWhat it could be, by all of that, as they saw it:") : TEXT("\nWhat is on our chart that she could have reached, as they saw it:");
-			TArray<int32> By; for (int32 i = 0; i < Sky.Num(); ++i) { if (C.bWorked ? SlonkArk::CouldBe(Sky, C, i) : SlonkArk::InReach(Sky, C, i)) { By.Add(i); } }
-			By.Sort([&Sky](int32 A, int32 B) { return Sky[A].Ly < Sky[B].Ly; });
-			for (const int32 i : By) { T += TEXT("\n- ") + SlonkArk::RowText(Sky[i]); }
+			for (const FArkStar& Each : ArkMight(M)) { T += TEXT("\n- ") + SlonkArk::RowText(Each); }
 			T += TEXT("\nStars that people of ours live by are left out: she would have been seen.");
 		}
 		FString Been; for (int32 i = 0; i < Sky.Num(); ++i) { if ((C.Been & (1 << i)) != 0) { Been += (Been.IsEmpty() ? TEXT("") : TEXT(", ")) + Sky[i].Name; } }
@@ -3921,6 +3936,7 @@ FMission UMissionSubsystem::MakeMission(EMissionKind Kind, EMissionSource Source
 		C.bSure = Was && C.Place == EAshesFate::Sealed;
 		C.Star = ArkStarFor(M.Site);
 		const TArray<FArkStar> Sky = ArkSky(M);
+		if (SlonkArk::DevCause() >= 0) { UE_LOG(LogTemp, Log, TEXT("Ark: dev: she is at %s"), Sky.IsValidIndex(C.Star) ? *Sky[C.Star].Name : TEXT("no star")); }
 		// (She who had a claim on the place has read it, and is as long on the way as anybody would be, when she has made up her mind.)
 		C.Rival = FMath::CeilToInt32((Sky.IsValidIndex(C.Star) ? UWarpDriveComponent::HoursFor(Sky[C.Star].Ly * AStarSystem::LightYearCm, 7.0) / 24.0 : 10.0) + (C.Place == EAshesFate::Sealed ? 14.0 : 6.0));
 		if (C.Place == EAshesFate::Robbed) { C.Lines |= 1 << (int32)EArkLine::Suns; }

@@ -87,6 +87,8 @@ private:
 	/** Put a deed before the court: to be heard, or for the judgment. */
 	void PutDeed(bool bRest);
 	void SetCourse();
+	/** The same for a place by its name: a ship, a station, a star, or a world of one. */
+	void SetCourseTo(const FString& Dest, const FMission* About, bool bWorld);
 	/** The starbase nearest the ship, or empty. */
 	FString NearestStarbase() const;
 
@@ -99,7 +101,7 @@ private:
 	/** The option chosen, and the mission and stage it is of. */
 	int32 Option = -1, OptionMission = -1, OptionStage = -1;
 	/** What came of the last act, over the page until another is done or another mission looked at. */
-	struct FCameOf { int32 Mission = -1; bool bGood = true; FString Tag, Text, Check; int32 Serial = 0; } CameOf;
+	struct FCameOf { int32 Mission = -1; bool bGood = true, bCourse = false; FString Tag, Text, Check; int32 Serial = 0; } CameOf;
 	/** Who might go for the option chosen, in the order they were first shown: the cards do not change places as they are pressed. */
 	TArray<int32> Might; FString MightKey;
 	/** Who can go and how likely they are to carry it changes with the crew, whom the hours go by for while the page is

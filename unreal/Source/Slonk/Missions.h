@@ -311,6 +311,10 @@ public:
 	/** The stars that a book could mean, ours first and then the catalogue's; and the sky of the world that a mission's book is from. */
 	TArray<FArkPlace> ArkChart() const;
 	TArray<FArkStar> ArkSky(const FMission& M) const;
+	/** Where she might be, as the board has it, nearest their world first: what she could have reached, or what the book still fits, less where we have been. None till their sky is on the chart. */
+	TArray<FArkStar> ArkMight(const FMission& M) const;
+	/** The days that it is to a star from where the ship is, at warp 7; -1 where there is none of that name. */
+	double DaysTo(const FString& Star) const;
 	/** Something of space's own that the ship is in the middle of, so that nothing else is brought to her. (A burned world that she
 	 *  has not gone to is not.) */
 	static bool IsInHand(const FMission& M);
@@ -426,6 +430,9 @@ public:
 	void DevRemember(FName What) { Legacy.AddUnique(What); }
 	/** As if the game had just been loaded: nothing is known of where the ship was. */
 	void DevTakeUpAgain() { LastClockHours = -1.0; }
+	/** Dev: nothing comes up by itself for the rest of the session, so that one of them can be played or filmed alone. */
+	void DevQuiet() { bDevQuiet = true; }
+	bool IsDevQuiet() const { return bDevQuiet; }
 	void DevPutCoreOut(double ForHours) { PutCoreOut(ForHours); }
 	/** The fleet ship's own work ended (done or failed): whatever of ours was on it closes. */
 	void FleetWorkOver(int32 MissionId, bool bTheirSuccess);
@@ -641,6 +648,7 @@ private:
 	float SaveDelaySeconds = 0.f;
 	/** The clock's last reading, to notice it going back (a new complement starts it over). */
 	double LastClockHours = -1.0;
+	bool bDevQuiet = false;
 	/** What earlier missions left behind them (saved), and the ship's hour a cold core is lit again (saved). */
 	TArray<FName> Legacy;
 	double DriveColdUntilHours = 0.0, DriveColdForHours = 0.0;

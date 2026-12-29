@@ -142,12 +142,13 @@ int32 SlonkArk::Choose(const TArray<FArkStar>& Sky, uint32 Seed, const TSet<int3
 FString SlonkArk::SunsText(const FArkStar& S)
 {
 	if (S.Hue < 0) { return S.bTwo ? TEXT("two stars, one feeding on the other") : TEXT("nothing to live by"); }
-	return !S.bTwo ? FString::Printf(TEXT("one sun, %s"), HueName(S.Hue)) : FString::Printf(TEXT("two suns, %s and %s"), HueName(S.Hue), S.Hue2 < 0 ? TEXT("a dead one") : S.Hue2 == S.Hue ? TEXT("another") : HueName(S.Hue2));
+	if (!S.bTwo) { return FString::Printf(TEXT("one sun, %s"), HueName(S.Hue)); }
+	return S.Hue2 == S.Hue ? FString::Printf(TEXT("two suns, both %s"), HueName(S.Hue)) : FString::Printf(TEXT("two suns, one %s and one %s"), HueName(S.Hue), S.Hue2 < 0 ? TEXT("dead") : HueName(S.Hue2));
 }
 
 FString SlonkArk::RowText(const FArkStar& S)
 {
-	return FString::Printf(TEXT("*%s*: %.1f light-years; %s; %s"), *S.Name, S.Ly, *SunsText(S), S.Rank == 1 ? TEXT("the brightest star they had") : *FString::Printf(TEXT("the %s, %.0f degrees from that one"), *Nth(S.Rank), S.Off));
+	return FString::Printf(TEXT("*%s*: %.1f light-years; %s; %s"), *S.Name, S.Ly, *SunsText(S), S.Rank == 1 ? TEXT("the brightest star they had") : *FString::Printf(TEXT("the %s, %.0f degrees from their brightest"), *Nth(S.Rank), S.Off));
 }
 
 FString SlonkArk::LineText(const TArray<FArkStar>& Sky, const FArkCase& C, EArkLine Line)

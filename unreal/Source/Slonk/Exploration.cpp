@@ -403,7 +403,7 @@ void UExplorationSubsystem::AdvanceSeconds(float RealSeconds, const FMissionShip
 		// And a world of its whose cities were burned, once whoever lives here has been seen to.
 		else if (const AStarSystem* S = Ship.bAtWarp ? nullptr : SystemOf(*E))
 		{
-			if (UMissionSubsystem* M = Missions()) { for (const APlanetBody* P : S->Planets) { if (P && P->IsGlassed() && M->RaiseInquest(P->GetDisplayName()) >= 0) { break; } } }
+			if (UMissionSubsystem* M = Missions(); M && !M->IsDevQuiet()) { for (const APlanetBody* P : S->Planets) { if (P && P->IsGlassed() && M->RaiseInquest(P->GetDisplayName()) >= 0) { break; } } }
 		}
 	}
 }
@@ -507,7 +507,7 @@ void UExplorationSubsystem::WatchTheStar(const FMissionShipState& Ship)
 void UExplorationSubsystem::RollEvents(FCatalogueEntry& E)
 {
 	UMissionSubsystem* M = Missions();
-	if (!M) { return; }
+	if (!M || M->IsDevQuiet()) { return; }
 	// One thing at a time: an encounter already open keeps the rest for the next visit.
 	for (const FMission& X : M->GetMissions()) { if (UMissionSubsystem::IsInHand(X)) { return; } }
 	// A first contact: always in the first system charted, then one in two.

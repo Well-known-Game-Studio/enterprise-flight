@@ -474,9 +474,12 @@ it: what it goes by is put in the log; -1 the world's own). It comes to the ship
 `Slonk.Missions.SentryRules` and `Slonk.Missions.Sentry`.
 Those who got away from one are section 14: `ship mission dev ark` opens the book of the nearest burned world, and `slonk.Ark.Cause`
 picks what burned it (0 a war, 1 from outside, 2 their own hands, 3 an accident; -1 the world's own). Which star they are at is on
-the board to be read off (`ship mission act 1` lays their sky over the chart, `ship mission act 3` works it out in a day); `ship nav
+the board to be read off, and in the log where the cause was picked (`ship mission act 1` lays their sky over the chart, `ship mission act 3` works it out in a day); `ship nav
 target` and `ship jump` go there, and she comes off the bow when the ship is at rest and not low. Tests: `Slonk.Missions.ArkRules`
 and `Slonk.Missions.Ark`.
+
+**A mission by itself.** `ship mission dev quiet` keeps everything that would come up by itself away for the rest of the session
+(events, orders, what a new system brings), so that one mission can be played or filmed alone.
 
 **City lights from orbit.** The glow of an electric people's towns on the ground is a few lights to a pixel from low down and
 one pixel in many from orbit: it strengthens as the camera climbs from 30 km, as the 0.55 power of the height, to
