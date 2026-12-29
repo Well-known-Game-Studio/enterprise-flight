@@ -115,6 +115,7 @@ bool FSlonkSkyListTest::RunTest(const FString& Parameters)
 	FString Sky, Glow;
 	FFileHelper::LoadFileToString(Sky, *FPaths::Combine(FPaths::ProjectDir(), TEXT("Shaders/BrightSky.ush")));
 	FFileHelper::LoadFileToString(Glow, *FPaths::Combine(FPaths::ProjectDir(), TEXT("../tools/planet_materials/star_glow_material.py")));
+	Sky.ReplaceInline(TEXT("\r"), TEXT(""));   // (as a checkout with Windows' line ends has it)
 	TestTrue(TEXT("the shader reads as many"), Sky.Contains(FString::Printf(TEXT("#define SLONK_LOOKS %d\n"), DS::MaxLooks), ESearchCase::CaseSensitive));
 	TestTrue(TEXT("of as many texels"), Sky.Contains(FString::Printf(TEXT("#define SLONK_LOOK_TEXELS %d\n"), DS::LookTexels), ESearchCase::CaseSensitive));
 	TestTrue(TEXT("its rays as many and as slow as the glow planes'"), Sky.Contains(TEXT("x, Time, 9.0, 0.15, 0.0)"), ESearchCase::CaseSensitive) && Glow.Contains(TEXT("(\"RayCount\", 9.0), (\"RaySpeed\", 0.15), (\"RayStrength\", 0.5)"), ESearchCase::CaseSensitive));

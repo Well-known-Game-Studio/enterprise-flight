@@ -253,7 +253,7 @@ void UPlanetPrecipComponent::UpdateView(const APlayerController* PC, const FVect
 	if (!Drawn.Falls())
 	{
 		Why = Night >= 1.0 ? TEXT("night") : DensityScale() <= 0.f ? TEXT("slonk.Weather.PrecipDensity 0")
-			: UnderTops <= 0.0 ? TEXT("in the clear between the clouds") : Precip.Falls() ? TEXT("too little to draw") : nullptr;
+			: UnderTops <= 0.0 ? TEXT("over the clouds or in the clear between them") : Precip.Falls() ? TEXT("too little to draw") : nullptr;
 		Stop();
 		return;
 	}
