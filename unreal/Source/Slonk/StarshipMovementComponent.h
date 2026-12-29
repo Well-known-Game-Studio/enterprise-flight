@@ -266,6 +266,16 @@ public:
 	 *  one is as low as it may go, for a ship that lies in a basin under a world's datum), and Out is left empty then. The
 	 *  hills of a world are not looked at: keep a cruise above them, and come down by a glide. */
 	static bool PlanCruise(const TArray<FVector>& Points, const FVector& StartDir, const TArray<FCruiseMark>& Marks, FCruisePlan& Out, FString& Why);
+	/** The speed at which the impulse drive (Accel, up to Full) still stops in what is Left of a leg, with a fifth in hand, the last of
+	 *  it closed by a like share every moment (all but a third of it in Ease seconds); and the speed to come out of warp at, Left before
+	 *  the end when the drive lets go at Entry and takes DropSeconds to ease down, in frames of Step, so that the approach goes on from
+	 *  there without a stop. cm, cm/s. */
+	static double ApproachSpeed(double Left, double Accel, double Full, double Ease);
+	static double SpeedOutOfWarp(double Left, double Entry, double DropSeconds, double Step, double Accel, double Full, double Ease);
+	/** Where the turn of the ground puts a place of a cruise's way (all from one origin): turned about the world's middle, so it
+	 *  is as high over the ground as it was laid. In full where that turn carries a ship, and let go of over the next radii out,
+	 *  so little for the way flown there that it is not seen. Turn is what is left of it there. */
+	static FVector CruiseTurned(const FVector& Laid, const FVector& Centre, double RadiusCm, double FromRadii, const FQuat& Whole, FQuat& Turn);
 	/**
 	 * A cruise (for filmed runs: `cruise`): fly over Seconds through Points, offsets from a body's middle along the world's
 	 * axes, nose along the way, as fast as there is room: past a world at a few hundred kilometres a second, between two at
@@ -435,9 +445,12 @@ private:
 	FCruisePlan Cruise;
 	FQuat CruiseStartRotation = FQuat::Identity;
 	float CruiseAge = 0.f, CruiseSeconds = 1.f;
-	/** How far the ground's turn has carried the ship off the way as it was laid (let go of again out in space), and where the
-	 *  last tick left it, both from the body's middle. */
-	FVector CruiseCarried = FVector::ZeroVector, CruiseLast = FVector::ZeroVector;
+	/** The world whose ground has carried the ship off the way as it was laid, and how far round (CruiseTurned). */
+	TWeakObjectPtr<class APlanetBody> CruiseTurnBody;
+	FQuat CruiseTurn = FQuat::Identity;
+	/** Where the last tick left the ship: from the body the way is laid from, and in the universe. */
+	FVector CruiseLast = FVector::ZeroVector, CruiseLastUniverse = FVector::ZeroVector;
+	void MarkCruisePlace();
 	void TickCruise(float DeltaTime);
 	/** Where on the glide's path a share of its length lies: the distance along the ground, the radius, and the clearance
 	 *  the plan kept there. */

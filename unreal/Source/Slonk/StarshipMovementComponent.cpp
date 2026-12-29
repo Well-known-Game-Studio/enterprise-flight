@@ -6,6 +6,8 @@
 #include "PlanetTerrainComponent.h"
 #include "StarBody.h"
 #include "GlassWorld.h"
+#include "FloatingOriginComponent.h"
+#include "SlonkGameMode.h"
 #include "SpaceVessel.h"
 #include "WormholeMouth.h"
 
@@ -775,7 +777,7 @@ double UStarshipMovementComponent::CruiseRoom(const FVector& From, const FVector
 	double Room = TNumericLimits<double>::Max();
 	for (const FCruiseMark& M : Marks)
 	{
-		const double D = FMath::PointDistToSegment(M.At, From, To);
+		const double D = FVector::Dist(M.At, FMath::ClosestPointOnSegment(M.At, From, To));   // (PointDistToSegment gives a float)
 		if (M.bCloud) { Room = FMath::Min(Room, FMath::Max(D - M.RadiusCm, 0.25 * M.RadiusCm)); continue; }
 		Room = FMath::Min(Room, D - M.RadiusCm);
 		if (M.RingOuterCm > 0.0)
@@ -821,9 +823,12 @@ bool UStarshipMovementComponent::PlanCruise(const TArray<FVector>& Points, const
 	// How near the way comes to each ball at the lowest: its surface, or the start's own depth in it.
 	TArray<double> Least;
 	for (const FCruiseMark& M : Marks) { Least.Add(FMath::Min(M.RadiusCm, FVector::Dist(Points[0], M.At) * (1.0 - 1.0e-9))); }
-	// The room about each piece: a kilometre at the least, an astronomical unit at the most.
+	// The room about each piece: a kilometre at the least. (The pace takes an astronomical unit of it at the most; how finely the
+	// way is laid out goes by all of it, or a way to another star would be cut into millions of pieces in empty space.)
 	TArray<double> Room;
-	auto RoomOf = [&Marks](const FVector& A, const FVector& B) { return FMath::Clamp(CruiseRoom(A, B, Marks), 1.0e5, 1.495978707e13); };
+	auto RoomOf = [&Marks](const FVector& A, const FVector& B) { return FMath::Max(CruiseRoom(A, B, Marks), 1.0e5); };
+	constexpr double RoomMost = 1.495978707e13;
+	constexpr int32 Halvings = 16;
 	int32 Hit = INDEX_NONE;   // the ball the way goes through, if it does
 	constexpr int32 Steps = 768;
 	for (int32 i = 0; i < Legs && Hit == INDEX_NONE; ++i)
@@ -841,7 +846,8 @@ bool UStarshipMovementComponent::PlanCruise(const TArray<FVector>& Points, const
 			for (int32 m = 0; m < Marks.Num() && Hit == INDEX_NONE; ++m) { if (!Marks[m].bCloud && FVector::Dist(B, Marks[m].At) < Least[m]) { Hit = m; } }
 			if (Hit != INDEX_NONE) { return; }
 			const double R = RoomOf(A, B);
-			if (Depth < 16 && FVector::Dist(A, B) > 0.1 * R)
+			const bool bLong = FVector::Dist(A, B) > 0.1 * R;
+			if (bLong && Depth < Halvings)
 			{
 				const double Tm = 0.5 * (Ta + Tb);
 				const FVector M = At(Tm);
@@ -849,8 +855,13 @@ bool UStarshipMovementComponent::PlanCruise(const TArray<FVector>& Points, const
 				Self(Self, Tm, M, Tb, B, Depth + 1);
 				return;
 			}
+			// (As fine as it gets and still long for its room: a small body may lie within it, both its ends outside.)
+			for (int32 m = 0; bLong && m < Marks.Num() && Hit == INDEX_NONE; ++m)
+			{
+				if (!Marks[m].bCloud && FVector::Dist(Marks[m].At, FMath::ClosestPointOnSegment(Marks[m].At, A, B)) < Least[m]) { Hit = m; }
+			}
 			Out.At.Add(B);
-			Room.Add(R);
+			Room.Add(FMath::Min(R, RoomMost));
 		};
 		double Last = 0.0;
 		if (i == 0) { Out.At.Add(At(0.0)); }
@@ -902,7 +913,8 @@ bool UStarshipMovementComponent::StartCruise(AActor* About, const TArray<FVector
 	CruiseAbout = About;
 	CruiseStartRotation = UpdatedComponent->GetComponentQuat();
 	CruiseAge = 0.f; CruiseSeconds = FMath::Max(Seconds, 1.f);
-	CruiseCarried = FVector::ZeroVector; CruiseLast = All[0];
+	CruiseTurnBody = nullptr; CruiseTurn = FQuat::Identity;
+	MarkCruisePlace();
 	bGliding = false; bLanded = false;
 	SetLookAhead(nullptr, {});
 	ClearTerrainFollow();
@@ -915,25 +927,81 @@ bool UStarshipMovementComponent::StartCruise(AActor* About, const TArray<FVector
 	return true;
 }
 
+double UStarshipMovementComponent::ApproachSpeed(double Left, double Accel, double Full, double Ease)
+{
+	// (Braking evenly at four fifths of what the engines give, to where the speed is what is left over Ease; from there in proportion
+	// to it, which asks for that braking at the most, there, and less and less after. Taken as the lesser of the two laws from rest at
+	// the end, as it was, the second asked for twice the first's where it took over, more than the engines have, and she ran past.)
+	const double Brake = 0.8 * Accel, Soft = Brake * Ease * Ease;
+	Left = FMath::Max(Left, 0.0);
+	return FMath::Min(Left < Soft ? Left / FMath::Max(Ease, 0.01) : FMath::Sqrt(2.0 * Brake * (Left - 0.5 * Soft)), Full);
+}
+
+double UStarshipMovementComponent::SpeedOutOfWarp(double Left, double Entry, double DropSeconds, double Step, double Accel, double Full, double Ease)
+{
+	// (The drive comes down from Entry to the speed V as the cube of the time left (UWarpDriveComponent, Dropping), so it covers a
+	// quarter of its time at the one and three quarters at the other: V is the approach's for what is left after that. The faster
+	// it comes out the less is left, so there is one such speed: halved in on. By the frame's Step it covers up to half a frame of the
+	// difference more, where the ship moves before the drive has its new speed: held back.)
+	double Slow = 0.0, Fast = Full;
+	for (int32 i = 0; i < 24; ++i)
+	{
+		const double V = 0.5 * (Slow + Fast);
+		(ApproachSpeed(Left - DropSeconds * (0.25 * Entry + 0.75 * V) - 0.5 * Step * FMath::Max(Entry - V, 0.0), Accel, Full, Ease) > V ? Slow : Fast) = V;
+	}
+	return Slow;
+}
+
+FVector UStarshipMovementComponent::CruiseTurned(const FVector& Laid, const FVector& Centre, double RadiusCm, double FromRadii, const FQuat& Whole, FQuat& Turn)
+{
+	const double Radii = FVector::Dist(Laid, Centre) / FMath::Max(RadiusCm, 1.0);
+	Turn = FQuat::Slerp(FQuat::Identity, Whole, 1.0 - FMath::SmoothStep(FromRadii, FromRadii + 3.0, Radii)).GetNormalized();
+	return Centre + Turn.RotateVector(Laid - Centre);
+}
+
+void UStarshipMovementComponent::MarkCruisePlace()
+{
+	const AActor* About = CruiseAbout.Get();
+	if (!About || !UpdatedComponent) { return; }
+	const FVector Here = UpdatedComponent->GetComponentLocation();
+	const UFloatingOriginComponent* Origin = ASlonkGameMode::FindFloatingOrigin(GetWorld());
+	CruiseLast = Here - About->GetActorLocation();
+	CruiseLastUniverse = Origin ? Origin->WorldToUniverse(Here) : Here;
+}
+
 void UStarshipMovementComponent::TickCruise(float DeltaTime)
 {
 	AActor* About = CruiseAbout.Get();
 	if (!About || Cruise.At.Num() < 2 || !UpdatedComponent) { EndScriptedFlight(); return; }
-	// Put somewhere else meanwhile (a jump, a goto): that is where it stays.
-	if (FVector::Dist(UpdatedComponent->GetComponentLocation() - About->GetActorLocation(), CruiseLast) > 1.0e5)
+	// Put somewhere else meanwhile (a jump, a goto): that is where it stays. By the universe's places as well as the target's,
+	// for a target may move of itself (a star of a close pair, a ship), and the way goes along with it; unless it has gone
+	// farther than the ship was from it, as a ship does that leaves at warp, and then the ship stays behind.
+	const FVector Found = UpdatedComponent->GetComponentLocation();
+	const double Parted = FVector::Dist(Found - About->GetActorLocation(), CruiseLast);
+	if (Parted > 1.0e5)
 	{
-		UE_LOG(LogTemp, Log, TEXT("Cruise: ended, the ship was put elsewhere"));
-		bCruising = false;
-		return;
+		const UFloatingOriginComponent* Origin = ASlonkGameMode::FindFloatingOrigin(GetWorld());
+		const bool bPut = FVector::Dist(Origin ? Origin->WorldToUniverse(Found) : Found, CruiseLastUniverse) > 1.0e5;
+		if (bPut || Parted > CruiseLast.Size())
+		{
+			UE_LOG(LogTemp, Log, TEXT("Cruise: ended, %s"), bPut ? TEXT("the ship was put elsewhere") : TEXT("what it was laid from has left"));
+			// (Its throttle is left: whoever put the ship there may have set it since.)
+			bCruising = false;
+			Velocity = FVector::ZeroVector;
+			return;
+		}
 	}
 	CruiseAge += DeltaTime;
 	const double T = FMath::Clamp((double)CruiseAge / CruiseSeconds, 0.0, 1.0);
-	// (What the ground's turn carried it by near a world is let go of once out of its hold.)
-	if (GroundCarry <= 0.f) { CruiseCarried *= FMath::Exp(-(double)DeltaTime); }
-	const FVector Here = CruiseAt(Cruise, CruisePace(T)) + CruiseCarried;
+	FVector Here = CruiseAt(Cruise, CruisePace(T));
+	FQuat Turn = FQuat::Identity;
+	if (const APlanetBody* World = CruiseTurnBody.Get())
+	{
+		Here = CruiseTurned(Here, World->GetActorLocation() - About->GetActorLocation(), World->GetRadiusCm(), CarryZeroRadii, CruiseTurn, Turn);
+	}
 	// The nose along the way as it runs over the half second about now; turned to it from where it lay over the first two.
 	const double Look = 0.25 / CruiseSeconds;
-	const FVector Way = (CruiseAt(Cruise, CruisePace(T + Look)) - CruiseAt(Cruise, CruisePace(T - Look))).GetSafeNormal();
+	const FVector Way = Turn.RotateVector((CruiseAt(Cruise, CruisePace(T + Look)) - CruiseAt(Cruise, CruisePace(T - Look))).GetSafeNormal());
 	const FQuat Was = UpdatedComponent->GetComponentQuat();
 	FQuat Now = Was;
 	if (!Way.IsNearlyZero())
@@ -948,7 +1016,7 @@ void UStarshipMovementComponent::TickCruise(float DeltaTime)
 	const FVector World = About->GetActorLocation() + Here;
 	Velocity = (World - UpdatedComponent->GetComponentLocation()) / FMath::Max(DeltaTime, 1.0e-4f);
 	UpdatedComponent->SetWorldLocationAndRotation(World, Now, false, nullptr, ETeleportType::TeleportPhysics);
-	CruiseLast = Here;
+	MarkCruisePlace();
 	if (T >= 1.0)
 	{
 		EndScriptedFlight();
@@ -1029,6 +1097,15 @@ void UStarshipMovementComponent::ApplyTerrainFloor(float DeltaTime)
 		else if (GroundCarry > 0.f)
 		{
 			FQuat Q = PlanetQ * CarryBodyQuat.Inverse();
+			if (bCruising && CruiseTurnBody.Get() != Near)
+			{
+				// (Taken up afresh about each world. One close by another, whose turn is not yet let go of there, waits for it:
+				// the ship goes past its ground meanwhile, but never leaps.)
+				FQuat Left = FQuat::Identity;
+				if (const APlanetBody* Old = CruiseTurnBody.Get()) { CruiseTurned(Here, Old->GetActorLocation(), Old->GetRadiusCm(), CarryZeroRadii, CruiseTurn, Left); }
+				if (Left.IsIdentity(1e-9)) { CruiseTurnBody = Near; CruiseTurn = FQuat::Identity; }
+				else { Q = FQuat::Identity; }
+			}
 			if (!Q.IsIdentity(1e-12))
 			{
 				if (GroundCarry < 1.f) { Q = FQuat::Slerp(FQuat::Identity, Q, GroundCarry); }
@@ -1036,9 +1113,9 @@ void UStarshipMovementComponent::ApplyTerrainFloor(float DeltaTime)
 				Velocity = Q.RotateVector(Velocity);
 				if (bCruising)
 				{
-					const FVector By = Centre + Q.RotateVector(Rv) - Here;
-					CruiseCarried += By; CruiseLast += By;
+					CruiseTurn = (Q * CruiseTurn).GetNormalized();
 					CruiseStartRotation = Q * CruiseStartRotation;
+					MarkCruisePlace();
 				}
 			}
 		}

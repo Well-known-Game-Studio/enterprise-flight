@@ -200,6 +200,56 @@ bool FSlonkAutopilotGlidePlanTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// Out of warp and in to the standoff on impulse: from anywhere the drive may let go, by itself or by the autopilot's hand, at up to
+// the speed of light, at 24 frames a second and at 60, and whether the ship moves by the drive's speed of the frame or of the one
+// before (the two run in no set order), it never goes past it, never needs more than its engines to stop, and does not set off again.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkAutopilotOutOfWarpTest, "Slonk.Autopilot.OutOfWarp", SLONK_TEST_FLAGS)
+bool FSlonkAutopilotOutOfWarpTest::RunTest(const FString& Parameters)
+{
+	using FMove = UStarshipMovementComponent;
+	const double C = 2.998e10, Accel = 9.4e8, Full = 7.4948e9, Drop = 1.2, Ease = 0.5;
+	double Least = TNumericLimits<double>::Max(), Again = 0.0, Slowest = 1.0, Longest = 0.0;
+	for (const double Rate : { 24.0, 60.0 })
+	{
+		const double Dt = 1.0 / Rate;
+		for (const int32 Late : { 0, 1 })
+		{
+			for (const double From : { 0.2, 0.35, 0.45, 0.6, 0.7 })
+			{
+				for (const double Entry : { 0.25, 0.5, 1.0 })
+				{
+					double Left = From * C;
+					const double Out = FMove::SpeedOutOfWarp(Left, Entry * C, Drop, Dt, Accel, Full, Ease);
+					if (Left - Drop * 0.25 * Entry * C <= 0.0) { continue; }   // (Let go of too late to stop on the drop alone, whatever the throttle.)
+					const int32 Frames = FMath::RoundToInt32(Drop * Rate);
+					for (int32 i = 1 - Late; i <= Frames; ++i)
+					{
+						Left -= Dt * FMath::Lerp(Entry * C, Out, 1.0 - FMath::Pow(1.0 - (double)i / Frames, 3.0));
+					}
+					// (Under way as it comes out, where the autopilot lets go by its own hand: not at a crawl.)
+					if (From >= 0.45) { Slowest = FMath::Min(Slowest, Out / FMath::Max(FMove::ApproachSpeed(Left, Accel, Full, Ease), 1.0)); }
+					double V = Out, T = 0.0;
+					for (; Left > 1.0e5 && T < 120.0; T += Dt)
+					{
+						V += FMath::Clamp(FMove::ApproachSpeed(Left, Accel, Full, Ease) - V, -Accel * Dt, Accel * Dt);
+						Again = FMath::Max(Again, (V - Out) / Full);
+						Left -= V * Dt;
+						Least = FMath::Min(Least, Left);
+					}
+					Longest = FMath::Max(Longest, T);
+				}
+			}
+		}
+	}
+	AddInfo(FString::Printf(TEXT("Out of warp: at %.2f of the approach's speed at the least, faster again by %.3f of full impulse at the most, %.1f km short at the least, %.1f s at the most"), Slowest, Again, Least / 1.0e5, Longest));
+	TestTrue(TEXT("never past the standoff"), Least >= 0.0);
+	TestTrue(TEXT("under way as the drive lets go"), Slowest > 0.8);
+	TestTrue(TEXT("never setting off again"), Again < 0.1);
+	TestTrue(TEXT("and there within half a minute"), Longest < 30.0);
+	TestEqual(TEXT("with nothing left, at rest"), FMove::SpeedOutOfWarp(0.0, C, Drop, 0.0, Accel, Full, Ease), 0.0, 1.0e4);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkAutopilotCruiseTest, "Slonk.Autopilot.Cruise", SLONK_TEST_FLAGS)
 bool FSlonkAutopilotCruiseTest::RunTest(const FString& Parameters)
 {
@@ -272,6 +322,41 @@ bool FSlonkAutopilotCruiseTest::RunTest(const FString& Parameters)
 		AddInfo(FString::Printf(TEXT("past the moon: %d places in all, %d within 10 000 km of it, %.0f%% of the time"), P.At.Num(), Close, 100.0 * Share));
 		TestTrue(TEXT("fine beside it"), Close > 20);
 		TestTrue(TEXT("and slow"), Share > 0.1);
+	}
+	// To another star, four light years off: still only a few thousand places. And no body so small that it is stepped over,
+	// though the way is cut no finer than hundreds of kilometres in the middle of thirty astronomical units.
+	{
+		TArray<FMark> Stars; FMark& A = Stars.AddDefaulted_GetRef(); A.RadiusCm = 7.0e10; A.Name = TEXT("the star");
+		FMark& B = Stars.AddDefaulted_GetRef(); B.At = FVector(4.0e18, 0.0, 0.0); B.RadiusCm = 7.0e10; B.Name = TEXT("the other star");
+		TestTrue(TEXT("to another star"), UStarshipMovementComponent::PlanCruise({ FVector(1.5e13, 0.0, 0.0), FVector(4.0e18 - 1.5e13, 0.0, 0.0) }, FVector(1.0, 0.0, 0.0), Stars, P, Why));
+		TestTrue(*FString::Printf(TEXT("without a place for every tenth of an astronomical unit: %d"), P.At.Num()), P.At.Num() < 5000);
+		int32 Missed = 0;
+		for (int32 k = 0; k < 40; ++k)
+		{
+			TArray<FMark> Pebble; FMark& M = Pebble.AddDefaulted_GetRef(); M.At = FVector(2.244e14 + 1.7e6 * k, 0.0, 0.0); M.RadiusCm = 1.5e5; M.Name = TEXT("the pebble");
+			Missed += UStarshipMovementComponent::PlanCruise({ FVector::ZeroVector, FVector(4.488e14, 0.0, 0.0) }, FVector(1.0, 0.0, 0.0), Pebble, P, Why) ? 1 : 0;
+		}
+		TestEqual(TEXT("through no pebble half way, wherever it lies between two places"), Missed, 0);
+	}
+	// The ground's turn: as high as it was laid however far round it is carried, and let go of out in space without a leap.
+	{
+		const FVector Middle(3.0e9, -1.0e9, 2.0e9);
+		const FQuat Whole(FVector(0.1, 0.2, 1.0).GetSafeNormal(), 0.4);
+		FQuat Turn;
+		double Worst = 0.0, Leap = 0.0; FVector Last = FVector::ZeroVector;
+		for (int32 k = 0; k <= 600; ++k)
+		{
+			const double Share = k / 600.0, Out = 1.02 + 5.0 * Share, Round = 1.5 * Share;
+			const FVector Laid = Middle + ApRadius * Out * FVector(FMath::Cos(Round), FMath::Sin(Round), 0.0);
+			const FVector Put = UStarshipMovementComponent::CruiseTurned(Laid, Middle, ApRadius, 1.35, Whole, Turn);
+			Worst = FMath::Max(Worst, FMath::Abs(FVector::Dist(Put, Middle) - FVector::Dist(Laid, Middle)));
+			if (k > 0) { Leap = FMath::Max(Leap, FVector::Dist(Put - Laid, Last) / (ApRadius * 5.0 / 600.0)); }
+			Last = Put - Laid;
+			if (k == 0) { TestTrue(TEXT("the whole turn low down"), Turn.Equals(Whole, 1.0e-6)); }
+		}
+		TestTrue(*FString::Printf(TEXT("never off its height: %.4f cm at most"), Worst), Worst < 1.0);
+		TestTrue(*FString::Printf(TEXT("let go of slowly for the way flown: %.2f of it at most, for a turn of 23 degrees"), Leap), Leap < 1.5);
+		TestTrue(TEXT("none left far out"), Turn.IsIdentity(1.0e-9));
 	}
 	// From a basin under the datum of an airless world: out of it, but no lower.
 	{

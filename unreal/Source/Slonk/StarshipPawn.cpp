@@ -6776,15 +6776,18 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 		AutopilotLogTimer = 1.f;
 		UE_LOG(LogTemp, Log, TEXT("autopilot %d: %.0f km, yaw %.2f pitch %.2f%s warp %d%s%s"), AutopilotState, Dist / 1.0e5, Yaw, Pitch, bAligned ? TEXT(" aligned") : TEXT(""), bAtWarp ? 1 : 0, Block ? (bClimb ? TEXT(" climbing out of ") : TEXT(" aiming past ")) : TEXT(""), Block ? *Block->GetName() : TEXT(""));
 	}
+	// Within this of the standoff, a drive that lets go has brought the leg to its approach on impulse.
+	const double DropCoverCm = C * 0.7;   // the 1.2 s drop from warp 1 covers about half a light-second
+	constexpr float ApproachEase = 0.5f;
+	auto SetApproach = [this](double Speed) { Movement->SetThrottle(FMath::Pow(Speed / Movement->FullImpulseSpeed, 1.0 / FMath::Max((double)Movement->ThrottleExponent, 0.1))); };
 	// A warp leg whose drive is idle: dropped at the standoff by its own hand, or thrown out within reach of it, it
 	// is the impulse approach from here, decided ahead of the arrival test and the climb-out so a finished leg
 	// stops; thrown out anywhere else (the governor at a body, the player), it goes to warp again once clear.
 	if (AutopilotState == 1 && WarpDrive && !bAtWarp)
 	{
-		const double DropCoverCm = C * 0.7;   // the 1.2 s drop from warp 1 covers about half a light-second
 		const bool bOwnDrop = bAutopilotWarpEngaged && bAutopilotDropped;
 		bAutopilotWarpEngaged = false;
-		if (bOwnDrop || Dist < AutopilotStandoffCm + DropCoverCm) { AutopilotState = 2; AutopilotSeconds = 0.5f; }
+		if (bOwnDrop || Dist < AutopilotStandoffCm + DropCoverCm) { AutopilotState = 2; AutopilotSeconds = ApproachEase; }
 	}
 	// An impulse leg already at its standoff is done, whatever stands nearby: within a per cent of the standoff (or
 	// a kilometre), since the ease-in approaches it asymptotically.
@@ -6849,18 +6852,20 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 		// of travel would land on the standoff: at the capture's fixed 24 fps step a warp 9.9 frame is twenty
 		// million km, so a fixed window is never hit and the ship overshoots and turns round at warp. And if the
 		// target is behind us we have passed it: drop at once. The frames are the world's seconds long.
+		// Near enough that the approach follows, the throttle stands at what the ship is to come out of warp at (the drive reads it as
+		// it lets go, by its own governor or here): shut, she stopped dead before a world and set off for it again.
+		const double Now = FMath::Min(WarpDrive->GetCurrentWarpSpeed(), Movement->GetSpeed());
+		SetApproach(Remaining < DropCoverCm ? UStarshipMovementComponent::SpeedOutOfWarp(Remaining, Now, WarpDrive->DropDuration, UGameClockSubsystem::Sim(this, DeltaTime), Movement->ImpulseAcceleration, Movement->FullImpulseSpeed, ApproachEase) : 0.0);
 		const double Speed = FMath::Max(WarpDrive->GetCurrentWarpSpeed(), C);
 		const double DropAt = FMath::Max(C * 0.45, Speed * 1.2 * 0.3 + Speed * UGameClockSubsystem::Sim(this, DeltaTime) * 2.0);
 		if (Dist < AutopilotStandoffCm + DropAt || FMath::Abs(TargetYaw) > 90.0) { WarpDrive->DisengageWarp(); WarpDrive->CruiseSpeedResponse = 1.5f; bAutopilotDropped = true; }
 		return;
 	}
-	// Impulse: brake at nine tenths of the drive's acceleration from as fast as that allows (the speed that
+	// Impulse: brake at four fifths of the drive's acceleration from as fast as that allows (the speed that
 	// stops in the remaining distance), and ease the last stretch over AutopilotSeconds; the throttle is the
 	// inverse of the movement's power law.
-	const double Remaining = Dist - AutopilotStandoffCm;   // past the standoff was dealt with above
-	const double VBrake = 0.9 * FMath::Sqrt(2.0 * Movement->ImpulseAcceleration * Remaining);
-	const double V = FMath::Min3(VBrake, Remaining / AutopilotSeconds, Movement->FullImpulseSpeed);
-	Movement->SetThrottle(FMath::Pow(V / Movement->FullImpulseSpeed, 1.0 / FMath::Max((double)Movement->ThrottleExponent, 0.1)));
+	// (Past the standoff was dealt with above.)
+	SetApproach(UStarshipMovementComponent::ApproachSpeed(Dist - AutopilotStandoffCm, Movement->ImpulseAcceleration, Movement->FullImpulseSpeed, AutopilotSeconds));
 }
 
 void AStarshipPawn::JumpToActor(AActor* Target, double TargetRadiusCm, float StandoffRadii)
