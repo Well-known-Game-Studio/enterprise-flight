@@ -62,7 +62,7 @@ void URunningLightsComponent::ClearLights()
 {
 	Lights.Reset();
 	ClearInstances();
-	LastScale = -1.f;
+	Radii.Reset();
 }
 
 void URunningLightsComponent::SetLights(const TArray<FRunningLight>& InLights)
@@ -86,7 +86,7 @@ void URunningLightsComponent::SetLights(const TArray<FRunningLight>& InLights)
 		SetCustomDataValue(Index, 5, C.B, false);
 	}
 	MarkRenderStateDirty();
-	LastScale = -1.f;
+	Radii.Reset();
 	ScaleTimer = 0.f;
 	EnsureMaterial();
 }
@@ -134,7 +134,7 @@ void URunningLightsComponent::SetFloodlights(const TArray<FHullFloodlight>& InFl
 	}
 }
 
-void URunningLightsComponent::ApplyScale(float DistanceRadiusCm)
+void URunningLightsComponent::ApplyScale(const FVector& Eye)
 {
 	// Scale relative to the largest bulb so small formation lights stay smaller than the main beacons.
 	float RefRadius = 1.f;
@@ -142,18 +142,25 @@ void URunningLightsComponent::ApplyScale(float DistanceRadiusCm)
 	{
 		RefRadius = FMath::Max(RefRadius, L.RadiusCm);
 	}
+	// Each by how far the eye is from it: by the hull's middle, a lamp ten metres off on a ship three hundred long was as big as
+	// one is made to be read from there.
+	const bool bAll = Radii.Num() != Lights.Num();
+	bool bAny = bAll;
+	Radii.SetNum(Lights.Num());
 	TArray<FTransform> Transforms;
 	Transforms.Reserve(Lights.Num());
-	for (const FRunningLight& L : Lights)
+	for (int32 i = 0; i < Lights.Num(); ++i)
 	{
-		const float R = FMath::Max(L.RadiusCm, DistanceRadiusCm * (L.RadiusCm / RefRadius));
-		Transforms.Add(FTransform(FRotator::ZeroRotator, L.LocalPosition, FVector(R / MeshRadiusCm)));
+		const FRunningLight& L = Lights[i];
+		const float Seen = FMath::Clamp((float)(FVector::Dist(Eye, L.LocalPosition) * MinAngularRadius), 0.f, MaxRadiusCm);
+		const float R = FMath::Max(L.RadiusCm, Seen * (L.RadiusCm / RefRadius));
+		if (bAll || FMath::Abs(R - Radii[i]) > FMath::Max(Radii[i], 1.f) * 0.05f) { Radii[i] = R; bAny = true; }
+		Transforms.Add(FTransform(FRotator::ZeroRotator, L.LocalPosition, FVector(Radii[i] / MeshRadiusCm)));
 	}
-	if (Transforms.Num() > 0)
+	if (bAny && Transforms.Num() > 0)
 	{
 		BatchUpdateInstancesTransforms(0, Transforms, false, true, false);
 	}
-	LastScale = DistanceRadiusCm;
 }
 
 void URunningLightsComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -185,9 +192,5 @@ void URunningLightsComponent::TickComponent(float DeltaTime, ELevelTick TickType
 			S->SetVisibility(bFloodsOn);
 		}
 	}
-	const float Wanted = FMath::Clamp((float)(Distance * MinAngularRadius), 0.f, MaxRadiusCm);
-	if (LastScale < 0.f || FMath::Abs(Wanted - LastScale) > FMath::Max(LastScale, 1.f) * 0.05f)
-	{
-		ApplyScale(Wanted);
-	}
+	ApplyScale(GetComponentTransform().InverseTransformPosition(PC->PlayerCameraManager->GetCameraLocation()));
 }

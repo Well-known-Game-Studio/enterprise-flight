@@ -14,6 +14,8 @@ from uemat import *
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stars_material import STAR_FN, STAR_INCLUDES
 
+DEFAULT_TEX = "/Engine/EngineResources/DefaultTexture.DefaultTexture"
+
 # ---- M_WarpStreak: additive unlit; a per-instance rainbow hue at transwarp, ends faded along the cylinder.
 STREAK_CODE = """
 float3 base = StreakColor * Intensity;
@@ -95,7 +97,7 @@ return classic;
 """
 
 # Relativistic: everything beyond our own hull is taken from the frame where the aberrated line of sight lands,
-# and synthesised (stars, the sun) where it lands outside the frame; then Doppler-tinted and beamed.
+# and synthesised (the stars, nebulae and worlds) where it lands outside the frame; then Doppler-tinted and beamed.
 REL_CODE = """
 float2 ndc = float2(UV.x * 2.0 - 1.0, 1.0 - UV.y * 2.0);
 float2 th = float2(1.0 / ResolvedView.ViewToClip[0][0], 1.0 / ResolvedView.ViewToClip[1][1]);
@@ -140,14 +142,10 @@ if (ok < 0.5)
 {
     float3 d = d0w;
 """ + STAR_FN + """
-    col = scol;
-    float3 sv = normalize(SunView);
-    float ang = acos(clamp(dot(d0, sv), -1.0, 1.0));
-    float r = max(SunAngle, 1e-5);
-    float rg = max(SunGlowAngle, r * 1.5);
-    float disc = 1.0 - smoothstep(r * 0.92, r * 1.04, ang);
-    float glow = exp(-ang / rg * 3.0) * (1.0 - disc);
-    col += SunColor * disc + SunGlowColor * glow;
+    // (And the stars, nebulae and worlds there, as the screen has them where it has them: by their list, BrightSky.ush.)
+    float hide;
+    float3 lights = SlonkBrightSky(SkyLooks, SkyLooksSampler, d0w, SkyLookCount, StarFootprint, true, T, hide);
+    col = scol * hide + lights;
 }
 // Doppler: blue ahead, red behind. At transwarp the shift runs past the visible band: light ahead goes violet
 // and fades to ultraviolet black at the very centre, light behind reddens to nothing.
@@ -185,16 +183,16 @@ def warp_pp():
     g.c(uv, cl, "UV"); g.c(g.vec("ForwardUV", (0.5, 0.5, 0.0)), cl, "ForwardUV"); g.c(strength, cl, "Strength"); g.c(behind, cl, "Behind")
     g.c(blur, cl, "Blur"); g.c(g.scalar("StreakMaxBlend", 0.75), cl, "MaxBlend"); g.c(near, cl, "NearExclude"); g.c(far, cl, "FarInclude")
     g.c(transwarp, cl, "Transwarp"); g.c(time_, cl, "T")
-    inputs = ["UV", "TravelView", "Beta", "Contract", "Dop", "NearExclude", "FarInclude", "SkyDepth", "SunView", "SunAngle", "SunGlowAngle", "SunColor", "SunGlowColor", "CamRight", "CamUp", "CamFwd", "Transwarp"]
-    rel = g.custom(REL_CODE, inputs, "CMOT_Float3", "relativistic view", includes=STAR_INCLUDES)
+    inputs = ["UV", "TravelView", "Beta", "Contract", "Dop", "NearExclude", "FarInclude", "SkyDepth", "SkyLooks", "SkyLookCount", "T", "CamRight", "CamUp", "CamFwd", "Transwarp"]
+    rel = g.custom(REL_CODE, inputs, "CMOT_Float3", "relativistic view", includes=STAR_INCLUDES + ["/Slonk/BrightSky.ush"])
     g.c(uv, rel, "UV")
     g.c(g.vec("TravelView", (0, 0, 1)), rel, "TravelView")
     g.c(beta, rel, "Beta"); g.c(contract, rel, "Contract"); g.c(dop, rel, "Dop")
     g.c(near, rel, "NearExclude"); g.c(far, rel, "FarInclude")
     g.c(g.scalar("SkyDepthCm", 2.5e11), rel, "SkyDepth")
-    g.c(g.vec("SunView", (0, 0, 1)), rel, "SunView"); g.c(g.scalar("SunAngle", 0.0), rel, "SunAngle")
-    g.c(g.scalar("SunGlowAngle", 0.0), rel, "SunGlowAngle")
-    g.c(g.vec("SunColor", (80.0, 69.0, 50.0)), rel, "SunColor"); g.c(g.vec("SunGlowColor", (16.0, 11.5, 6.4)), rel, "SunGlowColor")
+    # The list of the stars, nebulae and worlds about (AStarshipPawn fills it: UDistantStarsComponent::PackLooks).
+    g.c(g.node("TextureObjectParameter", {"ParameterName": "SkyLooks", "Texture": {"refPath": DEFAULT_TEX}, "SamplerType": "SAMPLERTYPE_Color"}), rel, "SkyLooks")
+    g.c(g.scalar("SkyLookCount", 0.0), rel, "SkyLookCount"); g.c(time_, rel, "T")
     g.c(g.vec("CamRight", (0, 1, 0)), rel, "CamRight"); g.c(g.vec("CamUp", (0, 0, 1)), rel, "CamUp"); g.c(g.vec("CamFwd", (1, 0, 0)), rel, "CamFwd")
     g.c(transwarp, rel, "Transwarp")
     out_ = g.lerp(cl, rel, mode)

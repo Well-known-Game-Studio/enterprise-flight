@@ -1,6 +1,7 @@
 """Builds M_StarGlow, the light round a star (AStarBody's Corona: an engine plane turned to face the camera each frame,
 through the star's centre, so the front of the photosphere hides what lies behind the disc), and the far stand-in for
-stars and worlds too far off to draw (UDistantStarsComponent). Unlit and additive, fogged by a world's air and clouds.
+stars and worlds too far off to draw (UDistantStarsComponent). Unlit and additive, fogged by a world's air and clouds. The
+halo and rays of its far look are StarGlow.ush's: RayCount, RaySpeed and RayStrength are written again in BrightSky.ush.
 
 Two looks, crossed by Near (AStarBody sets it from the camera's distance in the star's radii):
   - far (Near 0): the star as an eye sees one across a system: a hot core of halo and fine rays of uneven length,
@@ -26,30 +27,6 @@ from uemat import *
 
 NAME = "M_StarGlow"
 
-FUNCS = r"""
-return 0.0;
-}
-#ifndef SLONK_GLOW_FUNCS
-#define SLONK_GLOW_FUNCS
-float SlonkGlowHash(float x) { return frac(sin(x * 127.1 + 311.7) * 43758.5453); }
-// Value noise round a circle: smooth in the angle a (radians), with n cells to the turn, so it wraps.
-float SlonkGlowRing(float a, float n, float seed)
-{
-    float u = a / 6.2831853 * n;
-    float i = floor(u), f = frac(u);
-    f = f * f * (3.0 - 2.0 * f);
-    float h0 = SlonkGlowHash(fmod(i + n, n) + seed * 17.0), h1 = SlonkGlowHash(fmod(i + 1.0 + n, n) + seed * 17.0);
-    return lerp(h0, h1, f);
-}
-float SlonkGlowFuncsEnd1(FMaterialPixelParameters Parameters)
-{
-#else
-float SlonkGlowFuncsEnd2(FMaterialPixelParameters Parameters)
-{
-#endif
-    return 0.0;
-"""
-
 CODE = r"""
 float3 Vn = normalize(V);
 // Where on the plane, in its half-widths from the centre, and in the star's radii (DiscFraction is the disc's radius
@@ -73,18 +50,8 @@ float3 col = float3(0.0, 0.0, 0.0);
 float far = 1.0 - Near;
 if (far > 0.001)
 {
-    float halo = pow(1.0 - x, 3.0) * (0.35 + 0.65 * exp(-x * Falloff * 2.0));
-    float rays = 0.0;
-    for (int k = 0; k < 3; ++k)
-    {
-        float n = max(RayCount, 1.0) * (2.0 + 2.0 * k);
-        float spin = T * RaySpeed * (k == 1 ? -0.05 : 0.04);
-        float a = thq + spin + k * 1.7;
-        float sharp = pow(abs(cos(a * n * 0.5)), 30.0 + 30.0 * k);
-        float len = 0.35 + 0.65 * SlonkGlowRing(a, n, Seed + k);
-        rays += sharp * saturate(1.0 - x / len) * (1.0 - 0.25 * k);
-    }
-    col += far * CoronaColor * Intensity * (halo + RayStrength * rays * (1.0 - x)) * step(df, rq);
+    // (The halo and the rays shared with a sky that draws such glows from a list: StarGlow.ush.)
+    col += far * CoronaColor * Intensity * (SlonkGlowHalo(x, Falloff) + RayStrength * SlonkGlowRays(thq, x, T, RayCount, RaySpeed, Seed)) * step(df, rq);
     // The disc itself, where the glow stands in for a star too far off to draw (DiscFill).
     if (DiscFill > 0.0 && rq < df)
     {
@@ -204,7 +171,7 @@ if (Near > 0.001 && r >= rapp)
 return col;
 """
 
-INPUTS = ["Fn", "UV", "Off", "V", "Time", "StarUp", "StarRadiusCm", "DiscFraction", "Near", "CoronaColor", "StarColor", "Intensity", "Falloff",
+INPUTS = ["UV", "Off", "V", "Time", "StarUp", "StarRadiusCm", "DiscFraction", "Near", "CoronaColor", "StarColor", "Intensity", "Falloff",
           "RayCount", "RaySpeed", "RayStrength", "Activity", "Seed", "NearGain", "CamRadii", "DiscFill", "DiscIntensity", "DiscLimbDarkening"]
 
 
@@ -215,9 +182,7 @@ def build():
     # with all three flags; without them a far star or world shone through a Venus's deck by night.)
     g = G(NAME, {"ShadingModel": "MSM_Unlit", "BlendMode": "BLEND_Additive", "TranslucencyPass": "MTP_BeforeDOF", "TwoSided": True, "bUsedWithInstancedStaticMeshes": True,
                  "bUseTranslucencyVertexFog": True, "bComputeFogPerPixel": True, "bApplyCloudFogging": True})
-    fn = g.custom(FUNCS, [], "CMOT_Float1", "glow functions")
-    e = g.custom(CODE, INPUTS, "CMOT_Float3", "corona")
-    g.c(fn, e, "Fn")
+    e = g.custom(CODE, INPUTS, "CMOT_Float3", "corona", includes=["/Slonk/StarGlow.ush"])
     # Where on the plane, from the star's centre (the subtraction in the graph keeps the world's large coordinates exact).
     off = g.sub(g.node("WorldPosition"), g.node("ObjectPositionWS"))
     g.c(off, e, "Off")

@@ -269,9 +269,10 @@ public:
 	/** The speed at which the impulse drive (Accel, up to Full) still stops in what is Left of a leg, with a fifth in hand, the last of
 	 *  it closed by a like share every moment (all but a third of it in Ease seconds); and the speed to come out of warp at, Left before
 	 *  the end when the drive lets go at Entry and takes DropSeconds to ease down, in frames of Step, so that the approach goes on from
-	 *  there without a stop. cm, cm/s. */
+	 *  there without a stop; Held is the most she moves at meanwhile, whatever the drive's speed (the governor's hold near a world).
+	 *  cm, cm/s. */
 	static double ApproachSpeed(double Left, double Accel, double Full, double Ease);
-	static double SpeedOutOfWarp(double Left, double Entry, double DropSeconds, double Step, double Accel, double Full, double Ease);
+	static double SpeedOutOfWarp(double Left, double Entry, double Held, double DropSeconds, double Step, double Accel, double Full, double Ease);
 	/** Where the turn of the ground puts a place of a cruise's way (all from one origin): turned about the world's middle, so it
 	 *  is as high over the ground as it was laid. In full where that turn carries a ship, and let go of over the next radii out,
 	 *  so little for the way flown there that it is not seen. Turn is what is left of it there. */

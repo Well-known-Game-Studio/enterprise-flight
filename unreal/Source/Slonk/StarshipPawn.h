@@ -805,6 +805,8 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInstanceDynamic> WarpPPMID;
+	/** The stars, nebulae and worlds about, listed for the warp view (UDistantStarsComponent::PackLooks). */
+	UPROPERTY() TObjectPtr<class UTexture2D> WarpLooksTex;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> HullWindowsMID;
 	void ApplyHullWindows(float Scale, const FQuat& Rot, const FVector& RelLoc);
 	/** Mesh->pawn transform, key glows and boxes on the skin material instances (needs the instances, so after SetupHullMaterials). */

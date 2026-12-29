@@ -1,0 +1,95 @@
+// Slonk - the stars, nebulae and worlds by their bearing, from a list (UDistantStarsComponent::PackLooks), for a sky with no
+// picture of them to look up: a wormhole's sides (Wormhole.ush), and the sky past the edge of the screen that aberration
+// brings into view at warp (M_PP_Warp, tools/ship_materials/warp_materials.py).
+
+#pragma once
+
+#include "/Slonk/StarGlow.ush"
+
+// (UDistantStarsComponent's MaxLooks and LookTexels.)
+#define SLONK_LOOKS 64
+#define SLONK_LOOK_TEXELS 5
+
+float4 SlonkLookTexel(Texture2D T, SamplerState S, int i, int row)
+{
+	return Texture2DSampleLevel(T, S, float2(((float)i + 0.5) / SLONK_LOOKS, ((float)row + 0.5) / SLONK_LOOK_TEXELS), 0);
+}
+
+// Their light in the direction d, as the distant-star sprites draw them (M_StarGlow's far look): a disc darkened toward its
+// limb by the thing's own coefficient, and a halo out to the glow's radius. fp: the pixel's footprint (radians). Whole: with
+// the halo's rays, Time seconds in, turned as the sprites are; and a world near enough to be seen as one a globe lit from its
+// star's side, Hide what that leaves of the sky behind it.
+float3 SlonkBrightSky(Texture2D T, SamplerState S, float3 d, float count, float fp, bool Whole, float Time, out float Hide)
+{
+	float3 col = float3(0.0, 0.0, 0.0);
+	float3 globes = float3(0.0, 0.0, 0.0);
+	Hide = 1.0;
+	[loop] for (int i = 0; i < SLONK_LOOKS; ++i)
+	{
+		if ((float)i >= count) { break; }
+		float4 a = SlonkLookTexel(T, S, i, 0);
+		float4 b = SlonkLookTexel(T, S, i, 1);
+		float3 e = d - a.xyz;
+		float ang = 2.0 * asin(saturate(length(e) * 0.5));
+		float disc = a.w, glow = b.w;
+		// (Where the pixel's footprint is wider than its glow (a pixel spanning the windings in the throat's band), its
+		// light spread evenly over the cap of sky the footprint covers, all the light its disc and glow hold, so the pixel
+		// takes its share rather than catching it or missing it: the disc's darkened to its limb (a mean of 1 - limb / 3),
+		// the glow's profile summed over its ring, eight steps; the cap no more than the whole sky, however many windings
+		// the footprint spans. In units of solid angle over pi.)
+		float spread = smoothstep(glow * 0.5, glow * 2.0, fp);
+		if (spread > 0.0)
+		{
+			float4 c0 = SlonkLookTexel(T, S, i, 2);
+			float limb0 = SlonkLookTexel(T, S, i, 3).r;
+			float ring = 0.0;
+			[unroll] for (int j = 0; j < 8; ++j)
+			{
+				float xj = ((float)j + 0.5) / 8.0;
+				float rj = disc + xj * (glow - disc);
+				ring += SlonkGlowHalo(xj, c0.w) * 2.0 * rj * (glow - disc) / 8.0;
+			}
+			float3 flux = b.rgb * disc * disc * (1.0 - limb0 / 3.0) + c0.rgb * ring;
+			float fw = min(max(fp, glow), 3.14159265);
+			if (ang < fw || fw >= 3.14159) { col += spread * flux / max(2.0 * (1.0 - cos(fw)), 1.0e-18); }
+			if (spread >= 1.0) { continue; }
+		}
+		if (ang >= glow) { continue; }
+		float4 l = SlonkLookTexel(T, S, i, 3);
+		float globe = 0.0;
+		[branch] if (Whole && ang < disc + fp)
+		{
+			float4 s = SlonkLookTexel(T, S, i, 4);
+			globe = s.w * (1.0 - spread) * (1.0 - smoothstep(disc - 0.5 * fp, disc + 0.5 * fp, ang));
+			// (How square its ground there is to its star: the ray's nearest pass by the middle, out along it, and back toward
+			// the eye by what is left of the radius.)
+			float3 out_ = e - d * dot(e, d);
+			float ol = length(out_);
+			float k = saturate(ol / max(sin(disc), 1.0e-7));
+			float3 n = (ol > 1.0e-9 ? out_ / ol : float3(0.0, 0.0, 0.0)) * k - d * sqrt(saturate(1.0 - k * k));
+			globes = lerp(globes, l.yzw * saturate(dot(n, s.xyz)), globe);
+			Hide *= 1.0 - globe;
+		}
+		if (ang < disc)
+		{
+			float k = ang / max(disc, 1.0e-9);
+			float mu = sqrt(saturate(1.0 - k * k));
+			col += (1.0 - spread) * (1.0 - globe) * b.rgb * (1.0 - l.x * (1.0 - mu));
+		}
+		else
+		{
+			float4 c = SlonkLookTexel(T, S, i, 2);
+			float x = saturate((ang - disc) / max(glow - disc, 1.0e-9));
+			float halo = SlonkGlowHalo(x, c.w);
+			[branch] if (Whole)
+			{
+				// (The sprite's plane, faced to the eye as FRotationMatrix::MakeFromZ turns it, and M_StarGlow's own rays.)
+				float3 z = -a.xyz;
+				float3 px = normalize(cross(abs(z.z) < 0.9999 ? float3(0.0, 0.0, 1.0) : float3(1.0, 0.0, 0.0), z));
+				halo += 0.5 * SlonkGlowRays(atan2(dot(e, cross(z, px)), dot(e, px)), x, Time, 9.0, 0.15, 0.0);
+			}
+			col += (1.0 - spread) * (1.0 - globe) * c.rgb * halo;
+		}
+	}
+	return col * Hide + globes;
+}

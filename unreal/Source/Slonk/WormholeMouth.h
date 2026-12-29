@@ -7,7 +7,7 @@
 //   - the far side's sky is drawn here: the faint star field as it is from there (the same within FarSameSkyLy of
 //     here, a field of its own beyond: a mouth across the galaxy shows other stars), and the stars, nebulae and
 //     planets as the distant-star sprites would draw them from the far mouth (UDistantStarsComponent::DescribeSky),
-//     the brightest MaxBright of them.
+//     the brightest of them (its PackLooks, BrightSky.ush).
 // The lens is placed for the camera as the black hole's is: shrunk toward it, the same angles, when the mouth is too far
 // to draw where it is; the picture is computed from the camera's true place, in throat radii, so the shrinking changes
 // nothing. The two mouths are joined as FWormholeGlue joins them (a straight run along the line from A to B).
@@ -78,7 +78,6 @@ public:
 	 *  picture of the same view (Lab.Wormhole.Pose). */
 	bool bTestSky = false;
 
-	static constexpr int32 MaxBright = 64;
 
 	/** A direction about this mouth (world axes) as the same direction about the twin: the far side's sky is looked up
 	 *  there. */
@@ -229,7 +228,6 @@ private:
 	void MakeTables();
 	void FindBright(UDistantStarsComponent* Sky);
 	/** Packs bright things into a list texture as M_Wormhole reads them (three texels each); how many. */
-	int32 PackBright(TArray<FDistantLook>& Looks, UTexture2D* Tex, const UDistantStarsComponent* Sky) const;
 	/** The near cube: made when the camera first comes near, caught again every NearCaptureInterval while it is. */
 	void UpdateNearCapture(float DeltaSeconds, double CamRadii);
 	/** The staging area: its worlds found again, set out and caught every FarCaptureInterval while the camera is near. */

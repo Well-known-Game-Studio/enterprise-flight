@@ -1,8 +1,11 @@
 #include "DistantStarsComponent.h"
 #include "SlonkTiming.h"
 
+#include "Components/DirectionalLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/DirectionalLight.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -46,6 +49,12 @@ void UDistantStarsComponent::Rescan()
 		for (TActorIterator<APlanetBody> It(World); It; ++It)
 		{
 			Planets.Add(*It);
+		}
+		Sunlight.Reset();
+		for (TActorIterator<ADirectionalLight> It(World); It; ++It)
+		{
+			Sunlight = Cast<UDirectionalLightComponent>(It->GetLightComponent());
+			break;
 		}
 	}
 }
@@ -101,6 +110,7 @@ void UDistantStarsComponent::DescribeSky(const FVector& Here, bool bSole, bool b
 		}
 		FDistantLook& L = Out.AddDefaulted_GetRef();
 		L.Dir = To / Dist;
+		L.Dist = Dist;
 
 		// True angular diameter of the photosphere, projected onto the sprite distance.
 		const double StarRadius = Star->GetRadiusCm();
@@ -151,6 +161,7 @@ void UDistantStarsComponent::DescribeSky(const FVector& Here, bool bSole, bool b
 		if (Fade <= 0.001f) { continue; }
 		FDistantLook& L = Out.AddDefaulted_GetRef();
 		L.Dir = To / Dist;
+		L.Dist = Dist;
 		L.Width = SpriteDistance * FMath::Tan(FMath::DegreesToRadians(FMath::Max(AngDeg, (double)NebulaMinApparentDeg)) * 0.5) * 2.0 * 1.6;
 		const FLinearColor C = (Neb->ColorA + Neb->ColorB) * 0.25f + Neb->EmissiveColor * 0.5f;
 		L.DiscFraction = 0.f;
@@ -165,7 +176,8 @@ void UDistantStarsComponent::DescribeSky(const FVector& Here, bool bSole, bool b
 	// Planets and moons beyond the horizon: a point of light, then a lit disc at the true angular size, in the
 	// world's own colours, bright by how much of the lit half faces us. Inside the horizon the mesh is drawn
 	// and the sprite fades out as it grows past a few pixels (unless no mesh is drawn from here).
-	const FVector SunHere = Stars.Num() > 0 && Stars[0].IsValid() ? Stars[0]->GetActorLocation() : FVector::ZeroVector;
+	// (A globe's light is the sunlight's off its ground, as the world itself is lit: of whichever star the ship is by.)
+	const FLinearColor Sun = Sunlight.IsValid() ? Sunlight->GetLightColor() * (Sunlight->Intensity / UE_PI) : FLinearColor::White * PlanetDiscIntensity;
 	for (const TWeakObjectPtr<APlanetBody>& Weak : Planets)
 	{
 		const APlanetBody* Pl = Weak.Get();
@@ -181,8 +193,8 @@ void UDistantStarsComponent::DescribeSky(const FVector& Here, bool bSole, bool b
 		const float Fade = bSolePlanets || Dist >= SlonkMaterials::RenderHorizonCm ? 1.f : 1.f - FMath::SmoothStep(PlanetMinApparentDeg, PlanetMinApparentDeg * 2.5f, (float)AngDeg);
 		if (Fade <= 0.001f) { continue; }
 		const bool bDisc = AngDeg >= PlanetDiscMinDeg;
-		// The lit fraction facing us: the phase from the sun's and our bearings at the planet.
-		const FVector ToSun = (SunHere - Pl->GetActorLocation()).GetSafeNormal();
+		// The lit fraction facing us: the phase from its own star's and our bearings at the planet.
+		const FVector ToSun = Pl->GetStarDirection();
 		const double Lit = 0.5 + 0.5 * FVector::DotProduct(ToSun, -Dir);
 		const FPlanetStyle& St = Pl->Style;
 		// (A hazy moon's seas are a few hundredths of it, whatever its sea's level, and under its haze.)
@@ -191,6 +203,10 @@ void UDistantStarsComponent::DescribeSky(const FVector& Here, bool bSole, bool b
 		if (St.bAtmosphere) { C = FMath::Lerp(C, St.AtmosphereColor, 0.15f); }
 		FDistantLook& L = Out.AddDefaulted_GetRef();
 		L.Dir = Dir;
+		L.Dist = Dist;
+		// (A globe where the world itself is what is seen, as its sprite gives way to it.)
+		L.SunDir = ToSun;
+		L.Globe = Dist >= SlonkMaterials::RenderHorizonCm ? 0.f : FMath::SmoothStep(PlanetMinApparentDeg, PlanetMinApparentDeg * 2.5f, (float)AngDeg);
 		const double DiscWidth = SpriteDistance * FMath::Tan(FMath::DegreesToRadians(AngDeg) * 0.5) * 2.0;
 		L.Width = FMath::Max(DiscWidth * 1.3, SpriteDistance * FMath::Tan(FMath::DegreesToRadians((double)PlanetMinApparentDeg) * 0.5) * 2.0);
 		L.DiscFraction = bDisc ? (float)(DiscWidth / L.Width) : 0.f;
@@ -199,9 +215,52 @@ void UDistantStarsComponent::DescribeSky(const FVector& Here, bool bSole, bool b
 		L.DiscLimbDarkening = 0.6f;
 		L.StarColor = C;
 		L.CoronaColor = C;
+		L.GlobeColor = C * Sun;
 		L.Falloff = 3.f;
 		L.Intensity = (bDisc ? 0.15f * PlanetDiscIntensity : PlanetPointIntensity) * (float)FMath::Max(Lit, 0.15) * Fade;
 	}
+}
+
+UTexture2D* UDistantStarsComponent::MakeLooksTexture(const TCHAR* Name)
+{
+	TArray<FLinearColor> Empty;
+	Empty.SetNumZeroed(MaxLooks * LookTexels);
+	return SlonkMaterials::MakeFloatTexture(MaxLooks, LookTexels, true, Empty.GetData(), Name);
+}
+
+int32 UDistantStarsComponent::PackLooks(TArray<FDistantLook>& List, UTexture2D* Tex) const
+{
+	if (!Tex) { return 0; }
+	// The brightest first: by the light in the disc and in the glow, over the glow's area as the eye sums it.
+	const auto Score = [this](const FDistantLook& L)
+	{
+		const double Half = L.Width * 0.5 / SpriteDistance;
+		return (double)L.DiscIntensity * L.DiscFill * FMath::Square(L.DiscFraction * Half) + (double)L.Intensity * FMath::Square(Half) * 0.1;
+	};
+	List.Sort([&Score](const FDistantLook& A, const FDistantLook& B) { return Score(A) > Score(B); });
+	if (List.Num() > MaxLooks) { List.SetNum(MaxLooks); }
+	// Five texels each: its bearing and the disc's angular radius; the disc's light and the glow's angular radius; the
+	// glow's light and its falloff; how much its disc darkens to its limb, as M_StarGlow draws it, and a world's globe's
+	// light; its star's bearing from it and how much of a globe it is.
+	TSharedRef<TArray<FLinearColor>, ESPMode::ThreadSafe> Px = MakeShared<TArray<FLinearColor>, ESPMode::ThreadSafe>();
+	Px->SetNumZeroed(MaxLooks * LookTexels);
+	for (int32 I = 0; I < List.Num(); ++I)
+	{
+		const FDistantLook& L = List[I];
+		const double Glow = FMath::Atan(L.Width * 0.5 / SpriteDistance);
+		const double Disc = FMath::Atan(L.DiscFraction * L.Width * 0.5 / SpriteDistance);
+		(*Px)[I] = FLinearColor((float)L.Dir.X, (float)L.Dir.Y, (float)L.Dir.Z, (float)Disc);
+		const FLinearColor DC = L.StarColor * (L.DiscIntensity * L.DiscFill);
+		(*Px)[MaxLooks + I] = FLinearColor(DC.R, DC.G, DC.B, (float)Glow);
+		const FLinearColor GC = L.CoronaColor * L.Intensity;
+		(*Px)[2 * MaxLooks + I] = FLinearColor(GC.R, GC.G, GC.B, L.Falloff);
+		(*Px)[3 * MaxLooks + I] = FLinearColor(L.DiscLimbDarkening, L.GlobeColor.R, L.GlobeColor.G, L.GlobeColor.B);
+		(*Px)[4 * MaxLooks + I] = FLinearColor((float)L.SunDir.X, (float)L.SunDir.Y, (float)L.SunDir.Z, L.Globe);
+	}
+	FUpdateTextureRegion2D* Region = new FUpdateTextureRegion2D(0, 0, 0, 0, MaxLooks, LookTexels);
+	Tex->UpdateTextureRegions(0, 1, Region, MaxLooks * sizeof(FLinearColor), sizeof(FLinearColor), (uint8*)Px->GetData(),
+		[Px](uint8*, const FUpdateTextureRegion2D* Done) { delete Done; });
+	return List.Num();
 }
 
 void UDistantStarsComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)

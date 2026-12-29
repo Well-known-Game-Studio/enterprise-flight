@@ -937,17 +937,27 @@ double UStarshipMovementComponent::ApproachSpeed(double Left, double Accel, doub
 	return FMath::Min(Left < Soft ? Left / FMath::Max(Ease, 0.01) : FMath::Sqrt(2.0 * Brake * (Left - 0.5 * Soft)), Full);
 }
 
-double UStarshipMovementComponent::SpeedOutOfWarp(double Left, double Entry, double DropSeconds, double Step, double Accel, double Full, double Ease)
+double UStarshipMovementComponent::SpeedOutOfWarp(double Left, double Entry, double Held, double DropSeconds, double Step, double Accel, double Full, double Ease)
 {
 	// (The drive comes down from Entry to the speed V as the cube of the time left (UWarpDriveComponent, Dropping), so it covers a
 	// quarter of its time at the one and three quarters at the other: V is the approach's for what is left after that. The faster
 	// it comes out the less is left, so there is one such speed: halved in on. By the frame's Step it covers up to half a frame of the
-	// difference more, where the ship moves before the drive has its new speed: held back.)
+	// difference more, where the ship moves before the drive has its new speed: held back. While the drive is faster than the ship is
+	// let go, the ship goes at Held, until the drive has come down to that, with the part Q of its time left. Taken as coming down
+	// from Held itself, she was for the first third of a second faster than that, and ended up to six thousand km inside her standoff.)
+	const double Top = FMath::Min(Entry, Held);
+	const auto Covers = [=](double V)
+	{
+		if (Held >= Entry || Entry <= V) { return DropSeconds * (0.25 * Entry + 0.75 * V); }
+		if (Held <= V) { return DropSeconds * Held; }
+		const double Q = FMath::Pow((Held - V) / (Entry - V), 1.0 / 3.0);
+		return DropSeconds * (Held * (1.0 - Q) + V * Q + 0.25 * (Entry - V) * Q * Q * Q * Q);
+	};
 	double Slow = 0.0, Fast = Full;
 	for (int32 i = 0; i < 24; ++i)
 	{
 		const double V = 0.5 * (Slow + Fast);
-		(ApproachSpeed(Left - DropSeconds * (0.25 * Entry + 0.75 * V) - 0.5 * Step * FMath::Max(Entry - V, 0.0), Accel, Full, Ease) > V ? Slow : Fast) = V;
+		(ApproachSpeed(Left - Covers(V) - 0.5 * Step * FMath::Max(Top - V, 0.0), Accel, Full, Ease) > V ? Slow : Fast) = V;
 	}
 	return Slow;
 }

@@ -202,51 +202,66 @@ bool FSlonkAutopilotGlidePlanTest::RunTest(const FString& Parameters)
 
 // Out of warp and in to the standoff on impulse: from anywhere the drive may let go, by itself or by the autopilot's hand, at up to
 // the speed of light, at 24 frames a second and at 60, and whether the ship moves by the drive's speed of the frame or of the one
-// before (the two run in no set order), it never goes past it, never needs more than its engines to stop, and does not set off again.
+// before (the two run in no set order), in open space or held by the governor to a third of the way to a world's surface a second,
+// it never goes past it, never needs more than its engines to stop, and does not set off again. (The drive's way down and the
+// governor's hold written out again here, as UWarpDriveComponent and the movement have them.)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkAutopilotOutOfWarpTest, "Slonk.Autopilot.OutOfWarp", SLONK_TEST_FLAGS)
 bool FSlonkAutopilotOutOfWarpTest::RunTest(const FString& Parameters)
 {
 	using FMove = UStarshipMovementComponent;
 	const double C = 2.998e10, Accel = 9.4e8, Full = 7.4948e9, Drop = 1.2, Ease = 0.5;
 	double Least = TNumericLimits<double>::Max(), Again = 0.0, Slowest = 1.0, Longest = 0.0;
+	int32 Flown = 0;
 	for (const double Rate : { 24.0, 60.0 })
 	{
 		const double Dt = 1.0 / Rate;
 		for (const int32 Late : { 0, 1 })
 		{
-			for (const double From : { 0.2, 0.35, 0.45, 0.6, 0.7 })
+			for (const double From : { 0.2, 0.35, 0.45, 0.6, 0.7, 0.85 })
 			{
-				for (const double Entry : { 0.25, 0.5, 1.0 })
+				// (How far under the standoff the surface is, light-seconds; the last as good as no world at all.)
+				for (const double Under : { 0.02, 0.1, 0.3, 0.6, 1.0, 1.0e6 })
 				{
-					double Left = From * C;
-					const double Out = FMove::SpeedOutOfWarp(Left, Entry * C, Drop, Dt, Accel, Full, Ease);
-					if (Left - Drop * 0.25 * Entry * C <= 0.0) { continue; }   // (Let go of too late to stop on the drop alone, whatever the throttle.)
-					const int32 Frames = FMath::RoundToInt32(Drop * Rate);
-					for (int32 i = 1 - Late; i <= Frames; ++i)
+					for (const double Entry : { 0.25, 0.5, 1.0 })
 					{
-						Left -= Dt * FMath::Lerp(Entry * C, Out, 1.0 - FMath::Pow(1.0 - (double)i / Frames, 3.0));
-					}
-					// (Under way as it comes out, where the autopilot lets go by its own hand: not at a crawl.)
-					if (From >= 0.45) { Slowest = FMath::Min(Slowest, Out / FMath::Max(FMove::ApproachSpeed(Left, Accel, Full, Ease), 1.0)); }
-					double V = Out, T = 0.0;
-					for (; Left > 1.0e5 && T < 120.0; T += Dt)
-					{
-						V += FMath::Clamp(FMove::ApproachSpeed(Left, Accel, Full, Ease) - V, -Accel * Dt, Accel * Dt);
-						Again = FMath::Max(Again, (V - Out) / Full);
-						Left -= V * Dt;
+						double Left = From * C;
+						const auto Hold = [=](double L) { return (L + Under * C) / 3.0; };
+						const double Out = FMove::SpeedOutOfWarp(Left, Entry * C, Hold(Left), Drop, Dt, Accel, Full, Ease);
+						const int32 Frames = FMath::RoundToInt32(Drop * Rate);
+						// (Let go of too late to stop on the drop alone, whatever the throttle: it is asked to do no better than shut it.)
+						double Shut = Left;
+						for (int32 i = 1 - Late; i <= Frames; ++i)
+						{
+							const double Down = 1.0 - FMath::Pow(1.0 - (double)i / Frames, 3.0);
+							Shut -= Dt * FMath::Min(FMath::Lerp(Entry * C, 0.0, Down), Hold(Shut));
+							Left -= Dt * FMath::Min(FMath::Lerp(Entry * C, Out, Down), Hold(Left));
+						}
+						if (Shut <= 0.0) { TestTrue(TEXT("shut where it is too late"), Out < 0.02 * Full); continue; }
+						++Flown;
 						Least = FMath::Min(Least, Left);
+						// (Under way as it comes out, where the autopilot lets go by its own hand: not at a crawl.)
+						if (From >= 0.45) { Slowest = FMath::Min(Slowest, Out / FMath::Max(FMove::ApproachSpeed(Left, Accel, Full, Ease), 1.0)); }
+						double V = FMath::Min(Out, Hold(Left)), T = 0.0;
+						for (; Left > 1.0e5 && T < 120.0; T += Dt)
+						{
+							V = FMath::Min(V + FMath::Clamp(FMove::ApproachSpeed(Left, Accel, Full, Ease) - V, -Accel * Dt, Accel * Dt), Hold(Left));
+							Again = FMath::Max(Again, (V - Out) / Full);
+							Left -= V * Dt;
+							Least = FMath::Min(Least, Left);
+						}
+						Longest = FMath::Max(Longest, T);
 					}
-					Longest = FMath::Max(Longest, T);
 				}
 			}
 		}
 	}
+	TestTrue(TEXT("most of them flown"), Flown > 300);
 	AddInfo(FString::Printf(TEXT("Out of warp: at %.2f of the approach's speed at the least, faster again by %.3f of full impulse at the most, %.1f km short at the least, %.1f s at the most"), Slowest, Again, Least / 1.0e5, Longest));
 	TestTrue(TEXT("never past the standoff"), Least >= 0.0);
 	TestTrue(TEXT("under way as the drive lets go"), Slowest > 0.8);
 	TestTrue(TEXT("never setting off again"), Again < 0.1);
 	TestTrue(TEXT("and there within half a minute"), Longest < 30.0);
-	TestEqual(TEXT("with nothing left, at rest"), FMove::SpeedOutOfWarp(0.0, C, Drop, 0.0, Accel, Full, Ease), 0.0, 1.0e4);
+	TestEqual(TEXT("with nothing left, at rest"), FMove::SpeedOutOfWarp(0.0, C, C, Drop, 0.0, Accel, Full, Ease), 0.0, 1.0e4);
 	return true;
 }
 

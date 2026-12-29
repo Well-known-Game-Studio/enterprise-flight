@@ -383,6 +383,15 @@ drawn before the fog and the clouds' flashes are laid over the scene (their mate
 as the engine does unless told, its clouds showed as a pale pattern through fog and rain. A new material for such a thing
 needs the same.
 
+**The sky at warp.** The warp view (M_PP_Warp, `tools/ship_materials/warp_materials.py pp`) bends the screen's own picture, and
+aberration draws the sky ahead together, so before long that picture fills only a small rectangle about the bow and all about
+it is sky the screen never held. There the star field is worked out by bearing, and the stars' discs and glows, the nebulae
+and the worlds come from a list of them (`UDistantStarsComponent::PackLooks`, five texels a thing in a small float texture;
+`BrightSky.ush`, which a wormhole's sides read as well), with the same halo and rays the glow planes have (`StarGlow.ush`), so
+nothing shows where the one takes over from the other. Check: `warpvis real`, `nav target` a star, `autopilot warp 60000 9`,
+with `SHOT 48 0.1 0.15`: no straight edge in the star's glow, and worlds and nebulae there from the first, not coming up when
+they cross into the rectangle.
+
 **Lightning close by.** In a storm over the camera (a thunderstorm's, an ash plume's, an ion storm's, now and then a dust
 storm's) flashes come within 12 km on the world's own seconds: a bolt to the ground drawn from the cloud's base
 (M_LightningBolt over cylinders, built by `tools/planet_materials/lightning_material.py`, three pixels wide at least),

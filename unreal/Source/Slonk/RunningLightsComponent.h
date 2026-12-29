@@ -121,11 +121,13 @@ public:
 
 private:
 	void EnsureMaterial();
-	void ApplyScale(float Scale);
+	/** Sizes each bulb for the eye at Eye (this component's space). */
+	void ApplyScale(const FVector& Eye);
 
 	UPROPERTY() TArray<FRunningLight> Lights;
 	UPROPERTY() TArray<TObjectPtr<USpotLightComponent>> Floods;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> MID;
-	float LastScale = -1.f;
+	/** Each bulb's radius as it is drawn now, cm; none when all must be set again. */
+	TArray<float> Radii;
 	float ScaleTimer = 0.f;
 };

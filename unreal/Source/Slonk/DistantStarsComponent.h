@@ -12,6 +12,7 @@ class ANebula;
 class APlanetBody;
 class UStaticMesh;
 class UStaticMeshComponent;
+class UTexture2D;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 
@@ -29,6 +30,13 @@ struct FDistantLook
 	float Intensity = 0.f;
 	FLinearColor StarColor = FLinearColor::White;
 	FLinearColor CoronaColor = FLinearColor::White;
+	/** How far off it is, cm. */
+	double Dist = 0.0;
+	/** A world's: toward its star, how much of a lit globe it is by its size (0 the sprite's even disc, 1 the globe), and that
+	 *  globe's light where its star is overhead. The sprites have no use for them; a sky drawn from the list has (BrightSky.ush). */
+	FVector SunDir = FVector::ZeroVector;
+	float Globe = 0.f;
+	FLinearColor GlobeColor = FLinearColor::Black;
 };
 
 /**
@@ -127,6 +135,16 @@ public:
 	void DescribeSky(const FVector& Here, bool bSole, TArray<FDistantLook>& Out) const { DescribeSky(Here, bSole, bSole, Out); }
 	void DescribeSky(const FVector& Here, bool bSole, bool bSolePlanets, TArray<FDistantLook>& Out) const;
 
+	/** The most far things a material draws from a list, the brightest (BrightSky.ush's SLONK_LOOKS), and the texels it has
+	 *  for each. */
+	static constexpr int32 MaxLooks = 64;
+	static constexpr int32 LookTexels = 5;
+	/** An empty list for a material to draw the far things from by their bearing, where there is no picture of them to look
+	 *  up: a wormhole's sides, the sky past the edge of the screen at warp. */
+	static UTexture2D* MakeLooksTexture(const TCHAR* Name);
+	/** Fills it from List, the brightest first (left in that order, and no more than are drawn). Their number. */
+	int32 PackLooks(TArray<FDistantLook>& List, UTexture2D* Tex) const;
+
 private:
 	void Rescan();
 	UStaticMeshComponent* EnsureSprite(int32 Index);
@@ -138,5 +156,6 @@ private:
 	TArray<TWeakObjectPtr<AStarBody>> Stars;
 	TArray<TWeakObjectPtr<ANebula>> Nebulae;
 	TArray<TWeakObjectPtr<APlanetBody>> Planets;
+	TWeakObjectPtr<const class UDirectionalLightComponent> Sunlight;
 	float RescanTimer = 0.f;
 };

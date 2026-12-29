@@ -46,5 +46,9 @@ namespace SlonkMaterials
 	/** Keeps what is painted on the ground (the hot springs' decals) off everything an actor is made of now. */
 	SLONK_API void KeepDecalsOff(const AActor& Actor);
 
+	/** A float texture of W x H texels, one float each or four, bilinear and clamped, made in code: a table for a material to
+	 *  read (a wormhole's, the far sky's list). Data: its texels, row by row. */
+	SLONK_API class UTexture2D* MakeFloatTexture(int32 W, int32 H, bool bFour, const void* Data, const TCHAR* Name);
+
 	SLONK_API UMaterialInterface* LoadOrFallback(const TSoftObjectPtr<UMaterialInterface>& Material, const TCHAR* DebugName, bool bLitFallback = false);
 }

@@ -260,8 +260,9 @@ void AStarshipPawn::SetupRunningLights()
 	const FBox Secondary(FVector(-L * 0.45f, -W * 0.13f, -H), FVector(L * 0.05f, W * 0.13f, H * 0.05f));
 
 	using RL = URunningLightsComponent;
-	// Bulbs are small fittings, not spheres stuck on the hull: 37 cm on a 305 m ship. They still grow with distance so they read from afar.
-	const float Bulb = L * 0.0012f;
+	// Bulbs are small fittings, not spheres stuck on the hull: 15 cm on a 305 m ship (at 37 the one over the shuttle bay hid half her
+	// name from alongside). They grow with distance, so they read from afar.
+	const float Bulb = L * 0.0005f;
 	const float Strobe = 1.9f;
 	const float Blink = 1.3f;
 	TArray<FRunningLight> Lights;
@@ -952,6 +953,8 @@ void AStarshipPawn::BeginPlay()
 		PPMat->EnsureIsComplete();
 		WarpPPMID = UMaterialInstanceDynamic::Create(PPMat, this);
 		S.WeightedBlendables.Array.Add(FWeightedBlendable(0.f, WarpPPMID));
+		WarpLooksTex = UDistantStarsComponent::MakeLooksTexture(TEXT("WarpLooks"));
+		WarpPPMID->SetTextureParameterValue(TEXT("SkyLooks"), WarpLooksTex);
 	}
 	else
 	{
@@ -1038,45 +1041,25 @@ void AStarshipPawn::UpdateWarpPostProcess()
 	const double BetaV = Speed / 2.99792458e10;
 	const float BetaEff = (float)FMath::Clamp(BetaV / (1.0 + BetaV), 0.0, (double)FMath::Lerp(RelativisticMaxBeta, RelativisticTranswarpMaxBeta, TranswarpFrac));
 
-	// The nearest star, so the shader can draw the sun where aberration puts it when its true bearing is outside
-	// the frame and there is nothing to sample.
-	FVector SunView(0.0, 0.0, 1.0);
-	float SunAngle = 0.f, SunGlowAngle = 0.f;
-	FLinearColor SunColor(0.f, 0.f, 0.f), SunGlowColor(0.f, 0.f, 0.f);
+	// The stars, nebulae and worlds about, for what aberration brings into view from past the edge of the frame, where there is
+	// no picture of them to look up: all of them, near and far, as if nothing else of them were drawn (nothing is, there).
+	if (bRelativistic && DistantStars && WarpLooksTex)
 	{
-		double Best = 1e300;
-		const AStarBody* BestStar = nullptr;
-		for (TActorIterator<AStarBody> It(GetWorld()); It; ++It)
+		TArray<FDistantLook> Looks;
+		DistantStars->DescribeSky(CamLoc, true, Looks);
+		// (A world is drawn over what is about it, as in front of it: none where a star's disc is before it.)
+		for (FDistantLook& W : Looks)
 		{
-			const double D = FVector::DistSquared(It->GetActorLocation(), CamLoc);
-			if (D < Best) { Best = D; BestStar = *It; }
-		}
-		if (BestStar)
-		{
-			const FVector To = BestStar->GetActorLocation() - CamLoc;
-			const double Dist = To.Size();
-			if (Dist > 1.0)
+			if (W.SunDir.IsZero()) { continue; }
+			for (const FDistantLook& Near : Looks)
 			{
-				SunView = ToView(To / Dist);
-				// Angular radius of the limb of a sphere is asin(R / d), not atan: they only agree far away.
-				const double R = BestStar->GetRadiusCm();
-				double Disc = FMath::Asin(FMath::Min(R / Dist, 1.0));
-				double GlowR = Disc * 2.5;
-				if (Dist > AStarBody::GlowHandStartCm && DistantStars)
+				if (Near.SunDir.IsZero() && Near.DiscFill > 0.f && Near.Dist < W.Dist && FVector::Dist(Near.Dir, W.Dir) < Near.DiscFraction * Near.Width * 0.5 / DistantStars->SpriteDistance)
 				{
-					// Beyond the mesh hand-over the sun on screen is the distant-star sprite, which is enlarged for
-					// legibility; draw the synthesised one the same size so it does not shrink when aberration
-					// carries its true bearing out of the frame.
-					const double Blend = AStarBody::FarLookBlend(Dist, R, DistantStars->ScaleFullDistance);
-					Disc = R / Dist * FMath::Lerp(1.0, (double)DistantStars->ApparentSizeScale, Blend);
-					GlowR = FMath::Max(Disc * (1.0 + DistantStars->GlowRadii), (double)DistantStars->MinAngularSize * 0.5);
+					W.DiscFill = 0.f; W.Intensity = 0.f; W.Globe = 0.f;
 				}
-				SunAngle = (float)Disc;
-				SunGlowAngle = (float)GlowR;
-				SunColor = BestStar->StarColor * BestStar->Intensity;
-				SunGlowColor = BestStar->CoronaColor * BestStar->CoronaIntensity * 8.f;
 			}
 		}
+		WarpPPMID->SetScalarParameterValue(TEXT("SkyLookCount"), (float)DistantStars->PackLooks(Looks, WarpLooksTex));
 	}
 
 	// Our own hull is drawn straight and must never be sampled as part of the universe. The hull lies within
@@ -1100,13 +1083,8 @@ void AStarshipPawn::UpdateWarpPostProcess()
 	WarpPPMID->SetScalarParameterValue(TEXT("ContractStrength"), RelativisticContraction);
 	WarpPPMID->SetScalarParameterValue(TEXT("DopplerStrength"), RelativisticDoppler);
 	WarpPPMID->SetScalarParameterValue(TEXT("SkyDepthCm"), (float)(StarSphereRadius * 0.5));
-	WarpPPMID->SetScalarParameterValue(TEXT("SunAngle"), SunAngle);
-	WarpPPMID->SetScalarParameterValue(TEXT("SunGlowAngle"), SunGlowAngle);
-	WarpPPMID->SetVectorParameterValue(TEXT("SunColor"), SunColor);
-	WarpPPMID->SetVectorParameterValue(TEXT("SunGlowColor"), SunGlowColor);
 	WarpPPMID->SetVectorParameterValue(TEXT("ForwardUV"), FLinearColor(ForwardU, ForwardV, 0.f, 0.f));
 	WarpPPMID->SetVectorParameterValue(TEXT("TravelView"), AsColor(TravelView));
-	WarpPPMID->SetVectorParameterValue(TEXT("SunView"), AsColor(SunView));
 	WarpPPMID->SetVectorParameterValue(TEXT("CamRight"), AsColor(CamRight));
 	WarpPPMID->SetVectorParameterValue(TEXT("CamUp"), AsColor(CamUp));
 	WarpPPMID->SetVectorParameterValue(TEXT("CamFwd"), AsColor(CamFwd));
@@ -3411,6 +3389,25 @@ void AStarshipPawn::ProcessDebugCommand()
 		{
 			const FVector Local = Planet->Terrain->GetComponentTransform().InverseTransformPosition(GetActorLocation());
 			Planet->Terrain->LogWaterSide(Local.GetSafeNormal(), FMath::Max(Arg(2, 30.f), 1.f) * 100.0);
+		}
+	}
+	else if (Op == TEXT("terrain") && ArgStr(1) == TEXT("ahead"))
+	{
+		// terrain ahead [m] [step]: the ground from under the ship that many metres (1000) the way she points, a point every
+		// step (10), logged as the nearest planet's material is handed it (UPlanetTerrainComponent::LogAhead).
+		APlanetBody* Planet = nullptr;
+		double BestD = TNumericLimits<double>::Max();
+		for (TActorIterator<APlanetBody> It(GetWorld()); It; ++It)
+		{
+			const double D = FVector::Dist(It->GetActorLocation(), GetActorLocation());
+			if (It->HasTerrain() && D < BestD) { BestD = D; Planet = *It; }
+		}
+		if (Planet && Planet->Terrain)
+		{
+			const FTransform& Ground = Planet->Terrain->GetComponentTransform();
+			const FVector Local = Ground.InverseTransformPosition(GetActorLocation()).GetSafeNormal();
+			UE_LOG(LogTemp, Log, TEXT("Terrain ahead on %s from dir:%.6f,%.6f,%.6f"), *Planet->GetDisplayName(), Local.X, Local.Y, Local.Z);
+			Planet->Terrain->LogAhead(Local, Ground.InverseTransformVectorNoScale(GetActorForwardVector()), FMath::Max(Arg(2, 1000.f), 1.f) * 100.0, FMath::Max(Arg(3, 10.f), 0.1f) * 100.0);
 		}
 	}
 	else if (Op == TEXT("terrain") && ArgStr(1) == TEXT("steep"))
@@ -6664,6 +6661,8 @@ void AStarshipPawn::TickComeAbout(float DeltaTime)
 
 void AStarshipPawn::SetAutopilot(int32 Mode, double StandoffKm, float Seconds)
 {
+	// (A leg at warp called off: the throttle stands at what she was to come out at for her approach, and nothing would now end that.)
+	if (Mode == 0 && AutopilotState == 1 && Movement && WarpDrive && WarpDrive->IsWarpEngaged()) { Movement->SetThrottle(0.0); }
 	AutopilotState = Mode;
 	AutopilotStandoffCm = StandoffKm * 1.0e5;
 	AutopilotSeconds = FMath::Max(Seconds, 0.5f);
@@ -6777,7 +6776,9 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 		UE_LOG(LogTemp, Log, TEXT("autopilot %d: %.0f km, yaw %.2f pitch %.2f%s warp %d%s%s"), AutopilotState, Dist / 1.0e5, Yaw, Pitch, bAligned ? TEXT(" aligned") : TEXT(""), bAtWarp ? 1 : 0, Block ? (bClimb ? TEXT(" climbing out of ") : TEXT(" aiming past ")) : TEXT(""), Block ? *Block->GetName() : TEXT(""));
 	}
 	// Within this of the standoff, a drive that lets go has brought the leg to its approach on impulse.
-	const double DropCoverCm = C * 0.7;   // the 1.2 s drop from warp 1 covers about half a light-second
+	// (The 1.2 s drop from warp 1 covers about half a light-second; and the governor has the drive let go of itself three quarters of
+	// one from a world's surface: with a standoff close over it, that was further out than this was, and she stopped dead there.)
+	const double DropCoverCm = C * 0.85;
 	constexpr float ApproachEase = 0.5f;
 	auto SetApproach = [this](double Speed) { Movement->SetThrottle(FMath::Pow(Speed / Movement->FullImpulseSpeed, 1.0 / FMath::Max((double)Movement->ThrottleExponent, 0.1))); };
 	// A warp leg whose drive is idle: dropped at the standoff by its own hand, or thrown out within reach of it, it
@@ -6854,10 +6855,12 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 		// target is behind us we have passed it: drop at once. The frames are the world's seconds long.
 		// Near enough that the approach follows, the throttle stands at what the ship is to come out of warp at (the drive reads it as
 		// it lets go, by its own governor or here): shut, she stopped dead before a world and set off for it again.
-		const double Now = FMath::Min(WarpDrive->GetCurrentWarpSpeed(), Movement->GetSpeed());
-		SetApproach(Remaining < DropCoverCm ? UStarshipMovementComponent::SpeedOutOfWarp(Remaining, Now, WarpDrive->DropDuration, UGameClockSubsystem::Sim(this, DeltaTime), Movement->ImpulseAcceleration, Movement->FullImpulseSpeed, ApproachEase) : 0.0);
 		const double Speed = FMath::Max(WarpDrive->GetCurrentWarpSpeed(), C);
 		const double DropAt = FMath::Max(C * 0.45, Speed * 1.2 * 0.3 + Speed * UGameClockSubsystem::Sim(this, DeltaTime) * 2.0);
+		// (The governor's hold as she moves now: it only falls as the world comes nearer.)
+		const double Held = Movement->bProximityLimited ? Movement->GetSpeed() : TNumericLimits<double>::Max();
+		SetApproach(Remaining < FMath::Max(DropCoverCm, DropAt) ? UStarshipMovementComponent::SpeedOutOfWarp(Remaining, WarpDrive->GetCurrentWarpSpeed(), Held, WarpDrive->DropDuration,
+			UGameClockSubsystem::Sim(this, DeltaTime), Movement->ImpulseAcceleration, Movement->FullImpulseSpeed, ApproachEase) : 0.0);
 		if (Dist < AutopilotStandoffCm + DropAt || FMath::Abs(TargetYaw) > 90.0) { WarpDrive->DisengageWarp(); WarpDrive->CruiseSpeedResponse = 1.5f; bAutopilotDropped = true; }
 		return;
 	}
