@@ -93,6 +93,7 @@ void UWarpDriveComponent::EngageWarp()
 	}
 	if (State == EWarpState::Idle || State == EWarpState::Dropping)
 	{
+		if (Movement) { Movement->EndScriptedFlight(); }
 		SetState(EWarpState::Charging);
 	}
 }

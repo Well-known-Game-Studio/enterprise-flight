@@ -19,9 +19,11 @@
 #include "LandDetail.h"
 #include "PlanetFaunaComponent.h"
 #include "StarBody.h"
+#include "Nebula.h"
 #include "GlassWorld.h"
 #include "StarSystem.h"
 #include "SpaceVessel.h"
+#include "Spacedock.h"
 #include "EngineUtils.h"
 #include "Misc/DefaultValueHelper.h"
 #include "DrawDebugHelpers.h"
@@ -259,8 +261,9 @@ void AStarshipPawn::SetupRunningLights()
 	const FBox Secondary(FVector(-L * 0.45f, -W * 0.13f, -H), FVector(L * 0.05f, W * 0.13f, H * 0.05f));
 
 	using RL = URunningLightsComponent;
-	// Bulbs are small fittings, not spheres stuck on the hull: 37 cm on a 305 m ship. They still grow with distance so they read from afar.
-	const float Bulb = L * 0.0012f;
+	// Bulbs are small fittings, not spheres stuck on the hull: 15 cm in radius on a 305 m ship (at 37 the one over the shuttle bay hid half her
+	// name from alongside). They grow with distance, so they read from afar.
+	const float Bulb = L * 0.0005f;
 	const float Strobe = 1.9f;
 	const float Blink = 1.3f;
 	TArray<FRunningLight> Lights;
@@ -946,8 +949,13 @@ void AStarshipPawn::BeginPlay()
 
 	if (UMaterialInterface* PPMat = WarpPostProcessMaterial.LoadSynchronous())
 	{
+		// Its shaders made ready now: it is first drawn as the ship jumps, and that frame would otherwise be the engine's
+		// stand-in for a view not compiled yet, a pale grid round the edge of the screen (uncooked runs only).
+		PPMat->EnsureIsComplete();
 		WarpPPMID = UMaterialInstanceDynamic::Create(PPMat, this);
 		S.WeightedBlendables.Array.Add(FWeightedBlendable(0.f, WarpPPMID));
+		WarpLooksTex = UDistantStarsComponent::MakeLooksTexture(TEXT("WarpLooks"));
+		WarpPPMID->SetTextureParameterValue(TEXT("SkyLooks"), WarpLooksTex);
 	}
 	else
 	{
@@ -979,7 +987,10 @@ void AStarshipPawn::UpdateWarpPostProcess()
 	{
 		if (B.Object == WarpPPMID)
 		{
-			B.Weight = FMath::Clamp(Streak, 0.f, 1.f);
+			// All or nothing: at a weight between, the engine takes every number the view is given part of the way from its
+			// default, the camera's own axes among them, and the sky past the frame's edge was looked up some other way than
+			// the camera faced (a rectangle in the sky as the ship jumped). What fades is faded below.
+			B.Weight = Streak > 0.001f ? 1.f : 0.f;
 		}
 	}
 	if (Streak <= 0.001f)
@@ -1031,45 +1042,13 @@ void AStarshipPawn::UpdateWarpPostProcess()
 	const double BetaV = Speed / 2.99792458e10;
 	const float BetaEff = (float)FMath::Clamp(BetaV / (1.0 + BetaV), 0.0, (double)FMath::Lerp(RelativisticMaxBeta, RelativisticTranswarpMaxBeta, TranswarpFrac));
 
-	// The nearest star, so the shader can draw the sun where aberration puts it when its true bearing is outside
-	// the frame and there is nothing to sample.
-	FVector SunView(0.0, 0.0, 1.0);
-	float SunAngle = 0.f, SunGlowAngle = 0.f;
-	FLinearColor SunColor(0.f, 0.f, 0.f), SunGlowColor(0.f, 0.f, 0.f);
+	// The stars, nebulae and worlds about, for what aberration brings into view from past the edge of the frame, where there is
+	// no picture of them to look up: all of them, near and far, as if nothing else of them were drawn (nothing is, there).
+	if (bRelativistic && DistantStars && WarpLooksTex)
 	{
-		double Best = 1e300;
-		const AStarBody* BestStar = nullptr;
-		for (TActorIterator<AStarBody> It(GetWorld()); It; ++It)
-		{
-			const double D = FVector::DistSquared(It->GetActorLocation(), CamLoc);
-			if (D < Best) { Best = D; BestStar = *It; }
-		}
-		if (BestStar)
-		{
-			const FVector To = BestStar->GetActorLocation() - CamLoc;
-			const double Dist = To.Size();
-			if (Dist > 1.0)
-			{
-				SunView = ToView(To / Dist);
-				// Angular radius of the limb of a sphere is asin(R / d), not atan: they only agree far away.
-				const double R = BestStar->GetRadiusCm();
-				double Disc = FMath::Asin(FMath::Min(R / Dist, 1.0));
-				double GlowR = Disc * 2.5;
-				if (Dist > AStarBody::GlowHandStartCm && DistantStars)
-				{
-					// Beyond the mesh hand-over the sun on screen is the distant-star sprite, which is enlarged for
-					// legibility; draw the synthesised one the same size so it does not shrink when aberration
-					// carries its true bearing out of the frame.
-					const double Blend = AStarBody::FarLookBlend(Dist, R, DistantStars->ScaleFullDistance);
-					Disc = R / Dist * FMath::Lerp(1.0, (double)DistantStars->ApparentSizeScale, Blend);
-					GlowR = FMath::Max(Disc * (1.0 + DistantStars->GlowRadii), (double)DistantStars->MinAngularSize * 0.5);
-				}
-				SunAngle = (float)Disc;
-				SunGlowAngle = (float)GlowR;
-				SunColor = BestStar->StarColor * BestStar->Intensity;
-				SunGlowColor = BestStar->CoronaColor * BestStar->CoronaIntensity * 8.f;
-			}
-		}
+		TArray<FDistantLook> Looks;
+		DistantStars->DescribeSky(CamLoc, true, Looks);
+		WarpPPMID->SetScalarParameterValue(TEXT("SkyLookCount"), (float)DistantStars->PackLooks(Looks, WarpLooksTex));
 	}
 
 	// Our own hull is drawn straight and must never be sampled as part of the universe. The hull lies within
@@ -1081,23 +1060,22 @@ void AStarshipPawn::UpdateWarpPostProcess()
 		WarpPPMID->SetScalarParameterValue(TEXT("NearExcludeCm"), CamDist + 0.6f * L);
 		WarpPPMID->SetScalarParameterValue(TEXT("FarIncludeCm"), CamDist + 1.1f * L);
 	}
-	WarpPPMID->SetScalarParameterValue(TEXT("Mode"), bRelativistic ? 1.f : 0.f);
-	WarpPPMID->SetScalarParameterValue(TEXT("Strength"), Streak);
-	WarpPPMID->SetScalarParameterValue(TEXT("Flash"), Flash);
+	// Eased in and out with the jump: the strengths, and how much of the relativistic view there is over the streaks.
+	const float Fade = FMath::Clamp(Streak, 0.f, 1.f);
+	WarpPPMID->SetScalarParameterValue(TEXT("Mode"), bRelativistic ? Fade : 0.f);
+	// (Each view's strength is none where the other has the whole picture, and it is then not worked out: the streaks under a
+	// relativistic view as it stands at warp, and that view under the streaks.)
+	WarpPPMID->SetScalarParameterValue(TEXT("Strength"), bRelativistic && Fade >= 1.f ? 0.f : Streak * Fade);
+	WarpPPMID->SetScalarParameterValue(TEXT("Flash"), Flash * Fade);
 	WarpPPMID->SetScalarParameterValue(TEXT("Behind"), Behind);
-	WarpPPMID->SetScalarParameterValue(TEXT("Beta"), BetaEff);
-	WarpPPMID->SetScalarParameterValue(TEXT("Transwarp"), TranswarpFrac);
+	WarpPPMID->SetScalarParameterValue(TEXT("Beta"), bRelativistic ? BetaEff * Fade : 0.f);
+	WarpPPMID->SetScalarParameterValue(TEXT("Transwarp"), TranswarpFrac * Fade);
 	WarpPPMID->SetScalarParameterValue(TEXT("BlurStrength"), ClassicStreakStrength);
 	WarpPPMID->SetScalarParameterValue(TEXT("ContractStrength"), RelativisticContraction);
 	WarpPPMID->SetScalarParameterValue(TEXT("DopplerStrength"), RelativisticDoppler);
 	WarpPPMID->SetScalarParameterValue(TEXT("SkyDepthCm"), (float)(StarSphereRadius * 0.5));
-	WarpPPMID->SetScalarParameterValue(TEXT("SunAngle"), SunAngle);
-	WarpPPMID->SetScalarParameterValue(TEXT("SunGlowAngle"), SunGlowAngle);
-	WarpPPMID->SetVectorParameterValue(TEXT("SunColor"), SunColor);
-	WarpPPMID->SetVectorParameterValue(TEXT("SunGlowColor"), SunGlowColor);
 	WarpPPMID->SetVectorParameterValue(TEXT("ForwardUV"), FLinearColor(ForwardU, ForwardV, 0.f, 0.f));
 	WarpPPMID->SetVectorParameterValue(TEXT("TravelView"), AsColor(TravelView));
-	WarpPPMID->SetVectorParameterValue(TEXT("SunView"), AsColor(SunView));
 	WarpPPMID->SetVectorParameterValue(TEXT("CamRight"), AsColor(CamRight));
 	WarpPPMID->SetVectorParameterValue(TEXT("CamUp"), AsColor(CamUp));
 	WarpPPMID->SetVectorParameterValue(TEXT("CamFwd"), AsColor(CamFwd));
@@ -1647,6 +1625,7 @@ void AStarshipPawn::Tick(float DeltaTime)
 	}
 	TickScript();
 	ProcessDebugCommand();
+	TickHarbour(DeltaTime);
 	TickClock(DeltaTime);
 	const float SimDt = UGameClockSubsystem::Sim(this, DeltaTime);
 	ShieldRechargeTimer -= SimDt;
@@ -2098,7 +2077,7 @@ void AStarshipPawn::ProcessDebugCommand()
 		else { DebugThrust = FVector(Arg(1, 0.f), Arg(2, 0.f), Arg(3, 0.f)); DebugThrustTime = Arg(4, 2.f); }
 	}
 	else if (Op == TEXT("impulse") && Movement) { Movement->SetThrottle(FMath::Clamp(Arg(1, 4.f), 1.f, 4.f) * 0.25f); }
-	else if (Op == TEXT("stop") && Movement) { SetAutopilot(0, 0.0, 0.f); Movement->SetThrottle(0.0); if (WarpDrive) { WarpDrive->DisengageWarp(); } }   // a stop ends the autopilot's leg too
+	else if (Op == TEXT("stop") && Movement) { SetAutopilot(0, 0.0, 0.f); Movement->EndScriptedFlight(); Movement->SetThrottle(0.0); if (WarpDrive) { WarpDrive->DisengageWarp(); } }   // a stop ends the autopilot's leg too
 	else if (Op == TEXT("warp") && WarpDrive)
 	{
 		const FString Mode = ArgStr(1);
@@ -3053,6 +3032,67 @@ void AStarshipPawn::ProcessDebugCommand()
 		else if (Mode == TEXT("off")) { SetAutopilot(0, 0.0, 0.f); }
 		else { ToggleAutopilot(); }
 	}
+	else if (Op == TEXT("cruise") && Movement)
+	{
+		// cruise <seconds> [level] <x> <y> <z> [<x> <y> <z> ...]: for filmed runs, fly through those points in order, each in
+		// radii of the nav target from its middle: x toward its star along the plane of its equator (and its rings), z along
+		// its pole. As fast as there is room, nose along the way; level ends it upright over the target. waitglide waits for it.
+		AStarshipHUD* H = PlayerHUD();
+		FNavObject To;
+		TArray<double> N;
+		bool bLevel = false;
+		for (int32 i = 2; i < Args.Num(); ++i) { if (ArgStr(i) == TEXT("level")) { bLevel = true; } else { N.Add(FCString::Atod(*Args[i])); } }
+		if (!H || !H->GetNavTargetInfo(To) || !To.Actor || To.RadiusCm <= 0.0) { UE_LOG(LogTemp, Warning, TEXT("cruise: no nav target with a size to go by")); }
+		else if (N.Num() < 3 || N.Num() % 3 != 0) { UE_LOG(LogTemp, Warning, TEXT("cruise <seconds> [level] <x> <y> <z> ...: three numbers a point")); }
+		else
+		{
+			TArray<UStarshipMovementComponent::FCruiseMark> Marks;
+			const FVector Middle = To.Actor->GetActorLocation();
+			for (TActorIterator<APlanetBody> It(GetWorld()); It; ++It)
+			{
+				UStarshipMovementComponent::FCruiseMark& M = Marks.AddDefaulted_GetRef();
+				M.At = It->GetActorLocation() - Middle; M.RadiusCm = It->GetRadiusCm(); M.Name = It->GetDisplayName();
+				if (It->Style.bRings && It->Body)
+				{
+					M.Pole = It->Body->GetComponentQuat().GetUpVector();
+					M.RingInnerCm = It->Style.RingInner * M.RadiusCm; M.RingOuterCm = It->Style.RingOuter * M.RadiusCm;
+				}
+			}
+			const AStarBody* Star = nullptr; double BestD = TNumericLimits<double>::Max();
+			for (TActorIterator<AStarBody> It(GetWorld()); It; ++It)
+			{
+				UStarshipMovementComponent::FCruiseMark& M = Marks.AddDefaulted_GetRef();
+				M.At = It->GetActorLocation() - Middle; M.RadiusCm = It->GetRadiusCm(); M.Name = TEXT("a star");
+				if (*It != To.Actor && M.At.Size() < BestD) { BestD = M.At.Size(); Star = *It; }
+			}
+			for (TActorIterator<ANebula> It(GetWorld()); It; ++It)
+			{
+				UStarshipMovementComponent::FCruiseMark& M = Marks.AddDefaulted_GetRef();
+				M.At = It->GetActorLocation() - Middle; M.RadiusCm = It->RadiusKm * 1.0e5; M.bCloud = true; M.Name = It->NebulaName;
+			}
+			// (Anything else steered for, a station or a ship: it is slowed for and not flown through as well.)
+			if (!To.Actor->IsA<APlanetBody>() && !To.Actor->IsA<AStarBody>() && !To.Actor->IsA<ANebula>())
+			{
+				UStarshipMovementComponent::FCruiseMark& M = Marks.AddDefaulted_GetRef();
+				M.RadiusCm = To.RadiusCm; M.Name = To.Label;
+			}
+			const APlanetBody* World = Cast<APlanetBody>(To.Actor);
+			const FVector Pole = World && World->Body ? World->Body->GetComponentQuat().GetUpVector() : FVector::UpVector;
+			FVector Sunward = Star ? (Star->GetActorLocation() - Middle).GetSafeNormal() : FVector::ForwardVector;
+			Sunward = (Sunward - Pole * FVector::DotProduct(Sunward, Pole)).GetSafeNormal();
+			if (Sunward.IsNearlyZero()) { Sunward = FVector::CrossProduct(Pole, FMath::Abs(Pole.X) < 0.9 ? FVector::ForwardVector : FVector::RightVector).GetSafeNormal(); }
+			const FVector Side = FVector::CrossProduct(Pole, Sunward);
+			TArray<FVector> Points;
+			for (int32 i = 0; i + 2 < N.Num(); i += 3) { Points.Add((Sunward * N[i] + Side * N[i + 1] + Pole * N[i + 2]) * To.RadiusCm); }
+			const FVector Here = (GetActorLocation() - Middle) / To.RadiusCm;
+			UE_LOG(LogTemp, Log, TEXT("cruise about %s (radius %.0f km) from %.3f %.3f %.3f"), *To.Label, To.RadiusCm / 1.0e5, FVector::DotProduct(Here, Sunward), FVector::DotProduct(Here, Side), FVector::DotProduct(Here, Pole));
+			if (Movement->StartCruise(To.Actor, Points, Marks, Arg(1, 20.f), bLevel))
+			{
+				SetAutopilot(0, 0.0, 0.f);
+				if (WarpDrive && WarpDrive->IsWarpEngaged()) { WarpDrive->DisengageWarp(); }
+			}
+		}
+	}
 	else if (Op == TEXT("hover") && Movement)
 	{
 		// hover <metres> [canyon] follows the ground at that height, steering along the canyon if asked; hover off releases.
@@ -3218,13 +3258,13 @@ void AStarshipPawn::ProcessDebugCommand()
 			for (const AWormholeMouth* M : Mouths)
 			{
 				UE_LOG(LogTemp, Log, TEXT("%s"), *M->Describe());
-				// The far side's brightest things: how far off the line straight through the mouth each lies in the far sky,
+				// The far side's nearest bright things: how far off the line straight through the mouth each lies in the far sky,
 				// its disc and glow (angular radii) and their light.
 				const FVector Through = M->ToTwin(-M->GetRelCam().GetSafeNormal());
 				const TArray<FDistantLook>& Looks = M->GetFarLooks();
 				for (int32 i = 0; i < FMath::Min(Looks.Num(), 6); ++i)
 				{
-					const FDistantLook& L = Looks[i];
+					const FDistantLook& L = Looks[Looks.Num() - 1 - i];
 					UE_LOG(LogTemp, Log, TEXT("  far %d: %.2f deg off the line through, disc %.3f deg (light %.3g), glow %.2f deg (light %.3g)"), i,
 						FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(L.Dir, Through), -1.0, 1.0))),
 						FMath::RadiansToDegrees(FMath::Atan(L.DiscFraction * L.Width * 0.5 / 4.0e11)), L.DiscIntensity * L.DiscFill,
@@ -3317,7 +3357,7 @@ void AStarshipPawn::ProcessDebugCommand()
 			const FVector Off = (Side - FVector::DotProduct(Side, Dir) * Dir).GetSafeNormal();
 			const FVector Nose = (Centre + Off * MouthA->RhoCm * FlyArg(3, 0.f) - Pos).GetSafeNormal();
 			if (WarpDrive && WarpDrive->IsWarpEngaged()) { WarpDrive->AbortWarp(); }
-			AutopilotState = 0;
+			AutopilotState = 0; bAutopilotWasAtWarp = false;
 			// (Out of an orbit's hold, which would take the ship back to its orbit, and off any ground it stood on, which a slow
 			// fly would not lift it from.)
 			if (Movement && Movement->bOrbitHold) { SetOrbitHold(false); }
@@ -3362,6 +3402,25 @@ void AStarshipPawn::ProcessDebugCommand()
 		{
 			const FVector Local = Planet->Terrain->GetComponentTransform().InverseTransformPosition(GetActorLocation());
 			Planet->Terrain->LogWaterSide(Local.GetSafeNormal(), FMath::Max(Arg(2, 30.f), 1.f) * 100.0);
+		}
+	}
+	else if (Op == TEXT("terrain") && ArgStr(1) == TEXT("ahead"))
+	{
+		// terrain ahead [m] [step]: the ground from under the ship that many metres (1000) the way she points, a point every
+		// step (10), logged as the nearest planet's material is handed it (UPlanetTerrainComponent::LogAhead).
+		APlanetBody* Planet = nullptr;
+		double BestD = TNumericLimits<double>::Max();
+		for (TActorIterator<APlanetBody> It(GetWorld()); It; ++It)
+		{
+			const double D = FVector::Dist(It->GetActorLocation(), GetActorLocation());
+			if (It->HasTerrain() && D < BestD) { BestD = D; Planet = *It; }
+		}
+		if (Planet && Planet->Terrain)
+		{
+			const FTransform& Ground = Planet->Terrain->GetComponentTransform();
+			const FVector Local = Ground.InverseTransformPosition(GetActorLocation()).GetSafeNormal();
+			UE_LOG(LogTemp, Log, TEXT("Terrain ahead on %s from dir:%.6f,%.6f,%.6f"), *Planet->GetDisplayName(), Local.X, Local.Y, Local.Z);
+			Planet->Terrain->LogAhead(Local, Ground.InverseTransformVectorNoScale(GetActorForwardVector()), FMath::Max(Arg(2, 1000.f), 1.f) * 100.0, FMath::Max(Arg(3, 10.f), 0.1f) * 100.0);
 		}
 	}
 	else if (Op == TEXT("terrain") && ArgStr(1) == TEXT("steep"))
@@ -4698,6 +4757,68 @@ void AStarshipPawn::ProcessDebugCommand()
 					else if (!H->SetNavFilterByName(ArgStr(2))) { ScreenMessage(TEXT("nav filter: all, stars, worlds, moons, stations, ships or nebulae"), FColor::Orange); }
 				}
 				else { ScreenMessage(TEXT("nav target <name> | nav next | nav clear | nav filter [kind] | nav markers | nav map"), FColor::Orange); }
+			}
+		}
+	}
+	else if (Op == TEXT("spacedock") && Movement)
+	{
+		// spacedock [<bay 1-3>] [<diameters out>]: for filming, before an entrance of the nearest Spacedock (or the nav target, if it
+		// is one), in line with it and facing in; and spacedock in <seconds> [<diameters from its middle>]: in by the entrance she
+		// lies before, slower the nearer the end, by the doors as they open to any ship. The station's turning is held from then on.
+		AStarshipHUD* H = PlayerHUD();
+		FNavObject To;
+		ASpaceStation* Dock = H && H->GetNavTargetInfo(To) ? Cast<ASpaceStation>(To.Actor) : nullptr;
+		if (Dock && Dock->GetBuiltStyle() != EStationStyle::Spacedock) { Dock = nullptr; }
+		if (!Dock)
+		{
+			double Best = TNumericLimits<double>::Max();
+			for (TActorIterator<ASpaceStation> It(GetWorld()); It; ++It)
+			{
+				const double D = FVector::DistSquared(It->GetActorLocation(), GetActorLocation());
+				if (It->GetBuiltStyle() == EStationStyle::Spacedock && D < Best) { Best = D; Dock = *It; }
+			}
+		}
+		if (!Dock) { ScreenMessage(TEXT("spacedock: there is none here"), FColor::Orange); }
+		else
+		{
+			Dock->SpinDegPerSec = 0.f;
+			const FTransform At(Dock->GetActorQuat(), Dock->GetActorLocation());
+			const double Size = Dock->SizeCm;
+			const auto Out = [&](int32 Bay) { return At.TransformVectorNoScale(SlonkDock::Bearing(Bay).Vector()); };
+			if (ArgStr(1) == TEXT("in"))
+			{
+				int32 Bay = 0;
+				const FVector Off = (GetActorLocation() - Dock->GetActorLocation()).GetSafeNormal();
+				for (int32 i = 1; i < SlonkDock::Ports; ++i) { if (FVector::DotProduct(Out(i), Off) > FVector::DotProduct(Out(Bay), Off)) { Bay = i; } }
+				TArray<FVector> Points;
+				for (const double X : { 0.62, (double)SlonkDock::LeafX, (double)Arg(3, (float)SlonkDock::TransferX) })
+				{
+					Points.Add(At.TransformVectorNoScale(SlonkDock::LocalPoint(Bay, Size, FVector(X, 0.0, SlonkDock::Mid))));
+				}
+				// (Paced by the station's core at the height of the bays, the only thing in the way ahead.)
+				UStarshipMovementComponent::FCruiseMark Core;
+				Core.At = At.TransformVectorNoScale(FVector(0.0, 0.0, SlonkDock::Mid) * Size); Core.RadiusCm = 0.1 * Size; Core.Name = TEXT("the core");
+				if (Movement->StartCruise(Dock, Points, { Core }, Arg(2, 30.f), false)) { SetAutopilot(0, 0.0, 0.f); }
+			}
+			else
+			{
+				const int32 Bay = FMath::Clamp((int32)Arg(1, 1.f), 1, SlonkDock::Ports) - 1;
+				const FVector Loc = At.TransformPositionNoScale(SlonkDock::LocalPoint(Bay, Size, FVector(FMath::Max((double)Arg(2, 1.5f), 0.5), 0.0, SlonkDock::Mid)));
+				SetAutopilot(0, 0.0, 0.f);
+				Movement->EndScriptedFlight();
+				Movement->SetThrottle(0.f);
+				SetActorLocationAndRotation(Loc, FRotationMatrix::MakeFromXZ(-Out(Bay), At.GetUnitAxis(EAxis::Z)).Rotator(), false, nullptr, ETeleportType::TeleportPhysics);
+				if (UFloatingOriginComponent* Origin = ASlonkGameMode::FindFloatingOrigin(GetWorld())) { Origin->ShiftWorld(-GetActorLocation()); }
+				// (What each entrance faces, to choose one by: the light on it, and what stands behind the station from it.)
+				const AStarBody* Star = nullptr; const APlanetBody* World = nullptr;
+				double StarD = TNumericLimits<double>::Max(), WorldD = StarD;
+				for (TActorIterator<AStarBody> It(GetWorld()); It; ++It) { const double D = FVector::Dist(It->GetActorLocation(), Dock->GetActorLocation()); if (D < StarD) { StarD = D; Star = *It; } }
+				for (TActorIterator<APlanetBody> It(GetWorld()); It; ++It) { const double D = FVector::Dist(It->GetActorLocation(), Dock->GetActorLocation()); if (D < WorldD) { WorldD = D; World = *It; } }
+				for (int32 i = 0; i < SlonkDock::Ports; ++i)
+				{
+					const auto Angle = [&](const AActor* A) { return A ? FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Out(i), (A->GetActorLocation() - Dock->GetActorLocation()).GetSafeNormal()), -1.0, 1.0))) : -1.0; };
+					UE_LOG(LogTemp, Log, TEXT("spacedock %s (%.1f km across), bay %d: faces %.0f degrees from the star, %.0f from %s"), *Dock->GetDisplayName(), Size / 1.0e5, i + 1, Angle(Star), Angle(World), World ? *World->GetDisplayName() : TEXT("nothing"));
+				}
 			}
 		}
 	}
@@ -6267,23 +6388,31 @@ TConstArrayView<const TCHAR*> AStarshipPawn::ConsoleHelp()
 	static const TCHAR* Lines[] = {
 		TEXT("ship nav target <name> | nav next | nav clear | nav filter [all|stars|worlds|moons|stations|ships|nebulae] | nav markers | nav map"),
 		TEXT("ship autopilot [warp|impulse|off] [standoff km] [seconds]      ship jump  (to the nav target, dev)"),
+		TEXT("ship cruise <seconds> [level] <x> <y> <z> ...  (for filming: fly a smooth curve through those points, in radii of the nav target, x toward its star, z up its pole)"),
 		TEXT("ship warp [on|off] | warpfactor <f> | impulse <1-4> | throttle <0-1> | stop | orbit [on|off]"),
 		TEXT("ship clock [<scale 1-3600>|up|down]  (the game clock; 8 and 9 step it; held at x1 in a fight, near a body, in a warp transition)"),
 		TEXT("ship chart [list|here|name <name>|reveal <designation>|contacts|reset]  (the sector catalogue: uncharted stars, charted by arrival; the peoples met)"),
 		TEXT("ship frontier [list|propose <outpost|colony|starbase> [<system>]|dev found <kind> [<system>]|reset]  (the Federation's outposts, colonies and starbases in charted space)"),
 		TEXT("ship impact [status|raise [<world>]|deflect|shatter|hit]  (a rock on a course for an inhabited world; the dev ops for testing)"),
-		TEXT("ship camera [chase|bridge|cinematic|front|port|starboard|top|bottom] | zoom <x> | look <yaw> <pitch> [s]"),
+		TEXT("ship camera [chase|bridge|cinematic|front|port|starboard|top|bottom|stern] | zoom <x> | look <yaw> <pitch> [s]"),
 		TEXT("ship warpvis [classic|real] | cscale <0..1> | systems | shipwarp [km] [far]"),
 		TEXT("ship hover <m> [canyon] | hover off | terrain goto <canyon|mesa|badlands|cliffs|city|mountain|dune|coast|river|stream|lake|lake:<pink, peat, algae...>|meeting|fall|delta|estuary|linea|green|forest|giants|geology|land|substellar|ring|nightcap|arch|monolith|greatring|reef|mound|shell|skyrock|landmark|geyser|spring|steam|mud|plume> <alt m> [across|sun|away|along|uphill|giant] [night] [off <m>|near|at] | terrain watch <geyser|spring|steam|mud|plume|dir:x,y,z> [m off] [m up] [degrees round] | terrain watch off | terrain rocks [on|off|density <x>|check]"),
 		TEXT("ship fauna [status|on|off|density <x>|only <flier|herd|mote|leaper|floater|all>|startle|time <s>|strange <0..1>|cells|plans|habitat [km]] | fauna goto <flier|herd|leaper|floater> <alt m> [night] [species <n>] | fauna goto mote <alt m> [night|dusk|day] | fauna watch [kind|any] [m] [low|off]  (the animals of the world below: flocks, herds, motes, leaping fish, the strange worlds' sky-jellies; slonk.Fauna.Splash 0 throws no splashes)"),
 		TEXT("ship target [nearest|clear] | phasers [off] | torpedo | tractor | spawnplanet <archetype> [radius km] [hazy] [strange <0..1>] [seed <n>] [locked] [day <hours>] [storms <kind>] [star <m|k|g|f|a>] [geology <kind>] [landmarks <kind|all>] [kind <rocky|icy|lava>] | people [none|stone|iron|industrial|modern|starfaring] [organic] [cliff]"),
-		TEXT("ship shuttle  (launch the shuttlecraft; aboard it, dock when the bay is within 500 m) | ship takeoff"),
+		TEXT("ship shuttle  (launch the shuttlecraft; aboard it, dock when the bay is within 500 m) | ship takeoff | ship bay [open|close]"),
+		TEXT("ship stand | ship away  (out of the chair, and out by the airlock; on foot the word is away: away use | away board | away jump | away boots on|off)"),
 		TEXT("ship scan [stop]  (sensors on the locked / nav target; landed: survey the ground) | ship science [reset]"),
 		TEXT("ship ui menu | chart | science | engineering | tactical | medical | crew | msd | controls | settings | close | click <button> | key <key>   (the LCARS panels)"),
 		TEXT("ship crew list [dept] | show <name> | trouble | promote|demote|commend|reprimand <name> [why] | watch <name> alpha|beta|gamma | post <name> <dept> | leave <name> [days] | talk <name> listen|encourage|order|promise | recruits | signon <n> | discharge <name> | memorial | check <skill> <difficulty> [group:<people>] [names] | experience <tag> [intensity] [group] [place:<name>] [choice] [names] | trust | time <hours> | stardate | reset [seed]"),
 		TEXT("ship order alert red|yellow|green | power <system>|balance | repair <system>|auto | shields fore|aft|port|starboard|even | triage critical|walking | resupply | report"),
+		TEXT("ship mission [list|log|inbox|read <n>|show <id>|accept <id>|act [<id>] <option>|party <id> <names>|abandon <id>|here <id>|reset]  (the missions, as their panel has them)"),
+		TEXT("ship fleet [list|show <ship>|transfer <name> <ship>|request <ship> <name>|reset] | fleet trouble <ship> [<kind>] | fleet work|mission|summon <ship>  (Starfleet's other ships; the last four for testing)"),
 		TEXT("ship flora [status|plans|strange <0..1>|star <m|k|g|f|a>] | flora goto <cover|bush|tree|cold|giant|slot <n>> <alt m> [night]"),
-		TEXT("ship exec <console command>"),
+		TEXT("ship weather here | weather goto <rain|snow|storm|fog|seafog> [m up] | weather flash [km] [degrees] [ground|cloud]  (what falls here, where to find it, and a lightning flash now)"),
+		TEXT("ship aurora | aurora storm [0..1] | aurora cme [0..1] [hours] | aurora goto [km] [degrees off] | aurora ground [km]  (a world's auroras, a storm from its star, and where to see them)"),
+		TEXT("ship wormhole spawn [throat km] | wormhole info | wormhole goto <throat radii> | wormhole fly <km/s> | wormhole remove  (a pair of mouths, for testing)"),
+		TEXT("ship spacedock [<bay 1-3>] [<diameters out>] | spacedock in <seconds>  (for filming: before an entrance of the nearest Spacedock, and in by it)"),
+		TEXT("ship script <file>  (a file of these, a line each, without the word ship) | ship exec <console command>"),
 	};
 	return Lines;
 }
@@ -6374,7 +6503,7 @@ void AStarshipPawn::TickScript()
 	if (bScriptWaitPilot && To->AutopilotState != 0) { return; }
 	if (bScriptWaitWarp && !(To->Movement && To->Movement->bWarpActive)) { return; }
 	if (bScriptWaitFoot && !(PC && Cast<APersonPawn>(PC->GetPawn()))) { return; }
-	if (bScriptWaitGlide && To->Movement && To->Movement->IsGliding()) { return; }
+	if (bScriptWaitGlide && To->Movement && (To->Movement->IsGliding() || To->Movement->IsCruising())) { return; }
 	if (bScriptWaitWalk && ActivePerson.IsValid() && ActivePerson->IsScriptWalking()) { return; }
 	// The land's fine tiles made on every world so far, and their making's time all told: what a wait saw made is the change
 	// over it, whichever world the view arrived on.
@@ -6511,6 +6640,20 @@ void AStarshipPawn::ToggleAutopilot()
 	}
 }
 
+void AStarshipPawn::TickHarbour(float DeltaTime)
+{
+	if (!Movement) { return; }
+	HarbourScanTimer -= DeltaTime;
+	if (HarbourScanTimer <= 0.f)
+	{
+		HarbourScanTimer = 0.5f; HarbourStations.Reset();
+		for (TActorIterator<ASpaceStation> It(GetWorld()); It; ++It) { HarbourStations.Add(*It); }
+	}
+	ASpaceStation* In = nullptr;
+	for (const TWeakObjectPtr<ASpaceStation>& S : HarbourStations) { if (S.IsValid() && S->InHarbour(GetActorLocation())) { In = S.Get(); break; } }
+	Movement->Harbour = In;
+}
+
 void AStarshipPawn::TickClock(float DeltaTime)
 {
 	UGameClockSubsystem* Clock = UGameClockSubsystem::Get(this);
@@ -6533,6 +6676,16 @@ void AStarshipPawn::TickClock(float DeltaTime)
 	if (Movement && Movement->bLanded) { Low(1.f, TEXT("landed")); }
 	else if (Movement && Movement->AltitudeAGLCm >= 0.0 && Movement->AltitudeAGLCm < 2.0e7) { Low(1.f, TEXT("in atmosphere")); }
 	if (TractorBeam && TractorBeam->IsBeamActive()) { Low(1.f, TEXT("tractor beam")); }
+	// Under way in a station's harbour, and for some seconds after, so that it does not come and go between two touches of the
+	// thrusters. (At rest in a berth, or lying off, the hours may run as fast as they are asked to: the station does not turn then.)
+	if (const ASpaceStation* Dock = Movement ? Movement->Harbour.Get() : nullptr)
+	{
+		const bool bUnderWay = Movement->GetSpeed() > 100.0 || !FMath::IsNearlyZero(Movement->Throttle, 0.001) || !FMath::IsNearlyZero(Movement->LastVerticalInput)
+			|| !Movement->LastThrusterInput.IsNearlyZero() || !Movement->LastSteeringInput.IsNearlyZero(0.02);
+		HarbourStill = bUnderWay ? 0.f : HarbourStill + DeltaTime;
+		if (HarbourStill < 8.f) { Low(1.f, FString::Printf(TEXT("in harbour at %s"), *Dock->GetDisplayName())); }
+	}
+	else { HarbourStill = 0.f; }
 	// Going through a wormhole is flown in real seconds: the tides go by the speed, and the crossing is one frame.
 	if (Movement && Movement->GetWormhole()) { Low(1.f, TEXT("a wormhole")); }
 	// Anything we are closing on: a body ten real seconds away at the closing rate holds x1, a hundred seconds away
@@ -6618,7 +6771,19 @@ void AStarshipPawn::TickComeAbout(float DeltaTime)
 
 void AStarshipPawn::SetAutopilot(int32 Mode, double StandoffKm, float Seconds)
 {
+	// (A leg that has had the drive engaged, called off there or on the approach after it: the throttle stands at what brings her in to the
+	// target, and nothing would now end that. One on impulse all the way is a helmsman's to take over as she goes.)
+	if (Mode == 0 && bAutopilotWasAtWarp && Movement) { Movement->SetThrottle(0.0); }
+	bAutopilotWasAtWarp = false;
 	AutopilotState = Mode;
+	// (A leg on impulse taken up at warp lets the drive go first: at warp she would be past what it is for in a moment.)
+	// (Not with nowhere to go: the leg is called off before it begins, and she flies on. Only charging, she is on impulse yet, and
+	// the throttle is the helmsman's.)
+	if (Mode == 2 && WarpDrive && WarpDrive->IsWarpEngaged())
+	{
+		AStarshipHUD* H = PlayerHUD(); FNavObject O;
+		if (H && H->GetNavTargetInfo(O)) { bAutopilotWasAtWarp = WarpDrive->GetState() != EWarpState::Charging; WarpDrive->DisengageWarp(); }
+	}
 	AutopilotStandoffCm = StandoffKm * 1.0e5;
 	AutopilotSeconds = FMath::Max(Seconds, 0.5f);
 	bAutopilotWarpEngaged = false; bAutopilotDropped = false;
@@ -6656,6 +6821,9 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 	if (AutopilotState == 0 || !Movement || Dist < 1.0) { return; }
 	const FVector D = Rel / Dist;
 	const bool bAtWarp = WarpDrive && WarpDrive->IsWarpEngaged();
+	// (Whoever took her there, and whichever leg it is: one can be taken up at warp. While the drive charges too: a warp leg has the
+	// throttle from then on, and one on impulse lets the drive go as it is taken up.)
+	if (bAtWarp) { bAutopilotWasAtWarp = true; }
 	const double C = 2.99792458e10;
 	// A body on the straight path to the target (the path within 1.3 radii of its centre, the governor's threat
 	// radius, and the body short of the destination): the ship aims for the point beside it where the path would
@@ -6730,15 +6898,20 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 		AutopilotLogTimer = 1.f;
 		UE_LOG(LogTemp, Log, TEXT("autopilot %d: %.0f km, yaw %.2f pitch %.2f%s warp %d%s%s"), AutopilotState, Dist / 1.0e5, Yaw, Pitch, bAligned ? TEXT(" aligned") : TEXT(""), bAtWarp ? 1 : 0, Block ? (bClimb ? TEXT(" climbing out of ") : TEXT(" aiming past ")) : TEXT(""), Block ? *Block->GetName() : TEXT(""));
 	}
+	// Within this of the standoff, a drive that lets go has brought the leg to its approach on impulse.
+	// (The 1.2 s drop from warp 1 covers about half a light-second; and the governor has the drive let go of itself three quarters of
+	// one from a world's surface: with a standoff close over it, that was further out than this was, and she stopped dead there.)
+	const double DropCoverCm = C * 0.85;
+	constexpr float ApproachEase = 0.5f;
+	auto SetApproach = [this](double Speed) { Movement->SetThrottle(FMath::Pow(Speed / Movement->FullImpulseSpeed, 1.0 / FMath::Max((double)Movement->ThrottleExponent, 0.1))); };
 	// A warp leg whose drive is idle: dropped at the standoff by its own hand, or thrown out within reach of it, it
 	// is the impulse approach from here, decided ahead of the arrival test and the climb-out so a finished leg
 	// stops; thrown out anywhere else (the governor at a body, the player), it goes to warp again once clear.
 	if (AutopilotState == 1 && WarpDrive && !bAtWarp)
 	{
-		const double DropCoverCm = C * 0.7;   // the 1.2 s drop from warp 1 covers about half a light-second
 		const bool bOwnDrop = bAutopilotWarpEngaged && bAutopilotDropped;
 		bAutopilotWarpEngaged = false;
-		if (bOwnDrop || Dist < AutopilotStandoffCm + DropCoverCm) { AutopilotState = 2; AutopilotSeconds = 0.5f; }
+		if (bOwnDrop || Dist < AutopilotStandoffCm + DropCoverCm) { AutopilotState = 2; AutopilotSeconds = ApproachEase; }
 	}
 	// An impulse leg already at its standoff is done, whatever stands nearby: within a per cent of the standoff (or
 	// a kilometre), since the ease-in approaches it asymptotically.
@@ -6803,18 +6976,22 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 		// of travel would land on the standoff: at the capture's fixed 24 fps step a warp 9.9 frame is twenty
 		// million km, so a fixed window is never hit and the ship overshoots and turns round at warp. And if the
 		// target is behind us we have passed it: drop at once. The frames are the world's seconds long.
+		// Near enough that the approach follows, the throttle stands at what the ship is to come out of warp at (the drive reads it as
+		// it lets go, by its own governor or here): shut, she stopped dead before a world and set off for it again.
 		const double Speed = FMath::Max(WarpDrive->GetCurrentWarpSpeed(), C);
 		const double DropAt = FMath::Max(C * 0.45, Speed * 1.2 * 0.3 + Speed * UGameClockSubsystem::Sim(this, DeltaTime) * 2.0);
+		// (The governor's hold as she moves now: it only falls as the world comes nearer.)
+		const double Held = Movement->bProximityLimited ? Movement->GetSpeed() : TNumericLimits<double>::Max();
+		SetApproach(Remaining < FMath::Max(DropCoverCm, DropAt) ? UStarshipMovementComponent::SpeedOutOfWarp(Remaining, WarpDrive->GetCurrentWarpSpeed(), Held, WarpDrive->DropDuration,
+			UGameClockSubsystem::Sim(this, DeltaTime), Movement->ImpulseAcceleration, Movement->FullImpulseSpeed, ApproachEase) : 0.0);
 		if (Dist < AutopilotStandoffCm + DropAt || FMath::Abs(TargetYaw) > 90.0) { WarpDrive->DisengageWarp(); WarpDrive->CruiseSpeedResponse = 1.5f; bAutopilotDropped = true; }
 		return;
 	}
-	// Impulse: brake at nine tenths of the drive's acceleration from as fast as that allows (the speed that
+	// Impulse: brake at four fifths of the drive's acceleration from as fast as that allows (the speed that
 	// stops in the remaining distance), and ease the last stretch over AutopilotSeconds; the throttle is the
 	// inverse of the movement's power law.
-	const double Remaining = Dist - AutopilotStandoffCm;   // past the standoff was dealt with above
-	const double VBrake = 0.9 * FMath::Sqrt(2.0 * Movement->ImpulseAcceleration * Remaining);
-	const double V = FMath::Min3(VBrake, Remaining / AutopilotSeconds, Movement->FullImpulseSpeed);
-	Movement->SetThrottle(FMath::Pow(V / Movement->FullImpulseSpeed, 1.0 / FMath::Max((double)Movement->ThrottleExponent, 0.1)));
+	// (Past the standoff was dealt with above.)
+	SetApproach(UStarshipMovementComponent::ApproachSpeed(Dist - AutopilotStandoffCm, Movement->ImpulseAcceleration, Movement->FullImpulseSpeed, AutopilotSeconds));
 }
 
 void AStarshipPawn::JumpToActor(AActor* Target, double TargetRadiusCm, float StandoffRadii)

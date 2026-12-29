@@ -12,6 +12,7 @@ class ANebula;
 class APlanetBody;
 class UStaticMesh;
 class UStaticMeshComponent;
+class UTexture2D;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 
@@ -29,6 +30,17 @@ struct FDistantLook
 	float Intensity = 0.f;
 	FLinearColor StarColor = FLinearColor::White;
 	FLinearColor CoronaColor = FLinearColor::White;
+	/** How bright its halo's rays are against its halo: a star's, and a world's as a point of light; a cloud has none. */
+	float Rays = 0.5f;
+	/** How far off it is, cm. */
+	double Dist = 0.0;
+	/** What a sky drawn from the list has a use for and the sprites have not (BrightSky.ush). How much of a body it is, hiding what
+	 *  is behind it: a star's disc is; a world by its size (0 the sprite's even disc, 1 a lit globe). A world's bearing to its
+	 *  star, and its globe's light where that is overhead. And the light of a star's corona at its limb from close to. */
+	float Solid = 0.f;
+	FVector SunDir = FVector::ZeroVector;
+	FLinearColor GlobeColor = FLinearColor::Black;
+	float NearCorona = 0.f;
 };
 
 /**
@@ -127,6 +139,25 @@ public:
 	void DescribeSky(const FVector& Here, bool bSole, TArray<FDistantLook>& Out) const { DescribeSky(Here, bSole, bSole, Out); }
 	void DescribeSky(const FVector& Here, bool bSole, bool bSolePlanets, TArray<FDistantLook>& Out) const;
 
+	/** The most far things a material draws from a list, the brightest (BrightSky.ush's SLONK_LOOKS), and the texels it has
+	 *  for each. */
+	static constexpr int32 MaxLooks = 64;
+	static constexpr int32 LookTexels = 6;
+	/** M_StarGlow's near corona at the limb against its Intensity: its NearGain (3), 0.9, and what its streamers and holes leave on the
+	 *  whole (0.28). */
+	static constexpr float NearCoronaGain = 0.76f;
+	/** An empty list for a material to draw the far things from by their bearing, where there is no picture of them to look
+	 *  up: a wormhole's sides, the sky past the edge of the screen at warp. */
+	static UTexture2D* MakeLooksTexture(const TCHAR* Name);
+	/** Fills it from List, left with no more than are drawn, the brightest, and those from the furthest to the nearest, as they are
+	 *  laid over each other. Their number. */
+	int32 PackLooks(TArray<FDistantLook>& List, UTexture2D* Tex) const;
+	/** The texels of that, a row of MaxLooks for each of the LookTexels. */
+	static void LayOutLooks(TArray<FDistantLook>& List, double SpriteDistance, TArray<FLinearColor>& OutTexels);
+	/** The tangent of how far off the middle the edge of a ball is seen, from Dist of its centre: that of the sine Radius / Dist, not
+	 *  Radius / Dist itself, which a near one is wider than. */
+	static double LimbTan(double Radius, double Dist) { return Radius / FMath::Sqrt(FMath::Max(Dist * Dist - Radius * Radius, 0.02 * Radius * Radius)); }
+
 private:
 	void Rescan();
 	UStaticMeshComponent* EnsureSprite(int32 Index);
@@ -138,5 +169,6 @@ private:
 	TArray<TWeakObjectPtr<AStarBody>> Stars;
 	TArray<TWeakObjectPtr<ANebula>> Nebulae;
 	TArray<TWeakObjectPtr<APlanetBody>> Planets;
+	TWeakObjectPtr<const class UDirectionalLightComponent> Sunlight;
 	float RescanTimer = 0.f;
 };

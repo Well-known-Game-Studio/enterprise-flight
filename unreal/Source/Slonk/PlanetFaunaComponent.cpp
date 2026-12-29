@@ -21,6 +21,7 @@
 #include "PlanetBody.h"
 #include "PlanetInstancesComponent.h"
 #include "PlanetTerrainComponent.h"
+#include "PrecipComponent.h"
 #include "ScatterSpot.h"
 #include "SlonkGameMode.h"
 #include "SlonkMaterials.h"
@@ -1005,6 +1006,10 @@ void UPlanetFaunaComponent::UpdateDust(uint64 Id, FGroupSet& S, const FVector& C
 		if (Now - S.DustWetAt > 1.0)
 		{
 			S.DustWet = SlonkScatter::HabitatAt(Params, H.FramePos.GetSafeNormal()).Wet;
+			// And how wet the rain has left it: counted for the ground about the camera, but no dust is drawn farther off than
+			// a shower reaches.
+			const APlanetBody* World = Cast<APlanetBody>(GetOwner());
+			S.DustRained = World && World->Precip ? World->Precip->GetWetness() : 0.0;
 			// And how much of the sun the clouds keep from it: the dust lights itself, so it is dimmed by hand.
 			S.DustShade = CloudShadeAt(H.FramePos, &S.DustCover);
 			S.DustWetAt = Now;
@@ -1016,6 +1021,7 @@ void UPlanetFaunaComponent::UpdateDust(uint64 Id, FGroupSet& S, const FVector& C
 		// far over this frame's tick of the dust's emitter as the ground turned in it.
 		In.CarryWorldCmS = GroundCarryAt(GetComponentTransform().TransformPositionNoScale(H.FramePos), true);
 		In.Wet = S.DustWet;
+		In.Rained = S.DustRained;
 		In.Life = Life;
 		In.Night = Night;
 		In.DistCm = FMath::Min(Dist, SlonkFauna::DustReachCm);

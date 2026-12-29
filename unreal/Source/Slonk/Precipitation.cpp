@@ -142,6 +142,14 @@ float SlonkPrecip::ShowerAt(const FVector& Dir, double RadiusCm, const FVector& 
 	return FMath::Clamp(Sum, 0.f, 1.f);
 }
 
+double SlonkPrecip::FallsAt(double AltKm, double BaseKm, double TopKm, const FSkyOver& Sky)
+{
+	const double Whole = 1.0 - FMath::SmoothStep(TopKm - 1.0, TopKm, AltKm);
+	const double Broken = 1.0 - FMath::SmoothStep(BaseKm - 1.0, FMath::Min(BaseKm + 0.3, TopKm), AltKm);
+	const double Sheet = FMath::SmoothStep(0.6f, 0.9f, Sky.Sheet) * FMath::SmoothStep(0.85f, 1.f, Sky.Cover);
+	return FMath::Lerp(Broken, Whole, FMath::Max(Sheet, (double)FMath::SmoothStep(0.2f, 0.6f, Sky.Storm)));
+}
+
 SlonkPrecip::FPrecip SlonkPrecip::PrecipFor(const FPrecipInput& In)
 {
 	using namespace SlonkPrecipDetail;

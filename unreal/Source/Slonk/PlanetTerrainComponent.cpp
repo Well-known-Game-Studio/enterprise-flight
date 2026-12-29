@@ -2185,6 +2185,23 @@ void UPlanetTerrainComponent::LogWaterSide(const FVector& DirIn, double RadiusCm
 	}
 }
 
+void UPlanetTerrainComponent::LogAhead(const FVector& DirIn, const FVector& Along, double LengthCm, double StepCm) const
+{
+	if (!bConfigured) { return; }
+	SlonkLand::FWaitForDetailTiles Wait;
+	const FVector Dir = DirIn.GetSafeNormal();
+	const FVector T = FVector::VectorPlaneProject(Along, Dir).GetSafeNormal();
+	if (T.IsNearlyZero()) { return; }
+	const int32 Num = FMath::Clamp(FMath::FloorToInt32(LengthCm / FMath::Max(StepCm, 10.0)), 1, 400);
+	for (int32 k = 0; k <= Num; ++k)
+	{
+		const double Off = k * LengthCm / Num;
+		const FPlanetTerrainSample S = SlonkTerrain::Sample(Params, (Dir + T * (Off / Params.RadiusCm)).GetSafeNormal(), StepCm);
+		UE_LOG(LogTemp, Log, TEXT("Terrain ahead %.1f m: %s ground %.2f m, water at %.2f m, %.2f half-widths across river %u (%.2f of its bed%s), slope %.3f, canyon %.2f, wet %.2f, salt %.2f, rock %.2f, a kind's shapes %.2f"), Off / 100.0,
+			S.bWater ? TEXT("water,") : TEXT("land,"), S.HeightCm / 100.0, S.WaterCm / 100.0, S.RiverS, (uint32)S.RiverStem, S.River, S.bModelRiver ? TEXT(", its water") : TEXT(""), S.Slope, S.Canyon, S.Wet, S.Salt, S.Rock, S.Geo);
+	}
+}
+
 void UPlanetTerrainComponent::LogSteepest(const FVector& DirIn, double RadiusCm) const
 {
 	if (!bConfigured) { return; }

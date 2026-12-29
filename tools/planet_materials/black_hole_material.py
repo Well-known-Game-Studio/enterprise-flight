@@ -196,7 +196,7 @@ INPUTS = ["Fn", "SC", "SD", "Cam", "WP", "Centre", "RsCm", "LensRadius", "DiskIn
 
 def build():
     wipe(NAME)
-    g = G(NAME, {"ShadingModel": "MSM_Unlit", "BlendMode": "BLEND_Translucent", "TwoSided": True})
+    g = G(NAME, {"ShadingModel": "MSM_Unlit", "BlendMode": "BLEND_Translucent", "TranslucencyPass": "MTP_BeforeDOF", "TwoSided": True})
     fn = g.custom(FUNCS, [], "CMOT_Float1", "black hole functions")
     e = g.custom(CODE, INPUTS, "CMOT_Float3", "black hole trace", extra_outputs=(("Opacity", "CMOT_Float1"),), includes=["/Slonk/StarField.ush"])
     g.c(fn, e, "Fn")

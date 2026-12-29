@@ -242,6 +242,9 @@ public:
 	 *  (FPlanetTerrainSample::Bank, Marsh), as the chunks read them (the land's fine tiles waited for) and coarser, without
 	 *  the tiles. Synchronous: debug use. */
 	void LogWaterSide(const FVector& Dir, double RadiusCm) const;
+	/** The ground along a line from Dir the way Along points, a point every StepCm over LengthCm, logged as the material is handed
+	 *  it: its height, its water, and how far across the nearest river it lies (ship terrain ahead). */
+	void LogAhead(const FVector& Dir, const FVector& Along, double LengthCm, double StepCm) const;
 	int32 GetVisibleChunkCount() const { return VisibleChunks; }
 	int32 GetBuiltChunkCount() const { return BuiltChunks; }
 	int32 GetPendingBuildCount() const { return PendingBuilds; }

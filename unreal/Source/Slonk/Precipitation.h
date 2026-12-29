@@ -129,6 +129,11 @@ namespace SlonkPrecip
 	 *  ash storm. */
 	SLONK_API FPrecip PrecipFor(const FPrecipInput& In);
 
+	/** How much of what falls at a place is drawn from a camera AltKm up, with the clouds' base BaseKm up and their tops TopKm. Under
+	 *  a whole sheet, and in a storm, all of it up to the tops' last kilometre, where it thins out, for the cloud is all about the
+	 *  camera there; under a broken sky it falls out of the heaps' bases, and between the heaps over them the air is clear. */
+	SLONK_API double FallsAt(double AltKm, double BaseKm, double TopKm, const FSkyOver& Sky);
+
 	/** What falls among a giant's decks (GiantDecks.ush lays them out) at S of their depth (0 the water clouds' bases at 7
 	 *  bar, 1 the storms' anvils at 0.3), in a column whose top deck stands Top high (0..1; APlanetBody::GiantColumnAt), a
 	 *  zone's (bZone) or a belt's, with a thunderstorm Storm (0..1): snow from the top deck, within it and some way under

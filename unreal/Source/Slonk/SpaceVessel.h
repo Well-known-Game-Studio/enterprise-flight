@@ -508,6 +508,11 @@ public:
 	UFUNCTION(BlueprintPure,Category="Station")
 	int32 DockingGuidance(const AActor* Ship,int32& Side,FVector& Target,bool& Alongside) const;
 
+	/** Whether a craft is small enough for this station's berths. */
+	bool FitsBerths(const class AStarshipPawn& Ship) const;
+	/** Whether a place in the world is in this station's harbour (SlonkDock::InHarbour); never, for one without docks. */
+	bool InHarbour(const FVector& At) const;
+
 protected:
 	virtual void BuildMeshes(UDynamicMesh* HullMesh, UDynamicMesh* GlowMesh, FRandomStream& Rng) override;
 	virtual void OnMeshesBuilt() override;
@@ -532,5 +537,8 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<UDynamicMeshComponent>> Gangways;
 	UPROPERTY(Transient) TArray<TObjectPtr<UDynamicMeshComponent>> Guides;
 	void BuildTraffic();
+	/** The lamps inside a Spacedock, drawn from up to eight of its diameters off. */
+	UPROPERTY(Transient) TArray<TObjectPtr<class UPointLightComponent>> Lamps;
+	void LightBays();
 	void PositionTraffic(int Port);
 };

@@ -1,0 +1,41 @@
+// Slonk - the glow of a star seen from across its system: a soft halo about its disc and fine rays of uneven length turning
+// slowly. As the glow planes draw it (M_StarGlow, tools/planet_materials/star_glow_material.py) and as a sky drawn from a list
+// has it (BrightSky.ush), so where the one takes over from the other there is no seam.
+
+#pragma once
+
+float SlonkGlowHash(float x) { return frac(sin(x * 127.1 + 311.7) * 43758.5453); }
+
+// Value noise round a circle: smooth in the angle a (radians), with n cells to the turn, so it wraps.
+float SlonkGlowRing(float a, float n, float seed)
+{
+	float u = a / 6.2831853 * n;
+	float i = floor(u), f = frac(u);
+	f = f * f * (3.0 - 2.0 * f);
+	float h0 = SlonkGlowHash(fmod(i + n, n) + seed * 17.0), h1 = SlonkGlowHash(fmod(i + 1.0 + n, n) + seed * 17.0);
+	return lerp(h0, h1, f);
+}
+
+// The halo at x of the way from the disc's edge to the glow's (0..1).
+float SlonkGlowHalo(float x, float Falloff)
+{
+	return pow(max(1.0 - x, 0.0), 3.0) * (0.35 + 0.65 * exp(-x * Falloff * 2.0));
+}
+
+// How a star's corona falls off from close to, at r of its limb's distance from the middle: steeply from the limb, then slower.
+float SlonkCoronaFall(float r) { return 0.55 * pow(max(r, 1.0), -7.0) + 0.45 * pow(max(r, 1.0), -2.6); }
+
+// The rays there, at the angle a round the disc on the glow's plane, T seconds in.
+float SlonkGlowRays(float a, float x, float T, float RayCount, float RaySpeed, float Seed)
+{
+	float rays = 0.0;
+	for (int k = 0; k < 3; ++k)
+	{
+		float n = max(RayCount, 1.0) * (2.0 + 2.0 * k);
+		float ak = a + T * RaySpeed * (k == 1 ? -0.05 : 0.04) + k * 1.7;
+		float sharp = pow(abs(cos(ak * n * 0.5)), 30.0 + 30.0 * k);
+		float len = 0.35 + 0.65 * SlonkGlowRing(ak, n, Seed + k);
+		rays += sharp * saturate(1.0 - x / len) * (1.0 - 0.25 * k);
+	}
+	return rays * (1.0 - x);
+}

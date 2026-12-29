@@ -47,7 +47,7 @@ The [Federation station gallery](https://www.ex-astris-scientia.org/scans/fedsta
 
 StationKit works in fractions of nominal diameter. The layout draws from a separate stream initialized with the existing station seed. Changing part counts leaves the orbit and patrol random draws alone. The two new styles are appended to the enum. Auto keeps the original Spacedock and K-7 ranges and assigns part of the remaining range to the new families. Regenerated systems can therefore have different station geometry. Navigation names stay stable.
 
-The home system uses the research campus at Jupiter. Epsilon IX uses the relay and Starbase 375 uses the laboratory family. Planet-named stations elsewhere draw from all six styles. Only Spacedock has working internal gates. Docking collars on the other families are architectural details.
+A station at a world called Jupiter is a research campus; none of the home system's worlds has that name now. Epsilon IX uses the relay and Starbase 375 uses the laboratory family. Planet-named stations elsewhere draw from all six styles. Only Spacedock has working internal gates. Its service vessels give way to a ship in the lane, and within its harbour (inside, and out to 1.25 diameters from each entrance) the drive is held to 250 m/s, and the game clock to x1 while the ship moves. The hull casts the sun's shadow, so the bays are lit by their own lamps (`LightBays`) and by what sun comes in at an open door. Docking collars on the other families are architectural details.
 
 ## R48 dock modules and interior
 

@@ -322,6 +322,19 @@ namespace SlonkDock
 		Clock=Next>=72. ? -28. : Next;
 	}
 
+	bool FLane::Meets(double X) const
+	{
+		if (Clock>0. && Clock<32.) { return X>Pose().GetLocation().X; }
+		return Clock>44. && Clock<58. && X<Pose().GetLocation().X;
+	}
+
+	void FLane::Yield(double Seconds)
+	{
+		// The way she came, backwards. At the berth she stays a while, or she would be off again behind the other's stern.
+		if (Clock>0. && Clock<32.) { Clock=Clock>Seconds ? Clock-Seconds : -8.; }
+		else if (Clock>44. && Clock<58.) { Clock=FMath::Max(44.,Clock-Seconds); }
+	}
+
 	FTransform FLane::Pose() const
 	{
 		const auto Ease=[this](double A,double B){ return FMath::SmoothStep(A,B,Clock); };

@@ -85,8 +85,10 @@ float SlonkFogBump(float3 P)
 
 // A flash's light seen along a ray (D, at Mu to the camera's up, the scene Ray m off, Trans of it seen through what
 // hangs): on the cloud's base about it, where the ray meets the base (CloudBase m over the sea; the camera Alt m up)
-// before the scene, seen through what hangs below; and on the veil near it.
-float3 SlonkFogFlash(float3 D, float Mu, float Alt, float Ray, float Trans, float CloudBase, float3 GlowPos, float3 GlowLum, float GlowReach)
+// before the scene, seen through what hangs below; and on the veil near it. (The base's light is patchy, as the
+// base is: CamLocal, LocalX..Z as SlonkFogPP has them.)
+float3 SlonkFogFlash(float3 D, float Mu, float Alt, float Ray, float Trans, float CloudBase, float3 GlowPos, float3 GlowLum, float GlowReach,
+	float3 CamLocal, float3 LocalX, float3 LocalY, float3 LocalZ)
 {
 	float3 Flash = float3(0.0, 0.0, 0.0);
 	if (GlowLum.r + GlowLum.g + GlowLum.b <= 0.0)
@@ -99,7 +101,13 @@ float3 SlonkFogFlash(float3 D, float Mu, float Alt, float Ray, float Trans, floa
 		const float TBase = (CloudBase - Alt) / Mu;
 		if (TBase < Ray)
 		{
-			Flash += GlowLum * exp(-length(D * TBase - GlowPos) / Spread) * Trans;
+			// (The base's lumps some 1200 and 450 m across, on lattices turned off each other, left out where a pixel low in the
+			// sky is longer than they are; and the glow let go of toward the horizon, not cut off along a line.)
+			const float3 Pb = CamLocal + float3(dot(D, LocalX), dot(D, LocalY), dot(D, LocalZ)) * TBase;
+			const float3x3 Turn = float3x3(0.80, -0.36, 0.48, 0.60, 0.48, -0.64, 0.0, 0.80, 0.60);
+			const float Foot = TBase * 1.2e-3 / Mu;
+			const float Lump = 0.6 * (SlonkFogNoise(Pb / 1200.0) - 0.5) * saturate(600.0 / Foot) + 0.4 * (SlonkFogNoise(mul(Turn, Pb) / 450.0 + 23.7) - 0.5) * saturate(225.0 / Foot);
+			Flash += GlowLum * exp(-length(D * TBase - GlowPos) / Spread) * Trans * max(1.0 + 2.2 * Lump, 0.15) * smoothstep(0.01, 0.03, Mu);
 		}
 	}
 	const float Along = max(dot(GlowPos, D), 0.0);
@@ -210,7 +218,7 @@ float3 SlonkFogPP(float3 SceneColor, float DepthCm, float3 Dir, float3 Forward, 
 	// Under a deck world's deck, its deep air first (lit by the deck's light just under its base, DeckHazeLight: of the
 	// sun's own light over the deck, not the engine's at the camera, dimmed by its air and gone at the camera's sunset).
 	SceneColor = SlonkDeckHaze(SceneColor, Mu, Alt, Radius, Ray, CloudBase, DeckAirH, DeckAirTau, DeckHazeLight, DeckBelowTau);
-	const float3 Unfogged = SceneColor + SlonkFogFlash(D, Mu, Alt, Ray, 1.0, CloudBase, GlowPos, GlowLum, GlowReach);
+	const float3 Unfogged = SceneColor + SlonkFogFlash(D, Mu, Alt, Ray, 1.0, CloudBase, GlowPos, GlowLum, GlowReach, CamLocal, LocalX, LocalY, LocalZ);
 	if (Fade <= 0.0 || (FogExt <= 0.0 && VeilExt <= 0.0) || Radius <= 0.0)
 	{
 		return Unfogged;
@@ -308,5 +316,5 @@ float3 SlonkFogPP(float3 SceneColor, float DepthCm, float3 Dir, float3 Forward, 
 	const float3 Deck = dot(SunE, float3(0.2126, 0.7152, 0.0722)) * DeckTint * ((0.04 + 0.2 * SunUp) * 0.31830989);
 	const float3 Light = lerp(Clear, Deck, saturate(Shade)) * lerp(1.0, 1.0 + 0.18 * Seen, Share);
 	const float3 Own = Albedo * Light + Glow;
-	return SceneColor * Trans + Own * (1.0 - Trans) + SlonkFogFlash(D, Mu, Alt, Ray, Trans, CloudBase, GlowPos, GlowLum, GlowReach);
+	return SceneColor * Trans + Own * (1.0 - Trans) + SlonkFogFlash(D, Mu, Alt, Ray, Trans, CloudBase, GlowPos, GlowLum, GlowReach, CamLocal, LocalX, LocalY, LocalZ);
 }

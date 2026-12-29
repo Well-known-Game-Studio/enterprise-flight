@@ -14,7 +14,8 @@ M_WorldOrgMap: the clouds' organisation on the same map (CloudOrg.ush's SlonkWor
 M_WorldClouds: the engine's volumetric cloud layer's material over a world with weather of its own and no face (Volume
   domain, additive, used with the volumetric cloud): the clouds at each sample as the cloud map lays them out, in depth
   by their type, the storms' towers, anvils and veils, the cirrus: its albedo (base colour), its extinction per metre
-  (subsurface colour), the light within (emissive: a flash close by, the storms' lightning and glow); its shadows marched toward the sun from each sample, the samples of those marches (CloudSampleAttribute's
+  (subsurface colour), the light within (emissive: a flash close by, the storms' lightning and glow), the share of the sky's
+  light there (ambient occlusion); its shadows marched toward the sun from each sample, the samples of those marches (CloudSampleAttribute's
   ShadowSampleDistance over 0) taking only the density.
 
 Parameters shared with the cloud shell (M_PlanetClouds; APlanetBody copies them from it): WeatherMap, WeatherMapPrev,
@@ -102,6 +103,11 @@ return lerp(1.0, max(exp(-od * len / N * 0.01 * GS.z), saturate(GF)), saturate(G
 MAYBE_CODE = r"""
 return SlonkWorldCloudsMayBe(P, CMap, CMapSampler, DMap, DMapSampler, Map, MapSampler, MapPrev, MapPrevSampler, Drift, DriftSampler, Rkm, W, Zb, Zt, Zc, Fade, Adv, AdvPrev, Blend, WS, Carry, DCarry, CX, CY, CZ, N0, E1, E2, Shape, DeckL);
 """
+
+SKY_CODE = r"""
+return SlonkWorldCloudsSky(P, Rkm, Zb, Zt);
+"""
+SKY_SCALARS = (("PlanetRadiusKm", 6371.0, "Rkm"), ("LayerBottomCm", 2.0e5, "Zb"), ("LayerTopCm", 1.4e6, "Zt"))
 
 FRAME_VECTORS = (("DeckN0", (0.0, 0.0, 1.0), "N0"), ("DeckE1", (1.0, 0.0, 0.0), "E1"), ("DeckE2", (0.0, 1.0, 0.0), "E2"))
 DETAIL_VECTORS = (("DetailAdvect", (0.0, 0.0, 0.0), "DAdv"), ("DetailSeed0", (0.0, 0.0, 0.0), "DSeed0"), ("DetailSeed1", (0.0, 0.0, 0.0), "DSeed1"))
@@ -268,6 +274,12 @@ def build_clouds(tex, sampler):
     g.out(e, "MP_BaseColor")
     g.out(e, "MP_SubsurfaceColor", "Ext")
     g.out(e, "MP_EmissiveColor", "Emis")
+    # The share of the sky's light that reaches the sample, by the clouds' own height (connected, it takes the place of the
+    # renderer's, which goes by the height in its layer, let down while the camera is in among them).
+    sky = g.custom(SKY_CODE, ["P", "Rkm", "Zb", "Zt"], "CMOT_Float1", "sky light at the clouds", includes=INCLUDES)
+    g.c(pos, sky, "P")
+    wire(g, sky, SKY_SCALARS, (), (), tex, sampler)
+    g.out(sky, "MP_AmbientOcclusion")
     # Phase: a cloud's strong forward lobe with some back (CloudsPhase: G, G2, their blend); the multiple scattering's
     # octaves (CloudsScatter: contribution, occlusion, eccentricity), so a heap's sunlit side is bright and its inside
     # lit; shadows marched toward the sun from each sample. (As parameters, tuned live: APlanetBody sets them.)

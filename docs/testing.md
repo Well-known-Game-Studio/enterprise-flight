@@ -78,7 +78,10 @@ stretch of cliffs never building on each other; and each people's ways as the te
 a village's lanes, a grown town's ring ways and spokes, the roads between towns, through SlonkCities::PaintedWayCm,
 which mirrors the material's choice of settlement point by point), no part of any building on one (every footprint
 sampled all over, with no shortcut), ways in most towns and roads leaving most of them, and a village's houses
-fronting onto their lanes by the painted ways' own slope.
+fronting onto their lanes by the painted ways' own slope. A road is drawn only where the ground will take one
+(`SlonkCities::RoadShows`, held to the material's own line): not on a steep slope, and not down in a canyon, where it ran
+across the floor from wall to wall, from nowhere to nowhere. To see what the ground is made of along a line, the ship over
+one end of it: `terrain ahead [m] [step m]` logs its height, river, canyon, wetness and salt as the material is handed them.
 `Slonk.Flora.*` (Tests/SlonkFloraTests.cpp, Tests/SlonkFloraWorldTests.cpp) covers what grows as a life form
 (FloraTypes.h): the Earth's grass, bush, broadleaf and conifer held to the bit at every level of detail, and the static
 meshes made of them, as they were before a plant became a descriptor (where each stands is held by
@@ -121,7 +124,7 @@ three hundredths in a second; a thunderstorm's downpour in its cells, rain under
 snow under the solvent's freezing point, sleet just over it and rain over that, as much of each; methane's big, slow
 drops under a light world's gravity, acid's yellow ones, none of molten rock or without seas or a climate, rain drying
 aloft near boiling, ash under an ash storm and none in a dust storm; and what NS_Precip is given: drops for rain and
-flakes for snow, as many as the square root of the rate (at most the most), the ball ahead of a moving camera, and none
+flakes for snow (`Slonk.Weather.Precip.Height`: how high it is drawn), as many as the square root of the rate (at most the most), the ball ahead of a moving camera, and none
 by night or at a density of 0. `Slonk.Weather.Precip.Wetness`: the ground soaked by a downpour in a few minutes, by a
 steady rain in half an hour, more slowly by a drizzle, not at all by snow; half dry an hour after the rain in mild sun,
 sooner in hot air, slower under a deck and much slower frozen, dry after a day; the same in one step as in many; found
@@ -360,7 +363,9 @@ at a place `slonk.Weather.PrecipForce` takes the sky over the camera as a thin d
 rain), heaped cloud in dense cells (3, showers), a thunderstorm (4) or an ash plume (5), the place's temperature and world
 kept. `ship weather here` prints the sky over the camera, its temperature, what falls and what is drawn (the drops and
 flakes held, the camera's speed). `ship weather goto rain|snow|storm [m up] [heading]` sets the ship that high over the
-land where the most of that kind falls on the day side, under the clouds' base. A thunderstorm's downpour (48,000
+land where the most of that kind falls on the day side, under the clouds' base. Under a whole sheet and in a storm it falls
+about the camera up to the clouds' tops; under a broken sky from a km under the heaps' base up it thins, and between the
+heaps over that, in clear air, there is none (`SlonkPrecip::FallsAt`: it rained and snowed out of a blue sky there). A thunderstorm's downpour (48,000
 drops) cost 0.4 ms of the GPU at 1600x900 and a snowfall (32,000 flakes) 0.34 ms, each at the same place on and off
 twice (`perf begin`/`perf end`). Under rain the ground about the camera is wetted and dries after it (the terrain
 material's Wetness: darker and glossier within some 15 km, puddled on the flat within some 2 km, its puddles mirroring the sky as it stands,
@@ -376,6 +381,32 @@ round, the land about (its low ground, how much is land, how wet). `ship weather
 the thickest of that kind on the world now, as its weather and time have it (the night's fog where the sun has just
 risen and hills stand out of it, a sea fog along a coast), and sets the ship m over its top (60; less to be in it).
 The fog and a snowfall's veil together cost 0.08 ms of the GPU at 1600x900 (the same place on and off twice).
+
+**What is see-through in the sky** (other worlds' clouds, air and rings, auroras, nebulae, the stars' glow, disks and thrown-off gas) is
+drawn before the fog and the clouds' flashes are laid over the scene (their materials' TranslucencyPass, Before DOF:
+`tools/planet_materials/sky_pass.py`), so a moon or a ring behind an overcast is as hidden as the sky about it. Drawn after,
+as the engine does unless told, its clouds showed as a pale pattern through fog and rain. A new material for such a thing
+needs the same.
+
+**The sky at warp.** The warp view (M_PP_Warp, `tools/ship_materials/warp_materials.py pp`) bends the screen's own picture, and
+aberration draws the sky ahead together, so before long that picture fills only a small rectangle about the bow and all about
+it is sky the screen never held. There the star field is worked out by bearing, and the stars' discs and glows, the nebulae
+and the worlds come from a list of them (`UDistantStarsComponent::PackLooks`, six texels a thing in a small float texture, the
+furthest first and each laid over what is behind it; `BrightSky.ush`, which a wormhole's sides read as well), with the same
+halo and rays the glow planes have (`StarGlow.ush`), and close to a star its own disc's light and the middling of its corona,
+so nothing shows where the one takes over from the other. Test: `Slonk.Sky.List`. Check: `warpvis real`, `nav target` a star,
+`autopilot warp 60000 9`, with `SHOT 48 0.1 0.15`: no straight edge in the star's glow, the last frames by the star too, and
+worlds and nebulae there from the first, not coming up when they cross into the rectangle.
+The streaks toward the edge are the picture read back along each pixel's way, a tap for every two pixels of it (8 to 64, set
+off by a little noise): at eight whatever its length a star came out as a string of beads. Check: the same flight in
+`warpvis classic`, which shows them all the way (the relativistic view only as she jumps in and out): every star an unbroken line.
+The pass costs, in ms of the GPU on a fast card (warp 8, and 9.99): 0.2 and 0.4 classic, 0.6 and 0.6 relativistic at 1600x900;
+1.2 and 2.7, 2.9 and 3.0 at 3840x2160, of a frame of 4 to 6 there. Time it with `exec ProfileGPU` a few seconds into a warp.
+
+**Flying into a Spacedock.** `ship spacedock 2 1.1` puts the ship before the second of the nearest one's three entrances, 1.1 of its
+diameters from its middle and facing in (the log says how each entrance lies to the star and the nearest world), and
+`ship spacedock in 17 0.255` flies her in, to 0.255 of a diameter from the middle, in 17 s. The doors open for her as for any
+ship that comes near. The station's turning is held from the first of these on.
 
 **Lightning close by.** In a storm over the camera (a thunderstorm's, an ash plume's, an ion storm's, now and then a dust
 storm's) flashes come within 12 km on the world's own seconds: a bolt to the ground drawn from the cloud's base
@@ -532,11 +563,20 @@ over a quarter of a second rising over its first half, a second after it: `Slonk
 lattice cell of some 200 km across, flicker frame by frame over a twentieth of their cycle: in depth they lit a third of
 the view at once from 60 km up, and the cloud renderer, which traces a quarter of its pixels each frame and keeps the
 rest from the frames before, showed its tracing pattern over them as a grid of dots, and over a flash at night as
-stripes. A flash close by is eased in and out over some 50 ms (`APlanetBody::EaseNearGlow`). `weather goto <tropical|low>
+stripes. A flash close by is eased in and out over some 50 ms (`APlanetBody::EaseNearGlow`). A storm cell's flashes come
+one a cycle, at a moment, a strength and a place of their own each time (`SlonkCellFlash`), and their glow, near or far, is
+broken by the cloud it is seen through, bright in its thin parts and dim in its lumps, and yellowed by the air between: seen
+from the ground a cell beyond the horizon had been a smooth white bar along the sky, the same every two seconds. `weather goto <tropical|low>
 [km] [degrees] [night]` (night anywhere after the kind) looks down on a storm on the night side, `weather goto ringshadow [km] [degrees]` where the rings' shadow lies on the day side
 (none on the worlds spawned for tests: they have no tilt, the sun always in the rings' plane). In depth each column stands as the map's type has it: heaped (cumulus, the columns whose ranks at the
 layer's base stand over 1 less the shell's cover, so from above exactly that share of them is cloud: by the puff's
-value, which is not uniform, a shell's 0.3 had some 12% of the columns and its 0.7 some 90%), or a deck (stratus, nimbostratus in a
+value, which is not uniform, a shell's 0.3 had some 12% of the columns and its 0.7 some 90%), each domed and no taller than
+goes with its width (`SlonkHeapRise`, `SlonkHeapMost`: by the field alone the smallest stood as pillars, a few hundred
+metres across and two or three km high; a sheet's scraps the same), its thinnest columns broken into puffs with clear air
+between them (`SlonkHeapThin`), its sides and top cleft between billows a km or so across where the finer puffs in depth are
+thin, the clefts a little darker (by its column's one height alone a big heap was as smooth as a haystack; near enough only,
+as those puffs are), and a broken sheet's scraps domed as heaps are (`SlonkSheetRise`: level, the sheet's share of
+a small cloud stood over its round top as a pale upright box), or a deck (stratus, nimbostratus in a
 mass) whose top rises and falls with the shell's streaks, with domes of convection where the field is strongest; the
 storms' towers to the layer's top with their anvils (thunder and ion storms), a storm's veil low down (its cover), the
 cirrus high over all drawn out along the wind; tinted, glowing and lit by lightning (a flash map, M_WorldFlashMap, the
@@ -566,6 +606,9 @@ and the ground in the clouds' gaps). Everywhere the clouds' shadow on the ground
 `CloudShadowOnAtmosphereStrength`; its cloud shadow strength scales the optical depth the map keeps, so under a thick deck
 it hardly faded, and at 0 the map is not drawn: as the fade it was nearly a switch at 250 km), a giant's shadow switch
 eases the same way.
+The air's goes sooner, as she climbs from a quarter of the way up the style's clouds to their tops
+(`APlanetBody::CloudShadeOnAir`, `Slonk.Weather.ShadeOnAir`): from there hundreds of km of air are in view and the map's
+last texels, carried on past its edge, laid a dark wedge up the sky from any cloud that stood on it.
 Inside a cyclone's eye from 60 km the map's one slab a texel still lights the sea in blocks and throws shafts through the
 air: the engine's map. `slonk.Clouds.Ours` (1; 0 the engine's cloud material), `slonk.Clouds.Density`, `Albedo`,
 `Colour`, `Puffs`, `Storms`, `Cirrus`, `Near`, `NoiseKm`, `Light` and `MapEvery` tune them.
@@ -990,6 +1033,33 @@ falling out through the base or having gathered 8 optical depths within it, and 
 where it comes in, and from 61 km up in the upper cloud, each gathering 8 or climbing through the haze). Check: on that
 Venus, `weather goto noon 49 0` (and 61),
 `camera orbit 0 -70 0.1`, with `slonk.Clouds.DeckSight` 1 and 0.
+Under and among a world's clouds, a ray low in the sky runs a hundred km and more through their layer; at the 0.6 of
+those 96 samples taken elsewhere, a small cloud there was a patch of dots. `slonk.Clouds.LowSamples` (3) is their share
+there, eased to 0.6 over the 20 km above the layer. What is left of the dots the renderer smooths over some frames, which a
+view flying through the clouds at a km a second does not give it: they came apart in specks above the horizon, with a line
+along it where the rays that end on the ground, more finely stepped, begin. In among the clouds the line stood however still
+she was, and more samples did not take it away: the ray that touches the layer's bottom ends there, and the one a hair over it
+ran on for 300 km, its steps longer and the cloud before it brighter. The bottom was the clouds' base, 80 km off from half a km
+over it; so from their base up the renderer's layer is let down (`APlanetBody::WorldCloudsDropKm`: to the sea under an
+Earth's, by 5 km under a Mars's, which stand higher, and to the ground under a hazy moon's; the clouds stay where they are),
+and a ray is marched `slonk.Clouds.Among` (0.5) of the way to its bottom's horizon, 80 km at an Earth's cloud base and more
+the higher (`APlanetBody::WorldCloudTraceKm`; test `Slonk.Weather.Among`). Nothing is drawn past that from under the shell,
+which is not seen from inside (an Earth's stands at its clouds' tops, a Mars's lower, among its clouds or under them, a hazy
+moon's far under its haze): marched half the way to the clouds' own base there was no line either, and no cloud past 40 km.
+Two things of the renderer's own go by its layer's height, and are kept as they were: the sky's light on the clouds, half at
+their base and all of it from halfway up (the material's own now, `SlonkWorldCloudsSky`; let down without it their
+undersides came out 29% lighter on an Earth), and the cloud shadow map's samples (`ASlonkGameMode::ApplyCloudShadowSamples`:
+at fewer the ship was lit with a cloud right over her, and with the layer 16 km down under a cloud's edge on a Mars at any
+number; 0.05 ms of the GPU more, where the clouds themselves cost 1.4 less for the shorter rays). In their lower half
+`slonk.Clouds.AmongSamples` (7) are taken, as in fast flight: at 5 a cloud close by was left with a grain over the horizon
+and a soft edge along it, for 0.7 ms of the GPU less (1600x900, 0.5 to 2 km over the base). The step across the line, median
+over the cloud either side of it, in levels of 255: 11 with 0, 1.2 at 0.6 with 5, 0.8 as it is. Check: `spawnplanet
+terrestrial seed 5`, `terrain goto dir:0.487656,0.858201,-0.160261 3500 across`, with `slonk.Clouds.Among` 0.5 and 0.
+`slonk.Clouds.FastSamples` (7) is the share at
+800 m a second and more, eased in from 150 (`ASlonkGameMode::FastThroughClouds`, against the turning world). The layer's
+cost goes up as its samples do, at 1600x900: 0.8 ms of the GPU at 2, 1.15 at 3, 1.5 at 4 and 2.8 at 8 on the ground of an
+Earth under broken cloud; 1.8, 2.7, 3.7 and 7.2 at the worst place found, low over a lake with a wall of heaped cloud ahead;
+1.2, 1.75, 2.3 and 4.4 inside one (each place's six settings one after another, the first again last).
 
 **Holes in the ground.** `tools/perf/ground_holes.py` checks a capture's frames for holes in the land: frames where the sky
 shows through the ground for a frame or a few. Run it in Blender:

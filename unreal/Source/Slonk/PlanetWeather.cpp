@@ -1627,6 +1627,22 @@ float SlonkWeather::CloudHides(float E, float Ty, float Deck)
 	return FMath::Lerp(H, 1.f, FMath::SmoothStep(0.8f, 1.f, Deck));
 }
 
+float SlonkWeather::HeapRise(float Up, float Past)
+{
+	return 0.05f + 0.3f * Up * Up * (3.f - 2.f * Up) + 0.65f * FMath::Sqrt(FMath::Max(Past, 0.f));
+}
+
+float SlonkWeather::SheetRise(float Rise, float C)
+{
+	return FMath::Lerp(Rise, 1.f, FMath::SmoothStep(0.5f, 0.9f, C));
+}
+
+float SlonkWeather::HeapMost(float Most, float C, float Tile, float Org)
+{
+	const float Held = Tile * 0.25f * (C + 0.15f) / FMath::Max(1.15f - C, 0.05f) * FMath::Lerp(1.f, 8.f, Org);
+	return Most * Held / FMath::Pow(FMath::Pow(Most, 4.f) + FMath::Pow(Held, 4.f), 0.25f);
+}
+
 float SlonkWeather::HighThin(float CamKm, float E, float Ty, float OnDeck, float TauFull)
 {
 	const float HighW = FMath::SmoothStep(20.f, 200.f, CamKm) * (1.f - OnDeck);

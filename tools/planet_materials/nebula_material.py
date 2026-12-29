@@ -159,7 +159,7 @@ INPUTS = ["Fn", "Cam", "WP", "Centre", "Depth", "SP", "RadiusCm", "Density", "Em
 
 def build():
     wipe(NAME)
-    g = G(NAME, {"ShadingModel": "MSM_Unlit", "BlendMode": "BLEND_AlphaComposite", "TwoSided": True, "bDisableDepthTest": False})
+    g = G(NAME, {"ShadingModel": "MSM_Unlit", "BlendMode": "BLEND_AlphaComposite", "TranslucencyPass": "MTP_BeforeDOF", "TwoSided": True, "bDisableDepthTest": False})
     fn = g.custom(FUNCS, [], "CMOT_Float1", "nebula functions")
     e = g.custom(CODE, INPUTS, "CMOT_Float3", "nebula march", extra_outputs=(("Alpha", "CMOT_Float1"),))
     for pin, src in [("Fn", fn), ("Cam", g.node("CameraPositionWS")), ("WP", g.node("WorldPosition")), ("Centre", g.node("ObjectPositionWS")),
