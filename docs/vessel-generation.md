@@ -424,12 +424,28 @@ The freighter and tug use rounded sections with interpolated shoulders. Engine a
 
 TellariteFinish uses the existing plated hull master. Slots 0–4 are satin armor, dark seals, weathered structural metal, bronze and pale ceramic. Plating density scales with length, clamped to 12–25 courses. Only the structural metal uses the weathering pass. Service bands on cruiser drives and collars behind the working ships’ bows are geometry.
 
+## R83 — shared designs for unknown civilizations
+
+Set CivilizationSeed to the same nonzero value on a Visitor and a NativeOrbital before spawning. Seed still controls the individual layout. CivilizationSeed determines the family, width, symmetry, shell section, materials and engine and port lighting. Shape selection uses the unsigned key modulo three. The study names below describe the visual families and do not rename any species.
+
+| Example key | Study | Patrol ships | Orbital |
+| --- | --- | --- | --- |
+| 42 | Halo | Horizontal annular drives, swept pods | Nested illuminated rings, radial braces |
+| 43 | Bastion | Stepped vanes and faceted engines | Polygonal rim and alternating towers |
+| 44 | Bloom | Paired fins and tapered lobes | Open double corolla and luminous tips |
+
+For the side-by-side review, set individual ship seeds to 66, 67 and 68 at 270, 350 and 460 m. Use orbital seed 69 at 1,550 m. Those dimensions are review examples. Runtime station and patrol sizes still vary.
+
+Generated systems use the existing per-world traffic draw and native civilization data. Organic starfaring societies get Bloom, built societies get Halo or Bastion. The orbital passes its key to local patrols. The home system, colonies, uninhabited and earlier-age planets retain their existing traffic rules. First-contact missions use a stable case-insensitive species name key, falling back to the encounter name. Mission species have no homeworld link in this model, so their identity is independent of system traffic. A Visitor with key zero retains the legacy hull.
+
+Slonk.Vessel.SpaceCulture exercises selection, repeatability, material coverage, triangle areas and dimensions. These are exterior designs. No docking sequences, diplomacy, station interiors or saved faction records are added.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.
 2. Add multi-ship queues and autopilot braking based on ship bounds and closing speed. Test concurrent arrivals and departures.
 3. Compare generated mesh strips with instanced static parts for repeated clamps, plates and light housings. Batch only identical material and collision sets. Measure generation time, draw calls and memory across a 1, 10 and 50 vessel scene before choosing. See Epic's [instanced static mesh guide](https://dev.epicgames.com/documentation/unreal-engine/instanced-static-mesh-component-in-unreal-engine).
-4. Give each shipyard its own silhouette rules. Compare the Klingon cruisers with Romulan designs, then test Orion traders and Andorian escorts. Use a persistent civilization seed to correlate unknown ships with their orbital facilities.
+4. Give each shipyard its own silhouette rules. Compare the Klingon cruisers with Romulan designs, then test Orion traders and Andorian escorts. Link a mission species to its originating world when the encounter has a known home system.
 
 ## Reproduce the checks
 

@@ -47,6 +47,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vessel")
 	int32 Seed = 0;
 
+	/** Shared by a native station and its visitors. Zero preserves legacy visitor geometry. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vessel")
+	int32 CivilizationSeed = 0;
+
 	/** Overall length (ships) or diameter (stations) in cm. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vessel")
 	float SizeCm = 30000.f;
@@ -478,6 +482,7 @@ enum class EStationStyle : uint8
 	Campus,
 	/** Long-range communications platform with an open truss. */
 	Relay,
+	NativeOrbital,
 };
 
 /** A space station after one of the film-era installations; spins slowly. */

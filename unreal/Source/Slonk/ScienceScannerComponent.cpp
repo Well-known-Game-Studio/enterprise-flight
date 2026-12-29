@@ -768,6 +768,7 @@ void UScienceScannerComponent::FactsForVessel(const AActor* A, FScanRecord& R) c
 		case EStationStyle::Regula: Style = TEXT("Regula-type research"); break;
 		case EStationStyle::Campus: Style = TEXT("Jupiter-type research"); break;
 		case EStationStyle::Relay: Style = TEXT("Epsilon-type relay"); break;
+		case EStationStyle::NativeOrbital: Style = TEXT("Indigenous orbital"); break;
 		case EStationStyle::Ring: Style = TEXT("ring-type"); break;
 		default: break;
 		}

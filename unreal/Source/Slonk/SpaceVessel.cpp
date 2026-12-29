@@ -2,6 +2,7 @@
 #include "Misc/AutomationTest.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "StationKit.h"
+#include "SpaceCulture.h"
 #include "DynamicMeshEditor.h"
 #include "VesselDesign.h"
 #include "ShuttlecraftPawn.h"
@@ -1729,6 +1730,13 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 		SlonkDesign::BuildKlingon(BuiltClass,Seed,L,HM,GM,WarmMesh,PendingLights,PendingFloods);
 		return;
 	}
+	if (BuiltClass==EStarshipClass::Visitor && CivilizationSeed!=0)
+	{
+		WindowGlow=0.f;
+		GlowIntensity=14.f;
+		SlonkCulture::Build(*this,false,HM,GM,WarmMesh);
+		return;
+	}
 	if (BuiltClass == EStarshipClass::Freighter || BuiltClass == EStarshipClass::Visitor)
 	{
 		// Both have explicit ports. Never project a saucer window pattern onto their cargo or sails.
@@ -2693,6 +2701,13 @@ void ASpaceStation::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRandomStrea
 	const float D = SizeCm; // overall diameter
 	UDynamicMesh* WM = WarmMesh;
 	const EStationStyle S = SlonkDesign::ResolveStation(Style, Rng);
+	if (S==EStationStyle::NativeOrbital)
+	{
+		WindowGlow=0.f;
+		GlowIntensity=14.f;
+		SlonkCulture::Build(*this,true,HM,GM,WM);
+		return;
+	}
 	// Panes a little larger than a ship's, not scaled with the station (at D * 0.012 a 4 km station had 50 m
 	// windows): decks of 5.2 m at an 8 m pitch read as lit decks from the kilometres a station is seen from.
 	WindowPitch = 800.f;

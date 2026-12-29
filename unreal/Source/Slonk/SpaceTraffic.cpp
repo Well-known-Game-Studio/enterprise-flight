@@ -1,5 +1,6 @@
 #include "SpaceTraffic.h"
 #include "Fleet.h"
+#include "SpaceCulture.h"
 #include "Engine/GameInstance.h"
 #include "VesselDesign.h"
 #include "StarSystem.h"
@@ -113,7 +114,7 @@ FString ASpaceTraffic::NextShipName()
 	}
 }
 
-void ASpaceTraffic::SpawnPatrolShip(FRandomStream& Rng, const FVector& Loc, const FVector& Home, double Patrol)
+void ASpaceTraffic::SpawnPatrolShip(FRandomStream& Rng, const FVector& Loc, const FVector& Home, double Patrol, const ASpaceStation* Orbital, int32 Index)
 {
 	UWorld* World = GetWorld();
 	if (!World) { return; }
@@ -121,7 +122,15 @@ void ASpaceTraffic::SpawnPatrolShip(FRandomStream& Rng, const FVector& Loc, cons
 	const FTransform Xf(FRotator(0.f, Rng.FRandRange(0.f, 360.f), 0.f), Loc);
 	AProceduralStarship* Ship = World->SpawnActorDeferred<AProceduralStarship>(AProceduralStarship::StaticClass(), Xf, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	if (!Ship) { return; }
-	ConfigurePatrol(*Ship, NextShipName(), Rng);
+	if (Orbital)
+	{
+		Ship->CivilizationSeed=Orbital->CivilizationSeed;
+		Ship->ShipClass=EStarshipClass::Visitor;
+		Ship->Seed=Rng.RandRange(1,1<<20);
+		Ship->SizeCm=Rng.FRandRange(23500.f,48500.f);
+		Ship->VesselName=FString::Printf(TEXT("%s Patrol %d"),*Orbital->VesselName,Index+1);
+	}
+	else { ConfigurePatrol(*Ship, NextShipName(), Rng); }
 	const float Tint = Rng.FRandRange(0.55f, 0.72f);
 	Ship->HullColor = FLinearColor(Tint, Tint * Rng.FRandRange(0.98f, 1.04f), Tint * Rng.FRandRange(1.0f, 1.1f));
 	Ship->GlowColor = Rng.FRand() < 0.75f ? FLinearColor(0.35f, 0.6f, 1.0f) : FLinearColor(1.0f, 0.35f, 0.15f);
@@ -132,7 +141,7 @@ void ASpaceTraffic::SpawnPatrolShip(FRandomStream& Rng, const FVector& Loc, cons
 	Spawned.Add(Ship);
 }
 
-ASpaceVessel* ASpaceTraffic::SpawnNamedShip(const FString& Name, const FVector& Loc, bool bCivilian, bool bAlien)
+ASpaceVessel* ASpaceTraffic::SpawnNamedShip(const FString& Name, const FVector& Loc, bool bCivilian, bool bAlien, FName Group)
 {
 	UWorld* World = GetWorld();
 	if (!World) { return nullptr; }
@@ -149,6 +158,7 @@ ASpaceVessel* ASpaceTraffic::SpawnNamedShip(const FString& Name, const FVector& 
 	{
 		// Keep the encounter scale while giving the visitor its own geometry.
 		Ship->SizeCm *= 1.35f;
+		Ship->CivilizationSeed=SlonkCulture::ContactKey(Group.IsNone()?FName(*Name):Group);
 		Ship->HullColor = FLinearColor(0.39f, 0.29f, 0.50f); Ship->GlowColor = FLinearColor(0.20f, 0.65f, 0.96f);
 		Ship->WarmGlowColor = FLinearColor(0.88f, 0.34f, 0.71f);
 		Ship->HullAccentColors = { FLinearColor(0.69f, 0.45f, 0.26f), FLinearColor(0.53f, 0.62f, 0.72f) };
@@ -195,11 +205,22 @@ ASpaceStation* ASpaceTraffic::SpawnStation(const FString& Name, EStationStyle St
 	Station->Seed = Rng.RandRange(1, 1 << 20);
 	Station->VesselName = Name;
 	Station->Style = Style;
+	if (Style==EStationStyle::NativeOrbital) { Station->CivilizationSeed=SeedValue?SeedValue:1; }
 	// Spacedock-type bases are the giants; the others are a kilometre or two across.
 	Station->SizeCm = Station->Style == EStationStyle::Spacedock ? Rng.FRandRange(450000.f, 650000.f) : Rng.FRandRange(150000.f, 300000.f);
 	Station->FinishSpawning(StationXf);
 	Spawned.Add(Station);
-	SpawnPatrols(Loc, Station->SizeCm, Ships, Rng.RandRange(1, 1 << 20));
+	const int32 PatrolSeed=Rng.RandRange(1,1<<20);
+	if (Style==EStationStyle::NativeOrbital)
+	{
+		FRandomStream Local(PatrolSeed);
+		for (int32 I=0; I<Ships; ++I)
+		{
+			const FVector At=Loc+Local.GetUnitVector()*Station->SizeCm*Local.FRandRange(3.f,8.f);
+			SpawnPatrolShip(Local,At,Loc,Station->SizeCm*10.,Station,I);
+		}
+	}
+	else { SpawnPatrols(Loc,Station->SizeCm,Ships,PatrolSeed); }
 	return Station;
 }
 
@@ -232,6 +253,14 @@ void ASpaceTraffic::PopulateWith(const TArray<APlanetBody*>& Planets, FRandomStr
 		if (!bNameStationsByPlanet && Planet->GetDisplayName().Equals(TEXT("Jupiter"), ESearchCase::IgnoreCase))
 		{
 			SpawnStation(Name, EStationStyle::Campus, Loc, ShipsPerStation, Rng.RandRange(1, 1 << 20));
+		}
+		else if (bNameStationsByPlanet)
+		{
+			const int32 SystemDraw=Rng.RandRange(1,1<<20);
+			const int32 Key=SlonkCulture::WorldKey(Planet->GetPeople(),SystemDraw);
+			FRandomStream Design(SystemDraw);
+			const auto Family=Key?EStationStyle::NativeOrbital:SlonkDesign::ResolveStation(EStationStyle::Auto,Design);
+			SpawnStation(Name,Family,Loc,ShipsPerStation,Key?Key:SystemDraw);
 		}
 		else { SpawnStationAt(Name, Stock, Loc, Rng); }
 		UE_LOG(LogTemp, Log, TEXT("%s stands off a world of %.0f km, %.1f of its radii out at %.0f degrees"), *Name, Planet->RadiusKm, StationOrbitRadii, FMath::RadiansToDegrees(A));

@@ -2603,7 +2603,7 @@ void UMissionSubsystem::SpawnEventVessel(FMission& M, const FString& Name)
 	const FVector Dir = FVector(Rng.FRandRange(0.6f, 1.f), Rng.FRandRange(-0.5f, 0.5f), Rng.FRandRange(-0.2f, 0.2f)).GetSafeNormal();
 	const FVector Loc = Last.Location + Dir * Rng.FRandRange(0.8e7, 1.8e7);   // within the 300 km the ship counts as nearby
 	const bool bAlien = M.Kind == EMissionKind::Contact || M.Kind == EMissionKind::FirstContact;
-	if (ASpaceVessel* V = Traffic->SpawnNamedShip(Name, Loc, !bAlien, bAlien)) { EventHulls.Add(M.Id, V); }
+	if (ASpaceVessel* V = Traffic->SpawnNamedShip(Name, Loc, !bAlien, bAlien, M.Group)) { EventHulls.Add(M.Id, V); }
 }
 
 void UMissionSubsystem::RetireHull(int32 MissionId)
