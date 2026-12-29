@@ -25,7 +25,7 @@ namespace SlonkCulture
 	struct FIdentity
 	{
 		int32 Family,Arms;
-		double Width;
+		double Width,Hook;
 		FLinearColor Body,Trim,Light,Ports;
 	};
 
@@ -38,7 +38,7 @@ namespace SlonkCulture
 		const FLinearColor Light[]={ {.035f,.67f,1.f},{1.f,.265f,.015f},{.86f,.092f,1.f} };
 		const int32 Next=(Family+1)%3;
 		const float Blend=R.FRandRange(.01f,.36f);
-		return {Family,2*R.RandRange(2,4),R.FRandRange(.88f,1.14f),
+		return {Family,2*R.RandRange(2,4),R.FRandRange(.88f,1.14f),R.FRandRange(-.32f,.32f),
 			FMath::Lerp(Body[Family],Body[Next],Blend),FMath::Lerp(Trim[Family],Trim[Next],Blend),
 			FMath::Lerp(Light[Family],Light[Next],Blend*.68f),FMath::Lerp(FLinearColor::White,Trim[Family],.46f)};
 	}
@@ -101,6 +101,141 @@ namespace SlonkCulture
 			Spar(2,A-X*.008,A-X*.014,R*.88);
 			Spar(-1,A-X*.013,A-X*.017,R*.68);
 			Spar(1,A-X*.016,A-X*.018,R*.39);
+			const int Count=Id.Family==1?6:Id.Arms;
+			for (int I=0; I<Count; ++I)
+			{
+				const double T=2.*PI*I/Count;
+				const FVector RimPoint=A+R*.94*(Y*FMath::Cos(T)+Z*FMath::Sin(T));
+				Spar(2,RimPoint-X*.01,RimPoint+X*(Id.Family==2?.095:.052),R*.104);
+			}
+		}
+
+		// Relief on a dark shield. The same radial glyph appears at both scales.
+		void Crest(FVector C,double R)
+		{
+			Spar(1,C-Z*R*.45,C,R);
+			Rim(C,R*.92,R*.09,2);
+			const FVector Face=C+Z*R*.04;
+			const int N=Id.Arms/2+1;
+			const double Phase=Id.Family*PI/6;
+			for (int I=0; I<N; ++I)
+			{
+				const double A=Phase+2.*PI*I/N;
+				const FVector U(FMath::Cos(A),FMath::Sin(A),0),V(-U.Y,U.X,0);
+				const FVector Elbow=Face+R*(U*.54+V*Id.Hook);
+				Spar(2,Face+U*R*.19,Elbow,R*.073);
+				Spar(2,Elbow,Face+U*R*.78,R*.071);
+			}
+			Spar(-1,C,C+Z*R*.12,R*.2);
+		}
+
+		void Bridge()
+		{
+			const FVector Deck=X*.072+Z*.117;
+			Shell(1,Deck-X*.118,Deck+X*.13,.064,.029);
+			Shell(0,Deck-X*.103+Z*.015,Deck+X*.114+Z*.016,.058,.025);
+			for (int J=-4; J<=4; ++J)
+			{
+				const FVector P=Deck+Y*(.009*J)+X*(.106-.002*J*J);
+				Spar(-2,P-X*.025,P+X*.009,.003);
+			}
+			Crest(Deck+Z*.043,.039);
+		}
+
+		void Equipment(int Kit,FVector V,double Beam)
+		{
+			if (Kit==0)
+			{
+				// Flared shoulders with paired recessed emitter rails.
+				const FVector A=V*Beam-X*.19,B=V*(Beam+.10)+X*.12;
+				Shell(0,A,B,.069,.037);
+				Shell(2,A+Z*.022,B+Z*.008,.031,.019);
+				for (double S : {-1.,1.})
+				{
+					const FVector P=B+V*(S*.015)-X*.052;
+					Spar(1,P-X*.063,P+X*.13,.012);
+					Spar(2,P+X*.08,P+X*.123,.014);
+					Spar(-1,P+X*.13,P+X*.135,.008);
+				}
+			}
+			else if (Kit==1)
+			{
+				// Low slung cargo cradles with three independent canisters.
+				for (int J=-1; J<=1; ++J)
+				{
+					const FVector P=V*Beam+X*(J*.181-.042)-Z*.087;
+					Spar(1,P,P+Z*.092,.045);
+					Spar(0,P-X*.083,P+X*.083,.076);
+					for (double S : {-1.,1.})
+					{
+						const FVector End=P+X*(S*.066);
+						Spar(2,End-X*.007,End+X*.007,.081);
+						Spar(1,P+X*(S*.082),P+X*(S*.088),.052);
+					}
+					Spar(1,P+V*.067,P+V*.082,.029);
+					Spar(-2,P+V*.081,P+V*.084,.013);
+				}
+			}
+			else
+			{
+				// Twin instrument arms and outboard receiver heads.
+				const FVector P=V*(Beam+.091)+X*.226;
+				Shell(0,V*Beam-X*.055,P,.036,.031);
+				Shell(2,P-X*.082,P+X*.069,.041,.034);
+				Spar(1,P+X*.033,P+X*.148,.009);
+				Spar(-1,P+X*.144,P+X*.156,.011);
+				Spar(2,V*Beam-X*.183,Z*.176-X*.192,.012);
+			}
+		}
+
+		void SurveyArray()
+		{
+			const FVector A=Z*.176-X*.192;
+			Spar(1,-X*.192,A,.028);
+			Spar(2,A-Z*.019,A+Z*.015,.047);
+			Rim(A,.116,.013,0);
+			Rim(A,.102,.005,-1);
+			for (int J=0; J<Id.Arms; ++J)
+			{
+				const double Angle=2.*PI*J/Id.Arms;
+				const FVector U(FMath::Cos(Angle),FMath::Sin(Angle),0);
+				Spar(2,A,A+U*.118,.005);
+				Spar(1,A+U*.115,A+U*.115+Z*.042,.004);
+				Spar(-2,A+U*.115+Z*.041,A+U*.115+Z*.049,.004);
+			}
+		}
+
+		void Habitat(FVector C,FVector U,FVector V,double Height,int I)
+		{
+			// Habitation decks face outward. Keep the axial docking throat clear.
+			for (double Sign : {-1.,1.})
+			{
+				const FVector D=C+Z*Sign*(Height*.54);
+				Spar(1,D-Z*.012,D+Z*.012,.078);
+				Rim(D+Z*.012,.076,.007,0);
+				Rim(D-Z*.012,.076,.007,2);
+				for (int J=0; J<18; ++J)
+				{
+					const double A=J*(2.*PI/18.);
+					const FVector Out=U*FMath::Cos(A)+V*FMath::Sin(A);
+					Spar((J+I)%5==0?2:-2,D+Out*.063,D+Out*.085,.0036);
+				}
+			}
+			const FVector Face=C+U*.099;
+			Spar(0,Face-U*.05,Face,.042);
+			Spar(1,Face,Face+U*.009,.036);
+			Spar(2,Face+U*.008,Face+U*.013,.027);
+			Spar(1,Face+U*.012,Face+U*.014,.022);
+			for (double S : {-1.,1.})
+			{
+				const FVector Guide=Face+V*(S*.032);
+				Spar(2,Guide-U*.02,Guide+U*.025,.005);
+				Spar(-1,Guide+U*.024,Guide+U*.029,.005);
+				const FVector A=U*.252+V*(S*.048)-Z*.051;
+				Spar(1,U*.18,A,.013);
+				Shell(I%2?0:2,A-U*.066,A+U*.069,.029,.03);
+				Spar(1,A-U*.01,A+U*.003,.033);
+			}
 		}
 
 		void Ship()
@@ -110,6 +245,8 @@ namespace SlonkCulture
 			const double Ht=Id.Family==1?.089:.074;
 			Shell(0,-X*.482,X*.5,.105*Id.Width,Ht);
 			Drive(-X*.482,.053);
+			Bridge();
+			if (Kit==2) { SurveyArray(); }
 			Shell(1,-X*.205+Z*.043,X*.319+Z*.052,.076,.058);
 			Shell(2,-X*.16+Z*.065,X*.284+Z*.075,.063,.047);
 			Shell(0,-X*.074+Z*.084,X*.225+Z*.09,.052,.038);
@@ -137,6 +274,7 @@ namespace SlonkCulture
 			{
 				const FVector V=Y*Sign;
 				const FVector Root=V*B;
+				Equipment(Kit,V,B);
 				if (Id.Family==1)
 				{
 					const FVector Shoulder=Root-X*.245;
@@ -194,9 +332,11 @@ namespace SlonkCulture
 		{
 			const int32 Kit=uint32(Seed)%3;
 			const double R=.396;
-			Shell(1,-Z*.321,Z*.358,.089,.089);
+			Shell(1,-Z*.321,Z*.301,.089,.089);
 			Shell(0,-Z*.212,Z*.241,.15,.15);
 			Shell(2,Z*.131,Z*.302,.087,.087);
+			Spar(1,Z*.22,Z*.306,.051);
+			Crest(Z*.322,.067);
 			for (int I=-2; I<=2; ++I)
 			{
 				const double At=.031*I;
@@ -254,6 +394,7 @@ namespace SlonkCulture
 				Spar(1,C-Z*.027,C+Z*.027,.091);
 				Spar(2,C+Z*.022,C+Z*.034,.092);
 				Spar(-1,C-Z*.008,C+Z*.008,.093);
+				Habitat(C,U,V,Height,I);
 				Spar(-2,C+Z*(Height-.013),C+Z*(Height+.007),.012);
 				for (int J=-2; J<=2; ++J)
 				{
@@ -299,13 +440,14 @@ bool FSpaceCultureTest::RunTest(const FString&)
 	for (int32 Key : {42,43,44,-17})
 	{
 		const auto Id=Identity(Key);
-		TestTrue(TEXT("repeat identity"),Id.Light==Identity(Key).Light && Id.Arms==Identity(Key).Arms);
+		TestTrue(TEXT("repeat identity"),Id.Light==Identity(Key).Light && Id.Arms==Identity(Key).Arms && Id.Hook==Identity(Key).Hook);
 		for (int32 I=0; I<6; ++I)
 		{
 			TGuardValue<int32> Restore(SlonkMesh::CurrentMaterialID(),0);
 			FYard Yard{Id,I,36000.,NewObject<UDynamicMesh>(),NewObject<UDynamicMesh>(),NewObject<UDynamicMesh>()};
 			if (I>=3) { Yard.Station(); } else { Yard.Ship(); }
 			int32 Bad=0;
+			TestTrue(TEXT("equipment or habitat lighting"),Yard.W->GetMeshRef().TriangleCount()>300);
 			FBox Bounds(ForceInit);
 			for (auto* Part : {Yard.H,Yard.G,Yard.W})
 			{

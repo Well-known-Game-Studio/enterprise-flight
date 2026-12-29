@@ -176,14 +176,40 @@ namespace
 	}
 }
 
+static void CultureFinish(UMaterialInstanceDynamic* Mat,int32 Key,float Size,bool Station,int32 Slot)
+{
+	if (!Mat) { return; }
+	const int32 Family=uint32(Key)%3;
+	Mat->SetScalarParameterValue(TEXT("PlateRadius"),Size*.32f);
+	Mat->SetScalarParameterValue(TEXT("PlateCourses"),Station?32.f:Family==1?19.f:13.f);
+	Mat->SetScalarParameterValue(TEXT("PlateSectors"),Family==0?48.f:36.f);
+	Mat->SetScalarParameterValue(TEXT("PlateStrength"),Slot==0?.94f:Slot==2?.35f:0.f);
+	Mat->SetScalarParameterValue(TEXT("PlateRadial"),Station || Family==0?1.f:0.f);
+	Mat->SetScalarParameterValue(TEXT("PlateSeed"),float(uint32(Key)%1024));
+	Mat->SetScalarParameterValue(TEXT("PlateStyle"),Family==0?0.f:Family==1?3.f:2.f);
+	Mat->SetScalarParameterValue(TEXT("PlateShear"),Family==1?.26f:.04f);
+	Mat->SetScalarParameterValue(TEXT("PlateContrast"),Family==1?.29f:.22f);
+	Mat->SetScalarParameterValue(TEXT("PlateGloss"),.18f);
+	Mat->SetVectorParameterValue(TEXT("PlateTint"),Family==0?FLinearColor(.74f,1.f,1.38f):
+		Family==1?FLinearColor(1.34f,.88f,.69f):FLinearColor(1.26f,.73f,1.42f));
+	if (Slot>0)
+	{
+		Mat->SetScalarParameterValue(TEXT("Roughness"),Slot==1?.61f:.29f);
+		Mat->SetScalarParameterValue(TEXT("Metallic"),Slot==1?.28f:Family==2?.12f:.65f);
+	}
+}
+
 void ASpaceVessel::ApplyMaterials()
 {
+	const auto* Station=Cast<ASpaceStation>(this);
+	const auto* Ship=Cast<AProceduralStarship>(this);
+	const bool Native=(Station && Station->GetBuiltStyle()==EStationStyle::NativeOrbital) ||
+		(Ship && Ship->GetBuiltClass()==EStarshipClass::Visitor && CivilizationSeed!=0);
 	if (!HullMID)
 	{
 		if (UMaterialInterface* Mat = SlonkMaterials::LoadOrFallback(HullMaterial, TEXT("Hull"), true))
 		{
-			const auto* Ship=Cast<AProceduralStarship>(this);
-			if (Ship && SlonkDesign::UsesPlating(Ship->GetBuiltClass())) { Mat=PlatedParent(Mat); }
+			if (Native || (Ship && SlonkDesign::UsesPlating(Ship->GetBuiltClass()))) { Mat=PlatedParent(Mat); }
 			HullMID = UMaterialInstanceDynamic::Create(Mat, this);
 		}
 	}
@@ -203,6 +229,7 @@ void ASpaceVessel::ApplyMaterials()
 		HullMID->SetScalarParameterValue(TEXT("Metallic"), HullMetallic);
 		HullMID->SetScalarParameterValue(TEXT("Specular"), HullSpecular);
 		ApplyWindowParams(HullMID);
+		if (Native) { CultureFinish(HullMID,CivilizationSeed,SizeCm,Station!=nullptr,0); }
 		TArray<UMaterialInterface*> Set = { HullMID.Get() };
 		AccentMIDs.SetNum(HullAccentColors.Num());
 		for (int32 i = 0; i < HullAccentColors.Num(); ++i)
@@ -217,6 +244,7 @@ void ASpaceVessel::ApplyMaterials()
 			AccentMIDs[i]->SetScalarParameterValue(TEXT("Metallic"), HullMetallic);
 			AccentMIDs[i]->SetScalarParameterValue(TEXT("Specular"), HullSpecular);
 			ApplyWindowParams(AccentMIDs[i]);
+			if (Native) { CultureFinish(AccentMIDs[i],CivilizationSeed,SizeCm,Station!=nullptr,i+1); }
 			Set.Add(AccentMIDs[i]);
 		}
 		Hull->ConfigureMaterialSet(Set);
@@ -1968,7 +1996,8 @@ void AProceduralStarship::OnMeshesBuilt()
 	// Copies of the hull for the relativistic warp view, each with its own material instance so it can be tinted.
 	UMaterialInterface* HullMat = SlonkMaterials::LoadOrFallback(HullMaterial, TEXT("Hull"), true);
 	UMaterialInterface* GlowMat = SlonkMaterials::LoadOrFallback(GlowMaterial, TEXT("Glow"), false);
-	if (SlonkDesign::UsesPlating(Built)) { HullMat=PlatedParent(HullMat); }
+	const bool NativeVisitor=Built==EStarshipClass::Visitor && CivilizationSeed!=0;
+	if (NativeVisitor || SlonkDesign::UsesPlating(Built)) { HullMat=PlatedParent(HullMat); }
 	EchoHullMIDs.SetNum(EchoHulls.Num());
 	EchoGlowMIDs.SetNum(EchoGlows.Num());
 	for (int32 i = 0; i < EchoHulls.Num(); ++i)
@@ -2009,6 +2038,7 @@ void AProceduralStarship::OnMeshesBuilt()
 			EchoHullMIDs[i]->SetScalarParameterValue(TEXT("Metallic"), HullMetallic);
 			EchoHullMIDs[i]->SetScalarParameterValue(TEXT("Specular"), HullSpecular);
 			ApplyWindowParams(EchoHullMIDs[i]);
+			if (NativeVisitor) { CultureFinish(EchoHullMIDs[i],CivilizationSeed,SizeCm,false,0); }
 			if (SlonkDesign::IsTellarite(Built)) { TellariteFinish(EchoHullMIDs[i],SizeCm,Seed,0); }
 			if (SlonkDesign::IsVulcan(Built)) { VulcanFinish(EchoHullMIDs[i],SizeCm,Seed,0); }
 			if (SlonkDesign::IsAndorian(Built)) { AndorianFinish(EchoHullMIDs[i],SizeCm,Seed,0); }

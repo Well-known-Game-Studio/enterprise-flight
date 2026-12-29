@@ -440,6 +440,20 @@ Generated systems use the existing per-world traffic draw and native civilizatio
 
 Slonk.Vessel.SpaceCulture exercises selection, repeatability, material coverage, triangle areas and dimensions. These are exterior designs. No docking sequences, diplomacy, station interiors or saved faction records are added.
 
+## R84 — ship roles and station fittings
+
+For the R83 keys, compare the same seeds and sizes. The unsigned vessel seed modulo three selects a visual equipment layout within each family.
+
+| Remainder | Example seed | Layout | Identifying features |
+| --- | --- | --- | --- |
+| 0 | 66 | Escort | Flared shoulders with paired forward emitters |
+| 1 | 67 | Cargo | Six slung canisters with straps and service hatches |
+| 2 | 68 | Survey | Elevated array and two long outboard receivers |
+
+The ship bridge and station crown carry the same raised crest. Radial symmetry, arm angle and the bend in each stroke come from CivilizationSeed. The bend consumes a separate draw after the existing palette and proportions. Halo uses radial plating, Bastion uses weathered plates and Bloom uses overlapping scales. Accent slots retain separate finishes for the dark frames and bright trim. The existing plated material is shared with warp echoes.
+
+Inspect the orbital from outside a radial arm for paired habitat decks, service tanks, guide lights and the docking collar. The fittings are static. Traffic, weapons, cargo, sensor and docking logic are unchanged. These roles describe silhouettes and do not reassign the underlying Visitor actors.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.
