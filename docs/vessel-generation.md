@@ -595,3 +595,17 @@ The R93 review seeds retain their ring radii and camera positions. The consulate
 Both sides of each entrance carry a raised inscription based on the cruiser markings. The symbols identify the installation and side decoratively. They do not spell out Vulcan words. The entrance leaves and machinery remain fixed.
 
 The station seed sets the copper color, trim, recesses and surface roughness independently of the geometry stream. The roughness range is 0.29–0.52. The station material uses finer plate courses than the ship material. The Vulcan yard test also checks repeatable metal finishes, visible color variation across the sample and illuminated marks on both jambs.
+
+### R95 · Tellarite industrial stations
+
+Use `-SlonkYard=Tellarite -SlonkYardSeed=151` for a heavy cargo terminal. The dedicated yard selector cycles through three families. Adding three to a seed switches between standard and heavy machinery in the same family. The stations share the Tellarite ships’ satin armor, dark seals, steel frames, bronze and ceramic finishes. Green lamps trace the approach and amber lights mark occupied decks and machinery.
+
+| Family | Standard | Heavy | Review ship |
+| --- | --- | --- | --- |
+| Foundry | 150 · five furnace drums | 165 · eight furnace drums | 232 m cruiser |
+| Terminal | 166 · four racks per side and one crane | 151 · six racks per side and three cranes | 282 m freighter |
+| Mine | 152 · three ore claws | 167 · six claws and upper storage drums | 116 m tug |
+
+All three use the existing local traffic system. The foundry pairs a cruiser with a tug, the terminal a freighter with a tug, and the mine a cruiser with a freighter. The review places each of the three ships at each site for comparison. Machinery and doors are static. The scripted approaches stop short of the shutters.
+
+`Slonk.Vessel.TellariteYards` checks seeds 150–167 twice. It verifies the material slots, light meshes, triangle areas, bounds, guide lamps, patrol assignments and reproducibility. A 198 m square clearance check at the 1.8 km review scale rejects triangle bounds intruding into the approach up to 45 m ahead of the lock face.

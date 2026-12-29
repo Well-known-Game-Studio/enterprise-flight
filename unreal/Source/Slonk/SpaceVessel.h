@@ -494,6 +494,9 @@ enum class EStationStyle : uint8
 	VulcanConsulate,
 	VulcanShipyard,
 	VulcanObservatory,
+	TellariteFoundry,
+	TellariteTerminal,
+	TellariteMine,
 };
 
 /** A space station after one of the film-era installations; spins slowly. */

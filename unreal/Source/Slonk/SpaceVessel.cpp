@@ -1842,7 +1842,7 @@ static void CruiserFinish(UMaterialInstanceDynamic* Mat, bool Refit, float Lengt
 	Mat->SetVectorParameterValue(TEXT("PlateTint"),FLinearColor(1.35f,1.08f,.58f));
 }
 
-static void TellariteFinish(UMaterialInstanceDynamic* Mat,float Length,int32 Seed,int Slot)
+void SlonkDesign::TellariteFinish(UMaterialInstanceDynamic* Mat,float Length,int32 Seed,int Slot)
 {
 	if (!Mat) { return; }
 	Mat->SetScalarParameterValue(TEXT("WindowGlow"),0.f);
@@ -1953,8 +1953,8 @@ void AProceduralStarship::OnMeshesBuilt()
 	const EStarshipClass Built=GetBuiltClass();
 	if (SlonkDesign::IsTellarite(Built))
 	{
-		TellariteFinish(HullMID,SizeCm,Seed,0);
-		for (int I=0; I<AccentMIDs.Num(); ++I) { TellariteFinish(AccentMIDs[I],SizeCm,Seed,I+1); }
+		SlonkDesign::TellariteFinish(HullMID,SizeCm,Seed,0);
+		for (int I=0; I<AccentMIDs.Num(); ++I) { SlonkDesign::TellariteFinish(AccentMIDs[I],SizeCm,Seed,I+1); }
 	}
 	if (SlonkDesign::IsVulcan(Built))
 	{
@@ -2056,7 +2056,7 @@ void AProceduralStarship::OnMeshesBuilt()
 			EchoHullMIDs[i]->SetScalarParameterValue(TEXT("Specular"), HullSpecular);
 			ApplyWindowParams(EchoHullMIDs[i]);
 			if (NativeVisitor) { CultureFinish(EchoHullMIDs[i],CivilizationSeed,SizeCm,false,0); }
-			if (SlonkDesign::IsTellarite(Built)) { TellariteFinish(EchoHullMIDs[i],SizeCm,Seed,0); }
+			if (SlonkDesign::IsTellarite(Built)) { SlonkDesign::TellariteFinish(EchoHullMIDs[i],SizeCm,Seed,0); }
 			if (SlonkDesign::IsVulcan(Built)) { SlonkDesign::VulcanFinish(EchoHullMIDs[i],SizeCm,Seed,0); }
 			if (SlonkDesign::IsAndorian(Built)) { SlonkDesign::AndorianFinish(EchoHullMIDs[i],SizeCm,Seed,0); }
 			if (SlonkDesign::IsOrion(Built)) { OrionFinish(EchoHullMIDs[i],Built,SizeCm,Seed,0); }

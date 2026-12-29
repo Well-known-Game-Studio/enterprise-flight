@@ -56,6 +56,7 @@ namespace SlonkDesign
 			Class==EStarshipClass::AndorianPatrol;
 	}
 
+	void TellariteFinish(UMaterialInstanceDynamic* Mat,float Length,int32 Seed,int Slot);
 	void VulcanFinish(UMaterialInstanceDynamic* Mat,float Length,int32 Seed,int Slot);
 	void AndorianFinish(UMaterialInstanceDynamic* Mat,float Length,int32 Seed,int Slot);
 	void BuildAndorian(EStarshipClass Class, int32 Seed, float Length, UDynamicMesh* Hull,

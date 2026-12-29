@@ -381,4 +381,69 @@ bool FSlonkVulcanYardTest::RunTest(const FString&)
 	TestEqual(TEXT("Unique Vulcan layouts"),Shapes.Num(),18);
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkTellariteYardTest, "Slonk.Vessel.TellariteYards",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FSlonkTellariteYardTest::RunTest(const FString&)
+{
+	using namespace SlonkYards;
+	const EStationStyle Sites[]={EStationStyle::TellariteFoundry,EStationStyle::TellariteTerminal,EStationStyle::TellariteMine};
+	const EStarshipClass Leaders[]={EStarshipClass::TellariteCruiser,EStarshipClass::TellariteFreighter,EStarshipClass::TellariteCruiser};
+	const double Faces[]={.206,-.116,.153};
+	const double Diameter=180000.;
+	TSet<uint32> Shapes;
+	int32 Counts[3][2]={};
+	for(int Seed=150;Seed<168;++Seed)
+	{
+		const int Kind=Seed%3;
+		const auto Style=ForSpecies(TEXT("TELLARITE"),Seed);
+		TestTrue(TEXT("Tellarite species routing"),Style==Sites[Kind] && IsYard(Style));
+		TestTrue(TEXT("Local traffic"),Patrol(Style,0)==Leaders[Kind] &&
+			Patrol(Style,1)==(Kind==2?EStarshipClass::TellariteFreighter:EStarshipClass::TellariteTug));
+		const FBox Lane(FVector(Faces[Kind]+.025,-.055,-.055)*Diameter,FVector(.61,.055,.055)*Diameter);
+		uint32 First=0;
+		for(int Pass=0;Pass<2;++Pass)
+		{
+			auto* Skin=NewObject<UDynamicMesh>();
+			auto* Green=NewObject<UDynamicMesh>();
+			auto* Amber=NewObject<UDynamicMesh>();
+			Geometry(Style,Seed,Diameter,Skin,Green,Amber);
+			int Invalid=0,Blocked=0,Guides=0;
+			uint32 Hash=0;
+			for(auto* Part:{Skin,Green,Amber})
+			{
+				const auto& Mesh=Part->GetMeshRef();
+				TSet<int32> Slots;
+				for(int I:Mesh.TriangleIndicesItr())
+				{
+					const int Slot=Mesh.Attributes()->GetMaterialID()->GetValue(I);
+					Slots.Add(Slot);
+					if(Slot<0 || Slot>(Part==Skin?4:0) || !(Mesh.GetTriArea(I)>.001)) { ++Invalid; }
+					Hash=HashCombineFast(Hash,GetTypeHash(Slot));
+					FVector A,B,C;
+					Mesh.GetTriVertices(I,A,B,C);
+					if(Lane.Intersect(FBox(EForceInit::ForceInit)+A+B+C)) { ++Blocked; }
+				}
+				TestEqual(TEXT("All hull and light finishes"),Slots.Num(),Part==Skin?5:1);
+				for(int I:Mesh.VertexIndicesItr())
+				{
+					const FVector V=Mesh.GetVertex(I)/Diameter;
+					if(!(V.Size()<.61)) { ++Invalid; }
+					if(Part==Green && V.X>Faces[Kind]+.05 && V.Z<-.058) { Guides |= V.Y<0 ? 1 : 2; }
+					Hash=HashCombineFast(Hash,GetTypeHash(V));
+				}
+			}
+			TestEqual(TEXT("Paired guide lights"),Guides,3);
+			TestEqual(TEXT("Valid bounded geometry"),Invalid,0);
+			TestEqual(TEXT("Continuous clear approach"),Blocked,0);
+			if(Pass) { TestEqual(TEXT("Repeatable geometry and finishes"),Hash,First); continue; }
+			First=Hash;
+			Shapes.Add(Hash);
+			Counts[Kind][Seed%2]=Skin->GetMeshRef().TriangleCount();
+		}
+	}
+	for(const auto& Pair:Counts) { TestTrue(TEXT("Heavy variant has additional machinery"),Pair[1]>Pair[0]); }
+	TestEqual(TEXT("Unique Tellarite layouts"),Shapes.Num(),18);
+	return true;
+}
 #endif

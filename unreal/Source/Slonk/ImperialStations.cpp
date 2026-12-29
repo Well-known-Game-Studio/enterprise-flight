@@ -3,6 +3,7 @@
 #include "OrionYards.h"
 #include "AndorianYards.h"
 #include "VulcanYards.h"
+#include "TellariteYards.h"
 #include "VesselDesign.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
@@ -14,6 +15,11 @@ namespace SlonkYards
 	{
 		if (Species.Equals(TEXT("Klingon"),ESearchCase::IgnoreCase)) { return EStationStyle::KlingonFortress; }
 		if (Species.Equals(TEXT("Romulan"),ESearchCase::IgnoreCase)) { return EStationStyle::RomulanAerie; }
+		if (Species.Equals(TEXT("Tellarite"),ESearchCase::IgnoreCase))
+		{
+			const EStationStyle Sites[]={EStationStyle::TellariteFoundry,EStationStyle::TellariteTerminal,EStationStyle::TellariteMine};
+			return Sites[uint32(Seed)%3u];
+		}
 		if (Species.Equals(TEXT("Vulcan"),ESearchCase::IgnoreCase))
 		{
 			const EStationStyle Sites[]={EStationStyle::VulcanConsulate,EStationStyle::VulcanShipyard,EStationStyle::VulcanObservatory};
@@ -39,6 +45,9 @@ namespace SlonkYards
 		{
 		case EStationStyle::KlingonFortress: return TEXT("Klingon Fortress");
 		case EStationStyle::RomulanAerie: return TEXT("Romulan Aerie");
+		case EStationStyle::TellariteFoundry: return TEXT("Tellarite Foundry");
+		case EStationStyle::TellariteTerminal: return TEXT("Tellarite Cargo Terminal");
+		case EStationStyle::TellariteMine: return TEXT("Tellarite Mining Station");
 		case EStationStyle::VulcanConsulate: return TEXT("Vulcan Consulate");
 		case EStationStyle::VulcanShipyard: return TEXT("Vulcan Shipyard");
 		case EStationStyle::VulcanObservatory: return TEXT("Vulcan Observatory");
@@ -56,6 +65,11 @@ namespace SlonkYards
 	{
 		if (S==EStationStyle::KlingonFortress) { return Index%2 ? EStarshipClass::D7 : EStarshipClass::Ktinga; }
 		if (S==EStationStyle::RomulanAerie) { return Index%2 ? EStarshipClass::RomulanScout : EStarshipClass::RomulanEscort; }
+		if (IsTellariteYard(S))
+		{
+			if (Index%2) { return S==EStationStyle::TellariteMine ? EStarshipClass::TellariteFreighter : EStarshipClass::TellariteTug; }
+			return S==EStationStyle::TellariteTerminal ? EStarshipClass::TellariteFreighter : EStarshipClass::TellariteCruiser;
+		}
 		if (IsVulcanYard(S))
 		{
 			return Index%2 ? EStarshipClass::VulcanSurvey : EStarshipClass::VulcanCruiser;
@@ -75,6 +89,7 @@ namespace SlonkYards
 
 	void Finish(UMaterialInstanceDynamic* Mat,EStationStyle S,float Diameter,int32 Seed,int32 Slot)
 	{
+		if (IsTellariteYard(S)) { SlonkDesign::TellariteFinish(Mat,Diameter,Seed,Slot); return; }
 		if (IsVulcanYard(S))
 		{
 			SlonkDesign::VulcanFinish(Mat,Diameter,Seed,Slot);
@@ -451,6 +466,7 @@ namespace SlonkYards
 
 	void Geometry(EStationStyle S,int32 Seed,double Diameter,UDynamicMesh* Hull,UDynamicMesh* Lights,UDynamicMesh* Windows)
 	{
+		if (IsTellariteYard(S)) { SlonkTellariteYards::Geometry(S,Seed,Diameter,Hull,Lights,Windows); return; }
 		if (IsVulcanYard(S)) { SlonkVulcanYards::Geometry(S,Seed,Diameter,Hull,Lights,Windows); return; }
 		if (IsAndorianYard(S)) { SlonkAndorianYards::Geometry(S,Seed,Diameter,Hull,Lights,Windows); return; }
 		if (IsOrionYard(S)) { SlonkOrionYards::Geometry(S,Seed,Diameter,Hull,Lights,Windows); return; }
@@ -462,7 +478,15 @@ namespace SlonkYards
 	void Build(ASpaceStation& Station,UDynamicMesh* Hull,UDynamicMesh* Lights,UDynamicMesh* Windows)
 	{
 		const auto S=Station.GetBuiltStyle();
-		if(IsVulcanYard(S))
+		if(IsTellariteYard(S))
+		{
+			const float Steel=float(FRandomStream(Station.Seed).FRandRange(.31f,.39f));
+			Station.HullColor={Steel*1.08f,Steel*1.045f,Steel*.98f};
+			Station.HullAccentColors={{.036f,.045f,.047f},{.144f,.181f,.206f},{.62f,.302f,.086f},{.69f,.65f,.52f}};
+			Station.GlowColor={.098f,1.f,.32f};
+			Station.WarmGlowColor={1.f,.36f,.102f};
+		}
+		else if(IsVulcanYard(S))
 		{
 			const auto Patina=SlonkVulcanYards::FinishFor(Station.Seed);
 			Station.HullColor=Patina.Body;
