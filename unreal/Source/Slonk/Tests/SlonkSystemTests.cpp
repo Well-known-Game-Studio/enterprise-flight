@@ -14,6 +14,7 @@
 #include "../StarStorm.h"
 #include "../Inquest.h"
 #include "../Sentry.h"
+#include "../Ark.h"
 #include "../LostBoat.h"
 #include "../Assize.h"
 #include "../GameClock.h"
@@ -3542,6 +3543,317 @@ bool FSlonkSentryTest::RunTest(const FString& Parameters)
 			if (T.Now().bEye) { TestTrue(TEXT("set out"), T.Act(TEXT("SetOut")) && !T.Offers(TEXT("SetOut")) && T.Board().Contains(TEXT("It takes no notice of"))); }
 		}
 		TestTrue(TEXT("both"), bSounded && bHeard);
+	}
+	return true;
+}
+
+namespace
+{
+	/** The book of a ship that got away from a burned world. Nobody held an inquest on it, unless one is asked for: said so, and left so. */
+	struct FArkUnderTest
+	{
+		FSystems S;
+		FString World, Star;
+		int32 Id = -1;
+		FMissionOutcome Out;
+		FString Reply;
+		FArkUnderTest(EBurnedBy Cause, int32 Seed = 7, const TCHAR* Say = nullptr, const TCHAR* How = nullptr) : S(Seed)
+		{
+			const FString Home = S.ChartedWithWorlds(); World = Home + TEXT(" II");
+			S.Missions->AdvanceSeconds(1.5f, S.Ship(TEXT("Sol")));
+			if (Say)
+			{
+				IConsoleVariable* Case = IConsoleManager::Get().FindConsoleVariable(TEXT("slonk.Inquest.Case")); Case->Set((int32)Cause * 4, ECVF_SetByCode);
+				Id = S.Missions->RaiseInquest(World); Case->Set(-1, ECVF_SetByCode);
+				S.Missions->AdvanceSeconds(1.5f, S.Ship(Home, { World })); Act(Say); Act(How);
+			}
+			IConsoleVariable* Of = IConsoleManager::Get().FindConsoleVariable(TEXT("slonk.Ark.Cause")); Of->Set((int32)Cause, ECVF_SetByCode);
+			Id = S.Missions->RaiseArk(World); Of->Set(-1, ECVF_SetByCode);
+			if (Id >= 0) { Star = Sky()[Now().Star].Name; }
+			Tick();
+		}
+		const FMission& M() const { return *S.Missions->Find(Id); }
+		FArkCase Now() const { return SlonkArk::Taken(M().Gauges); }
+		TArray<FArkStar> Sky() const { return S.Missions->ArkSky(M()); }
+		/** Out of warp at a star; nowhere in particular with none given. */
+		void Tick(const FString& At = TEXT("Sol")) { S.Missions->AdvanceSeconds(1.5f, S.Ship(At)); }
+		void Hours(int32 N, const FString& At = TEXT("Sol")) { FCrewShipState Clock; for (int32 k = 0; k < N; k += 6) { S.Roster->DevAdvanceHours(FMath::Min(6, N - k), Clock); Tick(At); } }
+		/** All of them at a time, so that there is room for only one thing to come up in them. */
+		void Leap(int32 N, const FString& At = TEXT("Sol")) { FCrewShipState Clock; S.Roster->DevAdvanceHours(N, Clock); Tick(At); }
+		bool Act(const TCHAR* Does)
+		{
+			const FMissionStage& St = *M().Current();
+			for (int32 i = 0; i < St.Options.Num(); ++i) { if (St.Options[i].Does == FName(Does)) { return S.Missions->Act(Id, i, Out, Reply); } }
+			Reply = TEXT("no such act"); return false;
+		}
+		bool Offers(const TCHAR* Does) const { for (const FMissionOption& O : M().Current()->Options) { if (O.Does == FName(Does)) { return M().Offers(O); } } return false; }
+		bool Over(EMissionState State, const TCHAR* Exit) const { return M().State == State && M().Exit == FName(Exit); }
+		const FString& Board() const { return M().Current()->Text; }
+		/** A star that she could have reached and did not. */
+		FString Wrong() const { const TArray<FArkStar> Seen = Sky(); for (int32 i = 0; i < Seen.Num(); ++i) { if (i != Now().Star && SlonkArk::InReach(Seen, Now(), i)) { return Seen[i].Name; } } return FString(); }
+		/** Found, and gone aboard that way. */
+		bool Aboard(const TCHAR* Way) { Tick(Star); return M().Stage == 1 && Act(Way) && M().Stage == 2; }
+	};
+	const TCHAR* ArkWayName(EArkWay Way) { static const TCHAR* N[] = { TEXT("-"), TEXT("Door"), TEXT("Ends"), TEXT("Dark"), TEXT("Suits"), TEXT("Engine") }; return N[(int32)Way]; }
+	constexpr EBurnedBy ArkCauses[] = { EBurnedBy::War, EBurnedBy::Strangers, EBurnedBy::Fever, EBurnedBy::Works };
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkArkRulesTest, "Slonk.Missions.ArkRules", SLONK_TEST_FLAGS)
+bool FSlonkArkRulesTest::RunTest(const FString& Parameters)
+{
+	FSystems S; const TArray<FArkPlace> Chart = S.Missions->ArkChart();
+	TestTrue(FString::Printf(TEXT("a chart: %d stars, few enough to keep in a number"), Chart.Num()), Chart.Num() >= 16 && Chart.Num() <= 31);
+	int32 Homes = 0, Good = 0, Fair = 0; FString Said;
+	for (const FArkPlace& Home : Chart)
+	{
+		if (Home.bOurs) { continue; }
+		++Homes;
+		const TArray<FArkStar> Sky = SlonkArk::Sky(Chart, Home.Name);
+		// Their sky: every other star in it once, from the brightest down.
+		TSet<int32> Ranks; for (const FArkStar& Each : Sky) { if (Each.Rank > 0) { Ranks.Add(Each.Rank); } if (Each.Rank == 1 && Each.Off > 1.0e-3) { AddError(TEXT("the brightest is where it is")); } }
+		TestTrue(TEXT("all but their own"), Ranks.Num() == Chart.Num() - 1 && Sky.ContainsByPredicate([&](const FArkStar& Each) { return Each.Name == Home.Name && Each.Rank == 0 && Each.Ly < 1.0e-6; }));
+		for (uint32 Seed = 0; Seed < 12; ++Seed)
+		{
+			FArkCase C; C.Star = SlonkArk::Choose(Sky, Seed * 7919 + 3);
+			if (!Sky.IsValidIndex(C.Star)) { AddError(TEXT("nowhere to go from ") + Home.Name); break; }
+			const FArkStar& Went = Sky[C.Star];
+			if (Went.bOurs || Went.Rank == 0 || Went.Hue < 0) { AddError(TEXT("no star to go to: ") + Went.Name); }
+			// Every page is true of it, and the more that is read the fewer it could be.
+			int32 First = 0, All = 0;
+			for (int32 Lines = 0; Lines <= SlonkArk::AllLines; ++Lines)
+			{
+				C.Lines = Lines; const int32 Left = SlonkArk::Left(Sky, C);
+				if (!SlonkArk::CouldBe(Sky, C, C.Star)) { AddError(TEXT("it is not what the book says")); }
+				for (int32 k = 0; k < (int32)EArkLine::Count; ++k) { FArkCase More = C; More.Lines |= 1 << k; if (SlonkArk::Left(Sky, More) > Left) { AddError(TEXT("more could be it for knowing more")); } }
+				if (Lines == 3) { First = Left; } if (Lines == SlonkArk::AllLines) { All = Left; }
+			}
+			if (Seed == 0) { Good += All == 1 && First >= 3 ? 1 : 0; Fair += All <= 2 && First >= 2 ? 1 : 0; Said += FString::Printf(TEXT(" %s to %s %d, %d;"), *Home.Name, *Went.Name, First, All); }
+			C.Lines = SlonkArk::AllLines;
+			TestTrue(TEXT("in reach"), SlonkArk::InReach(Sky, C, C.Star) && SlonkArk::Reach(Went) >= Went.Ly && SlonkArk::Reach(Went) < Went.Ly + 3.0);
+			// Come to and crossed off, one is no longer what it could be.
+			for (int32 i = 0; i < Sky.Num(); ++i) { if (i != C.Star && SlonkArk::CouldBe(Sky, C, i)) { FArkCase D = C; D.Been = 1 << i; TestTrue(TEXT("one fewer"), SlonkArk::Left(Sky, D) == SlonkArk::Left(Sky, C) - 1); } }
+		}
+		// The same asked twice; and never one that is ruled out.
+		const int32 A = SlonkArk::Choose(Sky, 5), B = SlonkArk::Choose(Sky, 5, { A });
+		TestTrue(TEXT("the world's own"), A == SlonkArk::Choose(Sky, 5) && A != B);
+	}
+	AddInfo(FString::Printf(TEXT("what the first two lines leave, and the whole book:%s"), *Said));
+	TestTrue(FString::Printf(TEXT("%d of %d are a puzzle that the book answers, and %d nearly"), Good, Homes, Fair), 2 * Good >= Homes && 4 * Fair >= 3 * Homes);
+	{
+		// Who is there first, and what she takes.
+		FArkCase C; C.Rival = 20;
+		TestTrue(TEXT("nobody touched"), SlonkArk::PeopleAfter(C, 19.9) == FArkCase::Started && SlonkArk::RivalText(C, TEXT("Vasteel")).IsEmpty());
+		int32 Was = FArkCase::Started; for (int32 Day = 20; Day < 90; ++Day) { const int32 N = SlonkArk::PeopleAfter(C, Day); if (N > Was || (Day - 20) % 3 == 0 && Day < 60 && N != Was - FArkCase::Load) { AddError(TEXT("a load every third day")); } Was = N; }
+		TestTrue(TEXT("and some left, to the last"), Was == FArkCase::Started - FArkCase::Load * FArkCase::Loads && Was > 1000);
+	}
+	int32 Best = -100, Worst = 100; TSet<int32> Safe; TSet<FString> Took;
+	for (const EBurnedBy Cause : ArkCauses)
+	{
+		FArkCase C; C.Cause = Cause; C.Place = EAshesFate::Sealed; C.bSure = true;
+		Safe.Add((int32)SlonkArk::SafeWay(Cause));
+		TestTrue(TEXT("each has something to say, and something to be seen"), !SlonkArk::HailText(Cause).IsEmpty() && !SlonkArk::LookText(Cause).IsEmpty() && !SlonkArk::HarmText(Cause).IsEmpty() && !SlonkArk::AboardText(C).IsEmpty());
+		for (int32 w = 1; w < (int32)EArkWay::Count; ++w)
+		{
+			const EArkWay Way = (EArkWay)w; const bool bCosts = SlonkArk::LostBy(C, Way) + SlonkArk::HurtBy(C, Way) + SlonkArk::BlowBy(C, Way) > 0;
+			TestTrue(TEXT("one way in five costs nobody anything"), bCosts == (Way != SlonkArk::SafeWay(Cause)) && SlonkArk::LostBy(C, Way) < C.People);
+		}
+		C.Way = SlonkArk::SafeWay(Cause); C.Word = EArkWord::Log; Took.Add(SlonkArk::ToldText(C));
+		for (int32 f = 1; f < (int32)EArkFate::Count; ++f) for (int32 w = 0; w < (int32)EArkWord::Count; ++w) for (int32 p = 1; p < (int32)EAshesFate::Count; ++p) for (int32 Log = -2; Log < 4; ++Log) for (int32 Way = 1; Way < (int32)EArkWay::Count; ++Way)
+		{
+			FArkCase D = C; D.Fate = (EArkFate)f; D.Word = (EArkWord)w; D.Place = (EAshesFate)p; D.bSure = D.Place == EAshesFate::Sealed; D.Said = Log; D.Way = (EArkWay)Way; D.Star = f; D.Been = Way * 37; D.Rival = 9 + p; D.People = 200 * p; D.bSky = w & 1; D.bLooked = f & 1; D.bWorked = p & 1; D.Lines = (f * 5 + w) & SlonkArk::AllLines;
+			TArray<int32> Kept; SlonkArk::Keep(D, Kept); if (!(SlonkArk::Taken(Kept) == D)) { AddError(TEXT("not kept as it was")); return false; }
+			// (Nobody is told by the log what the log does not say, nor has it put right where it is right.)
+			if ((D.Word == EArkWord::Log && SlonkArk::LogSays(D) < 0) || (D.Word == EArkWord::True && SlonkArk::IsLogRight(D)) || (D.Word == EArkWord::Unsaid && D.Fate != EArkFate::Left && D.Fate != EArkFate::Missed)) { continue; }
+			const int32 All = SlonkArk::RegardNow(D) + SlonkArk::RegardLater(D); Best = FMath::Max(Best, All); Worst = FMath::Min(Worst, All);
+			if (D.Fate != EArkFate::Missed && SlonkArk::WordText(D, TEXT("UFC 3415")).IsEmpty()) { AddError(TEXT("no word of it")); }
+			if (D.Word != EArkWord::Unsaid && SlonkArk::ToldText(D).IsEmpty()) { AddError(TEXT("told, and nothing comes of it")); }
+			// The truth is worth more than saying nothing, and saying nothing more than what is not so.
+			if (D.Fate != EArkFate::Left && D.Fate != EArkFate::Missed && D.Word == EArkWord::Log)
+			{
+				FArkCase Gone = D; Gone.Word = EArkWord::Gone; const int32 By = SlonkArk::RegardLater(D) - SlonkArk::RegardLater(Gone);
+				if ((By > 0) != SlonkArk::IsLogRight(D)) { AddError(TEXT("the log is worth what it is worth")); }
+			}
+		}
+	}
+	TestTrue(TEXT("a different way for each, and each took it in their own way"), Safe.Num() == 4 && Took.Num() == 4 && !Safe.Contains((int32)EArkWay::Door));
+	AddInfo(FString::Printf(TEXT("regard from %d to %d"), Worst, Best));
+	TestTrue(TEXT("the best there is of it"), Best == 50 && Worst < -15);
+	{
+		// Where they go: which is best is not the same for all of them.
+		const auto Of = [](EBurnedBy Cause, EArkFate Fate, EAshesFate Place) { FArkCase C; C.Cause = Cause; C.Way = SlonkArk::SafeWay(Cause); C.Place = Place; C.Said = (int32)Cause; C.Word = EArkWord::Log; C.Fate = Fate; return SlonkArk::RegardNow(C) + SlonkArk::RegardLater(C); };
+		for (const EBurnedBy Cause : ArkCauses)
+		{
+			TestTrue(TEXT("home where it was kept for them, and never where it was sold"), Of(Cause, EArkFate::Home, EAshesFate::Sealed) > Of(Cause, EArkFate::Marked, EAshesFate::Sealed) && Of(Cause, EArkFate::Home, EAshesFate::Stripped) < Of(Cause, EArkFate::Mended, EAshesFate::Stripped));
+			TestTrue(TEXT("ground is ground, and a buoy is not much"), Of(Cause, EArkFate::Settled, EAshesFate::Let) > Of(Cause, EArkFate::Mended, EAshesFate::Let) && Of(Cause, EArkFate::Marked, EAshesFate::Let) < Of(Cause, EArkFate::Mended, EAshesFate::Let));
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkArkTest, "Slonk.Missions.Ark", SLONK_TEST_FLAGS)
+bool FSlonkArkTest::RunTest(const FString& Parameters)
+{
+	using B = EBurnedBy;
+	{
+		// What each check asks of a fresh crew: something they mostly carry, and never for certain.
+		TMap<FName, double> Odds; const int32 Ships = 24;
+		for (int32 Seed = 1; Seed <= Ships; ++Seed) { FArkUnderTest T(B::War, Seed); for (const FMissionStage& St : T.M().Stages) { for (const FMissionOption& O : St.Options) { if (!O.bSure) { Odds.FindOrAdd(O.Does) += T.S.Missions->Odds(T.M(), O) / Ships; } } } }
+		FString Said; for (const TPair<FName, double>& P : Odds) { Said += FString::Printf(TEXT(" %s %.2f"), *P.Key.ToString(), P.Value); }
+		AddInfo(TEXT("the odds:") + Said);
+		TestEqual(TEXT("the book, and her engine"), Odds.Num(), 2);
+		for (const TPair<FName, double>& P : Odds) { TestTrue(*FString::Printf(TEXT("%s is mostly carried, and not always: %.2f"), *P.Key.ToString(), P.Value), P.Value > 0.7 && P.Value < 0.99); }
+	}
+	{
+		// The book: a line at a time, and their sky; and nowhere does the board say which star it is, nor will it be steered for.
+		FArkUnderTest T(B::War); if (!TestTrue(TEXT("a book"), T.Id >= 0)) { return false; }
+		TestTrue(TEXT("nowhere yet"), T.M().TargetKind == EMissionTarget::None && T.M().TargetName.IsEmpty() && T.M().Site == T.World && !UMissionSubsystem::IsInHand(T.M()) && !T.S.Missions->IsAtArk());
+		TestTrue(TEXT("one at a time"), T.S.Missions->RaiseArk(T.World) == -1);
+		TestTrue(TEXT("not a word of which"), !T.Board().Contains(T.Star) && T.Board().Contains(TEXT("light-years")) && !T.Offers(TEXT("Work")) && !T.Offers(TEXT("Buy")));
+		TestTrue(TEXT("their sky"), T.Act(TEXT("Sky")) && !T.Offers(TEXT("Sky")) && T.Offers(TEXT("Work")));
+		for (int32 i = 0; i < T.Sky().Num(); ++i) { TestTrue(TEXT("every star she could have reached, right or not, and no other"), T.Board().Contains(TEXT("*") + T.Sky()[i].Name + TEXT("*:")) == SlonkArk::InReach(T.Sky(), T.Now(), i)); }
+		int32 Tries = 0; while (T.Offers(TEXT("Read")) && ++Tries < 20) { const int32 Was = T.Now().Lines; if (!T.Act(TEXT("Read"))) { break; } TestTrue(TEXT("a line, or none"), T.Out.bSuccess == (T.Now().Lines != Was)); }
+		TestTrue(TEXT("all of it read"), T.Now().Lines == SlonkArk::AllLines && !T.Offers(TEXT("Read")) && !T.Board().Contains(TEXT("nobody can read yet")));
+		const double Before = T.S.Roster->GetHours();
+		TestTrue(TEXT("worked out, in a day"), T.Act(TEXT("Work")) && T.S.Roster->GetHours() - Before > 23.5 && T.Out.Text.Contains(T.Star));
+		for (int32 i = 0; i < T.Sky().Num(); ++i) { TestTrue(TEXT("and only what it could be"), T.Board().Contains(TEXT("*") + T.Sky()[i].Name + TEXT("*:")) == SlonkArk::CouldBe(T.Sky(), T.Now(), i)); }
+	}
+	{
+		// To go there is the only way to know. Gone by at warp is not gone to; and nobody is found by going where she is not.
+		FArkUnderTest T(B::War); T.Act(TEXT("Sky")); const FString Wrong = T.Wrong(); const int32 Was = T.S.Missions->GetStanding();
+		if (!TestTrue(TEXT("somewhere else to look"), !Wrong.IsEmpty())) { return false; }
+		FMissionShipState By = T.S.Ship(T.Star); By.bAtWarp = true; T.S.Missions->AdvanceSeconds(1.5f, By); TestEqual(TEXT("gone by"), T.M().Stage, 0);
+		T.Tick(Wrong); TestTrue(TEXT("not there, and crossed off"), T.M().Stage == 0 && T.Now().Been != 0 && T.Board().Contains(TEXT("she is not: *") + Wrong) && !T.Board().Contains(TEXT("*") + Wrong + TEXT("*:")));
+		const int32 Lines = T.M().Log.Num(); T.Tick(Wrong); T.Tick(TEXT("Sirius")); T.Tick(UMissionSubsystem::StarOf(T.World)); TestEqual(TEXT("said the once, and of no star that she could not be at"), T.M().Log.Num(), Lines);
+		T.Tick(T.Star);
+		TestTrue(TEXT("found"), T.M().Stage == 1 && T.M().TargetKind == EMissionTarget::System && T.M().TargetName == T.Star && T.S.Missions->IsAtArk() && UMissionSubsystem::IsInHand(T.M()) && T.Now().People == FArkCase::Started && T.S.Missions->GetStanding() == Was);
+		TestTrue(TEXT("nothing is known of her"), T.Board().Contains(TEXT("- Nothing.")) && T.Act(TEXT("Hail")) && T.Act(TEXT("Look")) && !T.Offers(TEXT("Look")) && T.Board().Contains(SlonkArk::LookText(B::War)) && !T.Board().Contains(TEXT("- Nothing.")));
+	}
+	{
+		// The other ship that has read it goes there too, and what she has had by then she has had.
+		FArkUnderTest T(B::Fever); const int32 Days = T.Now().Rival + 4;
+		T.Hours(24 * Days); TestTrue(TEXT("the days are on the board"), T.Board().Contains(FString::Printf(TEXT("*%d days*"), Days)));
+		T.Tick(T.Star); TestTrue(FString::Printf(TEXT("%d of them left"), T.Now().People), T.Now().People == FArkCase::Started - 2 * FArkCase::Load && T.Board().Contains(TEXT("was here before us")));
+		FArkUnderTest U(B::Fever); U.Hours(24 * 90 + 6); TestTrue(TEXT("and after ninety nobody is looking"), U.Over(EMissionState::Expired, TEXT("Missed")) && U.M().Regard == FMission::NoRegard);
+	}
+	for (const B Cause : ArkCauses)
+	{
+		// The one way that is safe; and what any other does.
+		const EArkWay Safe = SlonkArk::SafeWay(Cause);
+		FArkUnderTest T(Cause); TestTrue(TEXT("aboard"), T.Aboard(ArkWayName(Safe)));
+		TestTrue(TEXT("nobody the worse"), T.Now().People == FArkCase::Started && T.Board().Contains(TEXT("four thousand")) && !T.Offers(TEXT("Home")) && !T.Offers(TEXT("Mend")) && !T.Offers(TEXT("Settle")));
+		FArkUnderTest U(Cause); TestTrue(TEXT("aboard, at the door"), U.Aboard(TEXT("Door")));
+		TestTrue(TEXT("and what it cost"), U.Now().People == FArkCase::Started - SlonkArk::LostBy(T.Now(), EArkWay::Door) && U.Out.Text.Contains(SlonkArk::HarmText(Cause)));
+		// (Nobody had looked into it: there is nothing in the log, and what it was can be seen.)
+		TestTrue(TEXT("nothing in the log"), !T.Offers(TEXT("TellLog")) && T.Offers(TEXT("TellTrue")) && T.Act(TEXT("TellTrue")) && T.Out.Text.Contains(TEXT("Our own log is put right")) && !T.Offers(TEXT("TellGone")) && T.Offers(TEXT("Home")));
+		const int32 Was = T.S.Missions->GetStanding();
+		TestTrue(TEXT("home, where it was kept"), T.Act(TEXT("Home")) && T.Over(EMissionState::Completed, TEXT("Home")) && T.S.Missions->GetStanding() - Was == 20);
+		U.Act(TEXT("TellTrue")); const int32 Is = U.S.Missions->GetStanding(); U.Act(TEXT("Mark")); TestTrue(TEXT("a buoy, after that"), U.Over(EMissionState::Completed, TEXT("Marked")) && U.S.Missions->GetStanding() == Is);
+		T.Hours(80); TestTrue(FString::Printf(TEXT("and the word of it: %d, %s"), T.M().Regard, *T.M().Log.Last()), T.M().Regard == 40 && T.M().FollowAtHours == 0.0 && T.M().Log.Last().Contains(TEXT("Word of it")));
+	}
+	{
+		// What the log has: put down rightly and kept, or wrongly and sold.
+		FArkUnderTest T(B::Works, 7, TEXT("Say3"), TEXT("Seal")); TestTrue(TEXT("on the board of the first"), T.M().Kind == EMissionKind::Ark && T.Now().bSure && T.Aboard(TEXT("Engine")) && T.Offers(TEXT("TellLog")) && !T.Offers(TEXT("TellTrue")));
+		FArkUnderTest U(B::Works, 7, TEXT("Say0"), TEXT("Let"));
+		TestTrue(TEXT("sold, and she has the pages"), !U.Now().bSure && U.Now().Rival < T.Now().Rival && U.Offers(TEXT("Buy")) && U.Now().Lines == 3);
+		const int32 Was = U.S.Missions->GetStanding(); TestTrue(TEXT("bought"), U.Act(TEXT("Buy")) && U.Now().Lines == SlonkArk::AllLines && U.S.Missions->GetStanding() - Was == -5 && !U.Offers(TEXT("Buy")) && !U.Offers(TEXT("Read")));
+		TestTrue(TEXT("our log, and what it was"), U.Aboard(TEXT("Engine")) && U.Offers(TEXT("TellLog")) && U.Offers(TEXT("TellTrue")) && U.Board().Contains(TEXT("a war among themselves")) && U.Board().Contains(TEXT("a thing of their own that failed")));
+		TestTrue(TEXT("told what was not so"), U.Act(TEXT("TellLog")) && U.Out.Text.Contains(TEXT("not how they had heard it")) && U.Board().Contains(TEXT("that it was a war")));
+		FArkUnderTest V(B::Fever, 7, TEXT("SayNone"), TEXT("Rob")); TestTrue(TEXT("a page more in our own hold; and nothing in the log"), V.Now().Has(EArkLine::Suns) && !V.Offers(TEXT("Buy")) && V.Aboard(TEXT("Suits")) && !V.Offers(TEXT("TellLog")) && V.Offers(TEXT("TellTrue")));
+	}
+	{
+		// Ground, where there is some: a settlement from then on. And she can be mended, by a crew that has it in them.
+		FArkUnderTest T(B::War); T.S.Exploration->Chart(T.Star, false); T.S.Exploration->SetWorldsForTest(T.Star, { T.Star + TEXT(" I"), T.Star + TEXT(" II") }, { T.Star + TEXT(" II") });
+		TestTrue(TEXT("ground"), T.Aboard(TEXT("Ends")) && T.Act(TEXT("TellGone")) && T.Offers(TEXT("Settle")) && T.Act(TEXT("Settle")) && T.Over(EMissionState::Completed, TEXT("Settled")));
+		const FSettlement* Theirs = T.S.Frontier->Find(T.Star, ESettlementKind::Colony); TestTrue(TEXT("and they are on it"), Theirs && Theirs->Population == FArkCase::Started && Theirs->World == T.Star + TEXT(" II") && !Theirs->Name.IsEmpty());
+		FString Taken; TestFalse(TEXT("somebody's, now"), T.S.Frontier->CanSettle(T.Star, Taken));
+		bool bMended = false;
+		for (int32 Seed = 1; Seed <= 12 && !bMended; ++Seed) { FArkUnderTest U(B::Strangers, Seed); U.Aboard(TEXT("Dark")); U.Act(TEXT("TellNothing")); for (int32 k = 0; k < 4 && U.M().IsOpen(); ++k) { U.Act(TEXT("Mend")); } if (!U.M().IsOpen()) { bMended = true; TestTrue(TEXT("mended, and gone"), U.Over(EMissionState::Completed, TEXT("Mended"))); U.Hours(80); TestTrue(TEXT("calling home still"), U.M().Regard == 25 + 5 && U.M().Log.Last().Contains(TEXT("still call home"))); } }
+		TestTrue(TEXT("by somebody"), bMended);
+	}
+	{
+		// Gone away from; given up; and the board given up before anybody is found, which is nobody's business but the captain's.
+		FArkUnderTest T(B::War); T.Tick(T.Star); const int32 Was = T.S.Missions->GetStanding(); T.Tick(); TestTrue(TEXT("left"), T.Over(EMissionState::Failed, TEXT("Left")) && T.S.Missions->GetStanding() - Was == -10);
+		FArkUnderTest U(B::War); U.Aboard(TEXT("Ends")); TestTrue(TEXT("given up"), U.S.Missions->Abandon(U.Id, U.Reply) && U.Over(EMissionState::Failed, TEXT("Left")) && U.M().Regard == -5);
+		FArkUnderTest V(B::War); const int32 Is = V.S.Missions->GetStanding(); TestTrue(TEXT("not gone to"), V.S.Missions->Abandon(V.Id, V.Reply) && V.M().State == EMissionState::Abandoned && V.S.Missions->GetStanding() == Is);
+		V.Hours(80); TestTrue(TEXT("and not asked again"), !V.M().IsOpen());
+	}
+	{
+		// Taken up again after a load. The days that have gone by have gone by, on any calendar; and one that was found is found, and
+		// there are the days to go back to her in.
+		// (A fold in time in the days that go by holds everything off, as it should: a ship that meets one is not the ship for this.)
+		bool bSeen = false;
+		for (int32 Seed = 1; Seed <= 12 && !bSeen; ++Seed)
+		{
+			FArkUnderTest T(B::War, Seed); T.Leap(24 * 5); FMission* M = const_cast<FMission*>(&T.M()); const double Gone = M->ComeDays;
+			if (T.S.Missions->IsHeldInTime()) { continue; }
+			TestTrue(TEXT("five days"), FMath::IsNearlyEqual(Gone, 5.0, 0.1));
+			T.S.Missions->DevTakeUpAgain(); M->OfferedStardate += 40.0; T.Tick(); TestTrue(TEXT("five days still"), FMath::IsNearlyEqual(T.M().ComeDays, Gone, 0.01) && FMath::IsNearlyEqual(T.M().DeadlineStardate - T.S.Roster->GetStardate(), SlonkArk::DaysToFind - Gone, 0.1));
+			T.Aboard(TEXT("Ends")); T.S.Missions->DevTakeUpAgain(); T.Tick(); T.Tick();
+			TestTrue(TEXT("open, and nobody blamed"), T.M().IsOpen() && T.M().Stage == 2 && !T.S.Missions->IsAtArk() && !UMissionSubsystem::IsInHand(T.M()));
+			TestTrue(TEXT("nothing from here"), !T.Act(TEXT("TellGone")));
+			T.Leap(24); if (T.S.Missions->IsHeldInTime()) { continue; }
+			bSeen = true; T.Tick(T.Star); TestTrue(TEXT("back"), T.S.Missions->IsAtArk() && T.Act(TEXT("TellGone")));
+		}
+		TestTrue(TEXT("a ship that nothing held"), bSeen);
+		FArkUnderTest U(B::War); U.Tick(U.Star); U.S.Missions->DevTakeUpAgain(); U.Tick(); U.Tick(); U.Hours(24 * 12); TestTrue(TEXT("not gone back to"), U.Over(EMissionState::Failed, TEXT("Left")));
+		// (And one taken up again with the ship there goes on as it was.)
+		FArkUnderTest V(B::War); V.Tick(V.Star); V.S.Missions->DevTakeUpAgain(); V.Tick(V.Star); V.Tick(V.Star); TestTrue(TEXT("as it was"), V.M().Stage == 1 && V.S.Missions->IsAtArk());
+	}
+	{
+		// A star that is given a name keeps its place, in the book and on the board.
+		FArkUnderTest T(B::War); T.S.Exploration->Chart(T.Star, false); FString Why;
+		if (TestTrue(TEXT("named"), T.S.Exploration->Name(T.Star, TEXT("Hazel"), Why))) { TestEqual(TEXT("the same star"), T.Sky()[T.Now().Star].Name, FString(TEXT("Hazel"))); T.Tick(TEXT("Hazel")); TestTrue(TEXT("and she is at it"), T.M().Stage == 1 && T.M().TargetName == TEXT("Hazel")); }
+	}
+	{
+		// In a loop in time nothing that is read stays read, and no star is come to.
+		FArkUnderTest T(B::War); T.S.Missions->DevSpawn(EMissionKind::TimeLoop, EMissionSource::Event);
+		TestTrue(TEXT("not in here"), T.S.Missions->IsHeldInTime() && !T.Act(TEXT("Sky")) && T.Reply.Contains(TEXT("outlast the loop")));
+		T.Tick(T.Star); TestEqual(TEXT("nor found"), T.M().Stage, 0);
+	}
+	{
+		// How there comes to be a book: with the last word of an inquest where nothing is left running, or with the last word of what was;
+		// and not where the place was let sleep, nor of one that was taken; and the once.
+		for (const B Cause : { B::War, B::Strangers, B::Taken }) for (const TCHAR* How : { TEXT("Seal"), TEXT("Quiet"), TEXT("Let") })
+		{
+			const auto Find = [](const FInquestUnderTest& T, EMissionKind Kind) -> const FMission* { for (const FMission& M : T.S.Missions->GetMissions()) { if (M.Kind == Kind) { return &M; } } return nullptr; };
+			const auto Wait = [](FInquestUnderTest& T, int32 Hours) -> bool
+			{
+				FCrewShipState Clock; T.S.Roster->DevAdvanceHours(Hours, Clock);
+				for (int32 k = 0; k < 4; ++k)
+				{
+					T.Tick(false); if (T.S.Missions->IsHeldInTime()) { return false; }
+					TArray<int32> Ids; for (const FMission& M : T.S.Missions->GetMissions()) { if (UMissionSubsystem::IsInHand(M)) { Ids.Add(M.Id); } }
+					for (const int32 Id : Ids) { T.S.Missions->Abandon(Id, T.Reply); }
+				}
+				for (const FMission& M : T.S.Missions->GetMissions()) { if (UMissionSubsystem::IsInHand(M)) { return false; } }
+				return true;
+			};
+			const bool bWants = Cause != B::Taken && FCString::Strcmp(How, TEXT("Quiet")) != 0;
+			bool bSeen = false;
+			for (int32 Seed = 1; Seed <= 16 && !bSeen; ++Seed)
+			{
+				FInquestUnderTest T(Cause, 0, Seed); T.Act(TEXT("Say0")); if (!TestTrue(TEXT("the inquest closed"), T.Act(How) && !T.M().IsOpen())) { return false; }
+				if (!Wait(T, 80) || !Wait(T, 95)) { continue; }
+				if (Cause == B::War && bWants)
+				{
+					// Something woke first, and there is no book till that is over.
+					const FMission* Ring = Find(T, EMissionKind::Sentry); if (!Ring) { continue; }
+					TestTrue(TEXT("one thing at a time"), Ring->IsOpen() && Find(T, EMissionKind::Ark) == nullptr);
+					T.S.Missions->Abandon(Ring->Id, T.Reply);
+					if (!Wait(T, 80)) { continue; }
+				}
+				if (!Wait(T, 95) || !Wait(T, 10)) { continue; }
+				bSeen = true;
+				const FMission* M = Find(T, EMissionKind::Ark);
+				TestTrue(*FString::Printf(TEXT("%s, %s: %s"), SlonkInquest::SaidText((int32)Cause), How, bWants ? TEXT("a book") : TEXT("no book")), (M != nullptr) == bWants);
+				if (!M) { continue; }
+				const FArkCase C = SlonkArk::Taken(M->Gauges);
+				TestTrue(TEXT("of that world, and what burned it"), M->Site == T.World && C.Cause == Cause && C.Said == 0 && C.bSure == (FCString::Strcmp(How, TEXT("Seal")) == 0) && M->Astern == T.M().Astern);
+				Wait(T, 200); int32 N = 0; for (const FMission& Each : T.S.Missions->GetMissions()) { N += Each.Kind == EMissionKind::Ark ? 1 : 0; }
+				TestEqual(TEXT("the once"), N, 1);
+			}
+			TestTrue(*FString::Printf(TEXT("a ship that nothing else held: %s, %s"), SlonkInquest::SaidText((int32)Cause), How), bSeen);
+		}
 	}
 	return true;
 }

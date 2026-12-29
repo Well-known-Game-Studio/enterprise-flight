@@ -78,6 +78,11 @@ public:
 	const FCatalogueEntry* PickSystem(ESettlementKind Kind, FRandomStream& R, FString& OutWorld, const TSet<FString>* ExcludeSystems = nullptr) const;
 	/** Found it: the station spawned or the world lit, the record kept, the bridge told. Null when it may not be. */
 	const FSettlement* Found(ESettlementKind Kind, const FString& SystemName, const FString& World, double People = 0.0, bool bOrdered = false);
+	/** Ground in the system that people who are not ours could live on: a habitable world with nobody on it, in a system with no colony.
+	 *  (They want no outpost first: they have come in a ship of their own.) */
+	bool CanSettle(const FString& SystemName, FString& OutWorld) const;
+	/** They are put down on it: a colony like any other from then on, but for who they are (Of: the world they came from). */
+	const FSettlement* Settle(const FString& SystemName, double People, const FString& Of);
 	/** A starbase's works are done: commissioned, its patrol ships out. False with hours still to go. */
 	bool Commission(const FString& SystemName, FString& OutWhy);
 	/** A world was struck: the colony loses most of its people (all, if small); the evacuation halves the dead. */
@@ -115,6 +120,7 @@ public:
 	void InitForTest(UMissionSubsystem* InMissions, UExplorationSubsystem* InExploration);
 
 private:
+	const FSettlement* Keep(FSettlement&& S);
 	void Load();
 	void Save();
 	FSettlement* FindMutable(const FString& SystemName, ESettlementKind Kind);

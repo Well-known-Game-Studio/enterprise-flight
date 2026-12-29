@@ -633,7 +633,81 @@ done, but it does not say which answer is the right one: that is in what the thi
 
 **What is left for later missions**: `Runs.Known`; and what became of the thing, in the mission's own record.
 
-## 14. Later
+## 14. A puzzle on the star chart: where they went
+
+Some of the worlds that burned were left by somebody first. Where it was a war, strangers, a fever or a machine that failed
+(`SlonkArk::Leaves`: a world that was taken let nobody go), a book turns up a day or three after the last word of what still ran
+over the place; or after the last word of the inquest, where it was strangers, who leave nothing running (`BookTurnsUp`). It is the
+book of a ship, kept by those who built her and were not going, and it says where she was bound, in the words of people who had
+their own names for the stars. There is none where the captain left the place out of the log: nobody has been there to find it. The
+rules are in `Ark.h`, with nothing of the world in them.
+
+**The first half is a star.** The book has five lines about it. Each is a true thing about one star of our own chart as it stood in
+*their* sky, worked out from where the stars are:
+
+| The book has | Is read against |
+| --- | --- |
+| how far she could go | the distance from the burned world's sun |
+| the sun they wanted | small and red, orange, yellow, white |
+| one sun or two | the star's companion |
+| how far off the brightest star they had | the angle between the two, in eighths of a turn |
+| how bright it was | its place among the stars of that sky, two either way |
+
+The first two are copied out before the captain is called. From most burned worlds they leave three or four stars, and the whole
+book leaves one (`Choose` looks for a star that makes it so). A star that people of ours live by is none of them: she would have
+been seen.
+
+| What can be done | Hours | |
+| --- | --- | --- |
+| Read more of the book | 2 | a check at 85, for the next line of it. It can be tried again |
+| Lay their sky over our chart | 1 | certain. The board then has every star she could have reached, as they saw it: how far, what suns, how bright, how far from the brightest. Which of them it is, is for the captain to read off |
+| Have it worked out which it could be | 24 | certain, once their sky is there. The board then has only those that all of the lines read so far fit |
+| Buy the rest of it | 1 | certain, and only where the place was let go or sold: the salvager has every page. For 5 of Starfleet's regard |
+
+Where the best of the place is in our own hold, one line more is read already.
+
+There is no list of answers to press. The ship *goes* there. A star where there is nothing is crossed off the board, and what it
+cost is the voyage; the board never names the right one, nor can it be steered for. The salvager who had a claim on the place has
+read the book too, and is as long on the way as anybody would be, after making up her mind for six days (fourteen, where a buoy was
+set and she has only what she remembers). From then on she takes two hundred of them off every third day, to be sold: there were
+four thousand. After ninety days nobody is looking any longer. The board has the days that have gone by; how many are left in her
+nobody knows till she is found.
+
+**The second half is the ship** (`AArk`): a mile of her, a drum that turns and an engine that has gone cold, and very few lamps. What
+burned home is what is the matter aboard. A captain who held the inquest well knows what to look for, and one who wrote down the
+wrong thing is led wrong by the ship's own log, till she is gone over from outside:
+
+| What burned home | How she is found | The way aboard | Any other way |
+| --- | --- | --- | --- |
+| A war | two voices, each of which says not to listen to the other | at both ends at once | the half that was not come to shuts the valve: a quarter are lost |
+| Strangers | nobody answers, and the lamps go out | lie off dark and silent till they come | she lights her engine alongside: a tenth lost, and 40 to the ship |
+| A fever | asked whether we are all well, and since when | in suits, and nobody let in or out | six of ours are down with it |
+| A failed machine | they are warm, and have always been warm | in by the engine, and its fire put out first | it goes: a third lost, two of ours hurt, and 25 to the ship |
+
+Hailing her costs nothing; going over her from outside takes an hour and is certain. The first says what the second explains. Going
+in at the door, like anybody, is right for none of them.
+
+**And then they ask what became of home**, and there is what to do with them. The board says beforehand what each would mean, and
+does not say which is right.
+
+| They are told | Later |
+| --- | --- |
+| what our log has | 10; or −10 where the log has it wrong and nobody has put it right |
+| what it was, and our log put right (where it is wrong, or could not say) | 10, and 5 less at once |
+| that there is nobody there | 3 |
+| that it does not answer | −5 |
+
+| They go | Later |
+| --- | --- |
+| home | 10 where the place was kept for them, −15 where it was sold or emptied; −10 if they were not told what they would see |
+| down to a world here, if there is one that nobody has | 15, and there is a settlement there from then on (`UFrontierSubsystem::Settle`). People whose machine burned their world begin to build another, if nobody has told them (−5) |
+| on, in their own ship, mended (a check at 84, 4 hours) | 5; 10 for those who would open to nobody, and those who cannot be let out among others |
+| nowhere, with a buoy by them | −5, and 15 less at once |
+
+Finding them is worth 25 at once, 15 less if it was at their cost. Gone away from with nobody spoken to is −10, and −5 with them
+half known. Taken up again after a load, a ship that was found is still found, and there are the days to go back to her in.
+
+## 15. Later
 
 Options that need a real away party in the field (the shuttle down, people on foot: the crew figures and the
 interiors first), events between systems and at warp, missions that chain (a smuggler's manifest leads to a

@@ -61,6 +61,7 @@ Most missions are one to three situations and a few choices. A rarer kind is a p
 | A storm on its way | a star has flared, and a world with cities is in the way |
 | Who burned them | every city on a world went to glass, and there are ten hours to work out why |
 | What still runs | people are digging on that world, and something over it fires on whatever it does not know |
+| Where they went | four thousand of them got away, and their book says to which star, by the names that they had for the stars |
 
 ## Science
 

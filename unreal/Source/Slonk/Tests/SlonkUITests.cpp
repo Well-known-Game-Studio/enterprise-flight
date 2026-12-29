@@ -16,6 +16,7 @@
 #include "../MissionPanel.h"
 #include "../Missions.h"
 #include "../Sentry.h"
+#include "../Ark.h"
 #include "../MsdPanel.h"
 #include "../SlonkUIRoot.h"
 #include "../StarChartPanel.h"
@@ -24,6 +25,7 @@
 #include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
+#include "Components/RichTextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -119,7 +121,7 @@ namespace
 			}
 		}
 		/** The ship in the Sol system, with this in hailing range. */
-		void At(const FString& Name) { FMissionShipState Here; Here.SystemName = TEXT("Sol"); Here.Nearby.Add(Name); Missions->AdvanceSeconds(0.f, Here); }
+		void At(const FString& Name, const FString& System = TEXT("Sol")) { FMissionShipState Here; Here.SystemName = System; Here.Nearby.Add(Name); Missions->AdvanceSeconds(System == TEXT("Sol") ? 0.f : 1.5f, Here); }
 		static FSlateRect Rect(const UWidget* W) { return W->GetCachedGeometry().GetLayoutBoundingRect(); }
 		static bool Within(const FSlateRect& A, const FSlateRect& B, float Slack = 1.5f) { return A.Left >= B.Left - Slack && A.Top >= B.Top - Slack && A.Right <= B.Right + Slack && A.Bottom <= B.Bottom + Slack; }
 		static FString Said(const FSlateRect& R) { return FString::Printf(TEXT("(%.0f, %.0f to %.0f, %.0f)"), R.Left, R.Top, R.Right, R.Bottom); }
@@ -213,6 +215,13 @@ namespace
 		{
 			bool bFound = false;
 			Panel->WidgetTree->ForEachWidget([&](UWidget* W) { const UTextBlock* T = Cast<UTextBlock>(W); bFound = bFound || (T && Out(T) && T->GetText().ToString().Equals(Words, ESearchCase::IgnoreCase)); });
+			return bFound;
+		}
+		/** And these somewhere in the text of the page, a paragraph of it or its line of what is due. */
+		bool Tells(const FString& Words) const
+		{
+			bool bFound = false;
+			Panel->WidgetTree->ForEachWidget([&](UWidget* W) { const UTextBlock* T = Cast<UTextBlock>(W); const URichTextBlock* P = Cast<URichTextBlock>(W); bFound = bFound || (T && T->GetText().ToString().Contains(Words)) || (P && P->GetText().ToString().Contains(Words)); });
 			return bFound;
 		}
 		/** The rows of a list cover all of the place it has, each where it is seen to be. */
@@ -649,12 +658,13 @@ bool FSlonkUIMissionsTest::RunTest(const FString& Parameters)
 		UMissionPanel* P = S.Open<UMissionPanel>();
 		for (int32 k = 0; k < (int32)EMissionKind::Count; ++k)
 		{
-			// (The inquest first, and what still runs: their hours are not begun in a loop in time, and the loop, once here, stays.)
-			static_assert((int32)EMissionKind::Inquest + 2 == (int32)EMissionKind::Count, "the two that are opened first are the last two there are");
-			const EMissionKind Kind = k == 0 ? EMissionKind::Inquest : k == 1 ? EMissionKind::Sentry : (EMissionKind)(k - 2);
+			// (The inquest first, what still runs, and where they went: their hours are not begun in a loop in time, and the loop, once
+			// here, stays.)
+			static_assert((int32)EMissionKind::Inquest + 3 == (int32)EMissionKind::Count, "the three that are opened first are the last three there are");
+			const EMissionKind Kind = k == 0 ? EMissionKind::Inquest : k == 1 ? EMissionKind::Sentry : k == 2 ? EMissionKind::Ark : (EMissionKind)(k - 3);
 			// (There is no burned world here to find one at: one is named.)
-			const bool bBurned = Kind == EMissionKind::Inquest || Kind == EMissionKind::Sentry;
-			const int32 Id = bBurned ? S.Missions->DevSpawnAt(Kind, EMissionSource::Event, Kind == EMissionKind::Inquest ? TEXT("Ashfall II") : TEXT("Ashfall III"), FString()) : S.Missions->DevSpawn(Kind, EMissionSource::Event);
+			const bool bBurned = Kind == EMissionKind::Inquest || Kind == EMissionKind::Sentry || Kind == EMissionKind::Ark;
+			const int32 Id = bBurned ? S.Missions->DevSpawnAt(Kind, EMissionSource::Event, Kind == EMissionKind::Inquest ? FString(TEXT("Ashfall II")) : Kind == EMissionKind::Sentry ? FString(TEXT("Ashfall III")) : S.Exploration->GetCatalogue()[0].Designation + TEXT(" II"), FString()) : S.Missions->DevSpawn(Kind, EMissionSource::Event);
 			const FMission* M = S.Missions->Find(Id);
 			if (!M) { TestTrue(*FString::Printf(TEXT("%s: one to open"), *UMissionSubsystem::KindName(Kind)), !bBurned); continue; }
 			const FString Name = FString::Printf(TEXT("%s, %d more"), *UMissionSubsystem::KindName(Kind), Crowd);
@@ -726,6 +736,25 @@ bool FSlonkUIMissionsTest::RunTest(const FString& Parameters)
 					P->ClickButton(Lamps.Text); S.Frames(0.4f);
 					TestFalse(*(Name + TEXT(": and that is not said of what is ordered now")), S.Reads(TEXT("Not done")));
 				}
+			}
+			// The days that have gone by, their sky laid out star by star, and then the ship herself: each page with every choice on it.
+			if (Kind == EMissionKind::Ark)
+			{
+				TestTrue(*(Name + TEXT(": no days gone yet")), S.Tells(TEXT("The book was opened today")));
+				const auto Do = [&](const TCHAR* Does) { const TArray<FMissionOption>& O = M->Current()->Options; FMissionOutcome Out; FString Said; const int32 i = O.IndexOfByPredicate([Does](const FMissionOption& Each) { return Each.Does == FName(Does); }); return i != INDEX_NONE && S.Missions->Act(Id, i, Out, Said); };
+				const auto Choices = [&](const FString& Page)
+				{
+					S.Frames(1.2f); S.Reachable(*this, Page);
+					for (int32 i = 0; i < M->Current()->Options.Num(); ++i) { if (M->Offers(M->Current()->Options[i])) { P->ChooseOption(i); S.Frames(0.15f); S.Reachable(*this, FString::Printf(TEXT("%s, choice %d"), *Page, i)); } }
+				};
+				TestTrue(*(Name + TEXT(": their sky")), Do(TEXT("Sky"))); Choices(Name + TEXT(", their sky"));
+				const TArray<FArkStar> Sky = S.Missions->ArkSky(*M); const FString Star = Sky[SlonkArk::Taken(M->Gauges).Star].Name;
+				TestTrue(*(Name + TEXT(": the star is there to be read")), S.Tells(Star));
+				S.At(FString(), Star); S.Frames(0.3f); S.At(FString(), Star);
+				TestEqual(*(Name + TEXT(": found")), M->Stage, 1); Choices(Name + TEXT(", alongside"));
+				TestTrue(*(Name + TEXT(": and it says so")), S.Tells(TEXT("She is here, and in no hurry")));
+				Do(TEXT("Hail")); Do(TEXT("Look")); Choices(Name + TEXT(", looked over"));
+				Do(TEXT("Door")); Choices(Name + TEXT(", aboard")); Do(TEXT("TellGone")); Choices(Name + TEXT(", told"));
 			}
 			// The hours there are till the salvager comes, and that she has.
 			if (Kind == EMissionKind::Inquest)

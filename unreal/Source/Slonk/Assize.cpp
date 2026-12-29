@@ -10,6 +10,7 @@
 #include "StarStorm.h"
 #include "Inquest.h"
 #include "Sentry.h"
+#include "Ark.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Missions.h"
 #include "SlonkGameMode.h"
@@ -143,6 +144,14 @@ int32 SlonkAssize::FactsOf(const FMission& M)
 		if (S.Fate == ESentryFate::Open) { return 0; }
 		const bool bStayed = S.Fate != ESentryFate::Left || S.bUp, bHarm = SlonkSentry::RegardLater(S) < 0;
 		return AssizeRow(bStayed, bStayed && !bHarm && S.Lost() < 6, S.Lost() == 0 && !bHarm, false, true);
+	}
+	case EMissionKind::Ark:
+	{
+		// By how they were come to, and what came of them after. Nobody had called, and nobody had ordered it.
+		const FArkCase C = SlonkArk::Taken(M.Gauges);
+		if (C.Fate == EArkFate::Open || C.Fate == EArkFate::Missed) { return 0; }   // (never come to)
+		const bool bStayed = C.Fate != EArkFate::Left, bHarm = SlonkArk::RegardLater(C) < 0, bUnhurt = C.Way == EArkWay::None || C.Way == SlonkArk::SafeWay(C.Cause);
+		return AssizeRow(bStayed, bStayed && !bHarm && bUnhurt, bUnhurt && !bHarm, false, false);
 	}
 	default: break;
 	}

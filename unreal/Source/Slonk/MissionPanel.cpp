@@ -265,6 +265,12 @@ void UMissionPanel::Due(const FMission& M, FString& Figure, FString& Word) const
 		const bool bAny = SlonkSentry::Taken(M.Gauges).People > 0;
 		Figure = bAny ? TEXT("Up") : TEXT("None"); Word = bAny ? TEXT("they are out") : TEXT("got out"); return;
 	}
+	if (M.Kind == EMissionKind::Ark && M.State == EMissionState::Active)
+	{
+		const int32 Days = FMath::FloorToInt32(M.ComeDays + 0.01);
+		if (M.Stage == 0) { Figure = FString::FromInt(Days); Word = Days == 1 ? TEXT("day gone") : TEXT("days gone"); return; }
+		if (M.Marks.Contains(TEXT("Come"))) { Figure = TEXT("Here"); Word = TEXT("she is found"); return; }
+	}
 	if (M.State == EMissionState::Active && M.PassHours > 0.0 && Sub)
 	{
 		const double Left = Sub->PassHoursLeft(M); const int32 N = FMath::FloorToInt(Left + 0.01);
@@ -305,6 +311,13 @@ FString UMissionPanel::DueText(const FMission& M) const
 		case EMissionKind::Sentry:
 			if (!M.Marks.Contains(TEXT("Come"))) { break; }
 			return M.Marks.Contains(TEXT("Up")) ? FString(M.Marks.Contains(TEXT("Low")) ? TEXT("The ship has still to go up past it") : TEXT("There is nobody under it, and no hurry")) : bNow ? FString(TEXT("Their boat's cells are empty")) : FString::Printf(TEXT("Their boat has %.0f %s in its cells"), Left, bOne ? TEXT("hour") : TEXT("hours"));
+		case EMissionKind::Ark:
+		{
+			const int32 Days = FMath::FloorToInt32(M.ComeDays + 0.01);
+			if (M.Stage == 0) { return Days <= 0 ? FString(TEXT("The book was opened today")) : FString::Printf(TEXT("%d %s since the book was opened"), Days, Days == 1 ? TEXT("day") : TEXT("days")); }
+			if (!M.Marks.Contains(TEXT("Come"))) { break; }
+			return TEXT("She is here, and in no hurry");
+		}
 		case EMissionKind::LostBoat: return bNow ? FString(TEXT("It is opening")) : FString::Printf(TEXT("It opens in %.0f %s work"), Left, bOne ? TEXT("hour's") : TEXT("hours'"));
 		default: break;
 		}
