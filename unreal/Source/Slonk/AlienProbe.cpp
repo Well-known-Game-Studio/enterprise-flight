@@ -59,6 +59,39 @@ namespace SlonkAlienProbes
 		return .014-FMath::Max(0.,.374-Span);
 	}
 
+	bool HasEquipment(EAlienProbeType Type)
+	{
+		return Type==EAlienProbeType::OrionTalon || Type==EAlienProbeType::AndorianArc;
+	}
+
+	double OutriggerSpan(EAlienProbeType Type,int32 Seed)
+	{
+		const int Kit=int(uint32(Seed)%3u);
+		FRandomStream Stream(Seed);
+		if(Type==EAlienProbeType::OrionTalon || Type==EAlienProbeType::OrionProspector)
+		{
+			return Stream.FRandRange(.222f,.253f)+.043*Kit;
+		}
+		return Stream.FRandRange(.30f,.336f)+Kit*.061+(Type==EAlienProbeType::AndorianArc?.086:0.);
+	}
+
+	FVector PivotPoint(EAlienProbeType Type,int32 Seed,double Side)
+	{
+		const int Kit=int(uint32(Seed)%3u);
+		const double Span=OutriggerSpan(Type,Seed);
+		if(Type==EAlienProbeType::OrionTalon) { return {.23+.046*Kit,Side*(Span-.022),0}; }
+		return {-.182+.28+.053*Kit,Side*Span,.118};
+	}
+
+	FTransform EquipmentPose(EAlienProbeType Type,int32 Seed,double Side,double Phase,double Time)
+	{
+		const double Ease=Phase*Phase*(3.-2.*Phase);
+		const FRotator Rotation=Type==EAlienProbeType::OrionTalon
+			?FRotator(0,Side*Ease*46.,0)
+			:FRotator(0,Side*Ease*36.*FMath::Sin(Time*2.65),Side*Ease*25.);
+		return FTransform(Rotation,PivotPoint(Type,Seed,Side)*Spec(Type).Length);
+	}
+
 	struct FSection { double U,Width,Height; };
 	struct FPackage
 	{
@@ -67,16 +100,23 @@ namespace SlonkAlienProbes
 		double L;
 		int Kit;
 		FRandomStream Stream;
+		// Moving meshes carry both emissive slots so their optics stay attached.
+		bool bMoving=false;
+		int Material(int Slot) const
+		{
+			if(bMoving && Slot<0) { return Slot==Drive?5:6; }
+			return FMath::Max(0,Slot);
+		}
 
-		UDynamicMesh* Part(int Slot) const { return Slot==Drive?Engines:Slot==Lamp?Lights:Skin; }
+		UDynamicMesh* Part(int Slot) const { return bMoving?Skin:Slot==Drive?Engines:Slot==Lamp?Lights:Skin; }
 		void Tube(FVector A,FVector B,double Radius,int Slot,int N=16)
 		{
-			TGuardValue<int32> Use(CurrentMaterialID(),FMath::Max(0,Slot));
+			TGuardValue<int32> Use(CurrentMaterialID(),Material(Slot));
 			CylinderBetween(Part(Slot),A*L,B*L,float(L*Radius),N);
 		}
 		void Bar(FVector A,FVector B,double Width,int Slot)
 		{
-			TGuardValue<int32> Use(CurrentMaterialID(),FMath::Max(0,Slot));
+			TGuardValue<int32> Use(CurrentMaterialID(),Material(Slot));
 			Box(Part(Slot),(A+B)*(.5*L),FVector((B-A).Size(),Width,Width)*L,(B-A).Rotation());
 		}
 		void Fairing(FVector Pivot,int Slot,TArray<FSection> Stations)
@@ -150,9 +190,9 @@ namespace SlonkAlienProbes
 			}
 		}
 		// Orion equipment is built around a common winch and instrument chassis.
-		void Orion(bool Cargo)
+		void Orion(bool Cargo,int32 Seed)
 		{
-			const double Span=Stream.FRandRange(.222f,.253f)+.043*Kit;
+			const double Span=OutriggerSpan(EAlienProbeType::OrionTalon,Seed);
 			Fairing(FVector::ZeroVector,Shell,{{-.425,.121,.077},{-.332,.171,.105},{-.09,.164,.118},{.089,.11,.074},{.16,.061,.046}});
 			Jet(-X*.499,.082);
 			Fairing(FVector(-.302,0,.089),Trim,{{-.097,.082,.017},{0,.119,.035},{.117,.071,.016}});
@@ -204,40 +244,111 @@ namespace SlonkAlienProbes
 							Tube(Lid-.026*End*Z,Lid,.061,Inlay,12);
 							Tube(Lid-.002*End*Z,Lid+.009*End*Z,.047,Gasket,12);
 							Tube(Lid+.008*End*Z,Lid+.014*End*Z,.032,Edge,8);
+							Tube(Lid+.013*End*Z,Lid+.018*End*Z,.023,Trim,8);
+							const FVector Lock=Lid+.018*End*Z;
+							Bar(Lock-X*.018,Lock+X*.018,.007,Inlay);
+							Tube(Lid-.037*End*Z,Lid-.03*End*Z,.059,Gasket,12);
 						}
-						Bar(Can+S*.057*Y-Z*.019,Can+S*.057*Y+Z*.019,.009,Lamp);
+						for(double Flank:{-1.,1.})
+						{
+							const FVector Strap=Can+FVector(Flank*.032,S*.046,0);
+							Bar(Strap-Z*(H-.023),Strap+Z*(H-.023),.009,Edge);
+						}
+						const FVector Tag=Can+Y*(S*.057);
+						Bar(Tag-X*.021,Tag+X*.021,.023,Gasket);
+						for(int Mark=0;Mark<=I;++Mark)
+						{
+							const FVector Line=Tag+Y*(S*.012)+X*(.015-.01*Mark);
+							Bar(Line-Z*.007,Line+Z*.007,.004,Edge);
+						}
+						Bar(Tag+Z*.028-X*.015,Tag+Z*.028+X*.015,.007,Lamp);
 					}
 				}
 				else
 				{
-					const FVector Hinge(.23+.046*Kit,S*(Span-.022),0);
-					const FVector End(.48,S*(.084+.043*Kit),0);
+					const FVector Hinge=PivotPoint(EAlienProbeType::OrionTalon,Seed,S);
 					Bar(Pod+.082*X,Hinge,.094,Shell);
 					Bar(Pod+.113*X+.048*Z,Hinge+.048*Z,.024,Inlay);
-					Bar(Hinge,End-X*.012,.061,Trim);
-					Bar(Hinge+.034*Z,End+.034*Z,.013,Edge);
 					Tube(Hinge-Z*.061,Hinge+Z*.061,.069,Inlay,12);
 					Tube(Hinge+Z*.059,Hinge+Z*.069,.051,Gasket,12);
 					Tube(Hinge+Z*.068,Hinge+Z*.074,.026,Edge,8);
-					Lens(End+X*.0192,X,.037);
-					for(int I=1;I<=3;++I)
+					for(int I=0;I<6;++I)
 					{
-						const FVector P=FMath::Lerp(Hinge,End,I*.215);
-						Tube(P,P-Y*(S*.057),.013,I==1?Lamp:Inlay,8);
+						const FVector Bolt=Hinge+FVector(.038*FMath::Cos(I*PI/3),.038*FMath::Sin(I*PI/3),.068);
+						Tube(Bolt,Bolt+.006*Z,.005,Edge,6);
 					}
 				}
 			}
 		}
 
-		// Loft the two halves in increasing Y so the outer faces keep their winding.
-		void Andorian(bool Array)
+		void MovingPart(EAlienProbeType Type,int32 Seed,double S)
 		{
-			const double Span=Stream.FRandRange(.30f,.336f)+Kit*.061+(Array?.086:0.);
+			bMoving=true;
+			if(Type==EAlienProbeType::OrionTalon)
+			{
+				const FVector End=FVector(.48,S*(.084+.043*Kit),0)-PivotPoint(Type,Seed,S);
+				Bar(FVector::ZeroVector,End-X*.012,.061,Trim);
+				Bar(.034*Z,End+.034*Z,.013,Edge);
+				Bar(-.031*Z,End-.031*Z,.01,Inlay);
+				Lens(End+X*.0192,X,.037);
+				for(int I=1;I<=3;++I)
+				{
+					const FVector P=End*(.215*I);
+					Tube(P,P-Y*(S*.057),.013,I==1?Lamp:Inlay,8);
+					Tube(P-Y*(S*.052),P-Y*(S*.066),.011,Gasket,8);
+				}
+			}
+			else
+			{
+				for(double End:{-1.,1.})
+				{
+					const FVector Pole=Z*(End*(.108+Kit*.034));
+					Bar(FVector::ZeroVector,Pole,.023,Trim);
+					Tube(Z*(End*.048),Z*(End*.063),.018,Gasket,10);
+					Fairing(Pole,Shell,{{-.073,.008,.01},{-.012,.031,.025},{.048,.026,.023},{.087,.013,.012}});
+					Lens(Pole+.103*X,X,.02);
+					Bar(Pole-.02*X+.03*S*Y,Pole+.045*X+.026*S*Y,.006,Drive);
+				}
+			}
+		}
+
+		// Loft the two halves in increasing Y so the outer faces keep their winding.
+		void Andorian(bool Array,int32 Seed)
+		{
+			const double Span=OutriggerSpan(Array?EAlienProbeType::AndorianArc:EAlienProbeType::AndorianLance,Seed);
 			const double Sweep=Array?.28+.053*Kit:.266-.199*Kit;
-			Fairing(FVector::ZeroVector,Shell,{{-.434,.057,.048},{-.291,.113,.08},{.072,.115,.093},{.324,.073,.062},{.468,.032,.021}});
 			Jet(-X*.499,.052);
-			Lens(.4992*X,X,.032);
-			Fairing(X*.227+Z*.057,Trim,{{-.091,.062,.014},{.03,.069,.032},{.178,.028,.007}});
+			if(Array)
+			{
+				Fairing(FVector::ZeroVector,Shell,{{-.434,.057,.048},{-.29,.106,.077},{.075,.119,.088},{.24,.174,.094},{.336,.15,.074},{.407,.074,.039}});
+				Fairing(X*.24+Z*.09,Inlay,{{-.098,.046,.012},{0,.114,.035},{.108,.074,.011}});
+				Tube(X*.369,X*.443,.076,Trim,12);
+				Lens(X*.4992,X,.069);
+				for(double S:{-1.,1.})
+				{
+					const FVector P(.268,.121*S,.034);
+					Fairing(P,Trim,{{-.119,.018,.012},{.019,.056,.045},{.112,.034,.029}});
+					Lens(P+X*.135,X,.029);
+					for(int I=0;I<4;++I)
+					{
+						const FVector Rib=P+X*(.024*I)+Z*(.078-.004*I-.034);
+						Bar(Rib-.019*Y,Rib+.019*Y,.007,I==0?Drive:Gasket);
+					}
+				}
+			}
+			else
+			{
+				Fairing(FVector::ZeroVector,Shell,{{-.434,.057,.048},{-.291,.113,.08},{.072,.115,.093},{.273,.081,.058},{.396,.031,.027}});
+				Fairing(X*.212+Z*.054,Inlay,{{-.103,.048,.019},{0,.058,.025},{.139,.013,.006}});
+				Tube(.374*X,.474*X,.021,Trim,10);
+				Lens(X*.4992,X,.026);
+				for(double S:{-1.,1.})
+				{
+					const FVector P(.246,.077*S,.012);
+					Fairing(P,Trim,{{-.121,.035,.03},{.018,.032,.039},{.164,.009,.008}});
+					Bar(P-X*.044+Y*(.033*S),P+X*.102+Y*(.018*S),.008,Drive);
+				}
+			}
 			for(int I=0;I<6;++I)
 			{
 				const FVector Rib(-.282+.029*I,0,.079+.001*I);
@@ -268,11 +379,22 @@ namespace SlonkAlienProbes
 					};
 					Tube(Strip(I/12.),Strip((I+1)/12.),.006,I%4==3?Drive:Trim,8);
 				}
-				for(int I=0;I<6;++I)
+				// Follow the wing camber with individual beveled armor panels.
+				for(int I=0;I<7;++I)
 				{
-					const double T=.39+.092*I;
-					const FVector P=Center(T)+Z*(.044-.025*T);
-					Bar(P-X*(Chord(T)*.57),P+X*(Chord(T)*.17),.008,I==5?Edge:Inlay);
+					const double Start=.345+.083*I;
+					TArray<FTransform> Plate;
+					for(int J=0;J<=4;++J)
+					{
+						const double T=Start+.074*(S>0?J:4-J)/4.;
+						const FVector P=Center(T)-X*(.062*Chord(T))+Z*(.044-.025*T);
+						Plate.Emplace(FRotator(0,90,0),P*L,FVector(1.,Chord(T)*L*.48,.006*L));
+					}
+					TGuardValue<int32> Finish(CurrentMaterialID(),I==5?Trim:I%3?Shell:Inlay);
+					PF::AppendSweepPolygon(Skin,Opts(),FTransform::Identity,Profile,Plate);
+					const double T=Start+.038;
+					const FVector Stud=Center(T)-X*(.34*Chord(T))+Z*(.049-.025*T);
+					Tube(Stud-.004*Z,Stud+.002*Z,.004,Edge,8);
 				}
 				const FVector Tip=Center(1.);
 				Fairing(Tip,Inlay,{{-.124,.027,.03},{-.07,.048,.049},{.064,.043,.039},{.148,.019,.017}});
@@ -281,13 +403,7 @@ namespace SlonkAlienProbes
 				Bar(Tip+FVector(-.063,.047*S,0),Tip+FVector(.074,.042*S,0),.011,Drive);
 				if(Array)
 				{
-					for(double End:{-1.,1.})
-					{
-						const FVector Pole=Tip+Z*(End*(.093+Kit*.029));
-						Bar(Tip,Pole,.025,Trim);
-						Fairing(Pole,Shell,{{-.062,.011,.012},{.016,.027,.023},{.087,.013,.012}});
-						Lens(Pole+.099*X,X,.015);
-					}
+					Tube(Tip-.048*Z,Tip+.048*Z,.033,Trim,12);
 				}
 				else
 				{
@@ -296,7 +412,7 @@ namespace SlonkAlienProbes
 					Bar({-.319,.069*S,.021},Fin,.023,Inlay);
 					Tube(Fin,Fin-.033*X,.013,Lamp);
 				}
-				Lens({.293,.091*S,.018},S*Y,.024);
+
 			}
 		}
 		void Scout()
@@ -491,10 +607,10 @@ namespace SlonkAlienProbes
 		case EAlienProbeType::KlingonSentry: P.Sentry(); break;
 		case EAlienProbeType::RomulanGlider: P.Romulan(false); break;
 		case EAlienProbeType::RomulanWatcher: P.Romulan(true); break;
-		case EAlienProbeType::OrionTalon: P.Orion(false); break;
-		case EAlienProbeType::OrionProspector: P.Orion(true); break;
-		case EAlienProbeType::AndorianLance: P.Andorian(false); break;
-		case EAlienProbeType::AndorianArc: P.Andorian(true); break;
+		case EAlienProbeType::OrionTalon: P.Orion(false,Seed); break;
+		case EAlienProbeType::OrionProspector: P.Orion(true,Seed); break;
+		case EAlienProbeType::AndorianLance: P.Andorian(false,Seed); break;
+		case EAlienProbeType::AndorianArc: P.Andorian(true,Seed); break;
 		}
 	}
 }
@@ -572,8 +688,12 @@ void AAlienProbe::BuildMeshes(UDynamicMesh* HullMesh,UDynamicMesh* GlowMesh,FRan
 	}
 	TArray<FRcsNozzle> Ports;
 	SlonkAlienProbes::Generate(Design,Seed,HullMesh,GlowMesh,WarmMesh,Ports);
-	Engines->PlumeWidth=SizeCm*.105f;
-	Engines->PlumeLength=SizeCm*.221f;
+	const bool Orion=Design==EAlienProbeType::OrionTalon || Design==EAlienProbeType::OrionProspector;
+	const bool Andorian=Design==EAlienProbeType::AndorianArc || Design==EAlienProbeType::AndorianLance;
+	Engines->SetPlumeTint(Orion?FLinearColor(.46f,.066f,1.f):Andorian?FLinearColor(.046f,.57f,1.f):FLinearColor(.85f,.92f,1.f));
+	Engines->PlumeWidth=SizeCm*(Orion?.124f:Andorian?.085f:.105f);
+	Engines->PlumeLength=SizeCm*(Orion?.204f:Andorian?.326f:.221f);
+	Engines->FlareSize=Orion?.52f:Andorian?.34f:.4f;
 	Engines->SetNozzles(Ports);
 	SetEnginePower(PowerSetting);
 }
@@ -599,8 +719,53 @@ void AAlienProbe::OnMeshesBuilt()
 	UGeometryScriptLibrary_MeshNormalsFunctions::ComputeSplitNormals(Mesh,Split,Normals);
 	Scanner->NotifyMeshUpdated();
 	IncludeMovingExtent(.55f*SizeCm);
+	BuildEquipment();
 	PoseScanner();
 	SetMainVisible(!bBeyondHorizon);
+}
+
+void AAlienProbe::BuildEquipment()
+{
+	using namespace SlonkAlienProbes;
+	for(auto& Part:Equipment) { if(Part) { Part->DestroyComponent(); } }
+	Equipment.Reset();
+	if(!HasEquipment(Design)) { return; }
+	TArray<UMaterialInterface*> Slots={HullMID.Get()};
+	for(auto& Accent:AccentMIDs) { Slots.Add(Accent.Get()); }
+	Slots.Add(GlowMID.Get());
+	Slots.Add(WarmMID.Get());
+	for(double Side:{-1.,1.})
+	{
+		auto* Part=NewObject<UDynamicMeshComponent>(this,NAME_None,RF_Transient);
+		Part->SetupAttachment(Hull);
+		Part->SetMobility(EComponentMobility::Movable);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetGenerateOverlapEvents(false);
+		Part->SetCastShadow(false);
+		auto* Data=Part->GetDynamicMesh();
+		TArray<FRcsNozzle> Unused;
+		FPackage Builder{Data,nullptr,nullptr,Unused,SizeCm,int(uint32(Seed)%3u),FRandomStream(Seed)};
+		Builder.MovingPart(Design,Seed,Side);
+		FGeometryScriptCalculateNormalsOptions Normals;
+		FGeometryScriptSplitNormalsOptions Split;
+		Split.OpeningAngleDeg=28.f;
+		UGeometryScriptLibrary_MeshNormalsFunctions::ComputeSplitNormals(Data,Split,Normals);
+		Part->ConfigureMaterialSet(Slots);
+		Part->RegisterComponent();
+		Part->NotifyMeshUpdated();
+		Equipment.Add(Part);
+	}
+	IncludeMovingExtent(.85f*SizeCm);
+	PoseEquipment();
+}
+
+void AAlienProbe::PoseEquipment()
+{
+	const double Phase=Design==EAlienProbeType::OrionTalon?JawPhase:Extension;
+	for(int I=0;I<Equipment.Num();++I)
+	{
+		Equipment[I]->SetRelativeTransform(SlonkAlienProbes::EquipmentPose(Design,Seed,I?1.:-1.,Phase,ScanTime));
+	}
 }
 
 void AAlienProbe::PoseScanner()
@@ -626,6 +791,7 @@ void AAlienProbe::SetMainVisible(bool bVisible)
 {
 	Super::SetMainVisible(bVisible && CloakPhase<1.f);
 	Scanner->SetVisibility(bVisible && CloakPhase<1.f);
+	for(auto& Part:Equipment) { Part->SetVisibility(bVisible && CloakPhase<1.f); }
 	if(Scanner->GetMaterial(0)!=Hull->GetMaterial(0))
 	{
 		TArray<UMaterialInterface*> Slots;
@@ -648,11 +814,17 @@ void AAlienProbe::Tick(float DeltaSeconds)
 		ReleaseCloakVisuals();
 		return;
 	}
+	if(Design==EAlienProbeType::OrionTalon && JawPhase!=(bJawOpen?1.f:0.f))
+	{
+		JawPhase=FMath::FInterpConstantTo(JawPhase,bJawOpen?1.f:0.f,DeltaSeconds,1.1f);
+		PoseEquipment();
+	}
 	if(bScanning || Extension>0.f)
 	{
 		Extension=FMath::FInterpConstantTo(Extension,bScanning?1.f:0.f,DeltaSeconds,.9f);
 		ScanTime=Extension>0.f?ScanTime+DeltaSeconds:0.f;
 		PoseScanner();
+		if(Design==EAlienProbeType::AndorianArc) { PoseEquipment(); }
 	}
 	const float Target=bConceal?1.f:0.f;
 	if(CloakPhase==Target) { return; }
@@ -783,6 +955,40 @@ bool FSlonkAlienProbeTest::RunTest(const FString&)
 						Bounds+=V;
 						if(!(V.Size()<Length*.78)) { ++Invalid; }
 						Hash=HashCombineFast(Hash,GetTypeHash(V));
+					}
+				}
+				if(HasEquipment(Type))
+				{
+					for(double Side:{-1.,1.})
+					{
+						auto* Part=NewObject<UDynamicMesh>();
+						FPackage Builder{Part,nullptr,nullptr,Ports,Length,int(uint32(SeedValue)%3u),FRandomStream(SeedValue)};
+						Builder.MovingPart(Type,SeedValue,Side);
+						const auto& Mesh=Part->GetMeshRef();
+						TSet<int> Slots;
+						for(int I:Mesh.TriangleIndicesItr())
+						{
+							const int Id=Mesh.Attributes()->GetMaterialID()->GetValue(I);
+							Slots.Add(Id);
+							if(Id<0 || Id>6 || !(Mesh.GetTriArea(I)>.00001)) { ++Invalid; }
+						}
+						TestTrue(TEXT("Moving optics"),Slots.Contains(5) && Slots.Contains(6));
+						const FTransform Rest=EquipmentPose(Type,SeedValue,Side,0.,0.);
+						for(int I:Mesh.VertexIndicesItr())
+						{
+							const FVector Point=Rest.TransformPosition(Mesh.GetVertex(I));
+							Bounds+=Point;
+							Hash=HashCombineFast(Hash,GetTypeHash(Point));
+						}
+						for(int Step=0;Step<=12;++Step)
+						{
+							const auto Pose=EquipmentPose(Type,SeedValue,Side,Step/12.,Step*.35);
+							for(int I:Mesh.VertexIndicesItr())
+							{
+								const FVector Point=Pose.TransformPosition(Mesh.GetVertex(I));
+								if(Point.Y*Side<=0 || Point.Size()>.85*Length) { ++Invalid; }
+							}
+						}
 					}
 				}
 				TestEqual(TEXT("Valid geometry"),Invalid,0);

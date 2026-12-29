@@ -685,3 +685,11 @@ Run with `-SlonkAlienProbeSeed=99 -SlonkOrionAndorianProbes` to preview this gro
 | Andorian Arc | 4.40 m | Curved receiver wings with raised tips and paired vertical antenna assemblies |
 
 The Orion mast carries a single optical barrel and offset aerial. The Andorian head has a flat scanning bar with two angled pickups. Salvage, sampling and reconnaissance are visual roles only. The alien probe test covers 48 seeded configurations across eight designs.
+
+### R102 · Salvage jaws, receivers and drive effects
+
+Call `OpenSalvageJaws(true)` on a Talon to swing both jaws out 46 degrees around their copper pivots. Passing false closes them. A command during motion reverses travel from the current position. `GetJawOpening()` returns linear progress from 0 to 1. The Orion and Andorian preview opens the jaws automatically. The Talon's nominal length describes its closed pose.
+
+The Arc's two receiver assemblies follow `DeploySensors`. They tilt out 25 degrees and sweep in opposite directions through 36 degrees to each side. The moving assemblies use the probe's hull and emissive material instances. They are cosmetic and have no collision or salvage logic.
+
+The Prospector has indexed sample racks with lid locks and retaining straps. The Lance uses a narrow central spike and paired illuminated rails. The Arc carries a three-aperture bow. Both use segmented wing plates. Orion plumes are broader and violet, Andorian plumes are longer and blue. Existing probe preview flags and power controls are unchanged.

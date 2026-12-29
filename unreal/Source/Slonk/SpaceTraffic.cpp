@@ -407,6 +407,7 @@ void ASpaceTraffic::SpawnStartShips()
 			if(auto* Probe=AAlienProbe::SpawnProbe(World,Pose,Types[First+I],AlienSeed))
 			{
 				Probe->DeploySensors(true);
+				if(Probe->Design==EAlienProbeType::OrionTalon) { Probe->OpenSalvageJaws(true); }
 				Spawned.Add(Probe);
 			}
 		}

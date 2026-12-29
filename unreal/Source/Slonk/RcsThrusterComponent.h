@@ -71,6 +71,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RCS")
 	TSoftObjectPtr<UMaterialInterface> FlareMaterial;
 
+	/** Apply tint even when the owner builds its mesh after BeginPlay. */
+	void SetPlumeTint(FLinearColor Tint);
+
 	/** Plume length and base width at full activation (cm): a few metres on a 300 m hull. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RCS") float PlumeLength = 1100.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RCS") float PlumeWidth = 440.f;
