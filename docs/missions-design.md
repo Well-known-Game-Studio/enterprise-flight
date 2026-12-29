@@ -486,7 +486,64 @@ of it bites. Lights put out are out for the night; burned out, for three days, a
 (`ScarWorld`); a colony counts its dead. Told, they sit through that night in the dark. A world that was told is on the record as
 met, and is not found again as a world of strangers (`Storm.Told`, `HaveMet`).
 
-## 12. Later
+## 12. A puzzle with the answer days off: an inquest on a burned world
+
+Some empty worlds were somebody's, and every city on them was burned to glass (`SlonkCivs::Perish`). When the ship comes into a
+system that has one, and nothing else is in hand, it is brought to the captain (`UMissionSubsystem::RaiseInquest`, asked by
+`Exploration.cpp` once whoever lives in the system has been seen to), the once for each world. There are three days to go and
+look, and nothing is lost by not going: nothing else that would have come is kept from her till she does. The rules are in `Inquest.h`, with nothing of the world in them.
+
+**There are ten hours.** A salvager has a buoy in orbit. It sees the ship come, and calls her; she is there ten hours after, by
+the calendar, wherever the ship is (`IsAtInquest` holds the clock at ×1 while the ship is there, as with a storm). Once she is
+there nobody can look any further, and she is in the way of what is to be done with the place; and if the ship goes, it is hers.
+A game loaded again has the ship somewhere else, so she has three days once more to go back, with what was found kept.
+
+**What burned them is the world's own** (`SlonkInquest::CauseOf`): the same whoever asks. In eight worlds, two wars, two burned
+by somebody from outside, two by their own hand to stop something spreading, one accident, and one that was taken.
+
+| | All in one hour | From above | They were ready |
+| --- | --- | --- | --- |
+| A war among themselves | yes | yes | yes |
+| Somebody from outside | no | yes | no |
+| Their own hands | no | no | yes |
+| A thing of their own that failed | yes | no | no |
+| Taken | no | yes | no |
+
+The board says from the start what each of the first four would leave behind it, and any two of the three looks settle which it
+was. The fifth is not on it. It looks like somebody from outside, but there is one thing more in every report that does not fit
+(no iron in the glass, a square edge, no bones), and nobody aboard will say the name of it till somebody has looked for what is
+missing.
+
+| What can be looked into | Hours | |
+| --- | --- | --- |
+| Date the glass, city by city | 3 | a check at 86 |
+| Cut down through the middle of one | 3 | a check at 83 |
+| Send a party through the streets | 3 | a check at 83; if it fails somebody may be hurt |
+| Find the last thing they wrote | 1 | a check at 83. It says what they believed, which is right half the time; but nobody writes that they did it themselves who did not |
+| Look for what ought to be there and is not | 2 | a check at 84. An hour, for a ship that has met it before (`Burned.Taken`) |
+
+Each of the first three takes an hour less once one has been worked out (`Burned.Read`).
+
+**Then it is said**: one of the four, or the fifth, or that it cannot be told. The board does not say whether that was right. It
+is not known for three days, when Starfleet's own people have been over the place.
+
+**And then there is the place itself**, which is another choice, and goes by what it really was and not by what was said:
+
+| What is done | At once | Later |
+| --- | --- | --- |
+| Reported, and a buoy set over it | 10 | after three days, 30 if it was right and known (40 for a world that was taken), 15 if it was right by luck, 5 if it was honestly not known, 0 if it was and we did not say so, −20 if it was wrong |
+| Left out of the log, and everybody kept off it | 0 | nothing: nobody is told. The crew think well of it, and it is remembered (`Burned.Quiet`) |
+| The best of it brought up (two hours) | −15, and 250 of science | what killed them may be among it: a weapon that wakes, a sickness, an engine that fails again, something that calls. Only a world burned from outside is safe to rob |
+| Left to the salvager | −5, and what there is at a star nobody of ours has been to | after two days there is word of her: −10 where what killed them was still there |
+| Gone away from | −5 | the same |
+
+With the salvager there, she has to be seen off first for either of the first two: a check at 83, and if it fails she goes down.
+
+**What is left for later missions**: what one of these turned out to be (`Burned.War`, `Burned.Strangers`, `Burned.Fever`,
+`Burned.Works`, `Burned.Taken`, once it is known), `Burned.Wrong`, `Burned.Quiet`, `Burned.Armed` (a weapon of theirs is
+aboard) and `Burned.Called` (something was called). They are kept, and nothing reads most of them yet.
+
+## 13. Later
 
 Options that need a real away party in the field (the shuttle down, people on foot: the crew figures and the
 interiors first), events between systems and at warp, missions that chain (a smuggler's manifest leads to a

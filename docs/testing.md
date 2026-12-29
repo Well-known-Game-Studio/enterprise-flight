@@ -433,6 +433,10 @@ has planted a tree, and no colony is founded there. The ground is burned by the 
 `SlonkBurnedGround` in Streets.ush, `Glassed` in M_PlanetTerrain, `Ruin` in M_Building), and sinks under the grass toward the
 town's edge. `ship people modern gone` (and `hex`, `stacked` and the rest) makes the nearest world one; `ship terrain goto city
 300`. Low over the glass it costs the GPU 1 ms more than open land in the same place (1600x900). Test: `Slonk.Cities.Glassed`.
+The mission about one is in docs/missions-design.md (12): it is raised when the ship comes into a system that has one, and
+`ship mission dev inquest` raises it for the nearest. `slonk.Inquest.Case` picks what burned the next one and what their last
+record says (cause times 4 and which of four: 0 a war, 4 from outside, 8 by their own hand, 12 an accident, 16 taken; -1 the world's own).
+`ship crew time 10` brings the salvager, and `ship crew time 72` after it the word of whether the report was right. Tests: `Slonk.Missions.InquestRules` and `Slonk.Missions.Inquest`.
 
 **City lights from orbit.** The glow of an electric people's towns on the ground is a few lights to a pixel from low down and
 one pixel in many from orbit: it strengthens as the camera climbs from 30 km, as the 0.55 power of the height, to

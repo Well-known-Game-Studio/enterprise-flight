@@ -649,9 +649,10 @@ bool FSlonkUIMissionsTest::RunTest(const FString& Parameters)
 		for (int32 k = 0; k < (int32)EMissionKind::Count; ++k)
 		{
 			const EMissionKind Kind = (EMissionKind)k;
-			const int32 Id = S.Missions->DevSpawn(Kind, EMissionSource::Event);
+			// (There is no burned world here to find one at: one is named.)
+			const int32 Id = Kind == EMissionKind::Inquest ? S.Missions->DevSpawnAt(Kind, EMissionSource::Event, TEXT("Ashfall II"), FString()) : S.Missions->DevSpawn(Kind, EMissionSource::Event);
 			const FMission* M = S.Missions->Find(Id);
-			if (!M) { continue; }
+			if (!M) { TestTrue(*FString::Printf(TEXT("%s: one to open"), *UMissionSubsystem::KindName(Kind)), Kind != EMissionKind::Inquest); continue; }
 			const FString Name = FString::Printf(TEXT("%s, %d more"), *UMissionSubsystem::KindName(Kind), Crowd);
 			S.At(M->TargetName);
 			P->ShowPage(UMissionPanel::Board); P->SetOpen(false); P->Select(Id); S.Frames(1.2f);

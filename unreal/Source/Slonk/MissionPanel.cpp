@@ -255,7 +255,8 @@ void UMissionPanel::Due(const FMission& M, FString& Figure, FString& Word) const
 	if (M.State == EMissionState::Active && M.PassHours > 0.0 && Sub)
 	{
 		const double Left = Sub->PassHoursLeft(M); const int32 N = FMath::FloorToInt(Left + 0.01);
-		if (M.Kind == EMissionKind::StarStorm && Left < 0.99) { Figure = TEXT("<1"); Word = TEXT("hour"); return; }   // (the calendar's hours, and parts of them)
+		if (M.Kind == EMissionKind::Inquest && M.Marks.Contains(TEXT("Here"))) { Figure = TEXT("Now"); Word = TEXT("she is here"); return; }
+		if ((M.Kind == EMissionKind::StarStorm || M.Kind == EMissionKind::Inquest) && Left < 0.99) { Figure = TEXT("<1"); Word = TEXT("hour"); return; }   // (the calendar's hours, and parts of them)
 		Figure = Left < 0.5 ? FString(TEXT("Now")) : FString::FromInt(N);
 		Word = Left < 0.5 ? TEXT("") : M.Kind == EMissionKind::Assize ? (N == 1 ? TEXT("sitting") : TEXT("sittings")) : N == 1 ? TEXT("hour") : TEXT("hours");
 		return;
@@ -285,6 +286,9 @@ FString UMissionPanel::DueText(const FMission& M) const
 		case EMissionKind::GlassWorld: return FString::Printf(TEXT("The lamp has %.0f %s in it"), Left, bOne ? TEXT("hour") : TEXT("hours"));
 		case EMissionKind::Assize: return bOne ? FString(TEXT("It sits once more")) : FString::Printf(TEXT("It sits %.0f times more"), Left);
 		case EMissionKind::StarStorm: return Left < 0.99 ? FString(TEXT("It is there within the hour")) : FString::Printf(TEXT("It is there in %.0f %s"), FMath::FloorToDouble(Left + 0.01), Left < 1.99 ? TEXT("hour") : TEXT("hours"));
+		case EMissionKind::Inquest:
+			if (M.PassHours <= 0.0) { break; }
+			return M.Marks.Contains(TEXT("Here")) ? FString::Printf(TEXT("The %s is here"), *M.Astern) : Left < 0.99 ? FString::Printf(TEXT("The %s is here within the hour"), *M.Astern) : FString::Printf(TEXT("The %s is here in %.0f %s"), *M.Astern, FMath::FloorToDouble(Left + 0.01), Left < 1.99 ? TEXT("hour") : TEXT("hours"));
 		case EMissionKind::LostBoat: return bNow ? FString(TEXT("It is opening")) : FString::Printf(TEXT("It opens in %.0f %s work"), Left, bOne ? TEXT("hour's") : TEXT("hours'"));
 		default: break;
 		}
