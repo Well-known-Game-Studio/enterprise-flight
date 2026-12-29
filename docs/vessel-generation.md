@@ -664,3 +664,11 @@ Use `-SlonkAlienProbeSeed=99` or `-SlonkAlienProbeSeed=101` to stage the four de
 Spawn these instruments using `AAlienProbe::SpawnProbe(World, Pose, Type, DesignSeed)`. As with the Starfleet probes, `SetEnginePower` drives the visual exhaust. Once the mesh has built, `SetProbeCloaked(true)` starts a Romulan transition. Passing false reverses it. `GetProbeCloakPhase()` returns 0 for visible and 1 for concealed. The visual transition shares ship hull masking, refraction and light fade. Its field mesh is allocated on first use and released on rebuild. It leaves collision, targeting, physics and mission decisions to the caller. Klingon probes reject the cloak request.
 
 `Slonk.Vessel.AlienProbes` generates four designs with six seeds twice, including a negative seed. It checks geometry and material hashes, extents, triangle area, nozzle counts and exhaust directions. The shot review uses seeds 99 and 101 with a fixed 20 fps timestep.
+
+### R100 · Deployable sensor heads
+
+The scout varies outrigger span, height and sweep with its equipment kit. Glider kits range from a narrow swept planform to a broad wing with a longer row of inlaid feathers. For a direct comparison, use seeds 99 and 101.
+
+The `-SlonkAlienProbeSeed` preview raises all four sensors automatically. Call `DeploySensors(true)` on an alien probe to raise the paired optical head and start the lateral sweep. Calling `DeploySensors(false)` returns the head to center as it retracts. The animation reverses from the current position. `GetSensorDeployment()` reports linear progress between 0 and 1. The moving head shares the hull material slots through the cloak transition. Its travel and scan are cosmetic and add no collision or sensor detection.
+
+The alien probe test also checks the stowed orientation, deployed sweep, stroke and clearance within the moving bounds at five points in the motion.

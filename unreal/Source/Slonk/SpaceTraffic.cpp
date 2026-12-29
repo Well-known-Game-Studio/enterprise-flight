@@ -402,7 +402,11 @@ void ASpaceTraffic::SpawnStartShips()
 		{
 			const FVector At=Base+Player->GetActorForwardVector()*39000.+Player->GetActorRightVector()*((I-1.5)*1050.);
 			const FTransform Pose((-Player->GetActorForwardVector()).Rotation(),At);
-			if(auto* Probe=AAlienProbe::SpawnProbe(World,Pose,Types[I],AlienSeed)) { Spawned.Add(Probe); }
+			if(auto* Probe=AAlienProbe::SpawnProbe(World,Pose,Types[I],AlienSeed))
+			{
+				Probe->DeploySensors(true);
+				Spawned.Add(Probe);
+			}
 		}
 	}
 	FString YardSpecies;

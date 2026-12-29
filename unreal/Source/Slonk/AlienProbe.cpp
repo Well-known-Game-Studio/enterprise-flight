@@ -1,5 +1,6 @@
 #include "AlienProbe.h"
 #include "MeshPrims.h"
+#include "GeometryScript/MeshNormalsFunctions.h"
 #include "Components/DynamicMeshComponent.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "Engine/World.h"
@@ -24,6 +25,30 @@ namespace SlonkAlienProbes
 		}
 		checkNoEntry();
 		return {TEXT("Probe"),300.f,false};
+	}
+
+	// The stem retracts inside the central pressure casing.
+	FVector Socket(EAlienProbeType Type)
+	{
+		switch(Type)
+		{
+		case EAlienProbeType::KlingonScout: return {-.216,0,.144};
+		case EAlienProbeType::KlingonSentry: return {.235,0,.139};
+		default: return {.236,0,.112};
+		}
+	}
+	FTransform ScannerPose(EAlienProbeType Type,double Phase,double Time,double Length)
+	{
+		const double Ease=Phase*Phase*(3.-2.*Phase);
+		const double Sweep=Ease*FMath::Sin(2.8*Time)*(Spec(Type).Cloaks?54.:38.);
+		return FTransform(FRotator(0,Sweep,0),(Socket(Type)+Z*(.032+.124*Ease))*Length);
+	}
+
+	// Shorter outriggers put the top lens in the rotating head's path.
+	// Sweep the pods aft as they move inboard to preserve clearance.
+	double SentryPodX(double Span)
+	{
+		return .014-FMath::Max(0.,.374-Span);
 	}
 
 	struct FSection { double U,Width,Height; };
@@ -71,9 +96,31 @@ namespace SlonkAlienProbes
 			Tube(Tail+X*(.28*R),Tail+X*(.54*R),1.08*R,Edge);
 			Tube(Tail-X*.001,Tail+X*.002,.72*R,Drive);
 		}
+		void Turret(bool Curved)
+		{
+			Tube(-Z*.183,-Z*.011,.016,Edge);
+			Tube(-Z*.095,-Z*.021,.021,Trim);
+			Tube(-Z*.039,-Z*.016,.025,Inlay);
+			if(Curved)
+			{
+				Spindle(FVector::ZeroVector,.52,1.38,Trim,{{0,-.058},{.049,-.01},{.038,.03},{0,.047}});
+			}
+			else
+			{
+				Fairing(FVector::ZeroVector,Shell,{{-.049,.044,.016},{-.017,.079,.029},{.037,.069,.024}});
+			}
+			for(double S:{-1.,1.})
+			{
+				const FVector Sensor=Y*S*(Curved?.042:.054);
+				Tube(Sensor-X*.025,Sensor+X*.046,.022,Gasket);
+				Tube(Sensor+X*.039,Sensor+X*.05,.019,Edge);
+				Tube(Sensor+X*.049,Sensor+X*.052,.014,Inlay);
+				Tube(Sensor+X*.051,Sensor+X*.054,.009,Gasket);
+			}
+		}
 		void Scout()
 		{
-			const double Reach=Stream.FRandRange(.277f,.352f);
+			const double Reach=Stream.FRandRange(.283f,.309f)+Kit*.099;
 			Fairing(FVector::ZeroVector,Shell,{{-.431,.101,.063},{-.313,.156,.102},{-.096,.137,.082},{.044,.065,.045}});
 			Jet(-X*.499,.075);
 			Fairing(Z*.089,Trim,{{-.329,.067,.012},{-.22,.057,.048},{-.071,.024,.009}});
@@ -87,8 +134,22 @@ namespace SlonkAlienProbes
 			Lens(X*.4992,X,.046);
 			for(double S:{-1.,1.})
 			{
-				const FVector Root(-.147,S*.109,0),Tip(-.303,S*Reach,-.064);
+				const FVector Root(-.147,S*.109,0),Tip(-.303+.093*Kit,S*Reach,-.077+.065*Kit);
 				Bar(Root,Tip,.054,Shell);
+				Bar(Root-X*.058,Tip-X*.036,.049,Shell);
+				Bar(Root-X*.074+Z*.027,Tip-X*.042+Z*.027,.008,Edge);
+				for(int I=0;I<4;++I)
+				{
+					const FVector Plate=FMath::Lerp(Root,Tip,.18+.175*I)+Z*.026;
+					Bar(Plate-X*.075,Plate+X*.009,.013,Trim);
+				}
+				Fairing(FVector(-.23,S*.104,.054),Trim,{{-.139,.013,.015},{-.081,.057,.041},{.065,.046,.034},{.123,.013,.009}});
+				for(int I=0;I<4;++I)
+				{
+					const FVector Vent(-.295+.026*I,S*.119,.095-.0015*I);
+					Bar(Vent-Y*.018,Vent+Y*.018,.008,Gasket);
+				}
+				Fairing(FVector(.364,S*.058,.054),Trim,{{-.059,.017,.009},{-.018,.041,.028},{.072,.014,.009}});
 				Bar(Root-X*.11,Tip-X*.041,.038,Trim);
 				Bar(Root+Z*.031,Tip+Z*.031,.009,Inlay);
 				Fairing(Tip,Shell,{{-.13,.028,.022},{-.061,.046,.045},{.12,.041,.038},{.174,.018,.017}});
@@ -117,10 +178,21 @@ namespace SlonkAlienProbes
 			{
 				const double A=I*2.*PI/Count;
 				const FVector Out=Y*FMath::Sin(A)+Z*FMath::Cos(A),T=FVector::CrossProduct(X,Out);
-				const FVector Elbow=Out*(Span*.71)-X*.175,Pod=Out*Span+X*.014;
+				const FVector Elbow=Out*(Span*.71)-X*.175,Pod=Out*Span+X*SentryPodX(Span);
 				Bar(-X*.216,Elbow,.058,Shell);
 				Bar(Elbow,Pod,.048,Trim);
 				Tube(Elbow-T*.039,Elbow+T*.039,.043,Inlay);
+				for(double S:{-1.,1.})
+				{
+					Tube(Elbow+T*(S*.039),Elbow+T*(S*.045),.032,Gasket,8);
+					Tube(Elbow+T*(S*.044),Elbow+T*(S*.05),.018,Edge,6);
+				}
+				Bar(Out*.107-X*.201,Out*.109+X*.162,.056,Shell);
+				for(int J=0;J<5;++J)
+				{
+					const FVector Rib=Out*.139+X*(.101-.039*J);
+					Tube(Rib-T*.029,Rib+T*.029,.008,J==0?Inlay:Gasket,8);
+				}
 				Tube(Out*.087+X*.089,Pod,.015,Edge);
 				Tube(Pod-X*.131,Pod+X*.116,.055,Shell,8);
 				Tube(Pod-X*.107,Pod-X*.069,.06,Gasket,8);
@@ -152,9 +224,9 @@ namespace SlonkAlienProbes
 			auto Center=[&](double T)
 			{
 				const double Bend=FMath::Sin(PI*T);
-				return FVector(Loop?.12-.267*T:-.006-.313*T*T,S*Span*T,Arch*Bend-.04*T);
+				return FVector(Loop?.12-.267*T:-.006-(.313-.112*Kit)*T*T,S*Span*T,Arch*Bend-.04*T);
 			};
-			auto Width=[&](double T) { return Loop?.159-.106*T:.224-.174*T; };
+			auto Width=[&](double T) { return Loop?.159-.106*T:.224-.174*T+.036*Kit*T*(1.-T); };
 			const TArray<FVector2D> Cut={{-1,0},{-.79,-.52},{-.21,-1},{.43,-.84},{.87,-.36},
 				{1,0},{.87,.36},{.43,.84},{-.21,1},{-.79,.52}};
 			TGuardValue<int32> Use(CurrentMaterialID(),Arch<0?Trim:Shell);
@@ -166,19 +238,26 @@ namespace SlonkAlienProbes
 			}
 			PF::AppendSweepPolygon(Skin,Opts(),FTransform::Identity,Cut,Path);
 			const double Face=Arch<0?-1.:1.;
-			for(int I=1;I<10;++I)
+			// Inlaid tapered feathers follow the asymmetric section at each rib.
+			const int Count=Loop?17:14+Kit*3;
+			for(int I=0;I<Count;++I)
 			{
-				const double T=I*.093;
-				const FVector C=Center(T)+Z*(Face*(.053-.033*T));
+				const double T=.23+.69*I/Count;
+				const double H=Face*(.053-.033*T);
+				const FVector C=Center(T);
 				const double W=Width(T);
-				const FVector A=C-X*(W*.47)-Z*(Face*.006),B=C+X*(W*.36);
-				Tube(A,B,.006,I%3?Inlay:Edge);
-				if(I%3==0) { Tube(B,B+X*.019,.004,Lamp); }
+				const FVector Spine=C+X*(.21*W)+Z*H;
+				const FVector A=C-X*(.43*W)+Z*(.84*H);
+				const FVector B=C+X*(.79*W)+Z*(.52*H);
+				const int Finish=I%5==0?Edge:I%2?Inlay:Trim;
+				Tube(A,Spine,.0048,Finish,8);
+				Tube(Spine,B,.0033,Finish,8);
+				if(I%5==0) { Tube(Spine,Spine+X*.012,.0036,Lamp,8); }
 			}
 		}
 		void Romulan(bool Loop)
 		{
-			const double Span=Stream.FRandRange(.335f,.446f);
+			const double Span=Loop?Stream.FRandRange(.335f,.446f):.321+.104*Kit+Stream.FRandRange(0.f,.017f);
 			const double Arch=Loop?.131+.033*Kit:.042+.025*Kit;
 			Spindle(FVector::ZeroVector,.72,1.,Shell,{{0,-.445},{.042,-.421},{.088,-.22},{.13,.052},
 				{.113,.23},{.094,.329},{.067,.424},{.035,.482},{0,.489}});
@@ -189,13 +268,18 @@ namespace SlonkAlienProbes
 			{
 				Wing(S,Span,Arch,Loop);
 				if(Loop) { Wing(S,Span,-Arch,true); }
-				const FVector Tip(Loop?-.147:-.319,S*Span,-.04);
+				const FVector Tip(Loop?-.147:-.319+.112*Kit,S*Span,-.04);
 				Spindle(Tip,.82,1.,Trim,{{0,-.11},{.034,-.087},{.049,-.02},{.045,.106},{.02,.185},{0,.207}});
 				Jet(Tip-X*.144,.033);
 				Lens(Tip+X*.208,X,.018);
 				Bar(Tip+FVector(-.048,.044*S,0),Tip+FVector(.101,.042*S,0),.009,Drive);
 				Tube({.23,.09*S,.024},{.371,.071*S,.009},.012,Inlay);
-				Lens({.364,.078*S,.009},Y*S,.022);
+				Lens({.364,.087*S,.009},Y*S,.025);
+				for(int I=0;I<3;++I)
+				{
+					const FVector Aperture(.396+.02*I,(.075-.008*I)*S,0);
+					Lens(Aperture,Y*S,.009);
+				}
 				for(int J=0;J<Kit+3;++J)
 				{
 					const FVector P(.123+.024*J,.116*S,0);
@@ -217,6 +301,9 @@ namespace SlonkAlienProbes
 	void Generate(EAlienProbeType Type,int32 Seed,UDynamicMesh* Skin,UDynamicMesh* DriveMesh,UDynamicMesh* Lamps,TArray<FRcsNozzle>& Ports)
 	{
 		FPackage P{Skin,DriveMesh,Lamps,Ports,Spec(Type).Length,int(uint32(Seed)%3u),FRandomStream(Seed)};
+		const FVector Mount=Socket(Type);
+		P.Tube(Mount-Z*.046,Mount,.049,Trim,12);
+		P.Tube(Mount-Z*.009,Mount+Z*.004,.036,Edge);
 		switch(Type)
 		{
 		case EAlienProbeType::KlingonScout: P.Scout(); break;
@@ -235,6 +322,11 @@ AAlienProbe::AAlienProbe()
 	HullMetallic=.46f;
 	HullRoughness=.41f;
 	GlowIntensity=10.f;
+	Scanner=CreateDefaultSubobject<UDynamicMeshComponent>(TEXT("SensorHead"));
+	Scanner->SetupAttachment(Hull);
+	Scanner->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Scanner->SetGenerateOverlapEvents(false);
+	Scanner->SetCastShadow(false);
 	Engines=CreateDefaultSubobject<URcsThrusterComponent>(TEXT("ProbeExhaust"));
 	Engines->SetupAttachment(Root);
 	Engines->MaxLights=0;
@@ -297,7 +389,24 @@ void AAlienProbe::OnMeshesBuilt()
 			Mat->SetScalarParameterValue(TEXT("Metallic"),I==3?.71f:.36f);
 		}
 	}
+	auto* Mesh=Scanner->GetDynamicMesh();
+	Mesh->Reset();
+	TArray<FRcsNozzle> Unused;
+	SlonkAlienProbes::FPackage Builder{Mesh,nullptr,nullptr,Unused,SizeCm,0,FRandomStream(Seed)};
+	Builder.Turret(SlonkAlienProbes::Spec(Design).Cloaks);
+	FGeometryScriptCalculateNormalsOptions Normals;
+	FGeometryScriptSplitNormalsOptions Split;
+	Split.OpeningAngleDeg=28.f;
+	UGeometryScriptLibrary_MeshNormalsFunctions::ComputeSplitNormals(Mesh,Split,Normals);
+	Scanner->NotifyMeshUpdated();
+	IncludeMovingExtent(.55f*SizeCm);
+	PoseScanner();
 	SetMainVisible(!bBeyondHorizon);
+}
+
+void AAlienProbe::PoseScanner()
+{
+	Scanner->SetRelativeTransform(SlonkAlienProbes::ScannerPose(Design,Extension,ScanTime,SizeCm));
 }
 
 void AAlienProbe::SetEnginePower(float Power)
@@ -317,6 +426,13 @@ bool AAlienProbe::SetProbeCloaked(bool bEnable)
 void AAlienProbe::SetMainVisible(bool bVisible)
 {
 	Super::SetMainVisible(bVisible && CloakPhase<1.f);
+	Scanner->SetVisibility(bVisible && CloakPhase<1.f);
+	if(Scanner->GetMaterial(0)!=Hull->GetMaterial(0))
+	{
+		TArray<UMaterialInterface*> Slots;
+		for(int I=0;I<=AccentMIDs.Num();++I) { Slots.Add(Hull->GetMaterial(I)); }
+		Scanner->ConfigureMaterialSet(Slots);
+	}
 	const bool Lit=bVisible && CloakPhase<.19f;
 	Glow->SetVisibility(Lit);
 	GlowWarm->SetVisibility(Lit);
@@ -332,6 +448,12 @@ void AAlienProbe::Tick(float DeltaSeconds)
 		SetEnginePower(0.f);
 		ReleaseCloakVisuals();
 		return;
+	}
+	if(bScanning || Extension>0.f)
+	{
+		Extension=FMath::FInterpConstantTo(Extension,bScanning?1.f:0.f,DeltaSeconds,.9f);
+		ScanTime=Extension>0.f?ScanTime+DeltaSeconds:0.f;
+		PoseScanner();
 	}
 	const float Target=bConceal?1.f:0.f;
 	if(CloakPhase==Target) { return; }
@@ -354,6 +476,58 @@ bool FSlonkAlienProbeTest::RunTest(const FString&)
 	{
 		const double Length=Spec(Type).Length;
 		TestEqual(TEXT("Only Romulan probes cloak"),Spec(Type).Cloaks,Type==EAlienProbeType::RomulanGlider || Type==EAlienProbeType::RomulanWatcher);
+		auto* Head=NewObject<UDynamicMesh>();
+		TArray<FRcsNozzle> Dummy;
+		FPackage Instrument{Head,nullptr,nullptr,Dummy,Length,0,FRandomStream(0)};
+		Instrument.Turret(Spec(Type).Cloaks);
+		const auto& SensorMesh=Head->GetMeshRef();
+		TestTrue(TEXT("Sensor generated"),SensorMesh.TriangleCount()>0);
+		const auto Home=ScannerPose(Type,0.,1.,Length);
+		const auto Raised=ScannerPose(Type,1.,1.,Length);
+		TestTrue(TEXT("Centered when stowed"),Home.GetRotation().Equals(FQuat::Identity));
+		TestTrue(TEXT("Scanner slews"),!Raised.GetRotation().Equals(FQuat::Identity));
+		TestTrue(TEXT("Telescoping stroke"),FMath::IsNearlyEqual(Raised.GetLocation().Z-Home.GetLocation().Z,.124*Length,.001));
+		for(double Step:{0.,.25,.5,.75,1.})
+		{
+			const FTransform Pose=ScannerPose(Type,Step,Step*2.,Length);
+			double Radius=0.;
+			for(int I:SensorMesh.VertexIndicesItr())
+			{
+				Radius=FMath::Max(Radius,Pose.TransformPosition(SensorMesh.GetVertex(I)).Size());
+			}
+			TestTrue(TEXT("Sensor stays in bounds"),Radius<Length*.55);
+		}
+		if(Type==EAlienProbeType::KlingonSentry)
+		{
+			// Bound the swept housing by its aft and upper limits, then check
+			// each stepped lens cylinder against that envelope.
+			double Aft=1.,Top=0.;
+			for(int Angle=-38;Angle<=38;++Angle)
+			{
+				const FRotator Yaw(0,Angle,0);
+				for(int Id:SensorMesh.VertexIndicesItr())
+				{
+					const FVector Point=(Raised.GetLocation()+Yaw.RotateVector(SensorMesh.GetVertex(Id)))/Length;
+					Aft=FMath::Min(Aft,Point.X);
+					Top=FMath::Max(Top,Point.Z);
+				}
+			}
+			double Gap=1.;
+			for(int Step=0;Step<=900;++Step)
+			{
+				const double Span=.30+Step*.0001;
+				const double Nose=SentryPodX(Span)+.159;
+				auto CheckClearance=[&](double Front,double Radius)
+				{
+					Gap=FMath::Min(Gap,FMath::Max(Aft-Front,Span-Radius-Top));
+				};
+				CheckClearance(Nose-.19*.049,.049);
+				CheckClearance(Nose-.08*.049,.84*.049);
+				CheckClearance(Nose,.62*.049);
+				CheckClearance(Nose+.0008,.23*.049);
+			}
+			TestTrue(FString::Printf(TEXT("Sentry lens clearance %.2f cm"),Gap*Length),Gap*Length>1.);
+		}
 		for(int SeedValue:{0,1,2,99,101,-1})
 		{
 			uint32 First=0;
