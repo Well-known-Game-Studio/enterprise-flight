@@ -93,6 +93,12 @@ public:
 	/** Top speed from the manoeuvring thrusters alone (cm/s): docking speeds, 250 m/s by default. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Thrusters")
 	double ThrusterMaxSpeed = 2.5e4;
+	/** The most she makes in the harbour of a station with docks (ASpaceStation::InHarbour), by the impulse drive or up and down, cm/s:
+	 *  a touch of either is kilometres a second in the open. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Thrusters")
+	double HarbourMaxSpeed = 2.5e4;
+	/** The station whose harbour she is in (AStarshipPawn::TickHarbour); none in the open. */
+	TWeakObjectPtr<class ASpaceStation> Harbour;
 
 	/** Body-frame thruster input (forward, right, up) in [-1, 1] as of the last tick (for FX / HUD). */
 	UPROPERTY(BlueprintReadOnly, Category = "State")

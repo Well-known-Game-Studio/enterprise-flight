@@ -41,6 +41,10 @@ namespace SlonkDock
 		double Extension() const;
 		void Advance(double Seconds,bool Blocked,bool Clear);
 		FTransform Pose() const;
+		/** Whether a ship in the lane, X along it, stands in this vessel's way: outside her as she sets out, inside her as she comes in. */
+		bool Meets(double X) const;
+		/** Gives way to one: back to her berth, or to the outer holding point, and the channel is free. */
+		void Yield(double Seconds);
 	};
 	// Pilots approach bow first. Translate across the open apron before
 	// entering the cradle, never through its structural side frames.
@@ -75,6 +79,25 @@ namespace SlonkDock
 	{
 		return FMath::Abs(P.X-LeafX) < .085 && FMath::Abs(P.Y) < .17 && FMath::Abs(P.Z-Mid) < .078;
 	}
+	/** The water a ship is handled in with care: inside the crown, between its deck and its roof, and the lane out from each entrance
+	 *  to 1.25 diameters from the middle, past where a ship is told to stand clear. P in station space, in diameters. */
+	inline bool InHarbour(const FVector& P)
+	{
+		// (Both a little generous: BuildCrown has the sections.)
+		const double R=P.Size2D();
+		if (R<.4625 && P.Z<.545-FMath::Max(0.,R-.208)*.435 && P.Z>FMath::Min(.41,.32+FMath::Max(0.,R-.1)*.37)) { return true; }
+		if (FMath::Abs(P.Z-Mid)>.09) { return false; }
+		for (int32 I=0; I<Ports; ++I)
+		{
+			const FVector Q=Bearing(I).UnrotateVector(P);
+			if (Q.X>.15 && Q.X<1.25 && FMath::Abs(Q.Y)<.15) { return true; }
+		}
+		return false;
+	}
+	/** A ship lying off an entrance, in the lane but not yet let in: nothing sets out from the bays while she is there. Q in the
+	 *  entrance's frame. */
+	inline bool LiesOff(const FVector& Q) { return Q.X>.84 && Q.X<1.2 && FMath::Abs(Q.Y)<.112 && FMath::Abs(Q.Z-Mid)<.065; }
+
 	void BuildCrown(UDynamicMesh* Hull, UDynamicMesh* Lights, UDynamicMesh* Warm, float Diameter, int32 Seed=0);
 	void BuildLeaf(UDynamicMesh* Hull, float Diameter);
 }

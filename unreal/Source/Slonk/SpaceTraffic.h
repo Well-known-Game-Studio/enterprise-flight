@@ -57,6 +57,8 @@ private:
 	int32 ShipIndex = 0;
 	/** The next name from the table that no spawned ship carries (the fleet keys its records by name). */
 	FString NextShipName();
+	/** Names drawn for ships that go by another (a native people's patrols): as good as taken. */
+	TArray<FString> PassedNames;
 	int32 StationIndex = 0;
 	/** Ships and the Borg cube near the player's start; re-queues itself until the player pawn exists. */
 	void SpawnStartShips();

@@ -906,6 +906,10 @@ private:
 	float ClockScanTimer = 0.f;
 	/** What the situation allows the game clock this frame (docs/time-design.md). */
 	void TickClock(float DeltaTime);
+	/** Finds the station whose harbour the craft is in, if any, for the clock, the drive and the helm's readout. */
+	void TickHarbour(float DeltaTime);
+	TArray<TWeakObjectPtr<class ASpaceStation>> HarbourStations;
+	float HarbourScanTimer = 0.f;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> StarSphereMID;
 	float StarFieldFade = 1.f;
 	void TickAutopilot(float DeltaTime);

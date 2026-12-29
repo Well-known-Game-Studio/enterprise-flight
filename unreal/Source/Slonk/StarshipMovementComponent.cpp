@@ -92,7 +92,9 @@ void UStarshipMovementComponent::TickComponent(float DeltaTime, ELevelTick TickT
 	{
 		const FVector Here0 = UpdatedComponent->GetComponentLocation(), There0 = Here0 + Velocity * SimDt;
 		bInReach = (Wormhole.IsValid() && Wormhole->IsInTransit()) || AWormholeMouth::FindReach(GetWorld(), Here0, nullptr, &There0) != nullptr;
-		if (bInReach) { SimDt = DeltaTime; }
+		// (In a station's harbour as well, for the same reason: at rest there she does not hold the clock, and the first touch of the
+		// throttle would carry her a sixtieth of a minute's way.)
+		if (bInReach || Harbour.IsValid()) { SimDt = DeltaTime; }
 	}
 	// Within a wormhole's reach no orbit's hold nor glide: they move the ship by their own rules, past the transit (which
 	// would keep its view and light and the clock's hold while another moved the ship), and before it is taken up (which
@@ -231,7 +233,13 @@ void UStarshipMovementComponent::TickComponent(float DeltaTime, ELevelTick TickT
 		{
 			VerticalSpeed = FMath::Min(VerticalSpeed, GroundVerticalRate(AltitudeAGLCm));
 		}
-		const FVector TargetVelocity = Forward * GetImpulseTargetSpeed() + Up * (VerticalInput * VerticalSpeed) + Thrusters;
+		double ImpulseSpeed = GetImpulseTargetSpeed();
+		if (Harbour.IsValid())
+		{
+			VerticalSpeed = FMath::Min(VerticalSpeed, HarbourMaxSpeed);
+			ImpulseSpeed = FMath::Clamp(ImpulseSpeed, -HarbourMaxSpeed, HarbourMaxSpeed);
+		}
+		const FVector TargetVelocity = Forward * ImpulseSpeed + Up * (VerticalInput * VerticalSpeed) + Thrusters;
 		const FVector DeltaV = TargetVelocity - Velocity;
 		// Acceleration-limited, and with a response time also a fraction of the gap each tick: the shuttle at
 		// 2 g took four minutes to stop from 5 km/s, and a tap of the throttle took seconds to show.

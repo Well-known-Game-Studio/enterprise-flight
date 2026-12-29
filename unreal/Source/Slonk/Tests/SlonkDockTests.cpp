@@ -202,4 +202,71 @@ bool FSlonkDockTraffic::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkDockHarbour, "Slonk.Vessel.Spacedock.Harbour",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FSlonkDockHarbour::RunTest(const FString&)
+{
+	using namespace SlonkDock;
+	// The way in, the apron, both berths and the middle: all of it in the harbour, by every entrance; the open round it is not.
+	for (int32 Port=0; Port<Ports; ++Port)
+	{
+		for (double X=.1; X<=1.2; X+=.05) { TestTrue(FString::Printf(TEXT("On the way in at %.2f"),X),InHarbour(LocalPoint(Port,1.,{X,0,Mid}))); }
+		for (int Side : {-1,1})
+		{
+			TestTrue(TEXT("Berth"),InHarbour(LocalPoint(Port,1.,Berth(Side))));
+			TestTrue(TEXT("Across the apron"),InHarbour(LocalPoint(Port,1.,{TransferX,Side*BerthY,Mid})));
+		}
+		TestFalse(TEXT("Far off"),InHarbour(LocalPoint(Port,1.,{1.4,0,Mid})));
+		TestFalse(TEXT("Beside the lane"),InHarbour(LocalPoint(Port,1.,{.9,.3,Mid})));
+		TestFalse(TEXT("Over the crown"),InHarbour(LocalPoint(Port,1.,{.2,0,Mid+.2})));
+		TestFalse(TEXT("By the stem"),InHarbour(LocalPoint(Port,1.,{.2,0,-.2})));
+		// Between two entrances: close over the crown's shoulder, and under its lip, is open space.
+		const FRotator Off(0,60,0);
+		TestFalse(TEXT("Over the shoulder"),InHarbour(LocalPoint(Port,1.,Off.RotateVector({.40,0,.50}))));
+		TestFalse(TEXT("Under the lip"),InHarbour(LocalPoint(Port,1.,Off.RotateVector({.43,0,.36}))));
+		TestTrue(TEXT("Inside the shoulder"),InHarbour(LocalPoint(Port,1.,Off.RotateVector({.38,0,.44}))));
+	}
+
+	// Wherever a ship is told to stand clear she is in the harbour, so the clock is held for her there.
+	for (double X=.15; X<1.2; X+=.05) { for (double Y : {-.11,0.,.11}) { for (double Z : {-.06,0.,.06}) { if (InApproach({X,Y,Mid+Z}) || LiesOff({X,Y,Mid+Z})) { TestTrue(TEXT("Told to stand clear, in the harbour"),InHarbour({Bearing(0).RotateVector({X,Y,Mid+Z})})); } } } }
+
+	// A ship in the lane, lying off, at the doors or on the apron, and a service vessel anywhere on her round but the turn outside:
+	// the channel comes free without the ship doing a thing, and the vessel comes no nearer to her than she was, or than her berth is.
+	for (double X : {1.05,.90,.60,.35})
+	{
+		for (double Start=.5; Start<70.; Start+=.5)
+		{
+			if (Start>=32. && Start<=44.) { continue; }
+			FLane Lane;
+			FGate Gate;
+			Lane.Clock=Start;
+			Gate.Aperture=1.;
+			const FVector Ship(X,0,Mid);
+			const double First=(Lane.Pose().GetLocation()-Ship).Size();
+			double Nearest=First;
+			int Freed=-1;
+			for (int K=0; K<1200; ++K)
+			{
+				if (Lane.Meets(X)) { Lane.Yield(.1); }
+				else { Lane.Advance(.1,!Lane.OwnsChannel(),Gate.Aperture>=1.); }
+				Gate.Step(.1,true,false);
+				// (Past the turn she is out of it, at the outer holding point.)
+				if (Lane.Clock<32. || Lane.Clock>44.) { Nearest=FMath::Min(Nearest,(Lane.Pose().GetLocation()-Ship).Size()); }
+				if (Freed<0 && !Lane.OwnsChannel()) { Freed=K; }
+			}
+			const FString What=FString::Printf(TEXT("ship at %.2f, vessel at %.1f s"),X,Start);
+			// (All the way back from the holding point's side of the doors is 32 seconds, as it is out.)
+			TestTrue(What+TEXT(": the channel comes free in the time she takes to go back"),Freed>=0 && Freed<=320);
+			TestFalse(What+TEXT(": and stays free"),Lane.OwnsChannel());
+			TestTrue(What+TEXT(": no nearer than she was"),Nearest>=FMath::Min(First,.08)-1e-3);
+			// (One just berthed lies there 28 seconds first.)
+			bool bAgain=false;
+			const double Held=Lane.Clock;
+			for (int K=0; K<300; ++K) { Lane.Advance(.1,false,true); bAgain|=Lane.Clock!=Held && Lane.InFlight(); }
+			TestTrue(What+TEXT(": on her round again once the ship is gone"),bAgain);
+		}
+	}
+	return true;
+}
+
 #endif

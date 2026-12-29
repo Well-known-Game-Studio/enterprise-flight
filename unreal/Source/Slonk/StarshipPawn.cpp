@@ -1625,6 +1625,7 @@ void AStarshipPawn::Tick(float DeltaTime)
 	}
 	TickScript();
 	ProcessDebugCommand();
+	TickHarbour(DeltaTime);
 	TickClock(DeltaTime);
 	const float SimDt = UGameClockSubsystem::Sim(this, DeltaTime);
 	ShieldRechargeTimer -= SimDt;
@@ -6639,6 +6640,20 @@ void AStarshipPawn::ToggleAutopilot()
 	}
 }
 
+void AStarshipPawn::TickHarbour(float DeltaTime)
+{
+	if (!Movement) { return; }
+	HarbourScanTimer -= DeltaTime;
+	if (HarbourScanTimer <= 0.f)
+	{
+		HarbourScanTimer = 0.5f; HarbourStations.Reset();
+		for (TActorIterator<ASpaceStation> It(GetWorld()); It; ++It) { HarbourStations.Add(*It); }
+	}
+	ASpaceStation* In = nullptr;
+	for (const TWeakObjectPtr<ASpaceStation>& S : HarbourStations) { if (S.IsValid() && S->InHarbour(GetActorLocation())) { In = S.Get(); break; } }
+	Movement->Harbour = In;
+}
+
 void AStarshipPawn::TickClock(float DeltaTime)
 {
 	UGameClockSubsystem* Clock = UGameClockSubsystem::Get(this);
@@ -6661,6 +6676,8 @@ void AStarshipPawn::TickClock(float DeltaTime)
 	if (Movement && Movement->bLanded) { Low(1.f, TEXT("landed")); }
 	else if (Movement && Movement->AltitudeAGLCm >= 0.0 && Movement->AltitudeAGLCm < 2.0e7) { Low(1.f, TEXT("in atmosphere")); }
 	if (TractorBeam && TractorBeam->IsBeamActive()) { Low(1.f, TEXT("tractor beam")); }
+	// Under way in a station's harbour. (At rest, in a berth or lying off, the hours may run as fast as they are asked to.)
+	if (const ASpaceStation* Dock = Movement ? Movement->Harbour.Get() : nullptr; Dock && (Movement->GetSpeed() > 100.0 || !FMath::IsNearlyZero(Movement->Throttle, 0.001))) { Low(1.f, FString::Printf(TEXT("in harbour at %s"), *Dock->GetDisplayName())); }
 	// Going through a wormhole is flown in real seconds: the tides go by the speed, and the crossing is one frame.
 	if (Movement && Movement->GetWormhole()) { Low(1.f, TEXT("a wormhole")); }
 	// Anything we are closing on: a body ten real seconds away at the closing rate holds x1, a hundred seconds away
