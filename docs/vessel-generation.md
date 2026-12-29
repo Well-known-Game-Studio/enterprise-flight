@@ -633,3 +633,19 @@ The yard test checks geometry variation independently of lights and material ass
 Start the game with `-SlonkProbeSeed=96` to place a group of three 360 m ahead of the starting pawn, spaced 9.5 m apart. Try 97 and 98 for the other equipment layouts. The preview uses the normal traffic startup path, independent of the traffic random stream. Without the flag, no group is added. The assets stay deployed. The existing mission choices and outcomes are unchanged.
 
 `Slonk.Vessel.StarfleetProbes` builds all three families with six seeds twice. It checks mesh bounds, axial length, non-degenerate faces, six hull material slots, both emissive channels, variation and repeatability. The review uses seeds 96 and 98, with each camera distance scaled to the probe length.
+
+### R98 · Probe equipment and visual controls
+
+Starfleet probes carry raised red pennants and a three-digit equipment code derived from the seed modulo 1000 (interpreted as unsigned). The code is decorative and can repeat. The reconnaissance probe has flank cameras and small secondary optics. The survey probe has a downward filter wheel, lateral sensors and articulated solar arrays. Long-range science probes have a ribbed collector dish with separate instrument pairs on booms (96), antenna racks (97) or longer optical barrels (98).
+
+The actor exposes these controls to C++ and Blueprints.
+
+| Control | Behavior |
+| --- | --- |
+| `SetArrayPhase(0.f)` | Immediately stow the survey arrays. Values from 0 to 1 set intermediate poses and cancel any movement. |
+| `DeployArrays(true)` | Extend the survey arrays over two seconds by default. Pass false to retract. Reversing mid-cycle preserves the current pose. |
+| `SetEnginePower(0.8f)` | Set a sustained visual burn. Power is clamped to 0–1. Pass zero for shutdown. |
+
+Each solar leaf has a rigid mesh, its own hinge transform and query collision. Vessel clearance reserves the extended span. Rebuilding recreates leaves and resets the thruster nozzle list from the engine geometry. The existing RCS effect supplies ignition, core, envelope and flare without extra point lights. It does not accelerate the probe. The `-SlonkProbeSeed=` preview starts the survey probe folded and requests deployment. Mission logic is unchanged.
+
+`Slonk.Vessel.ProbeMechanisms` samples hinge continuity and span on both sides of all three panel lengths. `Slonk.Vessel.StarfleetProbes` checks the one or three exhaust ports as well as the static meshes.

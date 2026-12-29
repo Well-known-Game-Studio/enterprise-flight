@@ -381,7 +381,15 @@ void ASpaceTraffic::SpawnStartShips()
 		{
 			const FVector At=Base+Player->GetActorForwardVector()*36000.+Player->GetActorRightVector()*((I-1)*950.);
 			const FTransform Pose((-Player->GetActorForwardVector()).Rotation(),At);
-			if (auto* Probe=AStarfleetProbe::SpawnProbe(World,Pose,Types[I],ProbeSeed)) { Spawned.Add(Probe); }
+			if (auto* Probe=AStarfleetProbe::SpawnProbe(World,Pose,Types[I],ProbeSeed))
+			{
+				Spawned.Add(Probe);
+				if (Types[I]==EProbeMission::PlanetarySurvey)
+				{
+					Probe->SetArrayPhase(0.f);
+					Probe->DeployArrays(true);
+				}
+			}
 		}
 	}
 	FString YardSpecies;

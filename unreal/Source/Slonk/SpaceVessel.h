@@ -136,6 +136,9 @@ protected:
 	TArray<FRunningLight> PendingLights;
 	TArray<FHullFloodlight> PendingFloods;
 
+	/** Reserve clearance for moving parts outside the static mesh, during OnMeshesBuilt. */
+	void IncludeMovingExtent(float RadiusCm) { MeshRadiusCm=FMath::Max(MeshRadiusCm,RadiusCm); }
+
 	/** Called at the end of Rebuild once the meshes and materials are in place. */
 	virtual void OnMeshesBuilt() {}
 
