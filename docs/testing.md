@@ -1025,9 +1025,14 @@ where it comes in, and from 61 km up in the upper cloud, each gathering 8 or cli
 Venus, `weather goto noon 49 0` (and 61),
 `camera orbit 0 -70 0.1`, with `slonk.Clouds.DeckSight` 1 and 0.
 Under and among a world's clouds, a ray low in the sky runs a hundred km and more through their layer; at the 0.6 of
-those 96 samples taken elsewhere, a small cloud there was a patch of dots. `slonk.Clouds.LowSamples` (2) is their share
-there, eased to 0.6 over the 20 km above the layer: 0.94 ms of the GPU against 0.33 at 1600x900 on the ground of an Earth
-under broken cloud (the same place, six settings one after another, the first again last).
+those 96 samples taken elsewhere, a small cloud there was a patch of dots. `slonk.Clouds.LowSamples` (3) is their share
+there, eased to 0.6 over the 20 km above the layer. What is left of the dots the renderer smooths over some frames, which a
+view flying through the clouds at a km a second does not give it: they came apart in specks above the horizon, with a line
+along it where the rays that end on the ground, more finely stepped, begin. `slonk.Clouds.FastSamples` (7) is the share at
+800 m a second and more, eased in from 150 (`ASlonkGameMode::FastThroughClouds`, against the turning world). The layer's
+cost goes up as its samples do, at 1600x900: 0.8 ms of the GPU at 2, 1.15 at 3, 1.5 at 4 and 2.8 at 8 on the ground of an
+Earth under broken cloud; 1.8, 2.7, 3.7 and 7.2 at the worst place found, low over a lake with a wall of heaped cloud ahead;
+1.2, 1.75, 2.3 and 4.4 inside one (each place's six settings one after another, the first again last).
 
 **Holes in the ground.** `tools/perf/ground_holes.py` checks a capture's frames for holes in the land: frames where the sky
 shows through the ground for a frame or a few. Run it in Blender:

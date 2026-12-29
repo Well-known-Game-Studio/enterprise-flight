@@ -236,6 +236,11 @@ private:
 	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> CloudMID;
 	TWeakObjectPtr<class APlanetBody> CloudStyledPlanet;
 	float CloudViewSamples = 0.6f;
+	/** How fast the view is going through its world's clouds, 0..1 (slonk.Clouds.FastSamples), by eighths; once a frame. */
+	float FastThroughClouds(const FVector& ViewLoc);
+	float CloudViewFast = 0.f;
+	FVector CloudViewAt = FVector::ZeroVector;
+	TWeakObjectPtr<class APlanetBody> CloudViewOf;
 	/** The layer's ReflectionViewSampleCountScale as last set (the sky light's capture of the clouds: the engine's 1 but in a deck). */
 	float CloudCaptureSamples = 1.f;
 	/** Which of our own materials the layer was last laid out for (a giant's decks, a world's clouds: their own spans;

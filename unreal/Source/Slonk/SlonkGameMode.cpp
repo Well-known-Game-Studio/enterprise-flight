@@ -48,8 +48,12 @@ static TAutoConsoleVariable<float> CVarGiantDeckSamples(TEXT("slonk.Giant.DeckSa
 	TEXT("Among a giant's decks with the sun 30 degrees up or more, the cloud layer's ViewSampleCountScale (of the renderer's 96 samples a ray; as 1/sin of the sun's height under that, up to 2.5 times from some 11.5 degrees down, eased back out between 3 and 9 degrees under the horizon; 0.3 from 300 km up as for any world)"));
 // Under and among a world's clouds a ray low in the sky runs a hundred km and more through their layer, its samples km apart:
 // a small cloud there was hit by one ray and missed by the next, and stood as a patch of dots. More of them there.
-static TAutoConsoleVariable<float> CVarCloudsLowSamples(TEXT("slonk.Clouds.LowSamples"), 2.f,
+static TAutoConsoleVariable<float> CVarCloudsLowSamples(TEXT("slonk.Clouds.LowSamples"), 3.f,
 	TEXT("Under and among a world's clouds in depth, the cloud layer's ViewSampleCountScale (of the renderer's 96 samples a ray), eased to 0.6 over the 20 km above them"));
+// The renderer smooths what is left over some frames, each taking its samples at other places. A view flying through the clouds
+// at a km a second has moved on before it has, and the clouds before it came apart in specks: more samples then.
+static TAutoConsoleVariable<float> CVarCloudsFastSamples(TEXT("slonk.Clouds.FastSamples"), 7.f,
+	TEXT("As slonk.Clouds.LowSamples, for a view moving through the clouds at 800 m a second and more (from 150 m a second, eased)"));
 static TAutoConsoleVariable<float> CVarCloudsLightScale(TEXT("slonk.Clouds.LightScale"), 1.93f,
 	TEXT("How much brighter the sun lights a world's clouds in depth than the engine's scattering has it (the light's cloud scattered luminance scale while they are drawn: its multiple scattering is an approximation, and the shell they hand over to is lit brighter)"));
 static TAutoConsoleVariable<float> CVarCloudsShadowKmPerKm(TEXT("slonk.Clouds.ShadowKmPerKm"), 5.f,
@@ -950,7 +954,8 @@ void ASlonkGameMode::UpdateSkyAtmosphere()
 				const float TopKm = VolumetricCloud->LayerBottomAltitude + VolumetricCloud->LayerHeight;
 				// (Not over a deck world's deck, whose top has no small clouds to miss, nor in the haze on it.)
 				const float NoSmall = FMath::Max(FMath::SmoothStep(TopKm, TopKm + 20.f, (float)AltitudeKm), FMath::SmoothStep(0.8f, 1.f, S.CloudDeck));
-				Near = FMath::Lerp(FMath::Max(CVarCloudsLowSamples.GetValueOnGameThread(), 0.05f), 0.6f, NoSmall);
+				const float Low = CVarCloudsLowSamples.GetValueOnGameThread();
+				Near = FMath::Lerp(FMath::Max(FMath::Lerp(Low, FMath::Max(CVarCloudsFastSamples.GetValueOnGameThread(), Low), FastThroughClouds(ViewLoc)), 0.05f), 0.6f, NoSmall);
 			}
 			if (Decks)
 			{
@@ -1061,6 +1066,24 @@ void ASlonkGameMode::ApplySkyLightColor(const FLinearColor& Color)
 // The count's own value while a deck holds it (negative while none does): the process's, as the variable is, so a play
 // session ended in a deck and the next begun in one do not take the held value for its own.
 static float GDeckSightSavedKm = -1.f;
+
+float ASlonkGameMode::FastThroughClouds(const FVector& ViewLoc)
+{
+	// (In the world's own axes: the scene is shifted onto the ship as she goes, and a world turns with its clouds and a ship
+	// hovering over it, at its equator some 460 m a second.)
+	const FVector Now = AtmospherePlanet->GetActorTransform().InverseTransformPositionNoScale(ViewLoc);
+	const float Dt = GetWorld()->GetDeltaSeconds();
+	if (Dt > KINDA_SMALL_NUMBER)
+	{
+		const float MetresPerSec = CloudViewOf.Get() == AtmospherePlanet ? (float)(FVector::Dist(Now, CloudViewAt) / 100.0) / Dt : 0.f;
+		// (Over half a second or so, so a step of the camera's is not a flight.)
+		CloudViewFast = FMath::FInterpTo(CloudViewFast, FMath::SmoothStep(150.f, 800.f, MetresPerSec), Dt, 3.f);
+		CloudViewAt = Now;
+		CloudViewOf = AtmospherePlanet;
+	}
+	// (By eighths: the layer is set up anew each time its count changes.)
+	return FMath::RoundToFloat(8.f * CloudViewFast) / 8.f;
+}
 
 void ASlonkGameMode::ApplyDeckSightCount(float Inside)
 {
