@@ -910,6 +910,14 @@ float3 SlonkWorldCloudsAt(float3 P, float Sh, Texture2D CMap, SamplerState CMapS
 	return alb / max(1.0, max(alb.r, max(alb.g, alb.b)));
 }
 
+// How much of the sky's light reaches a cloud at P: half at the layer's base, all of it from halfway up. The renderer has the
+// same of its own, by the height in its layer; ours goes by the clouds' (Zb to Zt), for that layer is let down to the sea while
+// the camera is in among them (APlanetBody::WorldCloudsDropKm), and their undersides lit up as she came in.
+float SlonkWorldCloudsSky(float3 P, float Rkm, float Zb, float Zt)
+{
+	return saturate(0.5 + (length(P) - Rkm * 1.0e5 - Zb) / max(Zt - Zb, 1.0));
+}
+
 // The clouds' parameters after P and Sh as SlonkWorldCloudsAt takes them, up to TermOn: for a pass that reads their
 // density itself (the flash pass, the sun's light function), whose node has them all as pins of these names
 // (world_clouds_material.py's CLOUDS lists) and passes them on whole.

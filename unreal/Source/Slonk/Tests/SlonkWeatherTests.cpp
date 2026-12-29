@@ -8,6 +8,7 @@
 #include "../HerdDust.h"
 #include "../PlanetBody.h"
 #include "../PlanetWeather.h"
+#include "Materials/Material.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -1360,6 +1361,11 @@ bool FSlonkWeatherAmongTest::RunTest(const FString& Parameters)
 	World->Style.CloudDeck = 1.f;
 	TestEqual(TEXT("a deck world's deck as it was"), World->WorldCloudsDropKm(World->Style.CloudBaseKm + 1.0, false), 0.f);
 	TestEqual(TEXT("and as far"), World->WorldCloudTraceKm(World->Style.CloudBaseKm + 1.0), 300.f);
+#if WITH_EDITOR
+	// The clouds' light by their own height, not by the renderer's layer's: let down, that lit their undersides by a third more.
+	const UMaterial* Clouds = LoadObject<UMaterial>(nullptr, TEXT("/Game/Slonk/Materials/M_WorldClouds.M_WorldClouds"));
+	TestTrue(TEXT("the clouds' material gives the sky's share of their light itself"), Clouds && Clouds->HasAmbientOcclusionConnected());
+#endif
 	return true;
 }
 
