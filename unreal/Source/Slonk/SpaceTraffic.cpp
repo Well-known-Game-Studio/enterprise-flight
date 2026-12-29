@@ -130,7 +130,16 @@ void ASpaceTraffic::SpawnPatrolShip(FRandomStream& Rng, const FVector& Loc, cons
 		Ship->CivilizationSeed=Orbital->CivilizationSeed;
 		Ship->ShipClass=SlonkYards::Patrol(Orbital->GetBuiltStyle(),Index);
 		Ship->Seed=Rng.RandRange(1,1<<20);
-		Ship->SizeCm=Rng.FRandRange(23500.f,48500.f);
+		// Use the lengths from the individual hull studies for known patrols.
+		const float VisitorLength=Rng.FRandRange(23500.f,48500.f);
+		switch(Ship->ShipClass)
+		{
+		case EStarshipClass::Ktinga: Ship->SizeCm=21400.f; break;
+		case EStarshipClass::D7: Ship->SizeCm=22800.f; break;
+		case EStarshipClass::RomulanScout: Ship->SizeCm=9600.f; break;
+		case EStarshipClass::RomulanEscort: Ship->SizeCm=24600.f; break;
+		default: Ship->SizeCm=VisitorLength; break;
+		}
 		Ship->VesselName=FString::Printf(TEXT("%s Patrol %d"),*Orbital->VesselName,Index+1);
 	}
 	else { ConfigurePatrol(*Ship, NextShipName(), Rng); }

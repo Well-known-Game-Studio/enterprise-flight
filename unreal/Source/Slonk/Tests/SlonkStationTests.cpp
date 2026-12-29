@@ -111,6 +111,29 @@ bool FSlonkImperialYardTest::RunTest(const FString&)
 			}
 			TestEqual(TEXT("Finite, in bounds, valid materials and unobstructed approach vertices"),Bad,0);
 			TestEqual(TEXT("Four hull finishes"),Slots,15);
+			// Check the actual faces as well. A bulkhead can span the entire
+			// centerline while all its vertices lie outside the approach.
+			const auto& Solid=H->GetMeshRef();
+			int Blocked=0;
+			const int Arms=Style==K?FRandomStream(Seed).RandRange(3,5):2;
+			for(int Bay=0;Bay<Arms;++Bay)
+			{
+				const FRotator Frame(0,Style==K?360.*Bay/Arms:0.,0);
+				for(double Offset:{-.023,0.,.023})
+				{
+					const double Y=Offset+(Style==K?0.:(Bay?.213:-.213));
+					const double Z=Style==K?-.031:0.;
+					const FVector Start=Frame.RotateVector(FVector(.58,Y,Z))*D;
+					const FVector End=Frame.RotateVector(FVector(Style==K?.256:.074,Y,Z))*D;
+					for(int I:Solid.TriangleIndicesItr())
+					{
+						FVector A,B,C,Hit,Normal;
+						Solid.GetTriVertices(I,A,B,C);
+						if(FMath::SegmentTriangleIntersection(Start,End,A,B,C,Hit,Normal)) { ++Blocked; break; }
+					}
+				}
+			}
+			TestEqual(TEXT("Open center and flanking approach rays at every berth"),Blocked,0);
 			if(Shapes.Num()==3) { TestTrue(TEXT("Repeatable geometry"),Shapes.Contains(Hash)); }
 			Shapes.Add(Hash);
 		}

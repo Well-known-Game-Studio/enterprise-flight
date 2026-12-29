@@ -529,3 +529,11 @@ The preview places one yard 6.5 km ahead of the start and assigns two patrols. T
 Remote planets whose local starfaring species is named Klingon or Romulan use the corresponding style. Generated names usually follow the existing native orbital rules. The default Starfleet station pool and the settlement styles are unchanged.
 
 These are exterior berths with fixed doors. The Spacedock reservation system, scripted traffic and animated doors still apply only to Spacedock. The `Slonk.Vessel.ImperialYards` test checks the two patrol pairs, layout repeatability, hull and emissive geometry, material indices and sample approach clearances. The vertex check does not guarantee clearance for an entire ship.
+
+## R89 · Shipyard scale and detailing
+
+The Klingon repair arms carry lift towers, handling cranes, outside pipe runs and triangular braces. The Romulan wings have swept overlapping vanes with brass seams. The wing tips enclose luminous spindle mounts, and curved ribs connect the docking locks to the interior.
+
+Patrol assignments use the study lengths. Klingon yards receive a 214 m K’t’inga and a 228 m D7. Romulan yards receive a 246 m escort and a 96 m scout. The variation in size on other visitor hulls remains unchanged. The separate scale study places a 1,353 m D’deridex outside a 2 km station. The large warbird remains outside the smaller forward berths.
+
+The yard automation test traces three parallel approach lines against the hull triangles at each entrance. This checks for crosswalls up to the threshold. Clearance for the wings of an individual craft still depends on its size and attitude.

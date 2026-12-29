@@ -68,6 +68,52 @@ namespace SlonkYards
 				if(I%7!=0 && I%11!=0) { Block({Radius,0,Z},{.002,3.*Radius/N,.0016},-2); }
 			}
 		}
+		// Structural members share the same station-local frame as the docking arms.
+		void Member(FVector A,FVector B,double Width,int Slot) const
+		{
+			TGuardValue<int32> Use(CurrentMaterialID(),Slot);
+			Box(H,At((A+B)*.5),FVector((B-A).Size(),Width,Width)*D,At(B-A).Rotation());
+		}
+
+		void Gantry(double Reach,double Sign,int Arms)
+		{
+			const double Y=.086*Sign;
+			// Twin lift towers, with catwalks looking down into the repair slot.
+			for(int J=0;J<2;++J)
+			{
+				const double X=.17+J*.028, Top=.202-.057*J+.014*(Arms-3);
+				Blade({{X-.014,.012},{X+.014,.012},{X+.011,Top-.047},{X-.006,Top}},.019,Y,2);
+				for(int K=0;K<4;++K)
+				{
+					const double Z=.046+.023*K;
+					Block({X,Y,Z},{.032,.024,.006},K==2?3:1);
+					Block({X+.016,Y,Z},{.0018,.014,.002},-2);
+				}
+				Block({X-.006,Y,Top-.006},{.005,.006,.005},-1);
+			}
+			// Exposed service pipes and diagonal bracing along the outer face.
+			const double Outer=.117*Sign;
+			for(double Z:{-.089,-.049})
+			{
+				Member({.225,Outer,Z},{Reach-.022,Outer,Z},.008,3);
+			}
+			const double Pitch=(Reach-.284)/6.;
+			for(int K=0;K<6;++K)
+			{
+				const double X=.267+K*Pitch;
+				Member({X,Outer,K%2?-.049:-.089},{X+Pitch,Outer,K%2?-.089:-.049},.005,1);
+			}
+			// Outboard handling crane. The inner passage stays open.
+			const double X=Reach-.064;
+			Blade({{X-.03,-.065},{X+.022,-.048},{X+.012,.026},{X-.007,.059}},.026,Y,0);
+			Block({X,Y,.043},{.044,.03,.015},1);
+			Block({X+.022,Y,.043},{.002,.022,.003},-2);
+			Member({X,Y,.056},{X-.067,Y,.086},.009,2);
+			Member({X,Y,.031},{X-.067,Y,.086},.004,3);
+			Block({X-.066,Y,.082},{.011,.015,.009},3);
+			Block({X-.066,Y,.076},{.006,.008,.003},-1);
+		}
+
 		void Fortress(FRandomStream& R)
 		{
 			const int Arms=R.RandRange(3,5);
@@ -93,6 +139,18 @@ namespace SlonkYards
 				Yaw=360.*I/Arms;
 				Blade({{.05,-.055},{.153,-.105},{.215,-.084},{.24,.028},{.129,.077},{.086,.14}},.135,0,0);
 				Blade({{.067,.078},{.19,.044},{.145,.106},{.083,.178}},.048,0,2);
+				// Armored eyebrow over the bay, with a sawtooth radiator bank.
+				for(int J=-3;J<=3;++J)
+				{
+					const double X=.224-.009*FMath::Abs(J);
+					Blade({{.121,.064},{X,.025},{X,.046},{.126,.104}},.014,J*.016,J%2?0:2);
+					Block({X,J*.016,.035},{.003,.01,.003},-2);
+				}
+				for(double Side:{-1.,1.})
+				{
+					Member({.058,Side*.025,-.174},{.29,Side*.089,-.094},.016,2);
+					Member({.09,Side*.036,-.10},{.246,Side*.086,-.103},.011,3);
+				}
 				// Recessed hatch, sill and paired independent repair booms.
 				Block({.23,0,-.031},{.03,.139,.103},1);
 				for(int J=-4;J<=4;++J)
@@ -135,10 +193,7 @@ namespace SlonkYards
 						Block({X,Y*.667,-.053},{.006,.003,.004},-1);
 						Block({X,Y*1.33,-.068},{.008,.003,.0025},-2);
 					}
-					for(int J=0;J<4;++J)
-					{
-						Block({.17+J*.013,Y,.122-.011*J},{.006,.008,.208-.022*J},1);
-					}
+					Gantry(Reach,Sign,Arms);
 				}
 			}
 		}
@@ -164,6 +219,33 @@ namespace SlonkYards
 			}
 			PF::AppendSweepPolygon(Slot==-1?L:H,Opts(),FTransform::Identity,Lens,Path);
 		}
+		// Feather vanes follow the upper and lower pressure hulls. Vary the
+		// trailing edge and seam spacing independently of the window rhythm.
+		void Vanes(double Sign,double Sweep,double Rise,int Count)
+		{
+			for(double Side:{-1.,1.})
+			{
+				for(int J=0;J<Count;++J)
+				{
+					const double Start=.11+.78*J/Count;
+					for(int Layer=0;Layer<2;++Layer)
+					{
+						Foil(Layer?3:J%3?2:0,8,[&](double U,FVector& P,double& B,double& Ht)
+						{
+							const double T=Side*(Start+.744*U/Count),A=1.-T*T;
+							const double Chord=.142-.12*T*T;
+							const double Span=FMath::Sin(UE_DOUBLE_PI*U);
+							const double Leading=.66-.47*U;
+							P={.135-Sweep*T*T+Chord*(Leading-(Layer?0.:.42)),
+								.495*T,Sign*(Rise*A+(.042-.035*T*T)*(Layer?.92:.91))};
+							B=Layer?.003*A+.0005:Chord*(.04+.53*Span);
+							Ht=Layer?.002+.006*A:.003+.011*A*Span;
+						});
+					}
+				}
+			}
+		}
+
 		void Aerie(FRandomStream& R)
 		{
 			const double Sweep=R.FRandRange(.235f,.365f),Rise=R.FRandRange(.105f,.176f);
@@ -179,6 +261,7 @@ namespace SlonkYards
 					const double T=2*U-1;
 					P=Point(T,Sign); B=.142-.12*T*T; Ht=.042-.035*T*T;
 				});
+				Vanes(Sign,Sweep,Rise,Plumes);
 				for(int Band=0;Band<2;++Band)
 				{
 					Foil(Band?3:1,52,[&](double U,FVector& P,double& B,double& Ht)
@@ -277,7 +360,25 @@ namespace SlonkYards
 						Block({X-.088+.027*I,Y+.045*S,-.0315},{.009,.002,.0016},-2);
 					}
 				}
-				Body({{0,-.046},{.022,-.037},{.033,0},{.022,.037},{0,.046}},3,24,Point(.88*Side,0));
+				// Paired spindle-shaped outriggers tie the tips together.
+				const FVector Tip=Point(.87*Side,0);
+				const double Depth=Rise*.37;
+				Body({{0,-Depth},{.024,-Depth*.64},{.032,0},{.024,Depth*.64},{0,Depth}},1,32,Tip);
+				for(double Z:{-.013,0.,.013})
+				{
+					Body({{0,Z-.004},{.034,Z-.004},{.034,Z+.004},{0,Z+.004}},3,32,Tip);
+					Body({{0,Z-.0013},{.035,Z-.0013},{.035,Z+.0013},{0,Z+.0013}},-1,32,Tip);
+				}
+				// Saddle the lock with tapered ribs that meet the inner wings.
+				for(double Z:{-1.,1.})
+				{
+					Foil(2,24,[&](double U,FVector& P,double& B,double& Ht)
+					{
+						const double T=2*U-1.;
+						P={X-.062-.027*T*T,Y+.099*T,Z*(.068+(Rise*.79-.068)*T*T)};
+						B=.034-.018*T*T; Ht=.012-.005*T*T;
+					});
+				}
 			}
 		}
 	};
