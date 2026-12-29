@@ -29,7 +29,7 @@ public:
 	/** Mission encounter at rest. Alien contacts and civilian transports have dedicated hulls. */
 	ASpaceVessel* SpawnNamedShip(const FString& Name, const FVector& Loc, bool bCivilian, bool bAlien = false, FName Group = NAME_None);
 	/** A station of this style at Loc with Ships patrol hulls about it (the frontier's outposts and starbases). */
-	class ASpaceStation* SpawnStation(const FString& Name, EStationStyle Style, const FVector& Loc, int32 Ships, int32 SeedValue);
+	class ASpaceStation* SpawnStation(const FString& Name, EStationStyle Style, const FVector& Loc, int32 Ships, int32 SeedValue, TOptional<int32> YardSeed = {});
 	/** Patrol hulls about a place (a starbase commissioned after its station was spawned). */
 	void SpawnPatrols(const FVector& Loc, double SizeCm, int32 Ships, int32 SeedValue);
 

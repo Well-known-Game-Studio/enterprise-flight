@@ -573,3 +573,17 @@ Family selection still cycles every three seeds. Even seeds select the standard 
 | Watchtower | 92 · ventral sensor ring | 107 · flared trusses with two additional batteries |
 
 The geometry test now covers seeds 90–107 and extreme Rampart seed 8484. It checks physical features in the outer hull to distinguish the variants, repeats generation and checks nine approach lines per layout. The lines sample clearance up to the lock, without simulating a swept ship volume. All machinery and defensive fixtures are static.
+
+### R93 · Vulcan stations
+
+Use `-SlonkYard=Vulcan -SlonkYardSeed=121` to stage the shipyard with a 352 m cruiser and a 186 m survey ship. The stationary review scenes use a nominal 1.8 km diameter. Normal traffic scales these stations to 1.5–3 km. Copper plating, gold trim and dark recessed bands use the Vulcan ship material settings. Red annular lights mark the station rings, with amber windows along the rim.
+
+| Family | Standard seed | Extended seed | Approach study |
+| --- | --- | --- | --- |
+| Consulate | 120 · three pavilions | 135 · six pavilions and a lower gallery | Survey ship |
+| Shipyard | 136 · paired service hoops | 121 · four service hoops | Cruiser through the central channel |
+| Observatory | 122 · single tilted ring | 137 · nested rings on different axes | Auxiliary launch |
+
+The family follows the seed modulo three. Odd seeds select the extended structure. When generating planetary traffic, dedicated species yards use the system draw for the mesh while the original seed still controls scale, orientation and patrols. Generic native orbitals keep the shared civilization key.
+
+`Slonk.Vessel.VulcanYards` checks seeds 120–137 twice, including family selection, patrols, material slots, triangle area, bounds, structural changes and geometry hashes. It checks a continuous square approach channel extending from 0.044 diameters ahead of each port face to 0.61 diameters from the origin. Its width is 11% of the nominal diameter. The test rejects any triangle bounding box overlapping that channel. The ports are static and the staged flythrough does not exercise automatic docking.

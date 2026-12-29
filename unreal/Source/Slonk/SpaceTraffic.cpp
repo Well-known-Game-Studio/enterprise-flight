@@ -141,6 +141,8 @@ void ASpaceTraffic::SpawnPatrolShip(FRandomStream& Rng, const FVector& Loc, cons
 		case EStarshipClass::D7: Ship->SizeCm=22800.f; break;
 		case EStarshipClass::RomulanScout: Ship->SizeCm=9600.f; break;
 		case EStarshipClass::RomulanEscort: Ship->SizeCm=24600.f; break;
+		case EStarshipClass::VulcanSurvey: Ship->SizeCm=18600.f; break;
+		case EStarshipClass::VulcanCruiser: Ship->SizeCm=35200.f; break;
 		case EStarshipClass::AndorianCruiser: Ship->SizeCm=32400.f; break;
 		case EStarshipClass::AndorianEscort: Ship->SizeCm=15400.f; break;
 		case EStarshipClass::AndorianPatrol: Ship->SizeCm=9200.f; break;
@@ -218,7 +220,7 @@ ASpaceStation* ASpaceTraffic::SpawnStationAt(const FString& Name, const FString&
 	return SpawnStation(Name, Family, Loc, ShipsPerStation, StationSeed);
 }
 
-ASpaceStation* ASpaceTraffic::SpawnStation(const FString& Name, EStationStyle Style, const FVector& Loc, int32 Ships, int32 SeedValue)
+ASpaceStation* ASpaceTraffic::SpawnStation(const FString& Name, EStationStyle Style, const FVector& Loc, int32 Ships, int32 SeedValue, TOptional<int32> YardSeed)
 {
 	UWorld* World = GetWorld();
 	if (!World) { return nullptr; }
@@ -226,7 +228,7 @@ ASpaceStation* ASpaceTraffic::SpawnStation(const FString& Name, EStationStyle St
 	const FTransform StationXf(FRotator(Rng.FRandRange(-15.f, 15.f), Rng.FRandRange(0.f, 360.f), 0.f), Loc);
 	ASpaceStation* Station = World->SpawnActorDeferred<ASpaceStation>(ASpaceStation::StaticClass(), StationXf, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	if (!Station) { return nullptr; }
-	Station->Seed = SlonkYards::IsYard(Style) ? SeedValue : Rng.RandRange(1, 1 << 20);
+	Station->Seed = SlonkYards::IsYard(Style) ? YardSeed.Get(SeedValue) : Rng.RandRange(1, 1 << 20);
 	Station->VesselName = Name;
 	Station->Style = Style;
 	if (Style==EStationStyle::NativeOrbital) { Station->CivilizationSeed=SeedValue?SeedValue:1; }
@@ -285,7 +287,9 @@ void ASpaceTraffic::PopulateWith(const TArray<APlanetBody*>& Planets, FRandomStr
 			FRandomStream Design(SystemDraw);
 			auto Family=Key?EStationStyle::NativeOrbital:SlonkDesign::ResolveStation(EStationStyle::Auto,Design);
 			if (Key) { Family=SlonkYards::ForSpecies(Planet->GetPeople().Species,SystemDraw); }
-			SpawnStation(Name,Family,Loc,ShipsPerStation,Key?Key:SystemDraw);
+			// Vary the dedicated yard mesh per system while keeping the original
+			// culture key for native orbitals, sizes, orientations and patrols.
+			SpawnStation(Name,Family,Loc,ShipsPerStation,Key?Key:SystemDraw,SystemDraw);
 		}
 		else { SpawnStationAt(Name, Stock, Loc, Rng); }
 		UE_LOG(LogTemp, Log, TEXT("%s stands off a world of %.0f km, %.1f of its radii out at %.0f degrees"), *Name, Planet->RadiusKm, StationOrbitRadii, FMath::RadiansToDegrees(A));

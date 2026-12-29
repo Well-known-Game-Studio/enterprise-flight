@@ -1864,7 +1864,7 @@ static void TellariteFinish(UMaterialInstanceDynamic* Mat,float Length,int32 See
 	Mat->SetVectorParameterValue(TEXT("PlateTint"),FLinearColor(1.14f,1.025f,.825f));
 }
 
-static void VulcanFinish(UMaterialInstanceDynamic* Mat,float Length,int32 Seed,int Slot)
+void SlonkDesign::VulcanFinish(UMaterialInstanceDynamic* Mat,float Length,int32 Seed,int Slot)
 {
 	if (!Mat) { return; }
 	Mat->SetScalarParameterValue(TEXT("WindowGlow"),0.f);
@@ -1958,7 +1958,7 @@ void AProceduralStarship::OnMeshesBuilt()
 	}
 	if (SlonkDesign::IsVulcan(Built))
 	{
-		VulcanFinish(HullMID,SizeCm,Seed,0);
+		SlonkDesign::VulcanFinish(HullMID,SizeCm,Seed,0);
 		if (VulcanRotor && VulcanLiner)
 		{
 			TArray<UMaterialInterface*> Materials={HullMID.Get()};
@@ -1969,7 +1969,7 @@ void AProceduralStarship::OnMeshesBuilt()
 			LaunchGlow->ConfigureMaterialSet({GlowMID.Get()});
 			LaunchWindows->ConfigureMaterialSet({WarmMID.Get()});
 		}
-		for (int I=0; I<AccentMIDs.Num(); ++I) { VulcanFinish(AccentMIDs[I],SizeCm,Seed,I+1); }
+		for (int I=0; I<AccentMIDs.Num(); ++I) { SlonkDesign::VulcanFinish(AccentMIDs[I],SizeCm,Seed,I+1); }
 	}
 	if (SlonkDesign::IsAndorian(Built))
 	{
@@ -2057,7 +2057,7 @@ void AProceduralStarship::OnMeshesBuilt()
 			ApplyWindowParams(EchoHullMIDs[i]);
 			if (NativeVisitor) { CultureFinish(EchoHullMIDs[i],CivilizationSeed,SizeCm,false,0); }
 			if (SlonkDesign::IsTellarite(Built)) { TellariteFinish(EchoHullMIDs[i],SizeCm,Seed,0); }
-			if (SlonkDesign::IsVulcan(Built)) { VulcanFinish(EchoHullMIDs[i],SizeCm,Seed,0); }
+			if (SlonkDesign::IsVulcan(Built)) { SlonkDesign::VulcanFinish(EchoHullMIDs[i],SizeCm,Seed,0); }
 			if (SlonkDesign::IsAndorian(Built)) { SlonkDesign::AndorianFinish(EchoHullMIDs[i],SizeCm,Seed,0); }
 			if (SlonkDesign::IsOrion(Built)) { OrionFinish(EchoHullMIDs[i],Built,SizeCm,Seed,0); }
 			if (SlonkDesign::IsRomulan(Built)) { RomulanFinish(EchoHullMIDs[i],Built,SizeCm,Seed,0); }

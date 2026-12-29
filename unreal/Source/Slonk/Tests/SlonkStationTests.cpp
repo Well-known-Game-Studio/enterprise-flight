@@ -298,4 +298,68 @@ bool FSlonkAndorianYardTest::RunTest(const FString&)
 	TestEqual(TEXT("Nineteen unique station layouts"),Variants.Num(),19);
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkVulcanYardTest, "Slonk.Vessel.VulcanYards",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FSlonkVulcanYardTest::RunTest(const FString&)
+{
+	using namespace SlonkYards;
+	const EStationStyle Sites[]={EStationStyle::VulcanConsulate,EStationStyle::VulcanShipyard,EStationStyle::VulcanObservatory};
+	const double Faces[]={.155,-.249,.067};
+	const double Diameter=180000.;
+	TSet<uint32> Shapes;
+	int32 BaseTriangles[3]={};
+	for(int Seed=120;Seed<138;++Seed)
+	{
+		const int Kind=Seed%3;
+		const auto Style=ForSpecies(TEXT("VULCAN"),Seed);
+		TestTrue(TEXT("Vulcan species routing"),Style==Sites[Kind] && IsYard(Style));
+		TestTrue(TEXT("Vulcan patrol pair"),Patrol(Style,0)==EStarshipClass::VulcanCruiser
+			&& Patrol(Style,1)==EStarshipClass::VulcanSurvey);
+		// Conservatively reject even triangle bounds entering the central 198 m square channel.
+		const FBox Channel(FVector(Faces[Kind]+.044,-.055,-.055)*Diameter,FVector(.61,.055,.055)*Diameter);
+		uint32 First=0;
+		for(int Pass=0;Pass<2;++Pass)
+		{
+			auto* Skin=NewObject<UDynamicMesh>();
+			auto* Red=NewObject<UDynamicMesh>();
+			auto* Amber=NewObject<UDynamicMesh>();
+			Geometry(Style,Seed,Diameter,Skin,Red,Amber);
+			uint32 Hash=0;
+			int Invalid=0,Obstructions=0;
+			for(auto* Part:{Skin,Red,Amber})
+			{
+				const auto& Mesh=Part->GetMeshRef();
+				TSet<int32> Slots;
+				for(int I:Mesh.TriangleIndicesItr())
+				{
+					const int Slot=Mesh.Attributes()->GetMaterialID()->GetValue(I);
+					Slots.Add(Slot);
+					if(Slot<0 || Slot>(Part==Skin?4:0) || !(Mesh.GetTriArea(I)>.001)) { ++Invalid; }
+					Hash=HashCombineFast(Hash,GetTypeHash(Slot));
+					FVector A,B,C;
+					Mesh.GetTriVertices(I,A,B,C);
+					if(Channel.Intersect(FBox(EForceInit::ForceInit)+A+B+C)) { ++Obstructions; }
+				}
+				TestEqual(TEXT("All finishes populated"),Slots.Num(),Part==Skin?5:1);
+				for(int I:Mesh.VertexIndicesItr())
+				{
+					const FVector V=Mesh.GetVertex(I)/Diameter;
+					if(!(V.Size()<.61)) { ++Invalid; }
+					Hash=HashCombineFast(Hash,GetTypeHash(V));
+				}
+			}
+			TestEqual(TEXT("Valid station geometry"),Invalid,0);
+			TestEqual(TEXT("Continuous clear approach to port"),Obstructions,0);
+			if(Pass) { TestEqual(TEXT("Stable station and lights"),Hash,First); continue; }
+			First=Hash;
+			Shapes.Add(Hash);
+			const int32 Count=Skin->GetMeshRef().TriangleCount();
+			if(Seed<123) { BaseTriangles[Kind]=Count; }
+			else if(Seed<126) { TestTrue(TEXT("Alternate layout adds rings"),Seed%2 ? Count>BaseTriangles[Kind] : Count<BaseTriangles[Kind]); }
+		}
+	}
+	TestEqual(TEXT("Unique Vulcan layouts"),Shapes.Num(),18);
+	return true;
+}
 #endif

@@ -491,6 +491,9 @@ enum class EStationStyle : uint8
 	AndorianRampart,
 	AndorianForge,
 	AndorianWatch,
+	VulcanConsulate,
+	VulcanShipyard,
+	VulcanObservatory,
 };
 
 /** A space station after one of the film-era installations; spins slowly. */
