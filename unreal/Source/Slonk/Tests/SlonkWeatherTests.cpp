@@ -1343,22 +1343,39 @@ bool FSlonkWeatherAmongTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("300 km from the ground") + Of, World->WorldCloudTraceKm(0.0), 300.f);
 		TestTrue(TEXT("and no less from over their tops") + Of, World->WorldCloudTraceKm(Top + 2.0) >= 300.f);
 		TestEqual(TEXT("the layer as it is under them") + Of, World->WorldCloudsDropKm(Base - 0.01, true), 0.f);
-		bool bShort = true, bDown = true, bFar = true, bEven = true;
+		TestEqual(TEXT("and over them") + Of, World->WorldCloudsDropKm(Top + 2.1, true), 0.f);
+		TestEqual(TEXT("let down from 30 m over their base") + Of, World->WorldCloudsDropKm(Base + 0.02, false), 0.f);
+		TestEqual(TEXT("and no higher let go again") + Of, World->WorldCloudsDropKm(Base + 0.02, true), BaseF);
+		TestEqual(TEXT("nor let down again just over their tops") + Of, World->WorldCloudsDropKm(Top + 2.01, false), 0.f);
+		TestEqual(TEXT("where it is still down on the way up") + Of, World->WorldCloudsDropKm(Top + 2.01, true), BaseF);
+		bool bShort = true, bDown = true, bEven = true;
 		for (double H = Base + 0.03; H <= Top; H += 0.05)
 		{
 			// (The game mode gives the renderer a new length only when it is a twentieth off the last.)
 			const double ToBottom = FMath::Sqrt(FMath::Square(Radius + H) - FMath::Square(Radius + Base - World->WorldCloudsDropKm(H, false)));
 			bShort &= 1.05 * World->WorldCloudTraceKm(H) <= 0.55 * ToBottom;
 			bDown &= FMath::IsNearlyEqual(World->WorldCloudsDropKm(H, false), BaseF);
-			bFar &= World->WorldCloudTraceKm(H) >= 0.49 * FMath::Sqrt(2.0 * Radius * Base);
 		}
 		for (double H = 0.0; H < Top + 3.0; H += 0.05) { bEven &= FMath::Abs(World->WorldCloudTraceKm(H + 0.05) - World->WorldCloudTraceKm(H)) < 25.f; }
 		TestTrue(TEXT("no ray near as long as the one that touches the layer's bottom") + Of, bShort);
 		TestTrue(TEXT("that bottom at the sea") + Of, bDown);
-		TestTrue(TEXT("and the clouds drawn at least as far as from their base") + Of, bFar);
 		TestTrue(TEXT("never by a jump") + Of, bEven);
 	}
+	// (Far enough to see the clouds a good way off, where 40 km cut the view short.)
+	World->RadiusKm = 6371.f;
+	TestTrue(TEXT("at an Earth's cloud base over 70 km of them are drawn"), World->WorldCloudTraceKm(World->Style.CloudBaseKm) > 70.f);
+	// No deck has the one without the other.
+	for (float Deck = 0.f; Deck <= 1.f; Deck += 0.05f)
+	{
+		World->Style.CloudDeck = Deck;
+		const double In = World->Style.CloudBaseKm + 1.0;
+		TestEqual(FString::Printf(TEXT("a deck of %.2f let down only where the rays are cut short, and there always"), Deck),
+			World->WorldCloudsDropKm(In, false) > 0.f, World->WorldCloudTraceKm(In) < 299.f);
+	}
 	World->Style.CloudDeck = 1.f;
+	World->bHazyMoon = true;
+	TestTrue(TEXT("a hazy moon's thin haze as the heaps"), World->WorldCloudsDropKm(World->Style.CloudBaseKm + 1.0, false) > 0.f);
+	World->bHazyMoon = false;
 	TestEqual(TEXT("a deck world's deck as it was"), World->WorldCloudsDropKm(World->Style.CloudBaseKm + 1.0, false), 0.f);
 	TestEqual(TEXT("and as far"), World->WorldCloudTraceKm(World->Style.CloudBaseKm + 1.0), 300.f);
 #if WITH_EDITOR

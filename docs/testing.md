@@ -1034,13 +1034,17 @@ along it where the rays that end on the ground, more finely stepped, begin. In a
 she was, and more samples did not take it away: the ray that touches the layer's bottom ends there, and the one a hair over it
 ran on for 300 km, its steps longer and the cloud before it brighter. The bottom was the clouds' base, 80 km off from half a km
 over it; so from their base up the renderer's layer is let down to the sea (`APlanetBody::WorldCloudsDropKm`; the clouds stay
-where they are), and a ray is marched `slonk.Clouds.Among` (0.5) of the way to its horizon, 87 km at an Earth's cloud base and
-more the higher (`APlanetBody::WorldCloudTraceKm`; test `Slonk.Weather.Among`). Nothing is drawn past that from in there, the
-shell not being seen from inside: marched half the way to the clouds' own base there was no line either, and no cloud past 40
-km. In their lower half `slonk.Clouds.AmongSamples` (7) are taken, as in fast flight: at 5 a cloud close by was left with a grain
-over the horizon and a soft edge along it, for 0.7 ms of the GPU less (1600x900, 0.5 to 2 km over the base). The step across
-the line, median over the cloud either side of it, in levels of 255: 11 with 0, 1.2 at 0.6 with 5, 0.8 as it is. Check: `spawnplanet terrestrial seed 5`,
-`terrain goto dir:0.487656,0.858201,-0.160261 3500 across`, with `slonk.Clouds.Among` 0.5 and 0.
+where they are), and a ray is marched `slonk.Clouds.Among` (0.5) of the way to its horizon, 80 km at an Earth's cloud base
+and more the higher (`APlanetBody::WorldCloudTraceKm`; test `Slonk.Weather.Among`). Nothing is drawn past that from under
+the clouds' tops, the shell there not being seen from inside: marched half the way to the clouds' own base there was no line
+either, and no cloud past 40 km. Two things of the renderer's own go by its layer's height, and are kept as they were: the
+sky's light on the clouds, half at their base and all of it from halfway up (the material's own now, `SlonkWorldCloudsSky`;
+let down without it their undersides came out 29% lighter on an Earth, 67% on a Mars), and the cloud shadow map's samples
+(`ASlonkGameMode::ApplyCloudShadowSamples`: at fewer the ship was lit with a cloud right over her). In their lower half
+`slonk.Clouds.AmongSamples` (7) are taken, as in fast flight: at 5 a cloud close by was left with a grain over the horizon
+and a soft edge along it, for 0.7 ms of the GPU less (1600x900, 0.5 to 2 km over the base). The step across the line, median
+over the cloud either side of it, in levels of 255: 11 with 0, 1.2 at 0.6 with 5, 0.8 as it is. Check: `spawnplanet
+terrestrial seed 5`, `terrain goto dir:0.487656,0.858201,-0.160261 3500 across`, with `slonk.Clouds.Among` 0.5 and 0.
 `slonk.Clouds.FastSamples` (7) is the share at
 800 m a second and more, eased in from 150 (`ASlonkGameMode::FastThroughClouds`, against the turning world). The layer's
 cost goes up as its samples do, at 1600x900: 0.8 ms of the GPU at 2, 1.15 at 3, 1.5 at 4 and 2.8 at 8 on the ground of an

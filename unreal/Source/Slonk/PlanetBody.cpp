@@ -161,7 +161,7 @@ static TAutoConsoleVariable<float> CVarCloudsGroundShadowFloor(TEXT("slonk.Cloud
 static TAutoConsoleVariable<int32> CVarCloudsGroundShadowSamples(TEXT("slonk.Clouds.GroundShadowSamples"), 4,
 	TEXT("How many samples of the clouds in depth the sun's light function takes along each lit point's ray toward the sun (1 to 8)"));
 static TAutoConsoleVariable<float> CVarCloudsAmong(TEXT("slonk.Clouds.Among"), 0.5f,
-	TEXT("How far a view ray is marched through a world's clouds from in among them, in shares of the way to the sea's horizon (87 km at an Earth's cloud base at 0.5; 300 km from under and over them); 0 for 300 km from there too, and the layer's own bottom"));
+	TEXT("How far a view ray is marched through a world's clouds from in among them, in shares of the way to the sea's horizon (80 km at an Earth's cloud base at 0.5; 300 km from under and over them); 0 for 300 km from there too, and the layer's own bottom"));
 static TAutoConsoleVariable<int32> CVarCloudsDeckSight(TEXT("slonk.Clouds.DeckSight"), 1,
 	TEXT("Inside a deck world's deck, trace the clouds only as far as can be seen through it and give every ray the renderer's whole count of samples (1), or as everywhere else (0)"));
 static TAutoConsoleVariable<float> CVarCloudsDeckSightDepth(TEXT("slonk.Clouds.DeckSightDepth"), 8.f,
@@ -2875,29 +2875,33 @@ float APlanetBody::WorldCloudTraceKm(double AltitudeKm) const
 	// (In among them, the ray that just touches the layer's bottom ends there, and the one a hair over it ran on for the 300:
 	// its steps longer and the cloud before it brighter, with a line between the two along the horizon. At the clouds' own base
 	// that is 80 km off from half a km over it, and nearer the lower. So from there the layer is let down to the sea
-	// (WorldCloudsDropKm), whose horizon is 175 km off at an Earth's cloud base, and no ray is marched further than a share of
+	// (WorldCloudsDropKm), whose horizon is 160 km off at an Earth's cloud base, and no ray is marched further than a share of
 	// the way to that: well short of all of it, for the length falls off under it as a square root does, to 0.7 of it a pixel
-	// down. What is further off is not drawn from in there: the shell stands over her, and is not seen from inside.)
+	// down. From under the clouds' tops nothing is drawn further off: the shell stands there, and is not seen from inside.)
 	const float Far = FMath::Lerp(FMath::Clamp(WorldCloudReachKm(AltitudeKm), 300.f, 6000.f), 300.f, WorldCloudInside(AltitudeKm));
 	const float Share = CVarCloudsAmong.GetValueOnGameThread();
 	const float In = WorldCloudsAmong(AltitudeKm, 2.f);
 	if (Share <= 0.f || In <= 0.f) { return Far; }
 	const double Up = FMath::Max(AltitudeKm, 0.0);
 	const float ToSea = (float)FMath::Sqrt(Up * (2.0 * FMath::Max((double)RadiusKm, 1.0) + Up));
-	return FMath::Lerp(Far, FMath::Clamp(FMath::Min(Share, 1.f) * ToSea, 20.f, Far), In);
+	return FMath::Lerp(Far, FMath::Clamp(FMath::Min(Share, 1.f) * ToSea, 5.f, Far), In);
 }
 
 float APlanetBody::WorldCloudsAmong(double AltitudeKm, float OverKm) const
 {
-	if (!Style.bClouds) { return 0.f; }
+	if (!SeenThroughWorldClouds()) { return 0.f; }
 	float BaseKm = 0.f, TopKm = 0.f;
 	WorldCloudSpanKm(BaseKm, TopKm);
-	// (Not in a deck world's deck, seen a few km through, DeckSightKm.)
-	const float Heaps = 1.f - FMath::SmoothStep(0.8f, 1.f, Style.CloudDeck);
 	// (Over the heaps' lower half, or all the way up the layer and OverKm over it.)
 	const float Deep = FMath::Max(Style.CloudThicknessKm, 0.5f);
 	const float Out = OverKm > 0.f ? FMath::SmoothStep(TopKm, TopKm + OverKm, (float)AltitudeKm) : FMath::SmoothStep(BaseKm + 0.5f * Deep, BaseKm + Deep, (float)AltitudeKm);
-	return Heaps * FMath::SmoothStep(BaseKm - 1.f, BaseKm, (float)AltitudeKm) * (1.f - Out);
+	return FMath::SmoothStep(BaseKm - 1.f, BaseKm, (float)AltitudeKm) * (1.f - Out);
+}
+
+bool APlanetBody::SeenThroughWorldClouds() const
+{
+	// (Not a Venus's deck, seen a few km through, DeckSightKm, whose rays end there; a hazy moon's haze is a deck too, but thin.)
+	return Style.bClouds && (bHazyMoon || Style.CloudDeck < 0.9f);
 }
 
 float APlanetBody::WorldCloudsDropKm(double AltitudeKm, bool bDropped) const
@@ -2908,7 +2912,7 @@ float APlanetBody::WorldCloudsDropKm(double AltitudeKm, bool bDropped) const
 	float BaseKm = 0.f, TopKm = 0.f;
 	WorldCloudSpanKm(BaseKm, TopKm);
 	const bool bIn = AltitudeKm >= BaseKm + (bDropped ? 0.0 : 0.03) && AltitudeKm < TopKm + (bDropped ? 2.03 : 2.0);
-	return bIn && CVarCloudsAmong.GetValueOnGameThread() > 0.f && Style.CloudDeck < 0.99f ? BaseKm : 0.f;
+	return bIn && CVarCloudsAmong.GetValueOnGameThread() > 0.f && SeenThroughWorldClouds() ? BaseKm : 0.f;
 }
 
 void APlanetBody::WorldCloudShellBandKm(double AltitudeKm, float& OutFromKm, float& OutToKm) const
