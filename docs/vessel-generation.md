@@ -466,6 +466,18 @@ Continue using the R83 keys and R84 role seeds. The same civilization key still 
 
 Orbital seeds vary ring tilt, number of gantry bays or the rise of the canopy. Bastion uses lower-contrast linear plating across ships and stations. For visual inspection, compare the forward and top views at fixed scale, then check the paired rings from astern and the branching sockets from the approach direction. The drydock opening is geometric clearance only. Berthing, animation and navigation rules remain unchanged.
 
+## R86 — crystalline, modular and asymmetric families
+
+Positive civilization keys keep the R83 mapping. Negative keys select one of three additional families by absolute value modulo three. Zero remains reserved for legacy Visitor geometry. Existing explicit positive keys are stable, but regenerated world and contact keys can now produce different families. The generator keeps organic starfaring societies on Bloom and varies the five other styles across built societies. Species name hashes select either set for contacts.
+
+| Key | Family | Ships | Orbitals |
+| --- | --- | --- | --- |
+| −45 | Prism | Polished hexagonal crystals, luminous bands, fins and hanging cargo crystals | Axial spire with a variable number of radial crystal clusters |
+| −46 | Foundry | Lattice rails, pressure modules, external drive collars and antenna banks | Alternating modular crossarms on a vertical trunk |
+| −47 | Kestra | Single offset drive and a shorter counterweight, with a sail, cargo rack or survey hoop | Habitation tower, long tapered fan and offset counterweight |
+
+Inspect escorts 66 and 81 at 270 m, cargo 67 at 350 m, survey 68 at 460 m and orbitals 69 and 71 at 1,550 m. The matched escorts vary the crystal forks, raised pressure hulls or handedness without changing roles. The SpaceCulture test compares generated positions and triangle counts for the same seed and a different escort seed. Crystals are opaque, with an emissive band and contrasting edges.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.

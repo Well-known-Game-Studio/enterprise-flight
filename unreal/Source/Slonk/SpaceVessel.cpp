@@ -179,7 +179,7 @@ namespace
 static void CultureFinish(UMaterialInstanceDynamic* Mat,int32 Key,float Size,bool Station,int32 Slot)
 {
 	if (!Mat) { return; }
-	const int32 Family=uint32(Key)%3;
+	const int32 Family=SlonkCulture::FamilyIndex(Key);
 	Mat->SetScalarParameterValue(TEXT("PlateRadius"),Size*.32f);
 	Mat->SetScalarParameterValue(TEXT("PlateCourses"),Station?32.f:Family==1?27.f:13.f);
 	Mat->SetScalarParameterValue(TEXT("PlateSectors"),Family==0?48.f:36.f);
@@ -192,6 +192,15 @@ static void CultureFinish(UMaterialInstanceDynamic* Mat,int32 Key,float Size,boo
 	Mat->SetScalarParameterValue(TEXT("PlateGloss"),Family==1?.095f:.18f);
 	Mat->SetVectorParameterValue(TEXT("PlateTint"),Family==0?FLinearColor(.74f,1.f,1.38f):
 		Family==1?FLinearColor(1.34f,.88f,.69f):FLinearColor(1.26f,.73f,1.42f));
+	if (Family>=3)
+	{
+		Mat->SetScalarParameterValue(TEXT("PlateStyle"),Family==4?3.f:1.f);
+		Mat->SetScalarParameterValue(TEXT("PlateStrength"),Slot==0?(Family==3?.22f:.8f):0.f);
+		Mat->SetScalarParameterValue(TEXT("PlateRadial"),0.f);
+		Mat->SetScalarParameterValue(TEXT("PlateShear"),Family==5?.37f:0.f);
+		Mat->SetScalarParameterValue(TEXT("PlateContrast"),Family==4?.13f:.18f);
+		Mat->SetVectorParameterValue(TEXT("PlateTint"),Family==3?FLinearColor(.61f,.88f,1.45f):FLinearColor(1.16f,1.f,.84f));
+	}
 	if (Slot>0)
 	{
 		Mat->SetScalarParameterValue(TEXT("Roughness"),Slot==1?.61f:.29f);
@@ -323,7 +332,10 @@ void ASpaceVessel::Rebuild()
 		}
 		MeshRadiusCm = FMath::Max(MeshRadiusCm, FMath::CeilToFloat(FMath::Sqrt(RadiusSquared)));
 	}
-	Finish(Hull, HM, IsA<AProceduralStarship>());
+	const auto* Orbital=Cast<ASpaceStation>(this);
+	const bool Crystalline=Orbital && Orbital->GetBuiltStyle()==EStationStyle::NativeOrbital &&
+		SlonkCulture::FamilyIndex(CivilizationSeed)==3;
+	Finish(Hull, HM, IsA<AProceduralStarship>() || Crystalline);
 	Finish(Glow, GM);
 	if (GlowWarm) { Finish(GlowWarm, WarmMesh); }
 	WarmMesh = nullptr;

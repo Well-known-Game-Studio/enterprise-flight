@@ -13,13 +13,18 @@ namespace SlonkCulture
 	{
 		if (!People.bInhabited || People.bColonists || People.Age!=ETechAge::Starfaring) { return 0; }
 		const int32 Family=People.IsOrganic()?2:int32(uint32(WorldSeed)%2);
-		return 3*(1+int32(uint32(WorldSeed)%700000000))+Family;
+		const int32 Base=3*(1+int32(uint32(WorldSeed)%700000000));
+		if (!People.IsOrganic() && (uint32(WorldSeed)/2)%5<3)
+		{
+			return -(Base+int32((uint32(WorldSeed)/2)%5));
+		}
+		return Base+Family;
 	}
 
 	int32 ContactKey(FName Group)
 	{
 		const int32 Key=int32(FCrc::StrCrc32(*Group.ToString().ToLower())&0x7fffffff);
-		return Key?Key:1;
+		return Key==0?1:((Key&0x10000)?-Key:Key);
 	}
 
 	struct FIdentity
@@ -32,11 +37,14 @@ namespace SlonkCulture
 	static FIdentity Identity(int32 Key)
 	{
 		FRandomStream R(Key);
-		const int32 Family=uint32(Key)%3;
-		const FLinearColor Body[]={ {.72f,.685f,.55f},{.195f,.234f,.305f},{.115f,.435f,.37f} };
-		const FLinearColor Trim[]={ {.72f,.35f,.083f},{.83f,.22f,.042f},{.55f,.83f,.54f} };
-		const FLinearColor Light[]={ {.035f,.67f,1.f},{1.f,.265f,.015f},{.86f,.092f,1.f} };
-		const int32 Next=(Family+1)%3;
+		const int32 Family=FamilyIndex(Key);
+		const FLinearColor Body[]={ {.72f,.685f,.55f},{.195f,.234f,.305f},{.115f,.435f,.37f},
+			{.24f,.20f,.69f},{.74f,.68f,.54f},{.48f,.062f,.10f} };
+		const FLinearColor Trim[]={ {.72f,.35f,.083f},{.83f,.22f,.042f},{.55f,.83f,.54f},
+			{.62f,.78f,.98f},{.85f,.32f,.031f},{.91f,.73f,.42f} };
+		const FLinearColor Light[]={ {.035f,.67f,1.f},{1.f,.265f,.015f},{.86f,.092f,1.f},
+			{.15f,.94f,1.f},{.08f,.57f,1.f},{.62f,1.f,.09f} };
+		const int32 Next=3*(Family/3)+(Family+1)%3;
 		const float Blend=R.FRandRange(.01f,.36f);
 		return {Family,2*R.RandRange(2,4),R.FRandRange(.88f,1.14f),R.FRandRange(-.32f,.32f),
 			FMath::Lerp(Body[Family],Body[Next],Blend),FMath::Lerp(Trim[Family],Trim[Next],Blend),
@@ -64,7 +72,7 @@ namespace SlonkCulture
 		void Spar(int32 Slot,FVector A,FVector B,double R)
 		{
 			CurrentMaterialID()=FMath::Max(0,Slot);
-			CylinderBetween(Slot==-1?G:Slot==-2?W:H,A*L,B*L,R*L,Id.Family==1?6:16);
+			CylinderBetween(Slot==-1?G:Slot==-2?W:H,A*L,B*L,R*L,(Id.Family==1 || Id.Family==3)?6:16);
 		}
 
 		void Shell(int32 Slot,FVector A,FVector B,double Width,double Height)
@@ -393,9 +401,367 @@ namespace SlonkCulture
 			}
 		}
 
+		// A faceted double-terminated crystal with a narrow luminous growth band.
+		void Crystal(FVector A,FVector B,double R,int Slot=0)
+		{
+			const double Length=(B-A).Size();
+			const FVector Axis=(B-A)/Length;
+			const int First=H->GetMeshRef().MaxTriangleID();
+			const FQuat Q=FRotationMatrix::MakeFromZ(Axis).ToQuat();
+			Revolve(H,FTransform(Q,A*L),Scaled({{0,0},{R*.86,.16},{R,.28},
+				{R*.92,.68},{R*.69,.79},{0,1}},L,Length*L),6);
+			Stamp(First,Slot);
+			const FVector Base=A+Axis*Length*.27;
+			Spar(1,Base-Axis*.013,Base+Axis*.013,R*1.035);
+			Spar(-1,Base-Axis*.004,Base+Axis*.004,R*1.052);
+			for (int J=0; J<3; ++J)
+			{
+				const double Angle=2.*PI*J/3;
+				const FVector Edge=Q.RotateVector({FMath::Cos(Angle),FMath::Sin(Angle),0});
+				Spar(2,Base+Edge*R,A+Axis*Length*.686+Edge*R*.923,R*.042);
+			}
+		}
+
+		void Ports(FVector C,FVector U,FVector V,int Count)
+		{
+			for (int J=0; J<Count; ++J)
+			{
+				const FVector P=C+V*((J-.5*(Count-1))*.014);
+				Spar(-2,P-U*.017,P+U*.003,.0036);
+			}
+		}
+
+		void Prism(int Kit,bool Orbital,FRandomStream& R)
+		{
+			const int Count=Id.Arms+2*Kit;
+			const double Tilt=R.FRandRange(.08,.26);
+			if (Orbital)
+			{
+				Crystal(-Z*.39,Z*.332,.132);
+				Spar(1,Z*.252,Z*.323,.042);
+				Spar(-1,Z*.291,Z*.303,.048);
+				for (int J=0; J<3; ++J)
+				{
+					const FVector Band=-Z*(.095+.024*J);
+					Rim(Band,.132,.011,2);
+					Rim(Band-Z*.008,.135,.004,-1);
+				}
+				Rim({},.166,.043,1);
+				Rim(Z*.023,.172,.013,2);
+				Crest(Z*.338,.056);
+				for (int J=0; J<Count; ++J)
+				{
+					const double A=J*2.*PI/Count;
+					const FVector U(FMath::Cos(A),FMath::Sin(A),0),V(-U.Y,U.X,0);
+					const FVector Root=U*.27;
+					const double Ht=J%2?-.19:Tilt;
+					Crystal(U*.07,U*.493,.069,J%2?0:2);
+					Crystal(Root-Z*Ht*.36,Root+U*.083+Z*Ht*1.43,.049);
+					Crystal(Root,Root+V*.111-Z*Ht*.68,.031,2);
+					Spar(1,U*.166,U*.23,.072);
+					Ports(U*.208+Z*.066,Z,V,8);
+				}
+				return;
+			}
+			Crystal(-X*.482,X*.5,.105);
+			Drive(-X*.482,.066);
+			Bridge();
+			for (double S : {-1.,1.})
+			{
+				const FVector V=Y*S;
+				const int N=2+Kit+Id.Arms/4+int((uint32(Seed)/3)%2);
+				for (int J=0; J<N; ++J)
+				{
+					const double T=double(J)/(N-1);
+					const FVector Base=X*(.25-.48*T)+V*.043;
+					const FVector Tip=Base-X*(.34-.148*T)+V*(.16+.20*T)*Id.Width*(N%2?.81:1.)+
+						Z*((J%2?-1.:1.)*(.03+Tilt*(Kit==2?.77:.31)));
+					Crystal(Base,Tip,.063-.021*T,J==N-1?2:0);
+				}
+				if (Kit==1)
+				{
+					for (int J=0; J<3; ++J)
+					{
+						const FVector A=X*(.15*J-.18)+V*.086;
+						Crystal(A,A+V*.091-Z*.226,.071,2);
+					}
+				}
+				if (Kit==0)
+				{
+					if ((uint32(Seed)/3)%2)
+					{
+						// Forked interceptor with a crown of opposing crystals.
+						Crystal(-X*.201+V*.068,X*.451+V*.288,.071,2);
+						Crystal(-X*.128+V*.039,-X*.282+V*.143+Z*.257,.063);
+						Crystal(X*.085+V*.055,X*.193+V*.193-Z*.149,.044);
+					}
+					else { Crystal(-X*.242+V*.085,X*.41+V*.147,.052,2); }
+				}
+				if (Kit==2) { Crystal(-X*.103+V*.061,-X*.299+V*.136+Z*.255,.043); }
+				Ports(X*.041+V*.103,V,X,9);
+			}
+		}
+
+		// Standardized pressure modules with a raised frame and recessed service door.
+		void Module(FVector C,int Panel)
+		{
+			Block(1,C,{.137,.118,.107});
+			Block(Panel,C,{.119,.128,.119});
+			for (double S : {-1.,1.})
+			{
+				Block(2,C+X*S*.049,{.009,.132,.125});
+				Block(1,C+Y*S*.065,{.071,.005,.048});
+				for (int J=-2; J<=2; ++J)
+				{
+					Block(-2,C+Y*S*.068+X*.012*J,{.006,.003,.013});
+				}
+			}
+			Block(1,C+Z*.061,{.054,.067,.005});
+			Block(2,C+Z*.065,{.039,.042,.004});
+		}
+
+		void Girder(FVector A,FVector B,FVector Offset,int Bays)
+		{
+			for (double S : {-1.,1.}) { Spar(1,A+Offset*S,B+Offset*S,.011); }
+			for (int J=0; J<Bays; ++J)
+			{
+				const FVector P=FMath::Lerp(A,B,double(J)/Bays);
+				const FVector Q=FMath::Lerp(A,B,double(J+1)/Bays);
+				Spar(2,P+Offset,Q-Offset,.006);
+				Spar(2,P-Offset,Q+Offset,.006);
+			}
+		}
+
+		void Foundry(int Kit,bool Orbital,FRandomStream& R)
+		{
+			const int N=3+int((uint32(Seed)/3)%3);
+			if (Orbital)
+			{
+				const int Levels=3+Kit;
+				const double Top=(Levels-1)*.083;
+				Spar(1,-Z*(Top+.093),Z*(Top+.09),.072);
+				// Power buses and pressure tanks flank the modular stack.
+				for (double S : {-1.,1.})
+				{
+					const FVector D=(X+Y)*S*.081;
+					Spar(2,D-Z*(Top+.069),D+Z*(Top+.065),.017);
+					for (int J=0; J<Levels-1; ++J)
+					{
+						const FVector A=D+Z*(J*.166-Top+.083);
+						Spar(1,A-D,A,.014);
+						Spar(0,A-Z*.06,A+Z*.06,.034);
+						Spar(2,A-Z*.038,A-Z*.029,.037);
+					}
+				}
+				Crest(Z*(Top+.098),.065);
+				for (int J=0; J<Levels; ++J)
+				{
+					const FVector C=Z*(J*.166-Top);
+					const FVector U=J%2?Y:X,V=J%2?X:Y;
+					Rim(C,.085,.022,2);
+					Rim(C+Z*.016,.087,.006,-1);
+					Girder(C-U*.451,C+U*.451,Z*.038,11);
+					for (double S : {-1.,1.})
+					{
+						Module(C+U*S*.421,0);
+						const FVector Dock=C+U*S*.481;
+						Spar(1,Dock,Dock+U*S*.018,.044);
+						Spar(-1,Dock+U*S*.016,Dock+U*S*.021,.036);
+						Spar(1,Dock+U*S*.019,Dock+U*S*.023,.03);
+						if (J==Levels-1)
+						{
+							Girder(C+U*S*.412,C+U*S*.412+Z*.118,V*.022,3);
+							Block(2,C+U*S*.412+Z*.125,{.076,.076,.022});
+							Spar(-1,C+U*S*.412+Z*.135,C+U*S*.412+Z*.144,.014);
+						}
+						for (int K=0; K<1+(N+J)%2; ++K)
+						{
+							const FVector P=C+U*S*(.173+.148*K);
+							Module(P,(K+J)%2?2:0);
+							Spar(1,P+V*.046,P+V*.142,.032);
+							Spar(2,P+V*.134,P+V*.151,.036);
+							Spar(-1,P+V*.15,P+V*.154,.023);
+						}
+					}
+				}
+				return;
+			}
+			Girder(-X*.442,X*.444,Z*.041,12);
+			Module(-X*.41,0);
+			Module(X*.429,0);
+			Drive(-X*.482,.053);
+			Block(1,X*.49,{.02,.085,.076});
+			Block(-1,X*.498,{.003,.061,.012});
+			Module(X*.069,2);
+			Block(1,X*.069+Z*.078,{.106,.115,.046});
+			Bridge();
+			for (double S : {-1.,1.})
+			{
+				const FVector V=Y*S;
+				const double Beam=(Kit==1?.184:Kit==0 && N==3?.248:R.FRandRange(.134,.181))*Id.Width;
+				const FVector Tail=V*Beam-X*.425;
+				Girder(-X*.325,Tail+X*.087,Z*.034,3);
+				Spar(0,Tail,Tail+X*.184,.063);
+				Drive(Tail,.06);
+				for (int J=0; J<4; ++J)
+				{
+					const FVector A=Tail+X*(.029+.04*J);
+					Spar(J==1?-1:1,A,A+X*.012,.067);
+				}
+				Girder(V*Beam-X*.294,V*Beam+X*.317,Z*.031,8);
+				Girder(X*.222,X*.222+V*Beam,Z*.027,3);
+				if (Kit==1)
+				{
+					for (int J=0; J<4; ++J)
+					{
+						const FVector P=V*Beam+X*(.149*J-.166);
+						Module(P,J%2?0:2);
+						if (J<N-1) { Block(1,P-Z*.062,{.11,.08,.025}); Module(P-Z*.128,0); }
+					}
+				}
+				else if (Kit==0)
+				{
+					Module(V*Beam+X*.26,0);
+					if (N==3)
+					{
+						// A second pressure hull sits above each short weapons rack.
+						const FVector Deck=V*Beam-X*.084;
+						Girder(Deck,Deck+Z*.158,X*.036,3);
+						Module(Deck+Z*.158,2);
+						Block(1,Deck+Z*.221,{.076,.089,.017});
+						Girder(Deck+Z*.158,Deck+Z*.158-V*(Beam-.007),X*.025,3);
+						if (S>0.) { Block(1,-X*.084+Z*.158,{.086,.039,.044}); }
+						Spar(0,Deck-X*.063+Z*.158,Deck-X*.194+Z*.158,.043);
+						Drive(Deck-X*.194+Z*.158,.043);
+					}
+					for (int J=0; J<N; ++J)
+					{
+						const FVector P=V*(Beam+.036*J)-X*.158;
+						Spar(0,P,P+X*(.39-.045*J),.028);
+						Spar(-1,P+X*(.39-.045*J),P+X*(.401-.045*J),.019);
+					}
+				}
+				else
+				{
+					Girder(V*Beam,V*.396,X*.034,5);
+					Module(V*.362,2);
+					for (int J=-2; J<=2; ++J)
+					{
+						const FVector A=V*.36+X*.025*J;
+						Spar(1,A,A+Z*(.174-.023*FMath::Abs(J)),.006);
+						Spar(-1,A+Z*(.174-.023*FMath::Abs(J)),A+Z*(.189-.023*FMath::Abs(J)),.007);
+					}
+				}
+			}
+		}
+
+		void Kestra(int Kit,bool Orbital,FRandomStream& R)
+		{
+			// A counterweight on the short side balances the long sail and its drive.
+			const FVector V=Y*(Id.Hook<0?-1.:1.)*((uint32(Seed)/3)%2?-1.:1.);
+			const double Sweep=R.FRandRange(.16,.31);
+			if (Orbital)
+			{
+				const FVector C=-X*.209;
+				Shell(0,C-Z*.354,C+Z*.349,.125,.125);
+				Spar(1,C+Z*.26,C+Z*.34,.042);
+				for (int J=0; J<12; ++J)
+				{
+					const double A=2.*PI*J/12;
+					const FVector U(FMath::Cos(A),FMath::Sin(A),0);
+					Spar(2,C+U*.117-Z*.149,C+U*.117+Z*.149,.009);
+					Spar(-2,C+U*.107+Z*.104,C+U*.13+Z*.104,.005);
+				}
+				Crest(C+Z*.348,.061);
+				for (int J=-2; J<=2; ++J)
+				{
+					const FVector P=C+Z*(.074*J);
+					Rim(P,.144-.012*FMath::Abs(J),.026,J==1?2:0);
+					Rim(P+Z*.019,.148-.012*FMath::Abs(J),.006,-1);
+				}
+				Shell(2,-X*.49,X*.489,.053,.045);
+				for (int J=0; J<4+Kit; ++J)
+				{
+					const FVector A=X*(.072+.066*J);
+					const double F=1.-J*.13;
+					const FVector Tip=A+V*F*.439+Z*F*Sweep-X*.122;
+					Shell(0,A-V*.03,Tip,.058,.025);
+					Shell(2,A+Z*.024,Tip+Z*.007,.017,.013);
+					Spar(2,A-X*.047,Tip,.007);
+					Spar(-1,A-X*.048,Tip-X*.003,.004);
+					Spar(-1,Tip,Tip-V*.028,.006);
+					Spar(1,A,A-V*.111,.028);
+					Spar(2,A-V*.098,A-V*.126,.035);
+					Spar(-1,A-V*.126,A-V*.131,.021);
+					Ports(A+Z*.044,Z,X,5);
+				}
+				Shell(0,C,C-V*.289-Z*.18,.069,.061);
+				Shell(2,C-V*.221-Z*.27,C-V*.221+Z*.073,.061,.052);
+				return;
+			}
+			Shell(0,-X*.482,X*.5,.076,.084);
+			Drive(-X*.482,.061);
+			Shell(2,-X*.134+Z*.066,X*.245+Z*.081,.062,.039);
+			Bridge();
+			const FVector Tail=-X*.405+V*(.105+.044*Kit+.62*Sweep);
+			Shell(1,Tail,X*.284,.093,.048);
+			Shell(0,Tail,Tail+X*(.39+Sweep),.069,.075);
+			Drive(Tail,.06);
+			for (int J=0; J<3+Kit; ++J)
+			{
+				const FVector Start=X*(.287-.087*J);
+				const FVector Tip=Tail+X*(.069+.058*J)+V*(.088-.018*J)+Z*J*.021;
+				Shell(J==1?2:0,Start,Tip,.061,.032);
+				Spar(-1,Tip,Tip+X*.032,.005);
+			}
+			const FVector Balance=X*.193-V*(.129+.033*Kit);
+			Shell(2,-X*.146,Balance,.043,.051);
+			Shell(0,Balance-X*.122,Balance+X*.211,.077,.074);
+			for (int J=-1; J<=1; ++J)
+			{
+				const FVector P=Balance+X*.031*J;
+				Spar(J==0?-1:2,P,P+X*.012,.078);
+			}
+			for (double S : {-1.,1.}) { Ports(X*.012+Y*S*.074,Y*S,X,9); }
+			if (Kit==0)
+			{
+				Shell(2,-X*.284,X*.019+Z*Sweep,.036,.024);
+				Shell(0,-X*.216+V*.037,X*.019+Z*Sweep,.067,.018);
+			}
+			else if (Kit==1)
+			{
+				for (int J=0; J<4; ++J)
+				{
+					const FVector P=-X*(.023+.09*J)-V*.057;
+					Shell(2,P+Z*.026,P-V*(.24-.028*J)-Z*.112,.054,.051);
+				}
+			}
+			else
+			{
+				const FVector C=Tail+X*.26+Z*.154;
+				Spar(1,C-Z*.161,C,.023);
+				Race(C,.122,.014,FQuat(X,.52),Id.Arms*2);
+				Spar(2,C-X*.121,C+X*.121,.008);
+			}
+		}
+
+		bool NewFamily(int Kit,bool Orbital)
+		{
+			FRandomStream R(Seed);
+			switch (Id.Family)
+			{
+			case 3: Prism(Kit,Orbital,R); break;
+			case 4: Foundry(Kit,Orbital,R); break;
+			case 5: Kestra(Kit,Orbital,R); break;
+			default: return false;
+			}
+			return true;
+		}
+
 		void Ship()
 		{
 			const int32 Kit=uint32(Seed)%3;
+			if (NewFamily(Kit,false)) { return; }
 			const double B=(.174+.043*Kit)*Id.Width;
 			const double Ht=Id.Family==1?.089:.074;
 			Shell(0,-X*.482,X*.5,.105*Id.Width,Ht);
@@ -573,6 +939,7 @@ namespace SlonkCulture
 		void Station()
 		{
 			const int Kit=uint32(Seed)%3;
+			if (NewFamily(Kit,true)) { return; }
 			switch (Id.Family)
 			{
 			case 0: HaloStation(Kit); break;
@@ -592,7 +959,7 @@ namespace SlonkCulture
 		Vessel.GlowColor=Id.Light;
 		Vessel.WarmGlowColor=Id.Ports;
 		Vessel.HullMetallic=Id.Family==2?.19f:.48f;
-		Vessel.HullRoughness=Id.Family==1?.49f:.34f;
+		Vessel.HullRoughness=Id.Family==1 || Id.Family==4?.49f:Id.Family==3?.19f:.34f;
 		FYard Yard{Id,Vessel.Seed,Vessel.SizeCm,Hull,Cool,Warm?Warm:Cool};
 		if (Station) { Yard.Station(); } else { Yard.Ship(); }
 	}
@@ -609,21 +976,45 @@ bool FSpaceCultureTest::RunTest(const FString&)
 	Civ.bInhabited=true;
 	TestEqual(TEXT("prewarp"),WorldKey(Civ,15),0);
 	Civ.Age=ETechAge::Starfaring;
-	TestEqual(TEXT("constructed"),WorldKey(Civ,15)%3,1);
+	TestEqual(TEXT("constructed"),FamilyIndex(WorldKey(Civ,17)),1);
+	for (int32 J=0; J<3; ++J)
+	{
+		TestEqual(TEXT("new starfaring family"),FamilyIndex(WorldKey(Civ,10+2*J)),3+J);
+	}
 	Civ.Organic=.91f;
-	TestEqual(TEXT("organic"),WorldKey(Civ,15)%3,2);
+	TestEqual(TEXT("organic"),FamilyIndex(WorldKey(Civ,15)),2);
 	Civ.bColonists=true;
 	TestEqual(TEXT("colony"),WorldKey(Civ,15),0);
 	TestEqual(TEXT("contact key"),ContactKey(TEXT("Vela")),ContactKey(TEXT("vela")));
-	for (int32 Key : {42,43,44,-17})
+	for (int32 J=0; J<3; ++J)
+	{
+		TestEqual(TEXT("legacy key"),FamilyIndex(42+J),J);
+		TestEqual(TEXT("new key"),FamilyIndex(-45-J),J+3);
+	}
+	for (int32 Key : {42,43,44,-45,-46,-47,-17})
 	{
 		const auto Id=Identity(Key);
 		TestTrue(TEXT("repeat identity"),Id.Light==Identity(Key).Light && Id.Arms==Identity(Key).Arms && Id.Hook==Identity(Key).Hook);
-		for (int32 I=0; I<6; ++I)
+		// Compare topology and positions for two escorts at the same length.
+		uint32 Escort=0;
+		const int32 Samples[]={66,67,68,69,70,71,81,66};
+		for (int32 I=0; I<(Id.Family>=3?8:6); ++I)
 		{
+			const bool Orbital=I>=3 && I<=5;
 			TGuardValue<int32> Restore(SlonkMesh::CurrentMaterialID(),0);
-			FYard Yard{Id,I,36000.,NewObject<UDynamicMesh>(),NewObject<UDynamicMesh>(),NewObject<UDynamicMesh>()};
-			if (I>=3) { Yard.Station(); } else { Yard.Ship(); }
+			FYard Yard{Id,Samples[I],36000.,NewObject<UDynamicMesh>(),NewObject<UDynamicMesh>(),NewObject<UDynamicMesh>()};
+			if (Orbital) { Yard.Station(); } else { Yard.Ship(); }
+			if (Id.Family>=3 && (I==0 || I>=6))
+			{
+				const auto& HullMesh=Yard.H->GetMeshRef();
+				uint32 Signature=HullMesh.TriangleCount();
+				for (int32 V : HullMesh.VertexIndicesItr())
+				{
+					Signature=HashCombineFast(Signature,GetTypeHash(HullMesh.GetVertex(V)));
+				}
+				if (I==0) { Escort=Signature; }
+				else { TestEqual(TEXT("variant changes and seed replay"),Signature==Escort,I==7); }
+			}
 			int32 Bad=0;
 			TestTrue(TEXT("equipment or habitat lighting"),Yard.W->GetMeshRef().TriangleCount()>300);
 			FBox Bounds(ForceInit);
@@ -641,7 +1032,7 @@ bool FSpaceCultureTest::RunTest(const FString&)
 				TestEqual(TEXT("material coverage"),Mask,Part==Yard.H?7:1);
 			}
 			TestEqual(TEXT("triangle quality"),Bad,0);
-			if (I>=3)
+			if (Orbital)
 			{
 				if (Id.Family==0)
 				{
@@ -665,7 +1056,7 @@ bool FSpaceCultureTest::RunTest(const FString&)
 					}
 					TestEqual(TEXT("Bastion forward channel"),Blockers,0);
 				}
-				else
+				else if (Id.Family==2)
 				{
 					TestTrue(TEXT("Bloom hanging buds"),Bounds.Min.Z<-.37 && Bounds.Max.Z>.28);
 				}
@@ -678,7 +1069,7 @@ bool FSpaceCultureTest::RunTest(const FString&)
 			{
 				TestTrue(TEXT("Bloom swept span"),Bounds.GetSize().Y>.78);
 			}
-			TestTrue(TEXT("nominal scale"),FMath::Abs(Bounds.GetSize().X-1.)<(I>=3?.07:.003));
+			TestTrue(TEXT("nominal scale"),FMath::Abs(Bounds.GetSize().X-1.)<(Orbital?.07:.003));
 		}
 	}
 	return true;
