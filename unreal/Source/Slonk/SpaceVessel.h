@@ -257,6 +257,20 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Ship")
 	EStarshipClass GetBuiltClass() const;
 
+	/** Fold the Vulcan cruiser drive into the horizontal plane, or return to vertical. */
+	UFUNCTION(BlueprintCallable, Category = "Ship|Vulcan")
+	void SetVulcanDriveStowed(bool bStowed) { bStowVulcanDrive=bStowed; }
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|Vulcan", meta = (ClampMin = "0.1"))
+	float VulcanDriveSeconds=4.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship|Vulcan")
+	bool bStowVulcanDrive=false;
+
+	/** Normalized travel for cinematic scrubbing. */
+	UFUNCTION(BlueprintCallable, Category = "Ship|Vulcan")
+	void SetVulcanDrivePhase(float Phase);
+
 	/** Reversible visual transition. Sensor contacts and collision remain active. */
 	UFUNCTION(BlueprintCallable, Category = "Ship|Cloak")
 	bool SetCloaked(bool bEnabled);
@@ -344,6 +358,9 @@ protected:
 	virtual void OnMeshesBuilt() override;
 
 private:
+	UPROPERTY(Transient) TObjectPtr<UDynamicMeshComponent> VulcanRotor;
+	UPROPERTY(Transient) TObjectPtr<UDynamicMeshComponent> VulcanLiner;
+	float VulcanDrivePhase=0.f;
 	void PickWaypoint();
 	bool bAwayRun = false;
 	virtual bool WantsHidden() const override { return bAwayRun; }

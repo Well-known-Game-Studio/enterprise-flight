@@ -374,6 +374,16 @@ The [Vulcan ship survey from Ex Astris Scientia](https://www.ex-astris-scientia.
 
 Use the R76 class, size and seed table. Slonk.Vessel.VulcanHulls checks for the survey spine, the open center of the cruiser and the additional beam of the outer hull.
 
+## R78 — Folding cruiser drives
+
+Set ShipClass to VulcanCruiser with SizeCm 35200. Seeds 63, 64 and 65 select the single, tandem and concentric assemblies. The cruiser uses a smaller drive diameter than R77 to clear the bow and stern when horizontal. VulcanSurvey retains fixed blades.
+
+Call SetVulcanDriveStowed(true) to fold the drive through 90 degrees about the transverse bearing axis. Pass false to deploy it. VulcanDriveSeconds is the full travel time (default 4 s). Reversing the command retraces the same eased path. For cinematic playback SetVulcanDrivePhase accepts 0 through 1. Drive the phase continuously while scrubbing, as normal actor ticks move it toward the selected target.
+
+The moving hull and liner share a local transform. The structural part has query collision and the liner is visual. Warp afterimages show the deployed pose. The dorsal launch, cradle, glyphs and cooling panels are fixed fittings. The launch does not undock or fly. The blue glow on its small ring stays fixed as the ship's main drive turns.
+
+Slonk.Vessel.VulcanTravel samples 37 poses per seed, checking the pivot and rotating geometry against the stationary hull with the engaged spindle sockets excluded. The cinematic showcase uses direct phase control at a fixed frame rate with actor collision disabled.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.

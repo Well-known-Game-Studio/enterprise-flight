@@ -7,13 +7,17 @@ namespace SlonkDesign
 	using namespace SlonkMesh;
 
 	void BuildVulcan(EStarshipClass Class,int32 Seed,float L,UDynamicMesh* H,
-		UDynamicMesh* G,UDynamicMesh* W,TArray<FRunningLight>& Lamps)
+		UDynamicMesh* G,UDynamicMesh* W,TArray<FRunningLight>& Lamps,UDynamicMesh* Rotor,UDynamicMesh* Liner)
 	{
 		TGuardValue<int32> Restore(CurrentMaterialID(),0);
 		const bool Survey=Class==EStarshipClass::VulcanSurvey;
 		const int Kit=uint32(Seed)%3;
-		const double R=(Survey?.207:.241)+.013*Kit+FRandomStream(Seed).FRandRange(-.004f,.004f);
-		const double Axis=Survey?-.089:-.154;
+		const double Variation=FRandomStream(Seed).FRandRange(-.004f,.004f);
+		const double R=(Survey?.207+.013*Kit:.182+.006*Kit)+Variation;
+		// A combined mesh is still available to callers making static previews.
+		UDynamicMesh* Drive=(!Survey && Rotor && Liner)?Rotor:H;
+		UDynamicMesh* Emission=Drive==H?G:Liner;
+		const double Axis=Survey?-.089:VulcanPivotX;
 		const FVector X=FVector::ForwardVector,Y=FVector::RightVector,Z=FVector::UpVector;
 		// UE 5.8 can drop the selected slot when revolving a profile.
 		// As in the Romulan generator, stamp only the newly appended faces.
@@ -55,14 +59,14 @@ namespace SlonkDesign
 				}
 				Turn(Mesh,Slot,C*L,MoveTemp(P),96,1.f,1.f);
 			};
-			Band(H,0,{{-.63,-1},{.14,-1},{.94,-.52},{1,.24},{.34,1},{-.65,1},{-.84,.7},{-.84,-.7}});
-			Band(H,1,{{-.85,-.73},{-.69,-.68},{-.69,.68},{-.85,.73},{-.95,.57},{-.95,-.57}});
-			Band(G,0,{{-.92,-.38},{-.92,.38},{-1,.33},{-1,-.33}});
-			Band(H,3,{{.91,-.47},{1.035,-.41},{1.035,.19},{.94,.21}});
+			Band(Drive,0,{{-.63,-1},{.14,-1},{.94,-.52},{1,.24},{.34,1},{-.65,1},{-.84,.7},{-.84,-.7}});
+			Band(Drive,1,{{-.85,-.73},{-.69,-.68},{-.69,.68},{-.85,.73},{-.95,.57},{-.95,-.57}});
+			Band(Emission,0,{{-.92,-.38},{-.92,.38},{-1,.33},{-1,-.33}});
+			Band(Drive,3,{{.91,-.47},{1.035,-.41},{1.035,.19},{.94,.21}});
 			for (double S : {-1.,1.})
 			{
-				Band(H,2,{{-.6,S*.96},{.12,S*.96},{.05,S*1.048},{-.5,S*1.048}});
-				Band(G,0,{{-.37,S*1.04},{-.12,S*1.04},{-.12,S*1.061},{-.37,S*1.061}});
+				Band(Drive,2,{{-.6,S*.96},{.12,S*.96},{.05,S*1.048},{-.5,S*1.048}});
+				Band(Emission,0,{{-.37,S*1.04},{-.12,S*1.04},{-.12,S*1.061},{-.37,S*1.061}});
 			}
 			// Index all radial details from the same frame as the ring.
 			for (int I=0; I<Divisions; ++I)
@@ -71,17 +75,17 @@ namespace SlonkDesign
 				const FVector Out=Y*FMath::Cos(A)+Z*FMath::Sin(A);
 				const FRotator Rot=FRotationMatrix::MakeFromXY(X,Out).Rotator();
 				CurrentMaterialID()=I%4==0?2:0;
-				Box(H,(C+Out*(Radius+Wall)-X*(.102*HalfLength))*L,
+				Box(Drive,(C+Out*(Radius+Wall)-X*(.102*HalfLength))*L,
 					FVector(HalfLength*1.04,Wall*.201,Radius*.046)*L,Rot);
 				CurrentMaterialID()=3;
-				Box(H,(C+Out*(Radius-.961*Wall))*L,FVector(HalfLength*.962,Wall*.18,.005)*L,Rot);
+				Box(Drive,(C+Out*(Radius-.961*Wall))*L,FVector(HalfLength*.962,Wall*.18,.005)*L,Rot);
 			}
 		};
-		const double Depth=Survey?.046:.063;
+		const double Depth=Survey?.046:.044;
 		if (Kit==1)
 		{
-			Ring(Axis-.074,R*.88,Depth*.68,.016,24);
-			Ring(Axis+.058,R,Depth*.89,.021,32);
+			Ring(Axis-(Survey?.074:.052),R*.88,Depth*.68,.016,24);
+			Ring(Axis+(Survey?.058:.046),R,Depth*.89,.021,32);
 		}
 		else
 		{
@@ -101,7 +105,7 @@ namespace SlonkDesign
 			CurrentMaterialID()=Slot;
 			CylinderBetween(H,A*L,B*L,Radius*L,28);
 		};
-		const double Belt=R+.054;
+		const double Belt=.295+.013*Kit+Variation;
 		if (Survey)
 		{
 			Lathe(3,{},{{0,-.5},{.012,-.494},{.031,-.417},{.037,-.31},{.024,-.156},
@@ -156,8 +160,33 @@ namespace SlonkDesign
 			Lathe(3,-Z*.028,{{0,.12},{.06,.194},{.084,.258},{.069,.344},{0,.462}},.47,1.);
 			Lathe(2,Z*.035,{{0,.139},{.068,.212},{.094,.268},{.081,.323},{.027,.418},{0,.469}},.28,1.);
 			Lathe(0,Z*.051,{{0,.173},{.045,.236},{.055,.306},{.024,.387},{0,.432}},.35,1.13);
-			Lathe(3,{},{{0,-.5},{.052,-.492},{.116,-.446},{.072,-.408},{0,-.377}},.37,1.);
+			Lathe(3,{},{{0,-.5},{.052,-.492},{.116,-.446},{.072,-.408},{0,-.396}},.37,1.);
 			Lathe(2,Z*.031,{{0,-.481},{.043,-.453},{.038,-.422},{0,-.395}},.36,1.);
+		}
+
+		if (!Survey)
+		{
+			// Dorsal saddle, locking shoes and a docked short-range launch.
+			// Keep the whole assembly aft of the stowed drive.
+			const FVector Dock(-.445,0,.076);
+			Lathe(1,Z*.045,{{0,-.493},{.033,-.47},{.035,-.426},{0,-.401}},.37,1.);
+			Lathe(2,Z*.051,{{0,-.487},{.028,-.469},{.03,-.424},{0,-.407}},.32,1.);
+			for (double S : {-1.,1.})
+			{
+				const FVector Shoe=Dock+Y*(S*.014)-Z*.017;
+				CurrentMaterialID()=3;
+				Box(H,Shoe*L,FVector(.043,.009,.018)*L);
+				Lamp(W,Shoe+Y*(S*.005),{.021,.002,.003});
+			}
+			Lathe(0,Dock,{{0,-.051},{.009,-.046},{.013,-.022},{.018,.009},
+				{.021,.024},{.014,.041},{0,.058}},.68,1.);
+			Lathe(4,Dock+Z*.01,{{0,-.008},{.011,.012},{.012,.024},{0,.045}},.52,1.);
+			Lathe(1,Dock+Z*.014,{{0,.005},{.008,.021},{.007,.028},{0,.038}},.55,1.);
+			const FVector Hoop=Dock-X*.024;
+			Lathe(2,Hoop,{{.024,-.006},{.03,-.005},{.031,.004},{.025,.007}},1.,1.);
+			Turn(G,0,Hoop*L,Scaled({{.023,-.003},{.025,-.003},{.025,.003},{.023,.003}},L,L),36,1.,1.);
+			Hub(3,Hoop-Z*.028,Hoop+Z*.028,.003);
+			Lamp(G,Dock-X*.049,{.003,.011,.004});
 		}
 
 		const double Deck=Survey?.041:.069;
@@ -173,6 +202,17 @@ namespace SlonkDesign
 				const double A=.265+J*.01;
 				const double Wd=A<.314?.024+(A-.26)/6.:.033-(A-.314)*.18;
 				Lamp(W,{A,S*Wd*Width,Deck},{.005,.003,.004});
+			}
+			// Paired copper cartouches with a central glyph and two smaller
+			// strokes on the raised command deck.
+			const FVector Mark=X*.302+V*(Width*.022)+Z*(Deck+.018);
+			Hub(3,Mark-Z*.005,Mark+Z*.002,.009);
+			Hub(4,Mark+Z*.001,Mark+Z*.0026,.006);
+			Hub(1,Mark+Z*.0025,Mark+Z*.003,.003);
+			for (int I=1; I<=2; ++I)
+			{
+				const FVector Dot=Mark-X*(.007+.008*I)-Z*(.001*I);
+				Hub(2,Dot-Z*.005,Dot+Z*.003,.003);
 			}
 			const FVector Rail=V*(Survey?.046:.129);
 			Lathe(3,Rail,{{0,.173},{.011,.228},{.015,.274},{.012,.319},{0,.38}},1.25,.9);
@@ -197,19 +237,49 @@ namespace SlonkDesign
 				// Lateral bearings connect each drive, including the inner
 				// concentric ring, to the outer hull without crossing the aperture.
 				const FVector C=X*Axis;
-				auto Bearing=[&](double At,double Rad)
+				// The yoke turns with both rings. Only the coaxial spindle
+				// enters the fixed bearing, so the tandem pair cannot shear.
+				const double Joint=R+.026;
+				auto Shaft=[&](int Slot,FVector A,FVector B,double Radius)
 				{
-					Hub(3,X*At+V*Rad,X*At+V*Belt,.022);
-					Hub(2,X*At+V*(Rad+.013),X*At+V*(Rad+.024),.027);
+					CurrentMaterialID()=Slot;
+					CylinderBetween(Drive,A*L,B*L,Radius*L,24);
 				};
-				Bearing(Axis+(Kit==1?.058:0.),R);
-				if (Kit==1) { Bearing(Axis-.074,R*.88); }
-				if (Kit==2) { Bearing(Axis+.018,R*.721); }
+				const FVector Pin=C+V*Joint;
+				Shaft(3,Pin-V*.01,C+V*(Belt-.048),.017);
+				Hub(2,C+V*(Belt-.056),C+V*Belt,.024);
+				Hub(1,C+V*(Belt-.058),C+V*(Belt-.052),.026);
+				if (Kit==1)
+				{
+					Shaft(2,Pin-X*.064,Pin+X*.058,.017);
+					Shaft(3,C-X*.052+V*(R*.88),Pin-X*.052,.016);
+					Shaft(3,C+X*.046+V*R,Pin+X*.046,.016);
+				}
+				else
+				{
+					Shaft(2,C+V*R,Pin,.021);
+					if (Kit==2) { Shaft(3,C+X*.018+V*(R*.721),Pin,.013); }
+				}
 				Hub(3,C+V*(Belt+.011),C+V*(Belt+.036),.034);
 				Hub(2,C+V*(Belt+.035),C+V*(Belt+.04),.026);
 				Hub(1,C+V*(Belt+.039),C+V*(Belt+.042),.016);
+				// Recessed radiator cassettes above the twin impulse pods.
+				for (int J=0; J<6; ++J)
+				{
+					const FVector Slot(-.461+.007*J,S*.075,.036);
+					CurrentMaterialID()=J==0?2:1;
+					Box(H,Slot*L,FVector(.004,.027,.008)*L);
+				}
+				for (int J=0; J<24; ++J)
+				{
+					const double A=PI*(J+.5)/24.;
+					const FVector Radial=X*FMath::Cos(A)+V*FMath::Sin(A);
+					const FVector Center=C+FVector(.303*Radial.X,Belt*Radial.Y,.029);
+					CurrentMaterialID()=J%6==0?4:3;
+					Box(H,Center*L,FVector(.024,.002,.008)*L,FRotationMatrix::MakeFromX(Radial).Rotator());
+				}
 				const FVector Tail=V*.075;
-				Lathe(0,Tail,{{0,-.498},{.026,-.48},{.043,-.443},{.026,-.405},{0,-.381}},.91,1.);
+				Lathe(0,Tail,{{0,-.498},{.026,-.48},{.043,-.443},{.026,-.405},{0,-.395}},.91,1.);
 				Hub(1,Tail-X*.497,Tail-X*.478,.021);
 				Lamp(G,Tail-X*.498,{.002,.033,.012});
 				Plate(0,Z*.009,V,.029,{{.032,.176},{.113,.072},{.208,.058},{.275,.117},{.16,.141}});
@@ -280,9 +350,58 @@ bool FVulcanHullsTest::RunTest(const FString&)
 			const bool IsSurvey=Class==EStarshipClass::VulcanSurvey;
 			TestEqual(Key+TEXT(" central spine"),Spine,IsSurvey);
 			const double ExtraBeam=Bounds.GetSize().Y-Bounds.GetSize().Z;
-			TestTrue(Key+TEXT(" drive clearance"),IsSurvey?FMath::Abs(ExtraBeam)<.001:ExtraBeam>.13);
+			TestTrue(Key+TEXT(" drive clearance"),IsSurvey?FMath::Abs(ExtraBeam)<.001:ExtraBeam>.20);
 			if (Seed==60 && Previous>0.) { TestEqual(Key+TEXT(" repeatable span"),Bounds.Max.Y,Previous); }
 			Previous=Bounds.Max.Y;
+		}
+	}
+	return true;
+}
+#include "Spatial/MeshAABBTree3.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVulcanTravelTest,"Slonk.Vessel.VulcanTravel",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FVulcanTravelTest::RunTest(const FString&)
+{
+	using namespace UE::Geometry;
+	using FTree=TMeshAABBTree3<FDynamicMesh3>;
+	constexpr float L=35200.f;
+	for (int Seed : {63,64,65})
+	{
+		auto Make=[](){ return NewObject<UDynamicMesh>(); };
+		auto *Hull=Make(), *Glow=Make(), *Warm=Make(), *Drive=Make(), *Liner=Make();
+		TArray<FRunningLight> Lamps;
+		SlonkDesign::BuildVulcan(EStarshipClass::VulcanCruiser,Seed,L,Hull,Glow,Warm,Lamps,Drive,Liner);
+		auto& Fixed=Hull->GetMeshRef();
+		// Exclude the two intentionally engaged spindle sockets only.
+		TArray<int> Sockets;
+		for (int T : Fixed.TriangleIndicesItr())
+		{
+			const FVector P=Fixed.GetTriCentroid(T)/L;
+			if (FMath::Abs(P.Y)>.21 && FVector2D(P.X-SlonkDesign::VulcanPivotX,P.Z).Size()<.027)
+			{
+				Sockets.Add(T);
+			}
+		}
+		for (int T : Sockets) { Fixed.RemoveTriangle(T); }
+		FTree Shell(&Fixed,true);
+		const FVector Pivot(SlonkDesign::VulcanPivotX*L,0,0);
+		for (auto* Part : {Drive,Liner})
+		{
+			TestTrue(TEXT("Separate moving mesh"),Part->GetMeshRef().TriangleCount()>100);
+			FTree Moving(&Part->GetMeshRef(),true);
+			for (int Step=0; Step<=36; ++Step)
+			{
+				const FTransform Pose=SlonkDesign::VulcanDrivePose(L,Step/36.f);
+				TestTrue(TEXT("Bearing axis remains fixed"),Pose.TransformPosition(Pivot).Equals(Pivot,.01));
+				if (Step==36) { TestTrue(TEXT("Ring stows horizontally"),Pose.TransformVector(FVector::ForwardVector).Equals(FVector::UpVector,.001)); }
+				if (Shell.TestIntersection(Moving,[&](const FVector3d& P){ return Pose.TransformPosition(P); }))
+				{
+					AddError(FString::Printf(TEXT("Drive intersects fixed hull, seed %d step %d"),Seed,Step));
+					break;
+				}
+			}
 		}
 	}
 	return true;

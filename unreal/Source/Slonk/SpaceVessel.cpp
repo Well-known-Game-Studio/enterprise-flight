@@ -2,6 +2,7 @@
 #include "Misc/AutomationTest.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "StationKit.h"
+#include "DynamicMeshEditor.h"
 #include "VesselDesign.h"
 #include "ShuttlecraftPawn.h"
 #include "BorgCube.h"
@@ -1554,6 +1555,8 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 	FShipLayout Lay;
 	FShipCtx C{ HM, GM, WarmMesh, Rng, L, Lay };
 	const EStarshipClass BuiltClass = SlonkDesign::ResolveShip(ShipClass, Rng);
+	if (VulcanRotor) { VulcanRotor->DestroyComponent(); VulcanRotor=nullptr; }
+	if (VulcanLiner) { VulcanLiner->DestroyComponent(); VulcanLiner=nullptr; }
 	if (SlonkDesign::IsVulcan(BuiltClass))
 	{
 		WindowSaucerRadius=0.f;
@@ -1567,7 +1570,36 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 		GlowColor=FLinearColor(.135f,.62f,1.f);
 		WarmGlowColor=FLinearColor(1.f,.65f,.31f);
 		GlowIntensity=14.f;
-		SlonkDesign::BuildVulcan(BuiltClass,Seed,L,HM,GM,WarmMesh,PendingLights);
+		const bool Cruiser=BuiltClass==EStarshipClass::VulcanCruiser;
+		auto Scratch=[this]() { return NewObject<UDynamicMesh>(this,NAME_None,RF_Transient); };
+		auto* Rotor=Cruiser?Scratch():nullptr;
+		auto* Liner=Cruiser?Scratch():nullptr;
+		SlonkDesign::BuildVulcan(BuiltClass,Seed,L,HM,GM,WarmMesh,PendingLights,Rotor,Liner);
+		if (Cruiser)
+		{
+			auto MovingPart=[this](UDynamicMesh* Data,UDynamicMeshComponent* Parent,bool Solid)
+			{
+				auto* Part=NewObject<UDynamicMeshComponent>(this,NAME_None,RF_Transient);
+				Part->SetupAttachment(Parent);
+				Part->SetMobility(EComponentMobility::Movable);
+				Part->SetCastShadow(false);
+				Part->SetGenerateOverlapEvents(false);
+				Part->SetCollisionEnabled(Solid?ECollisionEnabled::QueryOnly:ECollisionEnabled::NoCollision);
+				if (Solid)
+				{
+					Part->SetCollisionObjectType(ECC_WorldDynamic);
+					Part->SetCollisionResponseToAllChannels(ECR_Block);
+					Part->EnableComplexAsSimpleCollision();
+				}
+				Part->SetVisibility(Parent->IsVisible());
+				Part->RegisterComponent();
+				Finish(Part,Data,Solid);
+				return Part;
+			};
+			VulcanRotor=MovingPart(Rotor,Hull,true);
+			VulcanLiner=MovingPart(Liner,Glow,false);
+			SetVulcanDrivePhase(VulcanDrivePhase);
+		}
 		return;
 	}
 	if (SlonkDesign::IsAndorian(BuiltClass))
@@ -1813,6 +1845,13 @@ void AProceduralStarship::OnMeshesBuilt()
 	if (SlonkDesign::IsVulcan(Built))
 	{
 		VulcanFinish(HullMID,SizeCm,Seed,0);
+		if (VulcanRotor && VulcanLiner)
+		{
+			TArray<UMaterialInterface*> Materials={HullMID.Get()};
+			for (auto& Mat : AccentMIDs) { Materials.Add(Mat.Get()); }
+			VulcanRotor->ConfigureMaterialSet(Materials);
+			VulcanLiner->ConfigureMaterialSet({GlowMID.Get()});
+		}
 		for (int I=0; I<AccentMIDs.Num(); ++I) { VulcanFinish(AccentMIDs[I],SizeCm,Seed,I+1); }
 	}
 	if (SlonkDesign::IsAndorian(Built))
@@ -1868,6 +1907,18 @@ void AProceduralStarship::OnMeshesBuilt()
 		}
 		EchoHulls[i]->GetDynamicMesh()->SetMesh(Hull->GetDynamicMesh()->GetMeshRef());
 		EchoGlows[i]->GetDynamicMesh()->SetMesh(Glow->GetDynamicMesh()->GetMeshRef());
+		// Warp afterimages are static snapshots in the deployed pose.
+		if (VulcanRotor && VulcanLiner)
+		{
+			auto Append=[](UDynamicMeshComponent* Dest,UDynamicMeshComponent* Source)
+			{
+				UE::Geometry::FDynamicMeshEditor Editor(&Dest->GetDynamicMesh()->GetMeshRef());
+				UE::Geometry::FMeshIndexMappings Maps;
+				Editor.AppendMesh(&Source->GetDynamicMesh()->GetMeshRef(),Maps);
+			};
+			Append(EchoHulls[i],VulcanRotor);
+			Append(EchoGlows[i],VulcanLiner);
+		}
 		EchoHulls[i]->NotifyMeshUpdated();
 		EchoGlows[i]->NotifyMeshUpdated();
 		if (HullMat && !EchoHullMIDs[i])
@@ -1947,9 +1998,23 @@ void AProceduralStarship::EnsureHome()
 	bHomeSet = true;
 }
 
+void AProceduralStarship::SetVulcanDrivePhase(float Phase)
+{
+	VulcanDrivePhase=FMath::Clamp(Phase,0.f,1.f);
+	const FTransform Pose=SlonkDesign::VulcanDrivePose(SizeCm,VulcanDrivePhase);
+	if (VulcanRotor) { VulcanRotor->SetRelativeTransform(Pose); }
+	if (VulcanLiner) { VulcanLiner->SetRelativeTransform(Pose); }
+}
+
 void AProceduralStarship::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	const float TargetPhase=bStowVulcanDrive?1.f:0.f;
+	if (VulcanRotor && VulcanDrivePhase!=TargetPhase)
+	{
+		SetVulcanDrivePhase(FMath::FInterpConstantTo(VulcanDrivePhase,TargetPhase,DeltaTime,
+			1.f/FMath::Max(.1f,VulcanDriveSeconds)));
+	}
 	EnsureHome();
 	if (bDying)
 	{
@@ -2323,6 +2388,8 @@ void AProceduralStarship::SetMainVisible(bool bVisible)
 {
 	const bool bHull = bVisible && CloakPhase < 1.f;
 	const bool bLit = bHull && CloakPhase < .19f;
+	if (VulcanRotor) { VulcanRotor->SetVisibility(bHull); }
+	if (VulcanLiner) { VulcanLiner->SetVisibility(bLit); }
 	if (Hull) { Hull->SetVisibility(bHull); }
 	if (Glow) { Glow->SetVisibility(bLit); }
 	if (GlowWarm) { GlowWarm->SetVisibility(bLit); }

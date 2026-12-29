@@ -64,8 +64,17 @@ namespace SlonkDesign
 		return Class==EStarshipClass::VulcanSurvey || Class==EStarshipClass::VulcanCruiser;
 	}
 
+	inline constexpr double VulcanPivotX=-.154;
+	inline FTransform VulcanDrivePose(float Length,float Phase)
+	{
+		const FVector Pivot(VulcanPivotX*Length,0,0);
+		const FQuat Rotation=FRotator(90.*FMath::SmoothStep(0.f,1.f,Phase),0,0).Quaternion();
+		return FTransform(Rotation,Pivot-Rotation.RotateVector(Pivot));
+	}
+
 	void BuildVulcan(EStarshipClass Class,int32 Seed,float Length,UDynamicMesh* Hull,
-		UDynamicMesh* Glow,UDynamicMesh* Warm,TArray<FRunningLight>& Lamps);
+		UDynamicMesh* Glow,UDynamicMesh* Warm,TArray<FRunningLight>& Lamps,
+		UDynamicMesh* Rotor=nullptr,UDynamicMesh* Liner=nullptr);
 
 	inline bool UsesPlating(EStarshipClass Class)
 	{
