@@ -358,6 +358,7 @@ private:
 	void ResetCloak();
 	bool bCloakRequested = false;
 	float CloakPhase = 0.f;
+	float RevealWeight = 0.f;
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> CloakHullMIDs;
 	UPROPERTY(Transient) TObjectPtr<UDynamicMeshComponent> CloakField;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> CloakFieldMID;

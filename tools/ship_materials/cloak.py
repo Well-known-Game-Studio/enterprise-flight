@@ -12,10 +12,12 @@ float wave = sin(26.*q.y + 15.*q.z + 11.*t) + .55*sin(62.*q.z - 21.*q.x - 17.*t)
 // Interference breaks up the leading edge without screen-door dithering.
 float bend = sin(47.*q.x + 93.*q.z + 2.6*wave + 13.*t);
 float filaments = sin(133.*q.y - 84.*q.z + 4.*bend - 29.*t);
-float d = .51 - .76*q.x + .16*q.z + .036*wave - 1.36*(t-.115)
-          + .019*bend + .012*filaments;
-float gate = smoothstep(.10,.24,t)*(1.-smoothstep(.78,1.,t));
-float edge = exp(-abs(d)*13.)*gate;
+// Reserve the end of the cycle for the wake, after even the stern has gone.
+float d = .50 - .66*q.x + .13*q.z + .032*wave - 1.87*(t-.14)
+          + .015*bend + .010*filaments;
+float gate = smoothstep(.105,.23,t)*(1.-smoothstep(.67,1.,t));
+float edge = exp(-abs(d)*11.)*gate;
+float pulse = RevealWeight * exp(-pow(abs(t-.687)*9.,2.));
 """
 
 def build(field):
@@ -64,19 +66,40 @@ def build(field):
                 mask.set_editor_property(ch,(ch=="a")==alpha)
             assert graph.connect_material_expressions(custom,"",mask,"")
             assert graph.connect_material_property(mask,"",target)
+    # Upgrade existing R67 graphs in place, keeping the plated input connections.
+    pins = list(custom.get_editor_property("inputs"))
+    if not any(str(pin.get_editor_property("input_name")) == "RevealWeight" for pin in pins):
+        pin = ue.CustomInput()
+        pin.set_editor_property("input_name", "RevealWeight")
+        custom.set_editor_property("inputs", pins + [pin])
+        reveal = graph.create_material_expression(mat, ue.MaterialExpressionScalarParameter, -1540, 3490)
+        reveal.set_editor_property("parameter_name", "RevealWeight")
+        reveal.set_editor_property("default_value", 0.)
+        assert graph.connect_material_expressions(reveal, "", custom, "RevealWeight")
+    if not field:
+        mat.set_editor_property("dither_opacity_mask", True)
     code = wave + ("""
 float rim = pow(1.-saturate(abs(dot(PixelNormalWS,CameraVectorWS))),2.);
-float trail = smoothstep(.0,.026,-d)*(1.-smoothstep(.12,.82,-d));
+// A broad lens distortion with smaller waves tracking the curved hull.
+float trail = smoothstep(-.035,.12,-d);
 float2 uv = ScreenPosition.xy;
-float2 ripple = float2(sin(117.*uv.y+21.*t+wave), cos(82.*uv.x-19.*t+wave));
-float2 offset = ripple*(.003+.008*edge+.004*rim)*gate;
+float2 flow = float2(sin(12.*q.z+17.*t+wave),cos(13.*q.x-16.*t+bend));
+float2 ripple = float2(sin(93.*uv.y+24.*t+wave),cos(71.*uv.x-23.*t+wave));
+float2 border = min(uv,1.-uv);
+float2 offset = (flow+.31*ripple)*float2(.58,1.)*(.013+.022*edge+.014*rim+.012*pulse)
+                * gate*saturate(min(border.x,border.y)*24.);
 float3 bg = DecodeSceneColorForMaterialNode(ViewportUVToBufferUV(saturate(uv+offset)));
-float glint = (.055+.29*rim+.78*edge)*(.84+.21*wave+.12*filaments);
-float alpha = gate*trail*(.46+.35*rim);
-return float4(lerp(SceneColor.rgb,bg,.91)+float3(.36,.85,1.)*glint,alpha);
+float gleam = .76+.16*wave+.17*filaments;
+float3 ice = float3(.31,.80,1.)*(.085+.36*rim+.72*edge)*gleam;
+float3 flare = float3(.42,1.,.79)*pulse*(.21+1.6*rim)*gleam;
+float alpha = gate*trail*(.49+.37*rim);
+return float4(lerp(SceneColor.rgb,bg,.95)+ice+flare,alpha);
 """ if field else """
-float3 tint = lerp(float3(.16,.62,1.),float3(.64,1.,.82),edge);
-return float4(tint*edge*(2.45+.49*wave+.24*filaments), step(0.,d));
+float3 tint = lerp(float3(.18,.57,1.),float3(.62,1.,.84),edge);
+float crest = exp(-abs(d-.063)*32.);
+float3 light = tint*edge*(1.65+.42*wave+.23*filaments);
+light += RevealWeight*gate*float3(.43,1.,.81)*(3.5*crest+1.9*edge);
+return float4(light,smoothstep(-.094,.11,d));
 """)
     custom.set_editor_property("code",code)
     graph.recompile_material(mat)

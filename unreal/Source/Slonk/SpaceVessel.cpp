@@ -1825,6 +1825,10 @@ void AProceduralStarship::Tick(float DeltaTime)
 	{
 		CloakPhase = FMath::FInterpConstantTo(CloakPhase, bCloakRequested ? 1.f : 0.f,
 			DeltaTime, 1.f/FMath::Max(.1f,CloakSeconds));
+		// Blend direction changes so a mid-wave reversal never switches the flare on in one frame.
+		RevealWeight = FMath::FInterpConstantTo(RevealWeight, bCloakRequested ? 0.f : 1.f,
+			DeltaTime, 7.f);
+		if (CloakPhase == 0.f || CloakPhase == 1.f) { RevealWeight = 0.f; }
 		ApplyCloak();
 	}
 	// She moves in the world's seconds; her turn and the stretch of her warp are the frame's.

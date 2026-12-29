@@ -259,6 +259,12 @@ The cut follows the ship's local coordinates. A masked copy of the plated hull r
 
 This pass leaves gameplay contacts, collision, shields, weapons and AI decisions unchanged. No automatic cloaking is enabled. Use the stock plated hull. To build the two material assets from scratch run tools/ship_materials/cloak.py via Unreal Python after aztec.py. Rerunning cloak.py updates the custom expressions in existing assets. Slonk.Vessel.RomulanCloak checks blend modes, control parameters and lamp falloff.
 
+## R68 Cloak timing and refraction
+
+The three-second default includes the residual shimmer. Most of the solid hull disappears in the first two seconds. The remaining field bends the background and fades to zero by phase 1. The masked hull uses Unreal's dithered opacity mask for a softer edge with temporal antialiasing. The field samples scene color, so the distortion depends on the background being visible in that pass.
+
+On reveal, the field brightens before the hull reforms. A narrow crest follows the returning hull. Drives, windows, running lights and floodlights briefly brighten as the bow returns, then settle at their original intensities. RevealWeight blends over about 0.14 seconds when the command changes. Reversals preserve the current phase. Rerun tools/ship_materials/cloak.py to update R67 material graphs in place. Both materials need the RevealWeight scalar.
+
 ## Next experiments
 
 1. Add explicit design, role and hardpoint records for Starfleet yards. Preserve connection transforms through refits. Test side, underside and distant silhouettes before detailing the nacelles.
