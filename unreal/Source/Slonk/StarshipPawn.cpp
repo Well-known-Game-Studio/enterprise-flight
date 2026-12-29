@@ -6661,8 +6661,10 @@ void AStarshipPawn::TickComeAbout(float DeltaTime)
 
 void AStarshipPawn::SetAutopilot(int32 Mode, double StandoffKm, float Seconds)
 {
-	// (A leg at warp called off: the throttle stands at what she was to come out at for her approach, and nothing would now end that.)
-	if (Mode == 0 && AutopilotState == 1 && Movement && WarpDrive && WarpDrive->IsWarpEngaged()) { Movement->SetThrottle(0.0); }
+	// (A leg that has been at warp, called off there or on the approach after it: the throttle stands at what brings her in to the
+	// target, and nothing would now end that. One on impulse all the way is a helmsman's to take over as she goes.)
+	if (Mode == 0 && bAutopilotWasAtWarp && Movement) { Movement->SetThrottle(0.0); }
+	bAutopilotWasAtWarp = false;
 	AutopilotState = Mode;
 	AutopilotStandoffCm = StandoffKm * 1.0e5;
 	AutopilotSeconds = FMath::Max(Seconds, 0.5f);
@@ -6822,7 +6824,7 @@ void AStarshipPawn::TickAutopilot(float DeltaTime)
 				// far that the drop fires at hundreds of c and lands tens of millions of km short. 4 tracks it.
 				WarpDrive->CruiseSpeedResponse = 4.f;
 				WarpDrive->EngageWarp();
-				bAutopilotWarpEngaged = true; bAutopilotDropped = false;
+				bAutopilotWarpEngaged = true; bAutopilotDropped = false; bAutopilotWasAtWarp = true;
 			}
 			return;
 		}
