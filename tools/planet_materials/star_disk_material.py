@@ -142,7 +142,7 @@ return col * Brightness;
 def build_accretion():
     name = "M_AccretionDisk"
     wipe(name)
-    g = G(name, {"ShadingModel": "MSM_Unlit", "BlendMode": "BLEND_Additive", "TwoSided": True})
+    g = G(name, {"ShadingModel": "MSM_Unlit", "BlendMode": "BLEND_Additive", "TranslucencyPass": "MTP_BeforeDOF", "TwoSided": True})
     fn = g.custom(FUNCS, [], "CMOT_Float1", "disk functions")
     e = g.custom(ACCRETION, ["Fn", "LP", "Time", "InnerFrac", "DiskFrac", "L1Frac", "Seed", "HotColor", "CoolColor", "StreamColor", "Brightness"], "CMOT_Float3", "accretion disk")
     g.c(fn, e, "Fn")
@@ -159,7 +159,7 @@ def build_accretion():
 def build_disk():
     name = "M_StarDisk"
     wipe(name)
-    g = G(name, {"ShadingModel": "MSM_Unlit", "BlendMode": "BLEND_Translucent", "TwoSided": True})
+    g = G(name, {"ShadingModel": "MSM_Unlit", "BlendMode": "BLEND_Translucent", "TranslucencyPass": "MTP_BeforeDOF", "TwoSided": True})
     fn = g.custom(FUNCS, [], "CMOT_Float1", "disk functions")
     e = g.custom(DISK, ["Fn", "UV", "Time", "InnerFrac", "GapCount", "Seed", "DustColor", "StarColor", "Brightness"], "CMOT_Float3", "protoplanetary disk",
                  extra_outputs=(("Opacity", "CMOT_Float1"),))
@@ -178,7 +178,7 @@ def build_disk():
 def build_jet():
     name = "M_StarJet"
     wipe(name)
-    g = G(name, {"ShadingModel": "MSM_Unlit", "BlendMode": "BLEND_Additive", "TwoSided": True})
+    g = G(name, {"ShadingModel": "MSM_Unlit", "BlendMode": "BLEND_Additive", "TranslucencyPass": "MTP_BeforeDOF", "TwoSided": True})
     # The engine cone: 100 cm tall, its point at +50 z, its base radius 50 at -50 z. Turned in the star so its point
     # is at the centre: H runs 0 at the point to 1 at the base, Side is across the axis in the cone's base radii at
     # that height.

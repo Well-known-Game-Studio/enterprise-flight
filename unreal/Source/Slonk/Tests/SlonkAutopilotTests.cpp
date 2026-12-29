@@ -1,6 +1,7 @@
 // Slonk - automation tests for the glide's plan (UStarshipMovementComponent::PlanGlidePath): over ground given place by place,
 // the hull never under its floor nor in the ground, out of a canyon before its wall, over a narrow ridge by its clearance,
 // down beside a cliff at its end, and over rolling ground, from where it starts to where it is told to end.
+// And of the cruise's (PlanCruise): through every point with no corner, the slower the nearer something is, never through a world.
 // Under "Slonk.Autopilot."; tools/run_tests.sh runs them headless.
 
 #include "Misc/AutomationTest.h"
@@ -195,6 +196,198 @@ bool FSlonkAutopilotGlidePlanTest::RunTest(const FString& Parameters)
 		UStarshipMovementComponent::PlanGlidePath(Keel, Wide, Run, R0, R1, ApHull, ApClearance, P);
 		TestTrue(TEXT("low start: up first"), P.X.Num() > 2 && P.X[1] < 1.0 && P.R[1] > R0);
 		TestEqual(TEXT("low start: starts where the ship is"), P.R[0], R0, 1.0);
+	}
+	return true;
+}
+
+// Out of warp and in to the standoff on impulse: from anywhere the drive may let go, by itself or by the autopilot's hand, at up to
+// the speed of light, at 24 frames a second and at 60, and whether the ship moves by the drive's speed of the frame or of the one
+// before (the two run in no set order), in open space or held by the governor to a third of the way to a world's surface a second,
+// it never goes past it, never needs more than its engines to stop, and does not set off again. (The drive's way down and the
+// governor's hold written out again here, as UWarpDriveComponent and the movement have them.)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkAutopilotOutOfWarpTest, "Slonk.Autopilot.OutOfWarp", SLONK_TEST_FLAGS)
+bool FSlonkAutopilotOutOfWarpTest::RunTest(const FString& Parameters)
+{
+	using FMove = UStarshipMovementComponent;
+	const double C = 2.998e10, Accel = 9.4e8, Full = 7.4948e9, Drop = 1.2, Ease = 0.5;
+	double Least = TNumericLimits<double>::Max(), Again = 0.0, Slowest = 1.0, Longest = 0.0;
+	int32 Flown = 0;
+	for (const double Rate : { 24.0, 60.0 })
+	{
+		const double Dt = 1.0 / Rate;
+		for (const int32 Late : { 0, 1 })
+		{
+			for (const double From : { 0.2, 0.35, 0.45, 0.6, 0.7, 0.85 })
+			{
+				// (How far under the standoff the surface is, light-seconds; the last as good as no world at all.)
+				for (const double Under : { 0.02, 0.1, 0.3, 0.6, 1.0, 1.0e6 })
+				{
+					for (const double Entry : { 0.25, 0.5, 1.0 })
+					{
+						double Left = From * C;
+						const auto Hold = [=](double L) { return (L + Under * C) / 3.0; };
+						const double Out = FMove::SpeedOutOfWarp(Left, Entry * C, Hold(Left), Drop, Dt, Accel, Full, Ease);
+						const int32 Frames = FMath::RoundToInt32(Drop * Rate);
+						// (Let go of too late to stop on the drop alone, whatever the throttle: it is asked to do no better than shut it.)
+						double Shut = Left;
+						for (int32 i = 1 - Late; i <= Frames; ++i)
+						{
+							const double Down = 1.0 - FMath::Pow(1.0 - (double)i / Frames, 3.0);
+							Shut -= Dt * FMath::Min(FMath::Lerp(Entry * C, 0.0, Down), Hold(Shut));
+							Left -= Dt * FMath::Min(FMath::Lerp(Entry * C, Out, Down), Hold(Left));
+						}
+						if (Shut <= 0.0) { TestTrue(TEXT("shut where it is too late"), Out < 0.02 * Full); continue; }
+						++Flown;
+						Least = FMath::Min(Least, Left);
+						// (Under way as it comes out, where the autopilot lets go by its own hand: not at a crawl.)
+						if (From >= 0.45) { Slowest = FMath::Min(Slowest, Out / FMath::Max(FMove::ApproachSpeed(Left, Accel, Full, Ease), 1.0)); }
+						double V = FMath::Min(Out, Hold(Left)), T = 0.0;
+						for (; Left > 1.0e5 && T < 120.0; T += Dt)
+						{
+							V = FMath::Min(V + FMath::Clamp(FMove::ApproachSpeed(Left, Accel, Full, Ease) - V, -Accel * Dt, Accel * Dt), Hold(Left));
+							Again = FMath::Max(Again, (V - Out) / Full);
+							Left -= V * Dt;
+							Least = FMath::Min(Least, Left);
+						}
+						Longest = FMath::Max(Longest, T);
+					}
+				}
+			}
+		}
+	}
+	TestTrue(TEXT("most of them flown"), Flown > 300);
+	AddInfo(FString::Printf(TEXT("Out of warp: at %.2f of the approach's speed at the least, faster again by %.3f of full impulse at the most, %.1f km short at the least, %.1f s at the most"), Slowest, Again, Least / 1.0e5, Longest));
+	TestTrue(TEXT("never past the standoff"), Least >= 0.0);
+	TestTrue(TEXT("under way as the drive lets go"), Slowest > 0.8);
+	TestTrue(TEXT("never setting off again"), Again < 0.1);
+	TestTrue(TEXT("and there within half a minute"), Longest < 30.0);
+	TestEqual(TEXT("with nothing left, at rest"), FMove::SpeedOutOfWarp(0.0, C, C, Drop, 0.0, Accel, Full, Ease), 0.0, 1.0e4);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkAutopilotCruiseTest, "Slonk.Autopilot.Cruise", SLONK_TEST_FLAGS)
+bool FSlonkAutopilotCruiseTest::RunTest(const FString& Parameters)
+{
+	using namespace SlonkAutopilotTestHelpers;
+	using FMark = UStarshipMovementComponent::FCruiseMark;
+	using FPlan = UStarshipMovementComponent::FCruisePlan;
+	// A ringed giant of 60 000 km, a cloud 150 000 km in radius beyond it, and a ship 400 000 km out on the other side.
+	const double R = 6.0e9;
+	TArray<FMark> Marks;
+	{
+		FMark& G = Marks.AddDefaulted_GetRef();
+		G.RadiusCm = R; G.RingInnerCm = 1.5 * R; G.RingOuterCm = 2.4 * R; G.Name = TEXT("the giant");
+		FMark& C = Marks.AddDefaulted_GetRef();
+		C.At = FVector(-3.75e10, 0.0, 0.0); C.RadiusCm = 1.5e10; C.bCloud = true;
+	}
+	const FVector Start(4.0e10, 0.0, 4.0e9);
+	const TArray<FVector> Points = { Start, FVector(1.0e10, 1.1e10, 2.0e9), FVector(-2.0e9, 1.2e10, -1.0e9), FVector(-3.75e10, 0.0, 0.0) };
+	FPlan P; FString Why;
+	TestTrue(TEXT("round the giant, through its ring, to the cloud"), UStarshipMovementComponent::PlanCruise(Points, FVector(-1.0, 0.0, 0.0), Marks, P, Why));
+	TestTrue(TEXT("as many times as places"), P.At.Num() == P.Time.Num() && P.At.Num() > 100);
+	TestTrue(TEXT("starts where the ship is"), P.At[0].Equals(Start, 1.0));
+	TestTrue(TEXT("ends where it is told"), P.At.Last().Equals(Points.Last(), 1.0));
+	TestEqual(TEXT("its time from 0"), P.Time[0], 0.0);
+	TestEqual(TEXT("to 1"), P.Time.Last(), 1.0, 1.0e-9);
+	for (int32 k = 1; k < 3; ++k)
+	{
+		double Best = TNumericLimits<double>::Max();
+		for (const FVector& A : P.At) { Best = FMath::Min(Best, FVector::Dist(A, Points[k])); }
+		TestTrue(*FString::Printf(TEXT("through point %d"), k), Best < 1.0);
+	}
+	bool bOn = true, bTurns = true;
+	double Fastest = 0.0, Slowest = TNumericLimits<double>::Max();
+	for (int32 i = 1; i < P.At.Num(); ++i)
+	{
+		bOn &= P.Time[i] > P.Time[i - 1];
+		const FVector Leg = P.At[i] - P.At[i - 1];
+		const double Pace = Leg.Size() / FMath::Max(P.Time[i] - P.Time[i - 1], 1.0e-12);
+		Fastest = FMath::Max(Fastest, Pace); Slowest = FMath::Min(Slowest, Pace);
+		// (No corner anywhere, at the points where one leg meets the next above all. Legs under a metre are left out: at these
+		// distances a double holds a place no nearer than a tenth of a millimetre.)
+		if (i > 1) { const FVector Last = P.At[i - 1] - P.At[i - 2]; if (Last.Size() > 100.0 && Leg.Size() > 100.0) { bTurns &= FVector::DotProduct(Last.GetSafeNormal(), Leg.GetSafeNormal()) > FMath::Cos(FMath::DegreesToRadians(2.0)); } }
+	}
+	TestTrue(TEXT("onward all the way"), bOn);
+	TestTrue(TEXT("no corner on the way"), bTurns);
+	TestTrue(*FString::Printf(TEXT("slower where it is near something: %.0f times"), Fastest / Slowest), Fastest > 10.0 * Slowest);
+	// It leaves along its nose.
+	{
+		int32 i = 1; while (i < P.At.Num() - 1 && FVector::Dist(P.At[i], P.At[0]) < 1.0e5) { ++i; }
+		TestTrue(TEXT("leaves along its nose"), FVector::DotProduct((P.At[i] - P.At[0]).GetSafeNormal(), FVector(-1.0, 0.0, 0.0)) > 0.999);
+	}
+	// Room: over the ring the way to its plane, inside the cloud a quarter of its radius, by the giant the way to its face.
+	TestEqual(TEXT("over the ring"), UStarshipMovementComponent::CruiseRoom(FVector(2.0 * R, 0.0, 5.0e8), Marks), 5.0e8, 1.0);
+	TestEqual(TEXT("in the cloud"), UStarshipMovementComponent::CruiseRoom(Marks[1].At, Marks), 0.25 * 1.5e10, 1.0);
+	TestEqual(TEXT("over its pole"), UStarshipMovementComponent::CruiseRoom(FVector(0.0, 0.0, 1.1 * R), Marks), 0.1 * R, 1.0);
+	// Not through a world, and not nowhere.
+	TestFalse(TEXT("not through the giant"), UStarshipMovementComponent::PlanCruise({ Start, FVector(-2.0e10, 0.0, -2.0e9) }, FVector(-1.0, 0.0, 0.0), Marks, P, Why));
+	TestTrue(TEXT("and says so"), Why.Contains(TEXT("the giant")));
+	TestTrue(TEXT("and leaves no plan behind"), P.At.Num() == 0 && P.Time.Num() == 0);
+	TestFalse(TEXT("not nowhere"), UStarshipMovementComponent::PlanCruise({ Start }, FVector(-1.0, 0.0, 0.0), Marks, P, Why));
+	// Between two worlds half an astronomical unit apart, a small moon in the middle: not stepped over, however long the leg.
+	{
+		TArray<FMark> Moon; FMark& M = Moon.AddDefaulted_GetRef(); M.RadiusCm = 5.0e7; M.Name = TEXT("the moon");
+		const double Half = 3.74e12;
+		TestFalse(TEXT("not through a moon half way"), UStarshipMovementComponent::PlanCruise({ FVector(-Half, 0.0, 0.0), FVector(Half, 0.0, 0.0) }, FVector(1.0, 0.0, 0.0), Moon, P, Why));
+		TestTrue(TEXT("and says which"), Why.Contains(TEXT("the moon")));
+		// Past it, 1000 km off its middle: slow there, and laid out finely enough that it is seen going by.
+		TestTrue(TEXT("past the moon"), UStarshipMovementComponent::PlanCruise({ FVector(-Half, 1.0e8, 0.0), FVector(Half, 1.0e8, 0.0) }, FVector(1.0, 0.0, 0.0), Moon, P, Why));
+		int32 Close = 0; double Share = 0.0;
+		for (int32 i = 1; i < P.At.Num(); ++i) { if (FVector::Dist(P.At[i], FVector::ZeroVector) < 1.0e9) { ++Close; Share += P.Time[i] - P.Time[i - 1]; } }
+		AddInfo(FString::Printf(TEXT("past the moon: %d places in all, %d within 10 000 km of it, %.0f%% of the time"), P.At.Num(), Close, 100.0 * Share));
+		TestTrue(TEXT("fine beside it"), Close > 20);
+		TestTrue(TEXT("and slow"), Share > 0.1);
+	}
+	// To another star, four light years off: still only a few thousand places. And no body so small that it is stepped over,
+	// though the way is cut no finer than hundreds of kilometres in the middle of thirty astronomical units.
+	{
+		TArray<FMark> Stars; FMark& A = Stars.AddDefaulted_GetRef(); A.RadiusCm = 7.0e10; A.Name = TEXT("the star");
+		FMark& B = Stars.AddDefaulted_GetRef(); B.At = FVector(4.0e18, 0.0, 0.0); B.RadiusCm = 7.0e10; B.Name = TEXT("the other star");
+		TestTrue(TEXT("to another star"), UStarshipMovementComponent::PlanCruise({ FVector(1.5e13, 0.0, 0.0), FVector(4.0e18 - 1.5e13, 0.0, 0.0) }, FVector(1.0, 0.0, 0.0), Stars, P, Why));
+		TestTrue(*FString::Printf(TEXT("without a place for every tenth of an astronomical unit: %d"), P.At.Num()), P.At.Num() < 5000);
+		int32 Missed = 0;
+		for (int32 k = 0; k < 40; ++k)
+		{
+			TArray<FMark> Pebble; FMark& M = Pebble.AddDefaulted_GetRef(); M.At = FVector(2.244e14 + 1.7e6 * k, 0.0, 0.0); M.RadiusCm = 1.5e5; M.Name = TEXT("the pebble");
+			Missed += UStarshipMovementComponent::PlanCruise({ FVector::ZeroVector, FVector(4.488e14, 0.0, 0.0) }, FVector(1.0, 0.0, 0.0), Pebble, P, Why) ? 1 : 0;
+		}
+		TestEqual(TEXT("through no pebble half way, wherever it lies between two places"), Missed, 0);
+	}
+	// The ground's turn: as high as it was laid however far round it is carried, and let go of out in space without a leap.
+	{
+		const FVector Middle(3.0e9, -1.0e9, 2.0e9);
+		const FQuat Whole(FVector(0.1, 0.2, 1.0).GetSafeNormal(), 0.4);
+		FQuat Turn;
+		double Worst = 0.0, Leap = 0.0; FVector Last = FVector::ZeroVector;
+		for (int32 k = 0; k <= 600; ++k)
+		{
+			const double Share = k / 600.0, Out = 1.02 + 5.0 * Share, Round = 1.5 * Share;
+			const FVector Laid = Middle + ApRadius * Out * FVector(FMath::Cos(Round), FMath::Sin(Round), 0.0);
+			const FVector Put = UStarshipMovementComponent::CruiseTurned(Laid, Middle, ApRadius, 1.35, Whole, Turn);
+			Worst = FMath::Max(Worst, FMath::Abs(FVector::Dist(Put, Middle) - FVector::Dist(Laid, Middle)));
+			if (k > 0) { Leap = FMath::Max(Leap, FVector::Dist(Put - Laid, Last) / (ApRadius * 5.0 / 600.0)); }
+			Last = Put - Laid;
+			if (k == 0) { TestTrue(TEXT("the whole turn low down"), Turn.Equals(Whole, 1.0e-6)); }
+		}
+		TestTrue(*FString::Printf(TEXT("never off its height: %.4f cm at most"), Worst), Worst < 1.0);
+		TestTrue(*FString::Printf(TEXT("let go of slowly for the way flown: %.2f of it at most, for a turn of 23 degrees"), Leap), Leap < 1.5);
+		TestTrue(TEXT("none left far out"), Turn.IsIdentity(1.0e-9));
+	}
+	// From a basin under the datum of an airless world: out of it, but no lower.
+	{
+		TArray<FMark> World; FMark& W = World.AddDefaulted_GetRef(); W.RadiusCm = ApRadius; W.Name = TEXT("the world");
+		const FVector Low(ApRadius - 2.0e5, 0.0, 0.0);
+		TestTrue(TEXT("up out of a basin"), UStarshipMovementComponent::PlanCruise({ Low, FVector(3.0 * ApRadius, 0.0, 0.0) }, FVector(1.0, 0.0, 0.0), World, P, Why));
+		TestFalse(TEXT("not down through its floor"), UStarshipMovementComponent::PlanCruise({ Low, FVector(-3.0 * ApRadius, 0.0, 0.0) }, FVector(-1.0, 0.0, 0.0), World, P, Why));
+	}
+	// Up from a world: 60 km over an Earth's ground and out to twenty of its radii, still fine for its place near the ground.
+	{
+		TArray<FMark> World; FMark& W = World.AddDefaulted_GetRef(); W.RadiusCm = ApRadius; W.Name = TEXT("the world");
+		const FVector Low(ApRadius + 6.0e6, 0.0, 0.0);
+		TestTrue(TEXT("up from a world"), UStarshipMovementComponent::PlanCruise({ Low, FVector(20.0 * ApRadius, 8.0 * ApRadius, 0.0) }, FVector(0.3, 1.0, 0.0), World, P, Why));
+		int32 Near = 0;
+		for (const FVector& A : P.At) { Near += A.Size() < ApRadius + 1.2e7 ? 1 : 0; }
+		TestTrue(*FString::Printf(TEXT("fine near the ground: %d places in the first 60 km up"), Near), Near > 40);
 	}
 	return true;
 }

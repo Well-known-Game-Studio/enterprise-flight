@@ -16,6 +16,7 @@
 #include "Fleet.h"
 
 #include "Components/DynamicMeshComponent.h"
+#include "Components/PointLightComponent.h"
 #include "ExplosionEffect.h"
 #include "HullDebris.h"
 #include "Engine/World.h"
@@ -2889,7 +2890,17 @@ void ASpaceStation::OnMeshesBuilt()
 		Array->Reset();
 	}
 	ServiceTime=0.;
+	for (auto& Lamp : Lamps) { if (Lamp) { Lamp->DestroyComponent(); } }
+	Lamps.Reset();
+	// (A station's own shape keeps the sun off what is under it, and out of a Spacedock, whose bays were in full sun through the
+	// roof. The ships' hulls cast none, as they were made.)
+	// (Far ones too: without virtual shadow maps the sun's near cascades reach 400 m from a person on foot, and only what is marked
+	// for the far ones casts past that.)
+	Hull->bCastDynamicShadow=true;
+	Hull->bCastFarShadow=true;
+	Hull->SetCastShadow(true);
 	if (GetBuiltStyle() != EStationStyle::Spacedock) { return; }
+	LightBays();
 	// The cool exterior glazing has its own exposure, independent of the
 	// white approach lights and the amber gallery windows.
 	if (auto* White=Cast<UMaterialInstanceDynamic>(Glow->GetMaterial(0)))
@@ -2953,6 +2964,7 @@ void ASpaceStation::OnMeshesBuilt()
 		{
 			auto* C = NewObject<UDynamicMeshComponent>(this, NAME_None, RF_Transient);
 			Leaves.Add(C);
+			C->bCastFarShadow=true;
 			C->SetupAttachment(Root);
 			C->SetMobility(EComponentMobility::Movable);
 			C->SetGenerateOverlapEvents(false);
@@ -2969,6 +2981,40 @@ void ASpaceStation::OnMeshesBuilt()
 			C->ConfigureMaterialSet(DoorMaterials);
 		}
 	}
+}
+
+void ASpaceStation::LightBays()
+{
+	// What the strips in the roof and the galleries' windows would throw: they glow, and light nothing. Without shadows, for the shell
+	// round them is closed and what faces out faces away from them. (A ship close over the roof catches a little on her keel.) Their light falls off evenly to nothing at Reach and not as the
+	// square of the distance, or each would burn a spot into the roof by it. In lux at the lamp; the ships' floodlights give 14.
+	auto Hang=[this](double Yaw,double R,double Z,double Reach,float Lux,const FLinearColor& Tint)
+	{
+		auto* Lamp=NewObject<UPointLightComponent>(this,NAME_None,RF_Transient);
+		Lamps.Add(Lamp);
+		Lamp->SetupAttachment(Root);
+		Lamp->SetMobility(EComponentMobility::Movable);
+		Lamp->SetRelativeLocation(FRotator(0.,Yaw,0.).RotateVector(FVector(R,0.,Z)*SizeCm));
+		Lamp->bUseInverseSquaredFalloff=false;
+		Lamp->LightFalloffExponent=2.f;
+		Lamp->IntensityUnits=ELightUnits::Unitless;
+		Lamp->SetIntensity(Lux);
+		Lamp->SetLightColor(Tint);
+		Lamp->SetAttenuationRadius(float(Reach*SizeCm));
+		// (Wide and faint in what it is reflected in: a point this near the roof glittered in its grain.)
+		Lamp->SetSourceRadius(float(.02*SizeCm));
+		Lamp->SetSpecularScale(.06f);
+		Lamp->SetCastShadows(false);
+		Lamp->MaxDrawDistance=8.f*SizeCm;
+		Lamp->MaxDistanceFadeRange=2.f*SizeCm;
+		Lamp->RegisterComponent();
+	};
+	for (int I=0; I<9; ++I)
+	{
+		Hang(20.+40.*I,.26,.468,.19,20.f,FLinearColor(.80f,.90f,1.f));
+		Hang(40.*I,.365,.440,.13,9.f,FLinearColor(.80f,.90f,1.f));
+	}
+	for (int I=0; I<6; ++I) { Hang(60.*I,.150,.420,.10,10.f,FLinearColor(1.f,.80f,.56f)); }
 }
 
 void ASpaceStation::BuildTraffic()
@@ -3124,6 +3170,17 @@ void ASpaceStation::BuildTraffic()
 	}
 }
 
+bool ASpaceStation::FitsBerths(const AStarshipPawn& Ship) const
+{
+	return Ship.GetShipLengthCm()<=SizeCm*.075 && Ship.ShipWidthMeters*100.<=SizeCm*.044 && Ship.ShipHeightMeters*100.<=SizeCm*.032;
+}
+
+bool ASpaceStation::InHarbour(const FVector& At) const
+{
+	if (SizeCm<=0 || FVector::DistSquared(At,GetActorLocation())>FMath::Square(1.5*SizeCm) || GetBuiltStyle()!=EStationStyle::Spacedock) { return false; }
+	return SlonkDock::InHarbour(GetActorTransform().InverseTransformPosition(At)/SizeCm);
+}
+
 int32 ASpaceStation::DockingGuidance(const AActor* Ship,int32& Side,FVector& Target,bool& Alongside) const
 {
 	using namespace SlonkDock;
@@ -3137,8 +3194,7 @@ int32 ASpaceStation::DockingGuidance(const AActor* Ship,int32& Side,FVector& Tar
 		const FVector Q=Bearing(I).UnrotateVector(Frame.InverseTransformPosition(Ship->GetActorLocation())/SizeCm);
 		if (Entry.Pilot.Get()!=Ship)
 		{
-			if (InApproach(Q) || (Q.X>.84 && Q.X<1.2 && FMath::Abs(Q.Y)<.112 &&
-				FMath::Abs(Q.Z-Mid)<.065 && (Entry.Lane.OwnsChannel() || Entry.Pilot.IsValid())))
+			if (InApproach(Q) || (LiesOff(Q) && (Entry.Lane.OwnsChannel() || Entry.Pilot.IsValid())))
 			{
 				return -(I+1);
 			}
@@ -3222,7 +3278,7 @@ void ASpaceStation::Tick(float DeltaTime)
 	bool bHoldRotation = false;
 	if (Leaves.Num() == 2*Ports && SizeCm > 0)
 	{
-		bool Approach[Ports]{}, Occupied[Ports]{};
+		bool Approach[Ports]{}, Occupied[Ports]{}, Waiting[Ports]{}, Meeting[Ports]{};
 		for (int I=0; I<Ports; ++I)
 		{
 			auto& Entry=Traffic[I];
@@ -3240,17 +3296,21 @@ void ASpaceStation::Tick(float DeltaTime)
 		auto Check = [&](AActor* Ship)
 		{
 			const FVector P = GetActorTransform().InverseTransformPosition(Ship->GetActorLocation()) / SizeCm;
-			if (P.SizeSquared() > 1.) { return; }
+			if (P.SizeSquared() > 2.) { return; }
+			// (Not only at the doors: the clock may run fast for a ship at rest, and the entrance would swing away from one lined up
+			// with it, or the cradles through one that lies between the bays.)
+			bHoldRotation |= SlonkDock::InHarbour(P);
 			for (int32 I=0; I<Ports; ++I)
 			{
 				const FVector Q = Bearing(I).UnrotateVector(P);
+				Waiting[I] |= LiesOff(Q);
 				Approach[I] |= InApproach(Q);
 				Occupied[I] |= InThreshold(Q);
 				auto& Entry=Traffic[I];
+				Meeting[I] |= (LiesOff(Q) || InApproach(Q)) && Entry.Lane.Meets(Q.X);
 				if (!InApproach(Q) || Entry.Pilot.IsValid() || Entry.Lane.OwnsChannel()) { continue; }
 				auto* Pilot=Cast<AStarshipPawn>(Ship);
-				if (!Pilot || Pilot->GetShipLengthCm()>SizeCm*.075 ||
-					Pilot->ShipWidthMeters*100.>SizeCm*.044 || Pilot->ShipHeightMeters*100.>SizeCm*.032) { continue; }
+				if (!Pilot || !FitsBerths(*Pilot)) { continue; }
 				Entry.Pilot=Pilot;
 				Entry.WasMoored=false;
 				Entry.Leaving=false;
@@ -3268,7 +3328,11 @@ void ASpaceStation::Tick(float DeltaTime)
 			FGate& Gate = Gates[I];
 			const double Old = Gate.Aperture;
 			auto& Entry=Traffic[I];
-			Entry.Lane.Advance(Seconds,Approach[I] || Occupied[I] || Entry.Pilot.IsValid(),Old>=1.);
+			// A service vessel does not set out, nor come in, while a ship is in the lane or lies off it. One under way gives way to a ship
+			// in front of her, and goes on before one behind: standing still in the channel, each would wait for the other.
+			const bool bHeld=!Entry.Lane.OwnsChannel() && (Approach[I] || Occupied[I] || Waiting[I] || Entry.Pilot.IsValid());
+			if (Meeting[I]) { Entry.Lane.Yield(Seconds); }
+			else { Entry.Lane.Advance(Seconds,bHeld,Old>=1.); }
 			Gate.Step(Seconds, Approach[I] || Entry.Lane.OwnsChannel(), Occupied[I]);
 			if (!IsHidden() && Seconds>0.) { PositionTraffic(I); }
 			bHoldRotation |= Gate.Aperture > 0 || Approach[I] || Occupied[I];

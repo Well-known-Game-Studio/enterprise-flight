@@ -501,6 +501,15 @@ namespace SlonkWeather
 	 *  this mirrors), 0..1: E how far its field stands over the edge of cloud (0 there, 1 where its columns are filled), Ty
 	 *  the map's type, Deck the style's. */
 	float CloudHides(float E, float Ty, float Deck);
+	/** How high a heap stands, as a share of the most it can (WorldClouds.ush's SlonkHeapRise, which this mirrors): Up how far
+	 *  its column is over the edge of cloud (0..1 across the edge), Past how far among the columns that are. */
+	float HeapRise(float Up, float Past);
+	/** And a sheet, Rise that: level where it is whole, its scraps, with C of the sky cloud, as heaps (SlonkSheetRise). */
+	float SheetRise(float Rise, float C);
+	/** The most a heap can stand, and a sheet's scrap (WorldClouds.ush's SlonkHeapMost, which this mirrors): Most as the field
+	 *  gives it, held to what its width allows with C of the sky cloud; both, and the tile its puffs repeat over, in the
+	 *  layer's heights. Org: how far the clouds' organisation, whose clouds are wider by far, takes the puffs' place. */
+	float HeapMost(float Most, float C, float Tile, float Org);
 	/** How much thinner the clouds in depth are drawn seen from CamKm up (WorldClouds.ush's SlonkHighThin, which this
 	 *  mirrors), so that a column of optical depth TauFull hides what CloudHides has it hide: 1 under 20 km, whole from
 	 *  200, never over 1; OnDeck how far a deck world's layers are on. */

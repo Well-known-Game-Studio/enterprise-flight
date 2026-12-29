@@ -230,7 +230,7 @@ private:
 		uint32 Frames = 0;
 		/** How wet the ground under a herd raising dust was when last read, and when (the world's seconds); whether it
 		 *  goes fast enough to raise any, its speed smoothed (SlonkFauna::StepDustGate). */
-		double DustWet = 0.5, DustWetAt = -1.0e9;
+		double DustWet = 0.5, DustRained = 0.0, DustWetAt = -1.0e9;
 		/** How much of the sun's light the clouds kept from it then (APlanetBody::CloudShadeAt), and how much of the sky
 		 *  over it they covered, read with the wetness. */
 		double DustShade = 0.0;

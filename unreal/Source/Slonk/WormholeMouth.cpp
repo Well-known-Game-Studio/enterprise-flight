@@ -45,30 +45,6 @@ namespace
 	constexpr double WhMouthLyCm = 9.4607e17;
 	/** Within the ship's star sphere (5e11 cm), as AStarBody's surroundings are drawn (its ProxyCm). */
 	constexpr double WhMouthProxyCm = 4.5e11;
-
-	/** A float texture of W x H texels, one float each or four, bilinear and clamped: what M_Wormhole reads its tables
-	 *  and its list of bright things from. */
-	UTexture2D* WhMakeFloatTexture(int32 W, int32 H, bool bFour, const void* Data, const TCHAR* Name)
-	{
-		UTexture2D* Tex = UTexture2D::CreateTransient(W, H, bFour ? PF_A32B32G32R32F : PF_R32_FLOAT, MakeUniqueObjectName(GetTransientPackage(), UTexture2D::StaticClass(), Name));
-		if (!Tex) { return nullptr; }
-		Tex->SRGB = false;
-		Tex->Filter = TF_Bilinear;
-		Tex->AddressX = TA_Clamp;
-		Tex->AddressY = TA_Clamp;
-		Tex->NeverStream = true;
-#if WITH_EDITORONLY_DATA
-		Tex->MipGenSettings = TMGS_NoMipmaps;
-#endif
-		const int64 Bytes = (int64)W * H * (bFour ? 16 : 4);
-		FTexture2DMipMap& Mip = Tex->GetPlatformData()->Mips[0];
-		void* Dest = Mip.BulkData.Lock(LOCK_READ_WRITE);
-		Dest = Mip.BulkData.Realloc(Bytes);
-		FMemory::Memcpy(Dest, Data, Bytes);
-		Mip.BulkData.Unlock();
-		Tex->UpdateResource();
-		return Tex;
-	}
 }
 
 AWormholeMouth::AWormholeMouth()
@@ -142,12 +118,10 @@ void AWormholeMouth::MakeTables()
 	TArray<float> GH;
 	GH.Append(Tables->G);
 	GH.Append(Tables->H);
-	GHTex = WhMakeFloatTexture(FWormholeTables::N1, 2, false, GH.GetData(), TEXT("WormholeGH"));
-	FTex = WhMakeFloatTexture(FWormholeTables::NS, FWormholeTables::NZ, false, Tables->F.GetData(), TEXT("WormholeF"));
-	TArray<FLinearColor> Empty;
-	Empty.SetNumZeroed(MaxBright * 4);
-	BrightTex = WhMakeFloatTexture(MaxBright, 4, true, Empty.GetData(), TEXT("WormholeBright"));
-	NearBrightTex = WhMakeFloatTexture(MaxBright, 4, true, Empty.GetData(), TEXT("WormholeNearBright"));
+	GHTex = SlonkMaterials::MakeFloatTexture(FWormholeTables::N1, 2, false, GH.GetData(), TEXT("WormholeGH"));
+	FTex = SlonkMaterials::MakeFloatTexture(FWormholeTables::NS, FWormholeTables::NZ, false, Tables->F.GetData(), TEXT("WormholeF"));
+	BrightTex = UDistantStarsComponent::MakeLooksTexture(TEXT("WormholeBright"));
+	NearBrightTex = UDistantStarsComponent::MakeLooksTexture(TEXT("WormholeNearBright"));
 	UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Slonk/Materials/M_Wormhole.M_Wormhole"));
 	if (!Mat)
 	{
@@ -160,6 +134,8 @@ void AWormholeMouth::MakeTables()
 	// The view from inside (stage 3): a post-process, at no weight until the camera rides in (StartRide).
 	if (UMaterialInterface* PPMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Slonk/Materials/M_PP_Wormhole.M_PP_Wormhole")))
 	{
+		// (Ready before it is first drawn, as the ship's warp view is: AStarshipPawn.)
+		PPMat->EnsureIsComplete();
 		PPMID = UMaterialInstanceDynamic::Create(PPMat, this);
 		InsideView = NewObject<UPostProcessComponent>(this, TEXT("WormholeInsideView"));
 		InsideView->SetupAttachment(GetRootComponent());
@@ -259,40 +235,6 @@ UDistantStarsComponent* AWormholeMouth::PlayerSky() const
 	return nullptr;
 }
 
-int32 AWormholeMouth::PackBright(TArray<FDistantLook>& Looks, UTexture2D* Tex, const UDistantStarsComponent* Sky) const
-{
-	if (!Tex || !Sky) { return 0; }
-	// The brightest first: by the light in the disc and in the glow, over the glow's area as the eye sums it.
-	auto Score = [Sky](const FDistantLook& L)
-	{
-		const double Half = L.Width * 0.5 / Sky->SpriteDistance;
-		return (double)L.DiscIntensity * L.DiscFill * FMath::Square(L.DiscFraction * Half) + (double)L.Intensity * FMath::Square(Half) * 0.1;
-	};
-	Looks.Sort([&Score](const FDistantLook& A, const FDistantLook& B) { return Score(A) > Score(B); });
-	if (Looks.Num() > MaxBright) { Looks.SetNum(MaxBright); }
-	// Three texels each: its bearing and the disc's angular radius; the disc's light and the glow's angular radius; the
-	// glow's light and its falloff.
-	TSharedRef<TArray<FLinearColor>, ESPMode::ThreadSafe> Px = MakeShared<TArray<FLinearColor>, ESPMode::ThreadSafe>();
-	Px->SetNumZeroed(MaxBright * 4);
-	for (int32 I = 0; I < Looks.Num(); ++I)
-	{
-		const FDistantLook& L = Looks[I];
-		const double Glow = FMath::Atan(L.Width * 0.5 / Sky->SpriteDistance);
-		const double Disc = FMath::Atan(L.DiscFraction * L.Width * 0.5 / Sky->SpriteDistance);
-		(*Px)[I] = FLinearColor((float)L.Dir.X, (float)L.Dir.Y, (float)L.Dir.Z, (float)Disc);
-		const FLinearColor DC = L.StarColor * (L.DiscIntensity * L.DiscFill);
-		(*Px)[MaxBright + I] = FLinearColor(DC.R, DC.G, DC.B, (float)Glow);
-		const FLinearColor GC = L.CoronaColor * L.Intensity;
-		(*Px)[2 * MaxBright + I] = FLinearColor(GC.R, GC.G, GC.B, L.Falloff);
-		// (And how much its disc darkens to its limb, its own, as M_StarGlow draws it.)
-		(*Px)[3 * MaxBright + I] = FLinearColor(L.DiscLimbDarkening, 0.f, 0.f, 0.f);
-	}
-	FUpdateTextureRegion2D* Region = new FUpdateTextureRegion2D(0, 0, 0, 0, MaxBright, 4);
-	Tex->UpdateTextureRegions(0, 1, Region, MaxBright * sizeof(FLinearColor), sizeof(FLinearColor), (uint8*)Px->GetData(),
-		[Px](uint8*, const FUpdateTextureRegion2D* R) { delete R; });
-	return Looks.Num();
-}
-
 void AWormholeMouth::FindBright(UDistantStarsComponent* Sky)
 {
 	const AWormholeMouth* T = Twin.Get();
@@ -303,8 +245,8 @@ void AWormholeMouth::FindBright(UDistantStarsComponent* Sky)
 	// volumes; its planets handed over to their meshes only where they are staged.)
 	Sky->DescribeSky(T->GetActorLocation(), true, Staged.Num() == 0, FarLooks);
 	Sky->DescribeSky(GetActorLocation(), false, NearLooks);
-	const int32 NFar = PackBright(FarLooks, BrightTex, Sky);
-	const int32 NNear = PackBright(NearLooks, NearBrightTex, Sky);
+	const int32 NFar = Sky->PackLooks(FarLooks, BrightTex);
+	const int32 NNear = Sky->PackLooks(NearLooks, NearBrightTex);
 	if (LensMID)
 	{
 		SetScalarAll(TEXT("BrightCount"), (float)NFar);

@@ -12,6 +12,7 @@
 #pragma once
 
 #include "/Slonk/StarField.ush"
+#include "/Slonk/BrightSky.ush"
 
 // A table's texel coordinate of u in [0, 1] over n texels, their centres at the ends (as FWormholeTables interpolates).
 float SlonkWhTexU(float u, float n) { return (saturate(u) * (n - 1.0) + 0.5) / n; }
@@ -48,58 +49,11 @@ float SlonkWhF(Texture2D T, SamplerState S, float sigma, float zeta, float tailP
     }
     return f;
 }
-// The far stars, nebulae and planets as the distant-star sprites draw them (M_StarGlow's far look, without its rays):
-// a disc darkened toward its limb by the thing's own coefficient (its fourth texel), and a halo out to the glow's radius.
+// The far stars, nebulae and planets from their list (BrightSky.ush), without the rays of their halos.
 float3 SlonkWhBright(Texture2D T, SamplerState S, float3 d, float count, float fp)
 {
-    float3 col = float3(0.0, 0.0, 0.0);
-    [loop] for (int i = 0; i < 64; ++i)
-    {
-        if ((float)i >= count) { break; }
-        float x0 = ((float)i + 0.5) / 64.0;
-        float4 a = Texture2DSampleLevel(T, S, float2(x0, 0.5 / 4.0), 0);
-        float4 b = Texture2DSampleLevel(T, S, float2(x0, 1.5 / 4.0), 0);
-        float ang = 2.0 * asin(saturate(length(d - a.xyz) * 0.5));
-        float disc = a.w, glow = b.w;
-        // (Where the pixel's footprint is wider than its glow (a pixel spanning the windings in the throat's band), its
-        // light spread evenly over the cap of sky the footprint covers, all the light its disc and glow hold, so the pixel
-        // takes its share rather than catching it or missing it: the disc's darkened to its limb (a mean of 1 - limb / 3),
-        // the glow's profile summed over its ring, eight steps; the cap no more than the whole sky, however many windings
-        // the footprint spans. In units of solid angle over pi.)
-        float spread = smoothstep(glow * 0.5, glow * 2.0, fp);
-        if (spread > 0.0)
-        {
-            float4 c0 = Texture2DSampleLevel(T, S, float2(x0, 2.5 / 4.0), 0);
-            float limb0 = Texture2DSampleLevel(T, S, float2(x0, 3.5 / 4.0), 0).r;
-            float ring = 0.0;
-            [unroll] for (int j = 0; j < 8; ++j)
-            {
-                float xj = ((float)j + 0.5) / 8.0;
-                float rj = disc + xj * (glow - disc);
-                ring += pow(1.0 - xj, 3.0) * (0.35 + 0.65 * exp(-xj * c0.w * 2.0)) * 2.0 * rj * (glow - disc) / 8.0;
-            }
-            float3 flux = b.rgb * disc * disc * (1.0 - limb0 / 3.0) + c0.rgb * ring;
-            float fw = min(max(fp, glow), 3.14159265);
-            if (ang < fw || fw >= 3.14159) { col += spread * flux / max(2.0 * (1.0 - cos(fw)), 1.0e-18); }
-            if (spread >= 1.0) { continue; }
-        }
-        if (ang >= glow) { continue; }
-        if (ang < disc)
-        {
-            float k = ang / max(disc, 1.0e-9);
-            float mu = sqrt(saturate(1.0 - k * k));
-            float limb = Texture2DSampleLevel(T, S, float2(x0, 3.5 / 4.0), 0).r;
-            col += (1.0 - spread) * b.rgb * (1.0 - limb * (1.0 - mu));
-        }
-        else
-        {
-            float4 c = Texture2DSampleLevel(T, S, float2(x0, 2.5 / 4.0), 0);
-            float x = saturate((ang - disc) / max(glow - disc, 1.0e-9));
-            float halo = pow(1.0 - x, 3.0) * (0.35 + 0.65 * exp(-x * c.w * 2.0));
-            col += (1.0 - spread) * c.rgb * halo;
-        }
-    }
-    return col;
+    float hide;
+    return SlonkBrightSky(T, S, d, count, fp, false, 0.0, hide);
 }
 // The wormhole lab's test skies (Tests/SlonkWormholeLab.cpp, SkyA and SkyB), to compare a frame with its pictures.
 float SlonkWhFromLine(float v, float s) { float f = fmod(abs(v), s); return min(f, s - f); }

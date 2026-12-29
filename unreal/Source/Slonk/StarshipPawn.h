@@ -805,6 +805,8 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInstanceDynamic> WarpPPMID;
+	/** The stars, nebulae and worlds about, listed for the warp view (UDistantStarsComponent::PackLooks). */
+	UPROPERTY() TObjectPtr<class UTexture2D> WarpLooksTex;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> HullWindowsMID;
 	void ApplyHullWindows(float Scale, const FQuat& Rot, const FVector& RelLoc);
 	/** Mesh->pawn transform, key glows and boxes on the skin material instances (needs the instances, so after SetupHullMaterials). */
@@ -886,6 +888,8 @@ private:
 	bool bAutopilotWarpEngaged = false;
 	/** The autopilot itself dropped out of warp (at the standoff), as against the governor or the player. */
 	bool bAutopilotDropped = false;
+	/** This leg has had the warp drive engaged, charging included: its throttle since is the autopilot's. */
+	bool bAutopilotWasAtWarp = false;
 	FVector2D AutopilotPrevError = FVector2D::ZeroVector;
 	float AutopilotLogTimer = 0.f;
 	/** The factor a warp leg cruises at, picked when the leg begins (0 = not yet). */
@@ -902,6 +906,12 @@ private:
 	float ClockScanTimer = 0.f;
 	/** What the situation allows the game clock this frame (docs/time-design.md). */
 	void TickClock(float DeltaTime);
+	/** Finds the station whose harbour the craft is in, if any, for the clock, the drive and the helm's readout. */
+	void TickHarbour(float DeltaTime);
+	TArray<TWeakObjectPtr<class ASpaceStation>> HarbourStations;
+	float HarbourScanTimer = 0.f;
+	/** Real seconds since she last moved, or was steered, in a harbour: the clock is held a while past it. */
+	float HarbourStill = 0.f;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> StarSphereMID;
 	float StarFieldFade = 1.f;
 	void TickAutopilot(float DeltaTime);

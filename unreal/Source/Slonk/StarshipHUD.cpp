@@ -320,7 +320,8 @@ void AStarshipHUD::ReadShip(const AStarshipPawn& Ship, FFlightReadout& Out)
 		if (!Bay) { continue; }
 		const FVector Offset=Ship.GetActorTransform().InverseTransformPosition(Target);
 		const FString Label=FString::Printf(TEXT("Bay %02d%s"),FMath::Abs(Bay),Bay<0?TEXT(""):(Side>0?TEXT(" A"):TEXT(" B")));
-		if (Bay<0) { Helm.Add(Label,TEXT("STAND CLEAR"),0,Orange); }
+		if (Bay<0 && !Station->FitsBerths(Ship)) { Helm.Add(Label,TEXT("TOO LARGE"),0,Orange).With(TEXT("No berth here will take her.")); }
+		else if (Bay<0) { Helm.Add(Label,TEXT("STAND CLEAR"),0,Orange).With(TEXT("Another ship has the bay. Lie off until the channel is free.")); }
 		else if (Alongside) { Helm.Add(Label,TEXT("ALONGSIDE"),0,Green); }
 		else
 		{
@@ -337,6 +338,7 @@ void AStarshipHUD::ReadShip(const AStarshipPawn& Ship, FFlightReadout& Out)
 		// Near a world the craft rides its spin, so the figure is speed over the ground.
 		FFlightLine& Speed = Helm.Add(TEXT("Speed"), FormatSpeed(Movement->GetSpeed()), 0, Peach);
 		if (Movement->GroundCarry > 0.99f) { Speed.With(TEXT("over the ground")); } else if (Movement->GroundCarry > 0.01f) { Speed.With(TEXT("entering the world's frame")); }
+		else if (Movement->Harbour.IsValid()) { Speed.With(FString::Printf(TEXT("the drive is held to %s/s in harbour. The arrow keys move her sideways and back."), *FormatDistance(Movement->HarbourMaxSpeed))); }
 		const double Throttle = Movement->Throttle;
 		const FString Says = Warp && Warp->IsWarpEngaged() ? FString(Warp->WarpFactor > Warp->TranswarpStart + 0.001f ? TEXT("TRANSWARP") : TEXT("WARP"))
 			: FMath::IsNearlyZero(Throttle, 0.01) ? FString(TEXT("ALL STOP")) : Throttle < 0.0 ? FString(TEXT("REVERSE")) : Throttle >= 0.99 ? FString(TEXT("FULL IMPULSE")) : FString::Printf(TEXT("IMPULSE %d%%"), FMath::RoundToInt(Throttle * 100.0));
