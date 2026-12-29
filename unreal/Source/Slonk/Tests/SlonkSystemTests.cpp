@@ -2990,6 +2990,9 @@ bool FSlonkInquestTest::RunTest(const FString& Parameters)
 			// Nor does a buoy call anybody out of a loop in time.
 			FInquestUnderTest L(B::War, 0, 7, false); const int32 Loop = L.S.Missions->DevSpawn(EMissionKind::TimeLoop, EMissionSource::Event);
 			L.Tick(); TestTrue(TEXT("held, and nobody has been called"), Loop >= 0 && L.S.Missions->IsHeldInTime() && !L.M().Marks.Contains(TEXT("Come")) && L.M().IsOpen());
+			TestFalse(TEXT("and nothing is begun there"), L.Act(TEXT("When")) || L.Act(TEXT("Say0")));
+			const_cast<FMission&>(L.M()).DeadlineStardate = L.S.Roster->GetStardate() - 1.0; L.Tick();
+			TestTrue(TEXT("nor does it run out on her"), L.M().IsOpen() && L.S.Missions->GetFailed() == 0);
 		}
 		T.Hours(71, false); TestTrue(TEXT("three days"), T.M().IsOpen());
 		T.Hours(2, false); TestTrue(TEXT("and no more"), T.M().State == EMissionState::Expired && T.M().Regard == FMission::NoRegard);

@@ -648,7 +648,8 @@ bool FSlonkUIMissionsTest::RunTest(const FString& Parameters)
 		UMissionPanel* P = S.Open<UMissionPanel>();
 		for (int32 k = 0; k < (int32)EMissionKind::Count; ++k)
 		{
-			const EMissionKind Kind = (EMissionKind)k;
+			// (The inquest first: its hours are not begun in a loop in time, and the loop, once here, stays.)
+			const EMissionKind Kind = k == 0 ? EMissionKind::Inquest : (EMissionKind)(k - (k <= (int32)EMissionKind::Inquest ? 1 : 0));
 			// (There is no burned world here to find one at: one is named.)
 			const int32 Id = Kind == EMissionKind::Inquest ? S.Missions->DevSpawnAt(Kind, EMissionSource::Event, TEXT("Ashfall II"), FString()) : S.Missions->DevSpawn(Kind, EMissionSource::Event);
 			const FMission* M = S.Missions->Find(Id);
@@ -688,6 +689,14 @@ bool FSlonkUIMissionsTest::RunTest(const FString& Parameters)
 				TestTrue(*FString::Printf(TEXT("%s: it is given (now \"%s\")"), *Name, *St->Options[i].Text), UMissionSubsystem::IsGiven(*M, St->Options[i]) && St->Options[i].Text != Was);
 				TestTrue(*(Name + TEXT(": it can be taken back")), S.Reads(TEXT("Take it back")));
 				break;
+			}
+			// The hours there are till the salvager comes, and that she has.
+			if (Kind == EMissionKind::Inquest)
+			{
+				TestTrue(*(Name + TEXT(": the hours there are")), S.Reads(TEXT("10 hours left")));
+				const FString World = M->TargetName; FCrewShipState Clock; S.Roster->DevAdvanceHours(11, Clock); S.At(World); S.Frames(1.2f);
+				TestTrue(*(Name + TEXT(": and that she is here")), S.Reads(TEXT("She is here")));
+				S.Reachable(*this, Name + TEXT(", with the salvager there"));
 			}
 			// The log of one that is over: read on its own page.
 			FString Reply; S.Missions->Abandon(Id, Reply); S.Frames(1.f);

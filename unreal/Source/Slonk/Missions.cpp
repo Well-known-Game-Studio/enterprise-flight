@@ -652,8 +652,9 @@ void UMissionSubsystem::AdvanceSeconds(float Seconds, const FMissionShipState& S
 		{
 			// (Nor does a calendar begun again leave it open for years.)
 			if (M.Source == EMissionSource::Event) { M.DeadlineStardate = FMath::Min(M.DeadlineStardate, Stardate() + SlonkInquest::DaysToCome); }
-			// (No buoy calls anybody out of a loop in time.)
-			if (bThere) { if (!IsHeldInTime()) { BeginInquest(M); } }
+			// (No buoy calls anybody out of a loop in time, nor does it run out on her there.)
+			if (bThere && IsHeldInTime()) { M.DeadlineStardate = FMath::Max(M.DeadlineStardate, Stardate() + 1.0 / 24.0); }
+			else if (bThere) { BeginInquest(M); }
 			else if (Stardate() > M.DeadlineStardate)
 			{
 				if (InquestBegun(M)) { StripInquest(M); }
@@ -2015,7 +2016,7 @@ void UMissionSubsystem::SpawnSalvager(FMission& M)
 	const AStarshipPawn* Ours = CrewedShip();
 	const FRotationMatrix Way(Ours ? Ours->GetActorRotation() : FRotator::ZeroRotator);
 	const FVector Centre = World->GetActorLocation();
-	FVector Loc = Last.Location + Way.TransformVector(FVector(3.8e5, 1.2e5, 0.4e5));
+	FVector Loc = (Ours ? Ours->GetActorLocation() : Last.Location) + Way.TransformVector(FVector(3.8e5, 1.2e5, 0.4e5));
 	const double Least = World->GetRadiusCm() + 6.0e6, R = FVector::Dist(Loc, Centre);
 	if (R < Least) { Loc = Centre + (Loc - Centre).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector) * Least; }
 	if (ASpaceVessel* V = Traffic->SpawnNamedShip(FString::Printf(TEXT("Orion salvager %s"), *M.Astern), Loc, true)) { EventHulls.Add(M.Id, V); }
@@ -3677,6 +3678,7 @@ bool UMissionSubsystem::Act(int32 Id, int32 Option, FMissionOutcome& Out, FStrin
 	const FMissionStage* St = M.Current();
 	if (!St || !St->Options.IsValidIndex(Option)) { OutReply = TEXT("No such option"); return false; }
 	if (St->bAtTarget && !IsAtTarget(M)) { OutReply = FString::Printf(TEXT("%s is not in range; make for %s first"), *M.TargetName, *M.TargetName); return false; }
+	if (M.Kind == EMissionKind::Inquest && !M.Marks.Contains(TEXT("Come"))) { OutReply = IsHeldInTime() ? TEXT("Nothing begun down there would outlast the loop") : TEXT("We have only now come to it"); return false; }
 	UCrewRosterSubsystem* R = Roster();
 	if (!R) { OutReply = TEXT("No crew"); return false; }
 	const FMissionOption O = St->Options[Option];
