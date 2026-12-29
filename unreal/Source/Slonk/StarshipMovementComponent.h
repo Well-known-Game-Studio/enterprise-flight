@@ -252,6 +252,33 @@ public:
 	void StartGlide(class APlanetBody* Body, const FTransform& EndWorld, double EndAltitudeCm, float Seconds);
 	bool IsGliding() const { return bGliding; }
 
+	/** What a cruise keeps its pace by: a ball (a world, a star), its rings if it has any, or a cloud flown through. */
+	struct FCruiseMark { FVector At = FVector::ZeroVector; double RadiusCm = 0.0; bool bCloud = false; FVector Pole = FVector::UpVector; double RingInnerCm = 0.0, RingOuterCm = 0.0; FString Name; };
+	/** A cruise's way: places along its curve, and the share of the cruise's time by which each is reached (0 to 1). */
+	struct FCruisePlan { TArray<FVector> At; TArray<double> Time; };
+	/** How far a place is from the nearest of the marks (its surface, the ring's plane where the ring is, a quarter of a
+	 *  cloud's radius within it), cm. */
+	static double CruiseRoom(const FVector& At, const TArray<FCruiseMark>& Marks) { return CruiseRoom(At, At, Marks); }
+	/** The same along a straight piece of the way, where it comes nearest. */
+	static double CruiseRoom(const FVector& From, const FVector& To, const TArray<FCruiseMark>& Marks);
+	/** Plans a cruise from Points[0], where the ship lies heading StartDir, through the rest in order: a smooth curve, flown
+	 *  the faster the more room there is about it. False, and why, if it would go through a ball (the start's own height above
+	 *  one is as low as it may go, for a ship that lies in a basin under a world's datum), and Out is left empty then. The
+	 *  hills of a world are not looked at: keep a cruise above them, and come down by a glide. */
+	static bool PlanCruise(const TArray<FVector>& Points, const FVector& StartDir, const TArray<FCruiseMark>& Marks, FCruisePlan& Out, FString& Why);
+	/**
+	 * A cruise (for filmed runs: `cruise`): fly over Seconds through Points, offsets from a body's middle along the world's
+	 * axes, nose along the way, as fast as there is room: past a world at a few hundred kilometres a second, between two at
+	 * thousands. The body is what the way is laid from, so it holds while the world moves. bLevel ends it upright over the
+	 * body. Near a world's ground it turns with it, as the ship does in any flight. Steering and throttle do nothing
+	 * meanwhile; a stop, the warp drive, an orbit's hold, a wormhole's reach or being put elsewhere ends it, and the ship is
+	 * at rest at its end. False, with a warning in the log and whatever flight there was left going, if there is no such way.
+	 */
+	bool StartCruise(AActor* About, const TArray<FVector>& Points, const TArray<FCruiseMark>& Marks, float Seconds, bool bLevel);
+	bool IsCruising() const { return bCruising; }
+	/** Ends a glide or a cruise where the ship is, at rest. */
+	void EndScriptedFlight();
+
 	/** A glide's path in the vertical plane of its great circle: each point's distance along the ground from the start, its
 	 *  radius, its length along the path, the clearance kept there (cm); and at each of the places the ground was looked at,
 	 *  the floor the way keeps over (the ground under the hull and the clearance) and the way's own radius; the least the
@@ -402,6 +429,16 @@ private:
 	/** For the log: the least the keel cleared the ground drawn under the hull by on the way, and the most it was lifted. */
 	double GlideLeastKeelCm = 0.0, GlideMostLiftCm = 0.0;
 	void TickGlide(float DeltaTime);
+	/** The cruise under way: what its way is laid from, the way, the clock, and whether it ends upright over the body. */
+	bool bCruising = false, bCruiseLevel = false;
+	TWeakObjectPtr<AActor> CruiseAbout;
+	FCruisePlan Cruise;
+	FQuat CruiseStartRotation = FQuat::Identity;
+	float CruiseAge = 0.f, CruiseSeconds = 1.f;
+	/** How far the ground's turn has carried the ship off the way as it was laid (let go of again out in space), and where the
+	 *  last tick left it, both from the body's middle. */
+	FVector CruiseCarried = FVector::ZeroVector, CruiseLast = FVector::ZeroVector;
+	void TickCruise(float DeltaTime);
 	/** Where on the glide's path a share of its length lies: the distance along the ground, the radius, and the clearance
 	 *  the plan kept there. */
 	void GlideAt(double Share, double& OutX, double& OutR, double& OutClear) const;

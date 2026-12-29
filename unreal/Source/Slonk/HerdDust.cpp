@@ -35,7 +35,9 @@ SlonkFauna::FHerdDust SlonkFauna::HerdDustFor(const FHerdDustInput& In)
 	// the more (lush grass still throws up some, two fifths of the driest's), fewer as the light goes.
 	const double Above = FMath::Max(In.SpeedMS - DustWalkMS, 0.0);
 	const double Dry = 0.4 + 0.6 * FMath::Clamp(1.0 - In.Wet, 0.0, 1.0);
-	const double Rate = Above * FMath::Max(In.Members, 0) * DustPuffsPerWalker * Dry * FMath::Clamp(In.Life, 0.0, 1.0) * (1.0 - Night);
+	const double Rate = Above * FMath::Max(In.Members, 0) * DustPuffsPerWalker * Dry * FMath::Clamp(In.Life, 0.0, 1.0) * (1.0 - Night)
+		// (Rain lays it: less from ground that is only damp, none by the time puddles stand on it.)
+		* (1.0 - FMath::SmoothStep(0.05, 0.4, In.Rained));
 	D.Rate = (float)FMath::Min(Rate, DustMaxRate);
 	return D;
 }

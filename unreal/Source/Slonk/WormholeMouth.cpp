@@ -160,6 +160,8 @@ void AWormholeMouth::MakeTables()
 	// The view from inside (stage 3): a post-process, at no weight until the camera rides in (StartRide).
 	if (UMaterialInterface* PPMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Slonk/Materials/M_PP_Wormhole.M_PP_Wormhole")))
 	{
+		// (Ready before it is first drawn, as the ship's warp view is: AStarshipPawn.)
+		PPMat->EnsureIsComplete();
 		PPMID = UMaterialInstanceDynamic::Create(PPMat, this);
 		InsideView = NewObject<UPostProcessComponent>(this, TEXT("WormholeInsideView"));
 		InsideView->SetupAttachment(GetRootComponent());

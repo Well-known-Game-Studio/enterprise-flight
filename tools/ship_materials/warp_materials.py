@@ -63,6 +63,15 @@ for (int i = 0; i < taps; ++i)
     s.r = SceneTextureLookup(Parameters, ClampSceneTextureUV(ViewportUVToSceneTextureUV(UV - d * amt * f * (1.0 - split), 14), 14), 14, false).r;
     s.g = SceneTextureLookup(Parameters, ClampSceneTextureUV(ViewportUVToSceneTextureUV(UV - d * amt * f, 14), 14), 14, false).g;
     s.b = SceneTextureLookup(Parameters, ClampSceneTextureUV(ViewportUVToSceneTextureUV(UV - d * amt * f * (1.0 + split), 14), 14), 14, false).b;
+    // The ship is no part of what streaks past: a tap that lands on the hull takes this pixel's own light instead, or a
+    // second, blurred hull trails out of the first.
+    float3 dt = SceneTextureLookup(Parameters, ClampSceneTextureUV(ViewportUVToSceneTextureUV(UV - d * amt * f, 1), 1), 1, false).rrr;
+    if (split > 0.001)
+    {
+        dt.r = SceneTextureLookup(Parameters, ClampSceneTextureUV(ViewportUVToSceneTextureUV(UV - d * amt * f * (1.0 - split), 1), 1), 1, false).r;
+        dt.b = SceneTextureLookup(Parameters, ClampSceneTextureUV(ViewportUVToSceneTextureUV(UV - d * amt * f * (1.0 + split), 1), 1), 1, false).r;
+    }
+    s = lerp(here, s, smoothstep(NearExclude, FarInclude, dt));
     acc += s;
     mx = max(mx, s);
 }

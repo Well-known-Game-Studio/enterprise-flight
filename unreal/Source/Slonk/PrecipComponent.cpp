@@ -207,7 +207,7 @@ void UPlanetPrecipComponent::UpdateView(const APlayerController* PC, const FVect
 	if (bArrived) { Wetness = bClouds ? WetnessFor(GroundPrecip) : 0.f; }
 	else { Wetness = StepWetness(Wetness, GroundPrecip, GroundTempN, Shade, UGameClockSubsystem::Sim(this, (float)FMath::Max(Dt, 0.0))); }
 	const float WetForce = CVarWeatherWetForce.GetValueOnGameThread();
-	const float WetDrawn = WetForce >= 0.f ? FMath::Min(WetForce, 1.f) : Wetness;
+	WetDrawn = WetForce >= 0.f ? FMath::Min(WetForce, 1.f) : Wetness;
 	if (Planet->Terrain && (FMath::Abs(WetDrawn - WetShown) > 0.004f || (WetDrawn == 0.f && WetShown != 0.f)))
 	{
 		Planet->Terrain->SetScalarParameter(TEXT("Wetness"), WetDrawn);

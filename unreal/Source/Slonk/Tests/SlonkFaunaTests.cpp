@@ -4626,6 +4626,9 @@ bool FSlonkFaunaHerdDustTest::RunTest(const FString& Parameters)
 	}
 	auto With = [&](TFunctionRef<void(SlonkFauna::FHerdDustInput&)> Change) { SlonkFauna::FHerdDustInput I = In; I.SpeedMS = 3.4; Change(I); return SlonkFauna::HerdDustFor(I); };
 	const float Soaked = With([](SlonkFauna::FHerdDustInput& I) { I.Wet = 1.0; }).Rate;
+	const float Damp = With([](SlonkFauna::FHerdDustInput& I) { I.Rained = 0.2; }).Rate, Rained = With([](SlonkFauna::FHerdDustInput& I) { I.Rained = 0.6; }).Rate;
+	TestTrue(TEXT("less dust from ground damp with rain"), Damp > 0.f && Damp < With([](SlonkFauna::FHerdDustInput&) {}).Rate);
+	TestEqual(TEXT("none from ground wet with it"), Rained, 0.f);
 	const float Dead = With([](SlonkFauna::FHerdDustInput& I) { I.Life = 0.0; }).Rate;
 	const float Dark = With([](SlonkFauna::FHerdDustInput& I) { I.Night = 1.0; }).Rate;
 	const float Dusk = With([](SlonkFauna::FHerdDustInput& I) { I.Night = 0.5; }).Rate;
