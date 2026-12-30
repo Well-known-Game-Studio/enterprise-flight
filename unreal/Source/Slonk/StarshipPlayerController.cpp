@@ -18,6 +18,7 @@
 #include "StarshipWeaponsComponent.h"
 #include "SlonkUIRoot.h"
 #include "LcarsPanels.h"
+#include "HailPanel.h"
 #include "CrewPanel.h"
 #include "MissionPanel.h"
 #include "ShipSystemsComponent.h"
@@ -141,6 +142,7 @@ void AStarshipPlayerController::CreateDefaultInputAssets()
 	Ensure(IA_ScienceLog, TEXT("IA_ScienceLog"), EInputActionValueType::Boolean);
 	Ensure(IA_Engineering, TEXT("IA_Engineering"), EInputActionValueType::Boolean);
 	Ensure(IA_Tactical, TEXT("IA_Tactical"), EInputActionValueType::Boolean);
+	Ensure(IA_Hail, TEXT("IA_Hail"), EInputActionValueType::Boolean);
 	Ensure(IA_Medical, TEXT("IA_Medical"), EInputActionValueType::Boolean);
 	Ensure(IA_Crew, TEXT("IA_Crew"), EInputActionValueType::Boolean);
 	Ensure(IA_Missions, TEXT("IA_Missions"), EInputActionValueType::Boolean);
@@ -244,6 +246,7 @@ void AStarshipPlayerController::CreateDefaultInputAssets()
 	Map(Ctx, IA_ScienceLog, EKeys::Slash);
 	Map(Ctx, IA_Engineering, EKeys::Comma);
 	Map(Ctx, IA_Tactical, EKeys::Period);
+	Map(Ctx, IA_Hail, EKeys::BackSpace);
 	Map(Ctx, IA_Medical, EKeys::Semicolon);
 	Map(Ctx, IA_Crew, EKeys::Equals);
 	Map(Ctx, IA_Missions, EKeys::Hyphen);
@@ -366,6 +369,7 @@ void AStarshipPlayerController::SetupInputComponent()
 	EIC->BindAction(IA_ScienceLog, ETriggerEvent::Started, this, &AStarshipPlayerController::OnScienceLog);
 	EIC->BindAction(IA_Engineering, ETriggerEvent::Started, this, &AStarshipPlayerController::OnEngineering);
 	EIC->BindAction(IA_Tactical, ETriggerEvent::Started, this, &AStarshipPlayerController::OnTactical);
+	EIC->BindAction(IA_Hail, ETriggerEvent::Started, this, &AStarshipPlayerController::OnHail);
 	EIC->BindAction(IA_Medical, ETriggerEvent::Started, this, &AStarshipPlayerController::OnMedical);
 	EIC->BindAction(IA_Crew, ETriggerEvent::Started, this, &AStarshipPlayerController::OnCrew);
 	EIC->BindAction(IA_Missions, ETriggerEvent::Started, this, &AStarshipPlayerController::OnMissions);
@@ -893,6 +897,11 @@ void AStarshipPlayerController::OnEngineering()
 void AStarshipPlayerController::OnTactical()
 {
 	if (UIRoot) { UIRoot->TogglePanel(UTacticalPanel::StaticClass()); }
+}
+
+void AStarshipPlayerController::OnHail()
+{
+	if (UIRoot) { UIRoot->TogglePanel(UHailPanel::StaticClass()); }
 }
 
 void AStarshipPlayerController::OnMedical()

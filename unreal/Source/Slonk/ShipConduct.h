@@ -1,0 +1,93 @@
+// Slonk - the captain of another ship: looks at whoever is near, asks the mind (ShipMind.h) what to make of it, and flies, shields,
+// fires, cloaks and speaks accordingly. Ships of one side come to each other's help.
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "ShipMind.h"
+#include "ShipConduct.generated.h"
+
+class AProceduralStarship;
+class APhaserBeam;
+class APlanetBody;
+class AStarshipPawn;
+
+UCLASS()
+class SLONK_API UShipConductComponent : public UActorComponent
+{
+	GENERATED_BODY()
+public:
+	UShipConductComponent();
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+
+	/** How far off a captain takes any notice of another ship (cm), and from how far others of her side come to her help. */
+	static constexpr double NoticeCm = 3.0e8;
+	static constexpr double HelpCm = 5.0e7;
+	/** No ship made for space comes lower than this over a world (cm). */
+	static constexpr double FloorCm = 1.2e7;
+
+	/** One frame of it, from the ship's own tick; whether the captain has the helm (the patrol is let be while it is so). */
+	bool Conduct(float Dt);
+	/** The ship was hit, and what it took of all that she can take. */
+	void Struck(float Share, AActor* By);
+	/** One of her side has been fired on near by. */
+	void Alarm(AActor* By);
+	/** Those of the victim's side near enough to help take it up with whoever did it. */
+	static void RaiseAlarm(const ASpaceVessel& Victim, AActor* By);
+
+	AActor* GetFoe() const { return Foe.Get(); }
+	const SlonkMind::FMind& GetMind() const { return Mind; }
+	/** She is about something that is not her own business: warning, fighting, leaving or beaten. */
+	bool IsEngaged() const { return bMinded && Mind.GetMood() != SlonkMind::EMood::Calm; }
+	/** It is the Enterprise that she is about. */
+	bool IsAboutUs() const;
+	EVesselPosture GetPosture() const;
+	/** Any ship that the Enterprise has something to settle with, now: the nearest. */
+	static UShipConductComponent* AboutUs(const UObject* Context);
+
+	/** What they may be told, the odds of it with somebody of this skill to say it, and the saying (Roll 0 to 1). */
+	bool CanHail(SlonkMind::EHail Hail) const;
+	float OddsOf(SlonkMind::EHail Hail, float Skill) const;
+	bool Hail(SlonkMind::EHail Hail, float Roll, float Skill);
+
+	/** What we say to her, by whoever aboard is best at it: said aloud, and answered. Whether she took it. */
+	static bool HailFrom(AStarshipPawn& Us, UShipConductComponent& To, SlonkMind::EHail Hail);
+	static float SkillOf(const AStarshipPawn& Us);
+	/** The ships that could hear us: one that waits for an answer first, then what we have our weapons on, then the nearest. */
+	static TArray<UShipConductComponent*> InHail(const AStarshipPawn& Us);
+	const FString& GetLastWords() const { return LastWords; }
+	/** What she is about, for a line on a board. */
+	FString StateText() const;
+
+	SlonkMind::FOther Look() const;
+	SlonkMind::FOwn Self() const;
+	/** The Enterprise's worth in a fight as she is, by the measure of FNature::Might. */
+	static float MightOfUs(const AStarshipPawn& Us);
+	/** Tests: no thinking of her own till she is told of somebody. */
+	void SetFoe(AActor* InFoe);
+
+private:
+	AProceduralStarship* Ship() const;
+	void Think(float Dt);
+	/** What has come of the last of it: the words said, and what it is to be remembered as. */
+	void Follow(SlonkMind::EMood Was, bool bTalked = false);
+	void SayAll();
+	bool Fly(float Dt);
+	void Fire(float Dt);
+	void StopBeam();
+	/** Under way out of here at warp, once she is clear. */
+	void TickDeparture(float Dt);
+	void LookAbout();
+
+	SlonkMind::FMind Mind;
+	SlonkMind::FHelm Helm;
+	TWeakObjectPtr<AActor> Foe;
+	TWeakObjectPtr<APhaserBeam> Beam;
+	TWeakObjectPtr<APlanetBody> Over;
+	TArray<TWeakObjectPtr<ASpaceVessel>> Near;
+	FVector FoeLast = FVector::ZeroVector, FoeVelocity = FVector::ZeroVector, Carried = FVector::ZeroVector, Lean = FVector::ZeroVector;
+	float ThinkTimer = 0.f, AboutTimer = 0.f, BeamTimer = 0.f, TorpedoTimer = 3.f, FiredAgo = 100.f, LowFor = 0.f, LeavingFor = 0.f;
+	int32 SaidCount = 0;
+	FString LastWords;
+	bool bMinded = false, bFoeSeen = false, bFlying = false, bToldBegan = false, bToldSpared = false, bFought = false;
+};

@@ -1,6 +1,7 @@
 #include "StarshipHUD.h"
 #include "CloakContact.h"
 #include "ContactWatch.h"
+#include "ShipConduct.h"
 #include "Missions.h"
 #include "Exploration.h"
 #include "Frontier.h"
@@ -473,6 +474,12 @@ void AStarshipHUD::ReadShip(const AStarshipPawn& Ship, FFlightReadout& Out)
 			if (Near) { Arms.Add(Near->IsFoe() ? TEXT("Enemy") : TEXT("Stranger"), FString::Printf(TEXT("%s, %s"), *Near->Label().ToUpper(), *FormatDistance(Near->RangeCm())), 1, Near->IsFoe() ? Orange : Gold).With(SlonkWatch::SayBearing(Near->Local) + (N > 1 ? FString::Printf(TEXT(", and %d more"), N - 1) : FString())); }
 		}
 	}
+	// Somebody who has said something to us, and is waiting.
+	if (const UShipConductComponent* Caller = Ship.IsShuttle() ? nullptr : UShipConductComponent::AboutUs(&Ship); Caller && Caller->GetMind().AwaitsAnswer())
+	{
+		const float Left = Caller->GetMind().PatienceLeft();
+		Arms.Add(TEXT("Hail"), UContactWatchComponent::Label(this, Caller->GetOwner()).ToUpper(), 0, Gold).With(Left > 0.f ? FString::Printf(TEXT("waits for an answer, %.0f s; Backspace"), Left) : FString(TEXT("waits for an answer; Backspace")));
+	}
 	if (Weapons)
 	{
 		const float Charge = Weapons->GetPhaserEnergy();
@@ -486,7 +493,15 @@ void AStarshipHUD::ReadShip(const AStarshipPawn& Ship, FFlightReadout& Out)
 		{
 			// (A rock or a creature with a name of its own is called by it: an impactor, a leviathan.)
 			const FString Name = UContactWatchComponent::Label(this, Target);
-			Arms.Add(TEXT("Target"), FString::Printf(TEXT("%s, %s"), *Name.ToUpper(), *FormatDistance(UContactWatchComponent::RangeCm(&Ship, Target))), 0, Orange);
+			FFlightLine& Line = Arms.Add(TEXT("Target"), FString::Printf(TEXT("%s, %s"), *Name.ToUpper(), *FormatDistance(UContactWatchComponent::RangeCm(&Ship, Target))), 0, Orange);
+			// (What she has left, if she is a ship that has been made out: her shields and then her hull.)
+			if (const ASpaceVessel* V = Cast<ASpaceVessel>(Target); V && UContactWatchComponent::KnownOf(&Ship, V) >= EContactKnown::Kind)
+			{
+				const float Left = V->Health / FMath::Max(V->MaxHealth, 1.f);
+				if (V->bShieldsUp) { Line.Bar(V->Shields / FMath::Max(V->MaxShields, 1.f), Sky); }
+				Line.Bar(Left, Sky);
+				Line.With(V->HasYielded() ? FString(TEXT("Surrendered")) : V->bShieldsUp ? FString::Printf(TEXT("shields %.0f%%, hull %.0f%%"), 100.f * V->Shields / FMath::Max(V->MaxShields, 1.f), 100.f * Left) : FString::Printf(TEXT("%shull %.0f%%"), V->MaxShields > 0.f ? TEXT("shields down, ") : TEXT(""), 100.f * Left));
+			}
 		}
 		else { Arms.Add(TEXT("Target"), TEXT("none"), 2, Dim).With(TEXT("T locks the nearest")); }
 		for (TActorIterator<AProceduralStarship> It(GetWorld()); It; ++It)

@@ -10,6 +10,7 @@
 #include "../FlightDisplay.h"
 #include "../Fleet.h"
 #include "../Frontier.h"
+#include "../HailPanel.h"
 #include "../LcarsPanels.h"
 #include "../LcarsProse.h"
 #include "../LcarsWidgets.h"
@@ -345,6 +346,7 @@ bool FSlonkUIPanelsTest::RunTest(const FString& Parameters)
 			Look(S.Open<UScienceLogPanel>(), TEXT("Science log"));
 			Look(S.Open<UEngineeringPanel>(), TEXT("Engineering"));
 			Look(S.Open<UTacticalPanel>(), TEXT("Tactical"));
+			Look(S.Open<UHailPanel>(), TEXT("Hailing"));
 			Look(S.Open<UMedicalPanel>(), TEXT("Sickbay"));
 			Look(S.Open<UTurboliftPanel>(), TEXT("Turbolift"));
 			Look(S.Open<UCrewPanel>(), TEXT("Crew"));
@@ -378,6 +380,7 @@ bool FSlonkUIKeysTest::RunTest(const FString& Parameters)
 		Go(S.Open<UScienceLogPanel>(), TEXT("Science log"));
 		Go(S.Open<UEngineeringPanel>(), TEXT("Engineering"));
 		Go(S.Open<UTacticalPanel>(), TEXT("Tactical"));
+		Go(S.Open<UHailPanel>(), TEXT("Hailing"));
 		Go(S.Open<UMedicalPanel>(), TEXT("Sickbay"));
 		Go(S.Open<UTurboliftPanel>(), TEXT("Turbolift"));
 		Go(S.Open<UMsdPanel>(), TEXT("Systems display"));

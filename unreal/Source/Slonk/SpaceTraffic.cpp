@@ -16,6 +16,7 @@
 #include "SpaceVessel.h"
 #include "BorgCube.h"
 #include "ContactWatch.h"
+#include "Standing.h"
 #include "SlonkLoadSubsystem.h"
 #include "SlonkTiming.h"
 
@@ -194,6 +195,7 @@ ASpaceVessel* ASpaceTraffic::SpawnNamedShip(const FString& Name, const FVector& 
 	Ship->PatrolRadiusCm = 0.0;
 	Ship->CruiseSpeed = 0.0;
 	Ship->bCanWarp = false;
+	Ship->bStays = true;
 	Ship->FinishSpawning(Xf);
 	Spawned.Add(Ship);
 	return Ship;
@@ -390,7 +392,8 @@ AProceduralStarship* ASpaceTraffic::SpawnShip(EStarshipClass Class, const FVecto
 	Ship->Seed = Rng.RandRange(1, 1 << 20);
 	Ship->SizeCm = SlonkDesign::WorkingLength(Class);
 	if (SlonkDesign::IsFleetClass(Class)) { Ship->VesselName = SpareShipName(); }
-	else { const FString Kind = SlonkWatch::KindOf(Class); Ship->VesselName = FString::Printf(TEXT("%s%s %d"), *Kind.Left(1).ToUpper(), *Kind.Mid(1), Rng.RandRange(10, 99)); }
+	else { Ship->VesselName = SlonkPowers::ShipName(Class, Ship->Seed); }
+	if (Ship->VesselName.IsEmpty()) { const FString Kind = SlonkWatch::KindOf(Class); Ship->VesselName = FString::Printf(TEXT("%s%s %d"), *Kind.Left(1).ToUpper(), *Kind.Mid(1), Rng.RandRange(10, 99)); }
 	Ship->HomeLocation = Loc;
 	Ship->CruiseSpeed = 0.0;
 	Ship->bCanWarp = false;

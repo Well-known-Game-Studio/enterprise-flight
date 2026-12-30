@@ -1,6 +1,7 @@
 // Slonk - the main menu, controls, settings, science log and the ship's boards.
 
 #include "LcarsPanels.h"
+#include "HailPanel.h"
 #include "CloakContact.h"
 #include "ContactWatch.h"
 #include "CrewPanel.h"
@@ -264,6 +265,7 @@ void UControlsPanel::BuildKeys()
 		{ TEXT("Space / G / A button"), TEXT("photon torpedo") },
 		{ TEXT("T"), TEXT("cycle weapons target") },
 		{ TEXT("Y"), TEXT("clear weapons target") },
+		{ TEXT("Backspace"), TEXT("hail the nearest ship, or answer the one that hails us") },
 		{ TEXT("B"), TEXT("tractor beam on the locked or nav target") },
 		{ TEXT("Enter"), TEXT("scan the locked or nav target; landed, survey the ground") },
 		{ TEXT("\\"), TEXT("sensor sweep: shows for a moment what is cloaked within 12 km") },
@@ -629,6 +631,7 @@ void UTacticalPanel::BuildContent()
 		const bool bEmpty = !S->Weapons->bUnlimitedTorpedoes && S->Weapons->TorpedoesCarried <= 0;
 		if (S->Systems) { S->Systems->Report(EStation::Tactical, bFired ? TEXT("Torpedo away.") : bEmpty ? TEXT("Magazine's empty, Captain.") : TEXT("Tubes reloading.")); }
 	});
+	AddSidebarButton(TEXT("Hail"), Lcars::Periwinkle, [this]() { if (USlonkUIRoot* UI = GetUIRoot()) { Close(); UI->PushMenu<UHailPanel>(); } });
 	AddSidebarButton(TEXT("Engineering"), Lcars::Tan, [this]() { if (USlonkUIRoot* UI = GetUIRoot()) { Close(); UI->PushMenu<UEngineeringPanel>(); } });
 	AddSidebarButton(TEXT("Main Menu"), Lcars::Lavender, [this]() { if (USlonkUIRoot* UI = GetUIRoot()) { Close(); UI->PushMenu<UMainMenuPanel>(); } });
 
@@ -646,7 +649,7 @@ void UTacticalPanel::BuildContent()
 			AStarshipPawn* S = GetShip(); const AActor* T = S && S->Weapons ? S->Weapons->LockedTarget.Get() : nullptr;
 			if (!T) { return FString(TEXT("Press a contact at the right to lock it.")); }
 			const ASpaceVessel* V = Cast<ASpaceVessel>(T); const ABorgCube* Borg = Cast<ABorgCube>(T);
-			return KmText(UContactWatchComponent::RangeCm(S, T)) + (V && UContactWatchComponent::KnownOf(S, V) >= EContactKnown::Kind ? FString::Printf(TEXT(", hull %s"), *Percent(V->Health / FMath::Max(V->MaxHealth, 1.f))) : FString()) + (Borg && Borg->IsHostile() ? TEXT(", an enemy") : TEXT(""));
+			return KmText(UContactWatchComponent::RangeCm(S, T)) + (V && UContactWatchComponent::KnownOf(S, V) >= EContactKnown::Kind ? FString::Printf(TEXT("%s, hull %s%s"), V->MaxShields > 0.f ? *(V->bShieldsUp ? TEXT(", shields ") + Percent(V->Shields / V->MaxShields) : FString(TEXT(", shields down"))) : TEXT(""), *Percent(V->Health / FMath::Max(V->MaxHealth, 1.f)), V->HasYielded() ? TEXT(", surrendered") : TEXT("")) : FString()) + (Borg && Borg->IsHostile() ? TEXT(", an enemy") : TEXT(""));
 		}; D.Last = D.Fn();
 		D.Text = Lcars::MakeText(WidgetTree, D.Last, 15.f, Lcars::Ink, false, false); Put(Left, D.Text, 0.f, 4.f); Live.Add(MoveTemp(D));
 	}
@@ -753,7 +756,7 @@ FLcarsRow UTacticalPanel::ContactRow(int32 Index) const
 	FString Bearing = SlonkWatch::SayBearing(S->GetActorTransform().InverseTransformPositionNoScale(A->GetActorLocation())); Bearing.RemoveFromStart(TEXT("off the ")); Bearing = Bearing.Left(1).ToUpper() + Bearing.Mid(1);
 	const bool bMadeOut = !Known || Known->Known >= EContactKnown::Kind;
 	static const TCHAR* Doing[5] = { TEXT(""), TEXT(", lying quiet"), TEXT(", coming for us"), TEXT(", charging weapons"), TEXT(", firing on us") };
-	R.Sub = !bMadeOut ? Bearing + TEXT(", not made out yet") : FString::Printf(TEXT("%s%s%s%s"), *Bearing, bStation ? TEXT(", station") : V ? TEXT("") : TEXT(", contact"), Doing[(int32)Level], V ? *FString::Printf(TEXT(", hull %s"), *Percent(V->Health / FMath::Max(V->MaxHealth, 1.f))) : TEXT(""));
+	R.Sub = !bMadeOut ? Bearing + TEXT(", not made out yet") : FString::Printf(TEXT("%s%s%s%s"), *Bearing, bStation ? TEXT(", station") : V ? TEXT("") : TEXT(", contact"), V && V->HasYielded() ? TEXT(", surrendered") : Doing[(int32)Level], V ? *FString::Printf(TEXT(", hull %s"), *Percent(V->Health / FMath::Max(V->MaxHealth, 1.f))) : TEXT(""));
 	if (!bHostile && !R.bOn && Known && Known->Known < EContactKnown::Name) { R.Color = Lcars::Ink; }
 	// ("Contact 12, Romulan Bird-of-Prey" is longer than the row: what she is above, and the number she goes by below.)
 	if (Known && Known->Known == EContactKnown::Kind && !Known->IsFoe()) { R.Name = R.Title; R.Title = Known->Kind.Left(1).ToUpper() + Known->Kind.Mid(1); R.Sub = FString::Printf(TEXT("Contact %d, %s"), Known->Number, *(R.Sub.Left(1).ToLower() + R.Sub.Mid(1))); }

@@ -1,0 +1,444 @@
+#include "ShipConduct.h"
+#include "ContactWatch.h"
+#include "CrewRoster.h"
+#include "EngineUtils.h"
+#include "FloatingOriginComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "PhaserBeam.h"
+#include "PhotonTorpedo.h"
+#include "PlanetBody.h"
+#include "ShipSystemsComponent.h"
+#include "Standing.h"
+#include "StarSystem.h"
+#include "StarshipMovementComponent.h"
+#include "StarshipPawn.h"
+#include "StarshipWeaponsComponent.h"
+#include "VesselDesign.h"
+#include "WarpDriveComponent.h"
+
+using namespace SlonkMind;
+
+static AStarshipPawn* TheEnterprise(const UObject* Context)
+{
+	const UContactWatchComponent* W = UContactWatchComponent::Of(Context);
+	return W ? Cast<AStarshipPawn>(W->GetOwner()) : nullptr;
+}
+
+/** Where a place is, in light-years from home (Sol): the first system made. */
+static FVector LyFromHome(const UWorld& World, const FVector& At)
+{
+	const AStarSystem* Home = nullptr;
+	for (TActorIterator<AStarSystem> It(&World); It; ++It) { if (It->SystemName == TEXT("Sol")) { Home = *It; break; } }
+	return Home ? (At - Home->GetActorLocation()) / AStarSystem::LightYearCm : FVector::ZeroVector;
+}
+
+static FString SystemAt(UWorld* World, const FVector& At) { const AStarSystem* S = World ? AStarSystem::Nearest(World, At) : nullptr; return S ? S->SystemName : FString(); }
+
+UShipConductComponent::UShipConductComponent() { PrimaryComponentTick.bCanEverTick = false; }
+
+AProceduralStarship* UShipConductComponent::Ship() const { return CastChecked<AProceduralStarship>(GetOwner()); }
+
+void UShipConductComponent::EndPlay(const EEndPlayReason::Type Reason) { StopBeam(); Super::EndPlay(Reason); }
+
+UShipConductComponent* UShipConductComponent::AboutUs(const UObject* Context)
+{
+	const AStarshipPawn* Us = TheEnterprise(Context);
+	UShipConductComponent* Best = nullptr; double At = NoticeCm;
+	if (!Us) { return nullptr; }
+	for (TActorIterator<AProceduralStarship> It(Us->GetWorld()); It; ++It)
+	{
+		if (!It->Conduct || It->IsDying() || It->IsAway() || !It->Conduct->IsAboutUs()) { continue; }
+		// (One that waits for an answer comes before a nearer one that does not.)
+		const double D = FVector::Dist(It->GetActorLocation(), Us->GetActorLocation()) * (It->Conduct->Mind.AwaitsAnswer() ? 0.1 : 1.0);
+		if (D < At) { At = D; Best = It->Conduct; }
+	}
+	return Best;
+}
+
+bool UShipConductComponent::IsAboutUs() const { const AStarshipPawn* Us = Cast<AStarshipPawn>(Foe.Get()); return IsEngaged() && Us && !Us->IsShuttle(); }
+
+void UShipConductComponent::SetFoe(AActor* InFoe)
+{
+	if (InFoe == Foe.Get() && bMinded) { return; }
+	const AProceduralStarship* S = Ship();
+	Foe = InFoe; bFoeSeen = false; bMinded = InFoe != nullptr; bToldBegan = bToldSpared = bFought = false; SaidCount = 0; LowFor = 0.f;
+	Mind.Begin(NatureOf(S->GetBuiltClass(), S->Seed), S->Seed); Helm.Begin(S->Seed);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// What she sees
+
+float UShipConductComponent::MightOfUs(const AStarshipPawn& Us)
+{
+	const float Guns = Us.Weapons ? 50.f : 0.f;
+	float Shields = 0.f; for (const float F : Us.ShieldFacing) { Shields += F; }
+	return FNature::MightOf(Guns, Us.HullIntegrity * 2.f + Shields * (Us.GetShieldsUp() > 0.5f ? 1.f : 0.5f));
+}
+
+FOther UShipConductComponent::Look() const
+{
+	FOther O;
+	const AProceduralStarship* S = Ship(); const AActor* F = Foe.Get();
+	if (!F) { O.bGone = true; return O; }
+	O.RangeCm = FVector::Dist(F->GetActorLocation(), S->GetActorLocation());
+	float Theirs = 0.f, Ours = Mind.GetNature().Might();
+	if (const AStarshipPawn* Us = Cast<AStarshipPawn>(F))
+	{
+		O.bLocked = Us->Weapons && Us->Weapons->LockedTarget == S;
+		O.bGone = (Us->WarpDrive && Us->WarpDrive->IsWarpEngaged()) || LowFor > 45.f;
+		O.bBeaten = Us->HullIntegrity <= 2.5f;
+		Theirs = MightOfUs(*Us);
+	}
+	else if (const AProceduralStarship* V = Cast<AProceduralStarship>(F))
+	{
+		O.bLocked = V->Conduct && V->Conduct->Foe.Get() == S && V->Conduct->Mind.GetMood() == EMood::Fighting;
+		O.bGone = V->IsDying() || V->IsAway() || V->IsInWarp() || V->GetCloakPhase() >= 1.f;
+		O.bBeaten = V->HasYielded();
+		Theirs = NatureOf(V->GetBuiltClass(), V->Seed).Might() * FMath::Max(V->Health / FMath::Max(V->MaxHealth, 1.f), 0.1f);
+	}
+	else if (const ASpaceVessel* W = Cast<ASpaceVessel>(F)) { O.bGone = W->IsDying(); Theirs = FMath::Sqrt(FMath::Max(W->Health, 0.f) * 30.f); }
+	// Whoever stands by either of them counts.
+	for (const TWeakObjectPtr<ASpaceVessel>& N : Near)
+	{
+		const AProceduralStarship* V = Cast<AProceduralStarship>(N.Get());
+		if (!V || V == S || V == F || V->IsDying() || V->IsAway() || !V->Conduct) { continue; }
+		const float Worth = NatureOf(V->GetBuiltClass(), V->Seed).Might();
+		if (SlonkPowers::AreTogether(*V, *S)) { Ours += Worth; } else if (V->Conduct->Foe.Get() == S && V->Conduct->IsEngaged()) { Theirs += Worth; }
+	}
+	O.Might = Theirs / FMath::Max(Ours, 1.f);
+	return O;
+}
+
+FOwn UShipConductComponent::Self() const
+{
+	const AProceduralStarship* S = Ship();
+	FOwn Own;
+	Own.Hull = S->Health / FMath::Max(S->MaxHealth, 1.f); Own.Shields = S->MaxShields > 0.f ? S->Shields / S->MaxShields : 0.f;
+	// (A ship that is there for the sake of something else keeps to it, and minds nobody till she is hurt.)
+	if (S->bStays || !Cast<AStarshipPawn>(Foe.Get())) { return Own; }
+	const UStandingSubsystem* Standing = UStandingSubsystem::Get(this);
+	Own.Regard = Standing ? Standing->WithShip(*S) : SlonkPowers::FirstRegard(SlonkPowers::KeyOf(*S));
+	const SlonkPowers::EPower Hers = SlonkPowers::Of(S->GetBuiltClass());
+	Own.bHome = Hers != SlonkPowers::EPower::None && GetWorld() && SlonkPowers::Holder(LyFromHome(*GetWorld(), S->GetActorLocation())) == Hers;
+	return Own;
+}
+
+void UShipConductComponent::LookAbout()
+{
+	const AProceduralStarship* S = Ship(); const FVector Here = S->GetActorLocation();
+	Near.Reset(); Over = nullptr;
+	for (TActorIterator<ASpaceVessel> It(GetWorld()); It; ++It) { if (*It != S && !It->IsDying() && FVector::DistSquared(It->GetActorLocation(), Here) < FMath::Square(HelpCm)) { Near.Add(*It); } }
+	double Best = 5.0e8;
+	for (TActorIterator<APlanetBody> It(GetWorld()); It; ++It) { const double A = FVector::Dist(It->GetActorLocation(), Here) - It->GetRadiusCm(); if (A < Best) { Best = A; Over = *It; } }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// What she makes of it
+
+void UShipConductComponent::Struck(float Share, AActor* By)
+{
+	AProceduralStarship* S = Ship();
+	if (!By || By == S || !S->AmbushPair.IsNone()) { return; }
+	// (A craft of ours is ours.)
+	if (const AStarshipPawn* P = Cast<AStarshipPawn>(By)) { if (P->IsShuttle()) { if (AStarshipPawn* Us = TheEnterprise(this)) { By = Us; } } }
+	// Somebody else has the first claim on her while the fight she is in goes on.
+	if (By != Foe.Get() && IsEngaged() && Mind.GetMood() == EMood::Fighting && Foe.IsValid()) { return; }
+	SetFoe(By);
+	Mind.Struck(Share);
+	ThinkTimer = 0.f;
+	RaiseAlarm(*S, By);
+}
+
+void UShipConductComponent::Alarm(AActor* By)
+{
+	if (!By || Ship()->bStays || !Ship()->AmbushPair.IsNone() || Ship()->IsInWarp() || (IsEngaged() && By != Foe.Get())) { return; }
+	SetFoe(By); Mind.Alarmed();
+}
+
+void UShipConductComponent::RaiseAlarm(const ASpaceVessel& Victim, AActor* By)
+{
+	if (!Victim.GetWorld()) { return; }
+	for (TActorIterator<AProceduralStarship> It(Victim.GetWorld()); It; ++It)
+	{
+		if (*It == &Victim || *It == By || !It->Conduct || It->IsDying() || It->IsAway() || !SlonkPowers::AreTogether(**It, Victim)) { continue; }
+		if (FVector::DistSquared(It->GetActorLocation(), Victim.GetActorLocation()) < FMath::Square(HelpCm)) { It->Conduct->Alarm(By); }
+	}
+}
+
+EVesselPosture UShipConductComponent::GetPosture() const
+{
+	if (!IsAboutUs() || Mind.GetMood() != EMood::Fighting || Ship()->IsCloakActive()) { return EVesselPosture::Passive; }
+	if (Mind.IsArming()) { return EVesselPosture::Charging; }
+	const double Range = Foe.IsValid() ? FVector::Dist(Foe->GetActorLocation(), Ship()->GetActorLocation()) : 0.0;
+	return FiredAgo < 6.f ? EVesselPosture::Firing : Range > Mind.GetNature().BeamCm * 2.0 ? EVesselPosture::Closing : EVesselPosture::Charging;
+}
+
+bool UShipConductComponent::Conduct(float Dt)
+{
+	AProceduralStarship* S = Ship();
+	FiredAgo += Dt;
+	if (S->IsDying() || S->IsAway() || S->IsBeyondHorizon() || S->IsInWarp() || !S->AmbushPair.IsNone()) { StopBeam(); bFlying = false; return false; }
+	ThinkTimer -= Dt; AboutTimer -= Dt;
+	if (ThinkTimer <= 0.f) { Think(0.2f - ThinkTimer); ThinkTimer = 0.2f; }
+	if (!IsEngaged()) { StopBeam(); bFlying = false; S->bShieldsUp = bMinded && Mind.ShieldsUp(); return false; }
+	S->bShieldsUp = Mind.ShieldsUp();
+	if (AboutTimer <= 0.f) { AboutTimer = 1.f; LookAbout(); }
+	const bool bHelm = Fly(Dt);
+	Fire(Dt);
+	TickDeparture(Dt);
+	return bHelm;
+}
+
+void UShipConductComponent::Think(float Dt)
+{
+	AProceduralStarship* S = Ship();
+	if (!Foe.IsValid())
+	{
+		if (bMinded) { SetFoe(nullptr); }
+		// Nobody to think of but the Enterprise, when she is near enough to be of any interest.
+		AStarshipPawn* Us = TheEnterprise(this);
+		if (!Us || S->bStays || FVector::DistSquared(Us->GetActorLocation(), S->GetActorLocation()) > FMath::Square(NoticeCm)) { return; }
+		SetFoe(Us);
+	}
+	const AStarshipPawn* Us = Cast<AStarshipPawn>(Foe.Get());
+	LowFor = Us && Us->Movement && Us->Movement->IsLow() ? LowFor + Dt : 0.f;
+	FOther Other = Look();
+	if (S->bStays) { Other.bLocked = false; }
+	if (!IsEngaged() && Other.RangeCm > NoticeCm * 1.2) { SetFoe(nullptr); return; }
+	const EMood Was = Mind.GetMood();
+	Mind.Think(Dt, Other, Self());
+	Follow(Was);
+	if (Mind.GetMood() == EMood::Calm && Other.bGone && !Cast<AStarshipPawn>(Foe.Get())) { SetFoe(nullptr); }
+}
+
+void UShipConductComponent::Follow(EMood Was, bool bTalked)
+{
+	AProceduralStarship* S = Ship();
+	const EMood Now = Mind.GetMood();
+	// (She says why before she is seen to do it.)
+	const bool bWon = Mind.Says.Contains(ESay::Won), bSatisfied = Mind.Says.Contains(ESay::Satisfied);
+	const bool bLet = Mind.WasSpared() && !bToldSpared;
+	SayAll();
+	if (Cast<AStarshipPawn>(Foe.Get()))
+	{
+		UStandingSubsystem* Standing = UStandingSubsystem::Get(this);
+		const FString Where = SystemAt(GetWorld(), S->GetActorLocation());
+		auto Note = [&](EShipDeed Deed) { if (Standing) { Standing->Note(Deed, *S, Where); } };
+		bFought = bFought || Now == EMood::Fighting;
+		if (Mind.WeBegan() && !bToldBegan) { bToldBegan = S->bWeBegan = true; Note(EShipDeed::FiredOn); }
+		if (bLet)
+		{
+			bToldSpared = true; Note(EShipDeed::Spared);
+			const AStarshipPawn* Us = Cast<AStarshipPawn>(Foe.Get());
+			if (UCrewRosterSubsystem* R = Us && Us->Systems ? Us->Systems->GetRoster() : nullptr)
+			{
+				FCrewExperience E; E.Tag = TEXT("Combat.ShipSpared"); E.Intensity = 0.6f; E.bCaptainsChoice = true;
+				E.Text = TEXT("The ") + SlonkWatch::KindOf(*S) + TEXT(" struck to us, and we let her go");
+				R->Experience(E);
+			}
+		}
+		else if (bWon) { Note(EShipDeed::BeatUs); }
+		else if (bTalked && Now != EMood::Fighting && Was != EMood::Calm && Now != Was) { Note(EShipDeed::Talked); }
+		else if (bSatisfied && !bFought) { Note(EShipDeed::Withdrew); }
+		else if (Was == EMood::Fighting && Now == EMood::Leaving) { Note(EShipDeed::DroveThem); }
+		// It is over: what was done in it is in the record, and she is nobody's enemy till it begins again.
+		if (Was != Now && Now == EMood::Calm) { S->bHasHitUs = S->bWeBegan = false; bToldBegan = bToldSpared = bFought = false; }
+	}
+	if (Now != Was)
+	{
+		static const TCHAR* Moods[] = { TEXT("her own business"), TEXT("a warning"), TEXT("fighting"), TEXT("leaving"), TEXT("struck") };
+		UE_LOG(LogTemp, Log, TEXT("Conduct: %s (%s): from %s to %s; hull %.0f%%, shields %.0f%%"), *S->GetDisplayName(), SlonkDesign::ClassName(S->GetBuiltClass()), Moods[(int32)Was], Moods[(int32)Now], Self().Hull * 100.f, Self().Shields * 100.f);
+		LeavingFor = 0.f; StopBeam(); BeamTimer = 0.f; TorpedoTimer = 2.f;
+	}
+	if (SlonkDesign::IsRomulan(S->GetBuiltClass()) && IsEngaged() && S->IsCloakActive() != Mind.WantsCloak()) { S->SetCloaked(Mind.WantsCloak()); }
+}
+
+void UShipConductComponent::SayAll()
+{
+	const TArray<ESay> Said = MoveTemp(Mind.Says); Mind.Says.Reset();
+	AStarshipPawn* Us = Cast<AStarshipPawn>(Foe.Get());
+	if (!Us || !Us->Systems) { return; }
+	const AProceduralStarship* S = Ship();
+	for (const ESay Say : Said)
+	{
+		const FString Words = Speech(Mind.GetNature().Voice, Say, S->Seed + SaidCount++);
+		if (Words.IsEmpty()) { continue; }
+		LastWords = Words;
+		// (Whatever she keeps from the board, a captain on the screen can be seen to be a Klingon.)
+		const FString Kind = SlonkWatch::KindOf(*S), Who = S->Declares() || UContactWatchComponent::KnownOf(this, S) == EContactKnown::Name ? S->GetDisplayName() : Kind.Left(1).ToUpper() + Kind.Mid(1);
+		const bool bHard = Say == ESay::Fight || Say == ESay::KeepOff || Say == ESay::Betrayed || Say == ESay::Refuse;
+		Us->Systems->ReportAs(Who, TEXT("\u201c") + Words + TEXT("\u201d"), bHard ? FLinearColor(1.f, 0.6f, 0.4f) : FLinearColor(0.85f, 0.85f, 1.f));
+	}
+}
+
+bool UShipConductComponent::CanHail(EHail Hail) const { return bMinded && Cast<AStarshipPawn>(Foe.Get()) && Mind.CanHear(Hail); }
+
+float UShipConductComponent::OddsOf(EHail Hail, float Skill) const { return bMinded ? Mind.Odds(Hail, Skill, Look(), Self()) : 0.f; }
+
+bool UShipConductComponent::Hail(EHail Hail, float Roll, float Skill)
+{
+	if (!CanHail(Hail)) { return false; }
+	const EMood Was = Mind.GetMood();
+	const bool bTaken = Mind.Hear(Hail, Roll, Skill, Look(), Self());
+	Follow(Was, bTaken && Hail != EHail::Strike && Hail != EHail::Greet);
+	return bTaken;
+}
+
+float UShipConductComponent::SkillOf(const AStarshipPawn& Us)
+{
+	const UCrewRosterSubsystem* R = Us.Systems ? Us.Systems->GetRoster() : nullptr;
+	if (!R) { return 0.5f; }
+	float Best = 0.f;
+	for (int32 d = 0; d < (int32)ECrewDepartment::Count; ++d) { const FCrewMember* M = R->Head((ECrewDepartment)d); if (M && M->IsFit()) { Best = FMath::Max(Best, UCrewRosterSubsystem::Able(*M, ECrewSkill::Diplomacy)); } }
+	return FMath::Clamp((Best - 20.f) / 60.f, 0.f, 1.f);
+}
+
+bool UShipConductComponent::HailFrom(AStarshipPawn& Us, UShipConductComponent& To, EHail Hail)
+{
+	AProceduralStarship* S = To.Ship();
+	// (One that had no thought of us has one now.)
+	if (!To.bMinded && !S->IsInWarp()) { To.SetFoe(&Us); }
+	if (To.Foe.Get() != &Us || !To.CanHail(Hail)) { return false; }
+	if (Us.Systems) { Us.Systems->ReportAs(TEXT("Captain"), TEXT("\u201c") + HailText(Hail, To.Mind.GetMood()) + TEXT(".\u201d"), FLinearColor(0.75f, 0.9f, 1.f)); }
+	const bool bTaken = To.Hail(Hail, FMath::FRand(), SkillOf(Us));
+	// Somebody who has given us a good day has told us who she is.
+	if (bTaken && Hail == EHail::Greet && Us.Watch) { Us.Watch->NoteScan(S); }
+	return bTaken;
+}
+
+TArray<UShipConductComponent*> UShipConductComponent::InHail(const AStarshipPawn& Us)
+{
+	TArray<TPair<double, UShipConductComponent*>> Found;
+	const AActor* Locked = Us.Weapons ? Us.Weapons->LockedTarget.Get() : nullptr;
+	for (TActorIterator<AProceduralStarship> It(Us.GetWorld()); It; ++It)
+	{
+		AProceduralStarship* S = *It; UShipConductComponent* C = S->Conduct;
+		const double D = FVector::Dist(S->GetActorLocation(), Us.GetActorLocation());
+		if (!C || S->IsDying() || S->IsAway() || S->IsInWarp() || S->IsCloakActive() || D > NoticeCm || !UContactWatchComponent::Has(&Us, S)) { continue; }
+		Found.Add({ D * (C->IsAboutUs() ? (C->Mind.AwaitsAnswer() ? 1.0e-6 : 1.0e-4) : S == Locked ? 1.0e-2 : 1.0), C });
+	}
+	Found.Sort([](const TPair<double, UShipConductComponent*>& A, const TPair<double, UShipConductComponent*>& B) { return A.Key < B.Key; });
+	TArray<UShipConductComponent*> Out; for (const TPair<double, UShipConductComponent*>& F : Found) { Out.Add(F.Value); }
+	return Out;
+}
+
+FString UShipConductComponent::StateText() const
+{
+	if (IsEngaged() && !IsAboutUs()) { return TEXT("She has her hands full with somebody else."); }
+	switch (Mind.GetMood())
+	{
+	case EMood::Warning: return Mind.PatienceLeft() > 0.f ? FString::Printf(TEXT("Shields up, and waiting for an answer: %.0f seconds, by the look of her."), FMath::CeilToFloat(Mind.PatienceLeft())) : FString(TEXT("Shields up, and waiting to hear what we have to say."));
+	case EMood::Fighting: return Mind.IsArming() ? TEXT("Charging weapons.") : TEXT("Fighting.");
+	case EMood::Leaving: return TEXT("Getting away from us.");
+	case EMood::Yielded: return TEXT("She has struck, and is waiting to see what we do. Her shields are down.");
+	default: return TEXT("About her own business.");
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The helm
+
+bool UShipConductComponent::Fly(float Dt)
+{
+	AProceduralStarship* S = Ship(); const AActor* F = Foe.Get();
+	const EMove Move = Mind.GetMove();
+	if (!F || S->bStays || S->IsTractored() || Move == EMove::Own || Dt <= 0.f) { bFlying = false; return S->bStays || Move != EMove::Own; }
+	const FVector Here = S->GetActorLocation(), There = F->GetActorLocation(), Known = S->UniverseOf(There);
+	// How they move, from where they were: carried round with a world, or under way, it is all one. (A jump is not a speed.)
+	if (bFoeSeen) { const FVector V = (Known - FoeLast) / Dt; if (V.Size() < 8.0e9) { FoeVelocity += (V - FoeVelocity) * FMath::Min(1.f, Dt * 6.f); } } else { FoeVelocity = FVector::ZeroVector; }
+	FoeLast = Known; bFoeSeen = true;
+	if (!bFlying) { bFlying = true; Carried = FVector::ZeroVector; }
+	// After them she goes as they go, a moment behind; otherwise she keeps her own way.
+	Carried += ((Move == EMove::Attack ? FoeVelocity : FVector::ZeroVector) - Carried) * FMath::Min(1.f, Dt * 1.5f);
+	const FNature& N = Mind.GetNature();
+	const ASpaceVessel* FV = Cast<ASpaceVessel>(F);
+	const double Theirs = FV ? FV->GetBoundingRadiusCm() : F->GetComponentsBoundingBox().GetExtent().GetMax(), Keep = S->GetBoundingRadiusCm() + Theirs + 1.0e4;
+	FVector Rel = Here + Carried * Dt - There, Vel = S->Velocity - Carried, Face = FVector::ForwardVector;
+	const FVector Before = Vel;
+	Helm.Fly(Dt, N, Move, Keep, Rel, Vel, Face);
+	FVector To = There + Rel;
+	// Not down into the air of a world, and not through anybody.
+	if (const APlanetBody* World = Over.Get())
+	{
+		const FVector Up = (To - World->GetActorLocation()).GetSafeNormal(); const double Low = World->GetRadiusCm() + FloorCm - FVector::Dist(To, World->GetActorLocation());
+		if (Low > 0.0) { To += Up * Low * FMath::Min(1.f, Dt * 0.8f); Vel -= Up * FMath::Min(FVector::DotProduct(Vel, Up), 0.0); }
+	}
+	for (const TWeakObjectPtr<ASpaceVessel>& W : Near)
+	{
+		const ASpaceVessel* V = W.Get(); if (!V || V == F) { continue; }
+		const FVector Off = To - V->GetActorLocation(); const double Room = (S->GetBoundingRadiusCm() + V->GetBoundingRadiusCm()) * 1.3 + 2.0e4 - Off.Size();
+		if (Room > 0.0) { const FVector Out = Off.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector); To += Out * Room * FMath::Min(1.f, Dt * 1.5f); Vel -= Out * FMath::Min(FVector::DotProduct(Vel, Out), 0.0); }
+	}
+	S->SetVelocityOf(Carried + Vel);
+	// She leans into her turns.
+	Lean += ((Vel - Before) / Dt / FMath::Max(N.AccelCmS2, 1.0) * 0.45 - Lean) * FMath::Min(1.f, Dt * 2.f);
+	const FQuat Want = FRotationMatrix::MakeFromXZ(Face, FVector::UpVector + Lean.GetClampedToMaxSize(0.9)).ToQuat();
+	S->SetActorLocationAndRotation(To, FQuat::Slerp(S->GetActorQuat(), Want, FMath::Clamp(N.TurnRate * 1.6f * Dt, 0.f, 1.f)));
+	return true;
+}
+
+void UShipConductComponent::TickDeparture(float Dt)
+{
+	AProceduralStarship* S = Ship();
+	if (Mind.GetMood() != EMood::Leaving || S->bStays || S->IsTractored() || S->IsCloakActive()) { LeavingFor = 0.f; return; }
+	LeavingFor += Dt;
+	const AActor* F = Foe.Get(); const FVector Off = F ? S->GetActorLocation() - F->GetActorLocation() : S->GetActorForwardVector();
+	// She needs a few seconds and some room; and one hurt as badly as this has no warp to go to.
+	if (LeavingFor < 9.f || Off.Size() < 2.0e6 || S->Health < S->MaxHealth * 0.2f) { return; }
+	LeavingFor = 0.f; bFlying = false;
+	S->GoFrom(Off.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Her guns
+
+void UShipConductComponent::StopBeam() { if (APhaserBeam* B = Beam.Get()) { B->Destroy(); } Beam = nullptr; }
+
+void UShipConductComponent::Fire(float Dt)
+{
+	AProceduralStarship* S = Ship(); AActor* F = Foe.Get(); UWorld* World = GetWorld();
+	const FNature& N = Mind.GetNature();
+	if (!F || !World || !Mind.WeaponsFree() || S->IsCloakActive()) { StopBeam(); return; }
+	const FVector Here = S->GetActorLocation(), To = F->GetActorLocation() - Here; const double Range = To.Size(); const FVector Dir = To / FMath::Max(Range, 1.0);
+	const bool bBears = N.bGreat || FVector::DotProduct(S->GetActorForwardVector(), Dir) > 0.9;
+	BeamTimer += Dt; TorpedoTimer -= Dt;
+	if (BeamTimer > N.BeamSeconds + N.BeamPause) { BeamTimer = 0.f; }
+	// (A burst that has nothing to shoot at waits for it.)
+	if (!bBears || Range > N.BeamCm) { if (BeamTimer < N.BeamSeconds) { BeamTimer = 0.f; } StopBeam(); return; }
+	const FVector Bow = N.bGreat ? Here + Dir * S->SizeCm * 0.3 : S->GetActorTransform().TransformPosition(FVector(0.48 * S->SizeCm, 0.0, 0.0));
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ShipFire), false, S);
+	const bool bBeam = N.BeamDps > 0.f && BeamTimer < N.BeamSeconds, bTorpedo = N.TorpedoDamage > 0.f && TorpedoTimer <= 0.f && FoeVelocity.Size() < 5.0e5;
+	if (!bBeam) { StopBeam(); }
+	if (!bBeam && !bTorpedo) { return; }
+	// Anything in the way is in the way: a moon, a station, another ship. (Our own hull answers to a pawn's trace.)
+	FHitResult Hit; const bool bUs = F->IsA<AStarshipPawn>();
+	const float Hard = bUs ? 1.f : Stout;
+	const bool bHit = World->LineTraceSingleByChannel(Hit, Bow, F->GetActorLocation(), bUs ? ECC_Pawn : ECC_Visibility, Params);
+	if (bHit ? Hit.GetActor() != F : bUs) { StopBeam(); return; }
+	if (!bHit) { Hit.ImpactPoint = Hit.Location = F->GetActorLocation(); Hit.ImpactNormal = Hit.Normal = -Dir; Hit.HitObjectHandle = FActorInstanceHandle(F); }
+	if (bBeam)
+	{
+		APhaserBeam* B = Beam.Get();
+		if (!B)
+		{
+			B = World->SpawnActorDeferred<APhaserBeam>(APhaserBeam::StaticClass(), FTransform(Bow), S, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+			if (!B) { return; }
+			B->BeamColor = N.Weapon; B->BeamThickness = FMath::Clamp(S->SizeCm * 0.015f, 180.f, 700.f);
+			B->FinishSpawning(FTransform(Bow)); Beam = B;
+		}
+		B->SetBeam(Bow, Hit.ImpactPoint, true);
+		FiredAgo = 0.f;
+		UGameplayStatics::ApplyPointDamage(F, N.BeamDps * Hard * Dt, Dir, Hit, nullptr, S, nullptr);
+	}
+	if (bTorpedo)
+	{
+		TorpedoTimer = N.TorpedoSeconds; FiredAgo = 0.f;
+		const FTransform At(Dir.Rotation(), N.bGreat ? Here + Dir * S->SizeCm * 0.55 : S->GetActorTransform().TransformPosition(FVector(0.55 * S->SizeCm, 0.0, 0.0)));
+		if (APhotonTorpedo* T = World->SpawnActorDeferred<APhotonTorpedo>(APhotonTorpedo::StaticClass(), At, S, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+		{
+			T->GlowColor = N.Weapon; T->Damage = N.TorpedoDamage * Hard;
+			UGameplayStatics::FinishSpawningActor(T, At);
+			T->Launch(Dir, S->Velocity.Size(), F, Dir);
+		}
+	}
+}

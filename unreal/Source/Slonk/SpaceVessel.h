@@ -58,8 +58,10 @@ public:
 	virtual EVesselPosture GetPosture() const { return EVesselPosture::Passive; }
 	/** An enemy of everybody's, whatever she is doing. */
 	virtual bool IsSwornFoe() const { return false; }
-	/** She has fired on the Enterprise and hit her. */
-	bool bHasHitUs = false;
+	/** She has fired on the Enterprise and hit her; and it was we who fired first. (Both till it is settled.) */
+	bool bHasHitUs = false, bWeBegan = false;
+	/** She has struck her colours, and is at whoever's mercy it is. */
+	virtual bool HasYielded() const { return false; }
 	/** What the end of her is to our crew: an enemy destroyed, a friend lost, or a stranger; and by our hand or not. */
 	struct FCrewExperience LossExperience(bool bOurs) const;
 
@@ -79,6 +81,17 @@ public:
 
 	UPROPERTY(BlueprintReadOnly, Category = "Vessel")
 	float Health = 400.f;
+
+	/** What her shields will take while they are up, before the hull does (0: she has none to speak of). They come back of themselves
+	 *  when nothing has struck for a while. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vessel")
+	float MaxShields = 0.f;
+	UPROPERTY(BlueprintReadOnly, Category = "Vessel")
+	float Shields = 0.f;
+	UPROPERTY(BlueprintReadOnly, Category = "Vessel")
+	bool bShieldsUp = false;
+	/** A blow, as it comes to her: shields first, then the hull. */
+	void TakeHit(float Applied, const struct FDamageEvent& DamageEvent, AActor* DamageCauser);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vessel")
 	FLinearColor HullColor = FLinearColor(0.62f, 0.64f, 0.68f);
@@ -211,6 +224,9 @@ protected:
 	FRandomStream DeathRng;
 	void BeginDying();
 	void TickDying(float DeltaTime);
+	/** She was hit by By (whoever fired it), for so much. */
+	virtual void OnStruck(float Applied, AActor* By) {}
+	float SinceStruck = 1000.f;
 	float HorizonTimer = 0.f;
 
 private:
@@ -284,6 +300,20 @@ public:
 	/** (Klingons, Romulans and Orions tell nobody who they are.) */
 	virtual bool Declares() const override;
 	virtual EVesselPosture GetPosture() const override;
+	virtual bool HasYielded() const override;
+
+	/** Her captain. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components") TObjectPtr<class UShipConductComponent> Conduct;
+	/** She is where she is for the sake of something else (a mission's ship): she minds nobody till she is fired on, and does not move
+	 *  from there. */
+	bool bStays = false;
+	/** What she can take, by her class: done as she comes into the world, unless whoever made her has said otherwise. */
+	void FitOut();
+	/** Off at warp, that way: to another station of the system if it has one, or out into the dark. */
+	void GoFrom(const FVector& Way);
+	/** For her captain: where a place is whatever the origin does, and the way that she has on her. */
+	FVector UniverseOf(const FVector& World) const { return ToUniverse(World); }
+	void SetVelocityOf(const FVector& V);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship")
 	EStarshipClass ShipClass = EStarshipClass::Auto;
@@ -402,6 +432,7 @@ public:
 protected:
 	virtual void BuildMeshes(UDynamicMesh* HullMesh, UDynamicMesh* GlowMesh, FRandomStream& Rng) override;
 	virtual void OnMeshesBuilt() override;
+	virtual void OnStruck(float Applied, AActor* By) override;
 
 private:
 	UPROPERTY(Transient) TObjectPtr<UDynamicMeshComponent> VulcanRotor;

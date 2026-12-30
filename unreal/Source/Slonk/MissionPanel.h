@@ -69,7 +69,9 @@ private:
 	FString DueText(const FMission& M) const;
 	/** What an option costs, in a word or two, and the colour that goes with it. */
 	FString Price(const FMission& M, const FMissionOption& O, FLinearColor& Color) const;
+public:
 	static const TCHAR* OddsWord(float Odds);
+private:
 	void GatherNames(const FMission* M);
 
 	void FillMission(const FMission& M);

@@ -8,6 +8,9 @@
 #include "ShuttlecraftPawn.h"
 #include "BorgCube.h"
 #include "ContactWatch.h"
+#include "ShipConduct.h"
+#include "Standing.h"
+#include "StarSystem.h"
 #include "GameClock.h"
 #include "WarpDriveComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -386,16 +389,25 @@ void ASpaceVessel::Tick(float DeltaTime)
 		HorizonTimer = 0.5f;
 		SetBeyondHorizon(IsLocationBeyondHorizon(GetVisualLocation()));
 	}
+	// (All of it in two minutes and a half, once nothing has struck for eight seconds.)
+	SinceStruck += DeltaTime;
+	if (Shields < MaxShields && SinceStruck > 8.f) { Shields = FMath::Min(MaxShields, Shields + MaxShields * DeltaTime / 150.f); }
 }
 
 float ASpaceVessel::TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser)
 {
 	const float Applied = Super::TakeDamage(DamageAmount, DamageEvent, EventInstigator, DamageCauser);
-	if (Health <= 0.f)
-	{
-		return Applied;
-	}
-	if (Shield)
+	if (Applied > 0.f) { TakeHit(Applied, DamageEvent, DamageCauser); }
+	return Applied;
+}
+
+void ASpaceVessel::TakeHit(float Applied, const FDamageEvent& DamageEvent, AActor* DamageCauser)
+{
+	if (Health <= 0.f) { return; }
+	SinceStruck = 0.f;
+	const float Stopped = bShieldsUp ? FMath::Min(Applied, Shields) : 0.f;
+	// (A vessel that is not said to have shields shows them all the same, as it always did.)
+	if (Shield && (Stopped > 0.f || MaxShields <= 0.f))
 	{
 		FVector Point = GetActorLocation();
 		if (DamageEvent.IsOfType(FPointDamageEvent::ClassID))
@@ -412,13 +424,13 @@ float ASpaceVessel::TakeDamage(float DamageAmount, const FDamageEvent& DamageEve
 		}
 		Shield->RegisterImpact(Point, FMath::Clamp(Applied / 20.f, 0.3f, 2.5f));
 	}
-	Health -= Applied;
+	Shields -= Stopped;
+	Health -= Applied - Stopped;
 	if (DamageCauser) { LastDamageCauser = DamageCauser; }
-	if (Health <= 0.f && !bDying)
-	{
-		BeginDying();
-	}
-	return Applied;
+	if (Health <= 0.f && !bDying) { BeginDying(); return; }
+	// (Whoever fired it did it, not the torpedo.)
+	AActor* By = DamageCauser && !DamageCauser->IsA<ASpaceVessel>() && !DamageCauser->IsA<APawn>() && DamageCauser->GetOwner() ? DamageCauser->GetOwner() : DamageCauser;
+	if (By) { OnStruck(Applied, By); }
 }
 
 FCrewExperience ASpaceVessel::LossExperience(bool bOurs) const
@@ -427,16 +439,17 @@ FCrewExperience ASpaceVessel::LossExperience(bool bOurs) const
 	// that says who she is; and one that keeps to herself and did nothing is a stranger, whom it was no victory to destroy.
 	const AProceduralStarship* Ship = Cast<AProceduralStarship>(this);
 	const EStarshipClass Class = Ship ? Ship->GetBuiltClass() : EStarshipClass::Auto;
-	const bool bHostile = IsSwornFoe() || bHasHitUs || GetPosture() != EVesselPosture::Passive, bFriend = !bHostile && Declares();
+	// (And one that only fired back at us, or had struck, is no enemy that we can be proud of.)
+	const bool bStruckTo = HasYielded(), bHostile = IsSwornFoe() || ((bHasHitUs || GetPosture() != EVesselPosture::Passive) && !bWeBegan && !bStruckTo), bFriend = !bHostile && Declares();
 	const bool bNamed = UContactWatchComponent::KnownOf(this, this) == EContactKnown::Name;
 	FString Who = TEXT("The ") + GetDisplayName();
 	if (!bNamed && !IsSwornFoe()) { Who = SlonkWatch::WithArticle(SlonkWatch::KindOf(*this)); Who = Who.Left(1).ToUpper() + Who.Mid(1); }
 	FCrewExperience E;
 	E.Tag = bHostile ? TEXT("Combat.EnemyDestroyed") : bFriend ? TEXT("Combat.FriendlyLost") : TEXT("Combat.StrangerLost");
-	E.Intensity = bFriend ? 0.9f : 0.7f;
+	E.Intensity = bFriend || (bStruckTo && bOurs) ? 0.9f : 0.7f;
 	E.Group = IsA<ABorgCube>() ? FName(TEXT("Borg")) : SlonkDesign::IsKlingon(Class) ? FName(TEXT("Klingon")) : SlonkDesign::IsRomulan(Class) ? FName(TEXT("Romulan")) : SlonkDesign::IsOrion(Class) ? FName(TEXT("Orion")) : Declares() ? FName(TEXT("Federation")) : FName();
 	E.bCaptainsChoice = bOurs;
-	E.Text = Who + (bHostile ? (bOurs ? TEXT(" destroyed by our hand") : TEXT(" destroyed")) : !bOurs ? TEXT(" lost with all hands") : bFriend ? TEXT(" lost to our own fire") : TEXT(" destroyed by our fire, and she had done us no harm"));
+	E.Text = Who + (bHostile ? (bOurs ? TEXT(" destroyed by our hand") : TEXT(" destroyed")) : !bOurs ? TEXT(" lost with all hands") : bStruckTo ? TEXT(" destroyed by our fire, after she had struck to us") : bFriend ? TEXT(" lost to our own fire") : bWeBegan ? TEXT(" destroyed in a fight that we began") : TEXT(" destroyed by our fire, and she had done us no harm"));
 	if (bNamed) { E.Place = GetDisplayName(); }
 	return E;
 }
@@ -468,6 +481,13 @@ void ASpaceVessel::BeginDying()
 			AActor* Causer = LastDamageCauser.Get();
 			const bool bOurs = Causer && (Causer == Cast<AActor>(Craft) || Causer->GetOwner() == Cast<AActor>(Craft) || Causer == Cast<AActor>(Ship) || Causer->GetOwner() == Cast<AActor>(Ship));
 			Ship->Systems->GetRoster()->Experience(LossExperience(bOurs));
+			// And her people hear of it.
+			if (bOurs && !IsSwornFoe())
+			{
+				const AStarSystem* In = AStarSystem::Nearest(W, GetActorLocation());
+				if (UStandingSubsystem* Standing = UStandingSubsystem::Get(this)) { Standing->Note(HasYielded() ? EShipDeed::Murdered : EShipDeed::Destroyed, *this, In ? In->SystemName : FString()); }
+				UShipConductComponent::RaiseAlarm(*this, Ship);
+			}
 		}
 	}
 	DeathFlashTimer = 0.f;
@@ -507,6 +527,7 @@ void ASpaceVessel::TickDying(float DeltaTime)
 AProceduralStarship::AProceduralStarship()
 {
 	MaxHealth = 400.f;
+	Conduct = CreateDefaultSubobject<UShipConductComponent>(TEXT("Conduct"));
 	static const TCHAR* HullNames[3] = { TEXT("EchoHull0"), TEXT("EchoHull1"), TEXT("EchoHull2") };
 	static const TCHAR* GlowNames[3] = { TEXT("EchoGlow0"), TEXT("EchoGlow1"), TEXT("EchoGlow2") };
 	for (int32 i = 0; i < 3; ++i)
@@ -2121,6 +2142,7 @@ void AProceduralStarship::PickWaypoint()
 void AProceduralStarship::BeginPlay()
 {
 	Super::BeginPlay();
+	if (MaxHealth == GetDefault<AProceduralStarship>()->MaxHealth) { FitOut(); }
 	// Traffic spawns ships deferred, so HomeLocation is already set here: convert it to universe space in the
 	// frame it was given, before a floating-origin rebase can move the world frame under it.
 	EnsureHome();
@@ -2177,6 +2199,30 @@ void AProceduralStarship::SetVulcanDrivePhase(float Phase)
 	if (VulcanLiner) { VulcanLiner->SetRelativeTransform(Pose); }
 }
 
+void AProceduralStarship::FitOut()
+{
+	const SlonkMind::FNature N = SlonkMind::NatureOf(GetBuiltClass(), Seed);
+	MaxHealth = Health = N.Hull; MaxShields = Shields = N.Shields;
+}
+
+void AProceduralStarship::OnStruck(float Applied, AActor* By) { if (Conduct) { Conduct->Struck(Applied / FMath::Max(MaxHealth + MaxShields, 1.f), By); } }
+
+bool AProceduralStarship::HasYielded() const { return Conduct && Conduct->IsEngaged() && Conduct->GetMind().GetMood() == SlonkMind::EMood::Yielded; }
+
+void AProceduralStarship::SetVelocityOf(const FVector& V)
+{
+	Velocity = WreckVelocity = V;
+	if (Root) { Root->ComponentVelocity = V; }
+	if (Hull) { Hull->ComponentVelocity = V; }
+}
+
+void AProceduralStarship::GoFrom(const FVector& Way)
+{
+	if (bCanWarp && !IsCloakActive() && WarpToRandomStation()) { return; }
+	// (Five times as far as the Earth is from the Sun.)
+	WarpTo(GetActorLocation() + Way.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector) * 7.5e13);
+}
+
 void AProceduralStarship::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
@@ -2199,7 +2245,9 @@ void AProceduralStarship::Tick(float DeltaTime)
 		ResetCloak();
 		return;
 	}
-	if (bEvading || (bAutoEvade && SlonkDesign::IsRomulan(ShipClass))) { TickCloakAI(DeltaTime); }
+	// (Her captain has the say of her cloak while there is anything to settle.)
+	const bool bCaptain = Conduct && Conduct->IsEngaged();
+	if (!bCaptain && (bEvading || (bAutoEvade && SlonkDesign::IsRomulan(ShipClass)))) { TickCloakAI(DeltaTime); }
 	if (CloakPhase != (bCloakRequested ? 1.f : 0.f))
 	{
 		CloakPhase = FMath::FInterpConstantTo(CloakPhase, bCloakRequested ? 1.f : 0.f,
@@ -2212,6 +2260,7 @@ void AProceduralStarship::Tick(float DeltaTime)
 	}
 	if (EchoTime > 0.f) { TickSweepReturn(DeltaTime); }
 	if (AmbushTarget.IsValid() && TickAmbush(DeltaTime)) { return; }
+	if (Conduct && Conduct->Conduct(DeltaTime)) { return; }
 	// She moves in the world's seconds; her turn and the stretch of her warp are the frame's.
 	const float SimDt = UGameClockSubsystem::Sim(this, DeltaTime);
 	if (WarpPhase != EShipWarpPhase::None)

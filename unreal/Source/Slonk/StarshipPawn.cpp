@@ -56,6 +56,8 @@
 #include "LcarsPanels.h"
 #include "CrewPanel.h"
 #include "ContactWatch.h"
+#include "ShipConduct.h"
+#include "HailPanel.h"
 #include "SpaceTraffic.h"
 #include "BorgCube.h"
 #include "CrewRoster.h"
@@ -4893,6 +4895,20 @@ void AStarshipPawn::ProcessDebugCommand()
 		if (Met) { UE_LOG(LogTemp, Log, TEXT("meet: %s at %.0f km, %.0f degrees off the bow"), *Met->GetDisplayName(), Km, FMath::RadiansToDegrees(Off)); }
 		else { ScreenMessage(FString::Printf(TEXT("meet: nobody called \"%s\" (try borg, stranger, klingon, romulan, orion, andorian, vulcan, tellarite, freighter, or a class)"), *Who), FColor::Orange); }
 	}
+	else if (Op == TEXT("hail"))
+	{
+		// hail <greet|peace|standdown|withdraw|surrender>: said to whoever is first within hail.
+		static const TCHAR* Words[] = { TEXT("greet"), TEXT("peace"), TEXT("standdown"), TEXT("withdraw"), TEXT("surrender") };
+		const TArray<UShipConductComponent*> All = UShipConductComponent::InHail(*this); int32 Say = INDEX_NONE;
+		for (int32 i = 0; i < (int32)UE_ARRAY_COUNT(Words); ++i) { if (ArgStr(1) == Words[i]) { Say = i; } }
+		if (All.Num() == 0 || Say == INDEX_NONE) { ScreenMessage(All.Num() == 0 ? TEXT("hail: nobody can hear us") : TEXT("hail: greet, peace, standdown, withdraw or surrender"), FColor::Orange); }
+		else
+		{
+			const float Odds = All[0]->OddsOf((SlonkMind::EHail)Say, UShipConductComponent::SkillOf(*this));
+			const bool bTaken = UShipConductComponent::HailFrom(*this, *All[0], (SlonkMind::EHail)Say);
+			UE_LOG(LogTemp, Log, TEXT("hail: %s to %s, odds %.2f: %s"), Words[Say], *All[0]->GetOwner()->GetActorNameOrLabel(), Odds, bTaken ? TEXT("taken") : TEXT("not taken"));
+		}
+	}
 	else if (Op == TEXT("scan"))
 	{
 		// scan [stop]: the locked target, else the nav target; a landed craft surveys the ground.
@@ -4975,6 +4991,7 @@ void AStarshipPawn::ProcessDebugCommand()
 		else if (What == TEXT("settings")) { UI->TogglePanel(USettingsPanel::StaticClass()); }
 		else if (What == TEXT("engineering") || What == TEXT("eng")) { UI->TogglePanel(UEngineeringPanel::StaticClass()); }
 		else if (What == TEXT("tactical") || What == TEXT("tac")) { UI->TogglePanel(UTacticalPanel::StaticClass()); }
+		else if (What == TEXT("hail")) { UI->TogglePanel(UHailPanel::StaticClass()); }
 		else if (What == TEXT("medical") || What == TEXT("sickbay")) { UI->TogglePanel(UMedicalPanel::StaticClass()); }
 		else if (What == TEXT("crew") || What == TEXT("roster"))
 		{
@@ -6743,6 +6760,7 @@ void AStarshipPawn::TickClock(float DeltaTime)
 	if (Systems && Systems->GetAlert() == EAlertState::Red) { Low(1.f, TEXT("red alert")); }
 	if (Systems && Systems->IsUnderFire()) { Low(1.f, TEXT("under fire")); }
 	if (Watch && Watch->IsThreatened()) { Low(1.f, TEXT("an enemy at hand")); }
+	if (UShipConductComponent::AboutUs(this)) { Low(1.f, TEXT("something to settle with another ship")); }
 	// Held in a fold in time, the watch's hours are spent by what the captain has done in them, not by the reading
 	// of the board: the clock runs as the console's does.
 	// (A leviathan alongside is the same: what is done under it is what brings it on, never the waiting.)
