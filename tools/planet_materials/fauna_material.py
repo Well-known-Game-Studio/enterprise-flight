@@ -69,9 +69,10 @@ of a far LOD flashes for every firefly it stands for.
 The walker branch (Walkers 1, which only the herds' instance of this material sets, UPlanetFaunaComponent: a material
 built before the branch has no Walkers parameter, and the game then keeps no herds). A herd is one instanced set whose
 frame the game sets each frame on the drawn ground on the herd's loop, tilted to the plane fitted to the ground under it,
-its x and y the herd's own east and north (it never turns); its walkers (SlonkFaunaMeshes' walker: 150, 30 and 2
-triangles, a metre from the tail's tip to the muzzle, feet on z 0, nose along +x) stand unturned in it, each at the middle
-of the small circle it ambles round as it grazes. Their vertex colours: R the surface (0 coat, 0.25 horn, hoof and
+its x and y the herd's own east and north. Each walker stands at the middle of its grazing circle, nose along +x.
+The starting foot, lift and path are individual functions of Seed. The path bends inside the grazing disk by at most
+a quarter of a body length. During stance each hoof retains its touchdown offset, interpolating to the next during swing.
+The runner takes just the two opposing phases of the hind pair. Their vertex colours are R the surface (0 coat, 0.25 horn, hoof and
 muzzle, 0.5 tail), G the flex (a leg's 0 at the hip to 1 at the hoof, the neck's and head's 0 at the root to 1 at the
 muzzle, the tail's from its root), B a leg's place in the gait (0 hind left, 0.25 fore left, 0.5 hind right, 0.75 fore
 right), A the joint (0 rigid, 0.25 tail, 0.375 neck, 0.75 leg); UV its place along the body (U from the rump) and up it
@@ -281,37 +282,114 @@ float glit = 0.0;
 }
 [branch] if (Walkers > 0.5)
 {
-    // A herd's walker (SlonkFauna::Walker): its coat from its pigment, countershaded, its legs darkening to the hooves, a
-    // share of the coats pied with white patches of their own, the tail, horns, hooves and muzzle dark.
+    // X and Z in the animal's rest pose. Neither its gait nor the planet's
+    // rotation can pull the markings across the skin.
     float wleg = (VCA > 0.65 && VCA < 0.85) ? 1.0 : 0.0;
     float wtail = (VCA > 0.15 && VCA < 0.35) ? 1.0 : 0.0;
+    float wface = (VCA > 0.3 && VCA < 0.45) ? 1.0 : 0.0;
     float wdark = saturate(1.0 - abs(VC.r - 0.25) * 8.0);
-    float3 coat = Pigment * (0.85 + 0.3 * frac(Seed * 11.3));
-    float3 wcol = coat * lerp(1.15, 0.9, saturate(UV.y));
-    wcol *= lerp(1.0, 0.6, wleg * VC.g);
-    float pied = frac(Seed * 17.7) < 0.2 ? 1.0 : 0.0;
-    float patch = sin(UV.x * 21.0 + Seed * 37.0) * sin(UV.y * 11.0 + Seed * 23.0) + 0.3 * sin(UV.x * 47.0 + UV.y * 13.0 + Seed * 7.0);
-    wcol = lerp(wcol, float3(0.72, 0.7, 0.66), pied * step(0.35, patch) * (1.0 - wleg) * (1.0 - wtail));
-    wcol = lerp(wcol, coat * 0.45, wtail);
-    wcol = lerp(wcol, float3(0.045, 0.04, 0.035), wdark);
+    float wlight = saturate(1.0 - abs(VC.r - 0.625) * 8.0);
+    float3 coat = Pigment * (0.82 + 0.36 * frac(Seed * 11.3));
+    float3 cream = lerp(coat, float3(.89,.79,.60), .52);
+    float2 q = UV * float2(1.0,.60);
+    float idCoat = frac(Seed * 17.7);
+    float2 wpatt = q + float2(.20,.16) * Seed;
+    float pixels = 100.0 * max(Size, .1) * PxPerRad / max(length(WP - ViewPos), 1.0);
+    float detail = smoothstep(35.,145.,pixels);
+    float wgrain = 0.0;
+    float3 wcol = coat;
+    Rough = 0.82;
+    [branch] if (Carapace > 0.5)
+    {
+        // The trailing edge of a scute is darker than its raised lip.
+        float arch = (q.y - .28) * (q.y - .28);
+        float segment = frac(9.0 * (q.x + 1.9 * arch) + .35);
+        float seam = smoothstep(.33,.5,abs(segment-.5));
+        float lip = smoothstep(.65,.87,segment) * (1.0-smoothstep(.87,.98,segment));
+        float facets = .5 + .5 * sin(45.0*wpatt.y+4.0*sin(22.*wpatt.x));
+        float3 jade = lerp(coat.gbr, float3(.16,.52,.46), .32);
+        float3 shell = lerp(coat, jade, .15 + .4 * facets);
+        shell = lerp(shell, cream, .64 * lip * detail);
+        shell *= 1.0 - .67 * seam * detail;
+        wcol = lerp(shell, coat * (.75-.46*VC.g), wleg);
+        wcol *= lerp(.53,1.23,smoothstep(.08,.37,q.y));
+        Rough = lerp(.28+.26*seam*detail,.53,wleg);
+    }
+    else
+    {
+        float bend = sin(wpatt.x*16.+Seed*31.) + .46*sin(wpatt.y*42.+wpatt.x*27.);
+        float edge = q.y - .019*bend;
+        float back = smoothstep(.37,.59,edge);
+        float bib = (1.-smoothstep(.24,.37,edge))*(1.-wleg);
+        float stripe = sin(57.*wpatt.x + 3.6*bend + 7.*wpatt.y);
+        float flank = smoothstep(.18,.34,edge)*(1.-smoothstep(.53,.65,edge));
+        float2 spotUV = float2(wpatt.x*10.,wpatt.y*13.) + float2(.13*bend,.055*stripe);
+        float spotRadius = .16 + .07*frac(dot(floor(spotUV),float2(.67,.31))+Seed*14.);
+        spotUV.x += floor(spotUV.y)*.5;
+        float spots = 1.-smoothstep(spotRadius*.50,spotRadius,length(frac(spotUV)-.5));
+        float pie = sin(UV.x*21.+Seed*37.)*sin(UV.y*11.+Seed*23.)+.27*sin(UV.x*47.+UV.y*13.+Seed*7.);
+        float patch = idCoat < .21 ? smoothstep(.21,.43,pie) : (idCoat < .56 ? spots*flank*detail : 0.);
+        float bars = idCoat > .56 ? smoothstep(.10,.82,stripe) * smoothstep(.25,.50,edge) : 0.;
+        float mantle = (1.-wface)*(1.-wleg)*(1.-wtail);
+        wcol = lerp(coat*1.12,coat*.51,back);
+        wcol = lerp(wcol,cream,.69*bib);
+        wcol *= 1.-.65*bars*mantle*detail;
+        wcol = lerp(wcol,cream*1.25,patch*mantle);
+        wcol *= lerp(1.,.34,wleg*smoothstep(.46,.98,VC.g));
+        wcol = lerp(wcol, coat*.43, wtail);
+        // A pale blaze above the dark muzzle, fading under the jaw.
+        wcol = lerp(wcol, cream, wface*.73*smoothstep(.88,.975,q.x));
+        // Fine directional tufts. Fade both the grain and its specular
+        // variation before individual strands become subpixel.
+        [branch] if (pixels > 110.)
+        {
+            float2 flow = float2(q.x, q.y-.20*q.x+.014*bend);
+            flow = lerp(flow, float2(q.y,q.x+.04*bend), wleg);
+            float2 hair = flow*float2(42.,196.) + Seed*71.;
+            float2 cell = floor(hair);
+            float4 h = dot(cell,float2(1.,137.)) + float4(0.,1.,137.,138.);
+            h = frac(h*.1031);
+            h *= h+33.33;
+            h = frac(h*(h+h));
+            float2 u = smoothstep(0.,1.,frac(hair));
+            float2 pairH = lerp(h.xz,h.yw,u.x);
+            wgrain = (lerp(pairH.x,pairH.y,u.y)-.5)*smoothstep(110.,440.,pixels);
+            wcol *= 1.+.52*wgrain;
+            Rough = .79+.16*wgrain;
+        }
+    }
+    wcol = lerp(wcol, float3(.031,.020,.018) + .065*coat, wdark);
+    Rough = lerp(Rough, .41, wdark);
+    wcol = lerp(wcol,cream,wlight);
+    // The nostril and the narrow seam between the lips stay matte.
+    if (VC.r > .79 && VC.r < .91)
+    {
+        wcol = float3(.011,.006,.005);
+        Rough = .83;
+    }
+    // The eye dome has its own radial UVs, independent of body size.
+    [branch] if (VC.r > .94)
+    {
+        float2 eye = UV*2.-1.;
+        float radius = length(eye);
+        float pupil = 1.-smoothstep(.40,.51,length(eye*float2(.83,1.32)));
+        float ring = (1.-smoothstep(.66,.84,radius))*(1.-pupil);
+        float3 iris = lerp(float3(.49,.213,.042),float3(.14,.64,.56),saturate(Carapace));
+        float glint = 1.-smoothstep(.06,.19,length(eye-float2(.25,.31)));
+        wcol = float3(.009,.006,.006)+iris*ring*(.80-.45*eye.y)+glint*.88;
+        Rough = .14;
+        // Both eyes share a clock. The lids cover the glint and leave a dark seam.
+        float rate = (611. + floor(Seed * 519.)) / 3600.;
+        float dt = abs(frac(T * rate + Seed * 19.21) - .5) / rate;
+        float opening = smoothstep(.022,.128,dt);
+        float lid = smoothstep(opening * 1.13 - .09, opening * 1.13, abs(eye.y));
+        wcol = lerp(wcol,coat*(.15+.71*smoothstep(.015,.15,abs(eye.y))),lid);
+        Rough = lerp(Rough,.81,lid);
+    }
     // Fading out over the last fifth of its fade, a walker at a time by a number of its own that holds from frame to
     // frame (a speck far off is drawn whole or not at all, as the temporal upscaler needs a speck to be).
     float wfade = FadeFar > 0.0 ? saturate((FadeFar - length(WP - ViewPos)) / (0.2 * FadeFar)) : 1.0;
     Mask = wfade > frac(Seed * 91.37 + 0.13) ? 1.0 : 0.0;
-    Rough = 0.85;
-    [branch] if (Carapace > 0.5)
-    {
-        // An insectoid's carapace (its plan's, WalkerCarapace): banded across its plates, dark seams between them, darker
-        // underneath and catching the light on its back, its legs darkening to its feet; no pied coat; glossier than a coat.
-        // Fixed on its body, so nothing in it moves from frame to frame.
-        float wband = frac(UV.x * 11.0 + 0.5);
-        float wseam = 1.0 - smoothstep(0.0, 0.12, wband) * (1.0 - smoothstep(0.82, 1.0, wband));
-        float3 wcar = coat * lerp(0.7, 1.1, saturate(UV.y * 2.0));
-        wcar *= lerp(1.0, 0.45, wseam * (1.0 - wleg));
-        wcar *= lerp(1.0, 0.55, wleg * VC.g);
-        wcol = lerp(wcar, float3(0.03, 0.028, 0.025), wdark);
-        Rough = lerp(0.32, 0.6, wleg);
-    }
     Sub = float3(0.0, 0.0, 0.0);
     // Its glow organs, pale by day and lit at night (none on an Earth grazer, whose glow is 0), the fainter by the square
     // of the speck floor's growth of it (as the vertex shader grows it: SlonkFauna::GlowSpeckDim), so all the light it
@@ -751,7 +829,10 @@ WPO_CODE = r"""
     float wyaw = wyc + wtr * wdy;
     // Its strides walked: round its circle and with the herd (its turns' steps among them), the exact integral of each
     // rate; and how fast it walks.
-    float wstr = wst + wdist / ls;
+    // The starting foot is independent of the animal's bearing on its grazing circle.
+    // Keep the same offset at every recorded pivot so stance never changes at a turn.
+    float wphase = frac(Seed * 17.37);
+    float wstr = wst + wdist / ls + wphase;
     float wv = spd + (wtr0 <= 0.0 ? ls * (6.0 * wt1 * (1.0 - wt1) / 0.35) / wps : 0.0);
     // Its head: down in the grass as it grazes, looking up now and then (a whole number of times an hour); carried as it
     // walks, a little higher at a trot; up and alert while it is frightened.
@@ -760,8 +841,27 @@ WPO_CODE = r"""
     float walarm = (Startled > 0.5 ? 1.0 : 0.0) * saturate((1.0 - smoothstep(20.0, 120.0, wpa)) * 3.0) * smoothstep(0.0, 0.3, woa);
     float wlc = frac(T * ((60.0 + floor(frac(Seed * 9.13) * 90.0)) / 3600.0) + Seed * 7.7);
     float wlook = smoothstep(0.0, 0.03, wlc) * (1.0 - smoothstep(0.09, 0.12, wlc));
-    float wpitch = lerp(lerp(-1.25, -0.35, wlook), lerp(-0.1, 0.05, smoothstep(1.5, 2.5, wtr >= 1.0 ? spd : 0.0)), wtr);
+    // The member can pause between mouthfuls, stand at ease or raise its head.
+    // Whole cycles per hour keep the periodic material clock continuous.
+    float wrest = smoothstep(0.59, 0.66, wlc) * (1.0 - smoothstep(0.85, 0.92, wlc));
+    float wbite = sin(6.2831853 * frac(T * ((590.0 + floor(Seed * 371.0)) / 3600.0) + Seed));
+    float wbreath = sin(6.2831853 * frac(T * ((720.0 + floor(Seed * 368.0)) / 3600.0) + Seed * 5.3));
+    float wfeed = -1.16 + 0.065 * wbite + 0.024 * wbreath;
+    float wgraze = lerp(lerp(wfeed, -0.42 + 0.035 * wbreath, wrest), 0.03, wlook);
+    float wpitch = lerp(wgraze, lerp(-0.1, 0.05, smoothstep(1.5, 2.5, wtr >= 1.0 ? spd : 0.0)), wtr);
     wpitch = lerp(wpitch, 0.25, walarm);
+    // Wander inward from the grazing circle. Columns are current, previous and next
+    // touchdown. Stay inside the original clearance disk even at the fullest stride.
+    float wstepPhase = frac(wstr - VC.b);
+    float3 wback = float3(0.0, wstepPhase, wstepPhase - 1.0) * ls;
+    float3 wsince = (wdist - wmps) - wback;
+    float3 wstop = wpsg > 0.0 ? float3(0,0,0) : max(wsince, 0.0);
+    float3 walong = wpsg > 0.0 ? wsince - 4.0 : SDX + min(wsince, 0.0);
+    // StepHerd clamps the turn history at 1 km. Fade before it starts moving.
+    float3 wrun = smoothstep(0.0, 4.0, walong) * (1.0 - smoothstep(0.0, 2.0, wstop)) * (1.0 - smoothstep(950.0, 990.0, walong));
+    float3 wdrift = (wtr0 > 0.0 ? min(0.45, 0.25 * s / wrho) : 0.0) * wrun
+        * (0.5 + 0.5 * sin(walong * (0.31 + 0.22 * frac(Seed * 13.27)) + Seed * 37.0));
+    float winset = wdrift.x;
     float3 p = LP;
     if (VCA > 0.65 && VCA < 0.85)
     {
@@ -800,14 +900,16 @@ WPO_CODE = r"""
         wago.y = wago.x + 4.0 / ls;
         wago.z = wago.y + wbetween;
         wago.w = wago.z + 4.0 / ls;
-        float3 wph = frac(float3(wsr0 + (wmps + 4.0) / ls, wsr0 + wmps / ls, wat2) - VC.b);
+        float3 wph = frac(float3(wsr0 + (wmps + 4.0) / ls, wsr0 + wmps / ls, wat2) + wphase - VC.b);
         // The ways the body has gone, a stride of each ahead (m) and round (radians): the turn before (stepping round where
         // it stands), between, the latest turn, after (grazing round its circle, walking with the herd as its way turns).
         float wgr = wsg * ls / wrho;
         float wwk = SDY * ls;
         float4 wsa4 = float4(0.0, ls, 0.0, ls);
         float4 wsr4 = float4(wdy0 * ls / 4.0, wpsg > 0.0 ? wgr : wwk, wpsg * wdyp * ls / 4.0, wpsg > 0.0 ? wwk : wgr);
-        float wlp = frac(wstr - VC.b);
+        float wlp = wstepPhase;
+        // Carry a planted foot at its touchdown offset. Change lanes in swing only.
+        winset = lerp(winset, lerp(wdrift.y, wdrift.z, smoothstep(0.6, 1.0, wlp)), VC.g);
         bool wsw = wlp >= 0.6;
         // Where the foot put down is, in the body's frame: in the stance it is in, or for a foot in the air the one it
         // lifted from as it was then (wl of its strides after it was put down, wsh strides ago): put down half a stance
@@ -861,7 +963,7 @@ WPO_CODE = r"""
             float wqb = saturate((wph.y - 0.6) / 0.4);
             float wh = wlf ? saturate((wqs - wqb) / max(1.0 - wqb, 1e-3)) : 1.0;
             wfoot = lerp(wfoot, lerp(waim[0], waim[1], wh * wh * (3.0 - 2.0 * wh)), wsq);
-            wzf = Lift * sin(3.14159265 * wqs) * smoothstep(0.03, 0.25, wv);
+            wzf = Lift * (0.78 + 0.22 * frac(Seed * 23.71)) * sin(3.14159265 * wqs) * smoothstep(0.03, 0.25, wv);
         }
         p.x += wfoot.x * VC.g;
         p.y += wfoot.y * VC.g;
@@ -871,6 +973,24 @@ WPO_CODE = r"""
     {
         // The neck and head, turned about the neck's root (its plan's, NeckX and NeckZ: the Earth grazer's 14 and 40), the
         // root itself held to the body, by its plan's share of the Earth grazer's swing (PitchK).
+        // Separate closed jaw and ear surfaces. Apply local motion before turning the head.
+        if (abs(VC.r - 0.59) < 0.01)
+        {
+            float wchew = 6.2831853 * frac(T * ((4011.0 + floor(Seed * 1823.0)) / 3600.0) + Seed * 7.0);
+            float wfeedK = (1.0 - wtr) * (1.0 - walarm) * (1.0 - wrest) * (1.0 - wlook) * smoothstep(34.0, 47.0, LP.x);
+            p.z -= wfeedK * (0.64 - 0.64 * cos(wchew));
+            p.y += wfeedK * 0.46 * sin(wchew);
+        }
+        else if (abs(VC.r - 0.72) < 0.01)
+        {
+            float wside = LP.y < 0.0 ? -1.0 : 1.0;
+            float wfreq = (853.0 + floor(frac(Seed * 31.11 + wside * 0.24) * 984.0)) / 3600.0;
+            float wtick = frac(T * wfreq + Seed * 3.9 + wside * 0.18) / wfreq;
+            float wflick = smoothstep(0.0, 0.09, wtick) * (1.0 - smoothstep(0.09, 0.39, wtick)) * smoothstep(0.0, 8.0, 33.0 - LP.x);
+            p.x -= 3.1 * wflick;
+            p.y += 2.2 * wside * wflick;
+            p.z -= 2.0 * wflick;
+        }
         float wa = wpitch * PitchK * smoothstep(0.0, 0.3, VC.g);
         float wrx = p.x - NeckX;
         float wrz = p.z - NeckZ;
@@ -884,6 +1004,21 @@ WPO_CODE = r"""
         // The tail swishes, a whole number of times an hour.
         p.y += VC.g * 10.0 * sin(6.2831853 * frac(T * ((400.0 + floor(frac(Seed * 2.71) * 500.0)) / 3600.0) + Seed * 1.9));
     }
+    // Load the shoulders and pelvis in opposition. Fade motion down each leg,
+    // leaving planted feet stationary and the terrain sample at the final position.
+    float wload = smoothstep(0.1, 2.6, wv) * wtr;
+    float wbeat = 6.2831853 * frac(wstr);
+    float wrock = sin(wbeat);
+    float wrebound = -cos(2.0 * wbeat - 0.72);
+    float widle = (1.0 - wtr) * (1.0 - walarm);
+    float wmass = smoothstep(2.0, 19.0, LP.z) * ((VCA > 0.65 && VCA < 0.85) ? (1.0 - VC.g) : 1.0);
+    float wfore = smoothstep(-29.0, 20.0, LP.x);
+    float whead = (VCA > 0.3 && VCA < 0.45) ? VC.g : 0.0;
+    float wrise = wload * (1.25 * wrebound + (wfore - 0.5) * 1.8 * wrock) * (1.0 - 0.64 * whead);
+    float wsettle = widle * (0.36 * wbreath - 1.7 * wrest);
+    p.z += wmass * (wrise + wsettle + LP.y * 0.035 * wrock * wload);
+    p.y += wmass * (0.98 * wrock * wload + LP.y * 0.024 * wbreath * widle);
+    p.x += wmass * (wload * (0.5 - wfore) * wrebound + whead * widle * 0.65 * wbite);
     // The speck floor: no shorter than 3 pixels far off, at most four times its size, grown from its feet.
     float wpx = s * 100.0 * PxPerRad / max(length(WP - ViewPos), 1.0);
     p *= clamp(3.0 / max(wpx, 0.001), 1.0, 4.0);
@@ -891,7 +1026,7 @@ WPO_CODE = r"""
     float wcy = cos(wyaw);
     float wsy = sin(wyaw);
     p = float3(p.x * wcy - p.y * wsy, p.x * wsy + p.y * wcy, p.z);
-    p.xy += wcirc / s;
+    p.xy += wcirc * ((1.0 - winset) / s);
     // On the drawn ground under each vertex, over its herd's plane: bilinear over the grid of its heights, each corner
     // made from the three nodes beside it, held at the grid's edge beyond it.
     float hg[25];

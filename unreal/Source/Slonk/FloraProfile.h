@@ -15,6 +15,9 @@ struct FPlanetStyle;
 
 namespace SlonkFlora
 {
+	/** Apply once to a freshly rolled tree or giant, before measuring its crown and foot. */
+	SLONK_API FFloraForm GrowthHabit(FFloraForm F);
+
 	/** The strange plans a role can depart to: SlonkFlora::AlienPlan(0..NumAlienPlans-1). */
 	constexpr int32 NumAlienPlans = 4;
 	SLONK_API EFloraPlan AlienPlan(int32 Index);

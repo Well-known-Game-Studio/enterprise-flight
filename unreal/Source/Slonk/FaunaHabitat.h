@@ -112,6 +112,8 @@ namespace SlonkFauna
 		/** slonk.Fauna.Density: scales the share of the habitat's cells that hold a group. */
 		float Density = 1.f;
 		uint32 KindMask = AllKinds;
+		/** Allow packs and small colonies in addition to the reference grazing populations. */
+		bool bMixedWildlife = false;
 		/** Whether the world has towns (APlanetBody::HasCities), and whose: the herds keep their loops out of them. */
 		bool bTowns = false;
 		FCivilization People;
@@ -203,6 +205,7 @@ namespace SlonkFauna
 		 *  glow. */
 		int32 Members = 0;
 		float SpanM = 0.4f;
+		Walker::ERole Role = Walker::ERole::Grazer;
 		float SpacingM = 1.f;
 		float FlapHz = 4.f;
 		FLinearColor Pigment = FLinearColor::Gray;
@@ -677,6 +680,7 @@ namespace SlonkFauna
 		/** A galloping kind's: how long its gallop takes to come on from a stand, s (at its fastest that long in): its
 		 *  kind's FleeRiseSec if 0, a herd's own (SlonkFauna::HerdRiseSec) once it is startled. */
 		double RiseSec = 0.0;
+		double FlightScale = 1.0; // A shorter dash for short-legged wildlife.
 		/** A herd fleeing along its own loop rather than off it (no dry way off it): its flight FleeCm along the loop, the
 		 *  loop's own way (1) or against it (-1); 0 for a flight straight off along Dir. */
 		int32 LoopWay = 0;
@@ -709,6 +713,9 @@ namespace SlonkFauna
 	 *  startle holds it where it stood (FPanic::bHold), its path's own walk since the startle held back, let go as its
 	 *  gallop comes on and as it comes back (exactly zero by its LiveSec). */
 	SLONK_API FVector HerdFrightOffset(const FFaunaGroup& G, const FFaunaKindDesc& D, const FPanic& P, double RadiusCm, double Now);
+	/** Offset for StepHerd's one-second heading probe, looking past a long standing turn. */
+	SLONK_API FVector HerdFrightAhead(const FFaunaGroup& G, const FFaunaKindDesc& D, const FPanic& P, double RadiusCm, double Now);
+
 	/** How many strides a second a herd's shortest walkers take at most at its fastest gallop: their stride is a share of
 	 *  their length at every gait, so a herd of smaller walkers gallops the slower (from about 8 m/s for the smallest to
 	 *  its kind's 11.5 for the largest), and a hoof's swing (the last 0.4 of its stride) always outlasts a frame at 30

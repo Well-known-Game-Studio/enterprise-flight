@@ -395,6 +395,17 @@ SlonkScatter::FHabitat SlonkScatter::HabitatAt(const FPlanetTerrainParams& P, co
 	return H;
 }
 
+// A meadow spans many cells. Sample it in planet space so adjacent chunks
+// and different levels of detail agree on both the clearings and their edges.
+static double UnderstoryGrowth(const FPlanetTerrainParams& P, const FVector& Up)
+{
+	const FVector Pos = Up * (P.RadiusCm / 990.0);
+	const FVector Offset = P.Seed * 4.3 + FVector(19.7, 3.3, 41.1);
+	const double Meadow = SlonkTerrain::Fbm(Pos + Offset, 2);
+	const double Tufts = SlonkTerrain::Fbm(Pos * 4.7 - Offset, 1);
+	return SlonkScatter::SmoothStep(-.33, .28, Meadow + .38 * Tufts);
+}
+
 int32 SlonkScatter::SpeciesAt(const FPlanetTerrainParams& P, const FFloraProfile& Flora, int32 First, const FVector& Up, double Mix)
 {
 	const int32 Second = SlonkFlora::SecondOfRole(First);
@@ -1054,6 +1065,13 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 				// A species' own height against its class's: the conifer stands a little taller than the broadleaf.
 				double H = Cl.MinCm * FMath::Pow(Cl.MaxCm / Cl.MinCm, FMath::Pow(D.Next(), 1.3));
 				H *= Kind.Height;
+				if (S.bPatchyCover && Cl.Kind == EClass::Grass)
+				{
+					const double Growth = UnderstoryGrowth(P, Sp.Up);
+					// Reuse the density draw so a clearing never moves other plants.
+					if (Draw >= Density * (.18 + .82 * Growth)) { continue; }
+					H *= .42 + .76 * Growth;
+				}
 				// Near the treeline what grows is stunted; reeds stand shorter toward their bed's edge, and where their water is
 				// salt they are the salt marsh's, a third as tall (half a metre to a metre).
 				const double Salty = bReed ? SmoothStep(0.05, 0.3, Sp.Brackish) : 0.0;
@@ -1289,7 +1307,8 @@ void SlonkScatter::ScatterChunk(const FPlanetTerrainParams& P, const FScatterSet
 			// As wide as the painted dot, a little over half as tall by its species' own height; the Earth's bush's crown
 			// is 110 cm across at unit scale, and every species' mesh says its own.
 			const double Wide = DotR * 2.0 * FMath::Lerp(0.95, 1.15, D.Next());
-			const double H = Wide * FMath::Lerp(0.55, 0.85, D.Next()) * Kind.Height;
+			const double Crown = S.bPatchyCover ? .62 + .53 * UnderstoryGrowth(P, Sp.Up) : 1.;
+			const double H = Wide * FMath::Lerp(0.55, 0.85, D.Next()) * Kind.Height * Crown;
 			const FQuat Rot = StandingFrame(Sp, 0.25, 6.0, D);
 			// The Earth's bush by the very division it always was (a divisor the compiler knows is not one it is handed).
 			const FVector Scale = Kind.Form.Plan == EFloraPlan::Bush ? FVector(Wide / 110.0, Wide / 110.0 * FMath::Lerp(0.85, 1.1, D.Next()), H / SlonkPlants::UnitCm)

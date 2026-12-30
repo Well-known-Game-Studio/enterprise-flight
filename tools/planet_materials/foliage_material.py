@@ -88,6 +88,32 @@ float3 bark = StemColor * (0.8 + 0.4 * frac(Seed * 13.1));
 // Tips and outer leaves catch more light than the inside of a crown; a dry plant yellows.
 float3 leaf = Tint * (0.8 + 0.4 * rnd) * lerp(0.75, 1.15, sway);
 leaf = lerp(leaf, leaf * float3(1.15, 1.0, 0.55), Dry * 0.5);
+// Gloss identifies the alien tissue selected by SlonkFlora::LookOf.
+// A blade's UV runs up its midrib. Caps and tubes wrap the same U around
+// the stalk, so their ribs meet across the UV seam.
+float polish = 0.0;
+[branch] if (Gloss > .01 && part > .99 && kind < .2)
+{
+    float level = saturate(UV.y);
+    float across = abs(UV.x-.5)*2.;
+    float pixelSize = 100.0*max(SZ,.05)/max(length(WP-ViewPos),1.);
+    float fine = smoothstep(.025,.16,pixelSize);
+    float vein = 1.-smoothstep(.016,.088,across);
+    float fold = frac(8.*level - 2.4*across + .33*rnd);
+    float pinnae = smoothstep(.37,.5,abs(fold-.5));
+    float rim = smoothstep(.64,.94,across);
+    float tip = smoothstep(.46,.96,level);
+    float3 litTip = lerp(leaf.gbr, float3(.98,.61,.16),.53);
+    float3 coldTip = lerp(leaf.brg,float3(.46,.93,.95),.35);
+    float3 accent = Gloss < .2 ? litTip : (Gloss < .52 ? coldTip : (Gloss < .82 ? litTip.brg : coldTip));
+    float2 dots = frac(UV*float2(7.,5.)+float2(.5*floor(level*5.),rnd))-.5;
+    float spores = (1.-smoothstep(.09,.22,length(dots)))*smoothstep(.18,.52,level);
+    float pattern = Gloss < .2 ? spores : (Gloss < .52 ? .55*pinnae : (Gloss < .82 ? .72*rim : .63*step(.5,UV.x)));
+    leaf *= .32 + .63*smoothstep(.0,.6,level);
+    leaf = lerp(leaf,accent*.80,saturate(.56*tip+.17*rim+.53*pattern*fine));
+    leaf += (.29*vein+.055*pinnae)*fine*(accent+.09);
+    polish = .075*vein*fine + .045*rim;
+}
 float3 col = lerp(bark, leaf, part);
 // A strange plant's glow: marks laid in its own UV (spots, ribs, its rims, or all of it), lit at night and breathing,
 // pale by day. Far off, where a mark is smaller than a pixel, it glows as the marks would on the whole.
@@ -111,7 +137,7 @@ float3 emis = float3(0.0, 0.0, 0.0);
 Emis = emis;
 float snow = Snow * saturate(dot(normalize(N), normalize(PlantUp)) * 1.6 - 0.3);
 col = lerp(col, IceColor, snow);
-Rough = lerp(lerp(lerp(0.88, 0.62, part), 0.12, Gloss), 0.55, snow);
+Rough = lerp(lerp(lerp(0.88, 0.62, part), 0.12, Gloss) - polish, 0.55, snow);
 Sub = leaf * 0.55 * part * (1.0 - snow) * Translucence;
 return col;
 """

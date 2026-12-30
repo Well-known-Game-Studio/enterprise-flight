@@ -56,6 +56,8 @@ struct FScatterSettings
 	double FadeEdges = 3.0;
 	/** At most this many of each class's far levels are used (0: each class on its own levels alone, as it ends). */
 	int32 MaxFarLevels = 8;
+	/** Group low vegetation into patches. Off for uniform reference scatters. */
+	bool bPatchyCover = false;
 };
 
 namespace SlonkScatter

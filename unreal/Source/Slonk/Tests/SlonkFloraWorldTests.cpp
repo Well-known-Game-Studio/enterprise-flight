@@ -292,6 +292,36 @@ bool FSlonkFloraPigmentTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkGrowthHabitTest, "Slonk.Flora.GrowthHabits", SLONK_TEST_FLAGS)
+bool FSlonkGrowthHabitTest::RunTest(const FString&)
+{
+	using namespace SlonkFloraTestHelpers;
+	for (const EFloraPlan Plan : AllStrangePlans)
+	{
+		for (const EFloraClass Class : { EFloraClass::Tree, EFloraClass::Giant })
+		{
+			TSet<uint32> Habits;
+			for (uint16 Variant = 40; Variant < 44; ++Variant)
+			{
+				const FFloraForm Seed = FormAt(Plan, Class, .5f, 3, Variant);
+				FFloraForm Growth = SlonkFlora::GrowthHabit(Seed);
+				TestTrue(TEXT("The same genome grows the same way"), Growth == SlonkFlora::GrowthHabit(Seed));
+				for (int32 L = 0; L < 3; ++L)
+				{
+					UE::Geometry::FDynamicMesh3 M;
+					TestTrue(TEXT("Grows within the geometry budget"), SlonkPlants::BuildLod(Growth, L, M)
+						&& M.TriangleCount() > 0 && M.TriangleCount() <= SlonkPlants::MaxTriangles(Class, L));
+				}
+				// Check structural differences even with random placement factored out.
+				Growth.Variant = 0;
+				Habits.Add(Growth.Hash());
+			}
+			TestEqual(TEXT("Four growth habits per plan and class"), Habits.Num(), 4);
+		}
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkFloraFormsTest, "Slonk.Flora.Forms", SLONK_TEST_FLAGS)
 bool FSlonkFloraFormsTest::RunTest(const FString& Parameters)
 {
@@ -314,9 +344,12 @@ bool FSlonkFloraFormsTest::RunTest(const FString& Parameters)
 			const bool bTall = Class == EFloraClass::Tree || Class == EFloraClass::Giant;
 			for (const float At : { 0.f, 0.5f, 1.f })
 			{
-				for (int32 Parts = 0; Parts <= 4; ++Parts)
+				// Exercise both the original and the folded-leaf understory at every part count.
+				for (int32 Sample = 0; Sample < (bTall ? 5 : 10); ++Sample)
 				{
-					const FFloraForm Form = FormAt(Plan, Class, At, Parts, 1);
+					const int32 Parts = Sample % 5;
+					const uint16 Variant = Sample < 5 ? 1 : 3;
+					const FFloraForm Form = FormAt(Plan, Class, At, Parts, Variant);
 					++Forms;
 					if (SlonkPlants::NumLods(Form) != (bTall ? 4 : 3)) { ++BadLods; }
 					FBox Box0(ForceInit);
@@ -348,6 +381,15 @@ bool FSlonkFloraFormsTest::RunTest(const FString& Parameters)
 						if (Bark < 0.99 || Leaf < 0.9) { ++BadFacing; }
 						if (Lod == 0)
 						{
+							if (!bTall && Variant == 3)
+							{
+								// Four triangles per folded blade, four more for a shaped tip and ten for a flower stalk.
+								const bool Bush = Class == EFloraClass::Shrub;
+								const int32 Expected = Plan == EFloraPlan::StalkCap ? (Bush ? 190 : 94)
+									: Plan == EFloraPlan::Fan ? (Bush ? 252 : 84)
+									: Plan == EFloraPlan::Tubes ? (Bush ? 208 : 88) : (Bush ? 256 : 96);
+								TestEqual(TEXT("Both halves of each leaf are present"), M.TriangleCount(), Expected);
+							}
 							Box0 = Box;
 							const double Wide = SlonkPlants::CrownWideCm(Form);
 							Narrowest = FMath::Min(Narrowest, Wide);
@@ -356,7 +398,7 @@ bool FSlonkFloraFormsTest::RunTest(const FString& Parameters)
 							if (FMath::Abs(2.0 * Far - Wide) > 1.0 || Wide < 29.9 || Wide > 150.1) { ++BadWidth; }
 							UE::Geometry::FDynamicMesh3 Again, Sibling;
 							SlonkPlants::BuildLod(Form, 0, Again);
-							SlonkPlants::BuildLod(FormAt(Plan, Class, At, Parts, 977), 0, Sibling);
+							SlonkPlants::BuildLod(FormAt(Plan, Class, At, Parts, static_cast<uint16>(Variant + 976)), 0, Sibling);
 							const uint32 Crc = MeshCrcOf(M);
 							Unsteady += Crc == MeshCrcOf(Again) ? 0 : 1;
 							Alike += Crc == MeshCrcOf(Sibling) ? 1 : 0;
@@ -402,6 +444,54 @@ bool FSlonkFloraFormsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("and another seed another"), Alike, 0);
 	TestEqual(TEXT("a far crown for a tree and a giant, closed and within the plant, none for a tuft or a bush"), BadCrown, 0);
 	TestEqual(TEXT("a capsule round a tree's and a giant's stalk, within the plant"), BadTrunk, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkFloraPatchTest, "Slonk.Flora.Understory", SLONK_TEST_FLAGS)
+bool FSlonkFloraPatchTest::RunTest(const FString&)
+{
+	using namespace SlonkFloraTestHelpers;
+	namespace Slot = SlonkFlora::Slot;
+	const FPlanetTerrainParams P = FloraWorld();
+	const int32 D = DepthOf(P, 1600.);
+	const FScatterSettings Base = LivingWith(FFloraProfile());
+	FScatterSettings Patched = Base;
+	Patched.bPatchyCover = true;
+	int32 Before = 0, After = 0, Changed = 0, Unstable = 0, Others = 0;
+	for (const FVector& Dir : Woods(P, 16))
+	{
+		int32 Face;
+		int64 X, Y;
+		if (!UPlanetTerrainComponent::ChunkAt(Dir, D, Face, X, Y)) { continue; }
+		FPlants A, B, Repeat;
+		BuildPlants(P, Base, Face, D, X, Y, A);
+		BuildPlants(P, Patched, Face, D, X, Y, B);
+		BuildPlants(P, Patched, Face, D, X, Y, Repeat);
+		Before += A.In(Slot::Cover);
+		After += B.In(Slot::Cover);
+		for (int32 M = 0; M < SlonkScatter::NumMeshes; ++M)
+		{
+			const auto& All = A.Xf[M];
+			const auto& Kept = B.Xf[M];
+			const auto& Again = Repeat.Xf[M];
+			if (Kept.Num() != Again.Num()) { ++Unstable; }
+			for (int32 I = 0; I < FMath::Min(Kept.Num(), Again.Num()); ++I)
+			{
+				if (!Kept[I].Equals(Again[I], 0.)) { ++Unstable; }
+			}
+			if (M == SlonkScatter::FloraMesh(Slot::Cover) || M == SlonkScatter::FloraMesh(Slot::Bush)) { continue; }
+			Others += All.Num();
+			if (All.Num() != Kept.Num()) { ++Changed; }
+			for (int32 I = 0; I < FMath::Min(All.Num(), Kept.Num()); ++I)
+			{
+				if (!All[I].Equals(Kept[I], 0.)) { ++Changed; }
+			}
+		}
+	}
+	AddInfo(FString::Printf(TEXT("Cover %d of %d, other instances %d"), After, Before, Others));
+	TestTrue(TEXT("patches thin the meadow"), After > 0 && After < Before && Others > 0);
+	TestEqual(TEXT("other scatter transforms are unchanged"), Changed, 0);
+	TestEqual(TEXT("identical scatter on rebuild"), Unstable, 0);
 	return true;
 }
 

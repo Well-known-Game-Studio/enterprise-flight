@@ -5,6 +5,43 @@
 #include "PlantMeshes.h"
 #include "ScatterSpot.h"
 
+// Related growth habits share the same seed, footprint fitting and LOD
+// budgets. Blend towards a habit so the genome still varies within each one.
+FFloraForm SlonkFlora::GrowthHabit(FFloraForm F)
+{
+	const uint8 Habit = F.Variant % 4;
+	if (!Habit || (F.Class != EFloraClass::Tree && F.Class != EFloraClass::Giant)) { return F; }
+	auto Bias = [](float Value, float Target) { return FMath::Lerp(Value, Target, .78f); };
+	switch (F.Plan)
+	{
+	case EFloraPlan::StalkCap: // solitary bell, stepped shelves, deep bowls
+		F.Parts = Habit == 1 ? 1 : Habit == 2 ? 4 : 2;
+		F.Arch = Bias(F.Arch, Habit == 1 ? 0.f : Habit == 2 ? .34f : 1.f);
+		F.Stem = Bias(F.Stem, Habit == 2 ? 0.f : .72f);
+		break;
+	case EFloraPlan::Fan: // upright blades, low rosette, broad parasol
+		F.Parts = Habit == 1 ? 1 : 4;
+		F.Arch = Bias(F.Arch, Habit == 1 ? .02f : Habit == 2 ? .47f : .97f);
+		F.Spread = Bias(F.Spread, Habit == 3 ? 1.f : .08f);
+		F.Stem = Bias(F.Stem, Habit == 3 ? .92f : 0.f);
+		break;
+	case EFloraPlan::Tubes: // spreading trumpets, narrow spires, outward sprays
+		F.Parts = Habit == 1 ? 1 : 4;
+		F.Lean = Bias(F.Lean, Habit == 2 ? .02f : .94f);
+		F.Arch = Bias(F.Arch, Habit == 1 ? 1.f : .08f);
+		F.Spread = Bias(F.Spread, Habit == 1 ? .98f : .05f);
+		break;
+	case EFloraPlan::Bulb: // solitary lantern, paired pods, crowded needles
+		F.Parts = Habit == 1 ? 1 : Habit == 2 ? 2 : 4;
+		F.Spread = Bias(F.Spread, Habit == 1 ? .97f : .08f);
+		F.Arch = Bias(F.Arch, Habit == 3 ? 1.f : .05f);
+		F.Lean = Bias(F.Lean, Habit == 2 ? .94f : .04f);
+		break;
+	default: break;
+	}
+	return F;
+}
+
 namespace SlonkFloraRoll
 {
 	/** A colour turned round the colour wheel, its saturation and brightness kept. */
@@ -196,6 +233,7 @@ FFloraProfile SlonkFlora::Roll(const FWorldGenome& G, EPlanetArchetype Type, uin
 		Sp.Form.Lean = U[3] * U[3] * 0.6f;
 		Sp.Form.Parts = (uint8)FMath::Min((int32)(U[4] * 5.f), 4);
 		Sp.Form.Variant = (uint16)FMath::Min((int32)(U[5] * 65536.f), 65535);
+		Sp.Form = GrowthHabit(Sp.Form);
 		Sp.Share = 0.4f + 0.6f * UShare;
 		switch (Sp.Form.Class)
 		{

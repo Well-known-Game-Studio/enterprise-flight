@@ -18,17 +18,30 @@ namespace UE::Geometry { class FDynamicMesh3; }
 
 namespace SlonkFaunaMeshes
 {
+	// Shared distance tiers. Herd animals prepend one close tier at runtime.
 	constexpr int32 NumLods = 3;
+	constexpr int32 GrazerBreeds = 4;
+	constexpr uint8 NumGrazerBuilds = GrazerBreeds + 4;
+	constexpr uint8 StalkerBuild = NumGrazerBuilds;
+	constexpr uint8 LongEarBuild = StalkerBuild + 1;
+	constexpr uint8 NumEarthBuilds = LongEarBuild + 1;
+	/** Build a rendered herd tier, including the close view at zero. Breed selects the Earth herd silhouette.
+	 *  Alien silhouettes follow the species genome. BuildLod alone builds the original shared distance shapes. */
+	SLONK_API bool BuildHerdLod(const FFaunaBodyPlan& Plan, uint8 Breed, int32 Lod, UE::Geometry::FDynamicMesh3& Out);
+	SLONK_API bool BuildCloseGrazer(const FFaunaBodyPlan& Plan, uint8 Breed, UE::Geometry::FDynamicMesh3& Out);
+	/** Optional four-legged grazer variant. The ornament bit is part of the mesh key. */
+	constexpr uint8 GrazerStudy = 4;
 	/** The mesh for a kind's body plan, its LOD screen sizes the kind's (SlonkFauna::FFaunaKindDesc::LodScreenSize):
 	 *  nullptr for a plan nothing is built for yet (only the winged fliers', the walkers', the finned fish's and the radial,
 	 *  tentacled jellies' so far: a bird of 60, 12 and 2 triangles, a four-winged flier of 92 to 96, 40 and 6, a
-	 *  membrane-winged one of 82 to 101, 42 to 50 and 6 (SlonkFauna::Wings); an Earth grazer of 150, 30 and 2, a six-legged
-	 *  grazer of 174 to 179, 32 and 5, an insectoid of 168 to 171, 38 and 4 (SlonkFauna::Walker::ShapeOf); a fish of 55, 19
+	 *  membrane-winged one of 82 to 101, 42 to 50 and 6 (SlonkFauna::Wings); a herd animal with four tiers
+	 *  (close, middle, distant, then a shared 2 to 5 triangle speck, see BuildHerdLod); a fish of 55, 19
 	 *  and 2, an eel of 82 or 84, 38 and 3, a spinefin of 63 or 66, 21 and 5 (SlonkFauna::FishForm); a jelly of 308 to 312,
-	 *  56 to 68 and 16: JellyTriangles). Cached by the plan, so a world makes one for each of its species. Transient and
+	 *  56 to 68 and 16: JellyTriangles). Cached by plan and, for Earth grazers, herd build. Transient and
 	 *  rooted, so it survives PIE sessions; never reference it from anything saved. A strange world's are let go once no
 	 *  world holds its plan (HoldPlans); the Earth's are kept for good. */
-	SLONK_API UStaticMesh* GetMesh(const FFaunaBodyPlan& Plan, EFaunaKind Kind);
+	SLONK_API UStaticMesh* GetMesh(const FFaunaBodyPlan& Plan, EFaunaKind Kind, uint64 GroupId = 0,
+	                               SlonkFauna::Walker::ERole Role = SlonkFauna::Walker::ERole::Grazer);
 	/**
 	 * The plans a holder (a world's fauna: UPlanetFaunaComponent, its profile's species) draws now, in place of those it
 	 * held before. Every cached mesh of a plan no holder holds, but an Earth plan's, is let go: out of the cache and the
@@ -40,6 +53,7 @@ namespace SlonkFaunaMeshes
 	SLONK_API void HoldPlans(const void* Holder, TConstArrayView<TPair<FFaunaBodyPlan, EFaunaKind>> Plans, bool bLetGoNow = true);
 	/** How many meshes of plans are cached now, and whether a plan's is. */
 	SLONK_API int32 NumCachedMeshes();
+	SLONK_API bool HasHerdMesh(const FFaunaBodyPlan& Plan, uint64 GroupId, SlonkFauna::Walker::ERole Role);
 	SLONK_API bool IsMeshCached(const FFaunaBodyPlan& Plan, EFaunaKind Kind);
 	/** A plan's LOD as built, for the tests: false if nothing is built for the plan. */
 	SLONK_API bool BuildLod(const FFaunaBodyPlan& Plan, int32 Lod, UE::Geometry::FDynamicMesh3& Out);
