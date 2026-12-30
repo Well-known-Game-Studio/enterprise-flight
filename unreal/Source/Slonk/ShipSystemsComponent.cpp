@@ -935,18 +935,18 @@ FString UShipSystemsComponent::ConnName() const
 	return O ? O->Speaker() : StationName(Conn);
 }
 
-float UShipSystemsComponent::WatchWits() const
+float UShipSystemsComponent::WitsAt(EStation Station) const
 {
 	const UCrewRosterSubsystem* R = Roster.Get();
-	const ECrewDepartment D = UCrewRosterSubsystem::DepartmentOf(EStation::Tactical);
-	return R ? WitsOf(R->Head(D), R->Second(D)) : WitsForTest;
+	const ECrewDepartment D = UCrewRosterSubsystem::DepartmentOf(Station);
+	return R ? WitsOf(R->Head(D), R->Second(D), Station) : WitsForTest;
 }
 
-float UShipSystemsComponent::WitsOf(const FCrewMember* Head, const FCrewMember* Second)
+float UShipSystemsComponent::WitsOf(const FCrewMember* Head, const FCrewMember* Second, EStation Station)
 {
 	// (With neither fit to stand it, somebody else has an eye on the board, and is slow.)
 	const FCrewMember* M = Head && Head->IsFit() ? Head : Second && Second->IsFit() ? Second : nullptr;
-	return M ? FMath::Clamp((UCrewRosterSubsystem::Able(*M, UCrewRosterSubsystem::SkillOf(UCrewRosterSubsystem::DepartmentOf(EStation::Tactical))) - 20.f) / 60.f, 0.f, 1.f) : 0.f;
+	return M ? FMath::Clamp((UCrewRosterSubsystem::Able(*M, UCrewRosterSubsystem::SkillOf(UCrewRosterSubsystem::DepartmentOf(Station))) - 20.f) / 60.f, 0.f, 1.f) : 0.f;
 }
 
 void UShipSystemsComponent::DivertPower(EShipSystem To)

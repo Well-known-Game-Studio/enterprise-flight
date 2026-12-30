@@ -96,8 +96,10 @@ FVector UStarshipWeaponsComponent::GetAimPoint() const
 
 void UStarshipWeaponsComponent::StartPhasers()
 {
-	bPhasersFiring = SlonkCloak::WeaponsFree(GetOwner()) && SlonkCloak::CanTrack(LockedTarget);
+	bPhasersFiring = SlonkCloak::WeaponsFree(GetOwner()) && SlonkCloak::CanTrack(LockedTarget); Burst = 0.f;
 }
+
+void UStarshipWeaponsComponent::FirePhasersFor(float Seconds) { StartPhasers(); Burst = bPhasersFiring ? Seconds : 0.f; }
 
 void UStarshipWeaponsComponent::StopPhasers()
 {
@@ -428,6 +430,7 @@ void UStarshipWeaponsComponent::LockNearest()
 void UStarshipWeaponsComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	if (Burst > 0.f && (Burst -= DeltaTime) <= 0.f) { StopPhasers(); }
 
 	// Drop the held trigger too. Blind fire needs a fresh command after loss of lock.
 	if ((IsValid(LockedTarget) && !SlonkCloak::CanTrack(LockedTarget)) || !SlonkCloak::WeaponsFree(GetOwner()))

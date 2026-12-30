@@ -1,0 +1,60 @@
+// Slonk - orders: every thing that a captain can have done from the bridge, by its name. A key, a click on a thing in the view, a
+// line of the corner display and the captain's own words ("twenty degrees to port") all come to the same order, which knows
+// whether it can be given just now, what there is against it if not, who carries it out and what they answer. Design in
+// docs/orders-design.md.
+#pragma once
+
+#include "CoreMinimal.h"
+#include "ShipSystemsComponent.h"
+
+class AStarshipPawn;
+
+namespace SlonkOrders
+{
+	/** An order as it is given: which, about what, and how much of it. */
+	struct FOrder
+	{
+		FName Id;
+		/** The ship, the world or the station that it is about. */
+		TWeakObjectPtr<AActor> Of;
+		/** How much: degrees up (A) and to starboard (B); a heading (A) and its mark (B); a share of full impulse, a warp factor; which
+		 *  shield, system, hail or board. */
+		double A = 0.0, B = 0.0;
+		/** A way through space, for the one that is pointed at. */
+		FVector Dir = FVector::ZeroVector;
+
+		FOrder() {}
+		explicit FOrder(const TCHAR* InId, AActor* InOf = nullptr, double InA = 0.0, double InB = 0.0) : Id(InId), Of(InOf), A(InA), B(InB) {}
+		bool operator==(const FOrder& O) const { return Id == O.Id && Of == O.Of && A == O.A && B == O.B && Dir == O.Dir; }
+		bool Is(const TCHAR* What) const { return Id == What; }
+	};
+
+	/** What there is to be said against it just now; nothing, when it can be given. */
+	SLONK_API FString Why(AStarshipPawn& Us, const FOrder& Order);
+	/** Give it. Who carries it out says so (bAloud), or why not; false when it is not done. */
+	SLONK_API bool Give(AStarshipPawn& Us, const FOrder& Order, bool bAloud = true);
+	/** How it is put: "Hail the Long Haul", "Come to 213 mark 15". And in a list that has the name of the thing at its head: "Hail". */
+	SLONK_API FString Say(AStarshipPawn& Us, const FOrder& Order);
+	SLONK_API FString Short(AStarshipPawn& Us, const FOrder& Order);
+	SLONK_API EStation Whose(const FOrder& Order);
+	SLONK_API TArray<FName> All();
+
+	/** What can be ordered of a thing now, what is likeliest first. */
+	SLONK_API TArray<FOrder> About(AStarshipPawn& Us, AActor* Thing);
+
+	/** The captain's words made an order of; false when nothing is to be made of them. */
+	SLONK_API bool Read(AStarshipPawn& Us, const FString& Said, FOrder& Out);
+	/** Said on the bridge: made out and given, or asked for again. */
+	SLONK_API bool Hear(AStarshipPawn& Us, const FString& Said);
+	/** What is meant by some words: a name, "her", "the station". */
+	SLONK_API AActor* Whom(AStarshipPawn& Us, const FString& Words);
+
+	/** A number that begins at a word: "213", "twenty five", "two one three", "six point five". Goes past it. */
+	SLONK_API bool ReadNumber(const TArray<FString>& Words, int32& At, double& Out);
+	/** "213 mark 15"; what is below the plane counts down from 360, as it always has. */
+	SLONK_API FString SayHeading(const FVector& Dir);
+	/** "one quarter impulse". */
+	SLONK_API FString SayShare(double Share);
+	/** What the bridge calls it in a sentence: "the Long Haul", "contact 3", "Vulcan". */
+	SLONK_API FString Named(AStarshipPawn& Us, const AActor* A);
+}

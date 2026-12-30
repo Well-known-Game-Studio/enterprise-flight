@@ -5,6 +5,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/HUD.h"
+#include "CornerDisplay.h"
 #include "StarshipHUD.generated.h"
 
 UENUM(BlueprintType)
@@ -94,6 +95,12 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "HUD|Nav")
 	TWeakObjectPtr<AActor> NavTarget;
 
+	/** The ship that the captain is speaking to, as the corner display has it. */
+	TWeakObjectPtr<AActor> OnChannel;
+	/** The corner display: the captain picks a tab. */
+	void PickTab(ECornerTab To) { Corner.Pick(To); }
+	const FCornerTurn& GetCorner() const { return Corner; }
+
 	UFUNCTION(BlueprintCallable, Category = "HUD|Nav") void ToggleNavMarkers() { bShowNavMarkers = !bShowNavMarkers; }
 	UFUNCTION(BlueprintCallable, Category = "HUD|Nav") void ToggleMinimap() { bShowMinimap = !bShowMinimap; }
 	UFUNCTION(BlueprintCallable, Category = "HUD|Nav") void CycleNavTarget();
@@ -125,6 +132,7 @@ public:
 	FLinearColor Warning = FLinearColor(1.f, 0.6f, 0.2f);
 
 private:
+	FCornerTurn Corner;
 	void GatherNavObjects(bool bForce = false);
 	void DrawNavMarkers(const AActor* Ship, float UIScale);
 	void ReadShip(const class AStarshipPawn& Ship, struct FFlightReadout& Out);

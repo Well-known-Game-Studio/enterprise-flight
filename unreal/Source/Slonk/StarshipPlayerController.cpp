@@ -622,17 +622,7 @@ void AStarshipPlayerController::OnImpulse4() { if (AStarshipPawn* Ship = GetStar
 void AStarshipPlayerController::OnAllStop()
 {
 	if (APersonPawn* Person = GetPerson()) { Person->Brake(); return; }
-	if (AStarshipPawn* Ship = GetStarship())
-	{
-		// All stop ends the autopilot's leg: left on, it would go to warp again once the drive was idle.
-		if (Ship->AutopilotState != 0) { Ship->SetAutopilot(0, 0.0, 0.f); }
-		Ship->Movement->EndScriptedFlight();
-		Ship->Movement->SetThrottle(0.0);
-		if (Ship->WarpDrive && Ship->WarpDrive->IsWarpEngaged())
-		{
-			Ship->WarpDrive->DisengageWarp();
-		}
-	}
+	if (AStarshipPawn* Ship = GetStarship()) { Ship->AllStop(); }
 }
 
 void AStarshipPlayerController::OnReverse()
