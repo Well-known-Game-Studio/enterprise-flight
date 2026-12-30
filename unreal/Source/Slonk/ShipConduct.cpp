@@ -2,6 +2,8 @@
 #include "ContactWatch.h"
 #include "CrewRoster.h"
 #include "EngineUtils.h"
+#include "Engine/GameInstance.h"
+#include "Fleet.h"
 #include "FloatingOriginComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "PhaserBeam.h"
@@ -116,6 +118,15 @@ FOwn UShipConductComponent::Self() const
 	const SlonkPowers::EPower Hers = SlonkPowers::Of(S->GetBuiltClass());
 	Own.bHome = Hers != SlonkPowers::EPower::None && GetWorld() && SlonkPowers::Holder(AStarSystem::LyFromHome(GetWorld(), S->GetActorLocation())) == Hers;
 	return Own;
+}
+
+float UShipConductComponent::RegardForUs() const
+{
+	const AProceduralStarship* S = Ship(); const UStandingSubsystem* Standing = UStandingSubsystem::Get(this);
+	const float Hers = Standing ? Standing->WithShip(*S) : SlonkPowers::FirstRegard(SlonkPowers::KeyOf(*S));
+	const UGameInstance* G = GetWorld() ? GetWorld()->GetGameInstance() : nullptr; const UFleetSubsystem* F = G ? G->GetSubsystem<UFleetSubsystem>() : nullptr;
+	const FFleetShip* R = F && SlonkDesign::IsFleetClass(S->GetBuiltClass()) ? F->Find(S->GetDisplayName()) : nullptr;
+	return FMath::Clamp(Hers + (R ? R->Relation : 0.f), -1.f, 1.f);
 }
 
 void UShipConductComponent::LookAbout()
@@ -518,8 +529,8 @@ void UShipConductComponent::Obey()
 
 FVector UShipConductComponent::PlaceOf(int32 Place)
 {
-	// (Ahead of the beam, where she is seen from the bridge and from astern; and well clear of a turn.)
-	return Place == 0 ? FVector(6.0e4, 1.6e5, 1.5e4) : Place == 1 ? FVector(6.0e4, -1.6e5, 1.5e4) : FVector(-2.0e5, 0.0, 8.0e4);
+	// (Off the bow, where she is seen from the bridge and from astern; and well clear of a turn.)
+	return Place == 0 ? FVector(1.7e5, 1.05e5, 1.5e4) : Place == 1 ? FVector(1.7e5, -1.05e5, 1.5e4) : FVector(2.8e5, 0.0, 8.0e4);
 }
 
 FVector UShipConductComponent::Above(const FVector& At) const

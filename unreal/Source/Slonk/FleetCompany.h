@@ -58,6 +58,8 @@ public:
 	};
 	const TArray<FMember>& GetMembers() const { return Members; }
 	const FMember* Find(const AActor* Ship) const;
+	/** The Enterprise and all who are with her, if this is one of them (nobody, if not): none of them hits another by mischance. */
+	static TArray<AActor*> SideOf(const AActor* One);
 	/** An order given to a ship that is with us. Whether she does it. */
 	bool Give(AProceduralStarship& Ship, SlonkAid::EOrder Order);
 	/** A line on her for a board: "with us", "with us in 12 seconds". */

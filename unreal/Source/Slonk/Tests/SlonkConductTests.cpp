@@ -15,6 +15,7 @@
 #include "../StarshipWeaponsComponent.h"
 #include "../VesselDesign.h"
 #include "../Visitors.h"
+#include "Components/DynamicMeshComponent.h"
 #include "Engine/DamageEvents.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -483,6 +484,38 @@ bool FSlonkCompanyOrders::RunTest(const FString&)
 		M.Go(25.f, [&]() { bPeace |= !Foe->IsDying() && Foe->Conduct->IsAboutUs() && !Foe->HadStruck() && !Mate->Conduct->IsEngaged() && Mate->Conduct->GetFoe() == nullptr; });
 		TestTrue(TEXT("With us, she fights whoever fights us"), Foe->IsDying() || Foe->Shields + Foe->Health < Was * 0.9f);
 		TestTrue(TEXT("and had fought"), M.Us->Company->Find(Mate) && M.Us->Company->Find(Mate)->bFought);
+	}
+	{
+		// She is beside us, and our weapons are for somebody else.
+		FCompanyStage M(TEXT("SlonkCompanyAim")); AProceduralStarship* Mate = M.Add(EStarshipClass::Constitution, TEXT("USS Potemkin"), FVector(0.0, 60.0, 0.0)); M.Join(Mate); M.Go(20.f);
+		TestTrue(TEXT("She is the nearest"), M.Km(Mate) < 3.0);
+		UStarshipWeaponsComponent* Guns = M.Us->Weapons; Guns->LockNearest(); TestNull(TEXT("With nobody else about we lock nobody"), Guns->LockedTarget.Get());
+		AProceduralStarship* Trader = M.Add(EStarshipClass::Freighter, TEXT("SS Botany"), FVector(20.0, 0.0, 0.0));
+		Guns->LockNearest(); TestTrue(TEXT("The nearest that is not with us"), Guns->LockedTarget == Trader);
+		Guns->CycleTarget(); TestTrue(TEXT("and there is no other"), Guns->LockedTarget == Trader);
+		const TArray<AActor*> Side = UFleetCompanyComponent::SideOf(Mate); TestTrue(TEXT("We are of one side, whichever is asked"), Side.Num() == 2 && Side.Contains(M.Us) && Side.Contains(Mate) && UFleetCompanyComponent::SideOf(M.Us).Num() == 2 && UFleetCompanyComponent::SideOf(Trader).Num() == 0);
+		// (Of something that can be hit.)
+		for (AProceduralStarship* V : { Mate, Trader }) { V->Hull->bUseAsyncCooking = false; V->Rebuild(); V->FitOut(); }
+		M.World->bActorsInitialized = true;
+		// She has come between us and what we fire at.
+		{
+			const FVector Kept = Mate->GetActorLocation(); Mate->SetActorLocation(M.Us->GetActorLocation() + FVector(5.0e5, 0.0, 0.0)); Trader->SetActorLocation(M.Us->GetActorLocation() + FVector(1.0e6, 0.0, 0.0));
+			const float Hers = Mate->Health + Mate->Shields, Theirs = Trader->Health + Trader->Shields;
+			// (Her banks are found on her hull when play begins; here she is given the one that bears ahead.)
+			Guns->PhaserBanks = { FPhaserBank(TEXT("Fwd"), FVector(1.06e4, 0.0, 2.0e3), FVector::ForwardVector) };
+			Guns->LockedTarget = Trader; Guns->StartPhasers(); for (int32 i = 0; i < 20; ++i) { Guns->TickComponent(0.05f, LEVELTICK_All, nullptr); }
+			Guns->StopPhasers();
+			TestEqual(TEXT("Our beam goes by her"), Mate->Health + Mate->Shields, Hers); TestTrue(TEXT("and to where it was meant to go"), Trader->Health + Trader->Shields < Theirs);
+			Mate->SetActorLocation(Kept); Trader->SetActorLocation(FVector(2.0e6, 0.0, 0.0));
+		}
+		// A torpedo that bursts beside her does her no harm, unless it was meant for her.
+		for (const bool bMeant : { false, true })
+		{
+			FActorSpawnParameters P; P.Owner = M.Us; APhotonTorpedo* T = M.World->SpawnActor<APhotonTorpedo>(Mate->GetActorLocation() + FVector(3.0e4, 0.0, 0.0), FRotator::ZeroRotator, P);
+			const float Was = Mate->Health + Mate->Shields; T->DamageRadius = 1.0e5f; T->Launch(FVector::ForwardVector, 0.0, bMeant ? (AActor*)Mate : Trader, FVector::ForwardVector); T->BurstForTest();
+			TestEqual(bMeant ? TEXT("Meant for her it hurts her") : TEXT("Not meant for her it does not"), Mate->Health + Mate->Shields < Was, bMeant);
+		}
+		TestTrue(TEXT("What her people think of us does not hang on whether she is busy with us"), M.Add(EStarshipClass::Miranda, TEXT("USS Reliant"), FVector(0.0, 0.0, 90.0))->Conduct->RegardForUs() > 0.35f);
 	}
 	{
 		// Whom she will not fire on.

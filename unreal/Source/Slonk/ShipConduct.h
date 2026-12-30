@@ -64,6 +64,8 @@ public:
 	/** What she is about, for a line on a board. */
 	FString StateText() const;
 
+	/** What she thinks of us, whoever she is about: her people's mind and her own, and for a ship of the fleet's what is between her and us. */
+	float RegardForUs() const;
 	SlonkMind::FOther Look() const;
 	SlonkMind::FOwn Self() const;
 	/** The Enterprise's worth in a fight as she is, by the measure of FNature::Might. */
@@ -73,7 +75,7 @@ public:
 	/** No beam outlives the ship that fires it, nor her being here. */
 	void StopBeam();
 	/** She keeps company with the Enterprise from now on (FleetCompany.h): she does as she is asked, and flies in this place beside us
-	 *  (0 to starboard, 1 to port, 2 astern). */
+	 *  (0 to starboard, 1 to port, 2 ahead and over us). */
 	void Join(SlonkAid::EOrder InOrder, int32 InPlace);
 	void Give(SlonkAid::EOrder InOrder, AActor* InMark = nullptr);
 	/** She goes back to being nobody's. */

@@ -31,6 +31,15 @@ UFleetSubsystem* UFleetCompanyComponent::Fleet() const { const UGameInstance* G 
 
 const UFleetCompanyComponent::FMember* UFleetCompanyComponent::Find(const AActor* Ship) const { return Ship ? Members.FindByPredicate([Ship](const FMember& M) { return M.Ship.Get() == Ship; }) : nullptr; }
 
+TArray<AActor*> UFleetCompanyComponent::SideOf(const AActor* One)
+{
+	TArray<AActor*> Out; const UFleetCompanyComponent* C = Of(One);
+	if (!C || (One != C->GetOwner() && !C->Find(One))) { return Out; }
+	Out.Add(C->GetOwner());
+	for (const FMember& M : C->Members) { if (M.Ship.IsValid()) { Out.Add(M.Ship.Get()); } }
+	return Out;
+}
+
 void UFleetCompanyComponent::Speak(const AProceduralStarship& Ship, const FString& Words)
 {
 	if (!Words.IsEmpty() && Us() && Us()->Systems) { Us()->Systems->ReportAs(Ship.GetDisplayName(), TEXT("\u201c") + Words + TEXT("\u201d"), FLinearColor(0.7f, 0.9f, 1.f)); }
