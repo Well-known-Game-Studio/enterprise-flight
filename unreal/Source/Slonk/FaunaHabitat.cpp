@@ -1672,11 +1672,16 @@ namespace
 	}
 }
 
+static double HerdFlightScale(const SlonkFauna::FFaunaGroup& G)
+{
+	return G.Role == SlonkFauna::Walker::ERole::LongEar ? FMath::Clamp(double(G.SpanM) * .5, .25, .55) : 1.0;
+}
+
 double SlonkFauna::HerdRiseSec(const FFaunaGroup& G, const FFaunaKindDesc& D)
 {
 	// At its fastest its gallop goes its kind's FleeCm over e times its rise's time.
 	const double FastestCmS = 100.0 * HerdGallopStridesHz * HerdShortStrideM(G);
-	return FMath::Max(D.FleeRiseSec, D.FleeCm / (FMath::Exp(1.0) * FMath::Max(FastestCmS, 1.0)));
+	return FMath::Max(D.FleeRiseSec, HerdFlightScale(G) * D.FleeCm / (FMath::Exp(1.0) * FMath::Max(FastestCmS, 1.0)));
 }
 
 double SlonkFauna::HerdKapRate(const FFaunaGroup& G)
@@ -1695,7 +1700,8 @@ double SlonkFauna::HerdKapRate(const FFaunaGroup& G)
 
 double SlonkFauna::HerdTurnRateOf(const FFaunaGroup& G, bool bShaken)
 {
-	if (!bShaken) { return HerdTurnRate; }
+	// Short feet get most of the 2.5 s lead to complete a calm turn.
+	if (!bShaken) { return G.Role == Walker::ERole::LongEar ? 1.0 / (HerdLeadSec - .1) : HerdTurnRate; }
 	return FMath::Min(HerdShakenTurnRate, HerdGallopStridesHz * HerdShortStrideM(G) / Walker::PivotM);
 }
 
@@ -1731,8 +1737,8 @@ FVector SlonkFauna::PanicOffset(const FPanic& P, const FFaunaKindDesc& D, double
 		// the forty seconds its flight slows and turns back, held there as it walks back, and onto its path over the last
 		// half of its walk back.
 		const double Back = 1.0 - ComeBack(P, D, Age);
-		const double Loop = D.FleeLoopCm * EaseC2(D.FleeBackSec - 10.0, D.FleeBackSec + 30.0, Age) * (1.0 - EaseC2(0.5 * (D.FleeBackSec + Live), Live, Age));
-		return (P.Carry + P.CarryVel * (Coast * (1.0 - FMath::Exp(-Age / Coast)))) * Back + P.Dir * (D.FleeCm * Rise * Back) + P.Side * Loop;
+		const double Loop = D.FleeLoopCm * P.FlightScale * EaseC2(D.FleeBackSec - 10.0, D.FleeBackSec + 30.0, Age) * (1.0 - EaseC2(0.5 * (D.FleeBackSec + Live), Live, Age));
+		return (P.Carry + P.CarryVel * (Coast * (1.0 - FMath::Exp(-Age / Coast)))) * Back + P.Dir * (D.FleeCm * P.FlightScale * Rise * Back) + P.Side * Loop;
 	}
 	// Away at a bird's escape speed (FleeCm over 8 s, at first), held for half a minute, then back over the rest; what
 	// was left of the last flight fades as this runs.
@@ -1749,7 +1755,7 @@ FVector SlonkFauna::HerdFrightOffset(const FFaunaGroup& G, const FFaunaKindDesc&
 		// Fled along its own loop: as far along it from where its path has it now as its gallop has taken it and its walk
 		// back not yet brought it back.
 		const double Along = HerdAlongCm(G, Now);
-		const double Flown = D.FleeCm * GallopRise(P, D, Now) * (1.0 - ComeBack(P, D, Now - P.T0));
+		const double Flown = D.FleeCm * P.FlightScale * GallopRise(P, D, Now) * (1.0 - ComeBack(P, D, Now - P.T0));
 		if (Flown > 0.0) { Off += HerdLoopAt(G, RadiusCm, Along + P.LoopWay * Flown) - HerdLoopAt(G, RadiusCm, Along); }
 	}
 	if (P.bHold)
@@ -1760,6 +1766,21 @@ FVector SlonkFauna::HerdFrightOffset(const FFaunaGroup& G, const FFaunaKindDesc&
 		if (Let > 0.0) { Off += (HerdPathPos(G, RadiusCm, P.T0) - HerdPathPos(G, RadiusCm, Now)) * Let; }
 	}
 	return Off;
+}
+
+FVector SlonkFauna::HerdFrightAhead(const FFaunaGroup& G, const FFaunaKindDesc& D, const FPanic& P, double RadiusCm, double Now)
+{
+	// Small walkers can spend longer turning than the usual look-ahead.
+	// Otherwise they begin the first pivot blind, reverse it as soon as the
+	// escape direction becomes visible, and skid as the gallop begins.
+	const double Probe = Now + 1.;
+	if (P.bHold && P.FlightScale < 1. && P.FleeT0 > Now && P.IsLive(Now))
+	{
+		const double MovingAt = P.FleeT0 + 1.;
+		return HerdFrightOffset(G, D, P, RadiusCm, MovingAt)
+			+ (HerdPathPos(G, RadiusCm, MovingAt) - HerdPathPos(G, RadiusCm, Probe));
+	}
+	return HerdFrightOffset(G, D, P, RadiusCm, Probe);
 }
 
 bool SlonkFauna::HerdFlightDry(const FFaunaGroup& G, const FFaunaKindDesc& D, const FPanic& P, double RadiusCm, double Now, const FVector& Avoid, FHerdWater& Water)
@@ -1993,7 +2014,7 @@ bool SlonkFauna::StartleHerd(FPanic& P, FHerdState& S, const FFaunaGroup& G, con
 		// re-startle's while, not every frame the threat stays near.
 		if (Now < S.NextStartleSec) { return false; }
 		// A herd already chased half again its flight off its path keeps the flight it has.
-		if (Was.Size() > 1.5 * D.FleeCm) { return false; }
+		if (Was.Size() > 1.5 * D.FleeCm * P.FlightScale) { return false; }
 	}
 	const FVector WasVel = P.IsLive(Now) ? (Was - HerdFrightOffset(G, D, P, RadiusCm, Now - 0.05)) / 0.05 : FVector::ZeroVector;
 	const FVector Up = S.FramePos.GetSafeNormal();
@@ -2008,6 +2029,7 @@ bool SlonkFauna::StartleHerd(FPanic& P, FHerdState& S, const FFaunaGroup& G, con
 	// Its alarm, its moment and the way away from the threat, as any group's; its gallop to come on as its walkers' strides
 	// allow.
 	StartleNow(P, D, S.FramePos, T, Now);
+	P.FlightScale = HerdFlightScale(G);
 	P.RiseSec = HerdRiseSec(G, D);
 	FVector Away = Level(P.Dir).GetSafeNormal();
 	if (Away.IsNearlyZero()) { Away = Facing; }
@@ -2018,7 +2040,7 @@ bool SlonkFauna::StartleHerd(FPanic& P, FHerdState& S, const FFaunaGroup& G, con
 	// longer yet if it would be home just as its schedule sets it walking or stops it.
 	auto FrightFor = [&](double CarryCm)
 	{
-		const double Live = D.FleeBackSec + (D.FrightSec - D.FleeBackSec) * FMath::Max(1.0, (Was.Size() + CarryCm + D.FleeCm) / FMath::Max(D.FleeCm, 1.0));
+		const double Live = D.FleeBackSec + (D.FrightSec - D.FleeBackSec) * FMath::Max(1.0, (Was.Size() + CarryCm + D.FleeCm * P.FlightScale) / FMath::Max(D.FleeCm * P.FlightScale, 1.0));
 		return Live + HerdHomeLaterSec(G, Now + Live);
 	};
 	if (bGalloping)
@@ -2588,9 +2610,11 @@ void SlonkFauna::StartHerd(FHerdState& S, const FFaunaGroup& G, double Seconds)
 	S.SpeedMS = HerdSpeedCmS(G, Seconds) / 100.0;
 	S.GaitMS = S.Travel >= 1.0 ? S.SpeedMS : 0.0;
 	S.PivotSign = S.Travel >= 1.0 ? 1.0 : -1.0;
-	// Give an already moving herd a completed turn well outside stance history,
-	// with room to advance before the 1 km history clamp.
-	S.PivotStartM = S.DistM - (S.Travel >= 1.0 ? 16.0 : 1000.0);
+	// Reconstruct the last scheduled turn on re-entry, even after the loop distance wrapped.
+	const double U = G.CycleSec > 0.0 ? FMath::Fmod(S.GrazeSec, G.CycleSec) : 0.0;
+	const double WalkM = (G.WalkCmS * WindowIntegral(U, G.WalkA, G.WalkB, G.RampSec)
+		+ (G.TrotCmS - G.WalkCmS) * WindowIntegral(U, G.TrotA, G.TrotB, G.RampSec)) * .01;
+	S.PivotStartM = S.DistM - (S.Travel >= 1.0 ? FMath::Min(1000.0, Walker::PivotM + WalkM) : 1000.0);
 	S.GrazeRef = S.GrazeSec - 900.0;
 	S.SinceLastTurn = S.PivotSign > 0.0 ? S.GrazeSec - 900.0 : 1000.0;
 	S.bStarted = false;

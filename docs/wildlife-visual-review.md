@@ -6,11 +6,11 @@ The grazer is the first asset to improve for an away team on foot. Its unbroken 
 
 ## Optional Earth grazer
 
-Launch with `-SlonkGrazerStudy` to substitute the revised render mesh for Earth-plan herds. Omit it to restore the default. On a world that supports grazers, use `ship fauna plans`, `ship fauna only herd` and `ship fauna goto herd 5`. Use `ship fauna startle` to compare escape with grazing, then `ship fauna only all` to restore the other groups.
+Launch with `-SlonkGrazerStudy` to preview the revised middle-distance mesh on standard Earth grazers. Omit it to restore the default. On a world that supports grazers, use `ship fauna plans`, `ship fauna only herd` and `ship fauna goto herd 5`. Use `ship fauna startle` to compare escape with grazing, then `ship fauna only all` to restore the other groups.
 
-The study tapers the chest and rump, raises the neck, shapes the muzzle and horns, and gives the forelegs and hind legs opposing bends. Triangulating the two flat torso ends without center points frees four triangles for cheek-mounted eyes. The near, middle and distant meshes remain at 150, 30 and 2 triangles. Only the nearest mesh changes appearance. Hoof positions, gait controls, species selection and population seeds stay fixed. The render plan has its own key so a preview mesh and a stock mesh can coexist.
+The study tapers the chest and rump, raises the neck, shapes the muzzle and horns, and gives the forelegs and hind legs opposing bends. Triangulating the two flat torso ends without center points frees four triangles for cheek-mounted eyes. The current close mesh takes over before the older 150, 30 and 2 triangle tiers. The study switch affects only the 150-triangle tier. Hoof positions, gait controls, species selection and population seeds stay fixed. The render plan has its own key so a preview mesh and a stock mesh can coexist.
 
-In the three-quarter view the upper legs jut out at the hips. The eyes and horns are still flat. The shoulders and knees need volume for close views. A dedicated close mesh should be judged against the current 150-triangle version at the same screen size. Keep the simpler tiers for herd shots. Check the feet through several steps, grazing and alarm poses, and watch for a silhouette jump during a continuous approach. Measure the cost of the whole herd before changing the default.
+In the three-quarter view the upper legs jut out at the hips. The eyes and horns are still flat. The shoulders and knees need volume for close views. The newer [close mesh](wildlife-r123.md) should be judged against the current 150-triangle version at the same screen size. Keep the simpler tiers for herd shots. Check the feet through several steps, grazing and alarm poses, and watch for a silhouette jump during a continuous approach. Measure the cost of the whole herd before changing the default.
 
 ## Animals
 
@@ -18,7 +18,7 @@ In the three-quarter view the upper legs jut out at the hips. The eyes and horns
 
 | Sample | Triangles near / middle / far | What to address |
 | --- | --- | --- |
-| Earth grazer | 150 / 30 / 2 | Test a lower jaw, ears, shoulder mass and hoof shape up close. Preserve the existing planted feet. |
+| Earth grazer | close mesh / 150 / 30 / 2 | Test a lower jaw, ears, shoulder mass and hoof shape up close. Preserve the existing planted feet. |
 | Six-legged grazer | 179 / 32 / 5 | The extra pair reads well in profile. Vary the chest, pelvis and joint spacing so the legs have distinct attachment points. |
 | Insectoid | 171 / 38 / 4 | The splayed legs give it identity. Check tip contact on slopes and add a readable sensory cluster to its head. |
 | Bird | 60 / 12 / 2 | Break the straight wing edges at the wrist and separate the tail from the body in silhouette. |

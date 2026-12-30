@@ -535,7 +535,7 @@ void UPlanetFaunaComponent::SpawnSet(const SlonkFauna::FFaunaField::FGroupRef& G
 		Herd = MakeShared<SlonkFauna::FHerdState>();
 		SlonkFauna::StartHerd(*Herd, *G, Now);
 		const SlonkFauna::FPanic Panic = Panics.FindRef(G->Id);
-		const FVector Ahead = SlonkFauna::HerdFrightOffset(*G, D, Panic, Params.RadiusCm, Now + 1.0);
+		const FVector Ahead = SlonkFauna::HerdFrightAhead(*G, D, Panic, Params.RadiusCm, Now);
 		SlonkFauna::StepHerd(*Herd, *G, Params.RadiusCm, Now, 0.0, SlonkFauna::HerdFrightOffset(*G, D, Panic, Params.RadiusCm, Now), Panic.IsLive(Now), false, true,
 			[this](const FVector& Dir) { return GroundHeightAt(Dir); }, TimeOffset, nullptr, &Ahead);
 		C->SetRelativeLocationAndRotation(Herd->FramePos, Herd->FrameRot);
@@ -593,6 +593,7 @@ void UPlanetFaunaComponent::ReleaseSet(uint64 Id)
 
 void UPlanetFaunaComponent::ReleaseAllSets()
 {
+	PendingHerds.Reset();
 	TArray<uint64> Ids;
 	Sets.GetKeys(Ids);
 	for (const uint64 Id : Ids) { ReleaseSet(Id); }
@@ -735,7 +736,22 @@ void UPlanetFaunaComponent::UpdateView(const APlayerController* PC, const FVecto
 	TArray<uint64> LetGo;
 	Field.Select(CamLocal, Spawned, LetGo);
 	for (const uint64 Id : LetGo) { ReleaseSet(Id); }
-	for (const SlonkFauna::FFaunaField::FGroupRef& G : Spawned) { SpawnSet(G); }
+	// Build at most one new four-level walker mesh per frame. Cached herds can all appear immediately.
+	if (!LetGo.IsEmpty()) { PendingHerds.RemoveAll([&LetGo](const auto& G) { return LetGo.Contains(G->Id); }); }
+	for (const SlonkFauna::FFaunaField::FGroupRef& G : Spawned)
+	{
+		if (G->Kind == EFaunaKind::Herd) { PendingHerds.Add(G); }
+		else { SpawnSet(G); }
+	}
+	bool bBuiltWalker = false;
+	PendingHerds.RemoveAll([this, &bBuiltWalker](const auto& G)
+	{
+		const bool bCold = !SlonkFaunaMeshes::HasHerdMesh(G->Plan, G->Id, G->Role);
+		if (bCold && bBuiltWalker) { return false; }
+		SpawnSet(G);
+		bBuiltWalker |= bCold;
+		return true;
+	});
 
 	// The frights that have run their course are forgotten, the group about or not.
 	const double Now = ClockSeconds();
@@ -920,7 +936,7 @@ void UPlanetFaunaComponent::UpdateHerd(uint64 Id, FGroupSet& S, const TArray<Slo
 	// crew or back to its path, which its walkers turn to before it goes).
 	const bool bNear = FVector::Dist(H.FramePos, CamLocal) < 4.0e4;
 	const bool bRefresh = bNear || bShaken || bMoving || ((S.Frames + (uint32)(Id % 6)) % 6) == 0;
-	const FVector Ahead = SlonkFauna::HerdFrightOffset(G, D, Panic, Params.RadiusCm, Now + 1.0) + H.Avoid + (bMoving ? H.AvoidWay : FVector::ZeroVector);
+	const FVector Ahead = SlonkFauna::HerdFrightAhead(G, D, Panic, Params.RadiusCm, Now) + H.Avoid + (bMoving ? H.AvoidWay : FVector::ZeroVector);
 	float Gd[SlonkFauna::HerdData::Num] = {};
 	SlonkFauna::StepHerd(H, G, Params.RadiusCm, Now, StepDt, SlonkFauna::HerdFrightOffset(G, D, Panic, Params.RadiusCm, Now) + H.Avoid, bShaken, bMoving, bRefresh,
 		[this](const FVector& Dir) { return GroundHeightAt(Dir); }, TimeOffset, Gd, &Ahead);

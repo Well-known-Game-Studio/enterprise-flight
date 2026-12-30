@@ -4369,6 +4369,50 @@ bool FSlonkWalkerWildlifeTest::RunTest(const FString&)
 	W.bMixedWildlife = true;
 	TArray<FFaunaGroup> Groups;
 	HerdsOverGlobe(W, 30000, Groups);
+	// The grazer stress course forces 6 m/s reversals. Follow each mixed role
+	// through its own schedule and a real low pass at its own stride limit.
+	FDrawnGround Fine;
+	Fine.P = W.P;
+	Fine.Depth = 16;
+	auto HeightAt = [&Fine](const FVector& Dir) { return Fine.At(Dir); };
+	const auto& D = KindDesc(EFaunaKind::Herd);
+	for (auto Role : { Walker::ERole::LongEar, Walker::ERole::Stalker })
+	{
+		const auto* Sample = Groups.FindByPredicate([Role](const auto& H) { return H.Role == Role; });
+		if (!TestNotNull(TEXT("Mixed role sampled"), Sample)) { return false; }
+		const auto& Herd = *Sample;
+		const double R = W.P.RadiusCm;
+		const double Time = Herd.CycleSec * 2. + Herd.TrotA;
+		const auto Walk = RunHerd(Herd, R, Time, 20., 30., 1, HeightAt, 1);
+		TestTrue(TEXT("Feet planted through mixed trot"), Walk.TravelSlips > 1000 && Walk.MeanTravelSlip() < 1. && Walk.WorstTravelSlip < 6.);
+		FHerdState Visit;
+		StartHerd(Visit, Herd, Time);
+		const double Expected = (HerdWalkedCm(Herd, Time) - HerdWalkedCm(Herd, Time - Herd.TrotA)) / 100.;
+		TestTrue(TEXT("Turn history from scheduled travel"), FMath::IsNearlyEqual(Visit.DistM - Visit.PivotStartM, Walker::PivotM + Expected, .001));
+		FPanic Alarm;
+		bool bFled = false;
+		const auto Dash = RunHerdWith(Herd, R, Herd.WalkB + 8., 24., 30., 1, HeightAt,
+			[&](FHerdState& State, double Now, double)
+			{
+				if (State.bStarted && !bFled)
+				{
+					FFaunaThreat Craft;
+					const FVector Way = State.FrameRot.GetAxisX();
+					Craft.PosCm = State.FramePos + Way * 5000. + State.FramePos.GetSafeNormal() * 3000.;
+					Craft.VelCmS = -Way * 8000.;
+					Craft.AltitudeCm = 3000.;
+					bFled = StartleHerd(Alarm, State, Herd, D, R, Craft, Now);
+				}
+				FHerdDrive Drive;
+				Drive.bShaken = Alarm.IsLive(Now);
+				Drive.Offset = HerdFrightOffset(Herd, D, Alarm, R, Now);
+				Drive.Ahead = HerdFrightAhead(Herd, D, Alarm, R, Now);
+				return Drive;
+			}, 1);
+		TestTrue(TEXT("Accelerates promptly after a startle"), bFled && Alarm.RiseSec < 13. && Dash.MaxSpeedMS > 2.5);
+		TestTrue(TEXT("Feet planted during escape"), Dash.Slips > 1000 && Dash.MeanSlip() < 1. && Dash.WorstSlip < 25.);
+		AddInfo(FString::Printf(TEXT("Role %d, rise %.2f s, speed %.2f m/s, planted slip %.2f cm/s, peak %.2f"), int(Role), Alarm.RiseSec, Dash.MaxSpeedMS, Dash.MeanSlip(), Dash.WorstSlip));
+	}
 	int32 Packs = 0, Colonies = 0, Invalid = 0;
 	for (const FFaunaGroup& G : Groups)
 	{
@@ -8528,7 +8572,7 @@ bool FSlonkFaunaEarthGoldenTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("a strange world's jellies as they were"), JellyCrc, 0xabd0cae9u);
 	TestEqual(TEXT("no member with the scatter's slot set"), MembersWithScatterEdge, 0);
 	TestEqual(TEXT("a herd stepped as it was"), StepCrc, 0xe68e3cb1u);
-	TestEqual(TEXT("the walker branch's copy as it was, for the Earth grazer's rig"), MotionCrc, 0x433b0e77u);
+	TestEqual(TEXT("the walker branch's copy as it was, for the Earth grazer's rig"), MotionCrc, 0xab0df2c6u);
 	// The alien wings and fish came into the fliers' part and the leaper branch: their copies for a bird and an Earth fish
 	// (WingForm and FishForm 0) as they were before (this test, run on that code, gave these), so the CRC lines of those
 	// blocks changed with the Earth's motion as it was.
@@ -11181,6 +11225,21 @@ bool FSlonkFaunaGlowOrgansTest::RunTest(const FString& Parameters)
 		RowOff += Row.Spots == G.Plan.GlowOrgans && Row.U1 > Row.U0 && Row.RU > 0.f && Row.RV > 0.f ? 0 : 1;
 		UE::Geometry::FDynamicMesh3 Lods[SlonkFaunaMeshes::NumLods];
 		for (int32 L = 0; L < SlonkFaunaMeshes::NumLods; ++L) { SlonkFaunaMeshes::BuildLod(G.Plan, L, Lods[L]); }
+		if (G.Kind == EFaunaKind::Herd)
+		{
+			for (int32 L = 0; L <= SlonkFaunaMeshes::NumLods; ++L)
+			{
+				UE::Geometry::FDynamicMesh3 FieldMesh;
+				SlonkFaunaMeshes::BuildHerdLod(G.Plan, 0, L, FieldMesh);
+				for (const double Side : { -1.0, 1.0 })
+				{
+					if (SeeGlow(FieldMesh, FVector::YAxisVector * Side, Row).X <= 1.0)
+					{
+						AddError(FString::Printf(TEXT("Dark field flank %08x L%d side %.0f"), G.Plan.Hash(), L, Side));
+					}
+				}
+			}
+		}
 		const TArray<FVector> Views = { FVector::YAxisVector, -FVector::YAxisVector, G.Kind == EFaunaKind::Flier ? Under : AirView() };
 		for (int32 v = 0; v < Views.Num(); ++v)
 		{

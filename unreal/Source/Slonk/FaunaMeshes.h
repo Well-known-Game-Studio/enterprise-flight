@@ -53,6 +53,7 @@ namespace SlonkFaunaMeshes
 	SLONK_API void HoldPlans(const void* Holder, TConstArrayView<TPair<FFaunaBodyPlan, EFaunaKind>> Plans, bool bLetGoNow = true);
 	/** How many meshes of plans are cached now, and whether a plan's is. */
 	SLONK_API int32 NumCachedMeshes();
+	SLONK_API bool HasHerdMesh(const FFaunaBodyPlan& Plan, uint64 GroupId, SlonkFauna::Walker::ERole Role);
 	SLONK_API bool IsMeshCached(const FFaunaBodyPlan& Plan, EFaunaKind Kind);
 	/** A plan's LOD as built, for the tests: false if nothing is built for the plan. */
 	SLONK_API bool BuildLod(const FFaunaBodyPlan& Plan, int32 Lod, UE::Geometry::FDynamicMesh3& Out);

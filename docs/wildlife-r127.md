@@ -17,7 +17,13 @@ Long-ears measure about 0.58–0.92 m individually. Their walking and trotting s
 
 These are visual and population changes. Stalkers use the existing movement, disturbance and avoidance system. They keep their heads low and have no grazing jaw animation. There is no prey tracking, hunting or combat behavior in this pass.
 
+The first landing builds at most one previously unseen walker mesh per component per frame. Already cached groups can appear together. A group that leaves view while queued is dropped. A herd encountered during a scheduled walk recovers the distance since its last turn from its walk and trot intervals.
+
 ## Animation
+
+Long-ears take a shorter escape path, including the return loop. Their approach to top speed therefore takes about as long as a grazer’s while preserving the stride limit. When a pivot lasts longer than the normal one-second look-ahead, the steering probe samples the intended direction one second into the escape.
+
+The field meshes for glowing insects map their flanks to the same material coordinates as the distant silhouette. On a Reaper the row follows the slope of the abdomen. Run `Slonk.Fauna.GlowOrgans` for side views across all four levels of detail and `Slonk.Fauna.WalkerWildlife` for mixed-herd motion, including a low flyby.
 
 The shared `M_Fauna` material uses the existing per-instance seed and periodic game clock. The eyelids mask the eye dome in its local UVs and change the highlight as the eye shuts. All eyes on an individual blink together. Independent left and right pulses bend the ear tips. A separate lower jaw drops and moves sideways while feeding. Travel, alarm, rest and vigilance suppress chewing. The CPU motion reference and vertex shader apply those offsets before the neck turns.
 

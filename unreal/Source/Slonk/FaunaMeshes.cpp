@@ -2831,6 +2831,23 @@ bool SlonkFaunaMeshes::BuildHerdLod(const FFaunaBodyPlan& Plan, uint8 Breed, int
 		if (Form != EFieldForm::Standard)
 		{
 			BuildFieldForm(Plan, Form, Lod, Out);
+			// Match each abdomen to the common organ coordinates used by the material and far speck.
+			if (Plan.GlowOrgans && (Form == EFieldForm::Reaper || Form == EFieldForm::Stilt ||
+				Form == EFieldForm::Compass || Form == EFieldForm::Burrower))
+			{
+				const auto Row = GlowRowOf(Plan);
+				auto* UV = Out.Attributes()->PrimaryUV();
+				for (const int32 El : UV->ElementIndicesItr())
+				{
+					// Eye discs have their own radial mapping.
+					if (Out.Attributes()->PrimaryColors()->GetElement(El).X == 1.f) { continue; }
+					const FVector P = Out.GetVertex(UV->GetParentVertex(El));
+					const double X = Form == EFieldForm::Compass ? -1.0 : -17.0;
+					double Z = Form == EFieldForm::Compass ? 26.0 : Form == EFieldForm::Stilt ? 39.0 : 14.0;
+					if (Form == EFieldForm::Reaper) { Z = Lod == 2 ? 41.0 - .80 * P.X : 45.0 - 1.45 * (P.X + 14.0); }
+					UV->SetElement(El, FVector2f((Row.U0 + Row.U1) * .5f + float((P.X - X) * .01), Row.V + float((P.Z - Z) / 60.0)));
+				}
+			}
 			return true;
 		}
 		if (Lod == 0) { return BuildCloseGrazer(Plan, Breed, Out); }
@@ -2838,15 +2855,27 @@ bool SlonkFaunaMeshes::BuildHerdLod(const FFaunaBodyPlan& Plan, uint8 Breed, int
 	return BuildLod(DrawPlan(Plan, EFaunaKind::Herd), Lod - 1, Out);
 }
 
-UStaticMesh* SlonkFaunaMeshes::GetMesh(const FFaunaBodyPlan& Plan, EFaunaKind Kind, uint64 GroupId, SlonkFauna::Walker::ERole Role)
+static uint8 WalkerBreedForMesh(const FFaunaBodyPlan& Plan, EFaunaKind Kind, uint64 GroupId, SlonkFauna::Walker::ERole Role)
 {
 	uint8 Breed = 0;
 	if (Kind == EFaunaKind::Herd && SlonkFauna::IsEarthPlan(Kind, Plan))
 	{
-		if (Role == SlonkFauna::Walker::ERole::Stalker) { Breed = StalkerBuild; }
-		else if (Role == SlonkFauna::Walker::ERole::LongEar) { Breed = LongEarBuild; }
-		else { Breed = static_cast<uint8>((GroupId ^ (GroupId >> 32)) % NumGrazerBuilds); }
+		if (Role == SlonkFauna::Walker::ERole::Stalker) { Breed = SlonkFaunaMeshes::StalkerBuild; }
+		else if (Role == SlonkFauna::Walker::ERole::LongEar) { Breed = SlonkFaunaMeshes::LongEarBuild; }
+		else { Breed = static_cast<uint8>((GroupId ^ (GroupId >> 32)) % SlonkFaunaMeshes::NumGrazerBuilds); }
 	}
+	return Breed;
+}
+
+bool SlonkFaunaMeshes::HasHerdMesh(const FFaunaBodyPlan& Plan, uint64 GroupId, SlonkFauna::Walker::ERole Role)
+{
+	const uint8 Breed = WalkerBreedForMesh(Plan, EFaunaKind::Herd, GroupId, Role);
+	return IsValid(GFaunaMeshes.FindRef(MeshKey(Plan, EFaunaKind::Herd, Breed)));
+}
+
+UStaticMesh* SlonkFaunaMeshes::GetMesh(const FFaunaBodyPlan& Plan, EFaunaKind Kind, uint64 GroupId, SlonkFauna::Walker::ERole Role)
+{
+	const uint8 Breed = WalkerBreedForMesh(Plan, Kind, GroupId, Role);
 	const uint32 Key = MeshKey(Plan, Kind, Breed);
 	if (UStaticMesh* const* Found = GFaunaMeshes.Find(Key))
 	{
