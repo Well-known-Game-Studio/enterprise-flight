@@ -714,3 +714,13 @@ The alien probe automation test covers twelve designs at six seeds each. It chec
 The R103 preview flags and animation controls are unchanged. The Meridian carries paired optics, while the observatory has a recessed single aperture and a ribbed dish. Both use original decorative glyphs on copper panels. The glyphs have no assigned translation. Each ring carries finned housings, braces and status lights that rotate with the liner.
 
 Tellarite pods vary in height as well as span. The tool head, shaft and drive share a common axis on each side. Compare seeds 99, 100 and 101 for low, level and high coring barrels. The inspection drones reverse this arrangement. Both types have a pressure deck, vented armor and striped guards. Coring tools pass through fixed hydraulic glands as they extend and spin.
+
+### R106 · Miranda and Excelsior profiles
+
+Both generators still use the saved class, seed and length. No third-party mesh is part of the game. Compare seeds 66, 67 and 68 to see the three outfits. The generation changes also apply to existing ships when rebuilt.
+
+- Miranda 66 has wide drop pylons, vertical engine intakes and an arched weapons bridge. The two nacelle axes are about 53% of ship length apart, with a small seeded variation. Seed 67 uses the broad sensor module. Seed 68 keeps its open dorsal deck and closer engines. The aft shoulders and tapered spine are common to all three.
+- Excelsior carries the drives above the saucer center on horizontal shelves with rising outer supports. Its shorter secondary hull has an overhanging lip and ribbed neck. The deflector material uses the same aperture and center height as the geometry. The ventral light tracks the broad part of the new hull.
+- The common hangar builder now places the two sill lights on opposite sides. This also affects the generated Constitution refit.
+
+Run `tools/run_tests.sh Slonk.Vessel.RefitGeometry` after rebuilding the editor. It checks the outboard engine spacing on armed Mirandas, drive elevation, hull bounds, visible glow surfaces and cradle clearance. For visual checks, use the Reliant approach in *The Wrath of Khan* and the Praxis sequence in *The Undiscovered Country*. Compare a level bow view as well as the film angles so that perspective does not mask the engine spacing.
