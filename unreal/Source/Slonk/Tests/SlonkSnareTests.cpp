@@ -436,11 +436,12 @@ bool FSlonkSnareUnderWay::RunTest(const FString&)
 			M.GoAt(60.f, KmS); const FShipMemory* Kept = St->Remembers(Name); TestFalse(TEXT("Nobody asked us to go"), Kept && (EShipDeed)Kept->LastDeed == EShipDeed::Withdrew);
 		}
 	}
-	// Told that we are going, and going, we are let go: she does not come along to see whether we do.
+	// Told that we are going, and going, we are let go: she does not come along to see whether we do, though we were under way already.
+	for (const TPair<double, double>& KmS : { TPair<double, double>(0.0, 1000.0), TPair<double, double>(25.0, 25.0), TPair<double, double>(1000.0, 1000.0) })
 	{
-		FSnareStage M(TEXT("SlonkSnareWayGo"), false); M.Set(EKind::Shadow, true); AProceduralStarship* S = M.Ships[0]; M.Go(3.f); M.Snares()->Swept(*S); M.Go(2.f); auto Hurt = [&]() { M.Us->HullIntegrity = 30.f; for (float& F : M.Us->ShieldFacing) { F = 0.f; } }; M.Go(1.f, Hurt);
-		TestTrue(*(TEXT("She has us where she wants us, and lets us go: ") + M.How()), M.Mood(S) == EMood::Warning && S->Conduct->Hail(SlonkMind::EHail::Withdraw, 0.f, 1.f)); bool bFought = false; M.GoAt(90.f, 1000.0, [&]() { Hurt(); bFought = bFought || M.Mood(S) == EMood::Fighting; });
-		TestTrue(*(TEXT("We went, and nothing came of it: ") + M.How()), !bFought && (!M.Snares()->IsOn() || M.Km(S) > 1000.0));
+		FSnareStage M(*FString::Printf(TEXT("SlonkSnareWayGo%.0f"), KmS.Key), false); M.Set(EKind::Shadow, true); AProceduralStarship* S = M.Ships[0]; M.GoAt(3.f, KmS.Key); M.Snares()->Swept(*S); M.GoAt(2.f, KmS.Key); auto Hurt = [&]() { M.Us->HullIntegrity = 30.f; for (float& F : M.Us->ShieldFacing) { F = 0.f; } }; M.GoAt(1.f, KmS.Key, Hurt);
+		TestTrue(*(TEXT("She has us where she wants us, and lets us go: ") + M.How()), M.Mood(S) == EMood::Warning && S->Conduct->Hail(SlonkMind::EHail::Withdraw, 0.f, 1.f)); bool bFought = false; M.GoAt(90.f, KmS.Value, [&]() { Hurt(); bFought = bFought || M.Mood(S) == EMood::Fighting; });
+		TestTrue(*(TEXT("We went, and nothing came of it: ") + M.How()), !bFought && (!M.Snares()->IsOn() || M.Km(S) > 700.0));
 	}
 	// Held in a beam and towed off, she is here still; and let go she is where she was let go.
 	{

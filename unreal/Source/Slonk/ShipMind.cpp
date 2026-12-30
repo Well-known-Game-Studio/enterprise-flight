@@ -442,7 +442,8 @@ void FHelm::Fly(float Dt, const FNature& Nature, EMove Move, double Keep, FVecto
 		Pull = FMath::Max(Pull, Want.Size() * 0.3);
 		OutFace = Off;
 		break;
-	default: break;   // (lying to: she takes the way off her, with her bow to them)
+	// (Lying to: she takes the way off her, with her bow to them; and from the speeds of a chase in seconds, not in an hour.)
+	default: Pull = FMath::Max(Pull, Vel.Size() * 0.5); break;
 	}
 	// Off their hull, whatever else she is about.
 	const double Near = Keep * 1.25 + 4.0e4;
