@@ -394,10 +394,14 @@ bool FSlonkWatchAboard::RunTest(const FString&)
 	TestEqual(TEXT("by a number"), UContactWatchComponent::Label(Ship, D7), FString(TEXT("Contact 1")));
 	D7->SetActorLocation(FVector(1.0e8, 0.0, 0.0)); Pass(1.f);
 	TestEqual(TEXT("Made out"), UContactWatchComponent::Label(Ship, D7), FString(TEXT("Contact 1, Klingon D7")));
-	// (Scanned from a shuttle, whose own watch keeps no board: the scanner tells the Enterprise's.)
-	AShuttlecraftPawn* Boat = World->SpawnActor<AShuttlecraftPawn>(FVector(0.0, 5.0e6, 0.0), FRotator::ZeroRotator);
-	TestTrue(TEXT("A shuttle's scanner has the ship's watch"), Boat && Boat->Scanner && UContactWatchComponent::Of(Boat->Scanner) == Watch);
-	D7->SetActorLocation(FVector(2.0e9, 0.0, 0.0)); UContactWatchComponent::Of(Boat->Scanner)->NoteScan(D7); Pass(1.f);
+	// (Scanned from a shuttle, whose own watch keeps no board: her scanner tells the Enterprise's.)
+	D7->SetActorLocation(FVector(2.0e9, 0.0, 0.0)); Pass(1.f);
+	AShuttlecraftPawn* Boat = World->SpawnActor<AShuttlecraftPawn>(FVector(2.0e9 - 1.0e6, 0.0, 0.0), FRotator::ZeroRotator);
+	FString Why; const bool bBegun = Boat && Boat->Scanner && Boat->Scanner->BeginScan(D7, D7->GetDisplayName(), Why);
+	TestTrue(*FString::Printf(TEXT("A shuttle beside her can scan her %s"), *Why), bBegun);
+	for (int32 k = 0; bBegun && k < 1200 && Boat->Scanner->IsBusy(); ++k) { Boat->Scanner->TickComponent(0.1f, LEVELTICK_All, nullptr); }
+	TestFalse(TEXT("and has done"), !bBegun || Boat->Scanner->IsBusy());
+	Pass(1.f);
 	TestEqual(TEXT("Scanned, from however far"), UContactWatchComponent::Label(Ship, D7), FString(TEXT("IKS Secret")));
 
 	// A hit of hers with the shields down goes to the hull, and the watch has them up; with them up it stops there.
@@ -410,7 +414,11 @@ bool FSlonkWatchAboard::RunTest(const FString&)
 	TestTrue(*FString::Printf(TEXT("The hull took it: %.1f, then %.1f"), Whole, Ship->HullIntegrity), Ship->HullIntegrity < Whole - 4.f);
 	TestTrue(TEXT("Yellow alert, by the watch"), Ship->Systems->GetAlert() == EAlertState::Yellow && Ship->GetShieldsUp() >= 1.f);
 	TestEqual(TEXT("Who it was"), Said(TEXT("We're hit forward, with the shields down. IKS Secret is firing on us.")), 1);
-	const float Hull = Ship->HullIntegrity; Ship->TakeHit(10.f, Blow, D7);
+	// (A torpedo is not its own master: whoever sent it has hit us.)
+	AProceduralStarship* Sender = World->SpawnActor<AProceduralStarship>(FVector(0.0, 0.0, 9.0e9), FRotator::ZeroRotator);
+	AActor* Torpedo = World->SpawnActor<AActor>(); Torpedo->SetOwner(Sender);
+	const float Hull = Ship->HullIntegrity; Ship->TakeHit(10.f, Blow, Torpedo);
+	TestTrue(TEXT("Who has fired on us"), D7->bHasHitUs && Sender->bHasHitUs); Sender->Destroy();
 	TestTrue(TEXT("Now the shields have it"), FMath::IsNearlyEqual(Ship->HullIntegrity, Hull, 0.01f) && Ship->ShieldFacing[0] < Ship->ShieldFacing[1] - 9.f);
 	if (HasAnyErrors()) { for (const FBridgeLogEntry& L : Ship->Systems->GetLog()) { AddInfo(L.Text); } }
 

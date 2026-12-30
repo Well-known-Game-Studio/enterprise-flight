@@ -30,6 +30,8 @@ Somebody watches the board while the captain does other things. The officer at t
 
 What the watch raised it lowers again after forty quiet seconds. It leaves the captain's own orders alone: a red alert is kept till it is lifted, with a word when the board has been clear for a minute, and a captain who goes to green with an enemy lying there has it at green till she does something more, and one who does it with our own guns going has it till they have been silent for half a minute and begin again.
 
+![Two strangers told of at condition green, one of them made out; the same two on the tactical board; the shields under a Borg cube's beam; and the board in the middle of it](media/contacts_watch.jpg)
+
 ### The crew under fire
 
 The crew are counted too: 502 aboard, every one fit, wounded, critical or dead. A hit through the shields wounds people in proportion, a third of them critically, and a hard enough hit kills; at red alert the decks are braced and it hurts less. Sickbay has 24 beds and treats a few people a minute, stabilising the critical into the wounded and returning the wounded to duty, with the triage order choosing which comes first; the critical beyond the beds, or without supplies, slip away. Fewer fit hands means slower repairs and sloppier systems.

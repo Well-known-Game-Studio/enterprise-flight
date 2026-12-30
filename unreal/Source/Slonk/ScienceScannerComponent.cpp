@@ -340,6 +340,8 @@ void UScienceScannerComponent::Complete()
 	AStarshipPawn* Ship = Cast<AStarshipPawn>(GetOwner());
 	UScienceLogSubsystem* Log = GetWorld() && GetWorld()->GetGameInstance() ? GetWorld()->GetGameInstance()->GetSubsystem<UScienceLogSubsystem>() : nullptr;
 	AActor* T = Target.Get();
+	// (From a shuttle as well: it is the Enterprise's board that says who is who.)
+	if (UContactWatchComponent* Watch = T ? UContactWatchComponent::Of(this) : nullptr) { Watch->NoteScan(T); }
 	if (!Ship || !Log || !T) { Finish(TEXT("scan failed")); return; }
 
 	FScanRecord R;
@@ -349,8 +351,6 @@ void UScienceScannerComponent::Complete()
 	R.Key = UScienceLogSubsystem::MakeKey(R.System, TargetLabel);
 	const bool bRepeat = Log->IsScanned(R.Key);
 	BuildRecord(R);
-	// (From a shuttle as well: it is the Enterprise's board that says who is who.)
-	if (UContactWatchComponent* Watch = UContactWatchComponent::Of(this)) { Watch->NoteScan(T); }
 	const int32 Earned = Log->Add(R);
 	UGameInstance* GI = GetWorld() ? GetWorld()->GetGameInstance() : nullptr;
 	if (UCrewRosterSubsystem* Crew = GI ? GI->GetSubsystem<UCrewRosterSubsystem>() : nullptr)

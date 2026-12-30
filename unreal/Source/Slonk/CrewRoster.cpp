@@ -1439,7 +1439,7 @@ void UCrewRosterSubsystem::Experience(const FCrewExperience& E)
 		if (bFriendlyContact) { V += FMath::Max(Bias, 0.f) * 0.1f; }
 		if (bFriendlyLost) { V *= 0.7f + Emp * 0.6f; }
 		// (A ship of strangers: harder on the kind, easier on those with no love for her people; and no fault of her people's.)
-		if (bStrangerLost) { V = V * (0.7f + Emp * 0.6f) + FMath::Max(-Bias, 0.f) * 0.15f; }
+		if (bStrangerLost) { V = (M.HasTrait(TEXT("Pacifist")) ? -0.3f : V * (0.7f + Emp * 0.6f)) + FMath::Max(-Bias, 0.f) * 0.15f; }
 		if (bUnfair || bFair) { V *= (E.Group.IsNone() || M.Species == E.Group.ToString()) ? 1.5f : 1.f; if (bUnfair && M.Facet(ECrewFacet::Empathy) < 35.f && Bias < -0.2f) { V = 0.03f; } }
 		// Their own people at the place live it twice; a fear of the group is a fear met.
 		bool bTied = false; for (const FCrewTie& T : M.Ties) { if (!E.Place.IsEmpty() && T.Place == E.Place) { bTied = true; } }
@@ -1469,7 +1469,7 @@ void UCrewRosterSubsystem::Experience(const FCrewExperience& E)
 		if (bThere && bDanger && Rng.FRand() < 0.15f * I) { M.Traits.AddUnique(TEXT("Veteran")); }
 		if (bCivilians && Weight < -0.15f && Rng.FRand() < 0.3f) { bool bHas = false; for (const FCrewWant& W : M.Wants) { if (W.Tag == TEXT("LosingPeople")) { bHas = true; } } if (!bHas) { FCrewWant W; W.Tag = TEXT("LosingPeople"); W.Text = TEXT("failing the people in their charge"); W.bFear = true; W.SinceDay = GetDay(); M.Wants.Add(W); } }
 		if (bRescue && bThere && M.HasTrait(TEXT("ThrillSeeker"))) { for (FCrewWant& W : M.Wants) { if (W.Tag == TEXT("AwayMission") && !W.bGranted) { W.bGranted = true; } } }
-		if (bKill && M.HasTrait(TEXT("Pacifist")) && E.bCaptainsChoice && Rng.FRand() < 0.2f * I) { M.Traits.AddUnique(TEXT("Disillusioned")); }
+		if ((bKill || bStrangerLost) && M.HasTrait(TEXT("Pacifist")) && E.bCaptainsChoice && Rng.FRand() < 0.2f * I) { M.Traits.AddUnique(TEXT("Disillusioned")); }
 		UpdateMood(M);
 	}
 	if (Reached > 0)

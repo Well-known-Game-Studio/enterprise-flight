@@ -747,7 +747,8 @@ FLcarsRow UTacticalPanel::ContactRow(int32 Index) const
 	}
 	R.bOn = S->Weapons && S->Weapons->LockedTarget == A;
 	R.Color = bHostile ? Lcars::Red : R.bOn ? Lcars::Orange : bStation ? Lcars::Peach : V ? Lcars::Periwinkle : Lcars::Lilac;
-	R.Title = NameOf(A); R.Cap = FString::FromInt(Index + 1);
+	// (The number is the one the bridge calls her by, and nothing else has one.)
+	R.Title = NameOf(A); if (Known && Known->Number > 0 && Known->Known < EContactKnown::Name && !Known->IsFoe()) { R.Cap = FString::FromInt(Known->Number); }
 	// (Its bearing from the ship's own axes, as an officer says it; and of a stranger too far off to make out, no more than that.)
 	FString Bearing = SlonkWatch::SayBearing(S->GetActorTransform().InverseTransformPositionNoScale(A->GetActorLocation())); Bearing.RemoveFromStart(TEXT("off the ")); Bearing = Bearing.Left(1).ToUpper() + Bearing.Mid(1);
 	const bool bMadeOut = !Known || Known->Known >= EContactKnown::Kind;
@@ -755,7 +756,7 @@ FLcarsRow UTacticalPanel::ContactRow(int32 Index) const
 	R.Sub = !bMadeOut ? Bearing + TEXT(", not made out yet") : FString::Printf(TEXT("%s%s%s%s"), *Bearing, bStation ? TEXT(", station") : V ? TEXT("") : TEXT(", contact"), Doing[(int32)Level], V ? *FString::Printf(TEXT(", hull %s"), *Percent(V->Health / FMath::Max(V->MaxHealth, 1.f))) : TEXT(""));
 	if (!bHostile && !R.bOn && Known && Known->Known < EContactKnown::Name) { R.Color = Lcars::Ink; }
 	// ("Contact 12, Romulan Bird-of-Prey" is longer than the row: what she is above, and the number she goes by below.)
-	if (Known && Known->Known == EContactKnown::Kind && !Known->IsFoe()) { R.Title = Known->Kind.Left(1).ToUpper() + Known->Kind.Mid(1); R.Sub = FString::Printf(TEXT("Contact %d, %s"), Known->Number, *(R.Sub.Left(1).ToLower() + R.Sub.Mid(1))); }
+	if (Known && Known->Known == EContactKnown::Kind && !Known->IsFoe()) { R.Name = R.Title; R.Title = Known->Kind.Left(1).ToUpper() + Known->Kind.Mid(1); R.Sub = FString::Printf(TEXT("Contact %d, %s"), Known->Number, *(R.Sub.Left(1).ToLower() + R.Sub.Mid(1))); }
 	R.Due = KmText(Contacts[Index].Distance); R.DueSub = R.bOn ? TEXT("locked") : TEXT("");
 	return R;
 }
