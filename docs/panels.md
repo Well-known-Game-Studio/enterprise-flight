@@ -38,6 +38,6 @@ Settings, from the main computer, picks the typeface (Antonio for headings and f
 
 ## The flight display
 
-In flight the figures stand in blocks at the left of the view, in the alert's colour at yellow and red alert, and what the bridge says goes up from the bottom left. N hides the nav markers. Tab hides all of it but what the bridge says.
+In flight the figures stand in blocks at the left of the view, in the alert's colour at yellow and red alert, and what the bridge says goes up from the bottom left. The shields read DOWN at condition green; an enemy, or a ship that has not said who she is, has a line with the weapons, with her bearing and what she is doing. N hides the nav markers. Tab hides all of it but what the bridge says.
 
 How all this was designed is in [ui-design.md](ui-design.md).

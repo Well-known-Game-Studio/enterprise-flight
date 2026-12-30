@@ -18,7 +18,9 @@ enum class ENavObjectKind : uint8
 	Hostile,
 	Belt,
 	Nebula,
-	Target
+	Target,
+	/** A ship that has not said who she is. */
+	Stranger
 };
 
 /** Which kinds the nav markers, the minimap and L cycling show (I cycles, "ship nav filter <kind>" sets). */

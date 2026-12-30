@@ -212,6 +212,11 @@ def main():
     a.add_argument("--hang-minutes", type=float, default=60.0, help="stop an editor that has been in one test for so long, or for a sixth of it, 2 at the least, without beginning any")
     a.add_argument("--label", default="Tests", help="what the logs are called (Saved/Logs/<label>_0.log and on)")
     o = a.parse_args()
+    if o.info:
+        try:
+            re.compile(o.info)
+        except re.error as e:
+            sys.exit(f"--info: {o.info!r} is not a pattern ({e})")
     if o.jobs < 0 or o.hang_minutes <= 0:
         a.error("--jobs is 0 (as many as there is room for) or more, and --hang-minutes more than 0")
     if not re.fullmatch(r"[A-Za-z0-9-]+", o.label) or o.label.lower() == "slonk":

@@ -315,6 +315,7 @@ void UStarshipMovementComponent::TickComponent(float DeltaTime, ELevelTick TickT
 		if (Hit.IsValidBlockingHit())
 		{
 			// Bounce a little off whatever we hit and kill the throttle.
+			ImpactSpeed = FMath::Abs(FVector::DotProduct(Velocity, Hit.Normal));
 			const FVector Reflected = FMath::GetReflectionVector(Velocity, Hit.Normal) * 0.1;
 			Velocity = Reflected;
 			Throttle = 0.0;

@@ -312,6 +312,8 @@ void UCrewRosterSubsystem::Validate()
 		if (M.Pronoun.IsEmpty()) { M.Pronoun = TEXT("they"); }
 		// Ship names are "USS X" everywhere now (the fleet keys its records by them); older saves wrote "U.S.S. X".
 		for (FCrewTie& T : M.Ties) { if (T.Kind == ECrewTiePlace::Ship && T.Place.StartsWith(TEXT("U.S.S. "))) { T.Place = TEXT("USS ") + T.Place.Mid(7); } }
+		// (A Borg cube once lay in the first system among the ships there, and some of the crew were given a sister aboard it.)
+		for (FCrewTie& T : M.Ties) { if (T.Kind == ECrewTiePlace::Ship && T.Place == TEXT("Borg cube")) { T.Place.Reset(); T.LastContactDay = -100; } }
 		if (!M.bOpinionsSeeded) { FRandomStream R(M.Id * 104729 + Seed); SeedOpinions(R, M); }
 		if (Seen.Contains(M.Id) || M.Id < 0) { const int32 Old = M.Id; M.Id = ++MaxId + 1000000; UE_LOG(LogTemp, Warning, TEXT("Crew: %s had id %d already in use; now %d (their bonds and others' point at the other holder)"), *M.FullName(), Old, M.Id); }
 		Seen.Add(M.Id); MaxId = FMath::Max(MaxId, M.Id);
@@ -1389,7 +1391,7 @@ void UCrewRosterSubsystem::Experience(const FCrewExperience& E)
 	// The event's plain valence for a neutral person, then what each person is makes of it.
 	struct FKind { const TCHAR* Tag; float Valence; float StressK; };
 	static const FKind Kinds[] = {
-		{ TEXT("Combat.EnemyDestroyed"), 0.08f, 0.05f }, { TEXT("Combat.ShipSpared"), 0.04f, 0.f }, { TEXT("Combat.FriendlyLost"), -0.3f, 0.2f },
+		{ TEXT("Combat.EnemyDestroyed"), 0.08f, 0.05f }, { TEXT("Combat.ShipSpared"), 0.04f, 0.f }, { TEXT("Combat.FriendlyLost"), -0.3f, 0.2f }, { TEXT("Combat.StrangerLost"), -0.15f, 0.08f },
 		{ TEXT("Contact.First"), 0.15f, 0.05f }, { TEXT("Contact.Friendly"), 0.08f, 0.f }, { TEXT("Contact.Hostile"), -0.08f, 0.15f },
 		{ TEXT("Rescue"), 0.2f, 0.05f }, { TEXT("Loss.Civilians"), -0.25f, 0.15f }, { TEXT("Parley.Held"), 0.12f, 0.f }, { TEXT("Parley.Failed"), -0.1f, 0.05f },
 		{ TEXT("Away.Danger"), -0.05f, 0.25f }, { TEXT("Away.Routine"), 0.06f, 0.f }, { TEXT("Order.Refused"), -0.12f, 0.1f },
@@ -1412,7 +1414,7 @@ void UCrewRosterSubsystem::Experience(const FCrewExperience& E)
 	const bool bKill = TagS == TEXT("Combat.EnemyDestroyed"), bSpared = TagS == TEXT("Combat.ShipSpared"), bFirst = TagS == TEXT("Contact.First"), bRescue = TagS == TEXT("Rescue");
 	const bool bBeastHarmed = TagS == TEXT("Beast.Harmed"), bWorldHarmed = TagS == TEXT("World.Broken") || TagS == TEXT("World.Lost");
 	const bool bCivilians = TagS == TEXT("Loss.Civilians"), bDanger = TagS == TEXT("Away.Danger"), bHostile = TagS == TEXT("Contact.Hostile"), bFriendlyContact = TagS == TEXT("Contact.Friendly") || TagS == TEXT("Parley.Held");
-	const bool bUnfair = TagS == TEXT("Captain.Unfair"), bFair = TagS == TEXT("Captain.Fair"), bFriendlyLost = TagS == TEXT("Combat.FriendlyLost");
+	const bool bUnfair = TagS == TEXT("Captain.Unfair"), bFair = TagS == TEXT("Captain.Fair"), bFriendlyLost = TagS == TEXT("Combat.FriendlyLost"), bStrangerLost = TagS == TEXT("Combat.StrangerLost");
 	const float I = FMath::Clamp(E.Intensity, 0.05f, 1.f);
 	int32 Reached = 0;
 	for (FCrewMember& M : Roster)
@@ -1436,6 +1438,8 @@ void UCrewRosterSubsystem::Experience(const FCrewExperience& E)
 		if (bHostile) { V -= FMath::Max(-Bias, 0.f) * 0.15f; }
 		if (bFriendlyContact) { V += FMath::Max(Bias, 0.f) * 0.1f; }
 		if (bFriendlyLost) { V *= 0.7f + Emp * 0.6f; }
+		// (A ship of strangers: harder on the kind, easier on those with no love for her people; and no fault of her people's.)
+		if (bStrangerLost) { V = (M.HasTrait(TEXT("Pacifist")) ? -0.3f : V * (0.7f + Emp * 0.6f)) + FMath::Max(-Bias, 0.f) * 0.15f; }
 		if (bUnfair || bFair) { V *= (E.Group.IsNone() || M.Species == E.Group.ToString()) ? 1.5f : 1.f; if (bUnfair && M.Facet(ECrewFacet::Empathy) < 35.f && Bias < -0.2f) { V = 0.03f; } }
 		// Their own people at the place live it twice; a fear of the group is a fear met.
 		bool bTied = false; for (const FCrewTie& T : M.Ties) { if (!E.Place.IsEmpty() && T.Place == E.Place) { bTied = true; } }
@@ -1465,7 +1469,7 @@ void UCrewRosterSubsystem::Experience(const FCrewExperience& E)
 		if (bThere && bDanger && Rng.FRand() < 0.15f * I) { M.Traits.AddUnique(TEXT("Veteran")); }
 		if (bCivilians && Weight < -0.15f && Rng.FRand() < 0.3f) { bool bHas = false; for (const FCrewWant& W : M.Wants) { if (W.Tag == TEXT("LosingPeople")) { bHas = true; } } if (!bHas) { FCrewWant W; W.Tag = TEXT("LosingPeople"); W.Text = TEXT("failing the people in their charge"); W.bFear = true; W.SinceDay = GetDay(); M.Wants.Add(W); } }
 		if (bRescue && bThere && M.HasTrait(TEXT("ThrillSeeker"))) { for (FCrewWant& W : M.Wants) { if (W.Tag == TEXT("AwayMission") && !W.bGranted) { W.bGranted = true; } } }
-		if (bKill && M.HasTrait(TEXT("Pacifist")) && E.bCaptainsChoice && Rng.FRand() < 0.2f * I) { M.Traits.AddUnique(TEXT("Disillusioned")); }
+		if ((bKill || bStrangerLost) && M.HasTrait(TEXT("Pacifist")) && E.bCaptainsChoice && Rng.FRand() < 0.2f * I) { M.Traits.AddUnique(TEXT("Disillusioned")); }
 		UpdateMood(M);
 	}
 	if (Reached > 0)

@@ -17,6 +17,10 @@ class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UShieldComponent;
 
+/** What a ship is about, as far as another ship could see it: her own business, coming for somebody, her weapons coming up, or
+ *  firing them. */
+enum class EVesselPosture : uint8 { Passive, Closing, Charging, Firing };
+
 UCLASS(Abstract)
 class SLONK_API ASpaceVessel : public AActor, public IFarBody
 {
@@ -45,6 +49,19 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vessel")
 	FString VesselName;
+
+	/** She answers anybody who asks with her name, so she is on every list from the first. One that does not has to be found by
+	 *  the sensors, made out, and known by a scan or from close by (ContactWatch.h). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vessel")
+	bool bDeclares = true;
+	virtual bool Declares() const { return bDeclares; }
+	virtual EVesselPosture GetPosture() const { return EVesselPosture::Passive; }
+	/** An enemy of everybody's, whatever she is doing. */
+	virtual bool IsSwornFoe() const { return false; }
+	/** She has fired on the Enterprise and hit her. */
+	bool bHasHitUs = false;
+	/** What the end of her is to our crew: an enemy destroyed, a friend lost, or a stranger; and by our hand or not. */
+	struct FCrewExperience LossExperience(bool bOurs) const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vessel")
 	int32 Seed = 0;
@@ -264,6 +281,9 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
 	virtual FVector GetVisualLocation() const override;
+	/** (Klingons, Romulans and Orions tell nobody who they are.) */
+	virtual bool Declares() const override;
+	virtual EVesselPosture GetPosture() const override;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ship")
 	EStarshipClass ShipClass = EStarshipClass::Auto;

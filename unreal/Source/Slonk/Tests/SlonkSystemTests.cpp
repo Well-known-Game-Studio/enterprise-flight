@@ -141,6 +141,28 @@ bool FSlonkCrewExperienceTest::RunTest(const FString& Parameters)
 	FCrewExperience E; E.Tag = TEXT("Combat.ShipSpared"); E.Intensity = 1.f; E.Group = TEXT("Klingon"); E.bCaptainsChoice = true; E.Text = TEXT("a cruiser spared");
 	S.Roster->Experience(E);
 	TestNotEqual(TEXT("trust moved"), S.Roster->MeanTrust(), Before);
+
+	// A ship destroyed by the captain's order: an enemy, one that had done nothing, a friend, each harder to forgive than the
+	// last. Whoever holds with no fighting takes the harmless one worst of all; and nobody blames her own people for her end.
+	struct FTaken { float Trust = 0.f, Pacifist = 0.f, Bias = 0.f; int32 Pacifists = 0; };
+	auto Take = [](const TCHAR* Tag)
+	{
+		FSystems T; FTaken Out; TMap<int32, TPair<float, float>> Was;
+		for (const FCrewMember& M : T.Roster->GetRoster()) { Was.Add(M.Id, { M.Trust, M.Bias(TEXT("Klingon")) }); }
+		FCrewExperience L; L.Tag = Tag; L.Intensity = 0.7f; L.Group = TEXT("Klingon"); L.bCaptainsChoice = true; L.Text = TEXT("a cruiser destroyed");
+		T.Roster->Experience(L);
+		for (const FCrewMember& M : T.Roster->GetRoster())
+		{
+			const TPair<float, float>& W = Was[M.Id];
+			Out.Trust += M.Trust - W.Key; Out.Bias += FMath::Abs(M.Bias(TEXT("Klingon")) - W.Value);
+			if (M.HasTrait(TEXT("Pacifist"))) { Out.Pacifist += M.Trust - W.Key; ++Out.Pacifists; }
+		}
+		return Out;
+	};
+	const FTaken Enemy = Take(TEXT("Combat.EnemyDestroyed")), Stranger = Take(TEXT("Combat.StrangerLost")), Friend = Take(TEXT("Combat.FriendlyLost"));
+	TestTrue(*FString::Printf(TEXT("Trust: an enemy %.2f, a stranger %.2f, a friend %.2f"), Enemy.Trust, Stranger.Trust, Friend.Trust), Stranger.Trust < 0.f && Stranger.Trust < Enemy.Trust && Friend.Trust < Stranger.Trust);
+	TestTrue(*FString::Printf(TEXT("%d pacifists: an enemy %.2f, a stranger %.2f"), Stranger.Pacifists, Enemy.Pacifist, Stranger.Pacifist), Stranger.Pacifists > 0 && Stranger.Pacifist < Enemy.Pacifist);
+	TestTrue(*FString::Printf(TEXT("Nobody thinks the worse of Klingons for it (%.3f; for a friend's end, %.3f)"), Stranger.Bias, Friend.Bias), Stranger.Bias == 0.f && Friend.Bias > 0.f);
 	return true;
 }
 

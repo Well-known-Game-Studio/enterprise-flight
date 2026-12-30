@@ -37,6 +37,37 @@ namespace SlonkDesign
 		}
 	}
 
+	float WorkingLength(EStarshipClass Class)
+	{
+		switch (Class)
+		{
+		case EStarshipClass::Miranda: case EStarshipClass::Freighter: return 24300.f;
+		case EStarshipClass::Excelsior: return 46700.f;
+		case EStarshipClass::Visitor: return 36000.f;
+		case EStarshipClass::D7: return 22800.f;
+		case EStarshipClass::Ktinga: case EStarshipClass::KtingaFlagship: return 21400.f;
+		case EStarshipClass::RomulanBirdOfPrey: return 13100.f;
+		case EStarshipClass::RomulanStormwing: return 34000.f;
+		case EStarshipClass::Dderidex: return 135300.f;
+		case EStarshipClass::RomulanScout: return 9600.f;
+		case EStarshipClass::RomulanEscort: return 24600.f;
+		case EStarshipClass::RomulanHeavyWarbird: return 158000.f;
+		case EStarshipClass::OrionPirate: return 17200.f;
+		case EStarshipClass::OrionMerchant: return 24800.f;
+		case EStarshipClass::OrionInterceptor: return 4800.f;
+		case EStarshipClass::AndorianEscort: return 15400.f;
+		case EStarshipClass::AndorianCruiser: return 32400.f;
+		case EStarshipClass::AndorianPatrol: return 9200.f;
+		case EStarshipClass::VulcanSurvey: return 18600.f;
+		case EStarshipClass::VulcanCruiser: return 35200.f;
+		case EStarshipClass::VulcanLaunch: return 2992.f;
+		case EStarshipClass::TellariteCruiser: return 23200.f;
+		case EStarshipClass::TellariteFreighter: return 28200.f;
+		case EStarshipClass::TellariteTug: return 11600.f;
+		default: return 30500.f;
+		}
+	}
+
 	EStarshipClass ResolveShip(EStarshipClass Class, FRandomStream& Stream)
 	{
 		if (Class != EStarshipClass::Auto) { return Class; }

@@ -52,12 +52,13 @@ Mouse or the left stick steers, A and D roll, Q and E turn her flat; H opens the
 | C | shuttlecraft: launch from the bay; aboard it, dock when within 500 m of the bay |
 | F | in the chair: stand up (an officer takes the conn); on foot: use what you stand at (the chair, a turbolift door, a room's console, the shuttle, the transporter pad), board from the hull or the hatch, or beam up; in the shuttle: out of the door (W A S D walk, Q E turn, Shift run, Space jump or push off, B boots, Page Up / Down and X the pack) |
 | Enter | scan the locked target, else the nav target; aboard a landed shuttle, survey the ground |
+| \ | sensor sweep: shows for a moment what is cloaked within 12 km |
 | Escape | main computer: status, star chart, science log, controls, quit |
 | M | stellar cartography: the full star chart, course setting and autopilot (1, 2, 3 pick Sector, System or Local) |
 | / | science log: every scan on record, points, rating and the system survey |
 | , . ; ' | engineering board (power, repairs, stores), tactical board (alert, weapons, facings, contacts), sickbay (crew, air, supplies, triage), master systems display (the cutaway) |
 | = - | the crew panel (the roster, a personnel file, the captain's hand); the mission board (offers, the inbox, the log, the options) |
-| 5 6 7 | condition green, yellow alert, red alert |
+| 5 6 7 | condition green (shields down), yellow alert (shields up), red alert |
 | H | controls panel |
 | T, Y | lock / clear a weapons target; left mouse phasers, Space or G torpedo, B tractor beam |
 | V, R, right mouse | cycle camera (chase, bridge, cinematic, front, port, starboard, top, bottom, stern), reset, free look |
