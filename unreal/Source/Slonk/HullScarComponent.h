@@ -31,6 +31,9 @@ struct FHullDamage
 	GENERATED_BODY()
 	UPROPERTY() float Integrity = 1.f;
 	UPROPERTY() TArray<FHullWound> Wounds;
+	UPROPERTY() TArray<float> SystemIntegrity;
+	UPROPERTY() bool bCrippled = false;
+	void RepairInYard(float Fraction);
 };
 
 namespace SlonkImpact
@@ -38,6 +41,7 @@ namespace SlonkImpact
 	/** First intersection of the incoming ray with the ellipsoid. The engine sphere has a local radius of 50 cm. */
 	FVector ShellPoint(const FTransform& Shell, const FVector& Point, const FVector& Incoming);
 	FVector BeamEnd(AActor* Target, const FVector& Point, const FVector& Incoming);
+	FVector BeamFrom(const FVector& Start, AActor* Target, const FVector& Point, const FVector& Incoming);
 }
 
 /** Live visual for a ship-local wound. Only the cold repair state enters the fleet record. */
@@ -59,6 +63,7 @@ public:
 	int32 GetBreachSeverity() const { return Energy>=80.f ? 3 : Energy>=45.f ? 2 : Energy>=21.f ? 1 : 0; }
 	int32 GetSpreadSteps() const { return PanelSteps; }
 	bool IsVenting() const { return bDischarging; }
+	static int32 DriveAt(const AActor* Ship, const FVector& Local);
 	static float Thrust(const AActor* Ship);
 	static void Blackout(AActor* Ship);
 	/** Advance the final patch even when a small hit left integrity above the field limit. */

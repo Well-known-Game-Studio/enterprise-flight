@@ -1535,6 +1535,10 @@ void AStarshipPawn::TakeHit(float Applied, const FDamageEvent& DamageEvent, AAct
 	if (bLocated && Applied > Absorbed && (bBlast || DamageEvent.IsOfType(FPointDamageEvent::ClassID)))
 	{
 		const FVector Source = bBlast ? static_cast<const FRadialDamageEvent&>(DamageEvent).Origin : Point;
+		LastPenetration.LocalPoint = GetActorTransform().InverseTransformPosition(Source);
+		LastPenetration.Penetration = Applied - Absorbed;
+		LastPenetration.Source = DamageCauser && DamageCauser->IsA<APhotonTorpedo>() ? DamageCauser->GetOwner() : DamageCauser;
+		LastPenetration.Drive = UHullScarComponent::DriveAt(this, LastPenetration.LocalPoint);
 		UHullScarComponent::Strike(ShipMesh, Source, Path, Applied - Absorbed, bBlast, &DamageEvent);
 	}
 	if (Watch) { Watch->Struck(Struck, DamageCauser, Struck >= 0 ? ShieldFacing[Struck] / FMath::Max(ShieldFacingMax[Struck], 1.f) : 1.f, ShieldUp > 0.5f); }

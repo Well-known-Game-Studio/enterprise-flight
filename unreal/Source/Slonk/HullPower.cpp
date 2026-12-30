@@ -87,11 +87,16 @@ void UHullScarComponent::Blackout(AActor* Ship)
 
 int32 UHullScarComponent::DriveIndex() const
 {
-	const auto Axes = Drives(GetOwner());
+	return DriveAt(GetOwner(), GetRelativeLocation());
+}
+
+int32 UHullScarComponent::DriveAt(const AActor* Ship, const FVector& Local)
+{
+	const auto Axes = Drives(Ship);
 	for (int32 i=0; i<Axes.Num(); ++i)
 	{
 		const auto& Axis = Axes[i];
-		if (FMath::PointDistToSegment(GetRelativeLocation(),Axis.A,Axis.B) <= Axis.Radius) { return i; }
+		if (FMath::PointDistToSegment(Local,Axis.A,Axis.B) <= Axis.Radius) { return i; }
 	}
 	return INDEX_NONE;
 }

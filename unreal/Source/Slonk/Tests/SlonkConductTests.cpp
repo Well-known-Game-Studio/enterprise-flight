@@ -56,6 +56,9 @@ bool FSlonkImpactHull::RunTest(const FString&)
 		Aim - FVector::UpVector * Ship->SizeCm, FCollisionQueryParams(SCENE_QUERY_STAT(TestHullScars), true)))) { return false; }
 	const FPointDamageEvent Shot(12.f, Hit, FVector::DownVector, nullptr);
 	const FVector Entry = SlonkImpact::BeamEnd(Ship, Hit.ImpactPoint, FVector::DownVector);
+	const FVector Muzzle = (Entry + Hit.ImpactPoint) * .5;
+	TestTrue(TEXT("Muzzle inside the shell still fires forward"),
+		SlonkImpact::BeamFrom(Muzzle, Ship, Hit.ImpactPoint, FVector::DownVector).Z < Muzzle.Z);
 	TestTrue(TEXT("Shield intercepts the ray before the hull"), Entry.Z > Hit.ImpactPoint.Z);
 	Ship->TakeHit(12.f, Shot, nullptr);
 	TestNull(TEXT("Only absorbed damage"), Ship->FindComponentByClass<UHullScarComponent>());
@@ -268,6 +271,13 @@ bool FSlonkFieldRepair::RunTest(const FString&)
 	FMeeting M(TEXT("SlonkStationRepair"));
 	auto* S=M.Us;
 	auto* Team=S->Systems.Get();
+	Team->RestoreDamage(true, {});
+	FHullDamage Disabled;
+	UHullScarComponent::Capture(S, Disabled);
+	Team->RestoreDamage(false, {});
+	UHullScarComponent::Restore(S, Disabled);
+	TestTrue(TEXT("Disabled systems restored independently of plating"), Team->IsCrippled() && !Disabled.SystemIntegrity.IsEmpty());
+	Team->RestoreDamage(false, {});
 	FHullDamage Damage;
 	Damage.Integrity=.40f;
 	auto& W=Damage.Wounds.AddDefaulted_GetRef();
@@ -340,12 +350,26 @@ bool FSlonkDriveFailure::RunTest(const FString&)
 		Wound.Local = (Axis.A + Axis.B)*.5;
 		Wound.Energy = 45.f;
 		Wound.Radius = 580.f;
+		for (int32 I = 1; I < 16; ++I)
+		{
+			auto& Scratch = Record.Wounds.AddDefaulted_GetRef();
+			Scratch.Local = FVector(I * 20., 0., 0.);
+			Scratch.Energy = 1.f;
+			Scratch.Radius = 10.f;
+		}
 		UHullScarComponent::Restore(Ship,Record);
 		auto* Mark = Ship->FindComponentByClass<UHullScarComponent>();
 		if (!TestNotNull(TEXT("Restored damaged drive"),Mark)) { return false; }
 		const float Single = UHullScarComponent::Thrust(Ship);
 		TestTrue(TEXT("One engine affected"),Single >= .549f && Single < 1.f);
 		TestFalse(TEXT("Reload never reignites fire"),Mark->IsBurning());
+		UHullScarComponent::Strike(Ship->Hull, Ship->GetActorLocation() + FVector(0,0,800), FVector::UpVector, 2.f, false, nullptr);
+		{
+			FHullDamage Capped;
+			UHullScarComponent::Capture(Ship, Capped);
+			TestEqual(TEXT("Wound budget maintained"), Capped.Wounds.Num(), 16);
+			TestEqual(TEXT("A fresh scratch cannot repair the drive"), UHullScarComponent::Thrust(Ship), Single);
+		}
 		auto* Lamps = Cast<UMaterialInstanceDynamic>(Ship->Glow->GetMaterial(1));
 		if (!TestNotNull(TEXT("Separate engine lighting"),Lamps)) { return false; }
 		const FHashedMaterialParameterInfo Mask(TEXT("DamageFault"));
@@ -813,9 +837,19 @@ bool FSlonkCompanyRecord::RunTest(const FString&)
 		// An idle assignment alone cannot repair a hull out in space.
 		R->Mission = FFleetMission(); R->NextMissionHours = 1.0e9; R->Actor = Hood;
 		const float Hurt = Hood->Health;
+		FHullDamage Away;
+		Away.Integrity = .5f;
+		Away.Wounds.AddDefaulted();
+		Away.RepairInYard(.04f);
+		TestTrue(TEXT("Unloaded hull and wound mend together"), FMath::IsNearlyEqual(Away.Integrity,.54f) && Away.Wounds[0].Coverage < 1.f);
+		Away.RepairInYard(.5f);
+		TestTrue(TEXT("Completed yard work clears the record"), Away.Wounds.IsEmpty());
 		Hours(1);
 		TestEqual(TEXT("No yard out in space"), Hood->Health, Hurt);
-		// Place the ship inside the crown of her home station.
+		// Finish the departure ordered above before putting the ship back on home patrol.
+		Hood->SetAway(false);
+		Hood->RecallTo(Hood->GetActorLocation(), 0.0);
+		TestFalse(TEXT("Patrol no longer fighting"), Hood->Conduct->IsEngaged());
 		const FVector YardOrigin = Hood->GetActorLocation() - FVector(0., 0., 420000.);
 		ASpaceStation* Yard = M.World->SpawnActor<ASpaceStation>(YardOrigin, FRotator::ZeroRotator);
 		Yard->VesselName = R->HomeStation;
@@ -823,7 +857,12 @@ bool FSlonkCompanyRecord::RunTest(const FString&)
 		Yard->SizeCm = 1000000.f;
 		Yard->Health = Yard->MaxHealth;
 		TestTrue(TEXT("Alongside at home"), Yard->InHarbour(Hood->GetActorLocation()));
-		Hours(5);
+		Hours(1);
+		Yard->Style = EStationStyle::Regula;
+		Yard->SetActorLocation(Hood->GetActorLocation() + FVector(1.5e7,0.,0.));
+		Hours(4);
+		TestTrue(TEXT("Routine patrol at an ordinary station receives service"), Hood->Health >= Hurt + Hood->MaxHealth * .19f);
+		Yard->Style = EStationStyle::Spacedock;
 		R->Actor = nullptr;
 		AddInfo(FString::Printf(TEXT("The yard: %.2f of her on the books, %.2f of her hull"), R->Condition, Hood->Health / Hood->MaxHealth));
 		TestTrue(TEXT("Her hull is mended with her record"), Hood->Health > Hurt + Hood->MaxHealth * 0.1f && FMath::IsNearlyEqual(Hood->Health / Hood->MaxHealth, R->Condition, 0.01f));

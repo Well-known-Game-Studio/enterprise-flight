@@ -215,7 +215,7 @@ void UStarshipWeaponsComponent::UpdatePhasers(float DeltaTime)
 		for (AActor* A : Side) { if (A != LockedTarget) { Params.AddIgnoredActor(A); } }
 		const FVector TraceEnd = C.Start + C.Dir * PhaserRange;
 		const bool bHit = World->LineTraceSingleByChannel(Hit, C.Start, TraceEnd, ECC_Visibility, Params);
-		const FVector End = bHit ? SlonkImpact::BeamEnd(Hit.GetActor(), Hit.ImpactPoint, C.Dir) : TraceEnd;
+		const FVector End = bHit ? SlonkImpact::BeamFrom(C.Start, Hit.GetActor(), Hit.ImpactPoint, C.Dir) : TraceEnd;
 		Beam->SetBeam(C.Start, End, bHit);
 		bAnyFired = true;
 

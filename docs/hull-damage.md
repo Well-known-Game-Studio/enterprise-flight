@@ -44,12 +44,12 @@ On supported generated Starfleet and Klingon designs, a lethal direct hit throug
 
 ![An open breach, the first sheets, a sealed field patch and the finish after station service](media/r135_repairs.jpg)
 
-Idle registered ships can recover up to four percent of their maximum hull per simulated hour in their home station’s harbour while out of combat.
+Idle registered ships can recover up to four percent of their maximum hull per simulated hour in harbour or within 200 km of their home station, including ordinary patrol stations. The ship must be out of combat and warp. Unloaded ships on idle home duty receive the same service on their saved damage.
 
 ## How the game keeps track
 
 The impact code traces against the struck ship’s own surface. Consecutive contacts from a moving phaser can form a continuous cut. A miss, shield interception or change of target breaks the line. The renderer builds torn edges, frames and plates over the surface and gives the interior depth through layered materials. Collision geometry stays intact. At grazing angles the illusion of depth can flatten.
 
-The fleet save keeps up to 16 wounds per ship in local coordinates, together with hull integrity and repair progress. The flagship and matching registered Starfleet ships retain them across sessions. Name, class, seed and length protect a replacement ship from inheriting the old hull’s scars. Reloading rebuilds the structure without replaying the explosion. Ambient vessels without a matching record keep their damage for the current session.
+The fleet save keeps up to 16 wounds per ship in local coordinates, together with hull integrity, repair progress, flagship subsystem health and disabled state. At the limit, lighter wounds make way first while the strongest hit on each drive stays in place. The flagship and matching registered Starfleet ships retain them across sessions. Name, class, seed and length protect a replacement ship from inheriting the old hull’s scars. Reloading rebuilds the structure without replaying the explosion. Ambient vessels without a matching record keep their damage for the current session.
 
 For implementation details see [impact placement](combat-r128.md), [saving and restoring wounds](combat-r130.md), [drive damage and breakup](combat-r131.md), [phaser sweeps and containment failure](combat-r132.md) and [progressive breaches](combat-r135.md).

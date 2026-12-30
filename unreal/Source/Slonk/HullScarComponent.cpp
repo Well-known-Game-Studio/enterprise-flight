@@ -4,6 +4,7 @@
 #include "ShieldComponent.h"
 #include "SpaceVessel.h"
 #include "StarshipPawn.h"
+#include "ShipSystemsComponent.h"
 #include "Engine/World.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/DynamicMeshComponent.h"
@@ -76,6 +77,25 @@ FVector SlonkImpact::BeamEnd(AActor* Target, const FVector& Point, const FVector
 	return Shell ? ShellPoint(Shell->GetComponentTransform(), Point, Incoming) : Point;
 }
 
+FVector SlonkImpact::BeamFrom(const FVector& Start, AActor* Target, const FVector& Point, const FVector& Incoming)
+{
+	const FVector Entry = BeamEnd(Target, Point, Incoming);
+	if ((Entry - Start).Dot(Incoming) >= 0.) { return Entry; }
+	return (Point - Start).Dot(Incoming) > 0. ? Point : Start;
+}
+
+void FHullDamage::RepairInYard(float Fraction)
+{
+	const float Before = 1.f - Integrity;
+	if (Before <= 0.f || Fraction <= 0.f || Integrity <= 0.f) { return; }
+	Integrity = FMath::Min(1.f, Integrity + Fraction);
+	if (Integrity >= 1.f) { Wounds.Reset(); return; }
+	for (auto& Wound : Wounds)
+	{
+		Wound.Coverage = AfterRepairs(Wound.Coverage, Before, 1.f - Integrity);
+	}
+}
+
 UHullScarComponent::UHullScarComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
@@ -98,14 +118,31 @@ void UHullScarComponent::Strike(UPrimitiveComponent* Hull, FVector Point, FVecto
 	const FVector Normal = Contact.ImpactNormal.GetSafeNormal();
 	TInlineComponentArray<UHullScarComponent*> Marks(Ship);
 	UHullScarComponent* Mark = nullptr;
-	UHullScarComponent* Oldest = nullptr;
+	// A scratch must not displace a disabled engine. Keep the strongest
+	// fault on each drive even if the remaining slots are all breaches.
+	UHullScarComponent* Evict = nullptr;
+	auto Priority = [](const UHullScarComponent* Scar)
+	{
+		return (Scar->Stage >= 0 ? 101.f : 0.f) + Scar->Coverage * Scar->Energy;
+	};
 	bool RestoreBlock = !Hull->bReceivesDecals;
 	double Nearest = UE_DOUBLE_BIG_NUMBER;
 	for (UHullScarComponent* Candidate : Marks)
 	{
 		if (Candidate->Surface != Hull) { continue; }
 		RestoreBlock |= Candidate->bRestoreDecalBlock;
-		if (!Oldest || Candidate->LastStrike < Oldest->LastStrike) { Oldest = Candidate; }
+		if (Marks.Num() >= MaxScars)
+		{
+			const int32 Drive = Candidate->Stage >= 0 ? Candidate->DriveIndex() : INDEX_NONE;
+			const bool ProtectedDrive = Drive != INDEX_NONE && !Marks.ContainsByPredicate([&](const UHullScarComponent* Other)
+			{
+				return Other != Candidate && Other->Stage >= 0 && Other->DriveIndex() == Drive &&
+					(Other->Coverage > Candidate->Coverage ||
+					(Other->Coverage == Candidate->Coverage && Other->GetUniqueID() < Candidate->GetUniqueID()));
+			});
+			if (!ProtectedDrive && (!Evict || Priority(Candidate) < Priority(Evict) ||
+				(Priority(Candidate) == Priority(Evict) && Candidate->LastStrike < Evict->LastStrike))) { Evict = Candidate; }
+		}
 		const double Gap = FVector::Dist(Contact.ImpactPoint, Candidate->GetComponentLocation());
 		if (Candidate->CutLength==0.f && Candidate->bCrater==bBlast && Gap < Nearest && Gap < Candidate->Radius * .53 && Candidate->GetForwardVector().Dot(Normal) < -.6)
 		{
@@ -140,7 +177,7 @@ void UHullScarComponent::Strike(UPrimitiveComponent* Hull, FVector Point, FVecto
 			auto* Cut = Extend || (Prev->CutLength==0.f && Prev->Stage<0) ? Prev :
 				CreateMark(Hull,Center,Pose,RestoreBlock);
 			if (!Cut) { return; }
-			if (Cut!=Prev && Marks.Num()>=MaxScars && Oldest) { Oldest->DestroyComponent(); }
+			if (Cut!=Prev && Marks.Num()>=MaxScars && Evict) { Evict->DestroyComponent(); }
 			Cut->SetRelativeLocationAndRotation(Center,Pose);
 			Cut->CutLength = float(Span.Size());
 			Cut->Energy = FMath::Min(100.f,Cut->Energy+Penetration);
@@ -182,7 +219,7 @@ void UHullScarComponent::Strike(UPrimitiveComponent* Hull, FVector Point, FVecto
 		if (!Mark) { return; }
 		const FVector Ray = Mark->GetComponentQuat().UnrotateVector(Incoming.GetSafeNormal());
 		Mark->Drift = FVector2D(Ray.Y,Ray.Z);
-		if (Marks.Num() >= MaxScars && Oldest) { Oldest->DestroyComponent(); }
+		if (Marks.Num() >= MaxScars && Evict) { Evict->DestroyComponent(); }
 	}
 	if (Beam) { Beam->Next = Mark; }
 	const bool bOpen = Mark->Stage == 0;
@@ -375,6 +412,16 @@ void UHullScarComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 void UHullScarComponent::Capture(AActor* Ship, FHullDamage& Data)
 {
 	Data.Wounds.Reset();
+	Data.SystemIntegrity.Reset();
+	Data.bCrippled = false;
+	if (const auto* Pilot = Cast<AStarshipPawn>(Ship); Pilot && Pilot->Systems)
+	{
+		Data.bCrippled = Pilot->Systems->IsCrippled();
+		for (int32 I = 0; I < static_cast<int32>(EShipSystem::Count); ++I)
+		{
+			Data.SystemIntegrity.Add(Pilot->Systems->GetSystem(static_cast<EShipSystem>(I)).Integrity);
+		}
+	}
 	const auto* Vessel = Cast<ASpaceVessel>(Ship);
 	const float Capacity = Vessel ? Vessel->MaxHealth : 100.f;
 	const float Loss = MissingHull(Ship);
@@ -401,7 +448,7 @@ void UHullScarComponent::Capture(AActor* Ship, FHullDamage& Data)
 void UHullScarComponent::Restore(AActor* Ship, const FHullDamage& Data)
 {
 	// Never roll back a hit taken between spawn and the first registry scan.
-	if (!Ship || MissingHull(Ship) > 0.f || !(Data.Integrity > 0.f && Data.Integrity < 1.f)
+	if (!Ship || MissingHull(Ship) > 0.f || !(Data.Integrity > 0.f && Data.Integrity <= 1.f)
 		|| Ship->FindComponentByClass<UHullScarComponent>()) { return; }
 	UPrimitiveComponent* Hull = nullptr;
 	if (auto* Vessel = Cast<ASpaceVessel>(Ship))
@@ -411,10 +458,14 @@ void UHullScarComponent::Restore(AActor* Ship, const FHullDamage& Data)
 	}
 	else if (auto* Player = Cast<AStarshipPawn>(Ship))
 	{
+		if (Player->Systems && (Data.bCrippled || !Data.SystemIntegrity.IsEmpty()))
+		{
+			Player->Systems->RestoreDamage(Data.bCrippled, Data.SystemIntegrity);
+		}
 		Hull = Player->ShipMesh;
 		Player->HullIntegrity = FMath::Max(1.f, 100.f * Data.Integrity);
 	}
-	if (!Hull || Ship->GetNetMode() == NM_DedicatedServer) { return; }
+	if (Data.Integrity >= 1.f || !Hull || Ship->GetNetMode() == NM_DedicatedServer) { return; }
 	const bool bBlock = !Hull->bReceivesDecals;
 	for (int32 i = FMath::Max(0, Data.Wounds.Num() - MaxScars); i < Data.Wounds.Num(); ++i)
 	{

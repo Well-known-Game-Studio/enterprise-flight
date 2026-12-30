@@ -17,8 +17,8 @@ namespace
 {
 	using namespace UE::Geometry;
 	using FTint = FVector4f;
-	const FTint Steel(.17f,.19f,.21f,0.f), Iron(.06f,.072f,.084f,0.f), Char(.012f,.009f,.008f,0.f);
-	const FTint Copper(.31f,.125f,.046f,0.f), Hot(1.f,.15f,.015f,.65f), Lamp(.4f,.76f,1.f,.8f);
+	const FTint BreachSteel(.17f,.19f,.21f,0.f), BreachIron(.06f,.072f,.084f,0.f), BreachChar(.012f,.009f,.008f,0.f);
+	const FTint BreachCopper(.31f,.125f,.046f,0.f), BreachHot(1.f,.15f,.015f,.65f), BreachLamp(.4f,.76f,1.f,.8f);
 
 	// X/Y run along the wound, Z rises outward. The component's projection axis points in.
 	struct FCutaway
@@ -190,17 +190,17 @@ namespace
 					const double U = (I+1.)/Count;
 					const FVector B(1.994*U-.997,Side*Rng.FRandRange(.52f,.98f),Rng.FRandRange(.06f,.34f));
 					const FVector Seam(0.,Side*.32,-.039);
-					Face(A,B,B+Seam,A+Seam,I%4==1?Copper:Iron);
-					Face(A,B,B+FVector(0.,0.,-B.Z),A+FVector(0.,0.,-A.Z),Char);
+					Face(A,B,B+Seam,A+Seam,I%4==1?BreachCopper:BreachIron);
+					Face(A,B,B+FVector(0.,0.,-B.Z),A+FVector(0.,0.,-A.Z),BreachChar);
 					if (Side==1 && bPatched)
 					{
 						const double X = A.X+.16/Count;
-						Face({X,-1.28,.42},{B.X,-1.28,.42},{B.X,1.28,.42},{X,1.28,.42},I%3==0?Iron:Steel,0,0,0,I);
+						Face({X,-1.28,.42},{B.X,-1.28,.42},{B.X,1.28,.42},{X,1.28,.42},I%3==0?BreachIron:BreachSteel,0,0,0,I);
 					}
 					else if (Side==1 && Rng.FRand()<.29f)
 					{
-						Strip({A.X,.55,.074},{B.X,-.47,.044},.053,.05,Iron);
-						Strip({A.X,.52,.13},{A.X+.29/Count,.25,.12},.052,.04,I%2==0?Hot:Lamp);
+						Strip({A.X,.55,.074},{B.X,-.47,.044},.053,.05,BreachIron);
+						Strip({A.X,.52,.13},{A.X+.29/Count,.25,.12},.052,.04,I%2==0?BreachHot:BreachLamp);
 					}
 					A=B;
 				}
@@ -237,8 +237,8 @@ namespace
 					Tip+Up-Flange-Rip,Tip+Up,Tip+Up+Flange};
 				if (I>0)
 				{
-					Face(Previous[1],Current[1],Current[4],Previous[4],I==Sections?Copper:Iron);
-					Face(Previous[0],Current[0],Current[2],Previous[2],Steel);
+					Face(Previous[1],Current[1],Current[4],Previous[4],I==Sections?BreachCopper:BreachIron);
+					Face(Previous[0],Current[0],Current[2],Previous[2],BreachSteel);
 					Face(Previous[3],Current[3],Current[5],Previous[5],FTint(.61f,.56f,.46f,0.f));
 				}
 				for (int32 K=0; K<6; ++K) { Previous[K]=Current[K]; }
@@ -301,17 +301,17 @@ namespace
 						if (!bBent)
 						{
 							const FVector Flange(0.,0.,.021);
-							Strip(Root,Tip,Size,.072,Iron);
-							Strip(Root+Flange,Tip+Flange,.31*Size,.025,Steel);
+							Strip(Root,Tip,Size,.072,BreachIron);
+							Strip(Root+Flange,Tip+Flange,.31*Size,.025,BreachSteel);
 						}
 						const FVector2D Socket=DeckUV(Tip);
 						const FVector Bracket=OnDeck(Socket.X+Sign*FMath::Min(.09,.27*Length),Socket.Y-.108,Tip.Z+.026);
-						Strip(Tip,Bracket,.41*Size,.043,Copper);
+						Strip(Tip,Bracket,.41*Size,.043,BreachCopper);
 						if (Damage.FRand()<.61f-.23f*Loss)
 						{
 							const double Stop=FMath::Lerp(Start,End,bBent?.21:.64);
 							Strip(OnDeck(Start,Floor-.056,Z+.043),OnDeck(Stop,Floor-.056,Z+.043),
-								.29*Size,.021,Damage.FRand()<.72f?Lamp:Hot);
+								.29*Size,.021,Damage.FRand()<.72f?BreachLamp:BreachHot);
 						}
 						if (bTrimmed || Damage.FRand()>.29+.57*Loss) { continue; }
 						// A loose line trails from the deformed socket.
@@ -327,12 +327,12 @@ namespace
 							const double T=I/7.;
 							const double U=Anchor.X+Sign*Span*T+Swing*FMath::Sin(T*4.2);
 							const FVector Point=OnDeck(U,Anchor.Y-Drop*T,Bracket.Z+.093*FMath::Sin(3.1*T));
-							Strip(LastPoint,Point,.33*Size,.02,I==7?Steel:Copper);
+							Strip(LastPoint,Point,.33*Size,.02,I==7?BreachSteel:BreachCopper);
 							if (bHarness)
 							{
 								const double Slack=FMath::Sin(UE_DOUBLE_PI*T);
 								const FVector Cable=OnDeck(U+Sign*(.065*Slack+.047*T),Anchor.Y-Drop*T-.12*Slack,Point.Z+.032*Slack);
-								Strip(LastCable,Cable,.46*Size,.024,I==7?Hot:Steel);
+								Strip(LastCable,Cable,.46*Size,.024,I==7?BreachHot:BreachSteel);
 								LastCable=Cable;
 							}
 							LastPoint=Point;
@@ -384,17 +384,17 @@ namespace
 				for (int32 Ring=1; Ring<=4; ++Ring)
 				{
 					const double T=Ring*.25;
-					Face(A*Previous,A*T,B*T,B*Previous,Char,1);
+					Face(A*Previous,A*T,B*T,B*Previous,BreachChar,1);
 					Previous=T;
 				}
 				const FVector Recess(0.,0.,.049);
-				Face(A,B,B+Recess,A+Recess,Char);
-				Face(A+Recess,B+Recess,R,L,Iron);
+				Face(A,B,B+Recess,A+Recess,BreachChar);
+				Face(A+Recess,B+Recess,R,L,BreachIron);
 				// Roll the scorched skin away from the lip, keeping a bright
 				// highlight along the fracture and a thin oxidised outer seam.
 				FVector PrevL=L, PrevR=R;
 				const bool bBurnt=L.Z<.13 || R.Z<.13;
-				const FTint Torn = bBurnt ? Iron : FTint(.39f,.36f,.32f,0.f);
+				const FTint Torn = bBurnt ? BreachIron : FTint(.39f,.36f,.32f,0.f);
 				for (int32 K=1; K<=4; ++K)
 				{
 					const double Arc=K*UE_DOUBLE_PI/8.;
@@ -402,7 +402,7 @@ namespace
 					FVector NextR=FMath::Lerp(R,Skirt[J],1.-FMath::Cos(Arc));
 					NextL.Z=FMath::Lerp(L.Z,Skirt[I].Z,FMath::Sin(Arc));
 					NextR.Z=FMath::Lerp(R.Z,Skirt[J].Z,FMath::Sin(Arc));
-					Face(PrevL,PrevR,NextR,NextL,K==1?Torn:K==4 || bBurnt?Char:Iron);
+					Face(PrevL,PrevR,NextR,NextL,K==1?Torn:K==4 || bBurnt?BreachChar:BreachIron);
 					PrevL=NextL;
 					PrevR=NextR;
 				}
@@ -426,18 +426,18 @@ namespace
 						FVector(0.,0.,Lift*FMath::Sin(T*Curl));
 					const FVector Edge=Half*(1.-.45*T)+FVector(0.,0.,Twist*T);
 					const FVector NextU=Mid-Edge, NextV=Mid+Edge-Radial*(T*T*.084);
-					Face(U,V,NextV,NextU,K==6?Torn:K>3?Steel:Iron);
-					Face(U,NextU,NextU-Recess*.31,U-Recess*.31,K<4?Copper:Steel);
+					Face(U,V,NextV,NextU,K==6?Torn:K>3?BreachSteel:BreachIron);
+					Face(U,NextU,NextU-Recess*.31,U-Recess*.31,K<4?BreachCopper:BreachSteel);
 					U=NextU;
 					V=NextV;
 				}
 			}
 			Frames(Lip,bTrimmed);
 			if (bTrimmed) { return; }
-			Strip({-.74,-.52,.22},{-.38,-.21,.31},.062,.08,Copper);
-			Strip({-.42,-.25,.322},{-.37,-.2,.32},.05,.064,Hot);
-			Strip({.82,.31,.24},{.47,.19,.29},.07,.08,Iron);
-			Strip({.52,.2,.30},{.46,.18,.30},.048,.064,Lamp);
+			Strip({-.74,-.52,.22},{-.38,-.21,.31},.062,.08,BreachCopper);
+			Strip({-.42,-.25,.322},{-.37,-.2,.32},.05,.064,BreachHot);
+			Strip({.82,.31,.24},{.47,.19,.29},.07,.08,BreachIron);
+			Strip({.52,.2,.30},{.46,.18,.30},.048,.064,BreachLamp);
 		}
 
 		void Arcs()
@@ -456,7 +456,7 @@ namespace
 					const double Bow=FMath::Sin(UE_DOUBLE_PI*T);
 					const FVector B=From+V*T+Bow*(Side*Rng.FRandRange(-.115f,.115f)+FVector(0.,0.,Rng.FRandRange(.11f,.32f)));
 					const FVector W=Side*(Strand==0?.092:.067);
-					Face(A-W,B-W,B+W,A+W,Lamp,2,Strand,J);
+					Face(A-W,B-W,B+W,A+W,BreachLamp,2,Strand,J);
 					A=B;
 				}
 			}
@@ -495,22 +495,22 @@ namespace
 					if (!bSupported) { break; }
 					const FVector A=Corners[0],B=Corners[1],C=Corners[2],D=Corners[3];
 					const FVector F(0.,0.,Chain.FRandRange(.065f,.245f)/(1.+I*.5));
-					Face(A,B,C,D,Char);
+					Face(A,B,C,D,BreachChar);
 					const FVector L=A+F, R=D+F*.38;
 					const FVector Joint=L*.38+R*.62;
 					const FVector Bend=B*.38+C*.62;
-					Face(L,B,Bend,Joint,I==0?Iron:Steel);
+					Face(L,B,Bend,Joint,I==0?BreachIron:BreachSteel);
 					Face(Joint,Bend,C,R,FTint(.065f,.08f,.10f,0.f));
 					const FVector Shim(0.,0.,.014);
-					Strip(Joint+Shim,Bend+Shim,.022,.02,Char);
-					Strip(L+Shim,R+Shim,.025,.028,I==0?Copper:Iron);
+					Strip(Joint+Shim,Bend+Shim,.022,.02,BreachChar);
+					Strip(L+Shim,R+Shim,.025,.028,I==0?BreachCopper:BreachIron);
 					for (double T : {.18,.79})
 					{
 						const FVector Bolt=FMath::Lerp(L,R,T)+Shim;
-						Strip(Bolt,Bolt+FVector(Side*.033,0.,0.),.047,.019,Steel);
+						Strip(Bolt,Bolt+FVector(Side*.033,0.,0.),.047,.019,BreachSteel);
 					}
-					Face(A,D,D+F*.38,A+F,Copper);
-					Strip(A+F,B,.025,.037,I==0?Copper:Iron);
+					Face(A,D,D+F*.38,A+F,BreachCopper);
+					Strip(A+F,B,.025,.037,I==0?BreachCopper:BreachIron);
 				}
 			}
 		}
@@ -545,27 +545,27 @@ namespace
 					const double X = L;
 					L=R;
 					if (!bFit) { continue; }
-					Strip({X,Y,Z-.047},{R,Y,Z-.047},Pitch,.17,Iron);
+					Strip({X,Y,Z-.047},{R,Y,Z-.047},Pitch,.17,BreachIron);
 					const int32 Sheet=(uint32(Rng.GetInitialSeed())+Row*13+Column*7)%128;
 					Strip({X+.012,Y,Z},{R-.012,Y,Z},Pitch-.025,.05,Metal,Sheet);
 					for (double Edge : {X+.056,R-.056})
 					{
 						for (double J : {Y-Half+.071,Y+Half-.071})
 						{
-							Strip({Edge-.018,J,Z+.018},{Edge+.018,J,Z+.018},.038,.023,Iron);
+							Strip({Edge-.018,J,Z+.018},{Edge+.018,J,Z+.018},.038,.023,BreachIron);
 						}
 					}
 					const double Seam = Y+Half-.038;
-					Strip({X+.034,Seam,Z+.011},{R-.034,Seam,Z+.011},.023,.013,Steel);
+					Strip({X+.034,Seam,Z+.011},{R-.034,Seam,Z+.011},.023,.013,BreachSteel);
 					if (Stamp<2)
 					{
 						const FTint Paint = Stamp==0 ? FTint(.45f,.048f,.026f,0.f) : FTint(.77f,.43f,.08f,0.f);
 						Strip({X+.104,Y-Half*.51,Z+.012},{X+.231,Y-Half*.51,Z+.012},.034,.014,Paint);
-						Strip({X+.104,Y-Half*.51+.052,Z+.011},{X+.192,Y-Half*.51+.052,Z+.011},.018,.014,Iron);
+						Strip({X+.104,Y-Half*.51+.052,Z+.011},{X+.192,Y-Half*.51+.052,Z+.011},.018,.014,BreachIron);
 					}
 					else if (Stamp==2 || (Step==3 && bOuter))
 					{
-						Strip({X+.095,Y+.06,Z+.027},{R-.095,Y+.06,Z+.027},.06,.032,Steel);
+						Strip({X+.095,Y+.06,Z+.027},{R-.095,Y+.06,Z+.027},.06,.032,BreachSteel);
 					}
 				}
 			}

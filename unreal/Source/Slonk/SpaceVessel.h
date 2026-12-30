@@ -4,6 +4,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "HullHit.h"
 #include "GameFramework/Actor.h"
 #include "FarBody.h"
 #include "RunningLightsComponent.h"
@@ -29,6 +30,7 @@ class SLONK_API ASpaceVessel : public AActor, public IFarBody
 	GENERATED_BODY()
 
 public:
+	FSlonkHullHit LastPenetration;
 	ASpaceVessel();
 
 	// IFarBody
