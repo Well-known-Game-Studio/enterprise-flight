@@ -19,6 +19,8 @@ namespace UE::Geometry { class FDynamicMesh3; }
 namespace SlonkFaunaMeshes
 {
 	constexpr int32 NumLods = 3;
+	/** Optional four-legged grazer variant. The ornament bit is part of the mesh key. */
+	constexpr uint8 GrazerStudy = 4;
 	/** The mesh for a kind's body plan, its LOD screen sizes the kind's (SlonkFauna::FFaunaKindDesc::LodScreenSize):
 	 *  nullptr for a plan nothing is built for yet (only the winged fliers', the walkers', the finned fish's and the radial,
 	 *  tentacled jellies' so far: a bird of 60, 12 and 2 triangles, a four-winged flier of 92 to 96, 40 and 6, a

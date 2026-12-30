@@ -4,6 +4,8 @@
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "Engine/StaticMesh.h"
 #include "FaunaProfile.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "ProcMeshBuild.h"
 #include "UObject/Package.h"
 
@@ -18,7 +20,16 @@ namespace
 	/** Each holder's plans, by their meshes' keys (SlonkFaunaMeshes::HoldPlans). */
 	TMap<const void*, TSet<uint32>> GHeldPlans;
 
-	uint32 MeshKey(const FFaunaBodyPlan& Plan, EFaunaKind Kind) { return HashCombine(Plan.Hash(), GetTypeHash((uint8)Kind)); }
+	// A launch-time preview only. Keep the population, habitat and gait simulation
+	// on the world plan. Cache and hold the same plan that we actually draw.
+	FFaunaBodyPlan DrawPlan(FFaunaBodyPlan Plan, EFaunaKind Kind)
+	{
+		static const bool bStudy = FParse::Param(FCommandLine::Get(), TEXT("SlonkGrazerStudy"));
+		if (bStudy && Kind == EFaunaKind::Herd && SlonkFauna::IsEarthPlan(Kind, Plan)) { Plan.Ornament |= SlonkFaunaMeshes::GrazerStudy; }
+		return Plan;
+	}
+
+	uint32 MeshKey(const FFaunaBodyPlan& Plan, EFaunaKind Kind) { return HashCombine(DrawPlan(Plan, Kind).Hash(), GetTypeHash((uint8)Kind)); }
 
 	/** Every cached mesh of a plan no holder holds, but an Earth plan's, out of the cache and the root set. */
 	void LetGoUnheld()
@@ -251,13 +262,19 @@ namespace
 		for (int32 k = 0; k < Cap.Num(); ++k) { TriFacing(B, Cap[k], Cap[(k + 1) % Cap.Num()], C, Out); }
 	}
 
+	// Keep each hoof under its hip. The rear hock points back, the front knee forward.
+	double GrazerKneeX(const FFaunaBodyPlan& Plan, double HipX)
+	{
+		return Plan.Ornament & SlonkFaunaMeshes::GrazerStudy ? HipX + (HipX < 0.0 ? -3.75 : 2.0) : HipX;
+	}
+
 	/**
 	 * A walker of the plan (an Earth grazer, four legs), at a LOD: 150, 30 or 2 triangles, a metre from its tail's tip to
 	 * its muzzle, its feet on z 0. LOD 0: a six-sided torso of five rings capped at the rump and the chest, the neck and
-	 * head a four-sided tube of five rings from inside the chest to the muzzle, two horns, four three-sided legs from inside
+	 * head a four-sided tube of five rings from inside the chest to the muzzle, two horns (also eyes in the study), four three-sided legs from inside
 	 * the torso to the hoof, a tail; LOD 1: a four-sided torso, a three-sided neck and head, a triangle a leg, the tail; LOD
 	 * 2: one triangle standing along it and one lying over its back. The neck and head's flex runs from 0 at their root to 1
-	 * at the muzzle, a leg's from 0 at its hip to 1 at its hoof (straight down it, so the material shears it straight).
+	 * at the muzzle, a leg's from 0 at its hip to 1 at its hoof (height controls the gait weight).
 	 */
 	void BuildWalker(FBuild& B, const FFaunaBodyPlan& Plan, int32 Lod)
 	{
@@ -277,27 +294,50 @@ namespace
 			return;
 		}
 		const bool bFine = Lod == 0;
+		const bool bStudy = bFine && (Plan.Ornament & SlonkFaunaMeshes::GrazerStudy);
 		// The torso.
 		{
 			const int32 Sides = bFine ? 6 : 4;
-			const TArray<double> X = bFine ? TArray<double>{ -46.0, -32.0, -12.0, 6.0, 20.0 } : TArray<double>{ -44.0, 18.0 };
-			const TArray<double> Zc = bFine ? TArray<double>{ 46.0, 47.0, 45.0, 46.0, 46.0 } : TArray<double>{ 46.0, 46.0 };
-			const TArray<double> Rz = bFine ? TArray<double>{ 11.0, 13.0, 14.0, 13.5, 12.0 } : TArray<double>{ 12.5, 12.5 };
-			const TArray<double> Ry = bFine ? TArray<double>{ 10.0, 13.0, 14.0, 13.0, 11.0 } : TArray<double>{ 12.0, 12.0 };
+			const TArray<double> X = bStudy ? TArray<double>{ -46.0, -34.0, -14.0, 9.0, 22.0 }
+				: bFine ? TArray<double>{ -46.0, -32.0, -12.0, 6.0, 20.0 } : TArray<double>{ -44.0, 18.0 };
+			const TArray<double> Zc = bStudy ? TArray<double>{ 46.0, 45.5, 44.5, 45.5, 44.0 }
+				: bFine ? TArray<double>{ 46.0, 47.0, 45.0, 46.0, 46.0 } : TArray<double>{ 46.0, 46.0 };
+			const TArray<double> Rz = bStudy ? TArray<double>{ 8.0, 14.0, 14.5, 15.0, 8.5 }
+				: bFine ? TArray<double>{ 11.0, 13.0, 14.0, 13.5, 12.0 } : TArray<double>{ 12.5, 12.5 };
+			const TArray<double> Ry = bStudy ? TArray<double>{ 7.0, 13.5, 12.5, 13.5, 8.0 }
+				: bFine ? TArray<double>{ 10.0, 13.0, 14.0, 13.0, 11.0 } : TArray<double>{ 12.0, 12.0 };
 			const double StartA = bFine ? UE_DOUBLE_HALF_PI : UE_DOUBLE_HALF_PI * 0.5;
 			TArray<TArray<int32>> Rings;
 			for (int32 r = 0; r < X.Num(); ++r) { Rings.Add(WalkerRing(B, FVector(X[r], 0.0, Zc[r]), YAx, ZAx, Ry[r] * Girth, Rz[r] * Girth, Sides, StartA, BodyCol)); }
 			for (int32 r = 0; r + 1 < Rings.Num(); ++r) { WalkerBand(B, Rings[r], Rings[r + 1], FVector(X[r], 0.0, Zc[r]), FVector(X[r + 1], 0.0, Zc[r + 1])); }
-			const FVector4f Mid = WalkerCol(Vc::SurfaceBody, 0.f, Vc::SideMiddle, Joint);
-			WalkerCap(B, Rings[0], FVector(X[0] - 3.0, 0.0, Zc[0]), -FVector::XAxisVector, Mid);
-			WalkerCap(B, Rings.Last(), FVector(X.Last() + 4.0, 0.0, Zc.Last() - 1.0), FVector::XAxisVector, Mid);
+			if (bStudy)
+			{
+				// These flat end rings need no center vertices. The four saved
+				// triangles pay for the eyes without adding to the herd budget.
+				auto CloseEnd = [&](const TArray<int32>& Ring, const FVector& Out)
+				{
+					TArray<int32, TInlineAllocator<6>> Rim;
+					for (const int32 V : Ring) { Rim.Add(B.Vert(B.Mesh.GetVertex(V), Out, B.UV->GetElement(V), B.C->GetElement(V))); }
+					for (int32 k = 2; k < Rim.Num(); ++k) { TriFacing(B, Rim[0], Rim[k - 1], Rim[k], Out); }
+				};
+				CloseEnd(Rings[0], -FVector::XAxisVector);
+				CloseEnd(Rings.Last(), FVector::XAxisVector);
+			}
+			else
+			{
+				const FVector4f Mid = WalkerCol(Vc::SurfaceBody, 0.f, Vc::SideMiddle, Joint);
+				WalkerCap(B, Rings[0], FVector(X[0] - 3.0, 0.0, Zc[0]), -FVector::XAxisVector, Mid);
+				WalkerCap(B, Rings.Last(), FVector(X.Last() + 4.0, 0.0, Zc.Last() - 1.0), FVector::XAxisVector, Mid);
+			}
 		}
 		// The neck and head: a tube from inside the chest up to the poll and down to the muzzle, each ring square to it.
 		{
 			const int32 Sides = bFine ? 4 : 3;
-			const TArray<FVector> C = bFine ? TArray<FVector>{ FVector(14.0, 0.0, 40.0), FVector(24.0, 0.0, 47.0), FVector(34.0, 0.0, 53.0), FVector(43.0, 0.0, 47.0), FVector(48.5, 0.0, 42.0) }
+			const TArray<FVector> C = bStudy ? TArray<FVector>{ FVector(14.0, 0.0, 40.0), FVector(22.5, 0.0, 48.0), FVector(32.0, 0.0, 57.0), FVector(40.0, 0.0, 54.0), FVector(48.0, 0.0, 47.0) }
+				: bFine ? TArray<FVector>{ FVector(14.0, 0.0, 40.0), FVector(24.0, 0.0, 47.0), FVector(34.0, 0.0, 53.0), FVector(43.0, 0.0, 47.0), FVector(48.5, 0.0, 42.0) }
 				: TArray<FVector>{ FVector(14.0, 0.0, 40.0), FVector(34.0, 0.0, 53.0), FVector(48.5, 0.0, 42.0) };
-			const TArray<double> R = bFine ? TArray<double>{ 8.0, 7.5, 6.5, 5.5, 4.0 } : TArray<double>{ 7.0, 6.0, 3.5 };
+			const TArray<double> R = bStudy ? TArray<double>{ 10.0, 8.5, 6.7, 7.3, 4.1 }
+				: bFine ? TArray<double>{ 8.0, 7.5, 6.5, 5.5, 4.0 } : TArray<double>{ 7.0, 6.0, 3.5 };
 			TArray<TArray<int32>> Rings;
 			for (int32 r = 0; r < C.Num(); ++r)
 			{
@@ -316,10 +356,26 @@ namespace
 				// Two horns from the poll, out and up.
 				for (const double S : { -1.0, 1.0 })
 				{
-					const FVector H0(33.0, S * 4.0, 57.5), H1(36.0, S * 3.5, 57.0), H2(32.0, S * 11.0, 61.0);
+					const FVector H0 = bStudy ? FVector(31.0, S * 3.0, 60.0) : FVector(33.0, S * 4.0, 57.5);
+					const FVector H1 = bStudy ? FVector(36.0, S * 3.0, 60.0) : FVector(36.0, S * 3.5, 57.0);
+					const FVector H2 = bStudy ? FVector(29.0, S * 11.0, 66.0) : FVector(32.0, S * 11.0, 61.0);
 					const FVector4f Hc = WalkerCol(Vc::SurfaceBeak, 0.5f, S > 0.0 ? Vc::SideRight : Vc::SideLeft, Vc::JointNeck);
 					const int32 A = B.Vert(H0, ZAx, WalkerUV(H0), Hc), Bv = B.Vert(H1, ZAx, WalkerUV(H1), Hc), Cv = B.Vert(H2, ZAx, WalkerUV(H2), Hc);
 					TriFacing(B, A, Bv, Cv, ZAx);
+
+					if (!bStudy) { continue; }
+					// Place the eyes directly on the cheek between rings 2 and 3.
+					// These rings turn as one in the walker material.
+					const FVector Out = S * YAx;
+					auto Eye = [&](double T, double Height)
+					{
+						const double Half = FMath::Lerp(R[2], R[3], T) * Girth * FMath::Cos(UE_DOUBLE_PI * 0.25);
+						const FVector P = FMath::Lerp(C[2], C[3], T) + Out * (Half + 0.22) + ZAx * Height;
+						return B.Vert(P, Out, WalkerUV(P), Hc);
+					};
+					const int32 Rear = Eye(0.46, 1.4), Brow = Eye(0.65, 2.65), Front = Eye(0.86, 1.7), Base = Eye(0.66, 0.65);
+					TriFacing(B, Rear, Brow, Front, Out);
+					TriFacing(B, Front, Base, Rear, Out);
 				}
 			}
 		}
@@ -340,10 +396,12 @@ namespace
 				if (bFine)
 				{
 					const TArray<double> Z = { Top, 17.0, 0.0 };
-					const TArray<double> R = { 3.8, 2.6, 2.4 };
+					const double KneeX = GrazerKneeX(Plan, L.X);
+					const double JointX[] = { L.X, KneeX, L.X };
+					const double R[] = { bStudy ? (L.X < 0.0 ? 7.5 : 6.3) : 3.8, bStudy ? 2.25 : 2.6, bStudy ? 2.7 : 2.4 };
 					TArray<TArray<int32>> Rings;
-					for (int32 r = 0; r < 3; ++r) { Rings.Add(WalkerRing(B, FVector(L.X, Y, Z[r]), FVector::XAxisVector, YAx, R[r], R[r], 3, 0.0, LegCol)); }
-					for (int32 r = 0; r < 2; ++r) { WalkerBand(B, Rings[r], Rings[r + 1], FVector(L.X, Y, Z[r]), FVector(L.X, Y, Z[r + 1])); }
+					for (int32 r = 0; r < 3; ++r) { Rings.Add(WalkerRing(B, FVector(JointX[r], Y, Z[r]), FVector::XAxisVector, YAx, R[r], R[r], 3, 0.0, LegCol)); }
+					for (int32 r = 0; r < 2; ++r) { WalkerBand(B, Rings[r], Rings[r + 1], FVector(JointX[r], Y, Z[r]), FVector(JointX[r + 1], Y, Z[r + 1])); }
 					WalkerCap(B, Rings.Last(), FVector(L.X, Y, 0.0), -ZAx, LegCol(FVector(L.X, Y, 0.0)));
 				}
 				else
@@ -383,7 +441,7 @@ namespace
 		{
 			const float X = (float)Legs[i].X, Y = (float)(Legs[i].Y * Girth);
 			S.Legs[i].Hip = FVector3f(X, Y, 38.f);
-			S.Legs[i].Knee = FVector3f(X, Y, 17.f);
+			S.Legs[i].Knee = FVector3f(static_cast<float>(GrazerKneeX(Plan, X)), Y, 17.f);
 			S.Legs[i].Foot = FVector3f(X, Y, 0.f);
 			S.Legs[i].Phase = Legs[i].Phase;
 		}
@@ -1903,7 +1961,7 @@ UStaticMesh* SlonkFaunaMeshes::GetMesh(const FFaunaBodyPlan& Plan, EFaunaKind Ki
 	FDynamicMesh3 Lods[NumLods];
 	for (int32 L = 0; L < NumLods; ++L)
 	{
-		if (!BuildLod(Plan, L, Lods[L])) { return nullptr; }
+		if (!BuildLod(DrawPlan(Plan, Kind), L, Lods[L])) { return nullptr; }
 	}
 	// The material moves the vertices past the mesh's box by up to the kind's padding, which the instances' boxes take in
 	// (UPlanetInstancesComponent::SetCullPadding): the mesh's own bounds stay its own, and its LOD screen sizes are the

@@ -4251,6 +4251,55 @@ bool FSlonkFaunaHerdStaysPutTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkGrazerStudyTest, "Slonk.Fauna.GrazerStudy", SLONK_TEST_FLAGS)
+bool FSlonkGrazerStudyTest::RunTest(const FString&)
+{
+	FFaunaBodyPlan Plan = SlonkFauna::EarthPlan(EFaunaKind::Herd);
+	const uint32 Stock = Plan.Hash();
+	Plan.Ornament |= SlonkFaunaMeshes::GrazerStudy;
+	TestTrue(TEXT("Study and original have distinct cache keys"), Stock != Plan.Hash());
+	UE::Geometry::FDynamicMesh3 Lod0;
+	const int32 Budget[] = { 150, 30, 2 };
+	for (int32 L = 0; L < SlonkFaunaMeshes::NumLods; ++L)
+	{
+		UE::Geometry::FDynamicMesh3 M;
+		if (!TestTrue(TEXT("Study mesh built"), SlonkFaunaMeshes::BuildLod(Plan, L, M))) { return false; }
+		TestEqual(TEXT("Unchanged herd budget"), M.TriangleCount(), Budget[L]);
+		const auto* Normals = M.Attributes()->PrimaryNormals();
+		int32 Bad = 0;
+		for (const int32 T : M.TriangleIndicesItr())
+		{
+			const auto N = Normals->GetTriangle(T);
+			const FVector Sum = FVector(Normals->GetElement(N.A) + Normals->GetElement(N.B) + Normals->GetElement(N.C));
+			if (M.GetTriArea(T) <= 0.0 || M.GetTriNormal(T).Dot(Sum) <= 0.0) { ++Bad; }
+		}
+		TestEqual(TEXT("No degenerate or reversed faces"), Bad, 0);
+		if (L == 0) { Lod0 = MoveTemp(M); }
+	}
+	// The three vertices of each middle ring must still center on the joint
+	// the walker describes. A bent leg must not change its planted position.
+	const auto Grazer = SlonkFauna::Walker::ShapeOf(Plan);
+	for (int32 i = 0; i < Grazer.NumLegs; ++i)
+	{
+		const auto& Limb = Grazer.Legs[i];
+		FVector Sum = FVector::ZeroVector;
+		int32 Count = 0;
+		for (int32 V : Lod0.VertexIndicesItr())
+		{
+			const FVector P = Lod0.GetVertex(V);
+			if (FMath::Abs(P.Z - Limb.Knee.Z) < 0.001 && P.Y * Limb.Hip.Y > 0 && (P.X < -10.) == (Limb.Hip.X < -10.f))
+			{
+				Sum += P;
+				++Count;
+			}
+		}
+		TestTrue(TEXT("The knee ring follows the body plan"), Count == 3 && (Sum / 3.).Equals(FVector(Limb.Knee), 0.001));
+		TestTrue(TEXT("Hoof stays under the hip"), Limb.Foot.X == Limb.Hip.X && Limb.Foot.Y == Limb.Hip.Y);
+		TestTrue(TEXT("Hocks bend back and foreknees forward"), Limb.Hip.X < -10.f ? Limb.Knee.X < Limb.Hip.X : Limb.Knee.X > Limb.Hip.X);
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkFaunaWalkerTest, "Slonk.Fauna.Walker", SLONK_TEST_FLAGS)
 bool FSlonkFaunaWalkerTest::RunTest(const FString& Parameters)
 {
