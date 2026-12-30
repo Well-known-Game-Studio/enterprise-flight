@@ -1,4 +1,6 @@
 #include "PhaserBeam.h"
+#include "HullScarComponent.h"
+#include "GameFramework/DamageType.h"
 
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -40,8 +42,8 @@ APhaserBeam::APhaserBeam()
 	ImpactLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("ImpactLight"));
 	ImpactLight->SetupAttachment(RootComponent);
 	ImpactLight->SetIntensityUnits(ELightUnits::Candelas);
-	ImpactLight->SetIntensity(200000.f);
-	ImpactLight->SetAttenuationRadius(15000.f);
+	ImpactLight->SetIntensity(48000.f);
+	ImpactLight->SetAttenuationRadius(7200.f);
 	ImpactLight->SetLightColor(BeamColor);
 	ImpactLight->CastShadows = false;
 
@@ -67,6 +69,7 @@ void APhaserBeam::SetBeam(const FVector& Start, const FVector& End, bool bHitSom
 	CachedStart = Start;
 	CachedEnd = End;
 	bCachedHit = bHitSomething;
+	if (!bHitSomething) { LastContact.Reset(); }
 
 	const FVector Dir = (End - Start);
 	const double Length = Dir.Size();
@@ -92,7 +95,7 @@ void APhaserBeam::SetBeam(const FVector& Start, const FVector& End, bool bHitSom
 
 	ImpactGlow->SetWorldLocation(End);
 	ImpactGlow->SetVisibility(bHitSomething);
-	ImpactGlow->SetWorldScale3D(FVector(BeamThickness * 4.f * Pulse / 100.f));
+	ImpactGlow->SetWorldScale3D(FVector(BeamThickness * 2.6f * Pulse / 100.f));
 	ImpactLight->SetWorldLocation(End - Dir.GetSafeNormal() * BeamThickness * 3.0);
 	ImpactLight->SetVisibility(bHitSomething);
 }
@@ -101,4 +104,12 @@ void APhaserBeam::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 	Age += DeltaTime;
+}
+
+void APhaserBeam::ApplyHit(AActor* Target, float Strength, const FVector& Direction, const FHitResult& Hit, AController* Controller, AActor* Source)
+{
+	FPhaserContact Contact(Strength, Hit, Direction, UDamageType::StaticClass());
+	Contact.Previous = LastContact;
+	if (Target && Strength > 0.f) { Target->TakeDamage(Strength, Contact, Controller, Source); }
+	LastContact = Contact.Next;
 }

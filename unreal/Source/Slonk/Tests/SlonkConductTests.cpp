@@ -3,12 +3,18 @@
 #include "Misc/AutomationTest.h"
 #if WITH_DEV_AUTOMATION_TESTS
 #include "../SpaceVessel.h"
+#include "../HullScarComponent.h"
+#include "../Fleet.h"
+#include "Kismet/GameplayStatics.h"
+#include "Components/DynamicMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "../CrewRoster.h"
 #include "../Fleet.h"
 #include "../FleetCompany.h"
 #include "../FloatingOriginComponent.h"
 #include "../GameClock.h"
 #include "../PhotonTorpedo.h"
+#include "../PhaserBeam.h"
 #include "../ShipConduct.h"
 #include "../ShipSystemsComponent.h"
 #include "../ShuttlecraftPawn.h"
@@ -33,6 +39,401 @@
 
 using namespace SlonkMind;
 using SlonkTest::FMeeting;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkImpactHull, "Slonk.Combat.HullScars", SLONK_TEST_FLAGS)
+bool FSlonkImpactHull::RunTest(const FString&)
+{
+	FMeeting Meeting(TEXT("SlonkImpactHull"));
+	auto* Ship = Meeting.Add(EStarshipClass::Miranda, TEXT("Test"), FVector(10., 2., 0.), 68);
+	Ship->Hull->SetReceivesDecals(false);
+	Ship->Hull->bUseAsyncCooking = false;
+	Ship->Rebuild();
+	Ship->bShieldsUp = true;
+	Ship->Shields = 20.f;
+	const FVector Aim = Ship->GetActorLocation() + FVector(.2, -.1, 0.) * Ship->SizeCm;
+	FHitResult Hit;
+	if (!TestTrue(TEXT("Ray reaches the generated saucer"), Ship->Hull->LineTraceComponent(Hit, Aim + FVector::UpVector * Ship->SizeCm,
+		Aim - FVector::UpVector * Ship->SizeCm, FCollisionQueryParams(SCENE_QUERY_STAT(TestHullScars), true)))) { return false; }
+	const FPointDamageEvent Shot(12.f, Hit, FVector::DownVector, nullptr);
+	const FVector Entry = SlonkImpact::BeamEnd(Ship, Hit.ImpactPoint, FVector::DownVector);
+	const FVector Muzzle = (Entry + Hit.ImpactPoint) * .5;
+	TestTrue(TEXT("Muzzle inside the shell still fires forward"),
+		SlonkImpact::BeamFrom(Muzzle, Ship, Hit.ImpactPoint, FVector::DownVector).Z < Muzzle.Z);
+	TestTrue(TEXT("Shield intercepts the ray before the hull"), Entry.Z > Hit.ImpactPoint.Z);
+	Ship->TakeHit(12.f, Shot, nullptr);
+	TestNull(TEXT("Only absorbed damage"), Ship->FindComponentByClass<UHullScarComponent>());
+	Ship->TakeHit(12.f, Shot, nullptr);
+	auto* Mark = Ship->FindComponentByClass<UHullScarComponent>();
+	if (!TestNotNull(TEXT("Penetration marks the plating"), Mark)) { return false; }
+	TestTrue(TEXT("Damaged plating accepts the mark"), Ship->Hull->bReceivesDecals != 0);
+	TestTrue(TEXT("Mark sits at the actual surface contact"), Mark->GetComponentLocation().Equals(Hit.ImpactPoint, 1.));
+	TestTrue(TEXT("Unshielded beam reaches hull"), SlonkImpact::BeamEnd(Ship, Hit.ImpactPoint, FVector::DownVector).Equals(Hit.ImpactPoint));
+	const double InitialRadius = Mark->DecalSize.Y;
+	Ship->TakeHit(12.f, Shot, nullptr);
+	TInlineComponentArray<UHullScarComponent*> Marks(Ship);
+	TestTrue(TEXT("Sustained fire grows one wound"), Marks.Num() == 1 && Mark->DecalSize.Y > InitialRadius);
+	const FVector Local = Mark->GetRelativeLocation();
+	Ship->SetActorLocationAndRotation(FVector(6.e6, 4.e6, -1.e5), FRotator(0., 60., 12.));
+	Mark->TickComponent(60.f, LEVELTICK_All, nullptr);
+	TestTrue(TEXT("Cold scar follows the ship"), Mark->GetComponentLocation().Equals(Ship->GetActorTransform().TransformPosition(Local), .01));
+	Ship->Health = Ship->MaxHealth;
+	Mark->TickComponent(.05f, LEVELTICK_All, nullptr);
+	TestNull(TEXT("Full repair clears damage"), Ship->FindComponentByClass<UHullScarComponent>());
+	TestFalse(TEXT("Repaired hull again blocks ground decals"), Ship->Hull->bReceivesDecals != 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkBreachProgression, "Slonk.Combat.BreachProgression", SLONK_TEST_FLAGS)
+bool FSlonkBreachProgression::RunTest(const FString&)
+{
+	FMeeting Meeting(TEXT("SlonkBreachProgression"));
+	auto* Ship = Meeting.Add(EStarshipClass::Miranda,TEXT("Repeated"),FVector(10.,2.,0.),68);
+	Ship->Hull->bUseAsyncCooking=false;
+	Ship->Rebuild();
+	Ship->bShieldsUp=false;
+	Ship->Health=Ship->MaxHealth=400.f;
+	const FVector Aim = Ship->GetActorLocation()+FVector(.2,-.1,0.)*Ship->SizeCm;
+	FHitResult Hit;
+	if (!TestTrue(TEXT("Hit on generated saucer"),Ship->Hull->LineTraceComponent(Hit,Aim+FVector::UpVector*Ship->SizeCm,
+		Aim-FVector::UpVector*Ship->SizeCm,FCollisionQueryParams(SCENE_QUERY_STAT(TestBreachProgression),true)))) { return false; }
+	constexpr float Totals[]={12.f,20.f,21.f,44.f,45.f,79.f,80.f,100.f,112.f};
+	constexpr int32 Expected[]={0,0,1,1,2,2,3,3,3};
+	FHullDamage Record;
+	float Previous=0.f;
+	for (int32 I=0; I<UE_ARRAY_COUNT(Totals); ++I)
+	{
+		const float Amount=Totals[I]-Previous;
+		Ship->TakeHit(Amount,FPointDamageEvent(Amount,Hit,FVector::DownVector,nullptr),nullptr);
+		UHullScarComponent::Capture(Ship,Record);
+		if (!TestEqual(TEXT("One growing opening"),Record.Wounds.Num(),1)) { return false; }
+		auto* Scar=Ship->FindComponentByClass<UHullScarComponent>();
+		TestEqual(TEXT("Structural loss follows energy thresholds"),Scar->GetBreachSeverity(),Expected[I]);
+		TestEqual(TEXT("Visual energy is bounded"),Record.Wounds[0].Energy,FMath::Min(100.f,Totals[I]));
+		Previous=Totals[I];
+	}
+	TestEqual(TEXT("Visual limit leaves gameplay damage unchanged"),Ship->Health,288.f);
+	auto* Rebuilt=Meeting.Add(EStarshipClass::Miranda,TEXT("Rebuilt"),FVector(-3.,1.,0.),68);
+	UHullScarComponent::Restore(Rebuilt,Record);
+	auto* Scar=Rebuilt->FindComponentByClass<UHullScarComponent>();
+	if (!TestNotNull(TEXT("Restored opening"),Scar)) { return false; }
+	TestEqual(TEXT("Restored collapse"),Scar->GetBreachSeverity(),3);
+	TestFalse(TEXT("Reload does not replay blowdown"),Scar->IsVenting() || Scar->IsBurning());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkRepairPersistence, "Slonk.Combat.RepairPersistence", SLONK_TEST_FLAGS)
+bool FSlonkRepairPersistence::RunTest(const FString&)
+{
+	FMeeting Meeting(TEXT("SlonkRepairPersistence"));
+	auto* Ship = Meeting.Add(EStarshipClass::Miranda, TEXT("Repair"), FVector(10.,2.,0.), 68);
+	Ship->Hull->bUseAsyncCooking = false;
+	Ship->Rebuild();
+	Ship->bShieldsUp = false;
+	const FVector Aim = Ship->GetActorLocation() + FVector(.2,-.1,0.) * Ship->SizeCm;
+	FHitResult Contact;
+	if (!TestTrue(TEXT("Port saucer contact"), Ship->Hull->LineTraceComponent(Contact, Aim + FVector::UpVector * Ship->SizeCm,
+		Aim - FVector::UpVector * Ship->SizeCm, FCollisionQueryParams(SCENE_QUERY_STAT(TestRepair),true)))) { return false; }
+	const FVector Incoming = FVector(.6,0.,-.8);
+	const FPointDamageEvent Shot(25.f,Contact,Incoming,nullptr);
+	Ship->TakeHit(25.f,Shot,nullptr);
+	auto* Mark = Ship->FindComponentByClass<UHullScarComponent>();
+	if (!TestNotNull(TEXT("Wound created"),Mark)) { return false; }
+	TestEqual(TEXT("Exposed framing"),Mark->GetRepairStage(),0);
+	const FVector Local = Mark->GetRelativeLocation();
+	Ship->Health += 6.f;
+	Mark->TickComponent(.05f,LEVELTICK_All,nullptr);
+	TestEqual(TEXT("Partial patch"),Mark->GetRepairStage(),1);
+	Ship->Health += 6.5f;
+	Mark->TickComponent(.05f,LEVELTICK_All,nullptr);
+	TestEqual(TEXT("Sealed patch"),Mark->GetRepairStage(),2);
+
+	auto* Save = NewObject<USlonkFleetSaveGame>();
+	Save->Ships.AddDefaulted();
+	UHullScarComponent::Capture(Ship, Save->Ships[0].Damage);
+	Meeting.Us->HullIntegrity = 72.f;
+	UHullScarComponent::Capture(Meeting.Us, Save->FlagshipDamage);
+	TArray<uint8> Bytes;
+	if (!TestTrue(TEXT("Save damaged hulls"), UGameplayStatics::SaveGameToMemory(Save,Bytes))) { return false; }
+	auto* Loaded = Cast<USlonkFleetSaveGame>(UGameplayStatics::LoadGameFromMemory(Bytes));
+	if (!TestNotNull(TEXT("Read fleet"), Loaded) || Loaded->Ships.Num()!=1) { return false; }
+	auto* Replacement = Meeting.Add(EStarshipClass::Miranda, TEXT("Rebound"), FVector(-3.,1.,0.),68);
+	Replacement->SetActorRotation(FRotator(36.,-100.,0.));
+	UHullScarComponent::Restore(Replacement,Loaded->Ships[0].Damage);
+	UHullScarComponent::Restore(Replacement,Loaded->Ships[0].Damage);
+	TInlineComponentArray<UHullScarComponent*> Marks(Replacement);
+	if (!TestEqual(TEXT("No duplicate at rebind"),Marks.Num(),1)) { return false; }
+	auto* Patch = Marks[0];
+	TestTrue(TEXT("Integrity restored"),FMath::IsNearlyEqual(Ship->Health,Replacement->Health,.001f));
+	TestTrue(TEXT("Same section after movement"),Patch->GetRelativeLocation().Equals(Local,.01));
+	TestEqual(TEXT("Plate survives save"),Patch->GetRepairStage(),2);
+	FHullDamage Rebound;
+	UHullScarComponent::Capture(Replacement,Rebound);
+	const FVector Ray = Mark->GetComponentQuat().UnrotateVector(Incoming);
+	const FVector2D Expected(Ray.Y,Ray.Z);
+	TestTrue(TEXT("Oblique scorch keeps its ship-relative direction after loading on a rotated ship"),
+		Expected.Size()>.1 && Rebound.Wounds.Num()==1 && Rebound.Wounds[0].Drift.Equals(Expected,.001));
+	Meeting.Us->HullIntegrity = 100.f;
+	UHullScarComponent::Restore(Meeting.Us,Loaded->FlagshipDamage);
+	TestTrue(TEXT("Player damage survives"),FMath::IsNearlyEqual(Meeting.Us->HullIntegrity,72.f));
+	Replacement->Health = Replacement->MaxHealth - 2.5f;
+	Patch->TickComponent(.05f,LEVELTICK_All,nullptr);
+	TestEqual(TEXT("Plate remains visible at 90 percent repaired"),Patch->GetRepairStage(),3);
+	Replacement->Health = Replacement->MaxHealth;
+	Patch->TickComponent(.05f,LEVELTICK_All,nullptr);
+	UHullScarComponent::Capture(Replacement,Loaded->Ships[0].Damage);
+	TestTrue(TEXT("Clear the repaired record"), Loaded->Ships[0].Damage.Wounds.IsEmpty() && Loaded->Ships[0].Damage.Integrity==1.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkRakingBeam, "Slonk.Combat.RakingBeam", SLONK_TEST_FLAGS)
+bool FSlonkRakingBeam::RunTest(const FString&)
+{
+	FMeeting M(TEXT("SlonkRakingBeam"));
+	auto* S = M.Add(EStarshipClass::Miranda,TEXT("Sweep"),FVector(2.,3.,0.),68);
+	S->Hull->bUseAsyncCooking=false;
+	S->Rebuild();
+	S->bShieldsUp=false;
+	auto* Beam=M.World->SpawnActor<APhaserBeam>();
+	auto Fire = [&](double X)
+	{
+		const FVector Aim=S->GetActorLocation()+FVector(X,-.1,0.)*S->SizeCm;
+		FHitResult Hit;
+		if (!S->Hull->LineTraceComponent(Hit,Aim+FVector::UpVector*S->SizeCm,Aim-FVector::UpVector*S->SizeCm,
+			FCollisionQueryParams(SCENE_QUERY_STAT(BeamTest),true))) { return false; }
+		Beam->ApplyHit(S,1.f,FVector::DownVector,Hit,nullptr,nullptr);
+		return true;
+	};
+	for (int32 i=0;i<8;++i) { if (!TestTrue(TEXT("Contact on saucer"),Fire(.167+i*.006))) { return false; } }
+	FHullDamage Scars;
+	UHullScarComponent::Capture(S,Scars);
+	double Distance=0.;
+	for (const auto& W : Scars.Wounds) { Distance+=W.CutLength; }
+	TestTrue(TEXT("Swept contact, not isolated dots"),Distance>.029*S->SizeCm);
+	S->bShieldsUp=true;
+	S->Shields=20.f;
+	Fire(.216);
+	S->bShieldsUp=false;
+	Fire(.222);
+	Fire(.308);
+	FHullDamage After;
+	UHullScarComponent::Capture(S,After);
+	double Length=0.;
+	for (const auto& W : After.Wounds) { Length+=W.CutLength; }
+	TestTrue(TEXT("Shield and aim jump interrupt the trench"),FMath::IsNearlyEqual(Distance,Length,.01));
+	auto* Loaded=M.Add(EStarshipClass::Miranda,TEXT("Sweep reloaded"),FVector(4.,2.,0.),68);
+	Loaded->SetActorRotation(FRotator(-20.,70.,14.));
+	UHullScarComponent::Restore(Loaded,Scars);
+	FHullDamage Rebuilt;
+	UHullScarComponent::Capture(Loaded,Rebuilt);
+	double Restored=0.;
+	for (const auto& W : Rebuilt.Wounds) { Restored+=W.CutLength; }
+	TestTrue(TEXT("Cold cuts preserve local lengths"),FMath::IsNearlyEqual(Distance,Restored,.01));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkContainment, "Slonk.Combat.Containment", SLONK_TEST_FLAGS)
+bool FSlonkContainment::RunTest(const FString&)
+{
+	FMeeting M(TEXT("SlonkContainment"));
+	for (bool bCore : {false,true})
+	{
+		auto* S=M.Add(EStarshipClass::Constitution,TEXT("Failure"),FVector(bCore?8.:4.,0.,0.),68);
+		S->Hull->bUseAsyncCooking=false;
+		S->Rebuild();
+		S->bCanWarp=true;
+		if (!TestEqual(TEXT("Generated drives"),S->DriveZones.Num(),2)) { return false; }
+		for (const auto& Axis : S->DriveZones)
+		{
+			TestEqual(TEXT("Separate nacelle and pylon geometry"),Axis.Structure.Num(),2);
+			for (const auto& Range : Axis.Structure) { TestTrue(TEXT("Nonempty face range"),Range.X<Range.Y); }
+		}
+		FHitResult Hit;
+		Hit.ImpactPoint=S->GetActorLocation()+(bCore ? S->CoreLocation() : FVector(.23,0.,.02)*S->SizeCm)-FVector(0.,.055*S->SizeCm,0.);
+		const float Lethal = S->MaxHealth+10.f;
+		const FPointDamageEvent Shot(Lethal,Hit,FVector::RightVector,nullptr);
+		S->bShieldsUp=true;
+		S->Shields=Lethal;
+		S->TakeHit(Lethal,Shot,nullptr);
+		TestFalse(TEXT("Shields prevent rupture"),S->IsDying());
+		S->TakeHit(Lethal,Shot,nullptr);
+		TestTrue(TEXT("Lethal penetration"),S->IsDying());
+		TestEqual(TEXT("Only a core trajectory ruptures containment"),S->HasContainmentFailure(),bCore);
+	}
+	auto* Scripted=M.Add(EStarshipClass::Ktinga,TEXT("Scripted"),FVector(10.,0.,0.));
+	Scripted->FailContainment();
+	TestTrue(TEXT("Explicit failure"),Scripted->IsDying() && Scripted->HasContainmentFailure());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkFieldRepair, "Slonk.Combat.StationRepair", SLONK_TEST_FLAGS)
+bool FSlonkFieldRepair::RunTest(const FString&)
+{
+	FMeeting M(TEXT("SlonkStationRepair"));
+	auto* S=M.Us;
+	auto* Team=S->Systems.Get();
+	Team->RestoreDamage(true, {});
+	FHullDamage Disabled;
+	UHullScarComponent::Capture(S, Disabled);
+	Team->RestoreDamage(false, {});
+	UHullScarComponent::Restore(S, Disabled);
+	TestTrue(TEXT("Disabled systems restored independently of plating"), Team->IsCrippled() && !Disabled.SystemIntegrity.IsEmpty());
+	Team->RestoreDamage(false, {});
+	FHullDamage Damage;
+	Damage.Integrity=.40f;
+	auto& W=Damage.Wounds.AddDefaulted_GetRef();
+	W.Local=FVector(-1270.,-1450.,-1520.);
+	W.Orientation=FVector::RightVector.Rotation().Quaternion();
+	W.bCrater=true;
+	W.Energy=60.f;
+	W.Radius=1810.f;
+	UHullScarComponent::Restore(S,Damage);
+	auto* Mark=S->FindComponentByClass<UHullScarComponent>();
+	if (!TestNotNull(TEXT("Hull breach"),Mark)) { return false; }
+	Team->RepairPerSecond=1.f;
+	auto Advance=[&](float Seconds)
+	{
+		// GameClock clamps a hitch. Step through the requested simulated interval.
+		constexpr float Step = .05f;
+		for (int32 i=0; i<FMath::RoundToInt(Seconds/Step); ++i)
+		{
+			Team->TickComponent(Step,LEVELTICK_All,nullptr);
+			if (IsValid(Mark)) { Mark->TickComponent(Step,LEVELTICK_All,nullptr); }
+		}
+	};
+	Advance(5.f);
+	TestEqual(TEXT("Field ceiling"),S->HullIntegrity,95.f);
+	TestEqual(TEXT("Full cover stays in space"),Mark->GetRepairStage(),3);
+	FHullDamage Saved;
+	UHullScarComponent::Capture(S,Saved);
+	TestTrue(TEXT("Plates retained in fleet state"),Saved.Wounds.Num()==1 && Saved.Wounds[0].Coverage>.2f);
+	auto* Station=M.World->SpawnActor<ASpaceStation>(FVector(2.e5,0.,0.),FRotator::ZeroRotator);
+	Team->ResupplySeconds=12.f;
+	if (!TestTrue(TEXT("Station takes ship"),Team->BeginResupply())) { return false; }
+	Advance(8.f);
+	TestEqual(TEXT("Await completion"),S->HullIntegrity,95.f);
+	Station->SetActorLocation(FVector(1.e8,0.,0.));
+	Advance(6.f);
+	TestFalse(TEXT("Break off on leaving station"),Team->IsResupplying());
+	TestEqual(TEXT("Interrupted service retains plates"),S->HullIntegrity,95.f);
+	Station->SetActorLocation(FVector(2.e5,0.,0.));
+	TestTrue(TEXT("Return for service"),Team->BeginResupply());
+	Advance(15.f);
+	TestEqual(TEXT("Station restores integrity"),S->HullIntegrity,100.f);
+	TestNull(TEXT("Finish replaces plates"),S->FindComponentByClass<UHullScarComponent>());
+	Damage.Integrity=.98f;
+	UHullScarComponent::Restore(S,Damage);
+	Mark=S->FindComponentByClass<UHullScarComponent>();
+	if (!TestNotNull(TEXT("Small wound restored"),Mark)) { return false; }
+	Advance(3.f);
+	TestTrue(TEXT("Minor damage stays above the field limit"),FMath::IsNearlyEqual(S->HullIntegrity,98.f,.01f));
+	TestEqual(TEXT("Minor breach is sealed without a free refit"),Mark->GetRepairStage(),3);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkDriveFailure, "Slonk.Combat.DriveFailure", SLONK_TEST_FLAGS)
+bool FSlonkDriveFailure::RunTest(const FString&)
+{
+	FMeeting Meeting(TEXT("SlonkDriveFailure"));
+	int32 Seed = 23;
+	for (auto Family : {EStarshipClass::Miranda,EStarshipClass::Constitution,EStarshipClass::Excelsior,
+		EStarshipClass::D7,EStarshipClass::Ktinga,EStarshipClass::KtingaFlagship})
+	{
+		auto* Ship = Meeting.Add(Family,TEXT("Engine"),FVector(Seed,2.,0.),Seed);
+		++Seed;
+		Ship->Hull->bUseAsyncCooking = false;
+		Ship->Rebuild();
+		if (!TestEqual(TEXT("Two distinct engine zones"),Ship->DriveZones.Num(),2)) { return false; }
+		FHullDamage Record;
+		Record.Integrity = .6f;
+		auto& Wound = Record.Wounds.AddDefaulted_GetRef();
+		const auto& Axis = Ship->DriveZones[0];
+		Wound.Local = (Axis.A + Axis.B)*.5;
+		Wound.Energy = 45.f;
+		Wound.Radius = 580.f;
+		for (int32 I = 1; I < 16; ++I)
+		{
+			auto& Scratch = Record.Wounds.AddDefaulted_GetRef();
+			Scratch.Local = FVector(I * 20., 0., 0.);
+			Scratch.Energy = 1.f;
+			Scratch.Radius = 10.f;
+		}
+		UHullScarComponent::Restore(Ship,Record);
+		auto* Mark = Ship->FindComponentByClass<UHullScarComponent>();
+		if (!TestNotNull(TEXT("Restored damaged drive"),Mark)) { return false; }
+		const float Single = UHullScarComponent::Thrust(Ship);
+		TestTrue(TEXT("One engine affected"),Single >= .549f && Single < 1.f);
+		TestFalse(TEXT("Reload never reignites fire"),Mark->IsBurning());
+		UHullScarComponent::Strike(Ship->Hull, Ship->GetActorLocation() + FVector(0,0,800), FVector::UpVector, 2.f, false, nullptr);
+		{
+			FHullDamage Capped;
+			UHullScarComponent::Capture(Ship, Capped);
+			TestEqual(TEXT("Wound budget maintained"), Capped.Wounds.Num(), 16);
+			TestEqual(TEXT("A fresh scratch cannot repair the drive"), UHullScarComponent::Thrust(Ship), Single);
+		}
+		auto* Lamps = Cast<UMaterialInstanceDynamic>(Ship->Glow->GetMaterial(1));
+		if (!TestNotNull(TEXT("Separate engine lighting"),Lamps)) { return false; }
+		const FHashedMaterialParameterInfo Mask(TEXT("DamageFault"));
+		FLinearColor Fault;
+		TestTrue(TEXT("One lighting fault follows the drive"),
+			Lamps->GetVectorParameterValue(Mask,Fault) && FMath::IsNearlyEqual(1.f-.45f*Fault.R,Single)
+			&& Fault.G==0.f && Fault.B==0.f && Fault.A==0.f);
+		Ship->Health = Ship->MaxHealth*.92f;
+		Mark->TickComponent(.25f,LEVELTICK_All,nullptr);
+		TestTrue(TEXT("Temporary repairs restore most output"),UHullScarComponent::Thrust(Ship)>Single);
+		Ship->Health = Ship->MaxHealth;
+		Mark->TickComponent(.25f,LEVELTICK_All,nullptr);
+		TestEqual(TEXT("Full repair restores thrust"),UHullScarComponent::Thrust(Ship),1.f);
+		TestTrue(TEXT("Full repair clears the lighting mask"),
+			Lamps->GetVectorParameterValue(Mask,Fault) && Fault == FLinearColor::Transparent);
+	}
+	FHullDamage Flagship;
+	Flagship.Integrity = .7f;
+	for (double Y : {-3670.,3670.})
+	{
+		auto& Wound = Flagship.Wounds.AddDefaulted_GetRef();
+		Wound.Local = FVector(-8700.,Y,2400.);
+		Wound.Energy = 45.f;
+		Wound.Radius = 510.f;
+	}
+	UHullScarComponent::Restore(Meeting.Us,Flagship);
+	TestTrue(TEXT("Flagship retains some control"),UHullScarComponent::Thrust(Meeting.Us) >= .099f && UHullScarComponent::Thrust(Meeting.Us) < .90f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkBreachRestore, "Slonk.Combat.ColdBreach", SLONK_TEST_FLAGS)
+bool FSlonkBreachRestore::RunTest(const FString&)
+{
+	FMeeting Meeting(TEXT("SlonkColdBreach"));
+	auto* Ship = Meeting.Add(EStarshipClass::Miranda, TEXT("Cold hull"), FVector(-2.,3.,0.), 68);
+	Ship->Hull->bUseAsyncCooking = false;
+	Ship->Rebuild();
+	FHullDamage Saved;
+	Saved.Integrity = .5f;
+	auto& Wound = Saved.Wounds.AddDefaulted_GetRef();
+	Wound.bCrater = true;
+	Wound.Local = FVector(4200.,-1100.,780.);
+	Wound.Orientation = FVector::DownVector.Rotation().Quaternion();
+	Wound.Radius = 1900.f;
+	Wound.Energy = 60.f;
+	UHullScarComponent::Restore(Ship,Saved);
+	auto* Scar = Ship->FindComponentByClass<UHullScarComponent>();
+	if (!TestNotNull(TEXT("Reconstructed breach"),Scar)) { return false; }
+	TestFalse(TEXT("Load never replays decompression"),Scar->IsVenting());
+	TestEqual(TEXT("Large impact reaches third panel"),Scar->GetSpreadSteps(),3);
+	Scar->TickComponent(2.f,LEVELTICK_All,nullptr);
+	TestTrue(TEXT("No extra hull loss during visual propagation"), FMath::IsNearlyEqual(Ship->Health,.5f*Ship->MaxHealth));
+	Ship->Health = Ship->MaxHealth*.625f;
+	Scar->TickComponent(.1f,LEVELTICK_All,nullptr);
+	TestEqual(TEXT("Outer plates repaired first"),Scar->GetSpreadSteps(),1);
+	Ship->Health = Ship->MaxHealth*.75f;
+	Scar->TickComponent(.1f,LEVELTICK_All,nullptr);
+	TestEqual(TEXT("Sealed breach has no displaced neighbours"),Scar->GetSpreadSteps(),0);
+	TestFalse(TEXT("Patch remains cold"),Scar->IsVenting());
+	UHullScarComponent::Capture(Ship,Saved);
+	if (!TestEqual(TEXT("A chain stays one wound"),Saved.Wounds.Num(),1)) { return false; }
+	TestEqual(TEXT("Coverage remains on the parent"),Saved.Wounds[0].Coverage,.5f);
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlonkConductShields, "Slonk.Conduct.Shields", SLONK_TEST_FLAGS)
 bool FSlonkConductShields::RunTest(const FString&)
@@ -433,14 +834,47 @@ bool FSlonkCompanyRecord::RunTest(const FString&)
 		Hood->Health = Hood->MaxHealth * 0.6f; TestTrue(TEXT("Told to go she goes"), M.Us->Company->Give(*Hood, SlonkAid::EOrder::Go));
 		TestTrue(TEXT("thinking better of us, and with what the fight did to her"), !R->bWithUs && FMath::IsNearlyEqual(R->Relation, 0.1f, 0.001f) && FMath::IsNearlyEqual(R->Condition, 0.6f, 0.01f));
 		Hours(3); TestTrue(TEXT("and her own life goes on"), R->Mission.HoursLeft < 4.f || R->Mission.Trouble != EFleetTrouble::None);
-		// Alongside, the yard mends her hull as it mends what is written of it.
-		R->Mission = FFleetMission(); R->NextMissionHours = 1.0e9; R->Actor = Hood; const float Hurt = Hood->Health; Hours(5); R->Actor = nullptr; AddInfo(FString::Printf(TEXT("The yard: %.2f of her on the books, %.2f of her hull"), R->Condition, Hood->Health / Hood->MaxHealth));
+		// An idle assignment alone cannot repair a hull out in space.
+		R->Mission = FFleetMission(); R->NextMissionHours = 1.0e9; R->Actor = Hood;
+		const float Hurt = Hood->Health;
+		FHullDamage Away;
+		Away.Integrity = .5f;
+		Away.Wounds.AddDefaulted();
+		Away.RepairInYard(.04f);
+		TestTrue(TEXT("Unloaded hull and wound mend together"), FMath::IsNearlyEqual(Away.Integrity,.54f) && Away.Wounds[0].Coverage < 1.f);
+		Away.RepairInYard(.5f);
+		TestTrue(TEXT("Completed yard work clears the record"), Away.Wounds.IsEmpty());
+		Hours(1);
+		TestEqual(TEXT("No yard out in space"), Hood->Health, Hurt);
+		// Finish the departure ordered above before putting the ship back on home patrol.
+		Hood->SetAway(false);
+		Hood->RecallTo(Hood->GetActorLocation(), 0.0);
+		TestFalse(TEXT("Patrol no longer fighting"), Hood->Conduct->IsEngaged());
+		const FVector YardOrigin = Hood->GetActorLocation() - FVector(0., 0., 420000.);
+		ASpaceStation* Yard = M.World->SpawnActor<ASpaceStation>(YardOrigin, FRotator::ZeroRotator);
+		Yard->VesselName = R->HomeStation;
+		Yard->Style = EStationStyle::Spacedock;
+		Yard->SizeCm = 1000000.f;
+		Yard->Health = Yard->MaxHealth;
+		TestTrue(TEXT("Alongside at home"), Yard->InHarbour(Hood->GetActorLocation()));
+		Hours(1);
+		Yard->Style = EStationStyle::Regula;
+		Yard->SetActorLocation(Hood->GetActorLocation() + FVector(1.5e7,0.,0.));
+		Hours(4);
+		TestTrue(TEXT("Routine patrol at an ordinary station receives service"), Hood->Health >= Hurt + Hood->MaxHealth * .19f);
+		Yard->Style = EStationStyle::Spacedock;
+		R->Actor = nullptr;
+		AddInfo(FString::Printf(TEXT("The yard: %.2f of her on the books, %.2f of her hull"), R->Condition, Hood->Health / Hood->MaxHealth));
 		TestTrue(TEXT("Her hull is mended with her record"), Hood->Health > Hurt + Hood->MaxHealth * 0.1f && FMath::IsNearlyEqual(Hood->Health / Hood->MaxHealth, R->Condition, 0.01f));
 		{
 			R->Condition = 1.f; R->Actor = Hood; R->Mission = Other->Mission; R->Mission.Task = EFleetTask::OnStation; R->Mission.HoursLeft = 500.f; Hood->Health = Hood->MaxHealth * 0.05f; Hours(1);
 			TestTrue(TEXT("Out at her work nobody mends her"), Hood->Health < Hood->MaxHealth * 0.06f && R->Condition < 0.2f);
 			// (Nor with no work, in the middle of a fight.)
-			R->Mission = FFleetMission(); R->NextMissionHours = 1.0e9; Hood->RecallTo(A->GetActorLocation() + FVector(0.0, 2.0e6, 0.0), 0.0); M.Hit(Hood, 1.f, A); M.Go(0.4f); TestTrue(TEXT("In a fight"), Hood->Conduct->IsEngaged()); const float Now = Hood->Health; Hours(1); TestEqual(TEXT("nor in a fight"), Hood->Health, Now);
+			R->Mission = FFleetMission(); R->NextMissionHours = 1.0e9; Hood->RecallTo(A->GetActorLocation() + FVector(0.0, 2.0e6, 0.0), 0.0); M.Hit(Hood, 1.f, A); M.Go(0.4f); TestTrue(TEXT("In a fight"), Hood->Conduct->IsEngaged()); const float Now = Hood->Health;
+			Yard->SetActorLocation(Hood->GetActorLocation() - FVector(0., 0., 420000.));
+			TestTrue(TEXT("Fighting inside the harbour"), Yard->InHarbour(Hood->GetActorLocation()));
+			Hours(1); TestEqual(TEXT("nor in a fight"), Hood->Health, Now);
+			Yard->Destroy();
 			Hood->Conduct->SetFoe(nullptr); R->Actor = nullptr;
 		}
 		// Nobody asked her: she saw it, came in, and when it has been quiet for a minute goes back to what she left.

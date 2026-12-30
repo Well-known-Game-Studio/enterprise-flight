@@ -1,4 +1,5 @@
 #include "StarshipPawn.h"
+#include "HullScarComponent.h"
 #include "SlonkTiming.h"
 #include "SlonkPerf.h"
 #include "WormholeMouth.h"
@@ -975,6 +976,25 @@ void AStarshipPawn::BeginPlay()
 	}
 	SetupBayDoors();
 	SlonkMaterials::KeepDecalsOff(*this);
+	// Bind after sizing and ground decal suppression. Restored wounds selectively
+	// reopen the exterior and remember that it should block decals after repair.
+	if (!IsShuttle() && GetGameInstance())
+	{
+#if WITH_EDITOR
+		// Request editor shaders before combat. Cooked builds use the packaged maps.
+		if (FApp::CanEverRender())
+		{
+			for (const TCHAR* Asset : { TEXT("/Game/Slonk/Materials/M_HullScar.M_HullScar"), TEXT("/Game/Slonk/Materials/M_BreachMetal.M_BreachMetal"),
+				TEXT("/Game/Slonk/Materials/M_BreachWell.M_BreachWell"), TEXT("/Game/Slonk/Materials/M_BreachArc.M_BreachArc"),
+				TEXT("/Game/Slonk/Materials/M_BreachVent.M_BreachVent"), TEXT("/Game/Slonk/Materials/M_PlasmaFire.M_PlasmaFire"),
+				TEXT("/Game/Slonk/Materials/M_Containment.M_Containment"), TEXT("/Game/Slonk/Materials/M_SubspaceFront.M_SubspaceFront") })
+			{
+				if (auto* Mat = LoadObject<UMaterialInterface>(nullptr,Asset)) { Mat->EnsureIsComplete(); }
+			}
+		}
+#endif
+		if (auto* Fleet = GetGameInstance()->GetSubsystem<UFleetSubsystem>()) { Fleet->BindFlagship(this); }
+	}
 }
 
 FVector AStarshipPawn::GetUniversePosition() const
@@ -1503,9 +1523,26 @@ void AStarshipPawn::TakeHit(float Applied, const FDamageEvent& DamageEvent, AAct
 	// The facing the hit lands on takes it; what it cannot hold goes through to the hull there. Damage with no place
 	// (the crush of an atmosphere, a scripted hit) is borne by the whole grid, each facing giving in proportion.
 	const int32 Struck = bLocated ? ShieldFacingOf(Point) : -1;
-	if (bLocated && Shield && ShieldFacing[Struck] * ShieldUp > 0.f) { Shield->RegisterImpact(Point, FMath::Clamp(Applied / 10.f, 0.3f, 3.f)); }
 	const float Absorbed = ShieldsStop(Struck, Applied);
+	const auto* Photon = Cast<APhotonTorpedo>(DamageCauser);
+	const FVector Path = Photon && Photon->StruckDirectly(this) ? Photon->GetActorForwardVector() : Dir;
+	if (bLocated && Shield && Absorbed > 0.f)
+	{
+		const FVector Origin = DamageEvent.IsOfType(FRadialDamageEvent::ClassID) ? static_cast<const FRadialDamageEvent&>(DamageEvent).Origin : Point;
+		const FVector Contact = SlonkImpact::ShellPoint(Shield->GetComponentTransform(), Origin, Path);
+		Shield->RegisterImpact(Contact, FMath::Clamp(Absorbed / 10.f, .3f, 3.f));
+	}
 	HullIntegrity = FMath::Max(HullIntegrity - (Applied - Absorbed) * 0.5f, 1.f);
+	const bool bBlast = DamageEvent.IsOfType(FRadialDamageEvent::ClassID);
+	if (bLocated && Applied > Absorbed && (bBlast || DamageEvent.IsOfType(FPointDamageEvent::ClassID)))
+	{
+		const FVector Source = bBlast ? static_cast<const FRadialDamageEvent&>(DamageEvent).Origin : Point;
+		LastPenetration.LocalPoint = GetActorTransform().InverseTransformPosition(Source);
+		LastPenetration.Penetration = Applied - Absorbed;
+		LastPenetration.Source = DamageCauser && DamageCauser->IsA<APhotonTorpedo>() ? DamageCauser->GetOwner() : DamageCauser;
+		LastPenetration.Drive = UHullScarComponent::DriveAt(this, LastPenetration.LocalPoint);
+		UHullScarComponent::Strike(ShipMesh, Source, Path, Applied - Absorbed, bBlast, &DamageEvent);
+	}
 	if (Watch) { Watch->Struck(Struck, DamageCauser, Struck >= 0 ? ShieldFacing[Struck] / FMath::Max(ShieldFacingMax[Struck], 1.f) : 1.f, ShieldUp > 0.5f); }
 	if (Systems)
 	{

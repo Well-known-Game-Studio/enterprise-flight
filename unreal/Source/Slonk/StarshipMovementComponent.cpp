@@ -1,4 +1,5 @@
 #include "StarshipMovementComponent.h"
+#include "HullScarComponent.h"
 
 #include "EngineUtils.h"
 #include "GameClock.h"
@@ -251,6 +252,7 @@ void UStarshipMovementComponent::TickComponent(float DeltaTime, ELevelTick TickT
 		{
 			MaxDeltaV = FMath::Max(MaxDeltaV, DeltaV.Size() * (1.0 - FMath::Exp(-SimDt / SpeedResponseSeconds)));
 		}
+		if (TargetVelocity.SizeSquared() > Velocity.SizeSquared()) { MaxDeltaV *= UHullScarComponent::Thrust(GetOwner()); }
 		Velocity += DeltaV.GetClampedToMaxSize(MaxDeltaV);
 	}
 	// Automatic braking: when the heading would carry us into a body, scale the whole velocity so the
