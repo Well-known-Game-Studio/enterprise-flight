@@ -1,5 +1,5 @@
 // Slonk - navigation and formation lights: small emissive bulbs on a hull that blink, strobe or burn steadily.
-// One instanced mesh per vessel; each instance carries its colour, period, phase and blink style as per-instance
+// One light mesh per vessel and optional fixed housings; each instance carries its colour, period, phase and blink style as per-instance
 // custom data so the material animates every bulb on its own. The bulbs grow with camera distance so a light
 // never drops below a couple of pixels, which is what makes a far-off ship read as a ship.
 
@@ -84,6 +84,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Running Lights")
 	void SetLights(const TArray<FRunningLight>& InLights);
 
+	/** Fit the supplied lens positions to this vessel's hull and install fixed bases. */
+	void SetHullLights(const TArray<FRunningLight>& InLights, UPrimitiveComponent* Surface, float LengthCm);
+
 	UFUNCTION(BlueprintCallable, Category = "Running Lights")
 	void ClearLights();
 
@@ -126,6 +129,7 @@ private:
 	void ApplyScale(const FVector& Eye);
 
 	UPROPERTY() TArray<FRunningLight> Lights;
+	UPROPERTY(Transient) TObjectPtr<UInstancedStaticMeshComponent> Housings;
 	UPROPERTY() TArray<TObjectPtr<USpotLightComponent>> Floods;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> MID;
 	TArray<float> FullCandela;

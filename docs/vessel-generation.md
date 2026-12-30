@@ -4,6 +4,22 @@ The generator builds ships and stations at runtime. For a starting point, see [f
 
 ![Starfleet vessels inside Spacedock](media/vessel_spacedock.png)
 
+## Starfleet exterior lights
+
+The refit overlay and generated engineering hulls use a 3.05 m vertical pitch, matching the visual floor spacing in [damaged compartments](hull-damage.md). Projected windows follow the hull in ship coordinates. A rounded frame, header, sill and occasional centre bar suggest depth without adding geometry to every cabin. The fine lines fade at distance. The local power mask still acts on the resulting light.
+
+The Miranda, Constitution refit and Excelsior have modeled windows on the saucer. They use that row alone. The player's refit overlay leaves space for the ship name beside the two lateral docking hatches.
+
+![Enterprise windows and lamp at inspection distance](media/r136_cabins.jpg)
+
+Navigation lamps use a second instanced mesh for the fixed bases. Only the lenses grow with viewing distance. The player ship probes its own surface at fit-out. Generated hulls use a temporary nearest-triangle index because their collision can still be cooking. The closest point must be within the fitting distance. If no nearby face qualifies, the original marker stays in place without a base. Existing blink periods and phases are preserved.
+
+![Generated hulls and a local loss of cabin light during repair](media/r136_running.jpg)
+
+To refresh the window shader after editing `tools/ship_materials/windows.hlsl`, run `tools/ship_materials/window_refresh.py` with the Unreal Python commandlet. This replaces the window expression in the base hull, plated hull and refit overlay in place, preserving the other material connections. The full hull generator reads the same file.
+
+These are staged Mac Unreal captures. The comparison uses fixed lighting, with a tracking camera for the lamp close-ups. The additional fixture geometry currently applies to the flagship and generated Starfleet ships. Alien ship lighting and dedicated shuttle fittings retain their own layouts.
+
 ## What a design controls
 
 The fleet and the renderer share the class resolution in `VesselDesign.cpp`. The registry uses the full USS name as its legacy lookup key. A deterministic choice supplies a hull for an unassigned name, including numeric successors. The stock assignments for named Mirandas, Excelsiors and the listed refit cruisers remain explicit. Saved class takes priority for a surviving ship. The first binding of an old fleet entry supplies its missing hull seed and length. The crew seed stays separate. A lost record is retired by the existing fleet system.

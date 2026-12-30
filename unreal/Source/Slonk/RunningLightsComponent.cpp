@@ -2,6 +2,9 @@
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/SpotLightComponent.h"
+#include "Components/DynamicMeshComponent.h"
+#include "DynamicMesh/DynamicMeshAABBTree3.h"
+#include "UDynamicMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -60,6 +63,7 @@ void URunningLightsComponent::EnsureMaterial()
 
 void URunningLightsComponent::ClearLights()
 {
+	if (Housings) { Housings->DestroyComponent(); Housings = nullptr; }
 	Lights.Reset();
 	ClearInstances();
 	Radii.Reset();
@@ -67,7 +71,7 @@ void URunningLightsComponent::ClearLights()
 
 void URunningLightsComponent::SetLights(const TArray<FRunningLight>& InLights)
 {
-	ClearInstances();
+	ClearLights();
 	Lights = InLights;
 	NumCustomDataFloats = CustomFloats;
 	for (const FRunningLight& L : Lights)
@@ -89,6 +93,100 @@ void URunningLightsComponent::SetLights(const TArray<FRunningLight>& InLights)
 	Radii.Reset();
 	ScaleTimer = 0.f;
 	EnsureMaterial();
+}
+
+// Keep the housing at its physical size. Only the luminous lens is allowed
+// to grow at a distance. Snap once at fit-out, never during the render tick.
+void URunningLightsComponent::SetHullLights(const TArray<FRunningLight>& InLights, UPrimitiveComponent* Surface, float LengthCm)
+{
+	if (!Surface || !GetOwner() || !GetStaticMesh() || InLights.IsEmpty() || GetOwner()->GetNetMode() == NM_DedicatedServer)
+	{
+		SetLights(InLights);
+		return;
+	}
+
+	TArray<FRunningLight> Fitted = InLights;
+	TArray<FTransform> Bases;
+	const FTransform LocalToWorld = GetComponentTransform();
+	const FCollisionQueryParams Query(SCENE_QUERY_STAT(NavigationLamp), true);
+	// A generated ship starts cooking collision asynchronously during fit-out.
+	// Query its completed triangles directly, with a single temporary index.
+	auto* Generated = Cast<UDynamicMeshComponent>(Surface);
+	const auto* Geometry = Generated ? &Generated->GetDynamicMesh()->GetMeshRef() : nullptr;
+	TUniquePtr<UE::Geometry::FDynamicMeshAABBTree3> Tree;
+	if (Geometry && Geometry->TriangleCount())
+	{
+		Tree = MakeUnique<UE::Geometry::FDynamicMeshAABBTree3>(Geometry);
+	}
+	for (FRunningLight& Lamp : Fitted)
+	{
+		Lamp.RadiusCm = FMath::Min(Lamp.RadiusCm, FMath::Clamp(LengthCm * .00046f, 7.f, 18.f));
+		Lamp.Brightness *= Lamp.Mode == ERunningLightMode::Strobe ? .58f : .34f;
+		const FVector P = LocalToWorld.TransformPosition(Lamp.LocalPosition);
+		// A location can lie just inside a bevel. Cast from both sides of
+		// each axis and reject distant surfaces across an opening.
+		const double Reach = FMath::Max(LengthCm * .009, 4. * Lamp.RadiusCm);
+		double Best = Reach;
+		FVector Point = FVector::ZeroVector, Normal = FVector::ZeroVector;
+		if (Tree)
+		{
+			using namespace UE::Geometry;
+			const FTransform& HullToWorld = Surface->GetComponentTransform();
+			const FVector Position = HullToWorld.InverseTransformPosition(P);
+			double DistanceSquared;
+			const int32 Face = Tree->FindNearestTriangle(Position, DistanceSquared);
+			if (Face < 0) { continue; }
+			const auto Nearest = TMeshQueries<FDynamicMesh3>::TriangleDistance(*Geometry, Face, Position);
+			const FVector Skin = HullToWorld.TransformPosition(Nearest.ClosestTrianglePoint);
+			Normal = LocalToWorld.InverseTransformVectorNoScale(HullToWorld.TransformVectorNoScale(Geometry->GetTriNormal(Face))).GetSafeNormal();
+			if (Normal.IsNearlyZero()) { continue; }
+			Point = LocalToWorld.InverseTransformPosition(Skin);
+			Best = FVector::Dist(Skin,P);
+		}
+		else
+		{
+			for (const FVector& Axis : { FVector::ForwardVector, FVector::RightVector, FVector::UpVector })
+			{
+				const FVector Ray = LocalToWorld.TransformVectorNoScale(Axis) * Reach;
+				for (double Side : {-1., 1.})
+				{
+					FHitResult Hit;
+					if (!Surface->LineTraceComponent(Hit, P + Side * Ray, P - Side * Ray, Query)) { continue; }
+					const double Dist = FVector::Dist(Hit.ImpactPoint, P);
+					if (Dist >= Best || Hit.ImpactNormal.IsNearlyZero()) { continue; }
+					Best = Dist;
+					Point = LocalToWorld.InverseTransformPosition(Hit.ImpactPoint);
+					Normal = LocalToWorld.InverseTransformVectorNoScale(Hit.ImpactNormal).GetSafeNormal();
+				}
+			}
+		}
+		if (Best >= Reach) { continue; }
+		Lamp.LocalPosition = Point + Normal * (.23 * Lamp.RadiusCm);
+		const double Size = Lamp.RadiusCm / MeshRadiusCm;
+		Bases.Emplace(FRotationMatrix::MakeFromZ(Normal).ToQuat(), Point, FVector(1.62,1.62,.64) * Size);
+	}
+	MinAngularRadius = .00128f;
+	MaxRadiusCm = .005f * LengthCm;
+	SetLights(Fitted);
+	if (Bases.IsEmpty()) { return; }
+	Housings = NewObject<UInstancedStaticMeshComponent>(GetOwner(), NAME_None, RF_Transient);
+	Housings->SetupAttachment(this);
+	Housings->SetMobility(EComponentMobility::Movable);
+	Housings->SetStaticMesh(GetStaticMesh());
+	Housings->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Housings->SetGenerateOverlapEvents(false);
+	Housings->SetCanEverAffectNavigation(false);
+	Housings->SetCastShadow(false);
+	Housings->SetReceivesDecals(false);
+	Housings->SetVisibility(IsVisible());
+	if (UMaterialInterface* Base = GetStaticMesh()->GetMaterial(0))
+	{
+		UMaterialInstanceDynamic* Metal = UMaterialInstanceDynamic::Create(Base, Housings);
+		Metal->SetVectorParameterValue(TEXT("Color"), FLinearColor(.092f, .104f, .123f));
+		Housings->SetMaterial(0, Metal);
+	}
+	Housings->RegisterComponent();
+	Housings->AddInstances(Bases, false, false, false);
 }
 
 void URunningLightsComponent::SetFloodlights(const TArray<FHullFloodlight>& InFloods)

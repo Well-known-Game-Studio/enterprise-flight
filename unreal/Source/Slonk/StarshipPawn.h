@@ -490,7 +490,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hull|Windows") float BridgeWindowMinZ = 3150.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hull|Windows") float BridgeWindowMaxZ = 3330.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hull|Windows") float WindowPitch = 700.f;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hull|Windows") float WindowDeck = 460.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hull|Windows") float WindowDeck = 305.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hull|Windows") float WindowGlow = 22.f;
 	/** Fraction of windows lit at any moment, and how long a window keeps its state before re-rolling (s). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hull|Windows") float WindowOnFraction = 0.4f;

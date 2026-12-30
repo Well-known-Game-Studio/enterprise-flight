@@ -379,7 +379,14 @@ void ASpaceVessel::Rebuild()
 	{
 		RunningLights->MaxRadiusCm = SizeCm * 0.012f;
 		RunningLights->MinAngularRadius = 0.002f;
-		RunningLights->SetLights(PendingLights);
+		if (const auto* Vessel = Cast<AProceduralStarship>(this); Vessel && SlonkDesign::IsFleetClass(Vessel->GetBuiltClass()))
+		{
+			RunningLights->SetHullLights(PendingLights, Hull, SizeCm);
+		}
+		else
+		{
+			RunningLights->SetLights(PendingLights);
+		}
 		RunningLights->SetFloodlights(PendingFloods);
 	}
 	OnMeshesBuilt();
@@ -880,7 +887,12 @@ namespace
 				CurrentMaterialID()=1;
 				Box(C.HM,At(.997,0,0),FVector(.014,Surface?.042:.061,Surface?.024:.047)*R,Az);
 				CurrentMaterialID()=0;
-				Box(C.GM,At(1.005,0,0),FVector(.004,.024,.009)*R,Az);
+				// The forward and lateral collars carry pulsing navigation lamps.
+				// A steady white strip here would cover the lenses.
+				if (A != 0 && FMath::Abs(A) != 90)
+				{
+					Box(C.GM,At(1.005,0,0),FVector(.004,.024,.009)*R,Az);
+				}
 			}
 			else
 			{
@@ -1264,6 +1276,9 @@ namespace
 	{
 		constexpr float Roughness[]={.37f,.51f,.30f,.44f};
 		constexpr float Metal[]={.18f,.42f,.39f,.08f};
+		// The saucer already has grouped physical windows and docking collars.
+		// Only the engineering hull needs the projected cabin layer.
+		Mat->SetScalarParameterValue(TEXT("WindowSaucerRadius"), 0.f);
 		Mat->SetScalarParameterValue(TEXT("PanelScale"),1.f/355.f);
 		Mat->SetScalarParameterValue(TEXT("Roughness"),Roughness[Slot]);
 		Mat->SetScalarParameterValue(TEXT("Metallic"),Metal[Slot]);
@@ -2521,7 +2536,7 @@ void AProceduralStarship::BuildMeshes(UDynamicMesh* HM, UDynamicMesh* GM, FRando
 		WindowHullMaxX = L * 0.05f;
 	}
 	WindowPitch = L * 0.018f;
-	WindowDeck = L * 0.012f;
+	WindowDeck = 305.f; // Same ship-space datum and spacing as the exposed decks.
 	ShipLights(C, PendingLights, PendingFloods);
 }
 
