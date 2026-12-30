@@ -69,9 +69,10 @@ of a far LOD flashes for every firefly it stands for.
 The walker branch (Walkers 1, which only the herds' instance of this material sets, UPlanetFaunaComponent: a material
 built before the branch has no Walkers parameter, and the game then keeps no herds). A herd is one instanced set whose
 frame the game sets each frame on the drawn ground on the herd's loop, tilted to the plane fitted to the ground under it,
-its x and y the herd's own east and north (it never turns); its walkers (SlonkFaunaMeshes' walker: 150, 30 and 2
-triangles, a metre from the tail's tip to the muzzle, feet on z 0, nose along +x) stand unturned in it, each at the middle
-of the small circle it ambles round as it grazes. Their vertex colours: R the surface (0 coat, 0.25 horn, hoof and
+its x and y the herd's own east and north. Each walker stands at the middle of its grazing circle, nose along +x.
+The starting foot, lift and path are individual functions of Seed. The path bends inside the grazing disk by at most
+a quarter of a body length. During stance each hoof retains its touchdown offset, interpolating to the next during swing.
+The runner takes just the two opposing phases of the hind pair. Their vertex colours are R the surface (0 coat, 0.25 horn, hoof and
 muzzle, 0.5 tail), G the flex (a leg's 0 at the hip to 1 at the hoof, the neck's and head's 0 at the root to 1 at the
 muzzle, the tail's from its root), B a leg's place in the gait (0 hind left, 0.25 fore left, 0.5 hind right, 0.75 fore
 right), A the joint (0 rigid, 0.25 tail, 0.375 neck, 0.75 leg); UV its place along the body (U from the rump) and up it
@@ -751,7 +752,10 @@ WPO_CODE = r"""
     float wyaw = wyc + wtr * wdy;
     // Its strides walked: round its circle and with the herd (its turns' steps among them), the exact integral of each
     // rate; and how fast it walks.
-    float wstr = wst + wdist / ls;
+    // The starting foot is independent of the animal's bearing on its grazing circle.
+    // Keep the same offset at every recorded pivot so stance never changes at a turn.
+    float wphase = frac(Seed * 17.37);
+    float wstr = wst + wdist / ls + wphase;
     float wv = spd + (wtr0 <= 0.0 ? ls * (6.0 * wt1 * (1.0 - wt1) / 0.35) / wps : 0.0);
     // Its head: down in the grass as it grazes, looking up now and then (a whole number of times an hour); carried as it
     // walks, a little higher at a trot; up and alert while it is frightened.
@@ -762,6 +766,18 @@ WPO_CODE = r"""
     float wlook = smoothstep(0.0, 0.03, wlc) * (1.0 - smoothstep(0.09, 0.12, wlc));
     float wpitch = lerp(lerp(-1.25, -0.35, wlook), lerp(-0.1, 0.05, smoothstep(1.5, 2.5, wtr >= 1.0 ? spd : 0.0)), wtr);
     wpitch = lerp(wpitch, 0.25, walarm);
+    // Wander inward from the grazing circle. Columns are current, previous and next
+    // touchdown. Stay inside the original clearance disk even at the fullest stride.
+    float wstepPhase = frac(wstr - VC.b);
+    float3 wback = float3(0.0, wstepPhase, wstepPhase - 1.0) * ls;
+    float3 wsince = (wdist - wmps) - wback;
+    float3 wstop = wpsg > 0.0 ? float3(0,0,0) : max(wsince, 0.0);
+    float3 walong = wpsg > 0.0 ? wsince - 4.0 : SDX + min(wsince, 0.0);
+    // StepHerd clamps the turn history at 1 km. Fade before it starts moving.
+    float3 wrun = smoothstep(0.0, 4.0, walong) * (1.0 - smoothstep(0.0, 2.0, wstop)) * (1.0 - smoothstep(950.0, 990.0, walong));
+    float3 wdrift = (wtr0 > 0.0 ? min(0.45, 0.25 * s / wrho) : 0.0) * wrun
+        * (0.5 + 0.5 * sin(walong * (0.31 + 0.22 * frac(Seed * 13.27)) + Seed * 37.0));
+    float winset = wdrift.x;
     float3 p = LP;
     if (VCA > 0.65 && VCA < 0.85)
     {
@@ -800,14 +816,16 @@ WPO_CODE = r"""
         wago.y = wago.x + 4.0 / ls;
         wago.z = wago.y + wbetween;
         wago.w = wago.z + 4.0 / ls;
-        float3 wph = frac(float3(wsr0 + (wmps + 4.0) / ls, wsr0 + wmps / ls, wat2) - VC.b);
+        float3 wph = frac(float3(wsr0 + (wmps + 4.0) / ls, wsr0 + wmps / ls, wat2) + wphase - VC.b);
         // The ways the body has gone, a stride of each ahead (m) and round (radians): the turn before (stepping round where
         // it stands), between, the latest turn, after (grazing round its circle, walking with the herd as its way turns).
         float wgr = wsg * ls / wrho;
         float wwk = SDY * ls;
         float4 wsa4 = float4(0.0, ls, 0.0, ls);
         float4 wsr4 = float4(wdy0 * ls / 4.0, wpsg > 0.0 ? wgr : wwk, wpsg * wdyp * ls / 4.0, wpsg > 0.0 ? wwk : wgr);
-        float wlp = frac(wstr - VC.b);
+        float wlp = wstepPhase;
+        // Carry a planted foot at its touchdown offset. Change lanes in swing only.
+        winset = lerp(winset, lerp(wdrift.y, wdrift.z, smoothstep(0.6, 1.0, wlp)), VC.g);
         bool wsw = wlp >= 0.6;
         // Where the foot put down is, in the body's frame: in the stance it is in, or for a foot in the air the one it
         // lifted from as it was then (wl of its strides after it was put down, wsh strides ago): put down half a stance
@@ -861,7 +879,7 @@ WPO_CODE = r"""
             float wqb = saturate((wph.y - 0.6) / 0.4);
             float wh = wlf ? saturate((wqs - wqb) / max(1.0 - wqb, 1e-3)) : 1.0;
             wfoot = lerp(wfoot, lerp(waim[0], waim[1], wh * wh * (3.0 - 2.0 * wh)), wsq);
-            wzf = Lift * sin(3.14159265 * wqs) * smoothstep(0.03, 0.25, wv);
+            wzf = Lift * (0.78 + 0.22 * frac(Seed * 23.71)) * sin(3.14159265 * wqs) * smoothstep(0.03, 0.25, wv);
         }
         p.x += wfoot.x * VC.g;
         p.y += wfoot.y * VC.g;
@@ -891,7 +909,7 @@ WPO_CODE = r"""
     float wcy = cos(wyaw);
     float wsy = sin(wyaw);
     p = float3(p.x * wcy - p.y * wsy, p.x * wsy + p.y * wcy, p.z);
-    p.xy += wcirc / s;
+    p.xy += wcirc * ((1.0 - winset) / s);
     // On the drawn ground under each vertex, over its herd's plane: bilinear over the grid of its heights, each corner
     // made from the three nodes beside it, held at the grid's edge beyond it.
     float hg[25];

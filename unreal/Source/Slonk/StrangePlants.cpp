@@ -504,8 +504,118 @@ namespace SlonkStrange
 		Raw.WaistAt = 0.55;
 	}
 
+	// Fold a blade along its midrib. The two sides share a sway field with the stem.
+	void Understory(const FFloraForm& F, int32 Lod, FBuild& B)
+	{
+		const bool Bush = F.Class == EFloraClass::Shrub;
+		const bool Near = Lod == 0;
+		const FVector Up = FVector::ZAxisVector;
+		const FVector Base(0., 0., -1.);
+		const double Seed = F.Variant * 2.39996323;
+		auto Axis = [&](double A) { return FVector(FMath::Cos(A + Seed), FMath::Sin(A + Seed), 0.); };
+		auto Leaf = [&](FVector From, FVector To, FVector Side, double Width, double Bend, float Shade) {
+			const FVector N = FVector::CrossProduct(To - From, Side).GetSafeNormal();
+			const FVector Mid = From + (To - From) * .47 + N * Bend;
+			auto Point = [&](FVector P, float U, float V, double Slope) {
+				return B.Vert(P, (N + Side * Slope).GetSafeNormal(), FVector2f(U, V), FVector4f(1.f, SwayAt(P.Z), Shade, SolidSurface));
+			};
+			const int32 Root = Point(From, .5f, 0.f, 0.);
+			const int32 L = Point(Mid - Side * Width, 0.f, .47f, -.55);
+			const int32 R = Point(Mid + Side * Width, 1.f, .47f, .55);
+			const int32 Tip = Point(To, .5f, 1.f, 0.);
+			if (Near)
+			{
+				const int32 Rib = Point(Mid + N * (Width * .42), .5f, .47f, 0.);
+				// Use the midrib for both slopes. Splitting both quads at root–tip
+				// would give that edge four incident faces.
+				QuadN(B, L, Tip, Rib, Root);
+				QuadN(B, R, Root, Rib, Tip);
+			}
+			else
+			{
+				QuadN(B, Root, L, Tip, R);
+			}
+		};
+		const double Spread = .8 + .37 * F.Spread;
+		if (F.Plan == EFloraPlan::StalkCap)
+		{
+			// A raised corolla, with a second tier on bushes.
+			const FVector Hub = Up * 73. + Axis(0.) * (15. * F.Lean);
+			if (Lod == 2 && !Bush)
+			{
+				Leaf(Base, Hub, Axis(1.), 5., 0., .3f);
+				for (int32 J : {-1, 1}) { Leaf(Hub, Hub + Axis(0.) * (33. * J) + Up * 23., Axis(UE_DOUBLE_HALF_PI), 23., 0., .86f); }
+				return;
+			}
+			B.Tube({Base, Hub}, {3., 2.}, Near ? 5 : 3, 0., SwayAt(Hub.Z), .25f);
+			const int32 Petals = Lod == 2 ? 5 : Bush ? 9 : 6;
+			for (int32 J = 0; J < Petals * (Near && Bush ? 2 : 1); ++J)
+			{
+				const double A = J * UE_DOUBLE_TWO_PI / Petals + (J >= Petals ? .33 : 0.);
+				Leaf(Hub, Hub + Axis(A) * (J >= Petals ? 14. : 34. * Spread) + Up * (J >= Petals ? 35. : 23.), Axis(A + UE_DOUBLE_HALF_PI), 11.,
+				     -6., .93f);
+			}
+			const int32 Basal = Lod == 2 ? 3 : Near ? 9 : 5;
+			for (int32 J = 0; J < Basal; ++J)
+			{
+				const double A = 2.4 * J;
+				Leaf(Base, Axis(A) * 42. + Up * (24. + J * 2.), Axis(A + UE_DOUBLE_HALF_PI), 8., 6., .25f);
+			}
+		}
+		else if (F.Plan == EFloraPlan::Fan)
+		{
+			// Fronds with paired pinnae. At distance the rachis widens to cover the gaps.
+			const int32 Count = Bush ? (Near ? 7 : 5) : 3;
+			const int32 Pairs = Bush ? (Near ? 4 : Lod == 1 ? 3 : 0) : (Near ? 3 : Lod == 1 ? 2 : 0);
+			for (int32 J = 0; J < Count; ++J)
+			{
+				const double A = J * 2.39996;
+				const FVector D = Axis(A), Side = Axis(A + UE_DOUBLE_HALF_PI);
+				const FVector End = D * ((34. + 5. * J) * Spread) + Up * (94. - 7. * J);
+				Leaf(Base, End, Side, Pairs ? 2. : 20., 0., .32f);
+				for (int32 I = 0; I < Pairs; ++I)
+				{
+					const double T = .27 + I * .59 / Pairs;
+					const FVector Root = Base + (End - Base) * T;
+					for (int32 Sign : {-1, 1})
+					{
+						const FVector Tip = Root + Side * (Sign * (36. - 20. * T)) + D * 13. + Up * 13.;
+						Leaf(Root, Tip, (D * (-Sign) + Side * .48).GetSafeNormal(), Near ? 6. : 9., 4., float(.26 + .64 * T));
+					}
+				}
+			}
+		}
+		else
+		{
+			// Spiral spear rosettes or a clump of narrow, nodding seed heads.
+			const bool Spear = F.Plan == EFloraPlan::Tubes;
+			const int32 Count = Bush ? (Near ? 26 : Lod == 1 ? 19 : 6) : (Near ? 11 : Lod == 1 ? 8 : 3);
+			for (int32 J = 0; J < Count; ++J)
+			{
+				const double A = J * 2.39996;
+				const double T = double(J) / (Count - 1);
+				const FVector D = Axis(A), Side = Axis(A + UE_DOUBLE_HALF_PI);
+				const FVector End = D * ((8. + (Spear ? 58. : 26.) * T) * Spread) + Up * (Spear ? 96. - 70. * T : 78. - 24. * T);
+				const float Tint = float(.8 - .6 * T);
+				if (Spear) Leaf(Base, End, Side, 9. + 9. * T, -7. * F.Arch, Tint);
+				else if (Lod == 2 && !Bush) Leaf(Base, End + Up * 21., Side, 9., 0., Tint);
+				else
+				{
+					Leaf(Base, End, Side, 3., -6., Tint);
+					Leaf(End, End + Up * 21. + D * (7. + F.Lean * 9.), Side, 7., 3., .96f);
+				}
+			}
+		}
+	}
+
+
 	void BuildRaw(const FFloraForm& F, int32 Lod, FBuild& B, FRaw& Raw)
 	{
+		if (!TreeLike(F.Class) && (F.Variant & 2) != 0)
+		{
+			Understory(F, Lod, B);
+			return;
+		}
 		switch (F.Plan)
 		{
 		case EFloraPlan::StalkCap: BuildStalkCap(F, Lod, B, Raw); break;

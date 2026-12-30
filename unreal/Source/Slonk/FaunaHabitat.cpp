@@ -2562,7 +2562,9 @@ void SlonkFauna::StartHerd(FHerdState& S, const FFaunaGroup& G, double Seconds)
 	S.SpeedMS = HerdSpeedCmS(G, Seconds) / 100.0;
 	S.GaitMS = S.Travel >= 1.0 ? S.SpeedMS : 0.0;
 	S.PivotSign = S.Travel >= 1.0 ? 1.0 : -1.0;
-	S.PivotStartM = S.DistM - 1000.0;
+	// Give an already moving herd a completed turn well outside stance history,
+	// with room to advance before the 1 km history clamp.
+	S.PivotStartM = S.DistM - (S.Travel >= 1.0 ? 16.0 : 1000.0);
 	S.GrazeRef = S.GrazeSec - 900.0;
 	S.SinceLastTurn = S.PivotSign > 0.0 ? S.GrazeSec - 900.0 : 1000.0;
 	S.bStarted = false;
@@ -2901,6 +2903,8 @@ namespace
 		float Yaw = 0.f, Strides = 0.f, SpeedMS = 0.f, Travel = 0.f, Gait = 0.f;
 		FVector2f Circle = FVector2f::ZeroVector;
 		float Ago[4] = {}, At[4] = {};
+		float SincePivotM = 0.f;
+		bool bSettingOff = false;
 		float StepAhead[4] = {}, StepRound[4] = {};
 		bool bBetween = false;
 	};
@@ -2956,7 +2960,11 @@ namespace
 		// stair then is the one it stands on now), so body and feet go the same way round however near a half turn it is.
 		const float Hd = Gd[HerdData::Heading] + (Travel0 >= 1.f ? Gd[HerdData::WalkKap] * Gait * Age : 0.f);
 		W.Yaw = YawC + Travel * (Travel0 > 0.f && Travel0 < 1.f ? Dyp : Wrap(Hd - YawC));
-		W.Strides = Stair + Dist / Ls;
+		// The same phase at every turn boundary preserves the history of a planted foot.
+		const float Phase = FracF(Seed * 17.37f);
+		W.Strides = Stair + Dist / Ls + Phase;
+		W.SincePivotM = Dist - PStart;
+		W.bSettingOff = PSgn > 0.f;
 		W.SpeedMS = Gait + (Travel0 <= 0.f ? Ls * (6.f * T1 * (1.f - T1) / 0.35f) / Ps : 0.f);
 		W.Travel = Travel;
 		W.Gait = Gait;
@@ -2983,10 +2991,10 @@ namespace
 		W.Ago[1] = W.Ago[0] + PivotM / Ls;
 		W.Ago[2] = W.Ago[1] + Between;
 		W.Ago[3] = W.Ago[2] + PivotM / Ls;
-		W.At[1] = StairRef + PStart / Ls;
-		W.At[0] = W.At[1] + PivotM / Ls;
-		W.At[2] = AtLastEnd;
-		W.At[3] = AtLastEnd - PivotM / Ls;
+		W.At[1] = StairRef + PStart / Ls + Phase;
+		W.At[0] = StairRef + (PStart + PivotM) / Ls + Phase;
+		W.At[2] = AtLastEnd + Phase;
+		W.At[3] = AtLastEnd - PivotM / Ls + Phase;
 		W.bBetween = Between > 1e-4f;
 		// The ways: the turn before (stepping round where it stands), what came between, the latest turn, what came after
 		// (grazing round its circle, walking with the herd as its way turns).
@@ -3061,6 +3069,21 @@ FVector3f SlonkFauna::WalkerMotion(const FVector3f& LP, const FVector3f& LPP, co
 	const float WalkP = FMath::Lerp(Walker::WalkPitch, Walker::TrotPitch, SmoothStepF(1.5f, 2.5f, W.Travel >= 1.f ? W.Gait : 0.f));
 	float Pitch = FMath::Lerp(GrazeP, WalkP, W.Travel);
 	Pitch = FMath::Lerp(Pitch, Walker::AlarmPitch, Alarm);
+	// Vary individual paths along their own radii. Moving inward keeps each animal in
+	// the disk reserved for it by HerdMembersOf. Starting and stopping have zero slope.
+	auto InsetAt = [&](float Back)
+	{
+		if (Gd[HerdData::Travel] <= 0.f) { return 0.f; }
+		const float Radius = FMath::Clamp(FMath::Abs(C[Custom::PerKind]), .01f, float(Walker::MaxCircleM));
+		const float Since = W.SincePivotM - Back * FMath::Max(C[Custom::RateHz], .05f);
+		const float Stop = W.bSettingOff ? 0.f : FMath::Max(Since, 0.f);
+		const float Along = W.bSettingOff ? Since - float(Walker::PivotM) : Gd[HerdData::GrazeRef] + FMath::Min(Since, 0.f);
+		// Past 1 km the pivot reference moves with the herd. Retire the
+		// variation before that point so it never pushes a planted foot.
+		const float Run = SmoothStepF(0.f, 4.f, Along) * (1.f - SmoothStepF(0.f, 2.f, Stop)) * (1.f - SmoothStepF(950.f, 990.f, Along));
+		return FMath::Min(.45f, .25f * S / Radius) * Run * (.5f + .5f * FMath::Sin(Along * (.31f + .22f * FracF(Seed * 13.27f)) + Seed * 37.f));
+	};
+	float Inset = InsetAt(0.f);
 	FVector3f P = LP;
 	const float Va = VC.A;
 	if (Va > 0.65f && Va < 0.85f)
@@ -3069,6 +3092,8 @@ FVector3f SlonkFauna::WalkerMotion(const FVector3f& LP, const FVector3f& LPP, co
 		// on over it (walking, grazing round its circle, stepping round where it stands as the herd turns to walk or back
 		// to graze), then swung forward to where it will next be put down, lifted the more the faster it walks.
 		const float Lp = FracF(W.Strides - VC.B);
+		// Carry each foot at its own touchdown offset, transferring it only while airborne.
+		Inset = FMath::Lerp(Inset, FMath::Lerp(InsetAt(Lp), InsetAt(Lp - 1.f), SmoothStepF(Walker::Duty, 1.f, Lp)), VC.G);
 		const bool bSwing = Lp >= Walker::Duty;
 		// The stance it is in, or for a foot in the air the one it lifted from, as it was then.
 		const float Sh = bSwing ? Lp - Walker::Duty : 0.f;
@@ -3093,7 +3118,7 @@ FVector3f SlonkFauna::WalkerMotion(const FVector3f& LP, const FVector3f& LPP, co
 			const float Qb = FMath::Clamp((AtStart - Walker::Duty) / (1.f - Walker::Duty), 0.f, 1.f);
 			const float H = bLiftedFirst ? FMath::Clamp((Q - Qb) / FMath::Max(1.f - Qb, 1e-3f), 0.f, 1.f) : 1.f;
 			Foot = FMath::Lerp(Foot, FMath::Lerp(AimOld, AimNew, H * H * (3.f - 2.f * H)), Sq);
-			Zf = Rig.LiftCm * FMath::Sin(3.14159265f * Q) * SmoothStepF(0.03f, 0.25f, W.SpeedMS);
+			Zf = Rig.LiftCm * (.78f + .22f * FracF(Seed * 23.71f)) * FMath::Sin(3.14159265f * Q) * SmoothStepF(0.03f, 0.25f, W.SpeedMS);
 		}
 		P.X += Foot.X * VC.G;
 		P.Y += Foot.Y * VC.G;
@@ -3122,8 +3147,8 @@ FVector3f SlonkFauna::WalkerMotion(const FVector3f& LP, const FVector3f& LPP, co
 	// Turned the way it faces, and set where it stands on its grazing circle.
 	const float Cy = FMath::Cos(W.Yaw), Sy = FMath::Sin(W.Yaw);
 	P = FVector3f(P.X * Cy - P.Y * Sy, P.X * Sy + P.Y * Cy, P.Z);
-	P.X += W.Circle.X / S;
-	P.Y += W.Circle.Y / S;
+	P.X += W.Circle.X * ((1.f - Inset) / S);
+	P.Y += W.Circle.Y * ((1.f - Inset) / S);
 	// On the drawn ground under each vertex, over its herd's plane.
 	const float HomeX = LPP.X - S * LP.X, HomeY = LPP.Y - S * LP.Y;
 	P.Z += HerdGroundAt(Gd, HomeX + S * P.X, HomeY + S * P.Y) / S;

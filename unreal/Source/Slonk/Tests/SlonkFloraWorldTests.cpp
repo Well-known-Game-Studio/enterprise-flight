@@ -344,9 +344,12 @@ bool FSlonkFloraFormsTest::RunTest(const FString& Parameters)
 			const bool bTall = Class == EFloraClass::Tree || Class == EFloraClass::Giant;
 			for (const float At : { 0.f, 0.5f, 1.f })
 			{
-				for (int32 Parts = 0; Parts <= 4; ++Parts)
+				// Exercise both the original and the folded-leaf understory at every part count.
+				for (int32 Sample = 0; Sample < (bTall ? 5 : 10); ++Sample)
 				{
-					const FFloraForm Form = FormAt(Plan, Class, At, Parts, 1);
+					const int32 Parts = Sample % 5;
+					const uint16 Variant = Sample < 5 ? 1 : 3;
+					const FFloraForm Form = FormAt(Plan, Class, At, Parts, Variant);
 					++Forms;
 					if (SlonkPlants::NumLods(Form) != (bTall ? 4 : 3)) { ++BadLods; }
 					FBox Box0(ForceInit);
@@ -378,6 +381,15 @@ bool FSlonkFloraFormsTest::RunTest(const FString& Parameters)
 						if (Bark < 0.99 || Leaf < 0.9) { ++BadFacing; }
 						if (Lod == 0)
 						{
+							if (!bTall && Variant == 3)
+							{
+								// Four triangles per folded blade, with ten more for a flower stalk.
+								const bool Bush = Class == EFloraClass::Shrub;
+								const int32 Expected = Plan == EFloraPlan::StalkCap ? (Bush ? 118 : 70)
+									: Plan == EFloraPlan::Fan ? (Bush ? 252 : 84)
+									: Plan == EFloraPlan::Tubes ? (Bush ? 104 : 44) : (Bush ? 208 : 88);
+								TestEqual(TEXT("Both halves of each leaf are present"), M.TriangleCount(), Expected);
+							}
 							Box0 = Box;
 							const double Wide = SlonkPlants::CrownWideCm(Form);
 							Narrowest = FMath::Min(Narrowest, Wide);
@@ -386,7 +398,7 @@ bool FSlonkFloraFormsTest::RunTest(const FString& Parameters)
 							if (FMath::Abs(2.0 * Far - Wide) > 1.0 || Wide < 29.9 || Wide > 150.1) { ++BadWidth; }
 							UE::Geometry::FDynamicMesh3 Again, Sibling;
 							SlonkPlants::BuildLod(Form, 0, Again);
-							SlonkPlants::BuildLod(FormAt(Plan, Class, At, Parts, 977), 0, Sibling);
+							SlonkPlants::BuildLod(FormAt(Plan, Class, At, Parts, static_cast<uint16>(Variant + 976)), 0, Sibling);
 							const uint32 Crc = MeshCrcOf(M);
 							Unsteady += Crc == MeshCrcOf(Again) ? 0 : 1;
 							Alike += Crc == MeshCrcOf(Sibling) ? 1 : 0;
